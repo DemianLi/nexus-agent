@@ -38,7 +38,6 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import { LIVE_API_KEY_ENV } from './live-model.js';
 import { sessionEventsOf } from './session-files.fixture.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 const FAKE_KEY = 'nvapi-fake-for-loopback-only';
 /** 重試用兩次、退避 1 毫秒：N = 2，一次主呼叫最多打 3 次。 */
@@ -283,7 +282,7 @@ describe('產品組裝：摘要器生摘要的那一次呼叫吃同一份政策'
       summarization: { trigger: [{ type: 'messages', value: 3 }], retainTokens: 250 },
     });
     const pump = new ThreadPump(
-      built.agent as unknown as PumpAgent,
+      built.agent,
       'retry-wiring-summary',
       undefined,
       undefined,

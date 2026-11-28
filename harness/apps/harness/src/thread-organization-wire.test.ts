@@ -31,7 +31,6 @@ import type { GoalDriverPort } from './goal-driver.js';
 import { composeAttachSessions } from './session-attach.js';
 import { THREAD_ORGANIZATION_FILE, ThreadOrganization } from './thread-organization.js';
 import { ThreadFeed } from './thread-feed.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import type { WireHandler } from './wire-handler.js';
 import { createGoalPlugin, goalCoreOf } from './goal.fixture.js';
@@ -414,7 +413,7 @@ describe('真組裝：還在跑的拒絕、stopActivity、封存之後不再發�
       threadOrganization,
       storedThreadKnown: async () => false,
       createAgent: async () => ({
-        agent: built.agent as unknown as PumpAgent,
+        agent: built.agent,
         commands: emptyCommandPoint(),
         dispose: () => built.dispose(),
         attachSessions: (registry, backgroundPort) => {

@@ -31,7 +31,6 @@ import {
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 const SERVER = fileURLToPath(
   new URL('../../../packages/nexus-plugin-mcp/src/modern-stdio-server.ts', import.meta.url),
@@ -221,7 +220,7 @@ async function rig(turns: ScriptedTurn[], channel: 'human' | 'none' = 'human'): 
   });
   const warnings: string[] = [];
   const pump = new ThreadPump(
-    built.agent as unknown as PumpAgent,
+    built.agent,
     `elicit-${String(Math.random())}`,
     undefined,
     undefined,

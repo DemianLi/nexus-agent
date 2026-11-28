@@ -28,7 +28,6 @@ import { createNexusAgent } from './agent-factory.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 const OVERLOADED = 'Service temporarily overloaded';
 
@@ -97,7 +96,7 @@ async function runOnce(
     checkpointer: new MemorySaver(),
     plugins: [...plugins],
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'tool-throw');
+  const pump = new ThreadPump(built.agent, 'tool-throw');
   const detach = built.attachSession(pump.sessions);
   try {
     await pump.submit({ kind: 'message', text: '跑。' });

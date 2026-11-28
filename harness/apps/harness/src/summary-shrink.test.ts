@@ -35,7 +35,6 @@ import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { toolResultAsSeen } from './conversation-restore.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 /** 摘要呼叫（沒有系統訊息的那種）回的字串。 */
 const SUMMARY_TEXT = '摘要：之前聊了一些事。';
@@ -122,7 +121,7 @@ async function converse(options: {
     summarization: { trigger: [{ type: 'messages', value: 3 }], retainTokens: RETAIN_TOKENS },
   });
   const pump = new ThreadPump(
-    built.agent as unknown as PumpAgent,
+    built.agent,
     'summary-shrink',
     undefined,
     undefined,

@@ -44,7 +44,6 @@ import { ScriptedChatModel } from './scripted-model.js';
 import { composeAttachSessions } from './session-attach.js';
 import { liveModelConfigSchema } from './settings/live-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import type { WireHandler } from './wire-handler.js';
 
@@ -176,7 +175,7 @@ describe.each(CASES)('$label：用量投影', (entry) => {
       auth: TEST_BROWSER_AUTH,
       warn: (message) => reported.push(message),
       createAgent: async () => ({
-        agent: built.agent as unknown as PumpAgent,
+        agent: built.agent,
         commands: emptyCommandPoint(),
         projections: built.projections,
         dispose: () => built.dispose(),
@@ -296,7 +295,7 @@ describe.each(CASES)('$label：用量投影', (entry) => {
       // 產品路徑的冷讀（serve-run.ts 接的就是這一個），不是替身：前景的 runId 真的讀得到嗎，在這裡才量得到。
       readSubagentSession: (thread, each) => readStoredSubagentSession(store, thread, each),
       createAgent: async () => ({
-        agent: rebuilt.agent as unknown as PumpAgent,
+        agent: rebuilt.agent,
         commands: emptyCommandPoint(),
         projections: rebuilt.projections,
         dispose: () => rebuilt.dispose(),
@@ -368,7 +367,7 @@ describe('失敗的呼叫：真的 createLiveModel 對假 SSE 端點', () => {
       plugins: [createTokenMeterPlugin()],
     });
     const pump = new ThreadPump(
-      built.agent as unknown as PumpAgent,
+      built.agent,
       'meter-failed',
       undefined,
       undefined,

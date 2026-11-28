@@ -34,7 +34,6 @@ import type { BackgroundAgent } from './background-subagents.js';
 import type { GoalDriverPort } from './goal-driver.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedModelState, ScriptedTurn } from './scripted-model.js';
-import type { PumpAgent } from './thread-pump.js';
 import { ThreadPump } from './thread-pump.js';
 import { createGoalPlugin, goalCoreOf } from './goal.fixture.js';
 import { GOALS_SERVICE, renderGoalRoundPrompt } from '@nexus/goal';
@@ -135,7 +134,7 @@ async function build(options: {
   const goals = goalCoreOf(services.use(GOALS_SERVICE));
   const port = portFor(goals, () => late.log as SessionLog, options.portOverrides ?? {});
   const pump = new ThreadPump(
-    agent as unknown as PumpAgent,
+    agent,
     options.threadId,
     options.withDriver ? port : undefined,
     options.rootSeed,

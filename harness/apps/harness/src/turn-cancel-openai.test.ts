@@ -36,7 +36,6 @@ import { emptyConversation, reduceConversation } from '@nexus/wire';
 import { describe, expect, it, vi } from 'vitest';
 import { createNexusAgent } from './agent-factory.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 const FULL = '甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉';
 
@@ -125,7 +124,7 @@ describe('真的 ChatOpenAI 串到一半按停止', () => {
       checkpointer: new MemorySaver(),
       plugins: [],
     });
-    const agent = built.agent as unknown as PumpAgent;
+    const agent = built.agent;
     const pump = new ThreadPump(agent, 'openai-cancel');
     const detach = built.attachSession(pump.sessions);
     const frames: Event[] = [];
@@ -240,7 +239,7 @@ describe('真的 ChatOpenAI 串到一半按停止', () => {
       checkpointer: new MemorySaver(),
       plugins: [],
     });
-    const agent = built.agent as unknown as PumpAgent;
+    const agent = built.agent;
     const warnings: string[] = [];
     const pump = new ThreadPump(
       agent,

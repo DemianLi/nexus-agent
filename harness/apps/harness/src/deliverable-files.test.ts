@@ -62,7 +62,6 @@ import {
 } from './fixtures.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 
 const shipped = await shippedPlugins();
@@ -137,7 +136,7 @@ async function present(
     auth: TEST_BROWSER_AUTH,
     ...(options.limits !== undefined && { deliverableLimits: options.limits }),
     createAgent: async () => ({
-      agent: built.agent as unknown as PumpAgent,
+      agent: built.agent,
       commands: built.commands,
       dispose: built.dispose,
       attachSessions: (registry, backgroundPort) => {

@@ -42,7 +42,6 @@ import { TEST_PLAN_GUIDANCE, testPlanModePlugin } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 const WORKER_PROMPT = '你是 worker，只做交代給你的事。';
 
@@ -108,7 +107,7 @@ async function runOnce(
     plugins: [...plugins],
     backend: new ContainedFilesystemBackend({ rootDir: root, mode: 'workspace-write' }),
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'delegated');
+  const pump = new ThreadPump(built.agent, 'delegated');
   const detach = built.attachSession(pump.sessions);
   const frames: Event[] = [];
   const line = new AbortController();

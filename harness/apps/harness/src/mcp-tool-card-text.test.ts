@@ -19,7 +19,6 @@ import { PrunedMemorySaver } from './pruned-memory-saver.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedToolCall } from './scripted-model.js';
 import { composeAttachSessions } from './session-attach.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 
 const SERVER = fileURLToPath(
@@ -83,7 +82,7 @@ async function run(
   const handler = createWireHandler({
     auth: TEST_BROWSER_AUTH,
     createAgent: async () => ({
-      agent: built.agent as unknown as PumpAgent,
+      agent: built.agent,
       commands: emptyCommandPoint(),
       attachSessions: (registry: SessionRegistry, backgroundPort) =>
         composeAttachSessions(built)(registry, backgroundPort),

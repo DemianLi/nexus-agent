@@ -64,7 +64,6 @@ import type { ScriptedServe } from './scripted-serve.js';
 import { sessionEventsOf } from './session-files.fixture.js';
 import { composeAttachSessions } from './session-attach.js';
 import type { SessionLog, SessionRegistry } from '@nexus/core';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 
 type Loop = 'langgraph' | 'native';
@@ -396,7 +395,7 @@ async function openWire(
   const handler = createWireHandler({
     auth: TEST_BROWSER_AUTH,
     createAgent: async () => ({
-      agent: built.agent as unknown as PumpAgent,
+      agent: built.agent,
       commands: emptyCommandPoint(),
       attachSessions: (registry, backgroundPort) => {
         sessions = registry;

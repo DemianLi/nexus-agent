@@ -28,7 +28,6 @@ import {
   withScriptedModel,
   withoutTimeContext,
 } from './fixtures.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 
 const shipped = withoutTimeContext(await shippedPlugins());
@@ -56,7 +55,7 @@ async function connect() {
     auth: TEST_BROWSER_AUTH,
     attachments: store,
     createAgent: async () => ({
-      agent: built.agent as unknown as PumpAgent,
+      agent: built.agent,
       commands: built.commands,
       dispose: built.dispose,
       attachSessions: (sessions, backgroundPort) => {

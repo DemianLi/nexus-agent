@@ -21,7 +21,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
 import { BackgroundSubagentHost } from './background-subagents.js';
-import type { BackgroundAgent, ModelChoice } from './background-subagents.js';
+import type { ModelChoice } from './background-subagents.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { fakeBackgroundAgent } from './fake-agent.fixture.js';
@@ -236,7 +236,7 @@ describe('指定的模型真的接到圖上（真圖＋假端點）', () => {
           name,
           new MemorySaver(),
           choice === undefined ? undefined : models[choice.model],
-        ) as unknown as BackgroundAgent,
+        ),
     });
     try {
       const started = host.start({
@@ -276,8 +276,7 @@ describe('指定的模型真的接到圖上（真圖＋假端點）', () => {
     });
     const host = new BackgroundSubagentHost({
       sessions: new SessionRegistry('root-1'),
-      compile: (name) =>
-        built.compileSubagent(name, new MemorySaver()) as unknown as BackgroundAgent,
+      compile: (name) => built.compileSubagent(name, new MemorySaver()),
     });
     try {
       const started = host.start({ subagent: 'worker', text: '一句' });

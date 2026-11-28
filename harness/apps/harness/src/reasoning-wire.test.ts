@@ -27,7 +27,6 @@ import { createNexusAgent } from './agent-factory.js';
 import { historyFrames } from './conversation-history.js';
 import { DEFAULT_TOOL_TEXT_MAX_BYTES } from './settings/tool-text.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 type AiEntry = Extract<ConversationState['entries'][number], { kind: 'ai' }>;
 
@@ -136,7 +135,7 @@ describe('推理在即時與重新整理之後都看得到', () => {
       checkpointer: new MemorySaver(),
       plugins: [NOOP],
     });
-    const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'reasoning');
+    const pump = new ThreadPump(built.agent, 'reasoning');
     const detach = built.attachSession(pump.sessions);
     const frames: Event[] = [];
     const line = new AbortController();

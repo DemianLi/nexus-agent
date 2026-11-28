@@ -39,7 +39,6 @@ import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { composeAttachSessions } from './session-attach.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import type { WireHandler } from './wire-handler.js';
 
@@ -162,7 +161,7 @@ async function runAndRead(
   const workspace = join(dir, 'workspace');
   const store = createJsonlSessionStore({ rootDir: join(dir, 'logs') });
   const built = await build(entry, workspace, true, worker);
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'link-root');
+  const pump = new ThreadPump(built.agent, 'link-root');
   const detach = built.attachSession(pump.sessions);
   const persistence = attachSessionPersistence(pump.sessions, store);
   try {
@@ -263,7 +262,7 @@ describe.each(CASES)('$label：wire 的工具卡帶著子會話，重新整理�
       auth: TEST_BROWSER_AUTH,
       warn: (message) => reported.push(`handler：${message}`),
       createAgent: async () => ({
-        agent: built.agent as unknown as PumpAgent,
+        agent: built.agent,
         commands: emptyCommandPoint(),
         dispose: () => built.dispose(),
         attachSessions: composeAttachSessions(built),
@@ -324,7 +323,7 @@ describe.each(CASES)('$label：wire 的工具卡帶著子會話，重新整理�
       auth: TEST_BROWSER_AUTH,
       warn: (message) => reported.push(`handler：${message}`),
       createAgent: async () => ({
-        agent: rebuilt.agent as unknown as PumpAgent,
+        agent: rebuilt.agent,
         commands: emptyCommandPoint(),
         dispose: () => rebuilt.dispose(),
         attachSessions: composeAttachSessions(rebuilt),

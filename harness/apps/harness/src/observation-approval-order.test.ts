@@ -21,7 +21,6 @@ import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 const ORIGINAL = '原本的內容';
 
@@ -61,7 +60,7 @@ describe('要核准的寫檔：核准卡先出', () => {
       ],
       approvals: { policy: controller.source },
     });
-    const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'approval-order');
+    const pump = new ThreadPump(built.agent, 'approval-order');
     const detach = built.attachSession(pump.sessions);
     try {
       await pump.submit({ kind: 'message', text: '動手。' });

@@ -23,7 +23,6 @@ import { LEGACY_TWO_FILE_FORMAT_VERSION } from './session-files.fixture.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { composeAttachSessions } from './session-attach.js';
 import { ThreadSearch } from './thread-search.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import type { ThreadAgent } from './wire-handler.js';
 
@@ -37,7 +36,7 @@ async function realAgent(): Promise<ThreadAgent> {
     plugins: [],
   });
   return {
-    agent: built.agent as unknown as PumpAgent,
+    agent: built.agent,
     commands: emptyCommandPoint(),
     attachSessions: composeAttachSessions(built),
     dispose: built.dispose,

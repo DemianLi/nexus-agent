@@ -39,7 +39,6 @@ import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 type Behavior = 'ok' | 'overflow' | 'error' | 'hang';
 
@@ -150,7 +149,7 @@ async function converse(options: {
     summarization: { trigger: [{ type: 'messages', value: 3 }], retainTokens: RETAIN_TOKENS },
   });
   const pump = new ThreadPump(
-    built.agent as unknown as PumpAgent,
+    built.agent,
     'history-staging',
     undefined,
     undefined,

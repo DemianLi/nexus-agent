@@ -25,7 +25,6 @@ import { historyPage } from './conversation-history.js';
 import type { GoalDriverPort } from './goal-driver.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
-import type { PumpAgent } from './thread-pump.js';
 import { ThreadPump } from './thread-pump.js';
 import { createGoalPlugin, goalCoreOf } from './goal.fixture.js';
 import { GOALS_SERVICE } from '@nexus/goal';
@@ -82,7 +81,7 @@ async function build(
     warn: (message) => void warnings.push(message),
   };
   const pump = new ThreadPump(
-    built.agent as unknown as PumpAgent,
+    built.agent,
     'goal-wire',
     options.withDriver === false ? undefined : port,
     options.rootSeed,

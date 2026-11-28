@@ -20,7 +20,6 @@ import { z } from 'zod';
 import { createNexusAgent } from './agent-factory.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 const TOOL_NAME = 'deep_probe';
 const CALL_ID = 'call-deep';
@@ -64,7 +63,7 @@ describe('工具結果記不進日誌（#1665）', () => {
       checkpointer: new MemorySaver(),
       plugins: [deepPlugin],
     });
-    const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'tool-result-rejected');
+    const pump = new ThreadPump(built.agent, 'tool-result-rejected');
     const detach = built.attachSession(pump.sessions);
     const frames: Event[] = [];
     const line = new AbortController();

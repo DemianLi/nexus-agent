@@ -20,7 +20,6 @@ import { createNexusAgent } from './agent-factory.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 /**
  * `take_note` 睡的毫秒數。日誌的 `time` 是 `Date.now()`，計時器走單調時鐘，兩邊各自取整，
@@ -85,7 +84,7 @@ async function assemble(turns: readonly ScriptedTurn[], plugins: readonly Plugin
     checkpointer: new MemorySaver(),
     plugins: [...plugins],
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'stats-root');
+  const pump = new ThreadPump(built.agent, 'stats-root');
   const detach = built.attachSession(pump.sessions);
   const logsOf = (kind: 'root' | 'subagent'): (readonly SessionEvent[])[] =>
     pump.sessions

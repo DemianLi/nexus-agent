@@ -77,7 +77,7 @@ async function assemble(
     historyShadow: tally,
     ...(options.agentLoop !== undefined && { agentLoop: options.agentLoop }),
   });
-  const agent = built.agent as unknown as PumpAgent;
+  const agent = built.agent;
   const pump = new ThreadPump(options.wrapAgent?.(agent) ?? agent, 'history-shadow-scenarios');
   const detach = built.attachSession(pump.sessions);
   cleanups.push(async () => {

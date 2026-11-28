@@ -27,7 +27,6 @@ import { historyFrames, historyPage } from './conversation-history.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { createTodoPlugin } from './todo.fixture.js';
 import { DEFAULT_TOOL_TEXT_MAX_BYTES } from './settings/tool-text.js';
-import type { PumpAgent } from './thread-pump.js';
 import { ThreadPump } from './thread-pump.js';
 
 /** 一顆要人核准的工具，用來把一輪停在核准點。 */
@@ -96,7 +95,7 @@ describe('待辦清單在即時與重新整理之後都一樣', () => {
       checkpointer: new MemorySaver(),
       plugins: [createTodoPlugin({ allowParallelInProgress: false }), GATED],
     });
-    const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'todos');
+    const pump = new ThreadPump(built.agent, 'todos');
     const detach = built.attachSession(pump.sessions);
     const frames: Event[] = [];
     const line = new AbortController();

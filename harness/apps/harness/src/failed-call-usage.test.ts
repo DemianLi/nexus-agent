@@ -29,7 +29,6 @@ import { historyPage } from './conversation-history.js';
 import { createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
 import { liveModelConfigSchema } from './settings/live-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 /** 假端點這一次請求怎麼收場。 */
 type Ending =
@@ -132,7 +131,7 @@ async function runTurn(stopAfterText: boolean) {
     checkpointer: new MemorySaver(),
     plugins: [],
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'failed-usage');
+  const pump = new ThreadPump(built.agent, 'failed-usage');
   const detach = built.attachSession(pump.sessions);
   const frames: Event[] = [];
   const line = new AbortController();

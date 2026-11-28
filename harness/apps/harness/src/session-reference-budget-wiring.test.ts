@@ -31,7 +31,6 @@ import { createModelSelectionHost, createModelSelectionPlugin } from './model-se
 import { composeAttachSessions } from './session-attach.js';
 import type { SessionReferenceReader } from './session-reference.js';
 import { DEFAULT_MAX_REFERENCE_BYTES } from './session-reference.js';
-import type { PumpAgent } from './thread-pump.js';
 import { liveModelConfigSchema } from './settings/live-model.js';
 import { sessionReferenceConfigSchema } from './settings/session-reference.js';
 import type { SessionReferenceConfig } from './settings/session-reference.js';
@@ -155,7 +154,7 @@ function connect(options: ConnectOptions) {
         }),
       });
       return {
-        agent: built.agent as unknown as PumpAgent,
+        agent: built.agent,
         stepInbox: true,
         commands: emptyCommandPoint(),
         attachSessions: (sessions, port) => {

@@ -37,7 +37,6 @@ import { createJsonlSessionStore, openJsonlSessionStore } from './jsonl-session-
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 const ROOT = 'attachment-root';
 const SECRET_F = 'KOHAKU-F-7731';
@@ -166,12 +165,7 @@ async function boot(options: {
     logs !== undefined && options.persist?.resume === true
       ? await resumeClosingInterruptedTurn(logs, ROOT)
       : undefined;
-  const pump = new ThreadPump(
-    built.agent as unknown as PumpAgent,
-    ROOT,
-    undefined,
-    resumed?.events,
-  );
+  const pump = new ThreadPump(built.agent, ROOT, undefined, resumed?.events);
   const detach = built.attachSession(pump.sessions, {});
   const persistence =
     logs === undefined

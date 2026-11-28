@@ -25,7 +25,6 @@ import { shippedPlugins } from './fixtures.js';
 import { DEFAULT_LIVE_MODEL_ENTRY, LIVE_API_KEY_ENV } from './live-model.js';
 import { liveModelConfigSchema } from './settings/live-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 const shipped = await shippedPlugins();
 
@@ -196,7 +195,7 @@ async function assemble(
     undefined,
     {},
   );
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'subagent-config');
+  const pump = new ThreadPump(built.agent, 'subagent-config');
   const detach = built.attachSessions(pump.sessions);
   const host = built.modelSelection!;
   return {

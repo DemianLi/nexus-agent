@@ -37,7 +37,6 @@ import {
 } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import { composeAttachSessions } from './session-attach.js';
 
@@ -125,7 +124,7 @@ async function replayed(pump: ThreadPump, channels: readonly WireChannel[]): Pro
 /** 對著 pump 本身：一條長期下行，跑到停在兩顆核准上。 */
 async function parkedPump(threadId: string) {
   const built = await build(['alpha', 'beta']);
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, threadId);
+  const pump = new ThreadPump(built.agent, threadId);
   const detach = built.attachSession(pump.sessions);
   const frames: Event[] = [];
   const line = new AbortController();
@@ -296,7 +295,7 @@ async function wire() {
   const handler = createWireHandler({
     auth: TEST_BROWSER_AUTH,
     createAgent: async () => ({
-      agent: built.agent as unknown as PumpAgent,
+      agent: built.agent,
       commands: emptyCommandPoint(),
       // 沒接的話日誌裡沒有模型與工具的事件，歷史折出來只剩使用者那句——重新整理量不到真的那一頁。
       attachSessions: composeAttachSessions(built),

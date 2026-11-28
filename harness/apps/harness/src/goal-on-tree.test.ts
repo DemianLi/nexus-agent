@@ -32,7 +32,6 @@ import { createGoalPlugin, goalCoreOf } from './goal.fixture.js';
 import { PrunedMemorySaver } from './pruned-memory-saver.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { composeAttachSessions } from './session-attach.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import type { ThreadAgent } from './wire-handler.js';
 
@@ -82,7 +81,7 @@ function rig(wrap: WrapPort = (port) => port): Rig {
         stepInbox: true,
       });
       return {
-        agent: built.agent as unknown as PumpAgent,
+        agent: built.agent,
         stepInbox: true,
         commands: built.commands,
         attachSessions: composeAttachSessions(built),

@@ -44,7 +44,6 @@ import {
 } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { DEFAULT_TOOL_TEXT_MAX_BYTES } from './settings/tool-text.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import { composeAttachSessions } from './session-attach.js';
 
@@ -90,7 +89,7 @@ async function open(
   const handler = createWireHandler({
     auth: TEST_BROWSER_AUTH,
     createAgent: async () => ({
-      agent: built.agent as unknown as PumpAgent,
+      agent: built.agent,
       ...(built.stepInbox && { stepInbox: true }),
       commands: emptyCommandPoint(),
       attachSessions: (registry, backgroundPort) => {

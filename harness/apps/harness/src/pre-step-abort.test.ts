@@ -18,7 +18,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createNexusAgent } from './agent-factory.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 type Loop = 'langgraph' | 'native';
 
@@ -63,7 +62,7 @@ async function assemble(loop: Loop, decide: 'continue' | 'reject') {
     agentLoop: loop,
     plugins: [stopper],
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, `pre-step-abort-${loop}`);
+  const pump = new ThreadPump(built.agent, `pre-step-abort-${loop}`);
   control.pump = pump;
   const detach = built.attachSession(pump.sessions);
   cleanups.push(async () => {

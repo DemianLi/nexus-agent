@@ -186,7 +186,7 @@ async function assemble(
   });
   expect(built.stepInbox).toBe(stepInbox);
   const pump = new ThreadPump(
-    built.agent as unknown as PumpAgent,
+    built.agent,
     'steer',
     undefined,
     undefined,

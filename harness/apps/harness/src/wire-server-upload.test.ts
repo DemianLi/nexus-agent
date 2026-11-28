@@ -25,7 +25,6 @@ import {
   testSessionCookie,
 } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import { startWireServer } from './wire-server.js';
 import type { WireServer } from './wire-server.js';
@@ -61,7 +60,7 @@ async function serve(options: { maxRequestBodyBytes?: number } = {}): Promise<Wi
         attachments: store,
       });
       return {
-        agent: built.agent as unknown as PumpAgent,
+        agent: built.agent,
         attachSessions: noSessions,
         commands: emptyCommandPoint(),
         dispose: built.dispose,

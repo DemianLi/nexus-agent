@@ -72,7 +72,6 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 import { shippedPlugins } from './fixtures.js';
 
 /** 出貨清單上的 sandbox-policy 那一列：橋接列要經 `loadPluginConfig` 綁定才組得起來（沒綁的外殼一組裝就拋）。 */
@@ -285,7 +284,7 @@ async function assembleWithPump(
   options: AssembleOptions = {},
 ) {
   const assembled = await assemble([{ content: '根先說一句' }, ...turns], plugins, options);
-  const pump = new ThreadPump(assembled.built.agent as unknown as PumpAgent, 'bg-probe');
+  const pump = new ThreadPump(assembled.built.agent, 'bg-probe');
   const detach = assembled.built.attachSession(pump.sessions);
   await pump.submit({ kind: 'message', text: '根的話' });
   await pump.whenIdle();
@@ -384,7 +383,7 @@ describe('第 1 項：子代理在 task 以外用自己的 thread id 連跑兩�
       checkpointer: new MemorySaver(),
       plugins: [compiled],
     });
-    const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'bg-probe-a');
+    const pump = new ThreadPump(built.agent, 'bg-probe-a');
     const detach = built.attachSession(pump.sessions);
     try {
       await pump.submit({ kind: 'message', text: '委派' });
@@ -1276,10 +1275,7 @@ describe('第 4 項：背景那一輪走 v3 串流時的孤兒 rejection', () =>
     ] as const) {
       it(`產品形狀：背景圖包一顆自己的 ThreadPump，${label}不漏 rejection（背景 pump ${attached ? '也接上組裝' : '沒接上組裝'}）`, async () => {
         const run = await assembleWithPump(turns, [BOOM_BG]);
-        const bgPump = new ThreadPump(
-          compileBackground(run.spec('worker'), run.params) as unknown as PumpAgent,
-          'bg-pump',
-        );
+        const bgPump = new ThreadPump(compileBackground(run.spec('worker'), run.params), 'bg-pump');
         const detachBg = attached ? run.built.attachSession(bgPump.sessions) : undefined;
         const count = (registry: typeof bgPump.sessions, type: string) =>
           registry.root.events.filter((event) => event.type === type).length;

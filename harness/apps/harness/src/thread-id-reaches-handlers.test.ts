@@ -23,13 +23,11 @@ import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
 import { BackgroundSubagentHost } from './background-subagents.js';
-import type { BackgroundAgent } from './background-subagents.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { PrunedMemorySaver } from './pruned-memory-saver.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 const ROOT_THREAD = 'tid-root';
 
@@ -146,12 +144,11 @@ async function assemble(turns: readonly ScriptedTurn[]) {
     plugins: [plugin],
     backend: new ContainedFilesystemBackend({ rootDir: dir, mode: 'workspace-write' }),
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, ROOT_THREAD);
+  const pump = new ThreadPump(built.agent, ROOT_THREAD);
   const detach = built.attachSession(pump.sessions);
   const host = new BackgroundSubagentHost({
     sessions: pump.sessions,
-    compile: (name) =>
-      built.compileSubagent(name, new PrunedMemorySaver()) as unknown as BackgroundAgent,
+    compile: (name) => built.compileSubagent(name, new PrunedMemorySaver()),
   });
   holder.host = host;
   return {

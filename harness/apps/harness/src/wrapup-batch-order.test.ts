@@ -79,7 +79,6 @@ import { createNexusAgent } from './agent-factory.js';
 import type { GoalDriverPort } from './goal-driver.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedModelState, ScriptedTurn } from './scripted-model.js';
-import type { PumpAgent } from './thread-pump.js';
 import { ThreadPump } from './thread-pump.js';
 import { createGoalPlugin, goalCoreOf } from './goal.fixture.js';
 import { GOALS_SERVICE } from '@nexus/goal';
@@ -221,7 +220,7 @@ describe('自主收尾與另一顆工具同批時，收尾指示插在兩顆結�
       flush: () => Promise.resolve(),
       warn: () => {},
     };
-    const pump = new ThreadPump(agent as unknown as PumpAgent, 'wrapup-batch', port);
+    const pump = new ThreadPump(agent, 'wrapup-batch', port);
     late.log = pump.sessionLog;
     // 先接伴生、再接參與者，同 `composeAttachSessions` 的順序。順序不承重（不變量 runner 接上時會重播日誌），
     // 這裡跟著產品的順序只是為了讓形狀一致。

@@ -24,7 +24,6 @@ import { createNexusAgent } from './agent-factory.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { composeAttachSessions } from './session-attach.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 const DANGER: PluginEntry = {
   plugin: {
@@ -66,7 +65,7 @@ it('政策 never、前景子代理碰到要核准的工具：子代理日誌有�
     approvals: { policy: controller.source },
     onInvariantViolation: (error) => violations.push(error),
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'approval-audit-turns');
+  const pump = new ThreadPump(built.agent, 'approval-audit-turns');
   // 產品接線那一口：遙測、不變量、參與者一起接（`built.attachSession` 只接參與者，不變量不會掛上）。
   const attachment = composeAttachSessions(built)(pump.sessions);
   try {

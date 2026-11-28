@@ -31,7 +31,6 @@ import {
 import { ScriptedChatModel } from './scripted-model.js';
 import { liveModelConfigSchema } from './settings/live-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 type Reply =
   | { readonly status: number; readonly body: unknown }
@@ -88,7 +87,7 @@ async function failedLog(
   model: Parameters<typeof createNexusAgent>[0]['model'],
 ): Promise<readonly SessionEvent[]> {
   const built = await createNexusAgent({ model, checkpointer: new MemorySaver(), plugins: [] });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'turn-failed-code');
+  const pump = new ThreadPump(built.agent, 'turn-failed-code');
   const detach = built.attachSession(pump.sessions);
   try {
     await pump.submit({ kind: 'message', text: '說點什麼' }).then(

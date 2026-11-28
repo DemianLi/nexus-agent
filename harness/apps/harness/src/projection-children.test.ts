@@ -34,7 +34,6 @@ import {
 } from './projection-children.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { composeAttachSessions } from './session-attach.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import type { WireHandler } from './wire-handler.js';
 
@@ -174,7 +173,7 @@ describe.each(CASES)('$label：子代理的投影即時、歷史、重開之後�
       auth: TEST_BROWSER_AUTH,
       warn: (message) => reported.push(message),
       createAgent: async () => ({
-        agent: built.agent as unknown as PumpAgent,
+        agent: built.agent,
         commands: emptyCommandPoint(),
         projections: built.projections,
         dispose: () => built.dispose(),
@@ -250,7 +249,7 @@ describe.each(CASES)('$label：子代理的投影即時、歷史、重開之後�
         return cold.get(each);
       },
       createAgent: async () => ({
-        agent: rebuilt.agent as unknown as PumpAgent,
+        agent: rebuilt.agent,
         commands: emptyCommandPoint(),
         projections: rebuilt.projections,
         dispose: () => rebuilt.dispose(),
@@ -281,7 +280,7 @@ describe('沒有單元要折子代理', () => {
       auth: TEST_BROWSER_AUTH,
       warn: (message) => reported.push(message),
       createAgent: async () => ({
-        agent: built.agent as unknown as PumpAgent,
+        agent: built.agent,
         commands: emptyCommandPoint(),
         projections: built.projections,
         dispose: () => built.dispose(),
@@ -316,7 +315,7 @@ describe('沒有單元要折子代理', () => {
         return undefined;
       },
       createAgent: async () => ({
-        agent: rebuilt.agent as unknown as PumpAgent,
+        agent: rebuilt.agent,
         commands: emptyCommandPoint(),
         projections: rebuilt.projections,
         dispose: () => rebuilt.dispose(),

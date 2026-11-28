@@ -43,7 +43,6 @@ import { ScriptedChatModel } from './scripted-model.js';
 import { humanChannelPlugin, shippedPlugins } from './fixtures.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 import { DEFAULT_TOOL_TEXT_MAX_BYTES } from './settings/tool-text.js';
 
 /** 出貨清單上的 sandbox-policy 那一列：橋接列要經 `loadPluginConfig` 綁定才組得起來（沒綁的外殼一組裝就拋）。 */
@@ -136,7 +135,7 @@ async function stopForInput(
     plugins: withChannel(typeof plugins === 'function' ? plugins(root) : plugins),
     backend: backend(root),
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'waiting-cards');
+  const pump = new ThreadPump(built.agent, 'waiting-cards');
   const detach = built.attachSession(pump.sessions);
   const frames: Event[] = [];
   const line = new AbortController();

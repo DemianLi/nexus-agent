@@ -939,7 +939,7 @@ describe('真的組裝：停在核准點時送出的那句', () => {
       checkpointer: new MemorySaver(),
       plugins: [toolsPlugin(probe)],
     });
-    const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'queue-real');
+    const pump = new ThreadPump(built.agent, 'queue-real');
     const detach = built.attachSession(pump.sessions);
     try {
       await pump.submit({ kind: 'message', text: '第一句' });

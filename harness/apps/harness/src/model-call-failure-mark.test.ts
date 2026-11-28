@@ -37,7 +37,6 @@ import { createNexusAgent } from './agent-factory.js';
 import { LIVE_API_KEY_ENV, createLiveModel } from './live-model.js';
 import { liveModelConfigSchema, streamRetryOptionsOf } from './settings/live-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 type Behavior = 'ok' | 'head-502' | 'mid-disconnect';
 
@@ -141,7 +140,7 @@ async function failure(
     plugins,
     streamRetry: streamRetryOptionsOf(config.retryPolicy),
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'model-failure-mark');
+  const pump = new ThreadPump(built.agent, 'model-failure-mark');
   const detach = built.attachSession(pump.sessions);
   try {
     await pump.submit({ kind: 'message', text: '嗨' }).then(

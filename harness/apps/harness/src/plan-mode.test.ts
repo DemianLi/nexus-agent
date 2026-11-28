@@ -89,7 +89,6 @@ import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 const shipped = withoutTimeContext(await shippedPlugins());
 
@@ -805,7 +804,7 @@ describe('模式狀態活得過什麼', () => {
       { plan: { startActive: true }, workspace: root, patch: lowThreshold, attach: false },
     );
     // 多輪走 `ThreadPump`：使用者句由它寫進日誌（`turn/start`），摘要切點才對得上（#2814）。
-    const pump = new ThreadPump(agent as unknown as PumpAgent, THREAD_ID);
+    const pump = new ThreadPump(agent, THREAD_ID);
     const detach = attachSession(pump.sessions);
 
     try {

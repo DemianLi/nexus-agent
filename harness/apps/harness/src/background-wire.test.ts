@@ -24,7 +24,6 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 let dir: string;
 beforeEach(async () => {
@@ -101,7 +100,7 @@ async function run(
     backend: new ContainedFilesystemBackend({ rootDir: dir, mode: 'workspace-write' }),
     backgroundSubagents: {},
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'bg-wire');
+  const pump = new ThreadPump(built.agent, 'bg-wire');
   const detach = built.attachSession(pump.sessions);
   const frames: Event[] = [];
   const line = new AbortController();

@@ -19,7 +19,6 @@ import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { composeAttachSessions } from './session-attach.js';
 import type { SessionTitleDetach } from './session-title-llm.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import type { ThreadAgent, WireHandlerOptions } from './wire-handler.js';
 
@@ -219,7 +218,7 @@ export function rig(options: Partial<WireHandlerOptions> = {}): Rig {
       });
       const compose = composeAttachSessions(built);
       return {
-        agent: built.agent as unknown as PumpAgent,
+        agent: built.agent,
         stepInbox: true,
         commands: built.commands,
         attachSessions: (sessions, sessionOptions) => {

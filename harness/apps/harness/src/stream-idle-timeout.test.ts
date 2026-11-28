@@ -22,7 +22,6 @@ import { createNexusAgent } from './agent-factory.js';
 import { createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
 import { liveModelConfigSchema } from './settings/live-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 /** 吐一個字就停住的端點。 */
 async function stallingOpenAi() {
@@ -75,7 +74,7 @@ describe('供應商吐一段就停住（#521）', () => {
       checkpointer: new MemorySaver(),
       plugins: [],
     });
-    const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'idle-timeout');
+    const pump = new ThreadPump(built.agent, 'idle-timeout');
     const detach = built.attachSession(pump.sessions);
     const frames: Event[] = [];
     const line = new AbortController();

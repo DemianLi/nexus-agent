@@ -21,7 +21,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
-import type { BackgroundAgent } from './background-subagents.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { toAgentInvocation } from './messages.js';
 import { PROTECTED_ENTRY_NAMES } from './plugin-config.js';
@@ -267,10 +266,7 @@ describe('每步平行工具呼叫上限（#711）', { timeout: 30_000 }, () => 
         backend: new ContainedFilesystemBackend({ rootDir: dir, mode: 'workspace-write' }),
       });
       try {
-        const graph = built.compileSubagent(
-          'worker',
-          new MemorySaver(),
-        ) as unknown as BackgroundAgent;
+        const graph = built.compileSubagent('worker', new MemorySaver());
         const run = await graph.streamEvents(
           { messages: [{ role: 'user', content: '開工' }] } as never,
           {

@@ -16,7 +16,6 @@ import { createNexusAgent } from './agent-factory.js';
 import { createLiveModel } from './live-model.js';
 import { liveModelConfigSchema } from './settings/live-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 /** 第 n 次請求端點演哪一齣：`ok` 吐完整回覆；`task` 叫一次前景子代理；其餘吐兩個字（甲乙）之後各自失敗。 */
 export type RetryAct = 'ok' | 'mid503' | 'cut' | 'stall' | 'task';
@@ -128,7 +127,7 @@ export async function runRetryTurn(script: readonly RetryAct[], options: RetryTu
   });
   const warnings: string[] = [];
   const pump = new ThreadPump(
-    built.agent as PumpAgent,
+    built.agent,
     'attempt-retry',
     undefined,
     undefined,

@@ -29,7 +29,6 @@ import { emptyCommandPoint, loopbackRequest, noSessions, TEST_BROWSER_AUTH } fro
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 
 /** 慢工具跑到哪裡了——「有沒有丟下它」的答案在這裡，不在回傳的措辭上。 */
@@ -86,7 +85,7 @@ async function assemble(turns: readonly ScriptedTurn[], plugins: readonly Plugin
     checkpointer: new MemorySaver(),
     plugins: [...plugins],
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'cancel-root');
+  const pump = new ThreadPump(built.agent, 'cancel-root');
   const detach = built.attachSession(pump.sessions);
   const frames: Event[] = [];
   const line = new AbortController();
@@ -358,7 +357,7 @@ describe('線上', () => {
       createAgent: async () => {
         created += 1;
         return {
-          agent: built.agent as unknown as PumpAgent,
+          agent: built.agent,
           attachSessions: noSessions,
           commands: emptyCommandPoint(),
           dispose: () => built.dispose(),

@@ -22,7 +22,6 @@ import { CHANGELOG, SLOW_QUERY, SLOW_QUERY_MS, SLOW_REPORT_URI } from './mcp-fix
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 const FIXTURE_SERVER = fileURLToPath(new URL('./mcp-fixture-server.ts', import.meta.url));
 const SLOW_TOOL = `mcp__docs__${SLOW_QUERY}`;
@@ -86,7 +85,7 @@ async function assemble(turns: readonly ScriptedTurn[], toolCallTimeoutMs?: numb
       })),
     ],
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'mcp-cancel');
+  const pump = new ThreadPump(built.agent, 'mcp-cancel');
   const detach = built.attachSession(pump.sessions);
   const root = (): readonly SessionEvent[] =>
     pump.sessions.list().find((entry) => entry.address.kind === 'root')?.log.events ?? [];

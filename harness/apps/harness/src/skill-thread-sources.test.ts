@@ -27,7 +27,6 @@ import { loadDefaultPlugins } from './plugin-config.js';
 import type { ScriptedChatModel } from './scripted-model.js';
 import { createSkillCatalog } from './skill-catalog-wire.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 const temporary: string[] = [];
 const roots: CordisRoot[] = [];
@@ -86,7 +85,7 @@ describe('兩列有同名技能，前面那一列重載過', () => {
       { plugins: withScriptedModel(loaded.plugins, [{ content: '好。' }]) },
     );
     // 走 ThreadPump：人話寫進日誌（`turn/start`），log 下技能注入才看得到這一句。
-    const pump = new ThreadPump(built.agent as unknown as PumpAgent, 't-twin');
+    const pump = new ThreadPump(built.agent, 't-twin');
     const attachment = built.attachSessions(pump.sessions);
     try {
       await pump.submit({ kind: 'message', text: '/deploy' });

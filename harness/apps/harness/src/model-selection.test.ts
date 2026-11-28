@@ -24,7 +24,6 @@ import {
 } from './model-selection-host.js';
 import { liveModelConfigSchema } from './settings/live-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 const shipped = await shippedPlugins();
 
@@ -147,7 +146,7 @@ async function assemble(baseUrl: string) {
     undefined,
     {},
   );
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'model-selection');
+  const pump = new ThreadPump(built.agent, 'model-selection');
   const detach = built.attachSessions(pump.sessions);
   const host = built.modelSelection!;
   return {

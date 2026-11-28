@@ -24,7 +24,6 @@ import { emptyCommandPoint, loopbackRequest } from './fixtures.js';
 import { PrunedMemorySaver } from './pruned-memory-saver.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { composeAttachSessions } from './session-attach.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import type { EmbedStreamGuard, ThreadAgent, WireAuth } from './wire-handler.js';
 import { OWNER_PRINCIPAL } from './wire-principal.js';
@@ -65,7 +64,7 @@ async function realAgent(
     plugins: [],
   });
   return {
-    agent: built.agent as unknown as PumpAgent,
+    agent: built.agent,
     commands: emptyCommandPoint(),
     attachSessions: composeAttachSessions(built),
     dispose: built.dispose,

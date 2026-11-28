@@ -22,7 +22,6 @@ import { createNexusAgent } from './agent-factory.js';
 import { PrunedMemorySaver } from './pruned-memory-saver.js';
 import { ScriptedChatModel, type ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 type Loop = 'langgraph' | 'native';
 
@@ -104,7 +103,7 @@ async function assemble(loop: Loop, turns: ScriptedTurn[], options: { goto?: boo
     plugins: [plugin(ran, options)],
   });
   const threadId = `stuck-run-stops-${loop}`;
-  const agent = built.agent as unknown as PumpAgent;
+  const agent = built.agent;
   const pump = new ThreadPump(agent, threadId);
   const detach = built.attachSession(pump.sessions);
   cleanups.push(async () => {

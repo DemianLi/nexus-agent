@@ -41,7 +41,6 @@ import { TEST_BROWSER_AUTH, approvalAt, loopbackRequest, shippedPlugins } from '
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import type { WireHandler } from './wire-handler.js';
 import { composeAttachSessions } from './session-attach.js';
@@ -100,7 +99,7 @@ async function line(
   const handler = createWireHandler({
     auth: TEST_BROWSER_AUTH,
     createAgent: async () => ({
-      agent: built.agent as unknown as PumpAgent,
+      agent: built.agent,
       commands: built.commands,
       ...(built.feedback !== undefined && { feedback: built.feedback }),
       dispose: built.dispose,
@@ -588,7 +587,7 @@ describe('上游絆索：串流 message-start 的 id 就是日誌 assistant/mess
         checkpointer: new MemorySaver(),
         plugins: [],
       });
-      const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'tripwire');
+      const pump = new ThreadPump(built.agent, 'tripwire');
       const detach = built.attachSession(pump.sessions);
       const frames: Event[] = [];
       const stop = new AbortController();
@@ -626,7 +625,7 @@ describe('/feedback 與零 plugin 設定', () => {
     const handler = createWireHandler({
       auth: TEST_BROWSER_AUTH,
       createAgent: async () => ({
-        agent: built.agent as unknown as PumpAgent,
+        agent: built.agent,
         commands: built.commands,
         ...(built.feedback !== undefined && { feedback: built.feedback }),
         dispose: built.dispose,

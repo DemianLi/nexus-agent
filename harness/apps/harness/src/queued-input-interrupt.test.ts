@@ -30,7 +30,7 @@ import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixture
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent, PumpInput } from './thread-pump.js';
+import type { PumpInput } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import type { WireHandler } from './wire-handler.js';
 import { composeAttachSessions } from './session-attach.js';
@@ -143,7 +143,7 @@ async function assemble(turns: readonly ScriptedTurn[] = SCRIPT) {
     checkpointer: new PrunedMemorySaver(),
     plugins: [toolsPlugin(probe)],
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'queued-root');
+  const pump = new ThreadPump(built.agent, 'queued-root');
   const detach = built.attachSession(pump.sessions);
   return {
     probe,
@@ -503,7 +503,7 @@ describe('wire：跑著時收下的一句，等 input.respond 那一輪收掉才
     const handler = createWireHandler({
       auth: TEST_BROWSER_AUTH,
       createAgent: async () => ({
-        agent: built.agent as unknown as PumpAgent,
+        agent: built.agent,
         commands: emptyCommandPoint(),
         dispose: built.dispose,
         attachSessions: (sessions, backgroundPort) => {

@@ -30,7 +30,6 @@ import { createNexusAgent } from './agent-factory.js';
 import { historyFrames } from './conversation-history.js';
 import { DEFAULT_TOOL_TEXT_MAX_BYTES } from './settings/tool-text.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 type AiEntry = Extract<ConversationState['entries'][number], { kind: 'ai' }>;
 
@@ -170,7 +169,7 @@ async function stopWhen(
     checkpointer: new MemorySaver(),
     plugins: [NOOP],
   });
-  const agent = built.agent as unknown as PumpAgent;
+  const agent = built.agent;
   const pump = new ThreadPump(agent, 'interrupted-reasoning');
   const detach = built.attachSession(pump.sessions);
   const frames: Event[] = [];

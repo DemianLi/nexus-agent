@@ -256,7 +256,7 @@ async function open(
     checkpointer: new MemorySaver(),
     plugins: [askPlugin(probe)],
   });
-  const agent = built.agent as unknown as PumpAgent;
+  const agent = built.agent;
   let registry: SessionRegistry | undefined;
   const handler = createWireHandler({
     auth: TEST_BROWSER_AUTH,

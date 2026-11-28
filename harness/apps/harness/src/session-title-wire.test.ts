@@ -37,7 +37,6 @@ import {
 import { ScriptedChatModel } from './scripted-model.js';
 import { sessionEventsOf } from './session-files.fixture.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import { fakePumpAgent } from './fake-agent.fixture.js';
 
@@ -85,7 +84,7 @@ async function openReal(
   const model = new ScriptedChatModel({ turns: replies.map((content) => ({ content })) });
   const built = await createNexusAgent({ model, checkpointer: new MemorySaver(), plugins: [] });
   const pump = new ThreadPump(
-    built.agent as unknown as PumpAgent,
+    built.agent,
     'title-real',
     undefined,
     seed,
@@ -223,7 +222,7 @@ describe('寫不進去只講一聲，那一輪照跑（`onUserMessage` 的 catch
       auth: TEST_BROWSER_AUTH,
       warn: (message) => warnings.push(message),
       createAgent: async () => ({
-        agent: built.agent as unknown as PumpAgent,
+        agent: built.agent,
         commands: emptyCommandPoint(),
         dispose: async () => built.dispose(),
         attachSessions: (sessions) => {

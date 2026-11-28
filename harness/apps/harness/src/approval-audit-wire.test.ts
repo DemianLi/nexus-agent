@@ -58,7 +58,6 @@ import { createJsonlSessionStore } from './jsonl-session-store.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { composeAttachSessions } from './session-attach.js';
-import type { PumpAgent } from './thread-pump.js';
 import { scriptedPatchText } from './scripted-serve.js';
 import { createWireHandler } from './wire-handler.js';
 import type { WireHandler } from './wire-handler.js';
@@ -157,7 +156,7 @@ async function open(
   const handler = createWireHandler({
     auth: TEST_BROWSER_AUTH,
     createAgent: async () => ({
-      agent: built.agent as unknown as PumpAgent,
+      agent: built.agent,
       commands: emptyCommandPoint(),
       projections: built.projections,
       dispose: () => built.dispose(),
@@ -516,7 +515,7 @@ async function interruptRowsAfterReopen(session: Session, threadId: string) {
   const reopened = createWireHandler({
     auth: TEST_BROWSER_AUTH,
     createAgent: async () => ({
-      agent: rebuilt.agent as unknown as PumpAgent,
+      agent: rebuilt.agent,
       commands: emptyCommandPoint(),
       projections: rebuilt.projections,
       dispose: () => rebuilt.dispose(),

@@ -88,7 +88,7 @@ async function assemble(
     recursionLimit: options.recursionLimit ?? FAILS_BEFORE_TOOLS,
     onInvariantViolation: (error) => violations.push(error),
   });
-  const agent = built.agent as unknown as PumpAgent;
+  const agent = built.agent;
   const pump = new ThreadPump(options.wrapAgent?.(agent) ?? agent, THREAD);
   // 產品接線那一口：不變量要經它才掛得上（`built.attachSession` 只接參與者）。
   const attachment = composeAttachSessions(built)(pump.sessions);

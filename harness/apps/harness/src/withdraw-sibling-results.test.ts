@@ -24,7 +24,6 @@ import { createNexusAgent } from './agent-factory.js';
 import { PrunedMemorySaver } from './pruned-memory-saver.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 type Loop = 'langgraph' | 'native';
 type Order = 'danger-first' | 'other-first';
@@ -122,7 +121,7 @@ async function assemble(
     plugins: [plugin],
   });
   const threadId = `withdraw-sibling-${loop}`;
-  const agent = built.agent as unknown as PumpAgent;
+  const agent = built.agent;
   const pump = new ThreadPump(agent, threadId);
   const detach = built.attachSession(pump.sessions);
   cleanups.push(async () => {

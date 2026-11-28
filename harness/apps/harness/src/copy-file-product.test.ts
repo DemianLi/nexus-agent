@@ -27,7 +27,6 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 let base: string;
 let workspace: string;
@@ -94,7 +93,7 @@ async function run(
     summarization: false,
     observationPolicy: false,
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'copy-product');
+  const pump = new ThreadPump(built.agent, 'copy-product');
   const detach = built.attachSession(pump.sessions);
   try {
     await pump.submit({

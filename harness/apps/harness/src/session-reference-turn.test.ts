@@ -40,7 +40,7 @@ import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixture
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent, PumpInput } from './thread-pump.js';
+import type { PumpInput } from './thread-pump.js';
 import type { SessionReferenceReader } from './session-reference.js';
 import { createWireHandler } from './wire-handler.js';
 import { composeAttachSessions } from './session-attach.js';
@@ -197,7 +197,7 @@ async function assemble(
     stepInbox,
   });
   const pump = new ThreadPump(
-    built.agent as unknown as PumpAgent,
+    built.agent,
     'me',
     undefined,
     undefined,
@@ -525,7 +525,7 @@ describe('wire：收下那句話的時候就驗，壞的不進佇列', () => {
       auth: TEST_BROWSER_AUTH,
       ...(reader === undefined ? {} : { sessionReferenceReader: reader }),
       createAgent: async () => ({
-        agent: built.agent as unknown as PumpAgent,
+        agent: built.agent,
         stepInbox: true,
         commands: emptyCommandPoint(),
         dispose: async () => {},
@@ -630,7 +630,7 @@ describe('wire：截斷掉的全文存進工具結果暫存，模型照位址讀
       auth: TEST_BROWSER_AUTH,
       sessionReferenceReader: fakeReader({ long: source('long', LONG, '收到') }),
       createAgent: async () => ({
-        agent: built.agent as unknown as PumpAgent,
+        agent: built.agent,
         stepInbox: true,
         commands: emptyCommandPoint(),
         dispose: async () => {},

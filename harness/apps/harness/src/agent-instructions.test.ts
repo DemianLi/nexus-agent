@@ -36,7 +36,6 @@ import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 import { shippedPlugins, withoutTimeContext } from './fixtures.js';
 import { isSummaryCallPrompt } from './summary-call.fixture.js';
 
@@ -152,7 +151,7 @@ async function run(options: RunOptions) {
       },
     }),
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'instructions');
+  const pump = new ThreadPump(built.agent, 'instructions');
   const detach = built.attachSession(pump.sessions);
   const frames: Event[] = [];
   const line = new AbortController();
@@ -653,7 +652,7 @@ describe('背景子代理摘要之後，下一輪把基線補回來', () => {
       summarization: { trigger: [{ type: 'messages', value: 8 }], retainTokens: 24 },
       backgroundSubagents: { maxActive: 4 },
     });
-    const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'instructions-bg');
+    const pump = new ThreadPump(built.agent, 'instructions-bg');
     const detach = built.attachSession(pump.sessions, {});
     try {
       await pump.submit({ kind: 'message', text: '開工' });

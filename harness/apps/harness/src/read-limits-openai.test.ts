@@ -23,7 +23,6 @@ import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { toAgentInvocation } from './messages.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 interface ToolDefinition {
   readonly type: string;
@@ -229,7 +228,7 @@ describe('模型真的收到的 read_file', () => {
   it('serve 那條（ThreadPump，串流）：一樣', async () => {
     const upstream = await scriptedOpenAi(SCRIPT);
     const built = await build(upstream.baseURL);
-    const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'read-limits-serve');
+    const pump = new ThreadPump(built.agent, 'read-limits-serve');
     const detach = built.attachSession(pump.sessions);
     try {
       await pump.submit({ kind: 'message', text: '讀。' });

@@ -28,7 +28,6 @@ import { formatScanReport, readSessionLogs, scanSessionLog } from './eval/sessio
 import { createJsonlSessionStore } from './jsonl-session-store.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 let dir: string;
 let reported: string[] = [];
@@ -159,7 +158,7 @@ describe.each(CASES)('$label', (entry) => {
       backgroundSubagents: {},
       onInvariantViolation: (error) => reported.push(`不變量：${error.message}`),
     });
-    const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'layer-root');
+    const pump = new ThreadPump(built.agent, 'layer-root');
     const detach = built.attachSession(pump.sessions);
     const persistence = attachSessionPersistence(pump.sessions, store);
     let subagentSessions: number;

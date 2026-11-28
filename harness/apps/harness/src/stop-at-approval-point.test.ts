@@ -23,7 +23,7 @@ import { PrunedMemorySaver } from './pruned-memory-saver.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { TURN_TIMEOUT_REASON } from './settings/turn-timeout.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpActivity, PumpAgent } from './thread-pump.js';
+import type { PumpActivity } from './thread-pump.js';
 import type { TurnClock } from './turn-clock.js';
 
 type Loop = 'langgraph' | 'native';
@@ -83,7 +83,7 @@ async function assemble(
     plugins: [danger],
   });
   const pump = new ThreadPump(
-    built.agent as unknown as PumpAgent,
+    built.agent,
     `approval-point-${loop}`,
     undefined,
     undefined,

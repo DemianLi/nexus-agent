@@ -30,7 +30,6 @@ import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixture
 import { ScriptedChatModel } from './scripted-model.js';
 import { composeAttachSessions } from './session-attach.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 
 const SERVER = fileURLToPath(new URL('./mcp-fixture-server.ts', import.meta.url));
@@ -138,7 +137,7 @@ describe('子代理叫宣告要問的 MCP 工具', () => {
     const handler = createWireHandler({
       auth: TEST_BROWSER_AUTH,
       createAgent: async () => ({
-        agent: built.agent as unknown as PumpAgent,
+        agent: built.agent,
         commands: emptyCommandPoint(),
         stepInbox: built.stepInbox,
         attachSessions: (registry, backgroundPort) => {
@@ -197,7 +196,7 @@ describe('子代理叫宣告要問的 MCP 工具', () => {
       checkpointer: new MemorySaver(),
       plugins: [workerHost(), crm.row],
     });
-    const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'fg-approval');
+    const pump = new ThreadPump(built.agent, 'fg-approval');
     const detach = built.attachSession(pump.sessions);
     const frames: Event[] = [];
     const line = new AbortController();

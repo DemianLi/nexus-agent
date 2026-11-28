@@ -23,7 +23,6 @@ import { createNexusAgent } from './agent-factory.js';
 import { historyPage } from './conversation-history.js';
 import type { ScriptedTurn, ScriptedUsage } from './scripted-model.js';
 import { ScriptedChatModel } from './scripted-model.js';
-import type { PumpAgent } from './thread-pump.js';
 import { ThreadPump } from './thread-pump.js';
 
 async function runTurns(turns: ScriptedTurn[]) {
@@ -34,7 +33,7 @@ async function runTurns(turns: ScriptedTurn[]) {
     summarization: false,
     observationPolicy: false,
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'cache-buckets');
+  const pump = new ThreadPump(built.agent, 'cache-buckets');
   const detach = built.attachSession(pump.sessions);
   const frames: Event[] = [];
   const line = new AbortController();

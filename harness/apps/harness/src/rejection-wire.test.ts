@@ -32,7 +32,6 @@ import { z } from 'zod';
 import { createNexusAgent } from './agent-factory.js';
 import { approvalAt, emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import { composeAttachSessions } from './session-attach.js';
 
@@ -104,7 +103,7 @@ async function open(threadId: string): Promise<Session> {
   const handler = createWireHandler({
     auth: TEST_BROWSER_AUTH,
     createAgent: async () => ({
-      agent: built.agent as unknown as PumpAgent,
+      agent: built.agent,
       commands: emptyCommandPoint(),
       // 同 serve：圍堵照這條記 `tool/call`／`tool/result`，卡從那裡來。
       attachSessions: composeAttachSessions(built),

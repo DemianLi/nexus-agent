@@ -25,7 +25,6 @@ import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
-import type { PumpAgent } from './thread-pump.js';
 import { REAL_TURN_TIMERS } from './turn-clock.js';
 import type { TurnClock } from './turn-clock.js';
 import { createWireHandler } from './wire-handler.js';
@@ -139,7 +138,7 @@ async function assemble(options: {
     auth: TEST_BROWSER_AUTH,
     ...(options.turnClock === undefined ? {} : { turnClock: options.turnClock }),
     createAgent: async () => ({
-      agent: built.agent as unknown as PumpAgent,
+      agent: built.agent,
       commands: emptyCommandPoint(),
       stepInbox: built.stepInbox,
       attachSessions: (registry, backgroundPort) => {
@@ -226,7 +225,7 @@ describe('背景子代理做完，閒著的主對話被叫醒', () => {
       expect(hasDirectHumanTurn(events)).toBe(false);
 
       // 模型手上的訊息：通知是以 human 訊息進去的，字與日誌同一份。
-      const checkpoint = await (r.built.agent as unknown as PumpAgent).getState({
+      const checkpoint = await r.built.agent.getState({
         configurable: { thread_id: 'settle-thread' },
       });
       const messages = (checkpoint.values as { messages: { type?: string; text?: string }[] })
