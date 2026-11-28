@@ -17,8 +17,8 @@
 import { readFileSync, statSync } from 'node:fs';
 import type { Stats } from 'node:fs';
 
-import type { EmbedIdentity, EmbedIdentityResolver } from './embed-login.js';
-import { assertOwnerOnlyMode } from './owner-only.js';
+import type { EmbedIdentity, EmbedIdentityResolver } from './login.js';
+import { assertOwnerOnlyMode } from '../owner-only.js';
 
 /** 對應表在 harness home 底下的檔名。 */
 export const EMBED_IDENTITIES_FILE = 'embed-identities.json';
@@ -152,7 +152,7 @@ function readTable(
 }
 
 /**
- * 管理者寫的身分對應表。實作 {@link EmbedIdentityResolver}：換票、兌換與驗嵌入 cookie（`embed-session.ts`）都問它。
+ * 管理者寫的身分對應表。實作 {@link EmbedIdentityResolver}：換票、兌換與驗嵌入 cookie（`embed/session.ts`）都問它。
  *
  * 查表是同步的：表檔小，stat 之間有間隔，檔沒變就不讀。
  */

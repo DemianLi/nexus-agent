@@ -1,19 +1,19 @@
 /**
  * 嵌入換票的處理器與票（[#2370](https://github.com/DemianLi/nexus-agent/issues/2370)）：服務憑證、身分、一次性票、稽核。
- * 接線（設定列、憑證檔、路由、披露）在 `serve-embed-login.test.ts`。
+ * 接線（設定列、憑證檔、路由、披露）在 `embed/serve-login.test.ts`。
  */
 
 import { describe, expect, it } from 'vitest';
 
-import { sessionIdDigest } from './embed-audit.js';
-import { memoryAudit } from './embed-audit.fixture.js';
+import { sessionIdDigest } from './audit.js';
+import { memoryAudit } from './audit.fixture.js';
 import {
   createEmbedLogin,
   EMBED_EXCHANGE_PATH,
   EmbedTicketStore,
   MAX_EXCHANGE_BODY_BYTES,
-} from './embed-login.js';
-import type { EmbedIdentityResolver } from './embed-login.js';
+} from './login.js';
+import type { EmbedIdentityResolver } from './login.js';
 
 const CRM = 'c'.repeat(43);
 const ERP = 'e'.repeat(43);

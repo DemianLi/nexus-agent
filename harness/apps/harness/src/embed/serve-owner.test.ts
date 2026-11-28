@@ -1,6 +1,6 @@
 /**
  * 嵌入版 thread 的擁有者（[#2370](https://github.com/DemianLi/nexus-agent/issues/2370)），走產品的線：真的 `runServe`、模型換成腳本，
- * 嵌入身分走真的換票、兌換、嵌入 cookie。兩道檢查的拆開量測在 `embed-thread-owner.test.ts`。
+ * 嵌入身分走真的換票、兌換、嵌入 cookie。兩道檢查的拆開量測在 `embed/thread-owner.test.ts`。
  */
 
 import { createHash } from 'node:crypto';
@@ -19,15 +19,15 @@ import {
 } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { sessionIdDigest } from './embed-audit.js';
-import { EMBED_IDENTITIES_FILE } from './embed-identities.js';
-import { EMBED_EXCHANGE_PATH } from './embed-login.js';
-import { EMBED_SESSION_PATH } from './embed-session.js';
-import { exchangeServeToken, fetchWithCookie } from './fixtures.js';
-import { HARNESS_HOME_ENV } from './harness-home.js';
-import { startScriptedServe } from './scripted-serve.js';
-import type { ScriptedServe } from './scripted-serve.js';
-import { sessionHeaderOf } from './session-files.fixture.js';
+import { sessionIdDigest } from './audit.js';
+import { EMBED_IDENTITIES_FILE } from './identities.js';
+import { EMBED_EXCHANGE_PATH } from './login.js';
+import { EMBED_SESSION_PATH } from './session.js';
+import { exchangeServeToken, fetchWithCookie } from '../fixtures.js';
+import { HARNESS_HOME_ENV } from '../harness-home.js';
+import { startScriptedServe } from '../scripted-serve.js';
+import type { ScriptedServe } from '../scripted-serve.js';
+import { sessionHeaderOf } from '../session-files.fixture.js';
 
 const temps: string[] = [];
 let served: ScriptedServe | undefined;

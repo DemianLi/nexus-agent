@@ -4,13 +4,13 @@
  *
  * - `owner`：serve 的擁有者。獨立頁面的會話 cookie（`browser-auth.ts`）與對話行程的 socket（`peer-socket-auth.ts`）都是它，
  *   看得到全部。
- * - `embed`：嵌入方替一位使用者換到的會話（`embed-session.ts`），**只放行 `/embed/` 底下的路徑**，
+ * - `embed`：嵌入方替一位使用者換到的會話（`embed/session.ts`），**只放行 `/embed/` 底下的路徑**，
  *   其餘一律當作沒認證：wire 路由由 `wire-handler.ts` 的 `admit` 判，獨立頁面的靜態檔只認 `browser-auth.ts` 那顆。
  *
  * @module
  */
 
-import { withoutEmbedPrefix } from './embed-profile.js';
+import { withoutEmbedPrefix } from './embed/profile.js';
 
 /** serve 的擁有者。 */
 export interface OwnerPrincipal {

@@ -32,10 +32,10 @@ import type { AiEntry, ConversationState, MuxSocket, WireClient } from '@nexus/w
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 
-import { EMBED_AUDIT_FILE } from './embed-audit.js';
-import { EMBED_IDENTITIES_FILE } from './embed-identities.js';
-import { EMBED_EXCHANGE_PATH } from './embed-login.js';
-import { EMBED_SESSION_PATH } from './embed-session.js';
+import { EMBED_AUDIT_FILE } from './embed/audit.js';
+import { EMBED_IDENTITIES_FILE } from './embed/identities.js';
+import { EMBED_EXCHANGE_PATH } from './embed/login.js';
+import { EMBED_SESSION_PATH } from './embed/session.js';
 import { CREDENTIALS_FILE } from './credentials.js';
 import { approvalAt, exchangeServeToken, fetchWithCookie, foldTurn } from './fixtures.js';
 import {

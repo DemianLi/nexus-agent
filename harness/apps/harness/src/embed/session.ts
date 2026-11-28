@@ -1,6 +1,6 @@
 /**
  * 嵌入專用的會話（[#2370](https://github.com/DemianLi/nexus-agent/issues/2370)，地圖 #2365 第 4 點）：`<nexus-chat>` 拿嵌入方換到的
- * 登入票（`embed-login.ts`）打 `POST /embed/session`，換一顆**只放行 `/embed/` 底下路徑**的簽章 cookie。
+ * 登入票（`embed/login.ts`）打 `POST /embed/session`，換一顆**只放行 `/embed/` 底下路徑**的簽章 cookie。
  *
  * - **跟獨立頁面那顆 cookie 不能互換**：名字不同（`nexus-embed-` 對 `nexus-auth-`），版本前綴不同（`e1.` 對 `v1.`），
  *   簽章用的是從瀏覽器會話密鑰衍生出來的另一把子鑰。把一顆的值放到另一顆的名字底下，簽章就對不上。
@@ -10,7 +10,7 @@
  * - **兌換**：票只能兌換一次（`EmbedTicketStore.redeem`）。兌換時再問一次身分對應，對應被撤掉的票換不到 cookie。
  *   續期就是嵌入方再換一張票、元件再兌換一次：同一個 authority 的嵌入 cookie 同名，新的蓋掉舊的。舊的那顆不失效，到它自己的到期時間為止；
  *   兌換成功時在記憶體記下這條登入最晚的到期時間，已開的下行手上的舊 cookie 過期時據此判斷續上了沒（`recheckOpenStream`，#2489）。
- * - **稽核**：票查得到的每一次都記（`embed-audit.ts`），記好才回應；寫不進去就 500、不設 cookie。票不存在、用過、
+ * - **稽核**：票查得到的每一次都記（`embed/audit.ts`），記好才回應；寫不進去就 500、不設 cookie。票不存在、用過、
  *   本文不對的只計數合併。
  *
  * 回應：`200 { expiresAt, identityFingerprint, threadId? }` 加 `Set-Cookie`；`identityFingerprint` 見
@@ -25,13 +25,18 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
 import { EMBED_PATH_PREFIX } from '@nexus/wire';
 
-import { cookieValue, decodeBase64Url, encodeBase64Url, requestAuthority } from './browser-auth.js';
-import type { EmbedAudit } from './embed-audit.js';
-import { json, plain, readJsonObject } from './embed-http.js';
-import type { EmbedIdentityResolver, EmbedTicketStore } from './embed-login.js';
-import type { EmbedThreadOwner } from './embed-thread-owner.js';
-import { isTrustedWireRequest } from './request-trust.js';
-import type { EmbedPrincipal } from './wire-principal.js';
+import {
+  cookieValue,
+  decodeBase64Url,
+  encodeBase64Url,
+  requestAuthority,
+} from '../browser-auth.js';
+import type { EmbedAudit } from './audit.js';
+import { json, plain, readJsonObject } from './http.js';
+import type { EmbedIdentityResolver, EmbedTicketStore } from './login.js';
+import type { EmbedThreadOwner } from './thread-owner.js';
+import { isTrustedWireRequest } from '../request-trust.js';
+import type { EmbedPrincipal } from '../wire-principal.js';
 
 /** 兌換的路徑（代理後面是 `/nexus/embed/session`）。 */
 export const EMBED_SESSION_PATH = `${EMBED_PATH_PREFIX}/session`;
@@ -76,7 +81,7 @@ function isNonEmptyString(value: unknown): value is string {
 }
 
 /**
- * 驗 cookie 時問的那一支：這個對方帳號現在對到誰（`embed-identities.ts` 的 `EmbedIdentityTable.resolve`）。對到的不是 cookie 上那個使用者代號，
+ * 驗 cookie 時問的那一支：這個對方帳號現在對到誰（`embed/identities.ts` 的 `EmbedIdentityTable.resolve`）。對到的不是 cookie 上那個使用者代號，
  * 算沒對上（見 {@link EmbedCookieRefusal}）。
  */
 export type EmbedIdentityCheck = EmbedIdentityResolver;
@@ -185,7 +190,7 @@ export class EmbedSessionCookies {
   /**
    * 身分指紋（#2370）：讓元件分得出續期的是同一個人還是換了人。
    *
-   * 範圍跟「對話歸誰」一樣（`embed-thread-owner.ts` 的 `mayOpenEmbedThread`）：同一個嵌入方＋使用者代號就相同，
+   * 範圍跟「對話歸誰」一樣（`embed/thread-owner.ts` 的 `mayOpenEmbedThread`）：同一個嵌入方＋使用者代號就相同，
    * 不看對方帳號與 `sessionId`。用自己的子鑰算 HMAC：換成 cookie 那一把，回給瀏覽器的值就是一個有效簽章。
    */
   identityFingerprint(identity: { readonly embedder: string; readonly userId: string }): string {
@@ -339,7 +344,7 @@ export interface EmbedSessionOptions {
   /** 稽核寫不進去時的去處（伺服器日誌）。 */
   readonly warn?: (line: string) => void;
   /**
-   * 這一次登入最新開的那條 thread（#2370，`embed-thread-owner.ts` 的 `latestThreadOfLogin`）：兌換成功時回給元件，讓它接著那一條。
+   * 這一次登入最新開的那條 thread（#2370，`embed/thread-owner.ts` 的 `latestThreadOfLogin`）：兌換成功時回給元件，讓它接著那一條。
    * 缺席（沒有落盤）就不給。查不到不擋兌換：講進伺服器日誌，回應裡沒有 `threadId`。
    */
   readonly latestThread?: (owner: EmbedThreadOwner) => Promise<string | undefined>;

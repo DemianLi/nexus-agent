@@ -1,23 +1,23 @@
 /**
  * 嵌入 cookie 與兌換（[#2370](https://github.com/DemianLi/nexus-agent/issues/2370)）：cookie 跟獨立頁面那顆不能互換、兌換的每一種結果。
- * 接線（路由、`admit` 的放行範圍）在 `serve-embed-login.test.ts`。
+ * 接線（路由、`admit` 的放行範圍）在 `embed/serve-login.test.ts`。
  */
 
 import { createHmac } from 'node:crypto';
 
 import { describe, expect, it } from 'vitest';
 
-import { BrowserAuth } from './browser-auth.js';
-import { memoryAudit } from './embed-audit.fixture.js';
-import type { EmbedIdentityResolver } from './embed-login.js';
-import { EmbedTicketStore } from './embed-login.js';
+import { BrowserAuth } from '../browser-auth.js';
+import { memoryAudit } from './audit.fixture.js';
+import type { EmbedIdentityResolver } from './login.js';
+import { EmbedTicketStore } from './login.js';
 import {
   createEmbedSession,
   EMBED_SESSION_PATH,
   EmbedSessionCookies,
   MAX_SESSION_BODY_BYTES,
-} from './embed-session.js';
-import type { EmbedIdentityCheck, EmbedSessionOptions } from './embed-session.js';
+} from './session.js';
+import type { EmbedIdentityCheck, EmbedSessionOptions } from './session.js';
 
 const SECRET = Buffer.alloc(32, 7);
 const AUTHORITY = '127.0.0.1:8787';

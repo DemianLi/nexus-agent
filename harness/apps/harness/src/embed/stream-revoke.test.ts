@@ -13,21 +13,21 @@ import { join } from 'node:path';
 import { commandPath, EMBED_PATH_PREFIX, historyPath, streamPath } from '@nexus/wire';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createNexusAgent } from './agent-factory.js';
-import { memoryAudit } from './embed-audit.fixture.js';
-import { EMBED_IDENTITIES_FILE, EmbedIdentityTable } from './embed-identities.js';
-import type { ThreadProfile } from './embed-profile.js';
-import { EmbedSessionCookies } from './embed-session.js';
-import type { EmbedCookieVerdict } from './embed-session.js';
-import type { EmbedThreadOwner } from './embed-thread-owner.js';
-import { emptyCommandPoint, loopbackRequest } from './fixtures.js';
-import { PrunedMemorySaver } from './pruned-memory-saver.js';
-import { ScriptedChatModel } from './scripted-model.js';
-import { composeAttachSessions } from './session-attach.js';
-import { createWireHandler } from './wire-handler.js';
-import type { EmbedStreamGuard, ThreadAgent, WireAuth } from './wire-handler.js';
-import { OWNER_PRINCIPAL } from './wire-principal.js';
-import type { EmbedPrincipal, WirePrincipal } from './wire-principal.js';
+import { createNexusAgent } from '../agent-factory.js';
+import { memoryAudit } from './audit.fixture.js';
+import { EMBED_IDENTITIES_FILE, EmbedIdentityTable } from './identities.js';
+import type { ThreadProfile } from './profile.js';
+import { EmbedSessionCookies } from './session.js';
+import type { EmbedCookieVerdict } from './session.js';
+import type { EmbedThreadOwner } from './thread-owner.js';
+import { emptyCommandPoint, loopbackRequest } from '../fixtures.js';
+import { PrunedMemorySaver } from '../pruned-memory-saver.js';
+import { ScriptedChatModel } from '../scripted-model.js';
+import { composeAttachSessions } from '../session-attach.js';
+import { createWireHandler } from '../wire-handler.js';
+import type { EmbedStreamGuard, ThreadAgent, WireAuth } from '../wire-handler.js';
+import { OWNER_PRINCIPAL } from '../wire-principal.js';
+import type { EmbedPrincipal, WirePrincipal } from '../wire-principal.js';
 
 const BASE = 'http://embed-revoke.test';
 const SECRET = Buffer.alloc(32, 9);
@@ -152,7 +152,7 @@ async function startRun(
   expect(((await response.json()) as { type: string }).type).toBe('success');
 }
 
-/** 一條 SSE 下行的讀者：`next` 讀一段文字，讀完回 `undefined`；被切掉的線讀到錯誤（handler 層；經 HTTP 是正常結束，見 `serve-embed-login.test.ts`）。 */
+/** 一條 SSE 下行的讀者：`next` 讀一段文字，讀完回 `undefined`；被切掉的線讀到錯誤（handler 層；經 HTTP 是正常結束，見 `embed/serve-login.test.ts`）。 */
 function sse(response: Response) {
   const reader = response.body!.getReader();
   const decoder = new TextDecoder();
@@ -286,7 +286,7 @@ describe('過期：續上的不切，沒續上的切（#1827 D239 Q5 (c)）', ()
     expect(await kept.next()).toBe(': connected\n\n');
     expect(await dropped.next()).toBe(': connected\n\n');
 
-    // 到期前 60 秒續期：同一條登入換到一顆新的（兌換成功時 `embed-session.ts` 叫這一支）。
+    // 到期前 60 秒續期：同一條登入換到一顆新的（兌換成功時 `embed/session.ts` 叫這一支）。
     clock += 840_000;
     cookies.recordRenewal(renewing, cookies.issue('localhost', renewing).expiresAt);
     clock += 60_001;

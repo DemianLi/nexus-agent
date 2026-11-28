@@ -54,7 +54,7 @@ interface BrowserCookiePayload {
   readonly expiresAt: number;
 }
 
-/** base64url 編碼（`embed-session.ts` 的嵌入 cookie 共用）。 */
+/** base64url 編碼（`embed/session.ts` 的嵌入 cookie 共用）。 */
 export function encodeBase64Url(value: Uint8Array): string {
   return Buffer.from(value).toString('base64url');
 }

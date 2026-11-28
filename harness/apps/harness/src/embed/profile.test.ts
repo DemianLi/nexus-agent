@@ -31,16 +31,16 @@ import {
 } from '@nexus/wire';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { embedApprovalReason } from './embed-profile.js';
-import { exchangeServeToken, fetchWithCookie } from './fixtures.js';
-import { ScriptedChatModel } from './scripted-model.js';
-import type { ScriptedTurn } from './scripted-model.js';
-import { startScriptedServe } from './scripted-serve.js';
-import type { ScriptedServe } from './scripted-serve.js';
-import { rewriteSessionHeader, sessionOf } from './session-files.fixture.js';
+import { embedApprovalReason } from './profile.js';
+import { exchangeServeToken, fetchWithCookie } from '../fixtures.js';
+import { ScriptedChatModel } from '../scripted-model.js';
+import type { ScriptedTurn } from '../scripted-model.js';
+import { startScriptedServe } from '../scripted-serve.js';
+import type { ScriptedServe } from '../scripted-serve.js';
+import { rewriteSessionHeader, sessionOf } from '../session-files.fixture.js';
 
-const SERVER = fileURLToPath(new URL('./mcp-fixture-server.ts', import.meta.url));
-const HARNESS = fileURLToPath(new URL('..', import.meta.url));
+const SERVER = fileURLToPath(new URL('../mcp-fixture-server.ts', import.meta.url));
+const HARNESS = fileURLToPath(new URL('../..', import.meta.url));
 const RECORD = publicToolName('crm', 'record_order');
 const SEARCH = publicToolName('crm', 'orders.search');
 

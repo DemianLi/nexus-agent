@@ -8,7 +8,7 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { openEmbedAudit, UNAUTHENTICATED_WINDOW_MS } from './embed-audit.js';
+import { openEmbedAudit, UNAUTHENTICATED_WINDOW_MS } from './audit.js';
 
 const temporary: string[] = [];
 
