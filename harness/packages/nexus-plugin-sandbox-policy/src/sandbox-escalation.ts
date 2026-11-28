@@ -114,24 +114,11 @@ export const SANDBOX_ESCALATION_TOOL_NAME = 'request_sandbox_escalation';
  */
 export const ESCALATION_TARGETS = ['workspace-write'] as const;
 
-/**
- * 升級可達表：鍵是這一刻的模式，值是從它**經升級**升得到的那幾格。每一格都比鍵嚴格更寬，但比鍵寬的不一定在裡面——
- * 寬窄本身看 {@link SANDBOX_MODE_WIDTH}。
- */
+/** 升級可達表：鍵是這一刻的模式，值是從它**經升級**升得到的那幾格。 */
 export const ESCALATABLE_MODES: Readonly<Record<SandboxMode, readonly SandboxMode[]>> = {
   'read-only': ['workspace-write'],
   'workspace-write': [],
   'danger-full-access': [],
-};
-
-/**
- * 沙箱模式的寬窄序，越大越寬。只表達寬窄，不表達升不升得到（那是 {@link ESCALATABLE_MODES}）。
- * `@nexus/plugin-permission-presets` 自留一份同樣的序，harness 的 `permission-resume-narrow.test.ts` 逐格對照兩邊。
- */
-export const SANDBOX_MODE_WIDTH: Readonly<Record<SandboxMode, number>> = {
-  'read-only': 0,
-  'workspace-write': 1,
-  'danger-full-access': 2,
 };
 
 /**
