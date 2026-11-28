@@ -70,7 +70,7 @@ export type { PermissionCatalog } from '@nexus/wire';
  */
 export const PERMISSION_PRESETS_CONTRACT_VERSION = '1.2.0';
 
-const SANDBOX_WIDTH: Readonly<Record<SandboxMode, number>> = {
+const WIDTH_RANK: Readonly<Record<SandboxMode, number>> = {
   'read-only': 0,
   'workspace-write': 1,
   'danger-full-access': 2,
@@ -82,7 +82,7 @@ const SANDBOX_WIDTH: Readonly<Record<SandboxMode, number>> = {
  * @param b - 另一個沙箱模式。
  */
 export function isSandboxWider(a: SandboxMode, b: SandboxMode): boolean {
-  return SANDBOX_WIDTH[a] > SANDBOX_WIDTH[b];
+  return WIDTH_RANK[a] > WIDTH_RANK[b];
 }
 
 /** 服務名：宿主讀折進 `registry.services` 的這個名字。 */
