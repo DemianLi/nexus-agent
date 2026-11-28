@@ -66,9 +66,8 @@ import type {
 } from '@nexus/approval-channel';
 import type { Context } from '@nexus/cordis';
 import { defineManifest, injectOf, need, service } from '@nexus/sdk';
-import { isHumanInputUnavailable, toolsToken } from '@nexus/tools';
+import { isHumanInputUnavailable, refusal, toolsToken, zodTool } from '@nexus/tools';
 import type {
-  JsonSchema,
   JsonValue,
   NexusTool,
   NexusToolResult,
@@ -190,28 +189,22 @@ export function noAnswererMessage(channel: ApprovalChannel): string {
 export function createAskUserTool(
   channelOf: (exec: ToolExec) => ApprovalChannel | undefined,
 ): NexusTool {
-  return {
+  return zodTool({
     name: ASK_USER_QUESTION_TOOL_NAME,
     description: ASK_USER_QUESTION_DESCRIPTION,
-    parameters: z.toJSONSchema(askSchema, { io: 'input' }) as JsonSchema,
-    execute: async (args, exec): Promise<NexusToolResult> => {
-      const { questions } = askSchema.parse(args);
+    schema: askSchema,
+    run: async ({ questions }, exec): Promise<NexusToolResult> => {
       // **回 `ok: false`，不是 `throw`。** 兩者在模型那頭
       // 看起來一樣，在執行期不一樣：這個工具的四條錯誤出口有一條發生在 **resume
       // 之後**（人放棄整組），而那一輪的例外會從 LangGraph 的 stream mux 逸出成
       // unhandled rejection——實測整場 run 死掉，而不是模型收到一則錯誤。
       // 宿主把 `ok: false` 轉成 `toolRefusal`，與核准閘門的 `denial()` 同形，`Error: ` 前綴也由它加（#318）。
-      const failed = (message: string, error?: ToolErrorInfo): NexusToolResult => ({
-        ok: false,
-        content: message,
-        ...(error !== undefined && { error }),
-      });
       // **沒人提供就是沒有答題者，不是「有人在」**（#669）：缺席時若退成 `{ kind: 'human' }`，一份不掛 host-services 的
       // 組裝會拿到一顆以為有人在答的工具，問了就停在一個沒人接的中斷上。
       const channel = channelOf(exec);
-      if (channel === undefined) return failed(NO_CHANNEL_MESSAGE);
-      if (channel.kind !== 'human') return failed(noAnswererMessage(channel));
-      if (questions.length === 0) return failed(EMPTY_QUESTIONS_MESSAGE);
+      if (channel === undefined) return refusal(NO_CHANNEL_MESSAGE);
+      if (channel.kind !== 'human') return refusal(noAnswererMessage(channel));
+      if (questions.length === 0) return refusal(EMPTY_QUESTIONS_MESSAGE);
 
       // `exec.interrupt` 在 `langgraph` 下用拋例外傳播，只接住「這裡沒有人可以回答」（#2358），其餘原樣往外拋；`langgraph` 恢復時
       // 本體重跑，上面幾格只讀不寫。
@@ -233,14 +226,14 @@ export function createAskUserTool(
           AskUserAnswer | undefined;
       } catch (error) {
         if (isHumanInputUnavailable(error))
-          return failed(noAnswererMessage({ kind: 'no-channel' }));
+          return refusal(noAnswererMessage({ kind: 'no-channel' }));
         throw error;
       }
 
-      if (answer?.cancelled === true) return failed(CANCELLED_MESSAGE, CANCELLED_ERROR);
+      if (answer?.cancelled === true) return refusal(CANCELLED_MESSAGE, CANCELLED_ERROR);
       const answers = answer?.answers;
       if (!Array.isArray(answers)) {
-        return failed(
+        return refusal(
           `問答回覆看不懂：${JSON.stringify(answer)}。` +
             `這一格只收 { answers: [{ id, selected: string[], custom?: string }] }。`,
         );
@@ -256,7 +249,7 @@ export function createAskUserTool(
         }),
       };
     },
-  };
+  });
 }
 
 /**

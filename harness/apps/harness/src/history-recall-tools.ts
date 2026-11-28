@@ -22,7 +22,8 @@ import {
   historySearch,
 } from '@nexus/core';
 import type { PluginEntry, SessionLookup } from '@nexus/core';
-import type { JsonSchema, NexusTool, NexusToolResult, ToolExec } from '@nexus/tools';
+import { refusal, zodTool } from '@nexus/tools';
+import type { NexusTool, NexusToolResult, ToolExec } from '@nexus/tools';
 import { z } from 'zod';
 
 // 轉接器不收 `integer`、`minimum`、`maximum`，所以數字的形狀與範圍在這裡驗。
@@ -90,21 +91,19 @@ function build<Args extends object>(
   lookup: (exec: ToolExec) => SessionLookup,
   run: (events: Parameters<typeof historyRead>[0], args: Args) => NexusToolResult,
 ): NexusTool {
-  return {
+  return zodTool({
     name,
     description,
-    parameters: z.toJSONSchema(schema, { io: 'input' }) as JsonSchema,
-    execute: async (args, exec): Promise<NexusToolResult> => {
-      const parsed = schema.safeParse(args);
-      if (!parsed.success) return { ok: false, content: z.prettifyError(parsed.error) };
-      const problem = outOfRange(parsed.data);
-      if (problem !== undefined) return { ok: false, content: problem };
+    schema,
+    run: (args, exec): NexusToolResult => {
+      const problem = outOfRange(args);
+      if (problem !== undefined) return refusal(problem);
       const found = lookup(exec);
-      if (found.kind === 'not-attached') return { ok: false, content: NOT_ATTACHED };
-      if (found.kind !== 'ok') return { ok: false, content: UNKNOWN_CALLER };
-      return run(found.log.events, parsed.data);
+      if (found.kind === 'not-attached') return refusal(NOT_ATTACHED);
+      if (found.kind !== 'ok') return refusal(UNKNOWN_CALLER);
+      return run(found.log.events, args);
     },
-  };
+  });
 }
 
 /**

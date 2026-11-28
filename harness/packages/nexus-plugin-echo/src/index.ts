@@ -25,8 +25,8 @@
 
 import type { Context } from '@nexus/cordis';
 import { defineManifest, injectOf, need, service } from '@nexus/sdk';
-import { toolsToken } from '@nexus/tools';
-import type { JsonSchema, NexusTool } from '@nexus/tools';
+import { toolsToken, zodTool } from '@nexus/tools';
+import type { NexusTool } from '@nexus/tools';
 import { z } from 'zod';
 
 /** 註冊出來的工具名。組裝點要把它排進 `toolOrder` 時用得到。 */
@@ -65,15 +65,12 @@ const echoToolSchema = z.object({
  * @returns 工具實例。
  */
 export function createEchoTool(prefix: string = DEFAULT_ECHO_PREFIX): NexusTool {
-  return {
+  return zodTool({
     name: ECHO_TOOL_NAME,
     description: '把收到的訊息原樣回聲，用來確認工具接線是通的。',
-    parameters: z.toJSONSchema(echoToolSchema, { io: 'input' }) as JsonSchema,
-    execute: async (args) => {
-      const { message } = echoToolSchema.parse(args);
-      return { ok: true, content: `${prefix}：${message}` };
-    },
-  };
+    schema: echoToolSchema,
+    run: ({ message }) => ({ ok: true, content: `${prefix}：${message}` }),
+  });
 }
 
 /** 插件在樹上的列用的名字（`ctx.fiber.runtime.name`，錯誤訊息與 log 用）。 */

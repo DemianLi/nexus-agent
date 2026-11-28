@@ -40,8 +40,8 @@
 
 import type { Context } from '@nexus/cordis';
 import { defineManifest, injectOf, need, service } from '@nexus/sdk';
-import { toolsToken } from '@nexus/tools';
-import type { JsonSchema, NexusTool, NexusToolResult } from '@nexus/tools';
+import { toolsToken, zodTool } from '@nexus/tools';
+import type { NexusTool, NexusToolResult } from '@nexus/tools';
 import { shouldInterruptAfterDeadline } from 'quickjs-emscripten';
 import type { QuickJSContext, QuickJSHandle, QuickJSWASMModule } from 'quickjs-emscripten';
 import { z } from 'zod';
@@ -157,15 +157,14 @@ const runJavascriptSchema = z.object({
 export function createRunJavascriptTool(config: QuickJsConfig, modules: QuickJsModules): NexusTool {
   const { timeoutMs, memoryLimitBytes, maxStackSizeBytes } = config;
   const limits = { timeoutMs, memoryLimitBytes, maxStackSizeBytes };
-  return {
+  return zodTool({
     name: RUN_JAVASCRIPT_TOOL_NAME,
     description:
       '在一個隔離的 QuickJS 直譯器裡求值一段 JavaScript，回傳最後一個運算式的值。' +
       `VM 裡沒有檔案系統、沒有網路、沒有 require / import / process，只有標準的 ECMAScript。` +
       `執行超過 ${timeoutMs} 毫秒會被中斷。`,
-    parameters: z.toJSONSchema(runJavascriptSchema, { io: 'input' }) as JsonSchema,
-    execute: async (args) => {
-      const { code } = runJavascriptSchema.parse(args);
+    schema: runJavascriptSchema,
+    run: async ({ code }) => {
       const quickjs = await modules.current();
       try {
         return { ok: true, content: runInVm(quickjs, code, limits) };
@@ -178,7 +177,7 @@ export function createRunJavascriptTool(config: QuickJsConfig, modules: QuickJsM
         throw error;
       }
     },
-  };
+  });
 }
 
 /**

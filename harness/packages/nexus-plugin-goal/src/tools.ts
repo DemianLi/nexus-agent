@@ -136,6 +136,7 @@ import { z } from 'zod';
 import { goalId } from '@nexus/goal';
 import type { GoalRef, GoalView } from '@nexus/goal';
 import type { SessionAddress, SessionLog } from '@nexus/session';
+import { zodTool } from '@nexus/tools';
 import type { JsonSchema, NexusTool, NexusToolResult, ToolErrorInfo, ToolExec } from '@nexus/tools';
 
 import { completionAuthority, hasDirectHumanTurn } from './authority.js';
@@ -653,12 +654,11 @@ export function createGoalTools(
     },
   };
 
-  const create: NexusTool = {
+  const create = zodTool({
     name: GOAL_CREATE_TOOL_NAME,
     description: CREATE_DESCRIPTION,
-    parameters: z.toJSONSchema(createSchema, { io: 'input' }) as JsonSchema,
-    execute: async (raw, exec) => {
-      const args = createSchema.parse(raw);
+    schema: createSchema,
+    run: async (args, exec) => {
       const reply = answer;
       const found = resolve(wiring, exec);
       if (found.kind === 'refused') return reply(refuse(found.message));
@@ -676,14 +676,13 @@ export function createGoalTools(
         ),
       );
     },
-  };
+  });
 
-  const update: NexusTool = {
+  const update = zodTool({
     name: GOAL_UPDATE_TOOL_NAME,
     description: updateDescription(blockedAfterConsecutiveRounds),
-    parameters: z.toJSONSchema(updateSchema, { io: 'input' }) as JsonSchema,
-    execute: async (raw, exec) => {
-      const args: UpdateArgs = updateSchema.parse(raw);
+    schema: updateSchema,
+    run: async (args: UpdateArgs, exec) => {
       const reply = answer;
       const found = resolve(wiring, exec);
       if (found.kind === 'refused') return reply(refuse(found.message));
@@ -764,6 +763,6 @@ export function createGoalTools(
       }
       return wrapup(text, outcome.goal.objective, args, exec);
     },
-  };
+  });
   return [get, create, update];
 }

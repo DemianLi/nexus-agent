@@ -191,11 +191,10 @@ import { defineManifest, injectOf, need, service } from '@nexus/sdk';
 import { sessionLookupToken } from '@nexus/session';
 import type { SessionEvent, SessionLog, SessionLookup, SessionSubject } from '@nexus/session';
 import { SECTION_ORDERS } from '@nexus/system-prompt';
-import { isHumanInputUnavailable, toolsToken } from '@nexus/tools';
+import { isHumanInputUnavailable, refusal, toolsToken } from '@nexus/tools';
 import type {
   JsonValue,
   NexusTool,
-  NexusToolResult,
   ToolExec,
   ToolThread,
   ToolThreadSection,
@@ -539,7 +538,6 @@ function createExitPlanModeTool(
   channelOf: () => ApprovalChannel | undefined,
   queueExit: (session: PlanModeSession) => void,
 ): NexusTool {
-  const refuse = (content: string): NexusToolResult => ({ ok: false, content });
   return {
     name: EXIT_PLAN_MODE_TOOL_NAME,
     description: EXIT_PLAN_MODE_DESCRIPTION,
@@ -548,14 +546,14 @@ function createExitPlanModeTool(
     async execute(args, exec) {
       const plan = args.plan as string;
       const found = lookup(exec);
-      if (found.kind === 'not-attached') return refuse(PLAN_NOT_ATTACHED_TOOL_MESSAGE);
+      if (found.kind === 'not-attached') return refusal(PLAN_NOT_ATTACHED_TOOL_MESSAGE);
       if (found.kind === 'not-root' || !found.session.active()) {
-        return refuse(NOT_IN_PLAN_MODE_MESSAGE);
+        return refusal(NOT_IN_PLAN_MODE_MESSAGE);
       }
-      if (!/^#\s+\S/u.test(plan.trim())) return refuse(PLAN_HEADING_REQUIRED_MESSAGE);
+      if (!/^#\s+\S/u.test(plan.trim())) return refusal(PLAN_HEADING_REQUIRED_MESSAGE);
       const channel = channelOf();
-      if (channel === undefined) return refuse(PLAN_NO_CHANNEL_MESSAGE);
-      if (channel.kind !== 'human') return refuse(PLAN_NO_REVIEWER_MESSAGE);
+      if (channel === undefined) return refusal(PLAN_NO_CHANNEL_MESSAGE);
+      if (channel.kind !== 'human') return refusal(PLAN_NO_REVIEWER_MESSAGE);
 
       const payload: QuestionInterruptPayload = {
         kind: QUESTION_INTERRUPT_KIND,
@@ -579,7 +577,7 @@ function createExitPlanModeTool(
         reply = (await exec.interrupt(payload as unknown as JsonValue)) as
           QuestionReply | undefined;
       } catch (error) {
-        if (isHumanInputUnavailable(error)) return refuse(PLAN_NO_REVIEWER_MESSAGE);
+        if (isHumanInputUnavailable(error)) return refusal(PLAN_NO_REVIEWER_MESSAGE);
         throw error;
       }
 
@@ -600,7 +598,7 @@ function createExitPlanModeTool(
         item.selected[0] !== PLAN_APPROVE_LABEL ||
         item.custom !== undefined
       ) {
-        return refuse(planFeedbackMessage(item?.custom ?? ''));
+        return refusal(planFeedbackMessage(item?.custom ?? ''));
       }
       queueExit(found.session);
       return { ok: true, content: PLAN_APPROVED_MESSAGE };

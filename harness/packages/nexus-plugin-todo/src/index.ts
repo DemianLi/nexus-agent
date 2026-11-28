@@ -87,7 +87,7 @@ import type { Context } from '@nexus/cordis';
 import { defineManifest, injectOf, need, service } from '@nexus/sdk';
 import { sessionLookupToken, TODO_STATUSES } from '@nexus/session';
 import type { SessionLookup, TodoItem, TodoStatus } from '@nexus/session';
-import { toolsToken } from '@nexus/tools';
+import { refusal, toolsToken } from '@nexus/tools';
 import type { JsonSchema, NexusTool, NexusToolResult, ToolExec } from '@nexus/tools';
 import { z } from 'zod';
 
@@ -280,7 +280,6 @@ export function createTodoTool(
     execute: async (args, exec): Promise<NexusToolResult> => {
       // 四條出口都是「這次呼叫沒有生效」，一律回錯誤訊息、不帶碼：dsh 對驗證失敗拋的是
       // 一般 `Error`，後三條 dsh 沒有對應物。
-      const refuse = (message: string): NexusToolResult => ({ ok: false, content: message });
       // **先驗再找日誌**：驗不過的那一次連日誌都不必問，而且錯誤訊息與「寫不進去」
       // 是兩回事——前者是模型送錯東西，後者是接線的問題。
       //
@@ -289,12 +288,12 @@ export function createTodoTool(
       try {
         todos = toTodoList(todoToolSchema.parse(args).todos, allowParallel);
       } catch (error: unknown) {
-        return refuse(error instanceof Error ? error.message : String(error));
+        return refusal(error instanceof Error ? error.message : String(error));
       }
       const found = lookup(exec);
-      if (found.kind === 'not-attached') return refuse(TODO_NOT_ATTACHED_MESSAGE);
-      if (found.kind === 'unknown-caller') return refuse(TODO_UNKNOWN_CALLER_MESSAGE);
-      if (found.kind === 'ambiguous') return refuse(todoAmbiguousMessage(found.count));
+      if (found.kind === 'not-attached') return refusal(TODO_NOT_ATTACHED_MESSAGE);
+      if (found.kind === 'unknown-caller') return refusal(TODO_UNKNOWN_CALLER_MESSAGE);
+      if (found.kind === 'ambiguous') return refusal(todoAmbiguousMessage(found.count));
       found.log.append('todo/write', { todos });
       return { ok: true, content: todoCountsMessage(todos) };
     },

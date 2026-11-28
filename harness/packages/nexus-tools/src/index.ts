@@ -5,7 +5,7 @@
  *
  * | 角色 | 是誰 | 依賴什麼 |
  * | --- | --- | --- |
- * | 定義 | 這個套件：token、介面、契約版本 | 只有 `@nexus/sdk`（與工具的型別） |
+ * | 定義 | 這個套件：token、介面、契約版本 | 只有 `@nexus/sdk`（與工具的型別；`zodTool` 用 peer 的 `zod`） |
  * | 提供者 | 樹上一列，行程級的工具登記處（#1416 PR 2）：同一個套件的另一個入口 `@nexus/tools/provider`，由宿主（`harness/apps/harness`）掛一列 | 這個套件、`@nexus/sdk` |
  * | 消費者 | 想註冊工具的插件 | **只有這個套件**與 `@nexus/sdk`，永不 import 提供者 |
  *
@@ -21,6 +21,7 @@
 
 import type { StructuredToolInterface } from '@langchain/core/tools';
 import { defineToken } from '@nexus/sdk';
+import { z } from 'zod';
 
 /**
  * 契約版本（semver）。介面破壞性改動跳 major，消費者的 `inject` 範圍擋下不相容的提供者。
@@ -221,6 +222,47 @@ export function isNexusTool(tool: NexusTool | StructuredToolInterface): tool is 
 }
 
 /**
+ * 一次預期得到的拒絕：回 `ok: false`，不 reject。
+ *
+ * 中斷之後才落定的出口拋出去，會在 resume 那一輪逸出成整場 run 死掉，所以預期中的失敗都走這一格。`content` **不要自己帶 `Error: `**，
+ * 宿主照 `toolRefusal` 加前綴。
+ *
+ * @param content - 模型看到的原因。
+ * @param error - 要帶進日誌 `tool/result` 的碼；省略就不帶這一格。
+ * @returns 失敗的 {@link NexusToolResult}。
+ */
+export function refusal(content: string, error?: ToolErrorInfo): NexusToolResult {
+  return { ok: false, content, ...(error !== undefined && { error }) };
+}
+
+export type ZodToolSpec<Args> = Omit<NexusTool, 'parameters' | 'execute' | 'rawParameters'> & {
+  /** 參數的 zod schema，只寫這一次：`parameters` 與驗證都從它來。 */
+  readonly schema: z.ZodType<Args>;
+  /** 參數驗過之後才跑，拿到的是收窄過的型別。 */
+  run(args: Args, exec: ToolExec): NexusToolResult | Promise<NexusToolResult>;
+};
+
+/**
+ * 用 zod schema 宣告一個 {@link NexusTool}：`parameters` 是 `z.toJSONSchema(schema, { io: 'input' })`，`execute` 先 `safeParse`，
+ * 驗不過回 {@link refusal}（內容是 `z.prettifyError` 的輸出，不拋錯），過了才把收窄過的參數交給 `run`。
+ *
+ * @param spec - 工具的宣告，見 {@link ZodToolSpec}。
+ * @returns 可以登記的工具。
+ */
+export function zodTool<Args>(spec: ZodToolSpec<Args>): NexusTool {
+  const { schema, run, ...rest } = spec;
+  return {
+    ...rest,
+    parameters: z.toJSONSchema(schema, { io: 'input' }) as JsonSchema,
+    execute: async (args, exec) => {
+      const parsed = schema.safeParse(args);
+      if (!parsed.success) return refusal(z.prettifyError(parsed.error));
+      return run(parsed.data, exec);
+    },
+  };
+}
+
+/**
  * 子代理叫到 `rootOnly` 工具時，那一份拒絕樁自己帶的句與碼（#1458 Q3 (a)）。形狀對應 `@nexus/core` 註冊點的
  * `RootOnlyRefusal`，但這個套件不 import core，所以結構型別寫在這裡。
  */
@@ -232,7 +274,7 @@ export interface ToolRootOnlyRefusal {
 }
 
 /**
- * 一個能「驗」的輸出 schema。只要求 `safeParse`——這個套件不相依 `zod`，消費者傳 zod 的 `ZodType` 就吻合。
+ * 一個能「驗」的輸出 schema。只要求 `safeParse`，消費者傳 zod 的 `ZodType` 就吻合。
  */
 export interface ToolOutputSchema {
   safeParse(value: unknown): { readonly success: boolean };

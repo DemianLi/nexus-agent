@@ -76,14 +76,8 @@ import type { Context } from '@nexus/cordis';
 import { fsToken } from '@nexus/fs';
 import type { FsLookup } from '@nexus/fs';
 import { defineManifest, injectOf, need, service } from '@nexus/sdk';
-import { toolsToken } from '@nexus/tools';
-import type {
-  JsonSchema,
-  NexusTool,
-  NexusToolResult,
-  ToolExec,
-  ToolGateListener,
-} from '@nexus/tools';
+import { refusal, toolsToken, zodTool } from '@nexus/tools';
+import type { NexusTool, NexusToolResult, ToolExec, ToolGateListener } from '@nexus/tools';
 import { resolveBackend } from 'deepagents';
 import type { BackendProtocolV2 } from 'deepagents';
 import { z } from 'zod';
@@ -202,40 +196,36 @@ export const SUBMIT_RECORD_NO_BACKEND_MESSAGE =
  * @returns 可以登記的工具。
  */
 export function createSubmitRecordTool(fsFor: (exec: ToolExec) => FsLookup): NexusTool {
-  return {
+  return zodTool({
     name: SUBMIT_RECORD_TOOL_NAME,
     description: SUBMIT_RECORD_DESCRIPTION,
-    parameters: z.toJSONSchema(submitSchema, { io: 'input' }) as JsonSchema,
-    execute: async (raw, exec): Promise<NexusToolResult> => {
-      const args = submitSchema.parse(raw);
-      // 前綴由宿主加（#318）。
-      const failed = (message: string): NexusToolResult => ({ ok: false, content: message });
-
+    schema: submitSchema,
+    run: async (args, exec): Promise<NexusToolResult> => {
       // **拿不到就拒絕，不退回預設**，見模組註解。
       const found = fsFor(exec);
-      if (found.kind !== 'ok') return failed(SUBMIT_RECORD_NO_BACKEND_MESSAGE);
+      if (found.kind !== 'ok') return refusal(SUBMIT_RECORD_NO_BACKEND_MESSAGE);
       const backend = found.fs.backend();
-      if (backend === undefined) return failed(SUBMIT_RECORD_NO_BACKEND_MESSAGE);
+      if (backend === undefined) return refusal(SUBMIT_RECORD_NO_BACKEND_MESSAGE);
       // 把手的 backend 是實例，不是工廠，所以 `resolveBackend` 不讀第二個參數。
       const fs = await resolveBackend(backend, undefined as never);
       const current = await readWhole(fs, args.file_path);
       if (current.binary === true) {
-        return failed(`"${args.file_path}" 讀出來不是文字——這個工具只寫得了 CSV，所以沒有寫。`);
+        return refusal(`"${args.file_path}" 讀出來不是文字——這個工具只寫得了 CSV，所以沒有寫。`);
       }
       const next = appendRow(current.text, args.record);
-      if ('refusal' in next) return failed(next.refusal);
+      if ('refusal' in next) return refusal(next.refusal);
 
       const written = await fs.write(args.file_path, next.text);
       if (written.error !== undefined)
-        return failed(`寫不進 "${args.file_path}"：${written.error}`);
+        return refusal(`寫不進 "${args.file_path}"：${written.error}`);
 
-      if (written.filesUpdate) return failed(submitRecordStateUpdateMessage(args.file_path));
+      if (written.filesUpdate) return refusal(submitRecordStateUpdateMessage(args.file_path));
       return {
         ok: true,
         content: `已經寫進 "${args.file_path}"：${formatCsvRow(Object.values(args.record))}`,
       };
     },
-  };
+  });
 }
 
 /**

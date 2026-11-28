@@ -7,8 +7,8 @@ import { checkConformance, defineManifest, injectOf, need, service } from '@nexu
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
-import { isNexusTool, TOOLS_CONTRACT_VERSION, toolsToken } from './index.js';
-import type { NexusTool } from './index.js';
+import { isNexusTool, refusal, TOOLS_CONTRACT_VERSION, toolsToken, zodTool } from './index.js';
+import type { NexusTool, ToolExec } from './index.js';
 import { createToolsProvider } from './provider.js';
 
 const echoTool = (name: string): StructuredToolInterface =>
@@ -95,7 +95,8 @@ describe('@nexus/tools 的定義', () => {
     // 插件與服務定義套件把框架／規範套件放 peerDependencies，開發時由 devDependencies 補上。
     // `ContractError` 的 `instanceof` 靠「宿主與這個套件看到同一份 `@nexus/sdk`」，放進 dependencies 就可能各裝一份。
     expect(Object.keys(manifest.dependencies)).toEqual(['@langchain/core']);
-    expect(manifest.peerDependencies).toEqual({ '@nexus/sdk': 'workspace:*' });
+    expect(manifest.peerDependencies).toEqual({ '@nexus/sdk': 'workspace:*', zod: '^4.6.7' });
+    expect(manifest.devDependencies['zod']).toBe('^4.6.7');
     expect(manifest.devDependencies['@nexus/sdk']).toBe('workspace:*');
     const all = Object.keys({
       ...manifest.dependencies,
@@ -103,5 +104,109 @@ describe('@nexus/tools 的定義', () => {
       ...manifest.devDependencies,
     });
     expect(all).not.toContain('@nexus/core');
+  });
+});
+
+const exec = { callId: 'c1' } as unknown as ToolExec;
+
+describe('refusal', () => {
+  it('只有內容時是 ok:false，不帶 error 這一格', () => {
+    const result = refusal('不行');
+    expect(result).toEqual({ ok: false, content: '不行' });
+    expect(Object.keys(result)).toEqual(['ok', 'content']);
+  });
+
+  it('帶碼時原樣放進 error', () => {
+    expect(refusal('不行', { name: 'X', code: 'Y' })).toEqual({
+      ok: false,
+      content: '不行',
+      error: { name: 'X', code: 'Y' },
+    });
+  });
+});
+
+describe('zodTool', () => {
+  const schema = z.object({
+    message: z.string().describe('要回聲的訊息'),
+    times: z.number().optional(),
+    mode: z.enum(['a', 'b']).default('a'),
+  });
+
+  it('parameters 與手寫的 JSON Schema 位元組相同', () => {
+    const built = zodTool({
+      name: 'echo',
+      description: 'd',
+      schema,
+      run: () => ({ ok: true, content: '' }),
+    });
+    const handWritten = {
+      $schema: 'https://json-schema.org/draft/2020-12/schema',
+      type: 'object',
+      properties: {
+        message: { type: 'string', description: '要回聲的訊息' },
+        times: { type: 'number' },
+        mode: { default: 'a', type: 'string', enum: ['a', 'b'] },
+      },
+      required: ['message'],
+    };
+    expect(JSON.stringify(built.parameters)).toBe(JSON.stringify(handWritten));
+  });
+
+  it('驗不過回 ok:false，內容是 z.prettifyError 的輸出，不跑 run、不拋錯', async () => {
+    let ran = false;
+    const built = zodTool({
+      name: 'echo',
+      description: 'd',
+      schema,
+      run: () => {
+        ran = true;
+        return { ok: true, content: '' };
+      },
+    });
+    const result = await built.execute({ message: 1 }, exec);
+    expect(result).toEqual({
+      ok: false,
+      content: '✖ Invalid input: expected string, received number\n  → at message',
+    });
+    expect(ran).toBe(false);
+  });
+
+  it('驗過把收窄過的參數與 exec 交給 run，run 的結果原樣回', async () => {
+    const seen: unknown[] = [];
+    const built = zodTool({
+      name: 'echo',
+      description: 'd',
+      schema,
+      run: async (args, given) => {
+        seen.push(args, given);
+        return { ok: true, content: args.message };
+      },
+    });
+    expect(await built.execute({ message: 'hi' }, exec)).toEqual({ ok: true, content: 'hi' });
+    expect(seen).toEqual([{ message: 'hi', mode: 'a' }, exec]);
+  });
+
+  it('NexusTool 其他欄位原樣帶過去，不帶 schema 與 run', () => {
+    const built = zodTool({
+      name: 'echo',
+      description: 'd',
+      concludesTurn: true,
+      timeoutMs: 5,
+      schema,
+      run: () => ({ ok: true, content: '' }),
+    });
+    expect(built.name).toBe('echo');
+    expect(built.description).toBe('d');
+    expect(built.concludesTurn).toBe(true);
+    expect(built.timeoutMs).toBe(5);
+    expect(built.rawParameters).toBeUndefined();
+    expect(Object.keys(built).sort()).toEqual([
+      'concludesTurn',
+      'description',
+      'execute',
+      'name',
+      'parameters',
+      'timeoutMs',
+    ]);
   });
 });

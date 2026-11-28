@@ -115,14 +115,8 @@ import type { FsLookup } from '@nexus/fs';
 import { defineManifest, injectOf, need, service } from '@nexus/sdk';
 import { sessionLookupToken } from '@nexus/session';
 import type { PresentedFile, SessionAddress, SessionLog, SessionLookup } from '@nexus/session';
-import { toolsToken } from '@nexus/tools';
-import type {
-  JsonSchema,
-  NexusTool,
-  NexusToolResult,
-  ToolExec,
-  ToolResultListener,
-} from '@nexus/tools';
+import { refusal, toolsToken, zodTool } from '@nexus/tools';
+import type { NexusTool, NexusToolResult, ToolExec, ToolResultListener } from '@nexus/tools';
 import { adaptBackendProtocol } from 'deepagents';
 import type { AnyBackendProtocol } from 'deepagents';
 import { z } from 'zod';
@@ -340,28 +334,19 @@ export function createPresentDelivery(maxFiles: number, lookups: PresentLookups)
     string,
     { readonly log: WeakRef<SessionLog>; readonly files: PresentedFile[] }
   >();
-  const presentTool: NexusTool = {
+  const presentTool = zodTool({
     name: PRESENT_TOOL_NAME,
     description: PRESENT_TOOL_DESCRIPTION,
-    parameters: z.toJSONSchema(presentToolSchema, { io: 'input' }) as JsonSchema,
-    execute: async (args, exec): Promise<NexusToolResult> => {
-      const { files: requested } = presentToolSchema.parse(args);
-      const refuse = (
-        message: string,
-        error?: { name: string; code: string },
-      ): NexusToolResult => ({
-        ok: false,
-        content: message,
-        ...(error !== undefined && { error }),
-      });
+    schema: presentToolSchema,
+    run: async ({ files: requested }, exec): Promise<NexusToolResult> => {
       // 檢查的順序照 dsh 的 `execute`：先要有會話，再看檔數、工作區，最後逐個看路徑。
       // 會話查找回 `ambiguous`／`unknown-caller` 也一律是這一句（Q6，逐字不變）。
       const found = lookups.sessions(exec);
       if (exec.callId === '' || found.kind !== 'ok') {
-        return refuse(PRESENT_NO_SESSION_MESSAGE);
+        return refusal(PRESENT_NO_SESSION_MESSAGE);
       }
       if (requested.length === 0 || requested.length > maxFiles) {
-        return refuse(presentCountMessage(maxFiles));
+        return refusal(presentCountMessage(maxFiles));
       }
       // **被叫時才讀**：fs 把手的值要等 fold 折完才有。有沒有工作區與不在磁碟上的前綴（組裝點交的加上 plugin 掛的路由）
       // 都從這一格把手讀（#1469 Q2 (a)），不在別處再算。查找失敗與「沒有工作區」同一句。
@@ -369,18 +354,18 @@ export function createPresentDelivery(maxFiles: number, lookups: PresentLookups)
       const handle = located.kind === 'ok' ? located.fs : undefined;
       const backend = handle?.backend();
       if (handle === undefined || !handle.hasWorkspace() || backend === undefined) {
-        return refuse(PRESENT_NO_WORKSPACE_MESSAGE);
+        return refusal(PRESENT_NO_WORKSPACE_MESSAGE);
       }
       const offWorkspace = handle.offWorkspacePrefixes();
       const files: PresentedFile[] = [];
       for (const file of requested) {
-        if (file.path.trim().length === 0) return refuse(PRESENT_EMPTY_PATH_MESSAGE);
+        if (file.path.trim().length === 0) return refusal(PRESENT_EMPTY_PATH_MESSAGE);
         if (isUnderAnyPrefix(virtualPathOf(file.path), offWorkspace)) {
-          return refuse(presentOffWorkspaceMessage(file.path));
+          return refusal(presentOffWorkspaceMessage(file.path));
         }
         const kind = await inspect(backend, file.path);
-        if (kind === 'missing') return refuse(presentNotFoundMessage(file.path), NOT_FOUND);
-        if (kind === 'not-file') return refuse(presentNotFileMessage(file.path));
+        if (kind === 'missing') return refusal(presentNotFoundMessage(file.path), NOT_FOUND);
+        if (kind === 'not-file') return refusal(presentNotFileMessage(file.path));
         // `description` 沒給就整個不放 key：日誌收不下 `undefined`。
         files.push({
           path: file.path,
@@ -396,7 +381,7 @@ export function createPresentDelivery(maxFiles: number, lookups: PresentLookups)
       });
       return { ok: true, content: presentedText(files) };
     },
-  };
+  });
   const onResult: ToolResultListener = (exec, result) => {
     const key = pendingKey(exec.thread, exec.agent, exec.callId);
     const entry = pending.get(key);
