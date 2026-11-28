@@ -327,7 +327,7 @@ describe('整條產品路徑（createNexusAgent＋ThreadPump）', () => {
       turns: [{ content: '好' }],
     });
     const built = await createNexusAgent({ model, checkpointer: new MemorySaver(), plugins });
-    const agent = built.agent as unknown as PumpAgent;
+    const agent = built.agent;
     const pump = new ThreadPump(
       wrapAgent === undefined ? agent : wrapAgent(agent),
       'turn-failure-record',
@@ -407,7 +407,7 @@ describe('收回那一步（#withdraw）失敗：同一支記法', () => {
       checkpointer: new MemorySaver(),
       plugins: [dangerPlugin],
     });
-    const real = built.agent as unknown as PumpAgent;
+    const real = built.agent;
     let broken = false;
     const agent = fakePumpAgent({
       streamEvents: (input, config) => real.streamEvents(input, config),

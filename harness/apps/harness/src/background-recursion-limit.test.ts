@@ -22,7 +22,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
-import type { BackgroundAgent } from './background-subagents.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
@@ -69,10 +68,7 @@ describe('背景子代理的遞迴上限', () => {
       ...(recursionLimit !== undefined && { recursionLimit }),
     });
     try {
-      const graph = built.compileSubagent(
-        'worker',
-        new MemorySaver(),
-      ) as unknown as BackgroundAgent;
+      const graph = built.compileSubagent('worker', new MemorySaver());
       const run = await graph.streamEvents(
         { messages: [{ role: 'user', content: '開工' }] } as never,
         {

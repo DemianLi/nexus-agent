@@ -30,7 +30,6 @@ import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixture
 import { createJsonlSessionStore } from './jsonl-session-store.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { composeAttachSessions } from './session-attach.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import type { WireHandler } from './wire-handler.js';
 import { createTrajectoryPlugin } from './trajectory.fixture.js';
@@ -163,7 +162,7 @@ function clientOf(handler: WireHandler) {
 
 function agentOf(built: Awaited<ReturnType<typeof build>>) {
   return {
-    agent: built.agent as unknown as PumpAgent,
+    agent: built.agent,
     commands: emptyCommandPoint(),
     projections: built.projections,
     dispose: () => built.dispose(),

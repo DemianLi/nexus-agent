@@ -31,7 +31,6 @@ import { historyFrames } from './conversation-history.js';
 import { withEmptyAssistantContent } from './live-model.js';
 import { DEFAULT_TOOL_TEXT_MAX_BYTES } from './settings/tool-text.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 /** 串到一半被切掉的參數。 */
 const CUT_ARGS = '{"text": "嗨';
@@ -322,7 +321,7 @@ async function assembleWeb(replies: readonly Reply[], bodies: string[]) {
     plugins: [echoPlugin(bodies), createCoreInvariantPlugin()],
     onInvariantViolation: (error) => violations.push(error),
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'max-tokens-web');
+  const pump = new ThreadPump(built.agent, 'max-tokens-web');
   const detach = built.attachSession(pump.sessions);
   const unwatch = built.attachInvariants(pump.sessions);
   if (unwatch === undefined) throw new Error('不變量沒接上：配套入口是空的');

@@ -73,7 +73,6 @@ import {
 import { loadPluginConfig, serveShippedConfigPath } from './plugin-config.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 
 // 「每一輪改了哪些檔」那一列在 serve 專屬層（`cordis.serve.yml`，#669 第 4 步）：這支測試的產品組裝是 serve 的那一份，
@@ -207,7 +206,7 @@ async function run(
   const handler = createWireHandler({
     auth: TEST_BROWSER_AUTH,
     createAgent: async () => ({
-      agent: built.agent as unknown as PumpAgent,
+      agent: built.agent,
       commands: built.commands,
       dispose: built.dispose,
       workspaceChanges: built.workspaceChanges,

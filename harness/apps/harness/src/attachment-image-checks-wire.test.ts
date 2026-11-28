@@ -24,7 +24,6 @@ import { loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
 import { GIF_7X5, PNG_7X5 } from './image-fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { composeAttachSessions } from './session-attach.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 
 const BASE_URL = 'http://image-checks.test';
@@ -56,7 +55,7 @@ async function connect() {
     attachments: store,
     warn: (line) => warnings.push(line),
     createAgent: async () => ({
-      agent: built.agent as unknown as PumpAgent,
+      agent: built.agent,
       commands: built.commands,
       dispose: built.dispose,
       attachSessions: (sessions, backgroundPort) => {

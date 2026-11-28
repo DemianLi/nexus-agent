@@ -30,7 +30,6 @@ import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { toolResultAsSeen } from './conversation-restore.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 /** 記下每次收到的訊息，第 `overflowOn` 次呼叫回真的 `ContextOverflowError`。 */
 class RecordingModel extends BaseChatModel {
@@ -82,7 +81,7 @@ async function converse(overflowOn: number) {
     summarization: { trigger: [{ type: 'messages', value: 3 }], retainTokens: 250 },
   });
   const pump = new ThreadPump(
-    built.agent as unknown as PumpAgent,
+    built.agent,
     'after-summary',
     undefined,
     undefined,

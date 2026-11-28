@@ -45,7 +45,6 @@ import { loadDefaultPlugins } from './plugin-config.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedModelState, ScriptedToolCall, ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 /**
  * 外溢存檔的檔名帶 `randomBytes(6)`（`tool-result-stash.ts`），token 數跟著那段十六進位變。換成每格從 0 起算的序列：
@@ -359,7 +358,7 @@ async function runGoal(
     flush: () => Promise.resolve(),
     warn: () => {},
   };
-  const pump = new ThreadPump(agent as unknown as PumpAgent, 'trx-goal', port);
+  const pump = new ThreadPump(agent, 'trx-goal', port);
   late.log = pump.sessionLog;
   const detach = attachSession(pump.sessions);
   const errors: string[] = [];

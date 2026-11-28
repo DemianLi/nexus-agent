@@ -34,7 +34,6 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 type Loop = NonNullable<CreateNexusAgentOptions['agentLoop']>;
 
@@ -149,7 +148,7 @@ async function run(
     historySource,
     ...(summarization !== undefined && { summarization }),
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'subagent-reminder');
+  const pump = new ThreadPump(built.agent, 'subagent-reminder');
   const detach = built.attachSession(pump.sessions);
   if (failSpawnInputOnce !== undefined) {
     let failed = false;

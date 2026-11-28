@@ -22,7 +22,6 @@ import { runCli } from './cli.js';
 import { createCliAgent } from './assembly-root.js';
 import { loopbackRequest, shippedModelRow, TEST_BROWSER_AUTH } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import { composeAttachSessions } from './session-attach.js';
 import { createGoalPlugin, goalCoreOf } from './goal.fixture.js';
@@ -169,7 +168,7 @@ describe('web 那條', () => {
     const handler = createWireHandler({
       auth: TEST_BROWSER_AUTH,
       createAgent: async () => ({
-        agent: built.agent as unknown as PumpAgent,
+        agent: built.agent,
         commands: built.commands,
         dispose: built.dispose,
         attachSessions: (registry, backgroundPort) => {

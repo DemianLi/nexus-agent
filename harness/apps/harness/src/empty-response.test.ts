@@ -33,7 +33,6 @@ import { createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
 import { sessionEventsOf } from './session-files.fixture.js';
 import { liveModelConfigSchema, streamRetryOptionsOf } from './settings/live-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 const FAKE_KEY = 'nvapi-fake-for-loopback-only';
 const RETRIES = 2;
@@ -223,7 +222,7 @@ describe.each([
       plugins: [],
       streamRetry: streamRetryOptionsOf(config.retryPolicy),
     });
-    const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'empty-response');
+    const pump = new ThreadPump(built.agent, 'empty-response');
     const detach = built.attachSession(pump.sessions);
     try {
       await pump.submit({ kind: 'message', text: '說點什麼' }).then(

@@ -23,7 +23,6 @@ import { restoreConversation } from './conversation-restore.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -104,7 +103,7 @@ async function steerDuringCall(agentLoop: 'langgraph' | 'native', source: 'state
     historySource: source,
   });
   const pump = new ThreadPump(
-    built.agent as unknown as PumpAgent,
+    built.agent,
     `steered-call-${agentLoop}-${source}`,
     undefined,
     undefined,
@@ -219,12 +218,7 @@ async function startAssembly(
   // （serve 經 `ThreadAgent.rootSeed` 交給 pump，CLI 交給組裝建的註冊表）。兩個入口在這之前都先 `resumeClosingInterruptedTurn`
   // 補收尾；這兩種停止形狀的日誌已經以 `turn/end` 收尾，那一步沒有東西可補（見下面對 `afterStop` 的斷言）。
   if (resume?.restore === true) await restoreConversation(built.agent, THREAD_ID, resume.seed);
-  const pump = new ThreadPump(
-    built.agent as unknown as PumpAgent,
-    THREAD_ID,
-    undefined,
-    resume?.seed,
-  );
+  const pump = new ThreadPump(built.agent, THREAD_ID, undefined, resume?.seed);
   const detach = built.attachSession(pump.sessions);
   const line = new AbortController();
   const { firstDelta, draining } = watchFirstDelta(pump, line.signal);

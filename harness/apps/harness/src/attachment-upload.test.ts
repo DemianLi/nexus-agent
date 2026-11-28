@@ -22,7 +22,6 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import { emptyCommandPoint, loopbackRequest, noSessions, TEST_BROWSER_AUTH } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 
 const BASE_URL = 'http://wire.test';
@@ -56,7 +55,7 @@ function connect(options: { maxUploadBytes?: number } = {}) {
         attachments: store,
       });
       return {
-        agent: built.agent as unknown as PumpAgent,
+        agent: built.agent,
         attachSessions: noSessions,
         commands: emptyCommandPoint(),
         dispose: built.dispose,
@@ -214,7 +213,7 @@ describe('模型用 read_file 讀得到上傳的檔案', () => {
         attachments: store,
       });
       // 路由只露出這條 thread 的日誌引用過的檔（#1773）：走 pump、訊息帶著檔案參照，日誌才接得上。
-      const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'read-attachment');
+      const pump = new ThreadPump(built.agent, 'read-attachment');
       const detach = built.attachSession(pump.sessions);
       try {
         await pump.submit({

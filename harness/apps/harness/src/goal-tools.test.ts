@@ -25,7 +25,6 @@ import { z } from 'zod';
 import { createNexusAgent } from './agent-factory.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
-import type { PumpAgent } from './thread-pump.js';
 import { ThreadPump } from './thread-pump.js';
 import { createGoalPlugin } from './goal.fixture.js';
 
@@ -63,7 +62,7 @@ async function buildPump(
     ],
     checkpointer: new MemorySaver(),
   });
-  const pump = new ThreadPump(agent as unknown as PumpAgent, threadId);
+  const pump = new ThreadPump(agent, threadId);
   const detach = attachSession(pump.sessions);
   return {
     pump,
@@ -168,7 +167,7 @@ describe('模型工具走真的 pump', () => {
       }) as never,
       plugins: [createGoalPlugin({ now: () => 100, newGoalId: () => `goal-${(serial += 1)}` })],
     });
-    const pump = new ThreadPump(agent as unknown as PumpAgent, 'goal-web-3');
+    const pump = new ThreadPump(agent, 'goal-web-3');
     const detach = attachSession(pump.sessions);
     try {
       // **繞過 pump 的 `submit`**：那條路一定會先 append 一顆 `turn/start{message}`。

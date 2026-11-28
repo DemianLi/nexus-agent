@@ -28,7 +28,6 @@ import { PrunedMemorySaver } from './pruned-memory-saver.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { composeAttachSessions } from './session-attach.js';
 import type { StorageArea } from './storage-probe.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import type { ThreadAgent } from './wire-handler.js';
 
@@ -42,7 +41,7 @@ async function realAgent(): Promise<ThreadAgent> {
     plugins: [],
   });
   return {
-    agent: built.agent as unknown as PumpAgent,
+    agent: built.agent,
     commands: emptyCommandPoint(),
     attachSessions: composeAttachSessions(built),
     dispose: built.dispose,

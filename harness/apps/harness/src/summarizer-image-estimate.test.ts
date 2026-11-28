@@ -40,7 +40,6 @@ import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 const imageRef = (
   letter: string,
@@ -85,7 +84,7 @@ async function threeRounds(maxImages: number | undefined) {
     modelLimits: () => ({ contextWindow: 700_045, maxOutputTokens: 16_384 }),
   });
   const pump = new ThreadPump(
-    built.agent as unknown as PumpAgent,
+    built.agent,
     'summarizer-image-estimate',
     undefined,
     undefined,

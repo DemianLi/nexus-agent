@@ -34,7 +34,6 @@ import { createNexusAgent } from './agent-factory.js';
 import type { CreateNexusAgentOptions } from './agent-factory.js';
 import { historyPage } from './conversation-history.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 /** 一次請求怎麼回：正文、或一顆工具呼叫、或整個請求失敗。 */
 type Reply =
@@ -182,7 +181,7 @@ async function converse(
     plugins: options.plugins ?? [],
     ...(options.summarization !== undefined && { summarization: options.summarization }),
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'pressure');
+  const pump = new ThreadPump(built.agent, 'pressure');
   const detach = built.attachSession(pump.sessions);
   const frames: Event[] = [];
   const failures: unknown[] = [];

@@ -34,7 +34,6 @@ import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixture
 import { openJsonlSessionStore, sessionPathsIn } from './jsonl-session-store.js';
 import { readStoredSubagentSession } from './session-list.js';
 import { ScriptedChatModel } from './scripted-model.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import type { WireHandler, WireHandlerOptions } from './wire-handler.js';
 import { composeAttachSessions } from './session-attach.js';
@@ -127,7 +126,7 @@ async function assemble(extra: Partial<WireHandlerOptions> = {}) {
     createAgent: async () => {
       created += 1;
       return {
-        agent: built.agent as unknown as PumpAgent,
+        agent: built.agent,
         commands: emptyCommandPoint(),
         dispose: () => built.dispose(),
         attachSessions: composeAttachSessions(built),

@@ -34,7 +34,6 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 import { fakePumpAgent } from './fake-agent.fixture.js';
 
 /**
@@ -100,7 +99,7 @@ describe('產品路徑：handler 之後被改成錯誤的結果，web 畫成失�
         ? {}
         : { backend: new ContainedFilesystemBackend({ rootDir: root, mode: options.mode }) }),
     });
-    const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'tool-status');
+    const pump = new ThreadPump(built.agent, 'tool-status');
     const detach = built.attachSession(pump.sessions);
     const frames: Event[] = [];
     const line = new AbortController();

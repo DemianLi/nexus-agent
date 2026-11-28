@@ -99,7 +99,7 @@ async function assemble(turns: readonly ScriptedTurn[], plugin: PluginEntry) {
     plugins: [plugin, createCoreInvariantPlugin()],
     onInvariantViolation: (error) => violations.push(error),
   });
-  const agent = built.agent as unknown as PumpAgent;
+  const agent = built.agent;
   const pump = new ThreadPump(agent, THREAD);
   // 走產品的接線（`composeAttachSessions`）：不變量由 `attachInvariants` 掛，`built.attachSession` 只接參與者。
   const attachment = composeAttachSessions(built)(pump.sessions);

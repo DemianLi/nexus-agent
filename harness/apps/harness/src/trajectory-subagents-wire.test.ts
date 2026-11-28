@@ -37,7 +37,6 @@ import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixture
 import { createJsonlSessionStore } from './jsonl-session-store.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { composeAttachSessions } from './session-attach.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import type { WireHandler } from './wire-handler.js';
 import { createTrajectoryPlugin } from './trajectory.fixture.js';
@@ -178,7 +177,7 @@ describe.each(CASES)('$label：軌跡投影', (entry) => {
       auth: TEST_BROWSER_AUTH,
       warn: (message) => reported.push(message),
       createAgent: async () => ({
-        agent: built.agent as unknown as PumpAgent,
+        agent: built.agent,
         commands: emptyCommandPoint(),
         projections: built.projections,
         dispose: () => built.dispose(),
@@ -305,7 +304,7 @@ describe.each(CASES)('$label：軌跡投影', (entry) => {
       warn: (message) => reported.push(message),
       readSubagentSession: (thread, each) => readStoredSubagentSession(store, thread, each),
       createAgent: async () => ({
-        agent: rebuilt.agent as unknown as PumpAgent,
+        agent: rebuilt.agent,
         commands: emptyCommandPoint(),
         projections: rebuilt.projections,
         dispose: () => rebuilt.dispose(),

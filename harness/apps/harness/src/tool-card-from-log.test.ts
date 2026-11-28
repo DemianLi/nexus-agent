@@ -36,7 +36,6 @@ import { historyFrames } from './conversation-history.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 import { DEFAULT_TOOL_TEXT_MAX_BYTES } from './settings/tool-text.js';
 import { fakePumpAgent } from './fake-agent.fixture.js';
 
@@ -132,7 +131,7 @@ describe('產品路徑：本體沒被呼叫到的呼叫，web 上有一張卡', 
       plugins: [...plugins],
       backend: new ContainedFilesystemBackend({ rootDir: root, mode: 'workspace-write' }),
     });
-    const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'tool-card');
+    const pump = new ThreadPump(built.agent, 'tool-card');
     const detach = built.attachSession(pump.sessions);
     const frames: Event[] = [];
     const line = new AbortController();
@@ -835,7 +834,7 @@ describe('產品路徑：讀檔 meta 的上限是文字的兩倍（#630）', () 
       plugins: [],
       backend: new ContainedFilesystemBackend({ rootDir: root, mode: 'workspace-write' }),
     });
-    const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'read-meta-cap');
+    const pump = new ThreadPump(built.agent, 'read-meta-cap');
     const detach = built.attachSession(pump.sessions);
     const frames: Event[] = [];
     const line = new AbortController();
@@ -939,13 +938,7 @@ describe('產品路徑：外溢層開著，卡上是日誌裡那則預覽，一�
       toolResultStash: { rootDir: root, session: 'spill-card' },
       spillPolicy: { maxInlineTokens: 3_000 },
     });
-    const pump = new ThreadPump(
-      built.agent as unknown as PumpAgent,
-      'spill-card',
-      undefined,
-      undefined,
-      TOOL_TEXT,
-    );
+    const pump = new ThreadPump(built.agent, 'spill-card', undefined, undefined, TOOL_TEXT);
     const detach = built.attachSession(pump.sessions);
     const frames: Event[] = [];
     const line = new AbortController();

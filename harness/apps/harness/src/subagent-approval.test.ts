@@ -20,7 +20,6 @@ import { createNexusAgent } from './agent-factory.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 const ran: string[] = [];
 
@@ -75,7 +74,7 @@ async function open(turns: readonly ScriptedTurn[]) {
     checkpointer: new MemorySaver(),
     plugins: [DANGER, WORKER],
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'subagent-approval');
+  const pump = new ThreadPump(built.agent, 'subagent-approval');
   const detach = built.attachSession(pump.sessions);
   const frames: Event[] = [];
   const line = new AbortController();

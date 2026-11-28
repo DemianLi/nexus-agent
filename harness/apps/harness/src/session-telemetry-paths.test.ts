@@ -40,7 +40,6 @@ import {
   withoutTimeContext,
 } from './fixtures.js';
 import { createFeedbackPlugin } from './feedback.fixture.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 
 const shipped = withoutTimeContext(await shippedPlugins());
@@ -285,7 +284,7 @@ describe('遙測接線：web 那條路', () => {
     const handler = createWireHandler({
       auth: TEST_BROWSER_AUTH,
       createAgent: async () => ({
-        agent: built.agent as unknown as PumpAgent,
+        agent: built.agent,
         commands: built.commands,
         dispose: built.dispose,
         attachSessions: built.attachSessions,
@@ -498,7 +497,7 @@ describe('遙測接線：feedback-only 只在人送出回饋時補送（#279）'
     const handler = createWireHandler({
       auth: TEST_BROWSER_AUTH,
       createAgent: async () => ({
-        agent: built.agent as unknown as PumpAgent,
+        agent: built.agent,
         commands: built.commands,
         dispose: built.dispose,
         attachSessions: built.attachSessions,

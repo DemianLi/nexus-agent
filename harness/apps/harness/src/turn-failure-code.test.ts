@@ -41,7 +41,6 @@ import { composeAttachSessions } from './session-attach.js';
 import { sessionEventsOf } from './session-files.fixture.js';
 import { liveModelConfigSchema } from './settings/live-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import { fakePumpAgent } from './fake-agent.fixture.js';
 
@@ -135,7 +134,7 @@ async function runThroughWire(
     auth: TEST_BROWSER_AUTH,
     warn: (message) => warnings.push(message),
     createAgent: async () => ({
-      agent: built.agent as unknown as PumpAgent,
+      agent: built.agent,
       commands: emptyCommandPoint(),
       dispose: () => built.dispose(),
       attachSessions: composeAttachSessions(built),

@@ -28,7 +28,6 @@ import { formatScanReport, readSessionLogs, scanSessionLog } from './eval/sessio
 import { createJsonlSessionStore } from './jsonl-session-store.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 let dir: string;
 let reported: string[] = [];
@@ -118,7 +117,7 @@ it('名額滿了：被拒的那一顆記 SubagentError／ACTIVATION_LIMIT_REACHE
     backgroundSubagents: { maxActive: 1 },
     onInvariantViolation: (error) => reported.push(`不變量：${error.message}`),
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'refusal-root');
+  const pump = new ThreadPump(built.agent, 'refusal-root');
   const detach = built.attachSession(pump.sessions);
   const persistence = attachSessionPersistence(pump.sessions, store);
   let subagentSessions: number;

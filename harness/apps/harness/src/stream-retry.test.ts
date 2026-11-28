@@ -224,14 +224,14 @@ interface RunOptions {
  * 沒給就原樣。`tap` 收 agent 真吐出的每一顆事件（注入的假事件不算）。
  */
 function slowed(
-  agent: object,
+  agent: PumpAgent,
   slowMs: number | undefined,
   inject: readonly object[] = [],
   hold?: () => Promise<void>,
   tap?: (raw: unknown) => void,
 ): PumpAgent {
   if (slowMs === undefined && inject.length === 0 && hold === undefined && tap === undefined) {
-    return agent as PumpAgent;
+    return agent;
   }
   return new Proxy(agent, {
     get(target, key, receiver) {
@@ -283,7 +283,7 @@ function slowed(
         });
       };
     },
-  }) as PumpAgent;
+  });
 }
 
 /** 起一個 pump 跑一輪，回頭交出日誌、線上 frame 與 `submit` 拋出的東西。 */
@@ -317,7 +317,7 @@ async function runTurn(script: readonly Act[], options: RunOptions = {}) {
       options.inject,
       options.holdAfterFirstStart === true ? replyLogged : undefined,
       options.raw === undefined ? undefined : (raw) => options.raw!.push(raw as RawSeen),
-    ) as PumpAgent,
+    ),
     'stream-retry',
     undefined,
     undefined,

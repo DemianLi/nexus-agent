@@ -27,7 +27,6 @@ import { createCliAgent } from './assembly-root.js';
 import { historyPage } from './conversation-history.js';
 import { loopbackRequest, shippedPlugins, TEST_BROWSER_AUTH } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
-import type { PumpAgent } from './thread-pump.js';
 import { ThreadPump } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 
@@ -68,7 +67,7 @@ async function wire(): Promise<Wired> {
   const handler = createWireHandler({
     auth: TEST_BROWSER_AUTH,
     createAgent: async () => ({
-      agent: built.agent as unknown as PumpAgent,
+      agent: built.agent,
       commands: built.commands,
       dispose: built.dispose,
       attachSessions: (sessions, backgroundPort) => {
@@ -219,7 +218,7 @@ describe('只收 root 的', () => {
       checkpointer: new MemorySaver(),
       plugins: [worker],
     });
-    const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'plan-root-only');
+    const pump = new ThreadPump(built.agent, 'plan-root-only');
     const detach = built.attachSession(pump.sessions);
     const frames: Event[] = [];
     const line = new AbortController();

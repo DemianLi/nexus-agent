@@ -39,7 +39,6 @@ import { toolResultAsSeen } from './conversation-restore.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 const SMALL: ModelContextLimits = { contextWindow: 4_200, maxOutputTokens: 200 };
 const BIG: ModelContextLimits = { contextWindow: 700_045, maxOutputTokens: 16_384 };
@@ -122,7 +121,7 @@ async function converse(options: {
     ...(options.modelSelection !== undefined && { modelSelection: options.modelSelection }),
   });
   const pump = new ThreadPump(
-    built.agent as unknown as PumpAgent,
+    built.agent,
     'catch-up',
     undefined,
     undefined,

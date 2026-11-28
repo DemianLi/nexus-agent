@@ -35,7 +35,6 @@ import { z } from 'zod';
 import { createNexusAgent } from './agent-factory.js';
 import { toAgentInvocation } from './messages.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 /** 連 JSON 都不是：值沒有引號。 */
 const BROKEN = '{"text": 嗨}';
@@ -398,7 +397,7 @@ describe.each([
       plugins: [toolsPlugin(bodies), createCoreInvariantPlugin()],
       onInvariantViolation: (error) => violations.push(error),
     });
-    const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'invalid-args-web');
+    const pump = new ThreadPump(built.agent, 'invalid-args-web');
     const detach = built.attachSession(pump.sessions);
     const unwatch = built.attachInvariants(pump.sessions);
     if (unwatch === undefined) throw new Error('不變量沒接上：配套入口是空的');

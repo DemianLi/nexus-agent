@@ -21,7 +21,6 @@ import { createNexusAgent } from './agent-factory.js';
 import type { CreateNexusAgentOptions } from './agent-factory.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 type Loop = NonNullable<CreateNexusAgentOptions['agentLoop']>;
 
@@ -70,7 +69,7 @@ async function run(loop: Loop, historySource: HistorySource) {
     agentLoop: loop,
     historySource,
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'resend-log');
+  const pump = new ThreadPump(built.agent, 'resend-log');
   const detach = built.attachSession(pump.sessions);
   try {
     await pump.submit({ kind: 'message', text: '第一句' });

@@ -22,7 +22,6 @@ import { describe, expect, it } from 'vitest';
 import { runTurn } from './cli.js';
 import { createCliAgent } from './assembly-root.js';
 import { TEST_BROWSER_AUTH, loopbackRequest, shippedModelRow, shippedPlugins } from './fixtures.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 
 const shipped = await shippedPlugins();
@@ -166,7 +165,7 @@ describe('不變量接線：web 那條路', () => {
     const handler = createWireHandler({
       auth: TEST_BROWSER_AUTH,
       createAgent: async () => ({
-        agent: built.agent as unknown as PumpAgent,
+        agent: built.agent,
         commands: built.commands,
         dispose: built.dispose,
         attachSessions: built.attachSessions,

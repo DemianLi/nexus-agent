@@ -23,7 +23,6 @@ import { createNexusAgent } from './agent-factory.js';
 import { historyPage } from './conversation-history.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ScriptedChatModel } from './scripted-model.js';
-import type { PumpAgent } from './thread-pump.js';
 import { ThreadPump } from './thread-pump.js';
 
 const WORKER: PluginEntry = {
@@ -79,7 +78,7 @@ async function open(turns: ScriptedTurn[], rootSeed?: readonly SessionEvent[]) {
     checkpointer: new MemorySaver(),
     plugins: [WORKER],
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'totals', undefined, rootSeed);
+  const pump = new ThreadPump(built.agent, 'totals', undefined, rootSeed);
   const detach = built.attachSession(pump.sessions);
   const frames: Event[] = [];
   const line = new AbortController();

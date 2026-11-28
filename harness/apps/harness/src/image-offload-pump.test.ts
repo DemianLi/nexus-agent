@@ -28,7 +28,6 @@ import { historyFrames } from './conversation-history.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 const imageRef = (letter: string, name: string): AttachmentRef => ({
   type: 'image',
@@ -94,7 +93,7 @@ async function assemble(
     modelLimits: limitsOf,
   });
   const pump = new ThreadPump(
-    built.agent as unknown as PumpAgent,
+    built.agent,
     'pump-image-offload',
     undefined,
     seed,

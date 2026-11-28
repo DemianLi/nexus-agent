@@ -35,7 +35,6 @@ import { loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
 import { PNG_7X5 } from './image-fixtures.js';
 import { createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
 import { createModelSelectionHost } from './model-selection-host.js';
-import type { PumpAgent } from './thread-pump.js';
 import { liveModelConfigSchema } from './settings/live-model.js';
 import { createWireHandler } from './wire-handler.js';
 
@@ -159,7 +158,7 @@ function connect(modelId: 'vision' | 'texty' | 'silent') {
       });
       threadAgent = built.agent as unknown as typeof threadAgent;
       return {
-        agent: built.agent as unknown as PumpAgent,
+        agent: built.agent,
         attachSessions: (sessions, port) => {
           registry = sessions;
           const detach = built.attachSession(sessions, port);

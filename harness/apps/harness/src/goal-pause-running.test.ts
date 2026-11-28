@@ -25,7 +25,6 @@ import type { GoalDriverPort } from './goal-driver.js';
 import { createGoalPlugin, goalCoreOf } from './goal.fixture.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedModelState, ScriptedTurn } from './scripted-model.js';
-import type { PumpAgent } from './thread-pump.js';
 import { ThreadPump } from './thread-pump.js';
 
 /** 一輪故意拖長的回覆：每個字等一下，測試在中間動手。被中止時不會跑完。 */
@@ -82,7 +81,7 @@ async function build(options: {
   const late: { log?: SessionLog } = {};
   const goals = goalCoreOf(services.use(GOALS_SERVICE));
   const pump = new ThreadPump(
-    agent as unknown as PumpAgent,
+    agent,
     options.threadId,
     portFor(goals, () => late.log as SessionLog, options.flush, options.onGoalRead),
   );

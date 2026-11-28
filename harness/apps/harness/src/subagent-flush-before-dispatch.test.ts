@@ -29,7 +29,6 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 type Loop = NonNullable<CreateNexusAgentOptions['agentLoop']>;
 
@@ -79,7 +78,7 @@ async function run(
     agentLoop: loop,
     historySource,
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'flush-probe');
+  const pump = new ThreadPump(built.agent, 'flush-probe');
   const detach = built.attachSession(pump.sessions);
   const flushes: Probe['flushes'] = [];
   const unflush = pump.sessions.onFlush(async (log) => {

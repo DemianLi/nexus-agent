@@ -52,7 +52,6 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 import { fakeBackgroundAgent } from './fake-agent.fixture.js';
 
 const OVERLOADED = 'Service temporarily overloaded';
@@ -1439,13 +1438,12 @@ describe('產品組裝上的背景子代理', () => {
       plugins: [plugin],
       backend: new ContainedFilesystemBackend({ rootDir: dir, mode: 'workspace-write' }),
     });
-    const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'bg-host');
+    const pump = new ThreadPump(built.agent, 'bg-host');
     const detach = built.attachSession(pump.sessions);
     // **在任何圖的環境之外建**：組裝點。
     wiring.host = new BackgroundSubagentHost({
       sessions: pump.sessions,
-      compile: (name) =>
-        built.compileSubagent(name, new PrunedMemorySaver()) as unknown as BackgroundAgent,
+      compile: (name) => built.compileSubagent(name, new PrunedMemorySaver()),
     });
     return {
       ...wiring,
@@ -1724,8 +1722,7 @@ describe('產品組裝上的背景子代理', () => {
     const settled: BackgroundSettlement[] = [];
     const host = new BackgroundSubagentHost({
       sessions,
-      compile: (name) =>
-        built.compileSubagent(name, new PrunedMemorySaver()) as unknown as BackgroundAgent,
+      compile: (name) => built.compileSubagent(name, new PrunedMemorySaver()),
       onSettled: (settlement) => settled.push(settlement),
     });
     const ends = (log: SessionLog) =>
@@ -1862,10 +1859,7 @@ describe('產品組裝上的背景子代理', () => {
       const host = new BackgroundSubagentHost({
         sessions,
         compile: (name) => {
-          graph = built.compileSubagent(
-            name,
-            new PrunedMemorySaver(),
-          ) as unknown as BackgroundAgent;
+          graph = built.compileSubagent(name, new PrunedMemorySaver());
           return graph;
         },
       });

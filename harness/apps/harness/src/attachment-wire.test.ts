@@ -40,7 +40,6 @@ import { probeImageHeader } from './image-intake.js';
 import type { ImageSubmission } from './image-normalization.js';
 import { createModelSelectionHost } from './model-selection-host.js';
 import { requestImagesRootOf } from './request-image.js';
-import type { PumpAgent } from './thread-pump.js';
 import { liveModelConfigSchema } from './settings/live-model.js';
 import { createWireHandler } from './wire-handler.js';
 
@@ -126,7 +125,7 @@ function connect(modelId: 'vision' | 'texty' | 'silent', agentLoop?: 'langgraph'
         attachments: store,
       });
       return {
-        agent: built.agent as unknown as PumpAgent,
+        agent: built.agent,
         attachSessions: (sessions, port) => {
           registry = sessions;
           const detach = built.attachSession(sessions, port);
@@ -666,7 +665,7 @@ describe('不支援附件的組裝', () => {
           observationPolicy: false,
         });
         return {
-          agent: built.agent as unknown as PumpAgent,
+          agent: built.agent,
           attachSessions: noSessions,
           commands: emptyCommandPoint(),
           dispose: built.dispose,

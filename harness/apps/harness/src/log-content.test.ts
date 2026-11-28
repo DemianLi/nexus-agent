@@ -39,7 +39,6 @@ import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedModelState, ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 /** 一顆會成功的工具。 */
 const echoPlugin: PluginEntry = {
@@ -144,7 +143,7 @@ async function runOnce(path: 'cli' | 'serve'): Promise<{
       await built.dispose();
     }
   }
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'log-content-serve');
+  const pump = new ThreadPump(built.agent, 'log-content-serve');
   const detach = built.attachSession(pump.sessions);
   try {
     await pump.submit({ kind: 'message', text: '跑。' });

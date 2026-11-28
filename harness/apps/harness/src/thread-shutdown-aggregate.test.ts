@@ -17,7 +17,6 @@ import { createNexusAgent } from './agent-factory.js';
 import { loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { composeAttachSessions } from './session-attach.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import type { ThreadAgent } from './wire-handler.js';
 
@@ -53,7 +52,7 @@ function build(faults: ReadonlyMap<string, Faults> = new Map()) {
       });
       const compose = composeAttachSessions(built);
       return {
-        agent: built.agent as unknown as PumpAgent,
+        agent: built.agent,
         commands: built.commands,
         attachSessions: (sessions, options) => {
           const attachment = compose(sessions, options);

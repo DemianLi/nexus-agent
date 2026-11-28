@@ -20,7 +20,6 @@ import { toAgentInvocation } from './messages.js';
 import type { SandboxMode } from './contained-backend.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createToolResultStash, stashSessionDirName } from './tool-result-stash.js';
 
 vi.mock('./tool-launcher.js', async (importActual) => {
@@ -146,7 +145,7 @@ describe('沒有沙箱後端的主機上，搜 / 碰到路由', () => {
         summarization: false,
         observationPolicy: false,
       });
-      const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'routes');
+      const pump = new ThreadPump(built.agent, 'routes');
       const detach = built.attachSession(pump.sessions);
       try {
         await pump.submit({

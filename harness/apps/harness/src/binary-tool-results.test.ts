@@ -35,7 +35,6 @@ import {
 import { NON_TEXT_EXTENSIONS, TextOnlyStateBackend } from './binary-read.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 /** 一張 1×1 的 PNG。檔頭的 IHDR 長度欄位就有 NUL，所以它在內容判準下是二進位。 */
 const PNG = Buffer.from(
@@ -377,7 +376,7 @@ async function twoTurns(
     checkpointer: new MemorySaver(),
     plugins: [],
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, label);
+  const pump = new ThreadPump(built.agent, label);
   const detach = built.attachSession(pump.sessions);
   try {
     await pump.submit({ kind: 'message', text: '看一下 /dot.png。' }).catch(() => {});
@@ -452,7 +451,7 @@ describe('真的組裝：讀到圖片的那一輪與下一輪', () => {
       checkpointer: new MemorySaver(),
       plugins: [],
     });
-    const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'binary-read');
+    const pump = new ThreadPump(built.agent, 'binary-read');
     const detach = built.attachSession(pump.sessions);
     try {
       await pump.submit({ kind: 'message', text: '看一下 /dot.png。' }).catch(() => {});

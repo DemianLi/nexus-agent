@@ -22,7 +22,6 @@ import { createJsonlSessionStore } from '../jsonl-session-store.js';
 import { LoopingChatModel } from '../looping-model.js';
 import { ScriptedChatModel } from '../scripted-model.js';
 import { ThreadPump } from '../thread-pump.js';
-import type { PumpAgent } from '../thread-pump.js';
 import { draftSessionLog, formatDraftReport, rankDrafts } from './session-draft.js';
 import type { DraftTurn, SessionDrafts } from './session-draft.js';
 import { readSessionLogs, scanSessionLog } from './session-scan.js';
@@ -484,7 +483,7 @@ async function runAndDraft(
     summarization: false,
     ...(options.recursionLimit !== undefined && { recursionLimit: options.recursionLimit }),
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'draft-root');
+  const pump = new ThreadPump(built.agent, 'draft-root');
   const detach = built.attachSession(pump.sessions);
   const persistence = attachSessionPersistence(pump.sessions, store);
   try {

@@ -42,7 +42,6 @@ import type { GlobPathsResult, GrepPathsResult } from './contained-backend.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 const event = (type: string, data: unknown): SessionEvent =>
   ({ type, seq: 0, time: 0, data }) as unknown as SessionEvent;
@@ -699,7 +698,7 @@ describe('產品路徑：兩條 thread 共用一個儲存，前景子代理跟�
       summarization: false,
       observationPolicy: false,
     });
-    const pump = new ThreadPump(built.agent as unknown as PumpAgent, threadId);
+    const pump = new ThreadPump(built.agent, threadId);
     const detach = built.attachSession(pump.sessions);
     const frames: Event[] = [];
     const line = new AbortController();

@@ -234,12 +234,12 @@ describe('子代理的沙箱模式', () => {
   /** 真的 pump 跑一輪到收尾——看得到每一份會話日誌，serve 那條路的形狀。 */
   async function drive<
     B extends {
-      agent: unknown;
+      agent: PumpAgent;
       attachSession: (sessions: ThreadPump['sessions']) => () => void;
       dispose: () => Promise<void>;
     },
   >(built: B) {
-    const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'subagent-sandbox');
+    const pump = new ThreadPump(built.agent, 'subagent-sandbox');
     const detach = built.attachSession(pump.sessions);
     const frames: Event[] = [];
     const line = new AbortController();

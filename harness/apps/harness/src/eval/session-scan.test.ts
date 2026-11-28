@@ -37,7 +37,6 @@ import { LoopingChatModel } from '../looping-model.js';
 import type { LoopingChatModelOptions } from '../looping-model.js';
 import { ScriptedChatModel } from '../scripted-model.js';
 import { ThreadPump } from '../thread-pump.js';
-import type { PumpAgent } from '../thread-pump.js';
 import {
   formatScanReport,
   readSessionLogs,
@@ -818,7 +817,7 @@ async function runAndScan(
     summarization: false,
     ...(options.recursionLimit !== undefined && { recursionLimit: options.recursionLimit }),
   });
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'scan-root');
+  const pump = new ThreadPump(built.agent, 'scan-root');
   const detach = built.attachSession(pump.sessions);
   const persistence = attachSessionPersistence(pump.sessions, store);
   try {

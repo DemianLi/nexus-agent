@@ -26,7 +26,6 @@ import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { toolTextConfigSchema } from './settings/tool-text.js';
 import { DEFAULT_TOOL_TEXT_MAX_BYTES } from './settings/tool-text.js';
-import type { PumpAgent } from './thread-pump.js';
 import { ThreadPump } from './thread-pump.js';
 
 /** 每則約 100 token。 */
@@ -76,13 +75,7 @@ async function run(
     options.toolTextMaxBytes === undefined
       ? undefined
       : toolTextConfigSchema.parse({ maxBytes: options.toolTextMaxBytes });
-  const pump = new ThreadPump(
-    built.agent as unknown as PumpAgent,
-    'compaction-wire',
-    undefined,
-    undefined,
-    toolText,
-  );
+  const pump = new ThreadPump(built.agent, 'compaction-wire', undefined, undefined, toolText);
   const detach = built.attachSession(pump.sessions);
   const frames: Event[] = [];
   const line = new AbortController();

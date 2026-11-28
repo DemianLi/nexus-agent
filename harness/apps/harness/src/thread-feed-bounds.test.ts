@@ -8,7 +8,7 @@ import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixture
 import { ScriptedChatModel } from './scripted-model.js';
 import { composeAttachSessions } from './session-attach.js';
 import { ThreadFeed } from './thread-feed.js';
-import type { PumpActivity, PumpAgent, ThreadPump } from './thread-pump.js';
+import type { PumpActivity, ThreadPump } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 
 /**
@@ -220,7 +220,7 @@ describe('createWireHandler 把上限交給全域下行', () => {
           plugins: [],
         });
         return {
-          agent: built.agent as unknown as PumpAgent,
+          agent: built.agent,
           commands: emptyCommandPoint(),
           attachSessions: composeAttachSessions(built),
           dispose: built.dispose,

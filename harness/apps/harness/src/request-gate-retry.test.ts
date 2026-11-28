@@ -21,7 +21,6 @@ import { createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
 import { LOCAL_CAPACITY_CODE, RequestGate } from './request-gate.js';
 import { liveModelConfigSchema, streamRetryOptionsOf } from './settings/live-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 let server: Server;
 let baseUrl: string;
@@ -125,7 +124,7 @@ describe('排隊不算重試', () => {
       plugins: [],
       streamRetry: streamRetryOptionsOf(live.retryPolicy),
     });
-    const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'request-gate-retry');
+    const pump = new ThreadPump(built.agent, 'request-gate-retry');
     const detach = built.attachSession(pump.sessions);
     try {
       await pump.submit({ kind: 'message', text: '說點什麼' }).then(

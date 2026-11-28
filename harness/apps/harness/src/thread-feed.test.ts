@@ -24,7 +24,7 @@ import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixture
 import { ScriptedChatModel } from './scripted-model.js';
 import { ThreadFeed } from './thread-feed.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpActivity, PumpAgent } from './thread-pump.js';
+import type { PumpActivity } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import { composeAttachSessions } from './session-attach.js';
 
@@ -75,7 +75,7 @@ async function build(names: readonly string[]) {
 
 async function watchedPump(threadId: string, names: readonly string[]) {
   const built = await build(names);
-  const pump = new ThreadPump(built.agent as unknown as PumpAgent, threadId);
+  const pump = new ThreadPump(built.agent, threadId);
   const detach = built.attachSession(pump.sessions);
   const told: PumpActivity[] = [];
   const unwatch = pump.watch((activity) => told.push(activity));
@@ -316,7 +316,7 @@ async function wire(gatedThreads: readonly string[]) {
       const built = await build(gatedThreads.includes(threadId) ? ['alpha'] : []);
       disposers.push(built.dispose);
       return {
-        agent: built.agent as unknown as PumpAgent,
+        agent: built.agent,
         commands: emptyCommandPoint(),
         attachSessions: composeAttachSessions(built),
         dispose: built.dispose,

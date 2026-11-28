@@ -32,7 +32,6 @@ import { loadLaunchEnv } from './launch-env.js';
 import { LIVE_API_KEY_ENV, createLiveModel } from './live-model.js';
 import { liveModelConfigSchema, streamRetryOptionsOf } from './settings/live-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 const GOOD_KEY = 'nvapi-good-for-loopback-only';
 const RETRIES = 2;
@@ -109,7 +108,7 @@ describe('運行中受管檔被改壞（serve 的路）', () => {
       plugins: [],
       streamRetry: streamRetryOptionsOf(config.retryPolicy),
     });
-    const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'invalid-credential');
+    const pump = new ThreadPump(built.agent, 'invalid-credential');
     const detach = built.attachSession(pump.sessions);
     try {
       await pump.submit({ kind: 'message', text: '第一句' });

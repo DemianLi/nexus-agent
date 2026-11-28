@@ -45,7 +45,6 @@ import { startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
 import { liveModelConfigSchema } from './settings/live-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 import { REAL_TURN_TIMERS, startTurnClock, unsettledToolNames } from './turn-clock.js';
 import type { TurnClock, TurnTimers } from './turn-clock.js';
 import { createWireHandler } from './wire-handler.js';
@@ -139,7 +138,7 @@ async function assemble(
   });
   const warnings: string[] = [];
   const pump = new ThreadPump(
-    built.agent as unknown as PumpAgent,
+    built.agent,
     'clock-root',
     undefined,
     undefined,
@@ -588,7 +587,7 @@ describe('root 那一輪到點（真 pump）', () => {
       checkpointer: new MemorySaver(),
       plugins: [toolsPlugin(probe)],
     });
-    const pump = new ThreadPump(built.agent as unknown as PumpAgent, 'clock-root', undefined, seed);
+    const pump = new ThreadPump(built.agent, 'clock-root', undefined, seed);
     const detach = built.attachSession(pump.sessions);
     try {
       const closing = historyFrames(pump.sessionLog.events, DEFAULT_TOOL_TEXT_MAX_BYTES)
@@ -639,7 +638,7 @@ describe('退避中到點（驗收 3，真的 HTTP）', () => {
     });
     const timers = new ManualTimers();
     const pump = new ThreadPump(
-      built.agent as unknown as PumpAgent,
+      built.agent,
       'clock-retry',
       undefined,
       undefined,
@@ -736,7 +735,7 @@ describe('串流中到點（驗收 2，真的 ChatOpenAI 與重試政策）', ()
     });
     const timers = new ManualTimers();
     const pump = new ThreadPump(
-      built.agent as unknown as PumpAgent,
+      built.agent,
       'clock-stream',
       undefined,
       undefined,
@@ -807,7 +806,7 @@ describe('目標（驗收 8）', () => {
     const goals = goalCoreOf(services.use(GOALS_SERVICE));
     const timers = new ManualTimers();
     const pump = new ThreadPump(
-      agent as unknown as PumpAgent,
+      agent,
       'clock-goal',
       portFor(goals, () => late.log as SessionLog),
       undefined,
@@ -1081,7 +1080,7 @@ describe('wire 與 serve 的接線', () => {
       auth: TEST_BROWSER_AUTH,
       turnClock: clock,
       createAgent: async () => ({
-        agent: built.agent as unknown as PumpAgent,
+        agent: built.agent,
         attachSessions,
         commands: emptyCommandPoint(),
         dispose: () => built.dispose(),

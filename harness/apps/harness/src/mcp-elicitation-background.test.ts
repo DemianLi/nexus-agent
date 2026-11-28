@@ -25,7 +25,6 @@ import {
 } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { composeAttachSessions } from './session-attach.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 
 const SERVER = fileURLToPath(
@@ -109,7 +108,7 @@ it('背景子代理的工具被反問：系統回絕、工具照常回傳、子�
   const handler = createWireHandler({
     auth: TEST_BROWSER_AUTH,
     createAgent: async () => ({
-      agent: built.agent as unknown as PumpAgent,
+      agent: built.agent,
       commands: emptyCommandPoint(),
       stepInbox: built.stepInbox,
       attachSessions: (registry, backgroundPort) => {

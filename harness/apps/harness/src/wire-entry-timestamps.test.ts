@@ -41,7 +41,6 @@ import {
   withScriptedModel,
 } from './fixtures.js';
 import type { ScriptedTurn } from './scripted-model.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 
 const shipped = await shippedPlugins();
@@ -107,7 +106,7 @@ async function run(turns: readonly ScriptedTurn[], answer?: () => unknown): Prom
   const handler = createWireHandler({
     auth: TEST_BROWSER_AUTH,
     createAgent: async () => ({
-      agent: built.agent as unknown as PumpAgent,
+      agent: built.agent,
       commands: built.commands,
       dispose: built.dispose,
       // **圍堵的日誌要接上**：沒接的話 `tool/call`／`tool/result` 不記，量具就不在產品路徑上。

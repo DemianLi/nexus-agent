@@ -36,7 +36,6 @@ import { openJsonlSessionStore } from './jsonl-session-store.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 const MENTION: SubagentMentionRef = { kind: 'subagent', name: 'reviewer' };
 const OTHER: SubagentMentionRef = { kind: 'subagent', name: 'writer' };
@@ -92,7 +91,7 @@ async function assemble(turns: readonly ScriptedTurn[], onPoke: () => void | Pro
     observationPolicy: false,
   });
   const pump = new ThreadPump(
-    built.agent as unknown as PumpAgent,
+    built.agent,
     'pump-mention',
     undefined,
     undefined,

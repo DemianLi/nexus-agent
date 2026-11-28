@@ -32,7 +32,6 @@ import { createNexusAgent } from './agent-factory.js';
 import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { createTodoPlugin } from './todo.fixture.js';
-import type { PumpAgent } from './thread-pump.js';
 import { ThreadPump } from './thread-pump.js';
 import { createGoalPlugin } from './goal.fixture.js';
 
@@ -76,7 +75,7 @@ describe('拒絕在日誌上記成錯誤', () => {
       plugins: [createGoalPlugin({ now: () => 100, newGoalId: () => `goal-${(serial += 1)}` })],
       checkpointer: new MemorySaver(),
     });
-    const pump = new ThreadPump(agent as unknown as PumpAgent, 'refusals-goal');
+    const pump = new ThreadPump(agent, 'refusals-goal');
     const detach = attachSession(pump.sessions);
     try {
       await pump.submit({ kind: 'message', text: '幫我把事情做完' });

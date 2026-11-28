@@ -36,7 +36,6 @@ import {
 } from './fixtures.js';
 import { PROJECTION_FLUSH_MS } from './projection-coalescer.js';
 import type { ScriptedTurn } from './scripted-model.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 
 const shipped = await shippedPlugins();
@@ -104,7 +103,7 @@ async function run(flushMs?: number): Promise<Outcome> {
     auth: TEST_BROWSER_AUTH,
     ...(flushMs === undefined ? {} : { projectionFlushMs: flushMs }),
     createAgent: async () => ({
-      agent: built.agent as unknown as PumpAgent,
+      agent: built.agent,
       commands: built.commands,
       projections: built.projections,
       dispose: built.dispose,

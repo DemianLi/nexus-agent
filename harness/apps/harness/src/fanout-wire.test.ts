@@ -49,7 +49,6 @@ import {
   TEST_BROWSER_AUTH,
 } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
-import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 
 const BASE_URL = 'http://fanout.test';
@@ -131,7 +130,7 @@ async function open(threadId: string, tools: readonly string[]): Promise<Session
   const handler = createWireHandler({
     auth: TEST_BROWSER_AUTH,
     createAgent: async () => ({
-      agent: built.agent as unknown as PumpAgent,
+      agent: built.agent,
       attachSessions: noSessions,
       commands: emptyCommandPoint(),
       dispose: built.dispose,

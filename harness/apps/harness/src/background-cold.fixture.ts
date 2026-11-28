@@ -30,7 +30,6 @@ import { createJsonlSessionStore, openJsonlSessionStore } from './jsonl-session-
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import type { PumpAgent } from './thread-pump.js';
 
 export const ROOT = 'cold-root';
 
@@ -161,12 +160,7 @@ export async function boot(options: {
     },
   });
   const resumed = options.resume ? await resumeClosingInterruptedTurn(store, ROOT) : undefined;
-  const pump = new ThreadPump(
-    built.agent as unknown as PumpAgent,
-    ROOT,
-    undefined,
-    resumed?.events,
-  );
+  const pump = new ThreadPump(built.agent, ROOT, undefined, resumed?.events);
   const statuses: (readonly BackgroundSubagentStatus[])[] = [];
   const detach = built.attachSession(pump.sessions, { onStatus: (items) => statuses.push(items) });
   const persistence = attachSessionPersistence(pump.sessions, store, {
