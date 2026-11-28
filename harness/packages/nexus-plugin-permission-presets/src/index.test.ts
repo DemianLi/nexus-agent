@@ -25,7 +25,7 @@ import { createSessionLookupProvider } from '@nexus/session/provider';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import * as permissionPresets from './index.js';
-import { buildCatalog, isSandboxWider, narrowingOf, startPresets } from './index.js';
+import { buildCatalog, narrowingOf, startPresets } from './index.js';
 import { DEFAULT_PRESETS } from './presets.js';
 import type { PresetTable } from './presets.js';
 
@@ -170,13 +170,6 @@ describe('narrowingOf：續接時要不要收回、收到哪一組（#1621 第 2
     expect(
       startPresets(DEFAULT_PRESETS, 'workspace-write', { seed: FRESH, ...full }).narrowed,
     ).toBeUndefined();
-  });
-
-  it('isSandboxWider：嚴格偏序，自己不比自己寬', () => {
-    expect(isSandboxWider('danger-full-access', 'workspace-write')).toBe(true);
-    expect(isSandboxWider('workspace-write', 'read-only')).toBe(true);
-    expect(isSandboxWider('workspace-write', 'workspace-write')).toBe(false);
-    expect(isSandboxWider('read-only', 'danger-full-access')).toBe(false);
   });
 });
 

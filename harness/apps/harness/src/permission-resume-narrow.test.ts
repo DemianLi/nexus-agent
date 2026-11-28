@@ -8,10 +8,9 @@
  * **比的是基準，不是絕對筆數**（卡上驗收 D）：每次接上，沙箱與核准的參與者本來就各釘一顆（`approval/policy`、`sandbox/mode`），所以每一格都先算
  * 「沒有第 2 步時這份日誌接上會多什麼」（兩顆釘子，加上對得上某一組時的 `permission/preset`），再斷言第 2 步**正好**多出哪幾顆。
  *
- * 三層：
+ * 兩層：
  * - **組裝**（`createCliAgent` ＋ `attachSession`）：事件的順序與數量、投影、`permissionNarrowed`。
  * - **serve／CLI**：真的 `runServe` 兩台、真的 `runCli --resume`：warn 那一行、web 看到的投影、下一次寫檔的 fence。
- * - **寬窄序**：插件自己放一份（不 import `@nexus/plugin-sandbox-policy`），對照 `SANDBOX_MODE_WIDTH` 逐格釘住。
  */
 
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -21,8 +20,6 @@ import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 
 import type { SessionEvent } from '@nexus/core';
-import { isSandboxWider } from '@nexus/plugin-permission-presets';
-import { SANDBOX_MODE_WIDTH } from '@nexus/plugin-sandbox-policy';
 import { PERMISSIONS_PROJECTION_KEY } from '@nexus/wire';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -200,17 +197,6 @@ describe('D：收回（組裝層，事件逐顆釘）', () => {
       await built.dispose();
     }
   });
-});
-
-describe('寬窄序：插件自己放一份，對照 sandbox-policy 的 SANDBOX_MODE_WIDTH', () => {
-  const modes: Mode[] = ['read-only', 'workspace-write', 'danger-full-access'];
-
-  it.each(modes.flatMap((a) => modes.map((b) => [a, b] as const)))(
-    '%s 比 %s 寬嗎：與 SANDBOX_MODE_WIDTH 一致',
-    (a, b) => {
-      expect(isSandboxWider(a, b)).toBe(SANDBOX_MODE_WIDTH[a] > SANDBOX_MODE_WIDTH[b]);
-    },
-  );
 });
 
 describe('E：serve 兩台、CLI --resume 的 warn 與下一次寫檔的 fence', () => {

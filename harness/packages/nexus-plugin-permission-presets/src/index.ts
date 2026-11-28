@@ -118,7 +118,6 @@ export {
   CUSTOM_PRESET,
   DEFAULT_PRESETS,
   derivePreset,
-  isSandboxWider,
   permissionPresetsConfigSchema,
   specOf,
 } from './presets.js';

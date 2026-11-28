@@ -7,6 +7,7 @@
  * @module
  */
 
+import { isSandboxWider } from '@nexus/permission-presets';
 import type {
   ApprovalPolicyValue,
   PermissionCatalog,
@@ -17,7 +18,7 @@ import type {
 } from '@nexus/permission-presets';
 import type { PresetOption } from '@nexus/wire';
 
-import { CUSTOM_PRESET, derivePreset, isSandboxWider, specOf } from './presets.js';
+import { CUSTOM_PRESET, derivePreset, specOf } from './presets.js';
 import type { PresetTable } from './presets.js';
 
 function optionOf(table: PresetTable, name: string): PresetOption {
