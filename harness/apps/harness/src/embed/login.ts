@@ -1,15 +1,15 @@
 /**
  * 嵌入方換票（[#2370](https://github.com/DemianLi/nexus-agent/issues/2370)，地圖 #2365 第 4 點）：對方的後端用服務憑證打
- * `POST /embed/exchange`，替一位使用者換一張短效、只能用一次的登入票；元件拿票打 `POST /embed/session` 換嵌入專用的會話（`embed-session.ts`）。
+ * `POST /embed/exchange`，替一位使用者換一張短效、只能用一次的登入票；元件拿票打 `POST /embed/session` 換嵌入專用的會話（`embed/session.ts`）。
  *
  * - **只在前台行程**：登入只在前台（`serve-run.ts` 的 `ServeListening`），對話行程不掛這條路由。
  * - **圍欄**：先過 `isTrustedWireRequest`（Host 不是 loopback 也不是 `--trusted-host` 指名的、`Sec-Fetch-Site: cross-site`、Origin 跟 Host 不同源，一律 403），同 wire 與指標。
  * - **服務憑證**：`Authorization: Bearer <憑證>`。拿請求帶的值與**每一個**嵌入方的憑證各比一次，比的是兩邊的 sha256（定長），
  *   不提早結束。缺標頭時拿一個空字串照樣比完。所以 401 的本文與耗時看不出缺憑證、憑證錯，或是哪一個嵌入方；請求本文裡也沒有嵌入方 id。
- * - **身分**：`{ subject }` 交給 {@link EmbedIdentityResolver}。產品用管理者寫的對應表（`embed-identities.ts`，#1827 D231），
- *   不在表上就拒。換到票的人只打得開自己開的嵌入版 thread（`embed-thread-owner.ts`）。
+ * - **身分**：`{ subject }` 交給 {@link EmbedIdentityResolver}。產品用管理者寫的對應表（`embed/identities.ts`，#1827 D231），
+ *   不在表上就拒。換到票的人只打得開自己開的嵌入版 thread（`embed/thread-owner.ts`）。
  * - **票**：32 位元組亂數，只放在記憶體（{@link EmbedTicketStore}）；重啟就作廢。過期的與用過的都刪掉，同時在手的票有上限。
- * - **稽核**：過了服務憑證的每一次都記（`embed-audit.ts`），記好才回應，寫不進去就 500、不發票。憑證錯的只計數合併、不等落盤；
+ * - **稽核**：過了服務憑證的每一次都記（`embed/audit.ts`），記好才回應，寫不進去就 500、不發票。憑證錯的只計數合併、不等落盤；
  *   圍欄的 403 與 405 不記。
  *
  * 回應：發票 `200 { ticket, expiresAt }`；憑證不對 `401`；身分被拒 `403 { error: 'identity_rejected' }`；本文不對 `400`；
@@ -22,11 +22,11 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 
 import { EMBED_PATH_PREFIX } from '@nexus/wire';
 
-import { sessionIdDigest } from './embed-audit.js';
-import type { EmbedAudit } from './embed-audit.js';
-import { json, plain, readJsonObject } from './embed-http.js';
-import type { BodyRejection } from './embed-http.js';
-import { isTrustedWireRequest } from './request-trust.js';
+import { sessionIdDigest } from './audit.js';
+import type { EmbedAudit } from './audit.js';
+import { json, plain, readJsonObject } from './http.js';
+import type { BodyRejection } from './http.js';
+import { isTrustedWireRequest } from '../request-trust.js';
 
 /** 換票的路徑（反向代理後面是 `/nexus/embed/exchange`）。 */
 export const EMBED_EXCHANGE_PATH = `${EMBED_PATH_PREFIX}/exchange`;
@@ -52,7 +52,7 @@ export type EmbedIdentity =
   | { readonly kind: 'accepted'; readonly userId: string }
   | { readonly kind: 'rejected'; readonly reason: string };
 
-/** 對方帳號 → nexus 身分。產品的實作是管理者寫的對應表（`embed-identities.ts`）。 */
+/** 對方帳號 → nexus 身分。產品的實作是管理者寫的對應表（`embed/identities.ts`）。 */
 export interface EmbedIdentityResolver {
   /**
    * 對一位對方帳號作出決定。同步、不得拋錯。

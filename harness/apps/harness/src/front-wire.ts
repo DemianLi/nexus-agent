@@ -29,10 +29,10 @@ import {
 
 import { randomUUID } from 'node:crypto';
 
-import type { EmbedAccessRoute, StreamRecord } from './embed-audit.js';
-import { IDENTITY_TABLE_STAT_INTERVAL_MS } from './embed-identities.js';
-import { EMBED_ROUTE_KINDS, withoutEmbedPrefix } from './embed-profile.js';
-import type { EmbedCookieRefusal } from './embed-session.js';
+import type { EmbedAccessRoute, StreamRecord } from './embed/audit.js';
+import { IDENTITY_TABLE_STAT_INTERVAL_MS } from './embed/identities.js';
+import { EMBED_ROUTE_KINDS, withoutEmbedPrefix } from './embed/profile.js';
+import type { EmbedCookieRefusal } from './embed/session.js';
 import {
   EMBED_REFUSED_HEADER,
   FRONT_CLOSING_HEADER,

@@ -1,5 +1,5 @@
 /**
- * 記在記憶體的嵌入稽核（`embed-login.test.ts`、`embed-session.test.ts`、`embed-stream-revoke.test.ts` 共用）：處理器的測試看它記了什麼，不碰檔案。
+ * 記在記憶體的嵌入稽核（`embed/login.test.ts`、`embed/session.test.ts`、`embed/stream-revoke.test.ts` 共用）：處理器的測試看它記了什麼，不碰檔案。
  *
  * @module
  */
@@ -11,7 +11,7 @@ import type {
   RedeemRecord,
   StreamRecord,
   UnattributedEvent,
-} from './embed-audit.js';
+} from './audit.js';
 
 /** `failNextWrite` 讓下一筆一筆一行的寫入失敗；`holdNextWrite` 讓下一筆停在落盤中，叫 `release` 才寫進去。 */
 export function memoryAudit() {

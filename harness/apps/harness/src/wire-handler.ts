@@ -216,19 +216,19 @@ import type { ThreadTitleLimits } from './session-title.js';
 import { normalizeThreadSearchQuery, ThreadSearchError } from './thread-search.js';
 import type { LiveThread, ThreadSearchErrorKind } from './thread-search.js';
 import type { SkillCatalog } from './skill-catalog-wire.js';
-import { EMBED_COMMAND_METHODS, EMBED_ROUTE_KINDS, withoutEmbedPrefix } from './embed-profile.js';
+import { EMBED_COMMAND_METHODS, EMBED_ROUTE_KINDS, withoutEmbedPrefix } from './embed/profile.js';
 import { EMBED_REFUSED_HEADER } from './forwarded-principal.js';
-import type { ThreadProfile } from './embed-profile.js';
-import { mayOpenEmbedThread, ownerToRecord } from './embed-thread-owner.js';
-import type { EmbedThreadOwner } from './embed-thread-owner.js';
+import type { ThreadProfile } from './embed/profile.js';
+import { mayOpenEmbedThread, ownerToRecord } from './embed/thread-owner.js';
+import type { EmbedThreadOwner } from './embed/thread-owner.js';
 import type {
   AccessRecord,
   EmbedAccessRoute,
   EmbedAudit,
   EmbedAuditIdentity,
-} from './embed-audit.js';
-import { IDENTITY_TABLE_STAT_INTERVAL_MS } from './embed-identities.js';
-import type { EmbedCookieRefusal, EmbedCookieVerdict } from './embed-session.js';
+} from './embed/audit.js';
+import { IDENTITY_TABLE_STAT_INTERVAL_MS } from './embed/identities.js';
+import type { EmbedCookieRefusal, EmbedCookieVerdict } from './embed/session.js';
 import { hostToolsDeclarationProblem } from './host-tools.js';
 import type { HostToolsSlot } from './host-tools.js';
 import { toolTextConfigSchema } from './settings/tool-text.js';
@@ -813,7 +813,7 @@ export interface WireHandlerOptions {
 
 /** {@link WireHandlerOptions.embedStreams}。 */
 export interface EmbedStreamGuard {
-  /** 重驗一條已開下行開線時帶的標頭：`embed-session.ts` 的 `EmbedSessionCookies.recheckOpenStream`。 */
+  /** 重驗一條已開下行開線時帶的標頭：`embed/session.ts` 的 `EmbedSessionCookies.recheckOpenStream`。 */
   recheck(headers: Headers): EmbedCookieVerdict;
   /**
    * 稽核的寫入端。serve 在組好 handler 之後才打開稽核檔，所以每次用時才問；回 `undefined`（還沒打開）時嵌入身分開不了下行（500），
@@ -1378,7 +1378,7 @@ async function* untilCut<T>(
   }
 }
 
-/** 嵌入版打得到的路由種類（`embed-profile.ts` 的 `EMBED_ROUTE_KINDS`）。 */
+/** 嵌入版打得到的路由種類（`embed/profile.ts` 的 `EMBED_ROUTE_KINDS`）。 */
 function isEmbedAccessRoute(kind: string): kind is EmbedAccessRoute {
   return EMBED_ROUTE_KINDS.has(kind);
 }

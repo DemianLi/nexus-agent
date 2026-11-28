@@ -12,8 +12,8 @@
 
 import type { SessionStore, StoredSessionHeader } from '@nexus/core';
 
-import { listVisibleThreads } from './session-list.js';
-import type { WirePrincipal } from './wire-principal.js';
+import { listVisibleThreads } from '../session-list.js';
+import type { WirePrincipal } from '../wire-principal.js';
 
 /** 一條嵌入版 thread 的擁有者，兩格 header（`owner`、`embedOrigin`）攤平。 */
 export interface EmbedThreadOwner {

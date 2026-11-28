@@ -34,10 +34,10 @@ import {
 } from '@nexus/core';
 import type { AgentLoopKind, HistoryShadowTally } from '@nexus/core';
 import { HARNESS_VERSION } from './harness-version.js';
-import { isThreadsPath, withoutEmbedPrefix } from './embed-profile.js';
-import type { ThreadProfile } from './embed-profile.js';
-import { headerFieldsOf, latestThreadOfLogin, ownerOfHeader } from './embed-thread-owner.js';
-import type { EmbedThreadOwner } from './embed-thread-owner.js';
+import { isThreadsPath, withoutEmbedPrefix } from './embed/profile.js';
+import type { ThreadProfile } from './embed/profile.js';
+import { headerFieldsOf, latestThreadOfLogin, ownerOfHeader } from './embed/thread-owner.js';
+import type { EmbedThreadOwner } from './embed/thread-owner.js';
 import { singleDigitModelIds } from './model-catalog.js';
 import type {
   PluginEntry,
@@ -213,13 +213,13 @@ import { startMemoryGauge } from './memory-gauge.js';
 import { memorySourceWarnings } from './memory-source-check.js';
 import { loadOrCreateMetricsToken, METRICS_TOKEN_FILE } from './metrics-token.js';
 import { assertDistinctSecretFiles, loadOrCreateBearerTokenFile } from './bearer-token-file.js';
-import { EMBED_IDENTITIES_FILE, EmbedIdentityTable } from './embed-identities.js';
-import { EMBED_AUDIT_FILE, openEmbedAudit } from './embed-audit.js';
-import type { EmbedAudit } from './embed-audit.js';
-import { createEmbedLogin, EMBED_EXCHANGE_PATH, EmbedTicketStore } from './embed-login.js';
-import type { EmbedderCredential, EmbedLogin } from './embed-login.js';
-import { createEmbedSession, EMBED_SESSION_PATH, EmbedSessionCookies } from './embed-session.js';
-import type { EmbedSession } from './embed-session.js';
+import { EMBED_IDENTITIES_FILE, EmbedIdentityTable } from './embed/identities.js';
+import { EMBED_AUDIT_FILE, openEmbedAudit } from './embed/audit.js';
+import type { EmbedAudit } from './embed/audit.js';
+import { createEmbedLogin, EMBED_EXCHANGE_PATH, EmbedTicketStore } from './embed/login.js';
+import type { EmbedderCredential, EmbedLogin } from './embed/login.js';
+import { createEmbedSession, EMBED_SESSION_PATH, EmbedSessionCookies } from './embed/session.js';
+import type { EmbedSession } from './embed/session.js';
 import { createOpsEndpoints, isOpsPath, OpsMetrics, surfaceOf } from './ops-endpoints.js';
 import { StorageProbe } from './storage-probe.js';
 import type { OpsEndpoints } from './ops-endpoints.js';

@@ -23,7 +23,7 @@ import {
 } from '@nexus/wire';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { hostToolApprovalReason } from './embed-profile.js';
+import { hostToolApprovalReason } from './embed/profile.js';
 import { approvalAt, exchangeServeToken, fetchWithCookie } from './fixtures.js';
 import { HOST_TOOL_TIMEOUT_REASON } from './host-tools.js';
 import { ScriptedChatModel } from './scripted-model.js';

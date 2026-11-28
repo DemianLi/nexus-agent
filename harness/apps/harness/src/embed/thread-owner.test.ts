@@ -2,25 +2,25 @@
  * 嵌入版 thread 的擁有者（[#2370](https://github.com/DemianLi/nexus-agent/issues/2370)）的兩道檢查，各自量：進路由之前看
  * 記憶體裡或冷讀 header 的擁有者（`embedRequestRefusal`），與建好之後再核一次（`threadOrError`）。
  *
- * 走產品的線那幾條在 `serve-embed-owner.test.ts`；第二道只在並行建同一個新 id 時才走得到，serve 排不出那個順序，所以這一檔用
- * 真的 wire handler，身分、`storedAccess` 與 `createAgent` 換成可控的，同 `embed-profile-race.test.ts`。
+ * 走產品的線那幾條在 `embed/serve-owner.test.ts`；第二道只在並行建同一個新 id 時才走得到，serve 排不出那個順序，所以這一檔用
+ * 真的 wire handler，身分、`storedAccess` 與 `createAgent` 換成可控的，同 `embed/profile-race.test.ts`。
  */
 
 import { EMBED_PATH_PREFIX, historyPath, THREAD_NOT_OWNED } from '@nexus/wire';
 import { describe, expect, it } from 'vitest';
 
-import { createNexusAgent } from './agent-factory.js';
-import type { ThreadProfile } from './embed-profile.js';
-import { mayOpenEmbedThread } from './embed-thread-owner.js';
-import type { EmbedThreadOwner } from './embed-thread-owner.js';
-import { emptyCommandPoint, loopbackRequest } from './fixtures.js';
-import { PrunedMemorySaver } from './pruned-memory-saver.js';
-import { ScriptedChatModel } from './scripted-model.js';
-import { composeAttachSessions } from './session-attach.js';
-import { createWireHandler } from './wire-handler.js';
-import type { ThreadAgent } from './wire-handler.js';
-import { OWNER_PRINCIPAL } from './wire-principal.js';
-import type { EmbedPrincipal, WirePrincipal } from './wire-principal.js';
+import { createNexusAgent } from '../agent-factory.js';
+import type { ThreadProfile } from './profile.js';
+import { mayOpenEmbedThread } from './thread-owner.js';
+import type { EmbedThreadOwner } from './thread-owner.js';
+import { emptyCommandPoint, loopbackRequest } from '../fixtures.js';
+import { PrunedMemorySaver } from '../pruned-memory-saver.js';
+import { ScriptedChatModel } from '../scripted-model.js';
+import { composeAttachSessions } from '../session-attach.js';
+import { createWireHandler } from '../wire-handler.js';
+import type { ThreadAgent } from '../wire-handler.js';
+import { OWNER_PRINCIPAL } from '../wire-principal.js';
+import type { EmbedPrincipal, WirePrincipal } from '../wire-principal.js';
 
 const BASE = 'http://embed-owner.test';
 

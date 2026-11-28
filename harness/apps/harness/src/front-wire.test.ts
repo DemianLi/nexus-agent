@@ -11,8 +11,8 @@ import { PassThrough } from 'node:stream';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { AccessRecord, StreamRecord } from './embed-audit.js';
-import type { EmbedCookieVerdict } from './embed-session.js';
+import type { AccessRecord, StreamRecord } from './embed/audit.js';
+import type { EmbedCookieVerdict } from './embed/session.js';
 import {
   EMBED_REFUSED_HEADER,
   FRONT_CLOSING_HEADER,

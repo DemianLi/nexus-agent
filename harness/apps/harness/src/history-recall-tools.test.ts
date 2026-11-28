@@ -16,7 +16,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
-import { EMBED_READ_ONLY_TOOLS } from './embed-profile.js';
+import { EMBED_READ_ONLY_TOOLS } from './embed/profile.js';
 import { createHistoryReadTool, createHistorySearchTool } from './history-recall-tools.js';
 import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';

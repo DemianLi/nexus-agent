@@ -38,7 +38,7 @@ import type { BackgroundParentPort, ModelChoice } from './background-subagents.j
 import { composeAttachSessions } from './session-attach.js';
 import type { AttachSessions } from './session-attach.js';
 import type { SessionLookupRegistrar } from './thread-sessions.js';
-import type { ThreadProfile } from './embed-profile.js';
+import type { ThreadProfile } from './embed/profile.js';
 import type { HostToolsSlot } from './host-tools.js';
 import { backgroundSubagentsPlugin } from './settings/background-subagents.js';
 import { HISTORY_SOURCE_ROW_DEFAULT } from './settings/history-source.js';

@@ -21,8 +21,8 @@ import { createHash } from 'node:crypto';
 import { open, stat } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 
-import type { EmbedCookieRefusal } from './embed-session.js';
-import { assertOwnerOnlyMode, PRIVATE_FILE_MODE } from './owner-only.js';
+import type { EmbedCookieRefusal } from './session.js';
+import { assertOwnerOnlyMode, PRIVATE_FILE_MODE } from '../owner-only.js';
 
 /** 檔名，放在 harness home 底下。 */
 // session-file-exempt: 換票稽核紀錄，不是會話日誌
@@ -55,7 +55,7 @@ export function sessionIdDigest(sessionId: string): string {
   return createHash('sha256').update(sessionId, 'utf8').digest('hex');
 }
 
-/** 兌換的結果（`embed-session.ts`）。 */
+/** 兌換的結果（`embed/session.ts`）。 */
 export type RedeemOutcome = 'redeemed' | 'ticket_expired' | 'identity_rejected';
 
 /** 一筆票查得到的兌換。 */
@@ -102,7 +102,7 @@ export type StreamRecord = EmbedAuditIdentity & {
       }
   );
 
-/** 稽核裡記的路由種類：嵌入版打得到的那幾種（`embed-profile.ts` 的 `EMBED_ROUTE_KINDS`）。 */
+/** 稽核裡記的路由種類：嵌入版打得到的那幾種（`embed/profile.ts` 的 `EMBED_ROUTE_KINDS`）。 */
 export type EmbedAccessRoute = 'stream' | 'history' | 'attachment' | 'command';
 
 /** 嵌入身分碰到不是自己的 thread 被拒（#2489，#1827 D239 Q3）。 */

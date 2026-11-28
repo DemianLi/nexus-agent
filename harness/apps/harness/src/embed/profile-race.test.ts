@@ -2,21 +2,21 @@
  * 嵌入連線碰到不是嵌入版開的 thread（[#2367](https://github.com/DemianLi/nexus-agent/issues/2367)）的兩道防線，各自量：
  * 進路由之前看設定檔（`embedRequestRefusal`），與建好之後再核一次（`threadOrError`）。header 讀不了（#2385）也在第一道就拒。
  *
- * 走產品的線那幾條在 `embed-profile.test.ts`；第二道只在並行建同一個新 id 時才走得到，serve 排不出那個順序，所以這一檔用
+ * 走產品的線那幾條在 `embed/profile.test.ts`；第二道只在並行建同一個新 id 時才走得到，serve 排不出那個順序，所以這一檔用
  * 真的 wire handler、`storedAccess` 與 `createAgent` 換成可控的閘，同 `thread-capacity.test.ts`。
  */
 
 import { EMBED_PATH_PREFIX, historyPath, THREAD_NOT_EMBEDDED } from '@nexus/wire';
 import { describe, expect, it } from 'vitest';
 
-import { createNexusAgent } from './agent-factory.js';
-import type { ThreadProfile } from './embed-profile.js';
-import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
-import { PrunedMemorySaver } from './pruned-memory-saver.js';
-import { ScriptedChatModel } from './scripted-model.js';
-import { composeAttachSessions } from './session-attach.js';
-import { createWireHandler } from './wire-handler.js';
-import type { ThreadAgent } from './wire-handler.js';
+import { createNexusAgent } from '../agent-factory.js';
+import type { ThreadProfile } from './profile.js';
+import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from '../fixtures.js';
+import { PrunedMemorySaver } from '../pruned-memory-saver.js';
+import { ScriptedChatModel } from '../scripted-model.js';
+import { composeAttachSessions } from '../session-attach.js';
+import { createWireHandler } from '../wire-handler.js';
+import type { ThreadAgent } from '../wire-handler.js';
 
 const BASE = 'http://embed-race.test';
 

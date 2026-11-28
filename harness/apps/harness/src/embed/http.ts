@@ -1,5 +1,5 @@
 /**
- * 換票（`embed-login.ts`）與兌換（`embed-session.ts`）共用的回應與本文讀法（[#2370](https://github.com/DemianLi/nexus-agent/issues/2370)）。
+ * 換票（`embed/login.ts`）與兌換（`embed/session.ts`）共用的回應與本文讀法（[#2370](https://github.com/DemianLi/nexus-agent/issues/2370)）。
  * 回應一律帶 `cache-control: no-store`。
  *
  * @module

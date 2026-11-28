@@ -1,6 +1,6 @@
 /**
  * 嵌入換票**從 `runServe` 起量**（[#2370](https://github.com/DemianLi/nexus-agent/issues/2370)）：設定列 → `startupSetting` → 憑證檔 →
- * 稽核檔 → `routeBySurface` → 啟動披露 → 收尾。處理器本身在 `embed-login.test.ts`。
+ * 稽核檔 → `routeBySurface` → 啟動披露 → 收尾。處理器本身在 `embed/login.test.ts`。
  *
  * **零憑證、零外部連線**：模型是腳本。
  */
@@ -21,15 +21,15 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 
-import { EMBED_AUDIT_FILE } from './embed-audit.js';
-import { EMBED_IDENTITIES_FILE } from './embed-identities.js';
-import { EMBED_EXCHANGE_PATH } from './embed-login.js';
-import { EMBED_SESSION_PATH } from './embed-session.js';
-import { principalHeaders } from './forwarded-principal.js';
-import { bodyLog, exchangeServeToken } from './fixtures.js';
-import { HARNESS_HOME_ENV } from './harness-home.js';
-import { PROCESS_MODEL_UNDER_TEST, startServeUnderTest } from './serve-under-test.fixture.js';
-import type { ServeUnderTest } from './serve-under-test.fixture.js';
+import { EMBED_AUDIT_FILE } from './audit.js';
+import { EMBED_IDENTITIES_FILE } from './identities.js';
+import { EMBED_EXCHANGE_PATH } from './login.js';
+import { EMBED_SESSION_PATH } from './session.js';
+import { principalHeaders } from '../forwarded-principal.js';
+import { bodyLog, exchangeServeToken } from '../fixtures.js';
+import { HARNESS_HOME_ENV } from '../harness-home.js';
+import { PROCESS_MODEL_UNDER_TEST, startServeUnderTest } from '../serve-under-test.fixture.js';
+import type { ServeUnderTest } from '../serve-under-test.fixture.js';
 
 const temporary: string[] = [];
 let running: ServeUnderTest | undefined;
