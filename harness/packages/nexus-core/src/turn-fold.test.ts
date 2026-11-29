@@ -32,7 +32,6 @@ const table = JSON.parse(
   readFileSync(fileURLToPath(new URL('../fixtures/turn-shapes.json', import.meta.url)), 'utf8'),
 ) as { readonly version: number; readonly shapes: readonly Shape[] };
 
-/** 夾具裡的精簡事件（`kind`、`reason` 在最上層）展開成真的事件形狀。 */
 function toEvent(raw: FixtureEvent): TurnFoldEvent {
   const { type, ...data } = raw;
   return { type, data };
@@ -141,6 +140,6 @@ describe('輪 fold 的規則', () => {
     const after = foldTurn(before, { type: 'turn/start', data: { kind: 'message' } });
     expect(before.start).toBe(-1);
     expect(after.start).toBe(0);
-    expect(after.count).toBe(1);
+    expect(after.nextIndex).toBe(1);
   });
 });

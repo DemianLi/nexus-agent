@@ -1241,7 +1241,6 @@ export function bodyFirstLine(layout: SessionEntry['layout']): number {
   return layout === 'generation' ? 2 : 1;
 }
 
-/** 收輪的兩種事件，與 `@nexus/core` 的輪 fold 共用同一份 {@link TURN_CLOSER_TYPES}；這裡面對的是還沒驗過的原始紀錄。 */
 const TURN_CLOSER_TYPE_SET: ReadonlySet<unknown> = new Set(TURN_CLOSER_TYPES);
 
 function isTurnCloser(value: unknown): boolean {
