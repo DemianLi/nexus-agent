@@ -45,13 +45,16 @@
  */
 
 import {
+  foldTurn,
   inheritedEventCount,
+  initialTurnFold,
   isLogicalTurnStart,
   isSubagentSessionHeader,
   repeatCallKey,
   repeatReminderTracks,
   resolveRepeatReminderSettings,
   SESSION_LOG_FORMAT_VERSION,
+  turnView,
 } from '@nexus/core';
 import type { RepeatReminderSettings, SessionEventMap } from '@nexus/core';
 import {
@@ -165,7 +168,8 @@ export function draftSessionLog(
   const tracks = repeatReminderTracks(settings);
 
   const turns: OpenTurn[] = [];
-  let current: OpenTurn | undefined;
+  const turnAt = new Map<number, OpenTurn>();
+  let fold = initialTurnFold();
   // callId → 它落在哪一輪。結果可能在 resume 之後才到，要回到呼叫那一輪。
   const callTurn = new Map<string, OpenTurn>();
   const ratings = ratingsByTurn(log.events);
@@ -173,25 +177,27 @@ export function draftSessionLog(
   // 分叉繼承來的前綴（#1579）：評語同評分（`ratingsByTurn`），是來源 thread 的，不收。
   const inherited = inheritedEventCount(log.events);
 
-  for (const event of log.events) {
+  for (const [index, event] of log.events.entries()) {
+    fold = foldTurn(fold, event);
+    if (isLogicalTurnStart(event)) {
+      const opened: OpenTurn = {
+        seq: event.seq,
+        kind: event.data.kind,
+        text: event.data.text,
+        calls: new Map(),
+        aborted: false,
+        failures: [],
+        chain: undefined,
+        longest: null,
+      };
+      turnAt.set(index, opened);
+      turns.push(opened);
+    }
+    // **輪收了之後、下一顆起頭之前的事件仍算在這一輪**（`logicalStart` 收了還在）：寫方只在輪裡寫呼叫，收尾之後來的只有
+    // 晚到的 `turn/failed` 與落定的結果，它們要回到自己那一輪（#3366 查過〈沒有說明的差異〉第 12 條，不是 bug）。
+    // `session/end-seed` 之後 `logicalStart` 落在這一段之外，沒有輪可歸。
+    const current = turnAt.get(turnView(fold).logicalStart);
     switch (event.type) {
-      case 'turn/start':
-        if (!isLogicalTurnStart(event)) break;
-        current = {
-          seq: event.seq,
-          kind: event.data.kind,
-          text: event.data.text,
-          calls: new Map(),
-          aborted: false,
-          failures: [],
-          chain: undefined,
-          longest: null,
-        };
-        turns.push(current);
-        break;
-      case 'session/end-seed':
-        current = undefined;
-        break;
       case 'turn/end':
         if (current !== undefined && event.data.reason?.kind === 'aborted') current.aborted = true;
         break;

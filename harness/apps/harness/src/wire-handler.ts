@@ -245,6 +245,7 @@ import type { LiveRowBinding } from './plugin-live-versions.js';
 import { ThreadFeed } from './thread-feed.js';
 import { ThreadPump } from './thread-pump.js';
 import type { TurnClock } from './turn-clock.js';
+import { TurnEdges } from './turn-edges.js';
 import {
   ThreadActiveError,
   ThreadArchivedPinError,
@@ -2418,12 +2419,12 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
             })
           : undefined;
         const onTurn = options.onTurn;
+        const turnEdges = new TurnEdges();
         attached.unsubscribeTurns = onTurn
           ? pump.sessionLog.subscribe((event) => {
-              if (event.type === 'turn/start') onTurn(threadId, 'begin');
-              else if (event.type === 'turn/end' || event.type === 'turn/failed') {
-                onTurn(threadId, 'end');
-              }
+              const edge = turnEdges.push(event);
+              if (edge.begin) onTurn(threadId, 'begin');
+              else if (edge.closer !== null) onTurn(threadId, 'end');
             })
           : undefined;
         late.background = attachment.background;

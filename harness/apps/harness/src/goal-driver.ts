@@ -66,7 +66,7 @@
  * @module
  */
 
-import { currentTurnStart, hasUnansweredInterrupt } from '@nexus/core';
+import { foldTurns, hasUnansweredInterrupt, turnView } from '@nexus/core';
 import type { GoalBlockReason, GoalId, GoalRef, SessionEvent } from '@nexus/core';
 import { renderGoalRoundPrompt } from '@nexus/goal';
 import type { GoalActivationChange, GoalActivationListener, GoalView } from '@nexus/goal';
@@ -164,28 +164,20 @@ export type GoalDriverDecision =
  * 打 `/goal <目標>` 或 `/goal resume` 之後什麼都不會發生，要等人再講一句話。
  *
  * 放行不會讓續接回來的會話自己跑起來：授權從 `disarmed` 開始，只有一次有人下的 `create` 或 `resume` 才 armed
- * （`service.ts`）；而 `currentTurnStart` 往回找時遇到最後一顆 `session/end-seed` 就停，上一個行程的輪不會被當成現在這一輪
+ * （`service.ts`）；而輪的視圖只看最後一顆 `session/end-seed` 之後這一段，上一個行程的輪不會被當成現在這一輪
  * （[#251](https://github.com/DemianLi/nexus-agent/issues/251)）。
  */
 function turnClosed(events: readonly SessionEvent[]): GoalDriverIdleReason | undefined {
-  const start = currentTurnStart(events);
-  if (start < 0) return undefined;
-  for (let at = start + 1; at < events.length; at += 1) {
-    const event = events[at];
-    if (event?.type === 'turn/end') {
-      // **被中止的那一輪也以 `turn/end` 收尾**（#276）。少了這一句，人按了停止之後續行照樣排
-      // 下一輪，而沒有任何測試會紅——跟 `turn-failed` 那格同一個理由。
-      const kind = event.data.reason?.kind;
-      if (kind === 'aborted') return reauthorizedSince(events, at) ? undefined : 'turn-aborted';
-      return kind === 'max-tokens' && !reauthorizedSince(events, at)
-        ? 'turn-max-tokens'
-        : undefined;
-    }
-    if (event?.type === 'turn/failed') {
-      return reauthorizedSince(events, at) ? undefined : 'turn-failed';
-    }
-  }
-  return 'turn-open';
+  const fold = foldTurns(events);
+  const view = turnView(fold);
+  if (view.phase === 'none') return undefined;
+  if (view.phase === 'open') return 'turn-open';
+  const at = view.closedBy === 'end' ? fold.endAt : fold.failedAt;
+  if (view.closedBy === 'failed') return reauthorizedSince(events, at) ? undefined : 'turn-failed';
+  const closer = events[at];
+  const kind = closer?.type === 'turn/end' ? closer.data.reason?.kind : undefined;
+  if (kind === 'aborted') return reauthorizedSince(events, at) ? undefined : 'turn-aborted';
+  return kind === 'max-tokens' && !reauthorizedSince(events, at) ? 'turn-max-tokens' : undefined;
 }
 
 /**

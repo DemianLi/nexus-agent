@@ -186,6 +186,7 @@ import type { ToolTextConfig } from './settings/tool-text.js';
 import { TURN_TIMEOUT_REASON } from './settings/turn-timeout.js';
 import { startTurnClock, unsettledToolNames } from './turn-clock.js';
 import type { TurnClock } from './turn-clock.js';
+import { TurnEdges } from './turn-edges.js';
 // 讀這些種類（#679 第 4 步：由各自的 owner 套件用宣告合併補進 `SessionEventMap`）；沒有執行期的引用。
 import {
   classifyTurnFailure,
@@ -1298,6 +1299,7 @@ export class ThreadPump {
   readonly #childFold: ProjectionFold;
   /** 投影 frame 的出口（#1071）：輪中同一個單元連續的變更合成一顆，輪結束與收線之前送完，見 `projection-coalescer.ts`。 */
   readonly #projectionOut: ProjectionCoalescer;
+  readonly #rootTurnEdges = new TurnEdges();
   readonly #childUnits: readonly ProjectionUnit[];
   readonly #childSeeds: ProjectionChildren;
   readonly #childSessions = new Map<string, ProjectionSession>();
@@ -3783,6 +3785,8 @@ export class ThreadPump {
    * （日誌的重入防護會拋），拋了也只換來一行 warn、判定就丟了。所以只動幾張表與下行的佇列。
    */
   #noteLogEvent(entry: SessionEntry, event: SessionEvent): void {
+    const rootTurnEnd =
+      entry.address.kind === 'root' ? this.#rootTurnEdges.push(event).closer : null;
     // 會話累計（#574）：只收 root 的；子代理是另一份日誌。值變了才送。
     if (entry.address.kind === 'root') {
       // 投影先推進、照原位置送：前面哪一個拋了，即時折疊也不會漏掉這顆而從此跟日誌對不上——歷史的最新一頁讀的是它
@@ -3809,8 +3813,8 @@ export class ThreadPump {
         this.#projectionOut.offer(`${runId}\0${value.key}`, projectionData(value, runId));
       }
     }
-    // 一輪收尾（root 的 `turn/end`）：合併視窗裡待送的當場全送，下行看到的就是最終值（#1071）。
-    if (event.type === 'turn/end' && entry.address.kind === 'root') this.#projectionOut.flush();
+    // 一輪收尾（root 的 `turn/end`）：合併視窗裡待送的當場全送，下行看到的就是最終值（#1071）。`turn/failed` 今天不 flush（待送的值等視窗到），`thread-pump-projection-flush.test.ts` 釘著。
+    if (rootTurnEnd === 'end') this.#projectionOut.flush();
     // 回覆落進日誌了：從這一刻起歷史拿得到它，不再補送（#953）。日誌由圖寫、片段由 pump 讀，兩邊不同步：讀得慢的時候，記下來的
     // 可能已經是重打那一次，而 pump 手上還是失敗那一次（還沒讀到重打記號）。兩邊都有 id 又不同就不清，留給作廢記號收。
     if (
