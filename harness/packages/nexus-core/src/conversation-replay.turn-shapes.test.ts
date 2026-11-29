@@ -128,4 +128,13 @@ describe('deriveConversation 的輪邊角（夾具表以外）', () => {
       'replayed human',
     );
   });
+
+  it('上一輪有回覆，不替下一輪的沒回覆放行', () => {
+    const answer = {
+      message: toLoggedMessage(new AIMessage({ content: '好', id: 'a1' })),
+    };
+    expect(
+      run('turn/start', ['assistant/message', answer], 'turn/end', 'turn/start', 'turn/end'),
+    ).toBe('unreplayable reply-missing@4');
+  });
 });
