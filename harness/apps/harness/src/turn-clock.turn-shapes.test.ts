@@ -1,8 +1,3 @@
-/**
- * 時鐘到點時「這一輪還沒落定的工具」對輪形狀夾具表的行為（#3366）：每個形狀裡每一輪起頭後開一顆工具呼叫 `a<n>`，
- * 整段之後再開一顆 `tail`、並落定 `a2`。期望值是搬進 fold 之前的行為，逐筆寫死的字面值。
- */
-
 import { shapeEvents, TURN_SHAPES } from '@nexus/core/src/turn-shapes.fixture.js';
 import type { ExtraEvent, TurnShape } from '@nexus/core/src/turn-shapes.fixture.js';
 import { describe, expect, it } from 'vitest';

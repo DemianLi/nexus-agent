@@ -175,8 +175,6 @@ function turnClosed(events: readonly SessionEvent[]): GoalDriverIdleReason | und
   const at = view.closedBy === 'end' ? fold.endAt : fold.failedAt;
   if (view.closedBy === 'failed') return reauthorizedSince(events, at) ? undefined : 'turn-failed';
   const closer = events[at];
-  // **被中止的那一輪也以 `turn/end` 收尾**（#276）。少了這一句，人按了停止之後續行照樣排
-  // 下一輪，而沒有任何測試會紅——跟 `turn-failed` 那格同一個理由。
   const kind = closer?.type === 'turn/end' ? closer.data.reason?.kind : undefined;
   if (kind === 'aborted') return reauthorizedSince(events, at) ? undefined : 'turn-aborted';
   return kind === 'max-tokens' && !reauthorizedSince(events, at) ? 'turn-max-tokens' : undefined;

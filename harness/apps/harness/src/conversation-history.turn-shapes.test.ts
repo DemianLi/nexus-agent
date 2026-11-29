@@ -1,9 +1,3 @@
-/**
- * 歷史的框與分頁對輪形狀夾具表的行為（#3366）：每個形狀裡每一輪起頭後放一顆工具呼叫 `c<n>` 與一則回覆 `r<n>`，
- * 看 `historyFrames` 的 frame 序列（沒掛中斷／掛著中斷各一次）、`historyPage` 每頁從哪裡起、`isLegacyLog` 與待辦清單的重設點。
- * 期望值是搬進 fold 之前的行為，逐筆寫死的字面值。
- */
-
 import { AIMessage } from '@langchain/core/messages';
 import { toLoggedMessage } from '@nexus/core';
 import type { SessionEvent } from '@nexus/core';
@@ -23,7 +17,6 @@ const reply = (id: string): ExtraEvent => ({
   data: { message: toLoggedMessage(new AIMessage({ content: '好', id })) },
 });
 
-/** 夾具表沒有、但歷史的框要分的形狀：停在等待點收尾（不續接）、收了之後又來一顆收尾。 */
 const EXTRA_SHAPES: readonly TurnShape[] = [
   {
     name: 'parked-at-tail',

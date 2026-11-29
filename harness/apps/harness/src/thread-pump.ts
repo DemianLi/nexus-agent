@@ -1299,7 +1299,6 @@ export class ThreadPump {
   readonly #childFold: ProjectionFold;
   /** 投影 frame 的出口（#1071）：輪中同一個單元連續的變更合成一顆，輪結束與收線之前送完，見 `projection-coalescer.ts`。 */
   readonly #projectionOut: ProjectionCoalescer;
-  /** root 日誌上輪的邊：`turn/end` 才 flush 投影的合併視窗。 */
   readonly #rootTurnEdges = new TurnEdges();
   readonly #childUnits: readonly ProjectionUnit[];
   readonly #childSeeds: ProjectionChildren;
@@ -3786,7 +3785,8 @@ export class ThreadPump {
    * （日誌的重入防護會拋），拋了也只換來一行 warn、判定就丟了。所以只動幾張表與下行的佇列。
    */
   #noteLogEvent(entry: SessionEntry, event: SessionEvent): void {
-    const rootTurnEnd = entry.address.kind === 'root' ? this.#rootTurnEdges.push(event).end : null;
+    const rootTurnEnd =
+      entry.address.kind === 'root' ? this.#rootTurnEdges.push(event).closer : null;
     // 會話累計（#574）：只收 root 的；子代理是另一份日誌。值變了才送。
     if (entry.address.kind === 'root') {
       // 投影先推進、照原位置送：前面哪一個拋了，即時折疊也不會漏掉這顆而從此跟日誌對不上——歷史的最新一頁讀的是它

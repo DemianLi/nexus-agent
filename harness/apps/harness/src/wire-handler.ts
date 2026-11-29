@@ -2424,7 +2424,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
           ? pump.sessionLog.subscribe((event) => {
               const edge = turnEdges.push(event);
               if (edge.begin) onTurn(threadId, 'begin');
-              else if (edge.end !== null) onTurn(threadId, 'end');
+              else if (edge.closer !== null) onTurn(threadId, 'end');
             })
           : undefined;
         late.background = attachment.background;

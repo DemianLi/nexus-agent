@@ -1,9 +1,3 @@
-/**
- * 續行排程器的「上一輪收了沒、為什麼收」對輪形狀夾具表的行為（#3366）：形狀本身一次，收尾改成撞輸出上限一次，形狀後面
- * 接一顆授權（`goal/change` 的 `create`）一次。沒有目標，所以答的是 `turnClosed` 那一關：排不出一輪的原因。
- * 期望值是搬進 fold 之前的行為，逐筆寫死的字面值。
- */
-
 import type { SessionEvent } from '@nexus/core';
 import { shapeEvents, TURN_SHAPES } from '@nexus/core/src/turn-shapes.fixture.js';
 import type { TurnShape } from '@nexus/core/src/turn-shapes.fixture.js';

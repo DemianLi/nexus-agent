@@ -285,7 +285,6 @@ function referencesAfter(
 /**
  * 一頁可以從哪些位置開始：一輪的開頭，**而且不是 `resume`**——`resume` 那一輪接著上一輪停在核准點的那幾顆呼叫
  * （同一個 `callId` 再記一次 `tool/call`），從它切的話同一張卡會一半在這頁、一半在前一頁，接起來畫面上長兩張。
- * 就是輪的 fold 交出來「開了新的邏輯輪」的那些位置。
  */
 function pageStarts(events: readonly SessionEvent[]): readonly boolean[] {
   return turnTransitions(events).map(
@@ -899,10 +898,6 @@ function message(
   ];
 }
 
-/**
- * 這一輪還開著、而且不是從 `session/end-seed` 之前帶過來的。帶過來的那一輪在 `session/end-seed` 那一顆就收掉了（舊檔沒有
- * 補寫收尾），所以畫面上它不算開著。
- */
 function isOpenInSegment(state: TurnFoldState): boolean {
   const view = turnView(state, { scope: 'whole' });
   return view.phase === 'open' && !view.carried;

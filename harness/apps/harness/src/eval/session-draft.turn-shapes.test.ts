@@ -1,8 +1,3 @@
-/**
- * 起草歸輪對輪形狀夾具表的行為（#3366）：每個形狀裡每一輪起頭後放一顆工具呼叫 `t<n>`，整段之後再放一顆 `tail` 呼叫與一顆
- * `turn/failed`，看每一輪收到哪些呼叫與失敗。期望值是搬進 fold 之前的行為，逐筆寫死的字面值。
- */
-
 import { SESSION_LOG_FORMAT_VERSION } from '@nexus/core';
 import { shapeEvents, TURN_SHAPES } from '@nexus/core/src/turn-shapes.fixture.js';
 import type { ExtraEvent } from '@nexus/core/src/turn-shapes.fixture.js';
