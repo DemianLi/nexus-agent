@@ -1,6 +1,12 @@
 import { readFileSync } from 'node:fs';
 
-import { ProjectionDetailError } from '@nexus/core';
+import {
+  foldTurn,
+  initialTurnFold,
+  ProjectionDetailError,
+  turnTransitions,
+  turnView,
+} from '@nexus/core';
 import type { ProjectionUnit } from '@nexus/core';
 import type { Context } from '@nexus/cordis';
 import { checkConformance, defineManifest, injectOf, need, service } from '@nexus/sdk';
@@ -54,6 +60,13 @@ describe('@nexus/projections 的定義', () => {
     expect(typeof definition.isLogicalTurnStart).toBe('function');
     // 同一個類別（instanceof 才成立），不是複製。
     expect(definition.ProjectionDetailError).toBe(ProjectionDetailError);
+  });
+
+  it('轉出輪的 fold 四個值（#3367：token-meter 與 trajectory 讀它，不自己推導輪界），是 @nexus/core 的同一個參照', () => {
+    expect(definition.foldTurn).toBe(foldTurn);
+    expect(definition.initialTurnFold).toBe(initialTurnFold);
+    expect(definition.turnTransitions).toBe(turnTransitions);
+    expect(definition.turnView).toBe(turnView);
   });
 
   it('一致性套件跑在 projections 接縫上：載入→卸載後登記處回到空的、缺件指名', async () => {

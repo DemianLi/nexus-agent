@@ -67,9 +67,13 @@ export { currentTurnStart, sourceKwargs } from '@nexus/core';
 // 本來就住在 core 的 `session-log.ts`，這裡單向轉出，插件不再自己重寫一份。
 export { isLogicalTurnStart, isModelVisibleEvent } from '@nexus/core';
 
+// 輪的 fold（`@nexus/core` 的 `turn-fold.ts`，#3364）：goal 的「往回追到人」與 time-context 的「這一輪」都讀它，不自己推導輪界（#3367）。
+export { foldTurn, initialTurnFold, turnTransitions, turnView } from '@nexus/core';
+
 // 日誌的**型別**出口（#1456 Q4 (a)）：遷出的插件要在簽名裡寫 `SessionLog`／`SessionEvent`，但不能 import `@nexus/core`。
 // 跟上面四個值同一個形狀：單向轉出，實作留在 `@nexus/core`；撤除條件同上（#1421 Q2 (b)）。
 export type { SessionEvent, SessionEventMap, SessionLog } from '@nexus/core';
+export type { TurnFoldState, TurnTransition } from '@nexus/core';
 
 // 會話參與者的型別出口（#1491 Q2）：`join(participant)` 的參數型別與它收到的 subject（address、可寫的 log、唯讀的 rootLog、observe）。
 export type { SessionInstaller, SessionSubject } from '@nexus/core';
