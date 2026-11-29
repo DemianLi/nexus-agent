@@ -270,6 +270,7 @@ export function currentMessageFeedback(
   const turnOfMessage = new Map<string, number>();
   /** 輪 → 那一輪到目前為止最後一則有文字、有 id 的回覆。 */
   const tailOfTurn = new Map<number, string>();
+  // `session/end-seed` 不重設：停在核准點、重啟之後的 `resume` 接的是重啟前那個邏輯輪，在這裡重設的話重啟後的回覆就沒有歸屬。
   let origin: number | undefined;
   let turns = initialTurnFold();
   for (const event of events) {

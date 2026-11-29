@@ -103,6 +103,7 @@ export function subagentLinks(
   const links: SubagentLink[] = [];
   let turns = initialTurnFold();
   const callSeqs = new Map<string, number>();
+  // `session/end-seed` 不重設：停在核准點、重啟之後的 `resume` 接的是重啟前那個邏輯輪，重啟後派出的子代理要記在那一輪。
   let turnSeq: number | undefined;
   for (const event of events) {
     turns = foldTurn(turns, event);
