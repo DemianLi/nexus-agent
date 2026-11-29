@@ -49,7 +49,7 @@ import type {
   PluginEntry,
   SessionEvent,
 } from '@nexus/core';
-import { TODO_STATUSES } from '@nexus/core';
+import { foldTurn, initialTurnFold, TODO_STATUSES, turnView } from '@nexus/core';
 
 /** 這個配套入口認領的 package 名。 */
 export const TODO_INVARIANT_PACKAGE = '@nexus/plugin-todo';
@@ -91,39 +91,19 @@ function validateTodos(todos: unknown, seq: number, fail: InvariantFailure): voi
  * trace 放在 closure 裡：一份日誌一次安裝——同 `@nexus/core` 的 turn 配對。
  */
 export const todoSnapshotInvariant: InvariantInstaller = (subject, fail) => {
-  /** 這份日誌見過輪嗎。沒見過的話「開著的輪」對它沒有指涉對象，見檔頭。 */
-  let hasTurns = false;
-  /** 現在有沒有一輪開著。 */
-  let open = false;
+  let turn = initialTurnFold();
 
   subject.observe((event: SessionEvent) => {
-    switch (event.type) {
-      case 'turn/start': {
-        hasTurns = true;
-        open = true;
-        break;
-      }
-      case 'turn/end':
-      case 'turn/failed': {
-        open = false;
-        break;
-      }
-      case 'session/end-seed': {
-        // seed 之前沒收的那一輪屬於上一個行程（`@nexus/core` 那條 turn 配對同一個理由，
-        // [#251](https://github.com/DemianLi/nexus-agent/issues/251)）。`hasTurns` 不動：
-        // 這份日誌見過輪這件事，resume 之後仍然是真的。
-        open = false;
-        break;
-      }
-      case 'todo/write': {
-        validateTodos(event.data.todos, event.seq, fail);
-        if (hasTurns && !open) fail(`todo/write（seq ${event.seq}）落在任何開著的輪之外`);
-        break;
-      }
-      default:
-        // 別人的事件種類歸別人的擁有者，同 `@nexus/core` 的 turn 配對。
-        break;
-    }
+    turn = foldTurn(turn, event);
+    if (event.type !== 'todo/write') return;
+    validateTodos(event.data.todos, event.seq, fail);
+    // `scope: 'whole'`：見過輪這件事不因 `session/end-seed` 而變。
+    // `session/end-seed` 時還開著的輪（`carried`）屬於上一個行程，不算開著（`@nexus/core` 那條 turn 配對同一個理由，
+    // [#251](https://github.com/DemianLi/nexus-agent/issues/251)）；之後的 resume 重新開了輪就又開著。
+    const view = turnView(turn, { scope: 'whole' });
+    const hasTurns = view.phase !== 'none';
+    const open = view.phase === 'open' && !view.carried;
+    if (hasTurns && !open) fail(`todo/write（seq ${event.seq}）落在任何開著的輪之外`);
   });
 };
 

@@ -19,7 +19,7 @@
  * @module
  */
 
-import { isLogicalTurnStart } from '@nexus/core';
+import { foldTurn, initialTurnFold } from '@nexus/core';
 import type { InvariantInstaller, NexusPlugin, PluginEntry, SessionEvent } from '@nexus/core';
 
 /** 這個配套入口認領的 package 名。 */
@@ -27,16 +27,16 @@ export const WORKSPACE_CHANGES_INVARIANT_PACKAGE = '@nexus/plugin-workspace-chan
 
 /** 事件落在一輪裡、那一輪跑過工具、資料是空的。trace 放在 closure 裡：一份日誌一次安裝。 */
 export const workspaceChangesInvariant: InvariantInstaller = (subject, fail) => {
-  let started = false;
-  /** 從最近一顆開邏輯輪的 `turn/start`（`isLogicalTurnStart`）起，有沒有過 `tool/result`。 */
+  let turn = initialTurnFold();
+  /** 從最近一顆開邏輯輪的 `turn/start` 起，有沒有過 `tool/result`。 */
   let toolResultInTurn = false;
 
   subject.observe((event: SessionEvent) => {
+    turn = foldTurn(turn, event);
+    if (turn.last.kind === 'open' && turn.last.logical) toolResultInTurn = false;
+    // 同一份日誌前面有沒有過 `turn/start`：fold 見過輪就有（`session/end-seed` 不重設：這一條問的是「這份日誌有沒有輪」）。
+    const started = turn.start >= 0;
     switch (event.type) {
-      case 'turn/start':
-        started = true;
-        if (isLogicalTurnStart(event)) toolResultInTurn = false;
-        break;
       case 'tool/result':
         toolResultInTurn = true;
         break;

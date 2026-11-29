@@ -44,7 +44,8 @@
  * 只放今天有消費者的東西（`packages/AGENTS.md`「Require a current owner and need」）：四個讀法只有 `trajectory` 在用；
  * 兩個日誌型別（`SessionLog`、`SessionEvent`）是 `feedback` 的（#1456）；查找與 todo 的名字是 `todo` 的（#1463）；
  * `currentTurnStart`、`sourceKwargs` 與 `SessionEventMap`（`turn/start` 酬載的型別）是 `goal` 的（#1486）；
- * `sessionDurabilityToken` 與 {@link SessionDurabilityService}（落盤確認）是 `feedback` 的（#1606）。
+ * `sessionDurabilityToken` 與 {@link SessionDurabilityService}（落盤確認）是 `feedback` 的（#1606）；
+ * 輪的 fold（`foldTurn`、`initialTurnFold`、`turnView`）是 `goal` 與 `time-context` 的（#3367）。
  *
  * @module
  */
@@ -63,12 +64,15 @@ export {
 // `sourceKwargs` 造一則訊息的來源記號（收尾指示）。本來就住在 core，這裡單向轉出。
 export { currentTurnStart, sourceKwargs } from '@nexus/core';
 
-// time-context 要的兩支讀日誌的述詞（#1625）：「這一顆開不開新的邏輯輪」與「這一顆會不會進模型」（含 `compaction/summary`）。
-// 本來就住在 core 的 `session-log.ts`，這裡單向轉出，插件不再自己重寫一份。
+// 兩支讀日誌的述詞（#1625）：「這一顆開不開新的邏輯輪」與「這一顆會不會進模型」（含 `compaction/summary`，time-context 讀它）。
+// 本來就住在 core 的 `session-log.ts`，這裡單向轉出。
 export { isLogicalTurnStart, isModelVisibleEvent } from '@nexus/core';
 
+// 輪的 fold（`@nexus/core` 的 `turn-fold.ts`，#3364）：goal 的「往回追到人」與 time-context 的「這一輪」讀它，不自己推導輪界（#3367）。
+export { foldTurn, initialTurnFold, turnView } from '@nexus/core';
+
 // 日誌的**型別**出口（#1456 Q4 (a)）：遷出的插件要在簽名裡寫 `SessionLog`／`SessionEvent`，但不能 import `@nexus/core`。
-// 跟上面四個值同一個形狀：單向轉出，實作留在 `@nexus/core`；撤除條件同上（#1421 Q2 (b)）。
+// 跟上面那些值同一個形狀：單向轉出，實作留在 `@nexus/core`；撤除條件同上（#1421 Q2 (b)）。
 export type { SessionEvent, SessionEventMap, SessionLog } from '@nexus/core';
 
 // 會話參與者的型別出口（#1491 Q2）：`join(participant)` 的參數型別與它收到的 subject（address、可寫的 log、唯讀的 rootLog、observe）。

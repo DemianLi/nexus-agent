@@ -46,8 +46,8 @@
  * @module
  */
 
-import { isLogicalTurnStart } from '@nexus/projections';
-import type { ProjectionUnit, SessionEvent } from '@nexus/projections';
+import { foldTurn, initialTurnFold, turnView } from '@nexus/projections';
+import type { ProjectionUnit, SessionEvent, TurnFoldState } from '@nexus/projections';
 import {
   TOKEN_METER_LINKS_CAP,
   TOKEN_METER_MODELS_CAP,
@@ -384,10 +384,12 @@ export interface TokenMeterState {
   readonly earlierTurns: number;
   /** 到目前為止開過幾個邏輯輪（下一輪的 `index`）。 */
   readonly total: number;
-  /** 現在在不在物理輪裡（`turn/start` 到 `turn/end`／`turn/failed` 之間）。 */
-  readonly open: boolean;
-  /** 這個物理輪裡掛過 `interrupt/raised`（收尾時據此判「停在核准點」）。 */
-  readonly paused: boolean;
+  /**
+   * 輪的 fold（`@nexus/core` 的 `turn-fold.ts`）：現在在不在物理輪裡、這個物理輪裡掛過 `interrupt/raised`（收尾時據此判「停在核准點」）。
+   * **只餵 `turn/start`、`turn/end`、`turn/failed` 與輪裡的第一顆 `interrupt/raised`**：其餘事件回同一個參照（`apply` 的承諾），
+   * 所以它的索引是這幾顆之間的相對次序，只拿來比先後。`session/end-seed` 不餵：這裡不需要「帶過來的」那一格。
+   */
+  readonly turn: TurnFoldState;
   /** 最近一份 `request/header` 讀到的模型 id。 */
   readonly model: string | null;
   /** 還沒結束的模型呼叫：開始時刻、其間等掉的退避，與這次呼叫已經收過用量沒有（`model/usage` 至多一顆，見 {@link markLifecycleBroken}）。 */
@@ -410,8 +412,7 @@ export function initialTokenMeter(): TokenMeterState {
     earlier: EMPTY,
     earlierTurns: 0,
     total: 0,
-    open: false,
-    paused: false,
+    turn: initialTurnFold(),
     model: null,
     call: null,
     pending: NO_PENDING,
@@ -425,7 +426,11 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 /** 事件現在算進哪裡：開著的輪，否則輪外。 */
 function inRow(state: TokenMeterState): boolean {
-  return state.open && state.current !== null;
+  return state.current !== null && turnIsOpen(state);
+}
+
+function turnIsOpen(state: TokenMeterState): boolean {
+  return turnView(state.turn, { scope: 'whole' }).phase === 'open';
 }
 
 /** 對「現在這個去處」的數字做一次更新。 */
@@ -478,7 +483,7 @@ function startRow(state: TokenMeterState, event: SessionEvent): TokenMeterState 
     sp: EMPTY,
     cover: [],
   };
-  return { ...retired, current: row, total: retired.total + 1, open: true, paused: false };
+  return { ...retired, current: row, total: retired.total + 1 };
 }
 
 function resumeRow(state: TokenMeterState, event: SessionEvent): TokenMeterState {
@@ -489,12 +494,10 @@ function resumeRow(state: TokenMeterState, event: SessionEvent): TokenMeterState
   return {
     ...state,
     current: { ...rest, sp: bump(row.sp, { waitMs: waited }) },
-    open: true,
-    paused: false,
   };
 }
 
-function endOf(reason: unknown, paused: boolean): TokenMeterEnd {
+function endOf(reason: unknown, interruptRaised: boolean): TokenMeterEnd {
   if (isRecord(reason)) {
     switch (reason['kind']) {
       case 'aborted':
@@ -511,7 +514,7 @@ function endOf(reason: unknown, paused: boolean): TokenMeterEnd {
         break;
     }
   }
-  return paused ? 'paused' : 'completed';
+  return interruptRaised ? 'paused' : 'completed';
 }
 
 /**
@@ -538,7 +541,6 @@ function closeRow(
   event: SessionEvent,
   end: TokenMeterEnd,
 ): TokenMeterState {
-  if (!inRow(state)) return state;
   // 先記進這一輪（`current` 還開著），不是輪外：#934～#1169 之間續接過的舊日誌是 `model/start` → `turn/end { interrupted }` →
   // `session/end-seed`，那次呼叫從來沒有 `model/end`，過去在 `session/end-seed` 才被靜靜清掉、不進帳。
   const abandoned = state.call !== null;
@@ -547,8 +549,6 @@ function closeRow(
   return {
     ...settled,
     current: { ...row, end, endTime: event.time, ...(abandoned && { openCallAtEnd: true }) },
-    open: false,
-    paused: false,
     pending: NO_PENDING,
   };
 }
@@ -571,16 +571,26 @@ function modelOf(data: Record<string, unknown>, previous: string | null): string
 export function applyTokenMeter(state: TokenMeterState, event: SessionEvent): TokenMeterState {
   const data = event.data as unknown as Record<string, unknown>;
   switch (event.type) {
-    case 'turn/start':
-      return isLogicalTurnStart(event) || state.current === null
-        ? startRow(state, event)
-        : resumeRow(state, event);
+    case 'turn/start': {
+      // 上一輪沒收又來一顆開邏輯輪的 `turn/start`（fold 的 `supersedes`）：上一列退下去、不標結束。結束的時刻與原因日誌上都沒有，
+      // 編一個 `end` 會讓 `wallMs` 與 `tokensProven` 憑空出現；缺席就是「沒收尾」，view 與 `tokensProven` 的定義都這樣讀它。
+      const turn = foldTurn(state.turn, event);
+      const resumes = turn.last.kind === 'open' && !turn.last.logical && state.current !== null;
+      return resumes ? resumeRow({ ...state, turn }, event) : startRow({ ...state, turn }, event);
+    }
     case 'turn/end':
-      return closeRow(state, event, endOf(data['reason'], state.paused));
-    case 'turn/failed':
-      return closeRow(state, event, 'failed');
+    case 'turn/failed': {
+      const turn = foldTurn(state.turn, event);
+      const { last } = turn;
+      if (last.kind !== 'close') return state;
+      const end =
+        last.by === 'failed' ? 'failed' : endOf(data['reason'], state.turn.interruptRaised);
+      return { ...closeRow(state, event, end), turn };
+    }
     case 'interrupt/raised':
-      return state.open && !state.paused ? { ...state, paused: true } : state;
+      return turnIsOpen(state) && !state.turn.interruptRaised
+        ? { ...state, turn: foldTurn(state.turn, event) }
+        : state;
     case 'request/header': {
       const model = modelOf(data, state.model);
       return model === state.model ? state : { ...state, model };

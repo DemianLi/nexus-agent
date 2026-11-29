@@ -83,7 +83,13 @@ import { agentLoopToken } from '@nexus/agent-loop';
 import type { PreStepInjection, PreStepInvocation, PreStepListener } from '@nexus/agent-loop';
 import type { Context } from '@nexus/cordis';
 import { defineManifest, injectOf, need, service } from '@nexus/sdk';
-import { isLogicalTurnStart, isModelVisibleEvent, sessionLookupToken } from '@nexus/session';
+import {
+  foldTurn,
+  initialTurnFold,
+  isModelVisibleEvent,
+  sessionLookupToken,
+  turnView,
+} from '@nexus/session';
 import type { SessionEvent, SessionLookup } from '@nexus/session';
 import { z } from 'zod';
 
@@ -296,9 +302,17 @@ export interface TimeContextFacts {
 /**
  * 這一顆事件是不是第 1 步基線的候選：進模型的事件（`@nexus/session` 轉出的 `isModelVisibleEvent`，含 `compaction/summary`），
  * 但 `resume` 那種 `turn/start` 不算——它不替模型多出新的一句話，只是核准後的續接。
+ *
+ * @param event - 這一顆事件。
+ * @param opensTurn - 輪 fold 說這一顆開了一輪（任何 `turn/start`）。
+ * @param opensLogicalTurn - 輪 fold 說這一顆開了新的邏輯輪。
  */
-function isBaselineCandidate(event: SessionEvent): boolean {
-  return isModelVisibleEvent(event) && (event.type !== 'turn/start' || isLogicalTurnStart(event));
+function isBaselineCandidate(
+  event: SessionEvent,
+  opensTurn: boolean,
+  opensLogicalTurn: boolean,
+): boolean {
+  return isModelVisibleEvent(event) && (!opensTurn || opensLogicalTurn);
 }
 
 /**
@@ -308,25 +322,30 @@ function isBaselineCandidate(event: SessionEvent): boolean {
  * @returns 事實。
  */
 export function foldTimeContext(events: readonly SessionEvent[]): TimeContextFacts {
-  let cut = -1;
+  // 輪界由 `@nexus/core` 的輪 fold 回答，往前折一遍：開邏輯輪的那一顆重設步數、截下基線；`turn/end` 與開輪的 `turn/start`
+  // 清「這一輪注入過的時間」。**刻意**的現況：`turn/failed` 不清（下一顆 `turn/start` 才清；讀數只在輪內被問，所以看不出差別）、
+  // `resume` 的 `turn/start` 也清（跟輪數用邏輯輪算不一致，但停在核准點的 `turn/end` 本來就清過了，只有重啟後直接接 `resume` 的日誌看得出來）、
+  // `session/end-seed` 不重設（重啟前停在核准點的那一輪，輪數與步數接著算）。
+  let turn = initialTurnFold();
   let turns = 0;
-  for (let index = 0; index < events.length; index += 1) {
-    const event = events[index];
-    if (event !== undefined && isLogicalTurnStart(event)) {
-      cut = index;
-      turns += 1;
-    }
-  }
   let step = 1;
   let lastInjectionTime: number | null = null;
   let lastTurnInjectionTime: number | null = null;
+  let latestCandidate: number | null = null;
   let baselineBeforeTurn: number | null = null;
-  for (let index = 0; index < events.length; index += 1) {
-    const event = events[index];
-    if (event === undefined) continue;
-    if (index < cut && isBaselineCandidate(event)) baselineBeforeTurn = event.time;
-    if (event.type === 'turn/start' || event.type === 'turn/end') lastTurnInjectionTime = null;
-    if (index > cut && event.type === 'model/start') step += 1;
+  for (const event of events) {
+    turn = foldTurn(turn, event);
+    const opensTurn = turn.last.kind === 'open';
+    const opensLogicalTurn = turn.last.kind === 'open' && turn.last.logical;
+    if (opensLogicalTurn) {
+      turns += 1;
+      step = 1;
+      baselineBeforeTurn = latestCandidate;
+    } else if (event.type === 'model/start') {
+      step += 1;
+    }
+    if (isBaselineCandidate(event, opensTurn, opensLogicalTurn)) latestCandidate = event.time;
+    if (opensTurn || turn.closer === 'end') lastTurnInjectionTime = null;
     if (
       event.type === 'user/message' &&
       event.data.source.kind === 'plugin' &&
@@ -336,12 +355,13 @@ export function foldTimeContext(events: readonly SessionEvent[]): TimeContextFac
       lastTurnInjectionTime = event.time;
     }
   }
+  const { logicalStart: cut } = turnView(turn, { scope: 'whole' });
   return {
     turn: Math.max(1, turns),
     step,
     lastInjectionTime,
     lastTurnInjectionTime,
-    baselineBeforeTurn: cut === -1 ? null : baselineBeforeTurn,
+    baselineBeforeTurn,
     browser: cut === -1 ? { kind: 'missing' } : deriveBrowserTimeZoneContext(events.slice(cut)),
   };
 }

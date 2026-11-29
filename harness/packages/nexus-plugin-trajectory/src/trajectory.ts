@@ -26,6 +26,10 @@
  * 輪外的事件（標題、回饋…）不歸任何一輪；**輪中**的佇列變動與人插的話進 `inputs`，不算進任何一次模型呼叫——一對起訖之間夾著的
  * `inbox/spliced` 屬於輸入區（#1067 的承諾，這裡第一次有人讀）。
  *
+ * 輪界由 `@nexus/core` 的輪 fold 回答（開邏輯輪、`resume` 接回、收輪），這裡只把它的轉換記在輪上。**刻意**不處理 `session/end-seed`：
+ * 停在核准點、重啟之後的 `resume` 接的是重啟前那個邏輯輪，在 seed 重設就接不回去（細節的 `from`／`until` 也靠這一點把兩段併成一個邏輯輪）。
+ * 上一輪沒收（行程死在輪中、或又來一顆開邏輯輪的 `turn/start`）就不標結尾：結束的時刻與原因日誌上沒有，不編一個。
+ *
  * ## 對日誌詞彙的讀法
  *
  * `goal/change`、`plan/mode`、`todo/write` 的種類是各自的擁有者套件用宣告合併補進來的；這裡**不依賴那些套件**，只讀它們
@@ -34,7 +38,13 @@
  * @module
  */
 
-import { isLogicalTurnStart, ProjectionDetailError } from '@nexus/projections';
+import {
+  foldTurn,
+  initialTurnFold,
+  ProjectionDetailError,
+  turnTransitions,
+} from '@nexus/projections';
+import type { TurnFoldState } from '@nexus/projections';
 import type { ProjectionUnit, SessionEvent } from '@nexus/projections';
 import {
   loggedContentBlocks,
@@ -168,6 +178,11 @@ export interface TrajectoryState {
   readonly system: number | null;
   readonly header: number | null;
   readonly model: string | null;
+  /**
+   * 輪的 fold（`@nexus/core` 的 `turn-fold.ts`）：開了什麼輪、收沒收。**只餵 `turn/start`、`turn/end`、`turn/failed`**，
+   * 其餘事件回同一個參照（`apply` 的承諾），所以它的索引是這三種之間的相對次序。每一輪的 `end` 是這份 fold 的收輪轉換記在輪上的結果。
+   */
+  readonly turn: TurnFoldState;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -202,6 +217,7 @@ export function initialTrajectory(): TrajectoryState {
     system: null,
     header: null,
     model: null,
+    turn: initialTurnFold(),
   };
 }
 
@@ -701,7 +717,12 @@ interface TrimPolicy {
 
 const DEFAULT_TRIM: TrimPolicy = { detailTurns: TRAJECTORY_DETAIL_TURNS };
 
-function startTurn(state: TrajectoryState, event: SessionEvent, trim: TrimPolicy): TrajectoryState {
+function startTurn(
+  state: TrajectoryState,
+  event: SessionEvent,
+  trim: TrimPolicy,
+  logical: boolean,
+): TrajectoryState {
   const data = event.data as unknown as Record<string, unknown>;
   const kindRaw = data['kind'];
   // 不認得的 `turn/start` 種類（之後才長出來的）照樣開一輪，標成 message 以外沒有的誠實做法是丟掉它的預覽。
@@ -714,7 +735,7 @@ function startTurn(state: TrajectoryState, event: SessionEvent, trim: TrimPolicy
     seq: event.seq,
     time: event.time,
     kind,
-    logical: isLogicalTurnStart(event),
+    logical,
     ...(text === undefined ? {} : { preview: preview(text), chars: text.length }),
     inputs: [],
     calls: [],
@@ -757,6 +778,15 @@ function startRun(state: TrajectoryState, event: SessionEvent): TrajectoryState 
   return { ...state, turns: [turn], total: 1 };
 }
 
+/**
+ * 這一顆收輪事件要不要收掉最後一輪：它是收輪事件（fold 的 `closer`），而輪列上最後一輪還開著。輪列上的 `end` 就是 fold 的收輪轉換
+ * 記在輪上的結果，所以兩邊一致；沒有 `turn/start` 的日誌（fold 一輪都沒見過）開著的是 {@link startRun} 合成的那一輪，它也由收輪事件收。
+ * 不讀 fold 的 `last`：它對「輪列上有、fold 沒有」的那一輪答不出來。
+ */
+function closesTurn(state: TrajectoryState, folded: TurnFoldState): boolean {
+  return folded.closer !== null && openTurn(state) !== undefined;
+}
+
 function closeTurn(
   state: TrajectoryState,
   event: SessionEvent,
@@ -765,7 +795,6 @@ function closeTurn(
   failureCode?: string,
   endCause?: TurnStopCause,
 ): TrajectoryState {
-  if (openTurn(state) === undefined) return state;
   return updateLastTurn(state, (turn) => ({
     ...turn,
     end,
@@ -854,13 +883,31 @@ export function applyTrajectory(
   const type: string = event.type;
   const data = event.data as unknown as Record<string, unknown>;
   switch (type) {
-    case 'turn/start':
-      return startTurn(state, event, trim);
+    case 'turn/start': {
+      const turn = foldTurn(state.turn, event);
+      return startTurn(
+        { ...state, turn },
+        event,
+        trim,
+        turn.last.kind === 'open' && turn.last.logical,
+      );
+    }
     case 'turn/end': {
+      const turn = foldTurn(state.turn, event);
+      if (!closesTurn(state, turn)) return state;
       const reason = data['reason'];
-      return closeTurn(state, event, endOf(reason), undefined, undefined, endCauseOf(reason));
+      return closeTurn(
+        { ...state, turn },
+        event,
+        endOf(reason),
+        undefined,
+        undefined,
+        endCauseOf(reason),
+      );
     }
     case 'turn/failed': {
+      const turn = foldTurn(state.turn, event);
+      if (!closesTurn(state, turn)) return state;
       const code =
         isRecord(data['error']) &&
         typeof data['error']['code'] === 'string' &&
@@ -868,7 +915,7 @@ export function applyTrajectory(
           ? data['error']['code']
           : undefined;
       return closeTurn(
-        state,
+        { ...state, turn },
         event,
         'failed',
         turnFailureText(typeof data['message'] === 'string' ? data['message'] : '', code),
@@ -1260,8 +1307,12 @@ export function trajectoryTurnDetail(
   }
   const last = events.at(-1);
   if (last === undefined) throw new ProjectionDetailError('not-found', '這份日誌是空的');
+  const transitions = turnTransitions(events);
   const starts = events
-    .filter((event) => event.type === 'turn/start' && isLogicalTurnStart(event))
+    .filter((_, at) => {
+      const transition = transitions[at];
+      return transition?.kind === 'open' && transition.logical;
+    })
     .map((event) => event.seq);
   let from = Number.NEGATIVE_INFINITY;
   let until = Number.POSITIVE_INFINITY;
