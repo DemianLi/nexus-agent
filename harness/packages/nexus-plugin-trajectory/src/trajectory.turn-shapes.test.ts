@@ -30,7 +30,7 @@ function observe(shape: TurnShape): string[] {
   lines.push(
     ...full.turns.map(
       (turn) =>
-        `#${turn.index} ${turn.kind} logical=${String(turn.logical)} end=${turn.end ?? '-'} endSeq=${String(turn.endSeq)} calls=${turn.calls.length}`,
+        `#${turn.index} ${turn.kind} logical=${String(turn.logical)} end=${turn.end ?? '-'} endTime=${String(turn.endTime)} calls=${turn.calls.length}`,
     ),
   );
   const starts = events
@@ -47,38 +47,38 @@ function observe(shape: TurnShape): string[] {
 }
 
 const EXPECTED: Record<string, string[]> = {
-  completed: ['#0 message logical=true end=completed endSeq=2 calls=1', 'detail@0: #0'],
-  aborted: ['#0 message logical=true end=aborted endSeq=3 calls=2', 'detail@0: #0'],
-  failed: ['#0 message logical=true end=failed endSeq=2 calls=1', 'detail@0: #0'],
+  completed: ['#0 message logical=true end=completed endTime=20 calls=1', 'detail@0: #0'],
+  aborted: ['#0 message logical=true end=aborted endTime=30 calls=2', 'detail@0: #0'],
+  failed: ['#0 message logical=true end=failed endTime=20 calls=1', 'detail@0: #0'],
   'parked-then-resume': [
     'digest #0 message logical=true end=completed',
-    '#1 resume logical=false end=- endSeq=undefined calls=2',
+    '#1 resume logical=false end=- endTime=undefined calls=2',
     'detail@0: #0,#1',
   ],
   'crash-repaired-before-seed': [
-    '#0 message logical=true end=interrupted endSeq=3 calls=2',
+    '#0 message logical=true end=interrupted endTime=30 calls=2',
     'detail@0: #0',
   ],
   'legacy-open-seed-then-repair': [
-    '#0 message logical=true end=interrupted endSeq=4 calls=2',
+    '#0 message logical=true end=interrupted endTime=40 calls=2',
     'detail@0: #0',
   ],
   'open-seed-new-turn': [
     'digest #0 message logical=true end=-',
-    '#1 message logical=true end=- endSeq=undefined calls=2',
+    '#1 message logical=true end=- endTime=undefined calls=2',
     'detail@0: #0',
     'detail@4: #1',
   ],
   'unclosed-then-start': [
     'digest #0 message logical=true end=-',
-    '#1 message logical=true end=- endSeq=undefined calls=2',
+    '#1 message logical=true end=- endTime=undefined calls=2',
     'detail@0: #0',
     'detail@2: #1',
   ],
-  'no-turns': ['#0 run logical=true end=- endSeq=undefined calls=2'],
+  'no-turns': ['#0 run logical=true end=- endTime=undefined calls=2'],
   'fork-inherited-prefix': [
     'digest #0 message logical=true end=completed',
-    '#1 resume logical=false end=- endSeq=undefined calls=2',
+    '#1 resume logical=false end=- endTime=undefined calls=2',
     'detail@0: #0,#1',
   ],
 };
