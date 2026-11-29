@@ -959,6 +959,24 @@ export type {
   SessionReferenceSourceEntry,
   UserMessageSource,
 } from './session-log.js';
+export type {
+  TurnCloserType,
+  TurnFoldEvent,
+  TurnFoldState,
+  TurnTransition,
+  TurnView,
+  TurnViewOptions,
+} from './turn-fold.js';
+export {
+  foldTurn,
+  foldTurns,
+  initialTurnFold,
+  latestTurnView,
+  startsLogicalTurn,
+  TURN_CLOSER_TYPES,
+  turnTransitions,
+  turnView,
+} from './turn-fold.js';
 export { forkBoundaryOf } from './fork-boundary.js';
 export {
   currentTurnStart,

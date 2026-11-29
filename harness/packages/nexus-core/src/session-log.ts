@@ -45,6 +45,7 @@ import type { ModelRoute } from './model-route.js';
 import type { ApprovalPolicyValue } from './approval-policy.js';
 import type { SandboxMode } from './sandbox.js';
 import type { PresentedFile } from './deliverables.js';
+import { latestTurnView, startsLogicalTurn } from './turn-fold.js';
 import type { FeedbackRecord, MessageFeedbackDelete, MessageFeedbackPut } from './feedback.js';
 import type { GoalChangeMeta, GoalId } from './goal.js';
 import type { InboxSplice, SubagentSettleReason } from './inbox.js';
@@ -2677,17 +2678,6 @@ export class SessionLog implements SessionLogView {
 /**
  * 最後一顆 `turn/start` 的位置——也就是**當前這一段物理輪次的頭**。
  *
- * ## 為什麼這個走法要有一個擁有者
- *
- * 讀日誌有兩種走法，而它們的答案不一樣：**往回追鏈**（`resume` 一路穿過去找根）回答
- * 「這條鏈的根是不是人」，**只讀當前這一段**回答「我現在人在哪一輪裡」。第二種今天有
- * 三個消費者——goal 工具的續行輪次授權、續行排程器的就緒判準，以及底下那個中斷檢查。
- * 三份各寫一次的話，某一份哪天多穿一格，而**多穿的那一格不會讓任何測試變紅**：它只是
- * 讓一個更早的輪次替現在這一輪背書。
- *
- * 所以走法住在**詞彙的擁有者**旁邊，兩種走法各自有一個名字，見
- * `@nexus/plugin-goal` 的 `authority.ts` 檔頭那張對照。
- *
  * **往回找只找到最後一顆 `session/end-seed` 為止。** 那顆之前的輪屬於上一個行程——它
  * 開著沒收，是當掉還是被關掉，這裡分不出來也不必分。越過去的話，resume 之後的每一個
  * 消費者都會以為自己人在上一個行程那一輪裡：續行判成 `turn-open`、一顆沒人答得了的
@@ -2698,12 +2688,7 @@ export class SessionLog implements SessionLogView {
  *   還沒有時是 `-1`。
  */
 export function currentTurnStart(events: readonly SessionEvent[]): number {
-  for (let at = events.length - 1; at >= 0; at -= 1) {
-    const type = events[at]?.type;
-    if (type === 'session/end-seed') return -1;
-    if (type === 'turn/start') return at;
-  }
-  return -1;
+  return latestTurnView(events).start;
 }
 
 /**
@@ -2721,13 +2706,8 @@ export function currentTurnStart(events: readonly SessionEvent[]): number {
  * @returns 開著的那一輪的 `turn/start` 索引；沒有開著的是 `-1`。
  */
 export function openTurnStart(events: readonly SessionEvent[]): number {
-  const start = currentTurnStart(events);
-  if (start < 0) return -1;
-  for (let at = start + 1; at < events.length; at += 1) {
-    const type = events[at]?.type;
-    if (type === 'turn/end' || type === 'turn/failed') return -1;
-  }
-  return start;
+  const view = latestTurnView(events);
+  return view.phase === 'open' ? view.start : -1;
 }
 
 /** 開新的邏輯輪的那一種 `turn/start`：`kind` 收窄成不是 `resume`。守衛的假支不會被誤收窄掉整個 `turn/start`。 */
@@ -2739,19 +2719,17 @@ export type LogicalTurnStartEvent = Omit<SessionEvent<'turn/start'>, 'data'> & {
  * 這一顆**開不開新的邏輯輪**：是 `turn/start`，而且 `kind` 不是 `resume`（[#682](https://github.com/DemianLi/nexus-agent/issues/682)）。
  *
  * 一筆事件屬於哪一輪，規則是「由 `seq` 往前找最近一顆開邏輯輪的 `turn/start`」——`resume` 是回覆核准，
- * 接著上一輪停在核准點的那幾顆呼叫，不另開一輪。這條規則原本每個讀方各寫一次，**多寫一份的人把
- * `resume` 當成新輪，不會讓任何測試變紅**（只是畫面上多一輪、評分掛錯輪），所以跟
- * {@link currentTurnStart} 一樣住在詞彙的擁有者旁邊。
+ * 接著上一輪停在核准點的那幾顆呼叫，不另開一輪。
  *
  * 逐顆的述詞，不是往回走：讀方都是往前折的迴圈或觀察者。它只回答「這一顆開不開新的邏輯輪」，
  * `session/end-seed` 留給各讀方自己處理（各份對「end-seed 之後來的 `resume`」的假設不一樣，見 #682）。
- * 不是 `turn/start` 的事件回 `false`。長期照 dsh 讓 `turn/start` 自己帶輪號的話，這個述詞是要改的那一處。
+ * 不是 `turn/start` 的事件回 `false`。
  *
  * @param event - 日誌的一顆事件。
  * @returns 開新的邏輯輪就是 `true`。
  */
 export function isLogicalTurnStart(event: SessionEvent): event is LogicalTurnStartEvent {
-  return event.type === 'turn/start' && event.data.kind !== 'resume';
+  return startsLogicalTurn(event);
 }
 
 /**
@@ -2766,10 +2744,5 @@ export function isLogicalTurnStart(event: SessionEvent): event is LogicalTurnSta
  * @returns 當前這一段裡有 `interrupt/raised` 時為真。
  */
 export function hasUnansweredInterrupt(events: readonly SessionEvent[]): boolean {
-  const start = currentTurnStart(events);
-  if (start < 0) return false;
-  for (let at = start + 1; at < events.length; at += 1) {
-    if (events[at]?.type === 'interrupt/raised') return true;
-  }
-  return false;
+  return latestTurnView(events).interruptRaised;
 }

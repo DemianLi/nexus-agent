@@ -1,0 +1,613 @@
+{
+  "version": 1,
+  "shapes": [
+    {
+      "name": "completed",
+      "note": "一輪正常完成",
+      "events": [
+        {
+          "type": "turn/start",
+          "kind": "message"
+        },
+        {
+          "type": "turn/end"
+        }
+      ],
+      "transitions": [
+        {
+          "kind": "open",
+          "logical": true,
+          "supersedes": false
+        },
+        {
+          "kind": "close",
+          "by": "end"
+        }
+      ],
+      "views": [
+        {
+          "options": {
+            "scope": "segment",
+            "failedCloses": true
+          },
+          "view": {
+            "phase": "closed",
+            "start": 0,
+            "closedBy": "end",
+            "carried": false,
+            "logicalStart": 0,
+            "interruptRaised": false
+          }
+        },
+        {
+          "options": {
+            "scope": "whole",
+            "failedCloses": true
+          },
+          "view": {
+            "phase": "closed",
+            "start": 0,
+            "closedBy": "end",
+            "carried": false,
+            "logicalStart": 0,
+            "interruptRaised": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "aborted",
+      "note": "中止：以 turn/end 帶 reason 收",
+      "events": [
+        {
+          "type": "turn/start",
+          "kind": "message"
+        },
+        {
+          "type": "model/start"
+        },
+        {
+          "type": "turn/end",
+          "reason": {
+            "kind": "aborted"
+          }
+        }
+      ],
+      "transitions": [
+        {
+          "kind": "open",
+          "logical": true,
+          "supersedes": false
+        },
+        {
+          "kind": "none"
+        },
+        {
+          "kind": "close",
+          "by": "end"
+        }
+      ],
+      "views": [
+        {
+          "options": {
+            "scope": "segment",
+            "failedCloses": true
+          },
+          "view": {
+            "phase": "closed",
+            "start": 0,
+            "closedBy": "end",
+            "carried": false,
+            "logicalStart": 0,
+            "interruptRaised": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "failed",
+      "note": "拋錯：turn/failed 收；failedCloses=false 時不算收",
+      "events": [
+        {
+          "type": "turn/start",
+          "kind": "message"
+        },
+        {
+          "type": "turn/failed"
+        }
+      ],
+      "transitions": [
+        {
+          "kind": "open",
+          "logical": true,
+          "supersedes": false
+        },
+        {
+          "kind": "close",
+          "by": "failed"
+        }
+      ],
+      "views": [
+        {
+          "options": {
+            "scope": "segment",
+            "failedCloses": true
+          },
+          "view": {
+            "phase": "closed",
+            "start": 0,
+            "closedBy": "failed",
+            "carried": false,
+            "logicalStart": 0,
+            "interruptRaised": false
+          }
+        },
+        {
+          "options": {
+            "scope": "segment",
+            "failedCloses": false
+          },
+          "view": {
+            "phase": "open",
+            "start": 0,
+            "closedBy": null,
+            "carried": false,
+            "logicalStart": 0,
+            "interruptRaised": false
+          }
+        },
+        {
+          "options": {
+            "scope": "whole",
+            "failedCloses": true
+          },
+          "view": {
+            "phase": "closed",
+            "start": 0,
+            "closedBy": "failed",
+            "carried": false,
+            "logicalStart": 0,
+            "interruptRaised": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "parked-then-resume",
+      "note": "停在等待點（turn/end 前有 interrupt/raised）後 resume：新的實體輪、同一個邏輯輪",
+      "events": [
+        {
+          "type": "turn/start",
+          "kind": "message"
+        },
+        {
+          "type": "interrupt/raised"
+        },
+        {
+          "type": "turn/end"
+        },
+        {
+          "type": "turn/start",
+          "kind": "resume"
+        }
+      ],
+      "transitions": [
+        {
+          "kind": "open",
+          "logical": true,
+          "supersedes": false
+        },
+        {
+          "kind": "none"
+        },
+        {
+          "kind": "close",
+          "by": "end"
+        },
+        {
+          "kind": "open",
+          "logical": false,
+          "supersedes": false
+        }
+      ],
+      "views": [
+        {
+          "options": {
+            "scope": "segment",
+            "failedCloses": true
+          },
+          "view": {
+            "phase": "open",
+            "start": 3,
+            "closedBy": null,
+            "carried": false,
+            "logicalStart": 0,
+            "interruptRaised": false
+          }
+        },
+        {
+          "options": {
+            "scope": "whole",
+            "failedCloses": true
+          },
+          "view": {
+            "phase": "open",
+            "start": 3,
+            "closedBy": null,
+            "carried": false,
+            "logicalStart": 0,
+            "interruptRaised": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "crash-repaired-before-seed",
+      "note": "當掉後補結，補結在 session/end-seed 之前",
+      "events": [
+        {
+          "type": "turn/start",
+          "kind": "message"
+        },
+        {
+          "type": "model/start"
+        },
+        {
+          "type": "turn/end",
+          "reason": {
+            "kind": "interrupted"
+          }
+        },
+        {
+          "type": "session/end-seed"
+        }
+      ],
+      "transitions": [
+        {
+          "kind": "open",
+          "logical": true,
+          "supersedes": false
+        },
+        {
+          "kind": "none"
+        },
+        {
+          "kind": "close",
+          "by": "end"
+        },
+        {
+          "kind": "none"
+        }
+      ],
+      "views": [
+        {
+          "options": {
+            "scope": "segment",
+            "failedCloses": true
+          },
+          "view": {
+            "phase": "none",
+            "start": -1,
+            "closedBy": null,
+            "carried": false,
+            "logicalStart": -1,
+            "interruptRaised": false
+          }
+        },
+        {
+          "options": {
+            "scope": "whole",
+            "failedCloses": true
+          },
+          "view": {
+            "phase": "closed",
+            "start": 0,
+            "closedBy": "end",
+            "carried": false,
+            "logicalStart": 0,
+            "interruptRaised": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "legacy-open-seed-then-repair",
+      "note": "舊檔：開著的輪＋session/end-seed，補結在後",
+      "events": [
+        {
+          "type": "turn/start",
+          "kind": "message"
+        },
+        {
+          "type": "model/start"
+        },
+        {
+          "type": "session/end-seed"
+        },
+        {
+          "type": "turn/end",
+          "reason": {
+            "kind": "interrupted"
+          }
+        }
+      ],
+      "transitions": [
+        {
+          "kind": "open",
+          "logical": true,
+          "supersedes": false
+        },
+        {
+          "kind": "none"
+        },
+        {
+          "kind": "carry"
+        },
+        {
+          "kind": "close",
+          "by": "end"
+        }
+      ],
+      "views": [
+        {
+          "options": {
+            "scope": "segment",
+            "failedCloses": true
+          },
+          "view": {
+            "phase": "none",
+            "start": -1,
+            "closedBy": null,
+            "carried": false,
+            "logicalStart": -1,
+            "interruptRaised": false
+          }
+        },
+        {
+          "options": {
+            "scope": "whole",
+            "failedCloses": true
+          },
+          "view": {
+            "phase": "closed",
+            "start": 0,
+            "closedBy": "end",
+            "carried": true,
+            "logicalStart": 0,
+            "interruptRaised": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "open-seed-new-turn",
+      "note": "開著的輪＋session/end-seed＋新的一輪",
+      "events": [
+        {
+          "type": "turn/start",
+          "kind": "message"
+        },
+        {
+          "type": "model/start"
+        },
+        {
+          "type": "session/end-seed"
+        },
+        {
+          "type": "turn/start",
+          "kind": "message"
+        }
+      ],
+      "transitions": [
+        {
+          "kind": "open",
+          "logical": true,
+          "supersedes": false
+        },
+        {
+          "kind": "none"
+        },
+        {
+          "kind": "carry"
+        },
+        {
+          "kind": "open",
+          "logical": true,
+          "supersedes": false
+        }
+      ],
+      "views": [
+        {
+          "options": {
+            "scope": "segment",
+            "failedCloses": true
+          },
+          "view": {
+            "phase": "open",
+            "start": 3,
+            "closedBy": null,
+            "carried": false,
+            "logicalStart": 3,
+            "interruptRaised": false
+          }
+        },
+        {
+          "options": {
+            "scope": "whole",
+            "failedCloses": true
+          },
+          "view": {
+            "phase": "open",
+            "start": 3,
+            "closedBy": null,
+            "carried": false,
+            "logicalStart": 3,
+            "interruptRaised": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "unclosed-then-start",
+      "note": "上一輪沒收又來一顆 turn/start",
+      "events": [
+        {
+          "type": "turn/start",
+          "kind": "message"
+        },
+        {
+          "type": "turn/start",
+          "kind": "message"
+        }
+      ],
+      "transitions": [
+        {
+          "kind": "open",
+          "logical": true,
+          "supersedes": false
+        },
+        {
+          "kind": "open",
+          "logical": true,
+          "supersedes": true
+        }
+      ],
+      "views": [
+        {
+          "options": {
+            "scope": "segment",
+            "failedCloses": true
+          },
+          "view": {
+            "phase": "open",
+            "start": 1,
+            "closedBy": null,
+            "carried": false,
+            "logicalStart": 1,
+            "interruptRaised": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "no-turns",
+      "note": "沒有輪的日誌",
+      "events": [
+        {
+          "type": "todo/write"
+        },
+        {
+          "type": "model/start"
+        }
+      ],
+      "transitions": [
+        {
+          "kind": "none"
+        },
+        {
+          "kind": "none"
+        }
+      ],
+      "views": [
+        {
+          "options": {
+            "scope": "segment",
+            "failedCloses": true
+          },
+          "view": {
+            "phase": "none",
+            "start": -1,
+            "closedBy": null,
+            "carried": false,
+            "logicalStart": -1,
+            "interruptRaised": false
+          }
+        },
+        {
+          "options": {
+            "scope": "whole",
+            "failedCloses": true
+          },
+          "view": {
+            "phase": "none",
+            "start": -1,
+            "closedBy": null,
+            "carried": false,
+            "logicalStart": -1,
+            "interruptRaised": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "fork-inherited-prefix",
+      "note": "分叉繼承的前綴：切點之後只有一顆 resume，邏輯輪在切點之前",
+      "events": [
+        {
+          "type": "turn/start",
+          "kind": "message"
+        },
+        {
+          "type": "turn/end"
+        },
+        {
+          "type": "session/end-seed",
+          "inherited": true
+        },
+        {
+          "type": "turn/start",
+          "kind": "resume"
+        }
+      ],
+      "transitions": [
+        {
+          "kind": "open",
+          "logical": true,
+          "supersedes": false
+        },
+        {
+          "kind": "close",
+          "by": "end"
+        },
+        {
+          "kind": "none"
+        },
+        {
+          "kind": "open",
+          "logical": false,
+          "supersedes": false
+        }
+      ],
+      "views": [
+        {
+          "options": {
+            "scope": "segment",
+            "failedCloses": true
+          },
+          "view": {
+            "phase": "open",
+            "start": 3,
+            "closedBy": null,
+            "carried": false,
+            "logicalStart": -1,
+            "interruptRaised": false
+          }
+        },
+        {
+          "options": {
+            "scope": "whole",
+            "failedCloses": true
+          },
+          "view": {
+            "phase": "open",
+            "start": 3,
+            "closedBy": null,
+            "carried": false,
+            "logicalStart": 0,
+            "interruptRaised": false
+          }
+        }
+      ]
+    }
+  ]
+}
