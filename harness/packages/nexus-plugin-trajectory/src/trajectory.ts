@@ -43,6 +43,7 @@ import {
   initialTurnFold,
   ProjectionDetailError,
   turnTransitions,
+  turnView,
 } from '@nexus/projections';
 import type { TurnFoldState } from '@nexus/projections';
 import type { ProjectionUnit, SessionEvent } from '@nexus/projections';
@@ -779,11 +780,16 @@ function startRun(state: TrajectoryState, event: SessionEvent): TrajectoryState 
 }
 
 /**
- * 這一顆收輪事件要不要收掉最後一輪：fold 說收掉了一輪；或者收輪事件來了、fold 沒有輪可收，而輪列上還開著一輪——
- * 那只會是沒有 `turn/start` 的日誌由 {@link startRun} 合成的那一輪，它由收輪事件收。
+ * 這一顆收輪事件要不要收掉最後一輪：fold 說收掉了一輪；或者 fold 一輪都沒見過（沒有 `turn/start` 的日誌），輪列上開著的
+ * 只會是 {@link startRun} 合成的那一輪，它由收輪事件收。
  */
 function closesTurn(state: TrajectoryState, folded: TurnFoldState): boolean {
-  return folded.last.kind === 'close' || (folded.closer !== null && openTurn(state) !== undefined);
+  if (folded.last.kind === 'close') return true;
+  return (
+    folded.closer !== null &&
+    turnView(folded, { scope: 'whole' }).phase === 'none' &&
+    openTurn(state) !== undefined
+  );
 }
 
 function closeTurn(
