@@ -304,10 +304,15 @@ export interface TimeContextFacts {
  * 但 `resume` 那種 `turn/start` 不算——它不替模型多出新的一句話，只是核准後的續接。
  *
  * @param event - 這一顆事件。
+ * @param opensTurn - 輪 fold 說這一顆開了一輪（任何 `turn/start`）。
  * @param opensLogicalTurn - 輪 fold 說這一顆開了新的邏輯輪。
  */
-function isBaselineCandidate(event: SessionEvent, opensLogicalTurn: boolean): boolean {
-  return isModelVisibleEvent(event) && (event.type !== 'turn/start' || opensLogicalTurn);
+function isBaselineCandidate(
+  event: SessionEvent,
+  opensTurn: boolean,
+  opensLogicalTurn: boolean,
+): boolean {
+  return isModelVisibleEvent(event) && (!opensTurn || opensLogicalTurn);
 }
 
 /**
@@ -330,6 +335,7 @@ export function foldTimeContext(events: readonly SessionEvent[]): TimeContextFac
   let baselineBeforeTurn: number | null = null;
   for (const event of events) {
     turn = foldTurn(turn, event);
+    const opensTurn = turn.last.kind === 'open';
     const opensLogicalTurn = turn.last.kind === 'open' && turn.last.logical;
     if (opensLogicalTurn) {
       turns += 1;
@@ -338,8 +344,8 @@ export function foldTimeContext(events: readonly SessionEvent[]): TimeContextFac
     } else if (event.type === 'model/start') {
       step += 1;
     }
-    if (isBaselineCandidate(event, opensLogicalTurn)) latestCandidate = event.time;
-    if (turn.last.kind === 'open' || turn.closer === 'end') lastTurnInjectionTime = null;
+    if (isBaselineCandidate(event, opensTurn, opensLogicalTurn)) latestCandidate = event.time;
+    if (opensTurn || turn.closer === 'end') lastTurnInjectionTime = null;
     if (
       event.type === 'user/message' &&
       event.data.source.kind === 'plugin' &&
