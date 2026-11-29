@@ -33,7 +33,7 @@
  *
  * | `todo/write` ／ `turn/start` | 待辦清單（#575）：**一頁一顆，是這一頁結尾時的清單**，是 `null` 就不送；`data` 同即時（{@link todosData}） |
  *
- * | `model/usage` ／ 輪、模型、工具的起訖 | token 總帳與會話統計（#574）：**一頁各一顆，是從日誌開頭折到這一頁結尾的值**，還是初值就不送；`data` 同即時（{@link SessionTotals}） |
+ * | `model/usage` ／ 輪、模型、工具的起訖 | token 總帳與會話統計（#574）：宿主註冊的兩個投影單元 `token-usage`、`session-stats`（`session-totals-host.ts`），只在最新一頁帶現值 |
  *
  * | `inbox/spliced` | 送出佇列（#637、#710）：**只在最新一頁送一顆，是到 `throughSeq` 為止目前的兩條清單**（空的也送），窗口裡一顆變動都沒有就不送；`data` 同即時（{@link inboxData}），不帶 `claimed`／`claimedNextStep` |
  *
@@ -67,8 +67,6 @@ import type {
   TitlePayload,
   TodosPayload,
   WireSessionReference,
-  WireSessionStats,
-  WireTokenUsage,
   ThreadHistoryQuery,
   ThreadHistoryResult,
   WireContextMeasure,
@@ -85,11 +83,9 @@ import {
   MODEL_USAGE,
   PLAN_MODE,
   SETTLE_NOTICE,
-  SESSION_STATS,
   SUBAGENT_CATALOG,
   TITLE,
   TODOS,
-  TOKEN_USAGE,
   UNFINISHED_TOOL_TEXT,
   WORKSPACE_CHANGES,
   mentionField,
@@ -102,10 +98,8 @@ import type {
   QueuedInput,
   SessionEvent,
   SessionEventMap,
-  SessionStatsState,
   SubagentMentionRef,
   SubagentSettleReason,
-  TokenUsageTotals,
   TurnAbortCause,
   UnreplayableReason,
 } from '@nexus/core';
@@ -128,10 +122,8 @@ import {
   promptTokensOf,
   readingEvent,
   replayConversation,
-  sessionStatsUnit,
   TOOL_NOT_STARTED,
   TOOL_OUTCOME_UNKNOWN,
-  tokenUsageUnit,
   turnTransitions,
   turnView,
   type ProjectionUnit,
@@ -406,7 +398,7 @@ export function workspaceChangesData(seq: number): {
 /**
  * root 一次模型呼叫報回的用量在線上的 `custom` 事件 `data`（[#528](https://github.com/DemianLi/nexus-agent/issues/528)）。
  * 即時與這裡共用，同 {@link deliverablesData}。**只送 `inputTokens`**：用量表只顯示「目前多大」；
- * 累計燒了多少另外走 {@link tokenUsageData}（#574）。
+ * 累計燒了多少另外走投影（`token-usage`，#574）。
  *
  * **送的是完整的 prompt**（未快取、快取讀、快取寫三桶相加，#724）：日誌上的 `inputTokens` 從格式 36 起只是未快取那一桶，直接送會讓
  * 「目前多大」在命中快取時縮水。舊日誌沒有快取兩格，三桶相加就是它本來的 `inputTokens`，所以畫面的數字不因升版而變。
@@ -696,109 +688,6 @@ function planModeOf(events: readonly SessionEvent[]): boolean | undefined {
  */
 export function isTodosReset(event: SessionEvent): boolean {
   return isLogicalTurnStart(event);
-}
-
-/**
- * 會話累計的兩個投影（[#574](https://github.com/DemianLi/nexus-agent/issues/574)）：token 總帳與會話統計，從 root
- * 日誌的開頭折起。規則見 `@nexus/wire` 的 `session-totals.ts`，折疊本身在 `@nexus/core`。
- *
- * 即時（pump）與歷史共用這一個，所以「什麼時候送」只寫一次：**值跟上一次交出去的不一樣才交**，而上一次交出去的
- * 從初值（全部 0）算起——值還是初值就一顆都不交，兩邊都一樣。**比的是值不是狀態**：會話統計的狀態在
- * `model/start`、`tool/call` 也會換新物件，那時四格一格都沒動。
- */
-export class SessionTotals {
-  #usage: TokenUsageTotals = tokenUsageUnit.init();
-  #stats: SessionStatsState = sessionStatsUnit.init();
-  #sentUsage: WireTokenUsage = tokenUsageUnit.view(this.#usage);
-  #sentStats: WireSessionStats = sessionStatsUnit.view(this.#stats);
-
-  /**
-   * 套一顆，回傳這一顆讓哪幾個值變了（零到兩顆 `data`），並記成「已經交出去」。
-   *
-   * @param event - root 日誌的下一顆。
-   */
-  apply(event: SessionEvent): CustomFrameData[] {
-    this.seed([event]);
-    return this.flush();
-  }
-
-  /**
-   * 只折不交。之後叫一次 {@link flush} 就是「到這裡為止」的值：歷史頁拿它送；pump 帶著上一個行程留下的 seed 起來時
-   * 拿它丟掉——那一段的值由歷史的最後一頁送，即時只送之後的變化。
-   *
-   * @param events - 要折進來的那一段。
-   */
-  seed(events: Iterable<SessionEvent>): void {
-    for (const event of events) {
-      this.#usage = tokenUsageUnit.apply(this.#usage, event);
-      this.#stats = sessionStatsUnit.apply(this.#stats, event);
-    }
-  }
-
-  /** 跟上一次交出去的不一樣的那幾個值，交出去之後記下來。 */
-  flush(): CustomFrameData[] {
-    const out: CustomFrameData[] = [];
-    const usage = tokenUsageUnit.view(this.#usage);
-    const sent = this.#sentUsage;
-    if (
-      usage.inputTokens !== sent.inputTokens ||
-      usage.outputTokens !== sent.outputTokens ||
-      usage.cacheReadTokens !== sent.cacheReadTokens ||
-      usage.cacheWriteTokens !== sent.cacheWriteTokens
-    ) {
-      this.#sentUsage = usage;
-      out.push(tokenUsageData(usage));
-    }
-    const stats = sessionStatsUnit.view(this.#stats);
-    if (
-      stats.turns !== this.#sentStats.turns ||
-      stats.steps !== this.#sentStats.steps ||
-      stats.llmMs !== this.#sentStats.llmMs ||
-      stats.toolMs !== this.#sentStats.toolMs
-    ) {
-      this.#sentStats = stats;
-      out.push(sessionStatsData(stats));
-    }
-    return out;
-  }
-}
-
-/**
- * root 日誌的 token 總帳在線上的 `custom` 事件 `data`（#574）。
- *
- * @param usage - 折出來的總帳。
- * @returns `{ name, payload }`，形狀見 `@nexus/wire` 的 `WireTokenUsage`。
- */
-export function tokenUsageData(usage: TokenUsageTotals): {
-  readonly name: typeof TOKEN_USAGE;
-  readonly payload: WireTokenUsage;
-} {
-  return {
-    name: TOKEN_USAGE,
-    payload: {
-      inputTokens: usage.inputTokens,
-      outputTokens: usage.outputTokens,
-      // 永遠等於 `inputTokens`，每次都送：web 靠這一格分辨新舊 server（只看有沒有，不看大小）。見 `WireTokenUsage`。
-      uncachedInputTokens: usage.inputTokens,
-      // 缺席＝日誌上沒有任何一顆報過，不放 key（不是 0）。
-      ...(usage.cacheReadTokens === undefined ? {} : { cacheReadTokens: usage.cacheReadTokens }),
-      ...(usage.cacheWriteTokens === undefined ? {} : { cacheWriteTokens: usage.cacheWriteTokens }),
-    },
-  };
-}
-
-/**
- * root 日誌的會話統計在線上的 `custom` 事件 `data`（#574）。
- *
- * @param stats - 折出來的統計。
- * @returns `{ name, payload }`，形狀見 `@nexus/wire` 的 `WireSessionStats`。
- */
-export function sessionStatsData(stats: WireSessionStats): {
-  readonly name: typeof SESSION_STATS;
-  readonly payload: WireSessionStats;
-} {
-  const { turns, steps, llmMs, toolMs } = stats;
-  return { name: SESSION_STATS, payload: { turns, steps, llmMs, toolMs } };
 }
 
 /** 用量表那兩種事件。見檔頭。 */
@@ -1453,11 +1342,7 @@ export function historyPage(
   // 最新的，這一頁自己有的就輪不到它。**切點不為它們讓位**（最多兩顆、各一兩百位元組），但撐破上限的判斷要算進去
   // ——那是低估的方向，正好是會讓送出去的超過上限的那一邊。
   const carried = latestPressureEvents(window.slice(0, cut));
-  // 會話累計（#574）：從日誌開頭折到這一頁結尾，跟用量表一樣不為它們讓位、但算進上限的判斷。
-  const totals = new SessionTotals();
-  totals.seed(window.slice(0, end));
   const lastTime = window[end - 1]?.time ?? 0;
-  const totalsFrames = totals.flush().map((data) => customFrame(lastTime, data));
   // 送出佇列（#637）：**只在最新一頁**，而且是到 `throughSeq` 為止**目前的**清單，不是這一頁結尾的——佇列不會在一輪
   // 開頭清空，前幾頁插進來、還沒領走的只看本頁會漏掉。較舊的頁不帶：畫面往上捲時才抓它們，那時即時的推送早就換過
   // 清單，帶的話會把新的蓋回舊的。空的也送（即時清空時推的就是空的），一顆變動都沒有就不送。
@@ -1500,7 +1385,6 @@ export function historyPage(
         ]
       : [];
   const tailFrames = [
-    ...totalsFrames,
     ...inboxFrames,
     ...titleFrames,
     ...planFrames,

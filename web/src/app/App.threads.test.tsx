@@ -12,13 +12,16 @@ import {
   CONTEXT_MEASURE,
   formatSessionReferenceMention,
   MODEL_USAGE,
-  SESSION_STATS,
+  PROJECTION,
+  STATS_LEDGER_PROJECTION,
+  STATS_LEDGER_VERSION,
   SUBAGENT_STATUS,
   THREAD_AT_CAPACITY,
   THREAD_HISTORY_TOO_DEEP,
   TITLE,
   TODOS,
-  TOKEN_USAGE,
+  USAGE_LEDGER_PROJECTION,
+  USAGE_LEDGER_VERSION,
   WireProtocolError,
   WireRejectedError,
 } from '@nexus/wire';
@@ -2579,12 +2582,20 @@ describe('背景子代理的輸入框接線（#869）', () => {
     const fake = fakeClient([
       ...delegated([{ runId: 'bg-1', status: 'idle' }]),
       frame('custom', [], {
-        name: TOKEN_USAGE,
-        payload: { inputTokens: 5_000, outputTokens: 500 },
+        name: PROJECTION,
+        payload: {
+          key: USAGE_LEDGER_PROJECTION,
+          version: USAGE_LEDGER_VERSION,
+          view: { inputTokens: 5_000, outputTokens: 500 },
+        },
       }),
       frame('custom', [], {
-        name: SESSION_STATS,
-        payload: { turns: 1, steps: 2, llmMs: 4_000, toolMs: 500 },
+        name: PROJECTION,
+        payload: {
+          key: STATS_LEDGER_PROJECTION,
+          version: STATS_LEDGER_VERSION,
+          view: { turns: 1, steps: 2, llmMs: 4_000, toolMs: 500 },
+        },
       }),
     ]);
     // 子代理那份日誌的總帳：跟 root 的數字分得開。
@@ -2593,12 +2604,20 @@ describe('背景子代理的輸入框接線（#869）', () => {
       result: {
         events: [
           historyFrame('custom', {
-            name: TOKEN_USAGE,
-            payload: { inputTokens: 21, outputTokens: 9 },
+            name: PROJECTION,
+            payload: {
+              key: USAGE_LEDGER_PROJECTION,
+              version: USAGE_LEDGER_VERSION,
+              view: { inputTokens: 21, outputTokens: 9 },
+            },
           }),
           historyFrame('custom', {
-            name: SESSION_STATS,
-            payload: { turns: 1, steps: 3, llmMs: 1_200, toolMs: 300 },
+            name: PROJECTION,
+            payload: {
+              key: STATS_LEDGER_PROJECTION,
+              version: STATS_LEDGER_VERSION,
+              view: { turns: 1, steps: 3, llmMs: 1_200, toolMs: 300 },
+            },
           }),
         ],
         firstSeq: 0,

@@ -21,7 +21,9 @@ import {
   createWireClient,
   emptyConversation,
   reduceAll,
+  sessionStatsOf,
   subagentHistoryPath,
+  tokenUsageOf,
   UNFINISHED_TOOL_TEXT,
 } from '@nexus/wire';
 import type { ConversationEntry, ConversationState, Event } from '@nexus/wire';
@@ -82,7 +84,7 @@ async function assemble(extra: Partial<WireHandlerOptions> = {}) {
           model: new ScriptedChatModel({
             turns: [
               { content: '先等閘門。', toolCalls: [{ name: 'gate', id: 'w-gate', args: {} }] },
-              { content: '做完了。' },
+              { content: '做完了。', usage: { inputTokens: 5, outputTokens: 2 } },
               { content: '第二次也做完了。' },
             ],
           }) as never,
@@ -207,6 +209,13 @@ describe('背景子代理自己的歷史', () => {
       aiTexts(state).includes('做完了。'),
     );
     expect(aiTexts(done)).toContain('做完了。');
+    expect(tokenUsageOf(done.projections)).toEqual({
+      inputTokens: 5,
+      outputTokens: 2,
+      uncachedInputTokens: 5,
+    });
+    expect(sessionStatsOf(done.projections)).toMatchObject({ steps: 2 });
+    expect(done.subagentProjections).toEqual({});
     expect(done.entries.find((entry) => entry.kind === 'tool')).toMatchObject({
       name: 'gate',
       status: 'done',
@@ -305,6 +314,30 @@ describe('背景子代理自己的歷史', () => {
     behave = 'throws';
     expect(await rig.client.subagentHistory('t1', id)).toMatchObject({ kind: 'rejected' });
     expect(rig.warnings.some((message) => message.includes('壞檔'))).toBe(true);
+    expect(rig.created()).toBe(0);
+  });
+
+  it('thread 沒載入：冷讀那份日誌的總帳與統計也在最新一頁，是它自己的值；不建 agent', async () => {
+    const events = [
+      { type: 'turn/start', seq: 0, time: 1, data: { kind: 'message', text: '冷的那句' } },
+      { type: 'model/start', seq: 1, time: 10, data: {} },
+      {
+        type: 'model/usage',
+        seq: 2,
+        time: 20,
+        data: { inputTokens: 700, outputTokens: 30, totalTokens: 730 },
+      },
+      { type: 'model/end', seq: 3, time: 30, data: {} },
+      { type: 'turn/end', seq: 4, time: 40, data: {} },
+    ] as unknown as SessionEvent[];
+    const rig = await assemble({ readSubagentSession: async () => events });
+    const cold = await folded(rig.client, 'bg-0123456789ab');
+    expect(tokenUsageOf(cold.projections)).toEqual({
+      inputTokens: 700,
+      outputTokens: 30,
+      uncachedInputTokens: 700,
+    });
+    expect(sessionStatsOf(cold.projections)).toEqual({ turns: 1, steps: 1, llmMs: 20, toolMs: 0 });
     expect(rig.created()).toBe(0);
   });
 

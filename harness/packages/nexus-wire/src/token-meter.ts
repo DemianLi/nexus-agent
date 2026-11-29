@@ -19,7 +19,7 @@
  * 口徑寫在 {@link TOKEN_METER_CALIBER}，**每個欄位一句**，不隨 frame 重送。要點：
  *
  * - **token 是供應商報的**：成功與失敗的呼叫都算（失敗那幾筆另列），**沒報的呼叫不是 0**——數在 {@link TokenMeterSpan.unknownSteps}。
- * - **生摘要那一次的用量另列**（`summary*`），**不含在** `inputTokens`／`outputTokens` 裡，也不進 root 的 `tokenUsage` 總帳。
+ * - **生摘要那一次的用量另列**（`summary*`），**不含在** `inputTokens`／`outputTokens` 裡，也不進 root 的 `token-usage` 總帳。
  * - **時間三段加一格殘差**：模型（扣掉重試退避）、工具（平行的取聯集）、等待（重試退避 `retryWaitMs` ＋ 停在核准點的 `waitMs`），其餘是 `unaccountedMs`。
  *   生摘要的耗時有記的話另列一格 {@link TokenMeterSpan.summaryMs}，從殘差裡分出來。
  * - **token 跨會話可以相加，時間不行**：前景子代理跑的時間已經在 root 那顆工具呼叫的耗時裡。

@@ -33,7 +33,12 @@ import { describe, expect, it } from 'vitest';
 import { createNexusAgent } from './agent-factory.js';
 import type { CreateNexusAgentOptions } from './agent-factory.js';
 import { historyPage } from './conversation-history.js';
-import { ThreadPump } from './thread-pump.js';
+import {
+  createSessionLedgerPlugin,
+  historyPageWithTotals,
+  pumpWithProjections,
+  totalsOf,
+} from './session-totals.fixture.js';
 
 /** 一次請求怎麼回：正文、或一顆工具呼叫、或整個請求失敗。 */
 type Reply =
@@ -178,10 +183,10 @@ async function converse(
     // 產品的組裝點（`cli.ts`，serve 也走它）一定給 system prompt；不給的話摘要器那一層的 `systemMessage` 是空的，
     // 「算不算 system」量不出差別（量過：長度 0）。
     systemPrompt: SYSTEM_PROMPT,
-    plugins: options.plugins ?? [],
+    plugins: [...(options.plugins ?? []), createSessionLedgerPlugin()],
     ...(options.summarization !== undefined && { summarization: options.summarization }),
   });
-  const pump = new ThreadPump(built.agent, 'pressure');
+  const pump = pumpWithProjections(built, 'pressure');
   const detach = built.attachSession(pump.sessions);
   const frames: Event[] = [];
   const failures: unknown[] = [];
@@ -485,9 +490,7 @@ describe('會話總帳不含生摘要的那一次（#574）', () => {
       uncachedInputTokens: expectedInput,
       outputTokens: 2,
     };
-    expect(reduceAll(emptyConversation(), run.frames).tokenUsage).toEqual(expected);
-    expect(reduceAll(emptyConversation(), historyPage(run.root).events).tokenUsage).toEqual(
-      expected,
-    );
+    expect(totalsOf(run.frames).tokenUsage).toEqual(expected);
+    expect(totalsOf(historyPageWithTotals(run.root).events).tokenUsage).toEqual(expected);
   }, 30000);
 });

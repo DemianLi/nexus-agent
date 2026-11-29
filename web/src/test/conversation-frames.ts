@@ -1,3 +1,10 @@
+import {
+  PROJECTION,
+  STATS_LEDGER_PROJECTION,
+  STATS_LEDGER_VERSION,
+  USAGE_LEDGER_PROJECTION,
+  USAGE_LEDGER_VERSION,
+} from '@nexus/wire';
 import type { Event } from '@nexus/wire';
 
 /**
@@ -217,5 +224,25 @@ export class Script {
   /** `custom` frame（壓縮、交付、改動紀錄……）。 */
   custom(name: string, payload: unknown): Event {
     return this.frame('custom', { name, payload });
+  }
+
+  /** `projection` frame：一個插件投影的整份值（#1026）。 */
+  projection(key: string, version: number, view: unknown, failed?: true): Event {
+    return this.custom(PROJECTION, {
+      key,
+      version,
+      view: failed === true ? null : view,
+      ...(failed === true ? { failed } : {}),
+    });
+  }
+
+  /** 會話的 token 總帳（宿主註冊的 `token-usage` 投影，#3356）。 */
+  tokenUsage(view: unknown, version: number = USAGE_LEDGER_VERSION): Event {
+    return this.projection(USAGE_LEDGER_PROJECTION, version, view);
+  }
+
+  /** 會話統計（宿主註冊的 `session-stats` 投影，#3356）。 */
+  sessionStats(view: unknown, version: number = STATS_LEDGER_VERSION): Event {
+    return this.projection(STATS_LEDGER_PROJECTION, version, view);
   }
 }

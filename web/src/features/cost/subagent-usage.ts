@@ -1,4 +1,4 @@
-import { emptyConversation, reduceAll } from '@nexus/wire';
+import { emptyConversation, reduceAll, sessionStatsOf, tokenUsageOf } from '@nexus/wire';
 import type {
   ThreadHistoryResult,
   WireClient,
@@ -9,10 +9,10 @@ import type {
 /**
  * 背景子代理自己那份日誌的總帳（[#1032](https://github.com/DemianLi/nexus-agent/issues/1032)）。
  *
- * 資料來源是 `subagentHistory` 那一頁帶的兩顆 `custom` frame（`tokenUsage`、`sessionStats`）：harness 對**傳入的那份日誌**
- * 從頭 seed 到這一頁結尾（`conversation-history.ts` 的 `historyPage`），而子代理那條路由傳的就是它自己的日誌
- * （`wire-handler.ts` 的 `handleSubagentHistory`），所以這兩個數字是子代理自己的，跟切頁無關。只要數字，所以一次只問最後 1 則
- * （`maxMessages` 下限是 1）；那一頁的對話內容不用。
+ * 資料來源是 `subagentHistory` 那一頁帶的兩顆 `projection` frame（`token-usage`、`session-stats`，不帶 `session`，所以折進這一頁
+ * 自己的 `projections`，不是 `subagentProjections`）：harness 對子代理**自己的日誌**用宿主註冊的那兩個單元折一次
+ * （`wire-handler.ts` 的 `handleSubagentHistory`），所以這兩個數字是子代理自己的，跟切頁無關；投影只在最新一頁帶，
+ * 這裡不傳 `beforeSeq`，問的就是最新一頁。只要數字，所以一次只問最後 1 則（`maxMessages` 下限是 1）；那一頁的對話內容不用。
  *
  * @module
  */
@@ -34,7 +34,10 @@ export type SubagentUsageLoader = (runId: string) => Promise<SubagentUsageOutcom
 /** 一頁歷史裡的總帳：折過那一頁的 frame，取折疊器收到的兩格。 */
 export function foldSubagentUsage(result: ThreadHistoryResult): SubagentUsage {
   const state = reduceAll(emptyConversation(), result.events);
-  return { tokenUsage: state.tokenUsage, sessionStats: state.sessionStats };
+  return {
+    tokenUsage: tokenUsageOf(state.projections),
+    sessionStats: sessionStatsOf(state.projections),
+  };
 }
 
 export function createSubagentUsageLoader(

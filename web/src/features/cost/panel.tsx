@@ -25,6 +25,7 @@
  * 375／768 單欄，觸控目標 44px（`min-h-11`）。
  */
 
+import { sessionStatsOf, tokenUsageOf } from '@nexus/wire';
 import type {
   ConversationState,
   TokenMeterView,
@@ -510,8 +511,8 @@ export function CostBody({ visible, sources }: PanelBodyProps) {
   if (meter !== undefined) return <StructuredBody state={state} meter={meter} names={names} />;
   return (
     <CostView
-      tokenUsage={state.tokenUsage}
-      sessionStats={state.sessionStats}
+      tokenUsage={tokenUsageOf(state.projections)}
+      sessionStats={sessionStatsOf(state.projections)}
       contextPressure={state.contextPressure}
       compactions={compactionCount(state.entries)}
       names={names}

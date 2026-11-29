@@ -25,10 +25,16 @@ import { emptyConversation, reduceAll } from '@nexus/wire';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
+import { PROJECTION_FLUSH_MS } from './projection-coalescer.js';
 import { historyPage } from './conversation-history.js';
 import { createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
 import { liveModelConfigSchema } from './settings/live-model.js';
-import { ThreadPump } from './thread-pump.js';
+import {
+  createSessionLedgerPlugin,
+  historyPageWithTotals,
+  pumpWithProjections,
+  totalsOf,
+} from './session-totals.fixture.js';
 
 /** 假端點這一次請求怎麼收場。 */
 type Ending =
@@ -129,9 +135,9 @@ async function runTurn(stopAfterText: boolean) {
       liveModelConfigSchema.parse({ baseUrl, retryPolicy: { mode: 'normal', maxRetries: 0 } }),
     ),
     checkpointer: new MemorySaver(),
-    plugins: [],
+    plugins: [createSessionLedgerPlugin()],
   });
-  const pump = new ThreadPump(built.agent, 'failed-usage');
+  const pump = pumpWithProjections(built, 'failed-usage');
   const detach = built.attachSession(pump.sessions);
   const frames: Event[] = [];
   const line = new AbortController();
@@ -149,7 +155,7 @@ async function runTurn(stopAfterText: boolean) {
     }
     await turn;
     await until(() => frames.some(isRootDone));
-    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setTimeout(resolve, PROJECTION_FLUSH_MS + 100));
     return { frames, root: pump.sessionLog.events };
   } finally {
     line.abort();
@@ -189,8 +195,8 @@ describe('失敗的呼叫也帶快取桶（#724）', () => {
     };
     const wire = { ...ledger, uncachedInputTokens: 71 };
     expect(deriveTokenUsage(root)).toEqual(ledger);
-    expect(reduceAll(emptyConversation(), frames).tokenUsage).toEqual(wire);
-    expect(reduceAll(emptyConversation(), historyPage(root).events).tokenUsage).toEqual(wire);
+    expect(totalsOf(frames).tokenUsage).toEqual(wire);
+    expect(totalsOf(historyPageWithTotals(root).events).tokenUsage).toEqual(wire);
     // 「目前大小」是完整的 prompt，不因分桶而變。
     expect(reduceAll(emptyConversation(), frames).contextPressure?.inputTokens).toBe(321);
   }, 30_000);
@@ -217,10 +223,8 @@ describe('供應商報了用量、呼叫之後沒有正常回來', () => {
     expect(eventsOf(root, 'model/end')).toEqual([{ modelCall: start.seq, outcome: 'error' }]);
 
     expect(deriveTokenUsage(root)).toEqual(LEDGER);
-    expect(reduceAll(emptyConversation(), frames).tokenUsage).toEqual(WIRE_LEDGER);
-    expect(reduceAll(emptyConversation(), historyPage(root).events).tokenUsage).toEqual(
-      WIRE_LEDGER,
-    );
+    expect(totalsOf(frames).tokenUsage).toEqual(WIRE_LEDGER);
+    expect(totalsOf(historyPageWithTotals(root).events).tokenUsage).toEqual(WIRE_LEDGER);
 
     // 「目前大小」：失敗的那份請求也是一筆樣本（連 `assistant/attempt` 的用量也取樣），
     // 即時與歷史兩條路拿到同一個數。
@@ -258,10 +262,8 @@ describe('供應商報了用量、呼叫之後沒有正常回來', () => {
     ]);
     expect(eventsOf(root, 'model/end')).toEqual([expect.objectContaining({ outcome: 'aborted' })]);
     expect(deriveTokenUsage(root)).toEqual(LEDGER);
-    expect(reduceAll(emptyConversation(), frames).tokenUsage).toEqual(WIRE_LEDGER);
-    expect(reduceAll(emptyConversation(), historyPage(root).events).tokenUsage).toEqual(
-      WIRE_LEDGER,
-    );
+    expect(totalsOf(frames).tokenUsage).toEqual(WIRE_LEDGER);
+    expect(totalsOf(historyPageWithTotals(root).events).tokenUsage).toEqual(WIRE_LEDGER);
   }, 30_000);
 });
 
@@ -273,7 +275,7 @@ describe('供應商沒報用量：未知，不是 0', () => {
     expect(eventsOf(root, 'model/usage')).toEqual([]);
     expect(eventsOf(root, 'model/end')).toEqual([expect.objectContaining({ outcome: 'error' })]);
     expect(deriveTokenUsage(root)).toEqual({ inputTokens: 0, outputTokens: 0 });
-    expect(reduceAll(emptyConversation(), frames).tokenUsage).toBeNull();
+    expect(totalsOf(frames).tokenUsage).toBeNull();
   }, 30_000);
 
   it('按停止：同上，outcome 是 aborted', async () => {

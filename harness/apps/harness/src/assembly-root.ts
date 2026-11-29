@@ -115,6 +115,7 @@ import type { RequestGate } from './request-gate.js';
 import { createLiveModel } from './live-model.js';
 import { subagentDefinitionValidator } from './subagent-definition.js';
 import { createModelSelectionHost, createModelSelectionPlugin } from './model-selection-host.js';
+import { createSessionLedgerPlugin } from './session-totals-host.js';
 import type { ModelSelectionHost } from './model-selection-host.js';
 import { createFileReferencePlugin } from './file-references.js';
 import { createGitStarter } from './git-sandbox.js';
@@ -1331,6 +1332,7 @@ export async function createCliAgent(
       // **`@` 引用那一句跟圍堵同一個條件**（#651）：沒有工作區時不提供列檔，使用者插不出 `@` 路徑，檔案工具讀的也不是磁碟。
       ...(workspaceRoot === undefined ? [] : [createFileReferencePlugin()]),
       ...(modelSelection === undefined ? [] : [createModelSelectionPlugin(modelSelection)]),
+      createSessionLedgerPlugin(),
     ],
     ...(modelSelection !== undefined && {
       modelSelection: modelSelection.controller,

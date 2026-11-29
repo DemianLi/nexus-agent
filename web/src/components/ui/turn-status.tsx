@@ -7,7 +7,7 @@
  * - 這一層（第 74 條）：型別上拿掉 `since`、`tokens`、`children`（#1684 PM 定）。
  *   - `since`：經過時間由狀態列的 `RunningElapsed` 畫。vendor 的那一格在這一列裡，會被外面的 live region 包進去、每秒重唸（#1308）；
  *     它用瀏覽器時鐘（nexus 用 server 時鐘，`shared/connection/server-clock.ts`），字是英文（`8s`）。
- *   - `tokens`：wire 的 `tokenUsage` 是整條對話的累計，不是這一輪的；標頭的用量已經在顯示。它也在這一列裡、會跟著重唸。
+ *   - `tokens`：wire 的 `token-usage` 投影是整條對話的累計，不是這一輪的；標頭的用量已經在顯示。它也在這一列裡、會跟著重唸。
  *   - `children`：有了就變成按鈕、可以展開，nexus 沒有要放進去的東西。
  *   `trailing` 留著，但同樣在外面的 live region 裡，**不要拿來放經過時間**。
  */

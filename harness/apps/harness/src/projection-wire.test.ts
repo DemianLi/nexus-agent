@@ -29,6 +29,8 @@ import {
   PROJECTION,
   PROJECTION_KEY_PATTERN as WIRE_KEY_PATTERN,
   reduceAll,
+  STATS_LEDGER_PROJECTION,
+  USAGE_LEDGER_PROJECTION,
 } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -45,9 +47,14 @@ const TOY_DISABLED = fileURLToPath(new URL('./projection-toy-disabled.patch.yml'
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
-/** 折出 `projections` 這一格。 */
+const LEDGER_KEYS: readonly string[] = [USAGE_LEDGER_PROJECTION, STATS_LEDGER_PROJECTION];
+
 const projectionsOf = (frames: readonly Event[]) =>
-  reduceAll(emptyConversation(), frames).projections;
+  Object.fromEntries(
+    Object.entries(reduceAll(emptyConversation(), frames).projections).filter(
+      ([key]) => !LEDGER_KEYS.includes(key),
+    ),
+  );
 
 /** 這串 frame 裡的 `projection` frame 酬載，照收到的先後。 */
 const projectionPayloads = (frames: readonly Event[]) =>
@@ -55,7 +62,8 @@ const projectionPayloads = (frames: readonly Event[]) =>
     .filter((frame) => frame.method === 'custom')
     .map((frame) => frame.params.data as { name: string; payload: unknown })
     .filter((data) => data.name === PROJECTION)
-    .map((data) => data.payload);
+    .map((data) => data.payload as { key: string })
+    .filter((payload) => !LEDGER_KEYS.includes(payload.key));
 
 let running: RunningServe | undefined;
 

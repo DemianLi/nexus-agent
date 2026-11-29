@@ -103,8 +103,6 @@
 import {
   APPROVAL_PENDING_KIND,
   MODEL_USAGE,
-  SESSION_STATS,
-  TOKEN_USAGE,
   TRAJECTORY_PROJECTION,
   TRAJECTORY_VERSION,
   emptyConversation,
@@ -1245,13 +1243,13 @@ function ThreadStatusesPage() {
 }
 
 /** 成本分頁（#1691）：root 的總帳加兩個背景子代理，子代理的用量照 runId 回。頂列的用量鈕讀同一份總帳。 */
-const COST_USAGE = {
-  inputTokens: 1_412_380,
-  uncachedInputTokens: 212_380,
+const COST_USAGE_VIEW = {
+  inputTokens: 212_380,
   cacheReadTokens: 1_150_000,
   cacheWriteTokens: 50_000,
   outputTokens: 9_815,
 };
+const COST_USAGE = { ...COST_USAGE_VIEW, uncachedInputTokens: COST_USAGE_VIEW.inputTokens };
 const COST_STATS = { turns: 4, steps: 17, llmMs: 133_000, toolMs: 38_400 };
 
 function costState(): ConversationState {
@@ -1272,8 +1270,8 @@ function costState(): ConversationState {
       subagentType: 'writer',
     }),
     ...script.ai('a', { text: '派出去了。' }),
-    script.custom(TOKEN_USAGE, COST_USAGE),
-    script.custom(SESSION_STATS, COST_STATS),
+    script.tokenUsage(COST_USAGE_VIEW),
+    script.sessionStats(COST_STATS),
     script.custom(MODEL_USAGE, { inputTokens: 98_200 }),
     script.completed(),
   ]);
