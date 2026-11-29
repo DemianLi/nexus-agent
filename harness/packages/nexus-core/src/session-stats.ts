@@ -55,8 +55,8 @@
  * @module
  */
 
-import { isLogicalTurnStart } from './session-log.js';
 import type { SessionEvent } from './session-log.js';
+import { isTurnCloser, startsLogicalTurn, startsSegment } from './turn-fold.js';
 
 /** 整份日誌的數字。每一格在第一個有貢獻的事件之前都是 0。 */
 export interface SessionStats {
@@ -101,11 +101,22 @@ export const sessionStatsUnit = {
     pendingCalls: NO_PENDING,
   }),
   apply: (state: SessionStatsState, event: SessionEvent): SessionStatsState => {
+    // 輪界與生命週期點由 `turn-fold.ts` 的述詞回答，這裡只決定帳怎麼動。帳不需要輪的狀態（開著沒有、帶不帶過來），所以不存 fold：
+    // 收輪事件不管輪開著沒有都丟掉沒配到的呼叫，同一份述詞（`isTurnCloser`）。
+    if (startsLogicalTurn(event))
+      return state.turnCounted ? { ...state, turnCounted: false } : state;
+    if (isTurnCloser(event)) {
+      return Object.keys(state.pendingCalls).length === 0
+        ? state
+        : { ...state, pendingCalls: NO_PENDING };
+    }
+    if (startsSegment(event)) {
+      // `turnCounted` 不動：重啟之後的 `resume` 接的是崩潰前那一輪。
+      return state.openModelCall === null && Object.keys(state.pendingCalls).length === 0
+        ? state
+        : { ...state, openModelCall: null, pendingCalls: NO_PENDING };
+    }
     switch (event.type) {
-      case 'turn/start': {
-        if (!isLogicalTurnStart(event) || !state.turnCounted) return state;
-        return { ...state, turnCounted: false };
-      }
       case 'model/start':
         return { ...state, openModelCall: event.time };
       case 'model/end': {
@@ -139,16 +150,6 @@ export const sessionStatsUnit = {
           pendingCalls,
         };
       }
-      case 'turn/end':
-      case 'turn/failed':
-        return Object.keys(state.pendingCalls).length === 0
-          ? state
-          : { ...state, pendingCalls: NO_PENDING };
-      case 'session/end-seed':
-        // `turnCounted` 不動：重啟之後的 `resume` 接的是崩潰前那一輪。
-        return state.openModelCall === null && Object.keys(state.pendingCalls).length === 0
-          ? state
-          : { ...state, openModelCall: null, pendingCalls: NO_PENDING };
       default:
         return state;
     }

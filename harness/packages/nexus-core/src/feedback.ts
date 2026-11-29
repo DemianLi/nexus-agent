@@ -38,8 +38,8 @@
 
 import type { LoggedMessage } from './logged-message.js';
 import { loggedContentBlocks, loggedMessageId } from './logged-message.js';
-import { isLogicalTurnStart } from './session-log.js';
 import type { SessionEvent, SessionLog } from './session-log.js';
+import { foldTurn, initialTurnFold } from './turn-fold.js';
 
 /**
  * 回饋的分類，**依畫面呈現的順序**。字面是日誌詞彙，照抄 dsh
@@ -242,7 +242,7 @@ export interface CurrentMessageFeedback {
    * （例如格式 9 以前根本沒記回覆）原樣是 {@link LegacyTurnFeedbackItem}。
    */
   readonly item: MessageFeedbackItem | LegacyTurnFeedbackItem;
-  /** 它所屬那一輪起頭那顆 `turn/start` 的 `seq`（往回找第一顆開邏輯輪的，見 {@link isLogicalTurnStart}）。 */
+  /** 它所屬那一輪起頭那顆 `turn/start` 的 `seq`（最近一顆開邏輯輪的，見 `turn-fold.ts`）。 */
   readonly turn: number;
 }
 
@@ -270,9 +270,15 @@ export function currentMessageFeedback(
   const turnOfMessage = new Map<string, number>();
   /** 輪 → 那一輪到目前為止最後一則有文字、有 id 的回覆。 */
   const tailOfTurn = new Map<number, string>();
+  /**
+   * 最近一個邏輯輪起頭那顆 `turn/start` 的 `seq`。**`session/end-seed` 不重設**（fold 的 `whole` 範圍）：重啟之後的 `resume` 接的
+   * 是重啟前那個邏輯輪，重啟後的回覆仍歸那一輪（#3344 沒有說明的差異第 7 條：刻意，`feedback.turn-shapes.test.ts` 釘住）。
+   */
   let origin: number | undefined;
+  let turns = initialTurnFold();
   for (const event of events) {
-    if (isLogicalTurnStart(event)) origin = event.seq;
+    turns = foldTurn(turns, event);
+    if (turns.last.kind === 'open' && turns.last.logical) origin = event.seq;
     if (event.type !== 'assistant/message' || origin === undefined) continue;
     // 講到一半被停下來的那則不能評（同 dsh：凍結的半段沒有 `messageId`）。它帶著即時那則的 id 只是為了讓重新整理時補送與歷史
     // 對得上（#1044），不是為了讓它變成評分的目標。

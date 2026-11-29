@@ -10,8 +10,8 @@
  */
 
 import { loggedMessageId } from './logged-message.js';
-import { hasUnansweredInterrupt, isLogicalTurnStart } from './session-log.js';
 import type { SessionEvent } from './session-log.js';
+import { foldTurn, initialTurnFold, turnView } from './turn-fold.js';
 
 /**
  * 指名的那則回覆所在的那一個邏輯輪，收尾那顆 `turn/end` 的 `seq`；分不出去就是 `undefined`（`fork_unavailable`）。
@@ -28,6 +28,10 @@ import type { SessionEvent } from './session-log.js';
  * **同一輪的任何一則 root 回覆都換算到同一顆 `turn/end`**（#1580 卡面刀 2 第 2 步）：不另判是不是收尾那一則，web 只在收尾那則上放按鈕。
  * 一個邏輯輪可以有好幾段物理輪次（核准之後 `resume` 接著跑），收尾取這個邏輯輪最後一顆 `turn/end`。
  *
+ * **`session/end-seed` 在這裡不重設**（輪界走 `turn-fold.ts` 的整份日誌，不是只看當下那一段）：停在核准點、重啟之後 `resume`
+ * 接的就是重啟前那個邏輯輪，在它之後才收尾的 `turn/end` 才是那一輪的切點；重啟前當掉、補結落在 end-seed 之後的舊檔，補的
+ * `turn/end` 一樣收掉那一輪。`fork-boundary.turn-shapes.test.ts` 釘住這兩種（#3344 沒有說明的差異第 3 條：刻意）。
+ *
  * @param events - 來源日誌，照 `seq` 排、從 0 連續。
  * @param messageId - web 指名的那則回覆的 id（`AiEntry.messageId`）。
  * @returns 切點（含），可以直接交給 `buildForkSeed`。
@@ -41,17 +45,24 @@ export function forkBoundaryOf(
       event.type === 'assistant/message' && loggedMessageId(event.data.message) === messageId,
   );
   if (at < 0) return undefined;
+  let state = events.slice(0, at + 1).reduce(foldTurn, initialTurnFold());
   let end: number | undefined;
+  let interruptedAtEnd = false;
   for (let index = at + 1; index < events.length; index += 1) {
     const event = events[index];
     /* v8 ignore next -- 索引在長度內 */
     if (event === undefined) break;
-    if (isLogicalTurnStart(event)) break;
-    if (event.type === 'turn/failed') return undefined;
-    if (event.type === 'turn/end') end = index;
-    else if (event.type === 'turn/start') end = undefined;
+    state = foldTurn(state, event);
+    if (state.last.kind === 'open') {
+      if (state.last.logical) break;
+      end = undefined;
+    } else if (state.closer === 'failed') {
+      return undefined;
+    } else if (state.closer === 'end') {
+      end = index;
+      interruptedAtEnd = turnView(state).interruptRaised;
+    }
   }
-  if (end === undefined) return undefined;
-  if (hasUnansweredInterrupt(events.slice(0, end + 1))) return undefined;
+  if (end === undefined || interruptedAtEnd) return undefined;
   return events[end]?.seq;
 }
