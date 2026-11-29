@@ -38,6 +38,11 @@ export interface TurnFoldState {
   readonly interruptRaised: boolean;
   /** 最近吃進來的那一顆造成的轉換。 */
   readonly last: TurnTransition;
+  /**
+   * 最近吃進來的那一顆若是收輪事件（{@link TURN_CLOSER_TYPES}），是哪一種；不是就是 `null`。
+   * **不看它有沒有真的收掉一輪**：沒有輪、輪已經收了再來的那一顆也答「是」（`last` 對那種答 `none`）。
+   */
+  readonly closer: 'end' | 'failed' | null;
 }
 
 export function initialTurnFold(offset = 0): TurnFoldState {
@@ -51,6 +56,7 @@ export function initialTurnFold(offset = 0): TurnFoldState {
     carried: false,
     interruptRaised: false,
     last: { kind: 'none' },
+    closer: null,
   };
 }
 
@@ -58,6 +64,16 @@ function kindOf(event: TurnFoldEvent): unknown {
   const data = event.data;
   if (typeof data !== 'object' || data === null) return undefined;
   return (data as { readonly kind?: unknown }).kind;
+}
+
+/** 這一顆是不是收輪的事件種類（`turn/end`、`turn/failed`）。逐顆的述詞，不看輪開著沒有；要問「它有沒有真的收掉一輪」讀 {@link TurnFoldState.last}。 */
+export function isTurnCloser(event: TurnFoldEvent): boolean {
+  return (TURN_CLOSER_TYPES as readonly string[]).includes(event.type);
+}
+
+/** 這一顆是不是新舊生命週期的切點（`session/end-seed`）。逐顆的述詞；要問「它有沒有讓一輪變成帶過來的」讀 {@link TurnFoldState.last}。 */
+export function startsSegment(event: TurnFoldEvent): boolean {
+  return event.type === 'session/end-seed';
 }
 
 export function startsLogicalTurn(event: TurnFoldEvent): boolean {
@@ -70,7 +86,12 @@ function isOpen(state: TurnFoldState): boolean {
 
 export function foldTurn(state: TurnFoldState, event: TurnFoldEvent): TurnFoldState {
   const at = state.nextIndex;
-  const next = { ...state, nextIndex: at + 1, last: { kind: 'none' } as TurnTransition };
+  const next = {
+    ...state,
+    nextIndex: at + 1,
+    last: { kind: 'none' } as TurnTransition,
+    closer: null,
+  };
   switch (event.type) {
     case 'turn/start': {
       const logical = startsLogicalTurn(event);
@@ -87,12 +108,13 @@ export function foldTurn(state: TurnFoldState, event: TurnFoldEvent): TurnFoldSt
     }
     case 'turn/end':
     case 'turn/failed': {
-      if (state.start < 0) return next;
       const ending = event.type === 'turn/end';
+      const marked = { ...next, closer: ending ? ('end' as const) : ('failed' as const) };
+      if (state.start < 0) return marked;
       const slot = ending ? state.endAt : state.failedAt;
-      if (slot >= 0) return next;
+      if (slot >= 0) return marked;
       return {
-        ...next,
+        ...marked,
         ...(ending ? { endAt: at } : { failedAt: at }),
         last: isOpen(state) ? { kind: 'close', by: ending ? 'end' : 'failed' } : { kind: 'none' },
       };

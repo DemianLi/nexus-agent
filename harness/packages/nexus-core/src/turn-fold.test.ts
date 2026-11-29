@@ -7,8 +7,10 @@ import {
   foldTurn,
   foldTurns,
   initialTurnFold,
+  isTurnCloser,
   latestTurnView,
   startsLogicalTurn,
+  startsSegment,
   TURN_CLOSER_TYPES,
   turnTransitions,
   turnView,
@@ -141,5 +143,36 @@ describe('輪 fold 的規則', () => {
     expect(before.start).toBe(-1);
     expect(after.start).toBe(0);
     expect(after.nextIndex).toBe(1);
+  });
+
+  it('closer：每一顆收輪事件都答它是哪一種，不管有沒有真的收掉一輪', () => {
+    const head: TurnFoldEvent = { type: 'turn/start', data: { kind: 'message' } };
+    const closers = (events: readonly TurnFoldEvent[]) => {
+      const out: (string | null)[] = [];
+      let state = initialTurnFold();
+      for (const event of events) {
+        state = foldTurn(state, event);
+        out.push(state.closer);
+      }
+      return out;
+    };
+    expect(closers([{ type: 'turn/end' }, { type: 'turn/failed' }])).toEqual(['end', 'failed']);
+    expect(
+      closers([head, { type: 'turn/end' }, { type: 'turn/end' }, { type: 'turn/failed' }]),
+    ).toEqual([null, 'end', 'end', 'failed']);
+    expect(closers([head, { type: 'model/start' }, { type: 'session/end-seed' }])).toEqual([
+      null,
+      null,
+      null,
+    ]);
+  });
+
+  it('isTurnCloser 與 startsSegment 是逐顆的述詞', () => {
+    expect(isTurnCloser({ type: 'turn/end' })).toBe(true);
+    expect(isTurnCloser({ type: 'turn/failed' })).toBe(true);
+    expect(isTurnCloser({ type: 'turn/start', data: { kind: 'message' } })).toBe(false);
+    expect(isTurnCloser({ type: 'session/end-seed' })).toBe(false);
+    expect(startsSegment({ type: 'session/end-seed' })).toBe(true);
+    expect(startsSegment({ type: 'turn/end' })).toBe(false);
   });
 });

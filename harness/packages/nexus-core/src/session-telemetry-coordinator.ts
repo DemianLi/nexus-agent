@@ -22,6 +22,7 @@ import { formatOrigin } from './plugin.js';
 import { snapshotJsonValue } from './session-log.js';
 import type { SessionEvent, SessionLog } from './session-log.js';
 import { isMirroredEvent } from './session-telemetry.js';
+import { isTurnCloser } from './turn-fold.js';
 import type {
   SessionTelemetryRecord,
   SessionTelemetryRedactRule,
@@ -189,7 +190,7 @@ export class SessionTelemetryCoordinator {
     // **自己一格圍堵**：這一筆已經交出去、游標也推進了，flush 只是提示。跟捕獲共用同
     // 一格的話，一個會拋的 `flush()` 會讓 warn 說「捕獲步驟失敗」——而那筆其實成功了，
     // 訊息是這裡唯一的診斷，不能說謊。
-    if (event.type === 'turn/end' || event.type === 'turn/failed') {
+    if (isTurnCloser(event)) {
       this.#contain(() => this.#sink.flush?.());
     }
   }

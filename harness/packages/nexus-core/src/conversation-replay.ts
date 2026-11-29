@@ -95,6 +95,8 @@ import { isModelVisibleEvent, snapshotJsonValue, storedEventDepth } from './sess
 import type { SessionEvent } from './session-log.js';
 import { errorResultFields, TOOL_NOT_STARTED, TOOL_OUTCOME_UNKNOWN } from './tool-error-codes.js';
 import type { ToolErrorInfo } from './tool-error-codes.js';
+import { foldTurn, initialTurnFold } from './turn-fold.js';
+import type { TurnFoldState } from './turn-fold.js';
 import { recordedArgTruncationsOf, truncateLoggedMessages } from './tool-arg-truncation-log.js';
 import { pruneLoggedMessages, recordedPrunesOf } from './tool-result-prune-log.js';
 
@@ -301,8 +303,8 @@ export class ReplayFold {
   #summary: ReplaySummary | undefined;
   #failure: { readonly reason: UnreplayableReason; readonly seq: number } | undefined;
   #batch: PendingBatch | undefined;
-  /** 開著的那一輪有沒有回覆、有沒有停下來等人。 */
-  #turn: { replied: boolean; interrupted: boolean } | undefined;
+  #turns: TurnFoldState = initialTurnFold();
+  #turnReplied = false;
   #previous: SessionEvent | undefined;
   /** 第一顆「模型跑過」的事件。見 {@link UnreplayableReason}。 */
   #modelRan: number | undefined;
@@ -368,10 +370,12 @@ export class ReplayFold {
     // 先照型別分兩支（#681）：會進模型的那五種窮舉，其餘只做記帳。
     // 讀事件內容拋的錯，訊息帶事件種類與 seq（#2836）。讀 `data` 的每一種都在這一層裡，不分進不進模型。
     readingEvent(event, () => {
+      this.#turns = foldTurn(this.#turns, event);
+      if (this.#turns.last.kind === 'open') this.#turnReplied = false;
+      if (this.#endedWithoutReply(event)) return fail('reply-missing');
       if (isModelVisibleEvent(event)) {
         switch (event.type) {
           case 'turn/start': {
-            this.#turn = { replied: false, interrupted: false };
             // `resume` 是回覆核准，沒有使用者說的話——送進圖的是 `Command`，不是一則訊息。
             if (event.data.kind !== 'resume') {
               this.#push(this.#from(turnStartMessage(event.data), event));
@@ -380,7 +384,7 @@ export class ReplayFold {
           }
           case 'assistant/message': {
             this.#replied = true;
-            if (this.#turn !== undefined) this.#turn.replied = true;
+            this.#turnReplied = true;
             const message = this.#from(this.#read(event.data.message, event), event);
             const calls = requestedCalls(message);
             this.#push(message);
@@ -457,34 +461,10 @@ export class ReplayFold {
             }
             break;
           }
-          case 'interrupt/raised': {
-            if (this.#turn !== undefined) this.#turn.interrupted = true;
-            break;
-          }
-          case 'turn/end': {
-            // 停在核准點的那一輪可以沒有回覆：答掉一顆之後，同一批沒被答到的會在叫模型之前再度中斷。
-            // 被中止的那一輪同理（停在核准點時按停止，由 pump 收回）。
-            const turn = this.#turn;
-            if (
-              turn !== undefined &&
-              event.data.reason === undefined &&
-              !turn.replied &&
-              !turn.interrupted
-            ) {
-              return fail('reply-missing');
-            }
-            this.#turn = undefined;
-            break;
-          }
-          case 'turn/failed': {
-            this.#turn = undefined;
-            break;
-          }
           case 'session/end-seed': {
             // 這個生命週期到此為止：換成那時灌回去的那一串。還沒配齊的那一批留著，補寫的結果可能接在 end-seed 之後，見檔頭。
             this.#raw = settledMessages(this.#raw, this.#summary);
             this.#summary = undefined;
-            this.#turn = undefined;
             break;
           }
           default:
@@ -495,6 +475,16 @@ export class ReplayFold {
       }
     });
     this.#previous = event;
+  }
+
+  /** 這一顆收掉了一輪沒有回覆、也沒停在核准點、也沒帶 `reason` 的輪。 */
+  #endedWithoutReply(event: SessionEvent): boolean {
+    const { last, carried, interruptRaised } = this.#turns;
+    if (last.kind !== 'close' || last.by !== 'end' || carried) return false;
+    const reason = event.type === 'turn/end' ? event.data.reason : undefined;
+    // 停在核准點的那一輪可以沒有回覆：答掉一顆之後，同一批沒被答到的會在叫模型之前再度中斷。
+    // 被中止的那一輪同理（停在核准點時按停止，由 pump 收回）。
+    return reason === undefined && !this.#turnReplied && !interruptRaised;
   }
 
   #pendingCount(): number {
