@@ -55,7 +55,7 @@ import { tmpdir } from 'node:os';
 
 import { z } from 'zod';
 
-import { isLogicalTurnStart, WORKSPACE_ROOT_SERVICE } from '@nexus/core';
+import { foldTurn, initialTurnFold, WORKSPACE_ROOT_SERVICE } from '@nexus/core';
 import type {
   NexusPlugin,
   PluginEntry,
@@ -280,16 +280,19 @@ function applyWorkspaceChanges(
     // 接上就會跑 N 次 `git add --all`，見 `recorder.ts` 檔頭第 3 點。其餘的照樣推動記錄器——副本只在這個
     // 行程裡產生，重播出來的舊輪一個副本都沒有，補記也列不出東西。
     const joinedAt = subject.log.length;
+    // 輪界由 `@nexus/core` 的輪 fold 回答；**刻意**不處理 `session/end-seed`：停在核准點、serve 重開之後的 `resume`
+    // 接的是重啟前那一輪，記錄器的狀態要跨過 seed 才接得回去（`index.turn-shapes.test.ts` 釘著）。
+    let turn = initialTurnFold();
     subject.observe((event) => {
       const live = event.seq >= joinedAt;
+      turn = foldTurn(turn, event);
+      if (turn.last.kind === 'open') {
+        if (turn.last.logical) recorder.start(live);
+        else recorder.resume(live);
+      }
+      // 每一顆收輪事件都叫一次補記，不管它有沒有真的收掉一輪（`closer`，不是 `last`）：連著兩顆收輪事件各叫一次是今天的行為。
+      if (turn.closer !== null) recorder.end(turn.interruptRaised);
       switch (event.type) {
-        case 'turn/start':
-          if (isLogicalTurnStart(event)) recorder.start(live);
-          else recorder.resume(live);
-          break;
-        case 'interrupt/raised':
-          recorder.pause();
-          break;
         case 'tool/result': {
           recorder.observe(event.seq);
           const copy = copyMetaOf(event.data.meta);
@@ -302,10 +305,6 @@ function applyWorkspaceChanges(
           }
           break;
         }
-        case 'turn/end':
-        case 'turn/failed':
-          recorder.end();
-          break;
         default:
           break;
       }
