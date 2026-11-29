@@ -45,6 +45,7 @@ import type { ModelRoute } from './model-route.js';
 import type { ApprovalPolicyValue } from './approval-policy.js';
 import type { SandboxMode } from './sandbox.js';
 import type { PresentedFile } from './deliverables.js';
+import { latestTurnView, startsLogicalTurn } from './turn-fold.js';
 import type { FeedbackRecord, MessageFeedbackDelete, MessageFeedbackPut } from './feedback.js';
 import type { GoalChangeMeta, GoalId } from './goal.js';
 import type { InboxSplice, SubagentSettleReason } from './inbox.js';
@@ -2698,12 +2699,7 @@ export class SessionLog implements SessionLogView {
  *   還沒有時是 `-1`。
  */
 export function currentTurnStart(events: readonly SessionEvent[]): number {
-  for (let at = events.length - 1; at >= 0; at -= 1) {
-    const type = events[at]?.type;
-    if (type === 'session/end-seed') return -1;
-    if (type === 'turn/start') return at;
-  }
-  return -1;
+  return latestTurnView(events).start;
 }
 
 /**
@@ -2721,13 +2717,8 @@ export function currentTurnStart(events: readonly SessionEvent[]): number {
  * @returns 開著的那一輪的 `turn/start` 索引；沒有開著的是 `-1`。
  */
 export function openTurnStart(events: readonly SessionEvent[]): number {
-  const start = currentTurnStart(events);
-  if (start < 0) return -1;
-  for (let at = start + 1; at < events.length; at += 1) {
-    const type = events[at]?.type;
-    if (type === 'turn/end' || type === 'turn/failed') return -1;
-  }
-  return start;
+  const view = latestTurnView(events);
+  return view.phase === 'open' ? view.start : -1;
 }
 
 /** 開新的邏輯輪的那一種 `turn/start`：`kind` 收窄成不是 `resume`。守衛的假支不會被誤收窄掉整個 `turn/start`。 */
@@ -2751,7 +2742,7 @@ export type LogicalTurnStartEvent = Omit<SessionEvent<'turn/start'>, 'data'> & {
  * @returns 開新的邏輯輪就是 `true`。
  */
 export function isLogicalTurnStart(event: SessionEvent): event is LogicalTurnStartEvent {
-  return event.type === 'turn/start' && event.data.kind !== 'resume';
+  return startsLogicalTurn(event);
 }
 
 /**
@@ -2766,10 +2757,5 @@ export function isLogicalTurnStart(event: SessionEvent): event is LogicalTurnSta
  * @returns 當前這一段裡有 `interrupt/raised` 時為真。
  */
 export function hasUnansweredInterrupt(events: readonly SessionEvent[]): boolean {
-  const start = currentTurnStart(events);
-  if (start < 0) return false;
-  for (let at = start + 1; at < events.length; at += 1) {
-    if (events[at]?.type === 'interrupt/raised') return true;
-  }
-  return false;
+  return latestTurnView(events).interruptRaised;
 }

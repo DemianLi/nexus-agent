@@ -154,6 +154,7 @@ import {
   sessionDirectoryName,
   shareStoredEvents,
   snapshotJsonValue,
+  TURN_CLOSER_TYPES,
 } from '@nexus/core';
 import type {
   ReadonlyStoredSession,
@@ -1240,11 +1241,11 @@ export function bodyFirstLine(layout: SessionEntry['layout']): number {
   return layout === 'generation' ? 2 : 1;
 }
 
-/** 收尾一輪的事件種類：`session-log.ts` 的 `openTurnStart` 與 `interrupted-turn.ts` 都把這兩個當收尾（Q1 (a)，#1508）。 */
-const TURN_CLOSER_TYPES: ReadonlySet<unknown> = new Set(['turn/end', 'turn/failed']);
+/** 收輪的兩種事件，與 `@nexus/core` 的輪 fold 共用同一份 {@link TURN_CLOSER_TYPES}；這裡面對的是還沒驗過的原始紀錄。 */
+const TURN_CLOSER_TYPE_SET: ReadonlySet<unknown> = new Set(TURN_CLOSER_TYPES);
 
 function isTurnCloser(value: unknown): boolean {
-  return isRecord(value) && TURN_CLOSER_TYPES.has(value['type']);
+  return isRecord(value) && TURN_CLOSER_TYPE_SET.has(value['type']);
 }
 
 /**
