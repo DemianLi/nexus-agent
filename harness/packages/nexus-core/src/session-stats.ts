@@ -101,8 +101,6 @@ export const sessionStatsUnit = {
     pendingCalls: NO_PENDING,
   }),
   apply: (state: SessionStatsState, event: SessionEvent): SessionStatsState => {
-    // 輪界與生命週期點由 `turn-fold.ts` 的述詞回答，這裡只決定帳怎麼動。帳不需要輪的狀態（開著沒有、帶不帶過來），所以不存 fold：
-    // 收輪事件不管輪開著沒有都丟掉沒配到的呼叫，同一份述詞（`isTurnCloser`）。
     if (startsLogicalTurn(event))
       return state.turnCounted ? { ...state, turnCounted: false } : state;
     if (isTurnCloser(event)) {

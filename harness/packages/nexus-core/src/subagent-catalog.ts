@@ -102,12 +102,7 @@ export function subagentLinks(
 ): readonly SubagentLink[] {
   const links: SubagentLink[] = [];
   let turns = initialTurnFold();
-  /** 目前這個邏輯輪裡，每個 `callId` 最近一顆 `tool/call` 的 `seq`；新的邏輯輪一開就清。 */
   const callSeqs = new Map<string, number>();
-  /**
-   * 最近一個邏輯輪起頭那顆 `turn/start` 的 `seq`。**`session/end-seed` 不重設**（fold 的 `whole` 範圍）：重啟之後的 `resume` 接的
-   * 是重啟前那個邏輯輪，派出去的子代理要記在那一輪（#3344 沒有說明的差異第 5 條：刻意，`subagent-catalog.turn-shapes.test.ts` 釘住）。
-   */
   let turnSeq: number | undefined;
   for (const event of events) {
     turns = foldTurn(turns, event);

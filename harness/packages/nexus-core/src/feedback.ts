@@ -270,10 +270,6 @@ export function currentMessageFeedback(
   const turnOfMessage = new Map<string, number>();
   /** 輪 → 那一輪到目前為止最後一則有文字、有 id 的回覆。 */
   const tailOfTurn = new Map<number, string>();
-  /**
-   * 最近一個邏輯輪起頭那顆 `turn/start` 的 `seq`。**`session/end-seed` 不重設**（fold 的 `whole` 範圍）：重啟之後的 `resume` 接的
-   * 是重啟前那個邏輯輪，重啟後的回覆仍歸那一輪（#3344 沒有說明的差異第 7 條：刻意，`feedback.turn-shapes.test.ts` 釘住）。
-   */
   let origin: number | undefined;
   let turns = initialTurnFold();
   for (const event of events) {

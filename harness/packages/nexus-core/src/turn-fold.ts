@@ -41,7 +41,6 @@ export interface TurnFoldState {
   /**
    * 最近吃進來的那一顆若是收輪事件（{@link TURN_CLOSER_TYPES}），是哪一種；不是就是 `null`。
    * **不看它有沒有真的收掉一輪**：沒有輪、輪已經收了再來的那一顆也答「是」（`last` 對那種答 `none`）。
-   * 要逐顆收尾事件各做一件事、不管輪開著沒有的讀方（工具呼叫配對的清空、「同一個邏輯輪取最後一顆 `turn/end`」）讀它。
    */
   readonly closer: 'end' | 'failed' | null;
 }

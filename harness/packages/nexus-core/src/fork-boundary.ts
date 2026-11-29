@@ -28,10 +28,6 @@ import { foldTurn, initialTurnFold, turnView } from './turn-fold.js';
  * **同一輪的任何一則 root 回覆都換算到同一顆 `turn/end`**（#1580 卡面刀 2 第 2 步）：不另判是不是收尾那一則，web 只在收尾那則上放按鈕。
  * 一個邏輯輪可以有好幾段物理輪次（核准之後 `resume` 接著跑），收尾取這個邏輯輪最後一顆 `turn/end`。
  *
- * **`session/end-seed` 在這裡不重設**（輪界走 `turn-fold.ts` 的整份日誌，不是只看當下那一段）：停在核准點、重啟之後 `resume`
- * 接的就是重啟前那個邏輯輪，在它之後才收尾的 `turn/end` 才是那一輪的切點；重啟前當掉、補結落在 end-seed 之後的舊檔，補的
- * `turn/end` 一樣收掉那一輪。`fork-boundary.turn-shapes.test.ts` 釘住這兩種（#3344 沒有說明的差異第 3 條：刻意）。
- *
  * @param events - 來源日誌，照 `seq` 排、從 0 連續。
  * @param messageId - web 指名的那則回覆的 id（`AiEntry.messageId`）。
  * @returns 切點（含），可以直接交給 `buildForkSeed`。

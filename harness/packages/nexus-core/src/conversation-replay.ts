@@ -303,9 +303,7 @@ export class ReplayFold {
   #summary: ReplaySummary | undefined;
   #failure: { readonly reason: UnreplayableReason; readonly seq: number } | undefined;
   #batch: PendingBatch | undefined;
-  /** 輪的 fold（`turn-fold.ts`）：輪何時開、何時收、是不是帶過來的、停沒停下來等人，都由它答。 */
   #turns: TurnFoldState = initialTurnFold();
-  /** 目前這一輪有沒有回覆（輪一開就清）。只在收尾的那顆讀，帶過來的輪不讀。 */
   #turnReplied = false;
   #previous: SessionEvent | undefined;
   /** 第一顆「模型跑過」的事件。見 {@link UnreplayableReason}。 */
@@ -374,18 +372,7 @@ export class ReplayFold {
     readingEvent(event, () => {
       this.#turns = foldTurn(this.#turns, event);
       if (this.#turns.last.kind === 'open') this.#turnReplied = false;
-      // 停在核准點的那一輪可以沒有回覆：答掉一顆之後，同一批沒被答到的會在叫模型之前再度中斷。
-      // 被中止的那一輪同理（停在核准點時按停止，由 pump 收回）。從 `session/end-seed` 之前帶過來的輪，補結落在後面，不查。
-      if (
-        this.#turns.last.kind === 'close' &&
-        this.#turns.last.by === 'end' &&
-        !this.#turns.carried &&
-        (event.data as { readonly reason?: unknown }).reason === undefined &&
-        !this.#turnReplied &&
-        !this.#turns.interruptRaised
-      ) {
-        return fail('reply-missing');
-      }
+      if (this.#endedWithoutReply(event)) return fail('reply-missing');
       if (isModelVisibleEvent(event)) {
         switch (event.type) {
           case 'turn/start': {
@@ -488,6 +475,16 @@ export class ReplayFold {
       }
     });
     this.#previous = event;
+  }
+
+  /** 這一顆收掉了一輪沒有回覆、也沒停在核准點、也沒帶 `reason` 的輪。 */
+  #endedWithoutReply(event: SessionEvent): boolean {
+    const { last, carried, interruptRaised } = this.#turns;
+    if (last.kind !== 'close' || last.by !== 'end' || carried) return false;
+    const reason = event.type === 'turn/end' ? event.data.reason : undefined;
+    // 停在核准點的那一輪可以沒有回覆：答掉一顆之後，同一批沒被答到的會在叫模型之前再度中斷。
+    // 被中止的那一輪同理（停在核准點時按停止，由 pump 收回）。
+    return reason === undefined && !this.#turnReplied && !interruptRaised;
   }
 
   #pendingCount(): number {
