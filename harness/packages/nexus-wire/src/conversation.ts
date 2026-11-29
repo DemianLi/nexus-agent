@@ -62,8 +62,6 @@ import { PLAN_MODE } from './plan-mode.js';
 import { PROJECTION, PROJECTION_KEY_PATTERN } from './projection.js';
 import type { WireProjection } from './projection.js';
 import type { PlanModePayload } from './plan-mode.js';
-import { SESSION_STATS, TOKEN_USAGE } from './session-totals.js';
-import type { WireSessionStats, WireTokenUsage } from './session-totals.js';
 import { SUBAGENT_CATALOG } from './subagent-catalog.js';
 import type { SubagentCatalogPayload } from './subagent-catalog.js';
 import { SUBAGENT_STATUS } from './subagent-status.js';
@@ -717,17 +715,6 @@ export interface ConversationState {
    */
   readonly goalActivation: WireGoalActivation | null;
   /**
-   * 這條對話累計燒了多少 token（#574）：root 日誌每一次模型呼叫的帳加起來，**整份日誌的**，不是畫面上看得到的那幾輪。
-   * 一顆都還沒收到就是 `null`；總量是兩格相加。規則見 `session-totals.ts`。它是「現在」的事，所以
-   * {@link prependEntries} 不動它。
-   */
-  readonly tokenUsage: WireTokenUsage | null;
-  /**
-   * 這條對話的輪數、模型呼叫次數、模型與工具的耗時（#574），**整份 root 日誌的**。一顆都還沒收到就是 `null`。規則見
-   * `session-totals.ts`。它是「現在」的事，所以 {@link prependEntries} 不動它。
-   */
-  readonly sessionStats: WireSessionStats | null;
-  /**
    * 送出佇列（#637）：人送出、還沒開跑的那幾句，照開跑的先後。後到的 `inbox` frame 整份換掉，**沒收到過就是空的**
    * ——佇列從日誌開頭折起，不會在一輪開頭清空，所以沒有「還沒寫過」與「空」之分。規則見 `inbox.ts`。它是「現在」的事，
    * 所以 {@link prependEntries} 不動它。
@@ -785,8 +772,6 @@ export function emptyConversation(): ConversationState {
     subagentProjections: {},
     goal: null,
     goalActivation: null,
-    tokenUsage: null,
-    sessionStats: null,
     inbox: [],
     inboxNextStep: [],
     title: null,
@@ -1142,8 +1127,6 @@ const CUSTOM_REDUCERS: {
   [COMPACTION]: reduceCompaction,
   [GOAL]: reduceGoal,
   [GOAL_ACTIVATION]: reduceGoalActivation,
-  [TOKEN_USAGE]: reduceTokenUsage,
-  [SESSION_STATS]: reduceSessionStats,
   [INBOX]: reduceInbox,
   [SETTLE_NOTICE]: reduceSettleNotice,
   [AGENT_MESSAGE]: reduceAgentMessage,
@@ -1558,43 +1541,6 @@ function reduceTodos(state: ConversationState, payload: object): ConversationSta
   if (todos === null) return { ...state, todos: null };
   if (!Array.isArray(todos) || !todos.every(isTodoItem)) return state;
   return { ...state, todos: todos.map(({ content, status }) => ({ content, status })) };
-}
-
-/**
- * `tokenUsage` 的 `payload`：投影的整個值，**整顆換掉**。任何一格不對就整顆不收，不收一半——只換輸入不換輸出的話，
- * 總量會是兩個不同時刻的數字加起來，而且看起來正常。
- */
-function reduceTokenUsage(state: ConversationState, payload: object): ConversationState {
-  const { inputTokens, outputTokens, uncachedInputTokens, cacheReadTokens, cacheWriteTokens } =
-    payload as {
-      inputTokens?: unknown;
-      outputTokens?: unknown;
-      uncachedInputTokens?: unknown;
-      cacheReadTokens?: unknown;
-      cacheWriteTokens?: unknown;
-    };
-  if (!isCount(inputTokens) || !isCount(outputTokens)) return state;
-  // 快取分桶那三格（#724）選填，**缺席是「沒記」**；有就得是數量，有一格不對整顆不收（同上，不收一半）。
-  for (const optional of [uncachedInputTokens, cacheReadTokens, cacheWriteTokens]) {
-    if (optional !== undefined && !isCount(optional)) return state;
-  }
-  return {
-    ...state,
-    tokenUsage: {
-      inputTokens,
-      outputTokens,
-      ...(isCount(uncachedInputTokens) ? { uncachedInputTokens } : {}),
-      ...(isCount(cacheReadTokens) ? { cacheReadTokens } : {}),
-      ...(isCount(cacheWriteTokens) ? { cacheWriteTokens } : {}),
-    },
-  };
-}
-
-/** `sessionStats` 的 `payload`：投影的整個值，**整顆換掉**。任何一格不對就整顆不收，理由同 {@link reduceTokenUsage}。 */
-function reduceSessionStats(state: ConversationState, payload: object): ConversationState {
-  const { turns, steps, llmMs, toolMs } = payload as Record<string, unknown>;
-  if (!isCount(turns) || !isCount(steps) || !isCount(llmMs) || !isCount(toolMs)) return state;
-  return { ...state, sessionStats: { turns, steps, llmMs, toolMs } };
 }
 
 /**

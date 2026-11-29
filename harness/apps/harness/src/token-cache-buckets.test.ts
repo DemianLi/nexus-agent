@@ -23,17 +23,22 @@ import { createNexusAgent } from './agent-factory.js';
 import { historyPage } from './conversation-history.js';
 import type { ScriptedTurn, ScriptedUsage } from './scripted-model.js';
 import { ScriptedChatModel } from './scripted-model.js';
-import { ThreadPump } from './thread-pump.js';
+import {
+  createSessionLedgerPlugin,
+  historyPageWithTotals,
+  pumpWithProjections,
+  totalsOf,
+} from './session-totals.fixture.js';
 
 async function runTurns(turns: ScriptedTurn[]) {
   const built = await createNexusAgent({
     model: new ScriptedChatModel({ turns }) as never,
     checkpointer: new MemorySaver(),
-    plugins: [],
+    plugins: [createSessionLedgerPlugin()],
     summarization: false,
     observationPolicy: false,
   });
-  const pump = new ThreadPump(built.agent, 'cache-buckets');
+  const pump = pumpWithProjections(built, 'cache-buckets');
   const detach = built.attachSession(pump.sessions);
   const frames: Event[] = [];
   const line = new AbortController();
@@ -64,9 +69,9 @@ const stateOf = (frames: readonly Event[]) => reduceAll(emptyConversation(), fra
 /** 即時、歷史整頁、只收最後一輪那一頁、直接折日誌：四條路的 `tokenUsage`。 */
 function ledgers(run: { frames: Event[]; root: SessionEvent[] }) {
   return {
-    live: stateOf(run.frames).tokenUsage,
-    page: stateOf(historyPage(run.root).events).tokenUsage,
-    lastPage: stateOf(historyPage(run.root, { maxMessages: 1 }).events).tokenUsage,
+    live: totalsOf(run.frames).tokenUsage,
+    page: totalsOf(historyPageWithTotals(run.root).events).tokenUsage,
+    lastPage: totalsOf(historyPageWithTotals(run.root, { maxMessages: 1 }).events).tokenUsage,
     derived: deriveTokenUsage(run.root),
   };
 }
@@ -174,7 +179,7 @@ describe('快取桶走完產品路徑', () => {
     async (_label, usage) => {
       const run = await runTurns([{ content: '好。', usage }]);
       expect(usageEvents(run.root)).toEqual([]);
-      expect(stateOf(run.frames).tokenUsage).toBeNull();
+      expect(totalsOf(run.frames).tokenUsage).toBeNull();
       expect(deriveTokenUsage(run.root)).toEqual({ inputTokens: 0, outputTokens: 0 });
     },
     30_000,
@@ -195,7 +200,7 @@ describe('快取桶走完產品路徑', () => {
     const run = await runTurns([{ content: '好。', usage: cached({ cacheWriteTokens: 50 }) }]);
     // 1000 是完整 prompt：未快取 50＋讀 900＋寫 50。
     const state = stateOf(run.frames);
-    expect(state.tokenUsage).toMatchObject({
+    expect(totalsOf(run.frames).tokenUsage).toMatchObject({
       inputTokens: 50,
       uncachedInputTokens: 50,
       cacheReadTokens: 900,
@@ -225,6 +230,6 @@ describe('舊日誌（格式 35 以前）照舊讀', () => {
     ] as unknown as SessionEvent[];
     const expected = { inputTokens: 1600, outputTokens: 40 };
     expect(deriveTokenUsage(old)).toEqual(expected);
-    expect(stateOf(historyPage(old).events).tokenUsage).toEqual(onWire(expected));
+    expect(totalsOf(historyPageWithTotals(old).events).tokenUsage).toEqual(onWire(expected));
   });
 });

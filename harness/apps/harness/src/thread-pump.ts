@@ -155,7 +155,6 @@ import {
   isLegacyLog,
   isTodosReset,
   modelUsageData,
-  SessionTotals,
   planModeData,
   subagentCatalogData,
   titleData,
@@ -1266,13 +1265,8 @@ export class ThreadPump {
   /** 收掉日誌的訂閱：註冊表那一層，與每一份日誌那一層。 */
   readonly #unobserveLogs: () => void;
   /**
-   * root 日誌的會話累計（[#574](https://github.com/DemianLi/nexus-agent/issues/574)）：token 總帳與會話統計，從日誌
-   * 開頭折起。**這是 pump 唯一記著的投影狀態**——用量表、待辦清單一顆事件就算得出值，這兩個是累計的。
-   */
-  readonly #totals = new SessionTotals();
-  /**
    * root 日誌的目標（[#897](https://github.com/DemianLi/nexus-agent/issues/897)）：從日誌開頭折起，輪數靠 `turn/start{kind:'goal'}`
-   * 推進，所以不像標題或計劃模式一顆事件就算得出值。跟 {@link ThreadPump.#totals} 同樣是 pump 記著的投影狀態。
+   * 推進，所以不像標題或計劃模式一顆事件就算得出值。
    */
   readonly #goal = new RootGoal();
   /**
@@ -1486,11 +1480,8 @@ export class ThreadPump {
     const unsubscribes: (() => void)[] = [];
     const unobserve = this.#sessions.observe((entry) => {
       if (entry.address.kind === 'root') {
-        // 上一個行程留下的那一段（seed）先折進來、不送：那一段的值由歷史的最後一頁送。漏折它的話，重開之後送出去的
-        // 總帳只剩這個行程叫的那幾次。**跟訂閱在同一個同步段裡**，中間沒有空檔讓一顆事件兩邊都沒算到或兩邊都算到。
-        this.#totals.seed(entry.log.events);
-        this.#totals.flush();
-        // 目標同理：那一段的值由歷史的最後一頁送，即時只送之後的變化。
+        // 上一個行程留下的那一段（seed）先折進來、不送：那一段的值由歷史的最後一頁送，即時只送之後的變化。
+        // **跟訂閱在同一個同步段裡**，中間沒有空檔讓一顆事件兩邊都沒算到或兩邊都算到。
         this.#goal.seed(entry.log.events);
         this.#goal.flush();
         // 投影同理：已經在日誌裡的先折進來、不送，那一段的值由歷史的最新一頁送。
@@ -3787,12 +3778,10 @@ export class ThreadPump {
   #noteLogEvent(entry: SessionEntry, event: SessionEvent): void {
     const rootTurnEnd =
       entry.address.kind === 'root' ? this.#rootTurnEdges.push(event).closer : null;
-    // 會話累計（#574）：只收 root 的；子代理是另一份日誌。值變了才送。
     if (entry.address.kind === 'root') {
       // 投影先推進、照原位置送：前面哪一個拋了，即時折疊也不會漏掉這顆而從此跟日誌對不上——歷史的最新一頁讀的是它
       // （{@link ThreadPump.projectionValues}）。
       const projected = this.#projections?.push(event) ?? [];
-      for (const data of this.#totals.apply(event)) this.#presentCustom(data);
       const goal = this.#goal.apply(event);
       if (goal !== undefined) this.#presentCustom(goal);
       this.#reportGoalFailure();

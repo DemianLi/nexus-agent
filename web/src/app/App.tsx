@@ -1,3 +1,4 @@
+import { sessionStatsOf, tokenUsageOf } from '@nexus/wire';
 import type { ConversationEntry, SlashDescriptor, WireClient } from '@nexus/wire';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -712,8 +713,8 @@ function ConversationView({
           </h1>
           {/* #574：這條對話累計燒了多少（root 日誌的總帳，不是畫面加總）。 */}
           <SessionUsage
-            tokenUsage={conversation.state.tokenUsage}
-            sessionStats={conversation.state.sessionStats}
+            tokenUsage={tokenUsageOf(conversation.state.projections)}
+            sessionStats={sessionStatsOf(conversation.state.projections)}
           />
           <ThemeToggle className="size-11 rounded-md lg:size-9" />
           {/* 會話標頭那一列的右端（#640 決定 2；#655 確認不用再搬）。 */}

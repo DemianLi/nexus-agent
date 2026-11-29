@@ -206,6 +206,7 @@ import {
   deliverableFilesConfigSchema,
   type DeliverableFilesConfig,
 } from './settings/deliverable-files.js';
+import { SESSION_LEDGER_UNITS } from './session-totals-host.js';
 import { renameThreadTitle, ThreadTitleInvalidError } from './session-title.js';
 import type { AttachSessionTitleLlm, SessionTitleDetach } from './session-title-llm.js';
 import {
@@ -4511,6 +4512,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
           ),
         toolTextLimits,
         threadTitleLimits,
+        SESSION_LEDGER_UNITS,
       );
     } catch (error: unknown) {
       if (error instanceof HistoryQueryError) {

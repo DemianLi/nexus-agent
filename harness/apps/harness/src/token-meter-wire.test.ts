@@ -7,7 +7,7 @@
  * 1. **即時 = 歷史 = 重開之後**：root 的 `projections['token-meter']` 與每個子代理的 `subagentProjections[runId]['token-meter']`，
  *    三處折出來是同一份（重開時 root 的 seed 與子日誌的冷讀都經 #1073 的通道）。
  * 2. **子代理分列、連得回去**：子代理的數字在它自己那一格（步數、用量、依名的工具次數），root 的 `links` 指得到它（`runId`、`callId`、`mode`）。
- * 3. **不另造總帳**：root 這份的逐輪加總跟 web 已有的 `tokenUsage`／`sessionStats` frame 逐項對得上。
+ * 3. **不另造總帳**：root 這份的逐輪加總跟宿主註冊的 `token-usage`／`session-stats` 投影逐項對得上。
  * 4. **失敗那一列是真的進帳**：失敗呼叫由真的 `createLiveModel` 對假 SSE 端點產生，不是手寫進日誌——拿掉 #1022 的失敗進帳，這一條會紅。
  *
  * 規則與手算的數字在 `harness/packages/nexus-plugin-token-meter/src/fold.test.ts`。
@@ -26,9 +26,12 @@ import {
   createWireClient,
   emptyConversation,
   reduceAll,
+  sessionStatsOf,
   TOKEN_METER_PROJECTION,
+  tokenUsageOf,
 } from '@nexus/wire';
 import type { ConversationState, Event, TokenMeterView } from '@nexus/wire';
+import { createSessionLedgerPlugin } from './session-totals.fixture.js';
 import { createTokenMeterPlugin, tokenMeterUnit } from './token-meter.fixture.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -140,7 +143,7 @@ async function build(entry: Case) {
       ],
     }),
     checkpointer: new MemorySaver(),
-    plugins: [hostPlugin(), createTokenMeterPlugin()],
+    plugins: [hostPlugin(), createTokenMeterPlugin(), createSessionLedgerPlugin()],
     backend: new ContainedFilesystemBackend({
       rootDir: join(dir, 'workspace'),
       mode: 'workspace-write',
@@ -266,14 +269,14 @@ describe.each(CASES)('$label：用量投影', (entry) => {
       root.turns.reduce((n, turn) => n + turn.inputTokens, 0) + root.outside.inputTokens,
     );
 
-    // 3. 不另造總帳：root 逐項對得上 web 已有的 tokenUsage／sessionStats。
+    // 3. 不另造總帳：root 逐項對得上宿主註冊的 token-usage／session-stats 投影。
     // 總帳的 inputTokens 是未快取那桶，對的是用量投影的 uncachedInputTokens（這條路徑的假端點不報快取，兩桶相等）。
-    expect(live.tokenUsage).toEqual({
+    expect(tokenUsageOf(live.projections)).toEqual({
       inputTokens: root.session.uncachedInputTokens,
       uncachedInputTokens: root.session.uncachedInputTokens,
       outputTokens: root.session.outputTokens,
     });
-    expect(live.sessionStats).toMatchObject({
+    expect(sessionStatsOf(live.projections)).toMatchObject({
       steps: root.session.steps,
       llmMs: root.session.modelMs + root.session.retryWaitMs,
       toolMs: root.session.toolSumMs,
@@ -358,7 +361,7 @@ describe('失敗的呼叫：真的 createLiveModel 對假 SSE 端點', () => {
     await new Promise<void>((done) => server.close(() => done()));
   });
 
-  it('斷線的那一次：用量投影的失敗列有 321／45，總計含它，與 tokenUsage 總帳同數', async () => {
+  it('斷線的那一次：用量投影的失敗列有 321／45，總計含它，與 token-usage 總帳同數', async () => {
     const built = await createNexusAgent({
       model: createLiveModel(
         liveModelConfigSchema.parse({ baseUrl, retryPolicy: { mode: 'normal', maxRetries: 0 } }),

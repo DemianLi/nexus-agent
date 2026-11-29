@@ -1,5 +1,4 @@
 import type { Event, ThreadHistoryResult, WireClient } from '@nexus/wire';
-import { SESSION_STATS, TOKEN_USAGE } from '@nexus/wire';
 import { describe, expect, it, vi } from 'vitest';
 
 import { Script } from '@/test/conversation-frames';
@@ -10,20 +9,19 @@ function page(events: Event[]): ThreadHistoryResult {
   return { events, firstSeq: 0, throughSeq: 0, hasMore: false, legacy: false };
 }
 
-/** 子代理那一頁的樣子：一則人話（派出的任務）加上 harness 補在尾巴的兩顆總帳。 */
 function subagentPage(): ThreadHistoryResult {
   const script = new Script();
   return page([
     ...script.human('h', '去查一下'),
-    script.custom(TOKEN_USAGE, { inputTokens: 21, outputTokens: 9 }),
-    script.custom(SESSION_STATS, { turns: 1, steps: 3, llmMs: 1200, toolMs: 300 }),
+    script.tokenUsage({ inputTokens: 21, outputTokens: 9 }),
+    script.sessionStats({ turns: 1, steps: 3, llmMs: 1200, toolMs: 300 }),
   ]);
 }
 
 describe('foldSubagentUsage', () => {
   it('取那一頁帶的兩顆總帳，是子代理自己的數字', () => {
     expect(foldSubagentUsage(subagentPage())).toEqual({
-      tokenUsage: { inputTokens: 21, outputTokens: 9 },
+      tokenUsage: { inputTokens: 21, outputTokens: 9, uncachedInputTokens: 21 },
       sessionStats: { turns: 1, steps: 3, llmMs: 1200, toolMs: 300 },
     });
   });
@@ -50,7 +48,7 @@ describe('createSubagentUsageLoader', () => {
     expect(outcome).toEqual({
       ok: true,
       usage: {
-        tokenUsage: { inputTokens: 21, outputTokens: 9 },
+        tokenUsage: { inputTokens: 21, outputTokens: 9, uncachedInputTokens: 21 },
         sessionStats: { turns: 1, steps: 3, llmMs: 1200, toolMs: 300 },
       },
     });

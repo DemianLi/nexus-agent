@@ -62,7 +62,7 @@ export interface TokenUsageTotals {
  * `apply` 對不相干的事件回**同一個參照**——dsh 那側拿 `Object.is` 閘住變更流，照抄。
  */
 export const tokenUsageUnit = {
-  key: 'tokenUsage',
+  key: 'token-usage',
   // 2：分四桶（#724）。3：`inputTokens` 的語義換成未快取（#724 收尾）、拿掉並行的 `uncachedInputTokens`。
   stateVersion: 3,
   init: (): TokenUsageTotals => ({ inputTokens: 0, outputTokens: 0 }),

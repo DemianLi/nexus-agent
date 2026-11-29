@@ -343,7 +343,14 @@ export { IMAGE_OFFLOAD } from './image-offload.js';
 export type { ImageOffloadItem, ImageOffloadPayload } from './image-offload.js';
 export { TODOS } from './todos.js';
 export type { WireSessionStats, WireTokenUsage } from './session-totals.js';
-export { SESSION_STATS, TOKEN_USAGE } from './session-totals.js';
+export {
+  STATS_LEDGER_PROJECTION,
+  STATS_LEDGER_VERSION,
+  USAGE_LEDGER_PROJECTION,
+  USAGE_LEDGER_VERSION,
+  sessionStatsOf,
+  tokenUsageOf,
+} from './session-totals.js';
 export {
   FEEDBACK_METHODS,
   HISTORY_PAGE_MAX_BYTES,
