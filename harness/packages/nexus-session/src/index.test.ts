@@ -22,11 +22,10 @@ describe('@nexus/session 是 @nexus/core 的單向轉出', () => {
     // #3367：goal 與 time-context 讀輪的 fold，不自己推導輪界。
     expect(session.foldTurn).toBe(core.foldTurn);
     expect(session.initialTurnFold).toBe(core.initialTurnFold);
-    expect(session.turnTransitions).toBe(core.turnTransitions);
     expect(session.turnView).toBe(core.turnView);
   });
 
-  it('值只有這幾個：十一個轉出（#1486 多 `currentTurnStart`、`sourceKwargs`，#3367 多輪 fold 的四個），加會話查找（#1463）與落盤確認（#1606）兩個接縫各自的 token 與契約版本', () => {
+  it('值只有這幾個：`@nexus/core` 單向轉出的那些（#1486 多 `currentTurnStart`、`sourceKwargs`，#3367 多輪 fold 的三個），加會話查找（#1463）與落盤確認（#1606）兩個接縫各自的 token 與契約版本', () => {
     expect(Object.keys(session).sort()).toEqual([
       'REPEAT_REMINDER_MARKER',
       'SESSION_DURABILITY_CONTRACT_VERSION',
@@ -43,7 +42,6 @@ describe('@nexus/session 是 @nexus/core 的單向轉出', () => {
       'sessionLookupToken',
       'sourceKwargs',
       'toolCallIds',
-      'turnTransitions',
       'turnView',
     ]);
     expect(session.sessionLookupToken.name).toBe('sessionLookup');
