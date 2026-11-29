@@ -29,10 +29,6 @@
  * 所以遇到不認得的 `kind` 時**不往回穿**：一個未知的生產者既不該自己拿到人類授權，也
  * 不該讓我們越過它去撿一則更早的人類輪次。fail-closed。
  *
- * **這條在 [#180](https://github.com/DemianLi/nexus-agent/issues/180) 從絆索變成了驗收
- * 句**：`kind: 'goal'` 是真的第三個成員了，而它直接落到那個 `return false`——
- * **這個函式一行都沒有改**。今天它擋的是下一個生產者。
- *
  * ## 兩個判準走的不是同一條走法
  *
  * {@link hasDirectHumanTurn} 追**鏈**（`resume` 一路穿過去找根，連 `session/end-seed` 也穿過去），
@@ -55,7 +51,6 @@ import type { GoalView } from '@nexus/goal';
 import { currentTurnStart, foldTurn, initialTurnFold } from '@nexus/session';
 import type { SessionEvent, SessionEventMap } from '@nexus/session';
 
-/** `turn/start` 的酬載。**單獨取出來是為了讓下面那個 `default` 分支有話可說**。 */
 type TurnStart = SessionEventMap['turn/start'];
 
 /**
@@ -72,8 +67,6 @@ type TurnStart = SessionEventMap['turn/start'];
  * @returns 追到 `kind: 'message'`、或追到根之前遇到人插的話，為真；追到頭、或撞上認不得的 `kind` 為假。
  */
 export function hasDirectHumanTurn(events: readonly SessionEvent[]): boolean {
-  // 往前折一遍，答案是**最後一顆有定論的事件**說的（等於往回找到第一顆）：人插的話與開邏輯輪的 `turn/start` 有定論，
-  // `resume` 沒有（輪 fold 說它不開邏輯輪），穿過去。認不得的第三種：有定論、而且是假，見檔頭。
   let turn = initialTurnFold();
   let human = false;
   for (const event of events) {
@@ -102,9 +95,6 @@ export function hasDirectHumanTurn(events: readonly SessionEvent[]): boolean {
  * @returns 當前輪次就是這個目標的第 `roundsStarted` 輪時為真。
  */
 export function isMatchingGoalRound(events: readonly SessionEvent[], goal: GoalView): boolean {
-  // **走法借自 `@nexus/core`，不是在這裡重寫一遍。** `currentTurnStart` 是輪 fold 上的薄殼：當前這一段（最後一顆
-  // `session/end-seed` 之後）最後一顆 `turn/start` 的位置。「某一份多穿了一格」這種錯不會讓任何測試變紅——它只是讓一個
-  // 更早的輪次替現在這一輪背書，所以不在這裡自己往回找。
   const at = currentTurnStart(events);
   if (at < 0) return false;
   const data = events[at]?.data as TurnStart | undefined;

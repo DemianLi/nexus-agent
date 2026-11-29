@@ -290,7 +290,6 @@ function applyWorkspaceChanges(
         if (turn.last.logical) recorder.start(live);
         else recorder.resume(live);
       }
-      // 每一顆收輪事件都叫一次補記，不管它有沒有真的收掉一輪（`closer`，不是 `last`）：連著兩顆收輪事件各叫一次是今天的行為。
       if (turn.closer !== null) recorder.end(turn.interruptRaised);
       switch (event.type) {
         case 'tool/result': {
@@ -413,7 +412,7 @@ declare module '@nexus/core' {
      *
      * ## 對 dsh 的偏離：沒有 `turn`
      *
-     * 同 `deliverables/presented`：這一筆屬於哪一輪由 `seq` 推，往前找最近一顆開邏輯輪的 `turn/start`（{@link isLogicalTurnStart}）
+     * 同 `deliverables/presented`：這一筆屬於哪一輪由 `seq` 推，往前找最近一顆開邏輯輪的 `turn/start`（`@nexus/core` 的 `isLogicalTurnStart`）
      * （[#443](https://github.com/DemianLi/nexus-agent/issues/443) 第二則決議）。**所以它一定落在它那一輪的
      * `turn/start` 之後、下一輪的之前**，記錄器為此在輪內記，見那個套件的 `recorder.ts`。
      *

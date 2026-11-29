@@ -97,7 +97,7 @@ export const todoSnapshotInvariant: InvariantInstaller = (subject, fail) => {
     turn = foldTurn(turn, event);
     if (event.type !== 'todo/write') return;
     validateTodos(event.data.todos, event.seq, fail);
-    // 「見過輪」與「現在有沒有一輪開著」都由輪 fold 回答，範圍是整份日誌（`scope: 'whole'`）：見過輪這件事不因 `session/end-seed` 而變。
+    // `scope: 'whole'`：見過輪這件事不因 `session/end-seed` 而變。
     // `session/end-seed` 時還開著的輪（`carried`）屬於上一個行程，不算開著（`@nexus/core` 那條 turn 配對同一個理由，
     // [#251](https://github.com/DemianLi/nexus-agent/issues/251)）；之後的 resume 重新開了輪就又開著。
     const view = turnView(turn, { scope: 'whole' });

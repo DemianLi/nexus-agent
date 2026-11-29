@@ -34,7 +34,7 @@
  *
  * 函式插件，具名匯出 `name`／`inject`／`Config`／`manifest`／`apply`，**沒有 default**（Loader 的 `unwrapExports` 有 default
  * 就取 default，具名的 `inject`／`Config` 會被丟掉；一致性套件的 `export-form` 格擋這個）。相依只有 `@nexus/sdk`、
- * `@nexus/projections`（服務定義，與 `ProjectionUnit`／`SessionEvent`／`isLogicalTurnStart`／`ProjectionDetailError` 的單向轉出）、
+ * `@nexus/projections`（服務定義，與 `ProjectionUnit`／`SessionEvent`／輪 fold／`ProjectionDetailError` 的單向轉出）、
  * `@nexus/session`（日誌讀法的單向轉出）與 `@nexus/wire`（線上的形狀）：**沒有一行 import `@nexus/core`**（決議 §3-4 第 17 條；
  * #1420 的 lint 規則擋它）。
  *

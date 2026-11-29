@@ -6,7 +6,7 @@
  *
  * | 角色 | 是誰 | 依賴什麼 |
  * | --- | --- | --- |
- * | 定義 | 這個套件：token、介面、契約版本，與投影單元的型別 | `@nexus/sdk`，與 `@nexus/core` 的型別與 `isLogicalTurnStart`（見下） |
+ * | 定義 | 這個套件：token、介面、契約版本，與投影單元的型別 | `@nexus/sdk`，與 `@nexus/core` 的型別與讀輪的值（見下） |
  * | 提供者 | 樹上一列，行程級的投影登記處：同一個套件的另一個入口 `@nexus/projections/provider`，由宿主（`harness/apps/harness`）掛一列 | 這個套件、`@nexus/sdk` |
  * | 消費者 | 想登記投影單元的插件，今天是 `token-meter` 與 `trajectory` | **只有這個套件**與 `@nexus/sdk`，永不 import 提供者 |
  *
@@ -15,7 +15,9 @@
  * `ProjectionUnit.apply` 的簽名用到 `SessionEvent`，而 `SessionEvent` 與 `isLogicalTurnStart` 活在 `@nexus/core` 的
  * `session-log.ts`。把它們抽成獨立的 `@nexus/session` 定義套件，是橫跨整個核心的一刀（Q2 (b)），不在這個套件的範圍。所以：
  *
- * - 四樣東西（`ProjectionUnit`、`SessionEvent`、`isLogicalTurnStart`、`ProjectionDetailError`）**留在 `@nexus/core`，由這個套件單向轉出**。
+ * - `ProjectionUnit`、`SessionEvent`、`isLogicalTurnStart`、`ProjectionDetailError`，與輪的 fold（`foldTurn`、`initialTurnFold`、
+ *   `turnTransitions`、`turnView` 與型別 `TurnFoldState`、`TurnTransition`，`token-meter` 與 `trajectory` 讀它，#3367）
+ *   **留在 `@nexus/core`，由這個套件單向轉出**。
  *   相依是單向的：這個套件相依 `@nexus/core`，core 不 import 這個套件。插件只 import 這個套件，所以 lint 與決議第 17
  *   條在插件這一側都成立。
  * - **`@nexus/core` 放 `peerDependencies`，`devDependencies` 留 `workspace:*`**（PM 決策 3）：不能讓安裝結果出現第二份

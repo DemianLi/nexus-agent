@@ -540,9 +540,7 @@ function closeRow(
   state: TokenMeterState,
   event: SessionEvent,
   end: TokenMeterEnd,
-  turn: TurnFoldState,
 ): TokenMeterState {
-  // `turn` 是收輪之後的 fold：記帳（{@link abandonCall}）要看收輪**之前**的狀態，輪還開著，所以最後才換上去。
   // 先記進這一輪（`current` 還開著），不是輪外：#934～#1169 之間續接過的舊日誌是 `model/start` → `turn/end { interrupted }` →
   // `session/end-seed`，那次呼叫從來沒有 `model/end`，過去在 `session/end-seed` 才被靜靜清掉、不進帳。
   const abandoned = state.call !== null;
@@ -551,7 +549,6 @@ function closeRow(
   return {
     ...settled,
     current: { ...row, end, endTime: event.time, ...(abandoned && { openCallAtEnd: true }) },
-    turn,
     pending: NO_PENDING,
   };
 }
@@ -578,8 +575,8 @@ export function applyTokenMeter(state: TokenMeterState, event: SessionEvent): To
       // 上一輪沒收又來一顆開邏輯輪的 `turn/start`（fold 的 `supersedes`）：上一列退下去、不標結束。結束的時刻與原因日誌上都沒有，
       // 編一個 `end` 會讓 `wallMs` 與 `tokensProven` 憑空出現；缺席就是「沒收尾」，view 與 `tokensProven` 的定義都這樣讀它。
       const turn = foldTurn(state.turn, event);
-      const opened = turn.last.kind === 'open' && !turn.last.logical && state.current !== null;
-      return opened ? resumeRow({ ...state, turn }, event) : startRow({ ...state, turn }, event);
+      const resumes = turn.last.kind === 'open' && !turn.last.logical && state.current !== null;
+      return resumes ? resumeRow({ ...state, turn }, event) : startRow({ ...state, turn }, event);
     }
     case 'turn/end':
     case 'turn/failed': {
@@ -588,7 +585,7 @@ export function applyTokenMeter(state: TokenMeterState, event: SessionEvent): To
       if (last.kind !== 'close') return state;
       const end =
         last.by === 'failed' ? 'failed' : endOf(data['reason'], state.turn.interruptRaised);
-      return closeRow(state, event, end, turn);
+      return { ...closeRow(state, event, end), turn };
     }
     case 'interrupt/raised':
       return turnIsOpen(state) && !state.turn.interruptRaised
