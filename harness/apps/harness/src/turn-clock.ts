@@ -10,6 +10,7 @@
  * @module
  */
 
+import { foldTurns, turnView } from '@nexus/core';
 import type { SessionEvent } from '@nexus/core';
 
 /** 到點之後再等多久還沒收尾就記一行（Q-B2 (a)）。 */
@@ -84,12 +85,16 @@ export function startTurnClock(
 /**
  * 這一輪（最近一顆 `turn/start` 之後）開了 `tool/call`、還沒有 `tool/result` 的工具名，依開的先後。給時鐘到點後收不了尾的那一行 warn
  * （#1624 的 Q-B2 (a)）：只看傳進來的那一份日誌；root 那一份裡，前景子代理裡面的工具算在它那顆 `task` 上。
+ *
+ * 輪的起點讀整份日誌的最後一輪（`scope: 'whole'`），**不在 `session/end-seed` 停**：時鐘只在一輪跑著時響，而跑著的輪一定在
+ * 最後一顆 `session/end-seed` 之後有自己的 `turn/start`（寫方在 `try` 之前 append，見 `goal-driver.ts`），往回走不會越過
+ * 那一顆。要越過它得是一份沒有 `turn/start` 的日誌，那是手搭的，寫方寫不出（#3366 查過〈沒有說明的差異〉第 6 條，不是 bug）。
  */
 export function unsettledToolNames(events: readonly SessionEvent[]): string[] {
+  const { start } = turnView(foldTurns(events), { scope: 'whole' });
   const open = new Map<string, string>();
-  for (let at = events.length - 1; at >= 0; at -= 1) {
+  for (let at = events.length - 1; at > start; at -= 1) {
     const event = events[at]!;
-    if (event.type === 'turn/start') break;
     if (event.type === 'tool/result') open.set(event.data.callId, '');
     else if (event.type === 'tool/call' && !open.has(event.data.callId)) {
       open.set(event.data.callId, event.data.name);

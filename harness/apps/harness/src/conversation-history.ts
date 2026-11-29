@@ -113,7 +113,10 @@ import {
   attachmentRefOfBlock,
   createProjectionFold,
   foldInbox,
+  foldTurn,
+  foldTurns,
   inheritedEventCount,
+  initialTurnFold,
   isLogicalTurnStart,
   isMaxTokensFinish,
   isMentionHintBlock,
@@ -122,7 +125,6 @@ import {
   mentionOfHintBlock,
   loggedMessageId,
   offloadedImagesOf,
-  openTurnStart,
   promptTokensOf,
   readingEvent,
   replayConversation,
@@ -130,7 +132,10 @@ import {
   TOOL_NOT_STARTED,
   TOOL_OUTCOME_UNKNOWN,
   tokenUsageUnit,
+  turnTransitions,
+  turnView,
   type ProjectionUnit,
+  type TurnFoldState,
   type ProjectionValue,
   summaryPointsToRecall,
 } from '@nexus/core';
@@ -278,11 +283,14 @@ function referencesAfter(
 }
 
 /**
- * 一頁可以從這裡開始：一輪的開頭，**而且不是 `resume`**——`resume` 那一輪接著上一輪停在核准點的那幾顆呼叫
+ * 一頁可以從哪些位置開始：一輪的開頭，**而且不是 `resume`**——`resume` 那一輪接著上一輪停在核准點的那幾顆呼叫
  * （同一個 `callId` 再記一次 `tool/call`），從它切的話同一張卡會一半在這頁、一半在前一頁，接起來畫面上長兩張。
+ * 就是輪的 fold 交出來「開了新的邏輯輪」的那些位置。
  */
-function isPageStart(event: SessionEvent): boolean {
-  return isLogicalTurnStart(event);
+function pageStarts(events: readonly SessionEvent[]): readonly boolean[] {
+  return turnTransitions(events).map(
+    (transition) => transition.kind === 'open' && transition.logical,
+  );
 }
 
 /**
@@ -892,6 +900,15 @@ function message(
 }
 
 /**
+ * 這一輪還開著、而且不是從 `session/end-seed` 之前帶過來的。帶過來的那一輪在 `session/end-seed` 那一顆就收掉了（舊檔沒有
+ * 補寫收尾），所以畫面上它不算開著。
+ */
+function isOpenInSegment(state: TurnFoldState): boolean {
+  const view = turnView(state, { scope: 'whole' });
+  return view.phase === 'open' && !view.carried;
+}
+
+/**
  * 這條 thread 現在還掛著中斷——同一個行程裡切回來。只有 pump 知道，見 `ThreadPump.pendings`。
  */
 export interface AwaitingInput {
@@ -916,7 +933,7 @@ export interface AwaitingInput {
  * **認的是名字不是 callId**（核准的酬載沒有 callId）：同一輪一顆同名的工具停在核准、另一顆由本體拋了問答中斷，
  * 後者會被畫成執行中。今天的產品路徑走不到——拋問答中斷的只有 `ask_user_question` 與 `exit_plan_mode`，兩顆都不問核准。
  *
- * @param events - 從一輪的開頭切下來的一段（見 {@link isPageStart}）。
+ * @param events - 從一輪的開頭切下來的一段（見 {@link pageStarts}）。
  * @param awaitingInput - 有給就是這一段的最後一輪停下來等人，**而且這條 thread 現在還掛著那幾顆中斷**。那幾張卡
  *   照上面分兩種畫，都不收掉。面板（核准的按鈕、提問）不從這裡來——中斷的酬載只在發出去的那一顆 frame 上，由 pump
  *   在下行接上時補送（`ThreadPump.subscribe`，[#728](https://github.com/DemianLi/nexus-agent/issues/728)）。行程重開過的話
@@ -934,7 +951,7 @@ export function historyFrames(
   const frames: Event[] = [];
   /** 被圖片額度省略的圖（#1270）：`seq` → 圖序號。一頁從輪首切，比這一頁新的 `image/offload` 由呼叫端用整份日誌算好交進來。 */
   const offloaded = offloadedImages ?? offloadedImagesOf(events);
-  let turnOpen = false;
+  let fold = initialTurnFold();
   let interrupted = false;
   /**
    * 上一輪停在中斷上收了尾（`turn/end`），還不知道下一步是續接還是另起一輪。**先不收**：續接的話是同一輪，
@@ -964,13 +981,14 @@ export function historyFrames(
 
   const close = (time: number, data: Record<string, unknown>) => {
     frames.push(lifecycle(time, data));
-    turnOpen = false;
     interrupted = false;
     suspended = false;
     unsettled.clear();
   };
 
   for (const [index, event] of events.entries()) {
+    const turnOpen = isOpenInSegment(fold);
+    fold = foldTurn(fold, event);
     if (isTodosReset(event)) todos = null;
     else if (event.type === 'todo/write') todos = { time: event.time, list: event.data.todos };
     switch (event.type) {
@@ -979,12 +997,11 @@ export function historyFrames(
           // 續接：同一輪接著跑。那幾張卡照舊開著，等這一輪的 `tool/call` 再記一次、`tool/result` 收掉。
           suspended = false;
           interrupted = false;
-          turnOpen = true;
           break;
         }
+        // 上一輪沒收尾又來一顆新的（或停在等人、人另起一輪）：沒有更準的資訊，照舊檔在 `session/end-seed` 的收法當正常完成收掉。
         if (turnOpen || suspended) close(event.time, { event: 'completed' });
         frames.push(lifecycle(event.time, { event: 'running' }));
-        turnOpen = true;
         if (event.data.kind === 'subagent-settled') {
           frames.push(
             customFrame(
@@ -1200,7 +1217,6 @@ export function historyFrames(
           // TODO(#2644): 收尾 frame 補上對應的旗標（跟寫入方一起）。
           close(event.time, { event: 'completed' });
         } else if (interrupted) {
-          turnOpen = false;
           suspended = true;
         } else {
           close(event.time, { event: 'completed' });
@@ -1265,7 +1281,7 @@ function weigh(
  * ## 只在輪邊界上推，而且**至少留一整輪**
  *
  * 位元組上限是軟的：輪邊界那條保證比它強（見 `@nexus/wire` 的 `ThreadHistoryResult.events`）。所以這裡
- * 走的是 `[messageCut, end)` 裡的 `isPageStart` 位置，從最後一段往回收，**最後那一段無條件收下**——
+ * 走的是 `[messageCut, end)` 裡的 {@link pageStarts} 位置，從最後一段往回收，**最後那一段無條件收下**——
  * 於是「一頁至少一整輪」不是另外寫的一條保底規則，是這個迴圈的形狀本身；`firstSeq` 因此嚴格遞減，
  * 客戶端拿著同一個 `beforeSeq` 永遠不會原地打轉。
  *
@@ -1295,17 +1311,18 @@ function weigh(
  */
 function fitBytes(
   window: readonly SessionEvent[],
+  starts: readonly boolean[],
   messageCut: number,
   end: number,
   toolTextMaxBytes: number,
   awaitingInput?: AwaitingInput,
 ): { readonly cut: number; readonly bytes: number } {
-  const starts: number[] = [];
+  const cuts: number[] = [];
   for (let at = messageCut; at < end; at += 1) {
-    if (at === messageCut || isPageStart(window[at]!)) starts.push(at);
+    if (at === messageCut || starts[at]) cuts.push(at);
   }
   // 窗口裡一個輪邊界都沒有（整段是個片段）：沒有推得動的地方。
-  if (starts.length === 0) {
+  if (cuts.length === 0) {
     return {
       cut: messageCut,
       bytes: weigh(window.slice(messageCut, end), toolTextMaxBytes, awaitingInput),
@@ -1314,12 +1331,12 @@ function fitBytes(
 
   // **最後那一整輪無條件收下**，而且是在迴圈外收的——「一頁至少一整輪」就住在這兩行裡，不是迴圈裡一個
   // 可以被拿掉的條件。往回延伸的那幾段才問上限。
-  const lastStart = starts[starts.length - 1]!;
+  const lastStart = cuts[cuts.length - 1]!;
   let cut = lastStart;
   let bytes = weigh(window.slice(lastStart, end), toolTextMaxBytes, awaitingInput);
-  for (let i = starts.length - 2; i >= 0; i -= 1) {
-    const from = starts[i]!;
-    const size = weigh(window.slice(from, starts[i + 1]!), toolTextMaxBytes);
+  for (let i = cuts.length - 2; i >= 0; i -= 1) {
+    const from = cuts[i]!;
+    const size = weigh(window.slice(from, cuts[i + 1]!), toolTextMaxBytes);
     if (bytes + size > HISTORY_PAGE_MAX_BYTES) break;
     bytes += size;
     cut = from;
@@ -1334,7 +1351,7 @@ function fitBytes(
  * `model/start` 已經寫了，回覆要等這次呼叫結束才落盤。新會話第一句的回覆串流中重新整理，整份日誌就只有這一輪，
  * 於是被誤報成「回覆沒有保存」，而且那句話在回覆落盤之後還留在畫面上（歷史是一次拿的）。
  *
- * 開著的那一輪由日誌自己認（{@link openTurnStart}），不另問 pump：畫面的 `lifecycle running` 也是從同一份日誌的
+ * 開著的那一輪由日誌自己認（輪的 fold），不另問 pump：畫面的 `lifecycle running` 也是從同一份日誌的
  * `turn/start` 折出來的，兩邊不會各說各話。真的舊格式照舊：開著的那一輪前面的每一輪都還在被檢查，只有尾巴不算——
  * 往前退到那一輪的**邏輯**開頭，續接核准的 `resume` 不另開一輪。
  *
@@ -1342,10 +1359,9 @@ function fitBytes(
  * @returns 沒有開著的輪就是原樣；有的話是那一輪開頭之前的那一段。
  */
 function settledEvents(events: readonly SessionEvent[]): readonly SessionEvent[] {
-  let from = openTurnStart(events);
-  if (from < 0) return events;
-  while (from > 0 && !isLogicalTurnStart(events[from]!)) from -= 1;
-  return events.slice(0, from);
+  const fold = foldTurns(events);
+  if (turnView(fold).phase !== 'open') return events;
+  return events.slice(0, Math.max(turnView(fold, { scope: 'whole' }).logicalStart, 0));
 }
 
 /**
@@ -1411,6 +1427,7 @@ export function historyPage(
   checkIndex('throughSeq', query.throughSeq, -1);
   const throughSeq = Math.min(query.throughSeq ?? events.length - 1, events.length - 1);
   const window = events.slice(0, throughSeq + 1);
+  const starts = pageStarts(window);
   const end = query.beforeSeq ?? window.length;
   if (end > window.length) {
     throw new HistoryQueryError(`beforeSeq ${end} 在 throughSeq ${throughSeq} 之後`);
@@ -1428,14 +1445,14 @@ export function historyPage(
     // 我們的較早頁是「自己從空的折、再接在前面」（`use-conversation.ts` 的 `prependEntries`），這是已登記偏離「歷史送線上 `Event`、不送
     // 日誌事件」的後果（`@nexus/wire` `protocol.ts` 的「偏離：送的是線上的 `Event`」段）：從半輪開始的頁折不出來，所以頁不能切在一輪中間。
     // 退到位元組上限 {@link HISTORY_PAGE_MAX_BYTES}（軟的，`fitBytes`，單獨一輪超標時 `onOversize` 叫一次）。
-    while (cut > 0 && !isPageStart(window[cut]!)) cut -= 1;
+    while (cut > 0 && !starts[cut]) cut -= 1;
     break;
   }
 
   // **`awaitingInput` 只作用在最後一頁**，而它會多出 `tool-suspended` 那幾顆 frame。秤重時要用真的那一份，
   // 否則最後一段會被低估，而低估的方向正好是「真的送出去的比上限大」。
   const tail = end === events.length ? awaitingInput : undefined;
-  const fitted = fitBytes(window, cut, end, toolTextMaxBytes, tail);
+  const fitted = fitBytes(window, starts, cut, end, toolTextMaxBytes, tail);
   cut = fitted.cut;
   // 用量表要「到這一頁結尾為止」最新的那一筆（見檔頭）：切點之前各自最新的那一顆補在最前面，`historyFrames` 只送
   // 最新的，這一頁自己有的就輪不到它。**切點不為它們讓位**（最多兩顆、各一兩百位元組），但撐破上限的判斷要算進去

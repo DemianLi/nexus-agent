@@ -16,6 +16,16 @@ const open = (id: string): ExtraEvent => ({
 
 const EXTRA_SHAPES: readonly TurnShape[] = [
   {
+    name: 'two-turns-then-seed',
+    note: '第二輪起頭之後 session/end-seed、再沒有 turn/start 就有呼叫：往回走只到第二輪的起頭',
+    events: [
+      { type: 'turn/start', kind: 'message' },
+      { type: 'turn/end' },
+      { type: 'turn/start', kind: 'message' },
+      { type: 'session/end-seed' },
+    ],
+  },
+  {
     name: 'seed-then-no-start',
     note: '輪收了、session/end-seed 之後沒有 turn/start 就有呼叫',
     events: [
@@ -49,6 +59,7 @@ const EXPECTED: Record<string, string[]> = {
   'no-turns': ['tail'],
   'fork-inherited-prefix': ['tail'],
   'seed-then-no-start': ['a1', 'tail'],
+  'two-turns-then-seed': ['tail'],
 };
 
 describe('時鐘到點的未落定工具：輪形狀夾具表', () => {
