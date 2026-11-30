@@ -979,7 +979,7 @@ class SandboxSpawner(unittest.TestCase):
         root = (native / 'Cargo.toml').read_text(encoding='utf-8')
         self.assertIn('[workspace]\nmembers = ["host"]\n', root)
         names = []
-        for table in re.finditer(r'(?ms)^\[(?:target\.[^\]]+\.)?dependencies\]\n(.*?)(?:^\[|\Z)', root):
+        for table in re.finditer(r'(?ms)^\[(?:target\.[^\]]+\.)?dependencies\]\n(.*?)(?=^\[|\Z)', root):
             names += re.findall(r'(?m)^([a-z0-9_-]+) =', table.group(1))
         self.assertEqual(sorted(names), ['landlock', 'libc'])
         host = (native / 'host' / 'Cargo.toml').read_text(encoding='utf-8')
