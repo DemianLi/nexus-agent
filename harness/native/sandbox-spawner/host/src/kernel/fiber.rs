@@ -1,8 +1,8 @@
 //! fiber 的狀態機。對外的語意寫在 [`super`] 的模組文件；這裡只寫實作上的不變量。
 //!
 //! - `target` 是現在該套的 epoch（`None` 是不該啟用），`loaded` 是插件實際 apply 時的 epoch。兩者不同，就要卸載或載入。
-//!   epoch 是 `[revision, 依賴實體的 uid…]`：設定改了（revision 加一）或依賴換手，epoch 就不同。
-//! - 失敗或自我停用之後 `target` 恆為 `None`，只有 `update` 清得掉。
+//!   epoch 是依賴實體的 uid：依賴換手，epoch 就不同。
+//! - 失敗或自我停用之後 `target` 恆為 `None`；這個 fiber 的設定不會再變，照設定列掛上的，要救只能由 [`Kernel::commit`] 換一個候選頂替它；不是照設定列掛上的不歸提交管，要換只能收掉再重掛。
 //! - 只有 [`Kernel::settle`] 呼叫 `step`。`step` 會呼叫插件；插件經 `Cx` 做的登記只把 fiber 排進 `dirty`，
 //!   emit 同步呼叫 listener，listener 也一樣，都不會重入 `step`。
 
@@ -12,7 +12,7 @@ use std::time::Instant;
 use super::deadline::{later, Effect, Step};
 use super::{
     Applied, Cx, FiberId, Health, Kernel, KernelError, KernelEvent, Plugin, PluginError, Range,
-    Spec, State,
+    Row, Spec, State,
 };
 use crate::json::Value;
 
@@ -61,8 +61,6 @@ pub(crate) struct Fiber {
     pub config: Value,
     /// 呼叫插件期間拿出來，回來再放回去。
     pub plugin: Option<Box<dyn Plugin>>,
-    /// `update` 建好、下一次 apply 才換上的插件。
-    pub next_plugin: Option<Box<dyn Plugin>>,
     pub state: State,
     /// `false` 是已經被要求收掉。
     pub alive: bool,
@@ -70,7 +68,9 @@ pub(crate) struct Fiber {
     pub drained: bool,
     pub error: Option<String>,
     pub disabled: Option<String>,
-    pub revision: u64,
+    pub key: Option<&'static str>,
+    pub group_rows: Option<Vec<Row>>,
+    pub candidate: Option<u64>,
     pub target: Option<Vec<u64>>,
     pub loaded: Option<Vec<u64>>,
     /// 這次 apply 用到的依賴實體：`(名稱, uid)`。
@@ -99,13 +99,14 @@ impl Fiber {
             spec,
             config,
             plugin,
-            next_plugin: None,
             state: State::Pending,
             alive: true,
             drained: false,
             error: None,
             disabled: None,
-            revision: 0,
+            key: None,
+            group_rows: None,
+            candidate: None,
             target: None,
             loaded: None,
             committed: Vec::new(),
@@ -192,8 +193,19 @@ impl Kernel {
         }
     }
 
+    fn lookup_uid(&self, id: FiberId, name: &str) -> Option<u64> {
+        if let (Some(c), Some(commit)) = (self.fiber(id).and_then(|f| f.candidate), &self.commit) {
+            if commit.id == c {
+                if let Some(uid) = commit.staged.get(name) {
+                    return Some(*uid);
+                }
+            }
+        }
+        self.store.uid_of(name)
+    }
+
     fn resolve(&self, id: FiberId, (name, range): &InjectDecl) -> Resolve {
-        let Some(uid) = self.store.uid_of(name) else {
+        let Some(uid) = self.lookup_uid(id, name) else {
             return Resolve::Missing;
         };
         let Some(imp) = self.store.get(uid) else {
@@ -215,7 +227,7 @@ impl Kernel {
         if !f.alive || f.error.is_some() || f.disabled.is_some() {
             return None;
         }
-        let mut epoch = vec![f.revision];
+        let mut epoch = Vec::new();
         let decls = f.inject.clone();
         let mut missing = false;
         for decl in &decls {
@@ -306,10 +318,7 @@ impl Kernel {
     fn start_load(&mut self, id: FiberId) {
         let Some(f) = self.fiber_mut(id) else { return };
         f.loaded = f.target.clone();
-        if let Some(next) = f.next_plugin.take() {
-            f.plugin = Some(next);
-        }
-        let uids: Vec<u64> = f.loaded.as_ref().map_or_else(Vec::new, |e| e[1..].to_vec());
+        let uids: Vec<u64> = f.loaded.clone().unwrap_or_default();
         f.committed = f
             .inject
             .iter()
@@ -339,8 +348,7 @@ impl Kernel {
             }
             Some(Ok(Applied::Disabled(reason))) => {
                 let name = self.fiber_name(id);
-                let superseded = self.superseded(id);
-                if let Some(f) = self.fiber_mut(id).filter(|_| !superseded) {
+                if let Some(f) = self.fiber_mut(id) {
                     f.disabled = Some(reason.clone());
                     f.target = None;
                 }
@@ -371,8 +379,7 @@ impl Kernel {
 
     fn fail(&mut self, id: FiberId, error: String) {
         let name = self.fiber_name(id);
-        let superseded = self.superseded(id);
-        if let Some(f) = self.fiber_mut(id).filter(|_| !superseded) {
+        if let Some(f) = self.fiber_mut(id) {
             f.error = Some(error.clone());
             f.target = None;
         }
@@ -382,11 +389,6 @@ impl Kernel {
             error,
         });
         self.start_unload(id);
-    }
-
-    /// apply 跑的期間來了 `update`：這次 apply 的結果不算數，卸載後用新設定重來；事件照發，但不記成失敗或自我停用。
-    fn superseded(&self, id: FiberId) -> bool {
-        self.fiber(id).is_some_and(|f| f.next_plugin.is_some())
     }
 
     fn start_unload(&mut self, id: FiberId) {
@@ -477,6 +479,9 @@ impl Kernel {
                     }
                 }
                 Entry::Provision(uid) => {
+                    if let Some(commit) = self.commit.as_mut() {
+                        commit.staged.retain(|_, staged| *staged != uid);
+                    }
                     if let Some(imp) = self.store.remove(uid) {
                         self.notify_name(imp.name);
                     }
@@ -535,10 +540,8 @@ impl Kernel {
         for (_, uid) in committed {
             if let Some(imp) = self.store.get_mut(uid) {
                 imp.dependents.retain(|d| *d != id);
-                if imp.dependents.is_empty() {
-                    let owner = imp.owner;
-                    self.dirty.push_back(owner);
-                }
+                let owner = imp.owner;
+                self.dirty.push_back(owner);
             }
         }
         self.dirty.push_back(id);
