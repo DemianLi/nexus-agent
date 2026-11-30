@@ -1,10 +1,3 @@
-/**
- * 一列之內的折疊順序（#3346）：{@link registerFolded} 把十二格折進一條 thread 的 registry 時，各格走的通道照什麼先後。
- *
- * 跨列的順序由橋接列在清單上的位置決定（別的測試各自釘）；這裡釘**一列之內**的：工具（帶選項）→ 閘門 → 結果觀察者 → pre-step →
- * 系統提示詞 → 投影 → 會話參與者 → 技能來源 → 命令 → 服務，最後才跑 thread 來源。量具是記下每個通道被叫的先後的假 registry。
- */
-
 import {
   systemPromptConfigSchema,
   SYSTEM_PROMPT_VARIABLE_NAMES,

@@ -1,11 +1,3 @@
-/**
- * 折疊的兩條路徑上，#3346 要釘住或重現的兩件事（量具是夾具函式插件 `fold-probe.fixture.ts`，真的 Loader、真的提供者）：
- *
- * 1. 走樹、授權表自己帶：一列提供 `goals` 服務、又登記讀它的 thread 來源，來源在同一次折疊裡讀得到那一列剛提供的服務
- *    （沒有樹的路徑只認出廠的授權表，所以這一條只能走樹）。
- * 2. 沒有樹時兩列登記同一個投影 key：重現 `mountDetached` 每一列各掛一次、不做「只交給一列」之後，第二列折進 thread 的註冊表時的結局。
- */
-
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -59,7 +51,7 @@ describe('折疊：十二格在兩條路徑上的結局', () => {
     expect(typeof (seen?.[0] as { serviceFor?: unknown } | undefined)?.serviceFor).toBe('function');
   }, 60000);
 
-  it('沒有樹：兩列登記同一個投影 key，組 thread 時撞上 thread 註冊表的重複拒絕', async () => {
+  it('沒有樹：兩列登記同一個投影 key，組 thread 時撞上 thread 註冊表的重複拒絕（#3385 要決定怎麼處理，那天這條會跟著改）', async () => {
     const shipped = shippedOf([
       { id: 'a', config: { projection: 'shared-key' } },
       { id: 'b', config: { projection: 'shared-key' } },

@@ -24,7 +24,7 @@ capabilities 的執行、版本路由與兩版並存不在這一刀，見文末�
 ## 這份規範管誰
 
 **只管 Cordis 樹上的函式插件。** 樹上有相容層與入口兩列、各接縫的登記處與宿主給值的內建列（`tools`、`projections`、`skill-sources`、`commands`、
-`approval-channel`、`session-lookup`、`fs`、`pre-step`；這八列的 id 與順序只在 `harness/apps/harness/src/builtin-rows.ts` 寫一份）、`include`（讀出貨清單的那一列）、
+`approval-channel`、`session-lookup`、`fs`、`pre-step`；id 與順序以 `harness/apps/harness/src/builtin-rows.ts` 的 `BUILTIN_ROW_IDS` 為準）、`include`（讀出貨清單的那一列）、
 `session-durability`（落盤確認，只在清單掛著落盤時才有，不在必掛名單上），加上逐顆遷出的函式插件。**哪些宿主列、哪幾顆已經遷出，以兩處為準，這一節不寫名單與數字**
 （每張遷出卡都會改，寫在這裡一定漏）：宿主列看 `harness/apps/harness/src/startup-audit.ts` 的 `REQUIRED_TREE_ENTRY_IDS` 與下面「接進清單」的樹表；
 遷出的插件看「接進清單」開頭的順序與 `harness/apps/harness/src/migrated-plugin-gate.test.ts` 的 `EXPECTED_MIGRATED`（gate 會對它量，漏一顆就紅）。
@@ -289,7 +289,7 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
   次版號升級：宣告 `^1.2.0` 的 `submit-record`、`echo`、`ask-user` 不呼叫它，照常（`harness/packages/nexus-tools/src/provider.test.ts` 的 `old-120` 消費者釘住）。
 - **工具接縫 2.5.0：逐條 thread 的工具來源**（`@nexus/tools`，#2533）。`ToolRegistry` 多一個**選配**方法 `threadSource(source, { services? })`：登記一個來源，宿主每組一條 thread 就在那一列
   折進 thread 的位置 await 它一次，交給它這條 thread 的 `ToolThread`：`register`、`gate`、`admit`、`section`（2.6.0 起）、`onDispose`、`logger`、`services.get` 與 `shared`。**消費者**宣告 `^2.5.0`（用 `section` 的宣告 `^2.6.0`），並在 `apply` 裡檢查
-  `threadSource` 存在。**折進去**：`RowContributions.threadSources` → 橋接列的 `apply` 在 `registerFolded` 同步折完其餘各格之後依序 await（所以來源讀得到同一列剛提供的服務，`plugin-fold-tree.test.ts` 釘住）（`harness/packages/nexus-tool-adapter/src/thread-source.ts`；授權表在宿主的 `harness/apps/harness/src/thread-service-grants.ts`）；
+  `threadSource` 存在。**折進去**：`RowContributions.threadSources` → `registerFolded` 同步折完其餘各格之後，交給 `runThreadSources` 依序 await（所以來源讀得到同一列剛提供的服務，`plugin-fold-tree.test.ts` 釘住）（`harness/packages/nexus-tool-adapter/src/thread-source.ts`；授權表在宿主的 `harness/apps/harness/src/thread-service-grants.ts`）；
   沒有樹的呼叫端走 `mountDetached` 取同一格，授權一律查出廠的表。樹上沒有來源的列，`apply` 只做 `registerFolded` 的同步各步、同步回傳。
   - **給誰用**：工具、閘門與隱藏規則要**每條 thread 各一份**、而且要在組 thread 當下讀宿主服務才定得出來的插件。消費者是 mcp（#2533 把它搬上樹），目前只有它用：憑證逐 thread 輪替（池鍵帶憑證指紋，#1989）、serve 用連線池而 CLI 每列自己連、
     放棄重連之後工具藏起來但呼叫得到說明（#2430），這些都要在那一條 thread 的組裝裡讀 `channel`、`mcp:pool`、`mcp:credentials`、`mcpSandbox`、`mcpGuard`。只需要行程級工具的插件照舊用 `register`。
@@ -318,7 +318,7 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
   - **提供者**：樹上一列內建列 **`pre-step`**（內建列從七列變八列；id 不能叫 `agent-loop`：`startup-audit.ts` 已經把 dsh 的 `agent-loop` 對到「組裝本身」），行程級登記處，只收 listener（名字、listener、登記者那一列的 id）、**不建 middleware**。重名當場拋，後登記的那一列掉在 `apply`；列卸載時登記自己撤。
   - **誰建 middleware、建訊息、記日誌**：都是宿主（`harness/apps/harness/src/pre-step-middleware.ts`）。`registerFolded` 為登記者是某一列的每一位 listener 建**一顆** `beforeAgent` middleware、名字就是登記時給的名字，經 `registry.middleware.use(mw)` 折進**這條 thread 自己的**註冊點（不帶 `prepend`／`last`，所以位置就是那一列在出貨清單上的位置，與遷移前 `useWithBackend` 的落點相同；一份實例走遍 root 與每個子代理，**listener 不能把逐 thread 的狀態放進閉包**）。建的時候不看 backend 在不在：沒有 `--workspace` 時組裝點墊 `StateBackend`，middleware 照建，輪數與 develop 一致。
   - **兩個容易靜靜壞掉的形狀**：宿主交給 listener 的是 `{ configurable: runtime.configurable, signal? }`——原樣交給 `fs.forCall(invocation)` 才認得出這次呼叫（交裸的 `configurable` 回 `unknown-caller`，基線會靜靜消失）；日誌經**這條 thread 的** `registry.sessions.forCall` 記一筆 `user/message`（`source: { kind: 'plugin', plugin: 名字 }`），**不走**行程級的 `session-lookup`（多條 thread 時它可能 `ambiguous`），記不進去原錯往外拋、這一輪失敗（#1665，照 dsh：注入的訊息進模型歷史，吞掉的話記憶體與日誌分岔）。
-  - **兩條路徑各自接**：樹上與沒有樹的路徑（`mountDetached` 掛一次就卸載，所以消費者必須在 `apply` 當下把服務抓進閉包）共用同一個 `RowContributions` 的 `preSteps` 格；內建列的 id 加在 `builtin-rows.ts` 一處（`PluginTree.#build` 與 `mountDetached` 的提供者表、`REQUIRED_TREE_ENTRY_IDS` 都由它來），`cordis-root.ts` 檔頭的列表是手寫的，要補。
+  - **兩條路徑各自接**：樹上與沒有樹的路徑（`mountDetached` 掛一次就卸載，所以消費者必須在 `apply` 當下把服務抓進閉包）共用同一個 `RowContributions` 的 `preSteps` 格；內建列的 id 加進 `builtin-rows.ts` 的 `BUILTIN_ROW_IDS`（`REQUIRED_TREE_ENTRY_IDS` 由它展開；`PluginTree.#build` 與 `mountDetached` 的提供者表少交一列編不過），`cordis-root.ts` 檔頭的列表是手寫的，要補。
   - **消費者**：`agent-instructions` 的 `inject` 是 `need(agentLoopToken, '^1.0.0')` 加 `need(fsToken, '^2.1.0')`，`apply` 裡把兩個服務抓進閉包，listener 每次呼叫 `fs.forCall(invocation)`；不是 `ok`、或 `backend()` 是 `undefined` 就不注入。**行為逐字不變**（Q4）：記號、渲染、四個候選、`maxBytes`、middleware 名字與位置、日誌 `source`、每次 invoke 一格、摘要後下一次 invoke 補回。#1533 之後改了兩件：候選檔讀整份（不再停在基座 `read` 預設的第 500 行），單檔超過 `maxSourceBytes`（預設 1 MiB）整份不讀；有 `signal` 時讀檔被停下就拋中止。宿主交的 `signal` 取自 pump 放在 `configurable` 的這一輪中止訊號（`turnCancelSignalOf`），呼叫端另給 `runtime.signal` 時兩顆任一舉起都算。
   - **紅燈**：`pre-step-middleware.test.ts`（宿主 middleware 本身）與 `agent-instructions-on-tree.test.ts`（B：列與快照；D：31 輪有沒有 `--workspace` 都一樣；E：兩條以上 serve thread 各有不同 AGENTS.md、root／同步子代理 worker 與 general-purpose／背景子代理、CLI／serve／無樹三個入口，每一格兩個方向都量）。舊外殼（`NexusPlugin`、`createAgentInstructionsMiddleware`）搬到 `agent-instructions.fixture.ts`，給還在相容層組裝的測試用。
   - **只剩一筆登記時也核對 `thread_id`**（見第八個接縫，#1482）：對不屬於那一筆的呼叫，注入拿到 `ambiguous`，不注入。

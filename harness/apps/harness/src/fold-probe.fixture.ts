@@ -1,10 +1,3 @@
-/**
- * 一顆**測試用的函式插件**（#3346）：依設定在同一列裡提供 `goals` 服務、讀它的 thread 來源、登記一個投影。
- *
- * 量具用：一列同時提供服務又用 `tools.threadSource` 讀它（thread 來源讀得到同一列剛提供的服務），與兩列登記同一個投影 key
- * （沒有樹的路徑上每一列各掛一次，第二列折進去時撞上 thread 註冊表的重複拒絕）。出貨清單上沒有這樣的插件，所以用夾具。
- */
-
 import type { Context } from '@nexus/cordis';
 import { goalsToken } from '@nexus/goal';
 import type { GoalServices } from '@nexus/goal';

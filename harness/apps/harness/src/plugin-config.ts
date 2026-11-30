@@ -930,10 +930,6 @@ function bridgeEntry(entry: ConfigEntry, module: FunctionPluginModule): PluginEn
 
 type FoldRegistry = Parameters<NexusPlugin<unknown>['apply']>[0];
 
-/**
- * 折疊的一步：宣告它消費哪幾格（`consumes`），與怎麼折。**`run` 只拿得到宣告過的那幾格**（`Pick`），所以不能偷讀沒宣告的；
- * 十二格裡沒有任何一步宣告的，{@link EVERY_CONTRIBUTION_CONSUMED} 在編譯期報錯。
- */
 interface FoldStep<K extends ContributionKey, Result = void> {
   readonly consumes: readonly K[];
   readonly run: (
@@ -951,13 +947,7 @@ function foldStep<const K extends ContributionKey, Result = void>(
 }
 
 /**
- * 同步折進這條 thread 的 registry 的步驟，**照這個順序**（一列之內的先後；跨列的先後由橋接列在清單上的位置決定，
- * 見 `docs/plugin-contract.md` 〈接進清單〉的「折進 thread 的順序」那一條）。
- *
- * - 登記進相容層 registry 的工具是 `StructuredTool` 類別；契約上的 `StructuredToolInterface` 在執行期就是它（`tool()` 的
- *   回傳）。
- * - 投影單元走 `registry.projections.register`：這一層每個 key 只收一份、重複拒絕照舊（`NamedEntries`）。共用的 key 由
- *   `plugin-tree.ts` 只交給其中一列，所以這裡不會撞自己。
+ * 登記進相容層 registry 的工具是 `StructuredTool` 類別；契約上的 `StructuredToolInterface` 在執行期就是它（`tool()` 的回傳）。
  */
 const FOLD_STEPS = [
   // 工具連同它登記時帶的選項（`rootOnly`、`outputSchema`，#1458 Q3）一起折：宿主不認得選項的語意，原樣轉交註冊點，由它
@@ -1045,11 +1035,6 @@ const FOLD_STEPS = [
   }),
 ] as const;
 
-/**
- * 同步各步折完之後才跑的一步：逐條 thread 的工具來源（#2533）要 await，由 {@link runThreadSources} 依序叫。**沒有來源就同步回傳
- * `undefined`**，所以沒有 thread 來源的列，橋接列的 `apply` 照舊是同步的。後面這一步讀得到前面各步剛折進來的東西
- * （例如同一列剛提供的服務）。
- */
 const THREAD_SOURCES_STEP = foldStep(
   ['threadSources'],
   (registry, { threadSources }, owner): Promise<void> | undefined => {
@@ -1060,10 +1045,6 @@ const THREAD_SOURCES_STEP = foldStep(
 
 type ConsumedKeys<Step> = Step extends { readonly consumes: readonly (infer K)[] } ? K : never;
 
-/**
- * **編譯期的檢查**：{@link RowContributions} 的每一格都有一步宣告消費它。加一格而沒有任何一步消費它，這裡的型別變成
- * `{ missing: '<那一格>' }`，`true` 賦不進去，編譯就紅。
- */
 const EVERY_CONTRIBUTION_CONSUMED: [
   Exclude<
     ContributionKey,
@@ -1078,10 +1059,6 @@ const EVERY_CONTRIBUTION_CONSUMED: [
       >;
     } = true;
 
-/**
- * 把樹上登記的東西折進這條 thread 的 registry：先同步折完 {@link FOLD_STEPS}，再回 thread 來源那一步的結果。
- * 兩個橋接（`bindToTree`、`bindDetached`）都走這支，折進去的規則只有這一份。
- */
 export function registerFolded(
   registry: FoldRegistry,
   contributions: RowContributions,
@@ -1092,7 +1069,6 @@ export function registerFolded(
   return THREAD_SOURCES_STEP.run(registry, contributions, owner);
 }
 
-/** 樹上這一列起來了：把樹給它的判定（十二格）折進它登記的東西。 */
 function bindToTree(entry: PluginEntry, id: string, contributions: RowContributions): PluginEntry {
   const bridge = entry.plugin as BridgePlugin;
   const plugin: BridgePlugin = {

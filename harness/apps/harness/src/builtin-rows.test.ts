@@ -1,7 +1,3 @@
-/**
- * 內建列的清單（#3346）：8 列的 id 與順序只在 `builtin-rows.ts` 寫一份，必掛名單與樹都由它來。
- */
-
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { BUILTIN_ROW_IDS } from './builtin-rows.js';

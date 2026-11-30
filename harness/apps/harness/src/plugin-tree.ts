@@ -271,7 +271,7 @@ export interface TreeInput {
   readonly durable?: boolean;
 }
 
-/** 一列在樹上的結果。`active` 是{@link RowContributions}（十二格的形狀只在 `plugin-contributions.ts` 宣告一次）加上 `kind`。 */
+/** 一列在樹上的結果。 */
 export type RowVerdict =
   | ({ readonly kind: 'active' } & RowContributions)
   | { readonly kind: 'off' }
@@ -1124,13 +1124,13 @@ export interface DetachedMount {
  * `docs/tool-catalog.md`）。走的是跟產品同一條路（真的 Loader、真的內建列的提供者、真的 `ctx.effect`），差別只在樹是用完即丟的。
  * **產品路徑不走這裡**：`cli.ts`／`serve-run.ts` 把 {@link PluginTree} 交給 `loadDefaultPlugins`，貢獻從那棵長壽的樹來。
  *
- * 內建列的清單同樹上一份（`builtin-rows.ts` 的 {@link BUILTIN_ROW_IDS}）。**只有樹有 `include` 與 `session-durability` 兩列**：
+ * **只有樹有 `include` 與 `session-durability` 兩列**：
  * `session-durability` 是落盤確認，要樹跨過一次次組裝、有個落盤的 store 可以對；這裡的掛載用完即丟、沒有落盤，所以沒有那一列，
  * 要它的列（feedback 的評分）在這條路上存不住（`feedback-on-tree.test.ts` 釘住）。
  *
  * 卸載之後拿出去的工具物件照樣能用——它們是閉包了設定值的純函式（決議 §3-2 第 6 條）。
  *
- * **跟樹上的分配有幾處不同**（兩份分配程式各自的結局照舊）：沒有「只交給一列」的投影、列沒起來就拋、`threadSources` 的服務授權一律是出廠那一份。
+ * **跟樹上的分配有幾處不同**：沒有「只交給一列」的投影、列沒起來就拋、`threadSources` 的服務授權一律是出廠那一份。
  *
  * @throws {Error} 那一列沒有起來，訊息同樹上的判定。
  */
