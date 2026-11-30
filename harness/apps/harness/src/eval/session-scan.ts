@@ -93,10 +93,12 @@ import {
   SESSION_LOG_FORMAT_VERSION,
   SessionCorruptionError,
   SessionNotFoundError,
+  tallySummaryEntries,
   turnStartSource,
 } from '@nexus/core';
 import type {
   LegacyTurnFeedbackItem,
+  SummaryEntryTally,
   MessageFeedbackItem,
   RepeatReminderSettings,
   SessionEvent,
@@ -197,6 +199,7 @@ export interface SessionScan {
    * 指到的那一份的這一格（{@link formatScanReport}）。
    */
   readonly subagents: readonly SubagentLink[] | null;
+  readonly summaryEntries: SummaryEntryTally;
   /** 認不得而略過的事件顆數。 */
   readonly unknownEvents: number;
   /** {@link unknownEvents} 之中標了 `ignorable` 的顆數（#507）：寫方自己說略過它不影響重建。 */
@@ -367,6 +370,7 @@ export function scanSessionLog(
       version >= SUBAGENT_CATALOG_SINCE
         ? subagentLinks(known, inheritedEventCount(log.events))
         : null,
+    summaryEntries: tallySummaryEntries(log.events),
     unknownEvents: log.events.length - known.length,
     unknownIgnorableEvents: log.events.filter(
       (event) => !isKnownSessionEventType(event.type) && event.ignorable === true,
@@ -482,6 +486,11 @@ export async function readSessionLogs(roots: readonly string[]): Promise<{
   return { logs, unreadable };
 }
 
+function formatPointerOnlyEntries(tally: SummaryEntryTally): string {
+  if (tally.entries === 0) return '—';
+  return `${tally.pointerOnly}／${tally.entries} 筆（${Math.round((tally.pointerOnly / tally.entries) * 100)}%）`;
+}
+
 /** 報表上一個錯誤分佈的寫法。 */
 function formatErrors(errors: Readonly<Record<string, number>>): string {
   const entries = Object.entries(errors).sort(([a], [b]) => a.localeCompare(b));
@@ -569,6 +578,7 @@ export function formatScanReport(
       `  步數 ${scan.steps ?? '—'} ｜工具呼叫 ${scan.toolCalls ?? '—'} ｜最長重複 ${run}`,
       `  工具錯誤 ${scan.errors === null ? '—' : formatErrors(scan.errors)}`,
       `  中止 ${scan.aborted ?? '—'} 輪 ｜點踩 ${scan.negativeTurns ?? '—'} 輪 ｜回饋 ${scan.feedbackRecords ?? '—'} 則`,
+      `  新條目只剩指標 ${formatPointerOnlyEntries(scan.summaryEntries)}`,
       `  ${formatSessionHeaderMetadata(scan.headerMetadata ?? {})}`,
     );
     if (scan.parentSession !== undefined && scan.subagent === true) {
