@@ -75,6 +75,7 @@ import {
 import type { JournalActor, JournalBody, JournalRecord } from './plugin-journal.js';
 import { pluginSnapshotPath } from './plugin-snapshot.js';
 import { classOfRow } from './plugin-row-classes.js';
+import { ROW_RULES } from './plugin-row-rules.js';
 import { trialMount } from './plugin-trial.js';
 import type { TrialFailure } from './plugin-trial.js';
 
@@ -171,11 +172,9 @@ export function hostActor(
   };
 }
 
-/** 關掉會讓有 `--workspace` 的 serve 之後每條新 thread 都建不起來的列（`assembly-root.ts:803-818`）。 */
-const WORKSPACE_REQUIRED_ROWS: ReadonlySet<string> = new Set([
-  'sandbox-policy',
-  'permission-presets',
-]);
+function isWorkspaceRequiredRow(id: string): boolean {
+  return ROW_RULES.some((rule) => rule.id === id && rule.workspaceRequired !== undefined);
+}
 
 /** 試掛期間紀錄被追加時，最多重試幾次。 */
 const TRIAL_RETRY_LIMIT = 5;
@@ -503,7 +502,7 @@ export async function changePlugin(
               '紀錄照寫，但清單上的效果不變。',
           );
         }
-        if (body.op === 'disable' && WORKSPACE_REQUIRED_ROWS.has(change.id)) {
+        if (body.op === 'disable' && isWorkspaceRequiredRow(change.id)) {
           warnings.push(
             `停用 ${change.id}：serve 帶 --workspace 時，之後每條新 thread 都會建不起來` +
               '（assembly-root.ts:803-818）。照寫了；要救回來就啟用它。',

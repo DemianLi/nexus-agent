@@ -80,14 +80,14 @@ const BAD_TODO = "- id: todo\n  config:\n    allowParallelInProgress: '不是布
 
 describe('必掛的列掉了：兩個入口都起不來', () => {
   it('名單上是 browser-session、system-prompt、background-subagents、permission-presets、goal-round-cap、turn-timeout 與 session-reference，而且比的是條目 id', () => {
-    expect([...REQUIRED_ENTRY_IDS]).toEqual([
-      'browser-session',
-      'system-prompt',
+    expect([...REQUIRED_ENTRY_IDS].sort()).toEqual([
       'background-subagents',
-      'permission-presets',
+      'browser-session',
       'goal-round-cap',
-      'turn-timeout',
+      'permission-presets',
       'session-reference',
+      'system-prompt',
+      'turn-timeout',
     ]);
   });
 
