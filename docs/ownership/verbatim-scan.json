@@ -485,7 +485,7 @@
     {
       "file": "harness/packages/nexus-core/src/read-continuation.ts",
       "line": 23,
-      "sources": ["dsh", "deepagents"],
+      "sources": ["deepagents", "dsh"],
       "text": "* **措辭照抄，offset 的值不照抄。** dsh 的 `offset` 從 1 起算，deepagents 從 0 起算，所以下一頁的"
     },
     {
