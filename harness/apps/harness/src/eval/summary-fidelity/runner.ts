@@ -27,7 +27,9 @@ import {
   createSummarizer,
   DEFAULT_SUMMARIZATION,
   noteSentRequest,
+  parseSummaryHead,
   SessionLog,
+  summaryBodyOf,
   TokenAnchorBook,
   toLoggedMessage,
 } from '@nexus/core';
@@ -118,6 +120,8 @@ export interface FidelityVariantResult {
     readonly summarizeMs: number;
     readonly summaryChars: number;
     readonly retainedMessages: number;
+    /** 這一段新加的條目是不是只剩指標；摘要沒有索引時是 `undefined`。 */
+    readonly newEntryPointerOnly: boolean | undefined;
   }[];
   readonly questions: readonly FidelityQuestionResult[];
   /** 沒洩漏的題目的平均分；全洩漏時是 `undefined`。 */
@@ -308,6 +312,7 @@ export async function runFidelityVariant(
       summarizeMs,
       summaryChars: textOf(summary).length,
       retainedMessages: seen.length - 1,
+      newEntryPointerOnly: parseSummaryHead(summaryBodyOf(summary)).lastEntryPointerOnly,
     });
     const canned = new AIMessage(CANNED_REPLY);
     state.push(canned);

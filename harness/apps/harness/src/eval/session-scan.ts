@@ -93,10 +93,12 @@ import {
   SESSION_LOG_FORMAT_VERSION,
   SessionCorruptionError,
   SessionNotFoundError,
+  tallySummaryEntries,
   turnStartSource,
 } from '@nexus/core';
 import type {
   LegacyTurnFeedbackItem,
+  SummaryEntryTally,
   MessageFeedbackItem,
   RepeatReminderSettings,
   SessionEvent,
@@ -197,6 +199,11 @@ export interface SessionScan {
    * 指到的那一份的這一格（{@link formatScanReport}）。
    */
   readonly subagents: readonly SubagentLink[] | null;
+  /**
+   * 每顆 `compaction/summary` 新加的那一筆條目，有幾筆只剩指標（#3396）。只數每顆的最後一筆，不重複算抄過來的舊條目；
+   * 同一個生命週期內序號相同的兩顆只算後面那顆。`entries` 是 0 ＝ 沒有帶索引的摘要。
+   */
+  readonly summaryEntries: SummaryEntryTally;
   /** 認不得而略過的事件顆數。 */
   readonly unknownEvents: number;
   /** {@link unknownEvents} 之中標了 `ignorable` 的顆數（#507）：寫方自己說略過它不影響重建。 */
@@ -367,6 +374,7 @@ export function scanSessionLog(
       version >= SUBAGENT_CATALOG_SINCE
         ? subagentLinks(known, inheritedEventCount(log.events))
         : null,
+    summaryEntries: tallySummaryEntries(log.events),
     unknownEvents: log.events.length - known.length,
     unknownIgnorableEvents: log.events.filter(
       (event) => !isKnownSessionEventType(event.type) && event.ignorable === true,
@@ -482,6 +490,12 @@ export async function readSessionLogs(roots: readonly string[]): Promise<{
   return { logs, unreadable };
 }
 
+/** 報表上新條目只剩指標的寫法；沒有帶索引的摘要印「—」。 */
+function formatPointerOnlyEntries(tally: SummaryEntryTally): string {
+  if (tally.entries === 0) return '—';
+  return `${tally.pointerOnly}／${tally.entries} 筆（${Math.round((tally.pointerOnly / tally.entries) * 100)}%）`;
+}
+
 /** 報表上一個錯誤分佈的寫法。 */
 function formatErrors(errors: Readonly<Record<string, number>>): string {
   const entries = Object.entries(errors).sort(([a], [b]) => a.localeCompare(b));
@@ -569,6 +583,7 @@ export function formatScanReport(
       `  步數 ${scan.steps ?? '—'} ｜工具呼叫 ${scan.toolCalls ?? '—'} ｜最長重複 ${run}`,
       `  工具錯誤 ${scan.errors === null ? '—' : formatErrors(scan.errors)}`,
       `  中止 ${scan.aborted ?? '—'} 輪 ｜點踩 ${scan.negativeTurns ?? '—'} 輪 ｜回饋 ${scan.feedbackRecords ?? '—'} 則`,
+      `  新條目只剩指標 ${formatPointerOnlyEntries(scan.summaryEntries)}`,
       `  ${formatSessionHeaderMetadata(scan.headerMetadata ?? {})}`,
     );
     if (scan.parentSession !== undefined && scan.subagent === true) {

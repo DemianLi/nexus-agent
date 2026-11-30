@@ -26,6 +26,7 @@ describe('parseSummaryHead', () => {
     expect(parseSummaryHead(text)).toEqual({
       indexText: '[#1 messages 0-5] 標題一\n- 發生了一件事\n[#2 messages 6-9]',
       entries: 2,
+      lastEntryPointerOnly: true,
       state: '現況',
     });
   });
@@ -56,6 +57,7 @@ describe('composeSummaryHead', () => {
     expect(head).toEqual({
       indexText: '[#1 messages 0-5] 標題一\n- 發生了一件事',
       entries: 1,
+      lastEntryPointerOnly: false,
       state: '現況',
     });
   });
@@ -170,9 +172,45 @@ describe('parseEntryDraft', () => {
     ).toBeUndefined();
   });
 
-  it('帶角括號標籤不成立', () => {
-    expect(parseEntryDraft('標題\n- 有 <state> 標籤', 0)).toBeUndefined();
+  it('帶會破壞頭一則切分的標籤不成立', () => {
+    for (const tag of ['<index>', '</index>', '<state>', '</state>', '<summary>', '</summary>']) {
+      expect(parseEntryDraft(`標題\n- 有 ${tag} 標籤`, 0), tag).toBeUndefined();
+    }
     expect(parseEntryDraft('<index>標題</index>', 0)).toBeUndefined();
+  });
+
+  it('錨點裡的泛型與元素名照收', () => {
+    expect(parseEntryDraft('標題\n- 一行\nAnchors: List<String>; <nexus-chat>; a<b>c', 0)).toEqual({
+      title: '標題',
+      lines: ['一行'],
+      anchors: 'List<String>; <nexus-chat>; a<b>c',
+    });
+  });
+
+  it('收下含泛型的條目，組進頭一則後仍拆得回原樣', () => {
+    const draft = parseEntryDraft('標題\n- 一行\nAnchors: List<String>; <nexus-chat>', 0)!;
+    const body = composeSummaryHead('', { index: 1, range: [0, 6], draft }, '現況');
+    expect(parseSummaryHead(body)).toEqual({
+      indexText: '[#1 messages 0-5] 標題\n- 一行\nAnchors: List<String>; <nexus-chat>',
+      entries: 1,
+      lastEntryPointerOnly: false,
+      state: '現況',
+    });
+  });
+
+  it.each(['Supersedes: none', 'Supersedes: N/A', 'Supersedes:'])(
+    '%s：丟掉那一行，其餘照留',
+    (row) => {
+      expect(parseEntryDraft(`標題\n- 一行\nAnchors: E1\n${row}`, 1)).toEqual({
+        title: '標題',
+        lines: ['一行'],
+        anchors: 'E1',
+      });
+    },
+  );
+
+  it('Supersedes 不是 #數字 的那一行仍算那一行：出現第二行照舊不成立', () => {
+    expect(parseEntryDraft('標題\nSupersedes: none\nSupersedes: #1 x', 1)).toBeUndefined();
   });
 
   it('認不得的行不成立', () => {

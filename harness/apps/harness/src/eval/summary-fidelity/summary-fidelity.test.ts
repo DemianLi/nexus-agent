@@ -257,6 +257,48 @@ describe('交接保真度評估（#2774）', () => {
   });
 });
 
+describe('新條目只剩指標的比例（#3396）', () => {
+  const double = FIDELITY_VARIANTS.find((variant) => variant.id === 'double')!;
+
+  /** 條目那次回讀不成條目的字，現況那次照 KEEPS_EVERYTHING。 */
+  const BAD_ENTRY = {
+    profile: {},
+    invoke: async (input: readonly BaseMessage[]) =>
+      isEntryCall(input) ? { text: '' } : KEEPS_EVERYTHING.invoke(input),
+  };
+
+  /** 第一段條目讀得成、第二段讀不成。 */
+  const failsSecondEntry = () => {
+    let entryCalls = 0;
+    return {
+      profile: {},
+      invoke: async (input: readonly BaseMessage[]) => {
+        if (!isEntryCall(input)) return KEEPS_EVERYTHING.invoke(input);
+        entryCalls += 1;
+        return { text: entryCalls === 1 ? ENTRY_TEXT : '' };
+      },
+    };
+  };
+
+  it('每段記這一段新加的條目是不是只剩指標', async () => {
+    const good = await runFidelityVariant(double, models(KEEPS_EVERYTHING));
+    expect(good.summaries.map((summary) => summary.newEntryPointerOnly)).toEqual([false, false]);
+
+    const bad = await runFidelityVariant(double, models(BAD_ENTRY));
+    expect(bad.summaries.map((summary) => summary.newEntryPointerOnly)).toEqual([true, true]);
+
+    const mixed = await runFidelityVariant(double, models(failsSecondEntry()));
+    expect(mixed.summaries.map((summary) => summary.newEntryPointerOnly)).toEqual([false, true]);
+  });
+
+  it('報表每個變體印比例', async () => {
+    const mixed = await runFidelityVariant(double, models(failsSecondEntry()));
+    const report = formatFidelityReport([[mixed]]);
+    expect(report).toContain('新條目只剩指標');
+    expect(report).toContain('1／2（50%）');
+  });
+});
+
 describe('帶讀回工具答題（#2777）', () => {
   const single = FIDELITY_VARIANTS.find((variant) => variant.id === 'single')!;
   const double = FIDELITY_VARIANTS.find((variant) => variant.id === 'double')!;

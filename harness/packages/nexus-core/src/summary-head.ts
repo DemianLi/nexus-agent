@@ -90,6 +90,8 @@ export interface SummaryHead {
   readonly indexText: string;
   /** 索引裡有幾筆條目。 */
   readonly entries: number;
+  /** 最後一筆條目是不是只剩指標（沒有標題）；索引裡沒有條目時沒有這一格。 */
+  readonly lastEntryPointerOnly?: boolean;
   /** 現況；這個形狀出現以前的摘要是整份本文。 */
   readonly state: string;
 }
@@ -98,6 +100,7 @@ const INDEX_OPEN = '<index>\n';
 const INDEX_TO_STATE = '\n</index>\n<state>\n';
 const STATE_CLOSE = '\n</state>';
 const POINTER = /^\[#(\d+) messages (\d+)-(\d+)\]/;
+const POINTER_ONLY = /^\[#\d+ messages \d+-\d+\]$/;
 
 /**
  * @param text - 摘要本文（不含前言與 `<summary>` 包法）。
@@ -108,9 +111,12 @@ export function parseSummaryHead(text: string): SummaryHead {
   if (!text.startsWith(INDEX_OPEN) || split < 0 || !text.endsWith(STATE_CLOSE))
     return { indexText: '', entries: 0, state: text };
   const indexText = text.slice(INDEX_OPEN.length, split);
+  const pointers = indexText.split('\n').filter((line) => POINTER.test(line));
+  const last = pointers.at(-1);
   return {
     indexText,
-    entries: indexText.split('\n').filter((line) => POINTER.test(line)).length,
+    entries: pointers.length,
+    ...(last === undefined ? {} : { lastEntryPointerOnly: POINTER_ONLY.test(last) }),
     state: text.slice(split + INDEX_TO_STATE.length, text.length - STATE_CLOSE.length),
   };
 }
@@ -151,14 +157,15 @@ export function renderSummaryEntry(entry: SummaryEntry): string {
   ].join('\n');
 }
 
-const hasTag = (text: string): boolean => /<\/?[a-zA-Z][^>]*>/.test(text);
+const hasStructuralTag = (text: string): boolean =>
+  /<\/?\s*(?:index|state|summary)\s*>/i.test(text);
 
 /**
- * 把模型對 {@link SUMMARY_ENTRY_INSTRUCTION} 的回覆讀成條目。認不得的行、超過上限、帶角括號標籤都算不成立，
+ * 把模型對 {@link SUMMARY_ENTRY_INSTRUCTION} 的回覆讀成條目。認不得的行、超過上限、帶會破壞頭一則切分的標籤（`<index>`、`<state>`、`<summary>` 與它們的結束標籤）都算不成立，
  * **不截斷**：截斷的錨點是錯的錨點。「- 」行要在 `Anchors`／`Supersedes` 之前，這兩種行各至多一行。
  *
  * @param text - 模型的回覆。
- * @param earlierEntries - 已經有幾筆條目；`Supersedes` 指到的序號超出範圍時丟掉那一行，其餘照留。
+ * @param earlierEntries - 已經有幾筆條目；`Supersedes` 後面不是 `#數字`、或序號超出範圍時丟掉那一行，其餘照留。
  * @returns 條目內文；不成立回 `undefined`。
  */
 export function parseEntryDraft(
@@ -170,7 +177,7 @@ export function parseEntryDraft(
     .map((row) => row.trim())
     .filter((row) => row !== '');
   const first = rows[0];
-  if (first === undefined || hasTag(text)) return undefined;
+  if (first === undefined || hasStructuralTag(text)) return undefined;
   const title = first
     .replace(/^#+\s*/, '')
     .replace(/^Title:\s*/i, '')
@@ -180,23 +187,26 @@ export function parseEntryDraft(
   const lines: string[] = [];
   let anchors: string | undefined;
   let supersedes: SummaryEntryDraft['supersedes'];
+  let supersededSeen = false;
   for (const row of rows.slice(1)) {
     const anchor = /^Anchors:\s*(.*)$/i.exec(row);
-    const replaced = /^Supersedes:\s*#(\d+)\s*(.*)$/i.exec(row);
+    const replaced = /^Supersedes:\s*(.*)$/i.exec(row);
     if (anchor !== null) {
       if (anchors !== undefined || anchor[1]!.length > SUMMARY_ENTRY_LIMITS.anchors)
         return undefined;
       if (anchor[1] !== '') anchors = anchor[1]!;
     } else if (replaced !== null) {
-      if (supersedes !== undefined || replaced[2]!.length > SUMMARY_ENTRY_LIMITS.supersedes)
+      if (supersededSeen || replaced[1]!.length > SUMMARY_ENTRY_LIMITS.supersedes)
         return undefined;
-      const index = Number(replaced[1]);
-      if (index >= 1 && index <= earlierEntries) supersedes = { index, note: replaced[2]! };
+      supersededSeen = true;
+      const target = /^#(\d+)\s*(.*)$/.exec(replaced[1]!);
+      const index = target === null ? 0 : Number(target[1]);
+      if (index >= 1 && index <= earlierEntries) supersedes = { index, note: target![2]! };
     } else if (row.startsWith('- ')) {
       const line = row.slice(2).trim();
       if (
         anchors !== undefined ||
-        supersedes !== undefined ||
+        supersededSeen ||
         line.length > SUMMARY_ENTRY_LIMITS.line ||
         lines.length >= SUMMARY_ENTRY_LIMITS.lines
       )

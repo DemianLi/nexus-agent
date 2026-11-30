@@ -21,6 +21,8 @@ import {
   REPEAT_REMINDER_MARKER,
   SESSION_LOG_FORMAT_VERSION,
   sessionDirectoryName,
+  composeSummaryHead,
+  toLoggedMessage,
 } from '@nexus/core';
 import type { PluginEntry, RepeatReminderSettings, SessionEvent } from '@nexus/core';
 import { createEchoPlugin, ECHO_TOOL_NAME } from '../echo.fixture.js';
@@ -904,5 +906,58 @@ describe('跟真的組裝對得上', () => {
     expect(calls).toHaveLength(2);
     expect(new Set(calls.map((event) => event.data.callId)).size).toBe(1);
     expect(scans[0]).toMatchObject({ toolCalls: 1, longestRun: { count: 1 }, errors: {} });
+  });
+});
+
+describe('新條目只剩指標（#3396）', () => {
+  /** 帶索引的摘要事件：`kinds` 每一筆是 `true`（有內文）或 `false`（只剩指標）。 */
+  function summary(kinds: readonly boolean[]): Entry {
+    let index = '';
+    let body = '';
+    kinds.forEach((drafted, at) => {
+      body = composeSummaryHead(
+        index,
+        {
+          index: at + 1,
+          range: [at, at + 1],
+          ...(drafted ? { draft: { title: '標題', lines: ['一行'] } } : {}),
+        },
+        '現況',
+      );
+      index = body.slice('<index>\n'.length, body.indexOf('\n</index>'));
+    });
+    return [
+      'compaction/summary',
+      {
+        cutoffIndex: 1,
+        messagesBefore: 1,
+        filePath: null,
+        summary: toLoggedMessage(
+          new HumanMessage({
+            content: `Here is a summary of the conversation to date:\n\n${body}`,
+            additional_kwargs: { lc_source: 'summarization' },
+          }),
+        ),
+      },
+    ];
+  }
+
+  it('只數每顆最後一筆；同序號重摘只算後面那顆', () => {
+    const result = scan([
+      summary([false]),
+      summary([false, true]),
+      summary([false, true, false]),
+      summary([false, true, true]),
+    ]);
+    expect(result.summaryEntries).toEqual({ entries: 3, pointerOnly: 1 });
+    expect(formatScanReport([result], [], { threshold: 5 })).toContain(
+      '  新條目只剩指標 1／3 筆（33%）',
+    );
+  });
+
+  it('沒有帶索引的摘要印「—」', () => {
+    const result = scan([turn('message')]);
+    expect(result.summaryEntries).toEqual({ entries: 0, pointerOnly: 0 });
+    expect(formatScanReport([result], [], { threshold: 5 })).toContain('  新條目只剩指標 —');
   });
 });
