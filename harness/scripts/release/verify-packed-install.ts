@@ -18,8 +18,10 @@
  * 6. 起一次 `lib/serve.js --port 0`：印出網址、啟動日誌講的 grep 用的 ripgrep 在**安裝樹裡**（不是宿主 `PATH` 上的）、
  *    首頁 200 且是網頁 index、Linux 上第二台 serve 被 home 鎖拒絕、安裝樹裡沒有 pnpm／tsx 行程、`SIGTERM` 後 exit 0；
  * 7. **給了 `--supervisor` 才跑**（[#2657](https://github.com/DemianLi/nexus-agent/issues/2657)）：同一個 `lib/serve.js` 以 `per-thread` 起，
- *    監督行程用 `--supervisor` 指的那一支（旁邊要有 `nexus-host`，產物不帶這兩支）。跟步驟 6 同一套檢查（第二台 serve 被 home 鎖拒絕那一條不查），另外要等到監督行程底下有
- *    安裝樹裡的 `lib/front-process.js` 與 `lib/conversation-process.js` 各自跑著（監督行程預熱的那一條，不必開 thread）。
+ *    監督行程用 `--supervisor` 指的那一支（旁邊要有 `nexus-host` 與 `nexus-composition`，產物不帶這幾支）。process-model 那一列開 `composition`
+ *    （#3419）：旁邊沒有 `nexus-composition` 就報；跟步驟 6 同一套檢查（第二台 serve 被 home 鎖拒絕那一條不查），另外要等到監督行程底下有
+ *    安裝樹裡的 `lib/front-process.js` 與 `lib/conversation-process.js` 各自跑著（監督行程預熱的那一條，不必開 thread），
+ *    以及 `nexus-composition` 跑著。
  *    發版的 workflow 不給這個旗標，只有 CI 的 packed-install 給。
  *
  * 子行程環境清掉 `NODE_OPTIONS`、`NODE_PATH`、`TSX_TSCONFIG_PATH`，`NEXUS_AGENT_HOME`／`HOME` 指進暫存目錄，`cwd` 在 repo 外。
@@ -45,14 +47,17 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join, sep } from 'node:path';
+import { basename, dirname, join, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import {
   parseGenerationLogFilename,
   sessionDirectoryName,
 } from '../../packages/nexus-core/src/session-filename.js';
-import { PER_THREAD_ENTRIES } from '../../apps/harness/src/process-launcher.js';
+import {
+  COMPOSITION_BINARY_NAME,
+  PER_THREAD_ENTRIES,
+} from '../../apps/harness/src/process-launcher.js';
 import { serverLogBody } from '../../apps/harness/src/server-log-line.js';
 import { fileSha256 } from './pack.js';
 import {
@@ -791,8 +796,20 @@ export async function smokeInstalledServe(
  * @param commandLines - 監督行程每個子行程的命令列（引數以空白相接）。
  * @param lib - 安裝樹的 `lib/`，取真實路徑（子行程的入口是 `sibling()` 從真實路徑算出來的）。
  */
-export function perThreadChildrenProblems(commandLines: readonly string[], lib: string): string[] {
+export function perThreadChildrenProblems(
+  commandLines: readonly string[],
+  lib: string,
+  composition?: string,
+): string[] {
   const problems: string[] = [];
+  if (
+    composition !== undefined &&
+    !commandLines.some((line) => line.split(' ')[0] === composition)
+  ) {
+    problems.push(
+      `監督行程底下沒有跑著 ${composition}：${JSON.stringify(commandLines.slice(0, 4))}`,
+    );
+  }
   for (const entry of Object.values(PER_THREAD_ENTRIES)) {
     const path = join(lib, `${entry}.js`);
     if (!commandLines.some((line) => line.split(' ').includes(path))) {
@@ -800,6 +817,14 @@ export function perThreadChildrenProblems(commandLines: readonly string[], lib: 
     }
   }
   return problems;
+}
+
+/** 步驟 7：`nexus-composition` 要在 `supervisor` 旁邊（啟動器在那裡找它）；打包少了這一支就報。 */
+export function compositionBinaryProblems(supervisor: string): string[] {
+  const composition = join(dirname(supervisor), COMPOSITION_BINARY_NAME);
+  return existsSync(composition)
+    ? []
+    : [`${composition} 不在：打包少了 ${COMPOSITION_BINARY_NAME}（監督行程旁邊要有）`];
 }
 
 /** `pid` 的每個子行程的命令列（`/proc`，只在 Linux）。 */
@@ -822,7 +847,7 @@ function childCommandLines(pid: number): string[] {
 /**
  * 步驟 7：以 `per-thread` 起已安裝的 `lib/serve.js`，home 另開一份（不跟步驟 6 共用）。
  *
- * @param supervisor - `nexus-supervisor` 的路徑；啟動器在它旁邊找 `nexus-host`。
+ * @param supervisor - `nexus-supervisor` 的路徑；啟動器在它旁邊找 `nexus-host` 與 `nexus-composition`。
  */
 async function smokeInstalledPerThread(
   root: string,
@@ -832,21 +857,24 @@ async function smokeInstalledPerThread(
 ): Promise<string[]> {
   if (process.platform !== 'linux')
     return ['--supervisor 只在 Linux 上給得了（per-thread 只在 Linux 起得來）'];
+  const missing = compositionBinaryProblems(supervisor);
+  if (missing.length > 0) return missing;
+  const composition = join(dirname(supervisor), COMPOSITION_BINARY_NAME);
   const home = join(scratch, 'home-per-thread');
   mkdirSync(home, { recursive: true });
   const patch = join(scratch, 'per-thread.patch.yml');
   writeFileSync(
     patch,
-    `- id: process-model\n  config:\n    mode: per-thread\n    supervisorBinary: ${JSON.stringify(supervisor)}\n`,
+    `- id: process-model\n  config:\n    mode: per-thread\n    supervisorBinary: ${JSON.stringify(supervisor)}\n    composition: true\n`,
   );
   const lib = join(realpathSync(root), 'lib');
   const whileServing = async (pid: number): Promise<string[]> => {
     // 預熱的對話行程是監督行程在前台起來之後才背景補的：等一下，不是一看沒有就算壞。
     const deadline = Date.now() + 30_000;
-    let problems = perThreadChildrenProblems(childCommandLines(pid), lib);
+    let problems = perThreadChildrenProblems(childCommandLines(pid), lib, composition);
     while (problems.length > 0 && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 200));
-      problems = perThreadChildrenProblems(childCommandLines(pid), lib);
+      problems = perThreadChildrenProblems(childCommandLines(pid), lib, composition);
     }
     return problems;
   };

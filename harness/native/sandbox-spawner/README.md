@@ -238,7 +238,7 @@ nexus-host [--plugins <檔>] --socket <路徑>
 
 ## 組合行程 `nexus-composition`
 
-一對裡 Rust 的那一個（#2583），每條對話一個。現在是骨架：監督行程給了 `--composition` 才起它（見上面〈一對〉）、harness 還沒接、不出貨（打包照檔名只收 `nexus-supervisor` 與 `nexus-host`），只有整合測試（`host/tests/composition.rs` 與 `tests/supervisor.rs`）起它；也還不連宿主。邏輯在 `host/src/composition/`，檔頭是完整的行為。
+一對裡 Rust 的那一個（#2583），每條對話一個。現在是骨架：監督行程給了 `--composition` 才起它（見上面〈一對〉）、不出貨。harness 的啟動器在 process-model 那一列開 `composition`（預設關，測試路徑用）時帶 `--composition` 指向監督行程旁邊的它（#3419）；CI 的 per-thread 打包（`nexus-supervisor`、`nexus-host`、`nexus-composition`）帶著它，`release:verify-packed-install` 驗得到。整合測試（`host/tests/composition.rs` 與 `tests/supervisor.rs`）也起它；還不連宿主。邏輯在 `host/src/composition/`，檔頭是完整的行為。
 
 ```text
 nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑>
