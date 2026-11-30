@@ -199,7 +199,7 @@ Q21（`archive/docs-2026-11` tag 裡的 `.docs/nexus-cordis-full-rust-2026-11-02
 | token-meter | 918 | 有 | 1 | |
 | trajectory | 1,574 | 有 | 1 | |
 | goal | 2,507 | 有 | 1 | 命令、服務 |
-| commands | 572 | 無 | 0 | 補 manifest |
+| commands | 572 | 無 | 0 | 不補 manifest，命令執行併進底座（[#3382](base-scope-and-row-destinations.md) T6、T11） |
 | telemetry-otel | 364 | 無 | 0 | 補 manifest |
 | workspace-changes | 2,266 | 無 | 0 | 補 manifest，事件三處 |
 | mcp | 5,538 | 有 | 2 | 最大；閘門、服務、重連（A16） |
@@ -212,7 +212,7 @@ Q21（`archive/docs-2026-11` tag 裡的 `.docs/nexus-cordis-full-rust-2026-11-02
 | --- | --- | --- |
 | 1 | echo、memory、ask-user、agent-instructions、time-context | 沒有或只有選配依賴；驗證新契約與 codegen 的最小路徑 |
 | 2 | system-prompt、todo、present、quickjs、skills、token-meter | 單一服務消費者；開始碰事件與計時器 |
-| 3 | feedback、permission-presets、submit-record、commands、telemetry-otel | 提供服務或閘門；補 manifest 的兩顆 |
+| 3 | feedback、permission-presets、submit-record、telemetry-otel | 提供服務或閘門；補 manifest 的一顆（`commands` 已併進底座，不在這批，見 [#3382](base-scope-and-row-destinations.md) T11） |
 | 4 | plan-mode、sandbox-policy、trajectory | 政策與狀態事件（#2572 相鄰）；較大 |
 | 5 | goal、workspace-changes | 大；有命令與事件；workspace-changes 補 manifest |
 | 6 | mcp | 最大；重連與預算（A16）；跟 #2570 相鄰，只擋跟 MCP 有關的部分 |
@@ -441,7 +441,7 @@ demian 2026-11-30 先定「由設計量完容量與記憶體之後再選」，�
 | `contract: v2`，沒有 manifest | 不過 |
 | `contract: v1-cordis`（還用 `Context` 或 `ctx.*`） | 測試路徑可以；**切換時不過** |
 | 沒有 `contract` 欄 | 不過 |
-| 缺 manifest 的四顆（commands、memory、telemetry-otel、workspace-changes）還沒補 | 不過，直到補了並標 `v2` |
+| 缺 manifest 的三顆（memory、telemetry-otel、workspace-changes）還沒補 | 不過，直到補了並標 `v2` |
 | 清單上有一列不是函式插件（48 列）而 #3382 沒定去處 | 不過 |
 | 清單上有一列不受 `ROW_RULES` 管 | 不過 |
 | 相容葉還在出貨清單裡 | 不過（K14：不進出貨） |
@@ -488,7 +488,7 @@ demian 2026-11-30 先定「由設計量完容量與記憶體之後再選」，�
 一列受什麼規則管今天在 `plugin-row-rules.ts:28` 的 `ROW_RULES`（66 列，以列 id 為鍵）。容器怎麼讀它是 #3382 第 4 題。這張只管 C8 的「逐欄位 live」要在表上多什麼：
 
 - 加一欄 `liveFields: readonly string[]`：這一列的設定欄位裡，哪些 live（走設定訂閱、不重啟）；沒列的欄位走 K5 的候選切換。預設空陣列。
-- `reload` 那一欄（`startup-read`、`mount-restart`、`next-thread`）仍管「整列」的重載類別；`liveFields` 是欄位級的例外。混改（同時改 live 與非 live 欄位）走候選切換。
+- `reload` 那一欄（`startup-read`、`next-thread` 兩個值）仍管「整列」的重載類別；`mount-restart` 今天沒有任何一列用，已刪（[#3382](base-scope-and-row-destinations.md) T12）；`liveFields` 是欄位級的例外。混改（同時改 live 與非 live 欄位）走候選切換。
 - 欄位名要能對上 manifest 的設定 schema（第 12 節的 CI 檢查）。
 - B8 要求表的 reload 欄標明「改接線的影響」，那是 #3382 的事，這裡不加。
 
