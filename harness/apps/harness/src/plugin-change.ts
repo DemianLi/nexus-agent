@@ -504,8 +504,8 @@ export async function changePlugin(
         }
         if (body.op === 'disable' && isWorkspaceRequiredRow(change.id)) {
           warnings.push(
-            `停用 ${change.id}：serve 帶 --workspace 時，之後每條新 thread 都會建不起來` +
-              '（assembly-root.ts:803-818）。照寫了；要救回來就啟用它。',
+            `停用 ${change.id}：serve 帶 --workspace 時，之後每條新 thread 都會建不起來。` +
+              '照寫了；要救回來就啟用它。',
           );
         }
         return body;

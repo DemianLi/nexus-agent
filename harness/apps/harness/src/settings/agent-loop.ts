@@ -20,7 +20,8 @@
  *    **兩個機制的邊界**：屏障是一個 agent 一份（root 與每個子代理各自串行），上限 1 管的是「同一步的呼叫」，不是全樹同時只有一顆
  *    在跑——兩顆 `task` 派出去的兩個子代理，各自的工具呼叫仍可以同時進行。
  *
- * 1. **組裝期讀一次，改值要重啟。** `maxConcurrency` 每次 invoke 都能傳，所以這不是基座表達不出來，缺的是設定層的熱重載——
+ * 1. **每條 thread 組裝時讀一次：改值之後新開的 thread 用新值，開著的 thread 不動**。
+ *    `maxConcurrency` 每次 invoke 都能傳，所以對一條開著的 thread 不能熱改不是基座表達不出來，缺的是設定層的熱重載——
  *    那是 [#46](https://github.com/DemianLi/nexus-agent/issues/46) Out of scope 已經寫明不接的（「`!!js` 運算式與熱重載：
  *    grilling 決定不接」）。這是既有的範圍決定，不是技術偏離。
  * 2. **上限之外的另一半是「平行安全／獨佔」的分類與屏障**（#711 第 2 步），在 `@nexus/core` 的 `tool-barrier.ts`，不在這一列：

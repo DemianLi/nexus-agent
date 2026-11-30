@@ -5,7 +5,7 @@
  * （腳本提供者沒有「型號」可選，live 的型號歸 `live-model` 那一列），所以選擇只有一個欄位。
  *
  * **這一顆不裝功能，只講設定**，`apply` 是空的，同 `live-model`。消費者是 `model-provider.ts` 的
- * `resolveDefaultModel`，在起動期（建模型之前，註冊表還不存在）讀。完整理由與 `--live` 的關係見那個檔的檔頭。
+ * `resolveDefaultModel`，每條 thread 組裝時、建模型之前（註冊表還不存在）讀：改了之後新開的 thread 用新值。完整理由與 `--live` 的關係見那個檔的檔頭。
  *
  * ## 這一列關不掉
  *

@@ -8,12 +8,12 @@
  * 形狀：模型的選擇是一列（`agent-default-model`），
  * 提供者各是一列；測試用 patch `insert` 一列腳本提供者、把選擇列指過去。
  *
- * ## 偏離登記：提供者不在 `apply` 裡註冊進服務，退到起動期讀
+ * ## 偏離登記：提供者不在 `apply` 裡註冊進服務，由 `resolveDefaultModel` 讀
  *
  * 我們的組裝點在 `loadPlugins` **之前**就要有
  * 模型：`createNexusAgent` 一開頭用它比對 harness profile、算系統提示詞裡的型號標籤。這是我們自己的載入順序，
  * 不是 deepagents 的限制——可以搬，但那是另一張卡的範圍；這張退到最接近的載體：**提供者是只講設定的列**
- * （同 `live-model`，#529 登記的起動期讀），多一格 {@link ModelProviderPlugin.createModel}，由選擇列指到它時
+ * （同 `live-model`，#529），多一格 {@link ModelProviderPlugin.createModel}，由選擇列指到它時
  * 用驗過的 config 建出模型。
  *
  * ## `--live` 仍是進 live 的唯一閘門
