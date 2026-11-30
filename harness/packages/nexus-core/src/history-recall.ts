@@ -95,6 +95,37 @@ function entriesOf(summary: NexusMessage): number {
   return parseSummaryHead(summaryBodyOfText(textOf(summary))).entries;
 }
 
+export interface SummaryEntryTally {
+  /** 帶索引的 `compaction/summary` 的新條目數。 */
+  readonly entries: number;
+  /** 其中只剩指標的條目數。 */
+  readonly pointerOnly: number;
+}
+
+/**
+ * 數每顆帶索引的 `compaction/summary` 的最後一筆條目（這次新加的，抄過來的舊條目不算）。緊接著的上一顆序號相同（同一步重摘）
+ * 時只算後面那顆，`session/end-seed` 之後重設，判法同 {@link recallHistory}。
+ *
+ * @param events - 一份會話日誌的全部事件，照 `seq` 排。
+ * @returns 新條目數與其中只剩指標的數。
+ */
+export function tallySummaryEntries(events: readonly SessionEvent[]): SummaryEntryTally {
+  const newEntries: boolean[] = [];
+  let previousEntries: number | undefined;
+  for (const event of events) {
+    if (event.type === 'session/end-seed') previousEntries = undefined;
+    if (event.type !== 'compaction/summary' || event.data.summary === undefined) continue;
+    const head = parseSummaryHead(summaryBodyOfText(textOf(event.data.summary)));
+    if (head.entries > 0) {
+      const pointerOnly = head.lastEntryPointerOnly === true;
+      if (previousEntries === head.entries) newEntries[newEntries.length - 1] = pointerOnly;
+      else newEntries.push(pointerOnly);
+    }
+    previousEntries = head.entries;
+  }
+  return { entries: newEntries.length, pointerOnly: newEntries.filter(Boolean).length };
+}
+
 /**
  * @param events - 一份會話日誌的全部事件，照 `seq` 排。
  * @returns 每一顆生效的 `compaction/summary` 遮掉的那一段，照日誌順序。
