@@ -24,7 +24,7 @@
 
 第 8 節列 B8、B12、B18、C5、C13 五列的落點，第 9 節列拍板之後各卡要補的正文。
 
-**名詞。** 「底座」是 Rust 組合行程裡不能被插件取代的部分：容器（收斂迴圈、綁定圖、事件紀錄）與內核（`harness/native/sandbox-spawner/host/src/kernel/`）上已經定的強制點。「插件」是 manifest 加單一 `apply` 的那一種（K1），跑在 TS 葉子裡（K13、C17）。「底座設定」是不再是清單上的列、改由底座的 manifest 宣告 schema 的設定區段（C6）。
+**名詞。** 「底座」是 Rust 組合行程裡不能被插件取代的部分：容器（收斂迴圈、綁定圖、事件紀錄）與內核（`harness/native/sandbox-spawner/host/src/kernel/`）上已經定的強制點。「插件」是 manifest 加單一 `apply` 的那一種（K1），跑在 TS 葉子裡（契約 K13、C17）。「底座設定」是不再是清單上的列、改由底座的 manifest 宣告 schema 的設定區段（C6）。
 
 ## 2. 需要 demian 決定的事
 
@@ -59,7 +59,7 @@
 
 ## 4. 必答 1：底座的範圍
 
-### 4.1 十個環節
+### 4.1 十一個環節
 
 「六項」是 `src/fold.ts` 裡 `registry.disabledEntries.has(...)` 的六處（`:1688`、`:1797`、`:1830`、`:1874`、`:1891`、`:1914`，對 `cda1cec9b`）；其餘五個是卡列的環節。
 
@@ -74,14 +74,14 @@
 | 7 | 會話日誌 | `session-log.ts`、`session-store.ts`、`session-format.ts`、`session-persistence.ts` | **底座** | 唯一的事實來源；寫入者在組合行程握租約與 `fsync`（#2571）。A12 的重建、K17 的事件紀錄都靠它 | P1、P2、A12、A10 |
 | 8 | 工具管線 | `tool-pipeline.ts`、`tool-resolution.ts`、`tool-call-step.ts`、`tool-list-step.ts`、`tool-barrier.ts`、`tool-events.ts` | **底座**（管線）；工具本體是插件，今天就是 | 管線是授權與閘門求值的地方，每個工具呼叫都要過它（B3、K18、契約文件 5.10）。工具的實作在葉子，管線按名字呼叫 | P2、C17、B3 |
 | 9 | 模型呼叫 | `model-call-step.ts`、`model-calls.ts`、`model-route.ts`、`model-selection.ts`、`stream-retry.ts`、`llm-failure.ts` | **底座**（呼叫步：重試、失敗分類、日誌三事件）；**插件**（供應端：連線、型錄、`ModelPort` 的實作） | 步與重試屬 loop（A13 的指紋與暫時性重試只寫在 Rust 收斂迴圈）；供應端是可換的（P3）。`ModelPort` 是 #3351 要定的介面 | P1、P3、A13 |
-| 10 | 子代理 | `subagent-graph.ts`、`subagent-catalog.ts`、`subagent-delegation.ts`、`subagent-descriptor.ts`、`subagent-tool-filter.ts`、`subagent-turn-limit.ts` | **底座**（T2） | 開子對話占用容器資源，也受擁有者配額管，父子關係寫在日誌（`session-relationships.ts`）。留底座可以讓配額與回收照 B3、K12 走。若 demian 要拆：底座只留「開子對話、關子對話」兩個容器操作，目錄與委派工具做成插件 | P1、P2、B3、K12 |
+| 10 | 子代理 | `subagent-graph.ts`、`subagent-catalog.ts`、`subagent-delegation.ts`、`subagent-descriptor.ts`、`subagent-tool-filter.ts`、`subagent-turn-limit.ts` | **底座**（T2） | 開子對話占用容器資源，也受擁有者配額管，父子關係寫在日誌（`session-relationships.ts`）。留底座可以讓配額與回收照 B3、契約 K12 走。若 demian 要拆：底座只留「開子對話、關子對話」兩個容器操作，目錄與委派工具做成插件 | P1、P2、B3、契約 K12 |
 | 11 | agent loop | `loop-agent.ts`、`native-loop/`、`langgraph-agent.ts` | **底座** | loop 是收斂迴圈的使用者，崩潰後從日誌續（A12）；#2573 搬進組合行程。不是清單上的一列 | P1、A10、A12 |
 
 **C18 與切換前**：上表每一項在切換之前照舊跑在 TS 樹上。相容葉只走測試路徑、不進出貨（K14、P5），它不承載任何底座項目，所以表上沒有一列是「為了相容葉才留在底座」；`nexus-compat` 這個樹上的列隨相容葉一起刪（第 7.4 節）。
 
 **環節 2、3、4、6 與 1 變成插件之後的樣子**：每一個是一顆 manifest 加單一 `apply` 的插件，設定 schema 在自己的 manifest 宣告（C6）；它們的實作離開 `nexus-core`，落到各自的套件（第 6.2 節的 `@nexus/core/*` 八列，五列變成它們的設定）。**按名字關掉**這件事消失：關閉就是從期望樹拿掉那一列，`fold.ts` 六處的 `disabledEntries.has(...)` 隨之刪除，底座不再在名字上分岔。環節 5 留底座，所以它的設定列併進底座設定（`session-checkpoint-policy`，第 6.2 節），關閉是一個設定值，不是一列的有無。
 
-**agent loop 不是清單上的一列。** `--agent-loop`（`harness/apps/harness/src/cli.ts:206`、`serve-run.ts:440`，經 `assembly-root.ts:327` 的 `parseAgentLoop`）值只有 `langgraph` 與 `native`（`nexus-core/src/agent-assembly.ts:109`）。這個選擇器隨 #2363（K13，刪 LangGraph）消失，不需要去處；清單上的 `#settings/agent-loop` 管的是同一步平行工具呼叫的上限，是 loop 的設定，併進底座設定（第 6.2 節）。
+**agent loop 不是清單上的一列。** `--agent-loop`（`harness/apps/harness/src/cli.ts:206`、`serve-run.ts:440`，經 `assembly-root.ts:327` 的 `parseAgentLoop`）值只有 `langgraph` 與 `native`（`nexus-core/src/agent-assembly.ts:109`）。這個選擇器隨 #2363（#2336 的 K13 子卡，刪 LangGraph）消失，不需要去處；清單上的 `#settings/agent-loop` 管的是同一步平行工具呼叫的上限，是 loop 的設定，併進底座設定（第 6.2 節）。
 
 ### 4.2 #3415 要認定的九個套件
 
@@ -99,7 +99,7 @@
 | `nexus-approval-channel` | 答題管道（入口的事實：serve 有人、CLI 沒有） | **底座服務**，值由宿主交進來 | 管道是入口的事實，不是設定；提供者本來就不推導 |
 | `nexus-session` | 會話查找、落盤確認 | **底座服務** | 查找挑法在 `@nexus/core`（`pickSessionForCall`），日誌是底座（環節 7） |
 | `nexus-fs` | fs 查找（依 thread 找 fs 把手）、行程級圍堵事實 | **底座服務** | 圍堵是 P2 的強制點 |
-| `nexus-tool-adapter` | 把 LangChain 工具包成容器的工具來源（`FoldedThreadSource`） | **葉子 SDK 的一部分**，不是底座也不是插件 | 對 Cordis 的相依只在 `devDependencies`（`@nexus/cordis`、`@nexus/plugin-echo`，測試用，`package.json:23`、`:25`），`src/` 沒有 Cordis 字樣；它隨 #2363（K13）拆。批 7 只要把 devDependencies 換成新一致性套件的夾具 |
+| `nexus-tool-adapter` | 把 LangChain 工具包成容器的工具來源（`FoldedThreadSource`） | **葉子 SDK 的一部分**，不是底座也不是插件 | 對 Cordis 的相依只在 `devDependencies`（`@nexus/cordis`、`@nexus/plugin-echo`，測試用，`package.json:23`、`:25`），`src/` 沒有 Cordis 字樣；它隨 #2363（#2336 的 K13 子卡）拆。批 7 只要把 devDependencies 換成新一致性套件的夾具 |
 
 **「底座服務」的形狀**：介面 id 加版本寫在底座的 manifest（K7 的服務鍵），提供者是底座，消費者在自己的 manifest `consumes` 宣告。八個登記處都不再是清單上的列，也不是 `ctx.fiber` 底下掛的 `Service` 子類別；它們在期望樹上仍有一格（供診斷、必掛檢查與卸載順序用），格的種類是 `base-service`（第 7.4 節）。`RowContributions` 的 12 格（`plugin-contributions.ts:22`）就是這些登記處的讀面，宿主不再「取」，由容器內建的管線直接用。
 
@@ -107,16 +107,16 @@
 
 | 交會點 | 誰等誰 |
 | --- | --- |
-| #2573（loop 搬進組合行程）前置已寫「#2336 整串做完」 | **#2573 等 #2336**：K12（#2362，native 改預設）要先發過一個版本，K13（#2363，刪 LangChain／LangGraph）做完，loop 才收斂成一條。不等的話 Rust 要實作兩個 loop |
-| #3342 的 `LoopAgent` interface、#3351 的 `ModelPort` | 這兩個是 TS 側的縫：Rust loop 實作的就是它們的下一個實作（#2573 正文第 1、3 點）。**它們不等這張**，也不擋這張；它們合進去之後，#2573 照它們的形狀補正文 |
-| `--agent-loop` 的 `langgraph`／`native` 選擇 | 隨 K13 刪；#3029 與 #3027 不為它留名字（P5） |
+| #2573（loop 搬進組合行程）前置已寫「#2336 整串做完」 | **#2573 等 #2336**：#2362（#2336 的 K12 子卡，native 改預設）要先發過一個版本，#2363（K13 子卡，刪 LangChain／LangGraph）做完，loop 才收斂成一條。不等的話 Rust 要實作兩個 loop |
+| #3342 的 `LoopAgent` interface、#3351 的 `ModelPort` | 這兩個是 TS 側的縫：Rust loop 實作的就是它們的下一個實作（#2573 正文第 1、3 點）。`LoopAgent` 已在 develop（`harness/packages/nexus-core/src/loop-agent.ts:106`）；`ModelPort`（#3351）還沒合。兩者都不等這張，也不擋這張；#2573 補正文時照它們合進去的形狀 |
+| `--agent-loop` 的 `langgraph`／`native` 選擇 | 隨 #2363 刪；#3029 與 #3027 不為它留名字（P5） |
 | 摘要（環節 2）的暫存層（`summary-history-staging.ts`）與「摘要不寫歷史檔」的長期方向（#2336〈長期方向〉，D221 Q2） | 不排工；跟摘要插件化同一批做時要先定，列在 #3029 批 7 的前置裡 |
 
 ### 4.4 #2571、#2572、#2573 的正文要補什麼（拍板後做）
 
 - **#2571**：日誌歸底座（環節 7），寫入者在組合行程；會話檢查點（環節 5）一併搬，成為日誌寫入契約的一部分，不是葉子上的 middleware。
 - **#2572**：政策 hook 與攔截的搬法：閘門是工具管線（環節 8）的一部分，求值在 Rust；攔截類插件登記宣告式規則（契約文件 5.10）。觀察策略（環節 3）、工具結果修剪（環節 6）是插件，不搬進 Rust，只搬它們依賴的事件型別。
-- **#2573**：照 4.3 節：等 #2336 的 K12、K13；loop、模型呼叫步、子代理的容器操作（環節 9、10、11）一起搬；模型供應端不搬，是插件。
+- **#2573**：照 4.3 節：等 #2336 的 #2362、#2363；loop、模型呼叫步、子代理的容器操作（環節 9、10、11）一起搬；模型供應端不搬，是插件。
 
 ## 5. 必答 2：宿主讀插件狀態的接縫
 
@@ -233,8 +233,8 @@
 
 **`#settings/*`，32 列**
 
-| 列 id（`specifier`） | `reload` | 去處 | 區段或插件  依據 |
-| --- | --- | --- | ---  --- |
+| 列 id（`specifier`） | `reload` | 去處 | 區段或插件 | 依據 |
+| --- | --- | --- | --- | --- |
 | `thread-title`（`#settings/thread-title`） | startup-read | 底座設定 | `threads`（標題上限） | C6、C10 |
 | `thread-title-llm` | startup-read | 底座設定 | `threads` | C6、C10 |
 | `thread-search` | startup-read | 底座設定 | `threads` | C6、C10 |
@@ -262,7 +262,7 @@
 | `goal-round-cap` | startup-read | 底座設定 | `loop`（操作者上限，底座強制，plugin 不能自己放寬，B3） | C6、C10 |
 | `thread-deletion-store` | startup-read | 底座設定 | `threads` | C6、C10 |
 | `agent-loop`（`#settings/agent-loop`） | next-thread | 底座設定 | `loop`（同一步平行工具呼叫的上限） | C6、C10 |
-| `history-source` | next-thread | **拿掉** | #2336 的 D344 第 2 步（#2362 K12 2a、3）把 `state`、`shadow` 拿掉之後只剩 `log` 一個值，設定沒有可選的了；跟 2a 同一批刪，在那之前照舊 | #2336 D344（#2362 K12 2a、3）、C10 |
+| `history-source` | next-thread | **拿掉** | #2336 的 D344 第 2 步（#2362 的 2a、3）把 `state`、`shadow` 拿掉之後只剩 `log` 一個值，設定沒有可選的了；跟 2a 同一批刪，在那之前照舊 | #2336 D344（#2362 的 2a、3）、C10 |
 | `logger-console`（serve） | startup-read | 底座設定 | `serve` | C6、C10 |
 | `attachment-images`（serve） | startup-read | 底座設定 | `serve` | C6、C10 |
 | `host-tools`（serve） | startup-read | 底座設定 | `serve` | C6、C10 |
@@ -272,8 +272,8 @@
 
 **`@nexus/core/*` 設定列，8 列**（跟第 4.1 節的環節對應）
 
-| 列 id | 去處 | 區段或插件  依據 |
-| --- | --- | ---  --- |
+| 列 id | 去處 | 區段或插件 | 依據 |
+| --- | --- | --- | --- |
 | `repeat-reminder` | 插件 | 重複提醒（環節 1） | C10、A2 |
 | `tool-result-pruner` | 插件 | 工具結果修剪（環節 6） | C10、A2 |
 | `summarization` | 插件 | 摘要策略（環節 2 的插件那一半）；折進歷史的規則在底座 | C10、A2 |
@@ -333,7 +333,7 @@
 
 **原則**：容器讀 `ROW_RULES` 這**一份**，不另立第二份。所以這張表要搬到一個兩邊都能讀的形式：一份資料檔（JSON 或 YAML，欄位 schema 由 manifest 工具鏈 codegen 出 Rust 型別與 TS 型別），`plugin-row-rules.ts` 變成讀它的薄層。這是最容易產生第二份真相的地方，所以搬法只有一種：資料檔是來源，TS 與 Rust 都從它 codegen，不手抄。
 
-`RowRule`（`plugin-row-rules.ts:28`）今天 8 欄；新增 `kind`（第 7.4 節）與 `liveFields`（契約文件 15.3），共 10 欄。
+`RowRule`（`plugin-row-rules.ts:28`）今天 8 欄；拿掉 `pluginName`，新增 `kind`（第 7.4 節）、`rewire`（B8）與 `liveFields`（契約文件 15.3），共 10 欄。
 
 | 欄 | 今天 | 進容器的形狀 | 變化 |
 | --- | --- | --- | --- |
@@ -410,7 +410,7 @@ B18 定一個函式，輸入**期望樹、各份 manifest、政策表**（含這
 | 必掛列（`required`） | B18 |
 | 重複宣告（程式碼有 `name`／`inject`／`Config`，manifest 也有）拒收 | K1 |
 | 同步事件型別只有本地監聽者 | K9 |
-| 葉子分組：不同擁有者或發行者不共葉 | K13 |
+| 葉子分組：不同擁有者或發行者不共葉 | 契約 K13 |
 | `liveFields` 的欄位名在 manifest schema 上 | 契約文件 15.3 |
 | **新**：`requiredWhen` 條件成立而列不在 | 第 7.2 節 |
 | **新**：`rowRef` 欄位指到的列存在且啟用 | 第 7.2 節 |
@@ -435,7 +435,7 @@ B18 定一個函式，輸入**期望樹、各份 manifest、政策表**（含這
 | --- | --- |
 | #2571 | 第 4.4 節：日誌與會話檢查點歸底座，寫入者在組合行程 |
 | #2572 | 第 4.4 節：閘門屬工具管線，求值在 Rust；觀察策略與工具結果修剪是插件，不搬 |
-| #2573 | 第 4.3、4.4 節：等 #2336 的 K12、K13；loop、模型呼叫步、子代理的容器操作一起搬；供應端不搬 |
+| #2573 | 第 4.3、4.4 節：等 #2336 的 #2362、#2363；loop、模型呼叫步、子代理的容器操作一起搬；供應端不搬 |
 | #3029 | **批 3 拿掉 `commands`（T11）**；批 7 的內容改成第 6.2 節與第 4.2 節：九個套件（八個登記處、`nexus-tool-adapter`）的去處；五顆 `@nexus/core/*` 插件與兩顆模型供應端插件各一批或併進批 2；`measure/cordis-1386/` 與測試量具的 import 照 M1–M5 |
 | #3027 | `ROW_RULES` 變成資料檔，期望樹有 `base` 區塊與 `base-service` 列；`REQUIRED_TREE_ENTRY_IDS` 在切換時併進表 |
 | #3028 | 政策表的格式、`consumes` 的 `provider: host`、manifest 的日誌折疊狀態宣告（M3）、`tags`、`liveFields` 的 CI 檢查 |
