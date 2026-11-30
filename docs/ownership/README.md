@@ -112,11 +112,11 @@
 
 ### 方法
 
-1. **跟 Cordis、rutis 比**（卡第 3 項）：repo 裡所有追蹤的 `.ts`、`.tsx`、`.rs`、`.mjs`、`.js`（`harness/vendor/` 以外，共 2,624 個檔，含 `harness/native/` 的 Rust 與 `web/`）跟兩份 clone 的 `.ts`、`.rs` 比；把空白收成一個、只留英數至少 8 個字的行、略過註解行，連續 3 行相同就列出。
-2. **註解自己寫明的來源**：註解行同時有「逐字／照搬／照抄／抄自／搬自」與外部專案名（dsh、`@langchain/*`、`deepagents`／「基座」、cordis、rutis）的行。這是自述的清單，不是比對出來的：沒寫來源的照抄這裡看不到；dsh、`@langchain/*`、`deepagents` 沒有跟它們的原始碼比。
+1. **跟 Cordis、rutis 比**（卡第 3 項）：repo 裡所有追蹤的 `.ts`、`.tsx`、`.rs`、`.mjs`、`.js`（`harness/vendor/` 以外，共 2,624 個檔，含 `harness/native/` 的 Rust 與 `web/`）跟兩份 clone 的 `.ts`、`.tsx`、`.rs`、`.mjs`、`.js` 比；把空白收成一個、只留英數至少 8 個字的行、略過註解行，連續 3 行相同就列出。
+2. **自己寫明的來源**：一行同時有「逐字／照搬／照抄／抄自／搬自／抄而不是／verbatim／copied from／ported from」與外部專案名（dsh、`@langchain/*`、`deepagents`／「基座」、cordis、rutis），而且不是「原樣交／轉／拋／傳／留／送／往」這類轉手的行；不限註解行，所以字串與程式碼裡的行也可能中。這是自述的清單，不是比對出來的：沒寫來源的照抄這裡看不到；dsh、`@langchain/*`、`deepagents` 沒有跟它們的原始碼比。
 3. **vendor**：`harness/vendor/` 的 68 個檔本來就是上游原樣加登記的修改，不在上面兩種裡；與上游的差異以 `sync.mjs --check` 為準。
 
-重跑：
+重跑（在 repo 根目錄；兩個子命令各印自己的 JSON，`verbatim-scan.json` 是兩份輸出加上 `ref_hits` 每筆的 `what` 說明手工合在一起的）：
 
 ```bash
 python3 .github/scripts/inventory_verbatim_scan.py refs <外層>/references/cordis <外層>/references/rutis
@@ -222,7 +222,7 @@ python3 .github/scripts/inventory_verbatim_scan.py declared
 | `harness/packages/nexus-skills/src/provider.ts` | — | 30 |
 | `harness/packages/nexus-tools/src/provider.ts` | — | 18 |
 
-重跑：`node .github/scripts/count_cordis_imports.cjs <typescript 套件目錄>`。
+重跑（在 repo 根目錄）：`node .github/scripts/count_cordis_imports.cjs <typescript 套件目錄>` 印出逐筆的 `{f, spec, kind, lines}`。`cordis-imports.json` 是把這份輸出依「測試檔／vendor／其餘」分組、加上 `summary` 之後存的，分組與加總沒有另外的 script。
 
 ## 四、必答題：Cordis 的語意參考與版權聲明（交 demian 定）
 
@@ -242,7 +242,7 @@ python3 .github/scripts/inventory_verbatim_scan.py declared
 | 服務記錄依賴它的 fiber，提供者要等依賴者卸載完才收 | `kernel/service.rs:43-46`（`dependents`）、`kernel/mod.rs:20-21` | `fiber.ts:430`、`461`、`478`（`dependents`） |
 
    這 5 處是名稱與語意的對應；兩邊的函式切分與控制流沒有逐行比（上面的逐字掃描在 Rust 與 Cordis 之間是 0 處）。
-3. 授權事實：`harness/vendor/cordis/LICENSE`（以及 `include`、`loader`、`logger-console` 各自的）是 MIT，`Copyright (c) 2021-present Shigma`；`references/cordis/LICENSE` 同。`references/rutis/LICENSE` 是 MIT，`Copyright (c) 2021-present Shigma (Cordis)`，版權人同一位。repo 根 [`LICENSE`](../../LICENSE) 沒有 Cordis 的字樣；Cordis 的版權聲明今天只在四個 vendor 目錄的 `LICENSE`，與 [`THIRD_PARTY_NOTICES.md`](../../THIRD_PARTY_NOTICES.md)〈vendor 的原始碼〉那一節（由 `harness/scripts/gen-third-party-notices.ts` 產生）。
+3. 授權事實：`harness/vendor/cordis/LICENSE`（以及 `include`、`loader`、`logger-console` 各自的）是 MIT，`Copyright (c) 2021-present Shigma`；`references/cordis/LICENSE` 同。`references/rutis/LICENSE` 是 MIT，`Copyright (c) 2021-present Shigma (Cordis)`；第二行是 `Copyright (c) 2026 eric8810 (rutis)`，所以 rutis 有第二位版權人，跟 Cordis 的不同。repo 根 [`LICENSE`](../../LICENSE) 沒有 Cordis 的字樣；Cordis 的版權聲明今天只在四個 vendor 目錄的 `LICENSE`，與 [`THIRD_PARTY_NOTICES.md`](../../THIRD_PARTY_NOTICES.md)〈vendor 的原始碼〉那一節（由 `harness/scripts/gen-third-party-notices.ts` 產生）。
 4. MIT 條文的字面：著作權聲明與許可聲明要附在軟體的所有副本或重要部分裡。條文沒有說「語意參考」要不要附；這一份不判斷 Rust 內核算不算、`FIBER_STATE` 那一份值表算不算。
 5. #3030 刪 vendor 之後，上面第 3 點的聲明會跟著 vendor 目錄消失，除非另外安排；`THIRD_PARTY_NOTICES.md` 那一節是產生的，vendor 目錄沒了，它也會跟著變。
 

@@ -1,6 +1,4 @@
-// 數 @nexus/cordis* 的 import（#3025）。用法：node .github/scripts/count_cordis_imports.cjs <typescript 套件目錄>，印 JSON。
-// 用 TypeScript 的語法樹數，所以多行 import 照算；kind：value（有值的具名或預設或命名空間）、type（import type）、
-// inline-type-only（具名全是 type 修飾）、side-effect、dynamic、reexport-*、import-type-expr、declare-module。只讀本機。
+// 用法：node .github/scripts/count_cordis_imports.cjs <typescript 套件目錄>，印 JSON。
 const ts = require(process.argv[2]);
 const fs = require('fs');
 const cp = require('child_process');
