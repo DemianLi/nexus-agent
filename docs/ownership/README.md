@@ -20,10 +20,15 @@
 - 一個例外：`@langchain/protocol` 的發布版沒有 `repository` 欄位，所屬取自它的 `LICENSE` 第 3 行 `Copyright (c) 2026 LangChain, Inc.`（README 指向 `github.com/langchain-ai/agent-protocol`）。
 - 「未知」：這一版沒有任何一列是未知（`direct-deps.json` 的 `status` 全是「查到」）。`--check` 保證每列要不是有 `owner` 與 `owner_source`，就是標「未知」而且 `owner` 為空。
 
-數字：npm 出貨且非 `@nexus/*` 的外部套件 31 個；只在開發用的 17 個；vendor 進來的 `@nexus/cordis*` 4 個；Rust 8 個；`direct-deps.json` 共 60 列。「解析版本」是這份基準的 `node_modules` 裡該 manifest 實際解到的版本（兩個版本都裝時各取自己解到的）；`--check` 不比版本範圍與解析版本，只比相依名字、所在 manifest 與段落。
+<!-- direct-deps:counts:begin -->
+數字：npm 出貨且非 `@nexus/*` 的外部套件 31 個；只在開發用的 17 個；vendor 進來的 `@nexus/cordis*` 4 個；Rust 8 個；`direct-deps.json` 共 60 列。
+<!-- direct-deps:counts:end -->
+
+「解析版本」是這份基準的 `node_modules` 裡該 manifest 實際解到的版本（兩個版本都裝時各取自己解到的）；`--check` 不比版本範圍與解析版本，只比相依名字、所在 manifest 與段落。
 
 ### npm 出貨
 
+<!-- direct-deps:npm-ship:begin -->
 | 套件 | 解析版本 | 授權 | 所屬（repository 擁有者） | 套件自己寫的 author |
 | --- | --- | --- | --- | --- |
 | `@eslint-community/regexpp` | 4.12.2 | MIT | eslint-community | Toru Nagashima |
@@ -32,8 +37,8 @@
 | `@langchain/langgraph-checkpoint` | 1.1.5 | MIT | langchain-ai | LangChain |
 | `@langchain/langgraph-sdk` | 1.9.31 | MIT | langchain-ai | — |
 | `@langchain/openai` | 1.5.10 | MIT | langchain-ai | LangChain |
-| `@langchain/protocol` | 0.0.19 | MIT | LangChain, Inc. | — |
-| `@modelcontextprotocol/client` | 2.3.1 | Apache-2.0 | modelcontextprotocol | Anthropic, PBC (https://anthropic.com) |
+| `@langchain/protocol` | 0.0.18 | MIT | LangChain, Inc. | — |
+| `@modelcontextprotocol/client` | 2.3.1 | Apache-2.0 | modelcontextprotocol | Anthropic, PBC |
 | `@opentelemetry/api-logs` | 0.221.0 | Apache-2.0 | open-telemetry | OpenTelemetry Authors |
 | `@opentelemetry/exporter-logs-otlp-http` | 0.221.0 | Apache-2.0 | open-telemetry | OpenTelemetry Authors |
 | `@opentelemetry/otlp-exporter-base` | 0.221.0 | Apache-2.0 | open-telemetry | OpenTelemetry Authors |
@@ -42,57 +47,63 @@
 | `@standard-schema/spec` | 1.1.0 | MIT | standard-schema | Colin McDonnell |
 | `@vscode/ripgrep` | 1.18.0 | MIT | microsoft | Rob Lourens |
 | `compression` | 1.8.2 | MIT | expressjs | — |
-| `cosmokit` | 1.8.1 | MIT | shigma | Shigma <shigma10826@gmail.com> |
+| `cosmokit` | 1.8.1 | MIT | shigma | Shigma |
 | `deepagents` | 1.13.1 | MIT | langchain-ai | LangChain |
 | `diff` | 9.0.0 | BSD-3-Clause | kpdecker | — |
-| `gpt-tokenizer` | 4.0.0 | MIT | niieani | Bazyli Brzoska <npm@invent.life> (https://github.com/niieani) |
+| `gpt-tokenizer` | 4.0.0 | MIT | niieani | Bazyli Brzoska |
 | `langchain` | 1.5.10 | MIT | langchain-ai | LangChain |
 | `langsmith` | 0.9.0 | MIT | langchain-ai | LangChain |
 | `negotiator` | 1.1.0 | MIT | jshttp | — |
-| `openai` | 7.5.0 | Apache-2.0 | openai | OpenAI <support@openai.com> |
+| `openai` | 7.5.0 | Apache-2.0 | openai | OpenAI |
 | `quickjs-emscripten` | 0.32.0 | MIT | justjake | Jake Teton-Landis |
 | `semver` | 7.8.5 | ISC | npm | GitHub Inc. |
-| `sharp` | 0.35.5 | Apache-2.0 | lovell | Lovell Fuller <npm@lovell.info> |
+| `sharp` | 0.35.5 | Apache-2.0 | lovell | Lovell Fuller |
 | `undici` | 8.12.3 | MIT | nodejs | — |
-| `ws` | 8.21.3 | MIT | websockets | Einar Otto Stangvik <einaros@gmail.com> (http://2x.io) |
-| `yaml` | 2.9.1 | ISC | eemeli | Eemeli Aro <eemeli@gmail.com> |
-| `zod` | 4.6.7 | MIT | colinhacks | Colin McDonnell <zod@colinhacks.com> |
+| `ws` | 8.21.3 | MIT | websockets | Einar Otto Stangvik |
+| `yaml` | 2.9.1 | ISC | eemeli | Eemeli Aro |
+| `zod` | 4.6.7 | MIT | colinhacks | Colin McDonnell |
+<!-- direct-deps:npm-ship:end -->
 
 ### vendor 的 Cordis 原始碼（`harness/vendor/`）
 
 四個套件是上游原始碼複製進來、改名到 `@nexus` scope；上游與 commit 的登記在 [`harness/vendor/README.md`](../../harness/vendor/README.md)，`node harness/vendor/sync.mjs <上游 clone> --check` 逐檔比對與上游的差異。上游的 `LICENSE` 在每個目錄裡（`Copyright (c) 2021-present Shigma`）。
 
+<!-- direct-deps:vendored:begin -->
 | 套件 | 解析版本 | 授權 | 所屬（repository 擁有者） | 套件自己寫的 author |
 | --- | --- | --- | --- | --- |
 | `@nexus/cordis` | 4.0.0-rc.12 | MIT | cordiverse | — |
 | `@nexus/cordis-plugin-include` | 1.2.0 | MIT | cordiverse | — |
 | `@nexus/cordis-plugin-loader` | 1.0.0-rc.9 | MIT | cordiverse | — |
 | `@nexus/cordis-plugin-logger-console` | 1.0.0 | MIT | cordiverse | — |
+<!-- direct-deps:vendored:end -->
 
 另外，這四個套件帶進來的第三方相依 `cosmokit`、`@standard-schema/spec`、`yaml` 已在上面的 npm 表裡（`cosmokit` 的 repository 擁有者是 `shigma`，跟 Cordis 同一位作者）。
 
 ### Rust（`harness/native/sandbox-spawner`）
 
+<!-- direct-deps:rust:begin -->
 | 套件 | 解析版本 | 授權 | 所屬（repository 擁有者） | 套件自己寫的 author |
 | --- | --- | --- | --- | --- |
 | `landlock` | 0.4.7 | MIT OR Apache-2.0 | landlock-lsm | — |
 | `libc` | 0.2.191 | MIT OR Apache-2.0 | rust-lang | — |
-| `reqwest` | 0.13.5 | MIT OR Apache-2.0 | seanmonstar | Sean McArthur <sean@seanmonstar.com> |
+| `reqwest` | 0.13.5 | MIT OR Apache-2.0 | seanmonstar | Sean McArthur |
 | `rmcp` | 3.9.0 | Apache-2.0 | modelcontextprotocol | — |
 | `rustls` | 0.23.46 | Apache-2.0 OR ISC OR MIT | rustls | — |
-| `saphyr-parser` | 0.3.3 | MIT OR Apache-2.0 | saphyr-rs | Ethiraric <ethiraric@gmail.com>、David Aguilar <davvid@gmail.com>、Yuheng Chen <yuhengchen@sensetime.com> |
+| `saphyr-parser` | 0.3.3 | MIT OR Apache-2.0 | saphyr-rs | Ethiraric、David Aguilar、Yuheng Chen |
 | `serde_json` | 1.0.154 | MIT OR Apache-2.0 | serde-rs | — |
-| `tokio` | 1.54.1 | MIT | tokio-rs | Tokio Contributors <team@tokio.rs> |
+| `tokio` | 1.54.1 | MIT | tokio-rs | Tokio Contributors |
+<!-- direct-deps:rust:end -->
 
 不在 `Cargo.toml` 的內附 C 函式庫（靜態連進出貨的執行檔，授權原文在 `harness/native/sandbox-spawner/licenses/`）：musl 1.2.5（`COPYRIGHT` 第 4 行 `Copyright © 2005-2020 Rich Felker, et al.`）、LLVM libunwind 22.1.8（`LICENSE.TXT`）。`sharp` 的預編譯 `@img/sharp-libvips-linux-x64`（libvips，LGPL）是遞移相依，已記在 [`THIRD_PARTY_NOTICES.md`](../../THIRD_PARTY_NOTICES.md)，不在直接相依清單。
 
 ### 只在開發用的（不出貨）
 
+<!-- direct-deps:dev:begin -->
 | 套件 | 解析版本 | 授權 | 所屬（repository 擁有者） | 套件自己寫的 author |
 | --- | --- | --- | --- | --- |
-| `@modelcontextprotocol/node` | 2.1.1 | Apache-2.0 | modelcontextprotocol | Anthropic, PBC (https://anthropic.com) |
-| `@modelcontextprotocol/sdk` | 1.32.0 | MIT | modelcontextprotocol | Anthropic, PBC (https://anthropic.com) |
-| `@modelcontextprotocol/server` | 2.3.1 | Apache-2.0 | modelcontextprotocol | Anthropic, PBC (https://anthropic.com) |
+| `@modelcontextprotocol/node` | 2.1.1 | Apache-2.0 | modelcontextprotocol | Anthropic, PBC |
+| `@modelcontextprotocol/sdk` | 1.32.0 | MIT | modelcontextprotocol | Anthropic, PBC |
+| `@modelcontextprotocol/server` | 2.3.1 | Apache-2.0 | modelcontextprotocol | Anthropic, PBC |
 | `@types/compression` | 1.8.1 | MIT | DefinitelyTyped | — |
 | `@types/js-yaml` | 4.0.9 | MIT | DefinitelyTyped | — |
 | `@types/negotiator` | 0.6.5 | MIT | DefinitelyTyped | — |
@@ -100,13 +111,14 @@
 | `@types/semver` | 7.8.0 | MIT | DefinitelyTyped | — |
 | `@types/ws` | 8.18.1 | MIT | DefinitelyTyped | — |
 | `ajv` | 8.20.0 | MIT | ajv-validator | Evgeny Poberezkin |
-| `eslint` | 9.39.5 | MIT | eslint | Nicholas C. Zakas <nicholas+npm@nczconsulting.com> |
+| `eslint` | 9.39.5 | MIT | eslint | Nicholas C. Zakas |
 | `js-tiktoken` | 1.0.21 | MIT | dqbd | — |
-| `js-yaml` | 4.3.2 | MIT | nodeca | Vladimir Zapparov <dervus.grim@gmail.com> |
+| `js-yaml` | 4.3.2 | MIT | nodeca | Vladimir Zapparov |
 | `tsx` | 4.23.12 | MIT | privatenumber | Hiroki Osame |
 | `typescript` | 5.9.3 | Apache-2.0 | microsoft | Microsoft Corp. |
 | `typescript-eslint` | 8.67.0 | MIT | typescript-eslint | — |
-| `vitest` | 4.1.11 | MIT | vitest-dev | Anthony Fu <anthonyfu117@hotmail.com> |
+| `vitest` | 4.1.11 | MIT | vitest-dev | Anthony Fu |
+<!-- direct-deps:dev:end -->
 
 ## 二、逐字照抄的掃描
 

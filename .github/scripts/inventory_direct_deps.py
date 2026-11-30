@@ -1,7 +1,7 @@
 """出貨閉包的直接相依清單（#3025）：`docs/ownership/direct-deps.json` 與 manifest 對得上嗎。
 
-    python3 .github/scripts/inventory_direct_deps.py --check   # 清單與 manifest 對帳，不連網、不需要安裝
-    python3 .github/scripts/inventory_direct_deps.py --write   # 從 manifest、node_modules 與本機 cargo registry 重建清單
+    python3.12 .github/scripts/inventory_direct_deps.py --check   # 清單與 manifest 對帳、README 的表與清單對帳，不連網、不需要安裝
+    python3.12 .github/scripts/inventory_direct_deps.py --write   # 從 manifest、node_modules 與本機 cargo registry 重建清單，並重寫 README 的表
 
 欄位與判定規則寫在 docs/ownership/README.md。只讀本機。
 """
@@ -16,6 +16,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / 'docs/ownership/direct-deps.json'
+README = ROOT / 'docs/ownership/README.md'
+TABLE_HEAD = '| 套件 | 解析版本 | 授權 | 所屬（repository 擁有者） | 套件自己寫的 author |\n| --- | --- | --- | --- | --- |'
 NPM_SECTIONS = ('dependencies', 'peerDependencies', 'optionalDependencies', 'devDependencies')
 SHIPPING_SECTIONS = {'dependencies', 'peerDependencies', 'optionalDependencies'}
 CARGO_SECTIONS = ('dependencies', 'dev-dependencies', 'build-dependencies')
@@ -204,15 +206,59 @@ def check(data: dict) -> list[str]:
     return errors
 
 
+def render(data: dict) -> dict[str, str]:
+    entries = data['entries']
+
+    def table(rows: list[dict]) -> str:
+        lines = [TABLE_HEAD]
+        for e in rows:
+            author = (e['author'] or '—').replace('|', '/')
+            lines.append(f"| `{e['name']}` | {e['version'] or '—'} | {e['license'] or '—'} | {e['owner']} | {author} |")
+        return '\n'.join(lines)
+
+    ship = [e for e in entries if e['ecosystem'] == 'npm' and e['kind'] == 'external' and e['ships']]
+    dev = [e for e in entries if e['ecosystem'] == 'npm' and not e['ships']]
+    vendored = [e for e in entries if e['kind'] == 'vendored-copy']
+    rust = [e for e in entries if e['ecosystem'] == 'cargo']
+    counts = (
+        f'數字：npm 出貨且非 `@nexus/*` 的外部套件 {len(ship)} 個；只在開發用的 {len(dev)} 個；'
+        f'vendor 進來的 `@nexus/cordis*` {len(vendored)} 個；Rust {len(rust)} 個；`direct-deps.json` 共 {len(entries)} 列。'
+    )
+    return {'counts': counts, 'npm-ship': table(ship), 'vendored': table(vendored), 'rust': table(rust), 'dev': table(dev)}
+
+
+def marker_block(name: str) -> re.Pattern[str]:
+    return re.compile(rf'(<!-- direct-deps:{name}:begin -->\n)(.*?)(\n<!-- direct-deps:{name}:end -->)', re.S)
+
+
+def readme_errors(data: dict, text: str) -> list[str]:
+    errors = []
+    for name, body in render(data).items():
+        m = marker_block(name).search(text)
+        if not m:
+            errors.append(f'README 缺 direct-deps:{name} 這一塊')
+        elif m.group(2) != body:
+            errors.append(f'README 的 direct-deps:{name} 跟 direct-deps.json 不同，跑 --write')
+    return errors
+
+
+def sync_readme(data: dict, text: str) -> str:
+    for name, body in render(data).items():
+        text = marker_block(name).sub(lambda m: m.group(1) + body + m.group(3), text)
+    return text
+
+
 def main(argv: list[str]) -> int:
     if argv == ['--write']:
         data = build()
         DATA.parent.mkdir(parents=True, exist_ok=True)
         DATA.write_text(json.dumps(data, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+        README.write_text(sync_readme(data, README.read_text(encoding='utf-8')), encoding='utf-8')
         print(f'寫了 {len(data["entries"])} 列到 {DATA.relative_to(ROOT)}')
         return 0
     if argv == ['--check']:
-        errors = check(json.loads(DATA.read_text(encoding='utf-8')))
+        data = json.loads(DATA.read_text(encoding='utf-8'))
+        errors = check(data) + readme_errors(data, README.read_text(encoding='utf-8'))
         for line in errors:
             print(line)
         if not errors:
