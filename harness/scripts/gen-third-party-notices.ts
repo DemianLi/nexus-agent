@@ -590,9 +590,9 @@ const MIT_NOTICES = [
   { name: 'rutis', file: 'licenses/rutis-MIT.txt', url: 'https://github.com/arcships/rutis' },
 ] as const;
 
-function renderMitNotices(): string {
+export function renderMitNotices(root: string = ROOT): string {
   const blocks = MIT_NOTICES.map(({ name, file, url }) => {
-    const path = join(ROOT, file);
+    const path = join(root, file);
     if (!existsSync(path))
       throw new Error(`gen-third-party-notices：缺 ${file}（${name} 的 MIT 聲明）。`);
     const lines = readFileSync(path, 'utf8')

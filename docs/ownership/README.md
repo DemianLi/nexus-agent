@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | [`direct-deps.json`](direct-deps.json) | 每個直接相依一列：用到它的 manifest 與段落、是否出貨、授權、所屬、出處 | `.github/scripts/inventory_direct_deps.py --write` 產生（同時重寫本檔的表）；`--check` 對 manifest 對帳，也比對本檔的表與清單（#3030 的 CI 讀這份，跑 `--check` 即可） |
 | [`verbatim-scan.json`](verbatim-scan.json) | 逐字照抄的兩種證據：跟 Cordis、rutis 比出來的相同行，與程式碼註解自己寫明的來源 | `.github/scripts/inventory_verbatim_scan.py` |
-| [`provenance.json`](provenance.json) | 逐字取自 Cordis 的值表（3 筆）與跟 Cordis 名稱、語意對應的 Rust 內核（5 筆）共 8 筆：種類、nexus 的位置、來源專案、來源的位置、說明；頂層記 Cordis 與 rutis 的 SHA | 人維護（沒有產生器）；#3030 的 CI 讀它，新的逐字照抄沒登記在這裡就擋 |
+| [`provenance.json`](provenance.json) | 逐字取自 Cordis 的值表與跟 Cordis 名稱、語意對應的 Rust 內核：種類、nexus 的位置、來源專案、來源的位置、說明；頂層記 Cordis 與 rutis 的 SHA | 人維護（沒有產生器）；#3030 的 CI 讀它，新的逐字照抄沒登記在這裡就擋 |
 | [`cordis-imports.json`](cordis-imports.json) | `@nexus/cordis*` 的 import 逐檔逐行 | `.github/scripts/count_cordis_imports.cjs` |
 
 ## 一、直接相依與所屬
