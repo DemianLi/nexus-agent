@@ -16,7 +16,7 @@
  * 腳本是資料：`content`、可選的 `toolCalls`（`name`／`args`／`id`）、`usage`、`error`、`tokenDelayMs`，欄位照 `ScriptedChatModel`。
  * 沒有用到 `shared` 這種非資料的選項，要用的測試留在手搭的組裝上。
  *
- * 形狀是一顆 in-process 的假提供者，不是 HTTP 假端點。它在起動期讀、不在 `apply` 裡註冊，理由見 `model-provider.ts`。
+ * 形狀是一顆 in-process 的假提供者，不是 HTTP 假端點。它不在 `apply` 裡註冊，由 `resolveDefaultModel` 讀（每條 thread 組裝時），理由見 `model-provider.ts`。
  *
  * @module
  */

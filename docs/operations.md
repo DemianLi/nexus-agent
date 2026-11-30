@@ -2247,7 +2247,7 @@ serve 啟動時會讀 home 底下幾份狀態檔（[#1507](https://github.com/De
 
 **同一步平行跑的工具呼叫也有上限**：模型一步吐出很多顆工具呼叫時，同時在跑的最多 10 顆（照 dsh），
 其餘照模型給的順序等空位；一次性與背景子代理同一個值。要改就改清單裡 `agent-loop` 那一列的
-`config.maxParallelToolCalls`（至少 1，`1` 就是串行，同 dsh；改了要重啟）。**只有宣告了「可以重疊」的工具才會跟別顆重疊**，
+`config.maxParallelToolCalls`（至少 1，`1` 就是串行，同 dsh；每條對話組裝時讀，改了新對話生效，開著的對話不變）。**只有宣告了「可以重疊」的工具才會跟別顆重疊**，
 其餘一顆一顆照模型給的順序跑，同時也擋住後面的（[#711](https://github.com/DemianLi/nexus-agent/issues/711) 第 2 步，照 dsh）：
 基座工具靠名字表，只有 `read_file`、`task`（與選配的 `subagent`）可以重疊，`grep`、`glob`、`ls`、`write_file`、`edit_file`、`execute`
 與沒宣告的外掛工具都是獨佔；外掛工具要重疊，在工具的 `metadata` 上寫 `concurrencySafe: true`（只有剛好是 `true` 才算）。
@@ -2702,15 +2702,15 @@ patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
 | `embed-login`               | 嵌入方用服務憑證換一次性登入票、元件拿票兌換嵌入 cookie：有哪些嵌入方、憑證檔在哪、票多久作廢、cookie 多久失效；**只有 `serve` 用**（CLI 也載這一列，不讀）；**出廠沒有嵌入方（沒有這兩條路由）、票 60 秒、cookie 900 秒**，見〈嵌入方換票登入〉 | 有（兩格）                       | 關得掉（＝沒有嵌入方）   |
 | `deliverable-files`         | 交付檔的三個上限（一頁位元組／整檔位元組（只管整檔讀）／一頁行數）                                                             | 有（三格）                       | **關不掉**               |
 | `tool-text`                 | 工具結果的結構化資料（`meta`）與壓縮摘要全文放上線的位元組上限（結果文字本身不截）                                             | 有（一格）                       | **關不掉**               |
-| `projection-flush`          | 插件投影 frame 的合併視窗毫秒數 | 有（一格） | **關不掉** |
-| `tool-result-stash`         | 過大工具結果暫存的根目錄與保留天數 | 有（兩格，`root` 選配） | **關不掉** |
+| `projection-flush`          | 插件投影 frame 的合併視窗毫秒數                                                                                                | 有（一格）                       | **關不掉**               |
+| `tool-result-stash`         | 過大工具結果暫存的根目錄與保留天數                                                                                             | 有（兩格，`root` 選配）          | **關不掉**               |
 | `live-model`                | `--live` 時真實供應商的連線值（端點／預設模型 id／逾時／重試次數），加上模型型錄（每顆的窗口、輸出上限、收不收圖、怎麼關推理），以及全機的模型請求並行上限（選配，出廠不限） | 有                       | **關不掉**               |
 | `agent-default-model`       | 沒帶 `--live` 時用哪個模型提供者（出貨值 `cli-script` 是清單上的腳本提供者那一列）                                             | 有（一格）                       | **關不掉**               |
 | `recursion-limit`           | agent 迴圈的 super-step 上限                                                                                                   | 有（一格）                       | **關不掉**               |
 | `turn-timeout`              | `serve` 上一輪的時鐘上限，到點照停止鈕中止；**出廠 30 分鐘**，見〈執行上限〉                                                    | 有（一格）                       | 關得掉（關掉就是不限）   |
 | `agent-loop`                | 模型同一步吐出多顆工具呼叫時，同時在跑的最多幾顆                                                                               | 有（一格）                       | **關不掉**               |
 | `history-source`            | 模型歷史從哪裡來：`log`（出廠）送從會話日誌推出來的，見下面那一段；`state` 送 LangGraph state；`shadow` 送 state，另拿從會話日誌推出來的歷史比一次 | 有（一格）                       | 關得掉（＝`log`） |
-| `tool-fs`                   | 檔案工具的組態：`write`／`edit` 開關與讀檔的四個上限；**出廠全開** | 有（多格） | **關不掉** |
+| `tool-fs`                   | 檔案工具的組態：`write`／`edit` 開關與讀檔的四個上限；**出廠全開**                                                             | 有（多格）                       | **關不掉**               |
 
 **從 `session-persistence` 往下的這一段，除了 `session-persistence` 之外，都是「不裝功能、只講設定」的那一型；`session-persistence` 例外，
 它代表落盤本身**（[#612](https://github.com/DemianLi/nexus-agent/issues/612)，關掉就不落盤）。**擁有者分兩邊**：`session-persistence` 住在
