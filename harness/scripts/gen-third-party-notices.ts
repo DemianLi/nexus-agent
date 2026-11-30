@@ -585,6 +585,34 @@ OFL 允許字型跟著軟體一起散布、也允許內嵌，條件是：不能�
 `;
 }
 
+const MIT_NOTICES = [
+  { name: 'Cordis', file: 'licenses/cordis-MIT.txt', url: 'https://github.com/cordiverse/cordis' },
+  { name: 'rutis', file: 'licenses/rutis-MIT.txt', url: 'https://github.com/arcships/rutis' },
+] as const;
+
+function renderMitNotices(): string {
+  const blocks = MIT_NOTICES.map(({ name, file, url }) => {
+    const path = join(ROOT, file);
+    if (!existsSync(path))
+      throw new Error(`gen-third-party-notices：缺 ${file}（${name} 的 MIT 聲明）。`);
+    const lines = readFileSync(path, 'utf8')
+      .split('\n')
+      .filter((line) => line.startsWith('Copyright (c)'));
+    if (lines.length === 0) throw new Error(`gen-third-party-notices：${file} 沒有 Copyright 行。`);
+    return `### ${name}
+
+[${name}](${url})，MIT。授權全文在產物的 [\`${file}\`](${file})。
+
+${lines.map((line) => `- \`${line}\``).join('\n')}
+`;
+  });
+  return `## Cordis 與 rutis 的 MIT 聲明
+
+nexus 的程式碼有取自 Cordis、參考 Cordis 與 rutis 設計之處，出處登記在 [\`docs/ownership/provenance.json\`](docs/ownership/provenance.json)。兩份 MIT 聲明永久保留，放在 \`licenses/\` 並進產物，不依 \`harness/vendor/\` 是否還在。
+
+${blocks.join('\n')}`;
+}
+
 /**
  * libvips 那一段：根 lockfile 裡有 {@link SHIPPED_LIBVIPS} 時才產生，版本取自 lockfile（各平台的開發機裝的是自己平台那一顆，
  * 讀 store 會因機器而異）。這一段同時是 LGPL-3.0 第 4 節 a) 要的「顯著告知」；b) 要的兩份全文由 `harness/scripts/release/pack.ts`
@@ -708,11 +736,12 @@ nexus-agent 用到下列第三方軟體。每個專案各自適用自己的授�
 
 完整的遞移閉包連同精確版本記在 [\`pnpm-lock.yaml\`](pnpm-lock.yaml)，可以用 \`pnpm licenses list\` 查看。
 
+${renderMitNotices()}
 ## vendor 的原始碼
 
 ### \`harness/vendor/\`
 
-Cordis 框架與它的 Loader、Include 以原始碼複製進 repo，不經 npm 安裝，改名放在 \`@nexus\` scope 底下。三個都是 MIT，每個目錄保留上游的 \`LICENSE\`。上游 commit 與本地修改記在 [\`harness/vendor/README.md\`](harness/vendor/README.md)。
+Cordis 框架與它的 Loader、Include 以原始碼複製進 repo，不經 npm 安裝，改名放在 \`@nexus\` scope 底下。下表 ${vendored.length} 個都是 MIT，每個目錄保留上游的 \`LICENSE\`。上游 commit 與本地修改記在 [\`harness/vendor/README.md\`](harness/vendor/README.md)。
 
 | 套件 | 上游套件名 | 來源 | 授權 |
 | --- | --- | --- | --- |

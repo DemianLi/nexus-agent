@@ -2,12 +2,13 @@
 
 地圖 [#3024](https://github.com/DemianLi/nexus-agent/issues/3024)。核對基準：`origin/develop` `9c1f7018cec8fc6246136ff513c2b7136cf76405`；參考來源的本機 clone：`references/cordis` `01b396240ce47cf2779c40af9bc445bb748fe112`、`references/rutis` `921892d92fe3564a6c039ab39fd927acf53ce58d`。只讀本機（安裝在 `node_modules/.pnpm` 的 `package.json`、本機 cargo registry 的 crate 原始碼、vendor 與 native 的檔案），沒有下載。
 
-這一份是給人讀的摘要；機器讀的在三個 JSON：
+這一份是給人讀的摘要；機器讀的在四個 JSON：
 
 | 檔 | 內容 | 誰產生、誰檢查 |
 | --- | --- | --- |
 | [`direct-deps.json`](direct-deps.json) | 每個直接相依一列：用到它的 manifest 與段落、是否出貨、授權、所屬、出處 | `.github/scripts/inventory_direct_deps.py --write` 產生（同時重寫本檔的表）；`--check` 對 manifest 對帳，也比對本檔的表與清單（#3030 的 CI 讀這份，跑 `--check` 即可） |
 | [`verbatim-scan.json`](verbatim-scan.json) | 逐字照抄的兩種證據：跟 Cordis、rutis 比出來的相同行，與程式碼註解自己寫明的來源 | `.github/scripts/inventory_verbatim_scan.py` |
+| [`provenance.json`](provenance.json) | 逐字取自 Cordis 的值表（3 筆）與跟 Cordis 名稱、語意對應的 Rust 內核（5 筆）共 8 筆：種類、nexus 的位置、來源專案、來源的位置、說明；頂層記 Cordis 與 rutis 的 SHA | 人維護（沒有產生器）；#3030 的 CI 讀它，新的逐字照抄沒登記在這裡就擋 |
 | [`cordis-imports.json`](cordis-imports.json) | `@nexus/cordis*` 的 import 逐檔逐行 | `.github/scripts/count_cordis_imports.cjs` |
 
 ## 一、直接相依與所屬
@@ -165,7 +166,7 @@ python3.12 .github/scripts/inventory_verbatim_scan.py declared '--source=dsh=\bd
 - `harness/packages/nexus-core/src/base-prompt-text.ts:4`：模板與格式化逐字照 `deepagents@1.13.1`（含提示詞，提示詞段落歸 [#3012](https://github.com/DemianLi/nexus-agent/issues/3012)）。
 - `harness/packages/nexus-core/src/code-language.ts:4`：逐字照抄 dsh 的 `@deepseek-ai/dsh-util-code-language`。
 - `harness/apps/harness/src/contained-backend.ts:404`：錯誤字句逐字照抄基座的 `performStringReplacement`。
-- **Cordis 本身**：`harness/packages/nexus-sdk/src/conformance.ts:36-46` 的 `FIBER_STATE`（六個狀態名與值 0 到 5）照上游 `harness/vendor/cordis/src/fiber.ts:91-96` 的 `FiberState` 抄一份；註解寫理由是 `const enum` 在 `verbatimModuleSyntax` 下讀不到。這是掃描找到的唯一一處 nexus 自己的程式碼逐字取自 Cordis 的值。
+- **Cordis 本身**：nexus 自己的程式碼裡逐字取自 Cordis 的值表（`FIBER_STATE`、`STATE`、`LOG_LEVEL_NUMBERS`）與語意對應，都登記在 [`provenance.json`](provenance.json)；逐字掃描只抓得到其中碰巧含「verbatim」字樣的一處，所以以那份清單為準。
 
 ## 三、`@nexus/cordis*` 的 import 重數（卡第 6 項）
 
@@ -263,10 +264,10 @@ python3.12 .github/scripts/inventory_verbatim_scan.py declared '--source=dsh=\bd
 | 選項 | 內容 | 代價 |
 | --- | --- | --- |
 | A | 刪 vendor 後仍在 repo 留一份 Cordis 的 MIT 聲明（例如 `licenses/` 加一份，並由 `THIRD_PARTY_NOTICES.md` 的產生器列出） | 多一個要維護的檔；之後還要決定 rutis 要不要同樣處理 |
-| B | 只在還有逐字取自 Cordis 的程式碼時才留（今天掃到的是 `FIBER_STATE`，第二節） | 要有一條規則判斷「還有沒有」；#3030 的 CI 檢查可以順便擋「還有照抄卻沒聲明」 |
+| B（demian 2026-11-30 選定） | Cordis 與 rutis 的 MIT 聲明都永久保留，rutis 帶第二位版權人；放在 `licenses/`（`cordis-MIT.txt`、`rutis-MIT.txt`）並進產物，`THIRD_PARTY_NOTICES.md` 由產生器從 `licenses/` 列出，不依 `harness/vendor/`（#3393） | 多兩個要維護的檔；出處登記在 [`provenance.json`](provenance.json) |
 | C | 一個都不留，改在文件寫「參考了 Cordis 與 rutis 的設計」 | 取決於上面第 4 點的判斷；這一份不判斷 |
 
-不論選哪個，#3030 的 CI 要不要把 `FIBER_STATE` 這種值照抄也算在內，是另一個要定的範圍。
+新的逐字照抄沒登記在 [`provenance.json`](provenance.json) 時，由 #3030 的 CI 擋。
 
 ## 五、驗收對照
 

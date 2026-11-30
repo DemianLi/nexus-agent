@@ -1,0 +1,95 @@
+{
+  "schema": 1,
+  "method": "人讀兩邊程式碼對出來的登記；不是掃描產物。新的逐字照抄沒登記在這裡，由 #3030 的 CI 擋",
+  "refs": {
+    "cordis": "01b396240ce47cf2779c40af9bc445bb748fe112",
+    "rutis": "921892d92fe3564a6c039ab39fd927acf53ce58d"
+  },
+  "entries": [
+    {
+      "kind": "verbatim-value",
+      "nexus": [{ "path": "harness/packages/nexus-sdk/src/conformance.ts", "lines": [39, 46] }],
+      "source": "cordis",
+      "source_locations": [{ "path": "packages/core/src/fiber.ts", "lines": [90, 97] }],
+      "what": "FIBER_STATE：FiberState 六個狀態名與值 0 到 5"
+    },
+    {
+      "kind": "verbatim-value",
+      "nexus": [
+        { "path": "harness/apps/harness/src/measure/cordis-1386/tree.ts", "lines": [24, 31] }
+      ],
+      "source": "cordis",
+      "source_locations": [{ "path": "packages/core/src/fiber.ts", "lines": [90, 97] }],
+      "what": "STATE：FiberState 六個狀態名與值 0 到 5"
+    },
+    {
+      "kind": "verbatim-value",
+      "nexus": [{ "path": "harness/apps/harness/src/server-log.ts", "lines": [31, 36] }],
+      "source": "cordis",
+      "source_locations": [{ "path": "packages/core/src/logger.ts", "lines": [13, 18] }],
+      "what": "LOG_LEVEL_NUMBERS：LoggerLevel 四個等級的值 0 到 3，名字改成小寫"
+    },
+    {
+      "kind": "semantic-correspondence",
+      "nexus": [
+        { "path": "harness/native/sandbox-spawner/host/src/kernel/mod.rs", "lines": [73, 80] }
+      ],
+      "source": "cordis",
+      "source_locations": [{ "path": "packages/core/src/fiber.ts", "lines": [90, 97] }],
+      "what": "fiber 的六個狀態（Pending、Loading、Active、Failed、Unloading、Disposed）同名；nexus 的順序是 Unloading 在 Disposed 前，也沒有數值"
+    },
+    {
+      "kind": "semantic-correspondence",
+      "nexus": [
+        { "path": "harness/native/sandbox-spawner/host/src/kernel/fiber.rs", "lines": [3, 4] },
+        { "path": "harness/native/sandbox-spawner/host/src/kernel/mod.rs", "lines": [15, 15] }
+      ],
+      "source": "cordis",
+      "source_locations": [
+        { "path": "packages/core/src/fiber.ts", "lines": [84, 84] },
+        { "path": "packages/core/src/fiber.ts", "lines": [152, 152] },
+        { "path": "packages/core/src/fiber.ts", "lines": [240, 240] }
+      ],
+      "what": "epoch：依賴實體換了，已啟用的 fiber 先卸載再重新套用"
+    },
+    {
+      "kind": "semantic-correspondence",
+      "nexus": [
+        { "path": "harness/native/sandbox-spawner/host/src/kernel/service.rs", "lines": [38, 46] },
+        { "path": "harness/native/sandbox-spawner/host/src/kernel/mod.rs", "lines": [475, 475] }
+      ],
+      "source": "cordis",
+      "source_locations": [
+        { "path": "packages/core/src/fiber.ts", "lines": [116, 116] },
+        { "path": "packages/core/src/fiber.ts", "lines": [148, 148] }
+      ],
+      "what": "每次 provide 一個 uid，依賴者用它判斷提供者換手"
+    },
+    {
+      "kind": "semantic-correspondence",
+      "nexus": [
+        { "path": "harness/native/sandbox-spawner/host/src/kernel/service.rs", "lines": [12, 33] }
+      ],
+      "source": "cordis",
+      "source_locations": [
+        { "path": "packages/core/src/fiber.ts", "lines": [139, 139] },
+        { "path": "packages/core/src/fiber.ts", "lines": [172, 172] }
+      ],
+      "what": "插件用 inject 宣告依賴的服務名"
+    },
+    {
+      "kind": "semantic-correspondence",
+      "nexus": [
+        { "path": "harness/native/sandbox-spawner/host/src/kernel/service.rs", "lines": [43, 46] },
+        { "path": "harness/native/sandbox-spawner/host/src/kernel/mod.rs", "lines": [20, 21] }
+      ],
+      "source": "cordis",
+      "source_locations": [
+        { "path": "packages/core/src/fiber.ts", "lines": [430, 430] },
+        { "path": "packages/core/src/fiber.ts", "lines": [461, 461] },
+        { "path": "packages/core/src/fiber.ts", "lines": [478, 478] }
+      ],
+      "what": "服務記錄依賴它的 fiber（dependents），提供者要等依賴者卸載完才收"
+    }
+  ]
+}

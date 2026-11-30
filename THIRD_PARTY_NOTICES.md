@@ -9,11 +9,28 @@ nexus-agent 用到下列第三方軟體。每個專案各自適用自己的授�
 
 完整的遞移閉包連同精確版本記在 [`pnpm-lock.yaml`](pnpm-lock.yaml)，可以用 `pnpm licenses list` 查看。
 
+## Cordis 與 rutis 的 MIT 聲明
+
+nexus 的程式碼有取自 Cordis、參考 Cordis 與 rutis 設計之處，出處登記在 [`docs/ownership/provenance.json`](docs/ownership/provenance.json)。兩份 MIT 聲明永久保留，放在 `licenses/` 並進產物，不依 `harness/vendor/` 是否還在。
+
+### Cordis
+
+[Cordis](https://github.com/cordiverse/cordis)，MIT。授權全文在產物的 [`licenses/cordis-MIT.txt`](licenses/cordis-MIT.txt)。
+
+- `Copyright (c) 2021-present Shigma`
+
+### rutis
+
+[rutis](https://github.com/arcships/rutis)，MIT。授權全文在產物的 [`licenses/rutis-MIT.txt`](licenses/rutis-MIT.txt)。
+
+- `Copyright (c) 2021-present Shigma (Cordis)`
+- `Copyright (c) 2026 eric8810 (rutis)`
+
 ## vendor 的原始碼
 
 ### `harness/vendor/`
 
-Cordis 框架與它的 Loader、Include 以原始碼複製進 repo，不經 npm 安裝，改名放在 `@nexus` scope 底下。三個都是 MIT，每個目錄保留上游的 `LICENSE`。上游 commit 與本地修改記在 [`harness/vendor/README.md`](harness/vendor/README.md)。
+Cordis 框架與它的 Loader、Include 以原始碼複製進 repo，不經 npm 安裝，改名放在 `@nexus` scope 底下。下表 4 個都是 MIT，每個目錄保留上游的 `LICENSE`。上游 commit 與本地修改記在 [`harness/vendor/README.md`](harness/vendor/README.md)。
 
 | 套件 | 上游套件名 | 來源 | 授權 |
 | --- | --- | --- | --- |
