@@ -56,6 +56,38 @@ class InventoryTest(unittest.TestCase):
         zod['uses'].pop()
         self.assertTrue(any('uses 跟 manifest 不同' in e for e in mod.check(data)))
 
+    def test_wrong_schema_is_reported(self) -> None:
+        data = committed()
+        data['schema'] = 2
+        self.assertEqual(mod.check(data), ['schema 不是 1：2'])
+
+    def test_workspace_packages_must_match_manifest_names(self) -> None:
+        data = committed()
+        data['workspace_packages'].pop()
+        self.assertTrue(any('workspace_packages' in e for e in mod.check(data)))
+
+    def test_duplicate_entry_is_reported(self) -> None:
+        data = committed()
+        data['entries'].append(copy.deepcopy(data['entries'][0]))
+        key = (data['entries'][0]['ecosystem'], data['entries'][0]['name'])
+        self.assertEqual(mod.check(data), [f'{key} 重複'])
+
+    def test_found_status_needs_owner_source_too(self) -> None:
+        data = committed()
+        data['entries'][0]['owner_source'] = ''
+        self.assertTrue(any('標「查到」但沒有 owner 或 owner_source' in e for e in mod.check(data)))
+
+    def test_version_range_change_does_not_break_the_list(self) -> None:
+        data = committed()
+        zod = next(e for e in data['entries'] if e['name'] == 'zod')
+        self.assertTrue(all(set(u) == {'manifest', 'section'} for u in zod['uses']))
+        self.assertEqual(mod.check(data), [])
+
+    def test_two_installed_versions_use_the_one_the_manifest_resolves_to(self) -> None:
+        data = committed()
+        protocol = next(e for e in data['entries'] if e['name'] == '@langchain/protocol')
+        self.assertEqual(protocol['version'], '0.0.18')
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -62,8 +62,7 @@
       "uses": [
         {
           "manifest": "harness/native/sandbox-spawner/Cargo.toml",
-          "section": "dependencies",
-          "spec": "=0.4.7"
+          "section": "dependencies"
         }
       ],
       "version": "0.4.7",
@@ -82,13 +81,11 @@
       "uses": [
         {
           "manifest": "harness/native/sandbox-spawner/Cargo.toml",
-          "section": "dependencies",
-          "spec": "=0.2.191"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/native/sandbox-spawner/host/Cargo.toml",
-          "section": "dependencies",
-          "spec": "=0.2.191"
+          "section": "dependencies"
         }
       ],
       "version": "0.2.191",
@@ -107,8 +104,7 @@
       "uses": [
         {
           "manifest": "harness/native/sandbox-spawner/host/Cargo.toml",
-          "section": "dependencies",
-          "spec": "=0.13.5"
+          "section": "dependencies"
         }
       ],
       "version": "0.13.5",
@@ -127,8 +123,7 @@
       "uses": [
         {
           "manifest": "harness/native/sandbox-spawner/host/Cargo.toml",
-          "section": "dependencies",
-          "spec": "=3.9.0"
+          "section": "dependencies"
         }
       ],
       "version": "3.9.0",
@@ -147,8 +142,7 @@
       "uses": [
         {
           "manifest": "harness/native/sandbox-spawner/host/Cargo.toml",
-          "section": "dependencies",
-          "spec": "=0.23.46"
+          "section": "dependencies"
         }
       ],
       "version": "0.23.46",
@@ -167,8 +161,7 @@
       "uses": [
         {
           "manifest": "harness/native/sandbox-spawner/host/Cargo.toml",
-          "section": "dependencies",
-          "spec": "=0.3.3"
+          "section": "dependencies"
         }
       ],
       "version": "0.3.3",
@@ -187,8 +180,7 @@
       "uses": [
         {
           "manifest": "harness/native/sandbox-spawner/host/Cargo.toml",
-          "section": "dependencies",
-          "spec": "=1.0.154"
+          "section": "dependencies"
         }
       ],
       "version": "1.0.154",
@@ -207,8 +199,7 @@
       "uses": [
         {
           "manifest": "harness/native/sandbox-spawner/host/Cargo.toml",
-          "section": "dependencies",
-          "spec": "=1.54.1"
+          "section": "dependencies"
         }
       ],
       "version": "1.54.1",
@@ -227,8 +218,7 @@
       "uses": [
         {
           "manifest": "harness/packages/nexus-core/package.json",
-          "section": "dependencies",
-          "spec": "^4.12.2"
+          "section": "dependencies"
         }
       ],
       "version": "4.12.2",
@@ -247,88 +237,71 @@
       "uses": [
         {
           "manifest": "harness/apps/harness/package.json",
-          "section": "dependencies",
-          "spec": "^1.2.9"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-agent-loop/package.json",
-          "section": "dependencies",
-          "spec": "^1.2.9"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-core/package.json",
-          "section": "dependencies",
-          "spec": "^1.2.9"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-agent-instructions/package.json",
-          "section": "dependencies",
-          "spec": "^1.2.9"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-ask-user/package.json",
-          "section": "dependencies",
-          "spec": "^1.2.9"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-goal/package.json",
-          "section": "dependencies",
-          "spec": "^1.2.9"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-mcp/package.json",
-          "section": "dependencies",
-          "spec": "^1.2.9"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-plan-mode/package.json",
-          "section": "dependencies",
-          "spec": "^1.2.9"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-present/package.json",
-          "section": "dependencies",
-          "spec": "^1.2.9"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-sandbox-policy/package.json",
-          "section": "dependencies",
-          "spec": "^1.2.9"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-submit-record/package.json",
-          "section": "dependencies",
-          "spec": "^1.2.9"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-time-context/package.json",
-          "section": "dependencies",
-          "spec": "^1.2.9"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-todo/package.json",
-          "section": "dependencies",
-          "spec": "^1.2.9"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-token-meter/package.json",
-          "section": "devDependencies",
-          "spec": "^1.2.9"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-trajectory/package.json",
-          "section": "devDependencies",
-          "spec": "^1.2.9"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-tool-adapter/package.json",
-          "section": "dependencies",
-          "spec": "^1.2.9"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-tools/package.json",
-          "section": "dependencies",
-          "spec": "^1.2.9"
+          "section": "dependencies"
         }
       ],
       "version": "1.2.9",
@@ -347,38 +320,31 @@
       "uses": [
         {
           "manifest": "harness/apps/harness/package.json",
-          "section": "dependencies",
-          "spec": "^1.4.13"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-core/package.json",
-          "section": "dependencies",
-          "spec": "^1.4.13"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-ask-user/package.json",
-          "section": "dependencies",
-          "spec": "^1.4.13"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-goal/package.json",
-          "section": "dependencies",
-          "spec": "^1.4.13"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-plan-mode/package.json",
-          "section": "devDependencies",
-          "spec": "^1.4.13"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-submit-record/package.json",
-          "section": "dependencies",
-          "spec": "^1.4.13"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-tool-adapter/package.json",
-          "section": "dependencies",
-          "spec": "^1.4.13"
+          "section": "dependencies"
         }
       ],
       "version": "1.4.19",
@@ -397,8 +363,7 @@
       "uses": [
         {
           "manifest": "harness/apps/harness/package.json",
-          "section": "dependencies",
-          "spec": "^1.1.5"
+          "section": "dependencies"
         }
       ],
       "version": "1.1.5",
@@ -417,8 +382,7 @@
       "uses": [
         {
           "manifest": "harness/apps/harness/package.json",
-          "section": "dependencies",
-          "spec": "^1.9.23"
+          "section": "dependencies"
         }
       ],
       "version": "1.9.31",
@@ -437,8 +401,7 @@
       "uses": [
         {
           "manifest": "harness/apps/harness/package.json",
-          "section": "dependencies",
-          "spec": "^1.5.10"
+          "section": "dependencies"
         }
       ],
       "version": "1.5.10",
@@ -457,11 +420,10 @@
       "uses": [
         {
           "manifest": "harness/packages/nexus-wire/package.json",
-          "section": "dependencies",
-          "spec": "^0.0.18"
+          "section": "dependencies"
         }
       ],
-      "version": "0.0.19",
+      "version": "0.0.18",
       "license": "MIT",
       "repository": null,
       "owner": "LangChain, Inc.",
@@ -477,8 +439,7 @@
       "uses": [
         {
           "manifest": "harness/packages/nexus-plugin-mcp/package.json",
-          "section": "dependencies",
-          "spec": "^2.3.1"
+          "section": "dependencies"
         }
       ],
       "version": "2.3.1",
@@ -497,8 +458,7 @@
       "uses": [
         {
           "manifest": "harness/packages/nexus-plugin-mcp/package.json",
-          "section": "devDependencies",
-          "spec": "^2.1.1"
+          "section": "devDependencies"
         }
       ],
       "version": "2.1.1",
@@ -517,13 +477,11 @@
       "uses": [
         {
           "manifest": "harness/apps/harness/package.json",
-          "section": "devDependencies",
-          "spec": "^1.32.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-mcp/package.json",
-          "section": "devDependencies",
-          "spec": "^1.32.0"
+          "section": "devDependencies"
         }
       ],
       "version": "1.32.0",
@@ -542,8 +500,7 @@
       "uses": [
         {
           "manifest": "harness/packages/nexus-plugin-mcp/package.json",
-          "section": "devDependencies",
-          "spec": "^2.3.1"
+          "section": "devDependencies"
         }
       ],
       "version": "2.3.1",
@@ -562,283 +519,227 @@
       "uses": [
         {
           "manifest": "harness/apps/harness/package.json",
-          "section": "dependencies",
-          "spec": "workspace:*"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-agent-loop/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-approval-channel/package.json",
-          "section": "peerDependencies",
-          "spec": "workspace:*"
+          "section": "peerDependencies"
         },
         {
           "manifest": "harness/packages/nexus-approval-channel/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-commands/package.json",
-          "section": "peerDependencies",
-          "spec": "workspace:*"
+          "section": "peerDependencies"
         },
         {
           "manifest": "harness/packages/nexus-commands/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-fs/package.json",
-          "section": "peerDependencies",
-          "spec": "workspace:*"
+          "section": "peerDependencies"
         },
         {
           "manifest": "harness/packages/nexus-fs/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-agent-instructions/package.json",
-          "section": "peerDependencies",
-          "spec": "workspace:*"
+          "section": "peerDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-agent-instructions/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-ask-user/package.json",
-          "section": "peerDependencies",
-          "spec": "workspace:*"
+          "section": "peerDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-ask-user/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-echo/package.json",
-          "section": "peerDependencies",
-          "spec": "workspace:*"
+          "section": "peerDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-echo/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-feedback/package.json",
-          "section": "peerDependencies",
-          "spec": "workspace:*"
+          "section": "peerDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-feedback/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-goal/package.json",
-          "section": "peerDependencies",
-          "spec": "workspace:*"
+          "section": "peerDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-goal/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-mcp/package.json",
-          "section": "peerDependencies",
-          "spec": "workspace:*"
+          "section": "peerDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-mcp/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-permission-presets/package.json",
-          "section": "peerDependencies",
-          "spec": "workspace:*"
+          "section": "peerDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-permission-presets/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-plan-mode/package.json",
-          "section": "peerDependencies",
-          "spec": "workspace:*"
+          "section": "peerDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-plan-mode/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-present/package.json",
-          "section": "peerDependencies",
-          "spec": "workspace:*"
+          "section": "peerDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-present/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-quickjs/package.json",
-          "section": "peerDependencies",
-          "spec": "workspace:*"
+          "section": "peerDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-quickjs/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-sandbox-policy/package.json",
-          "section": "peerDependencies",
-          "spec": "workspace:*"
+          "section": "peerDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-sandbox-policy/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-skills/package.json",
-          "section": "peerDependencies",
-          "spec": "workspace:*"
+          "section": "peerDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-skills/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-submit-record/package.json",
-          "section": "peerDependencies",
-          "spec": "workspace:*"
+          "section": "peerDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-submit-record/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-system-prompt/package.json",
-          "section": "peerDependencies",
-          "spec": "workspace:*"
+          "section": "peerDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-system-prompt/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-time-context/package.json",
-          "section": "peerDependencies",
-          "spec": "workspace:*"
+          "section": "peerDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-time-context/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-todo/package.json",
-          "section": "peerDependencies",
-          "spec": "workspace:*"
+          "section": "peerDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-todo/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-token-meter/package.json",
-          "section": "peerDependencies",
-          "spec": "workspace:*"
+          "section": "peerDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-token-meter/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-trajectory/package.json",
-          "section": "peerDependencies",
-          "spec": "workspace:*"
+          "section": "peerDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-trajectory/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-projections/package.json",
-          "section": "peerDependencies",
-          "spec": "workspace:*"
+          "section": "peerDependencies"
         },
         {
           "manifest": "harness/packages/nexus-projections/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-sdk/package.json",
-          "section": "dependencies",
-          "spec": "workspace:*"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-session/package.json",
-          "section": "peerDependencies",
-          "spec": "workspace:*"
+          "section": "peerDependencies"
         },
         {
           "manifest": "harness/packages/nexus-session/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-skills/package.json",
-          "section": "peerDependencies",
-          "spec": "workspace:*"
+          "section": "peerDependencies"
         },
         {
           "manifest": "harness/packages/nexus-skills/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-tool-adapter/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-tools/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/vendor/include/package.json",
-          "section": "dependencies",
-          "spec": "workspace:*"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/vendor/loader/package.json",
-          "section": "dependencies",
-          "spec": "workspace:*"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/vendor/logger-console/package.json",
-          "section": "dependencies",
-          "spec": "workspace:*"
+          "section": "dependencies"
         }
       ],
       "version": "4.0.0-rc.12",
@@ -857,8 +758,7 @@
       "uses": [
         {
           "manifest": "harness/apps/harness/package.json",
-          "section": "dependencies",
-          "spec": "workspace:*"
+          "section": "dependencies"
         }
       ],
       "version": "1.2.0",
@@ -877,133 +777,107 @@
       "uses": [
         {
           "manifest": "harness/apps/harness/package.json",
-          "section": "dependencies",
-          "spec": "workspace:*"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-agent-loop/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-approval-channel/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-commands/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-fs/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-agent-instructions/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-ask-user/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-echo/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-feedback/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-goal/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-permission-presets/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-present/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-quickjs/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-skills/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-submit-record/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-system-prompt/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-time-context/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-todo/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-token-meter/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-trajectory/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-projections/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-sdk/package.json",
-          "section": "dependencies",
-          "spec": "workspace:*"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-session/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-skills/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-tools/package.json",
-          "section": "devDependencies",
-          "spec": "workspace:*"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/vendor/include/package.json",
-          "section": "dependencies",
-          "spec": "workspace:*"
+          "section": "dependencies"
         }
       ],
       "version": "1.0.0-rc.9",
@@ -1022,8 +896,7 @@
       "uses": [
         {
           "manifest": "harness/apps/harness/package.json",
-          "section": "dependencies",
-          "spec": "workspace:*"
+          "section": "dependencies"
         }
       ],
       "version": "1.0.0",
@@ -1042,8 +915,7 @@
       "uses": [
         {
           "manifest": "harness/packages/nexus-plugin-telemetry-otel/package.json",
-          "section": "dependencies",
-          "spec": "^0.221.0"
+          "section": "dependencies"
         }
       ],
       "version": "0.221.0",
@@ -1062,8 +934,7 @@
       "uses": [
         {
           "manifest": "harness/packages/nexus-plugin-telemetry-otel/package.json",
-          "section": "dependencies",
-          "spec": "^0.221.0"
+          "section": "dependencies"
         }
       ],
       "version": "0.221.0",
@@ -1082,8 +953,7 @@
       "uses": [
         {
           "manifest": "harness/packages/nexus-plugin-telemetry-otel/package.json",
-          "section": "dependencies",
-          "spec": "^0.221.0"
+          "section": "dependencies"
         }
       ],
       "version": "0.221.0",
@@ -1102,8 +972,7 @@
       "uses": [
         {
           "manifest": "harness/packages/nexus-plugin-telemetry-otel/package.json",
-          "section": "dependencies",
-          "spec": "^2.10.0"
+          "section": "dependencies"
         }
       ],
       "version": "2.10.0",
@@ -1122,8 +991,7 @@
       "uses": [
         {
           "manifest": "harness/packages/nexus-plugin-telemetry-otel/package.json",
-          "section": "dependencies",
-          "spec": "^0.221.0"
+          "section": "dependencies"
         }
       ],
       "version": "0.221.0",
@@ -1142,8 +1010,7 @@
       "uses": [
         {
           "manifest": "harness/vendor/cordis/package.json",
-          "section": "dependencies",
-          "spec": "^1.1.0"
+          "section": "dependencies"
         }
       ],
       "version": "1.1.0",
@@ -1162,8 +1029,7 @@
       "uses": [
         {
           "manifest": "harness/apps/harness/package.json",
-          "section": "devDependencies",
-          "spec": "^1.8.1"
+          "section": "devDependencies"
         }
       ],
       "version": "1.8.1",
@@ -1182,8 +1048,7 @@
       "uses": [
         {
           "manifest": "harness/apps/harness/package.json",
-          "section": "devDependencies",
-          "spec": "^4.0.9"
+          "section": "devDependencies"
         }
       ],
       "version": "4.0.9",
@@ -1202,8 +1067,7 @@
       "uses": [
         {
           "manifest": "harness/apps/harness/package.json",
-          "section": "devDependencies",
-          "spec": "^0.6.5"
+          "section": "devDependencies"
         }
       ],
       "version": "0.6.5",
@@ -1222,248 +1086,199 @@
       "uses": [
         {
           "manifest": "harness/apps/harness/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-agent-loop/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-approval-channel/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-brand/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-commands/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-core/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-deque/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-feedback/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-fs/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-goal/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-host-bridge/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-permission-presets/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-agent-instructions/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-ask-user/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-commands/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-echo/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-feedback/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-goal/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-mcp/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-memory/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-permission-presets/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-plan-mode/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-present/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-quickjs/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-sandbox-policy/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-skills/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-submit-record/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-system-prompt/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-telemetry-otel/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-time-context/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-todo/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-token-meter/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-trajectory/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-workspace-changes/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-projections/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-sdk/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-session/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-skills/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-subprocess/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-system-prompt/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-timeout/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-tool-adapter/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-tool-result/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-tools/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-wire/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/vendor/cordis/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/vendor/include/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/vendor/loader/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/vendor/logger-console/package.json",
-          "section": "devDependencies",
-          "spec": "^24.10.0"
+          "section": "devDependencies"
         }
       ],
       "version": "24.13.3",
@@ -1482,13 +1297,11 @@
       "uses": [
         {
           "manifest": "harness/apps/harness/package.json",
-          "section": "devDependencies",
-          "spec": "^7.8.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-sdk/package.json",
-          "section": "devDependencies",
-          "spec": "^7.8.0"
+          "section": "devDependencies"
         }
       ],
       "version": "7.8.0",
@@ -1507,8 +1320,7 @@
       "uses": [
         {
           "manifest": "harness/apps/harness/package.json",
-          "section": "devDependencies",
-          "spec": "^8.18.1"
+          "section": "devDependencies"
         }
       ],
       "version": "8.18.1",
@@ -1527,8 +1339,7 @@
       "uses": [
         {
           "manifest": "harness/apps/harness/package.json",
-          "section": "dependencies",
-          "spec": "^1.18.0"
+          "section": "dependencies"
         }
       ],
       "version": "1.18.0",
@@ -1547,8 +1358,7 @@
       "uses": [
         {
           "manifest": "harness/apps/harness/package.json",
-          "section": "devDependencies",
-          "spec": "8.20.0"
+          "section": "devDependencies"
         }
       ],
       "version": "8.20.0",
@@ -1567,8 +1377,7 @@
       "uses": [
         {
           "manifest": "harness/apps/harness/package.json",
-          "section": "dependencies",
-          "spec": "^1.8.1"
+          "section": "dependencies"
         }
       ],
       "version": "1.8.2",
@@ -1587,23 +1396,19 @@
       "uses": [
         {
           "manifest": "harness/vendor/cordis/package.json",
-          "section": "dependencies",
-          "spec": "^1.8.1"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/vendor/include/package.json",
-          "section": "dependencies",
-          "spec": "^1.8.1"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/vendor/loader/package.json",
-          "section": "dependencies",
-          "spec": "^1.8.1"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/vendor/logger-console/package.json",
-          "section": "dependencies",
-          "spec": "^1.8.1"
+          "section": "dependencies"
         }
       ],
       "version": "1.8.1",
@@ -1622,28 +1427,23 @@
       "uses": [
         {
           "manifest": "harness/apps/harness/package.json",
-          "section": "dependencies",
-          "spec": "~1.13.1"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-core/package.json",
-          "section": "dependencies",
-          "spec": "~1.13.1"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-agent-instructions/package.json",
-          "section": "dependencies",
-          "spec": "~1.13.1"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-present/package.json",
-          "section": "dependencies",
-          "spec": "~1.13.1"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-submit-record/package.json",
-          "section": "dependencies",
-          "spec": "~1.13.1"
+          "section": "dependencies"
         }
       ],
       "version": "1.13.1",
@@ -1662,13 +1462,11 @@
       "uses": [
         {
           "manifest": "harness/packages/nexus-core/package.json",
-          "section": "dependencies",
-          "spec": "^9.0.0"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-workspace-changes/package.json",
-          "section": "dependencies",
-          "spec": "^9.0.0"
+          "section": "dependencies"
         }
       ],
       "version": "9.0.0",
@@ -1687,228 +1485,183 @@
       "uses": [
         {
           "manifest": "harness/apps/harness/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-agent-loop/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-approval-channel/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-brand/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-commands/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-core/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-deque/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-feedback/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-fs/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-goal/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-host-bridge/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-permission-presets/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-agent-instructions/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-ask-user/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-commands/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-echo/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-feedback/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-goal/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-mcp/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-memory/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-permission-presets/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-plan-mode/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-present/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-quickjs/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-sandbox-policy/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-skills/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-submit-record/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-system-prompt/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-telemetry-otel/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-time-context/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-todo/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-token-meter/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-trajectory/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-workspace-changes/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-projections/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-sdk/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-session/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-skills/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-subprocess/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-system-prompt/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-timeout/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-tool-adapter/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-tool-result/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-tools/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-wire/package.json",
-          "section": "devDependencies",
-          "spec": "^9.39.0"
+          "section": "devDependencies"
         }
       ],
       "version": "9.39.5",
@@ -1927,8 +1680,7 @@
       "uses": [
         {
           "manifest": "harness/packages/nexus-core/package.json",
-          "section": "dependencies",
-          "spec": "^4.0.0"
+          "section": "dependencies"
         }
       ],
       "version": "4.0.0",
@@ -1947,8 +1699,7 @@
       "uses": [
         {
           "manifest": "harness/packages/nexus-core/package.json",
-          "section": "devDependencies",
-          "spec": "^1.0.21"
+          "section": "devDependencies"
         }
       ],
       "version": "1.0.21",
@@ -1967,8 +1718,7 @@
       "uses": [
         {
           "manifest": "harness/apps/harness/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.0"
+          "section": "devDependencies"
         }
       ],
       "version": "4.3.2",
@@ -1987,28 +1737,23 @@
       "uses": [
         {
           "manifest": "harness/apps/harness/package.json",
-          "section": "dependencies",
-          "spec": "^1.5.10"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-core/package.json",
-          "section": "dependencies",
-          "spec": "^1.5.10"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-mcp/package.json",
-          "section": "dependencies",
-          "spec": "^1.5.10"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-plan-mode/package.json",
-          "section": "dependencies",
-          "spec": "^1.5.10"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-sandbox-policy/package.json",
-          "section": "dependencies",
-          "spec": "^1.5.10"
+          "section": "dependencies"
         }
       ],
       "version": "1.5.10",
@@ -2027,8 +1772,7 @@
       "uses": [
         {
           "manifest": "harness/apps/harness/package.json",
-          "section": "dependencies",
-          "spec": ">=0.7.1 <0.10.0"
+          "section": "dependencies"
         }
       ],
       "version": "0.9.0",
@@ -2047,8 +1791,7 @@
       "uses": [
         {
           "manifest": "harness/apps/harness/package.json",
-          "section": "dependencies",
-          "spec": "^1.1.0"
+          "section": "dependencies"
         }
       ],
       "version": "1.1.0",
@@ -2067,8 +1810,7 @@
       "uses": [
         {
           "manifest": "harness/apps/harness/package.json",
-          "section": "dependencies",
-          "spec": "7.5.0"
+          "section": "dependencies"
         }
       ],
       "version": "7.5.0",
@@ -2087,8 +1829,7 @@
       "uses": [
         {
           "manifest": "harness/packages/nexus-plugin-quickjs/package.json",
-          "section": "dependencies",
-          "spec": "^0.32.0"
+          "section": "dependencies"
         }
       ],
       "version": "0.32.0",
@@ -2107,13 +1848,11 @@
       "uses": [
         {
           "manifest": "harness/apps/harness/package.json",
-          "section": "dependencies",
-          "spec": "^7.8.5"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-sdk/package.json",
-          "section": "dependencies",
-          "spec": "^7.8.5"
+          "section": "dependencies"
         }
       ],
       "version": "7.8.5",
@@ -2132,8 +1871,7 @@
       "uses": [
         {
           "manifest": "harness/apps/harness/package.json",
-          "section": "dependencies",
-          "spec": "0.35.5"
+          "section": "dependencies"
         }
       ],
       "version": "0.35.5",
@@ -2152,18 +1890,15 @@
       "uses": [
         {
           "manifest": "harness/apps/harness/package.json",
-          "section": "devDependencies",
-          "spec": "^4.22.4"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-mcp/package.json",
-          "section": "devDependencies",
-          "spec": "^4.22.4"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-workspace-changes/package.json",
-          "section": "devDependencies",
-          "spec": "^4.22.4"
+          "section": "devDependencies"
         }
       ],
       "version": "4.23.12",
@@ -2182,248 +1917,199 @@
       "uses": [
         {
           "manifest": "harness/apps/harness/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-agent-loop/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-approval-channel/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-brand/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-commands/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-core/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-deque/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-feedback/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-fs/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-goal/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-host-bridge/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-permission-presets/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-agent-instructions/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-ask-user/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-commands/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-echo/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-feedback/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-goal/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-mcp/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-memory/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-permission-presets/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-plan-mode/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-present/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-quickjs/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-sandbox-policy/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-skills/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-submit-record/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-system-prompt/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-telemetry-otel/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-time-context/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-todo/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-token-meter/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-trajectory/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-workspace-changes/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-projections/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-sdk/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-session/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-skills/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-subprocess/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-system-prompt/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-timeout/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-tool-adapter/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-tool-result/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-tools/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-wire/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/vendor/cordis/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/vendor/include/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/vendor/loader/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/vendor/logger-console/package.json",
-          "section": "devDependencies",
-          "spec": "^5.9.3"
+          "section": "devDependencies"
         }
       ],
       "version": "5.9.3",
@@ -2442,8 +2128,7 @@
       "uses": [
         {
           "manifest": "harness/packages/nexus-sdk/package.json",
-          "section": "devDependencies",
-          "spec": "^8.46.0"
+          "section": "devDependencies"
         }
       ],
       "version": "8.67.0",
@@ -2462,8 +2147,7 @@
       "uses": [
         {
           "manifest": "harness/packages/nexus-core/package.json",
-          "section": "dependencies",
-          "spec": "^8.12.3"
+          "section": "dependencies"
         }
       ],
       "version": "8.12.3",
@@ -2482,243 +2166,195 @@
       "uses": [
         {
           "manifest": "harness/apps/harness/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-agent-loop/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-approval-channel/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-brand/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-commands/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-core/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-deque/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-feedback/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-fs/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-goal/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-host-bridge/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-permission-presets/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-agent-instructions/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-ask-user/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-commands/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-echo/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-feedback/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-goal/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-mcp/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-memory/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-permission-presets/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-plan-mode/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-present/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-quickjs/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-sandbox-policy/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-skills/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-submit-record/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-system-prompt/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-telemetry-otel/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-time-context/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-todo/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-token-meter/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-trajectory/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-workspace-changes/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-projections/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-sdk/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-session/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-skills/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-subprocess/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-system-prompt/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-timeout/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-tool-adapter/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-tool-result/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-tools/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-wire/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/vendor/cordis/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/vendor/include/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/vendor/logger-console/package.json",
-          "section": "devDependencies",
-          "spec": "^4.1.11"
+          "section": "devDependencies"
         }
       ],
       "version": "4.1.11",
@@ -2737,8 +2373,7 @@
       "uses": [
         {
           "manifest": "harness/apps/harness/package.json",
-          "section": "dependencies",
-          "spec": "^8.21.3"
+          "section": "dependencies"
         }
       ],
       "version": "8.21.3",
@@ -2757,18 +2392,15 @@
       "uses": [
         {
           "manifest": "harness/apps/harness/package.json",
-          "section": "dependencies",
-          "spec": "^2.9.1"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-core/package.json",
-          "section": "dependencies",
-          "spec": "^2.9.1"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/vendor/include/package.json",
-          "section": "dependencies",
-          "spec": "^2.9.1"
+          "section": "dependencies"
         }
       ],
       "version": "2.9.1",
@@ -2787,158 +2419,127 @@
       "uses": [
         {
           "manifest": "harness/apps/harness/package.json",
-          "section": "dependencies",
-          "spec": "^4.6.7"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-agent-loop/package.json",
-          "section": "devDependencies",
-          "spec": "^4.6.7"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-commands/package.json",
-          "section": "devDependencies",
-          "spec": "^4.6.7"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-core/package.json",
-          "section": "dependencies",
-          "spec": "^4.6.7"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-agent-instructions/package.json",
-          "section": "dependencies",
-          "spec": "^4.6.7"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-ask-user/package.json",
-          "section": "dependencies",
-          "spec": "^4.6.7"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-echo/package.json",
-          "section": "dependencies",
-          "spec": "^4.6.7"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-feedback/package.json",
-          "section": "dependencies",
-          "spec": "^4.6.7"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-goal/package.json",
-          "section": "dependencies",
-          "spec": "^4.6.7"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-mcp/package.json",
-          "section": "dependencies",
-          "spec": "^4.6.7"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-memory/package.json",
-          "section": "dependencies",
-          "spec": "^4.6.7"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-permission-presets/package.json",
-          "section": "dependencies",
-          "spec": "^4.6.7"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-plan-mode/package.json",
-          "section": "dependencies",
-          "spec": "^4.6.7"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-present/package.json",
-          "section": "dependencies",
-          "spec": "^4.6.7"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-quickjs/package.json",
-          "section": "dependencies",
-          "spec": "^4.6.7"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-sandbox-policy/package.json",
-          "section": "dependencies",
-          "spec": "^4.6.7"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-skills/package.json",
-          "section": "dependencies",
-          "spec": "^4.6.7"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-submit-record/package.json",
-          "section": "dependencies",
-          "spec": "^4.6.7"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-system-prompt/package.json",
-          "section": "dependencies",
-          "spec": "^4.6.7"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-telemetry-otel/package.json",
-          "section": "dependencies",
-          "spec": "^4.6.7"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-time-context/package.json",
-          "section": "dependencies",
-          "spec": "^4.6.7"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-todo/package.json",
-          "section": "dependencies",
-          "spec": "^4.6.7"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-token-meter/package.json",
-          "section": "dependencies",
-          "spec": "^4.6.7"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-trajectory/package.json",
-          "section": "dependencies",
-          "spec": "^4.6.7"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-workspace-changes/package.json",
-          "section": "dependencies",
-          "spec": "^4.6.7"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-projections/package.json",
-          "section": "devDependencies",
-          "spec": "^4.6.7"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-sdk/package.json",
-          "section": "dependencies",
-          "spec": "^4.6.7"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-skills/package.json",
-          "section": "devDependencies",
-          "spec": "^4.6.7"
+          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-tool-adapter/package.json",
-          "section": "dependencies",
-          "spec": "^4.6.7"
+          "section": "dependencies"
         },
         {
           "manifest": "harness/packages/nexus-tools/package.json",
-          "section": "peerDependencies",
-          "spec": "^4.6.7"
+          "section": "peerDependencies"
         },
         {
           "manifest": "harness/packages/nexus-tools/package.json",
-          "section": "devDependencies",
-          "spec": "^4.6.7"
+          "section": "devDependencies"
         }
       ],
       "version": "4.6.7",

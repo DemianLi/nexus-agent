@@ -20,7 +20,7 @@
 - 一個例外：`@langchain/protocol` 的發布版沒有 `repository` 欄位，所屬取自它的 `LICENSE` 第 3 行 `Copyright (c) 2026 LangChain, Inc.`（README 指向 `github.com/langchain-ai/agent-protocol`）。
 - 「未知」：這一版沒有任何一列是未知（`direct-deps.json` 的 `status` 全是「查到」）。`--check` 保證每列要不是有 `owner` 與 `owner_source`，就是標「未知」而且 `owner` 為空。
 
-數字：npm 出貨且非 `@nexus/*` 的外部套件 31 個（PM 開卡時數的是 31，相同）；只在開發用的 17 個；vendor 進來的 `@nexus/cordis*` 4 個；Rust 8 個；`direct-deps.json` 共 60 列。
+數字：npm 出貨且非 `@nexus/*` 的外部套件 31 個；只在開發用的 17 個；vendor 進來的 `@nexus/cordis*` 4 個；Rust 8 個；`direct-deps.json` 共 60 列。「解析版本」是這份基準的 `node_modules` 裡該 manifest 實際解到的版本（兩個版本都裝時各取自己解到的）；`--check` 不比版本範圍與解析版本，只比相依名字、所在 manifest 與段落。
 
 ### npm 出貨
 
@@ -119,14 +119,14 @@
 重跑（在 repo 根目錄；兩個子命令各印自己的 JSON，`verbatim-scan.json` 是兩份輸出加上 `ref_hits` 每筆的 `what` 說明手工合在一起的）：
 
 ```bash
-python3 .github/scripts/inventory_verbatim_scan.py refs <外層>/references/cordis <外層>/references/rutis
-python3 .github/scripts/inventory_verbatim_scan.py declared '--source=dsh=\bdsh\b|deepseek-ai|DeepSeek 轉接器'
+python3.12 .github/scripts/inventory_verbatim_scan.py refs <外層>/references/cordis <外層>/references/rutis
+python3.12 .github/scripts/inventory_verbatim_scan.py declared '--source=dsh=\bdsh\b|deepseek-ai|DeepSeek 轉接器'
 ```
 
 ### 跟 Cordis、rutis 比的結果
 
 - **Cordis：0 處**。
-- **rutis：12 處**，全在 Rust；每一處都逐一讀過兩邊的內容，列在下面。這 12 處是 3 到 5 行的標準庫 `use`、`impl Drop` 清理、JSON 跳脫分支、百分號解碼迴圈尾段、tokio 執行期建構鏈這類寫法；沒有一處是一整個函式。窗口放寬到 2 行會多出很多只有 `use` 與括號的相同行，沒有逐一看。
+- **rutis：12 處**，11 處在 Rust、1 處在 TS（`summary-fidelity-cli.ts` 的三行欄位對映）；每一處都逐一讀過兩邊的內容，列在下面。這 12 處是 3 到 5 行的欄位對映、標準庫 `use`、`impl Drop` 清理、JSON 跳脫分支、百分號解碼迴圈尾段、tokio 執行期建構鏈這類寫法；沒有一處是一整個函式。窗口放寬到 2 行會多出很多只有 `use` 與括號的相同行，沒有逐一看。
 
 | nexus | 來源 | 相同的是什麼 |
 | --- | --- | --- |
@@ -258,7 +258,7 @@ python3 .github/scripts/inventory_verbatim_scan.py declared '--source=dsh=\bdsh\
 
 ## 五、驗收對照
 
-- 清單涵蓋每一個直接相依：`python3 .github/scripts/inventory_direct_deps.py --check` 對 manifest 與 `Cargo.toml` 的結果；`test_inventory_direct_deps.py` 證明漏一列、多一列、狀態矛盾、`ships` 判錯都會失敗。
+- 清單涵蓋每一個直接相依：`python3.12 .github/scripts/inventory_direct_deps.py --check` 對 manifest 與 `Cargo.toml` 的結果；`test_inventory_direct_deps.py` 證明漏一列、多一列、狀態矛盾、`ships` 判錯都會失敗。
 - 每列有所屬與出處，或明寫「未知」：同一個 `--check`。
 - 逐字照抄的掃描：第二節與 `verbatim-scan.json`。
 - import 重數：第三節與 `cordis-imports.json`。

@@ -48,8 +48,8 @@ def npm_uses() -> tuple[dict[str, list[dict]], list[str]]:
         workspace.append(pkg['name'])
         rel = str(path.relative_to(ROOT))
         for section in NPM_SECTIONS:
-            for name, spec in (pkg.get(section) or {}).items():
-                uses.setdefault(name, []).append({'manifest': rel, 'section': section, 'spec': spec})
+            for name in pkg.get(section) or {}:
+                uses.setdefault(name, []).append({'manifest': rel, 'section': section})
     workspace.append(json.loads((ROOT / 'web/package.json').read_text(encoding='utf-8'))['name'])
     return uses, sorted(workspace)
 
@@ -64,8 +64,7 @@ def cargo_uses() -> dict[str, list[dict]]:
                 if isinstance(spec, dict):
                     if 'path' in spec and 'version' not in spec:
                         continue
-                    spec = spec.get('version', '')
-                uses.setdefault(name, []).append({'manifest': rel, 'section': section, 'spec': spec})
+                uses.setdefault(name, []).append({'manifest': rel, 'section': section})
     return uses
 
 
@@ -87,10 +86,17 @@ def github_owner(url: str | None) -> str | None:
     return m.group(1) if m else None
 
 
-def installed_npm(name: str) -> dict | None:
-    base = ROOT / 'node_modules/.pnpm'
-    hits = sorted(base.glob(f'{name.replace("/", "+")}@*/node_modules/{name}/package.json'))
-    return json.loads(hits[-1].read_text(encoding='utf-8')) if hits else None
+def installed_npm(name: str, uses: list[dict]) -> dict | None:
+    resolved = []
+    for use in uses:
+        path = ROOT / Path(use['manifest']).parent / 'node_modules' / name / 'package.json'
+        if path.exists():
+            resolved.append(json.loads(path.read_text(encoding='utf-8')))
+    if not resolved:
+        return None
+    meta = dict(resolved[0])
+    meta['version'] = ', '.join(sorted({m['version'] for m in resolved}))
+    return meta
 
 
 def installed_crate(name: str, version: str) -> dict | None:
@@ -105,7 +111,7 @@ def lock_versions() -> dict[str, str]:
 
 
 def entry_npm(name: str, uses: list[dict]) -> dict:
-    meta = installed_npm(name)
+    meta = installed_npm(name, uses)
     row = {
         'ecosystem': 'npm', 'name': name, 'kind': 'external', 'ships': is_shipping('npm', uses), 'uses': uses,
         'version': None, 'license': None, 'repository': None, 'owner': None, 'owner_source': None, 'author': None,
