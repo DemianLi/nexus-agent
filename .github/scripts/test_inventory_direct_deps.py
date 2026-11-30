@@ -41,6 +41,12 @@ class InventoryTest(unittest.TestCase):
         data['entries'][0]['status'] = '未知'
         self.assertTrue(any('標「未知」卻有 owner' in e for e in mod.check(data)))
 
+    def test_unknown_status_without_owner_is_accepted(self) -> None:
+        data = committed()
+        row = data['entries'][0]
+        row.update(status='未知', owner=None, owner_source=None)
+        self.assertEqual(mod.check(data), [])
+
     def test_status_is_one_of_two_words(self) -> None:
         data = committed()
         data['entries'][0]['status'] = '大概是'

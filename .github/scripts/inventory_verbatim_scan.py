@@ -1,7 +1,7 @@
 """逐字照抄的掃描（#3025）：兩種證據，都只讀本機。
 
-    python3 .github/scripts/inventory_verbatim_scan.py refs <cordis clone> <rutis clone> [--window N]
-    python3 .github/scripts/inventory_verbatim_scan.py declared [--source=<標籤>=<regex>]...
+    python3.12 .github/scripts/inventory_verbatim_scan.py refs <cordis clone> <rutis clone> [--window N]
+    python3.12 .github/scripts/inventory_verbatim_scan.py declared [--source=<標籤>=<regex>]...
 
 `refs`：把 repo 裡的程式碼（vendor 以外）跟 Cordis、rutis 兩份本機 clone 的原始碼比，連續 N 行（預設 3）正規化後
 完全相同就列出。正規化：空白收成一個、只留英數至少 8 個字的行、略過註解行。印 JSON。
