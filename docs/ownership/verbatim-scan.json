@@ -1,0 +1,996 @@
+{
+  "schema": 1,
+  "method": ".github/scripts/inventory_verbatim_scan.py：refs 模式窗口 3 行；declared 模式",
+  "refs": {
+    "cordis": "01b396240ce47cf2779c40af9bc445bb748fe112",
+    "rutis": "921892d92fe3564a6c039ab39fd927acf53ce58d"
+  },
+  "ref_hits": [
+    {
+      "file": "harness/apps/harness/src/eval/summary-fidelity/summary-fidelity-cli.ts",
+      "lines": [143, 145],
+      "ref": {
+        "source": "rutis",
+        "file": "crates/rutis-dsh/src/aimux.rs",
+        "line": 331
+      },
+      "what": "三行 name/description/parameters 的欄位對映；一邊是 TS 物件、一邊是 Rust 結構，周圍不同"
+    },
+    {
+      "file": "harness/native/sandbox-spawner/host/examples/fake_mcp_server.rs",
+      "lines": [19, 21],
+      "ref": {
+        "source": "rutis",
+        "file": "crates/rutis-cli/src/main.rs",
+        "line": 146
+      },
+      "what": "標準庫的參數迴圈 std::env::args().skip(1) 加 while let／match arg.as_str()"
+    },
+    {
+      "file": "harness/native/sandbox-spawner/host/src/mcp/pool.rs",
+      "lines": [17, 19],
+      "ref": {
+        "source": "rutis",
+        "file": "crates/rutis-bridge/src/session/testing.rs",
+        "line": 30
+      },
+      "what": "三行 std::sync 與 std::time 的 use"
+    },
+    {
+      "file": "harness/native/sandbox-spawner/host/src/mcp/redact.rs",
+      "lines": [205, 209],
+      "ref": {
+        "source": "rutis",
+        "file": "crates/rutis/src/config/mod.rs",
+        "line": 245
+      },
+      "what": "JSON 字串跳脫的 match c 前五個分支；跳脫序列由 JSON 規格定，周圍函式不同"
+    },
+    {
+      "file": "harness/native/sandbox-spawner/host/src/proxy.rs",
+      "lines": [125, 133],
+      "ref": {
+        "source": "rutis",
+        "file": "crates/rutis-dsh/src/profile/layers.rs",
+        "line": 257
+      },
+      "what": "百分號解碼迴圈的尾段；前面的條件與取值寫法不同"
+    },
+    {
+      "file": "harness/native/sandbox-spawner/host/tests/common/fake_mcp.rs",
+      "lines": [8, 10],
+      "ref": {
+        "source": "rutis",
+        "file": "crates/rutis-host/src/connect/listen.rs",
+        "line": 12
+      },
+      "what": "三行 std 的 use"
+    },
+    {
+      "file": "harness/native/sandbox-spawner/host/tests/composition.rs",
+      "lines": [247, 249],
+      "ref": {
+        "source": "rutis",
+        "file": "crates/rutis-host/tests/reload.rs",
+        "line": 701
+      },
+      "what": "impl Drop 裡 child.kill() 與 child.wait() 兩句；型別名與其餘清理不同"
+    },
+    {
+      "file": "harness/native/sandbox-spawner/host/tests/mcp_redact.rs",
+      "lines": [5, 8],
+      "ref": {
+        "source": "rutis",
+        "file": "crates/rutis-dsh/tests/web.rs",
+        "line": 4
+      },
+      "what": "JSON 字串跳脫的 match c 前五個分支；跳脫序列由 JSON 規格定，周圍函式不同"
+    },
+    {
+      "file": "harness/native/sandbox-spawner/host/tests/mcp_supervisor.rs",
+      "lines": [299, 301],
+      "ref": {
+        "source": "rutis",
+        "file": "crates/rutis-bridge/tests/concurrent_launch.rs",
+        "line": 143
+      },
+      "what": "tokio 的 current_thread 執行期建構鏈（Builder::new_current_thread().enable_all().build().unwrap()）"
+    },
+    {
+      "file": "harness/native/sandbox-spawner/src/supervisor/process.rs",
+      "lines": [243, 247],
+      "ref": {
+        "source": "rutis",
+        "file": "crates/rutis-loader/src/runtime/binary.rs",
+        "line": 526
+      },
+      "what": "deadline.saturating_duration_since(Instant::now()) 再 is_zero() 回 false；前後邏輯不同"
+    },
+    {
+      "file": "harness/native/sandbox-spawner/tests/common/host.rs",
+      "lines": [245, 247],
+      "ref": {
+        "source": "rutis",
+        "file": "crates/rutis-host/tests/reload.rs",
+        "line": 701
+      },
+      "what": "impl Drop 裡 child.kill() 與 child.wait() 兩句"
+    },
+    {
+      "file": "harness/native/sandbox-spawner/tests/supervisor.rs",
+      "lines": [393, 395],
+      "ref": {
+        "source": "rutis",
+        "file": "crates/rutis-host/tests/reload.rs",
+        "line": 701
+      },
+      "what": "impl Drop 裡 child.kill() 與 child.wait() 兩句"
+    }
+  ],
+  "declared": [
+    {
+      "file": "harness/apps/harness/src/agent-factory.ts",
+      "line": 385,
+      "sources": ["deepagents"],
+      "text": "* 缺值時 `trigger` 一輩子不觸發、基座的 `keep` 一則逐字訊息都不留，兩個方向都不警告。"
+    },
+    {
+      "file": "harness/apps/harness/src/agent-factory.ts",
+      "line": 634,
+      "sources": ["deepagents"],
+      "text": "* 會話歷史落在 backend 的哪個前綴。**抄自基座，不是我們選的。**"
+    },
+    {
+      "file": "harness/apps/harness/src/background-delegation.ts",
+      "line": 18,
+      "sources": ["deepagents"],
+      "text": "*   工具清單那一步順手記下的基座實例：模型看到的是 core 逐字造的定義，實例由 `originalToolOf` 取回），內層的沙箱快照、圍堵、輸出上限、核准閘門看到的仍是 `task`。"
+    },
+    {
+      "file": "harness/apps/harness/src/background-delegation.ts",
+      "line": 182,
+      "sources": ["deepagents"],
+      "text": "* 逐字錨點，**換的是基座 1.13.1 的原文**；原文變了這裡的比對會落空，`background-delegation.test.ts` 的上游絆索會紅，"
+    },
+    {
+      "file": "harness/apps/harness/src/background-mode-assembly.test.ts",
+      "line": 4,
+      "sources": ["deepagents"],
+      "text": "* 一次性（不傳）：基座的 `task`，沒有那四顆——與今天逐字相同。"
+    },
+    {
+      "file": "harness/apps/harness/src/base-chat-openai.ts",
+      "line": 2,
+      "sources": ["@langchain/openai"],
+      "text": "* 照搬 `@langchain/openai@1.5.10`（MIT，Copyright (c) LangChain, Inc.；授權全文見"
+    },
+    {
+      "file": "harness/apps/harness/src/base-chat-openai.ts",
+      "line": 23,
+      "sources": ["@langchain/openai"],
+      "text": "* 沒有環繞函式時這條路照搬，差分測試比的就是它。撤除條件：差分測試不再拿 `@langchain/openai` 當基準。"
+    },
+    {
+      "file": "harness/apps/harness/src/contained-backend.ts",
+      "line": 33,
+      "sources": ["deepagents"],
+      "text": "* 結果形狀與錯誤字句照基座，`edit` 的字串替換逐字照抄 `performStringReplacement`；唯一不同的一句是寫到目錄上，"
+    },
+    {
+      "file": "harness/apps/harness/src/contained-backend.ts",
+      "line": 372,
+      "sources": ["deepagents"],
+      "text": "* 這裡要的是基座的字句逐字不變（不是 `TOOL_ERROR_PREFIX`），寫法同 `fs-tool-errors.ts` 的 `BASE_ERROR_WORD`。"
+    },
+    {
+      "file": "harness/apps/harness/src/contained-backend.ts",
+      "line": 404,
+      "sources": ["deepagents"],
+      "text": "* 字串替換。**錯誤字句逐字照抄基座的 `performStringReplacement`**（`deepagents` 沒有匯出）：模型看到的拒絕理由不因為這個 backend"
+    },
+    {
+      "file": "harness/apps/harness/src/contained-backend.ts",
+      "line": 1088,
+      "sources": ["deepagents"],
+      "text": "* （[#1563](https://github.com/DemianLi/nexus-agent/issues/1563) N0335）。替換用 {@link applyLiteralEdit}（錯誤字句逐字照基座，`old_string`／"
+    },
+    {
+      "file": "harness/apps/harness/src/contained-read-baseline.test.ts",
+      "line": 4,
+      "sources": ["deepagents"],
+      "text": "* 改成自己讀、串流、建視窗，這份要一直綠——字句與內容「逐字相同」不是靠讀基座原始碼抄，是靠這份對照。"
+    },
+    {
+      "file": "harness/apps/harness/src/contained-read-baseline.test.ts",
+      "line": 70,
+      "sources": ["deepagents"],
+      "text": "/** 把根目錄的絕對路徑換掉，讓基座帶路徑的錯誤字句可以逐字比對。 */"
+    },
+    {
+      "file": "harness/apps/harness/src/conversation-restore.test.ts",
+      "line": 337,
+      "sources": ["deepagents"],
+      "text": "* 那一格換成預覽。這裡比的是重算出來的與組裝好的 agent 實際換上的那則；兩者與基座逐字相同，由 core 的"
+    },
+    {
+      "file": "harness/apps/harness/src/conversation-restore.ts",
+      "line": 69,
+      "sources": ["deepagents"],
+      "text": "// `conversation-restore.test.ts` 比的是重算出來的與組裝點實際換上的那則；與基座逐字相同，由 core 的"
+    },
+    {
+      "file": "harness/apps/harness/src/deliverable-files.ts",
+      "line": 38,
+      "sources": ["deepagents"],
+      "text": "*    ——基座那支會弄壞二進位檔，逐字見 {@link readDeliverableBytes}。偏離的是載體，決議給的紀律"
+    },
+    {
+      "file": "harness/apps/harness/src/live-model.ts",
+      "line": 253,
+      "sources": ["@langchain/openai"],
+      "text": "* `wrapOpenAIClientError`（`base-chat-openai.ts`，照搬 `@langchain/openai` 1.5.10）在 adapter 層建出來的——條件是訊息命中"
+    },
+    {
+      "file": "harness/apps/harness/src/live-model.ts",
+      "line": 1197,
+      "sources": ["@langchain/openai"],
+      "text": "* `toCompletionsMessages`（`base-chat-openai.ts`，照搬 `@langchain/openai` 1.5.10 的 `convertMessagesToCompletionsMessageParams`）有兩條路：帶 `response_metadata.output_ver"
+    },
+    {
+      "file": "harness/apps/harness/src/model-failure-classification.test.ts",
+      "line": 276,
+      "sources": ["@langchain/openai"],
+      "text": "// M2 實測的 6.3 MB body 回的信封，逐字。`@langchain/openai` 認得 `maximum context length`，"
+    },
+    {
+      "file": "harness/apps/harness/src/patch-tool-calls.test.ts",
+      "line": 16,
+      "sources": ["deepagents"],
+      "text": "* **自有的補懸空呼叫 middleware 對上基座那顆：行為逐字相同。**"
+    },
+    {
+      "file": "harness/apps/harness/src/path-permissions.test.ts",
+      "line": 2,
+      "sources": ["deepagents"],
+      "text": "* `path-permissions.ts` 照抄的比對，拿基座**真的工具層**當對照（[#2260](https://github.com/DemianLi/nexus-agent/issues/2260)）："
+    },
+    {
+      "file": "harness/apps/harness/src/path-permissions.test.ts",
+      "line": 4,
+      "sources": ["deepagents"],
+      "text": "* 要跟這裡算出來的逐字相同（基座多一個 `Error: ` 開頭）；基座放行的，這裡也放行。"
+    },
+    {
+      "file": "harness/apps/harness/src/path-permissions.test.ts",
+      "line": 104,
+      "sources": ["deepagents"],
+      "text": "describe.each(Object.entries(RULE_SETS))('規則「%s」：跟基座的判定逐字相同', (_label, rules) => {"
+    },
+    {
+      "file": "harness/apps/harness/src/pruned-memory-saver.ts",
+      "line": 73,
+      "sources": ["@langchain/langgraph"],
+      "text": "/** 工具派工所在的 channel（`@langchain/langgraph` 的 `TASKS`，1.4.19，沒有匯出，這裡照抄）。 */"
+    },
+    {
+      "file": "harness/apps/harness/src/thread-pump.ts",
+      "line": 50,
+      "sources": ["deepagents"],
+      "text": "* 二、**逐字片段仍走基座的 frame**，同 #296。射程只到經過圍堵的呼叫——圍堵是每一層 middleware 陣列的"
+    },
+    {
+      "file": "harness/apps/harness/src/tracing.ts",
+      "line": 33,
+      "sources": ["@langchain/core"],
+      "text": "* 抄自 `@langchain/core@1.2.9` 的 `dist/utils/callbacks.js`。刻意抄而不是自己想一組："
+    },
+    {
+      "file": "harness/apps/harness/src/tracing.ts",
+      "line": 34,
+      "sources": ["deepagents"],
+      "text": "* 判定「有沒有在送」的清單與基座的清單一旦分岔，披露就會說反話。順序也照抄——"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/agent-assembly.ts",
+      "line": 28,
+      "sources": ["deepagents"],
+      "text": "* ## 照抄基座的組裝順序，不是照猜"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/agent-assembly.ts",
+      "line": 264,
+      "sources": ["deepagents"],
+      "text": "* 基座的子代理那一顆：`wrapModelCall` 先套 core 的 {@link taskToolOverride}（模型看到的 `task` 換成 core 逐字造的那一份）再交給"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/agent-assembly.ts",
+      "line": 400,
+      "sources": ["deepagents"],
+      "text": "// 不照搬基座那段補件（它會讓 profile 的 `generalPurposeSubagent` 設定有作用，我們不要）。"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/attachment-projection.ts",
+      "line": 75,
+      "sources": ["dsh"],
+      "text": "* 模型不收圖時，圖的佔位字。逐字照 dsh `textOnlyImageText`（`packages/llm/llm/src/content.ts:76`）：只用雜湊前八碼辨認。"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/attachment-ref.test.ts",
+      "line": 3,
+      "sources": ["dsh"],
+      "text": "* 檔案那一行逐字照 dsh `fileHandleText`（`packages/llm/llm/src/content.ts`，`5badb150`）；這裡把兩支措辭釘死。"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/attachment-ref.ts",
+      "line": 235,
+      "sources": ["dsh"],
+      "text": "* 一個檔案給模型的那一行。**逐字照 dsh `fileHandleText`**（`packages/llm/llm/src/content.ts`，`5badb150`）：檔名、位元組數、"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/base-prompt-text.test.ts",
+      "line": 2,
+      "sources": ["deepagents"],
+      "text": "* `base-prompt-text.ts` 照抄的文字跟基座逐位元組相同：同一份資料，交給基座自己的 middleware 渲染一次、這裡渲染一次，比兩段字。"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/base-prompt-text.ts",
+      "line": 4,
+      "sources": ["deepagents"],
+      "text": "* 模板與格式化逐字照 `deepagents@1.13.1`（`dist/langsmith-zm0ILQsV.js` 的 `SKILLS_SYSTEM_PROMPT`、`formatSkillsLocations`、"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/child-env.ts",
+      "line": 32,
+      "sources": ["dsh"],
+      "text": "* 名字像憑證的環境變數不交給子行程，照抄 dsh 的 `SENSITIVE_ENV_PATTERN`（`packages/subprocess/subprocess/src/index.ts:47`）。"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/code-language.ts",
+      "line": 4,
+      "sources": ["dsh"],
+      "text": "* **逐字照抄 dsh 的 `@deepseek-ai/dsh-util-code-language`**（`packages/util/code-language/src/index.ts`，`477b4f4`），"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/code-language.ts",
+      "line": 7,
+      "sources": ["dsh"],
+      "text": "* 日誌就不能改，所以改表之前先改 dsh 那份、再照抄。英文註解是原文。"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/commands.ts",
+      "line": 35,
+      "sources": ["dsh"],
+      "text": "/** 命令名的形狀。**正則照抄 dsh**——小寫開頭，其後小寫、數字、底線、連字號。 */"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/containment.ts",
+      "line": 168,
+      "sources": ["dsh"],
+      "text": "* 一樣）。**沒有統一預設是照抄來的**：dsh 的 `bash`／`read`／`write`／`edit` 都刻意不"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/feedback.ts",
+      "line": 45,
+      "sources": ["dsh"],
+      "text": "* 回饋的分類，**依畫面呈現的順序**。字面是日誌詞彙，照抄 dsh"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/fold.test.ts",
+      "line": 1115,
+      "sources": ["deepagents"],
+      "text": "it('清單全空也有一個，名字、描述、提示詞照抄基座那份', async () => {"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/fold.test.ts",
+      "line": 1371,
+      "sources": ["deepagents"],
+      "text": "// 這條原本用的是 `~/.deepagents/AGENTS.md` 與 `./AGENTS.md`——照抄基座 JSDoc 的那個"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/fold.ts",
+      "line": 1963,
+      "sources": ["deepagents"],
+      "text": "* 照抄的：名字、描述、提示詞與 `mode` 取基座匯出的 `GENERAL_PURPOSE_SUBAGENT`；root 的"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/fold.ts",
+      "line": 1971,
+      "sources": ["deepagents"],
+      "text": "* **工具不照抄，也是刻意的**：基座那份拿 root 的 `tools` 原樣（`effectiveTools`），root-only"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/image-offload.ts",
+      "line": 169,
+      "sources": ["dsh"],
+      "text": "* 這份請求還要再省略幾張最舊的才進得了額度；進得了回 0。逐字照 dsh `offloadedImagePrefixCount`（無 quantum）："
+    },
+    {
+      "file": "harness/packages/nexus-core/src/invalid-tool-args.ts",
+      "line": 35,
+      "sources": ["dsh"],
+      "text": "* （`containment.ts` 的 `classifyThrownToolError`）。dsh 那側也是同一個碼，下游分不開是照抄。"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/invalid-tool-args.ts",
+      "line": 82,
+      "sources": ["deepagents"],
+      "text": "*    （`packages/interaction/user-approval/src/index.ts:101-102`）。我們的酬載照抄基座 HITL 的形狀，"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/invalid-tool-args.ts",
+      "line": 136,
+      "sources": ["dsh"],
+      "text": "* 交給 `toolRefusal` 的那一句，**逐字照 dsh** 的 `ToolArgsError` 訊息"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/invalid-tool-args.ts",
+      "line": 142,
+      "sources": ["dsh"],
+      "text": "* 那一顆拿到的結果，**逐字照 dsh**：`toolErrorResult` 的 `Error: ` 加上 {@link INVALID_ARGUMENTS_REASON}"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/max-tokens.ts",
+      "line": 85,
+      "sources": ["dsh"],
+      "text": "* 子代理撞到上限時父代理看到的那一句，**逐字照 dsh**（`tool-subagent/src/index.ts:165`）。"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/max-tokens.ts",
+      "line": 90,
+      "sources": ["dsh"],
+      "text": "/** 已經寫出的那一段接在錯誤後面的標頭，逐字照 dsh（`tool-subagent/src/index.ts:194`）。 */"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/model-selection.ts",
+      "line": 12,
+      "sources": ["dsh"],
+      "text": "*    通知文字逐字照 dsh（{@link modelSwitchNoticeText}），來源標成非 user（#662：不把重複工具提醒的鏈清零）。"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/model-selection.ts",
+      "line": 50,
+      "sources": ["dsh"],
+      "text": "* 通知文字，**逐字**照 dsh（`model-selection.ts:53`）。"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/observation.ts",
+      "line": 8,
+      "sources": ["dsh"],
+      "text": "* ## 照抄 dsh 的哪些、退了哪一條"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/observation.ts",
+      "line": 135,
+      "sources": ["dsh"],
+      "text": "/** 錯誤碼照抄 dsh，句子中文——碼是給機器讀的，句子是給模型讀的。 */"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/observation.ts",
+      "line": 516,
+      "sources": ["dsh"],
+      "text": "* **它一顆服務都不註冊，`apply` 是空的。** 這不是漏寫，是照抄 dsh：那側"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/patch-tool-calls.ts",
+      "line": 12,
+      "sources": ["deepagents"],
+      "text": "* 逐字對照的證據是 `harness/apps/harness/src/patch-tool-calls.test.ts`：同一串訊息分別丟給基座那顆與這顆，"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/patch-tool-calls.ts",
+      "line": 51,
+      "sources": ["deepagents"],
+      "text": "// 這句話的措辭**逐字**照基座：成因其實是「那一輪被中斷」，不一定是「有新訊息進來」，"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/read-continuation.ts",
+      "line": 23,
+      "sources": ["dsh", "deepagents"],
+      "text": "* **措辭照抄，offset 的值不照抄。** dsh 的 `offset` 從 1 起算，deepagents 從 0 起算，所以下一頁的"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/repeat-reminder.ts",
+      "line": 151,
+      "sources": ["dsh"],
+      "text": "* 循環參照或 `undefined` 要處理，因為沒有一條輸入路徑產得出它們（照抄 dsh 的理由）。"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/sandbox.ts",
+      "line": 111,
+      "sources": ["deepagents"],
+      "text": "* 另一個檔（`a/../b.md` 對到的是 `/b.md`，那個檔在就認），但出不了界。**基座「拒 `..`」的那幾處副本**（`contained-backend.ts` 裡照抄 `resolvePath` 的內聯）"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/search-overflow.ts",
+      "line": 47,
+      "sources": ["dsh"],
+      "text": "*    dsh 的開頭一行（`Found 250 of 251 matches`）與結尾的定位照抄；`glob` 的定位措辭把 `sorted` 換成 `glob`——"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/search-overflow.ts",
+      "line": 300,
+      "sources": ["deepagents"],
+      "text": "* 完整的 `grep` 結果，排版逐字照基座 `formatGrepResults` 的 `content` 模式（`dist/langsmith-zm0ILQsV.js:420-425`），"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/search-overflow.ts",
+      "line": 319,
+      "sources": ["deepagents"],
+      "text": "/** 完整的 `ls` 結果，一行一項，逐字照基座 `createLsTool`（`dist/langsmith-zm0ILQsV.js:2040-2045`）。 */"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/session-log.ts",
+      "line": 854,
+      "sources": ["dsh"],
+      "text": "* 呼叫收尾時一顆，不逐字寫。**寫在配對的 `model/end` 之前**，所以順序同 dsh——回覆在前，它派發的"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/session-log.ts",
+      "line": 869,
+      "sources": ["dsh"],
+      "text": "* - **沒有 `stream`**（逐字的時間紀錄）。dsh 重播用的是整則訊息；`stream` 只在串流中途斷線、要把"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/session-log.ts",
+      "line": 962,
+      "sources": ["dsh"],
+      "text": "* 逐字照 dsh `image/offload`：`targets` 非空；每一格 `seq` 是**會產出訊息的那一顆事件**的 `seq`（`turn/start`、`user/message`、"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/session-log.ts",
+      "line": 1088,
+      "sources": ["deepagents"],
+      "text": "* **我們湊不出那把鎖，所以只留中間那顆。** 摘要器（流程照搬基座，`summarizer-engine.ts`）沒有「開始壓縮」與"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/session-stats.ts",
+      "line": 83,
+      "sources": ["dsh"],
+      "text": "* `apply` 對不相干的事件回**同一個參照**——dsh 那側拿 `Object.is` 閘住變更流，照抄。"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/session-store.ts",
+      "line": 35,
+      "sources": ["dsh"],
+      "text": "*   {@link StoredSessionSnapshot.revision} 照抄了：內容搜尋的索引就是 dsh 說的衍生讀取快取。"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/session-telemetry.ts",
+      "line": 129,
+      "sources": ["dsh"],
+      "text": "* 詞彙歸 seam 所有而不是歸某個後端，這樣披露就不必知道掛的是誰。三個值照抄 dsh 的"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/skill-catalog.ts",
+      "line": 423,
+      "sources": ["dsh"],
+      "text": "* 把一份技能渲染成交給模型照做的那一段，逐字照 dsh `renderSkillContent`（`skill/src/index.ts:170-214`，`687f282e`）："
+    },
+    {
+      "file": "harness/packages/nexus-core/src/skills-middleware.ts",
+      "line": 38,
+      "sources": ["deepagents"],
+      "text": "* 該藏的目錄不在 `ls` 裡。基座的解析一行都不動，格式化照抄基座（`base-prompt-text.test.ts` 釘住），沒有旗標的技能 prompt 位元組跟沒包時一樣。"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/spill-policy.ts",
+      "line": 9,
+      "sources": ["dsh"],
+      "text": "* - 通知的措辭逐字照抄（dsh `notice.ts:21-24`，`Omitted N bytes. Full formatted result stored at: …`），"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/spill-policy.ts",
+      "line": 126,
+      "sources": ["dsh"],
+      "text": "* 附在預覽後面的通知，逐字照 dsh `formatSpillNotice`（`notice.ts:21-24`）。"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/summarization.test.ts",
+      "line": 53,
+      "sources": ["dsh"],
+      "text": "* 讓摘要逐字留下最近 `count` 則的 `retainTokens`：前面 `count − 1` 則的 token 加一。dsh 的選尾巴是累加到 **≥** 保留量、"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/task-tool-definition.test.ts",
+      "line": 2,
+      "sources": ["deepagents"],
+      "text": "* 模型看到的 `task` 對著真的基座逐字比（[#2415](https://github.com/DemianLi/nexus-agent/issues/2415)）：同一份子代理清單，各交給基座"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/task-tool-definition.ts",
+      "line": 2,
+      "sources": ["deepagents"],
+      "text": "* 基座 `task` 在模型那一側的定義，由 core 逐字造出來（[#2415](https://github.com/DemianLi/nexus-agent/issues/2415)）。"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/task-tool-definition.ts",
+      "line": 7,
+      "sources": ["deepagents"],
+      "text": "* `task-tool-definition.test.ts` 對著真的基座逐字比，基座升級改了字就紅在那裡。"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/token-usage.ts",
+      "line": 62,
+      "sources": ["dsh"],
+      "text": "* `apply` 對不相干的事件回**同一個參照**——dsh 那側拿 `Object.is` 閘住變更流，照抄。"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/tool-events.ts",
+      "line": 13,
+      "sources": ["dsh"],
+      "text": "* 照抄，不是漏分類。**核准被拒不在這句裡**：dsh 的核准拒絕也沒碼，我們自 #1029 起多給四個，理由見 {@link ./tool-error-codes.ts | APPROVAL_REJECTED_BY_USER}。"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/tool-result-eviction.test.ts",
+      "line": 2,
+      "sources": ["deepagents"],
+      "text": "* 80k 搬移那一格對著真的基座逐字比（[#2415](https://github.com/DemianLi/nexus-agent/issues/2415) W3）：同一個請求、同一個"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/tool-result-eviction.ts",
+      "line": 4,
+      "sources": ["deepagents"],
+      "text": "* 規則與字串逐字照基座 `FilesystemMiddleware` 的 `wrapToolCall`（`deepagents@1.13.1`，`dist/langsmith-zm0ILQsV.js` 的 `processToolMessage`、"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/tool-result-eviction.ts",
+      "line": 6,
+      "sources": ["deepagents"],
+      "text": "* 逐字是因為已記下的日誌續接時要重算出模型當時看到的那則；`tool-result-eviction.test.ts` 對著真的基座比，基座升級改了字就紅在那裡。"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/tool-result-meta.ts",
+      "line": 9,
+      "sources": ["dsh"],
+      "text": "* `core/session/src/surface.ts:150-151`）。它原封不動上線，由 web 的卡片模型驗。**形狀逐字照 dsh**，"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/tool-result-meta.ts",
+      "line": 180,
+      "sources": ["dsh"],
+      "text": "* 每個 hunk 算一段 {@link FileDiff}。**逐行照抄 dsh 的 `computeHunkDiffs`**（`fs/tool-fs/src/diff.ts:35-59`，"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/tool-result-pruner.test.ts",
+      "line": 38,
+      "sources": ["dsh"],
+      "text": "/** 這一條擋的是「剪完比原本還大」——dsh 把它移到設定層，我們照抄。 */"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/tool-result-pruner.ts",
+      "line": 23,
+      "sources": ["deepagents"],
+      "text": "* 基座 `createFilesystemMiddleware` 的 `wrapToolCall`（組裝點換成 core 逐字移植的 `toolResultEvictionWrap`，"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/tool-result-pruner.ts",
+      "line": 118,
+      "sources": ["dsh"],
+      "text": "/** 每一段被剪掉的中段換成這個標記。結構照抄 dsh 的 `PRUNE_MARKER`，字面走中文。 */"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/tool-result-pruner.ts",
+      "line": 131,
+      "sources": ["dsh"],
+      "text": "/** dsh 的預設值，原值照抄（`compaction-tool-result-pruner/src/config.ts`）。 */"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/tool-result-pruner.ts",
+      "line": 141,
+      "sources": ["dsh"],
+      "text": "* dsh 在載入期做這件事（`resolveConfig`）。照抄的理由是它把一整類 bug 移到設定那一層："
+    },
+    {
+      "file": "harness/packages/nexus-core/src/turn-cancel.ts",
+      "line": 107,
+      "sources": ["dsh"],
+      "text": "/** 已經開始的呼叫被中止時交給 `toolRefusal` 的那一句。dsh 原文照抄（`tools/src/index.ts:1909-1920`）。 */"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/turn-cancel.ts",
+      "line": 110,
+      "sources": ["dsh"],
+      "text": "/** 還沒開始的呼叫被中止時交給 `toolRefusal` 的那一句。dsh 原文照抄（`agent-loop/src/tool-calls.ts:250-259`）。 */"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/untrusted-content.test.ts",
+      "line": 4,
+      "sources": ["dsh"],
+      "text": "* 其他測試都引用常數本身——常數被改成空字串，它們照樣綠。這一檔把字句逐字寫死，對照的是 dsh（`687f282e`）："
+    },
+    {
+      "file": "harness/packages/nexus-core/src/untrusted-content.ts",
+      "line": 15,
+      "sources": ["dsh"],
+      "text": "* （內部資料全走 MCP，[#949](https://github.com/DemianLi/nexus-agent/issues/949)）。字句只把 `web` 換成 `MCP`，其餘逐字照 dsh；"
+    },
+    {
+      "file": "harness/packages/nexus-core/src/untrusted-content.ts",
+      "line": 21,
+      "sources": ["dsh"],
+      "text": "/** 提示詞與截斷全文共用的警告，逐字照抄 dsh 的 `REFERENCE_WARNING`。 */"
+    },
+    {
+      "file": "harness/packages/nexus-plugin-goal/src/command.test.ts",
+      "line": 147,
+      "sources": ["dsh"],
+      "text": "// 這是 dsh README 逐字點名的那個例子。守的是「人的一句話不會被吃掉一個詞」。"
+    },
+    {
+      "file": "harness/packages/nexus-plugin-goal/src/command.ts",
+      "line": 89,
+      "sources": ["dsh"],
+      "text": "* 「pause after verification」這個字面目標，不是暫停——照抄 dsh 的文法。理由是這個命令"
+    },
+    {
+      "file": "harness/packages/nexus-plugin-goal/src/command.ts",
+      "line": 146,
+      "sources": ["dsh"],
+      "text": "* ——後者正是 session 續上之後那個 disarmed 邊要走的路。照抄 dsh 的分支。"
+    },
+    {
+      "file": "harness/packages/nexus-plugin-goal/src/command.ts",
+      "line": 201,
+      "sources": ["dsh"],
+      "text": "* 這一條與 `edit` / `pause` / `resume` 的不對稱是照抄 dsh 的，而且它是對的：clear 要的"
+    },
+    {
+      "file": "harness/packages/nexus-plugin-goal/src/command.ts",
+      "line": 223,
+      "sources": ["dsh"],
+      "text": "* **固定一句，不透出 `GoalError.code` 也不透出它的訊息**——照抄 dsh。域的訊息裡帶著"
+    },
+    {
+      "file": "harness/packages/nexus-plugin-goal/src/command.ts",
+      "line": 232,
+      "sources": ["dsh"],
+      "text": "* 錯誤分兩類，而分法照抄 dsh："
+    },
+    {
+      "file": "harness/packages/nexus-plugin-goal/src/tools.test.ts",
+      "line": 256,
+      "sources": ["dsh"],
+      "text": "* 不勸：說明**逐字**照 dsh。字串刻意在這裡再打一次而不是 import 常數——要動它的人"
+    },
+    {
+      "file": "harness/packages/nexus-plugin-goal/src/tools.ts",
+      "line": 37,
+      "sources": ["dsh"],
+      "text": "* ## 門檻只數輪數，「同一件事」那一半 dsh 明著交給模型——這是照抄進來的缺口"
+    },
+    {
+      "file": "harness/packages/nexus-plugin-goal/src/tools.ts",
+      "line": 221,
+      "sources": ["dsh"],
+      "text": "/** 模型自己報的 block 用這個 code 落庫。逐字照 dsh。 */"
+    },
+    {
+      "file": "harness/packages/nexus-plugin-goal/src/tools.ts",
+      "line": 225,
+      "sources": ["dsh"],
+      "text": "* 模型在**自己排的輪次裡**至少要撞同一堵牆幾輪才准報阻塞。照抄 dsh 的 3。"
+    },
+    {
+      "file": "harness/packages/nexus-plugin-goal/src/tools.ts",
+      "line": 392,
+      "sources": ["dsh"],
+      "text": "* 逐字相同）。**組裝沒接好的那幾句沒有碼**：dsh 沒有對應物。"
+    },
+    {
+      "file": "harness/packages/nexus-plugin-goal/src/tools.ts",
+      "line": 471,
+      "sources": ["dsh"],
+      "text": "* `create_goal` 的 `max_goal_rounds` 那格說明——**與 dsh 逐字相同**"
+    },
+    {
+      "file": "harness/packages/nexus-plugin-goal/src/wrapup.ts",
+      "line": 4,
+      "sources": ["dsh"],
+      "text": "* 照抄 dsh 的 `packages/goal/tool-goal/src/wrapup.ts`（對讀版本"
+    },
+    {
+      "file": "harness/packages/nexus-plugin-mcp/src/connection.ts",
+      "line": 175,
+      "sources": ["dsh"],
+      "text": "/** 這個工具的呼叫當場拋 dsh 那一句、不送請求（訊息逐字照抄 `tools.ts:280`）。 */"
+    },
+    {
+      "file": "harness/packages/nexus-plugin-mcp/src/resources.test.ts",
+      "line": 185,
+      "sources": ["dsh"],
+      "text": "// #1768：出處行 → 空行 → 前綴 → 空行 → 本文（照 dsh `fetch.ts:329`），前綴逐字是常數；列資源與列模板也一樣。"
+    },
+    {
+      "file": "harness/packages/nexus-plugin-mcp/src/resources.test.ts",
+      "line": 459,
+      "sources": ["dsh"],
+      "text": "// #1768：提示詞那一句逐字釘住（Q4 (a)、Q5 (a)）。主詞與範圍涵蓋結果、資源與錯誤文字；規則子句是 dsh `REFERENCE_WARNING` 的後半，"
+    },
+    {
+      "file": "harness/packages/nexus-plugin-mcp/src/supervisor.ts",
+      "line": 15,
+      "sources": ["dsh"],
+      "text": "*   回來；掉線之後等不到，就不重連、記一句，寧可停下也不讓兩代 server 同時活著。訊息的英文前半句逐字照 dsh。"
+    },
+    {
+      "file": "harness/packages/nexus-plugin-present/src/index.ts",
+      "line": 6,
+      "sources": ["dsh"],
+      "text": "* `Presented <path>` 的結果逐字照抄；拒絕的字句也照抄，**但不是每一句都有**——dsh 那句"
+    },
+    {
+      "file": "harness/packages/nexus-plugin-present/src/index.ts",
+      "line": 131,
+      "sources": ["dsh"],
+      "text": "* 模型看到的描述，**逐字照抄 dsh**（`tool-present/src/index.ts`）。它告訴模型**使用者需要一份"
+    },
+    {
+      "file": "harness/packages/nexus-plugin-sandbox-policy/src/index.ts",
+      "line": 70,
+      "sources": ["dsh"],
+      "text": "* 我們照搬的話，這一列在沒有 `--workspace` 的 CLI 上也在，CLI 就起不來；要照 dsh 拋就得有「按入口參數關掉這一列」的覆寫，那是 #46 Out of"
+    },
+    {
+      "file": "harness/packages/nexus-plugin-time-context/src/index.ts",
+      "line": 57,
+      "sources": ["dsh"],
+      "text": "*    **基線的規則改寫了，不是逐字搬 dsh 的 `apply`**：兩邊日誌的形狀不同。dsh 第 1 步時，這一輪的人話和 agent-instructions 的基線都還在「提議的"
+    },
+    {
+      "file": "harness/packages/nexus-plugin-time-context/src/index.ts",
+      "line": 128,
+      "sources": ["dsh"],
+      "text": "* 驗一個日誌上的時區名，逐字照 dsh `browserTimeZone`（`request-zone.ts:25-39`）：格式要對、`Intl` 要認得、**而且要等於這個執行期的正規名**。"
+    },
+    {
+      "file": "harness/packages/nexus-plugin-time-context/src/index.ts",
+      "line": 180,
+      "sources": ["dsh"],
+      "text": "* 第二行的字樣，逐字照 dsh `renderBrowserTimeZoneContext`。"
+    },
+    {
+      "file": "harness/packages/nexus-plugin-time-context/src/index.ts",
+      "line": 221,
+      "sources": ["dsh"],
+      "text": "* 把毫秒數格成整秒的 `1d 1h 1m 1s`，零的單位省略（秒一定寫）。負數鉗成 0。逐字照 dsh `formatDuration`。"
+    },
+    {
+      "file": "harness/packages/nexus-plugin-time-context/src/timestamp.ts",
+      "line": 2,
+      "sources": ["dsh"],
+      "text": "* 讀數裡那個時間戳的格式。逐字照 dsh `packages/context/time-context/src/timestamp.ts`（`687f282e`）：同一個格式器、同一個補 `GMT` 的規則。"
+    },
+    {
+      "file": "harness/packages/nexus-plugin-todo/src/index.ts",
+      "line": 55,
+      "sources": ["dsh"],
+      "text": "*    我們的工具回一句字串。模型看到的那句話逐字照抄 dsh 的"
+    },
+    {
+      "file": "harness/packages/nexus-plugin-todo/src/index.ts",
+      "line": 118,
+      "sources": ["dsh"],
+      "text": "/** content 空掉時的錯誤，逐字照 dsh。 */"
+    },
+    {
+      "file": "harness/packages/nexus-plugin-todo/src/index.ts",
+      "line": 122,
+      "sources": ["dsh"],
+      "text": "* content 重複時的錯誤，逐字照 dsh。"
+    },
+    {
+      "file": "harness/packages/nexus-plugin-todo/src/index.ts",
+      "line": 131,
+      "sources": ["dsh"],
+      "text": "* 禁止並行時多於一條 `in_progress` 的錯誤，逐字照 dsh。"
+    },
+    {
+      "file": "harness/packages/nexus-plugin-todo/src/index.ts",
+      "line": 165,
+      "sources": ["dsh"],
+      "text": "* **只有「活躍狀態」那一段跟著設定變**，因為那是並行政策唯一改變的指令——逐字照 dsh 的"
+    },
+    {
+      "file": "harness/packages/nexus-plugin-todo/src/index.ts",
+      "line": 213,
+      "sources": ["dsh"],
+      "text": "* 成功時回給模型的那句話，逐字照 dsh。"
+    },
+    {
+      "file": "harness/packages/nexus-plugin-todo/src/invariant.test.ts",
+      "line": 141,
+      "sources": ["dsh"],
+      "text": "* dsh 那條無條件的規則照抄過來的話，**每一次 subagent 的 `todo_write` 都會變成違規**，"
+    },
+    {
+      "file": "harness/packages/nexus-plugin-todo/src/invariant.ts",
+      "line": 18,
+      "sources": ["dsh"],
+      "text": "* **改了寫法的那一條：歸屬。** dsh 寫的是「不在開著的輪裡就報」，無條件。**我們照抄會"
+    },
+    {
+      "file": "harness/packages/nexus-plugin-workspace-changes/src/index.ts",
+      "line": 201,
+      "sources": ["dsh"],
+      "text": "// 照 dsh `src/index.ts:95-100`：上限在 `apply` 當下驗，訊息原文照抄。"
+    },
+    {
+      "file": "harness/packages/nexus-sdk/src/conformance.ts",
+      "line": 36,
+      "sources": ["cordis"],
+      "text": "* 上游 `FiberState` 的值（harness/vendor/cordis/src/fiber.ts）。它是 `const enum`，nexus 開了 `verbatimModuleSyntax`，"
+    },
+    {
+      "file": "harness/packages/nexus-wire/src/conversation.ts",
+      "line": 242,
+      "sources": ["dsh"],
+      "text": "* 的量測見 `wire-entry-timestamps.test.ts`。dsh 重新整理後還留得住 `firstTokenTime`，是因為它的日誌記了逐字的"
+    },
+    {
+      "file": "harness/packages/nexus-wire/src/conversation.ts",
+      "line": 540,
+      "sources": ["dsh"],
+      "text": "* 問人的一題。形狀照抄 dsh 的 `AskUserQuestionItem`：模型面的五格，加上只有內部生產者會填的"
+    },
+    {
+      "file": "harness/packages/nexus-wire/src/conversation.ts",
+      "line": 874,
+      "sources": ["dsh"],
+      "text": "* **空的 `selected` 且沒有 `custom` ＝ 那一題被跳過**，不是「答了空字串」。這是照抄 dsh"
+    },
+    {
+      "file": "harness/packages/nexus-wire/src/deliverables.ts",
+      "line": 71,
+      "sources": ["dsh"],
+      "text": "* **頁的上限是拒絕，不是截斷**（dsh `Config.maxBytes` 的理由逐字：「a silently cut page reads as the"
+    },
+    {
+      "file": "harness/packages/nexus-wire/src/protocol.ts",
+      "line": 1209,
+      "sources": ["dsh"],
+      "text": "* - **dsh 的 `time`、`ignorable`、`surfaceOp`、`sourceEventSeqs` 不照搬。** 那是 dsh 日誌事件的信封；nexus 下行送的是協定 `Event`，"
+    },
+    {
+      "file": "web/src/features/deliverable/preview.tsx",
+      "line": 17,
+      "sources": ["dsh"],
+      "text": "* **dsh 在這裡沒有上限**，累積多少段就畫多少。這一處不照抄（UI 不在技術實現標準的射程內，見 docs/web-ui.md §14.1）："
+    },
+    {
+      "file": "web/src/features/plan/review-view.ts",
+      "line": 89,
+      "sources": ["dsh"],
+      "text": "* 回成功結果（#1575 Q1 (b)，dsh `plan-mode/src/index.ts:291-296` 那句的意思）。**同一句寫死在 #1607**，兩邊逐字相同；"
+    },
+    {
+      "file": "web/src/features/question/view.ts",
+      "line": 209,
+      "sources": ["dsh"],
+      "text": "/** 一題的回答怎麼寫：選到的與自己寫的接起來；**兩者都空＝跳過**（照抄 dsh 的編碼，`AnswerEntry`）。 */"
+    },
+    {
+      "file": "web/src/features/tool/max-tokens-view.ts",
+      "line": 11,
+      "sources": ["dsh"],
+      "text": "* - **子代理**：`task` 以失敗收尾，結果是給模型看的英文（逐字照 dsh `tool-subagent/src/index.ts:165`、`:194`）。"
+    },
+    {
+      "file": "web/src/features/tool/result-card.ts",
+      "line": 10,
+      "sources": ["deepagents"],
+      "text": "*   我們的是 deepagents 的格式，照抄的話每一張都走通用卡。#601 已經定了 web 不從文字猜，只驗 `meta`。"
+    },
+    {
+      "file": "web/src/shared/markdown/cjk-friendly-strong.ts",
+      "line": 2,
+      "sources": ["dsh"],
+      "text": "* 照搬 dsh `packages/client/ui-primitives/src/markdown/cjkFriendlyStrong.ts`（本機 clone `ddefc45`，MIT，"
+    },
+    {
+      "file": "web/src/shared/markdown/incremental.ts",
+      "line": 2,
+      "sources": ["dsh"],
+      "text": "* 照搬 dsh `packages/client/ui-primitives/src/markdown/incremental.ts`（本機 clone `ddefc45`，MIT，"
+    }
+  ]
+}
