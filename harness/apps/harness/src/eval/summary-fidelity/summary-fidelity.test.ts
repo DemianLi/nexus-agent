@@ -260,14 +260,12 @@ describe('交接保真度評估（#2774）', () => {
 describe('新條目只剩指標的比例（#3396）', () => {
   const double = FIDELITY_VARIANTS.find((variant) => variant.id === 'double')!;
 
-  /** 條目那次回讀不成條目的字，現況那次照 KEEPS_EVERYTHING。 */
   const BAD_ENTRY = {
     profile: {},
     invoke: async (input: readonly BaseMessage[]) =>
       isEntryCall(input) ? { text: '' } : KEEPS_EVERYTHING.invoke(input),
   };
 
-  /** 第一段條目讀得成、第二段讀不成。 */
   const failsSecondEntry = () => {
     let entryCalls = 0;
     return {

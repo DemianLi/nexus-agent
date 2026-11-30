@@ -910,17 +910,16 @@ describe('跟真的組裝對得上', () => {
 });
 
 describe('新條目只剩指標（#3396）', () => {
-  /** 帶索引的摘要事件：`kinds` 每一筆是 `true`（有內文）或 `false`（只剩指標）。 */
-  function summary(kinds: readonly boolean[]): Entry {
+  function summary(drafted: readonly boolean[]): Entry {
     let index = '';
     let body = '';
-    kinds.forEach((drafted, at) => {
+    drafted.forEach((isDrafted, at) => {
       body = composeSummaryHead(
         index,
         {
           index: at + 1,
           range: [at, at + 1],
-          ...(drafted ? { draft: { title: '標題', lines: ['一行'] } } : {}),
+          ...(isDrafted ? { draft: { title: '標題', lines: ['一行'] } } : {}),
         },
         '現況',
       );

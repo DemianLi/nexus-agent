@@ -411,14 +411,13 @@ describe('historySearch', () => {
 describe('tallySummaryEntries（#3396）', () => {
   const draft: SummaryEntryDraft = { title: '標題', lines: ['一行'] };
 
-  /** 帶索引的摘要事件：`kinds` 每一筆是 `true`（有內文）或 `false`（只剩指標）。 */
-  function summaryEvent(seq: number, kinds: readonly boolean[]): SessionEvent {
+  function summaryEvent(seq: number, drafted: readonly boolean[]): SessionEvent {
     let index = '';
     let body = '';
-    kinds.forEach((drafted, at) => {
+    drafted.forEach((isDrafted, at) => {
       body = composeSummaryHead(
         index,
-        { index: at + 1, range: [at, at + 1], ...(drafted ? { draft } : {}) },
+        { index: at + 1, range: [at, at + 1], ...(isDrafted ? { draft } : {}) },
         '現況',
       );
       index = body.slice('<index>\n'.length, body.indexOf('\n</index>'));

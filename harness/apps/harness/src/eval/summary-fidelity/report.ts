@@ -17,7 +17,6 @@ function formatScores(values: readonly number[]): string {
   return `${mean(values).toFixed(2)}${range} n=${values.length}`;
 }
 
-/** 這些段新加的條目裡只剩指標的比例；沒有索引的段不算。 */
 function formatPointerOnly(
   summaries: readonly { readonly newEntryPointerOnly: boolean | undefined }[],
 ): string {

@@ -199,10 +199,6 @@ export interface SessionScan {
    * 指到的那一份的這一格（{@link formatScanReport}）。
    */
   readonly subagents: readonly SubagentLink[] | null;
-  /**
-   * 每顆 `compaction/summary` 新加的那一筆條目，有幾筆只剩指標（#3396）。只數每顆的最後一筆，不重複算抄過來的舊條目；
-   * 同一個生命週期內序號相同的兩顆只算後面那顆。`entries` 是 0 ＝ 沒有帶索引的摘要。
-   */
   readonly summaryEntries: SummaryEntryTally;
   /** 認不得而略過的事件顆數。 */
   readonly unknownEvents: number;
@@ -490,7 +486,6 @@ export async function readSessionLogs(roots: readonly string[]): Promise<{
   return { logs, unreadable };
 }
 
-/** 報表上新條目只剩指標的寫法；沒有帶索引的摘要印「—」。 */
 function formatPointerOnlyEntries(tally: SummaryEntryTally): string {
   if (tally.entries === 0) return '—';
   return `${tally.pointerOnly}／${tally.entries} 筆（${Math.round((tally.pointerOnly / tally.entries) * 100)}%）`;
