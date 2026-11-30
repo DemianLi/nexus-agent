@@ -10,7 +10,7 @@
  * - `WRITER` 寫方：往日誌寫輪事件（含評測與夾具產生器寫出的日誌）。
  * - `FOLD` fold 本身：`turn-fold.ts`。
  * - `FOLD_READER` 讀方（輪界問 fold）：輪的開、收、帶過來問 `foldTurn`；字面值只用來分派自己的記帳或內容。
- * - `CONTENT` 只讀內容：只讀 `turn/start` 的內容、`turn/end` 的 `reason`，或把 `session/end-seed` 當生命週期點，不推導輪界。
+ * - `CONTENT` 只讀內容（輪界另外問 fold 的檔，只要字面值本身只讀內容，也算這一格）：只讀 `turn/start` 的內容、`turn/end` 的 `reason`，或把 `session/end-seed` 當生命週期點，不推導輪界。
  * - `DECLARATION` 宣告與驗證：事件種類的宣告、清單與讀盤驗證。
  * - `FAILURE` 失敗訊號：把 `turn/failed` 當失敗讀。
  * - `RAW_REPAIR` 原始紀錄修復：作用在還沒驗過的原始紀錄上（目前沒有檔落在這一格；`jsonl-session-store.ts` 引的是 `turn-fold.ts` 的常數，沒有字面值）。
@@ -86,7 +86,7 @@ const ALLOWED: Readonly<Record<string, Entry>> = {
   'apps/harness/src/goal-driver.ts': {
     identity: 'CONTENT',
     literals: ['turn/start', 'turn/end'],
-    why: '輪界問 `foldTurn`；字面值只讀 `turn/end` 的 `reason` 與 goal 輪的 `goalId`',
+    why: '字面值只讀 `turn/end` 的 `reason` 與 goal 輪的 `goalId`；輪界問 `foldTurn` 但那不靠這些字面值',
   },
   'apps/harness/src/image-offload-wire.ts': {
     identity: 'CONTENT',
@@ -181,7 +181,7 @@ const ALLOWED: Readonly<Record<string, Entry>> = {
   'packages/nexus-core/src/model-history.ts': {
     identity: 'CONTENT',
     literals: ['session/end-seed'],
-    why: '清單裡列 `session/end-seed` 是不進模型的種類，不判輪界',
+    why: '`session/end-seed` 在「看到就整份重建已推出的歷史」的事件清單裡，不判輪界',
   },
   'packages/nexus-core/src/session-log.ts': {
     identity: 'DECLARATION',
@@ -236,7 +236,7 @@ const ALLOWED: Readonly<Record<string, Entry>> = {
   'packages/nexus-plugin-token-meter/src/fold.ts': {
     identity: 'FOLD_READER',
     literals: ['turn/start', 'turn/end', 'turn/failed', 'session/end-seed'],
-    why: '輪界問 `foldTurn`；字面值只用來分派自己的記帳；`session/end-seed` 收掉開著的呼叫是記帳（#3380 NOTE 4 留下，不是判輪界）',
+    why: '輪界問 `foldTurn`；字面值只用來分派自己的記帳；`session/end-seed` 收掉開著的呼叫是記帳，跟 `session-stats.ts` 用 `startsSegment` 做的是同一件事，只是這裡的 `switch` 本來就以事件種類分派，沒有改寫（#3380 NOTE 4 留下，不是判輪界）',
   },
   'packages/nexus-plugin-trajectory/src/trajectory.ts': {
     identity: 'FOLD_READER',
@@ -244,9 +244,9 @@ const ALLOWED: Readonly<Record<string, Entry>> = {
     why: '輪界問 `foldTurn`；字面值只用來分派軌跡自己的記帳',
   },
   'scripts/session-format-fixtures/generate.ts': {
-    identity: 'WRITER',
+    identity: 'CONTENT',
     literals: ['turn/end'],
-    why: '夾具產生器寫出日誌',
+    why: '把補結序列化成 `expected.json`，只讀 `turn/end` 的 `reason`；日誌是 CLI 與 `trigger-*.ts` 寫的',
   },
   'scripts/session-format-fixtures/in-tree/trigger-carried-turn.ts': {
     identity: 'WRITER',
@@ -294,9 +294,9 @@ const ALLOWED: Readonly<Record<string, Entry>> = {
     why: '夾具產生器寫出日誌',
   },
   'scripts/session-format-fixtures/in-tree/trigger-turn-feedback.ts': {
-    identity: 'WRITER',
+    identity: 'CONTENT',
     literals: ['turn/start'],
-    why: '夾具產生器寫出日誌',
+    why: '讀 CLI 寫好的第一顆 `turn/start` 的 `seq` 當評分目標，不寫輪事件',
   },
 };
 
