@@ -1,6 +1,6 @@
 //! 服務：以名稱登記、以型別取用；以及插件宣告依賴時用的 semver 範圍。
 //!
-//! 服務表全樹只有一份，同一個名字同一時間只能有一個提供者（隔離見 #2598，還沒做）；不同型別可以用同一個 `NAME`。取用時同時核名稱與 [`TypeId`]：
+//! 服務表全樹只有一份，同一個名字同一時間只能有一個提供者（隔離見 #2598，還沒做；提交中的候選另外暫存，見 [`super::Kernel::commit`]）；不同型別可以用同一個 `NAME`。取用時同時核名稱與 [`TypeId`]：
 //! 名稱對、型別不對回 [`KernelError::TypeMismatch`]，不會拿錯型別的值。
 
 use std::any::{Any, TypeId};
@@ -66,6 +66,18 @@ impl Store {
         self.by_name.insert(imp.name, uid);
         self.impls.insert(uid, imp);
         Ok(uid)
+    }
+
+    pub fn insert_staged(&mut self, imp: Impl) -> u64 {
+        self.next_uid += 1;
+        let uid = self.next_uid;
+        self.impls.insert(uid, imp);
+        uid
+    }
+
+    pub fn publish(&mut self, uid: u64) -> Option<u64> {
+        let name = self.impls.get(&uid)?.name;
+        self.by_name.insert(name, uid)
     }
 
     pub fn remove(&mut self, uid: u64) -> Option<Impl> {

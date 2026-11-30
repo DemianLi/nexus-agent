@@ -6,7 +6,7 @@
 
 ## 1. 內核怎麼推進（已合併）
 
-內核單執行緒、不用 async runtime。所有狀態轉換都發生在 `Kernel::run` 裡：`mount`、`dispose`、`update` 與插件經 `Cx` 做的登記，都只把 fiber 排進待做，不當場轉換。唯一的例外是 `emit`，它當場同步呼叫 listener，但 listener 也不能觸發狀態轉換。所以插件的回呼裡不會重入狀態機。宿主的事件迴圈每次醒來呼叫一次 `run`，睡多久看 `next_deadline`，醒來後用 `drain_events` 取走內核的事件寫 log 與稽核。（對照 Cordis 的 inertia 與每個 fiber 一個 driver：表 A10。nexus 設計要整棵樹一台收斂迴圈，今天的單執行緒推進已經是那個形狀。）
+內核單執行緒、不用 async runtime。所有狀態轉換都發生在 `Kernel::run` 裡：`mount`、`dispose`、`commit` 與插件經 `Cx` 做的登記，都只把 fiber 排進待做，不當場轉換。唯一的例外是 `emit`，它當場同步呼叫 listener，但 listener 也不能觸發狀態轉換。所以插件的回呼裡不會重入狀態機。宿主的事件迴圈每次醒來呼叫一次 `run`，睡多久看 `next_deadline`，醒來後用 `drain_events` 取走內核的事件寫 log 與稽核。（對照 Cordis 的 inertia 與每個 fiber 一個 driver：表 A10。nexus 設計要整棵樹一台收斂迴圈，今天的單執行緒推進已經是那個形狀。）
 
 ## 2. fiber 的六個狀態（已合併；列 A1）
 
@@ -15,19 +15,19 @@
 | Pending | 還沒 apply，或依賴不在 |
 | Loading | apply 回了「還沒好」，在等 |
 | Active | 已 apply |
-| Failed | apply 失敗、逾時，或自己回「停用」；之後只有 `update` 救得回來 |
+| Failed | apply 失敗、逾時，或自己回「停用」；照設定列掛上的，之後只有提交一棵再要這一列的樹（`commit`）救得回來；不是照設定列掛上的不歸提交管，要換只能收掉再重掛 |
 | Unloading | 在收尾 |
 | Disposed | 收完了；它的編號之後查不到，也不會被別的 fiber 重用 |
 
 - 每次轉換送一筆狀態事件。
 - 依賴的服務都在、提供者都 Active、版本符合宣告的範圍，fiber 才會 apply；缺一個就停在 Pending。
-- apply 失敗或逾時：這個 fiber 已經登記的 effect 全部收掉（回滾），停在 Failed，送一筆 `ApplyFailed`；自我停用同樣回滾並停在 Failed，送 `SelfDisabled`。例外：apply 期間來了 `update`，事件照送，但不停在 Failed，卸載後用新設定重來。
+- apply 失敗或逾時：這個 fiber 已經登記的 effect 全部收掉（回滾），停在 Failed，送一筆 `ApplyFailed`；自我停用同樣回滾並停在 Failed，送 `SelfDisabled`。這個 fiber 不會自己重來，照設定列掛上的，要救只能提交一棵再要這一列的樹，換一個候選頂替它（第 6 節）；不是照設定列掛上的不歸提交管，要換只能收掉再重掛。
 - 從沒啟用過的與 Failed 的 fiber 被收掉時，照樣經過 Unloading，收掉它們在啟用之前登記的 effect，再到 Disposed。
 - **設計（A1）**：保留這六態與 epoch，另加每個 fiber 的「裝載次數」，供診斷與重試預算用。TS 這一側的六態值表由 codegen 產生，取代 `harness/packages/nexus-sdk/src/conformance.ts:36-46` 那份抄來的 `FIBER_STATE`。
 
 ## 3. epoch 與依賴換手（已合併；列 B2）
 
-`epoch` 是「設定的修訂號加依賴實體的 uid 清單」。設定改了（修訂號加一）或任何一個依賴換手（uid 變了），epoch 就不同；已 Active 的 fiber 先卸載再用新 epoch 重新 apply。
+`epoch` 是依賴實體的 uid 清單。任何一個依賴換手（uid 變了），epoch 就不同；已 Active 的 fiber 先卸載再用新 epoch 重新 apply。設定不會在 fiber 身上改：換設定是提交（第 6 節）建一個新的候選 fiber。
 
 **設計（B2）**：epoch 改成只由消費者「實際綁定的」uid 組成。只有綁定的實體消失才變、才重載；同名的新實體出現時，已綁定的消費者不重載；epoch 相同的合併；閘門只看存在、Active、版本範圍。
 
@@ -49,11 +49,20 @@
 - 子 fiber 是父 fiber 的 effect，輪到時只被要求收掉，實際卸載在之後的步驟；父等全部子 fiber 收完才結束卸載。
 - 一個 effect 收尾回錯，只寫一筆事件，不擋其他 effect。
 
-## 6. update（已合併；列 C7）
+## 6. 提交期望樹（已合併；列 A14、C7、C12）
 
-`update` 對一個 fiber 套設定的補丁：修訂號加一，epoch 因此不同，Active 的 fiber 先卸載再用新設定重來；Failed 的 fiber 被它救回。`update` 本身也只是排進待做，在 `run` 裡生效。否決（`on_update_veto`）、執行期 diff（`apply_diff`）、`isolate` 三個入口今天回 `NotImplemented`（`kernel/mod.rs:406-408`、`:1057-1059`、`:1062-1064`），不靜默略過。
+執行期改樹只有一個入口 `Kernel::commit(tree)`：換設定、加列、拿掉列、換掉失敗的列，都是提交一棵新的樹。`mount` 只掛一個不歸提交管的 fiber，`load` 只在啟動時第一次填樹，`dispose` 收掉一個 fiber，三者都不改樹的期望狀態。
 
-**設計（A14、C7、C12）**：`update`、`restart`、`dispose`、`shutdown` 全收成一個入口「提交期望樹 → 接受或拒絕」；update 先過設定檢查與驗證函式，候選與舊版並存、健康才切換，切換前任何一步失敗，舊的都不動。
+- **接受或拒絕**：`commit` 當場檢查整棵樹，沒停用的列設定都解析得過、現在樹上必掛的列新樹裡都還在且沒停用。有一項不過就整棵拒絕：回 `CommitError`、送一筆 `CommitRejected`，樹上什麼都沒動，連 fiber 都沒建。同一時間只有一次提交在跑，之前那次還沒結束再提交回 `Busy`。
+- **對上舊的列**：同一層用列的名字加「第幾個同名的」對上。插件與設定都沒變的列不動；group 逐層比，改到哪一列就只動那一列。
+- **候選與舊版並存**：變了的列與新的列建成候選 fiber，各自照平常的規則 apply；候選提供的服務先暫存，名字表仍指著舊提供者，所以跟被取代或被拿掉的舊提供者同名不衝突；同一次提交裡新加的提供者與消費者看得到彼此。舊 fiber 在切換之前一個狀態都不動。
+- **健康才切**：每次 `run` 結束時判一次。候選有失敗或自我停用就立刻失敗；候選都穩定之後，每個候選的健康狀態都是 `Active` 才切換，否則失敗。切換才把候選的服務發佈到名字表、才開始收被取代與被拿掉的 fiber（依賴舊服務的 fiber 先重載、再收舊提供者，所以舊服務讀得到最後）、送 `Committed`。失敗則收掉候選、舊 fiber 與它們的服務都沒動、送 `CommitFailed`。
+- **失敗的列**：同一份設定再提交一次是重試，建一個候選頂替失敗或自我停用的那一個。
+- 候選在切換之前登記的 listener 與計時器照常運作，並存期間兩邊都會被叫到。
+
+`isolate` 今天回 `NotImplemented`（#2598），不靜默略過。
+
+**設計（A14、C7、C12）**：`restart`、`dispose`、`shutdown` 還沒各自成為入口，現在要重起就是再提交一次、要收掉就是提交一棵沒有那一列的樹；提交權照所有權政策、先過驗證函式，都等後面的內核卡。
 
 ## 7. 事件（已合併；列 A8、C1）
 
@@ -101,4 +110,4 @@
 | 崩潰：abort 加監督行程重起，重建 | JS 例外變成 Failed | 接住 panic，fiber 進 Failed | 偏離 rutis：不做 `catch_unwind` | A12 |
 | 驗證：確定性模擬為主，TLA+ 只留一小段 | 單執行緒、無形式驗證 | 多執行緒，shuttle 與 TLA+ | 偏離：nexus 內核單執行緒，模擬就夠 | A15 |
 
-**跟出處清單對得上的條目**（`docs/ownership/provenance.json` 的 `semantic-correspondence`，以 nexus 側的檔與行區分）：`kernel/mod.rs:73-80`（六態，A1）；`kernel/fiber.rs:3-4` 與 `kernel/mod.rs:15`（epoch，B2）；`kernel/service.rs:38-46` 與 `kernel/mod.rs:475`（uid，B1）；`kernel/service.rs:12-33`（`inject`，B9）；`kernel/service.rs:43-46` 與 `kernel/mod.rs:20-21`（依賴者與卸載順序，B1）。
+**跟出處清單對得上的條目**（`docs/ownership/provenance.json` 的 `semantic-correspondence`，以 nexus 側的檔與行區分）：`kernel/mod.rs:77-84`（六態，A1）；`kernel/fiber.rs:3-4` 與 `kernel/mod.rs:15`（epoch，B2）；`kernel/service.rs:38-46` 與 `kernel/mod.rs:467`（uid，B1）；`kernel/service.rs:12-33`（`inject`，B9）；`kernel/service.rs:43-46` 與 `kernel/mod.rs:20-21`（依賴者與卸載順序，B1）。

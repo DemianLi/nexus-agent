@@ -248,9 +248,9 @@ python3.12 .github/scripts/inventory_verbatim_scan.py declared '--source=dsh=\bd
 
 | 概念 | nexus Rust | Cordis |
 | --- | --- | --- |
-| fiber 的六個狀態（Pending、Loading、Active、Failed、Unloading、Disposed） | `kernel/mod.rs:73-80` | `packages/core/src/fiber.ts:91-96`（同樣六個名字） |
+| fiber 的六個狀態（Pending、Loading、Active、Failed、Unloading、Disposed） | `kernel/mod.rs:77-84` | `packages/core/src/fiber.ts:91-96`（同樣六個名字） |
 | epoch：依賴實體換了，已啟用的 fiber 先卸載再重新套用 | `kernel/fiber.rs:3-4`、`kernel/mod.rs:15` | `fiber.ts:84`、`152`、`240`（`epoch`） |
-| 每次 provide 一個 `uid`，依賴者用它判斷提供者換手 | `kernel/service.rs:38-46`、`kernel/mod.rs:475` | `fiber.ts:116`、`148`（`uid`） |
+| 每次 provide 一個 `uid`，依賴者用它判斷提供者換手 | `kernel/service.rs:38-46`、`kernel/mod.rs:467` | `fiber.ts:116`、`148`（`uid`） |
 | 插件用 `inject` 宣告依賴的服務名 | `kernel/service.rs:12-33`（`Inject`） | `fiber.ts:139`、`172`（`inject`） |
 | 服務記錄依賴它的 fiber，提供者要等依賴者卸載完才收 | `kernel/service.rs:43-46`（`dependents`）、`kernel/mod.rs:20-21` | `fiber.ts:430`、`461`、`478`（`dependents`） |
 
