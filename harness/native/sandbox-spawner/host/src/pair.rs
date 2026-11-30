@@ -311,24 +311,10 @@ impl Peer {
 }
 
 fn peer(fd: libc::c_int) -> Peer {
-    // SAFETY：ucred 是純資料，全零合法。
-    let mut cred: libc::ucred = unsafe { std::mem::zeroed() };
-    let Ok(mut len) = libc::socklen_t::try_from(std::mem::size_of::<libc::ucred>()) else {
-        return Peer::from_cred(None, 0);
-    };
-    // SAFETY：照 SO_PEERCRED 的大小傳 cred。
-    let rc = unsafe {
-        libc::getsockopt(
-            fd,
-            libc::SOL_SOCKET,
-            libc::SO_PEERCRED,
-            (&mut cred as *mut libc::ucred).cast(),
-            &mut len,
-        )
-    };
+    let cred = crate::peer::peer_cred(fd);
     // SAFETY：沒有參數。
     let uid = unsafe { libc::getuid() };
-    Peer::from_cred((rc == 0).then_some((cred.uid, cred.pid)), uid)
+    Peer::from_cred(cred.map(|c| (c.uid, c.pid)), uid)
 }
 
 fn failure(code: ErrorCode, message: &str) -> Result<Value, CallError> {

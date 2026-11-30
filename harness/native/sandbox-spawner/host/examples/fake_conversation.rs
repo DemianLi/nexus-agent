@@ -585,7 +585,8 @@ fn main() {
                         }
                     }
                     ("stderr-junk", kib) => {
-                        // SAFETY：改 fd 2 那條管線的容量。
+                        // SAFETY：改 fd 2 那條管線的容量（只有 Linux 有 `F_SETPIPE_SZ`，其他平台用預設容量）。
+                        #[cfg(target_os = "linux")]
                         assert!(unsafe { libc::fcntl(2, libc::F_SETPIPE_SZ, 1 << 20) } >= 1 << 20);
                         let mut junk = vec![b'j'; (kib.parse::<usize>().unwrap() << 10) - 1];
                         junk.push(b'\n');

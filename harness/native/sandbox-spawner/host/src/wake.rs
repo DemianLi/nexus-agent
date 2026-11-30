@@ -8,6 +8,40 @@ use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::sync::Arc;
 
+#[cfg(target_os = "linux")]
+fn new_pipe(fds: &mut [libc::c_int; 2]) -> io::Result<()> {
+    // SAFETY: `fds` 是兩個 c_int 的陣列，pipe2 成功時寫進兩個新的 fd。
+    if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC | libc::O_NONBLOCK) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// 沒有 `pipe2` 的平台：先 `pipe` 再補旗標。多執行緒下 fork 夾在兩步之間的窗口，宿主不在那個時間點 fork 工具（工具走監督行程）。
+#[cfg(not(target_os = "linux"))]
+fn new_pipe(fds: &mut [libc::c_int; 2]) -> io::Result<()> {
+    // SAFETY: `fds` 是兩個 c_int 的陣列，pipe 成功時寫進兩個新的 fd。
+    if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    for fd in *fds {
+        // SAFETY: fd 剛開出來。
+        let ok = unsafe {
+            libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) == 0
+                && libc::fcntl(fd, libc::F_SETFL, libc::O_NONBLOCK) == 0
+        };
+        if !ok {
+            let err = io::Error::last_os_error();
+            for fd in *fds {
+                // SAFETY: 兩個 fd 都還歸這裡。
+                unsafe { libc::close(fd) };
+            }
+            return Err(err);
+        }
+    }
+    Ok(())
+}
+
 /// 讀端（連同發 [`Waker`] 用的一份寫端）：給宿主 poll、由服務讀乾淨。
 pub struct Wake {
     read: OwnedFd,
@@ -21,10 +55,7 @@ pub struct Waker(Arc<OwnedFd>);
 impl Wake {
     pub fn new() -> io::Result<Wake> {
         let mut fds = [0 as libc::c_int; 2];
-        // SAFETY: `fds` 是兩個 c_int 的陣列，pipe2 成功時寫進兩個新的 fd。
-        if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC | libc::O_NONBLOCK) } != 0 {
-            return Err(io::Error::last_os_error());
-        }
+        new_pipe(&mut fds)?;
         // SAFETY: 兩個 fd 剛由 pipe2 開出來，這裡是唯一的擁有者。
         let (read, write) = unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
         Ok(Wake {

@@ -3,6 +3,8 @@
 //!
 //! 需要 `--features test-hooks`（partial 那條用它把 ABI 壓低，啟動前訊號那條用它延後子行程的 setsid，子行程 panic 那幾條用它讓子行程故意 panic）。
 
+#![cfg(target_os = "linux")]
+
 mod common;
 
 use nexus_sandbox_spawner::protocol::{self, Event, FailKind, Mode, Request, Spawn};

@@ -1,4 +1,3 @@
-#![cfg(target_os = "linux")]
 //! 橋的兩種語言對接（#2583）：真的 [`nexus_host::pair::Pair`] listen，起 node 跑
 //! `harness/packages/nexus-host-bridge/src/pair-leaf-probe.ts`（TS 的葉子連線，印的事件見該檔檔頭），斷言兩邊看到的一致。
 //! `收下就拒絕_葉子不讀就寫_hello_每一條都讀得到_rejected` 起的是 `src/pair-reject-probe.ts`：不經葉子的連線函式庫，直接用 node 的 socket。

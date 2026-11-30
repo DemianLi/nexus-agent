@@ -13,7 +13,9 @@
 
 use std::fs;
 use std::io;
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::fd::OwnedFd;
+#[cfg(target_os = "linux")]
+use std::os::fd::{AsRawFd, FromRawFd};
 
 /// 最多掃幾輪。每一輪只對「還沒送過訊號」的活行程送；到了上限還有新的就停，照常收屍並記稽核。
 pub const MAX_ROUNDS: usize = 8;
@@ -249,32 +251,8 @@ pub fn kill_member(host: libc::pid_t, member: &Member) -> Kill {
         host,
         member,
         read_member,
-        |pid| {
-            // SAFETY：`pidfd_open` 只回一個新的 fd，成功時交給 `OwnedFd` 管。
-            let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
-            if fd < 0 {
-                return Err(errno());
-            }
-            // SAFETY：`fd` 是剛開成功的 fd，沒有別人持有。
-            Ok(unsafe { OwnedFd::from_raw_fd(fd as i32) })
-        },
-        |pidfd| {
-            // SAFETY：`pidfd` 有效；`info` 傳空指標，核心用預設的。
-            let rc = unsafe {
-                libc::syscall(
-                    libc::SYS_pidfd_send_signal,
-                    pidfd.as_raw_fd(),
-                    libc::SIGKILL,
-                    std::ptr::null::<libc::siginfo_t>(),
-                    0,
-                )
-            };
-            if rc == 0 {
-                Ok(())
-            } else {
-                Err(errno())
-            }
-        },
+        pidfd_open,
+        pidfd_send_kill,
         |pid| {
             // SAFETY：只送訊號給單一 pid。
             if unsafe { libc::kill(pid, libc::SIGKILL) } == 0 {
@@ -334,6 +312,46 @@ pub fn kill_member_with(
         Err(libc::ESRCH) => Kill::Gone,
         Err(code) => Kill::Failed(code),
     }
+}
+
+#[cfg(target_os = "linux")]
+fn pidfd_open(pid: libc::pid_t) -> Result<OwnedFd, i32> {
+    // SAFETY：`pidfd_open` 只回一個新的 fd，成功時交給 `OwnedFd` 管。
+    let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
+    if fd < 0 {
+        return Err(errno());
+    }
+    // SAFETY：`fd` 是剛開成功的 fd，沒有別人持有。
+    Ok(unsafe { OwnedFd::from_raw_fd(fd as i32) })
+}
+
+#[cfg(target_os = "linux")]
+fn pidfd_send_kill(pidfd: &OwnedFd) -> Result<(), i32> {
+    // SAFETY：`pidfd` 有效；`info` 傳空指標，核心用預設的。
+    let rc = unsafe {
+        libc::syscall(
+            libc::SYS_pidfd_send_signal,
+            pidfd.as_raw_fd(),
+            libc::SIGKILL,
+            std::ptr::null::<libc::siginfo_t>(),
+            0,
+        )
+    };
+    if rc == 0 {
+        Ok(())
+    } else {
+        Err(errno())
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn pidfd_open(_pid: libc::pid_t) -> Result<OwnedFd, i32> {
+    Err(libc::ENOSYS)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn pidfd_send_kill(_pidfd: &OwnedFd) -> Result<(), i32> {
+    Err(libc::ENOSYS)
 }
 
 fn errno() -> i32 {
@@ -793,11 +811,13 @@ mod tests {
 
     /// 領頭加兩個成員的收尾：測試中途 panic 也要殺乾淨（`Drop` 在 unwind 時照跑）。
     /// 只動這個測試自己 fork 出來的行程。成員 pid 還沒讀到就 panic 時，殺領頭那一組只收得到留在組內的第一個成員；自己換了組的第二個會留下（窗口只有領頭 fork 完到管線讀完這一小段）。
+    #[cfg(target_os = "linux")]
     struct Forked {
         leader: libc::pid_t,
         members: Vec<libc::pid_t>,
     }
 
+    #[cfg(target_os = "linux")]
     impl Drop for Forked {
         fn drop(&mut self) {
             // SAFETY：只送訊號、收自己的子行程。
@@ -814,6 +834,7 @@ mod tests {
 
     /// fork 出自成 session 的領頭，領頭底下兩個成員：第一個留在領頭那一組（名字設成非 UTF-8 加 `)`）、第二個自己換行程群組。
     /// 回收尾用的 [`Forked`]（`members` 還空著）與讀成員 pid 的管線讀端。
+    #[cfg(target_os = "linux")]
     fn fork_leader_with_two_members() -> (Forked, libc::c_int) {
         let mut fds = [0 as libc::c_int; 2];
         // SAFETY：fork 之後子行程只呼叫 async-signal-safe 的函式（setsid、fork、setpgid、write、pause）。
@@ -862,6 +883,7 @@ mod tests {
     }
 
     /// 從管線讀出兩個成員的 pid（領頭 fork 完就寫進來），記進 `forked`。
+    #[cfg(target_os = "linux")]
     fn read_member_pids(forked: &mut Forked, read_end: libc::c_int) -> [libc::pid_t; 2] {
         let mut pids = [0 as libc::pid_t; 2];
         for pid in &mut pids {
@@ -881,6 +903,7 @@ mod tests {
     /// 留在組內的那一個把名字設成非 UTF-8 位元組加 `)`（`prctl(PR_SET_NAME)`），掃得到才算數。
     /// 兩個都掃得到、送得到、掃完都不在（死了留成領頭的殭屍也算）；領頭不動。結束時領頭一併收掉，不留行程。
     #[test]
+    #[cfg(target_os = "linux")]
     fn kills_members_of_a_session_including_one_that_changed_group() {
         let (mut forked, read_end) = fork_leader_with_two_members();
         let leader = forked.leader;
@@ -939,6 +962,7 @@ mod tests {
     /// 測試中途 panic 也不留行程：領頭與兩個成員都被收掉（領頭讀不到，成員不在或已死）。
     /// 成員要寫「不在或已死」：領頭死後成員的殭屍交給 pid 1，容器裡的 pid 1 不一定收。
     #[test]
+    #[cfg(target_os = "linux")]
     fn zg1_a_panic_midway_leaves_no_process_behind() {
         let mut seen = None;
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -961,6 +985,7 @@ mod tests {
     }
 
     /// 真的 `/proc`：自己讀得到自己，session 欄與 `getsid` 一致；不存在的 pid 是 `Ok(None)`。
+    #[cfg(target_os = "linux")]
     #[test]
     fn reads_the_real_proc_for_this_process() {
         let me = std::process::id() as libc::pid_t;

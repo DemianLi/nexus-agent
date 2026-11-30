@@ -292,22 +292,13 @@ fn peer_pid(fd: libc::c_int) -> Option<u32> {
     if std::env::var_os("NEXUS_HOST_TEST_NO_PEER_PID").is_some() {
         return None;
     }
-    // SAFETY：ucred 是純資料，全零合法。
-    let mut cred: libc::ucred = unsafe { std::mem::zeroed() };
-    let mut len = libc::socklen_t::try_from(std::mem::size_of::<libc::ucred>()).ok()?;
-    // SAFETY：照 SO_PEERCRED 的大小傳 cred。
-    let rc = unsafe {
-        libc::getsockopt(
-            fd,
-            libc::SOL_SOCKET,
-            libc::SO_PEERCRED,
-            (&mut cred as *mut libc::ucred).cast(),
-            &mut len,
-        )
-    };
+    let cred = crate::peer::peer_cred(fd);
     // SAFETY：沒有參數。
     let uid = unsafe { libc::getuid() };
-    judge_peer(rc, cred.uid, cred.pid, uid)
+    match cred {
+        Some(cred) => judge_peer(0, cred.uid, cred.pid, uid),
+        None => judge_peer(-1, 0, 0, uid),
+    }
 }
 
 /// `SO_PEERCRED` 的結果能不能當身分：`getsockopt` 成功、uid 與自己相同、pid 是正的（對端在別的 pid namespace 時核心給 0）。

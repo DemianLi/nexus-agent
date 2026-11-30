@@ -10,7 +10,7 @@
 
 use std::time::Duration;
 
-fn main() {
+pub fn main() {
     let mut args = std::env::args().skip(1);
     let mode = args
         .next()

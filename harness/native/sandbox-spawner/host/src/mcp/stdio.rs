@@ -115,6 +115,7 @@ pub fn spawn(spec: &Stdio) -> io::Result<Spawned> {
 fn die_with_parent(parent: libc::pid_t) -> io::Result<()> {
     // SAFETY：`prctl` 與 `getppid` 都是單純的系統呼叫。
     unsafe {
+        #[cfg(target_os = "linux")]
         if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
             return Err(io::Error::last_os_error());
         }

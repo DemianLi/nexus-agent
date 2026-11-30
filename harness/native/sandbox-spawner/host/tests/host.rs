@@ -2,7 +2,8 @@
 //!
 //! 多數情境由測試行程自己當客戶端（把自己的 pid 登記上去）；要另一個 pid 的用 `examples/host_client`。
 
-#![cfg(target_os = "linux")]
+// 只在 Linux 跑的測試（/proc、socket 緩衝大小）在其他平台沒人用的輔助函式與匯入。
+#![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
 
 #[path = "../../tests/common/mod.rs"]
 mod common;
@@ -116,6 +117,7 @@ fn cpu_ticks(pid: u32) -> u64 {
 
 /// 開檔數用完：排著的連線接下來就關，宿主不空轉；fd 空出來之後照常收連線。每條連線佔 2 個 fd：剩 1 個時 accept 成功、
 /// 複製 fd 失敗，連線當場關掉，碰不到 EMFILE；所以兩個相鄰的上限各跑一次，其中一個剩 0 個、一定走到 EMFILE。
+#[cfg(target_os = "linux")]
 #[test]
 fn running_out_of_fds_closes_queued_connections_instead_of_spinning() {
     for limit in [12, 13] {
@@ -552,6 +554,7 @@ fn a_connection_still_in_the_backlog_at_a_revoke_is_not_verified_against_a_later
 }
 
 /// 宿主一起來就把開檔數的軟上限拉到硬上限：每條連線佔兩個 fd，撤銷時收 backlog 也要收得完，不能靠啟動它的那一方替它拉。
+#[cfg(target_os = "linux")]
 #[test]
 fn the_host_raises_its_open_file_soft_limit_to_the_hard_limit() {
     use std::os::unix::process::CommandExt;
@@ -919,6 +922,7 @@ fn a_hello_is_judged_by_the_connection_state_before_its_version_or_token() {
 
 /// 出廠預設下沒宣告 sandbox 的 MCP stdio 伺服器跑在 `--guard` 底下，沒有 seccomp，連得到 socket；就算拿到了別人的 token，
 /// 它的 pid 不在表上，照樣被拒。
+#[cfg(target_os = "linux")]
 #[test]
 fn an_unsandboxed_mcp_server_with_a_stolen_token_is_rejected() {
     let dir = temp_dir("guard");
@@ -2154,6 +2158,7 @@ done
         }
 
         /// 沒設根憑證（插件的設定不帶 `roots`）：http 與 stdio 的 server 連得上、叫得到工具；https 的當場被拒，訊息是 [`NO_ROOTS`]；啟動時不印警告。
+        #[cfg(target_os = "linux")]
         #[test]
         fn 沒設根憑證_http_與_stdio_照常_https_當場被拒() {
             let log: Arc<Mutex<Vec<Request>>> = Arc::default();
@@ -2180,6 +2185,7 @@ done
         }
 
         /// `roots` 指的檔不能用：宿主照常起來，啟動時在 stderr 印一行警告、指名那個檔；stdio 照常；https 的被拒，訊息指名那個檔、不說成沒設。
+        #[cfg(target_os = "linux")]
         #[test]
         fn 根憑證檔不能用_宿主照常起來_啟動時印一行警告_stdio_照常_https_指名檔案() {
             let roots = temp_dir("mcp-bad-roots-file").join("broken.pem");
