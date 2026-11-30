@@ -31,6 +31,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
+use std::sync::Arc;
 
 use super::fiber::Entry;
 use super::service::Impl;
@@ -66,7 +67,7 @@ pub enum CommitError {
     /// 某一列的設定不合法。`row` 是從根起的列名路徑，用 `/` 隔開。
     Config { row: String, error: ConfigError },
     /// 現在樹上必掛的列，新樹裡沒有或被停用了。
-    MissingRequired { name: &'static str },
+    MissingRequired { name: String },
 }
 
 impl fmt::Display for CommitError {
@@ -84,7 +85,7 @@ impl fmt::Display for CommitError {
 
 enum Fresh {
     Plugin {
-        spec: &'static Spec,
+        spec: Arc<Spec>,
         config: Value,
         inject: Vec<super::fiber::InjectDecl>,
         plugin: Box<dyn Plugin>,
@@ -113,9 +114,9 @@ pub(crate) struct Commit {
     pub staged: HashMap<&'static str, u64>,
 }
 
-fn row_key(row: &Row) -> (&'static str, bool) {
+fn row_key(row: &Row) -> (&str, bool) {
     match row {
-        Row::Plugin { spec, disabled, .. } => (spec.name, *disabled),
+        Row::Plugin { spec, disabled, .. } => (&spec.name, *disabled),
         Row::Group { name, disabled, .. } => (name, *disabled),
     }
 }
@@ -146,7 +147,9 @@ impl Kernel {
         self.plan_level(root, &tree.rows, "", &mut plan)?;
         for old in &plan.removes {
             if let Some(name) = self.required_under(*old) {
-                return Err(CommitError::MissingRequired { name });
+                return Err(CommitError::MissingRequired {
+                    name: name.to_string(),
+                });
             }
         }
 
@@ -183,7 +186,7 @@ impl Kernel {
     ) -> Result<(), CommitError> {
         let existing = self.managed_children(parent);
         let mut used: HashSet<FiberId> = HashSet::new();
-        let mut seen: HashMap<&'static str, usize> = HashMap::new();
+        let mut seen: HashMap<&str, usize> = HashMap::new();
         for row in rows {
             let (key, disabled) = row_key(row);
             if disabled {
@@ -193,27 +196,30 @@ impl Kernel {
             let matched = existing
                 .iter()
                 .copied()
-                .filter(|id| self.fiber(*id).is_some_and(|f| f.key == Some(key)))
+                .filter(|id| {
+                    self.fiber(*id)
+                        .is_some_and(|f| f.key.as_deref() == Some(key))
+                })
                 .nth(*nth);
             *nth += 1;
             let here = format!("{path}{key}");
             match row {
                 Row::Plugin { spec, config, .. } => {
-                    let spec: &'static Spec = spec;
+                    let spec: Arc<Spec> = Arc::clone(spec);
                     let (inject, plugin) =
-                        self.prepare(spec, config)
+                        self.prepare(&spec, config)
                             .map_err(|e| CommitError::Config {
                                 row: here.clone(),
                                 error: config_error(e),
                             })?;
                     let fresh = Fresh::Plugin {
-                        spec,
+                        spec: Arc::clone(&spec),
                         config: config.clone(),
                         inject,
                         plugin,
                     };
                     match matched {
-                        Some(old) if self.unchanged(old, spec, config) => {
+                        Some(old) if self.unchanged(old, &spec, config) => {
                             used.insert(old);
                         }
                         Some(old) => {
@@ -267,8 +273,8 @@ impl Kernel {
                     config,
                     disabled: false,
                 } => {
-                    let spec: &'static Spec = spec;
-                    self.prepare(spec, config)
+                    let spec: Arc<Spec> = Arc::clone(spec);
+                    self.prepare(&spec, config)
                         .map_err(|e| CommitError::Config {
                             row: format!("{path}{}", spec.name),
                             error: config_error(e),
@@ -302,21 +308,21 @@ impl Kernel {
             .collect()
     }
 
-    fn unchanged(&self, id: FiberId, spec: &'static Spec, config: &Value) -> bool {
+    fn unchanged(&self, id: FiberId, spec: &Spec, config: &Value) -> bool {
         self.fiber(id).is_some_and(|f| {
-            f.spec.is_some_and(|s| std::ptr::eq(s, spec))
+            f.spec.as_ref().is_some_and(|s| **s == *spec)
                 && f.config == *config
                 && f.error.is_none()
                 && f.disabled.is_none()
         })
     }
 
-    fn required_under(&self, root: FiberId) -> Option<&'static str> {
+    fn required_under(&self, root: FiberId) -> Option<String> {
         self.subtree(root)
             .into_iter()
             .filter_map(|id| self.fiber(id))
             .find(|f| f.required && f.alive)
-            .map(|f| f.name)
+            .map(|f| f.name.clone())
     }
 
     fn subtree(&self, root: FiberId) -> Vec<FiberId> {
@@ -342,9 +348,10 @@ impl Kernel {
                 inject,
                 plugin,
             } => {
+                let key = spec.name.to_string();
                 let id = self.mount_prepared(parent, spec, config, inject, plugin);
                 if let Some(f) = self.fiber_mut(id) {
-                    f.key = Some(spec.name);
+                    f.key = Some(key);
                 }
                 id
             }
@@ -424,7 +431,7 @@ impl Kernel {
         if self.commit_busy() {
             return false;
         }
-        let unhealthy: Vec<&'static str> = members
+        let unhealthy: Vec<String> = members
             .iter()
             .filter(|m| self.health(**m) != Health::Active)
             .map(|m| self.fiber_name(*m))
@@ -515,7 +522,7 @@ impl Kernel {
                     ..
                 } => self.rejected.push(Rejected {
                     parent,
-                    name: spec.name,
+                    name: spec.name.to_string(),
                     required: spec.required,
                     reason: Reject::Off,
                 }),

@@ -96,7 +96,7 @@ fn row(item: &Value, specs: &[&'static Spec]) -> Result<Row, String> {
         .find(|spec| spec.name == name)
         .ok_or_else(|| format!("沒有叫 {name} 的插件"))?;
     Ok(Row::Plugin {
-        spec,
+        spec: std::sync::Arc::new((*spec).clone()),
         config,
         disabled,
     })
@@ -118,15 +118,10 @@ mod tests {
         Ok(Box::new(Nop))
     }
 
-    static A: Spec = Spec {
-        name: "a",
-        inject: &[],
-        required: false,
-        build,
-    };
+    static A: Spec = Spec::fixed("a", &[], false, build);
     static SPECS: &[&Spec] = &[&A];
 
-    fn parsed(text: &str) -> Result<Vec<(&'static str, Value, bool)>, String> {
+    fn parsed(text: &str) -> Result<Vec<(String, Value, bool)>, String> {
         parse(text.as_bytes(), SPECS).map(|rows| {
             rows.into_iter()
                 .map(|row| match row {
@@ -134,7 +129,7 @@ mod tests {
                         spec,
                         config,
                         disabled,
-                    } => (spec.name, config, disabled),
+                    } => (spec.name.to_string(), config, disabled),
                     Row::Group { .. } => unreachable!("清單不產生 group"),
                 })
                 .collect()
@@ -179,7 +174,7 @@ mod tests {
                     panic!("{name}：清單不產生 group");
                 };
                 assert_eq!(spec.name, "mcp", "{name}");
-                if let Err(err) = (spec.build)(&config) {
+                if let Err(err) = spec.build_plugin(&config) {
                     panic!("{name}：mcp 插件不收這份設定：{}", err.0);
                 }
             }

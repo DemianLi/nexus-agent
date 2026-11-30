@@ -2,8 +2,12 @@
 //!
 //! 服務表全樹只有一份，同一個名字同一時間只能有一個提供者（隔離見 #2598，還沒做；提交中的候選另外暫存，見 [`super::Kernel::commit`]）；不同型別可以用同一個 `NAME`。取用時同時核名稱與 [`TypeId`]：
 //! 名稱對、型別不對回 [`KernelError::TypeMismatch`]，不會拿錯型別的值。
+//!
+//! 每個實體帶一把 [`ServiceKey`]：介面 id、版本、schema 雜湊。取用時先核鍵再核型別：
+//! 介面 id 相同而版本或雜湊不同回 [`KernelError::ContractMismatch`]（附雙方的鍵）。
 
 use std::any::{Any, TypeId};
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt;
 
@@ -12,25 +16,70 @@ use super::{FiberId, KernelError};
 /// 可以登記進樹的服務。`NAME` 是插件 `inject` 宣告時用的名字。
 pub trait Service: Any {
     const NAME: &'static str;
+    /// 介面版本，進 [`ServiceKey`]。編進執行檔的服務沒寫就是 `0.0.0`。
+    const VERSION: &'static str = "0.0.0";
+    /// 介面 schema 的雜湊，進 [`ServiceKey`]。沒寫就是空字串。
+    const SCHEMA_HASH: &'static str = "";
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ServiceKey {
+    pub interface: String,
+    pub version: String,
+    pub schema_hash: String,
+}
+
+impl ServiceKey {
+    pub fn new(interface: &str, version: &str, schema_hash: &str) -> ServiceKey {
+        ServiceKey {
+            interface: interface.to_string(),
+            version: version.to_string(),
+            schema_hash: schema_hash.to_string(),
+        }
+    }
+
+    pub fn of<S: Service>() -> ServiceKey {
+        ServiceKey::new(S::NAME, S::VERSION, S::SCHEMA_HASH)
+    }
+}
+
+impl fmt::Display for ServiceKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{}@{}#{}",
+            self.interface, self.version, self.schema_hash
+        )
+    }
 }
 
 /// 插件對一個服務的依賴宣告。`range` 是 semver 範圍，掛載時解析，不合法就拒絕那一列；`None` 是不限版本。
 /// 有寫範圍（`"*"` 也算）時，沒有版本的提供者一律不符合。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Inject {
-    pub name: &'static str,
-    pub range: Option<&'static str>,
+    pub name: Cow<'static, str>,
+    pub range: Option<Cow<'static, str>>,
 }
 
 impl Inject {
     pub const fn new(name: &'static str) -> Inject {
-        Inject { name, range: None }
+        Inject {
+            name: Cow::Borrowed(name),
+            range: None,
+        }
+    }
+
+    pub fn owned(name: &str, range: Option<&str>) -> Inject {
+        Inject {
+            name: Cow::Owned(name.to_string()),
+            range: range.map(|r| Cow::Owned(r.to_string())),
+        }
     }
 
     pub const fn with_range(name: &'static str, range: &'static str) -> Inject {
         Inject {
-            name,
-            range: Some(range),
+            name: Cow::Borrowed(name),
+            range: Some(Cow::Borrowed(range)),
         }
     }
 }
@@ -39,6 +88,7 @@ impl Inject {
 pub(crate) struct Impl {
     pub name: &'static str,
     pub type_id: TypeId,
+    pub key: ServiceKey,
     pub value: Box<dyn Any>,
     pub owner: FiberId,
     pub version: Option<Version>,
@@ -105,8 +155,20 @@ impl Store {
     }
 }
 
-/// 把實體的值轉成 `S`；型別對不上回錯，不 panic。
+fn check_key<S: Service>(imp: &Impl) -> Result<(), KernelError> {
+    let wanted = ServiceKey::of::<S>();
+    if imp.key.version != wanted.version || imp.key.schema_hash != wanted.schema_hash {
+        return Err(KernelError::ContractMismatch {
+            service: S::NAME,
+            provided: Box::new(imp.key.clone()),
+            wanted: Box::new(wanted),
+        });
+    }
+    Ok(())
+}
+
 pub(crate) fn downcast<S: Service>(imp: &Impl) -> Result<&S, KernelError> {
+    check_key::<S>(imp)?;
     if imp.type_id != TypeId::of::<S>() {
         return Err(KernelError::TypeMismatch { service: S::NAME });
     }
@@ -116,6 +178,7 @@ pub(crate) fn downcast<S: Service>(imp: &Impl) -> Result<&S, KernelError> {
 }
 
 pub(crate) fn downcast_mut<S: Service>(imp: &mut Impl) -> Result<&mut S, KernelError> {
+    check_key::<S>(imp)?;
     if imp.type_id != TypeId::of::<S>() {
         return Err(KernelError::TypeMismatch { service: S::NAME });
     }

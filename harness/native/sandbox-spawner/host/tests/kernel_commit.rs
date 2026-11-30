@@ -61,11 +61,9 @@ impl Plugin for Node {
 
 macro_rules! node_spec {
     ($ident:ident, $name:literal, $required:literal, [$($inject:expr),*]) => {
-        static $ident: Spec = Spec {
-            name: $name,
-            inject: &[$($inject),*],
-            required: $required,
-            build: build_node,
+        static $ident: Spec = {
+            const INJECT: &[Inject] = &[$($inject),*];
+            Spec::fixed($name, INJECT, $required, build_node)
         };
     };
 }
@@ -81,9 +79,9 @@ fn cfg(text: &str) -> Value {
     json::parse(text.as_bytes()).expect("測試設定要是合法 JSON")
 }
 
-fn row(spec: &'static Spec, config: &str) -> Row {
+fn row(spec: &Spec, config: &str) -> Row {
     Row::Plugin {
-        spec,
+        spec: std::sync::Arc::new(spec.clone()),
         config: cfg(config),
         disabled: false,
     }
@@ -179,9 +177,14 @@ fn a_tree_without_a_required_row_is_rejected_and_the_old_tree_does_not_move() {
     let error = k
         .commit(&Tree::new(vec![row(&PROVIDER, r#"{"provide":2}"#)]))
         .unwrap_err();
-    assert_eq!(error, CommitError::MissingRequired { name: "required" });
+    assert_eq!(
+        error,
+        CommitError::MissingRequired {
+            name: "required".to_string()
+        }
+    );
     let disabled = Row::Plugin {
-        spec: &REQUIRED,
+        spec: std::sync::Arc::new(REQUIRED.clone()),
         config: cfg("{}"),
         disabled: true,
     };
@@ -191,7 +194,9 @@ fn a_tree_without_a_required_row_is_rejected_and_the_old_tree_does_not_move() {
             row(&PROVIDER, r#"{"provide":2}"#)
         ]))
         .unwrap_err(),
-        CommitError::MissingRequired { name: "required" },
+        CommitError::MissingRequired {
+            name: "required".to_string()
+        },
         "停用也算沒有"
     );
     clock.settle(&mut k);
@@ -500,7 +505,7 @@ fn committing_the_same_tree_again_changes_nothing() {
 fn a_disabled_row_does_not_shift_which_same_named_row_is_matched() {
     let (mut k, mut clock) = kernel();
     let off = Row::Plugin {
-        spec: &REQUIRED,
+        spec: std::sync::Arc::new(REQUIRED.clone()),
         config: cfg("{}"),
         disabled: true,
     };
@@ -606,7 +611,7 @@ fn simulate(seed: u64) {
     let (mut k, mut clock) = kernel();
     let mut first = random_rows(&mut rng, false);
     first.retain(|r| {
-        !matches!(r, Row::Plugin { spec, .. } if std::ptr::eq(*spec, &REQUIRED) || std::ptr::eq(*spec, &PROVIDER))
+        !matches!(r, Row::Plugin { spec, .. } if spec.name == REQUIRED.name || spec.name == PROVIDER.name)
     });
     first.push(row(&REQUIRED, "{}"));
     first.push(row(&PROVIDER, r#"{"provide":0}"#));
@@ -655,7 +660,7 @@ fn simulate(seed: u64) {
                     for r in k.report() {
                         let waiting_for_counter = r.health
                             == Health::Waiting {
-                                missing: vec!["counter"],
+                                missing: vec!["counter".to_string()],
                             };
                         assert!(
                             r.name == "root" || r.health == Health::Active || waiting_for_counter,

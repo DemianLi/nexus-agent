@@ -7,6 +7,7 @@
 //!   emit 同步呼叫 listener，listener 也一樣，都不會重入 `step`。
 
 use std::mem;
+use std::sync::Arc;
 use std::time::Instant;
 
 use super::deadline::{later, Effect, Step};
@@ -16,7 +17,7 @@ use super::{
 };
 use crate::json::Value;
 
-pub(crate) type InjectDecl = (&'static str, Option<(Range, &'static str)>);
+pub(crate) type InjectDecl = (String, Option<(Range, String)>);
 
 pub(crate) enum Entry {
     Child(FiberId),
@@ -53,11 +54,11 @@ pub(crate) enum Phase {
 }
 
 pub(crate) struct Fiber {
-    pub name: &'static str,
+    pub name: String,
     pub parent: Option<FiberId>,
     pub inject: Vec<InjectDecl>,
     pub required: bool,
-    pub spec: Option<&'static Spec>,
+    pub spec: Option<Arc<Spec>>,
     pub config: Value,
     /// 呼叫插件期間拿出來，回來再放回去。
     pub plugin: Option<Box<dyn Plugin>>,
@@ -68,13 +69,13 @@ pub(crate) struct Fiber {
     pub drained: bool,
     pub error: Option<String>,
     pub disabled: Option<String>,
-    pub key: Option<&'static str>,
+    pub key: Option<String>,
     pub group_rows: Option<Vec<Row>>,
     pub candidate: Option<u64>,
     pub target: Option<Vec<u64>>,
     pub loaded: Option<Vec<u64>>,
     /// 這次 apply 用到的依賴實體：`(名稱, uid)`。
-    pub committed: Vec<(&'static str, u64)>,
+    pub committed: Vec<(String, u64)>,
     pub entries: Vec<Entry>,
     pub phase: Phase,
     /// 已經送過 `ContractMismatch` 的實體 uid。
@@ -83,11 +84,11 @@ pub(crate) struct Fiber {
 
 impl Fiber {
     pub fn new(
-        name: &'static str,
+        name: String,
         parent: Option<FiberId>,
         inject: Vec<InjectDecl>,
         required: bool,
-        spec: Option<&'static Spec>,
+        spec: Option<Arc<Spec>>,
         config: Value,
         plugin: Option<Box<dyn Plugin>>,
     ) -> Fiber {
@@ -143,7 +144,7 @@ impl Kernel {
         for id in self.ids() {
             if self
                 .fiber(id)
-                .is_some_and(|f| f.inject.iter().any(|(n, _)| *n == name))
+                .is_some_and(|f| f.inject.iter().any(|(n, _)| n == name))
             {
                 self.dirty.push_back(id);
             }
@@ -158,12 +159,12 @@ impl Kernel {
                 return Ok(uid);
             }
         }
-        if !f.inject.iter().any(|(n, _)| *n == name) {
+        if !f.inject.iter().any(|(n, _)| n == name) {
             return Err(KernelError::Undeclared { service: name });
         }
         f.committed
             .iter()
-            .find(|(n, _)| *n == name)
+            .find(|(n, _)| n == name)
             .map(|(_, uid)| *uid)
             .ok_or(KernelError::Inactive { service: name })
     }
@@ -187,7 +188,7 @@ impl Kernel {
                     .inject
                     .iter()
                     .filter(|decl| !matches!(self.resolve(id, decl), Resolve::Found(_)))
-                    .map(|(name, _)| *name)
+                    .map(|(name, _)| name.clone())
                     .collect(),
             },
         }
@@ -254,12 +255,14 @@ impl Kernel {
             return;
         }
         f.mismatch_seen.push(uid);
-        let name = f.name;
-        let range = range.map_or_else(String::new, |(_, text)| text.to_string());
+        let name = f.name.clone();
+        let range = range
+            .as_ref()
+            .map_or_else(String::new, |(_, text)| text.to_string());
         self.push_event(KernelEvent::ContractMismatch {
             fiber: id,
             name,
-            service,
+            service: service.clone(),
             range,
             version,
         });
@@ -322,7 +325,7 @@ impl Kernel {
         f.committed = f
             .inject
             .iter()
-            .map(|(name, _)| *name)
+            .map(|(name, _)| name.clone())
             .zip(uids.iter().copied())
             .collect();
         for uid in uids {
@@ -567,7 +570,7 @@ impl Kernel {
             return;
         }
         f.state = state;
-        let name = f.name;
+        let name = f.name.clone();
         let provided: Vec<u64> = f.provisions().collect();
         self.push_event(KernelEvent::Status {
             fiber: id,
