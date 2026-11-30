@@ -4,7 +4,7 @@
 
 ## 與 Rust 宿主行程（#2568）的分界
 
-這份決定管的是每條 thread 的**容器**（plugin 的載入、註冊與熱換）當時為什麼不用 Rust 重寫。今天每條 thread 的容器仍是 TypeScript（`loadPluginConfig` 與 `cordis.yml`）。2026-11-27 demian 定的方向是對話級的容器進每條對話的 Rust 組合行程，理由是出貨物的所有權與「葉子只裝工具」，不是熱插拔；這個方向與它對 Q21 的推翻提在 [ADR 0008](0008-conversation-container-in-rust.md)，等 #3026 設計拍板才生效。這份決定對熱插拔的回答仍然成立：Rust 化容器帶不來熱插拔，新舊並存才是換版的做法。Rust 宿主行程的設計是 [#2568](https://github.com/DemianLi/nexus-agent/issues/2568)，不在這份決定裡。
+這份決定管的是每條 thread 的**容器**（plugin 的載入、註冊與熱換）當時為什麼不用 Rust 重寫。今天每條 thread 的容器仍是 TypeScript（`loadPluginConfig` 與 `cordis.yml`）。2026-11-27 demian 定的方向是對話級的容器進每條對話的 Rust 組合行程，理由是出貨物的所有權與「葉子只裝工具」，不是熱插拔；這個方向與它對 Q21 的推翻提在 [ADR 0008](0008-conversation-container-in-rust.md)，已由 #3026 設計拍板（2026-11-30），隨設計合併生效。這份決定對熱插拔的回答仍然成立：Rust 化容器帶不來熱插拔，新舊並存才是換版的做法。Rust 宿主行程的設計是 [#2568](https://github.com/DemianLi/nexus-agent/issues/2568)，不在這份決定裡。
 
 ## 沒有回答的
 
