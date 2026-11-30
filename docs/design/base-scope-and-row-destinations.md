@@ -42,6 +42,8 @@
 | T8 | manifest 的 `reload`（第 7.3 節） | (a) 拿掉 | (b)、(c) |
 | T9 | `REQUIRED_TREE_ENTRY_IDS` 與 `ROW_RULES`（第 7.4 節） | (a) 併成一張 | (b) 分開、都納入 B18 |
 | T10 | 配套入口第二刀（ADR 0002）不在這張決定；兩個走向對新契約的影響寫在第 6.3 節 | 兩個走向下，八列都不再是清單上的獨立列 | — |
+| T11 | **修改已拍板的 #3026 §7 批 3**：T6 讓 `commands` 不再是批 3 要補 manifest 的插件 | 批 3 拿掉 `commands`；`commands` 的 manifest 不補，命令執行的程式併進底座（第 4.2 節） | T6 不同意時批 3 照舊 |
+| T12 | **修改已拍板的 #3026 §15.3**：該節寫 `reload` 仍管 `startup-read`、`mount-restart`、`next-thread` 三個值，第 7.1 節刪 `mount-restart`（今天沒有任何一列用它） | 刪，連同 `liveFields` 一起寫進資料檔的 schema | 不同意就保留這個值，其餘不變 |
 
 ## 3. 判準
 
@@ -74,6 +76,8 @@
 | 9 | 模型呼叫 | `model-call-step.ts`、`model-calls.ts`、`model-route.ts`、`model-selection.ts`、`stream-retry.ts`、`llm-failure.ts` | **底座**（呼叫步：重試、失敗分類、日誌三事件）；**插件**（供應端：連線、型錄、`ModelPort` 的實作） | 步與重試屬 loop（A13 的指紋與暫時性重試只寫在 Rust 收斂迴圈）；供應端是可換的（P3）。`ModelPort` 是 #3351 要定的介面 | P1、P3、A13 |
 | 10 | 子代理 | `subagent-graph.ts`、`subagent-catalog.ts`、`subagent-delegation.ts`、`subagent-descriptor.ts`、`subagent-tool-filter.ts`、`subagent-turn-limit.ts` | **底座**（T2） | 開子對話占用容器資源，也受擁有者配額管，父子關係寫在日誌（`session-relationships.ts`）。留底座可以讓配額與回收照 B3、K12 走。若 demian 要拆：底座只留「開子對話、關子對話」兩個容器操作，目錄與委派工具做成插件 | P1、P2、B3、K12 |
 | 11 | agent loop | `loop-agent.ts`、`native-loop/`、`langgraph-agent.ts` | **底座** | loop 是收斂迴圈的使用者，崩潰後從日誌續（A12）；#2573 搬進組合行程。不是清單上的一列 | P1、A10、A12 |
+
+**C18 與切換前**：上表每一項在切換之前照舊跑在 TS 樹上。相容葉只走測試路徑、不進出貨（K14、P5），它不承載任何底座項目，所以表上沒有一列是「為了相容葉才留在底座」；`nexus-compat` 這個樹上的列隨相容葉一起刪（第 7.4 節）。
 
 **環節 2、3、4、6 與 1 變成插件之後的樣子**：每一個是一顆 manifest 加單一 `apply` 的插件，設定 schema 在自己的 manifest 宣告（C6）；它們的實作離開 `nexus-core`，落到各自的套件（第 6.2 節的 `@nexus/core/*` 八列，五列變成它們的設定）。**按名字關掉**這件事消失：關閉就是從期望樹拿掉那一列，`fold.ts` 六處的 `disabledEntries.has(...)` 隨之刪除，底座不再在名字上分岔。環節 5 留底座，所以它的設定列併進底座設定（`session-checkpoint-policy`，第 6.2 節），關閉是一個設定值，不是一列的有無。
 
@@ -156,34 +160,40 @@
 
 | 句 | 位置 | 名字 | 方向 | 新接法 | 取不到時 |
 | --- | --- | --- | --- | --- | --- |
-| I01 | `assembly-root.ts:60` | `MCP_POOL_SERVICE`（用於 `:1280`） | 供給 | M1：介面 `mcp.pool@1`（mcp manifest 的 `consumes`，`provider: host`）。池是**行程級**資源，活得比一條對話長，所以不能住在對話級容器裡的插件，必須是宿主提供，經橋呼叫（B12：schema 可序列化才准標可過橋） | 宿主是提供者。沒有池（有宿主橋的那條路）→ 回 `Unavailable`；mcp 的 handle 是 `Option`，缺席＝每列自己連（同今天） |
-| I01 | 同上 | `MCP_HOST_ROW_SERVICE`（`:1281`） | 供給 | M1：`mcp.host-row@1`，可過橋；有宿主時 thread 只向宿主 `open` 一份綁定 | 宿主橋不在 → `Unavailable`；mcp 該列不連線 |
-| I01 | 同上 | `MCP_CREDENTIALS_SERVICE`（`:1286`） | 供給 | M1：`mcp.credentials@1`，憑證是型別化的祕密參照（C11）：`apply` 時以 handle 傳，明文不落地 | 沒給憑證 → `Unavailable`：寫了引用的列連不上（同今天「缺席＝寫了引用的列連不上」）；沒授權 → `Denied` 進稽核 |
-| I02 | `assembly-root.ts:87` | `MCP_SANDBOX_SERVICE`（`:1291`） | 供給 | M1：`mcp.sandbox-wrapper@1` | `Unavailable`：宣告了 sandbox 的列不連線（同今天） |
-| I02 | 同上 | `MCP_GUARD_SERVICE`（`:1293`） | 供給 | M1：`mcp.guard-wrapper@1` | `Unavailable`：stdio 照舊直接起（同今天「缺席或包不了＝照舊」） |
-| I03 | `assembly-root.ts:89` | `GIT_STARTER_SERVICE`（`:1302`） | 供給 | M1：`workspace-changes.git-starter@1`，工作區根由宿主給 | 沒有工作區 → `Unavailable`；`workspace-changes` 那列依 `workspaceRequired`（第 7.1 節）判 |
+| I01 | `assembly-root.ts:60` | `MCP_POOL_SERVICE`（用於 `:1280`） | 供給 | M1：介面 `mcp.pool@1`（mcp manifest 的 `consumes`，`provider: host`）。池是**行程級**資源，活得比一條對話長，所以不能住在對話級容器裡的插件，必須是宿主提供，經橋呼叫（B12：schema 可序列化才准標可過橋） | 宿主不收錯誤（它是提供者）。沒有池（有宿主橋的那條路）→ 宿主回 `Unavailable`；mcp 的 handle 是 `Option`，缺席＝每列自己連（同今天） |
+| I01 | 同上 | `MCP_HOST_ROW_SERVICE`（`:1281`） | 供給 | M1：`mcp.host-row@1`，可過橋；有宿主時 thread 只向宿主 `open` 一份綁定 | 宿主不收錯誤（它是提供者）。宿主橋不在 → 回 `Unavailable`；mcp 該列不連線 |
+| I01 | 同上 | `MCP_CREDENTIALS_SERVICE`（`:1286`） | 供給 | M1：`mcp.credentials@1`，憑證是型別化的祕密參照（C11）：`apply` 時以 handle 傳，明文不落地 | 宿主不收錯誤（它是提供者）。沒給憑證 → 回 `Unavailable`：寫了引用的列連不上（同今天）；消費者沒授權 → `Denied` 進稽核 |
+| I02 | `assembly-root.ts:87` | `MCP_SANDBOX_SERVICE`（`:1291`） | 供給 | M1：`mcp.sandbox-wrapper@1` | 宿主不收錯誤（它是提供者）。回 `Unavailable`：宣告了 sandbox 的列不連線（同今天） |
+| I02 | 同上 | `MCP_GUARD_SERVICE`（`:1293`） | 供給 | M1：`mcp.guard-wrapper@1` | 宿主不收錯誤（它是提供者）。回 `Unavailable`：stdio 照舊直接起（同今天「缺席或包不了＝照舊」） |
+| I03 | `assembly-root.ts:89` | `GIT_STARTER_SERVICE`（`:1302`） | 供給 | M1：`workspace-changes.git-starter@1`，工作區根由宿主給 | 宿主不收錯誤（它是提供者）。沒有工作區 → 回 `Unavailable`；`workspace-changes` 那列依 `requiredWhen`（第 7.1 節）判 |
 | I03 | 同上 | `WORKSPACE_CHANGES_SERVICE`（讀，`:1477`） | **讀** | M2：宿主拿 `workspace-changes.read@1` 的 handle，政策表授權宿主 | `Unavailable`（那列沒掛）→ 宿主不帶 `workspaceChanges`，功能不出現（同今天 `undefined`）；`Expired` 重取；`ContractMismatch`→ 那個功能 fail-closed |
-| I04 | `assembly-root.ts:97` | `CONTAINED_FILESYSTEM`（`:1303`，傳成 `fsContainment`） | 供給（常數） | M5：「有沒有圍堵」是宿主的事實，介面 `fs.containment@1` 由**底座**的 manifest 宣告（`fs` 是底座服務，第 4.2 節）；常數由 codegen 出，宿主不 import 插件 | 不適用（常數）。沒有圍堵時不供給，`sandbox-policy` 看到 `Option` handle 為空而只貢獻那句不宣稱圍堵的政策（同今天） |
-| I05 | `assembly-root.ts:108` | `SandboxModeController`（類別，`:1206`） | 供給（類別） | M4＋M3：沙箱模式的狀態住進 `sandbox-policy` 自己；宿主**不建控制器**。起始值走設定（CLI 的 `--sandbox` 寫進期望樹那一列的設定欄），續接值走 M3 的日誌折疊。背景委派（`background-delegation.ts:121` 用的 `delegate`、`delegateFromLog`）改走 `sandbox.mode@1` 的 handle | `Unavailable`（那列被關）→ 委派不套沙箱模式，**fail-closed**：模式取不到就拒絕委派，不放行 |
+| I04 | `assembly-root.ts:97` | `CONTAINED_FILESYSTEM`（`:1303`，傳成 `fsContainment`） | 供給（常數） | M5：「有沒有圍堵」是宿主的事實，介面 `fs.containment@1` 由**底座**的 manifest 宣告（`fs` 是底座服務，第 4.2 節）；常數由 codegen 出，宿主不 import 插件 | 宿主不收錯誤（它供給的是一個事實，不是呼叫）。沒有圍堵時不供給，`sandbox-policy` 看到 `Option` handle 為空而只貢獻那句不宣稱圍堵的政策（同今天） |
+| I05 | `assembly-root.ts:108` | `SandboxModeController`（類別，`:1206`） | 供給（類別） | M4＋M3：沙箱模式的狀態住進 `sandbox-policy` 自己；宿主**不建控制器**。起始值走設定（CLI 的 `--sandbox` 寫進期望樹那一列的設定欄），續接值走 M3 的日誌折疊。背景委派（`background-delegation.ts:121` 用的 `delegate`、`delegateFromLog`）改走 `sandbox.mode@1` 的 handle | 宿主對 `sandbox.mode@1` 是**呼叫端**：`Unavailable`（那列被關）→ 委派不套沙箱模式，**fail-closed**：模式取不到就拒絕委派，不放行；`Expired` 重取一次 |
 | I06 | `cli.ts:41` | `createCommandExecutor`（`:789`） | 函式 | M5：命令執行併進底座（T6），宿主呼叫的是底座的 `commands` 內建服務 | 底座服務，不會 `Unavailable`；命令定義來自登記處 |
 | I07 | `cli.ts:70` | `PLAN_COMMAND_NAME`（`:438`、`:1388`） | 常數 | M4：續接時的「計劃模式還開著」那句提示（`RESUMED_PLAN_MODE_NOTICE`，`:438`）是 plan-mode 專屬文字，移進 plan-mode 插件，由它訂閱續接事件發出；宿主只印通用的通知事件，不知道命令叫 `plan` | 不適用 |
 | I07 | 同上 | `recordedPlanMode`（`:1389`） | 日誌折疊 | M3：plan-mode 宣告 `mode` 狀態（事件 `plan/mode`，取最後一筆）；續接提示由插件自己看這份狀態發 | 不適用（宿主不再讀）；插件被關時沒有狀態，也不發提示（同今天 `commands.find(...) !== undefined` 那一條） |
 | I08 | `cli.ts:76` | `recordedSandboxMode`（`:1142`） | 日誌折疊 | M3：sandbox-policy 宣告 `mode` 狀態（事件 `sandbox/mode`，取最後一筆）；宿主用 `sandbox.mode@1` 讀 | `Unavailable`→ 續接照預設起算（同今天「沒有 fence 就照常從預設起算」），但有 `--workspace` 的衝突檢查改在 B18（`--sandbox` 與 `--workspace` 的關係屬必掛條件，第 7.2 節） |
-| I09 | `serve-run.ts:99` | `McpConnectionPool`（`:913`） | 供給（類別） | M1：同 I01 的 `mcp.pool@1`。池的實作離開 `@nexus/plugin-mcp`，放進宿主側的套件（行程級，不屬任何對話的插件）；mcp 插件只保留使用它的那一半 | 同 I01 |
+| I09 | `serve-run.ts:99` | `McpConnectionPool`（`:913`） | 供給（類別） | M1：同 I01 的 `mcp.pool@1`。池的實作離開 `@nexus/plugin-mcp`，放進宿主側的套件（行程級，不屬任何對話的插件）；mcp 插件只保留使用它的那一半 | 宿主不收錯誤（它是提供者）；同 I01 |
 | I10 | `serve-run.ts:100` | `recordedSandboxMode`（`:1914`） | 日誌折疊 | M3，同 I08 | 同 I08 |
 | I11 | `wire-handler.ts:171` | `createCommandExecutor`（`:2437`） | 函式 | M5，同 I06 | 同 I06 |
 | I11 | 同上 | `CommandAttachmentRejected`（`:3587`） | 類別（錯誤） | M5：變成命令執行結果的一個 variant（`attachment-rejected`，schema 在底座 manifest），不再是匯入的例外類別 | 不適用 |
 | I11 | 同上 | `runsWhileBusy`（`:3549`） | 函式 | M5：底座 `commands` 服務的方法 | 底座服務 |
-| I12 | `thread-service-grants.ts:11` | `MCP_POOL_SERVICE`、`MCP_HOST_ROW_SERVICE`、`MCP_HOST_BRIDGE_SERVICE`、`MCP_CREDENTIALS_SERVICE`、`MCP_SANDBOX_SERVICE`、`MCP_GUARD_SERVICE`（六個名字，表上 `:30-35`） | 授權表 | M5＋B3：這張表**就是**政策表的雛形，見第 5.3 節。六個名字變成介面 id 加版本，寫在政策表，不 import | 授權不足 → `Denied`（今天是登記當下就拋）；B18 在提交前就擋 |
-| I13 | `thread-service-grants.ts:19` | `FS_CONTAINMENT_SERVICE`（`:42`）、`SANDBOX_POLICY_SERVICE`（`:43`） | 授權表 | 同 I12 | 同 I12 |
-| I14 | `plugin-trial.ts:17` | `McpConnectionPool`（`:72`） | 供給（類別） | M1，同 I09。試掛用的池是宿主自己建的，來源同 serve | 同 I01 |
+| I12 | `thread-service-grants.ts:11` | `MCP_POOL_SERVICE`（表上 `:30`） | 授權表 | M5＋B3：變成介面 id 加版本，寫在政策表，不 import；見第 5.3 節 | 宿主是政策的維護者，不收錯誤；消費者（mcp）未授權 → `Denied`（今天是登記當下就拋），B18 在提交前就擋 |
+| I12 | `thread-service-grants.ts:11` | `MCP_HOST_ROW_SERVICE`（表上 `:31`） | 授權表 | M5＋B3：變成介面 id 加版本，寫在政策表，不 import；見第 5.3 節 | 宿主是政策的維護者，不收錯誤；消費者（mcp）未授權 → `Denied`（今天是登記當下就拋），B18 在提交前就擋 |
+| I12 | `thread-service-grants.ts:11` | `MCP_HOST_BRIDGE_SERVICE`（表上 `:32`） | 授權表 | M5＋B3：變成介面 id 加版本，寫在政策表，不 import；見第 5.3 節 | 宿主是政策的維護者，不收錯誤；消費者（mcp）未授權 → `Denied`（今天是登記當下就拋），B18 在提交前就擋 |
+| I12 | `thread-service-grants.ts:11` | `MCP_CREDENTIALS_SERVICE`（表上 `:33`） | 授權表 | M5＋B3：變成介面 id 加版本，寫在政策表，不 import；見第 5.3 節 | 宿主是政策的維護者，不收錯誤；消費者（mcp）未授權 → `Denied`（今天是登記當下就拋），B18 在提交前就擋 |
+| I12 | `thread-service-grants.ts:11` | `MCP_SANDBOX_SERVICE`（表上 `:34`） | 授權表 | M5＋B3：變成介面 id 加版本，寫在政策表，不 import；見第 5.3 節 | 宿主是政策的維護者，不收錯誤；消費者（mcp）未授權 → `Denied`（今天是登記當下就拋），B18 在提交前就擋 |
+| I12 | `thread-service-grants.ts:11` | `MCP_GUARD_SERVICE`（表上 `:35`） | 授權表 | M5＋B3：變成介面 id 加版本，寫在政策表，不 import；見第 5.3 節 | 宿主是政策的維護者，不收錯誤；消費者（mcp）未授權 → `Denied`（今天是登記當下就拋），B18 在提交前就擋 |
+| I13 | `thread-service-grants.ts:19` | `FS_CONTAINMENT_SERVICE`（表上 `:42`） | 授權表 | 同 I12 | 同 I12（消費者是 sandbox-policy） |
+| I13 | `thread-service-grants.ts:19` | `SANDBOX_POLICY_SERVICE`（表上 `:43`） | 授權表 | 同 I12 | 同 I12（消費者是 sandbox-policy） |
+| I14 | `plugin-trial.ts:17` | `McpConnectionPool`（`:72`） | 供給（類別） | M1，同 I09。試掛用的池是宿主自己建的，來源同 serve | 宿主不收錯誤（它是提供者）；同 I01 |
 | I14 | 同上 | `FIRST_CONNECT_WAIT_MS`（`:75`） | 常數 | M5：數字是池的參數，跟池一起搬進宿主側的池套件 | 不適用 |
 | I15 | `mcp-host-http-row.ts:14` | `hostHeaders`（`:54`） | 函式 | M4：組宿主端 HTTP 列標頭是宿主那一側的事（它服務的是宿主自己建的列），跟池一起搬進宿主側的池套件，兩邊都從那裡取 | 不適用 |
 | I16 | `shared-reserved-writes.ts:18` | `INSTRUCTION_FILE_CANDIDATES`（`:51`） | 常數 | M5：「共用區裡保留不准寫的指示檔名」是政策，不是 agent-instructions 的事實。**方向反過來**：名單住進政策表，`agent-instructions` 用 `policy.reserved-paths@1` 的 handle 取它搜尋的檔名 | `Unavailable`→ 保留名單取不到時，共用區寫入 fail-closed（拒絕寫入） |
 | I17 | `embed/profile.ts:14` | `name as mcpPluginName`（`:136`） | 常數（插件名） | M5：不比插件名。工具的來源列在 manifest 宣告 `tags`（mcp 標 `external-tool-source`），嵌入設定檔的過濾改看 tag，宿主不知道 mcp 這個名字 | 不適用 |
 | I18 | `eval/injection-deferral/runner.ts:16` | `AGENT_INSTRUCTIONS_BUDGET_NOTICE`（`:196`） | 常數（字串） | M5：不比字串。agent-instructions 發一個型別化事件 `instructions/budget-notice`（型別在它的 manifest），評測讀日誌事件判斷 | 不適用（評測路徑）；讀日誌是 C5 的唯讀訂閱 |
 
-**核對**：I01–I18 共 18 句；名字 3+2+2+1+1+1+2+1+1+1+3+6+2+2+1+1+1+1＝32，與逐名字表的列數相同（I12 一句六個名字、I11 一句三個名字都逐個列了）。
+**核對**：I01–I18 共 18 句；名字 3+2+2+1+1+1+2+1+1+1+3+6+2+2+1+1+1+1＝32，逐名字表正好 32 列（I01 三列、I11 三列、I12 六列、I13 兩列都逐名字拆開了），腳本核對的輸出在 PR 內文的 Evidence。
 
 ### 5.3 `thread-service-grants.ts` 怎麼變成 B3 的政策表
 
@@ -223,55 +233,55 @@
 
 **`#settings/*`，32 列**
 
-| 列 id（`specifier`） | `reload` | 去處 | 區段或插件 |
-| --- | --- | --- | --- |
-| `thread-title`（`#settings/thread-title`） | startup-read | 底座設定 | `threads`（標題上限） |
-| `thread-title-llm` | startup-read | 底座設定 | `threads` |
-| `thread-search` | startup-read | 底座設定 | `threads` |
-| `session-reference` | startup-read | 底座設定 | `threads` |
-| `thread-capacity` | startup-read | 底座設定 | `serve`（行程資源） |
-| `memory-gauge` | startup-read | 底座設定 | `serve` |
-| `ops-endpoints` | startup-read | 底座設定 | `serve` |
-| `embed-login` | startup-read | 底座設定 | `serve` |
-| `browser-session` | startup-read | 底座設定 | `serve` |
-| `deliverable-files` | startup-read | 底座設定 | `threads` |
-| `tool-text` | startup-read | 底座設定 | `tools`（管線） |
-| `projection-flush` | startup-read | 底座設定 | `tools` |
-| `downlink` | startup-read | 底座設定 | `serve` |
-| `tool-result-stash` | startup-read | 底座設定 | `tools` |
-| `spill-policy` | startup-read | 底座設定 | `tools` |
-| `tool-fs-search` | next-thread | 底座設定 | `fs-tools`（T3） |
-| `tool-fs` | next-thread | 底座設定 | `fs-tools`（T3） |
-| `background-subagents` | startup-read | 底座設定 | `subagents`（T2） |
-| `subagent-model-selection` | startup-read | 底座設定 | `subagents`（T2） |
-| `live-model` | startup-read | **插件** | 新插件「模型供應端（live）」的設定（T4） |
-| `agent-default-model`（`#settings/default-model`） | next-thread | 底座設定 | `model`（指向哪一列供應端；值是列 id，型別是 `rowRef`，第 7.2 節） |
-| `cli-script`（`#settings/scripted-model`） | next-thread | **插件** | 「腳本模型供應端」的設定（`turns` 就是腳本，`--dump-config` 看得到）。測試與 CLI 零設定預設用，出貨清單照舊有這一列（T4） |
-| `recursion-limit` | next-thread | 底座設定 | `loop` |
-| `turn-timeout` | startup-read | 底座設定 | `loop` |
-| `goal-round-cap` | startup-read | 底座設定 | `loop`（操作者上限，底座強制，plugin 不能自己放寬，B3） |
-| `thread-deletion-store` | startup-read | 底座設定 | `threads` |
-| `agent-loop`（`#settings/agent-loop`） | next-thread | 底座設定 | `loop`（同一步平行工具呼叫的上限） |
-| `history-source` | next-thread | **拿掉** | #2336 的 D344 第 2 步（#2362 K12 2a、3）把 `state`、`shadow` 拿掉之後只剩 `log` 一個值，設定沒有可選的了；跟 2a 同一批刪，在那之前照舊 |
-| `logger-console`（serve） | startup-read | 底座設定 | `serve` |
-| `attachment-images`（serve） | startup-read | 底座設定 | `serve` |
-| `host-tools`（serve） | startup-read | 底座設定 | `serve` |
-| `process-model`（serve） | startup-read | 底座設定 | `serve` |
+| 列 id（`specifier`） | `reload` | 去處 | 區段或插件  依據 |
+| --- | --- | --- | ---  --- |
+| `thread-title`（`#settings/thread-title`） | startup-read | 底座設定 | `threads`（標題上限） | C6、C10 |
+| `thread-title-llm` | startup-read | 底座設定 | `threads` | C6、C10 |
+| `thread-search` | startup-read | 底座設定 | `threads` | C6、C10 |
+| `session-reference` | startup-read | 底座設定 | `threads` | C6、C10 |
+| `thread-capacity` | startup-read | 底座設定 | `serve`（行程資源） | C6、C10 |
+| `memory-gauge` | startup-read | 底座設定 | `serve` | C6、C10 |
+| `ops-endpoints` | startup-read | 底座設定 | `serve` | C6、C10 |
+| `embed-login` | startup-read | 底座設定 | `serve` | C6、C10 |
+| `browser-session` | startup-read | 底座設定 | `serve` | C6、C10 |
+| `deliverable-files` | startup-read | 底座設定 | `threads` | C6、C10 |
+| `tool-text` | startup-read | 底座設定 | `tools`（管線） | C6、C10 |
+| `projection-flush` | startup-read | 底座設定 | `tools` | C6、C10 |
+| `downlink` | startup-read | 底座設定 | `serve` | C6、C10 |
+| `tool-result-stash` | startup-read | 底座設定 | `tools` | C6、C10 |
+| `spill-policy` | startup-read | 底座設定 | `tools` | C6、C10 |
+| `tool-fs-search` | next-thread | 底座設定 | `fs-tools`（T3） | C6、C10 |
+| `tool-fs` | next-thread | 底座設定 | `fs-tools`（T3） | C6、C10 |
+| `background-subagents` | startup-read | 底座設定 | `subagents`（T2） | C6、C10 |
+| `subagent-model-selection` | startup-read | 底座設定 | `subagents`（T2） | C6、C10 |
+| `live-model` | startup-read | **插件** | 新插件「模型供應端（live）」的設定（T4） | C10、A2、C17 |
+| `agent-default-model`（`#settings/default-model`） | next-thread | 底座設定 | `model`（指向哪一列供應端；值是列 id，型別是 `rowRef`，第 7.2 節） | C6、C10 |
+| `cli-script`（`#settings/scripted-model`） | next-thread | **插件** | 「腳本模型供應端」的設定（`turns` 就是腳本，`--dump-config` 看得到）。測試與 CLI 零設定預設用，出貨清單照舊有這一列（T4） | C10、A2、C17 |
+| `recursion-limit` | next-thread | 底座設定 | `loop` | C6、C10 |
+| `turn-timeout` | startup-read | 底座設定 | `loop` | C6、C10 |
+| `goal-round-cap` | startup-read | 底座設定 | `loop`（操作者上限，底座強制，plugin 不能自己放寬，B3） | C6、C10 |
+| `thread-deletion-store` | startup-read | 底座設定 | `threads` | C6、C10 |
+| `agent-loop`（`#settings/agent-loop`） | next-thread | 底座設定 | `loop`（同一步平行工具呼叫的上限） | C6、C10 |
+| `history-source` | next-thread | **拿掉** | #2336 的 D344 第 2 步（#2362 K12 2a、3）把 `state`、`shadow` 拿掉之後只剩 `log` 一個值，設定沒有可選的了；跟 2a 同一批刪，在那之前照舊 | #2336 D344（#2362 K12 2a、3）、C10 |
+| `logger-console`（serve） | startup-read | 底座設定 | `serve` | C6、C10 |
+| `attachment-images`（serve） | startup-read | 底座設定 | `serve` | C6、C10 |
+| `host-tools`（serve） | startup-read | 底座設定 | `serve` | C6、C10 |
+| `process-model`（serve） | startup-read | 底座設定 | `serve` | C6、C10 |
 
 小計：底座設定 29（含 `agent-default-model`）、插件 2、拿掉 1，共 32。
 
 **`@nexus/core/*` 設定列，8 列**（跟第 4.1 節的環節對應）
 
-| 列 id | 去處 | 區段或插件 |
-| --- | --- | --- |
-| `repeat-reminder` | 插件 | 重複提醒（環節 1） |
-| `tool-result-pruner` | 插件 | 工具結果修剪（環節 6） |
-| `summarization` | 插件 | 摘要策略（環節 2 的插件那一半）；折進歷史的規則在底座 |
-| `observation-policy` | 插件 | 觀察策略（環節 3） |
-| `model-usage` | 插件 | 模型用量（環節 4） |
-| `session-checkpoint-policy` | 底座設定 | `session-log`（環節 5：flush 是日誌寫入契約，關閉是一個設定值，不是整列拿掉） |
-| `approval-gate` | 底座設定 | `tools`（核准閘是管線的強制點，環節 8） |
-| `session-persistence` | 底座設定 | `session-log`（環節 7；`--resume`、`--session-log` 要它在，見第 7.2 節的條件） |
+| 列 id | 去處 | 區段或插件  依據 |
+| --- | --- | ---  --- |
+| `repeat-reminder` | 插件 | 重複提醒（環節 1） | C10、A2 |
+| `tool-result-pruner` | 插件 | 工具結果修剪（環節 6） | C10、A2 |
+| `summarization` | 插件 | 摘要策略（環節 2 的插件那一半）；折進歷史的規則在底座 | C10、A2 |
+| `observation-policy` | 插件 | 觀察策略（環節 3） | C10、A2 |
+| `model-usage` | 插件 | 模型用量（環節 4） | C10、A2 |
+| `session-checkpoint-policy` | 底座設定 | `session-log`（環節 5：flush 是日誌寫入契約，關閉是一個設定值，不是整列拿掉） | C6、A12、C17、B3 |
+| `approval-gate` | 底座設定 | `tools`（核准閘是管線的強制點，環節 8） | C6、A12、C17、B3 |
+| `session-persistence` | 底座設定 | `session-log`（環節 7；`--resume`、`--session-log` 要它在，見第 7.2 節的條件） | C6、A12、C17、B3 |
 
 小計：插件 5、底座設定 3。
 
@@ -284,7 +294,8 @@
 **分組理由**：
 
 - 「只講設定」的 `#settings/*` 列，`apply` 是空的（`harness/apps/harness/src/settings/*.ts` 檔頭都寫「這一顆不裝功能，只講設定」），消費點是宿主與底座的各個環節。C10 說清單上不再有非函式形式的列；這些列沒有功能可插，所以不是改寫成函式插件，而是**併進底座設定**：schema 在底座的 manifest 宣告一次（C6），期望樹有一個 `base` 區塊放它們。
-- **列 id 保留**：今天的 `cordis.patch.yml` 與 `--patch` 靠列 id 覆寫（`cordis.yml` 檔頭），底座設定的每一項沿用原來的列 id 作鍵，所以既有的 patch 檔不用改；`--dump-config` 照樣印得出來。這是遷移成本最低的做法，也是可逆的。
+- **列 id 保留**：今天的 `cordis.patch.yml` 與 `--patch` 靠列 id 覆寫（`cordis.yml` 檔頭），底座設定的每一項沿用原來的列 id 作鍵，所以覆寫 `config` 的既有 patch 不用改；`--dump-config` 照樣印得出來。這是遷移成本最低的做法，也是可逆的。
+- **`disabled` 與 `insert` 對底座設定項**：今天對「只講設定」的列下 `disabled: true` 就是會失敗，而且那是驗收（`settings/settings-disabled.patch.yml` 檔頭：「這一份的驗收是它會失敗」，#529）。新契約沿用：底座設定項**拒收** `disabled` 與 `insert`，由 B18 在提交期望樹時擋下，訊息指向「要改值就改 `config`」。要「不要這個設定」沒有意義，值取預設就是答案。變成插件的兩列（`live-model`、`cli-script`）是普通的插件列，可以 `disabled`，照 `protectedReason` 與 `required` 判。
 - 底座設定的區段只是 manifest 裡的分組，不是新的列種類：區段名 `threads`、`serve`、`tools`、`fs-tools`、`subagents`、`model`、`loop`、`session-log`。
 - 變成插件的兩個 `#settings/*`（`live-model`、`cli-script`）今天也是「只講設定」（`apply` 空，`settings/live-model.ts:476`、`scripted-model.ts:59`），供應端的程式在宿主的 `model-provider.ts` 與 core 的模型綁定（`model-bind.ts`、`model-route.ts`）。T4 的傾向是把那段程式搬成 `ModelPort` 的實作（插件），兩列的設定跟著它；這是整個設計裡搬動最大的一項，T4 不同意時兩列併進底座設定的 `model` 區段，其餘不變。
 
@@ -300,6 +311,19 @@
 | 對 #3029 的影響 | 批表少掉八列的改寫，七顆插件的 `/invariant` 入口檔直接刪 | 七顆插件各自 manifest 多一個訂閱宣告，`/invariant` 入口檔併進 `src/index.ts` |
 | 對 #3027 的影響 | 組裝器少一種列 | 組裝器沒有「配套入口」這一種列，仍是普通訂閱 |
 | `docs/adr/0002` | 第二刀走向確定，ADR 更新結局 | 第二刀改成「保留」，ADR 更新結局 |
+
+逐列去處（8 列都在 `cordis.yml`；依據 C10、A2、C5）：
+
+| 列 id | 走向一：拿掉 | 走向二：保留 |
+| --- | --- | --- |
+| `core-invariant` | 拿掉；底座自己的關係靠組合行程的確定性模擬（A15） | 底座的訂閱（檢查底座自己的關係），是底座的測試與診斷，不是一列 |
+| `commands-invariant` | 拿掉 | 底座的訂閱：命令執行併進底座（T6），所以它跟 `core-invariant` 同一邊，`@nexus/plugin-commands/invariant` 這個入口隨命令執行搬進底座 |
+| `goal-invariant` | 拿掉 | `goal` 插件的訂閱（manifest 宣告，`kind: invariant`） |
+| `plan-mode-invariant` | 拿掉 | `plan-mode` 插件的訂閱 |
+| `present-invariant` | 拿掉 | `present` 插件的訂閱 |
+| `sandbox-policy-invariant` | 拿掉 | `sandbox-policy` 插件的訂閱 |
+| `todo-invariant` | 拿掉 | `todo` 插件的訂閱 |
+| `workspace-changes-invariant` | 拿掉 | `workspace-changes` 插件的訂閱。**注意**：今天這一列在 `cordis.yml`，而 `workspace-changes` 只在 `cordis.serve.yml`（只有 serve 載），所以 CLI 現在就載著這個檢查、serve 之外沒有它的功能；併進插件之後，檢查跟著插件走，**CLI 就沒有這項檢查了**。要保留 CLI 的檢查就得把 `workspace-changes` 也放進 CLI 的清單，這是行為變更，列給 demian |
 
 **傾向（T10）**：這張只認定去處（第 6.2 節：配套入口併走或拿掉）；走向由 demian 在 ADR 0002 的後續決定。
 
@@ -370,6 +394,8 @@
 
 **`BUILTIN_ROW_IDS` 由誰持有、怎麼進 B18**：持有者是表（八筆 `kind: base-service`，帶 `buildOrder` 整數，取代今天「照建的順序」的陣列順序）。進 B18：底座 manifest 宣告的每一個底座服務介面，表上必須剛好有一筆提供者是底座的 `base-service`；反過來表上每一筆 `base-service` 必須對得上一個介面（第 4.2 節八個登記處加落盤確認加入口）。
 
+**id 不撞名**：對 `cda1cec9b` 核過，`cordis.yml` 與 `cordis.serve.yml` 的 66 個列 id 彼此不重複，也跟 `tools`、`projections`、`skill-sources`、`commands`、`approval-channel`、`session-lookup`、`fs`、`pre-step`、`session-durability`、`cli`、`serve`、`include`、`nexus-compat` 這十三個樹上的 id 沒有重複（腳本輸出在 PR 內文的 Evidence），所以合成一個鍵空間不需要改任何現有的列 id。
+
 **時間上的限制**：這是容器啟用（#3027）之後的形狀。切換之前樹還是 TS 的 Cordis 樹，`REQUIRED_TREE_ENTRY_IDS` 與 `BUILTIN_ROW_IDS` 照舊；合一是切換那一刻做的事，不提早。
 
 ### 7.5 B18 驗證函式：輸入與檢查
@@ -410,7 +436,7 @@ B18 定一個函式，輸入**期望樹、各份 manifest、政策表**（含這
 | #2571 | 第 4.4 節：日誌與會話檢查點歸底座，寫入者在組合行程 |
 | #2572 | 第 4.4 節：閘門屬工具管線，求值在 Rust；觀察策略與工具結果修剪是插件，不搬 |
 | #2573 | 第 4.3、4.4 節：等 #2336 的 K12、K13；loop、模型呼叫步、子代理的容器操作一起搬；供應端不搬 |
-| #3029 | 批 7 的內容改成第 6.2 節與第 4.2 節：九個套件（八個登記處、`nexus-tool-adapter`）的去處；五顆 `@nexus/core/*` 插件與兩顆模型供應端插件各一批或併進批 2；`measure/cordis-1386/` 與測試量具的 import 照 M1–M5 |
+| #3029 | **批 3 拿掉 `commands`（T11）**；批 7 的內容改成第 6.2 節與第 4.2 節：九個套件（八個登記處、`nexus-tool-adapter`）的去處；五顆 `@nexus/core/*` 插件與兩顆模型供應端插件各一批或併進批 2；`measure/cordis-1386/` 與測試量具的 import 照 M1–M5 |
 | #3027 | `ROW_RULES` 變成資料檔，期望樹有 `base` 區塊與 `base-service` 列；`REQUIRED_TREE_ENTRY_IDS` 在切換時併進表 |
 | #3028 | 政策表的格式、`consumes` 的 `provider: host`、manifest 的日誌折疊狀態宣告（M3）、`tags`、`liveFields` 的 CI 檢查 |
 
