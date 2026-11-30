@@ -2,7 +2,7 @@
 
 描述已合併的插件樹內核（`harness/native/sandbox-spawner/host/src/kernel/`，#2569）今天的行為，以及設計（[`design/plugin-contract-and-kernel.md`](design/plugin-contract-and-kernel.md)，#3026）要它長成的樣子。對照的 develop 是 `1f89fed19`；Cordis 是 `references/cordis` 的 `01b39624`（`v4.0.0-rc.12`），rutis 是 `references/rutis` 的 `921892d9`。兩份參考都只用來對齊語意與演算法，這份文件用自己的話寫，沒有引用它們的程式碼；列號指 [#3381 對照表](../.docs/cordis-rutis-comparison-3381-2026-11-30.md) 的列。
 
-「已合併」指 `develop` 上現在的行為；「設計」指 #3026 拍板後要做的、今天還沒有的行為，每一段開頭標明。Cordis 語意對齊的 5 處與 #3393 的出處清單互指：清單合併之後，對照表加一欄指向它的條目（`docs/ownership/` 這張卡不改）。
+「已合併」指 `develop` 上現在的行為；「設計」指 #3026 拍板後要做的、今天還沒有的行為，每一段開頭標明。Cordis 語意對齊的 5 處已登記在 [`docs/ownership/provenance.json`](ownership/provenance.json)（#3393），第 11 節的表下面列出對得上的條目；清單那一側不改。
 
 ## 1. 內核怎麼推進（已合併）
 
@@ -100,3 +100,5 @@
 | 熱換：不就地換，換版後新對話用新版 | 三段式 HMR | dylib 從不卸載，dev 輪詢重載 | 偏離：兩邊都是就地換；nexus 要跑完才過期 | A9 |
 | 崩潰：abort 加監督行程重起，重建 | JS 例外變成 Failed | 接住 panic，fiber 進 Failed | 偏離 rutis：不做 `catch_unwind` | A12 |
 | 驗證：確定性模擬為主，TLA+ 只留一小段 | 單執行緒、無形式驗證 | 多執行緒，shuttle 與 TLA+ | 偏離：nexus 內核單執行緒，模擬就夠 | A15 |
+
+**跟出處清單對得上的條目**（`docs/ownership/provenance.json` 的 `semantic-correspondence`，以 nexus 側的檔與行區分）：`kernel/mod.rs:73-80`（六態，A1）；`kernel/fiber.rs:3-4` 與 `kernel/mod.rs:15`（epoch，B2）；`kernel/service.rs:38-46` 與 `kernel/mod.rs:475`（uid，B1）；`kernel/service.rs:12-33`（`inject`，B9）；`kernel/service.rs:43-46` 與 `kernel/mod.rs:20-21`（依賴者與卸載順序，B1）。
