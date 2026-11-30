@@ -29,7 +29,7 @@ fn socket(family: i32, kind: i32) -> i64 {
     i64::from(fd)
 }
 
-fn main() {
+pub fn main() {
     let args: Vec<String> = std::env::args().collect();
     let arg = |i: usize| args.get(i).cloned().unwrap_or_default();
     // SAFETY：每一條都是單一系統呼叫，參數故意給不成立的值，只看過濾器會不會在核心處理前就擋下來。

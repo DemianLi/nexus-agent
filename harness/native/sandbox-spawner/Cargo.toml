@@ -11,8 +11,10 @@ publish = false
 license = "MIT"
 
 [dependencies]
-landlock = "=0.4.7"
 libc = "=0.2.191"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+landlock = "=0.4.7"
 
 [profile.release]
 strip = true

@@ -7,8 +7,10 @@
 //! 宿主 `nexus-host`（#2569）在同一個 workspace 的另一個 package（`host/`），靠這裡的框格式、監督行程的控制面協定與 `Chan`。
 //! 分開的理由：宿主之後加的相依（#2570）不連進 spawner 與監督行程的執行檔，也不算進 `bundle.sh` 收的授權。依賴只有宿主往這裡一個方向。
 
+#[cfg(target_os = "linux")]
 pub mod landlock;
 pub mod protocol;
+#[cfg(target_os = "linux")]
 pub mod seccomp;
 pub mod supervisor;
 pub mod supervisor_protocol;

@@ -71,8 +71,11 @@ fn spawn_with(
                 } else {
                     libc::setpgid(0, 0) != 0
                 })
-                || libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0
             {
+                return Err(std::io::Error::last_os_error());
+            }
+            #[cfg(target_os = "linux")]
+            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
                 return Err(std::io::Error::last_os_error());
             }
             if libc::getppid() != parent {

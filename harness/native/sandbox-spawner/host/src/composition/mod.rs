@@ -186,6 +186,15 @@ struct Composition {
     heartbeat: Option<Instant>,
 }
 
+/// 這個平台上沒有核心級檔案限制時的事件文字；有就回 `None`。Linux 的限制由 spawner 上的 Landlock 提供，其他平台沒有，要明說，不靜默略過。
+pub fn confinement_notice() -> Option<&'static str> {
+    if cfg!(target_os = "linux") {
+        None
+    } else {
+        Some("沒有核心級檔案限制：這個平台沒有 Landlock，組合行程不受檔案限制")
+    }
+}
+
 /// 跑組合行程，回結束碼：0 是 stdin 讀到 EOF 或收到 SIGTERM；1 是綁不了 socket；2 是參數不對；3 是協定錯誤（[`EXIT_PROTOCOL`]）；4 是 `attach` 明確失敗（[`EXIT_ATTACH`]）。
 pub fn run(args: Vec<OsString>) -> i32 {
     let args = match parse(args) {
@@ -195,6 +204,9 @@ pub fn run(args: Vec<OsString>) -> i32 {
             return 2;
         }
     };
+    if let Some(notice) = confinement_notice() {
+        say!("{notice}");
+    }
     // SAFETY：fd 0、1 是監督行程接好的控制通道，整個行程只有這裡拿它們。
     let mut control = unsafe {
         Chan::from_fds(
@@ -439,5 +451,22 @@ impl Composition {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::confinement_notice;
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn linux_has_no_unconfined_notice() {
+        assert_eq!(confinement_notice(), None);
+    }
+
+    #[test]
+    #[cfg(not(target_os = "linux"))]
+    fn other_platforms_say_there_is_no_kernel_file_confinement() {
+        assert!(confinement_notice().is_some_and(|text| text.contains("沒有核心級檔案限制")));
     }
 }

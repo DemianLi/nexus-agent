@@ -1,9 +1,10 @@
-#![cfg(target_os = "linux")]
 //! 組合行程的執行檔（[`nexus_host::composition`]，#2583）：測試行程自己當監督行程（子行程的 stdin／stdout）、當葉子（連橋，
 //! 所以 `leaf{pid}` 給的是測試行程的 pid；另外 listen 資料 socket）、當前台（連 `--socket`）。
 //!
 //! 「沒有發生」不靠等一段時間來證：用同一條通道上排在後面、一定會發生的事當見證（之後的回報、行程結束、一次來回）。
 //! 用到牆鐘的只有兩種，各自寫在用的地方：[`GUARD`]（只在壞掉時讓測試紅，正常不會等到）、與只影響「抓不抓得到錯」的等待。
+
+#![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
 
 use nexus_host::composition::forward::MAX_LINKS;
 use nexus_host::composition::{EXIT_ATTACH, EXIT_PROTOCOL, HEARTBEAT};
@@ -802,6 +803,7 @@ impl Drop for Stopped {
 /// 停在 poll 裡，醒來那一次 poll 同時看到回應與斷線；停在轉請求的那一輪中間，醒來先照 poll 當時的結果讀葉子一次
 /// （最多 [`nexus_host::composition::forward::BUFFER`]），下一次 poll 才看到斷線。
 /// 回應取 128 KiB：比一次讀的量大，第二種停法也還有沒轉走的；組合行程停著不讀，又要整份放得進 socket 的緩衝。
+#[cfg(target_os = "linux")]
 #[test]
 fn a_response_from_a_leaf_that_never_read_the_request_arrives_whole() {
     let (rig, _leaf) = Rig::ready("early-response");
