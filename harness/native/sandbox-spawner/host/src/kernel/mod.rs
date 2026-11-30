@@ -3,7 +3,7 @@
 //! # 怎麼推進
 //!
 //! 單執行緒、不用 async runtime。狀態轉換一律在 [`Kernel::run`] 裡發生：[`Kernel::mount`]、[`Kernel::dispose`]、
-//! [`Kernel::update`] 與插件經 [`Cx`] 做的登記，都只把 fiber 排進待做。例外是 emit：它當場同步呼叫 listener，
+//! [`Kernel::commit`] 與插件經 [`Cx`] 做的登記，都只把 fiber 排進待做。例外是 emit：它當場同步呼叫 listener，
 //! 但 listener 一樣不會觸發狀態轉換。所以插件的回呼裡不會重入狀態機。
 //! 宿主的事件迴圈每次醒來呼叫一次 `run`，睡多久看 [`Kernel::next_deadline`]（宿主再併入過橋服務的 [`Remote::next_deadline`]），醒來後用 [`Kernel::drain_events`] 取走內核的事件寫 log 與稽核。
 //!
@@ -13,9 +13,9 @@
 //!
 //! - 依賴的服務都在、提供者都 ACTIVE、版本符合宣告的範圍，fiber 才 apply；缺一個就停在 PENDING。
 //! - 依賴的實體換了（提供者換手，epoch 變了），已經 ACTIVE 的 fiber 先卸載再重新 apply。
-//! - apply 失敗或逾時：已經登記的 effect 全部收掉（回滾），停在 FAILED，送一筆 [`KernelEvent::ApplyFailed`]。之後只有 [`Kernel::update`] 救得回來。
+//! - apply 失敗或逾時：已經登記的 effect 全部收掉（回滾），停在 FAILED，送一筆 [`KernelEvent::ApplyFailed`]。這個 fiber 不會自己重來；照設定列掛上的，
+//!   要救只能由 [`Kernel::commit`] 提交一棵再要這一列的樹，換一個候選頂替它；不是照設定列掛上的不歸提交管，要換只能收掉再重掛。
 //!   apply 回 [`Applied::Disabled`] 也一樣回滾、停在 FAILED，送的是 [`KernelEvent::SelfDisabled`]。
-//!   例外：apply 期間來了 `update`，事件照送，但不停在 FAILED，卸載後改用新設定重來。
 //! - 從沒啟用過的（PENDING）與 FAILED 的 fiber 被收掉時，照樣經過 UNLOADING，收掉它們在啟用之前就登記的 effect，再到 DISPOSED。
 //! - 卸載順序：先等依賴自己服務的 fiber 都卸載完（這段期間自己的 listener 與計時器照常被呼叫），再收自己的 effect；
 //!   依賴者是自己的祖先、而且已經開始收 effect 的不等，因為它在等這個 fiber 收完。
@@ -27,9 +27,14 @@
 //! 插件的 apply、poll、listener、計時器、收尾一律回 `Result`，內核接住之後轉成 [`KernelEvent`]，不往外丟。
 //! release 建置是 `panic = "abort"`：插件 panic 等於宿主死掉，交給監督行程重起。
 //!
-//! 還沒做的三項（Loader 執行期 diff、update 否決、isolate），呼叫入口回 [`KernelError::NotImplemented`]、寫一行 log、
-//! 送一筆 [`KernelEvent::NotImplemented`]，不靜默略過（#2596、#2597、#2598）。
+//! 還沒做的一項（isolate，#2598），呼叫入口回 [`KernelError::NotImplemented`]、寫一行 log、
+//! 送一筆 [`KernelEvent::NotImplemented`]，不靜默略過。
+//!
+//! # 期望樹與提交
+//!
+//! 執行期改樹只有一個入口：[`Kernel::commit`]，細節在 [`commit`] 模組。啟動時第一次填樹用 [`Kernel::load`]。
 
+pub mod commit;
 pub mod config;
 pub mod deadline;
 pub mod event;
@@ -43,6 +48,7 @@ use std::time::{Duration, Instant};
 
 use crate::json::Value;
 
+pub use commit::{CommitError, CommitId, Tree};
 pub use config::{ConfigError, Fields};
 pub use deadline::{Applied, Effect, Limits, OnDispose, Step};
 pub use event::Event;
@@ -54,10 +60,8 @@ use event::Listener;
 use fiber::{Entry, Fiber, Phase};
 use service::{Impl, Store};
 
-/// Loader 以 diff 做執行期編輯（#2596）。
+/// 宿主清單裡 `intercept` 欄位還沒做（#2596）。
 pub const CARD_LOADER_DIFF: u32 = 2596;
-/// update 否決（#2597）。
-pub const CARD_UPDATE_VETO: u32 = 2597;
 /// isolate（#2598）。
 pub const CARD_ISOLATE: u32 = 2598;
 
@@ -129,7 +133,7 @@ pub enum KernelError {
     Reserved {
         event: &'static str,
     },
-    /// 編號查不到（已經收掉，或是舊編號）；對已經被要求收掉的 fiber 呼叫 `update` 也回這個。
+    /// 編號查不到（已經收掉，或是舊編號）。
     UnknownFiber,
     Config(ConfigError),
     /// `interval` 的間隔是 0。
@@ -186,7 +190,7 @@ pub struct Spec {
     pub inject: &'static [Inject],
     /// 必掛：宿主起來時這個插件不是 ACTIVE，就不該起來（[`Kernel::check_required`]）。
     pub required: bool,
-    /// mount 與每次 update 都當場呼叫；update 建好的插件可能被下一次 update 換掉，所以不能有副作用。
+    /// mount 與每次提交都當場呼叫，連沒變的列與被拒的提交也可能呼叫，建好的插件可能直接丟掉，所以不能有副作用。
     pub build: fn(&Value) -> Result<Box<dyn Plugin>, ConfigError>,
 }
 
@@ -220,8 +224,8 @@ pub enum KernelEvent {
         name: &'static str,
         error: String,
     },
-    /// apply 或 poll 回錯、或逾時。回滾在這筆事件之後開始，收完時 fiber 轉到 FAILED（看 `Status`）；
-    /// apply 期間來了 `update` 的例外，改用新設定重來。
+    /// apply 或 poll 回錯、或逾時。回滾在這筆事件之後開始，
+    /// 收完時 fiber 轉到 FAILED（看 `Status`）。
     ApplyFailed {
         fiber: FiberId,
         name: &'static str,
@@ -270,6 +274,19 @@ pub enum KernelEvent {
     NotImplemented {
         what: &'static str,
         card: u32,
+    },
+    /// [`Kernel::commit`] 同步拒絕了這棵樹，什麼都沒動。
+    CommitRejected {
+        error: String,
+    },
+    /// 這次提交的候選都健康，已經切換：舊版開始卸載。
+    Committed {
+        commit: CommitId,
+    },
+    /// 這次提交的候選有失敗、或沒能穩定成 ACTIVE：候選收掉，舊版沒動。
+    CommitFailed {
+        commit: CommitId,
+        error: String,
     },
     /// 一次推進做到 [`Limits::max_steps`] 步還有剩，剩下的留到下一次推進。`run` 裡推進兩次，所以一次 `run` 最多送兩筆。
     Overrun,
@@ -343,6 +360,8 @@ pub struct Kernel {
     dirty: VecDeque<FiberId>,
     events: Vec<KernelEvent>,
     rejected: Vec<Rejected>,
+    commit: Option<commit::Commit>,
+    next_commit: u64,
     limits: Limits,
     now: Instant,
     log: Box<dyn FnMut(&str)>,
@@ -366,14 +385,16 @@ impl Kernel {
             dirty: VecDeque::new(),
             events: Vec::new(),
             rejected: Vec::new(),
+            commit: None,
+            next_commit: 0,
             limits,
             now,
             log: Box::new(|line| eprintln!("kernel: {line}")),
         };
         let mut root = Fiber::new("root", None, Vec::new(), false, None, Value::Null, None);
         root.state = State::Active;
-        root.target = Some(vec![0]);
-        root.loaded = Some(vec![0]);
+        root.target = Some(Vec::new());
+        root.loaded = Some(Vec::new());
         kernel.root = kernel.alloc(root);
         kernel
     }
@@ -397,14 +418,10 @@ impl Kernel {
         self.mount_spec(parent, spec, config)
     }
 
-    /// 啟動時照設定在 `parent` 底下掛一整批列。解析不過的列寫一筆 [`KernelEvent::ConfigRejected`]，其他列照掛。
+    /// 啟動時第一次照設定在 `parent` 底下掛一整批列。解析不過的列寫一筆 [`KernelEvent::ConfigRejected`]，其他列照掛，
+    /// 被拒與被停用的列記給 [`Kernel::check_required`] 用。這不是改樹的入口：樹掛好之後要改，一律走 [`Kernel::commit`]。
     pub fn load(&mut self, parent: FiberId, rows: &[Row]) -> Result<(), KernelError> {
         self.load_rows(parent, rows)
-    }
-
-    /// 執行期以新舊兩份列的差異編輯樹（#2596），還沒做。
-    pub fn apply_diff(&mut self, _parent: FiberId, _rows: &[Row]) -> Result<(), KernelError> {
-        self.not_implemented("Loader 以 diff 做執行期編輯", CARD_LOADER_DIFF)
     }
 
     /// 收掉一個 fiber 與它底下的整棵子樹，下一次 `run` 才真的卸載；重複呼叫沒有作用。
@@ -412,31 +429,6 @@ impl Kernel {
     pub fn dispose(&mut self, id: FiberId) -> Result<(), KernelError> {
         self.fiber(id).ok_or(KernelError::UnknownFiber)?;
         self.request_dispose(id);
-        Ok(())
-    }
-
-    /// 把 `patch` 疊到這個 fiber 現在的設定上（`null` 的欄位不覆寫），整份重新嚴格解析；解析不過什麼都不改。
-    /// 解析過了就清掉之前的失敗與自我停用。下一次 `run`：ACTIVE 的先卸載，再用新設定 apply；依賴不在的照樣等。
-    /// 舊的 apply 還在 `Pending`，就等它結束（完成、失敗、自我停用或逾時）再卸載、換新設定；舊的結果照樣發
-    /// [`KernelEvent::ApplyFailed`] 或 [`KernelEvent::SelfDisabled`]，但不會讓 fiber 停在 FAILED。
-    pub fn update(&mut self, id: FiberId, patch: &Value) -> Result<(), KernelError> {
-        let fiber = self
-            .fiber(id)
-            .filter(|f| f.alive)
-            .ok_or(KernelError::UnknownFiber)?;
-        let spec = fiber.spec.ok_or_else(|| {
-            KernelError::Config(ConfigError(format!("{} 沒有設定可以改", fiber.name)))
-        })?;
-        let merged = config::merge(&fiber.config, patch);
-        config::reject_js_expr(&merged)?;
-        let plugin = (spec.build)(&merged)?;
-        let fiber = self.fiber_mut(id).ok_or(KernelError::UnknownFiber)?;
-        fiber.config = merged;
-        fiber.next_plugin = Some(plugin);
-        fiber.error = None;
-        fiber.disabled = None;
-        fiber.revision += 1;
-        self.dirty.push_back(id);
         Ok(())
     }
 
@@ -508,13 +500,16 @@ impl Kernel {
         self.poll_pending();
         self.fire_timers();
         self.settle();
+        if self.resolve_commit() {
+            self.settle();
+        }
     }
 
     /// 下一次至少要在什麼時候呼叫 `run`。還有待做的轉換就回上一次 `run` 的時間（已經過去了，等於立刻）。
     /// 回 `Pending` 的工作只貢獻自己的時限，不是下一次該 poll 的時間：到了時限直接取消、不再 poll。
     /// 所以宿主要在這些工作可以推進時（例如 fd 可讀寫）另外呼叫 `run`。
     pub fn next_deadline(&self) -> Option<Instant> {
-        if !self.dirty.is_empty() {
+        if !self.dirty.is_empty() || (self.commit.is_some() && !self.commit_busy()) {
             return Some(self.now);
         }
         let mut next: Option<Instant> = None;
@@ -538,8 +533,12 @@ impl Kernel {
         next
     }
 
-    /// 沒有記下來沒做的轉換，也沒有 fiber 在載入或卸載途中。
+    /// 沒有記下來沒做的轉換，沒有 fiber 在載入或卸載途中，也沒有提交還沒切換或失敗。
     pub fn is_settled(&self) -> bool {
+        self.idle() && self.commit.is_none()
+    }
+
+    fn idle(&self) -> bool {
         self.dirty.is_empty() && self.fibers().all(|f| matches!(f.phase, Phase::Idle))
     }
 
@@ -636,8 +635,13 @@ impl Kernel {
                     spec,
                     config,
                     disabled: false,
-                } => {
-                    if let Err(error) = self.mount_spec(parent, spec, config.clone()) {
+                } => match self.mount_spec(parent, spec, config.clone()) {
+                    Ok(id) => {
+                        if let Some(f) = self.fiber_mut(id) {
+                            f.key = Some(spec.name);
+                        }
+                    }
+                    Err(error) => {
                         let error = error.to_string();
                         self.push_event(KernelEvent::ConfigRejected {
                             parent,
@@ -651,7 +655,7 @@ impl Kernel {
                             reason: Reject::Config(error),
                         });
                     }
-                }
+                },
                 Row::Group {
                     disabled: true,
                     rows,
@@ -662,20 +666,7 @@ impl Kernel {
                     disabled: false,
                     rows,
                 } => {
-                    let group = Fiber::new(
-                        name,
-                        Some(parent),
-                        Vec::new(),
-                        false,
-                        None,
-                        Value::Null,
-                        None,
-                    );
-                    let id = self.alloc(group);
-                    if let Some(f) = self.fiber_mut(id) {
-                        f.plugin = Some(Box::new(Group { rows: rows.clone() }));
-                    }
-                    self.adopt(parent, id);
+                    self.mount_group(parent, name, rows.clone());
                 }
             }
         }
@@ -697,14 +688,31 @@ impl Kernel {
         }
     }
 
-    fn mount_spec(
-        &mut self,
-        parent: FiberId,
+    fn mount_group(&mut self, parent: FiberId, name: &'static str, rows: Vec<Row>) -> FiberId {
+        let group = Fiber::new(
+            name,
+            Some(parent),
+            Vec::new(),
+            false,
+            None,
+            Value::Null,
+            Some(Box::new(Group)),
+        );
+        let id = self.alloc(group);
+        if let Some(f) = self.fiber_mut(id) {
+            f.key = Some(name);
+            f.group_rows = Some(rows);
+        }
+        self.adopt(parent, id);
+        id
+    }
+
+    fn prepare(
+        &self,
         spec: &'static Spec,
-        config: Value,
-    ) -> Result<FiberId, KernelError> {
-        self.can_register(parent)?;
-        config::reject_js_expr(&config)?;
+        config: &Value,
+    ) -> Result<(Vec<fiber::InjectDecl>, Box<dyn Plugin>), KernelError> {
+        config::reject_js_expr(config)?;
         let mut inject = Vec::with_capacity(spec.inject.len());
         for i in spec.inject {
             let range = match i.range {
@@ -718,7 +726,29 @@ impl Kernel {
             };
             inject.push((i.name, range));
         }
-        let plugin = (spec.build)(&config)?;
+        let plugin = (spec.build)(config)?;
+        Ok((inject, plugin))
+    }
+
+    fn mount_spec(
+        &mut self,
+        parent: FiberId,
+        spec: &'static Spec,
+        config: Value,
+    ) -> Result<FiberId, KernelError> {
+        self.can_register(parent)?;
+        let (inject, plugin) = self.prepare(spec, &config)?;
+        Ok(self.mount_prepared(parent, spec, config, inject, plugin))
+    }
+
+    fn mount_prepared(
+        &mut self,
+        parent: FiberId,
+        spec: &'static Spec,
+        config: Value,
+        inject: Vec<fiber::InjectDecl>,
+        plugin: Box<dyn Plugin>,
+    ) -> FiberId {
         let id = self.alloc(Fiber::new(
             spec.name,
             Some(parent),
@@ -729,12 +759,16 @@ impl Kernel {
             Some(plugin),
         ));
         self.adopt(parent, id);
-        Ok(id)
+        id
     }
 
     fn adopt(&mut self, parent: FiberId, child: FiberId) {
+        let candidate = self.fiber(parent).and_then(|p| p.candidate);
         if let Some(p) = self.fiber_mut(parent) {
             p.entries.push(Entry::Child(child));
+        }
+        if let Some(c) = self.fiber_mut(child).filter(|c| c.candidate.is_none()) {
+            c.candidate = candidate;
         }
         self.dirty.push_back(child);
     }
@@ -827,14 +861,16 @@ impl Kernel {
     }
 }
 
-/// group：apply 時把自己的列掛成子 fiber。group 沒有設定也沒有依賴，掛上之後不會重新 apply。
-struct Group {
-    rows: Vec<Row>,
-}
+struct Group;
 
 impl Plugin for Group {
     fn apply(&mut self, cx: &mut Cx<'_>) -> Result<Applied, PluginError> {
-        cx.load(&self.rows)?;
+        let rows = cx
+            .kernel
+            .fiber(cx.fiber)
+            .and_then(|f| f.group_rows.clone())
+            .unwrap_or_default();
+        cx.load(&rows)?;
         Ok(Applied::Done)
     }
 }
@@ -916,7 +952,13 @@ impl Cx<'_> {
             dependents: Vec::new(),
             remote,
         };
-        let uid = match k.store.insert(imp) {
+        let staged = k.fiber(self.fiber).is_some_and(|f| f.candidate.is_some());
+        let inserted = if staged {
+            k.stage(self.fiber, imp)
+        } else {
+            k.store.insert(imp)
+        };
+        let uid = match inserted {
             Ok(uid) => uid,
             Err(existing) => {
                 let by = k.store.get(existing).map_or("?", |i| k.fiber_name(i.owner));
@@ -926,9 +968,9 @@ impl Cx<'_> {
                 });
             }
         };
-        let active = k
-            .fiber(self.fiber)
-            .is_some_and(|f| f.state == State::Active);
+        let active = !staged
+            && k.fiber(self.fiber)
+                .is_some_and(|f| f.state == State::Active);
         if let Some(f) = k.fiber_mut(self.fiber) {
             f.entries.push(Entry::Provision(uid));
         }
@@ -1056,10 +1098,5 @@ impl Cx<'_> {
     /// 在這個 fiber 底下設一道服務的隔離邊界（#2598），還沒做。
     pub fn isolate(&mut self, _service: &str) -> Result<(), KernelError> {
         self.kernel.not_implemented("isolate", CARD_ISOLATE)
-    }
-
-    /// 登記 update 的否決（#2597），還沒做。
-    pub fn on_update_veto(&mut self) -> Result<(), KernelError> {
-        self.kernel.not_implemented("update 否決", CARD_UPDATE_VETO)
     }
 }
