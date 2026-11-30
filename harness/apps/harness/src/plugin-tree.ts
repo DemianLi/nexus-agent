@@ -62,7 +62,6 @@ import { pathToFileURL } from 'node:url';
 
 import type { StructuredToolInterface } from '@langchain/core/tools';
 import { createAgentLoopProvider } from '@nexus/agent-loop/provider';
-import type { PreStepEntry } from '@nexus/agent-loop/provider';
 import type { ApprovalChannel } from '@nexus/approval-channel';
 import { createApprovalChannelProvider } from '@nexus/approval-channel/provider';
 import { createCommandsProvider } from '@nexus/commands/provider';
@@ -92,7 +91,6 @@ import {
   createSessionDurabilityProvider,
   createSessionLookupProvider,
 } from '@nexus/session/provider';
-import type { SessionParticipantEntry } from '@nexus/session/provider';
 import { createFsLookupProvider } from '@nexus/fs/provider';
 import type { FsLookup } from '@nexus/fs';
 import { createSkillSourcesProvider } from '@nexus/skills/provider';
@@ -100,43 +98,45 @@ import { systemPromptToken } from '@nexus/system-prompt';
 import type { SystemPrompt, SystemPromptAssembly } from '@nexus/system-prompt';
 import type { SkillSourceEntry } from '@nexus/skills/provider';
 import { createToolsProvider } from '@nexus/tools/provider';
-import type { ToolGateListener, ToolRegisterOptions, ToolResultListener } from '@nexus/tools';
+import type { ToolRegisterOptions } from '@nexus/tools';
 import type { ToolEntry } from '@nexus/tools/provider';
 import semver from 'semver';
 
 import { langChainToolOf } from '@nexus/tool-adapter';
 import { declarationSignature, normalizedConfig } from './plugin-row-state.js';
+import { BUILTIN_ROW_IDS } from './builtin-rows.js';
+import type { BuiltinRowId } from './builtin-rows.js';
+import type { HostService, RowContributions } from './plugin-contributions.js';
 import { ThreadSessions } from './thread-sessions.js';
 import { DEFAULT_THREAD_SERVICE_GRANTS, deniedThreadServices } from './thread-service-grants.js';
 import type { ThreadServiceGrants } from './thread-service-grants.js';
-import type { FoldedThreadSource } from '@nexus/tool-adapter';
 
 /** 工具登記處那一列的 id。 */
-export const TOOLS_ROW_ID = 'tools';
+export const TOOLS_ROW_ID = 'tools' satisfies BuiltinRowId;
 
 /** 投影登記處那一列的 id。 */
-export const PROJECTIONS_ROW_ID = 'projections';
+export const PROJECTIONS_ROW_ID = 'projections' satisfies BuiltinRowId;
 
 /** 技能來源登記處那一列的 id。 */
-export const SKILL_SOURCES_ROW_ID = 'skill-sources';
+export const SKILL_SOURCES_ROW_ID = 'skill-sources' satisfies BuiltinRowId;
 
 /** 命令登記處那一列的 id。 */
-export const COMMANDS_ROW_ID = 'commands';
+export const COMMANDS_ROW_ID = 'commands' satisfies BuiltinRowId;
 
 /** 答題管道那一列的 id（#1458）。 */
-export const APPROVAL_CHANNEL_ROW_ID = 'approval-channel';
+export const APPROVAL_CHANNEL_ROW_ID = 'approval-channel' satisfies BuiltinRowId;
 
 /** 會話查找那一列的 id（#1463）。 */
-export const SESSION_LOOKUP_ROW_ID = 'session-lookup';
+export const SESSION_LOOKUP_ROW_ID = 'session-lookup' satisfies BuiltinRowId;
 
 /** fs 查找那一列的 id（#1466）。 */
-export const FS_ROW_ID = 'fs';
+export const FS_ROW_ID = 'fs' satisfies BuiltinRowId;
 
 /**
  * `agent/pre-step` 登記處那一列的 id（#1474）。**刻意不叫 `agent-loop`**：`startup-audit.ts` 已經把名單上的 `agent-loop` 對到
  * 「組裝本身」（`nexus-compat`），同名會讓兩個對照分不清。
  */
-export const PRE_STEP_ROW_ID = 'pre-step';
+export const PRE_STEP_ROW_ID = 'pre-step' satisfies BuiltinRowId;
 
 /** 落盤確認那一列的 id（#1606）。 */
 export const SESSION_DURABILITY_ROW_ID = 'session-durability';
@@ -186,12 +186,6 @@ const HOST_SERVICES: readonly { readonly token: ServiceToken<unknown>; readonly 
  * 段會跨 thread 越疊越多。宿主改在 {@link PluginTree} 的臨界區裡 `assemble()` 一次，只留**資料**（快照）。
  */
 export const SYSTEM_PROMPT_SERVICE_RANGE = '^1.0.0';
-
-/** 樹上某一列提供、宿主取到的服務：服務名與當下取到的值（Cordis 的 traceable proxy，列卸載之後仍能呼叫）。 */
-export interface HostService {
-  readonly name: string;
-  readonly value: unknown;
-}
 
 /**
  * 從樹上讀一個服務的歸屬與契約版本。**`strict` 預設**：只認 ACTIVE 的提供者，列掉了或卸載了就是 `undefined`。
@@ -277,69 +271,9 @@ export interface TreeInput {
   readonly durable?: boolean;
 }
 
-/** 一列在樹上的結果。 */
+/** 一列在樹上的結果。`active` 是{@link RowContributions}（十二格的形狀只在 `plugin-contributions.ts` 宣告一次）加上 `kind`。 */
 export type RowVerdict =
-  | {
-      readonly kind: 'active';
-      /** 登記者就是這一列的工具。 */
-      readonly tools: readonly StructuredToolInterface[];
-      /**
-       * 這一列登記工具時帶的註冊選項（#1458 Q3）：`rootOnly`、`outputSchema`。**只有帶了選項的工具才有一格**，沒帶的不在裡面。
-       * 折進這條 thread 的 registry 時跟著工具一起交給註冊點——宿主不認得選項的語意，原樣轉交。
-       */
-      readonly toolOptions: ReadonlyMap<StructuredToolInterface, ToolRegisterOptions>;
-      /**
-       * 這一列登記的核准閘門監聽（#1466 Q1 (a)，`@nexus/tools` 1.2.0 的 `gate`），**依登記順序**。折進這條 thread 的 registry
-       * 時一條一條交給 `registry.approvals.gate`——來源登記成這一列的 id，所以 `approval-gate-order.test.ts` 看到的
-       * 層一來源仍是 `submit-record (submit-record)`。
-       */
-      readonly gates: readonly ToolGateListener[];
-      /**
-       * 這一列登記的 `tools/result` 觀察者（#1469，`@nexus/tools` 1.3.0 的 `onResult`），**依登記順序**。折進這條 thread 的 registry
-       * 時一條一條交給 `registry.events.on('tools/result', …)`：派發的時機與次序（`tool/call` → 觀察者 → `tool/result`）仍是核心
-       * 圍堵的，這一層只決定「誰聽」。工具與觀察者在同一個折疊裡進同一條 thread，所以之後列被卸載也不影響已開著的 thread。
-       */
-      readonly resultListeners: readonly ToolResultListener[];
-      /**
-       * 這一列登記的 `agent/pre-step` listener（#1474，`@nexus/agent-loop` 1.0.0 的 `preStep`），**依登記順序**。折進這條 thread 的
-       * registry 時一位建一顆 middleware（`registry.middleware.use`，不帶位置旗標，所以落點就是這一列在清單上的位置）：建法在
-       * `pre-step-middleware.ts`，日誌用這條 thread 自己的 `registry.sessions`。
-       */
-      readonly preSteps: readonly Pick<PreStepEntry, 'name' | 'listener'>[];
-      /**
-       * 這一列登記的會話參與者（#1491，`@nexus/session` 1.1.0 的 `join`），**依登記順序**。折進這條 thread 的 registry 時一位一位交給
-       * `registry.sessions.join`，**位置就是這一列在清單上的位置**（`bindToTree` 照清單順序呼叫）：日誌上事件的相對順序靠它。
-       */
-      readonly participants: readonly SessionParticipantEntry['participant'][];
-      /**
-       * **這一列負責折進這條 thread 的**投影單元（#1421）：登記者是這一列、而且這一列是那個 key 目前還活著的第一個登記者。
-       * 同一個 key 由兩列共用時（提供者那一層引用計數共用，PM 決策 1），每個 key 只交給其中一列，這條 thread 的登記處才
-       * 不會撞上它自己的重複拒絕（`NamedEntries`，照舊）。
-       */
-      readonly projections: readonly ProjectionUnit[];
-      /**
-       * 這一列登記的技能來源路徑（#1446），**照它登記的順序**（`sources` 依序即優先序，後面的來源贏過前面的同名 skill）。
-       * 技能來源不共用：同一個目錄兩列登記，後者在提供者那裡就拒絕（Q3 (a)），所以每條路徑只會屬於一列。
-       */
-      readonly skillSources: readonly string[];
-      /**
-       * 這一列登記的命令定義（#1456），**依登記順序**。同一個名字只會屬於一列：後登記的在提供者那裡就拒絕（Q5 (a)）。
-       */
-      readonly commands: readonly CommandDefinition[];
-      /**
-       * 這一列提供、宿主取到的服務（#1456）：歸屬（`.provider`）是這一列、契約版本在宿主要的範圍裡。**每一格是組 thread
-       * 時取的快照**——列之後卸載，開著的 thread 手上的這一份仍能呼叫（服務的方法不碰 `this.ctx`）。
-       */
-      readonly services: readonly HostService[];
-      /**
-       * 這一列提供的 `systemPrompt` 服務在**組 thread 的臨界區裡**取的快照（#1477）：各段原文與已登記的變數名，**純資料**。
-       * 只有 manifest 宣告提供它的列才有（`undefined` 代表這一列不是它的提供者）；宣告了卻取不到的列判成 `dropped`。
-       * 活的服務不外漏：折進 thread 的只有這份資料。
-       */
-      readonly systemPrompt: SystemPromptAssembly | undefined;
-      /** 這一列登記的逐條 thread 的工具來源（#2533），照登記順序；組 thread 時由宿主依序 await。 */
-      readonly threadSources: readonly FoldedThreadSource[];
-    }
+  | ({ readonly kind: 'active' } & RowContributions)
   | { readonly kind: 'off' }
   | {
       readonly kind: 'dropped';
@@ -575,7 +509,7 @@ export class PluginTree {
     root.loader.resolver = resolveBareSpecifier;
     // Loader 自我停用那一格的呼叫點發的（`harness/vendor/loader` 本地修改第 10 條）：只有插件自己 `ctx.fiber.dispose()` 才有。
     root.on('loader/self-disable', (entry, legacy) => this.#noteSelfDisable(root, entry, legacy));
-    Object.assign(root.loader.builtins, {
+    const builtinRows = {
       [TOOLS_ROW_ID]: this.#provider.Provider,
       [PROJECTIONS_ROW_ID]: this.#projections.Provider,
       [SKILL_SOURCES_ROW_ID]: this.#skillSources.Provider,
@@ -584,23 +518,14 @@ export class PluginTree {
       [SESSION_LOOKUP_ROW_ID]: this.#sessionLookup.Provider,
       [FS_ROW_ID]: this.#fsLookup.Provider,
       [PRE_STEP_ROW_ID]: this.#preSteps.Provider,
+    } satisfies Record<BuiltinRowId, unknown>;
+    Object.assign(root.loader.builtins, builtinRows, {
       [SESSION_DURABILITY_ROW_ID]: this.#durability,
       [INCLUDE_ROW_ID]: Include,
     });
-    await this.#create(root, { id: TOOLS_ROW_ID, name: `cordis:${TOOLS_ROW_ID}` });
-    await this.#create(root, { id: PROJECTIONS_ROW_ID, name: `cordis:${PROJECTIONS_ROW_ID}` });
-    await this.#create(root, { id: SKILL_SOURCES_ROW_ID, name: `cordis:${SKILL_SOURCES_ROW_ID}` });
-    await this.#create(root, { id: COMMANDS_ROW_ID, name: `cordis:${COMMANDS_ROW_ID}` });
-    await this.#create(root, {
-      id: APPROVAL_CHANNEL_ROW_ID,
-      name: `cordis:${APPROVAL_CHANNEL_ROW_ID}`,
-    });
-    await this.#create(root, {
-      id: SESSION_LOOKUP_ROW_ID,
-      name: `cordis:${SESSION_LOOKUP_ROW_ID}`,
-    });
-    await this.#create(root, { id: FS_ROW_ID, name: `cordis:${FS_ROW_ID}` });
-    await this.#create(root, { id: PRE_STEP_ROW_ID, name: `cordis:${PRE_STEP_ROW_ID}` });
+    for (const id of BUILTIN_ROW_IDS) {
+      await this.#create(root, { id, name: `cordis:${id}` });
+    }
     await root.loader.await();
     return root;
   }
@@ -1066,7 +991,7 @@ export class PluginTree {
       // 起來了：之前記的契約錯誤作廢（只有仍在等服務的列才用得到它）；自我停用的記憶也作廢。
       this.#contractErrors.delete(id);
       this.#selfDisabled.delete(id);
-      return {
+      const active: RowVerdict = {
         kind: 'active',
         tools: entries
           .filter((item) => item.source === id)
@@ -1102,6 +1027,7 @@ export class PluginTree {
           .filter((item) => item.source === id)
           .map(({ threadSource, services }) => ({ threadSource, services })),
       };
+      return active;
     }
     if (fiber.state === FIBER_STATE.FAILED) {
       return { kind: 'dropped', stage: 'apply', message: await this.#failureOf(root, id) };
@@ -1191,41 +1117,24 @@ export interface DetachedMount {
   readonly specifier?: string;
 }
 
-/** {@link mountDetached} 取出的東西：這一列登記的工具、投影單元、技能來源路徑、命令定義，與它提供、宿主取到的服務。 */
-export interface DetachedContributions {
-  readonly tools: readonly StructuredToolInterface[];
-  /** 帶了註冊選項的工具與它的選項（#1458 Q3），同 {@link RowVerdict} 的 `toolOptions`。 */
-  readonly toolOptions: ReadonlyMap<StructuredToolInterface, ToolRegisterOptions>;
-  /** 這一列登記的核准閘門監聽（#1466），同 {@link RowVerdict} 的 `gates`。 */
-  readonly gates: readonly ToolGateListener[];
-  /** 這一列登記的 `tools/result` 觀察者（#1469），同 {@link RowVerdict} 的 `resultListeners`。 */
-  readonly resultListeners: readonly ToolResultListener[];
-  /** 這一列登記的 `agent/pre-step` listener（#1474），同 {@link RowVerdict} 的 `preSteps`。 */
-  readonly preSteps: readonly Pick<PreStepEntry, 'name' | 'listener'>[];
-  /** 這一列登記的會話參與者（#1491），同 {@link RowVerdict} 的 `participants`。 */
-  readonly participants: readonly SessionParticipantEntry['participant'][];
-  readonly projections: readonly ProjectionUnit[];
-  readonly skillSources: readonly string[];
-  readonly commands: readonly CommandDefinition[];
-  readonly services: readonly HostService[];
-  /** 這一列提供的 `systemPrompt` 服務的快照（#1477），**在卸載之前取**；同 {@link RowVerdict} 的 `systemPrompt`。 */
-  readonly systemPrompt: SystemPromptAssembly | undefined;
-  /** 這一列登記的逐條 thread 的工具來源（#2533），同 {@link RowVerdict} 的 `threadSources`。 */
-  readonly threadSources: readonly FoldedThreadSource[];
-}
-
 /**
- * 不經產品的樹，把一顆函式插件單獨掛一次、取出它登記的工具、投影單元與技能來源路徑、立刻卸載。
+ * 不經產品的樹，把一顆函式插件單獨掛一次、取出它登記的十二格（{@link RowContributions}）、立刻卸載。
  *
- * 給**沒有樹的呼叫端**用：手搭 `PluginEntry` 清單、直接 `createCliAgent` 的測試與基準任務，以及 `shippedPlugins()`。
- * 走的是跟產品同一條路（真的 Loader、真的 `tools` 提供者、真的 `ctx.effect`），差別只在樹是用完即丟的。
- * **產品路徑不走這裡**：`cli.ts`／`serve-run.ts` 把 {@link PluginTree} 交給 `loadDefaultPlugins`，工具從那棵長壽的樹來。
+ * 給**沒有樹的呼叫端**用：手搭 `PluginEntry` 清單、直接 `createCliAgent` 的測試與基準任務，以及 `shippedPlugins()`、`tool-catalog.ts`（產生
+ * `docs/tool-catalog.md`）。走的是跟產品同一條路（真的 Loader、真的內建列的提供者、真的 `ctx.effect`），差別只在樹是用完即丟的。
+ * **產品路徑不走這裡**：`cli.ts`／`serve-run.ts` 把 {@link PluginTree} 交給 `loadDefaultPlugins`，貢獻從那棵長壽的樹來。
+ *
+ * 內建列的清單同樹上一份（`builtin-rows.ts` 的 {@link BUILTIN_ROW_IDS}）。**只有樹有 `include` 與 `session-durability` 兩列**：
+ * `session-durability` 是落盤確認，要樹跨過一次次組裝、有個落盤的 store 可以對；這裡的掛載用完即丟、沒有落盤，所以沒有那一列，
+ * 要它的列（feedback 的評分）在這條路上存不住（`feedback-on-tree.test.ts` 釘住）。
  *
  * 卸載之後拿出去的工具物件照樣能用——它們是閉包了設定值的純函式（決議 §3-2 第 6 條）。
  *
+ * **跟樹上的分配有幾處不同**（兩份分配程式各自的結局照舊）：沒有「只交給一列」的投影、列沒起來就拋、`threadSources` 的服務授權一律是出廠那一份。
+ *
  * @throws {Error} 那一列沒有起來，訊息同樹上的判定。
  */
-export async function mountDetached(mount: DetachedMount): Promise<DetachedContributions> {
+export async function mountDetached(mount: DetachedMount): Promise<RowContributions> {
   const provider = createToolsProvider({
     concludeTurn,
     authorizeThreadServices: (_source, services) =>
@@ -1257,7 +1166,7 @@ export async function mountDetached(mount: DetachedMount): Promise<DetachedContr
   try {
     await root.plugin(Loader);
     root.loader.resolver = resolveBareSpecifier;
-    Object.assign(root.loader.builtins, {
+    const builtinRows = {
       [TOOLS_ROW_ID]: provider.Provider,
       [PROJECTIONS_ROW_ID]: projections.Provider,
       [SKILL_SOURCES_ROW_ID]: skillSources.Provider,
@@ -1266,18 +1175,13 @@ export async function mountDetached(mount: DetachedMount): Promise<DetachedContr
       [SESSION_LOOKUP_ROW_ID]: sessionLookup.Provider,
       [FS_ROW_ID]: fsLookup.Provider,
       [PRE_STEP_ROW_ID]: preSteps.Provider,
-      plugin: mount.module,
-    });
+    } satisfies Record<BuiltinRowId, unknown>;
+    Object.assign(root.loader.builtins, builtinRows, { plugin: mount.module });
     const create = (options: EntryOptions) =>
       root.loader.create(options as Omit<EntryOptions, 'id'>);
-    await create({ id: TOOLS_ROW_ID, name: `cordis:${TOOLS_ROW_ID}` });
-    await create({ id: PROJECTIONS_ROW_ID, name: `cordis:${PROJECTIONS_ROW_ID}` });
-    await create({ id: SKILL_SOURCES_ROW_ID, name: `cordis:${SKILL_SOURCES_ROW_ID}` });
-    await create({ id: COMMANDS_ROW_ID, name: `cordis:${COMMANDS_ROW_ID}` });
-    await create({ id: APPROVAL_CHANNEL_ROW_ID, name: `cordis:${APPROVAL_CHANNEL_ROW_ID}` });
-    await create({ id: SESSION_LOOKUP_ROW_ID, name: `cordis:${SESSION_LOOKUP_ROW_ID}` });
-    await create({ id: FS_ROW_ID, name: `cordis:${FS_ROW_ID}` });
-    await create({ id: PRE_STEP_ROW_ID, name: `cordis:${PRE_STEP_ROW_ID}` });
+    for (const id of BUILTIN_ROW_IDS) {
+      await create({ id, name: `cordis:${id}` });
+    }
     await create({
       id: mount.id,
       name: 'cordis:plugin',
@@ -1315,7 +1219,7 @@ export async function mountDetached(mount: DetachedMount): Promise<DetachedContr
         systemPrompt = await (found.value as SystemPrompt).assemble();
       }
       const owned = provider.entries().filter((entry) => entry.source === mount.id);
-      return {
+      const contributions: RowContributions = {
         tools: owned.map((entry) => langChainToolOf(entry.tool)),
         toolOptions: toolOptionsOf(owned),
         gates: provider
@@ -1353,6 +1257,7 @@ export async function mountDetached(mount: DetachedMount): Promise<DetachedContr
           .filter((entry) => entry.source === mount.id)
           .map(({ threadSource, services: declared }) => ({ threadSource, services: declared })),
       };
+      return contributions;
     }
     if (fiber?.state === FIBER_STATE.FAILED) {
       const error = await fiber.await().then(
