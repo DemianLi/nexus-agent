@@ -93,11 +93,18 @@ const REQUIRED_FILES = [
 ] as const;
 
 /**
- * 產物內附 LGPL 的原生函式庫（sharp 的 `@img/sharp-libvips-*`，`LGPL-3.0-or-later`），那個套件本身不帶授權檔。
- * LGPL-3.0 第 4 節 b) 要求 Combined Work 附上 GPL 與 LGPL 兩份全文，所以兩份都從 repo 複製進產物（`pack.ts`），
- * 少一份就是散布條件沒做到（[#2033](https://github.com/DemianLi/nexus-agent/issues/2033)）。
+ * 產物帶的授權全文，都從 repo 的 `licenses/` 複製進產物（`pack.ts`），少一份就是散布條件沒做到：
+ * - `LGPL-3.0.txt`、`GPL-3.0.txt`：產物內附 LGPL 的原生函式庫（sharp 的 `@img/sharp-libvips-*`，`LGPL-3.0-or-later`），那個套件本身不帶授權檔。
+ *   LGPL-3.0 第 4 節 b) 要求 Combined Work 附上 GPL 與 LGPL 兩份全文（[#2033](https://github.com/DemianLi/nexus-agent/issues/2033)）。
+ * - `cordis-MIT.txt`、`rutis-MIT.txt`：Cordis 與 rutis 的 MIT 聲明，永久保留，不依 `harness/vendor/`
+ *   （[#3393](https://github.com/DemianLi/nexus-agent/issues/3393)）。
  */
-export const BUNDLED_LICENSE_TEXTS = ['licenses/LGPL-3.0.txt', 'licenses/GPL-3.0.txt'] as const;
+export const BUNDLED_LICENSE_TEXTS = [
+  'licenses/LGPL-3.0.txt',
+  'licenses/GPL-3.0.txt',
+  'licenses/cordis-MIT.txt',
+  'licenses/rutis-MIT.txt',
+] as const;
 
 /**
  * 網頁打包進去的三顆字型（OFL-1.1）的授權全文，web 的建置放在 `dist/assets/fonts/`（#1713，PR #1717）。
