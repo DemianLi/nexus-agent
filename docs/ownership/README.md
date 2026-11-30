@@ -120,7 +120,7 @@
 
 ```bash
 python3 .github/scripts/inventory_verbatim_scan.py refs <外層>/references/cordis <外層>/references/rutis
-python3 .github/scripts/inventory_verbatim_scan.py declared
+python3 .github/scripts/inventory_verbatim_scan.py declared '--source=dsh=\bdsh\b|deepseek-ai|DeepSeek 轉接器'
 ```
 
 ### 跟 Cordis、rutis 比的結果

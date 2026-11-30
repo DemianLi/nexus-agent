@@ -1,11 +1,11 @@
 """逐字照抄的掃描（#3025）：兩種證據，都只讀本機。
 
     python3 .github/scripts/inventory_verbatim_scan.py refs <cordis clone> <rutis clone> [--window N]
-    python3 .github/scripts/inventory_verbatim_scan.py declared
+    python3 .github/scripts/inventory_verbatim_scan.py declared [--source=<標籤>=<regex>]...
 
 `refs`：把 repo 裡的程式碼（vendor 以外）跟 Cordis、rutis 兩份本機 clone 的原始碼比，連續 N 行（預設 3）正規化後
 完全相同就列出。正規化：空白收成一個、只留英數至少 8 個字的行、略過註解行。印 JSON。
-`declared`：找自己寫明「逐字／照搬／照抄／抄自」又點名外部來源的行（不限註解行）。印 JSON。
+`declared`：內建的來源是 @langchain/*、deepagents、cordis、rutis；其他來源用 `--source=<標籤>=<regex>` 加。找自己寫明「逐字／照搬／照抄／抄自」又點名外部來源的行（不限註解行）。印 JSON。
 
 兩種都只是候選：相同的幾行是不是實質段落、有沒有授權問題，由人判，這裡不下結論。
 """
@@ -20,12 +20,12 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+SELF = '.github/scripts/inventory_verbatim_scan.py'
 CODE_EXT = ('.ts', '.tsx', '.rs', '.mjs', '.js')
 DECLARED_EXT = CODE_EXT + ('.py', '.sh')
 VERBATIM = re.compile(r'逐字|照搬|照抄|抄自|搬自|抄而不是|verbatim|copied from|ported from')
 NOISE = re.compile(r'原樣(交|轉|拋|傳|留|送|往)')
 SOURCES = (
-    ('dsh', re.compile(r'\bdsh\b|deepseek-ai|DeepSeek 轉接器', re.I)),
     ('@langchain/openai', re.compile(r'@langchain/openai')),
     ('@langchain/core', re.compile(r'@langchain/core')),
     ('@langchain/langgraph', re.compile(r'@langchain/langgraph|langgraph')),
@@ -86,13 +86,15 @@ def scan_refs(clones: dict[str, Path], window: int) -> list[dict]:
     return hits
 
 
-def scan_declared() -> list[dict]:
+def scan_declared(extra: tuple[tuple[str, re.Pattern[str]], ...] = ()) -> list[dict]:
     out = []
     for rel in tracked_files(DECLARED_EXT):
+        if rel == SELF:
+            continue
         for number, line in enumerate(read_lines(ROOT / rel), 1):
             if not VERBATIM.search(line) or NOISE.search(line):
                 continue
-            labels = [name for name, pattern in SOURCES if pattern.search(line)]
+            labels = [name for name, pattern in SOURCES + extra if pattern.search(line)]
             if labels:
                 out.append({'file': rel, 'line': number, 'sources': labels, 'text': line.strip()[:160]})
     return out
@@ -103,8 +105,9 @@ def main(argv: list[str]) -> int:
         window = int(argv[4]) if len(argv) == 5 and argv[3] == '--window' else 3
         print(json.dumps(scan_refs({'cordis': Path(argv[1]), 'rutis': Path(argv[2])}, window), ensure_ascii=False, indent=1))
         return 0
-    if argv == ['declared']:
-        print(json.dumps(scan_declared(), ensure_ascii=False, indent=1))
+    if argv[:1] == ['declared'] and all(a.startswith('--source=') and '=' in a[9:] for a in argv[1:]):
+        extra = tuple((a[9:].split('=', 1)[0], re.compile(a[9:].split('=', 1)[1], re.I)) for a in argv[1:])
+        print(json.dumps(scan_declared(extra), ensure_ascii=False, indent=1))
         return 0
     print(__doc__)
     return 2
