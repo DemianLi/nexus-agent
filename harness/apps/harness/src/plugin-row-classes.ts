@@ -68,9 +68,11 @@ import { threadTitlePlugin } from './settings/thread-title.js';
 import { toolResultStashPlugin } from './settings/tool-result-stash.js';
 import { toolTextPlugin } from './settings/tool-text.js';
 import { turnTimeoutPlugin } from './settings/turn-timeout.js';
+import { ROW_RULES } from './plugin-row-rules.js';
+import type { RowReloadClass } from './plugin-row-rules.js';
 
 /** 一列改了之後什麼時候生效。 */
-export type RowClass = 'startup-read' | 'mount-restart' | 'next-thread';
+export type RowClass = RowReloadClass;
 
 /**
  * 起動期讀一次的那幾顆（`startupSetting`／`startupEntryMounted` 的呼叫者在 `serve-run.ts` 起動那一段）。
@@ -115,80 +117,27 @@ export interface RowClassEntry {
   readonly note?: string;
 }
 
-const next: RowClassEntry = { class: 'next-thread' };
-
 /**
  * 出貨清單（`cordis.yml`、`cordis.serve.yml`）每一列的分類，以列 id 為鍵。
  *
- * **起動期讀的那幾列不在這張表上**，它們由 {@link STARTUP_READ_PLUGINS} 決定；守衛測試（`plugin-row-classes.test.ts`）
- * 要求出貨的每一列恰好在其中一邊，漏了是紅，兩邊都有也是紅。表上沒有的列（使用者 `insert` 進來的）一律當
- * `next-thread`：重讀會讓它掛上，這是 #1405 的行為。
+ * **起動期讀的那幾列不在這張表上**，它們由 {@link STARTUP_READ_PLUGINS} 決定。
+ * 表上沒有的列（使用者 `insert` 進來的）一律當 `next-thread`：重讀會讓它掛上，這是 #1405 的行為。
  */
-export const ROW_CLASSES: ReadonlyMap<string, RowClassEntry> = new Map<string, RowClassEntry>([
-  // ── 出貨的插件（分類文件 A 表）：程式碼住在套件裡，狀態全在 `apply` 裡，每條 thread 各掛一份。
-  ['echo', next],
-  ['agent-instructions', next],
-  ['skill-invocation', next],
-  ['time-context', next],
-  ['skills', next],
-  ['plan-mode', next],
-  ['goal', next],
-  ['todo', next],
-  ['feedback', next],
-  ['present', next],
-  ['ask-user', next],
-  ['submit-record', next],
-  ['trajectory', next],
-  ['token-meter', next],
-  ['system-prompt', next],
-  ['workspace-changes', next],
-  [
-    'sandbox-policy',
-    {
-      class: 'next-thread',
-      note:
-        '有 --workspace 時關掉它，之後每條新 thread 都建不起來（assembly-root.ts:803-809 拋錯），不是照舊。' +
-        '沒有 --workspace 時關掉是合法的，只剩那一句政策。',
-    },
-  ],
-  // ── `@nexus/core/*`（分類文件 B 表）：設定在組裝期從服務讀。
-  ['repeat-reminder', next],
-  ['tool-result-pruner', next],
-  ['summarization', next],
-  ['observation-policy', next],
-  ['model-usage', next],
-  ['session-checkpoint-policy', next],
-  ['approval-gate', next],
-  // ── `#settings/*` 與模型提供者（分類文件 C 表）：組裝期讀的那幾列。
-  ['agent-loop', next],
-  ['recursion-limit', next],
-  ['history-source', next],
-  ['tool-fs-search', next],
-  ['tool-fs', next],
-  [
-    'agent-default-model',
-    { class: 'next-thread', note: '非 --live 時每條 thread 組裝才讀（assembly-root.ts:527）。' },
-  ],
-  ['cli-script', next],
-  [
-    'permission-presets',
-    {
-      class: 'next-thread',
-      note:
-        '有 --workspace 時關掉它，之後每條新 thread 都建不起來（assembly-root.ts 的必掛檢查拋錯），不是照舊。' +
-        '它是 /permission 的唯一入口。沒有 --workspace 時關掉是合法的。',
-    },
-  ],
-  // ── invariant 配套（分類文件 D 表）：隨所屬套件走，所屬的都是 next-thread。
-  ['core-invariant', next],
-  ['commands-invariant', next],
-  ['goal-invariant', next],
-  ['plan-mode-invariant', next],
-  ['present-invariant', next],
-  ['workspace-changes-invariant', next],
-  ['sandbox-policy-invariant', next],
-  ['todo-invariant', next],
-]);
+export const ROW_CLASSES: ReadonlyMap<string, RowClassEntry> = new Map(
+  ROW_RULES.flatMap((rule): [string, RowClassEntry][] =>
+    rule.reload === 'startup-read'
+      ? []
+      : [
+          [
+            rule.id,
+            {
+              class: rule.reload,
+              ...(rule.reloadNote !== undefined && { note: rule.reloadNote }),
+            },
+          ],
+        ],
+  ),
+);
 
 /**
  * 一列屬於哪一類。
