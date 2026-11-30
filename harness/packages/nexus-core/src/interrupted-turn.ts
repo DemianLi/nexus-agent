@@ -43,6 +43,7 @@ import type {
   StoredSessionHeader,
   StoredSessionReadOptions,
 } from './session-store.js';
+import { foldTurn, initialTurnFold, turnView } from './turn-fold.js';
 
 /** {@link scanOpenTurn} 掃到的：最後一輪開著沒有，與它還沒結清的東西。 */
 interface OpenTurnScan {
@@ -60,6 +61,7 @@ interface OpenTurnScan {
  * **`session/end-seed` 不重設**，見檔頭；與 dsh 的對照見 docs/interrupted-turn-and-invariant-vs-dsh.md 第二節。
  */
 function scanOpenTurn(events: readonly SessionEvent[]): OpenTurnScan {
+  let turn = initialTurnFold();
   let open = false;
   const unanswered = new Map<string, string>();
   const started = new Set<string>();
@@ -70,16 +72,13 @@ function scanOpenTurn(events: readonly SessionEvent[]): OpenTurnScan {
     openModelStarts.length = 0;
   };
   for (const event of events) {
+    turn = foldTurn(turn, event);
+    open = turnView(turn, { scope: 'whole' }).phase === 'open';
+    if (turn.last.kind === 'open' || turn.closer !== null) {
+      reset();
+      continue;
+    }
     switch (event.type) {
-      case 'turn/start':
-        open = true;
-        reset();
-        break;
-      case 'turn/end':
-      case 'turn/failed':
-        open = false;
-        reset();
-        break;
       case 'model/start':
         if (open) {
           // 新一次模型呼叫開始，代表上一批已經結清（或被基座在記憶體裡補掉了）：清掉待結的呼叫（與 dsh 的對照見 docs/interrupted-turn-and-invariant-vs-dsh.md 第二節）。
