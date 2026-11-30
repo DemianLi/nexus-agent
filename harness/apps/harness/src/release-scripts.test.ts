@@ -361,7 +361,7 @@ describe('產物樹的內容檢查', () => {
     ...BUNDLED_LICENSE_TEXTS.map(
       (file) =>
         [
-          `缺 libvips 要附的授權全文 ${file}`,
+          `缺產物要附的授權全文 ${file}`,
           () => rmSync(join(root, file)),
           new RegExp(`^${file.replace('.', '\\.')} 產物缺這個檔`, 'mu'),
         ] as [string, () => void, RegExp],
@@ -1448,6 +1448,16 @@ describe('SBOM（#1545 步驟 4、驗收 6）', () => {
     expect(integrityToHashes(sri('a'))).toEqual([{ alg: 'SHA-512', content: hex('a') }]);
     expect(() => integrityToHashes('md5-AAAA')).toThrow(/認不得的 integrity/u);
     expect(npmPurl('@scope/x', '1.0.0')).toBe('pkg:npm/%40scope/x@1.0.0');
+  });
+
+  it('Cordis 與 rutis 的 MIT 聲明在要附的授權全文清單上，repo 裡有檔、rutis 兩行版權都在（#3393）', () => {
+    expect(BUNDLED_LICENSE_TEXTS).toContain('licenses/cordis-MIT.txt');
+    expect(BUNDLED_LICENSE_TEXTS).toContain('licenses/rutis-MIT.txt');
+    const cordis = readFileSync(join(ROOT, 'licenses/cordis-MIT.txt'), 'utf8');
+    const rutis = readFileSync(join(ROOT, 'licenses/rutis-MIT.txt'), 'utf8');
+    expect(cordis).toContain('Copyright (c) 2021-present Shigma');
+    expect(rutis).toContain('Copyright (c) 2021-present Shigma (Cordis)');
+    expect(rutis).toContain('Copyright (c) 2026 eric8810 (rutis)');
   });
 
   it('repo 根 LICENSE 認得是 MIT；換了授權要先教它', () => {

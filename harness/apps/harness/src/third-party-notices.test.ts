@@ -5,7 +5,8 @@
  * 新鮮度那格真的跑一次網頁的 vite build（`write: false`）。
  */
 
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -17,6 +18,7 @@ import {
   normalizeRepo,
   parseVendoredRows,
   render,
+  renderMitNotices,
   tierExternalDeps,
   type Manifest,
 } from '../../../scripts/gen-third-party-notices.js';
@@ -240,5 +242,55 @@ describe('normalizeRepo', () => {
     expect(normalizeRepo('github:a/b')).toBe('https://github.com/a/b');
     expect(normalizeRepo('a/b')).toBe('https://github.com/a/b');
     expect(normalizeRepo(undefined)).toBeUndefined();
+  });
+});
+
+describe('renderMitNotices', () => {
+  const put = (root: string, file: string, text: string): void => {
+    mkdirSync(join(root, 'licenses'), { recursive: true });
+    writeFileSync(join(root, 'licenses', file), text);
+  };
+  const withRoot = (run: (root: string) => void): void => {
+    const root = mkdtempSync(join(tmpdir(), 'mit-notices-'));
+    try {
+      run(root);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  };
+
+  it('兩份都在、有版權行：列出每一行', () => {
+    withRoot((root) => {
+      put(root, 'cordis-MIT.txt', 'MIT License\n\nCopyright (c) 2021-present Shigma\n');
+      put(root, 'rutis-MIT.txt', 'MIT License\n\nCopyright (c) A (x)\nCopyright (c) B (y)\n');
+      const text = renderMitNotices(root);
+      expect(text).toContain('- `Copyright (c) 2021-present Shigma`');
+      expect(text).toContain('- `Copyright (c) A (x)`');
+      expect(text).toContain('- `Copyright (c) B (y)`');
+      expect(text).not.toContain('MIT License`');
+    });
+  });
+
+  it.each(['cordis-MIT.txt', 'rutis-MIT.txt'])('缺 licenses/%s 就失敗', (missing) => {
+    withRoot((root) => {
+      for (const file of ['cordis-MIT.txt', 'rutis-MIT.txt'])
+        if (file !== missing) put(root, file, 'Copyright (c) X\n');
+      expect(() => renderMitNotices(root)).toThrow(`缺 licenses/${missing}`);
+    });
+  });
+
+  it.each(['cordis-MIT.txt', 'rutis-MIT.txt'])('%s 沒有 Copyright 行就失敗', (bare) => {
+    withRoot((root) => {
+      for (const file of ['cordis-MIT.txt', 'rutis-MIT.txt'])
+        put(root, file, file === bare ? 'MIT License\n' : 'Copyright (c) X\n');
+      expect(() => renderMitNotices(root)).toThrow(`licenses/${bare} 沒有 Copyright 行`);
+    });
+  });
+
+  it('repo 裡的兩份各自帶出真的版權行（rutis 兩行）', () => {
+    const text = renderMitNotices();
+    expect(text).toContain('Copyright (c) 2021-present Shigma`');
+    expect(text).toContain('Copyright (c) 2021-present Shigma (Cordis)`');
+    expect(text).toContain('Copyright (c) 2026 eric8810 (rutis)`');
   });
 });
