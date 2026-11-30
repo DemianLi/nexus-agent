@@ -12,6 +12,7 @@ pub mod kernel;
 pub mod mcp;
 pub mod pair;
 pub mod pair_protocol;
+mod peer;
 pub mod proxy;
 pub mod tls;
 pub mod wake;

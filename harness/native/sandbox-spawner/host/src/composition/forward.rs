@@ -274,7 +274,7 @@ impl Forward {
             if (client | leaf) & libc::POLLNVAL != 0 {
                 return false;
             }
-            let gone = libc::POLLHUP | libc::POLLERR;
+            let gone = GONE_EVENTS;
             link.client.gone |= client & gone != 0;
             link.leaf.gone |= leaf & gone != 0;
             if client == 0 && leaf == 0 && !link.client.gone && !link.leaf.gone {
@@ -339,6 +339,13 @@ impl Forward {
         }
     }
 }
+
+/// 算「這一端斷了」的 poll 事件。Linux 的 `POLLHUP` 只在兩個方向都關了才有；macOS 對方只關寫的方向就有，當成斷了會砍掉還沒轉完的另一個方向，
+/// 所以非 Linux 只認 `POLLERR`，對方關了靠讀到 EOF 收尾（#3408）。
+#[cfg(target_os = "linux")]
+const GONE_EVENTS: libc::c_short = libc::POLLHUP | libc::POLLERR;
+#[cfg(not(target_os = "linux"))]
+const GONE_EVENTS: libc::c_short = libc::POLLERR;
 
 #[cfg(test)]
 mod tests {

@@ -313,6 +313,7 @@ fn json_string(out: &mut String, value: &str) {
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn line_after_a_failed_write_starts_on_its_own_line() {
         let record = Record::Front {

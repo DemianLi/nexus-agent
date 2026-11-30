@@ -1,4 +1,4 @@
-//! 組合行程（#2583）的執行檔，只在 Linux 上跑。行為見 [`nexus_host::composition`]。
+//! 組合行程（#2583）的執行檔，Linux 與 macOS 都起得來（非 Linux 沒有核心級檔案限制）。行為見 [`nexus_host::composition`]。
 
 fn main() {
     let args = std::env::args_os().skip(1).collect();

@@ -111,10 +111,11 @@ pub fn spawn(spec: &Stdio) -> io::Result<Spawned> {
     Ok(Spawned { child, transport })
 }
 
-/// exec 之前：設 `PR_SET_PDEATHSIG`＝SIGKILL（起它的執行緒結束就收到），設好之後再核父行程還是 `parent`。fork 之後、`prctl` 之前宿主若已經死了，訊號不會補發，只能自己看。
+/// exec 之前：Linux 設 `PR_SET_PDEATHSIG`＝SIGKILL（起它的執行緒結束就收到；非 Linux 不設，宿主死了 server 不會跟著死），之後再核父行程還是 `parent`。fork 之後、`prctl` 之前宿主若已經死了，訊號不會補發，只能自己看。
 fn die_with_parent(parent: libc::pid_t) -> io::Result<()> {
     // SAFETY：`prctl` 與 `getppid` 都是單純的系統呼叫。
     unsafe {
+        #[cfg(target_os = "linux")]
         if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
             return Err(io::Error::last_os_error());
         }

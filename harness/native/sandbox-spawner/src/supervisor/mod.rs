@@ -432,13 +432,7 @@ pub fn run(argv: Vec<OsString>) -> i32 {
 
 fn start(args: args::Args) -> Result<Supervisor, String> {
     let sigfd = signal_fd()?;
-    // SAFETY：只設這個行程的屬性。
-    if unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1) } != 0 {
-        return Err(format!(
-            "PR_SET_CHILD_SUBREAPER：{}",
-            std::io::Error::last_os_error()
-        ));
-    }
+    become_subreaper()?;
     prepare_run_dir(&args.run_dir, args.composition.is_some())?;
     let audit = Audit::open(&args.audit)
         .map_err(|err| format!("稽核紀錄 {}：{err}", args.audit.display()))?;
@@ -509,7 +503,30 @@ impl Supervisor {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn become_subreaper() -> Result<(), String> {
+    // SAFETY：只設這個行程的屬性。
+    if unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1) } != 0 {
+        return Err(format!(
+            "PR_SET_CHILD_SUBREAPER：{}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn become_subreaper() -> Result<(), String> {
+    Err("監督行程只在 Linux 上跑（PR_SET_CHILD_SUBREAPER）".to_string())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn signal_fd() -> Result<libc::c_int, String> {
+    Err("監督行程只在 Linux 上跑（signalfd）".to_string())
+}
+
 /// 擋下要改由 signalfd 收的訊號，回 signalfd。SIGPIPE 忽略：對方不收了由寫的那一側處理。
+#[cfg(target_os = "linux")]
 fn signal_fd() -> Result<libc::c_int, String> {
     // SAFETY：只動這個行程的訊號遮罩與處置。
     unsafe {
@@ -568,14 +585,28 @@ fn prepare_run_dir(dir: &Path, paired: bool) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
+fn fill_random(buf: &mut [u8]) -> isize {
+    // SAFETY：寫進 buf。
+    unsafe { libc::getrandom(buf.as_mut_ptr().cast(), buf.len(), 0) }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn fill_random(buf: &mut [u8]) -> isize {
+    // SAFETY：寫進 buf；getentropy 一次最多 256 byte，這裡只要 16。
+    if unsafe { libc::getentropy(buf.as_mut_ptr().cast(), buf.len()) } == 0 {
+        buf.len() as isize
+    } else {
+        -1
+    }
+}
+
 /// 連宿主用的身分 token：16 個隨機 byte 的十六進位（32 個 ASCII 字元）。
 fn new_token() -> std::io::Result<Vec<u8>> {
     let mut raw = [0u8; 16];
     let mut filled = 0;
     while filled < raw.len() {
-        // SAFETY：寫進 raw 還沒填的那一段。
-        let n =
-            unsafe { libc::getrandom(raw[filled..].as_mut_ptr().cast(), raw.len() - filled, 0) };
+        let n = fill_random(&mut raw[filled..]);
         if n < 0 {
             let err = std::io::Error::last_os_error();
             if err.raw_os_error() == Some(libc::EINTR) {
@@ -2091,24 +2122,31 @@ impl Supervisor {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    fn next_signal(&self) -> Option<bool> {
+        // SAFETY：讀進一個 signalfd_siginfo 大小的緩衝。
+        let mut info: libc::signalfd_siginfo = unsafe { std::mem::zeroed() };
+        let size = std::mem::size_of::<libc::signalfd_siginfo>();
+        let n = unsafe {
+            libc::read(
+                self.sigfd,
+                (&mut info as *mut libc::signalfd_siginfo).cast(),
+                size,
+            )
+        };
+        (n == size as isize).then_some(info.ssi_signo == libc::SIGCHLD as u32)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn next_signal(&self) -> Option<bool> {
+        None
+    }
+
     fn on_signals(&mut self) {
         let mut stop = false;
         let mut child = false;
-        loop {
-            // SAFETY：讀進一個 signalfd_siginfo 大小的緩衝。
-            let mut info: libc::signalfd_siginfo = unsafe { std::mem::zeroed() };
-            let size = std::mem::size_of::<libc::signalfd_siginfo>();
-            let n = unsafe {
-                libc::read(
-                    self.sigfd,
-                    (&mut info as *mut libc::signalfd_siginfo).cast(),
-                    size,
-                )
-            };
-            if n != size as isize {
-                break;
-            }
-            if info.ssi_signo == libc::SIGCHLD as u32 {
+        while let Some(is_child) = self.next_signal() {
+            if is_child {
                 child = true;
             } else {
                 stop = true;
@@ -2715,6 +2753,7 @@ impl Supervisor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "linux")]
     use std::os::unix::fs::PermissionsExt;
 
     fn temp(tag: &str) -> PathBuf {
@@ -3347,6 +3386,7 @@ mod tests {
     }
 
     /// 收屍送出 `down` 之後才來的 `ensure` 是新的請求：起新的對話行程（這裡名額夠）。前台重送 `ensure`（#2905）靠這件事得到回答。
+    #[cfg(target_os = "linux")]
     #[test]
     fn an_ensure_after_the_down_starts_a_new_conversation_for_the_thread() {
         let (mut supervisor, _) =
@@ -3451,6 +3491,7 @@ mod tests {
 
     /// 葉子已經被送了 `drain`、之後組合行程才被殺，這時葉子回 `drained`：不記 `evicted`、不收葉子；
     /// 組合行程收屍後前台只收到一則 `down`，死因是組合行程的。
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_drained_from_a_leaf_whose_composition_is_being_collected_is_not_an_eviction() {
         let mut supervisor = an_idle_pair("evict-drained", false);
@@ -4431,6 +4472,7 @@ mod tests {
         prepare_run_dir(&dir, false).unwrap();
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn run_dir_must_be_0700_dir_not_link() {
         let base = temp("reject");
@@ -4924,6 +4966,7 @@ mod tests {
     }
 
     /// 已經排在隊伍裡、表上沒有窗的 thread，名額出來就起（閘只在 `ensure`），成功起來也不多記一筆。
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_queued_thread_without_a_window_is_started_by_serve_pending() {
         let (mut supervisor, _) = with_an_unpaired_starter("tb-queued", Some(b"x"), Instant::now());
@@ -4991,6 +5034,7 @@ mod tests {
     }
 
     /// 等 `drain` 回答時被排進隊伍的 thread，行程自己死了、這是第一次失敗（沒有窗）：隊伍裡的留著，`serve_pending` 照起。
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_thread_queued_during_a_drain_is_restarted_when_its_first_failure_opens_no_window() {
         let (mut supervisor, _) = with_an_unpaired_starter("tb-19", Some(b"t"), Instant::now());
