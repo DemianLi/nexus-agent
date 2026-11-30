@@ -73,6 +73,7 @@ import {
   systemPromptDefaultsOf,
 } from './system-prompt-middleware.js';
 import { registryFsForThread, registryFsLookup } from './registry-fs-lookup.js';
+import { ROW_RULES } from './plugin-row-rules.js';
 import { assertPluginCompatible, PluginCompatibilityError } from './plugin-compatibility.js';
 import {
   createJournalFile,
@@ -193,115 +194,15 @@ export type ConfigEntry = z.infer<typeof entrySchema>;
  *
  * **理由跟名字綁在同一張表上，不共用一段文字。** 從前這裡是一個 `Set`、訊息只有一段，而那段
  * 逐字在講核准閘門——名單長出第二種列之後，關掉 `#settings/thread-title` 的人會拿到一整段關於核准
- * 與多人共用主機的說明，那對他那一列完全是錯的（實測）。改成表之後，**加一列就必須寫它自己的
- * 理由**，漏寫是 typecheck 紅，不是一段安靜的錯話。
+ * 與多人共用主機的說明，那對他那一列完全是錯的（實測）。
  *
  * @see {@link assertNotProtected}
  */
-export const PROTECTED_ENTRY_REASONS: ReadonlyMap<string, string> = new Map([
-  [
-    '@nexus/core/approval-gate',
-    '核准閘門不是一顆掛不掛隨人的 plugin：它由組裝時無條件建起來，' +
-      '今天沒有任何設定關得掉它。這一行如果安靜地被跳過，讀的人會以為核准已經關了' +
-      '——實際上照樣會問，而這台機器是多人共用的。',
-  ],
-  [
-    '#settings/thread-title',
-    '這一列不裝任何東西，只講執行緒列表上標題的兩個上限。關掉它不會讓標題不再被裁切' +
-      '——裁切由讀清單那一側無條件做——只會讓這份設定讀起來像關掉了什麼。',
-  ],
-  [
-    '#settings/browser-session',
-    '這一列不裝任何東西，只講瀏覽器 cookie 的絕對有效期。關掉它不會讓 cookie 不再過期' +
-      '——過期由 `BrowserAuth` 無條件做——只會讓這份設定讀起來像關掉了什麼。',
-  ],
-  [
-    '#settings/deliverable-files',
-    '這一列不裝任何東西，只講交付檔的三個上限（一頁的位元組、整檔的位元組、一頁的行數）。' +
-      '關掉它不會讓交付檔不再有上限——`startupSetting` 把關掉的那一列當成沒有那一列，' +
-      '三個值於是回到 schema 的預設，行為一個位元組都不變，只會讓這份設定讀起來像關掉了什麼。',
-  ],
-  [
-    '#settings/tool-text',
-    '這一列不裝任何東西，只講工具結果 meta 與壓縮摘要放上線的位元組上限。關掉它不會讓它們不再被截' +
-      '——`startupSetting` 把關掉的那一列當成沒有那一列，上限於是回到 schema 的預設，' +
-      '送出去的位元組一個都不變，只會讓這份設定讀起來像關掉了什麼。',
-  ],
-  [
-    '#settings/projection-flush',
-    '這一列不裝任何東西，只講插件投影 frame 的合併視窗毫秒數。關掉它不會讓合併停下來' +
-      '——`startupSetting` 把關掉的那一列當成沒有那一列，視窗於是回到 schema 的預設 100，' +
-      '合併照樣在，只會讓這份設定讀起來像把合併關了。',
-  ],
-  [
-    '#settings/downlink',
-    '這一列不裝任何東西，只講下行串流的心跳間隔與每條線的位元組上限。關掉它不會讓保護消失' +
-      '——`startupSetting` 把關掉的那一列當成沒有那一列，兩個值於是回到 schema 的預設（2000 毫秒、2 MiB），' +
-      '卡住的線照樣連兩拍沒排出去就被斷、積壓照樣超過上限就被收，只會讓這份設定讀起來像把保險絲拆了。要放寬，把數值調大。',
-  ],
-  [
-    '#settings/session-reference',
-    '這一列不裝任何東西，只講用 `@` 引用別的會話時的四個上限（引用條數、候選筆數、每條來源的位元組、占模型窗口的比例）。關掉它不會讓引用停下來' +
-      '——`startupSetting` 把關掉的那一列當成沒有那一列，四個值於是回到 schema 的預設，其中比例是 dsh 的 0.2，' +
-      '對中文三條來源逼近摘要門檻，等於靜靜拿掉出廠調低的 0.1，只會讓這份設定讀起來像關掉了引用。要放寬，把數值調大。',
-  ],
-  [
-    '#settings/thread-capacity',
-    '這一列不裝任何東西，只講 serve 行程裡的 thread 數上限與閒置逐出的時間。關掉它不會讓上限或逐出消失' +
-      '——`startupSetting` 把關掉的那一列當成沒有那一列，兩個值於是回到 schema 的預設（500 條、閒置 2 小時撤出），' +
-      '到了上限照樣拒收新 thread、閒置的照樣被撤，只會讓這份設定讀起來像把保險絲拆了。' +
-      '要放寬，把數值調大；要關掉閒置逐出，把 `idleEvictAfterMs` 設成 0。',
-  ],
-  [
-    '#settings/attachment-images',
-    '這一列不裝任何東西，只講同時規範化幾張圖。關掉它不會讓轉碼不再限流' +
-      '——`startupSetting` 把關掉的那一列當成沒有那一列，值於是回到 schema 的預設 2，' +
-      '超過的照樣排隊，只會讓這份設定讀起來像把限流拆了。要放寬，把數值調大（上限 8）。',
-  ],
-  [
-    '#settings/logger-console',
-    '這一列不裝任何東西，只講伺服器日誌的等級門檻與格式。關掉它不會讓日誌停下來' +
-      '——`startupSetting` 把關掉的那一列當成沒有那一列，值於是回到 schema 的預設（info、文字格式），' +
-      '日誌照樣印，只會讓這份設定讀起來像把日誌關了。要少印，把 `levels.default` 調高。',
-  ],
-  [
-    '#settings/tool-result-stash',
-    '這一列不裝任何東西，只講過大工具結果暫存的根目錄與保留天數。關掉它不會讓工具結果不再暫存' +
-      '——`startupSetting` 把關掉的那一列當成沒有那一列，值於是回到 schema 的預設，' +
-      '暫存照樣寫在同一個位置，只會讓這份設定讀起來像關掉了什麼。',
-  ],
-  [
-    '#settings/live-model',
-    '這一列不裝任何東西，只講真實供應商的五個連線值（端點、模型 id、輸出上限、逾時、重試次數）。' +
-      '關掉它不會讓 `--live` 不再有這些值——`startupSetting` 把關掉的那一列當成沒有那一列，' +
-      '五個值於是回到 schema 的預設，連的還是同一個端點、同一顆模型，只會讓這份設定讀起來像關掉了什麼。',
-  ],
-  [
-    '#settings/default-model',
-    '這一列不裝任何東西，只講沒帶 `--live` 時用哪個模型提供者。關掉它不會讓模型沒有來源' +
-      '——`startupSetting` 把關掉的那一列當成沒有那一列，`provider` 於是回到預設的 `cli-script`（出貨清單上的腳本提供者），' +
-      '要用的提供者換不過去，只會讓這份設定讀起來像關掉了什麼。要換提供者是改它的 `provider`。',
-  ],
-  [
-    '#settings/recursion-limit',
-    '這一列不裝任何東西，只講 agent 迴圈的 super-step 上限。關掉它確實會讓那個服務消失，' +
-      '但組裝點接著就落回內建的 100——**護欄還在**，關掉的只是「這台機器上它是多少」這句話。' +
-      '讀起來卻像把迴圈上限解除了，而基座自己那層是一萬。',
-  ],
-  [
-    '#settings/agent-loop',
-    '這一列不裝任何東西，只講每步同時在跑的工具呼叫上限。關掉它確實會讓那個服務消失，' +
-      '但組裝點接著就落回內建的 10——**上限還在**，關掉的只是「這台機器上它是多少」這句話。' +
-      '讀起來卻像把平行上限解除了，而基座自己那層是不限。',
-  ],
-  [
-    '#settings/tool-fs',
-    '這一列不裝任何東西，只講檔案工具的組態：`write`／`edit` 開關與讀檔的四個上限。關掉它確實會讓那個服務消失，' +
-      '但組裝點接著就落回「所有檔案工具全開、上限用內建常數」——原本寫了 `write: false` 的部署，關掉這一列反而把寫檔放回來，' +
-      '讀起來像把檔案工具關了，實際相反。要只讀，寫 `write: false`／`edit: false`。' +
-      '（dsh 關掉 `tool-fs` 是連讀寫檔工具都不註冊，方向相反；基座要求 `read_file` 一定在工具清單，表達不出來，偏離理由 1。）',
-  ],
-]);
+export const PROTECTED_ENTRY_REASONS: ReadonlyMap<string, string> = new Map(
+  ROW_RULES.flatMap((rule): [string, string][] =>
+    rule.protectedReason === undefined ? [] : [[rule.specifier, rule.protectedReason]],
+  ),
+);
 
 /**
  * 關不掉的那幾列。見 {@link PROTECTED_ENTRY_REASONS}——**這份名單從那張表導出**，所以兩者不會漂移。

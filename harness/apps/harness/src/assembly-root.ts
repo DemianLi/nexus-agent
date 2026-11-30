@@ -16,6 +16,7 @@
 import { basename, dirname, join, resolve } from 'node:path';
 import type { BaseChatModel } from '@langchain/core/language_models/chat_models';
 import { PrunedMemorySaver } from './pruned-memory-saver.js';
+import { ROW_RULES } from './plugin-row-rules.js';
 import type {
   AgentLoopKind,
   ApprovalPolicy,
@@ -93,10 +94,7 @@ import type { GoalDriverPort, GoalRoundCap } from './goal-driver.js';
 import type { AssemblyDrop } from './agent-factory.js';
 import type { DelegationToolName, LoopAgent } from '@nexus/core';
 import { isSandboxMode, SANDBOX_MODES, ContainedFilesystemBackend } from './contained-backend.js';
-import {
-  CONTAINED_FILESYSTEM,
-  name as SANDBOX_POLICY_PLUGIN_NAME,
-} from '@nexus/plugin-sandbox-policy';
+import { CONTAINED_FILESYSTEM } from '@nexus/plugin-sandbox-policy';
 import {
   PERMISSION_PRESETS_PLUGIN_NAME,
   PERMISSION_PRESETS_SERVICE,
@@ -1195,30 +1193,16 @@ export async function createCliAgent(
   // 唯讀共用區：入口給了就掛。有私有可寫根時共用區是 `--workspace`；落盤關掉的新 thread 可寫根是記憶體（`workspaceRoot` 是 `undefined`），
   // 共用區照樣掛（#1775，(f)）。舊 thread 與 CLI 不給。
   const sharedWorkspaceRoot = invocation.sharedWorkspaceRoot;
-  // **有圍堵而 `sandbox-policy` 那一列沒掛：起不來**（#669）。fence 還在擋，模型卻不知道、也請不到升級，
-  // 看起來像關掉了護欄其實護欄還在。不加進 `PROTECTED_ENTRY_NAMES`：沒有圍堵時關掉它是合法的（只剩那一句政策）。
-  if (
-    workspaceRoot !== undefined &&
-    !startupEntryMounted(plugins, { name: SANDBOX_POLICY_PLUGIN_NAME })
-  ) {
-    throw new Error(
-      '有 --workspace（檔案系統有圍堵），但清單上的 sandbox-policy 那一列沒有掛（不存在或被停用）。' +
-        '它負責把檔案政策講給模型、記進日誌與提供升級；關掉它而 fence 照舊在擋，模型不知道自己被擋、也請不到升級。' +
-        '要嘛把那一列留著，要嘛不要給 --workspace。',
-    );
-  }
-  // **有圍堵而 `permission-presets` 那一列沒掛：同樣起不來。** `/sandbox` 已經拿掉（#437），`/permission` 是切沙箱與核准的唯一入口；
-  // 那一列不在，使用者就沒有任何辦法在會話中收緊或放寬。掛了但 `apply` 拋（組合表壞了）則由 `startup-audit.ts` 的必掛名單接住——那一列的 id 在 `REQUIRED_ENTRY_IDS` 上；
   // `defaultPreset` 與 `--sandbox` 矛盾、起始值對不上任何一組這兩種逐條 thread 的錯在 `start` 拋（下面「權限組合的起始值」那一段），包成 `AssemblyDropError`。
-  if (
-    workspaceRoot !== undefined &&
-    !startupEntryMounted(plugins, { name: PERMISSION_PRESETS_PLUGIN_NAME })
-  ) {
-    throw new Error(
-      '有 --workspace（檔案系統有圍堵），但清單上的 permission-presets 那一列沒有掛（不存在或被停用）。' +
-        '它提供 /permission——切換檔案政策與核准政策的唯一入口；關掉它，會話中就沒有任何辦法改這兩顆旋鈕。' +
-        '要嘛把那一列留著，要嘛不要給 --workspace。',
-    );
+  if (workspaceRoot !== undefined) {
+    for (const rule of ROW_RULES) {
+      if (
+        rule.workspaceRequired !== undefined &&
+        !startupEntryMounted(plugins, { name: rule.pluginName })
+      ) {
+        throw new Error(rule.workspaceRequired);
+      }
+    }
   }
   const sandboxMode = new SandboxModeController(invocation.sandbox ?? 'workspace-write');
   // **核准政策的控制器也建在這裡**，理由同上（一條 thread 一格）。`approvals.policy` 把它的來源交給閘門與升級工具，
@@ -1291,7 +1275,7 @@ export async function createCliAgent(
       createHostServicesPlugin({
         channel,
         approvalPolicy,
-        // 有宿主（per-thread 的對話行程，#3000；前台與啟動試組交的是不連線的試組門面，#3031）：MCP 連線在宿主那邊，這條 thread 只向它 `open` 一份綁定，不用連線池。
+        // 有宿主：MCP 連線在宿主那邊，這條 thread 只向它 `open` 一份綁定，不用連線池。
         // 沒有宿主：MCP 連線池（#1677），缺席＝每列自己連（CLI）。
         ...(hostBridge === undefined
           ? { [MCP_POOL_SERVICE]: mcpPool }
