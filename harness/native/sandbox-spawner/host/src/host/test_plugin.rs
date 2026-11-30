@@ -36,12 +36,7 @@ use crate::kernel::{
 };
 use crate::wake::Wake;
 
-pub static SPEC: Spec = Spec {
-    name: "test-echo",
-    inject: &[],
-    required: false,
-    build,
-};
+pub static SPEC: Spec = Spec::fixed("test-echo", &[], false, build);
 
 pub struct Greeting;
 

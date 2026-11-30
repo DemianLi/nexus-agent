@@ -33,7 +33,8 @@
 
 ## 4. 服務與 uid（已合併；列 B1）
 
-- 服務以名稱登記、以型別取用；同名同時只能有一個提供者。取用時同時核名稱與型別，名稱對、型別不對回 `TypeMismatch`。
+- 服務以名稱登記、以型別取用；同名同時只能有一個提供者。每個實體帶一把服務鍵 `ServiceKey`（介面 id、版本、schema 雜湊；Rust 型別的服務由 `Service::NAME`、`VERSION`、`SCHEMA_HASH` 產生，後兩者沒寫就是 `0.0.0` 與空字串）。取用時先核鍵再核型別：介面 id 相同而版本或雜湊不同回 `ContractMismatch`（附雙方的鍵），鍵相同而型別不對回 `TypeMismatch`。
+- `Spec` 由內核複製後自己擁有，不要求 `'static`：編進執行檔的用 `Spec::fixed`（可放進 `static`），manifest 在執行期載入的用 `Spec::from_manifest`（缺 `name`、`inject` 缺 `service`、範圍寫法不合法、不認得的欄位都拒絕）。綁定圖（#3402）與 codegen（#3028）不在這裡。
 - 每次 provide 產生一個新的 `uid`；依賴它的 fiber 用 uid 判斷提供者是否換手。
 - 服務記錄目前 committed 了它的 fiber（`dependents`）；只要不是空的，提供者就不能收掉自己的 effect。
 - 讀 `inject` 沒宣告的服務回 `Undeclared`；宣告了但這個 fiber 現在沒有 committed 的實體回 `Inactive`。

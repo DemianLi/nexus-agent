@@ -149,41 +149,23 @@ impl Effect for Forever {
     }
 }
 
-static PROVIDER: Spec = Spec {
-    name: "provider",
-    inject: &[],
-    required: false,
-    build: build_probe,
+static PROVIDER: Spec = Spec::fixed("provider", &[], false, build_probe);
+static CONSUMER: Spec = {
+    const INJECT: &[Inject] = &[Inject::new("counter")];
+    Spec::fixed("consumer", INJECT, false, build_probe)
 };
-static CONSUMER: Spec = Spec {
-    name: "consumer",
-    inject: &[Inject::new("counter")],
-    required: false,
-    build: build_probe,
+static CONSUMER_V1: Spec = {
+    const INJECT: &[Inject] = &[Inject::with_range("counter", "^1.2.0")];
+    Spec::fixed("consumer-v1", INJECT, false, build_probe)
 };
-static CONSUMER_V1: Spec = Spec {
-    name: "consumer-v1",
-    inject: &[Inject::with_range("counter", "^1.2.0")],
-    required: false,
-    build: build_probe,
+static BAD_RANGE: Spec = {
+    const INJECT: &[Inject] = &[Inject::with_range("counter", "1.x")];
+    Spec::fixed("bad-range", INJECT, false, build_probe)
 };
-static BAD_RANGE: Spec = Spec {
-    name: "bad-range",
-    inject: &[Inject::with_range("counter", "1.x")],
-    required: false,
-    build: build_probe,
-};
-static REQUIRED: Spec = Spec {
-    name: "required",
-    inject: &[],
-    required: true,
-    build: build_probe,
-};
-static REQUIRED_CONSUMER: Spec = Spec {
-    name: "required-consumer",
-    inject: &[Inject::new("counter")],
-    required: true,
-    build: build_probe,
+static REQUIRED: Spec = Spec::fixed("required", &[], true, build_probe);
+static REQUIRED_CONSUMER: Spec = {
+    const INJECT: &[Inject] = &[Inject::new("counter")];
+    Spec::fixed("required-consumer", INJECT, true, build_probe)
 };
 
 fn cfg(text: &str) -> Value {
@@ -208,9 +190,9 @@ fn settle(k: &mut Kernel, now: Instant) {
     panic!("50 次 run 之內沒有穩定");
 }
 
-fn row(spec: &'static Spec, config: &str) -> Row {
+fn row(spec: &Spec, config: &str) -> Row {
     Row::Plugin {
-        spec,
+        spec: std::sync::Arc::new(spec.clone()),
         config: cfg(config),
         disabled: false,
     }
@@ -287,7 +269,7 @@ fn a_dependent_waits_in_pending_until_the_service_is_provided() {
     assert_eq!(
         report.health,
         Health::Waiting {
-            missing: vec!["counter"]
+            missing: vec!["counter".to_string()]
         }
     );
     k.mount(k.root(), &PROVIDER, cfg(r#"{"tag":"p","provide":7}"#))
@@ -354,7 +336,7 @@ fn a_second_provider_of_the_same_name_fails() {
     assert_eq!(k.state(b), Some(State::Failed));
     let expected = KernelError::AlreadyProvided {
         service: "counter",
-        by: "provider",
+        by: "provider".to_string(),
     }
     .to_string();
     assert!(k
@@ -432,12 +414,7 @@ fn effects_of_one_fiber_are_disposed_in_reverse_order() {
             Ok(Applied::Done)
         }
     }
-    static TWO: Spec = Spec {
-        name: "two",
-        inject: &[],
-        required: false,
-        build: |_| Ok(Box::new(Two)),
-    };
+    static TWO: Spec = Spec::fixed("two", &[], false, |_| Ok(Box::new(Two)));
     let (mut k, t0) = kernel();
     let id = k.mount(k.root(), &TWO, Value::Null).unwrap();
     settle(&mut k, t0);
@@ -448,12 +425,7 @@ fn effects_of_one_fiber_are_disposed_in_reverse_order() {
 
 #[test]
 fn children_are_collected_with_their_parent() {
-    static PARENT: Spec = Spec {
-        name: "parent",
-        inject: &[],
-        required: false,
-        build: |_| Ok(Box::new(Parent)),
-    };
+    static PARENT: Spec = Spec::fixed("parent", &[], false, |_| Ok(Box::new(Parent)));
     struct Parent;
     impl Plugin for Parent {
         fn apply(&mut self, cx: &mut Cx<'_>) -> Result<Applied, PluginError> {
@@ -750,7 +722,7 @@ fn self_disabled_is_reported_apart_from_failed_and_off() {
     assert_eq!(
         k.check_required(),
         Err(vec![RequiredProblem::NotActive {
-            name: "required",
+            name: "required".to_string(),
             health: Health::SelfDisabled("沒有設定金鑰".to_string())
         }])
     );
@@ -761,27 +733,27 @@ fn check_required_lists_every_required_row_that_is_not_active() {
     let (mut k, t0) = kernel();
     let rows = vec![
         Row::Plugin {
-            spec: &REQUIRED,
+            spec: std::sync::Arc::new(REQUIRED.clone()),
             config: cfg(r#"{"tag":"ok"}"#),
             disabled: false,
         },
         Row::Plugin {
-            spec: &REQUIRED,
+            spec: std::sync::Arc::new(REQUIRED.clone()),
             config: cfg(r#"{"tag":"off"}"#),
             disabled: true,
         },
         Row::Plugin {
-            spec: &REQUIRED,
+            spec: std::sync::Arc::new(REQUIRED.clone()),
             config: cfg(r#"{"tag":"t","typo":1}"#),
             disabled: false,
         },
         Row::Plugin {
-            spec: &REQUIRED_CONSUMER,
+            spec: std::sync::Arc::new(REQUIRED_CONSUMER.clone()),
             config: cfg(r#"{"tag":"wait"}"#),
             disabled: false,
         },
         Row::Plugin {
-            spec: &PROVIDER,
+            spec: std::sync::Arc::new(PROVIDER.clone()),
             config: cfg(r#"{"tag":"optional","fail":"x"}"#),
             disabled: false,
         },
@@ -791,13 +763,15 @@ fn check_required_lists_every_required_row_that_is_not_active() {
     let problems = k.check_required().unwrap_err();
     assert_eq!(problems.len(), 3, "{problems:?}");
     assert!(problems.contains(&RequiredProblem::NotActive {
-        name: "required-consumer",
+        name: "required-consumer".to_string(),
         health: Health::Waiting {
-            missing: vec!["counter"]
+            missing: vec!["counter".to_string()]
         }
     }));
-    assert!(problems.contains(&RequiredProblem::Off { name: "required" }));
-    assert!(problems.iter().any(|p| matches!(p, RequiredProblem::Rejected { name: "required", error } if error.contains("typo"))));
+    assert!(problems.contains(&RequiredProblem::Off {
+        name: "required".to_string()
+    }));
+    assert!(problems.iter().any(|p| matches!(p, RequiredProblem::Rejected { name, error } if name == "required" && error.contains("typo"))));
 }
 
 #[test]
@@ -805,34 +779,35 @@ fn a_row_with_a_bad_config_is_skipped_and_the_others_are_mounted() {
     let (mut k, t0) = kernel();
     let rows = vec![
         Row::Plugin {
-            spec: &PROVIDER,
+            spec: std::sync::Arc::new(PROVIDER.clone()),
             config: cfg(r#"{"tag":"a","unknown":1}"#),
             disabled: false,
         },
         Row::Plugin {
-            spec: &PROVIDER,
+            spec: std::sync::Arc::new(PROVIDER.clone()),
             config: cfg(r#"{"tag":{"__jsExpr":"x"}}"#),
             disabled: false,
         },
         Row::Plugin {
-            spec: &PROVIDER,
+            spec: std::sync::Arc::new(PROVIDER.clone()),
             config: cfg(r#"{"tag":"b","provide":"one"}"#),
             disabled: false,
         },
         Row::Plugin {
-            spec: &BAD_RANGE,
+            spec: std::sync::Arc::new(BAD_RANGE.clone()),
             config: cfg(r#"{"tag":"r"}"#),
             disabled: false,
         },
         Row::Plugin {
-            spec: &PROVIDER,
+            spec: std::sync::Arc::new(PROVIDER.clone()),
             config: cfg(r#"{"tag":"good"}"#),
             disabled: false,
         },
     ];
     k.load(k.root(), &rows).unwrap();
     settle(&mut k, t0);
-    let names: Vec<_> = k.report().into_iter().map(|r| (r.name, r.state)).collect();
+    let reports = k.report();
+    let names: Vec<_> = reports.iter().map(|r| (r.name.as_str(), r.state)).collect();
     assert_eq!(
         names,
         vec![("root", State::Active), ("provider", State::Active)]
@@ -861,7 +836,7 @@ fn a_disabled_group_mounts_nothing_below_it() {
             name: "on",
             disabled: false,
             rows: vec![Row::Plugin {
-                spec: &PROVIDER,
+                spec: std::sync::Arc::new(PROVIDER.clone()),
                 config: cfg(r#"{"tag":"in-on"}"#),
                 disabled: false,
             }],
@@ -871,7 +846,7 @@ fn a_disabled_group_mounts_nothing_below_it() {
             disabled: true,
             rows: vec![
                 Row::Plugin {
-                    spec: &PROVIDER,
+                    spec: std::sync::Arc::new(PROVIDER.clone()),
                     config: cfg(r#"{"tag":"in-off"}"#),
                     disabled: false,
                 },
@@ -879,7 +854,7 @@ fn a_disabled_group_mounts_nothing_below_it() {
                     name: "nested",
                     disabled: false,
                     rows: vec![Row::Plugin {
-                        spec: &REQUIRED,
+                        spec: std::sync::Arc::new(REQUIRED.clone()),
                         config: cfg(r#"{"tag":"deep"}"#),
                         disabled: false,
                     }],
@@ -894,7 +869,9 @@ fn a_disabled_group_mounts_nothing_below_it() {
     assert_eq!(names, vec!["root", "on", "provider"]);
     assert_eq!(
         k.check_required(),
-        Err(vec![RequiredProblem::Off { name: "required" }]),
+        Err(vec![RequiredProblem::Off {
+            name: "required".to_string()
+        }]),
         "停用的 group 裡的必掛列也看得到"
     );
 }
@@ -905,7 +882,7 @@ fn group_rows(disabled: bool) -> Vec<Row> {
         disabled,
         rows: vec![
             Row::Plugin {
-                spec: &PROVIDER,
+                spec: std::sync::Arc::new(PROVIDER.clone()),
                 config: cfg(r#"{"tag":"first"}"#),
                 disabled: false,
             },
@@ -913,7 +890,7 @@ fn group_rows(disabled: bool) -> Vec<Row> {
                 name: "nested",
                 disabled: false,
                 rows: vec![Row::Plugin {
-                    spec: &REQUIRED,
+                    spec: std::sync::Arc::new(REQUIRED.clone()),
                     config: cfg(r#"{"tag":"second"}"#),
                     disabled: false,
                 }],
@@ -934,7 +911,8 @@ fn a_group_mounts_its_rows_in_order_unless_it_is_disabled() {
     k.load(k.root(), &group_rows(false)).unwrap();
     settle(&mut k, t0);
     assert_eq!(take_log(), vec!["first:apply", "second:apply"]);
-    let names: Vec<_> = k.report().into_iter().map(|r| (r.name, r.state)).collect();
+    let reports = k.report();
+    let names: Vec<_> = reports.iter().map(|r| (r.name.as_str(), r.state)).collect();
     assert_eq!(
         names,
         vec![
@@ -1039,12 +1017,7 @@ fn a_listener_error_does_not_stop_the_others_or_reach_the_emitter() {
             Ok(Applied::Done)
         }
     }
-    static LISTENERS: Spec = Spec {
-        name: "listeners",
-        inject: &[],
-        required: false,
-        build: |_| Ok(Box::new(Listeners)),
-    };
+    static LISTENERS: Spec = Spec::fixed("listeners", &[], false, |_| Ok(Box::new(Listeners)));
     let (mut k, t0) = kernel();
     k.mount(k.root(), &LISTENERS, Value::Null).unwrap();
     settle(&mut k, t0);
@@ -1073,12 +1046,7 @@ fn dispatch_uses_a_snapshot_and_a_reentrant_listener_is_skipped() {
             Ok(Applied::Done)
         }
     }
-    static GROWER: Spec = Spec {
-        name: "grower",
-        inject: &[],
-        required: false,
-        build: |_| Ok(Box::new(Grower)),
-    };
+    static GROWER: Spec = Spec::fixed("grower", &[], false, |_| Ok(Box::new(Grower)));
     let (mut k, t0) = kernel();
     k.mount(k.root(), &GROWER, Value::Null).unwrap();
     settle(&mut k, t0);
@@ -1109,12 +1077,7 @@ fn listeners_go_away_with_their_fiber() {
             Ok(Applied::Done)
         }
     }
-    static ONE: Spec = Spec {
-        name: "one",
-        inject: &[],
-        required: false,
-        build: |_| Ok(Box::new(One)),
-    };
+    static ONE: Spec = Spec::fixed("one", &[], false, |_| Ok(Box::new(One)));
     let (mut k, t0) = kernel();
     let id = k.mount(k.root(), &ONE, Value::Null).unwrap();
     settle(&mut k, t0);
@@ -1136,12 +1099,7 @@ fn internal_events_are_reserved_for_the_kernel() {
             Ok(Applied::Done)
         }
     }
-    static SNEAKY: Spec = Spec {
-        name: "sneaky",
-        inject: &[],
-        required: false,
-        build: |_| Ok(Box::new(Sneaky)),
-    };
+    static SNEAKY: Spec = Spec::fixed("sneaky", &[], false, |_| Ok(Box::new(Sneaky)));
     let (mut k, t0) = kernel();
     k.mount(k.root(), &SNEAKY, Value::Null).unwrap();
     settle(&mut k, t0);
@@ -1172,12 +1130,7 @@ fn timers_fire_on_time_and_are_cancelled_with_their_fiber() {
             Ok(Applied::Done)
         }
     }
-    static TICKER: Spec = Spec {
-        name: "ticker",
-        inject: &[],
-        required: false,
-        build: |_| Ok(Box::new(Ticker)),
-    };
+    static TICKER: Spec = Spec::fixed("ticker", &[], false, |_| Ok(Box::new(Ticker)));
     let (mut k, t0) = kernel();
     let id = k.mount(k.root(), &TICKER, Value::Null).unwrap();
     settle(&mut k, t0);
@@ -1212,12 +1165,7 @@ fn registering_on_a_fiber_that_is_unloading_is_refused() {
             Ok(Applied::Done)
         }
     }
-    static LATE: Spec = Spec {
-        name: "late",
-        inject: &[],
-        required: false,
-        build: |_| Ok(Box::new(Late)),
-    };
+    static LATE: Spec = Spec::fixed("late", &[], false, |_| Ok(Box::new(Late)));
     let (mut k, t0) = kernel();
     let id = k.mount(k.root(), &LATE, Value::Null).unwrap();
     settle(&mut k, t0);
@@ -1258,12 +1206,7 @@ fn the_deferred_entry_fails_loudly() {
             Ok(Applied::Done)
         }
     }
-    static DEFERRED: Spec = Spec {
-        name: "deferred",
-        inject: &[],
-        required: false,
-        build: |_| Ok(Box::new(Deferred)),
-    };
+    static DEFERRED: Spec = Spec::fixed("deferred", &[], false, |_| Ok(Box::new(Deferred)));
     let (mut k, t0) = kernel();
     k.mount(k.root(), &DEFERRED, Value::Null).unwrap();
     settle(&mut k, t0);
@@ -1293,12 +1236,7 @@ fn the_deferred_entry_fails_loudly() {
 
 #[test]
 fn a_plugin_that_never_settles_is_cut_off_per_run() {
-    static LOOPER: Spec = Spec {
-        name: "looper",
-        inject: &[],
-        required: false,
-        build: |_| Ok(Box::new(Looper)),
-    };
+    static LOOPER: Spec = Spec::fixed("looper", &[], false, |_| Ok(Box::new(Looper)));
     struct Looper;
     impl Plugin for Looper {
         fn apply(&mut self, cx: &mut Cx<'_>) -> Result<Applied, PluginError> {
@@ -1332,12 +1270,7 @@ fn a_slow_listener_is_reported() {
             Ok(Applied::Done)
         }
     }
-    static SLOW: Spec = Spec {
-        name: "slow",
-        inject: &[],
-        required: false,
-        build: |_| Ok(Box::new(Slow)),
-    };
+    static SLOW: Spec = Spec::fixed("slow", &[], false, |_| Ok(Box::new(Slow)));
     let t0 = Instant::now();
     let mut k = Kernel::new(
         Limits {
@@ -1406,11 +1339,9 @@ fn a_dependent_can_change_a_service_it_injected() {
             Ok(Applied::Done)
         }
     }
-    static BUMP: Spec = Spec {
-        name: "bump",
-        inject: &[Inject::new("counter")],
-        required: false,
-        build: |_| Ok(Box::new(Bump)),
+    static BUMP: Spec = {
+        const INJECT: &[Inject] = &[Inject::new("counter")];
+        Spec::fixed("bump", INJECT, false, |_| Ok(Box::new(Bump)))
     };
     let (mut k, t0) = kernel();
     k.mount(k.root(), &PROVIDER, cfg(r#"{"tag":"p","provide":1}"#))
@@ -1426,19 +1357,14 @@ fn a_rejected_row_is_reported_once_after_its_parent_is_applied_again() {
     impl Plugin for Loader {
         fn apply(&mut self, cx: &mut Cx<'_>) -> Result<Applied, PluginError> {
             cx.load(&[Row::Plugin {
-                spec: &REQUIRED,
+                spec: std::sync::Arc::new(REQUIRED.clone()),
                 config: cfg(r#"{"tag":"t","typo":1}"#),
                 disabled: false,
             }])?;
             Ok(Applied::Done)
         }
     }
-    static LOADER: Spec = Spec {
-        name: "loader",
-        inject: &[],
-        required: false,
-        build: |_| Ok(Box::new(Loader)),
-    };
+    static LOADER: Spec = Spec::fixed("loader", &[], false, |_| Ok(Box::new(Loader)));
     let (mut k, t0) = kernel();
     boot(&mut k, t0, &[row(&LOADER, r#"{"rev":1}"#)]);
     assert_eq!(k.check_required().unwrap_err().len(), 1);
@@ -1512,12 +1438,7 @@ fn durations_that_overflow_are_clamped_and_a_zero_interval_is_refused() {
             Ok(Applied::Done)
         }
     }
-    static FAR: Spec = Spec {
-        name: "far",
-        inject: &[],
-        required: false,
-        build: |_| Ok(Box::new(Far)),
-    };
+    static FAR: Spec = Spec::fixed("far", &[], false, |_| Ok(Box::new(Far)));
     let t0 = Instant::now();
     let mut k = Kernel::new(
         Limits {
@@ -1598,12 +1519,7 @@ fn a_provider_reads_its_own_service_in_a_dispose_registered_after_providing() {
             Ok(Applied::Done)
         }
     }
-    static OWN: Spec = Spec {
-        name: "own",
-        inject: &[],
-        required: false,
-        build: |_| Ok(Box::new(Own)),
-    };
+    static OWN: Spec = Spec::fixed("own", &[], false, |_| Ok(Box::new(Own)));
     let (mut k, t0) = kernel();
     let id = k.mount(k.root(), &OWN, Value::Null).unwrap();
     settle(&mut k, t0);
@@ -1629,12 +1545,7 @@ fn every_effect_starts_disposing_even_after_one_is_pending() {
             Ok(Applied::Done)
         }
     }
-    static TWO: Spec = Spec {
-        name: "two-slow",
-        inject: &[],
-        required: false,
-        build: |_| Ok(Box::new(Two)),
-    };
+    static TWO: Spec = Spec::fixed("two-slow", &[], false, |_| Ok(Box::new(Two)));
     let (mut k, t0) = kernel();
     let id = k.mount(k.root(), &TWO, Value::Null).unwrap();
     settle(&mut k, t0);
@@ -1700,17 +1611,12 @@ fn a_commit_during_a_pending_apply_replaces_a_fiber_that_would_self_disable() {
             })
         }
     }
-    static FLAKY: Spec = Spec {
-        name: "flaky",
-        inject: &[],
-        required: false,
-        build: |v| {
-            let mut f = Fields::new(v)?;
-            let disable = f.opt_bool("disable")?.unwrap_or(false);
-            f.finish()?;
-            Ok(Box::new(Flaky { disable, polls: 0 }))
-        },
-    };
+    static FLAKY: Spec = Spec::fixed("flaky", &[], false, |v| {
+        let mut f = Fields::new(v)?;
+        let disable = f.opt_bool("disable")?.unwrap_or(false);
+        f.finish()?;
+        Ok(Box::new(Flaky { disable, polls: 0 }))
+    });
     let (mut k, t0) = kernel();
     k.load(k.root(), &[row(&FLAKY, r#"{"disable":true}"#)])
         .unwrap();
@@ -1760,12 +1666,7 @@ mod remote {
         }
     }
 
-    static EXPOSER: Spec = Spec {
-        name: "exposer",
-        inject: &[],
-        required: false,
-        build: |_| Ok(Box::new(Exposer)),
-    };
+    static EXPOSER: Spec = Spec::fixed("exposer", &[], false, |_| Ok(Box::new(Exposer)));
 
     #[test]
     fn only_exposed_services_of_active_providers_are_callable() {

@@ -39,12 +39,7 @@ use crate::proxy::ProxyPolicy;
 use crate::tls::{client_config, empty_client_config, http_client};
 use rustls::ClientConfig;
 
-pub static SPEC: Spec = Spec {
-    name: "mcp",
-    inject: &[],
-    required: false,
-    build,
-};
+pub static SPEC: Spec = Spec::fixed("mcp", &[], false, build);
 
 /// 過橋的服務名。
 pub const SERVICE: &str = "mcp/client";

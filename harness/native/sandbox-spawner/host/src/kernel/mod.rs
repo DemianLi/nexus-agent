@@ -42,8 +42,10 @@ mod fiber;
 pub mod remote;
 pub mod service;
 
+use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::json::Value;
@@ -53,7 +55,7 @@ pub use config::{ConfigError, Fields};
 pub use deadline::{Applied, Effect, Limits, OnDispose, Step};
 pub use event::Event;
 pub use remote::{CallKey, Fault, MethodKind, Progress, Push, Remote};
-pub use service::{Inject, Range, SemverError, Service, Version};
+pub use service::{Inject, Range, SemverError, Service, ServiceKey, Version};
 
 use deadline::Timer;
 use event::Listener;
@@ -121,10 +123,16 @@ pub enum KernelError {
     TypeMismatch {
         service: &'static str,
     },
+    /// 介面 id 相同，版本或 schema 雜湊不同。
+    ContractMismatch {
+        service: &'static str,
+        provided: Box<ServiceKey>,
+        wanted: Box<ServiceKey>,
+    },
     /// 同名的服務已經有人提供（包括自己）。
     AlreadyProvided {
         service: &'static str,
-        by: &'static str,
+        by: String,
     },
     /// fiber 已經被要求收掉（dispose 過）或正在卸載，不能再登記 effect、服務、listener、計時器或子 fiber；
     /// 完全收掉之後的編號回 [`KernelError::UnknownFiber`]。
@@ -152,6 +160,14 @@ impl fmt::Display for KernelError {
             }
             KernelError::Inactive { service } => write!(f, "服務 {service} 現在不可用"),
             KernelError::TypeMismatch { service } => write!(f, "服務 {service} 的型別不對"),
+            KernelError::ContractMismatch {
+                service,
+                provided,
+                wanted,
+            } => write!(
+                f,
+                "服務 {service} 的契約不符：提供者是 {provided}，取用者要 {wanted}"
+            ),
             KernelError::AlreadyProvided { service, by } => {
                 write!(f, "服務 {service} 已經由 {by} 提供")
             }
@@ -184,21 +200,110 @@ pub trait Plugin {
     fn cancel(&mut self) {}
 }
 
-/// 編進執行檔的插件。`build` 把設定嚴格解析成插件，解析不過回錯，那一列不 apply。
+type DynBuild = Arc<dyn Fn(&Value) -> Result<Box<dyn Plugin>, ConfigError> + Send + Sync>;
+
+#[derive(Clone)]
+pub enum Build {
+    Fn(fn(&Value) -> Result<Box<dyn Plugin>, ConfigError>),
+    Dyn(DynBuild),
+}
+
+impl Build {
+    fn call(&self, config: &Value) -> Result<Box<dyn Plugin>, ConfigError> {
+        match self {
+            Build::Fn(f) => f(config),
+            Build::Dyn(f) => f(config),
+        }
+    }
+}
+
+impl PartialEq for Build {
+    fn eq(&self, other: &Build) -> bool {
+        match (self, other) {
+            (Build::Fn(a), Build::Fn(b)) => *a as usize == *b as usize,
+            (Build::Dyn(a), Build::Dyn(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+}
+
+/// 插件的宣告。內核掛上去時複製一份自己擁有，所以不要求 `'static`：編進執行檔的用 `static`，
+/// manifest 在執行期載入的用 [`Spec::from_manifest`] 產生。`build` 把設定嚴格解析成插件，解析不過回錯，那一列不 apply。
+#[derive(Clone, PartialEq)]
 pub struct Spec {
-    pub name: &'static str,
-    pub inject: &'static [Inject],
+    pub name: Cow<'static, str>,
+    pub inject: Cow<'static, [Inject]>,
     /// 必掛：宿主起來時這個插件不是 ACTIVE，就不該起來（[`Kernel::check_required`]）。
     pub required: bool,
     /// mount 與每次提交都當場呼叫，連沒變的列與被拒的提交也可能呼叫，建好的插件可能直接丟掉，所以不能有副作用。
-    pub build: fn(&Value) -> Result<Box<dyn Plugin>, ConfigError>,
+    pub build: Build,
+}
+
+impl Spec {
+    pub const fn fixed(
+        name: &'static str,
+        inject: &'static [Inject],
+        required: bool,
+        build: fn(&Value) -> Result<Box<dyn Plugin>, ConfigError>,
+    ) -> Spec {
+        Spec {
+            name: Cow::Borrowed(name),
+            inject: Cow::Borrowed(inject),
+            required,
+            build: Build::Fn(build),
+        }
+    }
+
+    /// 從 manifest 產生 `Spec`。`name` 必填（非空字串）；`inject` 選填（預設空），每一項是 `{"service": 非空字串, "range": 選填的 semver 範圍}`，
+    /// 範圍寫法不合法就拒絕；`required` 選填，必須是布林（預設 `false`）。其他欄位不認得就拒絕，不靜默略過。
+    pub fn from_manifest(manifest: &Value, build: Build) -> Result<Spec, ConfigError> {
+        config::reject_js_expr(manifest)?;
+        let mut fields = Fields::new(manifest)?;
+        let name = fields.str("name")?.to_string();
+        if name.is_empty() {
+            return Err(ConfigError("name 不能是空字串".to_string()));
+        }
+        let required = fields.opt_bool("required")?.unwrap_or(false);
+        let mut inject = Vec::new();
+        match fields.value("inject") {
+            None => {}
+            Some(Value::Array(items)) => {
+                for (i, item) in items.iter().enumerate() {
+                    let at = |e: ConfigError| ConfigError(format!("inject[{i}]：{e}"));
+                    let mut f = Fields::new(item).map_err(at)?;
+                    let service = f.str("service").map_err(at)?;
+                    if service.is_empty() {
+                        return Err(at(ConfigError("service 不能是空字串".to_string())));
+                    }
+                    let range = f.opt_str("range").map_err(at)?;
+                    if let Some(range) = range {
+                        Range::parse(range).map_err(|e| at(ConfigError(e.0)))?;
+                    }
+                    f.finish().map_err(at)?;
+                    inject.push(Inject::owned(service, range));
+                }
+            }
+            Some(_) => return Err(ConfigError("inject 必須是陣列".to_string())),
+        }
+        fields.finish()?;
+        Ok(Spec {
+            name: Cow::Owned(name),
+            inject: Cow::Owned(inject),
+            required,
+            build,
+        })
+    }
+
+    pub(crate) fn build_plugin(&self, config: &Value) -> Result<Box<dyn Plugin>, ConfigError> {
+        self.build.call(config)
+    }
 }
 
 /// 啟動時照設定掛樹用的一列。`disabled` 的列不掛；停用的 group 整棵子樹都不掛。
 #[derive(Clone)]
 pub enum Row {
     Plugin {
-        spec: &'static Spec,
+        spec: Arc<Spec>,
         config: Value,
         disabled: bool,
     },
@@ -214,60 +319,60 @@ pub enum Row {
 pub enum KernelEvent {
     Status {
         fiber: FiberId,
-        name: &'static str,
+        name: String,
         from: State,
         to: State,
     },
     /// 設定解析不過，那一列沒有掛上去。
     ConfigRejected {
         parent: FiberId,
-        name: &'static str,
+        name: String,
         error: String,
     },
     /// apply 或 poll 回錯、或逾時。回滾在這筆事件之後開始，
     /// 收完時 fiber 轉到 FAILED（看 `Status`）。
     ApplyFailed {
         fiber: FiberId,
-        name: &'static str,
+        name: String,
         error: String,
     },
     SelfDisabled {
         fiber: FiberId,
-        name: &'static str,
+        name: String,
         reason: String,
     },
     /// 一個 effect 的收尾回錯或逾時；其他收尾照跑。
     DisposeFailed {
         fiber: FiberId,
-        name: &'static str,
+        name: String,
         label: String,
         error: String,
     },
     /// listener 回錯，或派發途中被重入、這一次沒有呼叫（`error` 寫明是哪一種）。
     ListenerFailed {
         fiber: FiberId,
-        name: &'static str,
+        name: String,
         event: &'static str,
         error: String,
     },
     TimerFailed {
         fiber: FiberId,
-        name: &'static str,
+        name: String,
         label: String,
         error: String,
     },
     /// 一次同步呼叫超過 [`Limits::slow_callback`]。`what` 是 apply、poll、收尾或計時器的 label，或事件名稱。
     SlowCallback {
         fiber: FiberId,
-        name: &'static str,
+        name: String,
         what: String,
         elapsed: Duration,
     },
     /// 提供者的版本不符合依賴者宣告的範圍，那個依賴算不在。同一個 fiber 對同一個實體只送一次。
     ContractMismatch {
         fiber: FiberId,
-        name: &'static str,
-        service: &'static str,
+        name: String,
+        service: String,
         range: String,
         version: Option<String>,
     },
@@ -300,7 +405,7 @@ pub enum Health {
     Unloading,
     /// 等這些服務（沒有提供者、提供者不是 ACTIVE，或版本不符）。`missing` 是空的，表示依賴都在、還沒輪到 apply。
     Waiting {
-        missing: Vec<&'static str>,
+        missing: Vec<String>,
     },
     Failed(String),
     /// 插件自己決定不啟用，跟失敗、跟設定裡的停用分開。
@@ -311,7 +416,7 @@ pub enum Health {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FiberReport {
     pub id: FiberId,
-    pub name: &'static str,
+    pub name: String,
     pub parent: Option<FiberId>,
     pub required: bool,
     pub state: State,
@@ -322,11 +427,11 @@ pub struct FiberReport {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RequiredProblem {
     /// 掛上了，但不是 ACTIVE（等依賴、失敗、自我停用…）。
-    NotActive { name: &'static str, health: Health },
+    NotActive { name: String, health: Health },
     /// 設定解析不過，那一列沒掛。
-    Rejected { name: &'static str, error: String },
+    Rejected { name: String, error: String },
     /// 設定把這一列或它所在的 group 停用。
-    Off { name: &'static str },
+    Off { name: String },
 }
 
 #[derive(Debug, Clone)]
@@ -338,7 +443,7 @@ enum Reject {
 #[derive(Debug, Clone)]
 struct Rejected {
     parent: FiberId,
-    name: &'static str,
+    name: String,
     required: bool,
     reason: Reject,
 }
@@ -391,7 +496,15 @@ impl Kernel {
             now,
             log: Box::new(|line| eprintln!("kernel: {line}")),
         };
-        let mut root = Fiber::new("root", None, Vec::new(), false, None, Value::Null, None);
+        let mut root = Fiber::new(
+            "root".to_string(),
+            None,
+            Vec::new(),
+            false,
+            None,
+            Value::Null,
+            None,
+        );
         root.state = State::Active;
         root.target = Some(Vec::new());
         root.loaded = Some(Vec::new());
@@ -412,10 +525,10 @@ impl Kernel {
     pub fn mount(
         &mut self,
         parent: FiberId,
-        spec: &'static Spec,
+        spec: &Spec,
         config: Value,
     ) -> Result<FiberId, KernelError> {
-        self.mount_spec(parent, spec, config)
+        self.mount_spec(parent, &Arc::new(spec.clone()), config)
     }
 
     /// 啟動時第一次照設定在 `parent` 底下掛一整批列。解析不過的列寫一筆 [`KernelEvent::ConfigRejected`]，其他列照掛，
@@ -562,7 +675,7 @@ impl Kernel {
                 };
                 out.push(FiberReport {
                     id,
-                    name: f.name,
+                    name: f.name.clone(),
                     parent: f.parent,
                     required: f.required,
                     state: f.state,
@@ -580,16 +693,18 @@ impl Kernel {
         for report in self.report() {
             if report.required && report.health != Health::Active {
                 problems.push(RequiredProblem::NotActive {
-                    name: report.name,
+                    name: report.name.clone(),
                     health: report.health,
                 });
             }
         }
         for r in self.rejected.iter().filter(|r| r.required) {
             problems.push(match &r.reason {
-                Reject::Off => RequiredProblem::Off { name: r.name },
+                Reject::Off => RequiredProblem::Off {
+                    name: r.name.clone(),
+                },
                 Reject::Config(error) => RequiredProblem::Rejected {
-                    name: r.name,
+                    name: r.name.clone(),
                     error: error.clone(),
                 },
             });
@@ -611,8 +726,9 @@ impl Kernel {
         self.events.push(event);
     }
 
-    pub(crate) fn fiber_name(&self, id: FiberId) -> &'static str {
-        self.fiber(id).map_or("?", |f| f.name)
+    pub(crate) fn fiber_name(&self, id: FiberId) -> String {
+        self.fiber(id)
+            .map_or_else(|| "?".to_string(), |f| f.name.clone())
     }
 
     fn load_rows(&mut self, parent: FiberId, rows: &[Row]) -> Result<(), KernelError> {
@@ -626,7 +742,7 @@ impl Kernel {
                 } => {
                     self.rejected.push(Rejected {
                         parent,
-                        name: spec.name,
+                        name: spec.name.to_string(),
                         required: spec.required,
                         reason: Reject::Off,
                     });
@@ -638,19 +754,19 @@ impl Kernel {
                 } => match self.mount_spec(parent, spec, config.clone()) {
                     Ok(id) => {
                         if let Some(f) = self.fiber_mut(id) {
-                            f.key = Some(spec.name);
+                            f.key = Some(spec.name.to_string());
                         }
                     }
                     Err(error) => {
                         let error = error.to_string();
                         self.push_event(KernelEvent::ConfigRejected {
                             parent,
-                            name: spec.name,
+                            name: spec.name.to_string(),
                             error: error.clone(),
                         });
                         self.rejected.push(Rejected {
                             parent,
-                            name: spec.name,
+                            name: spec.name.to_string(),
                             required: spec.required,
                             reason: Reject::Config(error),
                         });
@@ -679,7 +795,7 @@ impl Kernel {
             match row {
                 Row::Plugin { spec, .. } => self.rejected.push(Rejected {
                     parent,
-                    name: spec.name,
+                    name: spec.name.to_string(),
                     required: spec.required,
                     reason: Reject::Off,
                 }),
@@ -688,9 +804,9 @@ impl Kernel {
         }
     }
 
-    fn mount_group(&mut self, parent: FiberId, name: &'static str, rows: Vec<Row>) -> FiberId {
+    fn mount_group(&mut self, parent: FiberId, name: &str, rows: Vec<Row>) -> FiberId {
         let group = Fiber::new(
-            name,
+            name.to_string(),
             Some(parent),
             Vec::new(),
             false,
@@ -700,7 +816,7 @@ impl Kernel {
         );
         let id = self.alloc(group);
         if let Some(f) = self.fiber_mut(id) {
-            f.key = Some(name);
+            f.key = Some(name.to_string());
             f.group_rows = Some(rows);
         }
         self.adopt(parent, id);
@@ -709,48 +825,48 @@ impl Kernel {
 
     fn prepare(
         &self,
-        spec: &'static Spec,
+        spec: &Spec,
         config: &Value,
     ) -> Result<(Vec<fiber::InjectDecl>, Box<dyn Plugin>), KernelError> {
         config::reject_js_expr(config)?;
         let mut inject = Vec::with_capacity(spec.inject.len());
-        for i in spec.inject {
-            let range = match i.range {
+        for i in spec.inject.iter() {
+            let range = match &i.range {
                 Some(text) => Some((
                     Range::parse(text).map_err(|e| {
                         ConfigError(format!("{} 的 inject {}：{e}", spec.name, i.name))
                     })?,
-                    text,
+                    text.to_string(),
                 )),
                 None => None,
             };
-            inject.push((i.name, range));
+            inject.push((i.name.to_string(), range));
         }
-        let plugin = (spec.build)(config)?;
+        let plugin = spec.build_plugin(config)?;
         Ok((inject, plugin))
     }
 
     fn mount_spec(
         &mut self,
         parent: FiberId,
-        spec: &'static Spec,
+        spec: &Arc<Spec>,
         config: Value,
     ) -> Result<FiberId, KernelError> {
         self.can_register(parent)?;
         let (inject, plugin) = self.prepare(spec, &config)?;
-        Ok(self.mount_prepared(parent, spec, config, inject, plugin))
+        Ok(self.mount_prepared(parent, Arc::clone(spec), config, inject, plugin))
     }
 
     fn mount_prepared(
         &mut self,
         parent: FiberId,
-        spec: &'static Spec,
+        spec: Arc<Spec>,
         config: Value,
         inject: Vec<fiber::InjectDecl>,
         plugin: Box<dyn Plugin>,
     ) -> FiberId {
         let id = self.alloc(Fiber::new(
-            spec.name,
+            spec.name.to_string(),
             Some(parent),
             inject,
             spec.required,
@@ -946,6 +1062,7 @@ impl Cx<'_> {
         let imp = Impl {
             name: S::NAME,
             type_id: std::any::TypeId::of::<S>(),
+            key: ServiceKey::of::<S>(),
             value: Box::new(value),
             owner: self.fiber,
             version,
@@ -961,7 +1078,10 @@ impl Cx<'_> {
         let uid = match inserted {
             Ok(uid) => uid,
             Err(existing) => {
-                let by = k.store.get(existing).map_or("?", |i| k.fiber_name(i.owner));
+                let by = k
+                    .store
+                    .get(existing)
+                    .map_or_else(|| "?".to_string(), |i| k.fiber_name(i.owner));
                 return Err(KernelError::AlreadyProvided {
                     service: S::NAME,
                     by,
@@ -1004,8 +1124,9 @@ impl Cx<'_> {
 
     /// 掛一個子插件，回它的編號。apply 不在這次呼叫裡發生：在 `run` 裡就是同一次 `run` 稍後；
     /// 從 `run` 之外的 [`Kernel::emit`] 呼叫時，要等下一次 `run`。
-    pub fn plugin(&mut self, spec: &'static Spec, config: Value) -> Result<FiberId, KernelError> {
-        self.kernel.mount_spec(self.fiber, spec, config)
+    pub fn plugin(&mut self, spec: &Spec, config: Value) -> Result<FiberId, KernelError> {
+        self.kernel
+            .mount_spec(self.fiber, &Arc::new(spec.clone()), config)
     }
 
     /// 同 [`Kernel::load`]，列掛在這個 fiber 底下。
