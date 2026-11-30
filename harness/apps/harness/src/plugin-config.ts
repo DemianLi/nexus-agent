@@ -52,8 +52,7 @@ import { mkdir, rename } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import type { StructuredTool, StructuredToolInterface } from '@langchain/core/tools';
-import type { PreStepEntry } from '@nexus/agent-loop/provider';
+import type { StructuredTool } from '@langchain/core/tools';
 import {
   CHANNEL_SERVICE,
   NEXUS_CORE_VERSION,
@@ -61,19 +60,10 @@ import {
   SESSION_PERSISTENCE_PLUGIN_NAME,
   summaryCutoffsOf,
 } from '@nexus/core';
-import type {
-  CommandDefinition,
-  NexusPlugin,
-  PluginEntry,
-  ProjectionUnit,
-  RegisterOptions,
-  SessionInstaller,
-} from '@nexus/core';
+import type { NexusPlugin, PluginEntry, RegisterOptions } from '@nexus/core';
 import { ManifestError, validateManifest } from '@nexus/sdk';
-import type { SystemPromptAssembly } from '@nexus/system-prompt';
 import { runThreadSources } from '@nexus/tool-adapter';
-import type { FoldedThreadSource } from '@nexus/tool-adapter';
-import type { ToolGateListener, ToolRegisterOptions, ToolResultListener } from '@nexus/tools';
+import type { ThreadSourceOwner } from '@nexus/tool-adapter';
 
 import { resolveHarnessHome } from './harness-home.js';
 import { nextContextWindowOf } from './model-selection-host.js';
@@ -96,10 +86,10 @@ import {
   withFileLock,
 } from './plugin-journal.js';
 import type { JournalActor, JournalBody, JournalRecord } from './plugin-journal.js';
+import type { ContributionKey, RowContributions } from './plugin-contributions.js';
 import { findJsExpr, isFunctionPluginModule, mountDetached } from './plugin-tree.js';
 import type {
   FunctionPluginModule,
-  HostService,
   PluginTree,
   TreeInput,
   TreeRowInput,
@@ -839,136 +829,153 @@ function bridgeEntry(entry: ConfigEntry, module: FunctionPluginModule): PluginEn
   };
 }
 
-/**
- * 一列在樹上登記的東西，**每一種接縫一格**（#1421）。加一個新接縫要在這裡多一格，然後在 {@link registerFolded} 折進
- * 這條 thread 的 registry（要 await 的 `threadSources` 在 `registerFolded` 之後由 {@link runThreadSources} 跑）；`plugin-tree.ts` 的 `RowVerdict.active` 與 `mountDetached` 是兩個產生它的地方。
- */
-interface FoldedContributions {
-  readonly tools: readonly StructuredToolInterface[];
-  /** 帶了註冊選項的工具與選項（#1458 Q3）：`rootOnly`、`outputSchema`，折進 thread 時原樣交給註冊點。 */
-  readonly toolOptions: ReadonlyMap<StructuredToolInterface, ToolRegisterOptions>;
-  /** 核准閘門監聽（#1466），照那一列登記的順序；折進 thread 時一條一條交給 `registry.approvals.gate`。 */
-  readonly gates: readonly ToolGateListener[];
-  /** `tools/result` 觀察者（#1469），照那一列登記的順序；折進 thread 時一條一條交給 `registry.events.on('tools/result', …)`。 */
-  readonly resultListeners: readonly ToolResultListener[];
-  /** `agent/pre-step` listener（#1474），照那一列登記的順序；折進 thread 時一位建一顆 middleware（`registry.middleware.use`，不帶位置旗標）。 */
-  readonly preSteps: readonly Pick<PreStepEntry, 'name' | 'listener'>[];
-  /**
-   * 會話參與者（#1491），照那一列登記的順序；折進 thread 時一位一位交給 `registry.sessions.join`。位置就是這一列在清單上的位置
-   * （`registerFolded` 在橋接列的 `apply` 裡被叫，所以落在相容層七位參與者之間的正確位置）。
-   */
-  readonly participants: readonly SessionInstaller[];
-  readonly projections: readonly ProjectionUnit[];
-  /** 技能來源路徑（#1446），照那一列登記的順序。 */
-  readonly skillSources: readonly string[];
-  /** 命令定義（#1456），照那一列登記的順序。 */
-  readonly commands: readonly CommandDefinition[];
-  /** 這一列提供、宿主取到的服務（#1456）。 */
-  readonly services: readonly HostService[];
-  /**
-   * 這一列提供的 `systemPrompt` 服務的快照（#1477）：**資料**，不是服務。活的服務不折進 `registry.services`（`services` 那一格自動
-   * `provide`，相容層的插件拿到行程級的活服務就能呼叫 `section()`，段會跨 thread 越疊越多）。折進 thread 的是一顆
-   * `nexusSystemPrompt` middleware（`{ last: true }`），用快照渲染。`undefined` 代表這一列不是 `systemPrompt` 的提供者。
-   */
-  readonly systemPrompt: SystemPromptAssembly | undefined;
-  /** 逐條 thread 的工具來源（#2533），照那一列登記的順序；折完其餘各格之後，由 {@link runThreadSources} 依序 await。 */
-  readonly threadSources: readonly FoldedThreadSource[];
+type FoldRegistry = Parameters<NexusPlugin<unknown>['apply']>[0];
+
+interface FoldStep<K extends ContributionKey, Result = void> {
+  readonly consumes: readonly K[];
+  readonly run: (
+    registry: FoldRegistry,
+    contributions: Pick<RowContributions, K>,
+    owner: ThreadSourceOwner,
+  ) => Result;
+}
+
+function foldStep<const K extends ContributionKey, Result = void>(
+  consumes: readonly K[],
+  run: FoldStep<K, Result>['run'],
+): FoldStep<K, Result> {
+  return { consumes, run };
 }
 
 /**
- * 把樹上登記的東西折進這條 thread 的 registry。
- *
- * - 登記進相容層 registry 的工具是 `StructuredTool` 類別；契約上的 `StructuredToolInterface` 在執行期就是它（`tool()` 的
- *   回傳）。
- * - 投影單元走 `registry.projections.register`：這一層每個 key 只收一份、重複拒絕照舊（`NamedEntries`）。共用的 key 由
- *   `plugin-tree.ts` 只交給其中一列，所以這裡不會撞自己。
+ * 登記進相容層 registry 的工具是 `StructuredTool` 類別；契約上的 `StructuredToolInterface` 在執行期就是它（`tool()` 的回傳）。
  */
-function registerFolded(
-  registry: Parameters<NexusPlugin<unknown>['apply']>[0],
-  contributions: FoldedContributions,
-): void {
+const FOLD_STEPS = [
   // 工具連同它登記時帶的選項（`rootOnly`、`outputSchema`，#1458 Q3）一起折：宿主不認得選項的語意，原樣轉交註冊點，由它
   // 與 fold 照舊處理（子代理那份換成拒絕樁、成功輸出過校驗器）。`outputSchema` 在定義套件裡是「有 `safeParse` 的東西」，
   // 註冊點要的是 zod 型別——執行期是同一個物件。
-  for (const tool of contributions.tools) {
-    const options = contributions.toolOptions.get(tool);
-    registry.tools.register(
-      tool as StructuredTool,
-      options === undefined ? undefined : (options as RegisterOptions),
-    );
-  }
+  foldStep(['tools', 'toolOptions'], (registry, { tools, toolOptions }) => {
+    for (const tool of tools) {
+      const options = toolOptions.get(tool);
+      registry.tools.register(
+        tool as StructuredTool,
+        options === undefined ? undefined : (options as RegisterOptions),
+      );
+    }
+  }),
   // 核准閘門（#1466）：**走 `registry.approvals.gate`，來源就是這一列的橋接插件**——`approval-gate-order.test.ts` 的層一仍是
   // `submit-record (submit-record)`。監聽的形狀是結構型別（`@nexus/tools` 不 import core），與 core 的 `PreToolListener` 同形。
   // 排在工具之後、投影之前：與相容層那一列「`apply` 裡先 `tools.register` 再 `approvals.gate`」同一個順序。
-  for (const listener of contributions.gates) registry.approvals.gate(listener);
+  foldStep(['gates'], (registry, { gates }) => {
+    for (const listener of gates) registry.approvals.gate(listener);
+  }),
   // `tools/result` 觀察者（#1469）：走 `registry.events.on`，**和工具一起折進同一條 thread**——工具與觀察者共用同一個閉包（present 的
   // 交付表），兩者必須在同一條 thread 上成對存在，之後列被卸載也不拆開。事件的簽名由核心的事件表定（`Readonly<PipelineExecution>`、
   // `Readonly<PipelineResultView>`）；`@nexus/tools` 的 `ToolResultListener` 是它的窄視圖（`isError`、`blocks`、`content` 與 `signal`），結構上相容。
-  for (const listener of contributions.resultListeners) {
-    registry.events.on('tools/result', listener as (...args: never[]) => void);
-  }
+  foldStep(['resultListeners'], (registry, { resultListeners }) => {
+    for (const listener of resultListeners) {
+      registry.events.on('tools/result', listener as (...args: never[]) => void);
+    }
+  }),
   // `agent/pre-step` listener（#1474）：**一位一顆 middleware**，名字用登記時給的名字、掛在 `beforeAgent`，走 `registry.middleware.use`
   // 且**不帶 `prepend`／`last`**——它在鏈上的位置就是這一列在出貨清單上的位置，與遷移之前 `useWithBackend` 的落點相同；一份實例走遍
   // root 與每個子代理（`fold.ts` 的 `pluginMiddleware`）。日誌用**這條 thread 自己的** `registry.sessions`（不走行程級的
   // `session-lookup`：那條多 thread 時可能 `ambiguous`）。細節見 `pre-step-middleware.ts`。
-  const cutoffs = summaryCutoffsOf(registry);
-  for (const { name, listener } of contributions.preSteps) {
-    registry.middleware.use(
-      createPreStepMiddleware(
-        name,
-        listener,
-        registry.sessions,
-        (config, messages) => cutoffs.lookup(config, messages),
-        // 每次呼叫才問：模型選擇那一列可能排在這一列之後才掛，使用者也可能在兩輪之間換模型（#2777）。
-        () => nextContextWindowOf(registry),
-      ),
-    );
-  }
+  foldStep(['preSteps'], (registry, { preSteps }) => {
+    const cutoffs = summaryCutoffsOf(registry);
+    for (const { name, listener } of preSteps) {
+      registry.middleware.use(
+        createPreStepMiddleware(
+          name,
+          listener,
+          registry.sessions,
+          (config, messages) => cutoffs.lookup(config, messages),
+          // 每次呼叫才問：模型選擇那一列可能排在這一列之後才掛，使用者也可能在兩輪之間換模型（#2777）。
+          () => nextContextWindowOf(registry),
+        ),
+      );
+    }
+  }),
   // 系統提示詞（#1477）：用快照建一顆 `nexusSystemPrompt` middleware，**帶 `last: true`**——排在每一顆會附加文字的 middleware 之後，後綴才在
   // 段的最後（前綴是前置，位置不影響）；記憶在基座最內層，接在後綴之後。origin 是這一列（`registry.enter` 設的），所以直接呼叫 `loadPlugins` 的測試也量得到它。
   // 預設的 model／cwd 走宿主內部的路（`system-prompt-middleware.ts` 的 `WeakMap`），不是 `NexusServices`；組裝點沒交就是這一列起不來
   // （同今天的 `requires: ['systemPromptVariables']`：不退到猜的值）。代入之後頭尾都是空的就不掛——條件不是「有沒有服務」。
-  if (contributions.systemPrompt !== undefined) {
+  foldStep(['systemPrompt'], (registry, { systemPrompt }) => {
+    if (systemPrompt === undefined) return;
     const defaults = systemPromptDefaultsOf(registry);
     if (defaults === undefined) {
       throw new Error(
         'system-prompt 需要組裝點交 model 與 cwd 的預設值（systemPromptDefaultsEntry），這次組裝沒有交：不退到猜的值',
       );
     }
-    const middleware = createSystemPromptMiddleware(contributions.systemPrompt, defaults);
+    const middleware = createSystemPromptMiddleware(systemPrompt, defaults);
     if (middleware !== undefined) registry.middleware.use(middleware, { last: true });
-  }
-  for (const unit of contributions.projections) registry.projections.register(unit);
+  }),
+  foldStep(['projections'], (registry, { projections }) => {
+    for (const unit of projections) registry.projections.register(unit);
+  }),
   // 會話參與者（#1491）：**走 `registry.sessions.join`，位置就是這一列在清單上的位置**——日誌上 `approval/policy` → `sandbox/mode` →
   // `permission/preset` 的相對順序靠它（今天靠各列的 `apply` 依清單順序登記 join，遷移之後仍是同一個順序）。參與者安裝失敗只記 warn、
   // 已寫的收不回，是相容層參與者本來的語意（見 `@nexus/session` 的 `join`）。
-  for (const participant of contributions.participants) registry.sessions.join(participant);
+  foldStep(['participants'], (registry, { participants }) => {
+    for (const participant of participants) registry.sessions.join(participant);
+  }),
   // 技能來源走 `registry.skills.addSource`，**照那一列登記的順序**：`sources` 依序即優先序（後面的來源贏過前面的同名 skill）。
   // 格式與重名在樹上的提供者登記時就驗過了，這一層的 `NamedEntries` 只是第二道（相容層的列也走它）。
-  for (const path of contributions.skillSources) registry.skills.addSource(path);
+  foldStep(['skillSources'], (registry, { skillSources }) => {
+    for (const path of skillSources) registry.skills.addSource(path);
+  }),
   // 命令走 `registry.commands.register`（照登記順序；名字格式與重名在樹上的提供者登記時就驗過了，這一層的 `NamedEntries` 是
   // 第二道，相容層的列也走它——樹上的命令跟相容層的命令撞名要到這裡才掉，#1456 已知的縫）。
-  for (const definition of contributions.commands) registry.commands.register(definition);
+  foldStep(['commands'], (registry, { commands }) => {
+    for (const definition of commands) registry.commands.register(definition);
+  }),
   // 服務走 `registry.services.provide`：同名只收一份，重名當場拋（相容層也提供同名服務時在這裡掉）。
-  for (const { name, value } of contributions.services) registry.services.provide(name, value);
+  foldStep(['services'], (registry, { services }) => {
+    for (const { name, value } of services) registry.services.provide(name, value);
+  }),
+] as const;
+
+const THREAD_SOURCES_STEP = foldStep(
+  ['threadSources'],
+  (registry, { threadSources }, owner): Promise<void> | undefined => {
+    if (threadSources.length === 0) return undefined;
+    return runThreadSources(registry, threadSources, owner);
+  },
+);
+
+type ConsumedKeys<Step> = Step extends { readonly consumes: readonly (infer K)[] } ? K : never;
+
+const EVERY_CONTRIBUTION_CONSUMED: [
+  Exclude<
+    ContributionKey,
+    ConsumedKeys<(typeof FOLD_STEPS)[number]> | ConsumedKeys<typeof THREAD_SOURCES_STEP>
+  >,
+] extends [never]
+  ? true
+  : {
+      readonly missing: Exclude<
+        ContributionKey,
+        ConsumedKeys<(typeof FOLD_STEPS)[number]> | ConsumedKeys<typeof THREAD_SOURCES_STEP>
+      >;
+    } = true;
+
+export function registerFolded(
+  registry: FoldRegistry,
+  contributions: RowContributions,
+  owner: ThreadSourceOwner,
+): Promise<void> | undefined {
+  void EVERY_CONTRIBUTION_CONSUMED;
+  for (const step of FOLD_STEPS) step.run(registry, contributions, owner);
+  return THREAD_SOURCES_STEP.run(registry, contributions, owner);
 }
 
-/** 樹上這一列起來了：折進它登記的工具與投影單元。 */
-function bindToTree(
-  entry: PluginEntry,
-  id: string,
-  contributions: FoldedContributions,
-): PluginEntry {
+function bindToTree(entry: PluginEntry, id: string, contributions: RowContributions): PluginEntry {
   const bridge = entry.plugin as BridgePlugin;
   const plugin: BridgePlugin = {
     ...bridge,
     apply(registry) {
-      registerFolded(registry, contributions);
-      if (contributions.threadSources.length === 0) return;
-      return runThreadSources(registry, contributions.threadSources, {
-        id,
-        module: bridge[BRIDGE].module,
-      });
+      return registerFolded(registry, contributions, { id, module: bridge[BRIDGE].module });
     },
   };
   return { ...entry, plugin };
@@ -1003,10 +1010,7 @@ function bindDetached(entry: PluginEntry, id: string): PluginEntry {
         fsForThread: registryFsForThread(registry),
         specifier: meta.specifier,
       });
-      registerFolded(registry, contributions);
-      if (contributions.threadSources.length > 0) {
-        await runThreadSources(registry, contributions.threadSources, { id, module: meta.module });
-      }
+      await registerFolded(registry, contributions, { id, module: meta.module });
     },
   };
   return { ...entry, plugin };
@@ -1706,20 +1710,7 @@ async function loadPluginConfigOnce(
       rows.set(off, { id: origin.id, module: row.name });
       return off;
     }
-    const bound = bindToTree(entry, origin.id, {
-      tools: verdict.tools,
-      toolOptions: verdict.toolOptions,
-      gates: verdict.gates,
-      resultListeners: verdict.resultListeners,
-      preSteps: verdict.preSteps,
-      participants: verdict.participants,
-      projections: verdict.projections,
-      skillSources: verdict.skillSources,
-      commands: verdict.commands,
-      services: verdict.services,
-      systemPrompt: verdict.systemPrompt,
-      threadSources: verdict.threadSources,
-    });
+    const bound = bindToTree(entry, origin.id, verdict);
     rows.set(bound, { id: origin.id, module: row.name });
     return bound;
   });

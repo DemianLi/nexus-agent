@@ -17,10 +17,11 @@
  * | `session-lookup` | 行程級的會話查找（`@nexus/session/provider`，契約服務；#1463），**挑法由宿主給**：行程裡每一條活著的 thread 綁上的註冊表（`thread-sessions.ts`） |
  * | `fs` | 行程級的 fs 查找（`@nexus/fs/provider`，契約服務；#1466），**挑法由宿主給**：同一張登記表、同一支 `pickBoundForCall`，一筆登記同時帶這條 thread 的 fs 把手（就是那次組裝 host-services 裡的 `fs` 服務） |
  * | `pre-step` | 行程級的 `agent/pre-step` 登記處（`@nexus/agent-loop/provider`，契約服務；#1474），**插件登記 listener、宿主建 middleware**（`pre-step-middleware.ts`） |
+ * | `session-durability` | 行程級的落盤確認（`@nexus/session/provider`，契約服務；#1606），**只在清單掛著落盤時才有**（`PluginTree.sync` 依清單掛上或拿掉），**不在必掛名單上** |
  * | `include` | vendor 的 Include：讀出貨的 `cordis.yml`、疊 patch、把函式插件掛起來（#1416 PR 2，`plugin-tree.ts`） |
  * | `include:<id>` | Include 底下的函式插件，模組有 `manifest` 匯出的才上樹（遷出了哪幾顆以 `migrated-plugin-gate.test.ts` 的 `EXPECTED_MIGRATED` 為準，不在這裡列名單） |
  *
- * `nexus-compat`、入口、`tools`、`projections`、`skill-sources`、`commands`、`approval-channel`、`session-lookup`、`fs`、`pre-step`、`include` 都必掛（`startup-audit.ts` 的 {@link auditTreeEntries}）；`include:<id>` 不在名單上，
+ * `nexus-compat`、入口、`builtin-rows.ts` 的那八列內建列（`tools` 到 `pre-step`）、`include` 都必掛（`startup-audit.ts` 的 {@link auditTreeEntries}）；`include:<id>` 不在名單上，
  * 它掉了是清單那一列掉了，走 `dropped`。入口的程式碼經入口那一列的 inject 拿到服務，所有組 agent 的地方都走它。`tools`、
  * `projections`、`skill-sources`、`commands`、`approval-channel`、`session-lookup`、`fs`、`pre-step` 與 `include` 是**懶建**的（`PluginTree.context()` 第一次被叫到才建），`include` 要等第一次讀清單才有。
  *
