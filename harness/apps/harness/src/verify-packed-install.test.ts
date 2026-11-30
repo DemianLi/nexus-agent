@@ -30,6 +30,7 @@ import {
   headerProblems,
   homepageProblems,
   installedGrepProblems,
+  compositionBinaryProblems,
   perThreadChildrenProblems,
   ripgrepDisclosureProblems,
   serveOutputProblems,
@@ -75,6 +76,29 @@ describe('步驟 7：per-thread 的子行程', () => {
       ),
     ).toHaveLength(1);
     expect(perThreadChildrenProblems([], lib)).toHaveLength(2);
+  });
+
+  it('給了組合行程的路徑：它沒跑著就報，跑著不報（#3419）', () => {
+    const composition = '/opt/native/nexus-composition';
+    const running = [front, conversation, `${composition} --socket /run/c.sock`];
+    expect(perThreadChildrenProblems(running, lib, composition)).toEqual([]);
+    expect(perThreadChildrenProblems([front, conversation], lib, composition)).toEqual([
+      expect.stringContaining(composition),
+    ]);
+  });
+
+  it('打包少了 nexus-composition：監督行程旁邊沒有就報（#3419）', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'verify-composition-'));
+    try {
+      const supervisor = join(dir, 'nexus-supervisor');
+      expect(compositionBinaryProblems(supervisor)).toEqual([
+        expect.stringContaining('nexus-composition'),
+      ]);
+      writeFileSync(join(dir, 'nexus-composition'), '');
+      expect(compositionBinaryProblems(supervisor)).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

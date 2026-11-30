@@ -32,7 +32,7 @@
     {
       "kind": "semantic-correspondence",
       "nexus": [
-        { "path": "harness/native/sandbox-spawner/host/src/kernel/mod.rs", "lines": [73, 80] }
+        { "path": "harness/native/sandbox-spawner/host/src/kernel/mod.rs", "lines": [77, 84] }
       ],
       "source": "cordis",
       "source_locations": [{ "path": "packages/core/src/fiber.ts", "lines": [90, 97] }],
@@ -56,7 +56,7 @@
       "kind": "semantic-correspondence",
       "nexus": [
         { "path": "harness/native/sandbox-spawner/host/src/kernel/service.rs", "lines": [38, 46] },
-        { "path": "harness/native/sandbox-spawner/host/src/kernel/mod.rs", "lines": [475, 475] }
+        { "path": "harness/native/sandbox-spawner/host/src/kernel/mod.rs", "lines": [467, 467] }
       ],
       "source": "cordis",
       "source_locations": [

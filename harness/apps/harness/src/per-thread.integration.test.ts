@@ -123,6 +123,8 @@ interface StartOptions {
    * 啟動器每次啟動都整份重寫清單，測試放在 home 的檔到不了宿主；要讓宿主讀到特定內容，只能在這裡之後蓋。
    */
   readonly beforeSupervisor?: string;
+  /** process-model 那一列開 `composition`：啟動器自己在監督行程旁邊找 `nexus-composition` 並帶 `--composition`（#3419）。 */
+  readonly composition?: boolean;
 }
 
 async function start(
@@ -147,8 +149,12 @@ async function start(
       { mode: 0o755 },
     );
     await symlink(join(dirname(SUPERVISOR!), 'nexus-host'), join(dir, 'nexus-host'));
+    if (options.composition === true && COMPOSITION !== undefined) {
+      await symlink(COMPOSITION, join(dir, 'nexus-composition'));
+    }
   }
-  const rows = `- id: process-model\n  config:\n    mode: per-thread\n    supervisorBinary: ${supervisorBinary}\n${extraRows}`;
+  const compositionRow = options.composition === true ? '    composition: true\n' : '';
+  const rows = `- id: process-model\n  config:\n    mode: per-thread\n    supervisorBinary: ${supervisorBinary}\n${compositionRow}${extraRows}`;
   await writeFile(
     patch,
     options.liveBaseUrl === undefined
@@ -1655,6 +1661,45 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
         );
       }
       expect(childrenRunning(supervisor, 'nexus-composition').length).toBeGreaterThan(0);
+    }, 180_000);
+  },
+);
+
+describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
+  'per-thread：serve 的 composition 開關（#3419）',
+  () => {
+    const argvOf = (pid: number): string[] =>
+      readFileSync(`/proc/${String(pid)}/cmdline`, 'utf8').split('\0');
+
+    it('開關開：serve 自己帶 --composition 起組合行程，葉子接上，一輪對話完成', async () => {
+      expect(dirname(COMPOSITION!)).toBe(dirname(SUPERVISOR!));
+      const running = await start([{ content: '開關開的回覆。' }], '', undefined, [], {
+        composition: true,
+      });
+      const supervisor = running.child.pid!;
+      const client = await clientOf(await running.loginUrl(1));
+
+      expect(replies(await turn(client, 'thread-switch-on', '你好'))).toEqual(['開關開的回覆。']);
+
+      expect(childrenRunning(supervisor, 'nexus-composition').length).toBeGreaterThan(0);
+      const leaves = childrenRunning(supervisor, 'conversation-process');
+      expect(leaves.length).toBeGreaterThan(0);
+      for (const pid of leaves) {
+        expect(argvOf(pid)).toContain('--pair-socket');
+      }
+    }, 180_000);
+
+    it('開關關（預設）：沒有組合行程，葉子不帶 --pair-socket，一輪對話照常', async () => {
+      const running = await start([{ content: '開關關的回覆。' }]);
+      const supervisor = running.child.pid!;
+      const client = await clientOf(await running.loginUrl(1));
+
+      expect(replies(await turn(client, 'thread-switch-off', '你好'))).toEqual(['開關關的回覆。']);
+
+      expect(childrenRunning(supervisor, 'nexus-composition')).toEqual([]);
+      for (const pid of childrenRunning(supervisor, 'conversation-process')) {
+        expect(argvOf(pid)).not.toContain('--pair-socket');
+      }
     }, 180_000);
   },
 );

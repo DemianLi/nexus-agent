@@ -343,12 +343,12 @@ jobs:
           path: ${{ runner.temp }}
       - name: 解開沙箱 spawner 的 bundle
         run: mkdir "$RUNNER_TEMP/spawner" && tar -xf "$RUNNER_TEMP/spawner-bundle.tar" -C "$RUNNER_TEMP/spawner"
-      # 監督行程與宿主不進產物（operations.md〈行程模型〉），只給下面驗證那一步的 per-thread 用（#2657）。
+      # 監督行程、宿主與組合行程不進產物（operations.md〈行程模型〉），只給下面驗證那一步的 per-thread 用（#2657）。
       - uses: actions/download-artifact@v8
         with:
           name: per-thread-binaries-linux-x64
           path: ${{ runner.temp }}
-      - name: 解開監督行程與宿主
+      - name: 解開監督行程、宿主與組合行程
         run: mkdir "$RUNNER_TEMP/per-thread" && tar -xf "$RUNNER_TEMP/per-thread-binaries.tar" -C "$RUNNER_TEMP/per-thread"
       - name: 打包
         run: pnpm run release:pack --spawner "$RUNNER_TEMP/spawner"
