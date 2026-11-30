@@ -620,7 +620,7 @@ describe('規則（驗收 D）', () => {
       [9, 'if (logged === undefined) {'],
       [10, "if ('messageId' in stored) {"],
       [13, 'if (header.workspaceRoot === undefined) return;'],
-      [29, 'if (open) {'],
+      [29, "if (turn.last.kind === 'carry') return violations;"],
       [33, "          if (turnOpen || suspended) close(event.time, { event: 'completed' });"],
       [34, "return recordedApprovalPolicy(events) ?? 'ask';"],
       [

@@ -16,6 +16,7 @@ import { EMPTY_INBOX, spliceInbox } from './inbox.js';
 import type { InboxSplice, InboxState } from './inbox.js';
 import type { SessionEvent } from './session-log.js';
 import { TOOL_NOT_STARTED } from './tool-events.js';
+import { foldTurn, initialTurnFold, startsSegment, turnView } from './turn-fold.js';
 
 /** 一條關係規則的名字，放進違規裡給呼叫方分辨。 */
 export type SessionRelationshipRule =
@@ -56,8 +57,8 @@ export interface SessionRelationshipChecker {
  * - **同一個理由，turn 的狀態在 `session/end-seed` 重設**（[#251](https://github.com/DemianLi/nexus-agent/issues/251)）：seed 結尾
  *   那一輪開著是上一個行程跑到一半，不重設的話，續接之後第一顆 `turn/start` 必然報「上一輪還開著」。
  * - **例外（[#721](https://github.com/DemianLi/nexus-agent/issues/721)）：end-seed 落下時輪還開著，輪與待結狀態帶過去，不清。** 帶過去的那一輪由補結的
- *   `turn/end`（或 `turn/failed`）收掉，或由下一顆 `turn/start` 接手——那是新行程自己的一輪，待結狀態在那時清掉。見 `carried`。
- * - **核准稽核**（`approval/asked`、`approval/decided`）要落在開著的輪內，只在出現過 `turn/start` 的日誌上判，見 `hasTurns`。
+ *   `turn/end`（或 `turn/failed`）收掉，或由下一顆 `turn/start` 接手——那是新行程自己的一輪，待結狀態在那時清掉。見 fold 的 `carried`。
+ * - **核准稽核**（`approval/asked`、`approval/decided`）要落在開著的輪內，只在出現過 `turn/start` 的日誌上判，見 fold 的 `start`。
  * - **模型呼叫**：`model/end` 前面要有開著的 `model/start`；事件上的 `modelCall` 要是前面某顆 `model/start` 的 `seq`
  *   （[#1021](https://github.com/DemianLi/nexus-agent/issues/1021)）。
  * - **工具**：`tool/result` 要配到一顆還沒配到的 `tool/call`，「還沒開始」的合成結果（`TOOL_NOT_STARTED`）沒有 `tool/call`，明文放行。
@@ -83,26 +84,24 @@ export interface SessionRelationshipChecker {
  * @returns 新的檢查狀態，一份日誌一份。
  */
 export function createSessionRelationshipChecker(): SessionRelationshipChecker {
-  /** 有一輪開著。`turn/end` 與 `turn/failed` 都是收工，共用這一格：兩者的差別是結果，不是結構。 */
-  let open = false;
   /**
-   * 開著的那一輪是**從上一個行程帶過來的**（`session/end-seed` 落下時輪還開著）。
+   * 輪的開、收、帶過來由 `./turn-fold.ts` 的 fold 回答，這裡不自己推導：`turn/end` 與 `turn/failed` 都是收工（兩者的差別是結果，不是結構）。
+   *
+   * 開著的那一輪可能是**從上一個行程帶過來的**（`session/end-seed` 落下時輪還開著）。
    *
    * 新檔的補結在 end-seed 之前（#721），輪早已收；但 #934（格式 29）之前的寫入器續接過的檔，「開著的輪＋end-seed」的形狀照舊讀得到
    * （續接會把 header 的版本蓋成最新，不能拿版本號分辨）。續接它時補結接在 end-seed **後面**（`interrupted-turn.ts` 的掃描遇到 end-seed
-   * 不重設）。補結要對得上那一輪，所以輪、待結的呼叫、開著的模型呼叫都得跨過這顆 end-seed 留著；旗標只管一件事——後面緊接著的
+   * 不重設）。補結要對得上那一輪，所以輪、待結的呼叫、開著的模型呼叫都得跨過這顆 end-seed 留著；帶過來這件事只管一件事——後面緊接著的
    * `turn/start` 是新行程自己的一輪，不是違規。
-   */
-  let carried = false;
-  /**
-   * 這份日誌出現過 `turn/start`（[#2026](https://github.com/DemianLi/nexus-agent/issues/2026)）。**跨 `session/end-seed` 不重設**：續接時舊事件
-   * 會重播、讀盤掃整份，都看得到上一個行程的輪。
+   *
+   * 這份日誌出現過 `turn/start`（[#2026](https://github.com/DemianLi/nexus-agent/issues/2026)）看 fold 的 `start`。**跨 `session/end-seed` 不重設**：
+   * 續接時舊事件會重播、讀盤掃整份，都看得到上一個行程的輪。
    *
    * 前景子代理叫的工具走政策路徑時，稽核寫進子代理自己那份日誌（`registry.sessions.forCall` 挑的是呼叫者的日誌），而那份日誌從來沒有
    * `turn/*`，所以不判；前景子代理只在 parent 某顆工具執行期間跑，parent 那一輪一定開著。代價是一份全新的日誌在第一顆 `turn/start`
    * 之前寫的稽核抓不到。
    */
-  let hasTurns = false;
+  let turn = initialTurnFold();
   /**
    * 記過 `tool/call`、還沒配到結果的 `callId`。**同一個 `callId` 記兩次不是違規**：被中斷的呼叫 resume 後會再記一顆（見 `session-log.ts`
    * 的 `tool/call`），集合吃得下重複。沒有 `step/*` 事件可以當清空的邊界，而一顆沒配到的呼叫就是被中斷或跑到一半的那次，留著不會讓
@@ -139,6 +138,10 @@ export function createSessionRelationshipChecker(): SessionRelationshipChecker {
 
   const accept = (event: SessionEvent): readonly SessionRelationshipViolation[] => {
     const { seq } = event;
+    const before = turn;
+    turn = foldTurn(before, event);
+    const open = turnView(turn, { scope: 'whole' }).phase === 'open';
+    const hasTurns = turn.start >= 0;
     const violations: SessionRelationshipViolation[] = [];
     const report = (rule: SessionRelationshipRule, message: string): void => {
       violations.push({ seq, rule, message });
@@ -153,6 +156,44 @@ export function createSessionRelationshipChecker(): SessionRelationshipChecker {
         );
       }
     };
+
+    if (turn.last.kind === 'open') {
+      if (turn.last.supersedes) {
+        report('turn-overlap', `turn/start（seq ${seq}）來的時候上一輪還開著`);
+      }
+      if (turnView(before, { scope: 'whole' }).phase === 'open' && before.carried) {
+        // 上一個行程的那一輪帶來的待結狀態，不屬於這一輪。
+        pendingCalls.clear();
+        openModelCalls = 0;
+        danglingSnapshot = undefined;
+      }
+      return violations;
+    }
+    if (turn.closer !== null) {
+      if (turn.last.kind !== 'close') {
+        report('turn-not-open', `${event.type}（seq ${seq}）關了一個沒有開著的輪`);
+      }
+      const reason = field(event, 'reason');
+      const interrupted = isRecord(reason) && reason['kind'] === 'interrupted';
+      if (danglingSnapshot !== undefined && !(turn.closer === 'end' && interrupted)) {
+        report(
+          'request-without-model-start',
+          `請求快照（seq ${danglingSnapshot}）之後到 ${event.type}（seq ${seq}）都沒有 model/start`,
+        );
+      }
+      danglingSnapshot = undefined;
+      return violations;
+    }
+    if (turn.last.kind === 'carry') return violations;
+    if (startsSegment(event)) {
+      // 輪已收：沒配到的呼叫屬於上一個行程，再也配不到。同一個行程裡被中斷的那次，resume 後 LangGraph 會重放那個沒跑完的 task、以同一個 callId 再記一顆
+      // （`harness/apps/harness/src/tool-events.test.ts` 的中斷那一組量過）。**跨重啟沒有這條路**——續接重建的是日誌推出來的
+      // 對話，不是 checkpointer（`MemorySaver` 住在行程內，讀碼推得，沒另外實測）。
+      pendingCalls.clear();
+      // 上一個行程中途死掉的那次模型呼叫永遠等不到結尾。
+      openModelCalls = 0;
+      return violations;
+    }
 
     switch (event.type) {
       case 'inbox/spliced': {
@@ -282,50 +323,6 @@ export function createSessionRelationshipChecker(): SessionRelationshipChecker {
             `tool/result（seq ${seq}）的 callId "${String(callId)}" 前面沒有還沒配到的 tool/call`,
           );
         }
-        break;
-      }
-      case 'turn/start': {
-        if (open && !carried)
-          report('turn-overlap', `turn/start（seq ${seq}）來的時候上一輪還開著`);
-        if (carried) {
-          // 上一個行程的那一輪帶來的待結狀態，不屬於這一輪。
-          carried = false;
-          pendingCalls.clear();
-          openModelCalls = 0;
-          danglingSnapshot = undefined;
-        }
-        open = true;
-        hasTurns = true;
-        break;
-      }
-      case 'turn/end':
-      case 'turn/failed': {
-        if (!open) report('turn-not-open', `${event.type}（seq ${seq}）關了一個沒有開著的輪`);
-        const reason = field(event, 'reason');
-        const interrupted = isRecord(reason) && reason['kind'] === 'interrupted';
-        if (danglingSnapshot !== undefined && !(event.type === 'turn/end' && interrupted)) {
-          report(
-            'request-without-model-start',
-            `請求快照（seq ${danglingSnapshot}）之後到 ${event.type}（seq ${seq}）都沒有 model/start`,
-          );
-        }
-        danglingSnapshot = undefined;
-        open = false;
-        carried = false;
-        break;
-      }
-      case 'session/end-seed': {
-        // 輪還開著就整份帶過去（#721），下一顆 `turn/start` 來時由 `carried` 放行並清掉。
-        if (open) {
-          carried = true;
-          break;
-        }
-        // 輪已收：沒配到的呼叫屬於上一個行程，再也配不到。同一個行程裡被中斷的那次，resume 後 LangGraph 會重放那個沒跑完的 task、以同一個 callId 再記一顆
-        // （`harness/apps/harness/src/tool-events.test.ts` 的中斷那一組量過）。**跨重啟沒有這條路**——續接重建的是日誌推出來的
-        // 對話，不是 checkpointer（`MemorySaver` 住在行程內，讀碼推得，沒另外實測）。
-        pendingCalls.clear();
-        // 上一個行程中途死掉的那次模型呼叫永遠等不到結尾。
-        openModelCalls = 0;
         break;
       }
       case 'interrupt/raised': {
