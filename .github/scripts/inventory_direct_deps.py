@@ -61,12 +61,14 @@ def cargo_uses() -> dict[str, list[dict]]:
     for path in tracked(CARGO_FILES):
         doc = tomllib.loads(path.read_text(encoding='utf-8'))
         rel = str(path.relative_to(ROOT))
+        scopes = [doc, *(doc.get('target') or {}).values()]
         for section in CARGO_SECTIONS:
-            for name, spec in (doc.get(section) or {}).items():
-                if isinstance(spec, dict):
-                    if 'path' in spec and 'version' not in spec:
-                        continue
-                uses.setdefault(name, []).append({'manifest': rel, 'section': section})
+            for scope in scopes:
+                for name, spec in (scope.get(section) or {}).items():
+                    if isinstance(spec, dict):
+                        if 'path' in spec and 'version' not in spec:
+                            continue
+                    uses.setdefault(name, []).append({'manifest': rel, 'section': section})
     return uses
 
 

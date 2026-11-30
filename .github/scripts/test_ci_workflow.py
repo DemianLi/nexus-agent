@@ -978,9 +978,10 @@ class SandboxSpawner(unittest.TestCase):
         native = ROOT / 'harness' / 'native' / 'sandbox-spawner'
         root = (native / 'Cargo.toml').read_text(encoding='utf-8')
         self.assertIn('[workspace]\nmembers = ["host"]\n', root)
-        deps = re.search(r'(?ms)^\[dependencies\]\n(.*?)(?:^\[|\Z)', root)
-        assert deps is not None
-        self.assertEqual(re.findall(r'(?m)^([a-z0-9_-]+) =', deps.group(1)), ['landlock', 'libc'])
+        names = []
+        for table in re.finditer(r'(?ms)^\[(?:target\.[^\]]+\.)?dependencies\]\n(.*?)(?:^\[|\Z)', root):
+            names += re.findall(r'(?m)^([a-z0-9_-]+) =', table.group(1))
+        self.assertEqual(sorted(names), ['landlock', 'libc'])
         host = (native / 'host' / 'Cargo.toml').read_text(encoding='utf-8')
         self.assertIn('name = "nexus-host"', host)
         self.assertNotIn('[profile', host, 'profile 只在 workspace 的根有效')
