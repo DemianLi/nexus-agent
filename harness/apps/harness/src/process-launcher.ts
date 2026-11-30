@@ -49,6 +49,9 @@ export const PER_THREAD_ENTRIES = {
 /** 宿主執行檔的檔名，跟監督行程放在同一個目錄（同一個 Cargo workspace 編出來）。 */
 export const HOST_BINARY_NAME = 'nexus-host';
 
+/** 組合行程的檔名，跟監督行程放在同一個目錄；{@link ProcessModelConfig.composition} 開著才用。 */
+export const COMPOSITION_BINARY_NAME = 'nexus-composition';
+
 /** 宿主的插件清單在 home 底下的檔名。有宿主就一律傳給它：檔不在，宿主照常起、不掛插件，放了檔要等宿主重起才讀到。 */
 export const HOST_PLUGINS_FILE = 'host-plugins.json';
 
@@ -275,6 +278,8 @@ export interface SupervisorLaunchInput {
   readonly idleMs?: number;
   /** 傳給 `--start-timeout-ms`：對話行程（成對的是組合行程）從起到回 `ready` 的上限（毫秒，`0` 不判）；省略用監督行程的預設。 */
   readonly startTimeoutMs?: number;
+  /** 組合行程執行檔的路徑；給了就帶 `--composition`，省略時命令列與沒有這個欄位時逐字相同。 */
+  readonly composition?: string;
 }
 
 /** 值可以分開寫成下一個參數的 inspector 旗標。 */
@@ -326,6 +331,7 @@ export function supervisorLaunch(input: SupervisorLaunchInput): SupervisorLaunch
             input.host,
             ...each('--host-arg', ['--plugins', join(input.home, HOST_PLUGINS_FILE)]),
           ]),
+      ...(input.composition === undefined ? [] : ['--composition', input.composition]),
       '--front',
       input.execPath,
       ...each('--front-arg', [...input.execArgv, input.frontEntry, ...front]),
@@ -367,6 +373,7 @@ export function resolveProcessModel(context: LaunchContext): {
   readonly supervisorBinary?: string;
   readonly idleMs?: number;
   readonly startTimeoutMs?: number;
+  readonly composition?: true;
 } {
   if (isPrintOnly(context.argv)) return { mode: 'single' };
   const { patch } = parseArgs({
@@ -415,6 +422,7 @@ export function resolveProcessModel(context: LaunchContext): {
     ...(mode === 'per-thread' && idleMs !== undefined && { idleMs }),
     ...(mode === 'per-thread' &&
       setting.startTimeoutMs !== undefined && { startTimeoutMs: setting.startTimeoutMs }),
+    ...(mode === 'per-thread' && setting.composition && { composition: true as const }),
   };
 }
 
@@ -459,10 +467,18 @@ export function launchProcessModel(context: LaunchContext): false {
       `找不到宿主（監督行程旁邊的 ${HOST_BINARY_NAME}，${host}）：兩支要放在同一個目錄`,
     );
   }
+  const composition =
+    model.composition === true ? join(dirname(supervisor), COMPOSITION_BINARY_NAME) : undefined;
+  if (composition !== undefined && !existsSync(composition)) {
+    throw new Error(
+      `找不到組合行程（監督行程旁邊的 ${COMPOSITION_BINARY_NAME}，${composition}）：process-model 的 composition 開著，三支要放在同一個目錄`,
+    );
+  }
   const hazards = pdeathsigHazards([
     { label: 'node', path: process.execPath },
     { label: '監督行程', path: supervisor },
     { label: '宿主', path: host },
+    ...(composition === undefined ? [] : [{ label: '組合行程', path: composition }]),
   ]);
   if (hazards.length > 0) {
     throw new Error(
@@ -487,6 +503,7 @@ export function launchProcessModel(context: LaunchContext): false {
     serveArgv: context.argv,
     ...(model.idleMs !== undefined && { idleMs: model.idleMs }),
     ...(model.startTimeoutMs !== undefined && { startTimeoutMs: model.startTimeoutMs }),
+    ...(composition !== undefined && { composition }),
   });
   process.execve!(launch.file, [launch.file, ...launch.args], context.env);
   throw new Error('process.execve 回來了');
