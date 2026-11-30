@@ -2122,7 +2122,6 @@ impl Supervisor {
         }
     }
 
-    /// 從 signalfd 讀一個訊號，回它是不是 SIGCHLD；讀空了回 `None`。
     #[cfg(target_os = "linux")]
     fn next_signal(&self) -> Option<bool> {
         // SAFETY：讀進一個 signalfd_siginfo 大小的緩衝。

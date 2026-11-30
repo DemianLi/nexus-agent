@@ -1,8 +1,7 @@
-//! 真的 `nexus-host`（#2569）：測試站在監督行程的位置握手、送身分表，再從各種客戶端連它的 socket。只在 Linux 跑。
+//! 真的 `nexus-host`（#2569）：測試站在監督行程的位置握手、送身分表，再從各種客戶端連它的 socket。
 //!
 //! 多數情境由測試行程自己當客戶端（把自己的 pid 登記上去）；要另一個 pid 的用 `examples/host_client`。
 
-// 只在 Linux 跑的測試（/proc、socket 緩衝大小）在其他平台沒人用的輔助函式與匯入。
 #![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
 
 #[path = "../../tests/common/mod.rs"]

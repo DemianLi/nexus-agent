@@ -1,11 +1,8 @@
-//! Unix socket 對端的身分：uid 與 pid。Linux 用 `SO_PEERCRED`，其他 Unix 用 `getpeereid` 與 `LOCAL_PEERPID`。
-
 pub struct Cred {
     pub uid: u32,
     pub pid: libc::pid_t,
 }
 
-/// 讀 `fd` 對端的身分；讀不到回 `None`。
 #[cfg(target_os = "linux")]
 pub fn peer_cred(fd: libc::c_int) -> Option<Cred> {
     // SAFETY：ucred 是純資料，全零合法。

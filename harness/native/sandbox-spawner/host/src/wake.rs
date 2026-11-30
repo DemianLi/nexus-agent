@@ -17,7 +17,6 @@ fn new_pipe(fds: &mut [libc::c_int; 2]) -> io::Result<()> {
     Ok(())
 }
 
-/// 沒有 `pipe2` 的平台：先 `pipe` 再補旗標。多執行緒下 fork 夾在兩步之間的窗口，宿主不在那個時間點 fork 工具（工具走監督行程）。
 #[cfg(not(target_os = "linux"))]
 fn new_pipe(fds: &mut [libc::c_int; 2]) -> io::Result<()> {
     // SAFETY: `fds` 是兩個 c_int 的陣列，pipe 成功時寫進兩個新的 fd。
@@ -56,7 +55,7 @@ impl Wake {
     pub fn new() -> io::Result<Wake> {
         let mut fds = [0 as libc::c_int; 2];
         new_pipe(&mut fds)?;
-        // SAFETY: 兩個 fd 剛由 pipe2 開出來，這裡是唯一的擁有者。
+        // SAFETY: 兩個 fd 剛由 pipe2（非 Linux 是 pipe）開出來，這裡是唯一的擁有者。
         let (read, write) = unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
         Ok(Wake {
             read,

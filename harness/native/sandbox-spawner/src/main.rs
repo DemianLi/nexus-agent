@@ -1,5 +1,3 @@
-//! spawner 的執行檔：只在 Linux 上有東西可跑（seccomp、Landlock、pidfd）。其他平台編得過，起來就明說不支援（#3408）。
-
 #[cfg(target_os = "linux")]
 mod spawner;
 

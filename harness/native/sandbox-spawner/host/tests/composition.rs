@@ -4,7 +4,6 @@
 //! 「沒有發生」不靠等一段時間來證：用同一條通道上排在後面、一定會發生的事當見證（之後的回報、行程結束、一次來回）。
 //! 用到牆鐘的只有兩種，各自寫在用的地方：[`GUARD`]（只在壞掉時讓測試紅，正常不會等到）、與只影響「抓不抓得到錯」的等待。
 
-// 只在 Linux 跑的測試（/proc、socket 緩衝大小）在其他平台沒人用的輔助函式與匯入。
 #![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
 
 use nexus_host::composition::forward::MAX_LINKS;
