@@ -301,7 +301,7 @@ fn peer_pid(fd: libc::c_int) -> Option<u32> {
     }
 }
 
-/// `SO_PEERCRED` 的結果能不能當身分：`getsockopt` 成功、uid 與自己相同、pid 是正的（對端在別的 pid namespace 時核心給 0）。
+/// 對端身分（Linux 的 `SO_PEERCRED`、其他平台的 `getpeereid` 與 `LOCAL_PEERPID`）能不能當身分：讀取成功、uid 與自己相同、pid 是正的（對端在別的 pid namespace 時核心給 0）。
 fn judge_peer(rc: libc::c_int, peer_uid: u32, peer_pid: libc::pid_t, my_uid: u32) -> Option<u32> {
     if rc != 0 || peer_uid != my_uid {
         return None;

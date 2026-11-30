@@ -255,11 +255,12 @@ nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑
 - 協定錯誤，以 3 結束：第一框不是同一版的 `hello`；解不開的框或訊息；第一則 `ready` 之前的 `bind`；thread 跟第一次不同、或不是 UTF-8 的 `bind`；現在的葉子已經綁了、`attach` 還沒回、或已經有一則 `bind` 留著時又來的 `bind`。
 - 結束碼（組合行程 `nexus-composition` 自己的，跟監督行程的那一張各自編號；監督行程不看它的數字，只原樣記進稽核的 `exit_code`）：0 是 stdin 讀到 EOF 或收到 SIGTERM；1 是綁不了 socket（這時還沒送 `hello`）；2 是參數不對；3 是協定錯誤；4 是 `attach` 明確失敗（見上面 `bind` 那一條）。0、3、4 結束前都刪掉兩個 socket。
 - 前台連線的轉送（`host/src/composition/forward.rs`）：`--socket` 上每收一條就對 `--leaf-socket` 連一條，位元組原樣雙向對接，不解析內容。每個方向最多留 64 KiB 還沒寫出去的，留著的寫完之前不讀來源，所以對方不讀時來源那一端會被核心擋住。一邊讀到 EOF，留著的寫完之後只關另一邊寫的方向；兩個方向都結束、或有一邊整條關了而它剩下的都轉完，才整條關。同時最多 64 條，到了就不 accept，多的排在 backlog。連不上葉子（含葉子的 backlog 滿了）就把進來的那一條直接關。
+- 非 Linux（例如 macOS 開發機）：組合行程照常起來，啟動時在 stderr 印一行「沒有核心級檔案限制」，不靜默略過；Linux 的檔案限制由 spawner 上的 Landlock 提供，這裡沒有。轉送只認 `POLLERR` 當連線斷了（macOS 的 `POLLHUP` 在對方只關寫的方向時就有）。
 - 轉送緩衝的最壞值（算的，沒量）：64 條 × 2 個方向 × 64 KiB＝8 MiB，加上共用的一塊 64 KiB 讀取區。心跳間隔、緩衝大小與連線數上限都是暫定的，沒有對著實際負載量過。
 
 ## 建置與測試
 
-需要 Linux。Mac 上用容器跑，例如：
+spawner、監督行程與 `/proc` 那些測試要 Linux；`cargo build --workspace` 與其餘的 `cargo test --workspace` 在 Mac 上可以直接跑（socket 路徑要短，`TMPDIR` 不要指到很深的目錄）。要跑全部就在容器裡，例如：
 
 ```bash
 docker run --rm --security-opt seccomp=unconfined -v "$PWD":/src -w /src -e CARGO_TARGET_DIR=/tmp/target rust:1.98.1-slim-bookworm cargo test --workspace --features test-hooks
