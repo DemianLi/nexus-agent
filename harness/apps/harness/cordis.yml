@@ -375,24 +375,23 @@
 # 這幾列跟上面那段 core 的 middleware 設定同一個用途——**不裝功能，只講設定**——但擁有者住在
 # `harness/apps/harness`（[#529](https://github.com/DemianLi/nexus-agent/issues/529)）。
 #
-# **它們內部又分兩層，分界是消費點跑的時刻**：
+# **它們內部又分兩層，分界是消費點跑的時刻**。哪一列在哪一層（改了何時生效），以 `src/plugin-row-rules.ts` 那張表的 `reload` 為準：
 #
-# - **起動期**（`thread-title`、`thread-title-llm`、`thread-search`、`thread-capacity`、`memory-gauge`、`ops-endpoints`、`browser-session`、`deliverable-files`、`tool-text`、`projection-flush`、`downlink`、
-#   `tool-result-stash`、`spill-policy`、`background-subagents`、`subagent-model-selection`、`live-model`、`goal-round-cap`、`turn-timeout`）：消費者是`serve-run.ts` 的冷讀清單、內容搜尋的索引、`BrowserAuth` 的建構子、`createWireHandler` 閉包裡的
+# - **起動期**（表上 `reload: startup-read`）：消費者是 `serve-run.ts` 的冷讀清單、內容搜尋的索引、`BrowserAuth` 的建構子、`createWireHandler` 閉包裡的
 #   兩條交付路由，以及交給組裝的那顆 model——全都在**任何 agent 出生之前**就要有值，那一刻註冊表還不存在。`thread-title`
 #   另外還給寫退回標題的 pump 與 CLI（#647），吃的是同一份起動期的值；`thread-title-llm` 跟它一起在建模型的那一刻
 #   讀（#650）。所以這幾列的 `apply` 是空的，值由
 #   `src/settings/startup.ts` 的 `startupSetting` 在起動期解一次、往下傳一份——形狀上仍是
 #   「值從一個地方來」，機制上不是服務，那條退讓登記在 #529 上。
-# - **組裝期**（`recursion-limit`、`agent-loop`、`tool-fs-search`、`tool-fs`）：消費者是 `agent-factory.ts`，跑在 `loadPlugins` 之後，
-#   **註冊表就在手上**。所以這一列跟上面 core 那三列完全同形——`apply` 把驗過的值提供成一個
-#   服務，消費點去讀服務。這一層做得到的事，不該跟著上一層退。
+# - **組裝期**（`recursion-limit`、`agent-loop`、`tool-fs-search`、`tool-fs`、`history-source`，它們的 `apply` 提供服務）：消費者是 `agent-factory.ts`，跑在 `loadPlugins` 之後，
+#   **註冊表就在手上**。所以 `apply` 把驗過的值提供成一個
+#   服務，消費點去讀服務，跟 `@nexus/core/*` 那幾列的 middleware 設定同形。
 #
 # **`name` 是 `#settings/…` 而不是一個套件名**，那是一條登記過的偏離，所有 `#settings/…` 列共用：`harness/apps/harness` **解不到自己**（條目走 `import(entry.name)`，`@nexus/harness`
 # 沒有連進自己的 `node_modules`，實測是 `Cannot find package`）。退到 Node 的 `imports` 欄位，映射
 # 寫在 `harness/apps/harness/package.json` 裡看得見。逐條理由在 `src/settings/thread-title.ts` 的檔頭。
 #
-# **哪幾列關不掉，以 `plugin-config.ts` 的 `PROTECTED_ENTRY_NAMES` 為準**（`thread-title-llm`、`thread-search` 不在上面），這裡不寫顆數；理由分兩種。
+# **哪幾列關不掉，以 `src/plugin-row-rules.ts` 那張表上有 `protectedReason` 的列為準**；理由分兩種。
 # 起動期那幾列是
 # 「關掉沒有意義」：它們不裝任何東西，關掉不會讓標題不再被裁切、cookie 不再過期、交付檔不再有
 # 上限——`startupSetting` 把關掉的那一列當成沒有那一列，於是回到 schema 的預設值。
@@ -774,7 +773,8 @@
 # `insert` 一列別的提供者（例如另一份 `#settings/scripted-model`，腳本當 config）、再把這一列的 `provider` 指到它的 `id`。
 #
 # **帶了 `--live` 時這一列不看**：`--live` 是進 live 的唯一閘門，因為 `.env` 與代理在載入清單之前就依它處理好了。
-# 這一列同 `live-model`，是起動期讀的、只講設定的列，`apply` 是空的；偏離與理由登記在 `src/model-provider.ts` 的檔頭。
+# 這一列同 `live-model`，是只講設定的列，`apply` 是空的；偏離與理由登記在 `src/model-provider.ts` 的檔頭。
+# **沒帶 `--live` 時每條 thread 組裝才讀**：改了之後新開的 thread 用新值。
 - id: agent-default-model
   name: '#settings/default-model'
   config:
@@ -806,7 +806,7 @@
       - content: 工具回來了，這條線是通的。
       - content: 假模型只會照腳本說話——要真的對話請用 --live。
 
-# agent 迴圈的 super-step 上限（#457／#529）。這一列的形狀抄的是上面 core 那三列。
+# agent 迴圈的 super-step 上限（#457／#529）。
 #
 # **100 不是模型輪數**：裸組裝的換算是 `模型輪數 = floor((limit − 1) / 每輪格數)`，每輪幾格取決於這一次
 # 掛了哪些 middleware（預設組裝三格＝33 輪）；每次 invoke 多走一次的 `beforeAgent` 節點各從分子再扣一格。
@@ -857,7 +857,7 @@
 # 每步平行工具呼叫上限（#711 第 1 步）：模型同一步吐出多顆工具呼叫時，同時在跑的最多幾顆。
 # **最小是 1，`1` 就是串行**，但不是靠 LangGraph 的 `maxConcurrency: 1`——它跑完第一顆就靜靜收掉那一步，其餘工具呼叫
 # 沒跑、也不報錯（基座的缺陷）。上限 1 時 `maxConcurrency` 仍帶 2，串行由獨佔屏障做（理由與絆索在 `src/settings/agent-loop.ts` 檔頭）。
-# 組裝期讀一次、帶進 LangGraph 的 `maxConcurrency`，一次性與背景子代理吃同一個值；改值要重啟。
+# 每條 thread 組裝時讀一次、帶進 LangGraph 的 `maxConcurrency`，一次性與背景子代理吃同一個值；改了之後新開的 thread 用新值，開著的不動。
 # 這個值只管「可以重疊的那一類」最多幾顆；哪些工具可以重疊由工具自己宣告（`metadata.concurrencySafe`，#711 第 2 步）。
 # **這一列關不掉**，理由同 `recursion-limit`：關掉會落回內建的 10，讀起來卻像解除了上限。
 - id: agent-loop

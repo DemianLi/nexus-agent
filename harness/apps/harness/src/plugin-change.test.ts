@@ -465,6 +465,7 @@ describe('誰、寫到哪（加 4、加 5）', () => {
       expect(result.outcome).toBe('recorded');
       expect(result.warnings.join('\n')).toContain('--workspace');
       expect(result.warnings.join('\n')).toContain('建不起來');
+      expect(result.warnings.join('\n')).not.toMatch(/\.ts:\d/u);
     },
   );
 });

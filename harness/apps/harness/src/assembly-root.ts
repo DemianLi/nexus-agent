@@ -1193,7 +1193,6 @@ export async function createCliAgent(
   // 唯讀共用區：入口給了就掛。有私有可寫根時共用區是 `--workspace`；落盤關掉的新 thread 可寫根是記憶體（`workspaceRoot` 是 `undefined`），
   // 共用區照樣掛（#1775，(f)）。舊 thread 與 CLI 不給。
   const sharedWorkspaceRoot = invocation.sharedWorkspaceRoot;
-  // `defaultPreset` 與 `--sandbox` 矛盾、起始值對不上任何一組這兩種逐條 thread 的錯在 `start` 拋（下面「權限組合的起始值」那一段），包成 `AssemblyDropError`。
   if (workspaceRoot !== undefined) {
     for (const rule of ROW_RULES) {
       if (

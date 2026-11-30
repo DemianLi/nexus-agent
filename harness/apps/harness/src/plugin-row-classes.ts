@@ -21,19 +21,19 @@
  *
  * 分類文件曾把 goal、sandbox-policy、workspace-changes 歸這一類（R2／R3）。逐顆對宿主核過，今天都不成立：
  *
- * - **goal**：`assembly-root.ts:1000` 每次組裝各從 services 拿一份 `goals`；`:1083-1095` 沒掛就是 `undefined`，排程器
+ * - **goal**：`assembly-root.ts` 的 `createCliAgent` 每次組裝各從 services 拿一份 `goals`（`GOALS_SERVICE`），沒掛就是 `undefined`，排程器
  *   全用 `goals?.` 接；`serve-run.ts` 的 `runServe` 裡的 `goalDriver` 是那一條 thread 自己那次組裝的。
- * - **workspace-changes**：`assembly-root.ts:997` 每次組裝各取一份；`serve-run.ts` 的 `runServe` 在 thread 組裝區塊裡取兩次，沒掛就
- *   缺席；`wire-handler.ts:4707`、`:4726` 讀的是 `ready.get(threadId)?.workspaceChanges`，一條 thread 一份。它是
- *   `cordis.serve.yml:15` 的一列，不是組裝點自己建的。
- * - **sandbox-policy**：控制器每條 thread 組裝時各建一個（`assembly-root.ts:820`）。**關掉它的後果不是「照舊」而是
- *   「建不起來」**：有 `--workspace` 又沒掛這一列，那條 thread 的組裝直接拋（`:803-809`），重讀之後每條新 thread 都是。
+ * - **workspace-changes**：`assembly-root.ts` 的 `createCliAgent` 每次組裝各取一份（`WORKSPACE_CHANGES_SERVICE`）；`serve-run.ts` 的 `runServe` 在 thread 組裝區塊裡取兩次，沒掛就
+ *   缺席；`wire-handler.ts` 讀它的兩處（變更摘要、`workspaceChanges` 服務）讀的是 `ready.get(threadId)?.workspaceChanges`，一條 thread 一份。它是
+ *   `cordis.serve.yml` 的一列，不是組裝點自己建的。
+ * - **sandbox-policy**：控制器每條 thread 組裝時各建一個（`assembly-root.ts` 的 `createCliAgent` 裡 `new SandboxModeController`）。**關掉它的後果不是「照舊」而是
+ *   「建不起來」**：有 `--workspace` 又沒掛這一列，那條 thread 的組裝直接拋（`plugin-row-rules.ts` 上 `workspaceRequired` 那一句），重讀之後每條新 thread 都是。
  *   這跟 #1405 Q1「必掛的列掉了，只讓這一條 thread 建不起來，大聲報出來」同一路，不另做處理。
  * - **permission-presets**（不在 PM 的 R2／R3 名單上，順手補記）：同一種後果，有 `--workspace` 又沒掛這一列，組裝一樣拋
  *   （`assembly-root.ts` 的必掛檢查）；它是 `/permission` 的唯一入口。
  *
  * `commands` 不是清單上的一列（`cordis.yml`／`cordis.serve.yml` 只有 `commands-invariant`），執行器是宿主自己建的
- * （`cli.ts:789`、`wire-handler.ts:2435`），沒有可以切的列。
+ * （`cli.ts` 與 `wire-handler.ts` 各用 `createCommandExecutor` 建），沒有可以切的列。
  *
  * 類別、判定與守衛測試照樣在：之後有哪一列真的是「掛不掛要重啟」，改一格就行。
  *
@@ -77,8 +77,7 @@ export type RowClass = RowReloadClass;
 /**
  * 起動期讀一次的那幾顆（`startupSetting`／`startupEntryMounted` 的呼叫者在 `serve-run.ts` 起動那一段）。
  *
- * **`startup-read` 這一類只從這份名單來**，分類表不再抄一次：兩邊各寫一次就是兩份真相。`default-model` 不在這裡：
- * 非 `--live` 時它在每條 thread 組裝時讀（`assembly-root.ts:527`），`--live` 時不經過它（`:750`）。
+ * **`startup-read` 這一類只從這份名單來**，分類表不再抄一次：兩邊各寫一次就是兩份真相。
  */
 export const STARTUP_READ_PLUGINS: readonly NexusPlugin<unknown>[] = [
   browserSessionPlugin,
