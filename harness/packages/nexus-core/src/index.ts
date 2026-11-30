@@ -1262,4 +1262,9 @@ export {
   recallHistory,
   tallySummaryEntries,
 } from './history-recall.js';
-export type { RecalledHistory, SummaryEntryTally, RecallResult, RecallSegment } from './history-recall.js';
+export type {
+  RecalledHistory,
+  SummaryEntryTally,
+  RecallResult,
+  RecallSegment,
+} from './history-recall.js';

@@ -196,8 +196,7 @@ export function parseEntryDraft(
         return undefined;
       if (anchor[1] !== '') anchors = anchor[1]!;
     } else if (replaced !== null) {
-      if (supersededSeen || replaced[1]!.length > SUMMARY_ENTRY_LIMITS.supersedes)
-        return undefined;
+      if (supersededSeen || replaced[1]!.length > SUMMARY_ENTRY_LIMITS.supersedes) return undefined;
       supersededSeen = true;
       const target = /^#(\d+)\s*(.*)$/.exec(replaced[1]!);
       const index = target === null ? 0 : Number(target[1]);
