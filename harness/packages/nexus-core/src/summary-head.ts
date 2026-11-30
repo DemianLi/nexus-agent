@@ -196,11 +196,13 @@ export function parseEntryDraft(
         return undefined;
       if (anchor[1] !== '') anchors = anchor[1]!;
     } else if (replaced !== null) {
-      if (supersededSeen || replaced[1]!.length > SUMMARY_ENTRY_LIMITS.supersedes) return undefined;
+      if (supersededSeen) return undefined;
       supersededSeen = true;
       const target = /^#(\d+)\s*(.*)$/.exec(replaced[1]!);
+      const body = target === null ? replaced[1]! : target[2]!;
+      if (body.length > SUMMARY_ENTRY_LIMITS.supersedes) return undefined;
       const index = target === null ? 0 : Number(target[1]);
-      if (index >= 1 && index <= earlierEntries) supersedes = { index, note: target![2]! };
+      if (index >= 1 && index <= earlierEntries) supersedes = { index, note: body };
     } else if (row.startsWith('- ')) {
       const line = row.slice(2).trim();
       if (

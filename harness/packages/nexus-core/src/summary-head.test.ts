@@ -163,13 +163,31 @@ describe('parseEntryDraft', () => {
     ).toBeUndefined();
   });
 
-  it('取代的說明超過上限不成立', () => {
-    expect(
-      parseEntryDraft(
-        `標題\nSupersedes: #1 ${'字'.repeat(SUMMARY_ENTRY_LIMITS.supersedes + 1)}`,
-        1,
-      ),
-    ).toBeUndefined();
+  describe('取代的說明上限只比 #N 之後的本文', () => {
+    const limit = SUMMARY_ENTRY_LIMITS.supersedes;
+    const note = (n: number): string => '字'.repeat(n);
+
+    it('帶 #N、本文剛好上限：成立，指向那一筆', () => {
+      expect(parseEntryDraft(`標題\nSupersedes: #3 ${note(limit)}`, 3)?.supersedes).toEqual({
+        index: 3,
+        note: note(limit),
+      });
+    });
+
+    it('帶 #N、本文超過上限一字：不成立', () => {
+      expect(parseEntryDraft(`標題\nSupersedes: #3 ${note(limit + 1)}`, 3)).toBeUndefined();
+    });
+
+    it('沒有 #N、整段剛好上限：成立，不指向任何一筆', () => {
+      expect(parseEntryDraft(`標題\nSupersedes: ${note(limit)}`, 3)).toEqual({
+        title: '標題',
+        lines: [],
+      });
+    });
+
+    it('沒有 #N、整段超過上限一字：不成立', () => {
+      expect(parseEntryDraft(`標題\nSupersedes: ${note(limit + 1)}`, 3)).toBeUndefined();
+    });
   });
 
   it('帶會破壞頭一則切分的標籤不成立', () => {
