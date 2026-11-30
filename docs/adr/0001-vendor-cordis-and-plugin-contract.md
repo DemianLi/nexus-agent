@@ -2,7 +2,7 @@
 
 2026-10-11 的決議（類別：項目）。核心底座不重寫，把上游 `cordiverse/cordis` 的 main vendor 進 monorepo（`harness/vendor/`），只補需要的本地修改並逐條登記；agent loop 是容器底下的一顆插件；所有插件照 `docs/plugin-contract.md` 的規範寫、被驗、被換。遷移採絞殺式：Cordis 當根，現有 `PluginRegistry` 與組裝流程包成相容層插件，舊插件原樣跑在裡面，再逐顆遷出。
 
-**過渡狀態：vendor Cordis 這個底座，以及 [#1948](https://github.com/DemianLi/nexus-agent/issues/1948) 的 Q21「對話行程裡的插件樹照舊是 TS Cordis、插件寫法不變」，都只是過渡，終點是出貨物裡不留 Cordis**。地圖 [#3024](https://github.com/DemianLi/nexus-agent/issues/3024)（2026-11-19 定）要拿掉它：[#3026](https://github.com/DemianLi/nexus-agent/issues/3026) 設計不靠 Cordis 的插件契約（推翻 Q21），[#3030](https://github.com/DemianLi/nexus-agent/issues/3030) 刪掉 vendor 的 Cordis。下面「插件規範」「後台插拔」「偏離理由」這幾條與底座是誰無關，仍有效；「vendor 上游 main」「絞殺式遷移」「容器擁有執行」是過渡期的做法，等 #3024 完成就被取代。
+**過渡狀態：vendor Cordis 這個底座，以及 [#1948](https://github.com/DemianLi/nexus-agent/issues/1948) 的 Q21「對話行程裡的插件樹照舊是 TS Cordis、插件寫法不變」，都只是過渡，終點是出貨物裡不留 Cordis**。決定與理由記在 [ADR 0008](0008-conversation-container-in-rust.md)。地圖 [#3024](https://github.com/DemianLi/nexus-agent/issues/3024)（2026-11-19 定）要拿掉它：[#3026](https://github.com/DemianLi/nexus-agent/issues/3026) 設計不靠 Cordis 的插件契約（推翻 Q21），[#3030](https://github.com/DemianLi/nexus-agent/issues/3030) 刪掉 vendor 的 Cordis。下面「插件規範」「後台插拔」「偏離理由」這幾條與底座是誰無關，仍有效；「vendor 上游 main」「絞殺式遷移」「容器擁有執行」是過渡期的做法，等 #3024 完成就被取代。
 
 決議的要點，現行文件各自記著現況：
 

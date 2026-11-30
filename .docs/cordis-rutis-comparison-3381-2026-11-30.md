@@ -82,17 +82,17 @@
 | C20 | 沒有／斷線重連與執行期重啟策略 | 連線斷了就退避重連，認證失敗慢慢重試、版本不合停止；執行期程序掛了照策略重起，太常死就放棄。 | references/cordis：沒有；references/rutis/crates/rutis-host/src/connect/dial.rs:1-30、references/rutis/crates/rutis-host/src/restart.rs:1-33、references/rutis/crates/rutis-host/src/config.rs:243-251、references/rutis/crates/rutis-host/src/host.rs:340-410、references/rutis/crates/rutis-bridge/src/events/framework.rs:37-56 | Cordis 沒有。rutis 重啟策略預設不重起，可選失敗才重起或結束；每次重連後發 rutis/runtime 通知。退避的數字與預算見 A16 | 有骨架：葉不自己重連，斷了之後組合程序照活，等監督程序再給 leaf{pid}（harness/native/sandbox-spawner/host/src/pair_protocol.rs:7、harness/native/sandbox-spawner/host/src/composition/mod.rs:25）；監督程序會補葉，每條 thread 連續失敗有重起退避（harness/native/sandbox-spawner/src/supervisor/composition.rs:1-2、harness/native/sandbox-spawner/src/supervisor/mod.rs:18）。 | 採納：維持「葉不重連、由監督程序重起」，重起退避與上限照 rutis 的視窗計數，葉上下線發框架通知 → #3026 第 9 題 | 每對話一程序：適用，重起只影響這個對話；葉為 TS：適用，TS 葉崩潰是常態要預期；葉會重啟：適用，就是這一列本身；內網多人共用：適用，一直崩的葉要有上限，不能把共用主機拖垮；所有權：適用，只有監督程序能給新 pid。 | 改寫（B：不設獨立重啟策略，葉死由 A10 reconciler 補回；確定性錯誤不重起直接隔離，暫時性照 A16 共用預算退避、用完隔離該信任域葉；新葉新世代號與一次性憑證；回合標中斷並歸因；全進 B19、唯讀訂閱取代框架通知；進 #3026 第 9 題） |
 | C21 | 沒有／跨程序服務與監聽者撤除 | 某個程序斷了，它提供的服務、登記的監聽者與列都要從宿主撤掉，呼叫中的請求以錯誤結束。 | references/cordis：沒有；references/rutis/crates/rutis-bridge/src/runtime/projection.rs:1-8、references/rutis/crates/rutis-bridge/src/runtime/projection.rs:300-367、references/rutis/crates/rutis-bridge/src/events/hub.rs:295-320、references/rutis/crates/rutis-bridge/src/runtime/process.rs:1232-1290、references/rutis/docs/design-philosophy.en.md:102 | Cordis 沒有（單程序，fiber 卸載即撤）。rutis 把它列為一等問題：Node 程序離開就撤它投影的每個槽，事件樞紐撤該工作階段的監聽者與列。 | 部分：服務提供者離開 ACTIVE 時呼叫以錯結束（harness/native/sandbox-spawner/host/src/kernel/remote.rs:13-14）；葉斷線後登記的名稱由擁有的一方自己清（harness/native/sandbox-spawner/host/src/pair.rs:20）；跨程序監聽者還沒有。 | 採納：葉斷線時一次撤掉它的服務、監聽者與登記名稱，呼叫中的請求回錯 → #3026 第 3 題 | 每對話一程序：適用，撤除在宿主一處做；葉為 TS：適用，服務實作在葉，葉沒了宿主不能留著殘影；葉會重啟：適用，重起的葉要從乾淨狀態重新登記；內網多人共用：不直接相關；所有權：適用，撤的範圍就是這個葉擁有的東西。 | 改寫（B：撤除為一次原子圖操作，撤該世代葉擁有的所有節點與邊，在補新葉前完成；進行中呼叫回帶世代號的 Unavailable、回合標中斷、只有反向邊消費者重綁；寫進 B19，A15 不變量「沒有東西指向舊世代」鎖住；pair.rs:20 分散清理改成這一個操作；進 #3026 第 3 題） |
 
-## 落點索引（決定欄標採納或改寫的列，依題）
+## 落點索引（照「demian 拍板」欄，依題；設計裡逐列的落點見 `docs/design/plugin-contract-and-kernel.md` 第 17 節）
 
 - #3026 1：C14、C15
-- #3026 10：B3、B10、C6、C19
-- #3026 3：A2、A4、A8、A9、A14、A16、B1、B2、B9、B11、B14、B17、C1、C2、C4、C10、C17、C18、C21
+- #3026 3：A2、A4、A8、A9、A10、A14、A16、B1、B2、B5、B9、B11、B14、B17、C1、C2、C4、C7、C10、C16、C17、C18、C21
 - #3026 4：A5、A7、A11
-- #3026 6：A1、A15、B19、C3、C7
-- #3026 8：B7、B15、C9、C12
-- #3026 9：A3、A6、A13、B13、C20
-- #3382 2：B12、C5
-- #3382 4：B8、B18、C13
+- #3026 5：B5（改寫量）
+- #3026 6：A1、A15、B19、C3
+- #3026 8：B7、B15、B16、C9、C12
+- #3026 9：A3、A6、A12、A13、B13、C20
+- #3026 10：B3、B4、B6、B10、C6、C8、C9、C11、C19
+- #3382：B8、B12、B18、C5、C13
 
 ## A 組補記
 ### 文件過時

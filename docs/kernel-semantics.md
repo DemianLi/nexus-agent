@@ -1,0 +1,104 @@
+# nexus 內核的語意
+
+描述已合併的插件樹內核（`harness/native/sandbox-spawner/host/src/kernel/`，#2569）今天的行為，以及設計（[`design/plugin-contract-and-kernel.md`](design/plugin-contract-and-kernel.md)，#3026）要它長成的樣子。對照的 develop 是 `1f89fed19`；Cordis 是 `references/cordis` 的 `01b39624`（`v4.0.0-rc.12`），rutis 是 `references/rutis` 的 `921892d9`。兩份參考都只用來對齊語意與演算法，這份文件用自己的話寫，沒有引用它們的程式碼；列號指 [#3381 對照表](../.docs/cordis-rutis-comparison-3381-2026-11-30.md) 的列。
+
+「已合併」指 `develop` 上現在的行為；「設計」指 #3026 拍板後要做的、今天還沒有的行為，每一段開頭標明。Cordis 語意對齊的 5 處已登記在 [`docs/ownership/provenance.json`](ownership/provenance.json)（#3393），第 11 節的表下面列出對得上的條目；清單那一側不改。
+
+## 1. 內核怎麼推進（已合併）
+
+內核單執行緒、不用 async runtime。所有狀態轉換都發生在 `Kernel::run` 裡：`mount`、`dispose`、`update` 與插件經 `Cx` 做的登記，都只把 fiber 排進待做，不當場轉換。唯一的例外是 `emit`，它當場同步呼叫 listener，但 listener 也不能觸發狀態轉換。所以插件的回呼裡不會重入狀態機。宿主的事件迴圈每次醒來呼叫一次 `run`，睡多久看 `next_deadline`，醒來後用 `drain_events` 取走內核的事件寫 log 與稽核。（對照 Cordis 的 inertia 與每個 fiber 一個 driver：表 A10。nexus 設計要整棵樹一台收斂迴圈，今天的單執行緒推進已經是那個形狀。）
+
+## 2. fiber 的六個狀態（已合併；列 A1）
+
+| 狀態 | 意義 |
+| --- | --- |
+| Pending | 還沒 apply，或依賴不在 |
+| Loading | apply 回了「還沒好」，在等 |
+| Active | 已 apply |
+| Failed | apply 失敗、逾時，或自己回「停用」；之後只有 `update` 救得回來 |
+| Unloading | 在收尾 |
+| Disposed | 收完了；它的編號之後查不到，也不會被別的 fiber 重用 |
+
+- 每次轉換送一筆狀態事件。
+- 依賴的服務都在、提供者都 Active、版本符合宣告的範圍，fiber 才會 apply；缺一個就停在 Pending。
+- apply 失敗或逾時：這個 fiber 已經登記的 effect 全部收掉（回滾），停在 Failed，送一筆 `ApplyFailed`；自我停用同樣回滾並停在 Failed，送 `SelfDisabled`。例外：apply 期間來了 `update`，事件照送，但不停在 Failed，卸載後用新設定重來。
+- 從沒啟用過的與 Failed 的 fiber 被收掉時，照樣經過 Unloading，收掉它們在啟用之前登記的 effect，再到 Disposed。
+- **設計（A1）**：保留這六態與 epoch，另加每個 fiber 的「裝載次數」，供診斷與重試預算用。TS 這一側的六態值表由 codegen 產生，取代 `harness/packages/nexus-sdk/src/conformance.ts:36-46` 那份抄來的 `FIBER_STATE`。
+
+## 3. epoch 與依賴換手（已合併；列 B2）
+
+`epoch` 是「設定的修訂號加依賴實體的 uid 清單」。設定改了（修訂號加一）或任何一個依賴換手（uid 變了），epoch 就不同；已 Active 的 fiber 先卸載再用新 epoch 重新 apply。
+
+**設計（B2）**：epoch 改成只由消費者「實際綁定的」uid 組成。只有綁定的實體消失才變、才重載；同名的新實體出現時，已綁定的消費者不重載；epoch 相同的合併；閘門只看存在、Active、版本範圍。
+
+## 4. 服務與 uid（已合併；列 B1）
+
+- 服務以名稱登記、以型別取用；同名同時只能有一個提供者。取用時同時核名稱與型別，名稱對、型別不對回 `TypeMismatch`。
+- 每次 provide 產生一個新的 `uid`；依賴它的 fiber 用 uid 判斷提供者是否換手。
+- 服務記錄目前 committed 了它的 fiber（`dependents`）；只要不是空的，提供者就不能收掉自己的 effect。
+- 讀 `inject` 沒宣告的服務回 `Undeclared`；宣告了但這個 fiber 現在沒有 committed 的實體回 `Inactive`。
+
+**通知的時機**：provide 與 fiber 進出 Active 都只把相關 fiber 排進待做（`kernel/fiber.rs:141-147`、`kernel/mod.rs:935-937`），由同一次 `run` 的 settle 接著推進（`kernel/fiber.rs:257-266`、`kernel/mod.rs:505-511`）；沒有「提供者一換，消費者當場在 provide 的呼叫裡被呼叫」的路。插件的回呼不會重入狀態機（`kernel/mod.rs:5-7`），所以回呼裡看不到半個狀態。
+
+**設計（B1、B10、B14）**：服務鍵改成「介面 id＋版本＋schema 雜湊」；「名字指向最新實體、已綁定的消費者用自己的 uid、舊實體 drain 到沒有消費者才收」；只有同一列的新一代能頂替，不同列同名在提供當下報衝突；服務是方法集合，沒有共用可變值。
+
+## 5. 卸載順序（已合併；列 A3、A4）
+
+- 先等依賴自己服務的 fiber 都卸載完（這段期間自己的 listener 與計時器照常被呼叫），再收自己的 effect。依賴者是自己的祖先、而且已經開始收 effect 的，不等（它在等這個 fiber 收完，否則互等）。
+- effect 照登記的反序開始收：同步的當場收完，回「還沒好」的交錯推進。
+- 子 fiber 是父 fiber 的 effect，輪到時只被要求收掉，實際卸載在之後的步驟；父等全部子 fiber 收完才結束卸載。
+- 一個 effect 收尾回錯，只寫一筆事件，不擋其他 effect。
+
+## 6. update（已合併；列 C7）
+
+`update` 對一個 fiber 套設定的補丁：修訂號加一，epoch 因此不同，Active 的 fiber 先卸載再用新設定重來；Failed 的 fiber 被它救回。`update` 本身也只是排進待做，在 `run` 裡生效。否決（`on_update_veto`）、執行期 diff（`apply_diff`）、`isolate` 三個入口今天回 `NotImplemented`（`kernel/mod.rs:406-408`、`:1057-1059`、`:1062-1064`），不靜默略過。
+
+**設計（A14、C7、C12）**：`update`、`restart`、`dispose`、`shutdown` 全收成一個入口「提交期望樹 → 接受或拒絕」；update 先過設定檢查與驗證函式，候選與舊版並存、健康才切換，切換前任何一步失敗，舊的都不動。
+
+## 7. 事件（已合併；列 A8、C1）
+
+- 事件有型別：listener 收到的是 `&E`；名稱一樣、型別不同的不會互相收到。
+- 派發時先取一份 listener 的固定快照；派發途中新登記或收掉的不影響這一次。
+- 每個 listener 各自接錯：一個回錯，內核記一筆 `ListenerFailed`，其他 listener 照跑，呼叫 `emit` 的一方不會收到這個錯。
+- listener 派發途中又觸發自己（重入）時，那一次不呼叫它，記成 `ListenerFailed`。
+- `internal/` 開頭的名稱只給內核用：插件不能登記、也不能送。內核自己的事件走 `drain_events`，不經事件匯流排。
+- **設計（C1–C4）**：事件型別在 manifest，帶 schema 雜湊與固定派發模式（先做 emit、serial、waterfall）；訂閱寫在 manifest，是綁定圖上的邊；動態訂閱只能訂已宣告的事件。**順序語意**：同一事件的 listener 依期望樹決定的順序；serial 逐個等前一個結束；waterfall 把前一個的結果交給下一個；插件重起不換位置。
+
+## 8. 時限與計時器（已合併；列 A5、A6、A11）
+
+時限只對「回還沒好」的工作有效：一次同步呼叫本身不會被打斷，插件不能在 apply、poll、listener 裡阻塞。到了時限先呼叫 `cancel`，算成逾時。計時器掛在 fiber 上，是那個 fiber 的 effect；fiber 進 Unloading 之後、開始收 effect 之前計時器照樣會響，輪到收時跟著取消。
+
+**設計（A5、A7、A11）**：葉子每次 apply 給專屬 `AbortSignal`；逾時不理會就殺葉子；每筆 effect 一個時限加整棵樹一個時限，逾時輸出卡住的樹。
+
+## 9. 錯誤與 panic（已合併；列 A12）
+
+插件的 apply、poll、listener、計時器、收尾一律回結果，內核接住後轉成事件，不往外丟。release 建置是 `panic = "abort"`：插件 panic 等於宿主死掉，交給監督行程重起。**設計（A12）**：維持 abort，不做 `catch_unwind`；重起後由期望樹與對話紀錄重建，進行中那一輪標成中斷，記下引起崩潰的 fiber 或插件。
+
+## 10. 設計裡新增的語意（尚未實作）
+
+- **綁定圖與只增事件紀錄**（B13、B19）：綁定、解除、狀態、被拒、隔離、封住都記進一條只增不改的紀錄；診斷、稽核、重放、使用者看的框架圖都從它推出。
+- **訂閱是綁定圖上的邊**（C3）：載入時接上、卸載時撤除；順序由期望樹決定；範圍篩選由內核在送出前評估。
+- **世代與過時回報**（A10、C21）：葉子的回報帶世代號與序號，對不上當前期望就丟棄；葉子重起時撤除舊世代是一次原子的圖操作，之後沒有東西指向舊世代。
+
+## 11. 對照與偏離表
+
+欄位只放出處與一句話，不貼原始碼；細節在 #3381 對應列。
+
+| nexus（已合併或設計） | Cordis | rutis | 偏離與理由 | 列 |
+| --- | --- | --- | --- | --- |
+| 六個狀態，加裝載次數 | 同樣六態（`packages/core/src/fiber.ts:90-97`），沒有對外可見的裝載次數 | 六態，每次裝載 generation 加一 | 保留六態與 epoch，採 rutis 的裝載次數；理由是診斷與重試預算要能分「第幾次」 | A1 |
+| epoch 由綁定的 uid 組成，只有綁定實體消失才重載 | epoch ＝修訂號加依賴 uid，換手即重載（`fiber.ts:395-424`） | 比對上次依賴的集合，相同就合併、不重載 | 偏離 Cordis：新實體出現不重載；採 rutis 的等值合併 | B2、B13 |
+| 每次 provide 一個 uid；提供者等依賴者卸載完才收 | 同（`reflect.ts:202-238`、`fiber.ts:457-491`） | 提供者收掉時綁定先標成移除中，等消費者離開 | 保留；設計加版本化綁定與 drain | B1 |
+| `inject` 宣告改在 manifest，鍵是介面 id＋版本 | 插件帶 inject、provide 欄位，依賴是執行期字串 | 單一 trait，依賴在編譯期由型別推出 | 偏離：用 manifest codegen 讓兩種語言共用一份來源，取 rutis 的編譯期檢查，不取它的 trait | B9、B10 |
+| 單一入口提交期望樹 | restart、update（可否決）、dispose | restart、update、set_config、shutdown | 偏離：收成一個入口，候選與舊版並存、健康才切換；不給 set_config | A14 |
+| 子 fiber 是父的 effect | 同（`fiber.ts:176-205`） | 帶 `Mount` 來源標記 | 採 rutis 的來源標記 | A4 |
+| 計時器是 effect | 獨立 timer 套件 | 沒有 | 保留，葉子補同語意 | A6 |
+| 逐個 listener 隔離，失敗記 `ListenerFailed` | emit 不接錯：一個丟錯傳回發的一方、後面的不跑 | 失敗送 error sink，不回給 emit | 採 rutis；這也是今天內核已有的行為 | A8 |
+| 事件派發模式先做 emit、serial、waterfall | 五種 | 可序列化的五模式 | 偏離：不留跨行程同步 | C1、C2 |
+| 訂閱寫在 manifest，是綁定圖的邊 | 監聽者是 effect | 以內部 effect 登記，附描述 | 偏離：訂閱在 manifest 是為了讓內核能在載入時接線、前綴篩選由內核強制 | C3 |
+| 只增的綁定圖事件紀錄 | 只靠 logger 與事件 | 結構化診斷，依賴狀態分類，等太久發事件 | 採 rutis 並加「只增、即儲存」 | B19、C14 |
+| 熱換：不就地換，換版後新對話用新版 | 三段式 HMR | dylib 從不卸載，dev 輪詢重載 | 偏離：兩邊都是就地換；nexus 要跑完才過期 | A9 |
+| 崩潰：abort 加監督行程重起，重建 | JS 例外變成 Failed | 接住 panic，fiber 進 Failed | 偏離 rutis：不做 `catch_unwind` | A12 |
+| 驗證：確定性模擬為主，TLA+ 只留一小段 | 單執行緒、無形式驗證 | 多執行緒，shuttle 與 TLA+ | 偏離：nexus 內核單執行緒，模擬就夠 | A15 |
+
+**跟出處清單對得上的條目**（`docs/ownership/provenance.json` 的 `semantic-correspondence`，以 nexus 側的檔與行區分）：`kernel/mod.rs:73-80`（六態，A1）；`kernel/fiber.rs:3-4` 與 `kernel/mod.rs:15`（epoch，B2）；`kernel/service.rs:38-46` 與 `kernel/mod.rs:475`（uid，B1）；`kernel/service.rs:12-33`（`inject`，B9）；`kernel/service.rs:43-46` 與 `kernel/mod.rs:20-21`（依賴者與卸載順序，B1）。
