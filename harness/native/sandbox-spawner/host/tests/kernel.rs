@@ -1670,3 +1670,49 @@ mod remote {
         assert_ne!(again, uid, "重新 provide 是新的實體");
     }
 }
+
+#[test]
+fn replaying_the_graph_log_matches_the_graph_after_every_run_while_an_ancestor_goes_away() {
+    for action in ["dispose", "commit", "dispose-root"] {
+        let (mut k, t0) = kernel();
+        k.load(
+            k.root(),
+            &[row(
+                &CONSUMER,
+                r#"{"tag":"c","read":true,"dispose_pending":true}"#,
+            )],
+        )
+        .unwrap();
+        let c = find(&k, "consumer");
+        k.mount(c, &PROVIDER, cfg(r#"{"tag":"p","provide":1}"#))
+            .unwrap();
+        settle(&mut k, t0);
+        let same = |k: &Kernel, at: &str| {
+            assert_eq!(
+                nexus_host::kernel::graph::replay(k.graph_log()),
+                k.graph(),
+                "{action}：{at}"
+            );
+        };
+        same(&k, "穩定時");
+        match action {
+            "dispose" => k.dispose(c).unwrap(),
+            "commit" => {
+                k.commit(&Tree::new(vec![row(
+                    &CONSUMER,
+                    r#"{"tag":"c2","read":true}"#,
+                )]))
+                .unwrap();
+            }
+            _ => k.dispose(k.root()).unwrap(),
+        }
+        same(&k, "要求收掉之後");
+        for i in 0..50u64 {
+            k.run(t0 + Duration::from_secs(i));
+            same(&k, &format!("第 {i} 次 run"));
+            if k.is_settled() {
+                break;
+            }
+        }
+    }
+}

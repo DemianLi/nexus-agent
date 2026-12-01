@@ -11,7 +11,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Instant;
 
-use super::{Cx, FiberId, Kernel, KernelError, KernelEvent, PluginError};
+use super::{Cx, FiberId, GraphChange, Kernel, KernelError, KernelEvent, PluginError};
 
 /// 插件之間的事件。`NAME` 不能以 `internal/` 開頭。
 pub trait Event: Any {
@@ -52,6 +52,11 @@ impl Kernel {
                 None => Ok(()),
             }
         };
+        self.graph_log.append(GraphChange::Subscribed {
+            owner,
+            id,
+            event: E::NAME,
+        });
         self.listeners.push(Listener {
             id,
             name: E::NAME,
@@ -63,7 +68,11 @@ impl Kernel {
     }
 
     pub(crate) fn remove_listener(&mut self, id: u64) {
+        let before = self.listeners.len();
         self.listeners.retain(|l| l.id != id);
+        if self.listeners.len() != before {
+            self.graph_log.append(GraphChange::Unsubscribed { id });
+        }
     }
 
     pub(crate) fn dispatch<E: Event>(&mut self, event: &E) {
