@@ -18,10 +18,10 @@
  * 6. 起一次 `lib/serve.js --port 0`：印出網址、啟動日誌講的 grep 用的 ripgrep 在**安裝樹裡**（不是宿主 `PATH` 上的）、
  *    首頁 200 且是網頁 index、Linux 上第二台 serve 被 home 鎖拒絕、安裝樹裡沒有 pnpm／tsx 行程、`SIGTERM` 後 exit 0；
  * 7. **給了 `--supervisor` 才跑**（[#2657](https://github.com/DemianLi/nexus-agent/issues/2657)）：同一個 `lib/serve.js` 以 `per-thread` 起，
- *    監督行程用 `--supervisor` 指的那一支（旁邊要有 `nexus-host` 與 `nexus-composition`，產物不帶這幾支）。process-model 那一列開 `composition`
- *    （#3419）：旁邊沒有 `nexus-composition` 就報；跟步驟 6 同一套檢查（第二台 serve 被 home 鎖拒絕那一條不查），另外要等到監督行程底下有
- *    安裝樹裡的 `lib/front-process.js` 與 `lib/conversation-process.js` 各自跑著（監督行程預熱的那一條，不必開 thread），
- *    以及 `nexus-composition` 跑著。
+ *    監督行程用 `--supervisor` 指的那一支（旁邊要有 `nexus-host` 與 `nexus-composition`，產物不帶這幾支）。**開、關各跑一輪，home 各自一份**：
+ *    開著那輪 process-model 那一列開 `composition`，旁邊沒有 `nexus-composition` 就報，且要它跑著；
+ *    關著那輪（出貨的樣子）不要求旁邊有它，並檢查它沒在跑。兩輪其餘檢查相同：跟步驟 6 同一套（第二台 serve 被 home 鎖拒絕那一條不查），
+ *    另外要等到監督行程底下有安裝樹裡的 `lib/front-process.js` 與 `lib/conversation-process.js` 各自跑著（監督行程預熱的那一條，不必開 thread）。
  *    發版的 workflow 不給這個旗標，只有 CI 的 packed-install 給。
  *
  * 子行程環境清掉 `NODE_OPTIONS`、`NODE_PATH`、`TSX_TSCONFIG_PATH`，`NEXUS_AGENT_HOME`／`HOME` 指進暫存目錄，`cwd` 在 repo 外。
@@ -663,11 +663,13 @@ export async function verifyPackedInstall(
 
     // 7. per-thread
     if (options.supervisor !== undefined) {
-      problems.push(
-        ...(await smokeInstalledPerThread(root, work, scratch, options.supervisor)).map(
-          (problem) => `per-thread：${problem}`,
-        ),
-      );
+      for (const composition of [true, false]) {
+        problems.push(
+          ...(
+            await smokeInstalledPerThread(root, work, scratch, options.supervisor, composition)
+          ).map((problem) => `per-thread（composition ${composition ? '開' : '關'}）：${problem}`),
+        );
+      }
     }
   } finally {
     rmSync(scratch, { recursive: true, force: true });
@@ -799,16 +801,20 @@ export async function smokeInstalledServe(
 export function perThreadChildrenProblems(
   commandLines: readonly string[],
   lib: string,
-  composition?: string,
+  composition?: { readonly path: string; readonly expectRunning: boolean },
 ): string[] {
   const problems: string[] = [];
-  if (
-    composition !== undefined &&
-    !commandLines.some((line) => line.split(' ')[0] === composition)
-  ) {
-    problems.push(
-      `監督行程底下沒有跑著 ${composition}：${JSON.stringify(commandLines.slice(0, 4))}`,
-    );
+  if (composition !== undefined) {
+    const running = commandLines.some((line) => line.split(' ')[0] === composition.path);
+    if (composition.expectRunning && !running) {
+      problems.push(
+        `監督行程底下沒有跑著 ${composition.path}：${JSON.stringify(commandLines.slice(0, 4))}`,
+      );
+    } else if (!composition.expectRunning && running) {
+      problems.push(
+        `開關關著，監督行程底下卻跑著 ${composition.path}：${JSON.stringify(commandLines.slice(0, 4))}`,
+      );
+    }
   }
   for (const entry of Object.values(PER_THREAD_ENTRIES)) {
     const path = join(lib, `${entry}.js`);
@@ -854,18 +860,28 @@ async function smokeInstalledPerThread(
   work: string,
   scratch: string,
   supervisor: string,
+  compositionOn: boolean,
 ): Promise<string[]> {
   if (process.platform !== 'linux')
     return ['--supervisor 只在 Linux 上給得了（per-thread 只在 Linux 起得來）'];
-  const missing = compositionBinaryProblems(supervisor);
-  if (missing.length > 0) return missing;
-  const composition = join(dirname(supervisor), COMPOSITION_BINARY_NAME);
-  const home = join(scratch, 'home-per-thread');
+  const composition = {
+    path: join(dirname(supervisor), COMPOSITION_BINARY_NAME),
+    expectRunning: compositionOn,
+  };
+  if (compositionOn) {
+    const missing = compositionBinaryProblems(supervisor);
+    if (missing.length > 0) return missing;
+  }
+  // 名字要短：監督行程的 socket 路徑連 home 放進 108 bytes，CI 的暫存目錄已經很長。
+  const home = join(scratch, compositionOn ? 'home-pt-on' : 'home-pt-off');
   mkdirSync(home, { recursive: true });
-  const patch = join(scratch, 'per-thread.patch.yml');
+  const patch = join(
+    scratch,
+    compositionOn ? 'per-thread-on.patch.yml' : 'per-thread-off.patch.yml',
+  );
   writeFileSync(
     patch,
-    `- id: process-model\n  config:\n    mode: per-thread\n    supervisorBinary: ${JSON.stringify(supervisor)}\n    composition: true\n`,
+    `- id: process-model\n  config:\n    mode: per-thread\n    supervisorBinary: ${JSON.stringify(supervisor)}\n${compositionOn ? '    composition: true\n' : ''}`,
   );
   const lib = join(realpathSync(root), 'lib');
   const whileServing = async (pid: number): Promise<string[]> => {
@@ -911,7 +927,7 @@ if (import.meta.main) {
     process.exitCode = 1;
   } else {
     console.log(
-      `verify-packed-install：${basename(tarball)} 解開即用——sha256 對上、靜態檢查過、SBOM 與閉包相同、授權、--version、spawner 的鎖、sharp 與內附 ripgrep、header 戳記、serve 起得來、SIGTERM exit 0${values.supervisor === undefined ? '' : '；per-thread 的前台與對話行程照產物起得來'}。`,
+      `verify-packed-install：${basename(tarball)} 解開即用——sha256 對上、靜態檢查過、SBOM 與閉包相同、授權、--version、spawner 的鎖、sharp 與內附 ripgrep、header 戳記、serve 起得來、SIGTERM exit 0${values.supervisor === undefined ? '' : '；per-thread 開、關 composition 兩輪的前台與對話行程照產物起得來'}。`,
     );
   }
 }
