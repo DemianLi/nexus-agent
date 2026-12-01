@@ -27,9 +27,9 @@
  * @module
  */
 
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, posix, relative, sep } from 'node:path';
 
 import type { BaseChatModel } from '@langchain/core/language_models/chat_models';
 import type { AgentModel, PluginEntry } from '@nexus/core';
@@ -81,6 +81,11 @@ export interface BenchmarkAgent {
   readonly agent: CliAgent['agent'];
   /** agent 手上的那顆模型（`bindTools` 之前的那一份），讀工具綁定用。 */
   readonly model: CliAgent['model'];
+  /**
+   * 現在虛擬檔案系統裡所有檔案的文字，鍵是工具看到的絕對路徑（`/` 就是私有可寫根）。要在 {@link dispose} 之前呼叫。
+   * 不是 UTF-8 文字的檔照 UTF-8 解碼（有損）。
+   */
+  files(): Promise<Readonly<Record<string, string>>>;
   /** 收掉 agent、樹與暫存目錄。 */
   dispose(): Promise<void>;
 }
@@ -92,6 +97,20 @@ export interface OpenBenchmarkAgentOptions {
   readonly recursionLimit?: number;
   /** 整份清單換成這一份（測試用：在出貨清單上動一句提示詞）；省略即出貨清單。 */
   readonly plugins?: readonly PluginEntry[];
+  /** 開跑前先放進虛擬檔案系統的檔案，鍵是工具看到的絕對路徑（如 `/notes.md`）。 */
+  readonly seedFiles?: Readonly<Record<string, string>>;
+}
+
+async function readTree(root: string, at = root): Promise<Record<string, string>> {
+  const found: Record<string, string> = {};
+  for (const entry of await readdir(at, { withFileTypes: true })) {
+    const path = join(at, entry.name);
+    if (entry.isDirectory()) Object.assign(found, await readTree(root, path));
+    else if (entry.isFile()) {
+      found[`/${relative(root, path).split(sep).join(posix.sep)}`] = await readFile(path, 'utf8');
+    }
+  }
+  return found;
 }
 
 /**
@@ -114,6 +133,12 @@ export async function openBenchmarkAgent(
   try {
     await mkdir(privateRoot);
     await mkdir(sharedRoot);
+    for (const [path, text] of Object.entries(options.seedFiles ?? {})) {
+      if (!path.startsWith('/')) throw new Error(`seedFiles 的路徑要是絕對路徑：${path}`);
+      const target = join(privateRoot, path);
+      await mkdir(dirname(target), { recursive: true });
+      await writeFile(target, text, 'utf8');
+    }
     const assembly = await root.boot('serve', { plugins, cwd: scratch });
     const background = startupSetting(plugins, backgroundSubagentsPlugin);
     const modelSelectionPolicy = modelSelectionPolicyFor({
@@ -146,6 +171,7 @@ export async function openBenchmarkAgent(
   return {
     agent: opened.agent,
     model: opened.model,
+    files: () => readTree(privateRoot),
     dispose: async () => {
       try {
         await opened.dispose();
