@@ -1202,7 +1202,7 @@ impl Cx<'_> {
     /// 提供一個服務，算這個 fiber 的 effect，卸載時收回；fiber 是 ACTIVE 時別的 fiber 才看得到。
     /// 同名、同主體已經有人提供（包括自己）回 [`KernelError::AlreadyProvided`]；別的主體各有自己那一份，互不影響。
     /// fiber 正在卸載回 [`KernelError::InactiveEffect`]。
-    /// 每次 provide 都是新實體，依賴者會跟著重載。
+    /// 每次 provide 都是新實體；綁著舊實體的消費者在舊實體收掉時才重載，同名的新實體出現不會讓它們重載。
     pub fn provide<S: Service>(&mut self, value: S) -> Result<(), KernelError> {
         self.provide_inner(value, None, None, None)
     }

@@ -27,7 +27,7 @@
 
 ## 3. epoch 與依賴換手（已合併；列 B2）
 
-`epoch` 是消費者實際綁定的 uid 清單（綁定見第 4 節）。已 Active 的 fiber 只在綁定的實體失效時才重新解析：提供者離開 Active 或被收掉、共享或接線不再允許、版本不再符合範圍。重新解析出的 epoch 跟原來不同，就先卸載再用新 epoch 重新 apply，相同就不動（等值合併）。同名的新實體出現時，已綁定的消費者不重載，等自己重新裝載才接新的。閘門只看三件事：存在（在消費者看得到的提供者裡）、提供者 Active、版本範圍。設定不會在 fiber 身上改：換設定是提交（第 6 節）建一個新的候選 fiber。
+`epoch` 是消費者實際綁定的 uid 清單（綁定見第 4 節）。已 Active 的 fiber 只在綁定的實體失效時才重新解析：提供者離開 Active 或被收掉、共享不再允許、接線改指別處、版本不再符合範圍。重新解析出的 epoch 跟原來不同，就先卸載再用新 epoch 重新 apply，相同就不動（等值合併）。同名的新實體出現時，已綁定的消費者不重載，等自己重新裝載才接新的。閘門只看三件事：存在（在消費者看得到的提供者裡）、提供者 Active、版本範圍。設定不會在 fiber 身上改：換設定是提交（第 6 節）建一個新的候選 fiber。
 
 ## 4. 服務與 uid（已合併；列 B1）
 
@@ -37,7 +37,7 @@
 - 服務記錄目前 committed 了它的 fiber（`dependents`）；只要不是空的，提供者就不能收掉自己的 effect。
 - 讀 `inject` 沒宣告的服務回 `Undeclared`；宣告了但這個 fiber 現在沒有 committed 的實體回 `Inactive`。
 
-**通知的時機**：provide 與 fiber 進出 Active 都只把相關 fiber 排進待做（`kernel/fiber.rs:141-147`、`kernel/mod.rs:935-937`），由同一次 `run` 的 settle 接著推進（`kernel/fiber.rs:257-266`、`kernel/mod.rs:505-511`）；沒有「提供者一換，消費者當場在 provide 的呼叫裡被呼叫」的路。插件的回呼不會重入狀態機（`kernel/mod.rs:5-7`），所以回呼裡看不到半個狀態。
+**通知的時機**：provide 與 fiber 進出 Active 都只把相關 fiber 排進待做（`kernel/fiber.rs:162-171`、`kernel/mod.rs:1283-1285`），由同一次 `run` 的 settle 接著推進（`kernel/fiber.rs:417-428`、`kernel/mod.rs:658-667`）；沒有「提供者一換，消費者當場在 provide 的呼叫裡被呼叫」的路。插件的回呼不會重入狀態機（`kernel/mod.rs:5-7`），所以回呼裡看不到半個狀態。
 
 **綁定圖與擁有者（已合併；列 B1、B2、B7、B13、B15、B16；程式在 `kernel/binding.rs`）**：
 
