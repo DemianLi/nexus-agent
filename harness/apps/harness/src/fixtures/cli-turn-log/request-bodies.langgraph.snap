@@ -645,7 +645,7 @@
           },
           {
             "type": "text",
-            "text": "\n這個 session 關掉了核准提示：需要核准的動作一律自動回絕——不要請求沙箱升級（不要設 `sandbox_permissions`）。"
+            "text": "\n需要核准的動作一律自動回絕，不要請求沙箱升級（不要設 `sandbox_permissions`）。"
           }
         ]
       },
@@ -1301,7 +1301,7 @@
           },
           {
             "type": "text",
-            "text": "\n這個 session 關掉了核准提示：需要核准的動作一律自動回絕——不要請求沙箱升級（不要設 `sandbox_permissions`）。"
+            "text": "\n需要核准的動作一律自動回絕，不要請求沙箱升級（不要設 `sandbox_permissions`）。"
           }
         ]
       },

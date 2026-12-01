@@ -658,7 +658,7 @@ describe('各注入源的用量（#2777）', () => {
       [
         { id: 'agent-instructions', bytes: bytes(humans[1]?.text), limit: 65536 },
         { id: 'file-reference', bytes: block('\n`@` 開頭的是') },
-        { id: 'nexus:approval-policy', bytes: block('\n這個 session 開著核准提示') },
+        { id: 'nexus:approval-policy', bytes: block('\n需要核准的操作會經由') },
         { id: 'sandbox:policy', bytes: block('\n目前的檔案政策') },
         { id: 'skill-catalog', bytes: block('## Skills System'), limit: 32768 },
         { id: 'skill-invocation', bytes: bytes(humans[2]?.text), limit: 65536 },
