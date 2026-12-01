@@ -15,8 +15,8 @@ use std::time::Instant;
 use super::binding::Subject;
 use super::deadline::{later, Effect, Step};
 use super::{
-    Applied, Cx, FiberId, Health, Kernel, KernelError, KernelEvent, Plugin, PluginError, Range,
-    Row, Spec, State,
+    Applied, Cx, FiberId, GraphChange, Health, Kernel, KernelError, KernelEvent, Plugin,
+    PluginError, Range, Row, Spec, State, StuckEdge, StuckReason,
 };
 use crate::json::Value;
 
@@ -313,6 +313,43 @@ impl Kernel {
         Resolve::Found(uid)
     }
 
+    pub(super) fn stuck_edges(&self) -> Vec<StuckEdge> {
+        let mut out = Vec::new();
+        for id in self.ids() {
+            let Some(f) = self.fiber(id) else { continue };
+            if f.state != State::Pending || !f.alive || f.error.is_some() || f.disabled.is_some() {
+                continue;
+            }
+            for decl in &f.inject {
+                let reason = match self.resolve(id, decl) {
+                    Resolve::Found(_) => continue,
+                    Resolve::Missing => StuckReason::NoProvider,
+                    Resolve::Ambiguous(uids) => StuckReason::Ambiguous {
+                        providers: uids
+                            .iter()
+                            .filter_map(|u| self.store.get(*u))
+                            .map(|i| i.owner)
+                            .collect(),
+                    },
+                    Resolve::Denied(uid) => match self.store.get(uid) {
+                        Some(i) => StuckReason::Denied { provider: i.owner },
+                        None => StuckReason::NoProvider,
+                    },
+                    Resolve::Mismatch(uid) => match self.store.get(uid) {
+                        Some(i) => StuckReason::VersionMismatch { provider: i.owner },
+                        None => StuckReason::NoProvider,
+                    },
+                };
+                out.push(StuckEdge {
+                    consumer: id,
+                    service: decl.0.clone(),
+                    reason,
+                });
+            }
+        }
+        out
+    }
+
     fn compute_target(&mut self, id: FiberId) -> Option<Vec<u64>> {
         let f = self.fiber(id)?;
         if !f.alive || f.error.is_some() || f.disabled.is_some() {
@@ -470,9 +507,17 @@ impl Kernel {
             .map(|(name, _)| name.clone())
             .zip(uids.iter().copied())
             .collect();
-        for uid in uids {
+        let bound: Vec<(String, u64)> = f.committed.clone();
+        for (service, uid) in bound {
             if let Some(imp) = self.store.get_mut(uid) {
                 imp.dependents.push(id);
+                let provider = imp.owner;
+                self.graph_log.append(GraphChange::Bound {
+                    consumer: id,
+                    service,
+                    provider,
+                    uid,
+                });
             }
         }
         self.set_state(id, State::Loading);
@@ -682,7 +727,11 @@ impl Kernel {
         if !f.alive {
             f.drained = true;
         }
-        for (_, uid) in committed {
+        for (service, uid) in committed {
+            self.graph_log.append(GraphChange::Unbound {
+                consumer: id,
+                service,
+            });
             if let Some(imp) = self.store.get_mut(uid) {
                 imp.dependents.retain(|d| *d != id);
                 let owner = imp.owner;
