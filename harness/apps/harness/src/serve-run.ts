@@ -1087,12 +1087,7 @@ async function startServer(
       ? root.shutdown
       : cordisShutdownOwner(await root.tree.context());
   if (options.conversation === undefined) {
-    launchToolResultStashSweep(
-      shutdownOwner,
-      stashRoot,
-      stashConfig.cleanupPeriodDays,
-      warn,
-    );
+    launchToolResultStashSweep(shutdownOwner, stashRoot, stashConfig.cleanupPeriodDays, warn);
   }
   // 外溢層的預算（#719）：server 的性質，解一次；省略就是不掛。
   const spillPolicy = startupSetting(plugins, spillPolicyPlugin);
