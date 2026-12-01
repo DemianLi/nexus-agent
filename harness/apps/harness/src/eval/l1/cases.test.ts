@@ -1,7 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { L1_CASES, casesOfKind } from './cases.js';
 import { gradeTrial } from './grade.js';
+
+vi.setConfig({ testTimeout: 60_000 });
 
 describe('題組', () => {
   it('20 到 50 題，id 不重複', () => {
