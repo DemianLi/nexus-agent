@@ -439,7 +439,6 @@ async function standaloneTools(
   }
 }
 
-/** 新契約的模組：`manifest.contract` 是 `v2`，`apply(handles, config, signal)`。 */
 interface V2Module {
   readonly manifest: { readonly contract?: unknown; readonly config?: unknown };
   readonly apply: (

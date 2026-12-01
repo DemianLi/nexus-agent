@@ -1689,43 +1689,6 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       }
     }, 180_000);
 
-    // #3027 起，哪些列歸內核看清單上插件 manifest 的 `contract: 'v2'`。echo 的出貨 manifest 不能是 v2（single 模式要用它的 Cordis
-    // 路徑，出貨切換在 #3383），所以組合行程不再替它掛列，這一條原來證明的事停了。「真組合行程、真葉子、清單走 loadPluginConfig 掛 v2 的列」
-    // 現在由 `kernel-tree-commit.integration.test.ts` 證明；缺的是經 supervisor 整台起來再叫 v2 工具的這一條，等 #3029 第一批有 v2 的出貨插件再補。
-    it.skip('echo 經新契約掛在葉子上：內核發 apply，薄層登記工具，腳本模型叫 echo 拿到結果（#3444）', async () => {
-      const running = await start(
-        [
-          { content: '', toolCalls: [{ name: 'echo', args: { message: '新路' } }] },
-          { content: '收工' },
-        ],
-        '',
-        undefined,
-        [],
-        { composition: true },
-      );
-      try {
-        const supervisor = running.child.pid!;
-        const client = await clientOf(await running.loginUrl(1));
-
-        const state = await turn(client, 'thread-kernel-echo', '叫 echo');
-
-        expect(JSON.stringify(state.entries.filter((entry) => entry.kind === 'tool'))).toContain(
-          '回聲：新路',
-        );
-        const compositions = childrenRunning(supervisor, 'nexus-composition');
-        expect(compositions.length).toBeGreaterThan(0);
-        for (const pid of compositions) expect(argvOf(pid)).toContain('--tree');
-        const leaves = childrenRunning(supervisor, 'conversation-process');
-        expect(leaves.length).toBeGreaterThan(0);
-        for (const pid of leaves) expect(argvOf(pid)).toContain('--kernel');
-      } catch (error) {
-        throw new Error(
-          `${error instanceof Error ? error.message : String(error)}\n--- serve 輸出 ---\n${running.log()}`,
-          { cause: error },
-        );
-      }
-    }, 180_000);
-
     it('開關關（預設）：沒有組合行程，葉子不帶 --pair-socket，一輪對話照常', async () => {
       const running = await start([{ content: '開關關的回覆。' }]);
       const supervisor = running.child.pid!;

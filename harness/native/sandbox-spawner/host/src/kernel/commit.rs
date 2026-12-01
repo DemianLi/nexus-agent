@@ -1,7 +1,7 @@
 //! 期望樹與單一提交入口 [`Kernel::commit`]。
 //!
 //! 執行期改樹只有這一個入口：換設定、加列、拿掉列、換掉失敗的列，都是提交一棵新的 [`Tree`]。
-//! 樹掛好之後內核不提供別的改法；[`Kernel::mount`] 只掛一個不歸提交管的 fiber，[`Kernel::load`] 只在啟動時第一次填樹。
+//! 樹掛好之後內核不提供別的改法；[`Kernel::mount`] 只掛一個不歸提交管的 fiber，[`super::Booting::load`] 只在啟動時第一次填樹。
 //!
 //! # 接受與拒絕
 //!
@@ -42,7 +42,7 @@ use super::{
 };
 use crate::json::Value;
 
-/// 期望的樹：一份列，同 [`Kernel::load`] 的列。
+/// 期望的樹：一份列，同 [`super::Booting::load`] 的列。
 #[derive(Clone)]
 pub struct Tree {
     pub rows: Vec<Row>,

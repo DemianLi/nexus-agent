@@ -141,7 +141,7 @@ describe.skipIf(BIN === undefined)(
       expect(leaf.root.tree.kernelTools(V2_FIXTURE_ID)).toEqual([V2_FIXTURE_TOOL]);
     });
 
-    it('葉子拒掛：提交被拒，原因進 dropped（變更紀錄的 failed），舊的那一列沒動', async () => {
+    it('葉子拒掛：提交被拒，原因進 dropped，舊的那一列沒動', async () => {
       const { leaf, list } = await boot();
       await list(row("    suffix: '？'\n"));
       const result = await list(row('    refuse: true\n'));

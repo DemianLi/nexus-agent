@@ -151,7 +151,7 @@ Q21（`archive/docs-2026-11` tag 裡的 `.docs/nexus-cordis-full-rust-2026-11-02
 - **整棵依提供者那一列的身分比對**（C12）：只動變了的列與反向邊上的消費者；先掛後卸，候選健康才切，舊的跑完才卸，沒有空窗；失敗不必回滾。#2596（執行期 diff）併進 K5。意圖只由主體經 K5 改自己那一層；插件不寫（C13，落在 #3382）。
 - **設定與祕密**（C11）：維持拒絕 `__jsExpr`、不留 Expressions 介面；環境差異用主體前綴疊加覆寫；祕密是需要能力授權的型別化參照，`apply` 時以 handle 傳，明文不落地；條件啟停交給期望樹。
 
-> **#3027 的實作範圍**：組合模式的清單變更只換了出口（經內核 `commit`，列依 `contract` 欄分流），清單語意仍在 TS（`plugin-config.ts`、`plugin-journal.ts`、`thread-plugin-list.ts`、`plugin-snapshot.ts`），**沒有採用上面 C14、C15、C12 的新語意**（只增事件紀錄的 CAS、schema 型別化的 patch、依提供者身分比對）。新語意另開卡。
+> **組合模式的清單現況**（[#3027](https://github.com/DemianLi/nexus-agent/issues/3027)）：組合模式的清單變更只換了出口（經內核 `commit`，列依 `contract` 欄分流），清單語意仍在 TS（`plugin-config.ts`、`plugin-journal.ts`、`thread-plugin-list.ts`、`plugin-snapshot.ts`）。**C14、C15 沒有採用**（只增事件紀錄的 CAS、schema 型別化的 patch）；C12 只用到內核 `commit` 的先掛後卸、候選健康才切，列照名字對上，不是依提供者那一列的身分比對。
 
 ### 5.9 診斷（B19、B13）
 

@@ -14,18 +14,18 @@
 //!
 //! # 起來之後的清單：葉子送的 `tree`
 //!
-//! 起來之後清單變了（啟停、改設定、熱換），葉子對組合行程呼叫橋上的 `tree`（[`METHOD_TREE`]），payload 是 `{ "rows": [...] }`，
+//! 起來之後換列（啟停、改設定、熱換）一律經葉子對組合行程呼叫橋上的 `tree`（[`METHOD_TREE`]），payload 是 `{ "rows": [...] }`，
 //! 列的形狀同檔裡的 `rows`；`host` 不在這裡（宿主提供的服務在起來時定，不隨清單變）。組合行程把它轉成 [`crate::kernel::Tree`]
 //! 交給 [`crate::kernel::Kernel::commit`]，**提交完成才回**：`null` 是切換成功；錯是被拒或候選沒能穩定成 ACTIVE
 //! （`service_error`，訊息是內核的原因），沒有任何一列被動到。一次只處理一則，上一則沒回之前再來的回 `busy`。
-//! 提交是整棵原子的：同一次裡有一列沒起來，整次退回（今天的 Cordis 路徑是單列判 `dropped`，這是不同處）。
+//! 提交是整棵原子的：同一次裡有一列沒起來，整次退回。
 //!
 //! # 順序
 //!
 //! 1. 葉子在橋上 `register` 之後才對它 `begin`（連線一驗過就 `Connected`，那時葉子還沒登記，不送）。
 //! 2. `begin` 握手成功（[`PortEvent::Handshaken`]）才第一次把列掛進內核（[`crate::kernel::Booting::load`]）：apply 的時限從握手之後才開始算。
 //!    第一次填樹用 `load` 不用 `commit`：`commit` 對依賴不在的新列判整次提交失敗、把那一列收掉，列就不會「停在等待」。
-//!    填完立刻 [`crate::kernel::Booting::start`]：之後內核的型別沒有 `load`，改樹只剩 `commit`。
+//!    填完立刻 [`crate::kernel::Booting::start`]：之後內核的型別沒有 `load`，清單的變更只經 `commit`。
 //! 3. 每一輪 [`KernelHost::run`]：內核推進、把排著的指令送上橋、處理「殺葉子」的請求。組合行程沒有殺行程的手：請求當作斷橋
 //!    （[`crate::pair::Pair::set_leaf`] 把現在的連線斷掉），葉子偵測到橋斷了自己結束，監督行程再補一個新的。
 
@@ -88,7 +88,6 @@ host_service!(SessionLookupHost, "sessionLookup");
 type MakeProvider = fn(String) -> Box<dyn Plugin>;
 
 /// 這一側認得的宿主服務（`Service` 的名字是編譯期常數，所以是一張封閉的表）：期望樹檔的 `host` 只能從這裡選。
-/// 混合期間哪些服務由宿主提供會隨遷移變動，加一個服務就在這裡加一列。
 pub const HOST_SERVICES: &[(&str, MakeProvider)] = &[
     ("tools", provider::<ToolsHost>),
     ("agentLoop", provider::<AgentLoopHost>),
@@ -105,7 +104,6 @@ struct RowDef {
     config: Value,
 }
 
-/// 內核還沒開始跑（可以 `load`）或已經在跑（只有 `commit`）。
 enum Core {
     Booting(Booting),
     Running(Kernel),
@@ -132,9 +130,6 @@ impl Core {
 
 type Pending = Arc<Mutex<Vec<(u32, RowInfo)>>>;
 
-/// 把清單上的一列變成內核的 [`Row`]。`Spec` 照列名快取：同一列 manifest 沒變就交同一份 `Spec`，提交時內核才看得出「插件沒變」
-/// （[`Spec`] 的相等比的是 `Build` 的指標）。列的 key 在**每次 build** 時才取，一個 fiber 一個：
-/// 先掛後卸期間舊 fiber 與候選同時活著，各有自己的 key，葉子才不會拿同一列掛兩次。
 struct Rows {
     link: LeafLink,
     next_key: Arc<AtomicU32>,
@@ -234,9 +229,7 @@ pub struct KernelHost {
     loaded: bool,
     leaf_pid: Option<u32>,
     begun: bool,
-    /// 還沒回的 `tree` 呼叫（橋上的 id）；提交完成才回。
     tree_call: Option<u64>,
-    /// 要回給葉子、橋暫時送不出去的結果，下一輪再試。
     reply: Option<(u64, Result<Value, CallError>)>,
 }
 
@@ -409,7 +402,6 @@ impl KernelHost {
         }
     }
 
-    /// 第一次握手：用 `load` 填檔裡的列（理由見檔頭），填完結束啟動。
     fn first_fill(&mut self) {
         let rows = match self.rows.rows(&self.initial) {
             Ok(rows) => rows,
@@ -430,7 +422,6 @@ impl KernelHost {
         }
     }
 
-    /// 葉子送來的 `tree`：轉成 [`Tree`] 提交。被拒當場回錯；接受了就等 [`KernelEvent::Committed`] 或 [`KernelEvent::CommitFailed`] 再回。
     fn on_tree(&mut self, pair: &mut Pair, id: u64, payload: &Value) {
         let refuse = |pair: &mut Pair, code: ErrorCode, message: String| {
             let _ = pair.finish(id, Err(CallError { code, message }));

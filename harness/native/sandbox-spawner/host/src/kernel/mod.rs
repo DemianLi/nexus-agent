@@ -34,7 +34,7 @@
 //!
 //! # 期望樹與提交
 //!
-//! 執行期改樹只有一個入口：[`Kernel::commit`]，細節在 [`commit`] 模組。啟動時第一次填樹用 [`Kernel::load`]。
+//! 執行期改樹只有一個入口：[`Kernel::commit`]，細節在 [`commit`] 模組。啟動時第一次填樹用 [`Booting::load`]。
 
 pub mod binding;
 pub mod commit;
@@ -503,7 +503,7 @@ struct Slot {
 }
 
 /// 還沒開始跑的樹：只有它能 [`Booting::load`] 第一次填樹，之後 [`Booting::start`] 換成 [`Kernel`]。
-/// `Kernel` 本身沒有 `load`，所以樹開始跑之後改樹只剩 [`Kernel::commit`] 一條路。
+/// `Kernel` 本身沒有 `load`，樹開始跑之後換列走 [`Kernel::commit`]。
 ///
 /// 能用 `load` 的只有 `Booting`：
 ///
@@ -541,7 +541,7 @@ impl Booting {
         self.0.load_rows(parent, rows)
     }
 
-    /// 同 [`Kernel::mount`]。經 `Deref` 取不到兩段借用，所以把會跟 `root()` 之類的呼叫寫在同一行的幾個轉一手。
+    /// 同 [`Kernel::mount`]。
     pub fn mount(
         &mut self,
         parent: FiberId,
@@ -561,7 +561,7 @@ impl Booting {
         self.0.commit(tree)
     }
 
-    /// 結束啟動：回傳的 [`Kernel`] 之後只能經 [`Kernel::commit`] 改樹。
+    /// 結束啟動：回傳的 [`Kernel`] 沒有 `load`。
     pub fn start(self) -> Kernel {
         self.0
     }
@@ -1471,7 +1471,7 @@ impl Cx<'_> {
             .mount_spec(self.fiber, &Arc::new(spec.clone()), config)
     }
 
-    /// 同 [`Kernel::load`]，列掛在這個 fiber 底下。
+    /// 同 [`Booting::load`]，列掛在這個 fiber 底下。
     pub fn load(&mut self, rows: &[Row]) -> Result<(), KernelError> {
         self.kernel.load_rows(self.fiber, rows)
     }

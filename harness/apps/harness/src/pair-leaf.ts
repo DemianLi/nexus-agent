@@ -60,7 +60,7 @@ export interface PairLeafOptions {
   readonly log: (line: string) => void;
   /**
    * 有給就是核心掛列的葉子（#3444）：橋上多收 `begin`、`apply`、`dispose` 三個 method（{@link KernelLeaf.methods}），
-   * 回報經 `report` 送上橋。工廠拿到送 `report` 的函式。
+   * 回報經 `report` 送上橋。
    */
   readonly kernel?: (
     report: (body: LeafReportBody) => Promise<void>,

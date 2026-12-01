@@ -15,11 +15,11 @@ import type { ShutdownOwner } from './shutdown-owner.js';
 import { cleanupToolResultStash } from './tool-result-stash.js';
 
 /**
- * 在 `ctx` 上放出一次背景清掃。`cleanupPeriodDays` 為 `0` 時不清，disposer 什麼都不等。
+ * 在 `owner` 上放出一次背景清掃。`cleanupPeriodDays` 為 `0` 時不清，disposer 什麼都不等。
  *
  * `cleanupToolResultStash` 自己接住每一個檔案系統錯誤；萬一它還是拒絕，走 `warn` 講一聲，不讓 disposer 拋。
  *
- * @param owner - 擁有這次清掃的收尾擁有者（single 模式是入口的 Cordis 根，組合模式是宿主自己的收尾清單）。
+ * @param owner - 擁有這次清掃的收尾擁有者。
  * @param rootDir - 暫存根。
  * @param cleanupPeriodDays - 保留天數。
  * @param warn - 收清掃的警告。

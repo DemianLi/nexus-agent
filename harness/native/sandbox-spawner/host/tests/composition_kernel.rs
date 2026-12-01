@@ -496,7 +496,6 @@ fn rows_of(configs: &[Value]) -> Value {
     json!({ "rows": configs.iter().map(|config| json!({ "manifest": echo_manifest(), "config": config })).collect::<Vec<_>>() })
 }
 
-/// 一條已經握過手、沒有任何列的組合行程，加上它的葉子。
 fn started_empty(tag: &str) -> (Rig, Leaf) {
     let mut rig = Rig::start(
         tag,
@@ -509,10 +508,8 @@ fn started_empty(tag: &str) -> (Rig, Leaf) {
     (rig, leaf)
 }
 
-/// 葉子對一則 `tree` 呼叫的完整對話記錄。
 struct Conversation {
     result: Result<Value, (String, String)>,
-    /// 組合行程在這段對話裡對葉子發的 `apply`、`dispose`：`(method, row, config)`。
     commands: Vec<(String, u64, Value)>,
 }
 
@@ -552,7 +549,6 @@ impl Leaf {
         id
     }
 
-    /// 回應組合行程送來的一道指令：`apply` 照 `fail_config` 報成功或失敗，`dispose` 報 disposed。
     fn serve_command(
         &mut self,
         call: CallRef,
@@ -582,7 +578,6 @@ impl Leaf {
         );
     }
 
-    /// 送一則 `tree`，一路應付組合行程的指令到那則 `tree` 有結果；再多收 `after` 這麼久還送來的指令。
     fn tree(
         &mut self,
         payload: Value,

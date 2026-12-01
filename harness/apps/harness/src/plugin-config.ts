@@ -774,7 +774,6 @@ interface BridgeMeta {
   readonly provides: readonly string[];
   /** 模組 specifier（`cordis.yml` 的 `name`）：單獨掛上時據它查 `tools.threadSource` 的授權表（#2533）。 */
   readonly specifier: string;
-  /** 驗過的 manifest：`v2` 的列要把它交給內核（依賴從 `consumes` 來）。 */
   readonly manifest: Manifest;
 }
 
@@ -1773,7 +1772,6 @@ function treeInputOf(
   return { shipped: source.shipped, patches, rows: bridged };
 }
 
-/** `v2` 的列把契約與 manifest 帶進樹的輸入；`v1-cordis` 的列什麼都不加（輸入跟今天逐字相同）。 */
 function contractFields(entry: PluginEntry): Pick<TreeRowInput, 'contract' | 'manifest'> {
   const meta = bridgeOf(entry.plugin);
   if (meta === undefined || contractOf(meta.manifest) !== 'v2') return {};

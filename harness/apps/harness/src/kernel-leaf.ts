@@ -55,7 +55,7 @@ export interface KernelLeafOptions {
   readonly onApplied?: (plugin: string, row: number) => void;
   /** 掛好過的列收掉時、跑 disposer 之前叫。 */
   readonly onDisposed?: (plugin: string, row: number) => void;
-  /** 掛好過的列收掉、disposer 都跑完之後叫（同一個插件有候選在等的話，宿主在這裡把它接上來）。 */
+  /** 掛好過的列收掉、disposer 都跑完之後叫。 */
   readonly onReleased?: (plugin: string, row: number) => void;
   /** `apply` 拋了、已收回登記的東西之後叫，帶那個錯的訊息。 */
   readonly onFailed?: (plugin: string, message: string) => void;

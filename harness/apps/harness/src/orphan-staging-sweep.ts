@@ -168,7 +168,7 @@ async function sweepRoot(
 }
 
 /**
- * 在 `ctx` 上放出暫放區的起動清理，回傳續接時用的掃描器。
+ * 在 `owner` 上放出暫放區的起動清理，回傳續接時用的掃描器。
  *
  * @param owner - 擁有這些掃描的收尾擁有者（single 模式是 serve 的 Cordis 根，組合模式是宿主自己的收尾清單）。
  * @param options - 見 {@link OrphanStagingSweeperOptions}。

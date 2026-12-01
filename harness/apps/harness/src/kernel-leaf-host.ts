@@ -2,10 +2,6 @@
  * 對話行程接上葉子薄層的那一塊（[#3444](https://github.com/DemianLi/nexus-agent/issues/3444)）：這個葉子認得哪些新契約插件、
  * 每種 handle 怎麼接到這個行程的樹。薄層本身（`kernel-leaf.ts`）不認得任何一顆插件或任何一種登記處。
  *
- * **工具先暫存、輪到才上樹**（[#3027](https://github.com/DemianLi/nexus-agent/issues/3027)）：改一列的設定時，內核先掛一個候選、候選健康了才收舊的，
- * 兩列同時活著；樹上的工具登記處同名只收一份。所以 `tools.register` 先記在那一列名下，那一列 `applied` 而且這個插件現在
- * 沒有別列登記著工具時才登上樹；舊的列收掉、disposer 跑完之後，換還活著的候選接上來。
- *
  * @module
  */
 

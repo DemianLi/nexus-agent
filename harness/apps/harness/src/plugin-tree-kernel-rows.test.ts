@@ -90,7 +90,7 @@ describe('核心掛在葉子上的列（依清單上的 contract 欄）', () => 
     expect(root.tree.kernelTools(V2_FIXTURE_ID)).toEqual([]);
   }, 60000);
 
-  it('內核拒了這一份：原因進 dropped（變更紀錄的 failed），停在 apply', async () => {
+  it('內核拒了這一份：原因進 dropped，停在 apply', async () => {
     const { sink, load } = fixture();
     sink.reject = '候選沒能穩定成 ACTIVE：v2-fixture：照設定拒絕掛上';
     const result = await load();

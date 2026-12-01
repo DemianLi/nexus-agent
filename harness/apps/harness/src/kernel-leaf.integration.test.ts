@@ -89,7 +89,6 @@ function observed(events: string[]): Record<string, AnyLeafPlugin> {
   };
 }
 
-/** 檔裡直接帶 echo 這一列（第一次填樹走 `load`）：測的是組合行程加葉子薄層，清單怎麼來的另有 `kernel-tree-commit.integration.test.ts`。 */
 function treeWithEcho(): ReturnType<typeof kernelTreeDocument> {
   return {
     ...kernelTreeDocument(),

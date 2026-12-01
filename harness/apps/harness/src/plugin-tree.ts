@@ -726,15 +726,10 @@ export class PluginTree {
     return this.#snapshot(root, input.rows);
   }
 
-  /** 組合模式下，`contract: 'v2'` 的列歸內核，不進 Loader。判準只有清單上那一列的 `contract`，沒有寫死的 id。 */
   #isKernelRow(row: TreeRowInput): boolean {
     return this.#kernelMode && row.contract === 'v2';
   }
 
-  /**
-   * 把清單上 `v2` 且沒停用的列整份交給內核。被拒的原因記在 `#kernelRejected`，下一步的快照把這幾列判成 `dropped`（走變更紀錄的
-   * `failed`）。沒有 `v2` 的列、也沒交過任何東西時不打擾內核。
-   */
   async #commitKernel(rows: readonly TreeRowInput[]): Promise<void> {
     this.#kernelRejected.clear();
     const live: { row: TreeRowInput; manifest: Manifest }[] = [];
