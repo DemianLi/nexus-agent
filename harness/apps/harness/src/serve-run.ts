@@ -68,6 +68,7 @@ import type { WorkspaceRootOf } from './assembly-root.js';
 import { createCordisRoot, entryApprovalChannel } from './cordis-root.js';
 import type { CordisRoot, NexusAssembly } from './cordis-root.js';
 import { createServerLog } from './server-log.js';
+import { bridgeTreeLog } from './server-log-tree.js';
 import { createSkillCatalog } from './skill-catalog-wire.js';
 import type { ServerLog } from './server-log.js';
 import { turnFailedFields, turnFailedMessage } from './turn-failed-log.js';
@@ -860,7 +861,8 @@ export async function runServe(options: RunServeOptions): Promise<RunningServe |
     if (options.conversation?.kernelRows !== undefined) {
       root.tree.hostKernelRows(options.conversation.kernelRows);
     }
-    serverLog = createServerLog(await root.tree.context(), log);
+    serverLog = createServerLog(log);
+    bridgeTreeLog(await root.tree.context(), serverLog);
     if ('unavailable' in homeLock && options.conversation === undefined) {
       serverLog.serve.warn(
         `[home 鎖] 這個平台拿不到 home 鎖，不擋第二個 serve：${homeLock.unavailable}`,
