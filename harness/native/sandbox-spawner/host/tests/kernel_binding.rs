@@ -7,8 +7,8 @@ use std::time::Instant;
 use nexus_host::json::{self, Value};
 use nexus_host::kernel::config::Fields;
 use nexus_host::kernel::{
-    Applied, Build, ConfigError, Cx, FiberId, Health, Kernel, KernelError, KernelEvent, Limits,
-    Plugin, PluginError, Row, Service, Spec, State, Subject, Tree,
+    Applied, Booting, Build, ConfigError, Cx, FiberId, Health, Kernel, KernelError, KernelEvent,
+    Limits, Plugin, PluginError, Row, Service, Spec, State, Subject, Tree,
 };
 
 thread_local! {
@@ -123,9 +123,9 @@ fn owned(name: &'static str, owner: &str, rows: Vec<Row>) -> Row {
     }
 }
 
-fn kernel() -> (Kernel, Instant) {
+fn kernel() -> (Booting, Instant) {
     let t0 = Instant::now();
-    let mut k = Kernel::new(Limits::default(), t0);
+    let mut k = Booting::new(Limits::default(), t0);
     k.set_log(|line| log(format!("log:{line}")));
     (k, t0)
 }
@@ -140,7 +140,7 @@ fn settle(k: &mut Kernel, now: Instant) {
     panic!("50 次 run 之內沒有穩定");
 }
 
-fn boot(k: &mut Kernel, t0: Instant, rows: &[Row]) {
+fn boot(k: &mut Booting, t0: Instant, rows: &[Row]) {
     k.load(k.root(), rows).unwrap();
     settle(k, t0);
 }
@@ -534,7 +534,7 @@ fn the_provider_stays_until_its_bound_consumers_have_left() {
     assert_eq!(k.state(ca), Some(State::Pending));
 }
 
-fn alice_with_shared() -> (Kernel, Instant) {
+fn alice_with_shared() -> (Booting, Instant) {
     let (mut k, t0) = kernel();
     boot(
         &mut k,

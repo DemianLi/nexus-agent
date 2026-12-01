@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use nexus_host::json::{self, Value};
 use nexus_host::kernel::config::{self, Fields};
 use nexus_host::kernel::{
-    Applied, CommitError, ConfigError, Cx, Effect, Event, FiberId, Health, Inject, Kernel,
+    Applied, Booting, CommitError, ConfigError, Cx, Effect, Event, FiberId, Health, Inject, Kernel,
     KernelError, KernelEvent, Limits, Plugin, PluginError, Range, RequiredProblem, Row, Service,
     Spec, State, Step, Tree, Version,
 };
@@ -172,9 +172,9 @@ fn cfg(text: &str) -> Value {
     json::parse(text.as_bytes()).expect("測試設定要是合法 JSON")
 }
 
-fn kernel() -> (Kernel, Instant) {
+fn kernel() -> (Booting, Instant) {
     let t0 = Instant::now();
-    let mut k = Kernel::new(Limits::default(), t0);
+    let mut k = Booting::new(Limits::default(), t0);
     k.set_log(|line| log(format!("log:{line}")));
     (k, t0)
 }
@@ -198,7 +198,7 @@ fn row(spec: &Spec, config: &str) -> Row {
     }
 }
 
-fn boot(k: &mut Kernel, t0: Instant, rows: &[Row]) {
+fn boot(k: &mut Booting, t0: Instant, rows: &[Row]) {
     k.load(k.root(), rows).unwrap();
     settle(k, t0);
     take_log();
@@ -1213,7 +1213,7 @@ fn a_plugin_that_never_settles_is_cut_off_per_run() {
         }
     }
     let t0 = Instant::now();
-    let mut k = Kernel::new(
+    let mut k = Booting::new(
         Limits {
             max_steps: 50,
             ..Limits::default()
@@ -1240,7 +1240,7 @@ fn a_slow_listener_is_reported() {
     }
     static SLOW: Spec = Spec::fixed("slow", &[], false, |_| Ok(Box::new(Slow)));
     let t0 = Instant::now();
-    let mut k = Kernel::new(
+    let mut k = Booting::new(
         Limits {
             slow_callback: Duration::from_millis(5),
             ..Limits::default()
@@ -1408,7 +1408,7 @@ fn durations_that_overflow_are_clamped_and_a_zero_interval_is_refused() {
     }
     static FAR: Spec = Spec::fixed("far", &[], false, |_| Ok(Box::new(Far)));
     let t0 = Instant::now();
-    let mut k = Kernel::new(
+    let mut k = Booting::new(
         Limits {
             apply: Duration::MAX,
             dispose: Duration::MAX,

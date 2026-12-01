@@ -1701,6 +1701,7 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       expect(leaves.length).toBeGreaterThan(0);
       for (const pid of leaves) {
         expect(argvOf(pid)).not.toContain('--pair-socket');
+        expect(argvOf(pid)).not.toContain('--kernel');
       }
     }, 180_000);
   },

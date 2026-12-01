@@ -103,3 +103,28 @@ export const manifest = defineManifest({
 export function apply(ctx: Context, config: EchoConfig): void {
   service(ctx, toolsToken).register(createEchoTool(config.prefix));
 }
+
+/**
+ * 新契約（`apply(handles, config, signal)`，設計 `docs/design/plugin-contract-and-kernel.md` K1、K2）裡 echo 拿到的 handle。
+ * `tools.register` 登記的東西由葉子薄層保管 disposer：這一列卸載時薄層先 abort `signal`、再逆序收回，插件自己不收。
+ */
+export interface EchoHandles {
+  readonly tools: { register(tool: NexusTool): void };
+  readonly log: { info(message: string): void };
+}
+
+/**
+ * 新契約的入口；出貨走 {@link apply}。
+ *
+ * @param handles - 這一列拿到的 handle。
+ * @param config - 驗過的設定。
+ * @param signal - 這一列卸載時 abort。
+ */
+export const v2 = {
+  config: echoConfigSchema,
+  apply(handles: EchoHandles, config: EchoConfig, signal: AbortSignal): void {
+    if (signal.aborted) return;
+    handles.tools.register(createEchoTool(config.prefix));
+    handles.log.info(`echo 已掛上，前綴「${config.prefix}」`);
+  },
+};

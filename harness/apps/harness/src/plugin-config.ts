@@ -61,7 +61,8 @@ import {
   summaryCutoffsOf,
 } from '@nexus/core';
 import type { NexusPlugin, PluginEntry, RegisterOptions } from '@nexus/core';
-import { ManifestError, validateManifest } from '@nexus/sdk';
+import { ManifestError, contractOf, validateManifest } from '@nexus/sdk';
+import type { Manifest } from '@nexus/sdk';
 import { runThreadSources } from '@nexus/tool-adapter';
 import type { ThreadSourceOwner } from '@nexus/tool-adapter';
 
@@ -773,6 +774,7 @@ interface BridgeMeta {
   readonly provides: readonly string[];
   /** 模組 specifier（`cordis.yml` 的 `name`）：單獨掛上時據它查 `tools.threadSource` 的授權表（#2533）。 */
   readonly specifier: string;
+  readonly manifest: Manifest;
 }
 
 type BridgePlugin = NexusPlugin<unknown> & { readonly [BRIDGE]: BridgeMeta };
@@ -819,6 +821,7 @@ function bridgeEntry(entry: ConfigEntry, module: FunctionPluginModule): PluginEn
       module,
       provides: manifest.provides.map((provide) => provide.token),
       specifier: entry.name,
+      manifest,
     },
   };
   return {
@@ -1645,6 +1648,7 @@ async function loadPluginConfigOnce(
       disabled: resolution.disabled || resolution.configError !== undefined,
       config: entry.config,
       provides: bridgeOf(entry.plugin)?.provides ?? [],
+      ...contractFields(entry),
     });
   });
   // 這一份清單掛不掛落盤（#1606）：樹在推給 Include 之前據它掛上或拿掉 `session-durability`。判準同 `settings/startup.ts` 的
@@ -1766,6 +1770,12 @@ function treeInputOf(
     if (row.disabled && treeIds.has(row.id)) patches.push({ id: row.id, disabled: true });
   }
   return { shipped: source.shipped, patches, rows: bridged };
+}
+
+function contractFields(entry: PluginEntry): Pick<TreeRowInput, 'contract' | 'manifest'> {
+  const meta = bridgeOf(entry.plugin);
+  if (meta === undefined || contractOf(meta.manifest) !== 'v2') return {};
+  return { contract: 'v2', manifest: meta.manifest };
 }
 
 /**

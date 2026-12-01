@@ -37,6 +37,14 @@ export const CODE_RELOADS = ['coexist', 'restart'] as const;
 /** `reload.config` 的值，由鬆到嚴。 */
 export const CONFIG_RELOADS = ['next-thread', 'restart'] as const;
 
+/**
+ * 遷移期的暫時欄位 `contract`（設計 `docs/design/plugin-contract-and-kernel.md` 9.3）：`v1-cordis` 是今天的 Cordis 插件，
+ * `v2` 是新契約（`apply(handles, config, signal)`）。
+ */
+export const CONTRACTS = ['v1-cordis', 'v2'] as const;
+
+export type Contract = (typeof CONTRACTS)[number];
+
 export type CodeReload = (typeof CODE_RELOADS)[number];
 export type ConfigReload = (typeof CONFIG_RELOADS)[number];
 
@@ -75,6 +83,13 @@ export interface Manifest {
   readonly reload: Reload;
   /** 子行程、網路、檔案系統等特權。這一刀只驗它在場，「不宣告就不給」的執行另開一張。 */
   readonly capabilities: readonly string[];
+  /** 遷移期的暫時欄位，缺欄當 `v1-cordis`（讀它用 {@link contractOf}）。契約檢查依它分流。 */
+  readonly contract?: Contract;
+}
+
+/** 一份 manifest 屬於哪個契約：缺 `contract` 欄就是 `v1-cordis`，所以還沒遷的插件不用改 manifest。 */
+export function contractOf(manifest: Pick<Manifest, 'contract'>): Contract {
+  return manifest.contract ?? 'v1-cordis';
 }
 
 /** 必填的欄位，以巢狀路徑寫。缺任何一個都拒收。 */
@@ -144,6 +159,7 @@ const manifestShape = z.strictObject({
   config: z.custom<z.ZodObject>(isStrictObjectSchema, 'config 必須是 zod strictObject'),
   reload: z.strictObject({ code: z.enum(CODE_RELOADS), config: z.enum(CONFIG_RELOADS) }),
   capabilities: z.array(nonEmpty),
+  contract: z.enum(CONTRACTS).optional(),
 });
 
 function lookup(value: unknown, path: string): unknown {

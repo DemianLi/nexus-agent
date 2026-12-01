@@ -5,7 +5,7 @@ use nexus_host::json::{self, Value};
 use nexus_host::kernel::config::Fields;
 use nexus_host::kernel::graph::replay;
 use nexus_host::kernel::{
-    Applied, Build, ConfigError, Cx, Event, FiberId, GraphChange, Kernel, Limits, Plugin,
+    Applied, Booting, Build, ConfigError, Cx, Event, FiberId, GraphChange, Kernel, Limits, Plugin,
     PluginError, Row, Service, Spec, State, StuckReason, Subject,
 };
 
@@ -90,9 +90,9 @@ fn owned(name: &'static str, owner: &str, rows: Vec<Row>) -> Row {
     }
 }
 
-fn kernel() -> (Kernel, Instant) {
+fn kernel() -> (Booting, Instant) {
     let t0 = Instant::now();
-    let mut k = Kernel::new(Limits::default(), t0);
+    let mut k = Booting::new(Limits::default(), t0);
     k.set_log(|_| {});
     (k, t0)
 }
@@ -107,7 +107,7 @@ fn settle(k: &mut Kernel, now: Instant) {
     panic!("50 次 run 之內沒有穩定");
 }
 
-fn boot(k: &mut Kernel, t0: Instant, rows: &[Row]) {
+fn boot(k: &mut Booting, t0: Instant, rows: &[Row]) {
     k.load(k.root(), rows).unwrap();
     settle(k, t0);
 }

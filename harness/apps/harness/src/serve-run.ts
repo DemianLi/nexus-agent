@@ -68,6 +68,7 @@ import type { WorkspaceRootOf } from './assembly-root.js';
 import { createCordisRoot, entryApprovalChannel } from './cordis-root.js';
 import type { CordisRoot, NexusAssembly } from './cordis-root.js';
 import { createServerLog } from './server-log.js';
+import { bridgeTreeLog } from './server-log-tree.js';
 import { createSkillCatalog } from './skill-catalog-wire.js';
 import type { ServerLog } from './server-log.js';
 import { turnFailedFields, turnFailedMessage } from './turn-failed-log.js';
@@ -205,6 +206,7 @@ import { resolveToolResultStashRoot, toolResultStashPlugin } from './settings/to
 import { toolTextPlugin } from './settings/tool-text.js';
 import { launchToolResultStashSweep } from './tool-result-stash-sweep.js';
 import { launchOrphanStagingSweeper } from './orphan-staging-sweep.js';
+import { cordisShutdownOwner } from './shutdown-owner.js';
 import { projectionFlushPlugin } from './settings/projection-flush.js';
 import { threadTitlePlugin } from './settings/thread-title.js';
 import { threadTitleLlmPlugin } from './settings/thread-title-llm.js';
@@ -640,6 +642,8 @@ export interface ConversationProcessMode {
   readonly onTurn: (threadId: string, phase: 'begin' | 'end') => void;
   /** 宿主服務的門面（`@nexus/host-bridge`），每條 thread 的組裝都交同一個。省略＝沒有宿主，組裝點交一律回 `host_absent` 的那一個。 */
   readonly hostBridge?: HostBridge;
+  /** 組合模式（#3027，`--kernel`）：清單上 `contract: 'v2'` 的列不交給 Loader，改經橋送進內核，樹上改由葉子薄層（`kernel-leaf.ts`）回報。 */
+  readonly kernel?: true;
 }
 
 /**
@@ -676,6 +680,8 @@ export interface RunningServe {
   readonly historyShadow: HistoryShadowTally;
   /** 對話行程模式（{@link RunServeOptions.conversation}）才有：控制面要問的那支 handler。 */
   readonly conversationHandler?: ControlledHandler;
+  /** 對話行程模式帶了 {@link ConversationProcessMode.kernel} 才有：葉子薄層把那幾列掛進去的那棵樹。 */
+  readonly kernelTree?: CordisRoot['tree'];
 }
 
 /**
@@ -853,7 +859,9 @@ export async function runServe(options: RunServeOptions): Promise<RunningServe |
       channel: entryApprovalChannel(undefined),
       ...(contained && { contained }),
     });
-    serverLog = createServerLog(await root.tree.context(), log);
+    if (options.conversation?.kernel === true) root.tree.hostKernel();
+    serverLog = createServerLog(log);
+    bridgeTreeLog(await root.tree.context(), serverLog);
     if ('unavailable' in homeLock && options.conversation === undefined) {
       serverLog.serve.warn(
         `[home 鎖] 這個平台拿不到 home 鎖，不擋第二個 serve：${homeLock.unavailable}`,
@@ -1074,13 +1082,12 @@ async function startServer(
   // 歸根所有，server 不等它就開始服務；卸載根（`close()` 與起不來的那幾條路）時等它收斂。
   const stashConfig = startupSetting(plugins, toolResultStashPlugin);
   const stashRoot = resolveToolResultStashRoot(stashConfig, env);
+  const shutdownOwner =
+    options.conversation?.kernel === true
+      ? root.shutdown
+      : cordisShutdownOwner(await root.tree.context());
   if (options.conversation === undefined) {
-    launchToolResultStashSweep(
-      await root.tree.context(),
-      stashRoot,
-      stashConfig.cleanupPeriodDays,
-      warn,
-    );
+    launchToolResultStashSweep(shutdownOwner, stashRoot, stashConfig.cleanupPeriodDays, warn);
   }
   // 外溢層的預算（#719）：server 的性質，解一次；省略就是不掛。
   const spillPolicy = startupSetting(plugins, spillPolicyPlugin);
@@ -1519,7 +1526,7 @@ async function startServer(
     options.workspaceRootOf === undefined &&
     sharedWorkspaceRoot !== undefined &&
     sessionStore !== undefined
-      ? launchOrphanStagingSweeper(await root.tree.context(), {
+      ? launchOrphanStagingSweeper(shutdownOwner, {
           base: threadRootsBase,
           startedAtMs: serveStartedAtMs,
           warn,
@@ -2509,6 +2516,7 @@ async function startServer(
     warn,
     historyShadow,
     ...(options.conversation !== undefined && { conversationHandler: handler }),
+    ...(options.conversation?.kernel === true && root !== undefined && { kernelTree: root.tree }),
     stopAdmission: () => {
       closing = true;
       servedHandler.stopAdmission();

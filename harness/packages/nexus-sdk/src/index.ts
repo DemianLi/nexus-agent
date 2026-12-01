@@ -9,8 +9,10 @@
 
 export {
   CODE_RELOADS,
+  CONTRACTS,
   CONFIG_RELOADS,
   REQUIRED_FIELDS,
+  contractOf,
   ManifestError,
   defineManifest,
   effectiveReload,
@@ -19,6 +21,7 @@ export {
 } from './manifest.js';
 export type {
   CodeReload,
+  Contract,
   ConfigReload,
   Consume,
   Manifest,

@@ -19,10 +19,10 @@ import {
 } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import type { Context } from '@nexus/cordis';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { writeFileAtomic } from './atomic-workspace-write.js';
+import { HostShutdown } from './shutdown-owner.js';
 import { launchOrphanStagingSweeper, STAGING_QUARANTINE_DIR_NAME } from './orphan-staging-sweep.js';
 import type { OrphanStagingInternals, OrphanStagingSweeper } from './orphan-staging-sweep.js';
 
@@ -106,19 +106,14 @@ function launch(
   startedAtMs = STARTED_AT,
 ): Launched {
   const warnings: string[] = [];
-  let dispose: () => Promise<void> = () => Promise.resolve();
-  const ctx = {
-    effect(generator: () => Generator<() => Promise<void>>) {
-      dispose = generator().next().value as () => Promise<void>;
-    },
-  } as unknown as Context;
-  const sweeper = launchOrphanStagingSweeper(ctx, {
+  const owner = new HostShutdown();
+  const sweeper = launchOrphanStagingSweeper(owner, {
     base,
     startedAtMs,
     warn: (message) => warnings.push(message),
     internals,
   });
-  return { sweeper, warnings, dispose: () => dispose() };
+  return { sweeper, warnings, dispose: () => owner.dispose() };
 }
 
 async function sweepOnce(
