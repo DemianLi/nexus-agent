@@ -81,31 +81,10 @@ describe('步驟 7：per-thread 的子行程', () => {
   it('給了組合行程的路徑：它沒跑著就報，跑著不報（#3419）', () => {
     const composition = '/opt/native/nexus-composition';
     const running = [front, conversation, `${composition} --socket /run/c.sock`];
-    expect(
-      perThreadChildrenProblems(running, lib, { path: composition, expectRunning: true }),
-    ).toEqual([]);
-    expect(
-      perThreadChildrenProblems([front, conversation], lib, {
-        path: composition,
-        expectRunning: true,
-      }),
-    ).toEqual([expect.stringContaining(composition)]);
-  });
-
-  it('開關關著：組合行程沒在跑不報，跑著就報（#3425）', () => {
-    const composition = '/opt/native/nexus-composition';
-    expect(
-      perThreadChildrenProblems([front, conversation], lib, {
-        path: composition,
-        expectRunning: false,
-      }),
-    ).toEqual([]);
-    expect(
-      perThreadChildrenProblems([front, conversation, `${composition} --socket /run/c.sock`], lib, {
-        path: composition,
-        expectRunning: false,
-      }),
-    ).toEqual([expect.stringContaining('開關關著')]);
+    expect(perThreadChildrenProblems(running, lib, composition)).toEqual([]);
+    expect(perThreadChildrenProblems([front, conversation], lib, composition)).toEqual([
+      expect.stringContaining(composition),
+    ]);
   });
 
   it('打包少了 nexus-composition：監督行程旁邊沒有就報（#3419）', () => {
