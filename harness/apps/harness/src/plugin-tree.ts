@@ -109,6 +109,7 @@ import { BUILTIN_ROW_IDS } from './builtin-rows.js';
 import type { BuiltinRowId } from './builtin-rows.js';
 import type { HostService, RowContributions } from './plugin-contributions.js';
 import { ThreadSessions } from './thread-sessions.js';
+import { installV2Adapter } from './v2-adapter.js';
 import { DEFAULT_THREAD_SERVICE_GRANTS, deniedThreadServices } from './thread-service-grants.js';
 import type { ThreadServiceGrants } from './thread-service-grants.js';
 
@@ -557,6 +558,7 @@ export class PluginTree {
     });
     await root.plugin(Loader);
     root.loader.resolver = resolveBareSpecifier;
+    installV2Adapter(root.loader);
     // Loader 自我停用那一格的呼叫點發的（`harness/vendor/loader` 本地修改第 10 條）：只有插件自己 `ctx.fiber.dispose()` 才有。
     root.on('loader/self-disable', (entry, legacy) => this.#noteSelfDisable(root, entry, legacy));
     const builtinRows = {
@@ -1227,6 +1229,7 @@ export async function mountDetached(mount: DetachedMount): Promise<RowContributi
   try {
     await root.plugin(Loader);
     root.loader.resolver = resolveBareSpecifier;
+    installV2Adapter(root.loader);
     const builtinRows = {
       [TOOLS_ROW_ID]: provider.Provider,
       [PROJECTIONS_ROW_ID]: projections.Provider,
