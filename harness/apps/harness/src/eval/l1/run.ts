@@ -12,7 +12,7 @@ import type { BenchmarkCase } from '../dataset.js';
 import type { TokenUsage } from '../runner.js';
 import { CompositionProbe, verifyComposition } from './composition.js';
 import { gradeTrial } from './grade.js';
-import type { L1Case, L1Check } from './types.js';
+import type { L1Case, L1Check, L1Observation } from './types.js';
 import { stableStringify } from '../../stable-stringify.js';
 
 export interface L1Trial {
@@ -22,6 +22,8 @@ export interface L1Trial {
   /** 過不過；資料損失是 `null`。 */
   readonly pass: boolean | null;
   readonly checks?: readonly L1Check[];
+  /** 判分時看到的工具呼叫（順序與參數）與最後的回覆；`graded` 才有。 */
+  readonly observation?: Pick<L1Observation, 'toolCalls' | 'finalText'>;
   readonly failure?: {
     readonly reason: FailureReason;
     readonly message: string;
@@ -110,6 +112,10 @@ export async function runL1Trial(testCase: L1Case, options: RunL1Options): Promi
       status: 'graded',
       pass: verdict.pass,
       checks: verdict.checks,
+      observation: {
+        toolCalls: run.toolCalls.map((call) => ({ name: call.name, args: call.args })),
+        finalText: run.finalText,
+      },
       seconds: secondsSince(started),
       toolCalls: run.toolCalls.length,
       ...(run.usage === undefined
