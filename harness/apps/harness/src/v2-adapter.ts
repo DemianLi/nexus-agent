@@ -47,7 +47,7 @@ function provideService(ctx: Context, token: string, version: string, value: obj
   const instance = new Provided(ctx);
   for (let source: object | null = value; source !== null && source !== Object.prototype;) {
     for (const key of Reflect.ownKeys(source)) {
-      if (key === 'constructor' || key in instance) continue;
+      if (key in instance) continue;
       Object.defineProperty(instance, key, {
         enumerable: true,
         get: () => {
@@ -90,8 +90,8 @@ export function adaptV2Module(module: V2Module): AdaptedPlugin {
           consume.optional === true
             ? ctx.get(consume.token)
             : (ctx as unknown as Record<string, unknown>)[consume.token];
-        if (typeof found === 'object' && found !== null) {
-          handles[consume.token] = handleCollectingDisposers(found, disposers);
+        if (found !== undefined) {
+          handles[consume.token] = handleCollectingDisposers(found as object, disposers);
         }
       }
       const provided: unknown = await (module.apply as (...args: unknown[]) => unknown)(

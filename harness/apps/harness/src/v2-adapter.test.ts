@@ -25,6 +25,7 @@ const toolsToken = defineToken<Tools>('tools', '2.0.0');
 function toolsProvider(log: string[]) {
   const items: string[] = [];
   class ToolsService extends ContractService<Tools> implements Tools {
+    readonly kind = 'tools-field';
     constructor(ctx: Context) {
       super(ctx, toolsToken);
     }
@@ -47,8 +48,12 @@ function toolsProvider(log: string[]) {
 async function boot(builtins: Record<string, unknown>) {
   const root = new Context();
   const errors: Message[] = [];
+  const infos: Message[] = [];
   root.logger.exporter({
-    export: (message) => void (message.type === 'error' && errors.push(message)),
+    export: (message) => {
+      if (message.type === 'error') errors.push(message);
+      if (message.type === 'info') infos.push(message);
+    },
   });
   await root.plugin(Loader);
   installV2Adapter(root.loader);
@@ -56,7 +61,7 @@ async function boot(builtins: Record<string, unknown>) {
   const create = (options: EntryOptions) =>
     root.loader.create(options as Omit<EntryOptions, 'id'>, null);
   const state = (id: string) => root.loader.resolve(id).fiber?.ctx.fiber.state;
-  return { root, create, state, errors };
+  return { root, create, state, errors, infos };
 }
 
 const widgetModule = { manifest: v2WidgetManifest, apply: v2WidgetPlugin.apply };
@@ -303,6 +308,7 @@ describe('判斷表上補的方向', () => {
   it('provides 的服務：方法綁回原值（this 可用）、非函式屬性照讀、constructor 與已有的鍵不被蓋', async () => {
     class Counter {
       readonly label = '計數';
+      readonly name = '值上的 name';
       #n = 0;
       next(): number {
         this.#n += 1;
@@ -340,6 +346,101 @@ describe('判斷表上補的方向', () => {
     expect(seen?.label).toBe('計數');
     expect(seen?.name).toBe('counter');
     await root.fiber.dispose();
+  });
+});
+
+describe('判斷表上補的方向（二）', () => {
+  it('經 handle 讀服務上非函式的欄位：拿到的是值', async () => {
+    const { ToolsService } = toolsProvider([]);
+    let kind: unknown;
+    const probe = {
+      manifest: v2WidgetManifest,
+      apply(handles: HandlesOf<typeof v2WidgetManifest.consumes>) {
+        kind = (handles.tools as unknown as { kind: unknown }).kind;
+      },
+    };
+    const { root, create } = await boot({ tools: ToolsService, probe });
+    await create({ id: 'tools', name: 'cordis:tools' });
+    await create({ id: 'probe', name: 'cordis:probe', config: {} });
+    await root.loader.await();
+    expect(kind).toBe('tools-field');
+    await root.fiber.dispose();
+  });
+
+  it('log handle：寫進這一列的 logger', async () => {
+    const { ToolsService } = toolsProvider([]);
+    const { root, create, infos } = await boot({ tools: ToolsService, widget: widgetModule });
+    await create({ id: 'tools', name: 'cordis:tools' });
+    await create({ id: 'widget', name: 'cordis:widget', config: { label: '記一筆' } });
+    await root.loader.await();
+    expect(infos.flatMap((m) => m.args.map(String)).join('\n')).toContain('記一筆');
+    await root.fiber.dispose();
+  });
+
+  it('設定經 manifest.config 驗過並補預設值', async () => {
+    const { ToolsService, items } = toolsProvider([]);
+    const { root, create } = await boot({ tools: ToolsService, widget: widgetModule });
+    await create({ id: 'tools', name: 'cordis:tools' });
+    await create({ id: 'widget', name: 'cordis:widget', config: {} });
+    await root.loader.await();
+    expect(items).toEqual(['widget']);
+    await root.fiber.dispose();
+  });
+
+  it.each([
+    ['null', null],
+    ['字串', 'hello'],
+    ['undefined', undefined],
+  ])('provides 的服務回傳 %s：那一列起不來，錯誤指名 token', async (_name, value) => {
+    const bad = {
+      manifest: defineManifestV2({
+        id: 'bad-provider',
+        version: '1.0.0',
+        owner: 'o',
+        contract: 'v2',
+        provides: [defineProvide<object>()('greeter', '1.0.0')],
+        consumes: [],
+        config: z.strictObject({}),
+        reload: { code: 'restart', config: 'next-thread' },
+        capabilities: [],
+      }),
+      apply: () => ({ greeter: value }),
+    };
+    const { root, create, state, errors } = await boot({ bad });
+    await create({ id: 'bad-provider', name: 'cordis:bad', config: {} });
+    await root.loader.await();
+    expect(state('bad-provider')).not.toBe(2);
+    expect(errors.flatMap((m) => m.args.map(String)).join('\n')).toContain('greeter');
+    await root.fiber.dispose();
+  });
+
+  it('isV2Module：不是物件、沒有 manifest、manifest 不是物件都是 false', () => {
+    expect(isV2Module(null)).toBe(false);
+    expect(isV2Module(undefined)).toBe(false);
+    expect(isV2Module('字串')).toBe(false);
+    expect(isV2Module({})).toBe(false);
+    expect(isV2Module({ manifest: null })).toBe(false);
+    expect(isV2Module({ manifest: 'v2' })).toBe(false);
+    expect(isV2Module(widgetModule)).toBe(true);
+  });
+
+  it('installV2Adapter：先經原本的 unwrapExports（default 照取），而且原函式的 this 還是 Loader', () => {
+    const loader = {
+      marker: 'loader',
+      unwrapExports(this: { marker: string }, exports: unknown): unknown {
+        expect(this.marker).toBe('loader');
+        return (exports as { default?: unknown }).default ?? exports;
+      },
+    };
+    installV2Adapter(loader);
+    const legacy = { name: 'legacy', apply() {} };
+    expect(loader.unwrapExports({ default: legacy })).toBe(legacy);
+    expect(loader.unwrapExports({ default: widgetModule })).not.toBe(widgetModule);
+    expect((loader.unwrapExports({ default: widgetModule }) as { inject: unknown }).inject).toEqual(
+      {
+        tools: { range: '^2.0.0' },
+      },
+    );
   });
 });
 
