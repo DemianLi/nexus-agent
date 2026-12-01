@@ -91,6 +91,7 @@ fn group(name: &'static str, rows: Vec<Row>) -> Row {
     Row::Group {
         name,
         disabled: false,
+        owner: None,
         rows,
     }
 }

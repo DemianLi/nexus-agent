@@ -27,13 +27,16 @@
 //! 插件的 apply、poll、listener、計時器、收尾一律回 `Result`，內核接住之後轉成 [`KernelEvent`]，不往外丟。
 //! release 建置是 `panic = "abort"`：插件 panic 等於宿主死掉，交給監督行程重起。
 //!
-//! 還沒做的一項（isolate，#2598），呼叫入口回 [`KernelError::NotImplemented`]、寫一行 log、
-//! 送一筆 [`KernelEvent::NotImplemented`]，不靜默略過。
+//! # 綁定與擁有者
+//!
+//! 服務表有多份提供者：同名同主體一份，不同主體互不可見。消費者以 uid 綁到提供者實體，epoch 由綁定組成；
+//! 擁有者（主體路徑）與前綴檢查、明確接線都在 [`binding`]。
 //!
 //! # 期望樹與提交
 //!
 //! 執行期改樹只有一個入口：[`Kernel::commit`]，細節在 [`commit`] 模組。啟動時第一次填樹用 [`Kernel::load`]。
 
+pub mod binding;
 pub mod commit;
 pub mod config;
 pub mod deadline;
@@ -50,6 +53,7 @@ use std::time::{Duration, Instant};
 
 use crate::json::Value;
 
+pub use binding::{Binding, Subject};
 pub use commit::{CommitError, CommitId, Tree};
 pub use config::{ConfigError, Fields};
 pub use deadline::{Applied, Effect, Limits, OnDispose, Step};
@@ -64,8 +68,6 @@ use service::{Impl, Store};
 
 /// 宿主清單裡 `intercept` 欄位還沒做（#2596）。
 pub const CARD_LOADER_DIFF: u32 = 2596;
-/// isolate（#2598）。
-pub const CARD_ISOLATE: u32 = 2598;
 
 /// fiber 的編號。fiber 收掉之後編號不會被重用成別的 fiber：舊編號一律查不到。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -146,9 +148,15 @@ pub enum KernelError {
     Config(ConfigError),
     /// `interval` 的間隔是 0。
     ZeroInterval,
-    NotImplemented {
-        what: &'static str,
-        card: u32,
+    /// 消費者的主體綁不到那個提供者：主體不同、也不在提供者共享的前綴底下。
+    Denied {
+        service: String,
+        consumer: String,
+        provider: String,
+    },
+    /// 明確接線的消費者沒有宣告 `inject` 這個服務。
+    NotInjected {
+        service: String,
     },
 }
 
@@ -176,7 +184,17 @@ impl fmt::Display for KernelError {
             KernelError::UnknownFiber => f.write_str("沒有這個 fiber"),
             KernelError::Config(error) => write!(f, "設定不合法：{error}"),
             KernelError::ZeroInterval => f.write_str("interval 的間隔不能是 0"),
-            KernelError::NotImplemented { what, card } => write!(f, "{what} 還沒實作（#{card}）"),
+            KernelError::Denied {
+                service,
+                consumer,
+                provider,
+            } => write!(
+                f,
+                "服務 {service} 不能綁：消費者的主體是 {consumer}，提供者的主體是 {provider}，沒有共享給它"
+            ),
+            KernelError::NotInjected { service } => {
+                write!(f, "沒有宣告 inject 服務 {service}，不能接線")
+            }
         }
     }
 }
@@ -307,11 +325,29 @@ pub enum Row {
         config: Value,
         disabled: bool,
     },
+    /// `owner` 有值，這個 group 底下整棵子樹的主體換成它（一人一份：同一份列對每個擁有者各掛一個 group，見 [`Row::per_owner`]）；
+    /// 沒有就承自父層。
     Group {
         name: &'static str,
         disabled: bool,
+        owner: Option<Subject>,
         rows: Vec<Row>,
     },
+}
+
+impl Row {
+    /// 由範本（同一批列）對每個擁有者生出一個 group，每個 group 的主體是那個擁有者。
+    pub fn per_owner(name: &'static str, owners: &[Subject], rows: &[Row]) -> Vec<Row> {
+        owners
+            .iter()
+            .map(|owner| Row::Group {
+                name,
+                disabled: false,
+                owner: Some(owner.clone()),
+                rows: rows.to_vec(),
+            })
+            .collect()
+    }
 }
 
 /// 內核送給宿主的事件。宿主決定哪些寫 log、哪些寫稽核。
@@ -376,23 +412,28 @@ pub enum KernelEvent {
         range: String,
         version: Option<String>,
     },
-    NotImplemented {
-        what: &'static str,
-        card: u32,
+    /// 綁定被擁有者檢查拒絕（稽核用）：`name` 這個 fiber 的 `service` 不能綁到 `provider`。
+    /// 同一個 fiber 對同一個提供者只送一次。
+    BindingDenied {
+        fiber: FiberId,
+        name: String,
+        service: String,
+        provider: String,
+    },
+    /// 這個 fiber 看得到的同名提供者不只一個，又沒有明確接線；它停在 PENDING。`providers` 是那些提供者 fiber 的名字。
+    /// 同一個 fiber 對同一個服務只送一次，等到解析成功才重新計。
+    Ambiguous {
+        fiber: FiberId,
+        name: String,
+        service: String,
+        providers: Vec<String>,
     },
     /// [`Kernel::commit`] 同步拒絕了這棵樹，什麼都沒動。
-    CommitRejected {
-        error: String,
-    },
+    CommitRejected { error: String },
     /// 這次提交的候選都健康，已經切換：舊版開始卸載。
-    Committed {
-        commit: CommitId,
-    },
+    Committed { commit: CommitId },
     /// 這次提交的候選有失敗、或沒能穩定成 ACTIVE：候選收掉，舊版沒動。
-    CommitFailed {
-        commit: CommitId,
-        error: String,
-    },
+    CommitFailed { commit: CommitId, error: String },
     /// 一次推進做到 [`Limits::max_steps`] 步還有剩，剩下的留到下一次推進。`run` 裡推進兩次，所以一次 `run` 最多送兩筆。
     Overrun,
 }
@@ -467,6 +508,7 @@ pub struct Kernel {
     rejected: Vec<Rejected>,
     commit: Option<commit::Commit>,
     next_commit: u64,
+    wires: Vec<binding::Wire>,
     limits: Limits,
     now: Instant,
     log: Box<dyn FnMut(&str)>,
@@ -492,6 +534,7 @@ impl Kernel {
             rejected: Vec::new(),
             commit: None,
             next_commit: 0,
+            wires: Vec::new(),
             limits,
             now,
             log: Box::new(|line| eprintln!("kernel: {line}")),
@@ -553,10 +596,15 @@ impl Kernel {
         Ok(())
     }
 
-    /// 以框架的身分讀一個服務：不經 `inject`，只要提供者是 ACTIVE。
+    /// 以框架的身分讀一個服務：不經 `inject`，只要主機層（空主體）的提供者是 ACTIVE。別的主體的提供者用 [`Kernel::service_for`]。
     pub fn service<S: Service>(&self) -> Result<&S, KernelError> {
+        self.service_for(&Subject::root())
+    }
+
+    /// 同 [`Kernel::service`]，讀的是 `subject` 這個主體自己的提供者。
+    pub fn service_for<S: Service>(&self, subject: &Subject) -> Result<&S, KernelError> {
         let uid = self
-            .visible_uid(S::NAME)
+            .visible_uid(S::NAME, subject)
             .ok_or(KernelError::Inactive { service: S::NAME })?;
         service::downcast(
             self.store
@@ -568,7 +616,7 @@ impl Kernel {
     /// 規則同 [`Kernel::service`]。改動不會通知依賴者。
     pub fn service_mut<S: Service>(&mut self) -> Result<&mut S, KernelError> {
         let uid = self
-            .visible_uid(S::NAME)
+            .visible_uid(S::NAME, &Subject::root())
             .ok_or(KernelError::Inactive { service: S::NAME })?;
         service::downcast_mut(
             self.store
@@ -579,7 +627,7 @@ impl Kernel {
 
     /// 照名字取一個用 [`Cx::expose`] 提供、提供者是 ACTIVE 的服務，連同它這次 provide 的 uid：uid 變了就是換了一個實體。
     pub fn remote(&mut self, name: &str) -> Option<(u64, &mut dyn Remote)> {
-        let uid = self.visible_uid(name)?;
+        let uid = self.visible_uid(name, &Subject::root())?;
         let imp = self.store.get_mut(uid)?;
         let as_remote = imp.remote?;
         Some((uid, as_remote(imp.value.as_mut())?))
@@ -716,10 +764,114 @@ impl Kernel {
         }
     }
 
-    fn not_implemented<T>(&mut self, what: &'static str, card: u32) -> Result<T, KernelError> {
-        (self.log)(&format!("{what} 還沒實作（#{card}）"));
-        self.push_event(KernelEvent::NotImplemented { what, card });
-        Err(KernelError::NotImplemented { what, card })
+    /// 明確接線：`consumer` 的 `service` 只綁 `provider` 這一列（fiber）提供的實體，取代自動解析。
+    /// 主體不同又沒有共享給消費者，回 [`KernelError::Denied`]、送一筆 [`KernelEvent::BindingDenied`]，接線不記；
+    /// 提供者還沒提供這個服務時先記下，等提供了才查，查不過一樣送 `BindingDenied`、消費者停在 PENDING。
+    /// 同一個消費者同一個服務再接一次是換接線。已經綁了的消費者，綁的實體正好是接線指的那一列提供的就不動；指向別列，綁定失效、重新解析。
+    pub fn wire(
+        &mut self,
+        consumer: FiberId,
+        service: &str,
+        provider: FiberId,
+    ) -> Result<(), KernelError> {
+        let c = self.fiber(consumer).ok_or(KernelError::UnknownFiber)?;
+        self.fiber(provider).ok_or(KernelError::UnknownFiber)?;
+        if !c.inject.iter().any(|(n, _)| n == service) {
+            return Err(KernelError::NotInjected {
+                service: service.to_string(),
+            });
+        }
+        if let Some(uid) = self.store.of_owner(service, provider) {
+            if !self.may_bind_uid(consumer, uid) {
+                let provider_name = self.fiber_name(provider);
+                let name = self.fiber_name(consumer);
+                self.push_event(KernelEvent::BindingDenied {
+                    fiber: consumer,
+                    name,
+                    service: service.to_string(),
+                    provider: provider_name,
+                });
+                return Err(self.denied(consumer, service, provider));
+            }
+        }
+        self.wires
+            .retain(|w| !(w.consumer == consumer && w.service == service));
+        self.wires.push(binding::Wire {
+            consumer,
+            service: service.to_string(),
+            provider,
+        });
+        self.dirty.push_back(consumer);
+        Ok(())
+    }
+
+    /// 拿掉 [`Kernel::wire`] 記的接線，回到自動解析；本來沒有回 `false`。
+    pub fn unwire(&mut self, consumer: FiberId, service: &str) -> bool {
+        let before = self.wires.len();
+        self.wires
+            .retain(|w| !(w.consumer == consumer && w.service == service));
+        let removed = self.wires.len() != before;
+        if removed {
+            self.dirty.push_back(consumer);
+        }
+        removed
+    }
+
+    /// 綁定圖：每個已經 apply 的消費者的每一條綁定，照消費者槽位順序。
+    pub fn bindings(&self) -> Vec<Binding> {
+        let mut out = Vec::new();
+        for id in self.ids() {
+            let Some(f) = self.fiber(id).filter(|f| f.loaded.is_some()) else {
+                continue;
+            };
+            for (service, uid) in &f.committed {
+                if let Some(imp) = self.store.get(*uid) {
+                    out.push(Binding {
+                        consumer: id,
+                        service: service.clone(),
+                        provider: imp.owner,
+                        uid: *uid,
+                    });
+                }
+            }
+        }
+        out
+    }
+
+    /// 綁著 `provider` 這一列提供的實體的消費者（反向邊）。
+    pub fn dependents_of(&self, provider: FiberId) -> Vec<FiberId> {
+        let mut out = Vec::new();
+        for imp in self.store.values().filter(|i| i.owner == provider) {
+            out.extend(imp.dependents.iter().copied());
+        }
+        out.sort_by_key(|f| (f.index, f.generation));
+        out.dedup();
+        out
+    }
+
+    /// 這個 fiber 的主體。
+    pub fn subject(&self, id: FiberId) -> Option<Subject> {
+        self.fiber(id).map(|f| f.subject.clone())
+    }
+
+    fn denied(&self, consumer: FiberId, service: &str, provider: FiberId) -> KernelError {
+        KernelError::Denied {
+            service: service.to_string(),
+            consumer: self
+                .fiber(consumer)
+                .map_or_else(String::new, |f| f.subject.to_string()),
+            provider: self
+                .fiber(provider)
+                .map_or_else(String::new, |f| f.subject.to_string()),
+        }
+    }
+
+    /// `consumer` 綁不綁得到實體 `uid`：擁有者與前綴檢查只在這裡（[`binding::may_bind`]）。
+    pub(crate) fn may_bind_uid(&self, consumer: FiberId, uid: u64) -> bool {
+        let (Some(c), Some(imp)) = (self.fiber(consumer), self.store.get(uid)) else {
+            return false;
+        };
+        binding::may_bind(&c.subject, &imp.subject, imp.share.as_ref())
     }
 
     pub(crate) fn push_event(&mut self, event: KernelEvent) {
@@ -780,9 +932,10 @@ impl Kernel {
                 Row::Group {
                     name,
                     disabled: false,
+                    owner,
                     rows,
                 } => {
-                    self.mount_group(parent, name, rows.clone());
+                    self.mount_group(parent, name, rows.clone(), owner.clone());
                 }
             }
         }
@@ -804,7 +957,13 @@ impl Kernel {
         }
     }
 
-    fn mount_group(&mut self, parent: FiberId, name: &str, rows: Vec<Row>) -> FiberId {
+    fn mount_group(
+        &mut self,
+        parent: FiberId,
+        name: &str,
+        rows: Vec<Row>,
+        owner: Option<Subject>,
+    ) -> FiberId {
         let group = Fiber::new(
             name.to_string(),
             Some(parent),
@@ -820,6 +979,12 @@ impl Kernel {
             f.group_rows = Some(rows);
         }
         self.adopt(parent, id);
+        if let Some(owner) = owner {
+            if let Some(f) = self.fiber_mut(id) {
+                f.subject = owner.clone();
+                f.owner = Some(owner);
+            }
+        }
         id
     }
 
@@ -883,8 +1048,12 @@ impl Kernel {
         if let Some(p) = self.fiber_mut(parent) {
             p.entries.push(Entry::Child(child));
         }
+        let subject = self.fiber(parent).map(|p| p.subject.clone());
         if let Some(c) = self.fiber_mut(child).filter(|c| c.candidate.is_none()) {
             c.candidate = candidate;
+        }
+        if let (Some(c), Some(subject)) = (self.fiber_mut(child), subject) {
+            c.subject = subject;
         }
         self.dirty.push_back(child);
     }
@@ -901,9 +1070,9 @@ impl Kernel {
         Ok(())
     }
 
-    /// 全樹看得到的那個實體：有人提供、提供者是 ACTIVE。
-    fn visible_uid(&self, name: &str) -> Option<u64> {
-        let uid = self.store.uid_of(name)?;
+    /// `subject` 自己提供的那個實體：有人提供、提供者是 ACTIVE。
+    fn visible_uid(&self, name: &str, subject: &Subject) -> Option<u64> {
+        let uid = self.store.uid_of(name, subject)?;
         let imp = self.store.get(uid)?;
         (self.fiber(imp.owner)?.state == State::Active).then_some(uid)
     }
@@ -932,6 +1101,7 @@ impl Kernel {
     }
 
     fn release_slot(&mut self, id: FiberId) {
+        self.wires.retain(|w| w.consumer != id && w.provider != id);
         if let Some(slot) = self.slots.get_mut(id.index as usize) {
             if slot.generation == id.generation && slot.fiber.is_some() {
                 slot.fiber = None;
@@ -1030,15 +1200,25 @@ impl Cx<'_> {
     }
 
     /// 提供一個服務，算這個 fiber 的 effect，卸載時收回；fiber 是 ACTIVE 時別的 fiber 才看得到。
-    /// 同名已經有人提供（包括自己）回 [`KernelError::AlreadyProvided`]；fiber 正在卸載回 [`KernelError::InactiveEffect`]。
+    /// 同名、同主體已經有人提供（包括自己）回 [`KernelError::AlreadyProvided`]；別的主體各有自己那一份，互不影響。
+    /// fiber 正在卸載回 [`KernelError::InactiveEffect`]。
     /// 每次 provide 都是新實體，依賴者會跟著重載。
     pub fn provide<S: Service>(&mut self, value: S) -> Result<(), KernelError> {
-        self.provide_inner(value, None, None)
+        self.provide_inner(value, None, None, None)
+    }
+
+    /// 同 [`Cx::provide`]，另外共享給主體以 `prefix` 開頭的消費者；同主體的消費者不用共享也綁得到。
+    pub fn provide_shared<S: Service>(
+        &mut self,
+        value: S,
+        prefix: &Subject,
+    ) -> Result<(), KernelError> {
+        self.provide_inner(value, None, Some(prefix.clone()), None)
     }
 
     /// 同 [`Cx::provide`]，另外讓宿主連線上的 `call` 照 `S::NAME` 叫得到它（[`Remote`]）。
     pub fn expose<S: Service + Remote>(&mut self, value: S) -> Result<(), KernelError> {
-        self.provide_inner(value, None, Some(remote::as_remote::<S>))
+        self.provide_inner(value, None, None, Some(remote::as_remote::<S>))
     }
 
     /// 帶版本提供；依賴者宣告的 semver 範圍拿這個版本比。
@@ -1048,23 +1228,29 @@ impl Cx<'_> {
         version: &str,
     ) -> Result<(), KernelError> {
         let version = Version::parse(version).map_err(|e| KernelError::Config(ConfigError(e.0)))?;
-        self.provide_inner(value, Some(version), None)
+        self.provide_inner(value, Some(version), None, None)
     }
 
     fn provide_inner<S: Service>(
         &mut self,
         value: S,
         version: Option<Version>,
+        share: Option<Subject>,
         remote: Option<remote::AsRemote>,
     ) -> Result<(), KernelError> {
         let k = &mut *self.kernel;
         k.can_register(self.fiber)?;
+        let subject = k
+            .fiber(self.fiber)
+            .map_or_else(Subject::root, |f| f.subject.clone());
         let imp = Impl {
             name: S::NAME,
             type_id: std::any::TypeId::of::<S>(),
             key: ServiceKey::of::<S>(),
             value: Box::new(value),
             owner: self.fiber,
+            subject,
+            share,
             version,
             dependents: Vec::new(),
             remote,
@@ -1214,10 +1400,5 @@ impl Cx<'_> {
             f.entries.push(Entry::Timer(id));
         }
         Ok(())
-    }
-
-    /// 在這個 fiber 底下設一道服務的隔離邊界（#2598），還沒做。
-    pub fn isolate(&mut self, _service: &str) -> Result<(), KernelError> {
-        self.kernel.not_implemented("isolate", CARD_ISOLATE)
     }
 }

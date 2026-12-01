@@ -33,6 +33,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::Arc;
 
+use super::binding::Subject;
 use super::fiber::Entry;
 use super::service::Impl;
 use super::{
@@ -92,6 +93,7 @@ enum Fresh {
     },
     Group {
         name: &'static str,
+        owner: Option<Subject>,
         rows: Vec<Row>,
     },
 }
@@ -111,7 +113,7 @@ pub(crate) struct Commit {
     doomed: Vec<FiberId>,
     groups: Vec<(FiberId, Vec<Row>)>,
     levels: Vec<(FiberId, Vec<Row>)>,
-    pub staged: HashMap<&'static str, u64>,
+    pub staged: HashMap<(&'static str, Subject), u64>,
 }
 
 fn row_key(row: &Row) -> (&str, bool) {
@@ -229,8 +231,14 @@ impl Kernel {
                         None => plan.adds.push((parent, fresh)),
                     }
                 }
-                Row::Group { name, rows, .. } => match matched {
-                    Some(old) if self.fiber(old).is_some_and(|f| f.group_rows.is_some()) => {
+                Row::Group {
+                    name, rows, owner, ..
+                } => match matched {
+                    Some(old)
+                        if self
+                            .fiber(old)
+                            .is_some_and(|f| f.group_rows.is_some() && f.owner == *owner) =>
+                    {
                         used.insert(old);
                         self.plan_level(old, rows, &format!("{here}/"), plan)?;
                         plan.groups.push((old, rows.clone()));
@@ -242,6 +250,7 @@ impl Kernel {
                             old,
                             Fresh::Group {
                                 name,
+                                owner: owner.clone(),
                                 rows: rows.clone(),
                             },
                         ));
@@ -252,6 +261,7 @@ impl Kernel {
                             parent,
                             Fresh::Group {
                                 name,
+                                owner: owner.clone(),
                                 rows: rows.clone(),
                             },
                         ));
@@ -284,6 +294,7 @@ impl Kernel {
                     name,
                     rows,
                     disabled: false,
+                    ..
                 } => self.validate(rows, &format!("{path}{name}/"))?,
                 _ => {}
             }
@@ -355,7 +366,7 @@ impl Kernel {
                 }
                 id
             }
-            Fresh::Group { name, rows } => self.mount_group(parent, name, rows),
+            Fresh::Group { name, owner, rows } => self.mount_group(parent, name, rows, owner),
         };
         if let Some(f) = self.fiber_mut(id) {
             f.candidate = Some(commit);
@@ -365,13 +376,14 @@ impl Kernel {
 
     pub(crate) fn stage(&mut self, owner: FiberId, imp: Impl) -> Result<u64, u64> {
         let name = imp.name;
+        let key = (name, imp.subject.clone());
         let id = self.fiber(owner).and_then(|f| f.candidate);
         if let Some(c) = self.commit.as_ref().filter(|c| Some(c.id) == id) {
-            if let Some(&uid) = c.staged.get(name) {
+            if let Some(&uid) = c.staged.get(&key) {
                 return Err(uid);
             }
         }
-        if let Some(existing) = self.store.uid_of(name) {
+        if let Some(existing) = self.store.uid_of(name, &imp.subject) {
             let doomed = self
                 .store
                 .get(existing)
@@ -382,7 +394,7 @@ impl Kernel {
         }
         let uid = self.store.insert_staged(imp);
         if let Some(c) = self.commit.as_mut().filter(|c| Some(c.id) == id) {
-            c.staged.insert(name, uid);
+            c.staged.insert(key, uid);
         }
         Ok(uid)
     }
@@ -475,7 +487,7 @@ impl Kernel {
             }
         }
         let mut names = Vec::new();
-        for (name, uid) in &commit.staged {
+        for ((name, _), uid) in &commit.staged {
             self.store.publish(*uid);
             names.push(*name);
         }

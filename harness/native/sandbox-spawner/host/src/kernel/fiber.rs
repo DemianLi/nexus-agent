@@ -1,15 +1,18 @@
 //! fiber 的狀態機。對外的語意寫在 [`super`] 的模組文件；這裡只寫實作上的不變量。
 //!
 //! - `target` 是現在該套的 epoch（`None` 是不該啟用），`loaded` 是插件實際 apply 時的 epoch。兩者不同，就要卸載或載入。
-//!   epoch 是依賴實體的 uid：依賴換手，epoch 就不同。
+//!   epoch 是消費者實際綁定的 uid（綁定圖見 [`super::binding`]）：綁定的實體還有效就沿用，同名的新實體出現不換；
+//!   綁定的實體失效（提供者離開 ACTIVE、被收掉、授權或版本不再符合）才重新解析，結果不同 epoch 才不同。
 //! - 失敗或自我停用之後 `target` 恆為 `None`；這個 fiber 的設定不會再變，照設定列掛上的，要救只能由 [`Kernel::commit`] 換一個候選頂替它；不是照設定列掛上的不歸提交管，要換只能收掉再重掛。
 //! - 只有 [`Kernel::settle`] 呼叫 `step`。`step` 會呼叫插件；插件經 `Cx` 做的登記只把 fiber 排進 `dirty`，
 //!   emit 同步呼叫 listener，listener 也一樣，都不會重入 `step`。
 
+use std::collections::HashMap;
 use std::mem;
 use std::sync::Arc;
 use std::time::Instant;
 
+use super::binding::Subject;
 use super::deadline::{later, Effect, Step};
 use super::{
     Applied, Cx, FiberId, Health, Kernel, KernelError, KernelEvent, Plugin, PluginError, Range,
@@ -80,6 +83,14 @@ pub(crate) struct Fiber {
     pub phase: Phase,
     /// 已經送過 `ContractMismatch` 的實體 uid。
     pub mismatch_seen: Vec<u64>,
+    /// 這個 fiber（與它底下的子樹）的主體；沒有自己的 `owner` 就承自父 fiber。
+    pub subject: Subject,
+    /// group 列帶的擁有者；提交時拿來比列有沒有換擁有者。
+    pub owner: Option<Subject>,
+    /// 已經送過 `Ambiguous` 的服務名。
+    pub ambiguous_seen: Vec<String>,
+    /// 已經送過 `BindingDenied` 的提供者實體 uid。
+    pub denied_seen: Vec<u64>,
 }
 
 impl Fiber {
@@ -114,6 +125,10 @@ impl Fiber {
             entries: Vec::new(),
             phase: Phase::Idle,
             mismatch_seen: Vec::new(),
+            subject: Subject::root(),
+            owner: None,
+            ambiguous_seen: Vec::new(),
+            denied_seen: Vec::new(),
         }
     }
 
@@ -129,6 +144,10 @@ enum Resolve {
     Found(u64),
     Missing,
     Mismatch(u64),
+    /// 明確接線指的提供者，消費者的主體綁不到。
+    Denied(u64),
+    /// 看得到的提供者不只一個，又沒有明確接線。
+    Ambiguous(Vec<u64>),
 }
 
 impl Kernel {
@@ -194,20 +213,94 @@ impl Kernel {
         }
     }
 
-    fn lookup_uid(&self, id: FiberId, name: &str) -> Option<u64> {
+    /// `id` 這個 fiber 解析名字時看到的實體：名字表指著的（每個主體一個），加上它所屬的提交暫存的。
+    fn providers_of(&self, id: FiberId, name: &str) -> Vec<u64> {
+        let mut by_subject: HashMap<Subject, u64> = self
+            .store
+            .published(name)
+            .into_iter()
+            .filter_map(|uid| Some((self.store.get(uid)?.subject.clone(), uid)))
+            .collect();
         if let (Some(c), Some(commit)) = (self.fiber(id).and_then(|f| f.candidate), &self.commit) {
             if commit.id == c {
-                if let Some(uid) = commit.staged.get(name) {
-                    return Some(*uid);
+                for ((n, subject), uid) in &commit.staged {
+                    if *n == name {
+                        by_subject.insert(subject.clone(), *uid);
+                    }
                 }
             }
         }
-        self.store.uid_of(name)
+        let mut uids: Vec<u64> = by_subject.into_values().collect();
+        uids.sort_unstable();
+        uids
     }
 
-    fn resolve(&self, id: FiberId, (name, range): &InjectDecl) -> Resolve {
-        let Some(uid) = self.lookup_uid(id, name) else {
+    /// 綁定還有效就沿用：實體還在、提供者 ACTIVE、授權與版本範圍都還符合、接線沒改指別處。
+    fn sticky(&self, id: FiberId, (name, range): &InjectDecl) -> Option<u64> {
+        let f = self.fiber(id)?;
+        f.loaded.as_ref()?;
+        let (_, uid) = f.committed.iter().find(|(n, _)| n == name)?;
+        let imp = self.store.get(*uid)?;
+        let wired = self
+            .wires
+            .iter()
+            .find(|w| w.consumer == id && w.service == *name);
+        let ok = imp.owner != id
+            && self.fiber(imp.owner).map(|p| p.state) == Some(State::Active)
+            && self.may_bind_uid(id, *uid)
+            && wired.is_none_or(|w| w.provider == imp.owner)
+            && range
+                .as_ref()
+                .is_none_or(|(r, _)| imp.version.is_some_and(|v| r.satisfies(v)));
+        ok.then_some(*uid)
+    }
+
+    fn resolve(&self, id: FiberId, decl: &InjectDecl) -> Resolve {
+        let (name, range) = decl;
+        if let Some(uid) = self.sticky(id, decl) {
+            return Resolve::Found(uid);
+        }
+        let Some(consumer) = self.fiber(id) else {
             return Resolve::Missing;
+        };
+        let all = self.providers_of(id, name);
+        let wired = self
+            .wires
+            .iter()
+            .find(|w| w.consumer == id && w.service == *name);
+        let uid = match wired {
+            Some(wire) => {
+                let Some(uid) = all
+                    .into_iter()
+                    .find(|u| self.store.get(*u).is_some_and(|i| i.owner == wire.provider))
+                else {
+                    return Resolve::Missing;
+                };
+                if !self.may_bind_uid(id, uid) {
+                    return Resolve::Denied(uid);
+                }
+                uid
+            }
+            None => {
+                let seen: Vec<u64> = all
+                    .into_iter()
+                    .filter(|u| {
+                        self.store.get(*u).is_some_and(|i| {
+                            i.owner != id
+                                && super::binding::may_bind(
+                                    &consumer.subject,
+                                    &i.subject,
+                                    i.share.as_ref(),
+                                )
+                        })
+                    })
+                    .collect();
+                match seen.as_slice() {
+                    [] => return Resolve::Missing,
+                    [uid] => *uid,
+                    _ => return Resolve::Ambiguous(seen),
+                }
+            }
         };
         let Some(imp) = self.store.get(uid) else {
             return Resolve::Missing;
@@ -233,15 +326,67 @@ impl Kernel {
         let mut missing = false;
         for decl in &decls {
             match self.resolve(id, decl) {
-                Resolve::Found(uid) => epoch.push(uid),
+                Resolve::Found(uid) => {
+                    epoch.push(uid);
+                    if let Some(f) = self.fiber_mut(id) {
+                        f.ambiguous_seen.retain(|s| *s != decl.0);
+                    }
+                }
                 Resolve::Missing => missing = true,
                 Resolve::Mismatch(uid) => {
                     missing = true;
                     self.report_mismatch(id, decl, uid);
                 }
+                Resolve::Denied(uid) => {
+                    missing = true;
+                    self.report_denied(id, decl, uid);
+                }
+                Resolve::Ambiguous(uids) => {
+                    missing = true;
+                    self.report_ambiguous(id, decl, &uids);
+                }
             }
         }
         (!missing).then_some(epoch)
+    }
+
+    fn report_denied(&mut self, id: FiberId, (service, _): &InjectDecl, uid: u64) {
+        let provider = self
+            .store
+            .get(uid)
+            .map_or_else(|| "?".to_string(), |i| self.fiber_name(i.owner));
+        let Some(f) = self.fiber_mut(id) else { return };
+        if f.denied_seen.contains(&uid) {
+            return;
+        }
+        f.denied_seen.push(uid);
+        let name = f.name.clone();
+        self.push_event(KernelEvent::BindingDenied {
+            fiber: id,
+            name,
+            service: service.clone(),
+            provider,
+        });
+    }
+
+    fn report_ambiguous(&mut self, id: FiberId, (service, _): &InjectDecl, uids: &[u64]) {
+        let providers: Vec<String> = uids
+            .iter()
+            .filter_map(|u| self.store.get(*u))
+            .map(|i| self.fiber_name(i.owner))
+            .collect();
+        let Some(f) = self.fiber_mut(id) else { return };
+        if f.ambiguous_seen.contains(service) {
+            return;
+        }
+        f.ambiguous_seen.push(service.clone());
+        let name = f.name.clone();
+        self.push_event(KernelEvent::Ambiguous {
+            fiber: id,
+            name,
+            service: service.clone(),
+            providers,
+        });
     }
 
     fn report_mismatch(&mut self, id: FiberId, (service, range): &InjectDecl, uid: u64) {
