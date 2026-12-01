@@ -18,6 +18,7 @@ import type { HostClient } from '@nexus/host-bridge';
 
 import { ConversationControl } from './conversation-control.js';
 import { connectHost, createConversationHostBridge, parseHostSocketArg } from './host-client.js';
+import { createKernelLeaf } from './kernel-leaf-host.js';
 import { startPairLeaf } from './pair-leaf.js';
 import { openPeerSocketAuth } from './peer-socket-auth.js';
 import { installServeProcessLifecycle, runServe } from './serve-run.js';
@@ -30,10 +31,14 @@ const HEARTBEAT_MS = 1_000;
 /** 結束前最多等 serve 收尾多久；橋斷後的結束走這條（{@link startPairLeaf}）。 */
 const PAIR_EXIT_CLOSE_MS = 5_000;
 
-/** 拆出 `--socket <path>` 與有給的 `--pair-socket <path>`，其餘原樣交給 serve。 */
+/**
+ * 拆出 `--socket <path>`、有給的 `--pair-socket <path>` 與可重複的 `--kernel-row <id>`（核心掛在葉子上的列，#3444，要跟 `--pair-socket` 一起給），
+ * 其餘原樣交給 serve。
+ */
 export function parseConversationArgs(argv: readonly string[]): {
   readonly socketPath: string;
   readonly pairSocketPath?: string;
+  readonly kernelRows?: readonly string[];
   readonly serveArgv: readonly string[];
 } {
   const index = argv.indexOf('--socket');
@@ -42,16 +47,32 @@ export function parseConversationArgs(argv: readonly string[]): {
     throw new Error('對話行程要 --socket <path>');
   }
   const afterSocket = [...argv.slice(0, index), ...argv.slice(index + 2)];
-  const pairIndex = afterSocket.indexOf('--pair-socket');
-  if (pairIndex === -1) return { socketPath, serveArgv: afterSocket };
-  const pairSocketPath = afterSocket[pairIndex + 1];
+  const kernelRows: string[] = [];
+  const rest: string[] = [];
+  for (let at = 0; at < afterSocket.length; at += 1) {
+    if (afterSocket[at] !== '--kernel-row') {
+      rest.push(afterSocket[at]!);
+      continue;
+    }
+    const id = afterSocket[at + 1];
+    if (id === undefined || id.startsWith('--')) throw new Error('--kernel-row 要給列 id');
+    kernelRows.push(id);
+    at += 1;
+  }
+  const pairIndex = rest.indexOf('--pair-socket');
+  if (pairIndex === -1) {
+    if (kernelRows.length > 0) throw new Error('--kernel-row 要跟 --pair-socket 一起給');
+    return { socketPath, serveArgv: rest };
+  }
+  const pairSocketPath = rest[pairIndex + 1];
   if (pairSocketPath === undefined || pairSocketPath.startsWith('--')) {
     throw new Error('--pair-socket 要給路徑');
   }
   return {
     socketPath,
     pairSocketPath,
-    serveArgv: [...afterSocket.slice(0, pairIndex), ...afterSocket.slice(pairIndex + 2)],
+    ...(kernelRows.length > 0 && { kernelRows }),
+    serveArgv: [...rest.slice(0, pairIndex), ...rest.slice(pairIndex + 2)],
   };
 }
 
@@ -69,6 +90,7 @@ async function main(): Promise<void> {
     const {
       socketPath,
       pairSocketPath,
+      kernelRows,
       serveArgv: rest,
     } = parseConversationArgs(process.argv.slice(2));
     const { hostSocket, rest: serveArgv } = parseHostSocketArg(rest);
@@ -85,6 +107,7 @@ async function main(): Promise<void> {
         boundThread: () => bound.control?.boundThread,
         onTurn: (threadId, phase) => bound.control?.turn(threadId, phase),
         ...(hostBridge !== undefined && { hostBridge: hostBridge.bridge }),
+        ...(kernelRows !== undefined && { kernelRows }),
       },
     });
     if (running?.conversationHandler === undefined) {
@@ -116,9 +139,13 @@ async function main(): Promise<void> {
     });
     bound.control = control;
     control.ready();
+    const kernelTree = running.kernelTree;
     await startPairLeaf({
       socketPath: pairSocketPath,
       control,
+      ...(kernelTree !== undefined && {
+        kernel: (report) => createKernelLeaf(kernelTree, report, (line) => console.error(line)),
+      }),
       log: (line) => console.error(line),
       exit: async (code) => {
         control.close();

@@ -61,6 +61,15 @@ export interface ToolThreadSourceEntry {
 export interface ToolsProviderHandle {
   /** 掛進 Loader 的 `builtins`（或 `ctx.plugin`）的那個服務類別。每次 {@link createToolsProvider} 的狀態都是新的。 */
   readonly Provider: new (ctx: Context) => ToolRegistry;
+  /**
+   * 不經 Cordis 的 `ctx.tools.register` 登記一個工具：`source` 由呼叫端指名（Cordis 路上是登記者那一列的 id）。同一個工具名已經有人登記就拋，
+   * 規則與 `register` 相同。回收回這一筆的函式。
+   */
+  adopt(
+    source: string,
+    tool: NexusTool | StructuredToolInterface,
+    options?: ToolRegisterOptions,
+  ): () => void;
   /** 目前每一筆登記，依登記順序；快照。 */
   entries(): readonly ToolEntry[];
   /** 目前每一位核准閘門 listener，依登記順序；快照（#1466）。宿主把登記者是某一列的那幾位折進那一條 thread 的 `registry.approvals`。 */
@@ -95,6 +104,25 @@ export function createToolsProvider(options: ToolsProviderOptions = {}): ToolsPr
   const resultItems: ToolResultEntry[] = [];
   const threadSourceItems: ToolThreadSourceEntry[] = [];
 
+  function add(
+    source: string,
+    tool: NexusTool | StructuredToolInterface,
+    options?: ToolRegisterOptions,
+  ): () => void {
+    const existing = items.find((item) => item.tool.name === tool.name);
+    if (existing !== undefined) {
+      throw new Error(
+        `工具名 ${tool.name} 已經由 ${existing.source} 登記，${source} 不能再登記同名的工具`,
+      );
+    }
+    const entry: ToolEntry = { tool, source, ...(options !== undefined && { options }) };
+    items.push(entry);
+    return () => {
+      const index = items.indexOf(entry);
+      if (index >= 0) items.splice(index, 1);
+    };
+  }
+
   class ToolsRegistryService extends ContractService<ToolRegistry> implements ToolRegistry {
     constructor(ctx: Context) {
       super(ctx, toolsToken);
@@ -104,20 +132,7 @@ export function createToolsProvider(options: ToolsProviderOptions = {}): ToolsPr
       // `this.ctx` 追蹤到呼叫者（消費者）：登記者那一列的 id 取自它。
       const caller = this.ctx.fiber;
       const source = caller.entry?.id ?? caller.runtime?.name ?? '(未知)';
-      return this.ctx.effect(() => {
-        const existing = items.find((item) => item.tool.name === tool.name);
-        if (existing !== undefined) {
-          throw new Error(
-            `工具名 ${tool.name} 已經由 ${existing.source} 登記，${source} 不能再登記同名的工具`,
-          );
-        }
-        const entry: ToolEntry = { tool, source, ...(options !== undefined && { options }) };
-        items.push(entry);
-        return () => {
-          const index = items.indexOf(entry);
-          if (index >= 0) items.splice(index, 1);
-        };
-      }, 'tools.register()');
+      return this.ctx.effect(() => add(source, tool, options), 'tools.register()');
     }
 
     list(): readonly (NexusTool | StructuredToolInterface)[] {
@@ -182,6 +197,7 @@ export function createToolsProvider(options: ToolsProviderOptions = {}): ToolsPr
 
   return {
     Provider: ToolsRegistryService,
+    adopt: add,
     entries: () => [...items],
     gates: () => [...gateItems],
     resultListeners: () => [...resultItems],

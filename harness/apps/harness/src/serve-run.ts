@@ -640,6 +640,8 @@ export interface ConversationProcessMode {
   readonly onTurn: (threadId: string, phase: 'begin' | 'end') => void;
   /** 宿主服務的門面（`@nexus/host-bridge`），每條 thread 的組裝都交同一個。省略＝沒有宿主，組裝點交一律回 `host_absent` 的那一個。 */
   readonly hostBridge?: HostBridge;
+  /** 由核心掛在葉子上的列 id（#3444，`--kernel-row`）：這些列不交給 Loader，樹上改由葉子薄層（`kernel-leaf.ts`）回報。 */
+  readonly kernelRows?: readonly string[];
 }
 
 /**
@@ -676,6 +678,8 @@ export interface RunningServe {
   readonly historyShadow: HistoryShadowTally;
   /** 對話行程模式（{@link RunServeOptions.conversation}）才有：控制面要問的那支 handler。 */
   readonly conversationHandler?: ControlledHandler;
+  /** 對話行程模式帶了 {@link ConversationProcessMode.kernelRows} 才有：葉子薄層把那幾列掛進去的那棵樹。 */
+  readonly kernelTree?: CordisRoot['tree'];
 }
 
 /**
@@ -853,6 +857,9 @@ export async function runServe(options: RunServeOptions): Promise<RunningServe |
       channel: entryApprovalChannel(undefined),
       ...(contained && { contained }),
     });
+    if (options.conversation?.kernelRows !== undefined) {
+      root.tree.hostKernelRows(options.conversation.kernelRows);
+    }
     serverLog = createServerLog(await root.tree.context(), log);
     if ('unavailable' in homeLock && options.conversation === undefined) {
       serverLog.serve.warn(
@@ -2509,6 +2516,8 @@ async function startServer(
     warn,
     historyShadow,
     ...(options.conversation !== undefined && { conversationHandler: handler }),
+    ...(options.conversation?.kernelRows !== undefined &&
+      root !== undefined && { kernelTree: root.tree }),
     stopAdmission: () => {
       closing = true;
       servedHandler.stopAdmission();

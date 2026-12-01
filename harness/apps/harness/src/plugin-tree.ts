@@ -98,6 +98,7 @@ import { systemPromptToken } from '@nexus/system-prompt';
 import type { SystemPrompt, SystemPromptAssembly } from '@nexus/system-prompt';
 import type { SkillSourceEntry } from '@nexus/skills/provider';
 import { createToolsProvider } from '@nexus/tools/provider';
+import type { ToolsProviderHandle } from '@nexus/tools/provider';
 import type { ToolRegisterOptions } from '@nexus/tools';
 import type { ToolEntry } from '@nexus/tools/provider';
 import semver from 'semver';
@@ -394,6 +395,9 @@ export class PluginTree {
   #fsLookup: ReturnType<typeof createFsLookupProvider>;
   /** 落盤的那一個 store（#1606）：入口建好之後交進來（{@link bindDurableStore}），落盤確認在被呼叫當下才讀它。 */
   #durableStore: Pick<SessionStore, 'open'> | undefined;
+  readonly #kernelRows = new Set<string>();
+  readonly #kernelApplied = new Set<string>();
+  readonly #kernelFailed = new Map<string, string>();
   /** `session-durability` 那一列的類別：做法閉包住這棵樹的註冊表登記與 {@link #durableStore}。 */
   readonly #durability = createSessionDurabilityProvider((log) => this.#checkpoint(log));
   readonly #contained: boolean;
@@ -461,6 +465,52 @@ export class PluginTree {
       throw new Error(`會話 "${log.sessionId}" 沒有落盤的 store，不是耐久的`);
     }
     await checkpointSession(sessions, store, log);
+  }
+
+  /**
+   * 指名由核心掛在葉子上的列（#3444；對話行程帶 `--kernel-row`）：這些列不交給 Loader，起來與否由葉子薄層回報
+   * （{@link markKernelRow}），工具經 {@link adoptKernelTool} 登記。要在第一次 {@link sync} 之前呼叫。
+   *
+   * @param ids - 列 id。
+   */
+  hostKernelRows(ids: readonly string[]): void {
+    for (const id of ids) this.#kernelRows.add(id);
+  }
+
+  /**
+   * 替核心掛上的那一列登記一個工具。
+   *
+   * @returns 收回這一筆的函式。
+   */
+  adoptKernelTool(
+    rowId: string,
+    tool: Parameters<ToolsProviderHandle['adopt']>[1],
+    options?: Parameters<ToolsProviderHandle['adopt']>[2],
+  ): () => void {
+    if (!this.#kernelRows.has(rowId)) throw new Error(`${rowId} 不是核心掛的列`);
+    return this.#provider.adopt(treeId(rowId), tool, options);
+  }
+
+  /** 核心掛上的那一列現在登記著的工具名（診斷與測試用）。 */
+  kernelTools(rowId: string): readonly string[] {
+    return this.#provider
+      .entries()
+      .filter((entry) => entry.source === treeId(rowId))
+      .map((entry) => entry.tool.name);
+  }
+
+  /** 核心掛上的那一列現在算不算起來了：葉子薄層在 `applied` 與 `disposed` 之間翻它。 */
+  markKernelRow(rowId: string, applied: boolean): void {
+    if (applied) {
+      this.#kernelApplied.add(rowId);
+      this.#kernelFailed.delete(rowId);
+    } else this.#kernelApplied.delete(rowId);
+  }
+
+  /** 葉子報這一列 `apply` 失敗：下一次推樹它掉在 `apply`，訊息是葉子回報的那個錯。 */
+  failKernelRow(rowId: string, message: string): void {
+    this.#kernelApplied.delete(rowId);
+    this.#kernelFailed.set(rowId, message);
   }
 
   /** 這棵樹上 `fs` 那一列交出去的「有沒有圍堵」（建樹時交進來的那一份）。給測試與審計對照用。 */
@@ -587,7 +637,8 @@ export class PluginTree {
   async sync(input: TreeInput): Promise<TreeSnapshot> {
     const root = await this.context();
     assertNoJsExpr(input.patches, 'patch');
-    const only = [...new Set(input.rows.map((row) => row.module))];
+    const loaded = input.rows.filter((row) => !this.#kernelRows.has(row.id));
+    const only = [...new Set(loaded.map((row) => row.module))];
     this.#modules = new Map(input.rows.map((row) => [treeId(row.id), row.module]));
     this.#forgetSettled(input);
     const forced = this.#needsRetry(root, input);
@@ -595,7 +646,7 @@ export class PluginTree {
     // 自我停用過、宣告沒變的列：由宿主替它推一條 `disabled`（#1424）。Include 每次重疊（改了樹上別列的設定、整列重建）都把
     // 每一列的 options 整份換掉，不推的話那一列會被蓋回啟用、重掛一次；推了，不論怎麼重疊它都維持停用。宣告一改記憶就
     // 忘掉（`#needsRetry`），這一條也跟著不推，那一列重試。
-    const held = input.rows
+    const held = loaded
       .filter((row) => !row.disabled && this.#stillSelfDisabled(treeId(row.id), row))
       .map((row) => ({ id: row.id, disabled: true }));
     const config = {
@@ -941,12 +992,58 @@ export class PluginTree {
     }
   }
 
+  #activeVerdict(id: string, entries: readonly ToolEntry[]): RowVerdict {
+    return {
+      kind: 'active',
+      tools: entries.filter((item) => item.source === id).map((item) => langChainToolOf(item.tool)),
+      toolOptions: toolOptionsOf(entries.filter((item) => item.source === id)),
+      gates: this.#provider
+        .gates()
+        .filter((item) => item.source === id)
+        .map((item) => item.listener),
+      resultListeners: this.#provider
+        .resultListeners()
+        .filter((item) => item.source === id)
+        .map((item) => item.listener),
+      preSteps: this.#preSteps
+        .preSteps()
+        .filter((item) => item.source === id)
+        .map(({ name, listener }) => ({ name, listener })),
+      participants: this.#sessionLookup
+        .participants()
+        .filter((item) => item.source === id)
+        .map((item) => item.participant),
+      // 投影單元由 `#assignProjections` 在所有列的結果都有了之後再分：共用的 key 只能給一列。
+      projections: [],
+      // 技能來源路徑由 `#assignSkillSources` 在所有列的結果都有了之後再分。
+      skillSources: [],
+      // 命令定義與宿主取的服務也一樣（`#assignCommands`、`#assignServices`）。
+      commands: [],
+      services: [],
+      // 系統提示詞的快照由 `#assignSystemPrompt` 取（要 await 服務的 `assemble()`，且要在所有列的結果都有了之後）。
+      systemPrompt: undefined,
+      threadSources: this.#provider
+        .threadSources()
+        .filter((item) => item.source === id)
+        .map(({ threadSource, services }) => ({ threadSource, services })),
+    };
+  }
+
   async #verdictOf(
     root: Context,
     row: TreeRowInput,
     entries: readonly ToolEntry[],
   ): Promise<RowVerdict> {
     const id = treeId(row.id);
+    if (this.#kernelRows.has(row.id)) {
+      if (row.disabled) return { kind: 'off' };
+      if (!this.#kernelApplied.has(row.id)) {
+        const failure = this.#kernelFailed.get(row.id);
+        if (failure === undefined) return { kind: 'off' };
+        return { kind: 'dropped', stage: 'apply', message: failure };
+      }
+      return this.#activeVerdict(id, entries);
+    }
     if (row.disabled) {
       // 關掉的列不再等契約：留著舊的錯，之後重新啟用時會把別的原因講成它。
       this.#contractErrors.delete(id);
@@ -991,43 +1088,7 @@ export class PluginTree {
       // 起來了：之前記的契約錯誤作廢（只有仍在等服務的列才用得到它）；自我停用的記憶也作廢。
       this.#contractErrors.delete(id);
       this.#selfDisabled.delete(id);
-      const active: RowVerdict = {
-        kind: 'active',
-        tools: entries
-          .filter((item) => item.source === id)
-          .map((item) => langChainToolOf(item.tool)),
-        toolOptions: toolOptionsOf(entries.filter((item) => item.source === id)),
-        gates: this.#provider
-          .gates()
-          .filter((item) => item.source === id)
-          .map((item) => item.listener),
-        resultListeners: this.#provider
-          .resultListeners()
-          .filter((item) => item.source === id)
-          .map((item) => item.listener),
-        preSteps: this.#preSteps
-          .preSteps()
-          .filter((item) => item.source === id)
-          .map(({ name, listener }) => ({ name, listener })),
-        participants: this.#sessionLookup
-          .participants()
-          .filter((item) => item.source === id)
-          .map((item) => item.participant),
-        // 投影單元由 `#assignProjections` 在所有列的結果都有了之後再分：共用的 key 只能給一列。
-        projections: [],
-        // 技能來源路徑由 `#assignSkillSources` 在所有列的結果都有了之後再分。
-        skillSources: [],
-        // 命令定義與宿主取的服務也一樣（`#assignCommands`、`#assignServices`）。
-        commands: [],
-        services: [],
-        // 系統提示詞的快照由 `#assignSystemPrompt` 取（要 await 服務的 `assemble()`，且要在所有列的結果都有了之後）。
-        systemPrompt: undefined,
-        threadSources: this.#provider
-          .threadSources()
-          .filter((item) => item.source === id)
-          .map(({ threadSource, services }) => ({ threadSource, services })),
-      };
-      return active;
+      return this.#activeVerdict(id, entries);
     }
     if (fiber.state === FIBER_STATE.FAILED) {
       return { kind: 'dropped', stage: 'apply', message: await this.#failureOf(root, id) };
