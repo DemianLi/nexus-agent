@@ -492,6 +492,14 @@ export class PluginTree {
     return this.#provider.adopt(treeId(rowId), tool, options);
   }
 
+  /** 核心掛上的那一列現在登記著的工具名（診斷與測試用）。 */
+  kernelTools(rowId: string): readonly string[] {
+    return this.#provider
+      .entries()
+      .filter((entry) => entry.source === treeId(rowId))
+      .map((entry) => entry.tool.name);
+  }
+
   /** 核心掛上的那一列現在算不算起來了：葉子薄層在 `applied` 與 `disposed` 之間翻它。 */
   markKernelRow(rowId: string, applied: boolean): void {
     if (applied) this.#kernelApplied.add(rowId);

@@ -11,21 +11,23 @@
 import { v2 as echo } from '@nexus/plugin-echo';
 
 import { KernelLeaf } from './kernel-leaf.js';
-import type { LeafReportBody } from './kernel-leaf.js';
+import type { AnyLeafPlugin, LeafReportBody } from './kernel-leaf.js';
 import type { PluginTree } from './plugin-tree.js';
 
 /**
  * @param tree - 葉子薄層把列掛進去的那棵樹（`--kernel-row` 指名過的列）。
  * @param report - 把 `report` 送上橋。
  * @param log - 行程的日誌。
+ * @param plugins - 這個葉子認得的插件；省略就是出貨的那張表。測試用它換成包了一層觀察的同一顆插件。
  */
 export function createKernelLeaf(
   tree: PluginTree,
   report: (body: LeafReportBody) => Promise<void>,
   log: (line: string) => void,
+  plugins: Readonly<Record<string, AnyLeafPlugin>> = { echo },
 ): KernelLeaf {
   return new KernelLeaf({
-    plugins: { echo },
+    plugins,
     handles: {
       tools: (scope) => ({
         register: (tool: Parameters<PluginTree['adoptKernelTool']>[1]) => {
