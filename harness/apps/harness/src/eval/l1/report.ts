@@ -11,6 +11,7 @@ import {
 import type { DeltaEstimate, PairedResult, TrialsByCase } from './pass-k.js';
 import type { ParsedL1Result } from './run.js';
 import type { L1Case, L1Kind } from './types.js';
+import { formatThrottleAccount } from './throttle.js';
 
 export function maxRequests(caseCount: number, samples: number): number {
   return caseCount * samples * evalModelRounds(EVAL_RECURSION_LIMIT);
@@ -93,7 +94,9 @@ export function requestLine(result: ParsedL1Result): string {
   if (requests === undefined) return '請求數：結果檔沒有出口請求帳（舊檔，或沒跑完沒寫 footer）';
   const stopped =
     requests.stoppedAt === undefined ? '' : `｜**在第 ${requests.stoppedAt} 筆被請求數上限停下**`;
-  return `請求數：出口實際送出 ${requests.sent} 個 POST／核可 ${requests.approved}（含 429 之後的重試）${stopped}`;
+  const throttled =
+    requests.throttle === undefined ? '' : `\n${formatThrottleAccount(requests.throttle)}`;
+  return `請求數：出口實際送出 ${requests.sent} 個 POST／核可 ${requests.approved}（含 429 之後的重試）${stopped}${throttled}`;
 }
 
 export function formatBaseline(result: ParsedL1Result): string {

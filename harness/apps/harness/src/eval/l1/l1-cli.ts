@@ -20,6 +20,13 @@ import { runL1Live } from './live.js';
 import { l1DatasetVersion, parseL1ResultFile, startL1ResultFile } from './run.js';
 import type { L1Case } from './types.js';
 import { shortHash } from '../result-file.js';
+import {
+  DEFAULT_L1_THROTTLE,
+  describeThrottle,
+  estimateThrottle,
+  formatEstimate,
+} from './throttle.js';
+import type { L1Throttle } from './throttle.js';
 
 const USAGE = `用法：eval:l1 [模式] [選項]
 
@@ -33,6 +40,9 @@ const USAGE = `用法：eval:l1 [模式] [選項]
 選項：
   --samples <K>        每題跑 K 次，預設 1。
   --cases <id,...>     只跑指定題目，預設 ${L1_CASES.length} 題全部：${L1_CASES.map((c) => c.id).join(' / ')}
+  --min-interval-ms <N>  出口兩個 POST 之間至少隔 N 毫秒，預設 ${DEFAULT_L1_THROTTLE.minIntervalMs}；0 不節流。
+  --backoff-ms <N>       一筆 trial 被 429 吃掉之後先暫停 N 毫秒再跑下一筆，預設 ${DEFAULT_L1_THROTTLE.backoffInitialMs}；連續被限就加倍；0 不退避。被吃掉的那一筆照舊記資料損失，不重跑、不補跑。
+  --backoff-max-ms <N>   連續被限時暫停的上限，預設 ${DEFAULT_L1_THROTTLE.backoffMaxMs} 毫秒。節流與退避都不改請求數：上限照舊在出口硬擋。
   --out <dir>          結果檔目錄，預設 ${'harness/apps/harness/eval-results/'}（不進版控）。`;
 
 function flagValue(argv: readonly string[], flag: string): string | undefined {
@@ -61,9 +71,33 @@ function parseCases(argv: readonly string[]): readonly L1Case[] {
   return L1_CASES.filter((entry) => wanted.includes(entry.id));
 }
 
-function countLine(cases: readonly L1Case[], samples: number): string {
+function parseMs(argv: readonly string[], flag: string, fallback: number): number {
+  const raw = flagValue(argv, flag);
+  if (raw === undefined) return fallback;
+  if (!/^\d+$/u.test(raw)) throw new Error(`${flag} 要一個非負整數（毫秒），收到 ${raw}`);
+  return Number(raw);
+}
+
+function parseThrottle(argv: readonly string[]): L1Throttle {
+  const throttle = {
+    minIntervalMs: parseMs(argv, '--min-interval-ms', DEFAULT_L1_THROTTLE.minIntervalMs),
+    backoffInitialMs: parseMs(argv, '--backoff-ms', DEFAULT_L1_THROTTLE.backoffInitialMs),
+    backoffMaxMs: parseMs(argv, '--backoff-max-ms', DEFAULT_L1_THROTTLE.backoffMaxMs),
+  };
+  if (throttle.backoffMaxMs < throttle.backoffInitialMs)
+    throw new Error('--backoff-max-ms 不能小於 --backoff-ms');
+  return throttle;
+}
+
+function countLine(
+  cases: readonly L1Case[],
+  samples: number,
+  throttle: L1Throttle = DEFAULT_L1_THROTTLE,
+): string {
   const rounds = evalModelRounds(EVAL_RECURSION_LIMIT);
-  return `請求數估算 ${maxRequests(cases.length, samples)} = ${cases.length} 題 × ${samples} 次 × 每題輪數上限 ${rounds}（迴圈上限 ${EVAL_RECURSION_LIMIT}；只是估算：429 之後的重試也各算一個 POST，不在裡面）`;
+  const requests = maxRequests(cases.length, samples);
+  const estimate = estimateThrottle(throttle, cases.length * samples, requests);
+  return `請求數估算 ${requests} = ${cases.length} 題 × ${samples} 次 × 每題輪數上限 ${rounds}（迴圈上限 ${EVAL_RECURSION_LIMIT}；只是估算：429 之後的重試也各算一個 POST，不在裡面）\n${describeThrottle(throttle)}\n${formatEstimate(estimate)}`;
 }
 
 async function runLive(argv: readonly string[]): Promise<void> {
@@ -72,9 +106,10 @@ async function runLive(argv: readonly string[]): Promise<void> {
   }
   const cases = parseCases(argv);
   const samples = parseSamples(argv);
+  const throttle = parseThrottle(argv);
   const approved = flagValue(argv, '--approved-requests');
   if (approved === undefined || !/^[1-9]\d*$/u.test(approved)) {
-    console.log(countLine(cases, samples));
+    console.log(countLine(cases, samples, throttle));
     throw new Error(
       `拒絕打真端點：--approved-requests 要一個正整數（demian 核可的請求數，就是出口 POST 的上限），收到 ${approved ?? '（沒填）'}`,
     );
@@ -106,7 +141,7 @@ async function runLive(argv: readonly string[]): Promise<void> {
     composition: { systemBytes: composition.systemBytes, toolBytes: composition.toolBytes },
   });
   console.log(
-    `${countLine(cases, samples)}\n核可 ${approvedRequests} 個 POST（出口硬擋）\n結果檔：${writer.path}（逐筆寫入）`,
+    `${countLine(cases, samples, throttle)}\n核可 ${approvedRequests} 個 POST（出口硬擋）\n結果檔：${writer.path}（逐筆寫入）`,
   );
   const outcome = await runL1Live({
     cases,
@@ -115,6 +150,7 @@ async function runLive(argv: readonly string[]): Promise<void> {
     upstream: liveConfig.baseUrl,
     createModel,
     writer,
+    throttle,
     log: (line) => console.log(line),
   });
   console.log(
@@ -133,7 +169,7 @@ async function main(argv: readonly string[]): Promise<void> {
   }
   if (argv.includes('--run')) return runLive(argv);
   if (argv.includes('--count')) {
-    console.log(countLine(parseCases(argv), parseSamples(argv)));
+    console.log(countLine(parseCases(argv), parseSamples(argv), parseThrottle(argv)));
     return;
   }
   const report = flagValue(argv, '--report');
