@@ -8,7 +8,7 @@ use nexus_host::kernel::config::{self, Fields};
 use nexus_host::kernel::{
     Applied, CommitError, ConfigError, Cx, Effect, Event, FiberId, Health, Inject, Kernel,
     KernelError, KernelEvent, Limits, Plugin, PluginError, Range, RequiredProblem, Row, Service,
-    Spec, State, Step, Tree, Version, CARD_ISOLATE,
+    Spec, State, Step, Tree, Version,
 };
 
 thread_local! {
@@ -835,6 +835,7 @@ fn a_disabled_group_mounts_nothing_below_it() {
         Row::Group {
             name: "on",
             disabled: false,
+            owner: None,
             rows: vec![Row::Plugin {
                 spec: std::sync::Arc::new(PROVIDER.clone()),
                 config: cfg(r#"{"tag":"in-on"}"#),
@@ -844,6 +845,7 @@ fn a_disabled_group_mounts_nothing_below_it() {
         Row::Group {
             name: "off",
             disabled: true,
+            owner: None,
             rows: vec![
                 Row::Plugin {
                     spec: std::sync::Arc::new(PROVIDER.clone()),
@@ -853,6 +855,7 @@ fn a_disabled_group_mounts_nothing_below_it() {
                 Row::Group {
                     name: "nested",
                     disabled: false,
+                    owner: None,
                     rows: vec![Row::Plugin {
                         spec: std::sync::Arc::new(REQUIRED.clone()),
                         config: cfg(r#"{"tag":"deep"}"#),
@@ -880,6 +883,7 @@ fn group_rows(disabled: bool) -> Vec<Row> {
     vec![Row::Group {
         name: "g",
         disabled,
+        owner: None,
         rows: vec![
             Row::Plugin {
                 spec: std::sync::Arc::new(PROVIDER.clone()),
@@ -889,6 +893,7 @@ fn group_rows(disabled: bool) -> Vec<Row> {
             Row::Group {
                 name: "nested",
                 disabled: false,
+                owner: None,
                 rows: vec![Row::Plugin {
                     spec: std::sync::Arc::new(REQUIRED.clone()),
                     config: cfg(r#"{"tag":"second"}"#),
@@ -1195,43 +1200,6 @@ fn disposing_the_root_takes_the_whole_tree_down() {
     assert!(k.report().is_empty());
     assert_eq!((k.state(p), k.state(c)), (None, None));
     assert_eq!(take_log(), vec!["c:dispose:Some(1)", "p:dispose:None"]);
-}
-
-#[test]
-fn the_deferred_entry_fails_loudly() {
-    struct Deferred;
-    impl Plugin for Deferred {
-        fn apply(&mut self, cx: &mut Cx<'_>) -> Result<Applied, PluginError> {
-            log(format!("{:?}", cx.isolate("counter")));
-            Ok(Applied::Done)
-        }
-    }
-    static DEFERRED: Spec = Spec::fixed("deferred", &[], false, |_| Ok(Box::new(Deferred)));
-    let (mut k, t0) = kernel();
-    k.mount(k.root(), &DEFERRED, Value::Null).unwrap();
-    settle(&mut k, t0);
-    assert_eq!(
-        take_log(),
-        vec![
-            "log:isolate 還沒實作（#2598）".to_string(),
-            format!(
-                "{:?}",
-                Err::<(), _>(KernelError::NotImplemented {
-                    what: "isolate",
-                    card: CARD_ISOLATE
-                })
-            ),
-        ]
-    );
-    let cards: Vec<u32> = k
-        .drain_events()
-        .into_iter()
-        .filter_map(|e| match e {
-            KernelEvent::NotImplemented { card, .. } => Some(card),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(cards, vec![2598]);
 }
 
 #[test]

@@ -27,21 +27,27 @@
 
 ## 3. epoch 與依賴換手（已合併；列 B2）
 
-`epoch` 是依賴實體的 uid 清單。任何一個依賴換手（uid 變了），epoch 就不同；已 Active 的 fiber 先卸載再用新 epoch 重新 apply。設定不會在 fiber 身上改：換設定是提交（第 6 節）建一個新的候選 fiber。
-
-**設計（B2）**：epoch 改成只由消費者「實際綁定的」uid 組成。只有綁定的實體消失才變、才重載；同名的新實體出現時，已綁定的消費者不重載；epoch 相同的合併；閘門只看存在、Active、版本範圍。
+`epoch` 是消費者實際綁定的 uid 清單（綁定見第 4 節）。已 Active 的 fiber 只在綁定的實體失效時才重新解析：提供者離開 Active 或被收掉、接線改指別處（授權與版本範圍是實體與消費者的固定屬性，綁定當時過了就不會變，不重查）。重新解析出的 epoch 跟原來不同，就先卸載再用新 epoch 重新 apply，相同就不動（等值合併）。同名的新實體出現時，已綁定的消費者不重載，等自己重新裝載才接新的。閘門只看三件事：存在（在消費者看得到的提供者裡）、提供者 Active、版本範圍。設定不會在 fiber 身上改：換設定是提交（第 6 節）建一個新的候選 fiber。
 
 ## 4. 服務與 uid（已合併；列 B1）
 
-- 服務以名稱登記、以型別取用；同名同時只能有一個提供者。每個實體帶一把服務鍵 `ServiceKey`（介面 id、版本、schema 雜湊；Rust 型別的服務由 `Service::NAME`、`VERSION`、`SCHEMA_HASH` 產生，後兩者沒寫就是 `0.0.0` 與空字串）。取用時先核鍵再核型別：介面 id 相同而版本或雜湊不同回 `ContractMismatch`（附雙方的鍵），鍵相同而型別不對回 `TypeMismatch`。
-- `Spec` 由內核複製後自己擁有，不要求 `'static`：編進執行檔的用 `Spec::fixed`（可放進 `static`），manifest 在執行期載入的用 `Spec::from_manifest`（缺 `name`、`inject` 缺 `service`、範圍寫法不合法、不認得的欄位都拒絕）。綁定圖（#3402）與 codegen（#3028）不在這裡。
-- 每次 provide 產生一個新的 `uid`；依賴它的 fiber 用 uid 判斷提供者是否換手。
+- 服務以名稱登記、以型別取用；同名、同主體同時只能有一個提供者（別的主體各有一份，見下面〈綁定圖與擁有者〉）。每個實體帶一把服務鍵 `ServiceKey`（介面 id、版本、schema 雜湊；Rust 型別的服務由 `Service::NAME`、`VERSION`、`SCHEMA_HASH` 產生，後兩者沒寫就是 `0.0.0` 與空字串）。取用時先核鍵再核型別：介面 id 相同而版本或雜湊不同回 `ContractMismatch`（附雙方的鍵），鍵相同而型別不對回 `TypeMismatch`。
+- `Spec` 由內核複製後自己擁有，不要求 `'static`：編進執行檔的用 `Spec::fixed`（可放進 `static`），manifest 在執行期載入的用 `Spec::from_manifest`（缺 `name`、`inject` 缺 `service`、範圍寫法不合法、不認得的欄位都拒絕）。codegen（#3028）不在這裡。
+- 每次 provide 產生一個新的 `uid`；消費者綁的是 uid，依賴它的 fiber 用 uid 判斷自己綁的實體還在不在。
 - 服務記錄目前 committed 了它的 fiber（`dependents`）；只要不是空的，提供者就不能收掉自己的 effect。
 - 讀 `inject` 沒宣告的服務回 `Undeclared`；宣告了但這個 fiber 現在沒有 committed 的實體回 `Inactive`。
 
-**通知的時機**：provide 與 fiber 進出 Active 都只把相關 fiber 排進待做（`kernel/fiber.rs:141-147`、`kernel/mod.rs:935-937`），由同一次 `run` 的 settle 接著推進（`kernel/fiber.rs:257-266`、`kernel/mod.rs:505-511`）；沒有「提供者一換，消費者當場在 provide 的呼叫裡被呼叫」的路。插件的回呼不會重入狀態機（`kernel/mod.rs:5-7`），所以回呼裡看不到半個狀態。
+**通知的時機**：provide 與 fiber 進出 Active 都只把相關 fiber 排進待做（`kernel/fiber.rs:162-171`、`kernel/mod.rs:1292-1294`），由同一次 `run` 的 settle 接著推進（`kernel/fiber.rs:412-423`、`kernel/mod.rs:658-667`）；沒有「提供者一換，消費者當場在 provide 的呼叫裡被呼叫」的路。插件的回呼不會重入狀態機（`kernel/mod.rs:5-7`），所以回呼裡看不到半個狀態。
 
-**設計（B1、B10、B14）**：服務鍵改成「介面 id＋版本＋schema 雜湊」；「名字指向最新實體、已綁定的消費者用自己的 uid、舊實體 drain 到沒有消費者才收」；只有同一列的新一代能頂替，不同列同名在提供當下報衝突；服務是方法集合，沒有共用可變值。
+**綁定圖與擁有者（已合併；列 B1、B2、B7、B13、B15、B16；程式在 `kernel/binding.rs`）**：
+
+- **綁定**是消費者的一項 `inject` 綁到一個提供者實體的 uid；消費者的綁定記在 fiber 上，提供者實體記綁著它的消費者（反向邊）。`Kernel::bindings` 列出整張圖，`Kernel::dependents_of` 由提供者那一列找到綁著它的消費者。提供者收掉前等綁著它的消費者先離開（drain），同第 5 節。
+- **主體**是有層級的路徑（機關／單位／使用者），空路徑是主機層。fiber 的主體預設承自父 fiber；`Row::Group` 的 `owner` 換掉底下整棵子樹的主體。`Row::per_owner` 由同一份範本對每個擁有者生出一個 group，就是「一人一份帶擁有者的提供者列」。提供者實體的主體是提供它的 fiber 的主體。
+- **擁有者檢查**：消費者只綁得到同主體的提供者；提供者用 `Cx::provide_shared` 宣告共享給某個前綴（逐段比），主體在那個前綴底下的消費者也綁得到。看不到的提供者對自動解析不存在，所以兩個擁有者要同名服務各有一份、互不可見；同一個主體同名只能有一個（`AlreadyProvided`）。檢查只在一個函式（`binding::may_bind`）。
+- **明確接線**：自動解析在看得到的提供者裡剛好一個就綁；沒有就等；多個送一筆 `Ambiguous`、停在 PENDING，要用 `Kernel::wire(消費者, 服務名, 提供者那一列)` 指定。接線到看不到的提供者回 `Denied`、送一筆 `BindingDenied`（稽核用），不記；提供者還沒提供時先記，提供了才查，查不過一樣送 `BindingDenied`、消費者等。這取代 isolate：內核沒有隔離邊界，也沒有尚未實作的入口。
+- 事件紀錄（只增的綁定圖事件）屬 #3403，授權（誰能提交、誰能接線）屬 #3407；現在 `wire` 與 `owner` 沒有呼叫者的身分檢查。
+
+**設計（B10、B14）**：服務鍵改成「介面 id＋版本＋schema 雜湊」；服務是方法集合，沒有共用可變值。
 
 ## 5. 卸載順序（已合併；列 A3、A4）
 
@@ -60,8 +66,6 @@
 - **健康才切**：每次 `run` 結束時判一次。候選有失敗或自我停用就立刻失敗；候選都穩定之後，每個候選的健康狀態都是 `Active` 才切換，否則失敗。切換才把候選的服務發佈到名字表、才開始收被取代與被拿掉的 fiber（依賴舊服務的 fiber 先重載、再收舊提供者，所以舊服務讀得到最後）、送 `Committed`。失敗則收掉候選、舊 fiber 與它們的服務都沒動、送 `CommitFailed`。
 - **失敗的列**：同一份設定再提交一次是重試，建一個候選頂替失敗或自我停用的那一個。
 - 候選在切換之前登記的 listener 與計時器照常運作，並存期間兩邊都會被叫到。
-
-`isolate` 今天回 `NotImplemented`（#2598），不靜默略過。
 
 **設計（A14、C7、C12）**：`restart`、`dispose`、`shutdown` 還沒各自成為入口，現在要重起就是再提交一次、要收掉就是提交一棵沒有那一列的樹；提交權照所有權政策、先過驗證函式，都等後面的內核卡。
 
@@ -97,8 +101,9 @@
 | nexus（已合併或設計） | Cordis | rutis | 偏離與理由 | 列 |
 | --- | --- | --- | --- | --- |
 | 六個狀態，加裝載次數 | 同樣六態（`packages/core/src/fiber.ts:90-97`），沒有對外可見的裝載次數 | 六態，每次裝載 generation 加一 | 保留六態與 epoch，採 rutis 的裝載次數；理由是診斷與重試預算要能分「第幾次」 | A1 |
-| epoch 由綁定的 uid 組成，只有綁定實體消失才重載 | epoch ＝修訂號加依賴 uid，換手即重載（`fiber.ts:395-424`） | 比對上次依賴的集合，相同就合併、不重載 | 偏離 Cordis：新實體出現不重載；採 rutis 的等值合併 | B2、B13 |
-| 每次 provide 一個 uid；提供者等依賴者卸載完才收 | 同（`reflect.ts:202-238`、`fiber.ts:457-491`） | 提供者收掉時綁定先標成移除中，等消費者離開 | 保留；設計加版本化綁定與 drain | B1 |
+| epoch 由綁定的 uid 組成，只有綁定實體消失才重載（已合併，#3402） | epoch ＝修訂號加依賴 uid，換手即重載（`fiber.ts:395-424`） | 比對上次依賴的集合，相同就合併、不重載 | 偏離 Cordis：新實體出現不重載；採 rutis 的等值合併 | B2、B13 |
+| 每次 provide 一個 uid；提供者等依賴者卸載完才收（已合併，#3402） | 同（`reflect.ts:202-238`、`fiber.ts:457-491`） | 提供者收掉時綁定先標成移除中，等消費者離開 | 保留；已綁定的消費者留在自己的 uid 上、舊實體 drain；同名在同主體內衝突、別的主體各有一份。反向邊用實體上的 `dependents`，名字到消費者的索引還沒做，`notify_name` 仍掃全部 fiber | B1、B13 |
+| 不做 isolate：擁有者是列的屬性，綁定檢查主體前綴，多個提供者明確接線（已合併，#3402） | `isolate` 換一張服務表，靠 Proxy 查找（`context.ts:65-69`） | 以（鍵、作用域）二元定址，isolate 回子 Ctx（`ctx.rs:254-267`），實例鍵與 scope 標記 | 偏離兩邊：不切表也不標作用域；擁有者是有層級的主體路徑，提供者宣告共享的前綴，消費者與提供者擁有者相同或在前綴底下才綁；多個提供者要明確接線，跨人接線回 `Denied` 並送 `BindingDenied` | B7、B15、B16 |
 | `inject` 宣告改在 manifest，鍵是介面 id＋版本 | 插件帶 inject、provide 欄位，依賴是執行期字串 | 單一 trait，依賴在編譯期由型別推出 | 偏離：用 manifest codegen 讓兩種語言共用一份來源，取 rutis 的編譯期檢查，不取它的 trait | B9、B10 |
 | 單一入口提交期望樹 | restart、update（可否決）、dispose | restart、update、set_config、shutdown | 偏離：收成一個入口，候選與舊版並存、健康才切換；不給 set_config | A14 |
 | 子 fiber 是父的 effect | 同（`fiber.ts:176-205`） | 帶 `Mount` 來源標記 | 採 rutis 的來源標記 | A4 |

@@ -1,6 +1,7 @@
 //! 服務：以名稱登記、以型別取用；以及插件宣告依賴時用的 semver 範圍。
 //!
-//! 服務表全樹只有一份，同一個名字同一時間只能有一個提供者（隔離見 #2598，還沒做；提交中的候選另外暫存，見 [`super::Kernel::commit`]）；不同型別可以用同一個 `NAME`。取用時同時核名稱與 [`TypeId`]：
+//! 服務表全樹只有一份，同一個名字、同一個主體同一時間只能有一個提供者；不同主體各有一份，互不可見，誰綁得到誰見 [`super::binding`]
+//! （提交中的候選另外暫存，見 [`super::Kernel::commit`]）；不同型別可以用同一個 `NAME`。取用時同時核名稱與 [`TypeId`]：
 //! 名稱對、型別不對回 [`KernelError::TypeMismatch`]，不會拿錯型別的值。
 //!
 //! 每個實體帶一把 [`ServiceKey`]：介面 id、版本、schema 雜湊。取用時先核鍵再核型別：
@@ -11,6 +12,7 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt;
 
+use super::binding::Subject;
 use super::{FiberId, KernelError};
 
 /// 可以登記進樹的服務。`NAME` 是插件 `inject` 宣告時用的名字。
@@ -91,6 +93,10 @@ pub(crate) struct Impl {
     pub key: ServiceKey,
     pub value: Box<dyn Any>,
     pub owner: FiberId,
+    /// 提供者 fiber 的主體：同名的唯一性與消費者看不看得到都看它。
+    pub subject: Subject,
+    /// 共享給哪個主體前綴；`None` 是只給同主體。
+    pub share: Option<Subject>,
     pub version: Option<Version>,
     /// 目前 committed 了這個實體的 fiber。不是空的，提供者就不能收掉自己的 effect。
     pub dependents: Vec<FiberId>,
@@ -101,19 +107,19 @@ pub(crate) struct Impl {
 #[derive(Default)]
 pub(crate) struct Store {
     impls: HashMap<u64, Impl>,
-    by_name: HashMap<&'static str, u64>,
+    by_name: HashMap<(&'static str, Subject), u64>,
     next_uid: u64,
 }
 
 impl Store {
-    /// 登記一個實體，回它的 uid；同名已經有人提供時回那一個的 uid。
+    /// 登記一個實體，回它的 uid；同名同主體已經有人提供時回那一個的 uid。
     pub fn insert(&mut self, imp: Impl) -> Result<u64, u64> {
-        if let Some(&uid) = self.by_name.get(imp.name) {
+        if let Some(&uid) = self.by_name.get(&(imp.name, imp.subject.clone())) {
             return Err(uid);
         }
         self.next_uid += 1;
         let uid = self.next_uid;
-        self.by_name.insert(imp.name, uid);
+        self.by_name.insert((imp.name, imp.subject.clone()), uid);
         self.impls.insert(uid, imp);
         Ok(uid)
     }
@@ -126,20 +132,49 @@ impl Store {
     }
 
     pub fn publish(&mut self, uid: u64) -> Option<u64> {
-        let name = self.impls.get(&uid)?.name;
-        self.by_name.insert(name, uid)
+        let imp = self.impls.get(&uid)?;
+        self.by_name.insert((imp.name, imp.subject.clone()), uid)
     }
 
     pub fn remove(&mut self, uid: u64) -> Option<Impl> {
         let removed = self.impls.remove(&uid)?;
-        if self.by_name.get(removed.name) == Some(&uid) {
-            self.by_name.remove(removed.name);
+        let key = (removed.name, removed.subject.clone());
+        if self.by_name.get(&key) == Some(&uid) {
+            self.by_name.remove(&key);
         }
         Some(removed)
     }
 
-    pub fn uid_of(&self, name: &str) -> Option<u64> {
-        self.by_name.get(name).copied()
+    /// 名字表指著的、同名同主體的那一個實體。
+    pub fn uid_of(&self, name: &str, subject: &Subject) -> Option<u64> {
+        self.by_name
+            .iter()
+            .find(|((n, s), _)| *n == name && s == subject)
+            .map(|(_, uid)| *uid)
+    }
+
+    /// 名字表指著的、同名的所有實體（每個主體一個），照 uid 排。
+    pub fn published(&self, name: &str) -> Vec<u64> {
+        let mut uids: Vec<u64> = self
+            .by_name
+            .iter()
+            .filter(|((n, _), _)| *n == name)
+            .map(|(_, uid)| *uid)
+            .collect();
+        uids.sort_unstable();
+        uids
+    }
+
+    /// 這個 fiber 提供的、這個名字的實體。
+    pub fn of_owner(&self, name: &str, owner: FiberId) -> Option<u64> {
+        let mut uids: Vec<u64> = self
+            .impls
+            .iter()
+            .filter(|(_, i)| i.name == name && i.owner == owner)
+            .map(|(uid, _)| *uid)
+            .collect();
+        uids.sort_unstable();
+        uids.first().copied()
     }
 
     pub fn get(&self, uid: u64) -> Option<&Impl> {
@@ -148,6 +183,10 @@ impl Store {
 
     pub fn get_mut(&mut self, uid: u64) -> Option<&mut Impl> {
         self.impls.get_mut(&uid)
+    }
+
+    pub fn values(&self) -> impl Iterator<Item = &Impl> {
+        self.impls.values()
     }
 
     pub fn iter_mut(&mut self) -> impl Iterator<Item = (u64, &mut Impl)> {
