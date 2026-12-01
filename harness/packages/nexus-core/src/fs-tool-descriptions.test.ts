@@ -25,7 +25,6 @@ function withBaseLinePrefix(read: string): string {
   );
 }
 
-/** #3014 從 `read_file` 描述拿掉的片段（要在基座原文裡找得到，升版改了它就紅）。 */
 const READ_FILE_TRIMMED = [
   'Assume any path the user provides is valid',
   'continuation markers',
@@ -132,7 +131,6 @@ describe('filesystemToolDescriptions', () => {
       (tools ?? []).map((each) => [each.name, String(each.description)]),
     );
     expect(byName['read_file']).toBe(customToolDescriptions?.read_file);
-    // 沒換的工具仍是基座的。
     expect(byName['write_file']).toBe(baseDescription('write_file'));
     expect(byName['edit_file']).toBe(customToolDescriptions?.edit_file);
     expect(byName['grep']).toBe(baseDescription('grep'));

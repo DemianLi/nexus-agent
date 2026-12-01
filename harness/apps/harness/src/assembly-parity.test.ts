@@ -131,11 +131,6 @@ function project(messages: readonly BaseMessage[]): unknown[] {
   }));
 }
 
-/**
- * 描述不同的工具：自有組裝那邊換上去的整份描述、基座（`createDeepAgent`）那邊的原文。
- * `restore` 把自有那邊的整份描述換回基座的原文；換回之後兩邊要逐位元組相同。
- * 自有的那份描述是什麼（精簡掉哪些句子）由 `fs-tool-descriptions.test.ts` 逐條釘住（#3014），這裡只證明描述之外沒有任何位元組漂移。
- */
 const OWN_DESCRIPTIONS = filesystemToolDescriptions({
   readContinuation: true,
   searchDescriptions: true,
@@ -282,7 +277,6 @@ describe('自有組裝點對上 createDeepAgent', () => {
     const ownTools = splitExceptions(own.bindings, true);
     const referenceTools = splitExceptions(reference.bindings, false);
     expect(ownTools.normalized).toEqual(referenceTools.normalized);
-    // root 與子代理的綁定都有 `read_file`：例外不是空的，證明這條量得到東西；且確實換過（自有有新句、基座是原句）。
     expect(
       ownTools.descriptions.every(
         (each) =>
