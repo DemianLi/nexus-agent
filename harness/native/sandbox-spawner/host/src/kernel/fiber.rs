@@ -2,7 +2,7 @@
 //!
 //! - `target` 是現在該套的 epoch（`None` 是不該啟用），`loaded` 是插件實際 apply 時的 epoch。兩者不同，就要卸載或載入。
 //!   epoch 是消費者實際綁定的 uid（綁定圖見 [`super::binding`]）：綁定的實體還有效就沿用，同名的新實體出現不換；
-//!   綁定的實體失效（提供者離開 ACTIVE、被收掉、授權或版本不再符合）才重新解析，結果不同 epoch 才不同。
+//!   綁定的實體失效（提供者離開 ACTIVE、被收掉、接線改指別處）才重新解析，結果不同 epoch 才不同。
 //! - 失敗或自我停用之後 `target` 恆為 `None`；這個 fiber 的設定不會再變，照設定列掛上的，要救只能由 [`Kernel::commit`] 換一個候選頂替它；不是照設定列掛上的不歸提交管，要換只能收掉再重掛。
 //! - 只有 [`Kernel::settle`] 呼叫 `step`。`step` 會呼叫插件；插件經 `Cx` 做的登記只把 fiber 排進 `dirty`，
 //!   emit 同步呼叫 listener，listener 也一樣，都不會重入 `step`。
@@ -235,8 +235,9 @@ impl Kernel {
         uids
     }
 
-    /// 綁定還有效就沿用：實體還在、提供者 ACTIVE、授權與版本範圍都還符合、接線沒改指別處。
-    fn sticky(&self, id: FiberId, (name, range): &InjectDecl) -> Option<u64> {
+    /// 綁定還有效就沿用：實體還在、提供者 ACTIVE、接線沒改指別處。授權與版本範圍看的是實體與消費者的固定屬性，
+    /// 綁定當時過了就不會再變，這裡不重查。
+    fn sticky(&self, id: FiberId, (name, _): &InjectDecl) -> Option<u64> {
         let f = self.fiber(id)?;
         f.loaded.as_ref()?;
         let (_, uid) = f.committed.iter().find(|(n, _)| n == name)?;
@@ -245,13 +246,8 @@ impl Kernel {
             .wires
             .iter()
             .find(|w| w.consumer == id && w.service == *name);
-        let ok = imp.owner != id
-            && self.fiber(imp.owner).map(|p| p.state) == Some(State::Active)
-            && self.may_bind_uid(id, *uid)
-            && wired.is_none_or(|w| w.provider == imp.owner)
-            && range
-                .as_ref()
-                .is_none_or(|(r, _)| imp.version.is_some_and(|v| r.satisfies(v)));
+        let ok = self.fiber(imp.owner).map(|p| p.state) == Some(State::Active)
+            && wired.is_none_or(|w| w.provider == imp.owner);
         ok.then_some(*uid)
     }
 
@@ -286,12 +282,11 @@ impl Kernel {
                     .into_iter()
                     .filter(|u| {
                         self.store.get(*u).is_some_and(|i| {
-                            i.owner != id
-                                && super::binding::may_bind(
-                                    &consumer.subject,
-                                    &i.subject,
-                                    i.share.as_ref(),
-                                )
+                            super::binding::may_bind(
+                                &consumer.subject,
+                                &i.subject,
+                                i.share.as_ref(),
+                            )
                         })
                     })
                     .collect();

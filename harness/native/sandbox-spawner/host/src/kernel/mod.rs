@@ -805,7 +805,16 @@ impl Kernel {
         Ok(())
     }
 
-    /// 拿掉 [`Kernel::wire`] 記的接線，回到自動解析；本來沒有回 `false`。
+    /// 現在記著的明確接線 `(消費者, 服務名, 提供者那一列)`，照記下的先後；fiber 收掉時跟它有關的接線一起清掉。
+    pub fn wires(&self) -> Vec<(FiberId, String, FiberId)> {
+        self.wires
+            .iter()
+            .map(|w| (w.consumer, w.service.clone(), w.provider))
+            .collect()
+    }
+
+    /// 拿掉 [`Kernel::wire`] 記的接線，之後解析回到自動；本來沒有回 `false`。已經綁了的消費者留在原綁定上，
+    /// 要等綁定失效、重新解析時才照自動解析。
     pub fn unwire(&mut self, consumer: FiberId, service: &str) -> bool {
         let before = self.wires.len();
         self.wires

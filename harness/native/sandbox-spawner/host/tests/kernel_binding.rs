@@ -36,6 +36,7 @@ impl Service for Gate {
 struct Probe {
     tag: String,
     gate: bool,
+    trace: bool,
     provide: Option<i64>,
     share: Option<Subject>,
     read: bool,
@@ -49,10 +50,12 @@ fn build_probe(value: &Value) -> Result<Box<dyn Plugin>, ConfigError> {
     let read = f.opt_bool("read")?.unwrap_or(false);
     let gate = f.opt_bool("gate")?.unwrap_or(false);
     f.opt_bool("gated")?;
+    let trace = f.opt_bool("trace")?.unwrap_or(false);
     f.finish()?;
     Ok(Box::new(Probe {
         tag,
         gate,
+        trace,
         provide,
         share,
         read,
@@ -62,6 +65,14 @@ fn build_probe(value: &Value) -> Result<Box<dyn Plugin>, ConfigError> {
 impl Plugin for Probe {
     fn apply(&mut self, cx: &mut Cx<'_>) -> Result<Applied, PluginError> {
         log(format!("{}:apply", self.tag));
+        if self.trace {
+            let tag = self.tag.clone();
+            cx.on_dispose("trace", move |cx| {
+                let seen = cx.service::<Counter>().map(|c| c.0).ok();
+                log(format!("{tag}:dispose:{seen:?}"));
+                Ok(())
+            })?;
+        }
         if self.gate {
             cx.provide(Gate)?;
         }
@@ -264,7 +275,50 @@ fn a_wire_to_a_provider_that_has_not_provided_yet_is_checked_when_it_does() {
         .into_iter()
         .filter(|e| matches!(e, KernelEvent::BindingDenied { .. }))
         .count();
-    assert_eq!(denied, 1, "同一個提供者只送一次");
+    assert_eq!(denied, 1);
+    let carol = Spec::from_manifest(&cfg(r#"{"name":"pc"}"#), Build::Fn(build_probe)).unwrap();
+    k.mount(k.root(), &carol, cfg(r#"{"tag":"pc","provide":3}"#))
+        .unwrap();
+    settle(&mut k, t0);
+    assert_eq!(k.state(ca), Some(State::Pending));
+    let again = k
+        .drain_events()
+        .into_iter()
+        .filter(|e| matches!(e, KernelEvent::BindingDenied { .. }))
+        .count();
+    assert_eq!(again, 0, "同一個提供者只送一次，之後再解析也不重送");
+}
+
+#[test]
+fn unwiring_a_waiting_consumer_lets_it_resolve_on_its_own() {
+    let (mut k, t0) = kernel();
+    boot(
+        &mut k,
+        t0,
+        &[
+            owned(
+                "alice",
+                "gov/unit/alice",
+                vec![plug("ca", r#""read":true"#)],
+            ),
+            owned(
+                "bob",
+                "gov/unit/bob",
+                vec![plug("pb", r#""provide":2,"gated":true"#)],
+            ),
+        ],
+    );
+    let (ca, pb, alice) = (find(&k, "ca"), find(&k, "pb"), find(&k, "alice"));
+    k.wire(ca, "counter", pb).unwrap();
+    let spec = Spec::from_manifest(&cfg(r#"{"name":"pa"}"#), Build::Fn(build_probe)).unwrap();
+    k.mount(alice, &spec, cfg(r#"{"tag":"pa","provide":1}"#))
+        .unwrap();
+    settle(&mut k, t0);
+    assert_eq!(k.state(ca), Some(State::Pending), "接線指的那一列還沒提供");
+    assert!(k.unwire(ca, "counter"));
+    settle(&mut k, t0);
+    assert_eq!(k.state(ca), Some(State::Active), "拿掉接線就照自動解析");
+    assert!(take_log().contains(&"ca:read:1".to_string()));
 }
 
 #[test]
@@ -456,21 +510,208 @@ fn the_provider_stays_until_its_bound_consumers_have_left() {
         &[owned(
             "alice",
             "gov/unit/alice",
-            vec![plug("pa", r#""provide":1"#), plug("ca", r#""read":true"#)],
+            vec![
+                plug("pa", r#""provide":1,"trace":true"#),
+                plug("ca", r#""read":true,"trace":true"#),
+            ],
         )],
     );
     let (pa, ca) = (find(&k, "pa"), find(&k, "ca"));
     assert_eq!(k.dependents_of(pa), vec![ca]);
+    take_log();
     k.dispose(pa).unwrap();
-    k.run(t0);
-    assert!(
-        k.report().iter().all(|r| r.id != pa) || k.state(pa) != Some(State::Disposed),
-        "提供者在消費者離開之前不會直接消失"
-    );
     settle(&mut k, t0);
+    assert_eq!(
+        take_log(),
+        vec![
+            "ca:dispose:Some(1)".to_string(),
+            "pa:dispose:None".to_string()
+        ],
+        "消費者先收完（收尾時還讀得到提供者），提供者才收"
+    );
     assert!(k.state(pa).is_none());
     assert!(k.dependents_of(pa).is_empty());
     assert_eq!(k.state(ca), Some(State::Pending));
+}
+
+fn alice_with_shared() -> (Kernel, Instant) {
+    let (mut k, t0) = kernel();
+    boot(
+        &mut k,
+        t0,
+        &[
+            owned(
+                "gov",
+                "gov",
+                vec![plug("shared", r#""provide":7,"share":"gov/unit""#)],
+            ),
+            owned(
+                "alice",
+                "gov/unit/alice",
+                vec![plug("pa", r#""provide":1"#), plug("ca", r#""read":true"#)],
+            ),
+        ],
+    );
+    (k, t0)
+}
+
+#[test]
+fn wiring_a_fiber_that_does_not_exist_is_unknown_fiber() {
+    let (mut k, t0) = alice_with_shared();
+    let (ca, pa) = (find(&k, "ca"), find(&k, "pa"));
+    let gone = find(&k, "shared");
+    k.dispose(gone).unwrap();
+    settle(&mut k, t0);
+    assert_eq!(k.wire(gone, "counter", pa), Err(KernelError::UnknownFiber));
+    assert_eq!(k.wire(ca, "counter", gone), Err(KernelError::UnknownFiber));
+    assert!(k.wires().is_empty(), "沒記");
+    assert_eq!(k.wire(ca, "counter", pa), Ok(()), "存在的就記");
+}
+
+#[test]
+fn wiring_a_service_the_consumer_does_not_inject_is_refused() {
+    let (mut k, _) = alice_with_shared();
+    let (pa, shared) = (find(&k, "pa"), find(&k, "shared"));
+    assert_eq!(
+        k.wire(pa, "counter", shared),
+        Err(KernelError::NotInjected {
+            service: "counter".to_string()
+        })
+    );
+    assert!(k.wires().is_empty());
+    let ca = find(&k, "ca");
+    assert!(matches!(
+        k.wire(ca, "no-such-service", pa),
+        Err(KernelError::NotInjected { .. })
+    ));
+}
+
+#[test]
+fn unwire_says_whether_there_was_a_wire_and_a_bound_consumer_stays_bound() {
+    let (mut k, t0) = alice_with_shared();
+    let (ca, shared) = (find(&k, "ca"), find(&k, "shared"));
+    assert!(!k.unwire(ca, "counter"), "沒接過");
+    k.wire(ca, "counter", shared).unwrap();
+    settle(&mut k, t0);
+    assert_eq!(k.bindings()[0].provider, shared);
+    assert_eq!(k.wires().len(), 1);
+    take_log();
+    k.drain_events();
+    assert!(k.unwire(ca, "counter"));
+    assert!(!k.unwire(ca, "counter"), "第二次沒有了");
+    assert!(k.wires().is_empty());
+    settle(&mut k, t0);
+    assert_eq!(k.state(ca), Some(State::Active));
+    assert_eq!(k.bindings()[0].provider, shared, "已綁的不因拿掉接線而動");
+    assert!(take_log().is_empty(), "沒有重載");
+    assert!(k.drain_events().is_empty());
+}
+
+#[test]
+fn rewiring_a_bound_consumer_to_another_provider_reloads_it_onto_that_one() {
+    let (mut k, t0) = alice_with_shared();
+    let (ca, pa, shared) = (find(&k, "ca"), find(&k, "pa"), find(&k, "shared"));
+    k.wire(ca, "counter", shared).unwrap();
+    settle(&mut k, t0);
+    assert_eq!(k.bindings()[0].provider, shared);
+    take_log();
+    k.wire(ca, "counter", pa).unwrap();
+    settle(&mut k, t0);
+    assert_eq!(k.state(ca), Some(State::Active));
+    assert_eq!(k.bindings().len(), 1);
+    assert_eq!(k.bindings()[0].provider, pa);
+    assert_eq!(
+        take_log(),
+        vec!["ca:apply".to_string(), "ca:read:1".to_string()]
+    );
+    assert_eq!(k.wires().len(), 1, "同一個服務再接是換，不是加");
+}
+
+#[test]
+fn a_wire_is_dropped_when_either_end_is_gone() {
+    let (mut k, t0) = alice_with_shared();
+    let (ca, pa, shared) = (find(&k, "ca"), find(&k, "pa"), find(&k, "shared"));
+    k.wire(ca, "counter", shared).unwrap();
+    assert_eq!(k.wires().len(), 1);
+    k.dispose(shared).unwrap();
+    settle(&mut k, t0);
+    assert!(k.wires().is_empty(), "提供者那一列收掉，接線跟著清");
+    k.wire(ca, "counter", pa).unwrap();
+    assert_eq!(k.wires().len(), 1);
+    k.dispose(ca).unwrap();
+    settle(&mut k, t0);
+    assert!(k.wires().is_empty(), "消費者收掉，接線跟著清");
+}
+
+#[test]
+fn ambiguity_is_reported_once_and_again_after_it_was_resolved() {
+    let (mut k, t0) = kernel();
+    let rows = |extra: Vec<Row>| {
+        let mut rows = vec![
+            owned(
+                "gov",
+                "gov",
+                vec![plug("shared1", r#""provide":7,"share":"gov/unit""#)],
+            ),
+            owned(
+                "org",
+                "org",
+                vec![plug("shared2", r#""provide":8,"share":"gov/unit""#)],
+            ),
+            owned(
+                "alice",
+                "gov/unit/alice",
+                vec![plug("pa", r#""provide":1"#), plug("ca", r#""read":true"#)],
+            ),
+        ];
+        rows.extend(extra);
+        rows
+    };
+    boot(&mut k, t0, &rows(vec![]));
+    let ca = find(&k, "ca");
+    let ambiguous = |k: &mut Kernel| {
+        k.drain_events()
+            .into_iter()
+            .filter(|e| matches!(e, KernelEvent::Ambiguous { .. }))
+            .count()
+    };
+    assert_eq!(k.state(ca), Some(State::Pending), "三個看得到的");
+    assert_eq!(ambiguous(&mut k), 1, "boot 期間重複解析好幾次，只送一筆");
+    k.run(t0);
+    k.run(t0);
+    assert_eq!(ambiguous(&mut k), 0);
+
+    k.dispose(find(&k, "shared2")).unwrap();
+    settle(&mut k, t0);
+    assert_eq!(k.state(ca), Some(State::Pending), "還有兩個");
+    k.dispose(find(&k, "shared1")).unwrap();
+    settle(&mut k, t0);
+    assert_eq!(k.state(ca), Some(State::Active), "剩自己那份，解析成功");
+    k.drain_events();
+
+    let org = find(&k, "org");
+    let spec = Spec::from_manifest(&cfg(r#"{"name":"shared3"}"#), Build::Fn(build_probe)).unwrap();
+    k.mount(
+        org,
+        &spec,
+        cfg(r#"{"tag":"shared3","provide":9,"share":"gov/unit"}"#),
+    )
+    .unwrap();
+    let gov = find(&k, "gov");
+    let spec = Spec::from_manifest(&cfg(r#"{"name":"shared4"}"#), Build::Fn(build_probe)).unwrap();
+    k.mount(
+        gov,
+        &spec,
+        cfg(r#"{"tag":"shared4","provide":6,"share":"gov/unit"}"#),
+    )
+    .unwrap();
+    settle(&mut k, t0);
+    assert_eq!(k.state(ca), Some(State::Active), "綁著的沒變，不理新來的");
+    assert_eq!(ambiguous(&mut k), 0);
+    k.dispose(find(&k, "pa")).unwrap();
+    settle(&mut k, t0);
+    assert_eq!(k.state(ca), Some(State::Pending));
+    assert_eq!(ambiguous(&mut k), 1, "解析成功過之後再遇到歧義，要再送一次");
 }
 
 #[test]
@@ -542,4 +783,35 @@ fn subject_paths_are_parsed_segment_by_segment() {
     assert!(!Subject::parse("gov/unitx").unwrap().starts_with(&unit));
     assert!(!Subject::parse("gov").unwrap().starts_with(&unit));
     assert!(unit.starts_with(&Subject::root()));
+}
+
+#[test]
+fn a_fiber_that_provides_a_name_does_not_count_itself_among_the_providers_it_could_bind() {
+    let (mut k, t0) = kernel();
+    boot(
+        &mut k,
+        t0,
+        &[
+            owned(
+                "gov",
+                "gov",
+                vec![plug("shared", r#""provide":7,"share":"gov/unit""#)],
+            ),
+            owned(
+                "alice",
+                "gov/unit/alice",
+                vec![plug("both", r#""provide":5,"read":true"#)],
+            ),
+        ],
+    );
+    let both = find(&k, "both");
+    assert_eq!(
+        k.state(both),
+        Some(State::Active),
+        "自己那份不算，剩共享的一個"
+    );
+    let bindings = k.bindings();
+    assert_eq!(bindings.len(), 1);
+    assert_eq!(bindings[0].consumer, both);
+    assert_eq!(bindings[0].provider, find(&k, "shared"));
 }
