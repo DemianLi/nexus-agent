@@ -1,5 +1,5 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -19,6 +19,7 @@ import {
   supervisorLaunch,
   type PdeathsigProbe,
 } from './process-launcher.js';
+import { KERNEL_TREE_FILE, kernelTreeDocument } from './kernel-tree.js';
 import { PROCESS_MODEL_ENTRY_NAME } from './settings/process-model.js';
 
 const dirs: string[] = [];
@@ -799,6 +800,50 @@ describe('組合行程開關（#3419）', () => {
     const list = argv as string[];
     const value = list[list.indexOf('--composition') + 1]!;
     expect(value).toBe(join(launchDir, 'nexus-composition'));
+  });
+
+  it('supervisorLaunch：給了期望樹就帶 --composition-arg --tree 與每列的 --kernel-row；沒給 composition 時兩者都不帶（#3444）', () => {
+    const kernelTree = { file: '/h/composition-tree.json', rows: ['echo'] };
+    const on = supervisorLaunch({
+      ...input,
+      composition: '/opt/nexus/native/nexus-composition',
+      kernelTree,
+    }).args;
+    const at = on.indexOf('--tree');
+    expect(on.slice(at - 1, at + 3)).toEqual([
+      '--composition-arg',
+      '--tree',
+      '--composition-arg',
+      kernelTree.file,
+    ]);
+    const row = on.indexOf('--kernel-row');
+    expect(on.slice(row - 1, row + 3)).toEqual([
+      '--conversation-arg',
+      '--kernel-row',
+      '--conversation-arg',
+      'echo',
+    ]);
+    const off = supervisorLaunch({ ...input, kernelTree }).args;
+    expect(off).not.toContain('--tree');
+    expect(supervisorLaunch(input).args).not.toContain('--kernel-row');
+  });
+
+  it('launchProcessModel：開關開著寫出期望樹檔並帶 --tree 與 --kernel-row；關著兩者都沒有、也不寫檔（#3444）', async () => {
+    const on = (await launchWith('    composition: true\n', true)) as string[];
+    const tree = on[on.indexOf('--tree') + 2]!;
+    expect(tree).toBe(join(launchDir, 'home', KERNEL_TREE_FILE));
+    expect(JSON.parse(await readFile(tree, 'utf8'))).toEqual(kernelTreeDocument());
+    const row = on.indexOf('--kernel-row');
+    expect(on.slice(row - 1, row + 3)).toEqual([
+      '--conversation-arg',
+      '--kernel-row',
+      '--conversation-arg',
+      'echo',
+    ]);
+    const off = (await launchWith('', true)) as string[];
+    expect(off).not.toContain('--tree');
+    expect(off).not.toContain('--kernel-row');
+    await expect(readFile(join(launchDir, 'home', KERNEL_TREE_FILE), 'utf8')).rejects.toThrow();
   });
 
   it('launchProcessModel：開關開著而旁邊沒有 nexus-composition，拒起', async () => {
