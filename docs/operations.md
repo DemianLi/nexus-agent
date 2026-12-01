@@ -3196,9 +3196,9 @@ thread 的第一句話開跑、主回覆的第一次模型呼叫送出之後，�
 ```yaml
 - id: system-prompt
   config:
-    includeHarnessIdentity: true # 最前面那句 "You are an AI agent powered by nexus-agent."
-    personaPrefix: 'You are a helpful assistant powered by the {{model}} model.'
-    personaSuffix: 'Your working directory is {{cwd}}.'
+    includeHarnessIdentity: false # 設成 true 時，最前面多一句 "You are an AI agent powered by nexus-agent."
+    personaPrefix: 'You are the internal chatbot assistant of an enterprise, powered by the {{model}} model.'
+    personaSuffix: ''
 ```
 
 送給模型的順序是：**身分句、前綴、（基座與各 plugin 附加的指引）、後綴**。後綴掛成 `last`，

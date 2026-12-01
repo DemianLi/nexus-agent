@@ -216,7 +216,7 @@
 - id: token-meter
   name: '@nexus/plugin-token-meter'
 
-# 系統提示詞的身分與 persona（#720、#1477）：三格設定；出貨的前綴是英文，開頭句不自稱寫程式。後綴的 `{{cwd}}` 句是我們的。
+# 系統提示詞的身分與 persona（#720、#1477）：三格設定；出貨只有一句企業內部聊天機器人的角色（前綴），身分句關掉、後綴空（#3017：拿掉 `cwd` 句）。
 # 順序是身分句 → 前綴 → 其餘（含組裝點傳的那句指引）→ 後綴，**後綴永遠是最後一段**。
 #
 # 這一列是樹上的函式插件，**提供 `systemPrompt` 服務**（`@nexus/system-prompt` 1.2.0）：三格設定是服務自己的設定，建好之後自己登記三段。
@@ -234,9 +234,9 @@
 - id: system-prompt
   name: '@nexus/plugin-system-prompt'
   config:
-    includeHarnessIdentity: true
-    personaPrefix: 'You are a helpful assistant powered by the {{model}} model.'
-    personaSuffix: 'Your working directory is {{cwd}}.'
+    includeHarnessIdentity: false
+    personaPrefix: 'You are the internal chatbot assistant of an enterprise, powered by the {{model}} model.'
+    personaSuffix: ''
 
 # ── core 的設定 ──────────────────────────────────────────────────────────────
 #

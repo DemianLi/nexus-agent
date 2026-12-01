@@ -25,7 +25,7 @@ import { runCli, runTurn } from './cli.js';
 import { createCliAgent } from './assembly-root.js';
 import { generateConfigSchema } from './config-schema-dump.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
-import { shippedPlugins } from './fixtures.js';
+import { shippedPlugins, shippedPluginsWithConfig } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { toAgentInvocation } from './messages.js';
 import { composeEntries, loadDefaultPlugins } from './plugin-config.js';
@@ -35,6 +35,14 @@ import { runServe } from './serve-run.js';
 import { StartupError } from './startup-audit.js';
 
 const shipped = await shippedPlugins();
+/** 前後綴機制的測試用舊三句設定（出貨值 #3017 起只剩一句角色，不再有身分句與後綴）。 */
+const threePart = await shippedPluginsWithConfig('system-prompt', {
+  includeHarnessIdentity: true,
+  personaPrefix: 'You are a helpful assistant powered by the {{model}} model.',
+  personaSuffix: 'Your working directory is {{cwd}}.',
+});
+const SHIPPED_ROLE =
+  'You are the internal chatbot assistant of an enterprise, powered by the scripted model.';
 const silent = { log: () => undefined, error: () => undefined };
 
 /** 出貨值三句，逐字（卡上 2026-09-26 拍板）。`scripted` 是假模型在 `{{model}}` 的名字。 */
@@ -106,17 +114,13 @@ async function cliPrompt(
 }
 
 describe('CLI 與 serve 共用的產品組裝：出貨值', () => {
-  it('三句逐字都在，順序是身分句 → 開頭句 → 指引 → 結尾句，結尾句是最後一段', async () => {
+  it('出貨值只有一句角色，開頭是它，後面接指引；沒有身分句、沒有 cwd 句', async () => {
     const text = await cliPrompt(shipped);
-    const positions = [IDENTITY, OPENING, GUIDANCE, CLOSING].map((part) => text.indexOf(part));
-    expect(
-      positions.every((position) => position >= 0),
-      text,
-    ).toBe(true);
-    expect([...positions].sort((a, b) => a - b)).toEqual(positions);
-    expect(text.trimEnd().endsWith(CLOSING)).toBe(true);
-    expect(text.startsWith(IDENTITY)).toBe(true);
-    expect(HARNESS_IDENTITY_SENTENCE).toBe(IDENTITY);
+    expect(text.startsWith(SHIPPED_ROLE)).toBe(true);
+    expect(text.indexOf(SHIPPED_ROLE)).toBeLessThan(text.indexOf(GUIDANCE));
+    expect(occurrences(text, SHIPPED_ROLE)).toBe(1);
+    expect(text).not.toContain(IDENTITY);
+    expect(text).not.toContain('working directory');
   });
 
   it('不再自稱命令列助手', async () => {
@@ -128,7 +132,7 @@ describe('CLI 與 serve 共用的產品組裝：出貨值', () => {
     const root = await mkdtemp(join(tmpdir(), 'nexus-persona-'));
     temporary.push(root);
     await writeFile(join(root, 'AGENTS.md'), '# 這個專案的規矩\n先讀再改。\n');
-    const text = await cliPrompt(shipped, { workspace: root }, root);
+    const text = await cliPrompt(threePart, { workspace: root }, root);
     expect(text).toContain('目前的檔案政策');
     expect(text.indexOf('目前的檔案政策')).toBeLessThan(text.indexOf(CLOSING));
     expect(text.trimEnd().endsWith(CLOSING)).toBe(true);
@@ -204,7 +208,7 @@ describe('掛了 skills 與 task 的組裝', () => {
     const { agent, attachSession, dispose } = await createNexusAgent({
       model,
       backend: new ContainedFilesystemBackend({ rootDir: root }),
-      plugins: [...shipped, lateAppender, crew],
+      plugins: [...threePart, lateAppender, crew],
     });
     const detach = attachSession(new SessionRegistry('delegation'));
     try {
