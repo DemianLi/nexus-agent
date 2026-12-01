@@ -502,6 +502,84 @@ struct Slot {
     fiber: Option<Fiber>,
 }
 
+/// 還沒開始跑的樹：只有它能 [`Booting::load`] 第一次填樹，之後 [`Booting::start`] 換成 [`Kernel`]。
+/// `Kernel` 本身沒有 `load`，所以樹開始跑之後改樹只剩 [`Kernel::commit`] 一條路。
+///
+/// 能用 `load` 的只有 `Booting`：
+///
+/// ```
+/// use std::time::Instant;
+/// use nexus_host::kernel::{Booting, Limits};
+///
+/// let mut booting = Booting::new(Limits::default(), Instant::now());
+/// let root = booting.root();
+/// booting.load(root, &[]).unwrap();
+/// let _running = booting.start();
+/// ```
+///
+/// 開始跑之後的 `Kernel` 呼叫不到它：
+///
+/// ```compile_fail
+/// use std::time::Instant;
+/// use nexus_host::kernel::{Booting, Limits};
+///
+/// let booting = Booting::new(Limits::default(), Instant::now());
+/// let mut running = booting.start();
+/// let root = running.root();
+/// running.load(root, &[]).unwrap();
+/// ```
+pub struct Booting(Kernel);
+
+impl Booting {
+    pub fn new(limits: Limits, now: Instant) -> Booting {
+        Booting(Kernel::new(limits, now))
+    }
+
+    /// 啟動時第一次照設定在 `parent` 底下掛一整批列。解析不過的列寫一筆 [`KernelEvent::ConfigRejected`]，其他列照掛，
+    /// 被拒與被停用的列記給 [`Kernel::check_required`] 用。
+    pub fn load(&mut self, parent: FiberId, rows: &[Row]) -> Result<(), KernelError> {
+        self.0.load_rows(parent, rows)
+    }
+
+    /// 同 [`Kernel::mount`]。經 `Deref` 取不到兩段借用，所以把會跟 `root()` 之類的呼叫寫在同一行的幾個轉一手。
+    pub fn mount(
+        &mut self,
+        parent: FiberId,
+        spec: &Spec,
+        config: Value,
+    ) -> Result<FiberId, KernelError> {
+        self.0.mount(parent, spec, config)
+    }
+
+    /// 同 [`Kernel::dispose`]。
+    pub fn dispose(&mut self, id: FiberId) -> Result<(), KernelError> {
+        self.0.dispose(id)
+    }
+
+    /// 同 [`Kernel::commit`]。
+    pub fn commit(&mut self, tree: &Tree) -> Result<CommitId, CommitError> {
+        self.0.commit(tree)
+    }
+
+    /// 結束啟動：回傳的 [`Kernel`] 之後只能經 [`Kernel::commit`] 改樹。
+    pub fn start(self) -> Kernel {
+        self.0
+    }
+}
+
+impl std::ops::Deref for Booting {
+    type Target = Kernel;
+    fn deref(&self) -> &Kernel {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for Booting {
+    fn deref_mut(&mut self) -> &mut Kernel {
+        &mut self.0
+    }
+}
+
 pub struct Kernel {
     slots: Vec<Slot>,
     free: Vec<u32>,
@@ -582,12 +660,6 @@ impl Kernel {
         config: Value,
     ) -> Result<FiberId, KernelError> {
         self.mount_spec(parent, &Arc::new(spec.clone()), config)
-    }
-
-    /// 啟動時第一次照設定在 `parent` 底下掛一整批列。解析不過的列寫一筆 [`KernelEvent::ConfigRejected`]，其他列照掛，
-    /// 被拒與被停用的列記給 [`Kernel::check_required`] 用。這不是改樹的入口：樹掛好之後要改，一律走 [`Kernel::commit`]。
-    pub fn load(&mut self, parent: FiberId, rows: &[Row]) -> Result<(), KernelError> {
-        self.load_rows(parent, rows)
     }
 
     /// 收掉一個 fiber 與它底下的整棵子樹，下一次 `run` 才真的卸載；重複呼叫沒有作用。
