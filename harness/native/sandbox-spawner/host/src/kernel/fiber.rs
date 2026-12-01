@@ -673,6 +673,24 @@ impl Kernel {
                         commit.staged.retain(|_, staged| *staged != uid);
                     }
                     if let Some(imp) = self.store.remove(uid) {
+                        for dependent in &imp.dependents {
+                            let services: Vec<String> = self
+                                .fiber(*dependent)
+                                .map(|f| {
+                                    f.committed
+                                        .iter()
+                                        .filter(|(_, u)| *u == uid)
+                                        .map(|(n, _)| n.clone())
+                                        .collect()
+                                })
+                                .unwrap_or_default();
+                            for service in services {
+                                self.graph_log.append(GraphChange::Unbound {
+                                    consumer: *dependent,
+                                    service,
+                                });
+                            }
+                        }
                         self.notify_name(imp.name);
                     }
                 }
@@ -728,11 +746,11 @@ impl Kernel {
             f.drained = true;
         }
         for (service, uid) in committed {
-            self.graph_log.append(GraphChange::Unbound {
-                consumer: id,
-                service,
-            });
             if let Some(imp) = self.store.get_mut(uid) {
+                self.graph_log.append(GraphChange::Unbound {
+                    consumer: id,
+                    service,
+                });
                 imp.dependents.retain(|d| *d != id);
                 let owner = imp.owner;
                 self.dirty.push_back(owner);
