@@ -9,7 +9,6 @@ import type { KernelConformanceTarget } from './kernel-conformance.js';
 
 const GUARD = { timeout: 120_000 };
 
-/** 登記處：登記進去的東西經 `scope.defer` 交給這一列保管，卸載時收回。 */
 function registry(
   options: { readonly leak?: boolean } = {},
 ): ReturnType<KernelConformanceTarget['bindings']> & { readonly entries: Set<unknown> } {
@@ -103,7 +102,7 @@ describe.skipIf(BIN === undefined)('新一致性套件：真的內核加真的�
       expect(result.failures[0]?.message).toContain('tools');
     });
 
-    it('設定 schema 不是 strictObject 就收下不認得的鍵：不過（config）', async () => {
+    it('設定 schema 不是 strictObject 就收下不認得的鍵：不過（manifest）', async () => {
       const loose = z.object({ label: z.string().default('widget') });
       const result = await checkKernelConformance(
         widgetTarget({

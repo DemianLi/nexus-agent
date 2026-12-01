@@ -1,25 +1,18 @@
 /**
- * 新契約的一致性套件（[#3028](https://github.com/DemianLi/nexus-agent/issues/3028)，設計
- * `docs/design/plugin-contract-and-kernel.md` 14.2）：對 `contract: 'v2'` 的插件，**走真的組合行程（Rust 內核）加真的葉子薄層
- * （`KernelLeaf`）與真的橋**，不用替身。套件在每一格裡自己起組合行程、自己接上葉子；不碰出貨用的葉子插件表與期望樹
- * （`kernel-leaf-host.ts`、`kernel-tree.ts` 歸 #3027）。
- *
- * 純函式、回結構化結果，跟舊的 `checkConformance` 一樣：測試只要 `expect(result.failures).toEqual([])`，並且斷言 `ran`——
- * 套件沒跑（例如 manifest 不是 `v2`）不是綠。
+ * 新契約的一致性套件（設計 `docs/design/plugin-contract-and-kernel.md` 14.2）：對 `contract: 'v2'` 的插件，
+ * **走真的組合行程（Rust 內核）加真的葉子薄層（`KernelLeaf`）與真的橋**，不用替身。
  *
  * ## 格
  *
  * | check | 量什麼（14.2 的第幾項） |
  * | --- | --- |
- * | `contract` | manifest 在場、`contract` 是 `'v2'`，不是就不跑（9.3：`v1-cordis` 走舊套件） |
- * | `manifest` | 通過 `validateManifest`；葉子的設定 schema 就是 manifest 的 `config`（1、5） |
+ * | `contract` | `contract` 是 `'v2'`，不是就不跑（9.3：`v1-cordis` 走舊套件） |
+ * | `manifest` | manifest 在場、通過 `validateManifest`；葉子的設定 schema 就是 manifest 的 `config`（1、5） |
  * | `handles` | 內核指名的 handle 與插件 `apply` 實際拿到的，正好是 `consumes` 加 `log`：只拿到宣告過的（1、6） |
  * | `config` | 設定裡有 schema 不認得的鍵，那一列報 `failed`、什麼都沒登記（5） |
  * | `unload` | 掛上後有活資源、報 `applied`、內核判 Active；卸載時 `signal` abort、活資源回到掛載前、報 `disposed`（2） |
  * | `missing` | 內核這一側沒有提供者時，那一列停在等待：不 apply、不拋、不卡住（3） |
- * | `stale` | 舊世代送來的 `failed` 被內核丟掉，新世代的那一列照樣起來，沒有東西指向舊世代（7） |
- *
- * 14.2 的第 4 項（事件與 hook）：v2 這一版沒有事件與委派，所以沒有格。
+ * | `stale` | 舊世代送來的 `failed` 被內核丟掉；新世代的世代號較大，那一列照樣起來而且有登記（7） |
  *
  * @module
  */
@@ -58,7 +51,7 @@ export interface KernelConformanceTarget {
   readonly config?: Record<string, unknown>;
   /**
    * 每一種 handle 的工廠（鍵是 manifest `consumes` 的 token）。登記出去的東西要經 `scope.defer` 交給這一列保管，
-   * 卸載時薄層才收得回來。每次 `checkKernelConformance` 要拿到一份新的狀態，所以是工廠的工廠。
+   * 卸載時薄層才收得回來。套件每起一個葉子叫它一次，拿一份新的狀態。
    */
   readonly bindings: () => {
     readonly handles: Readonly<Record<string, HandleFactory>>;
@@ -139,7 +132,6 @@ function escape(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/** 起一個組合行程與一個葉子，插件包上觀察的殼；`host` 是內核這一側提供的服務。 */
 async function mount(
   target: KernelConformanceTarget,
   manifest: Manifest,
@@ -191,7 +183,7 @@ async function mount(
 /**
  * 對一顆 `contract: 'v2'` 的插件跑全部格子。
  *
- * @returns `ran` 與不合格的格子；`ran` 為真且 `failures` 為空才算全過。每一格不合格最多報一條。
+ * @returns `ran` 與不合格的格子；`ran` 為真且 `failures` 為空才算全過。同一格可以報好幾條。
  */
 export async function checkKernelConformance(
   target: KernelConformanceTarget,
@@ -223,9 +215,6 @@ export async function checkKernelConformance(
   }
 
   const consumed = manifest.consumes.map((consume) => consume.token);
-  const required = manifest.consumes
-    .filter((consume) => consume.optional !== true)
-    .map((consume) => consume.token);
   const opened = { composition: [] as Composition[], leaves: [] as TestLeaf[] };
   const guard = (check: KernelConformanceCheck, run: () => Promise<void>) =>
     run().catch((error: unknown) => {
@@ -233,9 +222,8 @@ export async function checkKernelConformance(
     });
 
   try {
-    // ── handles、unload：掛上、看拿到什麼、卸載、看活資源
     await guard('unload', async () => {
-      const m = await mount(target, manifest, { host: required }, opened);
+      const m = await mount(target, manifest, { host: consumed }, opened);
       const before = m.residue();
       await until(
         '葉子報 applied 或 failed',
@@ -283,12 +271,11 @@ export async function checkKernelConformance(
       if (code !== 0) fail('unload', `組合行程結束碼是 ${String(code)}，要 0`);
     });
 
-    // ── config：schema 不認得的鍵
     await guard('config', async () => {
       const m = await mount(
         target,
         manifest,
-        { host: required, config: { ...(target.config ?? {}), __不認得的鍵__: 1 } },
+        { host: consumed, config: { ...(target.config ?? {}), __不認得的鍵__: 1 } },
         opened,
       );
       await until(
@@ -301,8 +288,7 @@ export async function checkKernelConformance(
         fail('config', `設定不合 schema，卻留下 ${String(m.residue())} 份登記`);
     });
 
-    // ── missing：內核這一側沒有提供者
-    if (required.length > 0) {
+    if (consumed.length > 0) {
       await guard('missing', async () => {
         const m = await mount(target, manifest, { host: [] }, opened);
         await until(
@@ -322,10 +308,9 @@ export async function checkKernelConformance(
       });
     }
 
-    // ── stale：舊世代的回報被丟
     await guard('stale', async () => {
       const one = await Composition.start({
-        host: required,
+        host: consumed,
         rows: [{ manifest: kernelManifestOf(manifest), config: target.config ?? {} }],
       });
       opened.composition.push(one);

@@ -1,11 +1,3 @@
-/**
- * 真的組合行程（`nexus-composition`）的測試台（[#3444](https://github.com/DemianLi/nexus-agent/issues/3444)、
- * [#3028](https://github.com/DemianLi/nexus-agent/issues/3028)）：起行程、握手、宣告葉子、收它的 stderr 與回報。
- * 只給測試用：葉子薄層的整合測試與新一致性套件（`kernel-conformance.ts`）共用，不各寫一份。
- *
- * @module
- */
-
 import { spawn } from 'node:child_process';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';

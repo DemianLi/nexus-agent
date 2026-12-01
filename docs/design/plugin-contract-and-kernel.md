@@ -105,7 +105,7 @@ Q21（`archive/docs-2026-11` tag 裡的 `.docs/nexus-cordis-full-rust-2026-11-02
 
 ### 5.1 插件的形狀與拿到的東西
 
-- **K1 單一形狀**（C10、B9）。插件 = manifest ＋ 一個型別由 manifest 推出來的 `apply(handles, config, signal)`。程式碼不得再宣告 `name`、`inject`、`Config`；manifest 是唯一來源。**現況（#3028）**：TS 這一側的 handle 型別與設定型別由 manifest 的型別推導算出（`@nexus/sdk/v2` 的 `defineManifestV2`、`defineHandle`、`HandlesOf`，`consumes` 寫成 `const` 字面型別），不另跑 codegen，也就沒有產物會過期；Rust 內核只讀 manifest 的 `name`、`inject`，不呼叫插件的 handle，所以沒有要產生的 Rust 型別；表單還沒做。真的要給 Rust 或別的語言產生型別時再開 codegen 卡。同一件事宣告兩次（程式碼一份、manifest 一份）由 #3382 第 4 題的驗證函式（B18）拒收。函式、類別、帶 `apply` 的物件三種形式只留這一種；相容層隨 D169 退場（K14）。
+- **K1 單一形狀**（C10、B9）。插件 = manifest ＋ 一個型別由 manifest 推出來的 `apply(handles, config, signal)`。程式碼不得再宣告 `name`、`inject`、`Config`；manifest 是唯一來源。**現況（#3028）**：TS 這一側的 handle 型別與設定型別由 manifest 的型別推導算出（`@nexus/sdk/v2` 的 `defineManifestV2`、`defineHandle`、`HandlesOf`，`consumes` 寫成 `const` 字面型別），不另跑 codegen，也就沒有產物會過期；Rust 內核拿到的 manifest 只有 `name`、`inject`（`harness/apps/harness/src/kernel-tree.ts` 的 `kernelManifestOf` 從 `id`、`consumes` 轉出），只把 handle 的名字交給葉子、不呼叫插件的 handle，所以沒有要產生的 Rust 型別；表單還沒做。同一件事宣告兩次（程式碼一份、manifest 一份）由 #3382 第 4 題的驗證函式（B18）拒收。函式、類別、帶 `apply` 的物件三種形式只留這一種；相容層隨 D169 退場（K14）。
 - **K2 handle**（B5、B11）。`apply` 不拿 `Context`，不存在 Proxy、不存在全域查找、不存在 `ctx.root`、`ctx.registry`、`internal/*`（I12）。它拿的是 manifest 宣告過的型別化能力 handle，每個 handle 綁一個提供者實體的 uid 與宣告式參數；綁定的實體消失，handle 的呼叫回 `Expired`。handle 的呼叫回四類型別化錯誤：`Unavailable`（帶重試時間）、`Expired`、`Denied`、`ContractMismatch`。可選依賴是 manifest 標成可選的 `Option` handle，不再有 `get`／`require`。宿主是政策表上的主體，有自己的授權，不另留一條框架直接讀的路；所有存取都進診斷（K17）。manifest 與實際用到的 handle 不一致：用了沒宣告是編譯錯，宣告了沒用由 lint 抓。
 - **K3 effect**（A2、A6、A10）。登記收尾的單位是 effect：`apply` 裡登記的每一個資源都帶 disposer，由葉子 SDK 保管（過不了橋的 JS 值留在葉子，A10「effect 層留在葉子」）。`nexus-core` 今天的 undo 堆疊併進 effect。計時器是 effect：Rust 內核有計時器 effect，葉子 SDK 補同語意的計時器（I19）。effect 的登記記下 TS 呼叫位置（A7，第 6 節）。
 - **K4 子插件**（A4）。子插件是父插件的 effect，Rust 內核與葉子同一條規則，帶 `Mount` 來源標記供診斷；父卸載時，子是它 effect 堆疊裡的一格，隨堆疊逆序收。
@@ -218,7 +218,7 @@ Q21（`archive/docs-2026-11` tag 裡的 `.docs/nexus-cordis-full-rust-2026-11-02
 | 6 | mcp | 最大；重連與預算（A16）；跟 #2570 相鄰，只擋跟 MCP 有關的部分 |
 | 7 | 出貨清單上不是函式插件的 48 列、`measure/cordis-1386/`、測試與量具的 import | 照 #3382 第 3 題的去處 |
 
-每批的驗收：該批插件在 `contract` 欄標 `v2`、新一致性套件全綠（第 14.2 節的判斷表）。批與批之間只有一條依賴：批 1 要等 #3028 的型別與 codegen 合進去。
+每批的驗收：該批插件在 `contract` 欄標 `v2`、新一致性套件全綠（第 14.2 節的判斷表）。批與批之間只有一條依賴：批 1 要等 #3028 的型別與一致性套件合進去。
 
 ## 8. 內核語意文件（第 6 題）
 
@@ -236,12 +236,12 @@ Q21（`archive/docs-2026-11` tag 裡的 `.docs/nexus-cordis-full-rust-2026-11-02
 | 風險 | 日誌搬家晚；等容器時組合行程空轉 | 兩條線同時改組合行程，要錯開檔案（PM 規則：兩張卡寫同一檔就依序） |
 | 好處 | 一次一個變動；日誌搬家時組合行程已有容器可驗 | 日誌搬家不用等 22 顆插件改寫，更早取得「寫入者在 Rust」的好處 |
 
-**選 B（demian 2026-11-30）。** 理由：#2571 的做法（切在 `StoredSession`，組合行程握租約與 `fsync`）跟插件契約沒有交集，它的驗收也不需要容器；不必讓它等 22 顆插件。#2572 的規則登記是新契約條文（5.10），要等 K1、K2、K10 的型別定下來；#2573 最後（它還依 #2336）。**先後**：新內核卡 N1–N5 → #3028（型別與 codegen）→ #3027（組裝）；#2571 與它們並行，錯開 `composition/` 與 `kernel/` 的檔；#2572 在 #3028 之後；#2573 最後。
+**選 B（demian 2026-11-30）。** 理由：#2571 的做法（切在 `StoredSession`，組合行程握租約與 `fsync`）跟插件契約沒有交集，它的驗收也不需要容器；不必讓它等 22 顆插件。#2572 的規則登記是新契約條文（5.10），要等 K1、K2、K10 的型別定下來；#2573 最後（它還依 #2336）。**先後**：新內核卡 N1–N5 → #3028（型別與一致性套件）→ #3027（組裝）；#2571 與它們並行，錯開 `composition/` 與 `kernel/` 的檔；#2572 在 #3028 之後；#2573 最後。
 
 ### 9.2 #3027、#3028、#3029 三張之間誰先
 
-- #3028 先：它定義新契約的型別、manifest 產生器（codegen）與新一致性套件，#3029 每一批都依它。
-- #3028 的驗收有兩格（`unload`、`missing`）要走真的容器（Rust 內核加葉子薄層），所以 #3028 拆成兩個 PR：(a) 型別、codegen、一致性套件骨架（不需要容器）；(b) `unload` 與 `missing` 兩格接真容器（等新內核卡 N1–N5 與葉子薄層）。(a) 合了，#3029 的批 1 就能開。
+- #3028 先：它定義新契約的型別（用型別推導，不另跑 codegen）與新一致性套件，#3029 每一批都依它。
+- #3028 的驗收有兩格（`unload`、`missing`）要走真的容器（Rust 內核加葉子薄層），新內核卡 N1–N5 與葉子薄層（#3444）已合，所以 #3028 一個 PR 做完：型別與一致性套件，`unload` 與 `missing` 兩格走真容器。
 - #3027（組裝器）依新內核卡與 #3028 (a)；它跟 #3029 的批可以並行，因為批只改插件、#3027 只改樹與組裝。
 - #3029 的批依第 7 節的批序。
 
@@ -255,7 +255,7 @@ Q21（`archive/docs-2026-11` tag 裡的 `.docs/nexus-cordis-full-rust-2026-11-02
 
 這個欄位不進出貨清單的格式，只在 manifest 與 gate（第 14.2 節的判斷表）。
 
-**現況（#3028）**：欄位在 `harness/packages/nexus-sdk/src/manifest.ts`（`Manifest.contract`、`contractOf`，缺欄當 `v1-cordis`）。分流有兩半：舊 `checkConformance` 遇到 `contract: 'v2'` 的 manifest 在 `manifest` 那一格就停；新套件 `harness/apps/harness/src/kernel-conformance.ts` 的 `checkKernelConformance` 遇到不是 `v2` 的回 `ran: false` 加 `contract` 那一格，不是綠。
+**現況（#3028）**：欄位在 `harness/packages/nexus-sdk/src/manifest.ts`（`Manifest.contract`、`contractOf`，缺欄當 `v1-cordis`）。分流有兩半：舊 `checkConformance` 遇到通過驗證而標 `contract: 'v2'` 的 manifest，在 `manifest` 那一格就停；新套件 `harness/apps/harness/src/kernel-conformance.ts` 的 `checkKernelConformance` 遇到通過驗證而不是 `v2` 的，回 `ran: false` 加 `contract` 那一格，不是綠。
 
 ## 10. #2596、#2597、#2598 與新內核卡（第 8 題）
 

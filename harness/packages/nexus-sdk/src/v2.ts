@@ -1,25 +1,6 @@
 /**
- * 新契約的插件型別（`@nexus/sdk/v2`，[#3028](https://github.com/DemianLi/nexus-agent/issues/3028)，設計
- * `docs/design/plugin-contract-and-kernel.md` K1、K2、K3）：插件 = manifest ＋ `apply(handles, config, signal)`。
- *
- * **不帶 Cordis**：這個入口型別上與執行期都不得碰 `@nexus/cordis*`（`v2-dependency-graph.test.ts` 釘住）。
- * 所以它只相依 `./manifest.js`（zod 與 semver），不 import `./token.js`、`./contract.js` 或 `./conformance.js`。
- *
- * ## handle 型別怎麼來：型別推導，不另跑 codegen
- *
- * manifest 的 `consumes` 每一項用 {@link defineHandle} 宣告：token 名、semver 範圍、handle 的型別。`defineManifestV2`
- * 用 `const` 泛型把整個 `consumes` 保留成字面型別，`apply` 的 `handles` 參數由它算出來（{@link HandlesOf}）：
- *
- * - 必要的依賴是必要屬性，`optional: true` 的是可選屬性；
- * - `apply` 讀 manifest 沒宣告的 handle 是編譯錯；
- * - manifest 是唯一來源，沒有產物會過期。
- *
- * 內核只讀 manifest 的 `name`、`inject`，不呼叫插件的 handle，所以沒有要產生的 Rust 型別；真的要給 Rust 或別的語言產生型別時再開 codegen 卡。
- *
- * ## 這一版涵蓋的兩種用法
- *
- * 盤點 22 顆插件之後只有兩種：取服務後登記（登記的東西由葉子收回，K3：handle 的工廠把 disposer 交給 `scope.defer`），
- * 以及提供服務（{@link ProvidedOf}，只有型別；內核還沒有葉子提供服務的路）。事件與委派沒有插件用到，不在這一版。
+ * 新契約的插件型別（`@nexus/sdk/v2`，設計 `docs/design/plugin-contract-and-kernel.md` K1、K2、K3）：
+ * 插件 = manifest ＋ `apply(handles, config, signal)`。
  *
  * @module
  */
@@ -60,10 +41,10 @@ export interface ProvideDecl<N extends string = string, S = unknown> extends Pro
  *
  * ```ts
  * const tools = defineHandle<ToolsHandle>()('tools', '^2.0.0');
- * const log = defineHandle<LogHandle>()('log', '^1.0.0', { optional: true });
+ * const metrics = defineHandle<Metrics>()('metrics', '^1.0.0', { optional: true });
  * ```
  *
- * @returns 一個 plain object，帶著要寫進 manifest `consumes` 的欄位。
+ * @returns 收名字與範圍的函式；它回的 plain object 就是 manifest `consumes` 的一項。
  */
 export function defineHandle<H>(): <const N extends string, const O extends boolean = false>(
   token: N,
@@ -162,7 +143,18 @@ export interface LeafShape {
 export function leafShapeOf<M extends ManifestV2>(plugin: PluginV2<M>): LeafShape {
   return {
     config: plugin.manifest.config,
-    apply: plugin.apply.bind(plugin) as LeafShape['apply'],
+    async apply(handles, config, signal) {
+      const provided = await (plugin.apply as (...args: unknown[]) => unknown)(
+        handles,
+        config,
+        signal,
+      );
+      if (plugin.manifest.provides.length > 0 || provided !== undefined) {
+        throw new Error(
+          `${plugin.manifest.id} 提供服務：葉子到內核的提供服務路線還沒有，回傳的服務不會被收下`,
+        );
+      }
+    },
   };
 }
 

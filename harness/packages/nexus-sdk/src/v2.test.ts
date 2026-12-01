@@ -6,7 +6,13 @@ import type { ToolsHandle } from './fixtures/v2-widget-plugin.js';
 import { checkConformance } from './conformance.js';
 import { contractOf, validateManifest } from './manifest.js';
 import type { Manifest } from './manifest.js';
-import { defineHandle, defineManifestV2, definePluginV2, defineProvide } from './v2.js';
+import {
+  defineHandle,
+  defineManifestV2,
+  definePluginV2,
+  defineProvide,
+  leafShapeOf,
+} from './v2.js';
 import type { HandlesOf, LogHandle, ProvidedOf } from './v2.js';
 
 interface Metrics {
@@ -123,5 +129,22 @@ describe('舊套件遇到 contract: v2', () => {
     });
     expect(failures.map((failure) => failure.check)).toEqual(['manifest']);
     expect(failures[0]?.message).toContain("contract: 'v2'");
+  });
+});
+
+describe('葉子形狀', () => {
+  it('提供服務的插件掛上就拋：服務過不了葉子到內核的路，不能默默丟掉', async () => {
+    const providing = defineManifestV2({
+      ...base,
+      contract: 'v2',
+      provides: [exportsService],
+      consumes: [],
+    });
+    const leaf = leafShapeOf(
+      definePluginV2({ manifest: providing, apply: () => ({ exports: { read: () => 'x' } }) }),
+    );
+    await expect(
+      Promise.resolve(leaf.apply({} as never, {} as never, new AbortController().signal)),
+    ).rejects.toThrow('提供服務');
   });
 });

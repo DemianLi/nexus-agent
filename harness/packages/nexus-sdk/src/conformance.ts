@@ -16,8 +16,8 @@
  * | `missing` | 缺提供者時消費者停在 PENDING，等的服務名正好是 `consumes` 裡必要的那幾個 |
  * | `schema-json` | 給了 {@link ConformanceTarget.tools} 才跑：掛上後插件登記的每個工具都有 `parameters`，而且是根為 `type: 'object'` 的無損 JSON（#2351） |
  *
- * **只管 `contract` 缺欄或 `v1-cordis` 的插件**：`contract: 'v2'` 的 manifest 在 `manifest` 那一格就停（設計 9.3），
- * 它走新套件。
+ * **只管 `contract` 缺欄或 `v1-cordis` 的插件**：通過驗證而標 `contract: 'v2'` 的 manifest 在 `manifest` 那一格就停
+ * （設計 9.3），它走新套件。
  *
  * 兩版並存與逾時留給版本路由那張卡。
  *

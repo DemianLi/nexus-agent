@@ -13,7 +13,6 @@ interface Graph {
   readonly bare: readonly string[];
 }
 
-/** 從 `entry` 出發，追所有相對 import（`import type`、`export … from`、動態 `import()` 都算），收齊走到的檔與裸 specifier。 */
 function graphOf(entry: string): Graph {
   const files = new Set<string>();
   const bare = new Set<string>();

@@ -39,7 +39,7 @@ export const CONFIG_RELOADS = ['next-thread', 'restart'] as const;
 
 /**
  * 遷移期的暫時欄位 `contract`（設計 `docs/design/plugin-contract-and-kernel.md` 9.3）：`v1-cordis` 是今天的 Cordis 插件，
- * `v2` 是新契約（`apply(handles, config, signal)`）。最後一顆遷完，連同 {@link contractOf} 一起刪（#3030）。
+ * `v2` 是新契約（`apply(handles, config, signal)`）。
  */
 export const CONTRACTS = ['v1-cordis', 'v2'] as const;
 
