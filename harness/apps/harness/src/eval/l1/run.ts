@@ -202,6 +202,7 @@ export function startL1ResultFile(
   mkdirSync(resolved, { recursive: true });
   const startedAt = new Date();
   const stamp = startedAt.toISOString().replace(/[:.]/g, '-');
+  // session-file-exempt: eval:l1 結果檔，不是會話日誌。
   const path = join(resolved, `l1-${stamp}.jsonl`);
   const full: L1Header = {
     type: 'header',
