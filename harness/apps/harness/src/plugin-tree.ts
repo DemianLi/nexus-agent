@@ -391,6 +391,7 @@ export interface PluginTreeOptions {
 /** 一棵 Cordis 樹加上它的工具登記處與 Include。 */
 export class PluginTree {
   readonly #channel: ApprovalChannel | undefined;
+  #builtRoot?: Context;
   #context?: Promise<Context>;
   #threadServiceGrants: ThreadServiceGrants = DEFAULT_THREAD_SERVICE_GRANTS;
   /** 樹上的列 id → 模組 specifier，每次 {@link sync} 依清單換一份：`tools.threadSource` 據它查授權表。 */
@@ -607,7 +608,22 @@ export class PluginTree {
       await this.#create(root, { id, name: `cordis:${id}` });
     }
     await root.loader.await();
+    this.#builtRoot = root;
     return root;
+  }
+
+  /**
+   * 宿主服務（`agentLoop`、`fs`、`approvalChannel`、`sessionLookup`）在這棵樹上的實例，給組合模式下葉子的 handle 工廠用
+   * （[#3027](https://github.com/DemianLi/nexus-agent/issues/3027)）：這些服務的提供者是樹的骨架列，不是 `v2` 的插件。
+   *
+   * @throws {Error} 樹還沒建好，或樹上沒有這個服務。
+   */
+  hostService(name: string): unknown {
+    const root = this.#builtRoot;
+    if (root === undefined) throw new Error(`宿主服務 ${name} 要等樹建好才取得`);
+    const service: unknown = root.get(name);
+    if (service === undefined) throw new Error(`樹上沒有宿主服務 ${name}`);
+    return service;
   }
 
   #noteSelfDisable(
@@ -1194,6 +1210,7 @@ export class PluginTree {
     this.#disposed = true;
     const pending = this.#context;
     this.#context = undefined;
+    this.#builtRoot = undefined;
     const root = await pending?.catch(() => undefined);
     await root?.fiber.dispose();
   }

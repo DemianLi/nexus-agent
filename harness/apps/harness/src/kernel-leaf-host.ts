@@ -5,6 +5,7 @@
  * @module
  */
 
+import { TREE_HOST_SERVICE_NAMES } from './kernel-tree.js';
 import { v2 as echo } from '@nexus/plugin-echo';
 
 import { KernelLeaf } from './kernel-leaf.js';
@@ -78,6 +79,9 @@ export function createKernelLeaf(
           });
         },
       }),
+      ...Object.fromEntries(
+        TREE_HOST_SERVICE_NAMES.map((name) => [name, () => tree.hostService(name)]),
+      ),
       log: (scope) => ({ info: (message: string) => log(`[${scope.plugin}] ${message}`) }),
     },
     report,

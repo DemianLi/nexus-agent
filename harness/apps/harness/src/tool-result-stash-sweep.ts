@@ -1,8 +1,9 @@
 /**
  * 工具結果暫存的啟動清掃**放到背景**（#1553 N0952）：啟動時放出一次清掃、**不等它**，服務照常開始；
- * 清掃歸一個 effect 所有，它交出的 disposer 等**同一顆** promise，所以卸載一定等清掃收斂，沒有清掃的 I/O 活得比擁有者久。
+ * 清掃歸一個 {@link ShutdownOwner} 所有，它登記的收尾等**同一顆** promise，所以收尾一定等清掃收斂，沒有清掃的 I/O 活得比擁有者久。
  *
- * 擁有者是 Cordis 根的 context：`serve` 與 `cli` 起得來、起不來、跑完，每一條收尾都會卸載根（`root.dispose()`），
+ * 擁有者今天都是 Cordis 根的 effect（`cordisShutdownOwner`）：只有 single 模式的 `serve` 與 `cli` 會放這個清掃（組合模式的對話行程不放），
+ * 起得來、起不來、跑完，每一條收尾都會卸載根（`root.dispose()`），
  * 而且都排在還原代理與放 home 鎖之前——所以啟動在清掃之後才失敗，下一台 serve 也不會跟還在跑的清掃重疊。
  *
  * 跟續接中 thread 的寫入同時跑是安全的，靠刀 A（#1901）的兩件事：清掃只刪過期的單一檔（`cleanupToolResultStash`），

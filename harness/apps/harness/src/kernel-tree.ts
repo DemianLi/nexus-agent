@@ -12,6 +12,10 @@
 import { writeFileSync } from 'node:fs';
 
 import type { Manifest } from '@nexus/sdk';
+import { agentLoopToken } from '@nexus/agent-loop';
+import { approvalChannelToken } from '@nexus/approval-channel';
+import { fsToken } from '@nexus/fs';
+import { sessionLookupToken } from '@nexus/session';
 import { toolsToken } from '@nexus/tools';
 
 /** 檔名；放在 harness home，每次啟動整份重寫，同 `host-plugins.json`。 */
@@ -19,7 +23,18 @@ export const KERNEL_TREE_FILE = 'composition-tree.json';
 
 /** 組合行程這一側提供的服務。名字要在 `composition/kernel_host.rs` 的 `HOST_SERVICES` 表裡。 */
 export const KERNEL_HOST_SERVICES: readonly { readonly name: string; readonly version: string }[] =
-  [{ name: toolsToken.name, version: toolsToken.version }];
+  [toolsToken, agentLoopToken, fsToken, approvalChannelToken, sessionLookupToken].map((token) => ({
+    name: token.name,
+    version: token.version,
+  }));
+
+/** 提供者在 serve 這一側樹的骨架列上的宿主服務：葉子的 handle 工廠從樹上取，不經 `tools` 那條登記路。 */
+export const TREE_HOST_SERVICE_NAMES: readonly string[] = [
+  agentLoopToken.name,
+  fsToken.name,
+  approvalChannelToken.name,
+  sessionLookupToken.name,
+];
 
 /** 內核收的一列：`manifest` 是 `Spec::from_manifest` 的形狀，`config` 是清單上這一列的設定（原樣）。 */
 export interface KernelRow {

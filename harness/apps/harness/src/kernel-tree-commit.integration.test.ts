@@ -13,9 +13,14 @@ import type { AnyLeafPlugin, LeafReportBody } from './kernel-leaf.js';
 import { kernelTreeDocument } from './kernel-tree.js';
 import { configSchema, apply, V2_FIXTURE_ID, V2_FIXTURE_TOOL } from './kernel-v2.fixture.js';
 import type { V2FixtureConfig } from './kernel-v2.fixture.js';
+import { V2_HOST_FIXTURE_ID, seen } from './kernel-v2-host.fixture.js';
+import { apply as applyHost, configSchema as hostSchema } from './kernel-v2-host.fixture.js';
+import { buildPluginSnapshot } from './plugin-snapshot.js';
+import type { SnapshotSource } from './plugin-snapshot.js';
 import { loadPluginConfig } from './plugin-config.js';
 
 const V2_MODULE = import.meta.resolve('./kernel-v2.fixture.ts');
+const V2_HOST_MODULE = import.meta.resolve('./kernel-v2-host.fixture.ts');
 
 interface Joined {
   readonly root: CordisRoot;
@@ -53,6 +58,7 @@ describe.skipIf(BIN === undefined)(
       const events: string[] = [];
       const calls: unknown[] = [];
       const observed: Record<string, AnyLeafPlugin> = {
+        [V2_HOST_FIXTURE_ID]: { config: hostSchema, apply: applyHost as never },
         [V2_FIXTURE_ID]: {
           config: configSchema,
           apply: ((handles: never, config: V2FixtureConfig, signal: AbortSignal) => {
@@ -150,6 +156,52 @@ describe.skipIf(BIN === undefined)(
       expect(result.dropped[0]?.message).toContain('照設定拒絕掛上');
       expect(leaf.root.tree.kernelTools(V2_FIXTURE_ID)).toEqual([V2_FIXTURE_TOOL]);
       expect(leaf.events).not.toContain('abort:？');
+    });
+
+    it('宿主服務：v2 的列要的 agentLoop、fs、approvalChannel、sessionLookup 從樹上取，列起得來', async () => {
+      const { list } = await boot();
+      const result = await list(
+        `- id: ${V2_HOST_FIXTURE_ID}\n  name: '${V2_HOST_MODULE}'\n  config: {}\n`,
+      );
+      expect(result.dropped).toEqual([]);
+      await expect.poll(() => Object.keys(seen).length, { timeout: 10_000 }).toBe(4);
+      for (const name of ['agentLoop', 'fs', 'approvalChannel', 'sessionLookup']) {
+        expect(seen[name] === undefined, name).toBe(false);
+      }
+    });
+
+    it('對照快照：內核那一側的列掛起來是 mounted、被拒是 dropped（apply）、停用是 disabled', async () => {
+      const { leaf, list } = await boot();
+      const sourceOf = (loaded: Awaited<ReturnType<typeof list>>): SnapshotSource => ({
+        entries: loaded.entries,
+        ids: loaded.ids,
+        plugins: loaded.plugins,
+        rows: loaded.rows,
+        drops: loaded.dropped.map(({ id, stage }) => ({ id, stage })),
+      });
+      const mounted = sourceOf(await list(row("    suffix: '？'\n")));
+      expect(leaf.root.tree.kernelTools(V2_FIXTURE_ID)).toEqual([V2_FIXTURE_TOOL]);
+      const refused = sourceOf(await list(row('    refuse: true\n')));
+      const off = sourceOf(await list(row("    suffix: '？'\n", '  disabled: true\n')));
+      const find = (snapshot: ReturnType<typeof buildPluginSnapshot>) =>
+        snapshot.rows.find((one) => one.id === V2_FIXTURE_ID);
+      const generatedAt = new Date(0);
+      expect(
+        find(buildPluginSnapshot({ running: mounted, saved: mounted, generatedAt })),
+      ).toMatchObject({
+        running: { state: 'mounted' },
+        saved: { state: 'mounted' },
+      });
+      expect(
+        find(buildPluginSnapshot({ running: mounted, saved: refused, generatedAt })),
+      ).toMatchObject({
+        saved: { state: 'dropped', dropStage: 'apply' },
+      });
+      expect(
+        find(buildPluginSnapshot({ running: mounted, saved: off, generatedAt })),
+      ).toMatchObject({
+        saved: { state: 'disabled' },
+      });
     });
   },
 );

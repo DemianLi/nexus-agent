@@ -18,7 +18,7 @@
  * 暫放區在基底底下（{@link STAGING_QUARANTINE_DIR_NAME}）：跟私有根同一個檔案系統，名字不是 `thread-<雜湊>` 的形狀，
  * 不會被當成一條 thread 的根。崩潰留在裡面的，下次起動整個刪掉；一個 home 只有一台 serve（`serve.lock`），這時沒有別人在用它。
  *
- * 掃描排成一列、歸 Cordis 根的 effect 所有：卸載時停掉還沒做的，並等手上那一個收斂，同 `tool-result-stash-sweep.ts`。
+ * 掃描排成一列、歸一個 {@link ShutdownOwner} 所有（single 模式是 Cordis 根的 effect，組合模式的對話行程是宿主自己的收尾清單 `CordisRoot.shutdown`）：收尾時停掉還沒做的，並等手上那一個收斂，同 `tool-result-stash-sweep.ts`。
  *
  * @module
  */
