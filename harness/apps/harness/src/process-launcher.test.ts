@@ -705,16 +705,30 @@ describe('組合行程開關（#3419）', () => {
       ...input,
       composition: '/opt/nexus/native/nexus-composition',
     });
-    const at = args.indexOf('--composition');
-    expect(args.slice(at, at + 2)).toEqual([
+    expect(args).toEqual([
+      '--run-dir',
+      '/h/run',
+      '--audit',
+      '/h/supervisor-audit.jsonl',
+      '--idle-ms',
+      '60000',
+      '--host',
+      '/opt/nexus/native/nexus-host',
+      '--host-arg',
+      '--plugins',
+      '--host-arg',
+      `/h/${HOST_PLUGINS_FILE}`,
       '--composition',
       '/opt/nexus/native/nexus-composition',
+      '--front',
+      '/usr/bin/node',
+      '--front-arg',
+      '/front.js',
+      '--conversation',
+      '/usr/bin/node',
+      '--conversation-arg',
+      '/conversation.js',
     ]);
-    expect(
-      args.filter(
-        (arg) => arg !== '--composition' && arg !== '/opt/nexus/native/nexus-composition',
-      ),
-    ).toEqual(supervisorLaunch(input).args);
   });
 
   const base = { env: {}, platform: 'linux' } as const;
@@ -735,9 +749,12 @@ describe('組合行程開關（#3419）', () => {
     });
   });
 
+  let launchDir = '';
+
   async function launchWith(config: string, withBinary: boolean): Promise<string[] | Error> {
     const dir = await mkdtemp(join(tmpdir(), 'process-launcher-composition-'));
     dirs.push(dir);
+    launchDir = dir;
     const supervisor = join(dir, 'nexus-supervisor');
     await writeFile(supervisor, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     await writeFile(join(dir, 'nexus-host'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
@@ -781,7 +798,7 @@ describe('組合行程開關（#3419）', () => {
     expect(argv).toBeInstanceOf(Array);
     const list = argv as string[];
     const value = list[list.indexOf('--composition') + 1]!;
-    expect(value.endsWith('/nexus-composition')).toBe(true);
+    expect(value).toBe(join(launchDir, 'nexus-composition'));
   });
 
   it('launchProcessModel：開關開著而旁邊沒有 nexus-composition，拒起', async () => {
