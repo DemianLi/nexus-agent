@@ -24,6 +24,10 @@
  * `fiber.await()` 拿回原始錯誤，PENDING 列出缺哪些服務；必掛的沒起來就拋同一種 {@link StartupError}。兩張名單分開
  * （{@link REQUIRED_TREE_ENTRY_IDS}）：清單的列 id 由使用者的 patch 決定，`insert` 一列 id 叫 `serve` 的不該因此變成必掛。
  *
+ * **組合模式（[#3027](https://github.com/DemianLi/nexus-agent/issues/3027)）**：{@link auditTreeEntries} 只讀相容層與入口那兩列的 fiber，這兩列在兩種模式下都是 Cordis 的入口，不是清單上的列，
+ * 所以它不變。`contract: 'v2'` 的清單列不在 Loader 上、沒有 fiber；它們掉了（葉子拒掛、提交被拒）走 `dropped` 的判決
+ * （`PluginTree.markKernelRow`、`failKernelRow`），進的是 {@link assemblyDropsOf} 那一條，必掛名單照樣比。
+ *
  * ## 名單是 `browser-session`、`system-prompt`、`background-subagents`、`permission-presets`、`goal-round-cap`、`turn-timeout` 與 `session-reference`
  *
  * 下面三類裡只有最後一類是清單上的一列：

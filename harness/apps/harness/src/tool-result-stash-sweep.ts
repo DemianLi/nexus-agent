@@ -11,7 +11,7 @@
  * 獨立成一個模組，是為了讓 `cleanupToolResultStash` 是一次跨模組的呼叫：測試換掉它，才量得到「不等」與「等」。
  */
 
-import type { Context } from '@nexus/cordis';
+import type { ShutdownOwner } from './shutdown-owner.js';
 import { cleanupToolResultStash } from './tool-result-stash.js';
 
 /**
@@ -19,31 +19,27 @@ import { cleanupToolResultStash } from './tool-result-stash.js';
  *
  * `cleanupToolResultStash` 自己接住每一個檔案系統錯誤；萬一它還是拒絕，走 `warn` 講一聲，不讓 disposer 拋。
  *
- * @param ctx - 擁有這次清掃的 context（入口的 Cordis 根）。
+ * @param owner - 擁有這次清掃的收尾擁有者（single 模式是入口的 Cordis 根，組合模式是宿主自己的收尾清單）。
  * @param rootDir - 暫存根。
  * @param cleanupPeriodDays - 保留天數。
  * @param warn - 收清掃的警告。
  */
 export function launchToolResultStashSweep(
-  ctx: Context,
+  owner: ShutdownOwner,
   rootDir: string,
   cleanupPeriodDays: number,
   warn: (message: string) => void,
 ): void {
-  ctx.effect(function* () {
-    const sweep =
-      cleanupPeriodDays > 0
-        ? cleanupToolResultStash(rootDir, cleanupPeriodDays, { warn }).then(
-            () => undefined,
-            (error: unknown) => {
-              warn(
-                `[暫存] 背景清掃失敗：${error instanceof Error ? error.message : String(error)}`,
-              );
-            },
-          )
-        : undefined;
-    yield async () => {
-      await sweep;
-    };
-  }, 'tool-result-stash cleanup sweep');
+  const sweep =
+    cleanupPeriodDays > 0
+      ? cleanupToolResultStash(rootDir, cleanupPeriodDays, { warn }).then(
+          () => undefined,
+          (error: unknown) => {
+            warn(`[暫存] 背景清掃失敗：${error instanceof Error ? error.message : String(error)}`);
+          },
+        )
+      : undefined;
+  owner.own('tool-result-stash cleanup sweep', async () => {
+    await sweep;
+  });
 }

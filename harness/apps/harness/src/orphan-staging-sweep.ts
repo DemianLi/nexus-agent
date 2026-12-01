@@ -37,7 +37,7 @@ import {
 } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import type { Context } from '@nexus/cordis';
+import type { ShutdownOwner } from './shutdown-owner.js';
 
 /** 暫放區在私有根基底底下的名字。 */
 export const STAGING_QUARANTINE_DIR_NAME = '.staging-quarantine';
@@ -170,11 +170,11 @@ async function sweepRoot(
 /**
  * 在 `ctx` 上放出暫放區的起動清理，回傳續接時用的掃描器。
  *
- * @param ctx - 擁有這些掃描的 context（serve 的 Cordis 根）。
+ * @param owner - 擁有這些掃描的收尾擁有者（single 模式是 serve 的 Cordis 根，組合模式是宿主自己的收尾清單）。
  * @param options - 見 {@link OrphanStagingSweeperOptions}。
  */
 export function launchOrphanStagingSweeper(
-  ctx: Context,
+  owner: ShutdownOwner,
   options: OrphanStagingSweeperOptions,
 ): OrphanStagingSweeper {
   const quarantine = join(options.base, STAGING_QUARANTINE_DIR_NAME);
@@ -185,12 +185,10 @@ export function launchOrphanStagingSweeper(
       options.warn(`[私有根] 清暫放區失敗：${(error as NodeJS.ErrnoException).code ?? 'UNKNOWN'}`);
     },
   );
-  ctx.effect(function* () {
-    yield async () => {
-      stopped = true;
-      await queue;
-    };
-  }, 'orphan staging sweep');
+  owner.own('orphan staging sweep', async () => {
+    stopped = true;
+    await queue;
+  });
 
   const sweepOne = async (root: string, threadId: string): Promise<void> => {
     try {

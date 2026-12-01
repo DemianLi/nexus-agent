@@ -206,6 +206,7 @@ import { resolveToolResultStashRoot, toolResultStashPlugin } from './settings/to
 import { toolTextPlugin } from './settings/tool-text.js';
 import { launchToolResultStashSweep } from './tool-result-stash-sweep.js';
 import { launchOrphanStagingSweeper } from './orphan-staging-sweep.js';
+import { cordisShutdownOwner } from './shutdown-owner.js';
 import { projectionFlushPlugin } from './settings/projection-flush.js';
 import { threadTitlePlugin } from './settings/thread-title.js';
 import { threadTitleLlmPlugin } from './settings/thread-title-llm.js';
@@ -1081,9 +1082,13 @@ async function startServer(
   // 歸根所有，server 不等它就開始服務；卸載根（`close()` 與起不來的那幾條路）時等它收斂。
   const stashConfig = startupSetting(plugins, toolResultStashPlugin);
   const stashRoot = resolveToolResultStashRoot(stashConfig, env);
+  const shutdownOwner =
+    options.conversation?.kernel === true
+      ? root.shutdown
+      : cordisShutdownOwner(await root.tree.context());
   if (options.conversation === undefined) {
     launchToolResultStashSweep(
-      await root.tree.context(),
+      shutdownOwner,
       stashRoot,
       stashConfig.cleanupPeriodDays,
       warn,
@@ -1526,7 +1531,7 @@ async function startServer(
     options.workspaceRootOf === undefined &&
     sharedWorkspaceRoot !== undefined &&
     sessionStore !== undefined
-      ? launchOrphanStagingSweeper(await root.tree.context(), {
+      ? launchOrphanStagingSweeper(shutdownOwner, {
           base: threadRootsBase,
           startedAtMs: serveStartedAtMs,
           warn,
