@@ -53,8 +53,8 @@ impl Plugin for ProvideTools {
     }
 }
 
-/// 收尾時等葉子回 `disposed` 的上限：內核自己對一個 effect 的收尾時限是 [`Limits::dispose`]，這裡留一點餘裕。
-pub const WIND_DOWN: std::time::Duration = std::time::Duration::from_secs(12);
+/// 收尾時等葉子回 `disposed` 的上限。要短於監督行程給組合行程的 EOF 寬限（預設 6 秒，`--eof-grace-ms`），不然沒等完就被收掉。
+pub const WIND_DOWN: std::time::Duration = std::time::Duration::from_secs(5);
 
 struct Loaded {
     rows: Vec<Row>,

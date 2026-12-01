@@ -53,6 +53,8 @@ export interface KernelLeafOptions {
   readonly onApplied?: (plugin: string) => void;
   /** 掛好過的列收掉時、跑 disposer 之前叫。 */
   readonly onDisposed?: (plugin: string) => void;
+  /** `apply` 拋了、已收回登記的東西之後叫，帶那個錯的訊息。 */
+  readonly onFailed?: (plugin: string, message: string) => void;
   readonly log: (line: string) => void;
 }
 
@@ -222,6 +224,7 @@ export class KernelLeaf {
     } catch (error) {
       await this.#release(scope);
       this.#rows.delete(row);
+      this.#options.onFailed?.(plugin, messageOf(error));
       throw error;
     }
   }

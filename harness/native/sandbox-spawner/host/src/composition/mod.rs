@@ -1,6 +1,6 @@
 //! 組合行程（[#2583](https://github.com/DemianLi/nexus-agent/issues/2583)）：一對裡 Rust 的那一個，每條對話一個。現在只有骨架：
 //! 跟監督行程握手、在橋上等葉子（[`crate::pair`]）、把 `bind` 經橋轉成 `attach`、把前台的連線原樣轉給葉子（[`forward`]）。
-//! 監督行程帶 `--composition` 時起它；harness 與出貨都還沒接，所以現在只有整合測試會起。不連宿主。
+//! 監督行程帶 `--composition` 時起它（harness 的 process-model 開了 `composition` 才會帶，出貨不開）。不連宿主。
 //!
 //! ```text
 //! nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑> [--tree <路徑>]
@@ -289,7 +289,7 @@ impl Composition {
     fn serve(&mut self) -> i32 {
         loop {
             if self.control.read_closed() {
-                self.wind_down();
+                self.wind_down(false);
                 return 0;
             }
             let now = Instant::now();
@@ -322,7 +322,7 @@ impl Composition {
             unsafe { libc::poll(fds.as_mut_ptr(), n, ms) };
             if fds[2].revents != 0 {
                 say!("收到 SIGTERM");
-                self.wind_down();
+                self.wind_down(true);
                 return 0;
             }
 
@@ -349,7 +349,12 @@ impl Composition {
         }
     }
 
-    fn wind_down(&mut self) {
+    fn wind_down(&mut self, term_seen: bool) {
+        if term_seen {
+            let mut sink = [0u8; 16];
+            // SAFETY：sink 是一段可寫的緩衝；這條讀端是非阻塞的，沒有東西可讀就回 -1。
+            unsafe { libc::read(self.term.as_raw_fd(), sink.as_mut_ptr().cast(), sink.len()) };
+        }
         let Some(kernel) = self.kernel.as_mut() else {
             return;
         };
@@ -363,7 +368,7 @@ impl Composition {
             if kernel.quiet() || now >= until {
                 return;
             }
-            let mut fds = Vec::new();
+            let mut fds = vec![pollfd(self.term.as_raw_fd(), libc::POLLIN)];
             self.pair.poll_fds(&mut fds);
             let wake = [self.pair.deadline(now), kernel.deadline(), Some(until)]
                 .into_iter()
@@ -376,6 +381,10 @@ impl Composition {
             let n = libc::nfds_t::try_from(fds.len()).unwrap_or(libc::nfds_t::MAX);
             // SAFETY：fds 是一段 pollfd。
             unsafe { libc::poll(fds.as_mut_ptr(), n, ms) };
+            if fds[0].revents != 0 {
+                say!("收尾期間又收到 SIGTERM，不等了");
+                return;
+            }
             for event in self.pair.step(Instant::now()) {
                 kernel.on_event(&mut self.pair, &event);
             }

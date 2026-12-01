@@ -37,12 +37,25 @@ function fixture(): { root: CordisRoot; load: () => ReturnType<typeof loadPlugin
 }
 
 describe('核心掛在葉子上的列', () => {
-  it('葉子還沒回報掛好：那一列掉在 apply，Cordis 沒替它掛任何東西', async () => {
+  it('葉子還沒回報：那一列靜靜地停著，不算掉了，Cordis 沒替它掛任何東西', async () => {
     const { root, load } = fixture();
     const result = await load();
-    expect(result.dropped.map((row) => row.id)).toEqual(['echo']);
-    expect(result.dropped[0]?.message).toContain('葉子還沒回報掛好');
+    expect(result.dropped).toEqual([]);
+    expect(result.plugins.map((plugin) => plugin.id)).toEqual(['echo']);
+    expect(result.plugins[0]?.disabled).toBe(true);
     expect(root.tree.kernelTools('echo')).toEqual([]);
+  }, 60000);
+
+  it('葉子報 apply 失敗：那一列掉在 apply，帶葉子回報的錯；之後掛好才翻回來', async () => {
+    const { root, load } = fixture();
+    await load();
+    root.tree.failKernelRow('echo', '設定不對');
+    const failed = await load();
+    expect(failed.dropped.map((row) => row.id)).toEqual(['echo']);
+    expect(failed.dropped[0]?.stage).toBe('apply');
+    expect(failed.dropped[0]?.message).toBe('設定不對');
+    root.tree.markKernelRow('echo', true);
+    expect((await load()).dropped).toEqual([]);
   }, 60000);
 
   it('葉子回報掛好、工具登記進來：那一列起來', async () => {
@@ -56,7 +69,7 @@ describe('核心掛在葉子上的列', () => {
     expect(root.tree.kernelTools('echo')).toEqual(['echo']);
   }, 60000);
 
-  it('收掉：工具撤回、標記翻回，下一次推樹那一列又掉在 apply', async () => {
+  it('收掉：工具撤回、標記翻回，下一次推樹那一列又停著', async () => {
     const { root, load } = fixture();
     await load();
     const release = root.tree.adoptKernelTool('echo', createEchoTool(''));
@@ -66,7 +79,8 @@ describe('核心掛在葉子上的列', () => {
     root.tree.markKernelRow('echo', false);
     const result = await load();
     expect(root.tree.kernelTools('echo')).toEqual([]);
-    expect(result.dropped.map((row) => row.id)).toEqual(['echo']);
+    expect(result.dropped).toEqual([]);
+    expect(result.plugins[0]?.disabled).toBe(true);
   }, 60000);
 
   it('同名的工具已經有人登記就拋，不蓋掉；不是核心掛的列不收', async () => {

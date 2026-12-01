@@ -397,6 +397,7 @@ export class PluginTree {
   #durableStore: Pick<SessionStore, 'open'> | undefined;
   readonly #kernelRows = new Set<string>();
   readonly #kernelApplied = new Set<string>();
+  readonly #kernelFailed = new Map<string, string>();
   /** `session-durability` 那一列的類別：做法閉包住這棵樹的註冊表登記與 {@link #durableStore}。 */
   readonly #durability = createSessionDurabilityProvider((log) => this.#checkpoint(log));
   readonly #contained: boolean;
@@ -500,8 +501,16 @@ export class PluginTree {
 
   /** 核心掛上的那一列現在算不算起來了：葉子薄層在 `applied` 與 `disposed` 之間翻它。 */
   markKernelRow(rowId: string, applied: boolean): void {
-    if (applied) this.#kernelApplied.add(rowId);
-    else this.#kernelApplied.delete(rowId);
+    if (applied) {
+      this.#kernelApplied.add(rowId);
+      this.#kernelFailed.delete(rowId);
+    } else this.#kernelApplied.delete(rowId);
+  }
+
+  /** 葉子報這一列 `apply` 失敗：下一次推樹它掉在 `apply`，訊息是葉子回報的那個錯。 */
+  failKernelRow(rowId: string, message: string): void {
+    this.#kernelApplied.delete(rowId);
+    this.#kernelFailed.set(rowId, message);
   }
 
   /** 這棵樹上 `fs` 那一列交出去的「有沒有圍堵」（建樹時交進來的那一份）。給測試與審計對照用。 */
@@ -1029,11 +1038,9 @@ export class PluginTree {
     if (this.#kernelRows.has(row.id)) {
       if (row.disabled) return { kind: 'off' };
       if (!this.#kernelApplied.has(row.id)) {
-        return {
-          kind: 'dropped',
-          stage: 'apply',
-          message: `${row.id} 由核心掛在葉子上，葉子還沒回報掛好`,
-        };
+        const failure = this.#kernelFailed.get(row.id);
+        if (failure === undefined) return { kind: 'off' };
+        return { kind: 'dropped', stage: 'apply', message: failure };
       }
       return this.#activeVerdict(id, entries);
     }

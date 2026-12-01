@@ -36,6 +36,7 @@ export function createKernelLeaf(
     report,
     onApplied: (plugin) => tree.markKernelRow(plugin, true),
     onDisposed: (plugin) => tree.markKernelRow(plugin, false),
+    onFailed: (plugin, message) => tree.failKernelRow(plugin, message),
     log,
   });
 }

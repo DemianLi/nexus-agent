@@ -427,6 +427,32 @@ fn closing_stdin_disposes_the_row_on_the_leaf_before_the_composition_exits() {
 }
 
 #[test]
+fn a_sigterm_during_wind_down_ends_it_without_waiting_for_the_leaf() {
+    let mut rig = Rig::start("term", Some(echo_tree(true)));
+    let mut leaf = Leaf::join(&rig);
+    leaf.register();
+    leaf.begin();
+    let (row, era, seq) = expect_apply(&mut leaf);
+    leaf.report(&applied(row, era, seq));
+
+    rig.close_stdin();
+    let (_call, payload) = leaf.call(METHOD_DISPOSE);
+    assert_eq!(payload["row"].as_u64().unwrap(), row);
+    let asked = Instant::now();
+    let pid = rig.child.id().to_string();
+    assert!(Command::new("kill")
+        .args(["-TERM", &pid])
+        .status()
+        .unwrap()
+        .success());
+    assert_eq!(rig.exit(), Some(0));
+    assert!(
+        asked.elapsed() < nexus_host::composition::kernel_host::WIND_DOWN,
+        "收尾期間的 SIGTERM 沒有立刻結束"
+    );
+}
+
+#[test]
 fn a_tree_file_that_does_not_parse_stops_the_start_with_exit_2() {
     let bad = Rig::start_with_raw_tree(
         "bad-tree",
