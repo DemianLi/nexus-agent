@@ -47,7 +47,6 @@ export interface L1Case {
       readonly excludes?: readonly string[];
       /** 回覆要以中文為主：漢字占（漢字＋拉丁字母）的比例至少這麼多。 */
       readonly minHanRatio?: number;
-      /** 算漢字比例前先從回覆拿掉的字串（回覆照實寫出的英文檔名）。 */
       readonly ratioIgnores?: readonly string[];
     };
   };

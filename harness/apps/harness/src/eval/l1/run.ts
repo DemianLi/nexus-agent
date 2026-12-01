@@ -26,7 +26,6 @@ export interface L1Trial {
   /** 過不過；資料損失是 `null`。 */
   readonly pass: boolean | null;
   readonly checks?: readonly L1Check[];
-  /** 判分時看到的工具呼叫（順序與參數）與最後的回覆；`graded` 才有。 */
   readonly observation?: Pick<L1Observation, 'toolCalls' | 'finalText'>;
   readonly failure?: {
     readonly reason: FailureReason;
@@ -47,7 +46,6 @@ export interface L1Trial {
   };
 }
 
-/** 每次模型回覆結束就記下它要求的工具呼叫，所以被迴圈上限或期限切掉的 trial 也留得住。 */
 export class ToolCallTap extends BaseCallbackHandler {
   name = 'eval-l1-tool-call-tap';
   readonly calls: { name: string; args: Record<string, unknown> }[] = [];
@@ -139,7 +137,7 @@ export async function runL1Trial(testCase: L1Case, options: RunL1Options): Promi
       pass: verdict.pass,
       checks: verdict.checks,
       observation: {
-        toolCalls: run.toolCalls.map((call) => ({ name: call.name, args: call.args })),
+        toolCalls: tap.calls,
         finalText: run.finalText,
       },
       seconds: secondsSince(started),
