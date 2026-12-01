@@ -255,15 +255,12 @@ impl Leaf {
             method: METHOD_REPORT.to_string(),
             payload: encode_report(report),
         });
-        loop {
-            match self.read() {
-                Some(PairMessage::Result { call, outcome }) if call.id == id => {
-                    assert_eq!(outcome, Ok(Value::Null));
-                    return;
-                }
-                Some(other) => panic!("等 report 的結果，讀到 {other:?}"),
-                None => panic!("橋斷了"),
+        match self.read() {
+            Some(PairMessage::Result { call, outcome }) if call.id == id => {
+                assert_eq!(outcome, Ok(Value::Null));
             }
+            Some(other) => panic!("等 report 的結果，讀到 {other:?}"),
+            None => panic!("橋斷了"),
         }
     }
 }
