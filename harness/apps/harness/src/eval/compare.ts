@@ -324,7 +324,7 @@ function elapsed(started: number): number {
  * 時間預算那一半**不在這裡認**：它由 {@link runOnce} 直接問中止訊號，因為那個
  * `DOMException` 的 `name` 就是 `TimeoutError`，靠字串分不開「我們切的」與「端點不回話」。
  */
-function classify(error: unknown): { reason: FailureReason; status?: number } {
+export function classify(error: unknown): { reason: FailureReason; status?: number } {
   const chain = [...causeChain(error)];
 
   // 限流要先於一般的 status 掃描 —— 它自己也帶 429，晚一步就會被記成 `rejected`，
