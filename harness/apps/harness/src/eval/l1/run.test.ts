@@ -78,6 +78,24 @@ describe('runL1Trial（假模型跑出貨組裝）', () => {
     expect(trial.checks?.some((check) => !check.pass && check.kind === 'calls')).toBe(true);
   });
 
+  it('被迴圈上限切掉的 trial 也記下已叫的工具', async () => {
+    const turn: ScriptedTurn = {
+      content: '',
+      toolCalls: [{ name: 'read_file', args: { file_path: '/notes.md' } }],
+    };
+    const trial = await runL1Trial(byId('cap-edit-exact'), {
+      createModel: model([turn, turn, turn, turn, turn, turn]),
+      recursionLimit: 14,
+    });
+    expect(trial.status).toBe('budget');
+    expect(trial.observation?.toolCalls.length).toBeGreaterThan(0);
+    expect(trial.observation?.toolCalls[0]).toEqual({
+      name: 'read_file',
+      args: { file_path: '/notes.md' },
+    });
+    expect(trial.toolCalls).toBe(trial.observation?.toolCalls.length);
+  });
+
   it('模型端丟錯：資料損失（pass 是 null），不是沒完成', async () => {
     const trial = await runL1Trial(byId('cap-no-tool'), {
       createModel: model([{ content: '', error: 'upstream overloaded' }]),

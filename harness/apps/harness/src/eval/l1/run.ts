@@ -10,6 +10,10 @@ import type { FailureReason } from '../compare.js';
 import { runBenchmarkCase } from '../runner.js';
 import type { BenchmarkCase } from '../dataset.js';
 import type { TokenUsage } from '../runner.js';
+import { BaseCallbackHandler } from '@langchain/core/callbacks/base';
+import { AIMessage } from '@langchain/core/messages';
+import type { BaseMessage } from '@langchain/core/messages';
+import type { LLMResult } from '@langchain/core/outputs';
 import { CompositionProbe, verifyComposition } from './composition.js';
 import { gradeTrial } from './grade.js';
 import type { L1Case, L1Check, L1Observation } from './types.js';
@@ -43,6 +47,27 @@ export interface L1Trial {
   };
 }
 
+/** 每次模型回覆結束就記下它要求的工具呼叫，所以被迴圈上限或期限切掉的 trial 也留得住。 */
+export class ToolCallTap extends BaseCallbackHandler {
+  name = 'eval-l1-tool-call-tap';
+  readonly calls: { name: string; args: Record<string, unknown> }[] = [];
+
+  constructor() {
+    super();
+    this.awaitHandlers = true;
+  }
+
+  override handleLLMEnd(output: LLMResult): void {
+    for (const generation of output.generations.flat()) {
+      const message = (generation as { message?: BaseMessage }).message;
+      if (message === undefined || !AIMessage.isInstance(message)) continue;
+      for (const call of message.tool_calls ?? []) {
+        this.calls.push({ name: call.name, args: call.args ?? {} });
+      }
+    }
+  }
+}
+
 export interface RunL1Options {
   readonly createModel: () => AgentModel;
   readonly recursionLimit?: number;
@@ -69,6 +94,7 @@ export async function runL1Trial(testCase: L1Case, options: RunL1Options): Promi
   const probe = new CompositionProbe(
     bound.boundTools === undefined ? undefined : () => bound.boundTools ?? [],
   );
+  const tap = new ToolCallTap();
   const calls: import('../runner.js').ModelCallRecord[] = [];
   const common = (): Pick<L1Trial, 'rounds' | 'composition'> => {
     const first = probe.first;
@@ -91,7 +117,7 @@ export async function runL1Trial(testCase: L1Case, options: RunL1Options): Promi
       recursionLimit: options.recursionLimit ?? EVAL_RECURSION_LIMIT,
       calls,
       snapshotFiles: true,
-      callbacks: [probe],
+      callbacks: [probe, tap],
       onUsage: (usage) => {
         spent = {
           inputTokens: (spent?.inputTokens ?? 0) + usage.inputTokens,
@@ -130,8 +156,9 @@ export async function runL1Trial(testCase: L1Case, options: RunL1Options): Promi
     const base = {
       caseId: testCase.id,
       seconds: secondsSince(started),
-      toolCalls: 0,
+      toolCalls: tap.calls.length,
       ...(spent === undefined ? {} : { usage: spent }),
+      observation: { toolCalls: tap.calls, finalText: '' },
       ...common(),
     };
     if (deadline?.aborted === true) {
