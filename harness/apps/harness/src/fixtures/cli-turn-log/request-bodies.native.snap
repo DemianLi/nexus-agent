@@ -633,15 +633,11 @@
         "content": [
           {
             "type": "text",
-            "text": "You are an AI agent powered by nexus-agent.\n\nYou are a helpful assistant powered by the nvidia/nemotron-3.5-lightning-30b-a3b model.\n\n"
+            "text": "You are the internal chatbot assistant of an enterprise, powered by the nvidia/nemotron-3.5-lightning-30b-a3b model.\n\n"
           },
           {
             "type": "text",
             "text": "需要動用工具時就真的呼叫，不要只在文字裡描述你打算做什麼。"
-          },
-          {
-            "type": "text",
-            "text": "\n\nRead an existing file before overwriting it with write_file (the default fs-observation-policy requires it) and prefer edit_file for targeted changes.\n\nRead a file before editing it (the default fs-observation-policy requires it), unless you just created or edited it in this session."
           },
           {
             "type": "text",
@@ -650,10 +646,6 @@
           {
             "type": "text",
             "text": "\n這個 session 關掉了核准提示：需要核准的動作一律自動回絕——不要請求沙箱升級（不要設 `sandbox_permissions`）。"
-          },
-          {
-            "type": "text",
-            "text": "\n\nYour working directory is /."
           }
         ]
       },
@@ -1297,15 +1289,11 @@
         "content": [
           {
             "type": "text",
-            "text": "You are an AI agent powered by nexus-agent.\n\nYou are a helpful assistant powered by the nvidia/nemotron-3.5-lightning-30b-a3b model.\n\n"
+            "text": "You are the internal chatbot assistant of an enterprise, powered by the nvidia/nemotron-3.5-lightning-30b-a3b model.\n\n"
           },
           {
             "type": "text",
             "text": "需要動用工具時就真的呼叫，不要只在文字裡描述你打算做什麼。"
-          },
-          {
-            "type": "text",
-            "text": "\n\nRead an existing file before overwriting it with write_file (the default fs-observation-policy requires it) and prefer edit_file for targeted changes.\n\nRead a file before editing it (the default fs-observation-policy requires it), unless you just created or edited it in this session."
           },
           {
             "type": "text",
@@ -1314,10 +1302,6 @@
           {
             "type": "text",
             "text": "\n這個 session 關掉了核准提示：需要核准的動作一律自動回絕——不要請求沙箱升級（不要設 `sandbox_permissions`）。"
-          },
-          {
-            "type": "text",
-            "text": "\n\nYour working directory is /."
           }
         ]
       },

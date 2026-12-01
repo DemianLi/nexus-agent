@@ -41,8 +41,6 @@ export const MIDDLE_SECTION_ORDERS = {
   PLAN_POLICY: 500,
   /** 背景子代理「一起派、別乾等」那一句。 */
   BACKGROUND_DELEGATION: 510,
-  /** 先讀後改的規則。 */
-  FS_OBSERVATION: 1000,
   /** 子代理被委派的身分與權限範圍。只給子代理。 */
   SUBAGENT_DELEGATION: 1100,
   /** 插件的政策段：沙箱政策、MCP 伺服器、`@` 路徑。同值照登記的先後，也就是插件在出貨清單上的先後。 */
@@ -135,13 +133,11 @@ export function renderMiddleSection(
 export const PREPENDED_SECTIONS_MIDDLEWARE_NAME = 'nexusPromptSections:prepended';
 /** `plugins.rest` 最前面那一格的名字。 */
 export const PLUGIN_SECTIONS_MIDDLEWARE_NAME = 'nexusPromptSections:plugins';
-/** 先讀後改那一格的名字。 */
-export const OBSERVATION_SECTION_MIDDLEWARE_NAME = 'nexusPromptSections:observation';
 
 /**
  * 插件登記的段（`registry.prompt`）接在哪一格、接哪幾個 `order`。格的位置在 `fold.ts` 的 `pluginMiddleware`。
  *
- * 先讀後改、委派聲明、核准政策句三段是組裝點自己的，各在自己那一格（`fold.ts` 的槽位表），插件不能登記那三個值。
+ * 委派聲明、核准政策句兩段是組裝點自己的，各在自己那一格（`fold.ts` 的槽位表），插件不能登記那兩個值。
  */
 export const SECTION_SLOT_ORDERS = {
   /** `plugins.prepended` 的最後面：計劃模式指引、平行句。 */

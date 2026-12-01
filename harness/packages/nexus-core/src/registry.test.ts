@@ -605,7 +605,6 @@ describe('prompt 註冊點（#2414）', () => {
 
   it.each([
     ['頭', 0],
-    ['組裝點自己的先讀後改', MIDDLE_SECTION_ORDERS.FS_OBSERVATION],
     ['組裝點自己的委派聲明', MIDDLE_SECTION_ORDERS.SUBAGENT_DELEGATION],
     ['組裝點自己的核准政策句', MIDDLE_SECTION_ORDERS.APPROVAL_POLICY],
   ])('%s那一格的值不收：沒有東西會渲染它，收了就是靜靜丟掉', (_label, order) => {

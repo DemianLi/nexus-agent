@@ -4,7 +4,7 @@
       [
         {
           "type": "system",
-          "content": "\n\nRead an existing file before overwriting it with write_file (the default fs-observation-policy requires it) and prefer edit_file for targeted changes.\n\nRead a file before editing it (the default fs-observation-policy requires it), unless you just created or edited it in this session.\n這個 session 開著核准提示：需要核准的操作可以經由設定好的核准管道發問；沒有可用的管道時，請求以拒絕收場。"
+          "content": "\n這個 session 開著核准提示：需要核准的操作可以經由設定好的核准管道發問；沒有可用的管道時，請求以拒絕收場。"
         },
         {
           "type": "human",
@@ -18,10 +18,6 @@
             {
               "type": "text",
               "text": "你是 worker，只做交代給你的事。"
-            },
-            {
-              "type": "text",
-              "text": "\n\nRead an existing file before overwriting it with write_file (the default fs-observation-policy requires it) and prefer edit_file for targeted changes.\n\nRead a file before editing it (the default fs-observation-policy requires it), unless you just created or edited it in this session."
             },
             {
               "type": "text",
@@ -45,10 +41,6 @@
             {
               "type": "text",
               "text": "你是 worker，只做交代給你的事。"
-            },
-            {
-              "type": "text",
-              "text": "\n\nRead an existing file before overwriting it with write_file (the default fs-observation-policy requires it) and prefer edit_file for targeted changes.\n\nRead a file before editing it (the default fs-observation-policy requires it), unless you just created or edited it in this session."
             },
             {
               "type": "text",
@@ -96,10 +88,6 @@
             {
               "type": "text",
               "text": "你是 worker，只做交代給你的事。"
-            },
-            {
-              "type": "text",
-              "text": "\n\nRead an existing file before overwriting it with write_file (the default fs-observation-policy requires it) and prefer edit_file for targeted changes.\n\nRead a file before editing it (the default fs-observation-policy requires it), unless you just created or edited it in this session."
             },
             {
               "type": "text",
@@ -167,7 +155,7 @@
       [
         {
           "type": "system",
-          "content": "\n\nRead an existing file before overwriting it with write_file (the default fs-observation-policy requires it) and prefer edit_file for targeted changes.\n\nRead a file before editing it (the default fs-observation-policy requires it), unless you just created or edited it in this session.\n這個 session 開著核准提示：需要核准的操作可以經由設定好的核准管道發問；沒有可用的管道時，請求以拒絕收場。"
+          "content": "\n這個 session 開著核准提示：需要核准的操作可以經由設定好的核准管道發問；沒有可用的管道時，請求以拒絕收場。"
         },
         {
           "type": "human",
@@ -238,7 +226,7 @@
       [
         {
           "type": "system",
-          "content": "\n\nRead an existing file before overwriting it with write_file (the default fs-observation-policy requires it) and prefer edit_file for targeted changes.\n\nRead a file before editing it (the default fs-observation-policy requires it), unless you just created or edited it in this session.\n這個 session 開著核准提示：需要核准的操作可以經由設定好的核准管道發問；沒有可用的管道時，請求以拒絕收場。"
+          "content": "\n這個 session 開著核准提示：需要核准的操作可以經由設定好的核准管道發問；沒有可用的管道時，請求以拒絕收場。"
         },
         {
           "type": "human",
@@ -252,10 +240,6 @@
             {
               "type": "text",
               "text": "你是 worker，只做交代給你的事。"
-            },
-            {
-              "type": "text",
-              "text": "\n\nRead an existing file before overwriting it with write_file (the default fs-observation-policy requires it) and prefer edit_file for targeted changes.\n\nRead a file before editing it (the default fs-observation-policy requires it), unless you just created or edited it in this session."
             },
             {
               "type": "text",
@@ -279,10 +263,6 @@
             {
               "type": "text",
               "text": "你是 worker，只做交代給你的事。"
-            },
-            {
-              "type": "text",
-              "text": "\n\nRead an existing file before overwriting it with write_file (the default fs-observation-policy requires it) and prefer edit_file for targeted changes.\n\nRead a file before editing it (the default fs-observation-policy requires it), unless you just created or edited it in this session."
             },
             {
               "type": "text",
@@ -330,10 +310,6 @@
             {
               "type": "text",
               "text": "你是 worker，只做交代給你的事。"
-            },
-            {
-              "type": "text",
-              "text": "\n\nRead an existing file before overwriting it with write_file (the default fs-observation-policy requires it) and prefer edit_file for targeted changes.\n\nRead a file before editing it (the default fs-observation-policy requires it), unless you just created or edited it in this session."
             },
             {
               "type": "text",
@@ -401,7 +377,7 @@
       [
         {
           "type": "system",
-          "content": "\n\nRead an existing file before overwriting it with write_file (the default fs-observation-policy requires it) and prefer edit_file for targeted changes.\n\nRead a file before editing it (the default fs-observation-policy requires it), unless you just created or edited it in this session.\n這個 session 開著核准提示：需要核准的操作可以經由設定好的核准管道發問；沒有可用的管道時，請求以拒絕收場。"
+          "content": "\n這個 session 開著核准提示：需要核准的操作可以經由設定好的核准管道發問；沒有可用的管道時，請求以拒絕收場。"
         },
         {
           "type": "human",

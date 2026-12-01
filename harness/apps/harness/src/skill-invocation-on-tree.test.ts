@@ -659,13 +659,11 @@ describe('各注入源的用量（#2777）', () => {
         { id: 'agent-instructions', bytes: bytes(humans[1]?.text), limit: 65536 },
         { id: 'file-reference', bytes: block('\n`@` 開頭的是') },
         { id: 'nexus:approval-policy', bytes: block('\n這個 session 開著核准提示') },
-        { id: 'nexus:fs-observation', bytes: block('\n\nRead an existing file') },
         { id: 'sandbox:policy', bytes: block('\n目前的檔案政策') },
         { id: 'skill-catalog', bytes: block('## Skills System'), limit: 32768 },
         { id: 'skill-invocation', bytes: bytes(humans[2]?.text), limit: 65536 },
         // 頭段接上時後面多空一行（`prepend`），那兩個位元組不算在段裡。
         { id: 'system-prompt-prefix', bytes: bytes(system[0]?.text) - 2, limit: 16384 },
-        { id: 'system-prompt-suffix', bytes: bytes(system.at(-1)?.text), limit: 16384 },
       ],
     ]);
     for (const source of measures[0] as { bytes: number }[])
