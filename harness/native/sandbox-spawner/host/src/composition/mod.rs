@@ -32,6 +32,7 @@ macro_rules! say {
 }
 
 pub mod forward;
+pub mod leaf_exec;
 
 use crate::pair::{Failure, Pair, PairEvent, SendError};
 use forward::Forward;

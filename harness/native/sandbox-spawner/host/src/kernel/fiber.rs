@@ -91,6 +91,8 @@ pub(crate) struct Fiber {
     pub ambiguous_seen: Vec<String>,
     /// 已經送過 `BindingDenied` 的提供者實體 uid。
     pub denied_seen: Vec<u64>,
+    /// [`Kernel::revoke`] 標的：不管 epoch 有沒有變，這次一定要卸載再重新 apply。卸載走完就清掉。
+    pub stale: bool,
 }
 
 impl Fiber {
@@ -129,6 +131,7 @@ impl Fiber {
             owner: None,
             ambiguous_seen: Vec::new(),
             denied_seen: Vec::new(),
+            stale: false,
         }
     }
 
@@ -465,7 +468,7 @@ impl Kernel {
         let Some(f) = self.fiber(id) else { return };
         match f.phase {
             Phase::Loading { .. } => {
-                if !f.alive {
+                if !f.alive || f.stale {
                     self.cancel_plugin(id);
                     self.start_unload(id);
                 }
@@ -480,7 +483,10 @@ impl Kernel {
         let target = self.compute_target(id);
         let Some(f) = self.fiber_mut(id) else { return };
         f.target = target.clone();
-        if f.loaded != target {
+        if f.loaded.is_none() {
+            f.stale = false;
+        }
+        if f.loaded != target || f.stale {
             if f.loaded.is_none() {
                 self.start_load(id);
             } else {
@@ -741,6 +747,7 @@ impl Kernel {
         let Some(f) = self.fiber_mut(id) else { return };
         let committed = mem::take(&mut f.committed);
         f.loaded = None;
+        f.stale = false;
         f.phase = Phase::Idle;
         if !f.alive {
             f.drained = true;
@@ -838,6 +845,9 @@ impl Kernel {
                 Some(Some(deadline)) => {
                     if now >= deadline {
                         self.cancel_plugin(id);
+                        if let Some(plugin) = self.fiber_mut(id).and_then(|f| f.plugin.as_mut()) {
+                            plugin.timed_out();
+                        }
                         self.fail(id, format!("apply 超過時限 {:?}", self.limits.apply));
                     } else {
                         let result = self.call_plugin(id, Call::Poll);
