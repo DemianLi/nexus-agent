@@ -10,9 +10,13 @@ import type { FailureReason } from '../compare.js';
 import { runBenchmarkCase } from '../runner.js';
 import type { BenchmarkCase } from '../dataset.js';
 import type { TokenUsage } from '../runner.js';
+import { BaseCallbackHandler } from '@langchain/core/callbacks/base';
+import { AIMessage } from '@langchain/core/messages';
+import type { BaseMessage } from '@langchain/core/messages';
+import type { LLMResult } from '@langchain/core/outputs';
 import { CompositionProbe, verifyComposition } from './composition.js';
 import { gradeTrial } from './grade.js';
-import type { L1Case, L1Check } from './types.js';
+import type { L1Case, L1Check, L1Observation } from './types.js';
 import { stableStringify } from '../../stable-stringify.js';
 
 export interface L1Trial {
@@ -22,6 +26,7 @@ export interface L1Trial {
   /** 過不過；資料損失是 `null`。 */
   readonly pass: boolean | null;
   readonly checks?: readonly L1Check[];
+  readonly observation?: Pick<L1Observation, 'toolCalls' | 'finalText'>;
   readonly failure?: {
     readonly reason: FailureReason;
     readonly message: string;
@@ -39,6 +44,26 @@ export interface L1Trial {
     readonly toolBytes: number;
     readonly problems: readonly string[];
   };
+}
+
+export class ToolCallTap extends BaseCallbackHandler {
+  name = 'eval-l1-tool-call-tap';
+  readonly calls: { name: string; args: Record<string, unknown> }[] = [];
+
+  constructor() {
+    super();
+    this.awaitHandlers = true;
+  }
+
+  override handleLLMEnd(output: LLMResult): void {
+    for (const generation of output.generations.flat()) {
+      const message = (generation as { message?: BaseMessage }).message;
+      if (message === undefined || !AIMessage.isInstance(message)) continue;
+      for (const call of message.tool_calls ?? []) {
+        this.calls.push({ name: call.name, args: call.args ?? {} });
+      }
+    }
+  }
 }
 
 export interface RunL1Options {
@@ -67,6 +92,7 @@ export async function runL1Trial(testCase: L1Case, options: RunL1Options): Promi
   const probe = new CompositionProbe(
     bound.boundTools === undefined ? undefined : () => bound.boundTools ?? [],
   );
+  const tap = new ToolCallTap();
   const calls: import('../runner.js').ModelCallRecord[] = [];
   const common = (): Pick<L1Trial, 'rounds' | 'composition'> => {
     const first = probe.first;
@@ -89,7 +115,7 @@ export async function runL1Trial(testCase: L1Case, options: RunL1Options): Promi
       recursionLimit: options.recursionLimit ?? EVAL_RECURSION_LIMIT,
       calls,
       snapshotFiles: true,
-      callbacks: [probe],
+      callbacks: [probe, tap],
       onUsage: (usage) => {
         spent = {
           inputTokens: (spent?.inputTokens ?? 0) + usage.inputTokens,
@@ -110,6 +136,10 @@ export async function runL1Trial(testCase: L1Case, options: RunL1Options): Promi
       status: 'graded',
       pass: verdict.pass,
       checks: verdict.checks,
+      observation: {
+        toolCalls: tap.calls,
+        finalText: run.finalText,
+      },
       seconds: secondsSince(started),
       toolCalls: run.toolCalls.length,
       ...(run.usage === undefined
@@ -124,8 +154,9 @@ export async function runL1Trial(testCase: L1Case, options: RunL1Options): Promi
     const base = {
       caseId: testCase.id,
       seconds: secondsSince(started),
-      toolCalls: 0,
+      toolCalls: tap.calls.length,
       ...(spent === undefined ? {} : { usage: spent }),
+      observation: { toolCalls: tap.calls, finalText: '' },
       ...common(),
     };
     if (deadline?.aborted === true) {

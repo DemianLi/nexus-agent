@@ -47,6 +47,7 @@ export interface L1Case {
       readonly excludes?: readonly string[];
       /** 回覆要以中文為主：漢字占（漢字＋拉丁字母）的比例至少這麼多。 */
       readonly minHanRatio?: number;
+      readonly ratioIgnores?: readonly string[];
     };
   };
 }

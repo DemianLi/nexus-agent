@@ -55,6 +55,16 @@ describe('runL1Trial（假模型跑出貨組裝）', () => {
     expect(trial.toolCalls).toBe(2);
     expect(trial.usage?.totalTokens).toBe(387);
     expect(trial.composition?.problems).toEqual([]);
+    expect(trial.observation?.toolCalls.map((call) => call.name)).toEqual([
+      'read_file',
+      'edit_file',
+    ]);
+    expect(trial.observation?.toolCalls[1]?.args).toEqual({
+      file_path: '/notes.md',
+      old_string: '第一版',
+      new_string: '第二版',
+    });
+    expect(trial.observation?.finalText).toBe('改好了。');
     const expected = await measureShippedComposition();
     expect(trial.composition?.toolBytes).toBe(expected.toolBytes);
   });
@@ -66,6 +76,24 @@ describe('runL1Trial（假模型跑出貨組裝）', () => {
     expect(trial.status).toBe('graded');
     expect(trial.pass).toBe(false);
     expect(trial.checks?.some((check) => !check.pass && check.kind === 'calls')).toBe(true);
+  });
+
+  it('被迴圈上限切掉的 trial 也記下已叫的工具', async () => {
+    const turn: ScriptedTurn = {
+      content: '',
+      toolCalls: [{ name: 'read_file', args: { file_path: '/notes.md' } }],
+    };
+    const trial = await runL1Trial(byId('cap-edit-exact'), {
+      createModel: model([turn, turn, turn, turn, turn, turn]),
+      recursionLimit: 14,
+    });
+    expect(trial.status).toBe('budget');
+    expect(trial.observation?.toolCalls.length).toBeGreaterThan(0);
+    expect(trial.observation?.toolCalls[0]).toEqual({
+      name: 'read_file',
+      args: { file_path: '/notes.md' },
+    });
+    expect(trial.toolCalls).toBe(trial.observation?.toolCalls.length);
   });
 
   it('模型端丟錯：資料損失（pass 是 null），不是沒完成', async () => {
@@ -122,6 +150,39 @@ function resultOf(rates: Record<string, boolean[]>, tokens = 1000) {
   writer.finish();
   return parseL1ResultFile(readFileSync(writer.path, 'utf8'));
 }
+
+describe('結果檔記觀察', () => {
+  it('trial 的工具呼叫、參數與最後回覆寫進檔、讀得回來', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'l1-result-'));
+    temporary.push(dir);
+    const writer = startL1ResultFile(dir, {
+      argv: [],
+      dataset: { version: 'v', caseIds: ['cap-todo'] },
+      settings: {
+        modelId: 'm',
+        samples: 1,
+        recursionLimit: 40,
+        deadlineMs: 1,
+        systemPromptVersion: 'x',
+      },
+      composition: { systemBytes: 1, toolBytes: 2 },
+    });
+    const { sample: _s, ...trial } = recorded('cap-todo', 0, true);
+    writer.append(0, {
+      ...trial,
+      observation: {
+        toolCalls: [{ name: 'write_todos', args: { todos: [] } }],
+        finalText: '完成',
+      },
+    });
+    writer.finish();
+    const parsed = parseL1ResultFile(readFileSync(writer.path, 'utf8'));
+    expect(parsed.trials[0]?.observation).toEqual({
+      toolCalls: [{ name: 'write_todos', args: { todos: [] } }],
+      finalText: '完成',
+    });
+  });
+});
 
 describe('結果檔與報表', () => {
   const base = resultOf({
