@@ -34,7 +34,6 @@ import { runServe } from './serve-run.js';
 import { StartupError } from './startup-audit.js';
 
 const shipped = await shippedPlugins();
-/** 前後綴機制的測試用舊三句設定（出貨值 #3017 起只剩一句角色，不再有身分句與後綴）。 */
 const threePart = await shippedPluginsWithConfig('system-prompt', {
   includeHarnessIdentity: true,
   personaPrefix: 'You are a helpful assistant powered by the {{model}} model.',

@@ -69,8 +69,7 @@ vi.mock('../model-call-step.js', async (importOriginal) => {
 });
 
 const SUMMARY_TEXT = '這是摘要。';
-/** 摘要得比它取代的內容小才算數；系統提示變短之後，取代量靠這段背景撐住。 */
-const BACKGROUND = '背景說明。'.repeat(60);
+const PADDING_THAT_OUTWEIGHS_SUMMARY = '背景說明。'.repeat(60);
 
 async function run(options: { summarization: boolean; overflow?: boolean }) {
   counts.clear();
@@ -113,7 +112,7 @@ async function run(options: { summarization: boolean; overflow?: boolean }) {
     events: registry.dispatch,
   });
   const state = await agent.invoke(
-    { messages: [new HumanMessage('動手'), new HumanMessage(BACKGROUND)] },
+    { messages: [new HumanMessage('動手'), new HumanMessage(PADDING_THAT_OUTWEIGHS_SUMMARY)] },
     { configurable: { thread_id: 't' } },
   );
   return { messages: state.messages as BaseMessage[] };

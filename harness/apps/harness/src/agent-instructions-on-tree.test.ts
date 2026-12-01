@@ -775,10 +775,6 @@ const withApprovalPolicyNotice = (chain: readonly string[]): string[] =>
     name === 'nexusSandboxPolicy' ? [name, 'nexusApprovalPolicyNotice'] : [name],
   );
 
-/**
- * 中段是段（#2414），`b0a74042` 錄的名單沒有轉接格：fold 在 `plugins.prepended` 最後、`plugins.rest` 最前面各放一格轉接（先讀後改那一段 #3017 已拿掉），
- * `nexusFileReference` 只剩段、整顆拿掉。同上，只在這裡插這兩格、拿這一格。
- */
 const withPromptSections = (chain: readonly string[]): string[] =>
   chain.flatMap((name) => {
     if (name === 'nexusFileReference') return [];

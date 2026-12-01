@@ -218,7 +218,6 @@ describe('D2：快照在組 thread 當下取，之後設定改了，開著的 th
     // 新 thread：用新讀的那份清單組裝，看到新的後綴。
     const fresh = await systemTextOn(booted, reloaded, 'new');
     expect(fresh.text.trimEnd().endsWith('新的收尾。')).toBe(true);
-    // patch 整份取代 config：只寫後綴，身分句回到預設的開。
     expect(fresh.text.startsWith(HARNESS_IDENTITY_SENTENCE)).toBe(true);
 
     await attachment.detach();

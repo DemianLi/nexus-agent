@@ -37,9 +37,6 @@
  * **寫與改前的比對先問 stat**（[#2030](https://github.com/DemianLi/nexus-agent/issues/2030)）：掛了 {@link FILE_VERSION} 的 backend
  * 用 stat 組版本、不讀內容，token 的形狀由 backend 自己決定。沒有這一格的 backend 整份 `readRaw`，算 {@link versionOf}。
  *
- * **規則只寫在 `edit_file` 的工具描述**（[#3017](https://github.com/DemianLi/nexus-agent/issues/3017)）：系統提示詞不再講先讀後改，
- * 免得同一條規則在提示詞與兩支工具描述各說一次。
- *
  * **鍵的範圍：** {@link observationKey} 只看得到兩層路由，見該函式的說明。TODO(#1910)：{@link createObservationListener}
  * 多收 `offWorkspacePrefixes()`、由 `fold.ts` 交進來就看得到全部前綴。
  *

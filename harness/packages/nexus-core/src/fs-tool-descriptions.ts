@@ -14,8 +14,6 @@
  * `dist/langsmith-zm0ILQsV.js:155`），「Never include …」也只講 `when editing`，`write_file` 帶著前綴不會出錯，只會靜靜把檔案寫壞。
  * 這只是描述更正：寫入時沒有檢查，模型照抄不保證逐字，根因追在 [#2289](https://github.com/DemianLi/nexus-agent/issues/2289)。
  *
- * **`write_file`／`edit_file` 的描述不換。** 先讀後改的規則只在 `edit_file` 的基座描述講一次，系統提示詞不再重述（#3017）。
- *
  * ## 開不開，看讀到哪與搜尋說明掛不掛
  *
  * 描述講實際行為，行為不在就是在說謊：`read_file` 的「預設 {@link READ_LIMIT} 行」只在 `read-continuation.ts` 掛上時寫（預設的
