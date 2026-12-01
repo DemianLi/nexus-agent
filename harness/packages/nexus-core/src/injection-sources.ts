@@ -105,16 +105,6 @@ export async function captureInjectionSources<T>(
   return { result, reports: reportsOf(collector) };
 }
 
-/**
- * 這一刻開著的那一格目前收到的（只讀）；沒有開著的格子是 `undefined`。模型呼叫開始時，內層各步已經回報完。
- *
- * @returns 同名已相加過的各源。
- */
-export function currentInjectionSources(): readonly InjectionSourceReport[] | undefined {
-  const collector = collectors.getStore();
-  return collector === undefined ? undefined : reportsOf(collector);
-}
-
 /** 請求上掛著的那幾筆；沒有就是 `undefined`。 */
 export function carriedInjectionSources(
   request: object,

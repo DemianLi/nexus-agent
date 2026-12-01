@@ -26,7 +26,6 @@
     "eval:host-tools": "tsx --tsconfig ../../../tsconfig.runtime.json src/eval/host-tools/host-tools-cli.ts",
     "eval:injection-deferral": "tsx --tsconfig ../../../tsconfig.runtime.json src/eval/injection-deferral/injection-deferral-cli.ts",
     "eval:compare": "tsx --tsconfig ../../../tsconfig.runtime.json src/eval/compare-cli.ts",
-    "eval:l1": "tsx --tsconfig ../../../tsconfig.runtime.json src/eval/l1/l1-cli.ts",
     "eval:sessions": "tsx --tsconfig ../../../tsconfig.runtime.json src/eval/sessions-cli.ts",
     "eval:summary-fidelity": "tsx --tsconfig ../../../tsconfig.runtime.json src/eval/summary-fidelity/summary-fidelity-cli.ts",
     "eval:survey": "tsx --tsconfig ../../../tsconfig.runtime.json src/eval/survey-cli.ts",
