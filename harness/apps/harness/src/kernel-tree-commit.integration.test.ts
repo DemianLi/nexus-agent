@@ -159,7 +159,7 @@ describe.skipIf(BIN === undefined)(
     });
 
     it('宿主服務：v2 的列要的 agentLoop、fs、approvalChannel、sessionLookup 從樹上取，列起得來', async () => {
-      const { list } = await boot();
+      const { leaf, list } = await boot();
       const result = await list(
         `- id: ${V2_HOST_FIXTURE_ID}\n  name: '${V2_HOST_MODULE}'\n  config: {}\n`,
       );
@@ -167,6 +167,7 @@ describe.skipIf(BIN === undefined)(
       await expect.poll(() => Object.keys(seen).length, { timeout: 10_000 }).toBe(4);
       for (const name of ['agentLoop', 'fs', 'approvalChannel', 'sessionLookup']) {
         expect(seen[name] === undefined, name).toBe(false);
+        expect(typeof seen[name], name).toBe(typeof leaf.root.tree.hostService(name));
       }
     });
 

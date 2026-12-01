@@ -685,7 +685,7 @@ export class PluginTree {
   async sync(input: TreeInput): Promise<TreeSnapshot> {
     const root = await this.context();
     assertNoJsExpr(input.patches, 'patch');
-    const loaded = input.rows.filter((row) => row.contract !== 'v2');
+    const loaded = input.rows.filter((row) => !this.#isKernelRow(row));
     const only = [...new Set(loaded.map((row) => row.module))];
     this.#modules = new Map(input.rows.map((row) => [treeId(row.id), row.module]));
     this.#forgetSettled(input);

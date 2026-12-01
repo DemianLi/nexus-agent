@@ -142,24 +142,13 @@ describe('核心掛在葉子上的列（依清單上的 contract 欄）', () => 
     expect(sink.commits.map((rows) => rows.length)).toEqual([1, 0]);
   }, 60000);
 
-  it('single 模式（沒開組合）：v2 的列照 Loader 的路判，不進內核，也不再被分流直接判掉', async () => {
-    const { sink, load } = fixture({ kernel: false });
+  it('single 模式（沒開組合）：清單上的 v2 列經轉接層掛上 Loader，沒有被掉，也不進內核', async () => {
+    const { root, sink, load } = fixture({ kernel: false });
     const result = await load();
+    expect(result.dropped).toEqual([]);
     expect(sink.commits).toEqual([]);
-    expect(result.dropped).toHaveLength(1);
-    expect(result.dropped[0]?.message).toContain('樹上沒有 include:v2-fixture');
-    expect(result.dropped[0]?.message).not.toContain('只有組合模式');
-  }, 60000);
-
-  it('single 模式：v2 的模組掛上產品的樹，經轉接層起來（fiber ACTIVE）', async () => {
-    const { root } = fixture({ kernel: false });
     const context = await root.tree.context();
-    await context.loader.create(
-      { id: V2_FIXTURE_ID, name: V2_MODULE, config: { suffix: '？' } } as never,
-      null,
-    );
-    await context.loader.await();
-    const fiber = context.loader.resolve(V2_FIXTURE_ID).fiber?.ctx.fiber;
+    const fiber = context.loader.resolve(`include:${V2_FIXTURE_ID}`).fiber?.ctx.fiber;
     expect(fiber?.state).toBe(2);
   }, 60000);
 
