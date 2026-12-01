@@ -22,6 +22,10 @@ import {
 } from '@nexus/host-bridge';
 
 import type { BindOutcome } from './conversation-control.js';
+import type { KernelLeaf, LeafReportBody } from './kernel-leaf.js';
+
+/** 葉子向組合行程回報指令結果的 method（`host/src/composition/leaf_exec.rs` 的 `METHOD_REPORT`）。 */
+export const REPORT_METHOD = 'report';
 
 /** 橋斷了、葉子自己結束的結束碼。 */
 export const BRIDGE_LOST_EXIT_CODE = 70;
@@ -50,6 +54,11 @@ export interface PairLeafOptions {
   /** 結束這個行程；呼叫之後不再回來。測試換成記錄。 */
   readonly exit: (code: number) => void | Promise<void>;
   readonly log: (line: string) => void;
+  /**
+   * 有給就是核心掛列的葉子（#3444）：橋上多收 `begin`、`apply`、`dispose` 三個 method（{@link KernelLeaf.methods}），
+   * 回報經 `report` 送上橋。工廠拿到送 `report` 的函式。沒給就跟沒有這一欄之前一樣。
+   */
+  readonly kernel?: (report: (body: LeafReportBody) => Promise<void>) => KernelLeaf;
   /** 預設 {@link PairClient.connect}；測試換成假的。 */
   readonly connect?: (options: PairConnectOptions) => Promise<PairLeafClient>;
   readonly startupDeadlineMs?: number;
@@ -64,6 +73,8 @@ export interface PairLeafOptions {
 /** 連上之後這一側用到的：連線什麼時候斷。 */
 export interface PairLeafClient {
   readonly closed: Promise<PairDisconnect>;
+  /** 叫組合行程的 method（`report`）；沒有核心的葉子用不到。 */
+  call?(method: string, payload: Json): Promise<Json>;
 }
 
 function threadIdOf(payload: Json): string | undefined {
@@ -94,12 +105,22 @@ export async function startPairLeaf(options: PairLeafOptions): Promise<void> {
   } = options;
 
   let client: PairLeafClient;
+  let clientReady: (client: PairLeafClient) => void = () => undefined;
+  const connected = new Promise<PairLeafClient>((resolve) => {
+    clientReady = resolve;
+  });
+  const kernelLeaf = options.kernel?.(async (body) => {
+    const bridge = await connected;
+    if (bridge.call === undefined) throw new Error('這條橋不能回報');
+    await bridge.call(REPORT_METHOD, { ...body });
+  });
   try {
     client = await connect({
       socketPath,
       startupDeadlineMs,
       register: { tools: [], hooks: [] },
       methods: {
+        ...kernelLeaf?.methods(),
         [PAIR_ATTACH_METHOD]: async (payload) => {
           const threadId = threadIdOf(payload);
           if (threadId === undefined) throw new Error('attach 的 payload 要有字串 threadId');
@@ -120,6 +141,7 @@ export async function startPairLeaf(options: PairLeafOptions): Promise<void> {
     await exit(BRIDGE_UNREACHABLE_EXIT_CODE);
     return;
   }
+  clientReady(client);
 
   void client.closed.then(async (disconnect) => {
     // 自己關的（`local`）不是橋斷。
