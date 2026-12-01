@@ -42,6 +42,7 @@ pub mod config;
 pub mod deadline;
 pub mod event;
 mod fiber;
+pub mod graph;
 pub mod remote;
 pub mod service;
 
@@ -58,12 +59,14 @@ pub use commit::{CommitError, CommitId, Tree};
 pub use config::{ConfigError, Fields};
 pub use deadline::{Applied, Effect, Limits, OnDispose, Step};
 pub use event::Event;
+pub use graph::{Graph, GraphChange, GraphEntry, Snapshot, StuckEdge, StuckReason, Subscription};
 pub use remote::{CallKey, Fault, MethodKind, Progress, Push, Remote};
 pub use service::{Inject, Range, SemverError, Service, ServiceKey, Version};
 
 use deadline::Timer;
 use event::Listener;
 use fiber::{Entry, Fiber, Phase};
+use graph::GraphLog;
 use service::{Impl, Store};
 
 /// 宿主清單裡 `intercept` 欄位還沒做（#2596）。
@@ -509,6 +512,7 @@ pub struct Kernel {
     commit: Option<commit::Commit>,
     next_commit: u64,
     wires: Vec<binding::Wire>,
+    graph_log: GraphLog,
     limits: Limits,
     now: Instant,
     log: Box<dyn FnMut(&str)>,
@@ -535,6 +539,7 @@ impl Kernel {
             commit: None,
             next_commit: 0,
             wires: Vec::new(),
+            graph_log: GraphLog::default(),
             limits,
             now,
             log: Box::new(|line| eprintln!("kernel: {line}")),
@@ -801,6 +806,11 @@ impl Kernel {
             service: service.to_string(),
             provider,
         });
+        self.graph_log.append(GraphChange::Wired {
+            consumer,
+            service: service.to_string(),
+            provider,
+        });
         self.dirty.push_back(consumer);
         Ok(())
     }
@@ -821,6 +831,10 @@ impl Kernel {
             .retain(|w| !(w.consumer == consumer && w.service == service));
         let removed = self.wires.len() != before;
         if removed {
+            self.graph_log.append(GraphChange::Unwired {
+                consumer,
+                service: service.to_string(),
+            });
             self.dirty.push_back(consumer);
         }
         removed
@@ -845,6 +859,37 @@ impl Kernel {
             }
         }
         out
+    }
+
+    /// 綁定圖變動的只增紀錄，照發生的先後；唯讀。
+    pub fn graph_log(&self) -> &[GraphEntry] {
+        self.graph_log.entries()
+    }
+
+    /// 當下的圖：綁定、明確接線、訂閱。由 [`Kernel::graph_log`] 重放得到的圖與它相等。
+    pub fn graph(&self) -> Graph {
+        Graph {
+            bindings: self.bindings(),
+            wires: self.wires(),
+            subscriptions: self
+                .listeners
+                .iter()
+                .map(|l| Subscription {
+                    owner: l.owner,
+                    id: l.id,
+                    event: l.name,
+                })
+                .collect(),
+        }
+        .sorted()
+    }
+
+    /// 診斷快照：當下的圖，加上卡住的邊（還停在 PENDING 的消費者解析不到的依賴）。
+    pub fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            graph: self.graph(),
+            stuck: self.stuck_edges(),
+        }
     }
 
     /// 綁著 `provider` 這一列提供的實體的消費者（反向邊）。
@@ -1110,7 +1155,16 @@ impl Kernel {
     }
 
     fn release_slot(&mut self, id: FiberId) {
-        self.wires.retain(|w| w.consumer != id && w.provider != id);
+        let (gone, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.wires)
+            .into_iter()
+            .partition(|w| w.consumer == id || w.provider == id);
+        self.wires = kept;
+        for w in gone {
+            self.graph_log.append(GraphChange::Unwired {
+                consumer: w.consumer,
+                service: w.service,
+            });
+        }
         if let Some(slot) = self.slots.get_mut(id.index as usize) {
             if slot.generation == id.generation && slot.fiber.is_some() {
                 slot.fiber = None;
