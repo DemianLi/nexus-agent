@@ -107,7 +107,6 @@ export function apply(ctx: Context, config: EchoConfig): void {
 /**
  * 新契約（`apply(handles, config, signal)`，設計 `docs/design/plugin-contract-and-kernel.md` K1、K2）裡 echo 拿到的 handle。
  * `tools.register` 登記的東西由葉子薄層保管 disposer：這一列卸載時薄層先 abort `signal`、再逆序收回，插件自己不收。
- * 手寫的型別，由 #3028 的 codegen 取代。
  */
 export interface EchoHandles {
   readonly tools: { register(tool: NexusTool): void };
