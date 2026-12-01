@@ -31,6 +31,8 @@ export interface CountingProxy {
   requests(): readonly ProxiedRequest[];
   /** 實際轉給上游的 POST 數（被擋下的不算）。 */
   forwardedPosts(): number;
+  /** 為了 {@link CountingProxyOptions.minIntervalMs} 累計排隊等了多少毫秒（各 POST 等的加總）。 */
+  intervalWaitedMs(): number;
   /** 有沒有請求被上限擋下。 */
   overflowed(): boolean;
   close(): Promise<void>;
@@ -42,6 +44,8 @@ export interface CountingProxyOptions {
   /** 最多轉出幾個 POST。 */
   readonly cap: number;
   readonly onBlocked?: () => void;
+  /** 兩個轉出的 POST 之間至少隔幾毫秒（從前一個轉出的時刻算起）；`0` 或不填不節流。被上限擋下的不排隊。 */
+  readonly minIntervalMs?: number;
 }
 
 /** 不轉給上游的標頭：連線層的，與 fetch 自己算的。 */
@@ -80,6 +84,9 @@ export async function startCountingProxy(options: CountingProxyOptions): Promise
   const seen: ProxiedRequest[] = [];
   let forwarded = 0;
   let blockedAny = false;
+  const minInterval = options.minIntervalMs ?? 0;
+  let nextSlotAt = 0;
+  let waited = 0;
 
   const handle = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
     const method = request.method ?? 'GET';
@@ -95,7 +102,18 @@ export async function startCountingProxy(options: CountingProxyOptions): Promise
       );
       return;
     }
-    if (method === 'POST') forwarded += 1;
+    if (method === 'POST') {
+      forwarded += 1;
+      if (minInterval > 0) {
+        const slot = Math.max(Date.now(), nextSlotAt);
+        nextSlotAt = slot + minInterval;
+        const wait = slot - Date.now();
+        if (wait > 0) {
+          waited += wait;
+          await new Promise<void>((resolve) => setTimeout(resolve, wait));
+        }
+      }
+    }
     const headers = new Headers();
     for (const [name, value] of Object.entries(request.headers)) {
       if (HOP_BY_HOP.has(name) || value === undefined) continue;
@@ -142,6 +160,7 @@ export async function startCountingProxy(options: CountingProxyOptions): Promise
     baseUrl: `http://127.0.0.1:${String(port)}`,
     requests: () => seen,
     forwardedPosts: () => forwarded,
+    intervalWaitedMs: () => waited,
     overflowed: () => blockedAny,
     close: async () => {
       server.closeAllConnections();

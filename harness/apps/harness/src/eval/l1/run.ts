@@ -17,6 +17,7 @@ import type { LLMResult } from '@langchain/core/outputs';
 import { CompositionProbe, verifyComposition } from './composition.js';
 import { gradeTrial } from './grade.js';
 import type { L1Case, L1Check, L1Observation } from './types.js';
+import type { L1ThrottleAccount } from './throttle.js';
 import { stableStringify } from '../../stable-stringify.js';
 
 export interface L1Trial {
@@ -234,6 +235,7 @@ export interface L1RequestAccount {
   readonly approved: number;
   readonly sent: number;
   readonly stoppedAt: number | undefined;
+  readonly throttle?: L1ThrottleAccount;
 }
 
 export function startL1ResultFile(
