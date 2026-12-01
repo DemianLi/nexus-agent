@@ -1,8 +1,3 @@
-/**
- * v2 插件在 single 模式經轉接層掛上 Cordis 樹（#3449）。量的是真的 Cordis 根與 Loader、真的契約服務、
- * 真的行程級工具登記處（`mountDetached`），沒有替身。
- */
-
 import { Context } from '@nexus/cordis';
 import type { Message } from '@nexus/cordis';
 import Loader from '@nexus/cordis-plugin-loader';
