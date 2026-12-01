@@ -815,3 +815,87 @@ fn a_fiber_that_provides_a_name_does_not_count_itself_among_the_providers_it_cou
     assert_eq!(bindings[0].consumer, both);
     assert_eq!(bindings[0].provider, find(&k, "shared"));
 }
+
+fn ambiguous_count(k: &mut Kernel) -> usize {
+    k.drain_events()
+        .into_iter()
+        .filter(|e| matches!(e, KernelEvent::Ambiguous { .. }))
+        .count()
+}
+
+#[test]
+fn a_loaded_fiber_that_rebinds_does_not_count_its_own_entity_as_a_candidate() {
+    let (mut k, t0) = kernel();
+    boot(
+        &mut k,
+        t0,
+        &[
+            owned(
+                "gov",
+                "gov",
+                vec![plug("shared1", r#""provide":7,"share":"gov/unit""#)],
+            ),
+            owned(
+                "alice",
+                "gov/unit/alice",
+                vec![plug("both", r#""provide":5,"read":true"#)],
+            ),
+        ],
+    );
+    let both = find(&k, "both");
+    assert_eq!(k.bindings()[0].provider, find(&k, "shared1"));
+    let spec = Spec::from_manifest(&cfg(r#"{"name":"shared2"}"#), Build::Fn(build_probe)).unwrap();
+    k.mount(
+        k.root(),
+        &spec,
+        cfg(r#"{"tag":"shared2","provide":8,"share":"gov/unit"}"#),
+    )
+    .unwrap();
+    settle(&mut k, t0);
+    ambiguous_count(&mut k);
+    take_log();
+    k.dispose(find(&k, "shared1")).unwrap();
+    settle(&mut k, t0);
+    assert_eq!(
+        k.state(both),
+        Some(State::Active),
+        "候選是 shared2 一個，自己那份不算"
+    );
+    assert_eq!(k.bindings()[0].provider, find(&k, "shared2"));
+    assert_eq!(ambiguous_count(&mut k), 0);
+}
+
+#[test]
+fn a_provider_that_is_leaving_is_not_a_candidate_while_it_drains() {
+    let (mut k, t0) = kernel();
+    boot(
+        &mut k,
+        t0,
+        &[
+            owned(
+                "alice",
+                "gov/unit/alice",
+                vec![plug("p1", r#""provide":1"#), plug("ca", r#""read":true"#)],
+            ),
+            owned(
+                "gov",
+                "gov",
+                vec![plug("p2", r#""provide":7,"share":"gov/unit""#)],
+            ),
+        ],
+    );
+    let ca = find(&k, "ca");
+    assert_eq!(k.bindings()[0].provider, find(&k, "p1"));
+    ambiguous_count(&mut k);
+    take_log();
+    k.dispose(find(&k, "p1")).unwrap();
+    settle(&mut k, t0);
+    assert_eq!(k.state(ca), Some(State::Active));
+    assert_eq!(k.bindings()[0].provider, find(&k, "p2"));
+    assert!(take_log().contains(&"ca:read:7".to_string()));
+    assert_eq!(
+        ambiguous_count(&mut k),
+        0,
+        "換手時正在收的 p1 不能綁，不算候選，不是歧義"
+    );
+}

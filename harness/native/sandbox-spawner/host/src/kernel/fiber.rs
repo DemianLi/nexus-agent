@@ -282,11 +282,13 @@ impl Kernel {
                     .into_iter()
                     .filter(|u| {
                         self.store.get(*u).is_some_and(|i| {
-                            super::binding::may_bind(
-                                &consumer.subject,
-                                &i.subject,
-                                i.share.as_ref(),
-                            )
+                            i.owner != id
+                                && self.fiber(i.owner).map(|p| p.state) == Some(State::Active)
+                                && super::binding::may_bind(
+                                    &consumer.subject,
+                                    &i.subject,
+                                    i.share.as_ref(),
+                                )
                         })
                     })
                     .collect();
