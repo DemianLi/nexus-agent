@@ -1697,7 +1697,9 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       expect(replies(await turn(client, 'thread-switch-off', '你好'))).toEqual(['開關關的回覆。']);
 
       expect(childrenRunning(supervisor, 'nexus-composition')).toEqual([]);
-      for (const pid of childrenRunning(supervisor, 'conversation-process')) {
+      const leaves = childrenRunning(supervisor, 'conversation-process');
+      expect(leaves.length).toBeGreaterThan(0);
+      for (const pid of leaves) {
         expect(argvOf(pid)).not.toContain('--pair-socket');
       }
     }, 180_000);
