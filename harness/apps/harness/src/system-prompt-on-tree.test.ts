@@ -26,7 +26,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { HEADLESS_APPROVALS, createNexusAgent } from './agent-factory.js';
 import { createCordisRoot, entryApprovalChannel } from './cordis-root.js';
 import type { CordisRoot, NexusAssembly } from './cordis-root.js';
-import { shippedPlugins, shippedPluginsWithConfig, withScriptedModel } from './fixtures.js';
+import { shippedPluginsWithConfig, withScriptedModel } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
 import { toAgentInvocation } from './messages.js';

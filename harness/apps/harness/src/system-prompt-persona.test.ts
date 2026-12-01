@@ -16,7 +16,6 @@ import type { BaseMessage } from '@langchain/core/messages';
 import { SessionRegistry, withModelCallStep } from '@nexus/core';
 import type { PluginEntry } from '@nexus/core';
 import { createMiddleware } from 'langchain';
-import { HARNESS_IDENTITY_SENTENCE } from '@nexus/plugin-system-prompt';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { afterEach, describe, expect, it } from 'vitest';
 
