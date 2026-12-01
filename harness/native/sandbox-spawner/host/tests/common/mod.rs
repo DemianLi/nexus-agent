@@ -3,6 +3,7 @@
 #![allow(dead_code)]
 
 pub mod fake_mcp;
+pub mod leaf_sim;
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
