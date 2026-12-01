@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 
 import {
   captureInjectionSources,
-  currentInjectionSources,
   INJECTION_DEFERRED_BYTES_KEY,
   carriedInjectionSources,
   INJECTION_SOURCES,
@@ -21,26 +20,6 @@ const stepOf =
     systemPromptWrapWith<SystemPromptRequest, R>({ step: () => pieces })(request, handler);
 
 const base: SystemPromptRequest = { systemMessage: new SystemMessage('基底') };
-
-describe('currentInjectionSources（量測用的只讀）', () => {
-  it('沒有開著的格子是 undefined', () => {
-    expect(currentInjectionSources()).toBeUndefined();
-  });
-
-  it('在格子裡看得到已回報的（含請求上帶進來的底），讀它不改格子', async () => {
-    let seen: ReturnType<typeof currentInjectionSources>;
-    const { reports } = await captureInjectionSources([{ id: 'outer', bytes: 5 }], () => {
-      reportInjectionSources([{ id: 'inner', bytes: 7 }]);
-      seen = currentInjectionSources();
-      return 1;
-    });
-    expect(seen).toEqual([
-      { id: 'outer', bytes: 5 },
-      { id: 'inner', bytes: 7 },
-    ]);
-    expect(reports).toEqual(seen);
-  });
-});
 
 describe('收集格', () => {
   it('沒有開著的格子：回報回 false，什麼都不留', () => {

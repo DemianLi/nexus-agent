@@ -279,8 +279,7 @@ export type {
   InjectionSourceKind,
 } from './injection-budget.js';
 export { INJECTION_SOURCE_BUDGETS, injectionLimitFor } from './injection-budget.js';
-export { INJECTION_DEFERRED_BYTES_KEY, currentInjectionSources } from './injection-sources.js';
-export type { InjectionSourceReport } from './injection-sources.js';
+export { INJECTION_DEFERRED_BYTES_KEY } from './injection-sources.js';
 export type { ModelCallNext, ModelCallRequest, ModelCallStep } from './model-call-step.js';
 export { modelCallStepOf, withModelCallStep, wrapModelCallFromStep } from './model-call-step.js';
 export type { ToolAddition, ToolAdmission } from './tool-resolution.js';

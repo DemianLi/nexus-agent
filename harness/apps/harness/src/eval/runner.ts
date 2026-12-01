@@ -96,8 +96,6 @@ export interface BenchmarkRun {
   readonly usage?: TokenUsage;
   /** 依發生順序的每一次模型呼叫（含工具回合之間的每一次）。 */
   readonly calls?: readonly ModelCallRecord[];
-  /** 跑完那一刻虛擬檔案系統的終態（路徑 → 文字）。只有 {@link RunBenchmarkOptions.snapshotFiles} 為真才有。 */
-  readonly files?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -217,12 +215,6 @@ export interface RunBenchmarkOptions {
    * 那是探針的產物，不是基座的行為（見 [`looping-model.ts`](../looping-model.ts)）。
    */
   readonly signal?: AbortSignal;
-  /** 開跑前放進虛擬檔案系統的檔案（絕對路徑 → 文字）。 */
-  readonly seedFiles?: Readonly<Record<string, string>>;
-  /** 跑完、收掉暫存目錄之前，把虛擬檔案系統的終態記進 {@link BenchmarkRun.files}。 */
-  readonly snapshotFiles?: boolean;
-  /** 額外掛在這一輪上的 callback；跟內建的用量記帳並存。 */
-  readonly callbacks?: readonly BaseCallbackHandler[];
 }
 
 /**
@@ -239,9 +231,8 @@ export async function runBenchmarkCase(
   testCase: BenchmarkCase,
   options: RunBenchmarkOptions,
 ): Promise<BenchmarkRun> {
-  const { agent, model, dispose, files } = await openBenchmarkAgent({
+  const { agent, model, dispose } = await openBenchmarkAgent({
     model: options.model,
-    ...(options.seedFiles === undefined ? {} : { seedFiles: options.seedFiles }),
     ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
     ...(options.recursionLimit === undefined ? {} : { recursionLimit: options.recursionLimit }),
   });
@@ -259,13 +250,12 @@ export async function runBenchmarkCase(
         : () => (model as unknown as { boundTools: readonly unknown[] }).boundTools,
     );
     const config = {
-      callbacks: [tally, ...(options.callbacks ?? [])],
+      callbacks: [tally],
       configurable: { thread_id: `eval-${testCase.id}` },
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     };
     const result = await invoke(toAgentInvocation(testCase.prompt), config);
-    const run = summarize(testCase.id, result.messages, calls);
-    return options.snapshotFiles === true ? { ...run, files: await files() } : run;
+    return summarize(testCase.id, result.messages, calls);
   } finally {
     await dispose();
   }
