@@ -1,15 +1,15 @@
-//! 葉子執行器協定（設計 K6、A10、C19–C21、A5）。
+//! 葉子執行器協定。
 //!
 //! 整棵樹的收斂迴圈在 Rust，葉子只是帶版號的執行器：內核對葉子下指令（[`Command`]：apply、dispose），葉子回報（[`Report`]：
 //! Applied、Disposed、Failed）。指令與回報都帶兩個號：
 //!
 //! - **世代號 `era`**：葉子每重起一次加一。跟 [`super::FiberId`] 的槽位編號沒有關係。
-//! - **序號 `seq`**：內核對每一列每發一道指令配一個，單調遞增、不重用。
+//! - **序號 `seq`**：內核每發一道指令配一個，所有列共用一個計數，單調遞增、不重用，換世代也不歸零。
 //!
 //! 內核每一列只記一個期望（[`Slot`]）。回報的 `era`、`seq`、種類跟期望不符就是過時，[`LeafLink::accept`] 丟棄它：不改任何狀態、
 //! 不寫圖紀錄、不送事件，只把 [`LeafLink::stale_dropped`] 加一。
 //!
-//! 葉子重起是一個操作 [`LeafLink::revoke`]：一次做完 `era` 加一、作廢所有在途的指令、把所有列的期望清掉、發新的一次性憑證，
+//! 葉子重起是一個操作 [`LeafLink::revoke`]：一次做完 `era` 加一、作廢排著還沒取走的指令、把所有列的期望清掉、發新的一次性憑證，
 //! 並在內核裡把葉子擁有的 fiber 一次卸掉（[`super::Kernel::revoke`]）；這件事在新葉子被接受（[`LeafLink::handshake`]）之前完成，
 //! 新葉子拿不到任何指向舊世代的東西。
 //!
@@ -58,13 +58,12 @@ pub struct Report {
     pub outcome: Outcome,
 }
 
-/// 內核對一列的期望。
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Slot {
     Idle,
     /// 已發 apply，等 `seq` 的回報。
     Applying(u64),
-    /// 葉子回報 `era` 世代的 `seq` apply 成功。
+    /// 葉子回報 `era` 世代的 apply 成功。
     Active {
         era: u64,
     },
@@ -88,13 +87,11 @@ pub struct Handshake {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HandshakeError {
-    /// 世代不是當前的。
     WrongEra,
     /// 憑證不對，或這個世代的憑證已經用過。
     BadCredential,
 }
 
-/// 為什麼要殺葉子。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Kill {
     pub era: u64,
@@ -107,7 +104,7 @@ pub struct Kill {
 pub struct Mutation {
     /// `false`：過時的回報照收。
     pub drop_stale: bool,
-    /// `false`：換世代時不清在途的指令、不重設各列的期望。
+    /// `false`：換世代時只換世代號與憑證：不清排著的指令、不重設各列的期望與殺葉子的請求，也不在內核裡卸掉葉子擁有的 fiber。
     pub atomic_revoke: bool,
 }
 
@@ -226,7 +223,6 @@ impl LeafLink {
         x.outbox.drain(..).collect()
     }
 
-    /// 有指令排著、等葉子握手或等取走。
     pub fn queued(&self) -> usize {
         self.lock().outbox.len()
     }
@@ -235,7 +231,6 @@ impl LeafLink {
         self.lock().stale_dropped
     }
 
-    /// 取走殺葉子的請求。
     pub fn take_kill(&self) -> Option<Kill> {
         self.lock().kill.take()
     }
@@ -325,7 +320,6 @@ impl LeafLink {
         self.lock().rows.get(&row).cloned().unwrap_or(Slot::Idle)
     }
 
-    /// 拿走失敗的訊息並回到 `Idle`。
     fn take_failure(&self, row: RowKey) -> Option<String> {
         let mut x = self.lock();
         match x.rows.get(&row) {

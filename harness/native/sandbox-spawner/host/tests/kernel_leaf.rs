@@ -1,8 +1,3 @@
-//! 內核與葉子的執行器協定（`kernel::leaf`）：過時回報丟棄、換世代時原子撤除、一次性憑證、逾時殺葉子。
-//!
-//! 兩種測：直接驅動協定的單點測試，與 A10 原型那一套種子加故障注入的確定性模擬（[`common::leaf_sim`]，真的內核、記憶體傳輸；
-//! 真的橋那一份在 `leaf_bridge.rs`）。模擬的不變量 I1–I5 定義在 `common/leaf_sim.rs` 檔頭。
-
 mod common;
 
 use std::sync::Arc;

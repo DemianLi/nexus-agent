@@ -1,10 +1,6 @@
-//! 葉子執行器協定的確定性模擬：`docs/design/a10-prototype/` 的同一套種子與故障注入，換成真的內核（[`nexus_host::kernel::Kernel`]）
-//! 與真的協定（[`nexus_host::kernel::leaf`]）。傳輸有兩種：記憶體佇列（[`MemWire`]）與真的橋（[`BridgeWire`]：[`nexus_host::pair::Pair`] 加
-//! [`nexus_host::composition::leaf_exec::LeafPort`]，葉子是測試行程自己連進來的 socket）。
-//!
 //! 單一種子決定整個執行；時間用傳進去的 `Instant` 推，不睡。
 //!
-//! 不變量（跟原型同一份；`check` 每一步查 I1、I2，葉子的處理查 I3、I4，`settle` 查 I5）：
+//! 不變量（`check` 每一步查 I1、I2，葉子的處理查 I3、I4，`settle` 查 I5）：
 //! I1 沒有 Active 的列指向舊世代；I2 葉子活著時每個 Active 的列都在葉子上；I3 葉子 apply 時依賴已在；
 //! I4 葉子 dispose 時沒有依賴者還在；I5 靜止之後狀態收斂到期望（失敗的列扣掉）。
 
@@ -63,7 +59,6 @@ macro_rules! row_services {
 }
 row_services!(R0 "row-0" 0, R1 "row-1" 1, R2 "row-2" 2, R3 "row-3" 3, R4 "row-4" 4, R5 "row-5" 5, R6 "row-6" 6, R7 "row-7" 7);
 
-/// 葉子那一側的模型：記得自己 apply 了哪些列，照世代收指令；I3、I4 在這裡查。
 pub struct LeafModel {
     pub alive: bool,
     pub era: u64,
@@ -140,15 +135,12 @@ impl LeafModel {
     }
 }
 
-/// 內核與葉子之間的傳輸。
 pub trait Wire {
     /// 把內核排著的指令送出去（傳輸有自己的步調，會順便處理收到的東西）。
     fn pump(&mut self);
     /// 葉子處理一道收到的指令（隨機挑一道），產生的回報留在葉子的送出佇列。
     fn leaf_step(&mut self, rng: &mut Rng, deps: &[Vec<usize>; ROWS], violations: &mut Vec<String>);
-    /// 葉子送一則留著的回報給內核；`keep` 為真時送了不刪（之後會重送，亂序也一樣）。
     fn report_step(&mut self, rng: &mut Rng);
-    /// 殺葉子。
     fn kill(&mut self);
     /// 新的葉子帶這個握手資料起來（呼叫之前內核已經撤除舊世代）。
     fn restart(&mut self, handshake: Handshake);
@@ -236,7 +228,6 @@ impl Wire for MemWire {
     }
 }
 
-/// 真的橋：組合行程那一端是 [`Pair`] 加 [`LeafPort`]，葉子是測試行程自己連進來的 socket。
 pub struct BridgeWire {
     link: LeafLink,
     pair: Pair,
@@ -330,7 +321,6 @@ impl BridgeWire {
         self.write(&frame(&encode(message)));
     }
 
-    /// 葉子讀完現在讀得到的框，逐個處理：`begin` 回原樣、指令先回「收到」再留著。
     fn read_leaf(&mut self) {
         let mut closed = false;
         if let Some(stream) = self.stream.as_mut() {
@@ -398,7 +388,6 @@ impl BridgeWire {
         }
     }
 
-    /// 組合行程寫、葉子讀，來回走幾輪，讓兩邊排著的都流過去。
     fn flow(&mut self) {
         for _ in 0..3 {
             self.port.pump(&mut self.pair);
@@ -652,7 +641,6 @@ impl<W: Wire> World<W> {
         self.fibers.iter().flatten().copied().collect()
     }
 
-    /// 傳指令、讓內核推進、執行內核要的「殺葉子」。
     fn advance(&mut self) {
         self.wire.pump();
         self.kernel.run(self.now);
@@ -745,7 +733,6 @@ impl<W: Wire> World<W> {
             && self.deps[row].iter().all(|d| self.wanted(*d))
     }
 
-    /// 停掉故障，讓它靜止，再查 I5。
     pub fn settle(&mut self) -> bool {
         for _ in 0..3000 {
             if !self.wire.leaf().alive {

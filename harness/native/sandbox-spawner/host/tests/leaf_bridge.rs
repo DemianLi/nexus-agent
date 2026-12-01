@@ -1,7 +1,3 @@
-//! 葉子執行器協定過真的橋：組合行程那一端是真的 [`nexus_host::pair::Pair`] 加 [`nexus_host::composition::leaf_exec::LeafPort`]，
-//! 葉子是測試行程自己連進來的 socket；內核是真的 [`nexus_host::kernel::Kernel`]。種子與故障注入跟 `kernel_leaf.rs` 的模擬同一套
-//! （[`common::leaf_sim`]），傳輸換成橋：指令是橋上的 `apply`／`dispose` 呼叫，回報是葉子發的 `report` 呼叫，世代與憑證在 `begin`。
-//!
 //! 這支只有一個 `#[test]`：TMPDIR 很長時 socket 路徑放不下，測試會改用工作目錄裡的相對路徑，工作目錄是整個行程共用的。
 
 mod common;
@@ -46,7 +42,6 @@ struct Port {
     pair: Pair,
     port: LeafPort,
     link: LeafLink,
-    kernel: Kernel,
     stream: UnixStream,
     buf: Vec<u8>,
     start: Instant,
@@ -88,7 +83,6 @@ impl Port {
             pair,
             port: LeafPort::new(&link),
             link,
-            kernel,
             stream,
             buf: Vec::new(),
             start: now,
@@ -161,7 +155,6 @@ fn report_payload(row: u32, era: u64, seq: u64) -> Value {
 
 fn port_rejects_what_it_must() {
     let mut port = Port::new("rejects");
-    // 握手之前只有 `begin`：內核排著的 apply 還沒送。
     let first = port.first.clone();
     let methods: Vec<&str> = first
         .iter()
@@ -172,7 +165,7 @@ fn port_rejects_what_it_must() {
         .collect();
     assert_eq!(methods, [METHOD_BEGIN], "{first:?}");
     assert_eq!(port.link.queued(), 1);
-    let PairMessage::Call { call, payload, .. } = first
+    let PairMessage::Call { call, .. } = first
         .iter()
         .find(|m| matches!(m, PairMessage::Call { .. }))
         .unwrap()
@@ -181,7 +174,6 @@ fn port_rejects_what_it_must() {
         unreachable!()
     };
 
-    // 帶回的憑證不對：不算握手成功，指令照樣不送。
     port.send(&PairMessage::Result {
         call,
         outcome: Ok(json!({"era": 1, "credential": "不是那一把"})),
@@ -201,10 +193,8 @@ fn port_rejects_what_it_must() {
             .any(|m| matches!(m, PairMessage::Call { method, .. } if method == METHOD_APPLY)),
         "{after:?}"
     );
-    let _ = payload;
     assert_eq!(port.link.stale_dropped(), 0);
 
-    // 葉子發 `report`：對不上期望的回 null 並計數，欄位不對的回 `bad_payload`。
     port.send(&leaf_call(1, METHOD_REPORT, report_payload(7, 99, 1)));
     let replies = port.flow();
     assert!(
@@ -228,7 +218,6 @@ fn port_rejects_what_it_must() {
     );
     assert_eq!(port.link.stale_dropped(), 1, "壞的框不算一則回報");
 
-    // 葉子斷線：橋回報、協定那一側不再送指令。
     drop(std::mem::replace(
         &mut port.stream,
         UnixStream::pair().unwrap().0,
@@ -236,7 +225,6 @@ fn port_rejects_what_it_must() {
     port.flow();
     assert!(port.events.contains(&PortEvent::LeafLost));
     assert!(!port.link.alive());
-    let _ = &port.kernel;
 }
 
 fn report_codec() {
@@ -260,6 +248,7 @@ fn report_codec() {
         json!({"row": 1, "era": 1, "seq": 1, "outcome": "終於"}),
         json!({"row": -1, "era": 1, "seq": 1, "outcome": "applied"}),
         json!({"row": 1, "era": "1", "seq": 1, "outcome": "applied"}),
+        json!({"row": 1, "era": 1, "seq": 1, "outcome": "failed", "message": 5}),
         json!({"row": 4294967296u64, "era": 1, "seq": 1, "outcome": "applied"}),
     ] {
         assert!(decode_report(&bad).is_err(), "{bad}");

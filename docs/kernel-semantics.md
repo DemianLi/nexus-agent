@@ -84,7 +84,7 @@
 
 時限只對「回還沒好」的工作有效：一次同步呼叫本身不會被打斷，插件不能在 apply、poll、listener 裡阻塞。到了時限先呼叫 `cancel`，算成逾時。計時器掛在 fiber 上，是那個 fiber 的 effect；fiber 進 Unloading 之後、開始收 effect 之前計時器照樣會響，輪到收時跟著取消。
 
-**葉子的時限（已合併；列 A5；程式在 `kernel/leaf.rs`）**：葉子上一列的 apply 逾時（[`Limits::apply`](../harness/native/sandbox-spawner/host/src/kernel/deadline.rs)）或收尾逾時（`Limits::dispose`），內核照上面的規則算失敗、回滾，另外向擁有橋的一方請求殺葉子（`LeafLink::take_kill`）；殺了之後換世代（第 12 節）。被取代（期望樹換了）不算逾時，也沒有另外的取消指令：在途的 apply 等它的回報，再發 dispose。數字沿用同一份 `Limits`，不另開一組。
+**葉子的時限（已合併；列 A5；程式在 `kernel/leaf.rs`）**：葉子上一列的 apply 逾時（[`Limits::apply`](../harness/native/sandbox-spawner/host/src/kernel/deadline.rs)）或收尾逾時（`Limits::dispose`），內核照上面的規則處理（apply 逾時算失敗、回滾；收尾逾時記 `DisposeFailed`，照樣卸完），另外向擁有橋的一方請求殺葉子（`LeafLink::take_kill`）；殺了之後換世代（第 12 節）。被取代（期望樹換了）不算逾時，也沒有另外的取消指令：在途的 apply 等它的回報，再發 dispose；這段等待算在收尾的時限裡，葉子一直不回報照樣請求殺葉子。數字沿用同一份 `Limits`，不另開一組。
 
 **設計（A5、A7、A11）**：葉子 SDK 每次 apply 給專屬 `AbortSignal`（TS 這一側還沒做）；每筆 effect 一個時限加整棵樹一個時限，逾時輸出卡住的樹。
 
@@ -110,10 +110,10 @@
 | 不做 isolate：擁有者是列的屬性，綁定檢查主體前綴，多個提供者明確接線（已合併，#3402） | `isolate` 換一張服務表，靠 Proxy 查找（`context.ts:65-69`） | 以（鍵、作用域）二元定址，isolate 回子 Ctx（`ctx.rs:254-267`），實例鍵與 scope 標記 | 偏離兩邊：不切表也不標作用域；擁有者是有層級的主體路徑，提供者宣告共享的前綴，消費者與提供者擁有者相同或在前綴底下才綁；多個提供者要明確接線，跨人接線回 `Denied` 並送 `BindingDenied` | B7、B15、B16 |
 | `inject` 宣告改在 manifest，鍵是介面 id＋版本 | 插件帶 inject、provide 欄位，依賴是執行期字串 | 單一 trait，依賴在編譯期由型別推出 | 偏離：用 manifest codegen 讓兩種語言共用一份來源，取 rutis 的編譯期檢查，不取它的 trait | B9、B10 |
 | 單一入口提交期望樹 | restart、update（可否決）、dispose | restart、update、set_config、shutdown | 偏離：收成一個入口，候選與舊版並存、健康才切換；不給 set_config | A14 |
-| 葉子執行器：指令與回報帶世代號與序號，過時的丟棄（已合併） | 沒有跨行程的執行器：fiber 與插件同在一個行程，轉換靠每個 fiber 的 promise 串接（`fiber.ts:408-491`） | 每個 fiber 一個 driver 任務與意圖佇列，同行程（`fiber.rs:224-305`） | 偏離兩邊：整棵樹只有一台收斂迴圈在 Rust，葉子是另一個行程、只執行；回報走會重排、重送的橋，所以要帶號才擋得住過時的 | A10 |
+| 葉子執行器：指令與回報帶世代號與序號，過時的丟棄（已合併） | 沒有跨行程的執行器：fiber 與插件同在一個行程，轉換靠每個 fiber 的 promise 串接（`fiber.ts:408-491`） | 每個 fiber 一個 driver 任務與意圖佇列，同行程（`fiber.rs:250-262`、`fiber.rs:1198`） | 偏離兩邊：整棵樹只有一台收斂迴圈在 Rust，葉子是另一個行程、只執行；回報走會重排、重送的橋，所以要帶號才擋得住過時的 | A10 |
 | 換世代是一次原子的撤除，之後沒有東西指向舊世代（已合併） | 單行程，fiber 卸載即撤（無對應物） | 行程離開就撤它投影的每個槽，事件樞紐撤該工作階段的監聽者（`projection.rs:300-367`、`hub.rs:295-320`） | 採 rutis 的方向，改成一個原子操作：內核先清各列的期望與排著的指令，再把葉子擁有的 fiber 一次卸掉；同一個 fiber（編號與明確接線）在新世代重新 apply；在補新葉之前完成 | C21 |
-| 新葉子的世代號與一次性憑證，握手時核對（已合併） | 沒有 | 協定版本與工作階段握手（`session/rpc.rs:2268-2320`）；對照表沒有一次性憑證的做法 | 偏離：憑證每個世代一把、用過一次就作廢；放在橋上的 `begin` 呼叫，不放進 `hello` 框，所以不動橋的協定版本與向量檔 | C19、C20 |
-| 逾時不理會就殺葉子（已合併；`AbortSignal` 在 TS 那側還沒做） | 沒有 token，await 之後比對 epoch，變了就丟結果、不記失敗（`fiber.ts:433-445`） | 每次裝載新建取消 token，協作式（`fiber.rs:320-340`、`fiber.rs:964-970`） | 偏離：被取代不發取消指令，等回報；逾時請求殺葉子，是同行程的兩邊做不到的硬取消 | A5 |
+| 新葉子的世代號與一次性憑證，握手時核對（已合併） | 沒有 | 協定版本與工作階段握手（`session/rpc.rs:2268-2311`）；對照表沒有一次性憑證的做法 | 偏離：憑證每個世代一把、用過一次就作廢；放在橋上的 `begin` 呼叫，不放進 `hello` 框，所以不動橋的協定版本與向量檔 | C19、C20 |
+| 逾時不理會就殺葉子（已合併；`AbortSignal` 在 TS 那側還沒做） | 沒有 token，await 之後比對 epoch，變了就丟結果、不記失敗（`fiber.ts:433-445`） | 每次裝載新建取消 token，協作式（`fiber.rs:642-646`、`fiber.rs:964-970`） | 偏離：被取代不發取消指令，等回報；逾時請求殺葉子，是同行程的兩邊做不到的硬取消 | A5 |
 | 子 fiber 是父的 effect | 同（`fiber.ts:176-205`） | 帶 `Mount` 來源標記 | 採 rutis 的來源標記 | A4 |
 | 計時器是 effect | 獨立 timer 套件 | 沒有 | 保留，葉子補同語意 | A6 |
 | 逐個 listener 隔離，失敗記 `ListenerFailed` | emit 不接錯：一個丟錯傳回發的一方、後面的不跑 | 失敗送 error sink，不回給 emit | 採 rutis；這也是今天內核已有的行為 | A8 |
@@ -130,14 +130,14 @@
 
 葉子是帶版號的執行器：內核（Rust）擁有每一列的生命週期，對葉子下指令，葉子回報。
 
-- **兩個號**：世代號 `era` 是葉子每重起一次加一，序號 `seq` 是內核對每一列每發一道指令配一個，單調遞增、不重用。世代號跟 `FiberId` 的槽位編號是兩回事。指令是 `Apply`、`Dispose`，回報是 `Applied`、`Disposed`、`Failed`，回報帶它回應的那道指令的兩個號。
+- **兩個號**：世代號 `era` 是葉子每重起一次加一，序號 `seq` 是內核每發一道指令配一個，所有列共用一個計數，單調遞增、不重用，換世代也不歸零。世代號跟 `FiberId` 的槽位編號是兩回事。指令是 `Apply`、`Dispose`，回報是 `Applied`、`Disposed`、`Failed`，回報帶它回應的那道指令的兩個號。
 - **內核對每一列只記一個期望**：沒事、等 `seq` 的 apply 回報、已 apply（記世代）、等 `seq` 的 dispose 回報、失敗（帶葉子的訊息）。回報的世代不是現在的、序號不是這一列最後發的、種類跟期望不符、或沒有這一列，就是過時：丟棄，不改任何狀態、不寫圖紀錄、不送事件，只計 `stale_dropped`。
 - **葉子上的一列是內核裡一個普通的 fiber**（`LeafRow`）：apply 發 `Apply` 並回 `Pending`，回報 `Applied` 才到 ACTIVE；它登記的收尾 effect 在卸載時發 `Dispose`，等回報才算收完。apply 還在途時被收掉（期望樹換了），先等那道 apply 的回報、再發 dispose：葉子對同一列的兩道指令不會亂序到。依賴順序（apply 要等依賴 ACTIVE、dispose 要等依賴者先走）完全由內核既有的規則排，葉子不看跨列的順序。
 - **換世代是 `LeafLink::revoke`，一個操作**：世代加一、作廢排著還沒取走的指令、清掉各列的期望、發新的一次性憑證，再呼叫 `Kernel::revoke` 把葉子擁有的 fiber 一次卸掉。卸載時它們的 effect 看到的是「沒事可收」，不會對死掉的葉子發指令；它們提供的實體隨之移除，綁著它們的消費者各記一筆 `Unbound` 並重新解析，圖紀錄照常、重放得到的圖仍等於當下的圖。卸完之後同一個 fiber（編號與明確接線都留著）照原來的設定在新世代重新 apply。新葉子握手之前，新世代的指令排著、不送。
 - **一次性憑證**：每個世代一把，向作業系統要隨機位元組。葉子握手時要原樣帶回世代號與憑證；世代不是現在的、憑證不對、或已經用過，都不收（`WrongEra`、`BadCredential`）。
-- **在橋上**（`composition/leaf_exec.rs`）：`begin{era, credential}`（組合行程呼叫，葉子原樣回）、`apply`／`dispose{row, era, seq}`（組合行程呼叫，結果只代表收到）、`report{row, era, seq, outcome, message?}`（葉子呼叫）。世代與憑證放在 `begin`，不放進 `hello` 框，所以不升橋的協定版本、不動 `pair-vectors.json`。橋斷線是 `LeafLost`，擁有者接著呼叫 `revoke`。
+- **在橋上**（`composition/leaf_exec.rs`）：`begin{era, credential}`（組合行程呼叫，葉子原樣回）、`apply`／`dispose{row, era, seq}`（組合行程呼叫，結果 `null` 只代表收到，回錯算這道指令失敗）、`report{row, era, seq, outcome, message?}`（葉子呼叫）。世代與憑證放在 `begin`，不放進 `hello` 框，所以不升橋的協定版本、不動 `pair-vectors.json`。橋斷線是 `LeafLost`，擁有者接著呼叫 `revoke`。
 - **逾時**：見第 8 節。apply 逾時、收尾逾時都是請求殺葉子，不是請求換世代；殺了、橋斷了，才由擁有者換世代。
 
-**驗證**：`docs/design/a10-prototype/` 的同一套種子與故障注入（隨機的期望變動、殺葉子、重起、指令與回報延遲重排、回報重送），換成真的內核與兩種傳輸（記憶體佇列、真的橋），每一步查不變量：I1 沒有 Active 的列指向舊世代；I2 葉子活著時每個 Active 的列都在葉子上；I3 葉子 apply 時依賴已在；I4 葉子 dispose 時沒有依賴者還在；I5 靜止之後收斂到期望（失敗的列扣掉）。三個突變（不丟過時回報、撤除不原子、依賴順序不由內核排）各自讓其中一條紅。測試在 `tests/kernel_leaf.rs` 與 `tests/leaf_bridge.rs`。
+**驗證**：沿用 `docs/design/a10-prototype/` 的亂數產生器與那幾種故障注入（隨機的期望變動、殺葉子、重起、指令與回報延遲重排、回報重送），換成真的內核與兩種傳輸（記憶體佇列、真的橋）；I1、I2 每一步查，I3、I4 在葉子處理指令時查，I5 在靜止之後查：I1 沒有 Active 的列指向舊世代；I2 葉子活著時每個 Active 的列都在葉子上；I3 葉子 apply 時依賴已在；I4 葉子 dispose 時沒有依賴者還在；I5 靜止之後收斂到期望（失敗的列扣掉）。三個突變（不丟過時回報、撤除不原子、依賴順序不由內核排）各自讓其中一條紅。測試在 `tests/kernel_leaf.rs` 與 `tests/leaf_bridge.rs`。
 
 **還沒做**：TS 葉子實作 `begin`、`apply`、`dispose`、`report`；把這一層接進組合行程的 `run` 迴圈（組合行程現在沒有內核）；進行中的呼叫回帶世代號的 `Unavailable` 與回合標中斷；同一個 fiber 連續崩潰的歸因與隔離、共用重試預算（A12、A16）。

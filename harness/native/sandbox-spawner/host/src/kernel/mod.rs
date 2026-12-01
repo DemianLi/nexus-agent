@@ -221,11 +221,9 @@ pub trait Plugin {
 
     fn cancel(&mut self) {}
 
-    /// apply 超過 [`Limits::apply`] 沒回結果：內核判它逾時時呼叫，之後算失敗並回滾。預設當成一次 [`Plugin::cancel`]；
+    /// apply 超過 [`Limits::apply`] 沒回結果：內核先呼叫 [`Plugin::cancel`]，再呼叫這個，之後算失敗並回滾。預設什麼都不做；
     /// 要分辨「被取代」與「逾時」的插件（例如要殺葉子的，見 [`leaf`]）覆寫它。
-    fn timed_out(&mut self) {
-        self.cancel();
-    }
+    fn timed_out(&mut self) {}
 }
 
 type DynBuild = Arc<dyn Fn(&Value) -> Result<Box<dyn Plugin>, ConfigError> + Send + Sync>;
@@ -600,7 +598,7 @@ impl Kernel {
         Ok(())
     }
 
-    /// 葉子換世代時，把葉子擁有的這些 fiber 一次卸掉重來（設計 11.4 第 2 步）。每個都在這次呼叫裡進卸載、
+    /// 葉子換世代時，把葉子擁有的這些 fiber 一次卸掉重來。每個都在這次呼叫裡進卸載、
     /// 它們提供的實體隨之移除，綁著它們的消費者重新解析；各記一筆綁定圖紀錄，跟平常的卸載一樣。卸完之後同一個 fiber
     /// 照原來的設定與明確接線再 apply 一次（編號與接線都留著）。呼叫回來時，不必等葉子的步驟都做完了：這些 fiber 的 effect
     /// 看到的是葉子已經換世代（見 [`leaf::LeafLink::revoke`]）。不認得的編號略過；失敗或停用的 fiber 不會被救回來。

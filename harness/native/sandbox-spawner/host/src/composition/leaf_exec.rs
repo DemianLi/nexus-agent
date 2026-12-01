@@ -1,7 +1,6 @@
 //! 葉子執行器協定在橋上的接頭：把 [`crate::kernel::leaf`] 的指令與回報編成橋上的 `call`。
 //!
 //! 不自己跑事件迴圈：擁有它的一方每一輪把 [`Pair::step`] 交出的事件逐個給 [`LeafPort::on_event`]，再叫 [`LeafPort::pump`] 送指令。
-//! 還沒接進 [`super::run`]：組合行程現在沒有內核，TS 葉子也還沒實作下面四個 method。
 //!
 //! | method | 方向 | payload | 結果 |
 //! | --- | --- | --- | --- |
@@ -9,9 +8,9 @@
 //! | `apply`、`dispose` | 組合行程 → 葉子 | `{row, era, seq}` | `null`（收到了）；回錯算這道指令失敗 |
 //! | `report` | 葉子 → 組合行程 | `{row, era, seq, outcome, message?}`，`outcome` 是 `applied`、`disposed` 或 `failed` | `null` |
 //!
-//! - 世代與憑證放在 `begin` 呼叫、不放進 `hello` 框：不動橋的協定版本與 `pair-vectors.json`（設計 5.11 寫「在握手帶」，這是可逆的預設）。
+//! - 世代與憑證放在 `begin` 呼叫、不放進 `hello` 框：不動橋的協定版本與 `pair-vectors.json`。
 //!   `begin` 之前不送任何指令；葉子帶回的世代或憑證不符、或憑證已用過，這條連線不算握手成功（[`PortEvent::Refused`]），由擁有者斷線。
-//! - 結果只代表收到。指令的成敗由 `report` 說，所以葉子可以晚送、重送、亂序送；過時的由 [`LeafLink::accept`] 丟。
+//! - `apply`、`dispose` 的結果 `null` 只代表收到，回錯才算這道指令失敗。指令成功與否由 `report` 說，所以葉子可以晚送、重送、亂序送；過時的由 [`LeafLink::accept`] 丟。
 //! - 橋斷線：[`PortEvent::LeafLost`]，指令不再送，擁有者要呼叫 [`LeafLink::revoke`]。
 
 use std::collections::{HashMap, VecDeque};
@@ -34,10 +33,13 @@ pub const LEAF_METHODS: [&str; 1] = [METHOD_REPORT];
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PortEvent {
     /// `begin` 對上了，這個世代的葉子開始收指令。
-    Handshaken { era: u64 },
-    /// 葉子對 `begin` 回的東西不對（或回錯）。
-    Refused { why: String },
-    /// 橋斷了。
+    Handshaken {
+        era: u64,
+    },
+    /// `begin` 送不出去，或葉子對 `begin` 回的東西不對（或回錯）。
+    Refused {
+        why: String,
+    },
     LeafLost,
 }
 
@@ -74,12 +76,11 @@ pub fn decode_report(payload: &Value) -> Result<Report, &'static str> {
     let outcome = match all.get("outcome").and_then(Value::as_str) {
         Some("applied") => Outcome::Applied,
         Some("disposed") => Outcome::Disposed,
-        Some("failed") => Outcome::Failed(
-            message
-                .and_then(Value::as_str)
-                .unwrap_or("葉子沒說原因")
-                .to_string(),
-        ),
+        Some("failed") => Outcome::Failed(match message {
+            None => "葉子沒說原因".to_string(),
+            Some(Value::String(text)) => text.clone(),
+            Some(_) => return Err("message 要是字串"),
+        }),
         _ => return Err("outcome 不認得"),
     };
     let allowed = if matches!(outcome, Outcome::Failed(_)) && message.is_some() {
@@ -231,7 +232,10 @@ impl LeafPort {
                     self.unsent.push_front(cmd);
                     return;
                 }
-                Err(SendError::NotConnected) => return,
+                Err(SendError::NotConnected) => {
+                    self.unsent.push_front(cmd);
+                    return;
+                }
                 Err(err) => {
                     self.link.accept(Report {
                         row: cmd.row,
