@@ -1119,14 +1119,6 @@ export class PluginTree {
     entries: readonly ToolEntry[],
   ): Promise<RowVerdict> {
     const id = treeId(row.id);
-    if (row.contract === 'v2' && !this.#kernelMode) {
-      if (row.disabled) return { kind: 'off' };
-      return {
-        kind: 'dropped',
-        stage: 'apply',
-        message: `${row.id} 是新契約（v2）的插件，只有組合模式（--composition）掛得起來；這個行程沒有內核`,
-      };
-    }
     if (this.#isKernelRow(row)) {
       if (row.disabled) return { kind: 'off' };
       const rejected = this.#kernelRejected.get(row.id);
