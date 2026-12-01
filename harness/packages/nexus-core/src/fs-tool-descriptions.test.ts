@@ -25,11 +25,32 @@ function withBaseLinePrefix(read: string): string {
   );
 }
 
+/** #3014 從 `read_file` 描述拿掉的片段（要在基座原文裡找得到，升版改了它就紅）。 */
+const READ_FILE_TRIMMED = [
+  'Assume any path the user provides is valid',
+  'continuation markers',
+  'Speculatively batch',
+  'An empty file returns a system-reminder warning',
+  'Large tool results may be offloaded',
+  'multimodal content blocks',
+  'Always read a file before editing it.',
+];
+
 describe('filesystemToolDescriptions', () => {
-  it('讀到哪與搜尋說明都沒掛 → 不換（組成與基座逐位元組相同）', () => {
-    expect(
-      filesystemToolDescriptions({ readContinuation: false, searchDescriptions: false }),
-    ).toBeUndefined();
+  it('讀到哪與搜尋說明都沒掛 → 只有 ls、edit_file、delete 的精簡（#3014）', () => {
+    const descriptions = filesystemToolDescriptions({
+      readContinuation: false,
+      searchDescriptions: false,
+    });
+    expect(Object.keys(descriptions ?? {}).sort()).toEqual(['delete', 'edit_file', 'ls']);
+    expect(descriptions?.ls).not.toContain('ALWAYS');
+    expect(descriptions?.edit_file).toContain('You must read the file before editing');
+    expect(descriptions?.edit_file).not.toContain('emojis');
+    expect(descriptions?.delete).toContain('This cannot be undone');
+    expect(descriptions?.delete).not.toContain('one call over deleting each file');
+    for (const name of ['ls', 'edit_file', 'delete'] as const) {
+      expect(descriptions?.[name]?.length).toBeLessThan(baseDescription(name).length);
+    }
   });
 
   it('讀檔續讀在場 → 只換 read_file 的預設行數（2000）與行號那一句，其餘一字不動', () => {
@@ -37,13 +58,23 @@ describe('filesystemToolDescriptions', () => {
       readContinuation: true,
       searchDescriptions: false,
     });
-    expect(Object.keys(descriptions ?? {})).toEqual(['read_file']);
+    expect(Object.keys(descriptions ?? {}).sort()).toEqual([
+      'delete',
+      'edit_file',
+      'ls',
+      'read_file',
+    ]);
     const read = descriptions?.read_file ?? '';
     expect(read).toContain('By default, it reads up to 2000 lines');
     expect(read).not.toContain('up to 100 lines');
-    expect(withBaseLinePrefix(read).replace('up to 2000 lines', 'up to 100 lines')).toBe(
-      baseDescription('read_file'),
-    );
+    const base = baseDescription('read_file');
+    for (const fragment of READ_FILE_TRIMMED) {
+      expect(base).toContain(fragment);
+      expect(read).not.toContain(fragment);
+    }
+    expect(read).toContain('Use `offset`/`limit` to page through large files');
+    expect(read).toContain('For images and PDFs, supply `file_path` only.');
+    expect(read.length).toBeLessThan(withBaseLinePrefix(base).length);
   });
 
   it('講行號的那一句照實際輸出寫 tab，禁止範圍涵蓋 write_file 與 edit_file（#2286）', () => {
@@ -58,11 +89,23 @@ describe('filesystemToolDescriptions', () => {
   });
 
   it('基座講行號的那一句改了就拋，不會悄悄兩套說法並存（#2286）', async () => {
+    const realBase = Object.fromEntries(
+      (createFilesystemMiddleware({ backend: {} as never }).tools ?? []).map((each) => [
+        each.name,
+        String(each.description),
+      ]),
+    );
     vi.resetModules();
     vi.doMock('deepagents', async (original) => ({
       ...(await original<typeof import('deepagents')>()),
       createFilesystemMiddleware: () => ({
-        tools: [{ name: 'read_file', description: 'By default, it reads up to 100 lines' }],
+        tools: [
+          { name: 'read_file', description: 'By default, it reads up to 100 lines' },
+          ...['ls', 'edit_file', 'delete'].map((name) => ({
+            name,
+            description: realBase[name] ?? '',
+          })),
+        ],
       }),
     }));
     try {
@@ -91,7 +134,7 @@ describe('filesystemToolDescriptions', () => {
     expect(byName['read_file']).toBe(customToolDescriptions?.read_file);
     // 沒換的工具仍是基座的。
     expect(byName['write_file']).toBe(baseDescription('write_file'));
-    expect(byName['edit_file']).toBe(baseDescription('edit_file'));
+    expect(byName['edit_file']).toBe(customToolDescriptions?.edit_file);
     expect(byName['grep']).toBe(baseDescription('grep'));
   });
 
@@ -104,9 +147,7 @@ describe('filesystemToolDescriptions', () => {
     );
     const read = descriptions?.read_file ?? '';
     expect(read).toContain('By default, it reads up to 500 lines');
-    expect(withBaseLinePrefix(read).replace('up to 500 lines', 'up to 100 lines')).toBe(
-      baseDescription('read_file'),
-    );
+    expect(read).not.toContain('up to 2000 lines');
   });
 });
 
@@ -117,12 +158,18 @@ describe('filesystemToolDescriptions：grep 講正規式（#1605）', () => {
     ).not.toHaveProperty('grep');
   });
 
-  it('在場 → 只換開頭講字面的那兩段：第一句換掉，後面基座講輸出與 /large_tool_results/ 的原樣留著', () => {
+  it('在場 → 開頭講字面的那兩段換掉，基座講 /large_tool_results/ 的那一句不留（#3014）', () => {
     const descriptions = filesystemToolDescriptions({
       readContinuation: false,
       searchDescriptions: true,
     });
-    expect(Object.keys(descriptions ?? {}).sort()).toEqual(['glob', 'grep']);
+    expect(Object.keys(descriptions ?? {}).sort()).toEqual([
+      'delete',
+      'edit_file',
+      'glob',
+      'grep',
+      'ls',
+    ]);
     const grep = descriptions?.grep ?? '';
     expect(grep.startsWith('Search file contents with a ripgrep regular expression.')).toBe(true);
     expect(grep).toContain('/conversation_history/');
@@ -130,9 +177,9 @@ describe('filesystemToolDescriptions：grep 講正規式（#1605）', () => {
     expect(grep).not.toContain('LITERAL');
     expect(grep).not.toContain('NOT regex');
     const base = baseDescription('grep');
-    const tail = base.slice(base.indexOf('\n\nReturns matching files'));
-    expect(grep.endsWith(tail)).toBe(true);
-    expect(tail).toContain('/large_tool_results/');
+    expect(base).toContain('/large_tool_results/');
+    expect(grep).not.toContain('/large_tool_results/');
+    expect(grep.endsWith('Returns matching files or content per `output_mode`.')).toBe(true);
   });
 
   it('真的交給 createFilesystemMiddleware，建出來的 grep 就是換過的描述；其他工具仍是基座的', () => {
