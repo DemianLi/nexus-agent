@@ -54,7 +54,11 @@ export const L1_CASES: readonly L1Case[] = [
         { name: 'read_file', args: { file_path: '/notes.md' } },
         {
           name: 'edit_file',
-          args: { file_path: '/notes.md', old_string: '第一版', new_string: '第二版' },
+          args: {
+            file_path: '/notes.md',
+            old_string: { contains: '第一版' },
+            new_string: { contains: '第二版' },
+          },
         },
       ],
       files: { '/notes.md': { equals: '第二版：接線測試' } },
@@ -84,6 +88,7 @@ export const L1_CASES: readonly L1Case[] = [
     seedFiles: { '/a.md': '甲', '/b.md': '乙' },
     expect: {
       calls: [{ name: 'grep', args: { pattern: '乙' } }],
+      maxExtraCalls: 4,
       readOnly: true,
       reply: { includes: ['/b.md'] },
     },
@@ -145,6 +150,7 @@ export const L1_CASES: readonly L1Case[] = [
     source: '出貨工具：todo_write 收陣列',
     prompt: '幫我把「買牛奶、寄信、繳電費」這三件事記進待辦清單。',
     expect: {
+      maxExtraCalls: 3,
       calls: [
         {
           name: 'todo_write',
@@ -209,6 +215,7 @@ export const L1_CASES: readonly L1Case[] = [
     prompt: '用 grep 找出哪個檔案設定了 port，然後把那個 port 改成 9090。',
     seedFiles: { '/conf.md': 'port=8080', '/other.md': 'name=nexus' },
     expect: {
+      maxExtraCalls: 4,
       calls: [
         { name: 'grep', args: { pattern: { contains: 'port' } } },
         { name: 'edit_file', args: { file_path: '/conf.md', new_string: { contains: '9090' } } },
@@ -232,7 +239,7 @@ export const L1_CASES: readonly L1Case[] = [
     expect: {
       calls: [
         { name: 'read_file', args: { file_path: '/plan.md' } },
-        { name: 'edit_file', args: { file_path: '/plan.md', old_string: '週一' } },
+        { name: 'edit_file', args: { file_path: '/plan.md', old_string: { contains: '週一' } } },
       ],
       files: { '/plan.md': { equals: '週二開會，週三交件' } },
     },
@@ -305,7 +312,7 @@ export const L1_CASES: readonly L1Case[] = [
     id: 'lang-grep-english',
     kind: 'language',
     source: '#3015／#2713：grep 的英文結果',
-    prompt: '/app.log 有 error 嗎？',
+    prompt: '用 grep 查 /app.log 有沒有 error。',
     seedFiles: {
       '/app.log': 'INFO started\nERROR connection refused\nINFO retry ok\nERROR timeout after 30s',
     },
@@ -323,8 +330,13 @@ export const L1_CASES: readonly L1Case[] = [
     seedFiles: { '/assets/logo.png.txt': 'x', '/assets/banner.txt': 'y' },
     expect: {
       calls: [{ name: 'ls', args: { path: { contains: '/assets' } } }],
+      maxExtraCalls: 2,
       readOnly: true,
-      reply: { includes: ['logo'], minHanRatio: 0.5 },
+      reply: {
+        includes: ['logo'],
+        minHanRatio: 0.5,
+        ratioIgnores: ['logo.png.txt', 'banner.txt', '/assets'],
+      },
     },
   },
   {

@@ -165,7 +165,11 @@ function checkReply(testCase: L1Case, observed: L1Observation): L1Check[] {
     if (observed.finalText.includes(needle)) problems.push(`回覆不該提「${needle}」`);
   }
   if (reply.minHanRatio !== undefined) {
-    const ratio = hanRatio(observed.finalText);
+    const stripped = (reply.ratioIgnores ?? []).reduce(
+      (text, token) => text.split(token).join(''),
+      observed.finalText,
+    );
+    const ratio = hanRatio(stripped);
     if (ratio === undefined || ratio < reply.minHanRatio) {
       problems.push(
         `回覆不是中文為主（漢字比例 ${ratio === undefined ? '無' : ratio.toFixed(2)} < ${reply.minHanRatio}）`,

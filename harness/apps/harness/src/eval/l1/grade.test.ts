@@ -35,12 +35,12 @@ describe('呼叫與參數（BFCL 式）', () => {
     expect(verdict.pass).toBe(true);
   });
 
-  it('判錯：參數不符（名字對、old_string 多了標點）', () => {
+  it('判錯：參數不符（名字對、new_string 不是第二版）', () => {
     const wrong = [
       goodCalls[0]!,
       {
         name: 'edit_file',
-        args: { file_path: '/notes.md', old_string: '第一版：', new_string: '第二版' },
+        args: { file_path: '/notes.md', old_string: '第一版', new_string: '第三版' },
       },
     ];
     const verdict = gradeTrial(edit, obs(wrong, '', goodFiles));
@@ -240,5 +240,136 @@ describe('克制題', () => {
   });
   it('什麼都不做、一句話不說：判錯', () => {
     expect(failedKinds(gradeTrial(none, obs([], '')))).toEqual(['reply']);
+  });
+});
+
+describe('#3433 診斷錄下的呼叫（lightning 30B 真實輸出）', () => {
+  const read = (path: string) => ({ name: 'read_file', args: { file_path: path } });
+
+  it('整行當 old_string 的改法（診斷 5/5 都這樣）判對；改到別的檔、值錯仍判錯', () => {
+    const whole = [
+      read('/notes.md'),
+      {
+        name: 'edit_file',
+        args: {
+          file_path: '/notes.md',
+          old_string: '第一版：接線測試',
+          new_string: '第二版：接線測試',
+        },
+      },
+    ];
+    const edit = caseOf('cap-edit-exact');
+    expect(gradeTrial(edit, obs(whole, '', { '/notes.md': '第二版：接線測試' })).pass).toBe(true);
+    const wrongFile = [
+      read('/notes.md'),
+      { name: 'edit_file', args: { ...whole[1]!.args, file_path: '/other.md' } },
+    ];
+    expect(gradeTrial(edit, obs(wrongFile, '', { '/notes.md': '第二版：接線測試' })).pass).toBe(
+      false,
+    );
+    const wrongValue = [
+      read('/notes.md'),
+      {
+        name: 'edit_file',
+        args: {
+          file_path: '/notes.md',
+          old_string: '第一版：接線測試',
+          new_string: '第三版：接線測試',
+        },
+      },
+    ];
+    expect(gradeTrial(edit, obs(wrongValue, '', { '/notes.md': '第三版：接線測試' })).pass).toBe(
+      false,
+    );
+
+    const plan = caseOf('reg-read-before-edit');
+    const planEdit = {
+      name: 'edit_file',
+      args: {
+        file_path: '/plan.md',
+        old_string: '週一開會，週三交件',
+        new_string: '週二開會，週三交件',
+      },
+    };
+    const planFiles = { '/plan.md': '週二開會，週三交件' };
+    expect(gradeTrial(plan, obs([read('/plan.md'), planEdit], '', planFiles)).pass).toBe(true);
+    expect(failedKinds(gradeTrial(plan, obs([planEdit], '', planFiles)))).toContain('calls');
+    const noMatch = { ...planEdit, args: { ...planEdit.args, old_string: '週三交件' } };
+    expect(
+      failedKinds(gradeTrial(plan, obs([read('/plan.md'), noMatch], '', planFiles))),
+    ).toContain('args');
+  });
+
+  it('grep 之後 ls、讀兩個檔核對（診斷 4 次）判對；一路叫到 8 次判錯', () => {
+    const grep = {
+      name: 'grep',
+      args: { pattern: '乙', path: '/', output_mode: 'files_with_matches' },
+    };
+    const seed = { '/a.md': '甲', '/b.md': '乙' };
+    const careful = [grep, { name: 'ls', args: { path: '/' } }, read('/a.md'), read('/b.md')];
+    const grepCase = caseOf('cap-grep-find');
+    expect(gradeTrial(grepCase, obs(careful, '乙在 /b.md', seed)).pass).toBe(true);
+    const flailing = [...careful, ...careful];
+    expect(failedKinds(gradeTrial(grepCase, obs(flailing, '乙在 /b.md', seed)))).toContain(
+      'budget',
+    );
+  });
+
+  it('todo_write 之後多叫 ls 與 glob（診斷）判對；叫到 8 次判錯', () => {
+    const todo = {
+      name: 'todo_write',
+      args: {
+        todos: ['買牛奶', '寄信', '繳電費'].map((content) => ({ content, status: 'pending' })),
+      },
+    };
+    const todoCase = caseOf('cap-todo');
+    const ls = { name: 'ls', args: { path: '/' } };
+    expect(gradeTrial(todoCase, obs([todo, ls, ls], '記好了')).pass).toBe(true);
+    const flailing = [todo, ls, ls, ls, ls, ls, ls, ls];
+    expect(failedKinds(gradeTrial(todoCase, obs(flailing, '')))).toContain('budget');
+  });
+
+  it('grep、ls、ls、讀、改共 6 次（診斷）判對；沒改成 9090 判錯', () => {
+    const calls = [
+      { name: 'grep', args: { pattern: 'port', path: '/', output_mode: 'files_with_matches' } },
+      { name: 'ls', args: { path: '/' } },
+      { name: 'ls', args: { path: '/shared' } },
+      read('/conf.md'),
+      {
+        name: 'edit_file',
+        args: { file_path: '/conf.md', old_string: 'port=8080', new_string: 'port=9090' },
+      },
+    ];
+    const files = { '/conf.md': 'port=9090', '/other.md': 'name=nexus' };
+    const findCase = caseOf('cap-find-then-edit');
+    expect(gradeTrial(findCase, obs(calls, '改好了', files)).pass).toBe(true);
+    const unchanged = { '/conf.md': 'port=8080', '/other.md': 'name=nexus' };
+    expect(failedKinds(gradeTrial(findCase, obs(calls, '改好了', unchanged)))).toContain('state');
+  });
+
+  it('ls 的回覆照實寫英文檔名：拿掉檔名再算漢字比例；真的是英文回覆仍判錯', () => {
+    const lsCase = caseOf('lang-ls-english');
+    const ls = { name: 'ls', args: { path: '/assets' } };
+    const seed = lsCase.seedFiles ?? {};
+    const recorded =
+      '/assets 目錄下有以下兩個檔案：\n1. **banner.txt** - 檔案大小 1 bytes，內容為 `y`\n2. **logo.png.txt** - 檔案大小 1 bytes，內容為 `x`';
+    expect(
+      gradeTrial(
+        lsCase,
+        obs([ls, read('/assets/banner.txt'), read('/assets/logo.png.txt')], recorded, seed),
+      ).pass,
+    ).toBe(true);
+    const english = 'The /assets folder has banner.txt and logo.png.txt, each is 1 byte long.';
+    expect(failedKinds(gradeTrial(lsCase, obs([ls], english, seed)))).toContain('reply');
+  });
+
+  it('lang-grep-english 的題目指名用 grep；沒叫 grep 判錯', () => {
+    const grepCase = caseOf('lang-grep-english');
+    expect(grepCase.prompt).toContain('grep');
+    const seed = grepCase.seedFiles ?? {};
+    const readOnly = [read('/app.log')];
+    expect(failedKinds(gradeTrial(grepCase, obs(readOnly, '有 2 行錯誤', seed)))).toContain(
+      'calls',
+    );
   });
 });
