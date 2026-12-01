@@ -3,10 +3,12 @@
 //! 監督行程帶 `--composition` 時起它；harness 與出貨都還沒接，所以現在只有整合測試會起。不連宿主。
 //!
 //! ```text
-//! nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑>
+//! nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑> [--tree <路徑>]
 //! ```
 //!
 //! `--socket` 是前台連的（這裡 listen），`--pair-socket` 是橋（這裡 listen、葉子連進來），`--leaf-socket` 是葉子自己 listen 的資料 socket。
+//! `--tree` 選填：給了就在這個行程裡跑內核，照那份期望樹對葉子發 `begin`、`apply`、`dispose`（[`kernel_host`]）；
+//! 沒給就沒有內核，行為跟沒有這個旗標之前逐位元組相同。
 //!
 //! 控制通道是 stdin／stdout，走對話行程那一組訊息（[`nexus_sandbox_spawner::supervisor_protocol`]）。單執行緒、一個 poll 迴圈。
 //!
@@ -32,10 +34,13 @@ macro_rules! say {
 }
 
 pub mod forward;
+pub mod kernel_host;
 pub mod leaf_exec;
 
 use crate::pair::{Failure, Pair, PairEvent, SendError};
 use forward::Forward;
+use kernel_host::KernelHost;
+use leaf_exec::LEAF_METHODS;
 use nexus_sandbox_spawner::supervisor::process::Chan;
 use nexus_sandbox_spawner::supervisor_protocol::{
     decode_conversation_command, encode_conversation_report, ConversationCommand,
@@ -57,7 +62,8 @@ pub const EXIT_PROTOCOL: i32 = 3;
 /// `attach` 明確失敗（葉子回錯、或送不出去；葉子已經不在橋上的不算）的結束碼。
 pub const EXIT_ATTACH: i32 = 4;
 
-const USAGE: &str = "nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑>";
+const USAGE: &str =
+    "nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑> [--tree <路徑>]";
 
 /// SIGTERM 的 handler 往這個 fd 寫一個 byte 叫醒迴圈。
 static TERM_FD: AtomicI32 = AtomicI32::new(-1);
@@ -127,16 +133,18 @@ struct Args {
     socket: PathBuf,
     pair_socket: PathBuf,
     leaf_socket: PathBuf,
+    tree: Option<PathBuf>,
 }
 
 fn parse(args: Vec<OsString>) -> Result<Args, String> {
     let mut args = args.into_iter();
-    let (mut socket, mut pair_socket, mut leaf_socket) = (None, None, None);
+    let (mut socket, mut pair_socket, mut leaf_socket, mut tree) = (None, None, None, None);
     while let Some(arg) = args.next() {
         let slot = match arg.to_str() {
             Some("--socket") => &mut socket,
             Some("--pair-socket") => &mut pair_socket,
             Some("--leaf-socket") => &mut leaf_socket,
+            Some("--tree") => &mut tree,
             _ => return Err(format!("不認得的參數 {}", arg.to_string_lossy())),
         };
         let path = args
@@ -148,6 +156,7 @@ fn parse(args: Vec<OsString>) -> Result<Args, String> {
         socket: socket.ok_or("少了 --socket")?,
         pair_socket: pair_socket.ok_or("少了 --pair-socket")?,
         leaf_socket: leaf_socket.ok_or("少了 --leaf-socket")?,
+        tree,
     })
 }
 
@@ -168,6 +177,8 @@ struct Composition {
     control: Chan,
     pair: Pair,
     forward: Forward,
+    /// `--tree` 給了才有。
+    kernel: Option<KernelHost>,
     term: OwnedFd,
     /// 收到監督行程的 `hello` 了。
     hello: bool,
@@ -216,8 +227,21 @@ pub fn run(args: Vec<OsString>) -> i32 {
             nexus_sandbox_spawner::protocol::MAX_FRAME,
         )
     };
+    let kernel = match args
+        .tree
+        .as_deref()
+        .map(|path| KernelHost::open(path, Instant::now()))
+    {
+        None => None,
+        Some(Ok(kernel)) => Some(kernel),
+        Some(Err(err)) => {
+            say!("--tree 不合：{err}\n用法：{USAGE}");
+            return 2;
+        }
+    };
     let opened = watch_sigterm().and_then(|term| {
-        let pair = Pair::new(bind(&args.pair_socket)?, &[])?;
+        let methods: &[&str] = if kernel.is_some() { &LEAF_METHODS } else { &[] };
+        let pair = Pair::new(bind(&args.pair_socket)?, methods)?;
         // 橋的 socket 是這個行程剛建的檔：前台的那一個起不來就一起刪掉。
         let forward = bind(&args.socket)
             .and_then(|front| Forward::new(front, args.leaf_socket.clone()))
@@ -241,6 +265,7 @@ pub fn run(args: Vec<OsString>) -> i32 {
         control,
         pair,
         forward,
+        kernel,
         term,
         hello: false,
         ready: false,
@@ -265,6 +290,7 @@ impl Composition {
     fn serve(&mut self) -> i32 {
         loop {
             if self.control.read_closed() {
+                self.wind_down();
                 return 0;
             }
             let now = Instant::now();
@@ -273,6 +299,7 @@ impl Composition {
                 .deadline(now)
                 .into_iter()
                 .chain(self.forward.deadline())
+                .chain(self.kernel.as_ref().and_then(KernelHost::deadline))
                 .chain(self.heartbeat)
                 .min();
             let (read, write) = self.control.poll_fds();
@@ -296,6 +323,7 @@ impl Composition {
             unsafe { libc::poll(fds.as_mut_ptr(), n, ms) };
             if fds[2].revents != 0 {
                 say!("收到 SIGTERM");
+                self.wind_down();
                 return 0;
             }
 
@@ -318,6 +346,40 @@ impl Composition {
             if self.heartbeat.is_some_and(|at| at <= now) {
                 self.report(&ConversationReport::Heartbeat);
                 self.heartbeat = Some(now + HEARTBEAT);
+            }
+        }
+    }
+
+    /// 結束之前把內核的樹卸掉（有內核、葉子還在才有事做）：`dispose` 指令送上橋，等葉子回報，最多 [`kernel_host::WIND_DOWN`]。
+    fn wind_down(&mut self) {
+        let Some(kernel) = self.kernel.as_mut() else {
+            return;
+        };
+        if !kernel.start_shutdown() {
+            return;
+        }
+        let until = Instant::now() + kernel_host::WIND_DOWN;
+        loop {
+            let now = Instant::now();
+            kernel.run(&mut self.pair, now);
+            if kernel.quiet() || now >= until {
+                return;
+            }
+            let mut fds = Vec::new();
+            self.pair.poll_fds(&mut fds);
+            let wake = [self.pair.deadline(now), kernel.deadline(), Some(until)]
+                .into_iter()
+                .flatten()
+                .min();
+            let ms = wake.map_or(50, |at| {
+                libc::c_int::try_from(at.saturating_duration_since(now).as_millis().clamp(1, 50))
+                    .unwrap_or(50)
+            });
+            let n = libc::nfds_t::try_from(fds.len()).unwrap_or(libc::nfds_t::MAX);
+            // SAFETY：fds 是一段 pollfd。
+            unsafe { libc::poll(fds.as_mut_ptr(), n, ms) };
+            for event in self.pair.step(Instant::now()) {
+                kernel.on_event(&mut self.pair, &event);
             }
         }
     }
@@ -380,12 +442,17 @@ impl Composition {
         if self.heartbeat.is_none() {
             self.heartbeat = Some(Instant::now() + HEARTBEAT);
         }
-        if self.registered {
+        if self.registered && self.kernel_settled() {
             self.attach()
         } else {
             self.held = true;
             Ok(())
         }
+    }
+
+    /// 沒有內核（沒給 `--tree`）一律算好了。
+    fn kernel_settled(&self) -> bool {
+        self.kernel.as_ref().is_none_or(KernelHost::settled)
     }
 
     fn attach(&mut self) -> Result<(), i32> {
@@ -405,7 +472,14 @@ impl Composition {
     }
 
     fn step_pair(&mut self, now: Instant) -> Result<(), i32> {
-        for event in self.pair.step(now) {
+        let events = self.pair.step(now);
+        if let Some(kernel) = self.kernel.as_mut() {
+            for event in &events {
+                kernel.on_event(&mut self.pair, event);
+            }
+            kernel.run(&mut self.pair, now);
+        }
+        for event in events {
             match event {
                 PairEvent::Connected { pid } => say!("葉子 {pid} 連上橋"),
                 PairEvent::Registered { tools, hooks } => {
@@ -415,9 +489,6 @@ impl Composition {
                     }
                     self.ready = true;
                     self.report(&ConversationReport::Ready);
-                    if std::mem::take(&mut self.held) {
-                        self.attach()?;
-                    }
                 }
                 PairEvent::Finished { id, outcome } if self.attaching == Some(id) => {
                     self.attaching = None;
@@ -450,6 +521,10 @@ impl Composition {
                 | PairEvent::Finished { .. }
                 | PairEvent::Resumed => {}
             }
+        }
+        if self.held && self.registered && self.kernel_settled() {
+            self.held = false;
+            self.attach()?;
         }
         Ok(())
     }
