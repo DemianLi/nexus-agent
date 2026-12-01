@@ -32,13 +32,13 @@ const HEARTBEAT_MS = 1_000;
 const PAIR_EXIT_CLOSE_MS = 5_000;
 
 /**
- * 拆出 `--socket <path>`、有給的 `--pair-socket <path>` 與可重複的 `--kernel-row <id>`（核心掛在葉子上的列，#3444，要跟 `--pair-socket` 一起給），
+ * 拆出 `--socket <path>`、有給的 `--pair-socket <path>` 與旗標 `--kernel`（組合模式：清單上 `v2` 的列歸內核，#3027，要跟 `--pair-socket` 一起給），
  * 其餘原樣交給 serve。
  */
 export function parseConversationArgs(argv: readonly string[]): {
   readonly socketPath: string;
   readonly pairSocketPath?: string;
-  readonly kernelRows?: readonly string[];
+  readonly kernel?: true;
   readonly serveArgv: readonly string[];
 } {
   const index = argv.indexOf('--socket');
@@ -47,21 +47,11 @@ export function parseConversationArgs(argv: readonly string[]): {
     throw new Error('對話行程要 --socket <path>');
   }
   const afterSocket = [...argv.slice(0, index), ...argv.slice(index + 2)];
-  const kernelRows: string[] = [];
-  const rest: string[] = [];
-  for (let at = 0; at < afterSocket.length; at += 1) {
-    if (afterSocket[at] !== '--kernel-row') {
-      rest.push(afterSocket[at]!);
-      continue;
-    }
-    const id = afterSocket[at + 1];
-    if (id === undefined || id.startsWith('--')) throw new Error('--kernel-row 要給列 id');
-    kernelRows.push(id);
-    at += 1;
-  }
+  const kernel = afterSocket.includes('--kernel');
+  const rest = afterSocket.filter((arg) => arg !== '--kernel');
   const pairIndex = rest.indexOf('--pair-socket');
   if (pairIndex === -1) {
-    if (kernelRows.length > 0) throw new Error('--kernel-row 要跟 --pair-socket 一起給');
+    if (kernel) throw new Error('--kernel 要跟 --pair-socket 一起給');
     return { socketPath, serveArgv: rest };
   }
   const pairSocketPath = rest[pairIndex + 1];
@@ -71,7 +61,7 @@ export function parseConversationArgs(argv: readonly string[]): {
   return {
     socketPath,
     pairSocketPath,
-    ...(kernelRows.length > 0 && { kernelRows }),
+    ...(kernel && { kernel: true as const }),
     serveArgv: [...rest.slice(0, pairIndex), ...rest.slice(pairIndex + 2)],
   };
 }
@@ -90,7 +80,7 @@ async function main(): Promise<void> {
     const {
       socketPath,
       pairSocketPath,
-      kernelRows,
+      kernel,
       serveArgv: rest,
     } = parseConversationArgs(process.argv.slice(2));
     const { hostSocket, rest: serveArgv } = parseHostSocketArg(rest);
@@ -107,7 +97,7 @@ async function main(): Promise<void> {
         boundThread: () => bound.control?.boundThread,
         onTurn: (threadId, phase) => bound.control?.turn(threadId, phase),
         ...(hostBridge !== undefined && { hostBridge: hostBridge.bridge }),
-        ...(kernelRows !== undefined && { kernelRows }),
+        ...(kernel !== undefined && { kernel }),
       },
     });
     if (running?.conversationHandler === undefined) {
@@ -144,7 +134,8 @@ async function main(): Promise<void> {
       socketPath: pairSocketPath,
       control,
       ...(kernelTree !== undefined && {
-        kernel: (report) => createKernelLeaf(kernelTree, report, (line) => console.error(line)),
+        kernel: (report, commit) =>
+          createKernelLeaf(kernelTree, report, commit, (line) => console.error(line)),
       }),
       log: (line) => console.error(line),
       exit: async (code) => {

@@ -543,7 +543,7 @@ jobs:
       - name: 真的 spawner 跑整合測試
         shell: bash
         run: |
-          pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/sandbox-spawner.integration src/git-sandbox.integration src/mcp-sandbox.integration src/kernel-file-lock.integration src/kernel-leaf.integration src/kernel-conformance.integration src/per-thread.integration | tee "$RUNNER_TEMP/spawner-integration.txt"
+          pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/sandbox-spawner.integration src/git-sandbox.integration src/mcp-sandbox.integration src/kernel-file-lock.integration src/kernel-leaf.integration src/kernel-tree-commit.integration src/kernel-conformance.integration src/per-thread.integration | tee "$RUNNER_TEMP/spawner-integration.txt"
           grep -Eq 'Tests +([0-9]+ failed \| )?[1-9][0-9]* passed' "$RUNNER_TEMP/spawner-integration.txt"
         env:
           NO_COLOR: '1'
@@ -596,7 +596,7 @@ jobs:
       - name: 真的 spawner 跑整合測試
         shell: bash
         run: |
-          pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/sandbox-spawner.integration src/git-sandbox.integration src/mcp-sandbox.integration src/kernel-file-lock.integration src/kernel-leaf.integration src/kernel-conformance.integration src/per-thread.integration | tee "$RUNNER_TEMP/spawner-integration.txt"
+          pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/sandbox-spawner.integration src/git-sandbox.integration src/mcp-sandbox.integration src/kernel-file-lock.integration src/kernel-leaf.integration src/kernel-tree-commit.integration src/kernel-conformance.integration src/per-thread.integration | tee "$RUNNER_TEMP/spawner-integration.txt"
           grep -Eq 'Tests +([0-9]+ failed \| )?[1-9][0-9]* passed' "$RUNNER_TEMP/spawner-integration.txt"
         env:
           NO_COLOR: '1'

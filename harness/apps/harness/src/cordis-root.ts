@@ -52,6 +52,7 @@
  * @module
  */
 
+import { HostShutdown } from './shutdown-owner.js';
 import type { Context } from '@nexus/cordis';
 import type { EntryOptions } from '@nexus/cordis-plugin-loader';
 import { deriveApprovalChannel } from '@nexus/core';
@@ -172,6 +173,11 @@ export interface CordisRoot {
    */
   readonly tree: PluginTree;
   /**
+   * 宿主自己的收尾清單（[#3027](https://github.com/DemianLi/nexus-agent/issues/3027)）：組合模式不經 Cordis，背景清掃這類東西登記在這裡，
+   * {@link CordisRoot.dispose} 先收它再卸樹。single 模式不用它（清掃仍登記在 Cordis 根的 effect 上）。
+   */
+  readonly shutdown: HostShutdown;
+  /**
    * 建根、掛相容層與入口那一列、等樹結算、跑啟動結算。起不來就先卸載再拋。
    *
    * @returns 相容層的服務，經入口那一列的 inject 拿到的那一份。
@@ -222,11 +228,17 @@ export function createCordisRoot(options: CordisRootOptions = {}): CordisRoot {
     ...(options.contained === true && { contained: true }),
   });
   let booted = false;
+  const shutdown = new HostShutdown();
   const dispose = async (): Promise<void> => {
-    await tree.dispose();
+    try {
+      await shutdown.dispose();
+    } finally {
+      await tree.dispose();
+    }
   };
   return {
     tree,
+    shutdown,
     async boot(surface, config) {
       if (booted) throw new Error('Cordis 根已經建過了');
       booted = true;

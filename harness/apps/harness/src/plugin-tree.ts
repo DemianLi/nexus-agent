@@ -86,7 +86,7 @@ import { feedbackToken } from '@nexus/feedback';
 import { goalsToken } from '@nexus/goal';
 import { permissionPresetsToken } from '@nexus/permission-presets';
 import { ContractError, FIBER_STATE, missingServices } from '@nexus/sdk';
-import type { ServiceToken } from '@nexus/sdk';
+import type { Contract, Manifest, ServiceToken } from '@nexus/sdk';
 import {
   createSessionDurabilityProvider,
   createSessionLookupProvider,
@@ -105,6 +105,8 @@ import semver from 'semver';
 
 import { langChainToolOf } from '@nexus/tool-adapter';
 import { declarationSignature, normalizedConfig } from './plugin-row-state.js';
+import { kernelRowOf } from './kernel-tree.js';
+import type { KernelRow } from './kernel-tree.js';
 import { BUILTIN_ROW_IDS } from './builtin-rows.js';
 import type { BuiltinRowId } from './builtin-rows.js';
 import type { HostService, RowContributions } from './plugin-contributions.js';
@@ -256,6 +258,21 @@ export interface TreeRowInput {
    * 服務，是這一列掉了（#1477 PM 更正 3），不是「沒有服務所以不掛」。
    */
   readonly provides: readonly string[];
+  /**
+   * 這一列插件的契約（遷移期的暫時欄位，設計 9.3）。省略當 `v1-cordis`。**組合模式下**（{@link PluginTree.hostKernel}）`v2` 的列不進 Loader，
+   * 改經 {@link KernelSink} 送進內核；**一般模式**（single）沒有內核，`v2` 的列判成 `dropped`。
+   */
+  readonly contract?: Contract;
+  /** `v2` 的列要給內核的 manifest（依賴從它的 `consumes` 來）。`contract` 是 `v2` 時要有。 */
+  readonly manifest?: Manifest;
+}
+
+/**
+ * 組合行程那一側的出口：把這一份清單上 `v2` 的列整份交進內核的 `commit`，提交完成（切換成功）才回；被拒或沒能穩定就拋，
+ * 訊息是內核的原因。提交是整棵原子的：一列沒起來，同一次裡的每一列都退回。
+ */
+export interface KernelSink {
+  commit(rows: readonly KernelRow[]): Promise<void>;
 }
 
 /** 交給樹的一份輸入。 */
@@ -375,6 +392,7 @@ export interface PluginTreeOptions {
 /** 一棵 Cordis 樹加上它的工具登記處與 Include。 */
 export class PluginTree {
   readonly #channel: ApprovalChannel | undefined;
+  #builtRoot?: Context;
   #context?: Promise<Context>;
   #threadServiceGrants: ThreadServiceGrants = DEFAULT_THREAD_SERVICE_GRANTS;
   /** 樹上的列 id → 模組 specifier，每次 {@link sync} 依清單換一份：`tools.threadSource` 據它查授權表。 */
@@ -396,9 +414,12 @@ export class PluginTree {
   #fsLookup: ReturnType<typeof createFsLookupProvider>;
   /** 落盤的那一個 store（#1606）：入口建好之後交進來（{@link bindDurableStore}），落盤確認在被呼叫當下才讀它。 */
   #durableStore: Pick<SessionStore, 'open'> | undefined;
-  readonly #kernelRows = new Set<string>();
-  readonly #kernelApplied = new Set<string>();
+  #kernelMode = false;
+  #kernelSink: KernelSink | undefined;
+  readonly #kernelApplied = new Map<string, Set<number>>();
   readonly #kernelFailed = new Map<string, string>();
+  readonly #kernelRejected = new Map<string, string>();
+  #kernelCommitted = false;
   /** `session-durability` 那一列的類別：做法閉包住這棵樹的註冊表登記與 {@link #durableStore}。 */
   readonly #durability = createSessionDurabilityProvider((log) => this.#checkpoint(log));
   readonly #contained: boolean;
@@ -469,13 +490,19 @@ export class PluginTree {
   }
 
   /**
-   * 指名由核心掛在葉子上的列（#3444；對話行程帶 `--kernel-row`）：這些列不交給 Loader，起來與否由葉子薄層回報
-   * （{@link markKernelRow}），工具經 {@link adoptKernelTool} 登記。要在第一次 {@link sync} 之前呼叫。
-   *
-   * @param ids - 列 id。
+   * 開組合模式（#3027；對話行程帶 `--kernel`）：清單上 `contract: 'v2'` 的列不交給 Loader，改經 {@link bindKernelSink} 交的那個出口
+   * 送進內核的 `commit`；起來與否由葉子薄層回報（{@link markKernelRow}）。要在第一次 {@link sync} 之前呼叫。
    */
-  hostKernelRows(ids: readonly string[]): void {
-    for (const id of ids) this.#kernelRows.add(id);
+  hostKernel(): void {
+    this.#kernelMode = true;
+  }
+
+  /**
+   * 交進把 `v2` 列送到內核的出口（組合行程那條橋的 `tree`）。橋在樹之後才建好，所以晚於 {@link hostKernel}；第一次要用它
+   * 的 {@link sync} 在橋 `attach` 之後。
+   */
+  bindKernelSink(sink: KernelSink): void {
+    this.#kernelSink = sink;
   }
 
   /**
@@ -488,7 +515,7 @@ export class PluginTree {
     tool: Parameters<ToolsProviderHandle['adopt']>[1],
     options?: Parameters<ToolsProviderHandle['adopt']>[2],
   ): () => void {
-    if (!this.#kernelRows.has(rowId)) throw new Error(`${rowId} 不是核心掛的列`);
+    if (!this.#kernelMode) throw new Error(`${rowId} 不是核心掛的列：這棵樹沒開組合模式`);
     return this.#provider.adopt(treeId(rowId), tool, options);
   }
 
@@ -500,17 +527,21 @@ export class PluginTree {
       .map((entry) => entry.tool.name);
   }
 
-  /** 核心掛上的那一列現在算不算起來了：葉子薄層在 `applied` 與 `disposed` 之間翻它。 */
-  markKernelRow(rowId: string, applied: boolean): void {
+  /**
+   * 核心掛上的那一列（`row` 是內核給的 key）起來了或收掉了。同一個插件在換設定的期間有兩個 key，所以算「還有沒有 key 起著」，
+   * 不是最後一次的翻轉。
+   */
+  markKernelRow(rowId: string, row: number, applied: boolean): void {
+    const keys = this.#kernelApplied.get(rowId) ?? new Set<number>();
     if (applied) {
-      this.#kernelApplied.add(rowId);
+      keys.add(row);
       this.#kernelFailed.delete(rowId);
-    } else this.#kernelApplied.delete(rowId);
+    } else keys.delete(row);
+    this.#kernelApplied.set(rowId, keys);
   }
 
-  /** 葉子報這一列 `apply` 失敗：下一次推樹它掉在 `apply`，訊息是葉子回報的那個錯。 */
+  /** 葉子報這一列 `apply` 失敗：訊息留著，這一列沒有任何 key 起著時，下一次推樹它掉在 `apply`。 */
   failKernelRow(rowId: string, message: string): void {
-    this.#kernelApplied.delete(rowId);
     this.#kernelFailed.set(rowId, message);
   }
 
@@ -579,7 +610,22 @@ export class PluginTree {
       await this.#create(root, { id, name: `cordis:${id}` });
     }
     await root.loader.await();
+    this.#builtRoot = root;
     return root;
+  }
+
+  /**
+   * 宿主服務（`agentLoop`、`fs`、`approvalChannel`、`sessionLookup`）在這棵樹上的實例，給組合模式下葉子的 handle 工廠用
+   * （[#3027](https://github.com/DemianLi/nexus-agent/issues/3027)）：這些服務的提供者是樹的骨架列，不是 `v2` 的插件。
+   *
+   * @throws {Error} 樹還沒建好，或樹上沒有這個服務。
+   */
+  hostService(name: string): unknown {
+    const root = this.#builtRoot;
+    if (root === undefined) throw new Error(`宿主服務 ${name} 要等樹建好才取得`);
+    const service: unknown = root.get(name);
+    if (service === undefined) throw new Error(`樹上沒有宿主服務 ${name}`);
+    return service;
   }
 
   #noteSelfDisable(
@@ -639,7 +685,7 @@ export class PluginTree {
   async sync(input: TreeInput): Promise<TreeSnapshot> {
     const root = await this.context();
     assertNoJsExpr(input.patches, 'patch');
-    const loaded = input.rows.filter((row) => !this.#kernelRows.has(row.id));
+    const loaded = input.rows.filter((row) => !this.#isKernelRow(row));
     const only = [...new Set(loaded.map((row) => row.module))];
     this.#modules = new Map(input.rows.map((row) => [treeId(row.id), row.module]));
     this.#forgetSettled(input);
@@ -694,7 +740,43 @@ export class PluginTree {
       const message = await this.#failureOf(root, INCLUDE_ROW_ID);
       throw new PluginTreeError(`Include 那一列沒有起來，清單推不上樹：${message}`);
     }
+    await this.#commitKernel(input.rows.filter((row) => this.#isKernelRow(row)));
     return this.#snapshot(root, input.rows);
+  }
+
+  #isKernelRow(row: TreeRowInput): boolean {
+    return this.#kernelMode && row.contract === 'v2';
+  }
+
+  async #commitKernel(rows: readonly TreeRowInput[]): Promise<void> {
+    this.#kernelRejected.clear();
+    const live: { row: TreeRowInput; manifest: Manifest }[] = [];
+    for (const row of rows) {
+      if (row.disabled) continue;
+      if (row.manifest === undefined) {
+        this.#kernelRejected.set(row.id, `${row.id} 是 v2 的列卻沒有帶 manifest`);
+      } else if (row.manifest.id !== row.id) {
+        this.#kernelRejected.set(
+          row.id,
+          `v2 的列 id 要等於插件 id（${row.manifest.id}），這一列的 id 是 ${row.id}`,
+        );
+      } else live.push({ row, manifest: row.manifest });
+    }
+    if (live.length === 0 && !this.#kernelCommitted) return;
+    const sink = this.#kernelSink;
+    const reject = (message: string): void => {
+      for (const { row } of live) this.#kernelRejected.set(row.id, message);
+    };
+    if (sink === undefined) {
+      reject('組合行程的出口還沒接上，v2 的列推不進內核');
+      return;
+    }
+    try {
+      await sink.commit(live.map(({ row, manifest }) => kernelRowOf(manifest, row.config)));
+      this.#kernelCommitted = true;
+    } catch (error) {
+      reject(error instanceof Error ? error.message : String(error));
+    }
   }
 
   /**
@@ -1037,9 +1119,11 @@ export class PluginTree {
     entries: readonly ToolEntry[],
   ): Promise<RowVerdict> {
     const id = treeId(row.id);
-    if (this.#kernelRows.has(row.id)) {
+    if (this.#isKernelRow(row)) {
       if (row.disabled) return { kind: 'off' };
-      if (!this.#kernelApplied.has(row.id)) {
+      const rejected = this.#kernelRejected.get(row.id);
+      if (rejected !== undefined) return { kind: 'dropped', stage: 'apply', message: rejected };
+      if ((this.#kernelApplied.get(row.id)?.size ?? 0) === 0) {
         const failure = this.#kernelFailed.get(row.id);
         if (failure === undefined) return { kind: 'off' };
         return { kind: 'dropped', stage: 'apply', message: failure };
@@ -1120,6 +1204,7 @@ export class PluginTree {
     this.#disposed = true;
     const pending = this.#context;
     this.#context = undefined;
+    this.#builtRoot = undefined;
     const root = await pending?.catch(() => undefined);
     await root?.fiber.dispose();
   }

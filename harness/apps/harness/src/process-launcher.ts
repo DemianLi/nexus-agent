@@ -28,7 +28,7 @@ import { resolveHarnessHome } from './harness-home.js';
 import { hostPluginRows, writeHostPluginsFile } from './host-plugins-file.js';
 import { findNativeBinary } from './native-binary.js';
 import { loadLaunchEnv, processLaunchEnv, type LaunchEnvironment } from './launch-env.js';
-import { KERNEL_ROW_IDS, KERNEL_TREE_FILE, writeKernelTreeFile } from './kernel-tree.js';
+import { KERNEL_TREE_FILE, writeKernelTreeFile } from './kernel-tree.js';
 import { composeDefaultEntries } from './plugin-config.js';
 import { threadCapacityConfigSchema } from './settings/thread-capacity.js';
 import type { ConfigEntry } from './plugin-config.js';
@@ -282,10 +282,10 @@ export interface SupervisorLaunchInput {
   /** 組合行程執行檔的路徑；給了就帶 `--composition`，省略時命令列與沒有這個欄位時逐字相同。 */
   readonly composition?: string;
   /**
-   * 組合行程的期望樹檔（{@link KERNEL_TREE_FILE}）與核心掛在葉子上的列 id（#3444）。`--composition-arg --tree` 要 {@link SupervisorLaunchInput.composition} 也有給才帶；
-   * `--kernel-row` 只看這一欄，所以只在 `composition` 有給時給它，否則對話行程沒有 `--pair-socket`、起不來。
+   * 組合行程的期望樹檔（{@link KERNEL_TREE_FILE}，宿主提供的服務）。`--composition-arg --tree` 要 {@link SupervisorLaunchInput.composition} 也有給才帶；
+   * `--kernel` 只看這一欄，所以只在 `composition` 有給時給它，否則對話行程沒有 `--pair-socket`、起不來。
    */
-  readonly kernelTree?: { readonly file: string; readonly rows: readonly string[] };
+  readonly kernelTree?: { readonly file: string };
 }
 
 /** 值可以分開寫成下一個參數的 inspector 旗標。 */
@@ -350,7 +350,7 @@ export function supervisorLaunch(input: SupervisorLaunchInput): SupervisorLaunch
         ...childExecArgv(input.execArgv),
         input.conversationEntry,
         ...conversation,
-        ...(input.kernelTree === undefined ? [] : each('--kernel-row', input.kernelTree.rows)),
+        ...(input.kernelTree === undefined ? [] : ['--kernel']),
       ]),
     ],
   };
@@ -502,7 +502,7 @@ export function launchProcessModel(context: LaunchContext): false {
     join(home, HOST_PLUGINS_FILE),
     hostPluginRows(context.env, context.cwd ?? process.cwd(), proxyLaunchEnv(context, home)),
   );
-  const kernelTree = { file: join(home, KERNEL_TREE_FILE), rows: KERNEL_ROW_IDS };
+  const kernelTree = { file: join(home, KERNEL_TREE_FILE) };
   if (composition !== undefined) writeKernelTreeFile(kernelTree.file);
   const launch = supervisorLaunch({
     supervisor,

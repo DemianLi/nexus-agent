@@ -3,8 +3,8 @@ use std::time::{Duration, Instant};
 use nexus_host::json::{self, Value};
 use nexus_host::kernel::config::Fields;
 use nexus_host::kernel::{
-    Applied, CommitError, ConfigError, Cx, FiberId, Health, Inject, Kernel, KernelEvent, Limits,
-    Plugin, PluginError, Row, Service, Spec, State, Tree,
+    Applied, Booting, CommitError, ConfigError, Cx, FiberId, Health, Inject, Kernel, KernelEvent,
+    Limits, Plugin, PluginError, Row, Service, Spec, State, Tree,
 };
 
 struct Counter(i64);
@@ -115,14 +115,14 @@ impl Clock {
     }
 }
 
-fn kernel() -> (Kernel, Clock) {
+fn kernel() -> (Booting, Clock) {
     let now = Instant::now();
-    let mut k = Kernel::new(Limits::default(), now);
+    let mut k = Booting::new(Limits::default(), now);
     k.set_log(|_| {});
     (k, Clock { now })
 }
 
-fn boot(k: &mut Kernel, clock: &mut Clock, rows: &[Row]) {
+fn boot(k: &mut Booting, clock: &mut Clock, rows: &[Row]) {
     k.load(k.root(), rows).unwrap();
     clock.settle(k);
     k.drain_events();

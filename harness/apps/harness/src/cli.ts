@@ -49,6 +49,7 @@ import { sessionLogBudgetFromSetting } from './session-log-budget.js';
 import { spillPolicyPlugin } from './settings/spill-policy.js';
 import { resolveToolResultStashRoot, toolResultStashPlugin } from './settings/tool-result-stash.js';
 import { HARNESS_VERSION } from './harness-version.js';
+import { cordisShutdownOwner } from './shutdown-owner.js';
 import { launchToolResultStashSweep } from './tool-result-stash-sweep.js';
 import { ensureFallbackTitle } from './session-title.js';
 import type { ThreadTitleLimits } from './session-title.js';
@@ -1119,7 +1120,7 @@ async function runLaunched(
   // 外溢層的預算（#719）：省略就是不掛。
   const spillPolicy = startupSetting(plugins, spillPolicyPlugin);
   launchToolResultStashSweep(
-    await root.tree.context(),
+    cordisShutdownOwner(await root.tree.context()),
     stashRoot,
     stashConfig.cleanupPeriodDays,
     stashWarn,

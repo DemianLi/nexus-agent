@@ -1689,40 +1689,6 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       }
     }, 180_000);
 
-    it('echo 經新契約掛在葉子上：內核發 apply，薄層登記工具，腳本模型叫 echo 拿到結果（#3444）', async () => {
-      const running = await start(
-        [
-          { content: '', toolCalls: [{ name: 'echo', args: { message: '新路' } }] },
-          { content: '收工' },
-        ],
-        '',
-        undefined,
-        [],
-        { composition: true },
-      );
-      try {
-        const supervisor = running.child.pid!;
-        const client = await clientOf(await running.loginUrl(1));
-
-        const state = await turn(client, 'thread-kernel-echo', '叫 echo');
-
-        expect(JSON.stringify(state.entries.filter((entry) => entry.kind === 'tool'))).toContain(
-          '回聲：新路',
-        );
-        const compositions = childrenRunning(supervisor, 'nexus-composition');
-        expect(compositions.length).toBeGreaterThan(0);
-        for (const pid of compositions) expect(argvOf(pid)).toContain('--tree');
-        const leaves = childrenRunning(supervisor, 'conversation-process');
-        expect(leaves.length).toBeGreaterThan(0);
-        for (const pid of leaves) expect(argvOf(pid)).toContain('--kernel-row');
-      } catch (error) {
-        throw new Error(
-          `${error instanceof Error ? error.message : String(error)}\n--- serve 輸出 ---\n${running.log()}`,
-          { cause: error },
-        );
-      }
-    }, 180_000);
-
     it('開關關（預設）：沒有組合行程，葉子不帶 --pair-socket，一輪對話照常', async () => {
       const running = await start([{ content: '開關關的回覆。' }]);
       const supervisor = running.child.pid!;
@@ -1735,7 +1701,7 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       expect(leaves.length).toBeGreaterThan(0);
       for (const pid of leaves) {
         expect(argvOf(pid)).not.toContain('--pair-socket');
-        expect(argvOf(pid)).not.toContain('--kernel-row');
+        expect(argvOf(pid)).not.toContain('--kernel');
       }
     }, 180_000);
   },

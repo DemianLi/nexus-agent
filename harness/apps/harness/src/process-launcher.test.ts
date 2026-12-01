@@ -802,8 +802,8 @@ describe('組合行程開關（#3419）', () => {
     expect(value).toBe(join(launchDir, 'nexus-composition'));
   });
 
-  it('supervisorLaunch：給了期望樹就帶 --composition-arg --tree 與每列的 --kernel-row；沒給 composition 時不帶 --tree（#3444）', () => {
-    const kernelTree = { file: '/h/composition-tree.json', rows: ['echo'] };
+  it('supervisorLaunch：給了期望樹就帶 --composition-arg --tree 與對話行程的 --kernel；沒給 composition 時不帶 --tree（#3444、#3027）', () => {
+    const kernelTree = { file: '/h/composition-tree.json' };
     const on = supervisorLaunch({
       ...input,
       composition: '/opt/nexus/native/nexus-composition',
@@ -816,33 +816,23 @@ describe('組合行程開關（#3419）', () => {
       '--composition-arg',
       kernelTree.file,
     ]);
-    const row = on.indexOf('--kernel-row');
-    expect(on.slice(row - 1, row + 3)).toEqual([
-      '--conversation-arg',
-      '--kernel-row',
-      '--conversation-arg',
-      'echo',
-    ]);
+    const row = on.indexOf('--kernel');
+    expect(on.slice(row - 1, row + 1)).toEqual(['--conversation-arg', '--kernel']);
     const off = supervisorLaunch({ ...input, kernelTree }).args;
     expect(off).not.toContain('--tree');
-    expect(supervisorLaunch(input).args).not.toContain('--kernel-row');
+    expect(supervisorLaunch(input).args).not.toContain('--kernel');
   });
 
-  it('launchProcessModel：開關開著寫出期望樹檔並帶 --tree 與 --kernel-row；關著兩者都沒有、也不寫檔（#3444）', async () => {
+  it('launchProcessModel：開關開著寫出期望樹檔並帶 --tree 與 --kernel；關著兩者都沒有、也不寫檔（#3444、#3027）', async () => {
     const on = (await launchWith('    composition: true\n', true)) as string[];
     const tree = on[on.indexOf('--tree') + 2]!;
     expect(tree).toBe(join(launchDir, 'home', KERNEL_TREE_FILE));
     expect(JSON.parse(await readFile(tree, 'utf8'))).toEqual(kernelTreeDocument());
-    const row = on.indexOf('--kernel-row');
-    expect(on.slice(row - 1, row + 3)).toEqual([
-      '--conversation-arg',
-      '--kernel-row',
-      '--conversation-arg',
-      'echo',
-    ]);
+    const row = on.indexOf('--kernel');
+    expect(on.slice(row - 1, row + 1)).toEqual(['--conversation-arg', '--kernel']);
     const off = (await launchWith('', true)) as string[];
     expect(off).not.toContain('--tree');
-    expect(off).not.toContain('--kernel-row');
+    expect(off).not.toContain('--kernel');
     await expect(readFile(join(launchDir, 'home', KERNEL_TREE_FILE), 'utf8')).rejects.toThrow();
   });
 

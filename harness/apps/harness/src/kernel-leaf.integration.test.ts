@@ -5,7 +5,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { BIN, Composition, pause, until } from './kernel-composition-testkit.js';
 import { createKernelLeaf } from './kernel-leaf-host.js';
 import type { AnyLeafPlugin, KernelLeaf, LeafReportBody } from './kernel-leaf.js';
-import { kernelTreeDocument } from './kernel-tree.js';
+import { kernelManifestOf, kernelTreeDocument } from './kernel-tree.js';
+import { manifest as echoManifest } from '@nexus/plugin-echo';
 import { PluginTree } from './plugin-tree.js';
 
 interface LeafOptions {
@@ -28,7 +29,7 @@ class Leaf {
 
   static async join(socketPath: string, options: LeafOptions = {}): Promise<Leaf> {
     const leaf = new Leaf(options.hold === true);
-    leaf.tree.hostKernelRows(['echo']);
+    leaf.tree.hostKernel();
     leaf.kernel = createKernelLeaf(
       leaf.tree,
       async (body) => {
@@ -38,6 +39,9 @@ class Leaf {
         }
         await leaf.client.call('report', { ...body });
         leaf.sent.push(body);
+      },
+      async (rows) => {
+        await leaf.client.call('tree', { rows: rows as never });
       },
       (line) => leaf.logs.push(line),
       options.plugins,
@@ -85,6 +89,13 @@ function observed(events: string[]): Record<string, AnyLeafPlugin> {
   };
 }
 
+function treeWithEcho(): ReturnType<typeof kernelTreeDocument> {
+  return {
+    ...kernelTreeDocument(),
+    rows: [{ manifest: kernelManifestOf(echoManifest), config: {} }],
+  };
+}
+
 describe.skipIf(BIN === undefined)(
   '核心掛列：真的組合行程加真的葉子薄層（#3444）',
   { timeout: 60_000 },
@@ -110,7 +121,7 @@ describe.skipIf(BIN === undefined)(
     }
 
     it('echo 經新路掛上：內核發 begin、apply，薄層把 echo 的工具登進樹，報 applied', async () => {
-      const one = await start(kernelTreeDocument());
+      const one = await start(treeWithEcho());
       const events: string[] = [];
       const leaf = await join(one, { plugins: observed(events) });
 
@@ -135,7 +146,7 @@ describe.skipIf(BIN === undefined)(
     });
 
     it('unload：監督行程關 stdin，內核對葉子發 dispose，薄層 abort signal、撤回工具、報 disposed，組合行程結束', async () => {
-      const one = await start(kernelTreeDocument());
+      const one = await start(treeWithEcho());
       const events: string[] = [];
       const leaf = await join(one, { plugins: observed(events) });
       await until(
@@ -161,7 +172,7 @@ describe.skipIf(BIN === undefined)(
     });
 
     it('missing：內核這一側沒有 echo 依賴的 tools，那一列停在等待，葉子收不到 apply，不拋也不卡住', async () => {
-      const one = await start({ ...kernelTreeDocument(), host: [] });
+      const one = await start({ ...treeWithEcho(), host: [] });
       const events: string[] = [];
       const leaf = await join(one, { plugins: observed(events) });
 
@@ -179,7 +190,7 @@ describe.skipIf(BIN === undefined)(
     });
 
     it('過時回報：舊世代送來的 failed 被內核丟掉，新世代的那一列照樣起來', async () => {
-      const one = await start(kernelTreeDocument());
+      const one = await start(treeWithEcho());
       const first = await join(one, { hold: true });
       await until(
         '第一個葉子收到 apply',

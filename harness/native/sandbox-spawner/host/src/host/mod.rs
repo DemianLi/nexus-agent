@@ -41,7 +41,7 @@ use crate::host_protocol::{
     self, decode_client_message, encode_host_message, ClientMessage, HostMessage,
     HOST_PROTOCOL_VERSION,
 };
-use crate::kernel::{Kernel, KernelEvent, Limits};
+use crate::kernel::{Booting, Kernel, KernelEvent, Limits};
 use nexus_sandbox_spawner::supervisor::process::Chan;
 use nexus_sandbox_spawner::supervisor_protocol::{
     decode_host_command, encode_host_report, HostCommand, HostReport, Role, PROTOCOL_VERSION,
@@ -167,9 +167,11 @@ fn parse(args: Vec<OsString>) -> Result<Args, String> {
 
 /// 照 `--plugins` 建樹；沒帶或檔案不存在是空樹。
 fn build_kernel(path: Option<&std::path::Path>) -> Result<Kernel, String> {
-    let mut kernel = Kernel::new(Limits::default(), Instant::now());
+    let mut kernel = Booting::new(Limits::default(), Instant::now());
     kernel.set_log(|line| say!("{line}"));
-    let Some(path) = path else { return Ok(kernel) };
+    let Some(path) = path else {
+        return Ok(kernel.start());
+    };
     match plugins::load(path, plugins::specs())? {
         plugins::Loaded::Missing => say!("{} 不存在，不掛插件", path.display()),
         plugins::Loaded::Rows(rows) => {
@@ -177,7 +179,7 @@ fn build_kernel(path: Option<&std::path::Path>) -> Result<Kernel, String> {
             kernel.load(root, &rows).map_err(|err| err.to_string())?;
         }
     }
-    Ok(kernel)
+    Ok(kernel.start())
 }
 
 fn log_kernel_event(event: &KernelEvent) {

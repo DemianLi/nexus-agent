@@ -23,9 +23,13 @@ import {
 
 import type { BindOutcome } from './conversation-control.js';
 import type { KernelLeaf, LeafReportBody } from './kernel-leaf.js';
+import type { KernelRow } from './kernel-tree.js';
 
 /** 葉子向組合行程回報指令結果的 method（`host/src/composition/leaf_exec.rs` 的 `METHOD_REPORT`）。 */
 export const REPORT_METHOD = 'report';
+
+/** 把清單上 `v2` 的列整份交給組合行程的內核（`host/src/composition/leaf_exec.rs` 的 `tree`）。 */
+export const TREE_METHOD = 'tree';
 
 /** 橋斷了、葉子自己結束的結束碼。 */
 export const BRIDGE_LOST_EXIT_CODE = 70;
@@ -56,9 +60,12 @@ export interface PairLeafOptions {
   readonly log: (line: string) => void;
   /**
    * 有給就是核心掛列的葉子（#3444）：橋上多收 `begin`、`apply`、`dispose` 三個 method（{@link KernelLeaf.methods}），
-   * 回報經 `report` 送上橋。工廠拿到送 `report` 的函式。
+   * 回報經 `report` 送上橋。
    */
-  readonly kernel?: (report: (body: LeafReportBody) => Promise<void>) => KernelLeaf;
+  readonly kernel?: (
+    report: (body: LeafReportBody) => Promise<void>,
+    tree: (rows: readonly KernelRow[]) => Promise<void>,
+  ) => KernelLeaf;
   /** 預設 {@link PairClient.connect}；測試換成假的。 */
   readonly connect?: (options: PairConnectOptions) => Promise<PairLeafClient>;
   readonly startupDeadlineMs?: number;
@@ -109,11 +116,18 @@ export async function startPairLeaf(options: PairLeafOptions): Promise<void> {
   const connected = new Promise<PairLeafClient>((resolve) => {
     clientReady = resolve;
   });
-  const kernelLeaf = options.kernel?.(async (body) => {
-    const bridge = await connected;
-    if (bridge.call === undefined) throw new Error('這條橋不能回報');
-    await bridge.call(REPORT_METHOD, { ...body });
-  });
+  const kernelLeaf = options.kernel?.(
+    async (body) => {
+      const bridge = await connected;
+      if (bridge.call === undefined) throw new Error('這條橋不能回報');
+      await bridge.call(REPORT_METHOD, { ...body });
+    },
+    async (rows) => {
+      const bridge = await connected;
+      if (bridge.call === undefined) throw new Error('這條橋不能送 tree');
+      await bridge.call(TREE_METHOD, { rows: rows as unknown as Json });
+    },
+  );
   try {
     client = await connect({
       socketPath,

@@ -24,6 +24,8 @@ import type { Manifest } from '@nexus/sdk';
 import { BIN, Composition, pause, until } from './kernel-composition-testkit.js';
 import { KernelLeaf } from './kernel-leaf.js';
 import type { AnyLeafPlugin, HandleFactory, LeafReportBody } from './kernel-leaf.js';
+import semver from 'semver';
+
 import { kernelManifestOf } from './kernel-tree.js';
 
 export type KernelConformanceCheck =
@@ -136,7 +138,7 @@ async function mount(
   target: KernelConformanceTarget,
   manifest: Manifest,
   options: {
-    readonly host: readonly string[];
+    readonly host: readonly { readonly name: string; readonly version: string }[];
     readonly config?: Record<string, unknown>;
     readonly hold?: boolean;
   },
@@ -215,6 +217,10 @@ export async function checkKernelConformance(
   }
 
   const consumed = manifest.consumes.map((consume) => consume.token);
+  const hosted = manifest.consumes.map((consume) => ({
+    name: consume.token,
+    version: semver.minVersion(consume.range)?.version ?? '0.0.0',
+  }));
   const opened = { composition: [] as Composition[], leaves: [] as TestLeaf[] };
   const guard = (check: KernelConformanceCheck, run: () => Promise<void>) =>
     run().catch((error: unknown) => {
@@ -223,7 +229,7 @@ export async function checkKernelConformance(
 
   try {
     await guard('unload', async () => {
-      const m = await mount(target, manifest, { host: consumed }, opened);
+      const m = await mount(target, manifest, { host: hosted }, opened);
       const before = m.residue();
       await until(
         '葉子報 applied 或 failed',
@@ -275,7 +281,7 @@ export async function checkKernelConformance(
       const m = await mount(
         target,
         manifest,
-        { host: consumed, config: { ...(target.config ?? {}), __不認得的鍵__: 1 } },
+        { host: hosted, config: { ...(target.config ?? {}), __不認得的鍵__: 1 } },
         opened,
       );
       await until(
@@ -310,7 +316,7 @@ export async function checkKernelConformance(
 
     await guard('stale', async () => {
       const one = await Composition.start({
-        host: consumed,
+        host: hosted,
         rows: [{ manifest: kernelManifestOf(manifest), config: target.config ?? {} }],
       });
       opened.composition.push(one);
