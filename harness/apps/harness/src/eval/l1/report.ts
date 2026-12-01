@@ -12,7 +12,6 @@ import type { DeltaEstimate, PairedResult, TrialsByCase } from './pass-k.js';
 import type { ParsedL1Result } from './run.js';
 import type { L1Case, L1Kind } from './types.js';
 
-/** 打真端點的請求數上限：題數 × K × 每題輪數上限（輪數上限由迴圈上限換算，見 `compare.ts`）。 */
 export function maxRequests(caseCount: number, samples: number): number {
   return caseCount * samples * evalModelRounds(EVAL_RECURSION_LIMIT);
 }
@@ -89,6 +88,14 @@ export function summarizeResult(result: ParsedL1Result): L1Summary {
 const pct = (value: number | undefined): string =>
   value === undefined ? '—' : `${(value * 100).toFixed(1)}%`;
 
+export function requestLine(result: ParsedL1Result): string {
+  const { requests } = result;
+  if (requests === undefined) return '請求數：結果檔沒有出口請求帳（舊檔，或沒跑完沒寫 footer）';
+  const stopped =
+    requests.stoppedAt === undefined ? '' : `｜**在第 ${requests.stoppedAt} 筆被請求數上限停下**`;
+  return `請求數：出口實際送出 ${requests.sent} 個 POST／核可 ${requests.approved}（含 429 之後的重試）${stopped}`;
+}
+
 export function formatBaseline(result: ParsedL1Result): string {
   const summary = summarizeResult(result);
   const { settings } = result.header;
@@ -98,6 +105,7 @@ export function formatBaseline(result: ParsedL1Result): string {
     `pass^k：${summary.curve.map((value, at) => `k=${at + 1} ${pct(value)}`).join('  ')}`,
     `總 token／任務（輸入＋輸出，平均）${summary.meanTokens === undefined ? '—' : summary.meanTokens.toFixed(0)}｜模型呼叫／任務 ${summary.meanRounds?.toFixed(2) ?? '—'}｜延遲中位數 ${summary.medianSeconds ?? '—'} 秒`,
     `常駐：系統提示詞 ${summary.systemBytes} B、工具 schema ${summary.toolBytes} B（不計分）`,
+    requestLine(result),
     `資料損失 ${summary.excluded} 次（不進完成率）｜被上限切掉 ${summary.budgetCut} 次（算沒完成）｜組成表對帳沒過 ${summary.compositionProblems} 次`,
     '',
     '逐題（成功／有效取樣）：',

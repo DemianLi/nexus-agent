@@ -41,6 +41,7 @@ export interface CountingProxyOptions {
   readonly upstream: string;
   /** 最多轉出幾個 POST。 */
   readonly cap: number;
+  readonly onBlocked?: () => void;
 }
 
 /** 不轉給上游的標頭：連線層的，與 fetch 自己算的。 */
@@ -85,6 +86,7 @@ export async function startCountingProxy(options: CountingProxyOptions): Promise
     const path = request.url ?? '/';
     const body = method === 'GET' || method === 'HEAD' ? undefined : await readBody(request);
     if (method === 'POST' && forwarded >= options.cap) {
+      if (!blockedAny) options.onBlocked?.();
       blockedAny = true;
       seen.push({ method, path, status: 429, blocked: true });
       response.writeHead(429, { 'content-type': 'application/json' });

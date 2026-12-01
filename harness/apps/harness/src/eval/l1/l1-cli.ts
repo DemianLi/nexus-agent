@@ -16,7 +16,8 @@ import { L1_CASES } from './cases.js';
 import { formatComposition, measureShippedComposition } from './composition.js';
 import { deriveDelta } from './pass-k.js';
 import { formatBaseline, formatDelta, formatPaired, maxRequests, trialsByCase } from './report.js';
-import { l1DatasetVersion, parseL1ResultFile, runL1Trial, startL1ResultFile } from './run.js';
+import { runL1Live } from './live.js';
+import { l1DatasetVersion, parseL1ResultFile, startL1ResultFile } from './run.js';
 import type { L1Case } from './types.js';
 import { shortHash } from '../result-file.js';
 
@@ -24,10 +25,10 @@ const USAGE = `用法：eval:l1 [模式] [選項]
 
 模式（擇一，預設 --composition）：
   --composition                 離線印組成表：系統提示詞每一塊的位元組與來源、每支工具 schema 的位元組、加總與比例。
-  --count                       離線印這次的請求數上限：題數 × K × 每題輪數上限（${evalModelRounds(EVAL_RECURSION_LIMIT)} 輪）。
+  --count                       離線印這次的請求數估算：題數 × K × 每題輪數上限（${evalModelRounds(EVAL_RECURSION_LIMIT)} 輪）。只是估算，429 之後的重試不在裡面；核可數要自己留餘裕。
   --report <結果檔>             離線讀結果檔，印基準線量表（完成率、pass^k、token、延遲、常駐量）與 Δ。
   --paired <基準線檔> <新版檔>  離線成對比較同一顆模型的兩版：完成率差、門檻 Δ（從基準線變異算）、綜合分。
-  --run --approved-requests <N> 打真端點（預設模型 ${DEFAULT_LIVE_MODEL_ID}）。N 要等於 --count 印的數字，demian 核可後才填。
+  --run --approved-requests <N> 打真端點（預設模型 ${DEFAULT_LIVE_MODEL_ID}）。N 是 demian 核可的請求數，就是出口 POST 的上限（429 重試也各算一個）：第 N+1 個 POST 不轉出去，跑停在那一筆，結果檔照常寫 footer。
 
 選項：
   --samples <K>        每題跑 K 次，預設 1。
@@ -62,7 +63,7 @@ function parseCases(argv: readonly string[]): readonly L1Case[] {
 
 function countLine(cases: readonly L1Case[], samples: number): string {
   const rounds = evalModelRounds(EVAL_RECURSION_LIMIT);
-  return `請求數上限 ${maxRequests(cases.length, samples)} = ${cases.length} 題 × ${samples} 次 × 每題輪數上限 ${rounds}（迴圈上限 ${EVAL_RECURSION_LIMIT}；實際多半遠少於上限）`;
+  return `請求數估算 ${maxRequests(cases.length, samples)} = ${cases.length} 題 × ${samples} 次 × 每題輪數上限 ${rounds}（迴圈上限 ${EVAL_RECURSION_LIMIT}；只是估算：429 之後的重試也各算一個 POST，不在裡面）`;
 }
 
 async function runLive(argv: readonly string[]): Promise<void> {
@@ -71,14 +72,14 @@ async function runLive(argv: readonly string[]): Promise<void> {
   }
   const cases = parseCases(argv);
   const samples = parseSamples(argv);
-  const limit = maxRequests(cases.length, samples);
   const approved = flagValue(argv, '--approved-requests');
-  if (approved === undefined || Number(approved) !== limit) {
+  if (approved === undefined || !/^[1-9]\d*$/u.test(approved)) {
     console.log(countLine(cases, samples));
     throw new Error(
-      `拒絕打真端點：--approved-requests 要等於 ${limit}（demian 核可這個請求數之後才填），收到 ${approved ?? '（沒填）'}`,
+      `拒絕打真端點：--approved-requests 要一個正整數（demian 核可的請求數，就是出口 POST 的上限），收到 ${approved ?? '（沒填）'}`,
     );
   }
+  const approvedRequests = Number(approved);
   const { credentials, launchEnv, keySourceOf, assertKeyLocated } = loadLiveLaunchEnv({
     store: false,
   });
@@ -88,8 +89,9 @@ async function runLive(argv: readonly string[]): Promise<void> {
   await installLaunchProxy(launchEnv, (message) => console.error(message));
 
   const modelId = DEFAULT_LIVE_MODEL_ID;
-  const createModel = () =>
-    createLiveModel(liveModelConfigForModel(modelId), undefined, credentials);
+  const liveConfig = liveModelConfigForModel(modelId);
+  const createModel = (baseUrl: string) =>
+    createLiveModel({ ...liveConfig, baseUrl }, undefined, credentials);
   const composition = await measureShippedComposition(undefined, modelId);
   const writer = startL1ResultFile(flagValue(argv, '--out') ?? defaultResultDir(), {
     argv,
@@ -103,19 +105,21 @@ async function runLive(argv: readonly string[]): Promise<void> {
     },
     composition: { systemBytes: composition.systemBytes, toolBytes: composition.toolBytes },
   });
-  console.log(`${countLine(cases, samples)}\n結果檔：${writer.path}（逐筆寫入）`);
-  for (let sample = 0; sample < samples; sample += 1) {
-    for (const testCase of cases) {
-      const trial = await runL1Trial(testCase, { createModel });
-      writer.append(sample, trial);
-      const verdict =
-        trial.pass === null ? `資料損失（${trial.failure?.reason}）` : trial.pass ? '過' : '沒過';
-      console.log(
-        `  · #${sample + 1} ${testCase.id} ${verdict} ${trial.seconds}s ${trial.rounds} 輪`,
-      );
-    }
-  }
-  console.log(`寫了 ${writer.finish()} 筆：${writer.path}`);
+  console.log(
+    `${countLine(cases, samples)}\n核可 ${approvedRequests} 個 POST（出口硬擋）\n結果檔：${writer.path}（逐筆寫入）`,
+  );
+  const outcome = await runL1Live({
+    cases,
+    samples,
+    approvedRequests,
+    upstream: liveConfig.baseUrl,
+    createModel,
+    writer,
+    log: (line) => console.log(line),
+  });
+  console.log(
+    `寫了 ${outcome.written} 筆，出口實際送出 ${outcome.sent} 個 POST／核可 ${approvedRequests}${outcome.stoppedAt === undefined ? '' : `，在第 ${outcome.stoppedAt} 筆被請求數上限停下`}：${writer.path}`,
+  );
 }
 
 function readResult(path: string) {
