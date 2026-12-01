@@ -6,14 +6,14 @@ import { ContractError, ContractService, defineToken } from '@nexus/sdk';
 import { v2WidgetManifest, v2WidgetPlugin } from '@nexus/sdk/src/fixtures/v2-widget-plugin.js';
 import { defineHandle, defineManifestV2, definePluginV2, defineProvide } from '@nexus/sdk/v2';
 import type { HandlesOf } from '@nexus/sdk/v2';
-import { describe, expect, expectTypeOf, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { mountDetached, PluginTree } from './plugin-tree.js';
 import { ECHO_TOOL_NAME } from './echo.fixture.js';
 import { adaptV2Module, installV2Adapter, isV2Module } from './v2-adapter.js';
 import * as echoModule from '@nexus/plugin-echo';
-import { createEchoTool, echoConfigSchema } from '@nexus/plugin-echo';
+import { createEchoTool } from '@nexus/plugin-echo';
 
 interface Tools {
   register(label: string): () => void;
@@ -226,6 +226,123 @@ describe('v2 的列經轉接層掛上、呼叫、卸載（single 模式、真的
   });
 });
 
+describe('判斷表上補的方向', () => {
+  it('宣告了 provides、apply 卻沒回傳：那一列起不來，錯誤指名 token', async () => {
+    const forgetful = {
+      manifest: defineManifestV2({
+        id: 'forgetful',
+        version: '1.0.0',
+        owner: 'o',
+        contract: 'v2',
+        provides: [defineProvide<object>()('greeter', '1.0.0')],
+        consumes: [],
+        config: z.strictObject({}),
+        reload: { code: 'restart', config: 'next-thread' },
+        capabilities: [],
+      }),
+      apply() {},
+    };
+    const { root, create, state, errors } = await boot({ forgetful });
+    await create({ id: 'forgetful', name: 'cordis:forgetful', config: {} });
+    await root.loader.await();
+    expect(state('forgetful')).not.toBe(2);
+    expect(errors.flatMap((m) => m.args.map(String)).join('\n')).toContain('greeter');
+    await root.fiber.dispose();
+  });
+
+  it('選配而且樹上有那個服務：handle 在場，也不進 inject', async () => {
+    const { ToolsService } = toolsProvider([]);
+    let handles: Record<string, unknown> = {};
+    const optional = {
+      manifest: defineManifestV2({
+        ...v2WidgetManifest,
+        id: 'optional-present',
+        consumes: [defineHandle<Tools>()('tools', '^2.0.0', { optional: true })],
+      }),
+      apply(given: Record<string, unknown>) {
+        handles = given;
+      },
+    };
+    const { root, create, state } = await boot({ tools: ToolsService, optional });
+    await create({ id: 'tools', name: 'cordis:tools' });
+    await create({ id: 'optional-present', name: 'cordis:optional', config: {} });
+    await root.loader.await();
+    expect(state('optional-present')).toBe(2);
+    expect(Object.keys(handles).sort()).toEqual(['log', 'tools']);
+    expect(adaptV2Module(optional as never).inject).toEqual({});
+    await root.fiber.dispose();
+  });
+
+  it('模組有字串 name 就用它，沒有才用 manifest.id', () => {
+    expect(adaptV2Module({ ...widgetModule, name: '自訂名' }).name).toBe('自訂名');
+    expect(adaptV2Module({ ...widgetModule, name: '' }).name).toBe('v2-widget');
+    expect(adaptV2Module({ ...widgetModule, name: 3 }).name).toBe('v2-widget');
+  });
+
+  it('handle 的方法回傳非函式：原值照給，不當 disposer', async () => {
+    const { ToolsService, items } = toolsProvider([]);
+    let listed: unknown;
+    const probe = {
+      manifest: v2WidgetManifest,
+      apply(handles: HandlesOf<typeof v2WidgetManifest.consumes>) {
+        handles.tools.register('x');
+        listed = (handles.tools as unknown as Tools).list();
+      },
+    };
+    const { root, create, errors } = await boot({ tools: ToolsService, probe });
+    await create({ id: 'tools', name: 'cordis:tools' });
+    await create({ id: 'probe', name: 'cordis:probe', config: {} });
+    await root.loader.await();
+    expect(listed).toEqual(['x']);
+    expect(items).toEqual(['x']);
+    await root.fiber.dispose();
+    expect(items).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  it('provides 的服務：方法綁回原值（this 可用）、非函式屬性照讀、constructor 與已有的鍵不被蓋', async () => {
+    class Counter {
+      readonly label = '計數';
+      #n = 0;
+      next(): number {
+        this.#n += 1;
+        return this.#n;
+      }
+    }
+    const provider = {
+      manifest: defineManifestV2({
+        id: 'counter-provider',
+        version: '1.0.0',
+        owner: 'o',
+        contract: 'v2',
+        provides: [defineProvide<Counter>()('counter', '1.0.0')],
+        consumes: [],
+        config: z.strictObject({}),
+        reload: { code: 'restart', config: 'next-thread' },
+        capabilities: [],
+      }),
+      apply: () => ({ counter: new Counter() }),
+    };
+    let seen: { label: string; next: () => number; name: string } | undefined;
+    const consumer = {
+      name: 'counter-consumer',
+      inject: { counter: { range: '^1.0.0' } },
+      apply(ctx: Context) {
+        seen = (ctx as unknown as { counter: NonNullable<typeof seen> }).counter;
+      },
+    };
+    const { root, create } = await boot({ provider, consumer });
+    await create({ id: 'counter-provider', name: 'cordis:provider', config: {} });
+    await create({ id: 'counter-consumer', name: 'cordis:consumer' });
+    await root.loader.await();
+    const { next } = seen!;
+    expect([next(), next()]).toEqual([1, 2]);
+    expect(seen?.label).toBe('計數');
+    expect(seen?.name).toBe('counter');
+    await root.fiber.dispose();
+  });
+});
+
 describe('分流', () => {
   it('v1-cordis（缺 contract 欄也算）的列照舊 apply(ctx)，不經轉接層', async () => {
     const seen: unknown[] = [];
@@ -266,12 +383,11 @@ describe('分流', () => {
     await root.fiber.dispose();
   });
 
-  it('產品的樹（PluginTree）與單獨掛載（mountDetached）的 Loader 都裝了轉接層', async () => {
+  it('產品的樹（PluginTree）的 Loader 裝了轉接層', async () => {
     const tree = new PluginTree();
     const root = await tree.context();
     expect(root.loader.unwrapExports(widgetModule)).not.toBe(widgetModule);
     await root.fiber.dispose();
-    expectTypeOf(mountDetached).toBeFunction();
   });
 });
 
@@ -293,7 +409,6 @@ describe('真的工具登記處：v2 的 echo 與 v1 的 echo 登記出同一份
     });
     expect(after.tools.map((tool) => tool.name)).toEqual(before.tools.map((tool) => tool.name));
     expect(after.tools.map((tool) => tool.name)).toEqual([ECHO_TOOL_NAME]);
-    expect(echoConfigSchema).toBeDefined();
     const run = async (tool: (typeof after.tools)[number]) =>
       JSON.stringify(await tool.invoke({ message: '嗨' }));
     expect(await run(after.tools[0]!)).toBe(await run(before.tools[0]!));
