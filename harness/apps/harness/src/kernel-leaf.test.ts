@@ -7,7 +7,6 @@ import type { AnyLeafPlugin, HandleFactory, LeafReportBody } from './kernel-leaf
 interface Probe {
   readonly leaf: KernelLeaf;
   readonly reports: LeafReportBody[];
-  /** 等到收了 `n` 則回報。 */
   reported(n: number): Promise<readonly LeafReportBody[]>;
 }
 

@@ -32,7 +32,7 @@ const HEARTBEAT_MS = 1_000;
 const PAIR_EXIT_CLOSE_MS = 5_000;
 
 /**
- * 拆出 `--socket <path>`、有給的 `--pair-socket <path>` 與可重複的 `--kernel-row <id>`（核心掛在葉子上的列，#3444，只有成對時有意義），
+ * 拆出 `--socket <path>`、有給的 `--pair-socket <path>` 與可重複的 `--kernel-row <id>`（核心掛在葉子上的列，#3444，要跟 `--pair-socket` 一起給），
  * 其餘原樣交給 serve。
  */
 export function parseConversationArgs(argv: readonly string[]): {

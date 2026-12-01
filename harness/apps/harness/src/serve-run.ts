@@ -640,10 +640,7 @@ export interface ConversationProcessMode {
   readonly onTurn: (threadId: string, phase: 'begin' | 'end') => void;
   /** 宿主服務的門面（`@nexus/host-bridge`），每條 thread 的組裝都交同一個。省略＝沒有宿主，組裝點交一律回 `host_absent` 的那一個。 */
   readonly hostBridge?: HostBridge;
-  /**
-   * 由核心掛在葉子上的列 id（#3444，`--kernel-row`）：這些列不交給 Loader，樹上改由葉子薄層（`kernel-leaf.ts`）回報。
-   * 省略或空陣列＝沒有這種列，跟沒有這一欄之前一樣。
-   */
+  /** 由核心掛在葉子上的列 id（#3444，`--kernel-row`）：這些列不交給 Loader，樹上改由葉子薄層（`kernel-leaf.ts`）回報。 */
   readonly kernelRows?: readonly string[];
 }
 

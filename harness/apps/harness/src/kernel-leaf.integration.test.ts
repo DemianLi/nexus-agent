@@ -1,14 +1,3 @@
-/**
- * 核心掛列、葉子薄層，對真的 `nexus-composition`（[#3444](https://github.com/DemianLi/nexus-agent/issues/3444)）：
- * 子行程起組合行程執行檔（`NEXUS_COMPOSITION_BIN`），帶真的 `--tree`；測試行程當監督行程（說 `supervisor-protocol`）並在同一個行程裡
- * 接真的 `createKernelLeaf` 與 `PluginTree`，經真的橋（`PairClient`）。內核、橋、`LeafLink` 全是真的，沒有替身。
- *
- * 三格一致性（`unload`、`missing`、過時回報）與「echo 經新路登記」都在這裡，macOS 與 Linux 都跑得了。
- * 整條 serve 加 thread 跑 echo 的在 `per-thread.integration.test.ts`（要 Linux）。
- *
- * 沒設 `NEXUS_COMPOSITION_BIN` 整支跳過；CI 的 spawner 整合步驟先建出執行檔再設它。
- */
-
 import { spawn } from 'node:child_process';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -34,7 +23,6 @@ import {
 } from './supervisor-protocol.js';
 
 const BIN = process.env.NEXUS_COMPOSITION_BIN;
-/** 一件一定會發生的事最多等這麼久；正常幾百毫秒，到了就是壞了。 */
 const GUARD_MS = 30_000;
 
 async function until(what: string, check: () => boolean, diagnose: () => string): Promise<void> {
@@ -47,7 +35,6 @@ async function until(what: string, check: () => boolean, diagnose: () => string)
 
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** 組合行程那一頭：執行檔加期望樹檔，測試行程當監督行程。 */
 class Composition {
   readonly stderr: string[] = [];
   readonly reports: string[] = [];
@@ -112,7 +99,6 @@ class Composition {
     return composition;
   }
 
-  /** 監督行程告訴組合行程這一對裡葉子現在的 pid（每起一個新葉子都要再說一次）。 */
   announceLeaf(): void {
     this.#send({ type: 'leaf', pid: process.pid });
   }
@@ -125,7 +111,6 @@ class Composition {
     return this.stderr.join('');
   }
 
-  /** 監督行程這一頭關了 stdin：組合行程收尾。 */
   closeStdin(): void {
     this.#child.stdin.end();
   }
@@ -144,11 +129,9 @@ class Composition {
 
 interface LeafOptions {
   readonly plugins?: Readonly<Record<string, AnyLeafPlugin>>;
-  /** 一開始就扣著 `report`，不送出去；由 {@link Leaf.release} 放。 */
   readonly hold?: boolean;
 }
 
-/** 葉子那一頭：真的薄層加真的樹，經真的橋連組合行程。 */
 class Leaf {
   readonly tree = new PluginTree();
   readonly held: LeafReportBody[] = [];
@@ -191,7 +174,6 @@ class Leaf {
     return this.tree.kernelTools('echo');
   }
 
-  /** 把扣著的 `report` 一次送出去，之後不再扣。 */
   async release(): Promise<void> {
     this.holding = false;
     for (const body of this.held.splice(0)) {
@@ -200,7 +182,6 @@ class Leaf {
     }
   }
 
-  /** 照原樣把一份回報送上橋（過時回報的來源）。 */
   async resend(body: LeafReportBody): Promise<void> {
     await this.client.call('report', { ...body });
   }
@@ -210,7 +191,6 @@ class Leaf {
   }
 }
 
-/** 包一層觀察的 echo：同一顆插件，量 `apply` 有沒有被叫、`signal` 有沒有 abort。 */
 function observed(events: string[]): Record<string, AnyLeafPlugin> {
   return {
     echo: {

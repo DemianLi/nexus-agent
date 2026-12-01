@@ -63,7 +63,7 @@ export interface ToolsProviderHandle {
   readonly Provider: new (ctx: Context) => ToolRegistry;
   /**
    * 不經 Cordis 的 `ctx.tools.register` 登記一個工具：`source` 由呼叫端指名（Cordis 路上是登記者那一列的 id）。同一個工具名已經有人登記就拋，
-   * 規則與 `register` 相同。回收回這一筆的函式。核心把一列掛在葉子上時（#3444），葉子薄層經這裡替那一列登記。
+   * 規則與 `register` 相同。回收回這一筆的函式。
    */
   adopt(
     source: string,

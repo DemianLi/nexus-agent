@@ -2,9 +2,6 @@
  * 對話行程接上葉子薄層的那一塊（[#3444](https://github.com/DemianLi/nexus-agent/issues/3444)）：這個葉子認得哪些新契約插件、
  * 每種 handle 怎麼接到這個行程的樹。薄層本身（`kernel-leaf.ts`）不認得任何一顆插件或任何一種登記處。
  *
- * 目前只有 echo：`tools` handle 把工具登記進樹上的工具登記處（登記者是這一列，跟 Cordis 路上登記的一樣會被折進每條 thread 的組裝），
- * `log` handle 寫行程的 stderr。#3028 的 codegen 與 #3029 的改寫會把這張表擴成每顆插件各一份。
- *
  * @module
  */
 
@@ -18,7 +15,7 @@ import type { PluginTree } from './plugin-tree.js';
  * @param tree - 葉子薄層把列掛進去的那棵樹（`--kernel-row` 指名過的列）。
  * @param report - 把 `report` 送上橋。
  * @param log - 行程的日誌。
- * @param plugins - 這個葉子認得的插件；省略就是出貨的那張表。測試用它換成包了一層觀察的同一顆插件。
+ * @param plugins - 這個葉子認得的插件；省略就是出貨的那張表。
  */
 export function createKernelLeaf(
   tree: PluginTree,

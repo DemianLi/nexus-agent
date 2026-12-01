@@ -1,8 +1,3 @@
-/**
- * 核心掛在葉子上的列（[#3444](https://github.com/DemianLi/nexus-agent/issues/3444)）在樹上的結果：不交給 Loader，起來與否由葉子薄層回報，
- * 工具經 `adoptKernelTool` 登記，登記者是這一列，跟 Cordis 路上登記的一樣被折進組裝。
- */
-
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

@@ -281,7 +281,10 @@ export interface SupervisorLaunchInput {
   readonly startTimeoutMs?: number;
   /** 組合行程執行檔的路徑；給了就帶 `--composition`，省略時命令列與沒有這個欄位時逐字相同。 */
   readonly composition?: string;
-  /** 組合行程的期望樹檔（{@link KERNEL_TREE_FILE}）與核心掛在葉子上的列 id：給了才帶 `--composition-arg --tree` 與 `--kernel-row`（#3444）。 */
+  /**
+   * 組合行程的期望樹檔（{@link KERNEL_TREE_FILE}）與核心掛在葉子上的列 id（#3444）。`--composition-arg --tree` 要 {@link SupervisorLaunchInput.composition} 也有給才帶；
+   * `--kernel-row` 只看這一欄，所以只在 `composition` 有給時給它，否則對話行程沒有 `--pair-socket`、起不來。
+   */
   readonly kernelTree?: { readonly file: string; readonly rows: readonly string[] };
 }
 

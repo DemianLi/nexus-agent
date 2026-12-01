@@ -8,7 +8,7 @@
 //!
 //! `--socket` 是前台連的（這裡 listen），`--pair-socket` 是橋（這裡 listen、葉子連進來），`--leaf-socket` 是葉子自己 listen 的資料 socket。
 //! `--tree` 選填：給了就在這個行程裡跑內核，照那份期望樹對葉子發 `begin`、`apply`、`dispose`（[`kernel_host`]）；
-//! 沒給就沒有內核，行為跟沒有這個旗標之前逐位元組相同。
+//! 沒給就沒有內核。
 //!
 //! 控制通道是 stdin／stdout，走對話行程那一組訊息（[`nexus_sandbox_spawner::supervisor_protocol`]）。單執行緒、一個 poll 迴圈。
 //!
@@ -177,7 +177,6 @@ struct Composition {
     control: Chan,
     pair: Pair,
     forward: Forward,
-    /// `--tree` 給了才有。
     kernel: Option<KernelHost>,
     term: OwnedFd,
     /// 收到監督行程的 `hello` 了。
@@ -350,7 +349,6 @@ impl Composition {
         }
     }
 
-    /// 結束之前把內核的樹卸掉（有內核、葉子還在才有事做）：`dispose` 指令送上橋，等葉子回報，最多 [`kernel_host::WIND_DOWN`]。
     fn wind_down(&mut self) {
         let Some(kernel) = self.kernel.as_mut() else {
             return;
@@ -450,7 +448,6 @@ impl Composition {
         }
     }
 
-    /// 沒有內核（沒給 `--tree`）一律算好了。
     fn kernel_settled(&self) -> bool {
         self.kernel.as_ref().is_none_or(KernelHost::settled)
     }

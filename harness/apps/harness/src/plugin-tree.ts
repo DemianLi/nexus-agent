@@ -395,9 +395,7 @@ export class PluginTree {
   #fsLookup: ReturnType<typeof createFsLookupProvider>;
   /** 落盤的那一個 store（#1606）：入口建好之後交進來（{@link bindDurableStore}），落盤確認在被呼叫當下才讀它。 */
   #durableStore: Pick<SessionStore, 'open'> | undefined;
-  /** 核心掛在葉子上的列 id（{@link hostKernelRows}）：不進 Loader。 */
   readonly #kernelRows = new Set<string>();
-  /** 其中葉子薄層回報過 `applied`、還沒 `disposed` 的。 */
   readonly #kernelApplied = new Set<string>();
   /** `session-durability` 那一列的類別：做法閉包住這棵樹的註冊表登記與 {@link #durableStore}。 */
   readonly #durability = createSessionDurabilityProvider((log) => this.#checkpoint(log));
@@ -985,7 +983,6 @@ export class PluginTree {
     }
   }
 
-  /** 起來了的列的結果：這一列登記的東西都從各個提供者取來（共用的幾項由 `#assign*` 之後再分）。 */
   #activeVerdict(id: string, entries: readonly ToolEntry[]): RowVerdict {
     return {
       kind: 'active',

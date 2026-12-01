@@ -56,7 +56,7 @@ export interface PairLeafOptions {
   readonly log: (line: string) => void;
   /**
    * 有給就是核心掛列的葉子（#3444）：橋上多收 `begin`、`apply`、`dispose` 三個 method（{@link KernelLeaf.methods}），
-   * 回報經 `report` 送上橋。工廠拿到送 `report` 的函式。沒給就跟沒有這一欄之前一樣。
+   * 回報經 `report` 送上橋。工廠拿到送 `report` 的函式。
    */
   readonly kernel?: (report: (body: LeafReportBody) => Promise<void>) => KernelLeaf;
   /** 預設 {@link PairClient.connect}；測試換成假的。 */

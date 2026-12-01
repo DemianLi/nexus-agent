@@ -8,7 +8,7 @@
 //! ```
 //!
 //! - `manifest` 照 [`crate::kernel::Spec::from_manifest`]，多出來的欄位拒收；`config` 選填（預設 `null`）。
-//! - `host` 是內核這一側自己提供的服務（今天只有 `tools`，版本 `2.0.0`）。列依賴的服務不在，那一列停在等待（[`crate::kernel::Health::Waiting`]），不拋。
+//! - `host` 是內核這一側自己提供的服務（只認得 `tools`，版本 `2.0.0`）。列依賴的服務不在，那一列停在等待（[`crate::kernel::Health::Waiting`]），不拋。
 //! - 整份檔在起來時一次讀完；讀不過就不起來（結束碼 2）。
 //!
 //! # 順序
@@ -18,13 +18,6 @@
 //!    第一次填樹用 `load` 不用 `commit`：`commit` 對依賴不在的新列判整次提交失敗、把那一列收掉，列就不會「停在等待」。
 //! 3. 每一輪 [`KernelHost::run`]：內核推進、把排著的指令送上橋、處理「殺葉子」的請求。組合行程沒有殺行程的手：請求當作斷橋
 //!    （[`crate::pair::Pair::set_leaf`] 把現在的連線斷掉），葉子偵測到橋斷了自己結束，監督行程再補一個新的。
-//! 4. 葉子斷線：[`crate::kernel::leaf::LeafLink::revoke`] 一次做完換世代、作廢指令、卸掉葉子擁有的列，之後那些列在新世代 `begin` 成功、
-//!    指令送出去之前都不會 Active。
-//! 5. [`KernelHost::settled`]：每一列都 Active，或停在等待依賴、或已失敗。組合行程在它成立之前不對葉子送 `attach`，
-//!    thread 組裝時葉子上的列已經掛好。
-//! 6. `Refused`（葉子帶回的世代或憑證不對）：斷橋，同上。
-//! 7. 收尾：stdin 讀到 EOF 或收到 SIGTERM 時，葉子還活著就先把整棵樹卸掉（`dispose` 指令照內核的順序送、等 `disposed` 回報），
-//!    最多等 [`WIND_DOWN`]，再結束。葉子已經不在，就沒有東西要卸。
 
 use std::path::Path;
 use std::sync::Arc;
@@ -43,7 +36,6 @@ macro_rules! say {
     ($($arg:tt)*) => { eprintln!("nexus-composition: {}", format_args!($($arg)*)) };
 }
 
-/// 內核這一側提供的 `tools`：葉子上的 `tools` handle 由它對應。
 struct ToolsHost;
 
 impl Service for ToolsHost {
@@ -74,10 +66,8 @@ pub struct KernelHost {
     link: LeafLink,
     port: LeafPort,
     tree: Loaded,
-    /// 第一次握手成功、列已經掛進內核。
     loaded: bool,
     leaf_pid: Option<u32>,
-    /// 現在這條連線已經登記過、而且已經把 `Connected` 交給 [`LeafPort`]。
     begun: bool,
 }
 

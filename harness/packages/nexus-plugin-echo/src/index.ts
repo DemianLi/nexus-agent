@@ -105,9 +105,7 @@ export function apply(ctx: Context, config: EchoConfig): void {
 }
 
 /**
- * 新契約（`apply(handles, config, signal)`，設計 `docs/design/plugin-contract-and-kernel.md` K1、K2）要的 handle，只有 echo 用得到的兩個。
- * 手寫，由 #3028 的 codegen 從 manifest 產生的型別取代。
- *
+ * 新契約（`apply(handles, config, signal)`，設計 `docs/design/plugin-contract-and-kernel.md` K1、K2）裡 echo 拿到的 handle。
  * `tools.register` 登記的東西由葉子薄層保管 disposer：這一列卸載時薄層先 abort `signal`、再逆序收回，插件自己不收。
  */
 export interface EchoHandles {
@@ -116,8 +114,7 @@ export interface EchoHandles {
 }
 
 /**
- * 新契約的入口。跟 {@link apply} 共用 {@link createEchoTool}，工具定義只有一個出處；出貨照舊走 {@link apply}，
- * #3409（批 1）遷 echo 時拿掉舊入口。
+ * 新契約的入口；出貨走 {@link apply}。
  *
  * @param handles - 這一列拿到的 handle。
  * @param config - 驗過的設定。

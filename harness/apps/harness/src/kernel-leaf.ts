@@ -3,32 +3,14 @@
  * 組合行程裡的內核對葉子發 `begin`、`apply`、`dispose`，這裡照指令把插件的 `apply(handles, config, signal)` 跑起來或收掉，做完送 `report`。
  *
  * **只照指令執行**：掛什麼（`plugin`）、設定、要哪些 handle、順序、重試、逾時，全由內核決定；這裡不排序、不重試、不判逾時
- * （逾時由內核算，到了它請求斷橋）。葉子裡沒有第二份 TS 容器：這個模組沒有依賴解析、沒有登記表，只有「一列一個 scope」。
- *
- * ## 橋上的 method（payload 的全貌見 `host/src/composition/leaf_exec.rs` 檔頭）
- *
- * | method | payload | 回 |
- * | --- | --- | --- |
- * | `begin` | `{era, credential}` | 原樣帶回 |
- * | `apply` | `{row, era, seq, plugin, config, handles}` | `null`（收到了）；之後送 `report` |
- * | `dispose` | `{row, era, seq}` | `null`；之後送 `report` |
- *
- * `report` 是 `{row, era, seq, outcome, message?}`，`outcome` 是 `applied`、`disposed` 或 `failed`，`era`、`seq` 照搬指令的。
- *
- * ## 一列的生命
- *
- * - `apply`：建這一列的 scope（一個 `AbortController` 與一疊 disposer）、依 `handles` 的名字向 {@link KernelLeafOptions.handles} 要 handle、
- *   驗設定、呼叫插件的 `apply`。`apply` 拋就把這一列已登記的東西收回、報 `failed`（訊息是那個錯），**不重試**。
- * - `dispose`：先 abort `signal`、再逆序跑 disposer（串行，一個拋了不擋後面的）、報 `disposed`；有 disposer 拋了報 `failed`（訊息串起所有的錯）。
- * - 同一列的指令依到的順序串行（`dispose` 等在途的 `apply` 做完才開始）：這是「一列同時只有一件事」，不是排序決策，跨列不互等。
- * - handle 登記東西經 `scope.defer` 把 disposer 交給這一列保管；這一列收掉之後，handle 再登記就拋 `Expired`。
+ * （逾時由內核算，到了它請求斷橋）。橋上 method 的 payload 見 `host/src/composition/leaf_exec.rs` 檔頭。
  *
  * @module
  */
 
 import type { Json } from '@nexus/host-bridge';
 
-/** 一個新契約插件：`apply` 的 handle 與設定型別由插件自己定（#3028 的 codegen 會產生）。 */
+/** 一個新契約插件：`apply` 的 handle 與設定型別由插件自己定。 */
 export interface LeafPlugin<Handles, Config> {
   /** 把內核給的 `config`（JSON）驗成插件要的型別；驗不過就拋，這一列報 `failed`。 */
   readonly config: { parse(raw: unknown): Config };
@@ -45,7 +27,7 @@ export interface AnyLeafPlugin {
 export interface RowScope {
   readonly plugin: string;
   readonly signal: AbortSignal;
-  /** 把一個 disposer 交給這一列保管；這一列已經收掉就拋 `Expired`。 */
+  /** 把一個 disposer 交給這一列保管；這一列已經收掉就拋 `Error`（訊息含 `Expired`）。 */
   defer(dispose: () => void | Promise<void>): void;
 }
 
@@ -67,8 +49,9 @@ export interface KernelLeafOptions {
   readonly handles: Readonly<Record<string, HandleFactory>>;
   /** 把 `report` 送上橋；回的 promise 在組合行程收下之後完成。 */
   readonly report: (body: LeafReportBody) => Promise<void>;
-  /** 一列 `applied` 之後、`disposed` 之後各叫一次（宿主在這裡翻那一列在樹上的狀態）。 */
+  /** 一列掛好、報 `applied` 之前叫（宿主在這裡翻那一列在樹上的狀態）。 */
   readonly onApplied?: (plugin: string) => void;
+  /** 掛好過的列收掉時、跑 disposer 之前叫。 */
   readonly onDisposed?: (plugin: string) => void;
   readonly log: (line: string) => void;
 }
@@ -107,7 +90,6 @@ function messageOf(error: unknown): string {
 export class KernelLeaf {
   readonly #options: KernelLeafOptions;
   readonly #rows = new Map<number, Row>();
-  /** 每一列最後一件事：同一列的指令串在它後面。 */
   readonly #tails = new Map<number, Promise<void>>();
   #era = 0;
 
@@ -135,6 +117,7 @@ export class KernelLeaf {
     return { era, credential };
   }
 
+  /** 收到就回 `null`，做完經 `report` 回報。同一列的指令依到的順序串行，跨列不互等。 */
   apply(payload: Json): Json {
     const fields = objectOf(payload, 'apply');
     const row = intOf(fields, 'row', 'apply');
@@ -154,6 +137,7 @@ export class KernelLeaf {
     return null;
   }
 
+  /** 收到就回 `null`，做完經 `report` 回報；沒掛過的列也報 `disposed`，內核等的是這則回報。 */
   dispose(payload: Json): Json {
     const fields = objectOf(payload, 'dispose');
     const row = intOf(fields, 'row', 'dispose');
@@ -251,7 +235,6 @@ export class KernelLeaf {
     if (errors.length > 0) throw new Error(errors.join('；'));
   }
 
-  /** abort `signal`、逆序串行跑 disposer；一個拋了不擋後面的，回所有的錯。 */
   async #release(scope: Row): Promise<string[]> {
     scope.closed = true;
     scope.controller.abort();

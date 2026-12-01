@@ -802,7 +802,7 @@ describe('組合行程開關（#3419）', () => {
     expect(value).toBe(join(launchDir, 'nexus-composition'));
   });
 
-  it('supervisorLaunch：給了期望樹就帶 --composition-arg --tree 與每列的 --kernel-row；沒給 composition 時兩者都不帶（#3444）', () => {
+  it('supervisorLaunch：給了期望樹就帶 --composition-arg --tree 與每列的 --kernel-row；沒給 composition 時不帶 --tree（#3444）', () => {
     const kernelTree = { file: '/h/composition-tree.json', rows: ['echo'] };
     const on = supervisorLaunch({
       ...input,

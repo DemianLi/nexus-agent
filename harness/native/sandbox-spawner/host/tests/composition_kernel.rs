@@ -1,5 +1,3 @@
-//! 組合行程帶 `--tree` 時跑內核（[`nexus_host::composition::kernel_host`]）：測試行程當監督行程與葉子（連橋、照葉子執行器協定回話），
-//! 不用替身的內核——內核是組合行程裡真的那一個。TS 那一側的葉子薄層另有測試（`kernel-leaf.test.ts`）。
 #![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
 
 use nexus_host::composition::leaf_exec::{
@@ -23,7 +21,6 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver};
 use std::time::{Duration, Instant};
 
-/// 等一件一定會發生的事最多等這麼久；正常幾毫秒就到，到了就是壞了。
 const GUARD: Duration = Duration::from_secs(30);
 
 fn me() -> u32 {
@@ -211,7 +208,6 @@ impl Leaf {
         }
     }
 
-    /// 下一框要是組合行程叫的 `method`，回它的識別與 payload。
     fn call(&mut self, method: &str) -> (CallRef, Value) {
         match self.read() {
             Some(PairMessage::Call {
@@ -234,7 +230,6 @@ impl Leaf {
         });
     }
 
-    /// 收 `begin` 並原樣帶回；回 `(era, credential)`。
     fn begin(&mut self) -> (u64, String) {
         let (call, payload) = self.call(METHOD_BEGIN);
         let era = payload["era"].as_u64().unwrap();
@@ -290,7 +285,6 @@ fn applied(row: u64, era: u64, seq: u64) -> Report {
     }
 }
 
-/// 收下一道 `apply`，檢查它帶的列身分，回 `(row, era, seq)`。
 fn expect_apply(leaf: &mut Leaf) -> (u64, u64, u64) {
     let (call, payload) = leaf.call(METHOD_APPLY);
     assert_eq!(payload["plugin"], "echo", "{payload}");
