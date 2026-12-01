@@ -316,6 +316,20 @@ describe('parseConversationArgs', () => {
     });
   });
 
+  it('--kernel 是旗標（組合模式，#3027）：抽掉、不留給 serve；沒有 --pair-socket 就拋', () => {
+    expect(
+      parseConversationArgs(['--socket', '/s/l.sock', '--pair-socket', '/s/p.sock', '--kernel']),
+    ).toEqual({
+      socketPath: '/s/l.sock',
+      pairSocketPath: '/s/p.sock',
+      kernel: true,
+      serveArgv: [],
+    });
+    expect(() => parseConversationArgs(['--socket', '/s/l.sock', '--kernel'])).toThrow(
+      '--kernel 要跟 --pair-socket 一起給',
+    );
+  });
+
   it('--pair-socket 沒給路徑就拋', () => {
     expect(() => parseConversationArgs(['--socket', '/s/l.sock', '--pair-socket'])).toThrow(
       '--pair-socket 要給路徑',

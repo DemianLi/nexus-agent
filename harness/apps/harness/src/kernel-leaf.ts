@@ -26,6 +26,8 @@ export interface AnyLeafPlugin {
 /** 一列的 scope：handle 工廠用它保管登記出去的東西。 */
 export interface RowScope {
   readonly plugin: string;
+  /** 內核給這一列的 key：一個 fiber 一個，同一個插件在先掛後卸的期間會有兩個。 */
+  readonly row: number;
   readonly signal: AbortSignal;
   /** 把一個 disposer 交給這一列保管；這一列已經收掉就拋 `Error`（訊息含 `Expired`）。 */
   defer(dispose: () => void | Promise<void>): void;
@@ -50,9 +52,11 @@ export interface KernelLeafOptions {
   /** 把 `report` 送上橋；回的 promise 在組合行程收下之後完成。 */
   readonly report: (body: LeafReportBody) => Promise<void>;
   /** 一列掛好、報 `applied` 之前叫（宿主在這裡翻那一列在樹上的狀態）。 */
-  readonly onApplied?: (plugin: string) => void;
+  readonly onApplied?: (plugin: string, row: number) => void;
   /** 掛好過的列收掉時、跑 disposer 之前叫。 */
-  readonly onDisposed?: (plugin: string) => void;
+  readonly onDisposed?: (plugin: string, row: number) => void;
+  /** 掛好過的列收掉、disposer 都跑完之後叫（同一個插件有候選在等的話，宿主在這裡把它接上來）。 */
+  readonly onReleased?: (plugin: string, row: number) => void;
   /** `apply` 拋了、已收回登記的東西之後叫，帶那個錯的訊息。 */
   readonly onFailed?: (plugin: string, message: string) => void;
   readonly log: (line: string) => void;
@@ -203,6 +207,7 @@ export class KernelLeaf {
     try {
       const rowScope: RowScope = {
         plugin,
+        row,
         signal: scope.controller.signal,
         defer: (dispose) => {
           if (scope.closed) fail(`${plugin} 這一列已經收掉，handle 回 Expired`);
@@ -220,7 +225,7 @@ export class KernelLeaf {
       const config = module.config.parse(rawConfig === null ? {} : rawConfig);
       await module.apply(handles, config, scope.controller.signal);
       scope.applied = true;
-      this.#options.onApplied?.(plugin);
+      this.#options.onApplied?.(plugin, row);
     } catch (error) {
       await this.#release(scope);
       this.#rows.delete(row);
@@ -233,8 +238,9 @@ export class KernelLeaf {
     const scope = this.#rows.get(row);
     if (scope === undefined) return;
     this.#rows.delete(row);
-    if (scope.applied) this.#options.onDisposed?.(scope.plugin);
+    if (scope.applied) this.#options.onDisposed?.(scope.plugin, row);
     const errors = await this.#release(scope);
+    if (scope.applied) this.#options.onReleased?.(scope.plugin, row);
     if (errors.length > 0) throw new Error(errors.join('；'));
   }
 
