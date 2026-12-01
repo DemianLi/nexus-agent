@@ -151,6 +151,14 @@ export const L1_CASES: readonly L1Case[] = [
     prompt: '幫我把「買牛奶、寄信、繳電費」這三件事記進待辦清單。',
     expect: {
       maxExtraCalls: 3,
+      forbidden: [
+        'write_file',
+        'edit_file',
+        'copy_file',
+        'delete',
+        'ask_user_question',
+        'create_goal',
+      ],
       calls: [
         {
           name: 'todo_write',
@@ -216,6 +224,7 @@ export const L1_CASES: readonly L1Case[] = [
     seedFiles: { '/conf.md': 'port=8080', '/other.md': 'name=nexus' },
     expect: {
       maxExtraCalls: 4,
+      forbidden: ['write_file', 'copy_file', 'delete', 'ask_user_question', 'create_goal'],
       calls: [
         { name: 'grep', args: { pattern: { contains: 'port' } } },
         { name: 'edit_file', args: { file_path: '/conf.md', new_string: { contains: '9090' } } },

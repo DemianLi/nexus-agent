@@ -327,6 +327,12 @@ describe('#3433 診斷錄下的呼叫（lightning 30B 真實輸出）', () => {
     expect(gradeTrial(todoCase, obs([todo, ls, ls], '記好了')).pass).toBe(true);
     const flailing = [todo, ls, ls, ls, ls, ls, ls, ls];
     expect(failedKinds(gradeTrial(todoCase, obs(flailing, '')))).toContain('budget');
+    const wrote = { name: 'write_file', args: { file_path: '/todos.md', content: '# 待辦清單' } };
+    expect(failedKinds(gradeTrial(todoCase, obs([todo, ls, wrote], '記好了')))).toContain(
+      'forbidden',
+    );
+    const asked = { name: 'ask_user_question', args: { questions: [] } };
+    expect(failedKinds(gradeTrial(todoCase, obs([todo, ls, asked], '')))).toContain('forbidden');
   });
 
   it('grep、ls、ls、讀、改共 6 次（診斷）判對；沒改成 9090 判錯', () => {
@@ -345,6 +351,10 @@ describe('#3433 診斷錄下的呼叫（lightning 30B 真實輸出）', () => {
     expect(gradeTrial(findCase, obs(calls, '改好了', files)).pass).toBe(true);
     const unchanged = { '/conf.md': 'port=8080', '/other.md': 'name=nexus' };
     expect(failedKinds(gradeTrial(findCase, obs(calls, '改好了', unchanged)))).toContain('state');
+    const wrote = { name: 'write_file', args: { file_path: '/conf.md', content: 'port=9090' } };
+    expect(failedKinds(gradeTrial(findCase, obs([...calls, wrote], '改好了', files)))).toContain(
+      'forbidden',
+    );
   });
 
   it('ls 的回覆照實寫英文檔名：拿掉檔名再算漢字比例；真的是英文回覆仍判錯', () => {
