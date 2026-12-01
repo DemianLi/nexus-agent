@@ -71,6 +71,7 @@ export interface RunL1Options {
   readonly recursionLimit?: number;
   /** 毫秒；`0` 不設。 */
   readonly deadlineMs?: number;
+  readonly signal?: AbortSignal;
 }
 
 function asBenchmarkCase(testCase: L1Case): BenchmarkCase {
@@ -86,6 +87,12 @@ export async function runL1Trial(testCase: L1Case, options: RunL1Options): Promi
   const started = Date.now();
   const deadlineMs = options.deadlineMs ?? EVAL_DEADLINE_MS;
   const deadline = deadlineMs > 0 ? AbortSignal.timeout(deadlineMs) : undefined;
+  const stop =
+    options.signal === undefined
+      ? deadline
+      : deadline === undefined
+        ? options.signal
+        : AbortSignal.any([deadline, options.signal]);
   let spent: TokenUsage | undefined;
   const model = options.createModel();
   const bound = model as unknown as { boundTools?: readonly unknown[] };
@@ -124,7 +131,7 @@ export async function runL1Trial(testCase: L1Case, options: RunL1Options): Promi
         };
       },
       ...(testCase.seedFiles === undefined ? {} : { seedFiles: testCase.seedFiles }),
-      ...(deadline === undefined ? {} : { signal: deadline }),
+      ...(stop === undefined ? {} : { signal: stop }),
     });
     const verdict = gradeTrial(testCase, {
       toolCalls: run.toolCalls,
@@ -220,7 +227,13 @@ export function l1DatasetVersion(cases: readonly L1Case[]): string {
 export interface L1ResultWriter {
   readonly path: string;
   append(sample: number, trial: L1Trial): void;
-  finish(): number;
+  finish(requests?: L1RequestAccount): number;
+}
+
+export interface L1RequestAccount {
+  readonly approved: number;
+  readonly sent: number;
+  readonly stoppedAt: number | undefined;
 }
 
 export function startL1ResultFile(
@@ -251,10 +264,10 @@ export function startL1ResultFile(
       appendFileSync(path, `${JSON.stringify({ type: 'trial', sample, ...trial })}\n`);
       count += 1;
     },
-    finish() {
+    finish(requests) {
       appendFileSync(
         path,
-        `${JSON.stringify({ type: 'footer', finishedAt: new Date().toISOString(), trials: count })}\n`,
+        `${JSON.stringify({ type: 'footer', finishedAt: new Date().toISOString(), trials: count, ...(requests === undefined ? {} : { requests }) })}\n`,
       );
       return count;
     },
@@ -265,6 +278,7 @@ export interface ParsedL1Result {
   readonly header: L1Header;
   readonly trials: readonly (L1Trial & { readonly sample: number })[];
   readonly complete: boolean;
+  readonly requests?: L1RequestAccount;
 }
 
 /** 解析結果檔；第一行不是認得的 header 或版號不同就拋。 */
@@ -281,14 +295,21 @@ export function parseL1ResultFile(text: string): ParsedL1Result {
     );
   }
   const trials: (L1Trial & { sample: number })[] = [];
-  let footer: { trials: number } | undefined;
+  let footer: { trials: number; requests?: L1RequestAccount } | undefined;
   for (const line of rest) {
-    const parsed = JSON.parse(line) as TrialLine | { type: 'footer'; trials: number };
+    const parsed = JSON.parse(line) as
+      TrialLine | { type: 'footer'; trials: number; requests?: L1RequestAccount };
     if (parsed.type === 'trial') {
       const { type: _type, ...trial } = parsed;
       trials.push(trial);
     } else if (parsed.type === 'footer') footer = parsed;
     else throw new Error(`結果檔有認不得的一行：${line.slice(0, 60)}`);
   }
-  return { header: header as L1Header, trials, complete: footer?.trials === trials.length };
+  const requests = footer?.requests;
+  return {
+    header: header as L1Header,
+    trials,
+    complete: footer?.trials === trials.length && requests?.stoppedAt === undefined,
+    ...(requests === undefined ? {} : { requests }),
+  };
 }
