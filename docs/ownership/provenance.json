@@ -24,7 +24,7 @@
     },
     {
       "kind": "verbatim-value",
-      "nexus": [{ "path": "harness/apps/harness/src/server-log.ts", "lines": [31, 36] }],
+      "nexus": [{ "path": "harness/apps/harness/src/server-log.ts", "lines": [16, 21] }],
       "source": "cordis",
       "source_locations": [{ "path": "packages/core/src/logger.ts", "lines": [13, 18] }],
       "what": "LOG_LEVEL_NUMBERS：LoggerLevel 四個等級的值 0 到 3，名字改成小寫"
