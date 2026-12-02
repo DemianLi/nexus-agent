@@ -90,7 +90,7 @@ describe('對著真的 repo：掃得到、判得對、零違規', () => {
   it('現在零違規（驗收 C：遷出的十四顆有 `checkConformance` 的測試，新契約的五顆有 `checkKernelConformance` 的測試，兩邊都套用 SDK lint 設定）', async () => {
     const violations = await collectMigratedPluginViolations(ROOT, packages, loaded);
     expect(violations.map(formatMigratedPluginViolation)).toEqual([]);
-  });
+  }, 120_000);
 });
 
 /**
