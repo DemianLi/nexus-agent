@@ -46,7 +46,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { availableParallelism, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { basename, dirname, join, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 
@@ -663,7 +663,6 @@ export async function verifyPackedInstall(
 
     // 7. per-thread
     if (options.supervisor !== undefined) {
-      problems.push(...(await probeRounds(root, work, scratch, options.supervisor)));
       for (const composition of [true, false]) {
         problems.push(
           ...(
@@ -676,49 +675,6 @@ export async function verifyPackedInstall(
     rmSync(scratch, { recursive: true, force: true });
   }
   return problems;
-}
-
-/** 臨時量測（#2727）：最近一次 serve 的每一塊輸出與到達時間。 */
-const probe: { ms: number; stream: string; text: string }[] = [];
-
-async function probeRounds(
-  root: string,
-  work: string,
-  scratch: string,
-  supervisor: string,
-): Promise<string[]> {
-  const failures: string[] = [];
-  const cores = availableParallelism();
-  for (const load of [0, cores * 2]) {
-    const burners = Array.from({ length: load }, () =>
-      spawn(process.execPath, ['-e', 'for(;;){}'], { stdio: 'ignore' }),
-    );
-    try {
-      for (const composition of [true, false]) {
-        for (let i = 0; i < 30; i += 1) {
-          const found = await smokeInstalledPerThread(
-            root,
-            work,
-            join(scratch, `p${String(load)}${composition ? 'c' : 'n'}${String(i)}`),
-            supervisor,
-            composition,
-          );
-          const tag = `load=${String(load)} composition=${String(composition)} i=${String(i)}`;
-          const split = probe.filter((c) => !c.text.endsWith('\n'));
-          console.log(
-            `probe ${tag} chunks=${String(probe.length)} split=${String(split.length)} problems=${JSON.stringify(found)}`,
-          );
-          if (found.length > 0) failures.push(`${tag} ${found.join('；')}`);
-          const dump = found.length > 0 || i < 2 ? probe : split.length > 0 && i < 8 ? probe : [];
-          for (const c of dump)
-            console.log(`probe-chunk ${tag} ${String(c.ms)} ${c.stream} ${JSON.stringify(c.text)}`);
-        }
-      }
-    } finally {
-      for (const burner of burners) burner.kill('SIGKILL');
-    }
-  }
-  return failures;
 }
 
 /** {@link smokeInstalledServe} 的兩個期限，毫秒；測試換成短的，不必真的等 90 秒。 */
@@ -759,15 +715,8 @@ export async function smokeInstalledServe(
     detached: true,
   });
   let output = '';
-  const t0 = performance.now();
-  probe.length = 0;
-  const record = (stream: string, chunk: Buffer): void => {
-    const text = chunk.toString('utf8');
-    probe.push({ ms: Math.round(performance.now() - t0), stream, text });
-    output += text;
-  };
-  child.stdout.on('data', (chunk: Buffer) => record('out', chunk));
-  child.stderr.on('data', (chunk: Buffer) => record('err', chunk));
+  child.stdout.on('data', (chunk: Buffer) => (output += chunk.toString('utf8')));
+  child.stderr.on('data', (chunk: Buffer) => (output += chunk.toString('utf8')));
   const exited = new Promise<number | null>((resolve) => {
     child.once('exit', (code) => resolve(code));
     child.once('error', () => resolve(null));
