@@ -45,6 +45,7 @@ mod fiber;
 pub mod graph;
 pub mod leaf;
 pub mod remote;
+pub mod retry;
 pub mod service;
 
 use std::borrow::Cow;
@@ -62,6 +63,7 @@ pub use deadline::{Applied, Effect, Limits, OnDispose, Step};
 pub use event::Event;
 pub use graph::{Graph, GraphChange, GraphEntry, Snapshot, StuckEdge, StuckReason, Subscription};
 pub use remote::{CallKey, Fault, MethodKind, Progress, Push, Remote};
+pub use retry::{RetryBudget, RetryLimits};
 pub use service::{Inject, Range, SemverError, Service, ServiceKey, Version};
 
 use deadline::Timer;
@@ -392,6 +394,15 @@ pub enum KernelEvent {
         label: String,
         error: String,
     },
+    /// 一列用某份輸入 apply 失敗了一次。`fingerprint` 是這份輸入的編號，`count` 是這一列用它累計失敗幾次（含這次）。
+    FailureRecorded {
+        fiber: FiberId,
+        name: String,
+        fingerprint: u64,
+        count: u32,
+    },
+    /// 重試預算用完（見 [`retry`]）：這一列不再 apply，停在 FAILED。
+    RetryExhausted { fiber: FiberId, name: String },
     /// listener 回錯，或派發途中被重入、這一次沒有呼叫（`error` 寫明是哪一種）。
     ListenerFailed {
         fiber: FiberId,
@@ -596,6 +607,7 @@ pub struct Kernel {
     next_commit: u64,
     wires: Vec<binding::Wire>,
     graph_log: GraphLog,
+    retries: retry::Retries,
     limits: Limits,
     now: Instant,
     log: Box<dyn FnMut(&str)>,
@@ -623,6 +635,7 @@ impl Kernel {
             next_commit: 0,
             wires: Vec::new(),
             graph_log: GraphLog::default(),
+            retries: retry::Retries::default(),
             limits,
             now,
             log: Box::new(|line| errln!("kernel: {line}")),
@@ -674,7 +687,9 @@ impl Kernel {
     /// 它們提供的實體隨之移除，綁著它們的消費者重新解析；各記一筆綁定圖紀錄，跟平常的卸載一樣。卸完之後同一個 fiber
     /// 照原來的設定與明確接線再 apply 一次（編號與接線都留著）。呼叫回來時，不必等葉子的步驟都做完了：這些 fiber 的 effect
     /// 看到的是葉子已經換世代（見 [`leaf::LeafLink::revoke`]）。不認得的編號略過；失敗或停用的 fiber 不會被救回來。
+    /// 重新 apply 要花重試預算（見 [`retry`]）；要不到時這些 fiber 卸掉之後停在 FAILED。
     pub fn revoke(&mut self, ids: &[FiberId]) {
+        self.admit_restart(ids);
         for &id in ids {
             if let Some(f) = self.fiber_mut(id) {
                 f.stale = true;

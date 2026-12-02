@@ -17,7 +17,8 @@ use nexus_host::composition::leaf_exec::{
 use nexus_host::json::Value;
 use nexus_host::kernel::leaf::{Command, Handshake, LeafLink, LeafRow, Outcome, Report, Verb};
 use nexus_host::kernel::{
-    Build, Cx, FiberId, Inject, Kernel, Limits, PluginError, Service, Spec, State,
+    Build, Cx, FiberId, Inject, Kernel, Limits, PluginError, RetryBudget, RetryLimits, Service,
+    Spec, State,
 };
 use nexus_host::pair::Pair;
 use nexus_host::pair_protocol::{
@@ -579,8 +580,14 @@ impl<W: Wire> World<W> {
         }
         let now = Instant::now();
         let wire = make_wire(&link);
+        let mut kernel = Kernel::new(limits(), now);
+        // 這個模擬查的是葉子協定的不變量，重起次數遠超過出廠的重試預算；預算用完的列停在 FAILED，就查不到後面的步驟了。
+        kernel.set_retry_budget(RetryBudget::new(RetryLimits {
+            per_window: usize::MAX,
+            ..RetryLimits::default()
+        }));
         let mut world = World {
-            kernel: Kernel::new(limits(), now),
+            kernel,
             link,
             wire,
             rng,
