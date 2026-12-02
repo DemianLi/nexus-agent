@@ -67,7 +67,7 @@ const CONFIG_BROKEN_WRITE_LIMIT: Duration = Duration::from_millis(500);
 const USAGE: &str = "nexus-host [--plugins <檔>] --socket <路徑>";
 
 macro_rules! say {
-    ($($arg:tt)*) => { eprintln!("nexus-host: {}", format_args!($($arg)*)) };
+    ($($arg:tt)*) => { errln!("nexus-host: {}", format_args!($($arg)*)) };
 }
 
 pub mod calls;

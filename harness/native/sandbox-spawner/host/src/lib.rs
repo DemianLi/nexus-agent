@@ -3,6 +3,9 @@
 //!
 //! 跟 spawner 分成兩個 package：框格式（`nexus_sandbox_spawner::protocol`）、控制面協定與 `Chan` 從那邊拿，那邊不依賴這裡。
 
+#[macro_use]
+mod stderr;
+
 pub mod composition;
 pub mod credentials;
 pub mod host;

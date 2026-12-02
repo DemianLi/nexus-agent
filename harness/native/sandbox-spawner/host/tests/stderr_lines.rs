@@ -3,8 +3,10 @@
 //!
 //! stderr 接到資料報 socket，每次 `write` 各是一個訊息，所以分次寫看得出來。
 
+use std::fs;
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixDatagram;
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
@@ -51,4 +53,28 @@ fn every_stderr_write_ends_with_a_newline() {
             assert!(write.ends_with('\n'), "{program} 一行分幾次寫：{writes:?}");
         }
     }
+}
+
+/// 上面那一支只跑得到啟動就印的那幾行；其餘的寫法在原始碼上擋。`src/stderr.rs` 是唯一可以寫 stderr 的檔。
+#[test]
+fn only_stderr_rs_writes_to_stderr() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut offenders = Vec::new();
+    let mut dirs = vec![src.clone()];
+    while let Some(dir) = dirs.pop() {
+        for entry in fs::read_dir(dir).expect("read_dir") {
+            let path = entry.expect("entry").path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else if path != src.join("stderr.rs") {
+                let text = fs::read_to_string(&path).expect("read");
+                for (n, line) in text.lines().enumerate() {
+                    if line.contains("eprint") || line.contains("stderr()") {
+                        offenders.push(format!("{}:{} {}", path.display(), n + 1, line.trim()));
+                    }
+                }
+            }
+        }
+    }
+    assert!(offenders.is_empty(), "改用 errln!：{offenders:#?}");
 }

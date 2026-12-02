@@ -625,7 +625,7 @@ impl Kernel {
             graph_log: GraphLog::default(),
             limits,
             now,
-            log: Box::new(|line| eprintln!("kernel: {line}")),
+            log: Box::new(|line| errln!("kernel: {line}")),
         };
         let mut root = Fiber::new(
             "root".to_string(),
