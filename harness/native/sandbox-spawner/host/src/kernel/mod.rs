@@ -30,7 +30,7 @@
 //! # 綁定與擁有者
 //!
 //! 服務表有多份提供者：同名同主體一份，不同主體互不可見。消費者以 uid 綁到提供者實體，epoch 由綁定組成；
-//! 擁有者（主體路徑）與前綴檢查、明確接線都在 [`binding`]。
+//! 擁有者（主體路徑）與前綴檢查、明確接線都在 [`binding`]；政策表、委派與封住在 [`grant`]。
 //!
 //! # 期望樹與提交
 //!
@@ -42,6 +42,7 @@ pub mod config;
 pub mod deadline;
 pub mod event;
 mod fiber;
+pub mod grant;
 pub mod graph;
 pub mod leaf;
 pub mod remote;
@@ -60,6 +61,7 @@ pub use commit::{CommitError, CommitId, Tree};
 pub use config::{ConfigError, Fields};
 pub use deadline::{Applied, Effect, Limits, OnDispose, Step};
 pub use event::Event;
+pub use grant::{Consumer, Denial, Policy, Rule, Scope};
 pub use graph::{Graph, GraphChange, GraphEntry, Snapshot, StuckEdge, StuckReason, Subscription};
 pub use remote::{CallKey, Fault, MethodKind, Progress, Push, Remote};
 pub use service::{Inject, Range, SemverError, Service, ServiceKey, Version};
@@ -69,9 +71,6 @@ use event::Listener;
 use fiber::{Entry, Fiber, Phase};
 use graph::GraphLog;
 use service::{Impl, Store};
-
-/// 宿主清單裡 `intercept` 欄位還沒做（#2596）。
-pub const CARD_LOADER_DIFF: u32 = 2596;
 
 /// fiber 的編號。fiber 收掉之後編號不會被重用成別的 fiber：舊編號一律查不到。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -152,12 +151,15 @@ pub enum KernelError {
     Config(ConfigError),
     /// `interval` 的間隔是 0。
     ZeroInterval,
-    /// 消費者的主體綁不到那個提供者：主體不同、也不在提供者共享的前綴底下。
+    /// 擁有者檢查或授權拒絕了這次綁定、呼叫或委派。
     Denied {
         service: String,
-        consumer: String,
-        provider: String,
+        reason: Denial,
     },
+    /// 授權已經失效：主體被封住，或授權所依的綁定沒了。
+    Expired,
+    /// [`Kernel::set_policy`] 要在掛任何插件之前呼叫。
+    PolicyAfterMount,
     /// 明確接線的消費者沒有宣告 `inject` 這個服務。
     NotInjected {
         service: String,
@@ -188,14 +190,11 @@ impl fmt::Display for KernelError {
             KernelError::UnknownFiber => f.write_str("沒有這個 fiber"),
             KernelError::Config(error) => write!(f, "設定不合法：{error}"),
             KernelError::ZeroInterval => f.write_str("interval 的間隔不能是 0"),
-            KernelError::Denied {
-                service,
-                consumer,
-                provider,
-            } => write!(
-                f,
-                "服務 {service} 不能綁：消費者的主體是 {consumer}，提供者的主體是 {provider}，沒有共享給它"
-            ),
+            KernelError::Denied { service, reason } => {
+                write!(f, "服務 {service} 被拒：{reason}")
+            }
+            KernelError::Expired => f.write_str("授權已經失效"),
+            KernelError::PolicyAfterMount => f.write_str("政策表要在掛插件之前裝"),
             KernelError::NotInjected { service } => {
                 write!(f, "沒有宣告 inject 服務 {service}，不能接線")
             }
@@ -420,7 +419,23 @@ pub enum KernelEvent {
         range: String,
         version: Option<String>,
     },
-    /// 綁定被擁有者檢查拒絕（稽核用）：`name` 這個 fiber 的 `service` 不能綁到 `provider`。
+    /// [`Kernel::authorize`] 或 `Cx::delegate` 回了 [`KernelError::Denied`]（稽核用）。
+    AccessDenied {
+        fiber: FiberId,
+        name: String,
+        service: String,
+        reason: Denial,
+    },
+    /// `from` 把 `service` 的授權委派給子 fiber `to`（稽核用）；`name` 是子 fiber 的名字。
+    Delegated {
+        from: FiberId,
+        to: FiberId,
+        name: String,
+        service: String,
+    },
+    /// [`Kernel::seal`] 封住了這個主體前綴。
+    Sealed { prefix: String },
+    /// 綁定被擁有者檢查或政策表拒絕（稽核用）：`name` 這個 fiber 的 `service` 不能綁到 `provider`。
     /// 同一個 fiber 對同一個提供者只送一次。
     BindingDenied {
         fiber: FiberId,
@@ -459,6 +474,8 @@ pub enum Health {
     Failed(String),
     /// 插件自己決定不啟用，跟失敗、跟設定裡的停用分開。
     SelfDisabled(String),
+    /// 主體被 [`Kernel::seal`] 封住：不會再 apply。
+    Sealed,
     Disposed,
 }
 
@@ -596,6 +613,7 @@ pub struct Kernel {
     next_commit: u64,
     wires: Vec<binding::Wire>,
     graph_log: GraphLog,
+    grants: grant::Grants,
     limits: Limits,
     now: Instant,
     log: Box<dyn FnMut(&str)>,
@@ -623,6 +641,7 @@ impl Kernel {
             next_commit: 0,
             wires: Vec::new(),
             graph_log: GraphLog::default(),
+            grants: grant::Grants::default(),
             limits,
             now,
             log: Box::new(|line| errln!("kernel: {line}")),
@@ -699,11 +718,10 @@ impl Kernel {
         self.service_for(&Subject::root())
     }
 
-    /// 同 [`Kernel::service`]，讀的是 `subject` 這個主體自己的提供者。
+    /// 同 [`Kernel::service`]，讀的是 `subject` 這個主體自己的提供者。主體被封住回 [`KernelError::Expired`]，
+    /// 政策表沒讓宿主讀回 [`KernelError::Denied`]。
     pub fn service_for<S: Service>(&self, subject: &Subject) -> Result<&S, KernelError> {
-        let uid = self
-            .visible_uid(S::NAME, subject)
-            .ok_or(KernelError::Inactive { service: S::NAME })?;
+        let uid = self.host_uid(S::NAME, subject)?;
         service::downcast(
             self.store
                 .get(uid)
@@ -713,9 +731,7 @@ impl Kernel {
 
     /// 規則同 [`Kernel::service`]。改動不會通知依賴者。
     pub fn service_mut<S: Service>(&mut self) -> Result<&mut S, KernelError> {
-        let uid = self
-            .visible_uid(S::NAME, &Subject::root())
-            .ok_or(KernelError::Inactive { service: S::NAME })?;
+        let uid = self.host_uid(S::NAME, &Subject::root())?;
         service::downcast_mut(
             self.store
                 .get_mut(uid)
@@ -725,7 +741,9 @@ impl Kernel {
 
     /// 照名字取一個用 [`Cx::expose`] 提供、提供者是 ACTIVE 的服務，連同它這次 provide 的 uid：uid 變了就是換了一個實體。
     pub fn remote(&mut self, name: &str) -> Option<(u64, &mut dyn Remote)> {
-        let uid = self.visible_uid(name, &Subject::root())?;
+        let uid = self
+            .visible_uid(name, &Subject::root())
+            .filter(|uid| self.host_allows(*uid))?;
         let imp = self.store.get_mut(uid)?;
         let as_remote = imp.remote?;
         Some((uid, as_remote(imp.value.as_mut())?))
@@ -734,6 +752,7 @@ impl Kernel {
     /// 每一個提供者是 ACTIVE 的過橋服務各叫一次 `f(名字, 服務)`。
     pub fn for_each_remote(&mut self, mut f: impl FnMut(&'static str, &mut dyn Remote)) {
         let slots = &self.slots;
+        let grants = &self.grants;
         for (_, imp) in self.store.iter_mut() {
             let Some(as_remote) = imp.remote else {
                 continue;
@@ -742,7 +761,9 @@ impl Kernel {
                 .get(imp.owner.index as usize)
                 .filter(|slot| slot.generation == imp.owner.generation)
                 .and_then(|slot| slot.fiber.as_ref())
-                .is_some_and(|fiber| fiber.state == State::Active);
+                .is_some_and(|fiber| {
+                    fiber.state == State::Active && !grants.subject_sealed(&fiber.subject)
+                });
             if !active {
                 continue;
             }
@@ -863,7 +884,7 @@ impl Kernel {
     }
 
     /// 明確接線：`consumer` 的 `service` 只綁 `provider` 這一列（fiber）提供的實體，取代自動解析。
-    /// 主體不同又沒有共享給消費者，回 [`KernelError::Denied`]、送一筆 [`KernelEvent::BindingDenied`]，接線不記；
+    /// 任一邊被封住回 [`KernelError::Expired`]。擁有者檢查或政策表不讓消費者綁，回 [`KernelError::Denied`]、送一筆 [`KernelEvent::BindingDenied`]，接線不記；
     /// 提供者還沒提供這個服務時先記下，等提供了才查，查不過一樣送 `BindingDenied`、消費者停在 PENDING。
     /// 同一個消費者同一個服務再接一次是換接線。已經綁了的消費者，綁的實體正好是接線指的那一列提供的就不動；指向別列，綁定失效、重新解析。
     pub fn wire(
@@ -874,6 +895,9 @@ impl Kernel {
     ) -> Result<(), KernelError> {
         let c = self.fiber(consumer).ok_or(KernelError::UnknownFiber)?;
         self.fiber(provider).ok_or(KernelError::UnknownFiber)?;
+        if self.is_sealed(consumer) || self.is_sealed(provider) {
+            return Err(KernelError::Expired);
+        }
         if !c.inject.iter().any(|(n, _)| n == service) {
             return Err(KernelError::NotInjected {
                 service: service.to_string(),
@@ -1002,23 +1026,34 @@ impl Kernel {
     }
 
     fn denied(&self, consumer: FiberId, service: &str, provider: FiberId) -> KernelError {
+        let subject = |id| {
+            self.fiber(id)
+                .map_or_else(Subject::root, |f| f.subject.clone())
+        };
+        let share = self
+            .store
+            .of_owner(service, provider)
+            .and_then(|uid| self.store.get(uid))
+            .and_then(|imp| imp.share.as_ref());
+        let owned = binding::may_bind(&subject(consumer), &subject(provider), share);
+        let (consumer, provider) = (subject(consumer).to_string(), subject(provider).to_string());
         KernelError::Denied {
             service: service.to_string(),
-            consumer: self
-                .fiber(consumer)
-                .map_or_else(String::new, |f| f.subject.to_string()),
-            provider: self
-                .fiber(provider)
-                .map_or_else(String::new, |f| f.subject.to_string()),
+            reason: if owned {
+                Denial::Policy { consumer, provider }
+            } else {
+                Denial::Owner { consumer, provider }
+            },
         }
     }
 
-    /// `consumer` 綁不綁得到實體 `uid`：擁有者與前綴檢查只在這裡（[`binding::may_bind`]）。
+    /// `consumer` 綁不綁得到實體 `uid`：擁有者與前綴檢查（[`binding::may_bind`]）加政策表。
     pub(crate) fn may_bind_uid(&self, consumer: FiberId, uid: u64) -> bool {
         let (Some(c), Some(imp)) = (self.fiber(consumer), self.store.get(uid)) else {
             return false;
         };
         binding::may_bind(&c.subject, &imp.subject, imp.share.as_ref())
+            && self.policy_allows(consumer, uid)
     }
 
     pub(crate) fn push_event(&mut self, event: KernelEvent) {
@@ -1205,9 +1240,12 @@ impl Kernel {
         self.dirty.push_back(child);
     }
 
-    /// 這個 fiber 現在能不能再登記東西：還沒被收掉，也不在卸載途中。
+    /// 這個 fiber 現在能不能再登記東西：沒被封住、還沒被收掉，也不在卸載途中。
     fn can_register(&self, id: FiberId) -> Result<(), KernelError> {
         let f = self.fiber(id).ok_or(KernelError::UnknownFiber)?;
+        if self.is_sealed(id) {
+            return Err(KernelError::Expired);
+        }
         if !f.alive
             || f.state == State::Unloading
             || !matches!(f.phase, Phase::Idle | Phase::Loading { .. })
@@ -1217,11 +1255,28 @@ impl Kernel {
         Ok(())
     }
 
-    /// `subject` 自己提供的那個實體：有人提供、提供者是 ACTIVE。
+    /// 宿主讀 `subject` 的 `name`：封住、沒有提供者、政策表不讓讀各回各的錯。
+    fn host_uid(&self, name: &'static str, subject: &Subject) -> Result<u64, KernelError> {
+        if self.grants.subject_sealed(subject) {
+            return Err(KernelError::Expired);
+        }
+        let uid = self
+            .visible_uid(name, subject)
+            .ok_or(KernelError::Inactive { service: name })?;
+        if !self.host_allows(uid) {
+            return Err(KernelError::Denied {
+                service: name.to_string(),
+                reason: Denial::NotGranted,
+            });
+        }
+        Ok(uid)
+    }
+
+    /// `subject` 自己提供的那個實體：有人提供、提供者是 ACTIVE、沒被封住。
     fn visible_uid(&self, name: &str, subject: &Subject) -> Option<u64> {
         let uid = self.store.uid_of(name, subject)?;
         let imp = self.store.get(uid)?;
-        (self.fiber(imp.owner)?.state == State::Active).then_some(uid)
+        self.serving(imp.owner).then_some(uid)
     }
 
     fn alloc(&mut self, fiber: Fiber) -> FiberId {

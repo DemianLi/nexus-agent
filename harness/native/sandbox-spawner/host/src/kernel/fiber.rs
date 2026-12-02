@@ -147,7 +147,7 @@ enum Resolve {
     Found(u64),
     Missing,
     Mismatch(u64),
-    /// 明確接線指的提供者，消費者的主體綁不到。
+    /// 提供者在，但擁有者檢查或政策表不讓消費者綁。
     Denied(u64),
     /// 看得到的提供者不只一個，又沒有明確接線。
     Ambiguous(Vec<u64>),
@@ -176,6 +176,9 @@ impl Kernel {
     /// `Cx::service` 取得到的實體：自己提供的，或宣告了、committed 了的。
     pub(crate) fn service_uid(&self, id: FiberId, name: &'static str) -> Result<u64, KernelError> {
         let f = self.fiber(id).ok_or(KernelError::UnknownFiber)?;
+        if self.is_sealed(id) {
+            return Err(KernelError::Expired);
+        }
         for uid in f.provisions() {
             if self.store.get(uid).is_some_and(|i| i.name == name) {
                 return Ok(uid);
@@ -184,17 +187,25 @@ impl Kernel {
         if !f.inject.iter().any(|(n, _)| n == name) {
             return Err(KernelError::Undeclared { service: name });
         }
-        f.committed
+        let uid = f
+            .committed
             .iter()
             .find(|(n, _)| n == name)
             .map(|(_, uid)| *uid)
-            .ok_or(KernelError::Inactive { service: name })
+            .ok_or(KernelError::Inactive { service: name })?;
+        if self.store.get(uid).is_some_and(|i| self.is_sealed(i.owner)) {
+            return Err(KernelError::Expired);
+        }
+        Ok(uid)
     }
 
     pub(crate) fn health(&self, id: FiberId) -> Health {
         let Some(f) = self.fiber(id) else {
             return Health::Disposed;
         };
+        if matches!(f.state, State::Pending | State::Failed) && self.is_sealed(id) {
+            return Health::Sealed;
+        }
         match f.state {
             State::Active => Health::Active,
             State::Loading => Health::Loading,
@@ -249,8 +260,7 @@ impl Kernel {
             .wires
             .iter()
             .find(|w| w.consumer == id && w.service == *name);
-        let ok = self.fiber(imp.owner).map(|p| p.state) == Some(State::Active)
-            && wired.is_none_or(|w| w.provider == imp.owner);
+        let ok = self.serving(imp.owner) && wired.is_none_or(|w| w.provider == imp.owner);
         ok.then_some(*uid)
     }
 
@@ -281,12 +291,12 @@ impl Kernel {
                 uid
             }
             None => {
-                let seen: Vec<u64> = all
+                let owned: Vec<u64> = all
                     .into_iter()
                     .filter(|u| {
                         self.store.get(*u).is_some_and(|i| {
                             i.owner != id
-                                && self.fiber(i.owner).map(|p| p.state) == Some(State::Active)
+                                && self.serving(i.owner)
                                 && super::binding::may_bind(
                                     &consumer.subject,
                                     &i.subject,
@@ -295,8 +305,18 @@ impl Kernel {
                         })
                     })
                     .collect();
+                let seen: Vec<u64> = owned
+                    .iter()
+                    .copied()
+                    .filter(|u| self.policy_allows(id, *u))
+                    .collect();
                 match seen.as_slice() {
-                    [] => return Resolve::Missing,
+                    // 擁有者看得到、只有政策表擋住的，要進稽核，不能當成沒有提供者。
+                    [] => {
+                        return owned
+                            .first()
+                            .map_or(Resolve::Missing, |u| Resolve::Denied(*u))
+                    }
                     [uid] => *uid,
                     _ => return Resolve::Ambiguous(seen),
                 }
@@ -305,7 +325,7 @@ impl Kernel {
         let Some(imp) = self.store.get(uid) else {
             return Resolve::Missing;
         };
-        if imp.owner == id || self.fiber(imp.owner).map(|f| f.state) != Some(State::Active) {
+        if imp.owner == id || !self.serving(imp.owner) {
             return Resolve::Missing;
         }
         if let Some((range, _)) = range {
@@ -320,7 +340,12 @@ impl Kernel {
         let mut out = Vec::new();
         for id in self.ids() {
             let Some(f) = self.fiber(id) else { continue };
-            if f.state != State::Pending || !f.alive || f.error.is_some() || f.disabled.is_some() {
+            if f.state != State::Pending
+                || !f.alive
+                || f.error.is_some()
+                || f.disabled.is_some()
+                || self.is_sealed(id)
+            {
                 continue;
             }
             for decl in &f.inject {
@@ -354,8 +379,10 @@ impl Kernel {
     }
 
     fn compute_target(&mut self, id: FiberId) -> Option<Vec<u64>> {
+        let sealed = self.is_sealed(id);
         let f = self.fiber(id)?;
-        if !f.alive || f.error.is_some() || f.disabled.is_some() {
+        // 根 fiber 沒有插件，封住整棵樹時只擋它再登記，不卸它。
+        if !f.alive || f.error.is_some() || f.disabled.is_some() || (sealed && f.parent.is_some()) {
             return None;
         }
         let mut epoch = Vec::new();
@@ -465,10 +492,11 @@ impl Kernel {
     }
 
     fn step(&mut self, id: FiberId) {
+        let sealed = self.is_sealed(id);
         let Some(f) = self.fiber(id) else { return };
         match f.phase {
             Phase::Loading { .. } => {
-                if !f.alive || f.stale {
+                if !f.alive || f.stale || sealed {
                     self.cancel_plugin(id);
                     self.start_unload(id);
                 }

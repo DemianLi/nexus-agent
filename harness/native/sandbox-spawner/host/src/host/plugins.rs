@@ -9,7 +9,7 @@
 //! - `name` 必填，要是編進這支執行檔的插件（[`specs`]）。
 //! - `config` 選填，原封不動交給插件的 `build`：裡面的鍵由插件自己判，判不過是那一列的 `ConfigRejected`，其他列照掛。
 //! - `disabled` 選填，只收字面布林；`null` 當沒寫。
-//! - `intercept` 還沒做（#2596），寫了就整份拒絕；其他不認得的鍵也一樣。
+//! - `intercept` 不做（用內核的綁定參數，見 [`crate::kernel::grant`]），寫了就整份拒絕；其他不認得的鍵也一樣。
 //!
 //! 檔案不存在是空樹；讀不了、超過 [`MAX_FILE`]、JSON 壞了或哪一列不合上面的規則，整份拒絕，宿主以設定壞了結束。
 
@@ -22,8 +22,9 @@ use crate::kernel::{Fields, Row, Spec};
 /// 插件清單最大幾個位元組。
 pub const MAX_FILE: u64 = 1 << 20;
 
-/// 還沒做的列欄位：寫了就拒絕，指到它的卡。
+/// 不做的列欄位：寫了就拒絕，指到取代它的卡。
 const INTERCEPT_KEY: &str = "intercept";
+const INTERCEPT_CARD: &str = "https://github.com/DemianLi/nexus-agent/issues/3407";
 
 /// 編進這支執行檔、`--plugins` 可以用名字指到的插件。出貨的建置只有 `mcp`。
 pub fn specs() -> &'static [&'static Spec] {
@@ -79,8 +80,7 @@ fn row(item: &Value, specs: &[&'static Spec]) -> Result<Row, String> {
     }
     if item.get(INTERCEPT_KEY).is_some() {
         return Err(format!(
-            "{INTERCEPT_KEY} 還沒做，見 https://github.com/DemianLi/nexus-agent/issues/{}",
-            crate::kernel::CARD_LOADER_DIFF
+            "{INTERCEPT_KEY} 不做，改用內核的綁定參數，見 {INTERCEPT_CARD}"
         ));
     }
     let mut fields = Fields::new(item).map_err(|err| err.0)?;
@@ -182,11 +182,11 @@ mod tests {
     }
 
     #[test]
-    fn intercept_is_refused_with_its_card() {
+    fn intercept_is_refused_and_points_to_binding_params() {
         let err = parsed(r#"[{"name":"a"},{"name":"a","intercept":{}}]"#).unwrap_err();
         assert!(err.starts_with("第 2 列："), "{err}");
         assert!(
-            err.contains("intercept") && err.contains("/issues/2596"),
+            err.contains("intercept 不做") && err.contains("/issues/3407"),
             "{err}"
         );
     }

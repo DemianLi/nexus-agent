@@ -1064,14 +1064,14 @@ mod plugins {
     }
 
     #[test]
-    fn intercept_stops_the_host_and_points_to_its_card() {
+    fn intercept_stops_the_host_and_points_to_binding_params() {
         let (socket, plugins) = host_with(
             "plugins-intercept",
             Some(r#"[{"name":"test-echo","intercept":{}}]"#),
         );
         let stderr = refused(&socket, &plugins);
         assert!(
-            stderr.contains("intercept") && stderr.contains("/issues/2596"),
+            stderr.contains("intercept 不做") && stderr.contains("/issues/3407"),
             "{stderr}"
         );
     }
