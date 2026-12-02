@@ -18,8 +18,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { PairClient } from '@nexus/host-bridge';
+import { AGENT_INSTRUCTIONS_MIDDLEWARE_NAME } from '@nexus/plugin-agent-instructions';
 import { ASK_USER_QUESTION_TOOL_NAME } from '@nexus/plugin-ask-user';
-import { TIME_CONTEXT_MARKER } from '@nexus/plugin-time-context';
+import { TIME_CONTEXT_MARKER, TIME_CONTEXT_MIDDLEWARE_NAME } from '@nexus/plugin-time-context';
 import {
   answerResponse,
   emptyConversation,
@@ -66,6 +67,8 @@ interface RosterEntry {
   readonly listRow?: string;
   /** 這顆插件登記工具時，工具名；用來在卸載那一步看登記處。沒有工具的省略。 */
   readonly tool?: string;
+  /** 這顆插件登記 `agent/pre-step` listener 時，listener 名；用來在卸載那一步看登記處。沒有的省略。 */
+  readonly preStep?: string;
   /** 呼叫那一步的腳本。 */
   readonly turns: readonly ScriptedTurn[];
   /** 放進工作區的檔（相對路徑 → 內容）；有給就帶 `--workspace`。 */
@@ -142,6 +145,7 @@ const ROSTER: readonly RosterEntry[] = [
   },
   {
     id: 'agent-instructions',
+    preStep: AGENT_INSTRUCTIONS_MIDDLEWARE_NAME,
     turns: [{ content: '好。' }],
     workspace: { 'AGENTS.md': AGENTS_TEXT },
     async call({ say, logText }) {
@@ -151,6 +155,7 @@ const ROSTER: readonly RosterEntry[] = [
   },
   {
     id: 'time-context',
+    preStep: TIME_CONTEXT_MIDDLEWARE_NAME,
     turns: [{ content: '好。' }],
     async call({ say, logText }) {
       await say('現在幾點');
@@ -171,7 +176,7 @@ const disabledExcept = (id: string): string =>
 
 describe.skipIf(BIN === undefined)(
   '各批共用：掛上、呼叫（真的組合行程加真的對話行程，#3459）',
-  { timeout: 120_000 },
+  { timeout: 60_000 },
   () => {
     it.each(ROSTER.map((entry) => [entry.id, entry] as const))(
       '%s：一輪腳本對話呼叫到它，內核判 Active',
@@ -266,7 +271,7 @@ afterEach(async () => {
 
 describe.skipIf(BIN === undefined)(
   '各批共用：卸載（真的樹、真的葉子薄層、真的內核，#3459）',
-  { timeout: 90_000 },
+  { timeout: 60_000 },
   () => {
     async function boot(): Promise<Booted> {
       const composition = await Composition.start(kernelTreeDocument());
@@ -329,6 +334,9 @@ describe.skipIf(BIN === undefined)(
         if (entry.tool !== undefined) {
           expect(one.root.tree.kernelTools(entry.id)).toContain(entry.tool);
         }
+        if (entry.preStep !== undefined) {
+          expect(one.root.tree.kernelPreSteps(entry.id)).toEqual([entry.preStep]);
+        }
         const removed = await one.list([]);
         expect(removed.dropped).toEqual([]);
         await until(
@@ -340,6 +348,7 @@ describe.skipIf(BIN === undefined)(
         expect(line).toContain('signal 已 abort');
         expect(line).toMatch(/收回 [1-9]\d* 筆登記/);
         expect(one.root.tree.kernelTools(entry.id)).toEqual([]);
+        expect(one.root.tree.kernelPreSteps(entry.id)).toEqual([]);
       },
     );
   },
