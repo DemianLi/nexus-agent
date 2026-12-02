@@ -17,6 +17,8 @@ import { formatComposition, measureShippedComposition } from './composition.js';
 import { deriveDelta } from './pass-k.js';
 import { formatBaseline, formatDelta, formatPaired, maxRequests, trialsByCase } from './report.js';
 import { runL1Live } from './live.js';
+import { createLazySchemaEntry } from './lazy-schema.js';
+import { shippedServePlugins } from '../../fixtures.js';
 import { l1DatasetVersion, parseL1ResultFile, startL1ResultFile } from './run.js';
 import type { L1Case } from './types.js';
 import { shortHash } from '../result-file.js';
@@ -38,6 +40,7 @@ const USAGE = `用法：eval:l1 [模式] [選項]
   --run --approved-requests <N> 打真端點（預設模型 ${DEFAULT_LIVE_MODEL_ID}）。N 是 demian 核可的請求數，就是出口 POST 的上限（429 重試也各算一個）：第 N+1 個 POST 不轉出去，跑停在那一筆，結果檔照常寫 footer。
 
 選項：
+  --lazy-schema        第 2 項實驗 (a)：工具只送名稱加一行，模型用 load_tools 載入完整定義（只跟 --run 用）。
   --samples <K>        每題跑 K 次，預設 1。
   --cases <id,...>     只跑指定題目，預設 ${L1_CASES.length} 題全部：${L1_CASES.map((c) => c.id).join(' / ')}
   --min-interval-ms <N>  出口兩個 POST 之間至少隔 N 毫秒，預設 ${DEFAULT_L1_THROTTLE.minIntervalMs}；0 不節流。
@@ -151,6 +154,13 @@ async function runLive(argv: readonly string[]): Promise<void> {
     createModel,
     writer,
     throttle,
+    ...(argv.includes('--lazy-schema')
+      ? {
+          trial: {
+            plugins: async () => [...(await shippedServePlugins()), createLazySchemaEntry()],
+          },
+        }
+      : {}),
     log: (line) => console.log(line),
   });
   console.log(

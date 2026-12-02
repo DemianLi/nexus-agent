@@ -14,7 +14,7 @@ export interface RunL1LiveOptions {
   readonly upstream: string;
   readonly createModel: (baseUrl: string) => AgentModel;
   readonly writer: L1ResultWriter;
-  readonly trial?: Pick<RunL1Options, 'recursionLimit' | 'deadlineMs'>;
+  readonly trial?: Pick<RunL1Options, 'recursionLimit' | 'deadlineMs' | 'plugins'>;
   readonly throttle?: L1Throttle;
   readonly sleep?: (ms: number) => Promise<void>;
   readonly log?: (line: string) => void;

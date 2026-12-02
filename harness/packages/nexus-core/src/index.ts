@@ -283,8 +283,14 @@ export { INJECTION_DEFERRED_BYTES_KEY, currentInjectionSources } from './injecti
 export type { InjectionSourceReport } from './injection-sources.js';
 export type { ModelCallNext, ModelCallRequest, ModelCallStep } from './model-call-step.js';
 export { modelCallStepOf, withModelCallStep, wrapModelCallFromStep } from './model-call-step.js';
-export type { ToolAddition, ToolAdmission } from './tool-resolution.js';
-export { addedTools, originalToolOf, toolDescriptionOf, toolNameOf } from './tool-resolution.js';
+export type { ToolAddition, ToolAdmission, ToolOverride } from './tool-resolution.js';
+export {
+  addedTools,
+  originalToolOf,
+  overriddenTools,
+  toolDescriptionOf,
+  toolNameOf,
+} from './tool-resolution.js';
 export { admittedTools } from './tool-resolution.js';
 export {
   evictedToolResultText,

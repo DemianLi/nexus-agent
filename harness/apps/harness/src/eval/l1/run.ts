@@ -1,7 +1,7 @@
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import type { AgentModel } from '@nexus/core';
+import type { AgentModel, PluginEntry } from '@nexus/core';
 
 import { classify, EVAL_DEADLINE_MS, EVAL_RECURSION_LIMIT } from '../compare.js';
 import { defaultResultDir, readGitProvenance, redactMessage, shortHash } from '../result-file.js';
@@ -73,6 +73,8 @@ export interface RunL1Options {
   /** 毫秒；`0` 不設。 */
   readonly deadlineMs?: number;
   readonly signal?: AbortSignal;
+  /** 每個 trial 造一份插件清單；省略即 serve 的出貨清單（實驗用，例如 `--lazy-schema`）。 */
+  readonly plugins?: () => Promise<readonly PluginEntry[]>;
 }
 
 function asBenchmarkCase(testCase: L1Case): BenchmarkCase {
@@ -120,6 +122,7 @@ export async function runL1Trial(testCase: L1Case, options: RunL1Options): Promi
   try {
     const run = await runBenchmarkCase(asBenchmarkCase(testCase), {
       model,
+      ...(options.plugins === undefined ? {} : { plugins: await options.plugins() }),
       recursionLimit: options.recursionLimit ?? EVAL_RECURSION_LIMIT,
       calls,
       snapshotFiles: true,
