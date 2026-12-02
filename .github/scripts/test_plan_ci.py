@@ -250,6 +250,11 @@ class ScanGuardTest(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertNotIn('apps/harness/src/session-files-single-owner.test.ts', self.selected([path]))
 
+    def test_judgement_table_for_a_documentation_only_change(self) -> None:
+        self.assertEqual(feature(['docs/a.md']), {'mode': 'light', 'ts': 'false', 'rust': 'false', 'pack': 'false'})
+        scope = plan_ci.light(['docs/a.md'], self.names, lambda p: p == 'docs/a.md', None, self.dirs)
+        self.assertFalse(plan_ci.needs_node(scope))
+
     def test_judgement_table_for_a_source_that_does_not_pack(self) -> None:
         path = 'harness/apps/harness/src/eval/runner.ts'
         self.assertEqual(feature([path]), {'mode': 'light', 'ts': 'false', 'rust': 'false', 'pack': 'false'})
