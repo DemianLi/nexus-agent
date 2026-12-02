@@ -633,7 +633,7 @@
         "content": [
           {
             "type": "text",
-            "text": "You are the internal chatbot assistant of an enterprise, powered by the nvidia/nemotron-3.5-lightning-30b-a3b model.\n\n"
+            "text": "You are the internal chatbot assistant of an enterprise, powered by the nvidia/nemotron-3.5-lightning-30b-a3b model. Reply in the language the user writes in.\n\n"
           },
           {
             "type": "text",
@@ -1289,7 +1289,7 @@
         "content": [
           {
             "type": "text",
-            "text": "You are the internal chatbot assistant of an enterprise, powered by the nvidia/nemotron-3.5-lightning-30b-a3b model.\n\n"
+            "text": "You are the internal chatbot assistant of an enterprise, powered by the nvidia/nemotron-3.5-lightning-30b-a3b model. Reply in the language the user writes in.\n\n"
           },
           {
             "type": "text",

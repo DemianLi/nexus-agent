@@ -234,7 +234,7 @@
   name: '@nexus/plugin-system-prompt'
   config:
     includeHarnessIdentity: false
-    personaPrefix: 'You are the internal chatbot assistant of an enterprise, powered by the {{model}} model.'
+    personaPrefix: 'You are the internal chatbot assistant of an enterprise, powered by the {{model}} model. Reply in the language the user writes in.'
     personaSuffix: ''
 
 # ── core 的設定 ──────────────────────────────────────────────────────────────

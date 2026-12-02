@@ -192,6 +192,7 @@ describe('出貨的系統提示詞只有一句角色（#3017）', () => {
     expect(text).not.toContain('working directory');
     expect(text.match(/internal chatbot assistant/g)).toHaveLength(1);
     expect(text).not.toContain('You are an AI agent powered by');
+    expect(text.match(/Reply in the language the user writes in\./g)).toHaveLength(1);
     expect(text).not.toMatch(/Read (an existing|a) file before|fs-observation-policy/u);
   });
 });

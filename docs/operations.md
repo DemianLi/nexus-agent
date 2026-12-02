@@ -3197,7 +3197,7 @@ thread 的第一句話開跑、主回覆的第一次模型呼叫送出之後，�
 - id: system-prompt
   config:
     includeHarnessIdentity: false # 設成 true 時，最前面多一句 "You are an AI agent powered by nexus-agent."
-    personaPrefix: 'You are the internal chatbot assistant of an enterprise, powered by the {{model}} model.'
+    personaPrefix: 'You are the internal chatbot assistant of an enterprise, powered by the {{model}} model. Reply in the language the user writes in.'
     personaSuffix: ''
 ```
 
