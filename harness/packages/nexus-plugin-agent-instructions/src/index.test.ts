@@ -560,7 +560,6 @@ describe('什麼時候不注入（查找不是 ok、或沒有 backend）', () =>
 });
 
 describe('新契約（v2）：manifest 與 apply（#1474）', () => {
-  /** 掛一次：`agentLoop` handle 只記登記，`fs` handle 是查找的替身（backend 是替身）。 */
   async function mount(
     files: Record<string, string>,
     lookups: unknown[] = [],

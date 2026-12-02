@@ -1,10 +1,3 @@
-/**
- * 批 1（echo、memory、ask-user、agent-instructions、time-context，#3409）的新一致性套件：每顆插件走真的組合行程加真的葉子薄層，
- * 七格（`contract`、`manifest`、`handles`、`config`、`unload`、`missing`、`stale`）全綠，而且真的跑了（`ran` 為真）。
- *
- * handle 的另一頭是測試自己的登記處：每個登記進去的東西都經 `scope.defer` 交給這一列保管，`residue` 數登記處裡還活著的東西。
- */
-
 import {
   manifest as agentInstructionsManifest,
   plugin as agentInstructions,
@@ -23,7 +16,6 @@ import type { RowScope } from './kernel-leaf.js';
 
 const GUARD = { timeout: 120_000 };
 
-/** 一個登記處：`take` 登記一個東西、交 disposer 給這一列；`live` 是還活著的數量。 */
 function registry() {
   const live = new Set<object>();
   const take = (scope: RowScope): object => {

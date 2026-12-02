@@ -67,18 +67,12 @@ export type MemoryConfig = z.infer<typeof memoryConfigSchema>;
 /** 工廠收的東西：schema 的輸入面。 */
 export type MemoryPluginOptions = z.input<typeof memoryConfigSchema>;
 
-/** 記憶來源登記處的 handle：只用 `addSource`。登記的東西由 handle 的另一頭保管，這一列卸載時收回。 */
 export interface MemoryHandle {
   addSource(path: string): unknown;
 }
 
 const memory = defineHandle<MemoryHandle>()('memory', '^1.0.0');
 
-/**
- * 新契約的 manifest（`contract: 'v2'`）。**這顆在 single 模式還沒有對應的樹上提供者**（沒有 `memory` 服務那一列），所以出貨與
- * `cordis.yml` 的 `insert` 走下面的 {@link memoryPlugin}（`NexusPlugin` 外殼，包同一個 {@link apply}）；`memory` 在樹上成為服務
- * 不在批 1。
- */
 export const manifest = defineManifestV2({
   id: 'memory',
   version: '0.1.0',
@@ -91,7 +85,6 @@ export const manifest = defineManifestV2({
   capabilities: [],
 });
 
-/** 新契約的 plugin：把每個來源交給 `memory` handle。 */
 export const plugin = definePluginV2({
   manifest,
   apply(handles, config, signal) {
@@ -104,9 +97,6 @@ export const plugin = definePluginV2({
 export const apply = plugin.apply;
 
 /**
- * memory plugin 的 `NexusPlugin` 外殼：薄薄一層，把 `registry.memory` 當 `memory` handle 交給 {@link apply}。
- * 撤銷由 registry 自己的 undo 堆疊收，所以這裡的 `signal` 不會被 abort。
- *
  * **這個 plugin 只覆蓋 root agent。** 基座組裝 subagent 的那段
  * （`buildSubagentMiddleware(input, isForkable)`）只在 `isForkable` 為真時才把 root 的
  * memory middleware 併進去，而 `SubAgent` 定義上**沒有 `memory` 欄位**可以自帶

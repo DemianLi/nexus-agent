@@ -10,7 +10,7 @@
  * ## 形狀
  *
  * 新契約（`@nexus/sdk/v2`，設計 `docs/design/plugin-contract-and-kernel.md` K1、K2）：具名匯出 `manifest`（`contract: 'v2'`）、
- * `apply(handles, config, signal)` 與把兩者包起來的 `plugin`；**不再有 `name`／`inject`／`Config`，也沒有 `Context`**。
+ * `apply(handles, config, signal)` 與把兩者包起來的 `plugin`。
  *
  * - 要的 handle 在 manifest 的 `consumes` 宣告（`tools`，`^2.0.0`），`apply` 只拿得到宣告過的那些加 `log`。
  * - 登記工具的 disposer 由 handle 的另一頭（單進程的轉接層、組合進程的葉子薄層）保管：這一列卸載時先 abort `signal`、再逆序收回。
@@ -72,17 +72,12 @@ export function createEchoTool(prefix: string = DEFAULT_ECHO_PREFIX): NexusTool 
   });
 }
 
-/**
- * echo 拿到的 `tools` handle：只用登記。登記的東西由葉子薄層（或單進程的轉接層）保管 disposer，這一列卸載時先 abort `signal`、再逆序收回，
- * 插件自己不收。
- */
 export interface EchoToolsHandle {
   register(tool: NexusTool): unknown;
 }
 
 const tools = defineHandle<EchoToolsHandle>()('tools', '^2.0.0');
 
-/** 設定的 schema 是 `manifest.config`，不另外匯出第二份名字（K1）。 */
 export const manifest = defineManifestV2({
   id: 'echo',
   version: '0.1.0',
@@ -96,15 +91,6 @@ export const manifest = defineManifestV2({
   capabilities: [],
 });
 
-/**
- * 掛上：把回聲工具登記進 `tools` handle。
- *
- * 不寫 `log`：舊入口 `apply(ctx)` 掛上時沒有日誌行，single 模式（出貨）的啟動輸出照舊。
- *
- * @param handles - 這一列拿到的 handle（`tools` 與每列都有的 `log`）。
- * @param config - 驗過的設定。
- * @param signal - 這一列卸載時 abort。
- */
 export const plugin = definePluginV2({
   manifest,
   apply(handles, config, signal) {

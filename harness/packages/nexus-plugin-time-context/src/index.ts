@@ -440,16 +440,13 @@ export function createTimeContextListener(options: TimeContextListenerOptions): 
   };
 }
 
-/** `agentLoop` handle：只用登記 `preStep` listener。 */
 export type TimeContextLoopHandle = Pick<AgentLoop, 'preStep'>;
 
-/** `sessionLookup` handle：呼叫當下拿這條 thread 的日誌。 */
 export type TimeContextSessionHandle = Pick<SessionLookupService, 'forCall'>;
 
 const agentLoop = defineHandle<TimeContextLoopHandle>()('agentLoop', '^1.0.0');
 const sessionLookup = defineHandle<TimeContextSessionHandle>()('sessionLookup', '^1.0.0');
 
-/** manifest 的 `config` 是 {@link timeContextConfigSchema}：`strictObject`，未知欄位讓載入失敗。 */
 export const manifest = defineManifestV2({
   id: 'time-context',
   version: '0.1.0',

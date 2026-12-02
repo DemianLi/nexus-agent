@@ -747,10 +747,7 @@ export async function resolveEntryModule(entry: ConfigEntry): Promise<PluginEntr
       `條目 ${describeEntry(entry)} 載不起來：${String((error as Error).message)}`,
     );
   }
-  // **判別式只有一個**（`plugin-tree.ts` 的 `isFunctionPluginModule`）：有 `manifest` 具名匯出就是樹上的函式插件，
-  // 不是 `NexusPlugin`，不看 default。Include 的允許名單從走這條路的列算出來，兩邊用同一支所以不會漂移。
-  // 例外只有一種：新契約（`contract: 'v2'`）的模組在 single 模式還沒有它要的宿主服務，所以帶一個 `NexusPlugin` 外殼當 default
-  // （批 1 的 `@nexus/plugin-memory`：樹上沒有 `memory` 服務那一列）。有外殼就走外殼，行為與遷移前相同；沒有外殼的 v2 模組照常走橋接。
+  // Include 的允許名單從走 `bridgeEntry` 的列（`isBridgeEntry`）算出來，所以兩邊不會漂移。
   if (
     isFunctionPluginModule(module) &&
     !(isV2Module(module) && isPluginShaped(module['default']))

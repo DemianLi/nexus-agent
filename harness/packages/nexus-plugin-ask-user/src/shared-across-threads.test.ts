@@ -29,10 +29,6 @@ interface Mounted {
   readonly tool: StructuredToolInterface;
 }
 
-/**
- * 掛一次：行程級的答題管道給定一個值（宿主在建樹時決定），這一份工具服務 `threads` 裡的每一條。
- * `threads` 只用來讓呼叫端寫得出「這一份服務幾條」——工具不需要事先知道有哪些 thread，身分從每次呼叫的設定來。
- */
 async function mountWith(channel: ApprovalChannel | undefined): Promise<Mounted> {
   const registered: NexusTool[] = [];
   await askUser.apply(

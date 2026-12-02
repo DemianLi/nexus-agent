@@ -33,9 +33,8 @@ import { repositoryRoot } from './package-invariants.js';
 
 const ROOT = repositoryRoot();
 
-/** 這個 repo 現在有的插件套件數。**寫死**：拿掃描的結果自己比自己驗不出東西。舊插件 18 顆，加上 echo、token-meter、trajectory 與 time-context。批 1（#3409）之後，echo、ask-user、agent-instructions、time-context 與 memory 是新契約（`contract: 'v2'`），不算「遷出」（不再跑舊套件），另列 {@link EXPECTED_V2}。agent-instructions、skills、feedback、ask-user、todo、submit-record、present、system-prompt、goal 與 permission-presets 本來就是一個套件，遷出不改總數；`@nexus/skills`、`@nexus/commands`、`@nexus/feedback`、`@nexus/goal`、`@nexus/agent-loop`、`@nexus/system-prompt`、`@nexus/permission-presets`、`@nexus/approval-channel`、`@nexus/tool-result`、`@nexus/session` 與 `@nexus/fs` 一樣是定義套件、不在 `nexus-plugin-*` 底下。`@nexus/session` 不是插件（目錄是 `harness/packages/nexus-session`，不在 `nexus-plugin-*` 底下），掃描器的定義就是目錄前綴，所以總數不因它而動。 */
+/** 這個 repo 現在有的插件套件數。**寫死**：拿掃描的結果自己比自己驗不出東西。 */
 const EXPECTED_PLUGIN_PACKAGES = 22;
-/** 新契約（`contract: 'v2'`）的套件：不跑舊的 `checkConformance`，改由 `checkKernelConformance` 量。 */
 const EXPECTED_V2 = [
   '@nexus/plugin-agent-instructions',
   '@nexus/plugin-ask-user',

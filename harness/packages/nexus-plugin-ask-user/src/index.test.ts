@@ -41,7 +41,6 @@ interface Registered {
   readonly options: ToolRegisterOptions | undefined;
 }
 
-/** 掛上：`tools` handle 是一張只記登記的表，`approvalChannel` handle 回宿主給的值（`undefined` 是沒有指定）。 */
 async function mount(channel: ApprovalChannel | undefined, signal = new AbortController().signal) {
   const entries: Registered[] = [];
   await askUser.apply(

@@ -180,8 +180,6 @@ describe('C：echo 在啟動試組就掉了', () => {
 
   it('試組在 apply 掉了（設定驗得過）：不重試，寫入口改了宣告後下一條 thread 重試、echo 回來', async () => {
     const { dir, env } = home();
-    // 一顆沿用真 echo 的 manifest（`contract: 'v2'`）、只在 `prefix` 是「壞」時於 apply 裡拋的 echo。
-    // 設定過得了 schema，所以是「組裝時才掉」（試組的 apply 階段）那一類，走的是 `knownAssembly` 不重試那條。
     const witness = join(dir, 'applied.txt');
     const module = join(dir, 'flaky-echo.mjs');
     writeFileSync(

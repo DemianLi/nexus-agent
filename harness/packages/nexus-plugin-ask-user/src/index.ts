@@ -33,10 +33,10 @@
  * 子代理叫這個工具一律被拒，碼是 `DELEGATED_CALLER`（{@link DELEGATED_CALLER_ERROR}）。載體是
  * `rootOnly`：fold 把每個子代理那一份換成拒絕樁，句與碼由這裡帶。所以上面那個判準只管 root。
  *
- * ## 遷上 Cordis 樹（[#1458](https://github.com/DemianLi/nexus-agent/issues/1458)，Part of #1385）
+ * ## 遷上樹（[#1458](https://github.com/DemianLi/nexus-agent/issues/1458)，Part of #1385）
  *
- * 新契約（`@nexus/sdk/v2`，批 1）：具名匯出 `manifest`（`contract: 'v2'`）、`apply(handles, config, signal)` 與 `plugin`，**沒有 default**，
- * 也沒有 `name`／`inject`／`Config`；`src` 不 import `@nexus/core`、`@nexus/cordis*`（套 #1420 的 lint 設定）。要的兩個 handle 由宿主給：
+ * 新契約（`@nexus/sdk/v2`）：具名匯出 `manifest`（`contract: 'v2'`）、`apply(handles, config, signal)` 與 `plugin`，**沒有 default**；
+ * `src` 不 import `@nexus/core`（套 #1420 的 lint 設定）。要的兩個 handle 由宿主給：
  *
  * - `tools`（`@nexus/tools`，契約 `^2.1.0`）：登記工具，**帶 `rootOnly` 與 `outputSchema` 兩個選項**；工具本體用 `exec.interrupt()`（`2.1.0` 起）。
  * - `approvalChannel`（`@nexus/approval-channel`，契約 `^1.0.0`）：行程級的預設答題管道。**在 `apply` 當下抓進閉包**，
@@ -259,19 +259,13 @@ export const ASK_USER_REGISTER_OPTIONS: ToolRegisterOptions = {
   rootOnly: { message: DELEGATED_CALLER_MESSAGE, error: DELEGATED_CALLER_ERROR },
 };
 
-/** `tools` handle：只用登記，帶 `rootOnly` 與 `outputSchema` 兩個選項。 */
 export type AskUserToolsHandle = Pick<ToolRegistry, 'register'>;
 
-/** `approvalChannel` handle：只用 `current()`。 */
 export type AskUserChannelHandle = Pick<ApprovalChannelService, 'current'>;
 
 const tools = defineHandle<AskUserToolsHandle>()('tools', '^2.1.0');
 const approvalChannel = defineHandle<AskUserChannelHandle>()('approvalChannel', '^1.0.0');
 
-/**
- * 這個插件的設定：沒有。`strictObject` 不是隨手選的：manifest 的 `config` 必須是 `strictObject`，未知欄位讓載入失敗是
- * 登記過的偏離，理由見 `@nexus/core` 的 `plugin.ts` 檔頭。
- */
 export const manifest = defineManifestV2({
   id: 'ask-user',
   version: '0.1.0',
@@ -285,11 +279,6 @@ export const manifest = defineManifestV2({
   capabilities: [],
 });
 
-/**
- * 掛上：把 `ask_user_question` 登記進 `tools` handle，帶 `rootOnly` 與 `outputSchema`。
- *
- * **答題管道在這裡抓進閉包**：列卸載之後抓住的那份仍可呼叫（見檔頭）。呼叫當下才問 `current()`——它是宿主交給這個行程的值，今天是常數。
- */
 export const plugin = definePluginV2({
   manifest,
   apply(handles, _config, signal) {

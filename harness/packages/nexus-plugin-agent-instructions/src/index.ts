@@ -106,7 +106,7 @@
  *
  * ## 遷上樹（[#1474](https://github.com/DemianLi/nexus-agent/issues/1474)）
  *
- * 新契約（`@nexus/sdk/v2`，批 1）：具名匯出 `manifest`（`contract: 'v2'`）、`apply(handles, config, signal)` 與 `plugin`，套 SDK lint：**不 import `@nexus/core`、`@nexus/cordis*`**，也不碰 langchain 的 middleware。要在一次呼叫開頭追加訊息，經 `agentLoop` handle
+ * 新契約（`@nexus/sdk/v2`）：具名匯出 `manifest`（`contract: 'v2'`）、`apply(handles, config, signal)` 與 `plugin`，套 SDK lint：**不 import `@nexus/core`**，也不碰 langchain 的 middleware。要在一次呼叫開頭追加訊息，經 `agentLoop` handle
  * （`@nexus/agent-loop`）登記一位 `preStep` listener；宿主建 middleware、建訊息、記日誌，來源由這裡交（`{ kind: 'plugin', form: 'instructions' }`，
  * #1567）。這個檔只管「讀什麼、渲染什麼、什麼時候不加」。寫日誌失敗時宿主原錯往外拋、這一輪失敗（#1665，見 harness 的
  * `pre-step-middleware.ts`）。
@@ -379,16 +379,11 @@ export function createAgentInstructionsListener(
 /** `agentLoop` handle：只用登記 `preStep` listener（注入帶 `form: 'instructions'`，讀呼叫上的 `contextWindow`）。 */
 export type AgentInstructionsLoopHandle = Pick<AgentLoop, 'preStep'>;
 
-/** `fs` handle：呼叫當下拿這條 thread 的 backend 與共用區前綴。 */
 export type AgentInstructionsFsHandle = Pick<FsLookupService, 'forCall'>;
 
-/**
- * `fs` 是必填，範圍照今天的 `inject`（`^2.1.0`）：理由見檔頭偏離 2。
- */
 const agentLoop = defineHandle<AgentInstructionsLoopHandle>()('agentLoop', '^1.4.0');
 const fs = defineHandle<AgentInstructionsFsHandle>()('fs', '^2.1.0');
 
-/** manifest 的 `config` 是 {@link agentInstructionsConfigSchema}：`strictObject`，未知欄位讓載入失敗。 */
 export const manifest = defineManifestV2({
   id: 'agent-instructions',
   version: '0.1.0',
@@ -402,11 +397,6 @@ export const manifest = defineManifestV2({
   capabilities: [],
 });
 
-/**
- * 掛上：登記一位 `preStep` listener。
- *
- * **兩個 handle 都在這裡抓進閉包**，列卸載之後抓住的那份仍可呼叫（見檔頭偏離 2）。**呼叫當下才 `fs.forCall`**。
- */
 export const plugin = definePluginV2({
   manifest,
   apply(handles, config, signal) {

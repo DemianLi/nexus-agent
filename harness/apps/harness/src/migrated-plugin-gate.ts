@@ -6,7 +6,7 @@
  *
  * ## 什麼叫「遷出的」
  *
- * 模組有 `manifest` 具名匯出，**判別就是 `plugin-tree.ts` 的 {@link isFunctionPluginModule}**，不另外寫 grep 或
+ * 模組有 `manifest` 具名匯出、而且不是下面的新契約，**判別就是 `plugin-tree.ts` 的 {@link isFunctionPluginModule}** 加上 {@link isV2Module} 為假，不另外寫 grep 或
  * 名單（#1416 PM 決策 Q-A／Q-B）。所以這裡要真的 import 每顆插件的入口：判別吃的是模組命名空間。入口**依檔案路徑**
  * 載入，不依 specifier：新插件不一定在 harness 的相依裡。入口載不進來是違規，指名套件，**不跳過**。
  *
@@ -22,9 +22,10 @@
  *
  * ## 新契約（`contract: 'v2'`）的插件
  *
- * 判別是 {@link isV2Module}（manifest 的 `contract` 為 `'v2'`）。它們**不屬於上面的「遷出」**：不再跑舊套件 `checkConformance`，
- * 改由 `checkKernelConformance`（`kernel-conformance.ts`）量，那支要真的組合行程、住在 `harness/apps/harness`，所以這裡查的是
- * 「`apps/harness/src` 有一條測試呼叫它、而且那條測試 import 這顆套件」（{@link v2ConformanceViolations}）。`lint` 與 `scripts` 兩項照舊。
+ * 判別是 {@link isV2Module}（manifest 的 `contract` 為 `'v2'`）。它們**不屬於上面的「遷出」**：一致性由 `checkKernelConformance`
+ * （`kernel-conformance.ts`）量，不是 `checkConformance`；那支要真的組合行程、住在 `harness/apps/harness`，所以這裡查的是
+ * 「`apps/harness/src` 有一條測試呼叫它、而且那條測試 import 這顆套件」（{@link v2ConformanceViolations}），同樣不看結果有沒有被斷言。
+ * `lint` 與 `scripts` 兩項同上。
  *
  * **不管**：沒有 `manifest` 匯出的舊插件。Q1 (a)：舊插件這張一行不動，遷出時才受管。
  *
@@ -168,7 +169,7 @@ export async function loadPluginNamespaces(
 }
 
 /**
- * 哪些是遷出的：載得進來、而且 {@link isFunctionPluginModule} 為真。
+ * 哪些是遷出的：載得進來、{@link isFunctionPluginModule} 為真，而且 {@link isV2Module} 為假。
  *
  * @param packages - {@link pluginPackages} 的結果。
  * @param loaded - {@link loadPluginNamespaces} 的結果。
@@ -316,7 +317,7 @@ export function callsCheckConformance(sourceText: string, fileName = 'file.test.
 const KERNEL_CONFORMANCE = 'checkKernelConformance';
 
 /**
- * 這個檔有沒有呼叫 `checkKernelConformance`（從 `./kernel-conformance.js` import 進來的那個識別字）。註解、字串、沒有呼叫的 import 都不算。
+ * 這個檔有沒有呼叫 `checkKernelConformance`（從路徑結尾是 `kernel-conformance` 的模組具名 import 進來的那個識別字，含別名）。註解、字串、沒有呼叫的 import、type-only import 都不算。
  */
 export function callsCheckKernelConformance(
   sourceText: string,
@@ -355,7 +356,6 @@ export function callsCheckKernelConformance(
   return called;
 }
 
-/** 這個檔有沒有從套件名 import（`@nexus/plugin-x`，含子路徑）。 */
 function importsPackage(sourceText: string, packageName: string, fileName: string): boolean {
   const source = ts.createSourceFile(fileName, sourceText, ts.ScriptTarget.Latest, true);
   return source.statements.some(
@@ -368,10 +368,6 @@ function importsPackage(sourceText: string, packageName: string, fileName: strin
   );
 }
 
-/**
- * 新契約的插件要有一條測試，在 `apps/harness/src` 呼叫 `checkKernelConformance` 並 import 這顆套件。
- * 不看結果有沒有被斷言：這裡只量機械判得出來的東西，同舊套件那一項。
- */
 function v2ConformanceViolations(root: string, pkg: PluginPackage): string[] {
   const dir = resolve(root, 'harness', 'apps', 'harness', 'src');
   const files = testFilesOf(dir).filter((file) => !file.endsWith('migrated-plugin-gate.test.ts'));
