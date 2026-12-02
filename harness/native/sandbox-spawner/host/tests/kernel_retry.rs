@@ -33,10 +33,16 @@ impl Service for Counter {
     const NAME: &'static str = "counter";
 }
 
+struct Other;
+impl Service for Other {
+    const NAME: &'static str = "other";
+}
+
 struct Probe {
     tag: String,
     fail: bool,
     provide: bool,
+    provide_other: bool,
     disable: bool,
     slow_dispose: bool,
 }
@@ -59,6 +65,7 @@ impl Probe {
             tag: f.str("tag")?.to_string(),
             fail: f.opt_bool("fail")?.unwrap_or(false),
             provide: f.opt_bool("provide")?.unwrap_or(false),
+            provide_other: f.opt_bool("provide_other")?.unwrap_or(false),
             disable: f.opt_bool("disable")?.unwrap_or(false),
             slow_dispose: f.opt_bool("slow_dispose")?.unwrap_or(false),
         };
@@ -78,6 +85,9 @@ impl Plugin for Probe {
         BUDGETS.with(|b| b.borrow_mut().insert(self.tag.clone(), cx.retry_budget()));
         if self.provide {
             cx.provide(Counter)?;
+        }
+        if self.provide_other {
+            cx.provide(Other)?;
         }
         if self.slow_dispose {
             cx.effect("slow", NeverDone)?;
@@ -104,6 +114,11 @@ static OTHER: Spec = Spec::fixed("other", &[], false, build_probe);
 static SOURCE: Spec = Spec::fixed("source", &[], false, build_probe);
 static COUNTER: [Inject; 1] = [Inject::new("counter")];
 static READER: Spec = Spec::fixed("reader", &COUNTER, false, build_probe);
+static EITHER: [Inject; 2] = [
+    Inject::new("counter").optional(),
+    Inject::new("other").optional(),
+];
+static CHOOSY: Spec = Spec::fixed("choosy", &EITHER, false, build_probe);
 
 fn row(spec: &'static Spec, config: &str) -> Row {
     Row::Plugin {
@@ -590,6 +605,20 @@ fn a_self_disabled_row_still_cleaning_up_is_not_a_reload() {
     assert_eq!(world.state("plain"), State::Unloading);
     let ids = [world.id("plain")];
     world.revoke(&ids);
+    assert_eq!(budget_left(&world), 5);
+}
+
+#[test]
+fn a_missing_optional_dependency_does_not_shift_the_others_name() {
+    let gives_other = row(&SOURCE, r#"{"tag":"src","provide_other":true}"#);
+    let gives_counter = row(&SOURCE, r#"{"tag":"src","provide":true}"#);
+    let choosy = row(&CHOOSY, r#"{"tag":"choosy","fail":true}"#);
+    let mut world = World::new(std::slice::from_ref(&gives_other));
+    let first = world.commit(&[gives_other, choosy.clone()]);
+    assert_eq!(fingerprints_and_counts(&first), [(1, 1)]);
+    world.commit(std::slice::from_ref(&gives_counter));
+    let second = world.commit(&[gives_counter, choosy]);
+    assert_eq!(fingerprints_and_counts(&second), [(2, 1)]);
     assert_eq!(budget_left(&world), 5);
 }
 
