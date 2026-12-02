@@ -29,7 +29,7 @@ import {
   WIRE_MUX_PATH,
 } from '@nexus/wire';
 import type { AiEntry, ConversationState, MuxSocket, WireClient } from '@nexus/wire';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import WebSocket from 'ws';
 
 import { EMBED_AUDIT_FILE } from './embed/audit.js';
@@ -460,7 +460,17 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：監督行程、前台與
 
   it('前台被殺時有一輪在跑：舊的 cookie 照樣列得出來、全域下行重開得了，新前台從對話行程接回在跑與跑完', async () => {
     const reply = `慢慢串的回覆${'，還在串'.repeat(10)}。`;
-    const running = await start([{ content: reply, tokenDelayMs: 80 }]);
+    let finishReply = (): void => {};
+    const held = new Promise<void>((resolve) => (finishReply = resolve));
+    const model = await fakeEndpoint(
+      mainOnly(() => ({ content: reply, delayUntil: held })),
+      true,
+    );
+    onTestFinished(async () => {
+      finishReply();
+      await model.close();
+    });
+    const running = await start([], '', undefined, [], { liveBaseUrl: model.baseURL });
     const supervisor = running.child.pid!;
     const client = await clientOf(await running.loginUrl(1));
     const downlink = new AbortController();
@@ -487,6 +497,7 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：監督行程、前台與
     })().catch(() => {});
     // 狀態不補送（`openThreadFeed` 的契約）：線開好之後的「在跑」從列表拿，跑完那一顆由新前台的線送。
     await expect.poll(runningInList, { timeout: 20_000 }).toBe(true);
+    finishReply();
     await expect.poll(() => statuses.at(-1), { timeout: 30_000 }).toBe(false);
     await expect.poll(runningInList, { timeout: 20_000 }).toBe(false);
 

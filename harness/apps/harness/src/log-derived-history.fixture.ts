@@ -110,6 +110,7 @@ export interface Reply {
   finish?: string;
   /** 先睡這麼多毫秒才回（讓「模型呼叫進行中」有一段可以按停、插話的時間）。 */
   delay?: number;
+  delayUntil?: Promise<void>;
   /** 串流專用：推理內容（`reasoning_content` 片段）。 */
   reasoning?: string;
   /** 串流專用：內容、推理、並行工具呼叫的參數都拆成小片，且並行工具的片段交錯。 */
@@ -175,6 +176,7 @@ export async function fakeEndpoint(
       const reply = script(index, body);
       if (reply.delay !== undefined)
         await new Promise((resolve) => setTimeout(resolve, reply.delay));
+      await reply.delayUntil;
       const id = `chatcmpl-${index}-${Math.random().toString(36).slice(2)}`;
       const finish = reply.finish ?? (reply.tools === undefined ? 'stop' : 'tool_calls');
       const text = reply.content ?? (reply.tools === undefined ? '好。' : '');
