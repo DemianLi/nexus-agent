@@ -20,23 +20,29 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
   callsCheckConformance,
+  callsCheckKernelConformance,
   collectMigratedPluginViolations,
   formatMigratedPluginViolation,
   loadPluginNamespaces,
   migratedPackages,
   pluginPackages,
+  v2Packages,
 } from './migrated-plugin-gate.js';
 import type { LoadedNamespace, PluginPackage } from './migrated-plugin-gate.js';
 import { repositoryRoot } from './package-invariants.js';
 
 const ROOT = repositoryRoot();
 
-/** 這個 repo 現在有的插件套件數。**寫死**：拿掃描的結果自己比自己驗不出東西。舊插件 18 顆，加上 echo、token-meter、trajectory 與 time-context。agent-instructions、skills、feedback、ask-user、todo、submit-record、present、system-prompt、goal 與 permission-presets 本來就是一個套件，遷出不改總數；`@nexus/skills`、`@nexus/commands`、`@nexus/feedback`、`@nexus/goal`、`@nexus/agent-loop`、`@nexus/system-prompt`、`@nexus/permission-presets`、`@nexus/approval-channel`、`@nexus/tool-result`、`@nexus/session` 與 `@nexus/fs` 一樣是定義套件、不在 `nexus-plugin-*` 底下。`@nexus/session` 不是插件（目錄是 `harness/packages/nexus-session`，不在 `nexus-plugin-*` 底下），掃描器的定義就是目錄前綴，所以總數不因它而動。 */
+/** 這個 repo 現在有的插件套件數。**寫死**：拿掃描的結果自己比自己驗不出東西。 */
 const EXPECTED_PLUGIN_PACKAGES = 22;
-const EXPECTED_MIGRATED = [
+const EXPECTED_V2 = [
   '@nexus/plugin-agent-instructions',
   '@nexus/plugin-ask-user',
   '@nexus/plugin-echo',
+  '@nexus/plugin-memory',
+  '@nexus/plugin-time-context',
+];
+const EXPECTED_MIGRATED = [
   '@nexus/plugin-feedback',
   '@nexus/plugin-goal',
   '@nexus/plugin-mcp',
@@ -48,7 +54,6 @@ const EXPECTED_MIGRATED = [
   '@nexus/plugin-skills',
   '@nexus/plugin-submit-record',
   '@nexus/plugin-system-prompt',
-  '@nexus/plugin-time-context',
   '@nexus/plugin-todo',
   '@nexus/plugin-token-meter',
   '@nexus/plugin-trajectory',
@@ -69,17 +74,20 @@ describe('對著真的 repo：掃得到、判得對、零違規', () => {
     expect(failed.map(([dir]) => dir)).toEqual([]);
   });
 
-  it('遷出的集合正好是 agent-instructions、ask-user、echo、feedback、goal、mcp、permission-presets、plan-mode、present、quickjs、sandbox-policy、skills、submit-record、system-prompt、time-context、todo、token-meter 與 trajectory；舊插件不在裡面', () => {
+  it('遷出的集合正好是 feedback、goal、mcp、permission-presets、plan-mode、present、quickjs、sandbox-policy、skills、submit-record、system-prompt、todo、token-meter 與 trajectory；新契約的是 agent-instructions、ask-user、echo、memory 與 time-context，兩邊都不含舊插件', () => {
     expect(migratedPackages(packages, loaded).map((pkg) => pkg.name)).toEqual(EXPECTED_MIGRATED);
+    expect(v2Packages(packages, loaded).map((pkg) => pkg.name)).toEqual(EXPECTED_V2);
     const older = packages
       .map((pkg) => pkg.name)
-      .filter((name) => !EXPECTED_MIGRATED.includes(name));
-    expect(older).toHaveLength(EXPECTED_PLUGIN_PACKAGES - EXPECTED_MIGRATED.length);
-    expect(older).toContain('@nexus/plugin-memory');
+      .filter((name) => !EXPECTED_MIGRATED.includes(name) && !EXPECTED_V2.includes(name));
+    expect(older).toHaveLength(
+      EXPECTED_PLUGIN_PACKAGES - EXPECTED_MIGRATED.length - EXPECTED_V2.length,
+    );
+    expect(older).not.toContain('@nexus/plugin-memory');
     expect(older).not.toContain('@nexus/plugin-present');
   });
 
-  it('現在零違規（驗收 C：agent-instructions、ask-user、echo、feedback、goal、mcp、permission-presets、plan-mode、present、quickjs、sandbox-policy、skills、submit-record、system-prompt、time-context、todo、token-meter 與 trajectory 套用 SDK lint 設定、有一致性測試）', async () => {
+  it('現在零違規（驗收 C：遷出的十四顆有 `checkConformance` 的測試，新契約的五顆有 `checkKernelConformance` 的測試，兩邊都套用 SDK lint 設定）', async () => {
     const violations = await collectMigratedPluginViolations(ROOT, packages, loaded);
     expect(violations.map(formatMigratedPluginViolation)).toEqual([]);
   });
@@ -346,6 +354,45 @@ export default [{ files: ['**/*.ts'] }, ...pluginLintConfig.map((c) => ({ ...c, 
       JSON.stringify({ name: '@nexus/plugin-fake' }),
     );
     expect(() => pluginPackages(root)).toThrow(/沒有入口/);
+  });
+});
+
+describe('新契約的插件：量的是 checkKernelConformance，不是舊套件', () => {
+  it('callsCheckKernelConformance：從 kernel-conformance 來的識別字的呼叫才算；註解、字串、沒呼叫的 import、別處的同名函式都不算', () => {
+    expect(
+      callsCheckKernelConformance(
+        "import { checkKernelConformance } from './kernel-conformance.js';\nawait checkKernelConformance({} as never);\n",
+      ),
+    ).toBe(true);
+    expect(
+      callsCheckKernelConformance(
+        "import { checkKernelConformance as run } from './kernel-conformance.js';\nawait run({} as never);\n",
+      ),
+    ).toBe(true);
+    for (const text of [
+      '// checkKernelConformance(x)\nvoid 0;\n',
+      "void 'checkKernelConformance(x)';\n",
+      "import { checkKernelConformance } from './kernel-conformance.js';\nvoid checkKernelConformance;\n",
+      "import { checkKernelConformance } from './mine.js';\nawait checkKernelConformance({});\n",
+      "import type { checkKernelConformance } from './kernel-conformance.js';\nvoid 0;\n",
+      "import { checkConformance } from '@nexus/sdk';\nawait checkConformance({} as never);\n",
+    ]) {
+      expect(callsCheckKernelConformance(text), text).toBe(false);
+    }
+  });
+
+  it('v2 的套件只跑舊套件、沒有 checkKernelConformance 的測試：紅', async () => {
+    const root = fakeRepo({
+      entry: "export const manifest = { contract: 'v2' };\nexport const apply = () => {};\n",
+      testSource: CONFORMANCE_TEST,
+    });
+    const { packages, loaded, violations } = await gate(root);
+    expect(migratedPackages(packages, loaded)).toHaveLength(0);
+    expect(v2Packages(packages, loaded)).toHaveLength(1);
+    expect(violations.map((v) => [v.name, v.check])).toEqual([
+      ['@nexus/plugin-fake', 'conformance'],
+    ]);
+    expect(violations[0]!.message).toContain('checkKernelConformance');
   });
 });
 

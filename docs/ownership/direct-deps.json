@@ -554,24 +554,8 @@
           "section": "peerDependencies"
         },
         {
-          "manifest": "harness/packages/nexus-plugin-agent-instructions/package.json",
-          "section": "devDependencies"
-        },
-        {
           "manifest": "harness/packages/nexus-plugin-ask-user/package.json",
           "section": "peerDependencies"
-        },
-        {
-          "manifest": "harness/packages/nexus-plugin-ask-user/package.json",
-          "section": "devDependencies"
-        },
-        {
-          "manifest": "harness/packages/nexus-plugin-echo/package.json",
-          "section": "peerDependencies"
-        },
-        {
-          "manifest": "harness/packages/nexus-plugin-echo/package.json",
-          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-feedback/package.json",
@@ -664,10 +648,6 @@
         {
           "manifest": "harness/packages/nexus-plugin-time-context/package.json",
           "section": "peerDependencies"
-        },
-        {
-          "manifest": "harness/packages/nexus-plugin-time-context/package.json",
-          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-todo/package.json",
@@ -796,18 +776,6 @@
           "section": "devDependencies"
         },
         {
-          "manifest": "harness/packages/nexus-plugin-agent-instructions/package.json",
-          "section": "devDependencies"
-        },
-        {
-          "manifest": "harness/packages/nexus-plugin-ask-user/package.json",
-          "section": "devDependencies"
-        },
-        {
-          "manifest": "harness/packages/nexus-plugin-echo/package.json",
-          "section": "devDependencies"
-        },
-        {
           "manifest": "harness/packages/nexus-plugin-feedback/package.json",
           "section": "devDependencies"
         },
@@ -837,10 +805,6 @@
         },
         {
           "manifest": "harness/packages/nexus-plugin-system-prompt/package.json",
-          "section": "devDependencies"
-        },
-        {
-          "manifest": "harness/packages/nexus-plugin-time-context/package.json",
           "section": "devDependencies"
         },
         {

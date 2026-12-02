@@ -21,8 +21,6 @@
   },
   "devDependencies": {
     "@nexus/approval-channel": "workspace:*",
-    "@nexus/cordis": "workspace:*",
-    "@nexus/cordis-plugin-loader": "workspace:*",
     "@nexus/core": "workspace:*",
     "@nexus/sdk": "workspace:*",
     "@nexus/tool-adapter": "workspace:*",
