@@ -9,24 +9,16 @@
 
 import { HumanMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
-import { createAgentLoopProvider } from '@nexus/agent-loop/provider';
 import type { PreStepListener } from '@nexus/agent-loop';
 import { pickBoundForCall, SessionRegistry } from '@nexus/core';
 import type { FsService } from '@nexus/core';
-import { Context } from '@nexus/cordis';
-import Loader from '@nexus/cordis-plugin-loader';
-import { createFsLookupProvider } from '@nexus/fs/provider';
+import type { FsLookup } from '@nexus/fs';
 import { checkSharedAcrossThreads } from '@nexus/sdk';
 import type { ThreadStep } from '@nexus/sdk';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import * as module from './index.js';
 import { AGENT_INSTRUCTIONS_MARKER } from './index.js';
-
-const opened: Context[] = [];
-afterEach(async () => {
-  for (const root of opened.splice(0)) await root.fiber.dispose();
-});
 
 interface Mounted {
   readonly listener: PreStepListener;
@@ -59,29 +51,31 @@ async function mount(threads: readonly string[]): Promise<Mounted> {
     });
     visible.set(thread, []);
   }
-  const loop = createAgentLoopProvider();
-  const root = new Context();
-  opened.push(root);
-  await root.plugin(Loader);
-  Object.assign(root.loader.builtins, {
-    'pre-step': loop.Provider,
-    fs: createFsLookupProvider((config) => {
-      const picked = pickBoundForCall(live, (entry) => entry.sessions, config);
-      return picked.kind === 'ok'
-        ? { kind: 'ok', fs: picked.bound.fs, address: picked.address }
-        : picked;
-    }).Provider,
-    'agent-instructions': module,
-  });
-  const create = (options: { id: string; name: string; config?: unknown }) =>
-    root.loader.create(options as never, null);
-  await create({ id: 'pre-step', name: 'cordis:pre-step' });
-  await create({ id: 'fs', name: 'cordis:fs' });
-  await create({ id: 'agent-instructions', name: 'cordis:agent-instructions', config: {} });
-  await root.loader.await();
-  const entry = loop.preSteps()[0];
-  if (entry === undefined) throw new Error('listener 沒登記上');
-  return { listener: entry.listener, visible };
+  const registered: PreStepListener[] = [];
+  await module.apply(
+    {
+      agentLoop: {
+        preStep: (_name: string, listener: PreStepListener) => {
+          registered.push(listener);
+          return () => undefined;
+        },
+      },
+      fs: {
+        forCall: (config: unknown): FsLookup => {
+          const picked = pickBoundForCall(live, (entry) => entry.sessions, config as never);
+          return picked.kind === 'ok'
+            ? { kind: 'ok', fs: picked.bound.fs, address: picked.address }
+            : picked;
+        },
+      },
+      log: { info: () => undefined },
+    },
+    module.manifest.config.parse({}),
+    new AbortController().signal,
+  );
+  const listener = registered[0];
+  if (listener === undefined) throw new Error('listener 沒登記上');
+  return { listener, visible };
 }
 
 /** root 與同步子代理的 `beforeAgent`：`checkpoint_ns` 的最後一段是節點自己，前面的段是誰在跑（同圖裡的樣子）。 */

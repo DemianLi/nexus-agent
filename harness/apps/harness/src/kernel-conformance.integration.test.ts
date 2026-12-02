@@ -1,4 +1,5 @@
-import { v2 as echoV2, manifest as echoManifest } from '@nexus/plugin-echo';
+import { manifest as echoManifest, plugin as echoPlugin } from '@nexus/plugin-echo';
+import { leafShapeOf } from '@nexus/sdk/v2';
 import { z } from 'zod';
 import { v2WidgetLeaf, v2WidgetManifest } from '@nexus/sdk/src/fixtures/v2-widget-plugin.js';
 import { describe, expect, it } from 'vitest';
@@ -42,11 +43,11 @@ describe.skipIf(BIN === undefined)('新一致性套件：真的內核加真的�
     expect(result).toEqual({ ran: true, failures: [] });
   });
 
-  it('echo 的 v2 匯出（manifest 照舊 v1-cordis，這裡只在測試裡標 v2）全綠', async () => {
+  it('echo（contract: v2）七格全綠，而且真的跑了', async () => {
     const result = await checkKernelConformance({
       row: 'echo',
-      manifest: { ...echoManifest, contract: 'v2' },
-      plugin: echoV2,
+      manifest: echoManifest,
+      plugin: leafShapeOf(echoPlugin),
       config: { prefix: '回聲' },
       bindings: () => registry(),
     });

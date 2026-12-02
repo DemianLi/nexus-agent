@@ -2,7 +2,16 @@ import { Context } from '@nexus/cordis';
 import type { Message } from '@nexus/cordis';
 import Loader from '@nexus/cordis-plugin-loader';
 import type { EntryOptions } from '@nexus/cordis-plugin-loader';
-import { ContractError, ContractService, defineToken } from '@nexus/sdk';
+import {
+  ContractError,
+  ContractService,
+  defineManifest,
+  defineToken,
+  injectOf,
+  need,
+  service,
+} from '@nexus/sdk';
+import { toolsToken as realToolsToken } from '@nexus/tools';
 import { v2WidgetManifest, v2WidgetPlugin } from '@nexus/sdk/src/fixtures/v2-widget-plugin.js';
 import { defineHandle, defineManifestV2, definePluginV2, defineProvide } from '@nexus/sdk/v2';
 import type { HandlesOf } from '@nexus/sdk/v2';
@@ -13,7 +22,7 @@ import { mountDetached, PluginTree } from './plugin-tree.js';
 import { ECHO_TOOL_NAME } from './echo.fixture.js';
 import { adaptV2Module, installV2Adapter, isV2Module } from './v2-adapter.js';
 import * as echoModule from '@nexus/plugin-echo';
-import { createEchoTool } from '@nexus/plugin-echo';
+import { createEchoTool, echoConfigSchema } from '@nexus/plugin-echo';
 
 interface Tools {
   register(label: string): () => void;
@@ -492,22 +501,36 @@ describe('分流', () => {
   });
 });
 
-describe('真的工具登記處：v2 的 echo 與 v1 的 echo 登記出同一份工具', () => {
-  const v2Echo = {
-    manifest: { ...echoModule.manifest, contract: 'v2' as const },
-    apply(handles: { tools: { register(tool: unknown): void } }, config: { prefix: string }): void {
-      handles.tools.register(createEchoTool(config.prefix));
+describe('真的工具登記處：v2 的 echo 與測試自己的 v1 echo 登記出同一份工具', () => {
+  const v1Echo = {
+    name: 'echo',
+    inject: injectOf(need(realToolsToken, '^2.0.0')),
+    Config: echoConfigSchema,
+    manifest: defineManifest({
+      id: 'echo',
+      version: '0.1.0',
+      owner: '平台團隊',
+      provides: [],
+      consumes: [{ token: realToolsToken.name, range: '^2.0.0' }],
+      config: echoConfigSchema,
+      reload: { code: 'restart', config: 'next-thread' },
+      capabilities: [],
+    }),
+    apply(ctx: Context, config: { prefix: string }): void {
+      service(ctx, realToolsToken).register(createEchoTool(config.prefix));
     },
   };
 
   it('mountDetached：工具清單相同', async () => {
     const config = { prefix: '回聲' };
-    const before = await mountDetached({ id: 'echo', module: echoModule, config });
-    const after = await mountDetached({
+    expect(isV2Module(echoModule)).toBe(true);
+    expect(isV2Module(v1Echo)).toBe(false);
+    const before = await mountDetached({
       id: 'echo',
-      module: v2Echo as unknown as typeof echoModule,
+      module: v1Echo as unknown as typeof echoModule,
       config,
     });
+    const after = await mountDetached({ id: 'echo', module: echoModule, config });
     expect(after.tools.map((tool) => tool.name)).toEqual(before.tools.map((tool) => tool.name));
     expect(after.tools.map((tool) => tool.name)).toEqual([ECHO_TOOL_NAME]);
     const run = async (tool: (typeof after.tools)[number]) =>

@@ -29,7 +29,9 @@
  * 3. **subagent 拿不到 root 的記憶。** 見 {@link createMemoryPlugin} 的說明。
  */
 
+// eslint-disable-next-line no-restricted-imports -- `NexusPlugin` 外殼要相容層的型別；single 模式還沒有 `memory` 的樹上提供者，出貨與 `cordis.yml` 的 `insert` 走這個外殼
 import type { NexusPlugin, PluginEntry, PluginRegistry } from '@nexus/core';
+import { defineHandle, defineManifestV2, definePluginV2 } from '@nexus/sdk/v2';
 import { z } from 'zod';
 
 /**
@@ -65,9 +67,36 @@ export type MemoryConfig = z.infer<typeof memoryConfigSchema>;
 /** 工廠收的東西：schema 的輸入面。 */
 export type MemoryPluginOptions = z.input<typeof memoryConfigSchema>;
 
+export interface MemoryHandle {
+  addSource(path: string): unknown;
+}
+
+const memory = defineHandle<MemoryHandle>()('memory', '^1.0.0');
+
+export const manifest = defineManifestV2({
+  id: 'memory',
+  version: '0.1.0',
+  owner: '平台團隊',
+  contract: 'v2',
+  provides: [],
+  consumes: [memory],
+  config: memoryConfigSchema,
+  reload: { code: 'restart', config: 'next-thread' },
+  capabilities: [],
+});
+
+export const plugin = definePluginV2({
+  manifest,
+  apply(handles, config, signal) {
+    if (signal.aborted) return;
+    // 路徑格式的檢查在 registry 那一側（`assertLoadableMemoryPath`），不在這裡。
+    for (const source of config.sources) handles.memory.addSource(source);
+  },
+});
+
+export const apply = plugin.apply;
+
 /**
- * memory plugin。
- *
  * **這個 plugin 只覆蓋 root agent。** 基座組裝 subagent 的那段
  * （`buildSubagentMiddleware(input, isForkable)`）只在 `isForkable` 為真時才把 root 的
  * memory middleware 併進去，而 `SubAgent` 定義上**沒有 `memory` 欄位**可以自帶
@@ -87,9 +116,11 @@ export const memoryPlugin: NexusPlugin<MemoryConfig> = {
   name: 'memory',
   Config: memoryConfigSchema,
   apply(registry: PluginRegistry, config: MemoryConfig): void {
-    const { sources } = config;
-    // 路徑格式的檢查在 registry 那一側（`assertLoadableMemoryPath`），不在這裡。
-    for (const source of sources) registry.memory.addSource(source);
+    plugin.apply(
+      { memory: registry.memory, log: { info: () => undefined } },
+      config,
+      new AbortController().signal,
+    );
   },
 };
 

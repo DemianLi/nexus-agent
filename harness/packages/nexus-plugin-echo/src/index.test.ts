@@ -1,16 +1,12 @@
 import { readFileSync } from 'node:fs';
 
-import { Context } from '@nexus/cordis';
-import Loader from '@nexus/cordis-plugin-loader';
-import { checkConformance } from '@nexus/sdk';
-import { createToolsProvider } from '@nexus/tools/provider';
+import { contractOf, validateManifest } from '@nexus/sdk';
 import { describe, expect, it } from 'vitest';
 
-import { isNexusTool } from '@nexus/tools';
-import type { ToolExec } from '@nexus/tools';
+import type { NexusTool, ToolExec } from '@nexus/tools';
 
 import * as echo from './index.js';
-import { createEchoTool, DEFAULT_ECHO_PREFIX, ECHO_TOOL_NAME } from './index.js';
+import { createEchoTool, DEFAULT_ECHO_PREFIX, ECHO_TOOL_NAME, echoConfigSchema } from './index.js';
 
 const exec: ToolExec = {
   callId: 'c1',
@@ -54,59 +50,51 @@ describe('echo 工具', () => {
   });
 
   it('設定：預設值寫在 schema、未知欄位拒收（登記的偏離）', () => {
-    expect(echo.Config.parse({})).toEqual({ prefix: DEFAULT_ECHO_PREFIX });
-    expect(echo.Config.parse({ prefix: '甲' })).toEqual({ prefix: '甲' });
-    expect(() => echo.Config.parse({ prefixx: '甲' })).toThrow(/prefixx/);
-    expect(() => echo.Config.parse({ prefix: 7 })).toThrow(/prefix/);
+    expect(echo.manifest.config.parse({})).toEqual({ prefix: DEFAULT_ECHO_PREFIX });
+    expect(echo.manifest.config.parse({ prefix: '甲' })).toEqual({ prefix: '甲' });
+    expect(() => echo.manifest.config.parse({ prefixx: '甲' })).toThrow(/prefixx/);
+    expect(() => echo.manifest.config.parse({ prefix: 7 })).toThrow(/prefix/);
   });
 });
 
-describe('一致性套件（驗收 G）：真的提供者、真的 Loader', () => {
-  it('echo 全格通過：manifest、匯出形式、載入→卸載後登記處回到掛載前、缺提供者停在 PENDING、schema 是 JSON', async () => {
-    let latest = createToolsProvider();
-    const failures = await checkConformance({
-      row: 'echo',
-      module: echo,
-      config: {},
-      providers: {
-        tools: () => {
-          latest = createToolsProvider();
-          return latest.Provider;
-        },
-      },
-      residue: () => latest.entries().length,
-      tools: () => latest.entries().map((entry) => entry.tool),
-    });
-    expect(failures).toEqual([]);
+describe('新契約（v2）：manifest 與 apply', () => {
+  it('manifest 通過驗證、contract 是 v2、設定 schema 就是 manifest.config', () => {
+    expect(contractOf(validateManifest(echo.manifest, 'echo'))).toBe('v2');
+    expect(echo.manifest.consumes.map((consume) => [consume.token, consume.range])).toEqual([
+      ['tools', '^2.0.0'],
+    ]);
+    expect(echo.manifest.config).toBe(echoConfigSchema);
   });
 
-  it('掛上之後登記處裡是 echo 這一個工具，登記者是那一列', async () => {
-    // 不重複 `checkConformance` 內部的步驟，只量它不給的那一面：登記的東西對不對。
-    const provider = createToolsProvider();
-    const root = new Context();
-    try {
-      await root.plugin(Loader);
-      Object.assign(root.loader.builtins, { tools: provider.Provider, echo });
-      await root.loader.create({ id: 'tools', name: 'cordis:tools' } as never, null);
-      await root.loader.create(
-        { id: 'row-echo', name: 'cordis:echo', config: { prefix: '甲' } } as never,
-        null,
-      );
-      await root.loader.await();
-      const entries = provider.entries();
-      expect(entries.map((entry) => [entry.tool.name, entry.source])).toEqual([
-        [ECHO_TOOL_NAME, 'row-echo'],
-      ]);
-      const registered = entries[0]?.tool;
-      if (registered === undefined || !isNexusTool(registered))
-        throw new Error('登記的不是 NexusTool');
-      await expect(registered.execute({ message: '嗨' }, exec)).resolves.toEqual({
-        ok: true,
-        content: '甲：嗨',
-      });
-    } finally {
-      await root.fiber.dispose();
-    }
+  it('掛上：把一個叫 echo 的工具交給 tools handle，帶設定的前綴；不寫日誌（出貨的啟動輸出照舊）', async () => {
+    const registered: NexusTool[] = [];
+    const logs: string[] = [];
+    await echo.apply(
+      {
+        tools: { register: (tool) => registered.push(tool) },
+        log: { info: (message) => logs.push(message) },
+      },
+      { prefix: '甲' },
+      new AbortController().signal,
+    );
+    expect(registered.map((tool) => tool.name)).toEqual([ECHO_TOOL_NAME]);
+    await expect(registered[0]?.execute({ message: '嗨' }, exec)).resolves.toEqual({
+      ok: true,
+      content: '甲：嗨',
+    });
+    expect(logs).toEqual([]);
+  });
+
+  it('signal 已經 abort：什麼都不登記', async () => {
+    const registered: NexusTool[] = [];
+    const controller = new AbortController();
+    controller.abort();
+    await echo.apply(
+      { tools: { register: (tool) => registered.push(tool) }, log: { info: () => undefined } },
+      { prefix: '甲' },
+      controller.signal,
+    );
+    expect(registered).toEqual([]);
   });
 });
 
@@ -124,10 +112,10 @@ describe('相依關係（#30）', () => {
     });
     expect(all).not.toContain('@nexus/core');
     expect(all).not.toContain('@nexus/harness');
-    // 宿主給的套件放 peerDependencies（同一份 `@nexus/sdk` 才有 ContractError 的 instanceof、同一份 Cordis
-    // 才有同一個 Context 類別），開發時由 devDependencies 補上 workspace 版本；自己才用的第三方留在 dependencies。
+    expect(all.filter((name) => name.startsWith('@nexus/cordis'))).toEqual([]);
+    // 宿主給的套件放 peerDependencies（同一份 `@nexus/sdk` 才有 ContractError 的 instanceof），開發時由 devDependencies 補上 workspace 版本；自己才用的第三方留在 dependencies。
     expect(Object.keys(pkg.dependencies).sort()).toEqual(['zod']);
-    const peers = ['@nexus/cordis', '@nexus/sdk', '@nexus/tools'];
+    const peers = ['@nexus/sdk', '@nexus/tools'];
     expect(Object.keys(pkg.peerDependencies).sort()).toEqual(peers);
     for (const name of peers) expect(pkg.devDependencies[name]).toBe('workspace:*');
   });

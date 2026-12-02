@@ -33,19 +33,18 @@
  * 子代理叫這個工具一律被拒，碼是 `DELEGATED_CALLER`（{@link DELEGATED_CALLER_ERROR}）。載體是
  * `rootOnly`：fold 把每個子代理那一份換成拒絕樁，句與碼由這裡帶。所以上面那個判準只管 root。
  *
- * ## 遷上 Cordis 樹（[#1458](https://github.com/DemianLi/nexus-agent/issues/1458)，Part of #1385）
+ * ## 遷上樹（[#1458](https://github.com/DemianLi/nexus-agent/issues/1458)，Part of #1385）
  *
- * 函式插件，具名匯出 `name`／`inject`／`Config`／`manifest`／`apply`，**沒有 default**；`src` 不 import `@nexus/core`
- * （套 #1420 的 lint 設定）。要的兩個服務都由宿主在樹上提供：
+ * 新契約（`@nexus/sdk/v2`）：具名匯出 `manifest`（`contract: 'v2'`）、`apply(handles, config, signal)` 與 `plugin`，**沒有 default**；
+ * `src` 不 import `@nexus/core`（套 #1420 的 lint 設定）。要的兩個 handle 由宿主給：
  *
  * - `tools`（`@nexus/tools`，契約 `^2.1.0`）：登記工具，**帶 `rootOnly` 與 `outputSchema` 兩個選項**；工具本體用 `exec.interrupt()`（`2.1.0` 起）。
  * - `approvalChannel`（`@nexus/approval-channel`，契約 `^1.0.0`）：行程級的預設答題管道。**在 `apply` 當下抓進閉包**，
- *   呼叫當下才問它的 `current()`：列卸載之後經 `ctx` 取服務會拋（`cannot get required service … in inactive context`），
- *   抓住的那份則仍可呼叫，所以「這一列停用之後，開著的 thread 照樣問得到」。
+ *   呼叫當下才問它的 `current()`：抓住的那份在列卸載之後仍可呼叫，所以「這一列停用之後，開著的 thread 照樣問得到」。
  *
  * **不查 `channelForThread`**（#1458）：管道在一個行程裡是常數（入口有沒有人在、有沒有 checkpointer），
  * 逐條 thread 的查詢一定落空。等出現真的逐條不同的答題者時，提供者與查詢一起加上
- * （`docs/plugin-contract.md` 的偏離表）。它也沒有放進 `inject`：選配的依賴放進 `inject` 會讓一致性套件的 `export-form` 紅。
+ * （`docs/plugin-contract.md` 的偏離表）。
  *
  * **`NexusPlugin` 外殼在 `harness/apps/harness/src/ask-user.fixture.ts`**：還在相容層
  * 組裝的測試經它掛這顆工具，它與樹上這一列共用 {@link createAskUserTool}，所以兩邊的工具本體是同一份程式碼。
@@ -53,20 +52,16 @@
  * @module
  */
 
-import {
-  approvalChannelToken,
-  CHANNEL_SERVICE,
-  QUESTION_INTERRUPT_KIND,
-} from '@nexus/approval-channel';
+import { CHANNEL_SERVICE, QUESTION_INTERRUPT_KIND } from '@nexus/approval-channel';
 import type {
   ApprovalChannel,
+  ApprovalChannelService,
   QuestionAnswerItem,
   QuestionInterruptPayload,
   QuestionReply,
 } from '@nexus/approval-channel';
-import type { Context } from '@nexus/cordis';
-import { defineManifest, injectOf, need, service } from '@nexus/sdk';
-import { isHumanInputUnavailable, refusal, toolsToken, zodTool } from '@nexus/tools';
+import { defineHandle, defineManifestV2, definePluginV2 } from '@nexus/sdk/v2';
+import { isHumanInputUnavailable, refusal, zodTool } from '@nexus/tools';
 import type {
   JsonValue,
   NexusTool,
@@ -74,6 +69,7 @@ import type {
   ToolErrorInfo,
   ToolExec,
   ToolRegisterOptions,
+  ToolRegistry,
 } from '@nexus/tools';
 import { z } from 'zod';
 
@@ -263,48 +259,36 @@ export const ASK_USER_REGISTER_OPTIONS: ToolRegisterOptions = {
   rootOnly: { message: DELEGATED_CALLER_MESSAGE, error: DELEGATED_CALLER_ERROR },
 };
 
-/** 插件在樹上的列用的名字（`ctx.fiber.runtime.name`，錯誤訊息、log 與相容層清單用）。 */
-export const name = 'ask-user';
+export type AskUserToolsHandle = Pick<ToolRegistry, 'register'>;
 
-/**
- * 要的服務：`tools`（`^2.1.0`，要帶選項與 `exec.interrupt()`）與 `approvalChannel`（`^1.0.0`）。範圍在這裡宣告，經
- * `Service.resolveIntercept` 合併，提供者的 `check` 讀得到。
- */
-export const inject = injectOf(need(toolsToken, '^2.1.0'), need(approvalChannelToken, '^1.0.0'));
+export type AskUserChannelHandle = Pick<ApprovalChannelService, 'current'>;
 
-/**
- * 這個插件的設定：沒有。`strictObject` 不是隨手選的：manifest 的 `config` 必須是 `strictObject`，未知欄位讓載入失敗是
- * 登記過的偏離，理由見 `@nexus/core` 的 `plugin.ts` 檔頭。
- */
-export const Config = z.strictObject({});
+const tools = defineHandle<AskUserToolsHandle>()('tools', '^2.1.0');
+const approvalChannel = defineHandle<AskUserChannelHandle>()('approvalChannel', '^1.0.0');
 
-export const manifest = defineManifest({
+export const manifest = defineManifestV2({
   id: 'ask-user',
   version: '0.1.0',
   owner: '平台團隊',
+  contract: 'v2',
   provides: [],
-  consumes: [
-    { token: toolsToken.name, range: '^2.1.0' },
-    { token: approvalChannelToken.name, range: '^1.0.0' },
-  ],
-  config: Config,
+  consumes: [tools, approvalChannel],
+  config: z.strictObject({}),
   // 換程式碼要重啟行程；沒有設定可改，所以 config 那一格只是照規範填（#1405、決議 §3-2 第 6 條）。
   reload: { code: 'restart', config: 'next-thread' },
   capabilities: [],
 });
 
-/**
- * 掛上：把 `ask_user_question` 登記進行程級的工具登記處，帶 `rootOnly` 與 `outputSchema`。
- *
- * **答題管道在這裡抓進閉包**：列卸載之後經 `ctx` 取服務會拋，抓住的那份仍可呼叫（見檔頭）。呼叫當下才問
- * `current()`——它是宿主交給這個行程的值，今天是常數。
- *
- * @param ctx - 這一列的 Cordis context。
- */
-export function apply(ctx: Context): void {
-  const channel = service(ctx, approvalChannelToken);
-  service(ctx, toolsToken).register(
-    createAskUserTool(() => channel.current()),
-    ASK_USER_REGISTER_OPTIONS,
-  );
-}
+export const plugin = definePluginV2({
+  manifest,
+  apply(handles, _config, signal) {
+    if (signal.aborted) return;
+    const channel = handles.approvalChannel;
+    handles.tools.register(
+      createAskUserTool(() => channel.current()),
+      ASK_USER_REGISTER_OPTIONS,
+    );
+  },
+});
+
+export const apply = plugin.apply;
