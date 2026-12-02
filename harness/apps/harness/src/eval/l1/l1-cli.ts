@@ -18,6 +18,7 @@ import { deriveDelta } from './pass-k.js';
 import { formatBaseline, formatDelta, formatPaired, maxRequests, trialsByCase } from './report.js';
 import { runL1Live } from './live.js';
 import { createLazySchemaEntry } from './lazy-schema.js';
+import { createContextToolsEntry } from './context-tools.js';
 import { shippedServePlugins } from '../../fixtures.js';
 import { l1DatasetVersion, parseL1ResultFile, startL1ResultFile } from './run.js';
 import type { L1Case } from './types.js';
@@ -41,6 +42,7 @@ const USAGE = `用法：eval:l1 [模式] [選項]
 
 選項：
   --lazy-schema        第 2 項實驗 (a)：工具只送名稱加一行，模型用 load_tools 載入完整定義（只跟 --run 用）。
+  --context-tools      第 2 項實驗 (b)：harness 依情境挑工具（只跟 --run 用，不能與 --lazy-schema 併用）。
   --samples <K>        每題跑 K 次，預設 1。
   --cases <id,...>     只跑指定題目，預設 ${L1_CASES.length} 題全部：${L1_CASES.map((c) => c.id).join(' / ')}
   --min-interval-ms <N>  出口兩個 POST 之間至少隔 N 毫秒，預設 ${DEFAULT_L1_THROTTLE.minIntervalMs}；0 不節流。
@@ -107,6 +109,14 @@ async function runLive(argv: readonly string[]): Promise<void> {
   if ((process.env.LANGSMITH_TRACING ?? '') !== '') {
     throw new Error('LANGSMITH_TRACING 有值：題目與回覆會跟著 trace 出境，請先 unset 再跑');
   }
+  const lazy = argv.includes('--lazy-schema');
+  const contextual = argv.includes('--context-tools');
+  if (lazy && contextual) throw new Error('--lazy-schema 與 --context-tools 只能擇一');
+  const experiment = lazy
+    ? createLazySchemaEntry
+    : contextual
+      ? createContextToolsEntry
+      : undefined;
   const cases = parseCases(argv);
   const samples = parseSamples(argv);
   const throttle = parseThrottle(argv);
@@ -154,13 +164,9 @@ async function runLive(argv: readonly string[]): Promise<void> {
     createModel,
     writer,
     throttle,
-    ...(argv.includes('--lazy-schema')
-      ? {
-          trial: {
-            plugins: async () => [...(await shippedServePlugins()), createLazySchemaEntry()],
-          },
-        }
-      : {}),
+    ...(experiment === undefined
+      ? {}
+      : { trial: { plugins: async () => [...(await shippedServePlugins()), experiment()] } }),
     log: (line) => console.log(line),
   });
   console.log(
