@@ -95,7 +95,8 @@ pnpm build        # vite build
 
 CI 只有 `gate` 一個 required status check，無條件觸發，`gate` 只是把其他 job 的結果收斂成單一燈號。
 功能分支 → `develop` 的 PR 走輕的模式：`plan` job 只做擋樹的檢查（PR 標題與格式、CI 腳本的測試、lockfile 新版本的發布年齡、受影響套件的型別檢查、異動檔的
-format 與 lint、改到的測試檔加上同名測試檔），沒東西可查時不安裝相依——純文件的 PR 不會卡住。全套測試與 web build
+format 與 lint、改到的測試檔加上同名測試檔；改到特定輸入時另加幾組守衛測試，例如改到 `harness/apps/harness/src` 或 `harness/packages/*/src` 的非測試 `.ts` 就跑全樹掃描守衛），沒東西可查時不安裝相依——純文件的 PR 不會卡住（`LICENSE`、`THIRD_PARTY_NOTICES.md`、`licenses/` 是打包讀的檔，改它們不算純文件）。
+改到打包讀的檔的功能 PR，另外跑 `sandbox-spawner` 與 `packed-install`。全套測試與其餘的全跑檢查
 在合併進 `develop` 之後的那一輪跑。動到 `.github/workflows|scripts|actions` 的功能 PR、`develop → main` 的 PR 與
 `main` 的 push 一律全跑（判斷邏輯見 [`.github/scripts/plan_ci.py`](.github/scripts/plan_ci.py)）。
 全跑時以 `git diff` 決定要不要掃 TypeScript；有幾個非 TypeScript 的檔會觸發掃描，共通點是「測試會讀這個檔」：

@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import tempfile
@@ -237,11 +238,10 @@ class Gate(unittest.TestCase):
         script = self.step['run']
         on, off = gate_branches(script)
         required, skipped = loop_pairs(on, 'success'), loop_pairs(off, 'skipped')
-        # sandbox-spawner 看 plan 的 rust，sandbox-spawner-arm64、e2e-single、e2e-native 與 e2e-per-thread 看是不是合併後完整一輪，
-        # 都不看模式；另有 SandboxSpawner、WebE2e、E2eNative、E2ePerThread 四組。
         for job in set(self.gate['needs']) - {
             'plan',
             'sandbox-spawner',
+            'packed-install',
             'sandbox-spawner-arm64',
             'e2e-single',
             'e2e-native',
@@ -283,6 +283,33 @@ class Gate(unittest.TestCase):
         self.assertIn(GATE_SKIP, script)
 
 
+class PackedInstallGate(unittest.TestCase):
+    def run_gate(self, **env: str) -> int:
+        step = next(s for s in load(CI)['jobs']['gate']['steps'] if s.get('name') == '彙總')
+        base = {key: 'skipped' for key in step['env']}
+        base.update(PLAN='success', MODE='light', TS='false', RUST='true', PACK='true', FULL='false',
+                    SANDBOX_SPAWNER='success', PACKED_INSTALL='success', GITHUB_STEP_SUMMARY=os.devnull, PATH=os.environ['PATH'])
+        base.update(env)
+        return subprocess.run(['bash', '-c', step['run']], env=base, capture_output=True).returncode
+
+    def test_packed_install_must_succeed_when_pack(self) -> None:
+        self.assertEqual(self.run_gate(), 0)
+        for result in ('skipped', 'failure', 'cancelled'):
+            with self.subTest(result=result):
+                self.assertNotEqual(self.run_gate(PACKED_INSTALL=result), 0)
+
+    def test_packed_install_must_be_skipped_otherwise(self) -> None:
+        self.assertEqual(self.run_gate(PACK='false', PACKED_INSTALL='skipped'), 0)
+        self.assertNotEqual(self.run_gate(PACK='false', PACKED_INSTALL='success'), 0)
+        self.assertNotEqual(self.run_gate(PACK='', PACKED_INSTALL='skipped'), 0)
+
+    def test_plan_exposes_pack(self) -> None:
+        ci = load(CI)
+        self.assertEqual(ci['jobs']['plan']['outputs']['pack'], '${{ steps.plan.outputs.pack }}')
+        step = next(s for s in ci['jobs']['gate']['steps'] if s.get('name') == '彙總')
+        self.assertEqual(step['env']['PACK'], '${{ needs.plan.outputs.pack }}')
+
+
 # 接在中間那一段某個 job 後面跑的：跟它依序，不另外佔一格。
 CHAINED = {'packed-install': 'sandbox-spawner', 'e2e-native': 'e2e-single'}
 
@@ -317,7 +344,6 @@ class Budget(unittest.TestCase):
         """ci.yml 檔頭的算式：合併後一輪的峰值（ci.yml 中間那一段加上 post-merge.yml 的 native agent loop），加上兩張功能 PR 的輕 gate（各同時只有一個 job）。"""
         jobs = load(CI)['jobs']
         # 輕的一輪是 plan，plan 沒成功或 rust 為 true 時才接 gate：中間那一段都只在全跑時跑，gate 等 plan 跑完才開始，同時只有 1 個。
-        # sandbox-spawner 例外，輕的模式也會跑，但它也等 plan、gate 也等它，三個依序，同時仍只有 1 個。
         self.assertEqual(jobs['sandbox-spawner']['needs'], 'plan')
         self.assertIn('sandbox-spawner', jobs['gate']['needs'])
         # sandbox-spawner-arm64、e2e-single、e2e-native 與 e2e-per-thread 只在合併後完整一輪跑，功能 PR 上不跑。
@@ -327,7 +353,7 @@ class Budget(unittest.TestCase):
             self.assertEqual(jobs[name]['if'], 'inputs.full', name)
         self.assertIn('&& inputs.full &&', jobs['e2e-native']['if'])
         for name, job in jobs.items():
-            if name not in ('plan', 'gate', 'sandbox-spawner', 'e2e-native', *post_merge_only):
+            if name not in ('plan', 'gate', 'sandbox-spawner', 'packed-install', 'e2e-native', *post_merge_only):
                 self.assertTrue(job['if'].startswith("needs.plan.outputs.mode == 'full'"), name)
         light_peak = 1
         native = load(CI.with_name('post-merge.yml'))['jobs']['native-loop']['strategy']['matrix']['shard']
@@ -606,7 +632,7 @@ class PostMerge(unittest.TestCase):
 
     def test_force_full_ignores_changes(self) -> None:
         self.assertEqual(plan_ci.plan(['README.md'], 'push', '')['ts'], 'false')
-        self.assertEqual(plan_ci.plan(['README.md'], 'push', '', force_full=True), {'mode': 'full', 'ts': 'true', 'rust': 'true'})
+        self.assertEqual(plan_ci.plan(['README.md'], 'push', '', force_full=True), {'mode': 'full', 'ts': 'true', 'rust': 'true', 'pack': 'true'})
 
     def test_grants_what_ci_asks(self) -> None:
         """被呼叫的 workflow 要的權限不能多過呼叫端給的，否則合併後那一輪一開始就失敗。"""
@@ -774,9 +800,13 @@ class SandboxSpawner(unittest.TestCase):
         use = next(s for s in self.job['steps'] if s.get('uses') == './.github/actions/sandbox-spawner')
         self.assertEqual(
             use['with']['bundle'],
-            "${{ needs.plan.outputs.mode == 'full' && needs.plan.outputs.ts == 'true' && 'sandbox-spawner-linux-x64' || '' }}",
+            "${{ needs.plan.outputs.pack == 'true' && 'sandbox-spawner-linux-x64' || '' }}",
         )
-        self.assertEqual(job['if'], "needs.plan.outputs.mode == 'full' && needs.plan.outputs.ts == 'true'")
+        self.assertEqual(
+            use['with']['per-thread-binaries'],
+            "${{ needs.plan.outputs.pack == 'true' && 'per-thread-binaries-linux-x64' || '' }}",
+        )
+        self.assertEqual(job['if'], "needs.plan.outputs.pack == 'true'")
         download = next(s for s in job['steps'] if str(s.get('uses', '')).startswith('actions/download-artifact@'))
         self.assertEqual(download['with']['name'], 'sandbox-spawner-linux-x64')
         steps = {s.get('name'): s for s in job['steps']}
