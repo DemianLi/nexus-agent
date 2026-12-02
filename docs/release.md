@@ -14,7 +14,7 @@
    （主機要預裝 Node：22.19 以上的 22.x，或 24 以上（23 已 EOL，不支援），以 `package.json` 的 `engines` 為準），在 repo 外解開、用純 `node` 驗過起得來之後，自行打 tag 並建立 GitHub Release，
    把 tar.gz、SBOM（`.cdx.json`）與各自的 `.sha256` 附上（核對方式見 `docs/operations.md`〈核對安裝內容〉）。因為 `workflow_dispatch` 限定在 `main` 執行，「從 develop 發版」在機制上不可能發生。
 
-同一套打包與驗證在每個合進 `develop` 的 commit 與 `develop → main` 的 PR 上都會跑（`ci.yml` 的 `packed-install`），所以 Release 當天不會是第一次試。
+同一套打包與驗證在每個合進 `develop` 的 commit、`develop → main` 的 PR，以及改到打包讀的檔的功能 PR 上都會跑（`ci.yml` 的 `packed-install`），所以 Release 當天不會是第一次試。
 
 版號規則在 1.0 之前從簡：**完成一個 Phase 跳 minor，其餘一律 patch**。1.0 之前 semver 本來就不承諾
 相容性，此刻套用完整規則只是徒增判斷成本。

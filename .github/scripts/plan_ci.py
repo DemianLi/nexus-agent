@@ -2,7 +2,7 @@
 
 兩個子指令：
 
-    plan_ci.py plan            讀 changed.txt 與環境變數，把模式（`mode`）、要不要掃（`ts`）、要不要編沙箱 spawner（`rust`）寫到 $GITHUB_OUTPUT
+    plan_ci.py plan            讀 changed.txt 與環境變數，把模式（`mode`）、要不要掃（`ts`）、要不要編沙箱 spawner（`rust`）、要不要打包驗證（`pack`）寫到 $GITHUB_OUTPUT
     plan_ci.py light <dir>     輕的模式：讀 changed.txt，把要型別檢查的套件、要 format、lint、測試的檔寫進 <dir>
 
 功能分支 → develop 的 PR 走輕的模式，只有動到 CI 自己時全跑；`develop → main` 的 PR、`main` 的 push、
@@ -86,16 +86,41 @@ RUST_RE = re.compile(
 )
 
 
+# 打包讀得到的檔：功能 PR 改到時，輕的模式也跑 packed-install（#3480）。來源是 `release:pack` 與 `release:verify-packed-install`
+# 兩支腳本：它們相互 import 的 `scripts/`，直接 import 的 `src` 葉模組（只算第一層，再往下就是整個產品的原始碼），
+# 與讀進或複製進產物的資料檔、`pnpm deploy` 讀的 manifest 與 lockfile、pack 跑的 web build 的設定。產品原始碼本身不算。
+# `docs/ownership/direct-deps.json` 兩支腳本都不讀，是卡上點名的：相依一動它就跟著改。
+PACK_RE = re.compile(
+    r'^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.npmrc|tsconfig[^/]*\.json|tsdown\.config\.ts)$'
+    r'|^(packages/[^/]+|apps/harness|apps/web|vendor/[^/]+)/package\.json$'
+    r'|^scripts/(release/|workspace-packages\.ts$|gen-third-party-notices\.ts$)'
+    r'|^docs/ownership/direct-deps\.json$'
+    r'|^(LICENSE|THIRD_PARTY_NOTICES\.md)$|^licenses/'
+    r'|^apps/harness/cordis(\.serve)?\.yml$'
+    r'|^apps/harness/src/(process-launcher|server-log-line|sandbox-protocol)\.ts$'
+    r'|^packages/nexus-core/src/session-filename\.ts$'
+    r'|^native/sandbox-spawner/(Cargo\.lock$|rust-toolchain\.toml$|bundle\.sh$|licenses/)'
+    r'|^apps/web/(index\.html|vite\.config\.ts|vite\.embed\.config\.ts|font-licenses\.ts|embed-shadow-css\.ts|resolve-alias\.ts)$'
+    r'|^apps/web/scripts/'
+)
+
+
 def plan(changed: list[str], event: str, base_ref: str, force_full: bool = False) -> dict[str, str]:
     """`force_full` 是合併後完整一輪（`post-merge.yml` 呼叫 ci.yml 時帶 `full: true`）：不看異動，一律全跑。"""
     unrecognized = any(unknown_source(p) for p in changed)
     changed = [canonical(p) for p in changed]
     feature_pr = event == 'pull_request' and base_ref == 'develop'
-    rust = 'true' if force_full or unrecognized or any(RUST_RE.search(p) or FULL_RE.search(p) for p in changed) else 'false'
+    pack = force_full or unrecognized or any(PACK_RE.search(p) for p in changed)
+    # 包裡的 spawner 是 sandbox-spawner 那個 job 編的，所以要打包的一輪一定要編。
+    rust = pack or any(RUST_RE.search(p) or FULL_RE.search(p) for p in changed)
     if feature_pr and not force_full and not any(FULL_RE.search(p) for p in changed) and not unrecognized:
-        return {'mode': 'light', 'ts': 'false', 'rust': rust}
-    scan = force_full or unrecognized or any(TS_RE.search(p) or any(rx.search(p) for rx in SCAN_RES) for p in changed)
-    return {'mode': 'full', 'ts': 'true' if scan else 'false', 'rust': 'true' if scan else rust}
+        mode, scan = 'light', False
+    else:
+        mode = 'full'
+        scan = force_full or unrecognized or any(TS_RE.search(p) or any(rx.search(p) for rx in SCAN_RES) for p in changed)
+        pack, rust = pack or scan, rust or scan
+    flag = {True: 'true', False: 'false'}
+    return {'mode': mode, 'ts': flag[scan], 'rust': flag[rust], 'pack': flag[pack]}
 
 
 # 輕的模式只型別檢查受影響的套件：改到的，加上它的下游（由 pnpm 的 `...` 算）。
@@ -141,6 +166,44 @@ WEB_STRUCTURE_GUARDS = [
     'apps/web/src/styles/naming-deprecation.test.ts',
 ]
 WEB_STRUCTURE_TRIGGER_RE = re.compile(r'^apps/web/src/(?!.*\.(test\.tsx?|d\.ts)$).*\.tsx?$')
+
+
+# harness 的全樹掃描守衛（#3480）：讀整個 `src/`、`packages/` 或整棵樹的測試，改到的檔的同名規則排不到它們。功能 PR 改到
+# `apps/harness/src` 或 `packages/*/src` 的非測試 `.ts` 時，輕的模式也跑它們；跟 web 一樣只看 `changed`（刪檔也會弄壞掃描）。
+# 清單是量出來的：預載一支記下 `readdir`／`glob` 的 script 跑整套 harness 與 packages 測試，留下列舉原始碼目錄的測試檔（#3480 的 PR 內文有指令與結果）。
+# 新增一支掃整棵樹的測試時要自己列進來。
+HARNESS_SCAN_GUARDS: list[str] = [
+    'apps/harness/src/composition-inventory.test.ts',
+    'apps/harness/src/eval/assembly.test.ts',
+    'apps/harness/src/event-table.test.ts',
+    'apps/harness/src/history-source-log-default.test.ts',
+    'apps/harness/src/interception-index.test.ts',
+    'apps/harness/src/invariant-companions.test.ts',
+    'apps/harness/src/known-event-types.test.ts',
+    'apps/harness/src/lib-manifests.test.ts',
+    'apps/harness/src/migrated-plugin-gate.test.ts',
+    'apps/harness/src/no-bare-dispatcher.test.ts',
+    'apps/harness/src/no-group-signal.test.ts',
+    'apps/harness/src/package-invariants.test.ts',
+    'apps/harness/src/peer-socket-auth.test.ts',
+    'apps/harness/src/persistence-changes.test.ts',
+    'apps/harness/src/persistence-schema.test.ts',
+    'apps/harness/src/release-scripts.test.ts',
+    'apps/harness/src/session-files-single-owner.test.ts',
+    'apps/harness/src/session-resume-doors.test.ts',
+    'apps/harness/src/state-readers.test.ts',
+    'apps/harness/src/third-party-notices.test.ts',
+    'apps/harness/src/tool-catalog.test.ts',
+    'apps/harness/src/tool-error-prefix.test.ts',
+    'apps/harness/src/turn-event-literals.test.ts',
+    'apps/harness/src/typecheck-projects.test.ts',
+    'packages/nexus-host-bridge/src/pair-client.test.ts',
+    'packages/nexus-plugin-sandbox-policy/src/boundary.test.ts',
+    'packages/nexus-plugin-sandbox-policy/src/eslint-exclusion.test.ts',
+    'packages/nexus-plugin-system-prompt/src/boundary.test.ts',
+    'packages/nexus-plugin-trajectory/src/index.test.ts',
+]
+HARNESS_SCAN_TRIGGER_RE = re.compile(r'^(apps/harness|packages/[^/]+)/src/(?!.*\.(test\.tsx?|d\.[cm]?ts)$).*\.(ts|tsx|mts|cts)$')
 
 
 def web_design_guards(root: Path = ROOT) -> list[str]:
@@ -223,6 +286,10 @@ def light(
     if any(SNAPSHOT_TRIGGER_RE.search(p) for p in changed) and is_present(SNAPSHOT_TEST):
         d = 'apps/harness'
         tests.setdefault(d, set()).add(SNAPSHOT_TEST[len(d) + 1:])
+    if any(HARNESS_SCAN_TRIGGER_RE.search(p) for p in changed):
+        for guard in HARNESS_SCAN_GUARDS:
+            if (d := project(guard)) and is_present(guard):
+                tests.setdefault(d, set()).add(guard[len(d) + 1:])
     if design_guards and WEB in names and any(WEB_DESIGN_TRIGGER_RE.search(p) for p in changed):
         tests.setdefault(WEB, set()).update(g[len(WEB) + 1:] for g in design_guards)
     if WEB in names and any(WEB_STRUCTURE_TRIGGER_RE.search(p) for p in changed):
