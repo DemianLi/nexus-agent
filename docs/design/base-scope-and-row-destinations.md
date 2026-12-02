@@ -8,7 +8,7 @@
 | 設計卡 | [#3382](https://github.com/DemianLi/nexus-agent/issues/3382) |
 | 前置設計 | [`plugin-contract-and-kernel.md`](plugin-contract-and-kernel.md)（#3026，已合；以下「契約文件」，K 號是它的條文編號） |
 | 對照的 develop | `cda1cec9b`（`cda1cec9b4efbecba3aa7702ba55c653a0b0a302`）。卡正文寫的 `1f89fed19` 是更早的一版，下面的數字都對 `cda1cec9b` 重數過 |
-| 對照表 | [`.docs/cordis-rutis-comparison-3381-2026-11-30.md`](../../.docs/cordis-rutis-comparison-3381-2026-11-30.md)（以下「表」，列號 A1–A16、B1–B19、C1–C21，引用以「demian 拍板」欄為準） |
+| 對照表 | [`docs/design/cordis-rutis-comparison.md`](cordis-rutis-comparison.md)（以下「表」，列號 A1–A16、B1–B19、C1–C21，引用以「demian 拍板」欄為準） |
 | Cordis／rutis 參考 | `references/cordis` `01b39624`、`references/rutis` `921892d9`；出處不重抄，直接指表的列號 |
 
 翻寫界線照契約文件開頭：只對齊語意，不搬程式碼。

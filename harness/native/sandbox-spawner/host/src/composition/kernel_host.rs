@@ -1,0 +1,564 @@
+//! 組合行程裡的內核：`--tree` 給了才有。這一層只把已有的零件接起來：期望樹的列變成 [`LeafRow`]，內核的指令經 [`LeafPort`]
+//! 送上橋，葉子的 `report` 經 [`crate::kernel::leaf::LeafLink::accept`] 收。收斂、順序、依賴、過時回報的判斷都在內核，這裡不判。
+//!
+//! # `--tree` 的檔
+//!
+//! ```text
+//! { "host": [{ "name": "tools", "version": "2.0.0" }], "rows": [ { "manifest": { "name": "echo", "inject": [{ "service": "tools", "range": "^2.0.0" }] }, "config": { … } } ] }
+//! ```
+//!
+//! - `manifest` 照 [`crate::kernel::Spec::from_manifest`]，多出來的欄位拒收；`config` 選填（預設 `null`）。
+//! - `host` 是這一側自己提供的服務，每項 `{name, version}`；`name` 只認 [`HOST_SERVICES`] 那張表，不認得的拒收。
+//!   列依賴的服務不在，那一列停在等待（[`crate::kernel::Health::Waiting`]），不拋。
+//! - 整份檔在起來時一次讀完；讀不過就不起來（結束碼 2）。檔裡的 `rows` 是第一次填樹的列，可以是空的。
+//!
+//! # 起來之後的清單：葉子送的 `tree`
+//!
+//! 起來之後換列（啟停、改設定、熱換）一律經葉子對組合行程呼叫橋上的 `tree`（[`METHOD_TREE`]），payload 是 `{ "rows": [...] }`，
+//! 列的形狀同檔裡的 `rows`；`host` 不在這裡（宿主提供的服務在起來時定，不隨清單變）。組合行程把它轉成 [`crate::kernel::Tree`]
+//! 交給 [`crate::kernel::Kernel::commit`]，**提交完成才回**：`null` 是切換成功；錯是被拒或候選沒能穩定成 ACTIVE
+//! （`service_error`，訊息是內核的原因），沒有任何一列被動到。一次只處理一則，上一則沒回之前再來的回 `busy`。
+//! 提交是整棵原子的：同一次裡有一列沒起來，整次退回。
+//!
+//! # 順序
+//!
+//! 1. 葉子在橋上 `register` 之後才對它 `begin`（連線一驗過就 `Connected`，那時葉子還沒登記，不送）。
+//! 2. `begin` 握手成功（[`PortEvent::Handshaken`]）才第一次把列掛進內核（[`crate::kernel::Booting::load`]）：apply 的時限從握手之後才開始算。
+//!    第一次填樹用 `load` 不用 `commit`：`commit` 對依賴不在的新列判整次提交失敗、把那一列收掉，列就不會「停在等待」。
+//!    填完立刻 [`crate::kernel::Booting::start`]：之後內核的型別沒有 `load`，清單的變更只經 `commit`。
+//! 3. 每一輪 [`KernelHost::run`]：內核推進、把排著的指令送上橋、處理「殺葉子」的請求。組合行程沒有殺行程的手：請求當作斷橋
+//!    （[`crate::pair::Pair::set_leaf`] 把現在的連線斷掉），葉子偵測到橋斷了自己結束，監督行程再補一個新的。
+
+use std::collections::{HashMap, HashSet};
+use std::marker::PhantomData;
+use std::path::Path;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+use super::leaf_exec::{LeafPort, PortEvent, RowInfo, METHOD_TREE};
+use crate::host_protocol::{CallError, ErrorCode};
+use crate::json::{self, Value};
+use crate::kernel::leaf::{LeafLink, LeafRow};
+use crate::kernel::{
+    Applied, Booting, Build, Cx, FiberId, Health, Kernel, KernelEvent, Limits, Plugin, PluginError,
+    Row, Service, Spec, Tree, Version,
+};
+use crate::pair::{Pair, PairEvent};
+
+macro_rules! say {
+    ($($arg:tt)*) => { eprintln!("nexus-composition: {}", format_args!($($arg)*)) };
+}
+
+struct Provide<S> {
+    version: String,
+    service: PhantomData<fn() -> S>,
+}
+
+impl<S: Service + Default> Plugin for Provide<S> {
+    fn apply(&mut self, cx: &mut Cx<'_>) -> Result<Applied, PluginError> {
+        cx.provide_versioned(S::default(), &self.version)?;
+        Ok(Applied::Done)
+    }
+}
+
+fn provider<S: Service + Default>(version: String) -> Box<dyn Plugin> {
+    Box::new(Provide::<S> {
+        version,
+        service: PhantomData,
+    })
+}
+
+macro_rules! host_service {
+    ($ty:ident, $name:literal) => {
+        #[derive(Default)]
+        struct $ty;
+        impl Service for $ty {
+            const NAME: &'static str = $name;
+        }
+    };
+}
+
+host_service!(ToolsHost, "tools");
+host_service!(AgentLoopHost, "agentLoop");
+host_service!(FsHost, "fs");
+host_service!(ApprovalChannelHost, "approvalChannel");
+host_service!(SessionLookupHost, "sessionLookup");
+host_service!(MemoryHost, "memory");
+
+type MakeProvider = fn(String) -> Box<dyn Plugin>;
+
+/// 這一側認得的宿主服務（`Service` 的名字是編譯期常數，所以是一張封閉的表）：期望樹檔的 `host` 只能從這裡選。
+pub const HOST_SERVICES: &[(&str, MakeProvider)] = &[
+    ("tools", provider::<ToolsHost>),
+    ("agentLoop", provider::<AgentLoopHost>),
+    ("fs", provider::<FsHost>),
+    ("approvalChannel", provider::<ApprovalChannelHost>),
+    ("sessionLookup", provider::<SessionLookupHost>),
+    ("memory", provider::<MemoryHost>),
+];
+
+/// 收尾時等葉子回 `disposed` 的上限。要短於監督行程給組合行程的 EOF 寬限（預設 6 秒，`--eof-grace-ms`），不然沒等完就被收掉。
+pub const WIND_DOWN: std::time::Duration = std::time::Duration::from_secs(5);
+
+struct RowDef {
+    manifest: Value,
+    config: Value,
+}
+
+enum Core {
+    Booting(Booting),
+    Running(Kernel),
+    Gone,
+}
+
+impl Core {
+    fn kernel(&mut self) -> &mut Kernel {
+        match self {
+            Core::Booting(booting) => booting,
+            Core::Running(kernel) => kernel,
+            Core::Gone => unreachable!("Core::Gone 只在換狀態的那一刻存在"),
+        }
+    }
+
+    fn view(&self) -> &Kernel {
+        match self {
+            Core::Booting(booting) => booting,
+            Core::Running(kernel) => kernel,
+            Core::Gone => unreachable!("Core::Gone 只在換狀態的那一刻存在"),
+        }
+    }
+}
+
+type Pending = Arc<Mutex<Vec<(u32, RowInfo)>>>;
+
+struct Rows {
+    link: LeafLink,
+    next_key: Arc<AtomicU32>,
+    pending: Pending,
+    specs: HashMap<String, (Value, Arc<Spec>)>,
+}
+
+impl Rows {
+    fn new(link: &LeafLink) -> Rows {
+        Rows {
+            link: link.clone(),
+            next_key: Arc::new(AtomicU32::new(0)),
+            pending: Arc::new(Mutex::new(Vec::new())),
+            specs: HashMap::new(),
+        }
+    }
+
+    fn row(&mut self, def: &RowDef) -> Result<Row, String> {
+        let name = field(&def.manifest, "name")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "manifest 少了 name".to_string())?
+            .to_string();
+        let spec = match self.specs.get(&name) {
+            Some((manifest, spec)) if *manifest == def.manifest => Arc::clone(spec),
+            _ => {
+                let link = self.link.clone();
+                let next_key = Arc::clone(&self.next_key);
+                let pending = Arc::clone(&self.pending);
+                let plugin = name.clone();
+                let probe = Spec::from_manifest(
+                    &def.manifest,
+                    Build::Dyn(Arc::new(|_| Err(crate::kernel::ConfigError(String::new())))),
+                )
+                .map_err(|err| err.to_string())?;
+                let handles: Vec<String> = probe
+                    .inject
+                    .iter()
+                    .map(|inject| inject.name.to_string())
+                    .collect();
+                let spec = Arc::new(
+                    Spec::from_manifest(
+                        &def.manifest,
+                        Build::Dyn(Arc::new(move |config| {
+                            let key = next_key.fetch_add(1, Ordering::SeqCst);
+                            pending
+                                .lock()
+                                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                                .push((
+                                    key,
+                                    RowInfo {
+                                        plugin: plugin.clone(),
+                                        config: config.clone(),
+                                        handles: handles.clone(),
+                                    },
+                                ));
+                            Ok(Box::new(LeafRow::new(&link, key)))
+                        })),
+                    )
+                    .map_err(|err| err.to_string())?,
+                );
+                self.specs
+                    .insert(name, (def.manifest.clone(), Arc::clone(&spec)));
+                spec
+            }
+        };
+        Ok(Row::Plugin {
+            spec,
+            config: def.config.clone(),
+            disabled: false,
+        })
+    }
+
+    fn rows(&mut self, defs: &[RowDef]) -> Result<Vec<Row>, String> {
+        defs.iter()
+            .enumerate()
+            .map(|(index, def)| self.row(def).map_err(|why| format!("rows[{index}]：{why}")))
+            .collect()
+    }
+
+    fn take_pending(&self) -> Vec<(u32, RowInfo)> {
+        std::mem::take(
+            &mut *self
+                .pending
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()),
+        )
+    }
+}
+
+pub struct KernelHost {
+    core: Core,
+    link: LeafLink,
+    port: LeafPort,
+    rows: Rows,
+    initial: Vec<RowDef>,
+    names: HashSet<String>,
+    loaded: bool,
+    leaf_pid: Option<u32>,
+    begun: bool,
+    tree_call: Option<u64>,
+    reply: Option<(u64, Result<Value, CallError>)>,
+}
+
+fn field<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
+    value.as_object().and_then(|all| all.get(key))
+}
+
+fn parse_rows(value: Option<&Value>) -> Result<Vec<RowDef>, String> {
+    let Some(Value::Array(defs)) = value else {
+        return Err("rows 要是陣列".to_string());
+    };
+    defs.iter()
+        .enumerate()
+        .map(|(index, def)| {
+            let at = |why: String| format!("rows[{index}]：{why}");
+            if let Some(extra) = def.as_object().and_then(|all| {
+                all.keys()
+                    .find(|key| !matches!(key.as_str(), "manifest" | "config"))
+            }) {
+                return Err(at(format!("不認得欄位 {extra}")));
+            }
+            let manifest = field(def, "manifest")
+                .ok_or_else(|| at("少了 manifest".to_string()))?
+                .clone();
+            let config = field(def, "config").cloned().unwrap_or(Value::Null);
+            Ok(RowDef { manifest, config })
+        })
+        .collect()
+}
+
+fn service_error(message: String) -> CallError {
+    CallError {
+        code: ErrorCode::ServiceError,
+        message,
+    }
+}
+
+impl KernelHost {
+    /// 讀 `--tree` 的檔、建內核與 `host` 列的服務。檔不合就回錯，什麼都不留。
+    pub fn open(path: &Path, now: Instant) -> Result<KernelHost, String> {
+        let bytes = std::fs::read(path)
+            .map_err(|err| format!("讀不到 --tree {}：{err}", path.display()))?;
+        let doc = json::parse(&bytes).map_err(|err| format!("--tree 不是合法的 JSON：{err}"))?;
+        let Value::Object(top) = &doc else {
+            return Err("--tree 要是物件".to_string());
+        };
+        if let Some(extra) = top
+            .keys()
+            .find(|key| !matches!(key.as_str(), "host" | "rows"))
+        {
+            return Err(format!("--tree 不認得欄位 {extra}"));
+        }
+        let host = match top.get("host") {
+            None => Vec::new(),
+            Some(Value::Array(items)) => items
+                .iter()
+                .map(|item| {
+                    let name = field(item, "name").and_then(Value::as_str);
+                    let version = field(item, "version").and_then(Value::as_str);
+                    let (Some(name), Some(version)) = (name, version) else {
+                        return Err("host 每一項要有字串的 name 與 version".to_string());
+                    };
+                    if item.as_object().is_some_and(|all| all.len() != 2) {
+                        return Err(format!("host 的 {name} 多了不認得的欄位"));
+                    }
+                    Version::parse(version)
+                        .map_err(|err| format!("host 的 {name} 版本不合：{}", err.0))?;
+                    let Some((_, make)) = HOST_SERVICES.iter().find(|(known, _)| *known == name)
+                    else {
+                        return Err(format!("host 不認得 {name}"));
+                    };
+                    Ok((name.to_string(), version.to_string(), *make))
+                })
+                .collect::<Result<Vec<_>, _>>()?,
+            Some(_) => return Err("host 要是陣列".to_string()),
+        };
+        let initial = parse_rows(top.get("rows"))?;
+
+        let link = LeafLink::new();
+        let port = LeafPort::new(&link);
+        let mut booting = Booting::new(Limits::default(), now);
+        booting.set_log(|line| say!("內核：{line}"));
+        for (name, version, make) in host {
+            let spec = Spec {
+                name: format!("host:{name}").into(),
+                inject: Vec::new().into(),
+                required: false,
+                build: Build::Dyn(Arc::new(move |_| Ok(make(version.clone())))),
+            };
+            let root = booting.root();
+            booting
+                .mount(root, &spec, Value::Null)
+                .map_err(|err| format!("掛不上 host 的 {name}：{err}"))?;
+        }
+        let mut rows = Rows::new(&link);
+        rows.rows(&initial)?;
+        let names = initial
+            .iter()
+            .filter_map(|def| field(&def.manifest, "name").and_then(Value::as_str))
+            .map(String::from)
+            .collect();
+        Ok(KernelHost {
+            core: Core::Booting(booting),
+            link,
+            port,
+            rows,
+            initial,
+            names,
+            loaded: false,
+            leaf_pid: None,
+            begun: false,
+            tree_call: None,
+            reply: None,
+        })
+    }
+
+    /// 橋上的一個事件。要斷橋的（握手被拒）在這裡就斷。
+    pub fn on_event(&mut self, pair: &mut Pair, event: &PairEvent) {
+        if let PairEvent::Call {
+            id,
+            method,
+            payload,
+            ..
+        } = event
+        {
+            if method == METHOD_TREE {
+                self.on_tree(pair, *id, payload);
+                return;
+            }
+        }
+        let forwarded = match event {
+            PairEvent::Connected { pid } => {
+                self.leaf_pid = Some(*pid);
+                self.begun = false;
+                None
+            }
+            PairEvent::Registered { .. } => {
+                if std::mem::replace(&mut self.begun, true) {
+                    return;
+                }
+                self.leaf_pid.map(|pid| PairEvent::Connected { pid })
+            }
+            PairEvent::Disconnected { .. } => {
+                self.begun = false;
+                self.tree_call = None;
+                self.reply = None;
+                Some(event.clone())
+            }
+            other => Some(other.clone()),
+        };
+        let Some(forwarded) = forwarded else { return };
+        for port_event in self.port.on_event(pair, forwarded) {
+            match port_event {
+                PortEvent::Handshaken { era } => {
+                    say!("葉子握手成功（世代 {era}）");
+                    if !std::mem::replace(&mut self.loaded, true) {
+                        self.first_fill();
+                    }
+                }
+                PortEvent::Refused { why } => {
+                    say!("葉子握手被拒：{why}");
+                    self.cut(pair);
+                }
+                PortEvent::LeafLost => {
+                    let ids = self.row_fibers();
+                    let era = self.link.revoke(self.core.kernel(), &ids).era;
+                    say!("葉子斷線，換到世代 {era}，撤掉 {} 列", ids.len());
+                }
+            }
+        }
+    }
+
+    fn first_fill(&mut self) {
+        let rows = match self.rows.rows(&self.initial) {
+            Ok(rows) => rows,
+            Err(why) => {
+                say!("掛不上期望樹：{why}");
+                Vec::new()
+            }
+        };
+        match std::mem::replace(&mut self.core, Core::Gone) {
+            Core::Booting(mut booting) => {
+                let root = booting.root();
+                if let Err(err) = booting.load(root, &rows) {
+                    say!("掛不上期望樹：{err}");
+                }
+                self.core = Core::Running(booting.start());
+            }
+            other => self.core = other,
+        }
+    }
+
+    fn on_tree(&mut self, pair: &mut Pair, id: u64, payload: &Value) {
+        let refuse = |pair: &mut Pair, code: ErrorCode, message: String| {
+            let _ = pair.finish(id, Err(CallError { code, message }));
+        };
+        if self.tree_call.is_some() || self.reply.is_some() {
+            refuse(pair, ErrorCode::Busy, "上一則 tree 還沒回".to_string());
+            return;
+        }
+        if !matches!(self.core, Core::Running(_)) {
+            refuse(pair, ErrorCode::ServiceError, "內核還沒開始跑".to_string());
+            return;
+        }
+        let only_rows = payload
+            .as_object()
+            .is_some_and(|all| all.keys().all(|key| key == "rows"));
+        if !only_rows {
+            refuse(
+                pair,
+                ErrorCode::BadPayload,
+                "tree 只收 rows 一個欄位".to_string(),
+            );
+            return;
+        }
+        let rows = parse_rows(field(payload, "rows")).and_then(|defs| {
+            let rows = self.rows.rows(&defs)?;
+            let names = defs
+                .iter()
+                .filter_map(|def| field(&def.manifest, "name").and_then(Value::as_str))
+                .map(String::from);
+            self.names.extend(names);
+            Ok(rows)
+        });
+        let rows = match rows {
+            Ok(rows) => rows,
+            Err(why) => {
+                refuse(pair, ErrorCode::BadPayload, why);
+                return;
+            }
+        };
+        match self.core.kernel().commit(&Tree::new(rows)) {
+            Ok(_) => self.tree_call = Some(id),
+            Err(err) => refuse(pair, ErrorCode::ServiceError, err.to_string()),
+        }
+    }
+
+    fn cut(&mut self, pair: &mut Pair) {
+        if let Some(pid) = self.leaf_pid {
+            pair.set_leaf(pid);
+        }
+    }
+
+    fn row_fibers(&self) -> Vec<FiberId> {
+        self.core
+            .view()
+            .report()
+            .into_iter()
+            .filter(|fiber| self.names.contains(&fiber.name))
+            .map(|fiber| fiber.id)
+            .collect()
+    }
+
+    /// 每一輪呼叫：內核推進、把指令送上橋、處理殺葉子的請求、回 `tree`。
+    pub fn run(&mut self, pair: &mut Pair, now: Instant) {
+        self.core.kernel().run(now);
+        for (key, info) in self.rows.take_pending() {
+            self.port.describe(key, info);
+        }
+        self.port.pump(pair);
+        if let Some(kill) = self.link.take_kill() {
+            say!("內核要殺世代 {} 的葉子（{}），斷橋", kill.era, kill.why);
+            self.cut(pair);
+        }
+        for event in self.core.kernel().drain_events() {
+            match event {
+                KernelEvent::Status { name, from, to, .. } => {
+                    say!("內核：{name} {from:?} → {to:?}")
+                }
+                KernelEvent::Committed { .. } => {
+                    self.settle_tree(Ok(Value::Null));
+                }
+                KernelEvent::CommitFailed { error, .. } => {
+                    say!("內核：提交失敗：{error}");
+                    self.settle_tree(Err(service_error(error)));
+                }
+                other => say!("內核：{other:?}"),
+            }
+        }
+        if let Some((id, outcome)) = self.reply.take() {
+            use crate::pair::SendError;
+            if let Err(SendError::Paused | SendError::Busy) = pair.finish(id, outcome.clone()) {
+                self.reply = Some((id, outcome));
+            }
+        }
+    }
+
+    fn settle_tree(&mut self, outcome: Result<Value, CallError>) {
+        if let Some(id) = self.tree_call.take() {
+            self.reply = Some((id, outcome));
+        }
+    }
+
+    /// 開始收尾。葉子握過手而且還連著才有東西要卸；回 `true` 表示之後要等 [`KernelHost::quiet`]。
+    pub fn start_shutdown(&mut self) -> bool {
+        if !self.loaded || !self.link.alive() {
+            return false;
+        }
+        let kernel = self.core.kernel();
+        let root = kernel.root();
+        kernel.dispose(root).is_ok()
+    }
+
+    /// 葉子上的列都收完了。
+    pub fn quiet(&self) -> bool {
+        self.row_fibers().is_empty()
+    }
+
+    pub fn deadline(&self) -> Option<Instant> {
+        self.core.view().next_deadline()
+    }
+
+    /// 第一次握手之後，每一列都不在「還要動」的狀態：Active、失敗、自我停用，或停在等待依賴的服務；而且沒有一則 `tree` 還在提交。
+    pub fn settled(&self) -> bool {
+        if !self.loaded || self.tree_call.is_some() || self.reply.is_some() {
+            return false;
+        }
+        let report = self.core.view().report();
+        self.names.iter().all(|name| {
+            report
+                .iter()
+                .filter(|fiber| &fiber.name == name)
+                .all(|fiber| match &fiber.health {
+                    Health::Active | Health::Failed(_) | Health::SelfDisabled(_) => true,
+                    Health::Waiting { missing } => !missing.is_empty(),
+                    Health::Loading | Health::Unloading | Health::Disposed => false,
+                })
+        })
+    }
+}

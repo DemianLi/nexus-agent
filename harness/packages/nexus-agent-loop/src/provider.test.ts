@@ -129,3 +129,23 @@ describe('agent loop 登記處的提供者', () => {
     expect(one.Provider).not.toBe(two.Provider);
   });
 });
+
+describe('adopt：不經 Cordis 登記（組合模式的葉子用，#3459）', () => {
+  it('歸屬照呼叫端指名；回傳的函式撤掉這一筆，撤兩次也只撤一次', () => {
+    const provider = createAgentLoopProvider();
+    const release = provider.adopt('include:a', 'A', NOOP);
+    expect(provider.preSteps().map(({ name, source }) => [name, source])).toEqual([
+      ['A', 'include:a'],
+    ]);
+    release();
+    release();
+    expect(provider.preSteps()).toEqual([]);
+  });
+
+  it('同名已經有人登記就拋，名字空的也拋', () => {
+    const provider = createAgentLoopProvider();
+    provider.adopt('include:a', 'A', NOOP);
+    expect(() => provider.adopt('include:b', 'A', NOOP)).toThrow(/已經由 include:a 登記/);
+    expect(() => provider.adopt('include:b', ' ', NOOP)).toThrow(/沒有給名字/);
+  });
+});

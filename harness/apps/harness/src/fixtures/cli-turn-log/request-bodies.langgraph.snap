@@ -379,7 +379,7 @@
         "type": "function",
         "function": {
           "name": "ls",
-          "description": "Lists all files in a directory.\n\nThis is useful for exploring the filesystem and finding the right file to read or edit.\nYou should almost ALWAYS use this tool before using the read_file or edit_file tools.",
+          "description": "Lists all files in a directory.",
           "parameters": {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "type": "object",
@@ -401,7 +401,7 @@
         "type": "function",
         "function": {
           "name": "read_file",
-          "description": "Reads a file from the filesystem. Assume any path the user provides is valid; reading a missing file returns an error.\n\nUsage:\n- By default, it reads up to 2000 lines starting from the beginning of the file. Use `offset`/`limit` to page through large files instead of reading them whole.\n- Results are returned with line numbers starting at `offset` + 1 (1 by default), then a tab, then the source line. The number and the tab are not file content: never include them in `write_file` content or in `edit_file` old_string or new_string.\n- Lines over 5,000 characters are split with continuation markers (e.g. 5.1, 5.2); `limit` counts source lines, so continuation rows do not consume the budget.\n- Speculatively batch multiple `read_file` calls in one response when several files may be useful.\n- An empty file returns a system-reminder warning in place of contents.\n- Large tool results may be offloaded to a file; the tool message gives the path. Read that path here, paging with `offset`/`limit`.\n- Images (`.png`, `.jpg`, etc.), audio, video, and PDFs return multimodal content blocks (https://docs.langchain.com/javascript/langchain/messages#multimodal).\n- For images and PDFs, pagination via `offset`/`limit` is text-only - supply `file_path` only.\n- Always read a file before editing it.",
+          "description": "Reads a file from the filesystem.\n\nUsage:\n- By default, it reads up to 2000 lines starting from the beginning of the file. Use `offset`/`limit` to page through large files instead of reading them whole.\n- Results are returned with line numbers starting at `offset` + 1 (1 by default), then a tab, then the source line. The number and the tab are not file content: never include them in `write_file` content or in `edit_file` old_string or new_string.\n- For images and PDFs, supply `file_path` only.",
           "parameters": {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "type": "object",
@@ -458,7 +458,7 @@
         "type": "function",
         "function": {
           "name": "edit_file",
-          "description": "Performs exact string replacements in files.\n\nUsage:\n- You must read the file before editing; this tool errors otherwise.\n- Preserve the exact indentation from the read output, and never include line-number prefixes in old_string or new_string.\n- Prefer editing an existing file over creating a new one.\n- Only use emojis if the user explicitly requests it.",
+          "description": "Performs exact string replacements in files.\n\nUsage:\n- You must read the file before editing; this tool errors otherwise.\n- Preserve the exact indentation from the read output, and never include line-number prefixes in old_string or new_string.",
           "parameters": {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "type": "object",
@@ -495,7 +495,7 @@
         "type": "function",
         "function": {
           "name": "delete",
-          "description": "Deletes a file or directory from the filesystem.\n\nUsage:\n- Permanently removes the file or directory at the given absolute path.\n- Deleting a directory removes it and everything inside it, recursively. Prefer\n  deleting a directory in one call over deleting each file individually.\n- This cannot be undone, so only delete paths you are sure are no longer needed.",
+          "description": "Deletes a file or directory from the filesystem.\n\nUsage:\n- Deleting a directory removes it and everything inside it, recursively.\n- This cannot be undone, so only delete paths you are sure are no longer needed.",
           "parameters": {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "type": "object",
@@ -1035,7 +1035,7 @@
         "type": "function",
         "function": {
           "name": "ls",
-          "description": "Lists all files in a directory.\n\nThis is useful for exploring the filesystem and finding the right file to read or edit.\nYou should almost ALWAYS use this tool before using the read_file or edit_file tools.",
+          "description": "Lists all files in a directory.",
           "parameters": {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "type": "object",
@@ -1057,7 +1057,7 @@
         "type": "function",
         "function": {
           "name": "read_file",
-          "description": "Reads a file from the filesystem. Assume any path the user provides is valid; reading a missing file returns an error.\n\nUsage:\n- By default, it reads up to 2000 lines starting from the beginning of the file. Use `offset`/`limit` to page through large files instead of reading them whole.\n- Results are returned with line numbers starting at `offset` + 1 (1 by default), then a tab, then the source line. The number and the tab are not file content: never include them in `write_file` content or in `edit_file` old_string or new_string.\n- Lines over 5,000 characters are split with continuation markers (e.g. 5.1, 5.2); `limit` counts source lines, so continuation rows do not consume the budget.\n- Speculatively batch multiple `read_file` calls in one response when several files may be useful.\n- An empty file returns a system-reminder warning in place of contents.\n- Large tool results may be offloaded to a file; the tool message gives the path. Read that path here, paging with `offset`/`limit`.\n- Images (`.png`, `.jpg`, etc.), audio, video, and PDFs return multimodal content blocks (https://docs.langchain.com/javascript/langchain/messages#multimodal).\n- For images and PDFs, pagination via `offset`/`limit` is text-only - supply `file_path` only.\n- Always read a file before editing it.",
+          "description": "Reads a file from the filesystem.\n\nUsage:\n- By default, it reads up to 2000 lines starting from the beginning of the file. Use `offset`/`limit` to page through large files instead of reading them whole.\n- Results are returned with line numbers starting at `offset` + 1 (1 by default), then a tab, then the source line. The number and the tab are not file content: never include them in `write_file` content or in `edit_file` old_string or new_string.\n- For images and PDFs, supply `file_path` only.",
           "parameters": {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "type": "object",
@@ -1114,7 +1114,7 @@
         "type": "function",
         "function": {
           "name": "edit_file",
-          "description": "Performs exact string replacements in files.\n\nUsage:\n- You must read the file before editing; this tool errors otherwise.\n- Preserve the exact indentation from the read output, and never include line-number prefixes in old_string or new_string.\n- Prefer editing an existing file over creating a new one.\n- Only use emojis if the user explicitly requests it.",
+          "description": "Performs exact string replacements in files.\n\nUsage:\n- You must read the file before editing; this tool errors otherwise.\n- Preserve the exact indentation from the read output, and never include line-number prefixes in old_string or new_string.",
           "parameters": {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "type": "object",
@@ -1151,7 +1151,7 @@
         "type": "function",
         "function": {
           "name": "delete",
-          "description": "Deletes a file or directory from the filesystem.\n\nUsage:\n- Permanently removes the file or directory at the given absolute path.\n- Deleting a directory removes it and everything inside it, recursively. Prefer\n  deleting a directory in one call over deleting each file individually.\n- This cannot be undone, so only delete paths you are sure are no longer needed.",
+          "description": "Deletes a file or directory from the filesystem.\n\nUsage:\n- Deleting a directory removes it and everything inside it, recursively.\n- This cannot be undone, so only delete paths you are sure are no longer needed.",
           "parameters": {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "type": "object",

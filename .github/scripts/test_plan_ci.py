@@ -75,7 +75,7 @@ class PlanShapesTest(unittest.TestCase):
 
     def test_unrecognized_source_path_runs_everything(self) -> None:
         for path in ('nexus/harness/src/a.ts', 'harness/elsewhere/a.ts', 'brand-new-dir/a.rs'):
-            self.assertEqual(self.plan([path]), {'mode': 'full', 'ts': 'true', 'rust': 'true'}, path)
+            self.assertEqual(self.plan([path]), {'mode': 'full', 'ts': 'true', 'rust': 'true', 'pack': 'true'}, path)
 
     def test_known_source_path_in_a_feature_pr_stays_light(self) -> None:
         for path in ('harness/packages/nexus-core/src/a.ts', 'packages/nexus-core/src/a.ts', 'web/src/a.tsx'):
@@ -138,6 +138,127 @@ class LightShapesTest(unittest.TestCase):
             plan_ci.write_light({'typecheck': 'all', 'format': [], 'lint': {}, 'tests': {}}, Path(out))
             args = (Path(out) / 'typecheck.txt').read_text(encoding='utf-8').split()
         self.assertEqual(args, ['--filter=./**/packages/*', '--filter=./**/apps/*', '--filter=./web'])
+
+
+PACK_PATHS = [
+    'package.json',
+    'pnpm-lock.yaml',
+    'pnpm-workspace.yaml',
+    '.npmrc',
+    'tsconfig.base.json',
+    'tsdown.config.ts',
+    'harness/packages/nexus-plugin-echo/package.json',
+    'harness/apps/harness/package.json',
+    'web/package.json',
+    'harness/vendor/loader/package.json',
+    'harness/scripts/release/verify-packed-install.ts',
+    'harness/scripts/workspace-packages.ts',
+    'harness/scripts/gen-third-party-notices.ts',
+    'docs/ownership/direct-deps.json',
+    'LICENSE',
+    'THIRD_PARTY_NOTICES.md',
+    'licenses/GPL-3.0.txt',
+    'harness/apps/harness/cordis.yml',
+    'harness/apps/harness/cordis.serve.yml',
+    'harness/apps/harness/src/process-launcher.ts',
+    'harness/apps/harness/src/server-log-line.ts',
+    'harness/apps/harness/src/sandbox-protocol.ts',
+    'harness/packages/nexus-core/src/session-filename.ts',
+    'harness/native/sandbox-spawner/Cargo.lock',
+    'harness/native/sandbox-spawner/rust-toolchain.toml',
+    'harness/native/sandbox-spawner/bundle.sh',
+    'harness/native/sandbox-spawner/licenses/musl-1.2.5/COPYRIGHT',
+    'web/index.html',
+    'web/vite.config.ts',
+    'web/vite.embed.config.ts',
+    'web/font-licenses.ts',
+    'web/embed-shadow-css.ts',
+    'web/resolve-alias.ts',
+    'web/scripts/check-built-css.mjs',
+]
+
+
+def feature(changed: list[str]) -> dict[str, str]:
+    return plan_ci.plan(changed, 'pull_request', 'develop')
+
+
+class PackTest(unittest.TestCase):
+    def test_packing_inputs_run_packed_install_with_the_spawner(self) -> None:
+        for path in PACK_PATHS:
+            with self.subTest(path=path):
+                self.assertEqual(feature([path]), {'mode': 'light', 'ts': 'false', 'rust': 'true', 'pack': 'true'})
+
+    def test_other_changes_do_not_pack(self) -> None:
+        for path in (
+            'README.md',
+            'docs/operations.md',
+            'docs/ownership/README.md',
+            'harness/apps/harness/src/eval/runner.ts',
+            'harness/apps/harness/src/process-launcher.test.ts',
+            'harness/packages/nexus-core/src/session-filename.test.ts',
+            'harness/packages/nexus-core/src/index.ts',
+            'web/src/App.tsx',
+            'web/vitest.config.ts',
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(feature([path])['pack'], 'false')
+
+    def test_full_runs_pack_whenever_they_scan(self) -> None:
+        self.assertEqual(plan_ci.plan(['harness/apps/harness/src/a.ts'], 'pull_request', 'main')['pack'], 'true')
+        self.assertEqual(plan_ci.plan(['docs/a.md'], 'pull_request', 'main')['pack'], 'false')
+        self.assertEqual(plan_ci.plan(['README.md'], 'push', '', force_full=True)['pack'], 'true')
+
+
+class ScanGuardTest(unittest.TestCase):
+    names = plan_ci.project_names()
+    dirs = plan_ci.project_dirs()
+
+    def selected(self, changed: list[str]) -> set[str]:
+        scope = plan_ci.light(changed, self.names, lambda p: (plan_ci.ROOT / p).is_file(), None, self.dirs)
+        return {canonical(f'{d}/{f}') for d, files in scope['tests'].items() for f in files}
+
+    def test_list_names_existing_tests(self) -> None:
+        for guard in plan_ci.HARNESS_SCAN_GUARDS:
+            with self.subTest(guard=guard):
+                self.assertTrue((plan_ci.ROOT / actual(guard, lambda p: (plan_ci.ROOT / p).is_file())).is_file())
+        for name in ('session-files-single-owner', 'migrated-plugin-gate'):
+            self.assertIn(f'apps/harness/src/{name}.test.ts', plan_ci.HARNESS_SCAN_GUARDS)
+
+    def test_harness_sources_run_every_guard(self) -> None:
+        for path in (
+            'harness/apps/harness/src/eval/runner.ts',
+            'harness/apps/harness/src/composition-inventory.testkit.ts',
+            'harness/packages/nexus-core/src/injection-sources.ts',
+            'harness/packages/nexus-core/src/deleted-in-this-pr.ts',
+        ):
+            with self.subTest(path=path):
+                found = self.selected([path])
+                self.assertLessEqual(set(plan_ci.HARNESS_SCAN_GUARDS), found)
+                self.assertIn('apps/harness/src/migrated-plugin-gate.test.ts', found)
+                self.assertIn('apps/harness/src/session-files-single-owner.test.ts', found)
+
+    def test_other_changes_do_not_run_them(self) -> None:
+        for path in (
+            'docs/a.md',
+            'README.md',
+            'harness/apps/harness/src/a.test.ts',
+            'harness/apps/harness/src/a.d.ts',
+            'harness/apps/harness/package.json',
+            'harness/scripts/release/pack.ts',
+            'web/src/App.tsx',
+        ):
+            with self.subTest(path=path):
+                self.assertNotIn('apps/harness/src/session-files-single-owner.test.ts', self.selected([path]))
+
+    def test_judgement_table_for_a_documentation_only_change(self) -> None:
+        self.assertEqual(feature(['docs/a.md']), {'mode': 'light', 'ts': 'false', 'rust': 'false', 'pack': 'false'})
+        scope = plan_ci.light(['docs/a.md'], self.names, lambda p: p == 'docs/a.md', None, self.dirs)
+        self.assertFalse(plan_ci.needs_node(scope))
+
+    def test_judgement_table_for_a_source_that_does_not_pack(self) -> None:
+        path = 'harness/apps/harness/src/eval/runner.ts'
+        self.assertEqual(feature([path]), {'mode': 'light', 'ts': 'false', 'rust': 'false', 'pack': 'false'})
+        self.assertIn('apps/harness/src/session-files-single-owner.test.ts', self.selected([path]))
 
 
 class ProjectDirsTest(unittest.TestCase):

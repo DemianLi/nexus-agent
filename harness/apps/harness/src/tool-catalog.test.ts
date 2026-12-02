@@ -15,11 +15,13 @@ import {
   BACKGROUND_SOURCE,
   BASE_SOURCE,
   CATALOG_REGEN_COMMAND,
+  isV2Module,
   collectToolCatalog,
   OPTIONAL_SOURCE,
   PACKAGE_MANIFEST,
   pluginPackageDirs,
   renderToolCatalog,
+  v2Tools,
 } from './tool-catalog.js';
 import type { PackageExpectation, PackageFacts } from './tool-catalog.js';
 
@@ -184,5 +186,24 @@ describe('完整性檢查本身', () => {
     expect(() =>
       assertManifestComplete([facts('a', 'a')], { a: expectation }, contributed({}), new Set()),
     ).toThrow(/組裝點會掛 esc/u);
+  });
+});
+
+describe('新契約（v2）的模組不經 Cordis 收工具（#3027）', () => {
+  it('v2 模組用記錄用的 handle 跑 apply，設定照 manifest 的 schema 驗', async () => {
+    const fixture = await import('./kernel-v2.fixture.js');
+    expect(isV2Module(fixture)).toBe(true);
+    const tools = await v2Tools(fixture, { suffix: '？' });
+    expect([...tools.keys()]).toEqual(['shout']);
+    await expect(v2Tools(fixture, { nope: 1 })).rejects.toThrow();
+  });
+
+  it('舊契約的模組不算 v2', async () => {
+    const v1Module = {
+      name: 'legacy',
+      manifest: { id: 'legacy', version: '0.1.0', owner: '平台團隊', provides: [], consumes: [] },
+      apply: () => undefined,
+    };
+    expect(isV2Module(v1Module)).toBe(false);
   });
 });

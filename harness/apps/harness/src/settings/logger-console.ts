@@ -2,12 +2,12 @@
  * serve 的**伺服器日誌**怎麼印：等級門檻、文字或一行一筆 JSON（[#1534](https://github.com/DemianLi/nexus-agent/issues/1534)）。
  *
  * **這一顆不裝功能，只講設定**，`apply` 是空的，同 `thread-capacity` 那一列：值由 `startupSetting` 在起動期讀出來，交給
- * `../server-log.ts` 的 `mountServerLog`，它把 exporter 掛在 Cordis 根的 logger 上。**改了要重啟 serve**（分類 `startup-read`，
+ * `../server-log.ts` 的 `ServerLog.mount`，它把 exporter 掛在伺服器日誌上。**改了要重啟 serve**（分類 `startup-read`，
  * `plugin-row-classes.ts`）。只有 `serve` 載這一列（`cordis.serve.yml`）；CLI 的輸出走 `Printer`，不歸它管。
  *
  * ## 設定格與輸出
  *
- * 等級在 Cordis 的 logger 層，輸出由一顆 `logger-console` exporter 決定，設定格是 `levels`（以 logger 名為鍵、`default` 是預設）、`showTime`、
+ * 等級與輸出都由 `../server-log.ts` 的 exporter 決定，設定格是 `levels`（以 logger 名為鍵、`default` 是預設）、`showTime`、
  * `colors`、`maxLength`。文字格式是 `yyyy-MM-dd hh:mm:ss [W] serve 訊息`。
  *
  * ### 偏離一：`levels` 收等級**名稱**，不收數字（理由 1：基座表達不出來）
@@ -30,11 +30,10 @@
  * **基座做得到樹上那一種**（PM 的探針 C／F／G 都抓到過），所以這不是「基座表達不出來」。
  *
  * 症狀是真的：`ctx.logger.exporter()` 是一個 `ctx.effect`，登記跟著那一列的 fiber 走；根卸載時所有 disposer 並行收，exporter 常常先被收掉，
- * Cordis 在 `_unload` 裡把 disposer 拋的錯記成 `ctx.logger.error` 時它已經不在，錯誤只進緩衝（實測：exporter 掛在根上時
- * `server-log.test.ts` 的「樹上的錯誤印得出來」是紅的，突變 M7）。
+ * Cordis 在 `_unload` 裡把 disposer 拋的錯記成 `ctx.logger.error` 時它已經不在，錯誤只進緩衝。
  *
  * nexus 要在**出貨產品**裡把根卸載時的錯誤印到 console。做法是 exporter 掛在樹外、活過根卸載的 keeper Context 上
- * （`../server-log.ts` 的 `mountServerLog`，只走公開 API，不碰 logger 服務的私有欄位），設定由 `startupSetting` 在清單讀完後解出（同 `thread-capacity`）。
+ * （`../server-log-tree.ts` 的 `bridgeTreeLog`，只走公開 API，不碰 logger 服務的私有欄位），設定由 `startupSetting` 在清單讀完後解出（同 `thread-capacity`）。
  *
  * 次要的事：serve 在讀清單之前就要記話（代理、home 鎖、變更紀錄那幾行），exporter 要讀完清單才有設定——這一點靠回放緩衝解決，
  * 不是非設定列不可的理由。

@@ -61,7 +61,8 @@ import {
   summaryCutoffsOf,
 } from '@nexus/core';
 import type { NexusPlugin, PluginEntry, RegisterOptions } from '@nexus/core';
-import { ManifestError, validateManifest } from '@nexus/sdk';
+import { ManifestError, contractOf, validateManifest } from '@nexus/sdk';
+import type { Manifest } from '@nexus/sdk';
 import { runThreadSources } from '@nexus/tool-adapter';
 import type { ThreadSourceOwner } from '@nexus/tool-adapter';
 
@@ -88,6 +89,7 @@ import {
 import type { JournalActor, JournalBody, JournalRecord } from './plugin-journal.js';
 import type { ContributionKey, RowContributions } from './plugin-contributions.js';
 import { findJsExpr, isFunctionPluginModule, mountDetached } from './plugin-tree.js';
+import { isV2Module } from './v2-adapter.js';
 import type {
   FunctionPluginModule,
   PluginTree,
@@ -745,9 +747,13 @@ export async function resolveEntryModule(entry: ConfigEntry): Promise<PluginEntr
       `條目 ${describeEntry(entry)} 載不起來：${String((error as Error).message)}`,
     );
   }
-  // **判別式只有一個**（`plugin-tree.ts` 的 `isFunctionPluginModule`）：有 `manifest` 具名匯出就是樹上的函式插件，
-  // 不是 `NexusPlugin`，不看 default。Include 的允許名單從走這條路的列算出來，兩邊用同一支所以不會漂移。
-  if (isFunctionPluginModule(module)) return bridgeEntry(entry, module);
+  // Include 的允許名單從走 `bridgeEntry` 的列（`isBridgeEntry`）算出來，所以兩邊不會漂移。
+  if (
+    isFunctionPluginModule(module) &&
+    !(isV2Module(module) && isPluginShaped(module['default']))
+  ) {
+    return bridgeEntry(entry, module);
+  }
   const exported = (module['default'] ?? module) as unknown;
   if (!isPluginShaped(exported)) {
     throw new PluginConfigError(
@@ -773,6 +779,7 @@ interface BridgeMeta {
   readonly provides: readonly string[];
   /** 模組 specifier（`cordis.yml` 的 `name`）：單獨掛上時據它查 `tools.threadSource` 的授權表（#2533）。 */
   readonly specifier: string;
+  readonly manifest: Manifest;
 }
 
 type BridgePlugin = NexusPlugin<unknown> & { readonly [BRIDGE]: BridgeMeta };
@@ -819,6 +826,7 @@ function bridgeEntry(entry: ConfigEntry, module: FunctionPluginModule): PluginEn
       module,
       provides: manifest.provides.map((provide) => provide.token),
       specifier: entry.name,
+      manifest,
     },
   };
   return {
@@ -1645,6 +1653,7 @@ async function loadPluginConfigOnce(
       disabled: resolution.disabled || resolution.configError !== undefined,
       config: entry.config,
       provides: bridgeOf(entry.plugin)?.provides ?? [],
+      ...contractFields(entry),
     });
   });
   // 這一份清單掛不掛落盤（#1606）：樹在推給 Include 之前據它掛上或拿掉 `session-durability`。判準同 `settings/startup.ts` 的
@@ -1766,6 +1775,14 @@ function treeInputOf(
     if (row.disabled && treeIds.has(row.id)) patches.push({ id: row.id, disabled: true });
   }
   return { shipped: source.shipped, patches, rows: bridged };
+}
+
+function contractFields(
+  entry: PluginEntry,
+): Pick<TreeRowInput, 'contract' | 'manifest' | 'leafModule'> {
+  const meta = bridgeOf(entry.plugin);
+  if (meta === undefined || contractOf(meta.manifest) !== 'v2') return {};
+  return { contract: 'v2', manifest: meta.manifest, leafModule: meta.module };
 }
 
 /**

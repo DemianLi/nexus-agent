@@ -76,5 +76,29 @@ class LegacyRootsTest(unittest.TestCase):
         self.assertEqual(len(violations(['apps/web/CLAUDE.md'])), 2)
 
 
+class ScratchDocsTest(unittest.TestCase):
+    def test_a_file_under_dot_docs_is_reported(self) -> None:
+        for path in (
+            '.docs/cordis-rutis-comparison-3381-2026-11-30.md',
+            '.docs/a/b.md',
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(len(violations([path])), 1)
+
+    def test_docs_and_look_alikes_pass(self) -> None:
+        for path in (
+            'docs/design/cordis-rutis-comparison.md',
+            'docs/.docs-note.md',
+            'web/.docs/a.md',
+            '.docs',
+            '.docs.md',
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(violations([path]), [])
+
+    def test_only_paths_are_read_not_text_that_mentions_the_folder(self) -> None:
+        self.assertEqual(violations(['docs/adr/0007.md']), [])
+
+
 if __name__ == '__main__':
     unittest.main()

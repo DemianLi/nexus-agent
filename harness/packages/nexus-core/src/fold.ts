@@ -549,8 +549,8 @@ export interface FoldedAgentParams {
    */
   fileTools?: FileToolsOptions;
   /**
-   * 基座檔案工具換上的描述（`customToolDescriptions`）：`read_file` 在讀到哪掛上時、`grep`／`glob` 在搜尋說明掛上時換，
-   * 由決定掛不掛的這裡一起算（{@link filesystemToolDescriptions}）。root 與兩條子代理路徑共用。一顆都不換時省略。
+   * 基座檔案工具換上的描述（`customToolDescriptions`）：`ls`、`edit_file`、`delete` 永遠換，`read_file` 在讀到哪掛上時、`grep`／`glob` 在搜尋說明掛上時換，
+   * 由決定掛不掛的這裡一起算（{@link filesystemToolDescriptions}）。root 與兩條子代理路徑共用。
    */
   fileToolDescriptions?: FilesystemToolDescriptions;
   /**
@@ -1059,14 +1059,13 @@ export function foldRegistry(
   if (options.checkpointer !== undefined) params.checkpointer = options.checkpointer;
   if (options.store !== undefined) params.store = options.store;
   if (options.fileTools !== undefined) params.fileTools = options.fileTools;
-  const fileToolDescriptions = filesystemToolDescriptions(
+  params.fileToolDescriptions = filesystemToolDescriptions(
     {
       readContinuation: readContinuation !== undefined,
       searchDescriptions: searchDescriptions !== undefined,
     },
     options.fileTools,
   );
-  if (fileToolDescriptions !== undefined) params.fileToolDescriptions = fileToolDescriptions;
   if (options.history?.source === 'log') params.patchToolCallsStateFix = false;
   const modelLimits = options.modelLimits;
   if (modelLimits !== undefined) {

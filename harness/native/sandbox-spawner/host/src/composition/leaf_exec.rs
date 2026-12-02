@@ -5,8 +5,9 @@
 //! | method | 方向 | payload | 結果 |
 //! | --- | --- | --- | --- |
 //! | `begin` | 組合行程 → 葉子 | `{era, credential}` | `{era, credential}`，原樣帶回 |
-//! | `apply`、`dispose` | 組合行程 → 葉子 | `{row, era, seq}` | `null`（收到了）；回錯算這道指令失敗 |
+//! | `apply`、`dispose` | 組合行程 → 葉子 | `{row, era, seq}`；登記過這一列的 [`RowInfo`]（[`LeafPort::describe`]）時，`apply` 另帶 `plugin`、`config`、`handles` | `null`（收到了）；回錯算這道指令失敗 |
 //! | `report` | 葉子 → 組合行程 | `{row, era, seq, outcome, message?}`，`outcome` 是 `applied`、`disposed` 或 `failed` | `null` |
+//! | `tree` | 葉子 → 組合行程 | `{rows}`，見 [`super::kernel_host`] | 提交完成才回：`null` 是切換成功，錯是被拒或沒能穩定 |
 //!
 //! - 世代與憑證放在 `begin` 呼叫、不放進 `hello` 框：不動橋的協定版本與 `pair-vectors.json`。
 //!   `begin` 之前不送任何指令；葉子帶回的世代或憑證不符、或憑證已用過，這條連線不算握手成功（[`PortEvent::Refused`]），由擁有者斷線。
@@ -26,9 +27,10 @@ pub const METHOD_BEGIN: &str = "begin";
 pub const METHOD_APPLY: &str = "apply";
 pub const METHOD_DISPOSE: &str = "dispose";
 pub const METHOD_REPORT: &str = "report";
+pub const METHOD_TREE: &str = "tree";
 
 /// 交給 [`Pair::new`] 的清單：葉子可以發的 method。
-pub const LEAF_METHODS: [&str; 1] = [METHOD_REPORT];
+pub const LEAF_METHODS: [&str; 2] = [METHOD_REPORT, METHOD_TREE];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PortEvent {
@@ -48,15 +50,32 @@ enum Sent {
     Command(Command),
 }
 
+/// 一列的身分：葉子照 `apply` 帶的這三樣掛插件，不自己決定掛什麼。
+#[derive(Debug, Clone, PartialEq)]
+pub struct RowInfo {
+    /// manifest 的 `name`。
+    pub plugin: String,
+    pub config: Value,
+    /// 這一列依 manifest 的 `inject` 要的服務名，也就是葉子要交給插件的 handle。
+    pub handles: Vec<String>,
+}
+
 pub struct LeafPort {
     link: LeafLink,
+    rows: HashMap<u32, RowInfo>,
     sent: HashMap<u64, Sent>,
     /// 取出來了、橋暫時送不出去的指令（背壓或已滿）。
     unsent: VecDeque<Command>,
 }
 
-fn command_payload(cmd: &Command) -> Value {
-    json!({ "row": cmd.row, "era": cmd.era, "seq": cmd.seq })
+fn command_payload(cmd: &Command, info: Option<&RowInfo>) -> Value {
+    let mut payload = json!({ "row": cmd.row, "era": cmd.era, "seq": cmd.seq });
+    if let (Verb::Apply, Some(info), Value::Object(map)) = (cmd.verb, info, &mut payload) {
+        map.insert("plugin".to_string(), Value::String(info.plugin.clone()));
+        map.insert("config".to_string(), info.config.clone());
+        map.insert("handles".to_string(), json!(info.handles));
+    }
+    payload
 }
 
 fn bad_payload(message: &str) -> CallError {
@@ -122,9 +141,15 @@ impl LeafPort {
     pub fn new(link: &LeafLink) -> LeafPort {
         LeafPort {
             link: link.clone(),
+            rows: HashMap::new(),
             sent: HashMap::new(),
             unsent: VecDeque::new(),
         }
+    }
+
+    /// 登記一列的身分；之後這一列的 `apply` 帶上它。
+    pub fn describe(&mut self, row: u32, info: RowInfo) {
+        self.rows.insert(row, info);
     }
 
     fn send_begin(&mut self, pair: &mut Pair) -> Option<PortEvent> {
@@ -224,7 +249,7 @@ impl LeafPort {
                 Verb::Apply => METHOD_APPLY,
                 Verb::Dispose => METHOD_DISPOSE,
             };
-            match pair.call(None, method, command_payload(&cmd)) {
+            match pair.call(None, method, command_payload(&cmd, self.rows.get(&cmd.row))) {
                 Ok(id) => {
                     self.sent.insert(id, Sent::Command(cmd));
                 }

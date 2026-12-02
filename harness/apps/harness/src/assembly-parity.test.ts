@@ -7,9 +7,9 @@ import type { BaseMessage } from '@langchain/core/messages';
 import { tool } from '@langchain/core/tools';
 import { convertToOpenAITool } from '@langchain/core/utils/function_calling';
 import { MemorySaver } from '@langchain/langgraph';
-import { GLOB_HEAD, GREP_REGEXP_HEAD, SessionRegistry } from '@nexus/core';
+import { filesystemToolDescriptions, SessionRegistry } from '@nexus/core';
 import type { PluginEntry } from '@nexus/core';
-import { createDeepAgent } from 'deepagents';
+import { createDeepAgent, createFilesystemMiddleware } from 'deepagents';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
@@ -131,56 +131,30 @@ function project(messages: readonly BaseMessage[]): unknown[] {
   }));
 }
 
-/** `read_file` 描述裡，預設行數與行號格式之間基座與我們相同的那一段。 */
-const READ_BETWEEN =
-  ' starting from the beginning of the file. Use `offset`/`limit` to page through large files instead of reading them whole.\n' +
-  '- Results are returned with line numbers starting at `offset` + 1 (1 by default), ';
+const OWN_DESCRIPTIONS = filesystemToolDescriptions({
+  readContinuation: true,
+  searchDescriptions: true,
+}) as Readonly<Record<string, string>>;
 
-/**
- * 描述不同的工具：自有組裝那邊換上去的是哪一段、基座（`createDeepAgent`）那邊的原文、為什麼不同。
- * `restore` 把自有那邊換上去的那段換回基座的原文；換回之後兩邊要逐位元組相同。
- */
+const BASE_DESCRIPTIONS: Readonly<Record<string, string>> = Object.fromEntries(
+  (createFilesystemMiddleware({ backend: {} as never }).tools ?? []).map((each) => [
+    each.name,
+    String(each.description),
+  ]),
+);
+
 const DESCRIPTION_EXCEPTIONS: Readonly<
-  Record<
-    string,
+  Record<string, { readonly own: string; readonly base: string; readonly why: string }>
+> = Object.fromEntries(
+  Object.entries(OWN_DESCRIPTIONS).map(([name, own]) => [
+    name,
     {
-      readonly own: string;
-      readonly base: string;
-      readonly why: string;
-    }
-  >
-> = {
-  read_file: {
-    own:
-      `By default, it reads up to 2000 lines${READ_BETWEEN}then a tab, then the source line. ` +
-      'The number and the tab are not file content: never include them in `write_file` content or in `edit_file` old_string or new_string.',
-    base:
-      `By default, it reads up to 100 lines${READ_BETWEEN}then two spaces, then the source line. ` +
-      'Never include these line-number prefixes when editing.',
-    why:
-      '一頁預設 2000 行（#602），預設值由 read-continuation 的 wrapToolCall 填；基座的原文寫死 100。' +
-      '行號那一句照實際輸出寫 tab，並涵蓋 write_file（#2286）',
-  },
-  grep: {
-    own: GREP_REGEXP_HEAD,
-    base:
-      'Search for a LITERAL text pattern across files (NOT regex).\n\n' +
-      'The pattern is matched verbatim: regex metacharacters are ordinary characters, not operators. ' +
-      'To match any of several strings, run a separate grep for each; `grep(pattern="foo|bar")` searches for the literal text "foo|bar", ' +
-      'and `.*` or `\\\\.` match those characters literally.',
-    why:
-      'grep 的 pattern 是正規式（#1605）：ContainedFilesystemBackend 不再帶 `-F`；基座的原文講「字面」。' +
-      '只換開頭那兩段，後面基座講輸出與 /large_tool_results/ 的部分原樣；`pattern`／`glob` 兩格參數說明在 search-descriptions middleware，' +
-      '兩邊都經過它，不屬於這個例外',
-  },
-  glob: {
-    own: GLOB_HEAD,
-    base: 'Find files matching a glob pattern, returning absolute paths.',
-    why:
-      'glob 走 rg --files（#1605）：不含目錄、含隱藏與被 ignore 的檔、照修改時間排序；基座的第一句沒講這些。' +
-      '只換第一句，後面基座講 `*`／`**`／`?` 的一段原樣；`pattern` 參數說明在 search-descriptions middleware，兩邊都經過它',
-  },
-};
+      own,
+      base: BASE_DESCRIPTIONS[name] ?? '',
+      why: '自有組裝經 customToolDescriptions 換掉基座描述（#1563、#1605、#3014）',
+    },
+  ]),
+);
 
 interface BoundTool {
   readonly function: { readonly name: string; readonly description?: string };
@@ -303,10 +277,10 @@ describe('自有組裝點對上 createDeepAgent', () => {
     const ownTools = splitExceptions(own.bindings, true);
     const referenceTools = splitExceptions(reference.bindings, false);
     expect(ownTools.normalized).toEqual(referenceTools.normalized);
-    // root 與子代理的綁定都有 `read_file`：例外不是空的，證明這條量得到東西；且確實換過（自有有新句、基座是原句）。
     expect(
       ownTools.descriptions.every(
-        (each) => Object.keys(each).length === Object.keys(DESCRIPTION_EXCEPTIONS).length,
+        (each) =>
+          'read_file' in each && Object.keys(each).every((name) => name in DESCRIPTION_EXCEPTIONS),
       ),
     ).toBe(true);
     for (const [name, exception] of Object.entries(DESCRIPTION_EXCEPTIONS)) {

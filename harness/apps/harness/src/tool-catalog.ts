@@ -32,6 +32,7 @@ import Loader from '@nexus/cordis-plugin-loader';
 import { createRegistry, loadPlugins } from '@nexus/core';
 import type { PluginEntry } from '@nexus/core';
 import { langChainToolOf, toLangChainTool } from '@nexus/tool-adapter';
+import type { NexusTool } from '@nexus/tools';
 import { createToolsProvider } from '@nexus/tools/provider';
 import { createNexusAgent } from './agent-factory.js';
 import { createCliAgent } from './assembly-root.js';
@@ -238,9 +239,9 @@ async function packageFacts(packagesRoot: string, dir: string): Promise<PackageF
     JSON.parse(readFileSync(join(packagesRoot, dir, 'package.json'), 'utf8')) as { name: string }
   ).name;
   const mod = (await import(name)) as { default?: unknown; name?: unknown; apply?: unknown };
-  // 樹上的函式插件（#1416）沒有 default：身分是具名匯出的 `name`，判別式與 `resolveEntryModule` 同一支。
   if (isFunctionPluginModule(mod) && typeof mod.apply === 'function') {
-    return { dir, pluginName: String(mod.name) };
+    const named = typeof mod.name === 'string' && mod.name !== '' ? mod.name : undefined;
+    return { dir, pluginName: named ?? String((mod.manifest as { id?: unknown }).id) };
   }
   const candidate = mod.default as { name?: unknown; apply?: unknown } | undefined;
   const isPlugin = candidate !== undefined && typeof candidate.apply === 'function';
@@ -423,7 +424,9 @@ async function standaloneTools(
     JSON.parse(readFileSync(join(packagesRoot, dir, 'package.json'), 'utf8')) as { name: string }
   ).name;
   const mod = (await import(name)) as Record<string, unknown>;
-  if (isFunctionPluginModule(mod)) return treeTools(mod, config);
+  if (isFunctionPluginModule(mod)) {
+    return isV2Module(mod) ? v2Tools(mod, config) : treeTools(mod, config);
+  }
   const plugin = (mod as { default: PluginEntry['plugin'] }).default;
   const { registry, dispose } = await loadPlugins(
     withSystemPromptVariables([{ plugin, config } as PluginEntry]),
@@ -433,6 +436,47 @@ async function standaloneTools(
     return boundCatalogTools([...registry.tools.effective().values()].map((entry) => entry.value));
   } finally {
     await dispose();
+  }
+}
+
+interface V2Module {
+  readonly manifest: { readonly contract?: unknown; readonly config?: unknown };
+  readonly apply: (
+    handles: {
+      readonly tools: { register(tool: NexusTool): void };
+      readonly log: { info(message: string): void };
+    },
+    config: unknown,
+    signal: AbortSignal,
+  ) => void | Promise<void>;
+}
+
+export function isV2Module(mod: object): mod is V2Module {
+  const manifest = (mod as { manifest?: { contract?: unknown } }).manifest;
+  return manifest?.contract === 'v2' && typeof (mod as { apply?: unknown }).apply === 'function';
+}
+
+/**
+ * 新契約的插件不經 Cordis（[#3027](https://github.com/DemianLi/nexus-agent/issues/3027)）：照 manifest 的設定 schema 驗設定，
+ * 拿一份只記 `tools.register` 的 handle 跑一次 `apply`，交回登記的工具。
+ */
+export async function v2Tools(module: object, config: unknown): Promise<Map<string, CatalogTool>> {
+  const mod = module as V2Module;
+  const schema = mod.manifest.config as { parse(value: unknown): unknown } | undefined;
+  const registered: NexusTool[] = [];
+  const controller = new AbortController();
+  try {
+    await mod.apply(
+      {
+        tools: { register: (tool) => void registered.push(tool) },
+        log: { info: () => undefined },
+      },
+      schema === undefined ? config : schema.parse(config ?? {}),
+      controller.signal,
+    );
+    return boundCatalogTools(registered.map((tool) => toLangChainTool(tool)));
+  } finally {
+    controller.abort();
   }
 }
 

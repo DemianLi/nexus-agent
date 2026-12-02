@@ -38,6 +38,11 @@ export interface PreStepEntry {
 export interface AgentLoopProviderHandle {
   /** 掛進 Loader 的 `builtins`（或 `ctx.plugin`）的那個服務類別。每次 {@link createAgentLoopProvider} 的狀態都是新的。 */
   readonly Provider: new (ctx: Context) => AgentLoop;
+  /**
+   * 不經 Cordis 的 `ctx.agentLoop.preStep` 登記一位 listener：`source` 由呼叫端指名（Cordis 路上是登記者那一列的 id）。同名已經有人登記就拋，
+   * 規則與 `preStep` 相同。回收回這一筆的函式。
+   */
+  adopt(source: string, name: string, listener: PreStepListener): () => void;
   /** 目前每一位 `agent/pre-step` listener，依登記順序；快照。宿主把登記者是某一列的那幾位建成 middleware、折進那一條 thread。 */
   preSteps(): readonly PreStepEntry[];
   /** 登記筆數：一致性套件的 `residue` 用它。 */
@@ -57,30 +62,33 @@ export function createAgentLoopProvider(): AgentLoopProviderHandle {
       // `this.ctx` 追蹤到呼叫者（消費者）：登記者那一列的 id 取自它。
       const caller = this.ctx.fiber;
       const source = caller.entry?.id ?? caller.runtime?.name ?? '(未知)';
-      if (typeof name !== 'string' || name.trim() === '') {
-        throw new Error(
-          `${source} 登記 agent/pre-step listener 時沒有給名字：名字是 middleware 的名字，不能是空的`,
-        );
-      }
-      return this.ctx.effect(() => {
-        const existing = items.find((item) => item.name === name);
-        if (existing !== undefined) {
-          throw new Error(
-            `agent/pre-step listener 名 ${name} 已經由 ${existing.source} 登記，${source} 不能再登記同名的 listener`,
-          );
-        }
-        const entry: PreStepEntry = { name, listener, source };
-        items.push(entry);
-        return () => {
-          const index = items.indexOf(entry);
-          if (index >= 0) items.splice(index, 1);
-        };
-      }, 'agentLoop.preStep()');
+      return this.ctx.effect(() => adopt(source, name, listener), 'agentLoop.preStep()');
     }
+  }
+
+  function adopt(source: string, name: string, listener: PreStepListener): () => void {
+    if (typeof name !== 'string' || name.trim() === '') {
+      throw new Error(
+        `${source} 登記 agent/pre-step listener 時沒有給名字：名字是 middleware 的名字，不能是空的`,
+      );
+    }
+    const existing = items.find((item) => item.name === name);
+    if (existing !== undefined) {
+      throw new Error(
+        `agent/pre-step listener 名 ${name} 已經由 ${existing.source} 登記，${source} 不能再登記同名的 listener`,
+      );
+    }
+    const entry: PreStepEntry = { name, listener, source };
+    items.push(entry);
+    return () => {
+      const index = items.indexOf(entry);
+      if (index >= 0) items.splice(index, 1);
+    };
   }
 
   return {
     Provider: AgentLoopRegistryService,
+    adopt,
     preSteps: () => [...items],
     registrations: () => items.length,
   };

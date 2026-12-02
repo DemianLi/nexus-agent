@@ -1,8 +1,7 @@
 /**
- * `todo_write` 這顆工具：**驗證、描述，與它寫進哪一份日誌**（[#1463](https://github.com/DemianLi/nexus-agent/issues/1463) 起掛在
- * Cordis 樹上）。
+ * `todo_write` 這顆工具：**驗證、描述，與它寫進哪一份日誌**。
  *
- * 這一檔只走樹的這一層——真的跑一次 agent、真的委派給 subagent 的那一半在 `harness/apps/harness/src/todo-tool.test.ts`，因為那需要
+ * 這一檔只叫插件的 `apply`——真的跑一次 agent、真的委派給 subagent 的那一半在 `harness/apps/harness/src/todo-tool.test.ts`，因為那需要
  * 基座；樹上兩條 thread 同時活著的每一種呼叫形狀在 `harness/apps/harness/src/todo-on-tree.test.ts`。兩邊不重複：這裡問的是「這顆工具
  * 自己說了什麼」，那邊問的是「LangGraph 真的把身分帶到它面前了嗎」。
  *
@@ -12,14 +11,10 @@
 import { ToolMessage } from '@langchain/core/messages';
 import type { StructuredToolInterface } from '@langchain/core/tools';
 import { pickSessionForCall, SessionRegistry, TOOL_ERROR_PREFIX, toolErrorOf } from '@nexus/core';
-import { Context } from '@nexus/cordis';
-import Loader from '@nexus/cordis-plugin-loader';
-import { checkConformance } from '@nexus/sdk';
-import { createSessionLookupProvider } from '@nexus/session/provider';
 import type { SessionLookup, TodoItem } from '@nexus/session';
 import { langChainToolOf } from '@nexus/tool-adapter';
-import { createToolsProvider } from '@nexus/tools/provider';
-import { afterEach, describe, expect, it } from 'vitest';
+import type { NexusTool, ToolRegisterOptions } from '@nexus/tools';
+import { describe, expect, it } from 'vitest';
 
 import * as todo from './index.js';
 import {
@@ -36,43 +31,39 @@ import {
   todoToolDescription,
 } from './index.js';
 
-const opened: Context[] = [];
-afterEach(async () => {
-  for (const root of opened.splice(0)) await root.fiber.dispose();
-});
-
 /** 這一次掛載的會話查找：照 `@nexus/core` 的共用挑法，在 `sessions` 這幾張上挑（沒有就是沒接上）。 */
 function pickOver(...sessions: SessionRegistry[]): (config: unknown) => SessionLookup {
   return (config) => pickSessionForCall(sessions, config);
 }
 
-/** 掛一棵小樹：工具登記處、會話查找（`lookup` 是宿主的挑法）與 `todo` 那一列；回註冊出來的工具與根。 */
-async function mount(
+interface Entry {
+  readonly tool: NexusTool;
+  readonly options: ToolRegisterOptions | undefined;
+}
+
+function mount(
   allowParallelInProgress: boolean,
   lookup: (config: unknown) => SessionLookup,
-): Promise<{
-  tool: StructuredToolInterface;
-  root: Context;
-  tools: ReturnType<typeof createToolsProvider>;
-}> {
-  const tools = createToolsProvider();
-  const root = new Context();
-  opened.push(root);
-  await root.plugin(Loader);
-  Object.assign(root.loader.builtins, {
-    tools: tools.Provider,
-    'session-lookup': createSessionLookupProvider(lookup).Provider,
-    todo,
-  });
-  const create = (options: { id: string; name: string; config?: unknown }) =>
-    root.loader.create(options as never, null);
-  await create({ id: 'tools', name: 'cordis:tools' });
-  await create({ id: 'session-lookup', name: 'cordis:session-lookup' });
-  await create({ id: 'todo', name: 'cordis:todo', config: { allowParallelInProgress } });
-  await root.loader.await();
-  const entry = tools.entries().find((item) => item.tool.name === TODO_TOOL_NAME);
+  signal: AbortSignal = new AbortController().signal,
+): { tool: StructuredToolInterface; tools: { entries(): readonly Entry[] } } {
+  const items: Entry[] = [];
+  todo.apply(
+    {
+      tools: {
+        register: (tool, options) => {
+          items.push({ tool: tool as NexusTool, options });
+          return () => undefined;
+        },
+      },
+      sessionLookup: { forCall: lookup },
+      log: { info: () => undefined },
+    },
+    { allowParallelInProgress },
+    signal,
+  );
+  const entry = items.find((item) => item.tool.name === TODO_TOOL_NAME);
   if (entry === undefined) throw new Error('工具沒註冊上');
-  return { tool: langChainToolOf(entry.tool), root, tools };
+  return { tool: langChainToolOf(entry.tool), tools: { entries: () => items } };
 }
 
 /** root 的一次呼叫長什麼樣——單段 `checkpoint_ns`，見 `@nexus/core` 的 session-address。 */
@@ -181,7 +172,7 @@ describe('描述', () => {
   });
 
   it('掛上去的那顆工具用的就是那份描述', async () => {
-    expect((await mount(false, pickOver())).tool.description).toBe(todoToolDescription(false));
+    expect(mount(false, pickOver()).tool.description).toBe(todoToolDescription(false));
   });
 });
 
@@ -202,7 +193,7 @@ describe('計數', () => {
 describe('寫進哪一份', () => {
   it('root 的呼叫寫進 root 那一份，回的是計數', async () => {
     const sessions = new SessionRegistry('unit');
-    const { tool } = await mount(true, pickOver(sessions));
+    const { tool } = mount(true, pickOver(sessions));
     const answer = await call(tool, [{ content: '把它做完', status: 'in_progress' }], ROOT_CONFIG);
 
     expect(answer).toBe('Updated todo list: 0 pending, 1 in progress, 0 completed.');
@@ -218,7 +209,7 @@ describe('寫進哪一份', () => {
    */
   it('subagent 的呼叫開出自己那一份，root 那份不動', async () => {
     const sessions = new SessionRegistry('unit');
-    const { tool } = await mount(true, pickOver(sessions));
+    const { tool } = mount(true, pickOver(sessions));
     await call(tool, [{ content: '根的', status: 'pending' }], ROOT_CONFIG);
     await call(tool, [{ content: '子代理的', status: 'pending' }], SUBAGENT_CONFIG);
 
@@ -233,7 +224,7 @@ describe('寫進哪一份', () => {
 
   it('整表替換：第二次寫的是完整的新清單，不是差異', async () => {
     const sessions = new SessionRegistry('unit');
-    const { tool } = await mount(true, pickOver(sessions));
+    const { tool } = mount(true, pickOver(sessions));
     await call(
       tool,
       [
@@ -251,7 +242,7 @@ describe('寫進哪一份', () => {
   });
 
   it('沒接線就說得出原因，而且什麼都沒寫', async () => {
-    const { tool } = await mount(true, pickOver());
+    const { tool } = mount(true, pickOver());
     const answer = await call(tool, [{ content: '甲', status: 'pending' }], ROOT_CONFIG);
 
     expect(refusalOf(answer)).toEqual({
@@ -263,7 +254,7 @@ describe('寫進哪一份', () => {
 
   it('認不出呼叫者也說得出原因——**不猜成 root**', async () => {
     const sessions = new SessionRegistry('unit');
-    const { tool } = await mount(true, pickOver(sessions));
+    const { tool } = mount(true, pickOver(sessions));
     const answer = await call(tool, [{ content: '甲', status: 'pending' }], undefined);
 
     expect(refusalOf(answer)).toEqual({
@@ -277,7 +268,7 @@ describe('寫進哪一份', () => {
   it('活著兩條 thread 而呼叫沒帶 thread_id 時挑不出來，說得出有幾份', async () => {
     const a = new SessionRegistry('a');
     const b = new SessionRegistry('b');
-    const { tool } = await mount(true, pickOver(a, b));
+    const { tool } = mount(true, pickOver(a, b));
     const answer = await call(tool, [{ content: '甲', status: 'pending' }], ROOT_CONFIG);
     expect(refusalOf(answer)).toEqual({
       text: `Error: ${todoAmbiguousMessage(2)}`,
@@ -291,7 +282,7 @@ describe('寫進哪一份', () => {
   it('活著兩條 thread 時依 thread_id 認出主人：各寫各的，互不串線', async () => {
     const a = new SessionRegistry('thread-a');
     const b = new SessionRegistry('thread-b');
-    const { tool } = await mount(true, pickOver(a, b));
+    const { tool } = mount(true, pickOver(a, b));
     const as = (thread: string) => ({
       configurable: { thread_id: thread, checkpoint_ns: 'tools:root-call' },
     });
@@ -314,7 +305,7 @@ describe('寫進哪一份', () => {
    * `harness/apps/harness/src/todo-tool.test.ts`。
    */
   it('清單壞掉時回的是驗證錯誤，不是接線錯誤——而且沒接線也一樣', async () => {
-    const { tool } = await mount(true, pickOver());
+    const { tool } = mount(true, pickOver());
     expect(
       refusalOf(await call(tool, [{ content: '  ', status: 'pending' }], ROOT_CONFIG)),
     ).toEqual({
@@ -327,7 +318,7 @@ describe('寫進哪一份', () => {
 
 describe('註冊', () => {
   it('只掛一顆工具', async () => {
-    const { tools } = await mount(true, pickOver());
+    const { tools } = mount(true, pickOver());
     expect(tools.entries().map((entry) => entry.tool.name)).toEqual([TODO_TOOL_NAME]);
   });
 
@@ -338,7 +329,7 @@ describe('註冊', () => {
    * 絆索釘著。
    */
   it('刻意不是 rootOnly——subagent 也要有自己的清單', async () => {
-    const { tools } = await mount(true, pickOver());
+    const { tools } = mount(true, pickOver());
     const entry = tools.entries().find((item) => item.tool.name === TODO_TOOL_NAME);
     expect(entry?.options?.rootOnly).toBeUndefined();
   });
@@ -363,41 +354,41 @@ describe('設定（#453）', () => {
   });
 });
 
-describe('樹上這一列（#1463）', () => {
-  it('一致性套件全格通過：manifest、匯出形式、卸載後登記處回到空的、缺提供者停在 PENDING', async () => {
-    let latest = createToolsProvider();
-    const failures = await checkConformance({
-      row: 'todo',
-      module: todo,
-      config: { allowParallelInProgress: true },
-      providers: {
-        tools: () => {
-          latest = createToolsProvider();
-          return latest.Provider;
-        },
-        sessionLookup: () => createSessionLookupProvider(() => ({ kind: 'not-attached' })).Provider,
-      },
-      residue: () => latest.entries().length,
-    });
-    expect(failures).toEqual([]);
-  });
-
-  it('manifest 宣告兩個必要依賴：tools（^2.0.0）與 sessionLookup（^1.0.0）；沒有 default 匯出', () => {
+describe('樹上這一列（#1463、#3410）', () => {
+  it('manifest 標 v2，宣告兩個必要依賴：tools（^2.0.0）與 sessionLookup（^1.0.0）；沒有 default 匯出', () => {
+    expect(todo.manifest.contract).toBe('v2');
     expect(todo.manifest.consumes).toEqual([
       { token: 'tools', range: '^2.0.0' },
       { token: 'sessionLookup', range: '^1.0.0' },
     ]);
     expect(todo.manifest.provides).toEqual([]);
-    expect(todo.inject).toEqual({ tools: { range: '^2.0.0' }, sessionLookup: { range: '^1.0.0' } });
     expect('default' in todo).toBe(false);
   });
 
-  it('列卸載之後，抓進閉包的查找仍可問：已登記的那一份工具照樣寫得進日誌（驗收 D 的單元面）', async () => {
+  it('掛的時候 signal 已經 abort：什麼都不登記', () => {
+    const controller = new AbortController();
+    controller.abort();
+    const items: unknown[] = [];
+    todo.apply(
+      {
+        tools: {
+          register: (tool) => {
+            items.push(tool);
+            return () => undefined;
+          },
+        },
+        sessionLookup: { forCall: () => ({ kind: 'not-attached' }) },
+        log: { info: () => undefined },
+      },
+      { allowParallelInProgress: true },
+      controller.signal,
+    );
+    expect(items).toEqual([]);
+  });
+
+  it('呼叫當下才問查找：寫進這一次呼叫指到的那一份日誌', async () => {
     const sessions = new SessionRegistry('unit');
-    const { root, tool } = await mount(true, pickOver(sessions));
-    // 把會話查找那一列拿掉：root 上的服務撤了，但工具在 `apply` 當下抓住的那一份還在。
-    await root.loader.resolve('session-lookup').fiber?.ctx.fiber.dispose();
-    expect(root.get('sessionLookup', false)).toBeUndefined();
+    const { tool } = mount(true, pickOver(sessions));
     const answer = await call(tool, [{ content: '還寫得進去', status: 'pending' }], ROOT_CONFIG);
     expect(answer).toBe('Updated todo list: 1 pending, 0 in progress, 0 completed.');
     expect(sessions.root.events).toHaveLength(1);

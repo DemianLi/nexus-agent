@@ -109,6 +109,7 @@
       "@nexus/projections/provider": ["./harness/packages/nexus-projections/src/provider.ts"],
       "@nexus/sdk": ["./harness/packages/nexus-sdk/src/index.ts"],
       "@nexus/sdk/lint": ["./harness/packages/nexus-sdk/src/lint.ts"],
+      "@nexus/sdk/v2": ["./harness/packages/nexus-sdk/src/v2.ts"],
       "@nexus/session": ["./harness/packages/nexus-session/src/index.ts"],
       "@nexus/session/provider": ["./harness/packages/nexus-session/src/provider.ts"],
       "@nexus/skills": ["./harness/packages/nexus-skills/src/index.ts"],
