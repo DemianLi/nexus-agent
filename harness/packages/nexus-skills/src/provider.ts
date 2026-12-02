@@ -46,6 +46,11 @@ export interface SkillSourceEntry {
 export interface SkillSourcesProviderHandle {
   /** 掛進 Loader 的 `builtins` 的那個服務類別。每次 {@link createSkillSourcesProvider} 的狀態都是新的。 */
   readonly Provider: new (ctx: Context) => SkillSourceRegistry;
+  /**
+   * 不經 Cordis 的 `ctx.skillSources.addSource` 登記一條：`source` 由呼叫端指名（Cordis 路上是登記者那一列的 id），
+   * 驗證與重名規則同 `addSource`。回收回這一筆的函式。
+   */
+  adopt(source: string, path: string): () => void;
   /** 目前每一條路徑的登記，依登記順序；快照。 */
   entries(): readonly SkillSourceEntry[];
   /** 登記筆數：一致性套件的 `residue` 用它。 */
@@ -56,6 +61,25 @@ export interface SkillSourcesProviderHandle {
 export function createSkillSourcesProvider(): SkillSourcesProviderHandle {
   /** key 是正規化後的路徑（`/skills/` 與 `/skills` 同一把）；`Map` 保住登記順序。 */
   const slots = new Map<string, SkillSourceEntry>();
+
+  const validate = (source: string, path: string, name: string): string =>
+    assertLoadableSkillsPath(path, { id: source, name });
+
+  function insert(source: string, path: string, normalized: string): () => void {
+    const existing = slots.get(normalized);
+    if (existing !== undefined) {
+      throw new Error(
+        `skill 來源 "${path}" 與 ${existing.source} 登記的 "${existing.path}" 是同一個目錄：` +
+          `同一個目錄只收一次（後登記的 ${source} 拒絕），兩列指到同一處只會讓同名 skill 自己覆蓋自己`,
+      );
+    }
+    const slot: SkillSourceEntry = { path, source };
+    slots.set(normalized, slot);
+    return () => {
+      // 只撤自己那一筆：同一個目錄被別的登記者拿走之後，這支 disposer 什麼也不動。
+      if (slots.get(normalized) === slot) slots.delete(normalized);
+    };
+  }
 
   class SkillSourcesRegistryService
     extends ContractService<SkillSourceRegistry>
@@ -69,25 +93,9 @@ export function createSkillSourcesProvider(): SkillSourcesProviderHandle {
       // `this.ctx` 追蹤到呼叫者（消費者）：登記者那一列的 id 取自它。
       const caller = this.ctx.fiber;
       const source = caller.entry?.id ?? caller.runtime?.name ?? '(未知)';
-      const normalized = assertLoadableSkillsPath(path, {
-        id: source,
-        name: caller.runtime?.name ?? source,
-      });
-      return this.ctx.effect(() => {
-        const existing = slots.get(normalized);
-        if (existing !== undefined) {
-          throw new Error(
-            `skill 來源 "${path}" 與 ${existing.source} 登記的 "${existing.path}" 是同一個目錄：` +
-              `同一個目錄只收一次（後登記的 ${source} 拒絕），兩列指到同一處只會讓同名 skill 自己覆蓋自己`,
-          );
-        }
-        const slot: SkillSourceEntry = { path, source };
-        slots.set(normalized, slot);
-        return () => {
-          // 只撤自己那一筆：同一個目錄被別的登記者拿走之後，這支 disposer 什麼也不動。
-          if (slots.get(normalized) === slot) slots.delete(normalized);
-        };
-      }, 'skillSources.addSource()');
+      const name = caller.runtime?.name ?? source;
+      const normalized = validate(source, path, name);
+      return this.ctx.effect(() => insert(source, path, normalized), 'skillSources.addSource()');
     }
 
     sources(): readonly string[] {
@@ -97,6 +105,7 @@ export function createSkillSourcesProvider(): SkillSourcesProviderHandle {
 
   return {
     Provider: SkillSourcesRegistryService,
+    adopt: (source, path) => insert(source, path, validate(source, path, source)),
     entries: () => [...slots.values()],
     registrations: () => slots.size,
   };

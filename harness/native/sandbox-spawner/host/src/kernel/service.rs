@@ -57,10 +57,14 @@ impl fmt::Display for ServiceKey {
 
 /// 插件對一個服務的依賴宣告。`range` 是 semver 範圍，掛載時解析，不合法就拒絕那一列；`None` 是不限版本。
 /// 有寫範圍（`"*"` 也算）時，沒有版本的提供者一律不符合。
+///
+/// `optional` 是選配依賴：綁不到也照常 apply（[`super::Cx::unbound`] 列得出它）；之後出現綁得上的提供者，epoch 變了就重載接上，
+/// 綁著的提供者失效也一樣重載。必填的（預設）綁不到就停在等待。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Inject {
     pub name: Cow<'static, str>,
     pub range: Option<Cow<'static, str>>,
+    pub optional: bool,
 }
 
 impl Inject {
@@ -68,13 +72,20 @@ impl Inject {
         Inject {
             name: Cow::Borrowed(name),
             range: None,
+            optional: false,
         }
+    }
+
+    pub const fn optional(mut self) -> Inject {
+        self.optional = true;
+        self
     }
 
     pub fn owned(name: &str, range: Option<&str>) -> Inject {
         Inject {
             name: Cow::Owned(name.to_string()),
             range: range.map(|r| Cow::Owned(r.to_string())),
+            optional: false,
         }
     }
 
@@ -82,6 +93,7 @@ impl Inject {
         Inject {
             name: Cow::Borrowed(name),
             range: Some(Cow::Borrowed(range)),
+            optional: false,
         }
     }
 }

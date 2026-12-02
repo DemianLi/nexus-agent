@@ -46,6 +46,11 @@ export interface ProjectionEntry {
 export interface ProjectionsProviderHandle {
   /** 掛進 Loader 的 `builtins` 的那個服務類別。每次 {@link createProjectionsProvider} 的狀態都是新的。 */
   readonly Provider: new (ctx: Context) => ProjectionRegistry;
+  /**
+   * 不經 Cordis 的 `ctx.projections.register` 登記一筆：`source` 由呼叫端指名（Cordis 路上是登記者那一列的 id），
+   * 共用與拒絕的規則同 `register`。回收回這一筆的函式。
+   */
+  adopt(source: string, unit: ProjectionUnit): () => void;
   /** 目前每一個 key 的登記，依第一次登記的順序；快照。 */
   entries(): readonly ProjectionEntry[];
   /** 登記筆數（每一次 `register` 一筆，共用的 key 每個登記者各算一筆）：一致性套件的 `residue` 用它。 */
@@ -60,6 +65,29 @@ export function createProjectionsProvider(): ProjectionsProviderHandle {
   }
   const slots = new Map<string, Slot>();
 
+  function adopt(source: string, unit: ProjectionUnit): () => void {
+    const normalized = normalizeProjectionUnit(unit);
+    const existing = slots.get(normalized.key);
+    if (existing === undefined) {
+      slots.set(normalized.key, { unit: normalized, sources: [source] });
+    } else if (existing.unit.stateVersion === normalized.stateVersion) {
+      existing.sources.push(source);
+    } else {
+      throw new Error(
+        `投影 ${normalized.key} 已經由 ${existing.sources.join('、')} 以 stateVersion ` +
+          `${String(existing.unit.stateVersion)} 登記，${source} 要登記的是 stateVersion ` +
+          `${String(normalized.stateVersion)}：版本不同不共用，拒絕`,
+      );
+    }
+    return () => {
+      const slot = slots.get(normalized.key);
+      if (slot === undefined) return;
+      const index = slot.sources.indexOf(source);
+      if (index >= 0) slot.sources.splice(index, 1);
+      if (slot.sources.length === 0) slots.delete(normalized.key);
+    };
+  }
+
   class ProjectionsRegistryService
     extends ContractService<ProjectionRegistry>
     implements ProjectionRegistry
@@ -72,28 +100,7 @@ export function createProjectionsProvider(): ProjectionsProviderHandle {
       // `this.ctx` 追蹤到呼叫者（消費者）：登記者那一列的 id 取自它。
       const caller = this.ctx.fiber;
       const source = caller.entry?.id ?? caller.runtime?.name ?? '(未知)';
-      const normalized = normalizeProjectionUnit(unit);
-      return this.ctx.effect(() => {
-        const existing = slots.get(normalized.key);
-        if (existing === undefined) {
-          slots.set(normalized.key, { unit: normalized, sources: [source] });
-        } else if (existing.unit.stateVersion === normalized.stateVersion) {
-          existing.sources.push(source);
-        } else {
-          throw new Error(
-            `投影 ${normalized.key} 已經由 ${existing.sources.join('、')} 以 stateVersion ` +
-              `${String(existing.unit.stateVersion)} 登記，${source} 要登記的是 stateVersion ` +
-              `${String(normalized.stateVersion)}：版本不同不共用，拒絕`,
-          );
-        }
-        return () => {
-          const slot = slots.get(normalized.key);
-          if (slot === undefined) return;
-          const index = slot.sources.indexOf(source);
-          if (index >= 0) slot.sources.splice(index, 1);
-          if (slot.sources.length === 0) slots.delete(normalized.key);
-        };
-      }, 'projections.register()');
+      return this.ctx.effect(() => adopt(source, unit), 'projections.register()');
     }
 
     list(): readonly ProjectionUnit[] {
@@ -103,6 +110,7 @@ export function createProjectionsProvider(): ProjectionsProviderHandle {
 
   return {
     Provider: ProjectionsRegistryService,
+    adopt,
     entries: () =>
       [...slots.values()].map((slot) => ({ unit: slot.unit, sources: [...slot.sources] })),
     registrations: () => [...slots.values()].reduce((sum, slot) => sum + slot.sources.length, 0),

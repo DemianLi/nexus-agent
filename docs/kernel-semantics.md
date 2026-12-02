@@ -36,6 +36,7 @@
 - 每次 provide 產生一個新的 `uid`；消費者綁的是 uid，依賴它的 fiber 用 uid 判斷自己綁的實體還在不在。
 - 服務記錄目前 committed 了它的 fiber（`dependents`）；只要不是空的，提供者就不能收掉自己的 effect。
 - 讀 `inject` 沒宣告的服務回 `Undeclared`；宣告了但這個 fiber 現在沒有 committed 的實體回 `Inactive`。
+- **選配依賴**（`inject` 項帶 `optional: true`）：綁不到（沒有提供者、版本不符、接線被拒或多個候選）不擋 apply，事件照送，不列在快照的卡住邊裡；`Cx::unbound` 列出這次缺的名字，組合模式下葉子拿不到它的 handle。之後出現綁得上的提供者，epoch 變了就重載接上；綁到的提供者離開，也重載成缺著。兩列互相選配依賴會不會反覆重載沒有處理，今天只有宿主提供服務，碰不到。
 
 **通知的時機**：provide 與 fiber 進出 Active 都只把相關 fiber 排進待做（`kernel/fiber.rs:162-171`、`kernel/mod.rs:1292-1294`），由同一次 `run` 的 settle 接著推進（`kernel/fiber.rs:412-423`、`kernel/mod.rs:658-667`）；沒有「提供者一換，消費者當場在 provide 的呼叫裡被呼叫」的路。插件的回呼不會重入狀態機（`kernel/mod.rs:5-7`），所以回呼裡看不到半個狀態。
 

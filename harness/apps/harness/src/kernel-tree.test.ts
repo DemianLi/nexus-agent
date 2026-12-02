@@ -42,12 +42,14 @@ describe('組合行程的期望樹', () => {
     ]);
   });
 
-  it('選配的依賴照必要的列進 inject、旗標丟掉（內核沒有選配的概念，已知缺口）', () => {
+  it('選配的依賴帶 optional: true 進 inject，必填的不帶那一欄', () => {
     const changed = {
       ...echoManifest,
       consumes: [...echoManifest.consumes, { token: 'clock', range: '^1.0.0', optional: true }],
     };
-    expect(kernelManifestOf(changed).inject).toContainEqual({ service: 'clock', range: '^1.0.0' });
+    const inject = kernelManifestOf(changed).inject;
+    expect(inject).toContainEqual({ service: 'clock', range: '^1.0.0', optional: true });
+    expect(inject.filter((item) => item.optional !== undefined)).toHaveLength(1);
   });
 
   it('檔裡只有宿主提供的服務（名字加版本），列在起來之後由葉子送', () => {

@@ -281,7 +281,7 @@ impl Spec {
         }
     }
 
-    /// 從 manifest 產生 `Spec`。`name` 必填（非空字串）；`inject` 選填（預設空），每一項是 `{"service": 非空字串, "range": 選填的 semver 範圍}`，
+    /// 從 manifest 產生 `Spec`。`name` 必填（非空字串）；`inject` 選填（預設空），每一項是 `{"service": 非空字串, "range": 選填的 semver 範圍, "optional": 選填的布林（預設 `false`）}`，
     /// 範圍寫法不合法就拒絕；`required` 選填，必須是布林（預設 `false`）。其他欄位不認得就拒絕，不靜默略過。
     pub fn from_manifest(manifest: &Value, build: Build) -> Result<Spec, ConfigError> {
         config::reject_js_expr(manifest)?;
@@ -306,8 +306,10 @@ impl Spec {
                     if let Some(range) = range {
                         Range::parse(range).map_err(|e| at(ConfigError(e.0)))?;
                     }
+                    let optional = f.opt_bool("optional").map_err(at)?.unwrap_or(false);
                     f.finish().map_err(at)?;
-                    inject.push(Inject::owned(service, range));
+                    let item = Inject::owned(service, range);
+                    inject.push(if optional { item.optional() } else { item });
                 }
             }
             Some(_) => return Err(ConfigError("inject 必須是陣列".to_string())),
@@ -1397,6 +1399,19 @@ impl Cx<'_> {
     /// 上一次 `run` 傳進來的時間；在 `run` 之外的 [`Kernel::emit`] 裡也是它。`timeout` 與 `interval` 都從它起算。
     pub fn now(&self) -> Instant {
         self.kernel.now
+    }
+
+    /// `inject` 宣告了、這次 apply 沒綁到的服務名。必填的綁不齊不會 apply，所以列出來的都是缺著的選配依賴。
+    pub fn unbound(&self) -> Vec<String> {
+        let Some(f) = self.kernel.fiber(self.fiber) else {
+            return Vec::new();
+        };
+        f.inject
+            .iter()
+            .map(|(name, _)| name)
+            .filter(|name| !f.committed.iter().any(|(bound, _)| bound == *name))
+            .cloned()
+            .collect()
     }
 
     /// 讀一個服務。只讀得到自己提供的，與 `inject` 宣告了、而且這次 apply 時 committed 的。
