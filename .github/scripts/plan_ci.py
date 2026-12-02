@@ -169,7 +169,6 @@ WEB_STRUCTURE_TRIGGER_RE = re.compile(r'^apps/web/src/(?!.*\.(test\.tsx?|d\.ts)$
 
 # harness 的全樹掃描守衛（#3480）：讀整個 `src/`、`packages/` 或整棵樹的測試，改到的檔的同名規則排不到它們。
 HARNESS_SCAN_GUARDS: list[str] = [
-    'apps/harness/src/composition-inventory.test.ts',
     'apps/harness/src/eval/assembly.test.ts',
     'apps/harness/src/event-table.test.ts',
     'apps/harness/src/history-source-log-default.test.ts',
