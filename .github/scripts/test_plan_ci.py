@@ -145,6 +145,7 @@ PACK_PATHS = [
     'pnpm-lock.yaml',
     'pnpm-workspace.yaml',
     '.npmrc',
+    '.pnpmfile.cjs',
     'tsconfig.base.json',
     'tsdown.config.ts',
     'harness/packages/nexus-plugin-echo/package.json',

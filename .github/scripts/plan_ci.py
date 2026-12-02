@@ -88,10 +88,10 @@ RUST_RE = re.compile(
 
 # 打包讀得到的檔：功能 PR 改到時，輕的模式也跑 packed-install（#3480）。來源是 `release:pack` 與 `release:verify-packed-install`
 # 兩支腳本：它們相互 import 的 `scripts/`，直接 import 的 `src` 模組（只算第一層，再往下就是整個產品的原始碼），
-# 與讀進或複製進產物的資料檔、`pnpm deploy` 讀的 manifest 與 lockfile、pack 跑的 `build:lib` 與 web build 的設定。產品原始碼本身不算。
+# 與讀進或複製進產物的資料檔、`pnpm deploy` 讀的 manifest、lockfile 與根目錄 pnpm 設定、pack 跑的 `build:lib` 與 web build 的設定。產品原始碼本身不算。
 # `docs/ownership/direct-deps.json` 兩支腳本不讀；它跟著出貨的相依改，所以也算打包輸入。
 PACK_RE = re.compile(
-    r'^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.npmrc|tsconfig[^/]*\.json|tsdown\.config\.ts)$'
+    r'^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.npmrc|\.pnpmfile\.cjs|tsconfig[^/]*\.json|tsdown\.config\.ts)$'
     r'|^(packages/[^/]+|apps/harness|apps/web|vendor/[^/]+)/package\.json$'
     r'|^scripts/(release/|workspace-packages\.ts$|gen-third-party-notices\.ts$)'
     r'|^docs/ownership/direct-deps\.json$'
