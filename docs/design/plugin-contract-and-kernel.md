@@ -9,7 +9,7 @@
 | 對照的 develop | `1f89fed19`（`1f89fed193cb4ac0cdce7138b4656d294290be62`） |
 | Cordis 參考 | `references/cordis`，`01b39624`（`v4.0.0-rc.12`） |
 | rutis 參考 | `references/rutis`，`921892d9`（核心 crate 0.19.2） |
-| 對照表 | [`.docs/cordis-rutis-comparison-3381-2026-11-30.md`](../../.docs/cordis-rutis-comparison-3381-2026-11-30.md)（以下「表」，列號 A1–A16、B1–B19、C1–C21，引用以「demian 拍板」欄為準） |
+| 對照表 | [`docs/design/cordis-rutis-comparison.md`](cordis-rutis-comparison.md)（以下「表」，列號 A1–A16、B1–B19、C1–C21，引用以「demian 拍板」欄為準） |
 | 內核語意文件 | [`docs/kernel-semantics.md`](../kernel-semantics.md)（第 6 題） |
 | ADR | [`docs/adr/0008-conversation-container-in-rust.md`](../adr/0008-conversation-container-in-rust.md) |
 | A10 原型 | [`docs/design/a10-prototype/`](a10-prototype/)（第 16 節） |
