@@ -22,7 +22,7 @@
  * 同步 `append` 不會撞 `SessionLog` 的重入防護，不需要排 microtask。（#1286 之前是訂閱自己那份日誌、等 `tool/result`
  * 發佈後排一個 microtask 才寫，所以落在它**之後**；舊日誌仍是那個次序，讀它的人與日誌不變式兩種都收。）
  *
- * **#1469 起掛在 Cordis 樹上**：監聽者經 `tools` 服務 `1.3.0` 的 `onResult` 登記，宿主（橋接列）把它折進**每條 thread 自己的**
+ * **#1469 起掛在樹上**：監聽者經 `tools` 服務 `1.3.0` 的 `onResult` 登記，宿主（橋接列）把它折進**每條 thread 自己的**
  * `registry.events.on('tools/result', l)`，所以派發的時機與次序一個字都沒變。
  *
  * **表的鍵是最近似的，不是 dsh 的鍵。** dsh 的 `pending` 是 `WeakMap<ToolExecution, …>`，以那一次執行物件為鍵；
@@ -109,14 +109,24 @@
 
 import { posix } from 'node:path';
 
-import type { Context } from '@nexus/cordis';
-import { fsToken, isUnderAnyPrefix, virtualPathOf } from '@nexus/fs';
-import type { FsLookup } from '@nexus/fs';
-import { defineManifest, injectOf, need, service } from '@nexus/sdk';
-import { sessionLookupToken } from '@nexus/session';
-import type { PresentedFile, SessionAddress, SessionLog, SessionLookup } from '@nexus/session';
-import { refusal, toolsToken, zodTool } from '@nexus/tools';
-import type { NexusTool, NexusToolResult, ToolExec, ToolResultListener } from '@nexus/tools';
+import { isUnderAnyPrefix, virtualPathOf } from '@nexus/fs';
+import type { FsLookup, FsLookupService } from '@nexus/fs';
+import { defineHandle, defineManifestV2, definePluginV2 } from '@nexus/sdk/v2';
+import type {
+  PresentedFile,
+  SessionAddress,
+  SessionLog,
+  SessionLookup,
+  SessionLookupService,
+} from '@nexus/session';
+import { refusal, zodTool } from '@nexus/tools';
+import type {
+  NexusTool,
+  NexusToolResult,
+  ToolExec,
+  ToolRegistry,
+  ToolResultListener,
+} from '@nexus/tools';
 import { adaptBackendProtocol } from 'deepagents';
 import type { AnyBackendProtocol } from 'deepagents';
 import { z } from 'zod';
@@ -397,31 +407,30 @@ export function createPresentDelivery(maxFiles: number, lookups: PresentLookups)
   return { tool: presentTool, onResult };
 }
 
-export const name = 'present';
+export type PresentToolsHandle = Pick<ToolRegistry, 'register' | 'onResult'>;
 
-/**
- * 要的服務：`tools`（`^2.0.0`，要 `onResult`）、`sessionLookup`（`^1.0.0`）與 `fs`（`^2.0.0`，要 `hasWorkspace()` 與併了 mounts 的
- * `offWorkspacePrefixes()`）。範圍在這裡宣告，經 `Service.resolveIntercept` 合併，提供者的 `check` 讀得到。
- */
-export const inject = injectOf(
-  need(toolsToken, '^2.0.0'),
-  need(sessionLookupToken, '^1.0.0'),
-  need(fsToken, '^2.0.0'),
-);
+export type PresentSessionHandle = Pick<SessionLookupService, 'forCall'>;
+
+export type PresentFsHandle = Pick<FsLookupService, 'forCall'>;
+
+const tools = defineHandle<PresentToolsHandle>()('tools', '^2.0.0');
+const sessionLookup = defineHandle<PresentSessionHandle>()('sessionLookup', '^1.0.0');
+const fs = defineHandle<PresentFsHandle>()('fs', '^2.0.0');
 
 /** 這個插件的設定（manifest 的 `config`）：見 {@link presentConfigSchema}。`strictObject`：未知欄位讓載入失敗。 */
 export const Config = presentConfigSchema;
 
-export const manifest = defineManifest({
+/**
+ * 要的 handle：`tools`（`^2.0.0`，要 `onResult`）、`sessionLookup`（`^1.0.0`）與 `fs`（`^2.0.0`，要 `hasWorkspace()` 與併了 mounts 的
+ * `offWorkspacePrefixes()`）。
+ */
+export const manifest = defineManifestV2({
   id: 'present',
   version: '0.1.0',
   owner: '平台團隊',
+  contract: 'v2',
   provides: [],
-  consumes: [
-    { token: toolsToken.name, range: '^2.0.0' },
-    { token: sessionLookupToken.name, range: '^1.0.0' },
-    { token: fsToken.name, range: '^2.0.0' },
-  ],
+  consumes: [tools, sessionLookup, fs],
   config: Config,
   // 換程式碼要重啟行程；設定（`maxFiles`）只給新的 thread（#1405、決議 §3-2 第 6 條：組 thread 時取快照）。
   reload: { code: 'restart', config: 'next-thread' },
@@ -431,25 +440,28 @@ export const manifest = defineManifest({
 /**
  * 掛上：把 `present` 登記進行程級的工具登記處，並登記等 `tools/result` 的觀察者。
  *
- * **三個服務都在這裡抓進閉包**，列卸載之後經 `ctx` 取服務會拋，抓住的那份仍可呼叫（見檔頭）。**呼叫當下才 `forCall`**。
+ * **會話查找與檔案系統查找在這裡抓進閉包**，**呼叫當下才 `forCall`**。
  * 提供者沒有 `onResult`（契約低於 `1.3.0`）就拒絕起來：不讓它靜靜不交付。
  *
- * @param ctx - 這一列的 Cordis context。
- * @param config - 驗過的設定。
+ * @throws 工具登記處沒有 `onResult`。
  */
-export function apply(ctx: Context, config: PresentConfig): void {
-  const tools = service(ctx, toolsToken);
-  if (tools.onResult === undefined) {
-    throw new Error(
-      'present 需要 tools 服務的 onResult（契約 1.3.0 起）；這個提供者沒有它，交付會靜靜不寫進日誌，所以拒絕掛載',
-    );
-  }
-  const sessions = service(ctx, sessionLookupToken);
-  const fs = service(ctx, fsToken);
-  const delivery = createPresentDelivery(config.maxFiles, {
-    sessions: (exec) => sessions.forCall(exec),
-    fs: (exec) => fs.forCall(exec),
-  });
-  tools.register(delivery.tool);
-  tools.onResult(delivery.onResult);
-}
+export const plugin = definePluginV2({
+  manifest,
+  apply(handles, config, signal) {
+    if (signal.aborted) return;
+    const { tools: registry, sessionLookup: sessions, fs: files } = handles;
+    if (registry.onResult === undefined) {
+      throw new Error(
+        'present 需要 tools 服務的 onResult（契約 1.3.0 起）；這個提供者沒有它，交付會靜靜不寫進日誌，所以拒絕掛載',
+      );
+    }
+    const delivery = createPresentDelivery(config.maxFiles, {
+      sessions: (exec) => sessions.forCall(exec),
+      fs: (exec) => files.forCall(exec),
+    });
+    registry.register(delivery.tool);
+    registry.onResult(delivery.onResult);
+  },
+});
+
+export const apply = plugin.apply;

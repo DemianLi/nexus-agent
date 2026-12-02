@@ -32,16 +32,15 @@
  *
  * ## 形狀
  *
- * 樹上的函式插件（#2353），具名匯出 `name`／`inject`／`Config`／`manifest`／`apply`，**沒有 default**；`src` 不 import
- * `@nexus/core` 與 LangChain。工具是 `NexusTool`（`@nexus/tools` 契約 `^2.0.0`），參數用 zod 寫、交出去的是
+ * 新契約（`@nexus/sdk/v2`，#2353、#3410）：具名匯出 `manifest`（`contract: 'v2'`）、`Config`、`apply(handles, config, signal)` 與 `plugin`，**沒有 default**；
+ * `src` 不 import `@nexus/core` 與 LangChain。工具是 `NexusTool`（`@nexus/tools` 契約 `^2.0.0`），參數用 zod 寫、交出去的是
  * `z.toJSONSchema()` 以 input 模式編出來的 JSON Schema。不在出廠清單上，部署方用 patch `insert` 一列
  * `@nexus/plugin-quickjs` 才會掛。舊的 `NexusPlugin` 外殼住在 `harness/apps/harness` 的 `quickjs.fixture.ts`，給不經樹的測試用。
  */
 
-import type { Context } from '@nexus/cordis';
-import { defineManifest, injectOf, need, service } from '@nexus/sdk';
-import { toolsToken, zodTool } from '@nexus/tools';
-import type { NexusTool, NexusToolResult } from '@nexus/tools';
+import { defineHandle, defineManifestV2, definePluginV2 } from '@nexus/sdk/v2';
+import { zodTool } from '@nexus/tools';
+import type { NexusTool, NexusToolResult, ToolRegistry } from '@nexus/tools';
 import { shouldInterruptAfterDeadline } from 'quickjs-emscripten';
 import type { QuickJSContext, QuickJSHandle, QuickJSWASMModule } from 'quickjs-emscripten';
 import { z } from 'zod';
@@ -194,21 +193,21 @@ function failed(error: CodeRunFailedError): NexusToolResult {
 }
 
 /** 插件在樹上的列用的名字（`ctx.fiber.runtime.name`，錯誤訊息與 log 用）。 */
-export const name = 'quickjs';
+export type QuickJsToolsHandle = Pick<ToolRegistry, 'register'>;
 
-/** 要的服務：`tools`，契約 `^2.0.0`。 */
-export const inject = injectOf(need(toolsToken, '^2.0.0'));
+const tools = defineHandle<QuickJsToolsHandle>()('tools', '^2.0.0');
 
-/** 設定的 schema，與 {@link manifest}.config 是同一個物件（一致性套件比對）。 */
+/** 設定的 schema，與 {@link manifest}.config 是同一個物件。 */
 export const Config = quickJsConfigSchema;
 
 /** 插件的宣告：只消費 `tools` `^2.0.0`，不提供服務；設定與 {@link Config} 是同一個物件。 */
-export const manifest = defineManifest({
+export const manifest = defineManifestV2({
   id: 'quickjs',
   version: '0.1.0',
   owner: '平台團隊',
+  contract: 'v2',
   provides: [],
-  consumes: [{ token: toolsToken.name, range: '^2.0.0' }],
+  consumes: [tools],
   config: quickJsConfigSchema,
   // 換程式碼要重啟行程；設定一改，下一條 thread 看到新值，開著的不動（#1405、決議 §3-2 第 6 條）。
   reload: { code: 'restart', config: 'next-thread' },
@@ -224,15 +223,19 @@ export const manifest = defineManifest({
  * **模組的持有者活在這一次掛載的閉包裡**：這一列掛著的期間，每條 thread 用它登記的同一個工具、同一個模組；`serve` 每條 thread
  * 組一次 agent，各自建模組的話每條對話都多一個。runtime 與 context 是**每次呼叫現建現拆**、在 `finally` 裡收掉（host 的堆疊用完時
  * 不收，整個模組換掉，見 {@link runInVm}），WASM 模組沒有要關的東西，卸載後由 GC 收，所以不登記收尾。
- *
- * @param ctx - 這一列的 Cordis context。
- * @param config - 驗過的設定。
  */
-export async function apply(ctx: Context, config: QuickJsConfig): Promise<void> {
-  const modules = createModuleHolder();
-  await modules.current();
-  service(ctx, toolsToken).register(createRunJavascriptTool(config, modules));
-}
+export const plugin = definePluginV2({
+  manifest,
+  async apply(handles, config, signal) {
+    if (signal.aborted) return;
+    const modules = createModuleHolder();
+    await modules.current();
+    if (signal.aborted) return;
+    handles.tools.register(createRunJavascriptTool(config, modules));
+  },
+});
+
+export const apply = plugin.apply;
 
 /** {@link runInVm} 用到的那幾個上限。 */
 interface VmLimits {

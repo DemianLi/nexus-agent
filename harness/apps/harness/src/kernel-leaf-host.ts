@@ -19,6 +19,8 @@ export const LEAF_HANDLE_NAMES: readonly string[] = ['tools', 'log', ...TREE_HOS
 
 type Tool = Parameters<PluginTree['adoptKernelTool']>[1];
 
+type ResultListener = Parameters<PluginTree['adoptKernelResult']>[1];
+
 type PreStepListener = Parameters<PluginTree['adoptKernelPreStep']>[2];
 
 type Adoption = () => () => void;
@@ -101,6 +103,9 @@ export function createKernelLeaf(
       tools: (scope) => ({
         register: (tool: Tool) => {
           stageAdoption(scope, () => tree.adoptKernelTool(scope.plugin, tool));
+        },
+        onResult: (listener: ResultListener) => {
+          stageAdoption(scope, () => tree.adoptKernelResult(scope.plugin, listener));
         },
       }),
       ...Object.fromEntries(

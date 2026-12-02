@@ -5,7 +5,10 @@ import { join } from 'node:path';
 import { PairClient } from '@nexus/host-bridge';
 import { AGENT_INSTRUCTIONS_MIDDLEWARE_NAME } from '@nexus/plugin-agent-instructions';
 import { ASK_USER_QUESTION_TOOL_NAME } from '@nexus/plugin-ask-user';
+import { PRESENT_TOOL_NAME } from '@nexus/plugin-present';
+import { RUN_JAVASCRIPT_TOOL_NAME } from '@nexus/plugin-quickjs';
 import { TIME_CONTEXT_MARKER, TIME_CONTEXT_MIDDLEWARE_NAME } from '@nexus/plugin-time-context';
+import { TODO_TOOL_NAME } from '@nexus/plugin-todo';
 import {
   answerResponse,
   emptyConversation,
@@ -31,6 +34,7 @@ const QUESTIONS = [
   { id: 'name', question: '訪客姓名？', header: '姓名' },
   { id: 'day', question: '哪一天？', options: [{ label: '週一' }, { label: '週二' }] },
 ];
+const WORKSPACE_FILE = 'report.md';
 const AGENTS_TEXT = '內核整合測試的工作區規矩。';
 
 interface Turn {
@@ -46,6 +50,7 @@ interface CallContext {
 interface RosterEntry {
   readonly id: string;
   readonly listRow?: string;
+  readonly config?: Readonly<Record<string, unknown>>;
   readonly tool?: string;
   readonly preStep?: string;
   readonly turns: readonly ScriptedTurn[];
@@ -138,6 +143,76 @@ const ROSTER: readonly RosterEntry[] = [
       expect(await logText()).toContain(TIME_CONTEXT_MARKER);
     },
   },
+  {
+    id: 'todo',
+    tool: TODO_TOOL_NAME,
+    config: { allowParallelInProgress: true },
+    turns: [
+      {
+        content: '先記清單',
+        toolCalls: [
+          { name: TODO_TOOL_NAME, args: { todos: [{ content: '寫報告', status: 'pending' }] } },
+        ],
+      },
+      { content: '完成' },
+    ],
+    async call({ say, logText }) {
+      const { state } = await say('排一下工作');
+      const card = state.entries.find(
+        (entry): entry is ToolEntry => entry.kind === 'tool' && entry.name === TODO_TOOL_NAME,
+      );
+      expect(card?.status).toBe('done');
+      expect(card?.text).toBe('Updated todo list: 1 pending, 0 in progress, 0 completed.');
+      expect(await logText()).toContain('寫報告');
+    },
+  },
+  {
+    id: 'present',
+    tool: PRESENT_TOOL_NAME,
+    turns: [
+      {
+        content: '先寫檔',
+        toolCalls: [
+          { name: 'write_file', args: { file_path: `/${WORKSPACE_FILE}`, content: '# 報告' } },
+        ],
+      },
+      {
+        content: '交付檔案',
+        toolCalls: [{ name: PRESENT_TOOL_NAME, args: { files: [{ path: WORKSPACE_FILE }] } }],
+      },
+      { content: '完成' },
+    ],
+    workspace: {},
+    async call({ say, logText }) {
+      const { state } = await say('把報告交給我');
+      const card = state.entries.find(
+        (entry): entry is ToolEntry => entry.kind === 'tool' && entry.name === PRESENT_TOOL_NAME,
+      );
+      expect(card?.text, 'present 的結果').toBe(`Presented ${WORKSPACE_FILE}`);
+      expect(await logText()).toContain(`"files":[{"path":"${WORKSPACE_FILE}"}]`);
+    },
+  },
+  {
+    id: 'quickjs',
+    tool: RUN_JAVASCRIPT_TOOL_NAME,
+    listRow: "- insert:\n    - id: quickjs\n      name: '@nexus/plugin-quickjs'\n",
+    turns: [
+      {
+        content: '算一下',
+        toolCalls: [{ name: RUN_JAVASCRIPT_TOOL_NAME, args: { code: '6 * 7' } }],
+      },
+      { content: '完成' },
+    ],
+    async call({ say }) {
+      const { state } = await say('六乘七');
+      const card = state.entries.find(
+        (entry): entry is ToolEntry =>
+          entry.kind === 'tool' && entry.name === RUN_JAVASCRIPT_TOOL_NAME,
+      );
+      expect(card?.status).toBe('done');
+      expect(card?.text).toContain('42');
+    },
+  },
 ];
 
 const opened: Paired[] = [];
@@ -145,8 +220,11 @@ afterEach(async () => {
   for (const one of opened.splice(0)) await one.close();
 });
 
+const shippedRows = ROSTER.filter((entry) => entry.listRow === undefined);
+
 const disabledExcept = (id: string): string =>
-  ROSTER.filter((entry) => entry.id !== id)
+  shippedRows
+    .filter((entry) => entry.id !== id)
     .map((entry) => `- id: ${entry.id}\n  disabled: true\n`)
     .join('');
 
@@ -211,7 +289,7 @@ describe.skipIf(BIN === undefined)(
     it('memory 在組合模式下停在等待：不拋、對話照常，也沒有判 Active（交 #3415）', async () => {
       const paired = await startPaired({
         turns: [{ content: '好。' }],
-        extraRows: `${ROSTER.map((entry) => `- id: ${entry.id}\n  disabled: true\n`).join('')}- insert:\n    - id: memory\n      name: '@nexus/plugin-memory'\n`,
+        extraRows: `${shippedRows.map((entry) => `- id: ${entry.id}\n  disabled: true\n`).join('')}- insert:\n    - id: memory\n      name: '@nexus/plugin-memory'\n`,
       });
       opened.push(paired);
       const events = await paired.client.openEvents(paired.thread);
@@ -283,7 +361,14 @@ describe.skipIf(BIN === undefined)(
         client,
         logs,
         list: (ids) => {
-          const rows = ids.map((id) => `- id: ${id}\n  name: '@nexus/plugin-${id}'\n`).join('');
+          const rows = ids
+            .map((id) => {
+              const config = ROSTER.find((entry) => entry.id === id)?.config;
+              const configText =
+                config === undefined ? '' : `  config: ${JSON.stringify(config)}\n`;
+              return `- id: ${id}\n  name: '@nexus/plugin-${id}'\n${configText}`;
+            })
+            .join('');
           writeFileSync(shipped, rows === '' ? '[]\n' : rows, { mode: 0o600 });
           chmodSync(shipped, 0o600);
           return loadPluginConfig(

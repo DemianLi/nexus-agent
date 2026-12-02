@@ -1007,6 +1007,9 @@ importers:
       '@langchain/core':
         specifier: ^1.2.9
         version: 1.2.9(@opentelemetry/api@1.9.1)(openai@7.5.0(ws@8.21.3)(zod@4.6.7))(ws@8.21.3)
+      '@nexus/cordis':
+        specifier: workspace:*
+        version: link:../../vendor/cordis
       deepagents:
         specifier: ~1.13.1
         version: 1.13.1(@langchain/core@1.2.9(@opentelemetry/api@1.9.1)(openai@7.5.0(ws@8.21.3)(zod@4.6.7))(ws@8.21.3))(@langchain/langgraph-checkpoint@1.1.5(@langchain/core@1.2.9(@opentelemetry/api@1.9.1)(openai@7.5.0(ws@8.21.3)(zod@4.6.7))(ws@8.21.3)))(@langchain/langgraph-sdk@1.12.1(@langchain/core@1.2.9(@opentelemetry/api@1.9.1)(openai@7.5.0(ws@8.21.3)(zod@4.6.7))(ws@8.21.3))(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(@langchain/langgraph@1.4.19(@langchain/core@1.2.9(@opentelemetry/api@1.9.1)(openai@7.5.0(ws@8.21.3)(zod@4.6.7))(ws@8.21.3))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(zod@4.6.7))(langchain@1.5.10(@langchain/core@1.2.9(@opentelemetry/api@1.9.1)(openai@7.5.0(ws@8.21.3)(zod@4.6.7))(ws@8.21.3))(@opentelemetry/api@1.9.1)(openai@7.5.0(ws@8.21.3)(zod@4.6.7))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(ws@8.21.3))(langsmith@0.9.0(@opentelemetry/api@1.9.1)(openai@7.5.0(ws@8.21.3)(zod@4.6.7))(ws@8.21.3))
@@ -1014,12 +1017,6 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
-      '@nexus/cordis':
-        specifier: workspace:*
-        version: link:../../vendor/cordis
-      '@nexus/cordis-plugin-loader':
-        specifier: workspace:*
-        version: link:../../vendor/loader
       '@nexus/core':
         specifier: workspace:*
         version: link:../nexus-core
@@ -1056,6 +1053,9 @@ importers:
 
   harness/packages/nexus-plugin-quickjs:
     dependencies:
+      '@nexus/cordis':
+        specifier: workspace:*
+        version: link:../../vendor/cordis
       quickjs-emscripten:
         specifier: ^0.32.0
         version: 0.32.0
@@ -1063,12 +1063,6 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
-      '@nexus/cordis':
-        specifier: workspace:*
-        version: link:../../vendor/cordis
-      '@nexus/cordis-plugin-loader':
-        specifier: workspace:*
-        version: link:../../vendor/loader
       '@nexus/sdk':
         specifier: workspace:*
         version: link:../nexus-sdk
@@ -1354,16 +1348,13 @@ importers:
       '@langchain/core':
         specifier: ^1.2.9
         version: 1.2.9(@opentelemetry/api@1.9.1)(openai@7.5.0(ws@8.21.3)(zod@4.6.7))(ws@8.21.3)
+      '@nexus/cordis':
+        specifier: workspace:*
+        version: link:../../vendor/cordis
       zod:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
-      '@nexus/cordis':
-        specifier: workspace:*
-        version: link:../../vendor/cordis
-      '@nexus/cordis-plugin-loader':
-        specifier: workspace:*
-        version: link:../../vendor/loader
       '@nexus/core':
         specifier: workspace:*
         version: link:../nexus-core

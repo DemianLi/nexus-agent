@@ -15,10 +15,8 @@
 
 import { readFileSync } from 'node:fs';
 
-import { checkConformance } from '@nexus/sdk';
 import { isNexusTool } from '@nexus/tools';
 import type { NexusTool, NexusToolResult, ToolExec } from '@nexus/tools';
-import { createToolsProvider } from '@nexus/tools/provider';
 import { describe, expect, it } from 'vitest';
 
 import * as quickjs from './index.js';
@@ -564,47 +562,53 @@ describe('插件的接線', () => {
     expect(tool.description).toContain('執行超過 200 毫秒會被中斷。');
   });
 
-  it('一致性套件全格通過：manifest、匯出形式、卸載後登記處回到掛載前、缺提供者停在 PENDING、schema 是 JSON', async () => {
-    let latest = createToolsProvider();
-    const failures = await checkConformance({
-      row: 'quickjs',
-      module: quickjs,
-      config: {},
-      providers: {
-        tools: () => {
-          latest = createToolsProvider();
-          return latest.Provider;
+  it('掛上之後登記處裡是 run_javascript 這一個 NexusTool，設定的上限有用上', async () => {
+    const registered: unknown[] = [];
+    await quickjs.apply(
+      {
+        tools: {
+          register: (tool) => {
+            registered.push(tool);
+            return () => undefined;
+          },
         },
+        log: { info: () => undefined },
       },
-      residue: () => latest.entries().length,
-      tools: () => latest.entries().map((entry) => entry.tool),
-    });
-    expect(failures).toEqual([]);
+      quickJsConfigSchema.parse({ timeoutMs: 150 }),
+      new AbortController().signal,
+    );
+    expect(registered.map((tool) => (tool as { name: string }).name)).toEqual([
+      RUN_JAVASCRIPT_TOOL_NAME,
+    ]);
+    const [tool] = registered;
+    if (tool === undefined || !isNexusTool(tool as never)) throw new Error('登記的不是 NexusTool');
+    expect((tool as { description: string }).description).toContain('執行超過 150 毫秒會被中斷。');
   });
 
-  it('掛上之後登記處裡是 run_javascript 這一個 NexusTool，設定的上限有用上', async () => {
-    let latest = createToolsProvider();
-    const failures = await checkConformance({
-      row: 'quickjs',
-      module: quickjs,
-      config: { timeoutMs: 150 },
-      providers: {
-        tools: () => {
-          latest = createToolsProvider();
-          return latest.Provider;
+  it('manifest 標 v2，只消費 tools（^2.0.0），不提供服務', () => {
+    expect(quickjs.manifest.contract).toBe('v2');
+    expect(quickjs.manifest.consumes).toEqual([{ token: 'tools', range: '^2.0.0' }]);
+    expect(quickjs.manifest.provides).toEqual([]);
+  });
+
+  it('掛的時候 signal 已經 abort：什麼都不登記', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const registered: unknown[] = [];
+    await quickjs.apply(
+      {
+        tools: {
+          register: (tool) => {
+            registered.push(tool);
+            return () => undefined;
+          },
         },
+        log: { info: () => undefined },
       },
-      residue: () => latest.entries().length,
-      tools: () => {
-        const tools = latest.entries().map((entry) => entry.tool);
-        expect(tools.map((tool) => tool.name)).toEqual([RUN_JAVASCRIPT_TOOL_NAME]);
-        const [tool] = tools;
-        if (tool === undefined || !isNexusTool(tool)) throw new Error('登記的不是 NexusTool');
-        expect(tool.description).toContain('執行超過 150 毫秒會被中斷。');
-        return tools;
-      },
-    });
-    expect(failures).toEqual([]);
+      quickJsConfigSchema.parse({}),
+      controller.signal,
+    );
+    expect(registered).toEqual([]);
   });
 });
 
@@ -647,10 +651,12 @@ describe('相依關係（#30）', () => {
     expect(Object.keys(pkg.dependencies).sort()).toEqual(['quickjs-emscripten', 'zod']);
     const peers = ['@nexus/cordis', '@nexus/sdk', '@nexus/tools'];
     expect(Object.keys(pkg.peerDependencies).sort()).toEqual(peers);
-    for (const name of peers) expect(pkg.devDependencies[name]).toBe('workspace:*');
+    for (const name of peers.filter((peer) => peer !== '@nexus/cordis')) {
+      expect(pkg.devDependencies[name]).toBe('workspace:*');
+    }
   });
 
-  it('沒有 default 匯出（Loader 的 unwrapExports 有 default 就取 default）', () => {
+  it('沒有 default 匯出', () => {
     expect('default' in quickjs).toBe(false);
   });
 });

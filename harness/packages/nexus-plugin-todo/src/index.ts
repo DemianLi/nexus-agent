@@ -59,14 +59,14 @@
  *    不拋是因為拋給圍堵的話，模型看到的字會變成「工具 todo_write 執行失敗：…」。驗收在
  *    `harness/apps/harness/src/todo-tool.test.ts`；決議見 [#271](https://github.com/DemianLi/nexus-agent/issues/271)。
  *
- * ## 遷上 Cordis 樹（[#1463](https://github.com/DemianLi/nexus-agent/issues/1463)，Part of #1385）
+ * ## 遷上樹（[#1463](https://github.com/DemianLi/nexus-agent/issues/1463)，Part of #1385）
  *
- * 函式插件，具名匯出 `name`／`inject`／`Config`／`manifest`／`apply`，**沒有 default**；`src/index.ts` 不 import `@nexus/core`
- * （套 #1420 的 lint 設定）。要的兩個服務都由宿主在樹上提供：
+ * 新契約（`@nexus/sdk/v2`）：具名匯出 `manifest`（`contract: 'v2'`）、`Config`、`apply(handles, config, signal)` 與 `plugin`，**沒有 default**；
+ * `src/index.ts` 不 import `@nexus/core`（套 #1420 的 lint 設定）。要的兩個 handle 由宿主給：
  *
  * - `tools`（`@nexus/tools`，契約 `^2.0.0`）：登記 `todo_write`，不帶選項（**刻意不是 `rootOnly`**，見上）。
  * - `sessionLookup`（`@nexus/session`，契約 `^1.0.0`）：「這次呼叫該寫進哪一份日誌」。**在 `apply` 當下抓進閉包**，呼叫當下才
- *   `forCall`：列卸載之後經 `ctx` 取服務會拋（`cannot get required service … in inactive context`），抓住的那份仍可呼叫，
+ *   `forCall`：抓住的那份在列卸載之後仍可呼叫，
  *   所以「這一列停用之後，開著的 thread 照樣寫得進自己的日誌」。
  *
  * **這是逐條 thread 接縫的第三段**（#1418 → #1458 → 這張）：服務看的是行程裡**每一條活著的 thread**，多條同時活著時每一次
@@ -83,12 +83,11 @@
  * @module
  */
 
-import type { Context } from '@nexus/cordis';
-import { defineManifest, injectOf, need, service } from '@nexus/sdk';
-import { sessionLookupToken, TODO_STATUSES } from '@nexus/session';
-import type { SessionLookup, TodoItem, TodoStatus } from '@nexus/session';
-import { refusal, toolsToken } from '@nexus/tools';
-import type { JsonSchema, NexusTool, NexusToolResult, ToolExec } from '@nexus/tools';
+import { defineHandle, defineManifestV2, definePluginV2 } from '@nexus/sdk/v2';
+import { TODO_STATUSES } from '@nexus/session';
+import type { SessionLookup, SessionLookupService, TodoItem, TodoStatus } from '@nexus/session';
+import { refusal } from '@nexus/tools';
+import type { JsonSchema, NexusTool, NexusToolResult, ToolExec, ToolRegistry } from '@nexus/tools';
 import { z } from 'zod';
 
 /** 註冊出來的工具名。**照 dsh 的 `todo_write`**，不是 langchain 那顆 `write_todos`。 */
@@ -300,27 +299,23 @@ export function createTodoTool(
   };
 }
 
-/** 插件在樹上的列用的名字（`ctx.fiber.runtime.name`，錯誤訊息、log 與相容層清單用）。 */
-export const name = 'todo';
+export type TodoToolsHandle = Pick<ToolRegistry, 'register'>;
 
-/**
- * 要的服務：`tools`（`^2.0.0`，不帶選項）與 `sessionLookup`（`^1.0.0`）。範圍在這裡宣告，經
- * `Service.resolveIntercept` 合併，提供者的 `check` 讀得到。
- */
-export const inject = injectOf(need(toolsToken, '^2.0.0'), need(sessionLookupToken, '^1.0.0'));
+export type TodoSessionHandle = Pick<SessionLookupService, 'forCall'>;
+
+const tools = defineHandle<TodoToolsHandle>()('tools', '^2.0.0');
+const sessionLookup = defineHandle<TodoSessionHandle>()('sessionLookup', '^1.0.0');
 
 /** 這個插件的設定（manifest 的 `config`）：見 {@link todoConfigSchema}。`strictObject`：未知欄位讓載入失敗。 */
 export const Config = todoConfigSchema;
 
-export const manifest = defineManifest({
+export const manifest = defineManifestV2({
   id: 'todo',
   version: '0.1.0',
   owner: '平台團隊',
+  contract: 'v2',
   provides: [],
-  consumes: [
-    { token: toolsToken.name, range: '^2.0.0' },
-    { token: sessionLookupToken.name, range: '^1.0.0' },
-  ],
+  consumes: [tools, sessionLookup],
   config: Config,
   // 換程式碼要重啟行程；設定（並行政策）只給新的 thread（#1405、決議 §3-2 第 6 條：組 thread 時取快照）。
   reload: { code: 'restart', config: 'next-thread' },
@@ -330,15 +325,17 @@ export const manifest = defineManifest({
 /**
  * 掛上：把 `todo_write` 登記進行程級的工具登記處。
  *
- * **會話查找在這裡抓進閉包**，列卸載之後經 `ctx` 取服務會拋，抓住的那份仍可呼叫（見檔頭）。**呼叫當下才 `forCall`**：
- * 行程裡活著哪幾條 thread 是呼叫當下的事實，不是掛載當下的。
- *
- * @param ctx - 這一列的 Cordis context。
- * @param config - 驗過的設定。
+ * **會話查找在這裡抓進閉包**，**呼叫當下才 `forCall`**：行程裡活著哪幾條 thread 是呼叫當下的事實，不是掛載當下的。
  */
-export function apply(ctx: Context, config: TodoConfig): void {
-  const sessions = service(ctx, sessionLookupToken);
-  service(ctx, toolsToken).register(
-    createTodoTool(config.allowParallelInProgress, (exec) => sessions.forCall(exec)),
-  );
-}
+export const plugin = definePluginV2({
+  manifest,
+  apply(handles, config, signal) {
+    if (signal.aborted) return;
+    const sessions = handles.sessionLookup;
+    handles.tools.register(
+      createTodoTool(config.allowParallelInProgress, (exec) => sessions.forCall(exec)),
+    );
+  },
+});
+
+export const apply = plugin.apply;
