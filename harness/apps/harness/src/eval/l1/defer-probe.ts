@@ -50,8 +50,11 @@ async function main(): Promise<void> {
       try {
         const reply = (await bound.invoke('Reply with the single word: ready.')) as {
           content?: unknown;
+          usage_metadata?: { input_tokens?: number };
         };
-        console.log(`${label}：收下，回覆 ${JSON.stringify(reply.content).slice(0, 80)}`);
+        console.log(
+          `${label}：收下，input_tokens ${String(reply.usage_metadata?.input_tokens)}，回覆 ${JSON.stringify(reply.content).slice(0, 80)}`,
+        );
       } catch (error) {
         const e = error as { status?: unknown; message?: unknown };
         console.log(

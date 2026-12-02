@@ -1,10 +1,12 @@
 /**
  * #3014 (b) 的離線核：25 題各走一次真的組裝（腳本模型，不打端點），記第一次請求送了哪些工具、幾位元組，
  * 對判分器期望的呼叫算漏給。直接跑這支印表：`pnpm exec tsx src/eval/l1/context-tools-check.ts`。
+ * 後面接一個 `--context-tools` 跑出的結果檔，改印那一輪裡「叫了沒送的工具」的取樣比例。
  *
  * @module
  */
 
+import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 import { shippedServePlugins } from '../../fixtures.js';
@@ -13,7 +15,8 @@ import { runBenchmarkCase } from '../runner.js';
 import type { ModelCallRecord } from '../runner.js';
 import { L1_CASES } from './cases.js';
 import { CompositionProbe } from './composition.js';
-import { createContextToolsEntry } from './context-tools.js';
+import { createContextToolsEntry, withheldTools } from './context-tools.js';
+import { parseL1ResultFile } from './run.js';
 
 export interface ContextToolsRow {
   readonly caseId: string;
@@ -54,7 +57,30 @@ export async function checkContextTools(): Promise<readonly ContextToolsRow[]> {
   return rows;
 }
 
+/**
+ * 結果檔裡的漏給：用到工具的有效取樣中，叫了第一次請求沒送的工具的有幾筆。沒叫到沒送的工具時，送的清單整輪不變。
+ *
+ * @param text - 結果檔內容。
+ * @returns 一行摘要。
+ */
+export function resultMisses(text: string): string {
+  const prompts = new Map(L1_CASES.map((testCase) => [testCase.id, testCase.prompt]));
+  const using = parseL1ResultFile(text).trials.filter(
+    (trial) => trial.status !== 'excluded' && (trial.observation?.toolCalls.length ?? 0) > 0,
+  );
+  const missed = using.filter((trial) => {
+    const withheld = withheldTools([{ type: 'human', content: prompts.get(trial.caseId) }]);
+    return trial.observation!.toolCalls.some((call) => withheld.has(call.name));
+  });
+  return `叫了沒送的工具 ${missed.length}／${using.length} 筆（${missed.map((t) => t.caseId).join('、') || '—'}）`;
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  const result = process.argv[2];
+  if (result !== undefined) {
+    console.log(resultMisses(readFileSync(result, 'utf8')));
+    process.exit(0);
+  }
   const rows = await checkContextTools();
   console.log('| 題 | 送幾支 | schema B | 漏給 |\n|---|---:|---:|---|');
   for (const row of rows) {
