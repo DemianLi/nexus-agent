@@ -1472,23 +1472,35 @@ describe('搜尋工具的說明（workspaceSearch，#1605）', () => {
 describe('檔案工具的描述跟著讀到哪與搜尋說明掛不掛（#2415）', () => {
   it('有 backend：read_file 換；再說搜尋走工作區 backend，grep、glob 也換', async () => {
     const plain = await fold([], { defaultBackend: fakeBackend('default') });
-    expect(Object.keys(plain.fileToolDescriptions ?? {})).toEqual(['read_file']);
+    expect(Object.keys(plain.fileToolDescriptions ?? {}).sort()).toEqual([
+      'delete',
+      'edit_file',
+      'ls',
+      'read_file',
+    ]);
 
     const search = await fold([], {
       defaultBackend: fakeBackend('default'),
       workspaceSearch: true,
     });
     expect(Object.keys(search.fileToolDescriptions ?? {}).sort()).toEqual([
+      'delete',
+      'edit_file',
       'glob',
       'grep',
+      'ls',
       'read_file',
     ]);
   });
 
-  it('沒有 backend：兩顆都不掛，描述也不換', async () => {
+  it('沒有 backend：兩顆都不掛，read_file、grep、glob 的描述也不換（ls、edit_file、delete 永遠精簡，#3014）', async () => {
     const params = await fold([], {});
     expect(middlewareNames(params)).not.toContain(READ_CONTINUATION_MIDDLEWARE_NAME);
-    expect(params.fileToolDescriptions).toBeUndefined();
+    expect(Object.keys(params.fileToolDescriptions ?? {}).sort()).toEqual([
+      'delete',
+      'edit_file',
+      'ls',
+    ]);
   });
 });
 

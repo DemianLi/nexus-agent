@@ -21,9 +21,7 @@ review 時就看得到模型看到的字變了什麼。範圍與做法見 `harne
 Deletes a file or directory from the filesystem.
 
 Usage:
-- Permanently removes the file or directory at the given absolute path.
-- Deleting a directory removes it and everything inside it, recursively. Prefer
-  deleting a directory in one call over deleting each file individually.
+- Deleting a directory removes it and everything inside it, recursively.
 - This cannot be undone, so only delete paths you are sure are no longer needed.
 ```
 
@@ -56,8 +54,6 @@ Performs exact string replacements in files.
 Usage:
 - You must read the file before editing; this tool errors otherwise.
 - Preserve the exact indentation from the read output, and never include line-number prefixes in old_string or new_string.
-- Prefer editing an existing file over creating a new one.
-- Only use emojis if the user explicitly requests it.
 ```
 
 參數：
@@ -100,7 +96,7 @@ Usage:
 描述：
 
 ```text
-Find files, not directories, whose paths match a glob pattern, including hidden and ignored files. Returns absolute paths in modification-time order, oldest first. Directory searches skip symbolic links; `read_file` can still open a link that stays inside the workspace.
+Find files, not directories, whose paths match a glob pattern, including hidden and ignored files. Returns absolute paths in modification-time order, oldest first. Directory searches skip symbolic links.
 
 Supports `*` (any characters), `**` (any directories), `?` (single character), e.g. `**/*.py`, `*.txt`, `/subdir/**/*.md`.
 ```
@@ -137,9 +133,9 @@ Search file contents with a ripgrep regular expression.
 
 Files under `/conversation_history/` are the exception: they are searched as literal text.
 
-Directory searches skip symbolic links; `read_file` can still open a link that stays inside the workspace.
+Directory searches skip symbolic links.
 
-Returns matching files or content per `output_mode`. Offloaded large tool results live under the artifacts root (`/large_tool_results/` by default); grep that directory to search them when you do not know the exact path.
+Returns matching files or content per `output_mode`.
 ```
 
 參數：
@@ -279,9 +275,6 @@ Search the stretches of this conversation that were replaced by a summary for a 
 
 ```text
 Lists all files in a directory.
-
-This is useful for exploring the filesystem and finding the right file to read or edit.
-You should almost ALWAYS use this tool before using the read_file or edit_file tools.
 ```
 
 參數：
@@ -309,18 +302,12 @@ You should almost ALWAYS use this tool before using the read_file or edit_file t
 描述：
 
 ```text
-Reads a file from the filesystem. Assume any path the user provides is valid; reading a missing file returns an error.
+Reads a file from the filesystem.
 
 Usage:
 - By default, it reads up to 2000 lines starting from the beginning of the file. Use `offset`/`limit` to page through large files instead of reading them whole.
 - Results are returned with line numbers starting at `offset` + 1 (1 by default), then a tab, then the source line. The number and the tab are not file content: never include them in `write_file` content or in `edit_file` old_string or new_string.
-- Lines over 5,000 characters are split with continuation markers (e.g. 5.1, 5.2); `limit` counts source lines, so continuation rows do not consume the budget.
-- Speculatively batch multiple `read_file` calls in one response when several files may be useful.
-- An empty file returns a system-reminder warning in place of contents.
-- Large tool results may be offloaded to a file; the tool message gives the path. Read that path here, paging with `offset`/`limit`.
-- Images (`.png`, `.jpg`, etc.), audio, video, and PDFs return multimodal content blocks (https://docs.langchain.com/javascript/langchain/messages#multimodal).
-- For images and PDFs, pagination via `offset`/`limit` is text-only - supply `file_path` only.
-- Always read a file before editing it.
+- For images and PDFs, supply `file_path` only.
 ```
 
 參數：
