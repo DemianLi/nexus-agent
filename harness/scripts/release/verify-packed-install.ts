@@ -46,7 +46,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import { basename, dirname, join, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 
@@ -663,6 +663,7 @@ export async function verifyPackedInstall(
 
     // 7. per-thread
     if (options.supervisor !== undefined) {
+      problems.push(...(await probeRounds(root, work, scratch, options.supervisor)));
       for (const composition of [true, false]) {
         problems.push(
           ...(
@@ -675,6 +676,61 @@ export async function verifyPackedInstall(
     rmSync(scratch, { recursive: true, force: true });
   }
   return problems;
+}
+
+/** 臨時量測（#2727）：最近一次 serve 的每一塊輸出與到達時間。 */
+const probe: { ms: number; stream: string; text: string }[] = [];
+
+function probeFirst(test: (soFar: string) => boolean): number | undefined {
+  let soFar = '';
+  for (const chunk of probe) {
+    soFar += chunk.text;
+    if (test(soFar)) return chunk.ms;
+  }
+  return undefined;
+}
+
+async function probeRounds(
+  root: string,
+  work: string,
+  scratch: string,
+  supervisor: string,
+): Promise<string[]> {
+  const failures: string[] = [];
+  const cores = availableParallelism();
+  for (const load of [0, cores * 2, cores * 8]) {
+    const burners = Array.from({ length: load }, () =>
+      spawn(process.execPath, ['-e', 'for(;;){}'], { stdio: 'ignore' }),
+    );
+    try {
+      for (let i = 0; i < 20; i += 1) {
+        const found = await smokeInstalledPerThread(
+          root,
+          work,
+          join(scratch, `p${String(load)}-${String(i)}`),
+          supervisor,
+          true,
+        );
+        const url = probeFirst((o) => o.includes('nexus-agent 在 http'));
+        const plugin = probeFirst((o) => o.includes('plugin：'));
+        const grep = probeFirst((o) => o.includes('搜尋（grep）：'));
+        const rg = /probe-rg [^\n]*/u.exec(probe.map((c) => c.text).join(''))?.[0];
+        console.log(
+          `probe load=${String(load)} i=${String(i)} url=${String(url)} plugin=${String(plugin)} grep=${String(grep)} gap=${String((grep ?? NaN) - (plugin ?? NaN))} ${rg ?? 'probe-rg 沒印'} problems=${JSON.stringify(found)}`,
+        );
+        if (found.length > 0) {
+          failures.push(`load=${String(load)} i=${String(i)} ${found.join('；')}`);
+          for (const chunk of probe)
+            console.log(
+              `probe-chunk ${String(chunk.ms)} ${chunk.stream} ${JSON.stringify(chunk.text)}`,
+            );
+        }
+      }
+    } finally {
+      for (const burner of burners) burner.kill('SIGKILL');
+    }
+  }
+  return failures;
 }
 
 /** {@link smokeInstalledServe} 的兩個期限，毫秒；測試換成短的，不必真的等 90 秒。 */
@@ -715,8 +771,15 @@ export async function smokeInstalledServe(
     detached: true,
   });
   let output = '';
-  child.stdout.on('data', (chunk: Buffer) => (output += chunk.toString('utf8')));
-  child.stderr.on('data', (chunk: Buffer) => (output += chunk.toString('utf8')));
+  const t0 = performance.now();
+  probe.length = 0;
+  const record = (stream: string, chunk: Buffer): void => {
+    const text = chunk.toString('utf8');
+    probe.push({ ms: Math.round(performance.now() - t0), stream, text });
+    output += text;
+  };
+  child.stdout.on('data', (chunk: Buffer) => record('out', chunk));
+  child.stderr.on('data', (chunk: Buffer) => record('err', chunk));
   const exited = new Promise<number | null>((resolve) => {
     child.once('exit', (code) => resolve(code));
     child.once('error', () => resolve(null));

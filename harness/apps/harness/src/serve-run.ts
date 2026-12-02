@@ -2399,7 +2399,13 @@ async function startServer(
   );
   // grep 用的是產物內附的 ripgrep（#1502 刀 4）：講出是哪一支。缺了壞了不讓啟動失敗，
   // 但每一次 grep 都會以 SEARCH_FAILED 失敗、沒有退路——管理者要在啟動這一行就看得到，不必等模型第一次搜尋。
-  disclose(formatRipgrepDisclosure(await ripgrepStatus()));
+  const probeStart = performance.now();
+  const probeLoop = performance.eventLoopUtilization();
+  const probeStatus = await ripgrepStatus();
+  disclose(
+    `probe-rg await=${String(Math.round(performance.now() - probeStart))}ms busy=${String(Math.round(performance.eventLoopUtilization(probeLoop).active))}ms`,
+  );
+  disclose(formatRipgrepDisclosure(probeStatus));
   reportSandboxTo(disclose);
   // 同上：沒有沙箱時 grep、glob 與改動卡的 git 跑不了，別等到模型第一次用它們才知道。
   disclose(await productSandboxStatus());
