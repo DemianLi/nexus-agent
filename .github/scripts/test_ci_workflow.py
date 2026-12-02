@@ -238,8 +238,6 @@ class Gate(unittest.TestCase):
         script = self.step['run']
         on, off = gate_branches(script)
         required, skipped = loop_pairs(on, 'success'), loop_pairs(off, 'skipped')
-        # sandbox-spawner 看 plan 的 rust、packed-install 看 plan 的 pack，sandbox-spawner-arm64、e2e-single、e2e-native 與 e2e-per-thread 看是不是合併後完整一輪，
-        # 都不看模式；另有 SandboxSpawner、PackedInstallGate、WebE2e、E2eNative、E2ePerThread 五組。
         for job in set(self.gate['needs']) - {
             'plan',
             'sandbox-spawner',
@@ -286,8 +284,6 @@ class Gate(unittest.TestCase):
 
 
 class PackedInstallGate(unittest.TestCase):
-    """packed-install 看 plan 的 pack（#3480）：直接跑 gate 彙總那一步的 shell，pack 為 true 時 skipped 不放行。"""
-
     def run_gate(self, **env: str) -> int:
         step = next(s for s in load(CI)['jobs']['gate']['steps'] if s.get('name') == '彙總')
         base = {key: 'skipped' for key in step['env']}
@@ -348,7 +344,6 @@ class Budget(unittest.TestCase):
         """ci.yml 檔頭的算式：合併後一輪的峰值（ci.yml 中間那一段加上 post-merge.yml 的 native agent loop），加上兩張功能 PR 的輕 gate（各同時只有一個 job）。"""
         jobs = load(CI)['jobs']
         # 輕的一輪是 plan，plan 沒成功或 rust 為 true 時才接 gate：中間那一段都只在全跑時跑，gate 等 plan 跑完才開始，同時只有 1 個。
-        # sandbox-spawner 與接在它後面的 packed-install 例外，輕的模式也會跑，但它們依序跑（plan → spawner → packed-install → gate），同時仍只有 1 個。
         self.assertEqual(jobs['sandbox-spawner']['needs'], 'plan')
         self.assertIn('sandbox-spawner', jobs['gate']['needs'])
         # sandbox-spawner-arm64、e2e-single、e2e-native 與 e2e-per-thread 只在合併後完整一輪跑，功能 PR 上不跑。

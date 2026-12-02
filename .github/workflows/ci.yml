@@ -34,7 +34,7 @@ permissions:
 #       受影響套件的型別檢查（改到的與下游，讀合併後那一輪存的快取）、異動檔的 format 與 lint、
 #       這次改到的測試檔加上改到的原始檔同名的測試檔；改到重放快照的輸入時加跑快照測試（#1556）；
 #       動到 web 的 tsx、css 或顏色 token 的產生器時加跑 web 的設計護欄測試（#2757）；動到 web 的 ts、tsx 時加跑結構護欄測試（#2883）；
-#       動到 harness 的非測試 .ts 時加跑全樹掃描守衛（#3480）。動到打包讀的檔時（plan 的 pack），另外跑 sandbox-spawner 與 packed-install。
+#       動到 `harness/apps/harness/src` 或 `harness/packages/*/src` 的非測試 .ts 時加跑全樹掃描守衛（#3480）。動到打包讀的檔時（plan 的 pack），另外跑 sandbox-spawner 與 packed-install。
 #   - 全跑：develop → main 的 PR、main 的 push、合進 develop 之後，以及動到 `.github/workflows|scripts|actions` 的功能 PR
 #     （改壞了 CI 自己，合併前只有全跑驗得出來）。合進 develop 之後那一輪由 post-merge.yml 帶 `full: true` 呼叫這支，
 #     每個 develop commit 一輪、不被下一個 commit 取消、不擋合併；check 名稱帶呼叫端前綴 `完整一輪 / gate`，
@@ -316,7 +316,7 @@ jobs:
       - name: 瀏覽器護欄
         run: pnpm --filter @nexus/web --fail-if-no-match run test:guard
 
-  # 產物驗證（#1502）：每次全跑都跑 pack 與安裝驗證，不只在發版時；功能 PR 改到打包讀的檔時也跑（#3480）。
+  # 產物驗證（#1502）：pack 與安裝驗證不只在發版時。
   # `pnpm deploy --prod` 打成 tar.gz → 在 repo 外解開 → 純 node 驗 sha256、靜態檢查、`--version`、flock、會話 header 的戳記、
   # serve 起得來並回 200、SIGTERM exit 0。**解開後不再跑任何 install**，所以整段沒有一步會連 registry。
   # Node 鎖在 manifest `engines` 的下限 22.19.0，不跟 setup 的主版本 24：下限才是我們對使用者承諾的最低版本。
@@ -792,7 +792,6 @@ jobs:
             fail "plan 輸出的模式是 '$MODE'、ts 是 '$TS'，無法判斷該跑什麼。"
           fi
 
-          # packed-install 不看模式，看 plan 的 pack。
           if [ "$PACK" = "true" ]; then
             [ "$PACKED_INSTALL" = "success" ] || fail "packed-install 的結果是 '$PACKED_INSTALL'，需要 success。"
           elif [ "$PACK" = "false" ]; then

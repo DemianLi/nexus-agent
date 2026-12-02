@@ -73,7 +73,7 @@ FULL_RE = re.compile(r'^\.github/(workflows|scripts|actions)/')
 
 
 # 沙箱 spawner 的 Rust（#1946）在這幾種情況編：動到它、TS 那一側的接縫與 client（含 `nexus-host-bridge`：per-thread 整合測試的對話行程用它連真的 nexus-host）、CI 自己、packed-install 要跑的一輪（包裡的 spawner 是 sandbox-spawner
-# 那個 job 編的，develop → main 的 PR 走這一條）、合併後完整一輪（#1827 D55）。跟模式無關，輕的模式也編。
+# 那個 job 編的；`plan()` 讓 `pack` 帶上 `rust`）、合併後完整一輪（#1827 D55）。跟模式無關，輕的模式也編。
 # per-thread 行程模型（#2341）在 TS 那一側的檔也算接縫（清單見下面 regex 的最後一行）：sandbox-spawner 那個 job 拿同一個 crate 編出的監督行程
 # 跑 `per-thread.integration.test.ts`。serve.ts 與 wire-handler.ts 刻意不算：這兩支常被碰到（量測：2026-11-07 往前 30 天，origin/develop 上碰
 # apps/harness/src 的 434 個 commit 裡 134 個碰到其一），算進來這些 PR 都要編 Rust；只改它們的功能 PR 要等合併後完整一輪才測得到。
@@ -87,9 +87,9 @@ RUST_RE = re.compile(
 
 
 # 打包讀得到的檔：功能 PR 改到時，輕的模式也跑 packed-install（#3480）。來源是 `release:pack` 與 `release:verify-packed-install`
-# 兩支腳本：它們相互 import 的 `scripts/`，直接 import 的 `src` 葉模組（只算第一層，再往下就是整個產品的原始碼），
-# 與讀進或複製進產物的資料檔、`pnpm deploy` 讀的 manifest 與 lockfile、pack 跑的 web build 的設定。產品原始碼本身不算。
-# `docs/ownership/direct-deps.json` 兩支腳本都不讀，是卡上點名的：相依一動它就跟著改。
+# 兩支腳本：它們相互 import 的 `scripts/`，直接 import 的 `src` 模組（只算第一層，再往下就是整個產品的原始碼），
+# 與讀進或複製進產物的資料檔、`pnpm deploy` 讀的 manifest 與 lockfile、pack 跑的 `build:lib` 與 web build 的設定。產品原始碼本身不算。
+# `docs/ownership/direct-deps.json` 兩支腳本不讀；它跟著出貨的相依改，所以也算打包輸入。
 PACK_RE = re.compile(
     r'^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.npmrc|tsconfig[^/]*\.json|tsdown\.config\.ts)$'
     r'|^(packages/[^/]+|apps/harness|apps/web|vendor/[^/]+)/package\.json$'
@@ -111,7 +111,6 @@ def plan(changed: list[str], event: str, base_ref: str, force_full: bool = False
     changed = [canonical(p) for p in changed]
     feature_pr = event == 'pull_request' and base_ref == 'develop'
     pack = force_full or unrecognized or any(PACK_RE.search(p) for p in changed)
-    # 包裡的 spawner 是 sandbox-spawner 那個 job 編的，所以要打包的一輪一定要編。
     rust = pack or any(RUST_RE.search(p) or FULL_RE.search(p) for p in changed)
     if feature_pr and not force_full and not any(FULL_RE.search(p) for p in changed) and not unrecognized:
         mode, scan = 'light', False
@@ -168,10 +167,7 @@ WEB_STRUCTURE_GUARDS = [
 WEB_STRUCTURE_TRIGGER_RE = re.compile(r'^apps/web/src/(?!.*\.(test\.tsx?|d\.ts)$).*\.tsx?$')
 
 
-# harness 的全樹掃描守衛（#3480）：讀整個 `src/`、`packages/` 或整棵樹的測試，改到的檔的同名規則排不到它們。功能 PR 改到
-# `apps/harness/src` 或 `packages/*/src` 的非測試 `.ts` 時，輕的模式也跑它們；跟 web 一樣只看 `changed`（刪檔也會弄壞掃描）。
-# 清單是量出來的：預載一支記下 `readdir`／`glob` 的 script 跑整套 harness 與 packages 測試，留下列舉原始碼目錄的測試檔（#3480 的 PR 內文有指令與結果）。
-# 新增一支掃整棵樹的測試時要自己列進來。
+# harness 的全樹掃描守衛（#3480）：讀整個 `src/`、`packages/` 或整棵樹的測試，改到的檔的同名規則排不到它們。
 HARNESS_SCAN_GUARDS: list[str] = [
     'apps/harness/src/composition-inventory.test.ts',
     'apps/harness/src/eval/assembly.test.ts',

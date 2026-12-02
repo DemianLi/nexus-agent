@@ -140,7 +140,6 @@ class LightShapesTest(unittest.TestCase):
         self.assertEqual(args, ['--filter=./**/packages/*', '--filter=./**/apps/*', '--filter=./web'])
 
 
-# `PACK_RE` 的每一支、每個替代項各至少一條：拿掉任一個，對應的路徑就不再觸發打包，下面會紅。
 PACK_PATHS = [
     'package.json',
     'pnpm-lock.yaml',
@@ -211,8 +210,6 @@ class PackTest(unittest.TestCase):
 
 
 class ScanGuardTest(unittest.TestCase):
-    """全樹掃描守衛（#3480）：改到 harness 的非測試 `.ts` 時，輕的模式跑 `HARNESS_SCAN_GUARDS`。"""
-
     names = plan_ci.project_names()
     dirs = plan_ci.project_dirs()
 
