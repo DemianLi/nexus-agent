@@ -4,11 +4,10 @@
 //!
 //! - **政策表** [`Policy`]：誰（插件名加主體前綴，或宿主）能對哪個服務（可再限定提供者那一列）做什麼（[`Scope`]）。
 //!   沒裝政策表時，綁定與讀服務照舊只看擁有者；裝了之後沒列到的一律拒絕。只能在掛任何插件之前裝，所以綁定成立之後授權不會變。
-//!   綁定時（[`Kernel::may_bind_uid`]）與宿主讀服務時各查一次。
-//! - **呼叫檢查** [`Kernel::authorize`]：看得到方法名的檢查點，成功回這次呼叫的 [`Scope`]，提供者照裡面的參數決定行為。
+//! - **呼叫檢查** [`Kernel::authorize`]：看得到方法名的檢查點，成功把這次呼叫的 [`Scope`] 交回呼叫它的人（送到提供者手上還沒接）。
 //!   `Cx::service` 拿到的是型別值，內核看不到呼叫了哪個方法，所以型別取用是整個服務的授權；只有走 `authorize` 的呼叫才比到方法。
 //! - **誰從政策表拿授權**：只有宿主組出來的列（往上每一層都是根或 group）。插件自己掛的子插件（包括它 `load` 的列）
-//!   名字是掛它的插件取的，政策表不認（`provider` 欄也一樣）；它只有父明確委派給它的授權。
+//!   名字是掛它的插件取的，政策表不認（`provider` 欄也一樣）；它只有父明確委派給它的授權（`authorize` 對它不論有沒有裝政策表都只看委派）。
 //! - **委派** `Cx::delegate`：只給直接的子 fiber，範圍必須整個落在委派者的範圍裡。每次用的時候沿委派鏈往上重查，
 //!   父的綁定沒了，回 [`KernelError::Expired`]（父重新裝載時子插件隨之收掉，舊委派跟著沒了）。換掉給某個子 fiber 的委派時，它往下委派出去的一併失效，不會復活。
 //! - **封住** [`Kernel::seal`]：主體前綴一經封住不能解開。底下的 fiber 卸載後停在 [`super::Health::Sealed`]，不再 apply；
@@ -30,7 +29,6 @@ pub struct Scope {
     limits: BTreeMap<String, u64>,
 }
 
-/// `/` 隔開的路徑拆成段；開頭的 `/` 不算。空段、`.`、`..` 不收，否則前綴比對擋不住跳出範圍的寫法。
 fn segments(path: &str) -> Option<Vec<String>> {
     let path = path.strip_prefix('/').unwrap_or(path);
     if path.is_empty() {
@@ -168,6 +166,12 @@ impl fmt::Display for Denial {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Reader {
+    Host,
+    Fiber(FiberId),
+}
+
 struct Delegation {
     from: FiberId,
     to: FiberId,
@@ -176,7 +180,6 @@ struct Delegation {
     revoked: bool,
 }
 
-/// 內核記的授權狀態。
 #[derive(Default)]
 pub(crate) struct Grants {
     policy: Option<Policy>,
@@ -223,12 +226,10 @@ impl Kernel {
             .is_some_and(|f| self.grants.subject_sealed(&f.subject))
     }
 
-    /// 提供者列能不能被取用：ACTIVE 而且沒被封住。
     pub(crate) fn serving(&self, id: FiberId) -> bool {
         self.fiber(id).is_some_and(|f| f.state == State::Active) && !self.is_sealed(id)
     }
 
-    /// 往上每一層都是根或 group：這一列的名字與位置是宿主給的。
     fn host_authored(&self, id: FiberId) -> bool {
         let mut at = self.fiber(id).and_then(|f| f.parent);
         while let Some(parent) = at {
@@ -243,16 +244,15 @@ impl Kernel {
         true
     }
 
-    /// 政策表裡第一列讓這個消費者取用實體 `uid` 的範圍；沒裝政策表是全部。`consumer` 是 `None` 表示宿主。
-    fn policy_scope(&self, consumer: Option<FiberId>, uid: u64) -> Option<Scope> {
+    fn policy_scope(&self, reader: Reader, uid: u64) -> Option<Scope> {
         let Some(policy) = &self.grants.policy else {
             return Some(Scope::all());
         };
         let imp = self.store.get(uid)?;
         let provider = self.fiber(imp.owner)?;
-        let consumer = match consumer {
-            None => None,
-            Some(id) => Some(self.fiber(id).filter(|_| self.host_authored(id))?),
+        let consumer = match reader {
+            Reader::Host => None,
+            Reader::Fiber(id) => Some(self.fiber(id).filter(|_| self.host_authored(id))?),
         };
         policy
             .rules
@@ -275,14 +275,13 @@ impl Kernel {
     }
 
     pub(crate) fn policy_allows(&self, consumer: FiberId, uid: u64) -> bool {
-        self.grants.policy.is_none() || self.policy_scope(Some(consumer), uid).is_some()
+        self.grants.policy.is_none() || self.policy_scope(Reader::Fiber(consumer), uid).is_some()
     }
 
     pub(crate) fn host_allows(&self, uid: u64) -> bool {
-        self.policy_scope(None, uid).is_some()
+        self.policy_scope(Reader::Host, uid).is_some()
     }
 
-    /// `id` 現在對 `service` 持有的授權：實體與範圍。
     fn grant_of(&self, id: FiberId, service: &str) -> Result<(u64, Scope), KernelError> {
         let f = self.fiber(id).ok_or(KernelError::Expired)?;
         if self.is_sealed(id) {
@@ -306,7 +305,8 @@ impl Kernel {
             }
             (
                 *uid,
-                self.policy_scope(Some(id), *uid).ok_or_else(not_granted)?,
+                self.policy_scope(Reader::Fiber(id), *uid)
+                    .ok_or_else(not_granted)?,
             )
         } else {
             let d = self

@@ -147,7 +147,6 @@ enum Resolve {
     Found(u64),
     Missing,
     Mismatch(u64),
-    /// 提供者在，但擁有者檢查或政策表不讓消費者綁。
     Denied(u64),
     /// 看得到的提供者不只一個，又沒有明確接線。
     Ambiguous(Vec<u64>),
@@ -311,7 +310,6 @@ impl Kernel {
                     .filter(|u| self.policy_allows(id, *u))
                     .collect();
                 match seen.as_slice() {
-                    // 擁有者看得到、只有政策表擋住的，要進稽核，不能當成沒有提供者。
                     [] => {
                         return owned
                             .first()
@@ -381,8 +379,8 @@ impl Kernel {
     fn compute_target(&mut self, id: FiberId) -> Option<Vec<u64>> {
         let sealed = self.is_sealed(id);
         let f = self.fiber(id)?;
-        // 根 fiber 沒有插件，封住整棵樹時只擋它再登記，不卸它。
-        if !f.alive || f.error.is_some() || f.disabled.is_some() || (sealed && f.parent.is_some()) {
+        let torn_down_by_seal = sealed && f.parent.is_some();
+        if !f.alive || f.error.is_some() || f.disabled.is_some() || torn_down_by_seal {
             return None;
         }
         let mut epoch = Vec::new();

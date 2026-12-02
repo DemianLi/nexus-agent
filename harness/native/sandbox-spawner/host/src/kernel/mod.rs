@@ -1047,7 +1047,6 @@ impl Kernel {
         }
     }
 
-    /// `consumer` 綁不綁得到實體 `uid`：擁有者與前綴檢查（[`binding::may_bind`]）加政策表。
     pub(crate) fn may_bind_uid(&self, consumer: FiberId, uid: u64) -> bool {
         let (Some(c), Some(imp)) = (self.fiber(consumer), self.store.get(uid)) else {
             return false;
@@ -1240,7 +1239,6 @@ impl Kernel {
         self.dirty.push_back(child);
     }
 
-    /// 這個 fiber 現在能不能再登記東西：沒被封住、還沒被收掉，也不在卸載途中。
     fn can_register(&self, id: FiberId) -> Result<(), KernelError> {
         let f = self.fiber(id).ok_or(KernelError::UnknownFiber)?;
         if self.is_sealed(id) {
@@ -1255,7 +1253,6 @@ impl Kernel {
         Ok(())
     }
 
-    /// 宿主讀 `subject` 的 `name`：封住、沒有提供者、政策表不讓讀各回各的錯。
     fn host_uid(&self, name: &'static str, subject: &Subject) -> Result<u64, KernelError> {
         if self.grants.subject_sealed(subject) {
             return Err(KernelError::Expired);
@@ -1272,7 +1269,6 @@ impl Kernel {
         Ok(uid)
     }
 
-    /// `subject` 自己提供的那個實體：有人提供、提供者是 ACTIVE、沒被封住。
     fn visible_uid(&self, name: &str, subject: &Subject) -> Option<u64> {
         let uid = self.store.uid_of(name, subject)?;
         let imp = self.store.get(uid)?;

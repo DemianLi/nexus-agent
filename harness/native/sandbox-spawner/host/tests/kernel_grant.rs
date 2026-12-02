@@ -1,5 +1,3 @@
-//! 能力授權、委派只縮小、封住與撤銷主體前綴（#3407）：一條測試釘一條語意。
-
 #[path = "common/leaf_sim.rs"]
 #[allow(dead_code)]
 mod leaf_sim;
@@ -27,7 +25,6 @@ impl Service for Store {
     const NAME: &'static str = "store";
 }
 
-/// 叫名叫 `from` 的插件做一件只有 `Cx` 做得到的事。
 enum Act {
     Delegate { to: FiberId, scope: Scope },
     Read,
@@ -41,8 +38,6 @@ impl Event for Cmd {
     const NAME: &'static str = "cmd";
 }
 
-/// `provide`：提供 `store`；`share`：共享給這個前綴；`spawn`：依序往下一層掛一個子插件（一條鏈）；`wants`：子插件宣告 inject；
-/// `kids_provide`：子插件提供 `store`；`group_owner`：另掛一個這個擁有者的空 group `other`。
 struct Actor {
     tag: String,
     provide: bool,
@@ -159,7 +154,6 @@ fn provider(tag: &str) -> Row {
     plug(tag, false, r#""provide":true"#)
 }
 
-/// 名字是主體路徑最後一段的 group。
 fn owned(owner: &'static str, rows: Vec<Row>) -> Row {
     Row::Group {
         name: owner.rsplit('/').next().unwrap(),
@@ -274,7 +268,7 @@ fn a_method_outside_the_table_is_denied_and_audited() {
 }
 
 #[test]
-fn without_a_policy_every_bound_consumer_may_call_everything() {
+fn without_a_policy_every_bound_host_row_may_call_everything() {
     let (mut k, _) = boot(None, &[provider("p"), plug("c", true, "")]);
     assert!(call(&mut k, "c", "write").is_ok());
     assert!(k.service::<Store>().is_ok());
@@ -358,7 +352,6 @@ fn base_scope() -> Scope {
         .limit("calls", 10)
 }
 
-/// `p` 掛 `c`、`c` 掛 `g` 的一條鏈；只有 `p` 在政策表裡。
 fn chain() -> (Kernel, Instant) {
     boot(
         Some(vec![rule("p", base_scope()), rule("c", Scope::all())]),
@@ -551,7 +544,6 @@ fn a_rule_applies_only_under_its_subject_prefix() {
     assert_eq!(states, [State::Active, State::Pending]);
 }
 
-/// 登出：`alice` 已綁定的消費者與委派出去的子插件，撤銷的當下就 `Expired`，不等下一次 `run`。
 #[test]
 fn revoking_a_prefix_expires_existing_bindings_at_once() {
     let rows = [
@@ -572,7 +564,6 @@ fn revoking_a_prefix_expires_existing_bindings_at_once() {
 
     k.seal(&alice);
 
-    // 還沒 run，fiber 仍是 ACTIVE。
     assert_eq!(k.state(find(&k, "ca")), Some(State::Active));
     assert_eq!(act(&mut k, "ca", Act::Read), Err(KernelError::Expired));
     assert_eq!(call(&mut k, "ca", "read"), Err(KernelError::Expired));
@@ -588,7 +579,6 @@ fn revoking_a_prefix_expires_existing_bindings_at_once() {
         .iter()
         .any(|e| matches!(e, KernelEvent::Sealed { prefix } if prefix == "gov/alice")));
 
-    // 拒新授權。
     assert_eq!(
         delegate(&mut k, "ca", "cc", Scope::all().methods(&["read"])),
         Err(KernelError::Expired)
@@ -609,13 +599,11 @@ fn revoking_a_prefix_expires_existing_bindings_at_once() {
     assert_eq!(k.authorize(ca, "store", "read"), Err(KernelError::Expired));
     assert_eq!(health(&k, "cb"), Health::Active);
 
-    // 葉子重起不會讓封住的列回來。
     k.revoke(&[group]);
     settle(&mut k, t0);
     assert_eq!(health(&k, "alice"), Health::Sealed);
 }
 
-/// 提交帶著封住主體底下的新列：照樣接受、切換，那些列不 apply。
 #[test]
 fn a_commit_still_switches_with_rows_under_a_sealed_prefix() {
     let (mut k, t0) = boot(None, &[]);
@@ -655,7 +643,6 @@ fn sealing_cancels_an_apply_in_flight() {
     assert_eq!(health(&k, "slow"), Health::Sealed);
 }
 
-/// 共享出去的服務：提供者的主人被撤銷，別人手上指向它的授權也立刻失效。
 #[test]
 fn grants_pointing_at_a_revoked_provider_expire_too() {
     let (mut k, _) = boot(
@@ -759,8 +746,6 @@ impl Model {
     }
 }
 
-/// 固定種子的隨機委派：一條四層的鏈。內核接受與否要跟模型一致，而且任何一步之後，
-/// 每一層實際做得到的事（方法、路徑、配額）都不超過上一層。
 #[test]
 fn simulated_delegations_never_widen() {
     const NAMES: [&str; 4] = ["n0", "n1", "n2", "n3"];
@@ -772,7 +757,6 @@ fn simulated_delegations_never_widen() {
             Some(vec![rule("n0", root.scope())]),
             &[provider("src"), plug("n0", true, r#""spawn":"n1,n2,n3""#)],
         );
-        // 每一層現在該有的授權；`None` 是沒有或已失效。
         let mut held: [Option<Model>; 4] = [Some(root), None, None, None];
         for step in 0..40 {
             let from = rng.below(3);
@@ -784,7 +768,6 @@ fn simulated_delegations_never_widen() {
                     assert_eq!(result, Ok(()), "seed {seed} step {step}");
                     accepted += 1;
                     held[from + 1] = Some(want);
-                    // 換掉一層的授權，它往下的全部失效。
                     for below in &mut held[from + 2..] {
                         *below = None;
                     }
