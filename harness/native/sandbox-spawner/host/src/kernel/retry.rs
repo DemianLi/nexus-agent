@@ -2,7 +2,7 @@
 //!
 //! 每個 [`super::Kernel`] 帶一份 [`RetryBudget`]。內核自己花預算的地方有兩個：
 //!
-//! - [`super::Kernel::revoke`]（葉子重起）：這次呼叫裡有列要重新 apply 就花一次，不看列數。
+//! - [`super::Kernel::revoke`]（葉子重起）：這次呼叫裡有列要重新 apply 就花一次，不看列數（封住的列不算）。
 //! - apply 一份欠帳的輸入（這個指紋失敗過，或葉子重起要不到預算時被停下，之後還沒成功過）：每個 fiber 花一次，它之後
 //!   因為葉子重起或依賴換手再 apply 同一份不再為這件事花。
 //!
@@ -10,7 +10,7 @@
 //! 要不到預算時，那一列不 apply，停在 FAILED，送一筆 [`super::KernelEvent::RetryExhausted`]；時間窗裡最舊的那次過期之後才要得到。
 //! 內核不照 [`RetryBudget::request`] 回的時間延後 apply，等多久由真正重起東西的一方決定。
 //!
-//! 指紋是一列這次 apply 的輸入：插件的宣告（名稱、`inject`、必掛）、設定，加上每個綁到的依賴的提供者是哪一列。提供者用列的身分
+//! 指紋是一列這次 apply 的輸入：插件的宣告（名稱、`inject`、必掛）、設定，加上每個綁到的依賴的服務名與提供者是哪一列（缺著的選配依賴不在裡面）。提供者用列的身分
 //! 而不是實體 uid，所以提供者重起之後指紋不變。程式版本不在指紋裡：[`super::Spec`] 沒有版本欄，它的 `build` 也不比。
 //! 每次 apply 失敗送一筆 [`super::KernelEvent::FailureRecorded`]，帶指紋的編號與這個指紋在這一列累計的失敗次數。
 //!
@@ -142,7 +142,6 @@ impl Kernel {
         self.retries.budget.clone()
     }
 
-    /// 換掉重試預算，用在內核要跟外面別的東西共用一份、或要別的數字時。
     pub fn set_retry_budget(&mut self, budget: RetryBudget) {
         self.retries.budget = budget;
     }
