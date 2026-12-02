@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 use nexus_host::json::{self, Value};
 use nexus_host::kernel::config::Fields;
 use nexus_host::kernel::{
-    Applied, Booting, Build, ConfigError, Cx, FiberId, Inject, Kernel, KernelEvent, Limits, Plugin,
-    PluginError, RetryBudget, RetryLimits, Row, Service, Spec, State, Tree,
+    Applied, Booting, Build, ConfigError, Cx, Effect, FiberId, Inject, Kernel, KernelEvent, Limits,
+    Plugin, PluginError, RetryBudget, RetryLimits, Row, Service, Spec, State, Step, Subject, Tree,
 };
 
 thread_local! {
@@ -37,6 +37,19 @@ struct Probe {
     tag: String,
     fail: bool,
     provide: bool,
+    disable: bool,
+    slow_dispose: bool,
+}
+
+struct NeverDone;
+impl Effect for NeverDone {
+    fn dispose(&mut self, _cx: &mut Cx<'_>) -> Result<Step, PluginError> {
+        Ok(Step::Pending)
+    }
+
+    fn poll(&mut self, _cx: &mut Cx<'_>) -> Result<Step, PluginError> {
+        Ok(Step::Pending)
+    }
 }
 
 impl Probe {
@@ -46,6 +59,8 @@ impl Probe {
             tag: f.str("tag")?.to_string(),
             fail: f.opt_bool("fail")?.unwrap_or(false),
             provide: f.opt_bool("provide")?.unwrap_or(false),
+            disable: f.opt_bool("disable")?.unwrap_or(false),
+            slow_dispose: f.opt_bool("slow_dispose")?.unwrap_or(false),
         };
         f.opt_int("revision")?;
         f.finish()?;
@@ -63,6 +78,12 @@ impl Plugin for Probe {
         BUDGETS.with(|b| b.borrow_mut().insert(self.tag.clone(), cx.retry_budget()));
         if self.provide {
             cx.provide(Counter)?;
+        }
+        if self.slow_dispose {
+            cx.effect("slow", NeverDone)?;
+        }
+        if self.disable {
+            return Ok(Applied::Disabled("不啟用".into()));
         }
         if HANGING.with(|h| h.borrow().contains(&self.tag)) {
             return Ok(Applied::Pending);
@@ -235,12 +256,7 @@ fn a_row_that_keeps_failing_stops_once_the_budget_is_spent() {
 fn a_remounted_row_that_failed_before_is_refused_when_the_budget_is_gone() {
     let config = r#"{"tag":"remount","fail":true}"#;
     let mut world = World::new(&[row(&PLAIN, config)]);
-    while world
-        .kernel
-        .retry_budget()
-        .request(world.now, Duration::ZERO)
-        .is_some()
-    {}
+    budget_left(&world);
     let first = world.id("plain");
     world.kernel.dispose(first).unwrap();
     world.run();
@@ -259,12 +275,7 @@ fn a_remounted_row_that_failed_before_is_refused_when_the_budget_is_gone() {
 #[test]
 fn a_first_apply_and_a_changed_input_do_not_spend() {
     let mut world = World::new(&[row(&PLAIN, r#"{"tag":"free"}"#)]);
-    while world
-        .kernel
-        .retry_budget()
-        .request(world.now, Duration::ZERO)
-        .is_some()
-    {}
+    budget_left(&world);
     let events = world.commit(&[row(&PLAIN, r#"{"tag":"free","fail":true}"#)]);
     assert_eq!(exhausted(&events), Vec::<&str>::new());
     assert_eq!(applies("free"), 2);
@@ -281,12 +292,7 @@ fn going_back_to_an_input_that_failed_still_costs_a_retry() {
     let b = [row(&PLAIN, r#"{"tag":"flip","fail":true,"revision":2}"#)];
     let mut world = World::new(&a);
     world.commit(&b);
-    while world
-        .kernel
-        .retry_budget()
-        .request(world.now, Duration::ZERO)
-        .is_some()
-    {}
+    budget_left(&world);
     assert_eq!(exhausted(&world.commit(&a)), ["plain"]);
     assert_eq!(exhausted(&world.commit(&b)), ["plain"]);
     assert_eq!(applies("flip"), 2);
@@ -424,12 +430,7 @@ fn a_retry_that_was_cancelled_before_it_finished_costs_again() {
     hang("slow");
     world.commit(&[a.clone(), row(&OTHER, r#"{"tag":"sinks","fail":true}"#)]);
     assert_eq!(applies("slow"), 2);
-    while world
-        .kernel
-        .retry_budget()
-        .request(world.now, Duration::ZERO)
-        .is_some()
-    {}
+    budget_left(&world);
     assert_eq!(exhausted(&world.commit(&[a])), ["plain"]);
     assert_eq!(applies("slow"), 2);
 }
@@ -450,8 +451,7 @@ fn a_leaf_restart_during_a_retry_costs_one_not_two() {
     world.run();
     world.revoke(&[again]);
     assert_eq!(applies("flight"), 3);
-    let budget = world.kernel.retry_budget();
-    let left = std::iter::from_fn(|| budget.request(world.now, Duration::ZERO)).count();
+    let left = budget_left(&world);
     assert_eq!(left, 3, "重試一次、葉子重起一次");
 }
 
@@ -459,12 +459,7 @@ fn a_leaf_restart_during_a_retry_costs_one_not_two() {
 fn a_row_stopped_by_a_leaf_restart_did_not_fail_an_apply() {
     let rows = [row(&PLAIN, r#"{"tag":"stopped"}"#)];
     let mut world = World::new(&rows);
-    while world
-        .kernel
-        .retry_budget()
-        .request(world.now, Duration::ZERO)
-        .is_some()
-    {}
+    budget_left(&world);
     let ids = [world.id("plain")];
     let events = world.revoke(&ids);
     assert_eq!(exhausted(&events), ["plain"]);
@@ -478,22 +473,12 @@ fn a_success_clears_what_the_input_owed() {
     let rows = [row(&PLAIN, r#"{"tag":"heals"}"#)];
     let mut world = World::new(&rows);
     let ids = [world.id("plain")];
-    while world
-        .kernel
-        .retry_budget()
-        .request(world.now, Duration::ZERO)
-        .is_some()
-    {}
+    budget_left(&world);
     world.revoke(&ids);
     world.now += 5 * MINUTE;
     world.commit(&rows);
     assert_eq!(world.state("plain"), State::Active);
-    while world
-        .kernel
-        .retry_budget()
-        .request(world.now, Duration::ZERO)
-        .is_some()
-    {}
+    budget_left(&world);
     world.commit(&[]);
     assert_eq!(exhausted(&world.commit(&rows)), Vec::<&str>::new());
     assert_eq!(applies("heals"), 3);
@@ -553,12 +538,86 @@ fn a_rebuilt_spec_with_the_same_declaration_is_the_same_input() {
     };
     let mut world = World::new(&fresh());
     assert_eq!(fingerprints_and_counts(&world.commit(&fresh())), [(1, 2)]);
-    while world
-        .kernel
-        .retry_budget()
-        .request(world.now, Duration::ZERO)
-        .is_some()
-    {}
+    budget_left(&world);
     assert_eq!(exhausted(&world.commit(&fresh())), ["plain"]);
     assert_eq!(applies("rebuilt"), 2);
+}
+
+fn budget_left(world: &World) -> usize {
+    let budget = world.kernel.retry_budget();
+    std::iter::from_fn(|| budget.request(world.now, Duration::ZERO))
+        .take(100)
+        .count()
+}
+
+#[test]
+fn a_row_waiting_for_a_dependency_is_not_a_reload() {
+    let mut world = World::new(&[row(&READER, r#"{"tag":"waits"}"#)]);
+    let ids = [world.id("reader")];
+    world.revoke(&ids);
+    assert_eq!(applies("waits"), 0);
+    assert_eq!(budget_left(&world), 5);
+}
+
+#[test]
+fn a_row_that_is_on_its_way_out_is_not_a_reload() {
+    let mut world = World::new(&[row(&PLAIN, r#"{"tag":"leaving"}"#)]);
+    let id = world.id("plain");
+    world.kernel.dispose(id).unwrap();
+    world.revoke(&[id]);
+    assert_eq!(applies("leaving"), 1);
+    assert_eq!(budget_left(&world), 5);
+}
+
+#[test]
+fn a_failed_row_still_cleaning_up_is_not_a_reload() {
+    let mut world = World::new(&[row(
+        &PLAIN,
+        r#"{"tag":"dirty","fail":true,"slow_dispose":true}"#,
+    )]);
+    assert_eq!(world.state("plain"), State::Unloading);
+    let ids = [world.id("plain")];
+    world.revoke(&ids);
+    assert_eq!(budget_left(&world), 5);
+}
+
+#[test]
+fn a_self_disabled_row_still_cleaning_up_is_not_a_reload() {
+    let mut world = World::new(&[row(
+        &PLAIN,
+        r#"{"tag":"off","disable":true,"slow_dispose":true}"#,
+    )]);
+    assert_eq!(world.state("plain"), State::Unloading);
+    let ids = [world.id("plain")];
+    world.revoke(&ids);
+    assert_eq!(budget_left(&world), 5);
+}
+
+fn group(name: &'static str, owner: Option<Subject>, rows: &[Row]) -> Row {
+    Row::Group {
+        name,
+        disabled: false,
+        owner,
+        rows: rows.to_vec(),
+    }
+}
+
+#[test]
+fn the_same_row_under_another_owner_is_another_row() {
+    let owners = [
+        Subject::parse("unit/alice").unwrap(),
+        Subject::parse("unit/bob").unwrap(),
+    ];
+    let template = [row(&PLAIN, r#"{"tag":"owned","fail":true}"#)];
+    let world = World::new(&Row::per_owner("per-user", &owners, &template));
+    assert_eq!(applies("owned"), 2);
+    assert_eq!(budget_left(&world), 5);
+}
+
+#[test]
+fn the_same_row_under_another_group_is_another_row() {
+    let inner = [row(&PLAIN, r#"{"tag":"nested","fail":true}"#)];
+    let world = World::new(&[group("left", None, &inner), group("right", None, &inner)]);
+    assert_eq!(applies("nested"), 2);
+    assert_eq!(budget_left(&world), 5);
 }
