@@ -180,19 +180,17 @@ describe('C：echo 在啟動試組就掉了', () => {
 
   it('試組在 apply 掉了（設定驗得過）：不重試，寫入口改了宣告後下一條 thread 重試、echo 回來', async () => {
     const { dir, env } = home();
-    // 一顆沿用真 echo 的 name／inject／Config／manifest、只在 `prefix` 是「壞」時於 apply 裡拋的 echo。
-    // 設定過得了 schema，所以是「組裝時才掉」（試組的 apply 階段）那一類，走的是 `knownAssembly` 不重試那條。
     const witness = join(dir, 'applied.txt');
     const module = join(dir, 'flaky-echo.mjs');
     writeFileSync(
       module,
       `import { appendFileSync } from 'node:fs';
 import * as real from ${JSON.stringify(import.meta.resolve('@nexus/plugin-echo'))};
-export const { name, inject, Config, manifest } = real;
-export function apply(ctx, config) {
+export const { manifest } = real;
+export function apply(handles, config, signal) {
   appendFileSync(${JSON.stringify(witness)}, config.prefix + '\\n');
   if (config.prefix === '壞') throw new Error('故意在 apply 裡壞掉');
-  return real.apply(ctx, config);
+  return real.apply(handles, config, signal);
 }
 `,
       { mode: 0o600 },

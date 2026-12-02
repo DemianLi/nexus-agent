@@ -20,6 +20,7 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
+    "@nexus/sdk": "workspace:*",
     "@types/node": "^24.10.0",
     "eslint": "^9.39.0",
     "typescript": "^5.9.3",
@@ -28,5 +29,8 @@
   "dependencies": {
     "@nexus/core": "workspace:*",
     "zod": "^4.6.7"
+  },
+  "peerDependencies": {
+    "@nexus/sdk": "workspace:*"
   }
 }

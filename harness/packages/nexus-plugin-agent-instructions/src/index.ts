@@ -33,9 +33,9 @@
  *    **退到什麼**：只讀工作區根那一層的四個候選。
  *    **重開條件**：出現跨專案共用指令的需求，或 `--workspace` 常指到 repo 子目錄而漏掉 repo 根的指令。
  * 2. **哪一條**：dsh 的 `fs` 是**選配**（`inject = ['sessionProjections', 'workingDirectory']`，`ctx.get('fs')` 拿不到就返回，
- *    `src/index.ts:36`、`:121-127`）；我們把 `fs` 放進 `inject`（必填，`^2.1.0`）。
- *    **為什麼表達不出來**：我們要在 `apply` 當下就把服務抓進閉包。沒有樹的路徑上（eval、`createNexusAgent` 的測試）插件被
- *    `mountDetached` 掛一次就卸載，呼叫當下才經 `ctx` 取服務會拋；而不經 `inject` 的選用服務在 `apply` 當下沒有次序保證——`fs` 那一列
+ *    `src/index.ts:36`、`:121-127`）；我們把 `fs` 宣告成必填的 handle（manifest 的 `consumes`，`^2.1.0`）。
+ *    **為什麼表達不出來**：我們要在 `apply` 當下就把 handle 抓進閉包。沒有樹的路徑上（eval、`createNexusAgent` 的測試）插件被
+ *    `mountDetached` 掛一次就卸載，卸載之後才取 handle 會拿不到；而選配的 handle 在 `apply` 當下沒有次序保證——`fs` 那一列
  *    還沒提供就會永遠拿到 `undefined`，基線也就靜靜消失。
  *    **退到什麼**：`fs` 列是宿主內建列、永遠先起來，必填不會讓清單上的這一列多掉一種原因。
  *    **要守的風險**：呼叫當下 `fs.forCall(invocation)` 的查找若不是 `ok`，基線會**靜靜消失**。`harness/apps/harness/src/agent-instructions-on-tree.test.ts`
@@ -106,7 +106,7 @@
  *
  * ## 遷上樹（[#1474](https://github.com/DemianLi/nexus-agent/issues/1474)）
  *
- * 函式插件，套 SDK lint：**不 import `@nexus/core`**，也不碰 langchain 的 middleware。要在一次呼叫開頭追加訊息，經 `agentLoop` 服務
+ * 新契約（`@nexus/sdk/v2`）：具名匯出 `manifest`（`contract: 'v2'`）、`apply(handles, config, signal)` 與 `plugin`，套 SDK lint：**不 import `@nexus/core`**，也不碰 langchain 的 middleware。要在一次呼叫開頭追加訊息，經 `agentLoop` handle
  * （`@nexus/agent-loop`）登記一位 `preStep` listener；宿主建 middleware、建訊息、記日誌，來源由這裡交（`{ kind: 'plugin', form: 'instructions' }`，
  * #1567）。這個檔只管「讀什麼、渲染什麼、什麼時候不加」。寫日誌失敗時宿主原錯往外拋、這一輪失敗（#1665，見 harness 的
  * `pre-step-middleware.ts`）。
@@ -125,12 +125,14 @@
 import { createHash } from 'node:crypto';
 
 import type { BaseMessage } from '@langchain/core/messages';
-import { agentLoopToken } from '@nexus/agent-loop';
-import type { PreStepInjection, PreStepInvocation, PreStepListener } from '@nexus/agent-loop';
-import type { Context } from '@nexus/cordis';
-import { fsToken } from '@nexus/fs';
-import type { FsLookup } from '@nexus/fs';
-import { defineManifest, injectOf, need, service } from '@nexus/sdk';
+import type {
+  AgentLoop,
+  PreStepInjection,
+  PreStepInvocation,
+  PreStepListener,
+} from '@nexus/agent-loop';
+import type { FsLookup, FsLookupService } from '@nexus/fs';
+import { defineHandle, defineManifestV2, definePluginV2 } from '@nexus/sdk/v2';
 import { adaptBackendProtocol } from 'deepagents';
 import type { AnyBackendProtocol } from 'deepagents';
 import { z } from 'zod';
@@ -374,54 +376,46 @@ export function createAgentInstructionsListener(
   };
 }
 
-export const name = 'agent-instructions';
+/** `agentLoop` handle：只用登記 `preStep` listener（注入帶 `form: 'instructions'`，讀呼叫上的 `contextWindow`）。 */
+export type AgentInstructionsLoopHandle = Pick<AgentLoop, 'preStep'>;
 
-/**
- * 要的服務：`agentLoop`（`^1.4.0`，登記 `preStep` listener，注入帶 `form: 'instructions'`，讀呼叫上的 `contextWindow`）與 `fs`（`^2.1.0`，呼叫當下拿這條 thread 的 backend 與共用區前綴）。範圍在這裡宣告，
- * 經 `Service.resolveIntercept` 合併，提供者的 `check` 讀得到。`fs` 放進 `inject` 而不是選配，理由見檔頭偏離 2。
- */
-export const inject = injectOf(need(agentLoopToken, '^1.4.0'), need(fsToken, '^2.1.0'));
+export type AgentInstructionsFsHandle = Pick<FsLookupService, 'forCall'>;
 
-/** 這個插件的設定（manifest 的 `config`）：見 {@link agentInstructionsConfigSchema}。`strictObject`：未知欄位讓載入失敗。 */
-export const Config = agentInstructionsConfigSchema;
+const agentLoop = defineHandle<AgentInstructionsLoopHandle>()('agentLoop', '^1.4.0');
+const fs = defineHandle<AgentInstructionsFsHandle>()('fs', '^2.1.0');
 
-export const manifest = defineManifest({
+export const manifest = defineManifestV2({
   id: 'agent-instructions',
   version: '0.1.0',
   owner: '平台團隊',
+  contract: 'v2',
   provides: [],
-  consumes: [
-    { token: agentLoopToken.name, range: '^1.4.0' },
-    { token: fsToken.name, range: '^2.1.0' },
-  ],
-  config: Config,
+  consumes: [agentLoop, fs],
+  config: agentInstructionsConfigSchema,
   // 換程式碼要重啟行程；設定（`maxBytes`、`contextFraction`、`maxSourceBytes`）只給新的 thread（#1405、決議 §3-2 第 6 條：組 thread 時取快照）。
   reload: { code: 'restart', config: 'next-thread' },
   capabilities: [],
 });
 
-/**
- * 掛上：登記一位 `preStep` listener。
- *
- * **兩個服務都在這裡抓進閉包**，列卸載之後經 `ctx` 取服務會拋，抓住的那份仍可呼叫（見檔頭偏離 2）。**呼叫當下才 `fs.forCall`**。
- *
- * @param ctx - 這一列的 Cordis context。
- * @param config - 驗過的設定。
- */
-export function apply(ctx: Context, config: AgentInstructionsConfig): void {
-  const agentLoop = service(ctx, agentLoopToken);
-  const fs = service(ctx, fsToken);
-  agentLoop.preStep(
-    AGENT_INSTRUCTIONS_MIDDLEWARE_NAME,
-    createAgentInstructionsListener(
-      {
-        maxBytes: config.maxBytes,
-        maxSourceBytes: config.maxSourceBytes,
-        contextFraction: config.contextFraction,
-      },
-      {
-        fs: (invocation) => fs.forCall(invocation),
-      },
-    ),
-  );
-}
+export const plugin = definePluginV2({
+  manifest,
+  apply(handles, config, signal) {
+    if (signal.aborted) return;
+    const { fs: lookup } = handles;
+    handles.agentLoop.preStep(
+      AGENT_INSTRUCTIONS_MIDDLEWARE_NAME,
+      createAgentInstructionsListener(
+        {
+          maxBytes: config.maxBytes,
+          maxSourceBytes: config.maxSourceBytes,
+          contextFraction: config.contextFraction,
+        },
+        {
+          fs: (invocation) => lookup.forCall(invocation),
+        },
+      ),
+    );
+  },
+});
+
+export const apply = plugin.apply;
