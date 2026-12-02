@@ -64,13 +64,19 @@ export class Composition {
     );
   }
 
-  static async start(tree: unknown): Promise<Composition> {
+  /** `externalLeaf` 時不 listen {@link leafSocket}、也不送 `leaf`：由呼叫端起葉子、自己 {@link announceLeaf}。 */
+  static async start(
+    tree: unknown,
+    options: { readonly externalLeaf?: boolean } = {},
+  ): Promise<Composition> {
     if (BIN === undefined) throw new Error('NEXUS_COMPOSITION_BIN 沒設');
     const dir = await mkdtemp(join(tmpdir(), 'nkl-'));
     const treeFile = join(dir, 'tree.json');
     await writeFile(treeFile, JSON.stringify(tree));
     const leafListener = createServer((socket) => socket.on('error', () => undefined));
-    await new Promise<void>((resolve) => leafListener.listen(join(dir, 'leaf.sock'), resolve));
+    if (options.externalLeaf !== true) {
+      await new Promise<void>((resolve) => leafListener.listen(join(dir, 'leaf.sock'), resolve));
+    }
     const child = spawn(
       BIN,
       [
@@ -92,12 +98,22 @@ export class Composition {
       () => composition.reports.includes('hello'),
       () => composition.log(),
     );
-    composition.announceLeaf();
+    if (options.externalLeaf !== true) composition.announceLeaf();
     return composition;
   }
 
-  announceLeaf(): void {
-    this.#send({ type: 'leaf', pid: process.pid });
+  /** 葉子的 socket 路徑：組合行程把前台的連線轉到這裡。`externalLeaf` 時由葉子自己 listen。 */
+  get leafSocket(): string {
+    return join(this.dir, 'leaf.sock');
+  }
+
+  announceLeaf(pid: number = process.pid): void {
+    this.#send({ type: 'leaf', pid });
+  }
+
+  /** 監督行程那一側的 `bind`：要等組合行程報過 `ready`。 */
+  bind(threadId: string): void {
+    this.#send({ type: 'bind', threadId });
   }
 
   #send(command: Parameters<typeof encodeConversationCommand>[0]): void {
@@ -119,7 +135,9 @@ export class Composition {
   async stop(): Promise<void> {
     if (!this.exited) this.#child.kill('SIGKILL');
     await this.#exit;
-    await new Promise<void>((resolve) => this.#leafListener.close(() => resolve()));
+    if (this.#leafListener.listening) {
+      await new Promise<void>((resolve) => this.#leafListener.close(() => resolve()));
+    }
     await rm(this.dir, { recursive: true, force: true });
   }
 }

@@ -62,6 +62,7 @@ import { pathToFileURL } from 'node:url';
 
 import type { StructuredToolInterface } from '@langchain/core/tools';
 import { createAgentLoopProvider } from '@nexus/agent-loop/provider';
+import type { AgentLoopProviderHandle } from '@nexus/agent-loop/provider';
 import type { ApprovalChannel } from '@nexus/approval-channel';
 import { createApprovalChannelProvider } from '@nexus/approval-channel/provider';
 import { createCommandsProvider } from '@nexus/commands/provider';
@@ -265,6 +266,8 @@ export interface TreeRowInput {
   readonly contract?: Contract;
   /** `v2` 的列要給內核的 manifest（依賴從它的 `consumes` 來）。`contract` 是 `v2` 時要有。 */
   readonly manifest?: Manifest;
+  /** `v2` 的列的模組命名空間（`import()` 回來的那一份，相容層載入時已經驗過）：葉子照清單從這裡取入口，不另外 `import()`。 */
+  readonly leafModule?: unknown;
 }
 
 /**
@@ -428,6 +431,7 @@ export class PluginTree {
   #epoch = 0;
   /** 契約不相容的錯誤，以消費者那一列的 id 為鍵：Cordis 把它交給提供者的 logger，要對回消費者得自己收。 */
   readonly #contractErrors = new Map<string, ContractError>();
+  readonly #kernelModules = new Map<string, unknown>();
   #disposed = false;
   /**
    * **自我停用過的列**（#1424，Q1 (b)）：鍵是樹上的列 id，值是它**停用當時**宣告的簽章。宣告沒變就一直算停著（不推
@@ -517,6 +521,33 @@ export class PluginTree {
   ): () => void {
     if (!this.#kernelMode) throw new Error(`${rowId} 不是核心掛的列：這棵樹沒開組合模式`);
     return this.#provider.adopt(treeId(rowId), tool, options);
+  }
+
+  /** 這一份清單上 `v2` 的列（沒停用的）的模組命名空間；不在清單上的 id 回 `undefined`，葉子不載入。 */
+  kernelModuleOf(rowId: string): unknown {
+    return this.#kernelModules.get(rowId);
+  }
+
+  /**
+   * 替核心掛上的那一列登記一位 `agent/pre-step` listener：歸屬是那一列，宿主折 thread 時才把它建成 middleware。
+   *
+   * @returns 收回這一筆的函式。
+   */
+  adoptKernelPreStep(
+    rowId: string,
+    name: string,
+    listener: Parameters<AgentLoopProviderHandle['adopt']>[2],
+  ): () => void {
+    if (!this.#kernelMode) throw new Error(`${rowId} 不是核心掛的列：這棵樹沒開組合模式`);
+    return this.#preSteps.adopt(treeId(rowId), name, listener);
+  }
+
+  /** 核心掛上的那一列現在登記著的 `agent/pre-step` listener 名（診斷與測試用）。 */
+  kernelPreSteps(rowId: string): readonly string[] {
+    return this.#preSteps
+      .preSteps()
+      .filter((entry) => entry.source === treeId(rowId))
+      .map((entry) => entry.name);
   }
 
   /** 核心掛上的那一列現在登記著的工具名（診斷與測試用）。 */
@@ -750,6 +781,12 @@ export class PluginTree {
 
   async #commitKernel(rows: readonly TreeRowInput[]): Promise<void> {
     this.#kernelRejected.clear();
+    this.#kernelModules.clear();
+    for (const row of rows) {
+      if (!row.disabled && row.leafModule !== undefined) {
+        this.#kernelModules.set(row.id, row.leafModule);
+      }
+    }
     const live: { row: TreeRowInput; manifest: Manifest }[] = [];
     for (const row of rows) {
       if (row.disabled) continue;

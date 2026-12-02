@@ -45,7 +45,7 @@ class Leaf {
         await leaf.client.call('tree', { rows: rows as never });
       },
       (line) => leaf.logs.push(line),
-      options.plugins,
+      options.plugins ?? { echo: leafShapeOf(echoPlugin) },
     );
     leaf.client = await PairClient.connect({
       socketPath,
