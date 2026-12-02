@@ -1,13 +1,12 @@
-//! 重試預算與失敗指紋（`kernel::retry`）。時間全由測試給。
-
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use nexus_host::json::{self, Value};
 use nexus_host::kernel::config::Fields;
 use nexus_host::kernel::{
-    Applied, Booting, ConfigError, Cx, FiberId, Inject, Kernel, KernelEvent, Limits, Plugin,
+    Applied, Booting, Build, ConfigError, Cx, FiberId, Inject, Kernel, KernelEvent, Limits, Plugin,
     PluginError, RetryBudget, RetryLimits, Row, Service, Spec, State, Tree,
 };
 
@@ -17,17 +16,14 @@ thread_local! {
     static HANGING: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
 }
 
-/// `tag` 這個插件被 apply 過幾次。
 fn applies(tag: &str) -> u32 {
     APPLIES.with(|a| a.borrow().get(tag).copied().unwrap_or(0))
 }
 
-/// 之後 `tag` 這個插件的 apply 停在 `Pending`，不回結果。
 fn hang(tag: &str) {
     HANGING.with(|h| h.borrow_mut().insert(tag.to_string()));
 }
 
-/// `tag` 這個插件 apply 時拿到的預算。
 fn budget_seen_by(tag: &str) -> RetryBudget {
     BUDGETS.with(|b| b.borrow()[tag].clone())
 }
@@ -43,16 +39,22 @@ struct Probe {
     provide: bool,
 }
 
+impl Probe {
+    fn parse(value: &Value) -> Result<Probe, ConfigError> {
+        let mut f = Fields::new(value)?;
+        let probe = Probe {
+            tag: f.str("tag")?.to_string(),
+            fail: f.opt_bool("fail")?.unwrap_or(false),
+            provide: f.opt_bool("provide")?.unwrap_or(false),
+        };
+        f.opt_int("revision")?;
+        f.finish()?;
+        Ok(probe)
+    }
+}
+
 fn build_probe(value: &Value) -> Result<Box<dyn Plugin>, ConfigError> {
-    let mut f = Fields::new(value)?;
-    let probe = Probe {
-        tag: f.str("tag")?.to_string(),
-        fail: f.opt_bool("fail")?.unwrap_or(false),
-        provide: f.opt_bool("provide")?.unwrap_or(false),
-    };
-    f.opt_int("revision")?;
-    f.finish()?;
-    Ok(Box::new(probe))
+    Ok(Box::new(Probe::parse(value)?))
 }
 
 impl Plugin for Probe {
@@ -84,7 +86,7 @@ static READER: Spec = Spec::fixed("reader", &COUNTER, false, build_probe);
 
 fn row(spec: &'static Spec, config: &str) -> Row {
     Row::Plugin {
-        spec: std::sync::Arc::new(spec.clone()),
+        spec: Arc::new(spec.clone()),
         config: json::parse(config.as_bytes()).unwrap(),
         disabled: false,
     }
@@ -157,8 +159,7 @@ fn exhausted(events: &[KernelEvent]) -> Vec<&str> {
         .collect()
 }
 
-/// `(指紋編號, 累計次數)`。
-fn failures(events: &[KernelEvent]) -> Vec<(u64, u32)> {
+fn fingerprints_and_counts(events: &[KernelEvent]) -> Vec<(u64, u32)> {
     events
         .iter()
         .filter_map(|e| match e {
@@ -182,7 +183,6 @@ fn the_default_numbers_back_off_then_refuse() {
         budget.request(start + 5 * MINUTE - Duration::from_secs(1), Duration::ZERO),
         None
     );
-    // 時間窗過了就又給；等待沒跑穩過所以接著加倍，封頂 30 秒。
     let later = start + 5 * MINUTE;
     assert_eq!(
         budget.request(later, Duration::ZERO),
@@ -294,7 +294,6 @@ fn going_back_to_an_input_that_failed_still_costs_a_retry() {
 
 #[test]
 fn the_budget_is_one_for_the_whole_conversation() {
-    // 兩列各用一份插件 handle，加上內核自己的重載，花的是同一份。
     let healthy = [
         row(&PLAIN, r#"{"tag":"one"}"#),
         row(&OTHER, r#"{"tag":"two"}"#),
@@ -323,9 +322,7 @@ fn one_row_using_up_the_budget_leaves_none_for_another() {
     for _ in 0..5 {
         world.commit(&a);
     }
-    let both = [a[0].clone(), row(&OTHER, r#"{"tag":"poor","fail":true}"#)];
-    // `plain` 已經沒預算；只提交 `other` 讓它先失敗一次，再要它重試。
-    let only_other = [both[1].clone()];
+    let only_other = [row(&OTHER, r#"{"tag":"poor","fail":true}"#)];
     world.commit(&only_other);
     assert_eq!(applies("poor"), 1);
     let events = world.commit(&only_other);
@@ -338,11 +335,14 @@ fn the_same_failure_is_counted_and_a_changed_input_is_a_new_one() {
     let a = [row(&PLAIN, r#"{"tag":"count","fail":true}"#)];
     let b = [row(&PLAIN, r#"{"tag":"count","fail":true,"revision":2}"#)];
     let mut world = World::new(&a);
-    assert_eq!(failures(&world.kernel.drain_events()), [(1, 1)]);
-    assert_eq!(failures(&world.commit(&a)), [(1, 2)]);
-    assert_eq!(failures(&world.commit(&a)), [(1, 3)]);
-    assert_eq!(failures(&world.commit(&b)), [(2, 1)]);
-    assert_eq!(failures(&world.commit(&a)), [(1, 4)]);
+    assert_eq!(
+        fingerprints_and_counts(&world.kernel.drain_events()),
+        [(1, 1)]
+    );
+    assert_eq!(fingerprints_and_counts(&world.commit(&a)), [(1, 2)]);
+    assert_eq!(fingerprints_and_counts(&world.commit(&a)), [(1, 3)]);
+    assert_eq!(fingerprints_and_counts(&world.commit(&b)), [(2, 1)]);
+    assert_eq!(fingerprints_and_counts(&world.commit(&a)), [(1, 4)]);
 }
 
 #[test]
@@ -352,11 +352,14 @@ fn a_restarted_provider_does_not_change_the_fingerprint() {
         row(&READER, r#"{"tag":"rd","fail":true}"#),
     ];
     let mut world = World::new(&rows);
-    assert_eq!(failures(&world.kernel.drain_events()), [(1, 1)]);
+    assert_eq!(
+        fingerprints_and_counts(&world.kernel.drain_events()),
+        [(1, 1)]
+    );
     let source = [world.id("source")];
     world.revoke(&source);
     assert_eq!(applies("src"), 2, "提供者換了實體");
-    assert_eq!(failures(&world.commit(&rows)), [(1, 2)]);
+    assert_eq!(fingerprints_and_counts(&world.commit(&rows)), [(1, 2)]);
 }
 
 #[test]
@@ -381,7 +384,6 @@ fn one_leaf_restart_costs_one_retry_however_many_rows() {
         (State::Failed, State::Failed)
     );
 
-    // 用完之後提交同一棵樹也不重試。
     let events = world.commit(&rows);
     assert!(!exhausted(&events).is_empty());
     assert_eq!((applies("left"), applies("right")), (6, 6));
@@ -420,7 +422,6 @@ fn a_retry_that_was_cancelled_before_it_finished_costs_again() {
     let a = row(&PLAIN, r#"{"tag":"slow","fail":true}"#);
     let mut world = World::new(std::slice::from_ref(&a));
     hang("slow");
-    // 重試在途時，同一次提交的另一列失敗，把它取消掉。
     world.commit(&[a.clone(), row(&OTHER, r#"{"tag":"sinks","fail":true}"#)]);
     assert_eq!(applies("slow"), 2);
     while world
@@ -467,7 +468,7 @@ fn a_row_stopped_by_a_leaf_restart_did_not_fail_an_apply() {
     let ids = [world.id("plain")];
     let events = world.revoke(&ids);
     assert_eq!(exhausted(&events), ["plain"]);
-    assert_eq!(failures(&events), []);
+    assert_eq!(fingerprints_and_counts(&events), []);
     assert_eq!(exhausted(&world.commit(&rows)), ["plain"]);
     assert_eq!(applies("stopped"), 1);
 }
@@ -496,4 +497,68 @@ fn a_success_clears_what_the_input_owed() {
     world.commit(&[]);
     assert_eq!(exhausted(&world.commit(&rows)), Vec::<&str>::new());
     assert_eq!(applies("heals"), 3);
+}
+
+fn build_failing(value: &Value) -> Result<Box<dyn Plugin>, ConfigError> {
+    let mut probe = Probe::parse(value)?;
+    probe.fail = true;
+    Ok(Box::new(probe))
+}
+
+static UPGRADED: Spec = Spec::fixed("plain", &[], true, build_failing);
+
+#[test]
+fn an_upgraded_declaration_does_not_share_the_old_ones_debt() {
+    let config = r#"{"tag":"ver"}"#;
+    let old = [row(&PLAIN, config)];
+    let new = [row(&UPGRADED, config)];
+    let mut world = World::new(&old);
+    world.commit(&new);
+    assert_eq!(applies("ver"), 2);
+    let budget = world.kernel.retry_budget();
+    for _ in 0..4 {
+        assert!(budget.request(world.now, Duration::ZERO).is_some());
+    }
+
+    let ids = [world.id("plain")];
+    assert_eq!(exhausted(&world.revoke(&ids)), Vec::<&str>::new());
+    assert_eq!(
+        world.state("plain"),
+        State::Active,
+        "舊版只付葉子重起那一次"
+    );
+    assert_eq!(applies("ver"), 3);
+
+    assert_eq!(
+        exhausted(&world.commit(&new)),
+        ["plain"],
+        "舊版成功不清新版的帳"
+    );
+    assert_eq!(applies("ver"), 3);
+}
+
+#[test]
+fn a_rebuilt_spec_with_the_same_declaration_is_the_same_input() {
+    let fresh = || {
+        [Row::Plugin {
+            spec: Arc::new(Spec {
+                name: "plain".into(),
+                inject: Vec::new().into(),
+                required: false,
+                build: Build::Dyn(Arc::new(build_failing)),
+            }),
+            config: json::parse(br#"{"tag":"rebuilt"}"#).unwrap(),
+            disabled: false,
+        }]
+    };
+    let mut world = World::new(&fresh());
+    assert_eq!(fingerprints_and_counts(&world.commit(&fresh())), [(1, 2)]);
+    while world
+        .kernel
+        .retry_budget()
+        .request(world.now, Duration::ZERO)
+        .is_some()
+    {}
+    assert_eq!(exhausted(&world.commit(&fresh())), ["plain"]);
+    assert_eq!(applies("rebuilt"), 2);
 }

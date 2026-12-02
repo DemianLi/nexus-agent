@@ -401,7 +401,7 @@ pub enum KernelEvent {
         fingerprint: u64,
         count: u32,
     },
-    /// 重試預算用完（見 [`retry`]）：這一列不再 apply，停在 FAILED。
+    /// 重試預算用完（見 [`retry`]）：這一列這次不 apply，停在 FAILED。
     RetryExhausted { fiber: FiberId, name: String },
     /// listener 回錯，或派發途中被重入、這一次沒有呼叫（`error` 寫明是哪一種）。
     ListenerFailed {

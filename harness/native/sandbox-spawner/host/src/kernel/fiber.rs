@@ -504,7 +504,7 @@ impl Kernel {
     }
 
     fn start_load(&mut self, id: FiberId) {
-        if !self.admit_load(id) {
+        if !self.pay_or_give_up(id) {
             self.set_state(id, State::Failed);
             return;
         }

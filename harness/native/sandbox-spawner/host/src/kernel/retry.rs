@@ -1,18 +1,19 @@
 //! 重試預算與失敗指紋。
 //!
-//! 一個 [`super::Kernel`] 帶一份 [`RetryBudget`]；每條對話一個組合行程、一個內核，所以預算按對話算。內核自己花預算的地方有兩個：
+//! 每個 [`super::Kernel`] 帶一份 [`RetryBudget`]。組合行程一條對話一個內核，那一份就是按對話算；宿主的內核全機共用，
+//! 它那一份不分對話。內核自己花預算的地方有兩個：
 //!
 //! - [`super::Kernel::revoke`]（葉子重起）：這次呼叫裡有列要重新 apply 就花一次，不看列數。
-//! - apply 一個「同樣的輸入失敗過、之後還沒成功過」的列（提交換掉失敗的列、重掛）：每個 fiber 花一次，它之後因為葉子重起
-//!   或依賴換手再 apply 不再為這件事花。
+//! - apply 一份欠帳的輸入（這個指紋失敗過，或葉子重起要不到預算時被停下，之後還沒成功過）：每個 fiber 花一次，它之後
+//!   因為葉子重起或依賴換手再 apply 同一份不再為這件事花。
 //!
-//! 依賴換手造成的重載與沒失敗過的第一次 apply 不花。插件自己的重連用 [`super::Cx::retry_budget`] 拿同一份。
+//! 輸入沒欠帳的 apply 不花。插件自己的重連用 [`super::Cx::retry_budget`] 拿所在內核的那一份。
 //! 要不到預算時，那一列不 apply，停在 FAILED，送一筆 [`super::KernelEvent::RetryExhausted`]；時間窗裡最舊的那次過期之後才要得到。
 //! 內核不照 [`RetryBudget::request`] 回的時間延後 apply，等多久由真正重起東西的一方決定。
 //!
-//! 指紋是一列這次 apply 的輸入：設定，加上每個依賴的提供者是哪一列。提供者用列的身分而不是實體 uid，所以提供者重起之後
-//! 指紋不變。程式版本不在指紋裡：[`super::Spec`] 沒有版本欄。每次 apply 失敗送一筆 [`super::KernelEvent::FailureRecorded`]，
-//! 帶指紋的編號與這個指紋在這一列累計的失敗次數。
+//! 指紋是一列這次 apply 的輸入：插件的宣告（名稱、`inject`、必掛）、設定，加上每個依賴的提供者是哪一列。提供者用列的身分
+//! 而不是實體 uid，所以提供者重起之後指紋不變。程式版本不在指紋裡：[`super::Spec`] 沒有版本欄，它的 `build` 也不比。
+//! 每次 apply 失敗送一筆 [`super::KernelEvent::FailureRecorded`]，帶指紋的編號與這個指紋在這一列累計的失敗次數。
 //!
 //! 列的身分是主體加上從根到它的列名；同一層同名又同主體的列共用紀錄。
 
@@ -20,7 +21,7 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use super::{Cx, FiberId, Kernel, KernelEvent, Subject};
+use super::{Cx, FiberId, Inject, Kernel, KernelEvent, Subject};
 use crate::json::Value;
 
 const EXHAUSTED: &str = "重試預算用完";
@@ -104,7 +105,15 @@ struct RowIdentity {
 }
 
 #[derive(PartialEq)]
+struct Declared {
+    name: String,
+    inject: Vec<Inject>,
+    required: bool,
+}
+
+#[derive(PartialEq)]
 struct Fingerprint {
+    declared: Option<Declared>,
     config: Value,
     providers: Vec<(String, RowIdentity)>,
 }
@@ -113,13 +122,16 @@ struct Failure {
     row: RowIdentity,
     fingerprint: Fingerprint,
     count: u32,
-    /// 用這份輸入出過事、之後還沒成功過：別的 fiber 要用它 apply 得花預算。
-    owes_retry: bool,
-    /// 已經為這筆欠帳花過預算的 fiber。
-    paid_by: Option<FiberId>,
+    debt: Debt,
 }
 
-/// 內核的重試帳：預算，加上失敗過的指紋（編號是它在表裡的順位，從 1 起）。
+#[derive(Clone, Copy, PartialEq)]
+enum Debt {
+    Clear,
+    Owed,
+    PaidBy(FiberId),
+}
+
 #[derive(Default)]
 pub(crate) struct Retries {
     budget: RetryBudget,
@@ -127,7 +139,6 @@ pub(crate) struct Retries {
 }
 
 impl Kernel {
-    /// 這個內核的重試預算。
     pub fn retry_budget(&self) -> RetryBudget {
         self.retries.budget.clone()
     }
@@ -161,6 +172,11 @@ impl Kernel {
             })
             .collect();
         let fingerprint = Fingerprint {
+            declared: f.spec.as_ref().map(|spec| Declared {
+                name: spec.name.to_string(),
+                inject: spec.inject.to_vec(),
+                required: spec.required,
+            }),
             config: f.config.clone(),
             providers,
         };
@@ -174,15 +190,15 @@ impl Kernel {
             .position(|k| k.row == *row && k.fingerprint == *fingerprint)
     }
 
-    /// `id` 準備用 `target` apply。欠一次重試又要不到預算的，把它停掉、回 `false`。
-    pub(crate) fn admit_load(&mut self, id: FiberId) -> bool {
+    pub(crate) fn pay_or_give_up(&mut self, id: FiberId) -> bool {
         let uids = self.fiber(id).and_then(|f| f.target.clone());
         let Some(index) = uids
             .and_then(|uids| self.failure_of(id, &uids))
             .and_then(|(row, fingerprint)| self.failure_index(&row, &fingerprint))
-            .filter(|i| {
-                let failure = &self.retries.failures[*i];
-                failure.owes_retry && failure.paid_by != Some(id)
+            .filter(|i| match self.retries.failures[*i].debt {
+                Debt::Clear => false,
+                Debt::Owed => true,
+                Debt::PaidBy(payer) => payer != id,
             })
         else {
             return true;
@@ -196,11 +212,10 @@ impl Kernel {
             self.give_up(id);
             return false;
         }
-        self.retries.failures[index].paid_by = Some(id);
+        self.retries.failures[index].debt = Debt::PaidBy(id);
         true
     }
 
-    /// 記下 `id` 現在的輸入欠一次重試，回那筆紀錄的位置；`id` 沒載著回 `None`。
     fn owe_retry(&mut self, id: FiberId) -> Option<usize> {
         let uids = self.fiber(id).and_then(|f| f.loaded.clone())?;
         let (row, fingerprint) = self.failure_of(id, &uids)?;
@@ -211,19 +226,15 @@ impl Kernel {
                     row,
                     fingerprint,
                     count: 0,
-                    owes_retry: false,
-                    paid_by: None,
+                    debt: Debt::Clear,
                 });
                 self.retries.failures.len() - 1
             }
         };
-        let failure = &mut self.retries.failures[index];
-        failure.owes_retry = true;
-        failure.paid_by = None;
+        self.retries.failures[index].debt = Debt::Owed;
         Some(index)
     }
 
-    /// `id` 用現在的輸入 apply 失敗了一次。
     pub(crate) fn record_failure(&mut self, id: FiberId) {
         let Some(index) = self.owe_retry(id) else {
             return;
@@ -240,20 +251,16 @@ impl Kernel {
         });
     }
 
-    /// `id` 用現在的輸入起來了：這份輸入不再欠重試。
     pub(crate) fn record_success(&mut self, id: FiberId) {
         let uids = self.fiber(id).and_then(|f| f.loaded.clone());
         if let Some(index) = uids
             .and_then(|uids| self.failure_of(id, &uids))
             .and_then(|(row, fingerprint)| self.failure_index(&row, &fingerprint))
         {
-            let failure = &mut self.retries.failures[index];
-            failure.owes_retry = false;
-            failure.paid_by = None;
+            self.retries.failures[index].debt = Debt::Clear;
         }
     }
 
-    /// 葉子重起要重新 apply `ids` 裡現在載著的列：整批花一次預算，要不到就整批停掉。
     pub(crate) fn admit_restart(&mut self, ids: &[FiberId]) {
         let reloading: Vec<FiberId> = ids
             .iter()
