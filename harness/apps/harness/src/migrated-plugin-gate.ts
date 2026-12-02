@@ -368,13 +368,27 @@ function importsPackage(sourceText: string, packageName: string, fileName: strin
   );
 }
 
-function v2ConformanceViolations(root: string, pkg: PluginPackage): string[] {
+interface KernelConformanceSource {
+  readonly file: string;
+  readonly text: string;
+}
+
+function kernelConformanceSources(root: string): KernelConformanceSource[] {
   const dir = resolve(root, 'harness', 'apps', 'harness', 'src');
-  const files = testFilesOf(dir).filter((file) => !file.endsWith('migrated-plugin-gate.test.ts'));
-  const has = files.some((file) => {
-    const text = readFileSync(file, 'utf8');
-    return importsPackage(text, pkg.name, file) && callsCheckKernelConformance(text, file);
-  });
+  return testFilesOf(dir)
+    .filter((file) => !file.endsWith('migrated-plugin-gate.test.ts'))
+    .map((file) => ({ file, text: readFileSync(file, 'utf8') }))
+    .filter(({ text }) => text.includes('checkKernelConformance'));
+}
+
+function v2ConformanceViolations(
+  sources: readonly KernelConformanceSource[],
+  pkg: PluginPackage,
+): string[] {
+  const has = sources.some(
+    ({ file, text }) =>
+      importsPackage(text, pkg.name, file) && callsCheckKernelConformance(text, file),
+  );
   if (has) return [];
   return [
     `\`contract: 'v2'\` 的插件要有一條測試在 \`harness/apps/harness/src\` 呼叫 \`checkKernelConformance\`（從 \`./kernel-conformance.js\`）並 import \`${pkg.name}\`；` +
@@ -439,10 +453,12 @@ export async function collectMigratedPluginViolations(
     push(pkg, 'lint', await lintViolations(root, pkg));
     push(pkg, 'conformance', conformanceViolations(root, pkg));
   }
-  for (const pkg of v2Packages(packages, loaded)) {
+  const v2 = v2Packages(packages, loaded);
+  const kernelSources = v2.length === 0 ? [] : kernelConformanceSources(root);
+  for (const pkg of v2) {
     push(pkg, 'scripts', scriptViolations(pkg));
     push(pkg, 'lint', await lintViolations(root, pkg));
-    push(pkg, 'conformance', v2ConformanceViolations(root, pkg));
+    push(pkg, 'conformance', v2ConformanceViolations(kernelSources, pkg));
   }
   return violations;
 }
