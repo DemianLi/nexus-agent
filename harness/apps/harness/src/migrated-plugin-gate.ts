@@ -6,7 +6,7 @@
  *
  * ## 什麼叫「遷出的」
  *
- * 模組有 `manifest` 具名匯出、而且不是下面的新契約，**判別就是 `plugin-tree.ts` 的 {@link isFunctionPluginModule}** 加上 {@link isV2Module} 為假，不另外寫 grep 或
+ * 模組有 `manifest` 具名匯出，**判別就是 `plugin-tree.ts` 的 {@link isFunctionPluginModule}**，不另外寫 grep 或
  * 名單（#1416 PM 決策 Q-A／Q-B）。所以這裡要真的 import 每顆插件的入口：判別吃的是模組命名空間。入口**依檔案路徑**
  * 載入，不依 specifier：新插件不一定在 harness 的相依裡。入口載不進來是違規，指名套件，**不跳過**。
  *
@@ -19,13 +19,6 @@
  *    裡提到不算。**不看結果有沒有被斷言**——跟 `package-invariants` 一樣，這裡只量機械判得出來的東西。
  * 3. **`scripts.lint` 與 `scripts.test` 在場**：少了它們，`pnpm -r run` 會靜靜跳過這個套件，上面兩項在 CI 上就沒
  *    跑。這一項是 (1)(2) 為了讓「兩道檢查真的在 CI 上跑」成立的一部分。
- *
- * ## 新契約（`contract: 'v2'`）的插件
- *
- * 判別是 {@link isV2Module}（manifest 的 `contract` 為 `'v2'`）。它們**不屬於上面的「遷出」**：一致性由 `checkKernelConformance`
- * （`kernel-conformance.ts`）量，不是 `checkConformance`；那支要真的組合行程、住在 `harness/apps/harness`，所以這裡查的是
- * 「`apps/harness/src` 有一條測試呼叫它、而且那條測試 import 這顆套件」（{@link v2ConformanceViolations}），同樣不看結果有沒有被斷言。
- * `lint` 與 `scripts` 兩項同上。
  *
  * **不管**：沒有 `manifest` 匯出的舊插件。Q1 (a)：舊插件這張一行不動，遷出時才受管。
  *
@@ -42,7 +35,6 @@ import { ESLint } from 'eslint';
 import ts from 'typescript';
 
 import { isFunctionPluginModule } from './plugin-tree.js';
-import { isV2Module } from './v2-adapter.js';
 
 /** 插件套件的目錄前綴：`harness/packages/nexus-plugin-*`。 */
 const PLUGIN_DIR_PREFIX = 'nexus-plugin-';
@@ -169,7 +161,7 @@ export async function loadPluginNamespaces(
 }
 
 /**
- * 哪些是遷出的：載得進來、{@link isFunctionPluginModule} 為真，而且 {@link isV2Module} 為假。
+ * 哪些是遷出的：載得進來、而且 {@link isFunctionPluginModule} 為真。
  *
  * @param packages - {@link pluginPackages} 的結果。
  * @param loaded - {@link loadPluginNamespaces} 的結果。
@@ -180,28 +172,7 @@ export function migratedPackages(
 ): PluginPackage[] {
   return packages.filter((pkg) => {
     const result = loaded.get(pkg.dir);
-    return (
-      result?.kind === 'loaded' &&
-      isFunctionPluginModule(result.namespace) &&
-      !isV2Module(result.namespace)
-    );
-  });
-}
-
-/**
- * 哪些是新契約的（`contract: 'v2'`）：載得進來、而且 {@link isV2Module} 為真。它們不跑舊的 `checkConformance`，
- * 見 {@link v2ConformanceViolations}。
- *
- * @param packages - {@link pluginPackages} 的結果。
- * @param loaded - {@link loadPluginNamespaces} 的結果。
- */
-export function v2Packages(
-  packages: readonly PluginPackage[],
-  loaded: ReadonlyMap<string, LoadedNamespace>,
-): PluginPackage[] {
-  return packages.filter((pkg) => {
-    const result = loaded.get(pkg.dir);
-    return result?.kind === 'loaded' && isV2Module(result.namespace);
+    return result?.kind === 'loaded' && isFunctionPluginModule(result.namespace);
   });
 }
 
@@ -314,74 +285,6 @@ export function callsCheckConformance(sourceText: string, fileName = 'file.test.
   return called;
 }
 
-const KERNEL_CONFORMANCE = 'checkKernelConformance';
-
-/**
- * 這個檔有沒有呼叫 `checkKernelConformance`（從路徑結尾是 `kernel-conformance` 的模組具名 import 進來的那個識別字，含別名）。註解、字串、沒有呼叫的 import、type-only import 都不算。
- */
-export function callsCheckKernelConformance(
-  sourceText: string,
-  fileName = 'file.test.ts',
-): boolean {
-  const source = ts.createSourceFile(fileName, sourceText, ts.ScriptTarget.Latest, true);
-  const direct = new Set<string>();
-  for (const statement of source.statements) {
-    if (!ts.isImportDeclaration(statement)) continue;
-    if (!ts.isStringLiteral(statement.moduleSpecifier)) continue;
-    if (!/(^|\/)kernel-conformance(\.js)?$/.test(statement.moduleSpecifier.text)) continue;
-    if (statement.importClause?.isTypeOnly === true) continue;
-    const bindings = statement.importClause?.namedBindings;
-    if (bindings === undefined || !ts.isNamedImports(bindings)) continue;
-    for (const element of bindings.elements) {
-      if (element.isTypeOnly) continue;
-      if ((element.propertyName ?? element.name).text === KERNEL_CONFORMANCE) {
-        direct.add(element.name.text);
-      }
-    }
-  }
-  if (direct.size === 0) return false;
-  let called = false;
-  const visit = (node: ts.Node): void => {
-    if (called) return;
-    if (
-      ts.isCallExpression(node) &&
-      ts.isIdentifier(node.expression) &&
-      direct.has(node.expression.text)
-    ) {
-      called = true;
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(source);
-  return called;
-}
-
-function importsPackage(sourceText: string, packageName: string, fileName: string): boolean {
-  const source = ts.createSourceFile(fileName, sourceText, ts.ScriptTarget.Latest, true);
-  return source.statements.some(
-    (statement) =>
-      ts.isImportDeclaration(statement) &&
-      ts.isStringLiteral(statement.moduleSpecifier) &&
-      statement.importClause?.isTypeOnly !== true &&
-      (statement.moduleSpecifier.text === packageName ||
-        statement.moduleSpecifier.text.startsWith(`${packageName}/`)),
-  );
-}
-
-function v2ConformanceViolations(root: string, pkg: PluginPackage): string[] {
-  const dir = resolve(root, 'harness', 'apps', 'harness', 'src');
-  const files = testFilesOf(dir).filter((file) => !file.endsWith('migrated-plugin-gate.test.ts'));
-  const has = files.some((file) => {
-    const text = readFileSync(file, 'utf8');
-    return importsPackage(text, pkg.name, file) && callsCheckKernelConformance(text, file);
-  });
-  if (has) return [];
-  return [
-    `\`contract: 'v2'\` 的插件要有一條測試在 \`harness/apps/harness/src\` 呼叫 \`checkKernelConformance\`（從 \`./kernel-conformance.js\`）並 import \`${pkg.name}\`；` +
-      '跑舊的 `checkConformance` 不算（#3028 14.2）',
-  ];
-}
-
 function conformanceViolations(root: string, pkg: PluginPackage): string[] {
   const packageDir = resolve(root, pkg.dir);
   const files = testFilesOf(packageDir);
@@ -438,11 +341,6 @@ export async function collectMigratedPluginViolations(
     push(pkg, 'scripts', scriptViolations(pkg));
     push(pkg, 'lint', await lintViolations(root, pkg));
     push(pkg, 'conformance', conformanceViolations(root, pkg));
-  }
-  for (const pkg of v2Packages(packages, loaded)) {
-    push(pkg, 'scripts', scriptViolations(pkg));
-    push(pkg, 'lint', await lintViolations(root, pkg));
-    push(pkg, 'conformance', v2ConformanceViolations(root, pkg));
   }
   return violations;
 }

@@ -199,7 +199,7 @@ describe('新契約（v2）的模組不經 Cordis 收工具（#3027）', () => {
   });
 
   it('舊契約的模組不算 v2', async () => {
-    const todo = await import('@nexus/plugin-todo');
-    expect(isV2Module(todo)).toBe(false);
+    const echo = await import('@nexus/plugin-echo');
+    expect(isV2Module(echo)).toBe(false);
   });
 });

@@ -89,7 +89,6 @@ import {
 import type { JournalActor, JournalBody, JournalRecord } from './plugin-journal.js';
 import type { ContributionKey, RowContributions } from './plugin-contributions.js';
 import { findJsExpr, isFunctionPluginModule, mountDetached } from './plugin-tree.js';
-import { isV2Module } from './v2-adapter.js';
 import type {
   FunctionPluginModule,
   PluginTree,
@@ -747,13 +746,9 @@ export async function resolveEntryModule(entry: ConfigEntry): Promise<PluginEntr
       `條目 ${describeEntry(entry)} 載不起來：${String((error as Error).message)}`,
     );
   }
-  // Include 的允許名單從走 `bridgeEntry` 的列（`isBridgeEntry`）算出來，所以兩邊不會漂移。
-  if (
-    isFunctionPluginModule(module) &&
-    !(isV2Module(module) && isPluginShaped(module['default']))
-  ) {
-    return bridgeEntry(entry, module);
-  }
+  // **判別式只有一個**（`plugin-tree.ts` 的 `isFunctionPluginModule`）：有 `manifest` 具名匯出就是樹上的函式插件，
+  // 不是 `NexusPlugin`，不看 default。Include 的允許名單從走這條路的列算出來，兩邊用同一支所以不會漂移。
+  if (isFunctionPluginModule(module)) return bridgeEntry(entry, module);
   const exported = (module['default'] ?? module) as unknown;
   if (!isPluginShaped(exported)) {
     throw new PluginConfigError(
