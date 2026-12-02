@@ -125,6 +125,8 @@ struct Exec {
     credential: Option<String>,
     next_seq: u64,
     rows: HashMap<RowKey, Slot>,
+    /// 每一列最近一次 apply 時沒綁到的選配依賴（[`Cx::unbound`]）。
+    unbound: HashMap<RowKey, Vec<String>>,
     outbox: VecDeque<Command>,
     stale_dropped: u64,
     kill: Option<Kill>,
@@ -161,6 +163,7 @@ impl LeafLink {
             credential: Some(fresh_credential()),
             next_seq: 1,
             rows: HashMap::new(),
+            unbound: HashMap::new(),
             outbox: VecDeque::new(),
             stale_dropped: 0,
             kill: None,
@@ -300,6 +303,11 @@ impl LeafLink {
         handshake
     }
 
+    /// 這一列最近一次 apply 時沒綁到的服務名：送 `apply` 指令的一方照它不把那些 handle 交給葉子。
+    pub fn unbound(&self, row: RowKey) -> Vec<String> {
+        self.lock().unbound.get(&row).cloned().unwrap_or_default()
+    }
+
     fn request_apply(&self, row: RowKey) {
         let mut x = self.lock();
         if matches!(x.rows.get(&row), None | Some(Slot::Idle)) {
@@ -394,6 +402,7 @@ impl Plugin for LeafRow {
                 row: self.row,
             },
         )?;
+        self.link.lock().unbound.insert(self.row, cx.unbound());
         self.link.request_apply(self.row);
         self.poll(cx)
     }

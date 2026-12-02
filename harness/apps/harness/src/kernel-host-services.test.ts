@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { rustHostServices } from './composition-inventory.testkit.js';
 import { LEAF_HANDLE_NAMES } from './kernel-leaf-host.js';
 import {
+  KERNEL_DURABLE_HOST_SERVICES,
   KERNEL_HOST_SERVICES,
   KERNEL_HOST_SERVICE_GAPS,
   TREE_HOST_SERVICE_NAMES,
@@ -31,7 +32,7 @@ describe('宿主服務表兩邊對得上（#3459）', () => {
 
   it('TS 這一側宣告提供給內核的服務，Rust 都認得、葉子也都接得到', () => {
     const rust = rustHostServices();
-    for (const { name } of KERNEL_HOST_SERVICES) {
+    for (const { name } of [...KERNEL_HOST_SERVICES, ...KERNEL_DURABLE_HOST_SERVICES]) {
       expect(rust, `${name} 不在 Rust HOST_SERVICES`).toContain(name);
       expect(LEAF_HANDLE_NAMES, `${name} 葉子接不到`).toContain(name);
     }

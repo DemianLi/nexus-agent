@@ -16,28 +16,6 @@ import { repositoryRoot } from './package-invariants.js';
 
 const KNOWN: Readonly<Record<string, readonly string[]>> = {
   '#3415': ['@nexus/plugin-system-prompt｜ctx.effect'],
-  '#3462': [
-    '@nexus/plugin-commands｜registry.commands.find',
-    '@nexus/plugin-feedback｜commands.register',
-    '@nexus/plugin-feedback｜sessionDurability.checkpoint',
-    '@nexus/plugin-feedback｜服務 commands',
-    '@nexus/plugin-feedback｜服務 sessionDurability',
-    '@nexus/plugin-feedback｜選配 sessionDurability',
-    '@nexus/plugin-goal｜commands.register',
-    '@nexus/plugin-goal｜服務 commands',
-    '@nexus/plugin-permission-presets｜commands.register',
-    '@nexus/plugin-permission-presets｜projections.register',
-    '@nexus/plugin-permission-presets｜服務 commands',
-    '@nexus/plugin-permission-presets｜服務 projections',
-    '@nexus/plugin-plan-mode｜commands.register',
-    '@nexus/plugin-plan-mode｜服務 commands',
-    '@nexus/plugin-skills｜skillSources.addSource',
-    '@nexus/plugin-skills｜服務 skillSources',
-    '@nexus/plugin-token-meter｜projections.register',
-    '@nexus/plugin-token-meter｜服務 projections',
-    '@nexus/plugin-trajectory｜projections.register',
-    '@nexus/plugin-trajectory｜服務 projections',
-  ],
   '#3463': [
     '@nexus/core/repeat-reminder｜registry.services.provide(repeatReminder)',
     '@nexus/core/summarization｜registry.services.provide(summarization)',
@@ -51,6 +29,7 @@ const KNOWN: Readonly<Record<string, readonly string[]>> = {
   ],
   '#3465': ['@nexus/plugin-mcp｜thread.gate', '@nexus/plugin-submit-record｜tools.gate'],
   '#3466': [
+    '@nexus/plugin-commands｜registry.commands.find',
     '@nexus/plugin-mcp｜thread.admit',
     '@nexus/plugin-mcp｜thread.logger',
     '@nexus/plugin-mcp｜thread.onDispose',
@@ -170,14 +149,10 @@ describe('組合模式缺口的靜態清冊（#3474）', () => {
   }, 120_000);
 
   it('缺口卡補上能力而名單沒縮：紅', () => {
-    const closed: Supply = {
-      ...supply,
-      services: new Set([...supply.services, 'projections']),
-      handles: new Map([...supply.handles, ['projections', 'raw' as const]]),
-    };
+    const closed: Supply = { ...supply, provides: true };
     expect(gapsOf(uses, closed)).not.toEqual(known);
     expect(known.filter((one) => !gapsOf(uses, closed).includes(one))).toContain(
-      '@nexus/plugin-token-meter｜projections.register',
+      '@nexus/plugin-goal｜提供 goals',
     );
   });
 });

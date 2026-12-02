@@ -14,8 +14,9 @@
 //!
 //! # 起來之後的清單：葉子送的 `tree`
 //!
-//! 起來之後換列（啟停、改設定、熱換）一律經葉子對組合行程呼叫橋上的 `tree`（[`METHOD_TREE`]），payload 是 `{ "rows": [...] }`，
-//! 列的形狀同檔裡的 `rows`；`host` 不在這裡（宿主提供的服務在起來時定，不隨清單變）。組合行程把它轉成 [`crate::kernel::Tree`]
+//! 起來之後換列（啟停、改設定、熱換）一律經葉子對組合行程呼叫橋上的 `tree`（[`METHOD_TREE`]），payload 是 `{ "rows": [...], "host": [...] }`，
+//! `rows` 的形狀同檔裡的 `rows`。`host` 選填，形狀同檔裡的 `host`，但只放**隨清單有無**的宿主服務（今天是 `sessionDurability`）：
+//! 它是整份期望的一部分，這次沒帶就是撤掉。檔裡的 `host` 在起來時定，不受 `tree` 影響。組合行程把兩者轉成 [`crate::kernel::Tree`]
 //! 交給 [`crate::kernel::Kernel::commit`]，**提交完成才回**：`null` 是切換成功；錯是被拒或候選沒能穩定成 ACTIVE
 //! （`service_error`，訊息是內核的原因），沒有任何一列被動到。一次只處理一則，上一則沒回之前再來的回 `busy`。
 //! 提交是整棵原子的：同一次裡有一列沒起來，整次退回。
@@ -85,6 +86,10 @@ host_service!(FsHost, "fs");
 host_service!(ApprovalChannelHost, "approvalChannel");
 host_service!(SessionLookupHost, "sessionLookup");
 host_service!(MemoryHost, "memory");
+host_service!(ProjectionsHost, "projections");
+host_service!(SkillSourcesHost, "skillSources");
+host_service!(CommandsHost, "commands");
+host_service!(SessionDurabilityHost, "sessionDurability");
 
 type MakeProvider = fn(String) -> Box<dyn Plugin>;
 
@@ -96,7 +101,58 @@ pub const HOST_SERVICES: &[(&str, MakeProvider)] = &[
     ("approvalChannel", provider::<ApprovalChannelHost>),
     ("sessionLookup", provider::<SessionLookupHost>),
     ("memory", provider::<MemoryHost>),
+    ("projections", provider::<ProjectionsHost>),
+    ("skillSources", provider::<SkillSourcesHost>),
+    ("commands", provider::<CommandsHost>),
+    ("sessionDurability", provider::<SessionDurabilityHost>),
 ];
+
+struct HostDef {
+    name: String,
+    version: String,
+    make: MakeProvider,
+}
+
+fn parse_host(value: Option<&Value>) -> Result<Vec<HostDef>, String> {
+    let items = match value {
+        None => return Ok(Vec::new()),
+        Some(Value::Array(items)) => items,
+        Some(_) => return Err("host 要是陣列".to_string()),
+    };
+    items
+        .iter()
+        .map(|item| {
+            let name = field(item, "name").and_then(Value::as_str);
+            let version = field(item, "version").and_then(Value::as_str);
+            let (Some(name), Some(version)) = (name, version) else {
+                return Err("host 每一項要有字串的 name 與 version".to_string());
+            };
+            if item.as_object().is_some_and(|all| all.len() != 2) {
+                return Err(format!("host 的 {name} 多了不認得的欄位"));
+            }
+            Version::parse(version).map_err(|err| format!("host 的 {name} 版本不合：{}", err.0))?;
+            let Some((_, make)) = HOST_SERVICES.iter().find(|(known, _)| *known == name) else {
+                return Err(format!("host 不認得 {name}"));
+            };
+            Ok(HostDef {
+                name: name.to_string(),
+                version: version.to_string(),
+                make: *make,
+            })
+        })
+        .collect()
+}
+
+fn host_spec(host: &HostDef) -> Spec {
+    let version = host.version.clone();
+    let make = host.make;
+    Spec {
+        name: format!("host:{}", host.name).into(),
+        inject: Vec::new().into(),
+        required: false,
+        build: Build::Dyn(Arc::new(move |_| Ok(make(version.clone())))),
+    }
+}
 
 /// 收尾時等葉子回 `disposed` 的上限。要短於監督行程給組合行程的 EOF 寬限（預設 6 秒，`--eof-grace-ms`），不然沒等完就被收掉。
 pub const WIND_DOWN: std::time::Duration = std::time::Duration::from_secs(5);
@@ -137,6 +193,8 @@ struct Rows {
     next_key: Arc<AtomicU32>,
     pending: Pending,
     specs: HashMap<String, (Value, Arc<Spec>)>,
+    /// 隨 `tree` 送來的宿主服務列。同一個名字、版本沿用同一份 `Spec`，提交才認得它沒變。
+    hosts: HashMap<(String, String), Arc<Spec>>,
 }
 
 impl Rows {
@@ -146,6 +204,7 @@ impl Rows {
             next_key: Arc::new(AtomicU32::new(0)),
             pending: Arc::new(Mutex::new(Vec::new())),
             specs: HashMap::new(),
+            hosts: HashMap::new(),
         }
     }
 
@@ -202,6 +261,18 @@ impl Rows {
             config: def.config.clone(),
             disabled: false,
         })
+    }
+
+    fn host_row(&mut self, host: &HostDef) -> Row {
+        let spec = self
+            .hosts
+            .entry((host.name.clone(), host.version.clone()))
+            .or_insert_with(|| Arc::new(host_spec(host)));
+        Row::Plugin {
+            spec: Arc::clone(spec),
+            config: Value::Null,
+            disabled: false,
+        }
     }
 
     fn rows(&mut self, defs: &[RowDef]) -> Result<Vec<Row>, String> {
@@ -284,47 +355,19 @@ impl KernelHost {
         {
             return Err(format!("--tree 不認得欄位 {extra}"));
         }
-        let host = match top.get("host") {
-            None => Vec::new(),
-            Some(Value::Array(items)) => items
-                .iter()
-                .map(|item| {
-                    let name = field(item, "name").and_then(Value::as_str);
-                    let version = field(item, "version").and_then(Value::as_str);
-                    let (Some(name), Some(version)) = (name, version) else {
-                        return Err("host 每一項要有字串的 name 與 version".to_string());
-                    };
-                    if item.as_object().is_some_and(|all| all.len() != 2) {
-                        return Err(format!("host 的 {name} 多了不認得的欄位"));
-                    }
-                    Version::parse(version)
-                        .map_err(|err| format!("host 的 {name} 版本不合：{}", err.0))?;
-                    let Some((_, make)) = HOST_SERVICES.iter().find(|(known, _)| *known == name)
-                    else {
-                        return Err(format!("host 不認得 {name}"));
-                    };
-                    Ok((name.to_string(), version.to_string(), *make))
-                })
-                .collect::<Result<Vec<_>, _>>()?,
-            Some(_) => return Err("host 要是陣列".to_string()),
-        };
+        let host = parse_host(top.get("host"))?;
         let initial = parse_rows(top.get("rows"))?;
 
         let link = LeafLink::new();
         let port = LeafPort::new(&link);
         let mut booting = Booting::new(Limits::default(), now);
         booting.set_log(|line| say!("內核：{line}"));
-        for (name, version, make) in host {
-            let spec = Spec {
-                name: format!("host:{name}").into(),
-                inject: Vec::new().into(),
-                required: false,
-                build: Build::Dyn(Arc::new(move |_| Ok(make(version.clone())))),
-            };
+        for host in &host {
+            let spec = host_spec(host);
             let root = booting.root();
             booting
                 .mount(root, &spec, Value::Null)
-                .map_err(|err| format!("掛不上 host 的 {name}：{err}"))?;
+                .map_err(|err| format!("掛不上 host 的 {}：{err}", host.name))?;
         }
         let mut rows = Rows::new(&link);
         rows.rows(&initial)?;
@@ -436,19 +479,25 @@ impl KernelHost {
             refuse(pair, ErrorCode::ServiceError, "內核還沒開始跑".to_string());
             return;
         }
-        let only_rows = payload
-            .as_object()
-            .is_some_and(|all| all.keys().all(|key| key == "rows"));
-        if !only_rows {
+        let known = payload.as_object().is_some_and(|all| {
+            all.keys()
+                .all(|key| matches!(key.as_str(), "rows" | "host"))
+        });
+        if !known {
             refuse(
                 pair,
                 ErrorCode::BadPayload,
-                "tree 只收 rows 一個欄位".to_string(),
+                "tree 只收 rows 與 host 兩個欄位".to_string(),
             );
             return;
         }
         let rows = parse_rows(field(payload, "rows")).and_then(|defs| {
-            let rows = self.rows.rows(&defs)?;
+            // 宿主服務的列排在前面：同一次提交裡依賴它的列在它起來之後才看。
+            let mut rows: Vec<Row> = parse_host(field(payload, "host"))?
+                .iter()
+                .map(|host| self.rows.host_row(host))
+                .collect();
+            rows.extend(self.rows.rows(&defs)?);
             let names = defs
                 .iter()
                 .filter_map(|def| field(&def.manifest, "name").and_then(Value::as_str))

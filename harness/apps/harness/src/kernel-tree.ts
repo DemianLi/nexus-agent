@@ -4,7 +4,7 @@
  * 清單上 `contract: 'v2'` 的列則由對話行程在每次讀清單時經橋送 `tree` 給組合行程（`plugin-tree.ts` 的 `#commitKernel`）。
  *
  * 內核的 `Spec::from_manifest` 只收 `name`、`inject`、`required`，所以這裡把 manifest 轉成那個形狀，**不另寫第二份**：
- * `inject` 逐項取自插件 manifest 的 `consumes`（`token`→`service`、`range` 照搬）。
+ * `inject` 逐項取自插件 manifest 的 `consumes`（`token`→`service`、`range` 照搬，選配的帶 `optional: true`）。
  *
  * @module
  */
@@ -14,19 +14,44 @@ import { writeFileSync } from 'node:fs';
 import type { Manifest } from '@nexus/sdk';
 import { agentLoopToken } from '@nexus/agent-loop';
 import { approvalChannelToken } from '@nexus/approval-channel';
+import { commandsToken } from '@nexus/commands';
 import { fsToken } from '@nexus/fs';
-import { sessionLookupToken } from '@nexus/session';
+import { projectionsToken } from '@nexus/projections';
+import { sessionDurabilityToken, sessionLookupToken } from '@nexus/session';
+import { skillSourcesToken } from '@nexus/skills';
 import { toolsToken } from '@nexus/tools';
 
 /** 檔名；放在 harness home，每次啟動整份重寫，同 `host-plugins.json`。 */
 export const KERNEL_TREE_FILE = 'composition-tree.json';
 
-/** 組合行程這一側提供的服務。名字要在 `composition/kernel_host.rs` 的 `HOST_SERVICES` 表裡。 */
-export const KERNEL_HOST_SERVICES: readonly { readonly name: string; readonly version: string }[] =
-  [toolsToken, agentLoopToken, fsToken, approvalChannelToken, sessionLookupToken].map((token) => ({
-    name: token.name,
-    version: token.version,
-  }));
+export interface KernelHostService {
+  readonly name: string;
+  readonly version: string;
+}
+
+const hostServiceOf = (token: KernelHostService): KernelHostService => ({
+  name: token.name,
+  version: token.version,
+});
+
+/** 組合行程起來時就提供的服務。名字要在 `composition/kernel_host.rs` 的 `HOST_SERVICES` 表裡。 */
+export const KERNEL_HOST_SERVICES: readonly KernelHostService[] = [
+  toolsToken,
+  agentLoopToken,
+  fsToken,
+  approvalChannelToken,
+  sessionLookupToken,
+  projectionsToken,
+  skillSourcesToken,
+  commandsToken,
+].map(hostServiceOf);
+
+/**
+ * 只在清單掛著落盤時提供的服務：樹上的 `session-durability` 那一列有無跟著清單走，所以不寫進期望樹檔，由 `tree` 每次帶上。
+ */
+export const KERNEL_DURABLE_HOST_SERVICES: readonly KernelHostService[] = [
+  sessionDurabilityToken,
+].map(hostServiceOf);
 
 /** 提供者在 serve 這一側樹的骨架列上的宿主服務：葉子的 handle 工廠從樹上取，不經 `tools` 那條登記路。 */
 export const TREE_HOST_SERVICE_NAMES: readonly string[] = [
@@ -34,6 +59,10 @@ export const TREE_HOST_SERVICE_NAMES: readonly string[] = [
   fsToken.name,
   approvalChannelToken.name,
   sessionLookupToken.name,
+  projectionsToken.name,
+  skillSourcesToken.name,
+  commandsToken.name,
+  sessionDurabilityToken.name,
 ];
 
 /** Rust `HOST_SERVICES`（`composition/kernel_host.rs`）有、葉子這一側還接不到 handle 的服務，與補它的卡。 */
@@ -45,21 +74,29 @@ export const KERNEL_HOST_SERVICE_GAPS: Readonly<Record<string, string>> = {
 export interface KernelRow {
   readonly manifest: {
     readonly name: string;
-    readonly inject: readonly { readonly service: string; readonly range: string }[];
+    readonly inject: readonly {
+      readonly service: string;
+      readonly range: string;
+      readonly optional?: true;
+    }[];
   };
   readonly config: unknown;
 }
 
 export interface KernelTreeDocument {
-  readonly host: readonly { readonly name: string; readonly version: string }[];
+  readonly host: readonly KernelHostService[];
   readonly rows: readonly KernelRow[];
 }
 
-/** 把一份 manifest 轉成內核收的 `manifest`：依賴逐項照搬，`optional` 旗標丟掉（內核的 `inject` 項不收它）。 */
+/** 把一份 manifest 轉成內核收的 `manifest`：依賴逐項照搬，選配的帶 `optional: true`。 */
 export function kernelManifestOf(manifest: Manifest): KernelRow['manifest'] {
   return {
     name: manifest.id,
-    inject: manifest.consumes.map((consume) => ({ service: consume.token, range: consume.range })),
+    inject: manifest.consumes.map((consume) => ({
+      service: consume.token,
+      range: consume.range,
+      ...(consume.optional === true && { optional: true as const }),
+    })),
   };
 }
 
