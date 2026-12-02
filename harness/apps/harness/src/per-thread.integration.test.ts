@@ -463,7 +463,7 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：監督行程、前台與
     let finishReply = (): void => {};
     const held = new Promise<void>((resolve) => (finishReply = resolve));
     const model = await fakeEndpoint(
-      mainOnly(() => ({ content: reply, restAfter: held })),
+      mainOnly(() => ({ content: reply, delayUntil: held })),
       true,
     );
     onTestFinished(async () => {

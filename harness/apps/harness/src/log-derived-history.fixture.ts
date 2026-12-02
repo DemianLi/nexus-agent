@@ -110,7 +110,7 @@ export interface Reply {
   finish?: string;
   /** 先睡這麼多毫秒才回（讓「模型呼叫進行中」有一段可以按停、插話的時間）。 */
   delay?: number;
-  restAfter?: Promise<void>;
+  delayUntil?: Promise<void>;
   /** 串流專用：推理內容（`reasoning_content` 片段）。 */
   reasoning?: string;
   /** 串流專用：內容、推理、並行工具呼叫的參數都拆成小片，且並行工具的片段交錯。 */
@@ -176,6 +176,7 @@ export async function fakeEndpoint(
       const reply = script(index, body);
       if (reply.delay !== undefined)
         await new Promise((resolve) => setTimeout(resolve, reply.delay));
+      await reply.delayUntil;
       const id = `chatcmpl-${index}-${Math.random().toString(36).slice(2)}`;
       const finish = reply.finish ?? (reply.tools === undefined ? 'stop' : 'tool_calls');
       const text = reply.content ?? (reply.tools === undefined ? '好。' : '');
@@ -184,10 +185,7 @@ export async function fakeEndpoint(
         type: 'function',
         function: { name: call.name, arguments: call.argsJson ?? JSON.stringify(call.args) },
       }));
-      const wholeBody = !stream && body.stream !== true;
-      if (reply.restAfter !== undefined && (wholeBody || reply.chunky === true))
-        throw new Error('restAfter 只支援不分片的串流回覆');
-      if (wholeBody) {
+      if (!stream && body.stream !== true) {
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end(
           JSON.stringify({
@@ -313,7 +311,6 @@ export async function fakeEndpoint(
       res.write(
         frame({ choices: [{ index: 0, delta: { role: 'assistant', content: text.slice(0, 1) } }] }),
       );
-      await reply.restAfter;
       if (text.length > 1) {
         res.write(frame({ choices: [{ index: 0, delta: { content: text.slice(1) } }] }));
       }
