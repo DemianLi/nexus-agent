@@ -538,6 +538,10 @@ impl Kernel {
     }
 
     fn start_load(&mut self, id: FiberId) {
+        if !self.pay_or_give_up(id) {
+            self.set_state(id, State::Failed);
+            return;
+        }
         let Some(f) = self.fiber_mut(id) else { return };
         f.loaded = f.target.clone();
         let uids: Vec<u64> = f.loaded.clone().unwrap_or_default();
@@ -600,6 +604,7 @@ impl Kernel {
         let Some(f) = self.fiber_mut(id) else { return };
         f.target = target;
         if f.alive && f.loaded == f.target {
+            self.record_success(id);
             self.set_state(id, State::Active);
         } else {
             self.start_unload(id);
@@ -617,6 +622,7 @@ impl Kernel {
             name,
             error,
         });
+        self.record_failure(id);
         self.start_unload(id);
     }
 
