@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { PairClient } from '@nexus/host-bridge';
 import { AGENT_INSTRUCTIONS_MIDDLEWARE_NAME } from '@nexus/plugin-agent-instructions';
-import { ASK_USER_QUESTION_TOOL_NAME } from '@nexus/plugin-ask-user';
+import { ASK_USER_QUESTION_TOOL_NAME, DELEGATED_CALLER_MESSAGE } from '@nexus/plugin-ask-user';
 import { PRESENT_TOOL_NAME } from '@nexus/plugin-present';
 import { RUN_JAVASCRIPT_TOOL_NAME } from '@nexus/plugin-quickjs';
 import { TIME_CONTEXT_MARKER, TIME_CONTEXT_MIDDLEWARE_NAME } from '@nexus/plugin-time-context';
@@ -217,6 +217,18 @@ const ROSTER: readonly RosterEntry[] = [
   },
 ];
 
+async function logTextOf(paired: Paired): Promise<string> {
+  const sessions = join(paired.home, 'sessions');
+  if (!existsSync(sessions)) return '';
+  const parts: string[] = [];
+  for (const session of await sessionsUnder(sessions)) {
+    for (const event of await closedSessionEvents(session)) {
+      parts.push(JSON.stringify(event.data));
+    }
+  }
+  return parts.join('\n');
+}
+
 const opened: Paired[] = [];
 afterEach(async () => {
   for (const one of opened.splice(0)) await one.close();
@@ -261,17 +273,7 @@ describe.skipIf(BIN === undefined)(
               await events.return?.(undefined);
               return { state };
             },
-            logText: async () => {
-              const sessions = join(paired.home, 'sessions');
-              if (!existsSync(sessions)) return '';
-              const parts: string[] = [];
-              for (const session of await sessionsUnder(sessions)) {
-                for (const event of await closedSessionEvents(session)) {
-                  parts.push(JSON.stringify(event.data));
-                }
-              }
-              return parts.join('\n');
-            },
+            logText: () => logTextOf(paired),
           };
           await entry.call(context);
           await until(
@@ -287,6 +289,40 @@ describe.skipIf(BIN === undefined)(
         }
       },
     );
+
+    it('ask-user 登記時帶的 rootOnly 在組合模式生效：子代理叫它被拒，沒有停下來問人', async () => {
+      const paired = await startPaired({
+        turns: [
+          {
+            content: '派出去',
+            toolCalls: [
+              {
+                name: 'subagent',
+                args: {
+                  description: '問訪客姓名',
+                  subagent_type: 'general-purpose',
+                  run_in_background: false,
+                },
+              },
+            ],
+          },
+          {
+            content: '我問。',
+            toolCalls: [{ name: ASK_USER_QUESTION_TOOL_NAME, args: { questions: QUESTIONS } }],
+          },
+          { content: '問不了。' },
+          { content: '收工。' },
+        ],
+        extraRows: disabledExcept('ask-user'),
+      });
+      opened.push(paired);
+      const events = await paired.client.openEvents(paired.thread);
+      await paired.client.runStart(paired.thread, '叫子代理去問');
+      const state = await foldTurn(events);
+      await events.return?.(undefined);
+      expect(state.pendings).toEqual([]);
+      expect(await logTextOf(paired)).toContain(DELEGATED_CALLER_MESSAGE);
+    });
 
     it('memory 在組合模式下停在等待：不拋、對話照常，也沒有判 Active（交 #3415）', async () => {
       const paired = await startPaired({
