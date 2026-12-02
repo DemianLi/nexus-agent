@@ -681,15 +681,6 @@ export async function verifyPackedInstall(
 /** 臨時量測（#2727）：最近一次 serve 的每一塊輸出與到達時間。 */
 const probe: { ms: number; stream: string; text: string }[] = [];
 
-function probeFirst(test: (soFar: string) => boolean): number | undefined {
-  let soFar = '';
-  for (const chunk of probe) {
-    soFar += chunk.text;
-    if (test(soFar)) return chunk.ms;
-  }
-  return undefined;
-}
-
 async function probeRounds(
   root: string,
   work: string,
@@ -698,32 +689,29 @@ async function probeRounds(
 ): Promise<string[]> {
   const failures: string[] = [];
   const cores = availableParallelism();
-  for (const load of [0, cores * 2, cores * 8]) {
+  for (const load of [0, cores * 2]) {
     const burners = Array.from({ length: load }, () =>
       spawn(process.execPath, ['-e', 'for(;;){}'], { stdio: 'ignore' }),
     );
     try {
-      for (let i = 0; i < 20; i += 1) {
-        const found = await smokeInstalledPerThread(
-          root,
-          work,
-          join(scratch, `p${String(load)}-${String(i)}`),
-          supervisor,
-          true,
-        );
-        const url = probeFirst((o) => o.includes('nexus-agent 在 http'));
-        const plugin = probeFirst((o) => o.includes('plugin：'));
-        const grep = probeFirst((o) => o.includes('搜尋（grep）：'));
-        const rg = /probe-rg [^\n]*/u.exec(probe.map((c) => c.text).join(''))?.[0];
-        console.log(
-          `probe load=${String(load)} i=${String(i)} url=${String(url)} plugin=${String(plugin)} grep=${String(grep)} gap=${String((grep ?? NaN) - (plugin ?? NaN))} ${rg ?? 'probe-rg 沒印'} problems=${JSON.stringify(found)}`,
-        );
-        if (found.length > 0) {
-          failures.push(`load=${String(load)} i=${String(i)} ${found.join('；')}`);
-          for (const chunk of probe)
-            console.log(
-              `probe-chunk ${String(chunk.ms)} ${chunk.stream} ${JSON.stringify(chunk.text)}`,
-            );
+      for (const composition of [true, false]) {
+        for (let i = 0; i < 30; i += 1) {
+          const found = await smokeInstalledPerThread(
+            root,
+            work,
+            join(scratch, `p${String(load)}${composition ? 'c' : 'n'}${String(i)}`),
+            supervisor,
+            composition,
+          );
+          const tag = `load=${String(load)} composition=${String(composition)} i=${String(i)}`;
+          const split = probe.filter((c) => !c.text.endsWith('\n'));
+          console.log(
+            `probe ${tag} chunks=${String(probe.length)} split=${String(split.length)} problems=${JSON.stringify(found)}`,
+          );
+          if (found.length > 0) failures.push(`${tag} ${found.join('；')}`);
+          const dump = found.length > 0 || i < 2 ? probe : split.length > 0 && i < 8 ? probe : [];
+          for (const c of dump)
+            console.log(`probe-chunk ${tag} ${String(c.ms)} ${c.stream} ${JSON.stringify(c.text)}`);
         }
       }
     } finally {
