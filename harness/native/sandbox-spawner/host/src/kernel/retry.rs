@@ -265,9 +265,10 @@ impl Kernel {
             .iter()
             .copied()
             .filter(|id| {
-                self.fiber(*id).is_some_and(|f| {
-                    f.alive && f.error.is_none() && f.disabled.is_none() && f.loaded.is_some()
-                })
+                !self.is_sealed(*id)
+                    && self.fiber(*id).is_some_and(|f| {
+                        f.alive && f.error.is_none() && f.disabled.is_none() && f.loaded.is_some()
+                    })
             })
             .collect();
         if reloading.is_empty()

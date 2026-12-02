@@ -593,6 +593,17 @@ fn a_self_disabled_row_still_cleaning_up_is_not_a_reload() {
     assert_eq!(budget_left(&world), 5);
 }
 
+#[test]
+fn a_sealed_row_is_not_a_reload() {
+    let mut world = World::new(&[row(&PLAIN, r#"{"tag":"sealed"}"#)]);
+    let ids = [world.id("plain")];
+    world.kernel.seal(&Subject::root());
+    assert_eq!(world.state("plain"), State::Active);
+    world.revoke(&ids);
+    assert_eq!(applies("sealed"), 1);
+    assert_eq!(budget_left(&world), 5);
+}
+
 fn group(name: &'static str, owner: Option<Subject>, rows: &[Row]) -> Row {
     Row::Group {
         name,
