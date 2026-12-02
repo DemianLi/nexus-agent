@@ -1777,10 +1777,12 @@ function treeInputOf(
   return { shipped: source.shipped, patches, rows: bridged };
 }
 
-function contractFields(entry: PluginEntry): Pick<TreeRowInput, 'contract' | 'manifest'> {
+function contractFields(
+  entry: PluginEntry,
+): Pick<TreeRowInput, 'contract' | 'manifest' | 'leafModule'> {
   const meta = bridgeOf(entry.plugin);
   if (meta === undefined || contractOf(meta.manifest) !== 'v2') return {};
-  return { contract: 'v2', manifest: meta.manifest };
+  return { contract: 'v2', manifest: meta.manifest, leafModule: meta.module };
 }
 
 /**

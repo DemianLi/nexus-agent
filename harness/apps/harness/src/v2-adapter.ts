@@ -23,14 +23,18 @@ export interface AdaptedPlugin {
   readonly [key: string]: unknown;
 }
 
-function handleCollectingDisposers(service: object, disposers: Array<() => void>): object {
+/** 包一個 handle：方法回傳函式的，就是 disposer，交給 `keep` 保管（單進程轉接層收進這一列的清單，組合進程交給葉子的 `scope.defer`）。 */
+export function handleCollectingDisposers(
+  service: object,
+  keep: (dispose: () => void) => void,
+): object {
   return new Proxy(service, {
     get(target, property, receiver) {
       const value: unknown = Reflect.get(target, property, receiver);
       if (typeof value !== 'function') return value;
       return (...args: unknown[]) => {
         const result: unknown = Reflect.apply(value, target, args);
-        if (typeof result === 'function') disposers.push(result as () => void);
+        if (typeof result === 'function') keep(result as () => void);
         return result;
       };
     },
@@ -91,7 +95,9 @@ export function adaptV2Module(module: V2Module): AdaptedPlugin {
             ? ctx.get(consume.token)
             : (ctx as unknown as Record<string, unknown>)[consume.token];
         if (found !== undefined) {
-          handles[consume.token] = handleCollectingDisposers(found as object, disposers);
+          handles[consume.token] = handleCollectingDisposers(found as object, (dispose) =>
+            disposers.push(dispose),
+          );
         }
       }
       const provided: unknown = await (module.apply as (...args: unknown[]) => unknown)(

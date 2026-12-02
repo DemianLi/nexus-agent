@@ -23,6 +23,9 @@ export interface AnyLeafPlugin {
   apply(handles: never, config: never, signal: AbortSignal): void | Promise<void>;
 }
 
+/** 依插件名查出葉子認得的插件；不認得回 `undefined`，載入有問題就拋。 */
+export type LeafPluginLookup = (plugin: string) => AnyLeafPlugin | undefined;
+
 /** 一列的 scope：handle 工廠用它保管登記出去的東西。 */
 export interface RowScope {
   readonly plugin: string;
@@ -45,8 +48,11 @@ export interface LeafReportBody {
 }
 
 export interface KernelLeafOptions {
-  /** 這個葉子認得的插件，鍵是 manifest 的 `name`。內核指名一個這裡沒有的，那一列報 `failed`。 */
-  readonly plugins: Readonly<Record<string, AnyLeafPlugin>>;
+  /**
+   * 這個葉子認得的插件，鍵是 manifest 的 `name`。內核指名一個這裡沒有的，那一列報 `failed`。
+   * 給函式時，每次掛載才查（清單在葉子建好之後才讀）；函式拋或回 `undefined` 也是那一列報 `failed`。
+   */
+  readonly plugins: Readonly<Record<string, AnyLeafPlugin>> | LeafPluginLookup;
   /** 每種 handle 的工廠，鍵是 handle 名（內核依 manifest 的 `inject` 給名字）。 */
   readonly handles: Readonly<Record<string, HandleFactory>>;
   /** 把 `report` 送上橋；回的 promise 在組合行程收下之後完成。 */
@@ -192,10 +198,6 @@ export class KernelLeaf {
   ): Promise<void> {
     if (this.#rows.has(row))
       fail(`第 ${String(row)} 列已經掛著 ${this.#rows.get(row)?.plugin ?? ''}`);
-    const module = Object.hasOwn(this.#options.plugins, plugin)
-      ? (this.#options.plugins[plugin] as LeafPlugin<Record<string, unknown>, unknown> | undefined)
-      : undefined;
-    if (module === undefined) fail(`這個葉子沒有 ${plugin} 這個插件`);
     const scope: Row = {
       plugin,
       controller: new AbortController(),
@@ -205,6 +207,9 @@ export class KernelLeaf {
     };
     this.#rows.set(row, scope);
     try {
+      const module = this.#pluginOf(plugin) as
+        LeafPlugin<Record<string, unknown>, unknown> | undefined;
+      if (module === undefined) fail(`這個葉子沒有 ${plugin} 這個插件`);
       const rowScope: RowScope = {
         plugin,
         row,
@@ -234,12 +239,22 @@ export class KernelLeaf {
     }
   }
 
+  #pluginOf(plugin: string): AnyLeafPlugin | undefined {
+    const { plugins } = this.#options;
+    if (typeof plugins === 'function') return plugins(plugin);
+    return Object.hasOwn(plugins, plugin) ? plugins[plugin] : undefined;
+  }
+
   async #unmount(row: number): Promise<void> {
     const scope = this.#rows.get(row);
     if (scope === undefined) return;
     this.#rows.delete(row);
     if (scope.applied) this.#options.onDisposed?.(scope.plugin, row);
+    const registered = scope.disposers.length;
     const errors = await this.#release(scope);
+    this.#options.log(
+      `[葉子薄層] 收掉 ${scope.plugin}（第 ${String(row)} 列）：signal ${scope.controller.signal.aborted ? '已 abort' : '沒有 abort'}，收回 ${String(registered)} 筆登記`,
+    );
     if (scope.applied) this.#options.onReleased?.(scope.plugin, row);
     if (errors.length > 0) throw new Error(errors.join('；'));
   }
