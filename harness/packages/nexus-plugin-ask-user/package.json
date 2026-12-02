@@ -38,6 +38,7 @@
   },
   "peerDependencies": {
     "@nexus/approval-channel": "workspace:*",
+    "@nexus/cordis": "workspace:*",
     "@nexus/sdk": "workspace:*",
     "@nexus/tool-result": "workspace:*",
     "@nexus/tools": "workspace:*"

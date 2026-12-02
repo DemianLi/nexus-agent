@@ -36,6 +36,7 @@
   },
   "peerDependencies": {
     "@nexus/agent-loop": "workspace:*",
+    "@nexus/cordis": "workspace:*",
     "@nexus/core": "workspace:*",
     "@nexus/fs": "workspace:*",
     "@nexus/sdk": "workspace:*"
