@@ -221,7 +221,7 @@ class ScanGuardTest(unittest.TestCase):
         for guard in plan_ci.HARNESS_SCAN_GUARDS:
             with self.subTest(guard=guard):
                 self.assertTrue((plan_ci.ROOT / actual(guard, lambda p: (plan_ci.ROOT / p).is_file())).is_file())
-        for name in ('session-files-single-owner', 'migrated-plugin-gate'):
+        for name in ('composition-inventory', 'session-files-single-owner', 'migrated-plugin-gate'):
             self.assertIn(f'apps/harness/src/{name}.test.ts', plan_ci.HARNESS_SCAN_GUARDS)
 
     def test_harness_sources_run_every_guard(self) -> None:
@@ -234,6 +234,7 @@ class ScanGuardTest(unittest.TestCase):
             with self.subTest(path=path):
                 found = self.selected([path])
                 self.assertLessEqual(set(plan_ci.HARNESS_SCAN_GUARDS), found)
+                self.assertIn('apps/harness/src/composition-inventory.test.ts', found)
                 self.assertIn('apps/harness/src/migrated-plugin-gate.test.ts', found)
                 self.assertIn('apps/harness/src/session-files-single-owner.test.ts', found)
 
