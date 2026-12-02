@@ -680,10 +680,11 @@ fn a_candidate_the_leaf_refuses_fails_the_message_and_leaves_the_old_row_alone()
 }
 
 #[test]
-fn a_tree_message_that_is_not_just_rows_or_has_a_bad_row_is_refused() {
+fn a_tree_message_with_an_unknown_field_or_a_bad_row_or_host_is_refused() {
     let (_rig, mut leaf) = started_empty("tree-bad");
     for bad in [
-        json!({ "rows": [], "host": [] }),
+        json!({ "rows": [], "extra": [] }),
+        json!({ "rows": [], "host": [{ "name": "nope", "version": "1.0.0" }] }),
         json!({ "rows": [{ "manifest": { "name": "" } }] }),
         json!({ "rows": [{ "manifest": echo_manifest(), "extra": 1 }] }),
         json!({}),

@@ -23,7 +23,7 @@ import {
 
 import type { BindOutcome } from './conversation-control.js';
 import type { KernelLeaf, LeafReportBody } from './kernel-leaf.js';
-import type { KernelRow } from './kernel-tree.js';
+import type { KernelHostService, KernelRow } from './kernel-tree.js';
 
 /** 葉子向組合行程回報指令結果的 method（`host/src/composition/leaf_exec.rs` 的 `METHOD_REPORT`）。 */
 export const REPORT_METHOD = 'report';
@@ -64,7 +64,7 @@ export interface PairLeafOptions {
    */
   readonly kernel?: (
     report: (body: LeafReportBody) => Promise<void>,
-    tree: (rows: readonly KernelRow[]) => Promise<void>,
+    tree: (rows: readonly KernelRow[], host: readonly KernelHostService[]) => Promise<void>,
   ) => KernelLeaf;
   /** 預設 {@link PairClient.connect}；測試換成假的。 */
   readonly connect?: (options: PairConnectOptions) => Promise<PairLeafClient>;
@@ -122,10 +122,13 @@ export async function startPairLeaf(options: PairLeafOptions): Promise<void> {
       if (bridge.call === undefined) throw new Error('這條橋不能回報');
       await bridge.call(REPORT_METHOD, { ...body });
     },
-    async (rows) => {
+    async (rows, host) => {
       const bridge = await connected;
       if (bridge.call === undefined) throw new Error('這條橋不能送 tree');
-      await bridge.call(TREE_METHOD, { rows: rows as unknown as Json });
+      await bridge.call(TREE_METHOD, {
+        rows: rows as unknown as Json,
+        host: host as unknown as Json,
+      });
     },
   );
   try {

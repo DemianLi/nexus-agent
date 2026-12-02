@@ -135,6 +135,12 @@ impl Fiber {
         }
     }
 
+    fn optional(&self, name: &str) -> bool {
+        self.spec
+            .as_ref()
+            .is_some_and(|spec| spec.inject.iter().any(|i| i.optional && i.name == name))
+    }
+
     fn provisions(&self) -> impl Iterator<Item = u64> + '_ {
         self.entries.iter().filter_map(|e| match e {
             Entry::Provision(uid) => Some(*uid),
@@ -209,6 +215,7 @@ impl Kernel {
                 missing: f
                     .inject
                     .iter()
+                    .filter(|(name, _)| !f.optional(name))
                     .filter(|decl| !matches!(self.resolve(id, decl), Resolve::Found(_)))
                     .map(|(name, _)| name.clone())
                     .collect(),
@@ -323,7 +330,7 @@ impl Kernel {
             if f.state != State::Pending || !f.alive || f.error.is_some() || f.disabled.is_some() {
                 continue;
             }
-            for decl in &f.inject {
+            for decl in f.inject.iter().filter(|(name, _)| !f.optional(name)) {
                 let reason = match self.resolve(id, decl) {
                     Resolve::Found(_) => continue,
                     Resolve::Missing => StuckReason::NoProvider,
@@ -362,6 +369,7 @@ impl Kernel {
         let decls = f.inject.clone();
         let mut missing = false;
         for decl in &decls {
+            let required = !self.fiber(id)?.optional(&decl.0);
             match self.resolve(id, decl) {
                 Resolve::Found(uid) => {
                     epoch.push(uid);
@@ -369,17 +377,17 @@ impl Kernel {
                         f.ambiguous_seen.retain(|s| *s != decl.0);
                     }
                 }
-                Resolve::Missing => missing = true,
+                Resolve::Missing => missing |= required,
                 Resolve::Mismatch(uid) => {
-                    missing = true;
+                    missing |= required;
                     self.report_mismatch(id, decl, uid);
                 }
                 Resolve::Denied(uid) => {
-                    missing = true;
+                    missing |= required;
                     self.report_denied(id, decl, uid);
                 }
                 Resolve::Ambiguous(uids) => {
-                    missing = true;
+                    missing |= required;
                     self.report_ambiguous(id, decl, &uids);
                 }
             }
@@ -507,13 +515,13 @@ impl Kernel {
         let Some(f) = self.fiber_mut(id) else { return };
         f.loaded = f.target.clone();
         let uids: Vec<u64> = f.loaded.clone().unwrap_or_default();
-        f.committed = f
-            .inject
+        // 缺著的選配依賴不佔 epoch 的位置，所以名字照實體自己的取，不照 `inject` 的順位配。
+        let bound: Vec<(String, u64)> = uids
             .iter()
-            .map(|(name, _)| name.clone())
-            .zip(uids.iter().copied())
+            .filter_map(|uid| Some((self.store.get(*uid)?.name.to_string(), *uid)))
             .collect();
-        let bound: Vec<(String, u64)> = f.committed.clone();
+        let Some(f) = self.fiber_mut(id) else { return };
+        f.committed = bound.clone();
         for (service, uid) in bound {
             if let Some(imp) = self.store.get_mut(uid) {
                 imp.dependents.push(id);

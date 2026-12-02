@@ -23,6 +23,13 @@ import type { CordisRoot } from './cordis-root.js';
 import { foldTurn } from './fixtures.js';
 import { BIN, Composition, until } from './kernel-composition-testkit.js';
 import { createKernelLeaf } from './kernel-leaf-host.js';
+import {
+  HOST_USES_COMMAND,
+  HOST_USES_ID,
+  HOST_USES_PROJECTION,
+  HOST_USES_SKILL_SOURCE,
+} from './kernel-host-uses.fixture.js';
+import { OPTIONAL_DURABILITY_ID } from './kernel-optional-durability.fixture.js';
 import { startPaired } from './kernel-paired.testkit.js';
 import type { Paired } from './kernel-paired.testkit.js';
 import { kernelTreeDocument } from './kernel-tree.js';
@@ -349,6 +356,13 @@ interface Booted {
   list(ids: readonly string[]): ReturnType<typeof loadPluginConfig>;
 }
 
+/** 清單列 id 到模組；不在這裡的是出貨的 `@nexus/plugin-<id>`。 */
+const LISTED_MODULES: Readonly<Record<string, string>> = {
+  [HOST_USES_ID]: import.meta.resolve('./kernel-host-uses.fixture.ts'),
+  [OPTIONAL_DURABILITY_ID]: import.meta.resolve('./kernel-optional-durability.fixture.ts'),
+  'session-persistence': '@nexus/core/session-persistence',
+};
+
 const dirs: string[] = [];
 const booted: Booted[] = [];
 
@@ -361,64 +375,63 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
+async function boot(): Promise<Booted> {
+  const composition = await Composition.start(kernelTreeDocument());
+  const root = createCordisRoot();
+  root.tree.hostKernel();
+  const logs: string[] = [];
+  const holder: { client?: PairClient } = {};
+  const kernel = createKernelLeaf(
+    root.tree,
+    async (body) => {
+      await holder.client?.call('report', { ...body });
+    },
+    async (rows, host) => {
+      await holder.client?.call('tree', { rows: rows as never, host: host as never });
+    },
+    (line) => logs.push(line),
+  );
+  const client = await PairClient.connect({
+    socketPath: composition.pairSocket,
+    startupDeadlineMs: 20_000,
+    register: { tools: [], hooks: [] },
+    methods: kernel.methods(),
+  });
+  holder.client = client;
+  const dir = mkdtempSync(join(tmpdir(), 'nexus-kernel-roster-'));
+  dirs.push(dir);
+  chmodSync(dir, 0o700);
+  mkdirSync(dir, { recursive: true });
+  const shipped = join(dir, 'cordis.yml');
+  const one: Booted = {
+    composition,
+    root,
+    client,
+    logs,
+    list: (ids) => {
+      const rows = ids
+        .map((id) => {
+          const config = ROSTER.find((entry) => entry.id === id)?.config;
+          const configText = config === undefined ? '' : `  config: ${JSON.stringify(config)}\n`;
+          return `- id: ${id}\n  name: '${LISTED_MODULES[id] ?? `@nexus/plugin-${id}`}'\n${configText}`;
+        })
+        .join('');
+      writeFileSync(shipped, rows === '' ? '[]\n' : rows, { mode: 0o600 });
+      chmodSync(shipped, 0o600);
+      return loadPluginConfig(
+        { shipped, overlays: [], warn: () => undefined },
+        { tree: root.tree },
+      );
+    },
+  };
+  booted.push(one);
+  return one;
+}
+
 describe.skipIf(BIN === undefined)(
   '各批共用：卸載（真的樹、真的葉子薄層、真的內核，#3459）',
   { timeout: 60_000 },
   () => {
-    async function boot(): Promise<Booted> {
-      const composition = await Composition.start(kernelTreeDocument());
-      const root = createCordisRoot();
-      root.tree.hostKernel();
-      const logs: string[] = [];
-      const holder: { client?: PairClient } = {};
-      const kernel = createKernelLeaf(
-        root.tree,
-        async (body) => {
-          await holder.client?.call('report', { ...body });
-        },
-        async (rows) => {
-          await holder.client?.call('tree', { rows: rows as never });
-        },
-        (line) => logs.push(line),
-      );
-      const client = await PairClient.connect({
-        socketPath: composition.pairSocket,
-        startupDeadlineMs: 20_000,
-        register: { tools: [], hooks: [] },
-        methods: kernel.methods(),
-      });
-      holder.client = client;
-      const dir = mkdtempSync(join(tmpdir(), 'nexus-kernel-roster-'));
-      dirs.push(dir);
-      chmodSync(dir, 0o700);
-      mkdirSync(dir, { recursive: true });
-      const shipped = join(dir, 'cordis.yml');
-      const one: Booted = {
-        composition,
-        root,
-        client,
-        logs,
-        list: (ids) => {
-          const rows = ids
-            .map((id) => {
-              const config = ROSTER.find((entry) => entry.id === id)?.config;
-              const configText =
-                config === undefined ? '' : `  config: ${JSON.stringify(config)}\n`;
-              return `- id: ${id}\n  name: '@nexus/plugin-${id}'\n${configText}`;
-            })
-            .join('');
-          writeFileSync(shipped, rows === '' ? '[]\n' : rows, { mode: 0o600 });
-          chmodSync(shipped, 0o600);
-          return loadPluginConfig(
-            { shipped, overlays: [], warn: () => undefined },
-            { tree: root.tree },
-          );
-        },
-      };
-      booted.push(one);
-      return one;
-    }
-
     it.each(ROSTER.map((entry) => [entry.id, entry] as const))(
       '%s：從清單拿掉之後，signal 已 abort、它登記的東西收回、工具消失',
       async (_id, entry) => {
@@ -452,5 +465,72 @@ describe.skipIf(BIN === undefined)(
         expect(one.root.tree.kernelResultListeners(entry.id)).toBe(0);
       },
     );
+  },
+);
+
+describe.skipIf(BIN === undefined)(
+  '宿主服務與選配依賴（真的樹、真的葉子薄層、真的內核，#3462）',
+  { timeout: 60_000 },
+  () => {
+    const dump = (one: Booted) => () => `${one.composition.log()}\n${one.logs.join('\n')}`;
+    const NOTHING = { projections: [], skillSources: [], commands: [] };
+
+    it('四個服務各用一次；從清單拿掉之後三個登記處的登記都撤掉', async () => {
+      const one = await boot();
+      const mounted = await one.list(['session-persistence', HOST_USES_ID]);
+      expect(mounted.dropped).toEqual([]);
+      await until(
+        '在內核判 Active',
+        () => new RegExp(`${HOST_USES_ID} Loading → Active`).test(one.composition.log()),
+        dump(one),
+      );
+      expect(one.root.tree.kernelRegistrations(HOST_USES_ID)).toEqual({
+        projections: [HOST_USES_PROJECTION],
+        skillSources: [HOST_USES_SKILL_SOURCE],
+        commands: [HOST_USES_COMMAND],
+      });
+      expect(one.logs.join('\n')).toContain(
+        `[${HOST_USES_ID}] checkpoint：會話 "host-uses-session" 不是這個行程裡一條活著的 thread 的 root`,
+      );
+      await one.list(['session-persistence']);
+      await until(
+        '收掉',
+        () => one.logs.some((line) => line.includes(`收掉 ${HOST_USES_ID}`)),
+        dump(one),
+      );
+      expect(one.logs.find((line) => line.includes(`收掉 ${HOST_USES_ID}`))).toContain(
+        '收回 3 筆登記',
+      );
+      expect(one.root.tree.kernelRegistrations(HOST_USES_ID)).toEqual(NOTHING);
+    });
+
+    it('清單沒掛落盤：選配的列照常起來、拿不到；掛上就接上，拿掉又放開', async () => {
+      const one = await boot();
+      const got = () => one.logs.filter((line) => line.startsWith(`[${OPTIONAL_DURABILITY_ID}] `));
+      const line = (what: string) => `[${OPTIONAL_DURABILITY_ID}] sessionDurability：${what}`;
+      const mounted = await one.list([OPTIONAL_DURABILITY_ID]);
+      expect(mounted.dropped).toEqual([]);
+      await until('第一次掛上', () => got().length === 1, dump(one));
+      await one.list(['session-persistence', OPTIONAL_DURABILITY_ID]);
+      await until('接上', () => got().length === 2, dump(one));
+      await one.list([OPTIONAL_DURABILITY_ID]);
+      await until('放開', () => got().length === 3, dump(one));
+      expect(got()).toEqual([line('沒有'), line('有'), line('沒有')]);
+      expect(one.composition.log()).not.toMatch(
+        new RegExp(`${OPTIONAL_DURABILITY_ID}.*(Failed|ApplyFailed)`),
+      );
+    });
+
+    it('清單沒掛落盤：必填的列起不來，葉子收不到它，什麼都沒登記', async () => {
+      const one = await boot();
+      const mounted = await one.list([HOST_USES_ID]);
+      // 清單走 `commit`：依賴不在的新列穩定不成 ACTIVE，整次提交退回（`kernel_host.rs` 檔頭）。
+      expect(mounted.dropped.map((row) => [row.id, row.message])).toEqual([
+        [HOST_USES_ID, expect.stringContaining(`沒有穩定成 ACTIVE：${HOST_USES_ID}`)],
+      ]);
+      expect(one.composition.log()).not.toMatch(new RegExp(`${HOST_USES_ID} Loading → Active`));
+      expect(one.logs.filter((line) => line.startsWith(`[${HOST_USES_ID}]`))).toEqual([]);
+      expect(one.root.tree.kernelRegistrations(HOST_USES_ID)).toEqual(NOTHING);
+    });
   },
 );
