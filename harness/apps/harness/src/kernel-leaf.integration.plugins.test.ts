@@ -356,7 +356,6 @@ interface Booted {
   list(ids: readonly string[]): ReturnType<typeof loadPluginConfig>;
 }
 
-/** 清單列 id 到模組；不在這裡的是出貨的 `@nexus/plugin-<id>`。 */
 const LISTED_MODULES: Readonly<Record<string, string>> = {
   [HOST_USES_ID]: import.meta.resolve('./kernel-host-uses.fixture.ts'),
   [OPTIONAL_DURABILITY_ID]: import.meta.resolve('./kernel-optional-durability.fixture.ts'),
@@ -524,7 +523,6 @@ describe.skipIf(BIN === undefined)(
     it('清單沒掛落盤：必填的列起不來，葉子收不到它，什麼都沒登記', async () => {
       const one = await boot();
       const mounted = await one.list([HOST_USES_ID]);
-      // 清單走 `commit`：依賴不在的新列穩定不成 ACTIVE，整次提交退回（`kernel_host.rs` 檔頭）。
       expect(mounted.dropped.map((row) => [row.id, row.message])).toEqual([
         [HOST_USES_ID, expect.stringContaining(`沒有穩定成 ACTIVE：${HOST_USES_ID}`)],
       ]);

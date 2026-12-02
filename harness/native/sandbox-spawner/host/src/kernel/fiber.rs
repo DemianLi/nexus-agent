@@ -515,7 +515,6 @@ impl Kernel {
         let Some(f) = self.fiber_mut(id) else { return };
         f.loaded = f.target.clone();
         let uids: Vec<u64> = f.loaded.clone().unwrap_or_default();
-        // 缺著的選配依賴不佔 epoch 的位置，所以名字照實體自己的取，不照 `inject` 的順位配。
         let bound: Vec<(String, u64)> = uids
             .iter()
             .filter_map(|uid| Some((self.store.get(*uid)?.name.to_string(), *uid)))

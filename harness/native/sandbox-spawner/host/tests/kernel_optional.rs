@@ -1,4 +1,4 @@
-//! 選配依賴（#3462）：缺了照常起、後來出現才接上、必填的缺了照舊等待。
+//! 選配依賴（#3462）：缺了照常起、後來出現才接上、必填的缺了就等待。
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -28,7 +28,6 @@ impl Plugin for Provides {
     }
 }
 
-/// 每次 apply 記下 (讀到的 counter, 沒綁到的名字)。
 type Seen = Rc<RefCell<Vec<(Option<i64>, Vec<String>)>>>;
 
 struct Consumes(Seen);

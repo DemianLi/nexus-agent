@@ -76,7 +76,6 @@ impl Inject {
         }
     }
 
-    /// 換成選配依賴。
     pub const fn optional(mut self) -> Inject {
         self.optional = true;
         self

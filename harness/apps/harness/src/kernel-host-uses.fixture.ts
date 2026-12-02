@@ -56,7 +56,6 @@ export async function apply(handles: {
     description: '測試用。',
     handler: () => ({ kind: 'success' }) as never,
   });
-  // 沒有活著的 thread，宿主的做法會拒；拒的訊息證明叫到的是它。
   const outcome = await handles.sessionDurability
     .checkpoint({ sessionId: 'host-uses-session' } as SessionLog)
     .then(
