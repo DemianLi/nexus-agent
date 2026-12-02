@@ -587,12 +587,6 @@ importers:
       '@nexus/agent-loop':
         specifier: workspace:*
         version: link:../nexus-agent-loop
-      '@nexus/cordis':
-        specifier: workspace:*
-        version: link:../../vendor/cordis
-      '@nexus/cordis-plugin-loader':
-        specifier: workspace:*
-        version: link:../../vendor/loader
       '@nexus/core':
         specifier: workspace:*
         version: link:../nexus-core
@@ -1324,12 +1318,6 @@ importers:
       '@nexus/agent-loop':
         specifier: workspace:*
         version: link:../nexus-agent-loop
-      '@nexus/cordis':
-        specifier: workspace:*
-        version: link:../../vendor/cordis
-      '@nexus/cordis-plugin-loader':
-        specifier: workspace:*
-        version: link:../../vendor/loader
       '@nexus/core':
         specifier: workspace:*
         version: link:../nexus-core
