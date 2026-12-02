@@ -563,6 +563,12 @@ export class PluginTree {
       .map((entry) => entry.name);
   }
 
+  /** 核心掛上的那一列現在登記著的 `tools/result` 觀察者數（診斷與測試用）。 */
+  kernelResultListeners(rowId: string): number {
+    return this.#provider.resultListeners().filter((entry) => entry.source === treeId(rowId))
+      .length;
+  }
+
   /** 核心掛上的那一列現在登記著的工具名（診斷與測試用）。 */
   kernelTools(rowId: string): readonly string[] {
     return this.#provider

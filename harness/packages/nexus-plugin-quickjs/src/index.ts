@@ -32,8 +32,7 @@
  *
  * ## 形狀
  *
- * 新契約（`@nexus/sdk/v2`，#2353、#3410）：具名匯出 `manifest`（`contract: 'v2'`）、`Config`、`apply(handles, config, signal)` 與 `plugin`，**沒有 default**；
- * `src` 不 import `@nexus/core` 與 LangChain。工具是 `NexusTool`（`@nexus/tools` 契約 `^2.0.0`），參數用 zod 寫、交出去的是
+ * 工具是 `NexusTool`（`@nexus/tools` 契約 `^2.0.0`），參數用 zod 寫、交出去的是
  * `z.toJSONSchema()` 以 input 模式編出來的 JSON Schema。不在出廠清單上，部署方用 patch `insert` 一列
  * `@nexus/plugin-quickjs` 才會掛。舊的 `NexusPlugin` 外殼住在 `harness/apps/harness` 的 `quickjs.fixture.ts`，給不經樹的測試用。
  */
@@ -192,12 +191,10 @@ function failed(error: CodeRunFailedError): NexusToolResult {
   };
 }
 
-/** 插件在樹上的列用的名字（`ctx.fiber.runtime.name`，錯誤訊息與 log 用）。 */
 export type QuickJsToolsHandle = Pick<ToolRegistry, 'register'>;
 
 const tools = defineHandle<QuickJsToolsHandle>()('tools', '^2.0.0');
 
-/** 設定的 schema，與 {@link manifest}.config 是同一個物件。 */
 export const Config = quickJsConfigSchema;
 
 /** 插件的宣告：只消費 `tools` `^2.0.0`，不提供服務；設定與 {@link Config} 是同一個物件。 */

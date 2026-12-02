@@ -52,6 +52,7 @@ interface RosterEntry {
   readonly listRow?: string;
   readonly config?: Readonly<Record<string, unknown>>;
   readonly tool?: string;
+  readonly resultListeners?: number;
   readonly preStep?: string;
   readonly turns: readonly ScriptedTurn[];
   readonly workspace?: Readonly<Record<string, string>>;
@@ -169,6 +170,7 @@ const ROSTER: readonly RosterEntry[] = [
   {
     id: 'present',
     tool: PRESENT_TOOL_NAME,
+    resultListeners: 1,
     turns: [
       {
         content: '先寫檔',
@@ -398,6 +400,7 @@ describe.skipIf(BIN === undefined)(
         if (entry.preStep !== undefined) {
           expect(one.root.tree.kernelPreSteps(entry.id)).toEqual([entry.preStep]);
         }
+        expect(one.root.tree.kernelResultListeners(entry.id)).toBe(entry.resultListeners ?? 0);
         const removed = await one.list([]);
         expect(removed.dropped).toEqual([]);
         await until(
@@ -410,6 +413,7 @@ describe.skipIf(BIN === undefined)(
         expect(line).toMatch(/收回 [1-9]\d* 筆登記/);
         expect(one.root.tree.kernelTools(entry.id)).toEqual([]);
         expect(one.root.tree.kernelPreSteps(entry.id)).toEqual([]);
+        expect(one.root.tree.kernelResultListeners(entry.id)).toBe(0);
       },
     );
   },

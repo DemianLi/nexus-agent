@@ -61,8 +61,7 @@
  *
  * ## 遷上樹（[#1463](https://github.com/DemianLi/nexus-agent/issues/1463)，Part of #1385）
  *
- * 新契約（`@nexus/sdk/v2`）：具名匯出 `manifest`（`contract: 'v2'`）、`Config`、`apply(handles, config, signal)` 與 `plugin`，**沒有 default**；
- * `src/index.ts` 不 import `@nexus/core`（套 #1420 的 lint 設定）。要的兩個 handle 由宿主給：
+ * 要的兩個 handle 由宿主給：
  *
  * - `tools`（`@nexus/tools`，契約 `^2.0.0`）：登記 `todo_write`，不帶選項（**刻意不是 `rootOnly`**，見上）。
  * - `sessionLookup`（`@nexus/session`，契約 `^1.0.0`）：「這次呼叫該寫進哪一份日誌」。**在 `apply` 當下抓進閉包**，呼叫當下才
@@ -324,8 +323,6 @@ export const manifest = defineManifestV2({
 
 /**
  * 掛上：把 `todo_write` 登記進行程級的工具登記處。
- *
- * **會話查找在這裡抓進閉包**，**呼叫當下才 `forCall`**：行程裡活著哪幾條 thread 是呼叫當下的事實，不是掛載當下的。
  */
 export const plugin = definePluginV2({
   manifest,

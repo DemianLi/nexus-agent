@@ -22,9 +22,6 @@
  * 同步 `append` 不會撞 `SessionLog` 的重入防護，不需要排 microtask。（#1286 之前是訂閱自己那份日誌、等 `tool/result`
  * 發佈後排一個 microtask 才寫，所以落在它**之後**；舊日誌仍是那個次序，讀它的人與日誌不變式兩種都收。）
  *
- * **#1469 起掛在樹上**：監聽者經 `tools` 服務 `1.3.0` 的 `onResult` 登記，宿主（橋接列）把它折進**每條 thread 自己的**
- * `registry.events.on('tools/result', l)`，所以派發的時機與次序一個字都沒變。
- *
  * **表的鍵是最近似的，不是 dsh 的鍵。** dsh 的 `pending` 是 `WeakMap<ToolExecution, …>`，以那一次執行物件為鍵；
  * 我們的圍堵沒有 `ToolExecution` 物件，只有 `PipelineExecution` 的視圖，每次派發都是新造的，認不出同一次執行，
  * 所以退到「呼叫者位址＋`callId`」。這是 #1286 登記的鍵偏離。
@@ -37,19 +34,14 @@
  * ## 交付表的壽命（#1469 Q3 (a)）：行程級，跟著閉包活，不在列卸載時清
  *
  * 上樹後 `apply` 在一個行程裡只跑一次，表是行程級的一張。**以前**組裝收掉時整張清空（`registry.lifecycle.onDispose`），**現在拿掉那一行，
- * 也不改成列卸載（`ctx.effect`）時清**：開著的 thread 手上握著快照的工具與 listener，兩者共用這個閉包；列被停用或重載時清表的話，
+ * 也不改成列卸載時清**：開著的 thread 手上握著快照的工具與 listener，兩者共用這個閉包；列被停用或重載時清表的話，
  * 懸著的那一次交付會寫不進日誌。表跟著閉包活，最後一條握著它的 thread 不用了才回收。
- *
- * **已知缺口（登記，不修）**：被中斷又沒有 resume 的那一筆留在表裡，條目握著那條 thread 的 `SessionLog`，thread 收掉之後整份日誌仍被引用。
- * 產品上跟以前一樣（serve 只在關機時收 thread，CLI 一個行程一條 thread，以前清表的時刻就是行程結束），等「閒置 thread 回收」那張卡
- * （#1464 的量測列為優化線索）一起處理。dsh 沒有這個問題：它的 exec 物件在工具本體與 `tools/result` 之間是同一個，可以當 `WeakMap` 的鍵；
- * 我們的 exec 每次重建，鍵的偏離已登記（#1286）。
  *
  * **這算不算「有狀態的插件」（Q3-1）：不算。** 這張表是**單次呼叫內的過渡狀態**（本體記、`tools/result` 取走刪掉），不是要跨呼叫、
  * 跨 thread 保留的東西；工具與 listener 一起被快照進同一條 thread，列卸載後仍然成對可用。
  *
  * **前提：宿主端要把 `events` 交給 `foldRegistry`**（產品路徑只有 `agent-factory.ts`，它交 `registry.dispatch`）。
- * 沒交的組裝不派發 `tools/result`，這顆工具就靜靜不交付。**提供者沒有 `onResult`（`tools` 契約低於 `1.3.0`）時 `apply` 直接拒絕起來**，
+ * 沒交的組裝不派發 `tools/result`，這顆工具就靜靜不交付。**提供者沒有 `onResult` 時 `apply` 直接拒絕起來**，
  * 不讓它靜靜不交付。
  *
  * ## 寫進哪一份：呼叫者自己那一份
@@ -325,8 +317,6 @@ const presentToolSchema = z.object({
 /**
  * 造 `present` 的工具與它的 `tools/result` 觀察者。**兩者共用同一張等結果的表**（閉包裡，每次呼叫一張，不在模組層級）。
  *
- * 樹上的 `apply` 與相容層的舊外殼（`harness/apps/harness/src/present.fixture.ts`，給還沒上樹的測試用）都走這裡，所以行為只有一個出處。
- *
  * @param maxFiles - 一次最多幾個檔。
  * @param lookups - 會話與 fs 的查找（呼叫當下才問）。
  */
@@ -420,10 +410,6 @@ const fs = defineHandle<PresentFsHandle>()('fs', '^2.0.0');
 /** 這個插件的設定（manifest 的 `config`）：見 {@link presentConfigSchema}。`strictObject`：未知欄位讓載入失敗。 */
 export const Config = presentConfigSchema;
 
-/**
- * 要的 handle：`tools`（`^2.0.0`，要 `onResult`）、`sessionLookup`（`^1.0.0`）與 `fs`（`^2.0.0`，要 `hasWorkspace()` 與併了 mounts 的
- * `offWorkspacePrefixes()`）。
- */
 export const manifest = defineManifestV2({
   id: 'present',
   version: '0.1.0',
@@ -440,8 +426,7 @@ export const manifest = defineManifestV2({
 /**
  * 掛上：把 `present` 登記進行程級的工具登記處，並登記等 `tools/result` 的觀察者。
  *
- * **會話查找與檔案系統查找在這裡抓進閉包**，**呼叫當下才 `forCall`**。
- * 提供者沒有 `onResult`（契約低於 `1.3.0`）就拒絕起來：不讓它靜靜不交付。
+ * 提供者沒有 `onResult` 就拒絕起來：不讓它靜靜不交付。
  *
  * @throws 工具登記處沒有 `onResult`。
  */

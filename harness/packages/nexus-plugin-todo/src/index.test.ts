@@ -1,8 +1,7 @@
 /**
- * `todo_write` 這顆工具：**驗證、描述，與它寫進哪一份日誌**（[#1463](https://github.com/DemianLi/nexus-agent/issues/1463) 起掛在
- * 樹上，#3410 起走新契約）。
+ * `todo_write` 這顆工具：**驗證、描述，與它寫進哪一份日誌**。
  *
- * 這一檔只走樹的這一層——真的跑一次 agent、真的委派給 subagent 的那一半在 `harness/apps/harness/src/todo-tool.test.ts`，因為那需要
+ * 這一檔只叫插件的 `apply`——真的跑一次 agent、真的委派給 subagent 的那一半在 `harness/apps/harness/src/todo-tool.test.ts`，因為那需要
  * 基座；樹上兩條 thread 同時活著的每一種呼叫形狀在 `harness/apps/harness/src/todo-on-tree.test.ts`。兩邊不重複：這裡問的是「這顆工具
  * 自己說了什麼」，那邊問的是「LangGraph 真的把身分帶到它面前了嗎」。
  *
@@ -42,7 +41,6 @@ interface Entry {
   readonly options: ToolRegisterOptions | undefined;
 }
 
-/** 掛一次：登記處是這裡的替身（只記登記進來的工具），會話查找是宿主的挑法；回註冊出來的工具。 */
 function mount(
   allowParallelInProgress: boolean,
   lookup: (config: unknown) => SessionLookup,
@@ -388,7 +386,7 @@ describe('樹上這一列（#1463、#3410）', () => {
     expect(items).toEqual([]);
   });
 
-  it('查找在 apply 當下抓進閉包、呼叫當下才問：已登記的工具照樣寫得進日誌（驗收 D 的單元面）', async () => {
+  it('呼叫當下才問查找：寫進這一次呼叫指到的那一份日誌', async () => {
     const sessions = new SessionRegistry('unit');
     const { tool } = mount(true, pickOver(sessions));
     const answer = await call(tool, [{ content: '還寫得進去', status: 'pending' }], ROOT_CONFIG);

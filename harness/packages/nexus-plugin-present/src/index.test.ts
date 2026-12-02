@@ -1,8 +1,7 @@
 /**
  * `present` 這顆工具：**它檢查什麼、回什麼，以及什麼時候寫交付**。
  *
- * 這一檔走樹的這一層（[#1469](https://github.com/DemianLi/nexus-agent/issues/1469) 起 present 掛在 Cordis 樹上）：tools 提供者、
- * 會話查找與 fs 查找三位提供者加 `present` 那一列，backend 是真的磁碟（基座的 `FilesystemBackend`，虛擬路徑模式，同
+ * backend 是真的磁碟（基座的 `FilesystemBackend`，虛擬路徑模式，同
  * `harness/apps/harness` 的圍堵 backend）。`tool/call`、`tools/result` 的派發與 `tool/result` 由測試自己照圍堵的順序做
  * （`tool/call` → 本體 → 派發 `tools/result` → 同步記 `tool/result`，見 {@link settle}）；派發給的是提供者登記簿裡**每一位**
  * `tools/result` 觀察者，就是宿主折進 thread 的那一批。圍堵、真的圖與 pump 那一半在 `harness/apps/harness/src/present-tool.test.ts`。
@@ -48,7 +47,6 @@ import {
 } from './index.js';
 
 const roots: string[] = [];
-/** 每個案例掛的那一列的卸載：abort signal，再把它登記的東西全收回（`afterEach` 收尾）。 */
 const unloads: (() => void)[] = [];
 /** `tools/result` 的監聽者失敗（派發面把它們吞掉回報）：每個案例結束時必須是空的。 */
 const observerFailures: unknown[] = [];
@@ -69,7 +67,6 @@ async function workspace(): Promise<string> {
 interface Mounted {
   readonly tool: StructuredToolInterface;
   readonly sessions: SessionRegistry;
-  /** 把這一列卸載：signal abort，登記的工具與觀察者收回。 */
   readonly unload: () => void;
   readonly tools: ReturnType<typeof createToolsProvider>;
   readonly backend: FilesystemBackend | undefined;
@@ -409,9 +406,9 @@ describe('成功的那一次', () => {
     expect(deliveries(log).map((event) => event.data.callId)).toEqual(['retry']);
   });
 
-  it('只有一位 tools/result 監聽者，登記者就是 present 那一列', async () => {
+  it('只登記一位 tools/result 監聽者', async () => {
     const mounted = await mount();
-    expect(mounted.tools.resultListeners().map((entry) => entry.source)).toEqual(['present']);
+    expect(mounted.tools.resultListeners()).toHaveLength(1);
   });
 });
 
@@ -605,7 +602,6 @@ describe('已知的偏離', () => {
 });
 
 describe('設定（#453）', () => {
-  // **翻面過的絆索**：原本是工廠當場拋，現在驗在載入的時候（Loader 用 manifest 的 `config` 驗），訊息因此指得出條目。
   it('maxFiles 不是正的安全整數就讓載入失敗', () => {
     for (const maxFiles of [0, 1.5, Number.POSITIVE_INFINITY, -1]) {
       const result = Config.safeParse({ maxFiles });
@@ -656,7 +652,7 @@ describe('樹上這一列（#1469、#3410）', () => {
     expect(tools.resultListeners()).toEqual([]);
   });
 
-  it('提供者沒有 onResult（tools 契約低於 1.3.0 的形狀）就拒絕掛載：工具沒登記，不讓它靜靜不交付', () => {
+  it('handle 沒有 onResult就拒絕掛載：工具沒登記，不讓它靜靜不交付', () => {
     const tools = createToolsProvider();
     expect(() =>
       present.apply(
