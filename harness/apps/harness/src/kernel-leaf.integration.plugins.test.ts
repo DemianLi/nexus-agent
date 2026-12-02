@@ -4,8 +4,11 @@ import { join } from 'node:path';
 
 import { PairClient } from '@nexus/host-bridge';
 import { AGENT_INSTRUCTIONS_MIDDLEWARE_NAME } from '@nexus/plugin-agent-instructions';
-import { ASK_USER_QUESTION_TOOL_NAME } from '@nexus/plugin-ask-user';
+import { ASK_USER_QUESTION_TOOL_NAME, DELEGATED_CALLER_MESSAGE } from '@nexus/plugin-ask-user';
+import { PRESENT_TOOL_NAME } from '@nexus/plugin-present';
+import { RUN_JAVASCRIPT_TOOL_NAME } from '@nexus/plugin-quickjs';
 import { TIME_CONTEXT_MARKER, TIME_CONTEXT_MIDDLEWARE_NAME } from '@nexus/plugin-time-context';
+import { TODO_TOOL_NAME } from '@nexus/plugin-todo';
 import {
   answerResponse,
   emptyConversation,
@@ -31,6 +34,7 @@ const QUESTIONS = [
   { id: 'name', question: '訪客姓名？', header: '姓名' },
   { id: 'day', question: '哪一天？', options: [{ label: '週一' }, { label: '週二' }] },
 ];
+const WORKSPACE_FILE = 'report.md';
 const AGENTS_TEXT = '內核整合測試的工作區規矩。';
 
 interface Turn {
@@ -46,7 +50,9 @@ interface CallContext {
 interface RosterEntry {
   readonly id: string;
   readonly listRow?: string;
+  readonly config?: Readonly<Record<string, unknown>>;
   readonly tool?: string;
+  readonly resultListeners?: number;
   readonly preStep?: string;
   readonly turns: readonly ScriptedTurn[];
   readonly workspace?: Readonly<Record<string, string>>;
@@ -138,15 +144,101 @@ const ROSTER: readonly RosterEntry[] = [
       expect(await logText()).toContain(TIME_CONTEXT_MARKER);
     },
   },
+  {
+    id: 'todo',
+    tool: TODO_TOOL_NAME,
+    config: { allowParallelInProgress: true },
+    turns: [
+      {
+        content: '先記清單',
+        toolCalls: [
+          { name: TODO_TOOL_NAME, args: { todos: [{ content: '寫報告', status: 'pending' }] } },
+        ],
+      },
+      { content: '完成' },
+    ],
+    async call({ say, logText }) {
+      const { state } = await say('排一下工作');
+      const card = state.entries.find(
+        (entry): entry is ToolEntry => entry.kind === 'tool' && entry.name === TODO_TOOL_NAME,
+      );
+      expect(card?.status).toBe('done');
+      expect(card?.text).toBe('Updated todo list: 1 pending, 0 in progress, 0 completed.');
+      expect(await logText()).toContain('寫報告');
+    },
+  },
+  {
+    id: 'present',
+    tool: PRESENT_TOOL_NAME,
+    resultListeners: 1,
+    turns: [
+      {
+        content: '先寫檔',
+        toolCalls: [
+          { name: 'write_file', args: { file_path: `/${WORKSPACE_FILE}`, content: '# 報告' } },
+        ],
+      },
+      {
+        content: '交付檔案',
+        toolCalls: [{ name: PRESENT_TOOL_NAME, args: { files: [{ path: WORKSPACE_FILE }] } }],
+      },
+      { content: '完成' },
+    ],
+    workspace: {},
+    async call({ say, logText }) {
+      const { state } = await say('把報告交給我');
+      const card = state.entries.find(
+        (entry): entry is ToolEntry => entry.kind === 'tool' && entry.name === PRESENT_TOOL_NAME,
+      );
+      expect(card?.text, 'present 的結果').toBe(`Presented ${WORKSPACE_FILE}`);
+      expect(await logText()).toContain(`"files":[{"path":"${WORKSPACE_FILE}"}]`);
+    },
+  },
+  {
+    id: 'quickjs',
+    tool: RUN_JAVASCRIPT_TOOL_NAME,
+    listRow: "- insert:\n    - id: quickjs\n      name: '@nexus/plugin-quickjs'\n",
+    turns: [
+      {
+        content: '算一下',
+        toolCalls: [{ name: RUN_JAVASCRIPT_TOOL_NAME, args: { code: '6 * 7' } }],
+      },
+      { content: '完成' },
+    ],
+    async call({ say }) {
+      const { state } = await say('六乘七');
+      const card = state.entries.find(
+        (entry): entry is ToolEntry =>
+          entry.kind === 'tool' && entry.name === RUN_JAVASCRIPT_TOOL_NAME,
+      );
+      expect(card?.status).toBe('done');
+      expect(card?.text).toContain('42');
+    },
+  },
 ];
+
+async function logTextOf(paired: Paired): Promise<string> {
+  const sessions = join(paired.home, 'sessions');
+  if (!existsSync(sessions)) return '';
+  const parts: string[] = [];
+  for (const session of await sessionsUnder(sessions)) {
+    for (const event of await closedSessionEvents(session)) {
+      parts.push(JSON.stringify(event.data));
+    }
+  }
+  return parts.join('\n');
+}
 
 const opened: Paired[] = [];
 afterEach(async () => {
   for (const one of opened.splice(0)) await one.close();
 });
 
+const shippedRows = ROSTER.filter((entry) => entry.listRow === undefined);
+
 const disabledExcept = (id: string): string =>
-  ROSTER.filter((entry) => entry.id !== id)
+  shippedRows
+    .filter((entry) => entry.id !== id)
     .map((entry) => `- id: ${entry.id}\n  disabled: true\n`)
     .join('');
 
@@ -181,17 +273,7 @@ describe.skipIf(BIN === undefined)(
               await events.return?.(undefined);
               return { state };
             },
-            logText: async () => {
-              const sessions = join(paired.home, 'sessions');
-              if (!existsSync(sessions)) return '';
-              const parts: string[] = [];
-              for (const session of await sessionsUnder(sessions)) {
-                for (const event of await closedSessionEvents(session)) {
-                  parts.push(JSON.stringify(event.data));
-                }
-              }
-              return parts.join('\n');
-            },
+            logText: () => logTextOf(paired),
           };
           await entry.call(context);
           await until(
@@ -208,10 +290,44 @@ describe.skipIf(BIN === undefined)(
       },
     );
 
+    it('ask-user 登記時帶的 rootOnly 在組合模式生效：子代理叫它被拒，沒有停下來問人', async () => {
+      const paired = await startPaired({
+        turns: [
+          {
+            content: '派出去',
+            toolCalls: [
+              {
+                name: 'subagent',
+                args: {
+                  description: '問訪客姓名',
+                  subagent_type: 'general-purpose',
+                  run_in_background: false,
+                },
+              },
+            ],
+          },
+          {
+            content: '我問。',
+            toolCalls: [{ name: ASK_USER_QUESTION_TOOL_NAME, args: { questions: QUESTIONS } }],
+          },
+          { content: '問不了。' },
+          { content: '收工。' },
+        ],
+        extraRows: disabledExcept('ask-user'),
+      });
+      opened.push(paired);
+      const events = await paired.client.openEvents(paired.thread);
+      await paired.client.runStart(paired.thread, '叫子代理去問');
+      const state = await foldTurn(events);
+      await events.return?.(undefined);
+      expect(state.pendings).toEqual([]);
+      expect(await logTextOf(paired)).toContain(DELEGATED_CALLER_MESSAGE);
+    });
+
     it('memory 在組合模式下停在等待：不拋、對話照常，也沒有判 Active（交 #3415）', async () => {
       const paired = await startPaired({
         turns: [{ content: '好。' }],
-        extraRows: `${ROSTER.map((entry) => `- id: ${entry.id}\n  disabled: true\n`).join('')}- insert:\n    - id: memory\n      name: '@nexus/plugin-memory'\n`,
+        extraRows: `${shippedRows.map((entry) => `- id: ${entry.id}\n  disabled: true\n`).join('')}- insert:\n    - id: memory\n      name: '@nexus/plugin-memory'\n`,
       });
       opened.push(paired);
       const events = await paired.client.openEvents(paired.thread);
@@ -283,7 +399,14 @@ describe.skipIf(BIN === undefined)(
         client,
         logs,
         list: (ids) => {
-          const rows = ids.map((id) => `- id: ${id}\n  name: '@nexus/plugin-${id}'\n`).join('');
+          const rows = ids
+            .map((id) => {
+              const config = ROSTER.find((entry) => entry.id === id)?.config;
+              const configText =
+                config === undefined ? '' : `  config: ${JSON.stringify(config)}\n`;
+              return `- id: ${id}\n  name: '@nexus/plugin-${id}'\n${configText}`;
+            })
+            .join('');
           writeFileSync(shipped, rows === '' ? '[]\n' : rows, { mode: 0o600 });
           chmodSync(shipped, 0o600);
           return loadPluginConfig(
@@ -313,6 +436,7 @@ describe.skipIf(BIN === undefined)(
         if (entry.preStep !== undefined) {
           expect(one.root.tree.kernelPreSteps(entry.id)).toEqual([entry.preStep]);
         }
+        expect(one.root.tree.kernelResultListeners(entry.id)).toBe(entry.resultListeners ?? 0);
         const removed = await one.list([]);
         expect(removed.dropped).toEqual([]);
         await until(
@@ -325,6 +449,7 @@ describe.skipIf(BIN === undefined)(
         expect(line).toMatch(/收回 [1-9]\d* 筆登記/);
         expect(one.root.tree.kernelTools(entry.id)).toEqual([]);
         expect(one.root.tree.kernelPreSteps(entry.id)).toEqual([]);
+        expect(one.root.tree.kernelResultListeners(entry.id)).toBe(0);
       },
     );
   },

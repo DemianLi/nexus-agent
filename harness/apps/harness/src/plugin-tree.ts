@@ -523,6 +523,19 @@ export class PluginTree {
     return this.#provider.adopt(treeId(rowId), tool, options);
   }
 
+  /**
+   * 替核心掛上的那一列登記一位 `tools/result` 觀察者：歸屬是那一列，宿主折 thread 時才把它折進那一條 thread 的 `registry.events`。
+   *
+   * @returns 收回這一筆的函式。
+   */
+  adoptKernelResult(
+    rowId: string,
+    listener: Parameters<ToolsProviderHandle['adoptResult']>[1],
+  ): () => void {
+    if (!this.#kernelMode) throw new Error(`${rowId} 不是核心掛的列：這棵樹沒開組合模式`);
+    return this.#provider.adoptResult(treeId(rowId), listener);
+  }
+
   /** 這一份清單上 `v2` 的列（沒停用的）的模組命名空間；不在清單上的 id 回 `undefined`，葉子不載入。 */
   kernelModuleOf(rowId: string): unknown {
     return this.#kernelModules.get(rowId);
@@ -548,6 +561,12 @@ export class PluginTree {
       .preSteps()
       .filter((entry) => entry.source === treeId(rowId))
       .map((entry) => entry.name);
+  }
+
+  /** 核心掛上的那一列現在登記著的 `tools/result` 觀察者數（診斷與測試用）。 */
+  kernelResultListeners(rowId: string): number {
+    return this.#provider.resultListeners().filter((entry) => entry.source === treeId(rowId))
+      .length;
   }
 
   /** 核心掛上的那一列現在登記著的工具名（診斷與測試用）。 */

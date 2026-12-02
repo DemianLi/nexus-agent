@@ -21,8 +21,6 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "@nexus/cordis": "workspace:*",
-    "@nexus/cordis-plugin-loader": "workspace:*",
     "@nexus/core": "workspace:*",
     "@nexus/sdk": "workspace:*",
     "@nexus/session": "workspace:*",

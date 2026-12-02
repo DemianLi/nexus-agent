@@ -267,6 +267,27 @@ describe('B：出貨清單上的 todo 經樹進來，位置與名字不變', () 
   });
 });
 
+describe('會話查找那一列卸掉之後', () => {
+  it('組裝好的 thread 還握著查找：todo_write 照樣寫得進它的日誌', async () => {
+    const { env } = home();
+    const booted = await boot(env);
+    const mine = await openThread(booted, 'lookup-gone', [
+      { content: '規劃。', toolCalls: [writeCall('卸掉之後寫的')] },
+      { content: '收工。' },
+    ]);
+    const tree = await booted.root.tree.context();
+    await tree.loader.resolve('session-lookup').fiber?.ctx.fiber.dispose();
+    expect(tree.get('sessionLookup', false)).toBeUndefined();
+
+    await runOn(mine);
+
+    expect(todosIn(mine.sessions.root.events)).toEqual([
+      [{ content: '卸掉之後寫的', status: 'in_progress' }],
+    ]);
+    await closeThread(mine);
+  }, 60000);
+});
+
 describe('E：同一棵樹上多條 thread 同時活著，每一次呼叫靠 thread_id 認出主人', () => {
   it('兩條 serve thread（root 形狀）各寫各的，交錯跑，日誌互不串線', async () => {
     const { env } = home();
@@ -613,7 +634,6 @@ describe('D：樹上那一列停用，開著的 thread 照舊寫得進自己的�
     const bound = (second.built.model as unknown as { boundTools: { name: string }[] }).boundTools;
     expect(bound.map((tool) => tool.name)).not.toContain(TODO_TOOL_NAME);
 
-    // 開著的那條：工具在 `apply` 當下抓住了會話查找，樹上那一列卸了它也照樣寫（決議 §3-2 第 6 條）。
     await runOn(first, '再來一次。');
     expect(todosIn(first.sessions.root.events)).toEqual([
       [{ content: '停用之前的計畫', status: 'in_progress' }],

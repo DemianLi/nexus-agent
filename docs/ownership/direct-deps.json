@@ -602,16 +602,8 @@
           "section": "peerDependencies"
         },
         {
-          "manifest": "harness/packages/nexus-plugin-present/package.json",
-          "section": "devDependencies"
-        },
-        {
           "manifest": "harness/packages/nexus-plugin-quickjs/package.json",
           "section": "peerDependencies"
-        },
-        {
-          "manifest": "harness/packages/nexus-plugin-quickjs/package.json",
-          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-sandbox-policy/package.json",
@@ -652,10 +644,6 @@
         {
           "manifest": "harness/packages/nexus-plugin-todo/package.json",
           "section": "peerDependencies"
-        },
-        {
-          "manifest": "harness/packages/nexus-plugin-todo/package.json",
-          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-token-meter/package.json",
@@ -788,14 +776,6 @@
           "section": "devDependencies"
         },
         {
-          "manifest": "harness/packages/nexus-plugin-present/package.json",
-          "section": "devDependencies"
-        },
-        {
-          "manifest": "harness/packages/nexus-plugin-quickjs/package.json",
-          "section": "devDependencies"
-        },
-        {
           "manifest": "harness/packages/nexus-plugin-skills/package.json",
           "section": "devDependencies"
         },
@@ -805,10 +785,6 @@
         },
         {
           "manifest": "harness/packages/nexus-plugin-system-prompt/package.json",
-          "section": "devDependencies"
-        },
-        {
-          "manifest": "harness/packages/nexus-plugin-todo/package.json",
           "section": "devDependencies"
         },
         {
