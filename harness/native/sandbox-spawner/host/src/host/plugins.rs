@@ -79,7 +79,7 @@ fn row(item: &Value, specs: &[&'static Spec]) -> Result<Row, String> {
     }
     if item.get(INTERCEPT_KEY).is_some() {
         return Err(format!(
-            "{INTERCEPT_KEY} 不做（由內核的綁定參數取代，清單裡沒有對應欄位），見 {INTERCEPT_CARD}"
+            "{INTERCEPT_KEY} 不做，改用內核的綁定參數（清單裡還沒有設它的欄位），見 {INTERCEPT_CARD}"
         ));
     }
     let mut fields = Fields::new(item).map_err(|err| err.0)?;
