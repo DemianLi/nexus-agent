@@ -634,7 +634,6 @@ describe('D：樹上那一列停用，開著的 thread 照舊寫得進自己的�
     const bound = (second.built.model as unknown as { boundTools: { name: string }[] }).boundTools;
     expect(bound.map((tool) => tool.name)).not.toContain(TODO_TOOL_NAME);
 
-    // 開著的那條：工具在 `apply` 當下抓住了會話查找，樹上那一列卸了它也照樣寫（決議 §3-2 第 6 條）。
     await runOn(first, '再來一次。');
     expect(todosIn(first.sessions.root.events)).toEqual([
       [{ content: '停用之前的計畫', status: 'in_progress' }],
