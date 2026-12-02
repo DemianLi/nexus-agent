@@ -40,7 +40,7 @@ const threePart = await shippedPluginsWithConfig('system-prompt', {
   personaSuffix: 'Your working directory is {{cwd}}.',
 });
 const SHIPPED_ROLE =
-  'You are the internal chatbot assistant of an enterprise, powered by the scripted model. Reply in the language the user writes in.';
+  'You are the internal chatbot assistant of an enterprise, powered by the scripted model.';
 const silent = { log: () => undefined, error: () => undefined };
 
 /** 出貨值三句，逐字（卡上 2026-09-26 拍板）。`scripted` 是假模型在 `{{model}}` 的名字。 */
