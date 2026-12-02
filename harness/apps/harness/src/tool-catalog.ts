@@ -239,9 +239,11 @@ async function packageFacts(packagesRoot: string, dir: string): Promise<PackageF
     JSON.parse(readFileSync(join(packagesRoot, dir, 'package.json'), 'utf8')) as { name: string }
   ).name;
   const mod = (await import(name)) as { default?: unknown; name?: unknown; apply?: unknown };
-  // 樹上的函式插件（#1416）沒有 default：身分是具名匯出的 `name`，判別式與 `resolveEntryModule` 同一支。
+  // 樹上的函式插件（#1416）沒有 default：身分是具名匯出的 `name`，新契約（`contract: 'v2'`）沒有 `name`，身分取 manifest 的 `id`
+  // （與 `bridgeEntry` 同一條退路）；判別式與 `resolveEntryModule` 同一支。
   if (isFunctionPluginModule(mod) && typeof mod.apply === 'function') {
-    return { dir, pluginName: String(mod.name) };
+    const named = typeof mod.name === 'string' && mod.name !== '' ? mod.name : undefined;
+    return { dir, pluginName: named ?? String((mod.manifest as { id?: unknown }).id) };
   }
   const candidate = mod.default as { name?: unknown; apply?: unknown } | undefined;
   const isPlugin = candidate !== undefined && typeof candidate.apply === 'function';
