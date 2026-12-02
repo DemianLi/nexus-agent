@@ -1,12 +1,30 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
 import { describe, expect, it } from 'vitest';
 
-import { rustHostServices } from './composition-inventory.testkit.js';
 import { LEAF_HANDLE_NAMES } from './kernel-leaf-host.js';
 import {
   KERNEL_HOST_SERVICES,
   KERNEL_HOST_SERVICE_GAPS,
   TREE_HOST_SERVICE_NAMES,
 } from './kernel-tree.js';
+
+const RUST = fileURLToPath(
+  new URL('../../../native/sandbox-spawner/host/src/composition/kernel_host.rs', import.meta.url),
+);
+
+function rustHostServices(): string[] {
+  const source = readFileSync(RUST, 'utf8');
+  const start = source.indexOf('pub const HOST_SERVICES');
+  const end = source.indexOf('];', start);
+  expect(start).toBeGreaterThan(-1);
+  const names = [...source.slice(start, end).matchAll(/\("([A-Za-z]+)",\s*provider::</g)].map(
+    (found) => found[1]!,
+  );
+  expect(names.length).toBeGreaterThan(0);
+  return names;
+}
 
 describe('宿主服務表兩邊對得上（#3459）', () => {
   it('Rust HOST_SERVICES 的每個名字：葉子接得到 handle，或在缺口名單上', () => {
