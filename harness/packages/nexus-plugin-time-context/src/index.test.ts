@@ -14,6 +14,7 @@ import type { SessionLookup } from '@nexus/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  Config,
   DEFAULT_REFRESH_INTERVAL_MS,
   TIME_CONTEXT_MARKER,
   TIME_CONTEXT_MIDDLEWARE_NAME,
@@ -24,7 +25,6 @@ import {
   foldTimeContext,
   formatDuration,
   formatTimestamp,
-  manifest,
   renderBrowserTimeZoneContext,
   renderTimeContext,
   validateRefreshInterval,
@@ -104,11 +104,9 @@ describe('設定', () => {
 
   it('不是 IANA 名的時區建不出格式器；未知欄位讓 schema 拒絕', () => {
     expect(() => createTimestampFormatter('Asia/Taipe')).toThrow();
-    expect(
-      manifest.config.safeParse({ timeZone: 'Asia/Taipei', refreshIntervalMs: 0 }).success,
-    ).toBe(true);
-    expect(manifest.config.safeParse({}).success).toBe(true);
-    expect(manifest.config.safeParse({ extra: 1 }).success).toBe(false);
+    expect(Config.safeParse({ timeZone: 'Asia/Taipei', refreshIntervalMs: 0 }).success).toBe(true);
+    expect(Config.safeParse({}).success).toBe(true);
+    expect(Config.safeParse({ extra: 1 }).success).toBe(false);
   });
 });
 
@@ -571,33 +569,25 @@ describe('瀏覽器時區：三種讀數（#1629）', () => {
 });
 
 describe('apply：時區在載入當下解析並留住', () => {
-  const handlesWithServices = (): {
-    handles: Parameters<typeof apply>[0];
-    captured: PreStepListener[];
-  } => {
+  const ctxWithServices = (): { ctx: never; captured: PreStepListener[] } => {
     const captured: PreStepListener[] = [];
-    return {
-      captured,
-      handles: {
-        agentLoop: {
-          preStep: (_name: string, listener: PreStepListener) => {
-            captured.push(listener);
-            return () => undefined;
-          },
-        },
-        sessionLookup: { forCall: (): SessionLookup => ({ kind: 'not-attached' }) },
-        log: { info: () => undefined },
-      },
-    };
+    const services = new Map<string, unknown>([
+      [
+        'agentLoop',
+        { preStep: (_name: string, listener: PreStepListener) => captured.push(listener) },
+      ],
+      ['sessionLookup', { forCall: (): SessionLookup => ({ kind: 'not-attached' }) }],
+    ]);
+    const ctx = new Proxy({}, { get: (_target, key) => services.get(String(key)) });
+    return { ctx: ctx as never, captured };
   };
-  const live = new AbortController().signal;
 
   it('載入之後行程的 TZ 再變，讀數的時區不跟著變', async () => {
     const before = process.env.TZ;
     try {
       process.env.TZ = 'Asia/Taipei';
-      const { handles, captured } = handlesWithServices();
-      await apply(handles, manifest.config.parse({}), live);
+      const { ctx, captured } = ctxWithServices();
+      apply(ctx, {});
       process.env.TZ = 'America/New_York';
       const [injection] = (await captured[0]?.([], { configurable: {} })) ?? [];
       expect(injection?.content.split('\n')[0]).toBe(
@@ -614,20 +604,9 @@ describe('apply：時區在載入當下解析並留住', () => {
       throw new RangeError('no zone');
     });
     try {
-      const { handles } = handlesWithServices();
-      expect(() => apply(handles, manifest.config.parse({}), live)).toThrow(
-        'failed to resolve the system time zone',
-      );
+      expect(() => apply({} as never, {})).toThrow('failed to resolve the system time zone');
     } finally {
       spy.mockRestore();
     }
-  });
-
-  it('signal 已經 abort：什麼都不登記', async () => {
-    const controller = new AbortController();
-    controller.abort();
-    const { handles, captured } = handlesWithServices();
-    await apply(handles, manifest.config.parse({}), controller.signal);
-    expect(captured).toEqual([]);
   });
 });

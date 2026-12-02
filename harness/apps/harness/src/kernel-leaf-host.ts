@@ -6,8 +6,7 @@
  */
 
 import { TREE_HOST_SERVICE_NAMES } from './kernel-tree.js';
-import { plugin as echoPlugin } from '@nexus/plugin-echo';
-import { leafShapeOf } from '@nexus/sdk/v2';
+import { v2 as echo } from '@nexus/plugin-echo';
 
 import { KernelLeaf } from './kernel-leaf.js';
 import type { KernelRow } from './kernel-tree.js';
@@ -38,7 +37,7 @@ export function createKernelLeaf(
   report: (body: LeafReportBody) => Promise<void>,
   commit: (rows: readonly KernelRow[]) => Promise<void>,
   log: (line: string) => void,
-  plugins: Readonly<Record<string, AnyLeafPlugin>> = { echo: leafShapeOf(echoPlugin) },
+  plugins: Readonly<Record<string, AnyLeafPlugin>> = { echo },
 ): KernelLeaf {
   tree.bindKernelSink({ commit });
   const staged = new Map<string, PluginTools>();

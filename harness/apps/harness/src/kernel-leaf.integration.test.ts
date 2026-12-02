@@ -1,6 +1,5 @@
 import { PairClient } from '@nexus/host-bridge';
-import { plugin as echoPlugin } from '@nexus/plugin-echo';
-import { leafShapeOf } from '@nexus/sdk/v2';
+import { v2 as echoV2 } from '@nexus/plugin-echo';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { BIN, Composition, pause, until } from './kernel-composition-testkit.js';
@@ -76,8 +75,6 @@ class Leaf {
     this.client.close();
   }
 }
-
-const echoV2 = leafShapeOf(echoPlugin);
 
 function observed(events: string[]): Record<string, AnyLeafPlugin> {
   return {

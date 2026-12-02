@@ -73,21 +73,24 @@
  *
  * 套 SDK lint，**不 import `@nexus/core`**，也不碰 langchain 的 middleware：要在一次呼叫開頭追加訊息，經 `agentLoop` 服務登記一位 `preStep`
  * listener（宿主建 middleware、建訊息、記日誌）；要讀這條 thread 的日誌，經 `sessionLookup` 服務。這個檔只剩「讀什麼、渲染什麼、什麼時候不加」。
- * 兩個服務都在 `apply` 當下抓進閉包，**呼叫當下才 `forCall`**（列卸載之後抓住的那份仍可呼叫）。
+ * 兩個服務都在 `apply` 當下抓進閉包，**呼叫當下才 `forCall`**（列卸載之後經 `ctx` 取服務會拋，抓住的那份仍可呼叫）。
  *
  * @module
  */
 
 import type { BaseMessage } from '@langchain/core/messages';
-import type {
-  AgentLoop,
-  PreStepInjection,
-  PreStepInvocation,
-  PreStepListener,
-} from '@nexus/agent-loop';
-import { defineHandle, defineManifestV2, definePluginV2 } from '@nexus/sdk/v2';
-import { foldTurn, initialTurnFold, isModelVisibleEvent, turnView } from '@nexus/session';
-import type { SessionEvent, SessionLookup, SessionLookupService } from '@nexus/session';
+import { agentLoopToken } from '@nexus/agent-loop';
+import type { PreStepInjection, PreStepInvocation, PreStepListener } from '@nexus/agent-loop';
+import type { Context } from '@nexus/cordis';
+import { defineManifest, injectOf, need, service } from '@nexus/sdk';
+import {
+  foldTurn,
+  initialTurnFold,
+  isModelVisibleEvent,
+  sessionLookupToken,
+  turnView,
+} from '@nexus/session';
+import type { SessionEvent, SessionLookup } from '@nexus/session';
 import { z } from 'zod';
 
 import { createTimestampFormatter, formatTimestamp } from './timestamp.js';
@@ -440,21 +443,26 @@ export function createTimeContextListener(options: TimeContextListenerOptions): 
   };
 }
 
-export type TimeContextLoopHandle = Pick<AgentLoop, 'preStep'>;
+export const name = 'time-context';
 
-export type TimeContextSessionHandle = Pick<SessionLookupService, 'forCall'>;
+/**
+ * 要的服務：`agentLoop`（`^1.0.0`，登記 `preStep` listener）與 `sessionLookup`（`^1.0.0`，呼叫當下拿這條 thread 的日誌）。
+ */
+export const inject = injectOf(need(agentLoopToken, '^1.0.0'), need(sessionLookupToken, '^1.0.0'));
 
-const agentLoop = defineHandle<TimeContextLoopHandle>()('agentLoop', '^1.0.0');
-const sessionLookup = defineHandle<TimeContextSessionHandle>()('sessionLookup', '^1.0.0');
+/** 這個插件的設定（manifest 的 `config`）：見 {@link timeContextConfigSchema}。`strictObject`：未知欄位讓載入失敗。 */
+export const Config = timeContextConfigSchema;
 
-export const manifest = defineManifestV2({
+export const manifest = defineManifest({
   id: 'time-context',
   version: '0.1.0',
   owner: '平台團隊',
-  contract: 'v2',
   provides: [],
-  consumes: [agentLoop, sessionLookup],
-  config: timeContextConfigSchema,
+  consumes: [
+    { token: agentLoopToken.name, range: '^1.0.0' },
+    { token: sessionLookupToken.name, range: '^1.0.0' },
+  ],
+  config: Config,
   // 換程式碼要重啟行程；設定（`timeZone`、`refreshIntervalMs`）只給新的 thread（組 thread 時取快照，決議 §3-2 第 6 條）。
   reload: { code: 'restart', config: 'next-thread' },
   capabilities: [],
@@ -466,35 +474,32 @@ export const manifest = defineManifestV2({
  * **回退時區在這裡解析一次並留住**，同 dsh（`src/index.ts:136-146`）：載入之後行程的 `TZ` 再變不影響。設定不合法（間隔不是非負安全整數、
  * 時區解析不了）時拋，這一列掉、啟動印警告。
  *
+ * @param ctx - 這一列的 Cordis context。
+ * @param config - 驗過的設定。
  * @throws 間隔不合法，或設定的（或行程的）時區解析不了。
  */
-export const plugin = definePluginV2({
-  manifest,
-  apply(handles, config, signal) {
-    if (signal.aborted) return;
-    const refreshIntervalMs = config.refreshIntervalMs ?? DEFAULT_REFRESH_INTERVAL_MS;
-    validateRefreshInterval(refreshIntervalMs);
-    let formatter: Intl.DateTimeFormat;
-    try {
-      formatter = createTimestampFormatter(config.timeZone);
-    } catch (error: unknown) {
-      const message =
-        config.timeZone === undefined
-          ? 'time-context: failed to resolve the system time zone'
-          : `time-context: invalid IANA timeZone ${JSON.stringify(config.timeZone)}`;
-      throw new Error(message, { cause: error });
-    }
-    const { sessionLookup: lookup } = handles;
-    handles.agentLoop.preStep(
-      TIME_CONTEXT_MIDDLEWARE_NAME,
-      createTimeContextListener({
-        refreshIntervalMs,
-        formatter,
-        timeZone: formatter.resolvedOptions().timeZone,
-        lookup: (invocation) => lookup.forCall(invocation),
-      }),
-    );
-  },
-});
-
-export const apply = plugin.apply;
+export function apply(ctx: Context, config: TimeContextConfig): void {
+  const refreshIntervalMs = config.refreshIntervalMs ?? DEFAULT_REFRESH_INTERVAL_MS;
+  validateRefreshInterval(refreshIntervalMs);
+  let formatter: Intl.DateTimeFormat;
+  try {
+    formatter = createTimestampFormatter(config.timeZone);
+  } catch (error: unknown) {
+    const message =
+      config.timeZone === undefined
+        ? 'time-context: failed to resolve the system time zone'
+        : `time-context: invalid IANA timeZone ${JSON.stringify(config.timeZone)}`;
+    throw new Error(message, { cause: error });
+  }
+  const agentLoop = service(ctx, agentLoopToken);
+  const sessionLookup = service(ctx, sessionLookupToken);
+  agentLoop.preStep(
+    TIME_CONTEXT_MIDDLEWARE_NAME,
+    createTimeContextListener({
+      refreshIntervalMs,
+      formatter,
+      timeZone: formatter.resolvedOptions().timeZone,
+      lookup: (invocation) => sessionLookup.forCall(invocation),
+    }),
+  );
+}

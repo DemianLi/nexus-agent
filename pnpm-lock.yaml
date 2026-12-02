@@ -10,7 +10,6 @@ overrides:
 pnpmfileChecksum: sha256-y/xl5iHU8Vq+ovXJmjzyKkXjWu5ZbV/y0yVkSxH0zYw=
 
 importers:
-
   .:
     devDependencies:
       '@eslint/js':
@@ -587,6 +586,12 @@ importers:
       '@nexus/agent-loop':
         specifier: workspace:*
         version: link:../nexus-agent-loop
+      '@nexus/cordis':
+        specifier: workspace:*
+        version: link:../../vendor/cordis
+      '@nexus/cordis-plugin-loader':
+        specifier: workspace:*
+        version: link:../../vendor/loader
       '@nexus/core':
         specifier: workspace:*
         version: link:../nexus-core
@@ -624,6 +629,12 @@ importers:
       '@nexus/approval-channel':
         specifier: workspace:*
         version: link:../nexus-approval-channel
+      '@nexus/cordis':
+        specifier: workspace:*
+        version: link:../../vendor/cordis
+      '@nexus/cordis-plugin-loader':
+        specifier: workspace:*
+        version: link:../../vendor/loader
       '@nexus/core':
         specifier: workspace:*
         version: link:../nexus-core
@@ -677,6 +688,12 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
+      '@nexus/cordis':
+        specifier: workspace:*
+        version: link:../../vendor/cordis
+      '@nexus/cordis-plugin-loader':
+        specifier: workspace:*
+        version: link:../../vendor/loader
       '@nexus/sdk':
         specifier: workspace:*
         version: link:../nexus-sdk
@@ -867,9 +884,6 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
-      '@nexus/sdk':
-        specifier: workspace:*
-        version: link:../nexus-sdk
       '@types/node':
         specifier: ^24.10.0
         version: 24.13.3
@@ -1318,6 +1332,12 @@ importers:
       '@nexus/agent-loop':
         specifier: workspace:*
         version: link:../nexus-agent-loop
+      '@nexus/cordis':
+        specifier: workspace:*
+        version: link:../../vendor/cordis
+      '@nexus/cordis-plugin-loader':
+        specifier: workspace:*
+        version: link:../../vendor/loader
       '@nexus/core':
         specifier: workspace:*
         version: link:../nexus-core

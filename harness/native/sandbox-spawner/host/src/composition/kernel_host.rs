@@ -84,7 +84,6 @@ host_service!(AgentLoopHost, "agentLoop");
 host_service!(FsHost, "fs");
 host_service!(ApprovalChannelHost, "approvalChannel");
 host_service!(SessionLookupHost, "sessionLookup");
-host_service!(MemoryHost, "memory");
 
 type MakeProvider = fn(String) -> Box<dyn Plugin>;
 
@@ -95,7 +94,6 @@ pub const HOST_SERVICES: &[(&str, MakeProvider)] = &[
     ("fs", provider::<FsHost>),
     ("approvalChannel", provider::<ApprovalChannelHost>),
     ("sessionLookup", provider::<SessionLookupHost>),
-    ("memory", provider::<MemoryHost>),
 ];
 
 /// 收尾時等葉子回 `disposed` 的上限。要短於監督行程給組合行程的 EOF 寬限（預設 6 秒，`--eof-grace-ms`），不然沒等完就被收掉。
