@@ -9,14 +9,11 @@
  */
 
 import type { StructuredToolInterface } from '@langchain/core/tools';
-import { createApprovalChannelProvider } from '@nexus/approval-channel/provider';
 import type { ApprovalChannel } from '@nexus/approval-channel';
-import { Context } from '@nexus/cordis';
-import Loader from '@nexus/cordis-plugin-loader';
-import { checkConformance } from '@nexus/sdk';
+import { contractOf, validateManifest } from '@nexus/sdk';
 import { langChainToolOf } from '@nexus/tool-adapter';
-import { createToolsProvider } from '@nexus/tools/provider';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { NexusTool, ToolRegisterOptions } from '@nexus/tools';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const interrupted: unknown[] = [];
 let resumeWith: unknown;
@@ -39,37 +36,36 @@ const {
   NO_CHANNEL_MESSAGE,
 } = askUser;
 
-let opened: Context | undefined;
-afterEach(async () => {
-  await opened?.fiber.dispose();
-  opened = undefined;
-});
+interface Registered {
+  readonly tool: NexusTool;
+  readonly options: ToolRegisterOptions | undefined;
+}
 
-/** 掛上一棵小樹：工具登記處、答題管道（`channel` 是宿主給的值，`undefined` 是沒有指定）與 `ask-user` 那一列。 */
-async function mount(channel: ApprovalChannel | undefined, row = 'ask-user') {
-  const tools = createToolsProvider();
-  const root = new Context();
-  opened = root;
-  await root.plugin(Loader);
-  Object.assign(root.loader.builtins, {
-    tools: tools.Provider,
-    'approval-channel': createApprovalChannelProvider(channel).Provider,
-    'ask-user': askUser,
-  });
-  const create = (options: { id: string; name: string; config?: unknown }) =>
-    root.loader.create(options as never, null);
-  await create({ id: 'tools', name: 'cordis:tools' });
-  await create({ id: 'approval-channel', name: 'cordis:approval-channel' });
-  await create({ id: row, name: 'cordis:ask-user', config: {} });
-  await root.loader.await();
-  return { root, tools };
+/** 掛上：`tools` handle 是一張只記登記的表，`approvalChannel` handle 回宿主給的值（`undefined` 是沒有指定）。 */
+async function mount(channel: ApprovalChannel | undefined, signal = new AbortController().signal) {
+  const entries: Registered[] = [];
+  await askUser.apply(
+    {
+      tools: {
+        register: (tool: NexusTool, options?: ToolRegisterOptions) => {
+          entries.push({ tool, options });
+          return () => undefined;
+        },
+      },
+      approvalChannel: { current: () => channel },
+      log: { info: () => undefined },
+    },
+    {},
+    signal,
+  );
+  return { entries };
 }
 
 async function toolOf(
   channelKind: 'human' | 'policy-never' | 'no-channel',
 ): Promise<StructuredToolInterface> {
-  const { tools } = await mount({ kind: channelKind });
-  const entry = tools.entries().find((item) => item.tool.name === ASK_USER_QUESTION_TOOL_NAME);
+  const { entries } = await mount({ kind: channelKind });
+  const entry = entries.find((item) => item.tool.name === ASK_USER_QUESTION_TOOL_NAME);
   if (entry === undefined) throw new Error('工具沒有註冊上去');
   return langChainToolOf(entry.tool);
 }
@@ -154,15 +150,14 @@ describe('四條出口', () => {
   });
 
   it('輸出 schema 與 rootOnly 隨註冊帶（#252、#324、#1458 Q3）——宿主折進組裝時一起交給註冊點', async () => {
-    const { tools } = await mount({ kind: 'human' });
-    const entry = tools.entries().find((item) => item.tool.name === ASK_USER_QUESTION_TOOL_NAME);
+    const { entries } = await mount({ kind: 'human' });
+    const entry = entries.find((item) => item.tool.name === ASK_USER_QUESTION_TOOL_NAME);
     expect(entry?.options?.outputSchema).toBe(ASK_USER_OUTPUT_SCHEMA);
     // `rootOnly` 帶自己的句與碼，不是 `true`。
     expect(entry?.options?.rootOnly).toEqual({
       message: DELEGATED_CALLER_MESSAGE,
       error: DELEGATED_CALLER_ERROR,
     });
-    expect(entry?.source).toBe('ask-user');
   });
 
   it('**放棄整組是錯誤，不是一份空答案**——模型要分得出「人不走這條路」與「每題都跳過」', async () => {
@@ -190,8 +185,8 @@ describe('四條出口', () => {
 
   it('沒人提供答題管道（宿主給 undefined）時呼叫當下拒絕，載入照常、連問都不問（#669）', async () => {
     // 不掛 host-services 的組裝：以前這裡會退成 `{ kind: 'human' }`，工具停在一個沒人接的中斷上。
-    const { tools } = await mount(undefined);
-    const entry = tools.entries().find((item) => item.tool.name === ASK_USER_QUESTION_TOOL_NAME);
+    const { entries } = await mount(undefined);
+    const entry = entries.find((item) => item.tool.name === ASK_USER_QUESTION_TOOL_NAME);
     if (entry === undefined) throw new Error('工具沒有註冊上去');
     expect(await errorTextOf(await langChainToolOf(entry.tool).invoke(ONE_QUESTION))).toBe(
       `Error: ${NO_CHANNEL_MESSAGE}`,
@@ -212,44 +207,31 @@ describe('四條出口', () => {
   });
 });
 
-describe('樹上這一列（#1458）', () => {
-  it('一致性套件全格通過：manifest、匯出形式、卸載後登記處回到空的、缺提供者停在 PENDING', async () => {
-    let latest = createToolsProvider();
-    const failures = await checkConformance({
-      row: 'ask-user',
-      module: askUser,
-      providers: {
-        tools: () => {
-          latest = createToolsProvider();
-          return latest.Provider;
-        },
-        approvalChannel: () => createApprovalChannelProvider({ kind: 'human' }).Provider,
-      },
-      residue: () => latest.entries().length,
-    });
-    expect(failures).toEqual([]);
-  });
-
-  it('manifest 宣告兩個必要依賴：tools（^2.1.0，要帶選項）與 approvalChannel（^1.0.0）；沒有 default 匯出', () => {
+describe('新契約（v2）：manifest 與 apply（#1458）', () => {
+  it('manifest 通過驗證、contract 是 v2；宣告兩個必要依賴：tools（^2.1.0，要帶選項）與 approvalChannel（^1.0.0）；沒有 default 匯出', () => {
+    expect(contractOf(validateManifest(askUser.manifest, 'ask-user'))).toBe('v2');
     expect(askUser.manifest.consumes).toEqual([
       { token: 'tools', range: '^2.1.0' },
       { token: 'approvalChannel', range: '^1.0.0' },
     ]);
     expect(askUser.manifest.provides).toEqual([]);
-    expect(askUser.inject).toEqual({
-      tools: { range: '^2.1.0' },
-      approvalChannel: { range: '^1.0.0' },
-    });
     expect('default' in askUser).toBe(false);
+    expect('inject' in askUser).toBe(false);
   });
 
-  it('列卸載之後，抓進閉包的答題管道仍可問：已登記的那一份工具照樣問得到（驗收 D 的單元面）', async () => {
-    const { root, tools } = await mount({ kind: 'human' });
-    const entry = tools.entries().find((item) => item.tool.name === ASK_USER_QUESTION_TOOL_NAME);
+  it('signal 已經 abort：什麼都不登記', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const { entries } = await mount({ kind: 'human' }, controller.signal);
+    expect(entries).toEqual([]);
+  });
+
+  it('列卸載（signal abort）之後，抓進閉包的答題管道仍可問：已登記的那一份工具照樣問得到（驗收 D 的單元面）', async () => {
+    const controller = new AbortController();
+    const { entries } = await mount({ kind: 'human' }, controller.signal);
+    const entry = entries.find((item) => item.tool.name === ASK_USER_QUESTION_TOOL_NAME);
     if (entry === undefined) throw new Error('工具沒有註冊上去');
-    // 把答題管道那一列拿掉：root 上的服務撤了，但工具在 `apply` 當下抓住的那一份還在。
-    await root.loader.resolve('approval-channel').fiber?.ctx.fiber.dispose();
-    expect(root.get('approvalChannel', false)).toBeUndefined();
+    controller.abort();
     await langChainToolOf(entry.tool).invoke(ONE_QUESTION);
     expect(interrupted).toHaveLength(1);
   });

@@ -16,14 +16,11 @@
 import { MemorySaver, Annotation, END, START, StateGraph } from '@langchain/langgraph';
 import type { StructuredToolInterface } from '@langchain/core/tools';
 import type { ApprovalChannel } from '@nexus/approval-channel';
-import { createApprovalChannelProvider } from '@nexus/approval-channel/provider';
-import { Context } from '@nexus/cordis';
-import Loader from '@nexus/cordis-plugin-loader';
 import { checkSharedAcrossThreads } from '@nexus/sdk';
 import type { ThreadStep } from '@nexus/sdk';
 import { langChainToolOf } from '@nexus/tool-adapter';
-import { createToolsProvider } from '@nexus/tools/provider';
-import { afterEach, describe, expect, it } from 'vitest';
+import type { NexusTool } from '@nexus/tools';
+import { describe, expect, it } from 'vitest';
 
 import * as askUser from './index.js';
 import { NO_CHANNEL_MESSAGE, noAnswererMessage } from './index.js';
@@ -32,36 +29,29 @@ interface Mounted {
   readonly tool: StructuredToolInterface;
 }
 
-const opened: Context[] = [];
-afterEach(async () => {
-  for (const root of opened.splice(0)) await root.fiber.dispose();
-});
-
 /**
  * 掛一次：行程級的答題管道給定一個值（宿主在建樹時決定），這一份工具服務 `threads` 裡的每一條。
  * `threads` 只用來讓呼叫端寫得出「這一份服務幾條」——工具不需要事先知道有哪些 thread，身分從每次呼叫的設定來。
  */
 async function mountWith(channel: ApprovalChannel | undefined): Promise<Mounted> {
-  const tools = createToolsProvider();
-  const root = new Context();
-  opened.push(root);
-  await root.plugin(Loader);
-  Object.assign(root.loader.builtins, {
-    tools: tools.Provider,
-    'approval-channel': createApprovalChannelProvider(channel).Provider,
-    'ask-user': askUser,
-  });
-  const create = (options: { id: string; name: string; config?: unknown }) =>
-    root.loader.create(options as never, null);
-  await create({ id: 'tools', name: 'cordis:tools' });
-  await create({ id: 'approval-channel', name: 'cordis:approval-channel' });
-  await create({ id: 'ask-user', name: 'cordis:ask-user', config: {} });
-  await root.loader.await();
-  const entry = tools
-    .entries()
-    .find((item) => item.tool.name === askUser.ASK_USER_QUESTION_TOOL_NAME);
+  const registered: NexusTool[] = [];
+  await askUser.apply(
+    {
+      tools: {
+        register: (tool: NexusTool) => {
+          registered.push(tool);
+          return () => undefined;
+        },
+      },
+      approvalChannel: { current: () => channel },
+      log: { info: () => undefined },
+    },
+    {},
+    new AbortController().signal,
+  );
+  const entry = registered.find((tool) => tool.name === askUser.ASK_USER_QUESTION_TOOL_NAME);
   if (entry === undefined) throw new Error('工具沒有註冊上去');
-  return { tool: langChainToolOf(entry.tool) };
+  return { tool: langChainToolOf(entry) };
 }
 
 const State = Annotation.Root({ text: Annotation<string>() });
