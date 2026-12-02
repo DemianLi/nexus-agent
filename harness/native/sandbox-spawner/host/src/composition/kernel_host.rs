@@ -555,7 +555,10 @@ impl KernelHost {
                 .iter()
                 .filter(|fiber| &fiber.name == name)
                 .all(|fiber| match &fiber.health {
-                    Health::Active | Health::Failed(_) | Health::SelfDisabled(_) => true,
+                    Health::Active
+                    | Health::Failed(_)
+                    | Health::SelfDisabled(_)
+                    | Health::Sealed => true,
                     Health::Waiting { missing } => !missing.is_empty(),
                     Health::Loading | Health::Unloading | Health::Disposed => false,
                 })
