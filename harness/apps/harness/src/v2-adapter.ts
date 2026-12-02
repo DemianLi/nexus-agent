@@ -23,7 +23,7 @@ export interface AdaptedPlugin {
   readonly [key: string]: unknown;
 }
 
-/** 包一個 handle：方法回傳函式的，就是 disposer，交給 `keep` 保管（單進程轉接層收進這一列的清單，組合進程交給葉子的 `scope.defer`）。 */
+/** 包一個 handle：方法回傳函式的，就是 disposer，交給 `keep` 保管。 */
 export function handleCollectingDisposers(
   service: object,
   keep: (dispose: () => void) => void,

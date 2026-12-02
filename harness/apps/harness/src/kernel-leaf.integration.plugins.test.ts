@@ -1,18 +1,3 @@
-/**
- * 各批共用的真內核整合測試（[#3459](https://github.com/DemianLi/nexus-agent/issues/3459)）：名單上的每顆 v2 插件，都在**真的組合行程**
- * （Rust 內核）、**真的對話行程**（`--pair-socket --kernel`，清單照出貨的 `cordis.yml`）、真的樹與真的插件套件上，掛上、呼叫、卸載過。
- * 沒有替身：葉子的插件表照清單查（`createKernelLeaf` 的預設），handle 從樹上取，模型是腳本。
- *
- * 加一批插件：只在 {@link ROSTER} 加一格（`id` 是清單上的列 id，`call` 跑那顆插件的一次呼叫並斷言它做到了）。
- * 出貨清單上沒有的插件（批 2 以後新進清單的）另外在 `listRow` 給那一列。
- *
- * - **掛上＋呼叫**（`startPaired`）：真的對話行程對真的內核，前台那一段（登入、轉送）省掉，由測試扮監督行程。一輪腳本對話裡呼叫那顆插件。
- * - **卸載**（in-process）：真的 `PluginTree`、真的葉子薄層、真的內核，清單換一份把那一列拿掉，葉子回報「signal 已 abort、收回 N 筆登記」，
- *   工具登記處裡它的工具消失。
- *
- * 要 `NEXUS_COMPOSITION_BIN`；沒設就跳過（CI 的 spawner job 設了）。
- */
-
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -54,26 +39,17 @@ interface Turn {
 
 interface CallContext {
   readonly paired: Paired;
-  /** 說一句話、等這一輪收完，回折出來的對話狀態。 */
   say(text: string): Promise<Turn>;
-  /** 落了盤的會話日誌事件（JSON 字串，找記號用）。 */
   logText(): Promise<string>;
 }
 
 interface RosterEntry {
-  /** 清單上的列 id，等於插件 manifest 的 `id`。 */
   readonly id: string;
-  /** 出貨清單上沒有這一顆時，補在 patch 裡的那一列（YAML）；出貨清單已有就省略。 */
   readonly listRow?: string;
-  /** 這顆插件登記工具時，工具名；用來在卸載那一步看登記處。沒有工具的省略。 */
   readonly tool?: string;
-  /** 這顆插件登記 `agent/pre-step` listener 時，listener 名；用來在卸載那一步看登記處。沒有的省略。 */
   readonly preStep?: string;
-  /** 呼叫那一步的腳本。 */
   readonly turns: readonly ScriptedTurn[];
-  /** 放進工作區的檔（相對路徑 → 內容）；有給就帶 `--workspace`。 */
   readonly workspace?: Readonly<Record<string, string>>;
-  /** 跑一次呼叫並斷言插件真的做到了。 */
   call(context: CallContext): Promise<void>;
 }
 

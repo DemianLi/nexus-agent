@@ -15,14 +15,12 @@ import type { AnyLeafPlugin, LeafPluginLookup, LeafReportBody } from './kernel-l
 import type { PluginTree } from './plugin-tree.js';
 import type { RowScope } from './kernel-leaf.js';
 
-/** 葉子會造的 handle 名：`tools`、`log`，加上從樹上取的宿主服務。服務表對得上的測試（`kernel-host-services.test.ts`）比的就是它。 */
 export const LEAF_HANDLE_NAMES: readonly string[] = ['tools', 'log', ...TREE_HOST_SERVICE_NAMES];
 
 type Tool = Parameters<PluginTree['adoptKernelTool']>[1];
 
 type PreStepListener = Parameters<PluginTree['adoptKernelPreStep']>[2];
 
-/** 一筆等著掛上樹的登記：掛上時回收回它的函式。 */
 type Adoption = () => () => void;
 
 interface RowTools {

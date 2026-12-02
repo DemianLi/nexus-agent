@@ -36,10 +36,7 @@ export const TREE_HOST_SERVICE_NAMES: readonly string[] = [
   sessionLookupToken.name,
 ];
 
-/**
- * Rust `HOST_SERVICES`（`composition/kernel_host.rs`）有、葉子這一側還接不到 handle 的服務，與補它的卡。`kernel-host-services.test.ts`
- * 釘住：Rust 的每個名字不是葉子接得到、就是在這張表上；表上的名字一旦葉子接得到了，或 Rust 不再有，測試就紅（要把那一格拿掉）。
- */
+/** Rust `HOST_SERVICES`（`composition/kernel_host.rs`）有、葉子這一側還接不到 handle 的服務，與補它的卡。 */
 export const KERNEL_HOST_SERVICE_GAPS: Readonly<Record<string, string>> = {
   memory: '#3415：組合模式的樹上沒有 memory 的提供者',
 };

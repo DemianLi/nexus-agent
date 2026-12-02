@@ -29,7 +29,6 @@ const SOURCE_PATHS =
     ? {}
     : { TSX_TSCONFIG_PATH: process.env.TSX_TSCONFIG_PATH };
 
-/** 經 Unix socket 的 `fetch`：wire client 照常用，只是連線走 `socketPath`。 */
 function socketFetch(socketPath: string): typeof globalThis.fetch {
   return async (input, init) => {
     const outgoing = new Request(input, init);

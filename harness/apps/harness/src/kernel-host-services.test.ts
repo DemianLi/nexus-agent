@@ -14,7 +14,6 @@ const RUST = fileURLToPath(
   new URL('../../../native/sandbox-spawner/host/src/composition/kernel_host.rs', import.meta.url),
 );
 
-/** Rust `HOST_SERVICES` 表裡的每個服務名：從原始碼讀，期望值不取自被測的 TS 常數。 */
 function rustHostServices(): string[] {
   const source = readFileSync(RUST, 'utf8');
   const start = source.indexOf('pub const HOST_SERVICES');

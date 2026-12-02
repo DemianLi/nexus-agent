@@ -64,6 +64,7 @@ export class Composition {
     );
   }
 
+  /** `externalLeaf` 時不 listen {@link leafSocket}、也不送 `leaf`：由呼叫端起葉子、自己 {@link announceLeaf}。 */
   static async start(
     tree: unknown,
     options: { readonly externalLeaf?: boolean } = {},
