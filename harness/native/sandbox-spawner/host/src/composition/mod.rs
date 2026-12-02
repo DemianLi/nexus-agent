@@ -32,7 +32,7 @@
 //!   （等的時候再收到 SIGTERM 就不等了）；然後刪掉兩個 socket、回 0。
 
 macro_rules! say {
-    ($($arg:tt)*) => { eprintln!("nexus-composition: {}", format_args!($($arg)*)) };
+    ($($arg:tt)*) => { errln!("nexus-composition: {}", format_args!($($arg)*)) };
 }
 
 pub mod forward;

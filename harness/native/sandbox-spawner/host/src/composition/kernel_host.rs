@@ -47,7 +47,7 @@ use crate::kernel::{
 use crate::pair::{Pair, PairEvent};
 
 macro_rules! say {
-    ($($arg:tt)*) => { eprintln!("nexus-composition: {}", format_args!($($arg)*)) };
+    ($($arg:tt)*) => { errln!("nexus-composition: {}", format_args!($($arg)*)) };
 }
 
 struct Provide<S> {
