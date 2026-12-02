@@ -437,7 +437,7 @@ export const plugin = definePluginV2({
     const { tools: registry, sessionLookup: sessions, fs: files } = handles;
     if (registry.onResult === undefined) {
       throw new Error(
-        'present 需要 tools 服務的 onResult（契約 1.3.0 起）；這個提供者沒有它，交付會靜靜不寫進日誌，所以拒絕掛載',
+        'present 需要 tools 服務的 onResult；這個提供者沒有它，交付會靜靜不寫進日誌，所以拒絕掛載',
       );
     }
     const delivery = createPresentDelivery(config.maxFiles, {
