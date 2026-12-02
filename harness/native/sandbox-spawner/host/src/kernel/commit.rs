@@ -19,7 +19,7 @@
 //! - 新的列建候選；樹上沒有了、或被停用的列，要到切換才收。
 //! - group 持有的列逐層比，改到哪一列就只動那一列。
 //!
-//! 每次 `run` 結束時內核判一次：候選有失敗或自我停用就立刻失敗；候選都穩定了（沒有候選在 apply、也沒有別的 fiber 在 apply 而可能還會提供
+//! 每次 `run` 結束時內核判一次（主體被封住的候選不算健康與否）：候選有失敗或自我停用就立刻失敗；候選都穩定了（沒有候選在 apply、也沒有別的 fiber 在 apply 而可能還會提供
 //! 候選在等的服務；被這次提交要收掉的 fiber 不算）之後，每個候選的 [`Health`] 都是 `Active` 就切換，否則失敗。
 //! 不另設計時器：apply 逾時由 [`Limits::apply`] 擋。
 //!
@@ -445,7 +445,7 @@ impl Kernel {
         }
         let unhealthy: Vec<String> = members
             .iter()
-            .filter(|m| self.health(**m) != Health::Active)
+            .filter(|m| !self.is_sealed(**m) && self.health(**m) != Health::Active)
             .map(|m| self.fiber_name(*m))
             .collect();
         if unhealthy.is_empty() {
