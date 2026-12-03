@@ -27,6 +27,10 @@ type ToolOptions = Parameters<PluginTree['adoptKernelTool']>[2];
 
 type ResultListener = Parameters<PluginTree['adoptKernelResult']>[1];
 
+type ThreadSource = Parameters<PluginTree['adoptKernelThreadSource']>[1];
+
+type ThreadSourceOptions = Parameters<PluginTree['adoptKernelThreadSource']>[2];
+
 type PreStepListener = Parameters<PluginTree['adoptKernelPreStep']>[2];
 
 type Participant = Parameters<PluginTree['adoptKernelParticipant']>[1];
@@ -140,6 +144,8 @@ export function createKernelLeaf(
         onResult: (listener: ResultListener) => {
           stageAdoption(scope, () => tree.adoptKernelResult(scope.plugin, listener));
         },
+        threadSource: (source: ThreadSource, options?: ThreadSourceOptions) =>
+          stageAdoption(scope, () => tree.adoptKernelThreadSource(scope.plugin, source, options)),
       }),
       ...Object.fromEntries(
         TREE_HOST_SERVICE_NAMES.map((name) => [

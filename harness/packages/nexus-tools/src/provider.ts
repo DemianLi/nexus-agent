@@ -72,6 +72,15 @@ export interface ToolsProviderHandle {
   ): () => void;
   /** 不經 Cordis 的 `ctx.tools.onResult` 登記一位 `tools/result` 觀察者：`source` 由呼叫端指名。回收回這一筆的函式。 */
   adoptResult(source: string, listener: ToolResultListener): () => void;
+  /**
+   * 不經 Cordis 的 `ctx.tools.threadSource` 登記一個逐條 thread 的工具來源：`source` 由呼叫端指名。服務授權與 `threadSource` 同一條
+   * 規則，沒授權就拋。回收回這一筆的函式。
+   */
+  adoptThreadSource(
+    source: string,
+    threadSource: ToolThreadSource,
+    options?: ToolThreadSourceOptions,
+  ): () => void;
   /** 目前每一筆登記，依登記順序；快照。 */
   entries(): readonly ToolEntry[];
   /** 目前每一位核准閘門 listener，依登記順序；快照（#1466）。宿主把登記者是某一列的那幾位折進那一條 thread 的 `registry.approvals`。 */
@@ -134,6 +143,30 @@ export function createToolsProvider(options: ToolsProviderOptions = {}): ToolsPr
     };
   }
 
+  function addThreadSource(
+    source: string,
+    threadSource: ToolThreadSource,
+    sourceOptions?: ToolThreadSourceOptions,
+  ): () => () => void {
+    const services = [...new Set(sourceOptions?.services ?? [])];
+    if (services.length > 0) {
+      const denied = options.authorizeThreadServices?.(source, services) ?? services;
+      if (denied.length > 0) {
+        throw new Error(
+          `${source} 宣告要讀的宿主服務 ${denied.join('、')} 沒有授權給這顆插件，tools.threadSource() 不收`,
+        );
+      }
+    }
+    return () => {
+      const entry: ToolThreadSourceEntry = { threadSource, services, source };
+      threadSourceItems.push(entry);
+      return () => {
+        const index = threadSourceItems.indexOf(entry);
+        if (index >= 0) threadSourceItems.splice(index, 1);
+      };
+    };
+  }
+
   class ToolsRegistryService extends ContractService<ToolRegistry> implements ToolRegistry {
     constructor(ctx: Context) {
       super(ctx, toolsToken);
@@ -179,23 +212,10 @@ export function createToolsProvider(options: ToolsProviderOptions = {}): ToolsPr
     ): () => void {
       const caller = this.ctx.fiber;
       const source = caller.entry?.id ?? caller.runtime?.name ?? '(未知)';
-      const services = [...new Set(sourceOptions?.services ?? [])];
-      if (services.length > 0) {
-        const denied = options.authorizeThreadServices?.(source, services) ?? services;
-        if (denied.length > 0) {
-          throw new Error(
-            `${source} 宣告要讀的宿主服務 ${denied.join('、')} 沒有授權給這顆插件，tools.threadSource() 不收`,
-          );
-        }
-      }
-      return this.ctx.effect(() => {
-        const entry: ToolThreadSourceEntry = { threadSource, services, source };
-        threadSourceItems.push(entry);
-        return () => {
-          const index = threadSourceItems.indexOf(entry);
-          if (index >= 0) threadSourceItems.splice(index, 1);
-        };
-      }, 'tools.threadSource()');
+      return this.ctx.effect(
+        addThreadSource(source, threadSource, sourceOptions),
+        'tools.threadSource()',
+      );
     }
   }
 
@@ -203,6 +223,8 @@ export function createToolsProvider(options: ToolsProviderOptions = {}): ToolsPr
     Provider: ToolsRegistryService,
     adopt: add,
     adoptResult: addResult,
+    adoptThreadSource: (source, threadSource, sourceOptions) =>
+      addThreadSource(source, threadSource, sourceOptions)(),
     entries: () => [...items],
     gates: () => [...gateItems],
     resultListeners: () => [...resultItems],

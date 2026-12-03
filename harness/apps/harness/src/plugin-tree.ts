@@ -558,6 +558,36 @@ export class PluginTree {
   }
 
   /**
+   * 替核心掛上的那一列登記一個逐條 thread 的工具來源：服務授權照那一列的模組查 `thread-service-grants.ts`。交給來源的 `ToolThread`
+   * 就是相容層那一份，只有 `gate` 拋錯（組合模式的閘門在 #3465 之前沒有授權）。
+   *
+   * @returns 收回這一筆的函式。
+   */
+  adoptKernelThreadSource(
+    rowId: string,
+    threadSource: Parameters<ToolsProviderHandle['adoptThreadSource']>[1],
+    options?: Parameters<ToolsProviderHandle['adoptThreadSource']>[2],
+  ): () => void {
+    if (!this.#kernelMode) throw new Error(`${rowId} 不是核心掛的列：這棵樹沒開組合模式`);
+    return this.#provider.adoptThreadSource(
+      treeId(rowId),
+      (thread) =>
+        threadSource({
+          ...thread,
+          gate: () => {
+            throw new Error(`${rowId} 沒有授權：組合模式下的 thread.gate() 要等 #3465`);
+          },
+        }),
+      options,
+    );
+  }
+
+  /** 核心掛上的那一列現在登記著的逐條 thread 來源數（診斷與測試用）。 */
+  kernelThreadSources(rowId: string): number {
+    return this.#provider.threadSources().filter((entry) => entry.source === treeId(rowId)).length;
+  }
+
+  /**
    * 替核心掛上的那一列交出它提供的一個服務：宿主取的服務照 {@link readHostService} 讀得到，其他名字照樣折進每條 thread 的
    * `registry.services`。歸屬是那一列。
    *
