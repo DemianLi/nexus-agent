@@ -390,7 +390,7 @@ Specify subagent_type to select the agent. Usage notes:
 Writes content to a file. Creates the file if it does not exist; replaces it entirely if it does.
 
 Usage:
-- Use this tool when you intend to create a new file or replace the whole file. You do not need to read the file first.
+- Use this tool when you intend to create a new file or replace the whole file.
 - Prefer to edit existing files (with the edit_file tool) over creating new ones when possible.
 ```
 

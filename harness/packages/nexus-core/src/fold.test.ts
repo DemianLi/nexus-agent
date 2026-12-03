@@ -1472,6 +1472,7 @@ describe('檔案工具的描述跟著讀到哪與搜尋說明掛不掛（#2415�
       'edit_file',
       'ls',
       'read_file',
+      'write_file',
     ]);
 
     const search = await fold([], {
@@ -1485,16 +1486,18 @@ describe('檔案工具的描述跟著讀到哪與搜尋說明掛不掛（#2415�
       'grep',
       'ls',
       'read_file',
+      'write_file',
     ]);
   });
 
-  it('沒有 backend：兩顆都不掛，read_file、grep、glob 的描述也不換（ls、edit_file、delete 永遠精簡，#3014）', async () => {
+  it('沒有 backend：兩顆都不掛，read_file、grep、glob 的描述也不換（ls、write_file、edit_file、delete 永遠換，#3014、#3505）', async () => {
     const params = await fold([], {});
     expect(middlewareNames(params)).not.toContain(READ_CONTINUATION_MIDDLEWARE_NAME);
     expect(Object.keys(params.fileToolDescriptions ?? {}).sort()).toEqual([
       'delete',
       'edit_file',
       'ls',
+      'write_file',
     ]);
   });
 });
