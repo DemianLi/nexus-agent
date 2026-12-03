@@ -96,7 +96,7 @@ Usage:
 描述：
 
 ```text
-Find files, not directories, whose paths match a glob pattern, including hidden and ignored files. Returns absolute paths in modification-time order, oldest first. Directory searches skip symbolic links.
+Find files, not directories, whose paths match a glob pattern, including hidden and ignored files. Returns absolute paths in modification-time order, oldest first. Directory searches skip symbolic links. To search inside files use grep.
 
 Supports `*` (any characters), `**` (any directories), `?` (single character), e.g. `**/*.py`, `*.txt`, `/subdir/**/*.md`.
 ```
@@ -135,7 +135,7 @@ Files under `/conversation_history/` are the exception: they are searched as lit
 
 Directory searches skip symbolic links.
 
-Returns matching files or content per `output_mode`.
+Returns matching files or content per `output_mode`. To match file names use glob; to view a file you already know use read_file.
 ```
 
 參數：
@@ -203,7 +203,7 @@ Returns matching files or content per `output_mode`.
 描述：
 
 ```text
-Read back, verbatim, a stretch of this conversation that was replaced by a summary. Pass the entry number shown in the summary <index> (or a segment id from history_search). Returns a transcript page of up to 16000 characters; the last line gives the offset of the next page. Use it when you need an exact detail (a value, an error string, a file path, what a tool returned) that the summary does not give.
+Read back, verbatim, a stretch of this conversation that was replaced by a summary. Pass the entry number shown in the summary <index> (or a segment id from history_search; use that tool first when you do not know where the detail is). Returns a transcript page of up to 16000 characters; the last line gives the offset of the next page. Use it when you need an exact detail (a value, an error string, a file path, what a tool returned) that the summary does not give.
 ```
 
 參數：
@@ -274,7 +274,7 @@ Search the stretches of this conversation that were replaced by a summary for a 
 描述：
 
 ```text
-Lists all files in a directory.
+Lists the direct entries of one directory. To find files by name use glob; to search file contents use grep.
 ```
 
 參數：
@@ -302,7 +302,7 @@ Lists all files in a directory.
 描述：
 
 ```text
-Reads a file from the filesystem.
+Reads a file from the filesystem. To find which file or line contains something, use grep.
 
 Usage:
 - By default, it reads up to 2000 lines starting from the beginning of the file. Use `offset`/`limit` to page through large files instead of reading them whole.
@@ -594,7 +594,7 @@ Specify subagent_type to select the agent. Usage notes:
 - If an agent's description says to use it proactively, do so without waiting to be asked.
 - When only general-purpose is available, use it for any complex, context-heavy task; it has the same capabilities as the main agent.
 
-`run_in_background` 預設 true：子代理在背景跑，這次呼叫當場回它的編號，你可以接著做別的事。要等它的結果才能往下時傳 `false`，這次呼叫會等它跑完並回結果。
+子代理預設在背景跑（見 `run_in_background`）。
 ```
 
 參數：
@@ -643,7 +643,7 @@ Specify subagent_type to select the agent. Usage notes:
 - If an agent's description says to use it proactively, do so without waiting to be asked.
 - When only general-purpose is available, use it for any complex, context-heavy task; it has the same capabilities as the main agent.
 
-`run_in_background` 預設 true：子代理在背景跑，這次呼叫當場回它的編號，你可以接著做別的事。要等它的結果才能往下時傳 `false`，這次呼叫會等它跑完並回結果。
+子代理預設在背景跑（見 `run_in_background`）。
 
 選模型是選填的：省略 `model` 與 `reasoning_effort` 就沿用你現在的模型。要指定時，先用 `list_subagent_models` 看可選的模型與它的推理等級；換了模型卻沒給推理等級，就用新模型的預設。選模型只在背景委派（`run_in_background` 為 true）時可用。
 ```
@@ -1092,7 +1092,7 @@ plugin，套件 harness/packages/nexus-plugin-todo
 描述：
 
 ```text
-Record and update a structured task list for the current work. Send the ENTIRE list every call — it REPLACES the previous list (there are no partial updates, no per-item edits). Use it to plan multi-step work and show progress: add one todo per concrete step before you start. Mark every todo being actively worked on `in_progress` — several at once when work genuinely runs in parallel (e.g. concurrent subagents or background commands), one for sequential work; while work remains, at least one task should be `in_progress`. Mark a todo `completed` the moment it is done (do not batch completions), and allow no `in_progress` item only once all work is complete. Skip the list for trivial single-step tasks. Statuses: `pending` (not started), `in_progress` (being worked on now), `completed` (finished).
+Record the task list for multi-step work; skip it for single-step tasks. Every call REPLACES the whole list. Mark what you are working on `in_progress` (several at once only when they really run in parallel). Mark a todo `completed` as soon as it is done.
 ```
 
 參數：
