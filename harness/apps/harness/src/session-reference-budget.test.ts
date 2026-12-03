@@ -10,7 +10,7 @@
 
 import { HumanMessage, SystemMessage } from '@langchain/core/messages';
 import { estimateRequestTokens, SessionLog, windowThreshold } from '@nexus/core';
-import { HARNESS_IDENTITY_SENTENCE } from '@nexus/plugin-system-prompt';
+import { systemPromptConfigSchema, systemPromptSectionsOf } from '@nexus/plugin-system-prompt';
 import { describe, expect, it } from 'vitest';
 
 import { liveModelConfigSchema } from './settings/live-model.js';
@@ -187,12 +187,11 @@ describe('出廠比例夠中文用嗎（驗收 H）', () => {
     contextWindow: entry.contextWindow,
     maxOutputTokens: entry.maxTokens,
   });
-  // 出廠 system prompt：身分句加部署的前後綴（`cordis.yml` 的 `system-prompt` 那一列）。
-  const systemPrompt = [
-    String((shipped.get('system-prompt') as { personaPrefix?: string }).personaPrefix),
-    HARNESS_IDENTITY_SENTENCE,
-    String((shipped.get('system-prompt') as { personaSuffix?: string }).personaSuffix),
-  ].join('\n');
+  const systemPrompt = systemPromptSectionsOf(
+    systemPromptConfigSchema.parse(shipped.get('system-prompt')),
+  )
+    .map((section) => section.text)
+    .join('\n');
 
   /** 三條上限大小的純中文來源加 system prompt，占摘要門檻的幾倍（`calibration` 是校正係數）。 */
   function loadAgainstThreshold(fraction: number, calibration: number) {

@@ -727,8 +727,8 @@ serve 上那條對話建不起來，回應與伺服器日誌照上面「對話�
 
 三件要知道的事：
 
-- `skill-catalog` 與 `memory` 那兩段各有一塊固定的說明文字（幾千位元組），不會縮。窗口很小的模型上，就算條目全部延後，
-  這一段的 `bytes` 仍可能大於 `limit`。
+- `skill-catalog` 與 `memory` 那兩段各有一塊固定的說明文字（`skill-catalog` 的幾百位元組，`memory` 的幾千位元組），不會縮。
+  窗口很小的模型上，就算條目全部延後，這一段的 `bytes` 仍可能大於 `limit`。
 - 技能目錄裡每一條描述原有的字數截斷沒有變：那是摘要欄，正文本來就要另外讀。
 - 延後之後模型要多一次讀檔才看得到內容，也可能不讀。`deferredBytes` 一直出現在同一個來源上，就該縮那份檔，或調它的上限。
 
@@ -3191,28 +3191,51 @@ thread 的第一句話開跑、主回覆的第一次模型呼叫送出之後，�
 
 ### 部署方的身分與 persona
 
-系統提示詞最前面那句身分、以及前後各一段，由 `system-prompt` 這一列決定
-（[#720](https://github.com/DemianLi/nexus-agent/issues/720)，照 dsh 的 `systemPrompt` 三格）。出貨值是：
+系統提示詞的身分、核心規則、以及前後各一段，由 `system-prompt` 這一列決定
+（[#720](https://github.com/DemianLi/nexus-agent/issues/720)，身分句與前後綴三格照 dsh 的 `systemPrompt`）。出貨值是：
 
 ```yaml
 - id: system-prompt
   config:
-    includeHarnessIdentity: false # 設成 true 時，最前面多一句 "You are an AI agent powered by nexus-agent."
-    personaPrefix: 'You are the internal chatbot assistant of an enterprise, powered by the {{model}} model.'
+    includeHarnessIdentity: false # 沒開 core 時設成 true，最前面多一句 "You are an AI agent powered by nexus-agent."
+    core: true # 核心規則，身分寫在它的第一塊；見下面〈核心提示詞、領域包與組織設定〉
+    personaPrefix: ''
     personaSuffix: ''
 ```
 
-送給模型的順序是：**身分句、前綴、（基座與各 plugin 附加的指引）、後綴**。後綴掛成 `last`，
+送給模型的順序是：**身分句、核心、領域包、組織設定、前綴、（基座與各 plugin 附加的指引）、後綴**。後綴掛成 `last`，
 排在每一顆會往提示詞附加文字的 middleware 內側，所以不論掛了 `--workspace`、skills 或子代理，
-它都是最後一段；子代理也拿到同樣的前後綴。
+它都是最後一段；子代理也拿到同樣的這幾段。
 
-- **`config` 是整份替換**：想只改後綴，前綴要一起重述，否則前綴回到空字串。
+- **`config` 是整份替換**：想只改後綴，其餘格子要一起重述，否則回到預設值（`core` 的預設是不開、身分句的預設是開）。
 - **插值是嚴格的**：只認 `{{model}}`（這個 agent 的模型）與 `{{cwd}}`，寫了別的名字就是
   **啟動失敗**（CLI 與 `serve` 都在進對話、印網址之前報出來，指名是哪一格哪個變數）。不是空字串、也不是原樣保留。
 - **`{{cwd}}` 是 `/`**：agent 看到的檔案系統是虛擬的（掛了 `--workspace` 也是），
   真實路徑不會告訴模型。
-- 三格都空、身分句也關掉時，這顆 middleware 根本不掛。
+- 沒有任何一段有字（身分句與核心都關掉、其餘都空）時，這顆 middleware 根本不掛。
 - 這一列是必掛的：`disabled: true` 或設定寫壞，整個起不來。
+
+#### 核心提示詞、領域包與組織設定
+
+同一列另有五格（[#3502](https://github.com/DemianLi/nexus-agent/issues/3502)）。出貨清單只開 `core`，其餘四格沒寫、用預設：
+
+| 鍵 | 預設 | 作用 |
+| --- | --- | --- |
+| `core` | `false` | 放上核心規則。英文原稿在 [`core.en.md`](../harness/packages/nexus-plugin-system-prompt/core/core.en.md)，中文對照 [`core.zh.md`](../harness/packages/nexus-plugin-system-prompt/core/core.zh.md) 不出貨 |
+| `agentName` | `the internal chatbot assistant` | 核心裡的助理名稱 |
+| `organizationName` | `an enterprise` | 核心裡的組織名稱 |
+| `domainPack` | 空 | 行業規則原文，建議 800 字內；門檻值、SOP、聯絡人不放這裡 |
+| `tenantConfig` | 空 | 組織自己的設定原文 |
+
+三塊依「核心、領域包、組織設定」排在身分句之後、`personaPrefix` 之前；空的整塊不出現。子代理同樣帶著。
+核心的第一塊講身分：開 `core` 時身分句不放（`includeHarnessIdentity` 不起作用），`personaPrefix` 不用再寫身分。
+`domainPack`、`tenantConfig` 跟前後綴一樣是嚴格插值；`core` 開著時 `agentName`、`organizationName` 不能含 `{{`。
+身分句、這三塊與前綴合起來算 `system-prompt-prefix` 的注入預算（必帶，見〈各注入源的用量〉那張表），超過時組不起 thread。
+
+完整的判斷方法不常駐，是一份 skill：[`judgment-method/SKILL.md`](../harness/packages/nexus-plugin-system-prompt/skills/judgment-method/SKILL.md)
+（中文對照 [`judgment-method.zh.md`](../harness/packages/nexus-plugin-system-prompt/core/judgment-method.zh.md) 不出貨）。
+出貨清單不會自己登記它：把整個 `judgment-method/` 資料夾放進工作區的 `skills/`，清單上就列得出來，模型需要時用 `read_file` 讀全文。
+工作區裡只要有任何一份 skill，系統提示詞就多一段 skill 指引。
 
 ### 時間讀數：`time-context`
 

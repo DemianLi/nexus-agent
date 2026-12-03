@@ -40,7 +40,7 @@ const threePart = await shippedPluginsWithConfig('system-prompt', {
   personaSuffix: 'Your working directory is {{cwd}}.',
 });
 const SHIPPED_ROLE =
-  'You are the internal chatbot assistant of an enterprise, powered by the scripted model.';
+  '<role>\nYou are the internal chatbot assistant of an enterprise, powered by the scripted model.';
 const silent = { log: () => undefined, error: () => undefined };
 
 const IDENTITY = 'You are an AI agent powered by nexus-agent.';
@@ -111,10 +111,11 @@ async function cliPrompt(
 }
 
 describe('CLI 與 serve 共用的產品組裝：出貨值', () => {
-  it('出貨值只有一句角色，開頭是它，後面接指引；沒有身分句、沒有 cwd 句', async () => {
+  it('出貨值是核心規則，開頭是角色，後面接指引；沒有身分句、沒有 cwd 句', async () => {
     const text = await cliPrompt(shipped);
     expect(text.startsWith(SHIPPED_ROLE)).toBe(true);
-    expect(text.indexOf(SHIPPED_ROLE)).toBeLessThan(text.indexOf(GUIDANCE));
+    expect(text.indexOf('</output>')).toBeGreaterThan(0);
+    expect(text.indexOf('</output>')).toBeLessThan(text.indexOf(GUIDANCE));
     expect(occurrences(text, SHIPPED_ROLE)).toBe(1);
     expect(text).not.toContain(IDENTITY);
     expect(text).not.toContain('working directory');
