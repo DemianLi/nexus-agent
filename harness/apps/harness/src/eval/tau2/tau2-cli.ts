@@ -166,7 +166,9 @@ async function main(argv: readonly string[]): Promise<void> {
     return;
   }
   const domain = await describeDomain(argv);
-  const sizes = compositionBytes(await composeTau2(domain, DEFAULT_LIVE_MODEL_ID));
+  const sizes = compositionBytes(
+    await composeTau2(domain, DEFAULT_LIVE_MODEL_ID, argv.includes('--without-policy-skill')),
+  );
   console.log(
     `位元組：系統提示詞 ${sizes.system}、內建工具 ${sizes.builtinTools}、MCP 工具 ${sizes.mcpTools}\n領域包 ${Buffer.byteLength(AIRLINE_DOMAIN_PACK, 'utf8')} 位元組（上限 ${DOMAIN_PACK_BYTES_LIMIT}）`,
   );

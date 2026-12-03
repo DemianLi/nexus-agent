@@ -6,7 +6,12 @@ import { describe, expect, it } from 'vitest';
 
 import { shippedServePlugins } from '../../fixtures.js';
 import { ScriptedChatModel } from '../../scripted-model.js';
-import { loadTau2Plugins, tau2Patch } from './composition.js';
+import {
+  AIRLINE_DOMAIN_PACK,
+  loadTau2Plugins,
+  POLICY_SKILL_PATH,
+  tau2Patch,
+} from './composition.js';
 import { FIXTURE_DOMAIN, fixtureDriver } from './driver.fixture.js';
 import { driverEnvironment } from './driver-process.js';
 import { compositionBytes, composeTau2, measureTokens } from './measure.js';
@@ -153,6 +158,24 @@ describe('組裝與量測', () => {
     expect(plugins.map((entry) => entry.id)).toContain('tau2-airline-mcp');
   });
 
+  it('領域包走 system-prompt 的 domainPack，出貨的核心照開', async () => {
+    const plugins = await loadTau2Plugins('http://127.0.0.1:1/mcp');
+    expect(plugins.find((entry) => entry.id === 'system-prompt')?.config).toMatchObject({
+      core: true,
+      domainPack: AIRLINE_DOMAIN_PACK,
+    });
+    const { systemText } = await composeTau2(FIXTURE_DOMAIN);
+    expect(systemText).toContain('<role>');
+    expect(systemText).toContain(`<domain_pack>\n${AIRLINE_DOMAIN_PACK}\n</domain_pack>`);
+  });
+
+  it('不放政策 skill 時，量到的組成也沒有它', async () => {
+    expect((await composeTau2(FIXTURE_DOMAIN)).systemText).toContain(POLICY_SKILL_PATH);
+    expect((await composeTau2(FIXTURE_DOMAIN, undefined, true)).systemText).not.toContain(
+      POLICY_SKILL_PATH,
+    );
+  });
+
   it('內建工具與 MCP 工具分開量', async () => {
     const composition = await composeTau2(FIXTURE_DOMAIN);
     expect(composition.mcpTools).toHaveLength(2);
@@ -187,5 +210,10 @@ describe('τ² 子行程的環境', () => {
       'PATH',
       'PYTHONDONTWRITEBYTECODE',
     ]);
+    expect(env).toMatchObject({
+      HF_HUB_OFFLINE: '1',
+      LITELLM_LOCAL_MODEL_COST_MAP: 'True',
+      PYTHONDONTWRITEBYTECODE: '1',
+    });
   });
 });

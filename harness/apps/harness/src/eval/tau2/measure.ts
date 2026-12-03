@@ -7,12 +7,7 @@ import { tagModelRoute } from '@nexus/core';
 import { ScriptedChatModel } from '../../scripted-model.js';
 import { toAgentInvocation } from '../../messages.js';
 import { openBenchmarkAgent } from '../assembly.js';
-import {
-  loadTau2Plugins,
-  MCP_SERVER_NAME,
-  POLICY_SKILL_FILE,
-  policySkillText,
-} from './composition.js';
+import { loadTau2Plugins, MCP_SERVER_NAME, policySkillFiles } from './composition.js';
 import type { DomainDescription } from './protocol.js';
 import { startToolServer, ToolGate } from './tool-server.js';
 
@@ -28,6 +23,7 @@ const nameOf = (tool: unknown): string =>
 export async function composeTau2(
   domain: DomainDescription,
   modelId?: string,
+  withoutPolicySkill = false,
 ): Promise<Tau2Composition> {
   const model = new ScriptedChatModel({ turns: [{ content: '好。' }] });
   const tagged = modelId === undefined ? model : tagModelRoute(model, { model: modelId });
@@ -37,7 +33,7 @@ export async function composeTau2(
     const opened = await openBenchmarkAgent({
       model: tagged,
       plugins: await loadTau2Plugins(server.url),
-      sharedFiles: { [POLICY_SKILL_FILE]: policySkillText(domain.policy) },
+      sharedFiles: policySkillFiles(domain.policy, withoutPolicySkill),
     });
     try {
       await opened.agent.invoke(toAgentInvocation('你好'), {
