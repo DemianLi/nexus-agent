@@ -209,7 +209,6 @@ describe('有沒有圍堵沒交到樹上', () => {
   });
 });
 
-/** 出貨清單，`permission-presets` 那一列換成同名、掛得起來但不提供服務的插件。 */
 function presetsRowWithoutService(onDispose: () => void): readonly PluginEntry[] {
   const plugin = {
     name: PERMISSION_PRESETS_PLUGIN_NAME,
