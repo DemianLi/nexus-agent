@@ -77,12 +77,17 @@ FULL_RE = re.compile(r'^\.github/(workflows|scripts|actions)/')
 # per-thread 行程模型（#2341）在 TS 那一側的檔也算接縫（清單見下面 regex 的最後一行）：sandbox-spawner 那個 job 拿同一個 crate 編出的監督行程
 # 跑 `per-thread.integration.test.ts`。serve.ts 與 wire-handler.ts 刻意不算：這兩支常被碰到（量測：2026-11-07 往前 30 天，origin/develop 上碰
 # apps/harness/src 的 434 個 commit 裡 134 個碰到其一），算進來這些 PR 都要編 Rust；只改它們的功能 PR 要等合併後完整一輪才測得到。
+_COMPOSITION_TS = (
+    r'^packages/nexus-sdk/src/v2\.ts$'
+    r'|^apps/harness/src/(kernel-\S*|pair-leaf\S*|plugin-tree|composition-inventory\.testkit)\.'
+)
 RUST_RE = re.compile(
-    r'^native/sandbox-spawner/'
+    _COMPOSITION_TS +
+    r'|^native/sandbox-spawner/'
     r'|^packages/nexus-plugin-workspace-changes/src/git\.'
     r'|^packages/nexus-host-bridge/'
-    r'|^apps/harness/src/(sandbox-protocol|sandbox-spawner\S*|tool-process|tool-launcher|ripgrep-sandbox|ripgrep-runner|git-sandbox\S*|mcp-sandbox\S*|kernel-file-lock\S*)\.'
-    r'|^apps/harness/src/(process-launcher|front-process|front-wire|front-forward|supervisor-client|supervisor-protocol|conversation-process|conversation-control|pair-leaf\S*|kernel-(?:leaf|tree|v2|conformance|composition-testkit)\S*|host-client|peer-socket-auth|forwarded-principal|per-thread\S*)\.'
+    r'|^apps/harness/src/(sandbox-protocol|sandbox-spawner\S*|tool-process|tool-launcher|ripgrep-sandbox|ripgrep-runner|git-sandbox\S*|mcp-sandbox\S*)\.'
+    r'|^apps/harness/src/(process-launcher|front-process|front-wire|front-forward|supervisor-client|supervisor-protocol|conversation-process|conversation-control|host-client|peer-socket-auth|forwarded-principal|per-thread\S*)\.'
 )
 
 
