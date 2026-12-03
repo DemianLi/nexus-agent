@@ -979,27 +979,45 @@ export function toCompletionsTool(
 
 /**
  * 送出去的那一份工具定義：參數 schema 拿掉模型用不到、每支都帶的兩樣（工具 schema 有 token 上限）——`$schema` 宣告，以及
- * `additionalProperties: false`。多出來的鍵照樣由執行端驗參數的 schema 擋；`additionalProperties` 是一份 schema 時（任意鍵的物件）原樣留著。
+ * `additionalProperties: false`。多出來的鍵照樣由執行端驗參數的 schema 擋。`strict` 工具原樣送：OpenAI 的 strict 要求每層物件都帶
+ * `additionalProperties: false`。
  */
 function toSentTool(toolDef: unknown): unknown {
-  const parameters = (toolDef as { function?: { parameters?: unknown } }).function?.parameters;
-  if (parameters === undefined) return toolDef;
-  const withFunction = toolDef as { function: Record<string, unknown> };
+  const fn = (toolDef as { function?: { parameters?: unknown; strict?: boolean } }).function;
+  if (fn?.parameters === undefined || fn.strict === true) return toolDef;
   return {
-    ...withFunction,
-    function: { ...withFunction.function, parameters: slimSchema(parameters) },
+    ...(toolDef as object),
+    function: { ...fn, parameters: slimSchema(fn.parameters) },
   };
 }
 
-function slimSchema(node: unknown): unknown {
-  if (Array.isArray(node)) return node.map(slimSchema);
-  if (typeof node !== 'object' || node === null) return node;
+/** 值是「名字 → schema」的關鍵字：名字是資料（參數可能就叫 `$schema`），只走它們的值。 */
+const SCHEMA_MAPS = new Set(['properties', 'patternProperties', '$defs', 'definitions']);
+/** 值是一份或一串 schema 的關鍵字。其餘（`default`、`const`、`enum`、`examples`…）是資料，原樣。 */
+const SCHEMA_VALUES = new Set([
+  'items',
+  'prefixItems',
+  'anyOf',
+  'oneOf',
+  'allOf',
+  'not',
+  'additionalProperties',
+]);
+
+function slimSchema(schema: unknown): unknown {
+  if (Array.isArray(schema)) return schema.map(slimSchema);
+  if (typeof schema !== 'object' || schema === null) return schema;
   return Object.fromEntries(
-    Object.entries(node)
+    Object.entries(schema)
       .filter(
         ([key, value]) => key !== '$schema' && !(key === 'additionalProperties' && value === false),
       )
-      .map(([key, value]) => [key, slimSchema(value)]),
+      .map(([key, value]) => {
+        if (SCHEMA_VALUES.has(key)) return [key, slimSchema(value)];
+        if (!SCHEMA_MAPS.has(key)) return [key, value];
+        const named = Object.entries(value as Record<string, unknown>);
+        return [key, Object.fromEntries(named.map(([name, each]) => [name, slimSchema(each)]))];
+      }),
   );
 }
 
