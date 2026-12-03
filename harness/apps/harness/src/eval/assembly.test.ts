@@ -119,7 +119,7 @@ describe('每次模型呼叫都記下請求與用量', () => {
     const calls = await record(STANDARD);
     expect(calls).toHaveLength(3);
     for (const call of calls) {
-      expect(call.system).toContain('You are an AI agent powered by nexus-agent.');
+      expect(call.system).toContain('internal chatbot assistant');
       expect(call.tools.map((tool) => tool.name)).toEqual(
         expect.arrayContaining(['write_file', 'read_file', 'edit_file', 'grep']),
       );
@@ -145,7 +145,7 @@ describe('每次模型呼叫都記下請求與用量', () => {
       }),
     ).rejects.toThrow();
     expect(calls.length).toBeGreaterThanOrEqual(2);
-    expect(calls[0]?.system).toContain('nexus-agent');
+    expect(calls[0]?.system).toContain('internal chatbot assistant');
     expect(calls[0]?.inputTokens).toBe(140);
     expect(calls.at(-1)?.inputTokens).toBeUndefined();
   });
@@ -183,6 +183,16 @@ describe('request/system 會隨出貨提示詞變、不改就不變', () => {
     expect(await shippedSystemPrompt()).toBe(sent?.system);
     const changed = await withPersona('You are a terse assistant.');
     expect(await shippedSystemPrompt(changed)).toContain('You are a terse assistant.');
+  });
+});
+
+describe('出貨的系統提示詞只有一句角色（#3017）', () => {
+  it('不含 cwd 句；角色句只出現一次', async () => {
+    const text = await shippedSystemPrompt();
+    expect(text).not.toContain('working directory');
+    expect(text.match(/internal chatbot assistant/g)).toHaveLength(1);
+    expect(text).not.toContain('You are an AI agent powered by');
+    expect(text).not.toMatch(/Read (an existing|a) file before|fs-observation-policy/u);
   });
 });
 

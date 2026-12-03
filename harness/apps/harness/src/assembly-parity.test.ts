@@ -48,8 +48,7 @@ vi.mock('@nexus/core', async (importOriginal) => {
  * **唯一的明文例外：`read_file` 的描述**（[#1563](https://github.com/DemianLi/nexus-agent/issues/1563)）。自有組裝經 `createFilesystemMiddleware` 的
  * `customToolDescriptions` 換掉預設行數與行號格式（`agent-assembly.ts`、`fs-tool-descriptions.ts`），`createDeepAgent` 不轉發那個選項，
  * 所以這個工具的描述兩邊**必然不同**，見 {@link DESCRIPTION_EXCEPTIONS}。**例外是收緊的**：把自有那邊換上去的那段換回基座的原文，整份必須與基座逐位元組相同，
- * 所以組裝路徑上別的描述漂移（多一句、少一句）一樣抓得到。其餘一切——工具清單、每個工具的參數 schema、其他工具的描述、系統提示（先讀後改那兩句由
- * 同一顆 middleware 追加，兩邊都有）——仍逐位元組相同。
+ * 所以組裝路徑上別的描述漂移（多一句、少一句）一樣抓得到。其餘一切——工具清單、每個工具的參數 schema、其他工具的描述、系統提示——仍逐位元組相同。
  *
  * 這條測試在 `deepagents` 被拿乾淨之前同時是升版絆索：基座改了組裝（多一顆 middleware、換順序、改提示），
  * 它會在這裡紅，而不是在生產上才發現。基座拿乾淨之後這條測試連同 `createDeepAgent` 的 import 一起拿掉。

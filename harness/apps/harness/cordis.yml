@@ -216,10 +216,9 @@
 - id: token-meter
   name: '@nexus/plugin-token-meter'
 
-# 系統提示詞的身分與 persona（#720、#1477）：三格設定；出貨的前綴是英文，開頭句不自稱寫程式。後綴的 `{{cwd}}` 句是我們的。
-# 順序是身分句 → 前綴 → 其餘（含組裝點傳的那句指引）→ 後綴，**後綴永遠是最後一段**。
+# 順序是身分句 → 核心、領域包、組織設定 → 前綴 → 其餘（含組裝點傳的那句指引）→ 後綴，**後綴永遠是最後一段**。
 #
-# 這一列是樹上的函式插件，**提供 `systemPrompt` 服務**（`@nexus/system-prompt` 1.2.0）：三格設定是服務自己的設定，建好之後自己登記三段。
+# 這一列是樹上的函式插件，**提供 `systemPrompt` 服務**（`@nexus/system-prompt` 1.2.0）：設定是服務自己的，建好之後自己登記各段。
 # 宿主在組 thread 時取一次快照，之後每次模型呼叫只代入變數（`harness/apps/harness/src/system-prompt-middleware.ts`）。
 #
 # - `includeHarnessIdentity`：最前面一句 "You are an AI agent powered by nexus-agent."。
@@ -228,15 +227,19 @@
 #   **`{{cwd}}` 是檔案工具的位址空間裡的根（`/`），不是主機路徑**：工具收不下主機路徑（登記在
 #   `@nexus/plugin-system-prompt` 的檔頭）。
 #
-# **patch 是整份取代 `config`**：只寫 `includeHarnessIdentity: false` 的話，前後綴也回到空。所以這一列三格全部寫出來。
+# - `core`：常駐的核心規則，第一塊就是身分，所以身分句關著、前綴空著。其餘格子（`agentName`、`organizationName`、
+#   `domainPack`、`tenantConfig`）見 `docs/operations.md`〈核心提示詞、領域包與組織設定〉。
+#
+# **patch 是整份取代 `config`**：沒重述的格子回到預設，`core` 的預設是不開、身分句的預設是開。
 # 這一列掉了（設定寫壞）整個起不來（`startup-audit.ts` 的必掛名單）：靜靜少了身分與 persona，比大聲失敗更糟。
 # 子代理也帶部署 persona（它們的請求走同一顆 middleware）。
 - id: system-prompt
   name: '@nexus/plugin-system-prompt'
   config:
-    includeHarnessIdentity: true
-    personaPrefix: 'You are a helpful assistant powered by the {{model}} model.'
-    personaSuffix: 'Your working directory is {{cwd}}.'
+    includeHarnessIdentity: false
+    core: true
+    personaPrefix: ''
+    personaSuffix: ''
 
 # ── core 的設定 ──────────────────────────────────────────────────────────────
 #
@@ -621,7 +624,7 @@
 # 預設值就是出廠的常數（讀一頁 2000 行、一行 2000 字元、一頁 50 KiB、
 # 檔案達 10 MiB 改串流讀）。數值都要是正整數，否則載入時就拋。
 # `write: false`：模型看不到 `write_file` 與 `delete`（基座多一顆會改檔的 `delete`，歸到寫入面）；
-# `edit: false`：模型看不到 `edit_file`。關掉的工具根本不在送給模型的清單裡，「先讀後改」那句提示也跟著不出現。
+# `edit: false`：模型看不到 `edit_file`。關掉的工具根本不在送給模型的清單裡。
 # 這跟 `read-only` 圍堵是兩件事：圍堵是模型叫了再被擋，這裡是模型看不到。部署「只讀的知識助理」兩個一起關。
 # `read` 這一格收了但只認 `true`（基座要求 `read_file` 一定在），寫 `false` 載入失敗。
 # **這一列關不掉**：寫 `disabled: true` 啟動失敗（`plugin-config.ts` 的 `PROTECTED_ENTRY_NAMES`）。關掉它會讓所有檔案工具全開、上限回到常數，

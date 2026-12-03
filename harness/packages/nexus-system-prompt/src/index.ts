@@ -32,7 +32,7 @@
  * | 5 | section 的 `text` 只收字串；傳進來的物件帶 `complete` 或 `interpolate` 就在登記時拋 | 快照要完整；沒有消費者 |
  * | 6 | `model`、`cwd` 由 `system-prompt` 那一列登記；`variable(name)` **只登記名字**，值由宿主每次模型呼叫交 | #1477 Q2 (a) 與 PM 更正 2：`model` 要跟著那一步實際用的模型走（#723），組 thread 時求值就定死了 |
  * | 7 | Config 只有身分句開關、前綴、後綴、核心開關與兩個名字、領域包、組織設定 | 管執行期上下文與工具段的設定還沒有消費者 |
- * | 8 | 有 `cwd` 變數，而且出貨值（`cordis.yml` 的後綴）依賴它 | 我們的出貨文案引用了 `{{cwd}}`；要不要拿掉不在 #1477。見 `@nexus/plugin-system-prompt` 檔頭 |
+ * | 8 | 有 `cwd` 變數 | 部署者的前後綴可以引用；出貨值不引用。見 `@nexus/plugin-system-prompt` 檔頭 |
  * | 9 | **掛載當下**驗語法與名字（寫壞起不來，#720），渲染照 `interpolateStrict`，訊息是中文 | #1446 Q1 (a)：遷移卡不改行為，#720 由 demian 拍板 |
  * | 10 | section 的 order 只收 ≤ `DEPLOYMENT_PERSONA_PREFIX` 或 ≥ `DEPLOYMENT_PERSONA_SUFFIX`，中間的登記時拋 | 帶 `complete`／`interpolate` 的中間段與由服務組裝的中間段，渲染規則留給第一個用到它的遷移卡；插件經 `thread.section()` 交、不經這個服務的 `PLAN_POLICY` 與 `PLUGIN_POLICY` 中段不算 |
  *

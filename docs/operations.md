@@ -851,7 +851,7 @@ CLI 用 `--resume <run 目錄>` 讀回那個目錄裡 root 的那一份日誌、
 
 **搜尋結果看筆數、不看字數**：`grep` 命中超過 `tool-fs-search` 那一列的 `grepMaxMatches`（出貨 250）、`glob` 或 `ls` 超過 `globMaxResults`（出貨 100）時，模型只收到前段，結尾一句帶路徑的定位（`Full grep result stored at: …`），完整結果存進上面那個暫存目錄，用 `read_file` 照路徑讀。`grep` 只管逐行命中（`content`）那種輸出，`count`／`files_with_matches` 照原樣。暫存目錄寫不進去、或沒有會話日誌時照樣只留前段，結尾改講沒存到，搜尋不算失敗。把那一列標成 `disabled: true` 就回到基座原樣：超過 80,000 字元由工具自己截掉，原文不留。
 
-**`glob` 與 `grep` 的語意、檔案工具組態**（[#1605](https://github.com/DemianLi/nexus-agent/issues/1605)）：`glob` 跟 `grep` 一樣走內附 ripgrep（`rg --files`，`--no-ignore --hidden`），不列 `.git`、`.svn`、`.hg`、`.bzr`、`.jj`、`.sl` 底下的任何內容，結果照修改時間排序（舊的在前），不跟 symlink；沒有 `/` 的 pattern 比檔名、任何深度，帶 `/` 的從工作區根錨定。`grep` 的 `pattern` 是 ripgrep 正規式，`glob` 參數是一個檔案過濾（不收空字串、`!` 否定、逗號清單），不合法回 `SEARCH_INVALID_PATTERN`；每一行命中文字限在 `tool-fs-search` 那一列的 `grepMaxLineBytes`（出貨 2000）位元組內，在 UTF-8 邊界上切並加 ` (line truncated)`。`tool-fs` 那一列（出貨全開）：`write: false` 關掉 `write_file` 與 `delete`、`edit: false` 關掉 `edit_file`，關掉的工具不進模型的工具清單，對應的「先讀後改」提示也跟著不出現；`readLimit`、`readMaxLineLength`、`readMaxBytes`、`readStreamMinSize` 調讀檔的上限（正整數）；`read: false` 載入就失敗（基座要求 `read_file` 在清單裡）。這一列**關不掉**：標成 `disabled: true` 啟動就失敗（關掉它只會讓所有檔案工具全開，原本寫了 `write: false` 的部署反而把寫檔放回來）。這一列管的是模型看得到什麼，圍堵（`read-only` 之類）管叫了會怎樣，兩者可以疊用。升級的差異見 [`docs/upgrade-guide/v0.5.19/file-search-and-tool-fs/guide.md`](upgrade-guide/v0.5.19/file-search-and-tool-fs/guide.md)。
+**`glob` 與 `grep` 的語意、檔案工具組態**（[#1605](https://github.com/DemianLi/nexus-agent/issues/1605)）：`glob` 跟 `grep` 一樣走內附 ripgrep（`rg --files`，`--no-ignore --hidden`），不列 `.git`、`.svn`、`.hg`、`.bzr`、`.jj`、`.sl` 底下的任何內容，結果照修改時間排序（舊的在前），不跟 symlink；沒有 `/` 的 pattern 比檔名、任何深度，帶 `/` 的從工作區根錨定。`grep` 的 `pattern` 是 ripgrep 正規式，`glob` 參數是一個檔案過濾（不收空字串、`!` 否定、逗號清單），不合法回 `SEARCH_INVALID_PATTERN`；每一行命中文字限在 `tool-fs-search` 那一列的 `grepMaxLineBytes`（出貨 2000）位元組內，在 UTF-8 邊界上切並加 ` (line truncated)`。`tool-fs` 那一列（出貨全開）：`write: false` 關掉 `write_file` 與 `delete`、`edit: false` 關掉 `edit_file`，關掉的工具不進模型的工具清單（`edit_file` 描述裡那句先讀後改跟著工具一起不出現）；`readLimit`、`readMaxLineLength`、`readMaxBytes`、`readStreamMinSize` 調讀檔的上限（正整數）；`read: false` 載入就失敗（基座要求 `read_file` 在清單裡）。這一列**關不掉**：標成 `disabled: true` 啟動就失敗（關掉它只會讓所有檔案工具全開，原本寫了 `write: false` 的部署反而把寫檔放回來）。這一列管的是模型看得到什麼，圍堵（`read-only` 之類）管叫了會怎樣，兩者可以疊用。升級的差異見 [`docs/upgrade-guide/v0.5.19/file-search-and-tool-fs/guide.md`](upgrade-guide/v0.5.19/file-search-and-tool-fs/guide.md)。
 
 **模型照抄檔案不保證逐字**（[#2286](https://github.com/DemianLi/nexus-agent/issues/2286)）：`read_file` 每行前面帶右靠齊的行號與 tab，工具描述叫模型不要把它們放進 `write_file` 或 `edit_file`，但這只是提示，寫入時沒有檢查，`write_file` 帶著前綴不會出錯。2026-11-02 用出廠預設模型複製一份 8 行檔，更正描述前後各 5 次都沒有一次逐字相符，有行號前綴寫進檔案，也有開頭空白走樣，沒有量到更正帶來改善。要逐字複製重要內容時，從外面核對結果；根因追在 [#2289](https://github.com/DemianLi/nexus-agent/issues/2289)。
 
@@ -3192,31 +3192,32 @@ thread 的第一句話開跑、主回覆的第一次模型呼叫送出之後，�
 ### 部署方的身分與 persona
 
 系統提示詞最前面那句身分、以及前後各一段，由 `system-prompt` 這一列決定
-（[#720](https://github.com/DemianLi/nexus-agent/issues/720)，照 dsh 的 `systemPrompt` 三格）。出貨值是：
+（[#720](https://github.com/DemianLi/nexus-agent/issues/720)，身分句與前後綴三格照 dsh 的 `systemPrompt`）。出貨值是：
 
 ```yaml
 - id: system-prompt
   config:
-    includeHarnessIdentity: true # 最前面那句 "You are an AI agent powered by nexus-agent."
-    personaPrefix: 'You are a helpful assistant powered by the {{model}} model.'
-    personaSuffix: 'Your working directory is {{cwd}}.'
+    includeHarnessIdentity: false # 設成 true 時，最前面多一句 "You are an AI agent powered by nexus-agent."
+    core: true # 核心規則，身分寫在它的第一塊；見下面〈核心提示詞、領域包與組織設定〉
+    personaPrefix: ''
+    personaSuffix: ''
 ```
 
-送給模型的順序是：**身分句、前綴、（基座與各 plugin 附加的指引）、後綴**。後綴掛成 `last`，
+送給模型的順序是：**身分句、核心、領域包、組織設定、前綴、（基座與各 plugin 附加的指引）、後綴**。後綴掛成 `last`，
 排在每一顆會往提示詞附加文字的 middleware 內側，所以不論掛了 `--workspace`、skills 或子代理，
-它都是最後一段；子代理也拿到同樣的前後綴。
+它都是最後一段；子代理也拿到同樣的這幾段。
 
-- **`config` 是整份替換**：想只改後綴，前綴要一起重述，否則前綴回到空字串。
+- **`config` 是整份替換**：想只改後綴，其餘格子要一起重述，否則回到預設值（`core` 的預設是不開、身分句的預設是開）。
 - **插值是嚴格的**：只認 `{{model}}`（這個 agent 的模型）與 `{{cwd}}`，寫了別的名字就是
   **啟動失敗**（CLI 與 `serve` 都在進對話、印網址之前報出來，指名是哪一格哪個變數）。不是空字串、也不是原樣保留。
 - **`{{cwd}}` 是 `/`**：agent 看到的檔案系統是虛擬的（掛了 `--workspace` 也是），
   真實路徑不會告訴模型。
-- 沒有任何一段有字（身分句關掉、其餘都空或沒開）時，這顆 middleware 根本不掛。
+- 沒有任何一段有字（身分句與核心都關掉、其餘都空）時，這顆 middleware 根本不掛。
 - 這一列是必掛的：`disabled: true` 或設定寫壞，整個起不來。
 
 #### 核心提示詞、領域包與組織設定
 
-同一列另有五格（[#3502](https://github.com/DemianLi/nexus-agent/issues/3502)），出貨清單都沒寫，也就是都不開：
+同一列另有五格（[#3502](https://github.com/DemianLi/nexus-agent/issues/3502)）。出貨清單只開 `core`，其餘四格沒寫、用預設：
 
 | 鍵 | 預設 | 作用 |
 | --- | --- | --- |
@@ -3227,7 +3228,7 @@ thread 的第一句話開跑、主回覆的第一次模型呼叫送出之後，�
 | `tenantConfig` | 空 | 組織自己的設定原文 |
 
 三塊依「核心、領域包、組織設定」排在身分句之後、`personaPrefix` 之前；空的整塊不出現。子代理同樣帶著。
-核心的第一塊已經講了身分：開 `core` 時，請在同一份 `config` 寫 `includeHarnessIdentity: false`、不要寫 `personaPrefix`（程式不會替你關）。
+核心的第一塊已經講了身分：開 `core` 時，請在同一份 `config` 寫 `includeHarnessIdentity: false`、`personaPrefix` 留空（程式不會替你關）。
 `domainPack`、`tenantConfig` 跟前後綴一樣是嚴格插值；`core` 開著時 `agentName`、`organizationName` 不能含 `{{`。
 身分句、這三塊與前綴合起來算 `system-prompt-prefix` 的注入預算（必帶，見〈各注入源的用量〉那張表），超過時組不起 thread。
 

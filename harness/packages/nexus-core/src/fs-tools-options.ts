@@ -18,9 +18,6 @@
  * **全部開著時不傳 `tools`**（{@link filesystemToolWhitelist} 回 `undefined`）：自有組裝與 `createDeepAgent` 逐位元組相同的比對
  * （`assembly-parity.test.ts`）不受影響，也不會因為基座將來新增一顆工具而被我們的名單悄悄擋掉。
  *
- * 關掉的工具，「先讀後改」那句系統提示也跟著不出現：`observationGuidance` 看的是這一輪送給模型的工具清單
- * （`observation.ts`），工具不在清單裡，那一句就不寫。
- *
  * @module
  */
 

@@ -111,7 +111,7 @@ describe('同一次請求裡 skills、中段與記憶都在', () => {
     const system = systemOf(model.lastPrompt);
     const text = system.text;
     const skills = text.indexOf('Skills System');
-    const observation = text.indexOf('Read a file before editing it');
+    const observation = text.indexOf('需要核准的操作會經由');
     const memory = text.indexOf('<agent_memory>');
     expect(skills).toBeGreaterThan(-1);
     expect(observation).toBeGreaterThan(skills);

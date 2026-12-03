@@ -277,13 +277,8 @@ describe('射程', () => {
   });
 });
 
-describe('規則要在模型動手之前就講給它聽：系統提示詞的 section（#1563）', () => {
-  /**
-   * **這幾句是機制的一部分，不是文件。**
-   *
-   * 沒有它們，模型每碰一個新檔都得先撞一次牆才學會——而省掉那一輪往返正是這件事的主要價值。這裡由 `observation.ts` 的 `OBSERVATION_SECTION` 接在系統提示後面。
-   */
-  async function modelSees(options: { observationPolicy?: false }): Promise<{
+describe('先讀後改只在 edit_file 的工具描述講一次（#3017）', () => {
+  async function modelSees(): Promise<{
     descriptions: Record<string, string>;
     system: string;
   }> {
@@ -292,7 +287,6 @@ describe('規則要在模型動手之前就講給它聽：系統提示詞的 sec
     const { agent, dispose } = await createNexusAgent({
       model,
       backend: new ContainedFilesystemBackend({ rootDir: root }),
-      ...options,
       plugins: [],
     });
     try {
@@ -315,23 +309,14 @@ describe('規則要在模型動手之前就講給它聽：系統提示詞的 sec
     return { descriptions, system };
   }
 
-  it('root 那一輪的系統提示詞裡有那兩句；write_file／edit_file 的工具描述仍是基座的原文', async () => {
-    const { descriptions, system } = await modelSees({});
-    expect(system).toContain(
-      'Read an existing file before overwriting it with write_file (the default fs-observation-policy requires it) and prefer edit_file for targeted changes.',
-    );
-    expect(system).toContain(
-      'Read a file before editing it (the default fs-observation-policy requires it), unless you just created or edited it in this session.',
-    );
-    // 規則不在工具描述裡，維持基座的原文。
-    expect(descriptions['write_file']).toContain('You do not need to read the file first');
-    expect(descriptions['write_file']).not.toContain('fs-observation-policy');
-    expect(descriptions['edit_file']).not.toContain('fs-observation-policy');
-  });
-
-  it('關掉策略就不該出現那幾句（上一條的對照組）', async () => {
-    const { system } = await modelSees({ observationPolicy: false });
+  it('系統提示詞加全部工具描述裡，先讀後改只有 edit_file 那一句', async () => {
+    const { descriptions, system } = await modelSees();
     expect(system).not.toContain('fs-observation-policy');
+    expect(system).not.toMatch(/Read (an existing|a) file before/u);
+    expect(descriptions['edit_file']).toContain('You must read the file before editing');
+    const everywhere = [system, ...Object.values(descriptions)].join('\n');
+    expect(everywhere.match(/read (the|an existing|a) file before/giu)).toHaveLength(1);
+    expect(descriptions['write_file']).not.toContain('fs-observation-policy');
   });
 });
 

@@ -70,14 +70,9 @@ import type { SpillPolicyOptions } from './spill-policy.js';
 import { capSearchResults, createSearchOverflowListeners } from './search-overflow.js';
 import type { SearchOverflowOptions } from './search-overflow.js';
 import { createSharedGrepMark, createSharedReadMarkListener } from './shared-read-mark.js';
-import {
-  createObservationListener,
-  OBSERVATION_POLICY_PLUGIN_NAME,
-  OBSERVATION_SECTION,
-} from './observation.js';
+import { createObservationListener, OBSERVATION_POLICY_PLUGIN_NAME } from './observation.js';
 import {
   createSectionSlotMiddleware,
-  OBSERVATION_SECTION_MIDDLEWARE_NAME,
   PLUGIN_SECTIONS_MIDDLEWARE_NAME,
   PREPENDED_SECTIONS_MIDDLEWARE_NAME,
   SECTION_SLOT_ORDERS,
@@ -922,14 +917,6 @@ export function foldRegistry(
     // 閘門排在子代理自帶的那些之前——同「全域勝」那條軸線：子代理自己掛的 middleware 繞不過它。
     // 前景子代理用同一顆（#328 第 1 項）；背景圖編圖時換成 `policy-never` 那顆（{@link createBackgroundApprovalGate}）。
     { name: 'approvalGate', root: same(approvalGate), subagent: same(approvalGate) },
-    // 先讀後改那一段（#2414）；無狀態，共用一份。摘要器同名取代回預設疊第三格，這一段在它內層，見 `prompt-sections.ts` 檔頭。
-    // 策略沒掛就沒有這一段。
-    shared(
-      'observationPrompt',
-      observationPolicy === undefined
-        ? undefined
-        : createSectionSlotMiddleware(OBSERVATION_SECTION_MIDDLEWARE_NAME, [OBSERVATION_SECTION]),
-    ),
     // **摘要器也各建一份，不共用**：認不出身分的呼叫用實例自己的會話名，共用會讓 root 與這個 subagent 的那種呼叫 append 進同一個檔。
     // 理由見 {@link foldSummarizer}。排在子代理自帶的 middleware 之前 ＝ 自帶的同名版本贏得過我們這份（打底不是強制）。
     perAgent('summarizer', () => summarizer()),
