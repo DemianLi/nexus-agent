@@ -868,6 +868,7 @@ describe.skipIf(BIN === undefined)(
         dump(one),
       );
       expect(one.root.tree.kernelThreadSources(THREAD_SOURCE_ID)).toBe(2);
+      expect(one.root.tree.kernelThreadSources('echo')).toBe(0);
       const assembly = await one.root.boot('serve', { plugins: list.plugins });
 
       const workspace = workspaceDir();

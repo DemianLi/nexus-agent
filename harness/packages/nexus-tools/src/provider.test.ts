@@ -385,4 +385,13 @@ describe('adoptThreadSource（不經 Cordis 登記逐條 thread 的來源）', (
     );
     expect(provider.threadSources()).toEqual([]);
   });
+
+  it('沒給授權函式：宣告了服務就拋，沒宣告照收', () => {
+    const provider = createToolsProvider();
+    expect(() => provider.adoptThreadSource('a', source, { services: ['x'] })).toThrow(
+      '沒有授權給這顆插件',
+    );
+    provider.adoptThreadSource('b', source);
+    expect(provider.threadSources().map((entry) => entry.source)).toEqual(['b']);
+  });
 });

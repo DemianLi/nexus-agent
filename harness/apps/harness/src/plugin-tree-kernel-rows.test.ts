@@ -197,5 +197,6 @@ describe('核心掛在葉子上的列（依清單上的 contract 欄）', () => 
     roots.push(plain);
     expect(() => plain.tree.adoptKernelTool('x', createShoutTool('！'))).toThrow('沒開組合模式');
     expect(() => plain.tree.adoptKernelResult('x', () => {})).toThrow('沒開組合模式');
+    expect(() => plain.tree.adoptKernelThreadSource('x', () => {})).toThrow('沒開組合模式');
   }, 60000);
 });
