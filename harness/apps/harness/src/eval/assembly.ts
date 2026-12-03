@@ -99,6 +99,8 @@ export interface OpenBenchmarkAgentOptions {
   readonly plugins?: readonly PluginEntry[];
   /** 開跑前先放進虛擬檔案系統的檔案，鍵是工具看到的絕對路徑（如 `/notes.md`）。 */
   readonly seedFiles?: Readonly<Record<string, string>>;
+  /** 開跑前放進唯讀共用區的檔案，鍵是共用區裡的路徑（工具看到的是 `/shared` 加上它）。部署方的技能放這裡。 */
+  readonly sharedFiles?: Readonly<Record<string, string>>;
 }
 
 async function readTree(root: string, at = root): Promise<Record<string, string>> {
@@ -111,6 +113,15 @@ async function readTree(root: string, at = root): Promise<Record<string, string>
     }
   }
   return found;
+}
+
+async function seed(root: string, files: Readonly<Record<string, string>> = {}): Promise<void> {
+  for (const [path, text] of Object.entries(files)) {
+    if (!path.startsWith('/')) throw new Error(`seedFiles 的路徑要是絕對路徑：${path}`);
+    const target = join(root, path);
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, text, 'utf8');
+  }
 }
 
 /**
@@ -133,12 +144,8 @@ export async function openBenchmarkAgent(
   try {
     await mkdir(privateRoot);
     await mkdir(sharedRoot);
-    for (const [path, text] of Object.entries(options.seedFiles ?? {})) {
-      if (!path.startsWith('/')) throw new Error(`seedFiles 的路徑要是絕對路徑：${path}`);
-      const target = join(privateRoot, path);
-      await mkdir(dirname(target), { recursive: true });
-      await writeFile(target, text, 'utf8');
-    }
+    await seed(privateRoot, options.seedFiles);
+    await seed(sharedRoot, options.sharedFiles);
     const assembly = await root.boot('serve', { plugins, cwd: scratch });
     const background = startupSetting(plugins, backgroundSubagentsPlugin);
     const modelSelectionPolicy = modelSelectionPolicyFor({

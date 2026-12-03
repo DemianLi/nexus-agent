@@ -20,7 +20,7 @@ import type { DomainDescription } from './protocol.js';
 import { formatReport, parseResultFile } from './report.js';
 import { assertSplitsMatch, selectTasks } from './splits.js';
 
-export const DEFAULT_USER_MODEL_ID = 'nvidia/nemotron-3-super-120b-a12b';
+export const DEFAULT_USER_MODEL_ID = 'nvidia/nemotron-3-ultra-550b-a55b';
 const DEFAULT_SEED = 300;
 /** 估請求數用的每題平均值。是假設：跑過一輪後以結果檔的實數為準。 */
 const ASSUMED_AGENT_REQUESTS = 20;

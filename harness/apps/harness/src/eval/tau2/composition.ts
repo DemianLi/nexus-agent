@@ -1,5 +1,5 @@
 /**
- * τ² airline 這一輪的組裝：跟部署方一樣，在出貨清單上疊一份 patch（領域 MCP、領域包），政策 skill 由單題迴圈放進工作區。
+ * τ² airline 這一輪的組裝：跟部署方一樣，在出貨清單上疊一份 patch（領域 MCP、領域包），政策 skill 由單題迴圈放進唯讀共用區。
  * 走 patch 而不是在程式裡改條目：MCP 那一列只有掛在插件樹上才拿得到逐條 thread 的接縫。
  *
  * 跟出貨清單的差別（都會進結果檔檔頭）：
@@ -21,7 +21,10 @@ import { loadDefaultPlugins } from '../../plugin-config.js';
 export const MCP_SERVER_NAME = 'airline';
 export const DROPPED_ROWS: readonly string[] = ['time-context', 'ask-user'];
 
-export const POLICY_SKILL_PATH = '/skills/airline-policy/SKILL.md';
+/** 政策 skill 在共用區裡的位置：serve 的新 thread 只掃部署方放在共用區的技能，不掃私有根。 */
+export const POLICY_SKILL_FILE = '/skills/airline-policy/SKILL.md';
+/** 模型看到的路徑。 */
+export const POLICY_SKILL_PATH = `/shared${POLICY_SKILL_FILE}`;
 
 /**
  * 常駐的領域包：只有摘要、什麼時候讀政策 skill，以及兩件離開 skill 也必須成立的事（現在時間、寫入前要明確同意）。

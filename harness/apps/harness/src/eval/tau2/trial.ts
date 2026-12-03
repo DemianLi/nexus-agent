@@ -21,6 +21,7 @@ import { toAgentInvocation } from '../../messages.js';
 import {
   loadTau2Plugins,
   MCP_SERVER_NAME,
+  POLICY_SKILL_FILE,
   POLICY_SKILL_PATH,
   policySkillText,
 } from './composition.js';
@@ -172,7 +173,7 @@ export async function runTau2Trial(options: Tau2TrialOptions): Promise<Tau2Trial
       plugins: await loadTau2Plugins(server.url),
       ...(options.withoutPolicySkill === true
         ? {}
-        : { seedFiles: { [POLICY_SKILL_PATH]: policySkillText(domain.policy) } }),
+        : { sharedFiles: { [POLICY_SKILL_FILE]: policySkillText(domain.policy) } }),
     });
     const agent = opened.agent;
     const config = {

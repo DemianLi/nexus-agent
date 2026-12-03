@@ -11,7 +11,7 @@ import { openBenchmarkAgent } from '../assembly.js';
 import {
   loadTau2Plugins,
   MCP_SERVER_NAME,
-  POLICY_SKILL_PATH,
+  POLICY_SKILL_FILE,
   policySkillText,
 } from './composition.js';
 import type { DomainDescription } from './protocol.js';
@@ -39,7 +39,7 @@ export async function composeTau2(
     const opened = await openBenchmarkAgent({
       model: tagged,
       plugins: await loadTau2Plugins(server.url),
-      seedFiles: { [POLICY_SKILL_PATH]: policySkillText(domain.policy) },
+      sharedFiles: { [POLICY_SKILL_FILE]: policySkillText(domain.policy) },
     });
     try {
       await opened.agent.invoke(toAgentInvocation('你好'), {
