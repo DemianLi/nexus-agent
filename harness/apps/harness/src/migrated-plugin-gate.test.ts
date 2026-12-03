@@ -39,17 +39,18 @@ const EXPECTED_V2 = [
   '@nexus/plugin-agent-instructions',
   '@nexus/plugin-ask-user',
   '@nexus/plugin-echo',
+  '@nexus/plugin-feedback',
   '@nexus/plugin-memory',
+  '@nexus/plugin-permission-presets',
   '@nexus/plugin-present',
   '@nexus/plugin-quickjs',
+  '@nexus/plugin-telemetry-otel',
   '@nexus/plugin-time-context',
   '@nexus/plugin-todo',
 ];
 const EXPECTED_MIGRATED = [
-  '@nexus/plugin-feedback',
   '@nexus/plugin-goal',
   '@nexus/plugin-mcp',
-  '@nexus/plugin-permission-presets',
   '@nexus/plugin-plan-mode',
   '@nexus/plugin-sandbox-policy',
   '@nexus/plugin-skills',
@@ -74,7 +75,7 @@ describe('對著真的 repo：掃得到、判得對、零違規', () => {
     expect(failed.map(([dir]) => dir)).toEqual([]);
   });
 
-  it('遷出的集合正好是 feedback、goal、mcp、permission-presets、plan-mode、sandbox-policy、skills、submit-record、system-prompt、token-meter 與 trajectory；新契約的是 agent-instructions、ask-user、echo、memory、present、quickjs、time-context 與 todo，兩邊都不含舊插件', () => {
+  it('遷出的集合正好是 goal、mcp、plan-mode、sandbox-policy、skills、submit-record、system-prompt、token-meter 與 trajectory；新契約的是 agent-instructions、ask-user、echo、feedback、memory、permission-presets、present、quickjs、telemetry-otel、time-context 與 todo，兩邊都不含舊插件', () => {
     expect(migratedPackages(packages, loaded).map((pkg) => pkg.name)).toEqual(EXPECTED_MIGRATED);
     expect(v2Packages(packages, loaded).map((pkg) => pkg.name)).toEqual(EXPECTED_V2);
     const older = packages
@@ -87,7 +88,7 @@ describe('對著真的 repo：掃得到、判得對、零違規', () => {
     expect(older).not.toContain('@nexus/plugin-todo');
   });
 
-  it('現在零違規（驗收 C：遷出的十一顆有 `checkConformance` 的測試，新契約的八顆有 `checkKernelConformance` 的測試，兩邊都套用 SDK lint 設定）', async () => {
+  it('現在零違規（驗收 C：遷出的九顆有 `checkConformance` 的測試，新契約的十一顆有 `checkKernelConformance` 的測試，兩邊都套用 SDK lint 設定）', async () => {
     const violations = await collectMigratedPluginViolations(ROOT, packages, loaded);
     expect(violations.map(formatMigratedPluginViolation)).toEqual([]);
   });

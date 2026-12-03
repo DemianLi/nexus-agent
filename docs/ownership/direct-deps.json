@@ -562,10 +562,6 @@
           "section": "peerDependencies"
         },
         {
-          "manifest": "harness/packages/nexus-plugin-feedback/package.json",
-          "section": "devDependencies"
-        },
-        {
           "manifest": "harness/packages/nexus-plugin-goal/package.json",
           "section": "peerDependencies"
         },
@@ -584,10 +580,6 @@
         {
           "manifest": "harness/packages/nexus-plugin-permission-presets/package.json",
           "section": "peerDependencies"
-        },
-        {
-          "manifest": "harness/packages/nexus-plugin-permission-presets/package.json",
-          "section": "devDependencies"
         },
         {
           "manifest": "harness/packages/nexus-plugin-plan-mode/package.json",
@@ -764,15 +756,7 @@
           "section": "devDependencies"
         },
         {
-          "manifest": "harness/packages/nexus-plugin-feedback/package.json",
-          "section": "devDependencies"
-        },
-        {
           "manifest": "harness/packages/nexus-plugin-goal/package.json",
-          "section": "devDependencies"
-        },
-        {
-          "manifest": "harness/packages/nexus-plugin-permission-presets/package.json",
           "section": "devDependencies"
         },
         {

@@ -1240,6 +1240,7 @@ async function startServer(
       // 前台不組 thread，連線只在對話行程向宿主 `open`。
       {
         session: {
+          ...(tree.awaitingKernel && { kernelRowsPending: true }),
           mcpPool,
           ...((options.conversation?.hostBridge !== undefined || options.front !== undefined) && {
             hostBridge: TRIAL_HOST_BRIDGE,

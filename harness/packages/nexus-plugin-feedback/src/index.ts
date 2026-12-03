@@ -26,7 +26,7 @@
  * - **沒掛落盤時評分不在、評語照常**（#1606 題 2 (a)）：dsh 的 `messageFeedback` inject `sessionPersistence`（`:119`），沒掛落盤它就不在；
  *   `sessionFeedback` 與 `/feedback` 只要 `sessions`／`commands`，照常。我們把兩個服務併成一個（`@nexus/feedback` 檔頭的偏離），所以
  *   `sessionDurability` 是**選配**、**每次呼叫當下才讀**：沒有它時 list／put／delete 拋 `FeedbackDurabilityUnavailableError`（wire 回
- *   `not_supported`），record 與 `/feedback` 照常。經這一列的 `ctx` 用 `optionalService` 讀（不 `inject`，dsh `packages/AGENTS.md:6`）；
+ *   `not_supported`），record 與 `/feedback` 照常。讀的是 `handles.sessionDurability`（選配 handle，dsh `packages/AGENTS.md:6`）；
  *   列卸載之後宿主手上的快照照樣讀得到（見下面「形狀」，測試「這一列卸載之後」釘住）。
  * - **讀到的評分事件先驗再折**（dsh `:62-73`、`:96-115`）：結構不對就拋 `FeedbackLogCorruptionError`，不折進畫面。
  *   schema 不含 `sessionId`（「沒有 sessionId」的偏離見 `@nexus/core` 的 `feedback.ts`）；格式 10 以前以輪記的那一種
@@ -42,21 +42,21 @@
  *   `message-feedback` 與 `command-feedback` 是兩顆套件、兩個服務（`messageFeedback`、`sessionFeedback`）。這裡一顆套件，
  *   `record` 是 `FeedbackService` 的第四個方法。理由與撤除條件見 `@nexus/feedback` 的檔頭。
  *
- * 見 [#278](https://github.com/DemianLi/nexus-agent/issues/278)。
+ * ## 形狀（新契約，[#3411](https://github.com/DemianLi/nexus-agent/issues/3411)）
  *
- * ## 形狀（#1456：第五顆搬上 Cordis 樹的插件，第一顆 `provides` 非空的）
- *
- * 函式插件，具名匯出 `name`／`inject`／`Config`／`manifest`／`apply`，**沒有 default**。相依只有 `@nexus/sdk`、
+ * `@nexus/sdk/v2` 的插件：`manifest`（`contract: 'v2'`）加 `apply(handles, config, signal)`，**沒有 default**。相依只有 `@nexus/sdk`、
  * `@nexus/commands`（命令的登記）、`@nexus/feedback`（服務的定義）與 `@nexus/session`（日誌的讀法與型別）：**沒有一行
  * import `@nexus/core`**（決議 §3-4 第 17 條；#1420 的 lint 規則擋它）。
  *
- * - **提供一個服務**：`apply` 裡 `new` 一個繼承 `ContractService` 的類別，建構時 `provide`。用 `new` 不用 `ctx.plugin(Class)`
- *   （後者開子 fiber）；歸屬（`.provider`）是這一列的 id，宿主據此只把服務折給 active 的這一列。
- * - **消費一個接縫**：`commands`，經 `inject` 宣告（`^1.0.0`），登記是 effect，這一列卸載時登記處自己撤掉。
- * - 服務的方法**一律不碰 `this.ctx`**（設定在建構時進閉包、日誌由呼叫端傳進來），所以列卸載之後宿主手上那份快照仍能呼叫。
+ * - **提供一個服務**：`apply` 回傳 `{ messageFeedback }`，歸屬（`.provider`）是這一列的 id，宿主據此只把服務折給 active 的這一列。
+ * - **要一個 handle**：`commands`（`^1.0.0`），登記是 effect，這一列卸載時登記跟著撤。
+ * - **選配 handle**：`sessionDurability`。每次呼叫當下才讀 `handles.sessionDurability`（見上面「落盤確認」）。
+ * - 服務的方法只靠閉包（設定在建構時進閉包、日誌由呼叫端傳進來），所以列卸載之後宿主手上那份快照仍能呼叫。
  *
  * 舊的 `NexusPlugin` 外殼（`feedbackPlugin`、`createFeedbackPlugin`）不在這裡：它是測試夾具，住在 `harness/apps/harness` 的
  * `feedback.fixture.ts`。
+ *
+ * 見 [#278](https://github.com/DemianLi/nexus-agent/issues/278)。
  *
  * @module
  */
@@ -64,13 +64,14 @@
 import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 
-import { commandsToken } from '@nexus/commands';
+import type { CommandRegistry } from '@nexus/commands';
 import {
   currentMessageFeedback,
   FEEDBACK_CATEGORIES,
+  FEEDBACK_CONTRACT_VERSION,
   FeedbackDurabilityUnavailableError,
   FeedbackLogCorruptionError,
-  feedbackToken,
+  MESSAGE_FEEDBACK_SERVICE,
 } from '@nexus/feedback';
 import type {
   FeedbackRecord,
@@ -82,16 +83,8 @@ import type {
   MessageFeedbackPutRequest,
   MessageFeedbackPutResult,
 } from '@nexus/feedback';
-import type { Context } from '@nexus/cordis';
-import {
-  ContractService,
-  defineManifest,
-  injectOf,
-  need,
-  optionalService,
-  service,
-} from '@nexus/sdk';
-import { loggedMessageId, sessionDurabilityToken } from '@nexus/session';
+import { defineHandle, defineManifestV2, definePluginV2, defineProvide } from '@nexus/sdk/v2';
+import { loggedMessageId } from '@nexus/session';
 import type { SessionDurabilityService, SessionEvent, SessionLog } from '@nexus/session';
 import { z } from 'zod';
 
@@ -330,53 +323,32 @@ export function createFeedbackService(
   };
 }
 
-/** 插件在樹上的列用的名字（`ctx.fiber.runtime.name`，錯誤訊息、log 與相容層清單用）。 */
-export const name = 'feedback';
+export type FeedbackCommandsHandle = Pick<CommandRegistry, 'register'>;
 
-/**
- * 要的服務：`commands`，契約 `^1.0.0`。範圍在這裡宣告，經 `Service.resolveIntercept` 合併，提供者的 `check` 讀得到。
- * `sessionDurability` 是選配，不放進 `inject`，每次呼叫當下才讀，見檔頭。
- */
-export const inject = injectOf(need(commandsToken, '^1.0.0'));
+const commands = defineHandle<FeedbackCommandsHandle>()('commands', '^1.0.0');
+const sessionDurability = defineHandle<SessionDurabilityService>()('sessionDurability', '^1.0.0', {
+  optional: true,
+});
+const messageFeedback = defineProvide<FeedbackService>()(
+  MESSAGE_FEEDBACK_SERVICE,
+  FEEDBACK_CONTRACT_VERSION,
+);
 
-/** 設定的 schema，與 {@link manifest}.config 是同一個物件（一致性套件比對）。 */
+/** 這個插件的設定（manifest 的 `config`）：見 {@link feedbackConfigSchema}。 */
 export const Config = feedbackConfigSchema;
 
-export const manifest = defineManifest({
+export const manifest = defineManifestV2({
   id: 'feedback',
   version: '0.1.0',
   owner: '平台團隊',
-  provides: [{ token: feedbackToken.name, version: feedbackToken.version }],
-  consumes: [
-    { token: commandsToken.name, range: '^1.0.0' },
-    { token: sessionDurabilityToken.name, range: '^1.0.0', optional: true },
-  ],
-  config: feedbackConfigSchema,
+  contract: 'v2',
+  provides: [messageFeedback],
+  consumes: [commands, sessionDurability],
+  config: Config,
   // 換程式碼要重啟行程；設定一改，下一條 thread 看到新的上限，開著的不動（#1405、決議 §3-2 第 6 條）。
   reload: { code: 'restart', config: 'next-thread' },
   capabilities: [],
 });
-
-/**
- * `messageFeedback` 服務的實作：把 {@link createFeedbackService} 的規則掛成一個契約服務。
- *
- * 四個方法是**自己的屬性、閉包住規則**，不是原型上的方法，也不用 `#私有欄位`：宿主取到的是 traceable proxy，方法在
- * proxy 的 shadow 上執行，私有欄位在那個 receiver 上會拋。方法體一律不碰 `this.ctx`（見檔頭）。
- */
-class MessageFeedbackService extends ContractService<FeedbackService> implements FeedbackService {
-  readonly put: FeedbackService['put'];
-  readonly delete: FeedbackService['delete'];
-  readonly list: FeedbackService['list'];
-  readonly record: FeedbackService['record'];
-
-  constructor(ctx: Context, rules: FeedbackService) {
-    super(ctx, feedbackToken);
-    this.put = (log, request) => rules.put(log, request);
-    this.delete = (log, request) => rules.delete(log, request);
-    this.list = (log) => rules.list(log);
-    this.record = (log, entry) => rules.record(log, entry);
-  }
-}
 
 /**
  * 掛上評分規則與 `/feedback`。
@@ -387,28 +359,32 @@ class MessageFeedbackService extends ContractService<FeedbackService> implements
  *
  * **每次掛載才有的狀態一律活在這裡**：設定是這一次掛載的，規則（含備註上限）建在 `apply` 裡，兩列各掛一次各算各的上限。
  *
- * **單一佔位，重名當場拋**（[#477](https://github.com/DemianLi/nexus-agent/issues/477)）：同名服務由 Cordis 在
- * `provide` 當場拋（`service "messageFeedback" has been registered at …`），後掛的那一列掉在 `apply`。兩份規則就是兩種
- * 「內容一樣算不算一次」的答案。
+ * **單一佔位，重名當場拋**（[#477](https://github.com/DemianLi/nexus-agent/issues/477)）：兩份規則就是兩種
+ * 「內容一樣算不算一次」的答案，後掛的那一列掉下去。
  *
- * @param ctx - 這一列的 Cordis context。
- * @param config - 驗過的設定。
+ * @returns 提供成 `messageFeedback` 服務的規則。
  */
-export function apply(ctx: Context, config: FeedbackConfig): void {
-  // 落盤確認每次呼叫當下才讀（見檔頭）。
-  const rules = createFeedbackService(config, () => optionalService(ctx, sessionDurabilityToken));
-  // 用 `new` 不用 `ctx.plugin(Class)`：不開子 fiber，歸屬就是這一列。建構子 `provide` 是 effect，列卸載時服務跟著撤。
-  new MessageFeedbackService(ctx, rules);
-  service(ctx, commandsToken).register({
-    name: FEEDBACK_COMMAND_NAME,
-    description: '記下對這個會話的回饋',
-    input: { hint: '<內容>' },
-    // 那段文字由 `feedback/record` 帶著，`command/run` 不再記一次（照 dsh）。
-    recordInput: false,
-    handler: async ({ rawInput, sessionLog }) => {
-      if (rawInput.trim().length === 0) return { kind: 'error', text: FEEDBACK_USAGE };
-      await rules.record(sessionLog, { text: rawInput });
-      return { kind: 'success', text: `已記下對這個會話的回饋（${sessionLog.sessionId}）。` };
-    },
-  });
-}
+export const plugin = definePluginV2({
+  manifest,
+  apply(handles, config, signal) {
+    // 落盤確認每次呼叫當下才讀（見檔頭）。
+    const rules = createFeedbackService(config, () => handles.sessionDurability);
+    if (!signal.aborted) {
+      handles.commands.register({
+        name: FEEDBACK_COMMAND_NAME,
+        description: '記下對這個會話的回饋',
+        input: { hint: '<內容>' },
+        // 那段文字由 `feedback/record` 帶著，`command/run` 不再記一次（照 dsh）。
+        recordInput: false,
+        handler: async ({ rawInput, sessionLog }) => {
+          if (rawInput.trim().length === 0) return { kind: 'error', text: FEEDBACK_USAGE };
+          await rules.record(sessionLog, { text: rawInput });
+          return { kind: 'success', text: `已記下對這個會話的回饋（${sessionLog.sessionId}）。` };
+        },
+      });
+    }
+    return { [MESSAGE_FEEDBACK_SERVICE]: rules };
+  },
+});
+
+export const apply = plugin.apply;

@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { SessionLog } from '@nexus/core';
 import { PERMISSION_PRESETS_CONTRACT_VERSION } from '@nexus/permission-presets';
 import type { SessionEvent } from '@nexus/core';
+import type { PermissionPresetsService } from '@nexus/permission-presets';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createCliAgent } from './assembly-root.js';
@@ -269,10 +270,17 @@ describe('B：出貨清單上的 permission-presets 經樹進來，提供 permis
     expect(service?.contractVersion).toBe(PERMISSION_PRESETS_CONTRACT_VERSION);
   }, 60000);
 
-  it('沒給工作區根：樹上沒有這個服務（偏離 4：沒有圍堵就沒有東西可以捆），也沒有掉列', async () => {
+  it('沒給工作區根：服務在、但 start 拒絕（偏離 4：沒有圍堵就沒有東西可以捆），也沒有掉列', async () => {
     const { root, loaded } = await load(false);
     const tree = await root.tree.context();
-    expect(tree.get('permissionPresets')).toBeUndefined();
+    const service = tree.get('permissionPresets') as PermissionPresetsService | undefined;
+    expect(() =>
+      service?.start({
+        seed: { fresh: true, sandboxExplicit: false },
+        sandbox: 'workspace-write',
+        approval: 'ask',
+      }),
+    ).toThrow(/permission-presets 掛上時沒有檔案圍堵/u);
     expect(loaded.dropped).toEqual([]);
   }, 60000);
 });

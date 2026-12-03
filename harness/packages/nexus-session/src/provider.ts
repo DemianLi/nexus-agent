@@ -41,6 +41,10 @@ export interface SessionParticipantEntry {
 export interface SessionLookupProviderHandle {
   /** 掛進 Loader 的 `builtins` 的那個服務類別。 */
   readonly Provider: new (ctx: Context) => SessionLookupService;
+  /**
+   * 不經 Cordis 的 `ctx.sessionLookup.join` 登記一位參與者：`source` 由呼叫端指名（Cordis 路上是登記者那一列的 id）。回收回這一筆的函式。
+   */
+  adopt(source: string, participant: SessionInstaller): () => void;
   /** 目前每一位會話參與者，依登記順序；快照。宿主把登記者是某一列的那幾位折進每條 thread 的 `registry.sessions.join`（#1491）。 */
   participants(): readonly SessionParticipantEntry[];
   /** 登記筆數：一致性套件的 `residue` 用它。 */
@@ -58,6 +62,18 @@ export function createSessionLookupProvider(
 ): SessionLookupProviderHandle {
   const items: SessionParticipantEntry[] = [];
 
+  function adopt(source: string, participant: SessionInstaller): () => void {
+    if (typeof participant !== 'function') {
+      throw new TypeError(`${source} 登記會話參與者時給的不是函式`);
+    }
+    const entry: SessionParticipantEntry = { participant, source };
+    items.push(entry);
+    return () => {
+      const index = items.indexOf(entry);
+      if (index >= 0) items.splice(index, 1);
+    };
+  }
+
   class SessionLookupServiceImpl
     extends ContractService<SessionLookupService>
     implements SessionLookupService
@@ -73,22 +89,13 @@ export function createSessionLookupProvider(
       // `this.ctx` 追蹤到呼叫者（消費者）：登記者那一列的 id 取自它。
       const caller = this.ctx.fiber;
       const source = caller.entry?.id ?? caller.runtime?.name ?? '(未知)';
-      if (typeof participant !== 'function') {
-        throw new TypeError(`${source} 登記會話參與者時給的不是函式`);
-      }
-      return this.ctx.effect(() => {
-        const entry: SessionParticipantEntry = { participant, source };
-        items.push(entry);
-        return () => {
-          const index = items.indexOf(entry);
-          if (index >= 0) items.splice(index, 1);
-        };
-      }, 'sessionLookup.join()');
+      return this.ctx.effect(() => adopt(source, participant), 'sessionLookup.join()');
     }
   }
 
   return {
     Provider: SessionLookupServiceImpl,
+    adopt,
     participants: () => [...items],
     registrations: () => items.length,
   };

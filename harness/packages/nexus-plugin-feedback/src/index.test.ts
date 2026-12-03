@@ -1,22 +1,13 @@
 import { readFileSync } from 'node:fs';
 
-import { createCommandsProvider } from '@nexus/commands/provider';
-import { createSessionDurabilityProvider } from '@nexus/session/provider';
 import { buildForkSeed, SessionLog } from '@nexus/core';
 import type { LoggedMessage, SessionEvent } from '@nexus/core';
-import { Context } from '@nexus/cordis';
-import Loader from '@nexus/cordis-plugin-loader';
-import {
-  FeedbackDurabilityUnavailableError,
-  FeedbackLogCorruptionError,
-  feedbackToken,
-} from '@nexus/feedback';
+import { FeedbackDurabilityUnavailableError, FeedbackLogCorruptionError } from '@nexus/feedback';
 import type { FeedbackService } from '@nexus/feedback';
-import { checkConformance } from '@nexus/sdk';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import * as feedback from './index.js';
-import { createFeedbackService, currentFeedbackItems, FEEDBACK_USAGE } from './index.js';
+import { createFeedbackService, currentFeedbackItems } from './index.js';
 
 /** 每一次落盤確認拿到的那一份日誌。這一檔不碰磁碟：確認本身的行為在 `harness/apps/harness` 走真的 store 驗（#1606 驗收 A–D）。 */
 const checkpoints: SessionLog[] = [];
@@ -510,220 +501,39 @@ describe('設定', () => {
   });
 });
 
-/** 一棵只有命令登記處的樹，上面掛 feedback（設定可換）；回傳登記處的把手與樹上取得的服務。 */
-async function mount(
-  config: unknown = { maxNoteBytes: 8192 },
-  row = 'feedback',
-  withDurability = true,
-) {
-  const commands = createCommandsProvider();
-  const root = new Context();
-  await root.plugin(Loader);
-  Object.assign(root.loader.builtins, {
-    commands: commands.Provider,
-    'session-durability': createSessionDurabilityProvider(durability.checkpoint),
-    feedback,
-  });
-  await root.loader.create({ id: 'commands', name: 'cordis:commands' } as never, null);
-  if (withDurability) {
-    await root.loader.create(
-      { id: 'session-durability', name: 'cordis:session-durability' } as never,
-      null,
-    );
-  }
-  await root.loader.create({ id: row, name: 'cordis:feedback', config } as never, null);
-  await root.loader.await();
-  return {
-    root,
-    commands,
-    service: root.get(feedbackToken.name) as
-      (FeedbackService & { provider: string; contractVersion: string }) | undefined,
-    dispose: () => root.fiber.dispose(),
-  };
-}
-
-describe('一致性套件：真的提供者、真的 Loader', () => {
-  it('feedback 全格通過：manifest、匯出形式、載入→卸載後命令與服務都撤掉、缺 commands 停在 PENDING', async () => {
-    let latest = createCommandsProvider();
-    const failures = await checkConformance({
-      row: 'feedback',
-      module: feedback,
-      config: { maxNoteBytes: 8192 },
-      providers: {
-        commands: () => {
-          latest = createCommandsProvider();
-          return latest.Provider;
+/** 直接叫 `apply`：收登記的命令，回傳提供的服務。 */
+function applyDirect(signal: AbortSignal = new AbortController().signal) {
+  const commands: string[] = [];
+  const provided = feedback.apply(
+    {
+      commands: {
+        register: (definition) => {
+          commands.push(definition.name);
+          return () => undefined;
         },
       },
-      residue: () => latest.registrations(),
-    });
-    expect(failures).toEqual([]);
-  });
-});
+      log: { info: () => undefined },
+    },
+    { maxNoteBytes: 8 },
+    signal,
+  );
+  return { commands, provided };
+}
 
-describe('掛上之後', () => {
-  it('提供 messageFeedback 服務，歸屬是這一列、契約版本是定義套件的；命令登記在登記處，登記者是這一列', async () => {
-    const run = await mount({ maxNoteBytes: 8192 }, 'feedback-row');
-    try {
-      expect(run.service?.provider).toBe('feedback-row');
-      expect(run.service?.contractVersion).toBe(feedbackToken.version);
-      expect(run.commands.entries().map((entry) => [entry.definition.name, entry.source])).toEqual([
-        ['feedback', 'feedback-row'],
-      ]);
-    } finally {
-      await run.dispose();
-    }
+describe('apply', () => {
+  it('回傳 messageFeedback 服務、登記 /feedback；沒給落盤確認時評分拒', async () => {
+    const { commands, provided } = applyDirect();
+    expect(commands).toEqual(['feedback']);
+    const { log } = logWithTurns();
+    await expect(
+      (provided as Record<'messageFeedback', FeedbackService>).messageFeedback.list(log),
+    ).rejects.toThrow(FeedbackDurabilityUnavailableError);
   });
 
-  it('**一次掛載一份服務**：兩棵樹各掛一次，兩邊的上限各自算各自的', async () => {
-    const small = await mount({ maxNoteBytes: 4 });
-    const large = await mount({ maxNoteBytes: 4096 });
-    try {
-      expect(small.service).toBeDefined();
-      expect(large.service).toBeDefined();
-      const log = new SessionLog('限額');
-      const note = 'x'.repeat(100);
-      expect(
-        await small.service!.put(log, {
-          messageId: '無',
-          rating: 'positive',
-          note,
-          ifVersion: null,
-        }),
-      ).toMatchObject({ ok: false, error: { code: 'note-too-large', maxBytes: 4 } });
-      // 大的那一份走到下一關（目標訊息不存在），代表它沒有被小的那個上限擋下來。
-      expect(
-        await large.service!.put(log, {
-          messageId: '無',
-          rating: 'positive',
-          note,
-          ifVersion: null,
-        }),
-      ).toMatchObject({ ok: false, error: { code: 'target-not-found' } });
-    } finally {
-      await small.dispose();
-      await large.dispose();
-    }
-  });
-
-  it('宿主沒提供落盤確認：這一列照樣掛、/feedback 照樣登記；評分在呼叫當下拒（每次呼叫才讀）', async () => {
-    const run = await mount({ maxNoteBytes: 8192 }, 'feedback', false);
-    try {
-      expect(run.service).toBeDefined();
-      expect(run.commands.entries().map((entry) => entry.definition.name)).toEqual(['feedback']);
-      const { log } = logWithTurns();
-      await expect(
-        run.service!.put(log, { messageId: 'm-first', rating: 'positive', ifVersion: null }),
-      ).rejects.toThrow(FeedbackDurabilityUnavailableError);
-      // 之後才提供：不重掛，下一次呼叫就讀得到。
-      await run.root.loader.create(
-        { id: 'session-durability', name: 'cordis:session-durability' } as never,
-        null,
-      );
-      await run.root.loader.await();
-      expect(
-        (await run.service!.put(log, { messageId: 'm-first', rating: 'positive', ifVersion: null }))
-          .ok,
-      ).toBe(true);
-      expect(checkpoints).toEqual([log]);
-    } finally {
-      await run.dispose();
-    }
-  });
-
-  it('這一列卸載之後，宿主手上的快照照樣能評分，落盤確認照樣讀得到（檔頭「宿主取的是快照」）', async () => {
-    const run = await mount();
-    try {
-      const snapshot = run.service!;
-      await run.root.loader.remove('feedback');
-      await run.root.loader.await();
-      expect(run.root.get(feedbackToken.name)).toBeUndefined();
-      const { log } = logWithTurns();
-      expect(
-        (await snapshot.put(log, { messageId: 'm-first', rating: 'positive', ifVersion: null })).ok,
-      ).toBe(true);
-      expect(checkpoints).toEqual([log]);
-    } finally {
-      await run.dispose();
-    }
-  });
-
-  it('設定驗不過：那一列起不來，服務與命令都沒有登記', async () => {
-    const run = await mount({ maxNoteBytes: 0 });
-    try {
-      expect(run.service).toBeUndefined();
-      expect(run.commands.registrations()).toBe(0);
-    } finally {
-      await run.dispose();
-    }
-  });
-
-  it('列卸下之後：服務與命令都撤掉，但卸下前取到的那份仍能呼叫（宿主的快照，不碰 this.ctx）', async () => {
-    const run = await mount({ maxNoteBytes: 16 });
-    try {
-      const snapshot = run.service!;
-      const entry = run.root.loader.resolve('feedback');
-      await entry.update({ disabled: true } as never);
-      await run.root.loader.await();
-      expect(run.root.get(feedbackToken.name)).toBeUndefined();
-      expect(run.commands.registrations()).toBe(0);
-      const { log } = logWithTurns();
-      expect(
-        (await snapshot.put(log, { messageId: 'm-first', rating: 'positive', ifVersion: null })).ok,
-      ).toBe(true);
-      expect(await snapshot.list(log)).toMatchObject({
-        ok: true,
-        value: { items: [{ messageId: 'm-first' }] },
-      });
-    } finally {
-      await run.dispose();
-    }
-  });
-});
-
-describe('/feedback', () => {
-  async function command() {
-    const run = await mount({ maxNoteBytes: 8192 });
-    const found = run.commands.entries().find((entry) => entry.definition.name === 'feedback');
-    if (found === undefined) throw new Error('沒登記 /feedback');
-    return { run, definition: found.definition };
-  }
-  const invoke = (rawInput: string, sessionLog: SessionLog) => ({
-    commandId: 'c1',
-    rawInput,
-    signal: new AbortController().signal,
-    sessionLog,
-    attachments: [],
-    steer: () => undefined,
-  });
-
-  it('空字串回用法說明、不記；recordInput 是 false', async () => {
-    const { run, definition } = await command();
-    try {
-      expect(definition.recordInput).toBe(false);
-      const log = new SessionLog('feedback-root');
-      expect(await definition.handler(invoke('   ', log))).toEqual({
-        kind: 'error',
-        text: FEEDBACK_USAGE,
-      });
-      expect(log.events.filter((event) => event.type === 'feedback/record')).toEqual([]);
-    } finally {
-      await run.dispose();
-    }
-  });
-
-  it('記在執行器交來的那份日誌上（#688）', async () => {
-    const { run, definition } = await command();
-    try {
-      const log = new SessionLog('feedback-root');
-      expect(await definition.handler(invoke('回答錯了', log))).toEqual({
-        kind: 'success',
-        text: '已記下對這個會話的回饋（feedback-root）。',
-      });
-      expect(log.events.filter((event) => event.type === 'feedback/record')).toHaveLength(1);
-    } finally {
-      await run.dispose();
-    }
+  it('signal 已經 abort：什麼都不登記', () => {
+    const controller = new AbortController();
+    controller.abort();
+    expect(applyDirect(controller.signal).commands).toEqual([]);
   });
 });
 

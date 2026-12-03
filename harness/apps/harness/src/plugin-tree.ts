@@ -67,7 +67,7 @@ import type { ApprovalChannel } from '@nexus/approval-channel';
 import { createApprovalChannelProvider } from '@nexus/approval-channel/provider';
 import { createCommandsProvider } from '@nexus/commands/provider';
 import type { CommandEntry, CommandsProviderHandle } from '@nexus/commands/provider';
-import { checkpointSession, concludeTurn } from '@nexus/core';
+import { checkpointSession, concludeTurn, SESSION_TELEMETRY_SERVICE } from '@nexus/core';
 import type {
   CommandDefinition,
   FsService,
@@ -87,10 +87,12 @@ import { feedbackToken } from '@nexus/feedback';
 import { goalsToken } from '@nexus/goal';
 import { permissionPresetsToken } from '@nexus/permission-presets';
 import { ContractError, FIBER_STATE, missingServices } from '@nexus/sdk';
+import { defineToken } from '@nexus/sdk';
 import type { Contract, Manifest, ServiceToken } from '@nexus/sdk';
 import {
   createSessionDurabilityProvider,
   createSessionLookupProvider,
+  type SessionLookupProviderHandle,
 } from '@nexus/session/provider';
 import { createFsLookupProvider } from '@nexus/fs/provider';
 import type { FsLookup } from '@nexus/fs';
@@ -174,6 +176,17 @@ export const GOALS_SERVICE_RANGE = '^1.1.0';
  */
 export const PERMISSION_PRESETS_SERVICE_RANGE = '^1.2.0';
 
+/**
+ * `sessionTelemetry` 服務的契約範圍：插件提供（出貨清單沒有這一列，部署方經 patch 掛）、宿主消費，折進這條 thread 的 `registry.services`，
+ * `agent-factory.ts` 的 `attachTelemetry` 讀它。接縫的型別在 `@nexus/core`，那裡沒有 token，所以 token 定在宿主這一側。
+ */
+export const SESSION_TELEMETRY_SERVICE_RANGE = '^1.0.0';
+
+const sessionTelemetryToken: ServiceToken<unknown> = defineToken<unknown>(
+  SESSION_TELEMETRY_SERVICE,
+  '1.0.0',
+);
+
 /** 宿主取的每一個服務：token 與範圍。加一個「插件提供、宿主消費」的服務就在這裡多一格。 */
 const HOST_SERVICES: readonly { readonly token: ServiceToken<unknown>; readonly range: string }[] =
   [
@@ -183,6 +196,7 @@ const HOST_SERVICES: readonly { readonly token: ServiceToken<unknown>; readonly 
       token: permissionPresetsToken as ServiceToken<unknown>,
       range: PERMISSION_PRESETS_SERVICE_RANGE,
     },
+    { token: sessionTelemetryToken, range: SESSION_TELEMETRY_SERVICE_RANGE },
   ];
 
 /**
@@ -524,6 +538,14 @@ export class PluginTree {
   }
 
   /**
+   * 組合模式而橋還沒接上：這時讀清單，`v2` 的列不推進內核、也不判掉（啟動期的那一次與試組）；它們登記的東西與提供的服務一樣都沒有。
+   * 掛不掛得上由接上橋之後的每一次讀清單與逐條 thread 的組裝判。
+   */
+  get awaitingKernel(): boolean {
+    return this.#kernelMode && this.#kernelSink === undefined;
+  }
+
+  /**
    * 替核心掛上的那一列登記一個工具。
    *
    * @returns 收回這一筆的函式。
@@ -637,6 +659,19 @@ export class PluginTree {
   ): () => void {
     if (!this.#kernelMode) throw new Error(`${rowId} 不是核心掛的列：這棵樹沒開組合模式`);
     return this.#preSteps.adopt(treeId(rowId), name, listener);
+  }
+
+  /**
+   * 替核心掛上的那一列登記一位會話參與者：歸屬是那一列，宿主折 thread 時才把它折進那一條 thread 的 `registry.sessions.join`。
+   *
+   * @returns 收回這一筆的函式。
+   */
+  adoptKernelParticipant(
+    rowId: string,
+    participant: Parameters<SessionLookupProviderHandle['adopt']>[1],
+  ): () => void {
+    if (!this.#kernelMode) throw new Error(`${rowId} 不是核心掛的列：這棵樹沒開組合模式`);
+    return this.#sessionLookup.adopt(treeId(rowId), participant);
   }
 
   /** 核心掛上的那一列現在登記著的 `agent/pre-step` listener 名（診斷與測試用）。 */
@@ -910,13 +945,11 @@ export class PluginTree {
     }
     if (live.length === 0 && !this.#kernelCommitted) return;
     const sink = this.#kernelSink;
+    // 橋還沒接上（{@link PluginTree.awaitingKernel}）：這一次不推、也不判掉。
+    if (sink === undefined) return;
     const reject = (message: string): void => {
       for (const { row } of live) this.#kernelRejected.set(row.id, message);
     };
-    if (sink === undefined) {
-      reject('組合行程的出口還沒接上，v2 的列推不進內核');
-      return;
-    }
     try {
       await sink.commit(
         live.map(({ row, manifest }) => kernelRowOf(manifest, row.config)),
@@ -1285,7 +1318,8 @@ export class PluginTree {
       if (row.disabled) return { kind: 'off' };
       const rejected = this.#kernelRejected.get(row.id);
       if (rejected !== undefined) return { kind: 'dropped', stage: 'apply', message: rejected };
-      if ((this.#kernelApplied.get(row.id)?.size ?? 0) === 0) {
+      // 橋還沒接上時沒有人回報得了起沒起來：列照清單留著，上面沒有任何登記。
+      if (!this.awaitingKernel && (this.#kernelApplied.get(row.id)?.size ?? 0) === 0) {
         const failure = this.#kernelFailed.get(row.id);
         if (failure === undefined) return { kind: 'off' };
         return { kind: 'dropped', stage: 'apply', message: failure };
