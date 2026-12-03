@@ -882,6 +882,11 @@ export interface CreateCliAgentSession {
    * 省略＝沒有宿主（單行程 serve、CLI）；組裝點照樣以 `hostBridge` 交一個呼叫一律回 `host_absent` 的，插件不必分兩種情況讀。
    */
   readonly hostBridge?: HostBridge;
+  /**
+   * 這一次組裝時內核的列還沒起來（組合模式、橋還沒接上的啟動試組，`PluginTree.awaitingKernel`）：內核提供的 `permissionPresets` 取不到就
+   * 不套起始值，不當錯。**只有啟動試組傳**；逐條 thread 的組裝省略，取不到就拒絕。
+   */
+  readonly kernelRowsPending?: boolean;
 }
 
 /**
@@ -1033,6 +1038,7 @@ export async function createCliAgent(
     rootSeed,
     tokenAnchorBook,
     sessionLookup,
+    kernelRowsPending,
     mcpPool,
     hostBridge,
   }: CreateCliAgentSession = {},
@@ -1399,8 +1405,11 @@ export async function createCliAgent(
   let permissionCatalog: PermissionCatalog | undefined;
   let permissionNarrowed: PermissionNarrowing | undefined;
   const delegationNarrowedListeners = new Set<(event: DelegationNarrowedEvent) => void>();
-  if (workspaceRoot !== undefined) {
-    const presets = services.get<PermissionPresetsService>(PERMISSION_PRESETS_SERVICE);
+  const presets =
+    workspaceRoot === undefined
+      ? undefined
+      : services.get<PermissionPresetsService>(PERMISSION_PRESETS_SERVICE);
+  if (workspaceRoot !== undefined && !(presets === undefined && kernelRowsPending)) {
     if (presets === undefined) {
       await dispose().catch(() => {});
       throw new Error(

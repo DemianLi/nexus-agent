@@ -64,7 +64,7 @@ function provideService(ctx: Context, token: string, version: string, value: obj
   }
 }
 
-/** 轉接後 `apply` 掛上時才取 handle；卸載時先 abort `signal`，再逆序呼叫 handle 方法回傳的函式。 */
+/** 轉接後 `apply` 掛上時才取 handle（選配的每次讀才取）；卸載時先 abort `signal`，再逆序呼叫 handle 方法回傳的函式。 */
 export function adaptV2Module(module: V2Module): AdaptedPlugin {
   const { manifest } = module;
   const inject: Record<string, { range: string }> = {};
@@ -89,16 +89,19 @@ export function adaptV2Module(module: V2Module): AdaptedPlugin {
       const handles: Record<string, unknown> = {
         log: { info: (message: string) => ctx.logger.info(message) },
       };
+      const wrap = (found: unknown): unknown =>
+        found === undefined
+          ? undefined
+          : handleCollectingDisposers(found as object, (dispose) => disposers.push(dispose));
       for (const consume of manifest.consumes) {
-        const found: unknown =
-          consume.optional === true
-            ? ctx.get(consume.token)
-            : (ctx as unknown as Record<string, unknown>)[consume.token];
-        if (found !== undefined) {
-          handles[consume.token] = handleCollectingDisposers(found as object, (dispose) =>
-            disposers.push(dispose),
-          );
+        if (consume.optional === true) {
+          Object.defineProperty(handles, consume.token, {
+            enumerable: ctx.get(consume.token) !== undefined,
+            get: () => wrap(ctx.get(consume.token)),
+          });
+          continue;
         }
+        handles[consume.token] = wrap((ctx as unknown as Record<string, unknown>)[consume.token]);
       }
       const provided: unknown = await (module.apply as (...args: unknown[]) => unknown)(
         handles,
