@@ -39,7 +39,7 @@ export interface Tau2LiveOutcome {
 export async function runTau2Live(options: Tau2LiveOptions): Promise<Tau2LiveOutcome> {
   const { approvedRequests, apiKey, domain, agentModel, userModel, taskIds, samples, seed } =
     options;
-  const composition = await composeTau2(domain, agentModel);
+  const composition = await composeTau2(domain, agentModel, options.withoutPolicySkill);
   const proxy = await startCountingProxy({
     upstream: options.upstream,
     cap: approvedRequests,
