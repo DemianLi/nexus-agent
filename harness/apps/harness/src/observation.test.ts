@@ -278,7 +278,7 @@ describe('射程', () => {
 });
 
 describe('先讀後改只在 edit_file 的工具描述講一次（#3017）', () => {
-  async function modelSees(options: { observationPolicy?: false }): Promise<{
+  async function modelSees(): Promise<{
     descriptions: Record<string, string>;
     system: string;
   }> {
@@ -287,7 +287,6 @@ describe('先讀後改只在 edit_file 的工具描述講一次（#3017）', () 
     const { agent, dispose } = await createNexusAgent({
       model,
       backend: new ContainedFilesystemBackend({ rootDir: root }),
-      ...options,
       plugins: [],
     });
     try {
@@ -310,11 +309,13 @@ describe('先讀後改只在 edit_file 的工具描述講一次（#3017）', () 
     return { descriptions, system };
   }
 
-  it('系統提示詞沒有先讀後改；edit_file 的描述講一次', async () => {
-    const { descriptions, system } = await modelSees({});
+  it('系統提示詞加全部工具描述裡，先讀後改只有 edit_file 那一句', async () => {
+    const { descriptions, system } = await modelSees();
     expect(system).not.toContain('fs-observation-policy');
     expect(system).not.toMatch(/Read (an existing|a) file before/u);
     expect(descriptions['edit_file']).toContain('You must read the file before editing');
+    const everywhere = [system, ...Object.values(descriptions)].join('\n');
+    expect(everywhere.match(/read (the|an existing|a) file before/giu)).toHaveLength(1);
     expect(descriptions['write_file']).not.toContain('fs-observation-policy');
   });
 });

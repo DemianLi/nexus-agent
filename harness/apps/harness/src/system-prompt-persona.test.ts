@@ -43,7 +43,6 @@ const SHIPPED_ROLE =
   'You are the internal chatbot assistant of an enterprise, powered by the scripted model.';
 const silent = { log: () => undefined, error: () => undefined };
 
-/** 出貨值三句，逐字（卡上 2026-09-26 拍板）。`scripted` 是假模型在 `{{model}}` 的名字。 */
 const IDENTITY = 'You are an AI agent powered by nexus-agent.';
 const OPENING = 'You are a helpful assistant powered by the scripted model.';
 const CLOSING = 'Your working directory is /.';

@@ -36,7 +36,7 @@ export const APPROVAL_POLICY_ASK_SENTENCE =
  * 這張圖這一刻的核准政策句。
  *
  * 結論跟閘門一致：管道是 `policy-never` 時不看政策，講回絕那句（背景子代理講 {@link APPROVAL_POLICY_BACKGROUND_SENTENCE}）；`human` 看政策。`no-channel` 的閘門不看政策、一律以沒有管道
- * 回絕，句子則照政策講：ASK 句後半「沒有可用的管道時，請求以拒絕收場」說的就是它。
+ * 回絕，句子則照政策講。
  *
  * @param channel - 這張圖的核准管道。
  * @param policy - 這一刻的核准政策。

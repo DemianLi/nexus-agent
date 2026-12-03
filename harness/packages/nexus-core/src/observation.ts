@@ -37,8 +37,7 @@
  * **寫與改前的比對先問 stat**（[#2030](https://github.com/DemianLi/nexus-agent/issues/2030)）：掛了 {@link FILE_VERSION} 的 backend
  * 用 stat 組版本、不讀內容，token 的形狀由 backend 自己決定。沒有這一格的 backend 整份 `readRaw`，算 {@link versionOf}。
  *
- * **鍵的範圍：** {@link observationKey} 只看得到兩層路由，見該函式的說明。TODO(#1910)：{@link createObservationListener}
- * 多收 `offWorkspacePrefixes()`、由 `fold.ts` 交進來就看得到全部前綴。
+ * **鍵的範圍：** {@link observationKey} 只看得到兩層路由，見該函式的說明。
  *
  * @module
  */
@@ -266,7 +265,6 @@ const MAX_ROUTE_DEPTH = 8;
  *   `routePrefixes`、不留 `getBackendAndKey` 與 `default`，所以沒辦法用基座自己的 `getBackendAndKey` 一路走到底，也看不到第三層以後的前綴。
  *   看不到的那幾層裡，不同路由的同名檔會被當成同一個檔：結果只會是**錯誤碼不準**（`FS_STALE_VERSION` 而不是 `FS_NOT_OBSERVED`），不會放行——
  *   `staleness` 拿這次呼叫的原路徑問後端，版本對不上就拒絕。
- *   TODO(#1910)：{@link createObservationListener} 多收 `offWorkspacePrefixes()`、由 `fold.ts` 交進來就看得到全部前綴。
  *   另一個殘留：看不到的那幾層裡鍵相同的兩個不同檔，若版本 token 也撞號（同一毫秒 mtime、同長度、同 djb2），讀其中一個會讓另一個被放行；實務上可以忽略。
  * - 含 `..` 段的路徑不收（鍵是原字串）：後端會拒絕它，`normalize` 卻會把它折成別的檔的名字，讓一次失敗的讀誤記到那個檔身上。
  *

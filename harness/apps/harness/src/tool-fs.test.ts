@@ -166,7 +166,7 @@ describe('設定列的 schema', () => {
   });
 });
 
-describe('關掉的工具模型看不到，（先讀後改不在系統提示裡，#3017）', { timeout: 30_000 }, () => {
+describe('關掉的工具模型看不到（先讀後改不在系統提示裡，#3017）', { timeout: 30_000 }, () => {
   it('全開（含沒有這一列）：八顆檔案工具都在，系統提示沒有先讀後改', async () => {
     for (const plugins of [[], [toolFs({})]]) {
       const { tools, system } = await run([], { plugins });

@@ -1,7 +1,7 @@
 /**
  * 系統提示詞的**中段**接在洋蔥的哪一格（[#2414](https://github.com/DemianLi/nexus-agent/issues/2414)）。
  *
- * 中段是插件與組裝點交的文字（計劃模式指引、先讀後改、沙箱政策、核准政策句…）。頭尾兩段（身分句、前後綴）是 `@nexus/system-prompt`
+ * 中段是插件與組裝點交的文字（計劃模式指引、沙箱政策、核准政策句…）。頭尾兩段（身分句、前後綴）是 `@nexus/system-prompt`
  * 的契約、由樹上的 `system-prompt` 那一列提供；中段的形狀與值在這裡，`@nexus/core` 的 runtime 不經那個契約套件（它掛著 `@nexus/sdk`）。
  * 這裡把「文字」與「接在哪一格」拆開：文字是段，接法是這裡的轉接，**一格一顆**，各在 `fold.ts` 槽位表裡固定的那一格。
  * 兩個 loop 跑的是同一顆。
@@ -9,7 +9,7 @@
  * ## 為什麼不在洋蔥外一次接完
  *
  * 摘要器估 token 時算的是當下的 `request.systemMessage`（`token-estimate.ts`）。它同名取代回預設疊第三格（`fold.ts` 換模型那一格的說明），
- * 這裡的每一段——計劃指引、平行句、先讀後改、插件政策段（沙箱、MCP、`@` 路徑）、委派聲明、核准政策句——都在它內層，它看不到；頭尾兩段
+ * 這裡的每一段——計劃指引、平行句、插件政策段（沙箱、MCP、`@` 路徑）、委派聲明、核准政策句——都在它內層，它看不到；頭尾兩段
  * （`nexusSystemPrompt`）與記憶也在它內層，同樣看不到。它看得到的只有基底那句與 Skills（子代理的 Skills 在它內層，子代理的估算只看得到
  * `spec.systemPrompt`）。槽位表上的順序是輸出清單的順序，不是包裹層次。那個估算決定什麼時候摘要，也落盤成 `context/measure.approxTokens`。
  * 一次接完會改這兩件事，所以估算只算外層段。
@@ -19,7 +19,7 @@
  * - 每一格登記成系統提示那一步（`system-prompt-step.ts`）：native 的 root 與前景子代理原位直接呼叫，`langgraph` 與背景子代理經 `wrapModelCall`。
  * - 每一段各成請求裡的一塊：`SystemMessage.concat(字串)` 在內容是區塊陣列時另開一塊（`@langchain/core` `messages/base.js` 的 `mergeContent`），
  *   開頭是段自己的 `separator`。
- * - 函式型的段每次模型呼叫現算，回 `''` 就這一次不接（先讀後改在沒有寫檔工具時、平行句在這一格看不到 `subagent` 時）。
+ * - 函式型的段每次模型呼叫現算，回 `''` 就這一次不接（平行句在這一格看不到 `subagent` 時）。
  * - 同一格裡照 `order`、同值照登記的先後。
  *
  * @module
