@@ -17,7 +17,7 @@ import {
   PERMISSION_PRESETS_PLUGIN_NAME,
   PERMISSION_PRESETS_SERVICE,
 } from '@nexus/permission-presets';
-import type { PluginRegistry, SessionEvent } from '@nexus/core';
+import type { PluginEntry, PluginRegistry, SessionEvent } from '@nexus/core';
 import type { PermissionPresetsService } from '@nexus/permission-presets';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -209,24 +209,25 @@ describe('有沒有圍堵沒交到樹上', () => {
   });
 });
 
+/** 出貨清單，`permission-presets` 那一列換成同名、掛得起來但不提供服務的插件。 */
+function presetsRowWithoutService(onDispose: () => void): readonly PluginEntry[] {
+  const plugin = {
+    name: PERMISSION_PRESETS_PLUGIN_NAME,
+    apply: (registry: PluginRegistry) => {
+      registry.lifecycle.onDispose(onDispose);
+    },
+  };
+  return shipped.map((entry) =>
+    entry.plugin.name === PERMISSION_PRESETS_PLUGIN_NAME ? { plugin } : entry,
+  );
+}
+
 describe('清單上有 permission-presets 那一列，服務卻沒有折進這條 thread', () => {
   it('有 --workspace：這條 thread 建不起來，訊息指名服務，已掛上的外掛收掉', async () => {
     let disposed = false;
-    // 同名的列才過得了前面按名字查的 `workspaceRequired`。
-    const plugins = shipped.map((entry) =>
-      entry.plugin.name === PERMISSION_PRESETS_PLUGIN_NAME
-        ? {
-            plugin: {
-              name: PERMISSION_PRESETS_PLUGIN_NAME,
-              apply: (registry: PluginRegistry) => {
-                registry.lifecycle.onDispose(() => {
-                  disposed = true;
-                });
-              },
-            },
-          }
-        : entry,
-    );
+    const plugins = presetsRowWithoutService(() => {
+      disposed = true;
+    });
     await expect(createCliAgent({ live: false, workspace }, plugins, workspace)).rejects.toThrow(
       PERMISSION_PRESETS_SERVICE,
     );
