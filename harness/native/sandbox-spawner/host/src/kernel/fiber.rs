@@ -56,16 +56,12 @@ pub(crate) enum Phase {
     },
 }
 
-/// fiber 在同層裡排哪裡；變體的先後就是事件呼叫的先後。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Placement {
-    /// 照列掛上的，在同層列裡的位置。
     Row(u32),
-    /// 不是照列掛的，父 fiber 底下第幾個掛上的。
     Mounted(u32),
 }
 
-/// 欄位的先後就是比較的先後。
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct TreeStep {
     pub candidate: bool,

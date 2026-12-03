@@ -385,16 +385,8 @@ fn a_reentrant_waterfall_listener_stops_the_nested_chain() {
         .any(|e| matches!(e, KernelEvent::ListenerFailed { error, .. } if error.contains("重入"))));
 }
 
-#[test]
-fn listeners_run_in_tree_order_even_when_they_registered_in_reverse() {
-    let nodes = [
-        Node::Leaf(leaf("a", 3)),
-        Node::Leaf(leaf("b", 2)),
-        Node::Leaf(leaf("c", 0)),
-    ];
-    let (mut k, _) = boot_nodes(&mut Rows::default(), &nodes);
-    let registered: Vec<String> = k
-        .graph_log()
+fn note_registrations(k: &Kernel) -> Vec<String> {
+    k.graph_log()
         .iter()
         .filter_map(|e| match &e.change {
             GraphChange::Subscribed {
@@ -408,7 +400,18 @@ fn listeners_run_in_tree_order_even_when_they_registered_in_reverse() {
                 .map(|r| r.name),
             _ => None,
         })
-        .collect();
+        .collect()
+}
+
+#[test]
+fn listeners_run_in_tree_order_even_when_they_registered_in_reverse() {
+    let nodes = [
+        Node::Leaf(leaf("a", 3)),
+        Node::Leaf(leaf("b", 2)),
+        Node::Leaf(leaf("c", 0)),
+    ];
+    let (mut k, _) = boot_nodes(&mut Rows::default(), &nodes);
+    let registered = note_registrations(&k);
     assert_eq!(registered, ["c", "b", "a"], "前提：登記順序跟樹相反");
     assert_eq!(emitted(&mut k), ["a", "b", "c"]);
     k.serial(&Step).unwrap();
@@ -505,7 +508,6 @@ fn a_candidate_that_loads_twice_keeps_the_second_batch_after_the_first() {
         fn apply(&mut self, cx: &mut Cx<'_>) -> Result<Applied, PluginError> {
             cx.load(&[leaf_row(&leaf("first", 2))])?;
             cx.load(&[leaf_row(&leaf("second", 0))])?;
-            // 閘排在最後，`second` 才會比 `first` 先登記。
             cx.load(&gate_rows())?;
             Ok(Applied::Done)
         }
@@ -518,6 +520,11 @@ fn a_candidate_that_loads_twice_keeps_the_second_batch_after_the_first() {
     }];
     k.commit(&Tree::new(tree)).unwrap();
     settle(&mut k, t0);
+    assert_eq!(
+        note_registrations(&k),
+        ["second", "first"],
+        "前提：登記順序跟樹相反"
+    );
     assert_eq!(emitted(&mut k), ["first", "second"]);
 }
 
