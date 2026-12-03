@@ -1,11 +1,3 @@
-/**
- * plugin 本身：預設組怎麼決定、目錄長什麼樣、掛在真的 Loader 上之後註冊了什麼、會話參與者與 `/permission` 對日誌做了什麼。
- * 組裝在產品上的行為（`--sandbox`、續接、必掛名單、wire）在 `harness/apps/harness/src/permission-presets.test.ts`；掛上樹之後的接縫
- * （參與者折進 thread 的位置、冷復活、逐條 thread）在 `harness/apps/harness/src/permission-presets-on-tree.test.ts`。
- *
- * **測試檔不受 SDK lint 管**（`PLUGIN_LINT_IGNORES`），所以這裡可以 import `@nexus/core` 造日誌與跑參與者；`src/index.ts` 不行。
- */
-
 import { createAgentLoopProvider } from '@nexus/agent-loop/provider';
 import { createCommandsProvider } from '@nexus/commands/provider';
 import { createSessionRunner, SessionLog, SessionRegistry } from '@nexus/core';
@@ -19,20 +11,27 @@ import {
 } from '@nexus/permission-presets';
 import type { PermissionPresetsService, PermissionSeed } from '@nexus/permission-presets';
 import { createProjectionsProvider } from '@nexus/projections/provider';
-import { checkConformance, checkSharedAcrossThreads } from '@nexus/sdk';
+import { checkSharedAcrossThreads } from '@nexus/sdk';
 import type { ThreadStep } from '@nexus/sdk';
 import { createSessionLookupProvider } from '@nexus/session/provider';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import * as permissionPresets from './index.js';
-import { buildCatalog, narrowingOf, startPresets } from './index.js';
-import { DEFAULT_PRESETS } from './presets.js';
-import type { PresetTable } from './presets.js';
+import * as permissionPresets from '@nexus/plugin-permission-presets';
+import {
+  buildCatalog,
+  DEFAULT_PRESETS,
+  narrowingOf,
+  startPresets,
+} from '@nexus/plugin-permission-presets';
+import type { PresetTable } from '@nexus/plugin-permission-presets';
+
+import { adaptV2Module } from './v2-adapter.js';
+
+const adapted = adaptV2Module(permissionPresets);
 
 const FRESH: PermissionSeed = { fresh: true, sandboxExplicit: false };
 const RESUMED: PermissionSeed = { fresh: false, sandboxExplicit: false };
 
-/** 部署方用 patch 加回全開之後的表（#1621：出廠不給）。值照 dsh base 出廠的第三組。 */
 const WITH_FULL_ACCESS: PresetTable = {
   ...DEFAULT_PRESETS,
   'danger-full-access': { sandbox: 'danger-full-access', approval: 'never' },
@@ -270,7 +269,7 @@ async function mountFor(
     projections: projections.Provider,
     'session-lookup': lookup.Provider,
     'agent-loop': createAgentLoopProvider().Provider,
-    'permission-presets': permissionPresets,
+    'permission-presets': adapted,
   });
   const create = (options: { id: string; name: string; config?: unknown }) =>
     root.loader.create(options as never, null);
@@ -329,50 +328,69 @@ async function mountFor(
 const kinds = (log: SessionLog, type: string): unknown[] =>
   log.events.filter((event) => event.type === type).map((event) => event.data);
 
-describe('一致性套件：真的提供者、真的 Loader', () => {
-  it('permission-presets 全格通過：manifest、匯出形式、載入→卸載後命令／投影／參與者都撤掉、缺提供者停在 PENDING', async () => {
-    let latestCommands = createCommandsProvider();
-    let latestProjections = createProjectionsProvider();
-    let latestLookup = createSessionLookupProvider(() => ({ kind: 'not-attached' }));
-    let latestLoop = createAgentLoopProvider();
-    const failures = await checkConformance({
-      row: 'permission-presets',
-      module: permissionPresets,
-      config: {},
-      providers: {
-        // 有圍堵，插件才真的註冊東西；沒有的話「卸載後撤乾淨」是空話。
-        fs: () =>
-          createFsLookupProvider(
-            () => ({ kind: 'not-attached' }),
-            () => undefined,
-            true,
-          ).Provider,
-        commands: () => {
-          latestCommands = createCommandsProvider();
-          return latestCommands.Provider;
-        },
-        projections: () => {
-          latestProjections = createProjectionsProvider();
-          return latestProjections.Provider;
-        },
-        sessionLookup: () => {
-          latestLookup = createSessionLookupProvider(() => ({ kind: 'not-attached' }));
-          return latestLookup.Provider;
-        },
-        agentLoop: () => {
-          latestLoop = createAgentLoopProvider();
-          return latestLoop.Provider;
-        },
-      },
-      residue: () =>
-        latestCommands.registrations() +
-        latestProjections.registrations() +
-        latestLookup.registrations() +
-        latestLoop.preSteps().length,
-    });
-    expect(failures).toEqual([]);
+describe('掛上與卸載（真的提供者、真的 Loader）', () => {
+  async function mountWithout(missing?: string) {
+    const commands = createCommandsProvider();
+    const projections = createProjectionsProvider();
+    const lookup = createSessionLookupProvider(() => ({ kind: 'not-attached' }));
+    const loop = createAgentLoopProvider();
+    const providers = {
+      fs: createFsLookupProvider(
+        () => ({ kind: 'not-attached' }),
+        () => undefined,
+        true,
+      ).Provider,
+      commands: commands.Provider,
+      projections: projections.Provider,
+      'session-lookup': lookup.Provider,
+      'agent-loop': loop.Provider,
+    };
+    const root = new Context();
+    opened.push(root);
+    await root.plugin(Loader);
+    Object.assign(root.loader.builtins, { ...providers, 'permission-presets': adapted });
+    for (const name of Object.keys(providers)) {
+      if (name !== missing)
+        await root.loader.create({ id: name, name: `cordis:${name}` } as never, null);
+    }
+    await root.loader.create(
+      { id: 'row', name: 'cordis:permission-presets', config: {} } as never,
+      null,
+    );
+    await root.loader.await();
+    return {
+      root,
+      state: () => root.loader.resolve('row').fiber?.ctx.fiber.state,
+      registrations: () =>
+        commands.registrations() +
+        projections.registrations() +
+        lookup.registrations() +
+        loop.preSteps().length,
+    };
+  }
+
+  it('載入後有登記與服務；卸載後命令／投影／參與者／preStep／服務都撤掉', async () => {
+    const run = await mountWithout();
+    expect(run.state()).toBe(2);
+    expect(run.registrations()).toBeGreaterThan(0);
+    expect(run.root.get(permissionPresetsToken.name)).toBeDefined();
+    await run.root.loader.remove('row');
+    await run.root.loader.await();
+    expect(run.registrations()).toBe(0);
+    expect(run.root.get(permissionPresetsToken.name)).toBeUndefined();
   });
 
+  it.each(['fs', 'commands', 'projections', 'session-lookup', 'agent-loop'])(
+    '缺 %s：停在 PENDING，什麼都不登記',
+    async (missing) => {
+      const run = await mountWithout(missing);
+      expect(run.state()).toBe(0);
+      expect(run.registrations()).toBe(0);
+    },
+  );
+});
+
+describe('manifest', () => {
   it('manifest：提供 permissionPresets（1.1.0），消費 fs／commands／projections／sessionLookup；沒有 default 匯出', () => {
     expect(permissionPresets.manifest.provides).toEqual([
       { token: 'permissionPresets', version: PERMISSION_PRESETS_CONTRACT_VERSION },
@@ -384,16 +402,23 @@ describe('一致性套件：真的提供者、真的 Loader', () => {
       { token: 'sessionLookup', range: '^1.1.0' },
       { token: 'agentLoop', range: '^1.0.0' },
     ]);
-    expect(permissionPresets.name).toBe('permission-presets');
+    expect(permissionPresets.manifest.id).toBe('permission-presets');
     expect('default' in permissionPresets).toBe(false);
   });
 });
 
 describe('掛上之後', () => {
-  it('沒有圍堵（沒有工作區根）：什麼都不註冊——沒有命令、沒有投影、沒有參與者、沒有目錄服務', async () => {
+  it('沒有圍堵（沒有工作區根）：什麼都不註冊——沒有命令、沒有投影、沒有參與者；服務照 manifest 交出來，宿主不讀它', async () => {
     const run = await mountFor(['t'], {}, null);
     expect(await run.failure()).toBeUndefined();
-    expect(run.service).toBeUndefined();
+    expect(() =>
+      run.service?.start({
+        seed: { fresh: true, sandboxExplicit: false },
+        sandbox: 'workspace-write',
+        approval: 'ask',
+      }),
+    ).toThrow(/permission-presets 掛上時沒有檔案圍堵/u);
+    expect(run.root.loader.resolve('permission-presets-row').fiber?.ctx.fiber.state).toBe(2);
     expect(run.commands.registrations()).toBe(0);
     expect(run.projections.registrations()).toBe(0);
     expect(run.lookup.registrations()).toBe(0);

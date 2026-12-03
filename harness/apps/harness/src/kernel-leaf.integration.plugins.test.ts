@@ -1,6 +1,6 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { loadPlugins } from '@nexus/core';
 import { PairClient } from '@nexus/host-bridge';
@@ -8,8 +8,12 @@ import { AGENT_INSTRUCTIONS_MIDDLEWARE_NAME } from '@nexus/plugin-agent-instruct
 import { ASK_USER_QUESTION_TOOL_NAME, DELEGATED_CALLER_MESSAGE } from '@nexus/plugin-ask-user';
 import { PRESENT_TOOL_NAME } from '@nexus/plugin-present';
 import { RUN_JAVASCRIPT_TOOL_NAME } from '@nexus/plugin-quickjs';
+import { DEFAULT_SKILLS_SOURCE } from '@nexus/plugin-skills';
+import { SKILL_INVOCATION_LISTENER_NAME } from '@nexus/plugin-skills/invocation';
 import { TIME_CONTEXT_MARKER, TIME_CONTEXT_MIDDLEWARE_NAME } from '@nexus/plugin-time-context';
 import { TODO_TOOL_NAME } from '@nexus/plugin-todo';
+import { tokenMeterUnit } from '@nexus/plugin-token-meter';
+import { requestSnapshotsUnit, trajectoryUnit } from '@nexus/plugin-trajectory';
 import {
   answerResponse,
   emptyConversation,
@@ -55,6 +59,11 @@ const QUESTIONS = [
 ];
 const WORKSPACE_FILE = 'report.md';
 const AGENTS_TEXT = '內核整合測試的工作區規矩。';
+const SKILL_NAME = 'deploy';
+const SKILL_BODY = '內核整合測試的部署步驟。';
+const SKILL_FILES = {
+  [`skills/${SKILL_NAME}/SKILL.md`]: `---\nname: ${SKILL_NAME}\ndescription: 部署\n---\n\n${SKILL_BODY}\n`,
+};
 
 interface Turn {
   readonly state: ConversationState;
@@ -73,9 +82,21 @@ interface RosterEntry {
   readonly tool?: string;
   readonly resultListeners?: number;
   readonly preStep?: string;
+  readonly companions?: readonly string[];
+  readonly projections?: readonly string[];
+  readonly skillSources?: readonly string[];
   readonly turns: readonly ScriptedTurn[];
   readonly workspace?: Readonly<Record<string, string>>;
   call(context: CallContext): Promise<void>;
+}
+
+async function projectionKeys(paired: Paired): Promise<string[]> {
+  const page = await paired.client.threadHistory(paired.thread);
+  if (page.kind !== 'ok') throw new Error(`歷史沒拿到：${page.kind}`);
+  return page.result.events.flatMap((frame) => {
+    const data = frame.params.data as { payload?: { key?: string } } | null;
+    return data?.payload?.key === undefined ? [] : [data.payload.key];
+  });
 }
 
 const ROSTER: readonly RosterEntry[] = [
@@ -234,6 +255,48 @@ const ROSTER: readonly RosterEntry[] = [
       expect(card?.text).toContain('42');
     },
   },
+  {
+    id: 'skills',
+    skillSources: [DEFAULT_SKILLS_SOURCE],
+    turns: [{ content: '好。' }],
+    workspace: SKILL_FILES,
+    async call({ paired, say }) {
+      await say('你好');
+      const listed = await paired.client.skillList(paired.thread);
+      expect(JSON.stringify(listed)).toContain(`"name":"${SKILL_NAME}"`);
+    },
+  },
+  {
+    id: 'skill-invocation',
+    preStep: SKILL_INVOCATION_LISTENER_NAME,
+    companions: ['skills'],
+    turns: [{ content: '好。' }],
+    workspace: SKILL_FILES,
+    async call({ say, logText }) {
+      await say(`/${SKILL_NAME}`);
+      expect(await logText()).toContain(SKILL_BODY);
+    },
+  },
+  {
+    id: 'token-meter',
+    projections: [tokenMeterUnit.key],
+    turns: [{ content: '好。' }],
+    async call({ say, paired }) {
+      await say('算一下用量');
+      expect(await projectionKeys(paired)).toContain(tokenMeterUnit.key);
+    },
+  },
+  {
+    id: 'trajectory',
+    projections: [trajectoryUnit.key, requestSnapshotsUnit.key],
+    turns: [{ content: '好。' }],
+    async call({ say, paired }) {
+      await say('走一步');
+      expect(await projectionKeys(paired)).toEqual(
+        expect.arrayContaining([trajectoryUnit.key, requestSnapshotsUnit.key]),
+      );
+    },
+  },
 ];
 
 async function logTextOf(paired: Paired): Promise<string> {
@@ -257,7 +320,10 @@ const shippedRows = ROSTER.filter((entry) => entry.listRow === undefined);
 
 const disabledExcept = (id: string): string =>
   shippedRows
-    .filter((entry) => entry.id !== id)
+    .filter(
+      (entry) =>
+        entry.id !== id && !ROSTER.find((one) => one.id === id)?.companions?.includes(entry.id),
+    )
     .map((entry) => `- id: ${entry.id}\n  disabled: true\n`)
     .join('');
 
@@ -274,6 +340,7 @@ describe.skipIf(BIN === undefined)(
           if (workspace !== undefined) {
             chmodSync(workspace, 0o700);
             for (const [path, text] of Object.entries(entry.workspace ?? {})) {
+              mkdirSync(dirname(join(workspace, path)), { recursive: true });
               writeFileSync(join(workspace, path), text);
             }
           }
@@ -427,6 +494,7 @@ const LISTED_MODULES: Readonly<Record<string, string>> = {
   [SERVICE_CONSUMER_ID]: import.meta.resolve('./kernel-service-consumer.fixture.ts'),
   [SERVICE_RIVAL_ID]: import.meta.resolve('./kernel-service-rival.fixture.ts'),
   'session-persistence': '@nexus/core/session-persistence',
+  'skill-invocation': '@nexus/plugin-skills/invocation',
 };
 
 const dirs: string[] = [];
@@ -516,6 +584,11 @@ describe.skipIf(BIN === undefined)(
           expect(one.root.tree.kernelPreSteps(entry.id)).toEqual([entry.preStep]);
         }
         expect(one.root.tree.kernelResultListeners(entry.id)).toBe(entry.resultListeners ?? 0);
+        expect(one.root.tree.kernelRegistrations(entry.id)).toEqual({
+          projections: entry.projections ?? [],
+          skillSources: entry.skillSources ?? [],
+          commands: [],
+        });
         const removed = await one.list([]);
         expect(removed.dropped).toEqual([]);
         await until(
@@ -529,6 +602,11 @@ describe.skipIf(BIN === undefined)(
         expect(one.root.tree.kernelTools(entry.id)).toEqual([]);
         expect(one.root.tree.kernelPreSteps(entry.id)).toEqual([]);
         expect(one.root.tree.kernelResultListeners(entry.id)).toBe(0);
+        expect(one.root.tree.kernelRegistrations(entry.id)).toEqual({
+          projections: [],
+          skillSources: [],
+          commands: [],
+        });
       },
     );
   },

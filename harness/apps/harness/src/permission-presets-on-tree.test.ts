@@ -12,8 +12,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { SessionLog } from '@nexus/core';
-import { PERMISSION_PRESETS_CONTRACT_VERSION } from '@nexus/permission-presets';
-import type { SessionEvent } from '@nexus/core';
+import {
+  PERMISSION_PRESETS_CONTRACT_VERSION,
+  PERMISSION_PRESETS_PLUGIN_NAME,
+  PERMISSION_PRESETS_SERVICE,
+} from '@nexus/permission-presets';
+import type { PluginEntry, PluginRegistry, SessionEvent } from '@nexus/core';
+import type { PermissionPresetsService } from '@nexus/permission-presets';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createCliAgent } from './assembly-root.js';
@@ -204,6 +209,31 @@ describe('有沒有圍堵沒交到樹上', () => {
   });
 });
 
+function presetsRowWithoutService(onDispose: () => void): readonly PluginEntry[] {
+  const plugin = {
+    name: PERMISSION_PRESETS_PLUGIN_NAME,
+    apply: (registry: PluginRegistry) => {
+      registry.lifecycle.onDispose(onDispose);
+    },
+  };
+  return shipped.map((entry) =>
+    entry.plugin.name === PERMISSION_PRESETS_PLUGIN_NAME ? { plugin } : entry,
+  );
+}
+
+describe('清單上有 permission-presets 那一列，服務卻沒有折進這條 thread', () => {
+  it('有 --workspace：這條 thread 建不起來，訊息指名服務，已掛上的外掛收掉', async () => {
+    let disposed = false;
+    const plugins = presetsRowWithoutService(() => {
+      disposed = true;
+    });
+    await expect(createCliAgent({ live: false, workspace }, plugins, workspace)).rejects.toThrow(
+      PERMISSION_PRESETS_SERVICE,
+    );
+    expect(disposed).toBe(true);
+  });
+});
+
 describe('B：出貨清單上的 permission-presets 經樹進來，提供 permissionPresets 服務', () => {
   const ID = 'permission-presets';
 
@@ -269,10 +299,17 @@ describe('B：出貨清單上的 permission-presets 經樹進來，提供 permis
     expect(service?.contractVersion).toBe(PERMISSION_PRESETS_CONTRACT_VERSION);
   }, 60000);
 
-  it('沒給工作區根：樹上沒有這個服務（偏離 4：沒有圍堵就沒有東西可以捆），也沒有掉列', async () => {
+  it('沒給工作區根：服務在、但 start 拒絕（偏離 4：沒有圍堵就沒有東西可以捆），也沒有掉列', async () => {
     const { root, loaded } = await load(false);
     const tree = await root.tree.context();
-    expect(tree.get('permissionPresets')).toBeUndefined();
+    const service = tree.get('permissionPresets') as PermissionPresetsService | undefined;
+    expect(() =>
+      service?.start({
+        seed: { fresh: true, sandboxExplicit: false },
+        sandbox: 'workspace-write',
+        approval: 'ask',
+      }),
+    ).toThrow(/permission-presets 掛上時沒有檔案圍堵/u);
     expect(loaded.dropped).toEqual([]);
   }, 60000);
 });

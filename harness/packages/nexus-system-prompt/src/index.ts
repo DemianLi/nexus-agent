@@ -4,7 +4,7 @@
  *
  * `systemPrompt` 服務：其他插件經 `section()` 登記一段
  * 文字、經 `variable()` 登記一個可以在文字裡用 `{{名字}}` 引用的變數，宿主 `assemble()` 之後渲染。第一個提供者與消費者都是
- * `system-prompt` 那一列自己（身分句、前綴、後綴三段）；`plan-mode`、`sandbox-policy`、`goal` 遷移時對它登記 `section`。
+ * `system-prompt` 那一列自己（身分句、核心、領域包、組織設定、前綴、後綴）；`plan-mode`、`sandbox-policy`、`goal` 遷移時對它登記 `section`。
  *
  * | 角色 | 是誰 | 依賴什麼 |
  * | --- | --- | --- |
@@ -14,7 +14,7 @@
  *
  * ## 快照是資料（決議 §3-2 第 6 條）
  *
- * `section()` 的登記跟著**呼叫它的那一列**走，那一列卸載就撤；今天登記身分與前後綴三段的是提供者這一列自己。宿主若每次模型呼叫都問活服務，serve 中合法地改一次這一列
+ * `section()` 的登記跟著**呼叫它的那一列**走，那一列卸載就撤；今天登記這幾段的是提供者這一列自己。宿主若每次模型呼叫都問活服務，serve 中合法地改一次這一列
  * （`next-thread`），舊列卸載、段被撤，**開著的 thread 下一次呼叫就靜靜少了身分與 persona**。所以宿主在組 thread 的臨界區裡
  * （無樹的路徑則在單獨掛載卸載之前）`assemble()` 一次，留下 {@link SystemPromptAssembly}——各段的**原文**（還沒代入變數）與
  * 已登記的變數**名字**——之後只拿這份資料渲染，不再碰服務。`assemble()` 是 async，而且不可以碰 `this.ctx`。
@@ -31,7 +31,7 @@
  * | 4 | 組 thread 時 `assemble` 一次取快照，之後只代入變數 | 決議 §3-2 第 6 條：插件更新只給新對話；列卸載會撤段 |
  * | 5 | section 的 `text` 只收字串；傳進來的物件帶 `complete` 或 `interpolate` 就在登記時拋 | 快照要完整；沒有消費者 |
  * | 6 | `model`、`cwd` 由 `system-prompt` 那一列登記；`variable(name)` **只登記名字**，值由宿主每次模型呼叫交 | #1477 Q2 (a) 與 PM 更正 2：`model` 要跟著那一步實際用的模型走（#723），組 thread 時求值就定死了 |
- * | 7 | Config 三格（身分句開關、前綴、後綴） | 管執行期上下文與工具段的設定還沒有消費者 |
+ * | 7 | Config 只有身分句開關、前綴、後綴、核心開關與兩個名字、領域包、組織設定 | 管執行期上下文與工具段的設定還沒有消費者 |
  * | 8 | 有 `cwd` 變數 | 部署者的前後綴可以引用；出貨值不引用。見 `@nexus/plugin-system-prompt` 檔頭 |
  * | 9 | **掛載當下**驗語法與名字（寫壞起不來，#720），渲染照 `interpolateStrict`，訊息是中文 | #1446 Q1 (a)：遷移卡不改行為，#720 由 demian 拍板 |
  * | 10 | section 的 order 只收 ≤ `DEPLOYMENT_PERSONA_PREFIX` 或 ≥ `DEPLOYMENT_PERSONA_SUFFIX`，中間的登記時拋 | 帶 `complete`／`interpolate` 的中間段與由服務組裝的中間段，渲染規則留給第一個用到它的遷移卡；插件經 `thread.section()` 交、不經這個服務的 `PLAN_POLICY` 與 `PLUGIN_POLICY` 中段不算 |
@@ -62,7 +62,7 @@ export const SYSTEM_PROMPT_CONTRACT_VERSION = '1.2.0';
 export const SECTION_ORDERS = {
   /** 最前面一句身分句。 */
   HARNESS_IDENTITY: -1000,
-  /** 部署方的前綴：身分句之後、其餘一切之前。 */
+  /** 部署方的前綴。order 更小的段（身分句、核心、領域包、組織設定）排在它前面。 */
   DEPLOYMENT_PERSONA_PREFIX: 0,
   /** 計劃模式的指引段（`plan:policy`）。同 {@link SECTION_ORDERS.PLUGIN_POLICY}，只給 `thread.section()`。 */
   PLAN_POLICY: 500,

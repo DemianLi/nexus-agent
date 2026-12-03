@@ -704,6 +704,9 @@ importers:
 
   harness/packages/nexus-plugin-feedback:
     dependencies:
+      '@nexus/cordis':
+        specifier: workspace:*
+        version: link:../../vendor/cordis
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -711,12 +714,6 @@ importers:
       '@nexus/commands':
         specifier: workspace:*
         version: link:../nexus-commands
-      '@nexus/cordis':
-        specifier: workspace:*
-        version: link:../../vendor/cordis
-      '@nexus/cordis-plugin-loader':
-        specifier: workspace:*
-        version: link:../../vendor/loader
       '@nexus/core':
         specifier: workspace:*
         version: link:../nexus-core
@@ -891,6 +888,9 @@ importers:
 
   harness/packages/nexus-plugin-permission-presets:
     dependencies:
+      '@nexus/cordis':
+        specifier: workspace:*
+        version: link:../../vendor/cordis
       '@nexus/wire':
         specifier: workspace:*
         version: link:../nexus-wire
@@ -904,12 +904,6 @@ importers:
       '@nexus/commands':
         specifier: workspace:*
         version: link:../nexus-commands
-      '@nexus/cordis':
-        specifier: workspace:*
-        version: link:../../vendor/cordis
-      '@nexus/cordis-plugin-loader':
-        specifier: workspace:*
-        version: link:../../vendor/loader
       '@nexus/core':
         specifier: workspace:*
         version: link:../nexus-core
@@ -1145,6 +1139,9 @@ importers:
 
   harness/packages/nexus-plugin-skills:
     dependencies:
+      '@nexus/cordis':
+        specifier: workspace:*
+        version: link:../../vendor/cordis
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -1152,12 +1149,6 @@ importers:
       '@nexus/agent-loop':
         specifier: workspace:*
         version: link:../nexus-agent-loop
-      '@nexus/cordis':
-        specifier: workspace:*
-        version: link:../../vendor/cordis
-      '@nexus/cordis-plugin-loader':
-        specifier: workspace:*
-        version: link:../../vendor/loader
       '@nexus/core':
         specifier: workspace:*
         version: link:../nexus-core
@@ -1268,9 +1259,6 @@ importers:
 
   harness/packages/nexus-plugin-telemetry-otel:
     dependencies:
-      '@nexus/core':
-        specifier: workspace:*
-        version: link:../nexus-core
       '@nexus/timeout':
         specifier: workspace:*
         version: link:../nexus-timeout
@@ -1293,6 +1281,12 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
+      '@nexus/core':
+        specifier: workspace:*
+        version: link:../nexus-core
+      '@nexus/sdk':
+        specifier: workspace:*
+        version: link:../nexus-sdk
       '@types/node':
         specifier: ^24.10.0
         version: 24.13.3
@@ -1388,6 +1382,9 @@ importers:
 
   harness/packages/nexus-plugin-token-meter:
     dependencies:
+      '@nexus/cordis':
+        specifier: workspace:*
+        version: link:../../vendor/cordis
       '@nexus/wire':
         specifier: workspace:*
         version: link:../nexus-wire
@@ -1398,12 +1395,6 @@ importers:
       '@langchain/core':
         specifier: ^1.2.9
         version: 1.2.9(@opentelemetry/api@1.9.1)(openai@7.5.0(ws@8.21.3)(zod@4.6.7))(ws@8.21.3)
-      '@nexus/cordis':
-        specifier: workspace:*
-        version: link:../../vendor/cordis
-      '@nexus/cordis-plugin-loader':
-        specifier: workspace:*
-        version: link:../../vendor/loader
       '@nexus/core':
         specifier: workspace:*
         version: link:../nexus-core
@@ -1428,6 +1419,9 @@ importers:
 
   harness/packages/nexus-plugin-trajectory:
     dependencies:
+      '@nexus/cordis':
+        specifier: workspace:*
+        version: link:../../vendor/cordis
       '@nexus/wire':
         specifier: workspace:*
         version: link:../nexus-wire
@@ -1438,12 +1432,6 @@ importers:
       '@langchain/core':
         specifier: ^1.2.9
         version: 1.2.9(@opentelemetry/api@1.9.1)(openai@7.5.0(ws@8.21.3)(zod@4.6.7))(ws@8.21.3)
-      '@nexus/cordis':
-        specifier: workspace:*
-        version: link:../../vendor/cordis
-      '@nexus/cordis-plugin-loader':
-        specifier: workspace:*
-        version: link:../../vendor/loader
       '@nexus/core':
         specifier: workspace:*
         version: link:../nexus-core

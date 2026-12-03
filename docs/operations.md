@@ -727,8 +727,8 @@ serve 上那條對話建不起來，回應與伺服器日誌照上面「對話�
 
 三件要知道的事：
 
-- `skill-catalog` 與 `memory` 那兩段各有一塊固定的說明文字（幾千位元組），不會縮。窗口很小的模型上，就算條目全部延後，
-  這一段的 `bytes` 仍可能大於 `limit`。
+- `skill-catalog` 與 `memory` 那兩段各有一塊固定的說明文字（`skill-catalog` 的幾百位元組，`memory` 的幾千位元組），不會縮。
+  窗口很小的模型上，就算條目全部延後，這一段的 `bytes` 仍可能大於 `limit`。
 - 技能目錄裡每一條描述原有的字數截斷沒有變：那是摘要欄，正文本來就要另外讀。
 - 延後之後模型要多一次讀檔才看得到內容，也可能不讀。`deferredBytes` 一直出現在同一個來源上，就該縮那份檔，或調它的上限。
 
@@ -3191,28 +3191,51 @@ thread 的第一句話開跑、主回覆的第一次模型呼叫送出之後，�
 
 ### 部署方的身分與 persona
 
-系統提示詞最前面那句身分、以及前後各一段，由 `system-prompt` 這一列決定
-（[#720](https://github.com/DemianLi/nexus-agent/issues/720)，照 dsh 的 `systemPrompt` 三格）。出貨值是：
+系統提示詞的身分、核心規則、以及前後各一段，由 `system-prompt` 這一列決定
+（[#720](https://github.com/DemianLi/nexus-agent/issues/720)，身分句與前後綴三格照 dsh 的 `systemPrompt`）。出貨值是：
 
 ```yaml
 - id: system-prompt
   config:
-    includeHarnessIdentity: false # 設成 true 時，最前面多一句 "You are an AI agent powered by nexus-agent."
-    personaPrefix: 'You are the internal chatbot assistant of an enterprise, powered by the {{model}} model.'
+    includeHarnessIdentity: false # 沒開 core 時設成 true，最前面多一句 "You are an AI agent powered by nexus-agent."
+    core: true # 核心規則，身分寫在它的第一塊；見下面〈核心提示詞、領域包與組織設定〉
+    personaPrefix: ''
     personaSuffix: ''
 ```
 
-送給模型的順序是：**身分句、前綴、（基座與各 plugin 附加的指引）、後綴**。後綴掛成 `last`，
+送給模型的順序是：**身分句、核心、領域包、組織設定、前綴、（基座與各 plugin 附加的指引）、後綴**。後綴掛成 `last`，
 排在每一顆會往提示詞附加文字的 middleware 內側，所以不論掛了 `--workspace`、skills 或子代理，
-它都是最後一段；子代理也拿到同樣的前後綴。
+它都是最後一段；子代理也拿到同樣的這幾段。
 
-- **`config` 是整份替換**：想只改後綴，前綴要一起重述，否則前綴回到空字串。
+- **`config` 是整份替換**：想只改後綴，其餘格子要一起重述，否則回到預設值（`core` 的預設是不開、身分句的預設是開）。
 - **插值是嚴格的**：只認 `{{model}}`（這個 agent 的模型）與 `{{cwd}}`，寫了別的名字就是
   **啟動失敗**（CLI 與 `serve` 都在進對話、印網址之前報出來，指名是哪一格哪個變數）。不是空字串、也不是原樣保留。
 - **`{{cwd}}` 是 `/`**：agent 看到的檔案系統是虛擬的（掛了 `--workspace` 也是），
   真實路徑不會告訴模型。
-- 三格都空、身分句也關掉時，這顆 middleware 根本不掛。
+- 沒有任何一段有字（身分句與核心都關掉、其餘都空）時，這顆 middleware 根本不掛。
 - 這一列是必掛的：`disabled: true` 或設定寫壞，整個起不來。
+
+#### 核心提示詞、領域包與組織設定
+
+同一列另有五格（[#3502](https://github.com/DemianLi/nexus-agent/issues/3502)）。出貨清單只開 `core`，其餘四格沒寫、用預設：
+
+| 鍵 | 預設 | 作用 |
+| --- | --- | --- |
+| `core` | `false` | 放上核心規則。英文原稿在 [`core.en.md`](../harness/packages/nexus-plugin-system-prompt/core/core.en.md)，中文對照 [`core.zh.md`](../harness/packages/nexus-plugin-system-prompt/core/core.zh.md) 不出貨 |
+| `agentName` | `the internal chatbot assistant` | 核心裡的助理名稱 |
+| `organizationName` | `an enterprise` | 核心裡的組織名稱 |
+| `domainPack` | 空 | 行業規則原文，建議 800 字內；門檻值、SOP、聯絡人不放這裡 |
+| `tenantConfig` | 空 | 組織自己的設定原文 |
+
+三塊依「核心、領域包、組織設定」排在身分句之後、`personaPrefix` 之前；空的整塊不出現。子代理同樣帶著。
+核心的第一塊講身分：開 `core` 時身分句不放（`includeHarnessIdentity` 不起作用），`personaPrefix` 不用再寫身分。
+`domainPack`、`tenantConfig` 跟前後綴一樣是嚴格插值；`core` 開著時 `agentName`、`organizationName` 不能含 `{{`。
+身分句、這三塊與前綴合起來算 `system-prompt-prefix` 的注入預算（必帶，見〈各注入源的用量〉那張表），超過時組不起 thread。
+
+完整的判斷方法不常駐，是一份 skill：[`judgment-method/SKILL.md`](../harness/packages/nexus-plugin-system-prompt/skills/judgment-method/SKILL.md)
+（中文對照 [`judgment-method.zh.md`](../harness/packages/nexus-plugin-system-prompt/core/judgment-method.zh.md) 不出貨）。
+出貨清單不會自己登記它：把整個 `judgment-method/` 資料夾放進工作區的 `skills/`，清單上就列得出來，模型需要時用 `read_file` 讀全文。
+工作區裡只要有任何一份 skill，系統提示詞就多一段 skill 指引。
 
 ### 時間讀數：`time-context`
 
@@ -3535,6 +3558,30 @@ CI 那條（`pnpm --filter @nexus/harness exec vitest run src/eval`）同時擋�
 這幾題上的分數**當上限、不當實力**（設定與題目是同一批挑的），要拿它挑改動就得在新題上驗過；
 LLM 評審與使用者模擬器的準入規則、暫緩項與重開條件見
 [`harness/apps/harness/docs/eval-measurement.md`](../harness/apps/harness/docs/eval-measurement.md)。
+
+### τ²-bench airline（`eval:tau2`）
+
+出貨組裝當客服 agent，跑 [τ²-bench](https://github.com/sierra-research/tau2-bench) 的 airline 題：領域工具走 MCP、政策是 `/shared/skills/airline-policy` 這份 skill、領域包放摘要、什麼時候讀政策 skill、固定的「現在時間」與寫入前要明確同意；模擬使用者講繁中，終態由 τ² 原本的程式判，只有 `communicate_info` 改用它內建的子字串比對（預設的語意評審要另打 OpenAI 的模型）。`--run` **要 key、會花錢**；整支都不進 CI。
+
+**τ² 不在這個 repo 裡。** 要另外有 `v2.0.0` 的原始碼，以及照它的 `uv.lock` 建的 venv（只要基本相依，不裝套件本身）。在放這兩樣的目錄跑（會下載）：
+
+```bash
+UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT="$PWD/tau2-venv" uv sync --project tau2-bench --frozen --no-dev --no-install-project --no-build --python python3.12
+```
+
+位置用 `--tau2-root`、`--python`（或環境變數 `NEXUS_TAU2_ROOT`、`NEXUS_TAU2_PYTHON`）給：
+
+```bash
+pnpm --filter @nexus/harness run eval:tau2 --help
+```
+
+- 離線：`--compose` 印系統提示詞與工具 schema 的大小，`--count` 估請求數，`--report <結果檔>` 重印報告。
+- 打端點：`--run --approved-requests <N>`。agent 與使用者模擬器經同一個本機計數代理，N 是 POST 上限：兩邊合計，加上起跑時量 token 的 4 個與重試；用完就停，被擋到的那一題不算成敗。agent 是出貨預設模型。
+- 切分：`tune`（30 題，改提示詞只看這組）與 `holdout`（20 題，量基準線與採用與否）寫死在 `src/eval/tau2/splits.ts`。
+- 跟出貨組裝的差別：拿掉 `time-context`（τ² 的「現在」固定）與 `ask-user`，領域 MCP 的核准設成放行。
+- 報告：token（系統提示詞、內建工具、領域工具分開）、pass^1 與逐次值、終態通過但過程違規的比例、非繁中回覆比例。過程違規有三種：沒先取得同意就寫入是字面規則（寫入工具照 τ² 的 `ToolType.WRITE`），邊說話邊呼叫、一次多支呼叫是照模型回覆的結構數。「同意」與語言判定（`src/eval/tau2/metrics.ts`）會錯判。
+- `--without-policy-skill` 是突變：不放政策 skill，pass^1 應該明顯下降。
+- 模擬使用者是量具，不是真人的替身（[量測規矩](../harness/apps/harness/docs/eval-measurement.md)第一節）。
 
 ## 點名子代理
 

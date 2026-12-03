@@ -859,7 +859,7 @@ export async function runServe(options: RunServeOptions): Promise<RunningServe |
       channel: entryApprovalChannel(undefined),
       ...(contained && { contained }),
     });
-    if (options.conversation?.kernel === true) root.tree.hostKernel();
+    if (options.conversation?.kernel === true) root.tree.hostKernel({ bridgeLater: true });
     serverLog = createServerLog(log);
     bridgeTreeLog(await root.tree.context(), serverLog);
     if ('unavailable' in homeLock && options.conversation === undefined) {
@@ -1240,6 +1240,7 @@ async function startServer(
       // 前台不組 thread，連線只在對話行程向宿主 `open`。
       {
         session: {
+          ...(tree.awaitingKernel && { kernelRowsPending: true }),
           mcpPool,
           ...((options.conversation?.hostBridge !== undefined || options.front !== undefined) && {
             hostBridge: TRIAL_HOST_BRIDGE,

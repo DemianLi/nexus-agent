@@ -26,7 +26,9 @@
  */
 
 import type { NexusPlugin } from '@nexus/core';
-import { telemetryOtelConfigSchema, telemetryOtelPlugin } from '@nexus/plugin-telemetry-otel';
+import { telemetryOtelConfigSchema } from '@nexus/plugin-telemetry-otel';
+
+import { telemetryOtelPlugin } from './telemetry-otel.fixture.js';
 
 /**
  * 原封不動地委派給真的遙測 plugin，只是設定在這裡算。

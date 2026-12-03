@@ -35,7 +35,7 @@
  * **偏離登記（理由 1：基座表達不出來）**：基座不讀這兩個鍵，`createSkillsMiddleware` 也沒有過濾參數
  * （`langsmith-zm0ILQsV.js:4516-4553`）。退到：nexus 自己解析（`skill-catalog.ts`），交給基座的 `backend` 換成
  * {@link modelVisibleSkillsBackend} 的視圖：它先自己掃一次、記下快照，基座的 `ls` 與讀 `SKILL.md` 都由這份快照回應，
- * 該藏的目錄不在 `ls` 裡。基座的解析一行都不動，格式化照抄基座（`base-prompt-text.test.ts` 釘住），沒有旗標的技能 prompt 位元組跟沒包時一樣。
+ * 該藏的目錄不在 `ls` 裡。
  * - **代價**：每次掃描多一層解析與一份快照的記憶體；碰 backend 的次數不變（基座讀的是快照，不再讀 inner）。基座看到的是
  *   掃描當時那一份，掃完之後才改的檔案，跟今天一樣要等下一次掃描。
  * - **不完整就這一次不發、下一次 invoke 重掃**：掃描遇到「不存在」以外的讀檔或列目錄錯誤，這一次一份技能都不給模型

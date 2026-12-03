@@ -88,6 +88,7 @@ class TestLeaf {
       readonly plugins: ConstructorParameters<typeof KernelLeaf>[0]['plugins'];
       readonly handles: Readonly<Record<string, HandleFactory>>;
       readonly hold?: boolean;
+      readonly onProvide?: ConstructorParameters<typeof KernelLeaf>[0]['onProvide'];
     },
   ): Promise<TestLeaf> {
     const leaf = new TestLeaf(options.hold === true);
@@ -103,6 +104,7 @@ class TestLeaf {
         leaf.sent.push(body);
       },
       log: (line) => leaf.logs.push(line),
+      ...(options.onProvide !== undefined && { onProvide: options.onProvide }),
     });
     leaf.client = await PairClient.connect({
       socketPath,
@@ -134,6 +136,28 @@ function escape(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+function countProvidedWhenNothingConsumed(
+  manifest: Manifest,
+  residue: () => number,
+): {
+  readonly residue: () => number;
+  readonly onProvide?: ConstructorParameters<typeof KernelLeaf>[0]['onProvide'];
+} {
+  if (manifest.consumes.length > 0) return { residue };
+  const provided = new Set<object>();
+  return {
+    residue: () => residue() + provided.size,
+    onProvide: (scope, services) => {
+      for (const service of services) {
+        provided.add(service);
+        scope.defer(() => {
+          provided.delete(service);
+        });
+      }
+    },
+  };
+}
+
 async function mount(
   target: KernelConformanceTarget,
   manifest: Manifest,
@@ -145,6 +169,7 @@ async function mount(
   opened: { composition: Composition[]; leaves: TestLeaf[] },
 ): Promise<Mounted> {
   const bindings = target.bindings();
+  const counted = countProvidedWhenNothingConsumed(manifest, bindings.residue);
   const events: string[] = [];
   const given: string[][] = [];
   const handles: Readonly<Record<string, HandleFactory>> = {
@@ -155,6 +180,7 @@ async function mount(
   const plugins = {
     [row]: {
       config: target.plugin.config,
+      ...(target.plugin.provides !== undefined && { provides: target.plugin.provides }),
       apply: (given_: never, config: never, signal: AbortSignal) => {
         events.push('apply');
         given.push(Object.keys(given_ as object).sort());
@@ -177,9 +203,10 @@ async function mount(
     plugins,
     handles,
     hold: options.hold,
+    onProvide: counted.onProvide,
   });
   opened.leaves.push(leaf);
-  return { one, leaf, residue: bindings.residue, events, given };
+  return { one, leaf, residue: counted.residue, events, given };
 }
 
 /**
@@ -322,13 +349,15 @@ export async function checkKernelConformance(
       opened.composition.push(one);
       const make = async (): Promise<{ leaf: TestLeaf; residue: () => number }> => {
         const bindings = target.bindings();
+        const counted = countProvidedWhenNothingConsumed(manifest, bindings.residue);
         const leaf = await TestLeaf.join(one.pairSocket, {
           plugins: { [manifest.id]: target.plugin },
           handles: { log: () => ({ info: () => undefined }), ...bindings.handles },
+          onProvide: counted.onProvide,
           hold: true,
         });
         opened.leaves.push(leaf);
-        return { leaf, residue: bindings.residue };
+        return { leaf, residue: counted.residue };
       };
       const first = await make();
       await until(
