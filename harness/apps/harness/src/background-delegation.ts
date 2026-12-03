@@ -191,9 +191,7 @@ export const TASK_DESCRIPTION_REWRITES: readonly (readonly [from: string, to: st
 ];
 
 /** 接在 `task` 描述後面的那一段。 */
-const BACKGROUND_DESCRIPTION =
-  '\n\n`run_in_background` 預設 true：子代理在背景跑，這次呼叫當場回它的編號，你可以接著做別的事。' +
-  '要等它的結果才能往下時傳 `false`，這次呼叫會等它跑完並回結果。';
+const BACKGROUND_DESCRIPTION = '\n\n子代理預設在背景跑（見 `run_in_background`）。';
 
 /** 接在系統提示詞後面的那一句。 */
 const PARALLEL_SENTENCE =
