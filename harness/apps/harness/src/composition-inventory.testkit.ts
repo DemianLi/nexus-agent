@@ -462,11 +462,8 @@ export async function currentSupply(
 
 const LEGACY_EQUIVALENT: readonly (readonly [RegExp, string])[] = [
   [/^registry\.services\.provide\((.*)\)$/u, '提供 $1'],
-  [/^registry\.services\.get\((.*)\)$/u, 'thread.services.get($1)'],
   [/^registry\.events\.on\((.*)\)$/u, '事件 $1'],
   [/^registry\.invariants\.register$/u, '事件 不變量'],
-  [/^registry\.sessions\.join$/u, 'thread.join'],
-  [/^registry\.lifecycle\.onDispose$/u, 'thread.onDispose'],
   [/^registry\.approvals\.gate$/u, 'tools.gate'],
 ];
 
