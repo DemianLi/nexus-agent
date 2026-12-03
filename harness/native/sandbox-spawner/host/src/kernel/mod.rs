@@ -69,7 +69,7 @@ pub use grant::{Consumer, Denial, Policy, Rule, Scope};
 pub use graph::{Graph, GraphChange, GraphEntry, Snapshot, StuckEdge, StuckReason, Subscription};
 pub use remote::{CallKey, Fault, MethodKind, Progress, Push, Remote};
 pub use retry::{RetryBudget, RetryLimits};
-pub use service::{Inject, Range, SemverError, Service, ServiceKey, Version};
+pub use service::{Inject, Provision, Range, SemverError, Service, ServiceKey, Version};
 
 use deadline::Timer;
 use event::{Callback, Listener};
@@ -285,6 +285,8 @@ pub struct Spec {
     pub build: Build,
     /// manifest 宣告的事件型別，見 [`event`]。
     pub events: Cow<'static, [EventKey]>,
+    /// manifest 宣告提供的服務。葉子列在 apply 成功時照這張提供（[`leaf`]）。
+    pub provides: Cow<'static, [Provision]>,
 }
 
 impl Spec {
@@ -300,12 +302,14 @@ impl Spec {
             required,
             build: Build::Fn(build),
             events: Cow::Borrowed(&[]),
+            provides: Cow::Borrowed(&[]),
         }
     }
 
     /// 從 manifest 產生 `Spec`。`name` 必填（非空字串）；`inject` 選填（預設空），每一項是 `{"service": 非空字串, "range": 選填的 semver 範圍, "optional": 選填的布林（預設 `false`）}`，
     /// 範圍寫法不合法就拒絕；`required` 選填，必須是布林（預設 `false`）。`events` 選填（預設空），每一項是 `{"name": 非空字串, "schemaHash": 選填字串（預設空）, "mode": "emit"｜"serial"｜"waterfall"}`，
-    /// `internal/` 開頭或重複的名稱拒絕。其他欄位不認得就拒絕，不靜默略過。
+    /// `internal/` 開頭或重複的名稱拒絕。
+    /// `provides` 選填（預設空），每一項是 `{"name": 非空字串, "version": "主.次.修"}`，重複的名稱拒絕。其他欄位不認得就拒絕，不靜默略過。
     pub fn from_manifest(manifest: &Value, build: Build) -> Result<Spec, ConfigError> {
         config::reject_js_expr(manifest)?;
         let mut fields = Fields::new(manifest)?;
@@ -338,6 +342,7 @@ impl Spec {
             Some(_) => return Err(ConfigError("inject 必須是陣列".to_string())),
         }
         let events = parse_events(fields.value("events"))?;
+        let provides = parse_provides(fields.value("provides"))?;
         fields.finish()?;
         Ok(Spec {
             name: Cow::Owned(name),
@@ -345,12 +350,40 @@ impl Spec {
             required,
             build,
             events: Cow::Owned(events),
+            provides: Cow::Owned(provides),
         })
     }
 
     pub(crate) fn build_plugin(&self, config: &Value) -> Result<Box<dyn Plugin>, ConfigError> {
         self.build.call(config)
     }
+}
+
+fn parse_provides(declared: Option<&Value>) -> Result<Vec<Provision>, ConfigError> {
+    let items = match declared {
+        None => return Ok(Vec::new()),
+        Some(Value::Array(items)) => items,
+        Some(_) => return Err(ConfigError("provides 必須是陣列".to_string())),
+    };
+    let mut provides: Vec<Provision> = Vec::with_capacity(items.len());
+    for (i, item) in items.iter().enumerate() {
+        let at = |e: ConfigError| ConfigError(format!("provides[{i}]：{e}"));
+        let bad = |message: String| at(ConfigError(message));
+        let mut f = Fields::new(item).map_err(at)?;
+        let name = f.str("name").map_err(at)?;
+        if name.is_empty() {
+            return Err(bad("name 不能是空字串".to_string()));
+        }
+        if provides.iter().any(|p| p.name == name) {
+            return Err(bad(format!("服務 {name} 宣告了兩次")));
+        }
+        let version = f.str("version").map_err(at)?;
+        let version = Version::parse(version).map_err(|e| bad(e.0))?;
+        f.finish().map_err(at)?;
+        let name = service::intern(name).ok_or_else(|| bad("宣告過的服務名太多".to_string()))?;
+        provides.push(Provision { name, version });
+    }
+    Ok(provides)
 }
 
 fn parse_events(declared: Option<&Value>) -> Result<Vec<EventKey>, ConfigError> {
@@ -1602,23 +1635,29 @@ impl Cx<'_> {
         share: Option<Subject>,
         remote: Option<remote::AsRemote>,
     ) -> Result<(), KernelError> {
-        let k = &mut *self.kernel;
-        k.can_register(self.fiber)?;
-        let subject = k
-            .fiber(self.fiber)
-            .map_or_else(Subject::root, |f| f.subject.clone());
-        let imp = Impl {
+        self.provide_impl(Impl {
             name: S::NAME,
             type_id: std::any::TypeId::of::<S>(),
             key: ServiceKey::of::<S>(),
             value: Box::new(value),
             owner: self.fiber,
-            subject,
+            subject: Subject::root(),
             share,
             version,
             dependents: Vec::new(),
             remote,
-        };
+        })
+    }
+
+    /// `owner` 與 `subject` 照這個 fiber 填。
+    fn provide_impl(&mut self, mut imp: Impl) -> Result<(), KernelError> {
+        let k = &mut *self.kernel;
+        k.can_register(self.fiber)?;
+        imp.owner = self.fiber;
+        imp.subject = k
+            .fiber(self.fiber)
+            .map_or_else(Subject::root, |f| f.subject.clone());
+        let name = imp.name;
         let staged = k.fiber(self.fiber).is_some_and(|f| f.candidate.is_some());
         let inserted = if staged {
             k.stage(self.fiber, imp)
@@ -1632,10 +1671,7 @@ impl Cx<'_> {
                     .store
                     .get(existing)
                     .map_or_else(|| "?".to_string(), |i| k.fiber_name(i.owner));
-                return Err(KernelError::AlreadyProvided {
-                    service: S::NAME,
-                    by,
-                });
+                return Err(KernelError::AlreadyProvided { service: name, by });
             }
         };
         let active = !staged
@@ -1645,7 +1681,7 @@ impl Cx<'_> {
             f.entries.push(Entry::Provision(uid));
         }
         if active {
-            k.notify_name(S::NAME);
+            k.notify_name(name);
         }
         Ok(())
     }

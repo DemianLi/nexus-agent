@@ -3,8 +3,9 @@
  * serve 帶 `--composition` 時，啟動器把「宿主提供哪些服務」寫成檔、用 `--composition-arg --tree <檔>` 交給組合行程；
  * 清單上 `contract: 'v2'` 的列則由對話行程在每次讀清單時經橋送 `tree` 給組合行程（`plugin-tree.ts` 的 `#commitKernel`）。
  *
- * 內核的 `Spec::from_manifest` 只收 `name`、`inject`、`required`，所以這裡把 manifest 轉成那個形狀，**不另寫第二份**：
- * `inject` 逐項取自插件 manifest 的 `consumes`（`token`→`service`、`range` 照搬，選配的帶 `optional: true`）。
+ * 內核的 `Spec::from_manifest` 只收它認得的欄位，所以這裡把 manifest 轉成那個形狀，**不另寫第二份**：
+ * `inject` 逐項取自插件 manifest 的 `consumes`（`token`→`service`、`range` 照搬，選配的帶 `optional: true`），`provides` 逐項取自
+ * `provides`（`token`→`name`、`version` 照搬，一個都沒有就不寫這一欄）。
  *
  * @module
  */
@@ -79,6 +80,7 @@ export interface KernelRow {
       readonly range: string;
       readonly optional?: true;
     }[];
+    readonly provides?: readonly { readonly name: string; readonly version: string }[];
   };
   readonly config: unknown;
 }
@@ -88,7 +90,7 @@ export interface KernelTreeDocument {
   readonly rows: readonly KernelRow[];
 }
 
-/** 把一份 manifest 轉成內核收的 `manifest`：依賴逐項照搬，選配的帶 `optional: true`。 */
+/** 把一份 manifest 轉成內核收的 `manifest`：依賴逐項照搬（選配的帶 `optional: true`），提供的服務逐項照搬。 */
 export function kernelManifestOf(manifest: Manifest): KernelRow['manifest'] {
   return {
     name: manifest.id,
@@ -97,6 +99,9 @@ export function kernelManifestOf(manifest: Manifest): KernelRow['manifest'] {
       range: consume.range,
       ...(consume.optional === true && { optional: true as const }),
     })),
+    ...(manifest.provides.length > 0 && {
+      provides: manifest.provides.map(({ token, version }) => ({ name: token, version })),
+    }),
   };
 }
 

@@ -19,13 +19,58 @@
 //! （[`Effect::cancel`]），兩者在這裡都變成「殺葉子」的請求（[`LeafLink::take_kill`]），由擁有橋的一方執行。被取代（期望樹換了）不算逾時：
 //! 在途的 apply 等它的回報，再收。
 
+use std::any::TypeId;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use super::{Applied, Cx, Effect, FiberId, Kernel, Plugin, PluginError, Step};
+use super::binding::Subject;
+use super::service::Impl;
+use super::{
+    Applied, Cx, Effect, FiberId, Kernel, KernelError, Plugin, PluginError, Provision, ServiceKey,
+    Step,
+};
 
 /// 葉子上的一列（由擁有者編號）。
 pub type RowKey = u32;
+
+/// 葉子列提供的服務在服務表裡的值：物件在葉子裡，內核只記是哪一列的。
+struct LeafProvided {
+    row: RowKey,
+}
+
+impl Cx<'_> {
+    /// 替葉子的第 `row` 列提供一個它 manifest 宣告的服務。規則同 [`Cx::provide_versioned`]。
+    pub fn provide_leaf(&mut self, provision: &Provision, row: RowKey) -> Result<(), KernelError> {
+        let version = provision.version;
+        self.provide_impl(Impl {
+            name: provision.name,
+            type_id: TypeId::of::<LeafProvided>(),
+            key: ServiceKey::new(provision.name, &version.to_string(), ""),
+            value: Box::new(LeafProvided { row }),
+            owner: self.fiber,
+            subject: Subject::root(),
+            share: None,
+            version: Some(version),
+            dependents: Vec::new(),
+            remote: None,
+        })
+    }
+
+    /// 這次 apply 綁到、而且是葉子列提供的服務：`(服務名, 提供者那一列)`。
+    fn leaf_bindings(&self) -> Vec<(String, RowKey)> {
+        let Some(f) = self.kernel.fiber(self.fiber) else {
+            return Vec::new();
+        };
+        f.committed
+            .iter()
+            .filter_map(|(name, uid)| {
+                let imp = self.kernel.store.get(*uid)?;
+                let provided = imp.value.downcast_ref::<LeafProvided>()?;
+                Some((name.clone(), provided.row))
+            })
+            .collect()
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verb {
@@ -127,6 +172,8 @@ struct Exec {
     rows: HashMap<RowKey, Slot>,
     /// 每一列最近一次 apply 時沒綁到的選配依賴（[`Cx::unbound`]）。
     unbound: HashMap<RowKey, Vec<String>>,
+    /// 每一列最近一次 apply 時綁到的葉子服務與提供者那一列。
+    bound: HashMap<RowKey, Vec<(String, RowKey)>>,
     outbox: VecDeque<Command>,
     stale_dropped: u64,
     kill: Option<Kill>,
@@ -164,6 +211,7 @@ impl LeafLink {
             next_seq: 1,
             rows: HashMap::new(),
             unbound: HashMap::new(),
+            bound: HashMap::new(),
             outbox: VecDeque::new(),
             stale_dropped: 0,
             kill: None,
@@ -308,6 +356,11 @@ impl LeafLink {
         self.lock().unbound.get(&row).cloned().unwrap_or_default()
     }
 
+    /// 這一列最近一次 apply 時綁到的、別的葉子列提供的服務：`(服務名, 提供者那一列)`。葉子照它取物件，不自己挑。
+    pub fn bound(&self, row: RowKey) -> Vec<(String, RowKey)> {
+        self.lock().bound.get(&row).cloned().unwrap_or_default()
+    }
+
     fn request_apply(&self, row: RowKey) {
         let mut x = self.lock();
         if matches!(x.rows.get(&row), None | Some(Slot::Idle)) {
@@ -402,7 +455,12 @@ impl Plugin for LeafRow {
                 row: self.row,
             },
         )?;
-        self.link.lock().unbound.insert(self.row, cx.unbound());
+        let (unbound, bound) = (cx.unbound(), cx.leaf_bindings());
+        {
+            let mut x = self.link.lock();
+            x.unbound.insert(self.row, unbound);
+            x.bound.insert(self.row, bound);
+        }
         self.link.request_apply(self.row);
         self.poll(cx)
     }

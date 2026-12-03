@@ -8,6 +8,7 @@
 //! ```
 //!
 //! - `manifest` 照 [`crate::kernel::Spec::from_manifest`]，多出來的欄位拒收；`config` 選填（預設 `null`）。
+//!   `provides` 宣告的服務在葉子回報 `applied` 時由內核提供（[`crate::kernel::Cx::provide_leaf`]）。
 //! - `host` 是這一側自己提供的服務，每項 `{name, version}`；`name` 只認 [`HOST_SERVICES`] 那張表，不認得的拒收。
 //!   列依賴的服務不在，那一列停在等待（[`crate::kernel::Health::Waiting`]），不拋。
 //! - 整份檔在起來時一次讀完；讀不過就不起來（結束碼 2）。檔裡的 `rows` 是第一次填樹的列，可以是空的。
@@ -151,6 +152,7 @@ fn host_spec(host: &HostDef) -> Spec {
         inject: Vec::new().into(),
         required: false,
         events: Vec::new().into(),
+        provides: Vec::new().into(),
         build: Build::Dyn(Arc::new(move |_| Ok(make(version.clone())))),
     }
 }
@@ -231,6 +233,7 @@ impl Rows {
                     .iter()
                     .map(|inject| inject.name.to_string())
                     .collect();
+                let provides = probe.provides.clone();
                 let spec = Arc::new(
                     Spec::from_manifest(
                         &def.manifest,
@@ -247,7 +250,13 @@ impl Rows {
                                         handles: handles.clone(),
                                     },
                                 ));
-                            Ok(Box::new(LeafRow::new(&link, key)))
+                            let provides = provides.clone();
+                            Ok(Box::new(LeafRow::new(&link, key).providing(move |cx| {
+                                for provision in provides.iter() {
+                                    cx.provide_leaf(provision, key)?;
+                                }
+                                Ok(())
+                            })))
                         })),
                     )
                     .map_err(|err| err.to_string())?,

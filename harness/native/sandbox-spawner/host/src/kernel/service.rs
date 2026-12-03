@@ -9,8 +9,9 @@
 
 use std::any::{Any, TypeId};
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
+use std::sync::{Mutex, PoisonError};
 
 use super::binding::Subject;
 use super::{FiberId, KernelError};
@@ -96,6 +97,32 @@ impl Inject {
             optional: false,
         }
     }
+}
+
+/// 列在 manifest 宣告提供的一個服務。名字是執行期讀進來的，經 [`intern`] 變成服務表要的 `&'static str`。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Provision {
+    pub name: &'static str,
+    pub version: Version,
+}
+
+/// 整個行程最多收幾個不同的服務名。每個名字留到行程結束，清單經橋上送來，所以要有上限。
+const MAX_DECLARED_NAMES: usize = 1024;
+
+/// 同一個名字永遠回同一份；超過上限回 `None`。
+pub(crate) fn intern(name: &str) -> Option<&'static str> {
+    static NAMES: Mutex<Option<HashSet<&'static str>>> = Mutex::new(None);
+    let mut guard = NAMES.lock().unwrap_or_else(PoisonError::into_inner);
+    let names = guard.get_or_insert_with(HashSet::new);
+    if let Some(found) = names.get(name) {
+        return Some(found);
+    }
+    if names.len() >= MAX_DECLARED_NAMES {
+        return None;
+    }
+    let kept: &'static str = Box::leak(name.to_string().into_boxed_str());
+    names.insert(kept);
+    Some(kept)
 }
 
 /// 一次 provide 的實體。`uid` 每次 provide 都不同，依賴它的 fiber 用它算 epoch：提供者換手，epoch 就跟著變。

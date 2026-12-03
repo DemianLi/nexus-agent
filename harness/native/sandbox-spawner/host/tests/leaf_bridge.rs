@@ -75,6 +75,7 @@ impl Port {
             inject: Vec::new().into(),
             required: false,
             events: Vec::new().into(),
+            provides: Default::default(),
             build: Build::Dyn(Arc::new(move |_| Ok(Box::new(LeafRow::new(&link2, 7))))),
         };
         let root = kernel.root();

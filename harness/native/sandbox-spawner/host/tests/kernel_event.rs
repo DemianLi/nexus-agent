@@ -99,6 +99,7 @@ fn spec(name: &str, gate: Option<&'static str>, build: Build) -> Spec {
         required: false,
         build,
         events: Vec::new().into(),
+        provides: Default::default(),
     }
 }
 

@@ -171,6 +171,11 @@ export function createKernelLeaf(
       log: (scope) => ({ info: (message: string) => log(`[${scope.plugin}] ${message}`) }),
     },
     report,
+    onProvide: (scope, services) => {
+      for (const { name, version, value } of services) {
+        stageAdoption(scope, () => tree.adoptKernelService(scope.plugin, name, version, value));
+      }
+    },
     onApplied: (plugin, row) => {
       const stage = stageOf(plugin);
       const mine = stage.rows.get(row) ?? newRow();

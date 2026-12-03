@@ -5,7 +5,7 @@
 //! | method | 方向 | payload | 結果 |
 //! | --- | --- | --- | --- |
 //! | `begin` | 組合行程 → 葉子 | `{era, credential}` | `{era, credential}`，原樣帶回 |
-//! | `apply`、`dispose` | 組合行程 → 葉子 | `{row, era, seq}`；登記過這一列的 [`RowInfo`]（[`LeafPort::describe`]）時，`apply` 另帶 `plugin`、`config`、`handles` | `null`（收到了）；回錯算這道指令失敗 |
+//! | `apply`、`dispose` | 組合行程 → 葉子 | `{row, era, seq}`；登記過這一列的 [`RowInfo`]（[`LeafPort::describe`]）時，`apply` 另帶 `plugin`、`config`、`handles`，有綁到別列提供的服務時再帶 `bindings`（`{服務名: 提供者那一列}`） | `null`（收到了）；回錯算這道指令失敗 |
 //! | `report` | 葉子 → 組合行程 | `{row, era, seq, outcome, message?}`，`outcome` 是 `applied`、`disposed` 或 `failed` | `null` |
 //! | `tree` | 葉子 → 組合行程 | `{rows, host?}`，見 [`super::kernel_host`] | 提交完成才回：`null` 是切換成功，錯是被拒或沒能穩定 |
 //!
@@ -68,7 +68,12 @@ pub struct LeafPort {
     unsent: VecDeque<Command>,
 }
 
-fn command_payload(cmd: &Command, info: Option<&RowInfo>, unbound: &[String]) -> Value {
+fn command_payload(
+    cmd: &Command,
+    info: Option<&RowInfo>,
+    unbound: &[String],
+    bound: &[(String, u32)],
+) -> Value {
     let mut payload = json!({ "row": cmd.row, "era": cmd.era, "seq": cmd.seq });
     if let (Verb::Apply, Some(info), Value::Object(map)) = (cmd.verb, info, &mut payload) {
         map.insert("plugin".to_string(), Value::String(info.plugin.clone()));
@@ -79,6 +84,13 @@ fn command_payload(cmd: &Command, info: Option<&RowInfo>, unbound: &[String]) ->
             .filter(|name| !unbound.contains(name))
             .collect();
         map.insert("handles".to_string(), json!(handles));
+        if !bound.is_empty() {
+            let bindings: serde_json::Map<String, Value> = bound
+                .iter()
+                .map(|(name, row)| (name.clone(), json!(row)))
+                .collect();
+            map.insert("bindings".to_string(), Value::Object(bindings));
+        }
     }
     payload
 }
@@ -254,8 +266,12 @@ impl LeafPort {
                 Verb::Apply => METHOD_APPLY,
                 Verb::Dispose => METHOD_DISPOSE,
             };
-            let payload =
-                command_payload(&cmd, self.rows.get(&cmd.row), &self.link.unbound(cmd.row));
+            let payload = command_payload(
+                &cmd,
+                self.rows.get(&cmd.row),
+                &self.link.unbound(cmd.row),
+                &self.link.bound(cmd.row),
+            );
             match pair.call(None, method, payload) {
                 Ok(id) => {
                     self.sent.insert(id, Sent::Command(cmd));

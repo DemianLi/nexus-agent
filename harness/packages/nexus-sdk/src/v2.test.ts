@@ -133,18 +133,18 @@ describe('舊套件遇到 contract: v2', () => {
 });
 
 describe('葉子形狀', () => {
-  it('提供服務的插件掛上就拋：服務過不了葉子到內核的路，不能默默丟掉', async () => {
+  it('帶 manifest 的 provides，apply 的回傳原樣交給葉子', async () => {
     const providing = defineManifestV2({
       ...base,
       contract: 'v2',
       provides: [exportsService],
       consumes: [],
     });
-    const leaf = leafShapeOf(
-      definePluginV2({ manifest: providing, apply: () => ({ exports: { read: () => 'x' } }) }),
-    );
+    const exports = { read: () => 'x' };
+    const leaf = leafShapeOf(definePluginV2({ manifest: providing, apply: () => ({ exports }) }));
+    expect(leaf.provides).toEqual([{ token: 'exports', version: '1.0.0' }]);
     await expect(
       Promise.resolve(leaf.apply({} as never, {} as never, new AbortController().signal)),
-    ).rejects.toThrow('提供服務');
+    ).resolves.toEqual({ exports });
   });
 });
