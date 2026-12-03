@@ -1159,7 +1159,6 @@ impl Kernel {
         self.events.push(event);
     }
 
-    /// 從根到這個 fiber 的路徑，字典序就是期望樹的先後。
     pub(crate) fn tree_position(&self, id: FiberId) -> Vec<TreeStep> {
         let mut path = Vec::new();
         let mut at = self.fiber(id);
