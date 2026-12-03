@@ -1,17 +1,11 @@
 import { readFileSync } from 'node:fs';
 
-import { Context } from '@nexus/cordis';
-import Loader from '@nexus/cordis-plugin-loader';
-import { checkConformance } from '@nexus/sdk';
-import { createSkillSourcesProvider } from '@nexus/skills/provider';
 import { describe, expect, it } from 'vitest';
 
 import * as skills from './index.js';
 import { DEFAULT_SKILLS_SOURCE } from './index.js';
 
 /**
- * 薄測試：設定的形狀、一致性套件、登記進去的東西與相依關係。
- *
  * skill **真的有沒有進到 prompt**、以及「看得到讀不到」那條，驗收在組裝點（`harness/apps/harness` 的 `skills.test.ts`）——那裡看的是
  * 模型收到的 system prompt 與工具回傳，這裡看的是登記處的內容。兩件事。樹上那一列怎麼折進 thread 在
  * `harness/apps/harness` 的 `skills-on-tree.test.ts`。
@@ -32,58 +26,48 @@ describe('設定', () => {
   });
 });
 
-describe('一致性套件：真的提供者、真的 Loader', () => {
-  it('skills 全格通過：manifest、匯出形式、載入→卸載後登記處回到掛載前、缺提供者停在 PENDING', async () => {
-    let latest = createSkillSourcesProvider();
-    const failures = await checkConformance({
-      row: 'skills',
-      module: skills,
-      config: {},
-      providers: {
-        skillSources: () => {
-          latest = createSkillSourcesProvider();
-          return latest.Provider;
+function mount(config: unknown, signal: AbortSignal = new AbortController().signal): string[] {
+  const added: string[] = [];
+  skills.apply(
+    {
+      skillSources: {
+        addSource: (path) => {
+          added.push(path);
+          return () => undefined;
         },
       },
-      residue: () => latest.registrations(),
-    });
-    expect(failures).toEqual([]);
+      log: { info: () => undefined },
+    },
+    skills.Config.parse(config),
+    signal,
+  );
+  return added;
+}
+
+describe('樹上這一列（#1446、#3517）', () => {
+  it('manifest 標 v2，只宣告 skillSources（^1.0.0）；沒有 default 匯出', () => {
+    expect(skills.manifest.contract).toBe('v2');
+    expect(skills.manifest.consumes).toEqual([{ token: 'skillSources', range: '^1.0.0' }]);
+    expect(skills.manifest.provides).toEqual([]);
+    expect('default' in skills).toBe(false);
   });
 
-  it('掛上之後登記處裡是設定的來源，依序，登記者是那一列', async () => {
-    const provider = createSkillSourcesProvider();
-    const root = new Context();
-    try {
-      await root.plugin(Loader);
-      Object.assign(root.loader.builtins, {
-        'skill-sources': provider.Provider,
-        skills,
-      });
-      await root.loader.create(
-        { id: 'skill-sources', name: 'cordis:skill-sources' } as never,
-        null,
-      );
-      await root.loader.create(
-        {
-          id: 'skills-row',
-          name: 'cordis:skills',
-          config: { sources: ['/skills/內建/', '/skills/專案/'] },
-        } as never,
-        null,
-      );
-      await root.loader.await();
-      expect(provider.entries()).toEqual([
-        { path: '/skills/內建/', source: 'skills-row' },
-        { path: '/skills/專案/', source: 'skills-row' },
-      ]);
-    } finally {
-      await root.fiber.dispose();
-    }
+  it('掛上之後登記的是設定的來源，依序', () => {
+    expect(mount({ sources: ['/skills/內建/', '/skills/專案/'] })).toEqual([
+      '/skills/內建/',
+      '/skills/專案/',
+    ]);
+  });
+
+  it('掛的時候 signal 已經 abort：什麼都不登記', () => {
+    const controller = new AbortController();
+    controller.abort();
+    expect(mount({}, controller.signal)).toEqual([]);
   });
 });
 
 describe('相依關係', () => {
-  it('src 不 import @nexus/core；相依只有 SDK、cordis、@nexus/skills（`/名字` 那一列另加 agent-loop 與 fs），沒有 default 匯出', () => {
+  it('src 不 import @nexus/core；相依只有 SDK、cordis（peer，歸 #3415）、@nexus/skills（`/名字` 那一列另加 agent-loop 與 fs），沒有 default 匯出', () => {
     const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8');
     expect(read('./index.ts')).not.toMatch(/from '@nexus\/core'/u);
     expect(read('./invocation.ts')).not.toMatch(/from '@nexus\/core'/u);
