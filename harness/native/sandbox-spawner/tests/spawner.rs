@@ -1673,7 +1673,7 @@ fn exec_mode_says_so_when_landlock_is_partial() {
 }
 
 /// stderr 接到資料報 socket，每次 `write` 各是一個訊息，所以分次寫看得出來。
-fn stderr_writes(cmd: &mut Command) -> Vec<String> {
+fn stderr_writes(cmd: &mut Command, limit: Duration) -> Result<Vec<String>, Vec<String>> {
     let (read, write) = UnixDatagram::pair().expect("socketpair");
     read.set_read_timeout(Some(Duration::from_millis(20)))
         .expect("read timeout");
@@ -1684,22 +1684,31 @@ fn stderr_writes(cmd: &mut Command) -> Vec<String> {
         .spawn()
         .expect("spawn");
     // `Command` 還握著寫端；測試端讀的是資料報，不靠 EOF。
-    let deadline = Instant::now() + Duration::from_secs(30);
+    let deadline = Instant::now() + limit;
     let mut writes = Vec::new();
     let mut buffer = vec![0; 64 * 1024];
     loop {
         let exited = child.try_wait().expect("try_wait").is_some();
         match read.recv(&mut buffer) {
             Ok(n) => writes.push(String::from_utf8_lossy(&buffer[..n]).into_owned()),
-            Err(_) if exited => return writes,
+            Err(_) if exited => return Ok(writes),
             Err(_) => {}
         }
         if Instant::now() >= deadline {
             let _ = child.kill();
             let _ = child.wait();
-            panic!("子行程沒在時限內結束：{writes:?}");
+            return Err(writes);
         }
     }
+}
+
+#[test]
+fn the_stderr_reader_ends_a_hung_child_at_the_limit() {
+    let started = Instant::now();
+    let mut cmd = Command::new("sleep");
+    cmd.arg("60");
+    assert!(stderr_writes(&mut cmd, Duration::from_millis(300)).is_err());
+    assert!(started.elapsed() < Duration::from_secs(20));
 }
 
 /// `--exec`、`--guard` 的 stderr 是呼叫端的，跟呼叫端與別的子行程共用，所以一行只能寫一次。
@@ -1727,7 +1736,8 @@ fn every_exec_and_guard_message_is_one_write() {
         (guard_usage, vec!["--guard 的用法"]),
         (guard_exec, vec!["exec："]),
     ] {
-        let writes = stderr_writes(&mut cmd);
+        let writes =
+            stderr_writes(&mut cmd, Duration::from_secs(30)).expect("子行程沒在時限內結束");
         assert_eq!(writes.len(), expected.len(), "一行分幾次寫：{writes:?}");
         for (write, part) in writes.iter().zip(expected) {
             assert!(
