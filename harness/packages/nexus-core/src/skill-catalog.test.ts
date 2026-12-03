@@ -322,10 +322,6 @@ describe('modelVisibleSkillsBackend：基座的 ls 看不到的那幾個目錄',
   });
 });
 
-/**
- * 包過與沒包的中介層交出的 system prompt。驗收 3：沒有旗標時清單逐位元組相同（把「沒寫旗標」也當隱藏就紅）；
- * 對照組：有旗標時兩邊確實不同，證明這一條比的是同一個面。
- */
 describe('skills 中介層交給模型的 system prompt', () => {
   interface Hooks {
     beforeAgent: (state: unknown, runtime: unknown) => Promise<unknown>;

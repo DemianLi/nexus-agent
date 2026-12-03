@@ -3191,13 +3191,13 @@ thread 的第一句話開跑、主回覆的第一次模型呼叫送出之後，�
 
 ### 部署方的身分與 persona
 
-系統提示詞最前面那句身分、以及前後各一段，由 `system-prompt` 這一列決定
+系統提示詞的身分、核心規則、以及前後各一段，由 `system-prompt` 這一列決定
 （[#720](https://github.com/DemianLi/nexus-agent/issues/720)，身分句與前後綴三格照 dsh 的 `systemPrompt`）。出貨值是：
 
 ```yaml
 - id: system-prompt
   config:
-    includeHarnessIdentity: false # 設成 true 時，最前面多一句 "You are an AI agent powered by nexus-agent."
+    includeHarnessIdentity: false # 沒開 core 時設成 true，最前面多一句 "You are an AI agent powered by nexus-agent."
     core: true # 核心規則，身分寫在它的第一塊；見下面〈核心提示詞、領域包與組織設定〉
     personaPrefix: ''
     personaSuffix: ''
@@ -3228,7 +3228,7 @@ thread 的第一句話開跑、主回覆的第一次模型呼叫送出之後，�
 | `tenantConfig` | 空 | 組織自己的設定原文 |
 
 三塊依「核心、領域包、組織設定」排在身分句之後、`personaPrefix` 之前；空的整塊不出現。子代理同樣帶著。
-核心的第一塊已經講了身分：開 `core` 時，請在同一份 `config` 寫 `includeHarnessIdentity: false`、`personaPrefix` 留空（程式不會替你關）。
+核心的第一塊講身分：開 `core` 時身分句不放（`includeHarnessIdentity` 不起作用），`personaPrefix` 不用再寫身分。
 `domainPack`、`tenantConfig` 跟前後綴一樣是嚴格插值；`core` 開著時 `agentName`、`organizationName` 不能含 `{{`。
 身分句、這三塊與前綴合起來算 `system-prompt-prefix` 的注入預算（必帶，見〈各注入源的用量〉那張表），超過時組不起 thread。
 

@@ -1,18 +1,3 @@
-/**
- * system-prompt 在 Cordis 樹上，並提供 `systemPrompt` 服務（[#1477](https://github.com/DemianLi/nexus-agent/issues/1477)，
- * 逐條 thread 接縫之後第一顆「插件自己提供服務、宿主在組 thread 時取快照」的遷移）：驗收 B、D2、E。
- * 量的是產品路徑——真的 `createCordisRoot`、真的 `loadDefaultPlugins`（帶樹）、真的相容層 `assembly.create`（serve 每條 thread
- * 一次）、真的 `createNexusAgent`；不手搭 `ctx.plugin`。
- *
- * 驗收 A（SDK lint、一致性套件、套一次服務兩條 thread）在 `harness/packages/nexus-plugin-system-prompt` 與 `migrated-plugin-gate.test.ts`；
- * 驗收 C（golden）是一次性錄製，做法與數字寫在 PR 內文；驗收 D（寫壞的變數在 CLI／serve 起動與 thread 組裝的失敗）在
- * `startup-audit.test.ts` 與 `serve-plugin-failed-record.test.ts`；既有的產品路徑測試（出貨值、後綴最後一段、子代理也帶、patch 改前後綴）
- * 是 `system-prompt-persona.test.ts`，斷言一個字沒動。`system-prompt-middleware.test.ts` 量宿主建的 middleware 本身。
- *
- * **D2 的核心風險**：快照是「組 thread 當下」取的，不是「每次模型呼叫」取的。後者的樣子是——開著的 thread 在設定改了之後，下一輪
- * 就講起新的前後綴，而且沒有任何例外。所以 D2 讓兩條 thread 跨過一次合法的設定變更，**各看各的**。
- */
-
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

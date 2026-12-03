@@ -13,6 +13,7 @@ import { checkConformance } from '@nexus/sdk';
 import {
   SECTION_ORDERS,
   SYSTEM_PROMPT_CONTRACT_VERSION,
+  SYSTEM_PROMPT_SECTION_NAMES,
   systemPromptToken,
 } from '@nexus/system-prompt';
 import type { SystemPrompt } from '@nexus/system-prompt';
@@ -86,7 +87,7 @@ describe('核心、領域包、組織設定', () => {
   const sectionsOf = (config: unknown) =>
     systemPromptSectionsOf(systemPromptConfigSchema.parse(config));
 
-  it('三塊依序排在身分句之後、前綴之前；名字代進核心', () => {
+  it('三塊依序排在前綴之前；名字代進核心', () => {
     const sections = sectionsOf({
       core: true,
       agentName: 'Ada',
@@ -95,7 +96,6 @@ describe('核心、領域包、組織設定', () => {
       tenantConfig: '組織設定',
     });
     expect(sections.map((section) => section.name)).toEqual([
-      'harness:identity',
       'harness:core',
       'deployment:domain-pack',
       'deployment:tenant-config',
@@ -104,9 +104,9 @@ describe('核心、領域包、組織設定', () => {
     ]);
     const orders = sections.map((section) => section.order);
     expect(orders).toEqual([...orders].sort((left, right) => left - right));
-    expect(sections[1]!.text).toBe(renderCorePrompt('Ada', 'Acme'));
-    expect(sections[2]!.text).toBe('<domain_pack>\n行業規則\n</domain_pack>');
-    expect(sections[3]!.text).toBe('<tenant_config>\n組織設定\n</tenant_config>');
+    expect(sections[0]!.text).toBe(renderCorePrompt('Ada', 'Acme'));
+    expect(sections[1]!.text).toBe('<domain_pack>\n行業規則\n</domain_pack>');
+    expect(sections[2]!.text).toBe('<tenant_config>\n組織設定\n</tenant_config>');
   });
 
   it('沒開、空的、只有空白：整塊不登記', () => {
@@ -268,6 +268,17 @@ describe('掛上之後', () => {
     } finally {
       await run.dispose();
     }
+  });
+});
+
+describe('開 core 時的身分', () => {
+  it('沒寫 includeHarnessIdentity 也不放身分句：身分只由核心講', () => {
+    const names = (core: boolean) =>
+      systemPromptSectionsOf(systemPromptConfigSchema.parse({ core })).map(
+        (section) => section.name,
+      );
+    expect(names(false)).toContain(SYSTEM_PROMPT_SECTION_NAMES.identity);
+    expect(names(true)).not.toContain(SYSTEM_PROMPT_SECTION_NAMES.identity);
   });
 });
 

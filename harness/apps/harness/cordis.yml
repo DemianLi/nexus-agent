@@ -216,23 +216,6 @@
 - id: token-meter
   name: '@nexus/plugin-token-meter'
 
-# 順序是身分句 → 核心、領域包、組織設定 → 前綴 → 其餘（含組裝點傳的那句指引）→ 後綴，**後綴永遠是最後一段**。
-#
-# 這一列是樹上的函式插件，**提供 `systemPrompt` 服務**（`@nexus/system-prompt` 1.2.0）：設定是服務自己的，建好之後自己登記各段。
-# 宿主在組 thread 時取一次快照，之後每次模型呼叫只代入變數（`harness/apps/harness/src/system-prompt-middleware.ts`）。
-#
-# - `includeHarnessIdentity`：最前面一句 "You are an AI agent powered by nexus-agent."。
-# - `personaPrefix`／`personaSuffix`：`{{model}}`（這一次組裝的模型 id）與 `{{cwd}}` 可以引用。**嚴格插值**：
-#   未知的變數、沒有值的變數、寫壞的 `{{…}}` 都讓啟動失敗（**掛載當下驗語法與名字**，值每次模型呼叫才取），訊息指名是哪一格與哪個變數。
-#   **`{{cwd}}` 是檔案工具的位址空間裡的根（`/`），不是主機路徑**：工具收不下主機路徑（登記在
-#   `@nexus/plugin-system-prompt` 的檔頭）。
-#
-# - `core`：常駐的核心規則，第一塊就是身分，所以身分句關著、前綴空著。其餘格子（`agentName`、`organizationName`、
-#   `domainPack`、`tenantConfig`）見 `docs/operations.md`〈核心提示詞、領域包與組織設定〉。
-#
-# **patch 是整份取代 `config`**：沒重述的格子回到預設，`core` 的預設是不開、身分句的預設是開。
-# 這一列掉了（設定寫壞）整個起不來（`startup-audit.ts` 的必掛名單）：靜靜少了身分與 persona，比大聲失敗更糟。
-# 子代理也帶部署 persona（它們的請求走同一顆 middleware）。
 - id: system-prompt
   name: '@nexus/plugin-system-prompt'
   config:

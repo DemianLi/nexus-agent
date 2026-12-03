@@ -3,7 +3,7 @@
  *
  * 身分與 persona 的三格設定：
  *
- * - `includeHarnessIdentity`（預設開）：最前面一句身分句。
+ * - `includeHarnessIdentity`（預設開）：最前面一句身分句。開 `core` 時不放：核心的第一塊講身分。
  * - `personaPrefix`：身分句之後、其餘一切之前的一段（段名 `deployment:persona-prefix`）。
  * - `personaSuffix`：**最後一段**（段名 `deployment:persona-suffix`）。
  *
@@ -82,7 +82,6 @@ import { z } from 'zod';
 
 import { renderCorePrompt } from './core-prompt.js';
 
-// 照舊從這個入口匯出（宿主與測試一直從這裡拿）；定義與實作的出處是 `@nexus/system-prompt`。
 export {
   interpolateStrict,
   SYSTEM_PROMPT_MIDDLEWARE_NAME,
@@ -99,20 +98,11 @@ export { CORE_PROMPT_TEMPLATE, renderCorePrompt } from './core-prompt.js';
  */
 export const HARNESS_IDENTITY_SENTENCE = 'You are an AI agent powered by nexus-agent.';
 
-/**
- * 設定。全部選填；沒寫的格子回到預設（開身分句、前後綴空、不放核心、沒有領域包與組織設定）。
- *
- * **patch 是整份取代 `config`**：只寫 `includeHarnessIdentity: false` 的話，其他格子也回到預設——出貨那一列把用到的格子全部
- * 寫出來，就是讓照著改的人手上有完整的一份可以抄。
- *
- * 插值的檢查**不在這個 schema 裡**（不用 `refine`）：那樣 `--dump-config-schema` 會把這一列標成不完整，而規格表要
- * 每一格都完整。檢查在掛載當下（{@link apply}）。
- */
 export const systemPromptConfigSchema = z.strictObject({
   includeHarnessIdentity: z
     .boolean()
     .default(true)
-    .describe('最前面是否放一句 "You are an AI agent powered by nexus-agent."'),
+    .describe('最前面是否放一句 "You are an AI agent powered by nexus-agent."；開 core 時不放。'),
   personaPrefix: z
     .string()
     .default('')
@@ -171,7 +161,7 @@ function organizationBlock(field: 'domainPack' | 'tenantConfig', raw: string): P
  */
 export function systemPromptSectionsOf(config: SystemPromptConfig): readonly PromptSection[] {
   return [
-    ...(config.includeHarnessIdentity
+    ...(config.includeHarnessIdentity && !config.core
       ? [
           {
             name: SYSTEM_PROMPT_SECTION_NAMES.identity,
@@ -206,8 +196,6 @@ export function systemPromptSectionsOf(config: SystemPromptConfig): readonly Pro
 /**
  * 掛載當下驗部署方寫的文字的語法與名字：用一組空值走一遍 {@link interpolateStrict}，寫壞的 `{{…}}`、不合法的名字、不是已登記變數的名字都拋
  * {@link SystemPromptTemplateError}，訊息指名是哪一格與哪個變數。值不在這裡驗：每次模型呼叫才取。
- *
- * `core` 開著時，`agentName`、`organizationName` 不能含 `{{`：它們代進核心之後會跟後面的 `{{model}}` 接成寫壞的引用。
  *
  * @param config - 驗過的設定。
  * @param names - 已登記的變數名字，依登記順序。
