@@ -68,7 +68,7 @@ fn a_silent_hung_child_ends_at_the_limit() {
     command.arg("60");
     let started = Instant::now();
     assert!(stderr_writes(command, Duration::from_millis(300)).is_err());
-    assert!(started.elapsed() < Duration::from_secs(20));
+    assert!(started.elapsed() < Duration::from_secs(5));
 }
 
 #[test]
@@ -77,7 +77,7 @@ fn a_child_that_never_stops_printing_ends_at_the_limit() {
     command.args(["-c", "while :; do echo x >&2; done"]);
     let started = Instant::now();
     assert!(stderr_writes(command, Duration::from_millis(300)).is_err());
-    assert!(started.elapsed() < Duration::from_secs(20));
+    assert!(started.elapsed() < Duration::from_secs(5));
 }
 
 /// 逐行比字面。整行是註解的不算；行尾註解、區塊註解裡寫到照樣算。
