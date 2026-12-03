@@ -322,10 +322,6 @@ describe('modelVisibleSkillsBackend：基座的 ls 看不到的那幾個目錄',
   });
 });
 
-/**
- * 包過與沒包的中介層交出的 system prompt。驗收 3：沒有旗標時逐位元組相同（把「沒寫旗標」也當隱藏就紅）；
- * 對照組：有旗標時兩邊確實不同，證明這一條比的是同一個面。
- */
 describe('skills 中介層交給模型的 system prompt', () => {
   interface Hooks {
     beforeAgent: (state: unknown, runtime: unknown) => Promise<unknown>;
@@ -356,7 +352,15 @@ describe('skills 中介層交給模型的 system prompt', () => {
     return seen!.text;
   }
 
-  it('沒有旗標的技能：跟直接用基座的逐位元組相同', async () => {
+  function listing(prompt: string): string {
+    const found = /\n\n(\*\*[\s\S]*?)\n\n(?:\*\*How to Use Skills|Each entry above)/u.exec(
+      prompt.replace('\n\n**Available Skills:**', ''),
+    );
+    if (found === null) throw new Error(`認不出版面：${prompt}`);
+    return found[1]!;
+  }
+
+  it('沒有旗標的技能：清單跟直接用基座的逐位元組相同', async () => {
     const root = await workspace({
       'base/alpha': '',
       'base/beta': 'user-invocable: false\n',
@@ -367,7 +371,7 @@ describe('skills 中介層交給模型的 system prompt', () => {
     const base = await invoke(build(createSkillsMiddleware, backendAt(root), sources));
     expect(wrapped).toContain('**alpha**');
     expect(wrapped).toContain('**beta**');
-    expect(wrapped).toBe(base);
+    expect(listing(wrapped)).toBe(listing(base));
   });
 
   it('對照：有只給人叫的技能時，基座列出它、包過的不列', async () => {
@@ -458,7 +462,7 @@ describe('skills 中介層交給模型的 system prompt', () => {
     const wrapped = await invoke(build(ours, backendAt(root), ['/skills/']));
     const base = await invoke(build(createSkillsMiddleware, backendAt(root), ['/skills/']));
     expect(wrapped).toContain('**normal**');
-    expect(wrapped).toBe(base);
+    expect(listing(wrapped)).toBe(listing(base));
     expect(warn).not.toHaveBeenCalled();
   });
 

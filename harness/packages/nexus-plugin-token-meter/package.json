@@ -21,8 +21,6 @@
   },
   "devDependencies": {
     "@langchain/core": "^1.2.9",
-    "@nexus/cordis": "workspace:*",
-    "@nexus/cordis-plugin-loader": "workspace:*",
     "@nexus/core": "workspace:*",
     "@nexus/projections": "workspace:*",
     "@nexus/sdk": "workspace:*",

@@ -5,7 +5,7 @@
  * ## 第一個「插件提供、宿主消費」的服務
  *
  * 前面的接縫（工具、投影、技能來源）都是**宿主提供登記處、插件消費**。這一個反過來：服務的**提供者是插件**（`@nexus/plugin-feedback`
- * 在 `apply` 裡 `new` 一個繼承 `ContractService` 的類別，建構時 `provide`），**消費者是宿主**（`harness/apps/harness` 的組 thread 那一步
+ * 的 `apply` 把它回傳出來），**消費者是宿主**（`harness/apps/harness` 的組 thread 那一步
  * 從樹上取它）。所以三個角色的位置變了：
  *
  * | 角色 | 是誰 | 依賴什麼 |
@@ -46,6 +46,7 @@ import { defineToken } from '@nexus/sdk';
 export {
   currentMessageFeedback,
   FEEDBACK_CATEGORIES,
+  MESSAGE_FEEDBACK_SERVICE,
   FeedbackDurabilityUnavailableError,
   FeedbackLogCorruptionError,
 } from '@nexus/core';

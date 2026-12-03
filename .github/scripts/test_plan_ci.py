@@ -345,6 +345,29 @@ class ScanGuardTest(unittest.TestCase):
         self.assertIn('apps/harness/src/session-files-single-owner.test.ts', self.selected([path]))
 
 
+COMPOSITION_PATHS = [
+    'harness/apps/harness/src/plugin-tree.ts',
+    'harness/packages/nexus-sdk/src/v2.ts',
+    'harness/apps/harness/src/kernel-paired.testkit.ts',
+    'harness/apps/harness/src/kernel-host-uses.fixture.ts',
+    'harness/apps/harness/src/kernel-service-consumer.fixture.ts',
+    'harness/apps/harness/src/kernel-service-provider.fixture.ts',
+    'harness/apps/harness/src/kernel-service-rival.fixture.ts',
+    'harness/apps/harness/src/kernel-optional-durability.fixture.ts',
+]
+
+
+class CompositionTest(unittest.TestCase):
+    def test_composition_mode_paths_build_the_spawner_without_packing(self) -> None:
+        for path in COMPOSITION_PATHS:
+            with self.subTest(path=path):
+                self.assertEqual(feature([path]), {'mode': 'light', 'ts': 'false', 'rust': 'true', 'pack': 'false'})
+
+    def test_composition_inventory_testkit_does_not_build_the_spawner(self) -> None:
+        path = 'harness/apps/harness/src/composition-inventory.testkit.ts'
+        self.assertEqual(feature([path]), {'mode': 'light', 'ts': 'false', 'rust': 'false', 'pack': 'false'})
+
+
 class ProjectDirsTest(unittest.TestCase):
     def make(self, root: Path, dirs: list[str]) -> None:
         for d in dirs:

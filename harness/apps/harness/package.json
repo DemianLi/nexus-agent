@@ -30,6 +30,7 @@
     "eval:sessions": "tsx --tsconfig ../../../tsconfig.runtime.json src/eval/sessions-cli.ts",
     "eval:summary-fidelity": "tsx --tsconfig ../../../tsconfig.runtime.json src/eval/summary-fidelity/summary-fidelity-cli.ts",
     "eval:survey": "tsx --tsconfig ../../../tsconfig.runtime.json src/eval/survey-cli.ts",
+    "eval:tau2": "tsx --tsconfig ../../../tsconfig.runtime.json src/eval/tau2/tau2-cli.ts",
     "gen-known-event-types": "tsx --tsconfig ../../../tsconfig.runtime.json src/gen-known-event-types.ts",
     "gen-persistence-schema": "tsx --tsconfig ../../../tsconfig.runtime.json src/gen-persistence-schema.ts",
     "lint": "eslint .",
