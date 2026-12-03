@@ -42,9 +42,8 @@ export interface MountedDescriptionMiddleware {
 
 /** `createFilesystemMiddleware` 的 `customToolDescriptions` 形狀。 */
 export type FilesystemToolDescriptions = Readonly<
-  Partial<
-    Record<'read_file' | 'grep' | 'glob' | 'ls' | 'write_file' | 'edit_file' | 'delete', string>
-  >
+  Record<'ls' | 'write_file' | 'edit_file' | 'delete', string> &
+    Partial<Record<'read_file' | 'grep' | 'glob', string>>
 >;
 
 const BASE_GREP_LITERAL_HEAD_END = '\n\nReturns matching files';
@@ -165,7 +164,7 @@ function grepRegexpDescription(): string {
  *
  * @param mounted - 這次組裝掛了哪幾顆。
  * @param options - `tool-fs` 設定（#1605）：`read_file` 描述裡的預設行數用 `readLimit`；缺席用 {@link READ_LIMIT}。
- * @returns 要交給 `createFilesystemMiddleware({ customToolDescriptions })` 的表；`ls`、`write_file`、`edit_file`、`delete` 永遠在裡面（#3014、#3505）。
+ * @returns 要交給 `createFilesystemMiddleware({ customToolDescriptions })` 的表。
  */
 export function filesystemToolDescriptions(
   mounted: MountedDescriptionMiddleware,

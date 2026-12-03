@@ -549,8 +549,7 @@ export interface FoldedAgentParams {
    */
   fileTools?: FileToolsOptions;
   /**
-   * 基座檔案工具換上的描述（`customToolDescriptions`）：`ls`、`write_file`、`edit_file`、`delete` 永遠換，`read_file` 在讀到哪掛上時、`grep`／`glob` 在搜尋說明掛上時換，
-   * 由決定掛不掛的這裡一起算（{@link filesystemToolDescriptions}）。root 與兩條子代理路徑共用。
+   * 基座檔案工具換上的描述（`customToolDescriptions`）：由決定掛不掛的這裡一起算（{@link filesystemToolDescriptions}）。root 與兩條子代理路徑共用。
    */
   fileToolDescriptions?: FilesystemToolDescriptions;
   /**
