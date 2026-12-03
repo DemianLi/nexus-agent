@@ -1,5 +1,4 @@
 /**
- * `base-prompt-text.ts` 照抄的文字跟基座逐位元組相同：同一份資料，交給基座自己的 middleware 渲染一次、這裡渲染一次，比兩段字。
  * 基座的 `wrapModelCall` 在它自己沒掃過時讀 `request.state`，所以把資料放在那裡就拿得到它的渲染。
  */
 
@@ -58,17 +57,40 @@ const SKILLS: Record<string, readonly SkillListing[]> = {
   ],
 };
 
-describe('skills 那一段跟基座逐位元組相同', () => {
+function dataBlocks(section: string): { locations: string; list: string } {
+  const matched =
+    /\n\n(\*\*[^\n]*Skills[\s\S]*?)\n\n\*\*Available Skills:\*\*\n\n([\s\S]*?)\n\n\*\*How to Use Skills/u.exec(
+      section,
+    );
+  if (matched === null) throw new Error(`認不出基座的版面：${section}`);
+  return { locations: matched[1]!, list: matched[2]! };
+}
+
+describe('skills 那一段的資料部分跟基座相同', () => {
   for (const sources of [['/skills/'], ['/user/skills/', '/project/.skills'], ['/']]) {
     for (const [label, skills] of Object.entries(SKILLS)) {
       it(`${label}，來源 ${sources.join(' ')}`, () => {
         const base = createSkillsMiddleware({ backend, sources });
-        expect(renderSkillsSection(skills, sources)).toBe(
-          baseSection(base, { skillsMetadata: skills }),
+        const { locations, list } = dataBlocks(baseSection(base, { skillsMetadata: skills }));
+        expect(renderSkillsSection(skills, sources)).toContain(
+          `## Skills System\n\n${locations}\n\n${list}\n\n`,
         );
       });
     }
   }
+});
+
+describe('skills 那一段的固定文字', () => {
+  const section = renderSkillsSection(SKILLS['一般']!, ['/skills/']);
+  const data =
+    '**Skills Skills**: `/skills/` (higher priority)\n\n- **web-research**: 上網查資料。\n  → Read `/skills/web-research/SKILL.md` for full instructions';
+
+  it('只講怎麼找、怎麼讀全文', () => {
+    expect(section).toContain(data);
+    expect(section.replace(data, '')).toContain('`read_file`');
+    expect(section.replace(data, '')).toContain('`limit=1000`');
+    expect(Buffer.byteLength(section.replace(data, ''), 'utf8')).toBeLessThan(400);
+  });
 });
 
 describe('記憶那一段跟基座逐位元組相同', () => {

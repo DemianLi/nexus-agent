@@ -1,9 +1,9 @@
 /**
  * skills 與記憶這兩段的文字（[#2414](https://github.com/DemianLi/nexus-agent/issues/2414)）。
  *
- * 模板與格式化逐字照 `deepagents@1.13.1`（`dist/langsmith-zm0ILQsV.js` 的 `SKILLS_SYSTEM_PROMPT`、`formatSkillsLocations`、
- * `formatSkillsList`、`formatSkillAnnotations`、`MEMORY_SYSTEM_PROMPT`、`formatMemoryContents`）：基座不匯出它們，模型看到的位元組
- * 又不能變。`base-prompt-text.test.ts` 拿基座自己的 middleware 渲染同一份資料逐位元組比，基座升版改了措辭會紅。
+ * 記憶那一段的模板與格式化、skills 清單與來源目錄的格式化逐字照 `deepagents@1.13.1`（`dist/langsmith-zm0ILQsV.js` 的
+ * `formatSkillsLocations`、`formatSkillsList`、`formatSkillAnnotations`、`MEMORY_SYSTEM_PROMPT`、`formatMemoryContents`）：
+ * 基座不匯出它們。`base-prompt-text.test.ts` 拿基座自己的 middleware 渲染同一份資料比，基座升版改了措辭會紅。
  *
  * 放得下時兩個 `…Within` 跟不設上限的那一段逐位元組相同；放不下時加的指標行是這裡自己的文字
  * （[#2777](https://github.com/DemianLi/nexus-agent/issues/2777)），基座沒有。
@@ -24,51 +24,16 @@ export interface SkillListing {
   readonly module?: string;
 }
 
-/** 基座叫模型讀技能檔時給的行數。 */
 const SKILL_READ_LINE_LIMIT = 1e3;
 
 const SKILLS_SYSTEM_PROMPT = context`
   ## Skills System
 
-  You have access to a skills library that provides specialized capabilities and domain knowledge.
-
   {skills_locations}
-
-  **Available Skills:**
 
   {skills_list}
 
-  **How to Use Skills (Progressive Disclosure):**
-
-  Skills follow a **progressive disclosure** pattern - you know they exist (name + description above), but you only read the full instructions when needed:
-
-  1. **Recognize when a skill applies**: Check if the user's task matches any skill's description
-  2. **Read the skill's full instructions**: Use \`read_file\` on the path shown in the skill list above.
-     Pass \`limit=${SKILL_READ_LINE_LIMIT}\` since the default of ${100} lines is too small for most skill files.
-  3. **Follow the skill's instructions**: SKILL.md contains step-by-step workflows, best practices, and examples
-  4. **Access supporting files**: Skills may include scripts, configs, or reference docs - use absolute paths
-
-  **When to Use Skills:**
-  - When the user's request matches a skill's domain (e.g., "research X" → web-research skill)
-  - When you need specialized knowledge or structured workflows
-  - When a skill provides proven patterns for complex tasks
-  **Skills are Self-Documenting:**
-  - Each SKILL.md tells you exactly what the skill does and how to use it
-  - The skill list above shows the full path for each skill's SKILL.md file
-
-  **Executing Skill Scripts:**
-  Skills may contain scripts or other executable files. Always use absolute paths from the skill list.
-
-  **Example Workflow:**
-
-  User: "Can you research the latest developments in quantum computing?"
-
-  1. Check available skills above → See "web-research" skill with its full path
-  2. Read the full skill file: \`read_file(file_path, limit=${SKILL_READ_LINE_LIMIT})\`
-  3. Follow the skill's research workflow (search → organize → synthesize)
-  4. Use any helper scripts with absolute paths
-
-  Remember: Skills are tools to make you more capable and consistent. When in doubt, check if a skill exists for the task!
+  Each entry above is only a name and a summary. When a task matches one, read its full instructions with \`read_file\` on the path shown, passing \`limit=${SKILL_READ_LINE_LIMIT}\` (the default of ${100} lines is too small), and follow them. Files that a skill refers to are in the same folder as its SKILL.md; use absolute paths.
 `;
 
 const MEMORY_SYSTEM_PROMPT = context`
