@@ -75,15 +75,19 @@ FULL_RE = re.compile(r'^\.github/(workflows|scripts|actions)/')
 # 沙箱 spawner 的 Rust（#1946）在這幾種情況編：動到它、TS 那一側的接縫與 client（含 `nexus-host-bridge`：per-thread 整合測試的對話行程用它連真的 nexus-host）、CI 自己、packed-install 要跑的一輪（包裡的 spawner 是 sandbox-spawner
 # 那個 job 編的；`plan()` 讓 `pack` 帶上 `rust`）、合併後完整一輪（#1827 D55）。跟模式無關，輕的模式也編。
 # per-thread 行程模型（#2341）在 TS 那一側的檔也算接縫（清單見下面 regex 的最後一行）：sandbox-spawner 那個 job 拿同一個 crate 編出的監督行程
-# 跑 `per-thread.integration.test.ts`。組合模式在 TS 那一側的檔也算（#3506）：`kernel-*`、`plugin-tree.ts`、`composition-inventory.testkit.ts` 與 nexus-sdk 的 `v2.ts`。serve.ts 與 wire-handler.ts 刻意不算：這兩支常被碰到（量測：2026-11-07 往前 30 天，origin/develop 上碰
+# 跑 `per-thread.integration.test.ts`。serve.ts 與 wire-handler.ts 刻意不算：這兩支常被碰到（量測：2026-11-07 往前 30 天，origin/develop 上碰
 # apps/harness/src 的 434 個 commit 裡 134 個碰到其一），算進來這些 PR 都要編 Rust；只改它們的功能 PR 要等合併後完整一輪才測得到。
+_COMPOSITION_TS = (
+    r'^packages/nexus-sdk/src/v2\.ts$'
+    r'|^apps/harness/src/(kernel-\S*|pair-leaf\S*|plugin-tree|composition-inventory\.testkit)\.'
+)
 RUST_RE = re.compile(
-    r'^native/sandbox-spawner/'
+    _COMPOSITION_TS +
+    r'|^native/sandbox-spawner/'
     r'|^packages/nexus-plugin-workspace-changes/src/git\.'
     r'|^packages/nexus-host-bridge/'
     r'|^apps/harness/src/(sandbox-protocol|sandbox-spawner\S*|tool-process|tool-launcher|ripgrep-sandbox|ripgrep-runner|git-sandbox\S*|mcp-sandbox\S*)\.'
-    r'|^packages/nexus-sdk/src/v2\.ts$'
-    r'|^apps/harness/src/(process-launcher|front-process|front-wire|front-forward|supervisor-client|supervisor-protocol|conversation-process|conversation-control|pair-leaf\S*|kernel-\S*|plugin-tree|composition-inventory\.testkit|host-client|peer-socket-auth|forwarded-principal|per-thread\S*)\.'
+    r'|^apps/harness/src/(process-launcher|front-process|front-wire|front-forward|supervisor-client|supervisor-protocol|conversation-process|conversation-control|host-client|peer-socket-auth|forwarded-principal|per-thread\S*)\.'
 )
 
 
