@@ -16,17 +16,6 @@ import { repositoryRoot } from './package-invariants.js';
 
 const KNOWN: Readonly<Record<string, readonly string[]>> = {
   '#3415': ['@nexus/plugin-system-prompt｜ctx.effect'],
-  '#3463': [
-    '@nexus/core/repeat-reminder｜registry.services.provide(repeatReminder)',
-    '@nexus/core/summarization｜registry.services.provide(summarization)',
-    '@nexus/core/tool-result-pruner｜registry.services.provide(toolResultPruning)',
-    '@nexus/plugin-feedback｜提供 messageFeedback',
-    '@nexus/plugin-goal｜提供 goals',
-    '@nexus/plugin-permission-presets｜提供 permissionPresets',
-    '@nexus/plugin-system-prompt｜提供 systemPrompt',
-    '@nexus/plugin-telemetry-otel｜registry.services.provide(sessionTelemetry)',
-    '@nexus/plugin-workspace-changes｜registry.services.provide(workspaceChanges)',
-  ],
   '#3465': ['@nexus/plugin-mcp｜thread.gate', '@nexus/plugin-submit-record｜tools.gate'],
   '#3466': [
     '@nexus/plugin-commands｜registry.commands.find',
@@ -149,10 +138,20 @@ describe('組合模式缺口的靜態清冊（#3474）', () => {
   }, 120_000);
 
   it('缺口卡補上能力而名單沒縮：紅', () => {
-    const closed: Supply = { ...supply, provides: true };
+    const closed: Supply = { ...supply, handles: new Map([...supply.handles, ['events', 'raw']]) };
     expect(gapsOf(uses, closed)).not.toEqual(known);
     expect(known.filter((one) => !gapsOf(uses, closed).includes(one))).toContain(
-      '@nexus/plugin-goal｜提供 goals',
+      '@nexus/plugin-workspace-changes｜registry.events.on(tools/execute)',
+    );
+  });
+
+  it('突變：葉子收不了提供的服務，提供服務的項目回到缺口', () => {
+    const added = gapsOf(uses, { ...supply, provides: false }).filter(
+      (one) => !known.includes(one),
+    );
+    expect(added).toContain('@nexus/plugin-goal｜提供 goals');
+    expect(added).toContain(
+      '@nexus/plugin-workspace-changes｜registry.services.provide(workspaceChanges)',
     );
   });
 });

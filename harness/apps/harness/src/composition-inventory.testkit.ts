@@ -454,6 +454,7 @@ export async function currentSupply(
     kernelManifestOf({
       id: 'probe',
       consumes: [defineHandle<object>()('probeService', '^1.0.0', { optional: true })],
+      provides: [],
     } as never),
   ).includes('optional');
   return { rust, services, handles, provides, optional };
