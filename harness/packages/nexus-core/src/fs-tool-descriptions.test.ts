@@ -36,12 +36,17 @@ const READ_FILE_TRIMMED = [
 ];
 
 describe('filesystemToolDescriptions', () => {
-  it('讀到哪與搜尋說明都沒掛 → 只有 ls、edit_file、delete 的精簡（#3014）', () => {
+  it('讀到哪與搜尋說明都沒掛 → 只換 ls、edit_file、delete、write_file（#3014、#3505）', () => {
     const descriptions = filesystemToolDescriptions({
       readContinuation: false,
       searchDescriptions: false,
     });
-    expect(Object.keys(descriptions ?? {}).sort()).toEqual(['delete', 'edit_file', 'ls']);
+    expect(Object.keys(descriptions ?? {}).sort()).toEqual([
+      'delete',
+      'edit_file',
+      'ls',
+      'write_file',
+    ]);
     expect(descriptions?.ls).not.toContain('ALWAYS');
     expect(descriptions?.edit_file).toContain('You must read the file before editing');
     expect(descriptions?.edit_file).not.toContain('emojis');
@@ -50,6 +55,15 @@ describe('filesystemToolDescriptions', () => {
     for (const name of ['ls', 'edit_file', 'delete'] as const) {
       expect(descriptions?.[name]?.length).toBeLessThan(baseDescription(name).length);
     }
+  });
+
+  it('write_file 不說「不必先讀」：覆寫沒讀過的既有檔會被拒（#3505）', () => {
+    const write =
+      filesystemToolDescriptions({ readContinuation: false, searchDescriptions: false })
+        .write_file ?? '';
+    const base = baseDescription('write_file');
+    expect(base).toContain('You do not need to read the file first.');
+    expect(write).toBe(base.replace(' You do not need to read the file first.', ''));
   });
 
   it('讀檔續讀在場 → 只換 read_file 的預設行數（2000）與行號那一句，其餘一字不動', () => {
@@ -62,6 +76,7 @@ describe('filesystemToolDescriptions', () => {
       'edit_file',
       'ls',
       'read_file',
+      'write_file',
     ]);
     const read = descriptions?.read_file ?? '';
     expect(read).toContain('By default, it reads up to 2000 lines');
@@ -100,7 +115,7 @@ describe('filesystemToolDescriptions', () => {
       createFilesystemMiddleware: () => ({
         tools: [
           { name: 'read_file', description: 'By default, it reads up to 100 lines' },
-          ...['ls', 'edit_file', 'delete'].map((name) => ({
+          ...['ls', 'edit_file', 'delete', 'write_file'].map((name) => ({
             name,
             description: realBase[name] ?? '',
           })),
@@ -131,7 +146,7 @@ describe('filesystemToolDescriptions', () => {
       (tools ?? []).map((each) => [each.name, String(each.description)]),
     );
     expect(byName['read_file']).toBe(customToolDescriptions?.read_file);
-    expect(byName['write_file']).toBe(baseDescription('write_file'));
+    expect(byName['write_file']).toBe(customToolDescriptions?.write_file);
     expect(byName['edit_file']).toBe(customToolDescriptions?.edit_file);
     expect(byName['grep']).toBe(baseDescription('grep'));
   });
@@ -167,6 +182,7 @@ describe('filesystemToolDescriptions：grep 講正規式（#1605）', () => {
       'glob',
       'grep',
       'ls',
+      'write_file',
     ]);
     const grep = descriptions?.grep ?? '';
     expect(grep.startsWith('Search file contents with a ripgrep regular expression.')).toBe(true);
