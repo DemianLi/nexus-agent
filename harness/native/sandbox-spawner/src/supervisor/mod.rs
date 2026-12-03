@@ -2603,10 +2603,7 @@ impl Supervisor {
                         .chan
                         .flush_until(Instant::now() + REVOKE_WRITE_LIMIT)
                     {
-                        eprintln!(
-                            "nexus-supervisor: 宿主 {} 收不下撤銷，殺掉它",
-                            host.proc.pid
-                        );
+                        say!("宿主 {} 收不下撤銷，殺掉它", host.proc.pid);
                         host.proc.kill_now();
                     }
                 }

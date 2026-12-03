@@ -9,6 +9,7 @@ import { TREE_HOST_SERVICE_NAMES } from './kernel-tree.js';
 import type { CommandRegistry } from '@nexus/commands';
 import type { ProjectionRegistry } from '@nexus/projections';
 import { leafShapeOf } from '@nexus/sdk/v2';
+import type { SessionLookupService } from '@nexus/session';
 import type { SkillSourceRegistry } from '@nexus/skills';
 
 import { KernelLeaf } from './kernel-leaf.js';
@@ -27,6 +28,8 @@ type ToolOptions = Parameters<PluginTree['adoptKernelTool']>[2];
 type ResultListener = Parameters<PluginTree['adoptKernelResult']>[1];
 
 type PreStepListener = Parameters<PluginTree['adoptKernelPreStep']>[2];
+
+type Participant = Parameters<PluginTree['adoptKernelParticipant']>[1];
 
 type Adoption = () => () => void;
 
@@ -147,7 +150,6 @@ export function createKernelLeaf(
             ),
         ]),
       ),
-      // 三個登記處：樹上的原物件靠呼叫者的 Cordis ctx 認登記者，葉子沒有，所以登記改走指名列 id 的 `adopt`。
       projections: (scope) => ({
         register: (unit: Parameters<ProjectionRegistry['register']>[0]) =>
           stageAdoption(scope, () => tree.adoptKernelProjection(scope.plugin, unit)),
@@ -157,6 +159,12 @@ export function createKernelLeaf(
         addSource: (path: string) =>
           stageAdoption(scope, () => tree.adoptKernelSkillSource(scope.plugin, path)),
         sources: () => (tree.hostService('skillSources') as SkillSourceRegistry).sources(),
+      }),
+      sessionLookup: (scope) => ({
+        forCall: (invocation: unknown) =>
+          (tree.hostService('sessionLookup') as SessionLookupService).forCall(invocation),
+        join: (participant: Participant) =>
+          stageAdoption(scope, () => tree.adoptKernelParticipant(scope.plugin, participant)),
       }),
       commands: (scope) => ({
         register: (definition: Parameters<CommandRegistry['register']>[0]) =>

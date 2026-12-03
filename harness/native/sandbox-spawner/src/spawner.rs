@@ -72,6 +72,11 @@ fn emit(event: &Event) -> bool {
     write_all(1, &protocol::frame(&protocol::encode_event(event)))
 }
 
+/// `--exec` 與 `--guard` 的 stderr 是呼叫端的，別的行程也在寫；`eprintln!` 把字面片段與每個引數各寫一次，別人的整行會插在中間。
+fn say(line: std::fmt::Arguments) {
+    write_all(2, format!("{line}\n").as_bytes());
+}
+
 fn unavailable(err: i32, detail: &str) -> ! {
     eprintln!("nexus-sandbox-spawner: {detail}");
     emit(&Event::Unavailable {
@@ -777,7 +782,7 @@ fn tty_nr_of(stat: &str) -> Option<i64> {
 /// 讀根寫根要是 realpath：呼叫端檢查過路徑，重起時路徑若被換成連結，這裡拒絕，不跟過去。
 fn exec_confined(args: &[OsString]) -> ! {
     let die = |detail: String| -> ! {
-        eprintln!("nexus-sandbox-spawner: {detail}");
+        say(format_args!("nexus-sandbox-spawner: {detail}"));
         std::process::exit(125);
     };
     let request = parse_exec(args).unwrap_or_else(|e| die(e));
@@ -792,10 +797,10 @@ fn exec_confined(args: &[OsString]) -> ! {
         die("這台主機沒有 Landlock".to_string());
     }
     if abi < landlock::WANTED_ABI {
-        eprintln!(
+        say(format_args!(
             "nexus-sandbox-spawner: Landlock ABI {abi}，只有部分強制（完整強制要 ABI {}）",
             landlock::WANTED_ABI
-        );
+        ));
     }
     let caller = unsafe { libc::getppid() };
     // 脫離呼叫端的控制終端與行程群組、呼叫端死了跟著走、fd 3 以上不留給它。
@@ -846,7 +851,7 @@ fn exec_confined(args: &[OsString]) -> ! {
     // SAFETY：argv 以 NULL 結尾，指到的 CString 活到 exec。
     unsafe { libc::execv(argv[0], argv.as_ptr()) };
     let err = std::io::Error::last_os_error();
-    eprintln!("nexus-sandbox-spawner: exec：{err}");
+    say(format_args!("nexus-sandbox-spawner: exec：{err}"));
     std::process::exit(if err.raw_os_error() == Some(libc::ENOENT) {
         127
     } else {
@@ -860,7 +865,7 @@ fn exec_confined(args: &[OsString]) -> ! {
 /// exec 失敗照 shell 慣例回 127／126，其他失敗回 125。
 fn exec_guarded(args: &[OsString]) -> ! {
     let die = |detail: &str| -> ! {
-        eprintln!("nexus-sandbox-spawner: {detail}");
+        say(format_args!("nexus-sandbox-spawner: {detail}"));
         std::process::exit(125);
     };
     if args.first().is_none_or(|arg| arg != "--") || args.len() < 2 {
@@ -888,7 +893,7 @@ fn exec_guarded(args: &[OsString]) -> ! {
     // SAFETY：pointers 以 NULL 結尾，指到的 CString 活到 exec。
     unsafe { libc::execvp(pointers[0], pointers.as_ptr()) };
     let err = std::io::Error::last_os_error();
-    eprintln!("nexus-sandbox-spawner: exec：{err}");
+    say(format_args!("nexus-sandbox-spawner: exec：{err}"));
     std::process::exit(if err.raw_os_error() == Some(libc::ENOENT) {
         127
     } else {

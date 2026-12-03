@@ -27,7 +27,6 @@ import type {
   SessionTelemetryService,
   SessionTelemetrySharingStatus,
 } from '@nexus/core';
-import { createTelemetryOtelPlugin } from '@nexus/plugin-telemetry-otel';
 import { describe, expect, it, vi } from 'vitest';
 
 import { DISABLED_FEEDBACK_WARNING } from './agent-factory.js';
@@ -40,6 +39,7 @@ import {
   withoutTimeContext,
 } from './fixtures.js';
 import { createFeedbackPlugin } from './feedback.fixture.js';
+import { createTelemetryOtelPlugin } from './telemetry-otel.fixture.js';
 import { createWireHandler } from './wire-handler.js';
 
 const shipped = withoutTimeContext(await shippedPlugins());

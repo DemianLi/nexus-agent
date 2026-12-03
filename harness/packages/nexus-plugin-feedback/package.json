@@ -21,8 +21,6 @@
   },
   "devDependencies": {
     "@nexus/commands": "workspace:*",
-    "@nexus/cordis": "workspace:*",
-    "@nexus/cordis-plugin-loader": "workspace:*",
     "@nexus/core": "workspace:*",
     "@nexus/feedback": "workspace:*",
     "@nexus/sdk": "workspace:*",
