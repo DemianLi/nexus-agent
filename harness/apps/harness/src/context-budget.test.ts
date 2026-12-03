@@ -9,6 +9,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { HumanMessage } from '@langchain/core/messages';
 import { convertToOpenAITool } from '@langchain/core/utils/function_calling';
 import { estimateTextTokens } from '@nexus/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -63,7 +64,13 @@ async function measureFixed(invocation: Record<string, unknown>): Promise<Fixed>
   });
   const probe = new CompositionProbe(() => bound);
   const built = await createCliAgent(
-    { live: false, agentLoop: 'native', workspace: root, sandbox: 'workspace-write', ...invocation },
+    {
+      live: false,
+      agentLoop: 'native',
+      workspace: root,
+      sandbox: 'workspace-write',
+      ...invocation,
+    },
     // 量的是系統提示詞與工具，跟歷史從哪裡來無關；`state` 讓這裡不必接會話日誌。
     withScriptedModel(await shippedServePlugins(), [{ content: '好。' }]).map((entry) =>
       entry.id === 'history-source' ? { ...entry, config: { source: 'state' } } : entry,
@@ -72,7 +79,7 @@ async function measureFixed(invocation: Record<string, unknown>): Promise<Fixed>
   );
   try {
     await built.agent.invoke(
-      { messages: [{ role: 'user', content: '你好' }] },
+      { messages: [new HumanMessage('你好')] },
       { configurable: { thread_id: 'context-budget' }, callbacks: [probe] },
     );
   } finally {
