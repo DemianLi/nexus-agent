@@ -115,7 +115,7 @@ export function createHistoryReadTool(lookup: (exec: ToolExec) => SessionLookup)
     HISTORY_READ_TOOL_NAME,
     'Read back, verbatim, a stretch of this conversation that was replaced by a summary. ' +
       'Pass the entry number shown in the summary <index> (or a segment id from ' +
-      `${HISTORY_SEARCH_TOOL_NAME}). Returns a transcript page of up to ${HISTORY_READ_PAGE_CHARS} characters; ` +
+      `${HISTORY_SEARCH_TOOL_NAME}; use that tool first when you do not know where the detail is). Returns a transcript page of up to ${HISTORY_READ_PAGE_CHARS} characters; ` +
       'the last line gives the offset of the next page. Use it when you need an exact detail ' +
       '(a value, an error string, a file path, what a tool returned) that the summary does not give.',
     readSchema,

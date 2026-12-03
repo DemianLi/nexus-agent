@@ -177,7 +177,8 @@ describe('filesystemToolDescriptions：grep 講正規式（#1605）', () => {
     const base = baseDescription('grep');
     expect(base).toContain('/large_tool_results/');
     expect(grep).not.toContain('/large_tool_results/');
-    expect(grep.endsWith('Returns matching files or content per `output_mode`.')).toBe(true);
+    expect(grep).toContain('Returns matching files or content per `output_mode`.');
+    expect(grep).toContain('use read_file');
   });
 
   it('真的交給 createFilesystemMiddleware，建出來的 grep 就是換過的描述；其他工具仍是基座的', () => {

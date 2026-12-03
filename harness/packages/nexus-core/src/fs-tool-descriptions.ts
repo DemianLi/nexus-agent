@@ -54,7 +54,8 @@ const GREP_REGEXP_HEAD =
   'Search file contents with a ripgrep regular expression.\n\n' +
   'Files under `/conversation_history/` are the exception: they are searched as literal text.\n\n' +
   SYMLINKS_NOT_SEARCHED +
-  '\n\nReturns matching files or content per `output_mode`.';
+  '\n\nReturns matching files or content per `output_mode`. ' +
+  'To match file names use glob; to view a file you already know use read_file.';
 
 /** 基座 `glob` 描述的第一句（`GLOB_TOOL_DESCRIPTION`，`dist/langsmith-zm0ILQsV.js`）。後面講 `*`、`**`、`?` 的一段原樣留著。 */
 const BASE_GLOB_HEAD = 'Find files matching a glob pattern, returning absolute paths.';
@@ -62,7 +63,8 @@ const BASE_GLOB_HEAD = 'Find files matching a glob pattern, returning absolute p
 const GLOB_HEAD =
   'Find files, not directories, whose paths match a glob pattern, including hidden and ignored files. ' +
   'Returns absolute paths in modification-time order, oldest first. ' +
-  SYMLINKS_NOT_SEARCHED;
+  SYMLINKS_NOT_SEARCHED +
+  ' To search inside files use grep.';
 
 /** 基座 `read_file` 描述裡講預設行數的那一句（`READ_FILE_TOOL_DESCRIPTION`，`dist/langsmith-zm0ILQsV.js:1951-1963`）。 */
 const BASE_READ_DEFAULT = 'By default, it reads up to 100 lines';
@@ -98,7 +100,12 @@ const READ_FILE_TRIMS: readonly (readonly [string, string])[] = [
   ['\n- Always read a file before editing it.', ''],
 ];
 
+/** `ls` 與 `glob`、`grep` 的分工（#3515）：名字像、容易選錯。 */
+const LS_DESCRIPTION =
+  'Lists the direct entries of one directory. To find files by name use glob; to search file contents use grep.';
+
 const LS_TRIMS: readonly (readonly [string, string])[] = [
+  ['Lists all files in a directory.', LS_DESCRIPTION],
   [
     '\n\nThis is useful for exploring the filesystem and finding the right file to read or edit.\nYou should almost ALWAYS use this tool before using the read_file or edit_file tools.',
     '',
