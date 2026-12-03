@@ -15,7 +15,7 @@
 
 /**
  * 直接呼叫 `openai` SDK 的 chat model（[#2361](https://github.com/DemianLi/nexus-agent/issues/2361)）。走 Chat Completions 時，送出的請求本文
- * 跟 `@langchain/openai@1.5.10` 的 `ChatOpenAI` 逐位元組相同，交出來的串流事件、callback 與錯誤也相同；已知的差異列在
+ * 跟 `@langchain/openai@1.5.10` 的 `ChatOpenAI` 逐位元組相同（工具的參數 schema 除外，見 {@link toSentTool}），交出來的串流事件、callback 與錯誤也相同；已知的差異列在
  * `base-chat-openai.test.ts` 的「已知的差異」，同一個檔的差分測試對同一個假端點比對。
  *
  * **這個檔維持照搬**：nexus 自己對請求與回應的修正（空內容、助手 `name`、串流內錯誤、閒置逾時、完成檢查、`User-Agent`）一律疊在

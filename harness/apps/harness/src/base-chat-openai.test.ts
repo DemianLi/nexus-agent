@@ -25,7 +25,7 @@ import type { ChatCompletionChunk } from 'openai/resources/chat/completions';
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it } from 'vitest';
 import { z } from 'zod';
 
-import { BaseChatOpenAI } from './base-chat-openai.js';
+import { BaseChatOpenAI, toCompletionsTool } from './base-chat-openai.js';
 import { GatedChatOpenAI } from './gated-chat-openai.js';
 import { ReplayChatModel } from './llm-replay.js';
 import { ScriptedChatModel } from './scripted-model.js';
@@ -309,6 +309,47 @@ function withoutOpenAIVersion(outcome: Outcome): Outcome {
   return outcome;
 }
 
+/** 把 `$schema` 與 `additionalProperties: false` 從一份 JSON 拿掉；差分的假工具沒有同名的參數或資料。 */
+function withoutNoise(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(withoutNoise);
+  if (typeof node !== 'object' || node === null) return node;
+  return Object.fromEntries(
+    Object.entries(node)
+      .filter(
+        ([key, value]) => key !== '$schema' && !(key === 'additionalProperties' && value === false),
+      )
+      .map(([key, value]) => [key, withoutNoise(value)]),
+  );
+}
+
+/** 任何深度上的工具定義（`{ function: { parameters } }`，非 `strict`）換成我們送的參數 schema。 */
+function slimToolDefinitions(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(slimToolDefinitions);
+  if (typeof node !== 'object' || node === null) return node;
+  return Object.fromEntries(
+    Object.entries(node).map(([key, value]) => {
+      const fn = value as { parameters?: unknown; strict?: unknown } | null;
+      if (key !== 'function' || fn?.parameters === undefined || fn.strict === true)
+        return [key, slimToolDefinitions(value)];
+      return [key, { ...fn, parameters: withoutNoise(fn.parameters) }];
+    }),
+  );
+}
+
+/**
+ * 比對前把 `ChatOpenAI` 那一側的工具定義換成我們送的形狀（已知的差異「工具的參數 schema」）：請求本文、`content-length`，
+ * 以及 callback 收到的呼叫參數。
+ */
+function withSlimmedTools(outcome: Outcome): Outcome {
+  const requests = outcome.requests.map(({ headers, body }) => {
+    const slimmed = JSON.stringify(slimToolDefinitions(JSON.parse(body)));
+    if (slimmed === body) return { headers, body };
+    const length = String(Buffer.byteLength(slimmed));
+    return { headers: { ...headers, 'content-length': length }, body: slimmed };
+  });
+  return { ...outcome, requests, calls: slimToolDefinitions(outcome.calls) };
+}
+
 /** 用 `createLiveModel` 組出來的欄位建兩顆，跑同一個呼叫，回兩邊的結果。 */
 async function both(
   call: Call,
@@ -325,7 +366,7 @@ async function both(
     mode,
     runId,
   );
-  return { next, old: withoutOpenAIVersion(old) };
+  return { next, old: withSlimmedTools(withoutOpenAIVersion(old)) };
 }
 
 const invoke =
@@ -586,6 +627,51 @@ describe('BaseChatOpenAI 跟 ChatOpenAI 送出與交出的東西逐一相同', (
 
 /** `BaseChatOpenAI` 刻意跟 `ChatOpenAI` 不同的地方：每一格先確認 `ChatOpenAI` 那邊真的是那樣，免得它靜靜變成別的差異。 */
 describe('已知的差異', () => {
+  it('工具的參數 schema：舊的帶 `$schema` 與 `additionalProperties: false`，新殼不送', async () => {
+    script = TOOL_STREAM;
+    const fields = createLiveModel(liveModelConfigSchema.parse({ baseUrl })).fields;
+    const parametersOf = async (model: BaseChatModel): Promise<unknown> => {
+      const outcome = await outcomeOf(model, invokeWithTools(HISTORY), 'none', randomUUID());
+      const body = JSON.parse(outcome.requests[0]!.body) as {
+        tools: { function: { parameters: unknown } }[];
+      };
+      return body.tools[0]!.function.parameters;
+    };
+    const old = await parametersOf(new ChatOpenAI(fields as ChatOpenAIFields) as never);
+    expect(old).toHaveProperty(['$schema']);
+    expect(old).toHaveProperty('additionalProperties', false);
+    const next = await parametersOf(new BaseChatOpenAI(fields));
+    expect(next).toEqual(withoutNoise(old));
+  });
+
+  it('工具的參數 schema：只拿掉 schema 位置上的，同名的參數、資料值與 `strict` 工具原樣', () => {
+    const parameters = {
+      $schema: 'https://json-schema.org/draft/2020-12/schema',
+      type: 'object',
+      properties: {
+        $schema: { type: 'string', default: { additionalProperties: false } },
+        rows: {
+          type: 'array',
+          items: { type: 'object', properties: {}, additionalProperties: false },
+        },
+        free: { type: 'object', additionalProperties: { type: 'string' } },
+      },
+      additionalProperties: false,
+    };
+    const tool = { type: 'function', function: { name: 'x', parameters } };
+    const sent = toCompletionsTool(tool, {}) as typeof tool;
+    expect(sent.function.parameters).toEqual({
+      type: 'object',
+      properties: {
+        $schema: { type: 'string', default: { additionalProperties: false } },
+        rows: { type: 'array', items: { type: 'object', properties: {} } },
+        free: { type: 'object', additionalProperties: { type: 'string' } },
+      },
+    });
+    const strict = toCompletionsTool(tool, { strict: true }) as typeof tool;
+    expect(strict.function.parameters).toEqual(parameters);
+  });
+
   const RESPONSES_ONLY: readonly [string, Record<string, unknown>][] = [
     ['previous_response_id', { previous_response_id: 'resp_1' }],
     ['text', { text: { format: { type: 'text' } } }],
