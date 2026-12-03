@@ -582,7 +582,6 @@ export class PluginTree {
     );
   }
 
-  /** 核心掛上的那一列現在登記著的逐條 thread 來源數（診斷與測試用）。 */
   kernelThreadSources(rowId: string): number {
     return this.#provider.threadSources().filter((entry) => entry.source === treeId(rowId)).length;
   }

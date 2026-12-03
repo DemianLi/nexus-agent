@@ -809,7 +809,6 @@ describe.skipIf(BIN === undefined)(
       );
     }
 
-    /** 組一條 thread，跑一輪叫一次探針工具；`workspace` 省略就是沒給 `--workspace`。 */
     async function assembled(
       one: Booted,
       assembly: NexusAssembly,
@@ -875,15 +874,11 @@ describe.skipIf(BIN === undefined)(
       const first = await assembled(one, assembly, list, 'thread-a', workspace);
       expect(first.calls).toBe(1);
       const record = first.record!;
-      // services.get：組裝點給的逐條 thread 服務讀得到；沒宣告的被拒。
       expect(record.sandboxRoot).toBe(workspace);
       expect(record.hasContainment).toBe(true);
       expect(record.undeclared).toContain('沒有在 tools.threadSource() 宣告');
-      // gate：明確的「沒有授權」。
       expect(record.gate).toMatch(/沒有授權.*#3465/);
-      // shared：同一列的兩個來源拿到同一個物件。
-      expect(record.sharedSeenBySecond).toBe(true);
-      // logger
+      expect(record.secondSharesObject).toBe(true);
       expect(first.built.warnings.map((warning) => warning.message)).toContain(
         THREAD_PROBE_WARNING,
       );
@@ -891,23 +886,18 @@ describe.skipIf(BIN === undefined)(
       const state = await first.built.agent.invoke(toAgentInvocation('跑一次'), {
         configurable: { thread_id: 'thread-a' },
       });
-      // register＋admit：登記的工具跑得到，被藏的那顆不在模型那一側的清單上。
       expect(JSON.stringify(state)).toContain(`${THREAD_PROBE_TOOL} 跑過了`);
       const model = first.built.model as ScriptedChatModel;
       expect(model.boundToolNames).toContain(THREAD_PROBE_TOOL);
       expect(model.boundToolNames).not.toContain(THREAD_PROBE_HIDDEN);
-      // section
       expect(JSON.stringify(model.prompts[0])).toContain(THREAD_PROBE_SECTION);
-      // on、join
       expect(record.executed).toContain(THREAD_PROBE_TOOL);
       expect(record.preSteps).toBeGreaterThan(0);
       expect(record.joined[0]).toBeDefined();
-      // onDispose
       expect(record.disposed).toBe(false);
       await first.close();
       expect(record.disposed).toBe(true);
 
-      // provide('workspace')：沒給 --workspace 的組裝，這一格只能來自來源。
       const second = await assembled(one, assembly, list, 'thread-b');
       expect(second.calls).toBe(1);
       expect(second.hasWorkspace).toBe(true);
@@ -927,7 +917,6 @@ describe.skipIf(BIN === undefined)(
       expect(third.hasWorkspace).toBe(false);
       await third.close();
 
-      // 重掛：舊的那一筆沒撤的話，這裡一條 thread 會叫兩次。
       const again = await mounted(one);
       await until('重掛', () => one.root.tree.kernelThreadSources(THREAD_SOURCE_ID) > 0, dump(one));
       const fourth = await assembled(one, assembly, again, 'thread-d');
@@ -938,7 +927,7 @@ describe.skipIf(BIN === undefined)(
     it('宣告了沒授權的服務：那一列起不來，什麼都沒登記', async () => {
       records.length = 0;
       const one = await boot({ contained: true, threadServiceGrants: grants });
-      const list = await mounted(one, { declare: ['channel'] });
+      const list = await mounted(one, { ungrantedServices: ['channel'] });
       expect(list.dropped.map((row) => [row.id, row.message])).toEqual([
         [THREAD_SOURCE_ID, expect.stringContaining('channel 沒有授權給這顆插件')],
       ]);

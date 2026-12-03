@@ -460,10 +460,6 @@ export async function currentSupply(
   return { rust, services, handles, provides, optional };
 }
 
-/**
- * 相容層寫法換算成新契約的哪一項能力。`registry.services.get`、`registry.sessions.join`、`registry.lifecycle.onDispose` 不換算：
- * 它們對到 `thread.*`，插件要改寫成 `tools.threadSource` 才用得到，宿主服務還要另外授權，所以改寫之前一律算缺口。
- */
 const LEGACY_EQUIVALENT: readonly (readonly [RegExp, string])[] = [
   [/^registry\.services\.provide\((.*)\)$/u, '提供 $1'],
   [/^registry\.events\.on\((.*)\)$/u, '事件 $1'],

@@ -1,10 +1,3 @@
-/**
- * 只在測試用的 `v2` 插件（[#3466](https://github.com/DemianLi/nexus-agent/issues/3466)）：登記兩個逐條 thread 的工具來源，把
- * `ToolThread` 除 `gate` 外的每一項各用一次，看到什麼記進 {@link records}；`gate` 只記它拋了什麼。
- *
- * @module
- */
-
 import { tool } from '@langchain/core/tools';
 import { defineHandle, defineManifestV2 } from '@nexus/sdk/v2';
 import type { ToolRegistry, ToolThread } from '@nexus/tools';
@@ -18,8 +11,7 @@ export const THREAD_PROBE_WARNING = '逐條 thread 來源的警告';
 export const THREAD_PROBE_SERVICES = ['sandboxPolicy', 'fsContainment'];
 
 export const configSchema = z.strictObject({
-  /** 多宣告一個授權表沒給這顆插件的服務。 */
-  declare: z.array(z.string()).default([]),
+  ungrantedServices: z.array(z.string()).default([]),
 });
 
 export const manifest = defineManifestV2({
@@ -34,7 +26,6 @@ export const manifest = defineManifestV2({
   contract: 'v2',
 });
 
-/** 一條 thread 上看到的東西。 */
 export interface ThreadRecord {
   sandboxRoot: string | undefined;
   hasContainment: boolean;
@@ -44,12 +35,10 @@ export interface ThreadRecord {
   preSteps: number;
   joined: unknown[];
   disposed: boolean;
-  /** 同一列的第二個來源在 `shared` 裡讀到的，第一個來源寫的那一格。 */
-  sharedSeenBySecond: unknown;
+  secondSharesObject: boolean | undefined;
   shared: object;
 }
 
-/** 每組一條 thread 推一筆，照先後。 */
 export const records: ThreadRecord[] = [];
 
 function messageOf(run: () => unknown): string {
@@ -76,7 +65,7 @@ function first(thread: ToolThread): void {
     preSteps: 0,
     joined: [],
     disposed: false,
-    sharedSeenBySecond: undefined,
+    secondSharesObject: undefined,
     shared: thread.shared,
   };
   records.push(record);
@@ -107,10 +96,10 @@ export function apply(
   config: z.output<typeof configSchema>,
 ): void {
   handles.tools.threadSource?.(first, {
-    services: [...THREAD_PROBE_SERVICES, ...config.declare],
+    services: [...THREAD_PROBE_SERVICES, ...config.ungrantedServices],
   });
   handles.tools.threadSource?.((thread) => {
     const mark = (thread.shared as { mark?: ThreadRecord }).mark;
-    if (mark !== undefined) mark.sharedSeenBySecond = thread.shared === mark.shared;
+    if (mark !== undefined) mark.secondSharesObject = thread.shared === mark.shared;
   });
 }
