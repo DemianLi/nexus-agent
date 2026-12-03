@@ -6,7 +6,7 @@
  * （`session-stats` 投影，宿主註冊）照舊，這個單元在它們之上補逐輪與子代理，並由測試釘住兩邊對得上。折疊與口徑見 {@link ./fold.ts}，線上的形狀與每個欄位的口徑見
  * `@nexus/wire` 的 `token-meter.ts`。
  *
- * ## 形狀（#1421 搬上樹、#3517 改新契約）
+ * ## 形狀
  *
  * 新契約插件（`@nexus/sdk/v2`）：匯出 `manifest`（`contract: 'v2'`）、`plugin`、`apply`、`Config`，**沒有 default**。相依只有
  * `@nexus/sdk`、`@nexus/projections`（服務定義，與 `@nexus/core` 的 `ProjectionUnit`／`SessionEvent`／輪 fold 的單向轉出）

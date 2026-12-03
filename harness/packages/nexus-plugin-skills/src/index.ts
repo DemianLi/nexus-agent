@@ -21,7 +21,7 @@
  *    永不重載，跨 thread 也一樣；agent 建好之後新增的 skill 看不見。**但空的不算**——
  *    載到空清單時每一輪 `beforeAgent` 都會重掃整個 backend。
  *
- * ## 形狀（#1446 搬上樹、#3517 改新契約）
+ * ## 形狀
  *
  * 新契約插件（`@nexus/sdk/v2`）：匯出 `manifest`（`contract: 'v2'`）、`plugin`、`apply`、`Config`，**沒有 default**。相依只有
  * `@nexus/sdk` 與 `@nexus/skills`（技能來源的服務定義）：**沒有一行 import `@nexus/core`**（決議 §3-4 第 17 條；#1420 的 lint 規則擋它），

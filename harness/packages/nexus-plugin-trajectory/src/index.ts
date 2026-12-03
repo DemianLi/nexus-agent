@@ -30,7 +30,7 @@
  * 前景子代理的日誌沒有 `turn/start`（從第一次模型呼叫就開始），軌跡從那次呼叫開一輪 `kind: 'run'`，沒有 `end`；背景的有輪，
  * 照一般的輪折。見 {@link ./trajectory.ts} 的 `startRun`。
  *
- * ## 形狀（#1435 搬上樹、#3517 改新契約）
+ * ## 形狀
  *
  * 新契約插件（`@nexus/sdk/v2`）：匯出 `manifest`（`contract: 'v2'`）、`plugin`、`apply`、`Config`，**沒有 default**。相依只有
  * `@nexus/sdk`、`@nexus/projections`（服務定義，與 `ProjectionUnit`／`SessionEvent`／輪 fold／`ProjectionDetailError` 的單向轉出）、

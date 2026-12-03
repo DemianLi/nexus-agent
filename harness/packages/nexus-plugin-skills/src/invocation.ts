@@ -118,7 +118,7 @@ export const manifest = defineManifestV2({
 });
 
 /**
- * 掛上：登記一位 `preStep` listener。兩個 handle 都在 `apply` 當下取出抓進閉包（列卸載之後抓住的那份仍可呼叫），**呼叫當下才**
+ * 掛上：登記一位 `preStep` listener。`fs` 的 handle 在 `apply` 當下取出抓進閉包（列卸載之後抓住的那份仍可呼叫），**呼叫當下才**
  * `forCall`。
  */
 export const plugin = definePluginV2({
