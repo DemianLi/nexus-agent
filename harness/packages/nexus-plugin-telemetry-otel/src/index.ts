@@ -248,6 +248,8 @@ function pipelineOf(options: TelemetryOtelOptions): Pipeline {
  *
  * **一份服務給整個行程的每條 thread 用**：任一條 thread 收掉時協調器會叫 `shutdown()`，這裡把當下那條流水線排空、關掉，
  * 之後的 `emit`（別條還開著的 thread）起一條新的。
+ *
+ * **前提：最後一次 `shutdown()` 之後沒有 `emit`**，那之後起的流水線沒有人排；這裡不擋，由呼叫端保證。
  */
 export class OpenTelemetrySessionService implements SessionTelemetryBackend {
   readonly sharing: SessionTelemetryBackend['sharing'];
