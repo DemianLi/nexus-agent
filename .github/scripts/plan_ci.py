@@ -239,7 +239,7 @@ HARNESS_SCAN_INPUTS: dict[str, tuple[str, ...]] = {
         _VENDOR_MANIFEST,
         r'^scripts/(verify-lib-manifests|workspace-packages)\.ts$',
     ),
-    'apps/harness/src/migrated-plugin-gate.test.ts': (_ROOT_ESLINT, _PACKAGE_ESLINT, _PACKAGE_MANIFEST),
+    'apps/harness/src/migrated-plugin-gate.test.ts': (_ROOT_ESLINT, _PACKAGE_ESLINT, _PACKAGE_MANIFEST, _HARNESS_TESTS),
     'apps/harness/src/no-bare-dispatcher.test.ts': (_HARNESS_TESTS,),
     'apps/harness/src/no-group-signal.test.ts': (_HARNESS_TESTS,),
     'apps/harness/src/package-invariants.test.ts': (_PACKAGE_MANIFEST,),

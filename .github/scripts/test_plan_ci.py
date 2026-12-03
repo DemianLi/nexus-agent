@@ -228,7 +228,7 @@ VENDOR_MANIFEST_READERS = guards(
 )
 SCRIPT_SCANNERS = guards('session-files-single-owner', 'turn-event-literals')
 ESLINT_READERS = guards('migrated-plugin-gate', f'{SANDBOX}eslint-exclusion.test.ts')
-TEST_FILE_SCANNERS = guards('no-bare-dispatcher', 'no-group-signal')
+TEST_FILE_SCANNERS = guards('migrated-plugin-gate', 'no-bare-dispatcher', 'no-group-signal')
 
 # 改到的檔（磁碟上的形狀）→ 該跑的守衛，一支不多一支不少。
 NON_SOURCE_INPUTS: dict[str, set[str]] = {
