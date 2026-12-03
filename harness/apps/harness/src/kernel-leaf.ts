@@ -14,13 +14,23 @@ import type { Json } from '@nexus/host-bridge';
 export interface LeafPlugin<Handles, Config> {
   /** 把內核給的 `config`（JSON）驗成插件要的型別；驗不過就拋，這一列報 `failed`。 */
   readonly config: { parse(raw: unknown): Config };
-  apply(handles: Handles, config: Config, signal: AbortSignal): void | Promise<void>;
+  readonly provides?: AnyLeafPlugin['provides'];
+  apply(handles: Handles, config: Config, signal: AbortSignal): unknown;
 }
 
-/** {@link KernelLeafOptions.plugins} 收的形狀：handle 與設定的型別各插件自己定，這裡只依賴「驗設定」與「apply」兩個動作。 */
+/** {@link KernelLeafOptions.plugins} 收的形狀：handle 與設定的型別各插件自己定，這裡只依賴「驗設定」、`provides` 與「apply」。 */
 export interface AnyLeafPlugin {
   readonly config: { parse(raw: unknown): unknown };
-  apply(handles: never, config: never, signal: AbortSignal): void | Promise<void>;
+  /** manifest 的 `provides`。有給就逐項核 `apply` 的回傳；省略就不看回傳值。 */
+  readonly provides?: readonly { readonly token: string; readonly version: string }[];
+  apply(handles: never, config: never, signal: AbortSignal): unknown;
+}
+
+/** 一列提供出去的一個服務：`value` 是 `apply` 回傳的那個物件。 */
+export interface ProvidedService {
+  readonly name: string;
+  readonly version: string;
+  readonly value: object;
 }
 
 /** 依插件名查出葉子認得的插件；不認得回 `undefined`，載入有問題就拋。 */
@@ -57,6 +67,8 @@ export interface KernelLeafOptions {
   readonly handles: Readonly<Record<string, HandleFactory>>;
   /** 把 `report` 送上橋；回的 promise 在組合行程收下之後完成。 */
   readonly report: (body: LeafReportBody) => Promise<void>;
+  /** 一列 `apply` 回傳的服務核過了、還沒報 `applied`。這一列沒宣告 `provides` 就不叫。 */
+  readonly onProvide?: (scope: RowScope, services: readonly ProvidedService[]) => void;
   /** 一列掛好、報 `applied` 之前叫（宿主在這裡翻那一列在樹上的狀態）。 */
   readonly onApplied?: (plugin: string, row: number) => void;
   /** 掛好過的列收掉時、跑 disposer 之前叫。 */
@@ -72,6 +84,7 @@ interface Row {
   readonly plugin: string;
   readonly controller: AbortController;
   readonly disposers: (() => void | Promise<void>)[];
+  readonly provided: Map<string, object>;
   closed: boolean;
   applied: boolean;
 }
@@ -97,6 +110,68 @@ function intOf(fields: { readonly [key: string]: Json }, key: string, what: stri
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+function bindingsOf(raw: Json | undefined): ReadonlyMap<string, number> {
+  if (raw === undefined) return new Map();
+  const fields = objectOf(raw, 'apply 的 bindings');
+  return new Map(
+    Object.keys(fields).map((name) => [name, intOf(fields, name, 'apply 的 bindings')]),
+  );
+}
+
+function providedServices(
+  plugin: string,
+  declared: NonNullable<AnyLeafPlugin['provides']>,
+  returned: unknown,
+): ProvidedService[] {
+  if (returned === undefined && declared.length === 0) return [];
+  const names = declared.map((provide) => provide.token);
+  if (typeof returned !== 'object' || returned === null) {
+    fail(
+      `${plugin} 的 manifest 宣告提供 [${names.join('、')}]，apply 的回傳卻是 ${String(returned)}`,
+    );
+  }
+  const extra = Object.keys(returned).filter((name) => !names.includes(name));
+  if (extra.length > 0) fail(`${plugin} 的 apply 回傳了沒宣告提供的 ${extra.join('、')}`);
+  return declared.map(({ token, version }) => {
+    const value: unknown = Object.hasOwn(returned, token)
+      ? (returned as Record<string, unknown>)[token]
+      : undefined;
+    if (typeof value !== 'object' || value === null) {
+      fail(`${plugin} 的 manifest 宣告提供 ${token}，apply 卻沒有回傳它`);
+    }
+    return { name: token, version, value };
+  });
+}
+
+/** 代理的目標是空物件，不是提供者的物件：提供者凍結過的物件也能包。 */
+function revocable(
+  service: object,
+  check: () => void,
+  keep: (dispose: () => void) => void,
+): object {
+  return new Proxy(Object.create(null) as object, {
+    get(_, property) {
+      check();
+      const value: unknown = Reflect.get(service, property);
+      if (typeof value !== 'function') return value;
+      return (...args: unknown[]) => {
+        check();
+        const result: unknown = Reflect.apply(value, service, args);
+        if (typeof result === 'function') keep(result as () => void);
+        return result;
+      };
+    },
+    has(_, property) {
+      check();
+      return Reflect.has(service, property);
+    },
+    set(_, property, value) {
+      check();
+      return Reflect.set(service, property, value);
+    },
+  });
 }
 
 export class KernelLeaf {
@@ -141,9 +216,10 @@ export class KernelLeaf {
     if (!Array.isArray(handles) || handles.some((name) => typeof name !== 'string')) {
       fail('apply 的 handles 要是字串陣列');
     }
+    const bindings = bindingsOf(fields.bindings);
     this.#enqueue(row, () =>
       this.#run(row, era, seq, 'applied', () =>
-        this.#mount(row, plugin, fields.config ?? null, handles as string[]),
+        this.#mount(row, plugin, fields.config ?? null, handles as string[], bindings),
       ),
     );
     return null;
@@ -195,6 +271,7 @@ export class KernelLeaf {
     plugin: string,
     rawConfig: Json,
     handleNames: readonly string[],
+    bindings: ReadonlyMap<string, number>,
   ): Promise<void> {
     if (this.#rows.has(row))
       fail(`第 ${String(row)} 列已經掛著 ${this.#rows.get(row)?.plugin ?? ''}`);
@@ -202,6 +279,7 @@ export class KernelLeaf {
       plugin,
       controller: new AbortController(),
       disposers: [],
+      provided: new Map(),
       closed: false,
       applied: false,
     };
@@ -221,6 +299,11 @@ export class KernelLeaf {
       };
       const handles: Record<string, unknown> = {};
       for (const name of new Set([...handleNames, 'log'])) {
+        const provider = bindings.get(name);
+        if (provider !== undefined) {
+          handles[name] = this.#boundHandle(name, provider, rowScope);
+          continue;
+        }
         const factory = Object.hasOwn(this.#options.handles, name)
           ? this.#options.handles[name]
           : undefined;
@@ -228,7 +311,12 @@ export class KernelLeaf {
         handles[name] = factory(rowScope);
       }
       const config = module.config.parse(rawConfig === null ? {} : rawConfig);
-      await module.apply(handles, config, scope.controller.signal);
+      const returned: unknown = await module.apply(handles, config, scope.controller.signal);
+      if (module.provides !== undefined) {
+        const services = providedServices(plugin, module.provides, returned);
+        for (const { name, value } of services) scope.provided.set(name, value);
+        this.#options.onProvide?.(rowScope, services);
+      }
       scope.applied = true;
       this.#options.onApplied?.(plugin, row);
     } catch (error) {
@@ -237,6 +325,21 @@ export class KernelLeaf {
       this.#options.onFailed?.(plugin, messageOf(error));
       throw error;
     }
+  }
+
+  #boundHandle(name: string, providerRow: number, scope: RowScope): object {
+    const provider = this.#rows.get(providerRow);
+    const service = provider?.provided.get(name);
+    if (provider === undefined || service === undefined) {
+      fail(`第 ${String(providerRow)} 列沒有服務 ${name}，handle 回 Expired`);
+    }
+    return revocable(
+      service,
+      () => {
+        if (provider.closed) fail(`${provider.plugin} 這一列已經收掉，服務 ${name} 回 Expired`);
+      },
+      (dispose) => scope.defer(dispose),
+    );
   }
 
   #pluginOf(plugin: string): AnyLeafPlugin | undefined {

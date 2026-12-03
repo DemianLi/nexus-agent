@@ -9,7 +9,7 @@
 //!   [`super::Row::Group`] 的 `owner` 換一個主體，底下整棵子樹都是這個主體。提供者實體的主體是提供它的 fiber 的主體。
 //! - **擁有者檢查**：消費者只綁得到主體與自己相同的提供者；提供者用 [`super::Cx::provide_shared`] 宣告共享給某個前綴，
 //!   主體以那個前綴開頭的消費者也綁得到。看不到的提供者對自動解析不存在；明確接線到看不到的提供者回
-//!   [`super::KernelError::Denied`] 並送一筆 [`super::KernelEvent::BindingDenied`]。檢查只在 [`may_bind`] 一處。
+//!   [`super::KernelError::Denied`] 並送一筆 [`super::KernelEvent::BindingDenied`]。擁有者檢查只在 [`may_bind`] 一處；政策表、委派與封住見 `grant`。
 //! - **明確接線**：自動解析在消費者看得到的提供者裡，剛好一個就接，沒有就等，多個回 [`super::KernelEvent::Ambiguous`]
 //!   並等；要在多個之間選，用 [`super::Kernel::wire`] 指定提供者那一列（fiber）。
 //! - **同名**：同一個主體同名只能有一個提供者（[`super::KernelError::AlreadyProvided`]）；不同主體各有一份，互不可見。

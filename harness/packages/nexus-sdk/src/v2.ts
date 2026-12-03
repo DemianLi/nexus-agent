@@ -133,28 +133,20 @@ export function definePluginV2<const M extends ManifestV2>(plugin: PluginV2<M>):
   return plugin;
 }
 
-/** 葉子薄層收的形狀：驗設定與 `apply`。 */
+/** 葉子薄層收的形狀：驗設定、manifest 的 `provides` 與 `apply`。 */
 export interface LeafShape {
   readonly config: { parse(raw: unknown): unknown };
-  apply(handles: never, config: never, signal: AbortSignal): void | Promise<void>;
+  readonly provides: readonly Provide[];
+  apply(handles: never, config: never, signal: AbortSignal): unknown;
 }
 
-/** 把 v2 插件轉成葉子薄層（`KernelLeaf`）收的形狀：設定 schema 取自 manifest，不另寫第二份。 */
+/** 把 v2 插件轉成葉子薄層（`KernelLeaf`）收的形狀：設定 schema 與 `provides` 取自 manifest，不另寫第二份。 */
 export function leafShapeOf<M extends ManifestV2>(plugin: PluginV2<M>): LeafShape {
   return {
     config: plugin.manifest.config,
-    async apply(handles, config, signal) {
-      const provided = await (plugin.apply as (...args: unknown[]) => unknown)(
-        handles,
-        config,
-        signal,
-      );
-      if (plugin.manifest.provides.length > 0 || provided !== undefined) {
-        throw new Error(
-          `${plugin.manifest.id} 提供服務：葉子到內核的提供服務路線還沒有，回傳的服務不會被收下`,
-        );
-      }
-    },
+    provides: plugin.manifest.provides.map(({ token, version }) => ({ token, version })),
+    apply: (handles, config, signal) =>
+      (plugin.apply as (...args: unknown[]) => unknown)(handles, config, signal),
   };
 }
 

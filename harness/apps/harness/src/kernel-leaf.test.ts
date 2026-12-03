@@ -251,7 +251,142 @@ describe('葉子薄層：照指令掛上與收掉', () => {
     expect(() => leaf.apply({ row: 0, era: 1, seq: 1, plugin: 'p', handles: 'x' })).toThrow(
       'handles',
     );
+    expect(() => leaf.apply({ ...(applyPayload() as object), bindings: 'x' })).toThrow('bindings');
+    expect(() => leaf.apply({ ...(applyPayload() as object), bindings: { a: 'x' } })).toThrow(
+      'bindings',
+    );
     expect(() => leaf.dispose({ row: 'a', era: 1, seq: 1 })).toThrow('row');
     expect(reports).toEqual([]);
+  });
+});
+
+describe('葉子薄層：提供的服務與綁定（#3463）', () => {
+  const declared = [{ token: 'greeter', version: '1.0.0' }];
+  const provider = (returned: unknown): AnyLeafPlugin => ({
+    config: identity,
+    provides: declared,
+    apply: () => returned,
+  });
+  const apply = (row: number, plugin: string, extra: Record<string, Json> = {}): Json =>
+    applyPayload({ row, plugin, handles: [], ...extra });
+
+  it.each([
+    ['沒回東西', undefined, '宣告提供 [greeter]'],
+    ['少了宣告的', {}, '宣告提供 greeter，apply 卻沒有回傳它'],
+    ['不是物件', { greeter: 'x' }, '宣告提供 greeter，apply 卻沒有回傳它'],
+    ['多了沒宣告的', { greeter: {}, extra: {} }, '沒宣告提供的 extra'],
+  ])('回傳跟 provides 對不上（%s）：這一列報 failed', async (_what, returned, message) => {
+    const { leaf, reported } = probe({ p: provider(returned) });
+    leaf.apply(apply(1, 'p'));
+    const [report] = await reported(1);
+    expect(report?.outcome).toBe('failed');
+    expect(report?.message).toContain(message);
+    expect(leaf.mounted()).toEqual([]);
+  });
+
+  it('照內核指名的那一列取物件；方法回的函式交給消費者那一列收；提供者收掉之後回 Expired', async () => {
+    const calls: string[] = [];
+    const service = Object.freeze({
+      name: '真的物件',
+      watch: () => () => calls.push('disposed'),
+    });
+    let handle: typeof service | undefined;
+    const { leaf, reported } = probe(
+      {
+        p: provider({ greeter: service }),
+        c: {
+          config: identity,
+          apply: (handles: { greeter: typeof service }) => {
+            handle = handles.greeter;
+            handles.greeter.watch();
+          },
+        },
+      },
+      { greeter: () => ({ name: '工廠造的', watch: () => () => undefined }) },
+    );
+    leaf.apply(apply(1, 'p'));
+    await reported(1);
+    leaf.apply(apply(2, 'c', { handles: ['greeter'], bindings: { greeter: 1 } }));
+    await reported(2);
+    expect(handle?.name).toBe('真的物件');
+    leaf.dispose({ row: 2, era: 3, seq: 8 });
+    await reported(3);
+    expect(calls).toEqual(['disposed']);
+    const watch = handle?.watch;
+    leaf.dispose({ row: 1, era: 3, seq: 9 });
+    await reported(4);
+    expect(() => handle?.name).toThrow('Expired');
+    expect(() => watch?.()).toThrow('Expired');
+  });
+
+  it('提供者收掉之前 in 與寫入照常，收掉之後兩者回 Expired', async () => {
+    const service = { count: 0 };
+    let handle: typeof service | undefined;
+    const { leaf, reported } = probe({
+      p: provider({ greeter: service }),
+      c: {
+        config: identity,
+        apply: (handles: { greeter: typeof service }) => {
+          handle = handles.greeter;
+        },
+      },
+    });
+    leaf.apply(apply(1, 'p'));
+    await reported(1);
+    leaf.apply(apply(2, 'c', { handles: ['greeter'], bindings: { greeter: 1 } }));
+    await reported(2);
+    const held = handle as typeof service;
+    expect('count' in held).toBe(true);
+    held.count = 3;
+    expect(service.count).toBe(3);
+    leaf.dispose({ row: 1, era: 3, seq: 8 });
+    await reported(3);
+    expect(() => 'count' in held).toThrow('Expired');
+    expect(() => {
+      held.count = 4;
+    }).toThrow('Expired');
+    expect(service.count).toBe(3);
+  });
+
+  it('provides 是空的：沒回東西算掛上，回了東西報 failed；沒給 provides 就不看回傳', async () => {
+    const none = (returned: unknown): AnyLeafPlugin => ({
+      config: identity,
+      provides: [],
+      apply: () => returned,
+    });
+    const { leaf, reported } = probe({
+      quiet: none(undefined),
+      loud: none({ extra: {} }),
+      unlisted: { config: identity, apply: () => ({ extra: {} }) },
+    });
+    leaf.apply(apply(1, 'quiet'));
+    await reported(1);
+    leaf.apply(apply(2, 'loud'));
+    await reported(2);
+    leaf.apply(apply(3, 'unlisted'));
+    const reports = await reported(3);
+    expect(reports.map((report) => report.outcome)).toEqual(['applied', 'failed', 'applied']);
+    expect(reports[1]?.message).toContain('沒宣告提供的 extra');
+  });
+
+  it('指名的列掛著但沒提供那個名字：這一列報 failed', async () => {
+    const { leaf, reported } = probe({
+      p: provider({ greeter: {} }),
+      c: { config: identity, apply: () => undefined },
+    });
+    leaf.apply(apply(1, 'p'));
+    await reported(1);
+    leaf.apply(apply(2, 'c', { handles: ['other'], bindings: { other: 1 } }));
+    const reports = await reported(2);
+    expect(reports[1]?.outcome).toBe('failed');
+    expect(reports[1]?.message).toContain('第 1 列沒有服務 other');
+  });
+
+  it('指名的那一列沒有這個服務：這一列報 failed', async () => {
+    const { leaf, reported } = probe({ c: { config: identity, apply: () => undefined } });
+    leaf.apply(apply(2, 'c', { handles: ['greeter'], bindings: { greeter: 9 } }));
+    const [report] = await reported(1);
+    expect(report?.outcome).toBe('failed');
+    expect(report?.message).toContain('第 9 列沒有服務 greeter');
   });
 });

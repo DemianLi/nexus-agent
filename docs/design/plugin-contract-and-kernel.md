@@ -213,7 +213,7 @@ Q21（`archive/docs-2026-11` tag 裡的 `.docs/nexus-cordis-full-rust-2026-11-02
 | 批 | 內容 | 為什麼這個順序 |
 | --- | --- | --- |
 | 1 | echo、memory、ask-user、agent-instructions、time-context | 沒有或只有選配依賴；驗證新契約與 codegen 的最小路徑 |
-| 2 | todo、present、quickjs | 只取宿主服務（`tools`、`sessionLookup`、`fs`），自己不提供服務，也沒有閘門或命令；組合模式的葉子上這幾個服務都有 handle。skills（取 `skillSources`）與 token-meter（取 `projections`）等 #3462 補上那兩個服務再定；system-prompt 提供的 `systemPrompt` 是 Cordis 形狀的登記處、唯一的使用者是宿主，去處交 #3415 認定 |
+| 2 | todo、present、quickjs | 只取宿主服務（`tools`、`sessionLookup`、`fs`），自己不提供服務，也沒有閘門或命令；組合模式的葉子上這幾個服務都有 handle。skills（取 `skillSources`）與 token-meter（取 `projections`）要的服務已由 #3462 補上，還沒排進哪一批；system-prompt 提供的 `systemPrompt` 是 Cordis 形狀的登記處、唯一的使用者是宿主，去處交 #3415 認定 |
 | 3 | feedback、permission-presets、submit-record、telemetry-otel | 提供服務或閘門；補 manifest 的一顆（`commands` 已併進底座，不在這批，見 [#3382](base-scope-and-row-destinations.md) T11） |
 | 4 | plan-mode、sandbox-policy、trajectory | 政策與狀態事件（#2572 相鄰）；較大 |
 | 5 | goal、workspace-changes | 大；有命令與事件；workspace-changes 補 manifest |

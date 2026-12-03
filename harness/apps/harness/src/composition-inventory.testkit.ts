@@ -14,7 +14,12 @@ import { z } from 'zod';
 
 import { createKernelLeaf, LEAF_HANDLE_NAMES } from './kernel-leaf-host.js';
 import type { LeafReportBody } from './kernel-leaf.js';
-import { KERNEL_HOST_SERVICES, KERNEL_HOST_SERVICE_GAPS, kernelManifestOf } from './kernel-tree.js';
+import {
+  KERNEL_DURABLE_HOST_SERVICES,
+  KERNEL_HOST_SERVICES,
+  KERNEL_HOST_SERVICE_GAPS,
+  kernelManifestOf,
+} from './kernel-tree.js';
 import { loadPluginNamespaces, pluginPackages, v2Packages } from './migrated-plugin-gate.js';
 import { repositoryRoot } from './package-invariants.js';
 import { isFunctionPluginModule } from './plugin-tree.js';
@@ -437,7 +442,9 @@ export async function currentSupply(
 ): Promise<Supply & { readonly rust: readonly string[] }> {
   const rust = rustHostServices(rustSource);
   const { handles, provides } = await probeLeaf();
-  const declared = new Set(KERNEL_HOST_SERVICES.map((one) => one.name));
+  const declared = new Set(
+    [...KERNEL_HOST_SERVICES, ...KERNEL_DURABLE_HOST_SERVICES].map((one) => one.name),
+  );
   const services = new Set(
     rust.filter(
       (name) => declared.has(name) && handles.has(name) && !(name in KERNEL_HOST_SERVICE_GAPS),
@@ -447,6 +454,7 @@ export async function currentSupply(
     kernelManifestOf({
       id: 'probe',
       consumes: [defineHandle<object>()('probeService', '^1.0.0', { optional: true })],
+      provides: [],
     } as never),
   ).includes('optional');
   return { rust, services, handles, provides, optional };

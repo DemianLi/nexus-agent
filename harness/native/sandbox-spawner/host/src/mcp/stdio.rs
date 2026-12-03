@@ -173,7 +173,7 @@ pub async fn reap(mut guard: ChildGuard) {
 async fn wait_killed(mut child: Child, pid: u32) {
     let waiting = tokio::task::spawn_blocking(move || child.wait());
     if tokio::time::timeout(KILL_WAIT, waiting).await.is_err() {
-        eprintln!(
+        errln!(
             "nexus-host: mcp 錯誤：子行程 {pid} 收到 SIGKILL 後 {KILL_WAIT:?} 內沒有結束，不再等它"
         );
     }

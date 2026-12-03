@@ -9,8 +9,9 @@
 
 use std::any::{Any, TypeId};
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
+use std::sync::{Mutex, PoisonError};
 
 use super::binding::Subject;
 use super::{FiberId, KernelError};
@@ -57,10 +58,14 @@ impl fmt::Display for ServiceKey {
 
 /// 插件對一個服務的依賴宣告。`range` 是 semver 範圍，掛載時解析，不合法就拒絕那一列；`None` 是不限版本。
 /// 有寫範圍（`"*"` 也算）時，沒有版本的提供者一律不符合。
+///
+/// `optional` 是選配依賴：綁不到也照常 apply（[`super::Cx::unbound`] 列得出它）；之後出現綁得上的提供者，epoch 變了就重載接上，
+/// 綁著的提供者失效也一樣重載。必填的（預設）綁不到就停在等待。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Inject {
     pub name: Cow<'static, str>,
     pub range: Option<Cow<'static, str>>,
+    pub optional: bool,
 }
 
 impl Inject {
@@ -68,13 +73,20 @@ impl Inject {
         Inject {
             name: Cow::Borrowed(name),
             range: None,
+            optional: false,
         }
+    }
+
+    pub const fn optional(mut self) -> Inject {
+        self.optional = true;
+        self
     }
 
     pub fn owned(name: &str, range: Option<&str>) -> Inject {
         Inject {
             name: Cow::Owned(name.to_string()),
             range: range.map(|r| Cow::Owned(r.to_string())),
+            optional: false,
         }
     }
 
@@ -82,8 +94,33 @@ impl Inject {
         Inject {
             name: Cow::Borrowed(name),
             range: Some(Cow::Borrowed(range)),
+            optional: false,
         }
     }
+}
+
+/// 列在 manifest 宣告提供的一個服務。名字是執行期讀進來的，經 [`intern`] 變成服務表要的 `&'static str`。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Provision {
+    pub name: &'static str,
+    pub version: Version,
+}
+
+const MAX_DECLARED_NAMES: usize = 1024;
+
+pub(crate) fn intern(name: &str) -> Option<&'static str> {
+    static NAMES: Mutex<Option<HashSet<&'static str>>> = Mutex::new(None);
+    let mut guard = NAMES.lock().unwrap_or_else(PoisonError::into_inner);
+    let names = guard.get_or_insert_with(HashSet::new);
+    if let Some(found) = names.get(name) {
+        return Some(found);
+    }
+    if names.len() >= MAX_DECLARED_NAMES {
+        return None;
+    }
+    let kept: &'static str = Box::leak(name.to_string().into_boxed_str());
+    names.insert(kept);
+    Some(kept)
 }
 
 /// 一次 provide 的實體。`uid` 每次 provide 都不同，依賴它的 fiber 用它算 epoch：提供者換手，epoch 就跟著變。

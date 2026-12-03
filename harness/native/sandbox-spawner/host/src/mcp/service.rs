@@ -343,7 +343,7 @@ impl Client {
             }
             Outcome::Log { error, line } => {
                 let level = if error { "錯誤" } else { "資訊" };
-                eprintln!("nexus-host: mcp {level}：{line}");
+                errln!("nexus-host: mcp {level}：{line}");
             }
             Outcome::Closed => {}
         }
@@ -521,7 +521,7 @@ impl Plugin for Plug {
     fn apply(&mut self, cx: &mut Cx<'_>) -> Result<Applied, PluginError> {
         let (config, trust) = trust_of(self.roots.as_deref()).map_err(PluginError)?;
         if let HttpsTrust::Unusable(reason) = &trust {
-            eprintln!("nexus-host: mcp 警告：NODE_EXTRA_CA_CERTS 指的根憑證檔不能用，https 的 MCP server、走 https 代理的 MCP server 會連不上（其餘的 http 與 stdio 照常）：{reason}");
+            errln!("nexus-host: mcp 警告：NODE_EXTRA_CA_CERTS 指的根憑證檔不能用，https 的 MCP server、走 https 代理的 MCP server 會連不上（其餘的 http 與 stdio 照常）：{reason}");
         }
         let http = http_client(config, &self.proxy).map_err(PluginError)?;
         let bridge = Bridge::start(http, self.proxy.secrets())

@@ -6,11 +6,14 @@
  */
 
 import { TREE_HOST_SERVICE_NAMES } from './kernel-tree.js';
+import type { CommandRegistry } from '@nexus/commands';
+import type { ProjectionRegistry } from '@nexus/projections';
 import { leafShapeOf } from '@nexus/sdk/v2';
+import type { SkillSourceRegistry } from '@nexus/skills';
 
 import { KernelLeaf } from './kernel-leaf.js';
 import { handleCollectingDisposers, isV2Module } from './v2-adapter.js';
-import type { KernelRow } from './kernel-tree.js';
+import type { KernelHostService, KernelRow } from './kernel-tree.js';
 import type { AnyLeafPlugin, LeafPluginLookup, LeafReportBody } from './kernel-leaf.js';
 import type { PluginTree } from './plugin-tree.js';
 import type { RowScope } from './kernel-leaf.js';
@@ -27,10 +30,26 @@ type PreStepListener = Parameters<PluginTree['adoptKernelPreStep']>[2];
 
 type Adoption = () => () => void;
 
+interface Registration {
+  readonly adopt: Adoption;
+  release?: () => void;
+}
+
 interface RowTools {
-  readonly adoptions: Adoption[];
+  readonly registrations: Registration[];
   applied: boolean;
-  release: (() => void) | undefined;
+  /** 這一列的登記現在在樹上（同一個插件同時只有一列持有）。 */
+  holding: boolean;
+}
+
+const newRow = (): RowTools => ({ registrations: [], applied: false, holding: false });
+
+function releaseRow(row: RowTools): void {
+  row.holding = false;
+  for (const registration of [...row.registrations].reverse()) {
+    registration.release?.();
+    delete registration.release;
+  }
 }
 
 class PluginTools {
@@ -64,7 +83,7 @@ function listedPlugins(tree: PluginTree): LeafPluginLookup {
 export function createKernelLeaf(
   tree: PluginTree,
   report: (body: LeafReportBody) => Promise<void>,
-  commit: (rows: readonly KernelRow[]) => Promise<void>,
+  commit: (rows: readonly KernelRow[], host: readonly KernelHostService[]) => Promise<void>,
   log: (line: string) => void,
   plugins: Readonly<Record<string, AnyLeafPlugin>> | LeafPluginLookup = listedPlugins(tree),
 ): KernelLeaf {
@@ -77,27 +96,36 @@ export function createKernelLeaf(
     staged.set(plugin, created);
     return created;
   };
-  const stageAdoption = (scope: RowScope, adopt: Adoption): void => {
+  const stageAdoption = (scope: RowScope, adopt: Adoption): (() => void) => {
     const stage = stageOf(scope.plugin);
-    const row = stage.rows.get(scope.row) ?? { adoptions: [], applied: false, release: undefined };
+    const row = stage.rows.get(scope.row) ?? newRow();
     stage.rows.set(scope.row, row);
-    row.adoptions.push(adopt);
+    const registration: Registration = { adopt };
+    row.registrations.push(registration);
     scope.defer(() => {
-      row.release?.();
-      row.release = undefined;
+      releaseRow(row);
       stage.rows.delete(scope.row);
     });
-  };
-  const holder = (stage: PluginTools): RowTools | undefined =>
-    [...stage.rows.values()].find((row) => row.release !== undefined);
-  const promote = (stage: PluginTools): void => {
-    if (holder(stage) !== undefined) return;
-    const next = [...stage.rows.values()].find((row) => row.applied && row.adoptions.length > 0);
-    if (next === undefined) return;
-    const releases = next.adoptions.map((adopt) => adopt());
-    next.release = () => {
-      for (const release of releases.splice(0).reverse()) release();
+    return () => {
+      const index = row.registrations.indexOf(registration);
+      if (index < 0) return;
+      row.registrations.splice(index, 1);
+      registration.release?.();
     };
+  };
+  const promote = (stage: PluginTools): void => {
+    if ([...stage.rows.values()].some((row) => row.holding)) return;
+    const next = [...stage.rows.values()].find(
+      (row) => row.applied && row.registrations.length > 0,
+    );
+    if (next === undefined) return;
+    next.holding = true;
+    try {
+      for (const registration of next.registrations) registration.release = registration.adopt();
+    } catch (error) {
+      releaseRow(next);
+      throw error;
+    }
   };
   return new KernelLeaf({
     plugins,
@@ -119,6 +147,22 @@ export function createKernelLeaf(
             ),
         ]),
       ),
+      // 三個登記處：樹上的原物件靠呼叫者的 Cordis ctx 認登記者，葉子沒有，所以登記改走指名列 id 的 `adopt`。
+      projections: (scope) => ({
+        register: (unit: Parameters<ProjectionRegistry['register']>[0]) =>
+          stageAdoption(scope, () => tree.adoptKernelProjection(scope.plugin, unit)),
+        list: () => (tree.hostService('projections') as ProjectionRegistry).list(),
+      }),
+      skillSources: (scope) => ({
+        addSource: (path: string) =>
+          stageAdoption(scope, () => tree.adoptKernelSkillSource(scope.plugin, path)),
+        sources: () => (tree.hostService('skillSources') as SkillSourceRegistry).sources(),
+      }),
+      commands: (scope) => ({
+        register: (definition: Parameters<CommandRegistry['register']>[0]) =>
+          stageAdoption(scope, () => tree.adoptKernelCommand(scope.plugin, definition)),
+        list: () => (tree.hostService('commands') as CommandRegistry).list(),
+      }),
       agentLoop: (scope) => ({
         preStep: (name: string, listener: PreStepListener) => {
           stageAdoption(scope, () => tree.adoptKernelPreStep(scope.plugin, name, listener));
@@ -127,9 +171,14 @@ export function createKernelLeaf(
       log: (scope) => ({ info: (message: string) => log(`[${scope.plugin}] ${message}`) }),
     },
     report,
+    onProvide: (scope, services) => {
+      for (const { name, version, value } of services) {
+        stageAdoption(scope, () => tree.adoptKernelService(scope.plugin, name, version, value));
+      }
+    },
     onApplied: (plugin, row) => {
       const stage = stageOf(plugin);
-      const mine = stage.rows.get(row) ?? { adoptions: [], applied: false, release: undefined };
+      const mine = stage.rows.get(row) ?? newRow();
       stage.rows.set(row, mine);
       mine.applied = true;
       promote(stage);
@@ -138,9 +187,18 @@ export function createKernelLeaf(
     onDisposed: (plugin, row) => tree.markKernelRow(plugin, row, false),
     onReleased: (plugin, row) => {
       const stage = stageOf(plugin);
-      stage.rows.get(row)?.release?.();
+      const gone = stage.rows.get(row);
+      if (gone !== undefined) releaseRow(gone);
       stage.rows.delete(row);
-      promote(stage);
+      try {
+        promote(stage);
+      } catch (error) {
+        // 接手的那一列早就報了 applied，內核不會再問它；這裡不記，它在樹上看起來起著、卻什麼都沒登記。
+        const message = error instanceof Error ? error.message : String(error);
+        for (const key of stage.rows.keys()) tree.markKernelRow(plugin, key, false);
+        tree.failKernelRow(plugin, message);
+        log(`[葉子薄層] ${plugin} 接手的那一列登記失敗：${message}`);
+      }
     },
     onFailed: (plugin, message) => tree.failKernelRow(plugin, message),
     log,

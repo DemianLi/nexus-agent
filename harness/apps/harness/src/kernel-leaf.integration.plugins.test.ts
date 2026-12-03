@@ -2,6 +2,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { loadPlugins } from '@nexus/core';
 import { PairClient } from '@nexus/host-bridge';
 import { AGENT_INSTRUCTIONS_MIDDLEWARE_NAME } from '@nexus/plugin-agent-instructions';
 import { ASK_USER_QUESTION_TOOL_NAME, DELEGATED_CALLER_MESSAGE } from '@nexus/plugin-ask-user';
@@ -23,8 +24,26 @@ import type { CordisRoot } from './cordis-root.js';
 import { foldTurn } from './fixtures.js';
 import { BIN, Composition, until } from './kernel-composition-testkit.js';
 import { createKernelLeaf } from './kernel-leaf-host.js';
+import {
+  HOST_USES_COMMAND,
+  HOST_USES_ID,
+  HOST_USES_PROJECTION,
+  HOST_USES_SKILL_SOURCE,
+} from './kernel-host-uses.fixture.js';
+import { OPTIONAL_DURABILITY_ID } from './kernel-optional-durability.fixture.js';
 import { startPaired } from './kernel-paired.testkit.js';
 import type { Paired } from './kernel-paired.testkit.js';
+import {
+  handles as greeterHandles,
+  SERVICE_CONSUMER_ID,
+} from './kernel-service-consumer.fixture.js';
+import {
+  GREETER_SERVICE,
+  HOST_READ_SERVICE,
+  SERVICE_PROVIDER_ID,
+} from './kernel-service-provider.fixture.js';
+import type { Greeter } from './kernel-service-provider.fixture.js';
+import { SERVICE_RIVAL_ID } from './kernel-service-rival.fixture.js';
 import { kernelTreeDocument } from './kernel-tree.js';
 import { loadPluginConfig } from './plugin-config.js';
 import type { ScriptedTurn } from './scripted-model.js';
@@ -290,6 +309,55 @@ describe.skipIf(BIN === undefined)(
       },
     );
 
+    it('工作區預放的檔在 /shared：讀得到、不能直接交付，複製進可寫根才交付得到（#3471）', async () => {
+      const workspace = mkdtempSync(join(tmpdir(), 'nkw-'));
+      try {
+        chmodSync(workspace, 0o700);
+        writeFileSync(join(workspace, WORKSPACE_FILE), '部署方放的報告');
+        const call = (name: string, args: Record<string, unknown>): ScriptedTurn => ({
+          content: name,
+          toolCalls: [{ name, args }],
+        });
+        const paired = await startPaired({
+          turns: [
+            call('read_file', { file_path: `/${WORKSPACE_FILE}` }),
+            call('read_file', { file_path: `/shared/${WORKSPACE_FILE}` }),
+            call(PRESENT_TOOL_NAME, { files: [{ path: `/shared/${WORKSPACE_FILE}` }] }),
+            call('copy_file', {
+              source_path: `/shared/${WORKSPACE_FILE}`,
+              destination_path: `/${WORKSPACE_FILE}`,
+            }),
+            call(PRESENT_TOOL_NAME, { files: [{ path: WORKSPACE_FILE }] }),
+            { content: '完成' },
+          ],
+          extraRows: disabledExcept('present'),
+          serveArgs: ['--workspace', workspace],
+        });
+        opened.push(paired);
+        const events = await paired.client.openEvents(paired.thread);
+        await paired.client.runStart(paired.thread, '把工作區的報告交給我');
+        const state = await foldTurn(events);
+        await events.return?.(undefined);
+        const [missing, shared, refused, copied, presented] = state.entries.filter(
+          (entry): entry is ToolEntry => entry.kind === 'tool',
+        );
+        expect(missing?.text, '可寫根裡沒有這個檔').toContain('ENOENT');
+        expect(shared?.text).toContain('部署方放的報告');
+        expect(refused?.error).toContain('it is not on the workspace disk');
+        expect(copied?.status).toBe('done');
+        expect(presented?.text).toBe(`Presented ${WORKSPACE_FILE}`);
+        const delivered: unknown[] = [];
+        for (const session of await sessionsUnder(join(paired.home, 'sessions'))) {
+          for (const event of await closedSessionEvents(session)) {
+            if (event.type === 'deliverables/presented') delivered.push(event.data.files);
+          }
+        }
+        expect(delivered).toEqual([[{ path: WORKSPACE_FILE }]]);
+      } finally {
+        rmSync(workspace, { recursive: true, force: true });
+      }
+    });
+
     it('ask-user 登記時帶的 rootOnly 在組合模式生效：子代理叫它被拒，沒有停下來問人', async () => {
       const paired = await startPaired({
         turns: [
@@ -346,8 +414,20 @@ interface Booted {
   readonly root: CordisRoot;
   readonly client: PairClient;
   readonly logs: string[];
-  list(ids: readonly string[]): ReturnType<typeof loadPluginConfig>;
+  list(
+    ids: readonly string[],
+    configs?: Readonly<Record<string, unknown>>,
+  ): ReturnType<typeof loadPluginConfig>;
 }
+
+const LISTED_MODULES: Readonly<Record<string, string>> = {
+  [HOST_USES_ID]: import.meta.resolve('./kernel-host-uses.fixture.ts'),
+  [OPTIONAL_DURABILITY_ID]: import.meta.resolve('./kernel-optional-durability.fixture.ts'),
+  [SERVICE_PROVIDER_ID]: import.meta.resolve('./kernel-service-provider.fixture.ts'),
+  [SERVICE_CONSUMER_ID]: import.meta.resolve('./kernel-service-consumer.fixture.ts'),
+  [SERVICE_RIVAL_ID]: import.meta.resolve('./kernel-service-rival.fixture.ts'),
+  'session-persistence': '@nexus/core/session-persistence',
+};
 
 const dirs: string[] = [];
 const booted: Booted[] = [];
@@ -361,64 +441,63 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
+async function boot(): Promise<Booted> {
+  const composition = await Composition.start(kernelTreeDocument());
+  const root = createCordisRoot();
+  root.tree.hostKernel();
+  const logs: string[] = [];
+  const holder: { client?: PairClient } = {};
+  const kernel = createKernelLeaf(
+    root.tree,
+    async (body) => {
+      await holder.client?.call('report', { ...body });
+    },
+    async (rows, host) => {
+      await holder.client?.call('tree', { rows: rows as never, host: host as never });
+    },
+    (line) => logs.push(line),
+  );
+  const client = await PairClient.connect({
+    socketPath: composition.pairSocket,
+    startupDeadlineMs: 20_000,
+    register: { tools: [], hooks: [] },
+    methods: kernel.methods(),
+  });
+  holder.client = client;
+  const dir = mkdtempSync(join(tmpdir(), 'nexus-kernel-roster-'));
+  dirs.push(dir);
+  chmodSync(dir, 0o700);
+  mkdirSync(dir, { recursive: true });
+  const shipped = join(dir, 'cordis.yml');
+  const one: Booted = {
+    composition,
+    root,
+    client,
+    logs,
+    list: (ids, configs) => {
+      const rows = ids
+        .map((id) => {
+          const config = configs?.[id] ?? ROSTER.find((entry) => entry.id === id)?.config;
+          const configText = config === undefined ? '' : `  config: ${JSON.stringify(config)}\n`;
+          return `- id: ${id}\n  name: '${LISTED_MODULES[id] ?? `@nexus/plugin-${id}`}'\n${configText}`;
+        })
+        .join('');
+      writeFileSync(shipped, rows === '' ? '[]\n' : rows, { mode: 0o600 });
+      chmodSync(shipped, 0o600);
+      return loadPluginConfig(
+        { shipped, overlays: [], warn: () => undefined },
+        { tree: root.tree },
+      );
+    },
+  };
+  booted.push(one);
+  return one;
+}
+
 describe.skipIf(BIN === undefined)(
   '各批共用：卸載（真的樹、真的葉子薄層、真的內核，#3459）',
   { timeout: 60_000 },
   () => {
-    async function boot(): Promise<Booted> {
-      const composition = await Composition.start(kernelTreeDocument());
-      const root = createCordisRoot();
-      root.tree.hostKernel();
-      const logs: string[] = [];
-      const holder: { client?: PairClient } = {};
-      const kernel = createKernelLeaf(
-        root.tree,
-        async (body) => {
-          await holder.client?.call('report', { ...body });
-        },
-        async (rows) => {
-          await holder.client?.call('tree', { rows: rows as never });
-        },
-        (line) => logs.push(line),
-      );
-      const client = await PairClient.connect({
-        socketPath: composition.pairSocket,
-        startupDeadlineMs: 20_000,
-        register: { tools: [], hooks: [] },
-        methods: kernel.methods(),
-      });
-      holder.client = client;
-      const dir = mkdtempSync(join(tmpdir(), 'nexus-kernel-roster-'));
-      dirs.push(dir);
-      chmodSync(dir, 0o700);
-      mkdirSync(dir, { recursive: true });
-      const shipped = join(dir, 'cordis.yml');
-      const one: Booted = {
-        composition,
-        root,
-        client,
-        logs,
-        list: (ids) => {
-          const rows = ids
-            .map((id) => {
-              const config = ROSTER.find((entry) => entry.id === id)?.config;
-              const configText =
-                config === undefined ? '' : `  config: ${JSON.stringify(config)}\n`;
-              return `- id: ${id}\n  name: '@nexus/plugin-${id}'\n${configText}`;
-            })
-            .join('');
-          writeFileSync(shipped, rows === '' ? '[]\n' : rows, { mode: 0o600 });
-          chmodSync(shipped, 0o600);
-          return loadPluginConfig(
-            { shipped, overlays: [], warn: () => undefined },
-            { tree: root.tree },
-          );
-        },
-      };
-      booted.push(one);
-      return one;
-    }
-
     it.each(ROSTER.map((entry) => [entry.id, entry] as const))(
       '%s：從清單拿掉之後，signal 已 abort、它登記的東西收回、工具消失',
       async (_id, entry) => {
@@ -452,5 +531,168 @@ describe.skipIf(BIN === undefined)(
         expect(one.root.tree.kernelResultListeners(entry.id)).toBe(0);
       },
     );
+  },
+);
+
+describe.skipIf(BIN === undefined)(
+  '宿主服務與選配依賴（真的樹、真的葉子薄層、真的內核，#3462）',
+  { timeout: 60_000 },
+  () => {
+    const dump = (one: Booted) => () => `${one.composition.log()}\n${one.logs.join('\n')}`;
+    const NOTHING = { projections: [], skillSources: [], commands: [] };
+
+    it('四個服務各用一次；從清單拿掉之後三個登記處的登記都撤掉', async () => {
+      const one = await boot();
+      const mounted = await one.list(['session-persistence', HOST_USES_ID]);
+      expect(mounted.dropped).toEqual([]);
+      await until(
+        '在內核判 Active',
+        () => new RegExp(`${HOST_USES_ID} Loading → Active`).test(one.composition.log()),
+        dump(one),
+      );
+      expect(one.root.tree.kernelRegistrations(HOST_USES_ID)).toEqual({
+        projections: [HOST_USES_PROJECTION],
+        skillSources: [HOST_USES_SKILL_SOURCE],
+        commands: [HOST_USES_COMMAND],
+      });
+      expect(one.logs.join('\n')).toContain(
+        `[${HOST_USES_ID}] checkpoint：會話 "host-uses-session" 不是這個行程裡一條活著的 thread 的 root`,
+      );
+      await one.list(['session-persistence']);
+      await until(
+        '收掉',
+        () => one.logs.some((line) => line.includes(`收掉 ${HOST_USES_ID}`)),
+        dump(one),
+      );
+      expect(one.logs.find((line) => line.includes(`收掉 ${HOST_USES_ID}`))).toContain(
+        '收回 3 筆登記',
+      );
+      expect(one.root.tree.kernelRegistrations(HOST_USES_ID)).toEqual(NOTHING);
+    });
+
+    it('清單沒掛落盤：選配的列照常起來、拿不到；掛上就接上，拿掉又放開', async () => {
+      const one = await boot();
+      const got = () => one.logs.filter((line) => line.startsWith(`[${OPTIONAL_DURABILITY_ID}] `));
+      const line = (what: string) => `[${OPTIONAL_DURABILITY_ID}] sessionDurability：${what}`;
+      const mounted = await one.list([OPTIONAL_DURABILITY_ID]);
+      expect(mounted.dropped).toEqual([]);
+      await until('第一次掛上', () => got().length === 1, dump(one));
+      await one.list(['session-persistence', OPTIONAL_DURABILITY_ID]);
+      await until('接上', () => got().length === 2, dump(one));
+      await one.list([OPTIONAL_DURABILITY_ID]);
+      await until('放開', () => got().length === 3, dump(one));
+      expect(got()).toEqual([line('沒有'), line('有'), line('沒有')]);
+      expect(one.composition.log()).not.toMatch(
+        new RegExp(`${OPTIONAL_DURABILITY_ID}.*(Failed|ApplyFailed)`),
+      );
+    });
+
+    it('清單沒掛落盤：必填的列起不來，葉子收不到它，什麼都沒登記', async () => {
+      const one = await boot();
+      const mounted = await one.list([HOST_USES_ID]);
+      expect(mounted.dropped.map((row) => [row.id, row.message])).toEqual([
+        [HOST_USES_ID, expect.stringContaining(`沒有穩定成 ACTIVE：${HOST_USES_ID}`)],
+      ]);
+      expect(one.composition.log()).not.toMatch(new RegExp(`${HOST_USES_ID} Loading → Active`));
+      expect(one.logs.filter((line) => line.startsWith(`[${HOST_USES_ID}]`))).toEqual([]);
+      expect(one.root.tree.kernelRegistrations(HOST_USES_ID)).toEqual(NOTHING);
+    });
+  },
+);
+
+describe.skipIf(BIN === undefined)(
+  '插件提供服務（真的樹、真的葉子薄層、真的內核，#3463）',
+  { timeout: 60_000 },
+  () => {
+    const dump = (one: Booted) => () => `${one.composition.log()}\n${one.logs.join('\n')}`;
+    const logged = (one: Booted, text: string) => () =>
+      one.composition.log().includes(text) || one.logs.some((line) => line.includes(text));
+
+    async function thread(mounted: Awaited<ReturnType<Booted['list']>>) {
+      const { registry, dispose } = await loadPlugins([...mounted.plugins]);
+      const read = {
+        greeter: registry.services.get(GREETER_SERVICE) as Greeter | undefined,
+        hostRead: registry.services.get(HOST_READ_SERVICE),
+      };
+      await dispose();
+      return read;
+    }
+
+    it('提供、取用、卸載、重掛：卸載後消費者停在等待、舊 handle 回 Expired', async () => {
+      greeterHandles.length = 0;
+      const one = await boot();
+      const both = [SERVICE_PROVIDER_ID, SERVICE_CONSUMER_ID];
+      const mounted = await one.list(both);
+      expect(mounted.dropped).toEqual([]);
+      await until(
+        '消費者叫到服務',
+        logged(one, `[${SERVICE_CONSUMER_ID}] 你好，消費者（第 1 次）`),
+        dump(one),
+      );
+      const first = greeterHandles[0];
+      expect(first?.greet('測試')).toBe('你好，測試（第 2 次）');
+
+      expect(one.root.tree.kernelServices(SERVICE_PROVIDER_ID)).toEqual([
+        GREETER_SERVICE,
+        HOST_READ_SERVICE,
+      ]);
+      const threads = [await thread(mounted), await thread(mounted)];
+      for (const read of threads) {
+        expect(read.greeter?.greet('宿主')).toMatch(/^你好，宿主（第 \d 次）$/);
+        expect(read.hostRead).toEqual({ from: SERVICE_PROVIDER_ID });
+      }
+
+      const removed = await one.list([SERVICE_CONSUMER_ID]);
+      await until('提供者收掉', logged(one, `收掉 ${SERVICE_PROVIDER_ID}`), dump(one));
+      await until(
+        '消費者停在等待',
+        logged(one, `${SERVICE_CONSUMER_ID} Unloading → Pending`),
+        dump(one),
+      );
+      expect(() => first?.greet('測試')).toThrow('Expired');
+      expect(one.root.tree.kernelServices(SERVICE_PROVIDER_ID)).toEqual([]);
+      expect(await thread(removed)).toEqual({ greeter: undefined, hostRead: undefined });
+      expect(await thread(await one.list([SERVICE_CONSUMER_ID]))).toEqual({
+        greeter: undefined,
+        hostRead: undefined,
+      });
+      expect(greeterHandles).toHaveLength(1);
+
+      const again = await one.list(both);
+      expect(again.dropped).toEqual([]);
+      await until('消費者重掛', () => greeterHandles.length === 2, dump(one));
+      expect(greeterHandles[1]?.greet('重掛')).toMatch(/^你好，重掛（第 \d 次）$/);
+      expect(() => first?.greet('測試')).toThrow('Expired');
+      expect((await thread(again)).hostRead).toEqual({ from: SERVICE_PROVIDER_ID });
+    });
+
+    it('回傳少了宣告的服務：那一列起不來，什麼都沒交進樹', async () => {
+      const one = await boot();
+      const mounted = await one.list([SERVICE_PROVIDER_ID], {
+        [SERVICE_PROVIDER_ID]: { omit: true },
+      });
+      expect(mounted.dropped.map((row) => [row.id, row.message])).toEqual([
+        [SERVICE_PROVIDER_ID, expect.stringContaining(`宣告提供 ${GREETER_SERVICE}`)],
+      ]);
+      expect(one.composition.log()).not.toContain(`${SERVICE_PROVIDER_ID} Loading → Active`);
+      expect(one.root.tree.kernelServices(SERVICE_PROVIDER_ID)).toEqual([]);
+    });
+
+    it('兩列提供同名服務：後來的那一列被內核拒（已經由前一列提供），前一列照舊', async () => {
+      const one = await boot();
+      expect((await one.list([SERVICE_PROVIDER_ID])).dropped).toEqual([]);
+      const mounted = await one.list([SERVICE_PROVIDER_ID, SERVICE_RIVAL_ID]);
+      const refused = `服務 ${GREETER_SERVICE} 已經由 ${SERVICE_PROVIDER_ID} 提供`;
+      for (const id of [SERVICE_PROVIDER_ID, SERVICE_RIVAL_ID]) {
+        expect(mounted.dropped.find((row) => row.id === id)?.message).toContain(refused);
+      }
+      await until('後來的收掉', logged(one, `收掉 ${SERVICE_RIVAL_ID}`), dump(one));
+      expect(one.composition.log()).not.toContain(`收掉 ${SERVICE_PROVIDER_ID}`);
+      expect(one.logs.filter((line) => line.includes(`收掉 ${SERVICE_PROVIDER_ID}`))).toEqual([]);
+      expect(one.root.tree.kernelServices(SERVICE_RIVAL_ID)).toEqual([]);
+      const kept = await one.list([SERVICE_PROVIDER_ID]);
+      expect(kept.dropped).toEqual([]);
+      expect((await thread(kept)).greeter?.greet('宿主')).toBe('你好，宿主（第 1 次）');
+    });
   },
 );

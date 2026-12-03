@@ -42,6 +42,11 @@ export interface CommandEntry {
 export interface CommandsProviderHandle {
   /** 掛進 Loader 的 `builtins` 的那個服務類別。每次 {@link createCommandsProvider} 的狀態都是新的。 */
   readonly Provider: new (ctx: Context) => CommandRegistry;
+  /**
+   * 不經 Cordis 的 `ctx.commands.register` 登記一個命令：`source` 由呼叫端指名（Cordis 路上是登記者那一列的 id），
+   * 驗證與重名規則同 `register`。回收回這一筆的函式。
+   */
+  adopt(source: string, definition: CommandDefinition): () => void;
   /** 目前每一個命令的登記，依登記順序；快照。 */
   entries(): readonly CommandEntry[];
   /** 登記筆數：一致性套件的 `residue` 用它。 */
@@ -56,6 +61,30 @@ export function createCommandsProvider(): CommandsProviderHandle {
   /** key 是命令名；`Map` 保住登記順序。 */
   const slots = new Map<string, Slot>();
 
+  function insert(
+    source: string,
+    normalized: ReturnType<typeof normalizeCommandDefinition>,
+  ): () => void {
+    const name = normalized.definition.name;
+    const existing = slots.get(name);
+    if (existing !== undefined) {
+      throw new Error(
+        `命令 "/${name}" 已經由 ${existing.source} 登記過，${source} 又登記一次：` +
+          '一個名字只能有一個 handler——讓後來的靜靜蓋掉前面的，等於使用者打的那一行意思會隨載入順序改變',
+      );
+    }
+    const slot: Slot = {
+      definition: normalized.definition,
+      descriptor: normalized.descriptor,
+      source,
+    };
+    slots.set(name, slot);
+    return () => {
+      // 只撤自己那一筆：同一個名字被別的登記者拿走之後，這支 disposer 什麼也不動。
+      if (slots.get(name) === slot) slots.delete(name);
+    };
+  }
+
   class CommandsRegistryService
     extends ContractService<CommandRegistry>
     implements CommandRegistry
@@ -69,26 +98,7 @@ export function createCommandsProvider(): CommandsProviderHandle {
       const caller = this.ctx.fiber;
       const source = caller.entry?.id ?? caller.runtime?.name ?? '(未知)';
       const normalized = normalizeCommandDefinition(definition);
-      const name = normalized.definition.name;
-      return this.ctx.effect(() => {
-        const existing = slots.get(name);
-        if (existing !== undefined) {
-          throw new Error(
-            `命令 "/${name}" 已經由 ${existing.source} 登記過，${source} 又登記一次：` +
-              '一個名字只能有一個 handler——讓後來的靜靜蓋掉前面的，等於使用者打的那一行意思會隨載入順序改變',
-          );
-        }
-        const slot: Slot = {
-          definition: normalized.definition,
-          descriptor: normalized.descriptor,
-          source,
-        };
-        slots.set(name, slot);
-        return () => {
-          // 只撤自己那一筆：同一個名字被別的登記者拿走之後，這支 disposer 什麼也不動。
-          if (slots.get(name) === slot) slots.delete(name);
-        };
-      }, 'commands.register()');
+      return this.ctx.effect(() => insert(source, normalized), 'commands.register()');
     }
 
     list(): readonly CommandDescriptor[] {
@@ -100,6 +110,7 @@ export function createCommandsProvider(): CommandsProviderHandle {
 
   return {
     Provider: CommandsRegistryService,
+    adopt: (source, definition) => insert(source, normalizeCommandDefinition(definition)),
     entries: () => [...slots.values()].map(({ definition, source }) => ({ definition, source })),
     registrations: () => slots.size,
   };

@@ -252,7 +252,7 @@ impl Plugin for Plug {
     fn apply(&mut self, cx: &mut Cx<'_>) -> Result<Applied, PluginError> {
         cx.provide(Greeting)?;
         cx.expose(Echo::default())?;
-        eprintln!("nexus-host: test-echo apply：{}", self.greeting);
+        errln!("nexus-host: test-echo apply：{}", self.greeting);
         Ok(Applied::Done)
     }
 }

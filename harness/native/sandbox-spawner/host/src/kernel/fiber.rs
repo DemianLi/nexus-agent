@@ -5,7 +5,7 @@
 //!   綁定的實體失效（提供者離開 ACTIVE、被收掉、接線改指別處）才重新解析，結果不同 epoch 才不同。
 //! - 失敗或自我停用之後 `target` 恆為 `None`；這個 fiber 的設定不會再變，照設定列掛上的，要救只能由 [`Kernel::commit`] 換一個候選頂替它；不是照設定列掛上的不歸提交管，要換只能收掉再重掛。
 //! - 只有 [`Kernel::settle`] 呼叫 `step`。`step` 會呼叫插件；插件經 `Cx` 做的登記只把 fiber 排進 `dirty`，
-//!   emit 同步呼叫 listener，listener 也一樣，都不會重入 `step`。
+//!   事件派發同步呼叫 listener，listener 也一樣，都不會重入 `step`。
 
 use std::collections::HashMap;
 use std::mem;
@@ -56,6 +56,18 @@ pub(crate) enum Phase {
     },
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Placement {
+    Row(u32),
+    Mounted(u32),
+}
+
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct TreeStep {
+    pub candidate: bool,
+    pub placement: Placement,
+}
+
 pub(crate) struct Fiber {
     pub name: String,
     pub parent: Option<FiberId>,
@@ -73,6 +85,8 @@ pub(crate) struct Fiber {
     pub error: Option<String>,
     pub disabled: Option<String>,
     pub key: Option<String>,
+    pub placement: Placement,
+    pub children_mounted: u32,
     pub group_rows: Option<Vec<Row>>,
     pub candidate: Option<u64>,
     pub target: Option<Vec<u64>>,
@@ -119,6 +133,8 @@ impl Fiber {
             error: None,
             disabled: None,
             key: None,
+            placement: Placement::Mounted(0),
+            children_mounted: 0,
             group_rows: None,
             candidate: None,
             target: None,
@@ -135,6 +151,12 @@ impl Fiber {
         }
     }
 
+    fn optional(&self, name: &str) -> bool {
+        self.spec
+            .as_ref()
+            .is_some_and(|spec| spec.inject.iter().any(|i| i.optional && i.name == name))
+    }
+
     fn provisions(&self) -> impl Iterator<Item = u64> + '_ {
         self.entries.iter().filter_map(|e| match e {
             Entry::Provision(uid) => Some(*uid),
@@ -147,7 +169,6 @@ enum Resolve {
     Found(u64),
     Missing,
     Mismatch(u64),
-    /// 明確接線指的提供者，消費者的主體綁不到。
     Denied(u64),
     /// 看得到的提供者不只一個，又沒有明確接線。
     Ambiguous(Vec<u64>),
@@ -176,6 +197,9 @@ impl Kernel {
     /// `Cx::service` 取得到的實體：自己提供的，或宣告了、committed 了的。
     pub(crate) fn service_uid(&self, id: FiberId, name: &'static str) -> Result<u64, KernelError> {
         let f = self.fiber(id).ok_or(KernelError::UnknownFiber)?;
+        if self.is_sealed(id) {
+            return Err(KernelError::Expired);
+        }
         for uid in f.provisions() {
             if self.store.get(uid).is_some_and(|i| i.name == name) {
                 return Ok(uid);
@@ -184,17 +208,25 @@ impl Kernel {
         if !f.inject.iter().any(|(n, _)| n == name) {
             return Err(KernelError::Undeclared { service: name });
         }
-        f.committed
+        let uid = f
+            .committed
             .iter()
             .find(|(n, _)| n == name)
             .map(|(_, uid)| *uid)
-            .ok_or(KernelError::Inactive { service: name })
+            .ok_or(KernelError::Inactive { service: name })?;
+        if self.store.get(uid).is_some_and(|i| self.is_sealed(i.owner)) {
+            return Err(KernelError::Expired);
+        }
+        Ok(uid)
     }
 
     pub(crate) fn health(&self, id: FiberId) -> Health {
         let Some(f) = self.fiber(id) else {
             return Health::Disposed;
         };
+        if matches!(f.state, State::Pending | State::Failed) && self.is_sealed(id) {
+            return Health::Sealed;
+        }
         match f.state {
             State::Active => Health::Active,
             State::Loading => Health::Loading,
@@ -209,6 +241,7 @@ impl Kernel {
                 missing: f
                     .inject
                     .iter()
+                    .filter(|(name, _)| !f.optional(name))
                     .filter(|decl| !matches!(self.resolve(id, decl), Resolve::Found(_)))
                     .map(|(name, _)| name.clone())
                     .collect(),
@@ -249,8 +282,7 @@ impl Kernel {
             .wires
             .iter()
             .find(|w| w.consumer == id && w.service == *name);
-        let ok = self.fiber(imp.owner).map(|p| p.state) == Some(State::Active)
-            && wired.is_none_or(|w| w.provider == imp.owner);
+        let ok = self.serving(imp.owner) && wired.is_none_or(|w| w.provider == imp.owner);
         ok.then_some(*uid)
     }
 
@@ -281,12 +313,12 @@ impl Kernel {
                 uid
             }
             None => {
-                let seen: Vec<u64> = all
+                let owned: Vec<u64> = all
                     .into_iter()
                     .filter(|u| {
                         self.store.get(*u).is_some_and(|i| {
                             i.owner != id
-                                && self.fiber(i.owner).map(|p| p.state) == Some(State::Active)
+                                && self.serving(i.owner)
                                 && super::binding::may_bind(
                                     &consumer.subject,
                                     &i.subject,
@@ -295,8 +327,17 @@ impl Kernel {
                         })
                     })
                     .collect();
+                let seen: Vec<u64> = owned
+                    .iter()
+                    .copied()
+                    .filter(|u| self.policy_allows(id, *u))
+                    .collect();
                 match seen.as_slice() {
-                    [] => return Resolve::Missing,
+                    [] => {
+                        return owned
+                            .first()
+                            .map_or(Resolve::Missing, |u| Resolve::Denied(*u))
+                    }
                     [uid] => *uid,
                     _ => return Resolve::Ambiguous(seen),
                 }
@@ -305,7 +346,7 @@ impl Kernel {
         let Some(imp) = self.store.get(uid) else {
             return Resolve::Missing;
         };
-        if imp.owner == id || self.fiber(imp.owner).map(|f| f.state) != Some(State::Active) {
+        if imp.owner == id || !self.serving(imp.owner) {
             return Resolve::Missing;
         }
         if let Some((range, _)) = range {
@@ -320,10 +361,15 @@ impl Kernel {
         let mut out = Vec::new();
         for id in self.ids() {
             let Some(f) = self.fiber(id) else { continue };
-            if f.state != State::Pending || !f.alive || f.error.is_some() || f.disabled.is_some() {
+            if f.state != State::Pending
+                || !f.alive
+                || f.error.is_some()
+                || f.disabled.is_some()
+                || self.is_sealed(id)
+            {
                 continue;
             }
-            for decl in &f.inject {
+            for decl in f.inject.iter().filter(|(name, _)| !f.optional(name)) {
                 let reason = match self.resolve(id, decl) {
                     Resolve::Found(_) => continue,
                     Resolve::Missing => StuckReason::NoProvider,
@@ -354,14 +400,17 @@ impl Kernel {
     }
 
     fn compute_target(&mut self, id: FiberId) -> Option<Vec<u64>> {
+        let sealed = self.is_sealed(id);
         let f = self.fiber(id)?;
-        if !f.alive || f.error.is_some() || f.disabled.is_some() {
+        let torn_down_by_seal = sealed && f.parent.is_some();
+        if !f.alive || f.error.is_some() || f.disabled.is_some() || torn_down_by_seal {
             return None;
         }
         let mut epoch = Vec::new();
         let decls = f.inject.clone();
         let mut missing = false;
         for decl in &decls {
+            let required = !self.fiber(id)?.optional(&decl.0);
             match self.resolve(id, decl) {
                 Resolve::Found(uid) => {
                     epoch.push(uid);
@@ -369,17 +418,17 @@ impl Kernel {
                         f.ambiguous_seen.retain(|s| *s != decl.0);
                     }
                 }
-                Resolve::Missing => missing = true,
+                Resolve::Missing => missing |= required,
                 Resolve::Mismatch(uid) => {
-                    missing = true;
+                    missing |= required;
                     self.report_mismatch(id, decl, uid);
                 }
                 Resolve::Denied(uid) => {
-                    missing = true;
+                    missing |= required;
                     self.report_denied(id, decl, uid);
                 }
                 Resolve::Ambiguous(uids) => {
-                    missing = true;
+                    missing |= required;
                     self.report_ambiguous(id, decl, &uids);
                 }
             }
@@ -465,10 +514,11 @@ impl Kernel {
     }
 
     fn step(&mut self, id: FiberId) {
+        let sealed = self.is_sealed(id);
         let Some(f) = self.fiber(id) else { return };
         match f.phase {
             Phase::Loading { .. } => {
-                if !f.alive || f.stale {
+                if !f.alive || f.stale || sealed {
                     self.cancel_plugin(id);
                     self.start_unload(id);
                 }
@@ -504,16 +554,19 @@ impl Kernel {
     }
 
     fn start_load(&mut self, id: FiberId) {
+        if !self.pay_or_give_up(id) {
+            self.set_state(id, State::Failed);
+            return;
+        }
         let Some(f) = self.fiber_mut(id) else { return };
         f.loaded = f.target.clone();
         let uids: Vec<u64> = f.loaded.clone().unwrap_or_default();
-        f.committed = f
-            .inject
+        let bound: Vec<(String, u64)> = uids
             .iter()
-            .map(|(name, _)| name.clone())
-            .zip(uids.iter().copied())
+            .filter_map(|uid| Some((self.store.get(*uid)?.name.to_string(), *uid)))
             .collect();
-        let bound: Vec<(String, u64)> = f.committed.clone();
+        let Some(f) = self.fiber_mut(id) else { return };
+        f.committed = bound.clone();
         for (service, uid) in bound {
             if let Some(imp) = self.store.get_mut(uid) {
                 imp.dependents.push(id);
@@ -567,6 +620,7 @@ impl Kernel {
         let Some(f) = self.fiber_mut(id) else { return };
         f.target = target;
         if f.alive && f.loaded == f.target {
+            self.record_success(id);
             self.set_state(id, State::Active);
         } else {
             self.start_unload(id);
@@ -584,6 +638,7 @@ impl Kernel {
             name,
             error,
         });
+        self.record_failure(id);
         self.start_unload(id);
     }
 
