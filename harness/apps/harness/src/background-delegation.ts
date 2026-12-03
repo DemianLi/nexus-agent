@@ -148,7 +148,7 @@ export interface BackgroundSubagentsOptions {
 }
 
 const subagentSchema = z.object({
-  description: z.string().describe('The task, with the context it needs and the output you expect.'),
+  description: z.string(),
   subagent_type: z.string().describe('An agent type listed above.'),
   run_in_background: z
     .boolean()
@@ -158,14 +158,11 @@ const subagentSchema = z.object({
 
 /** 開了選模型的 `subagent`：多兩個選填欄位（#877）。 */
 const selectingSubagentSchema = subagentSchema.extend({
-  model: z
-    .string()
-    .optional()
-    .describe('Model id from list_subagent_models. Omit to keep yours.'),
+  model: z.string().optional().describe('Model id from list_subagent_models. Omit to keep yours.'),
   reasoning_effort: z
     .string()
     .optional()
-    .describe("Reasoning effort for that model. Omit for its default."),
+    .describe('Reasoning effort for that model. Omit for its default.'),
 });
 
 /** 接在描述後面、講怎麼選模型的那一段（#877）。 */
@@ -192,7 +189,7 @@ export const TASK_DESCRIPTION_REWRITES: readonly (readonly [from: string, to: st
       '- Launch multiple agents concurrently when their tasks are independent, using a single message with multiple tool calls.\n' +
       '- Each invocation is stateless: the agent sees only the prompt you give it and returns a single final report. Put full detail in the prompt and state exactly what it should return.\n' +
       "- The agent's report is not shown to the user; relay a summary yourself.\n" +
-      '- Tell the agent whether to create content, analyze, or only research, since it cannot see the user\'s intent.\n' +
+      "- Tell the agent whether to create content, analyze, or only research, since it cannot see the user's intent.\n" +
       "- If an agent's description says to use it proactively, do so without waiting to be asked.\n" +
       '- When only general-purpose is available, use it for any complex, context-heavy task; it has the same capabilities as the main agent.',
     '',
@@ -394,9 +391,7 @@ export class BackgroundDelegation {
         description:
           'Ask a subagent to stop its current work, without waiting. Its own subagents keep running.',
         schema: z.object({
-          agent_id: z
-            .string()
-            .describe('A child or deeper descendant.'),
+          agent_id: z.string().describe('A child or deeper descendant.'),
         }),
       },
     );

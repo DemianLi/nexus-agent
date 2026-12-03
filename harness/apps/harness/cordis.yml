@@ -36,13 +36,15 @@
 
 # ── 功能 ──────────────────────────────────────────────────────────────────────
 #
-# **工具只有 echo 一個。** 預設組裝要能證明「工具真的接上了」，而不是替誰決定該裝什麼。
+# **預設組裝不替誰決定該裝什麼。**
 # 哪些工具 plugin 該進出貨清單是設定的事——這份檔案就是那件事有地方講之後的樣子（#46）。
 #
 # 下面四個是講得出理由的例外，每一個的代價都寫在它自己那一列上。
 
+# **出廠停用（#3515）**：內建工具 schema 有 token 上限，接線檢查用的 `echo` 不該佔常駐的位子。要掛回來在 patch 寫 `disabled: false`。
 - id: echo
   name: '@nexus/plugin-echo'
+  disabled: true
 
 # 工作區指令（#388）：產品路徑上的 CLI 與 serve 也看得到 `AGENTS.md`。這一列經
 # `agent/pre-step` 接縫（`@nexus/agent-loop`，#1474）在每次 agent 呼叫開頭登記一位 listener，
@@ -123,8 +125,10 @@
 # 前例是 `messageFeedback`），並經工具／命令／會話查找三個接縫登記三顆工具與 `/goal`。**每份 root 日誌上的 goal 域是查找時才建的**
 # （`WeakMap<SessionLog, GoalService>`，建的當下同步重播 `log.events`、再 `log.subscribe`），所以不再有「每一次執行多接一位會話參與者」
 # 那一筆代價，`/goal` 也不再有「一份都沒接」「接了不只一份」兩句；宿主組 thread 時把 `goals` 折進該條 thread 的 `registry.services`。
+# **出廠停用（#3515）**：內建工具 schema 有 token 上限。停掉這一列，三顆工具與 `/goal` 一起不在；要掛回來在 patch 寫 `disabled: false`。
 - id: goal
   name: '@nexus/plugin-goal'
+  disabled: true
 
 # **例外三：todo**（#132），代價是四者裡最重的：它**真的多一顆面向模型的工具**
 # （`todo_write`），所以每一次請求都多一份 schema 與描述的 token，不打任何命令也一樣。
@@ -180,8 +184,10 @@
 - id: ask-user
   name: '@nexus/plugin-ask-user'
 
+# **出廠停用（#3515）**：內建工具 schema 有 token 上限。要 `submit_record` 與它的核准閘門，在 patch 寫 `disabled: false`。
 - id: submit-record
   name: '@nexus/plugin-submit-record'
+  disabled: true
 
 # **例外六：軌跡投影**（#1027，地圖 #1015）。把 root 日誌一輪一組折成「每次模型呼叫發生了什麼」——起訖、用量、重試、回覆、工具、決策點——
 # 與每次呼叫實際送出的系統提示詞和請求設定，經 #1026 的投影通道送到 web 的觀測分頁。

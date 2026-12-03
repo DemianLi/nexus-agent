@@ -91,7 +91,7 @@ const optionSchema = z.object({
 });
 
 const questionSchema = z.object({
-  id: z.string().describe('Stable id; the answer is returned under it.'),
+  id: z.string().describe('Answer key.'),
   question: z.string().describe('The specific question.'),
   header: z.string().optional().describe('Short title.'),
   options: z
@@ -102,7 +102,7 @@ const questionSchema = z.object({
 });
 
 const askSchema = z.object({
-  questions: z.array(questionSchema).describe('Questions to answer before you continue.'),
+  questions: z.array(questionSchema),
 });
 
 /**

@@ -54,10 +54,23 @@ export const GLOB_PATTERN_DESCRIPTION =
   'Glob pattern to match file paths against (e.g. "**/*.ts", "src/**/*.test.js"). ' +
   'A pattern with no "/" matches the basename at any depth, so "*" and "*.ts" both search the whole tree; include a separator to anchor the depth.';
 
+/** `grep`、`glob` 其餘參數的短說法：基座的原文長，預設值 schema 裡本來就有（工具 schema 有 token 上限）。 */
+const SHORT_DESCRIPTIONS = {
+  searchPath: 'Base directory.',
+  maxCount: 'Cap on total matches; truncation is noted.',
+  outputMode: 'Default content.',
+} as const;
+
 /** 哪個工具的哪幾格參數說明要換。工具名是 `deepagents@1.13.1` 取的，不是我們。 */
 const PARAMETER_DESCRIPTIONS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-  grep: { pattern: GREP_PATTERN_DESCRIPTION, glob: GREP_GLOB_DESCRIPTION },
-  glob: { pattern: GLOB_PATTERN_DESCRIPTION },
+  grep: {
+    pattern: GREP_PATTERN_DESCRIPTION,
+    glob: GREP_GLOB_DESCRIPTION,
+    path: SHORT_DESCRIPTIONS.searchPath,
+    max_count: SHORT_DESCRIPTIONS.maxCount,
+    output_mode: SHORT_DESCRIPTIONS.outputMode,
+  },
+  glob: { pattern: GLOB_PATTERN_DESCRIPTION, path: SHORT_DESCRIPTIONS.searchPath },
 };
 
 /** OpenAI 形狀的工具定義，只取這裡動得到的幾格。 */

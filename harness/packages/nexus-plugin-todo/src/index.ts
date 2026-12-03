@@ -231,19 +231,15 @@ export type TodoConfig = z.infer<typeof todoConfigSchema>;
 export type TodoPluginOptions = z.input<typeof todoConfigSchema>;
 
 const todoToolSchema = z.object({
-  todos: z
-    .array(
-      z
-        .object({
-          content: z.string().describe('What the task is — a short imperative line.'),
-          status: z
-            .enum(TODO_STATUSES)
-            .describe('pending (not started) | in_progress (now) | completed (done).'),
-        })
-        // 多餘的鍵**當場擋**，不靜默攤平：落庫的快照要等於模型以為它寫的東西。
-        .strict(),
-    )
-    .describe('The COMPLETE task list, replacing any previous list.'),
+  todos: z.array(
+    z
+      .object({
+        content: z.string(),
+        status: z.enum(TODO_STATUSES),
+      })
+      // 多餘的鍵**當場擋**，不靜默攤平：落庫的快照要等於模型以為它寫的東西。
+      .strict(),
+  ),
 });
 
 /**

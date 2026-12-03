@@ -302,7 +302,7 @@ const presentToolSchema = z.object({
           path: z
             .string()
             .describe(
-              'Path of an existing regular file. Relative paths use the Session working directory.',
+              'Existing file; relative paths start at the working directory.',
             ),
           description: z.string().optional().describe('Short description, in their language.'),
         })

@@ -285,7 +285,8 @@ export function escalationReason(target: string, mode: SandboxMode, justificatio
  * 換一條路再寫一次。
  */
 export const SANDBOX_ESCALATION_DESCRIPTION =
-  'Only right after the sandbox blocked a file change that really needs wider access: ask the user to approve it. Then retry that exact operation once; the approval covers only that file and content. If rejected, do not write elsewhere — ask why.';
+  'Only after the sandbox blocked a file change that needs wider access: ask the user to approve it, ' +
+  'then retry exactly that operation once. If rejected, do not write elsewhere; ask why.';
 
 const escalationSchema = z.object({
   file_path: z.string().describe('The blocked file, written as in the blocked call.'),

@@ -49,16 +49,8 @@ const UNKNOWN_CALLER =
   'Cannot tell which session this call belongs to, so its session log cannot be read.';
 
 const address = {
-  entry: z
-    .number()
-    .optional()
-    .describe('Number from the summary <index>, e.g. 2 for "[#2 messages …]".'),
-  segment: z
-    .number()
-    .optional()
-    .describe(
-      `Segment id as printed by ${HISTORY_SEARCH_TOOL_NAME}, for stretches that have no index entry.`,
-    ),
+  entry: z.number().optional().describe('Entry number in the summary <index>.'),
+  segment: z.number().optional().describe(`Segment id from ${HISTORY_SEARCH_TOOL_NAME}.`),
 };
 
 const readSchema = z.strictObject({
@@ -72,9 +64,7 @@ const searchSchema = z.strictObject({
   limit: z
     .number()
     .optional()
-    .describe(
-      `Default ${HISTORY_SEARCH_DEFAULT_LIMIT}, max ${HISTORY_SEARCH_MAX_LIMIT}.`,
-    ),
+    .describe(`Default ${HISTORY_SEARCH_DEFAULT_LIMIT}, max ${HISTORY_SEARCH_MAX_LIMIT}.`),
 });
 
 /** 沒給的鍵整個拿掉：core 的參數是 `exactOptionalPropertyTypes` 下的選填。 */
@@ -113,9 +103,8 @@ function build<Args extends object>(
 export function createHistoryReadTool(lookup: (exec: ToolExec) => SessionLookup): NexusTool {
   return build(
     HISTORY_READ_TOOL_NAME,
-    'Read verbatim a part of this conversation that a summary replaced, by <index> entry number or segment id; ' +
-      `if you do not know where the detail is, use ${HISTORY_SEARCH_TOOL_NAME} first. ` +
-      `A page is up to ${HISTORY_READ_PAGE_CHARS} characters and ends with the next offset.`,
+    'Read verbatim what a summary replaced, by entry number or segment id ' +
+      `(find it with ${HISTORY_SEARCH_TOOL_NAME}). A page is ${HISTORY_READ_PAGE_CHARS} characters and gives the next offset.`,
     readSchema,
     lookup,
     (events, args) => historyRead(events, defined(args)),
@@ -129,8 +118,8 @@ export function createHistoryReadTool(lookup: (exec: ToolExec) => SessionLookup)
 export function createHistorySearchTool(lookup: (exec: ToolExec) => SessionLookup): NexusTool {
   return build(
     HISTORY_SEARCH_TOOL_NAME,
-    'Find a literal, case-insensitive string in the parts of this conversation that summaries replaced ' +
-      `(not messages still in context). Returns entry numbers and offsets for ${HISTORY_READ_TOOL_NAME}.`,
+    'Find a literal, case-insensitive string in what summaries replaced (not in messages still in context), ' +
+      `for ${HISTORY_READ_TOOL_NAME}.`,
     searchSchema,
     lookup,
     (events, args) => historySearch(events, defined(args)),

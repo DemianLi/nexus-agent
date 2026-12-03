@@ -952,7 +952,7 @@ function assertCompletionsOnly(options: Partial<CallOptions>): void {
  * 工具定義換成 Chat Completions 的 `function` 形狀。Responses 才收的形狀（內建工具、custom 工具）拋錯：`@langchain/openai` 碰到它們會改走
  * Responses API，這裡沒有那一支。
  */
-function toCompletionsTool(
+export function toCompletionsTool(
   tool: unknown,
   fields: { readonly strict?: boolean | undefined },
 ): unknown {
@@ -967,14 +967,40 @@ function toCompletionsTool(
   }
   if (isOpenAITool(tool)) {
     if (fields.strict !== undefined)
-      return { ...tool, function: { ...tool.function, strict: fields.strict } };
-    return tool;
+      return toSentTool({ ...tool, function: { ...tool.function, strict: fields.strict } });
+    return toSentTool(tool);
   }
   const toolDef = (isLangChainTool(tool as never) ? convertToOpenAITool(tool as never) : tool) as {
     function: { strict?: boolean };
   };
   if (fields.strict !== undefined) toolDef.function.strict = fields.strict;
-  return toolDef;
+  return toSentTool(toolDef);
+}
+
+/**
+ * 送出去的那一份工具定義：參數 schema 拿掉模型用不到、每支都帶的兩樣（工具 schema 有 token 上限）——`$schema` 宣告，以及
+ * `additionalProperties: false`。多出來的鍵照樣由執行端驗參數的 schema 擋；`additionalProperties` 是一份 schema 時（任意鍵的物件）原樣留著。
+ */
+function toSentTool(toolDef: unknown): unknown {
+  const parameters = (toolDef as { function?: { parameters?: unknown } }).function?.parameters;
+  if (parameters === undefined) return toolDef;
+  const withFunction = toolDef as { function: Record<string, unknown> };
+  return {
+    ...withFunction,
+    function: { ...withFunction.function, parameters: slimSchema(parameters) },
+  };
+}
+
+function slimSchema(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(slimSchema);
+  if (typeof node !== 'object' || node === null) return node;
+  return Object.fromEntries(
+    Object.entries(node)
+      .filter(
+        ([key, value]) => key !== '$schema' && !(key === 'additionalProperties' && value === false),
+      )
+      .map(([key, value]) => [key, slimSchema(value)]),
+  );
 }
 
 function formatToOpenAIToolChoice(toolChoice: unknown): unknown {
