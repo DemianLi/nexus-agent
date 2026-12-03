@@ -1707,13 +1707,14 @@ fn stderr_writes(cmd: &mut Command) -> Vec<String> {
 fn every_exec_and_guard_message_is_one_write() {
     let ws = temp_dir("ws");
     let mut partial = Command::new(SPAWNER);
-    partial
-        .env("NEXUS_SPAWNER_TEST_ABI_CAP", "3")
-        .arg("--exec");
+    partial.env("NEXUS_SPAWNER_TEST_ABI_CAP", "3").arg("--exec");
     for root in exec_readable() {
         partial.arg("--read").arg(String::from_utf8(root).unwrap());
     }
-    partial.arg("--write").arg(&ws).args(["--", "/no/such/program"]);
+    partial
+        .arg("--write")
+        .arg(&ws)
+        .args(["--", "/no/such/program"]);
     let mut bad_usage = Command::new(SPAWNER);
     bad_usage.args(["--exec", "--no-such-flag"]);
     let mut guard_usage = Command::new(SPAWNER);
