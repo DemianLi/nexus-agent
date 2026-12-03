@@ -348,18 +348,24 @@ describe('葉子薄層：提供的服務與綁定（#3463）', () => {
     expect(service.count).toBe(3);
   });
 
-  it('provides 是空的：沒回東西算掛上，回了東西報 failed', async () => {
+  it('provides 是空的：沒回東西算掛上，回了東西報 failed；沒給 provides 就不看回傳', async () => {
     const none = (returned: unknown): AnyLeafPlugin => ({
       config: identity,
       provides: [],
       apply: () => returned,
     });
-    const { leaf, reported } = probe({ quiet: none(undefined), loud: none({ extra: {} }) });
+    const { leaf, reported } = probe({
+      quiet: none(undefined),
+      loud: none({ extra: {} }),
+      unlisted: { config: identity, apply: () => ({ extra: {} }) },
+    });
     leaf.apply(apply(1, 'quiet'));
     await reported(1);
     leaf.apply(apply(2, 'loud'));
-    const reports = await reported(2);
-    expect(reports.map((report) => report.outcome)).toEqual(['applied', 'failed']);
+    await reported(2);
+    leaf.apply(apply(3, 'unlisted'));
+    const reports = await reported(3);
+    expect(reports.map((report) => report.outcome)).toEqual(['applied', 'failed', 'applied']);
     expect(reports[1]?.message).toContain('沒宣告提供的 extra');
   });
 

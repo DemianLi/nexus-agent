@@ -296,3 +296,27 @@ impl LeafPort {
         }
     }
 }
+
+#[cfg(test)]
+mod payload_tests {
+    use super::*;
+
+    #[test]
+    fn apply_carries_bindings_only_when_bound_to_leaf_services() {
+        let cmd = Command {
+            verb: Verb::Apply,
+            row: 1,
+            era: 1,
+            seq: 1,
+        };
+        let info = RowInfo {
+            plugin: "p".to_string(),
+            config: Value::Null,
+            handles: Vec::new(),
+        };
+        let none = command_payload(&cmd, Some(&info), &[], &[]);
+        assert!(none.get("bindings").is_none(), "{none}");
+        let bound = command_payload(&cmd, Some(&info), &[], &[("x".to_string(), 2)]);
+        assert_eq!(bound["bindings"], json!({ "x": 2 }));
+    }
+}
