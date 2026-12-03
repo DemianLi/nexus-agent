@@ -58,7 +58,7 @@ async function measureFixed(invocation: Record<string, unknown>): Promise<Fixed>
     this: ScriptedChatModel,
     ...args: Parameters<typeof bindTools>
   ) {
-    bound = args[0];
+    if (bound.length === 0) bound = args[0];
     return bindTools.apply(this, args);
   });
   const probe = new CompositionProbe(() => bound);
@@ -85,6 +85,8 @@ async function measureFixed(invocation: Record<string, unknown>): Promise<Fixed>
     const wire = wireOf(tool);
     return { name: wire.function.name, tokens: estimateTextTokens(JSON.stringify(wire)) };
   });
+  // 量到的就是第一次請求送出的那一份工具。
+  expect(tools.map((tool) => tool.name).sort()).toEqual(first.tools.map((t) => t.name).sort());
   return { system, tools, total: system + tools.reduce((sum, tool) => sum + tool.tokens, 0) };
 }
 

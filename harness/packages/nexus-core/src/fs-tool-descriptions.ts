@@ -79,6 +79,10 @@ const READ_LINE_PREFIX =
   'never include them in `write_file` content or in `edit_file` old_string or new_string.';
 
 const READ_FILE_TRIMS: readonly (readonly [string, string])[] = [
+  [
+    'Reads a file from the filesystem.',
+    'Reads a file from the filesystem. To find which file or line contains something, use grep.',
+  ],
   [' Assume any path the user provides is valid; reading a missing file returns an error.', ''],
   [
     '\n- Lines over 5,000 characters are split with continuation markers (e.g. 5.1, 5.2); `limit` counts source lines, so continuation rows do not consume the budget.',
