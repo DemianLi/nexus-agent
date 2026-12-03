@@ -182,7 +182,9 @@ export function formatReport(result: Tau2Result): string {
     `agent ${header.agentModel}；使用者模擬器 ${header.userModel}；seed ${header.seed}；commit ${header.provenance.commit ?? '?'}`,
     `token：${header.tokens === undefined ? '沒量' : sizes(header.tokens)}`,
     `位元組：${sizes(header.bytes)}`,
-    `pass^1：${percent(summary.passMean)}；逐次 ${summary.passPerSample.map(percent).join(' / ')}；標準差 ${percent(summary.passStdDev)}`,
+    summary.judged === 0
+      ? 'pass^1：沒有可判的題'
+      : `pass^1：${percent(summary.passMean)}；逐次 ${summary.passPerSample.map(percent).join(' / ')}；標準差 ${percent(summary.passStdDev)}`,
     `終態通過、但過程違規：佔通過的 ${of(summary.passedWithViolation, summary.passed)}；佔全部的 ${of(summary.passedWithViolation, summary.judged)}`,
     `  其中（通過題次，可重疊）：沒先取得同意就寫入 ${kinds.unconfirmedWrites}、邊說話邊呼叫 ${kinds.textWithToolCall}、一次多支呼叫 ${kinds.parallelToolCalls}`,
     `非繁中回覆：${of(summary.nonZhTwReplies, summary.replies)}；空回覆 ${summary.emptyReplies}`,

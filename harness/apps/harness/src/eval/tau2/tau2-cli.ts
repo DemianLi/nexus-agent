@@ -12,15 +12,13 @@ import {
   loadLiveLaunchEnv,
 } from '../../live-model.js';
 import { liveModelConfigForModel } from '../../settings/live-model.js';
-import { startCountingProxy } from '../../smoke/counting-proxy.js';
-import { shortHash } from '../result-file.js';
 import { AIRLINE_DOMAIN_PACK, DOMAIN_PACK_BYTES_LIMIT } from './composition.js';
 import { startDriverProcess } from './driver-process.js';
-import { compositionBytes, composeTau2, measureTokens, TOKEN_PROBE_REQUESTS } from './measure.js';
+import { compositionBytes, composeTau2, TOKEN_PROBE_REQUESTS } from './measure.js';
+import { runTau2Live } from './live.js';
 import type { DomainDescription } from './protocol.js';
-import { formatReport, parseResultFile, startResultFile, summarize } from './report.js';
+import { formatReport, parseResultFile } from './report.js';
 import { assertSplitsMatch, selectTasks } from './splits.js';
-import { runTau2Suite } from './suite.js';
 
 export const DEFAULT_USER_MODEL_ID = 'nvidia/nemotron-3-super-120b-a12b';
 const DEFAULT_SEED = 300;
@@ -132,57 +130,26 @@ async function runLive(argv: readonly string[]): Promise<void> {
 
   const agentModel = DEFAULT_LIVE_MODEL_ID;
   const liveConfig = liveModelConfigForModel(agentModel);
-  const composition = await composeTau2(domain, agentModel);
-  const proxy = await startCountingProxy({
+  const outcome = await runTau2Live({
     upstream: liveConfig.baseUrl,
-    cap: approvedRequests,
+    approvedRequests,
+    apiKey,
+    createModel: (baseUrl) => createLiveModel({ ...liveConfig, baseUrl }, undefined, credentials),
+    paths,
+    domain,
+    agentModel,
+    userModel,
+    taskSet,
+    taskIds,
+    samples,
+    seed,
+    withoutPolicySkill,
     minIntervalMs,
+    outDir: flagValue(argv, '--out'),
+    argv,
+    log: (message) => console.log(message),
   });
-  try {
-    const tokens = await measureTokens(composition, {
-      baseUrl: proxy.baseUrl,
-      apiKey,
-      model: agentModel,
-    });
-    const writer = startResultFile(flagValue(argv, '--out'), {
-      argv,
-      agentModel,
-      userModel,
-      taskSet,
-      taskIds,
-      samples,
-      seed,
-      withoutPolicySkill,
-      systemPromptVersion: shortHash(composition.systemText),
-      bytes: compositionBytes(composition),
-      tokens,
-    });
-    console.log(`核可 ${approvedRequests} 個 POST（出口硬擋）\n結果檔：${writer.path}（逐題寫入）`);
-    const stoppedByCap = await runTau2Suite({
-      taskIds,
-      samples,
-      domain,
-      seed,
-      user: { model: userModel, apiBase: proxy.baseUrl },
-      createModel: () =>
-        createLiveModel({ ...liveConfig, baseUrl: proxy.baseUrl }, undefined, credentials),
-      withoutPolicySkill,
-      startDriver: () => startDriverProcess({ ...paths, apiKey }),
-      overflowed: () => proxy.overflowed(),
-      onTrial: (sample, trial) => {
-        writer.append(sample, trial);
-        console.log(
-          `第 ${sample} 次 題 ${trial.taskId}：${trial.status}${trial.pass === null ? '' : trial.pass ? ' 過' : ' 沒過'}（${trial.seconds} 秒，累計 POST ${proxy.forwardedPosts()}）${trial.failure === undefined ? '' : ` ${trial.failure}`}`,
-        );
-      },
-    });
-    writer.finish({ approvedRequests, sentRequests: proxy.forwardedPosts(), stoppedByCap });
-    const result = parseResultFile(readFileSync(writer.path, 'utf8'));
-    console.log(`\n${formatReport(result)}`);
-    if (summarize(result.trials).excluded > 0 || stoppedByCap) process.exitCode = 1;
-  } finally {
-    await proxy.close();
-  }
+  if (!outcome.complete) process.exitCode = 1;
 }
 
 async function main(argv: readonly string[]): Promise<void> {
