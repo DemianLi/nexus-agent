@@ -1,5 +1,5 @@
 /**
- * 起 `driver.py` 子行程。τ² 的 repo 與 venv 在版控外（外層 `references/`），路徑由呼叫端給。
+ * 起 `driver.py` 子行程。τ² 的 repo 與 venv 不在版控裡，路徑由呼叫端給。
  */
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
