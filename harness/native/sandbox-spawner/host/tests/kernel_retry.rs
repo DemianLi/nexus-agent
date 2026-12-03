@@ -7,7 +7,8 @@ use nexus_host::json::{self, Value};
 use nexus_host::kernel::config::Fields;
 use nexus_host::kernel::{
     Applied, Booting, Build, ConfigError, Cx, Effect, FiberId, Inject, Kernel, KernelEvent, Limits,
-    Plugin, PluginError, RetryBudget, RetryLimits, Row, Service, Spec, State, Step, Subject, Tree,
+    Plugin, PluginError, Provision, RetryBudget, RetryLimits, Row, Service, Spec, State, Step,
+    Subject, Tree, Version,
 };
 
 thread_local! {
@@ -558,6 +559,33 @@ fn a_rebuilt_spec_with_the_same_declaration_is_the_same_input() {
     budget_left(&world);
     assert_eq!(exhausted(&world.commit(&fresh())), ["plain"]);
     assert_eq!(applies("rebuilt"), 2);
+}
+
+#[test]
+fn changing_only_provides_changes_the_fingerprint() {
+    let fresh = |provides: Vec<Provision>| {
+        [Row::Plugin {
+            spec: Arc::new(Spec {
+                name: "plain".into(),
+                inject: Vec::new().into(),
+                required: false,
+                events: Vec::new().into(),
+                provides: provides.into(),
+                build: Build::Dyn(Arc::new(build_failing)),
+            }),
+            config: json::parse(br#"{"tag":"provides"}"#).unwrap(),
+            disabled: false,
+        }]
+    };
+    let greeter = Provision {
+        name: "greeter",
+        version: Version::parse("1.0.0").unwrap(),
+    };
+    let mut world = World::new(&fresh(Vec::new()));
+    assert_eq!(
+        fingerprints_and_counts(&world.commit(&fresh(vec![greeter]))),
+        [(2, 1)]
+    );
 }
 
 fn budget_left(world: &World) -> usize {

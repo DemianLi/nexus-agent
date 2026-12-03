@@ -192,7 +192,6 @@ const HOST_SERVICES: readonly { readonly token: ServiceToken<unknown>; readonly 
  */
 export const SYSTEM_PROMPT_SERVICE_RANGE = '^1.0.0';
 
-/** 核心掛上的一列交進樹的一個服務。 */
 interface AdoptedService {
   readonly source: string;
   readonly name: string;
@@ -209,7 +208,6 @@ function readHostService(
   token: ServiceToken<unknown>,
   adopted: readonly AdoptedService[],
 ): { value: unknown; provider: string; version: string } | undefined {
-  // 核心掛的列提供的服務不在 Cordis 根上；同名照登記先後取第一筆（後到的那一列內核會拒掉、收掉）。
   const kernel = adopted.find((service) => service.name === token.name);
   if (kernel !== undefined) {
     return { value: kernel.value, provider: kernel.source, version: kernel.version };
@@ -447,7 +445,6 @@ export class PluginTree {
   /** 契約不相容的錯誤，以消費者那一列的 id 為鍵：Cordis 把它交給提供者的 logger，要對回消費者得自己收。 */
   readonly #contractErrors = new Map<string, ContractError>();
   readonly #kernelModules = new Map<string, unknown>();
-  /** 核心掛的列交進來、還沒收回的服務，照交進來的先後。 */
   readonly #kernelServices: AdoptedService[] = [];
   #disposed = false;
   /**
@@ -556,7 +553,7 @@ export class PluginTree {
     };
   }
 
-  /** 宿主現在讀得到的、核心掛上的那一列提供的服務名（診斷與測試用）。 */
+  /** 核心掛上的那一列交進樹、還沒收回的服務名（診斷與測試用）。 */
   kernelServices(rowId: string): readonly string[] {
     return this.#kernelServices
       .filter((entry) => entry.source === treeId(rowId))
@@ -1137,15 +1134,15 @@ export class PluginTree {
       services.push({ name: token.name, value: found.value });
       owned.set(owner, services);
     }
-    // 核心掛的列提供的其他服務整份交給那一列。`systemPrompt` 只交快照（`#assignSystemPrompt`）。
-    const handled = new Set([
+    const deliveredElsewhere = new Set([
       ...HOST_SERVICES.map(({ token }) => token.name),
       systemPromptToken.name,
     ]);
+    const firstByName = new Set<string>();
     for (const { source, name, value } of this.#kernelServices) {
       const owner = rowIdOf.get(source);
-      if (handled.has(name) || owner === undefined) continue;
-      handled.add(name);
+      if (deliveredElsewhere.has(name) || firstByName.has(name) || owner === undefined) continue;
+      firstByName.add(name);
       if (verdicts.get(owner)?.kind !== 'active') continue;
       owned.set(owner, [...(owned.get(owner) ?? []), { name, value }]);
     }

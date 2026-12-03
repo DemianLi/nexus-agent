@@ -1635,13 +1635,14 @@ impl Cx<'_> {
         share: Option<Subject>,
         remote: Option<remote::AsRemote>,
     ) -> Result<(), KernelError> {
+        let subject = self.own_subject();
         self.provide_impl(Impl {
             name: S::NAME,
             type_id: std::any::TypeId::of::<S>(),
             key: ServiceKey::of::<S>(),
             value: Box::new(value),
             owner: self.fiber,
-            subject: Subject::root(),
+            subject,
             share,
             version,
             dependents: Vec::new(),
@@ -1649,14 +1650,15 @@ impl Cx<'_> {
         })
     }
 
-    /// `owner` 與 `subject` 照這個 fiber 填。
-    fn provide_impl(&mut self, mut imp: Impl) -> Result<(), KernelError> {
+    fn own_subject(&self) -> Subject {
+        self.kernel
+            .subject(self.fiber)
+            .unwrap_or_else(Subject::root)
+    }
+
+    fn provide_impl(&mut self, imp: Impl) -> Result<(), KernelError> {
         let k = &mut *self.kernel;
         k.can_register(self.fiber)?;
-        imp.owner = self.fiber;
-        imp.subject = k
-            .fiber(self.fiber)
-            .map_or_else(Subject::root, |f| f.subject.clone());
         let name = imp.name;
         let staged = k.fiber(self.fiber).is_some_and(|f| f.candidate.is_some());
         let inserted = if staged {

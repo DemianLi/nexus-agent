@@ -3,9 +3,7 @@
  * serve 帶 `--composition` 時，啟動器把「宿主提供哪些服務」寫成檔、用 `--composition-arg --tree <檔>` 交給組合行程；
  * 清單上 `contract: 'v2'` 的列則由對話行程在每次讀清單時經橋送 `tree` 給組合行程（`plugin-tree.ts` 的 `#commitKernel`）。
  *
- * 內核的 `Spec::from_manifest` 只收它認得的欄位，所以這裡把 manifest 轉成那個形狀，**不另寫第二份**：
- * `inject` 逐項取自插件 manifest 的 `consumes`（`token`→`service`、`range` 照搬，選配的帶 `optional: true`），`provides` 逐項取自
- * `provides`（`token`→`name`、`version` 照搬，一個都沒有就不寫這一欄）。
+ * 內核的 `Spec::from_manifest` 只收它認得的欄位，所以這裡把 manifest 轉成那個形狀，**不另寫第二份**。
  *
  * @module
  */

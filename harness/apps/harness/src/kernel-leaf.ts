@@ -18,7 +18,7 @@ export interface LeafPlugin<Handles, Config> {
   apply(handles: Handles, config: Config, signal: AbortSignal): unknown;
 }
 
-/** {@link KernelLeafOptions.plugins} 收的形狀：handle 與設定的型別各插件自己定，這裡只依賴「驗設定」與「apply」兩個動作。 */
+/** {@link KernelLeafOptions.plugins} 收的形狀：handle 與設定的型別各插件自己定，這裡只依賴「驗設定」、`provides` 與「apply」。 */
 export interface AnyLeafPlugin {
   readonly config: { parse(raw: unknown): unknown };
   /** manifest 的 `provides`。有給就逐項核 `apply` 的回傳；省略就不看回傳值。 */
@@ -84,7 +84,6 @@ interface Row {
   readonly plugin: string;
   readonly controller: AbortController;
   readonly disposers: (() => void | Promise<void>)[];
-  /** 這一列提供的服務，以名字為鍵；別列的 handle 直接呼叫它。 */
   readonly provided: Map<string, object>;
   closed: boolean;
   applied: boolean;
@@ -121,7 +120,6 @@ function bindingsOf(raw: Json | undefined): ReadonlyMap<string, number> {
   );
 }
 
-/** `apply` 的回傳要剛好是 `provides` 宣告的那幾個服務物件。 */
 function providedServices(
   plugin: string,
   declared: NonNullable<AnyLeafPlugin['provides']>,
@@ -147,10 +145,7 @@ function providedServices(
   });
 }
 
-/**
- * 別的列拿到的 handle：直接呼叫提供者的物件，每次讀屬性與呼叫之前先 `check`。方法回傳函式的就是 disposer，交給 `keep`。
- * 代理的目標是空物件，不是提供者的物件：提供者凍結過的物件也能包。
- */
+/** 代理的目標是空物件，不是提供者的物件：提供者凍結過的物件也能包。 */
 function revocable(
   service: object,
   check: () => void,
@@ -332,7 +327,6 @@ export class KernelLeaf {
     }
   }
 
-  /** 內核指名 `providerRow` 提供 `name`；這裡只照做。 */
   #boundHandle(name: string, providerRow: number, scope: RowScope): object {
     const provider = this.#rows.get(providerRow);
     const service = provider?.provided.get(name);

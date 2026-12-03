@@ -23,7 +23,6 @@ use std::any::TypeId;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use super::binding::Subject;
 use super::service::Impl;
 use super::{
     Applied, Cx, Effect, FiberId, Kernel, KernelError, Plugin, PluginError, Provision, ServiceKey,
@@ -33,7 +32,6 @@ use super::{
 /// 葉子上的一列（由擁有者編號）。
 pub type RowKey = u32;
 
-/// 葉子列提供的服務在服務表裡的值：物件在葉子裡，內核只記是哪一列的。
 struct LeafProvided {
     row: RowKey,
 }
@@ -42,13 +40,14 @@ impl Cx<'_> {
     /// 替葉子的第 `row` 列提供一個它 manifest 宣告的服務。規則同 [`Cx::provide_versioned`]。
     pub fn provide_leaf(&mut self, provision: &Provision, row: RowKey) -> Result<(), KernelError> {
         let version = provision.version;
+        let subject = self.own_subject();
         self.provide_impl(Impl {
             name: provision.name,
             type_id: TypeId::of::<LeafProvided>(),
             key: ServiceKey::new(provision.name, &version.to_string(), ""),
             value: Box::new(LeafProvided { row }),
             owner: self.fiber,
-            subject: Subject::root(),
+            subject,
             share: None,
             version: Some(version),
             dependents: Vec::new(),
@@ -56,7 +55,6 @@ impl Cx<'_> {
         })
     }
 
-    /// 這次 apply 綁到、而且是葉子列提供的服務：`(服務名, 提供者那一列)`。
     fn leaf_bindings(&self) -> Vec<(String, RowKey)> {
         let Some(f) = self.kernel.fiber(self.fiber) else {
             return Vec::new();
@@ -172,7 +170,6 @@ struct Exec {
     rows: HashMap<RowKey, Slot>,
     /// 每一列最近一次 apply 時沒綁到的選配依賴（[`Cx::unbound`]）。
     unbound: HashMap<RowKey, Vec<String>>,
-    /// 每一列最近一次 apply 時綁到的葉子服務與提供者那一列。
     bound: HashMap<RowKey, Vec<(String, RowKey)>>,
     outbox: VecDeque<Command>,
     stale_dropped: u64,

@@ -8,7 +8,6 @@
 //! ```
 //!
 //! - `manifest` 照 [`crate::kernel::Spec::from_manifest`]，多出來的欄位拒收；`config` 選填（預設 `null`）。
-//!   `provides` 宣告的服務在葉子回報 `applied` 時由內核提供（[`crate::kernel::Cx::provide_leaf`]）。
 //! - `host` 是這一側自己提供的服務，每項 `{name, version}`；`name` 只認 [`HOST_SERVICES`] 那張表，不認得的拒收。
 //!   列依賴的服務不在，那一列停在等待（[`crate::kernel::Health::Waiting`]），不拋。
 //! - 整份檔在起來時一次讀完；讀不過就不起來（結束碼 2）。檔裡的 `rows` 是第一次填樹的列，可以是空的。

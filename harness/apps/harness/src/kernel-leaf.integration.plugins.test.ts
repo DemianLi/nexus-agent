@@ -608,7 +608,6 @@ describe.skipIf(BIN === undefined)(
     const logged = (one: Booted, text: string) => () =>
       one.composition.log().includes(text) || one.logs.some((line) => line.includes(text));
 
-    /** 一條 thread 的組裝：照這一份清單的結果登記一份新的註冊表。 */
     async function thread(mounted: Awaited<ReturnType<Booted['list']>>) {
       const { registry, dispose } = await loadPlugins([...mounted.plugins]);
       const read = {
@@ -684,11 +683,9 @@ describe.skipIf(BIN === undefined)(
       expect((await one.list([SERVICE_PROVIDER_ID])).dropped).toEqual([]);
       const mounted = await one.list([SERVICE_PROVIDER_ID, SERVICE_RIVAL_ID]);
       const refused = `服務 ${GREETER_SERVICE} 已經由 ${SERVICE_PROVIDER_ID} 提供`;
-      // 提交是整次退回，清單上這一次的 v2 列都帶同一句原因；樹上動到的只有後來的那一列。
-      expect(mounted.dropped.map((row) => row.id)).toContain(SERVICE_RIVAL_ID);
-      expect(mounted.dropped.find((row) => row.id === SERVICE_RIVAL_ID)?.message).toContain(
-        refused,
-      );
+      for (const id of [SERVICE_PROVIDER_ID, SERVICE_RIVAL_ID]) {
+        expect(mounted.dropped.find((row) => row.id === id)?.message).toContain(refused);
+      }
       await until('後來的收掉', logged(one, `收掉 ${SERVICE_RIVAL_ID}`), dump(one));
       expect(one.composition.log()).not.toContain(`收掉 ${SERVICE_PROVIDER_ID}`);
       expect(one.logs.filter((line) => line.includes(`收掉 ${SERVICE_PROVIDER_ID}`))).toEqual([]);

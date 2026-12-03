@@ -106,10 +106,8 @@ pub struct Provision {
     pub version: Version,
 }
 
-/// 整個行程最多收幾個不同的服務名。每個名字留到行程結束，清單經橋上送來，所以要有上限。
 const MAX_DECLARED_NAMES: usize = 1024;
 
-/// 同一個名字永遠回同一份；超過上限回 `None`。
 pub(crate) fn intern(name: &str) -> Option<&'static str> {
     static NAMES: Mutex<Option<HashSet<&'static str>>> = Mutex::new(None);
     let mut guard = NAMES.lock().unwrap_or_else(PoisonError::into_inner);
