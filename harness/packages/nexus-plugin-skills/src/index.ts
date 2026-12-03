@@ -12,7 +12,7 @@
  *    description／path 寫進 system prompt，然後用文字叫模型自己去 `read_file`。所以
  *    **清單載入與內容讀取走的是兩條不同的路**：清單走 backend 方法（`ls` /
  *    `downloadFiles`），內容走 `read_file` 工具。只有後者經過 `permissions`。
- *    直接後果見 {@link apply}。
+ *    直接後果見 {@link plugin}。
  * 2. **`allowed-tools` frontmatter 零強制。** 基座解析它、把它印進 prompt，就這樣——
  *    全套件 7 個出現點沒有一個是強制點。**不能當權限用**，權限只有 `permissions`。
  * 3. **`module` frontmatter 只印一行 `await import("@/skills/<name>")`，沒有東西實作
@@ -23,12 +23,6 @@
  *
  * ## 形狀
  *
- * 新契約插件（`@nexus/sdk/v2`）：匯出 `manifest`（`contract: 'v2'`）、`plugin`、`apply`、`Config`，**沒有 default**。相依只有
- * `@nexus/sdk` 與 `@nexus/skills`（技能來源的服務定義）：**沒有一行 import `@nexus/core`**（決議 §3-4 第 17 條；#1420 的 lint 規則擋它），
- * 也沒有 import `@nexus/cordis`（`package.json` 的 peer 因為定義套件的 `provider.ts` 還在 Cordis 上才留著，撤掉歸 #3415）。
- *
- * - 要的服務在 manifest 的 `consumes` 宣告（`skillSources`，`^1.0.0`），在 `apply` 裡從 handle 取。
- * - 登記可撤：這一列卸載時撤掉它登記的來源。
  * - **模型看到的東西不變**：宿主把這一列登記的路徑照順序折回每條 thread 的 `registry.skills.addSource`，基座的 skills 中介層
  *   與 `createSkillsMiddlewareQuietWhenEmpty` 那一層都沒動。
  * - 路徑格式與重名在**登記時**就驗（提供者那一側，#1446 Q2 (a)、Q3 (a)），寫錯的列在讀清單那一步就掉，不等組 thread。
@@ -115,7 +109,6 @@ export const plugin = definePluginV2({
   manifest,
   apply(handles, config, signal) {
     if (signal.aborted) return;
-    // 路徑格式與重名的檢查在登記處那一側（`@nexus/skills/provider`），不在這裡。
     for (const source of config.sources) handles.skillSources.addSource(source);
   },
 });

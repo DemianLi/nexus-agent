@@ -6,9 +6,6 @@ import * as skills from './index.js';
 import { DEFAULT_SKILLS_SOURCE } from './index.js';
 
 /**
- * 薄測試：設定的形狀、manifest、登記進去的東西與相依關係。一致性在 `harness/apps/harness` 的
- * `kernel-conformance.integration.batch3b.test.ts`（真的內核）。
- *
  * skill **真的有沒有進到 prompt**、以及「看得到讀不到」那條，驗收在組裝點（`harness/apps/harness` 的 `skills.test.ts`）——那裡看的是
  * 模型收到的 system prompt 與工具回傳，這裡看的是登記處的內容。兩件事。樹上那一列怎麼折進 thread 在
  * `harness/apps/harness` 的 `skills-on-tree.test.ts`。

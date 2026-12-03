@@ -67,7 +67,6 @@ export type SkillInvocationLoopHandle = Pick<AgentLoop, 'preStep'>;
 
 export type SkillInvocationFsHandle = Pick<FsLookupService, 'forCall'>;
 
-/** `^1.4.0`：登記 listener；注入要帶自己的 `source`（1.2.0 起才有，1.1.0 的宿主會靜靜記成 `plugin`），1.4.0 起讀呼叫上的 `contextWindow`。 */
 const agentLoop = defineHandle<SkillInvocationLoopHandle>()('agentLoop', '^1.4.0');
 
 /** `^2.2.0`：呼叫當下拿這條 thread 的 backend、位址與技能來源；來源是 2.2.0 加的 `skillSources`（#1919）。 */
@@ -117,10 +116,6 @@ export const manifest = defineManifestV2({
   capabilities: [],
 });
 
-/**
- * 掛上：登記一位 `preStep` listener。`fs` 的 handle 在 `apply` 當下取出抓進閉包（列卸載之後抓住的那份仍可呼叫），**呼叫當下才**
- * `forCall`。
- */
 export const plugin = definePluginV2({
   manifest,
   apply(handles, config, signal) {
@@ -189,7 +184,6 @@ function requestedNames(visible: readonly BaseMessage[]): string[] {
   return requested;
 }
 
-/** {@link createSkillInvocationListener} 要的查找。測試換成替身；`apply` 換成從 handle 抓進閉包的那一份。 */
 export interface SkillInvocationLookups {
   /** 這次呼叫那條 thread 的 fs 把手與位址（`fs.forCall`）；把手帶著這條 thread 的 backend 與技能來源。 */
   fs(invocation: PreStepInvocation): FsLookup;

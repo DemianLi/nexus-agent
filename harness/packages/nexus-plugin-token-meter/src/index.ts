@@ -8,15 +8,6 @@
  *
  * ## 形狀
  *
- * 新契約插件（`@nexus/sdk/v2`）：匯出 `manifest`（`contract: 'v2'`）、`plugin`、`apply`、`Config`，**沒有 default**。相依只有
- * `@nexus/sdk`、`@nexus/projections`（服務定義，與 `@nexus/core` 的 `ProjectionUnit`／`SessionEvent`／輪 fold 的單向轉出）
- * 與 `@nexus/wire`（線上的形狀）：**沒有一行 import `@nexus/core`**（決議 §3-4 第 17 條；#1420 的 lint 規則擋它），
- * 也沒有 import `@nexus/cordis`（`package.json` 的 peer 因為定義套件的 `provider.ts` 還在 Cordis 上才留著，撤掉歸 #3415）。
- *
- * - 要的服務在 manifest 的 `consumes` 宣告（`projections`，`^1.0.0`），在 `apply` 裡從 handle 取。
- * - 登記可撤：這一列卸載時撤掉它登記的單元。
- * - 單元本體是純函式的折疊（{@link ./fold.ts}），不碰任何 handle：這一列卸了之後，開著的對話手上的舊單元照樣能折
- *   （決議 §3-2 第 6 條，插件更新只給新對話）。
  * - **沒有設定**：`Config` 是空的 `strictObject`。過去這一列寫了 `config` 只會在啟動時被當成「寫了沒作用」警告；現在寫了
  *   未知欄位會讓這一列在 `config` 那一步掉了（登記的偏離，理由同 `echo`：未知欄位讓載入失敗）。
  *
@@ -58,7 +49,6 @@ export const manifest = defineManifestV2({
   capabilities: [],
 });
 
-/** 掛上：把用量投影單元登記進行程級的投影登記處。 */
 export const plugin = definePluginV2({
   manifest,
   apply(handles, _config, signal) {

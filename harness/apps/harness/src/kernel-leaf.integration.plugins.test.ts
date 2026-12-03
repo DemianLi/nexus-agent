@@ -82,7 +82,6 @@ interface RosterEntry {
   readonly tool?: string;
   readonly resultListeners?: number;
   readonly preStep?: string;
-  /** 這一列要一起掛的別列（清單 id）。 */
   readonly companions?: readonly string[];
   readonly projections?: readonly string[];
   readonly skillSources?: readonly string[];
@@ -91,7 +90,6 @@ interface RosterEntry {
   call(context: CallContext): Promise<void>;
 }
 
-/** 歷史端點帶的投影鍵：宿主折得出哪些投影。 */
 async function projectionKeys(paired: Paired): Promise<string[]> {
   const page = await paired.client.threadHistory(paired.thread);
   if (page.kind !== 'ok') throw new Error(`歷史沒拿到：${page.kind}`);

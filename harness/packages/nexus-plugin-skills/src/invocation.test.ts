@@ -1,6 +1,5 @@
 /**
- * 薄測試：`/名字` 那一列的 manifest、登記與手勢。一致性在 `harness/apps/harness` 的
- * `kernel-conformance.integration.batch3b.test.ts`（真的內核）。listener 本身（真的訊息、真的 backend、樹上的落點、日誌的來源）在
+ * listener 本身（真的訊息、真的 backend、樹上的落點、日誌的來源）在
  * `harness/apps/harness/src/skill-invocation-on-tree.test.ts`：這個套件不相依 `@langchain/core`，造不出真的訊息。
  */
 

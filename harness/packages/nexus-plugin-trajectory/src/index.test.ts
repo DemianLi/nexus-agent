@@ -6,9 +6,6 @@ import * as trajectory from './index.js';
 import { requestSnapshotsUnit, trajectoryUnit } from './index.js';
 
 /**
- * 這個套件的驗收分三塊：登記（#1435、#3517）、相依關係（#1435 驗收 A）、形狀。一致性在 `harness/apps/harness` 的
- * `kernel-conformance.integration.batch3b.test.ts`（真的內核）。
- *
  * 組裝點那一側（出貨清單上的 trajectory 經樹進來、停用它下一條 thread 沒有它的投影、開著的照舊）在 `harness/apps/harness` 的
  * `trajectory-on-tree.test.ts`；折疊本身在 `trajectory.test.ts`、`snapshots.test.ts`。這裡不重跑。
  */
