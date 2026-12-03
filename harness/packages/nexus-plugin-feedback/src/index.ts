@@ -23,11 +23,6 @@
  *   put 與收回不存在的 delete 不記事件，但照樣確認一次（dsh `:183`、`:214`）。
  * - **評語（`record`、`/feedback`）不等落盤**，照 dsh `command-feedback/src/index.ts:4-7`：「eager but unflushed」，回答的是記進日誌了，
  *   不是到了磁碟。
- * - **沒掛落盤時評分不在、評語照常**（#1606 題 2 (a)）：dsh 的 `messageFeedback` inject `sessionPersistence`（`:119`），沒掛落盤它就不在；
- *   `sessionFeedback` 與 `/feedback` 只要 `sessions`／`commands`，照常。我們把兩個服務併成一個（`@nexus/feedback` 檔頭的偏離），所以
- *   `sessionDurability` 是**選配**、**每次呼叫當下才讀**：沒有它時 list／put／delete 拋 `FeedbackDurabilityUnavailableError`（wire 回
- *   `not_supported`），record 與 `/feedback` 照常。讀的是 `handles.sessionDurability`（選配 handle，dsh `packages/AGENTS.md:6`）；
- *   列卸載之後宿主手上的快照照樣讀得到（見下面「形狀」，測試「這一列卸載之後」釘住）。
  * - **讀到的評分事件先驗再折**（dsh `:62-73`、`:96-115`）：結構不對就拋 `FeedbackLogCorruptionError`，不折進畫面。
  *   schema 不含 `sessionId`（「沒有 sessionId」的偏離見 `@nexus/core` 的 `feedback.ts`）；格式 10 以前以輪記的那一種
  *   （`turn` 取代 `messageId`）照同一套規則驗。
@@ -41,22 +36,6 @@
  * - **兩顆套件併成一顆、兩個服務併成一個**（#1456 Q3 (a)，類別：遷移卡不改行為（暫時））：dsh 的
  *   `message-feedback` 與 `command-feedback` 是兩顆套件、兩個服務（`messageFeedback`、`sessionFeedback`）。這裡一顆套件，
  *   `record` 是 `FeedbackService` 的第四個方法。理由與撤除條件見 `@nexus/feedback` 的檔頭。
- *
- * ## 形狀（新契約，[#3411](https://github.com/DemianLi/nexus-agent/issues/3411)）
- *
- * `@nexus/sdk/v2` 的插件：`manifest`（`contract: 'v2'`）加 `apply(handles, config, signal)`，**沒有 default**。相依只有 `@nexus/sdk`、
- * `@nexus/commands`（命令的登記）、`@nexus/feedback`（服務的定義）與 `@nexus/session`（日誌的讀法與型別）：**沒有一行
- * import `@nexus/core`**（決議 §3-4 第 17 條；#1420 的 lint 規則擋它）。
- *
- * - **提供一個服務**：`apply` 回傳 `{ messageFeedback }`，歸屬（`.provider`）是這一列的 id，宿主據此只把服務折給 active 的這一列。
- * - **要一個 handle**：`commands`（`^1.0.0`），登記是 effect，這一列卸載時登記跟著撤。
- * - **選配 handle**：`sessionDurability`。每次呼叫當下才讀 `handles.sessionDurability`（見上面「落盤確認」）。
- * - 服務的方法只靠閉包（設定在建構時進閉包、日誌由呼叫端傳進來），所以列卸載之後宿主手上那份快照仍能呼叫。
- *
- * 舊的 `NexusPlugin` 外殼（`feedbackPlugin`、`createFeedbackPlugin`）不在這裡：它是測試夾具，住在 `harness/apps/harness` 的
- * `feedback.fixture.ts`。
- *
- * 見 [#278](https://github.com/DemianLi/nexus-agent/issues/278)。
  *
  * @module
  */
@@ -334,7 +313,6 @@ const messageFeedback = defineProvide<FeedbackService>()(
   FEEDBACK_CONTRACT_VERSION,
 );
 
-/** 這個插件的設定（manifest 的 `config`）：見 {@link feedbackConfigSchema}。 */
 export const Config = feedbackConfigSchema;
 
 export const manifest = defineManifestV2({
@@ -367,14 +345,12 @@ export const manifest = defineManifestV2({
 export const plugin = definePluginV2({
   manifest,
   apply(handles, config, signal) {
-    // 落盤確認每次呼叫當下才讀（見檔頭）。
     const rules = createFeedbackService(config, () => handles.sessionDurability);
     if (!signal.aborted) {
       handles.commands.register({
         name: FEEDBACK_COMMAND_NAME,
         description: '記下對這個會話的回饋',
         input: { hint: '<內容>' },
-        // 那段文字由 `feedback/record` 帶著，`command/run` 不再記一次（照 dsh）。
         recordInput: false,
         handler: async ({ rawInput, sessionLog }) => {
           if (rawInput.trim().length === 0) return { kind: 'error', text: FEEDBACK_USAGE };

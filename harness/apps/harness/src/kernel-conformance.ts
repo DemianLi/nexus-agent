@@ -136,11 +136,7 @@ function escape(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/**
- * 什麼服務都不取用、只提供服務的列（`consumes` 是空的），沒有任何 handle 可以登記：它的活資源就是交出來的服務本身，收掉時要放開。
- * 有取用服務的列照舊只數 bindings 的登記處。
- */
-function measured(
+function countProvidedWhenNothingConsumed(
   manifest: Manifest,
   residue: () => number,
 ): {
@@ -173,7 +169,7 @@ async function mount(
   opened: { composition: Composition[]; leaves: TestLeaf[] },
 ): Promise<Mounted> {
   const bindings = target.bindings();
-  const counted = measured(manifest, bindings.residue);
+  const counted = countProvidedWhenNothingConsumed(manifest, bindings.residue);
   const events: string[] = [];
   const given: string[][] = [];
   const handles: Readonly<Record<string, HandleFactory>> = {
@@ -184,7 +180,6 @@ async function mount(
   const plugins = {
     [row]: {
       config: target.plugin.config,
-      // 宣告提供的服務要逐項回傳，葉子才核得到。
       ...(target.plugin.provides !== undefined && { provides: target.plugin.provides }),
       apply: (given_: never, config: never, signal: AbortSignal) => {
         events.push('apply');
@@ -354,7 +349,7 @@ export async function checkKernelConformance(
       opened.composition.push(one);
       const make = async (): Promise<{ leaf: TestLeaf; residue: () => number }> => {
         const bindings = target.bindings();
-        const counted = measured(manifest, bindings.residue);
+        const counted = countProvidedWhenNothingConsumed(manifest, bindings.residue);
         const leaf = await TestLeaf.join(one.pairSocket, {
           plugins: { [manifest.id]: target.plugin },
           handles: { log: () => ({ info: () => undefined }), ...bindings.handles },

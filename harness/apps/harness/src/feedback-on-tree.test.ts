@@ -350,7 +350,6 @@ describe('F：兩列提供同一個服務、兩列登記同名命令（Q1、Q5 (
     );
     const drop = loaded.dropped.find((candidate) => candidate.id === 'twin-feedback');
     expect(drop?.stage).toBe('apply');
-    // 轉接層在 `apply` 之後才提供服務，所以先撞到的是 `apply` 裡登記的命令；訊息照樣指名兩列。
     expect(drop?.message).toContain('/feedback');
     expect(drop?.message).toContain('include:feedback');
     expect(drop?.message).toContain('include:twin-feedback');

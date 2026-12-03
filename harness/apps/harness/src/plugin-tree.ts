@@ -176,10 +176,6 @@ export const GOALS_SERVICE_RANGE = '^1.1.0';
  */
 export const PERMISSION_PRESETS_SERVICE_RANGE = '^1.2.0';
 
-/**
- * `sessionTelemetry` 服務的契約範圍：插件提供（出貨清單沒有這一列，部署方經 patch 掛）、宿主消費，折進這條 thread 的 `registry.services`，
- * `agent-factory.ts` 的 `attachTelemetry` 讀它。接縫的型別在 `@nexus/core`，那裡沒有 token，所以 token 定在宿主這一側。
- */
 export const SESSION_TELEMETRY_SERVICE_RANGE = '^1.0.0';
 
 const sessionTelemetryToken: ServiceToken<unknown> = defineToken<unknown>(
@@ -445,6 +441,7 @@ export class PluginTree {
   /** 落盤的那一個 store（#1606）：入口建好之後交進來（{@link bindDurableStore}），落盤確認在被呼叫當下才讀它。 */
   #durableStore: Pick<SessionStore, 'open'> | undefined;
   #kernelMode = false;
+  #bridgeLater = false;
   #kernelSink: KernelSink | undefined;
   readonly #kernelApplied = new Map<string, Set<number>>();
   readonly #kernelFailed = new Map<string, string>();
@@ -525,8 +522,9 @@ export class PluginTree {
    * 開組合模式（#3027；對話行程帶 `--kernel`）：清單上 `contract: 'v2'` 的列不交給 Loader，改經 {@link bindKernelSink} 交的那個出口
    * 送進內核的 `commit`；起來與否由葉子薄層回報（{@link markKernelRow}）。要在第一次 {@link sync} 之前呼叫。
    */
-  hostKernel(): void {
+  hostKernel(options: { readonly bridgeLater?: boolean } = {}): void {
     this.#kernelMode = true;
+    this.#bridgeLater = options.bridgeLater === true;
   }
 
   /**
@@ -538,11 +536,11 @@ export class PluginTree {
   }
 
   /**
-   * 組合模式而橋還沒接上：這時讀清單，`v2` 的列不推進內核、也不判掉（啟動期的那一次與試組）；它們登記的東西與提供的服務一樣都沒有。
-   * 掛不掛得上由接上橋之後的每一次讀清單與逐條 thread 的組裝判。
+   * 橋講好之後才接（`hostKernel({ bridgeLater: true })`）而現在還沒接上：這時讀清單，`v2` 的列不推進內核、也不判掉（啟動期的那一次
+   * 與試組）；它們登記的東西與提供的服務一樣都沒有。掛不掛得上由接上橋之後的每一次讀清單與逐條 thread 的組裝判。
    */
   get awaitingKernel(): boolean {
-    return this.#kernelMode && this.#kernelSink === undefined;
+    return this.#bridgeLater && this.#kernelSink === undefined;
   }
 
   /**
@@ -945,11 +943,14 @@ export class PluginTree {
     }
     if (live.length === 0 && !this.#kernelCommitted) return;
     const sink = this.#kernelSink;
-    // 橋還沒接上（{@link PluginTree.awaitingKernel}）：這一次不推、也不判掉。
-    if (sink === undefined) return;
+    if (this.awaitingKernel) return;
     const reject = (message: string): void => {
       for (const { row } of live) this.#kernelRejected.set(row.id, message);
     };
+    if (sink === undefined) {
+      reject('組合行程的出口還沒接上，v2 的列推不進內核');
+      return;
+    }
     try {
       await sink.commit(
         live.map(({ row, manifest }) => kernelRowOf(manifest, row.config)),
@@ -1318,7 +1319,6 @@ export class PluginTree {
       if (row.disabled) return { kind: 'off' };
       const rejected = this.#kernelRejected.get(row.id);
       if (rejected !== undefined) return { kind: 'dropped', stage: 'apply', message: rejected };
-      // 橋還沒接上時沒有人回報得了起沒起來：列照清單留著，上面沒有任何登記。
       if (!this.awaitingKernel && (this.#kernelApplied.get(row.id)?.size ?? 0) === 0) {
         const failure = this.#kernelFailed.get(row.id);
         if (failure === undefined) return { kind: 'off' };

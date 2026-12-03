@@ -95,9 +95,7 @@ export function adaptV2Module(module: V2Module): AdaptedPlugin {
           : handleCollectingDisposers(found as object, (dispose) => disposers.push(dispose));
       for (const consume of manifest.consumes) {
         if (consume.optional === true) {
-          // 選配的服務可能在這一列掛上之後才出現：插件每次讀這一格才去取。
           Object.defineProperty(handles, consume.token, {
-            // 掛上當下沒有的，`Object.keys(handles)` 看不到那一格。
             enumerable: ctx.get(consume.token) !== undefined,
             get: () => wrap(ctx.get(consume.token)),
           });

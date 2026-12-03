@@ -1,10 +1,3 @@
-/**
- * `@nexus/plugin-feedback` **經轉接層掛在真的 Loader 上**：提供的服務、`/feedback`、選配的落盤確認、卸載。規則本身（版本、備註、
- * 日誌驗證）在套件的 `index.test.ts`。
- *
- * 放在 harness：插件是新契約的，Cordis 樹上掛它要經宿主的轉接層（`v2-adapter.ts`）。
- */
-
 import { createCommandsProvider } from '@nexus/commands/provider';
 import { SessionLog } from '@nexus/core';
 import type { LoggedMessage } from '@nexus/core';
@@ -19,25 +12,19 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { adaptV2Module } from './v2-adapter.js';
 
-/** 樹上掛的那一份：同一個模組經轉接層。 */
 const adapted = adaptV2Module(feedback);
 
-/** 每一次落盤確認拿到的那一份日誌。這一檔不碰磁碟：確認本身的行為在 `harness/apps/harness` 走真的 store 驗（#1606 驗收 A–D）。 */
 const checkpoints: SessionLog[] = [];
-/** 下一次落盤確認要拋的錯；`undefined` 就放行。 */
-let refuse: Error | undefined;
 const durability = {
   checkpoint: (log: SessionLog) => {
     checkpoints.push(log);
-    return refuse === undefined ? Promise.resolve() : Promise.reject(refuse);
+    return Promise.resolve();
   },
 };
 afterEach(() => {
   checkpoints.length = 0;
-  refuse = undefined;
 });
 
-/** 一則記進日誌的回覆。`id` 省略就是沒記 id 的那種。 */
 function ai(text: string, id?: string): LoggedMessage {
   return {
     type: 'ai',
@@ -45,10 +32,6 @@ function ai(text: string, id?: string): LoggedMessage {
   } as LoggedMessage;
 }
 
-/**
- * 一份有兩輪的日誌：第一輪先叫工具、停在核准點又續接，續接後才有文字回覆；第二輪是 goal 排的。
- * 回傳兩輪起頭的 `seq`。
- */
 function logWithTurns(): { log: SessionLog; first: number; second: number } {
   const log = new SessionLog('feedback-test');
   const first = log.append('turn/start', { kind: 'message', text: '跑。' }).seq;
@@ -70,7 +53,6 @@ function logWithTurns(): { log: SessionLog; first: number; second: number } {
   return { log, first, second };
 }
 
-/** 一棵只有命令登記處的樹，上面掛 feedback（設定可換）；回傳登記處的把手與樹上取得的服務。 */
 async function mount(
   config: unknown = { maxNoteBytes: 8192 },
   row = 'feedback',
@@ -164,7 +146,6 @@ describe('掛上之後', () => {
           ifVersion: null,
         }),
       ).toMatchObject({ ok: false, error: { code: 'note-too-large', maxBytes: 4 } });
-      // 大的那一份走到下一關（目標訊息不存在），代表它沒有被小的那個上限擋下來。
       expect(
         await large.service!.put(log, {
           messageId: '無',
@@ -188,7 +169,6 @@ describe('掛上之後', () => {
       await expect(
         run.service!.put(log, { messageId: 'm-first', rating: 'positive', ifVersion: null }),
       ).rejects.toThrow(FeedbackDurabilityUnavailableError);
-      // 之後才提供：不重掛，下一次呼叫就讀得到。
       await run.root.loader.create(
         { id: 'session-durability', name: 'cordis:session-durability' } as never,
         null,

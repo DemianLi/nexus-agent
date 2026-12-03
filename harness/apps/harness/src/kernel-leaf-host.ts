@@ -150,7 +150,6 @@ export function createKernelLeaf(
             ),
         ]),
       ),
-      // 登記處與會話參與者：樹上的原物件靠呼叫者的 Cordis ctx 認登記者，葉子沒有，所以登記改走指名列 id 的 `adopt`。
       projections: (scope) => ({
         register: (unit: Parameters<ProjectionRegistry['register']>[0]) =>
           stageAdoption(scope, () => tree.adoptKernelProjection(scope.plugin, unit)),

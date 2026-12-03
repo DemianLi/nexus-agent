@@ -8,6 +8,8 @@ import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 
 import { createRegistry, loadPlugins, SESSION_TELEMETRY_SERVICE } from '@nexus/core';
+import type { SessionTelemetryRecord, SessionTelemetryService } from '@nexus/core';
+import type { SessionTelemetryBackend, TelemetryRecord } from '@nexus/plugin-telemetry-otel';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createTelemetryOtelPlugin, telemetryOtelPlugin } from './telemetry-otel.fixture.js';
@@ -97,5 +99,15 @@ describe('plugin 這一層', () => {
     expect(first).not.toBe(second);
     await first.shutdown();
     await second.shutdown();
+  });
+});
+
+describe('插件自己宣告的型別對得上核心的（插件不 import 核心）', () => {
+  it('服務與記錄兩個方向都指得過去（型別檢查守）', () => {
+    const asCore = (service: SessionTelemetryBackend): SessionTelemetryService => service;
+    const asBackend = (service: SessionTelemetryService): SessionTelemetryBackend => service;
+    const record = (value: SessionTelemetryRecord): TelemetryRecord => value;
+    const back = (value: TelemetryRecord): SessionTelemetryRecord => value;
+    expect([asCore, asBackend, record, back]).toHaveLength(4);
   });
 });

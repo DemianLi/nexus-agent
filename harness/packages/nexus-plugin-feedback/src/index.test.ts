@@ -501,7 +501,6 @@ describe('設定', () => {
   });
 });
 
-/** 直接叫 `apply`：收登記的命令，回傳提供的服務。 */
 function applyDirect(signal: AbortSignal = new AbortController().signal) {
   const commands: string[] = [];
   const provided = feedback.apply(

@@ -214,8 +214,8 @@ Q21（`archive/docs-2026-11` tag 裡的 `.docs/nexus-cordis-full-rust-2026-11-02
 | --- | --- | --- |
 | 1 | echo、memory、ask-user、agent-instructions、time-context | 沒有或只有選配依賴；驗證新契約與 codegen 的最小路徑 |
 | 2 | todo、present、quickjs | 只取宿主服務（`tools`、`sessionLookup`、`fs`），自己不提供服務，也沒有閘門或命令；組合模式的葉子上這幾個服務都有 handle。system-prompt 提供的 `systemPrompt` 是 Cordis 形狀的登記處、唯一的使用者是宿主，去處交 #3415 認定 |
-| 3 | feedback、permission-presets、telemetry-otel | 取 #3462 補上的宿主服務，並提供服務給宿主；telemetry-otel 補 manifest（`commands` 已併進底座，不在這批，見 [#3382](base-scope-and-row-destinations.md) T11）。submit-record 有閘門，等閘門的登記形狀 |
-| 3b | skills、token-meter、trajectory | 只取宿主服務（`skillSources`、`projections`、`agentLoop`、`fs`），不提供服務、沒有閘門或命令；跟批 3 並行 |
+| 3 | feedback、permission-presets、telemetry-otel | 各提供一個服務給宿主（`messageFeedback`、`permissionPresets`、`sessionTelemetry`）。feedback 取 #3462 補上的 `commands` 與選配的 `sessionDurability`；permission-presets 取 `fs`、`commands`、`projections`、`sessionLookup`（含 `join`）、`agentLoop`；telemetry-otel 不取宿主服務，補 manifest（`commands` 已併進底座，不在這批，見 [#3382](base-scope-and-row-destinations.md) T11）。submit-record 有閘門，等閘門的登記形狀 |
+| 3b | skills、token-meter、trajectory | 只取宿主服務（skills 取 `skillSources`，token-meter 與 trajectory 取 `projections`），不提供服務、沒有閘門或命令；跟批 3 並行 |
 | 4 | plan-mode、sandbox-policy | 政策與狀態事件（#2572 相鄰）；較大 |
 | 5 | goal、workspace-changes | 大；有命令與事件；workspace-changes 補 manifest |
 | 6 | mcp | 最大；重連與預算（A16）；跟 #2570 相鄰，只擋跟 MCP 有關的部分 |

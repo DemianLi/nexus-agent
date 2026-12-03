@@ -26,7 +26,7 @@
  * 4. **沒有圍堵（沒給 `--workspace`）時整顆不登記任何東西。** dsh 在沒有圍堵的 shell 上直接拋（presets 捆的是沙箱模式，掛在不圍堵的執行器上是設定錯誤）；
  *    我們的設定檔機制沒有辦法讓一列在某些 profile 才存在，所以退到「不註冊」——淨效果相同（沒有圍堵就沒有 `/permission`），但這不是 dsh 的機制，
  *    同 `@nexus/plugin-sandbox-policy` 登記過的 `/sandbox`。判準是 `@nexus/fs` 的 `hasContainment()`（行程級；#1491 Q4 (a)，#1774 起 2.0.0）。可寫根是逐條 thread 的：`/permission` 不帶引數時報**這條 thread** 的根（`forThread(sessionLog.sessionId)` 取把手、`FsService.workspaceRoot()` 讀值）。
- * 5. **沒有 `auto` 那一組與目錄變動通知。** dsh 的 `auto` 是選配、出廠沒開的一組，目錄靠 payload-free 的事件通知變動；我們出廠的目錄啟動時就定了。
+ * 5.**沒有 `auto` 那一組與目錄變動通知。** dsh 的 `auto` 是選配、出廠沒開的一組，目錄靠 payload-free 的事件通知變動；我們出廠的目錄啟動時就定了。
  * 6. **出廠表不含 `danger-full-access`（理由 2，[#1621](https://github.com/DemianLi/nexus-agent/issues/1621)）。** dsh base 出廠三組
  *    （`packages/bundle/base/cordis.patch.yml:264-276`，`687f282e`），表裡有就人人可選；我們的 serve 多人共用一台主機，同一把 token 底下
  *    的每個人都切得到，所以出廠只留兩組。CLI 跟著少一組屬理由 1：出貨層只有一份表，表達不出「serve 少、CLI 照舊」。部署方要全開就把整張表
@@ -57,19 +57,6 @@
  *    不動。同步（前景）子代理拍的是 root 當下那一格，root 已經在續接時收過，不在這裡。收回的那一次在 server 日誌／CLI 標準錯誤留一行，
  *    每個子代理每個行程一次。不看父代理的即時狀態是照 dsh（上述 note 的 rejected alternatives）。
  *    **撤除條件**：fence 改讀投影的時候（#2554；那時可以改成直接往子代理日誌寫收窄後的那一格，日誌與行為就一致了）。
- *
- * ## 形狀（新契約，[#3411](https://github.com/DemianLi/nexus-agent/issues/3411)）
- *
- * `@nexus/sdk/v2` 的插件：`manifest`（`contract: 'v2'`）加 `apply(handles, config, signal)`，**沒有 default**。相依只有 `@nexus/sdk`、`@nexus/fs`（工作區根）、
- * `@nexus/commands`、`@nexus/projections`、`@nexus/session`（會話參與者）、`@nexus/agent-loop`（`preStep`）、`@nexus/plugin-commands`（只取型別）、`@nexus/permission-presets`（服務的定義）與 `@nexus/wire`（詞彙）：
- * **沒有一行 import `@nexus/core`**（決議 §3-4 第 17 條；#1420 的 lint 規則擋它）。
- *
- * - **插件不碰控制器。** 以前 `apply` 從 host 服務抓兩顆控制器 `switchTo`；現在宿主組一條 thread 時呼叫 {@link PermissionPresetsService.start}
- *   （純函式）拿起始值，自己靜默切控制器。`/permission` 直接寫 root 日誌，控制器跟著日誌走。
- * - **提供一個服務、消費五個 handle。** 服務一律回傳（manifest 宣告提供的，`apply` 要交得出來）。沒有圍堵時四樣登記（命令、投影、參與者、
- *   `preStep`）一樣都不登記，服務的 `start` 拒絕：宿主只在有工作區時叫它（`harness/apps/harness` 的 `assembly-root.ts`），拒絕代表圍堵事實
- *   沒有交到樹上，那條 thread 不組。
- * - 舊的 `NexusPlugin` 外殼（`createPermissionPresetsPlugin`）沒有搬成夾具：遷完之後全 repo 沒有任何呼叫端（`git grep -n "createPermissionPresetsPlugin"` 零筆），測試改走真的 `Loader` 與提供者，所以直接刪掉。
  *
  * @module
  */
@@ -150,7 +137,6 @@ const permissionPresets = defineProvide<PermissionPresetsService>()(
   PERMISSION_PRESETS_CONTRACT_VERSION,
 );
 
-/** 這個插件的設定（manifest 的 `config`）：見 {@link permissionPresetsConfigSchema}。 */
 export const Config = permissionPresetsConfigSchema;
 
 export const manifest = defineManifestV2({
@@ -189,11 +175,6 @@ function delegatedSandboxOf(events: readonly SessionEvent[]): SandboxMode | unde
   return undefined;
 }
 
-/**
- * `permissionPresets` 服務：把「決定預設組」交給宿主。
- *
- * 兩個方法**閉包住組合表與設定**：列卸載之後宿主手上那份快照仍能呼叫。
- */
 function permissionPresetsService(
   table: PresetTable,
   configured: string | undefined,
@@ -201,7 +182,6 @@ function permissionPresetsService(
 ): PermissionPresetsService {
   return {
     start: (request: PermissionStartRequest): PermissionStarted => {
-      // 宿主只在這條 thread 有檔案圍堵時叫 `start`。樹上這一列掛上時沒看到圍堵，就是圍堵事實沒交到樹上：拒絕組裝。
       if (!contained) {
         throw new Error(
           'permission-presets 掛上時沒有檔案圍堵（這條 thread 的圍堵事實沒有交到樹上），沒有起始組合可給。',
@@ -236,8 +216,6 @@ export const plugin = definePluginV2({
   apply(handles, config, signal) {
     const table: PresetTable = config.presets;
     const configured = config.defaultPreset;
-    // 偏離 4：沒有圍堵（行程沒給 `--workspace`）就沒有東西可以捆。**行程級的「有沒有圍堵」**（`@nexus/fs` 2.0.0 的 `hasContainment()`）；
-    // 可寫根是逐條 thread 的（#1774），不在 `apply` 當下讀，`/permission` 被叫時才依這條 thread 問。
     const fs = handles.fs;
     const contained = fs.hasContainment();
     const provided = {
@@ -259,21 +237,12 @@ export const plugin = definePluginV2({
     );
 
     sessionLookup.join((subject) => {
-      // 這條 thread 沒有圍堵（#1775，落盤關掉的新 thread：可寫根是記憶體，`--workspace` 只以唯讀共用區掛上）：行程級的 `hasContainment()` 是真的，
-      // 所以參與者裝上來了，但這條 thread 沒有 fence 可捆，兩顆旋鈕也不存在；往它的日誌釘 `permission/preset` 或收回只會留下一顆沒有意義的事件。
-      // 查不到這條 thread 的把手（沒登記）時照舊往下走，不在這裡猜。子代理的日誌 id 不同，所以認 root 日誌的會話 id（就是 thread id）。
       if (fs.forThread(subject.rootLog.sessionId)?.hasWorkspace() === false) return undefined;
       if (subject.address.kind === 'root') {
         const ledger = new PolicyNoticeLedger();
         subject.observe((event) => ledger.advance(event));
         notices.set(subject.log, ledger);
-        // 釘起始組合（dsh `pinInitialPermission`）：日誌上沒有 `permission/preset` 才釘，續接與空轉的重接什麼都不寫。
-        // 兩顆旋鈕的值讀這份日誌：approval-gate 與 sandbox-policy 的參與者排在前面，已經把起始值釘進來了（`approval/policy` → `sandbox/mode` →
-        // `permission/preset` 的順序靠這一列在清單上的位置）。
         const knobs = foldPermissionKnobs(subject.log.events);
-        // 續接收回（#1621 Q2 (b)）：日誌記的沙箱模式比表裡每一組都寬，就切到預設組。**順序照 `/permission`**：先記意圖，再只寫真的不同的那顆旋鈕。
-        // 排在釘起始組合之前，這一輪就不會再釘一顆（收回已經記了 `permission/preset`）。控制器靠訂閱跟著日誌走，不碰它們。
-        // 此刻日誌上已經有 sandbox-policy 的參與者釘的那顆（排在前面），`knobs.sandbox` 是日誌記的原值。
         const narrowing =
           knobs.sandbox === null
             ? undefined
@@ -296,8 +265,6 @@ export const plugin = definePluginV2({
         }
         return undefined;
       }
-      // 子代理：組合名只在父代理是全開時帶下去（dsh `captureDelegatedPolicyOverrides`）。
-      // 委派那一格沙箱讀子代理自己的日誌（sandbox-policy 的參與者在委派當下寫了 `source: 'delegation'` 那一顆），父代理當下的核准讀 root 日誌。
       const delegated = delegatedSandboxOf(subject.log.events);
       if (delegated !== undefined) {
         const parent = derivePreset(table, {
@@ -316,9 +283,6 @@ export const plugin = definePluginV2({
       description: '看或切換這個會話的權限組合（檔案政策＋核准政策）',
       input: { hint: `[${Object.keys(table).join('｜')}]` },
       handler: ({ rawInput, sessionLog }) => {
-        // 這條 thread 沒有圍堵（#1775，落盤關掉的新 thread：可寫根是記憶體，`--workspace` 只以唯讀共用區掛上）：行程級的 `hasContainment()` 是真的，
-        // 所以這顆命令註冊了，但這條 thread 沒有 fence 可以切、也沒有檔案政策可報。照「沒給 `--workspace`」的處理：不適用，不寫任何事件。
-        // 查不到這條 thread 的把手（沒登記、已撤）時照舊往下走，不在這裡猜。
         if (fs.forThread(sessionLog.sessionId)?.hasWorkspace() === false) {
           return {
             kind: 'error',
@@ -332,8 +296,6 @@ export const plugin = definePluginV2({
         const approval = knobs.approval ?? ASSUMED_APPROVAL;
         const current = derivePreset(table, knobs);
         if (name.length === 0) {
-          // 可寫根也報（舊 `/sandbox` 不帶引數時就報，使用者靠它確認圍的是哪個目錄）。**報的是這條 thread 的根**（#1774）：依 `sessionLog` 的
-          // 會話 id（＝thread id）精確找回這條 thread 的 fs 把手、呼叫當下才讀；查不到（沒登記、已撤）明說查不到，不拿別條 thread 的根充數。
           const threadRoot = fs.forThread(sessionLog.sessionId)?.workspaceRoot();
           const root =
             threadRoot === undefined
@@ -357,8 +319,6 @@ export const plugin = definePluginV2({
         if (current === name) {
           return { kind: 'success', text: `本來就是 ${name}，沒有變。` };
         }
-        // 先記意圖，再只寫真的不同的那顆旋鈕的事件（dsh `apply`）。兩顆控制器跟著 root 日誌走（#1494，同步），所以下一次工具呼叫
-        // 讀到的 fence 與閘門已是新的那一格；淨變化為零各自什麼都不寫。
         sessionLog.append('permission/preset', { preset: name });
         if (spec.sandbox !== sandbox) sessionLog.append('sandbox/mode', { mode: spec.sandbox });
         if (spec.approval !== approval)

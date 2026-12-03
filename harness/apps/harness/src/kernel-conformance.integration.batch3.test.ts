@@ -1,8 +1,3 @@
-/**
- * 批 3（#3411）：feedback、permission-presets、telemetry-otel 的新一致性套件，加上它們在組合模式裡的三件事——帶 `--composition` 那一套的
- * 真的組合行程加真的對話行程上各自掛上與呼叫、宿主取得到它們提供的服務、卸載後讀回 `undefined`。沒有替身。
- */
-
 import { once } from 'node:events';
 import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -176,7 +171,6 @@ function scratch(prefix: string): string {
   return dir;
 }
 
-/** 收下 OTLP 請求本文的假 collector（網路對端，不是插件的替身）。 */
 async function collector(): Promise<{ url: string; bodies: string[] }> {
   const bodies: string[] = [];
   const server = createServer((request, response) => {

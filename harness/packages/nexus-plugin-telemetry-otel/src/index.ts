@@ -33,15 +33,6 @@
  * 回饋時的補送與 `disabled` 收到回饋時的說明都跟著協調器住在那裡，讀的是這裡說出去的 `sharing`。這個後端收到的因此只有該送的，
  * `emit` 不必分 mode。
  *
- * ## 形狀（新契約，[#3411](https://github.com/DemianLi/nexus-agent/issues/3411)）
- *
- * `@nexus/sdk/v2` 的插件：`manifest`（`contract: 'v2'`，`provides` 是 `sessionTelemetry`）加 `apply(handles, config, signal)`，
- * **沒有 default**，不要任何 handle。**沒有一行 import `@nexus/core`**（#1420 的 lint 規則擋它），所以遙測接縫的型別在這裡照
- * 結構寫一份（{@link SessionTelemetryBackend}）；兩邊對得上由 `harness/apps/harness` 的型別檢查守。
- *
- * 服務**整個行程一份、每條 thread 共用**（那一列在樹上只掛一次），而協調器在每條 thread 收掉時轉發 `shutdown()`。所以
- * `shutdown()` 排掉的是**當下那一條 SDK 流水線**，之後的 `emit` 起一條新的；見 {@link OpenTelemetrySessionService}。
- *
  * @module @nexus/plugin-telemetry-otel
  */
 
@@ -58,16 +49,12 @@ import { z } from 'zod';
 /** 這個 plugin 的名字，也是錯誤訊息的前綴。 */
 export const PLUGIN_NAME = 'telemetry-otel';
 
-/** 提供的服務名，宿主以它取這個後端（`@nexus/core` 的 `SESSION_TELEMETRY_SERVICE` 是同一個字串）。 */
 export const SESSION_TELEMETRY_BACKEND = 'sessionTelemetry';
 
-/** 服務的契約版本；宿主的範圍在 `harness/apps/harness` 的 `plugin-tree.ts`。 */
 export const SESSION_TELEMETRY_CONTRACT_VERSION = '1.0.0';
 
-/** 告警等級，同 `@nexus/core` 的 `SessionTelemetrySeverity`。 */
 export type TelemetrySeverity = 'info' | 'warn' | 'error';
 
-/** 交給後端的一筆記錄，同 `@nexus/core` 的 `SessionTelemetryRecord`。 */
 export interface TelemetryRecord {
   readonly channel: 'ledger' | 'ops';
   readonly time: number;
@@ -76,7 +63,6 @@ export interface TelemetryRecord {
   readonly body: unknown;
 }
 
-/** 這個後端提供的服務，同 `@nexus/core` 的 `SessionTelemetryService`。 */
 export interface SessionTelemetryBackend {
   readonly sharing: 'full' | 'feedback-only' | 'disabled';
   emit(record: TelemetryRecord): void;
@@ -182,20 +168,12 @@ export const telemetryOtelConfigSchema = z.strictObject({
 /** 驗過的設定。 */
 export type TelemetryOtelConfig = z.infer<typeof telemetryOtelConfigSchema>;
 
-/** {@link OpenTelemetrySessionService} 收的東西：schema 的輸入面。 */
 export type TelemetryOtelOptions = z.input<typeof telemetryOtelConfigSchema>;
 
 function fail(message: string): never {
   throw new Error(`${PLUGIN_NAME}：${message}`);
 }
 
-/**
- * 驗 `exporter.url`。
- *
- * **在建構子裡拋**（`apply` 建服務的
- * 當下），不是等到第一筆記錄要送的時候——設定錯了要在載入期爆，
- * 不是在熱路徑上靜靜地掉資料。
- */
 function assertExporterUrl(url: string | undefined): string {
   if (url === undefined || url.length === 0) {
     fail('exporter.url 是必填的（完整的 OTLP logs 端點）');
@@ -235,7 +213,6 @@ function assertShutdownTimeout(millis: number): number {
   return millis;
 }
 
-/** 一條 SDK 流水線：一個 provider 加兩個 scope 的 logger。 */
 interface Pipeline {
   readonly provider: LoggerProvider;
   readonly ledger: Logger;
@@ -251,8 +228,6 @@ function pipelineOf(options: TelemetryOtelOptions): Pipeline {
     processors: [
       new BatchLogRecordProcessor({
         ...options.processor,
-        // 驗過的 exporter 物件**整個原樣傳進去**：`timeoutMillis`、`compression`、
-        // `keepAlive`……每個 SDK 選項都到得了。在這裡挑欄位重建會靜靜吃掉其餘的。
         exporter: new OTLPLogExporter(options.exporter),
       }),
     ],
@@ -300,7 +275,6 @@ export class OpenTelemetrySessionService implements SessionTelemetryBackend {
     this.#shutdownTimeoutMillis = assertShutdownTimeout(
       options.shutdownTimeoutMillis ?? DEFAULT_SHUTDOWN_TIMEOUT_MILLIS,
     );
-    // 掛載當下就建：exporter 或 processor 的設定錯要在載入期爆。
     this.#pipeline = pipelineOf(options);
   }
 
@@ -313,7 +287,6 @@ export class OpenTelemetrySessionService implements SessionTelemetryBackend {
    * @param record - 協調器交過來、已經脫敏過的那一筆。
    */
   emit(record: TelemetryRecord): void {
-    // `disabled` 就地丟掉——連 SDK 都不建。
     if (this.sharing === 'disabled') return;
     this.#pipeline ??= pipelineOf(this.#options);
     const logger = record.channel === 'ops' ? this.#pipeline.ops : this.#pipeline.ledger;
@@ -369,7 +342,6 @@ const sessionTelemetry = defineProvide<SessionTelemetryBackend>()(
   SESSION_TELEMETRY_CONTRACT_VERSION,
 );
 
-/** 這個插件的設定（manifest 的 `config`）：見 {@link telemetryOtelConfigSchema}。 */
 export const Config = telemetryOtelConfigSchema;
 
 export const manifest = defineManifestV2({
@@ -393,8 +365,7 @@ export const manifest = defineManifestV2({
  *
  * `apply` 只做一件事——回傳 `sessionTelemetry` 服務。**協調器不在這裡建**：接線需要一份
  * `SessionLog`，而 plugin 看不到它，那是組裝點的事（`agent-factory.ts` 的
- * `attachTelemetry`）。服務的生命週期歸協調器：`SessionTelemetryCoordinator.dispose()` 會轉發 `shutdown()`，
- * 這裡**不**再登記一次卸載清理，否則排空會跑兩遍。
+ * `attachTelemetry`）。
  *
  * **單一佔位**（[#477](https://github.com/DemianLi/nexus-agent/issues/477)）：兩個後端就是兩份出境資料，而披露那一層
  * 只講得出一種策略，後掛的那一列掉下去。

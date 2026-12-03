@@ -1,11 +1,3 @@
-/**
- * `@nexus/plugin-permission-presets` 本身：預設組怎麼決定、目錄長什麼樣、**經轉接層掛在真的 Loader 上**之後註冊了什麼、會話參與者與
- * `/permission` 對日誌做了什麼。組裝在產品上的行為（`--sandbox`、續接、必掛名單、wire）在 `permission-presets.test.ts`；掛上樹之後的接縫
- * （參與者折進 thread 的位置、冷復活、逐條 thread）在 `permission-presets-on-tree.test.ts`。
- *
- * 放在 harness：插件是新契約的，Cordis 樹上掛它要經宿主的轉接層（`v2-adapter.ts`）。
- */
-
 import { createAgentLoopProvider } from '@nexus/agent-loop/provider';
 import { createCommandsProvider } from '@nexus/commands/provider';
 import { createSessionRunner, SessionLog, SessionRegistry } from '@nexus/core';
@@ -35,13 +27,11 @@ import type { PresetTable } from '@nexus/plugin-permission-presets';
 
 import { adaptV2Module } from './v2-adapter.js';
 
-/** 樹上掛的那一份：同一個模組經轉接層。 */
 const adapted = adaptV2Module(permissionPresets);
 
 const FRESH: PermissionSeed = { fresh: true, sandboxExplicit: false };
 const RESUMED: PermissionSeed = { fresh: false, sandboxExplicit: false };
 
-/** 部署方用 patch 加回全開之後的表（#1621：出廠不給）。值照 dsh base 出廠的第三組。 */
 const WITH_FULL_ACCESS: PresetTable = {
   ...DEFAULT_PRESETS,
   'danger-full-access': { sandbox: 'danger-full-access', approval: 'never' },
@@ -339,7 +329,6 @@ const kinds = (log: SessionLog, type: string): unknown[] =>
   log.events.filter((event) => event.type === type).map((event) => event.data);
 
 describe('掛上與卸載（真的提供者、真的 Loader）', () => {
-  /** 掛一次，可以少掛一位提供者。有圍堵，插件才真的登記東西。 */
   async function mountWithout(missing?: string) {
     const commands = createCommandsProvider();
     const projections = createProjectionsProvider();
