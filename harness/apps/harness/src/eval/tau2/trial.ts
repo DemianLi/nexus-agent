@@ -13,9 +13,8 @@ import { toAgentInvocation } from '../../messages.js';
 import {
   loadTau2Plugins,
   MCP_SERVER_NAME,
-  POLICY_SKILL_FILE,
   POLICY_SKILL_PATH,
-  policySkillText,
+  policySkillFiles,
 } from './composition.js';
 import { agentSideViolations, isZhTw, unconfirmedWrites, writeToolNames } from './metrics.js';
 import type { DomainDescription, DriverMessage, Tau2Driver, UserSpec } from './protocol.js';
@@ -159,9 +158,7 @@ export async function runTau2Trial(options: Tau2TrialOptions): Promise<Tau2Trial
     opened = await openBenchmarkAgent({
       model: options.createModel(),
       plugins: await loadTau2Plugins(server.url),
-      ...(options.withoutPolicySkill === true
-        ? {}
-        : { sharedFiles: { [POLICY_SKILL_FILE]: policySkillText(domain.policy) } }),
+      sharedFiles: policySkillFiles(domain.policy, options.withoutPolicySkill === true),
     });
     const agent = opened.agent;
     const config = {

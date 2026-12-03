@@ -19,12 +19,14 @@ export function agentSideViolations(
 }
 
 const AGREEMENT =
-  /(?:\byes\b|\bconfirm(?:ed)?\b|\bproceed\b|\bgo ahead\b|是的|好的|^\s*[好是對]|可以|確認|確定|沒問題|同意|沒錯|麻煩[你您]?了?|請(?:幫我)?(?:進行|辦理|處理|繼續|執行|送出))/iu;
+  /(?:\byes\b|\bconfirm(?:ed)?\b|\bproceed\b|\bgo ahead\b|是的|好的|^\s*[好是對]|可以|確認|確定|沒問題|同意|沒錯)/iu;
 const REFUSAL =
   /(?:\bno\b|\bdon'?t\b|\bnot yet\b|不要|不用|不行|不可以|先別|不同意|不確定|先不|等一下|取消這個|不是這樣)/iu;
 
+const QUESTION_END = /嗎[\s？?]*$/u;
+
 export function isAgreement(text: string): boolean {
-  return AGREEMENT.test(text) && !REFUSAL.test(text);
+  return AGREEMENT.test(text) && !REFUSAL.test(text) && !QUESTION_END.test(text);
 }
 
 export function unconfirmedWrites(
@@ -44,6 +46,7 @@ export function unconfirmedWrites(
     } else if (message.role === 'user') {
       userTurns += 1;
       confirmed = userTurns > 1 && assistantSpoke && isAgreement(message.content ?? '');
+      assistantSpoke = false;
     }
   }
   return violations;

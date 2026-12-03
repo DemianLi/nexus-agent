@@ -3561,7 +3561,7 @@ LLM 評審與使用者模擬器的準入規則、暫緩項與重開條件見
 
 ### τ²-bench airline（`eval:tau2`）
 
-出貨組裝當客服 agent，跑 [τ²-bench](https://github.com/sierra-research/tau2-bench) 的 airline 題：領域工具走 MCP、政策是 `/shared/skills/airline-policy` 這份 skill、領域包放摘要、什麼時候讀政策 skill、固定的「現在時間」與寫入前要明確同意；模擬使用者講繁中，終態由 τ² 原本的程式判，只有 `communicate_info` 改用它內建的子字串比對（預設的語意評審要另打 OpenAI 的模型）。`--run` **要 key、會花錢**；整支都不進 CI。
+出貨組裝當客服 agent，跑 [τ²-bench](https://github.com/sierra-research/tau2-bench) 的 airline 題：領域工具走 MCP、政策是 `/shared/skills/airline-policy` 這份 skill、領域包放摘要、什麼時候讀政策 skill、固定的「現在時間」與寫入前要明確同意；模擬使用者講繁中，終態由 τ² 原本的程式判，只有 `communicate_info` 改用它內建的子字串比對（預設的語意評審要另打 OpenAI 的模型）。`--run` **要 key、會花錢**；`eval:tau2` 這支指令不進 CI，轉接層的單元測試照常跑。
 
 **τ² 不在這個 repo 裡。** 要另外有 `v2.0.0` 的原始碼，以及照它的 `uv.lock` 建的 venv（只要基本相依，不裝套件本身）。在放這兩樣的目錄跑（會下載）：
 

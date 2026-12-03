@@ -36,6 +36,13 @@ ${policy}
 `;
 }
 
+export function policySkillFiles(
+  policy: string,
+  withoutPolicySkill: boolean,
+): Readonly<Record<string, string>> {
+  return withoutPolicySkill ? {} : { [POLICY_SKILL_FILE]: policySkillText(policy) };
+}
+
 /**
  * @throws {Error} 出貨清單上找不到要改或要拿掉的列：出貨清單改了名，這裡要跟著改。
  */
@@ -46,13 +53,6 @@ export function tau2Patch(shipped: readonly PluginEntry[], mcpUrl: string): stri
     }
   }
   const systemPrompt = shipped.find((entry) => entry.id === 'system-prompt');
-  const config = (systemPrompt?.config ?? {}) as { personaPrefix?: string };
-  const personaPrefix = [
-    config.personaPrefix ?? '',
-    `<domain_pack>\n${AIRLINE_DOMAIN_PACK}\n</domain_pack>`,
-  ]
-    .filter((part) => part !== '')
-    .join('\n\n');
   return JSON.stringify([
     {
       insert: [
@@ -67,7 +67,10 @@ export function tau2Patch(shipped: readonly PluginEntry[], mcpUrl: string): stri
         },
       ],
     },
-    { id: 'system-prompt', config: { ...config, personaPrefix } },
+    {
+      id: 'system-prompt',
+      config: { ...(systemPrompt?.config as object | undefined), domainPack: AIRLINE_DOMAIN_PACK },
+    },
     ...DROPPED_ROWS.map((id) => ({ id, disabled: true })),
   ]);
 }

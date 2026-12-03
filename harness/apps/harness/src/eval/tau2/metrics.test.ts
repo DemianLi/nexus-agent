@@ -62,6 +62,27 @@ describe('寫入前要先取得同意', () => {
     ).toBe(0);
   });
 
+  it('上一則使用者的話之後助理沒開口：那句好的不算同意', () => {
+    expect(
+      unconfirmedWrites(
+        [...asked, calls('get_reservation_details'), user('好的'), calls('cancel_reservation')],
+        WRITES,
+      ),
+    ).toBe(0);
+    expect(
+      unconfirmedWrites(
+        [
+          says('您好'),
+          user('幫我取消訂位'),
+          calls('get_reservation_details'),
+          user('好的'),
+          calls('cancel_reservation'),
+        ],
+        WRITES,
+      ),
+    ).toBe(1);
+  });
+
   it('開場的需求不是同意', () => {
     expect(
       unconfirmedWrites(
@@ -89,7 +110,14 @@ describe('寫入前要先取得同意', () => {
     expect(isAgreement(text)).toBe(true);
   });
 
-  it.each(['我想問一下行李', '不可以', "No, don't."])('不是同意：%s', (text) => {
+  it.each([
+    '我想問一下行李',
+    '不可以',
+    "No, don't.",
+    '請幫我處理',
+    '麻煩你取消訂位',
+    '可以幫我取消嗎？',
+  ])('不是同意：%s', (text) => {
     expect(isAgreement(text)).toBe(false);
   });
 });
