@@ -151,6 +151,7 @@ fn host_spec(host: &HostDef) -> Spec {
         inject: Vec::new().into(),
         required: false,
         events: Vec::new().into(),
+        provides: Vec::new().into(),
         build: Build::Dyn(Arc::new(move |_| Ok(make(version.clone())))),
     }
 }
@@ -231,6 +232,7 @@ impl Rows {
                     .iter()
                     .map(|inject| inject.name.to_string())
                     .collect();
+                let provides = probe.provides.clone();
                 let spec = Arc::new(
                     Spec::from_manifest(
                         &def.manifest,
@@ -247,7 +249,13 @@ impl Rows {
                                         handles: handles.clone(),
                                     },
                                 ));
-                            Ok(Box::new(LeafRow::new(&link, key)))
+                            let provides = provides.clone();
+                            Ok(Box::new(LeafRow::new(&link, key).providing(move |cx| {
+                                for provision in provides.iter() {
+                                    cx.provide_leaf(provision, key)?;
+                                }
+                                Ok(())
+                            })))
                         })),
                     )
                     .map_err(|err| err.to_string())?,

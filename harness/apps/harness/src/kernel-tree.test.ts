@@ -52,6 +52,14 @@ describe('組合行程的期望樹', () => {
     expect(inject.filter((item) => item.optional !== undefined)).toHaveLength(1);
   });
 
+  it('提供的服務逐項取自 manifest 的 provides；沒提供的列不帶那一欄', () => {
+    const provides = [{ token: 'greeter', version: '1.2.0' }];
+    expect(kernelManifestOf({ ...echoManifest, provides }).provides).toEqual([
+      { name: 'greeter', version: '1.2.0' },
+    ]);
+    expect(kernelManifestOf(echoManifest)).not.toHaveProperty('provides');
+  });
+
   it('檔裡只有宿主提供的服務（名字加版本），列在起來之後由葉子送', () => {
     const document = kernelTreeDocument();
     expect(document.host).toEqual(KERNEL_HOST_SERVICES);

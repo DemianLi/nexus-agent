@@ -10,7 +10,7 @@
 //! 要不到預算時，那一列不 apply，停在 FAILED，送一筆 [`super::KernelEvent::RetryExhausted`]；時間窗裡最舊的那次過期之後才要得到。
 //! 內核不照 [`RetryBudget::request`] 回的時間延後 apply，等多久由真正重起東西的一方決定。
 //!
-//! 指紋是一列這次 apply 的輸入：插件的宣告（名稱、`inject`、必掛、`events`）、設定，加上每個綁到的依賴的服務名與提供者是哪一列（缺著的選配依賴不在裡面）。提供者用列的身分
+//! 指紋是一列這次 apply 的輸入：插件的宣告（名稱、`inject`、必掛、`events`、`provides`）、設定，加上每個綁到的依賴的服務名與提供者是哪一列（缺著的選配依賴不在裡面）。提供者用列的身分
 //! 而不是實體 uid，所以提供者重起之後指紋不變。程式版本不在指紋裡：[`super::Spec`] 沒有版本欄，它的 `build` 也不比。
 //! 每次 apply 失敗送一筆 [`super::KernelEvent::FailureRecorded`]，帶指紋的編號與這個指紋在這一列累計的失敗次數。
 //!
@@ -109,6 +109,7 @@ struct Declared {
     inject: Vec<Inject>,
     required: bool,
     events: Vec<super::EventKey>,
+    provides: Vec<super::Provision>,
 }
 
 #[derive(PartialEq)]
@@ -174,6 +175,7 @@ impl Kernel {
                 inject: spec.inject.to_vec(),
                 required: spec.required,
                 events: spec.events.to_vec(),
+                provides: spec.provides.to_vec(),
             }),
             config: f.config.clone(),
             providers,

@@ -4,14 +4,14 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use common::leaf_sim::run_mem;
-use nexus_host::json::Value;
+use nexus_host::json::{self, Value};
 use nexus_host::kernel::graph::replay;
 use nexus_host::kernel::leaf::{
     Command, HandshakeError, LeafLink, LeafRow, Outcome, Report, Verb, Verdict,
 };
 use nexus_host::kernel::{
-    Applied, Build, Cx, FiberId, Inject, Kernel, KernelEvent, Limits, Plugin, PluginError, Service,
-    Spec, State,
+    Applied, Build, ConfigError, Cx, FiberId, Inject, Kernel, KernelEvent, Limits, Plugin,
+    PluginError, Service, Spec, State,
 };
 
 struct Provided;
@@ -34,6 +34,7 @@ fn leaf_spec(link: &LeafLink, key: u32) -> Spec {
         inject: Vec::new().into(),
         required: false,
         events: Vec::new().into(),
+        provides: Default::default(),
         build: Build::Dyn(Arc::new(move |_| {
             Ok(Box::new(
                 LeafRow::new(&link, key).providing(|cx| cx.provide(Provided).map_err(Into::into)),
@@ -48,6 +49,7 @@ fn consumer_spec() -> Spec {
         inject: vec![Inject::owned("leaf-svc", None)].into(),
         required: false,
         events: Vec::new().into(),
+        provides: Default::default(),
         build: Build::Dyn(Arc::new(|_| Ok(Box::new(Consumer)))),
     }
 }
@@ -428,5 +430,116 @@ mod mutations {
             .first_violation
             .as_deref()
             .is_some_and(|v| v.contains("I3") || v.contains("I4")));
+    }
+}
+
+fn manifest_row(rig: &mut Rig, manifest: &str, key: u32) -> FiberId {
+    let link = rig.link.clone();
+    let manifest = json::parse(manifest.as_bytes()).unwrap();
+    let probe =
+        Spec::from_manifest(&manifest, Build::Fn(|_| Err(ConfigError(String::new())))).unwrap();
+    let provides = probe.provides.clone();
+    let spec = Spec::from_manifest(
+        &manifest,
+        Build::Dyn(Arc::new(move |_| {
+            let provides = provides.clone();
+            Ok(Box::new(LeafRow::new(&link, key).providing(move |cx| {
+                for provision in provides.iter() {
+                    cx.provide_leaf(provision, key)?;
+                }
+                Ok(())
+            })))
+        })),
+    )
+    .unwrap();
+    let root = rig.kernel.root();
+    rig.kernel.mount(root, &spec, Value::Null).unwrap()
+}
+
+#[test]
+fn a_declared_service_is_provided_on_applied_and_the_consumer_is_told_which_row() {
+    let mut rig = Rig::new();
+    let consumer = manifest_row(
+        &mut rig,
+        r#"{"name":"c","inject":[{"service":"declared","range":"^1.0.0"}]}"#,
+        2,
+    );
+    let provider = manifest_row(
+        &mut rig,
+        r#"{"name":"p","provides":[{"name":"declared","version":"1.2.0"}]}"#,
+        1,
+    );
+    rig.run(Duration::ZERO);
+    let apply = rig.only_command();
+    assert_eq!(
+        apply.row, 1,
+        "葉子還沒回 applied，服務不能用，消費者不發 apply"
+    );
+    assert_eq!(rig.report(apply, Outcome::Applied), Verdict::Taken);
+    rig.run(Duration::ZERO);
+    let apply = rig.only_command();
+    assert_eq!(apply.row, 2);
+    assert_eq!(rig.link.bound(2), vec![("declared".to_string(), 1)]);
+    assert_eq!(rig.kernel.state(provider), Some(State::Active));
+    assert_eq!(rig.kernel.state(consumer), Some(State::Loading));
+}
+
+#[test]
+fn a_second_row_providing_the_same_name_fails_with_already_provided() {
+    let mut rig = Rig::new();
+    let declared = r#"[{"name":"declared","version":"1.0.0"}]"#;
+    let first = manifest_row(
+        &mut rig,
+        &format!(r#"{{"name":"a","provides":{declared}}}"#),
+        1,
+    );
+    rig.run(Duration::ZERO);
+    let apply = rig.only_command();
+    rig.report(apply, Outcome::Applied);
+    rig.run(Duration::ZERO);
+    let second = manifest_row(
+        &mut rig,
+        &format!(r#"{{"name":"b","provides":{declared}}}"#),
+        2,
+    );
+    rig.run(Duration::ZERO);
+    let apply = rig.only_command();
+    rig.kernel.drain_events();
+    rig.report(apply, Outcome::Applied);
+    rig.run(Duration::ZERO);
+    assert!(rig.kernel.drain_events().iter().any(|event| matches!(
+        event,
+        KernelEvent::ApplyFailed { fiber, error, .. }
+            if *fiber == second && error.contains("服務 declared 已經由 a 提供")
+    )));
+    assert_eq!(rig.kernel.state(first), Some(State::Active));
+}
+
+#[test]
+fn a_manifest_provides_declaration_is_parsed_strictly() {
+    for (provides, says) in [
+        (r#"{}"#, "provides 必須是陣列"),
+        (r#"[1]"#, "provides[0]"),
+        (r#"[{"version":"1.0.0"}]"#, "provides[0]"),
+        (r#"[{"name":"x"}]"#, "provides[0]"),
+        (r#"[{"name":"","version":"1.0.0"}]"#, "不能是空字串"),
+        (r#"[{"name":"x","version":"1.0"}]"#, "provides[0]"),
+        (
+            r#"[{"name":"x","version":"1.0.0","extra":1}]"#,
+            "provides[0]",
+        ),
+        (
+            r#"[{"name":"x","version":"1.0.0"},{"name":"x","version":"2.0.0"}]"#,
+            "兩次",
+        ),
+    ] {
+        let manifest =
+            json::parse(format!(r#"{{"name":"p","provides":{provides}}}"#).as_bytes()).unwrap();
+        let Err(error) =
+            Spec::from_manifest(&manifest, Build::Fn(|_| Err(ConfigError(String::new()))))
+        else {
+            panic!("{provides} 要被拒絕");
+        };
+        assert!(error.to_string().contains(says), "{provides} → {error}");
     }
 }
