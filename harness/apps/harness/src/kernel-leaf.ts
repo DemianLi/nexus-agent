@@ -315,7 +315,7 @@ export class KernelLeaf {
       if (module.provides !== undefined) {
         const services = providedServices(plugin, module.provides, returned);
         for (const { name, value } of services) scope.provided.set(name, value);
-        if (services.length > 0) this.#options.onProvide?.(rowScope, services);
+        this.#options.onProvide?.(rowScope, services);
       }
       scope.applied = true;
       this.#options.onApplied?.(plugin, row);

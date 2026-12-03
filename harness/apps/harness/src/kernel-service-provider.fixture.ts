@@ -1,16 +1,17 @@
 /**
  * 只在測試用的 `v2` 插件（[#3463](https://github.com/DemianLi/nexus-agent/issues/3463)）：提供兩個服務。`kernelGreeter` 給別的插件與
- * 每條 thread 取用；`feedback` 是宿主取的服務名（`plugin-tree.ts` 的 `HOST_SERVICES`），只借它走宿主那條讀法。
+ * 每條 thread 取用；`messageFeedback` 是宿主取的服務名（`plugin-tree.ts` 的 `HOST_SERVICES`），只借它走宿主那條讀法。
  *
  * @module
  */
 
+import { MESSAGE_FEEDBACK_SERVICE } from '@nexus/core';
 import { defineManifestV2, defineProvide } from '@nexus/sdk/v2';
 import { z } from 'zod';
 
 export const SERVICE_PROVIDER_ID = 'service-provider';
 export const GREETER_SERVICE = 'kernelGreeter';
-export const HOST_READ_SERVICE = 'feedback';
+export const HOST_READ_SERVICE = MESSAGE_FEEDBACK_SERVICE;
 
 export interface Greeter {
   greet(name: string): string;

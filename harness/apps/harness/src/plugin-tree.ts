@@ -1141,7 +1141,6 @@ export class PluginTree {
     for (const { source, name, value } of this.#kernelServices) {
       const owner = rowIdOf.get(source);
       if (deliveredElsewhere.has(name) || owner === undefined) continue;
-      if (verdicts.get(owner)?.kind !== 'active') continue;
       owned.set(owner, [...(owned.get(owner) ?? []), { name, value }]);
     }
     for (const row of rows) {
