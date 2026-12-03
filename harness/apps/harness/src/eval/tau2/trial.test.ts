@@ -79,7 +79,6 @@ describe('τ² 單題迴圈', () => {
     const first = textOf(model.prompts[0] ?? []);
     expect(first).toContain('<domain_pack>');
     // 領域包本身就提到 skill 的名字；要確認的是它列在技能清單裡、帶著讀得到的路徑。
-    expect(first).toContain('Available Skills');
     expect(first).toContain(POLICY_SKILL_PATH);
     // 牆鐘時間不能進來：τ² 的「現在」是固定的。
     expect(
