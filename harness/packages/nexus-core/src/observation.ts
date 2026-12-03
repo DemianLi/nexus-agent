@@ -37,19 +37,7 @@
  * **寫與改前的比對先問 stat**（[#2030](https://github.com/DemianLi/nexus-agent/issues/2030)）：掛了 {@link FILE_VERSION} 的 backend
  * 用 stat 組版本、不讀內容，token 的形狀由 backend 自己決定。沒有這一格的 backend 整份 `readRaw`，算 {@link versionOf}。
  *
- * **規則寫在系統提示詞，照 dsh**（[#1563](https://github.com/DemianLi/nexus-agent/issues/1563)）。dsh 的 `write`、`edit` 各用一個
- * `ctx.systemPrompt.section`（`packages/fs/tool-fs/src/write.ts:63-71`、`edit.ts:76-83`，`687f282e`），工具在場才寫：
- * 「Read an existing file before overwriting it with write (the default fs-observation-policy requires it) and prefer edit for targeted changes.」、
- * 「Read a file before editing it (the default fs-observation-policy requires it), unless you just created or edited it in this session.」
- * 工具描述本身只有一句「Create or fully replace a UTF-8 text file.」／「Edit an existing UTF-8 text file by replacing literal text.」。
- * 這裡一樣是一段（{@link OBSERVATION_SECTION}）：{@link observationGuidance} 看這一輪送給模型的工具清單裡有沒有 `write_file`／`edit_file`，
- * 有才接；句子用 dsh 原句，只把工具名換成我們的（`write`→`write_file`、`edit`→`edit_file`，機械對應，不算偏離）。
- * 模型看得到這句才不會每碰一個新檔都先撞一次牆。策略沒掛（`observationPolicy: false`）就不會有這句。
- *
- * 以前這一段登記成「偏離二：dsh 把它寫進工具描述」，那是寫錯的說明（沒有核原始碼），已更正：規則本來就在系統提示詞的 section。
- *
- * **鍵的範圍：** {@link observationKey} 只看得到兩層路由，見該函式的說明。TODO(#1910)：{@link createObservationListener}
- * 多收 `offWorkspacePrefixes()`、由 `fold.ts` 交進來就看得到全部前綴。
+ * **鍵的範圍：** {@link observationKey} 只看得到兩層路由，見該函式的說明。
  *
  * @module
  */
@@ -64,8 +52,6 @@ import { toolNameOfCall } from './tool-call-step.js';
 import { TOOL_ERROR_PREFIX } from './tool-events.js';
 import { freshTextResult } from './tool-pipeline.js';
 import type { CoreToolListener, PipelineExecuteResult } from './tool-pipeline.js';
-import { MIDDLE_SECTION_ORDERS } from './prompt-sections.js';
-import type { MiddleSection } from './prompt-sections.js';
 
 /** 先讀後改的名字常數：不對應 stack 裡任何一格，監聽者也不帶名字；`@nexus/core` 主入口轉出它。 */
 export const OBSERVATION_POLICY_MIDDLEWARE_NAME = 'nexusFileObservationPolicy';
@@ -85,43 +71,6 @@ export const OBSERVED_READ_TOOL = 'read_file';
 export const OBSERVED_WRITE_TOOL = 'write_file';
 /** 見 {@link OBSERVED_READ_TOOL}。 */
 export const OBSERVED_EDIT_TOOL = 'edit_file';
-
-/**
- * 先讀後改的兩句系統提示（dsh `write.ts:63-71`、`edit.ts:76-83` 的原句；工具名換成我們的）。**這兩句是機制的一部分，不是註解**：
- * 沒有它們，模型每碰一個新檔都得先撞一次牆才學會，而省掉那一輪往返正是這件事的主要價值。
- *
- * @param tools - 這一輪送給模型的工具名。`write_file`、`edit_file` 各自在場才寫各自那一句（`write` 那句在 `edit_file` 也在場時多一小段）。
- * @returns 要接在系統提示後面的文字；兩個工具都不在場時是空字串。
- */
-export function observationGuidance(tools: ReadonlySet<string>): string {
-  const sections: string[] = [];
-  if (tools.has(OBSERVED_WRITE_TOOL)) {
-    sections.push(
-      `Read an existing file before overwriting it with ${OBSERVED_WRITE_TOOL} (the default fs-observation-policy requires it)` +
-        (tools.has(OBSERVED_EDIT_TOOL)
-          ? ` and prefer ${OBSERVED_EDIT_TOOL} for targeted changes`
-          : '') +
-        '.',
-    );
-  }
-  if (tools.has(OBSERVED_EDIT_TOOL)) {
-    sections.push(
-      'Read a file before editing it (the default fs-observation-policy requires it), unless you just created or edited it in this session.',
-    );
-  }
-  return sections.join('\n\n');
-}
-
-/**
- * 先讀後改那一段（[#2414](https://github.com/DemianLi/nexus-agent/issues/2414)）：規則要在模型動手之前就講給它聽，理由與出處見檔頭。
- * 照這一格看到的工具名現算（{@link observationGuidance}），兩個工具都不在場時這一次不接。由 fold 掛在核准閘門內側的 `observationPrompt` 那一格。
- */
-export const OBSERVATION_SECTION: MiddleSection = {
-  name: 'nexus:fs-observation',
-  order: MIDDLE_SECTION_ORDERS.FS_OBSERVATION,
-  separator: '\n\n',
-  text: (context) => observationGuidance(new Set(context.tools)),
-};
 
 /**
  * 一次權威觀測。
@@ -316,7 +265,6 @@ const MAX_ROUTE_DEPTH = 8;
  *   `routePrefixes`、不留 `getBackendAndKey` 與 `default`，所以沒辦法用基座自己的 `getBackendAndKey` 一路走到底，也看不到第三層以後的前綴。
  *   看不到的那幾層裡，不同路由的同名檔會被當成同一個檔：結果只會是**錯誤碼不準**（`FS_STALE_VERSION` 而不是 `FS_NOT_OBSERVED`），不會放行——
  *   `staleness` 拿這次呼叫的原路徑問後端，版本對不上就拒絕。
- *   TODO(#1910)：{@link createObservationListener} 多收 `offWorkspacePrefixes()`、由 `fold.ts` 交進來就看得到全部前綴。
  *   另一個殘留：看不到的那幾層裡鍵相同的兩個不同檔，若版本 token 也撞號（同一毫秒 mtime、同長度、同 djb2），讀其中一個會讓另一個被放行；實務上可以忽略。
  * - 含 `..` 段的路徑不收（鍵是原字串）：後端會拒絕它，`normalize` 卻會把它折成別的檔的名字，讓一次失敗的讀誤記到那個檔身上。
  *

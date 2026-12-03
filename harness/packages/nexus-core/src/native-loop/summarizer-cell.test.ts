@@ -69,6 +69,7 @@ vi.mock('../model-call-step.js', async (importOriginal) => {
 });
 
 const SUMMARY_TEXT = '這是摘要。';
+const PADDING_THAT_OUTWEIGHS_SUMMARY = '背景說明。'.repeat(60);
 
 async function run(options: { summarization: boolean; overflow?: boolean }) {
   counts.clear();
@@ -111,7 +112,7 @@ async function run(options: { summarization: boolean; overflow?: boolean }) {
     events: registry.dispatch,
   });
   const state = await agent.invoke(
-    { messages: [new HumanMessage('動手')] },
+    { messages: [new HumanMessage('動手'), new HumanMessage(PADDING_THAT_OUTWEIGHS_SUMMARY)] },
     { configurable: { thread_id: 't' } },
   );
   return { messages: state.messages as BaseMessage[] };

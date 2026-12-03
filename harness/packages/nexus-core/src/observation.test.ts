@@ -8,7 +8,7 @@
 
 import { posix } from 'node:path';
 
-import { SystemMessage, ToolMessage } from '@langchain/core/messages';
+import { ToolMessage } from '@langchain/core/messages';
 import { CompositeBackend } from 'deepagents';
 import type { AnyBackendProtocol } from 'deepagents';
 import { describe, expect, it } from 'vitest';
@@ -16,15 +16,12 @@ import {
   createObservationListener,
   createVersionHasher,
   noteReadVersion,
-  observationGuidance,
   observationKey,
   OBSERVED_EDIT_TOOL,
   OBSERVED_READ_TOOL,
-  OBSERVATION_SECTION,
   OBSERVED_WRITE_TOOL,
 } from './observation.js';
 import { EventBus } from './events.js';
-import { applySections } from './prompt-sections.js';
 import { TOOL_ERROR_PREFIX, toolErrorOf, toolRefusal } from './tool-events.js';
 import { createToolExecuteMiddleware } from './tool-pipeline.js';
 import type { PipelineResult } from './tool-pipeline.js';
@@ -300,39 +297,8 @@ describe('不歸它管的都原樣放行', () => {
   });
 });
 
-describe('規則在模型動手之前就講給它聽', () => {
-  const WRITE_AND_EDIT =
-    'Read an existing file before overwriting it with write_file (the default fs-observation-policy requires it) and prefer edit_file for targeted changes.';
-  const WRITE_ONLY =
-    'Read an existing file before overwriting it with write_file (the default fs-observation-policy requires it).';
-  const EDIT =
-    'Read a file before editing it (the default fs-observation-policy requires it), unless you just created or edited it in this session.';
-
-  it('observationGuidance：工具在場才寫各自那一句，句子固定（工具名是 write_file／edit_file）', () => {
-    expect(observationGuidance(new Set([OBSERVED_WRITE_TOOL, OBSERVED_EDIT_TOOL]))).toBe(
-      `${WRITE_AND_EDIT}\n\n${EDIT}`,
-    );
-    expect(observationGuidance(new Set([OBSERVED_WRITE_TOOL]))).toBe(WRITE_ONLY);
-    expect(observationGuidance(new Set([OBSERVED_EDIT_TOOL]))).toBe(EDIT);
-    expect(observationGuidance(new Set([OBSERVED_READ_TOOL, 'grep']))).toBe('');
-  });
-
-  it('那一段看這一輪送給模型的工具清單，把那兩句接在系統提示後面', () => {
-    const run = (tools: readonly { name: string }[]): string =>
-      applySections({ tools, systemMessage: new SystemMessage('原本的') }, [OBSERVATION_SECTION])
-        .systemMessage.text;
-    expect(
-      run([
-        { name: OBSERVED_READ_TOOL },
-        { name: OBSERVED_WRITE_TOOL },
-        { name: OBSERVED_EDIT_TOOL },
-      ]),
-    ).toBe(`原本的\n\n${WRITE_AND_EDIT}\n\n${EDIT}`);
-    // 沒有 write_file／edit_file（例如唯讀模式把它們拿掉）→ 不追加，請求原樣交出去。
-    expect(run([{ name: OBSERVED_READ_TOOL }])).toBe('原本的');
-  });
-
-  it('策略本體不碰系統提示：文字只在段裡', () => {
+describe('規則不在系統提示詞裡（#3017）', () => {
+  it('策略本體不碰系統提示：先讀後改只寫在 edit_file 的工具描述', () => {
     const { backend } = fakeBackend(new Map());
     expect(
       (createObservationPolicy(backend) as unknown as { wrapModelCall?: unknown }).wrapModelCall,

@@ -25,7 +25,6 @@ import { READ_CONTINUATION_MIDDLEWARE_NAME } from './read-continuation.js';
 import { INVALID_TOOL_ARGS_MIDDLEWARE_NAME } from './invalid-tool-args.js';
 import { MAX_TOKENS_MIDDLEWARE_NAME } from './max-tokens.js';
 import { OBSERVATION_POLICY_MIDDLEWARE_NAME, observationPolicyPlugin } from './observation.js';
-import { OBSERVATION_SECTION_MIDDLEWARE_NAME } from './prompt-sections.js';
 import { foldRegistry, ROOT_ONLY_NOTICE, rootOnlyRefusal, TOOL_ORDER_REST } from './fold.js';
 import { MODEL_CALL_EVENTS_MIDDLEWARE_NAME } from './model-calls.js';
 import {
@@ -543,8 +542,6 @@ describe('「先讀後改」策略打底', () => {
       TURN_CANCEL_MIDDLEWARE_NAME,
       'b',
       APPROVAL_GATE_MIDDLEWARE_NAME,
-      // 規則那兩句是段，接在它自己那一格（#2414）；策略本身是 `tools/execute` 內層的監聽者。
-      OBSERVATION_SECTION_MIDDLEWARE_NAME,
       SUMMARIZATION_MIDDLEWARE_NAME,
       MODEL_CALL_EVENTS_MIDDLEWARE_NAME,
       EMPTY_RESPONSE_MIDDLEWARE_NAME,
@@ -581,8 +578,6 @@ describe('「先讀後改」策略打底', () => {
       CONTAINMENT_MIDDLEWARE_NAME,
       TURN_CANCEL_MIDDLEWARE_NAME,
       APPROVAL_GATE_MIDDLEWARE_NAME,
-      // 規則那兩句是段，接在它自己那一格（#2414）；策略本身是 `tools/execute` 內層的監聽者。
-      OBSERVATION_SECTION_MIDDLEWARE_NAME,
       SUMMARIZATION_MIDDLEWARE_NAME,
       SUBAGENT_DELEGATION_MIDDLEWARE_NAME,
       MODEL_CALL_EVENTS_MIDDLEWARE_NAME,

@@ -145,10 +145,6 @@ describe('native 的系統提示那幾格：root 與前景子代理都由 native
           "hook": 0,
           "native": 3,
         },
-        "nexusPromptSections:observation": {
-          "hook": 0,
-          "native": 3,
-        },
         "nexusPromptSections:plugins": {
           "hook": 0,
           "native": 3,
@@ -170,10 +166,6 @@ describe('native 的系統提示那幾格：root 與前景子代理都由 native
           "native": 2,
         },
         "nexusApprovalPolicyPrompt": {
-          "hook": 0,
-          "native": 2,
-        },
-        "nexusPromptSections:observation": {
           "hook": 0,
           "native": 2,
         },

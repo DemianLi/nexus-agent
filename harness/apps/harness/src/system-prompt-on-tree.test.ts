@@ -26,7 +26,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { HEADLESS_APPROVALS, createNexusAgent } from './agent-factory.js';
 import { createCordisRoot, entryApprovalChannel } from './cordis-root.js';
 import type { CordisRoot, NexusAssembly } from './cordis-root.js';
-import { shippedPlugins, withScriptedModel } from './fixtures.js';
+import { shippedPluginsWithConfig, withScriptedModel } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
 import { toAgentInvocation } from './messages.js';
@@ -166,14 +166,14 @@ describe('B：出貨清單上的 system-prompt 經樹進來，提供 systemPromp
     expect(service?.contractVersion).toBe('1.2.0');
   }, 60000);
 
-  it('一條 thread 組裝後模型讀到身分句開頭、出貨前後綴；兩條 thread 各組一次也一樣', async () => {
+  it('一條 thread 組裝後模型讀到出貨的一句角色開頭、沒有 cwd 句；兩條 thread 各組一次也一樣', async () => {
     const booted = await boot(home().env);
     const a = await systemTextOn(booted, booted.loaded, 'thread-a');
     const b = await systemTextOn(booted, booted.loaded, 'thread-b');
     for (const { text } of [a, b]) {
-      expect(text.startsWith(HARNESS_IDENTITY_SENTENCE)).toBe(true);
-      expect(text).toContain('You are a helpful assistant powered by the scripted model.');
-      expect(text.trimEnd().endsWith('Your working directory is /.')).toBe(true);
+      expect(text.startsWith('You are the internal chatbot assistant of an enterprise')).toBe(true);
+      expect(text).toContain('powered by the scripted model.');
+      expect(text).not.toContain('working directory');
     }
     await a.dispose();
     await b.dispose();
@@ -212,13 +212,12 @@ describe('D2：快照在組 thread 當下取，之後設定改了，開著的 th
     const oldSecond = systemOf(model.prompts[1] ?? []);
     expect(oldSecond).toBe(oldFirst);
     expect(oldSecond).not.toContain('新的收尾。');
-    expect(oldSecond.startsWith(HARNESS_IDENTITY_SENTENCE)).toBe(true);
-    expect(oldSecond.trimEnd().endsWith('Your working directory is /.')).toBe(true);
+    expect(oldSecond.startsWith('You are the internal chatbot assistant')).toBe(true);
+    expect(oldSecond).not.toContain('working directory');
 
     // 新 thread：用新讀的那份清單組裝，看到新的後綴。
     const fresh = await systemTextOn(booted, reloaded, 'new');
     expect(fresh.text.trimEnd().endsWith('新的收尾。')).toBe(true);
-    expect(fresh.text).not.toContain('Your working directory is /.');
     expect(fresh.text.startsWith(HARNESS_IDENTITY_SENTENCE)).toBe(true);
 
     await attachment.detach();
@@ -304,7 +303,11 @@ describe('E：同一棵樹／同一份清單上多條 thread，`{{model}}` 與 `
   });
 
   it('同一份出貨清單組兩條 createNexusAgent thread、交錯跑：各代入各的 model 與 cwd，互不串線', async () => {
-    const shipped = await shippedPlugins();
+    const shipped = await shippedPluginsWithConfig('system-prompt', {
+      includeHarnessIdentity: false,
+      personaPrefix: 'You are an assistant powered by the {{model}} model.',
+      personaSuffix: 'Your working directory is {{cwd}}.',
+    });
     const mk = async (model: string, cwd: string) => {
       const scripted = new ScriptedChatModel({ turns: [{ content: '好。' }] });
       const built = await createNexusAgent({
