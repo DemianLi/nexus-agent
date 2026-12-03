@@ -545,6 +545,7 @@ fn a_rebuilt_spec_with_the_same_declaration_is_the_same_input() {
                 name: "plain".into(),
                 inject: Vec::new().into(),
                 required: false,
+                events: Vec::new().into(),
                 build: Build::Dyn(Arc::new(build_failing)),
             }),
             config: json::parse(br#"{"tag":"rebuilt"}"#).unwrap(),

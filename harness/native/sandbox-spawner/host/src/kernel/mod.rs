@@ -3,7 +3,7 @@
 //! # 怎麼推進
 //!
 //! 單執行緒、不用 async runtime。狀態轉換一律在 [`Kernel::run`] 裡發生：[`Kernel::mount`]、[`Kernel::dispose`]、
-//! [`Kernel::commit`] 與插件經 [`Cx`] 做的登記，都只把 fiber 排進待做。例外是 emit：它當場同步呼叫 listener，
+//! [`Kernel::commit`] 與插件經 [`Cx`] 做的登記，都只把 fiber 排進待做。例外是事件派發（[`event`]）：它當場同步呼叫 listener，
 //! 但 listener 一樣不會觸發狀態轉換。所以插件的回呼裡不會重入狀態機。
 //! 宿主的事件迴圈每次醒來呼叫一次 `run`，睡多久看 [`Kernel::next_deadline`]（宿主再併入過橋服務的 [`Remote::next_deadline`]），醒來後用 [`Kernel::drain_events`] 取走內核的事件寫 log 與稽核。
 //!
@@ -49,9 +49,12 @@ pub mod remote;
 pub mod retry;
 pub mod service;
 
+use std::any::Any;
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -61,7 +64,7 @@ pub use binding::{Binding, Subject};
 pub use commit::{CommitError, CommitId, Tree};
 pub use config::{ConfigError, Fields};
 pub use deadline::{Applied, Effect, Limits, OnDispose, Step};
-pub use event::Event;
+pub use event::{Event, EventKey, Flow, Mode, SubscribeOptions, WaterfallEvent};
 pub use grant::{Consumer, Denial, Policy, Rule, Scope};
 pub use graph::{Graph, GraphChange, GraphEntry, Snapshot, StuckEdge, StuckReason, Subscription};
 pub use remote::{CallKey, Fault, MethodKind, Progress, Push, Remote};
@@ -69,7 +72,7 @@ pub use retry::{RetryBudget, RetryLimits};
 pub use service::{Inject, Range, SemverError, Service, ServiceKey, Version};
 
 use deadline::Timer;
-use event::Listener;
+use event::{Callback, Listener};
 use fiber::{Entry, Fiber, Phase};
 use graph::GraphLog;
 use service::{Impl, Store};
@@ -148,6 +151,16 @@ pub enum KernelError {
     Reserved {
         event: &'static str,
     },
+    /// 呼叫的入口跟事件型別固定的派發模式不合。`mode` 是型別的模式。
+    WrongMode {
+        event: &'static str,
+        mode: Mode,
+    },
+    /// 插件 manifest 宣告的事件型別跟用的 Rust 型別不是同一把鍵。
+    EventMismatch {
+        declared: Box<EventKey>,
+        actual: Box<EventKey>,
+    },
     /// 編號查不到（已經收掉，或是舊編號）。
     UnknownFiber,
     Config(ConfigError),
@@ -189,6 +202,12 @@ impl fmt::Display for KernelError {
             }
             KernelError::InactiveEffect => f.write_str("fiber 已經收掉或正在卸載，不能再登記"),
             KernelError::Reserved { event } => write!(f, "事件 {event} 只給內核用"),
+            KernelError::WrongMode { event, mode } => {
+                write!(f, "事件 {event} 的派發模式是 {}", mode.name())
+            }
+            KernelError::EventMismatch { declared, actual } => {
+                write!(f, "事件型別不符：manifest 宣告 {declared}，用的是 {actual}")
+            }
             KernelError::UnknownFiber => f.write_str("沒有這個 fiber"),
             KernelError::Config(error) => write!(f, "設定不合法：{error}"),
             KernelError::ZeroInterval => f.write_str("interval 的間隔不能是 0"),
@@ -264,6 +283,8 @@ pub struct Spec {
     pub required: bool,
     /// mount 與每次提交都當場呼叫，連沒變的列與被拒的提交也可能呼叫，建好的插件可能直接丟掉，所以不能有副作用。
     pub build: Build,
+    /// manifest 宣告的事件型別，見 [`event`]。
+    pub events: Cow<'static, [EventKey]>,
 }
 
 impl Spec {
@@ -278,11 +299,13 @@ impl Spec {
             inject: Cow::Borrowed(inject),
             required,
             build: Build::Fn(build),
+            events: Cow::Borrowed(&[]),
         }
     }
 
     /// 從 manifest 產生 `Spec`。`name` 必填（非空字串）；`inject` 選填（預設空），每一項是 `{"service": 非空字串, "range": 選填的 semver 範圍, "optional": 選填的布林（預設 `false`）}`，
-    /// 範圍寫法不合法就拒絕；`required` 選填，必須是布林（預設 `false`）。其他欄位不認得就拒絕，不靜默略過。
+    /// 範圍寫法不合法就拒絕；`required` 選填，必須是布林（預設 `false`）。`events` 選填（預設空），每一項是 `{"name": 非空字串, "schemaHash": 選填字串（預設空）, "mode": "emit"｜"serial"｜"waterfall"}`，
+    /// `internal/` 開頭或重複的名稱拒絕。其他欄位不認得就拒絕，不靜默略過。
     pub fn from_manifest(manifest: &Value, build: Build) -> Result<Spec, ConfigError> {
         config::reject_js_expr(manifest)?;
         let mut fields = Fields::new(manifest)?;
@@ -314,18 +337,55 @@ impl Spec {
             }
             Some(_) => return Err(ConfigError("inject 必須是陣列".to_string())),
         }
+        let events = parse_events(fields.value("events"))?;
         fields.finish()?;
         Ok(Spec {
             name: Cow::Owned(name),
             inject: Cow::Owned(inject),
             required,
             build,
+            events: Cow::Owned(events),
         })
     }
 
     pub(crate) fn build_plugin(&self, config: &Value) -> Result<Box<dyn Plugin>, ConfigError> {
         self.build.call(config)
     }
+}
+
+fn parse_events(declared: Option<&Value>) -> Result<Vec<EventKey>, ConfigError> {
+    let items = match declared {
+        None => return Ok(Vec::new()),
+        Some(Value::Array(items)) => items,
+        Some(_) => return Err(ConfigError("events 必須是陣列".to_string())),
+    };
+    let mut events: Vec<EventKey> = Vec::with_capacity(items.len());
+    for (i, item) in items.iter().enumerate() {
+        let at = |e: ConfigError| ConfigError(format!("events[{i}]：{e}"));
+        let bad = |message: String| at(ConfigError(message));
+        let mut f = Fields::new(item).map_err(at)?;
+        let name = f.str("name").map_err(at)?.to_string();
+        if name.is_empty() || name.starts_with(event::RESERVED_PREFIX) {
+            return Err(bad(format!("事件名「{name}」不能用")));
+        }
+        if events.iter().any(|k| k.name == name) {
+            return Err(bad(format!("事件 {name} 宣告了兩次")));
+        }
+        let schema_hash = f
+            .opt_str("schemaHash")
+            .map_err(at)?
+            .unwrap_or("")
+            .to_string();
+        let mode = f.str("mode").map_err(at)?;
+        let mode = Mode::parse(mode).ok_or_else(|| bad(format!("不認得的派發模式「{mode}」")))?;
+        f.finish().map_err(at)?;
+        events.push(EventKey {
+            name: Cow::Owned(name),
+            schema_hash: Cow::Owned(schema_hash),
+            mode,
+        });
+    }
+    Ok(events)
 }
 
 /// 啟動時照設定掛樹用的一列。`disabled` 的列不掛；停用的 group 整棵子樹都不掛。
@@ -410,6 +470,15 @@ pub enum KernelEvent {
         name: String,
         event: &'static str,
         error: String,
+    },
+    /// waterfall 停在 `fiber` 的 listener（同一次先送過它的 `ListenerFailed`）。`completed` 是之前做完幾個，
+    /// `output` 是最後一個做完的結果（[`WaterfallEvent::record`]）。
+    WaterfallStopped {
+        fiber: FiberId,
+        name: String,
+        event: &'static str,
+        completed: usize,
+        output: String,
     },
     TimerFailed {
         fiber: FiberId,
@@ -722,12 +791,26 @@ impl Kernel {
         self.settle();
     }
 
-    /// 以框架的身分送一個插件事件；跟插件經 [`Cx::emit`] 送的一樣派發。同步：回來之前每個 listener 都已經呼叫過，
-    /// 在 `run` 之外也一樣。名稱以 `internal/` 開頭回 [`KernelError::Reserved`]。
+    /// 以框架的身分送一個 emit 事件；跟插件經 [`Cx::emit`] 送的一樣派發，只是送出方是空主體。同步：回來之前每個
+    /// listener 都已經呼叫過，在 `run` 之外也一樣。名稱以 `internal/` 開頭回 [`KernelError::Reserved`]，
+    /// `E` 的模式不是 emit 回 [`KernelError::WrongMode`]。
     pub fn emit<E: Event>(&mut self, event: &E) -> Result<(), KernelError> {
-        event::check_name(E::NAME)?;
-        self.dispatch(event);
+        self.check_event::<E>(None, |m| m == Mode::Emit)?;
+        self.dispatch(&Subject::root(), event);
         Ok(())
+    }
+
+    /// 同 [`Kernel::emit`]，送 serial 事件。
+    pub fn serial<E: Event>(&mut self, event: &E) -> Result<(), KernelError> {
+        self.check_event::<E>(None, |m| m == Mode::Serial)?;
+        self.dispatch(&Subject::root(), event);
+        Ok(())
+    }
+
+    /// 同 [`Kernel::emit`]，送 waterfall 事件，回走完或停下時的值。
+    pub fn waterfall<E: WaterfallEvent>(&mut self, value: E) -> Result<Flow<E>, KernelError> {
+        self.check_event::<E>(None, |m| m == Mode::Waterfall)?;
+        Ok(self.dispatch_waterfall(&Subject::root(), value))
     }
 
     /// 以框架的身分讀一個服務：不經 `inject`，只要主機層（空主體）的提供者是 ACTIVE。別的主體的提供者用 [`Kernel::service_for`]。
@@ -1076,6 +1159,22 @@ impl Kernel {
         self.events.push(event);
     }
 
+    /// 從根到這個 fiber 每一層的排序鍵，字典序就是期望樹的先後。
+    pub(crate) fn tree_position(&self, id: FiberId) -> Vec<(bool, bool, u32)> {
+        let mut path = Vec::new();
+        let mut at = self.fiber(id);
+        while let Some(f) = at {
+            path.push((
+                f.candidate.is_some(),
+                f.row.is_none(),
+                f.row.unwrap_or(f.mounted),
+            ));
+            at = f.parent.and_then(|p| self.fiber(p));
+        }
+        path.reverse();
+        path
+    }
+
     pub(crate) fn fiber_name(&self, id: FiberId) -> String {
         self.fiber(id)
             .map_or_else(|| "?".to_string(), |f| f.name.clone())
@@ -1083,7 +1182,8 @@ impl Kernel {
 
     fn load_rows(&mut self, parent: FiberId, rows: &[Row]) -> Result<(), KernelError> {
         self.can_register(parent)?;
-        for row in rows {
+        let first = self.next_row_under(parent);
+        for (index, row) in (first..).zip(rows) {
             match row {
                 Row::Plugin {
                     spec,
@@ -1105,6 +1205,7 @@ impl Kernel {
                     Ok(id) => {
                         if let Some(f) = self.fiber_mut(id) {
                             f.key = Some(spec.name.to_string());
+                            f.row = Some(index);
                         }
                     }
                     Err(error) => {
@@ -1133,11 +1234,32 @@ impl Kernel {
                     owner,
                     rows,
                 } => {
-                    self.mount_group(parent, name, rows.clone(), owner.clone());
+                    let id = self.mount_group(parent, name, rows.clone(), owner.clone());
+                    if let Some(f) = self.fiber_mut(id) {
+                        f.row = Some(index);
+                    }
                 }
             }
         }
         Ok(())
+    }
+
+    /// `parent` 底下下一批列從第幾個位置排起：同一個父插件分兩次 `load`，後一批排在前一批後面。
+    fn next_row_under(&self, parent: FiberId) -> u32 {
+        let Some(p) = self.fiber(parent) else {
+            return 0;
+        };
+        p.entries
+            .iter()
+            .filter_map(|e| match e {
+                fiber::Entry::Child(c) => self.fiber(*c),
+                _ => None,
+            })
+            .filter(|c| c.alive && c.candidate.is_none())
+            .filter_map(|c| c.row)
+            .map(|row| row + 1)
+            .max()
+            .unwrap_or(0)
     }
 
     /// 停用的 group 底下的必掛列一樣要記下來，否則 `check_required` 看不到它們沒掛。
@@ -1243,8 +1365,14 @@ impl Kernel {
 
     fn adopt(&mut self, parent: FiberId, child: FiberId) {
         let candidate = self.fiber(parent).and_then(|p| p.candidate);
+        let mut mounted = 0;
         if let Some(p) = self.fiber_mut(parent) {
             p.entries.push(Entry::Child(child));
+            mounted = p.children_mounted;
+            p.children_mounted += 1;
+        }
+        if let Some(c) = self.fiber_mut(child) {
+            c.mounted = mounted;
         }
         let subject = self.fiber(parent).map(|p| p.subject.clone());
         if let Some(c) = self.fiber_mut(child).filter(|c| c.candidate.is_none()) {
@@ -1523,26 +1651,97 @@ impl Cx<'_> {
         Ok(())
     }
 
-    /// 登記一個 listener，算這個 fiber 的 effect。派發照全樹登記的先後；重新 apply 時重新登記，排到最後。
-    /// 名稱以 `internal/` 開頭回 [`KernelError::Reserved`]。
+    /// 登記一個 emit 或 serial 事件的 listener，算這個 fiber 的 effect。呼叫順序照期望樹（見 [`event`]）。
+    /// 名稱以 `internal/` 開頭回 [`KernelError::Reserved`]，`E` 是 waterfall 事件回 [`KernelError::WrongMode`]，
+    /// 跟 manifest 宣告的鍵不同回 [`KernelError::EventMismatch`]。
     pub fn on<E: Event>(
         &mut self,
         callback: impl for<'a> FnMut(&mut Cx<'a>, &E) -> Result<(), PluginError> + 'static,
     ) -> Result<(), KernelError> {
-        event::check_name(E::NAME)?;
+        self.on_with(SubscribeOptions::default(), callback)
+    }
+
+    /// 同 [`Cx::on`]，帶訂閱選項。
+    pub fn on_with<E: Event>(
+        &mut self,
+        options: SubscribeOptions,
+        mut callback: impl for<'a> FnMut(&mut Cx<'a>, &E) -> Result<(), PluginError> + 'static,
+    ) -> Result<(), KernelError> {
+        let erased = move |cx: &mut Cx<'_>, event: &dyn Any| -> Result<(), PluginError> {
+            match event.downcast_ref::<E>() {
+                Some(event) => callback(cx, event),
+                None => Ok(()),
+            }
+        };
+        self.subscribe::<E>(
+            |m| m != Mode::Waterfall,
+            options,
+            Callback::Notify(Rc::new(RefCell::new(erased))),
+        )
+    }
+
+    /// 登記一個 waterfall 事件的 listener：收前一個的結果，回下一個。其他同 [`Cx::on_with`]。
+    pub fn on_waterfall<E: WaterfallEvent>(
+        &mut self,
+        options: SubscribeOptions,
+        mut callback: impl for<'a> FnMut(&mut Cx<'a>, &E) -> Result<E, PluginError> + 'static,
+    ) -> Result<(), KernelError> {
+        let erased = move |cx: &mut Cx<'_>, value: &dyn Any| -> Result<Box<dyn Any>, PluginError> {
+            let value = value.downcast_ref::<E>().ok_or("事件型別不符")?;
+            Ok(Box::new(callback(cx, value)?))
+        };
+        self.subscribe::<E>(
+            |m| m == Mode::Waterfall,
+            options,
+            Callback::Transform(Rc::new(RefCell::new(erased))),
+        )
+    }
+
+    fn subscribe<E: Event>(
+        &mut self,
+        fits: impl FnOnce(Mode) -> bool,
+        options: SubscribeOptions,
+        callback: Callback,
+    ) -> Result<(), KernelError> {
+        self.kernel.check_event::<E>(Some(self.fiber), fits)?;
         self.kernel.can_register(self.fiber)?;
-        let id = self.kernel.add_listener(self.fiber, callback);
+        let id = self.kernel.add_listener::<E>(self.fiber, options, callback);
         if let Some(f) = self.kernel.fiber_mut(self.fiber) {
             f.entries.push(Entry::Listener(id));
         }
         Ok(())
     }
 
-    /// 同步派發，同 [`Kernel::emit`]；listener 的錯不回給呼叫方。
+    /// 同步派發，同 [`Kernel::emit`]，送出方是這個 fiber 的主體；listener 的錯不回給呼叫方。
     pub fn emit<E: Event>(&mut self, event: &E) -> Result<(), KernelError> {
-        event::check_name(E::NAME)?;
-        self.kernel.dispatch(event);
+        self.kernel
+            .check_event::<E>(Some(self.fiber), |m| m == Mode::Emit)?;
+        let source = self.source();
+        self.kernel.dispatch(&source, event);
         Ok(())
+    }
+
+    /// 同 [`Cx::emit`]，送 serial 事件。
+    pub fn serial<E: Event>(&mut self, event: &E) -> Result<(), KernelError> {
+        self.kernel
+            .check_event::<E>(Some(self.fiber), |m| m == Mode::Serial)?;
+        let source = self.source();
+        self.kernel.dispatch(&source, event);
+        Ok(())
+    }
+
+    /// 同 [`Kernel::waterfall`]，送出方是這個 fiber 的主體。
+    pub fn waterfall<E: WaterfallEvent>(&mut self, value: E) -> Result<Flow<E>, KernelError> {
+        self.kernel
+            .check_event::<E>(Some(self.fiber), |m| m == Mode::Waterfall)?;
+        let source = self.source();
+        Ok(self.kernel.dispatch_waterfall(&source, value))
+    }
+
+    fn source(&self) -> Subject {
+        self.kernel
+            .subject(self.fiber)
+            .unwrap_or_else(Subject::root)
     }
 
     /// 掛一個子插件，回它的編號。apply 不在這次呼叫裡發生：在 `run` 裡就是同一次 `run` 稍後；

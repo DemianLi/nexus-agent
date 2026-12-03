@@ -150,6 +150,7 @@ fn host_spec(host: &HostDef) -> Spec {
         name: format!("host:{}", host.name).into(),
         inject: Vec::new().into(),
         required: false,
+        events: Vec::new().into(),
         build: Build::Dyn(Arc::new(move |_| Ok(make(version.clone())))),
     }
 }

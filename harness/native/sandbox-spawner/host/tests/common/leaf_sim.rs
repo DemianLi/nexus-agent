@@ -631,6 +631,7 @@ impl<W: Wire> World<W> {
             name: format!("row-{row}").into(),
             inject: inject.into(),
             required: false,
+            events: Vec::new().into(),
             build: Build::Dyn(Arc::new(move |_| {
                 Ok(Box::new(
                     LeafRow::new(&link, key).providing(move |cx| provide(cx, row)),
