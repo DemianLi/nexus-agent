@@ -201,6 +201,109 @@ HARNESS_SCAN_GUARDS: list[str] = [
 ]
 HARNESS_SCAN_TRIGGER_RE = re.compile(r'^(apps/harness|packages/[^/]+)/src/(?!.*\.(test\.tsx?|d\.[cm]?ts)$).*\.(ts|tsx|mts|cts)$')
 
+_PACKAGE_MANIFEST = r'^packages/[^/]+/package\.json$'
+_VENDOR_MANIFEST = r'^vendor/[^/]+/package\.json$'
+_HARNESS_MANIFEST = r'^apps/harness/package\.json$'
+_WEB_MANIFEST = r'^apps/web/package\.json$'
+_CORDIS_YML = r'^apps/harness/cordis\.yml$'
+_CORDIS_SERVE_YML = r'^apps/harness/cordis\.serve\.yml$'
+_ROOT_ESLINT = r'^eslint\.config\.js$'
+_PACKAGE_ESLINT = r'^packages/[^/]+/eslint\.config\.js$'
+_SCRIPTS_SOURCE = r'^scripts/(?!.*\.(test\.[cm]?[jt]sx?|d\.[cm]?ts)$).*\.(tsx?|mts|cts|[cm]?js)$'
+_HARNESS_TESTS = r'^(apps/harness|packages/[^/]+)/src/.*\.test\.tsx?$'
+_PACKAGE_CONFIG_TS = r'^packages/[^/]+/(?!src/).*\.tsx?$'
+_PACKAGE_CONFIG_SOURCE = r'^packages/[^/]+/(?!src/).*\.(tsx?|mts|cts|[cm]?js)$'
+_PERSISTENCE_SCHEMA = r'^docs/persistence-schema\.json$'
+_SPAWNER_CARGO_LOCK = r'^native/sandbox-spawner/Cargo\.lock$'
+_SPAWNER_LICENSES = r'^native/sandbox-spawner/licenses/'
+
+HARNESS_SCAN_INPUTS: dict[str, tuple[str, ...]] = {
+    'apps/harness/src/composition-inventory.test.ts': (
+        r'^native/sandbox-spawner/host/src/composition/kernel_host\.rs$',
+        _CORDIS_YML,
+        _PACKAGE_MANIFEST,
+        _VENDOR_MANIFEST,
+        r'^apps/harness/(package|tsconfig)\.json$',
+        r'^tsconfig\.base\.json$',
+    ),
+    'apps/harness/src/eval/assembly.test.ts': (_CORDIS_YML, _CORDIS_SERVE_YML),
+    'apps/harness/src/history-source-log-default.test.ts': (
+        _CORDIS_YML,
+        _CORDIS_SERVE_YML,
+        r'^apps/harness/src/fixtures/session-format/',
+    ),
+    'apps/harness/src/interception-index.test.ts': (_PACKAGE_CONFIG_TS,),
+    'apps/harness/src/invariant-companions.test.ts': (_PACKAGE_MANIFEST,),
+    'apps/harness/src/known-event-types.test.ts': (_PACKAGE_CONFIG_TS,),
+    'apps/harness/src/lib-manifests.test.ts': (
+        _HARNESS_MANIFEST,
+        _PACKAGE_MANIFEST,
+        _VENDOR_MANIFEST,
+        r'^scripts/(verify-lib-manifests|workspace-packages)\.ts$',
+    ),
+    'apps/harness/src/migrated-plugin-gate.test.ts': (_ROOT_ESLINT, _PACKAGE_ESLINT, _PACKAGE_MANIFEST, _HARNESS_TESTS),
+    'apps/harness/src/no-bare-dispatcher.test.ts': (_HARNESS_TESTS, _PACKAGE_CONFIG_TS),
+    'apps/harness/src/no-group-signal.test.ts': (_HARNESS_TESTS,),
+    'apps/harness/src/package-invariants.test.ts': (_PACKAGE_MANIFEST,),
+    'apps/harness/src/persistence-changes.test.ts': (_PERSISTENCE_SCHEMA, r'^docs/persistence-changes/', _PACKAGE_CONFIG_TS),
+    'apps/harness/src/persistence-schema.test.ts': (_PERSISTENCE_SCHEMA, _PACKAGE_CONFIG_TS),
+    'apps/harness/src/release-scripts.test.ts': (
+        r'^(package\.json|pnpm-workspace\.yaml|LICENSE)$',
+        r'^licenses/',
+        r'^docs/operations\.md$',
+        _CORDIS_YML,
+        _CORDIS_SERVE_YML,
+        _HARNESS_MANIFEST,
+        _WEB_MANIFEST,
+        _PACKAGE_MANIFEST,
+        _VENDOR_MANIFEST,
+        _SPAWNER_CARGO_LOCK,
+        _SPAWNER_LICENSES,
+        r'^scripts/(release/|workspace-packages\.ts$)',
+    ),
+    'apps/harness/src/session-files-single-owner.test.ts': (_SCRIPTS_SOURCE, _PACKAGE_CONFIG_SOURCE),
+    'apps/harness/src/session-resume-doors.test.ts': (_PACKAGE_CONFIG_TS,),
+    'apps/harness/src/state-readers.test.ts': (_PACKAGE_CONFIG_TS,),
+    'apps/harness/src/third-party-notices.test.ts': (
+        r'^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|THIRD_PARTY_NOTICES\.md)$',
+        r'^licenses/',
+        _HARNESS_MANIFEST,
+        _WEB_MANIFEST,
+        _PACKAGE_MANIFEST,
+        _VENDOR_MANIFEST,
+        r'^vendor/README\.md$',
+        _SPAWNER_CARGO_LOCK,
+        r'^native/sandbox-spawner/rust-toolchain\.toml$',
+        _SPAWNER_LICENSES,
+        r'^scripts/(gen-third-party-notices|workspace-packages|release/spawner)\.ts$',
+        r'^apps/web/(index\.html|vite\.config\.ts|font-licenses\.ts|resolve-alias\.ts)$',
+        r'^apps/web/src/.*\.css$',
+        r'^apps/web/src/vendor/',
+    ),
+    'apps/harness/src/tool-catalog.test.ts': (r'^docs/tool-catalog\.md$', _CORDIS_YML),
+    'apps/harness/src/tool-error-prefix.test.ts': (_PACKAGE_CONFIG_TS,),
+    'apps/harness/src/turn-event-literals.test.ts': (
+        _SCRIPTS_SOURCE,
+        _PACKAGE_CONFIG_SOURCE,
+        r'^apps/harness/[^/]+\.(ts|js|mjs)$',
+    ),
+    'apps/harness/src/typecheck-projects.test.ts': (
+        _HARNESS_MANIFEST,
+        _WEB_MANIFEST,
+        _PACKAGE_MANIFEST,
+        _VENDOR_MANIFEST,
+        r'^scripts/(gen-typecheck-projects|workspace-packages)\.ts$',
+    ),
+    'packages/nexus-host-bridge/src/pair-client.test.ts': (r'^packages/nexus-host-bridge/package\.json$',),
+    'packages/nexus-plugin-sandbox-policy/src/boundary.test.ts': (
+        r'^packages/nexus-plugin-sandbox-policy/src/[^/]+\.test\.ts$',
+    ),
+    'packages/nexus-plugin-sandbox-policy/src/eslint-exclusion.test.ts': (_ROOT_ESLINT, _PACKAGE_ESLINT),
+    'packages/nexus-plugin-system-prompt/src/boundary.test.ts': (
+        r'^packages/nexus-plugin-system-prompt/src/[^/]+\.test\.ts$',
+    ),
+}
+
 
 def web_design_guards(root: Path = ROOT) -> list[str]:
     base = root / actual(WEB, lambda p: (root / p).is_dir())
@@ -282,10 +385,11 @@ def light(
     if any(SNAPSHOT_TRIGGER_RE.search(p) for p in changed) and is_present(SNAPSHOT_TEST):
         d = 'apps/harness'
         tests.setdefault(d, set()).add(SNAPSHOT_TEST[len(d) + 1:])
-    if any(HARNESS_SCAN_TRIGGER_RE.search(p) for p in changed):
-        for guard in HARNESS_SCAN_GUARDS:
-            if (d := project(guard)) and is_present(guard):
-                tests.setdefault(d, set()).add(guard[len(d) + 1:])
+    every_guard = any(HARNESS_SCAN_TRIGGER_RE.search(p) for p in changed)
+    for guard in HARNESS_SCAN_GUARDS:
+        reads_changed = any(re.search(rx, p) for rx in HARNESS_SCAN_INPUTS.get(guard, ()) for p in changed)
+        if (every_guard or reads_changed) and (d := project(guard)) and is_present(guard):
+            tests.setdefault(d, set()).add(guard[len(d) + 1:])
     if design_guards and WEB in names and any(WEB_DESIGN_TRIGGER_RE.search(p) for p in changed):
         tests.setdefault(WEB, set()).update(g[len(WEB) + 1:] for g in design_guards)
     if WEB in names and any(WEB_STRUCTURE_TRIGGER_RE.search(p) for p in changed):

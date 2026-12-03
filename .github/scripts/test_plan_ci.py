@@ -210,6 +210,81 @@ class PackTest(unittest.TestCase):
         self.assertEqual(plan_ci.plan(['README.md'], 'push', '', force_full=True)['pack'], 'true')
 
 
+A = 'apps/harness/src/'
+SANDBOX = 'packages/nexus-plugin-sandbox-policy/src/'
+PROMPT = 'packages/nexus-plugin-system-prompt/src/'
+
+
+def guards(*names: str) -> set[str]:
+    return {n if n.startswith('packages/') else f'{A}{n}.test.ts' for n in names}
+
+
+PACKAGE_MANIFEST_READERS = guards(
+    'composition-inventory', 'invariant-companions', 'lib-manifests', 'migrated-plugin-gate',
+    'package-invariants', 'release-scripts', 'third-party-notices', 'typecheck-projects',
+)
+VENDOR_MANIFEST_READERS = guards(
+    'composition-inventory', 'lib-manifests', 'release-scripts', 'third-party-notices', 'typecheck-projects',
+)
+SCRIPT_SCANNERS = guards('session-files-single-owner', 'turn-event-literals')
+ESLINT_READERS = guards('migrated-plugin-gate', f'{SANDBOX}eslint-exclusion.test.ts')
+PACKAGE_TS_WALKERS = guards(
+    'interception-index', 'known-event-types', 'no-bare-dispatcher', 'persistence-changes', 'persistence-schema',
+    'session-files-single-owner', 'session-resume-doors', 'state-readers', 'tool-error-prefix', 'turn-event-literals',
+)
+TEST_FILE_SCANNERS = guards('migrated-plugin-gate', 'no-bare-dispatcher', 'no-group-signal')
+
+GUARD_INPUT_CASES: dict[str, set[str]] = {
+    'harness/native/sandbox-spawner/host/src/composition/kernel_host.rs': guards('composition-inventory'),
+    'harness/apps/harness/cordis.yml': guards(
+        'composition-inventory', 'eval/assembly', 'history-source-log-default', 'release-scripts', 'tool-catalog',
+    ),
+    'harness/apps/harness/cordis.serve.yml': guards('eval/assembly', 'history-source-log-default', 'release-scripts'),
+    'harness/packages/nexus-plugin-echo/package.json': PACKAGE_MANIFEST_READERS,
+    'harness/packages/nexus-host-bridge/package.json': PACKAGE_MANIFEST_READERS
+    | guards('packages/nexus-host-bridge/src/pair-client.test.ts'),
+    'harness/vendor/loader/package.json': VENDOR_MANIFEST_READERS,
+    'harness/apps/harness/package.json': VENDOR_MANIFEST_READERS,
+    'harness/apps/harness/tsconfig.json': guards('composition-inventory'),
+    'tsconfig.base.json': guards('composition-inventory'),
+    'web/package.json': guards('release-scripts', 'third-party-notices', 'typecheck-projects'),
+    'package.json': guards('release-scripts', 'third-party-notices'),
+    'pnpm-workspace.yaml': guards('release-scripts', 'third-party-notices'),
+    'pnpm-lock.yaml': guards('third-party-notices'),
+    'LICENSE': guards('release-scripts'),
+    'THIRD_PARTY_NOTICES.md': guards('third-party-notices'),
+    'licenses/cordis-MIT.txt': guards('release-scripts', 'third-party-notices'),
+    'harness/vendor/README.md': guards('third-party-notices'),
+    'harness/native/sandbox-spawner/Cargo.lock': guards('release-scripts', 'third-party-notices'),
+    'harness/native/sandbox-spawner/rust-toolchain.toml': guards('third-party-notices'),
+    'harness/native/sandbox-spawner/licenses/musl-1.2.5/COPYRIGHT': guards('release-scripts', 'third-party-notices'),
+    'docs/operations.md': guards('release-scripts'),
+    'docs/tool-catalog.md': guards('tool-catalog'),
+    'docs/persistence-schema.json': guards('persistence-changes', 'persistence-schema'),
+    'docs/persistence-changes/2026-10-23-initial.md': guards('persistence-changes'),
+    'harness/apps/harness/src/fixtures/session-format/v2/expected.json': guards('history-source-log-default'),
+    'eslint.config.js': ESLINT_READERS,
+    'harness/packages/nexus-plugin-echo/eslint.config.js': ESLINT_READERS | SCRIPT_SCANNERS,
+    'harness/packages/nexus-plugin-echo/vitest.config.ts': PACKAGE_TS_WALKERS,
+    'harness/scripts/session-format-fixtures/generate.ts': SCRIPT_SCANNERS,
+    'harness/scripts/verify-lib-manifests.ts': SCRIPT_SCANNERS | guards('lib-manifests'),
+    'harness/scripts/gen-typecheck-projects.ts': SCRIPT_SCANNERS | guards('typecheck-projects'),
+    'harness/scripts/gen-third-party-notices.ts': SCRIPT_SCANNERS | guards('third-party-notices'),
+    'harness/scripts/release/bump.ts': SCRIPT_SCANNERS | guards('release-scripts'),
+    'harness/scripts/release/spawner.ts': SCRIPT_SCANNERS | guards('release-scripts', 'third-party-notices'),
+    'harness/scripts/workspace-packages.ts': SCRIPT_SCANNERS
+    | guards('lib-manifests', 'release-scripts', 'third-party-notices', 'typecheck-projects'),
+    'harness/apps/harness/native-loop.runner.ts': guards('turn-event-literals'),
+    'web/index.html': guards('third-party-notices'),
+    'web/vite.config.ts': guards('third-party-notices'),
+    'web/src/styles/zz-new.css': guards('third-party-notices'),
+    'web/src/vendor/solid-glass/manifest.json': guards('third-party-notices'),
+    'harness/packages/nexus-core/src/zz-new.test.ts': TEST_FILE_SCANNERS,
+    f'harness/{SANDBOX}zz-new.test.ts': TEST_FILE_SCANNERS | guards(f'{SANDBOX}boundary.test.ts'),
+    f'harness/{PROMPT}zz-new.test.ts': TEST_FILE_SCANNERS | guards(f'{PROMPT}boundary.test.ts'),
+}
+
+
 class ScanGuardTest(unittest.TestCase):
     names = plan_ci.project_names()
     dirs = plan_ci.project_dirs()
@@ -246,11 +321,18 @@ class ScanGuardTest(unittest.TestCase):
             'harness/apps/harness/src/a.test.ts',
             'harness/apps/harness/src/a.d.ts',
             'harness/apps/harness/package.json',
-            'harness/scripts/release/pack.ts',
             'web/src/App.tsx',
         ):
             with self.subTest(path=path):
                 self.assertNotIn('apps/harness/src/session-files-single-owner.test.ts', self.selected([path]))
+
+    def test_non_source_inputs_run_the_guards_that_read_them(self) -> None:
+        for path, expected in GUARD_INPUT_CASES.items():
+            with self.subTest(path=path):
+                self.assertEqual(self.selected([path]), expected)
+
+    def test_inputs_are_listed_only_for_listed_guards(self) -> None:
+        self.assertLessEqual(set(plan_ci.HARNESS_SCAN_INPUTS), set(plan_ci.HARNESS_SCAN_GUARDS))
 
     def test_judgement_table_for_a_documentation_only_change(self) -> None:
         self.assertEqual(feature(['docs/a.md']), {'mode': 'light', 'ts': 'false', 'rust': 'false', 'pack': 'false'})
