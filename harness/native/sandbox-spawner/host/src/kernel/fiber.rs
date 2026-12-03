@@ -5,7 +5,7 @@
 //!   綁定的實體失效（提供者離開 ACTIVE、被收掉、接線改指別處）才重新解析，結果不同 epoch 才不同。
 //! - 失敗或自我停用之後 `target` 恆為 `None`；這個 fiber 的設定不會再變，照設定列掛上的，要救只能由 [`Kernel::commit`] 換一個候選頂替它；不是照設定列掛上的不歸提交管，要換只能收掉再重掛。
 //! - 只有 [`Kernel::settle`] 呼叫 `step`。`step` 會呼叫插件；插件經 `Cx` 做的登記只把 fiber 排進 `dirty`，
-//!   emit 同步呼叫 listener，listener 也一樣，都不會重入 `step`。
+//!   事件派發同步呼叫 listener，listener 也一樣，都不會重入 `step`。
 
 use std::collections::HashMap;
 use std::mem;
@@ -56,6 +56,18 @@ pub(crate) enum Phase {
     },
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Placement {
+    Row(u32),
+    Mounted(u32),
+}
+
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct TreeStep {
+    pub candidate: bool,
+    pub placement: Placement,
+}
+
 pub(crate) struct Fiber {
     pub name: String,
     pub parent: Option<FiberId>,
@@ -73,6 +85,8 @@ pub(crate) struct Fiber {
     pub error: Option<String>,
     pub disabled: Option<String>,
     pub key: Option<String>,
+    pub placement: Placement,
+    pub children_mounted: u32,
     pub group_rows: Option<Vec<Row>>,
     pub candidate: Option<u64>,
     pub target: Option<Vec<u64>>,
@@ -119,6 +133,8 @@ impl Fiber {
             error: None,
             disabled: None,
             key: None,
+            placement: Placement::Mounted(0),
+            children_mounted: 0,
             group_rows: None,
             candidate: None,
             target: None,

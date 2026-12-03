@@ -27,14 +27,14 @@
 //!   送 [`KernelEvent::Committed`]。
 //! - **失敗**：所有候選收掉，舊 fiber 與它們的服務都沒動，送 [`KernelEvent::CommitFailed`]。
 //!
-//! 候選在切換之前登記的 listener 與計時器照常運作，並存期間兩邊都會被叫到。
+//! 候選在切換之前登記的 listener 與計時器照常運作，並存期間兩邊都會被叫到；事件的呼叫順序見 [`super::event`]。
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::Arc;
 
 use super::binding::Subject;
-use super::fiber::Entry;
+use super::fiber::{Entry, Placement};
 use super::service::Impl;
 use super::{
     ConfigError, FiberId, Health, Kernel, KernelError, KernelEvent, Plugin, Reject, Rejected, Row,
@@ -100,8 +100,9 @@ enum Fresh {
 
 #[derive(Default)]
 struct Plan {
-    adds: Vec<(FiberId, Fresh)>,
-    replaces: Vec<(FiberId, Fresh)>,
+    adds: Vec<(FiberId, u32, Fresh)>,
+    replaces: Vec<(FiberId, u32, Fresh)>,
+    kept_rows: Vec<(FiberId, u32)>,
     removes: Vec<FiberId>,
     groups: Vec<(FiberId, Vec<Row>)>,
     levels: Vec<(FiberId, Vec<Row>)>,
@@ -111,6 +112,7 @@ pub(crate) struct Commit {
     pub id: u64,
     roots: Vec<FiberId>,
     doomed: Vec<FiberId>,
+    kept_rows: Vec<(FiberId, u32)>,
     groups: Vec<(FiberId, Vec<Row>)>,
     levels: Vec<(FiberId, Vec<Row>)>,
     pub staged: HashMap<(&'static str, Subject), u64>,
@@ -159,12 +161,12 @@ impl Kernel {
         let id = self.next_commit;
         let mut roots = Vec::new();
         let mut doomed = Vec::new();
-        for (parent, fresh) in plan.adds {
-            roots.push(self.mount_candidate(parent, fresh, id));
+        for (parent, row, fresh) in plan.adds {
+            roots.push(self.mount_candidate(parent, row, fresh, id));
         }
-        for (old, fresh) in plan.replaces {
+        for (old, row, fresh) in plan.replaces {
             let parent = self.fiber(old).and_then(|f| f.parent).unwrap_or(root);
-            roots.push(self.mount_candidate(parent, fresh, id));
+            roots.push(self.mount_candidate(parent, row, fresh, id));
             doomed.push(old);
         }
         doomed.extend(plan.removes);
@@ -172,6 +174,7 @@ impl Kernel {
             id,
             roots,
             doomed,
+            kept_rows: plan.kept_rows,
             groups: plan.groups,
             levels: plan.levels,
             staged: HashMap::new(),
@@ -189,7 +192,7 @@ impl Kernel {
         let existing = self.managed_children(parent);
         let mut used: HashSet<FiberId> = HashSet::new();
         let mut seen: HashMap<&str, usize> = HashMap::new();
-        for row in rows {
+        for (index, row) in (0u32..).zip(rows) {
             let (key, disabled) = row_key(row);
             if disabled {
                 continue;
@@ -223,12 +226,13 @@ impl Kernel {
                     match matched {
                         Some(old) if self.unchanged(old, &spec, config) => {
                             used.insert(old);
+                            plan.kept_rows.push((old, index));
                         }
                         Some(old) => {
                             used.insert(old);
-                            plan.replaces.push((old, fresh));
+                            plan.replaces.push((old, index, fresh));
                         }
-                        None => plan.adds.push((parent, fresh)),
+                        None => plan.adds.push((parent, index, fresh)),
                     }
                 }
                 Row::Group {
@@ -240,6 +244,7 @@ impl Kernel {
                             .is_some_and(|f| f.group_rows.is_some() && f.owner == *owner) =>
                     {
                         used.insert(old);
+                        plan.kept_rows.push((old, index));
                         self.plan_level(old, rows, &format!("{here}/"), plan)?;
                         plan.groups.push((old, rows.clone()));
                     }
@@ -248,6 +253,7 @@ impl Kernel {
                         used.insert(old);
                         plan.replaces.push((
                             old,
+                            index,
                             Fresh::Group {
                                 name,
                                 owner: owner.clone(),
@@ -259,6 +265,7 @@ impl Kernel {
                         self.validate(rows, &format!("{here}/"))?;
                         plan.adds.push((
                             parent,
+                            index,
                             Fresh::Group {
                                 name,
                                 owner: owner.clone(),
@@ -351,7 +358,7 @@ impl Kernel {
         out
     }
 
-    fn mount_candidate(&mut self, parent: FiberId, fresh: Fresh, commit: u64) -> FiberId {
+    fn mount_candidate(&mut self, parent: FiberId, row: u32, fresh: Fresh, commit: u64) -> FiberId {
         let id = match fresh {
             Fresh::Plugin {
                 spec,
@@ -370,6 +377,7 @@ impl Kernel {
         };
         if let Some(f) = self.fiber_mut(id) {
             f.candidate = Some(commit);
+            f.placement = Placement::Row(row);
         }
         id
     }
@@ -493,6 +501,11 @@ impl Kernel {
         }
         for old in &commit.doomed {
             self.request_dispose(*old);
+        }
+        for (kept, row) in commit.kept_rows {
+            if let Some(f) = self.fiber_mut(kept) {
+                f.placement = Placement::Row(row);
+            }
         }
         for (group, rows) in commit.groups {
             if let Some(f) = self.fiber_mut(group) {
