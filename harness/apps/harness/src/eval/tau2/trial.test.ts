@@ -1,6 +1,3 @@
-/**
- * 轉接層：不打端點、不需要 τ²。模型照稿，τ² 那一側是 `driver.fixture.ts`。
- */
 import { ToolMessage } from '@langchain/core/messages';
 import { TIME_CONTEXT_MARKER } from '@nexus/plugin-time-context';
 import { describe, expect, it } from 'vitest';
@@ -30,16 +27,16 @@ const CANCEL: ScriptedTurn = {
 async function run(
   turns: readonly ScriptedTurn[],
   userLines: readonly string[],
-  extra: Partial<Tau2TrialOptions> & { endAfterCalls?: number } = {},
+  extra: Partial<Tau2TrialOptions> & { endAfterCalls?: number; endReason?: string } = {},
 ) {
   const model = new ScriptedChatModel({ turns });
-  const driver = fixtureDriver(userLines, extra.endAfterCalls);
+  const driver = fixtureDriver(userLines, extra.endAfterCalls, extra.endReason);
   const trial = await runTau2Trial({
     driver,
     domain: FIXTURE_DOMAIN,
     taskId: '2',
     seed: 300,
-    user: { script: userLines },
+    user: { model: 'unused', apiBase: 'http://127.0.0.1:1' },
     createModel: () => model,
     ...extra,
   });
@@ -78,28 +75,23 @@ describe('τ² 單題迴圈', () => {
 
     const first = textOf(model.prompts[0] ?? []);
     expect(first).toContain('<domain_pack>');
-    // 領域包本身就提到 skill 的名字；要確認的是它列在技能清單裡、帶著讀得到的路徑。
     expect(first).toContain(POLICY_SKILL_PATH);
-    // 牆鐘時間不能進來：τ² 的「現在」是固定的。
     expect(
       (model.prompts[0] ?? []).filter(
         (message) => TIME_CONTEXT_MARKER in message.additional_kwargs,
       ),
     ).toEqual([]);
-    // 政策本文常駐不放：只有讀了 skill 才進來。
     expect(first).not.toContain('Fixture Policy');
     expect(textOf(model.prompts[1] ?? [])).toContain('Fixture Policy');
 
     const results = (model.prompts[2] ?? []).filter((message) => ToolMessage.isInstance(message));
     expect(textOf(results)).toContain('result of get_reservation_details');
 
-    // 第二輪使用者的話送出時，第一輪還在對話裡。
     const second = textOf(model.prompts[3] ?? []);
     expect(second).toContain('請幫我取消訂位 ABC123');
     expect(second).toContain('可以取消，要取消嗎');
     expect(second).toContain('好的，請幫我取消');
 
-    // 領域工具以 MCP 的名字出現；拿掉的兩列不在。
     expect(model.boundToolNames).toContain('mcp__airline__cancel_reservation');
     expect(model.boundToolNames).not.toContain('ask_user_question');
   });
@@ -154,6 +146,16 @@ describe('τ² 單題迴圈', () => {
 
     expect(trial.replies).toEqual({ total: 1, nonZhTw: 0, empty: 1 });
     expect(driver.commands).toContainEqual({ cmd: 'reply', content: EMPTY_REPLY });
+  });
+
+  it('使用者模擬器出錯收場：記成資料損失，不算沒過', async () => {
+    const { trial } = await run([{ content: '您好。' }], ['你好'], { endReason: 'user_error' });
+
+    expect(trial).toMatchObject({
+      status: 'excluded',
+      pass: null,
+      terminationReason: 'user_error',
+    });
   });
 
   it('模型那一輪拋錯：這一題記成資料損失，叫對方放棄', async () => {

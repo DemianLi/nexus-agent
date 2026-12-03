@@ -1,6 +1,3 @@
-/**
- * **這裡不設 `LANGSMITH_TRACING`，也不要在跑它的 shell 裡設**（題目與回覆會跟著 trace 出境）。
- */
 import { readFileSync } from 'node:fs';
 
 import { assertUsableApiKey } from '../../api-key.js';
@@ -16,13 +13,13 @@ import { AIRLINE_DOMAIN_PACK, DOMAIN_PACK_BYTES_LIMIT } from './composition.js';
 import { startDriverProcess } from './driver-process.js';
 import { compositionBytes, composeTau2, TOKEN_PROBE_REQUESTS } from './measure.js';
 import { runTau2Live } from './live.js';
+import { writeToolNames } from './metrics.js';
 import type { DomainDescription } from './protocol.js';
 import { formatReport, parseResultFile } from './report.js';
 import { assertSplitsMatch, selectTasks } from './splits.js';
 
 export const DEFAULT_USER_MODEL_ID = 'nvidia/nemotron-3-ultra-550b-a55b';
 const DEFAULT_SEED = 300;
-/** 估請求數用的每題平均值。是假設：跑過一輪後以結果檔的實數為準。 */
 const ASSUMED_AGENT_REQUESTS = 20;
 const ASSUMED_USER_REQUESTS = 8;
 
@@ -83,6 +80,7 @@ async function describeDomain(argv: readonly string[]): Promise<DomainDescriptio
       throw new Error(`τ² 沒有回領域描述${message.type === 'error' ? `：${message.message}` : ''}`);
     }
     assertSplitsMatch(message.splits);
+    writeToolNames(message.tools);
     return message;
   } finally {
     await driver.close();

@@ -15,6 +15,7 @@ export const FIXTURE_DOMAIN: DomainDescription = {
         properties: { reservation_id: { type: 'string' } },
         required: ['reservation_id'],
       },
+      type: 'read',
     },
     {
       name: 'cancel_reservation',
@@ -24,6 +25,7 @@ export const FIXTURE_DOMAIN: DomainDescription = {
         properties: { reservation_id: { type: 'string' } },
         required: ['reservation_id'],
       },
+      type: 'write',
     },
   ],
   policy: '# Fixture Policy\n\nBusiness flights can be cancelled.',
@@ -41,10 +43,12 @@ type Transcript = Extract<DriverMessage, { type: 'end' }>['messages'];
 /**
  * @param userLines - 使用者照順序說的話；說完就結束對話。
  * @param endAfterCalls - 執行到這麼多支呼叫就直接結束（模擬步數上限）。
+ * @param endReason - 使用者的話說完時回的結束原因。
  */
 export function fixtureDriver(
   userLines: readonly string[],
   endAfterCalls = Number.POSITIVE_INFINITY,
+  endReason = 'user_stop',
 ): FixtureDriver {
   const commands: DriverCommand[] = [];
   const executed: { name: string; arguments: unknown }[] = [];
@@ -66,7 +70,7 @@ export function fixtureDriver(
   };
   const speak = (): void => {
     const line = lines.shift();
-    if (line === undefined) return finish('user_stop');
+    if (line === undefined) return finish(endReason);
     transcript.push({ role: 'user', content: line, toolCalls: [], error: false });
     outbox.push({ type: 'user', content: line });
   };

@@ -1,9 +1,3 @@
-/**
- * τ² 的領域工具以 MCP 進 nexus：行程內一台只聽 `127.0.0.1` 的 HTTP MCP server。
- *
- * 它自己不執行任何工具。每個 `tools/call` 排進 {@link ToolGate}，由單題迴圈一次取一個交給 τ² 的環境執行，
- * 結果原樣回給還在等的呼叫。
- */
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
@@ -24,7 +18,6 @@ export interface PendingToolCall {
   resolve(outcome: ToolOutcome): void;
 }
 
-/** 模型發出的領域工具呼叫在這裡排隊，一次處理一個。 */
 export class ToolGate {
   private readonly queue: PendingToolCall[] = [];
   private waiting: ((call: PendingToolCall) => void) | undefined;
@@ -49,7 +42,6 @@ export class ToolGate {
     });
   }
 
-  /** 這一題結束了：排著的與之後來的呼叫都回「結束了」，不讓模型那一輪掛住。 */
   close(): void {
     this.closed = true;
     this.waiting = undefined;

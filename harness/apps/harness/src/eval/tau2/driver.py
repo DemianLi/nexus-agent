@@ -1,12 +1,3 @@
-"""τ² 那一側：跑 τ² 的 orchestrator、環境與判分，agent 的每一步向父行程（`eval:tau2`）要。
-
-協定是 stdio 上一行一個 JSON，形狀定義在 `protocol.ts`。只用標準庫與 τ²；τ² 的判分程式不改。
-判分一步一橋：nexus 每發一次工具呼叫就回一則帶 `tool_calls` 的 AssistantMessage，τ² 在自己的環境上執行，
-所以終態重放看到的就是實際執行過的呼叫。
-
-用法：`python driver.py <τ² repo 的 src 目錄>`
-"""
-
 import json
 import os
 import sys
@@ -45,9 +36,7 @@ from tau2.domains.airline.environment import (  # noqa: E402
 from tau2.orchestrator.orchestrator import Orchestrator  # noqa: E402
 from tau2.runner.simulation import run_simulation  # noqa: E402
 from tau2.user.user_simulator import UserSimulator  # noqa: E402
-from tau2.user.user_simulator_base import STOP  # noqa: E402
 
-# 模擬使用者講繁中是這裡的產品決定；τ² 內建的中文包是簡體與中國大陸人設，不用。
 LANGUAGE_CLAUSE = (
     "\n\n<language>\n"
     "You speak Traditional Chinese as used in Taiwan (zh-TW). Write every message in Traditional "
@@ -70,9 +59,11 @@ def receive():
     return json.loads(line)
 
 
-class BridgeAgent(HalfDuplexAgent):
-    """把 τ² 的每一次「換 agent 說話」轉成父行程的一步。"""
+class Aborted(Exception):
+    pass
 
+
+class BridgeAgent(HalfDuplexAgent):
     def __init__(self, tools, domain_policy):
         super().__init__(tools=tools, domain_policy=domain_policy)
         self.call_count = 0
@@ -111,19 +102,9 @@ class BridgeAgent(HalfDuplexAgent):
             return AssistantMessage(role="assistant", tool_calls=[call]), state
         if step["cmd"] == "reply":
             return AssistantMessage(role="assistant", content=step["content"]), state
+        if step["cmd"] == "abort":
+            raise Aborted("父行程放棄這一題")
         raise RuntimeError(f"agent 回合收到看不懂的指令：{step['cmd']}")
-
-
-class ScriptedUser(UserSimulator):
-    """照稿講話的使用者：離線測試用，不打任何端點。"""
-
-    def __init__(self, lines, **kwargs):
-        super().__init__(**kwargs)
-        self.lines = list(lines)
-
-    def _generate_next_message(self, message, state):
-        content = self.lines.pop(0) if self.lines else STOP
-        return UserMessage(role="user", content=content)
 
 
 class TaiwanUser(UserSimulator):
@@ -135,6 +116,7 @@ class TaiwanUser(UserSimulator):
 def describe():
     environment = get_environment()
     tools = [tool.openai_schema["function"] for tool in environment.get_tools()]
+    kinds = environment.tools
     splits = get_tasks_split()
     send(
         {
@@ -144,6 +126,7 @@ def describe():
                     "name": tool["name"],
                     "description": tool.get("description", ""),
                     "parameters": tool["parameters"],
+                    "type": kinds.tool_type(tool["name"]).value,
                 }
                 for tool in tools
             ],
@@ -155,8 +138,6 @@ def describe():
 
 def make_user(spec, task):
     instructions = str(task.user_scenario)
-    if "script" in spec:
-        return ScriptedUser(spec["script"], llm="scripted", instructions=instructions)
     args = {"api_base": spec["apiBase"], "temperature": spec.get("temperature", 0.0)}
     return TaiwanUser(
         llm=f"openai/{spec['model']}", llm_args=args, instructions=instructions
@@ -217,7 +198,9 @@ def main():
                 raise ValueError(f"看不懂的指令：{command['cmd']}")
         except SystemExit:
             raise
-        except BaseException as error:  # 一題掛掉不該讓整輪跟著死，回報給父行程
+        except Aborted as error:
+            send({"type": "error", "message": str(error)})
+        except BaseException as error:
             logger.exception("tau2 driver error")
             send({"type": "error", "message": f"{type(error).__name__}: {error}"})
 

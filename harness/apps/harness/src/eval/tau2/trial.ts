@@ -1,9 +1,3 @@
-/**
- * 跑一題：τ² 的 orchestrator 在子行程裡驅動對話，nexus harness 在這裡當 agent。
- *
- * 每則使用者的話是 nexus 的一輪。這一輪裡模型每呼叫一支領域工具，就交一步給 τ²、拿它的環境算出的結果回給模型；
- * 輪末的文字是給使用者的回覆。
- */
 import { BaseCallbackHandler } from '@langchain/core/callbacks/base';
 import { AIMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
@@ -15,8 +9,6 @@ import { classify } from '../compare.js';
 import { openBenchmarkAgent } from '../assembly.js';
 import { UsageTally } from '../runner.js';
 import type { ModelCallRecord, TokenUsage } from '../runner.js';
-import { CompositionProbe } from '../l1/composition.js';
-import type { CompositionProbeResult } from '../l1/composition.js';
 import { toAgentInvocation } from '../../messages.js';
 import {
   loadTau2Plugins,
@@ -25,7 +17,7 @@ import {
   POLICY_SKILL_PATH,
   policySkillText,
 } from './composition.js';
-import { isZhTw, unconfirmedWrites } from './metrics.js';
+import { agentSideViolations, isZhTw, unconfirmedWrites, writeToolNames } from './metrics.js';
 import type { DomainDescription, DriverMessage, Tau2Driver, UserSpec } from './protocol.js';
 import { startToolServer, ToolGate } from './tool-server.js';
 
@@ -47,21 +39,18 @@ export function hasViolation(violations: Violations): boolean {
 
 export interface Tau2Trial {
   readonly taskId: string;
-  /** `graded`：τ² 判完了；`budget`：被迴圈或時間上限切掉，算沒完成；`excluded`：資料損失。 */
   readonly status: 'graded' | 'budget' | 'excluded';
   readonly pass: boolean | null;
   readonly terminationReason?: string;
   readonly dbMatch?: boolean | null;
   readonly violations: Violations;
   readonly replies: { readonly total: number; readonly nonZhTw: number; readonly empty: number };
-  /** 讀過政策 skill 的檔。 */
   readonly readPolicy: boolean;
   readonly modelCalls: number;
   readonly usage?: TokenUsage;
   readonly seconds: number;
   readonly messages?: readonly unknown[];
   readonly failure?: string;
-  readonly composition?: CompositionProbeResult;
 }
 
 export interface Tau2TrialOptions {
@@ -71,9 +60,7 @@ export interface Tau2TrialOptions {
   readonly seed: number;
   readonly user: UserSpec;
   readonly createModel: () => AgentModel;
-  /** 突變用：不放政策 skill。 */
   readonly withoutPolicySkill?: boolean;
-  /** 整題的時間上限（毫秒）。 */
   readonly deadlineMs?: number;
   readonly maxSteps?: number;
   readonly signal?: AbortSignal;
@@ -82,7 +69,6 @@ export interface Tau2TrialOptions {
 export const TAU2_MAX_STEPS = 200;
 export const TAU2_DEADLINE_MS = 900_000;
 
-/** 數模型那一側看得到的兩種違規，順便記有沒有讀政策。 */
 class AgentSideTap extends BaseCallbackHandler {
   name = 'eval-tau2-agent-side';
   textWithToolCall = 0;
@@ -99,9 +85,12 @@ class AgentSideTap extends BaseCallbackHandler {
       const message = (generation as { message?: BaseMessage }).message;
       if (message === undefined || !AIMessage.isInstance(message)) continue;
       const calls = message.tool_calls ?? [];
-      const domain = calls.filter((call) => call.name.startsWith(`mcp__${MCP_SERVER_NAME}__`));
-      if (domain.length > 0 && message.text.trim() !== '') this.textWithToolCall += 1;
-      if (domain.length > 1) this.parallelToolCalls += 1;
+      const found = agentSideViolations(
+        { text: message.text, toolNames: calls.map((call) => call.name) },
+        `mcp__${MCP_SERVER_NAME}__`,
+      );
+      if (found.textWithToolCall) this.textWithToolCall += 1;
+      if (found.parallelToolCalls) this.parallelToolCalls += 1;
       for (const call of calls) {
         if (call.name === 'read_file' && call.args?.['file_path'] === POLICY_SKILL_PATH) {
           this.readPolicy = true;
@@ -123,13 +112,12 @@ function expectStep(message: DriverMessage): Exclude<DriverMessage, { type: 'err
   return message;
 }
 
-/** 跑一題。**不拋**：失敗都收成 {@link Tau2Trial}。 */
 export async function runTau2Trial(options: Tau2TrialOptions): Promise<Tau2Trial> {
   const started = Date.now();
   const { driver, domain, taskId } = options;
+  const writeTools = writeToolNames(domain.tools);
   const gate = new ToolGate();
   const tap = new AgentSideTap();
-  const probe = new CompositionProbe();
   const calls: ModelCallRecord[] = [];
   let usage: TokenUsage | undefined;
   const tally = new UsageTally((spent) => {
@@ -147,7 +135,7 @@ export async function runTau2Trial(options: Tau2TrialOptions): Promise<Tau2Trial
     ...(options.signal === undefined ? [] : [options.signal]),
   ]);
   const replies = { total: 0, nonZhTw: 0, empty: 0 };
-  const server = await startToolServer(domain.tools, () => gate);
+  let server: Awaited<ReturnType<typeof startToolServer>> | undefined;
   let running = false;
   let opened: Awaited<ReturnType<typeof openBenchmarkAgent>> | undefined;
   let turn: Promise<{ messages: BaseMessage[] }> | undefined;
@@ -155,7 +143,7 @@ export async function runTau2Trial(options: Tau2TrialOptions): Promise<Tau2Trial
   const summary = (messages: Parameters<typeof unconfirmedWrites>[0]) => ({
     taskId,
     violations: {
-      unconfirmedWrites: unconfirmedWrites(messages),
+      unconfirmedWrites: unconfirmedWrites(messages, writeTools),
       textWithToolCall: tap.textWithToolCall,
       parallelToolCalls: tap.parallelToolCalls,
     },
@@ -164,10 +152,10 @@ export async function runTau2Trial(options: Tau2TrialOptions): Promise<Tau2Trial
     modelCalls: calls.length,
     ...(usage === undefined ? {} : { usage }),
     seconds: Number(((Date.now() - started) / 1000).toFixed(1)),
-    ...(probe.first === undefined ? {} : { composition: probe.first }),
   });
 
   try {
+    server = await startToolServer(domain.tools, () => gate);
     opened = await openBenchmarkAgent({
       model: options.createModel(),
       plugins: await loadTau2Plugins(server.url),
@@ -177,7 +165,7 @@ export async function runTau2Trial(options: Tau2TrialOptions): Promise<Tau2Trial
     });
     const agent = opened.agent;
     const config = {
-      callbacks: [tally, tap, probe],
+      callbacks: [tally, tap],
       configurable: { thread_id: `tau2-${taskId}` },
       signal,
     };
@@ -223,7 +211,6 @@ export async function runTau2Trial(options: Tau2TrialOptions): Promise<Tau2Trial
         if (outcome.type === 'tool_result') {
           call.resolve({ content: outcome.content, isError: outcome.error });
         } else {
-          // τ² 在模型這一輪還沒收尾時就結束了（步數或錯誤上限）。
           message = outcome;
           ended = true;
           call.resolve({ content: 'The conversation has ended.', isError: true });
@@ -231,10 +218,11 @@ export async function runTau2Trial(options: Tau2TrialOptions): Promise<Tau2Trial
       }
     }
     running = false;
+    const simulatorFailed = message.terminationReason === 'user_error';
     return {
       ...summary(message.messages),
-      status: 'graded',
-      pass: message.reward === 1,
+      status: simulatorFailed ? 'excluded' : 'graded',
+      pass: simulatorFailed ? null : message.reward === 1,
       terminationReason: message.terminationReason,
       dbMatch: message.dbMatch,
       messages: message.messages,
@@ -258,6 +246,6 @@ export async function runTau2Trial(options: Tau2TrialOptions): Promise<Tau2Trial
     gate.close();
     await turn?.catch(() => undefined);
     await opened?.dispose();
-    await server.close();
+    await server?.close();
   }
 }

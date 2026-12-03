@@ -1,7 +1,3 @@
-/**
- * 打端點的那一輪：agent 與使用者模擬器都經同一個計數代理，核可的請求數就是兩邊合計的上限。
- * 跟 CLI 分開，是為了拿本機的假端點把整條路徑走一遍。
- */
 import { readFileSync } from 'node:fs';
 
 import type { AgentModel } from '@nexus/core';
@@ -19,7 +15,6 @@ export interface Tau2LiveOptions {
   readonly upstream: string;
   readonly approvedRequests: number;
   readonly apiKey: string;
-  /** agent 的模型；`baseUrl` 是計數代理。 */
   readonly createModel: (baseUrl: string) => AgentModel;
   readonly paths: Pick<DriverProcessOptions, 'python' | 'tau2Root'>;
   readonly domain: DomainDescription;
@@ -38,7 +33,6 @@ export interface Tau2LiveOptions {
 
 export interface Tau2LiveOutcome {
   readonly path: string;
-  /** 沒被請求上限停下，也沒有資料損失。 */
   readonly complete: boolean;
 }
 
@@ -72,7 +66,7 @@ export async function runTau2Live(options: Tau2LiveOptions): Promise<Tau2LiveOut
     });
     options.log(`核可 ${approvedRequests} 個 POST（出口硬擋）\n結果檔：${writer.path}（逐題寫入）`);
     let counted = proxy.forwardedPosts();
-    const stoppedByCap = await runTau2Suite({
+    const { stoppedByCap } = await runTau2Suite({
       taskIds,
       samples,
       domain,

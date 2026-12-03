@@ -1,6 +1,3 @@
-/**
- * 一輪、結果檔與報告、切分、組裝的 patch、子行程環境：不打端點、不需要 τ²。
- */
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,6 +16,7 @@ import { assertSplitsMatch, HOLDOUT_TASKS, selectTasks, TUNE_TASKS } from './spl
 import { runTau2Suite } from './suite.js';
 
 const SIZES = { system: 1, builtinTools: 2, mcpTools: 3 };
+const USER = { model: 'unused', apiBase: 'http://127.0.0.1:1' };
 
 const line = (sample: number, over: Partial<Tau2TrialLine>): Tau2TrialLine => ({
   type: 'trial',
@@ -75,18 +73,18 @@ describe('報告', () => {
         bytes: SIZES,
         tokens: SIZES,
       });
-      const stopped = await runTau2Suite({
+      const { stoppedByCap } = await runTau2Suite({
         taskIds: ['2'],
         samples: 2,
         domain: FIXTURE_DOMAIN,
         seed: 300,
-        user: { script: [] },
+        user: USER,
         createModel: () => new ScriptedChatModel({ turns: [{ content: '您好。' }] }),
         startDriver: () => fixtureDriver(['你好']),
         overflowed: () => false,
         onTrial: (sample, trial) => writer.append(sample, trial),
       });
-      writer.finish({ approvedRequests: 10, sentRequests: 2, stoppedByCap: stopped });
+      writer.finish({ approvedRequests: 10, sentRequests: 2, stoppedByCap });
 
       const result = parseResultFile(await readFile(writer.path, 'utf8'));
       expect(result.trials.map((trial) => [trial.sample, trial.status])).toEqual([
@@ -102,19 +100,19 @@ describe('報告', () => {
 
   it('請求上限用完：那一題記資料損失，後面不跑', async () => {
     const seen: unknown[] = [];
-    const stopped = await runTau2Suite({
+    const { stoppedByCap } = await runTau2Suite({
       taskIds: ['2', '6'],
       samples: 3,
       domain: FIXTURE_DOMAIN,
       seed: 300,
-      user: { script: [] },
+      user: USER,
       createModel: () => new ScriptedChatModel({ turns: [{ content: '您好。' }] }),
       startDriver: () => fixtureDriver(['你好']),
       overflowed: () => true,
       onTrial: (_sample, trial) => seen.push([trial.taskId, trial.status, trial.pass]),
     });
 
-    expect(stopped).toBe(true);
+    expect(stoppedByCap).toBe(true);
     expect(seen).toEqual([['2', 'excluded', null]]);
   });
 });

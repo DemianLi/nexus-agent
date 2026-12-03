@@ -10,6 +10,7 @@ const toolSchema = z.object({
   name: z.string(),
   description: z.string(),
   parameters: z.record(z.string(), z.unknown()),
+  type: z.enum(['read', 'write', 'think', 'generic']),
 });
 
 const messageSchema = z.object({
@@ -50,10 +51,11 @@ export type DriverEnd = Extract<DriverMessage, { type: 'end' }>;
 export type DriverTool = DomainDescription['tools'][number];
 export type TrajectoryMessage = DriverEnd['messages'][number];
 
-/** 使用者模擬器：真模型走 `apiBase`，離線測試照稿。 */
-export type UserSpec =
-  | { readonly model: string; readonly apiBase: string; readonly temperature?: number }
-  | { readonly script: readonly string[] };
+export interface UserSpec {
+  readonly model: string;
+  readonly apiBase: string;
+  readonly temperature?: number;
+}
 
 export type DriverCommand =
   | { readonly cmd: 'describe' }
@@ -66,10 +68,8 @@ export type DriverCommand =
     }
   | { readonly cmd: 'tool_call'; readonly name: string; readonly arguments: unknown }
   | { readonly cmd: 'reply'; readonly content: string }
-  /** 放棄這一題：對方回一則 `error`，行程留著跑下一題。 */
   | { readonly cmd: 'abort' };
 
-/** 跟 τ² 那一側說話的管道。真的實作是子行程（`driver-process.ts`）；單元測試給假的。 */
 export interface Tau2Driver {
   send(command: DriverCommand): void;
   /** 下一則訊息；對方結束了就拋。 */

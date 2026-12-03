@@ -3538,7 +3538,7 @@ LLM 評審與使用者模擬器的準入規則、暫緩項與重開條件見
 
 ### τ²-bench airline（`eval:tau2`）
 
-出貨組裝當客服 agent，跑 [τ²-bench](https://github.com/sierra-research/tau2-bench) 的 airline 題：領域工具走 MCP、政策是 `/shared/skills/airline-policy` 這份 skill、領域包只有摘要；模擬使用者講繁中，終態由 τ² 原本的程式判。**要 key、會花錢、不進 CI**。
+出貨組裝當客服 agent，跑 [τ²-bench](https://github.com/sierra-research/tau2-bench) 的 airline 題：領域工具走 MCP、政策是 `/shared/skills/airline-policy` 這份 skill、領域包放摘要、什麼時候讀政策 skill、固定的「現在時間」與寫入前要明確同意；模擬使用者講繁中，終態由 τ² 原本的程式判，只有 `communicate_info` 改用它內建的子字串比對（預設的語意評審要另打 OpenAI 的模型）。`--run` **要 key、會花錢**；整支都不進 CI。
 
 **τ² 不在這個 repo 裡。** 要另外有 `v2.0.0` 的原始碼，以及照它的 `uv.lock` 建的 venv（只要基本相依，不裝套件本身）。在放這兩樣的目錄跑（會下載）：
 
@@ -3553,12 +3553,12 @@ pnpm --filter @nexus/harness run eval:tau2 --help
 ```
 
 - 離線：`--compose` 印系統提示詞與工具 schema 的大小，`--count` 估請求數，`--report <結果檔>` 重印報告。
-- 打端點：`--run --approved-requests <N>`。agent 與使用者模擬器經同一個本機計數代理，N 是兩邊合計的 POST 上限；用完就停，被擋到的那一題不算成敗。agent 是出貨預設模型。
+- 打端點：`--run --approved-requests <N>`。agent 與使用者模擬器經同一個本機計數代理，N 是 POST 上限：兩邊合計，加上起跑時量 token 的 4 個與重試；用完就停，被擋到的那一題不算成敗。agent 是出貨預設模型。
 - 切分：`tune`（30 題，改提示詞只看這組）與 `holdout`（20 題，量基準線與採用與否）寫死在 `src/eval/tau2/splits.ts`。
 - 跟出貨組裝的差別：拿掉 `time-context`（τ² 的「現在」固定）與 `ask-user`，領域 MCP 的核准設成放行。
-- 報告：token（系統提示詞、內建工具、領域工具分開）、pass^1 與逐次值、終態通過但過程違規的比例、非繁中回覆比例。過程違規與語言都是字面規則（`src/eval/tau2/metrics.ts`），會錯判。
+- 報告：token（系統提示詞、內建工具、領域工具分開）、pass^1 與逐次值、終態通過但過程違規的比例、非繁中回覆比例。過程違規有三種：沒先取得同意就寫入是字面規則（寫入工具照 τ² 的 `ToolType.WRITE`），邊說話邊呼叫、一次多支呼叫是照模型回覆的結構數。「同意」與語言判定（`src/eval/tau2/metrics.ts`）會錯判。
 - `--without-policy-skill` 是突變：不放政策 skill，pass^1 應該明顯下降。
-- 模擬使用者是量具，不是真人的替身（[量測規矩](../harness/apps/harness/docs/eval-measurement.md)第四節）。
+- 模擬使用者是量具，不是真人的替身（[量測規矩](../harness/apps/harness/docs/eval-measurement.md)第一節）。
 
 ## 點名子代理
 

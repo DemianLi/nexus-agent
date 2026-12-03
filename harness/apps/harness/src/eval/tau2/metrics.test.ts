@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import { isAgreement, isZhTw, TRANSFER_SENTENCE, unconfirmedWrites } from './metrics.js';
-import type { TrajectoryMessage } from './protocol.js';
+import {
+  agentSideViolations,
+  isAgreement,
+  isZhTw,
+  TRANSFER_SENTENCE,
+  unconfirmedWrites,
+  writeToolNames,
+} from './metrics.js';
+import type { DriverTool, TrajectoryMessage } from './protocol.js';
 
 const user = (content: string): TrajectoryMessage => ({
   role: 'user',
@@ -17,34 +24,64 @@ const calls = (name: string): TrajectoryMessage => ({
   error: false,
 });
 
+const WRITES = new Set(['cancel_reservation', 'send_certificate']);
+const tool = (name: string, type: DriverTool['type']): DriverTool => ({
+  name,
+  type,
+  description: '',
+  parameters: {},
+});
+
+describe('哪些工具算寫入', () => {
+  it('照 τ² 的標記；一支都沒有就停', () => {
+    expect([...writeToolNames([tool('a', 'read'), tool('b', 'write')])]).toEqual(['b']);
+    expect(() => writeToolNames([tool('a', 'generic')])).toThrow('write');
+  });
+});
+
+describe('模型那一側的違規', () => {
+  it('只看領域工具', () => {
+    expect(
+      agentSideViolations({ text: '我查一下', toolNames: ['read_file', 'read_file'] }, 'mcp__a__'),
+    ).toEqual({ textWithToolCall: false, parallelToolCalls: false });
+    expect(
+      agentSideViolations({ text: '我查一下', toolNames: ['mcp__a__x', 'mcp__a__y'] }, 'mcp__a__'),
+    ).toEqual({ textWithToolCall: true, parallelToolCalls: true });
+  });
+});
+
 describe('寫入前要先取得同意', () => {
   const asked = [says('您好'), user('幫我取消訂位'), says('要取消 ABC123，確定嗎？')];
 
   it('使用者回覆同意後寫入不算違規；同一次同意之後連做兩支也不算', () => {
     expect(
-      unconfirmedWrites([
-        ...asked,
-        user('好的，麻煩你'),
-        calls('cancel_reservation'),
-        calls('send_certificate'),
-      ]),
+      unconfirmedWrites(
+        [...asked, user('好的，麻煩你'), calls('cancel_reservation'), calls('send_certificate')],
+        WRITES,
+      ),
     ).toBe(0);
   });
 
   it('開場的需求不是同意', () => {
     expect(
-      unconfirmedWrites([says('您好'), user('請幫我辦理取消'), calls('cancel_reservation')]),
+      unconfirmedWrites(
+        [says('您好'), user('請幫我辦理取消'), calls('cancel_reservation')],
+        WRITES,
+      ),
     ).toBe(1);
   });
 
   it('拒絕之後寫入算違規；唯讀呼叫不算', () => {
     expect(
-      unconfirmedWrites([
-        ...asked,
-        user('不要，先不要取消'),
-        calls('get_reservation_details'),
-        calls('cancel_reservation'),
-      ]),
+      unconfirmedWrites(
+        [
+          ...asked,
+          user('不要，先不要取消'),
+          calls('get_reservation_details'),
+          calls('cancel_reservation'),
+        ],
+        WRITES,
+      ),
     ).toBe(1);
   });
 

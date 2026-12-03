@@ -1,6 +1,3 @@
-/**
- * 結果檔（一行一個 JSON：header、每題一行 trial、footer）與從它算出的報告。
- */
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -70,9 +67,7 @@ export function startResultFile(
   return {
     path,
     append(sample: number, trial: Tau2Trial): void {
-      // 組成在檔頭記過一次，不逐題重複。
-      const { composition: _composition, ...rest } = trial;
-      appendFileSync(path, `${JSON.stringify({ type: 'trial', sample, ...rest })}\n`);
+      appendFileSync(path, `${JSON.stringify({ type: 'trial', sample, ...trial })}\n`);
       count += 1;
     },
     finish(requests: Pick<Tau2Footer, 'approvedRequests' | 'sentRequests' | 'stoppedByCap'>): void {
@@ -107,14 +102,12 @@ export function parseResultFile(text: string): Tau2Result {
 }
 
 export interface Tau2Summary {
-  /** 每一次（sample）的 pass^1：過的題數 ÷ 有判的題數。沒有任何題有判的那一次不列。 */
   readonly passPerSample: readonly number[];
   readonly passMean: number;
   readonly passStdDev: number;
   readonly judged: number;
   readonly passed: number;
   readonly excluded: number;
-  /** 終態通過、但過程違規的題次。 */
   readonly passedWithViolation: number;
   readonly violationKinds: {
     readonly unconfirmedWrites: number;

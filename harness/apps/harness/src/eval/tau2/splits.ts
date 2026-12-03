@@ -1,8 +1,5 @@
 /**
- * airline 的題目切法，固定寫在這裡：#3526 只在調整集上改提示詞，基準線與採用規則量保留集。
- *
- * 題號就是 τ² v2.0.0 自帶的 `train`／`test` 切分。寫死而不是每次讀對方的檔，換版本時切法不會悄悄跟著變：
- * `eval:tau2` 起跑前核對兩邊一致，不一致就停。
+ * 題號就是 τ² v2.0.0 自帶的 `train`／`test` 切分。
  */
 import type { DomainDescription } from './protocol.js';
 
@@ -14,7 +11,6 @@ export const TUNE_TASKS = ids(
 
 export const HOLDOUT_TASKS = ids('2 6 8 13 16 18 19 22 24 25 26 29 30 31 32 35 37 44 45 48');
 
-/** `tune`、`holdout`，或逗號分開的題號。 */
 export function selectTasks(spec: string): readonly string[] {
   if (spec === 'tune') return TUNE_TASKS;
   if (spec === 'holdout') return HOLDOUT_TASKS;
@@ -25,7 +21,6 @@ export function selectTasks(spec: string): readonly string[] {
   return wanted;
 }
 
-/** @throws {Error} τ² 的切分跟寫死的不同。 */
 export function assertSplitsMatch(splits: DomainDescription['splits']): void {
   const same = (mine: readonly string[], theirs: readonly string[]): boolean =>
     [...mine].sort().join() === [...theirs].sort().join();

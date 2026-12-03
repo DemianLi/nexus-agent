@@ -1,6 +1,3 @@
-/**
- * 起 `driver.py` 子行程。τ² 的 repo 與 venv 不在版控裡，路徑由呼叫端給。
- */
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -9,20 +6,13 @@ import { driverMessageSchema } from './protocol.js';
 import type { DriverCommand, DriverMessage, Tau2Driver } from './protocol.js';
 
 export interface DriverProcessOptions {
-  /** venv 裡的 python。 */
   readonly python: string;
-  /** τ² repo 的根目錄。 */
   readonly tau2Root: string;
-  /** 給使用者模擬器的金鑰（litellm 的 `OPENAI_API_KEY`）；離線不給。 */
   readonly apiKey?: string;
 }
 
 export const DRIVER_SCRIPT = fileURLToPath(new URL('./driver.py', import.meta.url));
 
-/**
- * 子行程拿到的環境：只留跑 Python 需要的幾項，再加關掉執行期下載的開關。
- * 不繼承父行程整份環境，免得別的憑證跟著進到 τ² 與 litellm。
- */
 export function driverEnvironment(
   parent: NodeJS.ProcessEnv,
   apiKey: string | undefined,
@@ -35,7 +25,6 @@ export function driverEnvironment(
     PYTHONDONTWRITEBYTECODE: '1',
     LITELLM_LOCAL_MODEL_COST_MAP: 'True',
     HF_HUB_OFFLINE: '1',
-    // 使用者模擬器只打本機的計數代理，不能被 shell 裡的代理設定帶走。
     NO_PROXY: '127.0.0.1,localhost',
     ...(apiKey === undefined ? {} : { OPENAI_API_KEY: apiKey }),
   };

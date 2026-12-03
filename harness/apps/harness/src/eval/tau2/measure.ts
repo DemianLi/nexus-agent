@@ -1,5 +1,4 @@
 /**
- * 系統提示詞與工具 schema 的大小。位元組離線量；token 由端點的 `usage.prompt_tokens` 逐段累加相減（4 個請求）。
  * 工具分兩塊：內建的歸 #3515 的預算，領域 MCP 的不歸。
  */
 import { convertToOpenAITool } from '@langchain/core/utils/function_calling';
@@ -26,7 +25,6 @@ export interface Tau2Composition {
 const nameOf = (tool: unknown): string =>
   (tool as { function?: { name?: string } }).function?.name ?? '';
 
-/** 出貨組裝加 τ² 的 patch 實際送出的第一次請求：系統提示詞與工具。不打任何端點。 */
 export async function composeTau2(
   domain: DomainDescription,
   modelId?: string,
