@@ -1683,7 +1683,6 @@ fn stderr_writes(cmd: &mut Command, limit: Duration) -> Result<Vec<String>, Vec<
         .stderr(Stdio::from(OwnedFd::from(write)))
         .spawn()
         .expect("spawn");
-    // `Command` 還握著寫端；測試端讀的是資料報，不靠 EOF。
     let deadline = Instant::now() + limit;
     let mut writes = Vec::new();
     let mut buffer = vec![0; 64 * 1024];
