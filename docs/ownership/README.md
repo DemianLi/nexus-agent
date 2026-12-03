@@ -163,7 +163,7 @@ python3.12 .github/scripts/inventory_verbatim_scan.py declared '--source=dsh=\bd
 - `harness/apps/harness/src/base-chat-openai.ts:2`：照搬 `@langchain/openai@1.5.10`（MIT，Copyright (c) LangChain, Inc.），檔頭寫了授權全文位置。
 - `harness/apps/harness/src/tracing.ts:33`：抄自 `@langchain/core@1.2.9` 的 `dist/utils/callbacks.js`。
 - `harness/apps/harness/src/pruned-memory-saver.ts:73`：`@langchain/langgraph` 的 `TASKS`（沒有匯出）照抄。
-- `harness/packages/nexus-core/src/base-prompt-text.ts:4`：記憶段的模板與格式化、skills 清單的格式化逐字照 `deepagents@1.13.1`（含記憶段的提示詞，提示詞段落歸 [#3012](https://github.com/DemianLi/nexus-agent/issues/3012)）。
+- `harness/packages/nexus-core/src/base-prompt-text.ts:4`：記憶段的模板與格式化、skills 清單與來源目錄的格式化逐字照 `deepagents@1.13.1`（含記憶段的提示詞，提示詞段落歸 [#3012](https://github.com/DemianLi/nexus-agent/issues/3012)）。
 - `harness/packages/nexus-core/src/code-language.ts:4`：逐字照抄 dsh 的 `@deepseek-ai/dsh-util-code-language`。
 - `harness/apps/harness/src/contained-backend.ts:404`：錯誤字句逐字照抄基座的 `performStringReplacement`。
 - **Cordis 本身**：nexus 自己的程式碼裡逐字取自 Cordis 的值表（`FIBER_STATE`、`STATE`、`LOG_LEVEL_NUMBERS`）與語意對應，都登記在 [`provenance.json`](provenance.json)；逐字掃描只抓得到其中碰巧含「verbatim」字樣的一處，所以以那份清單為準。

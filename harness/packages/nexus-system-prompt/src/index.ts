@@ -62,7 +62,7 @@ export const SYSTEM_PROMPT_CONTRACT_VERSION = '1.2.0';
 export const SECTION_ORDERS = {
   /** 最前面一句身分句。 */
   HARNESS_IDENTITY: -1000,
-  /** 部署方的前綴：身分句之後、其餘一切之前。 */
+  /** 部署方的前綴。order 更小的段（身分句、核心、領域包、組織設定）排在它前面。 */
   DEPLOYMENT_PERSONA_PREFIX: 0,
   /** 計劃模式的指引段（`plan:policy`）。同 {@link SECTION_ORDERS.PLUGIN_POLICY}，只給 `thread.section()`。 */
   PLAN_POLICY: 500,

@@ -35,10 +35,6 @@ Lead with the conclusion, then the evidence: subject, value, time, source, and h
 </output>`;
 
 /**
- * 代入助理與組織的名字。
- *
- * @param agentName - 代入 `{{agent_name}}`。
- * @param organizationName - 代入 `{{organization_name}}`。
  * @returns 核心提示詞；`{{model}}` 原樣留著。
  */
 export function renderCorePrompt(agentName: string, organizationName: string): string {

@@ -1,22 +1,14 @@
 /**
  * 系統提示詞的身分與 persona：**部署方寫，模型讀**（[#720](https://github.com/DemianLi/nexus-agent/issues/720)）。
  *
- * 身分與 persona 的三格設定：
- *
- * - `includeHarnessIdentity`（預設開）：最前面一句身分句。開 `core` 時不放：核心的第一塊講身分。
- * - `personaPrefix`：身分句之後、其餘一切之前的一段（段名 `deployment:persona-prefix`）。
- * - `personaSuffix`：**最後一段**（段名 `deployment:persona-suffix`）。
- *
- * 順序是身分句 → 核心、領域包、組織設定 → 前綴 → 其餘（基座與各 plugin 的指引、我們組裝點傳的那句指引）→ 後綴。
- *
  * ## 形狀（#1477：第十一顆搬上 Cordis 樹的插件，第一顆必掛列）
  *
  * 函式插件，具名匯出 `name`／`inject`／`Config`／`manifest`／`apply`，**沒有 default**。相依是 `@nexus/sdk`、`@nexus/system-prompt`（服務的定義）、`@nexus/cordis` 與 `zod`：**沒有一行 `@nexus/core`**（決議 §3-4 第 17 條；#1420 的 lint 規則擋它）。
  *
  * - **提供一個服務**：`systemPrompt`（`@nexus/system-prompt` 1.2.0）。`apply` 裡 `new` 一個繼承 `ContractService` 的類別，建構時
  *   `provide`；用 `new` 不用 `ctx.plugin(Class)`（後者開子 fiber），歸屬（`.provider`）是這一列的 id，宿主據此只把服務折給 active 的這一列。
- *   **這一列的設定是服務自己的設定**：這個服務建好之後自己登記（`harness:identity`、開著或有內容的核心與組織文字、`deployment:persona-prefix`、
- *   `deployment:persona-suffix`），日後 `plan-mode`、`sandbox-policy`、`goal` 遷移時對同一個服務登記它們自己的段。
+ *   **這一列的設定是服務自己的設定**：這個服務建好之後自己登記 {@link systemPromptSectionsOf} 的段，
+ *   日後 `plan-mode`、`sandbox-policy`、`goal` 遷移時對同一個服務登記它們自己的段。
  * - **宿主消費它，而且取的是快照**：宿主在組 thread 時 `assemble()` 一次，拿各段的原文，之後每次模型呼叫只代入變數、渲染成請求
  *   （`harness/apps/harness/src/system-prompt-middleware.ts`）。所以服務的 `assemble()` 不碰 `this.ctx`，列卸載之後宿主手上的資料仍完整。
  *   前後綴**前置／附加**的渲染住在宿主那一側，不在這裡：渲染要訊息型別與 `wrapModelCall`，插件的 `src` 不 import `@nexus/core`，
@@ -27,7 +19,7 @@
  *
  * ## 嚴格插值，而且在掛載當下驗
  *
- * 前後綴裡的 `{{variable}}` 是嚴格的：**未知的變數、註冊了卻沒有值的變數、寫壞的 `{{…}}`
+ * 部署方寫的文字（前後綴、領域包、組織設定）裡的 `{{variable}}` 是嚴格的：**未知的變數、註冊了卻沒有值的變數、寫壞的 `{{…}}`
  * 都拋**，不會把字面的 `{{…}}` 送給模型——一份寫壞的提示詞比一個大聲的失敗更糟。單獨一個 `{{` 而後面沒有 `}}`
  * 是普通的字；代入進去的值不會再被掃一次。
  *
@@ -50,7 +42,7 @@
  *
  * ## 登記：`{{cwd}}` 是工具收的位址，不是主機路徑
  *
- * 這一列登記了 `cwd`，部署者的前後綴可以引用它，出貨值不引用（`@nexus/system-prompt` 檔頭〈接縫的限制〉第 8 列）。
+ * 這一列登記了 `cwd`，部署者寫的文字可以引用它，出貨值不引用（`@nexus/system-prompt` 檔頭〈接縫的限制〉第 8 列）。
  *
  * 我們的檔案工具收的不是主機路徑：`/` 就是工作區根（有 `--workspace` 時），沒有時是基座的虛擬檔案系統，`/` 一樣是它的根。
  * 把主機路徑講給模型，等於給它一個工具收不下的位址（`@nexus/plugin-sandbox-policy` 檔頭記過，用到檔案工具的 30 輪
@@ -153,7 +145,7 @@ function organizationBlock(field: 'domainPack' | 'tenantConfig', raw: string): P
 }
 
 /**
- * 設定對應的段：身分句、核心、領域包、組織設定（這四段開著或有內容才有），然後是前綴、後綴。**前後綴是空字串也登記**
+ * 設定對應的段：身分句（`includeHarnessIdentity` 開著且沒開 `core`）、核心（開 `core`）、領域包與組織設定（有內容），然後是前綴、後綴。**前後綴是空字串也登記**
  * （渲染時空的不佔位）。
  *
  * @param config - 驗過的設定。
@@ -199,7 +191,7 @@ export function systemPromptSectionsOf(config: SystemPromptConfig): readonly Pro
  *
  * @param config - 驗過的設定。
  * @param names - 已登記的變數名字，依登記順序。
- * @throws {SystemPromptTemplateError} 某一格的插值壞了。
+ * @throws {SystemPromptTemplateError} 某一格的插值壞了，或開著 `core` 而 `agentName`、`organizationName` 含 `{{`。
  */
 export function assertTemplatesValid(config: SystemPromptConfig, names: readonly string[]): void {
   const blank = Object.fromEntries(names.map((variable) => [variable, '']));

@@ -26,8 +26,7 @@ description: 出廠系統提示詞改成常駐核心規則，多了優先順序�
 
 ## 遷移
 
-1. 要新的出廠行為：不用改任何設定。覆寫過那一列又想跟上的，寫 `core: true`，`personaPrefix` 留空；開 `core` 時身分句不放
-   （`config` 是整份替換）；助理與組織名稱、行業規則見
+1. 要新的出廠行為：不用改任何設定。覆寫過那一列又想跟上的，寫 `core: true`，`personaPrefix` 留空（`config` 是整份替換）；開 `core` 時身分句不放；助理與組織名稱、行業規則見
    [`docs/operations.md`〈核心提示詞、領域包與組織設定〉](../../../operations.md#核心提示詞領域包與組織設定)。
 2. 要不帶核心：在覆寫檔寫 `includeHarnessIdentity: false`、`personaPrefix: 'You are the internal chatbot assistant of an enterprise, powered by the {{model}} model.'`
    （不寫 `core`）。skill 的說明文字沒有設定可以換回。
