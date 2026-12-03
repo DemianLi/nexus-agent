@@ -201,8 +201,6 @@ HARNESS_SCAN_GUARDS: list[str] = [
 ]
 HARNESS_SCAN_TRIGGER_RE = re.compile(r'^(apps/harness|packages/[^/]+)/src/(?!.*\.(test\.tsx?|d\.[cm]?ts)$).*\.(ts|tsx|mts|cts)$')
 
-# 守衛還讀 `HARNESS_SCAN_TRIGGER_RE` 接不住的檔（清冊、設定、文件、`scripts/`、測試檔），改到它們只跑讀它的那幾支（#3489）。
-# 路徑是舊形狀。守衛開始斷言新的檔時這裡要跟著加。
 _PACKAGE_MANIFEST = r'^packages/[^/]+/package\.json$'
 _VENDOR_MANIFEST = r'^vendor/[^/]+/package\.json$'
 _HARNESS_MANIFEST = r'^apps/harness/package\.json$'

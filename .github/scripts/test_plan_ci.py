@@ -230,8 +230,7 @@ SCRIPT_SCANNERS = guards('session-files-single-owner', 'turn-event-literals')
 ESLINT_READERS = guards('migrated-plugin-gate', f'{SANDBOX}eslint-exclusion.test.ts')
 TEST_FILE_SCANNERS = guards('migrated-plugin-gate', 'no-bare-dispatcher', 'no-group-signal')
 
-# 改到的檔（磁碟上的形狀）→ 該跑的守衛，一支不多一支不少。
-NON_SOURCE_INPUTS: dict[str, set[str]] = {
+GUARD_INPUT_CASES: dict[str, set[str]] = {
     'harness/native/sandbox-spawner/host/src/composition/kernel_host.rs': guards('composition-inventory'),
     'harness/apps/harness/cordis.yml': guards(
         'composition-inventory', 'eval/assembly', 'history-source-log-default', 'release-scripts', 'tool-catalog',
@@ -323,7 +322,7 @@ class ScanGuardTest(unittest.TestCase):
                 self.assertNotIn('apps/harness/src/session-files-single-owner.test.ts', self.selected([path]))
 
     def test_non_source_inputs_run_the_guards_that_read_them(self) -> None:
-        for path, expected in NON_SOURCE_INPUTS.items():
+        for path, expected in GUARD_INPUT_CASES.items():
             with self.subTest(path=path):
                 self.assertEqual(self.selected([path]), expected)
 
