@@ -22,6 +22,7 @@ import * as systemPrompt from './index.js';
 import {
   HARNESS_IDENTITY_SENTENCE,
   mount,
+  renderCorePrompt,
   SystemPromptTemplateError,
   systemPromptConfigSchema,
   systemPromptSectionsOf,
@@ -45,11 +46,16 @@ async function boot(config: unknown = {}, row = 'system-prompt') {
 }
 
 describe('設定', () => {
-  it('三格都選填，回到預設：開身分句、前後綴空', () => {
+  it('全部選填，回到預設：開身分句、前後綴空、沒有核心、領域包與組織設定', () => {
     expect(systemPromptConfigSchema.parse({})).toEqual({
       includeHarnessIdentity: true,
       personaPrefix: '',
       personaSuffix: '',
+      core: false,
+      agentName: 'the internal chatbot assistant',
+      organizationName: 'an enterprise',
+      domainPack: '',
+      tenantConfig: '',
     });
   });
 
@@ -73,6 +79,46 @@ describe('設定對應的三段', () => {
       'deployment:persona-prefix',
       'deployment:persona-suffix',
     ]);
+  });
+});
+
+describe('核心、領域包、組織設定', () => {
+  const sectionsOf = (config: unknown) =>
+    systemPromptSectionsOf(systemPromptConfigSchema.parse(config));
+
+  it('三塊依序排在身分句之後、前綴之前；名字代進核心', () => {
+    const sections = sectionsOf({
+      core: true,
+      agentName: 'Ada',
+      organizationName: 'Acme',
+      domainPack: '  行業規則\n',
+      tenantConfig: '組織設定',
+    });
+    expect(sections.map((section) => section.name)).toEqual([
+      'harness:identity',
+      'harness:core',
+      'deployment:domain-pack',
+      'deployment:tenant-config',
+      'deployment:persona-prefix',
+      'deployment:persona-suffix',
+    ]);
+    const orders = sections.map((section) => section.order);
+    expect(orders).toEqual([...orders].sort((left, right) => left - right));
+    expect(sections[1]!.text).toBe(renderCorePrompt('Ada', 'Acme'));
+    expect(sections[2]!.text).toBe('<domain_pack>\n行業規則\n</domain_pack>');
+    expect(sections[3]!.text).toBe('<tenant_config>\n組織設定\n</tenant_config>');
+  });
+
+  it('沒開、空的、只有空白：整塊不登記', () => {
+    expect(
+      sectionsOf({ domainPack: '  \n ', tenantConfig: '' }).map((section) => section.name),
+    ).toEqual(['harness:identity', 'deployment:persona-prefix', 'deployment:persona-suffix']);
+  });
+
+  it('領域包不需要核心開著', () => {
+    expect(sectionsOf({ domainPack: '規則' }).map((section) => section.name)).toContain(
+      'deployment:domain-pack',
+    );
   });
 });
 
@@ -253,6 +299,33 @@ describe('掛載當下驗', () => {
       'system-prompt 的 personaSuffix 有寫壞的變數引用 "{{a b}}"：變數名要符合 /^[a-z][a-z0-9_]*$/u',
     );
   });
+
+  it.each(['agentName', 'organizationName'])(
+    '%s 含 "{{"：核心開著時那一列起不來，指名這一格',
+    async (field) => {
+      expect(await failureOf({ core: true, [field]: 'x {{' })).toBe(
+        `system-prompt 的 ${field} 不能含 "{{"`,
+      );
+    },
+  );
+
+  it('核心沒開：兩個名字用不到，不驗', async () => {
+    const run = await boot({ agentName: 'x {{' });
+    try {
+      expect(run.service).toBeDefined();
+    } finally {
+      await run.dispose();
+    }
+  });
+
+  it.each(['domainPack', 'tenantConfig'])(
+    '%s 寫了不存在的變數：那一列起不來，指名這一格',
+    async (field) => {
+      expect(await failureOf({ [field]: '{{nope}}' })).toBe(
+        `system-prompt 的 ${field} 引用了不存在的變數 "{{nope}}"；可用的變數：model、cwd`,
+      );
+    },
+  );
 
   it('壞的設定先驗後建：失敗時 root 上沒有服務', async () => {
     const run = await boot({ personaPrefix: '{{nope}}' });

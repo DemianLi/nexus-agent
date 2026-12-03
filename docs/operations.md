@@ -3211,8 +3211,30 @@ thread 的第一句話開跑、主回覆的第一次模型呼叫送出之後，�
   **啟動失敗**（CLI 與 `serve` 都在進對話、印網址之前報出來，指名是哪一格哪個變數）。不是空字串、也不是原樣保留。
 - **`{{cwd}}` 是 `/`**：agent 看到的檔案系統是虛擬的（掛了 `--workspace` 也是），
   真實路徑不會告訴模型。
-- 三格都空、身分句也關掉時，這顆 middleware 根本不掛。
+- 沒有任何一段有字（身分句關掉、其餘都空或沒開）時，這顆 middleware 根本不掛。
 - 這一列是必掛的：`disabled: true` 或設定寫壞，整個起不來。
+
+#### 核心提示詞、領域包與組織設定
+
+同一列另有五格（[#3502](https://github.com/DemianLi/nexus-agent/issues/3502)），出貨清單都沒寫，也就是都不開：
+
+| 鍵 | 預設 | 作用 |
+| --- | --- | --- |
+| `core` | `false` | 放上核心規則。英文原稿在 [`core.en.md`](../harness/packages/nexus-plugin-system-prompt/core/core.en.md)，中文對照 [`core.zh.md`](../harness/packages/nexus-plugin-system-prompt/core/core.zh.md) 不出貨 |
+| `agentName` | `the internal chatbot assistant` | 核心裡的助理名稱 |
+| `organizationName` | `an enterprise` | 核心裡的組織名稱 |
+| `domainPack` | 空 | 行業規則原文，建議 800 字內；門檻值、SOP、聯絡人不放這裡 |
+| `tenantConfig` | 空 | 組織自己的設定原文 |
+
+三塊依「核心、領域包、組織設定」排在身分句之後、`personaPrefix` 之前；空的整塊不出現。子代理同樣帶著。
+核心的第一塊已經講了身分：開 `core` 時，請在同一份 `config` 寫 `includeHarnessIdentity: false`、不要寫 `personaPrefix`（程式不會替你關）。
+`domainPack`、`tenantConfig` 跟前後綴一樣是嚴格插值；`core` 開著時 `agentName`、`organizationName` 不能含 `{{`。
+身分句、這三塊與前綴合起來算 `system-prompt-prefix` 的注入預算（必帶，見〈各注入源的用量〉那張表），超過時組不起 thread。
+
+完整的判斷方法不常駐，是一份 skill：[`judgment-method/SKILL.md`](../harness/packages/nexus-plugin-system-prompt/skills/judgment-method/SKILL.md)
+（中文對照 [`judgment-method.zh.md`](../harness/packages/nexus-plugin-system-prompt/core/judgment-method.zh.md) 不出貨）。
+出貨清單不會自己登記它：把整個 `judgment-method/` 資料夾放進工作區的 `skills/`，清單上就列得出來，模型需要時用 `read_file` 讀全文。
+工作區裡只要有任何一份 skill，系統提示詞就多一段 skill 指引。
 
 ### 時間讀數：`time-context`
 
