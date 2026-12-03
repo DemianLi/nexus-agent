@@ -657,9 +657,9 @@ describe('各注入源的用量（#2777）', () => {
     expect(measures).toEqual([
       [
         { id: 'agent-instructions', bytes: bytes(humans[1]?.text), limit: 65536 },
-        { id: 'file-reference', bytes: block('\n`@` 開頭的是') },
-        { id: 'nexus:approval-policy', bytes: block('\n需要核准的操作會經由') },
-        { id: 'sandbox:policy', bytes: block('\n目前的檔案政策') },
+        { id: 'file-reference', bytes: block('\nA path starting with `@`') },
+        { id: 'nexus:approval-policy', bytes: block('\nActions that need approval are sent') },
+        { id: 'sandbox:policy', bytes: block('\nCurrent file policy') },
         { id: 'skill-catalog', bytes: block('## Skills System'), limit: 32768 },
         { id: 'skill-invocation', bytes: bytes(humans[2]?.text), limit: 65536 },
         // 頭段接上時後面多空一行（`prepend`），那兩個位元組不算在段裡。

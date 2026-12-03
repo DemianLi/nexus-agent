@@ -240,10 +240,7 @@ export const MAX_GUIDANCE_BYTES = 16384;
  * 規劃時反饋會從工具結果回來。
  */
 export const EXIT_PLAN_MODE_DESCRIPTION =
-  '只在計劃模式下使用。提交計劃供人評審，獲准後離開計劃模式。' +
-  '送完整的 Markdown 計劃，以一個為計劃命名的 # 標題開頭。' +
-  '對方可以批准（從你的下一步起執行），也可以要求你繼續規劃——' +
-  '那時反饋會從這個工具的結果回來，改完再提交一次。';
+  'Plan mode only: submit your plan for review. If approved, execute it from your next step; otherwise the result carries feedback — revise and resubmit.';
 
 /** 模式外呼叫 `exit_plan_mode` 時回給模型的話。 */
 export const NOT_IN_PLAN_MODE_MESSAGE = `現在不在計劃模式，${EXIT_PLAN_MODE_TOOL_NAME} 沒有東西可以離開，所以沒有執行。`;
@@ -499,7 +496,7 @@ export const EXIT_PLAN_MODE_CONCLUDES_TURN = true;
 /** `exit_plan_mode` 的參數，`input` 模式（同 {@link NexusTool.parameters}）。 */
 const exitPlanModeParameters = z.toJSONSchema(
   z.object({
-    plan: z.string().describe('完整的計劃，Markdown，以一個為計劃命名的 # 標題開頭。'),
+    plan: z.string().describe('The full Markdown plan, starting with a # title that names it.'),
   }),
   { io: 'input' },
 ) as NexusTool['parameters'];

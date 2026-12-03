@@ -94,7 +94,7 @@ describe('一次切換搬得動兩個消費者', () => {
       const wrote = before.messages.find((message) => message.getType() === 'tool');
       // **反例先跑**：切之前這一模一樣的呼叫是過的。少了它，一個永遠擋的實作也全綠。
       expect(wrote?.text).not.toContain('唯讀');
-      expect(systemPrompt(model)).toContain('目前的檔案政策：workspace-write');
+      expect(systemPrompt(model)).toContain('Current file policy: workspace-write');
 
       const switched = await built.commands.find(PERMISSION_COMMAND_NAME)?.handler({
         commandId: 'switch',
@@ -110,8 +110,8 @@ describe('一次切換搬得動兩個消費者', () => {
       const denied = after.messages.filter((message) => message.getType() === 'tool').at(-1);
       expect(denied?.text).toContain('這個 backend 是唯讀的');
       // 同一次切換，另一個消費者。
-      expect(systemPrompt(model)).toContain('目前的檔案政策：read-only');
-      expect(systemPrompt(model)).not.toContain('目前的檔案政策：workspace-write');
+      expect(systemPrompt(model)).toContain('Current file policy: read-only');
+      expect(systemPrompt(model)).not.toContain('Current file policy: workspace-write');
     } finally {
       detach();
       await built.dispose();

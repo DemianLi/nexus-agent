@@ -285,15 +285,12 @@ export function escalationReason(target: string, mode: SandboxMode, justificatio
  * 換一條路再寫一次。
  */
 export const SANDBOX_ESCALATION_DESCRIPTION =
-  '檔案變更被圍堵擋下來、而這件事真的需要更寬的權限時，用這個工具請人核准一次升級。' +
-  '**只在剛被擋下之後用**，file_path 填被擋的那個檔；核准之後把那一次操作原樣重試一次。' +
-  '一次核准只蓋被擋下的那一次操作：同一個檔、同樣的內容、只蓋一次；改了內容就要重新升級。' +
-  '被拒絕時不要換個路徑再寫，去問人為什麼。';
+  'Only right after the sandbox blocked a file change that really needs wider access: ask the user to approve it. Then retry that exact operation once; the approval covers only that file and content. If rejected, do not write elsewhere — ask why.';
 
 const escalationSchema = z.object({
-  file_path: z.string().describe('剛才被擋下的那個檔，照被擋的那次呼叫的寫法填。'),
-  sandbox_permissions: z.enum(ESCALATION_TARGETS).describe('要升到哪一格。選夠用的最窄那一格。'),
-  justification: z.string().describe('一句話，給按核准的人看：為什麼這一次操作需要更寬的權限。'),
+  file_path: z.string().describe('The blocked file, written as in the blocked call.'),
+  sandbox_permissions: z.enum(ESCALATION_TARGETS).describe('Narrowest level that suffices.'),
+  justification: z.string().describe('One sentence for the approver, in their language: why this needs wider access.'),
 });
 
 /** 升級工具的參數，`input` 模式（同 `NexusTool.parameters`）。 */

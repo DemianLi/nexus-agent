@@ -699,7 +699,7 @@ export const CLI_PROBE_FILE = '/cli.md';
  * 那些是部署方的設定，住在出貨清單的 `system-prompt` 那一列，由 `@nexus/plugin-system-prompt` 排在它前後。
  * 這一句是指引，不是 persona，所以留在組裝點。
  */
-const SYSTEM_PROMPT = '需要動用工具時就真的呼叫，不要只在文字裡描述你打算做什麼。';
+const SYSTEM_PROMPT = 'When a step needs a tool, call it; do not just describe what you would do.';
 
 /**
  * 這個組裝等不等得到答覆（`deriveApprovalChannel` 與 `FoldOptions.awaitsAnswer`）：CLI 與 serve 都有人在另一頭，兩個 loop 一樣。

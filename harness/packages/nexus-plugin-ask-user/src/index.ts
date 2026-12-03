@@ -83,28 +83,26 @@ export const ASK_USER_QUESTION_TOOL_NAME = 'ask_user_question';
  * 「模型自己判斷該問」——描述寫成「你可以問」，它就不會問。
  */
 export const ASK_USER_QUESTION_DESCRIPTION =
-  '需要確認、需要人在幾個選項裡挑一個，或者缺了你補不出來的資料時，用這個工具問人，不要自己猜。' +
-  '一次可以送多題，每一題給一個穩定的 id，答案會照那個 id 回來。' +
-  '有明確選項的時候把選項列出來；沒有選項時人可以自由作答。';
+  'Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.';
 
 const optionSchema = z.object({
-  label: z.string().describe('選項的短標籤，直接顯示給人看。'),
-  description: z.string().optional().describe('一句話說明這個選項的取捨或後果。'),
+  label: z.string().describe('Short label shown to the user.'),
+  description: z.string().optional().describe('One-line trade-off.'),
 });
 
 const questionSchema = z.object({
-  id: z.string().describe('這一題的穩定 id，答案會照它回來。'),
-  question: z.string().describe('要問的那句話，具體一點。'),
-  header: z.string().optional().describe('可選的短標題，例如「確認」或「選模式」。'),
+  id: z.string().describe('Stable id; the answer is returned under it.'),
+  question: z.string().describe('The specific question.'),
+  header: z.string().optional().describe('Short title.'),
   options: z
     .array(optionSchema)
     .optional()
-    .describe('可選的選項清單。你有推薦的就放第一個，並在標籤後面加上「（推薦）」。'),
-  multi_select: z.boolean().optional().describe('人可不可以複選。預設單選。'),
+    .describe('Choices. Put your recommendation first and end its label with 「（推薦）」.'),
+  multi_select: z.boolean().optional().describe('Allow several choices. Default false.'),
 });
 
 const askSchema = z.object({
-  questions: z.array(questionSchema).describe('繼續之前要問人的那幾題。'),
+  questions: z.array(questionSchema).describe('Questions to answer before you continue.'),
 });
 
 /**

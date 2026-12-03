@@ -344,7 +344,7 @@ describe('給了選項：模型面', () => {
       expect(run.rootModel.boundToolNames).toContain('list_agents');
       const bound = run.rootModel.prompts[0]!;
       const system = bound.find((message) => message.getType() === 'system')!.text;
-      expect(system).toContain('同一則訊息裡一起呼叫 `subagent`');
+      expect(system).toContain('Launch independent subagents together in one message');
     } finally {
       await run.close();
     }
@@ -362,10 +362,10 @@ describe('並行派那一句只給 root（#2414）', () => {
       await run.say();
       const systemOf = (prompt: (typeof run.workerModel.prompts)[number]): string =>
         prompt.find((message) => message.getType() === 'system')!.text;
-      expect(systemOf(run.rootModel.prompts[0]!)).toContain('同一則訊息裡一起呼叫 `subagent`');
+      expect(systemOf(run.rootModel.prompts[0]!)).toContain('Launch independent subagents together in one message');
       expect(run.workerModel.prompts.length).toBeGreaterThan(0);
       for (const prompt of run.workerModel.prompts) {
-        expect(systemOf(prompt)).not.toContain('同一則訊息裡一起呼叫 `subagent`');
+        expect(systemOf(prompt)).not.toContain('Launch independent subagents together in one message');
       }
     } finally {
       await run.close();

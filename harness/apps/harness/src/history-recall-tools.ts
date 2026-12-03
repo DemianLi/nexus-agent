@@ -52,7 +52,7 @@ const address = {
   entry: z
     .number()
     .optional()
-    .describe('Entry number from the summary <index>, e.g. 2 for "[#2 messages …]".'),
+    .describe('Number from the summary <index>, e.g. 2 for "[#2 messages …]".'),
   segment: z
     .number()
     .optional()
@@ -63,17 +63,17 @@ const address = {
 
 const readSchema = z.strictObject({
   ...address,
-  offset: z.number().optional().describe('Character offset to start from. Defaults to 0.'),
+  offset: z.number().optional().describe('Character offset. Default 0.'),
 });
 
 const searchSchema = z.strictObject({
-  query: z.string().describe('Literal string to look for. Case-insensitive, not a regex.'),
+  query: z.string().describe('Literal string, not a regex.'),
   ...address,
   limit: z
     .number()
     .optional()
     .describe(
-      `Maximum matches to return. Defaults to ${HISTORY_SEARCH_DEFAULT_LIMIT}, at most ${HISTORY_SEARCH_MAX_LIMIT}.`,
+      `Default ${HISTORY_SEARCH_DEFAULT_LIMIT}, max ${HISTORY_SEARCH_MAX_LIMIT}.`,
     ),
 });
 
@@ -113,11 +113,9 @@ function build<Args extends object>(
 export function createHistoryReadTool(lookup: (exec: ToolExec) => SessionLookup): NexusTool {
   return build(
     HISTORY_READ_TOOL_NAME,
-    'Read back, verbatim, a stretch of this conversation that was replaced by a summary. ' +
-      'Pass the entry number shown in the summary <index> (or a segment id from ' +
-      `${HISTORY_SEARCH_TOOL_NAME}; use that tool first when you do not know where the detail is). Returns a transcript page of up to ${HISTORY_READ_PAGE_CHARS} characters; ` +
-      'the last line gives the offset of the next page. Use it when you need an exact detail ' +
-      '(a value, an error string, a file path, what a tool returned) that the summary does not give.',
+    'Read verbatim a part of this conversation that a summary replaced, by <index> entry number or segment id; ' +
+      `if you do not know where the detail is, use ${HISTORY_SEARCH_TOOL_NAME} first. ` +
+      `A page is up to ${HISTORY_READ_PAGE_CHARS} characters and ends with the next offset.`,
     readSchema,
     lookup,
     (events, args) => historyRead(events, defined(args)),
@@ -131,10 +129,8 @@ export function createHistoryReadTool(lookup: (exec: ToolExec) => SessionLookup)
 export function createHistorySearchTool(lookup: (exec: ToolExec) => SessionLookup): NexusTool {
   return build(
     HISTORY_SEARCH_TOOL_NAME,
-    'Search the stretches of this conversation that were replaced by a summary for a literal string ' +
-      '(case-insensitive, not a regex, not semantic). Returns each match with its entry number, a character offset ' +
-      `and surrounding text; pass that entry and offset to ${HISTORY_READ_TOOL_NAME} to read around it. ` +
-      'Messages still in context are not searched.',
+    'Find a literal, case-insensitive string in the parts of this conversation that summaries replaced ' +
+      `(not messages still in context). Returns entry numbers and offsets for ${HISTORY_READ_TOOL_NAME}.`,
     searchSchema,
     lookup,
     (events, args) => historySearch(events, defined(args)),

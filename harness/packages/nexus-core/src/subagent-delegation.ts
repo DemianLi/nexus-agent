@@ -37,12 +37,13 @@ import type { MiddleSection } from './prompt-sections.js';
 export const SUBAGENT_DELEGATION_MIDDLEWARE_NAME = 'nexusSubagentDelegation';
 
 /**
- * 沒有人會被問到的子代理（背景，以及前景自動回絕時）每次模型呼叫看到的那一段。dsh `SUBAGENT_DELEGATION_CONTEXT` 的中文。
+ * 沒有人會被問到的子代理（背景，以及前景自動回絕時）每次模型呼叫看到的那一段。照 dsh `SUBAGENT_DELEGATION_CONTEXT` 逐字。
  */
 export const SUBAGENT_DELEGATION_CONTEXT =
-  '你是被委派的子代理：你的權限範圍在啟動時就固定了，無法在這個 session 裡擴大——' +
-  '需要核准的操作會自動被拒絕。任務需要超出這個範圍時，不要重試被拒絕的操作；' +
-  '在回覆裡說明這個限制，讓委派你的 agent 處理。';
+  'You are a delegated subagent: your permission scope was fixed when you were started and cannot be ' +
+  'widened from inside this session — operations that require approval are rejected automatically. ' +
+  'When the task needs access beyond that scope, do not retry the denied operation; state the ' +
+  'limitation in your reply so the delegating agent can handle it.';
 
 /**
  * 有人會被問到的前景子代理看到的那一段（[#328](https://github.com/DemianLi/nexus-agent/issues/328) 第 1 項）：主對話停著等，需要核准的操作交給使用者決定。
@@ -50,9 +51,10 @@ export const SUBAGENT_DELEGATION_CONTEXT =
  * 問答工具與沙箱升級在子代理裡仍然確定性回絕（各自的句子會講），這一句只管核准閘門。
  */
 export const FOREGROUND_SUBAGENT_DELEGATION_CONTEXT =
-  '你是被委派的子代理：你的權限範圍在啟動時就固定了，無法在這個 session 裡擴大——' +
-  '需要核准的操作會交給使用者決定，在使用者回答之前你會等著。操作被拒絕時，不要重試被拒絕的操作；' +
-  '任務需要超出這個範圍時，在回覆裡說明這個限制，讓委派你的 agent 處理。';
+  'You are a delegated subagent: your permission scope was fixed when you were started and cannot be ' +
+  'widened from inside this session — operations that require approval go to the user, and you wait for ' +
+  'the answer. Do not retry a denied operation; when the task needs access beyond that scope, state the ' +
+  'limitation in your reply so the delegating agent can handle it.';
 
 /**
  * 前景子代理這一刻該看的那一段，跟閘門同一組事實：管道不是 `human`、或政策是 `never`，都沒有人會被問到。

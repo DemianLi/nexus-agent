@@ -46,7 +46,7 @@ describe('出貨組裝的組成表', () => {
     );
     const unlabeled = composition.rows.filter((row) => row.source === undefined && !row.separator);
     expect(unlabeled.map((row) => row.head)).toEqual([
-      '需要動用工具時就真的呼叫，不要只在文字裡描述你打',
+      'When a step needs a tool',
     ]);
   });
 

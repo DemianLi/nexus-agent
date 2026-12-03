@@ -113,7 +113,7 @@ async function turn(wire: WireClient, thread: string, text = '開始。') {
 /** 主對話最後一次請求：標題那幾次呼叫也走這顆模型，帶政策句的才是主對話。 */
 const lastMain = (): readonly BaseMessage[] | undefined =>
   prompts.findLast((prompt) =>
-    prompt.some((message) => message.getType() === 'system' && message.text.includes('需要核准的')),
+    prompt.some((message) => message.getType() === 'system' && message.text.includes('need approval')),
   );
 
 const noticesIn = (prompt: readonly BaseMessage[] | undefined): string[] =>

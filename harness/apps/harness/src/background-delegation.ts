@@ -148,12 +148,12 @@ export interface BackgroundSubagentsOptions {
 }
 
 const subagentSchema = z.object({
-  description: z.string().describe('交給子代理的任務，寫清楚它需要的背景與期待的產出。'),
-  subagent_type: z.string().describe('要用哪一種子代理（見上面的清單）。'),
+  description: z.string().describe('The task, with the context it needs and the output you expect.'),
+  subagent_type: z.string().describe('An agent type listed above.'),
   run_in_background: z
     .boolean()
     .optional()
-    .describe('預設 true：當場回子代理編號，你接著做別的事。要等結果才能往下時傳 false。'),
+    .describe('Default true: returns an id at once. false waits for the result.'),
 });
 
 /** 開了選模型的 `subagent`：多兩個選填欄位（#877）。 */
@@ -161,41 +161,51 @@ const selectingSubagentSchema = subagentSchema.extend({
   model: z
     .string()
     .optional()
-    .describe(
-      '子代理用哪一顆模型（型錄 id）。省略＝沿用你現在用的這顆。先用 list_subagent_models 看可選的。',
-    ),
+    .describe('Model id from list_subagent_models. Omit to keep yours.'),
   reasoning_effort: z
     .string()
     .optional()
-    .describe(
-      '子代理在這顆模型上的推理等級。省略＝這顆模型的預設；換了模型卻沒給，也用新模型的預設。',
-    ),
+    .describe("Reasoning effort for that model. Omit for its default."),
 });
 
 /** 接在描述後面、講怎麼選模型的那一段（#877）。 */
 const SELECTION_DESCRIPTION =
-  '\n\n選模型是選填的：省略 `model` 與 `reasoning_effort` 就沿用你現在的模型。要指定時，先用 `list_subagent_models` ' +
-  '看可選的模型與它的推理等級；換了模型卻沒給推理等級，就用新模型的預設。選模型只在背景委派（`run_in_background` 為 true）時可用。';
+  '\n\n`model` and `reasoning_effort` are optional and need `run_in_background` true; see list_subagent_models.';
 
 /**
- * 基座 `task` 描述裡跟「背景」矛盾的兩句：一次性的生命週期（`ephemeral`）與「每次都是全新的、只回一份最終報告」。
+ * 基座 `task` 描述換掉的幾段：跟背景矛盾的一次性措辭，與只靠它撐字數的用法清單（#3515）。
  * 逐字錨點，**換的是基座 1.13.1 的原文**；原文變了這裡的比對會落空，`background-delegation.test.ts` 的上游絆索會紅，
  * 那時要重讀新的描述再決定怎麼改。
  */
 export const TASK_DESCRIPTION_REWRITES: readonly (readonly [from: string, to: string])[] = [
-  ['Launch an ephemeral subagent', 'Launch a subagent'],
   [
-    'Each invocation is stateless: the agent sees only the prompt you give it and returns a single final report.',
-    'Each new delegation starts fresh: the agent sees only the prompt you give it, and reports its final result when it finishes.',
+    'Launch an ephemeral subagent to handle a complex, multi-step task in an isolated context window.',
+    'Delegate a multi-step task to a subagent with its own context. It sees only your prompt: give full detail and say what to return. Relay its result yourself.',
+  ],
+  ['Available agent types and the tools they have access to:', 'Agent types:'],
+  [
+    'General-purpose agent for researching complex questions, searching for files and content, and executing multi-step tasks. When you are searching for a keyword or file and are not confident that you will find the right match in the first few tries use this agent to perform the search for you. This agent has access to all tools as the main agent.',
+    'Research and multi-step work, with your tools.',
+  ],
+  [
+    '\n\nSpecify subagent_type to select the agent. Usage notes:\n' +
+      '- Launch multiple agents concurrently when their tasks are independent, using a single message with multiple tool calls.\n' +
+      '- Each invocation is stateless: the agent sees only the prompt you give it and returns a single final report. Put full detail in the prompt and state exactly what it should return.\n' +
+      "- The agent's report is not shown to the user; relay a summary yourself.\n" +
+      '- Tell the agent whether to create content, analyze, or only research, since it cannot see the user\'s intent.\n' +
+      "- If an agent's description says to use it proactively, do so without waiting to be asked.\n" +
+      '- When only general-purpose is available, use it for any complex, context-heavy task; it has the same capabilities as the main agent.',
+    '',
   ],
 ];
 
 /** 接在 `task` 描述後面的那一段。 */
-const BACKGROUND_DESCRIPTION = '\n\n子代理預設在背景跑（見 `run_in_background`）。';
+const BACKGROUND_DESCRIPTION =
+  '\n\nSubagents run in the background unless `run_in_background` is false.';
 
 /** 接在系統提示詞後面的那一句。 */
 const PARALLEL_SENTENCE =
-  '要派幾個互不相依的子代理時，在同一則訊息裡一起呼叫 `subagent`，派出去後繼續做有用的事，不要乾等。';
+  'Launch independent subagents together in one message (several `subagent` calls), then keep working instead of waiting.';
 
 /**
  * 那一句的段（#2414）：這一格看得到 `subagent` 才接。`subagent` 是上面那顆 middleware 換掉 `task` 換上的，fold 把段接在它內側，
@@ -329,10 +339,7 @@ export class BackgroundDelegation {
       {
         name: LIST_AGENTS_TOOL_NAME,
         description:
-          'List subagents you started, with their ids, labels, and status. ' +
-          'running means it is working; inactive means it is not currently working. ' +
-          'You will be notified when a subagent finishes; there is no need to keep checking its status. ' +
-          'Use send_message to continue the conversation.',
+          'List your subagents: id, label, status (running or inactive). You are told when one finishes; do not poll.',
         schema: z.object({}),
       },
     );
@@ -385,15 +392,11 @@ export class BackgroundDelegation {
       {
         name: INTERRUPT_AGENT_TOOL_NAME,
         description:
-          'Ask a subagent to stop its current work. This call returns without waiting for it to stop. ' +
-          "You can continue a direct child's conversation later with send_message. " +
-          'Subagents it started will keep running.',
+          'Ask a subagent to stop its current work, without waiting. Its own subagents keep running.',
         schema: z.object({
           agent_id: z
             .string()
-            .describe(
-              'The id of an agent created under you: your direct child or a deeper descendant.',
-            ),
+            .describe('A child or deeper descendant.'),
         }),
       },
     );
@@ -438,15 +441,12 @@ export class BackgroundDelegation {
       {
         name: SEND_MESSAGE_TOOL_NAME,
         description:
-          'Send a message to an agent. A working agent receives it at its next step; an idle agent starts a new turn with it. ' +
-          "Returns delivery confirmation, not the agent's answer.",
+          'Send a message to an agent: it gets it at its next step, or starts a turn if idle. Returns only delivery.',
         schema: z.object({
           agent_id: z
             .string()
-            .describe(
-              'The id of one of your background subagents (from subagent or list_agents), or your direct parent when you are a resident continuable child.',
-            ),
-          message: z.string().describe('The message to deliver to the agent.'),
+            .describe('Your background subagent, or your parent if you are a continuable child.'),
+          message: z.string(),
         }),
       },
     );

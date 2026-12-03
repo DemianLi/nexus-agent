@@ -134,9 +134,8 @@ export const DEFAULT_MAX_FILES = 8;
  * 獨立的檔案時才叫**（尤其是 Office 文件、試算表、簡報），最後回覆交代得了就不必叫。
  */
 export const PRESENT_TOOL_DESCRIPTION =
-  'Declare existing files as final deliverables for the user. ' +
-  'Use it when the user needs a separate file, especially Office documents, spreadsheets, and slide decks; ' +
-  'prefer your final response when that suffices. The user opens the current files; their contents are not copied.';
+  'Declare existing files as final deliverables when the user needs a separate file, such as an Office document; ' +
+  'otherwise answer in your reply.';
 
 /** 這次組裝沒有工作區時回的話，照 dsh。 */
 export const PRESENT_NO_WORKSPACE_MESSAGE = 'present requires a workspace';
@@ -305,13 +304,13 @@ const presentToolSchema = z.object({
             .describe(
               'Path of an existing regular file. Relative paths use the Session working directory.',
             ),
-          description: z.string().optional().describe('Brief description for the user.'),
+          description: z.string().optional().describe('Short description, in their language.'),
         })
         // `.strict()`：落庫的要等於模型以為它寫的。
         .strict(),
     )
     // 4 是建議的每次個數，`maxFiles` 才是真的會拒的上限，兩者不是同一件事。
-    .describe('Usually the 1-2 most important deliverables; at most 4 per call.'),
+    .describe('Usually 1-2 deliverables; at most 4.'),
 });
 
 /**
