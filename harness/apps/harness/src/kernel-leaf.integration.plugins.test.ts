@@ -297,6 +297,55 @@ describe.skipIf(BIN === undefined)(
       },
     );
 
+    it('工作區預放的檔在 /shared：讀得到、不能直接交付，複製進可寫根才交付得到（#3471）', async () => {
+      const workspace = mkdtempSync(join(tmpdir(), 'nkw-'));
+      try {
+        chmodSync(workspace, 0o700);
+        writeFileSync(join(workspace, WORKSPACE_FILE), '部署方放的報告');
+        const call = (name: string, args: Record<string, unknown>): ScriptedTurn => ({
+          content: name,
+          toolCalls: [{ name, args }],
+        });
+        const paired = await startPaired({
+          turns: [
+            call('read_file', { file_path: `/${WORKSPACE_FILE}` }),
+            call('read_file', { file_path: `/shared/${WORKSPACE_FILE}` }),
+            call(PRESENT_TOOL_NAME, { files: [{ path: `/shared/${WORKSPACE_FILE}` }] }),
+            call('copy_file', {
+              source_path: `/shared/${WORKSPACE_FILE}`,
+              destination_path: `/${WORKSPACE_FILE}`,
+            }),
+            call(PRESENT_TOOL_NAME, { files: [{ path: WORKSPACE_FILE }] }),
+            { content: '完成' },
+          ],
+          extraRows: disabledExcept('present'),
+          serveArgs: ['--workspace', workspace],
+        });
+        opened.push(paired);
+        const events = await paired.client.openEvents(paired.thread);
+        await paired.client.runStart(paired.thread, '把工作區的報告交給我');
+        const state = await foldTurn(events);
+        await events.return?.(undefined);
+        const [missing, shared, refused, copied, presented] = state.entries.filter(
+          (entry): entry is ToolEntry => entry.kind === 'tool',
+        );
+        expect(missing?.text, '可寫根裡沒有這個檔').toContain('ENOENT');
+        expect(shared?.text).toContain('部署方放的報告');
+        expect(refused?.error).toContain('it is not on the workspace disk');
+        expect(copied?.status).toBe('done');
+        expect(presented?.text).toBe(`Presented ${WORKSPACE_FILE}`);
+        const delivered: unknown[] = [];
+        for (const session of await sessionsUnder(join(paired.home, 'sessions'))) {
+          for (const event of await closedSessionEvents(session)) {
+            if (event.type === 'deliverables/presented') delivered.push(event.data.files);
+          }
+        }
+        expect(delivered).toEqual([[{ path: WORKSPACE_FILE }]]);
+      } finally {
+        rmSync(workspace, { recursive: true, force: true });
+      }
+    });
+
     it('ask-user 登記時帶的 rootOnly 在組合模式生效：子代理叫它被拒，沒有停下來問人', async () => {
       const paired = await startPaired({
         turns: [
