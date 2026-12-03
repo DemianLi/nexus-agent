@@ -48,6 +48,7 @@ fn consumer(inject: Vec<Inject>) -> Spec {
         name: "consumer".into(),
         inject: inject.into(),
         required: false,
+        events: Vec::new().into(),
         build: Build::Fn(|_| Ok(Box::new(Consumes(SEEN.with(Rc::clone))))),
     }
 }

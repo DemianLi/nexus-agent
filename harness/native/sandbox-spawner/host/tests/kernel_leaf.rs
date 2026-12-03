@@ -33,6 +33,7 @@ fn leaf_spec(link: &LeafLink, key: u32) -> Spec {
         name: format!("leaf-{key}").into(),
         inject: Vec::new().into(),
         required: false,
+        events: Vec::new().into(),
         build: Build::Dyn(Arc::new(move |_| {
             Ok(Box::new(
                 LeafRow::new(&link, key).providing(|cx| cx.provide(Provided).map_err(Into::into)),
@@ -46,6 +47,7 @@ fn consumer_spec() -> Spec {
         name: "consumer".into(),
         inject: vec![Inject::owned("leaf-svc", None)].into(),
         required: false,
+        events: Vec::new().into(),
         build: Build::Dyn(Arc::new(|_| Ok(Box::new(Consumer)))),
     }
 }
