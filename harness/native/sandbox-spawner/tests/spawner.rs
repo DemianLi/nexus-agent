@@ -9,6 +9,8 @@ mod common;
 
 use nexus_sandbox_spawner::protocol::{self, Event, FailKind, Mode, Request, Spawn};
 use std::io::{Read, Write};
+use std::os::fd::OwnedFd;
+use std::os::unix::net::UnixDatagram;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -1668,6 +1670,73 @@ fn exec_mode_says_so_when_landlock_is_partial() {
         .output()
         .unwrap();
     assert!(String::from_utf8_lossy(&out.stderr).contains("部分強制"));
+}
+
+/// stderr 接到資料報 socket，每次 `write` 各是一個訊息，所以分次寫看得出來。
+fn stderr_writes(cmd: &mut Command) -> Vec<String> {
+    let (read, write) = UnixDatagram::pair().expect("socketpair");
+    read.set_read_timeout(Some(Duration::from_millis(20)))
+        .expect("read timeout");
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::from(OwnedFd::from(write)))
+        .spawn()
+        .expect("spawn");
+    // `Command` 還握著寫端；測試端讀的是資料報，不靠 EOF。
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut writes = Vec::new();
+    let mut buffer = vec![0; 64 * 1024];
+    loop {
+        let exited = child.try_wait().expect("try_wait").is_some();
+        match read.recv(&mut buffer) {
+            Ok(n) => writes.push(String::from_utf8_lossy(&buffer[..n]).into_owned()),
+            Err(_) if exited => return writes,
+            Err(_) => {}
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("子行程沒在時限內結束：{writes:?}");
+        }
+    }
+}
+
+/// `--exec`、`--guard` 的 stderr 是呼叫端的，跟呼叫端與別的子行程共用，所以一行只能寫一次。
+#[test]
+fn every_exec_and_guard_message_is_one_write() {
+    let ws = temp_dir("ws");
+    let mut partial = Command::new(SPAWNER);
+    partial
+        .env("NEXUS_SPAWNER_TEST_ABI_CAP", "3")
+        .arg("--exec");
+    for root in exec_readable() {
+        partial.arg("--read").arg(String::from_utf8(root).unwrap());
+    }
+    partial.arg("--write").arg(&ws).args(["--", "/no/such/program"]);
+    let mut bad_usage = Command::new(SPAWNER);
+    bad_usage.args(["--exec", "--no-such-flag"]);
+    let mut guard_usage = Command::new(SPAWNER);
+    guard_usage.arg("--guard");
+    let mut guard_exec = Command::new(SPAWNER);
+    guard_exec.args(["--guard", "--", "/no/such/program"]);
+    for (mut cmd, expected) in [
+        (partial, vec!["部分強制", "exec："]),
+        (bad_usage, vec![""]),
+        (guard_usage, vec!["--guard 的用法"]),
+        (guard_exec, vec!["exec："]),
+    ] {
+        let writes = stderr_writes(&mut cmd);
+        assert_eq!(writes.len(), expected.len(), "一行分幾次寫：{writes:?}");
+        for (write, part) in writes.iter().zip(expected) {
+            assert!(
+                write.starts_with("nexus-sandbox-spawner: ")
+                    && write.ends_with('\n')
+                    && write.contains(part),
+                "{writes:?}"
+            );
+        }
+    }
 }
 
 #[test]

@@ -3295,6 +3295,12 @@ fn a_host_that_cannot_take_a_revoke_is_killed_once_per_reap_and_restarts() {
     let err = std::fs::read(h.dir.join("supervisor.err")).unwrap();
     let err = String::from_utf8_lossy(&err);
     assert_eq!(err.matches("收不下撤銷").count(), 1, "{err}");
+    // 走 `say!`：整行一次寫出，前綴跟監督行程其他訊息一樣。
+    assert!(
+        err.lines()
+            .any(|l| l.starts_with("[nexus-supervisor] 宿主 ") && l.ends_with("收不下撤銷，殺掉它")),
+        "{err}"
+    );
 }
 
 /// 宿主對活著的對話行程回報 `unregistered`：那是它那一筆還沒寫進宿主的 pipe（宿主剛起來或剛重起、或還排在監督行程這邊），
