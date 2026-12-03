@@ -228,6 +228,10 @@ VENDOR_MANIFEST_READERS = guards(
 )
 SCRIPT_SCANNERS = guards('session-files-single-owner', 'turn-event-literals')
 ESLINT_READERS = guards('migrated-plugin-gate', f'{SANDBOX}eslint-exclusion.test.ts')
+PACKAGE_TS_WALKERS = guards(
+    'interception-index', 'known-event-types', 'no-bare-dispatcher', 'persistence-changes', 'persistence-schema',
+    'session-files-single-owner', 'session-resume-doors', 'state-readers', 'tool-error-prefix', 'turn-event-literals',
+)
 TEST_FILE_SCANNERS = guards('migrated-plugin-gate', 'no-bare-dispatcher', 'no-group-signal')
 
 GUARD_INPUT_CASES: dict[str, set[str]] = {
@@ -260,7 +264,8 @@ GUARD_INPUT_CASES: dict[str, set[str]] = {
     'docs/persistence-changes/2026-10-23-initial.md': guards('persistence-changes'),
     'harness/apps/harness/src/fixtures/session-format/v2/expected.json': guards('history-source-log-default'),
     'eslint.config.js': ESLINT_READERS,
-    'harness/packages/nexus-plugin-echo/eslint.config.js': ESLINT_READERS,
+    'harness/packages/nexus-plugin-echo/eslint.config.js': ESLINT_READERS | SCRIPT_SCANNERS,
+    'harness/packages/nexus-plugin-echo/vitest.config.ts': PACKAGE_TS_WALKERS,
     'harness/scripts/session-format-fixtures/generate.ts': SCRIPT_SCANNERS,
     'harness/scripts/verify-lib-manifests.ts': SCRIPT_SCANNERS | guards('lib-manifests'),
     'harness/scripts/gen-typecheck-projects.ts': SCRIPT_SCANNERS | guards('typecheck-projects'),
