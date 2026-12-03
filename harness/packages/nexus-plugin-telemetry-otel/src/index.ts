@@ -249,10 +249,7 @@ function pipelineOf(options: TelemetryOtelOptions): Pipeline {
  * **一份服務給整個行程的每條 thread 用**：任一條 thread 收掉時協調器會叫 `shutdown()`，這裡把當下那條流水線排空、關掉，
  * 之後的 `emit`（別條還開著的 thread）起一條新的。
  *
- * **前提：最後一次 `shutdown()` 之後沒有 `emit`**，那之後起的流水線沒有人排。`emit` 只由會話協調器叫，協調器收掉時先退訂日誌
- * 再叫 `shutdown()`；`attachSessions` 把手的 `detach()` 另外退掉對會話註冊表的訂閱。組裝的 `dispose()` 不退那個訂閱：沒先
- * `detach()` 就收、之後又在同一份註冊表開新會話，那一份的 `emit` 沒有人排。CLI 走這條收尾，靠的是它在各輪結束後才收、
- * 也沒有背景派出。
+ * **前提：最後一次 `shutdown()` 之後沒有 `emit`**，那之後起的流水線沒有人排；這裡不擋，由呼叫端保證。
  */
 export class OpenTelemetrySessionService implements SessionTelemetryBackend {
   readonly sharing: SessionTelemetryBackend['sharing'];
