@@ -73,7 +73,7 @@ pub use service::{Inject, Range, SemverError, Service, ServiceKey, Version};
 
 use deadline::Timer;
 use event::{Callback, Listener};
-use fiber::{Entry, Fiber, Phase};
+use fiber::{Entry, Fiber, Phase, Placement, TreeStep};
 use graph::GraphLog;
 use service::{Impl, Store};
 
@@ -472,7 +472,7 @@ pub enum KernelEvent {
         error: String,
     },
     /// waterfall 停在 `fiber` 的 listener（同一次先送過它的 `ListenerFailed`）。`completed` 是之前做完幾個，
-    /// `output` 是最後一個做完的結果（[`WaterfallEvent::record`]）。
+    /// `output` 是停下前的值（[`Flow::Stopped`]）的 [`WaterfallEvent::record`]。
     WaterfallStopped {
         fiber: FiberId,
         name: String,
@@ -796,14 +796,14 @@ impl Kernel {
     /// `E` 的模式不是 emit 回 [`KernelError::WrongMode`]。
     pub fn emit<E: Event>(&mut self, event: &E) -> Result<(), KernelError> {
         self.check_event::<E>(None, |m| m == Mode::Emit)?;
-        self.dispatch(&Subject::root(), event);
+        self.dispatch_notify(&Subject::root(), event);
         Ok(())
     }
 
     /// 同 [`Kernel::emit`]，送 serial 事件。
     pub fn serial<E: Event>(&mut self, event: &E) -> Result<(), KernelError> {
         self.check_event::<E>(None, |m| m == Mode::Serial)?;
-        self.dispatch(&Subject::root(), event);
+        self.dispatch_notify(&Subject::root(), event);
         Ok(())
     }
 
@@ -1159,16 +1159,15 @@ impl Kernel {
         self.events.push(event);
     }
 
-    /// 從根到這個 fiber 每一層的排序鍵，字典序就是期望樹的先後。
-    pub(crate) fn tree_position(&self, id: FiberId) -> Vec<(bool, bool, u32)> {
+    /// 從根到這個 fiber 的路徑，字典序就是期望樹的先後。
+    pub(crate) fn tree_position(&self, id: FiberId) -> Vec<TreeStep> {
         let mut path = Vec::new();
         let mut at = self.fiber(id);
         while let Some(f) = at {
-            path.push((
-                f.candidate.is_some(),
-                f.row.is_none(),
-                f.row.unwrap_or(f.mounted),
-            ));
+            path.push(TreeStep {
+                candidate: f.candidate.is_some(),
+                placement: f.placement,
+            });
             at = f.parent.and_then(|p| self.fiber(p));
         }
         path.reverse();
@@ -1205,7 +1204,7 @@ impl Kernel {
                     Ok(id) => {
                         if let Some(f) = self.fiber_mut(id) {
                             f.key = Some(spec.name.to_string());
-                            f.row = Some(index);
+                            f.placement = Placement::Row(index);
                         }
                     }
                     Err(error) => {
@@ -1236,7 +1235,7 @@ impl Kernel {
                 } => {
                     let id = self.mount_group(parent, name, rows.clone(), owner.clone());
                     if let Some(f) = self.fiber_mut(id) {
-                        f.row = Some(index);
+                        f.placement = Placement::Row(index);
                     }
                 }
             }
@@ -1244,7 +1243,6 @@ impl Kernel {
         Ok(())
     }
 
-    /// `parent` 底下下一批列從第幾個位置排起：同一個父插件分兩次 `load`，後一批排在前一批後面。
     fn next_row_under(&self, parent: FiberId) -> u32 {
         let Some(p) = self.fiber(parent) else {
             return 0;
@@ -1255,9 +1253,11 @@ impl Kernel {
                 fiber::Entry::Child(c) => self.fiber(*c),
                 _ => None,
             })
-            .filter(|c| c.alive && c.candidate.is_none())
-            .filter_map(|c| c.row)
-            .map(|row| row + 1)
+            .filter(|c| c.alive && c.candidate == p.candidate)
+            .filter_map(|c| match c.placement {
+                Placement::Row(row) => Some(row + 1),
+                Placement::Mounted(_) => None,
+            })
             .max()
             .unwrap_or(0)
     }
@@ -1372,7 +1372,7 @@ impl Kernel {
             p.children_mounted += 1;
         }
         if let Some(c) = self.fiber_mut(child) {
-            c.mounted = mounted;
+            c.placement = Placement::Mounted(mounted);
         }
         let subject = self.fiber(parent).map(|p| p.subject.clone());
         if let Some(c) = self.fiber_mut(child).filter(|c| c.candidate.is_none()) {
@@ -1699,11 +1699,11 @@ impl Cx<'_> {
 
     fn subscribe<E: Event>(
         &mut self,
-        fits: impl FnOnce(Mode) -> bool,
+        accepts: impl FnOnce(Mode) -> bool,
         options: SubscribeOptions,
         callback: Callback,
     ) -> Result<(), KernelError> {
-        self.kernel.check_event::<E>(Some(self.fiber), fits)?;
+        self.kernel.check_event::<E>(Some(self.fiber), accepts)?;
         self.kernel.can_register(self.fiber)?;
         let id = self.kernel.add_listener::<E>(self.fiber, options, callback);
         if let Some(f) = self.kernel.fiber_mut(self.fiber) {
@@ -1717,7 +1717,7 @@ impl Cx<'_> {
         self.kernel
             .check_event::<E>(Some(self.fiber), |m| m == Mode::Emit)?;
         let source = self.source();
-        self.kernel.dispatch(&source, event);
+        self.kernel.dispatch_notify(&source, event);
         Ok(())
     }
 
@@ -1726,7 +1726,7 @@ impl Cx<'_> {
         self.kernel
             .check_event::<E>(Some(self.fiber), |m| m == Mode::Serial)?;
         let source = self.source();
-        self.kernel.dispatch(&source, event);
+        self.kernel.dispatch_notify(&source, event);
         Ok(())
     }
 

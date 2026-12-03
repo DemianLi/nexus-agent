@@ -89,9 +89,9 @@
 - **事件型別**是名稱、schema 雜湊與固定的派發模式（emit、serial、waterfall）。Rust 型別由 `Event` 的常數給（沒寫就是 emit 與空雜湊）；插件的 manifest 用 `events` 宣告同一把鍵。宣告了某個名稱的插件，用鍵不同的型別登記或送出回 `EventMismatch`；沒宣告的名稱不查。用錯模式回 `WrongMode`。
 - listener 收到的是同一個 Rust 型別的事件，名稱一樣、型別不同的不會互相收到。
 - 派發時先取一份 listener 的固定快照；派發途中新登記或收掉的不影響這一次。
-- **順序**照期望樹：父在子前面，同層照列在樹上的先後；不是照列掛的（`mount`、`Cx::plugin`）排在列後面、照掛上的先後；同一個 fiber 的照登記先後。重新 apply、被提交換掉的列位置不變；提交插列或換順序，切換時才套上，切換之前候選排在同層現行的列後面。
+- **順序**照期望樹：父在子前面，同層照列在樹上的先後；不是照列掛的（`mount`、`Cx::plugin`）排在列後面、照掛上的先後；同一個 fiber 的照登記先後。重新 apply、被提交換掉的列位置不變；提交插列或換順序，切換時才套上，切換之前候選排在同層所有現行的 fiber 後面。
 - **emit 與 serial**：一個回完才呼叫下一個。每個 listener 各自接錯：一個回錯，內核記一筆 `ListenerFailed`，其他照跑，送的一方不會收到這個錯。本地 listener 全是同步呼叫，所以兩種跑起來一樣；差別要到跨行程的 listener 才看得出來（設計：emit 不等回覆、serial 逐個等，#3467）。
-- **waterfall**：listener 收前一個的結果、回下一個。停在第一個沒做完的（回錯或被重入），後面的不呼叫；呼叫方拿到 `Flow::Stopped`，帶最後一個做完的結果，內核在 `ListenerFailed` 之後記一筆 `WaterfallStopped`，帶做完幾個與那個結果的文字（`WaterfallEvent::record`）。
+- **waterfall**：listener 收前一個的結果、回下一個。停在第一個沒做完的（回錯或被重入），後面的不呼叫；呼叫方拿到 `Flow::Stopped`，帶停下前的值（最後一個做完的結果；一個都沒做完就是送進去的值），內核在 `ListenerFailed` 之後記一筆 `WaterfallStopped`，帶做完幾個與那個值的文字（`WaterfallEvent::record`）。
 - listener 派發途中又觸發自己（重入）時，那一次不呼叫它，記成 `ListenerFailed`。
 - **訂閱選項**：`from` 是主體前綴，內核在呼叫之前比送出方的主體（發事件那個 fiber 的主體，宿主送的是空主體），不符的當作沒訂。`once` 在第一次呼叫之前註銷，回錯也算；被篩掉的不消耗。
 - `internal/` 開頭的名稱只給內核用：插件不能登記、也不能送。內核自己的事件走 `drain_events`，不經事件匯流排。

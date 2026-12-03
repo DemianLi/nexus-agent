@@ -34,7 +34,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use super::binding::Subject;
-use super::fiber::Entry;
+use super::fiber::{Entry, Placement};
 use super::service::Impl;
 use super::{
     ConfigError, FiberId, Health, Kernel, KernelError, KernelEvent, Plugin, Reject, Rejected, Row,
@@ -102,8 +102,7 @@ enum Fresh {
 struct Plan {
     adds: Vec<(FiberId, u32, Fresh)>,
     replaces: Vec<(FiberId, u32, Fresh)>,
-    /// 留下的 fiber 在新樹裡的位置，切換時套上。
-    positions: Vec<(FiberId, u32)>,
+    kept_rows: Vec<(FiberId, u32)>,
     removes: Vec<FiberId>,
     groups: Vec<(FiberId, Vec<Row>)>,
     levels: Vec<(FiberId, Vec<Row>)>,
@@ -113,7 +112,7 @@ pub(crate) struct Commit {
     pub id: u64,
     roots: Vec<FiberId>,
     doomed: Vec<FiberId>,
-    positions: Vec<(FiberId, u32)>,
+    kept_rows: Vec<(FiberId, u32)>,
     groups: Vec<(FiberId, Vec<Row>)>,
     levels: Vec<(FiberId, Vec<Row>)>,
     pub staged: HashMap<(&'static str, Subject), u64>,
@@ -175,7 +174,7 @@ impl Kernel {
             id,
             roots,
             doomed,
-            positions: plan.positions,
+            kept_rows: plan.kept_rows,
             groups: plan.groups,
             levels: plan.levels,
             staged: HashMap::new(),
@@ -227,7 +226,7 @@ impl Kernel {
                     match matched {
                         Some(old) if self.unchanged(old, &spec, config) => {
                             used.insert(old);
-                            plan.positions.push((old, index));
+                            plan.kept_rows.push((old, index));
                         }
                         Some(old) => {
                             used.insert(old);
@@ -245,7 +244,7 @@ impl Kernel {
                             .is_some_and(|f| f.group_rows.is_some() && f.owner == *owner) =>
                     {
                         used.insert(old);
-                        plan.positions.push((old, index));
+                        plan.kept_rows.push((old, index));
                         self.plan_level(old, rows, &format!("{here}/"), plan)?;
                         plan.groups.push((old, rows.clone()));
                     }
@@ -378,7 +377,7 @@ impl Kernel {
         };
         if let Some(f) = self.fiber_mut(id) {
             f.candidate = Some(commit);
-            f.row = Some(row);
+            f.placement = Placement::Row(row);
         }
         id
     }
@@ -503,9 +502,9 @@ impl Kernel {
         for old in &commit.doomed {
             self.request_dispose(*old);
         }
-        for (kept, row) in commit.positions {
+        for (kept, row) in commit.kept_rows {
             if let Some(f) = self.fiber_mut(kept) {
-                f.row = Some(row);
+                f.placement = Placement::Row(row);
             }
         }
         for (group, rows) in commit.groups {

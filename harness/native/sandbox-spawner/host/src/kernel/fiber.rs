@@ -56,6 +56,22 @@ pub(crate) enum Phase {
     },
 }
 
+/// fiber 在同層裡排哪裡；變體的先後就是事件呼叫的先後。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Placement {
+    /// 照列掛上的，在同層列裡的位置。
+    Row(u32),
+    /// 不是照列掛的，父 fiber 底下第幾個掛上的。
+    Mounted(u32),
+}
+
+/// 欄位的先後就是比較的先後。
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct TreeStep {
+    pub candidate: bool,
+    pub placement: Placement,
+}
+
 pub(crate) struct Fiber {
     pub name: String,
     pub parent: Option<FiberId>,
@@ -73,10 +89,7 @@ pub(crate) struct Fiber {
     pub error: Option<String>,
     pub disabled: Option<String>,
     pub key: Option<String>,
-    /// 照列掛上的在同層列裡的位置；不是照列掛的是 `None`。跟 `mounted` 一起決定事件的呼叫順序。
-    pub row: Option<u32>,
-    /// 父 fiber 底下第幾個掛上的。
-    pub mounted: u32,
+    pub placement: Placement,
     pub children_mounted: u32,
     pub group_rows: Option<Vec<Row>>,
     pub candidate: Option<u64>,
@@ -124,8 +137,7 @@ impl Fiber {
             error: None,
             disabled: None,
             key: None,
-            row: None,
-            mounted: 0,
+            placement: Placement::Mounted(0),
             children_mounted: 0,
             group_rows: None,
             candidate: None,

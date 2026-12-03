@@ -70,7 +70,6 @@ macro_rules! gates {
 }
 gates!(G0 "gate-0" 0, G1 "gate-1" 1, G2 "gate-2" 2, G3 "gate-3" 3);
 
-/// 第 `n` 道閘依賴第 `n-1` 道，所以綁越後面閘的列越晚 apply。
 struct Gate(usize);
 impl Plugin for Gate {
     fn apply(&mut self, cx: &mut Cx<'_>) -> Result<Applied, PluginError> {
@@ -111,7 +110,6 @@ struct Leaf {
     fail: bool,
 }
 
-/// 登記三種模式各一個 listener。
 struct Listens(Leaf);
 impl Plugin for Listens {
     fn apply(&mut self, cx: &mut Cx<'_>) -> Result<Applied, PluginError> {
@@ -165,7 +163,6 @@ fn leaf_row(leaf: &Leaf) -> Row {
             Some(GATE_NAMES[leaf.gate]),
             Build::Dyn(Arc::new(move |_| Ok(Box::new(Listens(built.clone()))))),
         )),
-        // 提交只比 `Spec`（build 比指標）與設定；沿用同一個設定值時，換過內容的列要看得出來。
         config: json::parse(
             format!(
                 r#"{{"once":{},"fail":{},"gate":{}}}"#,
@@ -178,7 +175,6 @@ fn leaf_row(leaf: &Leaf) -> Row {
     }
 }
 
-/// 同一個 `Leaf` 重用同一個 `Row`，沒變的列在提交時才認得出沒變。
 #[derive(Default)]
 struct Rows(Vec<(Leaf, Row)>);
 
@@ -503,6 +499,29 @@ fn a_parent_runs_before_its_children_and_mounted_plugins_run_after_rows() {
 }
 
 #[test]
+fn a_candidate_that_loads_twice_keeps_the_second_batch_after_the_first() {
+    struct Parent;
+    impl Plugin for Parent {
+        fn apply(&mut self, cx: &mut Cx<'_>) -> Result<Applied, PluginError> {
+            cx.load(&[leaf_row(&leaf("first", 2))])?;
+            cx.load(&[leaf_row(&leaf("second", 0))])?;
+            // 閘排在最後，`second` 才會比 `first` 先登記。
+            cx.load(&gate_rows())?;
+            Ok(Applied::Done)
+        }
+    }
+    let (mut k, t0) = boot(&[]);
+    let tree = vec![Row::Plugin {
+        spec: Arc::new(spec("parent", None, Build::Fn(|_| Ok(Box::new(Parent))))),
+        config: Value::Null,
+        disabled: false,
+    }];
+    k.commit(&Tree::new(tree)).unwrap();
+    settle(&mut k, t0);
+    assert_eq!(emitted(&mut k), ["first", "second"]);
+}
+
+#[test]
 fn a_candidate_runs_after_the_current_rows_until_the_commit_switches() {
     struct Waits;
     impl Plugin for Waits {
@@ -525,19 +544,20 @@ fn a_candidate_runs_after_the_current_rows_until_the_commit_switches() {
         static READY: RefCell<bool> = const { RefCell::new(false) };
     }
     let mut rows = Rows::default();
-    let (mut k, t0) = boot_nodes(&mut rows, &[Node::Leaf(leaf("old", 0))]);
+    let nodes = [Node::Leaf(leaf("pre", 0)), Node::Leaf(leaf("old", 0))];
+    let (mut k, t0) = boot_nodes(&mut rows, &nodes);
     let mut tree = vec![Row::Plugin {
         spec: Arc::new(spec("new", None, Build::Fn(|_| Ok(Box::new(Waits))))),
         config: Value::Null,
         disabled: false,
     }];
-    tree.extend(rows.tree(&[Node::Leaf(leaf("old", 0))]));
+    tree.extend(rows.tree(&nodes));
     k.commit(&Tree::new(tree)).unwrap();
     k.run(t0);
-    assert_eq!(emitted(&mut k), ["old", "new"]);
+    assert_eq!(emitted(&mut k), ["pre", "old", "new"]);
     READY.with(|r| *r.borrow_mut() = true);
     settle(&mut k, t0);
-    assert_eq!(emitted(&mut k), ["new", "old"]);
+    assert_eq!(emitted(&mut k), ["new", "pre", "old"]);
 }
 
 #[test]
@@ -703,7 +723,6 @@ fn each_entry_point_only_takes_its_own_mode() {
         wrong("test/step", Mode::Serial),
         wrong("test/loose", Mode::Emit),
     ];
-    // `take_log` 在 `boot` 開頭清過，剩下的是這次 apply 寫的。
     assert_eq!(
         take_log(),
         expected
@@ -837,7 +856,6 @@ fn random_leaf(rng: &mut Rng, next: &mut usize) -> Leaf {
     }
 }
 
-/// 打亂同層順序、刪、加、改內容（改內容的列會換一個 fiber）。回傳換了或新增的列的 id。
 fn mutate(rng: &mut Rng, nodes: &mut Vec<Node>, next: &mut usize, fresh: &mut HashSet<String>) {
     for i in (1..nodes.len()).rev() {
         nodes.swap(i, rng.below(i + 1));
@@ -862,7 +880,6 @@ fn mutate(rng: &mut Rng, nodes: &mut Vec<Node>, next: &mut usize, fresh: &mut Ha
     }
 }
 
-/// 同名的 group 照出現順序對上舊的（提交的規則），對上的 group 裡的列沿用；名字換了位置等於整組換新。
 fn moved_groups(old: &[Node], new: &[Node], fresh: &mut HashSet<String>) {
     let mut seen = std::collections::HashMap::new();
     for node in new {
@@ -946,6 +963,8 @@ fn check_dispatch(
     assert_eq!(replay(k.graph_log()), k.graph(), "seed {seed}");
 }
 
+const MORE_RETRIES_THAN_ONE_SEED_ASKS_FOR: usize = 100;
+
 #[test]
 fn simulated_trees_dispatch_in_tree_order_across_restarts_and_commits() {
     for seed in 0..300 {
@@ -954,9 +973,8 @@ fn simulated_trees_dispatch_in_tree_order_across_restarts_and_commits() {
         let mut rows = Rows::default();
         let mut nodes = random_nodes(&mut rng, 0, &mut next);
         let (mut k, t0) = boot_nodes(&mut rows, &nodes);
-        // 重啟次數是這裡要掃的，不是重試預算。
         k.set_retry_budget(RetryBudget::new(RetryLimits {
-            per_window: 100,
+            per_window: MORE_RETRIES_THAN_ONE_SEED_ASKS_FOR,
             ..RetryLimits::default()
         }));
         let mut spent = HashSet::new();

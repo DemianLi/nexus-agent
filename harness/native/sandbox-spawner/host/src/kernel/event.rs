@@ -10,14 +10,14 @@
 //!
 //! - emit、serial：listener 收 `&E`，一個回完才呼叫下一個。本地 listener 全是同步呼叫，兩種跑起來一樣。
 //! - waterfall：listener 收前一個的結果、回下一個。停在第一個沒做完的（回錯或被重入），後面的不呼叫；
-//!   呼叫方拿到 [`Flow::Stopped`]，帶最後一個做完的結果，內核另記一筆 [`KernelEvent::WaterfallStopped`]。
+//!   呼叫方拿到 [`Flow::Stopped`]，帶停下前的值（最後一個做完的結果；一個都沒做完就是送進去的值），內核另記一筆 [`KernelEvent::WaterfallStopped`]。
 //!
 //! # 共同規則
 //!
 //! - listener 收到的是同一個 Rust 型別的事件，名稱一樣、型別不同的不會收到。
 //! - 派發時先取一份 listener 的固定快照，派發途中新登記或收掉的，不影響這一次。
 //! - 呼叫順序照期望樹：父在子前面，同層照列在樹上的先後；不是照列掛的排在列後面、照掛上的先後。提交切換之前，候選排在
-//!   同層現行的列後面。同一個 fiber 的照登記先後。fiber 重新 apply 不換位置。
+//!   同層所有現行的 fiber 後面。同一個 fiber 的照登記先後。fiber 重新 apply 不換位置。
 //! - 每個 listener 各自接錯：回錯寫一筆 [`KernelEvent::ListenerFailed`]，emit 與 serial 的其他 listener 照跑，送的一方不會收到這個錯。
 //! - listener 派發途中又觸發自己（重入）時，那一次不呼叫它，記成 `ListenerFailed`。
 //! - 訂閱可以帶 [`SubscribeOptions`]：`from` 在呼叫前比送出方的主體前綴，不符的當作沒訂；`once` 在第一次呼叫之前註銷。
@@ -34,7 +34,6 @@ use std::time::Instant;
 use super::fiber::Entry;
 use super::{Cx, FiberId, GraphChange, Kernel, KernelError, KernelEvent, PluginError, Subject};
 
-/// 派發模式。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     Emit,
@@ -71,7 +70,6 @@ pub trait WaterfallEvent: Event {
     fn record(&self) -> String;
 }
 
-/// 事件型別的鍵。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EventKey {
     pub name: Cow<'static, str>,
@@ -101,16 +99,14 @@ impl fmt::Display for EventKey {
     }
 }
 
-/// 一次 waterfall 的結果。
 #[derive(Debug, PartialEq, Eq)]
 pub enum Flow<E> {
     /// 每個 listener 都做完了；沒有 listener 時是送進去的值。
     Completed(E),
-    /// 停在某個 listener，帶最後一個做完的結果。
+    /// 停在某個 listener，帶停下前的值；一個都沒做完就是送進去的值。
     Stopped(E),
 }
 
-/// 訂閱的選項。
 #[derive(Debug, Clone, Default)]
 pub struct SubscribeOptions {
     /// 只呼叫一次，回錯也算。
@@ -149,7 +145,6 @@ struct Picked {
 }
 
 enum Called<R> {
-    /// `once` 的訂閱已經被這次派發裡更早的巢狀派發用掉。
     Spent,
     Failed,
     Done(R),
@@ -166,21 +161,20 @@ fn check_name(name: &'static str) -> Result<(), KernelError> {
 }
 
 impl Kernel {
-    /// 登記或送出 `E` 之前的檢查。`fiber` 是做這件事的插件，宿主是 `None`；`fits` 是呼叫的這個入口收不收 `E` 的模式。
     pub(crate) fn check_event<E: Event>(
         &self,
-        fiber: Option<FiberId>,
-        fits: impl FnOnce(Mode) -> bool,
+        plugin: Option<FiberId>,
+        accepts: impl FnOnce(Mode) -> bool,
     ) -> Result<(), KernelError> {
         check_name(E::NAME)?;
-        if !fits(E::MODE) {
+        if !accepts(E::MODE) {
             return Err(KernelError::WrongMode {
                 event: E::NAME,
                 mode: E::MODE,
             });
         }
         let actual = EventKey::of::<E>();
-        let declared = fiber
+        let declared = plugin
             .and_then(|id| self.fiber(id))
             .and_then(|f| f.spec.as_ref())
             .and_then(|spec| spec.events.iter().find(|k| k.name == E::NAME));
@@ -249,7 +243,6 @@ impl Kernel {
             .collect()
     }
 
-    /// 呼叫一個 listener：`once` 的先註銷，重入的不呼叫，錯誤記成 `ListenerFailed`。
     fn call_listener<F: ?Sized, R>(
         &mut self,
         picked: &Picked,
@@ -307,8 +300,7 @@ impl Kernel {
         true
     }
 
-    /// emit 與 serial。
-    pub(crate) fn dispatch<E: Event>(&mut self, source: &Subject, event: &E) {
+    pub(crate) fn dispatch_notify<E: Event>(&mut self, source: &Subject, event: &E) {
         for picked in self.snapshot_listeners::<E>(source) {
             if let Callback::Notify(callback) = &picked.callback {
                 self.call_listener(&picked, callback, E::NAME, |f, cx| f(cx, event));
