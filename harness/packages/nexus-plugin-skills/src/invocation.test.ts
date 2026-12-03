@@ -1,36 +1,46 @@
 /**
- * 薄測試：`/名字` 那一列的一致性、manifest 與手勢。listener 本身（真的訊息、真的 backend、樹上的落點、日誌的來源）在
+ * 薄測試：`/名字` 那一列的 manifest、登記與手勢。一致性在 `harness/apps/harness` 的
+ * `kernel-conformance.integration.batch3b.test.ts`（真的內核）。listener 本身（真的訊息、真的 backend、樹上的落點、日誌的來源）在
  * `harness/apps/harness/src/skill-invocation-on-tree.test.ts`：這個套件不相依 `@langchain/core`，造不出真的訊息。
  */
 
-import { createAgentLoopProvider } from '@nexus/agent-loop/provider';
-import { createFsLookupProvider } from '@nexus/fs/provider';
-import { checkConformance } from '@nexus/sdk';
 import { describe, expect, it } from 'vitest';
 
 import * as invocation from './invocation.js';
 import { SKILL_GESTURE, SKILL_INVOCATION_LISTENER_NAME } from './invocation.js';
 
-describe('一致性套件：真的提供者、真的 Loader', () => {
-  it('skill-invocation 全格通過：manifest、匯出形式、載入→卸載後 listener 撤掉、缺提供者停在 PENDING', async () => {
-    let latest = createAgentLoopProvider();
-    const failures = await checkConformance({
-      row: 'skill-invocation',
-      module: invocation,
-      config: {},
-      providers: {
-        agentLoop: () => {
-          latest = createAgentLoopProvider();
-          return latest.Provider;
+function mount(signal: AbortSignal): string[] {
+  const registered: string[] = [];
+  invocation.apply(
+    {
+      agentLoop: {
+        preStep: (name) => {
+          registered.push(name);
+          return () => undefined;
         },
-        fs: () => createFsLookupProvider(() => ({ kind: 'not-attached' })).Provider,
       },
-      residue: () => latest.registrations(),
-    });
-    expect(failures).toEqual([]);
+      fs: { forCall: () => ({ kind: 'not-attached' }) },
+      log: { info: () => undefined },
+    },
+    invocation.Config.parse({}),
+    signal,
+  );
+  return registered;
+}
+
+describe('樹上這一列（#1574、#3517）', () => {
+  it('掛上登記一位 preStep listener', () => {
+    expect(mount(new AbortController().signal)).toEqual([SKILL_INVOCATION_LISTENER_NAME]);
   });
 
-  it('manifest 宣告兩個必要依賴：agentLoop（^1.4.0，要帶 source、讀 contextWindow）、fs（^2.2.0，來源讀把手）；設定只有上限兩格、沒有 default 匯出', () => {
+  it('掛的時候 signal 已經 abort：什麼都不登記', () => {
+    const controller = new AbortController();
+    controller.abort();
+    expect(mount(controller.signal)).toEqual([]);
+  });
+
+  it('manifest 標 v2，宣告兩個必要依賴：agentLoop（^1.4.0，要帶 source、讀 contextWindow）、fs（^2.2.0，來源讀把手）；設定只有上限兩格、沒有 default 匯出', () => {
+    expect(invocation.manifest.contract).toBe('v2');
     expect(invocation.manifest.consumes).toEqual([
       { token: 'agentLoop', range: '^1.4.0' },
       { token: 'fs', range: '^2.2.0' },

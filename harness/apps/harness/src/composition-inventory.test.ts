@@ -119,12 +119,12 @@ describe('組合模式缺口的靜態清冊（#3474）', () => {
   });
 
   it('突變：一顆插件多取一項不存在的服務，缺口多出來', async () => {
-    const target = targets.find((one) => one.id === '@nexus/plugin-token-meter')!;
+    const target = targets.find((one) => one.id === '@nexus/plugin-submit-record')!;
     const entry = target.entries[0]!;
     const source = readFileSync(entry, 'utf8');
     const mutated = source.replace(
-      'service(ctx, projectionsToken).register(tokenMeterUnit);',
-      "service(ctx, projectionsToken).register(tokenMeterUnit);\n  service(ctx, defineToken<{ ping(): void }>('nope', '1.0.0')).ping();",
+      'const tools = service(ctx, toolsToken);',
+      "const tools = service(ctx, toolsToken);\n  service(ctx, defineToken<{ ping(): void }>('nope', '1.0.0')).ping();",
     );
     expect(mutated).not.toBe(source);
     const changed = await usesOf([target], {
@@ -132,8 +132,8 @@ describe('組合模式缺口的靜態清冊（#3474）', () => {
     });
     const added = gapsOf(changed, supply).filter((one) => !known.includes(one));
     expect(added).toEqual([
-      '@nexus/plugin-token-meter｜nope.ping',
-      '@nexus/plugin-token-meter｜服務 nope',
+      '@nexus/plugin-submit-record｜nope.ping',
+      '@nexus/plugin-submit-record｜服務 nope',
     ]);
   }, 120_000);
 

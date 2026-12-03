@@ -21,14 +21,14 @@
  *    永不重載，跨 thread 也一樣；agent 建好之後新增的 skill 看不見。**但空的不算**——
  *    載到空清單時每一輪 `beforeAgent` 都會重掃整個 backend。
  *
- * ## 形狀（#1446：第四顆搬上 Cordis 樹的插件）
+ * ## 形狀（#1446 搬上樹、#3517 改新契約）
  *
- * 函式插件，具名匯出 `name`／`inject`／`Config`／`manifest`／`apply`，**沒有 default**（Loader 的 `unwrapExports` 有 default
- * 就取 default，具名的 `inject`／`Config` 會被丟掉；一致性套件的 `export-form` 格擋這個）。相依只有 `@nexus/sdk` 與
- * `@nexus/skills`（技能來源的服務定義）：**沒有一行 import `@nexus/core`**（決議 §3-4 第 17 條；#1420 的 lint 規則擋它）。
+ * 新契約插件（`@nexus/sdk/v2`）：匯出 `manifest`（`contract: 'v2'`）、`plugin`、`apply`、`Config`，**沒有 default**。相依只有
+ * `@nexus/sdk` 與 `@nexus/skills`（技能來源的服務定義）：**沒有一行 import `@nexus/core`**（決議 §3-4 第 17 條；#1420 的 lint 規則擋它），
+ * 也沒有 import `@nexus/cordis`（`package.json` 的 peer 因為定義套件的 `provider.ts` 還在 Cordis 上才留著，撤掉歸 #3415）。
  *
- * - 要的服務經 `inject` 宣告（`skillSources`，`^1.0.0`），在 `apply` 裡經 token 取。
- * - 登記路徑是 effect：這一列卸載時登記處自己撤掉。
+ * - 要的服務在 manifest 的 `consumes` 宣告（`skillSources`，`^1.0.0`），在 `apply` 裡從 handle 取。
+ * - 登記可撤：這一列卸載時撤掉它登記的來源。
  * - **模型看到的東西不變**：宿主把這一列登記的路徑照順序折回每條 thread 的 `registry.skills.addSource`，基座的 skills 中介層
  *   與 `createSkillsMiddlewareQuietWhenEmpty` 那一層都沒動。
  * - 路徑格式與重名在**登記時**就驗（提供者那一側，#1446 Q2 (a)、Q3 (a)），寫錯的列在讀清單那一步就掉，不等組 thread。
@@ -36,9 +36,8 @@
  * 舊的 `NexusPlugin` 外殼（`createSkillsPlugin`）不在這裡：它是測試夾具，住在 `harness/apps/harness` 的 `skills.fixture.ts`。
  */
 
-import type { Context } from '@nexus/cordis';
-import { defineManifest, injectOf, need, service } from '@nexus/sdk';
-import { skillSourcesToken } from '@nexus/skills';
+import { defineHandle, defineManifestV2, definePluginV2 } from '@nexus/sdk/v2';
+import type { SkillSourceRegistry } from '@nexus/skills';
 import { z } from 'zod';
 
 /**
@@ -77,21 +76,20 @@ export type SkillsConfig = z.infer<typeof skillsConfigSchema>;
 /** 工廠收的東西：schema 的輸入面。 */
 export type SkillsPluginOptions = z.input<typeof skillsConfigSchema>;
 
-/** 插件在樹上的列用的名字（`ctx.fiber.runtime.name`，錯誤訊息、log 與相容層清單用）。 */
-export const name = 'skills';
+export type SkillsSourcesHandle = Pick<SkillSourceRegistry, 'addSource'>;
 
-/** 要的服務：`skillSources`，契約 `^1.0.0`。範圍在這裡宣告，經 `Service.resolveIntercept` 合併，提供者的 `check` 讀得到。 */
-export const inject = injectOf(need(skillSourcesToken, '^1.0.0'));
+const skillSources = defineHandle<SkillsSourcesHandle>()('skillSources', '^1.0.0');
 
 /** 設定的 schema，與 {@link manifest}.config 是同一個物件（一致性套件比對）。 */
 export const Config = skillsConfigSchema;
 
-export const manifest = defineManifest({
+export const manifest = defineManifestV2({
   id: 'skills',
   version: '0.1.0',
   owner: '平台團隊',
+  contract: 'v2',
   provides: [],
-  consumes: [{ token: skillSourcesToken.name, range: '^1.0.0' }],
+  consumes: [skillSources],
   config: skillsConfigSchema,
   // 換程式碼要重啟行程；設定一改，下一條 thread 看到新的來源，開著的不動（#1405、決議 §3-2 第 6 條）。
   reload: { code: 'restart', config: 'next-thread' },
@@ -112,12 +110,14 @@ export const manifest = defineManifest({
  * 自己的 skills；而 general-purpose subagent 會拿到 root 的那份來源——它由 `foldRegistry` 註冊，照基座那份把 `skills` 抄了
  * 過去。對照之下 memory 只有 `mode: 'fork'` 的 subagent 拿得到、general-purpose 拿不到。淨結果是**兩個擴充點的繼承規則互為
  * 反面**，這種事只能靠絆索測試記住。
- *
- * @param ctx - 這一列的 Cordis context。
- * @param config - 驗過的設定。
  */
-export function apply(ctx: Context, config: SkillsConfig): void {
-  const registry = service(ctx, skillSourcesToken);
-  // 路徑格式與重名的檢查在登記處那一側（`@nexus/skills/provider`），不在這裡。
-  for (const source of config.sources) registry.addSource(source);
-}
+export const plugin = definePluginV2({
+  manifest,
+  apply(handles, config, signal) {
+    if (signal.aborted) return;
+    // 路徑格式與重名的檢查在登記處那一側（`@nexus/skills/provider`），不在這裡。
+    for (const source of config.sources) handles.skillSources.addSource(source);
+  },
+});
+
+export const apply = plugin.apply;

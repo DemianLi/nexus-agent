@@ -26,7 +26,6 @@ import {
   applyTokenMeter,
   initialTokenMeter,
   manifest,
-  name,
   tokenMeterUnit,
   viewTokenMeter,
 } from './index.js';
@@ -874,7 +873,6 @@ describe('快取分桶：依模型的列、失敗、生摘要（#724）', () => 
 describe('投影通道', () => {
   it('單元宣告 children: true，插件註冊的就是它', () => {
     expect(tokenMeterUnit.children).toBe(true);
-    expect(name).toBe('token-meter');
     expect(manifest.id).toBe('token-meter');
   });
 
