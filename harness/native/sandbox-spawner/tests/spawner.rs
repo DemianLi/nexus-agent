@@ -1672,7 +1672,6 @@ fn exec_mode_says_so_when_landlock_is_partial() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("部分強制"));
 }
 
-/// stderr 接到資料報 socket，每次 `write` 各是一個訊息，所以分次寫看得出來。
 fn stderr_writes(cmd: &mut Command, limit: Duration) -> Result<Vec<String>, Vec<String>> {
     let (read, write) = UnixDatagram::pair().expect("socketpair");
     read.set_read_timeout(Some(Duration::from_millis(20)))
@@ -1710,7 +1709,6 @@ fn the_stderr_reader_ends_a_hung_child_at_the_limit() {
     assert!(started.elapsed() < Duration::from_secs(20));
 }
 
-/// `--exec`、`--guard` 的 stderr 是呼叫端的，跟呼叫端與別的子行程共用，所以一行只能寫一次。
 #[test]
 fn every_exec_and_guard_message_is_one_write() {
     let ws = temp_dir("ws");

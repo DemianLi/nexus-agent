@@ -9,7 +9,6 @@ use std::time::{Duration, Instant};
 
 const RUN_LIMIT: Duration = Duration::from_secs(30);
 
-/// 子行程超過 `limit` 還沒結束就殺掉它，回 `Err` 帶已經讀到的。
 fn stderr_writes(mut command: Command, limit: Duration) -> Result<Vec<String>, Vec<String>> {
     let (read, write) = UnixDatagram::pair().expect("socketpair");
     read.set_read_timeout(Some(Duration::from_millis(20)))
@@ -31,7 +30,6 @@ fn stderr_writes(mut command: Command, limit: Duration) -> Result<Vec<String>, V
             Err(_) if exited => return Ok(writes),
             Err(_) => {}
         }
-        // 放在讀取之後、每一圈都查：一直印的子行程每次 `recv` 都成功。
         if Instant::now() >= deadline {
             let _ = child.kill();
             let _ = child.wait();
@@ -80,7 +78,6 @@ fn a_child_that_never_stops_printing_ends_at_the_limit() {
     assert!(started.elapsed() < Duration::from_secs(5));
 }
 
-/// 逐行比字面。整行是註解的不算；行尾註解、區塊註解裡寫到照樣算。
 fn names_stderr(line: &str) -> bool {
     !line.trim_start().starts_with("//") && (line.contains("eprint") || line.contains("stderr()"))
 }
