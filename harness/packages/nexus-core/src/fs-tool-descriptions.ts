@@ -42,7 +42,8 @@ export interface MountedDescriptionMiddleware {
 
 /** `createFilesystemMiddleware` 的 `customToolDescriptions` 形狀。 */
 export type FilesystemToolDescriptions = Readonly<
-  Partial<Record<'read_file' | 'grep' | 'glob' | 'ls' | 'edit_file' | 'delete', string>>
+  Record<'ls' | 'write_file' | 'edit_file' | 'delete', string> &
+    Partial<Record<'read_file' | 'grep' | 'glob', string>>
 >;
 
 const BASE_GREP_LITERAL_HEAD_END = '\n\nReturns matching files';
@@ -104,6 +105,9 @@ const LS_TRIMS: readonly (readonly [string, string])[] = [
     '',
   ],
 ];
+const WRITE_FILE_TRIMS: readonly (readonly [string, string])[] = [
+  [' You do not need to read the file first.', ''],
+];
 const EDIT_FILE_TRIMS: readonly (readonly [string, string])[] = [
   [
     '\n- Prefer editing an existing file over creating a new one.\n- Only use emojis if the user explicitly requests it.',
@@ -160,7 +164,7 @@ function grepRegexpDescription(): string {
  *
  * @param mounted - 這次組裝掛了哪幾顆。
  * @param options - `tool-fs` 設定（#1605）：`read_file` 描述裡的預設行數用 `readLimit`；缺席用 {@link READ_LIMIT}。
- * @returns 要交給 `createFilesystemMiddleware({ customToolDescriptions })` 的表；`ls`、`edit_file`、`delete` 永遠在裡面（#3014）。
+ * @returns 要交給 `createFilesystemMiddleware({ customToolDescriptions })` 的表。
  */
 export function filesystemToolDescriptions(
   mounted: MountedDescriptionMiddleware,
@@ -169,6 +173,7 @@ export function filesystemToolDescriptions(
   const { readContinuation: readFile, searchDescriptions: search } = mounted;
   return {
     ls: swap('ls', ...LS_TRIMS),
+    write_file: swap('write_file', ...WRITE_FILE_TRIMS),
     edit_file: swap('edit_file', ...EDIT_FILE_TRIMS),
     delete: swap('delete', ...DELETE_TRIMS),
     ...(readFile && {
