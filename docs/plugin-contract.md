@@ -505,7 +505,7 @@ ctx.effect(() => {
 gate 檢查的是「這條測試存在」。
 
 **CI 上哪裡跑**：lint 在全跑那一層 static job 的 `pnpm -r run lint`，輕的模式只 lint 異動檔；gate 在 harness 的測試，
-功能 PR 改到 `harness/apps/harness/src` 或 `harness/packages/*/src` 的非測試 `.ts` 時，輕的模式把它當全樹掃描守衛一起跑（`plan_ci.py` 的 `HARNESS_SCAN_GUARDS`）；合併進 `develop` 之後的那一輪一律跑。
+功能 PR 改到 `harness/apps/harness/src` 或 `harness/packages/*/src` 的非測試 `.ts`，或套件的 `package.json`、`eslint.config.js`、根目錄的 `eslint.config.js` 時，輕的模式把它當全樹掃描守衛一起跑（`plan_ci.py` 的 `HARNESS_SCAN_GUARDS` 與 `HARNESS_SCAN_INPUTS`）；合併進 `develop` 之後的那一輪一律跑。
 
 ## 能比版本路由早上樹的插件
 
