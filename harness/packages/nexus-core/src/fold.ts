@@ -549,7 +549,7 @@ export interface FoldedAgentParams {
    */
   fileTools?: FileToolsOptions;
   /**
-   * 基座檔案工具換上的描述（`customToolDescriptions`）：由決定掛不掛的這裡一起算（{@link filesystemToolDescriptions}）。root 與兩條子代理路徑共用。
+   * 基座檔案工具換上的描述（`customToolDescriptions`，{@link filesystemToolDescriptions}）。root 與兩條子代理路徑共用。
    */
   fileToolDescriptions?: FilesystemToolDescriptions;
   /**
