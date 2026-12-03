@@ -33,7 +33,10 @@ import {
 import { OPTIONAL_DURABILITY_ID } from './kernel-optional-durability.fixture.js';
 import { startPaired } from './kernel-paired.testkit.js';
 import type { Paired } from './kernel-paired.testkit.js';
-import { handles as greeterHandles, SERVICE_CONSUMER_ID } from './kernel-service-consumer.fixture.js';
+import {
+  handles as greeterHandles,
+  SERVICE_CONSUMER_ID,
+} from './kernel-service-consumer.fixture.js';
 import {
   GREETER_SERVICE,
   HOST_READ_SERVICE,
@@ -683,7 +686,9 @@ describe.skipIf(BIN === undefined)(
       const refused = `服務 ${GREETER_SERVICE} 已經由 ${SERVICE_PROVIDER_ID} 提供`;
       // 提交是整次退回，清單上這一次的 v2 列都帶同一句原因；樹上動到的只有後來的那一列。
       expect(mounted.dropped.map((row) => row.id)).toContain(SERVICE_RIVAL_ID);
-      expect(mounted.dropped.find((row) => row.id === SERVICE_RIVAL_ID)?.message).toContain(refused);
+      expect(mounted.dropped.find((row) => row.id === SERVICE_RIVAL_ID)?.message).toContain(
+        refused,
+      );
       await until('後來的收掉', logged(one, `收掉 ${SERVICE_RIVAL_ID}`), dump(one));
       expect(one.composition.log()).not.toContain(`收掉 ${SERVICE_PROVIDER_ID}`);
       expect(one.logs.filter((line) => line.includes(`收掉 ${SERVICE_PROVIDER_ID}`))).toEqual([]);

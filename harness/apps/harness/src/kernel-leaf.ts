@@ -151,7 +151,11 @@ function providedServices(
  * 別的列拿到的 handle：直接呼叫提供者的物件，每次讀屬性與呼叫之前先 `check`。方法回傳函式的就是 disposer，交給 `keep`。
  * 代理的目標是空物件，不是提供者的物件：提供者凍結過的物件也能包。
  */
-function revocable(service: object, check: () => void, keep: (dispose: () => void) => void): object {
+function revocable(
+  service: object,
+  check: () => void,
+  keep: (dispose: () => void) => void,
+): object {
   return new Proxy(Object.create(null) as object, {
     get(_, property) {
       check();
