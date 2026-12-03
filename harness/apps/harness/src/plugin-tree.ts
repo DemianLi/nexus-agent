@@ -1138,11 +1138,9 @@ export class PluginTree {
       ...HOST_SERVICES.map(({ token }) => token.name),
       systemPromptToken.name,
     ]);
-    const firstByName = new Set<string>();
     for (const { source, name, value } of this.#kernelServices) {
       const owner = rowIdOf.get(source);
-      if (deliveredElsewhere.has(name) || firstByName.has(name) || owner === undefined) continue;
-      firstByName.add(name);
+      if (deliveredElsewhere.has(name) || owner === undefined) continue;
       if (verdicts.get(owner)?.kind !== 'active') continue;
       owned.set(owner, [...(owned.get(owner) ?? []), { name, value }]);
     }

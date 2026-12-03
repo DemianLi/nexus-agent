@@ -519,6 +519,7 @@ fn a_second_row_providing_the_same_name_fails_with_already_provided() {
 fn a_manifest_provides_declaration_is_parsed_strictly() {
     for (provides, says) in [
         (r#"{}"#, "provides 必須是陣列"),
+        (r#"[1]"#, "provides[0]"),
         (r#"[{"version":"1.0.0"}]"#, "provides[0]"),
         (r#"[{"name":"x"}]"#, "provides[0]"),
         (r#"[{"name":"","version":"1.0.0"}]"#, "不能是空字串"),
