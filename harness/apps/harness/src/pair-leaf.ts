@@ -21,6 +21,7 @@ import {
   type PairDisconnect,
 } from '@nexus/host-bridge';
 
+import type { SessionLogClient } from './composition-session-store.js';
 import type { BindOutcome } from './conversation-control.js';
 import type { KernelLeaf, LeafReportBody } from './kernel-leaf.js';
 import type { KernelHostService, KernelRow } from './kernel-tree.js';
@@ -66,6 +67,8 @@ export interface PairLeafOptions {
     report: (body: LeafReportBody) => Promise<void>,
     tree: (rows: readonly KernelRow[], host: readonly KernelHostService[]) => Promise<void>,
   ) => KernelLeaf;
+  /** 有給就在連上橋之後把連線交給它：會話日誌的寫入走這條橋（`composition-session-store.ts`）。 */
+  readonly sessionLog?: { connect(client: SessionLogClient): void };
   /** 預設 {@link PairClient.connect}；測試換成假的。 */
   readonly connect?: (options: PairConnectOptions) => Promise<PairLeafClient>;
   readonly startupDeadlineMs?: number;
@@ -78,7 +81,7 @@ export interface PairLeafOptions {
 }
 
 /** 連上之後這一側用到的：連線什麼時候斷。 */
-export interface PairLeafClient {
+export interface PairLeafClient extends Partial<Pick<SessionLogClient, 'paused' | 'writable'>> {
   readonly closed: Promise<PairDisconnect>;
   /** 叫組合行程的 method（`report`）；沒有核心的葉子用不到。 */
   call?(method: string, payload: Json): Promise<Json>;
@@ -88,6 +91,10 @@ function threadIdOf(payload: Json): string | undefined {
   if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return undefined;
   const { threadId } = payload as { readonly [key: string]: Json };
   return typeof threadId === 'string' && threadId !== '' ? threadId : undefined;
+}
+
+function isSessionLogClient(client: PairLeafClient): client is PairLeafClient & SessionLogClient {
+  return client.call !== undefined && client.writable !== undefined && client.paused !== undefined;
 }
 
 /**
@@ -159,6 +166,10 @@ export async function startPairLeaf(options: PairLeafOptions): Promise<void> {
     return;
   }
   clientReady(client);
+  if (options.sessionLog !== undefined) {
+    if (!isSessionLogClient(client)) throw new Error('這條橋不能寫會話日誌');
+    options.sessionLog.connect(client);
+  }
 
   void client.closed.then(async (disconnect) => {
     // 自己關的（`local`）不是橋斷。

@@ -643,7 +643,7 @@ export function threadActivityOverSocket(
 export const SEARCH_FLUSH_TIMEOUT_MS = 1_000;
 
 /**
- * 前台搜尋之前，請每條活著的對話行程把批次窗口裡的事件寫出去（#2689，`ThreadSearch` 的 `beforeList`）。
+ * 請每條活著的對話行程把還沒落盤的事件寫出去（#2689）。
  *
  * - **只問行程表上已經有的**（`liveThreads`、`socketOf`），不 `ensure`：不為了搜尋起行程，也不讓監督行程重新計時閒置。
  *   不經 `onForwarded`：搜尋不是這條 thread 的請求。
