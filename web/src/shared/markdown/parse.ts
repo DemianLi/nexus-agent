@@ -12,7 +12,10 @@ import { gfm } from 'micromark-extension-gfm';
 import { math } from 'micromark-extension-math';
 
 import { cjkFriendlyStrong } from './cjk-friendly-strong';
+import { literalDollarAmounts } from './dollar-amounts';
 import { mathCompatibility } from './math-compatibility';
+
+const GFM_OPTIONS = { singleTilde: false };
 
 /**
  * 串流那一臂：GFM（表格、刪除線、task list、自動連結、腳註）＋中文夾標點的粗體，沒有 TeX——寫到一半的公式
@@ -20,7 +23,7 @@ import { mathCompatibility } from './math-compatibility';
  */
 export function parseGfm(text: string): Root {
   return fromMarkdown(text, {
-    extensions: [gfm(), cjkFriendlyStrong()],
+    extensions: [gfm(GFM_OPTIONS), cjkFriendlyStrong()],
     mdastExtensions: [gfmFromMarkdown()],
   });
 }
@@ -28,7 +31,14 @@ export function parseGfm(text: string): Root {
 /** 講完那一臂：{@link parseGfm} 再加 TeX（`$…$`、`$$…$$`，以及 `\(…\)`、`\[…\]`）。 */
 export function parseGfmWithMath(text: string): Root {
   return fromMarkdown(text, {
-    extensions: [gfm(), cjkFriendlyStrong(), mathCompatibility(), math()],
+    // 後掛的 extension 先試：`literalDollarAmounts` 要排在 `math()` 後面才擋得住它。
+    extensions: [
+      gfm(GFM_OPTIONS),
+      cjkFriendlyStrong(),
+      mathCompatibility(),
+      math(),
+      literalDollarAmounts(),
+    ],
     mdastExtensions: [gfmFromMarkdown(), mathFromMarkdown()],
   });
 }
