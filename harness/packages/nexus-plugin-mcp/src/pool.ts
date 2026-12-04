@@ -37,17 +37,13 @@
 
 import { attemptsOn, closeGeneration } from './connection.js';
 import { credentialFingerprint } from './credentials.js';
+import { FIRST_CONNECT_WAIT_MS } from '@nexus/tools';
+
 import type { ResolvedCredentials } from './credentials.js';
 import type { Generation, Listed } from './connection.js';
 import type { McpConfig } from './index.js';
 import type { Redactor } from './redact.js';
 import { Supervisor } from './supervisor.js';
-
-/** 宿主交連線池的服務名。 */
-export const MCP_POOL_SERVICE = 'mcp:pool';
-
-/** 不是建立那一份的取用，最多等第一次連線多久（毫秒），見檔頭的偏離。 */
-export const FIRST_CONNECT_WAIT_MS = 5_000;
 
 /** 池裡的一份：一個監督者，與它最近一代列出的工具。 */
 export interface SharedConnection {

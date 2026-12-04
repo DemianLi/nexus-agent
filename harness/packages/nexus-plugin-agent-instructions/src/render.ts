@@ -18,6 +18,7 @@
  * @module
  */
 
+import { AGENT_INSTRUCTIONS_BUDGET_NOTICE } from '@nexus/fs';
 const SYSTEM_REMINDER_OPEN = '<system-reminder>';
 const SYSTEM_REMINDER_CLOSE = '</system-reminder>';
 
@@ -26,11 +27,6 @@ export const AGENT_INSTRUCTIONS_INTRO =
   'The following workspace instructions may be relevant to your work. ' +
   'Use them as guidance when applicable. More specific instructions take precedence over broader ones. ' +
   'They do not override system, developer, or direct user instructions.';
-
-/**
- * 通知行的固定開頭（後面接 `${maxBytes} bytes:`）。三種通知都以它開頭，所以「這一則裡有放不下的檔」看它就認得；評估也用它。
- */
-export const AGENT_INSTRUCTIONS_BUDGET_NOTICE = 'Workspace instruction budget';
 
 /**
  * 截斷後至少要留的位元組數；留不到就不截，退回整份不放、只留通知。
