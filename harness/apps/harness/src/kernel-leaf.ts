@@ -15,6 +15,7 @@ export interface LeafPlugin<Handles, Config> {
   /** 把內核給的 `config`（JSON）驗成插件要的型別；驗不過就拋，這一列報 `failed`。 */
   readonly config: { parse(raw: unknown): Config };
   readonly provides?: AnyLeafPlugin['provides'];
+  readonly subscribes?: AnyLeafPlugin['subscribes'];
   apply(handles: Handles, config: Config, signal: AbortSignal): unknown;
 }
 
@@ -23,6 +24,8 @@ export interface AnyLeafPlugin {
   readonly config: { parse(raw: unknown): unknown };
   /** manifest 的 `provides`。有給就逐項核 `apply` 的回傳；省略就不看回傳值。 */
   readonly provides?: readonly { readonly token: string; readonly version: string }[];
+  /** manifest 的 `subscribes`。非空的列多拿一個 `events` handle。 */
+  readonly subscribes?: readonly string[];
   apply(handles: never, config: never, signal: AbortSignal): unknown;
 }
 
@@ -42,6 +45,7 @@ export interface RowScope {
   /** 內核給這一列的 key：一個 fiber 一個，同一個插件在先掛後卸的期間會有兩個。 */
   readonly row: number;
   readonly signal: AbortSignal;
+  readonly subscribes: readonly string[];
   /** 把一個 disposer 交給這一列保管；這一列已經收掉就拋 `Error`（訊息含 `Expired`）。 */
   defer(dispose: () => void | Promise<void>): void;
 }
@@ -292,13 +296,15 @@ export class KernelLeaf {
         plugin,
         row,
         signal: scope.controller.signal,
+        subscribes: module.subscribes ?? [],
         defer: (dispose) => {
           if (scope.closed) fail(`${plugin} 這一列已經收掉，handle 回 Expired`);
           scope.disposers.push(dispose);
         },
       };
       const handles: Record<string, unknown> = {};
-      for (const name of new Set([...handleNames, 'log'])) {
+      const events = rowScope.subscribes.length > 0 ? ['events'] : [];
+      for (const name of new Set([...handleNames, 'log', ...events])) {
         const provider = bindings.get(name);
         if (provider !== undefined) {
           handles[name] = this.#boundHandle(name, provider, rowScope);

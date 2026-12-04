@@ -17,19 +17,16 @@ import { repositoryRoot } from './package-invariants.js';
 const KNOWN: Readonly<Record<string, readonly string[]>> = {
   '#3415': ['@nexus/plugin-system-prompt｜ctx.effect'],
   '#3465': ['@nexus/plugin-mcp｜thread.gate', '@nexus/plugin-submit-record｜tools.gate'],
-  '#3467': [
-    '@nexus/plugin-commands｜registry.invariants.register',
-    '@nexus/plugin-goal｜registry.invariants.register',
-    '@nexus/plugin-workspace-changes｜registry.events.on(agent/turn-stopping)',
-    '@nexus/plugin-workspace-changes｜registry.events.on(tools/execute)',
-    '@nexus/plugin-workspace-changes｜registry.events.on(tools/pre-execute)',
-    '@nexus/plugin-workspace-changes｜registry.invariants.register',
-  ],
   '#3413': [
     '@nexus/plugin-workspace-changes｜registry.lifecycle.onDispose',
     '@nexus/plugin-workspace-changes｜registry.services.get(gitStarter)',
     '@nexus/plugin-workspace-changes｜registry.services.get(workspaceRoot)',
     '@nexus/plugin-workspace-changes｜registry.sessions.join',
+  ],
+  '#3537': [
+    '@nexus/plugin-commands｜registry.invariants.register',
+    '@nexus/plugin-goal｜registry.invariants.register',
+    '@nexus/plugin-workspace-changes｜registry.invariants.register',
   ],
 };
 
@@ -105,10 +102,10 @@ describe('組合模式缺口的靜態清冊（#3474）', () => {
   }, 120_000);
 
   it('缺口卡補上能力而名單沒縮：紅', () => {
-    const closed: Supply = { ...supply, handles: new Map([...supply.handles, ['events', 'raw']]) };
+    const closed: Supply = { ...supply, handles: new Map([...supply.handles, ['tools', 'raw']]) };
     expect(gapsOf(uses, closed)).not.toEqual(known);
     expect(known.filter((one) => !gapsOf(uses, closed).includes(one))).toContain(
-      '@nexus/plugin-workspace-changes｜registry.events.on(tools/execute)',
+      '@nexus/plugin-submit-record｜tools.gate',
     );
   });
 

@@ -391,6 +391,7 @@ async function probeLeaf(): Promise<{
       consumes: [],
       provides: [{ token: 'probeService', version: '1.0.0' }],
       config: z.strictObject({}),
+      subscribes: ['probe/event'],
     },
     apply: (handles: Record<string, unknown>) => {
       seen = handles;
@@ -463,7 +464,6 @@ export async function currentSupply(
 const LEGACY_EQUIVALENT: readonly (readonly [RegExp, string])[] = [
   [/^registry\.services\.provide\((.*)\)$/u, '提供 $1'],
   [/^registry\.events\.on\((.*)\)$/u, '事件 $1'],
-  [/^registry\.invariants\.register$/u, '事件 不變量'],
   [/^registry\.approvals\.gate$/u, 'tools.gate'],
 ];
 
