@@ -75,16 +75,14 @@
  */
 
 import { CHANNEL_SERVICE } from '@nexus/approval-channel';
-import type { Context } from '@nexus/cordis';
 import { SHARED_WORKSPACE_SERVICE } from '@nexus/fs';
 import { APPROVAL_POLICY_SERVICE } from '@nexus/permission-presets';
 import type { SandboxMode } from '@nexus/permission-presets';
-import { defineManifest, injectOf, need, service } from '@nexus/sdk';
+import { defineHandle, defineManifestV2, definePluginV2 } from '@nexus/sdk/v2';
 import type { SessionSubject } from '@nexus/session';
 import { SECTION_ORDERS } from '@nexus/system-prompt';
 import { REFERENCE_RULE } from '@nexus/tool-result';
-import { toolsToken } from '@nexus/tools';
-import type { ToolThread, ToolThreadSection } from '@nexus/tools';
+import type { ToolRegistry, ToolThread, ToolThreadSection } from '@nexus/tools';
 import { z } from 'zod';
 
 import { registerSandboxEscalation } from './sandbox-escalation.js';
@@ -255,8 +253,9 @@ function policySection(
 /** 樹上那一列的插件名：橋接列的 `origin.name` 取它。 */
 export const name = 'sandbox-policy';
 
-/** 要宿主的工具接縫 `^2.7.0`：`ToolThread.on`、`join`、`provide` 從 2.7.0 起。 */
-export const inject = injectOf(need(toolsToken, '^2.7.0'));
+export type SandboxPolicyToolsHandle = Pick<ToolRegistry, 'threadSource'>;
+
+const tools = defineHandle<SandboxPolicyToolsHandle>()('tools', '^2.7.0');
 
 /**
  * 這個插件的設定：沒有，模式由 `--sandbox` 決定。manifest 的 `config` 必須是 `strictObject`（見 `@nexus/core` 的 `plugin.ts` 檔頭）。
@@ -264,12 +263,13 @@ export const inject = injectOf(need(toolsToken, '^2.7.0'));
 export const Config = z.strictObject({});
 
 /** 樹上的宣告：不提供服務，只用工具接縫；每條 thread 組的時候才掛（{@link mountSandboxPolicy}）。 */
-export const manifest = defineManifest({
+export const manifest = defineManifestV2({
   id: 'sandbox-policy',
-  version: '0.6.0',
+  version: '0.7.0',
   owner: '平台團隊',
+  contract: 'v2',
   provides: [],
-  consumes: [{ token: toolsToken.name, range: '^2.7.0' }],
+  consumes: [tools],
   config: Config,
   reload: { code: 'restart', config: 'next-thread' },
   capabilities: [],
@@ -376,16 +376,21 @@ export function mountSandboxPolicy(thread: ToolThread): void {
 /**
  * 行程級的那一次：只登記一個逐條 thread 的來源，每條 thread 組的時候才 {@link mountSandboxPolicy}。
  *
- * @param ctx - 這一列的 context。
  * @throws 宿主的工具接縫沒有 `threadSource`。
  */
-export function apply(ctx: Context): void {
-  const tools = service(ctx, toolsToken);
-  if (tools.threadSource === undefined) {
-    throw new Error('sandbox-policy 要宿主的 tools.threadSource()，這個宿主沒有提供');
-  }
-  tools.threadSource(mountSandboxPolicy, { services: SANDBOX_POLICY_HOST_SERVICES });
-}
+export const plugin = definePluginV2({
+  manifest,
+  apply(handles, _config, signal) {
+    if (signal.aborted) return;
+    const registry = handles.tools;
+    if (registry.threadSource === undefined) {
+      throw new Error('sandbox-policy 要宿主的 tools.threadSource()，這個宿主沒有提供');
+    }
+    registry.threadSource(mountSandboxPolicy, { services: SANDBOX_POLICY_HOST_SERVICES });
+  },
+});
+
+export const apply = plugin.apply;
 
 /**
  * 那顆會被切的格子，與讀它的兩個入口。
