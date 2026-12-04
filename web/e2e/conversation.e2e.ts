@@ -188,6 +188,10 @@ describe('核准卡的四種收法（#2358）', () => {
   test('核准：這一輪結束、工具完成', async () => {
     const page = await stopAtApproval(recordTurns('已經寫進 /visitors.csv。'));
     await shot(page, `${LOOP}-approve-1-card`);
+    const capRatio = await approvalCard(page)
+      .getByRole('group', { name: '要執行的內容' })
+      .evaluate((node) => parseFloat(getComputedStyle(node).maxHeight) / window.innerHeight);
+    expect(capRatio).toBeCloseTo(0.4, 3);
     await approvalCard(page).getByRole('button', { name: '全部核准' }).click();
     const log = transcript(page);
     await expect

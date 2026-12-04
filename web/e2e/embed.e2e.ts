@@ -201,6 +201,70 @@ function shot(page: Page, name: string): Promise<void> {
   return saveShot(page, name, 'nexus-chat');
 }
 
+async function moveIntoCornerBox(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const box = document.createElement('div');
+    box.id = 'corner';
+    box.style.cssText =
+      'position:fixed;right:20px;bottom:20px;width:380px;height:600px;display:flex;flex-direction:column;overflow:hidden;background:#fff;z-index:10';
+    const header = document.createElement('div');
+    header.style.cssText = 'flex:none;height:44px';
+    header.textContent = '智慧客服';
+    const element = document.querySelector('nexus-chat') as HTMLElement;
+    element.style.cssText = 'flex:1;min-height:0';
+    box.append(header, element);
+    document.body.append(box);
+  });
+}
+
+async function animationsDone(page: Page): Promise<void> {
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          document
+            .querySelector('nexus-chat')!
+            .shadowRoot!.getAnimations()
+            .filter(
+              (animation) =>
+                animation.playState === 'running' &&
+                animation.timeline instanceof DocumentTimeline &&
+                animation.effect?.getTiming().iterations !== Infinity,
+            ).length,
+      ),
+    )
+    .toBe(0);
+}
+
+async function cornerLayout(page: Page) {
+  await animationsDone(page);
+  return page.evaluate(() => {
+    const element = document.querySelector('nexus-chat')!;
+    const root = element.shadowRoot!;
+    const column = root.querySelector('.nexus-app > div')!;
+    let bottom: Element = root.querySelector('[data-slot="pending-panel"]')!;
+    while (bottom.parentElement !== column) bottom = bottom.parentElement!;
+    const box = document.querySelector('#corner')!;
+    const params = root.querySelector('[aria-label="要執行的內容"]')!;
+    const approve = [...root.querySelectorAll('[data-testid="approval-card"] button')].find(
+      (button) => button.textContent === '全部核准',
+    )!;
+    const rect = (node: Element) => node.getBoundingClientRect();
+    return {
+      elementHeight: rect(element).height,
+      bottomHeight: rect(bottom).height,
+      bottomOverflow: rect(bottom).bottom - rect(element).bottom,
+      transcriptHeight: root.querySelector('[aria-label="對話訊息"]')!.clientHeight,
+      boxScrollTop: box.scrollTop,
+      headerOffset: rect(box.firstElementChild!).top - rect(box).top,
+      cardHeight: rect(root.querySelector('[data-testid="approval-card"]')!).height,
+      paramsHidden: params.scrollHeight - params.clientHeight,
+      capRatio: parseFloat(getComputedStyle(params).maxHeight) / rect(element).height,
+      approveBelow: rect(approve).bottom - rect(element).bottom,
+    };
+  });
+}
+
 describe('Vue 頁面裡的 <nexus-chat>', () => {
   test('一般回覆串完；情境標籤跟著宿主頁的選取；宿主頁的樣式進不來', async () => {
     const reply = '這是從 serve 串過來的腳本回覆。';
@@ -271,6 +335,143 @@ describe('Vue 頁面裡的 <nexus-chat>', () => {
     await settled(page);
     await expect.poll(() => focused(page)).toBe('textarea');
     await shot(page, 'approval-done');
+  });
+
+  test('380×600 的框裡出長參數核准卡：不撐破元件、對話區留得住、卡高只跟框走', async () => {
+    const note = '將冰水出水溫度由 7.0 調整為 7.5 °C，同時依時段分三段調整送風量。'.repeat(8);
+    const record = Object.fromEntries(
+      Array.from({ length: 12 }, (_, index) => [`參數${index + 1}`, index === 0 ? note : '值']),
+    );
+    const page = await openDemo(
+      [
+        {
+          content: '這次的設定變更比較多，請確認。',
+          toolCalls: [{ name: 'submit_record', args: { file_path: '/visitors.csv', record } }],
+        },
+        { content: '好。' },
+      ],
+      { width: 1100, height: 1000 },
+    );
+    await moveIntoCornerBox(page);
+    await send(page, '幫我調整設定');
+    const approve = chat(page).getByRole('button', { name: '全部核准' });
+    await expect.poll(() => approve.count(), { timeout: 30_000 }).toBe(1);
+
+    const cardHeights: number[] = [];
+    for (const height of [1000, 700]) {
+      await page.setViewportSize({ width: 1100, height });
+      await shot(page, `approval-corner-${height}`);
+      const layout = await cornerLayout(page);
+      expect.soft(layout.bottomHeight).toBeLessThanOrEqual(layout.elementHeight);
+      expect.soft(layout.bottomOverflow).toBeLessThanOrEqual(0.5);
+      expect.soft(layout.transcriptHeight).toBeGreaterThanOrEqual(120);
+      expect.soft(layout.boxScrollTop).toBe(0);
+      expect.soft(layout.headerOffset).toBe(0);
+      expect.soft(layout.approveBelow).toBeLessThanOrEqual(0);
+      expect.soft(layout.capRatio).toBeCloseTo(0.4, 3);
+      expect.soft(layout.paramsHidden).toBeGreaterThan(0);
+      cardHeights.push(layout.cardHeight);
+    }
+    expect(cardHeights[1]).toBeCloseTo(cardHeights[0]!, 1);
+
+    await page.evaluate(
+      () => (document.querySelector<HTMLElement>('#corner')!.style.height = '500px'),
+    );
+    await shot(page, 'approval-corner-short');
+    const short = await cornerLayout(page);
+    expect(short.transcriptHeight).toBe(120);
+    expect(short.bottomOverflow).toBeLessThanOrEqual(0.5);
+    expect(short.approveBelow).toBeLessThanOrEqual(0);
+    expect(short.boxScrollTop).toBe(0);
+
+    // 不用 `scrollIntoViewIfNeeded`：它連 `overflow: hidden` 都捲得動，看不出人捲不捲得到。
+    // 框先往上移：貼著視窗下緣時，headless Chrome 的滾輪捲不動這一格。
+    await page.evaluate(() => {
+      const box = document.querySelector<HTMLElement>('#corner')!;
+      box.style.height = '300px';
+      box.style.bottom = 'auto';
+      box.style.top = '20px';
+    });
+    await chat(page).getByTestId('pending-head').hover();
+    await page.mouse.wheel(0, 2000);
+    await expect.poll(async () => (await cornerLayout(page)).approveBelow).toBeLessThanOrEqual(0.5);
+    await shot(page, 'approval-corner-tiny');
+    expect((await cornerLayout(page)).boxScrollTop).toBe(0);
+    await approve.click();
+    await expect.poll(() => approve.count(), { timeout: 30_000 }).toBe(0);
+  });
+
+  test('380×600 的框裡出長提問面板：留在元件裡，送出鈕看得到', async () => {
+    const options = Array.from({ length: 12 }, (_, index) => ({
+      label: `選項 ${index + 1}：${'很長的說明文字'.repeat(6)}`,
+    }));
+    const page = await openDemo(
+      [
+        {
+          content: '先確認一下。',
+          toolCalls: [
+            {
+              name: 'ask_user_question',
+              args: { questions: [{ id: 'device', question: '你問的是哪一台？', options }] },
+            },
+          ],
+        },
+        { content: '好。' },
+      ],
+      { width: 1100, height: 1000 },
+    );
+    await moveIntoCornerBox(page);
+    await send(page, '那台的狀態？');
+    const panel = chat(page).getByRole('region', { name: '有 1 個問題要你回答' });
+    await expect.poll(() => panel.count(), { timeout: 30_000 }).toBe(1);
+    await animationsDone(page);
+    await shot(page, 'question-corner');
+    const layout = await page.evaluate(() => {
+      const element = document.querySelector('nexus-chat')!;
+      const root = element.shadowRoot!;
+      const bounds = element.getBoundingClientRect();
+      const stage = root.querySelector('[data-slot="pending-panel"] .motion-resize')!;
+      const submit = [...root.querySelectorAll('[data-slot="pending-panel"] button')].find(
+        (button) => button.textContent === '送出答案',
+      )!;
+      return {
+        submitBelow: submit.getBoundingClientRect().bottom - bounds.bottom,
+        headAbove:
+          bounds.top -
+          root.querySelector('[data-testid="pending-head"]')!.getBoundingClientRect().top,
+        capRatio: parseFloat(getComputedStyle(stage).maxHeight) / bounds.height,
+        transcriptHeight: root.querySelector('[aria-label="對話訊息"]')!.clientHeight,
+        boxScrollTop: document.querySelector('#corner')!.scrollTop,
+      };
+    });
+    expect(layout.submitBelow).toBeLessThanOrEqual(0);
+    expect(layout.headAbove).toBeLessThanOrEqual(0);
+    expect(layout.capRatio).toBeCloseTo(0.55, 3);
+    expect(layout.transcriptHeight).toBeGreaterThanOrEqual(120);
+    expect(layout.boxScrollTop).toBe(0);
+
+    await page.evaluate(
+      () => (document.querySelector<HTMLElement>('#corner')!.style.height = '440px'),
+    );
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const element = document.querySelector('nexus-chat')!;
+          const root = element.shadowRoot!;
+          const submit = [...root.querySelectorAll('[data-slot="pending-panel"] button')].find(
+            (button) => button.textContent === '送出答案',
+          )!;
+          return {
+            submitBelow: Math.max(
+              0,
+              submit.getBoundingClientRect().bottom - element.getBoundingClientRect().bottom,
+            ),
+            transcriptHeight: root.querySelector('[aria-label="對話訊息"]')!.clientHeight,
+          };
+        }),
+      )
+      .toEqual({ submitBelow: 0, transcriptHeight: 120 });
+    await shot(page, 'question-corner-short');
   });
 
   test('反問：選了答案送出，模型接著回', async () => {

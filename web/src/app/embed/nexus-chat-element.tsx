@@ -76,7 +76,7 @@ export interface DefineOptions {
 /** 元素自己的版面：填滿父容器，斷點跟著 `.nexus-app` 的寬度走。 */
 const ELEMENT_CSS = `:host{display:block;inline-size:100%;block-size:100%}
 .${SHADOW_ROOT_CLASS}{block-size:100%}
-.nexus-app{container:${SHADOW_CONTAINER_NAME} / inline-size;block-size:100%}`;
+.nexus-app{container:${SHADOW_CONTAINER_NAME} / size;block-size:100%}`;
 
 function parseTheme(value: string | null): NexusChatTheme {
   return value === 'light' || value === 'dark' ? value : 'auto';
