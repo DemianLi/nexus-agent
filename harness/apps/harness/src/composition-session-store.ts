@@ -1,0 +1,265 @@
+/**
+ * 組合模式的會話日誌：讀、續接、遷移照舊在這個行程（{@link JsonlSessionStore}），寫入交給組合行程
+ * （`host/src/composition/log_port.rs` 的 `log_open`／`log_append`／`log_flush`／`log_close`）。落盤的位元組相同。
+ *
+ * - 第一次寫才交接（{@link handOverSessionWriter}）：撕裂的尾巴照舊由這一側截，之後寫租約由組合行程握著。
+ * - `append` 在行送上橋就完成，不等落盤；`flush` 與 `close` 完成代表落盤了。
+ * - 組合行程寫失敗時行留在它那裡：下一次 `append` 先 `log_flush` 重試，重試不成就拒收新的一批。
+ * - 橋斷了就寫不進去，`flush`／`close` 拒絕；送出去還沒回的那些由組合行程寫完。
+ *
+ * @module
+ */
+
+import {
+  SessionAlreadyExistsError,
+  SessionHandleClosedError,
+  type ResumedStoredSession,
+  type SessionEvent,
+  type StoredSession,
+  type StoredSessionHeader,
+} from '@nexus/core';
+import type { Json } from '@nexus/host-bridge';
+
+import {
+  encodeAppendBatch,
+  handOverSessionWriter,
+  type JsonlSessionStore,
+  type SessionHandOver,
+} from './jsonl-session-store.js';
+
+/** 一個 `log_append` 最多帶幾個 UTF-16 單位：最壞的 UTF-8 加 JSON 跳脫仍裝得進一框。 */
+export const LOG_CHUNK_UNITS = 256 * 1024;
+/** 這個行程同時在飛的日誌呼叫上限，留一半的 `PAIR_MAX_CALLS` 給別的呼叫。 */
+export const LOG_CALLS_IN_FLIGHT = 32;
+
+/** 橋上日誌寫入用到的那一段，`PairClient` 就合這個形狀。 */
+export interface SessionLogClient {
+  readonly paused: boolean;
+  readonly closed: Promise<unknown>;
+  writable(): Promise<void>;
+  call(method: string, payload: Json): Promise<Json>;
+}
+
+/** 送一個日誌呼叫。 */
+export interface SessionLogLink {
+  /** 排上橋就完成，呼叫照送出的順序到組合行程；`reply` 是它的回覆。 */
+  send(method: string, payload: Json): Promise<{ readonly reply: Promise<Json> }>;
+}
+
+/** 橋在 store 之後才連上：`connect` 之前的 `send` 等著。 */
+export function createSessionLogLink(): SessionLogLink & {
+  connect(client: SessionLogClient): void;
+} {
+  let connect: (client: SessionLogClient) => void = () => undefined;
+  let lost = false;
+  const connected = new Promise<SessionLogClient>((resolve) => {
+    connect = resolve;
+  });
+  const inFlight = new Set<Promise<void>>();
+  return {
+    connect(client) {
+      const gone = () => {
+        lost = true;
+      };
+      void client.closed.then(gone, gone);
+      connect(client);
+    },
+    async send(method, payload) {
+      const client = await connected;
+      // 斷了就照送：`call` 自己拒絕。
+      while (!lost && (client.paused || inFlight.size >= LOG_CALLS_IN_FLIGHT)) {
+        await (client.paused ? client.writable() : Promise.race(inFlight));
+      }
+      const reply = client.call(method, payload);
+      const settled: Promise<void> = reply
+        .then(
+          () => undefined,
+          () => undefined,
+        )
+        .finally(() => inFlight.delete(settled));
+      inFlight.add(settled);
+      return { reply };
+    },
+  };
+}
+
+/** 在碼點邊界上把 `text` 切成每塊最多 `units` 個 UTF-16 單位。 */
+export function splitAtCodePoints(text: string, units: number): readonly string[] {
+  const pieces: string[] = [];
+  let from = 0;
+  while (text.length - from > units) {
+    let to = from + units;
+    const last = text.charCodeAt(to - 1);
+    if (last >= 0xd800 && last <= 0xdbff) to -= 1;
+    pieces.push(text.slice(from, to));
+    from = to;
+  }
+  pieces.push(text.slice(from));
+  return pieces;
+}
+
+function fieldOf(reply: Json, key: string): number | undefined {
+  if (typeof reply !== 'object' || reply === null || Array.isArray(reply)) return undefined;
+  const value = (reply as { readonly [name: string]: Json })[key];
+  return typeof value === 'number' ? value : undefined;
+}
+
+class CompositionStoredSession implements StoredSession {
+  readonly #id: string;
+  readonly #inner: StoredSession;
+  readonly #link: SessionLogLink;
+  #nextSeq: number;
+  #handOver: SessionHandOver | undefined;
+  /** 組合行程的寫入把手。 */
+  #log: number | undefined;
+  /** 上一次落盤失敗了，行還在組合行程手上。 */
+  #failed = false;
+  #tail: Promise<void> = Promise.resolve();
+  #closing: Promise<void> | undefined;
+
+  constructor(id: string, inner: StoredSession, link: SessionLogLink, nextSeq: number) {
+    this.#id = id;
+    this.#inner = inner;
+    this.#link = link;
+    this.#nextSeq = nextSeq;
+  }
+
+  async append(events: readonly SessionEvent[]): Promise<void> {
+    this.#assertOpen();
+    if (events.length === 0) return;
+    return this.#enqueue(async () => {
+      const text = encodeAppendBatch(this.#id, events, this.#nextSeq);
+      const log = await this.#open();
+      if (this.#failed) await this.#flushRemote(log);
+      const pieces = splitAtCodePoints(text, LOG_CHUNK_UNITS);
+      for (const [index, lines] of pieces.entries()) {
+        const more = index < pieces.length - 1;
+        const { reply } = await this.#link.send('log_append', {
+          log,
+          lines,
+          ...(more && { more }),
+        });
+        if (!more) this.#watch(reply);
+      }
+      this.#nextSeq += events.length;
+    });
+  }
+
+  async flush(): Promise<void> {
+    this.#assertOpen();
+    return this.#enqueue(async () => this.#flushRemote(await this.#open()));
+  }
+
+  close(): Promise<void> {
+    return (this.#closing ??= this.#enqueue(() => this.#shutdown()));
+  }
+
+  async #open(): Promise<number> {
+    if (this.#log !== undefined) return this.#log;
+    this.#handOver ??= await handOverSessionWriter(this.#inner);
+    const { reply } = await this.#link.send('log_open', { ...this.#handOver.open });
+    let answer: Json;
+    try {
+      answer = await reply;
+    } catch (error: unknown) {
+      if (error instanceof Error && error.message.startsWith('already_exists:')) {
+        throw new SessionAlreadyExistsError(this.#id, { cause: error });
+      }
+      throw error;
+    }
+    const log = fieldOf(answer, 'log');
+    if (log === undefined) throw new Error(`會話 "${this.#id}" 的 log_open 沒有回寫入把手`);
+    this.#log = log;
+    return log;
+  }
+
+  /** `append` 不等的那個回覆。 */
+  #watch(reply: Promise<Json>): void {
+    reply.then(
+      (answer) => {
+        this.#settled(answer);
+      },
+      () => {
+        this.#failed = true;
+        this.#handOver?.written();
+      },
+    );
+  }
+
+  #settled(answer: Json): void {
+    const bytes = fieldOf(answer, 'bytes');
+    if (bytes !== undefined) this.#handOver?.grewTo(bytes);
+    this.#handOver?.written();
+  }
+
+  async #flushRemote(log: number): Promise<void> {
+    const { reply } = await this.#link.send('log_flush', { log });
+    let answer: Json;
+    try {
+      answer = await reply;
+    } catch (error: unknown) {
+      this.#failed = true;
+      this.#handOver?.written();
+      throw error;
+    }
+    this.#failed = false;
+    this.#settled(answer);
+  }
+
+  async #shutdown(): Promise<void> {
+    const failures: unknown[] = [];
+    const log = this.#log;
+    if (log !== undefined) {
+      try {
+        const { reply } = await this.#link.send('log_close', { log });
+        await reply;
+      } catch (error: unknown) {
+        failures.push(error);
+      }
+      this.#handOver?.written();
+    }
+    try {
+      await this.#inner.close();
+    } catch (error: unknown) {
+      failures.push(error);
+    }
+    if (failures.length === 1) throw failures[0];
+    if (failures.length > 1) {
+      throw new AggregateError(failures, `會話 "${this.#id}" 收尾有 ${failures.length} 步失敗`);
+    }
+  }
+
+  #assertOpen(): void {
+    if (this.#closing !== undefined) throw new SessionHandleClosedError(this.#id);
+  }
+
+  #enqueue<T>(task: () => Promise<T>): Promise<T> {
+    const result = this.#tail.then(task);
+    this.#tail = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
+}
+
+/** `inner` 的寫入改走 `link`。 */
+export function createCompositionSessionStore(
+  inner: JsonlSessionStore,
+  link: SessionLogLink,
+): JsonlSessionStore {
+  return {
+    directory: inner.directory,
+    create: (header: StoredSessionHeader) =>
+      new CompositionStoredSession(header.id, inner.create(header), link, 0),
+    async resume(id: string): Promise<ResumedStoredSession> {
+      const resumed = await inner.resume(id);
+      return {
+        ...resumed,
+        stored: new CompositionStoredSession(id, resumed.stored, link, resumed.events.length),
+      };
+    },
+    list: (options) => inner.list(options),
+    open: (id, access) => inner.open(id, access),
+  };
+}

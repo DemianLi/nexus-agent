@@ -74,6 +74,7 @@ import type { ServerLog } from './server-log.js';
 import { turnFailedFields, turnFailedMessage } from './turn-failed-log.js';
 import { formatConversationRestore, restoreConversation } from './conversation-restore.js';
 import { openJsonlSessionStore, projectKey } from './jsonl-session-store.js';
+import { createCompositionSessionStore, type SessionLogLink } from './composition-session-store.js';
 import { createColdChildStore } from './background-cold.js';
 import {
   isListedThread,
@@ -643,6 +644,8 @@ export interface ConversationProcessMode {
   readonly hostBridge?: HostBridge;
   /** 組合模式（#3027，`--kernel`）：清單上 `contract: 'v2'` 的列不交給 Loader，改經橋送進內核，樹上改由葉子薄層（`kernel-leaf.ts`）回報。 */
   readonly kernel?: true;
+  /** 組合模式：會話日誌的寫入經這裡交給組合行程（{@link createCompositionSessionStore}）。 */
+  readonly sessionLog?: SessionLogLink;
 }
 
 /**
@@ -1435,7 +1438,8 @@ async function startServer(
   // 地方會每次都撞；serve 的 root 是 thread id，本來就全域唯一。subagent 那幾份的 id 是
   // `<thread>/<LangGraph task id>`，而 task id 由當下那顆 checkpoint 的 id 算出來
   // （`uuid5(…, checkpoint.id)`，checkpoint id 是帶時間與亂數的 `uuid6`），跨行程不會重複。
-  const sessionStore =
+  const sessionLogLink = options.conversation?.sessionLog;
+  const localSessionStore =
     sessionLogDir === undefined
       ? undefined
       : openJsonlSessionStore({
@@ -1447,6 +1451,10 @@ async function startServer(
           },
           onWritten: (id) => threadIndex?.touch(id),
         });
+  const sessionStore =
+    localSessionStore === undefined || sessionLogLink === undefined
+      ? localSessionStore
+      : createCompositionSessionStore(localSessionStore, sessionLogLink);
   // 會話列表讀記憶體裡的索引（#725）。這個行程寫過的（上面那一行）、刪除與復原（`touchingIndex`）、per-thread 對話行程有動靜的
   // 與轉送過去的（下面前台的 `ThreadFeed` 與 `onForwarded`）都標起來，下一次列表先重讀；其餘靠背景重掃。
   const threadIndex =
@@ -2192,7 +2200,8 @@ async function startServer(
                   // 模型型錄 id 只進 root（#1025）；假模型不是型錄裡的一筆，不寫。
                   ...(invocation.live && { rootModelEntryId: liveModel.modelId }),
                   // 批次窗口：起動期解出來的那一份（`runServe` 頂上那一行），一台伺服器一個節奏。
-                  windowMs: persistenceWindow.windowMs,
+                  // 組合模式的窗口在組合行程那一側，這裡一有事件就送。
+                  windowMs: sessionLogLink === undefined ? persistenceWindow.windowMs : 0,
                   // 錨（#504）：同 CLI，取的是這一次組裝真的用的那一個（上面從 `built`
                   // destructure 出來的）。沒給 `--workspace` 就不寫那一格。
                   ...(workspaceRoot !== undefined && { workspaceRoot }),
@@ -2686,6 +2695,7 @@ export async function serveMain(): Promise<void> {
         flag: parsed.processModel,
         env: process.env,
         platform: process.platform,
+        sessionLogRoot: () => resolveSessionLogDir(parsed, process.cwd(), process.env),
       });
     }
   } catch (error) {

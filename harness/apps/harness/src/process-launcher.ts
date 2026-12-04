@@ -275,6 +275,8 @@ export interface SupervisorLaunchInput {
   readonly frontEntry: string;
   readonly conversationEntry: string;
   readonly serveArgv: readonly string[];
+  /** 組合行程寫會話日誌的根（`--composition-arg --session-log-root`）；要 {@link SupervisorLaunchInput.composition} 也有給才帶。 */
+  readonly sessionLogRoot?: string;
   /** 對話行程閒置多久收掉（毫秒，`0` 不收）；省略用監督行程的預設。 */
   readonly idleMs?: number;
   /** 傳給 `--start-timeout-ms`：對話行程（成對的是組合行程）從起到回 `ready` 的上限（毫秒，`0` 不判）；省略用監督行程的預設。 */
@@ -341,6 +343,9 @@ export function supervisorLaunch(input: SupervisorLaunchInput): SupervisorLaunch
       ...(input.composition === undefined || input.kernelTree === undefined
         ? []
         : each('--composition-arg', ['--tree', input.kernelTree.file])),
+      ...(input.composition === undefined || input.sessionLogRoot === undefined
+        ? []
+        : each('--composition-arg', ['--session-log-root', input.sessionLogRoot])),
       '--front',
       input.execPath,
       ...each('--front-arg', [...input.execArgv, input.frontEntry, ...front]),
@@ -370,6 +375,8 @@ export interface LaunchContext {
   readonly platform: NodeJS.Platform;
   /** 專案那層 `.env` 所在的目前資料夾；省略是 `process.cwd()`。測試才傳。 */
   readonly cwd?: string;
+  /** 解會話日誌的根，只在起組合行程時呼叫。 */
+  readonly sessionLogRoot?: () => string;
 }
 
 /**
@@ -504,6 +511,7 @@ export function launchProcessModel(context: LaunchContext): false {
   );
   const kernelTree = { file: join(home, KERNEL_TREE_FILE) };
   if (composition !== undefined) writeKernelTreeFile(kernelTree.file);
+  const sessionLogRoot = composition === undefined ? undefined : context.sessionLogRoot?.();
   const launch = supervisorLaunch({
     supervisor,
     host,
@@ -517,6 +525,7 @@ export function launchProcessModel(context: LaunchContext): false {
     ...(model.startTimeoutMs !== undefined && { startTimeoutMs: model.startTimeoutMs }),
     ...(composition !== undefined && { composition }),
     ...(composition !== undefined && { kernelTree }),
+    ...(sessionLogRoot !== undefined && { sessionLogRoot }),
   });
   process.execve!(launch.file, [launch.file, ...launch.args], context.env);
   throw new Error('process.execve 回來了');
