@@ -47,3 +47,6 @@ web/src/vendor/solid-glass/shadcn/
 harness/apps/harness/src/fixtures/request-baseline/
 
 harness/apps/harness/.cordis/
+
+# 會話日誌的 TS／Rust 共用表：`gen-known-event-types` 用 JSON.stringify 寫出，新鮮度由 `session-log-spec.test.ts` 逐字比。
+/harness/native/sandbox-spawner/session-log-spec.json
