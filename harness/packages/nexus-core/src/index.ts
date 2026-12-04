@@ -82,12 +82,11 @@ export {
   CHANNEL_SERVICE,
   createApprovalGateMiddleware,
   deriveApprovalChannel,
-  localApprovalJudge,
   runApprovalGate,
   settleApproval,
 } from './approval.js';
-export type { ApprovalJudge, ApprovalJudgeFactory, ApprovalSettlement } from './approval.js';
-export { gateRuleSetOf, gateRulesListener, judgeGateRules } from './gate-rules.js';
+export type { ApprovalSettlement } from './approval.js';
+export { gateRulesListener, judgeGateRules } from './gate-rules.js';
 export type { GateCall } from './gate-rules.js';
 
 export type {

@@ -10,7 +10,6 @@
 //! `--socket` 是前台連的（這裡 listen），`--pair-socket` 是橋（這裡 listen、葉子連進來），`--leaf-socket` 是葉子自己 listen 的資料 socket。
 //! `--tree` 選填：給了就在這個行程裡跑內核，照那份期望樹對葉子發 `begin`、`apply`、`dispose`（[`kernel_host`]）；
 //! 沒給就沒有內核。`--session-log-root` 選填：給了橋上才收會話日誌的四個 method（`log_port.rs`），葉子只能寫在它底下。
-//! 橋上一直收核准的兩個 method（`approval_port.rs`）。
 //!
 //! 控制通道是 stdin／stdout，走對話行程那一組訊息（[`nexus_sandbox_spawner::supervisor_protocol`]）。單執行緒、一個 poll 迴圈。
 //!
@@ -36,15 +35,12 @@ macro_rules! say {
     ($($arg:tt)*) => { errln!("nexus-composition: {}", format_args!($($arg)*)) };
 }
 
-mod approval_port;
-pub use approval_port::MAX_CHAINS;
 pub mod forward;
 pub mod kernel_host;
 pub mod leaf_exec;
 mod log_port;
 
 use crate::pair::{Failure, Pair, PairEvent, SendError};
-use approval_port::ApprovalPort;
 use forward::Forward;
 use kernel_host::KernelHost;
 use leaf_exec::LEAF_METHODS;
@@ -191,7 +187,6 @@ struct Composition {
     forward: Forward,
     kernel: Option<KernelHost>,
     log: Option<LogPort>,
-    approvals: ApprovalPort,
     term: OwnedFd,
     /// 收到監督行程的 `hello` 了。
     hello: bool,
@@ -258,7 +253,7 @@ pub fn run(args: Vec<OsString>) -> i32 {
             .clone()
             .map(LogPort::start)
             .transpose()?;
-        let mut methods: Vec<&str> = approval_port::METHODS.to_vec();
+        let mut methods: Vec<&str> = Vec::new();
         if kernel.is_some() {
             methods.extend(LEAF_METHODS);
         }
@@ -291,7 +286,6 @@ pub fn run(args: Vec<OsString>) -> i32 {
         forward,
         kernel,
         log,
-        approvals: ApprovalPort::default(),
         term,
         hello: false,
         ready: false,
@@ -550,7 +544,6 @@ impl Composition {
                     if let Some(log) = self.log.as_mut() {
                         log.disconnected();
                     }
-                    self.approvals.disconnected();
                     self.registered = false;
                     self.bound = false;
                     self.attaching = None;
@@ -564,9 +557,7 @@ impl Composition {
                     payload,
                     ..
                 } => {
-                    if approval_port::METHODS.contains(&method.as_str()) {
-                        self.approvals.call(id, &method, &payload);
-                    } else if let Some(log) = self.log.as_mut() {
+                    if let Some(log) = self.log.as_mut() {
                         if log_port::METHODS.contains(&method.as_str()) {
                             log.call(id, &method, &payload);
                         }
@@ -581,7 +572,6 @@ impl Composition {
         if let Some(log) = self.log.as_mut() {
             log.pump(&mut self.pair);
         }
-        self.approvals.pump(&mut self.pair);
         if self.held && self.registered && self.kernel_settled() {
             self.held = false;
             self.attach()?;
