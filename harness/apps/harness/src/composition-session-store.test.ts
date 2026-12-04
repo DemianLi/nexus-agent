@@ -516,7 +516,11 @@ describe('serve 的接線', () => {
       }).runStart('wired', '嗨');
       expect(started.type).toBe('success');
       if (sessionLog) {
-        await vi.waitFor(() => expect(fake.methods()).toContain('log_append'), 10_000);
+        await vi.waitFor(() => {
+          expect(fake.calls.map((call) => String(call.payload.lines)).join('')).toContain(
+            '"turn/end"',
+          );
+        }, 10_000);
       }
       return fake.methods();
     } finally {

@@ -1055,9 +1055,11 @@ fn a_turn_closer_does_not_wait_for_the_window() {
     let ask = |log: u64, kind: &str| serde_json::json!({ "log": log, "lines": log_event(0, kind) });
     leaf.ask(3, "log_append", ask(slow, "turn/start"));
     leaf.ask(4, "log_append", ask(closing, "turn/end"));
-    // 後送的收尾先回；沒收尾的那一批等窗口。
-    assert_eq!(leaf.answer().0, 4);
-    assert_eq!(leaf.answer().0, 3);
+    // 打到不存在把手的呼叫當場就回；收尾那一批要比它早回，沒收尾的那一批等窗口。
+    leaf.ask(5, "log_append", ask(u64::from(u32::MAX), "turn/start"));
+    let order: Vec<u64> = (0..3).map(|_| leaf.answer().0).collect();
+    let at = |call: u64| order.iter().position(|&answered| answered == call);
+    assert!(at(4) < at(5) && at(4) < at(3), "{order:?}");
 }
 
 #[test]
@@ -1101,5 +1103,14 @@ fn a_failed_write_keeps_the_lines_until_a_flush_and_close_writes_the_rest() {
 fn without_a_session_root_there_are_no_log_methods() {
     let (rig, mut leaf) = Rig::ready("log-off");
     let got = leaf.call_log(1, "log_open", log_names(&rig));
-    assert!(got.is_err(), "{got:?}");
+    assert!(
+        matches!(
+            &got,
+            Err(CallError {
+                code: ErrorCode::UnknownMethod,
+                ..
+            })
+        ),
+        "{got:?}"
+    );
 }
