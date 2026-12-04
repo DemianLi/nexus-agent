@@ -19,7 +19,8 @@ import { describe, expect, it } from 'vitest';
 import { SessionLog, createSessionRunner } from '@nexus/core';
 import type { SandboxDenial, SandboxGrant, SessionStore, SessionSubject } from '@nexus/core';
 
-import { SandboxModeController, recordedSandboxMode } from './sandbox-mode.js';
+import { recordedSandboxMode } from '@nexus/session';
+import { SandboxModeController } from './sandbox-mode.js';
 
 /**
  * 一份日誌的觀察面，形狀與 `createSessionRunner` 給 installer 的一樣：先重播既有事件再收後續。

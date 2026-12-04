@@ -149,9 +149,6 @@ export interface GitProcess {
 /** 起 git。不會 reject：起不來回 {@link GitStartFailure}。 */
 export type GitStarter = (start: GitStart) => Promise<GitProcess | GitStartFailure>;
 
-/** host 服務的名字。沒有這一格就當成沒有 git：不退回直接 spawn。 */
-export const GIT_STARTER_SERVICE = 'gitStarter';
-
 declare module '@nexus/core' {
   interface NexusServices {
     /** 組裝點交的起 git 的方式。見 {@link GIT_STARTER_SERVICE}。 */

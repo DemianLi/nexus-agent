@@ -8,7 +8,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 import check_boundary
-from check_boundary import check, empty_scans, main, string_literals
+from check_boundary import check, check_plugin_imports, empty_scans, main, plugin_values, string_literals
 
 
 def tree(root: Path, files: dict[str, str]) -> None:
@@ -252,6 +252,103 @@ class ExemptionTest(unittest.TestCase):
     def test_every_exemption_has_a_reason(self) -> None:
         for item in check_boundary.EXEMPTIONS:
             self.assertGreater(len(item.reason.strip()), 10, item.path)
+
+
+class PluginImportTest(unittest.TestCase):
+    HOST = 'harness/apps/harness/src'
+
+    def values(self, text: str) -> list[tuple[str, str]]:
+        return [(specifier, name) for _, specifier, name in plugin_values(text)]
+
+    def check_with(self, files: dict[str, str], allow: tuple = ()) -> list[str]:
+        original = check_boundary.PLUGIN_ALLOWLIST
+        check_boundary.PLUGIN_ALLOWLIST = allow
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                tree(Path(d), files)
+                return check_plugin_imports(Path(d))
+        finally:
+            check_boundary.PLUGIN_ALLOWLIST = original
+
+    def test_value_forms_are_found(self) -> None:
+        cases = {
+            "import { a } from '@nexus/plugin-x';": ['a'],
+            "import {\n  type T,\n  a as b, // 註解裡的 ' 引號\n} from '@nexus/plugin-x';": ['a'],
+            "import d from '@nexus/plugin-x';": ['default'],
+            "import d, { type T } from '@nexus/plugin-x';": ['default'],
+            "import type, { a } from '@nexus/plugin-x';": ['default', 'a'],
+            "import * as ns from '@nexus/plugin-x';": ['*'],
+            "export { a, b } from '@nexus/plugin-x';": ['a', 'b'],
+            "export * from '@nexus/plugin-x';": ['*'],
+            "import '@nexus/plugin-x';": ['（只為副作用）'],
+            "import {} from '@nexus/plugin-x';": ['（只為副作用）'],
+            "const m = await import('@nexus/plugin-x');": ['（動態 import）'],
+            "const m = await import(\n  /* c */ '@nexus/plugin-x'\n);": ['（動態 import）'],
+            "const m = await import(`@nexus/plugin-x`);": ['（動態 import）'],
+            "const m = require('@nexus/plugin-x');": ['（require）'],
+        }
+        for text, names in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(self.values(text + '\n'), [('@nexus/plugin-x', name) for name in names])
+
+    def test_type_only_forms_and_plain_strings_pass(self) -> None:
+        for text in (
+            "import type { a } from '@nexus/plugin-x';",
+            "import type * as ns from '@nexus/plugin-x';",
+            "import { type a, type b } from '@nexus/plugin-x';",
+            "export type { a } from '@nexus/plugin-x';",
+            "type M = typeof import('@nexus/plugin-x');",
+            "declare module '@nexus/plugin-x' {}",
+            "const grants = { '@nexus/plugin-x': [] };",
+            "// import { a } from '@nexus/plugin-x';",
+            "import { a } from '@nexus/core';",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(self.values(text + '\n'), [])
+
+    def test_only_product_files_of_the_host_are_checked(self) -> None:
+        line = "import { a } from '@nexus/plugin-x';\n"
+        files = {
+            f'{self.HOST}/{name}': line for name in ('a.test.ts', 'a.fixture.ts', 'fixtures.ts', 'eval/b.test.ts')
+        }
+        self.assertEqual(self.check_with(files), [])
+        files = {f'{self.HOST}/{name}': line for name in ('a.ts', 'eval/b.ts', 'my-fixtures.ts')}
+        self.assertEqual(len(self.check_with(files)), 3)
+
+    def test_allowlist_covers_one_name_not_the_whole_file(self) -> None:
+        item = check_boundary.PluginImport(f'{self.HOST}/a.ts', '@nexus/plugin-x', 'Kept', '掛 #3538 清掉的類別')
+        files = {f'{self.HOST}/a.ts': "import { Kept } from '@nexus/plugin-x';\n"}
+        self.assertEqual(self.check_with(files, (item,)), [])
+        files = {f'{self.HOST}/a.ts': "import { Kept, recorded } from '@nexus/plugin-x';\n"}
+        errors = self.check_with(files, (item,))
+        self.assertEqual(len(errors), 1)
+        self.assertIn('recorded', errors[0])
+        files = {f'{self.HOST}/a.ts': "import { Kept } from '@nexus/plugin-x';\nawait import('@nexus/plugin-x');\n"}
+        self.assertEqual(len(self.check_with(files, (item,))), 1)
+
+    def test_allowlist_entry_without_a_hit_fails(self) -> None:
+        item = check_boundary.PluginImport(f'{self.HOST}/a.ts', '@nexus/plugin-x', 'Gone', '掛 #3538 清掉的類別')
+        errors = self.check_with({f'{self.HOST}/a.ts': 'const x = 1;\n'}, (item,))
+        self.assertEqual(len(errors), 1)
+        self.assertIn('沒有命中', errors[0])
+
+    def test_allowlist_is_only_the_direct_uses_tracked_by_3538(self) -> None:
+        listed = sorted(item.name for item in check_boundary.PLUGIN_ALLOWLIST)
+        self.assertEqual(
+            listed,
+            [
+                'CommandAttachmentRejected',
+                'McpConnectionPool',
+                'McpConnectionPool',
+                'SandboxModeController',
+                'createCommandExecutor',
+                'createCommandExecutor',
+                'hostHeaders',
+                'runsWhileBusy',
+            ],
+        )
+        for item in check_boundary.PLUGIN_ALLOWLIST:
+            self.assertIn('#3538', item.reason)
 
 
 class RepositoryTest(unittest.TestCase):

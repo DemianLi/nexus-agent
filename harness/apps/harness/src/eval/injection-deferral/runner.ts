@@ -13,7 +13,7 @@ import { AIMessage, ToolMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
 import { SessionRegistry } from '@nexus/core';
 import type { PluginEntry } from '@nexus/core';
-import { AGENT_INSTRUCTIONS_BUDGET_NOTICE } from '@nexus/plugin-agent-instructions';
+import { AGENT_INSTRUCTIONS_BUDGET_NOTICE } from '@nexus/fs';
 
 import { createCordisRoot, entryApprovalChannel } from '../../cordis-root.js';
 import type { CredentialService } from '../../credentials.js';

@@ -95,6 +95,14 @@ export interface SessionSubject {
    */
   readonly rootLog: SessionLogView;
   /**
+   * 接上這份日誌時要對**打指令的那個人**說的一句話（例如續接回來的狀態），宿主原樣呈現、不加前綴，不認得內容。
+   * 要不要呈現、印在哪由宿主決定（CLI 印在標準輸出的啟動訊息裡；沒有地方呈現的宿主丟掉）。不進模型、不寫日誌。
+   * 要講外掛自己壞了不走這裡，走 `logger.warn`。
+   *
+   * 接線（{@link createSessionRunner}）一定交這一格；省略只會出現在手搭的呼叫（測試），省略即沒有人聽。
+   */
+  readonly notify?: (message: string) => void;
+  /**
    * 觀察事件。**訂閱歸接線那一層擁有**，參與者不要自己 `log.subscribe()`——那樣拋出來
    * 的東西會掉進日誌自己的圍堵，變成一行看不出是誰的 warn。
    *
@@ -134,6 +142,8 @@ export interface SessionRunnerOptions {
   }[];
   /** 參與者自己壞掉往哪裡講。省略即 `console.warn`。 */
   readonly warn?: (message: string) => void;
+  /** {@link SessionSubject.notify} 的去處。省略即丟掉。 */
+  readonly notify?: (message: string) => void;
 }
 
 /**
@@ -197,6 +207,7 @@ export function createSessionRunner(options: SessionRunnerOptions): () => void {
       address: options.address,
       log: options.log,
       rootLog: options.rootLog,
+      notify: (message) => options.notify?.(message),
       observe(listener) {
         const observer: Observer = { origin: installer.origin, listener };
         // **先補歷史再收後續。** 兩件事的順序決定了「接得晚」與「一路看著它長大」折出

@@ -57,7 +57,13 @@ import type { ToolResultStashOptions } from './tool-result-stash.js';
 import type { ThreadTitleLlmConfig } from './settings/thread-title-llm.js';
 import { createSessionTitleLlm } from './session-title-llm.js';
 import type { AttachSessionTitleLlm } from './session-title-llm.js';
-import { MCP_CREDENTIALS_SERVICE, MCP_HOST_ROW_SERVICE, MCP_POOL_SERVICE } from '@nexus/plugin-mcp';
+import {
+  MCP_CREDENTIALS_SERVICE,
+  MCP_GUARD_SERVICE,
+  MCP_HOST_ROW_SERVICE,
+  MCP_POOL_SERVICE,
+  MCP_SANDBOX_SERVICE,
+} from '@nexus/tools';
 import type { McpConnectionPool, McpCredentials } from '@nexus/plugin-mcp';
 import { ABSENT_HOST_BRIDGE, HOST_BRIDGE_SERVICE, type HostBridge } from '@nexus/host-bridge';
 import {
@@ -69,6 +75,8 @@ import {
   deriveApprovalChannel,
   FS_SERVICE,
   type FsService,
+  GIT_STARTER_SERVICE,
+  WORKSPACE_CHANGES_SERVICE,
   type SessionLog,
   TokenAnchorBook,
 } from '@nexus/core';
@@ -84,9 +92,7 @@ import { canonicalize, canonicalizeExisting, isWithin } from './canonical-path.j
 import { LEGACY_ENV_FILES, legacyEnvFilesFor } from './launch-env.js';
 import { DEFAULT_MAX_GOAL_ROUNDS, GOALS_SERVICE } from '@nexus/goal';
 import type { GoalServices } from '@nexus/goal';
-import { MCP_GUARD_SERVICE, MCP_SANDBOX_SERVICE } from '@nexus/plugin-mcp';
 import { mcpHostRow } from './mcp-host-row-service.js';
-import { GIT_STARTER_SERVICE, WORKSPACE_CHANGES_SERVICE } from '@nexus/plugin-workspace-changes';
 import type { WorkspaceChanges } from '@nexus/plugin-workspace-changes';
 import { assemblyDropErrorFor, createNexusAgent } from './agent-factory.js';
 import { SHARED_WORKSPACE_PREFIX } from './thread-roots.js';
@@ -94,7 +100,7 @@ import type { GoalDriverPort, GoalRoundCap } from './goal-driver.js';
 import type { AssemblyDrop } from './agent-factory.js';
 import type { DelegationToolName, LoopAgent } from '@nexus/core';
 import { isSandboxMode, SANDBOX_MODES, ContainedFilesystemBackend } from './contained-backend.js';
-import { CONTAINED_FILESYSTEM } from '@nexus/plugin-sandbox-policy';
+import { CONTAINED_FILESYSTEM } from '@nexus/fs';
 import {
   PERMISSION_PRESETS_PLUGIN_NAME,
   PERMISSION_PRESETS_SERVICE,
@@ -1132,6 +1138,8 @@ export async function createCliAgent(
   memorySources: readonly string[];
   /** 組裝之後外掛執行期交出的警告（#1099），例如 MCP 掉線重連的進度；回傳取消訂閱。印在哪由呼叫端決定。 */
   onWarning: (listener: (warning: PluginWarning) => void) => () => void;
+  /** 會話參與者交給人看的話（`SessionSubject.notify`），依交出的順序；`attachSessions` 之後才有。原樣呈現。 */
+  sessionNotices: () => readonly string[];
   /** 這一次組裝收不收插話（#710），見 `stepInbox` 那一格。 */
   stepInbox: boolean;
   /** 這一次組裝的外溢存檔服務（#1553 N0948）；**沒給工具結果暫存是 `undefined`**。見 `createNexusAgent` 回的那一格。 */
@@ -1261,6 +1269,7 @@ export async function createCliAgent(
     dropped,
     warnings,
     onWarning,
+    sessionNotices,
     stepInbox,
     spillStore,
     hostTools,
@@ -1501,6 +1510,7 @@ export async function createCliAgent(
     warnings,
     memorySources,
     onWarning,
+    sessionNotices,
     stepInbox,
     spillStore,
     hostTools,

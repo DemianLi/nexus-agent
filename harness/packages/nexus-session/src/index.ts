@@ -45,7 +45,8 @@
  * 兩個日誌型別（`SessionLog`、`SessionEvent`）是 `feedback` 的（#1456）；查找與 todo 的名字是 `todo` 的（#1463）；
  * `currentTurnStart`、`sourceKwargs` 與 `SessionEventMap`（`turn/start` 酬載的型別）是 `goal` 的（#1486）；
  * `sessionDurabilityToken` 與 {@link SessionDurabilityService}（落盤確認）是 `feedback` 的（#1606）；
- * 輪的 fold（`foldTurn`、`initialTurnFold`、`turnView`）是 `goal` 與 `time-context` 的（#3367）。
+ * 輪的 fold（`foldTurn`、`initialTurnFold`、`turnView`）是 `goal` 與 `time-context` 的（#3367）；
+ * `recordedSandboxMode` 是 `sandbox-policy` 的（#3468）。
  *
  * @module
  */
@@ -67,6 +68,7 @@ export { currentTurnStart, sourceKwargs } from '@nexus/core';
 // 兩支讀日誌的述詞（#1625）：「這一顆開不開新的邏輯輪」與「這一顆會不會進模型」（含 `compaction/summary`，time-context 讀它）。
 // 本來就住在 core 的 `session-log.ts`，這裡單向轉出。
 export { isLogicalTurnStart, isModelVisibleEvent } from '@nexus/core';
+export { recordedSandboxMode } from '@nexus/core';
 
 // 輪的 fold（`@nexus/core` 的 `turn-fold.ts`，#3364）：goal 的「往回追到人」與 time-context 的「這一輪」讀它，不自己推導輪界（#3367）。
 export { foldTurn, initialTurnFold, turnView } from '@nexus/core';

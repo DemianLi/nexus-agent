@@ -55,7 +55,13 @@ import { tmpdir } from 'node:os';
 
 import { z } from 'zod';
 
-import { foldTurn, initialTurnFold, WORKSPACE_ROOT_SERVICE } from '@nexus/core';
+import {
+  foldTurn,
+  GIT_STARTER_SERVICE,
+  initialTurnFold,
+  WORKSPACE_CHANGES_SERVICE,
+  WORKSPACE_ROOT_SERVICE,
+} from '@nexus/core';
 import type {
   NexusPlugin,
   PluginEntry,
@@ -66,12 +72,13 @@ import type {
 import type { WorkspaceChangesSummary, WorkspaceFileDiff } from './types.js';
 
 import { copyMetaOf, mutationPath } from './capture.js';
-import { GIT_STARTER_SERVICE, GitRunner, resolveGitExecutable } from './git.js';
+import { GitRunner, resolveGitExecutable } from './git.js';
 import { TurnRecorder } from './recorder.js';
 
 export { copyMetaOf, mutationPath } from './capture.js';
 export type { CopyMeta } from './capture.js';
-export { directGitStarter, GIT_STARTER_SERVICE, GitRunner, resolveGitExecutable } from './git.js';
+export { directGitStarter, GitRunner, resolveGitExecutable } from './git.js';
+export { GIT_STARTER_SERVICE, WORKSPACE_CHANGES_SERVICE };
 export type { GitOutcome, GitProcess, GitStart, GitStarter, GitStartFailure } from './git.js';
 export { TurnRecorder } from './recorder.js';
 export type { RecorderEnvironment } from './recorder.js';
@@ -150,9 +157,6 @@ export interface WorkspaceChangesSeams {
 /** {@link createWorkspaceChanges} 收的東西：設定的輸入形狀，外加兩道縫。 */
 export type WorkspaceChangesOptions = z.input<typeof workspaceChangesConfigSchema> &
   WorkspaceChangesSeams;
-
-/** 服務名。`registry.services` 上這個字串就是改動紀錄的位址，同 dsh 的 `ctx.workspaceChanges`。 */
-export const WORKSPACE_CHANGES_SERVICE = 'workspaceChanges';
 
 /** 兩條路由讀的服務，對到 dsh 的 `ctx.workspaceChanges`。一次組裝一條 thread，所以不帶會話 id。 */
 export interface WorkspaceChanges {

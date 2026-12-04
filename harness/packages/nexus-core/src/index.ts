@@ -132,6 +132,7 @@ export {
   hostPathOf,
   isSandboxMode,
   isUnderAnyPrefix,
+  recordedSandboxMode,
   SANDBOX_MODES,
   SHARED_WORKSPACE_SERVICE,
   virtualPathOf,
@@ -302,7 +303,11 @@ export {
   humanMessageText,
 } from './human-message-admission.js';
 export type { HostServices } from './host-services.js';
-export { createHostServicesPlugin } from './host-services.js';
+export {
+  GIT_STARTER_SERVICE,
+  WORKSPACE_CHANGES_SERVICE,
+  createHostServicesPlugin,
+} from './host-services.js';
 export type { FsFacts, FsService, FsServiceOptions } from './fs-service.js';
 export { createFsService, FS_SERVICE } from './fs-service.js';
 export { scrubbedParentEnv, SENSITIVE_ENV_PATTERN } from './child-env.js';
