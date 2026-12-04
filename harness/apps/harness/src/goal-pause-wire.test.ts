@@ -7,12 +7,18 @@
  * 模型是腳本：先由模型建目標（`create_goal`），之後的續行輪是一段故意拖長的回覆，測試在中間動手。**零憑證、零外部連線**。
  */
 
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import type { Event, WireClient } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { foldTurn, serveClient } from './fixtures.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { startScriptedServe } from './scripted-serve.js';
+import { sessionEventsOf } from './session-files.fixture.js';
+import { relationshipViolations } from './session-relationships.testkit.js';
 import { ASK_USER_QUESTION_TOOL_NAME } from '@nexus/plugin-ask-user';
 import type { ScriptedServe } from './scripted-serve.js';
 
@@ -133,8 +139,12 @@ describe('續行輪在跑：兩條入口都收，都當場中止那一輪（#151
     });
   });
 
-  it('A：/goal pause——跑著時被收下，那一輪以 aborted 收，目標是暫停', async () => {
-    const { client, events } = await startGoalRound('wire-pause-a');
+  it('A：/goal pause——跑著時被收下，那一輪以 aborted 收，目標是暫停；命令落在開著的輪裡，日誌照樣合跨筆關係', async () => {
+    const logs = await mkdtemp(join(tmpdir(), 'nexus-wire-pause-'));
+    const { client, events } = await startGoalRound('wire-pause-a', CREATE_THEN_SLOW, [
+      '--session-log',
+      logs,
+    ]);
 
     expect(await client.slashRun('wire-pause-a', '/goal pause')).toMatchObject({
       kind: 'success',
@@ -142,6 +152,14 @@ describe('續行輪在跑：兩條入口都收，都當場中止那一輪（#151
     await untilAborted(events);
     expect(await isBusy(client, 'wire-pause-a')).toBe(false);
     expect(await goalText(client, 'wire-pause-a')).toContain('狀態：暫停');
+
+    await served?.close();
+    served = undefined;
+    const logged = await sessionEventsOf(logs, 'wire-pause-a');
+    // 防空轉：暫停那一次命令真的寫進了這份日誌。
+    expect(logged.map((event) => event.type)).toContain('command/run');
+    expect(relationshipViolations(logged)).toEqual([]);
+    await rm(logs, { recursive: true, force: true });
   });
 });
 

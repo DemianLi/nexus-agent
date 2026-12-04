@@ -37,7 +37,7 @@
 | T3 | 檔案工具組（`tool-fs`、`tool-fs-search` 管的那組工具）留底座，還是做成插件 | 留底座，跟 `fs` 內建服務同一邊；這份不展開 | 兩列跟著工具組變成它的插件設定 |
 | T4 | 模型供應端（`live-model`、`cli-script`）是插件 | 是；`agent-default-model` 留底座設定，指向供應端那一列。型錄（宿主要列給使用者選的模型清單）由供應端用 `model.catalog@1` 提供，宿主以 M2 讀；取不到就沒有 live 模型，`--live` 起不來（`startupFailure: live` 照舊） | `live-model` 變底座設定，模型呼叫步直接內建連線 |
 | T5 | 32 列 `#settings/*` 的去處 | 29 列併進底座設定、2 列變插件（`live-model`、`cli-script`）、1 列拿掉（`history-source`） | 第 6.2 節 |
-| T6 | 命令的執行（今天的 `@nexus/plugin-commands`）併進底座 | 併進底座，登記處與執行同一邊；宿主不再 import 它 | `createCommandExecutor` 等三個名字改走 handle |
+| T6 | 命令的執行（原本的 `plugin-commands` 套件）併進底座 | 併進底座，登記處與執行同一邊；宿主不再 import 它 | `createCommandExecutor` 等三個名字改走 handle |
 | T7 | 「宿主讀插件狀態」要不要新增 manifest 的「日誌折疊狀態」宣告（第 5.1 節的 M3） | 新增，這是缺的那條接縫 | `recordedPlanMode`、`recordedSandboxMode` 改由插件自己在續接時處理 |
 | T8 | manifest 的 `reload`（第 7.3 節） | (a) 拿掉 | (b)、(c) |
 | T9 | `REQUIRED_TREE_ENTRY_IDS` 與 `ROW_RULES`（第 7.4 節） | (a) 併成一張 | (b) 分開、都納入 B18 |

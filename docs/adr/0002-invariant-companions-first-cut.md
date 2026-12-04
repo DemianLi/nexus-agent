@@ -2,7 +2,7 @@
 
 2026-10-03 的決定（類別：項目）。各套件自己發布的「運行時不變量」配套入口（`src/invariant.ts`）原本二十個全進；其中十二個是空 installer，一個檢查都不裝，只買到包名歸屬。這十二個拿掉，`harness/apps/harness/src/package-invariants.ts` 的閘門翻面：空 installer 本身算違規，沒有配套入口的套件不再算違規。
 
-**第二刀（2026-12-04，[#3537](https://github.com/DemianLi/nexus-agent/issues/3537)）：剩下的八個也全部拿掉。** 八個真的在檢查跨筆關係，第一刀時暫時保留、觀察中。定案是執行期不再檢查：`registry.invariants`、runner、違規紀錄檔、閘門與八個 `./invariant` 入口一起移除，`@nexus/plugin-commands`（只剩這個入口）整包刪掉。跨筆關係改由測試守：
+**第二刀（2026-12-04，[#3537](https://github.com/DemianLi/nexus-agent/issues/3537)）：剩下的八個也全部拿掉。** 八個真的在檢查跨筆關係，第一刀時暫時保留、觀察中。定案是執行期不再檢查：`registry.invariants`、runner、違規紀錄檔、閘門與八個 `./invariant` 入口一起移除，`plugin-commands` 套件（只剩這個入口）整包刪掉。跨筆關係改由測試守：
 
 - core 的輪、工具、模型呼叫、重試、送出佇列：規則仍在 `createSessionRelationshipChecker`，讀盤時違規就拒開；寫方由 `harness/apps/harness/src/session-relationship-paths.test.ts` 與走真組裝的測試守。
 - `command/run` ↔ `command/done`：`harness/packages/nexus-commands/src/command-pairing.test.ts`。
