@@ -403,11 +403,11 @@ export function createWorkspaceChangesPlugin(seams: WorkspaceChangesSeams = {}) 
         } satisfies WorkspaceChanges,
       };
       if (signal.aborted) return result;
-      const registry = handles.tools;
-      if (registry.threadSource === undefined) {
+      const tools = handles.tools;
+      if (tools.threadSource === undefined) {
         throw new Error('workspace-changes 要宿主的 tools.threadSource()，這個宿主沒有提供');
       }
-      registry.threadSource(
+      tools.threadSource(
         (thread) =>
           mountWorkspaceChanges(thread, config, recorders, seams, (message) =>
             handles.log.info(message),
