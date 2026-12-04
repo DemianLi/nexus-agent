@@ -2,7 +2,9 @@
  * 組合模式的核准判斷：閘門鏈交給組合行程，每次呼叫經橋問它（`host/src/composition/approval_port.rs`
  * 的 `approval_gates`／`approval_judge`）。人的答覆與事件照舊在這個行程。
  *
- * - 判不出來（橋斷、回錯、回覆看不懂）就拋，那次呼叫不執行；不退回在這個行程裡判。
+ * - 判不出來（橋斷、回錯、回覆看不懂）就拋，那次呼叫不執行；不退回在這個行程裡判。呼叫回錯時換新號重送鏈、再問一次
+ *   （組合行程只留有限幾條鏈）。
+ * - 一位閘門都沒有的鏈就地放行，不走橋。
  * - 鏈裡有函式閘門（`gate(listener)`）時整條在這個行程判：組合行程叫不到它。
  *
  * @module
@@ -22,6 +24,8 @@ import type { SessionLogLink } from './composition-session-store.js';
 
 export const APPROVAL_GATES_METHOD = 'approval_gates';
 export const APPROVAL_JUDGE_METHOD = 'approval_judge';
+/** 核准那條同時在飛的呼叫上限：跟會話日誌的加起來要留名額給 `report`、`tree`（它們滿了不重試）。 */
+export const APPROVAL_CALLS_IN_FLIGHT = 8;
 
 const REFUSALS = {
   'channel-never': { code: APPROVAL_POLICY_NEVER, audit: 'rejected' },
@@ -85,6 +89,7 @@ export function createCompositionApprovalJudge(
   };
 
   return (listeners, ownerOf) => {
+    if (listeners.length === 0) return localApprovalJudge(listeners);
     const sets = listeners.map((entry) => gateRuleSetOf(entry.value));
     if (sets.includes(undefined)) {
       if (!warned) {
@@ -99,15 +104,20 @@ export function createCompositionApprovalJudge(
       const humanUnavailable = channel === 'human' && around.humanUnavailable();
       const policy = channel === 'human' && !humanUnavailable ? around.policy() : 'ask';
       const owner = ownerOf(exec.name);
+      const ask = async (): Promise<Json> =>
+        call(APPROVAL_JUDGE_METHOD, {
+          chain: await chainOf(gates),
+          name: exec.name,
+          ...(owner !== undefined && { owner }),
+          channel,
+          humanUnavailable,
+          policy,
+        });
       try {
         return settlementOf(
-          await call(APPROVAL_JUDGE_METHOD, {
-            chain: await chainOf(gates),
-            name: exec.name,
-            ...(owner !== undefined && { owner }),
-            channel,
-            humanUnavailable,
-            policy,
+          await ask().catch(() => {
+            chains.delete(gates);
+            return ask();
           }),
         );
       } catch (error) {

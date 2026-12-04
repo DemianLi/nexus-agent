@@ -5,7 +5,8 @@
 //! | `approval_gates` | 葉子 → 組合行程 | `{chain, gates: [{rules, tightenOnly?}]}` | `null`（收下了） |
 //! | `approval_judge` | 葉子 → 組合行程 | `{chain, name, owner?, channel, humanUnavailable, policy}` | `{kind}`，見下 |
 //!
-//! - `chain` 是葉子自己編的號，同一號再送一次是整份換掉。鏈只屬於送它的那條連線，葉子斷線就全丟。
+//! - `chain` 是葉子自己編的號，越晚的越大；同一號再送一次是整份換掉。鏈只屬於送它的那條連線，葉子斷線就全丟。
+//! - 最多留 [`MAX_CHAINS`] 條，滿了丟號最小的那條；問到被丟掉的回錯，葉子換新號重送。
 //! - `channel` 是 `human`、`no-channel` 或 `policy-never`；`policy` 是 `ask` 或 `never`。
 //! - 結果的 `kind`：`run`；`ask` 帶 `because`；`deny` 帶 `reason`；`refuse` 帶 `because` 與 `cause`
 //!   （`channel-never`、`no-channel`、`policy-never`）。
@@ -23,7 +24,7 @@ pub const METHOD_GATES: &str = "approval_gates";
 pub const METHOD_JUDGE: &str = "approval_judge";
 pub const METHODS: [&str; 2] = [METHOD_GATES, METHOD_JUDGE];
 
-/// 一條連線最多收幾條不同的鏈。
+/// 一條連線最多同時留幾條鏈。
 pub const MAX_CHAINS: usize = 32;
 
 #[derive(Default)]
@@ -68,7 +69,7 @@ impl ApprovalPort {
             .collect::<Result<Vec<_>, _>>()
             .map_err(|error| bad(error.0))?;
         if !self.chains.contains_key(&chain) && self.chains.len() >= MAX_CHAINS {
-            return Err(bad("鏈太多"));
+            self.chains.pop_first();
         }
         say!("收到核准閘門鏈 {chain}：{} 位", gates.len());
         self.chains.insert(chain, gates);

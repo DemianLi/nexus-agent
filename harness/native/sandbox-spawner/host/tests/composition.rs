@@ -7,6 +7,7 @@
 #![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
 
 use nexus_host::composition::forward::MAX_LINKS;
+use nexus_host::composition::MAX_CHAINS;
 use nexus_host::composition::{EXIT_ATTACH, EXIT_PROTOCOL, HEARTBEAT};
 use nexus_host::host_protocol::{CallError, ErrorCode};
 use nexus_host::json::Value;
@@ -1224,6 +1225,28 @@ fn a_judgement_that_cannot_be_made_is_an_error_not_an_allow() {
         call(&mut leaf, 20, "approval_judge", ask()),
         Ok(serde_json::json!({ "kind": "run" }))
     );
+}
+
+#[test]
+fn a_full_chain_table_drops_the_oldest_and_keeps_taking_new_ones() {
+    let (_rig, mut leaf) = Rig::ready("approval-full");
+    let newest = MAX_CHAINS as u64 + 1;
+    for chain in 1..=newest {
+        let empty = serde_json::json!({ "chain": chain, "gates": [] });
+        assert_eq!(
+            call(&mut leaf, chain, "approval_gates", empty),
+            Ok(Value::Null)
+        );
+    }
+    let ask = |chain| judge_payload(chain, "ls", "human", "ask");
+    let dropped = call(&mut leaf, 100, "approval_judge", ask(1));
+    assert_eq!(dropped.map_err(|err| err.code), Err(ErrorCode::BadPayload));
+    for (id, chain) in [(101, 2), (102, newest)] {
+        assert_eq!(
+            call(&mut leaf, id, "approval_judge", ask(chain)),
+            Ok(serde_json::json!({ "kind": "run" }))
+        );
+    }
 }
 
 #[test]

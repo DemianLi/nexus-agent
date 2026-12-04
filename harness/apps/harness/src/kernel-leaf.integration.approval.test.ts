@@ -40,7 +40,8 @@ const { cases } = JSON.parse(
 ) as { cases: Vector[] };
 
 describe.skipIf(BIN === undefined)('核准的判斷經橋交給組合行程（#2572 Q2a）', () => {
-  it('每一筆共用向量：經橋問到的跟在這個行程裡判的相同', async () => {
+  /** 起真的組合行程，這個測試行程當葉子。 */
+  async function bridge() {
     const composition = await Composition.start(kernelTreeDocument(), { externalLeaf: true });
     closing.push(() => composition.stop());
     composition.announceLeaf(process.pid);
@@ -59,6 +60,11 @@ describe.skipIf(BIN === undefined)('核准的判斷經橋交給組合行程（#2
     );
     const link = createSessionLogLink();
     link.connect(client);
+    return Object.assign(link, { composition });
+  }
+
+  it('每一筆共用向量：經橋問到的跟在這個行程裡判的相同', async () => {
+    const link = await bridge();
 
     for (const vector of cases) {
       const ownerOf = (): string | undefined => vector.call.owner;
@@ -78,7 +84,34 @@ describe.skipIf(BIN === undefined)('核准的判斷經橋交給組合行程（#2
         await localApprovalJudge(listeners)(exec, around),
       );
     }
-    expect(composition.log()).toContain('收到核准閘門鏈');
+    expect(link.composition.log()).toContain('收到核准閘門鏈');
+  }, 60_000);
+
+  it('同一個行程送過的鏈超過組合行程留得下的，最早那條照樣判得出來', async () => {
+    const link = await bridge();
+    const factory = createCompositionApprovalJudge(link, () => undefined);
+    const judgeFor = (reason: string) =>
+      factory(
+        [
+          {
+            value: gateRulesListener(
+              { rules: [{ match: { kind: 'any' }, decision: 'deny', reason: [reason] }] },
+              () => undefined,
+            ),
+            origin: { name: 'chain', id: 'chain' } as never,
+          },
+        ],
+        () => undefined,
+      );
+    const around = {
+      channel: { kind: 'human' } as ApprovalChannel,
+      humanUnavailable: () => false,
+      policy: () => 'ask' as const,
+    };
+    const exec = { name: 'ls', args: {}, callId: 'c' };
+    const judges = Array.from({ length: 40 }, (_, index) => judgeFor(`第 ${index} 條`));
+    for (const judge of [...judges, judges[0]!]) await judge(exec, around);
+    expect(await judges[0]!(exec, around)).toEqual({ kind: 'deny', reason: '第 0 條' });
   }, 60_000);
 
   it('native 一輪：閘門鏈送到組合行程，照它的判斷停下來問人，核准後工具跑完', async () => {
