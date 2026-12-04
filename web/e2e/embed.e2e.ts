@@ -875,6 +875,212 @@ async function offCenter(page: Page, id: string): Promise<number> {
   return Math.abs(point.x - (box.x + box.width / 2));
 }
 
+async function boxElement(page: Page, width: number, height: number): Promise<void> {
+  if ((await page.locator('#corner').count()) === 0) await moveIntoCornerBox(page);
+  await page.evaluate(
+    ([w, h]) => {
+      const box = document.querySelector<HTMLElement>('#corner')!;
+      box.style.width = `${w}px`;
+      box.style.height = `${h}px`;
+    },
+    [width, height] as const,
+  );
+}
+
+async function boxLayout(page: Page) {
+  await animationsDone(page);
+  return page.evaluate(() => {
+    const root = document.querySelector('nexus-chat')!.shadowRoot!;
+    const style = (selector: string) => getComputedStyle(root.querySelector(selector)!);
+    const content = root.querySelector<HTMLElement>('[data-slot="message-scroller-content"]')!;
+    const contentStyle = getComputedStyle(content);
+    const paragraph = [...root.querySelectorAll('.markdown p')].find((each) =>
+      each.textContent!.startsWith('冰水主機'),
+    )!;
+    const text = paragraph.firstChild as Text;
+    const range = document.createRange();
+    let perLine = 0;
+    let top: number | undefined;
+    for (let index = 0; index < text.length; index++) {
+      range.setStart(text, index);
+      range.setEnd(text, index + 1);
+      const rect = range.getBoundingClientRect();
+      top ??= rect.top;
+      if (rect.top > top + 4) break;
+      perLine += 1;
+    }
+    const code = [...root.querySelectorAll('.markdown td.md-code-short')];
+    return {
+      gutter: contentStyle.paddingLeft,
+      bottomGutter: style('[data-slot="embed-bottom"]').paddingLeft,
+      bottomPadding: style('[data-slot="embed-bottom"]').paddingBottom,
+      rowGap: contentStyle.rowGap,
+      textWidth:
+        content.clientWidth -
+        parseFloat(contentStyle.paddingLeft) -
+        parseFloat(contentStyle.paddingRight),
+      perLine,
+      fontSize: getComputedStyle(paragraph).fontSize,
+      lineHeight: getComputedStyle(paragraph).lineHeight,
+      codeCells: code.map((cell) => ({
+        wrap: getComputedStyle(cell).whiteSpace,
+        lines: cell.getClientRects().length,
+        height: cell.getBoundingClientRect().height,
+      })),
+    };
+  });
+}
+
+const LAYOUT_REPLY = [
+  '冰水主機目前運轉正常，出水溫度穩定在七度左右，冷卻水塔的風車依外氣濕球溫度自動調整轉速，沒有看到需要立即處理的告警。',
+  '',
+  '| 設備 | 狀態 | 溫度 | 負載 | 備註 |',
+  '| --- | --- | --- | --- | --- |',
+  '| AHU-07 | 運轉 | 23.4 °C | 62% | 濾網下週更換 |',
+].join('\n');
+
+describe('嵌入版的版面參數（#3568）', () => {
+  test('380×600 與 320×520：窄框的預設與 compact，代碼類短值不在 - 斷行；寬框照原樣', async () => {
+    const page = await openDemo([{ content: LAYOUT_REPLY }]);
+    await page.evaluate(() =>
+      document.querySelector('nexus-chat')!.setAttribute('context', 'B-07'),
+    );
+    await boxElement(page, 380, 600);
+    await send(page, '現在的狀態？');
+    await expect
+      .poll(() => transcript(page).getByText('濾網下週更換').count(), { timeout: 30_000 })
+      .toBe(1);
+    await settled(page);
+
+    const measured: Record<string, Awaited<ReturnType<typeof boxLayout>>> = {};
+    for (const [width, height] of [
+      [380, 600],
+      [320, 520],
+      [640, 600],
+    ] as const) {
+      await boxElement(page, width, height);
+      for (const density of ['comfortable', 'compact'] as const) {
+        await page.evaluate(
+          (value) => document.querySelector('nexus-chat')!.setAttribute('density', value),
+          density,
+        );
+        await shot(page, `layout-${width}x${height}-${density}`);
+        measured[`${width} ${density}`] = await boxLayout(page);
+      }
+    }
+    if (process.env.NEXUS_E2E_SHOTS !== undefined) console.log(JSON.stringify(measured));
+
+    for (const width of [380, 320]) {
+      const comfortable = measured[`${width} comfortable`]!;
+      const compact = measured[`${width} compact`]!;
+      expect(comfortable).toMatchObject({ gutter: '12px', bottomGutter: '8px' });
+      expect(compact).toMatchObject({
+        gutter: '8px',
+        bottomGutter: '8px',
+        bottomPadding: '8px',
+        rowGap: '12px',
+      });
+      // 對話區的細捲軸吃掉幾 px：量的是扣掉捲軸之後的內文寬。
+      const scrollbar = width - 2 * parseFloat(comfortable.gutter) - comfortable.textWidth;
+      expect(scrollbar).toBeGreaterThanOrEqual(0);
+      expect(scrollbar).toBeLessThan(16);
+      expect(compact.textWidth).toBe(comfortable.textWidth + 8);
+      expect(compact.perLine).toBeGreaterThanOrEqual(comfortable.perLine);
+      expect(comfortable.codeCells.map((cell) => cell.wrap)).toEqual(['nowrap']);
+    }
+    expect(measured['640 comfortable']).toMatchObject({
+      gutter: '24px',
+      bottomGutter: '16px',
+      bottomPadding: '16px',
+      rowGap: '16px',
+      fontSize: '14px',
+      lineHeight: '23px',
+    });
+    expect(measured['640 comfortable']!.codeCells.map((cell) => cell.wrap)).toEqual(['normal']);
+    expect(measured['640 compact']).toMatchObject({ gutter: '16px', bottomGutter: '12px' });
+  });
+
+  test('尺寸 token：宿主的 media query 換值就生效；寫錯的值退回預設並警告', async () => {
+    const page = await openDemo([{ content: LAYOUT_REPLY }]);
+    const warnings: string[] = [];
+    page.on('console', (message) => {
+      if (message.type() === 'warning') warnings.push(message.text());
+    });
+    await boxElement(page, 380, 600);
+    await send(page, '現在的狀態？');
+    await expect
+      .poll(() => transcript(page).getByText('濾網下週更換').count(), { timeout: 30_000 })
+      .toBe(1);
+    await settled(page);
+    await page.addStyleTag({
+      content:
+        'nexus-chat{--nexus-gutter:20px;--nexus-font-size:16px}' +
+        '@media (max-width:900px){nexus-chat{--nexus-gutter:2px}}',
+    });
+    await expect.poll(async () => (await boxLayout(page)).gutter).toBe('20px');
+    const set = await boxLayout(page);
+    expect(set).toMatchObject({ bottomGutter: '20px', fontSize: '16px' });
+    expect(parseFloat(set.lineHeight)).toBeCloseTo((16 * 23) / 14, 1);
+    await page.setViewportSize({ width: 880, height: 760 });
+    await expect.poll(async () => (await boxLayout(page)).gutter).toBe('2px');
+    expect(warnings.filter((text) => text.includes('--nexus-'))).toEqual([]);
+
+    await page.addStyleTag({
+      content: 'nexus-chat{--nexus-gutter:wide !important;--nexus-font-size:-3px !important}',
+    });
+    await page.setViewportSize({ width: 1100, height: 760 });
+    await expect.poll(async () => (await boxLayout(page)).gutter).toBe('12px');
+    expect(await boxLayout(page)).toMatchObject({
+      bottomGutter: '8px',
+      fontSize: '14px',
+      lineHeight: '23px',
+    });
+    await expect.poll(() => warnings.filter((text) => text.includes('--nexus-')).length).toBe(2);
+  });
+
+  test('--nexus-approval-max-height：照設的值、有下限、寫錯退回元件高的 40%', async () => {
+    const record = Object.fromEntries(
+      Array.from({ length: 20 }, (_, index) => [`參數${index + 1}`, '值'.repeat(30)]),
+    );
+    const page = await openDemo([
+      { content: '請確認。', toolCalls: [{ name: 'submit_record', args: { record } }] },
+      { content: '好。' },
+    ]);
+    const warnings: string[] = [];
+    page.on('console', (message) => {
+      if (message.type() === 'warning') warnings.push(message.text());
+    });
+    await boxElement(page, 380, 600);
+    await send(page, '送出紀錄');
+    const approve = chat(page).getByRole('button', { name: '全部核准' });
+    await expect.poll(() => approve.count(), { timeout: 30_000 }).toBe(1);
+    const apply = (value: string) =>
+      page.evaluate((next) => {
+        document
+          .querySelector<HTMLElement>('nexus-chat')!
+          .style.setProperty('--nexus-approval-max-height', next);
+      }, value);
+    const capOf = async () => (await cornerLayout(page)).capRatio;
+    const heightOf = () =>
+      page.evaluate(() => {
+        const root = document.querySelector('nexus-chat')!.shadowRoot!;
+        return root.querySelector('[aria-label="要執行的內容"]')!.getBoundingClientRect().height;
+      });
+    await expect.poll(capOf).toBeCloseTo(0.4, 3);
+    await apply('150px');
+    await expect.poll(heightOf).toBe(150);
+    await apply('0px');
+    await expect.poll(heightOf).toBe(96);
+    await apply('900px');
+    await expect.poll(async () => (await cornerLayout(page)).approveBelow).toBeLessThanOrEqual(0.5);
+    await apply('none');
+    await expect.poll(capOf).toBeCloseTo(0.4, 3);
+    await expect
+      .poll(() => warnings.filter((text) => text.includes('--nexus-approval-max-height')).length)
+      .toBe(1);
+  });
+});
+
 describe('宿主頁工具（#2374）', () => {
   test('模型轉到 B-07（免核准）、核准後高亮 C-03，結果交回，模型接著回', async () => {
     const reply = '已經轉到 B-07，C-03 也標出來了。';

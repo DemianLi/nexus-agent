@@ -65,6 +65,7 @@ function Actions({ pending, asker }: { pending: PendingApproval; asker?: Pending
       role="group"
       tabIndex={0}
       aria-label="要執行的內容"
+      data-slot="approval-params"
       className="flex max-h-[40cqb] flex-col gap-3 overflow-auto p-3"
     >
       {/* 前景子代理要核准（#328）時它在做的事（委派卡的 `description`）；root 自己問的、或沒有 `description` 的，沒有這一行。 */}
