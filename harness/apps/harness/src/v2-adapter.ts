@@ -64,7 +64,7 @@ function provideService(ctx: Context, token: string, version: string, value: obj
   }
 }
 
-/** 宿主那一側接 single 模式的訂閱。授權在這裡判：轉接層只知道 manifest，認不得那一列是哪個模組。 */
+/** 宿主那一側接轉接層的訂閱。授權由實作這一側判：轉接層只知道 manifest，認不得那一列是哪個模組。 */
 export interface V2EventHost {
   /** @returns 撤掉這一筆的函式。 */
   listen(ctx: Context, name: string, listener: unknown): () => void;
@@ -73,7 +73,7 @@ export interface V2EventHost {
 /**
  * 轉接後 `apply` 掛上時才取 handle（選配的每次讀才取）；卸載時先 abort `signal`，再逆序呼叫 handle 方法回傳的函式。
  *
- * manifest 有 `subscribes` 就給 `events` handle；沒宣告的名字一樣拒絕。
+ * manifest 有 `subscribes` 就給 `events` handle：沒宣告的名字拋 Denied，沒給 `events` 時拋 Unavailable。
  */
 export function adaptV2Module(module: V2Module, events?: V2EventHost): AdaptedPlugin {
   const { manifest } = module;

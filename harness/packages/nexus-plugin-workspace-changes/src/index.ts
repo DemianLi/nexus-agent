@@ -20,8 +20,8 @@
  * - dsh 的 `eligible` 看會話 header 的 `cwd`，沒有就不記（`src/index.ts:58-61`）；我們的「沒有工作區」＝沒給 `--workspace`，
  *   組裝點只在有根的時候經 host 服務交 {@link WORKSPACE_ROOT_SERVICE}。**每條 thread 組的時候讀它，沒有就這條 thread 什麼都不接**
  *   （不接會話、不建記錄器），服務對那條 thread 一律答沒有紀錄。
- * - `apply` 整個行程只跑一次：服務與三位監聽者是行程級的，記錄器與 git 啟動器逐條 thread，監聽者靠呼叫帶的 thread id
- *   （就是 root 日誌的 `sessionId`）找回自己那一份。
+ * - `apply` 每次掛上這一列跑一次，不是每條 thread 一次：服務與三位監聽者跟著那一次掛，記錄器與 git 啟動器逐條 thread，
+ *   監聽者靠呼叫帶的 thread id（就是 root 日誌的 `sessionId`）找回自己那一份。
  * - dsh 跳過子代理的會話；我們在 `thread.join` 只替 root 那一份建記錄器，子代理那一份只讀它的 `copy_file`（見偏離 5：子代理改的檔算進 root 這一輪）。
  *
  * ## 與 dsh 的偏離
@@ -31,7 +31,6 @@
  * 3. **擷取的工具換成我們基座的那三個**，見 `capture.ts` 的 `mutationPath`。`delete` 是 dsh 沒有的工具。
  * 4. **擷取的位置**：擷取在 `tools/execute`（核准之後、本體之前），路徑由參數算（`capture.ts` 的 {@link mutationPath}）；
  *    `tools/pre-execute` 只等排著的工作；正常收尾聽 `agent/turn-stopping`；會話事件走 `thread.join` 的 `observe`。
- *    前兩顆是帶 `next()` 的攔截事件，要宿主的攔截授權名單放行。
  * 5. **子代理改的檔算進 root 這一輪**。dsh 不記子代理的會話（`eligible`），這一點照做：事件與摘要只在 root。
  *    dsh 的主路徑是 git 快照，子代理在這一輪裡改的檔本來就會出現在 root 的摘要裡；只有快照蓋不到的路徑、
  *    與「沒有 git」那條模式漏掉它們。所以子代理的檔案工具呼叫也在本體前擷取，記在 root 的記錄器上——
@@ -41,11 +40,6 @@
  *    - `tempRoot`：dsh 寫死 `tmpdir()`（`src/index.ts:134`）。
  *    - `git`：dsh 經 `subprocess` 能力找執行檔（`src/index.ts:74`），我們沒有那個服務（偏離 1），所以「用哪一個
  *      執行檔／當成沒有 git」攤成資料。
- *
- *    **根不在 Config 裡了**（[#669](https://github.com/DemianLi/nexus-agent/issues/669)）：原本 `root` 是第三格，理由是
- *    dsh 每一份會話各自從 header 的 `cwd` 拿根而我們表達不出來，退到「根是資料」。現在根改走 {@link WORKSPACE_ROOT_SERVICE}
- *    由組裝點交——仍不是 dsh 的「會話 header」，但讓這一列進得了出貨清單（Config 裡不再有組裝點才知道的值）。
- *    **一次組裝只有一個根**這一點不變：dsh 那顆 plugin 服務整台 Host，我們的 `createCliAgent` 每條 thread 各跑一次。
  * 7. **`info` 走 `log` handle、`warn` 走 `thread.logger`**。dsh 講話走 `ctx.logger`（`src/index.ts:123`、`:136`）；`log` handle
  *    只有 `info`，所以「失敗 `warn`」交給這條 thread 的 `logger.warn`。「沒有 git 每條 thread 只講一次 `info`、每一次失敗 `warn`」
  *    照抄。兩道測試縫是函式不是資料，**不進 Config**，走 {@link createWorkspaceChangesPlugin}。
@@ -179,7 +173,7 @@ export interface WorkspaceChangesReader {
   diff(seq: number, index: number, signal: AbortSignal): Promise<WorkspaceFileDiff | undefined>;
 }
 
-/** 提供出去的服務，對到 dsh 的 `ctx.workspaceChanges`。整個行程一份，用 root 日誌指名 thread。 */
+/** 提供出去的服務：整個行程一份，用 root 日誌指名 thread。 */
 export interface WorkspaceChanges {
   /**
    * @param log - 那條 thread 的 root 日誌。
@@ -216,7 +210,6 @@ const subscribes = defineSubscribes<Events>()(
   'agent/turn-stopping',
 );
 
-/** 樹上的宣告：提供改動紀錄服務、用工具接縫、訂三顆事件；記錄器在每條 thread 組的時候才掛。 */
 export const manifest = defineManifestV2({
   id: name,
   version: '0.7.0',
@@ -240,7 +233,7 @@ export const WORKSPACE_CHANGES_HOST_SERVICES = [
 type Recorders = Map<string, TurnRecorder>;
 
 /**
- * 掛在一條 thread 上：有工作區根才接會話。**每條 thread 各跑一次，狀態全在這個函式的閉包裡**——模組層級一格都沒有。
+ * 掛在一條 thread 上，每條 thread 各跑一次：有工作區根才接會話。
  *
  * @param thread - 這條 thread 的組裝。
  * @param config - 驗過的設定。
@@ -256,7 +249,6 @@ function mountWorkspaceChanges(
   seams: WorkspaceChangesSeams,
   log: (message: string) => void,
 ): void {
-  // **不合格＝沒有工作區根**（照 dsh 的 `eligible`，見檔頭「掛法」）。
   const root = thread.services.get(WORKSPACE_ROOT_SERVICE) as string | undefined;
   if (root === undefined) return;
   const { join, onDispose, logger } = thread;
@@ -265,7 +257,6 @@ function mountWorkspaceChanges(
   }
   const start = thread.services.get(GIT_STARTER_SERVICE) as GitStarter | undefined;
   const info = seams.info ?? log;
-  /** 找 git 延到第一份記錄器要用時，一條 thread 找一次，同 dsh 的 `gitRunner`。 */
   let runner: Promise<GitRunner | null> | undefined;
   const git = (): Promise<GitRunner | null> => {
     runner ??= (
@@ -290,8 +281,7 @@ function mountWorkspaceChanges(
     diffTimeoutMs: config.diffTimeoutMs,
     warn: seams.warn ?? ((message: string) => logger.warn(message)),
   };
-  /** 這條 thread 出生過的記錄器；收掉這條 thread 時一起收。 */
-  const own = new Set<TurnRecorder>();
+  const threadRecorders = new Set<TurnRecorder>();
   /** 已經開始收、還沒刪完暫存目錄的那些；組裝收掉時要等它們。 */
   const disposing = new Set<Promise<void>>();
   join((raw) => {
@@ -316,7 +306,7 @@ function mountWorkspaceChanges(
     const key = subject.log.sessionId;
     const recorder = new TurnRecorder(subject.log, root, { ...env, git: git() });
     recorders.set(key, recorder);
-    own.add(recorder);
+    threadRecorders.add(recorder);
     // 接上當下已經在的事件（續接的 seed）會先重播一遍。**重播出來的輪不拍快照**：一份有 N 輪的 thread
     // 接上就會跑 N 次 `git add --all`，見 `recorder.ts` 檔頭第 3 點。其餘的照樣推動記錄器——副本只在這個
     // 行程裡產生，重播出來的舊輪一個副本都沒有，補記也列不出東西。
@@ -351,7 +341,7 @@ function mountWorkspaceChanges(
     });
     return () => {
       if (recorders.get(key) === recorder) recorders.delete(key);
-      own.delete(recorder);
+      threadRecorders.delete(recorder);
       // 會話的收尾是同步的；刪目錄是非同步的，交給組裝的收尾去等（見下面的 `onDispose`）。
       const done = recorder.dispose();
       disposing.add(done);
@@ -359,8 +349,8 @@ function mountWorkspaceChanges(
     };
   });
   onDispose(async () => {
-    const all = [...own];
-    own.clear();
+    const all = [...threadRecorders];
+    threadRecorders.clear();
     for (const [key, recorder] of recorders) {
       if (all.includes(recorder)) recorders.delete(key);
     }
@@ -372,13 +362,12 @@ function mountWorkspaceChanges(
  * 行程級的那一次：登記一個逐條 thread 的來源、掛三位監聽者、回改動紀錄服務。
  *
  * @param seams - 兩道測試縫，生產路徑是空的。
- * @throws 上限不是正的安全整數（同 dsh 在載入時驗）；宿主的工具接縫沒有 `threadSource`。
+ * @throws 上限不是正的安全整數；宿主的工具接縫沒有 `threadSource`。
  */
 export function createWorkspaceChangesPlugin(seams: WorkspaceChangesSeams = {}) {
   return definePluginV2({
     manifest,
     apply(handles, config, signal) {
-      // 照 dsh `src/index.ts:95-100`：上限在 `apply` 當下驗，訊息原文照抄。
       for (const field of [
         'timeoutMs',
         'outputMaxBytes',
@@ -394,7 +383,6 @@ export function createWorkspaceChangesPlugin(seams: WorkspaceChangesSeams = {}) 
       const recorders: Recorders = new Map();
       const result = {
         [WORKSPACE_CHANGES_SERVICE]: {
-          // **晚綁**：記錄器要到 `thread.join` 才出生，所以交出去的是每次現查的兩顆方法，不是記錄器本身。
           serviceFor: (log: SessionLog): WorkspaceChangesReader => ({
             summary: (seq) => recorders.get(log.sessionId)?.summary(seq),
             diff: (seq, index, abort) =>

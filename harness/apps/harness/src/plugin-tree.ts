@@ -210,10 +210,6 @@ const sessionTelemetryToken: ServiceToken<unknown> = defineToken<unknown>(
   '1.0.0',
 );
 
-/**
- * 改動紀錄服務（#3554）的範圍：插件宣告提供，宿主讀。token 在這裡建，同 {@link SESSION_TELEMETRY_SERVICE_RANGE} 那一格——
- * 插件套件沒有定義套件，名字取自 core。
- */
 const WORKSPACE_CHANGES_SERVICE_RANGE = '^1.0.0';
 
 const workspaceChangesToken: ServiceToken<unknown> = defineToken<unknown>(
@@ -482,7 +478,7 @@ export interface PluginTreeOptions {
   readonly threadServiceGrants?: ThreadServiceGrants;
   /** 組合模式下拿得到工具閘門的模組（#3465）。不給就是出廠那一份（{@link DEFAULT_TOOL_GATE_GRANTS}）。 */
   readonly toolGateGrants?: ToolGateGrants;
-  /** 拿得到攔截事件訂閱的模組（#3554）。不給就是出廠那一份（{@link DEFAULT_EVENT_INTERCEPT_GRANTS}）。 */
+  /** 拿得到攔截事件訂閱的模組。不給就是出廠那一份（{@link DEFAULT_EVENT_INTERCEPT_GRANTS}）。 */
   readonly eventInterceptGrants?: EventInterceptGrants;
 }
 
@@ -716,11 +712,6 @@ export class PluginTree {
   }
 
   /**
-   * 替核心掛上的那一列訂閱一個事件：歸屬是那一列，宿主折 thread 時掛進那一條 thread 的匯流排。收回時**已經開著的 thread 也撤掉**。
-   *
-   * @returns 收回這一筆的函式。
-   */
-  /**
    * 組合模式下核心掛的列訂事件之前叫：攔截事件另外查授權。
    *
    * @throws {Error} 沒授權。
@@ -735,7 +726,6 @@ export class PluginTree {
     );
   }
 
-  /** single 模式的訂閱：和組合模式掛同一種 {@link KernelSubscription}，歸屬是 Loader 的列 id。 */
   #listen(ctx: Context, name: string, listener: unknown): () => void {
     const source = ctx.fiber.entry?.id ?? ctx.fiber.runtime?.name ?? '(未知)';
     assertInterceptGranted(this.#eventInterceptGrants, source, this.#modules.get(source), name);
@@ -751,6 +741,11 @@ export class PluginTree {
     };
   }
 
+  /**
+   * 替核心掛上的那一列訂閱一個事件：歸屬是那一列，宿主折 thread 時掛進那一條 thread 的匯流排。收回時**已經開著的 thread 也撤掉**。
+   *
+   * @returns 收回這一筆的函式。
+   */
   adoptKernelListener<K extends EventName>(
     rowId: string,
     name: K,

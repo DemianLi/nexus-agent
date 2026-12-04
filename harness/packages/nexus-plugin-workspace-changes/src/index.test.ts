@@ -817,7 +817,6 @@ describe('合格與否（#669）', () => {
     await expect(service.diff(0, 0, new AbortController().signal)).resolves.toBeUndefined();
     expect(registry.sessions.installers()).toHaveLength(0);
     expect(registry.lifecycle.disposers()).toHaveLength(0);
-    // 監聽者是行程級的，沒有工作區的 thread 上原樣往內交。
     await expect(
       registry.dispatch.waterfall(
         'tools/pre-execute',

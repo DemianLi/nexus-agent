@@ -1750,7 +1750,7 @@ async function loadPluginConfigOnce(
  *
  * - **serve 專屬層裡走橋接的列當 `insert` 推**：Include 只讀出貨的 `cordis.yml`，不推的話那一列上不了樹。
  * - **只推走橋接的那幾列的 patch**：指到其他列的 patch 對樹沒有意義，也不該讓它們的內容（例如一顆舊插件的 `config`）
- *   過樹的 `__jsExpr` 掃描。目標 id 取自出貨檔那一層與 `insert` 進來的橋接列。
+ *   過樹的 `__jsExpr` 掃描。目標 id 取自出貨列（含 serve 專屬層）與 `insert` 進來的橋接列。
  * - **插進來的列補上相容層解析後的 id**：Include 對沒有 id 的 `insert` 會補隨機 id，樹上那一列對不回相容層的列。
  *   `applyEntryPatches` 把 `insert` 的列接在尾巴、照 patch 順序，所以第 k 個插進來的列就是 `entries[出貨列數 + k]`。
  * - **出貨列沒寫 `config` 的補 `{}`**：Loader 對沒有 `config` 的列交 `undefined`，`strictObject` 收不下；相容層對沒寫的

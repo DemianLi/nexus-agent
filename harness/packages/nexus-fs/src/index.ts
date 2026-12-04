@@ -64,7 +64,7 @@ export { isUnderAnyPrefix } from '@nexus/core';
 // `sandbox-policy` 據它在政策句多講一句，升級工具也據它不為共用區底下的目標問人。定義留在 core。
 export { SHARED_WORKSPACE_SERVICE } from '@nexus/core';
 
-// 工作區根與改動紀錄（#3554）：服務名跟工作區走；`hostPathOf` 是模型路徑到主機路徑的那一步，同 `virtualPathOf`。單向轉出。
+// 工作區根與改動紀錄：服務名跟工作區走；`hostPathOf` 是模型路徑到主機路徑的那一步，同 `virtualPathOf`。單向轉出。
 export { hostPathOf, WORKSPACE_CHANGES_SERVICE, WORKSPACE_ROOT_SERVICE } from '@nexus/core';
 
 /**

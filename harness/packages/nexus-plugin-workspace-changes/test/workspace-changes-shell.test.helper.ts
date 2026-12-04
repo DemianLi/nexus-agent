@@ -1,6 +1,5 @@
 /**
- * workspace-changes 的**舊外殼**：`NexusPlugin` 形狀，給測試用（#3554）。檔名帶 `.test.` 是為了落在 SDK lint 的排除樣式裡
- * （`PLUGIN_LINT_IGNORES`）：它 import `@nexus/core`，只有測試可以。
+ * workspace-changes 的**舊外殼**：`NexusPlugin` 形狀，給測試用。
  *
  * 手搭 `PluginEntry` 清單、直接派事件的測試要一顆掛在**一份** registry 上的東西，就走這個外殼：服務、三位監聽者與逐條 thread 的來源
  * 取自同一份（{@link createWorkspaceChangesPlugin}），只有 handle 換成直接接在 registry 上的三個。

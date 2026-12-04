@@ -193,8 +193,7 @@ describe.skipIf(BIN === undefined)(
           { content: '寫好了。' },
         ],
         serveArgs: ['--workspace', workspace],
-        // 不找 git：這條測試的對話行程沒有沙箱 spawner 的平台上起不了 git，只列檔案工具的副本就夠量接線。這一段也順便量到
-        // 使用者的 patch 改得到 serve 專屬層的這一列。
+        // 不找 git：這條測試的對話行程沒有沙箱 spawner 的平台上起不了 git，只列檔案工具的副本就夠量接線。
         extraRows: '- id: workspace-changes\n  config: { git: null }\n',
       });
       opened.push(one);

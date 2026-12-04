@@ -170,7 +170,7 @@ python3.12 .github/scripts/inventory_verbatim_scan.py declared '--source=dsh=\bd
 
 ## 三、`@nexus/cordis*` 的 import 重數（卡第 6 項）
 
-這一節在 `848d0ff8816d87e2c3c154a5350553daf21966b0` 加上 #3413、#3554 的改動上重數，跟本檔其他節的核對基準不同。非測試檔（測試檔 = `*.test.ts` 與 `*.fixture.ts`），`harness/vendor/` 以外，用 TypeScript 的語法樹數（多行 import 算進去）：
+這一節在 `500fe4edd4ccbd99927c401ff8bcc29cd2cab1fe` 加上 #3554 的改動上重數，跟本檔其他節的核對基準不同。非測試檔（測試檔 = `*.test.ts` 與 `*.fixture.ts`），`harness/vendor/` 以外，用 TypeScript 的語法樹數（多行 import 算進去）：
 
 | | 值 import | 型別 import（`import type`） | 檔數 |
 | --- | --- | --- | --- |

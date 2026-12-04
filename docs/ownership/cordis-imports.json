@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "base": "848d0ff8816d87e2c3c154a5350553daf21966b0",
+  "base": "500fe4edd4ccbd99927c401ff8bcc29cd2cab1fe",
   "method": ".github/scripts/count_cordis_imports.cjs（TypeScript 語法樹）；測試檔 = *.test.ts 與 *.fixture.ts",
   "summary": {
     "nontest": {

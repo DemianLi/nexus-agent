@@ -25,5 +25,4 @@
  * @module
  */
 
-// 起 git 的啟動器的服務名（#3554）：宿主起子行程的方式，由插件經 `thread.services.get` 取。
 export { GIT_STARTER_SERVICE, scrubbedParentEnv, trackHostExitChild } from '@nexus/core';

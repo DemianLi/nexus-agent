@@ -23,7 +23,7 @@
  * - **goal**：`assembly-root.ts` 的 `createCliAgent` 每次組裝各從 services 拿一份 `goals`（`GOALS_SERVICE`），沒掛就是 `undefined`，排程器
  *   全用 `goals?.` 接；`serve-run.ts` 的 `runServe` 裡的 `goalDriver` 是那一條 thread 自己那次組裝的。
  * - **workspace-changes**：`assembly-root.ts` 的 `createCliAgent` 每次組裝各取一份（`WORKSPACE_CHANGES_SERVICE`）；`serve-run.ts` 的 `runServe` 在 thread 組裝區塊裡取兩次，沒掛就
- *   缺席；`wire-handler.ts` 讀它的兩處（變更摘要、`workspaceChanges` 服務）讀的是 `ready.get(threadId)?.workspaceChanges`，一條 thread 一份。它是
+ *   缺席；`wire-handler.ts` 讀它的兩處（變更摘要、`workspaceChanges` 服務）讀的是 `ready.get(threadId)?.workspaceChanges`，再用那條 thread 的 root 日誌取 `serviceFor`，按 thread 分。它是
  *   `cordis.serve.yml` 的一列，不是組裝點自己建的。
  * - **sandbox-policy**：控制器每條 thread 組裝時各建一個（那一列的 `mountSandboxPolicy` 裡建）。**關掉它的後果不是「照舊」而是
  *   「建不起來」**：有 `--workspace` 又沒掛這一列，那條 thread 的組裝直接拋（`plugin-row-rules.ts` 上 `workspaceRequired` 那一句），重讀之後每條新 thread 都是。
