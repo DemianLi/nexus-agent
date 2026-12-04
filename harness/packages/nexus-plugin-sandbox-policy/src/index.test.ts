@@ -166,9 +166,9 @@ describe('政策那句話本身', () => {
 });
 
 /**
- * **有圍堵時，控制器是硬相依**（[#459](https://github.com/DemianLi/nexus-agent/issues/459)、[#669](https://github.com/DemianLi/nexus-agent/issues/669)）：
- * 控制器與可寫根走服務注入，有圍堵而這顆 plugin 沒有它們一件事都做不了——所以缺件是**載入失敗**，不是
- * 靜靜地少掛半套。沒有圍堵（`fsContainment` 服務不在）時它不需要控制器，只貢獻那一句政策。
+ * **有圍堵時，`sandboxPolicy` 服務是硬相依**（[#459](https://github.com/DemianLi/nexus-agent/issues/459)、[#669](https://github.com/DemianLi/nexus-agent/issues/669)）：
+ * 起始值與可寫根走服務注入，有圍堵而這顆 plugin 沒有它們一件事都做不了——所以缺件是**載入失敗**，不是
+ * 靜靜地少掛半套。沒有圍堵（`fsContainment` 服務不在）時它不需要這個服務，只貢獻那一句政策。
  *
  * 各守一半：`use()` 當場拋的那句要指名是誰要的（`requires` 的事後檢查來不及，消費者會先撞上一個
  * `undefined`），而正面那條確認有提供者時這顆真的掛得上去。
