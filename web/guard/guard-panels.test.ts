@@ -1351,7 +1351,6 @@ describe.each<Theme>(['light', 'dark'])('瀏覽器量會話清單的狀態（#16
   );
 });
 
-/** 整個產品外殼（#3547）：右側欄五種分頁、很長的對話、很多條會話，整頁不能被撐高、捲軸是細的。 */
 const SHELL_TABS = ['trace', 'cost', 'plan', 'changes', 'deliverable'];
 const SHELL_VIEWPORT = { width: 1650, height: 940 };
 const TRANSCRIPT_VIEWPORT = '[data-slot="message-scroller-viewport"]';
@@ -1370,7 +1369,6 @@ describe.each(['light', 'dark'] as const)('瀏覽器量整個外殼（#3547）�
       expect(kinds?.split(' ')).toEqual([...SHELL_TABS].sort());
       const tabs = page.locator('[role="tablist"] [role="tab"]');
       await expect.poll(() => tabs.count()).toBe(SHELL_TABS.length);
-      // 對話區與左側欄自己撐得過一個視窗高，不然量的不是產品會遇到的情形。
       for (const selector of [TRANSCRIPT_VIEWPORT, SIDEBAR_CONTENT]) {
         const box = await page
           .locator(selector)
@@ -1394,7 +1392,6 @@ describe.each(['light', 'dark'] as const)('瀏覽器量整個外殼（#3547）�
               )
               .map((el) => getComputedStyle(el).scrollbarWidth),
           );
-        // 讀取是非同步的：等這一頁的內容長到要捲。
         await expect
           .poll(async () => (await scrollers()).length, { message: kind })
           .toBeGreaterThan(0);

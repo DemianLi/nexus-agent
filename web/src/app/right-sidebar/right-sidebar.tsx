@@ -514,7 +514,6 @@ function TabStrip({ collapseRef }: { collapseRef: RefObject<HTMLButtonElement | 
     <div
       role="tablist"
       aria-label="右側欄分頁"
-      // 分頁先像瀏覽器那樣縮（標題截斷，最窄 112），縮到底才捲。
       className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
     >
       {layout.tabs.map((tab) => {

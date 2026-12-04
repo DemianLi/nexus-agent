@@ -322,7 +322,6 @@ const Timeline = memo(function Timeline({
       <section
         ref={section}
         aria-label="對話的過程"
-        // `relative`：下面的 `sr-only` 狀態文字是 absolute，沒有它會停在整串內容最底下、把整頁撐高（#3547）。
         className="relative min-h-0 flex-1 overflow-y-auto px-3 py-3"
         data-testid="right-sidebar-panel-trace"
         // 可捲動的區塊要能用鍵盤捲：進 Tab 順序（同計劃分頁，§8）。

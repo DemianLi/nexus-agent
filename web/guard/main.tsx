@@ -1329,10 +1329,6 @@ function CostPage() {
   );
 }
 
-/**
- * 整個產品外殼（#3547，`?overlay=shell`）：照 `app/App.tsx` 的版面（`h-svh` 的左側欄、會話區、右側欄），
- * 左側欄很多條會話、對話很長、右側欄五種分頁都開著且內容超過一個視窗高。`guard/guard-panels.test.ts` 量整頁沒有被撐高。
- */
 const SHELL_ROUNDS = 40;
 const SHELL_LINES = Array.from({ length: 200 }, (_, i) => `第 ${i + 1} 行：撐高面板用的一行文字。`);
 
@@ -1358,7 +1354,6 @@ function shellState(): ConversationState {
       digests: Array.from({ length: SHELL_ROUNDS - 1 }, (_, i) => digest(i + 1)),
     }),
   );
-  // 成本分頁每一輪一段，要有用量投影才長得出來。
   return withMeter(
     traced,
     script,

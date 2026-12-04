@@ -1083,10 +1083,6 @@ describe.each<Theme>(['light', 'dark'])('Windows 高對比（#2796）：%s', (th
   });
 });
 
-/**
- * 每個子頁的捲動區塊都是細捲軸、沒有藏起來的；捲動區裡的 `.sr-only`（`position: absolute`）要有裁得到它的定位祖先，
- * 不然會跑到捲動區外面把整頁撐高（#3547，`docs/web-ui.md` §9）。
- */
 describe('瀏覽器量每個子頁的捲動區塊（#3547）', () => {
   const scan = (page: Page) =>
     page.evaluate(() => {
@@ -1141,7 +1137,6 @@ describe('瀏覽器量每個子頁的捲動區塊（#3547）', () => {
       );
     }
     report['scrollers'] = scrollers;
-    // 量具自檢：真的掃到捲動區塊。
     expect(scrollers).toBeGreaterThan(20);
     expect([...thick]).toEqual([]);
     expect([...escaping]).toEqual([]);
