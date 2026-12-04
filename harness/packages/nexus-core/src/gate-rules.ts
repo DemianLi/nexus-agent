@@ -67,6 +67,9 @@ function assertRule(rule: ToolGateRule): void {
   if (rule.decision !== 'ask' && rule.decision !== 'deny') {
     throw new TypeError(`閘門規則的決定不認得：${JSON.stringify(rule)}`);
   }
+  if (!Array.isArray(rule.reason)) {
+    throw new TypeError(`閘門規則的理由要是陣列：${JSON.stringify(rule)}`);
+  }
   for (const part of rule.reason) {
     if (typeof part === 'string') continue;
     if (part.slot === 'name') continue;
@@ -87,6 +90,9 @@ export function gateRulesListener(
   ownerOf: (name: string) => string | undefined,
 ): PreToolListener {
   const copy = structuredClone(set);
+  if (!Array.isArray(copy.rules)) {
+    throw new TypeError(`閘門規則的 rules 要是陣列：${JSON.stringify(copy)}`);
+  }
   for (const rule of copy.rules) assertRule(rule);
   const listener: PreToolListener = (exec, next) => {
     const own = judgeGateRules(copy.rules, { name: exec.name, owner: ownerOf(exec.name) });
