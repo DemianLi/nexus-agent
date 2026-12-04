@@ -17,7 +17,7 @@
  * @module
  */
 
-import type { McpCredentialUse } from '@nexus/plugin-mcp';
+import type { McpCredentialUse } from '@nexus/mcp-pool';
 
 import { describeOrigin, InvalidCredentialError } from './api-key.js';
 import type { ResolvedCredential } from './credentials.js';

@@ -9,7 +9,7 @@ import type { Client, Tool } from '@modelcontextprotocol/client';
 import type { ToolExec } from '@nexus/tools';
 import { describe, expect, it } from 'vitest';
 import { connectGeneration, isRequestTimeout, openClient } from './connection.js';
-import { mcpConfigSchema } from './index.js';
+import { serverConfig } from './server-config.fixture.js';
 import { createRedactor, NO_REDACTION } from './redact.js';
 import { toolCallOf } from './tool-call.js';
 
@@ -141,7 +141,7 @@ describe('toolCallOf：錯誤送出前遮掉憑證值', () => {
   });
 });
 
-const httpConfig = mcpConfigSchema.parse({
+const httpConfig = serverConfig({
   serverName: 'srv',
   connection: { transport: 'http', url: 'http://127.0.0.1:1/mcp' },
 });
@@ -180,7 +180,7 @@ describe('connectGeneration／openClient：連線階段的錯誤遮掉憑證值'
   });
 
   it('stdio 連線失敗：訊息與 cause 都遮掉（指令路徑帶著憑證值）', async () => {
-    const config = mcpConfigSchema.parse({
+    const config = serverConfig({
       serverName: 'srv',
       connection: { transport: 'stdio', command: `/no/such/${SECRET}` },
     });
@@ -194,7 +194,7 @@ describe('connectGeneration／openClient：連線階段的錯誤遮掉憑證值'
   }, 30_000);
 
   it('stdio 連線失敗、沒有憑證：訊息不遮、cause 是原來那個 error（不是副本）', async () => {
-    const config = mcpConfigSchema.parse({
+    const config = serverConfig({
       serverName: 'srv',
       connection: { transport: 'stdio', command: `/no/such/${SECRET}` },
     });

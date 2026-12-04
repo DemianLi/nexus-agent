@@ -13,17 +13,13 @@ import type { PluginRegistry } from '@nexus/core';
 import { createHostServicesPlugin, TURN_CANCEL_CONFIG_KEY } from '@nexus/core';
 import { loadPlugins, mcpEntry } from './load-with-adapter.js';
 import { afterEach, describe, expect, it } from 'vitest';
-import { connectGeneration, generationOf, isRequestTimeout, probeLiveness } from './connection.js';
-import type { Generation, SdkClient } from './connection.js';
+import { connectGeneration, generationOf, isRequestTimeout, probeLiveness } from '@nexus/mcp-pool';
+import type { Generation, SdkClient } from '@nexus/mcp-pool';
 import { RELEASE_NOTE } from './fixture-tools.js';
-import {
-  MAX_LIVENESS_TIMEOUT_MS,
-  MCP_POOL_SERVICE,
-  McpConnectionPool,
-  mcpConfigSchema,
-} from './index.js';
+import { McpConnectionPool } from '@nexus/mcp-pool';
+import { MAX_LIVENESS_TIMEOUT_MS, MCP_POOL_SERVICE, mcpConfigSchema } from './index.js';
 import type { McpPluginOptions } from './index.js';
-import { NO_REDACTION } from './redact.js';
+import { NO_REDACTION } from '@nexus/mcp-pool';
 
 const SERVERS = [
   ['舊協議', fileURLToPath(new URL('./fixture-server.ts', import.meta.url))],

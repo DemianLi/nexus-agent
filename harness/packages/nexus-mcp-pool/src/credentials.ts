@@ -2,7 +2,7 @@
  * 設定裡的憑證引用（[#1989](https://github.com/DemianLi/nexus-agent/issues/1989)）：`connection.env` 與 `connection.headers` 的值
  * 可以寫 `{ credential: <名字> }`，建連線那一刻向宿主的 {@link MCP_CREDENTIALS_SERVICE} 要值、代入。
  *
- * - **值只存在交給 SDK transport 的連線選項裡**：`McpConfig`、池鍵字串、`label`、錯誤訊息都只帶名字。
+ * - **值只存在交給 SDK transport 的連線選項裡**：`McpServerConfig`、池鍵字串、`label`、錯誤訊息都只帶名字。
  * - **解析是同步的**（{@link McpCredentials.resolve}）：`apply` 在取用池之前就解析完，池只拿到解析好的名字 → 值。
  * - **一份連線建立時抓住值**：重連用同一份解析好的值，不重新解析；值換了，池鍵裡的指紋跟著換，下一次取用連新的一份。
  * - 宿主沒有提供服務、名字沒有值、服務拋錯，都是這一列連不上（走 `failOnStartupError` 那條），訊息寫列、欄位與憑證名。
@@ -12,7 +12,7 @@
 
 import { createHmac, randomBytes } from 'node:crypto';
 import { z } from 'zod';
-import type { McpConfig } from './index.js';
+import type { McpServerConfig } from './config.js';
 import { createRedactor } from './redact.js';
 import type { Redactor } from './redact.js';
 
@@ -53,12 +53,11 @@ export const headerValueSchema = z.union([
 /** 這一列引用到的憑證：名字 → 值。 */
 export type ResolvedCredentials = ReadonlyMap<string, string>;
 
-// eslint-disable-next-line no-restricted-syntax -- 唯讀的空表，沒有人寫進去
 const NONE: ResolvedCredentials = new Map();
 
 /** 這一列每一處引用：欄位路徑、憑證名與代入到哪裡。 */
 function referencesOf(
-  config: McpConfig,
+  config: McpServerConfig,
 ): { readonly field: string; readonly name: string; readonly use: McpCredentialUse }[] {
   const connection = config.connection;
   const values = connection.transport === 'stdio' ? connection.env : connection.headers;
@@ -75,7 +74,7 @@ function referencesOf(
  * @throws 服務缺席、名字沒有值、服務拋錯；訊息有列、欄位與憑證名，加上服務自己拋的錯（例如來源層），不含值。
  */
 export function resolveCredentials(
-  config: McpConfig,
+  config: McpServerConfig,
   service: McpCredentials | undefined,
 ): ResolvedCredentials {
   const references = referencesOf(config);
@@ -104,7 +103,7 @@ export function resolveCredentials(
 
 /** 這一列直接寫成字串的 `Authorization`／`Proxy-Authorization` 太短，整列連不上（D359，理由見 {@link hostHeaders}）。 */
 function assertLiteralAuthorizationUsable(
-  config: McpConfig,
+  config: McpServerConfig,
   credentials: ResolvedCredentials,
 ): void {
   const { connection } = config;
@@ -241,7 +240,7 @@ export function hostHeaders(
  *
  * @throws 呼叫方要先跑過 {@link resolveCredentials}：它先擋掉直接寫的授權 header 太短與未解析的憑證引用，這裡才不會拋（同 {@link hostHeaders}）。
  */
-export function redactorFor(config: McpConfig, credentials: ResolvedCredentials): Redactor {
+export function redactorFor(config: McpServerConfig, credentials: ResolvedCredentials): Redactor {
   const values = new Set<string>(credentials.values());
   const { connection } = config;
   if (connection.transport !== 'stdio') {

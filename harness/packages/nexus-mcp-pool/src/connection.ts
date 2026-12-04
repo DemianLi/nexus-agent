@@ -15,7 +15,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { scrubbedParentEnv } from '@nexus/subprocess';
 import { redactorFor, substituted } from './credentials.js';
 import type { ResolvedCredentials } from './credentials.js';
-import type { McpConfig } from './index.js';
+import type { McpServerConfig } from './config.js';
 import { PLACEHOLDER, scrubbedCopy } from './redact.js';
 import type { Redactor } from './redact.js';
 import { toolCallOf } from './tool-call.js';
@@ -33,14 +33,14 @@ const CLIENT_IDENTITY = { name: '@nexus/plugin-mcp', version: '0.6.0' };
  * 一開 client 就建這一代、掛上 `onclose`，並把「真的關掉了」交給 `onAttached`：之後哪一步拋，呼叫端都等得到這次嘗試開的
  * 子行程關掉（[#1835](https://github.com/DemianLi/nexus-agent/issues/1835)）。握手就失敗的嘗試沒有連上的 client，不會叫它。
  *
- * **`execution.taskSupport: 'required'` 的工具一律當場拒絕**，照 dsh（`mcp-client/src/tools.ts:137` 判 `taskRequired`、`:280` 拋訊息，`687f282e`）：
+ * **`execution.taskSupport: 'required'` 的工具一律當場拒絕**：
  * 這個橋不會用 task 執行，請求送出去只會換回伺服器的協定錯誤碼。
  *
  * @param redactor - 這一份連線的憑證值：`tools/list` 失敗的訊息與 `cause` 送出前遮掉，經 {@link toolCallOf} 的工具呼叫錯誤與 `rejectTaskRequired` 的錯誤也靠它遮。HTTP 連線要連網址的 query 一起遮（{@link withUrlScrubbing}）；沒有東西要遮就傳 `NO_REDACTION`。
  */
 export async function connectGeneration(
   connect: () => Promise<Client>,
-  config: McpConfig,
+  config: McpServerConfig,
   elicitation: boolean,
   redactor: Redactor,
   onAttached?: (closed: Promise<void>) => void,
@@ -98,7 +98,7 @@ export interface Attempts {
  * @param open - 開一個 client 並連上；省略就是 {@link openClient}。測試換成假的。
  */
 export function attemptsOn(
-  config: McpConfig,
+  config: McpServerConfig,
   elicitation: boolean,
   credentials: ResolvedCredentials,
   open?: (track: (client: Client) => void) => Promise<Client>,
@@ -172,7 +172,6 @@ async function listAllTools(
   return tools;
 }
 
-/** 這個工具的呼叫當場拋 dsh 那一句、不送請求（訊息逐字照抄 `tools.ts:280`）。 */
 function rejectTaskRequired(rawName: string, redactor: Redactor): ToolCall {
   return () =>
     Promise.reject(
@@ -189,7 +188,7 @@ function rejectTaskRequired(rawName: string, redactor: Redactor): ToolCall {
  * 拋的錯誤訊息與 `cause` 已遮掉網址的帳密、query、fragment 與這份連線的憑證值。`redactor` 省略就照 `credentials` 現建。
  */
 export async function openClient(
-  config: McpConfig,
+  config: McpServerConfig,
   credentials: ResolvedCredentials,
   track: (client: Client) => void = () => {},
   redactor: Redactor = withUrlScrubbing(config, redactorFor(config, credentials)),
@@ -201,7 +200,7 @@ export async function openClient(
         new StdioClientTransport({
           command: connection.command,
           args: [...(connection.args ?? [])],
-          // **一律傳整份**，照 dsh 的 `buildChildEnv`（`packages/mcp/mcp-client/src/transport.ts:22`，`477b4f4`）：清洗過的
+          // **一律傳整份**：清洗過的
           // 父環境在前、設定的在後。不傳的話底由 SDK（`getDefaultEnvironment()`，六個名字）決定，語系與代理都到不了子行程。
           env: { ...scrubbedParentEnv(), ...substituted(connection.env ?? {}, credentials) },
           ...(connection.cwd !== undefined && { cwd: connection.cwd }),
@@ -316,7 +315,7 @@ function scrubbed(text: string, urls: readonly string[], redactor: Redactor): st
  * 只換 {@link Redactor.scrubText}；成功結果的 {@link Redactor.redactText} 不動。HTTP 以外的連線沒有網址，原樣回傳；
  * 網址沒有 query、帳密、fragment 而且 `base` 也沒有東西要遮時也原樣回傳，錯誤的 `cause` 不必換成副本。
  */
-export function withUrlScrubbing(config: McpConfig, base: Redactor): Redactor {
+export function withUrlScrubbing(config: McpServerConfig, base: Redactor): Redactor {
   const { connection } = config;
   if (connection.transport === 'stdio') return base;
   const { url } = connection;
@@ -421,10 +420,10 @@ export interface RequestOptions {
 }
 
 /**
- * 帶出處標頭的 server 指引，照 dsh（`mcp-client/src/connection.ts:318-322`）：空白就沒有；有就是
+ * 帶出處標頭的 server 指引：空白就沒有；有就是
  * `### MCP server: <name>\n\n<內容>`，**位元組數**（不是字數）超過上限就拋。大括號原樣。
  */
-export function instructionsOf(raw: string | undefined, config: McpConfig): string {
+export function instructionsOf(raw: string | undefined, config: McpServerConfig): string {
   const text = raw?.trimEnd() ?? '';
   if (text.trim() === '') return '';
   const attributed = `### MCP server: ${config.serverName}\n\n${text}`;
