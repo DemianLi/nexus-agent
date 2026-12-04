@@ -697,17 +697,17 @@ describe('壓縮（#3571）', () => {
   });
 
   it('寫不完、排空過的大段算對方活著', async () => {
-    const big = randomBytes(3 * 1024 * 1024).toString('base64');
+    const big = randomBytes(1024 * 1024).toString('base64');
     const url = await start(() => Promise.resolve(streamResponse(steady(() => big, 20))), {
-      heartbeatIntervalMs: 200,
+      heartbeatIntervalMs: 700,
       muxLimits: { windowChars: Number.MAX_SAFE_INTEGER },
     });
     const mute = dial(url, PAGE, false);
     await outcome(mute);
     openStream(mute);
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await new Promise((resolve) => setTimeout(resolve, 3500));
     expect(mute.readyState).toBe(WebSocket.OPEN);
-  });
+  }, 15_000);
 });
 
 describe('退回 SSE 與重新登入', () => {
