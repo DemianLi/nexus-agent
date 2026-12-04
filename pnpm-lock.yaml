@@ -1791,12 +1791,30 @@ importers:
         specifier: ^0.0.18
         version: 0.0.18
     devDependencies:
+      '@nexus/cordis':
+        specifier: workspace:*
+        version: link:../../vendor/cordis
       '@nexus/core':
         specifier: workspace:*
         version: link:../nexus-core
+      '@nexus/fs':
+        specifier: workspace:*
+        version: link:../nexus-fs
       '@nexus/plugin-workspace-changes':
         specifier: workspace:*
         version: link:../nexus-plugin-workspace-changes
+      '@nexus/sdk':
+        specifier: workspace:*
+        version: link:../nexus-sdk
+      '@nexus/session':
+        specifier: workspace:*
+        version: link:../nexus-session
+      '@nexus/tool-result':
+        specifier: workspace:*
+        version: link:../nexus-tool-result
+      '@nexus/tools':
+        specifier: workspace:*
+        version: link:../nexus-tools
       '@types/node':
         specifier: ^24.10.0
         version: 24.13.3

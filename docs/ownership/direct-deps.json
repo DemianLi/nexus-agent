@@ -670,6 +670,10 @@
           "section": "devDependencies"
         },
         {
+          "manifest": "harness/packages/nexus-wire/package.json",
+          "section": "devDependencies"
+        },
+        {
           "manifest": "harness/vendor/include/package.json",
           "section": "dependencies"
         },
