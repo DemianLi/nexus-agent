@@ -17,12 +17,12 @@ interface Vector {
   readonly expect: Record<string, string>;
 }
 
-const { cases } = JSON.parse(
+const { cases, invalid } = JSON.parse(
   readFileSync(
     new URL('../../../native/sandbox-spawner/approval-vectors.json', import.meta.url),
     'utf8',
   ),
-) as { cases: Vector[] };
+) as { cases: Vector[]; invalid: { name: string; gate: ToolGateRuleSet }[] };
 
 async function judge(vector: Vector): Promise<Record<string, string>> {
   const listeners = vector.gates.map((set) => ({
@@ -51,6 +51,7 @@ async function judge(vector: Vector): Promise<Record<string, string>> {
 describe('共用向量', () => {
   it('讀得到向量', () => {
     expect(cases.length).toBeGreaterThanOrEqual(20);
+    expect(invalid.length).toBeGreaterThanOrEqual(4);
   });
 
   it.each(cases)('$name', async (vector) => {
@@ -72,15 +73,7 @@ describe('gateRulesListener', () => {
     expect(await listener(call, allow)).toEqual({ kind: 'ask', reason: 'r' });
   });
 
-  it.each([
-    ['決定是 allow', { match: { kind: 'any' }, decision: 'allow', reason: [] }],
-    ['比對不認得', { match: { kind: 'regex', source: 'x' }, decision: 'pass' }],
-    ['比對缺欄位', { match: { kind: 'prefix' }, decision: 'pass' }],
-    [
-      'after-prefix 配的不是 prefix',
-      { match: { kind: 'any' }, decision: 'ask', reason: [{ slot: 'after-prefix' }] },
-    ],
-  ])('%s：登記時拋', (_label, rule) => {
-    expect(() => gateRulesListener({ rules: [rule] } as never, () => undefined)).toThrow(TypeError);
+  it.each(invalid)('$name：登記時拋', ({ gate }) => {
+    expect(() => gateRulesListener(gate, () => undefined)).toThrow(TypeError);
   });
 });
