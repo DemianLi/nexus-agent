@@ -4705,7 +4705,8 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   function handleChangesSummary(threadId: string, search: URLSearchParams): Response {
     const seq = coordinate(search.get('seq'));
     if (seq === undefined) return changesResponse('Invalid change summary coordinates.', 400);
-    const summary = ready.get(threadId)?.workspaceChanges?.summary(seq);
+    const state = ready.get(threadId);
+    const summary = state?.workspaceChanges?.serviceFor(state.pump.sessionLog).summary(seq);
     if (summary === undefined) return changesResponse('Change summary unavailable.', 404);
     return changesResponse(summary);
   }
@@ -4724,7 +4725,8 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     if (seq === undefined || index === undefined) {
       return changesResponse('Invalid changed file coordinates.', 400);
     }
-    const service = ready.get(threadId)?.workspaceChanges;
+    const state = ready.get(threadId);
+    const service = state?.workspaceChanges?.serviceFor(state.pump.sessionLog);
     try {
       const diff = await service?.diff(seq, index, signal);
       if (diff === undefined) return changesResponse('Change comparison unavailable.', 404);

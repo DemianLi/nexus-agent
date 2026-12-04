@@ -1451,7 +1451,8 @@ export async function createCliAgent(
     attachSession,
     telemetrySharing,
     feedback,
-    workspaceChanges: services.get(WORKSPACE_CHANGES_SERVICE),
+    workspaceChanges:
+      workspaceRoot === undefined ? undefined : services.get(WORKSPACE_CHANGES_SERVICE),
     // wire 的 `permission.catalog` 讀它：逐條 thread 的目錄（含這條 thread 的預設組，偏離登記在 `@nexus/permission-presets`）。
     permissionPresets:
       permissionCatalog === undefined ? undefined : { catalog: () => permissionCatalog },

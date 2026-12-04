@@ -18,7 +18,7 @@ import { SessionRegistry, toolCallStepOf, withToolCallStep, wrapToolCallWith } f
 import type { PluginEntry, ToolCallStep } from '@nexus/core';
 import { SANDBOX_MODE_SERVICE, SANDBOX_POLICY_SERVICE } from '@nexus/fs';
 import type { SandboxModeService, SandboxPolicyService } from '@nexus/fs';
-import { workspaceChangesPlugin } from '@nexus/plugin-workspace-changes';
+import { createWorkspaceChanges } from '../../../packages/nexus-plugin-workspace-changes/test/workspace-changes-shell.test.helper.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createCliAgent } from './assembly-root.js';
@@ -169,7 +169,7 @@ async function run(loop: 'native' | 'langgraph', beforeSandbox: readonly PluginE
         ...shipped.flatMap((entry) =>
           entry.id === 'sandbox-policy' ? [...beforeSandbox, entry] : [entry],
         ),
-        { plugin: workspaceChangesPlugin, config: {} },
+        createWorkspaceChanges({}),
         worker,
         hostToolsEntry(createHostToolsSlot()),
       ],

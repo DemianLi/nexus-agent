@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "base": "848d0ff8816d87e2c3c154a5350553daf21966b0",
+  "base": "500fe4edd4ccbd99927c401ff8bcc29cd2cab1fe",
   "method": ".github/scripts/count_cordis_imports.cjs（TypeScript 語法樹）；測試檔 = *.test.ts 與 *.fixture.ts",
   "summary": {
     "nontest": {
@@ -121,31 +121,31 @@
     },
     {
       "file": "harness/apps/harness/src/plugin-tree.ts",
-      "lines": [82, 82],
+      "lines": [87, 87],
       "kind": "value",
       "specifier": "@nexus/cordis"
     },
     {
       "file": "harness/apps/harness/src/plugin-tree.ts",
-      "lines": [83, 83],
+      "lines": [88, 88],
       "kind": "type",
       "specifier": "@nexus/cordis"
     },
     {
       "file": "harness/apps/harness/src/plugin-tree.ts",
-      "lines": [84, 84],
+      "lines": [89, 89],
       "kind": "value",
       "specifier": "@nexus/cordis-plugin-include"
     },
     {
       "file": "harness/apps/harness/src/plugin-tree.ts",
-      "lines": [85, 85],
+      "lines": [90, 90],
       "kind": "value",
       "specifier": "@nexus/cordis-plugin-loader"
     },
     {
       "file": "harness/apps/harness/src/plugin-tree.ts",
-      "lines": [86, 86],
+      "lines": [91, 91],
       "kind": "type",
       "specifier": "@nexus/cordis-plugin-loader"
     },
@@ -217,7 +217,7 @@
     },
     {
       "file": "harness/packages/nexus-plugin-mcp/src/index.ts",
-      "lines": [13, 13],
+      "lines": [14, 14],
       "kind": "type",
       "specifier": "@nexus/cordis"
     },

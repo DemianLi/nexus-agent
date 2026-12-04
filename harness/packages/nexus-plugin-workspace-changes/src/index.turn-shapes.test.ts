@@ -21,12 +21,8 @@ import {
 import type { PipelineExecution } from '@nexus/core';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import {
-  createWorkspaceChanges,
-  directGitStarter,
-  GIT_STARTER_SERVICE,
-  workspaceChangesConfigSchema,
-} from './index.js';
+import { directGitStarter, GIT_STARTER_SERVICE, workspaceChangesConfigSchema } from './index.js';
+import { createWorkspaceChanges } from '../test/workspace-changes-shell.test.helper.js';
 
 const cleanup: string[] = [];
 afterEach(async () => {
@@ -66,7 +62,7 @@ async function mount(seed: (log: SessionLog) => void = () => undefined) {
     name,
     args,
     agent: { kind: 'root' },
-    thread: undefined,
+    thread: 'wc-shape',
     signal: undefined,
   });
   const settle = (): Promise<unknown> =>
@@ -99,7 +95,7 @@ async function mount(seed: (log: SessionLog) => void = () => undefined) {
     write,
     stopping: (): Promise<unknown> =>
       registry.dispatch.serial('agent/turn-stopping', {
-        threadId: undefined,
+        threadId: 'wc-shape',
         step: 1,
         signal: new AbortController().signal,
       }),
