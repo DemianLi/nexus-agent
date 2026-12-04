@@ -1,11 +1,8 @@
 /**
  * MCP 那一列的核准宣告（[#1622](https://github.com/DemianLi/nexus-agent/issues/1622)）：哪些工具要先讓人看過。
  *
- * 宣告寫在那一列的 `approval`，由一位核准閘門 listener 讀。閘門經逐條 thread 的 `thread.gate()` 登記（`index.ts` 的 `mountServer`
- * 與 `applyShared`），宿主轉給這條 thread 的 `registry.approvals.gate()`，跟其他核准閘門同一條 waterfall。
- * 閘門**只回 `ask` 或 `next()`**；回 `ask` 之後的事（政策 never、沒有管道、背景子代理、人按不允許）全在 core 的
- * `nexusApprovalGate` 中介層，碼也沿用那裡的 `APPROVAL_*`。**絕不回 `allow`**：不呼叫 `next()` 的 `allow` 會把排在後面的
- * 閘門整條吃掉（`harness/apps/harness/src/approval-gate-order.test.ts` 釘著）。
+ * 回 `ask` 之後的事（政策 never、沒有管道、背景子代理、人按不允許）全在 core 的
+ * `nexusApprovalGate` 中介層，碼也沿用那裡的 `APPROVAL_*`。
  *
  * 宣告寫在 MCP 那一列：內部系統的寫入全走 MCP，「哪台、哪幾支要人看過」是部署方的業務判斷，要能寫在設定裡。
  *
@@ -26,7 +23,7 @@
  * @module
  */
 
-import type { ToolGateListener } from '@nexus/tools';
+import type { ToolGateRuleSet } from '@nexus/tools';
 import { z } from 'zod';
 
 /** 這一列的核准宣告。 */
@@ -53,24 +50,28 @@ export const mcpApprovalSchema = z
 export type McpApproval = z.infer<typeof mcpApprovalSchema>;
 
 /**
- * 建這一列的閘門。
+ * 建這一列的閘門規則。
  *
  * @param serverName - 這一台 server 的命名空間，進 `reason`。
  * @param approval - 驗過的宣告。
- * @param rawNameOf - 這一列註冊的工具：public name → raw name。不在表上的工具不是這一列的，一律 `next()`。
- * @returns 要登記的 listener；`default: allow`、或 `tools/list` 一支都沒列出時是 `undefined`（不登記：沒有工具可擋）。
+ * @param rawNameOf - 這一列註冊的工具：public name → raw name。不在表上的工具不是這一列的，沒有規則比得到。
+ * @returns 要登記的規則，一支非豁免工具一條；`default: allow`、或 `tools/list` 一支都沒列出時是 `undefined`（不登記：沒有工具可擋）。
  */
-export function mcpApprovalGate(
+export function mcpApprovalRules(
   serverName: string,
   approval: McpApproval,
   rawNameOf: ReadonlyMap<string, string>,
-): ToolGateListener | undefined {
+): ToolGateRuleSet | undefined {
   if (approval.default === 'allow' || rawNameOf.size === 0) return undefined;
   const exempt = new Set(approval.exempt ?? []);
-  return (exec, next) => {
-    const rawName = rawNameOf.get(exec.name);
-    if (rawName === undefined || exempt.has(rawName)) return next();
-    return { kind: 'ask', reason: approvalReason(serverName, rawName) };
+  return {
+    rules: [...rawNameOf]
+      .filter(([, rawName]) => !exempt.has(rawName))
+      .map(([name, rawName]) => ({
+        match: { kind: 'names', names: [name] },
+        decision: 'ask',
+        reason: [approvalReason(serverName, rawName)],
+      })),
   };
 }
 

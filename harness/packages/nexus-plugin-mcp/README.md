@@ -162,7 +162,7 @@ name。public name 是 `(serverName, rawName)` 的純函式——連線順序、
   閘門，`approval` 管不到讀資源（見下一節）。
 - **不讀 MCP 的 tool annotations**（`readOnlyHint`、`destructiveHint`）：SDK 說明寫明那些只是 hint，client 不該依不受信任的 server
   給的 annotations 做決定。
-- 閘門經 `thread.gate()` 登記，只回 `ask` 或委派給下一位、**從不回 `allow`**（回 `allow` 會把排在後面的閘門整條吃掉）。
+- 閘門是一組宣告式規則，經 `thread.gateRules()` 登記：只回 `ask` 或交給下一位。規則沒有 `allow`（回 `allow` 會把排在後面的閘門整條吃掉）。
   連不上、列不出工具的那一列不登記閘門；`tools/list` 一支都沒列出的、`default: allow` 的也不登記。
 
 ## 指引與資源（[#431](https://github.com/DemianLi/nexus-agent/issues/431)、[#430](https://github.com/DemianLi/nexus-agent/issues/430)）

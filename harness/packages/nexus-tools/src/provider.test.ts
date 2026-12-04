@@ -217,8 +217,8 @@ describe('工具登記處的提供者', () => {
     expect(gates.map((entry) => entry.source)).toEqual(['gate-a', 'gate-b']);
     const exec = { name: 'a', args: {}, callId: undefined };
     const allow = async () => ({ kind: 'allow' as const });
-    expect(await gates[0]!.listener(exec, allow)).toEqual({ kind: 'ask', reason: '要人看過' });
-    expect(await gates[1]!.listener(exec, allow)).toEqual({ kind: 'allow' });
+    expect(await gates[0]!.listener!(exec, allow)).toEqual({ kind: 'ask', reason: '要人看過' });
+    expect(await gates[1]!.listener!(exec, allow)).toEqual({ kind: 'allow' });
   });
 
   it('核准閘門：登記者那一列卸載，它的 listener 自己撤掉，別的列不受影響', async () => {

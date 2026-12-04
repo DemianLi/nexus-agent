@@ -1,5 +1,10 @@
 import { defineHandle, defineManifestV2, definePluginV2 } from '@nexus/sdk/v2';
-import type { ToolGateDecision, ToolGateListener, ToolRegistry } from '@nexus/tools';
+import type {
+  ToolGateDecision,
+  ToolGateListener,
+  ToolGateRuleSet,
+  ToolRegistry,
+} from '@nexus/tools';
 import { z } from 'zod';
 
 export const TOOL_GATE_ID = 'tool-gate-probe';
@@ -9,6 +14,8 @@ export const configSchema = z.strictObject({
   answer: z.enum(['allow', 'ask', 'deny']).default('allow'),
   /** 閘門掛在行程級的 `tools.gate`，還是每條 thread 的 `thread.gate`。 */
   via: z.enum(['tools', 'thread']).default('tools'),
+  /** 登記函式閘門（`gate`）還是規則閘門（`gateRules`）。規則閘門的 `answer: 'allow'` 是 `pass`。 */
+  form: z.enum(['listener', 'rules']).default('listener'),
   /** listener 自己叫幾次 `next()`。 */
   nextCalls: z.number().int().nonnegative().default(0),
 });
@@ -44,11 +51,20 @@ export const { apply } = definePluginV2({
           : { kind: config.answer, reason: TOOL_GATE_REASON };
       return decision;
     };
+    const ruleSet: ToolGateRuleSet = {
+      rules: [
+        config.answer === 'allow'
+          ? { match: { kind: 'any' }, decision: 'pass' }
+          : { match: { kind: 'any' }, decision: config.answer, reason: [TOOL_GATE_REASON] },
+      ],
+    };
     if (config.via === 'tools') {
-      handles.tools.gate!(listener);
+      if (config.form === 'rules') handles.tools.gateRules!(ruleSet);
+      else handles.tools.gate!(listener);
     } else {
       handles.tools.threadSource!((thread) => {
-        thread.gate(listener);
+        if (config.form === 'rules') thread.gateRules!(ruleSet);
+        else thread.gate(listener);
       });
     }
   },

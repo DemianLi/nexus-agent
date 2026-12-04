@@ -32,7 +32,11 @@ type ToolOptions = Parameters<PluginTree['adoptKernelTool']>[2];
 
 type ResultListener = Parameters<PluginTree['adoptKernelResult']>[1];
 
-type GateListener = Parameters<PluginTree['authorizeKernelGate']>[1];
+type Gate = Parameters<PluginTree['authorizeKernelGate']>[1];
+
+type GateListener = NonNullable<Gate['listener']>;
+
+type GateRuleSet = NonNullable<Gate['ruleSet']>;
 
 type ThreadSource = Parameters<PluginTree['adoptKernelThreadSource']>[1];
 
@@ -153,7 +157,11 @@ export function createKernelLeaf(
           stageAdoption(scope, () => tree.adoptKernelTool(scope.plugin, tool, options));
         },
         gate: (listener: GateListener) => {
-          const gate = tree.authorizeKernelGate(scope.plugin, listener);
+          const gate = tree.authorizeKernelGate(scope.plugin, { listener });
+          return stageAdoption(scope, () => tree.adoptKernelGate(scope.plugin, gate));
+        },
+        gateRules: (ruleSet: GateRuleSet) => {
+          const gate = tree.authorizeKernelGate(scope.plugin, { ruleSet });
           return stageAdoption(scope, () => tree.adoptKernelGate(scope.plugin, gate));
         },
         onResult: (listener: ResultListener) => {

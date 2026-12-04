@@ -8,10 +8,12 @@
 
 import { fileURLToPath } from 'node:url';
 import { loadPlugins, mcpEntry } from './load-with-adapter.js';
+import { gateRulesListener } from '@nexus/core';
 import type { PreToolDecision, PreToolListener } from '@nexus/core';
 import { describe, expect, it } from 'vitest';
 
-import { mcpApprovalGate, mcpApprovalSchema, unknownExempt } from './approval.js';
+import { mcpApprovalRules, mcpApprovalSchema, unknownExempt } from './approval.js';
+import type { McpApproval } from './approval.js';
 import { mcpConfigSchema } from './index.js';
 import type { McpPluginOptions } from './index.js';
 import { publicToolName } from './names.js';
@@ -83,11 +85,12 @@ describe('閘門的決定', () => {
     [publicToolName('crm', 'get_order'), 'get_order'],
     [publicToolName('crm', 'orders.search'), 'orders.search'],
   ]);
-  const gate = mcpApprovalGate(
-    'crm',
-    mcpApprovalSchema.parse({ exempt: ['get_order', 'orders.search'] }),
-    rawNameOf,
-  )!;
+  const gate = listenerOf(mcpApprovalSchema.parse({ exempt: ['get_order', 'orders.search'] }))!;
+
+  function listenerOf(approval: McpApproval): PreToolListener | undefined {
+    const rules = mcpApprovalRules('crm', approval, rawNameOf);
+    return rules === undefined ? undefined : gateRulesListener(rules, () => undefined);
+  }
 
   it('要問的工具回 ask，理由帶 server 名與 raw name', async () => {
     expect(await decide(gate, 'mcp__crm__update_order')).toEqual({
@@ -109,10 +112,8 @@ describe('閘門的決定', () => {
   });
 
   it('default: allow 不建閘門；default: ask 沒有 exempt 時整台都問', async () => {
-    expect(mcpApprovalGate('crm', mcpApprovalSchema.parse({ default: 'allow' }), rawNameOf)).toBe(
-      undefined,
-    );
-    const all = mcpApprovalGate('crm', mcpApprovalSchema.parse({}), rawNameOf)!;
+    expect(listenerOf(mcpApprovalSchema.parse({ default: 'allow' }))).toBe(undefined);
+    const all = listenerOf(mcpApprovalSchema.parse({}))!;
     for (const name of rawNameOf.keys()) expect((await decide(all, name)).kind).toBe('ask');
   });
 

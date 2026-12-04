@@ -21,7 +21,7 @@ function bindings(): Bindings {
   };
   return {
     handles: {
-      tools: (scope) => ({ register: () => take(scope), gate: () => take(scope) }),
+      tools: (scope) => ({ register: () => take(scope), gateRules: () => take(scope) }),
       fs: () => ({ forCall: () => ({ kind: 'not-attached' }) }),
     },
     residue: () => live.size,

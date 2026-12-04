@@ -1,5 +1,6 @@
+import type { ToolGateRuleSet } from '@nexus/tools';
 import type { StructuredToolInterface } from '@langchain/core/tools';
-import { runApprovalGate } from '@nexus/core';
+import { gateRulesListener, runApprovalGate } from '@nexus/core';
 import type { FsLookup, FsService } from '@nexus/fs';
 import { langChainToolOf } from '@nexus/tool-adapter';
 import { createToolsProvider } from '@nexus/tools/provider';
@@ -40,8 +41,7 @@ function mount(lookup: (config: unknown) => FsLookup) {
     {
       tools: {
         register: (tool: Parameters<typeof tools.adopt>[1]) => tools.adopt('submit-record', tool),
-        gate: (listener: Parameters<typeof tools.adoptGate>[1]) =>
-          tools.adoptGate('submit-record', listener),
+        gateRules: (ruleSet: ToolGateRuleSet) => tools.adoptGate('submit-record', { ruleSet }),
       },
       fs: { forCall: lookup },
     } as never,
@@ -244,7 +244,10 @@ describe('閘門只認 submit_record', () => {
     const { tools } = mount(alwaysOk(fsHandle(backend)));
     const gates = tools.gates();
     expect(gates.map((gate) => gate.source)).toEqual(['submit-record']);
-    const listeners = gates.map((gate) => ({ value: gate.listener, origin: {} as never }));
+    const listeners = gates.map((gate) => ({
+      value: gateRulesListener(gate.ruleSet!, () => undefined),
+      origin: {} as never,
+    }));
 
     const mine = await runApprovalGate(listeners, {
       name: SUBMIT_RECORD_TOOL_NAME,
@@ -261,10 +264,10 @@ describe('閘門只認 submit_record', () => {
 });
 
 describe('manifest 與 apply', () => {
-  it('manifest 是 v2、宣告兩個必要依賴：tools（^2.0.0，要有 gate）與 fs（^2.0.0）；沒有 default 匯出', () => {
+  it('manifest 是 v2、宣告兩個必要依賴：tools（^2.12.0，要有 gateRules）與 fs（^2.0.0）；沒有 default 匯出', () => {
     expect(submitRecord.manifest.contract).toBe('v2');
     expect(submitRecord.manifest.consumes).toEqual([
-      { token: 'tools', range: '^2.0.0' },
+      { token: 'tools', range: '^2.12.0' },
       { token: 'fs', range: '^2.0.0' },
     ]);
     expect(submitRecord.manifest.provides).toEqual([]);
@@ -285,7 +288,7 @@ describe('manifest 與 apply', () => {
         {} as never,
         new AbortController().signal,
       ),
-    ).toThrow('gate is not a function');
+    ).toThrow('gateRules is not a function');
     expect(tools.entries()).toEqual([]);
   });
 });

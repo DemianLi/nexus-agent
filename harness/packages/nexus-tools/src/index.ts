@@ -82,8 +82,11 @@ import { z } from 'zod';
  *
  * `2.11.0`（#2358）：{@link ToolThread.on} 多收 `'agent/pre-step'`（{@link ToolPreStepListener}），叫模型之前叫。向後相容的新增：
  * 不呼叫它的來源照常；要用的消費者宣告 `^2.11.0`。
+ *
+ * `2.12.0`（#2572）：{@link ToolRegistry.gateRules} 與 {@link ToolThread.gateRules}——核准閘門可以用宣告式的規則（資料）登記。
+ * 向後相容的新增：`gate` 照舊；要用的消費者宣告 `^2.12.0`。
  */
-export const TOOLS_CONTRACT_VERSION = '2.11.0';
+export const TOOLS_CONTRACT_VERSION = '2.12.0';
 
 export {
   FIRST_CONNECT_WAIT_MS,
@@ -306,8 +309,9 @@ export interface ToolRegisterOptions {
 }
 
 /**
- * 一次待決的工具呼叫（#1466）。形狀對應 `@nexus/core` 的 `ToolExecution`，但這個套件不 import core，所以結構型別寫在這裡。
- * **刻意不帶 `tool` 實例**：基座在動態註冊時給的是 `undefined`，伸手拿就會炸（理由見 core 的 `approval.ts`）。
+ * 一次待決的工具呼叫（#1466）。`@nexus/core` 的 `ToolExecution` 是它的別名。
+ * **刻意不帶 `tool` 實例**：基座對動態註冊的工具給的是 `undefined`（`langchain@1.5.10`，`dist/agents/middleware/types.d.ts:75-100`，
+ * 型別是 `ClientTool | ServerTool | undefined`），帶進來 listener 一取它的屬性就會炸。
  */
 export interface ToolGateExecution {
   /** 工具名。執行當下拿到的，不是宣告出來的。 */
@@ -335,6 +339,40 @@ export type ToolGateListener = (
   exec: ToolGateExecution,
   next: () => Promise<ToolGateDecision>,
 ) => Promise<ToolGateDecision> | ToolGateDecision;
+
+/**
+ * 一條閘門規則比哪些呼叫（`2.12.0` 起）。比的是工具名與登記那個工具的插件（`owner`），不看參數。
+ */
+export type ToolGateMatch =
+  | { readonly kind: 'names'; readonly names: readonly string[] }
+  | { readonly kind: 'prefix'; readonly prefix: string }
+  | { readonly kind: 'owner'; readonly owner: string }
+  | { readonly kind: 'any' };
+
+/**
+ * 理由裡的一段：字面文字，或代進這次呼叫的工具名（`name`）、工具名扣掉比對到的前綴（`after-prefix`，只有 `prefix` 比對能用）。
+ */
+export type ToolGateReasonPart = string | { readonly slot: 'name' | 'after-prefix' };
+
+/** 一條閘門規則（`2.12.0` 起）。`pass` 是這位閘門不表態、交給下一位；規則沒有 `allow`，所以不能讓結果更寬。 */
+export type ToolGateRule =
+  | { readonly match: ToolGateMatch; readonly decision: 'pass' }
+  | {
+      readonly match: ToolGateMatch;
+      readonly decision: 'ask' | 'deny';
+      readonly reason: readonly ToolGateReasonPart[];
+    };
+
+/**
+ * 一位宣告式的核准閘門（`2.12.0` 起）：一組有序的規則，第一條比到的決定這一位的答案，都沒比到等於 `pass`。登記的是資料，不是函式。
+ */
+export interface ToolGateRuleSet {
+  readonly rules: readonly ToolGateRule[];
+  /**
+   * `true` 時這一位不短路後面的閘門：後面照跑，兩邊取較嚴的（deny > ask > allow），一樣嚴取後面的。組合模式的葉子登記的一律是 `true`。
+   */
+  readonly tightenOnly?: boolean;
+}
 
 /**
  * 一次已落定的工具呼叫，`onResult` 的 listener 看到的樣子（#1469）。形狀對應 `@nexus/core` 的 `PipelineExecution`，但這個套件不
@@ -510,6 +548,14 @@ export interface ToolThread {
    */
   gate(listener: ToolGateListener): () => void;
   /**
+   * 在這條 thread 上登記一位宣告式的核准閘門，語意同 {@link ToolRegistry.gateRules}，跟 {@link ToolThread.gate} 排在同一條鏈上。
+   *
+   * **選填**：`2.12.0` 之前的宿主沒有它。消費者宣告 `^2.12.0` 就保證有。
+   *
+   * @returns 只撤這一次登記的 disposer。
+   */
+  gateRules?(set: ToolGateRuleSet): () => void;
+  /**
    * 決定這條 thread 每一次模型呼叫看得到哪些工具：不放行的從模型那一側的清單拿掉，呼叫那一側照常。每次模型呼叫都問一次，
    * 所以 `admits` 可以隨時間改答案。一個名字都沒拿掉時，請求原樣往內交。
    *
@@ -602,6 +648,17 @@ export interface ToolRegistry {
    * @returns 只撤銷這一次登記的冪等 disposer。
    */
   gate?(listener: ToolGateListener): () => void;
+  /**
+   * 登記一位**宣告式的核准閘門**（契約 `2.12.0` 起，#2572）：跟 {@link ToolRegistry.gate} 排在同一條鏈上、照登記順序，差別是登記的
+   * 是資料。能用規則寫的閘門用這個；`gate` 是規則寫不出來時的退路。
+   *
+   * 規則在登記時複製一份，之後改傳進來的物件不影響。
+   *
+   * **選填**：同上，`2.12.0` 之前的提供者沒有它。消費者宣告 `^2.12.0` 就保證有。
+   *
+   * @returns 只撤銷這一次登記的冪等 disposer。
+   */
+  gateRules?(set: ToolGateRuleSet): () => void;
   /**
    * 登記一位 **`tools/result` 觀察者**（契約 `1.3.0` 起，#1469 Q1 (a)）：每一次工具呼叫的最終結果落定時（成功、工具拋的錯、被拒絕的都算）
    * 被叫，在記 `tool/result` 之前。

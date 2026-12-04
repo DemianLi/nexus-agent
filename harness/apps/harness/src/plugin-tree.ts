@@ -110,8 +110,8 @@ import { systemPromptToken } from '@nexus/system-prompt';
 import type { SystemPrompt, SystemPromptAssembly } from '@nexus/system-prompt';
 import type { SkillSourceEntry } from '@nexus/skills/provider';
 import { createToolsProvider } from '@nexus/tools/provider';
-import type { ToolsProviderHandle } from '@nexus/tools/provider';
-import type { ToolGateListener, ToolRegisterOptions } from '@nexus/tools';
+import type { ToolGate, ToolGateEntry, ToolsProviderHandle } from '@nexus/tools/provider';
+import type { ToolRegisterOptions } from '@nexus/tools';
 import type { ToolEntry } from '@nexus/tools/provider';
 import semver from 'semver';
 
@@ -142,8 +142,12 @@ import type { ThreadServiceGrants } from './thread-service-grants.js';
 
 declare const authorized: unique symbol;
 
-/** 查過授權、包成只能更嚴的閘門；只有 {@link PluginTree.authorizeKernelGate} 造得出來。 */
-export type AuthorizedGate = ToolGateListener & { readonly [authorized]: true };
+function gateOf(entry: ToolGateEntry): ToolGate {
+  return entry.ruleSet === undefined ? { listener: entry.listener } : { ruleSet: entry.ruleSet };
+}
+
+/** 查過授權、改成只能更嚴的閘門；只有 {@link PluginTree.authorizeKernelGate} 造得出來。 */
+export type AuthorizedGate = ToolGate & { readonly [authorized]: true };
 
 /** 工具登記處那一列的 id。 */
 export const TOOLS_ROW_ID = 'tools' satisfies BuiltinRowId;
@@ -633,7 +637,7 @@ export class PluginTree {
 
   /**
    * 替核心掛上的那一列登記一個逐條 thread 的工具來源：服務授權照那一列的模組查 `thread-service-grants.ts`。交給來源的 `ToolThread`
-   * 就是相容層那一份，只有 `gate` 跟 {@link authorizeKernelGate} 走同一道：查授權、只能更嚴。
+   * 就是相容層那一份，只有 `gate`、`gateRules` 跟 {@link authorizeKernelGate} 走同一道：查授權、只能更嚴。
    *
    * @returns 收回這一筆的函式。
    */
@@ -648,19 +652,25 @@ export class PluginTree {
       (thread) =>
         threadSource({
           ...thread,
-          gate: (listener) => thread.gate(this.authorizeKernelGate(rowId, listener)),
+          gate: (listener) => thread.gate(this.authorizeKernelGate(rowId, { listener }).listener!),
+          gateRules: (ruleSet) =>
+            thread.gateRules!(this.authorizeKernelGate(rowId, { ruleSet }).ruleSet!),
         }),
       options,
     );
   }
 
-  authorizeKernelGate(rowId: string, listener: ToolGateListener): AuthorizedGate {
+  authorizeKernelGate(rowId: string, gate: ToolGate): AuthorizedGate {
     if (!this.#kernelMode) throw new Error(`${rowId} 不是核心掛的列：這棵樹沒開組合模式`);
     const module = this.#modules.get(treeId(rowId));
     if (module === undefined || !this.#toolGateGrants.has(module)) {
       throw new Error(`${rowId} 沒有授權拿工具閘門，gate 回 Denied`);
     }
-    return tightenOnlyGate(rowId, listener) as AuthorizedGate;
+    return (
+      gate.ruleSet === undefined
+        ? { listener: tightenOnlyGate(rowId, gate.listener) }
+        : { ruleSet: { ...structuredClone(gate.ruleSet), tightenOnly: true } }
+    ) as AuthorizedGate;
   }
 
   adoptKernelGate(rowId: string, gate: AuthorizedGate): () => void {
@@ -1461,7 +1471,7 @@ export class PluginTree {
       gates: this.#provider
         .gates()
         .filter((item) => item.source === id)
-        .map((item) => item.listener),
+        .map(gateOf),
       resultListeners: this.#provider
         .resultListeners()
         .filter((item) => item.source === id)
@@ -1776,7 +1786,7 @@ export async function mountDetached(mount: DetachedMount): Promise<RowContributi
         gates: provider
           .gates()
           .filter((entry) => entry.source === mount.id)
-          .map((entry) => entry.listener),
+          .map(gateOf),
         resultListeners: provider
           .resultListeners()
           .filter((entry) => entry.source === mount.id)

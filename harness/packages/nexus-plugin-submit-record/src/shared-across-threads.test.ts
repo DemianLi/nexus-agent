@@ -14,7 +14,7 @@ import type { FsLookup, FsService } from '@nexus/fs';
 import { checkSharedAcrossThreads } from '@nexus/sdk';
 import type { ThreadStep } from '@nexus/sdk';
 import { langChainToolOf } from '@nexus/tool-adapter';
-import type { ToolExec } from '@nexus/tools';
+import type { ToolExec, ToolGateRuleSet } from '@nexus/tools';
 import { createToolsProvider } from '@nexus/tools/provider';
 import type { AnyBackendProtocol } from 'deepagents';
 import { describe, expect, it } from 'vitest';
@@ -73,8 +73,7 @@ async function mountFor(threads: readonly string[]): Promise<Mounted> {
     {
       tools: {
         register: (tool: Parameters<typeof tools.adopt>[1]) => tools.adopt('submit-record', tool),
-        gate: (listener: Parameters<typeof tools.adoptGate>[1]) =>
-          tools.adoptGate('submit-record', listener),
+        gateRules: (ruleSet: ToolGateRuleSet) => tools.adoptGate('submit-record', { ruleSet }),
       },
       fs: { forCall: lookup },
     } as never,

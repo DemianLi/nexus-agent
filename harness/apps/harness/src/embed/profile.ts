@@ -5,13 +5,14 @@
  * - **怎麼認**：路徑以 {@link EMBED_PATH_PREFIX} 加 `/` 開頭（`/embed/threads/…`、`/embed/threads/mux`）。它只用來認出連線來自嵌入元件，不是反向代理轉發的範圍。
  * - **綁在 thread 上**：從嵌入版開的 thread 不管之後誰開都照嵌入版組；嵌入連線碰到不是嵌入版開的 thread 一律拒（`thread_not_embedded`）。
  * - **能打的路由與命令是白名單**（{@link EMBED_ROUTE_KINDS}、{@link EMBED_COMMAND_METHODS}）：協定日後多一支命令，嵌入版預設打不到。
- * - **組裝**：不掛子代理（前景的 `task` 與背景的那幾支都不掛），沒有斜線命令，工具照 {@link embedApprovalGate} 要核准。
+ * - **組裝**：不掛子代理（前景的 `task` 與背景的那幾支都不掛），沒有斜線命令，工具照 {@link embedApprovalRules} 要核准。
  *
  * @module
  */
 
-import type { PluginEntry, PreToolListener } from '@nexus/core';
+import type { PluginEntry } from '@nexus/core';
 import { MCP_PLUGIN_NAME } from '@nexus/tools';
+import type { ToolGateRuleSet } from '@nexus/tools';
 import { EMBED_PATH_PREFIX, HOST_TOOL_PREFIX, THREADS_PATH } from '@nexus/wire';
 import type { RpcMethod } from '@nexus/wire';
 
@@ -84,14 +85,29 @@ export const ASKS_THE_HUMAN_ITSELF: ReadonlySet<string> = new Set([
   'request_sandbox_escalation',
 ]);
 
+const EMBED_REASON = [
+  '嵌入的對話框裡，工具 ',
+  { slot: 'name' },
+  ' 沒標唯讀，要先讓人看過',
+] as const;
+
+const HOST_TOOL_REASON = [
+  '嵌入的頁面要執行 ',
+  { slot: 'after-prefix' },
+  '，這支不在 serve 設定的免核准名單上，要先讓人看過',
+] as const;
+
+const filled = (parts: readonly (string | { readonly slot: string })[], name: string): string =>
+  parts.map((part) => (typeof part === 'string' ? part : name)).join('');
+
 /** 回 `ask` 時給人看的那一句。 */
 export function embedApprovalReason(toolName: string): string {
-  return `嵌入的對話框裡，工具 ${toolName} 沒標唯讀，要先讓人看過`;
+  return filled(EMBED_REASON, toolName);
 }
 
 /** 宿主頁工具（#2374）回 `ask` 時給人看的那一句。 */
 export function hostToolApprovalReason(name: string): string {
-  return `嵌入的頁面要執行 ${name}，這支不在 serve 設定的免核准名單上，要先讓人看過`;
+  return filled(HOST_TOOL_REASON, name);
 }
 
 /**
@@ -102,41 +118,42 @@ export function hostToolApprovalReason(name: string): string {
  *
  * 宿主頁工具（`page__<name>`，#2374）看 serve 設定的免核准名單（`host-tools` 那一列，營運者定），名單上的不問、其餘都問；宿主頁自己怎麼宣告都不算。
  *
- * 只回 `ask` 或 `next()`，**絕不回 `allow`**：不呼叫 `next()` 的 `allow` 會把排在後面的閘門整條吃掉（`approval-gate-order.test.ts`）。
- *
- * @param isMcpTool - 這個工具名是不是 MCP 那一列註冊的。
  * @param hostToolExempt - 宿主頁工具的免核准名單，宣告時的名字（不帶 `page__`）。
  */
-export function embedApprovalGate(
-  isMcpTool: (name: string) => boolean,
+export function embedApprovalRules(
   hostToolExempt: ReadonlySet<string> = new Set(),
-): PreToolListener {
-  return (exec, next) => {
-    if (exec.name.startsWith(HOST_TOOL_PREFIX)) {
-      const name = exec.name.slice(HOST_TOOL_PREFIX.length);
-      return hostToolExempt.has(name)
-        ? next()
-        : { kind: 'ask', reason: hostToolApprovalReason(name) };
-    }
-    if (EMBED_READ_ONLY_TOOLS.has(exec.name)) return next();
-    if (ASKS_THE_HUMAN_ITSELF.has(exec.name)) return next();
-    if (isMcpTool(exec.name)) return next();
-    return { kind: 'ask', reason: embedApprovalReason(exec.name) };
+): ToolGateRuleSet {
+  return {
+    rules: [
+      {
+        match: {
+          kind: 'names',
+          names: [...hostToolExempt].map((name) => `${HOST_TOOL_PREFIX}${name}`),
+        },
+        decision: 'pass',
+      },
+      {
+        match: { kind: 'prefix', prefix: HOST_TOOL_PREFIX },
+        decision: 'ask',
+        reason: HOST_TOOL_REASON,
+      },
+      {
+        match: { kind: 'names', names: [...EMBED_READ_ONLY_TOOLS, ...ASKS_THE_HUMAN_ITSELF] },
+        decision: 'pass',
+      },
+      { match: { kind: 'owner', owner: MCP_PLUGIN_NAME }, decision: 'pass' },
+      { match: { kind: 'any' }, decision: 'ask', reason: EMBED_REASON },
+    ],
   };
 }
 
-/** 把 {@link embedApprovalGate} 登記進這次組裝的核准 waterfall。MCP 工具認的是註冊它的那一列（`mcp`），不認名字前綴。 */
+/** 把 {@link embedApprovalRules} 登記進這次組裝的核准 waterfall。MCP 工具認的是註冊它的那一列（`mcp`），不認名字前綴。 */
 export function embedApprovalEntry(hostToolExempt?: ReadonlySet<string>): PluginEntry {
   return {
     plugin: {
       name: 'embed-approval',
       apply: (registry) => {
-        registry.approvals.gate(
-          embedApprovalGate(
-            (name) => registry.tools.resolve(name)?.origin.name === MCP_PLUGIN_NAME,
-            hostToolExempt,
-          ),
-        );
+        registry.approvals.rules(embedApprovalRules(hostToolExempt));
       },
     },
   };
