@@ -158,7 +158,6 @@ async function say(one: Paired, text: string): Promise<void> {
   await events.return?.(undefined);
 }
 
-/** 送一句話、停在計劃審核上、照 `respond` 答掉，折到這一輪收尾。 */
 async function review(
   one: Paired,
   respond: (questionId: string) => ReturnType<typeof answerResponse>,
@@ -235,7 +234,6 @@ describe.skipIf(BIN === undefined)(
           { timeout: 20_000, interval: 200 },
         )
         .toEqual([{ active: true }, { active: false }, { active: true }, { active: false }]);
-      // 最後那顆離開是 pre-step 交的：在 exit_plan_mode 的結果之後。
       const log = await rootLog(one);
       const types = log.map((event) => event.type);
       expect(types.lastIndexOf('plan/mode')).toBeGreaterThan(types.lastIndexOf('tool/result'));
