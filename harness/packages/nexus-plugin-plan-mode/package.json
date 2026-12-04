@@ -24,7 +24,6 @@
     "@langchain/langgraph": "^1.4.13",
     "@nexus/approval-channel": "workspace:*",
     "@nexus/commands": "workspace:*",
-    "@nexus/cordis": "workspace:*",
     "@nexus/sdk": "workspace:*",
     "@nexus/session": "workspace:*",
     "@nexus/system-prompt": "workspace:*",

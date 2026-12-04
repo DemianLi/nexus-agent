@@ -943,6 +943,9 @@ importers:
       '@langchain/core':
         specifier: ^1.2.9
         version: 1.2.9(@opentelemetry/api@1.9.1)(openai@7.5.0(ws@8.21.3)(zod@4.6.7))(ws@8.21.3)
+      '@nexus/cordis':
+        specifier: workspace:*
+        version: link:../../vendor/cordis
       '@nexus/core':
         specifier: workspace:*
         version: link:../nexus-core
@@ -965,9 +968,6 @@ importers:
       '@nexus/commands':
         specifier: workspace:*
         version: link:../nexus-commands
-      '@nexus/cordis':
-        specifier: workspace:*
-        version: link:../../vendor/cordis
       '@nexus/sdk':
         specifier: workspace:*
         version: link:../nexus-sdk
