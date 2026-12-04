@@ -74,6 +74,7 @@ import type { ServerLog } from './server-log.js';
 import { turnFailedFields, turnFailedMessage } from './turn-failed-log.js';
 import { formatConversationRestore, restoreConversation } from './conversation-restore.js';
 import { openJsonlSessionStore, projectKey } from './jsonl-session-store.js';
+import { createCompositionApprovalJudge } from './composition-approval.js';
 import { createCompositionSessionStore, type SessionLogLink } from './composition-session-store.js';
 import { createColdChildStore } from './background-cold.js';
 import {
@@ -646,6 +647,8 @@ export interface ConversationProcessMode {
   readonly kernel?: true;
   /** 組合模式：會話日誌的寫入經這裡交給組合行程（{@link createCompositionSessionStore}）。 */
   readonly sessionLog?: SessionLogLink;
+  /** 組合模式：核准的判斷經這裡問組合行程（{@link createCompositionApprovalJudge}）。只有 `--agent-loop native` 用。 */
+  readonly approval?: SessionLogLink;
 }
 
 /**
@@ -1438,6 +1441,11 @@ async function startServer(
   // 地方會每次都撞；serve 的 root 是 thread id，本來就全域唯一。subagent 那幾份的 id 是
   // `<thread>/<LangGraph task id>`，而 task id 由當下那顆 checkpoint 的 id 算出來
   // （`uuid5(…, checkpoint.id)`，checkpoint id 是帶時間與亂數的 `uuid6`），跨行程不會重複。
+  const approvalLink = options.conversation?.approval;
+  const approvalJudge =
+    approvalLink === undefined || invocation.agentLoop !== 'native'
+      ? undefined
+      : createCompositionApprovalJudge(approvalLink, warn);
   const sessionLogLink = options.conversation?.sessionLog;
   const localSessionStore =
     sessionLogDir === undefined
@@ -2012,6 +2020,7 @@ async function startServer(
             session: {
               tokenAnchorBook,
               mcpPool,
+              ...(approvalJudge !== undefined && { approvalJudge }),
               ...(options.conversation?.hostBridge !== undefined && {
                 hostBridge: options.conversation.hostBridge,
               }),

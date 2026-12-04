@@ -48,6 +48,7 @@ import {
   foldRegistry,
   formatOrigin,
   createBackgroundApprovalGate,
+  type ApprovalJudgeFactory,
   createBackgroundApprovalPolicyPrompt,
   createRegistry,
   createSubagentDelegationMiddleware,
@@ -364,6 +365,8 @@ export interface CreateNexusAgentOptions {
   readonly store?: AgentStore;
   /** 核准政策的 session 開關。省略即「這個 session 有人在」。 */
   readonly approvals?: ApprovalPolicy;
+  /** 原樣轉給 `FoldOptions.approvalJudge`，背景閘門也用同一個。 */
+  readonly approvalJudge?: ApprovalJudgeFactory;
   /**
    * 摘要的門檻與去向。給物件就逐格淺合併到 `DEFAULT_SUMMARIZATION` 上，`false` 是真的
    * 關掉：沒有摘要、沒有歷史 offload，也沒有工具結果剪刀（#446）。**省略時由清單上
@@ -963,6 +966,7 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
       ...(options.agentLoop !== undefined && { loop: options.agentLoop }),
       store: options.store,
       approvals: options.approvals,
+      ...(options.approvalJudge !== undefined && { approvalJudge: options.approvalJudge }),
       ...(options.summarization !== undefined && { summarization: options.summarization }),
       ...(options.tokenAnchorBook !== undefined && { tokenAnchorBook: options.tokenAnchorBook }),
       ...(options.toolResultPruning !== undefined && {
@@ -1021,7 +1025,7 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
      * @returns 編好的圖。
      * @throws 沒有這個子代理、規格不合。
      */
-    const backgroundApprovalGate = createBackgroundApprovalGate(registry);
+    const backgroundApprovalGate = createBackgroundApprovalGate(registry, options.approvalJudge);
     const backgroundApprovalPolicyPrompt = createBackgroundApprovalPolicyPrompt();
     const compileSubagent = (
       name: string,

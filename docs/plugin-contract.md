@@ -282,7 +282,7 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
   - **形狀**：`{ rules, tightenOnly? }`。`rules` 照順序比，第一條命中的定案；每條是 `match`（`names`、`prefix`、`owner`、`any`）加 `decision`（`pass`、`ask`、`deny`），後兩種帶 `reason`（字串與 `{ slot: 'name' | 'after-prefix' }` 的陣列）。`pass` 與沒有一條命中都是交給下一位閘門。**沒有 `allow`**。
   - **看得到什麼**：只有工具名與登記那個工具的插件名，不看參數、不看日誌。要看這兩樣的條件寫不成規則。
   - **登記時**複製一份（之後改原物件不影響）。形狀不對拋 `TypeError`：`thread.gateRules` 在登記當下拋；`tools.gateRules` 登記時只複製，到那一列折進每條 thread 的 `registry.approvals.rules` 時才驗、才拋。規則閘門跟函式閘門在同一條 waterfall 上，照登記順序。
-  - **一份向量**：`harness/native/sandbox-spawner/approval-vectors.json` 釘住規則、管道、政策與一次呼叫得出的決定與拒絕碼，以及兩邊都要整組不收的規則形狀（`invalid`）。TS（`harness/packages/nexus-core/src/gate-rules.test.ts`）與 Rust（`harness/native/sandbox-spawner/host/tests/approval.rs`）讀同一份；改語意要兩邊一起改。Rust 的判斷函式（`harness/native/sandbox-spawner/host/src/approval.rs`）還沒有接線：今天的呼叫仍由 TS 判。
+  - **一份向量**：`harness/native/sandbox-spawner/approval-vectors.json` 釘住規則、管道、政策與一次呼叫得出的決定與拒絕碼，以及兩邊都要整組不收的規則形狀（`invalid`）。TS（`harness/packages/nexus-core/src/gate-rules.test.ts`）與 Rust（`harness/native/sandbox-spawner/host/tests/approval.rs`）讀同一份；改語意要兩邊一起改。Rust 的判斷函式（`harness/native/sandbox-spawner/host/src/approval.rs`）只在組合模式的 native loop 接線：葉子把整條鏈交給組合行程、逐次問它（`harness/apps/harness/src/composition-approval.ts`）；其餘仍由 TS 判。鏈裡只要有一位函式閘門，整條留在葉子判。
   - **`gate(listener)` 是退路**：給寫不成資料的條件。今天兩種閘門都在對話行程裡判（組合模式下那就是葉子），葉子被攻破時兩種的答案都不能當數；規則是資料，接線之後能交給 Rust 組合行程判，函式不行。
   - **組合模式**：授權名單與 `gate` 同一份；登記的規則一律改成 `tightenOnly: true`：後面的閘門照跑，取較嚴的，一樣嚴取後面的。
 - **工具接縫 1.2.0：核准閘門**（`@nexus/tools`，#1466 Q1 (a)）。`ToolRegistry` 多一個**選配**方法 `gate(listener)`：登記一位 pre-execute 閘門，`(exec, next) => allow | deny | ask`，鏈底 `allow`（照 dsh

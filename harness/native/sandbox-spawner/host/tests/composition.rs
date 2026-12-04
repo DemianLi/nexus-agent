@@ -1136,3 +1136,111 @@ fn without_a_session_root_there_are_no_log_methods() {
         "{got:?}"
     );
 }
+
+/// 葉子叫一個 method，回它的結果。
+fn call(leaf: &mut Leaf, id: u64, method: &str, payload: Value) -> Result<Value, CallError> {
+    let call = CallRef {
+        side: Side::Leaf,
+        id,
+    };
+    leaf.send(&PairMessage::Call {
+        call,
+        parent: None,
+        method: method.into(),
+        payload,
+    });
+    match leaf.read() {
+        Some(PairMessage::Result {
+            call: answered,
+            outcome,
+        }) if answered == call => outcome,
+        other => panic!("要的是 {method} 的結果，讀到 {other:?}"),
+    }
+}
+
+fn judge_payload(chain: u64, name: &str, channel: &str, policy: &str) -> Value {
+    serde_json::json!({
+        "chain": chain, "name": name, "channel": channel,
+        "humanUnavailable": false, "policy": policy
+    })
+}
+
+#[test]
+fn the_leaf_asks_for_approval_judgements_over_the_bridge() {
+    let (_rig, mut leaf) = Rig::ready("approval");
+    let gates = serde_json::json!({ "chain": 1, "gates": [{ "rules": [
+        { "match": { "kind": "names", "names": ["rm"] }, "decision": "deny", "reason": ["不行"] },
+        { "match": { "kind": "owner", "owner": "mcp" }, "decision": "ask", "reason": ["看看"] }
+    ] }] });
+    assert_eq!(call(&mut leaf, 1, "approval_gates", gates), Ok(Value::Null));
+    let answers = [
+        (
+            judge_payload(1, "ls", "human", "ask"),
+            serde_json::json!({ "kind": "run" }),
+        ),
+        (
+            judge_payload(1, "rm", "human", "ask"),
+            serde_json::json!({ "kind": "deny", "reason": "不行" }),
+        ),
+    ];
+    for (id, (payload, expected)) in (2..).zip(answers) {
+        assert_eq!(call(&mut leaf, id, "approval_judge", payload), Ok(expected));
+    }
+    let mut owned = judge_payload(1, "t", "human", "never");
+    owned["owner"] = "mcp".into();
+    assert_eq!(
+        call(&mut leaf, 4, "approval_judge", owned),
+        Ok(serde_json::json!({ "kind": "refuse", "because": "看看", "cause": "policy-never" }))
+    );
+}
+
+#[test]
+fn a_judgement_that_cannot_be_made_is_an_error_not_an_allow() {
+    let (_rig, mut leaf) = Rig::ready("approval-bad");
+    let refused = |leaf: &mut Leaf, id: u64, method: &str, payload: Value| {
+        let outcome = call(leaf, id, method, payload);
+        assert_eq!(outcome.map_err(|err| err.code), Err(ErrorCode::BadPayload));
+    };
+    let ask = || judge_payload(7, "ls", "human", "ask");
+    refused(&mut leaf, 1, "approval_judge", ask());
+    let bad = serde_json::json!({ "chain": 7, "gates": [{ "rules": "" }] });
+    refused(&mut leaf, 2, "approval_gates", bad);
+    refused(&mut leaf, 3, "approval_judge", ask());
+    let empty = serde_json::json!({ "chain": 7, "gates": [] });
+    assert_eq!(call(&mut leaf, 4, "approval_gates", empty), Ok(Value::Null));
+    for (id, (field, value)) in (5..).zip([
+        ("chain", Value::from("7")),
+        ("name", Value::Null),
+        ("owner", Value::from(1)),
+        ("channel", Value::from("robot")),
+        ("humanUnavailable", Value::Null),
+        ("policy", Value::from("always")),
+    ]) {
+        let mut payload = ask();
+        payload[field] = value;
+        refused(&mut leaf, id, "approval_judge", payload);
+    }
+    assert_eq!(
+        call(&mut leaf, 20, "approval_judge", ask()),
+        Ok(serde_json::json!({ "kind": "run" }))
+    );
+}
+
+#[test]
+fn a_new_leaf_does_not_inherit_the_gates_of_the_last_one() {
+    let (mut rig, mut leaf) = Rig::ready("approval-replaced");
+    let empty = serde_json::json!({ "chain": 1, "gates": [] });
+    assert_eq!(call(&mut leaf, 1, "approval_gates", empty), Ok(Value::Null));
+    leaf.die();
+    rig.command(&ConversationCommand::Leaf { pid: me() });
+    let mut next = Leaf::join(&rig);
+    next.register();
+    assert_eq!(rig.next_but_heartbeats(), ConversationReport::Ready);
+    let outcome = call(
+        &mut next,
+        1,
+        "approval_judge",
+        judge_payload(1, "ls", "human", "ask"),
+    );
+    assert_eq!(outcome.map_err(|err| err.code), Err(ErrorCode::BadPayload));
+}
