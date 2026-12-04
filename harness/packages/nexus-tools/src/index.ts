@@ -309,8 +309,9 @@ export interface ToolRegisterOptions {
 }
 
 /**
- * 一次待決的工具呼叫（#1466）。形狀對應 `@nexus/core` 的 `ToolExecution`，但這個套件不 import core，所以結構型別寫在這裡。
- * **刻意不帶 `tool` 實例**：基座在動態註冊時給的是 `undefined`，伸手拿就會炸（理由見 core 的 `approval.ts`）。
+ * 一次待決的工具呼叫（#1466）。`@nexus/core` 的 `ToolExecution` 是它的別名。
+ * **刻意不帶 `tool` 實例**：基座在動態註冊時給的是 `undefined`（`langchain@1.5.10`，`dist/agents/middleware/types.d.ts:75-100`），
+ * 型別上可選、伸手拿就會炸。
  */
 export interface ToolGateExecution {
   /** 工具名。執行當下拿到的，不是宣告出來的。 */
