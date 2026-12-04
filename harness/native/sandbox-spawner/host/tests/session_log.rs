@@ -1,0 +1,340 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use nexus_host::session_log::{read_log, scan_body, Layout, ReadError, Writer, WriterError};
+use serde_json::Value;
+
+const VECTORS: &str = include_str!("../../session-log-vectors.json");
+
+struct Root(PathBuf);
+
+impl Root {
+    fn new(name: &str) -> Self {
+        let path = Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join(format!("session-log-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+
+    fn layout(&self, id: &str) -> Layout {
+        let store = self.0.join("store");
+        let session_dir = store.join(id);
+        Layout {
+            log: session_dir.join("session.v56.jsonl"),
+            tombstone: store.join(format!("{id}.header.json")),
+            session_dir,
+            store_dir: store,
+        }
+    }
+}
+
+impl Drop for Root {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn header(id: &str) -> Vec<u8> {
+    format!("{{\"type\":\"session\",\"version\":56,\"id\":\"{id}\",\"createdAt\":1}}\n")
+        .into_bytes()
+}
+
+fn event(seq: u64, kind: &str) -> Vec<u8> {
+    format!("{{\"type\":\"{kind}\",\"seq\":{seq},\"time\":1,\"data\":{{}}}}\n").into_bytes()
+}
+
+fn nested(seq: u64, depth: usize) -> Vec<u8> {
+    format!(
+        "{{\"type\":\"turn/start\",\"seq\":{seq},\"time\":1,\"data\":{}{}}}\n",
+        "[".repeat(depth),
+        "]".repeat(depth)
+    )
+    .into_bytes()
+}
+
+fn vectors() -> Value {
+    serde_json::from_str(VECTORS).unwrap()
+}
+
+fn unhex(text: &str) -> Vec<u8> {
+    (0..text.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&text[at..at + 2], 16).unwrap())
+        .collect()
+}
+
+#[test]
+fn read_verdicts_match_the_shared_vectors() {
+    for case in vectors()["read"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let body = match case["bodyHex"].as_str() {
+            Some(hex) => unhex(hex),
+            None => case["body"].as_str().unwrap().as_bytes().to_vec(),
+        };
+        let got = scan_body(&body[..], 2);
+        match case["error"].as_str() {
+            Some("corrupt") => {
+                assert!(
+                    matches!(got, Err(ReadError::Corrupt { .. })),
+                    "{name}: {got:?}"
+                );
+            }
+            Some("unsupported") => {
+                assert!(
+                    matches!(got, Err(ReadError::Unsupported { .. })),
+                    "{name}: {got:?}"
+                );
+            }
+            Some(other) => panic!("{name}: 不認得的 error {other}"),
+            None => {
+                let prefix = got.unwrap_or_else(|error| panic!("{name}: {error}"));
+                assert_eq!(Some(prefix.events), case["events"].as_u64(), "{name}");
+                assert_eq!(
+                    Some(prefix.valid_bytes),
+                    case["validBytes"].as_u64(),
+                    "{name}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn writes_the_shared_vector_byte_for_byte_and_continues_a_prefix() {
+    let vectors = vectors();
+    let write = &vectors["write"];
+    let id = write["header"]["id"].as_str().unwrap();
+    let file = write["file"].as_str().unwrap();
+    let lines: Vec<&str> = file.split_inclusive('\n').collect();
+    let sizes: Vec<usize> = write["batches"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|batch| batch.as_array().unwrap().len())
+        .collect();
+    let root = Root::new("vector");
+    let layout = root.layout(id);
+
+    let mut writer = Writer::create(layout.clone(), id, lines[0].as_bytes()).unwrap();
+    assert!(!layout.store_dir.exists());
+    writer
+        .append(lines[1..1 + sizes[0]].concat().as_bytes())
+        .unwrap();
+    assert_eq!(
+        fs::read_to_string(&layout.log).unwrap(),
+        lines[..1 + sizes[0]].concat()
+    );
+    assert_eq!(fs::read_to_string(&layout.tombstone).unwrap(), lines[0]);
+    drop(writer);
+
+    let (mut writer, prefix) = Writer::open(layout.clone(), id).unwrap();
+    assert_eq!(prefix.events, sizes[0] as u64);
+    writer
+        .append(lines[1 + sizes[0]..].concat().as_bytes())
+        .unwrap();
+    assert_eq!(fs::read_to_string(&layout.log).unwrap(), file);
+    let names: Vec<_> = fs::read_dir(&layout.session_dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.ends_with(".tmp"))
+        .collect();
+    assert_eq!(names, Vec::<String>::new());
+}
+
+#[test]
+fn files_and_directories_are_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = Root::new("mode");
+    let layout = root.layout("s");
+    Writer::create(layout.clone(), "s", &header("s"))
+        .unwrap()
+        .flush()
+        .unwrap();
+    let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&layout.session_dir), 0o700);
+    assert_eq!(mode(&layout.store_dir), 0o700);
+    assert_eq!(mode(&layout.log), 0o600);
+    assert_eq!(mode(&layout.session_dir.join("session.lock")), 0o600);
+    assert_eq!(fs::read(&layout.log).unwrap(), header("s"));
+}
+
+#[test]
+fn reads_the_frozen_v56_fixture() {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../apps/harness/src/fixtures/session-format/v56");
+    let expected: Value =
+        serde_json::from_slice(&fs::read(directory.join("expected.json")).unwrap()).unwrap();
+    let path = directory.join("cli/session.v56.jsonl");
+    let bytes = fs::read(&path).unwrap();
+    let first: Value =
+        serde_json::from_slice(&bytes[..bytes.iter().position(|&b| b == b'\n').unwrap()]).unwrap();
+
+    let (header_bytes, prefix) = read_log(&path, first["id"].as_str().unwrap()).unwrap();
+
+    assert_eq!(
+        Some(prefix.events),
+        expected["sessions"]["cli"]["eventCount"].as_u64()
+    );
+    assert_eq!(header_bytes + prefix.valid_bytes, bytes.len() as u64);
+}
+
+#[test]
+fn a_torn_tail_is_truncated_on_open_and_a_corrupt_log_is_left_alone() {
+    let root = Root::new("torn");
+    let layout = root.layout("s");
+    let mut writer = Writer::create(layout.clone(), "s", &header("s")).unwrap();
+    writer.append(&event(0, "turn/start")).unwrap();
+    drop(writer);
+    let good = fs::read(&layout.log).unwrap();
+
+    fs::write(&layout.log, [&good[..], b"{\"type\":\"tur"].concat()).unwrap();
+    let (writer, prefix) = Writer::open(layout.clone(), "s").unwrap();
+    assert_eq!(prefix.total_bytes - prefix.valid_bytes, 12);
+    assert_eq!(writer.next_seq(), 1);
+    assert_eq!(fs::read(&layout.log).unwrap(), good);
+    drop(writer);
+
+    let corrupt = [&good[..], b"x\n", &event(1, "turn/end")[..]].concat();
+    fs::write(&layout.log, &corrupt).unwrap();
+    assert!(matches!(
+        Writer::open(layout.clone(), "s"),
+        Err(WriterError::Read(ReadError::Corrupt { line: 3 }))
+    ));
+    assert_eq!(fs::read(&layout.log).unwrap(), corrupt);
+}
+
+#[test]
+fn a_rejected_batch_writes_nothing() {
+    let root = Root::new("reject");
+    let layout = root.layout("s");
+    let mut writer = Writer::create(layout.clone(), "s", &header("s")).unwrap();
+    writer.append(&event(0, "turn/start")).unwrap();
+    let before = fs::read(&layout.log).unwrap();
+
+    let good = event(1, "turn/start");
+    let bad: [Vec<u8>; 7] = [
+        event(3, "turn/start"),
+        b"{\"type\":\"turn/end\",\"seq\":2,\"seq\":2,\"time\":1,\"data\":{}}\n".to_vec(),
+        b"{\"type\":\"turn/end\",\"seq\":2,\"time\":1,\"data\":{},\"x\":1}\n".to_vec(),
+        b"{\"type\":\"turn/end\",\"seq\":2,\"time\":1,\"data\":\"\xff\"}\n".to_vec(),
+        b"{\"type\":\"turn/end\",\"seq\":2,\"time\":1,\"data\":{}}".to_vec(),
+        b"\n".to_vec(),
+        nested(2, 601),
+    ];
+    for line in bad {
+        let batch = [good.clone(), line.clone()].concat();
+        let got = writer.append(&batch);
+        assert!(
+            matches!(got, Err(WriterError::Rejected { index: 1, .. })),
+            "{}: {got:?}",
+            String::from_utf8_lossy(&line)
+        );
+        assert_eq!(fs::read(&layout.log).unwrap(), before);
+    }
+}
+
+#[test]
+fn data_nested_exactly_at_the_limit_is_accepted() {
+    let root = Root::new("depth");
+    let mut writer = Writer::create(root.layout("s"), "s", &header("s")).unwrap();
+    writer.append(&nested(0, 600)).unwrap();
+}
+
+#[test]
+fn an_unknown_event_type_is_not_refused_on_write() {
+    let root = Root::new("vocabulary");
+    let mut writer = Writer::create(root.layout("s"), "s", &header("s")).unwrap();
+    writer.append(&event(0, "never/declared")).unwrap();
+}
+
+#[test]
+fn reading_has_no_depth_limit() {
+    let body = nested(0, 200_000);
+    assert_eq!(scan_body(&body[..], 2).unwrap().events, 1);
+}
+
+#[test]
+fn only_one_writer_holds_a_session() {
+    let root = Root::new("lease");
+    let layout = root.layout("s");
+    let mut writer = Writer::create(layout.clone(), "s", &header("s")).unwrap();
+    writer.flush().unwrap();
+
+    assert!(matches!(
+        Writer::open(layout.clone(), "s"),
+        Err(WriterError::Locked)
+    ));
+    let mut second = Writer::create(layout.clone(), "s", &header("s")).unwrap();
+    assert!(matches!(second.flush(), Err(WriterError::Locked)));
+    assert!(layout.session_dir.join("session.lock").exists());
+
+    drop(writer);
+    assert!(Writer::open(layout.clone(), "s").is_ok());
+}
+
+#[test]
+fn an_existing_session_is_not_overwritten() {
+    let root = Root::new("exists");
+    let layout = root.layout("s");
+    let mut writer = Writer::create(layout.clone(), "s", &header("s")).unwrap();
+    writer.append(&event(0, "turn/start")).unwrap();
+    drop(writer);
+    let before = fs::read(&layout.log).unwrap();
+
+    let mut second = Writer::create(layout.clone(), "s", &header("s")).unwrap();
+    assert!(matches!(
+        second.append(&event(0, "turn/end")),
+        Err(WriterError::AlreadyExists)
+    ));
+    assert_eq!(fs::read(&layout.log).unwrap(), before);
+    assert!(layout.session_dir.join("session.lock").exists());
+}
+
+#[test]
+fn a_tombstone_that_cannot_be_published_is_retried_without_rewriting_events() {
+    let root = Root::new("retry");
+    let layout = root.layout("s");
+    fs::create_dir_all(&layout.tombstone).unwrap();
+    let mut writer = Writer::create(layout.clone(), "s", &header("s")).unwrap();
+    let first = event(0, "turn/start");
+    assert!(writer.append(&first).is_err());
+    assert_eq!(writer.next_seq(), 0);
+    assert!(writer.flush().is_err());
+
+    fs::remove_dir(&layout.tombstone).unwrap();
+    writer.flush().unwrap();
+    // 重送的那批要從已經寫進檔案的那幾行開始，那幾行不重寫。
+    assert!(matches!(
+        writer.append(&event(0, "turn/end")),
+        Err(WriterError::Rejected { index: 0, .. })
+    ));
+    writer
+        .append(&[first, event(1, "turn/end")].concat())
+        .unwrap();
+    assert_eq!(writer.next_seq(), 2);
+    assert_eq!(fs::read(&layout.tombstone).unwrap(), header("s"));
+    assert_eq!(
+        fs::read(&layout.log).unwrap(),
+        [header("s"), event(0, "turn/start"), event(1, "turn/end")].concat()
+    );
+}
+
+#[test]
+fn the_header_line_is_checked_before_anything_is_written() {
+    let root = Root::new("header");
+    let layout = root.layout("s");
+    for bad in [
+        header("other"),
+        b"{\"type\":\"session\",\"version\":55,\"id\":\"s\",\"createdAt\":1}\n".to_vec(),
+        b"{\"type\":\"session\",\"version\":56,\"id\":\"s\",\"createdAt\":1,\"x\":1}\n".to_vec(),
+        b"{\"version\":56,\"id\":\"s\",\"createdAt\":1}\n".to_vec(),
+        b"{\"type\":\"session\",\"version\":56,\"id\":\"s\",\"createdAt\":1}".to_vec(),
+    ] {
+        assert!(matches!(
+            Writer::create(layout.clone(), "s", &bad),
+            Err(WriterError::Read(ReadError::Header(_)))
+        ));
+    }
+    assert!(!layout.store_dir.exists());
+}
