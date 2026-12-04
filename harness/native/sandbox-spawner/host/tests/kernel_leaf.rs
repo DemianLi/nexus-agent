@@ -315,17 +315,21 @@ fn nothing_points_at_the_old_era_after_a_revoke() {
 fn a_revoke_that_is_not_atomic_is_reported_as_stale_pointers() {
     let mut rig = Rig::new();
     let provider = active_provider_and_consumer(&mut rig);
+    // 第二列的 apply 指令排著沒取走。
+    let waiting = rig.mount_leaf(2);
+    rig.run(Duration::ZERO);
     rig.link.set_mutation(nexus_host::kernel::leaf::Mutation {
         drop_stale: true,
         atomic_revoke: false,
     });
-    rig.link.revoke(&mut rig.kernel, &[provider]);
+    rig.link.revoke(&mut rig.kernel, &[provider, waiting]);
     assert_eq!(
-        rig.link.stale_pointers(&rig.kernel, &[provider]),
+        rig.link.stale_pointers(&rig.kernel, &[provider, waiting]),
         [
             "列 leaf-1 仍是 Active",
             "consumer 的 leaf-svc 還綁著 leaf-1",
             "協定鍵 1 停在世代 1",
+            "協定鍵 2 排著世代 1 的指令",
         ]
     );
 }
