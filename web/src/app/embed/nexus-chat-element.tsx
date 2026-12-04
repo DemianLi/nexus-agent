@@ -347,16 +347,22 @@ export function defineNexusChat({
       }
     }
 
-    /** 宿主頁用 media／container query 換值時，視窗或框的尺寸跟著變：那時重查一次。 */
+    /**
+     * 什麼時候重查尺寸 token：框或視窗的尺寸變了（宿主頁用 media／container query 換值就是這兩種），或元素自己的 `style`、`class`
+     * 變了。其他只換樣式表、不動尺寸的改法要等到下一次。
+     */
     #watchSize() {
       if (this.#unwatchSize !== undefined) return;
       const check = () => this.#checkSizes();
       const observer =
         typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(check);
       observer?.observe(this);
+      const attributes = new MutationObserver(check);
+      attributes.observe(this, { attributeFilter: ['style', 'class'] });
       window.addEventListener('resize', check);
       this.#unwatchSize = () => {
         observer?.disconnect();
+        attributes.disconnect();
         window.removeEventListener('resize', check);
       };
     }
