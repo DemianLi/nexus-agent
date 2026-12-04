@@ -16,6 +16,7 @@ import {
   renderKnownEventTypes,
 } from './known-event-types-catalog.js';
 import { repositoryRoot } from './repository-root.js';
+import { renderSessionLogSpec, SESSION_LOG_SPEC_PATH } from './session-log-spec.js';
 
 const root = repositoryRoot();
 const { events, violations } = collectSessionEventTypes(root, EVENT_CATALOG_ROOTS);
@@ -29,5 +30,9 @@ if (violations.length > 0) {
 writeFileSync(
   join(root, KNOWN_EVENT_TYPES_PATH),
   renderKnownEventTypes(events.map((event) => event.name)),
+);
+writeFileSync(
+  join(root, SESSION_LOG_SPEC_PATH),
+  renderSessionLogSpec(events.map((event) => event.name)),
 );
 console.log(`gen-known-event-types：寫入 ${KNOWN_EVENT_TYPES_PATH}（${events.length} 種事件）。`);

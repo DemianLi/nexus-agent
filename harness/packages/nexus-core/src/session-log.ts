@@ -1734,7 +1734,7 @@ function validateTurnEndReason(reason: unknown, subject: string): void {
 }
 
 /** 信封上的鍵，照 dsh `assertSessionEventEnvelope` 的白名單；nexus 沒有 `surfaceOp`、`sourceEventSeqs`。 */
-const SESSION_EVENT_ENVELOPE_KEYS: ReadonlySet<string> = new Set([
+export const SESSION_EVENT_ENVELOPE_KEYS: ReadonlySet<string> = new Set([
   'type',
   'seq',
   'time',

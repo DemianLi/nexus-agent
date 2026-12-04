@@ -18,13 +18,13 @@ import {
   SessionCorruptionError,
   validateSessionEventData,
 } from '@nexus/core';
-import type { SessionEvent } from '@nexus/core';
+import type { SessionEvent, StoredSessionHeader } from '@nexus/core';
 
 /**
  * 這一版寫得出來的 header 鍵（`@nexus/core` 的 `StoredSessionHeader`）：必填的與允許的精確鍵白名單。
  */
-const REQUIRED_HEADER_KEYS = ['version', 'id', 'createdAt'] as const;
-const ALLOWED_HEADER_KEYS: ReadonlySet<string> = new Set([
+export const REQUIRED_HEADER_KEYS = ['version', 'id', 'createdAt'] as const;
+export const HEADER_KEYS = [
   ...REQUIRED_HEADER_KEYS,
   'cwd',
   'workspaceRoot',
@@ -38,7 +38,13 @@ const ALLOWED_HEADER_KEYS: ReadonlySet<string> = new Set([
   'profile',
   'owner',
   'embedOrigin',
-]);
+] as const satisfies readonly (keyof StoredSessionHeader)[];
+type UnlistedHeaderKey = Exclude<keyof StoredSessionHeader, (typeof HEADER_KEYS)[number]>;
+const EVERY_HEADER_KEY_LISTED: [UnlistedHeaderKey] extends [never]
+  ? true
+  : { readonly missing: UnlistedHeaderKey } = true;
+void EVERY_HEADER_KEY_LISTED;
+const ALLOWED_HEADER_KEYS: ReadonlySet<string> = new Set(HEADER_KEYS);
 /** 有的話要是字串的那幾格。 */
 const OPTIONAL_STRING_KEYS = [
   'workspaceRoot',

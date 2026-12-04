@@ -258,6 +258,15 @@ nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑
 - 非 Linux（例如 macOS 開發機）：組合行程照常起來，啟動時在 stderr 印一行「沒有核心級檔案限制」，不靜默略過；Linux 的檔案限制由 spawner 上的 Landlock 提供，這裡沒有。轉送只認 `POLLERR` 當連線斷了（macOS 的 `POLLHUP` 在對方只關寫的方向時就有）。
 - 轉送緩衝的最壞值（算的，沒量）：64 條 × 2 個方向 × 64 KiB＝8 MiB，加上共用的一塊 64 KiB 讀取區。心跳間隔、緩衝大小與連線數上限都是暫定的，沒有對著實際負載量過。
 
+## 會話日誌寫入端 `session_log`
+
+`host/src/session_log/` 是會話事件日誌（單檔世代佈局）的寫入端，**還沒有呼叫方**：產品的寫入路徑仍是 `apps/harness/src/jsonl-session-store.ts`。它管寫租約（`session.lock` 上的 `flock`）、發佈（暫存檔、`link`、目錄 `fsync`、舊路徑的墓碑）、追加與失敗截回、續接時截撕裂的尾巴。事件的序列化、檔名與目錄名由呼叫方給。
+
+- **讀盤判定**要和 `parseJsonlSessionBody`（recoverable）相同，包括截在哪個位元組；兩側跑同一份 `session-log-vectors.json`。
+- **收新行的關卡**比讀盤嚴（重複鍵、`seq` 接續、巢狀上限、UTF-8），種類認不認得不在寫入時判。
+- 種類表、header 鍵、版號與深度上限在 `session-log-spec.json`，由 `pnpm --filter @nexus/harness run gen-known-event-types` 生成。
+- 留在 TS 的：舊版遷移、資料規則、事件之間的關係、header 各格的形狀。
+
 ## 建置與測試
 
 spawner、監督行程與 `/proc` 那些測試要 Linux；`cargo build --workspace` 與其餘的 `cargo test --workspace` 在 Mac 上可以直接跑（socket 路徑要短，`TMPDIR` 不要指到很深的目錄）。要跑全部就在容器裡，例如：
