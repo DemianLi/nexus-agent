@@ -482,8 +482,6 @@ export function attachSessionPersistence(
       }
       throwAggregate(failures, '會話日誌 flush 失敗');
     },
-    // **只排還沒過耐久屏障的那幾份**（#2689）：其餘的不叫 `flush()`，因為 JSONL 後端（`jsonl-session-store.ts` 的 `flush`）對還沒寫過的會話會在 flush 時建出一個空檔，
-    // 給別的行程看的排空不該讓一條沒講過話的會話落盤。報錯同 `flush`。
     async flushPending() {
       const failures: Error[] = [];
       for (const coordinator of [...coordinators]) {
