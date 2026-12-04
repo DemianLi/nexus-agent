@@ -602,10 +602,6 @@
           "section": "peerDependencies"
         },
         {
-          "manifest": "harness/packages/nexus-plugin-sandbox-policy/package.json",
-          "section": "devDependencies"
-        },
-        {
           "manifest": "harness/packages/nexus-plugin-skills/package.json",
           "section": "peerDependencies"
         },
