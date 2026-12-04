@@ -332,19 +332,18 @@ class PluginImportTest(unittest.TestCase):
         self.assertEqual(len(errors), 1)
         self.assertIn('沒有命中', errors[0])
 
-    def test_allowlist_is_only_the_direct_uses_tracked_by_3538(self) -> None:
+    def test_allowlist_is_only_the_direct_uses_tracked_by_3546(self) -> None:
         listed = sorted(item.name for item in check_boundary.PLUGIN_ALLOWLIST)
         self.assertEqual(
             listed,
             [
                 'McpConnectionPool',
                 'McpConnectionPool',
-                'SandboxModeController',
                 'hostHeaders',
             ],
         )
         for item in check_boundary.PLUGIN_ALLOWLIST:
-            self.assertIn('#3538', item.reason)
+            self.assertIn('#3546', item.reason)
 
 
 class RepositoryTest(unittest.TestCase):
