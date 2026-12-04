@@ -565,10 +565,6 @@
           "section": "peerDependencies"
         },
         {
-          "manifest": "harness/packages/nexus-plugin-goal/package.json",
-          "section": "devDependencies"
-        },
-        {
           "manifest": "harness/packages/nexus-plugin-mcp/package.json",
           "section": "peerDependencies"
         },
@@ -728,10 +724,6 @@
         },
         {
           "manifest": "harness/packages/nexus-fs/package.json",
-          "section": "devDependencies"
-        },
-        {
-          "manifest": "harness/packages/nexus-plugin-goal/package.json",
           "section": "devDependencies"
         },
         {

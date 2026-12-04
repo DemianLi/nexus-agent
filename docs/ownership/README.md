@@ -170,61 +170,44 @@ python3.12 .github/scripts/inventory_verbatim_scan.py declared '--source=dsh=\bd
 
 ## 三、`@nexus/cordis*` 的 import 重數（卡第 6 項）
 
-非測試檔（測試檔 = `*.test.ts` 與 `*.fixture.ts`），`harness/vendor/` 以外，用 TypeScript 的語法樹數（多行 import 算進去）：
+這一節在 `848d0ff8816d87e2c3c154a5350553daf21966b0` 加上 #3413 的改動上重數，跟本檔其他節的核對基準不同。非測試檔（測試檔 = `*.test.ts` 與 `*.fixture.ts`），`harness/vendor/` 以外，用 TypeScript 的語法樹數（多行 import 算進去）：
 
 | | 值 import | 型別 import（`import type`） | 檔數 |
 | --- | --- | --- | --- |
-| 合計 | **19** 行 | **49** 行 | 48 個檔（跟地圖〈現況〉的 48 相同） |
+| 合計 | **18** 行 | **32** 行 | 31 個檔 |
 
-- 多行 import：整個 repo **0 個**（所有 `@nexus/cordis*` 的 import 都是單行）；地圖寫的「單行的值 import 有 19 行」就是全部的值 import，沒有漏的多行。
+- 多行 import：整個 repo **0 個**（所有 `@nexus/cordis*` 的 import 都是單行）；沒有漏的多行。
 - 沒有 `import { type A }`（具名全是 `type` 修飾）、副作用 import、動態 `import()`、`export … from` 的形式。
-- 不是 import、但寫了 `declare module '@nexus/cordis'` 的：`harness/apps/harness/src/cordis-root.ts:113`, `harness/apps/harness/src/measure/cordis-1386/coexist.ts:42`, `harness/apps/harness/src/measure/cordis-1386/compat.ts:40`, `harness/apps/harness/src/measure/cordis-1386/nodenext/consumer.ts:10`（4 個，另有 vendor 內 1 個與測試檔 1 個）。
-- 為了對照：測試檔另有 值 60 行、型別 23 行（43 個檔）；`harness/vendor/` 內部互相 import 的非測試檔有值 17 行、型別 2 行（15 個檔，含 `.spec.ts`，刪 vendor 時一起消失）。
+- 不是 import、但寫了 `declare module '@nexus/cordis'` 的：`harness/apps/harness/src/cordis-root.ts:116`, `harness/apps/harness/src/measure/cordis-1386/coexist.ts:42`, `harness/apps/harness/src/measure/cordis-1386/compat.ts:40`, `harness/apps/harness/src/measure/cordis-1386/nodenext/consumer.ts:10`（4 個，另有 vendor 內 1 個與測試檔 1 個）。
+- 為了對照：測試檔另有 值 30 行、型別 25 行（27 個檔）；`harness/vendor/` 內部互相 import 的非測試檔有值 17 行、型別 2 行（15 個檔，含 `.spec.ts`，刪 vendor 時一起消失）。
 - 在 `package.json` 裡宣告 `@nexus/cordis*` 相依、與 `cordis.yml` 以外的檔案，不在 import 數裡。
 
 逐檔列出（行號）：
 
 | 檔 | 值 import 的行 | 型別 import 的行 |
 | --- | --- | --- |
-| `harness/apps/harness/src/cordis-root.ts` | — | 54, 55 |
+| `harness/apps/harness/src/cordis-root.ts` | — | 56, 57 |
 | `harness/apps/harness/src/measure/cordis-1386/coexist.ts` | 29 | 30 |
 | `harness/apps/harness/src/measure/cordis-1386/compat.ts` | — | 17 |
 | `harness/apps/harness/src/measure/cordis-1386/contract.ts` | 19 | 20 |
 | `harness/apps/harness/src/measure/cordis-1386/journal.ts` | — | 15 |
 | `harness/apps/harness/src/measure/cordis-1386/nodenext/consumer.ts` | 7, 8 | — |
 | `harness/apps/harness/src/measure/cordis-1386/tree.ts` | 13, 15 | 14, 16 |
-| `harness/apps/harness/src/orphan-staging-sweep.ts` | — | 40 |
-| `harness/apps/harness/src/plugin-tree.ts` | 79, 81, 82 | 80, 83 |
-| `harness/apps/harness/src/server-log.ts` | 22, 24 | 23 |
+| `harness/apps/harness/src/plugin-tree.ts` | 82, 84, 85 | 83, 86 |
+| `harness/apps/harness/src/server-log-tree.ts` | 9 | 10 |
+| `harness/apps/harness/src/shutdown-owner.ts` | — | 8 |
 | `harness/apps/harness/src/startup-audit.ts` | — | 83 |
-| `harness/apps/harness/src/tool-catalog.ts` | 30, 31 | — |
-| `harness/apps/harness/src/tool-result-stash-sweep.ts` | — | 14 |
+| `harness/apps/harness/src/tool-catalog.ts` | 29, 30 | — |
+| `harness/apps/harness/src/v2-adapter.ts` | — | 3 |
 | `harness/packages/nexus-agent-loop/src/provider.ts` | — | 22 |
 | `harness/packages/nexus-approval-channel/src/provider.ts` | — | 19 |
 | `harness/packages/nexus-commands/src/provider.ts` | — | 25 |
 | `harness/packages/nexus-fs/src/provider.ts` | — | 19 |
-| `harness/packages/nexus-plugin-agent-instructions/src/index.ts` | — | 130 |
-| `harness/packages/nexus-plugin-ask-user/src/index.ts` | — | 67 |
-| `harness/packages/nexus-plugin-echo/src/index.ts` | — | 26 |
-| `harness/packages/nexus-plugin-feedback/src/index.ts` | — | 85 |
-| `harness/packages/nexus-plugin-goal/src/index.ts` | — | 85 |
 | `harness/packages/nexus-plugin-mcp/src/index.ts` | — | 13 |
 | `harness/packages/nexus-plugin-mcp/src/load-with-adapter.ts` | 8 | — |
-| `harness/packages/nexus-plugin-permission-presets/src/index.ts` | — | 77 |
-| `harness/packages/nexus-plugin-plan-mode/src/index.ts` | — | 189 |
-| `harness/packages/nexus-plugin-present/src/index.ts` | — | 112 |
-| `harness/packages/nexus-plugin-quickjs/src/index.ts` | — | 41 |
-| `harness/packages/nexus-plugin-sandbox-policy/src/index.ts` | — | 78 |
-| `harness/packages/nexus-plugin-skills/src/index.ts` | — | 39 |
-| `harness/packages/nexus-plugin-skills/src/invocation.ts` | — | 57 |
-| `harness/packages/nexus-plugin-submit-record/src/index.ts` | — | 75 |
-| `harness/packages/nexus-plugin-system-prompt/src/index.ts` | — | 63 |
-| `harness/packages/nexus-plugin-time-context/src/index.ts` | — | 84 |
-| `harness/packages/nexus-plugin-todo/src/index.ts` | — | 86 |
-| `harness/packages/nexus-plugin-token-meter/src/index.ts` | — | 29 |
-| `harness/packages/nexus-plugin-trajectory/src/index.ts` | — | 53 |
+| `harness/packages/nexus-plugin-system-prompt/src/index.ts` | — | 54 |
 | `harness/packages/nexus-projections/src/provider.ts` | — | 29 |
-| `harness/packages/nexus-sdk/src/conformance.ts` | 28, 30 | 29 |
+| `harness/packages/nexus-sdk/src/conformance.ts` | 31, 33 | 32 |
 | `harness/packages/nexus-sdk/src/contract.ts` | 26 | 27 |
 | `harness/packages/nexus-sdk/src/fixtures/boot.ts` | 3, 5 | 4, 6 |
 | `harness/packages/nexus-sdk/src/fixtures/registry.ts` | — | 6 |

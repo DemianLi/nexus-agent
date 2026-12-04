@@ -51,41 +51,38 @@
  * 的清單掛的是工廠函式，拆開換不到任何一種表達不出來的組裝，只多一個「掛了域卻沒掛
  * 命令」的無聲失敗態。**這是形狀差異不是偏離**，同 `command.ts` 檔頭寫的那一條。
  *
- * ## 遷上 Cordis 樹（[#1486](https://github.com/DemianLi/nexus-agent/issues/1486)，Part of #1385）
+ * ## 新契約的插件（`@nexus/sdk/v2`，[#3413](https://github.com/DemianLi/nexus-agent/issues/3413)）
  *
- * 函式插件，具名匯出 `name`／`inject`／`Config`／`manifest`／`apply`，**沒有 default**；`src/` 不 import
- * `@nexus/core`（套 #1420 的 lint 設定）。這是第一個**插件提供、宿主消費、而且狀態是逐份日誌**的服務：
+ * 具名匯出 `manifest`／`plugin`／`apply`／`Config`，**沒有 default**；`src/` 的產品檔不 import `@nexus/core` 與 `@nexus/cordis*`。
+ * 這是第一個**插件提供、宿主消費、而且狀態是逐份日誌**的服務：
  *
- * - **`goals` 由這一列提供**（`@nexus/goal` 的 token，契約 `1.1.0`，`onActivationChanged` 從 1.1.0 起）：`new` 一個繼承 `ContractService` 的類別，宿主組 thread 時把它折進
- *   `registry.services`（同 #1456 的 `feedback`）。
- * - **逐份日誌的 `GoalService` 改成 lazy**：不再靠 `registry.sessions.join` 在接上日誌時建，而是第一次被問到某份 root 日誌時才建，
- *   存在 `apply` 閉包裡的 `WeakMap<SessionLog, GoalService>`。三個入口——工具（`sessionLookup.forCall` 回的 root 日誌）、`/goal`（命令執行器交的
- *   `sessionLog`）、宿主（`goals.serviceFor(log)`）——都出自**同一次 `apply`** 的閉包，所以一份日誌只有一個服務；列重載之後，開著的 thread 手上三樣
- *   還是舊閉包的（組 thread 時在同一個臨界區取的快照），新閉包只會被新 thread 問到。訂閱與閉包**不掛在列的 effect 上**，列卸載不會撤掉開著的
- *   thread 的狀態（決議 §3-2 第 6 條）。建立時**不碰 `ctx`**。
+ * - **`goals` 由這一列提供**（`manifest.provides`，契約 `1.1.0`，`onActivationChanged` 從 1.1.0 起）：`apply` 回傳 {@link createGoalCore}
+ *   的那個普通物件，宿主組 thread 時把它折進 `registry.services`（同 #1456 的 `feedback`）。
+ * - **逐份日誌的 `GoalService` 是 lazy 的**（#1486）：第一次被問到某份 root 日誌時才建，存在 `apply` 閉包裡的 `WeakMap<SessionLog, GoalService>`。
+ *   三個入口——工具（`sessionLookup.forCall` 回的 root 日誌）、`/goal`（命令執行器交的 `sessionLog`）、宿主（`goals.serviceFor(log)`）——都出自
+ *   **同一次 `apply`** 的閉包，所以一份日誌只有一個服務；列重載之後，開著的 thread 手上三樣還是舊閉包的（組 thread 時在同一個臨界區取的快照），
+ *   新閉包只會被新 thread 問到。訂閱與閉包**不掛在卸載的回收上**，列卸載不會撤掉開著的 thread 的狀態（決議 §3-2 第 6 條）。
  * - **`goals.attached()` 沒了**：`WeakMap` 列舉不了，而服務折進每條 thread 之後各條 thread 也不該看見彼此的服務。
  * - **行為改變（只在產品路徑走不到的那幾條上，Q2）**：`/goal` 的「接了幾份」（`goalAmbiguousMessage`）與兩句「沒接上」（`GOAL_NOT_ATTACHED_MESSAGE`、
  *   root 那條的 `GOAL_TOOL_NO_SERVICE_MESSAGE`）拿掉了——lazy 之後服務一定建得出來，產品上一次組裝也只有一份 root。**工具層非 root 的那一句還在**
  *   （`GOAL_TOOL_NOT_ROOT_MESSAGE`，文字沿用原句）：直接帶子代理的 `checkpoint_ns` 呼叫真工具今天就走得到。
  *
- * 要的三個服務都由宿主在樹上提供：`tools`（`^2.0.0`，三顆工具一律 `rootOnly` 並帶 `outputSchema`）、`commands`（`^1.1.0`）、
- * `sessionLookup`（`^1.0.0`）。**舊的 `NexusPlugin` 外殼搬走了**（`harness/apps/harness/src/goal.fixture.ts` 給 harness 的測試，這個套件自己的測試用 `goal-shell.test.helper.ts`，同 todo、feedback 的前例）：它與樹上這一列共用
- * 同一份 lazy 核心（{@link createGoalCore}），只有「這次呼叫的會話怎麼來」那一格不同。
+ * 要的三個 handle 寫在 `manifest.consumes`：`tools`（`^2.1.0`，三顆工具一律 `rootOnly` 並帶 `outputSchema`）、`commands`（`^1.1.0`）、
+ * `sessionLookup`（`^1.0.0`）。相容層的測試外殼（`harness/apps/harness/src/goal.fixture.ts` 給 harness 的測試，這個套件自己的測試用
+ * `goal-shell.test.helper.ts`，同 todo、feedback 的前例）與 `apply` 共用同一份 lazy 核心（{@link createGoalCore}）與 {@link mountGoal}，
+ * 只有「這次呼叫的會話怎麼來」那一格不同。
  *
  * @see [#126](https://github.com/DemianLi/nexus-agent/issues/126)
  * @module
  */
 
-import type { Context } from '@nexus/cordis';
-import { commandsToken } from '@nexus/commands';
-import type { CommandDefinition } from '@nexus/commands';
-import { DEFAULT_MAX_GOAL_ROUNDS, goalsToken } from '@nexus/goal';
+import type { CommandDefinition, CommandRegistry } from '@nexus/commands';
+import { DEFAULT_MAX_GOAL_ROUNDS, GOALS_CONTRACT_VERSION, GOALS_SERVICE } from '@nexus/goal';
 import type { GoalActivationChange, GoalActivationListener, GoalServices } from '@nexus/goal';
-import { ContractService, defineManifest, injectOf, need, service } from '@nexus/sdk';
-import { sessionLookupToken } from '@nexus/session';
-import type { SessionLog } from '@nexus/session';
-import { toolsToken } from '@nexus/tools';
-import type { ToolExec } from '@nexus/tools';
+import { defineHandle, defineManifestV2, definePluginV2, defineProvide } from '@nexus/sdk/v2';
+import type { PluginV2 } from '@nexus/sdk/v2';
+import type { SessionLog, SessionLookupService } from '@nexus/session';
+import type { ToolExec, ToolRegistry } from '@nexus/tools';
 import { z } from 'zod';
 
 import {
@@ -219,12 +216,12 @@ export interface GoalCore {
 }
 
 /**
- * 逐份日誌的 lazy 核心：`WeakMap<SessionLog, GoalService>` 與建服務的那一步。**樹上那一列與相容層的測試外殼共用這一份**。
+ * 逐份日誌的 lazy 核心：`WeakMap<SessionLog, GoalService>` 與建服務的那一步。**`apply` 與相容層的測試外殼共用這一份**。
  *
  * **狀態全在這個函式的閉包裡**——模組層級一格都沒有。同一個 process 裡兩次掛載各有各的 `WeakMap`，症狀是一條 thread 的 `/goal pause` 暫停到另一條
  * thread 的目標，那條路由 {@link #459} 拆掉之後不能回來。
  *
- * **建立時不碰 `ctx`、訂閱不掛 effect**：列卸載之後開著的 thread 仍會來問（它手上的三個入口是組 thread 時取的快照）。
+ * **訂閱不掛在卸載的回收上**：列卸載之後開著的 thread 仍會來問（它手上的三個入口是組 thread 時取的快照）。
  *
  * @param config - 驗過的設定。
  * @param seams - 時鐘與 id 工廠；產品路徑上是空的。
@@ -278,58 +275,6 @@ export function createGoalCore(config: GoalConfig, seams: GoalSeams = {}): GoalC
   };
 }
 
-/** 插件在樹上的列用的名字（`ctx.fiber.runtime.name`，錯誤訊息、log 與相容層清單用）。 */
-export const name = 'goal';
-
-/**
- * 要的服務：`tools`（`^2.1.0`，要 `exec.deferContext()`）、`commands`（`^1.1.0`，`runWhileBusy` 從 `1.1.0` 起）與 `sessionLookup`（`^1.0.0`）。範圍在這裡宣告，
- * 經 `Service.resolveIntercept` 合併，提供者的 `check` 讀得到。
- */
-export const inject = injectOf(
-  need(toolsToken, '^2.1.0'),
-  need(commandsToken, '^1.1.0'),
-  need(sessionLookupToken, '^1.0.0'),
-);
-
-/** 這個插件的設定（manifest 的 `config`）：見 {@link goalConfigSchema}。`strictObject`：未知欄位讓載入失敗。 */
-export const Config = goalConfigSchema;
-
-export const manifest = defineManifest({
-  id: 'goal',
-  version: '0.1.0',
-  owner: '平台團隊',
-  provides: [{ token: goalsToken.name, version: goalsToken.version }],
-  consumes: [
-    { token: toolsToken.name, range: '^2.1.0' },
-    { token: commandsToken.name, range: '^1.1.0' },
-    { token: sessionLookupToken.name, range: '^1.0.0' },
-  ],
-  config: Config,
-  // 換程式碼要重啟行程；設定一改，下一條 thread 看到新的上限與政策，開著的不動（#1405、決議 §3-2 第 6 條）。
-  reload: { code: 'restart', config: 'next-thread' },
-  capabilities: [],
-});
-
-/**
- * `goals` 服務的實作：把 {@link createGoalCore} 掛成一個契約服務。
- *
- * 兩個方法是**自己的屬性、閉包住核心**，不是原型上的方法，也不用 `#私有欄位`：宿主取到的是 traceable proxy，方法在 proxy 的 shadow 上執行，
- * 私有欄位在那個 receiver 上會拋。方法體一律不碰 `this.ctx`（見檔頭）。`serviceFor` 回的 `GoalService` 是閉包裡的原物件，不帶 tracker，
- * 原樣交出，實例相同。
- */
-class GoalServicesProvider extends ContractService<GoalServices> implements GoalServices {
-  readonly serviceFor: GoalServices['serviceFor'];
-  readonly existingFor: GoalServices['existingFor'];
-  readonly onActivationChanged: GoalServices['onActivationChanged'];
-
-  constructor(ctx: Context, core: GoalCore) {
-    super(ctx, goalsToken);
-    this.serviceFor = (log) => core.serviceFor(log);
-    this.existingFor = (log) => core.existingFor(log);
-    this.onActivationChanged = (log, listener) => core.onActivationChanged(log, listener);
-  }
-}
-
 /** {@link mountGoal} 要宿主給的東西：登記工具、登記命令，與「這次呼叫屬於哪份日誌」。 */
 export interface GoalMountHost {
   /** 登記一顆工具；三顆一律帶 `{ rootOnly: true, outputSchema }`。 */
@@ -344,7 +289,7 @@ export interface GoalMountHost {
 }
 
 /**
- * 把三顆工具與 `/goal` 掛上去。**樹上那一列（{@link createGoalApply}）與相容層的測試外殼（`harness/apps/harness/src/goal.fixture.ts`）共用這一份**：
+ * 把三顆工具與 `/goal` 掛上去。**`apply`（{@link createGoalApply}）與相容層的測試外殼（`harness/apps/harness/src/goal.fixture.ts`）共用這一份**：
  * 兩邊唯一不同的是「這次呼叫的會話怎麼來」（`host.forCall`），所以工具本體、命令 handler 與 lazy 核心只有一個出處。
  *
  * @param host - 登記處與會話查找。
@@ -378,32 +323,59 @@ export function mountGoal(host: GoalMountHost, core: GoalCore, config: GoalConfi
   });
 }
 
+const tools = defineHandle<Pick<ToolRegistry, 'register'>>()('tools', '^2.1.0');
+const commands = defineHandle<Pick<CommandRegistry, 'register'>>()('commands', '^1.1.0');
+const sessionLookup = defineHandle<Pick<SessionLookupService, 'forCall'>>()(
+  'sessionLookup',
+  '^1.0.0',
+);
+const goals = defineProvide<GoalServices>()(GOALS_SERVICE, GOALS_CONTRACT_VERSION);
+
+/** 這個插件的設定（manifest 的 `config`）：見 {@link goalConfigSchema}。`strictObject`：未知欄位讓載入失敗。 */
+export const Config = goalConfigSchema;
+
+export const manifest = defineManifestV2({
+  id: 'goal',
+  version: '0.1.0',
+  owner: '平台團隊',
+  contract: 'v2',
+  provides: [goals],
+  consumes: [tools, commands, sessionLookup],
+  config: Config,
+  // 換程式碼要重啟行程；設定一改，下一條 thread 看到新的上限與政策，開著的不動（#1405、決議 §3-2 第 6 條）。
+  reload: { code: 'restart', config: 'next-thread' },
+  capabilities: [],
+});
+
 /**
  * 造一個帶測試縫的 `apply`。產品路徑上的 {@link apply} 就是 `createGoalApply()`。
  *
+ * 回傳的 `goals` 是 {@link createGoalCore} 的普通物件，方法閉包住核心的狀態，不依賴列還掛著。
+ *
  * @param seams - 時鐘與 id 工廠。
- * @returns 可以放進函式插件模組的 `apply`。
+ * @returns 可以放進 {@link definePluginV2} 的 `apply`。
  */
-export function createGoalApply(seams: GoalSeams = {}): (ctx: Context, config: GoalConfig) => void {
-  return (ctx, config) => {
+export function createGoalApply(seams: GoalSeams = {}): PluginV2<typeof manifest>['apply'] {
+  return (handles, config, signal) => {
     const core = createGoalCore(config, seams);
-    // 用 `new` 不用 `ctx.plugin(Class)`：不開子 fiber，歸屬就是這一列。建構子 `provide` 是 effect，列卸載時服務跟著撤。
-    new GoalServicesProvider(ctx, core);
-    // 三個服務在這裡抓進閉包：列卸載之後經 `ctx` 取服務會拋，抓住的那份仍可呼叫。**呼叫當下才 `forCall`**。
-    const sessions = service(ctx, sessionLookupToken);
-    const tools = service(ctx, toolsToken);
-    const commands = service(ctx, commandsToken);
-    mountGoal(
-      {
-        registerTool: (goalTool, options) => void tools.register(goalTool, options),
-        registerCommand: (definition) => void commands.register(definition),
-        forCall: (exec) => sessions.forCall(exec),
-      },
-      core,
-      config,
-    );
+    if (!signal.aborted) {
+      const { tools: registry, commands: slash, sessionLookup: sessions } = handles;
+      mountGoal(
+        {
+          registerTool: (goalTool, options) => void registry.register(goalTool, options),
+          registerCommand: (definition) => void slash.register(definition),
+          // **呼叫當下才 `forCall`**。
+          forCall: (exec) => sessions.forCall(exec),
+        },
+        core,
+        config,
+      );
+    }
+    return { [GOALS_SERVICE]: core };
   };
 }
 
+export const plugin = definePluginV2({ manifest, apply: createGoalApply() });
+
 /** 掛上：見 {@link createGoalApply}。 */
-export const apply = createGoalApply();
+export const apply = plugin.apply;

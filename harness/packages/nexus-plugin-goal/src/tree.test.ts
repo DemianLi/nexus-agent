@@ -1,83 +1,77 @@
 /**
- * goal 在樹上這一列（[#1486](https://github.com/DemianLi/nexus-agent/issues/1486)）：一致性、lazy 的服務、兩條 thread 同時活著。
+ * goal 這一次掛載（[#1486](https://github.com/DemianLi/nexus-agent/issues/1486)、#3413）：manifest、lazy 的服務、兩條 thread 同時活著。
  *
- * 這一檔走的是真的 Cordis 樹（`Loader` + 工具／命令／會話查找三個真提供者），不經相容層外殼。和 `index.test.ts`（相容層外殼上的
- * 域語意）分工：那邊問「目標這個域怎麼運作」，這邊問「掛在樹上之後，服務什麼時候出生、跟著誰、兩條 thread 會不會串」。
+ * 這一檔直接呼叫 `plugin.apply`，handle 是記下登記的小替身，會話挑法用真的 `pickSessionForCall`。新契約的一致性套件走真的內核加真的葉子，
+ * 要組合行程，住在 `harness/apps/harness`（`kernel-conformance.integration.batch5a.test.ts`）。和 `index.test.ts`（相容層外殼上的域語意）分工：
+ * 那邊問「目標這個域怎麼運作」，這邊問「掛上之後，服務什麼時候出生、跟著誰、兩條 thread 會不會串」。
  *
  * **測試檔不受 SDK lint 管**（`PLUGIN_LINT_IGNORES`），所以這裡可以 import `@nexus/core` 造日誌與挑法；`src/index.ts` 不行。
  */
 
 import type { StructuredToolInterface } from '@langchain/core/tools';
-import { createCommandsProvider } from '@nexus/commands/provider';
+import type { CommandDefinition } from '@nexus/commands';
 import { goalId, pickSessionForCall, SessionLog, SessionRegistry } from '@nexus/core';
-import { Context } from '@nexus/cordis';
-import Loader from '@nexus/cordis-plugin-loader';
-import { goalsToken } from '@nexus/goal';
 import type { GoalServices } from '@nexus/goal';
-import { checkConformance, checkSharedAcrossThreads } from '@nexus/sdk';
+import { checkSharedAcrossThreads } from '@nexus/sdk';
 import type { ThreadStep } from '@nexus/sdk';
-import { createSessionLookupProvider } from '@nexus/session/provider';
 import { langChainToolOf } from '@nexus/tool-adapter';
-import { createToolsProvider } from '@nexus/tools/provider';
-import { afterEach, describe, expect, it } from 'vitest';
+import type { NexusTool } from '@nexus/tools';
+import { describe, expect, it } from 'vitest';
 
 import * as goal from './index.js';
 import { GOAL_COMMAND_NAME, GOAL_CREATE_TOOL_NAME, GOAL_NONE_MESSAGE } from './index.js';
 import { GoalService } from './service.js';
 
-const opened: Context[] = [];
-afterEach(async () => {
-  for (const root of opened.splice(0)) await root.fiber.dispose();
-});
-
 interface Mounted {
-  readonly root: Context;
   readonly sessions: ReadonlyMap<string, SessionRegistry>;
   readonly goals: GoalServices;
   readonly tool: (name: string) => StructuredToolInterface;
   /** 以某條 thread 的身分打 `/goal <input>`：回命令答的字。 */
   readonly command: (thread: string, input: string) => string;
+  /** 撤掉這次掛載：abort `signal`。 */
+  readonly unload: () => void;
 }
 
 /** 掛一次：每條 thread 一張註冊表（root 日誌 id 就是 thread id），共用同一份查找、同一顆核心。 */
-async function mountFor(threads: readonly string[], config: unknown = {}): Promise<Mounted> {
+function mountFor(threads: readonly string[], config: unknown = {}): Mounted {
   const sessions = new Map(threads.map((thread) => [thread, new SessionRegistry(thread)]));
-  const tools = createToolsProvider();
-  const commands = createCommandsProvider();
-  const root = new Context();
-  opened.push(root);
-  await root.plugin(Loader);
-  Object.assign(root.loader.builtins, {
-    tools: tools.Provider,
-    commands: commands.Provider,
-    'session-lookup': createSessionLookupProvider((callConfig) =>
-      pickSessionForCall(sessions.values(), callConfig),
-    ).Provider,
-    goal,
-  });
-  const create = (options: { id: string; name: string; config?: unknown }) =>
-    root.loader.create(options as never, null);
-  await create({ id: 'tools', name: 'cordis:tools' });
-  await create({ id: 'commands', name: 'cordis:commands' });
-  await create({ id: 'session-lookup', name: 'cordis:session-lookup' });
-  await create({ id: 'goal', name: 'cordis:goal', config });
-  await root.loader.await();
-  const goals = root.get(goalsToken.name) as GoalServices | undefined;
-  if (goals === undefined) throw new Error('goals 服務沒有提供上來');
+  const tools = new Map<string, NexusTool>();
+  const commands = new Map<string, CommandDefinition>();
+  const controller = new AbortController();
+  const provided = goal.plugin.apply(
+    {
+      log: { info: () => undefined },
+      tools: {
+        register: (tool) => {
+          const one = tool as NexusTool;
+          tools.set(one.name, one);
+          return () => void tools.delete(one.name);
+        },
+      },
+      commands: {
+        register: (definition) => {
+          commands.set(definition.name, definition);
+          return () => void commands.delete(definition.name);
+        },
+      },
+      sessionLookup: { forCall: (call) => pickSessionForCall(sessions.values(), call as never) },
+    },
+    goal.Config.parse(config),
+    controller.signal,
+  ) as { goals: GoalServices };
   return {
-    root,
     sessions,
-    goals,
+    goals: provided.goals,
     tool: (name) => {
-      const entry = tools.entries().find((item) => item.tool.name === name);
-      if (entry === undefined) throw new Error(`工具 ${name} 沒有註冊上去`);
-      return langChainToolOf(entry.tool);
+      const found = tools.get(name);
+      if (found === undefined) throw new Error(`工具 ${name} 沒有註冊上去`);
+      return langChainToolOf(found);
     },
     command: (thread, input) => {
-      const entry = commands.entries().find((item) => item.definition.name === GOAL_COMMAND_NAME);
+      const definition = commands.get(GOAL_COMMAND_NAME);
       const log = sessions.get(thread)?.root;
-      if (entry === undefined || log === undefined) throw new Error('命令或 thread 不存在');
-      const result = entry.definition.handler({
+      if (definition === undefined || log === undefined) throw new Error('命令或 thread 不存在');
+      const result = definition.handler({
         commandId: `cmd-${thread}`,
         rawInput: input,
         attachments: [],
@@ -87,34 +81,13 @@ async function mountFor(threads: readonly string[], config: unknown = {}): Promi
       }) as { kind: string; text: string };
       return result.text;
     },
+    unload: () => controller.abort(),
   };
 }
 
-describe('一致性套件：真的提供者、真的 Loader', () => {
-  it('goal 全格通過：manifest、匯出形式、卸載後工具與命令都撤掉、缺提供者停在 PENDING', async () => {
-    let latestTools = createToolsProvider();
-    let latestCommands = createCommandsProvider();
-    const failures = await checkConformance({
-      row: 'goal',
-      module: goal,
-      config: {},
-      providers: {
-        tools: () => {
-          latestTools = createToolsProvider();
-          return latestTools.Provider;
-        },
-        commands: () => {
-          latestCommands = createCommandsProvider();
-          return latestCommands.Provider;
-        },
-        sessionLookup: () => createSessionLookupProvider(() => ({ kind: 'not-attached' })).Provider,
-      },
-      residue: () => latestTools.entries().length + latestCommands.registrations(),
-    });
-    expect(failures).toEqual([]);
-  });
-
-  it('manifest：提供 goals（1.1.0），消費 tools／commands／sessionLookup；沒有 default 匯出', () => {
+describe('manifest', () => {
+  it('新契約：提供 goals（1.1.0），消費 tools／commands／sessionLookup；沒有 default 匯出', () => {
+    expect(goal.manifest.contract).toBe('v2');
     expect(goal.manifest.provides).toEqual([{ token: 'goals', version: '1.1.0' }]);
     expect(goal.manifest.consumes).toEqual([
       { token: 'tools', range: '^2.1.0' },
@@ -122,6 +95,24 @@ describe('一致性套件：真的提供者、真的 Loader', () => {
       { token: 'sessionLookup', range: '^1.0.0' },
     ]);
     expect('default' in goal).toBe(false);
+  });
+
+  it('signal 已經 abort 才呼叫 apply：什麼都不登記，`goals` 照樣交出', () => {
+    const registered: string[] = [];
+    const controller = new AbortController();
+    controller.abort();
+    const provided = goal.plugin.apply(
+      {
+        log: { info: () => undefined },
+        tools: { register: () => () => void registered.push('tool') },
+        commands: { register: () => () => void registered.push('command') },
+        sessionLookup: { forCall: () => ({ kind: 'not-attached' }) },
+      },
+      goal.Config.parse({}),
+      controller.signal,
+    ) as { goals: GoalServices };
+    expect(registered).toEqual([]);
+    expect(provided.goals.existingFor(new SessionLog('t'))).toBeUndefined();
   });
 });
 
@@ -145,14 +136,14 @@ describe('套一次、服務兩條 thread', () => {
     const failures = await checkSharedAcrossThreads({
       name: 'goal',
       steps: STEPS,
-      mount: (threads) => mountFor(threads),
+      mount: (threads) => Promise.resolve(mountFor(threads)),
       call: (mounted, thread, input) => Promise.resolve(runAs(mounted, thread, input)),
     });
     expect(failures).toEqual([]);
   });
 
   it('兩條 thread 同時活著：各建各的目標，互不看見', async () => {
-    const mounted = await mountFor(['thread-a', 'thread-b']);
+    const mounted = mountFor(['thread-a', 'thread-b']);
     expect(mounted.command('thread-a', '甲的目標')).toContain('目標建好了');
     expect(mounted.command('thread-b', '')).toBe(GOAL_NONE_MESSAGE);
     expect(mounted.command('thread-b', '乙的目標')).toContain('目標建好了');
@@ -166,9 +157,9 @@ describe('套一次、服務兩條 thread', () => {
   });
 });
 
-describe('lazy：服務在第一次被問到才出生，跟著日誌而不是跟著列', () => {
+describe('lazy：服務在第一次被問到才出生，跟著日誌而不是跟著掛載', () => {
   it('沒被問過的日誌沒有服務；`existingFor` 看了不建；問過之後永遠是同一個', async () => {
-    const mounted = await mountFor(['t']);
+    const mounted = mountFor(['t']);
     const log = mounted.sessions.get('t')!.root;
     expect(mounted.goals.existingFor(log)).toBeUndefined();
     expect(mounted.goals.existingFor(log)).toBeUndefined();
@@ -178,7 +169,7 @@ describe('lazy：服務在第一次被問到才出生，跟著日誌而不是跟
   });
 
   it('命令、工具與宿主問到的是同一個實例（拿快照，不另外建）', async () => {
-    const mounted = await mountFor(['t']);
+    const mounted = mountFor(['t']);
     const log = mounted.sessions.get('t')!.root;
     // 命令先建：宿主之後問到的就是命令建的那個。
     mounted.command('t', '命令建的目標');
@@ -196,7 +187,7 @@ describe('lazy：服務在第一次被問到才出生，跟著日誌而不是跟
   });
 
   it('日誌上本來就有 goal/change：第一次問到時重放出來（不漏歷史）', async () => {
-    const mounted = await mountFor(['t']);
+    const mounted = mountFor(['t']);
     const earlier = new SessionLog('earlier');
     new GoalService(earlier, { now: () => 5, newGoalId: () => 'goal-歷史' }).create({
       objective: '上個行程的目標',
@@ -209,7 +200,7 @@ describe('lazy：服務在第一次被問到才出生，跟著日誌而不是跟
   });
 
   it('建了之後別處追加的 goal/change 同步看得到（訂閱在建構當下就掛上了）', async () => {
-    const mounted = await mountFor(['t']);
+    const mounted = mountFor(['t']);
     const log = mounted.sessions.get('t')!.root;
     const service = mounted.goals.serviceFor(log);
     expect(service.get()).toBeUndefined();
@@ -220,22 +211,22 @@ describe('lazy：服務在第一次被問到才出生，跟著日誌而不是跟
     expect(service.get()?.objective).toBe('別人寫的');
   });
 
-  it('列卸載之後已經建好的服務照常運作、之後才被問到的日誌也建得出來（狀態不繫在列的 effect 上）', async () => {
-    const mounted = await mountFor(['t']);
+  it('卸載之後已經建好的服務照常運作、之後才被問到的日誌也建得出來（狀態不繫在卸載的回收上）', async () => {
+    const mounted = mountFor(['t']);
     const log = mounted.sessions.get('t')!.root;
     const service = mounted.goals.serviceFor(log) as GoalService;
     const later = new SessionLog('later');
-    await mounted.root.fiber.dispose();
+    mounted.unload();
     service.create({ objective: '卸載之後還能建' });
     expect(service.get()?.objective).toBe('卸載之後還能建');
-    // 手上抓著的核心（thread 組裝時取的快照）卸載後再被問到新日誌：不碰 ctx，所以不拋。
+    // 手上抓著的核心（thread 組裝時取的快照）卸載後再被問到新日誌：核心不依賴掛載，所以不拋。
     expect(() => mounted.goals.serviceFor(later)).not.toThrow();
   });
 });
 
 describe('工具與命令在 subagent 日誌上不建服務', () => {
   it('create_goal 以 subagent 的身分呼叫：拒絕，而且那一份日誌上沒有服務', async () => {
-    const mounted = await mountFor(['t']);
+    const mounted = mountFor(['t']);
     const registry = mounted.sessions.get('t')!;
     const sub = registry.open({ kind: 'subagent', runId: 'tools:spawn-1' });
     sub.append('turn/start', { kind: 'message', text: '偷偷來' });
