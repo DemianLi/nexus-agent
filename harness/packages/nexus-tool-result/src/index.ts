@@ -36,6 +36,9 @@
  * `REFERENCE_RULE` 是提示詞的字句、不是工具結果的寫法；字句更貼切的 `@nexus/system-prompt` 只相依 `@nexus/sdk`、不 import core，
  * 轉不出它。
  *
+ * **型別 `Events`、`PipelineExecution`**（#3554）的消費者是 `@nexus/plugin-workspace-changes`：訂工具管線事件要事件表與一次執行的
+ * 形狀當型別。只轉出型別。
+ *
  * **`approvalDenied`、`APPROVAL_REJECTED_BY_USER`、`APPROVAL_INVALID_REPLY`**（#2557）的消費者是 `@nexus/plugin-sandbox-policy` 的升級工具：
  * 問人被拒或回覆認不得時，它放在拒絕結果 `error` 上的 `ToolErrorInfo`，碼與核准閘門（core 的 `approval.ts`）同一組。實作留在 core 的
  * `tool-error-codes.ts`。

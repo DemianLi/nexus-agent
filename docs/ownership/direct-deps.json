@@ -630,6 +630,10 @@
           "section": "peerDependencies"
         },
         {
+          "manifest": "harness/packages/nexus-plugin-workspace-changes/package.json",
+          "section": "peerDependencies"
+        },
+        {
           "manifest": "harness/packages/nexus-projections/package.json",
           "section": "peerDependencies"
         },

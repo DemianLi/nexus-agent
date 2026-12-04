@@ -170,7 +170,7 @@ python3.12 .github/scripts/inventory_verbatim_scan.py declared '--source=dsh=\bd
 
 ## 三、`@nexus/cordis*` 的 import 重數（卡第 6 項）
 
-這一節在 `848d0ff8816d87e2c3c154a5350553daf21966b0` 加上 #3413 的改動上重數，跟本檔其他節的核對基準不同。非測試檔（測試檔 = `*.test.ts` 與 `*.fixture.ts`），`harness/vendor/` 以外，用 TypeScript 的語法樹數（多行 import 算進去）：
+這一節在 `848d0ff8816d87e2c3c154a5350553daf21966b0` 加上 #3413、#3554 的改動上重數，跟本檔其他節的核對基準不同。非測試檔（測試檔 = `*.test.ts` 與 `*.fixture.ts`），`harness/vendor/` 以外，用 TypeScript 的語法樹數（多行 import 算進去）：
 
 | | 值 import | 型別 import（`import type`） | 檔數 |
 | --- | --- | --- | --- |
@@ -193,7 +193,7 @@ python3.12 .github/scripts/inventory_verbatim_scan.py declared '--source=dsh=\bd
 | `harness/apps/harness/src/measure/cordis-1386/journal.ts` | — | 15 |
 | `harness/apps/harness/src/measure/cordis-1386/nodenext/consumer.ts` | 7, 8 | — |
 | `harness/apps/harness/src/measure/cordis-1386/tree.ts` | 13, 15 | 14, 16 |
-| `harness/apps/harness/src/plugin-tree.ts` | 82, 84, 85 | 83, 86 |
+| `harness/apps/harness/src/plugin-tree.ts` | 87, 89, 90 | 88, 91 |
 | `harness/apps/harness/src/server-log-tree.ts` | 9 | 10 |
 | `harness/apps/harness/src/shutdown-owner.ts` | — | 8 |
 | `harness/apps/harness/src/startup-audit.ts` | — | 83 |
@@ -203,7 +203,7 @@ python3.12 .github/scripts/inventory_verbatim_scan.py declared '--source=dsh=\bd
 | `harness/packages/nexus-approval-channel/src/provider.ts` | — | 19 |
 | `harness/packages/nexus-commands/src/provider.ts` | — | 25 |
 | `harness/packages/nexus-fs/src/provider.ts` | — | 19 |
-| `harness/packages/nexus-plugin-mcp/src/index.ts` | — | 13 |
+| `harness/packages/nexus-plugin-mcp/src/index.ts` | — | 14 |
 | `harness/packages/nexus-plugin-mcp/src/load-with-adapter.ts` | 8 | — |
 | `harness/packages/nexus-plugin-system-prompt/src/index.ts` | — | 54 |
 | `harness/packages/nexus-projections/src/provider.ts` | — | 29 |
