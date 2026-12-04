@@ -752,7 +752,11 @@ describe('組合行程開關（#3419）', () => {
 
   let launchDir = '';
 
-  async function launchWith(config: string, withBinary: boolean): Promise<string[] | Error> {
+  async function launchWith(
+    config: string,
+    withBinary: boolean,
+    sessionLogRoot?: () => string | undefined,
+  ): Promise<string[] | Error> {
     const dir = await mkdtemp(join(tmpdir(), 'process-launcher-composition-'));
     dirs.push(dir);
     launchDir = dir;
@@ -779,6 +783,7 @@ describe('組合行程開關（#3419）', () => {
         env: { NEXUS_AGENT_HOME: home },
         platform: 'linux',
         cwd: dir,
+        ...(sessionLogRoot !== undefined && { sessionLogRoot }),
       });
     } catch (error) {
       if (captured === undefined) return error as Error;
@@ -792,6 +797,21 @@ describe('組合行程開關（#3419）', () => {
     const argv = await launchWith('', true);
     expect(argv).toBeInstanceOf(Array);
     expect(argv).not.toContain('--composition');
+  });
+
+  it('launchProcessModel：會話日誌根只在起組合行程時解，解不出來就不帶（#2571）', async () => {
+    let asked = 0;
+    const root = () => {
+      asked += 1;
+      return '/logs';
+    };
+    expect(await launchWith('', true, root)).not.toContain('--session-log-root');
+    expect(asked).toBe(0);
+    const on = await launchWith('    composition: true\n', true, root);
+    expect(on).toContain('--session-log-root');
+    expect(on).toContain('/logs');
+    const none = await launchWith('    composition: true\n', true, () => undefined);
+    expect(none).not.toContain('--session-log-root');
   });
 
   it('launchProcessModel：開關開著，帶監督行程旁邊的 nexus-composition', async () => {

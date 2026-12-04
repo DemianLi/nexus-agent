@@ -1033,3 +1033,73 @@ fn resume_refuses_a_different_event_count_and_names_stay_under_the_root() {
     assert_eq!(got.unwrap_err().code, ErrorCode::BadPayload);
     assert_eq!(std::fs::read_to_string(log_file(&rig)).unwrap(), LOG_HEADER);
 }
+
+fn named(rig: &Rig, id: &str) -> serde_json::Value {
+    let mut payload = log_names(rig);
+    payload["id"] = id.into();
+    payload["directory"] = id.into();
+    payload["tombstone"] = format!("{id}.header.json").into();
+    payload["header"] = LOG_HEADER
+        .replace("\"id\":\"t\"", &format!("\"id\":\"{id}\""))
+        .into();
+    payload
+}
+
+#[test]
+fn a_turn_closer_does_not_wait_for_the_window() {
+    let (rig, mut leaf) = writing("log-closer");
+    let slow = leaf.create_log(&rig, 1);
+    let closing = leaf.call_log(2, "log_open", named(&rig, "u")).unwrap()["log"]
+        .as_u64()
+        .unwrap();
+    let ask = |log: u64, kind: &str| serde_json::json!({ "log": log, "lines": log_event(0, kind) });
+    leaf.ask(3, "log_append", ask(slow, "turn/start"));
+    leaf.ask(4, "log_append", ask(closing, "turn/end"));
+    // 後送的收尾先回；沒收尾的那一批等窗口。
+    assert_eq!(leaf.answer().0, 4);
+    assert_eq!(leaf.answer().0, 3);
+}
+
+#[test]
+fn a_failed_write_keeps_the_lines_until_a_flush_and_close_writes_the_rest() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (rig, mut leaf) = writing("log-fail");
+    let log = leaf.create_log(&rig, 1);
+    let append = |seq: u64| serde_json::json!({ "log": log, "lines": log_event(seq, "turn/end") });
+    leaf.call_log(2, "log_append", append(0)).unwrap();
+    let mode = |mode: u32| {
+        std::fs::set_permissions(log_file(&rig), std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    let on_disk = || std::fs::read_to_string(log_file(&rig)).unwrap();
+    mode(0o400);
+    assert!(leaf.call_log(3, "log_append", append(1)).is_err());
+    mode(0o600);
+    // 寫得回去了，但自動寫入還暫停著：新的一批照收、直接回錯，盤上不動。
+    assert!(leaf.call_log(4, "log_append", append(2)).is_err());
+    assert_eq!(on_disk(), [LOG_HEADER, &log_event(0, "turn/end")].concat());
+    leaf.call_log(5, "log_flush", serde_json::json!({ "log": log }))
+        .unwrap();
+    let all: String = (0..3).map(|seq| log_event(seq, "turn/end")).collect();
+    assert_eq!(on_disk(), [LOG_HEADER, &all].concat());
+
+    // 還在窗口裡的一批由 close 寫下去；之後把手不能用。
+    leaf.ask(
+        6,
+        "log_append",
+        serde_json::json!({ "log": log, "lines": log_event(3, "turn/start") }),
+    );
+    leaf.ask(7, "log_close", serde_json::json!({ "log": log }));
+    assert!(leaf.answer().1.is_ok());
+    assert!(leaf.answer().1.is_ok());
+    assert!(on_disk().ends_with(&log_event(3, "turn/start")));
+    let closed = leaf.call_log(8, "log_close", serde_json::json!({ "log": log }));
+    assert_eq!(closed.unwrap_err().code, ErrorCode::ServiceError);
+}
+
+#[test]
+fn without_a_session_root_there_are_no_log_methods() {
+    let (rig, mut leaf) = Rig::ready("log-off");
+    let got = leaf.call_log(1, "log_open", log_names(&rig));
+    assert!(got.is_err(), "{got:?}");
+}

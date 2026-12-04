@@ -264,6 +264,14 @@ impl Session {
     }
 }
 
+/// 這一批到期前還等多久：上一次寫完之前就到的不等。
+fn wait_after(arrived: Instant, written: Option<Instant>) -> Duration {
+    match written {
+        Some(written) if arrived <= written => Duration::ZERO,
+        _ => WINDOW,
+    }
+}
+
 struct Worker {
     out: Sender<Done>,
     waker: Waker,
@@ -361,8 +369,7 @@ impl Worker {
                 if closes {
                     self.write_out(log);
                 } else {
-                    let queued = session.written.is_some_and(|written| arrived <= written);
-                    let wait = if queued { Duration::ZERO } else { WINDOW };
+                    let wait = wait_after(arrived, session.written);
                     session.due.get_or_insert(arrived + wait);
                 }
             }
@@ -460,5 +467,22 @@ impl Worker {
             self.write_out(log);
         }
         self.sessions.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lines_that_arrived_during_a_write_do_not_wait() {
+        let written = Instant::now() + Duration::from_secs(1);
+        let before = written - Duration::from_millis(1);
+        assert_eq!(wait_after(before, Some(written)), Duration::ZERO);
+        assert_eq!(
+            wait_after(written + Duration::from_millis(1), Some(written)),
+            WINDOW
+        );
+        assert_eq!(wait_after(before, None), WINDOW);
     }
 }

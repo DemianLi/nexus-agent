@@ -1,16 +1,20 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   resumeClosingInterruptedTurn,
   SESSION_LOG_FORMAT_VERSION,
   SessionAlreadyExistsError,
+  SessionAlreadyOwnedError,
+  SessionHandleClosedError,
 } from '@nexus/core';
 import type { SessionEvent, StoredSessionHeader } from '@nexus/core';
 import { PairSendError, type Json } from '@nexus/host-bridge';
+import { createWireClient } from '@nexus/wire';
 
 import {
   createCompositionSessionStore,
@@ -20,7 +24,16 @@ import {
   splitAtCodePoints,
   type SessionLogLink,
 } from './composition-session-store.js';
-import { openJsonlSessionStore, sessionPathsIn } from './jsonl-session-store.js';
+import {
+  handOverSessionWriter,
+  openJsonlSessionStore,
+  sessionPathsIn,
+} from './jsonl-session-store.js';
+import { createSessionLogBudget } from './session-log-budget.js';
+import { HARNESS_HOME_ENV } from './harness-home.js';
+import { OWNER_PRINCIPAL } from './wire-principal.js';
+import { scriptedPatchText } from './scripted-serve.js';
+import { runServe } from './serve-run.js';
 
 const ID = 'composed-thread';
 let root: string;
@@ -214,6 +227,89 @@ describe('寫入交給組合行程', () => {
     }
   });
 
+  it('空的一批什麼都不做；關掉之後 append、flush 拒絕', async () => {
+    const { link, calls } = fakeLink();
+    const stored = createCompositionSessionStore(local(), link).create(header());
+
+    await stored.append([]);
+    await stored.close();
+
+    expect(calls).toEqual([]);
+    await expect(stored.append([event(0)])).rejects.toBeInstanceOf(SessionHandleClosedError);
+    await expect(stored.flush()).rejects.toBeInstanceOf(SessionHandleClosedError);
+  });
+
+  it('log_open 失敗可以重試，交接只做一次；沒回把手就拒絕', async () => {
+    const answers: (Json | Error)[] = [new Error('橋忙'), {}, { log: 3 }];
+    const { link, methods } = fakeLink((call) =>
+      call.method === 'log_open' ? (answers.shift() ?? null) : null,
+    );
+    const stored = createCompositionSessionStore(local(), link).create(header());
+
+    await expect(stored.append([event(0)])).rejects.toThrow('橋忙');
+    await expect(stored.append([event(0)])).rejects.toThrow('沒有回寫入把手');
+    await stored.append([event(0)]);
+
+    expect(methods()).toEqual(['log_open', 'log_open', 'log_open', 'log_append']);
+  });
+
+  it('租約被佔的錯照 TS 後端的型別拋', async () => {
+    const { link } = fakeLink((call) =>
+      call.method === 'log_flush' ? new Error('locked: 別人握著') : null,
+    );
+    const stored = createCompositionSessionStore(local(), link).create(header());
+
+    await expect(stored.flush()).rejects.toBeInstanceOf(SessionAlreadyOwnedError);
+  });
+
+  it('回覆帶的大小超過額度時講一行；沒超過或沒帶不講', async () => {
+    const answers: Json[] = [null, { bytes: 10 }, { bytes: 11 }];
+    const { link } = fakeLink((call) =>
+      call.method === 'log_flush' ? (answers.shift() ?? null) : null,
+    );
+    const budget = createSessionLogBudget(10);
+    const stored = createCompositionSessionStore(
+      openJsonlSessionStore({
+        directory: dir,
+        warn: (message) => warnings.push(message),
+        logBudget: budget,
+      }),
+      link,
+    ).create(header());
+    await stored.flush();
+    await stored.flush();
+    expect(warnings).toEqual([]);
+    await stored.flush();
+
+    expect(warnings.join('\n')).toContain('比現在的額度');
+  });
+
+  it('log_close 失敗：close 拒絕，這一側照樣收掉', async () => {
+    const { link } = fakeLink((call) => (call.method === 'log_close' ? new Error('關不掉') : null));
+    const store = createCompositionSessionStore(local(), link);
+    const stored = store.create(header());
+    await stored.flush();
+
+    await expect(stored.close()).rejects.toThrow('關不掉');
+
+    // 這個 id 已經不算建著。
+    expect(() => store.create(header())).not.toThrow();
+  });
+
+  it('交出寫入的把手不能再寫、寫過的不能交；不是 JSONL 的把手拒絕', async () => {
+    const handed = local().create(header());
+    await handOverSessionWriter(handed);
+    await expect(handed.append([event(0)])).rejects.toThrow('交出去');
+    await handed.close();
+
+    const wrote = local().create(header());
+    await wrote.append([event(0)]);
+    await expect(handOverSessionWriter(wrote)).rejects.toThrow('不能交出去');
+    await wrote.close();
+
+    expect(() => handOverSessionWriter({} as never)).toThrow(TypeError);
+  });
+
   it('splitAtCodePoints 不超過上限、不拆代理對', () => {
     expect(splitAtCodePoints('ab𠮷cd', 3)).toEqual(['ab', '𠮷c', 'd']);
     expect(splitAtCodePoints('abc', 3)).toEqual(['abc']);
@@ -284,6 +380,44 @@ describe('createSessionLogLink', () => {
     await expect(link.send('b', null)).rejects.toThrow('斷了');
   });
 
+  it('paused 的拒絕與有呼叫在飛時的 busy 也重送；別的錯是回覆，不是沒送出去', async () => {
+    const { fake, sent, answers } = client();
+    const refusals: (Error | undefined)[] = [];
+    const call = fake.call;
+    fake.call = (method: string) => {
+      const refusal = refusals.shift();
+      return refusal === undefined ? call(method) : Promise.reject<Json>(refusal);
+    };
+    const link = createSessionLogLink();
+    link.connect(fake);
+    await link.send('a', null);
+
+    refusals.push(new PairSendError('paused', '暫停'));
+    const second = link.send('b', null);
+    await settle();
+    expect(sent).toEqual(['a']);
+    answers[0]?.();
+    await second;
+    expect(sent).toEqual(['a', 'b']);
+
+    refusals.push(new Error('組合行程回錯'));
+    const { reply } = await link.send('c', null);
+    await expect(reply).rejects.toThrow('組合行程回錯');
+  });
+
+  it('連線沒了就不再等暫停解除，直接叫 call', async () => {
+    const { fake, sent } = client();
+    fake.paused = true;
+    fake.closed = Promise.resolve();
+    const link = createSessionLogLink();
+    link.connect(fake);
+    await settle();
+
+    await link.send('a', null);
+
+    expect(sent).toEqual(['a']);
+  });
+
   it('中間一段沒送出去：append 拒絕，同一批重送從頭來', async () => {
     let sends = 0;
     const calls: string[] = [];
@@ -315,4 +449,90 @@ describe('createSessionLogLink', () => {
 
     expect(sent.at(-1)).toBe('b');
   });
+});
+
+/** 走 unix socket 的 `fetch`，只給不串流的命令用。 */
+function socketFetch(socketPath: string): typeof globalThis.fetch {
+  return async (input, init) => {
+    const sent = new Request(input, init);
+    const body = await sent.text();
+    const { pathname, search } = new URL(sent.url);
+    return new Promise((resolve, reject) => {
+      const outgoing = request(
+        {
+          socketPath,
+          path: `${pathname}${search}`,
+          method: sent.method,
+          headers: Object.fromEntries(sent.headers),
+        },
+        (incoming) => {
+          const chunks: Buffer[] = [];
+          incoming.on('data', (chunk: Buffer) => chunks.push(chunk));
+          incoming.on('end', () => {
+            resolve(new Response(Buffer.concat(chunks), { status: incoming.statusCode ?? 500 }));
+          });
+        },
+      );
+      outgoing.on('error', reject);
+      outgoing.end(body);
+    });
+  };
+}
+
+describe('serve 的接線', () => {
+  /** 起一台對話行程模式的 serve、跑一輪，回它送了哪些日誌呼叫。 */
+  async function openThread(sessionLog: boolean): Promise<readonly string[]> {
+    const home = join(root, 'home');
+    await mkdir(home, { mode: 0o700 });
+    const patch = join(root, 'p.yml');
+    // 窗口拉到測試等不到：組合模式不吃這個值。
+    await writeFile(
+      patch,
+      scriptedPatchText(
+        [{ content: '好' }],
+        '- id: session-persistence\n  config:\n    windowMs: 600000\n',
+      ),
+    );
+    const sockets = await mkdtemp(join(tmpdir(), 'ncs-'));
+    const fake = fakeLink();
+    const running = await runServe({
+      argv: ['--session-log', join(root, 'logs'), '--patch', patch],
+      cwd: root,
+      log: () => undefined,
+      env: { [HARNESS_HOME_ENV]: home },
+      conversation: {
+        socketPath: join(sockets, 'c.sock'),
+        auth: { authenticate: () => OWNER_PRINCIPAL },
+        boundThread: () => 'wired',
+        onTurn: () => undefined,
+        ...(sessionLog && { sessionLog: fake.link }),
+      },
+    });
+    try {
+      await running?.conversationHandler?.open('wired');
+      const started = await createWireClient({
+        baseUrl: 'http://localhost',
+        fetch: socketFetch(join(sockets, 'c.sock')),
+      }).runStart('wired', '嗨');
+      expect(started.type).toBe('success');
+      if (sessionLog) {
+        await vi.waitFor(() => expect(fake.methods()).toContain('log_append'), 10_000);
+      }
+      return fake.methods();
+    } finally {
+      await running?.close();
+      await rm(sockets, { recursive: true, force: true });
+    }
+  }
+
+  it('給了 sessionLog：寫入走它，不等清單上的批次窗口', async () => {
+    const methods = await openThread(true);
+    expect(methods.slice(0, 2)).toEqual(['log_open', 'log_append']);
+  }, 60_000);
+
+  it('沒給：自己寫檔', async () => {
+    expect(await openThread(false)).toEqual([]);
+    const logs = await readdir(join(root, 'logs'), { recursive: true });
+    expect(logs.some((name) => name.endsWith('.jsonl'))).toBe(true);
+  }, 60_000);
 });
