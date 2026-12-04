@@ -301,7 +301,7 @@
         "type": "function",
         "function": {
           "name": "update_goal",
-          "description": "Update the goal, with goal_id and revision from get_goal. complete only when it is actually achieved. blocked only for a concrete condition you put in blocked_reason, not mere difficulty; in continuation rounds only after it persisted 3 rounds in a row. edit, pause and resume need a direct user request.",
+          "description": "Update the goal, with goal_id and revision from get_goal. complete only when it is actually achieved. blocked only for a concrete condition you put in blocked_reason; difficulty, uncertainty or remaining work is not blocked. In continuation rounds, only after the same condition persisted 3 rounds in a row. edit, pause and resume need a direct user request.",
           "parameters": {
             "type": "object",
             "properties": {
@@ -910,7 +910,7 @@
         "type": "function",
         "function": {
           "name": "update_goal",
-          "description": "Update the goal, with goal_id and revision from get_goal. complete only when it is actually achieved. blocked only for a concrete condition you put in blocked_reason, not mere difficulty; in continuation rounds only after it persisted 3 rounds in a row. edit, pause and resume need a direct user request.",
+          "description": "Update the goal, with goal_id and revision from get_goal. complete only when it is actually achieved. blocked only for a concrete condition you put in blocked_reason; difficulty, uncertainty or remaining work is not blocked. In continuation rounds, only after the same condition persisted 3 rounds in a row. edit, pause and resume need a direct user request.",
           "parameters": {
             "type": "object",
             "properties": {

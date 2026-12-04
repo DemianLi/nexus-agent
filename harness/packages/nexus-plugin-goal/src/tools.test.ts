@@ -643,7 +643,7 @@ describe('在續行輪次裡', () => {
   it('update_goal 的說明帶得出這一次的門檻', () => {
     const { tools } = bench({ blockedAfterConsecutiveRounds: 7 });
     const description = tools.get(GOAL_UPDATE_TOOL_NAME)?.value.description ?? '';
-    expect(description).toContain('at least 7 consecutive rounds');
+    expect(description).toContain('persisted 7 rounds in a row');
   });
 });
 

@@ -186,7 +186,7 @@
 
 ### `update_goal`
 
-更新目標，`goal_id` 與 `revision` 取自 `get_goal`。只有真的達成才 `complete`。`blocked` 只用在有具體阻礙條件（寫在 `blocked_reason`），不是單純困難；續行輪裡要連續 3 輪都存在。`edit`、`pause`、`resume` 要使用者直接要求。
+更新目標，`goal_id` 與 `revision` 取自 `get_goal`。只有真的達成才 `complete`。`blocked` 只用在有具體阻礙條件（寫在 `blocked_reason`）；困難、不確定、還有活要做都不算。續行輪裡要同一個條件連續 3 輪都存在。`edit`、`pause`、`resume` 要使用者直接要求。
 
 - `goal_id`：取自 `get_goal`。
 - `revision`：取自 `get_goal`。

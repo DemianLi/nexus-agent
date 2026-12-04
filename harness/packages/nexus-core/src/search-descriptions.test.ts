@@ -41,7 +41,7 @@ describe('createSearchDescriptionsMiddleware', () => {
     expect(createSearchDescriptionsMiddleware().name).toBe(SEARCH_DESCRIPTIONS_MIDDLEWARE_NAME);
   });
 
-  it('grep 的 pattern、glob 兩格說明換掉，其餘（描述、別的參數、必填）與基座的轉換結果相同', () => {
+  it('grep 的參數說明換掉，其餘（描述、型別、預設、必填）與基座的轉換結果相同', () => {
     const grep = baseTools().find((tool) => tool.name === 'grep');
     if (grep === undefined) throw new Error('基座沒有 grep');
     const [swapped] = through([grep]) as Array<{
@@ -59,11 +59,16 @@ describe('createSearchDescriptionsMiddleware', () => {
     expect(swapped?.function.parameters.properties['glob']?.description).toBe(
       GREP_GLOB_DESCRIPTION,
     );
-    // 其餘一格不動。
-    for (const name of ['path', 'max_count', 'output_mode']) {
-      expect(swapped?.function.parameters.properties[name]).toEqual(
-        original.function.parameters.properties[name],
-      );
+    // 其餘三格只換成短說法，型別與預設不動。
+    for (const [name, description] of [
+      ['path', 'Base directory.'],
+      ['max_count', 'Cap on total matches; truncation is noted.'],
+      ['output_mode', 'Default content.'],
+    ] as const) {
+      expect(swapped?.function.parameters.properties[name]).toEqual({
+        ...original.function.parameters.properties[name],
+        description,
+      });
     }
     expect(swapped?.function.parameters.required).toEqual(original.function.parameters.required);
     expect(swapped?.function.description).toBe(original.function.description);
@@ -73,7 +78,7 @@ describe('createSearchDescriptionsMiddleware', () => {
     expect(Object.keys(swapped as object)).not.toContain('name');
   });
 
-  it('glob 的 pattern 說明換成基名規則的說法，其餘（描述、path 參數、必填）不動', () => {
+  it('glob 的 pattern 說明換成基名規則的說法、path 換短說法，其餘（描述、必填）不動', () => {
     const glob = baseTools().find((tool) => tool.name === 'glob');
     if (glob === undefined) throw new Error('基座沒有 glob');
     type Definition = {
@@ -90,9 +95,10 @@ describe('createSearchDescriptionsMiddleware', () => {
       GLOB_PATTERN_DESCRIPTION,
     );
     expect(GLOB_PATTERN_DESCRIPTION).toContain('matches the basename at any depth');
-    expect(swapped?.function.parameters.properties['path']).toEqual(
-      original.function.parameters.properties['path'],
-    );
+    expect(swapped?.function.parameters.properties['path']).toEqual({
+      ...original.function.parameters.properties['path'],
+      description: 'Base directory.',
+    });
     expect(swapped?.function.parameters.required).toEqual(original.function.parameters.required);
     expect(swapped?.function.description).toBe(original.function.description);
     expect((swapped as unknown as { name: string }).name).toBe('glob');

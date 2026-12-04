@@ -497,8 +497,8 @@ export const GOAL_CREATE_MAX_ROUNDS_DESCRIPTION =
 function updateDescription(blockedAfter: number): string {
   return (
     'Update the goal, with goal_id and revision from get_goal. complete only when it is actually achieved. ' +
-    'blocked only for a concrete condition you put in blocked_reason, not mere difficulty; in continuation rounds ' +
-    `only after it persisted ${blockedAfter} rounds in a row. edit, pause and resume need a direct user request.`
+    'blocked only for a concrete condition you put in blocked_reason; difficulty, uncertainty or remaining work is not blocked. ' +
+    `In continuation rounds, only after the same condition persisted ${blockedAfter} rounds in a row. edit, pause and resume need a direct user request.`
   );
 }
 

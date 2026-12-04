@@ -30,8 +30,8 @@ vi.mock('@nexus/core', async (original) => ({
 const legacyEcho = (prefix = '回聲') =>
   tool(({ message }) => `${prefix}：${message}`, {
     name: 'echo',
-    description: '把收到的訊息原樣回聲，用來確認工具接線是通的。',
-    schema: z.object({ message: z.string().describe('要回聲的訊息') }),
+    description: 'Echo a message back unchanged, to check that tools are wired.',
+    schema: z.object({ message: z.string().describe('The message.') }),
   });
 
 const call = (args: unknown, id = 'call-1') => ({
@@ -296,7 +296,7 @@ describe('結果：錯誤是資料欄', () => {
     const legacy = tool(() => blocks, {
       name: 'tiny',
       description: 'd',
-      schema: z.object({ message: z.string().describe('要回聲的訊息') }),
+      schema: z.object({ message: z.string().describe('The message.') }),
     });
     expect(await outcome(() => adapted.invoke(call({ message: 'x' })))).toEqual(
       await outcome(() => legacy.invoke(call({ message: 'x' }))),
