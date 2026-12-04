@@ -40,7 +40,7 @@ function home(): { dir: string; env: NodeJS.ProcessEnv } {
 }
 
 /**
- * 起一台 serve。出貨的假模型腳本第一步已經改成 `ls`；這個檔的每一條都要 `echo` 那張卡，所以先疊一份只換腳本的 patch
+ * 起一台 serve。出貨的假模型腳本第一步呼叫 `ls`；這個檔的每一條都要 `echo` 那張卡，所以先疊一份只換腳本的 patch
  * （取自 {@link OPTIONAL_ROWS_PATCH} 的 `cli-script` 段）。**不疊停用那三列**：要用 journal 停用、啟用 echo 的測試得自己管得到它。
  */
 async function start(

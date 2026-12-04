@@ -672,7 +672,7 @@ describe('CLI 的核准政策', () => {
 
     const { agent, dispose, attachSessions } = await createCliAgent(
       { live: false },
-      // 腳本要叫 echo：出貨的腳本已改成先 ls，這裡取疊過 overlay 的那一列（#3515）。
+      // 腳本要叫 echo：出貨的腳本先呼叫 ls，這裡取疊過 overlay 的那一列（#3515）。
       [createEchoPlugin(), gateWriteFile, await shippedOptionalModelRow()],
       undefined,
       { approvals: HEADLESS_APPROVALS },

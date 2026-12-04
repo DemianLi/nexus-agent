@@ -70,7 +70,6 @@ function attribute(
 
 /**
  * 工具換成線上形狀：走跟真模型轉接層同一支 `toCompletionsTool`（含送出前的 schema 瘦身，#3515），量的才是真的送出去的那份。
- * 早先這裡只做 `convertToOpenAITool`，量到的比送出去的多（瘦身前的 `$schema`、`additionalProperties`）。
  */
 function wireTool(tool: unknown): unknown {
   return toCompletionsTool(tool, {});
