@@ -161,7 +161,6 @@ export const SANDBOX_POLICY_SERVICE = 'sandboxPolicy';
  * 圍堵政策的協作者：{@link SANDBOX_POLICY_SERVICE} 的值，逐次組裝一份。
  *
  * **控制器的建構參數由組裝點交，不走列的設定**：列設定是行程級的，而 serve 的起始模式逐 thread 不同（續接值來自那條 thread 的日誌）。
- * 偏離登記在 `@nexus/plugin-sandbox-policy` 的 `mountSandboxPolicy`。
  */
 export interface SandboxPolicyService {
   /** 這次組裝的鍵：組裝點拿它向 {@link SandboxModeService.forThread} 取這條 thread 的那一格。 */

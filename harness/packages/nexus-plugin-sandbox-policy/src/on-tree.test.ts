@@ -60,7 +60,6 @@ describe('apply（行程級）', () => {
     } as unknown as Handles;
     const provided = plugin.apply(handles, {}, controller.signal);
     expect(registered).toEqual([]);
-    // manifest 宣告了 `provides`，abort 也要交出來。
     expect(provided).toHaveProperty('sandboxMode');
   });
 });

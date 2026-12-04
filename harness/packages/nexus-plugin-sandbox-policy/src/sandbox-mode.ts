@@ -25,7 +25,7 @@
  *
  * ## 這顆格子的壽命是「一次組裝」，而那剛好就是一條 thread
  *
- * 它由 `index.ts` 的 `mountSandboxPolicy` 逐次組裝建，而 `serve.ts` 是**一條 thread 呼叫一次 `createCliAgent`**
+ * 它由 `index.ts` 的 `mountSandboxPolicy` 逐次組裝建，而 `serve-run.ts` 是**一條 thread 呼叫一次 `createCliAgent`**
  * （「一個 thread 一個 agent——各自的 checkpointer、各自的虛擬檔案系統」）。所以兩條 thread
  * 不會共用同一格。**放進模組層或工廠閉包就會串台**，同 `@nexus/plugin-goal` 那段註解記的
  * 事故形狀：一條 thread 的 `/permission read-only` 收緊到另一條 thread 的檔案工具上。

@@ -291,12 +291,10 @@ describe.skipIf(BIN === undefined)(
       await expect(
         assembled(one, assembly, removed.plugins, 'thread-b', workspace),
       ).rejects.toThrow('sandbox-policy 那一列沒有掛');
-      // 過得了必掛檢查、但不提供 `sandboxMode` 的假列：組裝拒絕（#3538）。
       const withoutMode: PluginEntry = { id: ROW, plugin: { name: ROW, apply() {} } };
       await expect(
         assembled(one, assembly, [...removed.plugins, withoutMode], 'thread-c', workspace),
       ).rejects.toThrow('sandboxMode 服務沒有這條 thread');
-      // 要量 `hasWorkspace()` 得讓組裝過得去：假列交出一顆控制器，但不登記逐條 thread 的圍堵來源。
       const bypassRowChecks: PluginEntry = {
         id: ROW,
         plugin: {

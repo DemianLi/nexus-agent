@@ -1,7 +1,4 @@
 /**
- * 組裝點讀一條 thread 沙箱模式的唯一路徑。狀態住在 `sandbox-policy` 那一列，這裡經它提供的服務取
- * （[#3538](https://github.com/DemianLi/nexus-agent/issues/3538)）。**每次呼叫都重新取，不留 handle**。
- *
  * 取不到就拋：fence、git 與背景委派都不退回任何一格，猜錯的方向是越權。
  *
  * @module
@@ -9,9 +6,8 @@
 
 import { SANDBOX_MODE_SERVICE } from '@nexus/fs';
 import type { SandboxModeHandle, SandboxModeService, SandboxPolicyService } from '@nexus/fs';
-import type { SandboxGrantLedger, SandboxModeSource } from '@nexus/core';
+import type { SandboxGrantLedger, SandboxMode, SandboxModeSource } from '@nexus/core';
 
-/** 取不到這條 thread 的沙箱模式。 */
 export class SandboxModeUnavailableError extends Error {
   override readonly name = 'SandboxModeUnavailableError';
 
@@ -20,7 +16,6 @@ export class SandboxModeUnavailableError extends Error {
   }
 }
 
-/** 組裝完的服務查詢。 */
 export interface SandboxModeLookup {
   get(name: typeof SANDBOX_MODE_SERVICE): SandboxModeService | undefined;
 }
@@ -38,7 +33,10 @@ export interface SandboxModeAccess {
   readonly delegation: Pick<SandboxModeHandle, 'delegate' | 'delegateFromLog'>;
 }
 
-export function createSandboxModeAccess(): SandboxModeAccess {
+/**
+ * @param uncontained - 沒有圍堵的組裝沒有可切的格子：給了它，`source` 一律回這一格。有圍堵時省略。
+ */
+export function createSandboxModeAccess(uncontained?: SandboxMode): SandboxModeAccess {
   const thread = {};
   let lookup: SandboxModeLookup | undefined;
   const find = (): SandboxModeHandle | undefined =>
@@ -55,7 +53,7 @@ export function createSandboxModeAccess(): SandboxModeAccess {
     },
     find,
     require,
-    source: () => require().current,
+    source: () => uncontained ?? require().current,
     grants: {
       get escalationHint() {
         return require().escalationHint;

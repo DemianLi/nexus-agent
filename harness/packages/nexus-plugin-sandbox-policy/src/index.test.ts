@@ -188,7 +188,6 @@ describe('圍堵政策的協作者在有圍堵時是硬相依', () => {
     // 否則部署的人刪掉「全開」那一組也關不掉全開。
     expect(registry.commands.find('sandbox')).toBeUndefined();
     expect(controller.current).toBe('read-only');
-    // **同一顆，不是快照**：切換之後這顆 plugin 講的要跟著動。
     controller.switchTo('danger-full-access');
     const text = registry.prompt.sections()[0]!.text;
     expect(typeof text === 'function' && text({ agent: undefined, call: {}, tools: [] })).toContain(

@@ -180,7 +180,6 @@ describe('升級', () => {
       approvalPolicy?: ApprovalPolicyValue;
     } = {},
   ) {
-    // 沒掛插件的那一版沒有人替它建控制器，自己拿一顆。
     const standalone = options.plugin === false ? new SandboxModeController(mode) : undefined;
     const sandbox = createSandboxModeAccess();
     const approvalPolicy =

@@ -267,13 +267,6 @@ function threadMethods(thread: ToolThread): {
  * 一個報告「目前的檔案政策」的命令，在整道 fence 不在路徑上的時候讓人以為自己切了什麼東西。
  *
  * 控制器在這裡逐條 thread 建，起始值與可寫根走 {@link SANDBOX_POLICY_SERVICE} 注入，所以每次掛載才有的狀態一律活在這個函式裡。
- *
- * **登記：`sandboxPolicy` 這個包裝物件是我們的，不是 dsh 的形狀。** dsh 的 `SandboxPolicyService` 自己
- * **就是**服務，`workspaceRoot` 是它身上的一個欄位
- * （`references/deepseek-harness/packages/sandbox/sandbox-policy/src/index.ts:110`、`:124`，
- * SHA `6b1808f`），而且控制器由那顆 plugin 自己擁有、Config 收 `{ mode, workspaceRoot }`。
- * 控制器我們也由這一列擁有，但起始值與可寫根仍由組裝點交：我們的列設定是行程級的，而 serve 的起始模式逐 thread 不同，
- * fence（`ContainedFilesystemBackend`）也由組裝點建、經 `createNexusAgent({ backend })` 交出去，比 plugin 載入早。
  * {@link SANDBOX_POLICY_SERVICE} 只在有圍堵時是硬相依，所以不寫進宣告，由下面當場擋。
  *
  * @param thread - 這條 thread 的組裝。
@@ -298,7 +291,6 @@ export function mountSandboxPolicy(
     );
     return;
   }
-  // 有圍堵卻沒有協作者：當場拋，訊息指名缺什麼。
   const policy = thread.services.get(SANDBOX_POLICY_SERVICE) as SandboxPolicyService | undefined;
   if (policy === undefined) {
     throw new Error(
@@ -374,7 +366,6 @@ export const plugin = definePluginV2({
 
 export const apply = plugin.apply;
 
-/** 那顆會被切的格子。 */
 export { SandboxModeController } from './sandbox-mode.js';
 export type { DelegationCeiling } from '@nexus/fs';
 

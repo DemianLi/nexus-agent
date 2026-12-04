@@ -38,7 +38,6 @@
  *
  * 接受那一刻用沙箱模式的 `delegate` 包住 {@link BackgroundSubagentHost.start}：日誌在包裡開，參與者把
  * `sandbox/mode {source:'delegation'}` 寫進去；之後每一輪由 host 的 `enter` 用 `delegateFromLog` 讀回（#827）。
- * **沒有圍堵**（沒給 `--workspace`）時兩頭都原樣跑——`delegateFromLog` 在日誌上找不到那一顆會拋。有圍堵而模式取不到時兩頭都拒（`sandbox-mode-access.ts`）。
  *
  * @module
  */

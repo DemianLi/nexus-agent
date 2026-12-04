@@ -1075,7 +1075,6 @@ describe('背景路徑上的 #324：核准自動拒絕、問答拒絕樁', () =>
 describe('背景路徑上的 #326：沙箱快照', () => {
   /** root 是 read-only 時派出去；背景那一輪裡 root 被切到 workspace-write，寫檔仍要被擋。 */
   async function readOnlyDelegation(withSandboxPlugin: boolean) {
-    // 沒掛插件的那一版沒有人替它建控制器，自己拿一顆。
     const standalone = withSandboxPlugin ? undefined : new SandboxModeController('read-only');
     const sandbox = createSandboxModeAccess();
     const backend = new ContainedFilesystemBackend({
@@ -1263,7 +1262,6 @@ describe('背景路徑上的 #326：沙箱快照', () => {
     const run = await assemble({
       rootTurns: [delegate(true), { content: '根收尾' }],
       workerTurns: [{ content: '背景收工' }],
-      // 沒接服務查詢，同「那一列沒起來」。
       background: { sandbox: createSandboxModeAccess().delegation },
     });
     try {

@@ -1,8 +1,3 @@
-/**
- * 沙箱模式的三件事在 CLI 與 serve 兩個入口的樣子（#3538）：`--sandbox` 的起始值、對話中 `/permission` 切換、續接回來的值。
- * 斷言的是日誌上的 `sandbox/mode` 序列與 `/permission` 報的那一格。
- */
-
 import { mkdtempSync, rmSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

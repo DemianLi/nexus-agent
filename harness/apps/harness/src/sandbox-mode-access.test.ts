@@ -1,8 +1,3 @@
-/**
- * 取不到沙箱模式時一律拒絕（#3538）：`sandboxMode` 服務沒有這條 thread 時，fence 讀的來源、授權帳本與兩條委派入口都拋，
- * 背景委派被拒、不派出子代理；有圍堵而那一列沒提供服務時，組裝當場拒絕。
- */
-
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -22,7 +17,6 @@ afterEach(() => {
   for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-/** 服務在，但答的是 `handle`。 */
 const serving = (handle: SandboxModeHandle | undefined): SandboxModeLookup => ({
   get: () => ({ forThread: () => handle }),
 });
@@ -48,6 +42,10 @@ describe.each([
   });
 });
 
+it('沒有圍堵：來源回給定的那一格，不需要服務', () => {
+  expect(createSandboxModeAccess('read-only').source()).toBe('read-only');
+});
+
 it('每次都重新取：服務換了一份，下一次呼叫讀到新的', () => {
   const access = createSandboxModeAccess();
   access.bind(serving(new SandboxModeController('read-only')));
@@ -69,7 +67,6 @@ it('有 --workspace 而 sandbox-policy 那一列沒提供服務：組裝拒絕�
   await expect(createCliAgent({ live: false, workspace }, plugins, workspace)).rejects.toThrow(
     `${SANDBOX_MODE_SERVICE} 服務沒有這條 thread`,
   );
-  // 啟動試組（`kernelRowsPending`）時內核的列還沒起來：同一份清單照樣組得起來。
   const trial = await createCliAgent({ live: false, workspace }, plugins, workspace, {
     kernelRowsPending: true,
   });

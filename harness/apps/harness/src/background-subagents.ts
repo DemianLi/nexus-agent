@@ -18,7 +18,7 @@
  * 2. `configurable` **只給明確的鍵**：`thread_id`（日誌 id，`<root>/<runId>`，全域唯一）、
  *    {@link BACKGROUND_SESSION_CONFIG_KEY}，與這一輪的插話收件匣（`STEP_INBOX_CONFIG_KEY`，#858，見下）。**不帶 root 的中止訊號**——root 停止不連帶停掉已派出去的
  *    背景子代理，要個別停（卡 6 的 `interrupt_agent`）。
- * 3. 整輪包在注入的 `enter` 裡跑。產品接線時傳這條 thread 沙箱模式的 `delegateFromLog`（#827、#3538）：沙箱那一格從子代理
+ * 3. 整輪包在注入的 `enter` 裡跑。產品接線時傳這條 thread 沙箱模式的 `delegateFromLog`（#827）：沙箱那一格從子代理
  *    自己的日誌讀回，不是叫醒那刻 root 的現況。
  * 4. 走 v3 串流，並把投影裡沒人讀的 promise 標成已處理（`markProjectionsHandled`，#346）——裸走的話，工具本體拋錯會讓
  *    行程以未處理的 rejection 結束（探針的子行程對照組）。

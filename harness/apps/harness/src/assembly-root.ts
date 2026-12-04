@@ -1221,8 +1221,9 @@ export async function createCliAgent(
       }
     }
   }
-  // **沙箱模式的狀態住在 `sandbox-policy` 那一列**（#3538）：這裡只拿一把逐次呼叫去取的把手，起始值經 `sandboxPolicy` 服務交過去。
-  const sandboxMode = createSandboxModeAccess();
+  const sandboxMode = createSandboxModeAccess(
+    workspaceRoot === undefined ? (invocation.sandbox ?? 'workspace-write') : undefined,
+  );
   // **核准政策的控制器建在這裡**，一條 thread 一格。`approvals.policy` 把它的來源交給閘門與升級工具，
   // `approvalPolicy` 服務把控制器本身交給 `approval-gate` 那一列去接日誌；**與 `approvals.enabled`（入口有沒有人在）是兩件事**。
   //
@@ -1311,9 +1312,6 @@ export async function createCliAgent(
         [MCP_SANDBOX_SERVICE]: createMcpSandboxWrapper(),
         // 沒宣告沙箱的 stdio 也跟著宿主行程走（#2197）：缺席或包不了＝照舊直接起。
         [MCP_GUARD_SERVICE]: createMcpGuardWrapper(),
-        // **有沒有圍堵是一格獨立的事實**（#669）。`sandbox-policy` 那一列據它
-        // 分岔——有圍堵就建控制器、掛升級；沒有就只貢獻那一句不宣稱圍堵的政策。兩個服務一起交，缺一個
-        // 那一列載入當場拋（有圍堵卻缺 `sandboxPolicy`）。
         ...(workspaceRoot === undefined
           ? {}
           : {
@@ -1401,11 +1399,7 @@ export async function createCliAgent(
         ...(workspaceRoot !== undefined && { sandbox: sandboxMode.delegation }),
       },
     }),
-    // 沒有圍堵就沒有可切的格子，路由照起始值。
-    toolMode:
-      workspaceRoot === undefined
-        ? () => invocation.sandbox ?? 'workspace-write'
-        : sandboxMode.source,
+    toolMode: sandboxMode.source,
     ...(invocation.toolResultStash !== undefined && {
       toolResultStash: invocation.toolResultStash,
     }),
@@ -1416,8 +1410,7 @@ export async function createCliAgent(
   settled.fs = services.get(FS_SERVICE);
   settled.memorySources = memorySources;
   // **權限組合的起始值**（#1491 Q3 (a)）：向 `permission-presets` 那一列要（它提供、折進這條 thread 的 `permissionPresets` 服務），再對兩顆控制器
-  // **靜默** `switchTo` 回來的值。呼叫點在 `createNexusAgent` 回來之後、回傳之前——沙箱模式與 fence 早在 `createNexusAgent` 回來之前就建好了，
-  // 折進來的服務要等它回來才拿得到。**這時還沒有日誌接著**（`attachSessions` 在呼叫端），所以不寫事件，新會話日誌上 `sandbox/mode` 仍只有一顆；
+  // **靜默** `switchTo` 回來的值。**這時還沒有日誌接著**（`attachSessions` 在呼叫端），所以不寫事件，新會話日誌上 `sandbox/mode` 仍只有一顆；
   // 之後各參與者接日誌時才把起始值釘進去。跟以前一樣：以前也是在還沒接日誌時由那一列的 `apply` 靜默切。
   //
   // 這一步的兩種錯（跟 `--sandbox` 矛盾、起始值對不上任何一組）是逐條 thread 的，包成以 `permission-presets` 為不能少掛條目的
