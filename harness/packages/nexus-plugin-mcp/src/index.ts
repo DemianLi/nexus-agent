@@ -1,7 +1,7 @@
 /**
  * `@nexus/plugin-mcp`——把一台外部 MCP server 的工具接進 agent。
  *
- * **樹上的函式插件**（#2533），具名匯出 `name`／`inject`／`Config`／`manifest`／`apply`，**沒有 default**。**一列對一台 server**：
+ * **新插件契約**（`@nexus/sdk/v2`，`contract: 'v2'`），具名匯出 `manifest`／`plugin`／`apply`，**沒有 default**。**一列對一台 server**：
  * 同一顆插件掛多列是合法的，`serverName: 'github'` 與 `serverName: 'linear'` 兩列的工具各在 `mcp__github__*` 與 `mcp__linear__*`
  * 底下。同一條 thread 上兩列用同一個 `serverName`，後來那一列在連線之前就拋（{@link mountServer}）。
  *
@@ -11,10 +11,9 @@
  */
 
 import type { Tool } from '@modelcontextprotocol/client';
-import type { Context } from '@nexus/cordis';
 import { CHANNEL_SERVICE } from '@nexus/approval-channel';
 import type { ApprovalChannel } from '@nexus/approval-channel';
-import { defineManifest, injectOf, need, service } from '@nexus/sdk';
+import { defineHandle, defineManifestV2, definePluginV2 } from '@nexus/sdk/v2';
 import {
   FIRST_CONNECT_WAIT_MS,
   MCP_CREDENTIALS_SERVICE,
@@ -24,9 +23,8 @@ import {
   MCP_PLUGIN_NAME,
   MCP_POOL_SERVICE,
   MCP_SANDBOX_SERVICE,
-  toolsToken,
 } from '@nexus/tools';
-import type { NexusTool, ToolAdmission, ToolThread } from '@nexus/tools';
+import type { NexusTool, ToolAdmission, ToolRegistry, ToolThread } from '@nexus/tools';
 import { z } from 'zod';
 import { SERVER_NAME_PATTERN, publicToolName } from './names.js';
 import { mcpApprovalGate, mcpApprovalSchema, unknownExempt } from './approval.js';
@@ -265,7 +263,7 @@ export const mcpConfigSchema = z.strictObject({
 /** 驗過的設定。 */
 export type McpConfig = z.infer<typeof mcpConfigSchema>;
 
-/** 一列 mcp 的 config 輸入面（`Config` 解析之前）：清單與測試照這個形狀寫。 */
+/** 一列 mcp 的 config 輸入面（`mcpConfigSchema` 解析之前）：清單與測試照這個形狀寫。 */
 export type McpPluginOptions = z.input<typeof mcpConfigSchema>;
 
 /** `thread.shared` 上放已預留的 `serverName` 的那一格。 */
@@ -615,21 +613,19 @@ async function applyShared(
   thread.onDispose(unregisterSource);
 }
 
-export const name = MCP_PLUGIN_NAME;
+/** {@link apply} 向宿主要的 `tools` handle：只用得到 `threadSource`。 */
+export type McpToolsHandle = Pick<ToolRegistry, 'threadSource'>;
 
-/** 要宿主的工具接縫 `^2.6.0`：`threadSource` 從 2.5.0 起、`ToolThread.section` 從 2.6.0 起。 */
-export const inject = injectOf(need(toolsToken, '^2.6.0'));
+const tools = defineHandle<McpToolsHandle>()('tools', '^2.6.0');
 
-/** 這一列的設定。 */
-export const Config = mcpConfigSchema;
-
-/** 樹上的宣告：不提供服務，只用工具接縫；每條 thread 組的時候才掛 server，改設定從下一條 thread 起生效。 */
-export const manifest = defineManifest({
-  id: 'mcp',
+/** 不提供服務，只用工具接縫；每條 thread 組的時候才掛 server，改設定從下一條 thread 起生效。 */
+export const manifest = defineManifestV2({
+  id: MCP_PLUGIN_NAME,
   version: '0.6.0',
   owner: '平台團隊',
+  contract: 'v2',
   provides: [],
-  consumes: [{ token: toolsToken.name, range: '^2.6.0' }],
+  consumes: [tools],
   config: mcpConfigSchema,
   reload: { code: 'restart', config: 'next-thread' },
   capabilities: [],
@@ -649,17 +645,21 @@ const HOST_SERVICES = [
 /**
  * 行程級的那一次：只登記一個逐條 thread 的來源，每條 thread 組的時候才 {@link mountServer}。
  *
- * @param ctx - 這一列的 context。
- * @param config - 驗過的設定。
  * @throws 宿主的工具接縫沒有 `threadSource`。
  */
-export function apply(ctx: Context, config: McpConfig): void {
-  const tools = service(ctx, toolsToken);
-  if (tools.threadSource === undefined) {
-    throw new Error('mcp 要宿主的 tools.threadSource()，這個宿主沒有提供');
-  }
-  tools.threadSource((thread) => mountServer(thread, config), { services: HOST_SERVICES });
-}
+export const plugin = definePluginV2({
+  manifest,
+  apply(handles, config, signal) {
+    if (signal.aborted) return;
+    const registry = handles.tools;
+    if (registry.threadSource === undefined) {
+      throw new Error('mcp 要宿主的 tools.threadSource()，這個宿主沒有提供');
+    }
+    registry.threadSource((thread) => mountServer(thread, config), { services: HOST_SERVICES });
+  },
+});
+
+export const apply = plugin.apply;
 
 /**
  * 連線斷了的錯誤長相：SDK 在 transport 已經關掉之後送請求是 `Not connected`，請求進行到一半被關是 `Connection closed`
