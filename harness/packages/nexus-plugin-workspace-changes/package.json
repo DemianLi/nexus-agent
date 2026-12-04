@@ -8,6 +8,7 @@
     ".": "./lib/index.js",
     "./types": "./lib/types.js",
     "./src/*": "./src/*",
+    "./test/*": "./test/*",
     "./package.json": "./package.json"
   },
   "files": [

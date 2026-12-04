@@ -22,7 +22,7 @@ import type { PipelineExecution } from '@nexus/core';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { directGitStarter, GIT_STARTER_SERVICE, workspaceChangesConfigSchema } from './index.js';
-import { createWorkspaceChanges } from './workspace-changes-shell.test.helper.js';
+import { createWorkspaceChanges } from '../test/workspace-changes-shell.test.helper.js';
 
 const cleanup: string[] = [];
 afterEach(async () => {

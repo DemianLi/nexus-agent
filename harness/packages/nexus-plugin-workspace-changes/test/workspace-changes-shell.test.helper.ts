@@ -19,8 +19,8 @@ import {
   createWorkspaceChangesPlugin,
   WORKSPACE_CHANGES_SERVICE,
   workspaceChangesConfigSchema,
-} from './index.js';
-import type { WorkspaceChangesConfig, WorkspaceChangesSeams } from './index.js';
+} from '../src/index.js';
+import type { WorkspaceChangesConfig, WorkspaceChangesSeams } from '../src/index.js';
 
 export type WorkspaceChangesOptions = z.input<typeof workspaceChangesConfigSchema> &
   WorkspaceChangesSeams;

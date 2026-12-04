@@ -62,7 +62,7 @@ import type {
   WorkspaceChangesLimits,
   WorkspaceChangesReader,
 } from './index.js';
-import { createWorkspaceChanges } from './workspace-changes-shell.test.helper.js';
+import { createWorkspaceChanges } from '../test/workspace-changes-shell.test.helper.js';
 
 /**
  * 把一個條目掛上一個 registry，回它提供的服務。
