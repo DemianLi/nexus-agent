@@ -310,8 +310,8 @@ export interface ToolRegisterOptions {
 
 /**
  * 一次待決的工具呼叫（#1466）。`@nexus/core` 的 `ToolExecution` 是它的別名。
- * **刻意不帶 `tool` 實例**：基座在動態註冊時給的是 `undefined`（`langchain@1.5.10`，`dist/agents/middleware/types.d.ts:75-100`），
- * 型別上可選、伸手拿就會炸。
+ * **刻意不帶 `tool` 實例**：基座對動態註冊的工具給的是 `undefined`（`langchain@1.5.10`，`dist/agents/middleware/types.d.ts:75-100`，
+ * 型別是 `ClientTool | ServerTool | undefined`），帶進來 listener 一取它的屬性就會炸。
  */
 export interface ToolGateExecution {
   /** 工具名。執行當下拿到的，不是宣告出來的。 */
