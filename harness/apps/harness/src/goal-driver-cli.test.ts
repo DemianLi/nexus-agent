@@ -41,7 +41,6 @@ import type { GoalServices } from '@nexus/goal';
 const SHIPPED_ROUND_CAP = { limit: DEFAULT_GOAL_ROUND_CAP, source: GOAL_ROUND_CAP_SOURCE };
 
 const shipped = await shippedPluginsWithOptionalRows();
-// goal 出廠停用（#3515）：每個走 runCli 的測試先疊 overlay；要拿掉 goal 的測試接在後面的 patch 會蓋過它。
 const OPTIONAL_ARGV = ['--patch', OPTIONAL_ROWS_PATCH] as const;
 
 type NexusAgent = NexusAgentHandle['agent'];
@@ -637,7 +636,6 @@ describe('披露', () => {
       env: {},
     });
     const said = out.join('\n');
-    // 旗標開著也沒有目標可續，披露要照實講，不能說「開啟」。
     expect(said).toContain(formatGoalDriverDisclosure(true, SHIPPED_ROUND_CAP, 'cli', false));
     expect(said).not.toContain('續行：開啟');
     // 但一輪都沒排，也沒有任何抱怨。

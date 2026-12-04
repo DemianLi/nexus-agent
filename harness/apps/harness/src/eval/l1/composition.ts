@@ -68,9 +68,6 @@ function attribute(
   return { rows, unmatched: free };
 }
 
-/**
- * 工具換成線上形狀：走跟真模型轉接層同一支 `toCompletionsTool`（含送出前的 schema 瘦身，#3515），量的才是真的送出去的那份。
- */
 function wireTool(tool: unknown): unknown {
   return toCompletionsTool(tool, {});
 }

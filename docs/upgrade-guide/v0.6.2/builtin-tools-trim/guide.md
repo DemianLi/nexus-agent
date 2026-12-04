@@ -10,7 +10,7 @@ description: "出廠停用 `echo`、goal、`submit_record` 三列（`/goal` 與 
 為了讓常駐內容放得進地端的上下文（[#3515](https://github.com/DemianLi/nexus-agent/issues/3515)）：
 
 - **出廠停用三列**，CLI 與 serve 都一樣：
-  - `goal`：`create_goal`、`get_goal`、`update_goal` 三支工具與 `/goal` 命令不在，目標不會自己續行。`--goal-driver`、`--max-goal-rounds`、`--no-goal-driver`
+  - `goal`：`create_goal`、`get_goal`、`update_goal` 三支工具與 `/goal` 命令不在，目標不會自己續行。`--goal-driver`、`--max-goal-rounds`（serve 另有 `--no-goal-driver`）
     照樣收，但沒有目標域時什麼都不做；啟動時印的「續行」那一行改說「沒有作用」。
   - `submit-record`：`submit_record` 工具與它的核准閘門一起不在。出廠啟用的列因此沒有任何一位登記的核准閘門。
   - `echo`：接線檢查用的工具不在。出廠假模型腳本的第一步改成呼叫 `ls`。

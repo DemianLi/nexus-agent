@@ -75,10 +75,6 @@ export async function startScriptedServe(
     readonly sessionLogBudget?: SessionLogBudget;
     /** 行程環境（`RunServeOptions.env`）；省略即空的。 */
     readonly env?: NodeJS.ProcessEnv;
-    /**
-     * 疊 {@link OPTIONAL_ROWS_PATCH}（#3515）：echo、goal、submit-record 三列掛回來。要驗這三個功能本身的 serve 測試打開；
-     * 不要的（驗出貨清單長什麼樣的）省略。
-     */
     readonly optionalRows?: boolean;
   } = {},
 ): Promise<ScriptedServe> {

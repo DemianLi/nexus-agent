@@ -37,6 +37,7 @@ import { runThreadSources } from '@nexus/tool-adapter';
 import type { ToolThreadSource } from '@nexus/tools';
 import { StateBackend } from 'deepagents';
 import type { FileData } from 'deepagents';
+import { parse, stringify } from 'yaml';
 import { z } from 'zod';
 import { BrowserAuth } from './browser-auth.js';
 import { loadPluginConfig, serveShippedConfigPath } from './plugin-config.js';
@@ -158,36 +159,31 @@ export function shippedPluginsWithFullAccess(
   return loaded;
 }
 
-/** 把出廠停用的三列掛回來的 patch（#3515）。走 `--patch` 或 `overlays` 的測試直接疊它。 */
 export const OPTIONAL_ROWS_PATCH = fileURLToPath(
   new URL('./optional-rows.patch.yml', import.meta.url),
 );
 
-/**
- * {@link OPTIONAL_ROWS_PATCH} 裡只打開三列（不含假模型腳本那一段）。給要拼自己的 patch 文字、又要 echo／goal／submit-record 開著的測試
- * （例如 {@link liveModelPatch} 那一族）。
- */
+/** {@link OPTIONAL_ROWS_PATCH} 裡打開三列的部分，不含假模型腳本。 */
 export function optionalRowsFlagsText(): string {
-  const text = readFileSync(OPTIONAL_ROWS_PATCH, 'utf8');
-  return text.slice(0, text.indexOf('# 出廠的假模型腳本'));
+  return optionalRowsText((id) => id !== 'cli-script');
 }
 
-/**
- * {@link OPTIONAL_ROWS_PATCH} 裡只換假模型腳本的那一段（`cli-script`，呼叫 `echo`）。給要用 `echo` 那張卡、但又得用 journal
- * 停用／啟用 echo 的測試：疊整份 overlay 的話它的 `disabled: false` 會蓋過 journal。
- */
+/** {@link OPTIONAL_ROWS_PATCH} 裡只換假模型腳本（`cli-script`）的部分。 */
 export function echoScriptPatchText(): string {
-  const text = readFileSync(OPTIONAL_ROWS_PATCH, 'utf8');
-  return text.slice(text.indexOf('- id: cli-script'));
+  return optionalRowsText((id) => id === 'cli-script');
 }
 
-/**
- * 出貨清單疊上 {@link OPTIONAL_ROWS_PATCH}：給驗 `echo`、goal、`submit_record` 本身的測試。同樣一列都不能掉。
- *
- * @param options.serve - 底下是 serve 的出貨清單（{@link shippedServePlugins}）；省略是 CLI 的（{@link shippedPlugins}）。
- * @returns 三列都掛著的出貨清單。
- */
+function optionalRowsText(keep: (id: string) => boolean): string {
+  const rows = parse(readFileSync(OPTIONAL_ROWS_PATCH, 'utf8')) as { readonly id: string }[];
+  const kept = rows.filter((row) => keep(row.id));
+  if (kept.length === 0 || kept.length === rows.length) {
+    throw new Error(`${OPTIONAL_ROWS_PATCH} 裡要同時有 cli-script 與其他列`);
+  }
+  return stringify(kept);
+}
+
 const shippedOptionalRows = new Map<boolean, Promise<readonly PluginEntry[]>>();
+/** 出貨清單疊上 {@link OPTIONAL_ROWS_PATCH}；`serve` 選 serve 的出貨清單。 */
 export function shippedPluginsWithOptionalRows(
   options: { readonly serve?: boolean } = {},
 ): Promise<readonly PluginEntry[]> {

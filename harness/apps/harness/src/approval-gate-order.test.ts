@@ -105,14 +105,11 @@ import {
  * 所以不會把排在它後面的人整條吃掉。沙箱升級（#700）已改在工具本體裡問人，不再有閘門。
  * 有人再往出貨清單加一位，這裡就響。
  *
- * [#3515](https://github.com/DemianLi/nexus-agent/issues/3515) 之後 `submit-record` 出廠停用，出廠啟用的列一位都沒有；
- * 這份清單是掛回它之後的樣子。
- *
  * 這一格因此比以前更穩：自動編號的 `<name>#<序號>` 本來就不承諾跨清單穩定，而設定檔裡的
  * id 是人指定的，**它會變的唯一情形是有人真的去改那一行**——那本來就是該響的事。id 是
  * 外部 patch 指得著這一列的唯一辦法，改它會靜靜弄壞別人的 patch。
  */
-const EXPECTED_APPROVAL_GATES: readonly string[] = ['submit-record (submit-record)'];
+const GATES_WITH_OPTIONAL_ROWS: readonly string[] = ['submit-record (submit-record)'];
 
 /**
  * 這條絆索響的時候，讀的人該往哪裡去。
@@ -148,7 +145,7 @@ describe('預設組裝裡的核准 gate', () => {
     [
       '掛回停用列之後剛好一位：submit-record 的 `submit_record` 閘門',
       shippedPluginsWithOptionalRows,
-      EXPECTED_APPROVAL_GATES,
+      GATES_WITH_OPTIONAL_ROWS,
     ],
   ])('%s', async (_label, load, expected) => {
     const { registry, dispose } = await loadPlugins(

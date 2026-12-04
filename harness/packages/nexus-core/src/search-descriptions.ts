@@ -54,7 +54,6 @@ export const GLOB_PATTERN_DESCRIPTION =
   'Glob pattern to match file paths against (e.g. "**/*.ts", "src/**/*.test.js"). ' +
   'A pattern with no "/" matches the basename at any depth, so "*" and "*.ts" both search the whole tree; include a separator to anchor the depth.';
 
-/** `grep`、`glob` 其餘參數的短說法：基座的原文長，預設值 schema 裡本來就有（工具 schema 有 token 上限）。 */
 const SHORT_DESCRIPTIONS = {
   searchPath: 'Base directory.',
   maxCount: 'Cap on total matches; truncation is noted.',

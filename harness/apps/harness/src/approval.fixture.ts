@@ -12,8 +12,6 @@
  * **它是一顆 plugin，不是一份清單**（[#455](https://github.com/DemianLi/nexus-agent/issues/455)）：
  * 旁邊那份 patch 檔把它 `insert` 到出貨清單上。
  *
- * 出廠的假模型腳本會呼叫 `write_file`，所以一條假對話停一次。`echo` 出廠停用（#3515）；掛回來（連同舊腳本）才會先停在 `echo`。
- *
  * `write_file` 是基座自己帶的工具，擋它是合法的 —— **而且現在不必再向誰證明它存在**：
  * 閘門拿到的是執行當下的那一次呼叫，沒有名字宇宙要對齊（[#111](https://github.com/DemianLi/nexus-agent/issues/111)）。
  */

@@ -618,7 +618,6 @@ describe('E：同一棵樹上多條 thread 同時活著，每一次呼叫靠 thr
     expect(paused.__interrupt__).toHaveLength(1);
 
     await changePlugin({ op: 'disable', id: ID }, { env });
-    // 不疊 overlay：它的 `disabled: false` 會蓋過 journal 剛寫的停用，這一條要驗的就是 journal 的停用。
     const reread = await loadDefaultPlugins({ env, warn: warnNothing }, { tree: booted.root.tree });
     const second = await openThread(booted, 'next-thread', [{ content: '沒有那顆工具。' }], {
       loaded: reread,

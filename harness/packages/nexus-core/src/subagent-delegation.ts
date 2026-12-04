@@ -37,7 +37,7 @@ import type { MiddleSection } from './prompt-sections.js';
 export const SUBAGENT_DELEGATION_MIDDLEWARE_NAME = 'nexusSubagentDelegation';
 
 /**
- * 沒有人會被問到的子代理（背景，以及前景自動回絕時）每次模型呼叫看到的那一段。照 dsh `SUBAGENT_DELEGATION_CONTEXT` 逐字。
+ * 沒有人會被問到的子代理（背景，以及前景自動回絕時）每次模型呼叫看到的那一段。
  */
 export const SUBAGENT_DELEGATION_CONTEXT =
   'You are a delegated subagent: your permission scope was fixed when you were started and cannot be ' +

@@ -30,7 +30,6 @@ import { shippedPluginsWithOptionalRows } from './fixtures.js';
 import { GOALS_SERVICE } from '@nexus/goal';
 
 // serve 的出貨清單（出貨層加專屬層）是 CLI 那份的超集：量這份兩個入口的列都涵蓋到（#669 第 4 步起 `workspace-changes` 在專屬層）。
-// 疊 #3515 的三列：goal 出廠停用，它讀的 `goals` 服務的提供者就不在清單上，對照組會失去意義。
 const shipped = await shippedPluginsWithOptionalRows({ serve: true });
 
 /**

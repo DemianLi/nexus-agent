@@ -977,11 +977,7 @@ export function toCompletionsTool(
   return toSentTool(toolDef);
 }
 
-/**
- * 送出去的那一份工具定義：參數 schema 拿掉模型用不到、每支都帶的兩樣（工具 schema 有 token 上限）——`$schema` 宣告，以及
- * `additionalProperties: false`。多出來的鍵照樣由執行端驗參數的 schema 擋。`strict` 工具原樣送：OpenAI 的 strict 要求每層物件都帶
- * `additionalProperties: false`。
- */
+/** `strict` 工具原樣送：OpenAI 的 strict 要求每層物件都帶 `additionalProperties: false`。 */
 function toSentTool(toolDef: unknown): unknown {
   const fn = (toolDef as { function?: { parameters?: unknown; strict?: boolean } }).function;
   if (fn?.parameters === undefined || fn.strict === true) return toolDef;

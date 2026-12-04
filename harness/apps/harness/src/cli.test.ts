@@ -29,8 +29,6 @@ import { DEFAULT_LIVE_MODEL_ID } from './live-model.js';
 import { liveModelPatch, shippedLiveModelConfig } from './log-derived-history.fixture.js';
 
 const shipped = await shippedPluginsWithOptionalRows();
-/** #3515：echo、goal、submit-record 出廠停用；要打到它們的 CLI 測試先疊這一份。 */
-/** 疊過 overlay 的出貨假模型那一列（腳本第一步是 echo）。 */
 async function shippedOptionalModelRow(): Promise<PluginEntry> {
   const row = (await shippedPluginsWithOptionalRows()).find((entry) => entry.id === 'cli-script');
   if (row === undefined) throw new Error('出貨清單上沒有 cli-script 那一列');
@@ -194,10 +192,8 @@ describe('一次性模式', () => {
       printer,
     });
 
-    // 腳本第一步呼叫 `ls`：工具列出了目錄（不是錯誤回傳）。
     expect(stdout()).toContain('[tools/ls]');
     expect(stdout()).not.toMatch(/\[tools\/ls\][^\n]*(error|錯誤|UNKNOWN_TOOL)/i);
-    // 第二步呼叫 `write_file`：寫進虛擬 FS 成功，最後一行印出那個檔。
     expect(stdout()).toContain("[tools/write_file] Successfully wrote to '/cli.md'");
     expect(stdout()).toContain(`虛擬檔案系統：${CLI_PROBE_FILE}`);
   });
@@ -672,7 +668,6 @@ describe('CLI 的核准政策', () => {
 
     const { agent, dispose, attachSessions } = await createCliAgent(
       { live: false },
-      // 腳本要叫 echo：出貨的腳本先呼叫 ls，這裡取疊過 overlay 的那一列（#3515）。
       [createEchoPlugin(), gateWriteFile, await shippedOptionalModelRow()],
       undefined,
       { approvals: HEADLESS_APPROVALS },

@@ -1,8 +1,3 @@
-/**
- * 提示詞的中文對照版（#3515）：上線版是英文，`.zh.md` 只給開發者看。章節標題要跟英文版對得上（不比對內容），
- * 而且中文不進出貨組成。核心那一對在 `@nexus/plugin-system-prompt` 的 `core-prompt.test.ts`。
- */
-
 import { readFileSync } from 'node:fs';
 
 import {
@@ -21,7 +16,6 @@ import { shippedPlugins } from './fixtures.js';
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8');
 
-/** 程式碼區塊外的標題行。 */
 function headings(text: string): readonly string[] {
   let fenced = false;
   return text.split('\n').filter((line) => {
@@ -89,7 +83,6 @@ describe('提示詞的中文對照版（#3515）', () => {
       expect(tail.length).toBeGreaterThan(0);
       const listed = [...english.values()].join('\n');
       expect(tail.filter((line) => !listed.includes(line))).toEqual([]);
-      // web 認這個字尾，是工具描述裡唯一的中文。
       const sent = `${fixed.systemText}${JSON.stringify(fixed.wires)}`.replaceAll(
         '「（推薦）」',
         '',

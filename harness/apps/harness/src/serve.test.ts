@@ -20,10 +20,9 @@ import {
   OPTIONAL_ROWS_PATCH,
   serveClient,
 } from './fixtures.js';
-
-/** #3515：echo、goal、submit-record 出廠停用；這個檔的 serve 測試預設疊上（要量出廠清單的另外寫）。 */
-const OPTIONAL_ARGV = ['--patch', OPTIONAL_ROWS_PATCH] as const;
 import { HARNESS_HOME_ENV } from './harness-home.js';
+
+const OPTIONAL_ARGV = ['--patch', OPTIONAL_ROWS_PATCH] as const;
 import { DEFAULT_PORT, parseServeArgs, runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 
@@ -201,8 +200,6 @@ describe('起起來之後', () => {
     });
     expect(running).toBeDefined();
     const started = running as RunningServe;
-    // 印出來的那幾行是人要看的：位址、模型、plugin 清單。疊了 `--patch` 之後，啟動多一行「未稽核的覆蓋層」警告（它排在位址前面），
-    // 這裡只看那幾行，不數那一行。
     const printed = lines.filter((line) => !line.includes('未稽核的覆蓋層'));
     expect(printed[0]).toContain(started.url);
     expect(printed[1]).toContain('假模型');

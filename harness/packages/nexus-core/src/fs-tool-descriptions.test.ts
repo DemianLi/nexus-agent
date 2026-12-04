@@ -40,7 +40,7 @@ describe('filesystemToolDescriptions', () => {
     expect(search).not.toHaveProperty('read_file');
   });
 
-  it('每一支都比基座短', () => {
+  it('沒有一支比基座長出 80 個字元以上', () => {
     for (const [name, text] of Object.entries(all())) {
       expect(text.length, name).toBeLessThan(baseDescription(name).length + 80);
     }
@@ -55,7 +55,6 @@ describe('filesystemToolDescriptions', () => {
     expect(d.grep).toContain('read_file');
     expect(d.read_file).toContain('grep');
     expect(d.write_file).toContain('edit_file');
-    // 覆寫沒讀過的既有檔會被拒，描述不能說不必先讀（#3505）。
     expect(d.write_file).not.toMatch(/read the file first/iu);
   });
 

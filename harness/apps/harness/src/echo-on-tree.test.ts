@@ -73,11 +73,10 @@ async function openThread(
   root: CordisRoot,
   env: NodeJS.ProcessEnv,
   thread: string,
-  // 疊 `--patch` 那一份（echo 掛回來）。E 的寫入口測試不疊：journal 的停用／啟用要自己管得到 echo。
-  patched = true,
+  { journalOnly = false }: { journalOnly?: boolean } = {},
 ) {
   const loaded = await loadDefaultPlugins(
-    { env, ...(patched && { patches: [OPTIONAL_ROWS_PATCH] }) },
+    { env, ...(!journalOnly && { patches: [OPTIONAL_ROWS_PATCH] }) },
     { tree: root.tree },
   );
   const built = await attachedCliAgent({ live: false }, loaded.plugins);
@@ -153,9 +152,8 @@ describe('E：寫入口停用 echo', () => {
     const shipped = readFileSync(shippedConfigPath(), 'utf8');
     const installBefore = installTreeListing();
     const root = newRoot();
-    // 出廠是停用的：先用寫入口把 echo 開起來，之後整段都不疊 `--patch`，讓 journal 是唯一的開關。
     await changePlugin({ op: 'enable', id: 'echo' }, { env });
-    const first = await openThread(root, env, 'open', false);
+    const first = await openThread(root, env, 'open', { journalOnly: true });
     expect(first.names).toContain(ECHO_TOOL_NAME);
     const filesBefore = readdirSync(dir).sort();
     const linesBefore = readJournalText(dir).split('\n').filter(Boolean).length;
@@ -164,7 +162,7 @@ describe('E：寫入口停用 echo', () => {
     expect(readJournalText(dir).split('\n').filter(Boolean).length).toBe(linesBefore + 1);
 
     // 寫入之後**立刻**開的 thread 就看到新值：不靠等待時間的運氣。
-    const second = await openThread(root, env, 'after-disable', false);
+    const second = await openThread(root, env, 'after-disable', { journalOnly: true });
     expect(second.names).not.toContain(ECHO_TOOL_NAME);
     // 樹上那一列也卸了。
     const tree = await root.tree.context();
@@ -177,7 +175,7 @@ describe('E：寫入口停用 echo', () => {
     await expect(echo?.invoke({ message: '嗨' })).resolves.toBe('回聲：嗨');
 
     await changePlugin({ op: 'enable', id: 'echo' }, { env });
-    const third = await openThread(root, env, 'after-enable', false);
+    const third = await openThread(root, env, 'after-enable', { journalOnly: true });
     expect(third.names).toContain(ECHO_TOOL_NAME);
 
     // 沒有任何檔被 Include 寫：出貨檔一個位元組沒變，home 只多紀錄與快照那一類（沒有 tmp、沒有 cordis.yml 副本）。

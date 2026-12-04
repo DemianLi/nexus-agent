@@ -59,7 +59,6 @@ describe('createSearchDescriptionsMiddleware', () => {
     expect(swapped?.function.parameters.properties['glob']?.description).toBe(
       GREP_GLOB_DESCRIPTION,
     );
-    // 其餘三格只換成短說法，型別與預設不動。
     for (const [name, description] of [
       ['path', 'Base directory.'],
       ['max_count', 'Cap on total matches; truncation is noted.'],

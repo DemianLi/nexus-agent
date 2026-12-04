@@ -169,11 +169,6 @@ const selectingSubagentSchema = subagentSchema.extend({
 const SELECTION_DESCRIPTION =
   '\n\n`model` and `reasoning_effort` are optional and need `run_in_background` true; see list_subagent_models.';
 
-/**
- * 基座 `task` 描述換掉的幾段：跟背景矛盾的一次性措辭，與只靠它撐字數的用法清單（#3515）。
- * 逐字錨點，**換的是基座 1.13.1 的原文**；原文變了這裡的比對會落空，`background-delegation.test.ts` 的上游絆索會紅，
- * 那時要重讀新的描述再決定怎麼改。
- */
 export const TASK_DESCRIPTION_REWRITES: readonly (readonly [from: string, to: string])[] = [
   [
     'Launch an ephemeral subagent to handle a complex, multi-step task in an isolated context window.',

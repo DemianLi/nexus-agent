@@ -50,18 +50,20 @@ function tmp(): string {
 }
 
 /** 在一個空的 harness home 底下，用這份 patch 讀一次出貨清單。 */
-async function load(patch?: string, overlay = true): Promise<LoadedPluginConfig> {
+async function load(
+  patch?: string,
+  { journalOnly = false }: { journalOnly?: boolean } = {},
+): Promise<LoadedPluginConfig> {
   const dir = tmp();
   if (patch !== undefined) {
     const file = join(dir, 'cordis.patch.yml');
     writeFileSync(file, patch);
     chmodSync(file, 0o600);
   }
-  // 出貨的 echo、goal、submit-record 出廠停用，兩邊都疊 #3515 的三列當作部署方打開的樣子。
   return loadDefaultPlugins({
     serve: true,
     env: { [HARNESS_HOME_ENV]: dir },
-    ...(overlay && { patches: [OPTIONAL_ROWS_PATCH] }),
+    ...(!journalOnly && { patches: [OPTIONAL_ROWS_PATCH] }),
     warn: () => {},
   });
 }
@@ -80,10 +82,9 @@ async function compare(
   running: string | undefined,
   saved: string | undefined,
   classify?: Parameters<typeof buildPluginSnapshot>[0]['classify'],
-  // 存的那一份要不要疊 #3515 的 overlay：overlay 的 `disabled: false` 會蓋過存檔裡的停用，要比「存的停用」時得關掉。
-  savedOverlay = true,
+  savedOptions: { journalOnly?: boolean } = {},
 ): Promise<{ snapshot: PluginSnapshot; byId: (id: string) => PluginSnapshot['rows'][number] }> {
-  const [a, b] = [await load(running), await load(saved, savedOverlay)];
+  const [a, b] = [await load(running), await load(saved, savedOptions)];
   const snapshot = buildPluginSnapshot({
     running: sourceOf(a),
     saved: sourceOf(b),
@@ -148,12 +149,11 @@ describe('buildPluginSnapshot', () => {
   });
 
   it('goal、sandbox-policy、workspace-changes：關掉是 next-thread，不是 restart', async () => {
-    // 執行中：三列都開著（疊 overlay）；存的：三列關掉、不疊 overlay（它會蓋過存檔的停用）。
     const { byId } = await compare(
       undefined,
       '- id: goal\n  disabled: true\n- id: sandbox-policy\n  disabled: true\n- id: workspace-changes\n  disabled: true\n',
       undefined,
-      false,
+      { journalOnly: true },
     );
     expect(byId('goal').sync).toBe('next-thread');
     expect(byId('sandbox-policy').sync).toBe('next-thread');

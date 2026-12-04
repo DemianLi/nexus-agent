@@ -50,7 +50,6 @@ async function start(
   turns: readonly ScriptedTurn[],
   options: Parameters<typeof startScriptedServe>[1] = {},
 ): Promise<ScriptedServe> {
-  // 前綴有 goal：疊 #3515 的三列（goal 出廠停用）。
   const serve = await startScriptedServe(turns, { optionalRows: true, ...options });
   opened.push(serve);
   return serve;

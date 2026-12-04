@@ -2255,7 +2255,7 @@ serve 啟動時會讀 home 底下幾份狀態檔（[#1507](https://github.com/De
 與沒宣告的外掛工具都是獨佔；外掛工具要重疊，在工具的 `metadata` 上寫 `concurrencySafe: true`（只有剛好是 `true` 才算）。
 **要核准的工具因此一次只問一顆**：同一步裡排前面的先問，後面的等它答完才開卡。
 
-**目標功能出廠停用**：`goal` 那一列在清單裡但 `disabled: true`，要在 `--patch` 覆寫檔把它寫成 `disabled: false` 才有目標、`/goal` 與續行
+**目標功能出廠停用**：`goal` 那一列在清單裡但 `disabled: true`，打開它（例如在 `--patch` 覆寫檔寫 `disabled: false`，或 `plugin enable goal`）才有目標、`/goal` 與續行
 （[升級指南](upgrade-guide/v0.6.2/builtin-tools-trim/guide.md)）。以下講的是打開之後。
 
 **目標自己往下走與否，CLI 與 `serve` 的預設相反**（[#445](https://github.com/DemianLi/nexus-agent/issues/445)）。

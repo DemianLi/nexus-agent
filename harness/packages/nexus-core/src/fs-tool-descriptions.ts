@@ -1,9 +1,9 @@
 /**
  * 基座檔案工具的描述，換成講我們實際行為的精簡英文（[#1563](https://github.com/DemianLi/nexus-agent/issues/1563)、[#3515](https://github.com/DemianLi/nexus-agent/issues/3515)）。
  *
- * 只留選這支與填參數要用的句子，並寫清跟相似工具的分工。換的方式是 `createFilesystemMiddleware` 的
+ * 換的方式是 `createFilesystemMiddleware` 的
  * `customToolDescriptions`（認 `ls`、`read_file`、`write_file`、`edit_file`、`delete`、`glob`、`grep`、`execute`，`deepagents@1.13.1`，
- * `dist/langsmith-zm0ILQsV.js:2363-2407`）。每一支仍對照基座原文的第一句：升版改了就拋，要重新看它的新描述有沒有多出該講的行為。
+ * `dist/langsmith-zm0ILQsV.js:2363-2407`）。
  *
  * 行號那一句寫 tab（[#2286](https://github.com/DemianLi/nexus-agent/issues/2286)）：基座寫「two spaces」、實際是 tab
  * （`formatContentWithLineNumbers`，`dist/langsmith-zm0ILQsV.js:155`），帶著前綴 `write_file` 不會出錯，只會靜靜把檔案寫壞。
@@ -34,9 +34,8 @@ export interface MountedDescriptionMiddleware {
 
 /** `createFilesystemMiddleware` 的 `customToolDescriptions` 形狀。 */
 export type FilesystemToolDescriptions = Readonly<
-  Partial<
-    Record<'read_file' | 'write_file' | 'grep' | 'glob' | 'ls' | 'edit_file' | 'delete', string>
-  >
+  Record<'ls' | 'write_file' | 'edit_file' | 'delete', string> &
+    Partial<Record<'read_file' | 'grep' | 'glob', string>>
 >;
 
 /** 各工具基座原描述的第一句（升版絆索）。 */
@@ -90,7 +89,6 @@ function baseDescriptionsOf(): Readonly<Record<string, string>> {
   return baseDescriptions;
 }
 
-/** 基座原描述的第一句還在才換；不在就拋，讓升版時的改動顯形。 */
 function replace(tool: keyof typeof BASE_DESCRIPTION_HEADS, text: string): string {
   const head = BASE_DESCRIPTION_HEADS[tool];
   if (!(baseDescriptionsOf()[tool] ?? '').startsWith(head)) {
@@ -106,7 +104,7 @@ function replace(tool: keyof typeof BASE_DESCRIPTION_HEADS, text: string): strin
  *
  * @param mounted - 這次組裝掛了哪幾顆。
  * @param options - `tool-fs` 設定（#1605）：`read_file` 描述裡的預設行數用 `readLimit`；缺席用 {@link READ_LIMIT}。
- * @returns 要交給 `createFilesystemMiddleware({ customToolDescriptions })` 的表；`ls`、`write_file`、`edit_file`、`delete` 永遠在裡面。
+ * @returns 要交給 `createFilesystemMiddleware({ customToolDescriptions })` 的表。
  */
 export function filesystemToolDescriptions(
   mounted: MountedDescriptionMiddleware,

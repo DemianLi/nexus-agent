@@ -720,7 +720,6 @@ export function liveModelPatch(
   };
   // `time-context` 關掉：兩次跑（不重啟與重啟）要逐位元組相同，而讀數帶牆鐘秒數（#1625，見 `withoutTimeContext`）。
   const off = options.timeContext === true ? '' : TIME_CONTEXT_OFF_PATCH_ROWS;
-  // echo、goal、submit-record 出廠停用（#3515）：這一族比的是「出貨組成＋歷史來源」，三列照舊打開。
   return `${stringify([row])}${off}${optionalRowsFlagsText()}${HISTORY_SOURCE_PATCH_ROWS}${extra}\n`;
 }
 

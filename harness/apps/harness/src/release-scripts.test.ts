@@ -182,7 +182,6 @@ describe('出貨清單的 name', () => {
   it('真的 cordis.yml／cordis.serve.yml：每個 - id: 都取得到一個 name', () => {
     for (const file of ['cordis.yml', 'cordis.serve.yml']) {
       const text = readFileSync(join(ROOT, 'harness/apps/harness', file), 'utf8');
-      // 停用的列不進 `shippedNames`（它只收會跑的），所以期望數是「列數減停用數」。
       const rows = (text.match(/^- id:/gmu) ?? []).length;
       const disabled = (text.match(/^ {2}disabled: true$/gmu) ?? []).length;
       expect(shippedNames(text)).toHaveLength(rows - disabled);

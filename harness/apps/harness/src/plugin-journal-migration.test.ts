@@ -158,7 +158,6 @@ describe('第一次啟動遷移', () => {
     await prepareJournal({ env });
     const journalBefore = readFileSync(journalPathOf(dir));
 
-    // 挑出貨時啟用的列（goal 出廠已停用，它的 disabled 會是假的、這條就守不住了）。
     const planted = legacy(
       dir,
       '- id: plan-mode\n  disabled: true\n- id: skills\n  disabled: true\n',
@@ -168,7 +167,6 @@ describe('第一次啟動遷移', () => {
     expect(again.status).toBe('present');
 
     const loaded = await loadDefaultPlugins({ env, warn: (message) => warnings.push(message) });
-    // 不讀：plan-mode 沒被停用；紀錄裡原本的 todo 還是停用。
     expect(loaded.entries.find((entry) => entry.id === 'plan-mode')?.disabled).not.toBe(true);
     expect(loaded.entries.find((entry) => entry.id === 'todo')?.disabled).toBe(true);
     expect(warnings).toHaveLength(1);

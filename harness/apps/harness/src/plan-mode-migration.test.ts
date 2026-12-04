@@ -34,7 +34,6 @@ import type { ScriptedChatModel } from './scripted-model.js';
 const BASELINE = new URL('./plan-mode-migration.baseline.json', import.meta.url);
 const PLAN = '# 計劃\n\n先看再改。';
 
-// 出貨停用的三列（#3515）要掛回來，這份對照組錄的是 goal 還在清單裡的那一版。
 const shipped = withoutTimeContext(await shippedPluginsWithOptionalRows());
 const GUIDANCE = (shipped.find((entry) => entry.id === 'plan-mode')?.config as { guidance: string })
   .guidance;

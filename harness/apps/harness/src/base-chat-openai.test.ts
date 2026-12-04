@@ -309,7 +309,6 @@ function withoutOpenAIVersion(outcome: Outcome): Outcome {
   return outcome;
 }
 
-/** 把 `$schema` 與 `additionalProperties: false` 從一份 JSON 拿掉；差分的假工具沒有同名的參數或資料。 */
 function withoutNoise(node: unknown): unknown {
   if (Array.isArray(node)) return node.map(withoutNoise);
   if (typeof node !== 'object' || node === null) return node;
@@ -322,7 +321,6 @@ function withoutNoise(node: unknown): unknown {
   );
 }
 
-/** 任何深度上的工具定義（`{ function: { parameters } }`，非 `strict`）換成我們送的參數 schema。 */
 function slimToolDefinitions(node: unknown): unknown {
   if (Array.isArray(node)) return node.map(slimToolDefinitions);
   if (typeof node !== 'object' || node === null) return node;

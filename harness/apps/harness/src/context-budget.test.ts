@@ -1,15 +1,7 @@
-/**
- * 固定佔用的上限（#3515）：系統提示詞與內建工具 schema 的 token，完整版與嵌入版各自、兩項分開，都不超過上限。
- *
- * 地端窗口只有 32K，常駐的部分一長，留給對話的就少。MCP 與宿主頁的 `page__` 工具由部署端決定，不算在內。
- * token 用實際送出內容的位元組除以量到的比例估，跟模型的切詞有出入，所以這是回歸的絆索，不是地端的實數。
- */
-
 import { describe, expect, it } from 'vitest';
 
 import { type Block, bytesOf, FIXED_PROFILES, measureFixed } from './context-budget.fixture.js';
 
-/** 兩項各自的上限（模型端的 `prompt_tokens`）。 */
 const TOKEN_BUDGET = 3500;
 
 /**
@@ -54,7 +46,6 @@ describe('固定佔用的上限（#3515）', () => {
       expect(Math.ceil(fixed.toolsBytes / TOOL_BYTES_PER_TOKEN), tools).toBeLessThanOrEqual(
         TOKEN_BUDGET,
       );
-      // 回覆語言規則要在實際送出的系統提示詞裡；模型照不照做離線測不到。
       expect(fixed.systemText).toContain('Traditional Chinese (zh-TW)');
     },
   );

@@ -41,7 +41,6 @@ import type { ScriptedTurn } from './scripted-model.js';
 
 const BASELINE = new URL('./sandbox-policy-on-tree.baseline.json', import.meta.url);
 const LOOPS: readonly AgentLoopKind[] = ['langgraph', 'native'];
-// 出貨停用的三列（#3515）要掛回來，這份對照組才是 goal 等在清單裡的那一版。
 const shipped = await shippedPluginsWithOptionalRows();
 
 const cleanups: (() => Promise<void> | void)[] = [];

@@ -257,7 +257,7 @@ async function packageFacts(packagesRoot: string, dir: string): Promise<PackageF
 
 type BoundTool = { name: string; description?: string };
 
-/** 一次組裝裡模型實際綁到的工具，依名字索引；跟模型轉接層送出去的是同一支轉換。 */
+/** 一次組裝裡模型實際綁到的工具，依名字索引。 */
 function boundCatalogTools(bound: readonly unknown[]): Map<string, CatalogTool> {
   const tools = new Map<string, CatalogTool>();
   for (const candidate of bound) {
@@ -334,7 +334,6 @@ async function shippedTools(tempRoot: string): Promise<{
   /** 授權清單打開之後內容跟出廠不同的同名工具，值是打開之後的那一份。 */
   optionalVariants: Map<string, CatalogTool>;
 }> {
-  // 出廠停用的列也掛回來列：部署方打開之後模型看到的字一樣要能審。區段註記哪些是停用的。
   const shipped = await shippedPluginsWithOptionalRows();
   const bound = new Map<string, CatalogTool>();
   for (const workspace of [undefined, tempRoot]) {
