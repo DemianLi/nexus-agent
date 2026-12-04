@@ -1,7 +1,8 @@
 //! 會話日誌的寫入端在組合行程裡的那一層：葉子經橋叫 `log_open`／`log_append`／`log_flush`／`log_close`，
 //! 另一條執行緒握著 [`Writer`]、做 `write` 與 `fsync`，做完經自管道叫醒主迴圈回覆。主迴圈同時跑前台轉送與心跳，不能在那裡落盤。
 //!
-//! - `log_append` 的回覆就是落盤確認。窗口是 [`WINDOW`]：第一批進來開窗，到期一起寫；收尾事件一到就寫。
+//! - `log_append` 的回覆就是落盤確認。窗口是 [`WINDOW`]：第一批進來開窗，到期一起寫；收尾事件一到就寫；上一次寫的期間
+//!   到的不再等窗口，接著寫（TS 的協調器排空時也是這樣）。
 //! - 寫失敗：行留著、記一行、之後的 `log_append` 照收但直接回錯，下一次 `log_flush` 或 `log_close` 重試。
 //! - 一行大於一框時葉子分段送，`more` 的那幾段只暫存、馬上回。
 //! - 葉子斷線：留著的行先寫，再放掉全部寫入器（放租約）。舊連線的呼叫不回。
@@ -56,7 +57,12 @@ enum Start {
 }
 
 enum Job {
-    Call { generation: u64, call: u64, op: Op },
+    Call {
+        generation: u64,
+        call: u64,
+        arrived: Instant,
+        op: Op,
+    },
     Reset,
     Stop,
 }
@@ -114,6 +120,7 @@ impl LogPort {
                     .send(Job::Call {
                         generation,
                         call,
+                        arrived: Instant::now(),
                         op,
                     })
                     .is_err()
@@ -194,6 +201,9 @@ fn parse(root: &Path, method: &str, payload: &Value) -> Result<Op, &'static str>
     };
     Ok(match method {
         "log_open" => {
+            if Path::new(text("root")?) != root {
+                return Err("葉子解出的會話日誌根和組合行程的不是同一個");
+            }
             let store_dir = root.join(name("project")?);
             let session_dir = store_dir.join(name("directory")?);
             Op::Open {
@@ -239,6 +249,8 @@ struct Session {
     /// 等這一批落盤的 `log_append`。
     waiting: Vec<(u64, u64)>,
     due: Option<Instant>,
+    /// 上一次寫完的時刻。
+    written: Option<Instant>,
     /// 上一次寫失敗的原因；有值時只有明確的 flush／close 重試。
     failed: Option<String>,
 }
@@ -252,6 +264,7 @@ impl Session {
             partial: Vec::new(),
             waiting: Vec::new(),
             due: None,
+            written: None,
             failed: None,
         }
     }
@@ -289,15 +302,24 @@ impl Worker {
                 Some(at) => inbox.recv_timeout(at.saturating_duration_since(Instant::now())),
                 None => inbox.recv().map_err(|_| RecvTimeoutError::Disconnected),
             };
-            match job {
-                Ok(Job::Call {
-                    generation,
-                    call,
-                    op,
-                }) => self.handle(generation, call, op),
-                Ok(Job::Reset) => self.release_all(),
-                Ok(Job::Stop) | Err(RecvTimeoutError::Disconnected) => return self.release_all(),
-                Err(RecvTimeoutError::Timeout) => {}
+            let mut next = match job {
+                Ok(job) => Some(job),
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => return self.release_all(),
+            };
+            // 到期寫之前先收完排著的：窗口可能在寫別批的時候就過了，一個一個寫會一行一次 `fsync`。
+            while let Some(job) = next {
+                match job {
+                    Job::Call {
+                        generation,
+                        call,
+                        arrived,
+                        op,
+                    } => self.handle(generation, call, arrived, op),
+                    Job::Reset => self.release_all(),
+                    Job::Stop => return self.release_all(),
+                }
+                next = inbox.try_recv().ok();
             }
             let now = Instant::now();
             let ready: Vec<u64> = self
@@ -321,7 +343,7 @@ impl Worker {
         self.waker.wake();
     }
 
-    fn handle(&mut self, generation: u64, call: u64, op: Op) {
+    fn handle(&mut self, generation: u64, call: u64, arrived: Instant, op: Op) {
         let missing = || service("沒有這個寫入把手");
         match op {
             Op::Open { layout, id, start } => {
@@ -349,7 +371,9 @@ impl Worker {
                 if closes {
                     self.write_out(log);
                 } else {
-                    session.due.get_or_insert_with(|| Instant::now() + WINDOW);
+                    let queued = session.written.is_some_and(|written| arrived <= written);
+                    let wait = if queued { Duration::ZERO } else { WINDOW };
+                    session.due.get_or_insert(arrived + wait);
                 }
             }
             Op::Flush { log } => {
@@ -399,7 +423,9 @@ impl Worker {
         let outcome = if session.buffer.is_empty() {
             Ok(())
         } else {
-            session.writer.append(&session.buffer)
+            let outcome = session.writer.append(&session.buffer);
+            session.written = Some(Instant::now());
+            outcome
         };
         let reply = match outcome {
             Ok(()) => {

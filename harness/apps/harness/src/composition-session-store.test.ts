@@ -15,7 +15,7 @@ import {
   SessionAlreadyExistsError,
 } from '@nexus/core';
 import type { SessionEvent, StoredSessionHeader } from '@nexus/core';
-import type { Json } from '@nexus/host-bridge';
+import { PairSendError, type Json } from '@nexus/host-bridge';
 
 import {
   createCompositionSessionStore,
@@ -110,6 +110,7 @@ describe('寫入交給組合行程', () => {
     const paths = sessionPathsIn(dir, ID);
     expect(methods()).toEqual(['log_open', 'log_append', 'log_flush', 'log_close']);
     expect(calls[0]?.payload).toEqual({
+      root,
       id: ID,
       project: 'project',
       directory: basename(paths.sessionDirectory),
@@ -267,6 +268,46 @@ describe('createSessionLogLink', () => {
     drain();
     await first;
     expect(sent).toEqual(['a']);
+  });
+
+  it('沒送出去：busy 等一下重送，斷線就讓 send 拒絕', async () => {
+    const { fake, sent } = client();
+    const refusals = [
+      new PairSendError('busy', '滿了'),
+      undefined,
+      new PairSendError('not_connected', '斷了'),
+    ];
+    const call = fake.call;
+    fake.call = (method: string) => {
+      const refusal = refusals.shift();
+      if (refusal === undefined) return call(method);
+      const rejected = Promise.reject<Json>(refusal);
+      return rejected;
+    };
+    const link = createSessionLogLink();
+    link.connect(fake);
+
+    await link.send('a', null);
+    expect(sent).toEqual(['a']);
+    await expect(link.send('b', null)).rejects.toThrow('斷了');
+  });
+
+  it('中間一段沒送出去：append 拒絕，同一批重送從頭來', async () => {
+    let sends = 0;
+    const calls: string[] = [];
+    const link: SessionLogLink = {
+      async send(method) {
+        if (method === 'log_append' && (sends += 1) === 2) throw new Error('橋斷了');
+        calls.push(method);
+        return { reply: Promise.resolve(method === 'log_open' ? { log: 1 } : null) };
+      },
+    };
+    const stored = createCompositionSessionStore(local(), link).create(header());
+    const big = event(0, 'model/usage', { text: 'x'.repeat(LOG_CHUNK_UNITS * 2) });
+
+    await expect(stored.append([big])).rejects.toThrow('橋斷了');
+    // seq 沒前進：同一顆還能再送。
+    await stored.append([big]);
   });
 
   it(`同時最多 ${String(LOG_CALLS_IN_FLIGHT)} 個在飛，回了一個才送下一個`, async () => {

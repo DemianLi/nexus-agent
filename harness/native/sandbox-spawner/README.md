@@ -253,8 +253,8 @@ nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑
 - `drain`：loop 不在這裡，記一行、不理。
 - 葉子斷線：行程照活，等下一則 `leaf{pid}`。
 - 給了 `--session-log-root` 就替葉子寫會話日誌（#2571，`host/src/composition/log_port.rs`）：橋上多收 `log_open`、`log_append`、`log_flush`、`log_close`，寫入在另一條執行緒，落盤步驟見下面〈會話日誌寫入端 `session_log`〉。
-  - `log_open` 帶 `id`、`project`、`directory`、`log`、`tombstone`（四個名字都要是單一路徑元件），新會話再帶 `header`（含換行的一行），續接帶 `events`（磁碟上該有幾顆，對不上就拒絕）；回 `{log: 把手}`。新會話到第一次寫才發佈、拿寫租約，撞名與租約被佔也在那時才回錯。
-  - `log_append` 帶 `log` 與 `lines`；`more: true` 是一行還沒送完的一段，立刻回。其餘等落盤才回 `{bytes}`：最多等 10 ms 併批，含 `turn/end`／`turn/failed` 就立刻寫。
+  - `log_open` 帶 `root`（葉子解出的會話日誌根，要和 `--session-log-root` 相同）、`id`、`project`、`directory`、`log`、`tombstone`（四個名字都要是單一路徑元件），新會話再帶 `header`（含換行的一行），續接帶 `events`（磁碟上該有幾顆，對不上就拒絕）；回 `{log: 把手}`。新會話到第一次寫才發佈、拿寫租約，撞名與租約被佔也在那時才回錯。
+  - `log_append` 帶 `log` 與 `lines`；`more: true` 是一行還沒送完的一段，立刻回。其餘等落盤才回 `{bytes}`：最多等 10 ms 併批，含 `turn/end`／`turn/failed` 就立刻寫；上一次寫的期間到的接著寫、不再等。
   - 寫失敗：截回、行留著、暫停自動寫入、stderr 一行；只有 `log_flush`／`log_close` 重試。撞名與租約被佔的錯誤訊息以 `already_exists:`、`locked:` 開頭。
   - 葉子斷線：收到的行寫完、把手全部作廢、放掉寫租約。
 - 協定錯誤，以 3 結束：第一框不是同一版的 `hello`；解不開的框或訊息；第一則 `ready` 之前的 `bind`；thread 跟第一次不同、或不是 UTF-8 的 `bind`；現在的葉子已經綁了、`attach` 還沒回、或已經有一則 `bind` 留著時又來的 `bind`。

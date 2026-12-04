@@ -376,7 +376,7 @@ export interface LaunchContext {
   /** 專案那層 `.env` 所在的目前資料夾；省略是 `process.cwd()`。測試才傳。 */
   readonly cwd?: string;
   /** 解會話日誌的根，只在起組合行程時呼叫。 */
-  readonly sessionLogRoot?: () => string;
+  readonly sessionLogRoot?: () => string | undefined;
 }
 
 /**

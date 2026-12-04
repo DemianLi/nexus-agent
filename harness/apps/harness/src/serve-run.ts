@@ -2695,7 +2695,14 @@ export async function serveMain(): Promise<void> {
         flag: parsed.processModel,
         env: process.env,
         platform: process.platform,
-        sessionLogRoot: () => resolveSessionLogDir(parsed, process.cwd(), process.env),
+        // 解不出來不擋啟動：落盤掛著的話對話行程自己會拋同一個錯。
+        sessionLogRoot: () => {
+          try {
+            return resolveSessionLogDir(parsed, process.cwd(), process.env);
+          } catch {
+            return undefined;
+          }
+        },
       });
     }
   } catch (error) {

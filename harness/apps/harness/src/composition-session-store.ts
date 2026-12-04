@@ -12,13 +12,14 @@
 
 import {
   SessionAlreadyExistsError,
+  SessionAlreadyOwnedError,
   SessionHandleClosedError,
   type ResumedStoredSession,
   type SessionEvent,
   type StoredSession,
   type StoredSessionHeader,
 } from '@nexus/core';
-import type { Json } from '@nexus/host-bridge';
+import { PairSendError, type Json } from '@nexus/host-bridge';
 
 import {
   encodeAppendBatch,
@@ -42,7 +43,7 @@ export interface SessionLogClient {
 
 /** 送一個日誌呼叫。 */
 export interface SessionLogLink {
-  /** 排上橋就完成，呼叫照送出的順序到組合行程；`reply` 是它的回覆。 */
+  /** 排上橋就完成，呼叫照送出的順序到組合行程；`reply` 是它的回覆。沒送出去就拒絕。 */
   send(method: string, payload: Json): Promise<{ readonly reply: Promise<Json> }>;
 }
 
@@ -66,11 +67,21 @@ export function createSessionLogLink(): SessionLogLink & {
     },
     async send(method, payload) {
       const client = await connected;
-      // 斷了就照送：`call` 自己拒絕。
-      while (!lost && (client.paused || inFlight.size >= LOG_CALLS_IN_FLIGHT)) {
-        await (client.paused ? client.writable() : Promise.race(inFlight));
+      let reply: Promise<Json>;
+      for (;;) {
+        // 斷了就照送：`call` 自己拒絕。
+        while (!lost && (client.paused || inFlight.size >= LOG_CALLS_IN_FLIGHT)) {
+          await (client.paused ? client.writable() : Promise.race(inFlight));
+        }
+        reply = client.call(method, payload);
+        const refused = await refusalOf(reply);
+        if (refused === undefined) break;
+        if (refused.reason !== 'busy' && refused.reason !== 'paused') throw refused;
+        // 別的呼叫佔滿了橋的名額：等自己的回一個，沒有就讓一圈。
+        await (inFlight.size > 0
+          ? Promise.race(inFlight)
+          : new Promise((resolve) => setImmediate(resolve)));
       }
-      const reply = client.call(method, payload);
       const settled: Promise<void> = reply
         .then(
           () => undefined,
@@ -81,6 +92,20 @@ export function createSessionLogLink(): SessionLogLink & {
       return { reply };
     },
   };
+}
+
+/**
+ * `call` 沒送出去時回那個錯。`PairClient` 這種情形回的是已經拒絕的 promise，所以它的回呼排在下面那個 microtask 前面。
+ */
+function refusalOf(reply: Promise<Json>): Promise<PairSendError | undefined> {
+  return new Promise((resolve) => {
+    reply.catch((error: unknown) => {
+      if (error instanceof PairSendError) resolve(error);
+    });
+    queueMicrotask(() => {
+      resolve(undefined);
+    });
+  });
 }
 
 /** 在碼點邊界上把 `text` 切成每塊最多 `units` 個 UTF-16 單位。 */
@@ -102,6 +127,15 @@ function fieldOf(reply: Json, key: string): number | undefined {
   if (typeof reply !== 'object' || reply === null || Array.isArray(reply)) return undefined;
   const value = (reply as { readonly [name: string]: Json })[key];
   return typeof value === 'number' ? value : undefined;
+}
+
+/** 撞名與租約被佔在寫入時才知道；型別照 TS 後端。 */
+function typed(id: string, error: unknown): unknown {
+  if (!(error instanceof Error)) return error;
+  if (error.message.startsWith('already_exists:')) {
+    return new SessionAlreadyExistsError(id, { cause: error });
+  }
+  return error.message.startsWith('locked:') ? new SessionAlreadyOwnedError(id) : error;
 }
 
 class CompositionStoredSession implements StoredSession {
@@ -191,11 +225,7 @@ class CompositionStoredSession implements StoredSession {
     } catch (error: unknown) {
       this.#failed = true;
       this.#handOver?.written();
-      // 發佈撞上同名的世代檔在寫入時才知道；型別照 TS 後端。
-      if (error instanceof Error && error.message.startsWith('already_exists:')) {
-        throw new SessionAlreadyExistsError(this.#id, { cause: error });
-      }
-      throw error;
+      throw typed(this.#id, error);
     }
     this.#failed = false;
     this.#settled(answer);

@@ -744,6 +744,7 @@ class JsonlStoredSession implements StoredSession {
       return {
         open: {
           id,
+          root: dirname(this.#directory),
           project: basename(this.#directory),
           directory: basename(this.#sessionDirectory),
           log: basename(this.#logPath()),

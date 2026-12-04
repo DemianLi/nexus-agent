@@ -875,9 +875,9 @@ fn log_event(seq: u64, kind: &str) -> String {
     format!("{{\"type\":\"{kind}\",\"seq\":{seq},\"time\":1,\"data\":{{}}}}\n")
 }
 
-fn log_names() -> serde_json::Value {
+fn log_names(rig: &Rig) -> serde_json::Value {
     serde_json::json!({
-        "id": "t", "project": "p", "directory": "t",
+        "root": rig.dir.join("logs"), "id": "t", "project": "p", "directory": "t",
         "log": "session.v56.jsonl", "tombstone": "t.header.json"
     })
 }
@@ -926,8 +926,8 @@ impl Leaf {
         outcome
     }
 
-    fn create_log(&mut self, id: u64) -> u64 {
-        let mut payload = log_names();
+    fn create_log(&mut self, rig: &Rig, id: u64) -> u64 {
+        let mut payload = log_names(rig);
         payload["header"] = LOG_HEADER.into();
         self.call_log(id, "log_open", payload).unwrap()["log"]
             .as_u64()
@@ -942,7 +942,7 @@ fn log_file(rig: &Rig) -> PathBuf {
 #[test]
 fn an_append_is_answered_only_once_it_is_on_disk() {
     let (rig, mut leaf) = writing("log-append");
-    let log = leaf.create_log(1);
+    let log = leaf.create_log(&rig, 1);
     assert!(!log_file(&rig).exists());
 
     leaf.ask(
@@ -979,7 +979,7 @@ fn an_append_is_answered_only_once_it_is_on_disk() {
 #[test]
 fn disconnecting_writes_what_was_sent_and_releases_the_lease() {
     let (mut rig, mut leaf) = writing("log-gone");
-    let log = leaf.create_log(1);
+    let log = leaf.create_log(&rig, 1);
     leaf.ask(
         2,
         "log_append",
@@ -998,7 +998,7 @@ fn disconnecting_writes_what_was_sent_and_releases_the_lease() {
     rig.command(&ConversationCommand::Leaf { pid: me() });
     let mut next = Leaf::join(&rig);
     next.register();
-    let mut resume = log_names();
+    let mut resume = log_names(&rig);
     resume["events"] = 1.into();
     // 舊把手跟著舊連線走了，新的葉子拿得到租約、讀得到那一顆。
     let opened = next.call_log(1, "log_open", resume).unwrap()["log"]
@@ -1012,22 +1012,27 @@ fn disconnecting_writes_what_was_sent_and_releases_the_lease() {
 #[test]
 fn resume_refuses_a_different_event_count_and_names_stay_under_the_root() {
     let (rig, mut leaf) = writing("log-refuse");
-    let log = leaf.create_log(1);
+    let log = leaf.create_log(&rig, 1);
     leaf.call_log(2, "log_flush", serde_json::json!({ "log": log }))
         .unwrap();
     leaf.call_log(3, "log_close", serde_json::json!({ "log": log }))
         .unwrap();
 
-    let mut resume = log_names();
+    let mut resume = log_names(&rig);
     resume["events"] = 1.into();
     assert!(leaf.call_log(4, "log_open", resume).is_err());
 
     for (id, escape) in ["..", "a/b", "/etc", ""].into_iter().enumerate() {
-        let mut payload = log_names();
+        let mut payload = log_names(&rig);
         payload["project"] = escape.into();
         payload["header"] = LOG_HEADER.into();
         let got = leaf.call_log(5 + id as u64, "log_open", payload);
         assert_eq!(got.unwrap_err().code, ErrorCode::BadPayload, "{escape:?}");
     }
+    let mut elsewhere = log_names(&rig);
+    elsewhere["root"] = rig.dir.join("other").to_str().unwrap().into();
+    elsewhere["header"] = LOG_HEADER.into();
+    let got = leaf.call_log(9, "log_open", elsewhere);
+    assert_eq!(got.unwrap_err().code, ErrorCode::BadPayload);
     assert_eq!(std::fs::read_to_string(log_file(&rig)).unwrap(), LOG_HEADER);
 }

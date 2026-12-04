@@ -802,6 +802,21 @@ describe('組合行程開關（#3419）', () => {
     expect(value).toBe(join(launchDir, 'nexus-composition'));
   });
 
+  it('supervisorLaunch：會話日誌根只給組合行程（#2571）', () => {
+    const composition = '/opt/nexus/native/nexus-composition';
+    const on = supervisorLaunch({ ...input, composition, sessionLogRoot: '/logs' }).args;
+    const at = on.indexOf('--session-log-root');
+    expect(on.slice(at - 1, at + 3)).toEqual([
+      '--composition-arg',
+      '--session-log-root',
+      '--composition-arg',
+      '/logs',
+    ]);
+    expect(supervisorLaunch({ ...input, sessionLogRoot: '/logs' }).args).not.toContain(
+      '--session-log-root',
+    );
+  });
+
   it('supervisorLaunch：給了期望樹就帶 --composition-arg --tree 與對話行程的 --kernel；沒給 composition 時不帶 --tree（#3444、#3027）', () => {
     const kernelTree = { file: '/h/composition-tree.json' };
     const on = supervisorLaunch({

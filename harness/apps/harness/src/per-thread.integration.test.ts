@@ -68,6 +68,7 @@ import { PLUGIN_SNAPSHOT_FILE_NAME } from './plugin-snapshot.js';
 import { HOST_PLUGINS_FILE, SUPERVISOR_AUDIT_FILE } from './process-launcher.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { scriptedPatchText } from './scripted-serve.js';
+import { measureDurability } from './measure/session-log-durability.js';
 import {
   decodeConversationReport,
   encodeConversationCommand,
@@ -1823,9 +1824,6 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
   },
 );
 
-/** 量 append 到落盤確認各幾次。 */
-const LATENCY_SAMPLES = 40;
-
 describe.skipIf(COMPOSITION === undefined)(
   '真的組合行程寫會話日誌（#2571）：這個測試自己當監督行程與葉子',
   () => {
@@ -1935,7 +1933,7 @@ describe.skipIf(COMPOSITION === undefined)(
       );
       const held = composed.create(headerOf('thread-held'));
       await held.append([event(0, 'turn/start')]);
-      await expect(held.flush()).rejects.toThrow('locked:');
+      await expect(held.flush()).rejects.toBeInstanceOf(SessionAlreadyOwnedError);
       expect(existsSync(paths.log)).toBe(false);
       // 放掉之後留著的那一行由下一次 flush 寫下去。
       if ('release' in lease) await lease.release();
@@ -1945,54 +1943,43 @@ describe.skipIf(COMPOSITION === undefined)(
       await again.stored.close();
     }, 60_000);
 
-    it(`append 到落盤確認的延遲：TS 直接寫對組合行程寫，各 ${String(LATENCY_SAMPLES)} 次（只印數字）`, async () => {
+    it('append 到落盤確認的延遲：#3566 的量具，TS 寫對組合行程寫（只印數字）', async () => {
       const { local, link, pid } = await pairWithComposition();
-      const time = async (run: () => Promise<unknown>) => {
-        const from = performance.now();
-        await run();
-        return performance.now() - from;
+      let ack: Promise<unknown> = Promise.resolve();
+      const watched = {
+        async send(...call: Parameters<typeof link.send>) {
+          const sent = await link.send(...call);
+          if (call[0] === 'log_append') ack = sent.reply;
+          return sent;
+        },
       };
-      const summary = (samples: readonly number[]) =>
-        `p50 ${percentile(samples, 50).toFixed(2)} ms、p95 ${percentile(samples, 95).toFixed(2)} ms`;
-
-      for (const type of ['model/usage', 'turn/end']) {
-        const direct = local().create(headerOf(`direct-${type.replace('/', '-')}`));
-        const before: number[] = [];
-        for (let seq = 0; seq < LATENCY_SAMPLES; seq += 1) {
-          before.push(await time(() => direct.append([event(seq, type)])));
-        }
-        await direct.close();
-
-        // 組合行程那一側量的是 `log_append` 送出到回覆：回覆就是落盤確認。
-        const id = `composed-${type.replace('/', '-')}`;
-        let ack: Promise<unknown> = Promise.resolve();
-        const timed = createCompositionSessionStore(local(), {
-          async send(method, payload) {
-            const sent = await link.send(method, payload);
-            if (method === 'log_append') ack = sent.reply;
-            return sent;
-          },
-        }).create(headerOf(id));
-        await timed.flush();
-        const after: number[] = [];
-        for (let seq = 0; seq < LATENCY_SAMPLES; seq += 1) {
-          after.push(
-            await time(async () => {
-              await timed.append([event(seq, type)]);
-              await ack;
-            }),
+      const workload = { steps: 10, eventsPerBurst: 8, payloadBytes: 1024, gapMs: 2, idleMs: 40 };
+      for (let run = 1; run <= 3; run += 1) {
+        const before = await measureDurability({ store: local(), workload });
+        // 產品的組合模式：協調器窗口 0，10 ms 的窗口在組合行程，`log_append` 的回覆就是落盤確認。
+        const after = await measureDurability({
+          store: createCompositionSessionStore(local(), watched),
+          workload,
+          windowMs: 0,
+          durable: () => ack,
+        });
+        for (const [label, result] of [
+          ['TS 寫', before],
+          ['組合行程寫', after],
+        ] as const) {
+          expect(result.unconfirmed).toBe(0);
+          const { appendToDurableMs: a, barrierWaitMs: b } = result;
+          console.log(
+            `[#2571 量測] run ${String(run)} ${label}：append→落盤 p50 ${a.p50.toFixed(2)} ms、` +
+              `p99 ${a.p99.toFixed(2)} ms；屏障 p50 ${b.p50.toFixed(2)} ms、p99 ${b.p99.toFixed(2)} ms；` +
+              `${String(result.batches)} 批`,
           );
         }
-        await timed.close();
-        expect(after).toHaveLength(LATENCY_SAMPLES);
-        const status = `/proc/${String(pid)}/status`;
-        if (existsSync(status)) {
-          const rss = /VmRSS:\s*(\d+ kB)/u.exec(readFileSync(status, 'utf8'))?.[1];
-          console.log(`[#2571 量測] 寫過 ${type} 之後組合行程 VmRSS ${String(rss)}`);
-        }
-        console.log(
-          `[#2571 量測] ${type} append 到落盤確認：TS 直接寫 ${summary(before)}；組合行程 ${summary(after)}`,
-        );
+      }
+      const status = `/proc/${String(pid)}/status`;
+      if (existsSync(status)) {
+        const rss = /VmRSS:\s*(\d+ kB)/u.exec(readFileSync(status, 'utf8'))?.[1];
+        console.log(`[#2571 量測] 量完之後組合行程 VmRSS ${String(rss)}`);
       }
     }, 120_000);
   },
