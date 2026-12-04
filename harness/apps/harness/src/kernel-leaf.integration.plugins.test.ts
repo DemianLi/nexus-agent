@@ -10,7 +10,8 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { loadPlugins, SessionRegistry } from '@nexus/core';
+import { loadPlugins, runApprovalGate, SessionRegistry } from '@nexus/core';
+import type { NexusPlugin, PreToolDecision } from '@nexus/core';
 import type { FsLookupService } from '@nexus/fs';
 import { PairClient } from '@nexus/host-bridge';
 import { AGENT_INSTRUCTIONS_MIDDLEWARE_NAME } from '@nexus/plugin-agent-instructions';
@@ -18,6 +19,7 @@ import { ASK_USER_QUESTION_TOOL_NAME, DELEGATED_CALLER_MESSAGE } from '@nexus/pl
 import { PRESENT_TOOL_NAME } from '@nexus/plugin-present';
 import { RUN_JAVASCRIPT_TOOL_NAME } from '@nexus/plugin-quickjs';
 import { DEFAULT_SKILLS_SOURCE } from '@nexus/plugin-skills';
+import { SUBMIT_RECORD_TOOL_NAME } from '@nexus/plugin-submit-record';
 import { SKILL_INVOCATION_LISTENER_NAME } from '@nexus/plugin-skills/invocation';
 import { TIME_CONTEXT_MARKER, TIME_CONTEXT_MIDDLEWARE_NAME } from '@nexus/plugin-time-context';
 import { TODO_TOOL_NAME } from '@nexus/plugin-todo';
@@ -26,8 +28,10 @@ import { requestSnapshotsUnit, trajectoryUnit } from '@nexus/plugin-trajectory';
 import {
   answerResponse,
   emptyConversation,
+  isApprovalPending,
   isQuestionPending,
   reduceConversation,
+  uniformDecisions,
 } from '@nexus/wire';
 import type { ConversationState, Event, ToolEntry } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -36,6 +40,7 @@ import { createCordisRoot } from './cordis-root.js';
 import type { CordisRoot, CordisRootOptions, NexusAssembly } from './cordis-root.js';
 import { foldTurn, shippedPlugins, withScriptedModel } from './fixtures.js';
 import { BIN, Composition, until } from './kernel-composition-testkit.js';
+import { denials, EVENTS_ID, EVENTS_TOOL, EVENTS_VETO, trail } from './kernel-events.fixture.js';
 import { createKernelLeaf } from './kernel-leaf-host.js';
 import {
   HOST_USES_COMMAND,
@@ -66,6 +71,12 @@ import {
   THREAD_PROBE_WARNING,
   THREAD_SOURCE_ID,
 } from './kernel-thread-source.fixture.js';
+import {
+  gateCalls,
+  gateNexts,
+  TOOL_GATE_ID,
+  TOOL_GATE_REASON,
+} from './kernel-tool-gate.fixture.js';
 import { kernelTreeDocument } from './kernel-tree.js';
 import { toAgentInvocation } from './messages.js';
 import { loadPluginConfig } from './plugin-config.js';
@@ -100,6 +111,7 @@ interface RosterEntry {
   readonly config?: Readonly<Record<string, unknown>>;
   readonly tool?: string;
   readonly resultListeners?: number;
+  readonly gates?: number;
   readonly preStep?: string;
   readonly companions?: readonly string[];
   readonly projections?: readonly string[];
@@ -134,6 +146,52 @@ const ROSTER: readonly RosterEntry[] = [
       );
       expect(card?.status).toBe('done');
       expect(card?.text).toBe('回聲：經內核');
+    },
+  },
+  {
+    id: 'submit-record',
+    tool: SUBMIT_RECORD_TOOL_NAME,
+    gates: 1,
+    turns: [
+      {
+        content: '送出去。',
+        toolCalls: [
+          {
+            name: SUBMIT_RECORD_TOOL_NAME,
+            args: { file_path: '/visitors.csv', record: { 姓名: '阿明' } },
+          },
+        ],
+      },
+      { content: '收工。' },
+    ],
+    async call({ paired }) {
+      const events = await paired.client.openEvents(paired.thread);
+      await paired.client.runStart(paired.thread, '幫我登記一位訪客');
+      let state: ConversationState = emptyConversation();
+      const status = (): ConversationState['status'] => state.status;
+      const next = async (): Promise<void> => {
+        const step = await events.next();
+        if (step.done === true) throw new Error('下行在核准收完之前就斷了');
+        state = reduceConversation(state, step.value);
+      };
+      while (status() !== 'awaiting-input') await next();
+      const approval = state.pendings.find(isApprovalPending);
+      if (approval === undefined) {
+        throw new Error(`掛著的不是核准卡：${JSON.stringify(state.pendings)}`);
+      }
+      await paired.client.inputRespond(paired.thread, {
+        namespace: [...approval.namespace],
+        interrupt_id: approval.interruptId,
+        response: uniformDecisions(approval, 'approve'),
+      });
+      while (!(status() === 'idle' && JSON.stringify(state.entries).includes('收工。')))
+        await next();
+      await events.return?.(undefined);
+      const card = state.entries.find(
+        (entry): entry is ToolEntry =>
+          entry.kind === 'tool' && entry.name === SUBMIT_RECORD_TOOL_NAME,
+      );
+      expect(card?.text).toBe('已經寫進 "/visitors.csv"：阿明');
     },
   },
   {
@@ -514,6 +572,8 @@ const LISTED_MODULES: Readonly<Record<string, string>> = {
   [SERVICE_CONSUMER_ID]: import.meta.resolve('./kernel-service-consumer.fixture.ts'),
   [SERVICE_RIVAL_ID]: import.meta.resolve('./kernel-service-rival.fixture.ts'),
   [THREAD_SOURCE_ID]: import.meta.resolve('./kernel-thread-source.fixture.ts'),
+  [TOOL_GATE_ID]: import.meta.resolve('./kernel-tool-gate.fixture.ts'),
+  [EVENTS_ID]: import.meta.resolve('./kernel-events.fixture.ts'),
   'session-persistence': '@nexus/core/session-persistence',
   'skill-invocation': '@nexus/plugin-skills/invocation',
 };
@@ -605,6 +665,7 @@ describe.skipIf(BIN === undefined)(
           expect(one.root.tree.kernelPreSteps(entry.id)).toEqual([entry.preStep]);
         }
         expect(one.root.tree.kernelResultListeners(entry.id)).toBe(entry.resultListeners ?? 0);
+        expect(one.root.tree.kernelGates(entry.id)).toBe(entry.gates ?? 0);
         expect(one.root.tree.kernelRegistrations(entry.id)).toEqual({
           projections: entry.projections ?? [],
           skillSources: entry.skillSources ?? [],
@@ -623,6 +684,7 @@ describe.skipIf(BIN === undefined)(
         expect(one.root.tree.kernelTools(entry.id)).toEqual([]);
         expect(one.root.tree.kernelPreSteps(entry.id)).toEqual([]);
         expect(one.root.tree.kernelResultListeners(entry.id)).toBe(0);
+        expect(one.root.tree.kernelGates(entry.id)).toBe(0);
         expect(one.root.tree.kernelRegistrations(entry.id)).toEqual({
           projections: [],
           skillSources: [],
@@ -858,7 +920,7 @@ describe.skipIf(BIN === undefined)(
       return dir;
     }
 
-    it('每條 thread 叫一次，ToolThread 除 gate 外每一項都通；卸載後不再叫', async () => {
+    it('每條 thread 叫一次，沒授權的 gate 回 Denied、其他每一項都通；卸載後不再叫', async () => {
       records.length = 0;
       const one = await boot({ contained: true, threadServiceGrants: grants });
       const list = await mounted(one);
@@ -879,7 +941,7 @@ describe.skipIf(BIN === undefined)(
       expect(record.sandboxRoot).toBe(workspace);
       expect(record.hasContainment).toBe(true);
       expect(record.undeclared).toContain('沒有在 tools.threadSource() 宣告');
-      expect(record.gate).toMatch(/沒有授權.*#3465/);
+      expect(record.gate).toContain('gate 回 Denied');
       expect(record.secondSharesObject).toBe(true);
       expect(first.built.warnings.map((warning) => warning.message)).toContain(
         THREAD_PROBE_WARNING,
@@ -934,6 +996,232 @@ describe.skipIf(BIN === undefined)(
         [THREAD_SOURCE_ID, expect.stringContaining('channel 沒有授權給這顆插件')],
       ]);
       expect(one.root.tree.kernelThreadSources(THREAD_SOURCE_ID)).toBe(0);
+    });
+  },
+);
+
+describe.skipIf(BIN === undefined)(
+  '葉子的事件訂閱（真的樹、真的葉子薄層、真的內核、真的組裝，#3467）',
+  { timeout: 120_000 },
+  () => {
+    const dump = (one: Booted) => () => `${one.composition.log()}\n${one.logs.join('\n')}`;
+
+    const call = (veto: boolean): ScriptedTurn => ({
+      content: '叫探針',
+      toolCalls: [{ name: EVENTS_TOOL, args: { veto } }],
+    });
+
+    async function assembled(
+      assembly: NexusAssembly,
+      list: Awaited<ReturnType<Booted['list']>>,
+      threadId: string,
+      turns: readonly ScriptedTurn[],
+    ) {
+      const plugins = withScriptedModel([...(await shippedPlugins()), ...list.plugins], turns);
+      const built = await assembly.create({ live: false }, { plugins });
+      const attachment = built.attachSessions(new SessionRegistry(threadId));
+      return {
+        async say(text: string): Promise<string> {
+          const state = await built.agent.invoke(toAgentInvocation(text), {
+            configurable: { thread_id: threadId },
+          });
+          return JSON.stringify(state);
+        },
+        async close() {
+          await attachment.detach();
+          await built.dispose();
+        },
+      };
+    }
+
+    async function mounted(one: Booted, config?: Readonly<Record<string, unknown>>) {
+      const list = await one.list([EVENTS_ID], config === undefined ? {} : { [EVENTS_ID]: config });
+      expect(list.dropped).toEqual([]);
+      await until(
+        '在內核判 Active',
+        () => one.composition.log().includes(`${EVENTS_ID} Loading → Active`),
+        dump(one),
+      );
+      return list;
+    }
+
+    it('三種派發照各事件的宣告收到，不呼叫 next() 就否決；卸載後開著與新開的 thread 都收不到', async () => {
+      trail.length = 0;
+      const one = await boot();
+      const list = await mounted(one);
+      const declared = [
+        'tools/pre-execute',
+        'tools/execute',
+        'agent/turn-stopping',
+        'tools/result',
+      ];
+      expect(one.root.tree.kernelSubscriptions(EVENTS_ID)).toEqual(declared);
+      const assembly = await one.root.boot('serve', { plugins: list.plugins });
+      const open = await assembled(assembly, list, 'thread-a', [
+        call(false),
+        { content: '完成' },
+        call(true),
+        { content: '完成' },
+        call(true),
+        { content: '完成' },
+      ]);
+
+      expect(await open.say('放行')).toContain('本體跑過了');
+      expect(trail).toEqual([
+        `pre:${EVENTS_TOOL}`,
+        'pre-next:allow',
+        `execute:${EVENTS_TOOL}`,
+        'body:false',
+        `result:${EVENTS_TOOL}`,
+        'stopping',
+      ]);
+
+      trail.length = 0;
+      expect(await open.say('否決')).toContain(EVENTS_VETO);
+      expect(trail).toContain('veto');
+      expect(trail.filter((line) => line.startsWith('body:'))).toEqual([]);
+
+      await one.list([]);
+      await until(
+        '收掉',
+        () => one.logs.some((line) => line.includes(`收掉 ${EVENTS_ID}`)),
+        dump(one),
+      );
+      expect(one.root.tree.kernelSubscriptions(EVENTS_ID)).toEqual([]);
+
+      trail.length = 0;
+      expect(await open.say('卸載後，開著的 thread')).toContain('本體跑過了');
+      expect(trail).toEqual(['body:true']);
+      await open.close();
+
+      trail.length = 0;
+      const fresh = await assembled(assembly, await one.list([]), 'thread-b', [
+        call(true),
+        { content: '完成' },
+      ]);
+      await fresh.say('卸載後，新的 thread');
+      expect(trail).toEqual([]);
+      await fresh.close();
+    });
+
+    it('沒宣告的事件訂不到', async () => {
+      denials.length = 0;
+      const one = await boot();
+      await mounted(one, { undeclared: true });
+      expect(denials).toEqual([expect.stringContaining('tools/post-execute，events.on 回 Denied')]);
+      expect(one.root.tree.kernelSubscriptions(EVENTS_ID)).not.toContain('tools/post-execute');
+    });
+  },
+);
+
+describe.skipIf(BIN === undefined)(
+  '葉子的工具閘門只能更嚴（真的樹、真的葉子薄層、真的內核、真的核准鏈，#3465）',
+  { timeout: 60_000 },
+  () => {
+    const grants = new Set([LISTED_MODULES[TOOL_GATE_ID]!]);
+    const dump = (one: Booted) => () => `${one.composition.log()}\n${one.logs.join('\n')}`;
+
+    async function mounted(one: Booted, config: Readonly<Record<string, unknown>>) {
+      const list = await one.list([TOOL_GATE_ID], { [TOOL_GATE_ID]: config });
+      expect(list.dropped).toEqual([]);
+      await until(
+        '在內核判 Active',
+        () => one.composition.log().includes(`${TOOL_GATE_ID} Loading → Active`),
+        dump(one),
+      );
+      return list;
+    }
+
+    async function decide(
+      list: Awaited<ReturnType<Booted['list']>>,
+      later: PreToolDecision,
+    ): Promise<{ decision: PreToolDecision; laterRuns: number }> {
+      let laterRuns = 0;
+      const behind: NexusPlugin = {
+        name: 'later-gate',
+        apply(registry) {
+          registry.approvals.gate(() => {
+            laterRuns += 1;
+            return later;
+          });
+        },
+      };
+      const { registry, dispose } = await loadPlugins([...list.plugins, { plugin: behind }]);
+      try {
+        const decision = await runApprovalGate(registry.approvals.listeners(), {
+          name: 'any_tool',
+          args: {},
+          callId: 'c1',
+        });
+        return { decision, laterRuns };
+      } finally {
+        await dispose();
+      }
+    }
+
+    const DENY: PreToolDecision = { kind: 'deny', reason: '後面的閘門不給' };
+    const ALLOW: PreToolDecision = { kind: 'allow' };
+
+    describe.each(['tools', 'thread'] as const)('掛在 %s.gate', (via) => {
+      it('葉子回 allow、後面的閘門回 deny：deny', async () => {
+        const one = await boot({ toolGateGrants: grants });
+        const list = await mounted(one, { via, answer: 'allow' });
+        gateCalls.length = 0;
+        expect((await decide(list, DENY)).decision).toEqual(DENY);
+        expect(gateCalls).toEqual(['any_tool']);
+      });
+
+      it('葉子回 ask、後面的閘門回 allow：ask', async () => {
+        const one = await boot({ toolGateGrants: grants });
+        const list = await mounted(one, { via, answer: 'ask' });
+        expect((await decide(list, ALLOW)).decision).toEqual({
+          kind: 'ask',
+          reason: TOOL_GATE_REASON,
+        });
+      });
+
+      it('葉子自己叫兩次 next：後面的閘門只跑一次', async () => {
+        const one = await boot({ toolGateGrants: grants });
+        const list = await mounted(one, { via, answer: 'allow', nextCalls: 2 });
+        gateNexts.length = 0;
+        const { decision, laterRuns } = await decide(list, DENY);
+        expect(gateNexts).toEqual(['deny', 'deny']);
+        expect(laterRuns).toBe(1);
+        expect(decision).toEqual(DENY);
+      });
+    });
+
+    it('列卸載後閘門撤掉，重掛又接上', async () => {
+      const one = await boot({ toolGateGrants: grants });
+      await mounted(one, { answer: 'ask' });
+      expect(one.root.tree.kernelGates(TOOL_GATE_ID)).toBe(1);
+      const removed = await one.list([]);
+      await until(
+        '收掉',
+        () => one.logs.some((line) => line.includes(`收掉 ${TOOL_GATE_ID}`)),
+        dump(one),
+      );
+      expect(one.root.tree.kernelGates(TOOL_GATE_ID)).toBe(0);
+      gateCalls.length = 0;
+      expect((await decide(removed, ALLOW)).decision).toEqual(ALLOW);
+      expect(gateCalls).toEqual([]);
+      await mounted(one, { answer: 'ask' });
+      await until('重掛', () => one.root.tree.kernelGates(TOOL_GATE_ID) === 1, dump(one));
+    });
+
+    it('沒授權的列叫 tools.gate：Denied，那一列起不來、什麼都沒登記', async () => {
+      const one = await boot();
+      const list = await one.list([TOOL_GATE_ID]);
+      expect(list.dropped.map((row) => [row.id, row.message])).toEqual([
+        [TOOL_GATE_ID, expect.stringContaining('gate 回 Denied')],
+      ]);
+      expect(one.root.tree.kernelGates(TOOL_GATE_ID)).toBe(0);
+    });
+
+    it('沒授權的列叫 thread.gate：Denied，那條 thread 組不起來', async () => {
+      const one = await boot();
+      const list = await mounted(one, { via: 'thread', answer: 'ask' });
+      await expect(decide(list, ALLOW)).rejects.toThrow('gate 回 Denied');
     });
   },
 );

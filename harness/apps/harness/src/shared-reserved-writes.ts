@@ -15,7 +15,7 @@
 
 import { isUnderAnyPrefix } from '@nexus/core';
 import type { FsService } from '@nexus/core';
-import { INSTRUCTION_FILE_CANDIDATES } from '@nexus/plugin-agent-instructions';
+import { INSTRUCTION_FILE_CANDIDATES } from '@nexus/fs';
 
 import type { ReservedWrite } from './contained-backend.js';
 import { SHARED_WORKSPACE_PREFIX } from './thread-roots.js';

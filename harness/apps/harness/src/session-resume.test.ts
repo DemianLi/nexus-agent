@@ -34,9 +34,10 @@ import {
   PLAN_ALREADY_ACTIVE_MESSAGE,
   PLAN_COMMAND_NAME,
   PLAN_ENTERED_MESSAGE,
+  RESUMED_PLAN_MODE_NOTICE,
 } from '@nexus/plugin-plan-mode';
 
-import { parseCliArgs, RESUMED_PLAN_MODE_NOTICE, runCli } from './cli.js';
+import { parseCliArgs, runCli } from './cli.js';
 import {
   assertSameWorkspaceRoot,
   ResumeCwdConflictError,
@@ -239,6 +240,11 @@ describe('計劃模式跟著回來', () => {
     // **接回來的是一個 CLI 收不了核准的狀態**：計劃交不出去，唯一的出路是人打 `/plan off`。
     // 以前這個狀態跨不過重啟，現在跨得過，所以要在一開始就講，不是等模型被拒了才知道。
     expect(once.stdout).toContain(RESUMED_PLAN_MODE_NOTICE);
+    const lines = once.stdout.split('\n');
+    const noticeAt = lines.indexOf(RESUMED_PLAN_MODE_NOTICE);
+    expect(noticeAt).toBeGreaterThan(lines.findIndex((line) => line.startsWith('會話日誌：')));
+    expect(noticeAt).toBeLessThan(lines.findIndex((line) => line.startsWith('續行：')));
+    expect(once.stderr).not.toContain(RESUMED_PLAN_MODE_NOTICE);
     const twice = await cli(
       ['--workspace', workspace, '--resume', runDir],
       `/${PLAN_COMMAND_NAME}\n/exit\n`,

@@ -77,3 +77,8 @@ export const PLAN_LEFT_MESSAGE = '計劃模式關了。';
 
 /** `/plan off`：本來就沒開。 */
 export const PLAN_ALREADY_INACTIVE_MESSAGE = '本來就不在計劃模式裡。';
+
+/**
+ * 續接回來的計劃模式開著、而這個入口收不了核准時，接上日誌那一刻對打指令的人講的那一行（`SessionSubject.notify`）。
+ */
+export const RESUMED_PLAN_MODE_NOTICE = `計劃模式：開著（從續接的日誌來）。這個入口收不了核准，計劃交不出去——要動手就先 /${PLAN_COMMAND_NAME} off。`;

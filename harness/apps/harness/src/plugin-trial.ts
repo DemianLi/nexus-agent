@@ -14,7 +14,8 @@
  * @module
  */
 
-import { FIRST_CONNECT_WAIT_MS, McpConnectionPool } from '@nexus/plugin-mcp';
+import { McpConnectionPool } from '@nexus/plugin-mcp';
+import { FIRST_CONNECT_WAIT_MS } from '@nexus/tools';
 
 import { AssemblyDropError } from './agent-factory.js';
 import { resolveWorkspaceRoot } from './assembly-root.js';

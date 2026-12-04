@@ -7,8 +7,8 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { AGENT_INSTRUCTIONS_BUDGET_NOTICE } from '@nexus/fs';
 import {
-  AGENT_INSTRUCTIONS_BUDGET_NOTICE,
   AGENT_INSTRUCTIONS_INTRO,
   MIN_TRUNCATED_BYTES,
   renderAgentInstructions,

@@ -11,9 +11,10 @@ import {
   defineManifestV2,
   definePluginV2,
   defineProvide,
+  defineSubscribes,
   leafShapeOf,
 } from './v2.js';
-import type { HandlesOf, LogHandle, ProvidedOf } from './v2.js';
+import type { EventsHandle, HandlesOf, LogHandle, ProvidedOf } from './v2.js';
 
 interface Metrics {
   count(name: string): void;
@@ -146,5 +147,66 @@ describe('葉子形狀', () => {
     await expect(
       Promise.resolve(leaf.apply({} as never, {} as never, new AbortController().signal)),
     ).resolves.toEqual({ exports });
+  });
+});
+
+describe('subscribes（#3467）', () => {
+  interface Table {
+    'x/run'(value: string): void;
+    'x/stop'(count: number): void;
+    'x/other'(): void;
+  }
+  const manifestOf = () =>
+    defineManifestV2({
+      ...base,
+      contract: 'v2',
+      provides: [],
+      consumes: [],
+      subscribes: defineSubscribes<Table>()('x/run', 'x/stop'),
+    });
+
+  it('v2 manifest 收得下，葉子形狀帶同一份清單；沒宣告的是空的', () => {
+    const manifest = manifestOf();
+    expect(validateManifest(manifest, 'row').subscribes).toEqual(['x/run', 'x/stop']);
+    expect(leafShapeOf({ manifest, apply: () => undefined }).subscribes).toEqual([
+      'x/run',
+      'x/stop',
+    ]);
+    expect(leafShapeOf(v2WidgetPlugin).subscribes).toEqual([]);
+  });
+
+  it('events.on 只收宣告過的名字，監聽者的簽名取自事件表；事件表裡沒有的名字不能宣告', () => {
+    definePluginV2({
+      manifest: manifestOf(),
+      apply(handles) {
+        expectTypeOf(handles.events).toEqualTypeOf<EventsHandle<Table, 'x/run' | 'x/stop'>>();
+        const off = () => {
+          handles.events.on('x/run', (value) => void value.toUpperCase());
+          // @ts-expect-error `x/other` 沒在 subscribes 宣告
+          handles.events.on('x/other', () => undefined);
+        };
+        void off;
+      },
+    });
+    // @ts-expect-error 事件表裡沒有這個名字
+    defineSubscribes<Table>()('x/missing');
+    definePluginV2({
+      manifest: v2WidgetManifest,
+      apply(handles) {
+        // @ts-expect-error 沒宣告 subscribes 的列沒有 events
+        void handles.events;
+      },
+    });
+    expect(true).toBe(true);
+  });
+
+  it('形狀不合被拒：不是字串陣列、重複、或不是 v2', () => {
+    const raw = { ...manifestOf() };
+    expect(() => validateManifest({ ...raw, subscribes: 'x/run' }, 'row')).toThrow('subscribes');
+    expect(() => validateManifest({ ...raw, subscribes: [''] }, 'row')).toThrow('subscribes');
+    expect(() => validateManifest({ ...raw, subscribes: ['a', 'a'] }, 'row')).toThrow('不能重複');
+    expect(() => validateManifest({ ...raw, contract: 'v1-cordis' }, 'row')).toThrow(
+      "只有 contract: 'v2'",
+    );
   });
 });

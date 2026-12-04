@@ -131,6 +131,7 @@ import type {
   PreStepInvocation,
   PreStepListener,
 } from '@nexus/agent-loop';
+import { AGENT_INSTRUCTIONS_BUDGET_NOTICE, INSTRUCTION_FILE_CANDIDATES } from '@nexus/fs';
 import type { FsLookup, FsLookupService } from '@nexus/fs';
 import { defineHandle, defineManifestV2, definePluginV2 } from '@nexus/sdk/v2';
 import { adaptBackendProtocol } from 'deepagents';
@@ -140,7 +141,8 @@ import { z } from 'zod';
 import { renderAgentInstructions } from './render.js';
 import type { InstructionFile } from './render.js';
 
-export { AGENT_INSTRUCTIONS_BUDGET_NOTICE, AGENT_INSTRUCTIONS_INTRO } from './render.js';
+export { AGENT_INSTRUCTIONS_INTRO } from './render.js';
+export { AGENT_INSTRUCTIONS_BUDGET_NOTICE };
 
 /**
  * middleware 的名字，也是 listener 登記時給宿主的名字（宿主用它當 middleware 名與日誌 `source.plugin`）。撞名是 fold 那側的判準，
@@ -164,16 +166,7 @@ export const AGENT_INSTRUCTIONS_MARKER = 'nexus.agentInstructions';
  */
 export const INJECTION_DEFERRED_BYTES_KEY = 'nexus_injection_deferred_bytes';
 
-/**
- * 候選檔，**順序就是渲染順序**：先兩個基礎檔，再兩個 local overlay。
- * 照 dsh `src/config.ts:11-13` 的 `instructionFileCandidates` 與 `localInstructionFileCandidates`。
- */
-export const INSTRUCTION_FILE_CANDIDATES = [
-  'AGENTS.md',
-  'CLAUDE.md',
-  'AGENTS.local.md',
-  'CLAUDE.local.md',
-] as const;
+export { INSTRUCTION_FILE_CANDIDATES };
 
 /**
  * 一則基線的位元組上限。照 dsh 在 `dsh-base` 給這顆 plugin 的值：`packages/bundle/base/cordis.patch.yml:278`

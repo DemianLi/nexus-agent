@@ -21,6 +21,9 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
+    "@nexus/commands": "workspace:*",
+    "@nexus/cordis": "workspace:*",
+    "@nexus/sdk": "workspace:*",
     "@types/node": "^24.10.0",
     "eslint": "^9.39.0",
     "typescript": "^5.9.3",
@@ -28,5 +31,10 @@
   },
   "dependencies": {
     "@nexus/core": "workspace:*"
+  },
+  "peerDependencies": {
+    "@nexus/commands": "workspace:*",
+    "@nexus/cordis": "workspace:*",
+    "@nexus/sdk": "workspace:*"
   }
 }

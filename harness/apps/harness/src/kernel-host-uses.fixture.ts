@@ -17,6 +17,8 @@ export const HOST_USES_PROJECTION = 'host-uses';
 export const HOST_USES_SKILL_SOURCE = '/host-uses-skills/';
 export const HOST_USES_COMMAND = 'host-uses';
 
+type LeafCommands = Pick<CommandRegistry, 'register' | 'list'>;
+
 const configSchema = z.strictObject({});
 
 export const manifest = defineManifestV2({
@@ -27,7 +29,7 @@ export const manifest = defineManifestV2({
   consumes: [
     defineHandle<ProjectionRegistry>()('projections', '^1.0.0'),
     defineHandle<SkillSourceRegistry>()('skillSources', '^1.0.0'),
-    defineHandle<CommandRegistry>()('commands', '^1.0.0'),
+    defineHandle<LeafCommands>()('commands', '^1.0.0'),
     defineHandle<SessionDurabilityService>()('sessionDurability', '^1.0.0'),
   ],
   config: configSchema,
@@ -39,7 +41,7 @@ export const manifest = defineManifestV2({
 export async function apply(handles: {
   readonly projections: ProjectionRegistry;
   readonly skillSources: SkillSourceRegistry;
-  readonly commands: CommandRegistry;
+  readonly commands: LeafCommands;
   readonly sessionDurability: SessionDurabilityService;
   readonly log: { info(message: string): void };
 }): Promise<void> {

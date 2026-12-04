@@ -867,7 +867,7 @@ export interface InvariantRegistrationPoint {
  * `commands` 通道：**人打的斜線命令**。
  *
  * **它與十個註冊點不同軸**，理由同 lifecycle 與 telemetry：產物不進 `createDeepAgent`
- * 的參數。命令由進入點發派，不經過模型——`@nexus/plugin-commands` 的執行器讀這裡。
+ * 的參數。命令由進入點發派，不經過模型——`@nexus/commands/executor` 的執行器讀這裡。
  *
  * **形狀差異，不是偏離**（docs/plugin-contract.md〈偏離〉 的偏離規則只蓋「基座表達不出來」，這兩條不是）：
  *

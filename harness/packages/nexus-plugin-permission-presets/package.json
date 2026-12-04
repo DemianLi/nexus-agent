@@ -25,7 +25,6 @@
     "@nexus/core": "workspace:*",
     "@nexus/fs": "workspace:*",
     "@nexus/permission-presets": "workspace:*",
-    "@nexus/plugin-commands": "workspace:*",
     "@nexus/projections": "workspace:*",
     "@nexus/sdk": "workspace:*",
     "@nexus/session": "workspace:*",

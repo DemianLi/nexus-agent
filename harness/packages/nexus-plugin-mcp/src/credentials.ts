@@ -16,9 +16,6 @@ import type { McpConfig } from './index.js';
 import { createRedactor } from './redact.js';
 import type { Redactor } from './redact.js';
 
-/** 宿主交憑證服務的服務名。 */
-export const MCP_CREDENTIALS_SERVICE = 'mcp:credentials';
-
 /** 一把憑證代入到哪裡：stdio 子行程的環境變數，或 HTTP 的 header。宿主照它決定這個值收不收（#2667）。 */
 export type McpCredentialUse = 'env' | 'header';
 

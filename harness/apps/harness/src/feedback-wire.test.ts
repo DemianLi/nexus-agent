@@ -21,7 +21,7 @@ import { ChatOpenAI } from '@langchain/openai';
 import { loggedMessageId } from '@nexus/core';
 import type { PluginEntry, SessionEvent, SessionLog } from '@nexus/core';
 import type { SessionDurabilityService } from '@nexus/session';
-import { createCommandExecutor } from '@nexus/plugin-commands';
+import { createCommandExecutor } from '@nexus/commands/executor';
 import type { AiEntry, ConversationState, Event, WireClient } from '@nexus/wire';
 import {
   appendDecision,

@@ -228,6 +228,11 @@ const ALLOWED: Readonly<Record<string, Entry>> = {
     literals: ['session/end-seed'],
     why: '`session/end-seed` 只當往回找的邊',
   },
+  'packages/nexus-plugin-plan-mode/src/index.ts': {
+    identity: 'CONTENT',
+    literals: ['session/end-seed'],
+    why: '`session/end-seed` 只當「這份日誌是續接回來的」的生命週期點（續接提示），不判輪界',
+  },
   'packages/nexus-plugin-time-context/src/index.ts': {
     identity: 'CONTENT',
     literals: ['turn/start'],

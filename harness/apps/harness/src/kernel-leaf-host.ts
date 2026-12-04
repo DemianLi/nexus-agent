@@ -19,13 +19,20 @@ import type { AnyLeafPlugin, LeafPluginLookup, LeafReportBody } from './kernel-l
 import type { PluginTree } from './plugin-tree.js';
 import type { RowScope } from './kernel-leaf.js';
 
-export const LEAF_HANDLE_NAMES: readonly string[] = ['tools', 'log', ...TREE_HOST_SERVICE_NAMES];
+export const LEAF_HANDLE_NAMES: readonly string[] = [
+  'tools',
+  'log',
+  'events',
+  ...TREE_HOST_SERVICE_NAMES,
+];
 
 type Tool = Parameters<PluginTree['adoptKernelTool']>[1];
 
 type ToolOptions = Parameters<PluginTree['adoptKernelTool']>[2];
 
 type ResultListener = Parameters<PluginTree['adoptKernelResult']>[1];
+
+type GateListener = Parameters<PluginTree['authorizeKernelGate']>[1];
 
 type ThreadSource = Parameters<PluginTree['adoptKernelThreadSource']>[1];
 
@@ -34,6 +41,10 @@ type ThreadSourceOptions = Parameters<PluginTree['adoptKernelThreadSource']>[2];
 type PreStepListener = Parameters<PluginTree['adoptKernelPreStep']>[2];
 
 type Participant = Parameters<PluginTree['adoptKernelParticipant']>[1];
+
+type EventName = Parameters<PluginTree['adoptKernelListener']>[1];
+
+type EventListener = Parameters<PluginTree['adoptKernelListener']>[2];
 
 type Adoption = () => () => void;
 
@@ -141,6 +152,10 @@ export function createKernelLeaf(
         register: (tool: Tool, options?: ToolOptions) => {
           stageAdoption(scope, () => tree.adoptKernelTool(scope.plugin, tool, options));
         },
+        gate: (listener: GateListener) => {
+          const gate = tree.authorizeKernelGate(scope.plugin, listener);
+          return stageAdoption(scope, () => tree.adoptKernelGate(scope.plugin, gate));
+        },
         onResult: (listener: ResultListener) => {
           stageAdoption(scope, () => tree.adoptKernelResult(scope.plugin, listener));
         },
@@ -180,6 +195,16 @@ export function createKernelLeaf(
       agentLoop: (scope) => ({
         preStep: (name: string, listener: PreStepListener) => {
           stageAdoption(scope, () => tree.adoptKernelPreStep(scope.plugin, name, listener));
+        },
+      }),
+      events: (scope) => ({
+        on: (name: EventName, listener: EventListener) => {
+          if (!scope.subscribes.includes(name)) {
+            throw new Error(
+              `${scope.plugin} 沒在 manifest 的 subscribes 宣告 ${name}，events.on 回 Denied`,
+            );
+          }
+          return stageAdoption(scope, () => tree.adoptKernelListener(scope.plugin, name, listener));
         },
       }),
       log: (scope) => ({ info: (message: string) => log(`[${scope.plugin}] ${message}`) }),

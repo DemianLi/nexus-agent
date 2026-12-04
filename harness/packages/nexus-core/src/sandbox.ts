@@ -30,6 +30,8 @@
 
 import { join, posix } from 'node:path';
 
+import type { SessionEvent } from './session-log.js';
+
 /**
  * 檔案效果政策：這個組裝的檔案工具**改得動哪裡**。
  *
@@ -57,6 +59,25 @@ export const SANDBOX_MODES: readonly SandboxMode[] = [
  */
 export function isSandboxMode(raw: string): raw is SandboxMode {
   return (SANDBOX_MODES as readonly string[]).includes(raw);
+}
+
+/**
+ * 一份日誌上**最後一顆** `sandbox/mode` 記的那一格，一顆都沒有時是 `undefined`。
+ *
+ * 續接（[#251](https://github.com/DemianLi/nexus-agent/issues/251) 的門 A）拿它當起始那一格：
+ * `sandbox/mode` 每一筆帶整個值，所以最後一顆就是答案，不必折疊。`undefined` 是那一次跑
+ * 沒有 fence——沒給 `--workspace` 就一顆都不寫（見 `SessionEventMap['sandbox/mode']`），
+ * 續接那一次照常從預設起算。
+ *
+ * @param events - 讀回來的那一份日誌。
+ * @returns 最後一顆記的模式，或 `undefined`。
+ */
+export function recordedSandboxMode(events: readonly SessionEvent[]): SandboxMode | undefined {
+  for (let at = events.length - 1; at >= 0; at -= 1) {
+    const event = events[at];
+    if (event?.type === 'sandbox/mode') return event.data.mode;
+  }
+  return undefined;
 }
 
 /**

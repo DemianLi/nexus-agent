@@ -172,12 +172,12 @@ describe('slashRunsWhileBusy 跟伺服器的閘門同一套（#1517）', () => {
     expect(slashRunsWhileBusy(COMMANDS, '/goal PAUSE')).toBe(false);
   });
 
-  it('產品碼不 import `@nexus/plugin-commands`：它只是測試用的對照，裡面有 Node 的模組', () => {
+  it('產品碼不 import `@nexus/commands/executor`：它是伺服器那一半，裡面有 Node 的模組', () => {
     const root = fileURLToPath(new URL('../..', import.meta.url));
     const offenders = (readdirSync(root, { recursive: true }) as string[])
       .filter((file) => /\.(ts|tsx)$/.test(file) && !/\.test\.tsx?$/.test(file))
       .filter((file) =>
-        /(?:from|import)\s*\(?\s*['"]@nexus\/plugin-commands/.test(
+        /(?:from|import)\s*\(?\s*['"]@nexus\/commands\/executor/.test(
           readFileSync(join(root, file), 'utf8'),
         ),
       )

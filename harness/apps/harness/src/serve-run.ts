@@ -30,6 +30,7 @@ import {
   approvalPolicyOnResume,
   createHistoryShadowTally,
   errorChain,
+  recordedSandboxMode,
   TokenAnchorBook,
 } from '@nexus/core';
 import type { AgentLoopKind, HistoryShadowTally } from '@nexus/core';
@@ -98,7 +99,6 @@ import type { HostBridge } from '@nexus/host-bridge';
 import { assertSameCwd } from './resume-guards.js';
 import { TRIAL_HOST_BRIDGE } from './mcp-trial-host-bridge.js';
 import { McpConnectionPool } from '@nexus/plugin-mcp';
-import { recordedSandboxMode } from '@nexus/plugin-sandbox-policy';
 import { installLaunchProxy } from './http-proxy-boot.js';
 import { createCredentialService } from './credentials.js';
 import { processLaunchEnv } from './launch-env.js';

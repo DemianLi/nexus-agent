@@ -29,8 +29,8 @@ import type { ThreadAgent } from './wire-handler.js';
 // `createCommandExecutor` 是 `attachSessions` 之後最後一個會拋的步驟，模組內的函式沒有地方可以注入，
 // 所以只在這個檔裡把它包一層：旗標沒開時原樣轉給真的。
 const executorFault = vi.hoisted(() => ({ fail: false }));
-vi.mock('@nexus/plugin-commands', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@nexus/plugin-commands')>();
+vi.mock('@nexus/commands/executor', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@nexus/commands/executor')>();
   return {
     ...original,
     createCommandExecutor: (...args: Parameters<typeof original.createCommandExecutor>) => {

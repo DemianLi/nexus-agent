@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { BIN } from './kernel-composition-testkit.js';
 import { checkKernelConformance } from './kernel-conformance.js';
 import type { KernelConformanceTarget } from './kernel-conformance.js';
+import * as events from './kernel-events.fixture.js';
 
 const GUARD = { timeout: 120_000 };
 
@@ -53,6 +54,37 @@ describe.skipIf(BIN === undefined)('新一致性套件：真的內核加真的�
     });
     expect(result.failures).toEqual([]);
     expect(result.ran).toBe(true);
+  });
+
+  it('宣告了 subscribes 的列：多拿一個 events handle，七格全綠（#3467）', async () => {
+    const result = await checkKernelConformance({
+      row: events.EVENTS_ID,
+      manifest: events.manifest,
+      plugin: leafShapeOf(events),
+      bindings: () => {
+        const base = registry();
+        return {
+          ...base,
+          handles: {
+            ...base.handles,
+            events: (scope) => ({
+              on: (_name: string, listener: unknown) => {
+                base.entries.add(listener);
+                scope.defer(() => void base.entries.delete(listener));
+              },
+            }),
+          },
+        };
+      },
+    });
+    expect(result).toEqual({ ran: true, failures: [] });
+  });
+
+  it('葉子收的 subscribes 跟 manifest 的不一樣：manifest 那一格不合格（#3467）', async () => {
+    const result = await checkKernelConformance(
+      widgetTarget({ plugin: { ...v2WidgetLeaf, subscribes: ['tools/execute'] } }),
+    );
+    expect(result.failures.map((failure) => failure.check)).toContain('manifest');
   });
 
   describe('判斷表（設計 14.2）', () => {
