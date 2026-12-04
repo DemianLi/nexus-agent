@@ -938,6 +938,7 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
     // 附件路由只露出這條 thread 的 root 日誌引用過的檔（#1773）：路由在這裡建、比日誌接上還早，所以先建一個沒綁日誌的 scope，
     // `attachSession` 才綁 root 日誌；綁之前路由什麼都不露出，每次呼叫當下才讀日誌（不是快照）。
     const attachmentScope = createAttachmentScope();
+    const sessionNotices: string[] = [];
     const stashRoute =
       options.toolResultStash === undefined
         ? undefined
@@ -1108,6 +1109,10 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
        * 外掛在 `apply` 裡交出的警告（#751，`registry.logger`），例如 MCP 連不上而照樣掛上。呼叫端跟掉了的列印在同一段。
        */
       warnings: registry.logger.warnings(),
+      /**
+       * 會話參與者交給人看的話（`SessionSubject.notify`，#3468），依交出的順序。`attachSession` 之後才有；今天只有 CLI 印。
+       */
+      sessionNotices: (): readonly string[] => [...sessionNotices],
       /**
        * 組裝完之後外掛**執行期**交出的警告（#1099，`registry.logger.bind()`），例如 MCP 掉線重連的進度。外掛不自己寫標準錯誤，
        * 印在哪由呼叫端決定（CLI 與 serve）；`warnings` 是掛上那一刻的快照，這裡只收訂閱之後的。
@@ -1333,6 +1338,7 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
                 log,
                 rootLog: address.kind === 'root' ? log : sessions.root,
                 installers,
+                notify: (message) => void sessionNotices.push(message),
               }),
             );
         });

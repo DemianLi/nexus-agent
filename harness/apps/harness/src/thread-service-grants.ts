@@ -15,8 +15,8 @@ import {
   MCP_HOST_ROW_SERVICE,
   MCP_POOL_SERVICE,
   MCP_SANDBOX_SERVICE,
-} from '@nexus/plugin-mcp';
-import { FS_CONTAINMENT_SERVICE, SANDBOX_POLICY_SERVICE } from '@nexus/plugin-sandbox-policy';
+} from '@nexus/tools';
+import { FS_CONTAINMENT_SERVICE, SANDBOX_POLICY_SERVICE } from '@nexus/fs';
 
 /** 模組 specifier → 允許它讀的宿主服務名。 */
 export type ThreadServiceGrants = ReadonlyMap<string, readonly string[]>;

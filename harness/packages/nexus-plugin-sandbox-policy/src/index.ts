@@ -75,7 +75,13 @@
  */
 
 import { CHANNEL_SERVICE } from '@nexus/approval-channel';
-import { SHARED_WORKSPACE_SERVICE } from '@nexus/fs';
+import {
+  CONTAINED_FILESYSTEM,
+  FS_CONTAINMENT_SERVICE,
+  SANDBOX_POLICY_SERVICE,
+  SHARED_WORKSPACE_SERVICE,
+} from '@nexus/fs';
+import type { FsContainment } from '@nexus/fs';
 import { APPROVAL_POLICY_SERVICE } from '@nexus/permission-presets';
 import type { SandboxMode } from '@nexus/permission-presets';
 import { defineHandle, defineManifestV2, definePluginV2 } from '@nexus/sdk/v2';
@@ -175,12 +181,6 @@ function policyBody(mode: SandboxMode, contained: boolean): string {
 export const UNCONTAINED_POLICY_MODE: SandboxMode = 'workspace-write';
 
 /**
- * 圍堵政策這個服務的名字。**有圍堵時是硬相依**：{@link FS_CONTAINMENT_SERVICE} 在而它不在，{@link mountSandboxPolicy}
- * 組 thread 時當場拋。沒有圍堵時不需要它。
- */
-export const SANDBOX_POLICY_SERVICE = 'sandboxPolicy';
-
-/**
  * 圍堵政策的協作者：**這次組裝那一格，加上可寫根**。
  *
  * **傳控制器不傳值**：fence 跟它讀同一顆，兩邊各存一份快照的話，切換那天畫面上講的與
@@ -206,20 +206,10 @@ export interface SandboxPolicyService {
   readonly reservedReason?: (target: string) => Promise<string | undefined>;
 }
 
-/**
- * 「這次組裝的檔案系統有圍堵」這一格事實的服務名，對應 dsh 的 `ctx.fs.sandboxMode`（capability fact，
- * `packages/fs/tool-fs/src/sandbox.ts:7`）：**有就是有圍堵，沒有就是沒有**。由組裝點經 host 服務交，與
- * {@link SANDBOX_POLICY_SERVICE}（控制器）分開——訊號不能是控制器在不在。
- */
-export const FS_CONTAINMENT_SERVICE = 'fsContainment';
-
-/** 圍堵這件事實。**內容只是個標記**：誰在擋、擋在哪是 {@link SandboxPolicyService} 的事。 */
-export interface FsContainment {
-  readonly kind: 'contained-filesystem';
-}
-
-/** 組裝點交 {@link FS_CONTAINMENT_SERVICE} 時用的那顆值（組裝點與手掛測試共用，免得各自拼字面量）。 */
-export const CONTAINED_FILESYSTEM: FsContainment = { kind: 'contained-filesystem' };
+// 這三個名字與型別定義在 `@nexus/fs`（#3468），這裡轉出。圍堵事實的那一格對應 dsh 的 `ctx.fs.sandboxMode`
+// （capability fact，`packages/fs/tool-fs/src/sandbox.ts:7`）。
+export { CONTAINED_FILESYSTEM, FS_CONTAINMENT_SERVICE, SANDBOX_POLICY_SERVICE };
+export type { FsContainment };
 
 declare module '@nexus/core' {
   interface NexusServices {
@@ -393,13 +383,12 @@ export const plugin = definePluginV2({
 export const apply = plugin.apply;
 
 /**
- * 那顆會被切的格子，與讀它的兩個入口。
+ * 那顆會被切的格子。
  *
  * **組裝點要 `SandboxModeController`**：它由組裝點建、經 {@link SANDBOX_POLICY_SERVICE}
  * 注進來（偏離登記見 {@link SandboxPolicyService}），所以建構那一步在 app 那側。
- * `recordedSandboxMode` 則是 `--resume` 與 serve 那兩條路上讀日誌用的。
  */
-export { recordedSandboxMode, SandboxModeController } from './sandbox-mode.js';
+export { SandboxModeController } from './sandbox-mode.js';
 export type { DelegationCeiling } from './sandbox-mode.js';
 
 /**

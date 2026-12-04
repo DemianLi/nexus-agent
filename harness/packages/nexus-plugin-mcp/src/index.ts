@@ -14,25 +14,29 @@ import type { Context } from '@nexus/cordis';
 import { CHANNEL_SERVICE } from '@nexus/approval-channel';
 import type { ApprovalChannel } from '@nexus/approval-channel';
 import { defineManifest, injectOf, need, service } from '@nexus/sdk';
-import { toolsToken } from '@nexus/tools';
+import {
+  FIRST_CONNECT_WAIT_MS,
+  MCP_CREDENTIALS_SERVICE,
+  MCP_GUARD_SERVICE,
+  MCP_HOST_BRIDGE_SERVICE,
+  MCP_HOST_ROW_SERVICE,
+  MCP_PLUGIN_NAME,
+  MCP_POOL_SERVICE,
+  MCP_SANDBOX_SERVICE,
+  toolsToken,
+} from '@nexus/tools';
 import type { NexusTool, ToolAdmission, ToolThread } from '@nexus/tools';
 import { z } from 'zod';
 import { SERVER_NAME_PATTERN, publicToolName } from './names.js';
 import { mcpApprovalGate, mcpApprovalSchema, unknownExempt } from './approval.js';
 import { attemptsOn, closeGeneration, isRequestTimeout, probeLiveness } from './connection.js';
-import {
-  envValueSchema,
-  headerValueSchema,
-  MCP_CREDENTIALS_SERVICE,
-  resolveCredentials,
-} from './credentials.js';
+import { envValueSchema, headerValueSchema, resolveCredentials } from './credentials.js';
 import type { McpCredentials, ResolvedCredentials } from './credentials.js';
 import type { Generation, RequestOptions, SdkClient } from './connection.js';
 import type { Redactor } from './redact.js';
 import { asAbort, ensureHub } from './hub.js';
 import { HostMcpClient } from './host-pool.js';
 import type { HostCaller } from './host-pool.js';
-import { MCP_POOL_SERVICE } from './pool.js';
 import type { Acquired, McpConnectionPool } from './pool.js';
 import { Supervisor, reconnectSchema } from './supervisor.js';
 import type { ReconnectPolicy } from './supervisor.js';
@@ -44,7 +48,16 @@ export { reconnectSchema } from './supervisor.js';
 export { approvalReason, mcpApprovalSchema } from './approval.js';
 export type { McpApproval } from './approval.js';
 export type { ReconnectPolicy } from './supervisor.js';
-export { FIRST_CONNECT_WAIT_MS, MCP_POOL_SERVICE, McpConnectionPool } from './pool.js';
+export { McpConnectionPool } from './pool.js';
+export {
+  FIRST_CONNECT_WAIT_MS,
+  MCP_CREDENTIALS_SERVICE,
+  MCP_GUARD_SERVICE,
+  MCP_HOST_BRIDGE_SERVICE,
+  MCP_HOST_ROW_SERVICE,
+  MCP_POOL_SERVICE,
+  MCP_SANDBOX_SERVICE,
+};
 export {
   DEFAULT_REBIND_WAIT_MS,
   HOST_CODES,
@@ -57,7 +70,6 @@ export {
   AUTHORIZATION_HEADER_NAMES,
   CREDENTIAL_REF_PATTERN,
   hostHeaders,
-  MCP_CREDENTIALS_SERVICE,
   redactorFor,
 } from './credentials.js';
 export type { HostHeaders, McpCredentialUse, McpCredentials } from './credentials.js';
@@ -74,24 +86,11 @@ export const DEFAULT_LIVENESS_TIMEOUT_MS = 15_000;
 /** {@link McpConfig.livenessTimeoutMs} 的上限：SDK 直接交給 `setTimeout`，超過就溢位成約 1 毫秒，呼叫一逾時就判定卡死。 */
 export const MAX_LIVENESS_TIMEOUT_MS = 2_147_483_647;
 
-/**
- * 宿主給的 host 服務：把一列設定換成 Rust 宿主 `mcp/client` 的 `open` 收的 `server`（HTTP 的 headers 代入、`credentialHeaders`；
- * stdio 的 command 絕對路徑、整份 env、`credentialEnv`），不能換就拋。有它、又有 {@link MCP_HOST_BRIDGE_SERVICE}，這條 thread 的 MCP 連線走宿主，
- * 不自己連、也不用 {@link MCP_POOL_SERVICE}。
- */
-export const MCP_HOST_ROW_SERVICE = 'mcpHostRow';
-
 /** {@link MCP_HOST_ROW_SERVICE} 收到的東西：連線之前已經照沙箱包過的設定，與解析好的憑證。 */
 export type McpHostRowBuilder = (
   config: McpConfig,
   credentials: ResolvedCredentials,
 ) => { readonly serverName: string } & Readonly<Record<string, unknown>>;
-
-/** 宿主門面在插件服務表上的名字，同 `@nexus/host-bridge` 的 `HOST_BRIDGE_SERVICE`（harness 有一支測試釘住兩邊相等；外掛不相依那個套件）。 */
-export const MCP_HOST_BRIDGE_SERVICE = 'hostBridge';
-
-/** 宿主給的 host 服務：把宣告了 `sandbox` 的 stdio 設定換成包過的 command 與 args。不能套就拋。 */
-export const MCP_SANDBOX_SERVICE = 'mcpSandbox';
 
 /** {@link MCP_SANDBOX_SERVICE} 收到的東西。 */
 export interface McpSandboxRequest {
@@ -108,9 +107,6 @@ export interface McpSandboxRequest {
 export type McpSandboxWrapper = (
   request: McpSandboxRequest,
 ) => Promise<{ readonly command: string; readonly args: readonly string[] }>;
-
-/** 宿主給的 host 服務：沒宣告 `sandbox` 的 stdio 也包一層，宿主行程被硬殺時子行程跟著走（#2197）。包不了回 `undefined`，照舊直接起。 */
-export const MCP_GUARD_SERVICE = 'mcpGuard';
 
 /** {@link MCP_GUARD_SERVICE} 收到的東西。 */
 export type McpGuardRequest = Pick<McpSandboxRequest, 'command' | 'args' | 'cwd' | 'path'>;
@@ -613,8 +609,8 @@ async function applyShared(
   thread.onDispose(unregisterSource);
 }
 
-/** 樹上那一列的插件名：橋接列的 `origin.name` 取它，embed 的審批靠它認出 mcp 的工具。 */
-export const name = 'mcp';
+/** 樹上那一列的插件名，見 `@nexus/tools` 的 {@link MCP_PLUGIN_NAME}。 */
+export const name = MCP_PLUGIN_NAME;
 
 /** 要宿主的工具接縫 `^2.6.0`：`threadSource` 從 2.5.0 起、`ToolThread.section` 從 2.6.0 起。 */
 export const inject = injectOf(need(toolsToken, '^2.6.0'));

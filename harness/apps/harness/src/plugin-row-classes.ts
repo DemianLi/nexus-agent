@@ -13,8 +13,8 @@
  * | `next-thread` | 新對話生效 | 宣告變了（{@link rowKey}） |
  *
  * **只講設定與掛不掛，不講程式碼版本。** 重讀換不到程式碼（`import()` 有 ESM 快取，見 `thread-plugin-list.ts` 檔頭），換版本
- * 是版本路由的事（決議 §3-2 第 6 條）。所以「宿主 import 了這顆的值」不能讓它歸 `mount-restart`：宿主 import 的是純函式與
- * 常數（`renderGoalRoundPrompt`、`applyGoalEvent`、`recordedSandboxMode`、`*_SERVICE` 名字），那是程式碼版本的耦合，
+ * 是版本路由的事（決議 §3-2 第 6 條）。所以「宿主 import 了這顆的值」不能讓它歸 `mount-restart`：宿主還能直接 import 的
+ * 插件值只剩 `.github/scripts/check_boundary.py` 白名單上那幾個類別與函式（#3538），那是程式碼版本的耦合，
  * 不是掛不掛的耦合。**判準是：home 層把那一列翻成 `disabled: true` 之後，下一條 thread 實際有沒有變。**
  *
  * ## `mount-restart` 目前是空的（PM 2026-10-12 拍板）

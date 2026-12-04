@@ -26,6 +26,12 @@
 import type { NexusPlugin, PluginEntry } from './plugin.js';
 import type { NexusServices } from './registry.js';
 
+/** host 服務名：起 git 的啟動器。沒有這一格就當成沒有 git：不退回直接 spawn。 */
+export const GIT_STARTER_SERVICE = 'gitStarter';
+
+/** host 服務名：改動紀錄。`registry.services` 上這個字串就是改動紀錄的位址。 */
+export const WORKSPACE_CHANGES_SERVICE = 'workspaceChanges';
+
 /**
  * 這個條目要提供的東西：已經宣告過型別的服務照型別收，其餘的照名字收。
  *

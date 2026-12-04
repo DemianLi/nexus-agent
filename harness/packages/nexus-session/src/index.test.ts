@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import * as session from './index.js';
 
 describe('@nexus/session 是 @nexus/core 的單向轉出', () => {
-  it('轉出的五個值與 core 是同一個參照（轉出，不是複製）', () => {
+  it('轉出的值與 core 是同一個參照（轉出，不是複製）', () => {
     expect(session.loggedContentBlocks).toBe(core.loggedContentBlocks);
     expect(session.loggedMessageId).toBe(core.loggedMessageId);
     expect(session.toolCallIds).toBe(core.toolCallIds);
@@ -23,9 +23,11 @@ describe('@nexus/session 是 @nexus/core 的單向轉出', () => {
     expect(session.foldTurn).toBe(core.foldTurn);
     expect(session.initialTurnFold).toBe(core.initialTurnFold);
     expect(session.turnView).toBe(core.turnView);
+    // sandbox-policy 續接時讀起始 mode；宿主直接從 core 拿同一支（#3468）。
+    expect(session.recordedSandboxMode).toBe(core.recordedSandboxMode);
   });
 
-  it('值只有這幾個：`@nexus/core` 單向轉出的那些（#1486 多 `currentTurnStart`、`sourceKwargs`，#3367 多輪 fold 的三個），加會話查找（#1463）與落盤確認（#1606）兩個接縫各自的 token 與契約版本', () => {
+  it('值只有這幾個：`@nexus/core` 單向轉出的那些（#1486 多 `currentTurnStart`、`sourceKwargs`，#3367 多輪 fold 的三個，#3468 多 `recordedSandboxMode`），加會話查找（#1463）與落盤確認（#1606）兩個接縫各自的 token 與契約版本', () => {
     expect(Object.keys(session).sort()).toEqual([
       'REPEAT_REMINDER_MARKER',
       'SESSION_DURABILITY_CONTRACT_VERSION',
@@ -38,6 +40,7 @@ describe('@nexus/session 是 @nexus/core 的單向轉出', () => {
       'isModelVisibleEvent',
       'loggedContentBlocks',
       'loggedMessageId',
+      'recordedSandboxMode',
       'sessionDurabilityToken',
       'sessionLookupToken',
       'sourceKwargs',

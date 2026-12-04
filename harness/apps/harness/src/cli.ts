@@ -36,6 +36,7 @@ import {
   createHistoryShadowTally,
   HISTORY_SOURCES,
   humanMessageRejection,
+  recordedSandboxMode,
 } from '@nexus/core';
 import type { HistorySource } from '@nexus/core';
 import { createCommandExecutor } from '@nexus/plugin-commands';
@@ -68,13 +69,11 @@ import {
 } from '@nexus/core';
 import { createJsonlSessionStore, openJsonlSessionStore } from './jsonl-session-store.js';
 import { assertSameCwd, assertSameWorkspaceRoot } from './resume-guards.js';
-import { PLAN_COMMAND_NAME, recordedPlanMode } from '@nexus/plugin-plan-mode';
 import { AssemblyDropError, HEADLESS_APPROVALS } from './agent-factory.js';
 import { driveGoalRound } from './goal-driver.js';
 import type { GoalDriverPort, GoalRoundCap, GoalRoundRequest } from './goal-driver.js';
 import { GOAL_ROUND_CAP_SOURCE, goalRoundCapPlugin } from './settings/goal-round-cap.js';
 import { PERMISSION_COMMAND_NAME } from '@nexus/permission-presets';
-import { recordedSandboxMode } from '@nexus/plugin-sandbox-policy';
 import { installLaunchProxy } from './http-proxy-boot.js';
 import { createCredentialService } from './credentials.js';
 import { processLaunchEnv } from './launch-env.js';
@@ -427,16 +426,6 @@ export function resolveResumeDir(
  */
 export const APPROVAL_DISCLOSURE =
   '核准：關閉（這個入口收不了核准決定，需要核准的工具會被拒絕，不會停下來等）';
-
-/**
- * 續接回來的計劃模式開著時，啟動畫面多講的那一行。
- *
- * **這是 [#251](https://github.com/DemianLi/nexus-agent/issues/251) 第二刀才走得到的狀態。**
- * 計劃模式搬進日誌之前，它跨不過重啟；現在跨得過，而這個入口收不了核准
- * （`HEADLESS_APPROVALS`）——模型交出去的計劃會被確定性拒絕，唯一的出路是人打 `/plan off`。
- * 等模型被拒了才知道原因太晚，所以在一開始就講。
- */
-export const RESUMED_PLAN_MODE_NOTICE = `計劃模式：開著（從續接的日誌來）。這個入口收不了核准，計劃交不出去——要動手就先 /${PLAN_COMMAND_NAME} off。`;
 
 /**
  * 一則訊息在畫面上該印成什麼，或 `undefined` 代表不印。
@@ -1381,15 +1370,9 @@ async function runLaunched(
             `${formatConversationRestore(restored, built.historySource)}；` +
             `${invocation.workspace === undefined ? '虛擬檔案系統與' : ''}會話歷史檔沒有回來）`,
     );
-    // 接回來的計劃模式開著——見 `RESUMED_PLAN_MODE_NOTICE`。**只在這次組裝真的掛了 `/plan`
-    // 時講**：一份 patch 可以把計劃模式那一列關掉，那時日誌上那顆 `plan/mode` 沒有人讀，
-    // 講了就是在說一個不存在的模式。
-    if (
-      resumed !== undefined &&
-      commands.find(PLAN_COMMAND_NAME) !== undefined &&
-      recordedPlanMode(resumed.events) === true
-    ) {
-      printer.log(RESUMED_PLAN_MODE_NOTICE);
+    // 外掛接上日誌時交給人看的話（今天只有計劃模式續接回來還開著那一句，由 `@nexus/plugin-plan-mode` 自己判）。
+    for (const notice of built.sessionNotices()) {
+      printer.log(notice);
     }
     // 第七行：**這一輪結束之後還會不會有下一輪**。前六行講的是東西往哪裡去，這一行講
     // 的是誰在推——而那是 `--goal-driver` 落地之後畫面上唯一看得出來的差別。
