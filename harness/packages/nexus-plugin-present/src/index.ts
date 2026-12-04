@@ -2,8 +2,8 @@
  * `@nexus/plugin-present`——模型宣告**這一輪交付了哪些檔案**：一顆 `present` 工具，`tools/result` 說最終結果
  * 不是錯誤時寫一筆 `deliverables/presented` 進呼叫它的那一份會話日誌。
  *
- * 形狀照 dsh 的 `packages/deliverables/tool-present/`（`477b4f4`）：模型看到的描述、參數說明與
- * `Presented <path>` 的結果逐字照抄；拒絕的字句也照抄，**但不是每一句都有**——dsh 那句
+ * 形狀照 dsh 的 `packages/deliverables/tool-present/`（`477b4f4`）：`Presented <path>` 的結果逐字照抄，模型看到的描述與參數說明
+ * 是收短過的版本（#3515：常駐的工具 schema 有 token 上限）；拒絕的字句也照抄，**但不是每一句都有**——dsh 那句
  * `present requires an open turn`（沒有進行中的那一輪就拒）我們沒有，要不要補見
  * [#696](https://github.com/DemianLi/nexus-agent/issues/696) 的留言，還沒定案。每次最多
  * `maxFiles`（預設 8）個；**只記路徑與說明，不讀、不複製內容**。dsh 的 standard preset 掛它，
@@ -130,7 +130,7 @@ export const PRESENT_TOOL_NAME = 'present';
 export const DEFAULT_MAX_FILES = 8;
 
 /**
- * 模型看到的描述，**逐字照抄 dsh**（`tool-present/src/index.ts`）。它告訴模型**使用者需要一份
+ * 模型看到的描述，照 dsh（`tool-present/src/index.ts`）收短。它告訴模型**使用者需要一份
  * 獨立的檔案時才叫**（尤其是 Office 文件、試算表、簡報），最後回覆交代得了就不必叫。
  */
 export const PRESENT_TOOL_DESCRIPTION =
