@@ -774,8 +774,8 @@ export const manifest = defineManifestV2({
 });
 
 /**
- * 行程級的那一次：四個 handle 抓進閉包（列卸載之後再取 handle 會拋，抓住的那份仍可呼叫），交給 {@link mountPlanMode}。登記收回由宿主在
- * 卸載時做（`signal` abort 之後），這一列自己不收。
+ * 行程級的那一次：四個 handle 抓進閉包，交給 {@link mountPlanMode}。登記收回由宿主在卸載時做（`signal` abort 之後），
+ * 這一列自己不收。
  */
 export const plugin = definePluginV2({
   manifest,
