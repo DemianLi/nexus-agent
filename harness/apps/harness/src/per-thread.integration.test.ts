@@ -6,7 +6,7 @@
  */
 
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, readlinkSync, rmSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -14,7 +14,15 @@ import { dirname, join } from 'node:path';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 
-import { TOOL_NOT_STARTED_TEXT, TOOL_OUTCOME_UNKNOWN_TEXT } from '@nexus/core';
+import {
+  resumeClosingInterruptedTurn,
+  SESSION_LOG_FORMAT_VERSION,
+  SessionAlreadyOwnedError,
+  TOOL_NOT_STARTED_TEXT,
+  TOOL_OUTCOME_UNKNOWN_TEXT,
+} from '@nexus/core';
+import type { SessionEvent, StoredSessionHeader } from '@nexus/core';
+import { PAIR_ATTACH_METHOD, PairClient } from '@nexus/host-bridge';
 import { DEFAULT_REBIND_WAIT_MS } from '@nexus/plugin-mcp';
 import {
   createMuxFetch,
@@ -37,6 +45,10 @@ import { EMBED_IDENTITIES_FILE } from './embed/identities.js';
 import { EMBED_EXCHANGE_PATH } from './embed/login.js';
 import { EMBED_SESSION_PATH } from './embed/session.js';
 import { CREDENTIALS_FILE } from './credentials.js';
+import {
+  createCompositionSessionStore,
+  createSessionLogLink,
+} from './composition-session-store.js';
 import { approvalAt, exchangeServeToken, fetchWithCookie, foldTurn } from './fixtures.js';
 import {
   fakeEndpoint,
@@ -46,7 +58,9 @@ import {
 } from './log-derived-history.fixture.js';
 import type { Body, FakeEndpoint, Reply, WireMessage } from './log-derived-history.fixture.js';
 import { FrontForwarder } from './front-forward.js';
-import { HARNESS_HOME_ENV } from './harness-home.js';
+import { HARNESS_HOME_ENV, harnessSessionsDir } from './harness-home.js';
+import { openJsonlSessionStore, projectKey, sessionPathsIn } from './jsonl-session-store.js';
+import { acquireSessionLease } from './session-lease.js';
 import { composeEntries, defaultSources } from './plugin-config.js';
 import { appendRaw, journalPathOf, seedHomePatch } from './plugin-journal.fixture.js';
 import { readJournal } from './plugin-journal.js';
@@ -54,6 +68,7 @@ import { PLUGIN_SNAPSHOT_FILE_NAME } from './plugin-snapshot.js';
 import { HOST_PLUGINS_FILE, SUPERVISOR_AUDIT_FILE } from './process-launcher.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { scriptedPatchText } from './scripted-serve.js';
+import { measureDurability } from './measure/session-log-durability.js';
 import {
   decodeConversationReport,
   encodeConversationCommand,
@@ -1715,6 +1730,254 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
         expect(argvOf(pid)).not.toContain('--kernel');
       }
     }, 180_000);
+  },
+);
+
+describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
+  'per-thread：組合行程寫會話日誌（#2571）',
+  () => {
+    const projectDir = (running: Running): string =>
+      join(
+        harnessSessionsDir({ [HARNESS_HOME_ENV]: running.home }),
+        projectKey(dirname(dirname(running.home))),
+      );
+
+    const openFiles = (pid: number): string[] =>
+      readdirSync(`/proc/${String(pid)}/fd`).flatMap((fd) => {
+        try {
+          return [readlinkSync(`/proc/${String(pid)}/fd/${fd}`)];
+        } catch {
+          return [];
+        }
+      });
+
+    const eventsOf = async (running: Running, thread: string) => {
+      const store = openJsonlSessionStore({ directory: projectDir(running) });
+      return (await store.open(thread, 'read')).read();
+    };
+
+    it('寫鎖握在組合行程手上，TS 這一側拿不到；整台重啟後接著寫、seq 接續', async () => {
+      const first = await start([{ content: '第一輪。' }], '', undefined, [], {
+        composition: true,
+      });
+      const supervisor = first.child.pid!;
+      const client = await clientOf(await first.loginUrl(1));
+      expect(replies(await turn(client, 'thread-log', '你好'))).toEqual(['第一輪。']);
+
+      const paths = sessionPathsIn(projectDir(first), 'thread-log');
+      await vi.waitFor(async () => {
+        expect((await eventsOf(first, 'thread-log')).map((e) => e.type)).toContain('turn/end');
+      });
+      const lock = join(paths.sessionDirectory, 'session.lock');
+      const holding = (entry: string) =>
+        childrenRunning(supervisor, entry).filter((pid) => openFiles(pid).includes(lock));
+      expect(holding('nexus-composition')).toHaveLength(1);
+      expect(holding('conversation-process')).toEqual([]);
+      await expect(
+        openJsonlSessionStore({ directory: projectDir(first) }).resume('thread-log'),
+      ).rejects.toBeInstanceOf(SessionAlreadyOwnedError);
+      const before = await eventsOf(first, 'thread-log');
+
+      first.child.kill('SIGTERM');
+      await new Promise((resolve) => first.child.once('exit', resolve));
+      const second = await start([{ content: '第二輪。' }], '', undefined, [], {
+        composition: true,
+        dir: dirname(dirname(first.home)),
+      });
+      const again = await clientOf(await second.loginUrl(1));
+      await turn(again, 'thread-log', '再來');
+
+      await vi.waitFor(async () => {
+        const events = await eventsOf(second, 'thread-log');
+        expect(events.filter((e) => e.type === 'turn/end')).toHaveLength(2);
+        expect(events.map((e) => e.seq)).toEqual(events.map((_, index) => index));
+        expect(events.slice(0, before.length)).toEqual(before);
+      });
+      expect(second.log()).not.toContain('會話日誌寫入被拒');
+    }, 240_000);
+
+    it('TS 這一側先握著寫鎖：組合行程開不了，不寫任何位元組', async () => {
+      const running = await start([{ content: '寫不進去的回覆。' }], '', undefined, [], {
+        composition: true,
+      });
+      const paths = sessionPathsIn(projectDir(running), 'thread-held');
+      await mkdir(paths.sessionDirectory, { recursive: true, mode: 0o700 });
+      const lease = await acquireSessionLease(
+        join(paths.sessionDirectory, 'session.lock'),
+        'thread-held',
+      );
+      expect(lease).toHaveProperty('release');
+      onTestFinished(async () => {
+        if ('release' in lease) await lease.release();
+      });
+      const client = await clientOf(await running.loginUrl(1));
+
+      await client.openEvents('thread-held');
+      await client.runStart('thread-held', '你好').catch(() => undefined);
+
+      await vi.waitFor(() => {
+        expect(running.log()).toContain('寫租約在別的行程手上');
+      }, 30_000);
+      expect(existsSync(paths.log)).toBe(false);
+    }, 240_000);
+  },
+);
+
+describe.skipIf(COMPOSITION === undefined)(
+  '真的組合行程寫會話日誌（#2571）：這個測試自己當監督行程與葉子',
+  () => {
+    async function pairWithComposition() {
+      const dir = await mkdtemp(join(tmpdir(), 'ncl-'));
+      roots.push(dir);
+      const listener = createServer();
+      await new Promise<void>((resolve) => listener.listen(join(dir, 'leaf.sock'), resolve));
+      const child = spawn(
+        COMPOSITION!,
+        [
+          '--session-log-root',
+          join(dir, 'logs'),
+          '--socket',
+          join(dir, 'front.sock'),
+          '--pair-socket',
+          join(dir, 'pair.sock'),
+          '--leaf-socket',
+          join(dir, 'leaf.sock'),
+        ],
+        { stdio: ['pipe', 'pipe', 'inherit'] },
+      );
+      children.push(child);
+      child.stdout.resume();
+      child.stdin.write(
+        frame(
+          encodeConversationCommand({ type: 'hello', version: PROTOCOL_VERSION, token: 'token' }),
+        ),
+      );
+      child.stdin.write(frame(encodeConversationCommand({ type: 'leaf', pid: process.pid })));
+      const client = await PairClient.connect({
+        socketPath: join(dir, 'pair.sock'),
+        startupDeadlineMs: 20_000,
+        register: { tools: [], hooks: [] },
+        methods: { [PAIR_ATTACH_METHOD]: () => Promise.resolve({}) },
+      });
+      onTestFinished(() => {
+        client.close();
+        listener.close();
+      });
+      const link = createSessionLogLink();
+      link.connect(client);
+      const project = join(dir, 'logs', 'project');
+      const local = () => openJsonlSessionStore({ directory: project, warn: () => {} });
+      const composed = createCompositionSessionStore(local(), link);
+      return { dir, link, project, local, composed, pid: child.pid! };
+    }
+
+    const headerOf = (id: string): StoredSessionHeader => ({
+      version: SESSION_LOG_FORMAT_VERSION,
+      id,
+      createdAt: 1,
+      cwd: '/tmp',
+    });
+    const event = (seq: number, type: string, data: unknown = {}) =>
+      ({ type, seq, time: 1, data }) as unknown as SessionEvent;
+    const batches = [
+      [event(0, 'turn/start'), event(1, 'model/usage', { text: '中文 𠮷 "quote"' })],
+      [event(2, 'model/usage', { text: 'x'.repeat(1_500_000) })],
+      [event(3, 'turn/end')],
+    ];
+
+    it('落盤的位元組和 TS 自己寫的一模一樣；寫鎖兩邊互斥，關掉才換手', async () => {
+      const { dir, local, composed, project } = await pairWithComposition();
+      const stored = composed.create(headerOf('thread-bytes'));
+      const reference = openJsonlSessionStore({ directory: join(dir, 'ts', 'project') });
+      const expected = reference.create(headerOf('thread-bytes'));
+      for (const batch of batches) {
+        await stored.append(batch);
+        await expected.append(batch);
+      }
+      await stored.flush();
+      await expected.close();
+
+      const written = sessionPathsIn(project, 'thread-bytes');
+      const ts = sessionPathsIn(reference.directory, 'thread-bytes');
+      expect((await readFile(written.log)).equals(await readFile(ts.log))).toBe(true);
+      expect(await readFile(written.tombstone, 'utf8')).toBe(await readFile(ts.tombstone, 'utf8'));
+      await expect(local().resume('thread-bytes')).rejects.toBeInstanceOf(SessionAlreadyOwnedError);
+
+      await stored.close();
+      const resumed = await local().resume('thread-bytes');
+      expect(resumed.events).toHaveLength(4);
+      await resumed.stored.close();
+    }, 60_000);
+
+    it('續接要補收尾、尾巴撕裂：組合行程接著寫，seq 接續；TS 握著鎖時它寫不下去', async () => {
+      const { local, composed, project } = await pairWithComposition();
+      const first = local().create(headerOf('thread-torn'));
+      await first.append([event(0, 'turn/start'), event(1, 'model/usage')]);
+      await first.close();
+      const { log } = sessionPathsIn(project, 'thread-torn');
+      await writeFile(log, `${await readFile(log, 'utf8')}{撕裂`);
+
+      const resumed = await resumeClosingInterruptedTurn(composed, 'thread-torn');
+      await resumed.stored.flush();
+      await resumed.stored.close();
+
+      const again = await local().resume('thread-torn');
+      expect(again.events).toEqual(resumed.events);
+      const paths = sessionPathsIn(project, 'thread-held');
+      await mkdir(paths.sessionDirectory, { recursive: true, mode: 0o700 });
+      const lease = await acquireSessionLease(
+        join(paths.sessionDirectory, 'session.lock'),
+        'thread-held',
+      );
+      const held = composed.create(headerOf('thread-held'));
+      await held.append([event(0, 'turn/start')]);
+      await expect(held.flush()).rejects.toBeInstanceOf(SessionAlreadyOwnedError);
+      expect(existsSync(paths.log)).toBe(false);
+      if ('release' in lease) await lease.release();
+      await held.flush();
+      expect(await readFile(paths.log, 'utf8')).toContain('"turn/start"');
+      await held.close();
+      await again.stored.close();
+    }, 60_000);
+
+    it('append 到落盤確認的延遲：#3566 的量具，TS 寫對組合行程寫（只印數字）', async () => {
+      const { local, link, pid } = await pairWithComposition();
+      let ack: Promise<unknown> = Promise.resolve();
+      const watched = {
+        async send(...call: Parameters<typeof link.send>) {
+          const sent = await link.send(...call);
+          if (call[0] === 'log_append') ack = sent.reply;
+          return sent;
+        },
+      };
+      const workload = { steps: 10, eventsPerBurst: 8, payloadBytes: 1024, gapMs: 2, idleMs: 40 };
+      for (let run = 1; run <= 3; run += 1) {
+        const before = await measureDurability({ store: local(), workload });
+        const after = await measureDurability({
+          store: createCompositionSessionStore(local(), watched),
+          workload,
+          windowMs: 0,
+          durable: () => ack,
+        });
+        for (const [label, result] of [
+          ['TS 寫', before],
+          ['組合行程寫', after],
+        ] as const) {
+          expect(result.unconfirmed).toBe(0);
+          const { appendToDurableMs: a, barrierWaitMs: b } = result;
+          console.log(
+            `[#2571 量測] run ${String(run)} ${label}：append→落盤 p50 ${a.p50.toFixed(2)} ms、` +
+              `p99 ${a.p99.toFixed(2)} ms；屏障 p50 ${b.p50.toFixed(2)} ms、p99 ${b.p99.toFixed(2)} ms；` +
+              `${String(result.batches)} 批`,
+          );
+        }
+      }
+      const status = `/proc/${String(pid)}/status`;
+      if (existsSync(status)) {
+        const rss = /VmRSS:\s*(\d+ kB)/u.exec(readFileSync(status, 'utf8'))?.[1];
+        console.log(`[#2571 量測] 量完之後組合行程 VmRSS ${String(rss)}`);
+      }
+    }, 120_000);
   },
 );
 

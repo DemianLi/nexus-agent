@@ -4,12 +4,12 @@
 //! 監督行程帶 `--composition` 時起它（harness 的 process-model 開了 `composition` 才會帶，出貨不開）。不連宿主。
 //!
 //! ```text
-//! nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑> [--tree <路徑>]
+//! nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑> [--tree <路徑>] [--session-log-root <目錄>]
 //! ```
 //!
 //! `--socket` 是前台連的（這裡 listen），`--pair-socket` 是橋（這裡 listen、葉子連進來），`--leaf-socket` 是葉子自己 listen 的資料 socket。
 //! `--tree` 選填：給了就在這個行程裡跑內核，照那份期望樹對葉子發 `begin`、`apply`、`dispose`（[`kernel_host`]）；
-//! 沒給就沒有內核。
+//! 沒給就沒有內核。`--session-log-root` 選填：給了橋上才收會話日誌的四個 method（`log_port.rs`），葉子只能寫在它底下。
 //!
 //! 控制通道是 stdin／stdout，走對話行程那一組訊息（[`nexus_sandbox_spawner::supervisor_protocol`]）。單執行緒、一個 poll 迴圈。
 //!
@@ -38,11 +38,13 @@ macro_rules! say {
 pub mod forward;
 pub mod kernel_host;
 pub mod leaf_exec;
+mod log_port;
 
 use crate::pair::{Failure, Pair, PairEvent, SendError};
 use forward::Forward;
 use kernel_host::KernelHost;
 use leaf_exec::LEAF_METHODS;
+use log_port::LogPort;
 use nexus_sandbox_spawner::supervisor::process::Chan;
 use nexus_sandbox_spawner::supervisor_protocol::{
     decode_conversation_command, encode_conversation_report, ConversationCommand,
@@ -136,17 +138,20 @@ struct Args {
     pair_socket: PathBuf,
     leaf_socket: PathBuf,
     tree: Option<PathBuf>,
+    session_log_root: Option<PathBuf>,
 }
 
 fn parse(args: Vec<OsString>) -> Result<Args, String> {
     let mut args = args.into_iter();
     let (mut socket, mut pair_socket, mut leaf_socket, mut tree) = (None, None, None, None);
+    let mut session_log_root = None;
     while let Some(arg) = args.next() {
         let slot = match arg.to_str() {
             Some("--socket") => &mut socket,
             Some("--pair-socket") => &mut pair_socket,
             Some("--leaf-socket") => &mut leaf_socket,
             Some("--tree") => &mut tree,
+            Some("--session-log-root") => &mut session_log_root,
             _ => return Err(format!("不認得的參數 {}", arg.to_string_lossy())),
         };
         let path = args
@@ -159,6 +164,7 @@ fn parse(args: Vec<OsString>) -> Result<Args, String> {
         pair_socket: pair_socket.ok_or("少了 --pair-socket")?,
         leaf_socket: leaf_socket.ok_or("少了 --leaf-socket")?,
         tree,
+        session_log_root,
     })
 }
 
@@ -180,6 +186,7 @@ struct Composition {
     pair: Pair,
     forward: Forward,
     kernel: Option<KernelHost>,
+    log: Option<LogPort>,
     term: OwnedFd,
     /// 收到監督行程的 `hello` 了。
     hello: bool,
@@ -241,17 +248,28 @@ pub fn run(args: Vec<OsString>) -> i32 {
         }
     };
     let opened = watch_sigterm().and_then(|term| {
-        let methods: &[&str] = if kernel.is_some() { &LEAF_METHODS } else { &[] };
-        let pair = Pair::new(bind(&args.pair_socket)?, methods)?;
+        let log = args
+            .session_log_root
+            .clone()
+            .map(LogPort::start)
+            .transpose()?;
+        let mut methods: Vec<&str> = Vec::new();
+        if kernel.is_some() {
+            methods.extend(LEAF_METHODS);
+        }
+        if log.is_some() {
+            methods.extend(log_port::METHODS);
+        }
+        let pair = Pair::new(bind(&args.pair_socket)?, &methods)?;
         // 橋的 socket 是這個行程剛建的檔：前台的那一個起不來就一起刪掉。
         let forward = bind(&args.socket)
             .and_then(|front| Forward::new(front, args.leaf_socket.clone()))
             .inspect_err(|_| {
                 let _ = std::fs::remove_file(&args.pair_socket);
             })?;
-        Ok((term, pair, forward))
+        Ok((term, pair, forward, log))
     });
-    let (term, pair, forward) = match opened {
+    let (term, pair, forward, log) = match opened {
         Ok(opened) => opened,
         Err(err) => {
             say!("起不來：{err}");
@@ -267,6 +285,7 @@ pub fn run(args: Vec<OsString>) -> i32 {
         pair,
         forward,
         kernel,
+        log,
         term,
         hello: false,
         ready: false,
@@ -278,6 +297,9 @@ pub fn run(args: Vec<OsString>) -> i32 {
         heartbeat: None,
     };
     let code = composition.serve();
+    if let Some(log) = composition.log.take() {
+        log.stop();
+    }
     let _ = std::fs::remove_file(&args.socket);
     let _ = std::fs::remove_file(&args.pair_socket);
     code
@@ -311,6 +333,9 @@ impl Composition {
             ];
             self.pair.poll_fds(&mut fds);
             self.forward.poll_fds(&mut fds, self.ready, now);
+            if let Some(log) = &self.log {
+                fds.push(pollfd(log.fd(), libc::POLLIN));
+            }
             let ms = deadline.map_or(-1, |at| {
                 let left = at.saturating_duration_since(now);
                 if left.is_zero() {
@@ -516,6 +541,9 @@ impl Composition {
                 }
                 PairEvent::Disconnected { reason } => {
                     say!("葉子斷線：{reason:?}");
+                    if let Some(log) = self.log.as_mut() {
+                        log.disconnected();
+                    }
                     self.registered = false;
                     self.bound = false;
                     self.attaching = None;
@@ -523,12 +551,26 @@ impl Composition {
                 PairEvent::Refused { pid, reason } => {
                     say!("橋上不收一條連線（pid {pid:?}）：{reason}")
                 }
-                PairEvent::Call { .. }
-                | PairEvent::Cancelled { .. }
+                PairEvent::Call {
+                    id,
+                    method,
+                    payload,
+                    ..
+                } => {
+                    if let Some(log) = self.log.as_mut() {
+                        if log_port::METHODS.contains(&method.as_str()) {
+                            log.call(id, &method, &payload);
+                        }
+                    }
+                }
+                PairEvent::Cancelled { .. }
                 | PairEvent::Chunk { .. }
                 | PairEvent::Finished { .. }
                 | PairEvent::Resumed => {}
             }
+        }
+        if let Some(log) = self.log.as_mut() {
+            log.pump(&mut self.pair);
         }
         if self.held && self.registered && self.kernel_settled() {
             self.held = false;

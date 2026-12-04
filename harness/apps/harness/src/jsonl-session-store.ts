@@ -534,6 +534,50 @@ function isAlreadyExists(error: unknown): boolean {
   return (error as { code?: unknown } | null)?.code === 'EEXIST';
 }
 
+function assertContiguous(id: string, batch: readonly SessionEvent[], nextSeq: number): void {
+  for (const [index, event] of batch.entries()) {
+    const expected = nextSeq + index;
+    if (event.seq !== expected) {
+      throw new Error(
+        `會話 "${id}" 的這一批不連續：第 ${index} 顆的 seq 是 ${event.seq}，` +
+          `應該是 ${expected}。寫過的事件不重寫，缺號也不補。`,
+      );
+    }
+  }
+}
+
+/** 一批事件在檔案裡的位元組（未編碼的字串），驗過 `seq` 從 `nextSeq` 接續。 */
+export function encodeAppendBatch(
+  id: string,
+  events: readonly SessionEvent[],
+  nextSeq: number,
+): string {
+  const batch = materializeAppendBatch(events);
+  assertContiguous(id, batch, nextSeq);
+  return eventLines(batch);
+}
+
+/** {@link handOverSessionWriter} 交出來的東西。 */
+export interface SessionHandOver {
+  /** 組合行程 `log_open` 的 payload（`host/src/composition/log_port.rs`）。新會話帶 `header`，續接帶 `events`。 */
+  readonly open: Readonly<Record<string, string | number>>;
+  /** 同 {@link JsonlSessionStoreOptions.onWritten}。 */
+  written(): void;
+  /** 日誌現在多長；超過額度時講一行。 */
+  grewTo(logBytes: number): void;
+}
+
+/**
+ * 把一個還沒寫過的把手的寫入交給別的行程：續接的先截掉撕裂的尾巴，然後放掉寫租約。把手仍佔著位元組額度與這個 id，
+ * 照舊要 `close()`；之後不能再 `append`／`flush`。
+ *
+ * @throws `TypeError` 這個把手不是這個後端的。
+ */
+export function handOverSessionWriter(stored: StoredSession): Promise<SessionHandOver> {
+  if (!(stored instanceof JsonlStoredSession)) throw new TypeError('不是 JSONL 後端的把手');
+  return stored.handOver();
+}
+
 /** 一批事件寫成日誌的行：一行一顆、每行以換行收尾。 */
 function eventLines(events: readonly SessionEvent[]): string {
   return events.map((event) => `${JSON.stringify(event)}\n`).join('');
@@ -629,6 +673,7 @@ class JsonlStoredSession implements StoredSession {
   #publish: PublishProgress = {};
   /** 這個把手講過日誌長過額度了沒（{@link #warnIfOverBudget}）。 */
   #overBudgetWarned = false;
+  #handedOver = false;
 
   /**
    * @param directory - 後端的目錄（CLI 的 run 目錄，或 serve 的專案目錄）。
@@ -658,15 +703,7 @@ class JsonlStoredSession implements StoredSession {
     // 凍過的深陣列 `JSON.stringify` 會撞 `RangeError`，這一批就永遠寫不出去（#1526）。持久化層的重試也走這裡。
     const batch = materializeAppendBatch(events);
     return this.#enqueue(async () => {
-      for (const [index, event] of batch.entries()) {
-        const expected = this.#nextSeq + index;
-        if (event.seq !== expected) {
-          throw new Error(
-            `會話 "${this.#header.id}" 的這一批不連續：第 ${index} 顆的 seq 是 ${event.seq}，` +
-              `應該是 ${expected}。寫過的事件不重寫，缺號也不補。`,
-          );
-        }
-      }
+      assertContiguous(this.#header.id, batch, this.#nextSeq);
       try {
         await this.#persist(batch);
       } finally {
@@ -688,6 +725,40 @@ class JsonlStoredSession implements StoredSession {
       } finally {
         this.#context.written(this.#header.id);
       }
+    });
+  }
+
+  /** 見 {@link handOverSessionWriter}。 */
+  handOver(): Promise<SessionHandOver> {
+    this.#assertOpen();
+    return this.#enqueue(async () => {
+      if (this.#opened) throw new Error(`會話 "${this.#header.id}" 已經由這個行程寫過，不能交出去`);
+      const id = this.#header.id;
+      if (this.#resume === undefined) this.#context.coldLogs.delete(id);
+      else await this.#prepareResumed(this.#resume);
+      const lease = this.#lease;
+      this.#lease = undefined;
+      await lease?.release();
+      this.#handedOver = true;
+      return {
+        open: {
+          id,
+          root: dirname(this.#directory),
+          project: basename(this.#directory),
+          directory: basename(this.#sessionDirectory),
+          log: basename(this.#logPath()),
+          tombstone: basename(sessionPathsIn(this.#directory, id).tombstone),
+          ...(this.#resume === undefined
+            ? { header: encodeHeaderLine(this.#header) }
+            : { events: this.#nextSeq }),
+        },
+        written: () => {
+          this.#context.written(id);
+        },
+        grewTo: (logBytes) => {
+          this.#warnIfOverBudget(logBytes);
+        },
+      };
     });
   }
 
@@ -827,6 +898,7 @@ class JsonlStoredSession implements StoredSession {
    * 呼叫端已經串行（{@link #enqueue}），所以不會同時進來兩次；失敗了下一次重來——協調器靠的正是「失敗保留、下次再送」。
    */
   async #materialize(first: readonly SessionEvent[]): Promise<LogFileHandle> {
+    if (this.#handedOver) throw new Error(`會話 "${this.#header.id}" 的寫入已經交出去了`);
     if (this.#handle !== undefined) return this.#handle;
     if (!this.#opened) {
       if (this.#resume === undefined) await this.#publishFresh(first);
