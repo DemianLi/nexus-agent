@@ -283,7 +283,7 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
   `RowContributions.gates` → `registerFolded` 逐位進這條 thread 的 `registry.approvals.gate`，**來源仍是那一列的 `name`（`submit-record (submit-record)`）**，
   所以 `approval-gate-order.test.ts` 的順序守衛與問人時顯示的來源都不變；問人仍走 `nexusApprovalGate` 中介層（管道、政策、確定拒絕照舊，CLI headless 與背景子代理仍是 policy-never）。
   次版號升級：既有消費者（`echo`、`ask-user`、`todo` 等）不呼叫它，照常。
-  **組合模式**（#3465）：`tools.gate` 與 `thread.gate` 只有模組在 `harness/apps/harness/src/tool-gate-grants.ts` 上的列叫得到（出廠只有 submit-record），其他列拋 `Denied`；答案只能讓判定更嚴（`tighten-only-gate.ts`：後面的閘門一律先跑，deny > ask > allow 取較嚴的）。
+  **組合模式**（#3465）：`tools.gate` 與 `thread.gate` 只有模組在 `harness/apps/harness/src/tool-gate-grants.ts` 上的列叫得到（出廠是 mcp 與 submit-record），其他列拋 `Denied`；答案只能讓判定更嚴（`tighten-only-gate.ts`：後面的閘門一律先跑，deny > ask > allow 取較嚴的）。
 - **工具接縫 1.3.0：`tools/result` 觀察者**（`@nexus/tools`，#1469 Q1 (a)）。`ToolRegistry` 多一個**選配**方法 `onResult(listener)`：登記一位工具結果的觀察者，`(exec, result) => void | Promise<void>`，
   `exec` 帶 `callId`、`name`、`args`、`agent`（root 或子代理 `runId`，認不出是 `undefined`）與 `thread`（#1418 要的逐條 thread 暫存鍵），`result` 只暴露 `isError`——**全是結構型別寫在 `@nexus/tools` 裡，套件不 import core**。
   **消費者**宣告 `^1.3.0`，並在 `apply` 裡檢查 `onResult` 存在（`1.2.0` 以前的提供者沒有它，缺就是**掛載失敗**而不是靜靜不交付，前例是 submit-record 對 `gate()`）。**折進去**：提供者記下登記者是哪一列，

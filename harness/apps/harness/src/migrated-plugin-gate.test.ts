@@ -41,6 +41,7 @@ const EXPECTED_V2 = [
   '@nexus/plugin-echo',
   '@nexus/plugin-feedback',
   '@nexus/plugin-goal',
+  '@nexus/plugin-mcp',
   '@nexus/plugin-memory',
   '@nexus/plugin-permission-presets',
   '@nexus/plugin-plan-mode',
@@ -56,7 +57,7 @@ const EXPECTED_V2 = [
   '@nexus/plugin-trajectory',
   '@nexus/plugin-workspace-changes',
 ];
-const EXPECTED_MIGRATED = ['@nexus/plugin-mcp', '@nexus/plugin-system-prompt'];
+const EXPECTED_MIGRATED = ['@nexus/plugin-system-prompt'];
 
 describe('對著真的 repo：掃得到、判得對、零違規', () => {
   let packages: PluginPackage[];
@@ -73,7 +74,7 @@ describe('對著真的 repo：掃得到、判得對、零違規', () => {
     expect(failed.map(([dir]) => dir)).toEqual([]);
   });
 
-  it('遷出的集合正好是 mcp 與 system-prompt；新契約的是 agent-instructions、ask-user、echo、feedback、goal、memory、permission-presets、plan-mode、present、quickjs、sandbox-policy、skills、submit-record、telemetry-otel、time-context、todo、token-meter 與 trajectory，兩邊都不含舊插件', () => {
+  it('遷出的集合正好是 system-prompt；新契約的是 agent-instructions、ask-user、echo、feedback、goal、mcp、memory、permission-presets、plan-mode、present、quickjs、sandbox-policy、skills、submit-record、telemetry-otel、time-context、todo、token-meter 與 trajectory，兩邊都不含舊插件', () => {
     expect(migratedPackages(packages, loaded).map((pkg) => pkg.name)).toEqual(EXPECTED_MIGRATED);
     expect(v2Packages(packages, loaded).map((pkg) => pkg.name)).toEqual(EXPECTED_V2);
     const older = packages
@@ -86,7 +87,7 @@ describe('對著真的 repo：掃得到、判得對、零違規', () => {
     expect(older).not.toContain('@nexus/plugin-todo');
   });
 
-  it('現在零違規（驗收 C：遷出的兩顆有 `checkConformance` 的測試，新契約的十九顆有 `checkKernelConformance` 的測試，兩邊都套用 SDK lint 設定）', async () => {
+  it('現在零違規（驗收 C：遷出的一顆有 `checkConformance` 的測試，新契約的二十顆有 `checkKernelConformance` 的測試，兩邊都套用 SDK lint 設定）', async () => {
     const violations = await collectMigratedPluginViolations(ROOT, packages, loaded);
     expect(violations.map(formatMigratedPluginViolation)).toEqual([]);
   });

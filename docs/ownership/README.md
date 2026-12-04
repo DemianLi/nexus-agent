@@ -170,16 +170,16 @@ python3.12 .github/scripts/inventory_verbatim_scan.py declared '--source=dsh=\bd
 
 ## 三、`@nexus/cordis*` 的 import 重數（卡第 6 項）
 
-這一節在 `500fe4edd4ccbd99927c401ff8bcc29cd2cab1fe` 加上 #3554 的改動上重數，跟本檔其他節的核對基準不同。非測試檔（測試檔 = `*.test.ts` 與 `*.fixture.ts`），`harness/vendor/` 以外，用 TypeScript 的語法樹數（多行 import 算進去）：
+這一節在 `847e6323d91af6b529804f316adfffb102dbcf62` 加上 #3414 的改動上重數，跟本檔其他節的核對基準不同。非測試檔（測試檔 = `*.test.ts` 與 `*.fixture.ts`），`harness/vendor/` 以外，用 TypeScript 的語法樹數（多行 import 算進去）：
 
 | | 值 import | 型別 import（`import type`） | 檔數 |
 | --- | --- | --- | --- |
-| 合計 | **18** 行 | **32** 行 | 31 個檔 |
+| 合計 | **17** 行 | **31** 行 | 29 個檔 |
 
 - 多行 import：整個 repo **0 個**（所有 `@nexus/cordis*` 的 import 都是單行）；沒有漏的多行。
 - 沒有 `import { type A }`（具名全是 `type` 修飾）、副作用 import、動態 `import()`、`export … from` 的形式。
-- 不是 import、但寫了 `declare module '@nexus/cordis'` 的：`harness/apps/harness/src/cordis-root.ts:116`, `harness/apps/harness/src/measure/cordis-1386/coexist.ts:42`, `harness/apps/harness/src/measure/cordis-1386/compat.ts:40`, `harness/apps/harness/src/measure/cordis-1386/nodenext/consumer.ts:10`（4 個，另有 vendor 內 1 個與測試檔 1 個）。
-- 為了對照：測試檔另有 值 30 行、型別 25 行（27 個檔）；`harness/vendor/` 內部互相 import 的非測試檔有值 17 行、型別 2 行（15 個檔，含 `.spec.ts`，刪 vendor 時一起消失）。
+- 不是 import、但寫了 `declare module '@nexus/cordis'` 的：`harness/apps/harness/src/cordis-root.ts:116`, `harness/apps/harness/src/measure/cordis-1386/coexist.ts:43`, `harness/apps/harness/src/measure/cordis-1386/compat.ts:40`, `harness/apps/harness/src/measure/cordis-1386/nodenext/consumer.ts:10`（4 個，另有 vendor 內 1 個與測試檔 1 個）。
+- 為了對照：測試檔另有 值 29 行、型別 25 行（26 個檔）；`harness/vendor/` 內部互相 import 的非測試檔有值 17 行、型別 2 行（15 個檔，含 `.spec.ts`，刪 vendor 時一起消失）。
 - 在 `package.json` 裡宣告 `@nexus/cordis*` 相依、與 `cordis.yml` 以外的檔案，不在 import 數裡。
 
 逐檔列出（行號）：
@@ -203,8 +203,6 @@ python3.12 .github/scripts/inventory_verbatim_scan.py declared '--source=dsh=\bd
 | `harness/packages/nexus-approval-channel/src/provider.ts` | — | 19 |
 | `harness/packages/nexus-commands/src/provider.ts` | — | 25 |
 | `harness/packages/nexus-fs/src/provider.ts` | — | 19 |
-| `harness/packages/nexus-plugin-mcp/src/index.ts` | — | 14 |
-| `harness/packages/nexus-plugin-mcp/src/load-with-adapter.ts` | 8 | — |
 | `harness/packages/nexus-plugin-system-prompt/src/index.ts` | — | 54 |
 | `harness/packages/nexus-projections/src/provider.ts` | — | 29 |
 | `harness/packages/nexus-sdk/src/conformance.ts` | 31, 33 | 32 |

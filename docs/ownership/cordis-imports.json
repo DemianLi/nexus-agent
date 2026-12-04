@@ -1,25 +1,25 @@
 {
   "schema": 1,
-  "base": "500fe4edd4ccbd99927c401ff8bcc29cd2cab1fe",
+  "base": "847e6323d91af6b529804f316adfffb102dbcf62",
   "method": ".github/scripts/count_cordis_imports.cjs（TypeScript 語法樹）；測試檔 = *.test.ts 與 *.fixture.ts",
   "summary": {
     "nontest": {
-      "rows": 54,
-      "files": 31,
+      "rows": 52,
+      "files": 29,
       "kinds": {
         "declare-module": 4,
-        "type": 32,
-        "value": 18
+        "type": 31,
+        "value": 17
       },
       "multiline": 0
     },
     "test": {
-      "rows": 56,
-      "files": 27,
+      "rows": 55,
+      "files": 26,
       "kinds": {
         "declare-module": 1,
         "type": 25,
-        "value": 30
+        "value": 29
       },
       "multiline": 0
     },
@@ -216,18 +216,6 @@
       "specifier": "@nexus/cordis"
     },
     {
-      "file": "harness/packages/nexus-plugin-mcp/src/index.ts",
-      "lines": [14, 14],
-      "kind": "type",
-      "specifier": "@nexus/cordis"
-    },
-    {
-      "file": "harness/packages/nexus-plugin-mcp/src/load-with-adapter.ts",
-      "lines": [8, 8],
-      "kind": "value",
-      "specifier": "@nexus/cordis"
-    },
-    {
       "file": "harness/packages/nexus-plugin-system-prompt/src/index.ts",
       "lines": [54, 54],
       "kind": "type",
@@ -344,7 +332,7 @@
     },
     {
       "file": "harness/apps/harness/src/measure/cordis-1386/coexist.ts",
-      "lines": [42, 46],
+      "lines": [43, 47],
       "specifier": "@nexus/cordis"
     },
     {

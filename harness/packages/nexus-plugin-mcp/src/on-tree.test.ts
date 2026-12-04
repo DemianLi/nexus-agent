@@ -2,16 +2,11 @@
  * 樹上那一條路（#2533）：{@link mountServer} 在同一條 thread 上的撞名與 hub 的共用，和 {@link apply} 要宿主的 `threadSource`。
  * 用一條假的 {@link ToolThread}，不經宿主；宿主那一側的語意在 `harness/apps/harness/src/thread-source.test.ts`。
  */
-import { Context } from '@nexus/cordis';
-import { checkConformance } from '@nexus/sdk';
-import { toolsToken } from '@nexus/tools';
-import { createToolsProvider } from '@nexus/tools/provider';
 import type { ToolThread } from '@nexus/tools';
 import { describe, expect, it } from 'vitest';
 
 import { RESOURCE_TOOL_NAMES } from './hub.js';
-import * as mcp from './index.js';
-import { apply, mcpConfigSchema, mountServer } from './index.js';
+import { apply, manifest, mcpConfigSchema, mountServer } from './index.js';
 
 interface FakeThread {
   readonly thread: ToolThread;
@@ -108,34 +103,35 @@ describe('mountServer（樹上）', () => {
 
 describe('apply（行程級）', () => {
   it('宿主的工具接縫沒有 threadSource：拋', () => {
-    const ctx = new Context();
-    ctx.provide(toolsToken.name, { register: () => () => {} } as never);
     expect(() => {
-      apply(ctx, unreachableConfig('srv'));
+      apply(
+        { log: { info: () => undefined }, tools: {} },
+        unreachableConfig('srv'),
+        new AbortController().signal,
+      );
     }).toThrow('mcp 要宿主的 tools.threadSource()');
   });
-});
 
-describe('一致性', () => {
-  it('一致性套件全格通過：manifest、匯出形式、卸載後登記處回到掛載前、缺提供者停在 PENDING、schema 是 JSON', async () => {
-    // 宿主的授權表給 mcp 那五格；這裡全授權，量的是插件本身。
-    const provider = () => createToolsProvider({ authorizeThreadServices: () => [] });
-    let latest = provider();
-    const failures = await checkConformance({
-      row: 'mcp',
-      module: mcp,
-      config: {
-        serverName: 'srv',
-        connection: { transport: 'stdio', command: '/nonexistent/nexus-mcp-on-tree' },
-      },
-      providers: {
-        tools: () => {
-          latest = provider();
-          return latest.Provider;
+  it('signal 已經中止：不登記任何來源', () => {
+    let registered = 0;
+    apply(
+      {
+        log: { info: () => undefined },
+        tools: {
+          threadSource: () => {
+            registered += 1;
+            return () => {};
+          },
         },
       },
-      residue: () => latest.entries().length + latest.threadSources().length,
-    });
-    expect(failures).toEqual([]);
+      unreachableConfig('srv'),
+      AbortSignal.abort(),
+    );
+    expect(registered).toBe(0);
+  });
+
+  it('manifest 是 v2，只取 tools', () => {
+    expect(manifest.contract).toBe('v2');
+    expect(manifest.consumes.map((consume) => consume.token)).toEqual(['tools']);
   });
 });
