@@ -1,0 +1,450 @@
+//! 會話日誌的寫入端在組合行程裡的那一層：葉子經橋叫 `log_open`／`log_append`／`log_flush`／`log_close`，
+//! 另一條執行緒握著 [`Writer`]、做 `write` 與 `fsync`，做完經自管道叫醒主迴圈回覆。主迴圈同時跑前台轉送與心跳，不能在那裡落盤。
+//!
+//! - `log_append` 的回覆就是落盤確認。窗口是 [`WINDOW`]：第一批進來開窗，到期一起寫；收尾事件一到就寫。
+//! - 寫失敗：行留著、記一行、之後的 `log_append` 照收但直接回錯，下一次 `log_flush` 或 `log_close` 重試。
+//! - 一行大於一框時葉子分段送，`more` 的那幾段只暫存、馬上回。
+//! - 葉子斷線：留著的行先寫，再放掉全部寫入器（放租約）。舊連線的呼叫不回。
+//! - 會話根是自己的 argv 給的，葉子只送名字，每一個都要是單一路徑元件。
+
+use std::collections::{HashMap, VecDeque};
+use std::os::fd::RawFd;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Value};
+
+use crate::host_protocol::{CallError, ErrorCode};
+use crate::pair::{Pair, SendError};
+use crate::session_log::{closes_turn_line, Layout, Writer, WriterError};
+use crate::wake::{Wake, Waker};
+
+pub const METHODS: [&str; 4] = ["log_open", "log_append", "log_flush", "log_close"];
+
+/// 批次窗口，同 TS 那一側出廠的 `session-persistence.windowMs`。
+const WINDOW: Duration = Duration::from_millis(10);
+
+enum Op {
+    Open {
+        layout: Layout,
+        id: String,
+        start: Start,
+    },
+    Append {
+        log: u64,
+        lines: String,
+        more: bool,
+    },
+    Flush {
+        log: u64,
+    },
+    Close {
+        log: u64,
+    },
+}
+
+enum Start {
+    Create {
+        header: String,
+    },
+    /// 接著寫：葉子手上的顆數要和磁碟上的一樣。
+    Resume {
+        events: u64,
+    },
+}
+
+enum Job {
+    Call { generation: u64, call: u64, op: Op },
+    Reset,
+    Stop,
+}
+
+struct Done {
+    generation: u64,
+    call: u64,
+    outcome: Result<Value, CallError>,
+}
+
+pub struct LogPort {
+    root: PathBuf,
+    jobs: Sender<Job>,
+    done: Receiver<Done>,
+    wake: Wake,
+    /// 葉子的第幾條連線；舊連線的結果丟掉。
+    generation: u64,
+    unsent: VecDeque<Done>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl LogPort {
+    pub fn start(root: PathBuf) -> std::io::Result<LogPort> {
+        let wake = Wake::new()?;
+        let (jobs, inbox) = channel();
+        let (outbox, done) = channel();
+        let waker = wake.waker();
+        let thread = std::thread::Builder::new()
+            .name("session-log".into())
+            .spawn(move || Worker::new(outbox, waker).run(&inbox))?;
+        Ok(LogPort {
+            root,
+            jobs,
+            done,
+            wake,
+            generation: 0,
+            unsent: VecDeque::new(),
+            thread: Some(thread),
+        })
+    }
+
+    /// 主迴圈要多看的一個 fd。
+    pub fn fd(&self) -> RawFd {
+        self.wake.fd()
+    }
+
+    /// 葉子叫了 [`METHODS`] 裡的一個。
+    pub fn call(&mut self, call: u64, method: &str, payload: &Value) {
+        let generation = self.generation;
+        match parse(&self.root, method, payload) {
+            Ok(op) => {
+                // 執行緒沒了的話下面的 `pump` 收不到結果，這裡直接回。
+                if self
+                    .jobs
+                    .send(Job::Call {
+                        generation,
+                        call,
+                        op,
+                    })
+                    .is_err()
+                {
+                    self.unsent.push_back(Done {
+                        generation,
+                        call,
+                        outcome: Err(service("會話日誌的寫入執行緒沒了")),
+                    });
+                }
+            }
+            Err(why) => self.unsent.push_back(Done {
+                generation,
+                call,
+                outcome: Err(CallError {
+                    code: ErrorCode::BadPayload,
+                    message: why.to_string(),
+                }),
+            }),
+        }
+    }
+
+    /// 把做完的回給葉子；橋暫停時留著，下一圈再送。
+    pub fn pump(&mut self, pair: &mut Pair) {
+        self.wake.drain();
+        let generation = self.generation;
+        self.unsent.extend(
+            self.done
+                .try_iter()
+                .filter(|done| done.generation == generation),
+        );
+        while let Some(done) = self.unsent.front() {
+            if pair.finish(done.call, done.outcome.clone()) == Err(SendError::Paused) {
+                return;
+            }
+            self.unsent.pop_front();
+        }
+    }
+
+    pub fn disconnected(&mut self) {
+        self.generation += 1;
+        self.unsent.clear();
+        let _ = self.jobs.send(Job::Reset);
+    }
+
+    /// 寫完留著的行、放掉全部寫入器。
+    pub fn stop(mut self) {
+        let _ = self.jobs.send(Job::Stop);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+fn service(message: impl std::fmt::Display) -> CallError {
+    CallError {
+        code: ErrorCode::ServiceError,
+        message: message.to_string(),
+    }
+}
+
+/// 葉子靠訊息開頭的碼分得出兩種要照型別拋的錯。
+fn writer_error(error: &WriterError) -> CallError {
+    match error {
+        WriterError::AlreadyExists => service(format_args!("already_exists: {error}")),
+        WriterError::Locked => service(format_args!("locked: {error}")),
+        _ => service(error),
+    }
+}
+
+fn parse(root: &Path, method: &str, payload: &Value) -> Result<Op, &'static str> {
+    let text = |key: &str| payload[key].as_str().ok_or("缺字串欄位");
+    let number = |key: &str| payload[key].as_u64().ok_or("缺非負整數欄位");
+    let name = |key: &str| {
+        let name = text(key)?;
+        let single = !matches!(name, "" | "." | "..") && !name.contains(['/', '\0']);
+        single.then_some(name).ok_or("名字要是單一路徑元件")
+    };
+    Ok(match method {
+        "log_open" => {
+            let store_dir = root.join(name("project")?);
+            let session_dir = store_dir.join(name("directory")?);
+            Op::Open {
+                layout: Layout {
+                    log: session_dir.join(name("log")?),
+                    tombstone: store_dir.join(name("tombstone")?),
+                    session_dir,
+                    store_dir,
+                },
+                id: text("id")?.to_owned(),
+                start: match payload["header"].as_str() {
+                    Some(header) => Start::Create {
+                        header: header.to_owned(),
+                    },
+                    None => Start::Resume {
+                        events: number("events")?,
+                    },
+                },
+            }
+        }
+        "log_append" => Op::Append {
+            log: number("log")?,
+            lines: text("lines")?.to_owned(),
+            more: payload["more"].as_bool().unwrap_or(false),
+        },
+        "log_flush" => Op::Flush {
+            log: number("log")?,
+        },
+        "log_close" => Op::Close {
+            log: number("log")?,
+        },
+        _ => return Err("不認得的 method"),
+    })
+}
+
+struct Session {
+    writer: Writer,
+    log: PathBuf,
+    /// 收了還沒落盤的整行。
+    buffer: Vec<u8>,
+    /// 分段送到一半的那一行。
+    partial: Vec<u8>,
+    /// 等這一批落盤的 `log_append`。
+    waiting: Vec<(u64, u64)>,
+    due: Option<Instant>,
+    /// 上一次寫失敗的原因；有值時只有明確的 flush／close 重試。
+    failed: Option<String>,
+}
+
+impl Session {
+    fn new(writer: Writer, log: PathBuf) -> Session {
+        Session {
+            writer,
+            log,
+            buffer: Vec::new(),
+            partial: Vec::new(),
+            waiting: Vec::new(),
+            due: None,
+            failed: None,
+        }
+    }
+
+    fn size(&self) -> u64 {
+        std::fs::metadata(&self.log).map_or(0, |found| found.len())
+    }
+}
+
+struct Worker {
+    out: Sender<Done>,
+    waker: Waker,
+    sessions: HashMap<u64, Session>,
+    next: u64,
+}
+
+impl Worker {
+    fn new(out: Sender<Done>, waker: Waker) -> Worker {
+        Worker {
+            out,
+            waker,
+            sessions: HashMap::new(),
+            next: 1,
+        }
+    }
+
+    fn run(mut self, inbox: &Receiver<Job>) {
+        loop {
+            let due = self
+                .sessions
+                .values()
+                .filter_map(|session| session.due)
+                .min();
+            let job = match due {
+                Some(at) => inbox.recv_timeout(at.saturating_duration_since(Instant::now())),
+                None => inbox.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            };
+            match job {
+                Ok(Job::Call {
+                    generation,
+                    call,
+                    op,
+                }) => self.handle(generation, call, op),
+                Ok(Job::Reset) => self.release_all(),
+                Ok(Job::Stop) | Err(RecvTimeoutError::Disconnected) => return self.release_all(),
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+            let now = Instant::now();
+            let ready: Vec<u64> = self
+                .sessions
+                .iter()
+                .filter(|(_, session)| session.due.is_some_and(|at| at <= now))
+                .map(|(&log, _)| log)
+                .collect();
+            for log in ready {
+                self.write_out(log);
+            }
+        }
+    }
+
+    fn reply(&self, generation: u64, call: u64, outcome: Result<Value, CallError>) {
+        let _ = self.out.send(Done {
+            generation,
+            call,
+            outcome,
+        });
+        self.waker.wake();
+    }
+
+    fn handle(&mut self, generation: u64, call: u64, op: Op) {
+        let missing = || service("沒有這個寫入把手");
+        match op {
+            Op::Open { layout, id, start } => {
+                let outcome = self.open(layout, &id, &start);
+                self.reply(generation, call, outcome);
+            }
+            Op::Append { log, lines, more } => {
+                let Some(session) = self.sessions.get_mut(&log) else {
+                    return self.reply(generation, call, Err(missing()));
+                };
+                if more {
+                    session.partial.extend_from_slice(lines.as_bytes());
+                    return self.reply(generation, call, Ok(Value::Null));
+                }
+                let from = session.buffer.len();
+                session.buffer.append(&mut session.partial);
+                session.buffer.extend_from_slice(lines.as_bytes());
+                if let Some(why) = session.failed.clone() {
+                    return self.reply(generation, call, Err(service(why)));
+                }
+                session.waiting.push((generation, call));
+                let closes = session.buffer[from..]
+                    .split(|&byte| byte == b'\n')
+                    .any(closes_turn_line);
+                if closes {
+                    self.write_out(log);
+                } else {
+                    session.due.get_or_insert_with(|| Instant::now() + WINDOW);
+                }
+            }
+            Op::Flush { log } => {
+                let outcome = self.flush(log);
+                self.reply(generation, call, outcome);
+            }
+            Op::Close { log } => {
+                let outcome = match self.sessions.get(&log) {
+                    Some(session) if !session.buffer.is_empty() => self.flush(log),
+                    Some(_) => Ok(Value::Null),
+                    None => Err(missing()),
+                };
+                self.sessions.remove(&log);
+                self.reply(generation, call, outcome);
+            }
+        }
+    }
+
+    fn open(&mut self, layout: Layout, id: &str, start: &Start) -> Result<Value, CallError> {
+        let log = layout.log.clone();
+        let writer = match start {
+            Start::Create { header } => Writer::create(layout, id, header.as_bytes()),
+            Start::Resume { events } => Writer::open(layout, id).and_then(|(writer, prefix)| {
+                if prefix.events == *events {
+                    Ok(writer)
+                } else {
+                    Err(WriterError::Rejected {
+                        index: 0,
+                        reason: "磁碟上的顆數和葉子讀到的不一樣",
+                    })
+                }
+            }),
+        }
+        .map_err(|error| writer_error(&error))?;
+        let handle = self.next;
+        self.next += 1;
+        self.sessions.insert(handle, Session::new(writer, log));
+        Ok(json!({ "log": handle }))
+    }
+
+    /// 把留著的行寫下去，回在等的那幾個呼叫。
+    fn write_out(&mut self, log: u64) {
+        let Some(session) = self.sessions.get_mut(&log) else {
+            return;
+        };
+        session.due = None;
+        let outcome = if session.buffer.is_empty() {
+            Ok(())
+        } else {
+            session.writer.append(&session.buffer)
+        };
+        let reply = match outcome {
+            Ok(()) => {
+                session.buffer.clear();
+                session.failed = None;
+                Ok(json!({ "bytes": session.size() }))
+            }
+            Err(error) => {
+                if session.failed.is_none() {
+                    say!(
+                        "會話日誌寫入失敗，行留著、自動寫入暫停，下一次 flush 重試：{} {error}",
+                        session.log.display()
+                    );
+                }
+                session.failed = Some(error.to_string());
+                Err(writer_error(&error))
+            }
+        };
+        for (generation, call) in std::mem::take(&mut session.waiting) {
+            self.reply(generation, call, reply.clone());
+        }
+    }
+
+    fn flush(&mut self, log: u64) -> Result<Value, CallError> {
+        self.write_out(log);
+        let session = self
+            .sessions
+            .get_mut(&log)
+            .ok_or_else(|| service("沒有這個寫入把手"))?;
+        if let Some(why) = &session.failed {
+            return Err(service(why));
+        }
+        // 沒寫過事件的新會話在這裡才出現在磁碟上。
+        session
+            .writer
+            .flush()
+            .map_err(|error| writer_error(&error))?;
+        Ok(json!({ "bytes": session.size() }))
+    }
+
+    fn release_all(&mut self) {
+        let open: Vec<u64> = self.sessions.keys().copied().collect();
+        for log in open {
+            self.write_out(log);
+        }
+        self.sessions.clear();
+    }
+}
