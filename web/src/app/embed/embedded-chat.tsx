@@ -21,7 +21,13 @@ import { EMBED_PATH_PREFIX } from '@nexus/wire';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { Composer, inputPlaceholder } from '@/features/composer';
-import { ConversationBody, Entry as TranscriptEntry, useFreshItems } from '@/features/transcript';
+import {
+  ConversationBody,
+  Entry as TranscriptEntry,
+  ReasoningDisplayContext,
+  useFreshItems,
+  type ReasoningDisplay,
+} from '@/features/transcript';
 import { ConversationFeedbackDialog, useFeedback } from '@/features/feedback';
 import { ConversationStatus, PendingSwap } from '@/features/status';
 import { renderPendingActions, renderPendingPanel } from '@/app/pending-panels';
@@ -42,6 +48,7 @@ import { randomUuid } from '@/shared/lib/uuid';
 import type { NexusChatContext } from './context';
 import { HOST_TOOL_MISSING_ERROR, hostToolSuccess } from './host-tools';
 import type { NexusHostToolDetail } from './host-tools';
+import type { Hideable } from './layout';
 
 /** 嵌入版記住上一條 thread 的鍵，跟獨立頁面的 `nexus.threads.current` 分開：同一個網域上兩邊各接各的。 */
 export const EMBED_THREAD_KEY = 'nexus.embed.threads.current';
@@ -72,6 +79,8 @@ interface ChatProps {
   readonly onHostCall: (detail: NexusHostToolDetail) => void;
   /** `signIn` 成功過幾次，續期也算：下行被 401 擋下之後，這個數變了才重開（#2490）。 */
   readonly signIns: number;
+  readonly hidden: ReadonlySet<Hideable>;
+  readonly reasoning: ReasoningDisplay;
 }
 
 /**
@@ -169,6 +178,8 @@ function EmbeddedConversation({
   onHostCall,
   onNewConversation,
   signIns,
+  hidden,
+  reasoning,
 }: {
   readonly agentBaseUrl: string;
   readonly client: WireClient;
@@ -178,6 +189,8 @@ function EmbeddedConversation({
   readonly onHostCall: (detail: NexusHostToolDetail) => void;
   readonly onNewConversation: () => void;
   readonly signIns: number;
+  readonly hidden: ReadonlySet<Hideable>;
+  readonly reasoning: ReasoningDisplay;
 }) {
   // 回饋要 `connections` 與狀態列，核心要「開回饋對話框」：兩邊互相要，靠 ref 接，不讓兩個檔互相 import。
   const openFeedbackDialog = useRef<() => void>(() => undefined);
@@ -238,75 +251,93 @@ function EmbeddedConversation({
   const engaged =
     !conversation.connected || conversation.attempted || conversation.state.entries.length > 0;
 
+  const newThreadIsOnlyWayOut = conversation.refusal !== undefined;
+  const showNewThread = !hidden.has('new-thread') || newThreadIsOnlyWayOut;
+
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <header className="flex shrink-0 items-center justify-end gap-2 px-3 pt-2">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          disabled={!engaged}
-          onClick={onNewConversation}
+    <ReasoningDisplayContext.Provider value={reasoning}>
+      <div className="flex h-full min-h-0 flex-col">
+        {showNewThread && (
+          <header
+            data-slot="embed-header"
+            className="flex shrink-0 items-center justify-end gap-2 px-3 pt-2"
+          >
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={!engaged}
+              onClick={onNewConversation}
+            >
+              {NEW_CONVERSATION_LABEL}
+            </Button>
+          </header>
+        )}
+        <div className="flex min-h-30 flex-1 flex-col">
+          <ConversationBody
+            conversation={conversation}
+            {...(conversation.refusal === undefined && conversation.history?.legacy === true
+              ? { replayEnd: { kind: 'legacy' } as const }
+              : {})}
+            feedback={feedback}
+            isFresh={isFresh}
+            hasSteers={steers.length > 0}
+            sessionLinks={sessionLinks}
+            imageSource={imageSource}
+            subagentControl={subagentControl}
+            deliverableDownload={deliverableDownload}
+            hideRatings={hidden.has('feedback')}
+          />
+        </div>
+        <div
+          data-slot="embed-bottom"
+          className="mx-auto flex min-h-0 w-full max-w-2xl flex-col px-4 pt-2 pb-4"
         >
-          {NEW_CONVERSATION_LABEL}
-        </Button>
-      </header>
-      <div className="flex min-h-30 flex-1 flex-col">
-        <ConversationBody
-          conversation={conversation}
-          {...(conversation.refusal === undefined && conversation.history?.legacy === true
-            ? { replayEnd: { kind: 'legacy' } as const }
-            : {})}
-          feedback={feedback}
-          isFresh={isFresh}
-          hasSteers={steers.length > 0}
-          sessionLinks={sessionLinks}
-          imageSource={imageSource}
-          subagentControl={subagentControl}
-          deliverableDownload={deliverableDownload}
-        />
+          {context !== undefined && !hidden.has('context') && (
+            <p
+              data-slot="embed-context"
+              className="text-muted-foreground mb-2 truncate text-tip"
+              title={context.label}
+            >
+              {CONTEXT_LABEL_PREFIX}
+              {context.label}
+            </p>
+          )}
+          <ConversationStatus conversation={conversation} />
+          <PendingSwap
+            pendings={conversation.state.pendings}
+            askerOf={(pending) => pendingAsker(conversation.state, pending)?.label}
+            composerRef={composerRef}
+            renderPanel={(pending) => renderPendingPanel(conversation, pending)}
+            renderActions={(pending) => renderPendingActions(conversation, pending)}
+            composer={
+              <Composer
+                textareaRef={composerRef}
+                draft={draft}
+                onDraftChange={submit.setDraft}
+                placeholder={inputPlaceholder({
+                  connected: conversation.connected,
+                  stall: connectionStall(conversation),
+                  stoppedOnQuestion: stoppedOnQuestion(conversation.state),
+                })}
+                canSend={canSend}
+                onSubmit={submit.submit}
+                commands={[]}
+                onRunCommand={() => false}
+                stoppable={status === 'running'}
+                stopDisabled={!conversation.connected}
+                onStop={() => void conversation.cancel()}
+              />
+            }
+          />
+          {sendError !== undefined && (
+            <p role="alert" className="text-destructive mt-2 text-tip">
+              {sendError}
+            </p>
+          )}
+        </div>
+        <ConversationFeedbackDialog feedback={feedback} />
       </div>
-      <div className="mx-auto flex min-h-0 w-full max-w-2xl flex-col px-4 pt-2 pb-4">
-        {context !== undefined && (
-          <p className="text-muted-foreground mb-2 truncate text-tip" title={context.label}>
-            {CONTEXT_LABEL_PREFIX}
-            {context.label}
-          </p>
-        )}
-        <ConversationStatus conversation={conversation} />
-        <PendingSwap
-          pendings={conversation.state.pendings}
-          askerOf={(pending) => pendingAsker(conversation.state, pending)?.label}
-          composerRef={composerRef}
-          renderPanel={(pending) => renderPendingPanel(conversation, pending)}
-          renderActions={(pending) => renderPendingActions(conversation, pending)}
-          composer={
-            <Composer
-              textareaRef={composerRef}
-              draft={draft}
-              onDraftChange={submit.setDraft}
-              placeholder={inputPlaceholder({
-                connected: conversation.connected,
-                stall: connectionStall(conversation),
-                stoppedOnQuestion: stoppedOnQuestion(conversation.state),
-              })}
-              canSend={canSend}
-              onSubmit={submit.submit}
-              commands={[]}
-              onRunCommand={() => false}
-              stoppable={status === 'running'}
-              stopDisabled={!conversation.connected}
-              onStop={() => void conversation.cancel()}
-            />
-          }
-        />
-        {sendError !== undefined && (
-          <p role="alert" className="text-destructive mt-2 text-tip">
-            {sendError}
-          </p>
-        )}
-      </div>
-      <ConversationFeedbackDialog feedback={feedback} />
-    </div>
+    </ReasoningDisplayContext.Provider>
   );
 }

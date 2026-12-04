@@ -37,12 +37,19 @@ serve 在 `/nexus/` 底下供應兩個檔：
 
 元素會填滿父容器，所以父容器要給高度；沒給的話元素高 0。版面的斷點看元素自己的寬度、核准卡與提問面板的高度上限看元素自己的高度，都不看視窗。
 
+**建議尺寸**至少 360×560（寬×高），不強制：更小也不會破版，但每行字數與看得到的對話會很少。寬度不到 480 時元件自動套窄版：對話欄與輸入區的左右留白縮小，表格裡的代碼類短值（`AHU-07`、日期這種用 `-` 串起來、20 個字元以內的）整格不斷行。這些不用設任何參數。
+
 ## 屬性
 
-| 屬性 | 值 | 說明 |
-| --- | --- | --- |
-| `theme` | `light`、`dark`、`auto` | 預設 `auto`，跟著系統。只改元件裡面，不改宿主頁的 `<html>`。 |
-| `context` | 字串 | 情境標籤上顯示的字，例如畫面上目前選取的設備。 |
+| 屬性        | 值                                            | 說明                                                                                                                                                                                                         |
+| ----------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `theme`     | `light`、`dark`、`auto`                       | 預設 `auto`，跟著系統。只改元件裡面，不改宿主頁的 `<html>`。                                                                                                                                                 |
+| `context`   | 字串                                          | 情境標籤上顯示的字，例如畫面上目前選取的設備。                                                                                                                                                               |
+| `density`   | `comfortable`、`compact`                      | 預設 `comfortable`。`compact` 縮左右留白、對話之間與底部固定區的間距。                                                                                                                                       |
+| `hide`      | 空白分隔：`new-thread`、`context`、`feedback` | 不畫「新對話」鈕、情境標籤、回覆底下的讚踩鈕。只藏畫面：`context` 的值照樣隨每一句送給模型。藏了「新對話」，伺服器拒絕打開這一條時（別人的、在完整對話頁開的、會話數滿了這類）鈕照樣畫出來；單純連不上不算。 |
+| `reasoning` | `full`、`indicator`                           | 預設 `full`。`indicator` 不畫思考過程的摘要與展開內容，只在想的時候畫「思考中」。**這只是版面，思考內容照樣送到瀏覽器，不是保密措施。**                                                                      |
+
+`density`、`hide`、`reasoning` 寫錯的值不套用、退回預設（`hide` 只丟掉認不得的那一個），並在 console 印一句警告。核准卡沒有可以關掉的參數。
 
 `context` 也可以用 property 設定，值可以是字串或 `{ label: string }`，設成 `null` 就清掉。`embed.js` 還沒載入、元素還沒升級時就設好的值也會生效。
 
@@ -104,12 +111,12 @@ container.append(chat);
 - **先換票再放進頁面**：放進頁面的那一刻還沒換過票，元件就照沒換過票的方式先接上一條，換票之後才改過來。
 - **失敗時** reject 一個 `NexusSignInError`，畫面不動。看 `code` 決定下一步：
 
-| `code` | 什麼時候 | 宿主頁怎麼辦 |
-| --- | --- | --- |
-| `ticket_invalid` | 票不存在、用過了（一張票只能兌換一次），或 serve 重啟過 | 再換一張票 |
-| `ticket_expired` | 票換來之後太久才兌換（預設 60 秒） | 再換一張票 |
-| `identity_rejected` | 這位使用者不在 serve 的身分對應表上，或對應被撤了 | 請管理者查對應表；再換票也一樣 |
-| `sign_in_failed` | 其他：票不是非空字串（不發請求）、網路斷了、serve 沒開換票、回應看不懂 | 看 `status` 與 `message` |
+| `code`              | 什麼時候                                                               | 宿主頁怎麼辦                   |
+| ------------------- | ---------------------------------------------------------------------- | ------------------------------ |
+| `ticket_invalid`    | 票不存在、用過了（一張票只能兌換一次），或 serve 重啟過                | 再換一張票                     |
+| `ticket_expired`    | 票換來之後太久才兌換（預設 60 秒）                                     | 再換一張票                     |
+| `identity_rejected` | 這位使用者不在 serve 的身分對應表上，或對應被撤了                      | 請管理者查對應表；再換票也一樣 |
+| `sign_in_failed`    | 其他：票不是非空字串（不發請求）、網路斷了、serve 沒開換票、回應看不懂 | 看 `status` 與 `message`       |
 
 換過票的元件只打得開這位使用者自己開的對話。碰到別人的，元件說「這不是你的對話」，請使用者按「新對話」，不會一直重試。
 
@@ -135,14 +142,14 @@ chat.addEventListener('nexus-ticket-needed', async (event) => {
 
 ## 可覆寫的外觀
 
-只開放四個，寫在元素上的 CSS 自訂屬性：
+寫在元素上的 CSS 自訂屬性。外觀四個：
 
-| 屬性 | 套到 |
-| --- | --- |
-| `--nexus-primary` | 主色（主按鈕） |
-| `--nexus-background` | 底色 |
-| `--nexus-radius` | 圓角的基準（其餘圓角照比例算） |
-| `--nexus-font` | 介面字型。要自己帶中文的後備字型 |
+| 屬性                 | 套到                             |
+| -------------------- | -------------------------------- |
+| `--nexus-primary`    | 主色（主按鈕）                   |
+| `--nexus-background` | 底色                             |
+| `--nexus-radius`     | 圓角的基準（其餘圓角照比例算）   |
+| `--nexus-font`       | 介面字型。要自己帶中文的後備字型 |
 
 ```css
 nexus-chat {
@@ -151,7 +158,31 @@ nexus-chat {
 }
 ```
 
-主色跟主按鈕上的字、底色跟內文的對比度不到 4.5 時，那一個不套用，退回預設值，並在 console 印一句警告。每次切換亮暗都會重新檢查一次，所以同一個主色可能亮色能用、暗色退回預設。元件只在放上頁面時、以及 `theme` 改變時讀這些屬性。
+主色跟主按鈕上的字、底色跟內文的對比度不到 4.5 時，那一個不套用，退回預設值，並在 console 印一句警告。每次切換亮暗都會重新檢查一次，所以同一個主色可能亮色能用、暗色退回預設。元件只在放上頁面時、`theme` 改變時、以及 `auto` 下系統切換亮暗時讀這四個。
+
+尺寸三個：
+
+| 屬性                          | 套到                                                                                     | 預設                                                                                                    |
+| ----------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `--nexus-gutter`              | 對話欄與輸入區的左右留白（CSS 的長度或百分比）                                           | 寬框：對話 24px、輸入區 16px；窄框 12px、8px；`compact` 寬框 16px、12px，窄框都是 8px（根字級 16px 時） |
+| `--nexus-font-size`           | 對話裡人與模型的泡泡內文字級，行高跟著等比放大                                           | 14px                                                                                                    |
+| `--nexus-approval-max-height` | 核准卡「要執行的內容」的高度上限（長度，可以用 `cqb`＝元件高的 1%；不收百分比與 `none`） | `40cqb`                                                                                                 |
+
+```css
+nexus-chat {
+  --nexus-font-size: 15px;
+}
+@media (max-width: 600px) {
+  nexus-chat {
+    --nexus-gutter: 4px;
+  }
+}
+```
+
+- 尺寸這三個照一般的 CSS 繼承生效，用宿主頁自己的 media query 或 container query 換值就跟著換。
+- 瀏覽器用不了的值（打錯字、負的字級）不套用，退回預設，並在 console 印一句警告。檢查在放上頁面、切換亮暗（`theme` 改變，或 `auto` 跟著系統換）、元素或視窗尺寸改變、元素自己的 `style` 或 `class` 改變時做；只換了樣式表而這幾樣都沒變的錯值，要等到下一次檢查才退回，在那之前套到它的樣式是失效的（例如留白是 0、核准卡沒有高度上限）。
+- `--nexus-approval-max-height` 有下限：設得再小，參數區的高度上限仍至少 6rem（根字級 16px 時 96px；元件高的 40% 比它小時是 40%），人看得到要核准的是什麼。
+- 參數的名字與意圖是穩定的；`density` 各檔的實際數值、窄版的門檻與留白可能隨版本微調。
 
 ## Vue
 
@@ -203,6 +234,7 @@ window.addEventListener('keydown', (event) => {
 ## 有什麼功能、沒有什麼功能
 
 有：
+
 - 對話紀錄，包含工具呼叫列與思考摘要；
 - 狀態列；
 - 輸入框與停止鈕；
@@ -212,7 +244,10 @@ window.addEventListener('keydown', (event) => {
 - 「新對話」鈕；
 - 回覆底下的回饋鈕。
 
+「新對話」鈕、情境標籤、回饋鈕可以用 `hide` 藏掉，思考摘要可以用 `reasoning="indicator"` 收掉（〈[屬性](#屬性)〉）。
+
 沒有：
+
 - `/` 與 `@` 選單；
 - 模型與權限的選擇；
 - 計劃模式、目標、待辦、送出佇列；
@@ -232,7 +267,9 @@ window.addEventListener('keydown', (event) => {
 ```ts
 globalThis.nexusChatMock = {
   // 第 n 句話用第 n 輪；也可以改給 reply，每一句話自己決定。
-  turns: [[{ say: '先轉過去。' }, { tool: 'focus_device', args: { id: 'B-07' } }, { say: '好了。' }]],
+  turns: [
+    [{ say: '先轉過去。' }, { tool: 'focus_device', args: { id: 'B-07' } }, { say: '好了。' }],
+  ],
   reply: ({ text, context, hostTools }) => [{ say: `收到：${text}` }],
 };
 ```
@@ -265,7 +302,13 @@ const PORT = Number(process.env.PORT ?? 8080);
 
 const server = createServer((req, res) => {
   const upstream = request(
-    { host: '127.0.0.1', port: SERVE_PORT, method: req.method, path: req.url, headers: req.headers },
+    {
+      host: '127.0.0.1',
+      port: SERVE_PORT,
+      method: req.method,
+      path: req.url,
+      headers: req.headers,
+    },
     (up) => {
       res.writeHead(up.statusCode ?? 502, up.headers);
       up.pipe(res);
@@ -281,7 +324,8 @@ const server = createServer((req, res) => {
 server.on('upgrade', (req, socket, head) => {
   const upstream = connect(SERVE_PORT, '127.0.0.1', () => {
     const lines = [`${req.method} ${req.url} HTTP/1.1`];
-    for (let i = 0; i < req.rawHeaders.length; i += 2) lines.push(`${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}`);
+    for (let i = 0; i < req.rawHeaders.length; i += 2)
+      lines.push(`${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}`);
     upstream.write(`${lines.join('\r\n')}\r\n\r\n`);
     upstream.write(head);
     upstream.pipe(socket);
@@ -330,7 +374,10 @@ module.exports = defineConfig({
       .use('vue-loader')
       .tap((options) => ({
         ...options,
-        compilerOptions: { ...options?.compilerOptions, isCustomElement: (tag) => tag === 'nexus-chat' },
+        compilerOptions: {
+          ...options?.compilerOptions,
+          isCustomElement: (tag) => tag === 'nexus-chat',
+        },
       }));
   },
   devServer: {
@@ -357,7 +404,9 @@ import { defineConfig } from 'vite';
 const nexus = { target: 'http://<serve 主機的區網 IP>:18080', changeOrigin: false };
 
 export default defineConfig({
-  plugins: [vue({ template: { compilerOptions: { isCustomElement: (tag) => tag === 'nexus-chat' } } })],
+  plugins: [
+    vue({ template: { compilerOptions: { isCustomElement: (tag) => tag === 'nexus-chat' } } }),
+  ],
   server: {
     proxy: {
       '^/nexus/': { ...nexus, ws: true, rewrite: (path) => path.replace(/^\/nexus/, '') },

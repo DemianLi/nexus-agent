@@ -4,6 +4,7 @@ import type { ToolEntry } from '@nexus/wire';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { ReasoningDisplayContext } from '@/features/transcript/reasoning-display';
 import { Transcript } from '@/features/transcript/transcript';
 import { MAX_TOKENS_NOTICE } from '@/features/tool/max-tokens-view';
 import { STOPPED_FOOTER_TEXT, TIMED_OUT_FOOTER_TEXT } from '@/shared/lib/stop-cause';
@@ -525,5 +526,40 @@ describe('背景子代理寄來的話與 send_message 卡（#861）', () => {
     render(<Transcript state={state} isFresh={() => false} />);
     const trigger = screen.getByRole('button', { name: /傳訊給子代理/ });
     expect(trigger.textContent).toContain('傳給 researcher：先看 A');
+  });
+});
+
+describe('reasoning="indicator"（#3568）', () => {
+  function indicator(events: Event[]) {
+    const state = reduceAll(emptyConversation(), [asked('問'), ...events]);
+    return render(
+      <ReasoningDisplayContext.Provider value="indicator">
+        <Transcript state={state} isFresh={() => false} />
+      </ReasoningDisplayContext.Provider>,
+    );
+  }
+
+  it('想的時候只畫「思考中」：沒有摘要、沒有可展開的內容', () => {
+    indicator([running(), start('a'), think('a', '先想一下')]);
+    expect(screen.getByTestId('reasoning-indicator').textContent).toBe('思考中');
+    expect(screen.queryByTestId('reasoning-row')).toBeNull();
+    expect(screen.queryByText(/先想一下/u)).toBeNull();
+  });
+
+  it('想完：只想的那一步整則不畫，有正文的那則只畫正文', () => {
+    indicator([
+      running(),
+      start('a'),
+      think('a', '先想一下'),
+      finish('a'),
+      start('b'),
+      think('b', '再想一下'),
+      say('b', '好了'),
+      finish('b'),
+    ]);
+    expect(screen.queryByTestId('reasoning-indicator')).toBeNull();
+    expect(screen.queryByText(/想一下/u)).toBeNull();
+    expect(screen.getAllByTestId('ai-entry')).toHaveLength(1);
+    expect(screen.getByText('好了')).toBeTruthy();
   });
 });

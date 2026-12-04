@@ -23,7 +23,7 @@
  */
 
 import { Activity, ArrowDown, GitBranch, ThumbsDown, ThumbsUp } from 'lucide-react';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 
@@ -60,7 +60,8 @@ import type { EarlierHistory } from '@/features/transcript/earlier-pager';
 import { MarkdownText } from '@/shared/markdown/text';
 import { PlanToolCard } from '@/features/plan';
 import { EXIT_PLAN_MODE } from '@/shared/connection/plan-document';
-import { ReasoningRow } from '@/shared/blocks/reasoning-row';
+import { ReasoningIndicator, ReasoningRow } from '@/shared/blocks/reasoning-row';
+import { ReasoningDisplayContext } from '@/features/transcript/reasoning-display';
 import { useRightSidebar } from '@/shared/right-sidebar/context';
 import {
   AttributionBadge,
@@ -325,6 +326,7 @@ export function Entry({
   /** 背景子代理的編號 → 名字（`features/tool/subagent-view.ts`）。 */
   subagentNames: ReadonlyMap<string, string>;
 }) {
+  const reasoningDisplay = useContext(ReasoningDisplayContext);
   if (entry.kind === 'human') {
     return (
       <Message align="end">
@@ -424,6 +426,21 @@ export function Entry({
   const ratable = feedback !== undefined && isRatable(entry);
   // 分支鈕跟評分脫鉤：沒有評分外掛的部署也有。
   const forkable = fork !== undefined && hasForkButton(entry);
+  const reasoningNode =
+    reasoning === undefined ? null : reasoningDisplay === 'full' ? (
+      <ReasoningRow text={reasoning} running={reasoningRunning(entry)} />
+    ) : reasoningRunning(entry) ? (
+      <ReasoningIndicator />
+    ) : null;
+  const actions = copyable || ratable || forkable;
+  const hasContent =
+    reasoningNode !== null ||
+    bubble ||
+    actions ||
+    entry.stopped === true ||
+    entry.maxTokens === true ||
+    entry.error !== undefined;
+  if (!hasContent) return null;
   return (
     <Message
       align="start"
@@ -436,9 +453,7 @@ export function Entry({
             <AttributionBadge attribution={entry.attribution} />
           </MessageHeader>
         )}
-        {reasoning !== undefined && (
-          <ReasoningRow text={reasoning} running={reasoningRunning(entry)} />
-        )}
+        {reasoningNode}
         {bubble && (
           <Bubble variant="ghost">
             <BubbleContent className="text-body">
@@ -464,7 +479,7 @@ export function Entry({
           <MessageFooter className="px-0">{MAX_TOKENS_NOTICE}</MessageFooter>
         )}
         {entry.error !== undefined && <p className="text-destructive text-tip">{entry.error}</p>}
-        {(copyable || ratable || forkable) && (
+        {actions && (
           <div className="flex items-center gap-1">
             {copyable && <ReplyCopyButton text={entry.text} />}
             {forkable && <ForkButton entry={entry} fork={fork} />}
