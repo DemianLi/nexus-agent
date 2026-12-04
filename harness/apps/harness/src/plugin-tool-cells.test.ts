@@ -18,7 +18,7 @@ import { SessionRegistry, toolCallStepOf, withToolCallStep, wrapToolCallWith } f
 import type { PluginEntry, ToolCallStep } from '@nexus/core';
 import { SANDBOX_MODE_SERVICE, SANDBOX_POLICY_SERVICE } from '@nexus/fs';
 import type { SandboxModeService, SandboxPolicyService } from '@nexus/fs';
-import { createWorkspaceChanges } from '@nexus/plugin-workspace-changes/test/workspace-changes-shell.test.helper.js';
+import { createWorkspaceChanges } from '../../../packages/nexus-plugin-workspace-changes/test/workspace-changes-shell.test.helper.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createCliAgent } from './assembly-root.js';

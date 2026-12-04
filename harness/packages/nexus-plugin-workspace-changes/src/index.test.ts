@@ -617,6 +617,26 @@ describe('輪的邊界', () => {
     expect(m.changes()).toEqual([]);
   });
 
+  it('thread 的後綴對不上呼叫者的 runId 就不去後綴', async () => {
+    const m = await mount({ 'a.md': 'a\n' });
+    m.log.append('turn/start', { kind: 'message', text: '委派。' });
+    await dispatchTool(
+      m.registry,
+      {
+        ...backgroundExecution('edit_file', {
+          file_path: 'a.md',
+          old_string: 'a',
+          new_string: 'b',
+        }),
+        thread: `${THREAD}/bg-ffffffffffff`,
+      },
+      () => writeFile(join(m.root, 'a.md'), 'b\n'),
+    );
+    result(m.log, 'task');
+    await m.turnStopping();
+    expect(m.changes()).toEqual([]);
+  });
+
   it('背景子代理 thread 的收尾不替 root 在輪內記錄', async () => {
     const m = await mount({ 'a.md': 'a\n' });
     m.log.append('turn/start', { kind: 'message', text: '委派。' });
