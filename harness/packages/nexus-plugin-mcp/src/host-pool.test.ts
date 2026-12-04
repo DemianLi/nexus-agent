@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_REBIND_WAIT_MS, HostMcpClient, Reassembly } from './host-pool.js';
 import type { HostCallOptionsLike, HostCaller } from './host-pool.js';
-import { isRequestTimeout, probeLiveness } from './connection.js';
+import { isRequestTimeout, probeLiveness } from '@nexus/mcp-pool';
 import { isConnectionLost } from './index.js';
 
 /** 照 `docs/host-mcp.md` 切塊：字串塊加摘要。 */

@@ -2,29 +2,24 @@
  * 宿主的 MCP 連線池（[#1677](https://github.com/DemianLi/nexus-agent/issues/1677)）：**真的起 stdio 子行程**，用 `pgrep -f` 數
  * server 那一側。plugin 經 `createHostServicesPlugin` 拿到池，跟 serve 交池的方式一樣；每一次 `loadPlugins` 是一份組裝（一條 thread）。
  *
- * 退避的逐毫秒判準在 [`supervisor.test.ts`](./supervisor.test.ts)；serve 上的行程數在 harness 的 `mcp-shared-connection.test.ts`。
+ * 退避的逐毫秒判準在 [`supervisor.test.ts`](../../nexus-mcp-pool/src/supervisor.test.ts)；serve 上的行程數在 harness 的 `mcp-shared-connection.test.ts`。
  */
 
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CHANNEL_SERVICE, createHostServicesPlugin } from '@nexus/core';
 import { loadPlugins, mcpEntry } from './load-with-adapter.js';
 import type { PluginRegistry, PreToolDecision, PreToolListener } from '@nexus/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { RELEASE_NOTE } from './fixture-tools.js';
-import {
-  FIRST_CONNECT_WAIT_MS,
-  MCP_POOL_SERVICE,
-  McpConnectionPool,
-  mcpConfigSchema,
-} from './index.js';
+import { McpConnectionPool } from '@nexus/mcp-pool';
+import { FIRST_CONNECT_WAIT_MS, MCP_POOL_SERVICE, mcpConfigSchema } from './index.js';
 import type { McpPluginOptions } from './index.js';
-import { poolKey } from './pool.js';
-import type { McpConnectionPoolOptions } from './pool.js';
+import type { McpConnectionPoolOptions } from '@nexus/mcp-pool';
 import { modelToolNames } from './tool-names.js';
 
 const FIXTURE_SERVER = fileURLToPath(new URL('./fixture-server.ts', import.meta.url));
@@ -211,58 +206,9 @@ describe('同一份設定整個池一份連線', () => {
     await shared.close();
     await waitFor(() => r.pids().length === 0);
   }, 30_000);
-
-  it('同時取用共用同一次連線：同一份物件', async () => {
-    const { pool: shared } = pool();
-    const config = mcpConfigSchema.parse(row().options);
-    const [first, second] = await Promise.all([
-      shared.acquire(config, false),
-      shared.acquire(config, false),
-    ]);
-    expect(second.shared).toBe(first.shared);
-  }, 30_000);
 });
 
 describe('池的鍵', () => {
-  const base = mcpConfigSchema.parse(row().options);
-
-  it('只改 approval：同一份（核准宣告只管每份註冊表的閘門）', () => {
-    const changed = mcpConfigSchema.parse({ ...base, approval: { default: 'ask', exempt: ['x'] } });
-    expect(poolKey(changed, true)).toBe(poolKey(base, true));
-  });
-
-  it('改連線設定、改 serverName、elicitation 旗標不同：各一份', () => {
-    const args = mcpConfigSchema.parse({
-      ...base,
-      connection: { ...base.connection, args: ['--version'] },
-    });
-    const renamed = mcpConfigSchema.parse({ ...base, serverName: 'other' });
-    const keys = [
-      poolKey(base, true),
-      poolKey(base, false),
-      poolKey(args, true),
-      poolKey(renamed, true),
-    ];
-    expect(new Set(keys).size).toBe(4);
-  });
-
-  it('鍵與物件的欄位順序無關', () => {
-    const reordered = Object.fromEntries(Object.entries(base).reverse()) as typeof base;
-    expect(poolKey(reordered, true)).toBe(poolKey(base, true));
-  });
-
-  it('elicitation 旗標不同的兩次取用各起一個子行程', async () => {
-    const { pool: shared } = pool();
-    const r = row();
-    const config = mcpConfigSchema.parse(r.options);
-    const [human, none] = await Promise.all([
-      shared.acquire(config, true),
-      shared.acquire(config, false),
-    ]);
-    expect(human.shared).not.toBe(none.shared);
-    expect(r.pids()).toHaveLength(2);
-  }, 30_000);
-
   it('組裝照這次有沒有人可以回答取鍵：一份有 human 答題管道、一份沒有，各起一個子行程', async () => {
     const { pool: shared } = pool();
     const r = row();
@@ -445,61 +391,6 @@ describe('放棄重連之後（Q5 (b)）', () => {
     expect(visible(old.registry)).toEqual([]);
     await expect(invoke(old.registry)).rejects.toThrow('reconnection was given up');
     expect(r.pids()).toHaveLength(1);
-  }, 30_000);
-
-  it('放棄之後同時來兩次取用：只重開一份、只起 1 個子行程', async () => {
-    const { pool: shared, logged } = pool();
-    const r = row({ reconnect: { initialDelayMs: 20, maxDelayMs: 40, maxAttempts: 2 } });
-    const config = mcpConfigSchema.parse(r.options);
-    const { shared: old } = await shared.acquire(config, false);
-    r.down();
-    killAll(r.pids());
-    await waitFor(() => logged.some((m) => m.includes('giving up after 2 consecutive')));
-
-    r.up();
-    const [x, y] = await Promise.all([
-      shared.acquire(config, false),
-      shared.acquire(config, false),
-    ]);
-    expect(x.shared).not.toBe(old);
-    expect(y.shared).toBe(x.shared);
-    expect(r.pids()).toHaveLength(1);
-  }, 30_000);
-
-  /**
-   * 嘗試在 `tools/list` 之後才失敗（重連拿到超過上限的指引，#1824）：那一次的子行程當場收掉
-   * （[#1835](https://github.com/DemianLi/nexus-agent/issues/1835)），放棄之後、關池之前一個都不剩。
-   */
-  it('嘗試在握手之後才失敗：放棄之後、關池之前沒有子行程', async () => {
-    const { pool: shared, logged } = pool();
-    const r = row({ reconnect: { initialDelayMs: 20, maxDelayMs: 40, maxAttempts: 2 } });
-    const file = join(mkdtempSync(join(tmpdir(), 'nexus-mcp-pool-instructions-')), 'instructions');
-    cleanup.push(() => {
-      rmSync(dirname(file), { recursive: true, force: true });
-    });
-    // 出處標頭 21 位元組 + 一個中文字 3 位元組 = 24，沒超過 40。
-    writeFileSync(file, '短');
-    const options: McpPluginOptions = {
-      ...r.options,
-      maxInstructionBytes: 40,
-      connection: {
-        ...(r.options.connection as { transport: 'stdio'; command: string; args: string[] }),
-        env: { FIXTURE_INSTRUCTIONS_FILE: file },
-      },
-    };
-    await shared.acquire(mcpConfigSchema.parse(options), false);
-    expect(r.pids()).toHaveLength(1);
-
-    // 21 + 30 = 51 位元組，超過 40。
-    writeFileSync(file, '字'.repeat(10));
-    killAll(r.pids());
-    await waitFor(() => logged.some((m) => m.includes('giving up after 2 consecutive')));
-    const attempts = logged.filter((m) => m.includes('connection attempt failed'));
-    expect(attempts).toHaveLength(2);
-    for (const message of attempts) {
-      expect(message).toContain('server instructions exceed maxInstructionBytes (40)');
-    }
-    expect(r.pids()).toEqual([]);
   }, 30_000);
 });
 

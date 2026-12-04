@@ -2,7 +2,7 @@
  * 一台 HTTP MCP server 交給宿主（`harness/native/sandbox-spawner/host`，#2570 D2b）的那一段 `connection`。
  *
  * 宿主只收成品：`headers` 是代入之後的字串，`credentialHeaders`（header 名 → prefix）標出哪幾個是憑證。**只有這些進宿主的遮蔽器**，
- * 沒標的是字面值，不遮。哪幾個是憑證由 `@nexus/plugin-mcp` 的 `hostHeaders` 判斷（`redactorFor` 用同一個函式，兩條路只有一份判斷）：
+ * 沒標的是字面值，不遮。哪幾個是憑證由 `@nexus/mcp-pool` 的 `hostHeaders` 判斷（`redactorFor` 用同一個函式，兩條路只有一份判斷）：
  *
  * - 憑證引用：值是 `prefix` 接上憑證；憑證照 {@link assertUsableMcpCredential} 檢查（修頭尾空白、不到 8 個字元拒收），交出去的是修過的。
  * - 直接寫成字串的 `Authorization`／`Proxy-Authorization`（D359）：自動列為憑證，prefix 是 `''`，整個值照同一套規則檢查。
@@ -11,7 +11,7 @@
  * @module
  */
 
-import { hostHeaders } from '@nexus/plugin-mcp';
+import { hostHeaders } from '@nexus/mcp-pool';
 
 import type { ResolvedCredential } from './credentials.js';
 import { assertUsableMcpCredential } from './mcp-credential.js';

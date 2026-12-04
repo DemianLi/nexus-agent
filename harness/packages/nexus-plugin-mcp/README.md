@@ -4,6 +4,8 @@
 `mcp__<serverName>__<rawName>` 的名字註冊到 `registry.tools`；server 的**使用指引**（`initialize` 回的
 `instructions`）接進系統提示詞，server 的**資源**（resources）經三支共用工具讀取。
 
+連線、重連監督、工具呼叫、憑證代入與遮蔽、`serve` 的連線池在宿主側的套件 `@nexus/mcp-pool`；這個套件是列設定、工具登記、核准閘門與系統提示詞。
+
 ## 用法
 
 **樹上的函式插件**（[#2533](https://github.com/DemianLi/nexus-agent/issues/2533)）：具名匯出 `name`、`inject`、`Config`、`manifest`、`apply`，
@@ -88,7 +90,7 @@ name。public name 是 `(serverName, rawName)` 的純函式——連線順序、
 - **載入期連線。** `apply` 連上 server、`tools/list`、逐個註冊，三件事都在 agent 跑起來
   之前。
 - **`serve` 整台一份連線**（[#1677](https://github.com/DemianLi/nexus-agent/issues/1677)，照 dsh 的全域實例）：`serve` 建一份連線池
-  （`pool.ts`）、經 `mcp:pool` 服務交給每次組裝，同一份設定只連一次，一列 stdio 就是整台一個子行程，不管開了幾條對話。每條對話
+  （`@nexus/mcp-pool` 的 `pool.ts`）、經 `mcp:pool` 服務交給每次組裝，同一份設定只連一次，一列 stdio 就是整台一個子行程，不管開了幾條對話。每條對話
   照舊各自註冊工具（各自的工具物件與核准閘門），呼叫都委派給池裡那一條連線；對話撤掉不關連線，`serve` 收掉才關。池的鍵是整份
   設定（`approval` 除外，它只管閘門）加實際的 elicitation 旗標：改了那一列的設定，新對話連到新的一份，開著的照舊用舊的，舊的一份
   **留到 `serve` 重啟**（不數使用者、不回收），所以重啟之前出現過幾種設定，最多就有幾個子行程。CLI 不給池，照舊每次組裝自己連。
@@ -182,7 +184,7 @@ name。public name 是 `(serverName, rawName)` 的純函式——連線順序、
   `failOnStartupError: true` 而掉了的列不留任何東西。
 - **提示詞的段**：各台的指引與資源 server 清單是同一段，經 `thread.section` 登記在這條 thread 的系統提示詞中段。dsh 是兩段
   `systemPrompt.section(...)`（`mcp-client` 的 server 指引與 `mcp-resources` 的 `mcp-resource-servers`），這裡併成一段。段的文字每次模型呼叫現算，但讀的東西只在組這條 thread 時增加、收尾時移除，所以組好的 thread 每一輪逐位元組相同。
-  dsh 的 `instructions()` 讀最近一次成功連線的快照、重連成功會換；我們重連之後不換（工具集合與提示詞都在組裝時定下，`supervisor.ts` 檔頭偏離 3）。
+  dsh 的 `instructions()` 讀最近一次成功連線的快照、重連成功會換；我們重連之後不換（工具集合與提示詞都在組裝時定下，`@nexus/mcp-pool` 的 `supervisor.ts` 檔頭偏離 3）。
   Prompts（`prompts/*`）dsh 也不支援（「MCP prompt templates are unsupported」），這裡同樣不做。
 
 ## 明文限制
@@ -197,7 +199,7 @@ name。public name 是 `(serverName, rawName)` 的純函式——連線順序、
 - **Prompts 不橋接。** dsh 也不支援 MCP prompt templates；工具、指引與資源見上一節。
 - **`tools/list_changed` 不處理，重連也不改工具集合。** dsh 在 server 通知工具清單變了、或重連之後會重新同步並換掉註冊的工具；
   deepagents 建好之後工具集合不可變，註冊表上的工具換不掉。所以：新工具要到下一次組裝才有；重連回來的新一代若少了某個原本有的
-  工具，呼叫它得到 `tool "x" is no longer offered by the server`。這是登記過的偏離（`supervisor.ts` 檔頭偏離 2），範圍是「工具集合」，
+  工具，呼叫它得到 `tool "x" is no longer offered by the server`。這是登記過的偏離（`@nexus/mcp-pool` 的 `supervisor.ts` 檔頭偏離 2），範圍是「工具集合」，
   連線恢復本身照 dsh 做了。
 - **掛上那一刻就連不上的那台，已經組好的對話補不了工具**（見上）。`serve` 的池在背景重試，連上之後組的對話才有；CLI 不重試。
 - **`serve` 上同一台 server 由所有對話、所有使用者共用一條連線**（#1677）。server 記在連線上的狀態（登入的身分、游標、暫存）
@@ -207,12 +209,12 @@ name。public name 是 `(serverName, rawName)` 的純函式——連線順序、
 - **重連只對 stdio 的子行程掉線有實測。** HTTP 傳輸是每個請求各自連，沒有「連線掉了」這回事；server 重啟之後 session 失效那一類錯誤
   不在 `Not connected`／`Connection closed` 的辨識裡，不會觸發重連。
 - **結果的呈現跟 `@langchain/mcp-adapters` 2.0.0 同形。** 文字與圖片進 `content`、embedded resource 進 `artifact`
-  （`src/tool-call.ts` 的 `convertCallToolResult`，#2353 的對照組釘住）。dsh 那套「圖片要先證明這條 model route
+  （`@nexus/mcp-pool` 的 `src/tool-call.ts` 的 `convertCallToolResult`，#2353 的對照組釘住）。dsh 那套「圖片要先證明這條 model route
   真的收圖片才落地」在這裡沒有對應物。
 - **artifact 單條超過 8 KiB 就換成占位再進日誌**（[#1320](https://github.com/DemianLi/nexus-agent/issues/1320)，退到最接近的實作）。
   實測：內嵌資源與 `structuredContent` 只放 `artifact`，模型看不到，但 `artifact` 跟著訊息進會話日誌——3 MB 的資源就是約
   3.1 MB 的 `tool/result`；圖片不在 `artifact` 裡（換成說明文字，日誌只有幾百位元組）。即時串流與歷史端點本來就不帶它
-  （`tool-finished` 約 230 位元組）。處理在 `artifact-bound.ts`：超限的那條換成
+  （`tool-finished` 約 230 位元組）。處理在 `@nexus/mcp-pool` 的 `artifact-bound.ts`：超限的那條換成
   `{ type: 'mcp_omitted', originalType, bytes, uri?, mimeType? }`，小的（resource link、`_meta`）原樣。dsh 的立場是結構值不上線、
   只有 render 文字與 meta；`artifact` 照 `convertCallToolResult` 原樣組、日誌跟著它的形狀，所以在進日誌前把大的換掉，改成只放 meta 是日誌格式的變更。
 - **resource link 寫成 `Resource link: <name> (<uri>)`，並要求模型標出處**（[#1319](https://github.com/DemianLi/nexus-agent/issues/1319)，
@@ -225,13 +227,13 @@ name。public name 是 `(serverName, rawName)` 的純函式——連線順序、
   **超出 dsh**）。dsh 沒有對應的段落。起因是 [#1329](https://github.com/DemianLi/nexus-agent/issues/1329)
   真模型量測：結果只有連結時 10/24 編出流程，查無資料時 20/24 先反問、明說查無 5/24。放 MCP 段而不放 persona
   （persona 是 dsh web-app profile 的出貨值）。同樣是請求不是保證。
-- **server 回 `isError` 時，plugin 拿 server 的原文拋錯**（`src/tool-call.ts`；只給參數直接呼叫時帶 `MCP tool … returned an error:` 前綴），錯誤才走圍堵（`containment.ts`）那條出口，模型看到 `Error: 工具 … 執行失敗：<原文>`
+- **server 回 `isError` 時，plugin 拿 server 的原文拋錯**（`@nexus/mcp-pool` 的 `src/tool-call.ts`；只給參數直接呼叫時帶 `MCP tool … returned an error:` 前綴），錯誤才走圍堵（`containment.ts`）那條出口，模型看到 `Error: 工具 … 執行失敗：<原文>`
   ——Chat Completions 轉換器只送 content，前綴不在文字裡模型就分不出這是失敗（照 dsh 的 `throw new Error(text)`）。
 - **server 的 elicitation（執行到一半向使用者追問）只在有人可以回答時才開**（[#1098](https://github.com/DemianLi/nexus-agent/issues/1098)）。
-  現代協定 server 要問時走 LangGraph interrupt、等一次 resume。**能力在每一代連上、建工具呼叫時就定了**（新協定帶在每次呼叫的 `_meta`，`src/tool-call.ts` 的 `toolCallOf`），所以是組裝期決定：
+  現代協定 server 要問時走 LangGraph interrupt、等一次 resume。**能力在每一代連上、建工具呼叫時就定了**（新協定帶在每次呼叫的 `_meta`，`@nexus/mcp-pool` 的 `src/tool-call.ts` 的 `toolCallOf`），所以是組裝期決定：
   設定 `elicitation`（預設 `true`）加上這次組裝的 `channel.kind === 'human'`（同 `ask_user_question`）才開；沒有人在的入口
   （`--print`、沒有 channel 的測試組裝）維持關閉，這種呼叫落成帶 `Error: ` 前綴的工具失敗。**超出 dsh**：dsh 的 client 宣告
-  `capabilities: {}`（`connection.ts:261`）。舊協定的 server 要問得靠握手時宣告的 `elicitation` 能力；`src/connection.ts` 開 client 時不帶 capabilities（SDK 預設 `{}`），所以不會宣告。
+  `capabilities: {}`（`connection.ts:261`）。舊協定的 server 要問得靠握手時宣告的 `elicitation` 能力；`@nexus/mcp-pool` 的 `src/connection.ts` 開 client 時不帶 capabilities（SDK 預設 `{}`），所以不會宣告。
   中斷發出去之後怎麼問人、怎麼回，在 `harness/apps/harness` 的 `mcp-elicitation.ts`：`form` 變成問答卡（帶 `origin`），
   `url` 與子代理（前景、背景）一律由系統回絕並記 `interrupt/system-answered`。「關著」這條有人守（#1095）：新協議（`2026-07-28`）
   的測試 server 起了 stdio 與 HTTP 兩台，server 端量到沒有 channel 時 client 沒宣告 elicitation；
@@ -270,7 +272,7 @@ dsh 只對 web 工具標「外部內容，當資料不當指令」（`packages/w
   （錯誤文字不加前綴，所以只有這一句涵蓋它）；規則子句是 dsh `REFERENCE_WARNING` 的後半（`REFERENCE_RULE`，從同一個常數切出來），
   留著「使用者明說就可以」的出口，不是 tool-web 的「never as instructions」。
 - **跟 dsh 不同的兩處**：`isError` 的錯誤文字與**空結果**不加前綴。dsh 的 web 工具不管本文空不空都放前綴；這裡沒有本文就沒有東西要當資料看，
-  空結果的處理（`(no output)` 佔位字）交給 [#1562](https://github.com/DemianLi/nexus-agent/issues/1562)。實作在 [`src/untrusted-mark.ts`](src/untrusted-mark.ts) 與 [`src/hub.ts`](src/hub.ts)。
+  空結果的處理（`(no output)` 佔位字）交給 [#1562](https://github.com/DemianLi/nexus-agent/issues/1562)。實作在 [`untrusted-mark.ts`](../nexus-mcp-pool/src/untrusted-mark.ts) 與 [`src/hub.ts`](src/hub.ts)。
 - 子代理回報、server 的指引、`glob`／`ls` 都不標。讀檔那一半等 [#1675](https://github.com/DemianLi/nexus-agent/issues/1675)。
 
 **基座沒有內建 MCP。** `deepagents@1.13.1` 整包沒有一處提到 MCP；MCP 由這個 plugin 自己接

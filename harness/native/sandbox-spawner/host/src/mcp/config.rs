@@ -136,7 +136,7 @@ fn boolean(fields: &Map<String, Value>, name: &str, default: bool) -> Result<boo
     })
 }
 
-/// 需要列進 `credentialHeaders` 的 header：值沒有不是憑證的用法。與 TS 的 `AUTHORIZATION_HEADER_NAMES`（`harness/packages/nexus-plugin-mcp/src/credentials.ts`）同一份，
+/// 需要列進 `credentialHeaders` 的 header：值沒有不是憑證的用法。與 TS 的 `AUTHORIZATION_HEADER_NAMES`（`harness/packages/nexus-mcp-pool/src/credentials.ts`）同一份，
 /// 兩邊各有一支測試對 `credentials-vectors.json` 的 `credentialHeaderNames`。
 pub const AUTHORIZATION_HEADERS: [&str; 2] = ["authorization", "proxy-authorization"];
 

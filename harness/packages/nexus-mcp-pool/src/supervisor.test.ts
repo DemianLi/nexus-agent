@@ -1,8 +1,8 @@
 /**
  * 連線監督者的政策（[#1099](https://github.com/DemianLi/nexus-agent/issues/1099)）：退避、預算、放棄、重置、關閉，
- * 用假計時器與可控時鐘逐步走，不起任何子行程。真的殺子行程恢復的那一半在 [`reconnect.test.ts`](./reconnect.test.ts)。
+ * 用假計時器與可控時鐘逐步走，不起任何子行程。真的殺子行程恢復的那一半在 `@nexus/plugin-mcp` 的 `reconnect.test.ts`。
  *
- * 判準照 dsh 的 `connection.ts`（`5badb150`）：500 ms 起每次連續失敗加倍、上限 30000 ms；同一次中斷最多 10 次；
+ * 判準：500 ms 起每次連續失敗加倍、上限 30000 ms；同一次中斷最多 10 次；
  * 連上之後撐過 `maxDelayMs` 才掉線，失敗次數歸零。
  */
 

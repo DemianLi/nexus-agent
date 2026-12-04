@@ -12,7 +12,8 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { MemorySaver } from '@langchain/langgraph';
 import { createHostServicesPlugin } from '@nexus/core';
-import { MCP_POOL_SERVICE, McpConnectionPool } from '@nexus/plugin-mcp';
+import { McpConnectionPool } from '@nexus/mcp-pool';
+import { MCP_POOL_SERVICE } from '@nexus/plugin-mcp';
 import {
   answerResponse,
   appendAnswers,

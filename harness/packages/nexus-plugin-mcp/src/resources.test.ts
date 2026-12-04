@@ -37,7 +37,7 @@ import {
   noteText,
 } from './resource-fixtures.js';
 import { modelToolNames } from './tool-names.js';
-import { withoutResourceNotice } from './untrusted-fixtures.js';
+import { withoutResourceNotice } from '@nexus/mcp-pool/src/untrusted-fixtures.js';
 
 const LEGACY_SERVER = fileURLToPath(new URL('./fixture-server.ts', import.meta.url));
 const MODERN_SERVER = fileURLToPath(new URL('./modern-stdio-server.ts', import.meta.url));

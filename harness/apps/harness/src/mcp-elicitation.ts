@@ -4,7 +4,7 @@
  *
  * ## 這一層在做什麼
  *
- * `@nexus/plugin-mcp` 在連線開了 `elicitation` 之後，server 反問時把工具呼叫停在一顆 `interrupt()` 上（它的 `tool-call.ts`），酬載長這樣
+ * `@nexus/plugin-mcp` 在連線開了 `elicitation` 之後，server 反問時把工具呼叫停在一顆 `interrupt()` 上（`@nexus/mcp-pool` 的 `tool-call.ts`），酬載長這樣
  * （夾具見 `harness/packages/nexus-plugin-mcp` 的 `modern-tools.ts`）：
  *
  * ```

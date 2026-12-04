@@ -18,7 +18,8 @@ import { Command } from '@langchain/langgraph';
 import { convertMessagesToCompletionsMessageParams } from '@langchain/openai';
 import { loadPlugins, SessionRegistry } from '@nexus/core';
 import type { AgentLoopKind } from '@nexus/core';
-import { McpConnectionPool, publicToolName } from '@nexus/plugin-mcp';
+import { McpConnectionPool } from '@nexus/mcp-pool';
+import { publicToolName } from '@nexus/plugin-mcp';
 import { afterEach, expect, it } from 'vitest';
 
 import { HEADLESS_APPROVALS } from './agent-factory.js';

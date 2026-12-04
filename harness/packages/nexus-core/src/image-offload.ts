@@ -119,7 +119,7 @@ export function base64Length(bytes: number): number {
 
 /**
  * 這則訊息裡的圖能不能被省略：只有人話。選圖（{@link selectImagesToOffload}）與套用（{@link applyImageOffload}）都看這一支，
- * 選得到的一定標得上。工具結果今天不帶圖片區塊（MCP 的圖在 `nexus-plugin-mcp` 的 `project-content.ts` 就換成文字）。
+ * 選得到的一定標得上。工具結果今天不帶圖片區塊（MCP 的圖在 `nexus-mcp-pool` 的 `project-content.ts` 就換成文字）。
  */
 function imageOffloadable(message: BaseMessage): boolean {
   return HumanMessage.isInstance(message);

@@ -4,7 +4,7 @@
  * [#949](https://github.com/DemianLi/nexus-agent/issues/949)）。
  *
  * 順序是**出處行 → 前綴 → 本文**，只標記、不過濾。字句 {@link EXTERNAL_MCP_CONTENT_NOTICE} 住在 `@nexus/core` 的 `untrusted-content.ts`（經 `@nexus/tool-result` 轉出），跟
- * `REFERENCE_WARNING` 同一個出處。資源結果的那一半在 `hub.ts` 的 {@link renderResourceResult}（出處行 `MCP server: <name>` 在前，
+ * `REFERENCE_WARNING` 同一個出處。資源結果的那一半在 `@nexus/plugin-mcp` `hub.ts` 的 `renderResourceResult`（出處行 `MCP server: <name>` 在前，
  * 前綴接在後面）；工具結果這一半沒有出處行，前綴就是第一行。
  *
  * ## 形狀

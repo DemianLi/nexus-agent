@@ -103,6 +103,9 @@ importers:
       '@nexus/host-bridge':
         specifier: workspace:*
         version: link:../../packages/nexus-host-bridge
+      '@nexus/mcp-pool':
+        specifier: workspace:*
+        version: link:../../packages/nexus-mcp-pool
       '@nexus/permission-presets':
         specifier: workspace:*
         version: link:../../packages/nexus-permission-presets
@@ -545,6 +548,46 @@ importers:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
 
+  harness/packages/nexus-mcp-pool:
+    dependencies:
+      '@modelcontextprotocol/client':
+        specifier: ^2.3.1
+        version: 2.3.1
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@nexus/core':
+        specifier: workspace:*
+        version: link:../nexus-core
+      '@nexus/sdk':
+        specifier: workspace:*
+        version: link:../nexus-sdk
+      '@nexus/subprocess':
+        specifier: workspace:*
+        version: link:../nexus-subprocess
+      '@nexus/tool-result':
+        specifier: workspace:*
+        version: link:../nexus-tool-result
+      '@nexus/tools':
+        specifier: workspace:*
+        version: link:../nexus-tools
+      '@types/node':
+        specifier: ^24.10.0
+        version: 24.13.3
+      eslint:
+        specifier: ^9.39.0
+        version: 9.39.5(jiti@2.7.0)
+      tsx:
+        specifier: ^4.22.4
+        version: 4.23.12
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.11
+        version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
+
   harness/packages/nexus-permission-presets:
     devDependencies:
       '@nexus/core':
@@ -805,6 +848,9 @@ importers:
       '@nexus/cordis':
         specifier: workspace:*
         version: link:../../vendor/cordis
+      '@nexus/mcp-pool':
+        specifier: workspace:*
+        version: link:../nexus-mcp-pool
       '@nexus/sdk':
         specifier: workspace:*
         version: link:../nexus-sdk

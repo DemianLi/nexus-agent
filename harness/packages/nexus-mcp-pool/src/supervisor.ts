@@ -1,37 +1,37 @@
 /**
  * 一台 MCP server 的連線監督者（[#1099](https://github.com/DemianLi/nexus-agent/issues/1099)）：連線掉了之後用有上限的
- * 指數退避重連，照 dsh 的 `startConnection`（`packages/mcp/mcp-client/src/connection.ts`，`5badb150`）。
+ * 指數退避重連。
  *
- * ## 照 dsh 的部分
+ * ## 規則
  *
- * - **退避**（`scheduleReconnect`，`:209-243`）：第一次 `initialDelayMs`（500），每次連續失敗加倍，上限 `maxDelayMs`
+ * - **退避**：第一次 `initialDelayMs`（500），每次連續失敗加倍，上限 `maxDelayMs`
  *   （30000）；同一次中斷最多 `maxAttempts`（10）次，超過就放棄，不再重試。
- * - **預算重置**（`:224`）：上限同時是「穩定運行多久才算上一次中斷結束」——連上之後撐過 `maxDelayMs` 才掉線，失敗次數歸零。
- * - **一代一個決定**（`generationDown`，`:180-186`）：同一代的 close 事件與呼叫失敗兩個訊號賽跑，只有仍是目前這一代的才算。
- * - **dispose**（`:386-`）：取消待跑的計時器、等進行中的那次嘗試收斂，連上了就關；之後不再重連。
+ * - **預算重置**：上限同時是「穩定運行多久才算上一次中斷結束」——連上之後撐過 `maxDelayMs` 才掉線，失敗次數歸零。
+ * - **一代一個決定**：同一代的 close 事件與呼叫失敗兩個訊號賽跑，只有仍是目前這一代的才算。
+ * - **dispose**：取消待跑的計時器、等進行中的那次嘗試收斂，連上了就關；之後不再重連。
  * - 待跑的計時器 `unref`，不單獨撐住行程。
- * - **關閉有期限**（[#1543](https://github.com/DemianLi/nexus-agent/issues/1543)，`687f282e` 的 `connection.ts:51-54`、`:187-209`、`:388-407`）：
+ * - **關閉有期限**（[#1543](https://github.com/DemianLi/nexus-agent/issues/1543)）：
  *   收一代最多等 {@link GENERATION_CLOSE_TIMEOUT_MS}，要看到它真的關掉（呼叫端的 `closed`）才算數。dispose 等不到就記一句、照常
- *   回來；掉線之後等不到，就不重連、記一句，寧可停下也不讓兩代 server 同時活著。訊息的英文前半句逐字照 dsh。
+ *   回來；掉線之後等不到，就不重連、記一句，寧可停下也不讓兩代 server 同時活著。
  *
  * ## 偏離登記
  *
  * 1. **已註冊的工具不綁某一代**：重連是收掉上一代的 SDK client、開一個新的（`connection.ts` 的 `attemptsOn`），已註冊的工具
- *    每次呼叫都委派給目前這一代同名工具的呼叫（`index.ts` 的 `nexusToolOf`），舊工具物件因此不死。
- * 2. **工具集合不變**：dsh 重連之後重新同步工具（`syncTools`）、`tools/list_changed` 也會重新列出。deepagents 建好之後工具集合
+ *    每次呼叫都委派給目前這一代同名工具的呼叫（`@nexus/plugin-mcp` `index.ts` 的 `nexusToolOf`），舊工具物件因此不死。
+ * 2. **工具集合不變**：重連之後不重新同步工具、`tools/list_changed` 也不重新列出。deepagents 建好之後工具集合
  *    不可變，註冊表上的工具換不掉，所以**重連回來的新工具清單裡，原本沒有的工具不加、原本有的但這一代沒有的叫它回
  *    「不再提供」**；`tools/list_changed` 不處理，新工具在下一次組裝生效（PM 2026-10-08 決定維持明文限制）。
- * 3. **server 指引在載入期定下來**（`hub.ts` 檔頭偏離 2）：dsh 重連成功後會換成新一代的指引；這裡不換。
- * 4. **放棄時工具不撤**：dsh 放棄時把工具從註冊表撤掉；我們的註冊表在組裝之後撤了也沒有效果，所以留著，叫它得到說明
+ * 3. **server 指引在載入期定下來**（`@nexus/plugin-mcp` `hub.ts` 檔頭偏離 2）：重連成功後不換成新一代的指引。
+ * 4. **放棄時工具不撤**：我們的註冊表在組裝之後撤了也沒有效果，所以留著，叫它得到說明
  *    「已放棄重連」的錯誤，要恢復得重新組裝。
- * 5. **起動時就連不上的那一列：只在 CLI 不重連**。dsh 初次失敗後同一個監督者繼續重試，連上就補工具。serve 的連線池
- *    （[#1677](https://github.com/DemianLi/nexus-agent/issues/1677)）照做：監督者一建立就擁有第一次連線，失敗就照退避排重試，連上之後
+ * 5. **起動時就連不上的那一列：只在 CLI 不重連**。serve 的連線池
+ *    （[#1677](https://github.com/DemianLi/nexus-agent/issues/1677)）讓同一個監督者繼續重試：監督者一建立就擁有第一次連線，失敗就照退避排重試，連上之後
  *    組的對話拿得到工具；之前組好的照偏離 2 補不了。CLI 沒有池，一次組裝就是整個行程，補不了工具也就不重試
- *    （`index.ts` 檔頭既有的偏離）。
+ *    （`@nexus/plugin-mcp` `index.ts` 檔頭既有的偏離）。
  * 6. **關閉期限退到最接近的做法**（#1543，三格）：
- *    - **期限內不打斷握手**：dsh 先關「連線中的那一代」來打斷握手（`connection.ts:277`、`:388-407`）；這裡 dispose
+ *    - **期限內不打斷握手**：不先關「連線中的那一代」來打斷握手；dispose
  *      先等進行中的嘗試，才叫 {@link SupervisorHooks.release} 收 client，所以整段
- *      跟 {@link GENERATION_CLOSE_TIMEOUT_MS} 賽跑，到期就記 dsh 那一句、照常回來。被丟下的嘗試落定之後照樣收（連上了就關、
+ *      跟 {@link GENERATION_CLOSE_TIMEOUT_MS} 賽跑，到期就照常回來。被丟下的嘗試落定之後照樣收（連上了就關、
  *      失敗了 `connection.ts` 當場收掉 client 與 transport），所以那個子行程比 dispose 多活一段，最久到握手逾時（版本協商 `auto` 兩輪各 60 秒，60 秒時
  *      會換一個子行程）。行程先結束的話（寫入口 `plugin-cli.ts` 排空輸出就 exit）沒有人收，子行程只能靠 stdin 的 EOF
  *      自己退出；掛著 `--guard` 的跟著行程走，其餘不理 EOF 的會留成孤兒（`docs/operations.md`〈孤兒行程〉）。
@@ -40,9 +40,9 @@
  *      沒有屏障，靠 SDK stdio 自帶的兩段 2 秒寬限之後 SIGKILL；握手之後才失敗的（例如指引超過上限）等得到。已連上的那一代
  *      被 `down`（例如工具呼叫失敗判成斷線、transport 其實還開著）時，先關、確認它真的關掉，才排重連；確認不到就不排。
  *      期限包住「關」與「等關掉」整段，不是關完才起算。
- *    - **CLI 那條只有一級日誌**（理由 1）：dsh 這兩句是 error 級；插件 logger 只有 warn（`@nexus/core` `registry.ts:679`、`:705`），
+ *    - **CLI 那條只有一級日誌**（理由 1）：插件 logger 只有 warn（`@nexus/core` `registry.ts:717`、`:743`），
  *      #1534 也定了不擴充它的等級。所以每次組裝自己連的那條把 {@link SupervisorHooks.error} 接到 warn，等 MCP 遷上樹改用
- *      `ctx.logger.error`。serve 的連線池寫伺服器日誌，那裡有 error 級，照 dsh 接 error（`pool.ts`）。
+ *      `ctx.logger.error`。serve 的連線池寫伺服器日誌，那裡有 error 級，接 error（`pool.ts`）。
  *
  * 這個檔案不認識 MCP：一代是什麼、怎麼連、怎麼關、怎麼偵測斷線都由呼叫端給，所以退避與預算可以用假計時器逐步測。
  *
@@ -52,12 +52,11 @@
 import { z } from 'zod';
 
 /**
- * 收一代連線最多等多久（毫秒），照 dsh 的 `GENERATION_CLOSE_TIMEOUT_MS`（`connection.ts:51-54`）。SDK 的 stdio transport
+ * 收一代連線最多等多久（毫秒）。SDK 的 stdio transport
  * 自帶兩段 2 秒的終止寬限，再多留 1 秒給子行程的 close 事件來證明舊的一代真的沒了；逾時就停下來，不讓兩代子行程重疊。
  */
 export const GENERATION_CLOSE_TIMEOUT_MS = 5_000;
 
-/** 重連政策，欄位與預設一字不差照 dsh 的 `ReconnectConfig`／`RECONNECT_DEFAULTS`（`connection.ts:28-47`）。 */
 export const reconnectSchema = z
   .strictObject({
     /** 掉線之後要不要自動重連，預設 `true`。 */
@@ -105,13 +104,13 @@ export interface SupervisorHooks<G> {
   watch(generation: G, onDown: () => void): void;
   /** 給人看的訊息（警告、放棄、重連成功都走這裡）。 */
   report(message: string): void;
-  /** 照 dsh 是 error 級的那幾句：關閉確認不到（偏離 6）。 */
+  /** error 級的那幾句：關閉確認不到（偏離 6）。 */
   error(message: string): void;
   /** 現在的毫秒時鐘，測試可替換；預設 `Date.now`。 */
   readonly now?: () => number;
 }
 
-/** 第一次連線的結果，照 dsh 的 `ready`（`connection.ts:348-364`）：只回報，不拋。 */
+/** 第一次連線的結果：只回報，不拋。 */
 export type FirstAttempt = { readonly ok: true } | { readonly ok: false; readonly error: unknown };
 
 /**
@@ -119,9 +118,9 @@ export type FirstAttempt = { readonly ok: true } | { readonly ok: false; readonl
  *
  * - **已經連上的那一代**：直接採用。
  * - **還在連的那一次**（`Promise`，serve 的連線池，[#1677](https://github.com/DemianLi/nexus-agent/issues/1677)）：監督者從這一刻起
- *   就擁有它，照 dsh 的 `settling = connectGeneration(true)`（`connection.ts:346`）。連上就採用；失敗時 `retryFirstFailure` 決定
+ *   就擁有它。連上就採用；失敗時 `retryFirstFailure` 決定
  *   要不要照退避排下一次（`failOnStartupError` 那一列不排，由呼叫端收掉）。結果經 {@link ready} 回報。
- * - **`undefined`**：第一次就連不上，立刻照退避排下一次（照 dsh 初次失敗也走 `scheduleReconnect`，`connection.ts:209-243`）。
+ * - **`undefined`**：第一次就連不上，立刻照退避排下一次。
  */
 export class Supervisor<G> {
   private readonly hooks: SupervisorHooks<G>;
@@ -190,7 +189,7 @@ export class Supervisor<G> {
     this.down(generation);
   }
 
-  /** 先確認掉線的那一代真的關掉，才排重連；確認不到就停下（照 dsh `settleFailedGeneration`，`connection.ts:187-197`）。 */
+  /** 先確認掉線的那一代真的關掉，才排重連；確認不到就停下。 */
   private async retire(generation: G): Promise<void> {
     const confirmed = await settlesWithin(this.closeAndWait(generation));
     if (this.disposed) return;
@@ -211,7 +210,7 @@ export class Supervisor<G> {
 
   /**
    * 取消待跑的重連、等進行中的那次收斂、關掉目前這一代；之後不再重連。整段最多等 {@link GENERATION_CLOSE_TIMEOUT_MS}，
-   * 等不到就記一句、照常回來（不拋，照 dsh）。
+   * 等不到就記一句、照常回來（不拋）。
    */
   async dispose(): Promise<void> {
     this.disposed = true;
@@ -260,7 +259,7 @@ export class Supervisor<G> {
     const { policy, label } = this.hooks;
     if (!policy.enabled) {
       this.gaveUpFlag = true;
-      // 兩句分開，照 dsh（`connection.ts:211-216`）：連上過才掉線，與第一次就連不上，後者沒有登記任何工具。
+      // 兩句分開：連上過才掉線，與第一次就連不上，後者沒有登記任何工具。
       this.hooks.report(
         lostEstablished
           ? `${label}: connection lost and reconnect is disabled — registered tools will fail until the plugin is assembled again`
@@ -337,8 +336,7 @@ export class Supervisor<G> {
 }
 
 /**
- * `work` 在 {@link GENERATION_CLOSE_TIMEOUT_MS} 內落定就是 `true`，逾時是 `false`，照 dsh 的 `waitForClose`
- * （`connection.ts:199-209`）。計時器 `unref`、落定就清掉，不單獨撐住行程。`work` 被拒絕算沒確認到，等到逾時。
+ * `work` 在 {@link GENERATION_CLOSE_TIMEOUT_MS} 內落定就是 `true`，逾時是 `false`。計時器 `unref`、落定就清掉，不單獨撐住行程。`work` 被拒絕算沒確認到，等到逾時。
  */
 function settlesWithin(work: Promise<void>): Promise<boolean> {
   return new Promise((resolve) => {

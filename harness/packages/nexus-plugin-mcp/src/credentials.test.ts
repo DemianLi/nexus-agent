@@ -9,17 +9,11 @@ import { configToJsonSchema, createHostServicesPlugin } from '@nexus/core';
 import { loadPlugins, mcpEntry } from './load-with-adapter.js';
 import type { PluginEntry, PluginRegistry } from '@nexus/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { poolKey } from './pool.js';
 import { startModernHttp } from './http-fixtures.js';
-import {
-  CREDENTIAL_REF_PATTERN,
-  MCP_CREDENTIALS_SERVICE,
-  MCP_POOL_SERVICE,
-  McpConnectionPool,
-  mcpConfigSchema,
-} from './index.js';
+import { CREDENTIAL_REF_PATTERN, McpConnectionPool } from '@nexus/mcp-pool';
+import { MCP_CREDENTIALS_SERVICE, MCP_POOL_SERVICE, mcpConfigSchema } from './index.js';
 import type { McpCredentialUse, McpCredentials, McpPluginOptions } from './index.js';
-import { withoutNotice } from './untrusted-fixtures.js';
+import { withoutNotice } from '@nexus/mcp-pool/src/untrusted-fixtures.js';
 
 const FIXTURE_SERVER = fileURLToPath(new URL('./fixture-server.ts', import.meta.url));
 const SECRET = 'tok-0123456789-secret';
@@ -171,15 +165,6 @@ describe('HTTP 的 headers 引用憑證', () => {
 });
 
 describe('池鍵與換值', () => {
-  it('池鍵帶名字與指紋、不帶值；值一樣鍵就一樣，值換了鍵就換', () => {
-    const config = mcpConfigSchema.parse(stdioRow());
-    const key = poolKey(config, false, new Map([['GITHUB_PAT', SECRET]]));
-    expect(key).toContain('GITHUB_PAT');
-    expect(key).not.toContain(SECRET);
-    expect(poolKey(config, false, new Map([['GITHUB_PAT', SECRET]]))).toBe(key);
-    expect(poolKey(config, false, new Map([['GITHUB_PAT', `${SECRET}-2`]]))).not.toBe(key);
-  });
-
   it('服務給的值換了：下一份組裝拿到新值，開著的那一份照舊用舊值', async () => {
     const values: Record<string, string> = { GITHUB_PAT: 'first-value' };
     const service: McpCredentials = { resolve: (name) => values[name] };

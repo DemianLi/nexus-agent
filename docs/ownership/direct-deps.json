@@ -17,6 +17,7 @@
     "@nexus/goal",
     "@nexus/harness",
     "@nexus/host-bridge",
+    "@nexus/mcp-pool",
     "@nexus/permission-presets",
     "@nexus/plugin-agent-instructions",
     "@nexus/plugin-ask-user",
@@ -436,6 +437,10 @@
       "kind": "external",
       "ships": true,
       "uses": [
+        {
+          "manifest": "harness/packages/nexus-mcp-pool/package.json",
+          "section": "dependencies"
+        },
         {
           "manifest": "harness/packages/nexus-plugin-mcp/package.json",
           "section": "dependencies"
@@ -1012,6 +1017,10 @@
           "section": "devDependencies"
         },
         {
+          "manifest": "harness/packages/nexus-mcp-pool/package.json",
+          "section": "devDependencies"
+        },
+        {
           "manifest": "harness/packages/nexus-permission-presets/package.json",
           "section": "devDependencies"
         },
@@ -1407,6 +1416,10 @@
           "section": "devDependencies"
         },
         {
+          "manifest": "harness/packages/nexus-mcp-pool/package.json",
+          "section": "devDependencies"
+        },
+        {
           "manifest": "harness/packages/nexus-permission-presets/package.json",
           "section": "devDependencies"
         },
@@ -1768,6 +1781,10 @@
           "section": "devDependencies"
         },
         {
+          "manifest": "harness/packages/nexus-mcp-pool/package.json",
+          "section": "devDependencies"
+        },
+        {
           "manifest": "harness/packages/nexus-plugin-mcp/package.json",
           "section": "devDependencies"
         },
@@ -1832,6 +1849,10 @@
         },
         {
           "manifest": "harness/packages/nexus-host-bridge/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-mcp-pool/package.json",
           "section": "devDependencies"
         },
         {
@@ -2080,6 +2101,10 @@
           "section": "devDependencies"
         },
         {
+          "manifest": "harness/packages/nexus-mcp-pool/package.json",
+          "section": "devDependencies"
+        },
+        {
           "manifest": "harness/packages/nexus-permission-presets/package.json",
           "section": "devDependencies"
         },
@@ -2298,6 +2323,10 @@
         },
         {
           "manifest": "harness/packages/nexus-core/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-mcp-pool/package.json",
           "section": "dependencies"
         },
         {

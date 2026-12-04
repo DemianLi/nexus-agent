@@ -8,7 +8,7 @@
  * - `isError` 的錯誤文字不帶；
  * - 系統提示詞：有 MCP 才有那一句，沒掛 MCP 的 agent 沒有。
  *
- * 逐項的形狀（空結果不標、非文字塊先換說明再標）在 `harness/packages/nexus-plugin-mcp/src/untrusted-mark.test.ts`。
+ * 逐項的形狀（空結果不標、非文字塊先換說明再標）在 `harness/packages/nexus-mcp-pool/src/untrusted-mark.test.ts`。
  * 這一檔問的是「接上整條線之後，前綴還在不在」：拿掉 `tool-call.ts` 裡的 `markUntrusted`，或把 `hub.ts` 的那一句改成無條件出現，下面會紅。
  */
 
@@ -21,7 +21,8 @@ import {
   SessionRegistry,
 } from '@nexus/core';
 import type { SessionEvent } from '@nexus/core';
-import { MCP_POOL_SERVICE, McpConnectionPool, UNTRUSTED_CONTENT_PROMPT } from '@nexus/plugin-mcp';
+import { McpConnectionPool } from '@nexus/mcp-pool';
+import { MCP_POOL_SERVICE, UNTRUSTED_CONTENT_PROMPT } from '@nexus/plugin-mcp';
 import { createWireClient } from '@nexus/wire';
 import { describe, expect, it } from 'vitest';
 import { createNexusAgent } from './agent-factory.js';

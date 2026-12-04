@@ -10,7 +10,7 @@ export const MCP_PLUGIN_NAME = 'mcp';
 
 export const MCP_POOL_SERVICE = 'mcp:pool';
 
-/** 不是建立那一份的取用，最多等第一次連線多久（毫秒），見 `@nexus/plugin-mcp` 的 `pool.ts` 檔頭的偏離。 */
+/** 不是建立那一份的取用，最多等第一次連線多久（毫秒），見 `@nexus/mcp-pool` 的 `pool.ts` 檔頭的偏離。 */
 export const FIRST_CONNECT_WAIT_MS = 5_000;
 
 export const MCP_CREDENTIALS_SERVICE = 'mcp:credentials';

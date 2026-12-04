@@ -23,8 +23,7 @@
  *
  * ## 處理：單條 artifact 超過上限就換成占位
  *
- * dsh 的立場（`.agents/notes/archived/feature/2026-07-30-web-result-card.md:18`）：結構值不上線，上線的只有 render 文字與
- * `presentationMeta`。我們對應的是：**原始資料不進日誌**，要留的出處／來源資訊該在工具本體（`tool-call.ts`）投影成 meta，
+ * 結構值不上線，上線的只有 render 文字與呈現用的 meta：**原始資料不進日誌**，要留的出處／來源資訊該在工具本體（`tool-call.ts`）投影成 meta，
  * 不靠日誌裡的 artifact。階段 B（結構化來源卡，[#1318](https://github.com/DemianLi/nexus-agent/issues/1318)）要從
  * `resource_link`／`structuredContent` 取來源，也是在同一個工具本體裡讀到的原始 artifact，{@link boundArtifacts} 在它之後，
  * 所以不擋 B；小的 `mcp_content`（resource link）本來就遠低於上限，原樣保留。
@@ -34,7 +33,7 @@
  * 占位的 `type` 不沿用原型別：`type: 'resource'` 說的是一份完整的內嵌資源（`resource.uri` 等），占位冒用它，讀日誌的一方
  * 會照完整資源解讀；換成自己的型別才分得出這是占位。
  * 以大小而不是型別判斷，因為我們沒辦法預先列舉 server 會塞什麼（`_meta` 也是 server 自訂的）；未超過的原樣保留。
- * 不是 dsh 的做法（dsh 的 `tool/result` 本來就不帶原始值），是退到最接近的實作：`artifact` 照 `convertCallToolResult` 原樣組，
+ * `artifact` 照 `convertCallToolResult` 原樣組，
  * 會話日誌跟著它的形狀，所以在進日誌前把大的那幾條換掉；改成只放 meta 是日誌格式的變更，另開卡。
  *
  * @module
