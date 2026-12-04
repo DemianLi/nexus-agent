@@ -384,7 +384,7 @@ const parseYaml = (
  * 出貨清單要載入的列，其 `name:` 取出來。
  *
  * 照 dsh `scripts/verify-runtime-closure.ts:158-174` 的 `activeBarePluginPackages`：真的解析 YAML，逐列看 `disabled`——停用的列
- * 不載入，不要求它解得到。**遇到認不得的結構就報錯，不准跳過**（今天 `cordis.yml` 沒有 group、也沒有停用的列；以後加了，這裡
+ * 不載入，不要求它解得到。**遇到認不得的結構就報錯，不准跳過**（今天 `cordis.yml` 沒有 group；以後加了，這裡
  * 不能靜靜漏查）：
  *
  * - 根不是陣列、列不是物件、`name` 不是非空字串；

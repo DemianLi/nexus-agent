@@ -28,7 +28,11 @@ import { HEADLESS_APPROVALS } from './agent-factory.js';
 import { createCliAgent } from './assembly-root.js';
 import { createCordisRoot, entryApprovalChannel } from './cordis-root.js';
 import type { CordisRoot } from './cordis-root.js';
-import { shippedPlugins, withScriptedModel } from './fixtures.js';
+import {
+  OPTIONAL_ROWS_PATCH,
+  shippedPluginsWithOptionalRows,
+  withScriptedModel,
+} from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { toAgentInvocation } from './messages.js';
 import { loadDefaultPlugins } from './plugin-config.js';
@@ -37,7 +41,7 @@ import type { ScriptedTurn } from './scripted-model.js';
 
 const BASELINE = new URL('./sandbox-policy-on-tree.baseline.json', import.meta.url);
 const LOOPS: readonly AgentLoopKind[] = ['langgraph', 'native'];
-const shipped = await shippedPlugins();
+const shipped = await shippedPluginsWithOptionalRows();
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -187,7 +191,12 @@ async function registrationCase(
     cleanups.push(() => root.dispose());
     // serve 多疊一層 `cordis.serve.yml`（workspace-changes 只在那一層）。
     const loaded = await loadDefaultPlugins(
-      { env: { [HARNESS_HOME_ENV]: home }, warn: () => {}, serve: assembly === 'serve' },
+      {
+        env: { [HARNESS_HOME_ENV]: home },
+        warn: () => {},
+        serve: assembly === 'serve',
+        patches: [OPTIONAL_ROWS_PATCH],
+      },
       { tree: root.tree },
     );
     expect(loaded.dropped).toEqual([]);
@@ -298,7 +307,7 @@ async function scenarioCase(
     const root = createCordisRoot({ contained: true });
     cleanups.push(() => root.dispose());
     const loaded = await loadDefaultPlugins(
-      { env: { [HARNESS_HOME_ENV]: home }, warn: () => {} },
+      { env: { [HARNESS_HOME_ENV]: home }, warn: () => {}, patches: [OPTIONAL_ROWS_PATCH] },
       { tree: root.tree },
     );
     expect(loaded.dropped).toEqual([]);

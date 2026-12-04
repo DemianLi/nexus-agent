@@ -51,8 +51,8 @@ function logCloseError(from: string): (error: unknown) => void {
 }
 
 const schema = z.object({
-  source_path: z.string().describe('Path of the existing file to copy.'),
-  destination_path: z.string().describe('Path of the new file. Must not exist yet.'),
+  source_path: z.string().describe('File to copy.'),
+  destination_path: z.string().describe('New path; must not exist.'),
 });
 
 /**
@@ -95,8 +95,7 @@ export function createCopyFileTool(backendOf: () => AnyBackendProtocol | undefin
     {
       name: COPY_FILE_TOOL_NAME,
       description:
-        'Copy an existing file to a new path byte for byte, without retyping its content. Use this instead of read_file ' +
-        'followed by write_file when the new file should have the same content. The destination must not exist yet.',
+        'Copy a file byte for byte. Use instead of read_file then write_file when the content stays the same.',
       schema,
     },
   );

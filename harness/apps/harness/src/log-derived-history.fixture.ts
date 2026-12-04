@@ -73,7 +73,12 @@ import { BaseChatOpenAI } from './base-chat-openai.js';
 import { runCli, runRepl } from './cli.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { toolResultAsSeen } from './conversation-restore.js';
-import { foldTurn, serveClient, TIME_CONTEXT_OFF_PATCH_ROWS } from './fixtures.js';
+import {
+  optionalRowsFlagsText,
+  foldTurn,
+  serveClient,
+  TIME_CONTEXT_OFF_PATCH_ROWS,
+} from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { projectKey } from './jsonl-session-store.js';
 import { DEFAULT_LIVE_MODEL_ID, withShippedRequestBody } from './live-model.js';
@@ -715,7 +720,7 @@ export function liveModelPatch(
   };
   // `time-context` 關掉：兩次跑（不重啟與重啟）要逐位元組相同，而讀數帶牆鐘秒數（#1625，見 `withoutTimeContext`）。
   const off = options.timeContext === true ? '' : TIME_CONTEXT_OFF_PATCH_ROWS;
-  return `${stringify([row])}${off}${HISTORY_SOURCE_PATCH_ROWS}${extra}\n`;
+  return `${stringify([row])}${off}${optionalRowsFlagsText()}${HISTORY_SOURCE_PATCH_ROWS}${extra}\n`;
 }
 
 /**

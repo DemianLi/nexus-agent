@@ -54,7 +54,7 @@ export type EchoConfig = z.infer<typeof echoConfigSchema>;
 export type EchoPluginOptions = z.input<typeof echoConfigSchema>;
 
 const echoToolSchema = z.object({
-  message: z.string().describe('要回聲的訊息'),
+  message: z.string().describe('The message.'),
 });
 
 /**
@@ -66,7 +66,7 @@ const echoToolSchema = z.object({
 export function createEchoTool(prefix: string = DEFAULT_ECHO_PREFIX): NexusTool {
   return zodTool({
     name: ECHO_TOOL_NAME,
-    description: '把收到的訊息原樣回聲，用來確認工具接線是通的。',
+    description: 'Echo a message back unchanged, to check that tools are wired.',
     schema: echoToolSchema,
     run: ({ message }) => ({ ok: true, content: `${prefix}：${message}` }),
   });

@@ -2,3 +2,6 @@
 - insert:
     - id: approval-demo
       name: '{{src}}/approval.fixture.ts'
+# echo 出廠停用（#3515）：這個場景的 echo 要叫得到，核准閘門（上面那一列）照樣擋它。
+- id: echo
+  disabled: false

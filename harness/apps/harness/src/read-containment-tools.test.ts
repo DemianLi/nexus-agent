@@ -26,10 +26,10 @@ import { SUBMIT_RECORD_TOOL_NAME } from '@nexus/plugin-submit-record';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createCliAgent } from './assembly-root.js';
-import { shippedPlugins, withScriptedModel } from './fixtures.js';
+import { shippedPluginsWithOptionalRows, withScriptedModel } from './fixtures.js';
 import { toAgentInvocation } from './messages.js';
 
-const shipped = await shippedPlugins();
+const shipped = await shippedPluginsWithOptionalRows();
 const SECRET = 'NEXUS_API_KEY=sk-根外的假金鑰';
 
 /** 一份日誌上每一顆 `tool/result` 的判別那幾格，依序。 */

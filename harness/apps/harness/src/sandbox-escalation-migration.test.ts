@@ -20,12 +20,12 @@ import { afterEach, expect, it } from 'vitest';
 
 import { HEADLESS_APPROVALS } from './agent-factory.js';
 import { createCliAgent } from './assembly-root.js';
-import { shippedPlugins, withScriptedModel } from './fixtures.js';
+import { shippedPluginsWithOptionalRows, withScriptedModel } from './fixtures.js';
 import { toAgentInvocation } from './messages.js';
 import type { ScriptedChatModel } from './scripted-model.js';
 
 const BASELINE = new URL('./sandbox-escalation-migration.baseline.json', import.meta.url);
-const shipped = await shippedPlugins();
+const shipped = await shippedPluginsWithOptionalRows();
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {

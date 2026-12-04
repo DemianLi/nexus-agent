@@ -16,6 +16,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
+import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -49,14 +50,22 @@ function tmp(): string {
 }
 
 /** 在一個空的 harness home 底下，用這份 patch 讀一次出貨清單。 */
-async function load(patch?: string): Promise<LoadedPluginConfig> {
+async function load(
+  patch?: string,
+  { journalOnly = false }: { journalOnly?: boolean } = {},
+): Promise<LoadedPluginConfig> {
   const dir = tmp();
   if (patch !== undefined) {
     const file = join(dir, 'cordis.patch.yml');
     writeFileSync(file, patch);
     chmodSync(file, 0o600);
   }
-  return loadDefaultPlugins({ serve: true, env: { [HARNESS_HOME_ENV]: dir }, warn: () => {} });
+  return loadDefaultPlugins({
+    serve: true,
+    env: { [HARNESS_HOME_ENV]: dir },
+    ...(!journalOnly && { patches: [OPTIONAL_ROWS_PATCH] }),
+    warn: () => {},
+  });
 }
 
 function sourceOf(loaded: LoadedPluginConfig): SnapshotSource {
@@ -73,8 +82,9 @@ async function compare(
   running: string | undefined,
   saved: string | undefined,
   classify?: Parameters<typeof buildPluginSnapshot>[0]['classify'],
+  savedOptions: { journalOnly?: boolean } = {},
 ): Promise<{ snapshot: PluginSnapshot; byId: (id: string) => PluginSnapshot['rows'][number] }> {
-  const [a, b] = [await load(running), await load(saved)];
+  const [a, b] = [await load(running), await load(saved, savedOptions)];
   const snapshot = buildPluginSnapshot({
     running: sourceOf(a),
     saved: sourceOf(b),
@@ -142,6 +152,8 @@ describe('buildPluginSnapshot', () => {
     const { byId } = await compare(
       undefined,
       '- id: goal\n  disabled: true\n- id: sandbox-policy\n  disabled: true\n- id: workspace-changes\n  disabled: true\n',
+      undefined,
+      { journalOnly: true },
     );
     expect(byId('goal').sync).toBe('next-thread');
     expect(byId('sandbox-policy').sync).toBe('next-thread');
@@ -438,14 +450,20 @@ describe('createThreadPluginList 的快照', () => {
   it('read() 等快照寫完才回：開一條對話要等一次寫檔，不是丟著不管', async () => {
     const dir = tmp();
     const env = { [HARNESS_HOME_ENV]: dir };
-    const startup = await loadDefaultPlugins({ serve: true, env, warn: () => {} });
+    const startup = await loadDefaultPlugins({
+      serve: true,
+      env,
+      patches: [OPTIONAL_ROWS_PATCH],
+      warn: () => {},
+    });
     let release: () => void = () => {};
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
     const published: PluginSnapshot[] = [];
     const reader = createThreadPluginList({
-      load: (warn) => loadDefaultPlugins({ serve: true, env, warn }),
+      load: (warn) =>
+        loadDefaultPlugins({ serve: true, env, patches: [OPTIONAL_ROWS_PATCH], warn }),
       startup,
       trialDropped: [],
       audit: { live: false },

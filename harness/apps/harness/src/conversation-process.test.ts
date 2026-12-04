@@ -6,6 +6,7 @@
  * 跑的是原始碼（`node --import tsx`），同 `entry-main.test.ts`。子行程的環境只有 `PATH`、暫存的 home 與 {@link SOURCE_PATHS}，讀不到 `.env`。
  */
 
+import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -116,7 +117,18 @@ async function start(turns: readonly ScriptedTurn[]): Promise<Running> {
   const home = join(dir, 'home');
   const child = spawn(
     process.execPath,
-    ['--import', TSX, ENTRY, '--socket', socketPath, '--patch', patch, ...AGENT_LOOP],
+    [
+      '--import',
+      TSX,
+      ENTRY,
+      '--socket',
+      socketPath,
+      '--patch',
+      OPTIONAL_ROWS_PATCH,
+      '--patch',
+      patch,
+      ...AGENT_LOOP,
+    ],
     {
       cwd: dir,
       env: {

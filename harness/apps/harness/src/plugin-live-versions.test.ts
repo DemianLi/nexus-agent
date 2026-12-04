@@ -5,6 +5,7 @@
  * 改設定、讀快照檔）在 `serve-live-versions.test.ts`。
  */
 
+import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -38,7 +39,12 @@ async function load(patch?: string): Promise<LoadedPluginConfig> {
     writeFileSync(file, patch);
     chmodSync(file, 0o600);
   }
-  return loadDefaultPlugins({ serve: true, env: { [HARNESS_HOME_ENV]: dir }, warn: () => {} });
+  return loadDefaultPlugins({
+    serve: true,
+    env: { [HARNESS_HOME_ENV]: dir },
+    patches: [OPTIONAL_ROWS_PATCH],
+    warn: () => {},
+  });
 }
 
 function sourceOf(loaded: LoadedPluginConfig): SnapshotSource {
@@ -311,9 +317,15 @@ describe('current：下一條新 thread 會拿到的就是這一版（#1442 PM �
 
 describe('ThreadPluginReader.bindThread', () => {
   function reader(env: NodeJS.ProcessEnv, published: PluginSnapshot[], logged: string[] = []) {
-    return loadDefaultPlugins({ serve: true, env, warn: () => {} }).then((startup) =>
+    return loadDefaultPlugins({
+      serve: true,
+      env,
+      patches: [OPTIONAL_ROWS_PATCH],
+      warn: () => {},
+    }).then((startup) =>
       createThreadPluginList({
-        load: (warn) => loadDefaultPlugins({ serve: true, env, warn }),
+        load: (warn) =>
+          loadDefaultPlugins({ serve: true, env, patches: [OPTIONAL_ROWS_PATCH], warn }),
         startup,
         trialDropped: [],
         audit: { live: false },
@@ -380,7 +392,12 @@ describe('ThreadPluginReader.bindThread', () => {
     const h = home();
     const published: PluginSnapshot[] = [];
     const list = await reader(h.env, published);
-    const startup = await loadDefaultPlugins({ serve: true, env: h.env, warn: () => {} });
+    const startup = await loadDefaultPlugins({
+      serve: true,
+      env: h.env,
+      patches: [OPTIONAL_ROWS_PATCH],
+      warn: () => {},
+    });
     const bindings = liveBindingsOf({ loaded: startup, plugins: startup.plugins }, []);
     // 前台起來之後，寫入口停用了一列；對話行程讀到新的清單組了 thread，前台綁它。
     h.patch('- id: todo\n  disabled: true\n');
@@ -401,7 +418,12 @@ describe('ThreadPluginReader.bindThread', () => {
     const h = home();
     const logged: string[] = [];
     const list = await reader(h.env, [], logged);
-    const startup = await loadDefaultPlugins({ serve: true, env: h.env, warn: () => {} });
+    const startup = await loadDefaultPlugins({
+      serve: true,
+      env: h.env,
+      patches: [OPTIONAL_ROWS_PATCH],
+      warn: () => {},
+    });
     const bindings = liveBindingsOf({ loaded: startup, plugins: startup.plugins }, []);
     h.patch('- id: no-such-row\n  disabled: true\n');
     const first = await list.bindElsewhere('t1', bindings);

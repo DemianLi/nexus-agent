@@ -44,7 +44,7 @@ describe('echo 工具', () => {
     expect(createEchoTool().parameters).toEqual({
       $schema: 'https://json-schema.org/draft/2020-12/schema',
       type: 'object',
-      properties: { message: { type: 'string', description: '要回聲的訊息' } },
+      properties: { message: { type: 'string', description: 'The message.' } },
       required: ['message'],
     });
   });

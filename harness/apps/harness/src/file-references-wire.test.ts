@@ -246,7 +246,7 @@ describe('講給模型聽的那一句', () => {
       expect(FILE_REFERENCE_PROMPT).toContain(tool);
       expect(tools).toContain(tool);
     }
-    expect(FILE_REFERENCE_PROMPT).toContain('`/` 就是工作區根');
+    expect(FILE_REFERENCE_PROMPT).toContain('`/`, the workspace root');
     expect(prompt).not.toContain(root);
   });
 

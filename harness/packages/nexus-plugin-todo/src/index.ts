@@ -129,33 +129,21 @@ export function todoParallelMessage(count: number): string {
 }
 
 const DESCRIPTION_HEAD =
-  'Record and update a structured task list for the current work. Send the ENTIRE ' +
-  'list every call — it REPLACES the previous list (there are no partial updates, ' +
-  'no per-item edits). Use it to plan multi-step work and show progress: add one ' +
-  'todo per concrete step before you start. ';
+  'Record the task list for multi-step work; skip it for single-step tasks. ' +
+  'Every call REPLACES the whole list. ';
 
 const DESCRIPTION_PARALLEL =
-  'Mark every todo being actively worked ' +
-  'on `in_progress` — several at once when work genuinely runs in parallel (e.g. ' +
-  'concurrent subagents or background commands), one for sequential work; while ' +
-  'work remains, at least one task should be `in_progress`. ';
+  'Mark what you are working on `in_progress` (several at once only when they really run in parallel). ';
 
-const DESCRIPTION_SINGLE =
-  'Keep AT MOST ONE todo `in_progress` at a ' +
-  'time; while work remains, exactly one active task should be `in_progress`. ';
+const DESCRIPTION_SINGLE = 'Keep AT MOST ONE todo `in_progress` at a time. ';
 
-const DESCRIPTION_TAIL =
-  'Mark a todo ' +
-  '`completed` the moment it is done (do not batch completions), and allow no ' +
-  '`in_progress` item only once all work is complete. Skip the list for trivial ' +
-  'single-step tasks. Statuses: `pending` (not started), `in_progress` (being ' +
-  'worked on now), `completed` (finished).';
+const DESCRIPTION_TAIL = 'Mark a todo `completed` as soon as it is done.';
 
 /**
  * 這一次掛載給模型看的描述。
  *
- * **只有「活躍狀態」那一段跟著設定變**，因為那是並行政策唯一改變的指令——逐字照 dsh 的
- * `describe()`。描述是英文的，同這棵樹裡其他面向模型的字串。
+ * **只有「活躍狀態」那一段跟著設定變**，因為那是並行政策唯一改變的指令。
+ * 描述是英文的，同這棵樹裡其他面向模型的字串。
  *
  * @param allowParallel - 允不允許同時多條 `in_progress`。
  * @returns 組好的描述。
@@ -235,19 +223,15 @@ export type TodoConfig = z.infer<typeof todoConfigSchema>;
 export type TodoPluginOptions = z.input<typeof todoConfigSchema>;
 
 const todoToolSchema = z.object({
-  todos: z
-    .array(
-      z
-        .object({
-          content: z.string().describe('What the task is — a short imperative line.'),
-          status: z
-            .enum(TODO_STATUSES)
-            .describe('pending (not started) | in_progress (now) | completed (done).'),
-        })
-        // 多餘的鍵**當場擋**，不靜默攤平：落庫的快照要等於模型以為它寫的東西。
-        .strict(),
-    )
-    .describe('The COMPLETE task list, replacing any previous list.'),
+  todos: z.array(
+    z
+      .object({
+        content: z.string(),
+        status: z.enum(TODO_STATUSES),
+      })
+      // 多餘的鍵**當場擋**，不靜默攤平：落庫的快照要等於模型以為它寫的東西。
+      .strict(),
+  ),
 });
 
 /**

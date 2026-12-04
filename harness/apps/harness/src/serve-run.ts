@@ -2396,7 +2396,11 @@ async function startServer(
   );
   // 同一條規矩底下的另一行：**這一輪結束之後還會不會有下一輪**。這台 server 上它是
   // per-thread 的行為，但旗標是整個 process 的，所以講在這裡。
-  disclose(formatGoalDriverDisclosure(invocation.goalDriver, goalRoundCap, 'serve'));
+  const hasGoals = plugins.some(
+    (entry) =>
+      entry.plugin.name === 'goal' && entry.disabled !== true && !droppedEntries.has(entry),
+  );
+  disclose(formatGoalDriverDisclosure(invocation.goalDriver, goalRoundCap, 'serve', hasGoals));
   // 上限講出來（#1476）：一律印數字（#1619 起出廠就有值），管理者從這一行分得出出廠值和自己改過的值。
   disclose(
     `thread 上限：${String(threadCapacity.maxThreads)}（到了拒收新 thread，${

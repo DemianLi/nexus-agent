@@ -5,6 +5,7 @@
  * 判準是「檔裡的列對得上 `--dump-config`」：同一個函式、同一個 home 層、同一組 `--patch`，列數與 id 一個都不能差。
  */
 
+import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -59,7 +60,7 @@ function home(): Home {
 
 async function start(env: NodeJS.ProcessEnv, lines: string[]): Promise<RunningServe> {
   const server = (await runServe({
-    argv: ['--port', '0'],
+    argv: ['--port', '0', '--patch', OPTIONAL_ROWS_PATCH],
     log: bodyLog(lines),
     env,
   })) as RunningServe;

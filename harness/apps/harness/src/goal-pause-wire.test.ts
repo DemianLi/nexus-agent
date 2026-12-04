@@ -90,7 +90,7 @@ async function startGoalRound(
   turns: readonly ScriptedTurn[] = CREATE_THEN_SLOW,
   argv: readonly string[] = [],
 ) {
-  served = await startScriptedServe(turns, { argv });
+  served = await startScriptedServe(turns, { argv, optionalRows: true });
   const client = await serveClient(served.running);
   const events = await client.openEvents(thread);
   expect((await client.runStart(thread, '開個頭')).type).toBe('success');
@@ -240,7 +240,7 @@ describe('一輪跑著時，其餘斜線命令照舊被擋（#1516 E）', () => 
   });
 
   it('slash.list 的 descriptor 帶著宣告：只有 /goal 的 pause；其餘命令沒有這一格', async () => {
-    served = await startScriptedServe([{ content: '好。' }]);
+    served = await startScriptedServe([{ content: '好。' }], { optionalRows: true });
     const client = await serveClient(served.running);
     const listed = await client.slashList('wire-pause-list');
     if (listed.kind !== 'ok') throw new Error(`slash.list 失敗：${JSON.stringify(listed)}`);
@@ -296,7 +296,7 @@ describe('停在核准點（等人回答）：/goal pause 與 goal.pause 收，�
 
   it.each(['goal.pause', '/goal pause'] as const)('%s', async (entry) => {
     const thread = `wire-pause-approval-${entry === 'goal.pause' ? 'method' : 'slash'}`;
-    served = await startScriptedServe(ASK_TURNS);
+    served = await startScriptedServe(ASK_TURNS, { optionalRows: true });
     const client = await serveClient(served.running);
     const events = await client.openEvents(thread);
     expect((await client.runStart(thread, '開個頭')).type).toBe('success');
@@ -345,7 +345,10 @@ describe('--no-goal-driver：兩條入口一樣（#1516）', () => {
     '%s 照樣收下並中止人打的那一輪（暫停是 goal 服務自己的事，不經續行排程器）',
     async (entry) => {
       const thread = `wire-pause-no-driver-${entry === 'goal.pause' ? 'method' : 'slash'}`;
-      served = await startScriptedServe(NO_DRIVER_TURNS, { argv: ['--no-goal-driver'] });
+      served = await startScriptedServe(NO_DRIVER_TURNS, {
+        argv: ['--no-goal-driver'],
+        optionalRows: true,
+      });
       const client = await serveClient(served.running);
       const events = await client.openEvents(thread);
       expect((await client.runStart(thread, '開個頭')).type).toBe('success');

@@ -132,7 +132,7 @@ export function sandboxPolicySentence(
   const shared =
     options.sharedPrefix === undefined
       ? ''
-      : `共用參考區在 \`${options.sharedPrefix}\`，唯讀：可以讀、搜尋，寫入一律被拒，不會因為檔案政策放寬而變成可寫。` +
+      : ` Shared reference area at \`${options.sharedPrefix}\`, read-only: you can read and search it; writes are always rejected, even if the file policy is widened.` +
         sharedContentSentence(options.sharedPrefix);
   return policyBody(mode, options.contained ?? true) + shared;
 }
@@ -158,19 +158,19 @@ function policyBody(mode: SandboxMode, contained: boolean): string {
   switch (mode) {
     case 'read-only':
       return (
-        '目前的檔案政策：read-only。受檔案沙箱管的可用操作，在這個常態模式下不能變更檔案。' +
-        '**不要只因這個政策就拒絕必要的修改**：照常去呼叫可用的工具，照它回的拒絕與升級指引決定下一步。'
+        'Current file policy: read-only. Sandboxed operations cannot change files in this mode. ' +
+        '**Do not refuse a needed change just because of this**: call the tool and follow the refusal and escalation guidance it returns.'
       );
     case 'workspace-write':
       return (
-        '目前的檔案政策：workspace-write。受檔案沙箱管的可用操作可以變更' +
+        'Current file policy: workspace-write. Sandboxed operations may change files under ' +
         (contained
-          ? '工作區根之下的檔案（檔案工具的路徑一律從 `/` 寫起，`/` 就是工作區根，例如 `/src/index.ts`、`/notes/todo.md`；' +
-            '不要把磁碟上的絕對路徑傳給檔案工具，那會被當成工作區根底下的一條子路徑）。'
-          : '工作區之下的檔案。')
+          ? 'the workspace root (file tool paths start at `/`, which is that root, e.g. `/src/index.ts`; ' +
+            'never pass on-disk absolute paths, they are read as paths under the root).'
+          : 'the workspace.')
       );
     case 'danger-full-access':
-      return '目前的檔案政策：danger-full-access。受檔案沙箱管的可用操作，檔案變更不受限制。';
+      return 'Current file policy: danger-full-access. Sandboxed file changes are unrestricted.';
   }
 }
 

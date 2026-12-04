@@ -1,6 +1,6 @@
 {
   "同意": {
-    "wire": "{\"type\":\"function\",\"function\":{\"name\":\"exit_plan_mode\",\"description\":\"只在計劃模式下使用。提交計劃供人評審，獲准後離開計劃模式。送完整的 Markdown 計劃，以一個為計劃命名的 # 標題開頭。對方可以批准（從你的下一步起執行），也可以要求你繼續規劃——那時反饋會從這個工具的結果回來，改完再提交一次。\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"plan\":{\"type\":\"string\",\"description\":\"完整的計劃，Markdown，以一個為計劃命名的 # 標題開頭。\"}},\"required\":[\"plan\"],\"additionalProperties\":false}}}",
+    "wire": "{\"type\":\"function\",\"function\":{\"name\":\"exit_plan_mode\",\"description\":\"Plan mode only: submit your plan for review. If approved, execute it from your next step; otherwise the result carries feedback — revise and resubmit.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"plan\":{\"type\":\"string\",\"description\":\"The full Markdown plan, starting with a # title that names it.\"}},\"required\":[\"plan\"],\"additionalProperties\":false}}}",
     "raised": "[{\"kind\":\"question\",\"questions\":[{\"id\":\"plan-review\",\"header\":\"計劃審核\",\"question\":\"同意這份計劃並離開計劃模式？\",\"detail\":\"# 計劃\\n\\n先看再改。\",\"options\":[{\"label\":\"同意\",\"description\":\"離開計劃模式；從下一步起照計劃執行。\"},{\"label\":\"繼續規劃\",\"description\":\"留在計劃模式；意見會回給模型。\"}],\"intent\":{\"kind\":\"plan-review\",\"approve\":\"同意\",\"callId\":\"c1\"}}]}]",
     "calls": 2,
     "sent": [
@@ -21,7 +21,7 @@
     ]
   },
   "繼續規劃": {
-    "wire": "{\"type\":\"function\",\"function\":{\"name\":\"exit_plan_mode\",\"description\":\"只在計劃模式下使用。提交計劃供人評審，獲准後離開計劃模式。送完整的 Markdown 計劃，以一個為計劃命名的 # 標題開頭。對方可以批准（從你的下一步起執行），也可以要求你繼續規劃——那時反饋會從這個工具的結果回來，改完再提交一次。\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"plan\":{\"type\":\"string\",\"description\":\"完整的計劃，Markdown，以一個為計劃命名的 # 標題開頭。\"}},\"required\":[\"plan\"],\"additionalProperties\":false}}}",
+    "wire": "{\"type\":\"function\",\"function\":{\"name\":\"exit_plan_mode\",\"description\":\"Plan mode only: submit your plan for review. If approved, execute it from your next step; otherwise the result carries feedback — revise and resubmit.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"plan\":{\"type\":\"string\",\"description\":\"The full Markdown plan, starting with a # title that names it.\"}},\"required\":[\"plan\"],\"additionalProperties\":false}}}",
     "raised": "[{\"kind\":\"question\",\"questions\":[{\"id\":\"plan-review\",\"header\":\"計劃審核\",\"question\":\"同意這份計劃並離開計劃模式？\",\"detail\":\"# 計劃\\n\\n先看再改。\",\"options\":[{\"label\":\"同意\",\"description\":\"離開計劃模式；從下一步起照計劃執行。\"},{\"label\":\"繼續規劃\",\"description\":\"留在計劃模式；意見會回給模型。\"}],\"intent\":{\"kind\":\"plan-review\",\"approve\":\"同意\",\"callId\":\"c1\"}}]}]",
     "calls": 2,
     "sent": [
@@ -39,7 +39,7 @@
     ]
   },
   "自由作答": {
-    "wire": "{\"type\":\"function\",\"function\":{\"name\":\"exit_plan_mode\",\"description\":\"只在計劃模式下使用。提交計劃供人評審，獲准後離開計劃模式。送完整的 Markdown 計劃，以一個為計劃命名的 # 標題開頭。對方可以批准（從你的下一步起執行），也可以要求你繼續規劃——那時反饋會從這個工具的結果回來，改完再提交一次。\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"plan\":{\"type\":\"string\",\"description\":\"完整的計劃，Markdown，以一個為計劃命名的 # 標題開頭。\"}},\"required\":[\"plan\"],\"additionalProperties\":false}}}",
+    "wire": "{\"type\":\"function\",\"function\":{\"name\":\"exit_plan_mode\",\"description\":\"Plan mode only: submit your plan for review. If approved, execute it from your next step; otherwise the result carries feedback — revise and resubmit.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"plan\":{\"type\":\"string\",\"description\":\"The full Markdown plan, starting with a # title that names it.\"}},\"required\":[\"plan\"],\"additionalProperties\":false}}}",
     "raised": "[{\"kind\":\"question\",\"questions\":[{\"id\":\"plan-review\",\"header\":\"計劃審核\",\"question\":\"同意這份計劃並離開計劃模式？\",\"detail\":\"# 計劃\\n\\n先看再改。\",\"options\":[{\"label\":\"同意\",\"description\":\"離開計劃模式；從下一步起照計劃執行。\"},{\"label\":\"繼續規劃\",\"description\":\"留在計劃模式；意見會回給模型。\"}],\"intent\":{\"kind\":\"plan-review\",\"approve\":\"同意\",\"callId\":\"c1\"}}]}]",
     "calls": 2,
     "sent": [
@@ -57,7 +57,7 @@
     ]
   },
   "同意又帶自由作答": {
-    "wire": "{\"type\":\"function\",\"function\":{\"name\":\"exit_plan_mode\",\"description\":\"只在計劃模式下使用。提交計劃供人評審，獲准後離開計劃模式。送完整的 Markdown 計劃，以一個為計劃命名的 # 標題開頭。對方可以批准（從你的下一步起執行），也可以要求你繼續規劃——那時反饋會從這個工具的結果回來，改完再提交一次。\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"plan\":{\"type\":\"string\",\"description\":\"完整的計劃，Markdown，以一個為計劃命名的 # 標題開頭。\"}},\"required\":[\"plan\"],\"additionalProperties\":false}}}",
+    "wire": "{\"type\":\"function\",\"function\":{\"name\":\"exit_plan_mode\",\"description\":\"Plan mode only: submit your plan for review. If approved, execute it from your next step; otherwise the result carries feedback — revise and resubmit.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"plan\":{\"type\":\"string\",\"description\":\"The full Markdown plan, starting with a # title that names it.\"}},\"required\":[\"plan\"],\"additionalProperties\":false}}}",
     "raised": "[{\"kind\":\"question\",\"questions\":[{\"id\":\"plan-review\",\"header\":\"計劃審核\",\"question\":\"同意這份計劃並離開計劃模式？\",\"detail\":\"# 計劃\\n\\n先看再改。\",\"options\":[{\"label\":\"同意\",\"description\":\"離開計劃模式；從下一步起照計劃執行。\"},{\"label\":\"繼續規劃\",\"description\":\"留在計劃模式；意見會回給模型。\"}],\"intent\":{\"kind\":\"plan-review\",\"approve\":\"同意\",\"callId\":\"c1\"}}]}]",
     "calls": 2,
     "sent": [
@@ -75,7 +75,7 @@
     ]
   },
   "關掉審核": {
-    "wire": "{\"type\":\"function\",\"function\":{\"name\":\"exit_plan_mode\",\"description\":\"只在計劃模式下使用。提交計劃供人評審，獲准後離開計劃模式。送完整的 Markdown 計劃，以一個為計劃命名的 # 標題開頭。對方可以批准（從你的下一步起執行），也可以要求你繼續規劃——那時反饋會從這個工具的結果回來，改完再提交一次。\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"plan\":{\"type\":\"string\",\"description\":\"完整的計劃，Markdown，以一個為計劃命名的 # 標題開頭。\"}},\"required\":[\"plan\"],\"additionalProperties\":false}}}",
+    "wire": "{\"type\":\"function\",\"function\":{\"name\":\"exit_plan_mode\",\"description\":\"Plan mode only: submit your plan for review. If approved, execute it from your next step; otherwise the result carries feedback — revise and resubmit.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"plan\":{\"type\":\"string\",\"description\":\"The full Markdown plan, starting with a # title that names it.\"}},\"required\":[\"plan\"],\"additionalProperties\":false}}}",
     "raised": "[{\"kind\":\"question\",\"questions\":[{\"id\":\"plan-review\",\"header\":\"計劃審核\",\"question\":\"同意這份計劃並離開計劃模式？\",\"detail\":\"# 計劃\\n\\n先看再改。\",\"options\":[{\"label\":\"同意\",\"description\":\"離開計劃模式；從下一步起照計劃執行。\"},{\"label\":\"繼續規劃\",\"description\":\"留在計劃模式；意見會回給模型。\"}],\"intent\":{\"kind\":\"plan-review\",\"approve\":\"同意\",\"callId\":\"c1\"}}]}]",
     "calls": 1,
     "sent": [],
@@ -91,7 +91,7 @@
     ]
   },
   "看不懂的回覆": {
-    "wire": "{\"type\":\"function\",\"function\":{\"name\":\"exit_plan_mode\",\"description\":\"只在計劃模式下使用。提交計劃供人評審，獲准後離開計劃模式。送完整的 Markdown 計劃，以一個為計劃命名的 # 標題開頭。對方可以批准（從你的下一步起執行），也可以要求你繼續規劃——那時反饋會從這個工具的結果回來，改完再提交一次。\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"plan\":{\"type\":\"string\",\"description\":\"完整的計劃，Markdown，以一個為計劃命名的 # 標題開頭。\"}},\"required\":[\"plan\"],\"additionalProperties\":false}}}",
+    "wire": "{\"type\":\"function\",\"function\":{\"name\":\"exit_plan_mode\",\"description\":\"Plan mode only: submit your plan for review. If approved, execute it from your next step; otherwise the result carries feedback — revise and resubmit.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"plan\":{\"type\":\"string\",\"description\":\"The full Markdown plan, starting with a # title that names it.\"}},\"required\":[\"plan\"],\"additionalProperties\":false}}}",
     "raised": "[{\"kind\":\"question\",\"questions\":[{\"id\":\"plan-review\",\"header\":\"計劃審核\",\"question\":\"同意這份計劃並離開計劃模式？\",\"detail\":\"# 計劃\\n\\n先看再改。\",\"options\":[{\"label\":\"同意\",\"description\":\"離開計劃模式；從下一步起照計劃執行。\"},{\"label\":\"繼續規劃\",\"description\":\"留在計劃模式；意見會回給模型。\"}],\"intent\":{\"kind\":\"plan-review\",\"approve\":\"同意\",\"callId\":\"c1\"}}]}]",
     "calls": 2,
     "sent": [
@@ -109,7 +109,7 @@
     ]
   },
   "不在計劃模式": {
-    "wire": "{\"type\":\"function\",\"function\":{\"name\":\"exit_plan_mode\",\"description\":\"只在計劃模式下使用。提交計劃供人評審，獲准後離開計劃模式。送完整的 Markdown 計劃，以一個為計劃命名的 # 標題開頭。對方可以批准（從你的下一步起執行），也可以要求你繼續規劃——那時反饋會從這個工具的結果回來，改完再提交一次。\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"plan\":{\"type\":\"string\",\"description\":\"完整的計劃，Markdown，以一個為計劃命名的 # 標題開頭。\"}},\"required\":[\"plan\"],\"additionalProperties\":false}}}",
+    "wire": "{\"type\":\"function\",\"function\":{\"name\":\"exit_plan_mode\",\"description\":\"Plan mode only: submit your plan for review. If approved, execute it from your next step; otherwise the result carries feedback — revise and resubmit.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"plan\":{\"type\":\"string\",\"description\":\"The full Markdown plan, starting with a # title that names it.\"}},\"required\":[\"plan\"],\"additionalProperties\":false}}}",
     "raised": "null",
     "calls": 2,
     "sent": [
@@ -127,7 +127,7 @@
     ]
   },
   "沒有 # 標題": {
-    "wire": "{\"type\":\"function\",\"function\":{\"name\":\"exit_plan_mode\",\"description\":\"只在計劃模式下使用。提交計劃供人評審，獲准後離開計劃模式。送完整的 Markdown 計劃，以一個為計劃命名的 # 標題開頭。對方可以批准（從你的下一步起執行），也可以要求你繼續規劃——那時反饋會從這個工具的結果回來，改完再提交一次。\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"plan\":{\"type\":\"string\",\"description\":\"完整的計劃，Markdown，以一個為計劃命名的 # 標題開頭。\"}},\"required\":[\"plan\"],\"additionalProperties\":false}}}",
+    "wire": "{\"type\":\"function\",\"function\":{\"name\":\"exit_plan_mode\",\"description\":\"Plan mode only: submit your plan for review. If approved, execute it from your next step; otherwise the result carries feedback — revise and resubmit.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"plan\":{\"type\":\"string\",\"description\":\"The full Markdown plan, starting with a # title that names it.\"}},\"required\":[\"plan\"],\"additionalProperties\":false}}}",
     "raised": "null",
     "calls": 2,
     "sent": [
@@ -145,7 +145,7 @@
     ]
   },
   "沒有人可以回答": {
-    "wire": "{\"type\":\"function\",\"function\":{\"name\":\"exit_plan_mode\",\"description\":\"只在計劃模式下使用。提交計劃供人評審，獲准後離開計劃模式。送完整的 Markdown 計劃，以一個為計劃命名的 # 標題開頭。對方可以批准（從你的下一步起執行），也可以要求你繼續規劃——那時反饋會從這個工具的結果回來，改完再提交一次。\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"plan\":{\"type\":\"string\",\"description\":\"完整的計劃，Markdown，以一個為計劃命名的 # 標題開頭。\"}},\"required\":[\"plan\"],\"additionalProperties\":false}}}",
+    "wire": "{\"type\":\"function\",\"function\":{\"name\":\"exit_plan_mode\",\"description\":\"Plan mode only: submit your plan for review. If approved, execute it from your next step; otherwise the result carries feedback — revise and resubmit.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"plan\":{\"type\":\"string\",\"description\":\"The full Markdown plan, starting with a # title that names it.\"}},\"required\":[\"plan\"],\"additionalProperties\":false}}}",
     "raised": "null",
     "calls": 2,
     "sent": [
@@ -163,7 +163,7 @@
     ]
   },
   "沒接會話日誌": {
-    "wire": "{\"type\":\"function\",\"function\":{\"name\":\"exit_plan_mode\",\"description\":\"只在計劃模式下使用。提交計劃供人評審，獲准後離開計劃模式。送完整的 Markdown 計劃，以一個為計劃命名的 # 標題開頭。對方可以批准（從你的下一步起執行），也可以要求你繼續規劃——那時反饋會從這個工具的結果回來，改完再提交一次。\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"plan\":{\"type\":\"string\",\"description\":\"完整的計劃，Markdown，以一個為計劃命名的 # 標題開頭。\"}},\"required\":[\"plan\"],\"additionalProperties\":false}}}",
+    "wire": "{\"type\":\"function\",\"function\":{\"name\":\"exit_plan_mode\",\"description\":\"Plan mode only: submit your plan for review. If approved, execute it from your next step; otherwise the result carries feedback — revise and resubmit.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"plan\":{\"type\":\"string\",\"description\":\"The full Markdown plan, starting with a # title that names it.\"}},\"required\":[\"plan\"],\"additionalProperties\":false}}}",
     "raised": "null",
     "calls": 2,
     "sent": [
@@ -177,7 +177,7 @@
     "logged": []
   },
   "核准閘門擋下": {
-    "wire": "{\"type\":\"function\",\"function\":{\"name\":\"exit_plan_mode\",\"description\":\"只在計劃模式下使用。提交計劃供人評審，獲准後離開計劃模式。送完整的 Markdown 計劃，以一個為計劃命名的 # 標題開頭。對方可以批准（從你的下一步起執行），也可以要求你繼續規劃——那時反饋會從這個工具的結果回來，改完再提交一次。\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"plan\":{\"type\":\"string\",\"description\":\"完整的計劃，Markdown，以一個為計劃命名的 # 標題開頭。\"}},\"required\":[\"plan\"],\"additionalProperties\":false}}}",
+    "wire": "{\"type\":\"function\",\"function\":{\"name\":\"exit_plan_mode\",\"description\":\"Plan mode only: submit your plan for review. If approved, execute it from your next step; otherwise the result carries feedback — revise and resubmit.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"plan\":{\"type\":\"string\",\"description\":\"The full Markdown plan, starting with a # title that names it.\"}},\"required\":[\"plan\"],\"additionalProperties\":false}}}",
     "raised": "null",
     "calls": 2,
     "sent": [
@@ -199,7 +199,7 @@
     ]
   },
   "少參數": {
-    "wire": "{\"type\":\"function\",\"function\":{\"name\":\"exit_plan_mode\",\"description\":\"只在計劃模式下使用。提交計劃供人評審，獲准後離開計劃模式。送完整的 Markdown 計劃，以一個為計劃命名的 # 標題開頭。對方可以批准（從你的下一步起執行），也可以要求你繼續規劃——那時反饋會從這個工具的結果回來，改完再提交一次。\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"plan\":{\"type\":\"string\",\"description\":\"完整的計劃，Markdown，以一個為計劃命名的 # 標題開頭。\"}},\"required\":[\"plan\"],\"additionalProperties\":false}}}",
+    "wire": "{\"type\":\"function\",\"function\":{\"name\":\"exit_plan_mode\",\"description\":\"Plan mode only: submit your plan for review. If approved, execute it from your next step; otherwise the result carries feedback — revise and resubmit.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"plan\":{\"type\":\"string\",\"description\":\"The full Markdown plan, starting with a # title that names it.\"}},\"required\":[\"plan\"],\"additionalProperties\":false}}}",
     "raised": "null",
     "calls": 2,
     "sent": [
@@ -221,7 +221,7 @@
     ]
   },
   "參數型別不對": {
-    "wire": "{\"type\":\"function\",\"function\":{\"name\":\"exit_plan_mode\",\"description\":\"只在計劃模式下使用。提交計劃供人評審，獲准後離開計劃模式。送完整的 Markdown 計劃，以一個為計劃命名的 # 標題開頭。對方可以批准（從你的下一步起執行），也可以要求你繼續規劃——那時反饋會從這個工具的結果回來，改完再提交一次。\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"plan\":{\"type\":\"string\",\"description\":\"完整的計劃，Markdown，以一個為計劃命名的 # 標題開頭。\"}},\"required\":[\"plan\"],\"additionalProperties\":false}}}",
+    "wire": "{\"type\":\"function\",\"function\":{\"name\":\"exit_plan_mode\",\"description\":\"Plan mode only: submit your plan for review. If approved, execute it from your next step; otherwise the result carries feedback — revise and resubmit.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"plan\":{\"type\":\"string\",\"description\":\"The full Markdown plan, starting with a # title that names it.\"}},\"required\":[\"plan\"],\"additionalProperties\":false}}}",
     "raised": "null",
     "calls": 2,
     "sent": [
@@ -243,7 +243,7 @@
     ]
   },
   "多一個鍵": {
-    "wire": "{\"type\":\"function\",\"function\":{\"name\":\"exit_plan_mode\",\"description\":\"只在計劃模式下使用。提交計劃供人評審，獲准後離開計劃模式。送完整的 Markdown 計劃，以一個為計劃命名的 # 標題開頭。對方可以批准（從你的下一步起執行），也可以要求你繼續規劃——那時反饋會從這個工具的結果回來，改完再提交一次。\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"plan\":{\"type\":\"string\",\"description\":\"完整的計劃，Markdown，以一個為計劃命名的 # 標題開頭。\"}},\"required\":[\"plan\"],\"additionalProperties\":false}}}",
+    "wire": "{\"type\":\"function\",\"function\":{\"name\":\"exit_plan_mode\",\"description\":\"Plan mode only: submit your plan for review. If approved, execute it from your next step; otherwise the result carries feedback — revise and resubmit.\",\"parameters\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"plan\":{\"type\":\"string\",\"description\":\"The full Markdown plan, starting with a # title that names it.\"}},\"required\":[\"plan\"],\"additionalProperties\":false}}}",
     "raised": "[{\"kind\":\"question\",\"questions\":[{\"id\":\"plan-review\",\"header\":\"計劃審核\",\"question\":\"同意這份計劃並離開計劃模式？\",\"detail\":\"# 計劃\\n\\n先看再改。\",\"options\":[{\"label\":\"同意\",\"description\":\"離開計劃模式；從下一步起照計劃執行。\"},{\"label\":\"繼續規劃\",\"description\":\"留在計劃模式；意見會回給模型。\"}],\"intent\":{\"kind\":\"plan-review\",\"approve\":\"同意\",\"callId\":\"c1\"}}]}]",
     "calls": 2,
     "sent": [

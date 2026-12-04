@@ -26,11 +26,11 @@ import type { NexusPlugin, PluginEntry, PluginRegistry } from '@nexus/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createCliAgent } from './assembly-root.js';
-import { shippedServePlugins } from './fixtures.js';
+import { shippedPluginsWithOptionalRows } from './fixtures.js';
 import { GOALS_SERVICE } from '@nexus/goal';
 
 // serve 的出貨清單（出貨層加專屬層）是 CLI 那份的超集：量這份兩個入口的列都涵蓋到（#669 第 4 步起 `workspace-changes` 在專屬層）。
-const shipped = await shippedServePlugins();
+const shipped = await shippedPluginsWithOptionalRows({ serve: true });
 
 /**
  * 組裝點交協作者的那幾個條目的 plugin 名：`assembly-root.ts` 的 `host-services`，`agent-factory.ts` 的
