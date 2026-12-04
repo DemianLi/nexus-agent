@@ -13,6 +13,7 @@
  * | `unload` | 掛上後有活資源、報 `applied`、內核判 Active；卸載時 `signal` abort、活資源回到掛載前、報 `disposed`（2） |
  * | `missing` | 內核這一側沒有提供者時，那一列停在等待：不 apply、不拋、不卡住（3） |
  * | `stale` | 舊世代送來的 `failed` 被內核丟掉；新世代的世代號較大，那一列照樣起來而且有登記（7） |
+ * | `stale-pointers` | 起來之後葉子斷線，內核換世代的當下沒有 ACTIVE 的 fiber、綁定或協定狀態指向舊世代（7、第 16 節 I1） |
  *
  * @module
  */
@@ -31,7 +32,14 @@ import semver from 'semver';
 import { kernelManifestOf } from './kernel-tree.js';
 
 export type KernelConformanceCheck =
-  'contract' | 'manifest' | 'handles' | 'config' | 'unload' | 'missing' | 'stale';
+  | 'contract'
+  | 'manifest'
+  | 'handles'
+  | 'config'
+  | 'unload'
+  | 'missing'
+  | 'stale'
+  | 'stale-pointers';
 
 export interface KernelConformanceFailure {
   readonly check: KernelConformanceCheck;
@@ -62,6 +70,11 @@ export interface KernelConformanceTarget {
     /** 活資源的數量：登記處裡的東西。掛上後要比掛上前多，卸載後要回到掛載前；沒有變多就是量不到卸載，同樣不合格。 */
     readonly residue: () => number;
   };
+}
+
+export interface CompositionOverride {
+  readonly bin?: string;
+  readonly env?: Readonly<Record<string, string>>;
 }
 
 interface Mounted {
@@ -138,6 +151,10 @@ function escape(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+function ownRowReachedActive(log: string, id: string): boolean {
+  return new RegExp(`內核：${escape(id)} \\S+ → Active`).test(log);
+}
+
 function countProvidedWhenNothingConsumed(
   manifest: Manifest,
   residue: () => number,
@@ -167,6 +184,7 @@ async function mount(
     readonly host: readonly { readonly name: string; readonly version: string }[];
     readonly config?: Record<string, unknown>;
     readonly hold?: boolean;
+    readonly composition?: CompositionOverride;
   },
   opened: { composition: Composition[]; leaves: TestLeaf[] },
 ): Promise<Mounted> {
@@ -192,15 +210,18 @@ async function mount(
       },
     },
   };
-  const one = await Composition.start({
-    host: options.host,
-    rows: [
-      {
-        manifest: kernelManifestOf(manifest),
-        config: options.config ?? target.config ?? {},
-      },
-    ],
-  });
+  const one = await Composition.start(
+    {
+      host: options.host,
+      rows: [
+        {
+          manifest: kernelManifestOf(manifest),
+          config: options.config ?? target.config ?? {},
+        },
+      ],
+    },
+    options.composition,
+  );
   opened.composition.push(one);
   const leaf = await TestLeaf.join(one.pairSocket, {
     plugins,
@@ -219,6 +240,7 @@ async function mount(
  */
 export async function checkKernelConformance(
   target: KernelConformanceTarget,
+  composition: CompositionOverride = {},
 ): Promise<KernelConformanceResult> {
   const failures: KernelConformanceFailure[] = [];
   const fail = (check: KernelConformanceCheck, message: string): void => {
@@ -262,7 +284,7 @@ export async function checkKernelConformance(
 
   try {
     await guard('unload', async () => {
-      const m = await mount(target, manifest, { host: hosted }, opened);
+      const m = await mount(target, manifest, { host: hosted, composition }, opened);
       const before = m.residue();
       await until(
         '葉子報 applied 或 failed',
@@ -315,7 +337,7 @@ export async function checkKernelConformance(
       const m = await mount(
         target,
         manifest,
-        { host: hosted, config: { ...(target.config ?? {}), __不認得的鍵__: 1 } },
+        { host: hosted, composition, config: { ...(target.config ?? {}), __不認得的鍵__: 1 } },
         opened,
       );
       await until(
@@ -330,7 +352,7 @@ export async function checkKernelConformance(
 
     if (consumed.length > 0) {
       await guard('missing', async () => {
-        const m = await mount(target, manifest, { host: [] }, opened);
+        const m = await mount(target, manifest, { host: [], composition }, opened);
         await until(
           '葉子握手成功',
           () => /葉子握手成功/.test(m.one.log()),
@@ -349,10 +371,13 @@ export async function checkKernelConformance(
     }
 
     await guard('stale', async () => {
-      const one = await Composition.start({
-        host: hosted,
-        rows: [{ manifest: kernelManifestOf(manifest), config: target.config ?? {} }],
-      });
+      const one = await Composition.start(
+        {
+          host: hosted,
+          rows: [{ manifest: kernelManifestOf(manifest), config: target.config ?? {} }],
+        },
+        composition,
+      );
       opened.composition.push(one);
       const make = async (): Promise<{ leaf: TestLeaf; residue: () => number }> => {
         const bindings = target.bindings();
@@ -406,6 +431,36 @@ export async function checkKernelConformance(
         fail('stale', '舊世代的 failed 被內核收下了');
       }
       if (second.residue() === 0) fail('stale', '新世代起來之後沒有登記，量不到');
+    });
+
+    await guard('stale-pointers', async () => {
+      const m = await mount(target, manifest, { host: hosted, composition }, opened);
+      await until(
+        '葉子報 applied 或 failed',
+        () => m.leaf.sent.length > 0,
+        () => `${m.one.log()}\n${m.leaf.logs.join('\n')}`,
+      );
+      if (m.leaf.sent.some((body) => body.outcome === 'failed')) {
+        fail('stale-pointers', '掛不上來，量不到換世代');
+        return;
+      }
+      await until(
+        '內核判這一列起來了',
+        () => ownRowReachedActive(m.one.log(), manifest.id),
+        () => m.one.log(),
+      );
+      m.leaf.close();
+      const report = /換世代檢查：查 (\d+) 列，指向舊世代 (\d+) 個：(.*)/;
+      await until(
+        '內核報換世代檢查',
+        () => report.test(m.one.log()),
+        () => m.one.log(),
+      );
+      const [, rows, stale, detail] = report.exec(m.one.log()) ?? [];
+      if (Number(rows) < 1) fail('stale-pointers', '換世代檢查沒有查到任何一列');
+      if (Number(stale) !== 0) {
+        fail('stale-pointers', `換世代後還有 ${String(stale)} 個指向舊世代：${String(detail)}`);
+      }
     });
   } finally {
     for (const leaf of opened.leaves) leaf.close();

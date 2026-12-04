@@ -905,6 +905,8 @@ class SandboxSpawner(unittest.TestCase):
             self.assertEqual(step['env']['NEXUS_SPAWNER_BIN'], release + 'nexus-sandbox-spawner', job)
             self.assertEqual(step['env']['NEXUS_SUPERVISOR_BIN'], release + 'nexus-supervisor', job)
             self.assertEqual(step['env']['NEXUS_COMPOSITION_BIN'], release + 'nexus-composition', job)
+            hooks = release.replace('/release/', '/debug/') + 'nexus-composition'
+            self.assertEqual(step['env']['NEXUS_COMPOSITION_HOOKS_BIN'], hooks, job)
 
     def test_light_mode_still_builds(self) -> None:
         result = plan_ci.plan([f'{SPAWNER_CRATE}/src/main.rs'], 'pull_request', 'develop')
