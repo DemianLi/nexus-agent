@@ -8,7 +8,7 @@
 
 ## 用法
 
-**樹上的函式插件**（[#2533](https://github.com/DemianLi/nexus-agent/issues/2533)）：具名匯出 `name`、`inject`、`Config`、`manifest`、`apply`，
+**新插件契約**（`@nexus/sdk/v2`，`contract: 'v2'`）：具名匯出 `manifest`、`plugin`、`apply`，
 沒有 default。**一列對一台 server**，同一顆插件掛幾列都行。不在出廠清單上，部署方用 patch `insert` 一列才掛：
 
 ```yaml
@@ -25,11 +25,11 @@
 
 完整的 patch 寫法見 [`docs/operations.md`](../../../docs/operations.md)。
 
-`apply` 只登記一個逐條 thread 的工具來源（`tools.threadSource`，要 `@nexus/tools` `^2.6.0`）；工具、閘門、隱藏規則與 hub 都在組每一條
+`apply(handles, config, signal)` 只經 `tools` handle 登記一個逐條 thread 的工具來源（`threadSource`，要 `tools` `^2.6.0`）；工具、閘門、隱藏規則與 hub 都在組每一條
 thread 時由 `mountServer` 建，每條 thread 各一份；連線在 CLI 是每條 thread 自己開，serve 向連線池取用、同一份設定整台共用一份。它讀的五個宿主服務（`channel`、`mcp:pool`、`mcp:credentials`、`mcpSandbox`、`mcpGuard`）
 在宿主的授權表上（`harness/apps/harness/src/thread-service-grants.ts`）。
 
-套件自己的測試經 `src/load-with-adapter.ts` 的 `mcpEntry` 組裝：樹上的 `apply(ctx)` 加宿主用的同一份 `runThreadSources`
+套件自己的測試經 `src/load-with-adapter.ts` 的 `mcpEntry` 組裝：以只帶 `tools.threadSource` 的 handle 呼叫 `apply`，加宿主用的同一份 `runThreadSources`
 （`@nexus/tool-adapter`），授權表全給。同一條 thread 上兩列撞 `serverName` 時，訊息指名後掛的那一列。
 
 模型看到的是 `mcp__github__create_issue`、`mcp__web__search`——與 Claude Code、Codex 同一種

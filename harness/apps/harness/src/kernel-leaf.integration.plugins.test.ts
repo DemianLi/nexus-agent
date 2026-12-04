@@ -9,6 +9,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { loadPlugins, runApprovalGate, SessionRegistry } from '@nexus/core';
 import type { NexusPlugin, PreToolDecision } from '@nexus/core';
@@ -16,6 +17,7 @@ import type { FsLookupService } from '@nexus/fs';
 import { PairClient } from '@nexus/host-bridge';
 import { AGENT_INSTRUCTIONS_MIDDLEWARE_NAME } from '@nexus/plugin-agent-instructions';
 import { ASK_USER_QUESTION_TOOL_NAME, DELEGATED_CALLER_MESSAGE } from '@nexus/plugin-ask-user';
+import { publicToolName } from '@nexus/plugin-mcp';
 import { PRESENT_TOOL_NAME } from '@nexus/plugin-present';
 import { RUN_JAVASCRIPT_TOOL_NAME } from '@nexus/plugin-quickjs';
 import { DEFAULT_SKILLS_SOURCE } from '@nexus/plugin-skills';
@@ -95,6 +97,23 @@ const SKILL_FILES = {
   [`skills/${SKILL_NAME}/SKILL.md`]: `---\nname: ${SKILL_NAME}\ndescription: 部署\n---\n\n${SKILL_BODY}\n`,
 };
 
+const MCP_TOOL = publicToolName('srv', 'fetch_release_note');
+const MCP_CONFIG = {
+  serverName: 'srv',
+  failOnStartupError: true,
+  connection: {
+    transport: 'stdio',
+    command: process.execPath,
+    args: [
+      '--import',
+      import.meta.resolve('tsx'),
+      fileURLToPath(
+        new URL('../../../packages/nexus-plugin-mcp/src/fixture-server.ts', import.meta.url),
+      ),
+    ],
+  },
+};
+
 interface Turn {
   readonly state: ConversationState;
 }
@@ -128,6 +147,38 @@ async function projectionKeys(paired: Paired): Promise<string[]> {
     const data = frame.params.data as { payload?: { key?: string } } | null;
     return data?.payload?.key === undefined ? [] : [data.payload.key];
   });
+}
+
+async function approveAndFinish(
+  paired: Paired,
+  text: string,
+  tool: string,
+): Promise<ToolEntry | undefined> {
+  const events = await paired.client.openEvents(paired.thread);
+  await paired.client.runStart(paired.thread, text);
+  let state: ConversationState = emptyConversation();
+  const status = (): ConversationState['status'] => state.status;
+  const next = async (): Promise<void> => {
+    const step = await events.next();
+    if (step.done === true) throw new Error('下行在核准收完之前就斷了');
+    state = reduceConversation(state, step.value);
+  };
+  while (status() !== 'awaiting-input') await next();
+  const approval = state.pendings.find(isApprovalPending);
+  if (approval === undefined) {
+    throw new Error(`掛著的不是核准卡：${JSON.stringify(state.pendings)}`);
+  }
+  expect(approval.actions.map((action) => action.name)).toEqual([tool]);
+  await paired.client.inputRespond(paired.thread, {
+    namespace: [...approval.namespace],
+    interrupt_id: approval.interruptId,
+    response: uniformDecisions(approval, 'approve'),
+  });
+  while (!(status() === 'idle' && JSON.stringify(state.entries).includes('收工。'))) await next();
+  await events.return?.(undefined);
+  return state.entries.find(
+    (entry): entry is ToolEntry => entry.kind === 'tool' && entry.name === tool,
+  );
 }
 
 const ROSTER: readonly RosterEntry[] = [
@@ -166,33 +217,22 @@ const ROSTER: readonly RosterEntry[] = [
       { content: '收工。' },
     ],
     async call({ paired }) {
-      const events = await paired.client.openEvents(paired.thread);
-      await paired.client.runStart(paired.thread, '幫我登記一位訪客');
-      let state: ConversationState = emptyConversation();
-      const status = (): ConversationState['status'] => state.status;
-      const next = async (): Promise<void> => {
-        const step = await events.next();
-        if (step.done === true) throw new Error('下行在核准收完之前就斷了');
-        state = reduceConversation(state, step.value);
-      };
-      while (status() !== 'awaiting-input') await next();
-      const approval = state.pendings.find(isApprovalPending);
-      if (approval === undefined) {
-        throw new Error(`掛著的不是核准卡：${JSON.stringify(state.pendings)}`);
-      }
-      await paired.client.inputRespond(paired.thread, {
-        namespace: [...approval.namespace],
-        interrupt_id: approval.interruptId,
-        response: uniformDecisions(approval, 'approve'),
-      });
-      while (!(status() === 'idle' && JSON.stringify(state.entries).includes('收工。')))
-        await next();
-      await events.return?.(undefined);
-      const card = state.entries.find(
-        (entry): entry is ToolEntry =>
-          entry.kind === 'tool' && entry.name === SUBMIT_RECORD_TOOL_NAME,
-      );
+      const card = await approveAndFinish(paired, '幫我登記一位訪客', SUBMIT_RECORD_TOOL_NAME);
       expect(card?.text).toBe('已經寫進 "/visitors.csv"：阿明');
+    },
+  },
+  {
+    id: 'mcp',
+    config: MCP_CONFIG,
+    listRow: `- insert:\n    - id: mcp\n      name: '@nexus/plugin-mcp'\n      config: ${JSON.stringify(MCP_CONFIG)}\n`,
+    turns: [
+      { content: '查一下', toolCalls: [{ name: MCP_TOOL, args: { topic: 'kernel' } }] },
+      { content: '收工。' },
+    ],
+    async call({ paired }) {
+      const card = await approveAndFinish(paired, '查發行說明', MCP_TOOL);
+      expect(card?.status).toBe('done');
+      expect(card?.text).toContain('kernel｜');
     },
   },
   {

@@ -66,24 +66,30 @@ describe('組合模式缺口的靜態清冊（#3474）', () => {
     const source = readFileSync(KERNEL_HOST, 'utf8');
     const mutated = source.replace('("tools", provider::<ToolsHost>),', '');
     expect(rustHostServices(mutated)).not.toContain('tools');
-    const added = gapsOf(uses, await currentSupply(mutated)).filter((one) => !known.includes(one));
-    expect(added).toContain('@nexus/plugin-mcp｜服務 tools');
+    // 清冊上的目標沒有一顆取宿主服務，用一筆假的取用量。
+    const sample = new Map([['樣本', new Map([['服務 tools', ['manifest']]])]]);
+    expect(gapsOf(sample, supply)).toEqual([]);
+    expect(gapsOf(sample, await currentSupply(mutated))).toEqual(['樣本｜服務 tools']);
   });
 
   it('突變：一顆插件多取一項不存在的服務，缺口多出來', async () => {
-    const target = targets.find((one) => one.id === '@nexus/plugin-mcp')!;
+    const target = targets.find((one) => one.id === '@nexus/plugin-system-prompt')!;
     const entry = target.entries[0]!;
     const source = readFileSync(entry, 'utf8');
     const mutated = source.replace(
-      'const tools = service(ctx, toolsToken);',
-      "const tools = service(ctx, toolsToken);\n  service(ctx, defineToken<{ ping(): void }>('nope', '1.0.0')).ping();",
+      'export function apply(ctx: Context, config: SystemPromptConfig): void {',
+      "$&\n  service(ctx, defineToken<{ ping(): void }>('nope', '1.0.0')).ping();",
     );
     expect(mutated).not.toBe(source);
-    const changed = await usesOf([target], {
-      [entry]: `import { defineToken } from '@nexus/sdk';\n${mutated}`,
+    // 整份清單一起清點：型別檢查器要靠其他目標載到 core 的 registry。
+    const changed = await usesOf(targets, {
+      [entry]: `import { defineToken, service } from '@nexus/sdk';\n${mutated}`,
     });
     const added = gapsOf(changed, supply).filter((one) => !known.includes(one));
-    expect(added).toEqual(['@nexus/plugin-mcp｜nope.ping', '@nexus/plugin-mcp｜服務 nope']);
+    expect(added).toEqual([
+      '@nexus/plugin-system-prompt｜nope.ping',
+      '@nexus/plugin-system-prompt｜服務 nope',
+    ]);
   }, 120_000);
 
   it('缺口卡補上能力而名單沒縮：紅', () => {
