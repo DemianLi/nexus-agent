@@ -111,10 +111,11 @@ const THREAD = 'wc';
 /** 呼叫者：root，或 `task` 委派出去的子代理。 */
 const ROOT_TOOL: SessionAddress = { kind: 'root' };
 const SUBAGENT_TOOL: SessionAddress = { kind: 'subagent', runId: 'task-1' };
-const BACKGROUND_TOOL: SessionAddress = { kind: 'subagent', runId: 'bg-0123456789ab' };
+const BACKGROUND_RUN = 'bg-0123456789ab';
+const BACKGROUND_TOOL: SessionAddress = { kind: 'subagent', runId: BACKGROUND_RUN };
 
 function backgroundExecution(name: string, args: unknown, root = THREAD): PipelineExecution {
-  return { ...execution(name, args, BACKGROUND_TOOL), thread: `${root}/${BACKGROUND_TOOL.runId}` };
+  return { ...execution(name, args, BACKGROUND_TOOL), thread: `${root}/${BACKGROUND_RUN}` };
 }
 
 /** 一次工具呼叫在匯流排上的樣子。 */
@@ -623,7 +624,7 @@ describe('輪的邊界', () => {
     );
     result(m.log);
     await m.registry.dispatch.serial('agent/turn-stopping', {
-      threadId: `${THREAD}/${BACKGROUND_TOOL.runId}`,
+      threadId: `${THREAD}/${BACKGROUND_RUN}`,
       step: 1,
       signal: new AbortController().signal,
     });
