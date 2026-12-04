@@ -144,3 +144,39 @@ export interface FsLookupService {
 
 /** `fs` 服務的 token。 */
 export const fsToken = defineToken<FsLookupService>('fs', FS_LOOKUP_CONTRACT_VERSION);
+
+/**
+ * 圍堵政策這個服務的名字（宿主交給 `@nexus/plugin-sandbox-policy`）。**有圍堵時是硬相依**：{@link FS_CONTAINMENT_SERVICE}
+ * 在而它不在，那顆插件組 thread 時當場拋。沒有圍堵時不需要它。
+ */
+export const SANDBOX_POLICY_SERVICE = 'sandboxPolicy';
+
+/**
+ * 「這次組裝的檔案系統有圍堵」這一格事實的服務名：**有就是有圍堵，沒有就是沒有**。由組裝點經 host 服務交，與
+ * {@link SANDBOX_POLICY_SERVICE}（控制器）分開——訊號不能是控制器在不在。
+ */
+export const FS_CONTAINMENT_SERVICE = 'fsContainment';
+
+/** 圍堵這件事實。**內容只是個標記**：誰在擋、擋在哪是圍堵政策服務的事。 */
+export interface FsContainment {
+  readonly kind: 'contained-filesystem';
+}
+
+export const CONTAINED_FILESYSTEM: FsContainment = { kind: 'contained-filesystem' };
+
+/**
+ * 工作區指示檔的候選，**順序就是渲染順序**：先兩個基礎檔，再兩個 local overlay。
+ * `@nexus/plugin-agent-instructions` 照它找檔，宿主照它保留共用區裡不准寫的檔名。
+ */
+export const INSTRUCTION_FILE_CANDIDATES = [
+  'AGENTS.md',
+  'CLAUDE.md',
+  'AGENTS.local.md',
+  'CLAUDE.local.md',
+] as const;
+
+/**
+ * 指示檔放不下時通知行的固定開頭（後面接 `${maxBytes} bytes:`）。三種通知都以它開頭，所以「這一則裡有放不下的檔」看它就認得；
+ * `@nexus/plugin-agent-instructions` 寫它，評估讀它。
+ */
+export const AGENT_INSTRUCTIONS_BUDGET_NOTICE = 'Workspace instruction budget';

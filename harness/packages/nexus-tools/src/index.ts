@@ -85,6 +85,17 @@ import { z } from 'zod';
  */
 export const TOOLS_CONTRACT_VERSION = '2.11.0';
 
+export {
+  FIRST_CONNECT_WAIT_MS,
+  MCP_CREDENTIALS_SERVICE,
+  MCP_GUARD_SERVICE,
+  MCP_HOST_BRIDGE_SERVICE,
+  MCP_HOST_ROW_SERVICE,
+  MCP_PLUGIN_NAME,
+  MCP_POOL_SERVICE,
+  MCP_SANDBOX_SERVICE,
+} from './mcp-host.js';
+
 /** {@link ToolExec.interrupt} 沒有人可以回答時的拒絕（契約 `2.10.0`）。 */
 export class HumanInputUnavailable extends Error {
   override name = 'HumanInputUnavailable';

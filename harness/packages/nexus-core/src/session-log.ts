@@ -631,7 +631,7 @@ export interface SessionEventMap {
    * 值在它之前就決定了，命令那條路上根本沒出現過。
    *
    * **它回得到執行期。** CLI 的 `--resume <run 目錄>` 與 serve 碰到以前寫過的 thread 都讀回
-   * 那一份日誌，最後一顆就是起始那一格（`sandbox-mode.ts` 的 `recordedSandboxMode`）——
+   * 那一份日誌，最後一顆就是起始那一格（`sandbox.ts` 的 `recordedSandboxMode`）——
    * [#251](https://github.com/DemianLi/nexus-agent/issues/251) 的門 A。
    *
    * **事件擴充住在 core 了**（[#1491](https://github.com/DemianLi/nexus-agent/issues/1491) Q5，前例 `permission/preset`、`todo/write`）：

@@ -223,6 +223,7 @@ import {
   PLAN_LEFT_MESSAGE,
   PLAN_NOT_ATTACHED_MESSAGE,
   PLAN_OFF_ATTACHMENTS_MESSAGE,
+  RESUMED_PLAN_MODE_NOTICE,
 } from './command.js';
 import { createPlanModeState } from './plan-mode-state.js';
 import type { PlanModeSession, PlanModeState } from './plan-mode-state.js';
@@ -374,8 +375,7 @@ export type PlanModePluginOptions = z.input<typeof planModeConfigSchema>;
 /**
  * 從一串事件讀出最後一次的模式。
  *
- * 給讀日誌的人用——CLI 的續接披露、測試。**不看 `session/end-seed`**：模式跨得過那顆
- * 標記，理由見檔頭。
+ * **不看 `session/end-seed`**：模式跨得過那顆標記，理由見檔頭。
  *
  * @param events - 一份日誌的事件。
  * @returns 最後一顆 `plan/mode` 的值；一顆都沒有時是 `undefined`，由呼叫端決定初值。
@@ -616,6 +616,12 @@ function createExitPlanModeTool(
   };
 }
 
+function resumedWithPlanOn(events: readonly SessionEvent[]): boolean {
+  return (
+    events.some((event) => event.type === 'session/end-seed') && recordedPlanMode(events) === true
+  );
+}
+
 /**
  * 掛在一條 thread 上：接上 root 那份日誌、折它的 `plan/mode`，再登記指引那一段。
  *
@@ -643,6 +649,7 @@ function mountPlanModeThread(
   forCall: (invocation: unknown) => SessionLookup,
   config: PlanModeConfig,
   state: PlanModeState,
+  channel: () => ApprovalChannel | undefined,
 ): void {
   const { guidance, startActive } = config;
   const { join, on, logger } = thread;
@@ -660,6 +667,9 @@ function mountPlanModeThread(
     const detach = state.attach(session);
     attachedHere.add(session);
     sessionsHere.set(subject.log, session);
+    if (channel()?.kind !== 'human' && resumedWithPlanOn(subject.log.events)) {
+      subject.notify?.(RESUMED_PLAN_MODE_NOTICE);
+    }
     return () => {
       detach();
       sessionsHere.delete(subject.log);
@@ -724,7 +734,13 @@ export interface PlanModeMountHost {
 export function mountPlanMode(host: PlanModeMountHost, config: PlanModeConfig): void {
   const state = createPlanModeState();
   host.threadSource((thread) => {
-    mountPlanModeThread(thread, (invocation) => host.forCall(invocation), config, state);
+    mountPlanModeThread(
+      thread,
+      (invocation) => host.forCall(invocation),
+      config,
+      state,
+      () => host.channel(),
+    );
   });
   host.registerTool(
     createExitPlanModeTool(

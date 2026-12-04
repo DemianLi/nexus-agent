@@ -87,28 +87,10 @@ import type {
   SandboxMode,
   SandboxModeSource,
 } from '@nexus/permission-presets';
-import type { SessionEvent, SessionLog, SessionSubject } from '@nexus/session';
+import { recordedSandboxMode } from '@nexus/session';
+import type { SessionLog, SessionSubject } from '@nexus/session';
 
 import { canEscalateFrom } from './sandbox-escalation.js';
-
-/**
- * 一份日誌上**最後一顆** `sandbox/mode` 記的那一格，一顆都沒有時是 `undefined`。
- *
- * 續接（[#251](https://github.com/DemianLi/nexus-agent/issues/251) 的門 A）拿它當起始那一格：
- * `sandbox/mode` 每一筆帶整個值，所以最後一顆就是答案，不必折疊。`undefined` 是那一次跑
- * 沒有 fence——沒給 `--workspace` 就一顆都不寫（見 `SessionEventMap['sandbox/mode']`），
- * 續接那一次照常從預設起算。
- *
- * @param events - 讀回來的那一份日誌。
- * @returns 最後一顆記的模式，或 `undefined`。
- */
-export function recordedSandboxMode(events: readonly SessionEvent[]): SandboxMode | undefined {
-  for (let at = events.length - 1; at >= 0; at -= 1) {
-    const event = events[at];
-    if (event?.type === 'sandbox/mode') return event.data.mode;
-  }
-  return undefined;
-}
 
 /**
  * 背景子代理被叫醒、讀回委派快照時的上限（[#1739](https://github.com/DemianLi/nexus-agent/issues/1739)）：收到的是日誌上記的那一格與子代理的日誌，

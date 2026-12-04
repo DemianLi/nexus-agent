@@ -18,6 +18,7 @@ import type {
   NexusPlugin,
   PluginEntry,
   PluginRegistry,
+  SessionAddress,
   SessionEvent,
 } from '@nexus/core';
 import { runThreadSources, toLangChainTool } from '@nexus/tool-adapter';
@@ -49,6 +50,7 @@ import {
   PLAN_NOT_ATTACHED_TOOL_MESSAGE,
   PLAN_OFF_ATTACHMENTS_MESSAGE,
   recordedPlanMode,
+  RESUMED_PLAN_MODE_NOTICE,
 } from './index.js';
 import type { PlanModeConfig, PlanModePluginOptions } from './index.js';
 
@@ -1042,5 +1044,44 @@ describe('狀態表以 root 日誌為鍵（#2551）', () => {
     expect(state.sessionOf(a.log)).toBeUndefined();
     state.settleExit(a.log);
     expect(modes(a.log)).toEqual([]);
+  });
+});
+
+describe('續接回來的提示（`SessionSubject.notify`）', () => {
+  async function noticesOn(
+    channel: 'human' | 'policy-never',
+    log: SessionLog,
+    address: SessionAddress = { kind: 'root' },
+  ): Promise<string[]> {
+    const { registry } = await load([
+      createHostServicesPlugin({ channel: { kind: channel } }),
+      planPlugin(),
+    ]);
+    const notices: string[] = [];
+    createSessionRunner({
+      address,
+      log,
+      rootLog: log,
+      installers: registry.sessions.installers(),
+      notify: (message) => notices.push(message),
+    });
+    return notices;
+  }
+  const resumed = (active: boolean): SessionLog =>
+    new SessionLog('plan', { seed: earlierEvents(active) });
+
+  it('續接、模式開著、沒有人能回答：交一行', async () => {
+    expect(await noticesOn('policy-never', resumed(true))).toEqual([RESUMED_PLAN_MODE_NOTICE]);
+  });
+
+  it('有人能回答（web）、模式關著、不是續接、子代理那一份：都不交', async () => {
+    expect(await noticesOn('human', resumed(true))).toEqual([]);
+    expect(await noticesOn('policy-never', resumed(false))).toEqual([]);
+    const fresh = new SessionLog('plan');
+    fresh.append('plan/mode', { active: true });
+    expect(await noticesOn('policy-never', fresh)).toEqual([]);
+    expect(
+      await noticesOn('policy-never', resumed(true), { kind: 'subagent', runId: 'r1' }),
+    ).toEqual([]);
   });
 });
