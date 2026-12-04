@@ -24,7 +24,7 @@ import { HARNESS_HOME_ENV } from './harness-home.js';
 import { createCordisRoot } from './cordis-root.js';
 import type { CordisRoot } from './cordis-root.js';
 import { loadDefaultPlugins, loadPluginConfig } from './plugin-config.js';
-import { seedHomePatch } from './plugin-journal.fixture.js';
+import { journalPathOf, seedHomePatch } from './plugin-journal.fixture.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import {
@@ -292,6 +292,20 @@ describe('組裝之前就拋的錯', () => {
     await expect(
       runServe({ argv: ['--port', '0', '--session-log', logRoot], log: () => undefined, env }),
     ).rejects.toThrow(reason);
+  });
+
+  it('serve 起不來而拋出的那一刻，掉了的那一列已經記進變更紀錄：home 沒有還在寫的東西', async () => {
+    const env = homeWith('- id: session-persistence\n  config:\n    windowMs: 2147483648\n');
+    const logRoot = mkdtempSync(join(tmpdir(), 'nexus-startup-audit-log-'));
+    temporary.push(logRoot);
+
+    await expect(
+      runServe({ argv: ['--port', '0', '--session-log', logRoot], log: () => undefined, env }),
+    ).rejects.toThrow('--session-log 跟設定矛盾');
+
+    expect(readFileSync(journalPathOf(env[HARNESS_HOME_ENV] ?? ''), 'utf8')).toMatch(
+      /"op":"failed","id":"session-persistence"/u,
+    );
   });
 });
 
