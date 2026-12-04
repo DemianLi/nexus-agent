@@ -2,7 +2,7 @@
  * `@nexus/mcp-pool`——MCP 的連線層與行程級的連線池，宿主側的套件。
  *
  * 宿主（`harness/apps/harness`）從這裡建池、判斷哪幾個 header 是憑證；`@nexus/plugin-mcp` 向池取用，沒有池時用同一段連線
- * 程式自己連。這個套件不相依任何插件（測試除外）。
+ * 程式自己連。這個套件不相依任何插件；測試起的夾具 server 檔放在 `@nexus/plugin-mcp`。
  *
  * @module
  */
