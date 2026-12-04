@@ -182,6 +182,7 @@ import {
 } from './startup-audit.js';
 import { hostActor } from './plugin-change.js';
 import { createFailureRecorder, failedRowsOf } from './plugin-failure-recorder.js';
+import type { FailureRecorder } from './plugin-failure-recorder.js';
 import { PLUGIN_JOURNAL_FILE_NAME } from './plugin-journal.js';
 import { browserSessionPlugin } from './settings/browser-session.js';
 import { deliverableFilesPlugin } from './settings/deliverable-files.js';
@@ -928,10 +929,30 @@ async function startUnderHomeLock(
   });
   // **根（上面 `runServe` 建的）起不來與關掉時都在這裡卸載**（#1401），排在 server 自己的收尾之後、還原代理之前。
   let running: RunningServe;
+  let failureRecorder: FailureRecorder | undefined;
   try {
-    running = await startServer(options, invocation, liveLaunch, serverLog, root, mcpPool);
+    failureRecorder = createFailureRecorder({
+      path: join(resolveHarnessHome(env), PLUGIN_JOURNAL_FILE_NAME),
+      effective: hostActor(env).effective,
+      log: (line) => {
+        serverLog.serve.info(line);
+      },
+      warn: (line) => {
+        serverLog.serve.warn(line);
+      },
+    });
+    running = await startServer(
+      options,
+      invocation,
+      liveLaunch,
+      serverLog,
+      root,
+      mcpPool,
+      failureRecorder,
+    );
   } catch (error) {
     serverLog.mountDefault();
+    await failureRecorder?.flush();
     await mcpPool.close();
     await root.dispose().catch(() => {});
     await disposeProxy();
@@ -965,6 +986,7 @@ async function startServer(
   serverLogOut: ServerLog,
   root: CordisRoot,
   mcpPool: McpConnectionPool,
+  failureRecorder: FailureRecorder,
 ): Promise<RunningServe> {
   // 這裡已經握著 home 鎖：這個時間以前的暫存都來自已經結束的行程（#2198）。
   const serveStartedAtMs = Date.now();
@@ -1009,14 +1031,6 @@ async function startServer(
   const prepared = await prepareJournal({ env });
   const preparedLine = describePrepareJournal(prepared);
   if (preparedLine !== undefined) log(preparedLine);
-  // **掛不上的列記進變更紀錄**（#1414）：紀錄裡有被接受的改動指到它才記，紀錄檔不在就什麼都不做；等鎖上限 2 秒、
-  // 不擋 thread，只有「必掛的掉了、要拋之前」才等它寫完。規則與去重見 `plugin-failure-recorder.ts`。
-  const failureRecorder = createFailureRecorder({
-    path: join(resolveHarnessHome(env), PLUGIN_JOURNAL_FILE_NAME),
-    effective: hostActor(env).effective,
-    log,
-    warn,
-  });
   // **插件自己停用了自己也記一筆**（#1424）：Loader 自我停用那一格的呼叫點發的事件，由樹轉進來；只記不折，閃動由樹的記憶止住。
   root.tree.onSelfDisable = (event) => failureRecorder.noteSelfDisabled(event);
   const loaded = await loadDefaultPlugins(
@@ -1039,11 +1053,9 @@ async function startServer(
   try {
     auditStartupEntries(loaded, audit);
   } catch (error) {
-    // 必掛的掉了、起不來：先把那一筆記進紀錄再拋（#1414）。
     if (error instanceof StartupError) {
       // 啟動沒有「上一次」可比，不帶 newlyDropped（#1423：啟動試組不套新規則）。
       failureRecorder.note(failedRowsOf(error.dropped, undefined), 'startup');
-      await failureRecorder.flush();
     }
     throw error;
   }
@@ -1252,7 +1264,6 @@ async function startServer(
       if (!(error instanceof AssemblyDropError)) throw error;
       const startupError = startupErrorFrom(loaded, error, audit);
       failureRecorder.note(failedRowsOf(startupError.dropped, undefined), 'startup');
-      await failureRecorder.flush();
       throw startupError;
     });
   await trial.dispose();
