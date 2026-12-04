@@ -1,8 +1,3 @@
-/**
- * 哪幾個 header 是憑證（`hostHeaders`）與連線手上要遮哪些值（`redactorFor`）。經插件掛上、端到端看不外漏的那一半在
- * `@nexus/plugin-mcp` 的 `credentials-redact.test.ts`。
- */
-
 import { describe, expect, it } from 'vitest';
 
 import { hostHeaders, redactorFor, resolveCredentials } from './credentials.js';

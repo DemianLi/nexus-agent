@@ -2,7 +2,7 @@
  * 宿主的 MCP 連線池（[#1677](https://github.com/DemianLi/nexus-agent/issues/1677)）：**一份設定一份連線**，整個行程的組裝共用。
  *
  * serve 每條 thread 組一次 agent；沒有池的話每次組裝各連一次，一列 stdio 的 MCP 就是每條 thread 一個子行程。所以做成全域
- * 實例（一台 server 一份連線、活到 Host 結束）：serve 建一份池、經 {@link MCP_POOL_SERVICE} 交給每次組裝，plugin 拿到就向池
+ * 實例：serve 建一份池、經 {@link MCP_POOL_SERVICE} 交給每次組裝，plugin 拿到就向池
  * 取用。**池是選配的**：CLI 不提供，plugin 拿不到就照舊每次組裝自己連（同 #1418 的「可選，缺席就退回」）。
  *
  * ## 規則
@@ -23,9 +23,9 @@
  *   委派讀的是目前這一代，空窗期呼叫回 `server is disconnected`，重連之後同一條 thread
  *   叫得動。
  * - **放棄重連之後**（Q5 (b)）：下一次取用替這一份重開一個監督者、重新起算預算；開著的 thread 握著舊的那個，照舊隱藏工具。
- * - 重連進度寫進建池時給的日誌（serve 的伺服器日誌），不綁在哪一條 thread 上；error 級的那幾句走 `error`。
+ * - 重連進度寫進建池時給的日誌（serve 的伺服器日誌），不綁在哪一條 thread 上。
  *
- * **偏離登記：其餘取用的等待上限**（理由 1）。不等 MCP 連線就建 agent 的前提是工具能之後才同步上去。我們的工具在
+ * **偏離登記：其餘取用的等待上限**（理由 1）。我們的工具在
  * 組裝那一刻就定了（`supervisor.ts` 檔頭偏離 2），不等就一支都拿不到，所以等一段；但等的是別人起的那一次，不能無限期。
  * {@link FIRST_CONNECT_WAIT_MS} 是一次正常握手的好幾倍（PM 審查實測 708 ms 連上），又遠短於 SDK 的請求逾時。
  *
@@ -205,7 +205,7 @@ export class McpConnectionPool {
         error,
       },
       attempts.first(),
-      // `failOnStartupError` 那一列第一次就連不上不在背景重試：建立那一份的取用拋出去、收掉這一份（讓那一列失敗）。
+      // `failOnStartupError` 那一列第一次就連不上不在背景重試：建立那一份的取用拋出去、收掉這一份。
       { retryFirstFailure: !config.failOnStartupError },
     );
     const shared: SharedConnection = {

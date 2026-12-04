@@ -9,7 +9,6 @@ import type { z } from 'zod';
 import type { envValueSchema, headerValueSchema } from './credentials.js';
 import type { ReconnectPolicy } from './supervisor.js';
 
-/** 以子行程方式啟動的 MCP server。 */
 export interface McpStdioTarget {
   readonly transport: 'stdio';
   readonly command: string;
@@ -18,7 +17,6 @@ export interface McpStdioTarget {
   readonly cwd?: string | undefined;
 }
 
-/** 走 Streamable HTTP 的 MCP server。 */
 export interface McpHttpTarget {
   readonly transport: 'http';
   readonly url: string;

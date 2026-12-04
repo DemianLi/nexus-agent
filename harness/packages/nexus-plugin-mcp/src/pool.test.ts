@@ -2,7 +2,7 @@
  * 宿主的 MCP 連線池（[#1677](https://github.com/DemianLi/nexus-agent/issues/1677)）：**真的起 stdio 子行程**，用 `pgrep -f` 數
  * server 那一側。plugin 經 `createHostServicesPlugin` 拿到池，跟 serve 交池的方式一樣；每一次 `loadPlugins` 是一份組裝（一條 thread）。
  *
- * 退避的逐毫秒判準在 [`supervisor.test.ts`](./supervisor.test.ts)；serve 上的行程數在 harness 的 `mcp-shared-connection.test.ts`。
+ * 退避的逐毫秒判準在 [`supervisor.test.ts`](../../nexus-mcp-pool/src/supervisor.test.ts)；serve 上的行程數在 harness 的 `mcp-shared-connection.test.ts`。
  */
 
 import { execFileSync } from 'node:child_process';

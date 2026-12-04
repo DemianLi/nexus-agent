@@ -12,15 +12,8 @@
  * 轉成 `file` 塊時，`metadata` 帶著 `{uri, name, title?}`，所以名稱與 URI 都在。缺名稱或 URI 時的退路是
  * `[resource link unavailable: the MCP block is missing its name or URI]`。
  *
- * **刻意的取捨**（兩處表達不出來的，加上一條多做的）：
+ * **刻意的取捨**：
  *
- * - **沒有 `raw … data remains available to programmatic callers` 那一句**。要把原始值留給程式呼叫端，
- *   只能放進 ToolMessage 的 `artifact`，而它會跟著訊息進會話日誌（`toLoggedMessage` 帶 `artifact`）。
- *   **實測（#1320）修正了先前的說法**：圖片根本不在 `artifact` 裡（換成文字說明之後日誌只有幾百位元組），
- *   會整份進日誌的是**內嵌資源與 `structuredContent`**——3 MB 的資源就是 3 MB 的 `tool/result`。所以原始值今天仍然
- *   不留給程式呼叫端，那一句仍然不是真的；artifact 的上限處理見 `artifact-bound.ts`（{@link boundArtifacts}），實測表也在那裡。
- * - **不併相鄰的文字**：連續的文字（連同音訊、resource link 的說明）不用換行併成一塊，每塊換成各自一塊
- *   文字、其餘原樣。只有文字的結果照舊不碰。
  * - **結果含 resource link 時，結尾多一塊引用提示**（{@link CITE_RESOURCE_LINKS}）。我們的 web 搜尋判過不做（https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/seven-layer-inventory-2026-09-26.md），
  *   內部資料全走 MCP，而產品定位（[#949](https://github.com/DemianLi/nexus-agent/issues/949)）需要讓使用者知道答案出自
  *   哪裡。只有**真的帶了連結**的結果才加（沒有連結的呼叫不加，免得每次 MCP 呼叫都多一句雜訊）；措辭是「resource links」而不是

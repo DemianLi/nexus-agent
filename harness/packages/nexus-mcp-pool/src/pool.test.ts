@@ -1,8 +1,3 @@
-/**
- * 池本身：同一份設定一份連線、池鍵怎麼取。經插件組裝量得到的行為（工具登記、警告、重連、核准閘門、關池）在
- * `@nexus/plugin-mcp` 的 `pool.test.ts`。
- */
-
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';

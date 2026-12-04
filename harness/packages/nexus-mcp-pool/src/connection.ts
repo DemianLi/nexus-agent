@@ -172,7 +172,6 @@ async function listAllTools(
   return tools;
 }
 
-/** 這個工具的呼叫當場拋下面那一句、不送請求。 */
 function rejectTaskRequired(rawName: string, redactor: Redactor): ToolCall {
   return () =>
     Promise.reject(

@@ -7,7 +7,7 @@
  *
  * 連線用 `@modelcontextprotocol/client` 的 SDK client；連線、重連監督、一次呼叫怎麼做與連線池在 `@nexus/mcp-pool`
  * （`connection.ts`、`supervisor.ts`、`tool-call.ts`、`pool.ts`）。每顆工具是一個
- * `NexusTool`，`parameters` 是 server 給的 `inputSchema` 原樣（`rawParameters: true`），一次呼叫做什麼見那裡的 `tool-call.ts`。
+ * `NexusTool`，`parameters` 是 server 給的 `inputSchema` 原樣（`rawParameters: true`）。
  */
 
 import type { Tool } from '@modelcontextprotocol/client';
@@ -241,7 +241,7 @@ export const mcpConfigSchema = z.strictObject({
    * 連線掉了之後的自動重連（[#1099](https://github.com/DemianLi/nexus-agent/issues/1099)），欄位與預設照 dsh 的
    * `reconnect`：`enabled`（`true`）、`initialDelayMs`（500，每次連續失敗加倍）、`maxDelayMs`（30000，退避上限，也是穩定多久
    * 之後失敗次數歸零）、`maxAttempts`（10）。掛上之後才掉的線照這份重連；掛上那一刻就連不上的列，serve（有連線池）照同一份在背景
-   * 重試，CLI 不重連（見 `supervisor.ts` 檔頭偏離 5）。
+   * 重試，CLI 不重連（見 `@nexus/mcp-pool` 的 `supervisor.ts` 檔頭偏離 5）。
    */
   reconnect: reconnectSchema.default(() => reconnectSchema.parse({})),
   /**
@@ -379,7 +379,7 @@ export async function mountServer(thread: ToolThread, declared: McpConfig): Prom
   const report = (message: string): void => {
     logger.warn(message);
   };
-  // dsh 這幾句是 error 級；插件 logger 只有 warn，所以退成 warn（`supervisor.ts` 檔頭偏離 6）。
+  // dsh 這幾句是 error 級；插件 logger 只有 warn，所以退成 warn（`@nexus/mcp-pool` 的 `supervisor.ts` 檔頭偏離 6）。
   const error = report;
   try {
     // 首連與重連、池走同一個 `connectGeneration`（#1572 N0516）：`taskSupport: 'required'` 的拒絕與指引上限只寫一處。
@@ -429,7 +429,7 @@ export async function mountServer(thread: ToolThread, declared: McpConfig): Prom
       first,
     ));
     // 放棄重連之後，這一台的工具對模型隱藏（dsh 此時把工具從註冊表撤掉；我們的註冊表在組裝之後撤了沒有效果，
-    // 所以改在每次模型呼叫前把它們從請求的工具清單拿掉，見 `supervisor.ts` 檔頭偏離 4）。
+    // 所以改在每次模型呼叫前把它們從請求的工具清單拿掉，見 `@nexus/mcp-pool` 的 `supervisor.ts` 檔頭偏離 4）。
     registered.push(
       thread.admit(
         hiddenAfterGiveUp(names, () => current.gaveUp),
@@ -471,7 +471,7 @@ export async function mountServer(thread: ToolThread, declared: McpConfig): Prom
   thread.onDispose(async () => {
     unregisterSource?.();
     // 取消待跑的重連、等進行中的那次收斂、收掉 client，整段一個期限（#1543）。收 client 在監督者的 `release` 裡，算在同一個期限內；
-    // 期限到了還在握手的嘗試，見 `supervisor.ts` 偏離 6。
+    // 期限到了還在握手的嘗試，見 `@nexus/mcp-pool` 的 `supervisor.ts` 偏離 6。
     await supervisor.dispose();
   });
 }

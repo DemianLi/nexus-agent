@@ -33,7 +33,7 @@
  * 占位的 `type` 不沿用原型別：`type: 'resource'` 說的是一份完整的內嵌資源（`resource.uri` 等），占位冒用它，讀日誌的一方
  * 會照完整資源解讀；換成自己的型別才分得出這是占位。
  * 以大小而不是型別判斷，因為我們沒辦法預先列舉 server 會塞什麼（`_meta` 也是 server 自訂的）；未超過的原樣保留。
- * 這是退到最接近的實作（最直接的做法是工具結果事件本來就不帶原始值）：`artifact` 照 `convertCallToolResult` 原樣組，
+ * `artifact` 照 `convertCallToolResult` 原樣組，
  * 會話日誌跟著它的形狀，所以在進日誌前把大的那幾條換掉；改成只放 meta 是日誌格式的變更，另開卡。
  *
  * @module
