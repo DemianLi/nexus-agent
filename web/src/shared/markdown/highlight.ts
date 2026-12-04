@@ -34,11 +34,42 @@ type LangModule = { default: typeof langTs };
  */
 const LANGS = [langTs, langBash, langJson];
 
+/**
+ * 換掉 Go 文法裡一行式 struct 欄位那條規則（[worlpaker/go-syntax#25](https://github.com/worlpaker/go-syntax/pull/25)）：
+ * 原規則遇到 `struct {` 後面帶大括號的註解會指數回溯，一行就能把畫面卡住，時間花在單一次 regex 比對裡，
+ * {@link HIGHLIGHT_LINE_MAX_CHARS} 與 shiki 的每行時限都擋不住。
+ */
+function patchGoGrammar(grammars: LangModule['default']): LangModule['default'] {
+  const go = grammars.find((grammar) => grammar.name === 'go');
+  const fields = go?.repository.struct_variables_types_fields;
+  const patterns = fields?.patterns ?? [];
+  const broken = patterns.filter(
+    (rule) => typeof rule.match === 'string' && rule.match.includes('[^"/`\\s]+;?'),
+  );
+  const unpatchable: LangModule['default'] = [];
+  if (go === undefined || fields === undefined || broken.length !== 1) return unpatchable;
+  const patched = {
+    ...go,
+    repository: {
+      ...go.repository,
+      struct_variables_types_fields: {
+        ...fields,
+        patterns: patterns.map((rule) =>
+          rule === broken[0]
+            ? { ...rule, match: '(?:(?<=\\{)([^/\\`"]*[^\\s/\\`"])\\s*(?=\\}))' }
+            : rule,
+        ),
+      },
+    },
+  };
+  return grammars.map((grammar) => (grammar === go ? patched : grammar));
+}
+
 /** 用到才載的文法，以文法 id 為鍵；各自在 `import()` 後面，不進主 chunk。 */
 const LAZY_GRAMMARS = new Map<string, () => Promise<LangModule>>([
   ['python', () => import('@shikijs/langs/python')],
   ['ruby', () => import('@shikijs/langs/ruby')],
-  ['go', () => import('@shikijs/langs/go')],
+  ['go', async () => ({ default: patchGoGrammar((await import('@shikijs/langs/go')).default) })],
   ['rust', () => import('@shikijs/langs/rust')],
   ['java', () => import('@shikijs/langs/java')],
   ['c', () => import('@shikijs/langs/c')],
