@@ -8,7 +8,7 @@
  * 自己的 {@link McpSource}。
  *
  * **提示詞那一段每次渲染時現算**（{@link hubPromptText} 讀 hub 目前的 sources）：段由第一列登記，後面的列在同一次組裝裡才加進來，
- * 所以文字要到渲染時才定。每台 server 的指引在它 `add` 那一刻定下，重連之後不換（`supervisor.ts` 檔頭）；sources 只在組裝期間增加、
+ * 所以文字要到渲染時才定。每台 server 的指引在它 `add` 那一刻定下，重連之後不換（`@nexus/mcp-pool` 的 `supervisor.ts` 檔頭）；sources 只在組裝期間增加、
  * thread 收掉時移除，所以一條組好的 thread 每一輪逐位元組相同。
  *
  * **起不來的那一列也登記**（沒寫 `failOnStartupError: true` 的）：名字照列、工具照在，呼叫時才得到 `mcp-client(<name>): server is disconnected`。
@@ -17,7 +17,7 @@
  * [#1319](https://github.com/DemianLi/nexus-agent/issues/1319)、[#1345](https://github.com/DemianLi/nexus-agent/issues/1345)、
  * [#1768](https://github.com/DemianLi/nexus-agent/issues/1768)），不看它宣告不宣告 `resources` 能力：本產品的內部資料全走 MCP
  * （[#949](https://github.com/DemianLi/nexus-agent/issues/949)），使用者要知道答案出自哪個系統，MCP 的結果也是外部內容。這是對模型的
- * 請求，不是保證，效果見 #1345 的盲標比較。工具結果那一半在 `project-content.ts` 與 `untrusted-mark.ts`。
+ * 請求，不是保證，效果見 #1345 的盲標比較。工具結果那一半在 `@nexus/mcp-pool` 的 `project-content.ts` 與 `untrusted-mark.ts`。
  *
  * `list` 沒帶 `cursor` 時由 SDK 的 `Client.listResources()` 自己走完所有頁並合併（`@modelcontextprotocol/client` 2.x），帶了 `cursor`
  * 就只要那一頁並原樣回 `nextCursor`；`read` 的二進位 `blob` 在給模型的文字裡換成一句描述。

@@ -1263,7 +1263,7 @@ export const EMPTY_TOOL_RESULT_TEXT = '(no output)';
  *
  * ## 誰會送出空的工具結果
  *
- * MCP 工具可以回空的 `content` 陣列：`projectNonText`（`harness/packages/nexus-plugin-mcp/src/project-content.ts:66`）遇到空陣列時
+ * MCP 工具可以回空的 `content` 陣列：`projectNonText`（`harness/packages/nexus-mcp-pool/src/project-content.ts:58`）遇到空陣列時
  * `blocks.every(isText)` 為真、不換，ToolMessage 的 content 留著 `[]`，`toCompletionsMessages` 再原樣送出（`""` 或 `[]`）。
  *
  * ## 偏離登記

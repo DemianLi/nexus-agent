@@ -16,7 +16,8 @@ import { CHANNEL_SERVICE, createHostServicesPlugin } from '@nexus/core';
 import { loadPlugins, mcpEntry } from './load-with-adapter.js';
 import type { PluginRegistry } from '@nexus/core';
 import { afterEach, describe, expect, it } from 'vitest';
-import { MCP_POOL_SERVICE, McpConnectionPool } from './index.js';
+import { McpConnectionPool } from '@nexus/mcp-pool';
+import { MCP_POOL_SERVICE } from './index.js';
 import type { McpPluginOptions } from './index.js';
 
 const FIXTURE_SERVER = fileURLToPath(new URL('./fixture-server.ts', import.meta.url));

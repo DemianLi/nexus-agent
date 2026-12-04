@@ -15,7 +15,8 @@ import {
   createHostBridge,
   type HostBridge,
 } from '@nexus/host-bridge';
-import { MCP_HOST_ROW_SERVICE, MCP_POOL_SERVICE, McpConnectionPool } from '@nexus/plugin-mcp';
+import { McpConnectionPool } from '@nexus/mcp-pool';
+import { MCP_HOST_ROW_SERVICE, MCP_POOL_SERVICE } from '@nexus/plugin-mcp';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createCliAgent } from './assembly-root.js';

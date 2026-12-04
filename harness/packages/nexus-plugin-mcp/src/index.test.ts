@@ -20,10 +20,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { DEFAULT_TOOL_CALL_TIMEOUT_MS, hiddenAfterGiveUp, mcpConfigSchema } from './index.js';
 import { CITE_LINKS, CITE_TEXT, EMBED_URI, FAILURE_TEXT, RELEASE_NOTE } from './fixture-tools.js';
-import { CITE_RESOURCE_LINKS } from './project-content.js';
+import { CITE_RESOURCE_LINKS } from '@nexus/mcp-pool';
 import { publicToolName } from './names.js';
 import { modelToolNames } from './tool-names.js';
-import { withoutNotice } from './untrusted-fixtures.js';
+import { withoutNotice } from '@nexus/mcp-pool/src/untrusted-fixtures.js';
 
 const FIXTURE_SERVER = fileURLToPath(new URL('./fixture-server.ts', import.meta.url));
 

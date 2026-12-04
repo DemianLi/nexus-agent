@@ -64,7 +64,7 @@ import {
   MCP_POOL_SERVICE,
   MCP_SANDBOX_SERVICE,
 } from '@nexus/tools';
-import type { McpConnectionPool, McpCredentials } from '@nexus/plugin-mcp';
+import type { McpConnectionPool, McpCredentials } from '@nexus/mcp-pool';
 import { ABSENT_HOST_BRIDGE, HOST_BRIDGE_SERVICE, type HostBridge } from '@nexus/host-bridge';
 import {
   AGENT_LOOP_KINDS,

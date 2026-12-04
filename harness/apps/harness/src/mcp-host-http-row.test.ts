@@ -7,7 +7,8 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import { AUTHORIZATION_HEADER_NAMES, mcpConfigSchema, redactorFor } from '@nexus/plugin-mcp';
+import { AUTHORIZATION_HEADER_NAMES, redactorFor } from '@nexus/mcp-pool';
+import { mcpConfigSchema } from '@nexus/plugin-mcp';
 import { describe, expect, it } from 'vitest';
 
 import type { ResolvedCredential } from './credentials.js';

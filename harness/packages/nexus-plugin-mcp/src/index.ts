@@ -5,8 +5,9 @@
  * 同一顆插件掛多列是合法的，`serverName: 'github'` 與 `serverName: 'linear'` 兩列的工具各在 `mcp__github__*` 與 `mcp__linear__*`
  * 底下。同一條 thread 上兩列用同一個 `serverName`，後來那一列在連線之前就拋（{@link mountServer}）。
  *
- * 連線用 `@modelcontextprotocol/client` 的 SDK client（`connection.ts`），重連監督自己做（`supervisor.ts`）。每顆工具是一個
- * `NexusTool`，`parameters` 是 server 給的 `inputSchema` 原樣（`rawParameters: true`），一次呼叫做什麼見 `tool-call.ts`。
+ * 連線用 `@modelcontextprotocol/client` 的 SDK client；連線、重連監督、一次呼叫怎麼做與連線池在 `@nexus/mcp-pool`
+ * （`connection.ts`、`supervisor.ts`、`tool-call.ts`、`pool.ts`）。每顆工具是一個
+ * `NexusTool`，`parameters` 是 server 給的 `inputSchema` 原樣（`rawParameters: true`），一次呼叫做什麼見那裡的 `tool-call.ts`。
  */
 
 import type { Tool } from '@modelcontextprotocol/client';
@@ -29,26 +30,39 @@ import type { NexusTool, ToolAdmission, ToolThread } from '@nexus/tools';
 import { z } from 'zod';
 import { SERVER_NAME_PATTERN, publicToolName } from './names.js';
 import { mcpApprovalGate, mcpApprovalSchema, unknownExempt } from './approval.js';
-import { attemptsOn, closeGeneration, isRequestTimeout, probeLiveness } from './connection.js';
-import { envValueSchema, headerValueSchema, resolveCredentials } from './credentials.js';
-import type { McpCredentials, ResolvedCredentials } from './credentials.js';
-import type { Generation, RequestOptions, SdkClient } from './connection.js';
-import type { Redactor } from './redact.js';
+import {
+  attemptsOn,
+  closeGeneration,
+  envValueSchema,
+  headerValueSchema,
+  isRequestTimeout,
+  probeLiveness,
+  reconnectSchema,
+  resolveCredentials,
+  Supervisor,
+} from '@nexus/mcp-pool';
+import type {
+  Acquired,
+  Generation,
+  McpConnectionPool,
+  McpCredentials,
+  ReconnectPolicy,
+  Redactor,
+  RequestOptions,
+  ResolvedCredentials,
+  SdkClient,
+} from '@nexus/mcp-pool';
 import { asAbort, ensureHub } from './hub.js';
 import { HostMcpClient } from './host-pool.js';
 import type { HostCaller } from './host-pool.js';
-import type { Acquired, McpConnectionPool } from './pool.js';
-import { Supervisor, reconnectSchema } from './supervisor.js';
-import type { ReconnectPolicy } from './supervisor.js';
 import type { McpResourceRequest, McpSource } from './hub.js';
 
 export { publicToolName, SERVER_NAME_PATTERN } from './names.js';
 export { RESOURCE_TOOL_NAMES, UNTRUSTED_CONTENT_PROMPT } from './hub.js';
-export { reconnectSchema } from './supervisor.js';
+export { reconnectSchema } from '@nexus/mcp-pool';
 export { approvalReason, mcpApprovalSchema } from './approval.js';
 export type { McpApproval } from './approval.js';
-export type { ReconnectPolicy } from './supervisor.js';
-export { McpConnectionPool } from './pool.js';
+export type { McpCredentialUse, McpCredentials, ReconnectPolicy } from '@nexus/mcp-pool';
 export {
   FIRST_CONNECT_WAIT_MS,
   MCP_CREDENTIALS_SERVICE,
@@ -65,14 +79,6 @@ export {
   MCP_HOST_SERVICE,
 } from './host-pool.js';
 export type { HostCaller, HostOpenOptions } from './host-pool.js';
-export type { Acquired, McpConnectionPoolOptions, SharedConnection } from './pool.js';
-export {
-  AUTHORIZATION_HEADER_NAMES,
-  CREDENTIAL_REF_PATTERN,
-  hostHeaders,
-  redactorFor,
-} from './credentials.js';
-export type { HostHeaders, McpCredentialUse, McpCredentials } from './credentials.js';
 
 /** 帶出處標頭的 server 指引預設上限（UTF-8 位元組），照 dsh 的 `maxInstructionBytes`。 */
 export const DEFAULT_MAX_INSTRUCTION_BYTES = 32_768;
@@ -136,7 +142,7 @@ export const mcpStdioConnectionSchema = z.strictObject({
    * server 的憑證（例如 `GITHUB_TOKEN`）得明著寫在這裡，同名時這一格的值蓋過父環境的。
    *
    * 值可以是字串，或 `{ credential: <名字> }`：建連線那一刻向宿主的憑證服務要值、代入（[#1989](https://github.com/DemianLi/nexus-agent/issues/1989)，
-   * 見 [`credentials.ts`](./credentials.ts)）。秘密寫成引用，設定裡只有名字。
+   * 見 `@nexus/mcp-pool` 的 `credentials.ts`）。秘密寫成引用，設定裡只有名字。
    */
   env: z.record(z.string(), envValueSchema).optional(),
   /** 子行程的工作目錄。 */
@@ -279,10 +285,10 @@ const SERVERS = Symbol('mcp:servers');
  *   交出一則警告，那一列照樣掛上、這台伺服器沒有工具。寫 `failOnStartupError: true` 才拋。
  *
  * **掛上那一刻就連不上的列，這一條 thread 補不了工具**：一條 thread 組好之後工具就定了（`harness/packages/nexus-core/src/load.ts` 檔頭）。
- * serve 有連線池（[`pool.ts`](./pool.ts)，[#1677](https://github.com/DemianLi/nexus-agent/issues/1677)）在背景重試，連上之後組的 thread 有工具，
+ * serve 有連線池（`@nexus/mcp-pool` 的 `pool.ts`，[#1677](https://github.com/DemianLi/nexus-agent/issues/1677)）在背景重試，連上之後組的 thread 有工具，
  * 之前組好的沒有；CLI 不在背景重試首連。
  *
- * **掛上之後才掉的線會自動重連**（[#1099](https://github.com/DemianLi/nexus-agent/issues/1099)），見 [`supervisor.ts`](./supervisor.ts) 檔頭：
+ * **掛上之後才掉的線會自動重連**（[#1099](https://github.com/DemianLi/nexus-agent/issues/1099)），見 `@nexus/mcp-pool` 的 `supervisor.ts` 檔頭：
  * 已註冊的工具物件換不掉，所以註冊的物件把呼叫委派給目前這一代連線。
  *
  * **每條 thread 才有的狀態一律活在這裡**：行程級的 {@link apply} 只登記來源；工具、閘門、隱藏規則與 hub 每條

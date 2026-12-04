@@ -20,11 +20,12 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "@nexus/cordis": "workspace:*",
     "@modelcontextprotocol/node": "^2.1.1",
     "@modelcontextprotocol/sdk": "^1.32.0",
     "@modelcontextprotocol/server": "^2.3.1",
     "@nexus/approval-channel": "workspace:*",
+    "@nexus/cordis": "workspace:*",
+    "@nexus/mcp-pool": "workspace:*",
     "@nexus/sdk": "workspace:*",
     "@nexus/subprocess": "workspace:*",
     "@nexus/system-prompt": "workspace:*",
@@ -47,6 +48,7 @@
   "peerDependencies": {
     "@nexus/approval-channel": "workspace:*",
     "@nexus/cordis": "workspace:*",
+    "@nexus/mcp-pool": "workspace:*",
     "@nexus/sdk": "workspace:*",
     "@nexus/subprocess": "workspace:*",
     "@nexus/system-prompt": "workspace:*",

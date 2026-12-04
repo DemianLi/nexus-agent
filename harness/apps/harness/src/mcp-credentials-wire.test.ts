@@ -22,7 +22,7 @@ import { fileURLToPath } from 'node:url';
 
 import type { BaseMessage } from '@langchain/core/messages';
 import type { PluginEntry } from '@nexus/core';
-import { McpConnectionPool } from '@nexus/plugin-mcp';
+import { McpConnectionPool } from '@nexus/mcp-pool';
 import type { McpPluginOptions } from '@nexus/plugin-mcp';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 

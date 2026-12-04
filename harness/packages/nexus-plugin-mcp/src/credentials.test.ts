@@ -9,17 +9,12 @@ import { configToJsonSchema, createHostServicesPlugin } from '@nexus/core';
 import { loadPlugins, mcpEntry } from './load-with-adapter.js';
 import type { PluginEntry, PluginRegistry } from '@nexus/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { poolKey } from './pool.js';
+import { poolKey } from '@nexus/mcp-pool';
 import { startModernHttp } from './http-fixtures.js';
-import {
-  CREDENTIAL_REF_PATTERN,
-  MCP_CREDENTIALS_SERVICE,
-  MCP_POOL_SERVICE,
-  McpConnectionPool,
-  mcpConfigSchema,
-} from './index.js';
+import { CREDENTIAL_REF_PATTERN, McpConnectionPool } from '@nexus/mcp-pool';
+import { MCP_CREDENTIALS_SERVICE, MCP_POOL_SERVICE, mcpConfigSchema } from './index.js';
 import type { McpCredentialUse, McpCredentials, McpPluginOptions } from './index.js';
-import { withoutNotice } from './untrusted-fixtures.js';
+import { withoutNotice } from '@nexus/mcp-pool/src/untrusted-fixtures.js';
 
 const FIXTURE_SERVER = fileURLToPath(new URL('./fixture-server.ts', import.meta.url));
 const SECRET = 'tok-0123456789-secret';

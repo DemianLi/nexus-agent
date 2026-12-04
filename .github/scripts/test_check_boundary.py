@@ -334,15 +334,7 @@ class PluginImportTest(unittest.TestCase):
 
     def test_allowlist_is_only_the_direct_uses_tracked_by_3538(self) -> None:
         listed = sorted(item.name for item in check_boundary.PLUGIN_ALLOWLIST)
-        self.assertEqual(
-            listed,
-            [
-                'McpConnectionPool',
-                'McpConnectionPool',
-                'SandboxModeController',
-                'hostHeaders',
-            ],
-        )
+        self.assertEqual(listed, ['SandboxModeController'])
         for item in check_boundary.PLUGIN_ALLOWLIST:
             self.assertIn('#3538', item.reason)
 

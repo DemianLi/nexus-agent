@@ -16,15 +16,10 @@ import { loadPlugins, mcpEntry } from './load-with-adapter.js';
 import type { PluginRegistry, PreToolDecision, PreToolListener } from '@nexus/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { RELEASE_NOTE } from './fixture-tools.js';
-import {
-  FIRST_CONNECT_WAIT_MS,
-  MCP_POOL_SERVICE,
-  McpConnectionPool,
-  mcpConfigSchema,
-} from './index.js';
+import { McpConnectionPool } from '@nexus/mcp-pool';
+import { FIRST_CONNECT_WAIT_MS, MCP_POOL_SERVICE, mcpConfigSchema } from './index.js';
 import type { McpPluginOptions } from './index.js';
-import { poolKey } from './pool.js';
-import type { McpConnectionPoolOptions } from './pool.js';
+import type { McpConnectionPoolOptions } from '@nexus/mcp-pool';
 import { modelToolNames } from './tool-names.js';
 
 const FIXTURE_SERVER = fileURLToPath(new URL('./fixture-server.ts', import.meta.url));
@@ -211,58 +206,9 @@ describe('同一份設定整個池一份連線', () => {
     await shared.close();
     await waitFor(() => r.pids().length === 0);
   }, 30_000);
-
-  it('同時取用共用同一次連線：同一份物件', async () => {
-    const { pool: shared } = pool();
-    const config = mcpConfigSchema.parse(row().options);
-    const [first, second] = await Promise.all([
-      shared.acquire(config, false),
-      shared.acquire(config, false),
-    ]);
-    expect(second.shared).toBe(first.shared);
-  }, 30_000);
 });
 
 describe('池的鍵', () => {
-  const base = mcpConfigSchema.parse(row().options);
-
-  it('只改 approval：同一份（核准宣告只管每份註冊表的閘門）', () => {
-    const changed = mcpConfigSchema.parse({ ...base, approval: { default: 'ask', exempt: ['x'] } });
-    expect(poolKey(changed, true)).toBe(poolKey(base, true));
-  });
-
-  it('改連線設定、改 serverName、elicitation 旗標不同：各一份', () => {
-    const args = mcpConfigSchema.parse({
-      ...base,
-      connection: { ...base.connection, args: ['--version'] },
-    });
-    const renamed = mcpConfigSchema.parse({ ...base, serverName: 'other' });
-    const keys = [
-      poolKey(base, true),
-      poolKey(base, false),
-      poolKey(args, true),
-      poolKey(renamed, true),
-    ];
-    expect(new Set(keys).size).toBe(4);
-  });
-
-  it('鍵與物件的欄位順序無關', () => {
-    const reordered = Object.fromEntries(Object.entries(base).reverse()) as typeof base;
-    expect(poolKey(reordered, true)).toBe(poolKey(base, true));
-  });
-
-  it('elicitation 旗標不同的兩次取用各起一個子行程', async () => {
-    const { pool: shared } = pool();
-    const r = row();
-    const config = mcpConfigSchema.parse(r.options);
-    const [human, none] = await Promise.all([
-      shared.acquire(config, true),
-      shared.acquire(config, false),
-    ]);
-    expect(human.shared).not.toBe(none.shared);
-    expect(r.pids()).toHaveLength(2);
-  }, 30_000);
-
   it('組裝照這次有沒有人可以回答取鍵：一份有 human 答題管道、一份沒有，各起一個子行程', async () => {
     const { pool: shared } = pool();
     const r = row();

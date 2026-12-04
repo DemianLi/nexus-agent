@@ -23,9 +23,9 @@ import { CITE_LINKS, CITE_TEXT, EMBED_URI, FAILURE_TEXT, RELEASE_NOTE } from './
 import { startLegacyHttp, startModernHttp } from './http-fixtures.js';
 import type { HttpFixture } from './http-fixtures.js';
 import type { ProtocolInfo } from './modern-tools.js';
-import { CITE_RESOURCE_LINKS } from './project-content.js';
+import { CITE_RESOURCE_LINKS } from '@nexus/mcp-pool';
 import { modelToolNames } from './tool-names.js';
-import { withoutNotice } from './untrusted-fixtures.js';
+import { withoutNotice } from '@nexus/mcp-pool/src/untrusted-fixtures.js';
 
 const MODERN_STDIO_SERVER = fileURLToPath(new URL('./modern-stdio-server.ts', import.meta.url));
 

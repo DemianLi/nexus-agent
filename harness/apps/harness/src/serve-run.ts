@@ -98,7 +98,7 @@ import type { StoredSessionHeader } from '@nexus/core';
 import type { HostBridge } from '@nexus/host-bridge';
 import { assertSameCwd } from './resume-guards.js';
 import { TRIAL_HOST_BRIDGE } from './mcp-trial-host-bridge.js';
-import { McpConnectionPool } from '@nexus/plugin-mcp';
+import { McpConnectionPool } from '@nexus/mcp-pool';
 import { installLaunchProxy } from './http-proxy-boot.js';
 import { createCredentialService } from './credentials.js';
 import { processLaunchEnv } from './launch-env.js';

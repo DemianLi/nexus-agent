@@ -9,10 +9,10 @@ import type { AddressInfo } from 'node:net';
 import type { Client } from '@modelcontextprotocol/client';
 import { describe, expect, it, vi } from 'vitest';
 import { attemptsOn, connectGeneration, openClient, redactedUrl } from './connection.js';
-import { mcpConfigSchema } from './index.js';
+import { serverConfig } from './server-config.fixture.js';
 import { NO_REDACTION } from './redact.js';
 
-const config = mcpConfigSchema.parse({
+const config = serverConfig({
   serverName: 'srv',
   connection: { transport: 'stdio', command: 'unused' },
   maxInstructionBytes: 40,
@@ -188,7 +188,7 @@ describe('連線失敗不外洩網址裡的帳密與 query', () => {
   });
 
   it('不帶帳密但帶 query token 的網址連不上：query 也不印', async () => {
-    const config = mcpConfigSchema.parse({
+    const config = serverConfig({
       serverName: 'srv',
       connection: { transport: 'http', url: 'http://127.0.0.1:1/mcp?token=SECRET-TOKEN' },
     });
@@ -242,7 +242,7 @@ describe('openClient 的 HTTP 連線不退回舊式 SSE（#3001）', () => {
       await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
       try {
         const { port } = server.address() as AddressInfo;
-        const http = mcpConfigSchema.parse({
+        const http = serverConfig({
           serverName: 'srv',
           connection: { transport: 'http', url: `http://127.0.0.1:${port}/mcp` },
         });

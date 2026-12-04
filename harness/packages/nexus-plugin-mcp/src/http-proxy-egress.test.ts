@@ -13,7 +13,7 @@ import type { AddressInfo } from 'node:net';
 import { installProxyFromEnvironment } from '@nexus/core';
 import { loadPlugins, mcpEntry } from './load-with-adapter.js';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { withoutNotice } from './untrusted-fixtures.js';
+import { withoutNotice } from '@nexus/mcp-pool/src/untrusted-fixtures.js';
 
 let seen: string[] = [];
 let proxy: Server;
