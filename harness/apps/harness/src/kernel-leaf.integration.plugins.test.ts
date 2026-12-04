@@ -1005,6 +1005,7 @@ describe.skipIf(BIN === undefined)(
   '葉子的事件訂閱（真的樹、真的葉子薄層、真的內核、真的組裝，#3467）',
   { timeout: 120_000 },
   () => {
+    const grants = new Set([LISTED_MODULES[EVENTS_ID]!]);
     const dump = (one: Booted) => () => `${one.composition.log()}\n${one.logs.join('\n')}`;
 
     const call = (veto: boolean): ScriptedTurn => ({
@@ -1048,7 +1049,7 @@ describe.skipIf(BIN === undefined)(
 
     it('三種派發照各事件的宣告收到，不呼叫 next() 就否決；卸載後開著與新開的 thread 都收不到', async () => {
       trail.length = 0;
-      const one = await boot();
+      const one = await boot({ eventInterceptGrants: grants });
       const list = await mounted(one);
       const declared = [
         'tools/pre-execute',
@@ -1105,9 +1106,21 @@ describe.skipIf(BIN === undefined)(
       await fresh.close();
     });
 
+    it('不在攔截授權名單上的列訂 waterfall 事件 → 那一列掛不起來', async () => {
+      const one = await boot({ eventInterceptGrants: new Set<string>() });
+      const list = await one.list([EVENTS_ID]);
+      await until(
+        '內核判失敗',
+        () => one.composition.log().includes('沒有授權訂攔截事件 tools/pre-execute'),
+        dump(one),
+      );
+      expect(one.root.tree.kernelSubscriptions(EVENTS_ID)).toEqual([]);
+      expect(list.dropped).toEqual([expect.objectContaining({ id: EVENTS_ID })]);
+    });
+
     it('沒宣告的事件訂不到', async () => {
       denials.length = 0;
-      const one = await boot();
+      const one = await boot({ eventInterceptGrants: grants });
       await mounted(one, { undeclared: true });
       expect(denials).toEqual([expect.stringContaining('tools/post-execute，events.on 回 Denied')]);
       expect(one.root.tree.kernelSubscriptions(EVENTS_ID)).not.toContain('tools/post-execute');

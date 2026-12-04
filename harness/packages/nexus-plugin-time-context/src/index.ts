@@ -62,9 +62,9 @@
  *    的時間。日誌上找不到這一輪的 `turn/start`（例如同步子代理，它的日誌沒有 `turn/start`）時沒有基線，寫 `unavailable`。
  *    **查找不是 `ok`**（例如落盤關掉）：照樣注入，經過時長寫 `unavailable`，`turn`／`step` 寫 1；節流退回看 `visible`——讀數的記號裡放這次
  *    取樣的時間，從模型看得到的那一串找最近一則。這樣不會每次 invoke 都多一則，也不靜靜不注入。
- * 5. **CLI 也掛。** dsh 只有 web-app 的三個 preset 掛，headless、base 不掛，照 dsh 該只掛 serve。serve 專屬層（`cordis.serve.yml`）的函式插件
- *    上不了樹（`harness/apps/harness/src/plugin-tree.ts:51-52`），這顆是樹上的插件，只能寫在 `cordis.yml`，CLI 和 serve 一起掛。CLI 沒有瀏覽器，第二行
- *    一律 `unavailable`，跟 dsh 的 CLI 一樣不知道使用者的時區。**撤除條件**：serve 層改成經 Include 上樹時，把這一列搬到 `cordis.serve.yml`。
+ * 5. **CLI 也掛。** dsh 只有 web-app 的三個 preset 掛，headless、base 不掛，照 dsh 該只掛 serve。這一列寫在 `cordis.yml`，CLI 和 serve 一起掛。
+ *    CLI 沒有瀏覽器，第二行一律 `unavailable`，跟 dsh 的 CLI 一樣不知道使用者的時區。**撤除條件**：serve 專屬層（`cordis.serve.yml`）的函式插件上得了樹。
+ *    它已經成立（`harness/apps/harness/src/plugin-config.ts` 的 `treeInputOf`），這一列還沒搬過去。
  * **和 schedule 不同行，不算偏離。** dsh 把它和提醒工具放在同一個 preset，我們不做 schedule（L-18、#1614 拍板第 2 條）；dsh 拿掉 `minimal` 的理由
  * 是那個組合裡沒有人用得到讀數，它的掛載條件是一般性的（`README.zh.md:28`：要解讀沒寫明時區的日期就掛）。我們的 serve 出廠組合比較接近 standard，
  * 所以照 standard 掛（#1614 Q5 已拍板）。

@@ -52,6 +52,7 @@ import {
   shippedPluginsWithOptionalRows,
   withScriptedModel,
 } from './fixtures.js';
+import { withoutIdleChangeListeners } from './idle-change-listeners.fixture.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { toAgentInvocation } from './messages.js';
 import { loadDefaultPlugins } from './plugin-config.js';
@@ -784,7 +785,10 @@ it(
       const expected = key.startsWith('順序｜')
         ? withPreStepHandoff(withRenames(baseline[key] as Registration), key.split('｜').at(-1)!)
         : withKnownDifferences(key, baseline[key]);
-      expect(now[key], key).toEqual(expected);
+      const actual = key.startsWith('順序｜')
+        ? withoutIdleChangeListeners(key, now[key] as Registration)
+        : now[key];
+      expect(actual, key).toEqual(expected);
     }
     if (only === undefined) {
       expect([...usedRenames].sort(), '改名表上每一條都要用到').toEqual([...RENAMED.keys()].sort());

@@ -16,12 +16,6 @@ import { repositoryRoot } from './repository-root.js';
 
 const KNOWN: Readonly<Record<string, readonly string[]>> = {
   '#3415': ['@nexus/plugin-system-prompt｜ctx.effect'],
-  '#3554': [
-    '@nexus/plugin-workspace-changes｜registry.lifecycle.onDispose',
-    '@nexus/plugin-workspace-changes｜registry.services.get(gitStarter)',
-    '@nexus/plugin-workspace-changes｜registry.services.get(workspaceRoot)',
-    '@nexus/plugin-workspace-changes｜registry.sessions.join',
-  ],
 };
 
 const TAKES_NOTHING = [
@@ -109,8 +103,5 @@ describe('組合模式缺口的靜態清冊（#3474）', () => {
       (one) => !known.includes(one),
     );
     expect(added).toContain('@nexus/plugin-system-prompt｜提供 systemPrompt');
-    expect(added).toContain(
-      '@nexus/plugin-workspace-changes｜registry.services.provide(workspaceChanges)',
-    );
   });
 });

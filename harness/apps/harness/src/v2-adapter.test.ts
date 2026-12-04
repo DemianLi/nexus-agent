@@ -21,6 +21,7 @@ import { z } from 'zod';
 import { mountDetached, PluginTree } from './plugin-tree.js';
 import { ECHO_TOOL_NAME } from './echo.fixture.js';
 import { adaptV2Module, installV2Adapter, isV2Module } from './v2-adapter.js';
+import type { V2EventHost } from './v2-adapter.js';
 import * as echoModule from '@nexus/plugin-echo';
 import { createEchoTool, echoConfigSchema } from '@nexus/plugin-echo';
 
@@ -54,7 +55,7 @@ function toolsProvider(log: string[]) {
   return { ToolsService, items };
 }
 
-async function boot(builtins: Record<string, unknown>) {
+async function boot(builtins: Record<string, unknown>, events?: V2EventHost) {
   const root = new Context();
   const errors: Message[] = [];
   const infos: Message[] = [];
@@ -65,7 +66,7 @@ async function boot(builtins: Record<string, unknown>) {
     },
   });
   await root.plugin(Loader);
-  installV2Adapter(root.loader);
+  installV2Adapter(root.loader, events);
   Object.assign(root.loader.builtins, builtins);
   const create = (options: EntryOptions) =>
     root.loader.create(options as Omit<EntryOptions, 'id'>, null);
@@ -536,5 +537,83 @@ describe('真的工具登記處：v2 的 echo 與測試自己的 v1 echo 登記�
     const run = async (tool: (typeof after.tools)[number]) =>
       JSON.stringify(await tool.invoke({ message: '嗨' }));
     expect(await run(after.tools[0]!)).toBe(await run(before.tools[0]!));
+  });
+});
+
+describe('events handle（single 模式、真的 Cordis 樹）', () => {
+  const listening = (tried: string[]) => ({
+    manifest: {
+      ...v2WidgetManifest,
+      id: 'listener',
+      consumes: [],
+      provides: [],
+      subscribes: ['probe/declared'],
+    },
+    apply: (handles: { events: { on(name: string, listener: unknown): () => void } }) => {
+      handles.events.on('probe/declared', () => undefined);
+      try {
+        handles.events.on('probe/other', () => undefined);
+      } catch (error) {
+        tried.push((error as Error).message);
+      }
+    },
+  });
+
+  it('宣告過的訂得到、卸載時撤掉；沒宣告的拒絕', async () => {
+    const live: string[] = [];
+    const tried: string[] = [];
+    const one = await boot(
+      { listener: listening(tried) },
+      {
+        listen: (_ctx, name) => {
+          live.push(name);
+          return () => {
+            live.splice(live.indexOf(name), 1);
+          };
+        },
+      },
+    );
+    await one.create({ id: 'listener', name: 'cordis:listener', config: {} });
+    await one.root.loader.await();
+    expect(one.errors.map((message) => String(message.args[0]))).toEqual([]);
+    expect(live).toEqual(['probe/declared']);
+    expect(tried).toEqual([expect.stringContaining('probe/other，events.on 回 Denied')]);
+
+    await one.root.loader.remove('listener');
+    await one.root.loader.await();
+    expect(live).toEqual([]);
+    await one.root.fiber.dispose();
+  });
+
+  it('沒有宿主接訂閱：宣告過的事件訂了拋 Unavailable', async () => {
+    const tried: string[] = [];
+    const module = {
+      ...listening([]),
+      apply: (handles: { events: { on(name: string, listener: unknown): () => void } }) => {
+        try {
+          handles.events.on('probe/declared', () => undefined);
+        } catch (error) {
+          tried.push((error as Error).message);
+        }
+      },
+    };
+    const one = await boot({ listener: module });
+    await one.create({ id: 'listener', name: 'cordis:listener', config: {} });
+    await one.root.loader.await();
+    expect(tried).toEqual([expect.stringContaining('events.on 回 Unavailable')]);
+    await one.root.fiber.dispose();
+  });
+
+  it('manifest 沒有 subscribes：handles 裡沒有 events', async () => {
+    const seen: boolean[] = [];
+    const module = {
+      manifest: { ...v2WidgetManifest, id: 'quiet', consumes: [], provides: [] },
+      apply: (handles: object) => void seen.push('events' in handles),
+    };
+    const one = await boot({ quiet: module }, { listen: () => () => undefined });
+    await one.create({ id: 'quiet', name: 'cordis:quiet', config: {} });
+    await one.root.loader.await();
+    expect(seen).toEqual([false]);
+    await one.root.fiber.dispose();
   });
 });
