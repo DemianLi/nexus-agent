@@ -335,7 +335,6 @@ function anchorInsertedNames(patch: ConfigPatch, file: string): ConfigPatch {
   };
 }
 
-/** 八個不變量配套入口的列（#3537），講法同一句。 */
 const REMOVED_INVARIANT_IDS = [
   'core-invariant',
   'commands-invariant',

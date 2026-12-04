@@ -1,7 +1,7 @@
 /**
  * 從 YAML 組裝 plugin 清單。
  *
- * ## 那條等價斷言已經退休了，而接手的是什麼要講清楚
+ * ## 這裡量的是機制，不是清單內容
  *
  * 搬家的那幾刀裡，這個檔案釘的是「`cordis.yml` 組出來的 == `DEFAULT_PLUGINS` 組出來的」，
  * 十五條通道逐條比。**那是一條遷移絆索，它的工作在接線落地那天就做完了。**
@@ -9,12 +9,6 @@
  * 繼續留著它的代價是 `DEFAULT_PLUGINS` 得跟著留著，而它已經不在任何產品路徑上——那就變成
  * 第二份要維護的清單，而它守的是「副本相等」不是「設定是對的」。
  * [#490](https://github.com/DemianLi/nexus-agent/issues/490) 拒絕過這個形狀。
- *
- * **接手的不是另一條等價測試，是出貨檔自己變成了交付物**：`harness/apps/harness/cordis.yml` 現在
- * 由 **幾十個測試檔**經 `shippedPlugins()` 真的載進去組裝（`session-relationship-paths`、
- * `approval-gate-order`、`agent-instructions`、`session-telemetry-paths`、`sandbox-*`、
- * `goal-driver-cli`……）。少掉一列、
- * 改錯一個 id 或一個 config 值，紅的是那些測試——它們量的是行為，不是清單長得像不像。
  *
  * 這個檔案留下的是**機制**：解析、疊加、權限、模組解析，以及出貨那一份真的組得起來。
  *
