@@ -251,20 +251,22 @@ function EmbeddedConversation({
           {NEW_CONVERSATION_LABEL}
         </Button>
       </header>
-      <ConversationBody
-        conversation={conversation}
-        {...(conversation.refusal === undefined && conversation.history?.legacy === true
-          ? { replayEnd: { kind: 'legacy' } as const }
-          : {})}
-        feedback={feedback}
-        isFresh={isFresh}
-        hasSteers={steers.length > 0}
-        sessionLinks={sessionLinks}
-        imageSource={imageSource}
-        subagentControl={subagentControl}
-        deliverableDownload={deliverableDownload}
-      />
-      <div className="mx-auto w-full max-w-2xl shrink-0 px-4 pt-2 pb-4">
+      <div className="flex min-h-30 flex-1 flex-col">
+        <ConversationBody
+          conversation={conversation}
+          {...(conversation.refusal === undefined && conversation.history?.legacy === true
+            ? { replayEnd: { kind: 'legacy' } as const }
+            : {})}
+          feedback={feedback}
+          isFresh={isFresh}
+          hasSteers={steers.length > 0}
+          sessionLinks={sessionLinks}
+          imageSource={imageSource}
+          subagentControl={subagentControl}
+          deliverableDownload={deliverableDownload}
+        />
+      </div>
+      <div className="mx-auto flex min-h-0 w-full max-w-2xl flex-col px-4 pt-2 pb-4">
         {context !== undefined && (
           <p className="text-muted-foreground mb-2 truncate text-tip" title={context.label}>
             {CONTEXT_LABEL_PREFIX}

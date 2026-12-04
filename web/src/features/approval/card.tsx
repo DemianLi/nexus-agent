@@ -65,7 +65,7 @@ function Actions({ pending, asker }: { pending: PendingApproval; asker?: Pending
       role="group"
       tabIndex={0}
       aria-label="要執行的內容"
-      className="flex max-h-[40svh] flex-col gap-3 overflow-auto p-3"
+      className="flex max-h-[40cqb] flex-col gap-3 overflow-auto p-3"
     >
       {/* 前景子代理要核准（#328）時它在做的事（委派卡的 `description`）；root 自己問的、或沒有 `description` 的，沒有這一行。 */}
       {asker?.description !== undefined && (
@@ -155,7 +155,7 @@ export function ApprovalCard({
     );
   }
   return (
-    <div className="flex flex-col" data-testid="approval-card">
+    <div className="flex min-h-0 flex-col" data-testid="approval-card">
       <Actions pending={pending} {...(asker === undefined ? {} : { asker })} />
       <div className="flex justify-end gap-2 p-2">
         {/* 不允許在左、允許在右。 */}
