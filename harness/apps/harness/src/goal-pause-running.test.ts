@@ -15,7 +15,6 @@ import { MemorySaver } from '@langchain/langgraph';
 import type { PluginEntry, SessionLog } from '@nexus/core';
 import { GOALS_SERVICE } from '@nexus/goal';
 import type { GoalServices } from '@nexus/goal';
-import { createGoalInvariantPlugin } from '@nexus/plugin-goal/invariant';
 import type { GoalCore } from '@nexus/plugin-goal';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
@@ -73,9 +72,9 @@ async function build(options: {
 }): Promise<Rig> {
   const plugin = createGoalPlugin({ now: () => 100, newGoalId: () => options.goalId ?? 'goal-1' });
   const state: ScriptedModelState = { turn: 0, boundToolNames: [], lastPrompt: [], prompts: [] };
-  const { agent, dispose, attachSession, attachInvariants, services } = await createNexusAgent({
+  const { agent, dispose, attachSession, services } = await createNexusAgent({
     model: new ScriptedChatModel({ turns: options.turns, shared: state }) as never,
-    plugins: [plugin, createGoalInvariantPlugin(), ...(options.extraPlugins ?? [])],
+    plugins: [plugin, ...(options.extraPlugins ?? [])],
     checkpointer: new MemorySaver(),
   });
   const late: { log?: SessionLog } = {};
@@ -86,7 +85,6 @@ async function build(options: {
     portFor(goals, () => late.log as SessionLog, options.flush, options.onGoalRead),
   );
   late.log = pump.sessionLog;
-  const detachInvariants = attachInvariants(pump.sessions);
   const detachSession = attachSession(pump.sessions);
   return {
     pump,
@@ -95,7 +93,6 @@ async function build(options: {
     service: goals.serviceFor(pump.sessionLog),
     stop: async () => {
       detachSession();
-      detachInvariants?.();
       await dispose();
     },
   };

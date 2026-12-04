@@ -924,7 +924,7 @@ describe('git 快照（#461）', () => {
     expect(m.warnings).toEqual([]);
   });
 
-  it('模型沒呼叫工具的一輪：使用者改了檔也不記——配套入口要求那一輪跑過工具', async () => {
+  it('模型沒呼叫工具的一輪：使用者改了檔也不記——要那一輪跑過工具才記', async () => {
     const root = await repository({ 'a.md': 'a\n' });
     const m = await mount({}, {}, { root });
     m.log.append('turn/start', { kind: 'message', text: '聊天。' });

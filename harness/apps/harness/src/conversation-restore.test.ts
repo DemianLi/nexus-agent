@@ -43,6 +43,7 @@ import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import { foldTurn, serveClient } from './fixtures.js';
 import { sessionEventsOf } from './session-files.fixture.js';
+import { relationshipViolations } from './session-relationships.testkit.js';
 
 const FIXTURE = fileURLToPath(new URL('./conversation-restore.patch.yml', import.meta.url));
 
@@ -124,7 +125,7 @@ describe('CLI 的 --resume', () => {
     expect(shape(seenRequests[0] ?? [])).toEqual([...REMEMBERED, 'human:暗號是什麼']);
     expect(stdout).toContain('對話照日誌推回模型（6 則）');
     expect(stdout).toContain('虛擬檔案系統與會話歷史檔沒有回來');
-    expect(stdout).not.toContain('[不變量]');
+    expect(relationshipViolations(await readLog(runDir))).toEqual([]);
   });
 
   it('接第二次：第二段也回來，第一段沒有重複', async () => {
@@ -210,7 +211,7 @@ describe('CLI 的 --resume', () => {
       },
     ]);
 
-    const stdout = await cli(['--resume', runDir], '還在嗎\n/exit\n');
+    await cli(['--resume', runDir], '還在嗎\n/exit\n');
 
     expect(shape(seenRequests[0] ?? []).slice(-4)).toEqual([
       'human:再回聲一次',
@@ -218,7 +219,7 @@ describe('CLI 的 --resume', () => {
       `tool:${TOOL_OUTCOME_UNKNOWN_TEXT}`,
       'human:還在嗎',
     ]);
-    expect(stdout).not.toContain('[不變量]');
+    expect(relationshipViolations(await readLog(runDir))).toEqual([]);
   });
 
   /**

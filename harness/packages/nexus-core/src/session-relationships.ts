@@ -1,8 +1,8 @@
 /**
  * 會話日誌**事件之間的關係**：逐顆餵入、不做 I/O、不拋錯的檢查，一份日誌一份狀態（[#1597](https://github.com/DemianLi/nexus-agent/issues/1597)）。
  *
- * 兩個使用者共用這一份規則：執行期的配套入口（`./invariant.ts` 的 `sessionInvariant`，違規交給 `fail`）與 harness 的讀盤
- * （`harness/apps/harness/src/session-log-validation.ts` 的 `assertStoredRelationships`，違規就拒開）。規則只寫在這裡，兩邊才不會判法不同。
+ * 讀盤用它（`harness/apps/harness/src/session-log-validation.ts` 的 `assertStoredRelationships`，違規就拒開）。沒有執行期檢查：
+ * 寫方寫出的日誌合不合這些規則由測試守（`harness/apps/harness/src/session-relationship-paths.test.ts`）。
  *
  * 違規以回傳值交出，不拋錯：要不要擋由呼叫方決定。讀盤讀到的事件只驗過信封，`data` 的形狀不保證合型別，所以欄位一律經
  * {@link field} 取，形狀不對的那一格當成沒有，不會在這裡拋 `TypeError`。

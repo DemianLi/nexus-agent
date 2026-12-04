@@ -11,7 +11,7 @@
  * - **真的組裝**：停在核准點時送的那句要等核准答完才跑，模型讀到的是核准後的真結果。
  * - **wire**：`run.start` 回的 `run_id` 就是那一件的 id、停在核准點時也收、`queue.update` 的三種錯誤。
  *
- * 讀日誌的那幾個（goal 續行、不變量、歷史切頁）在 `send-queue-readers.test.ts`。
+ * 讀日誌的那幾個（goal 續行、歷史切頁）在 `send-queue-readers.test.ts`。
  *
  * **零憑證、零外部連線**：模型是 `ScriptedChatModel` 或假 agent。
  */

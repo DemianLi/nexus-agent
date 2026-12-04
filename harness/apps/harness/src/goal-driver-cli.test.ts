@@ -31,7 +31,7 @@ import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedModelState, ScriptedTurn } from './scripted-model.js';
 import type { NexusAgentHandle } from './agent-factory.js';
 import { OPTIONAL_ROWS_PATCH, shippedPluginsWithOptionalRows } from './fixtures.js';
-import { goalId, SessionRegistry } from '@nexus/core';
+import { SessionRegistry } from '@nexus/core';
 import { createGoalPlugin, goalCoreOf, goalPlugin } from './goal.fixture.js';
 import { startScriptedServe } from './scripted-serve.js';
 import { GOALS_SERVICE, renderGoalRoundPrompt } from '@nexus/goal';
@@ -334,94 +334,6 @@ describe('REPL 那條路自己排下一輪', () => {
     expect(out.join('\n')).not.toContain('[續行]');
     expect(port.warnings).toEqual([]);
     await stop();
-  });
-});
-
-/**
- * **這一組驗的是「伴生的武裝跟排程器無關」**，而那句話寫在三個檔頭裡
- * （`invariant.ts`、`index.ts`、`goal-driver.ts`）。
- *
- * `invariant.test.ts` 那一組是同一個形狀，但它自己組配套入口；這裡走的是**真的預設清單**
- * ——出貨清單裡同時有 goal 域與它的配套入口，而旗標關著。只在掛了排程器時才擋
- * 的檢查，對一顆手寫或寫壞的輪次是零防守，而那正是這裡量的東西。
- */
-describe('伴生在預設組裝上是武裝的，旗標關著也一樣', () => {
-  const CREATED = {
-    kind: 'goal/change' as const,
-    version: 1 as const,
-    operation: 'create' as const,
-    goal: {
-      id: goalId('goal-x'),
-      revision: 1,
-      objective: '把 CI 修綠',
-      phase: 'active' as const,
-      maxGoalRounds: 8,
-    },
-    roundsStarted: 0,
-    createdAt: 10,
-    updatedAt: 10,
-  };
-
-  async function watchDefaultAssembly(
-    write: (log: SessionLog) => void,
-  ): Promise<{ violations: string[]; kinds: string[] }> {
-    const { dispose, sessions, sessionLog, attachInvariants } = await createCliAgent(
-      { live: false },
-      shipped,
-    );
-    const violations: string[] = [];
-    const original = console.error;
-    console.error = (message: unknown) => void violations.push(String(message));
-    const detach = attachInvariants(sessions);
-    try {
-      write(sessionLog);
-    } finally {
-      detach?.();
-      console.error = original;
-      await dispose();
-    }
-    return { violations, kinds: startKinds(sessionLog) };
-  }
-
-  it('一顆內容對不上的續行輪次被報出來', async () => {
-    const { violations } = await watchDefaultAssembly((log) => {
-      log.append('goal/change', CREATED);
-      log.append('turn/start', {
-        kind: 'goal',
-        text: '亂寫的續行文字',
-        goalId: CREATED.goal.id,
-        revision: 1,
-        round: 1,
-      });
-    });
-    expect(violations.join('\n')).toMatch(/第 1 輪內容不是這個套件算出來的續行文字/u);
-  });
-
-  it('一顆身分對不上的續行輪次也被報出來', async () => {
-    const { violations } = await watchDefaultAssembly((log) => {
-      log.append('turn/start', {
-        kind: 'goal',
-        text: '沒有目標卻排了一輪',
-        goalId: goalId('goal-nope'),
-        revision: 1,
-        round: 1,
-      });
-    });
-    expect(violations.join('\n')).toMatch(/不是目前 active 目標的下一個準入輪次/u);
-  });
-
-  it('文字對得上的那一顆一聲都不吭', async () => {
-    const { violations } = await watchDefaultAssembly((log) => {
-      log.append('goal/change', CREATED);
-      log.append('turn/start', {
-        kind: 'goal',
-        text: renderGoalRoundPrompt(CREATED.goal, 1),
-        goalId: CREATED.goal.id,
-        revision: 1,
-        round: 1,
-      });
-    });
-    expect(violations).toEqual([]);
   });
 });
 

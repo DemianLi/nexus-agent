@@ -749,10 +749,9 @@ describe('重開 server 之後接得回同一條 thread', () => {
 
   /**
    * 日誌裡的模式名認不得（[#699](https://github.com/DemianLi/nexus-agent/issues/699)）：讀回時
-   * 不擋，接得回來；sandbox-policy 的配套入口在重播時報違規。serve 不傳違規去處，走 runner 預設的
-   * `console.error`，進的是伺服器日誌——所以收的是它。
+   * 不擋，接得回來，照日誌上的值起算。
    */
-  it('最後一顆 `sandbox/mode` 被改成 bogus：接得回來，伺服器日誌報出帶 bogus 的違規', async () => {
+  it('最後一顆 `sandbox/mode` 被改成 bogus：接得回來，照日誌上的值起算', async () => {
     const root = await tmp('nexus-serve-resume-');
     const workspace = await tmp('nexus-serve-resume-ws-');
     const first = await start(root, ['--workspace', workspace]);
@@ -772,18 +771,10 @@ describe('重開 server 之後接得回同一條 thread', () => {
       `${[await headerLineOn(root, 'alpha'), ...rewritten.map((event) => JSON.stringify(event))].join('\n')}\n`,
     );
 
-    // 違規走伺服器日誌的 error 等級（#1534），不再是 `console.error`。
-    const serverLines: string[] = [];
-    const second = await start(root, ['--workspace', workspace], bodyLog(serverLines));
+    const second = await start(root, ['--workspace', workspace]);
     const reported = await (await serveClient(second)).slashRun('alpha', '/permission');
     await stop(second);
     // 前提：真的接回來了，那一格是日誌上的 bogus。
     expect(JSON.stringify(reported)).toContain('bogus');
-    const violations = serverLines.filter((line) =>
-      line.includes('"@nexus/plugin-sandbox-policy"'),
-    );
-    expect(violations.length).toBeGreaterThanOrEqual(1);
-    expect(violations[0]).toContain(`seq ${String(last)}`);
-    expect(violations[0]).toContain('"bogus"');
   });
 });

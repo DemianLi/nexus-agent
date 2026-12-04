@@ -106,7 +106,7 @@ export interface ResolveSessionHeaderMetadataOptions {
   readonly warn: (message: string) => void;
   /** 建置版本，省略即 {@link processBuildVersion}。測試注入，不靠跑測試那台機器有沒有 `.git`。 */
   readonly build?: StoredSessionBuild;
-  /** `--workspace` 原樣與解析它的 cwd：鍵檔落在工作區底下就不用它，同不變量量測記錄那條（`resolveInvariantLogPath`）。 */
+  /** `--workspace` 原樣與解析它的 cwd：鍵檔落在工作區底下就不用它。 */
   readonly workspace?: string;
   readonly cwd: string;
 }

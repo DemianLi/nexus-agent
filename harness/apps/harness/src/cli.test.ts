@@ -210,7 +210,7 @@ describe('一次性模式', () => {
     expect(stdout()).not.toContain('模型：');
   });
 
-  it('預設清單是十四顆功能 ＋ 八列 core 設定 ＋ 二十四列 harness 設定 ＋ 八個配套入口', async () => {
+  it('預設清單是十四顆功能 ＋ 八列 core 設定 ＋ 二十四列 harness 設定', async () => {
     // **這條是絆索，所以它翻面而不是變寬。** 原本是 `toEqual(['echo'])`——一條在守
     // 「不替誰決定該裝什麼」的線。[#120](https://github.com/DemianLi/nexus-agent/issues/120)
     // 讓計劃模式進來，理由寫在 `harness/apps/harness/cordis.yml` 的註解上（命令沒進預設清單就等於
@@ -219,8 +219,8 @@ describe('一次性模式', () => {
     //
     // **`goal` 這一條翻面了。** 上一張 PR 這裡寫的是 `not.toContain('goal')`，理由是
     // 「域在 `/goal` 落地之前沒有任何人打得到的入口」。`/goal` 落地了，理由就沒了——
-    // 而翻面之後這一行守的是同一件事的另一半：域進來的**位置**。它排在計劃模式之後、
-    // 所有配套入口之前，因為啟動時印的 `plugin：` 那一行按清單順序走。
+    // 而翻面之後這一行守的是同一件事的另一半：域進來的**位置**。它排在計劃模式之後，
+    // 因為啟動時印的 `plugin：` 那一行按清單順序走。
     //
     // **`todo` 這一條進來的理由與前兩個不同，所以它值得在這裡多一句**：它是三者裡唯一
     // 真的多一顆面向模型的工具的（每次請求多一份 schema 與描述），而它進得來是因為
@@ -238,7 +238,7 @@ describe('一次性模式', () => {
     // **`present` 進來的理由是交付卡片讀的事件只有它寫得出來**（[#441](https://github.com/DemianLi/nexus-agent/issues/441)）。
     // 它多一顆面向模型的工具；沒有工作區時工具照樣在、叫了回 `present requires a workspace`。
     const names = shipped.map((entry) => entry.plugin.name);
-    expect(names.filter((name) => !name.endsWith('-invariant'))).toEqual([
+    expect(names).toEqual([
       'echo',
       'agent-instructions',
       // **`skill-invocation` 進來的理由是人要叫得出只給人叫的技能**（[#1574](https://github.com/DemianLi/nexus-agent/issues/1574)）：
@@ -360,30 +360,6 @@ describe('一次性模式', () => {
       // 權限組合（#437）：`/permission` 是切沙箱與核准的唯一入口，沒有圍堵時什麼都不註冊。
       'permission-presets',
     ]);
-    // 八個配套入口裡有 `@nexus/plugin-workspace-changes` 的，**那個功能本身不在這份清單裡**：它要工作區的根，
-    // 只由 serve 經 `createCliAgent` 掛（#443）。
-    expect(names.filter((name) => name.endsWith('-invariant'))).toHaveLength(8);
-  });
-
-  it('**違規印到 stderr 而且帶前綴**——不是靠 runner 預設的 `console.error`', async () => {
-    // 這一條是 #107 的 (c) 的端到端驗收，而它必須走 `runCli`：`createCliAgent` 那一層
-    // 只證明第四個引數轉得下去，證不了 `runCli` 真的把 `printer.error` 接上去。
-    //
-    // **前綴是這條的重點**。違規跟 agent 的輸出落在同一個終端機上，沒有前綴就分不出
-    // 誰在講話；而它走 `printer.error` 也就順帶證明了它沒有繞過 `Printer`——繞過的話
-    // 這裡的 `stderr()` 會是空的，`console.error` 才有東西。
-    const { printer, stdout, stderr } = recorder();
-    await runCli({
-      argv: ['--patch', 'src/cli-invariant-violation.patch.yml', '說點什麼'],
-      input: new PassThrough(),
-      output: new PassThrough(),
-      printer,
-    });
-
-    expect(stderr()).toContain('[不變量] invariant violated by "@nexus/noisy": 看到 turn/start');
-    expect(stderr()).toContain('[不變量] invariant violated by "@nexus/noisy": 看到 turn/end');
-    // 沒有漏到 stdout——那裡是 agent 講話的地方。
-    expect(stdout()).not.toContain('[不變量]');
   });
 });
 

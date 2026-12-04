@@ -1,46 +1,37 @@
 /**
- * `@nexus/core` 的會話配套入口：turn 配對。
+ * 會話日誌的跨筆關係，對著**活的 `SessionLog`** 驗：已經寫進去的事件重播一遍，之後的逐顆跟著判。規則本身在
+ * `createSessionRelationshipChecker`（讀盤時第一筆違規就拒開的那一支）。
  *
  * 對應 [#101](https://github.com/DemianLi/nexus-agent/issues/101) 的驗收：合法序列不吵、
  * `turn/start` 疊在開著的輪上被抓到、`interrupt/raised` 落在輪外被抓到。
  *
  * **合法序列那幾條是照兩個生產者實際發的順序寫的**（`thread-pump.ts` 的 `#runOnce`、
- * `cli.ts` 的 `runTurn`），不是照型別想出來的——會在真流量上誤報的檢查比沒有檢查更糟。
+ * `cli.ts` 的 `runTurn`），不是照型別想出來的。
  */
 
 import { describe, expect, it } from 'vitest';
 
-import { createInvariantRunner } from './invariants.js';
-import type { InvariantCompanion, InvariantError } from './invariants.js';
-import { createRegistry } from './registry.js';
 import { SessionLog } from './session-log.js';
-import { coreInvariantPlugin, CORE_INVARIANT_PACKAGE } from './invariant.js';
-import { sessionInvariant } from './invariant.js';
+import type { SessionEvent } from './session-log.js';
+import { createSessionRelationshipChecker } from './session-relationships.js';
+import type { SessionRelationshipViolation } from './session-relationships.js';
 
-/** 接上配套入口，回傳收到的違規。 */
-function watch(log: SessionLog): InvariantError[] {
-  const violations: InvariantError[] = [];
-  const companion: InvariantCompanion = {
-    packageName: CORE_INVARIANT_PACKAGE,
-    installer: sessionInvariant,
-    origin: { id: 'core-invariant#0', name: 'core-invariant' },
+/** 接一份檢查到日誌上：先重播已經有的事件，再訂閱後續。回傳收到的違規。 */
+function watch(log: SessionLog): SessionRelationshipViolation[] {
+  const violations: SessionRelationshipViolation[] = [];
+  const checker = createSessionRelationshipChecker();
+  const accept = (event: SessionEvent): void => {
+    violations.push(...checker.accept(event));
   };
-  createInvariantRunner({
-    log,
-    companions: [companion],
-    onViolation: (error) => violations.push(error),
-    warn: (message) => {
-      throw new Error(`不該有 warn：${message}`);
-    },
-  });
+  for (const event of log.events) accept(event);
+  log.subscribe(accept);
   return violations;
 }
 
 describe('合法序列不吵', () => {
   it('走 default 分支的種類不參與 turn 配對——輪內輪外都不吵', () => {
-    // 這一條釘的是 `sessionInvariant` 的 `default` 分支：**後來加的事件種類歸它們自己的
-    // 擁有者**（goal 的耐久串由 `@nexus/plugin-goal` 的配套入口檢），這裡多管一句就會在
-    // 真流量上誤報。核心不能 import plugin，所以用核心自己的種類 `model/usage` 站同一個位置。
+    // 這一條釘的是檢查的 `default` 分支：**後來加的事件種類歸它們自己的擁有者**，
+    // 這裡多管一句就會在讀盤時把好的日誌拒開。核心不能 import plugin，所以用核心自己的種類 `model/usage` 站同一個位置。
     const log = new SessionLog('default-不干擾');
     const violations = watch(log);
     const usage = { inputTokens: 1, outputTokens: 1, totalTokens: 2 } as const;
@@ -117,7 +108,7 @@ describe('三條關係', () => {
     log.append('turn/start', { kind: 'message', text: '第二輪' });
 
     expect(violations).toHaveLength(1);
-    expect(violations[0]!.packageName).toBe('@nexus/core');
+    expect(violations[0]!.rule).toBe('turn-overlap');
     expect(violations[0]!.message).toContain('上一輪還開著');
     expect(violations[0]!.message).toContain('seq 1');
   });
@@ -237,7 +228,7 @@ describe('tool/call ↔ tool/result 配對', () => {
   });
 });
 
-/** [#266](https://github.com/DemianLi/nexus-agent/issues/266)：只檢結尾那一側，理由見 `invariant.ts`。 */
+/** [#266](https://github.com/DemianLi/nexus-agent/issues/266)：只檢結尾那一側，理由見 `session-relationships.ts` 的 `openModelCalls`。 */
 describe('model/start ↔ model/end', () => {
   it('一對一對、以及一顆沒結尾的開頭都不吵', () => {
     const log = new SessionLog('models');
@@ -293,19 +284,6 @@ describe('model/start ↔ model/end', () => {
     const violations = watch(resumed);
     resumed.append('model/end', {});
     expect(violations).toHaveLength(1);
-  });
-});
-
-describe('plugin', () => {
-  it('掛上去就認領 @nexus/core 這個名字', () => {
-    const registry = createRegistry();
-    const exit = registry.enter({ id: 'core-invariant#0', name: 'core-invariant' });
-    coreInvariantPlugin.apply(registry);
-    exit();
-
-    const companions = registry.invariants.companions();
-    expect(companions).toHaveLength(1);
-    expect(companions[0]!.packageName).toBe('@nexus/core');
   });
 });
 

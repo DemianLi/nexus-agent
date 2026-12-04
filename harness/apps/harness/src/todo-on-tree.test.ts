@@ -3,8 +3,7 @@
  * 的第三段）：驗收 B、D、E。量的是產品路徑——真的 `createCordisRoot`、真的 `loadDefaultPlugins`（帶樹）、真的寫入口
  * `changePlugin`、真的相容層 `assembly.create`（serve 每條 thread 一次）、真的 `attachSessions`；不手搭 `ctx.plugin`。
  *
- * 驗收 A（SDK lint、一致性套件）在 `harness/packages/nexus-plugin-todo` 與 `migrated-plugin-gate.test.ts`；排除只蓋到 `src/invariant.ts` 的
- * 量法在 `harness/packages/nexus-plugin-todo/src/eslint-exclusion.test.ts`。驗收 C（golden）是一次性錄製，不在這個檔，做法與數字寫在 PR 內文。
+ * 驗收 A（SDK lint、一致性套件）在 `harness/packages/nexus-plugin-todo` 與 `migrated-plugin-gate.test.ts`。驗收 C（golden）是一次性錄製，不在這個檔，做法與數字寫在 PR 內文。
  *
  * **E 的核心風險**：今天 serve 每條 thread 只綁一張註冊表，`forCall` 根本不讀 `thread_id`；改成行程級之後，行程裡只要活著兩條
  * 以上的 thread，**每一次呼叫都要靠 `thread_id` 認出主人**。所以這一檔所有「第二條 thread 活著」的格子，都先把另一條 thread
@@ -194,7 +193,7 @@ async function callBare(
 }
 
 describe('B：出貨清單上的 todo 經樹進來，位置與名字不變', () => {
-  it('是橋接列、樹上 todo 那一列與會話查找那一列都 ACTIVE、沒有掉列；啟動稽核過；快照上是 mounted；todo-invariant 仍在相容層', async () => {
+  it('是橋接列、樹上 todo 那一列與會話查找那一列都 ACTIVE、沒有掉列；啟動稽核過；快照上是 mounted', async () => {
     const { env } = home();
     const root = newRoot();
     const loaded = await loadDefaultPlugins({ env, warn: warnNothing }, { tree: root.tree });
@@ -209,17 +208,6 @@ describe('B：出貨清單上的 todo 經樹進來，位置與名字不變', () 
     const tree = await root.tree.context();
     expect(tree.loader.resolve(`include:${ID}`).fiber?.ctx.fiber.state).toBe(2);
     expect(tree.loader.resolve('session-lookup').fiber?.ctx.fiber.state).toBe(2);
-
-    // `todo-invariant` 是同一個套件的另一個入口（`./invariant`），仍是相容層的列：不是橋接列、不在樹上。
-    const invariantEntry = loaded.plugins.find(
-      (candidate) => loaded.rows.get(candidate)?.id === 'todo-invariant',
-    );
-    expect(invariantEntry).toBeDefined();
-    expect(invariantEntry !== undefined && isBridgeEntry(invariantEntry)).toBe(false);
-    expect(loaded.rows.get(invariantEntry as never)).toEqual({
-      id: 'todo-invariant',
-      module: '@nexus/plugin-todo/invariant',
-    });
 
     const source = {
       entries: loaded.entries,
@@ -238,10 +226,6 @@ describe('B：出貨清單上的 todo 經樹進來，位置與名字不變', () 
       running: { state: 'mounted' },
       saved: { state: 'mounted' },
       sync: 'same',
-    });
-    expect(snapshot.rows.find((row) => row.id === 'todo-invariant')).toMatchObject({
-      module: '@nexus/plugin-todo/invariant',
-      running: { state: 'mounted' },
     });
   }, 60000);
 

@@ -409,7 +409,7 @@ export interface AnswerEntry {
  */
 export interface DeliverablesEntry {
   readonly kind: 'deliverables';
-  /** `deliverables:<callId>`：確定值，當 React key。同一個 `callId` 第二次出現就忽略，同 harness 的配套入口。 */
+  /** `deliverables:<callId>`：確定值，當 React key。同一個 `callId` 第二次出現就忽略。 */
   readonly id: string;
   /** 那次 `present` 呼叫的 `tool_call_id`。 */
   readonly callId: string;

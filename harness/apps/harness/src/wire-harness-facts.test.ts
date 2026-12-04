@@ -38,7 +38,7 @@ import {
 } from '@nexus/wire';
 import { describe, expect, it } from 'vitest';
 
-import { repositoryRoot } from './package-invariants.js';
+import { repositoryRoot } from './repository-root.js';
 import { TURN_TIMEOUT_REASON as HARNESS_TURN_TIMEOUT_REASON } from './settings/turn-timeout.js';
 
 const root = repositoryRoot();

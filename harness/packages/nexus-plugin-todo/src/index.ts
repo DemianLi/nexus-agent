@@ -21,10 +21,7 @@
  * ——狀態活在 graph state。**那條路我們不走，而且它按 docs/plugin-contract.md〈偏離〉 標註不了偏離**：偏離條款
  * 要求「現有基礎建設表達不出來」，但事件路我們表達得出來（`@nexus/plugin-goal` 就走這條）。
  *
- * 真正的判準是**誰看得見**。走 graph state 的狀態不進日誌，所以不變量配套入口看不到、
- * 遙測協調器也鏡像不到——`@nexus/plugin-plan-mode` 的 `invariant.ts` 第一節就叫「檢不到
- * 的那一條」。而 dsh 對 todo 唯一真的在檢的規則（`todo/write` 只能在開著的輪裡 append）
- * 只有走事件路才檢得到。見 [`./invariant.ts`](./invariant.ts)。
+ * 真正的判準是**誰看得見**。走 graph state 的狀態不進日誌，遙測協調器鏡像不到、讀盤也看不到。
  *
  * ## 單一所有者：subagent 各自一份，**所以它不是 `rootOnly`**
  *
@@ -74,9 +71,6 @@
  *
  * **舊的 `NexusPlugin` 外殼搬走了**（`harness/apps/harness/src/todo.fixture.ts`，同 echo、skills、feedback、ask-user 的前例）：還在
  * 相容層組裝的測試經它掛這顆工具，它與樹上這一列共用 {@link createTodoTool}，所以兩邊的工具本體是同一份程式碼。
- *
- * **`src/invariant.ts` 不在這條路上**：配套入口還是相容層的列（`todo-invariant`），它 import `@nexus/core` 並寫 `NexusPlugin`。
- * 它從 SDK lint 排除（偏離，登記在 `docs/plugin-contract.md`；撤除條件是 2026-11-03 配套入口重審）。
  *
  * @see [#132](https://github.com/DemianLi/nexus-agent/issues/132)
  * @module
@@ -216,8 +210,7 @@ export function todoCountsMessage(todos: readonly TodoItem[]): string {
  * 工具**觀測不到執行期的並行**，所以這是部署方要拍的板，不是工具猜得出來的東西。它同時
  * 決定模型看到的描述（見 {@link todoToolDescription}）與拒絕條件，兩者必須是同一個答案。
  *
- * **不變量刻意不跟著它走**：一份在允許並行時寫下的日誌，在政策收緊之後仍然要回放得了。
- * 見 [`./invariant.ts`](./invariant.ts)。
+ * **讀回日誌時不套它**：一份在允許並行時寫下的日誌，在政策收緊之後仍然要回放得了。
  */
 export const todoConfigSchema = z.strictObject({
   allowParallelInProgress: z.boolean(),

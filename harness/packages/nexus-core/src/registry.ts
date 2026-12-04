@@ -6,19 +6,18 @@
  * `permissions` / `approvals`）沒有名字可撞，走匿名追加。折疊成
  * `createDeepAgent` 參數的部分在 {@link ./fold.ts}（`prompt` 的段折成 `middleware` 裡的轉接格，#2414）。
  *
- * 外加十條**不折進 `createDeepAgent` 任何參數**的通道，所以它們不算進那十個：
+ * 外加九條**不折進 `createDeepAgent` 任何參數**的通道，所以它們不算進那十個：
  * {@link LifecycleRegistrationPoint} 回答「這些東西怎麼收掉」，
  * {@link TelemetryRegistrationPoint} 回答「送出去之前怎麼洗」，
- * {@link InvariantRegistrationPoint} 回答「這個會話發生的事有沒有破壞誰的約定」，
  * {@link CommandRegistrationPoint} 回答「人打得出哪些斜線命令」，
  * {@link SessionRegistrationPoint} 回答「誰拿得到這個會話的日誌」，
  * {@link ProjectionRegistrationPoint} 回答「web 看得到哪些從日誌折出來的狀態」（[#1026](https://github.com/DemianLi/nexus-agent/issues/1026)），
  * {@link EventRegistrationPoint} 回答「誰在匯流排的哪個事件上掛了監聽者」（[#1217](https://github.com/DemianLi/nexus-agent/issues/1217)），
  * {@link ServiceRegistrationPoint} 回答「這次組裝的協作者從哪裡拿」（[#459](https://github.com/DemianLi/nexus-agent/issues/459)），
  * {@link PluginLogger} 回答「掛上的時候有什麼要跟人講」（[#751](https://github.com/DemianLi/nexus-agent/issues/751)）。
- * 十個註冊點回答的是「這個 agent 由什麼組成」，與上面那十條正交。
+ * 十個註冊點回答的是「這個 agent 由什麼組成」，與上面那九條正交。
  *
- * **第十條是唯一一條沒有人往裡面註冊東西的**：{@link DisabledEntryView | disabledEntries}
+ * **第九條是唯一一條沒有人往裡面註冊東西的**：{@link DisabledEntryView | disabledEntries}
  * 回答「產生這個 registry 的那份清單說了什麼」，是唯讀視圖而不是註冊點
  * （[#456](https://github.com/DemianLi/nexus-agent/issues/456)）。它進得了這份清單是因為
  * 它確實是 `PluginRegistry` 的一個欄位，而那個數字有絆索在數（`registry-channel-count.test.ts`）。
@@ -49,12 +48,10 @@ import { AnonymousEntries, CapabilitySet, NamedEntries } from './entries.js';
 import type { NamedEntry } from './entries.js';
 import { formatOrigin } from './plugin.js';
 import type { PluginOrigin } from './plugin.js';
-import { duplicateCompanionError } from './invariants.js';
 import { normalizeProjectionUnit } from './projections.js';
 import { assertMiddleSection, PLUGIN_SECTION_ORDERS } from './prompt-sections.js';
 import type { MiddleSection } from './prompt-sections.js';
 import type { ProjectionUnit } from './projections.js';
-import type { InvariantCompanion, InvariantInstaller } from './invariants.js';
 import type { SessionInstaller } from './sessions.js';
 import { callThreadId, toolCallSessionAddress } from './session-address.js';
 import type { SessionAddress } from './session-address.js';
@@ -811,59 +808,6 @@ export interface TelemetryRegistrationPoint {
 }
 
 /**
- * `invariants` 通道：各 package 註冊**自己擁有的跨筆關係**的檢查。
- *
- * 註冊表自己一條產品檢查都沒有——這是 dsh 的核心設計，檢查放在擁有者旁邊。
- * 只註冊而沒有人接線時什麼都不會跑；接線在
- * {@link ./invariants.ts | createInvariantRunner}。
- *
- * **與 dsh 的偏離**（docs/plugin-contract.md〈偏離〉 的偏離規則），四條：
- *
- * 1. **Cordis `ctx.effect` ＋子 fiber** —— dsh 的 `register()` 開一個子
- *    `ctx.plugin(installer)`、await 它的 setup、失敗原子 dispose 並收回保留。
- *    `deepagents` / LangChain JS / LangGraph JS 都沒有 fiber 這個東西，我們每個註冊點
- *    回的是裸 `() => void`。退到：註冊只保留名字，安裝與失敗回滾歸 runner 那一格。
- * 2. **`installer.inject`** —— dsh 用它宣告子 fiber 拿得到哪些服務。我們沒有 service
- *    locator，`PluginRegistry` 是固定的一組註冊點。退到：installer 收一個明確的
- *    {@link InvariantSubject}。
- *
- *    **那個 subject 交出什麼，這一格就是全部的答案**，所以它交出什麼要照 dsh 的答案來。
- *    dsh 的註冊表交給配套入口的是一個乾淨的子 context，一份 session 都不帶；要看得到
- *    session 的配套入口自己 `inject: ['sessions']`，而那樣拿到的 `Session` 寫得動。
- *    也就是說**寫入不是被禁止，是要另外去要**。[#127](https://github.com/DemianLi/nexus-agent/issues/127)
- *    之後我們一樣：subject 上的日誌收窄成
- *    {@link ./session-log.ts | SessionLogView}，要寫的走
- *    {@link ./sessions.ts | registry.sessions}。
- * 3. **一次註冊看所有 session** —— dsh 有 `ctx.sessions.list()` ＋ `session/created`。
- *    **這一條補上了**（[#137](https://github.com/DemianLi/nexus-agent/issues/137)）：
- *    {@link ./session-registry.ts | SessionRegistry} 就是那個服務，`observe()` 就是那兩行。
- *    installer 仍然**每一份會話各跑一次**——那不是退讓，dsh 的配套入口也是每一份 session
- *    各 seed 一次（`packages/core/session/src/invariant.ts:218-220`）。差別只在誰負責掃：
- *    以前是組裝點手接，現在是註冊表。
- * 4. **違規的去處** —— dsh 的 `fail()` 從報告它的 context 拋出去；我們這側日誌會把
- *    listener 的拋錯吞成 warn（#99 刻意的）。退到：runner 擁有訂閱、接住
- *    `InvariantError` 轉給 `onViolation`。**看得見，但否決不了**（[#101](https://github.com/DemianLi/nexus-agent/issues/101) 的決定 b）。
- *
- * schemastery ＋ cordis-loader 的 config 驗證退到工廠函式裡的值檢查，同
- * [#100](https://github.com/DemianLi/nexus-agent/pull/100) 已標註過的那一條。
- */
-export interface InvariantRegistrationPoint {
-  /**
-   * 註冊一個 package 的配套入口。**包名在這裡被保留**，即使之後過濾器讓它不裝——
-   * 保留是為了兩個 plugin 不會靜默認領同一個名字。
-   * @param packageName - 完整 package 名，表內唯一。
-   * @param installer - 裝這個 package 檢查的函式。
-   * @returns 只撤銷這一次註冊的冪等 undo。
-   */
-  register(packageName: string, installer: InvariantInstaller): () => void;
-  /**
-   * 目前註冊著的配套入口。接線那一層讀它。
-   * @returns 依註冊順序的每一筆，帶著包名與是誰註冊的。
-   */
-  companions(): InvariantCompanion[];
-}
-
-/**
  * `commands` 通道：**人打的斜線命令**。
  *
  * **它與十個註冊點不同軸**，理由同 lifecycle 與 telemetry：產物不進 `createDeepAgent`
@@ -930,11 +874,9 @@ export interface ProjectionRegistrationPoint {
  * 接線在組裝點（`harness/apps/harness/src/agent-factory.ts` 的 `attachSession`），而且**每一份
  * 日誌各接一次**——CLI 一份、web 那條每個 thread 一份。
  *
- * **交出去的日誌是可寫的**，理由與否掉沿用 `invariants` 的兩條見
- * {@link ./sessions.ts | SessionSubject}。
+ * **交出去的日誌是可寫的**，理由見 {@link ./sessions.ts | SessionSubject}。
  *
- * **不具名，同 `approvals` 與 `middleware`。** `invariants` 那條路保留包名是因為包名會
- * 出現在每一則違規訊息裡；這裡沒有那種訊息，強加一條「一個包名一位」的唯一性規則會擋
+ * **不具名，同 `approvals` 與 `middleware`。** 強加一條「一個包名一位」的唯一性規則會擋
  * 掉一個合法的組裝（同一個 plugin 掛兩次，各自參與），而換不到任何診斷。註冊者的身分
  * 照樣記著——`origin` 在，安裝失敗指得出是誰。
  */
@@ -1137,7 +1079,6 @@ export interface PluginRegistry {
   readonly prompt: PromptSectionRegistrationPoint;
   readonly lifecycle: LifecycleRegistrationPoint;
   readonly telemetry: TelemetryRegistrationPoint;
-  readonly invariants: InvariantRegistrationPoint;
   readonly commands: CommandRegistrationPoint;
   readonly sessions: SessionRegistrationPoint;
   readonly projections: ProjectionRegistrationPoint;
@@ -1488,7 +1429,6 @@ export function createRegistry(options: CreateRegistryOptions = {}): InternalPlu
   const sessionInstallers = new AnonymousEntries<SessionInstaller>();
   const disposers = new AnonymousEntries<Disposer>();
   const redactRules = new AnonymousEntries<SessionTelemetryRedactRule>();
-  const companions = new NamedEntries<InvariantInstaller>(duplicateCompanionError);
   const projectionEntries = new NamedEntries<ProjectionUnit>(
     (key, existing, incoming) =>
       new Error(
@@ -1782,22 +1722,6 @@ export function createRegistry(options: CreateRegistryOptions = {}): InternalPlu
     rules: () => [...redactRules.entries()],
   };
 
-  const invariantPoint: InvariantRegistrationPoint = {
-    register: (packageName, installer) =>
-      effect('invariants.register()', (origin) => {
-        if (packageName.length === 0 || packageName.trim() !== packageName) {
-          throw new Error(`${formatOrigin(origin)} 註冊的不變量包名不能是空的、也不能帶前後空白。`);
-        }
-        return companions.insert(packageName, installer, origin);
-      }),
-    companions: () =>
-      [...companions.entries()].map(([packageName, entry]) => ({
-        packageName,
-        installer: entry.value,
-        origin: entry.origin,
-      })),
-  };
-
   const commandPoint: CommandRegistrationPoint = {
     register: (definition) =>
       effect('commands.register()', (origin) => {
@@ -1953,7 +1877,6 @@ export function createRegistry(options: CreateRegistryOptions = {}): InternalPlu
     prompt: promptPoint,
     lifecycle: lifecyclePoint,
     telemetry: telemetryPoint,
-    invariants: invariantPoint,
     commands: commandPoint,
     sessions: sessionPoint,
     projections: projectionPoint,

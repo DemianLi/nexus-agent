@@ -6,7 +6,6 @@
   "main": "lib/index.js",
   "exports": {
     ".": "./lib/index.js",
-    "./invariant": "./lib/invariant.js",
     "./src/*": "./src/*",
     "./package.json": "./package.json"
   },

@@ -1,7 +1,7 @@
 /**
  * 遷出的插件 gate 的測試（[#1420](https://github.com/DemianLi/nexus-agent/issues/1420) 驗收 C、D、E）。
  *
- * 照 `package-invariants.test.ts` 的兩半：
+ * 兩半：
  *
  * 1. **對著真的 repo 跑**：掃得到的套件數與遷出的集合**寫死成實數**。掃描根寫壞、入口讀錯、判別式換了——這幾種
  *    缺陷會讓 gate 掃到空集合然後回報零違規，也就是永遠綠。一個永遠綠的 gate 比沒有 gate 更糟。
@@ -29,12 +29,12 @@ import {
   v2Packages,
 } from './migrated-plugin-gate.js';
 import type { LoadedNamespace, PluginPackage } from './migrated-plugin-gate.js';
-import { repositoryRoot } from './package-invariants.js';
+import { repositoryRoot } from './repository-root.js';
 
 const ROOT = repositoryRoot();
 
 /** 這個 repo 現在有的插件套件數。**寫死**：拿掃描的結果自己比自己驗不出東西。 */
-const EXPECTED_PLUGIN_PACKAGES = 22;
+const EXPECTED_PLUGIN_PACKAGES = 21;
 const EXPECTED_V2 = [
   '@nexus/plugin-agent-instructions',
   '@nexus/plugin-ask-user',
@@ -103,8 +103,6 @@ describe('對著真的 repo：掃得到、判得對、零違規', () => {
 const PLAN_MODE_SRC = 'harness/packages/nexus-plugin-plan-mode/src';
 /** 封閉的例外：留在相容層的那一格，檔 → 撤除它的卡。今天是空的，多出任何一格就紅。 */
 const PLAN_MODE_COMPAT_EXCEPTIONS: Readonly<Record<string, string>> = {};
-/** 相容層的配套入口（`plan-mode-invariant` 那一列）。 */
-const PLAN_MODE_COMPANIONS: readonly string[] = ['invariant.ts'];
 
 const COMPAT_SPECIFIER =
   /^(?:@nexus\/core(?:\/.*)?|@langchain\/.+|langchain(?:\/.*)?|deepagents(?:\/.*)?)$/u;
@@ -158,16 +156,13 @@ function compatImportersIn(dir: string): Record<string, string[]> {
 }
 
 describe('plan-mode 還留在相容層的 import 是封閉清單（#2551）', () => {
-  it('掃到的檔正好是配套入口，多一個或少一個都紅', () => {
+  it('掃到的檔正好是列出的例外，多一個或少一個都紅', () => {
     const importers = compatImportersIn(join(ROOT, PLAN_MODE_SRC));
-    expect(Object.keys(importers).sort()).toEqual(
-      [...Object.keys(PLAN_MODE_COMPAT_EXCEPTIONS), ...PLAN_MODE_COMPANIONS].sort(),
-    );
+    expect(Object.keys(importers).sort()).toEqual(Object.keys(PLAN_MODE_COMPAT_EXCEPTIONS).sort());
   });
 
   it('沒有例外；產品入口 index.ts 不在裡面', () => {
     expect(PLAN_MODE_COMPAT_EXCEPTIONS).toEqual({});
-    expect(PLAN_MODE_COMPANIONS).toEqual(['invariant.ts']);
     expect(compatImportersIn(join(ROOT, PLAN_MODE_SRC))['index.ts']).toBeUndefined();
   });
 

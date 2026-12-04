@@ -114,10 +114,6 @@ export const PACKAGE_MANIFEST: Readonly<Record<string, PackageExpectation>> = {
     reason: '每次 agent 呼叫開頭把工作區的 AGENTS.md 當一則使用者訊息注入（不是系統提示詞）。',
   },
   'nexus-plugin-ask-user': { kind: 'shipped', reason: '`ask_user_question`。' },
-  'nexus-plugin-commands': {
-    kind: 'none',
-    reason: '只有命令事件的不變量配套入口（解析與執行在底座 `@nexus/commands`），沒有工具。',
-  },
   'nexus-plugin-echo': { kind: 'disabled', reason: '`echo`，示範工具，出廠停用。' },
   'nexus-plugin-feedback': {
     kind: 'none',

@@ -1,26 +1,7 @@
 /**
  * `sessions` 通道的詞彙與接線：**哪些 plugin 拿得到這個會話的日誌**。
  *
- * 這是第十四個註冊點，而它補的是一個一直都在的缺口：註冊表的另外十三個通道，沒有一個
- * 的名字說得出「我要讀寫會話日誌」。
- *
- * ## 為什麼不沿用 `invariants`
- *
- * **寫這個通道的時候，技術上沿用得了**——{@link ./invariants.ts | InvariantSubject} 交出的
- * 就是一份完整的、可寫的 {@link ./session-log.ts | SessionLog}，上面有 `append()`。所以
- * 「plugin 拿不到日誌」從來不是真的；真的那件事是**沒有一個通道的名字承認它**。沿用有
- * 兩個代價：
- *
- * 1. **名不副實。** 「誰能寫會話日誌」會永遠藏在一個叫不變量的通道裡，而那個通道的
- *    文件從頭到尾在講「只觀察、否決不了」。
- * 2. **拒絕沒有地方回。** 那條路的 `fail` 型別是 `never`——它只表達得出「約定破了」。
- *    goal 這種域有大量**可預期的拒絕**（`GOAL_STALE_REVISION` 是正常的併發結果，不是
- *    誰的 bug），那些要回給呼叫的人，不是回給違規回報器。
- *
- * **現在連技術上都沿用不了了。** [#127](https://github.com/DemianLi/nexus-agent/issues/127)
- * 把 `InvariantSubject.log` 收窄成 {@link ./session-log.ts | SessionLogView}，那條路上沒有
- * `append()`。那不是後來多長出來的限制，是同一個判斷的另一半：上面第 1 點說那個通道名不
- * 副實，收窄就是把型別改成跟名字一致。**要寫會話日誌的路今天只有這一條。**
+ * 註冊表上只有這一個通道的名字說得出「我要讀寫會話日誌」。
  *
  * ## 與 dsh 的偏離
  *
@@ -29,13 +10,10 @@
  * 與 `wire.view`，由註冊表負責重放與 checkpoint。
  *
  * **前半補上了**（#137）：{@link ./session-registry.ts | SessionRegistry} 就是那個服務，
- * 一次組裝一張，`observe()` 就是那兩行。installer 仍然**每一份會話各跑一次**，而那不是
- * 退讓——dsh 的配套入口也是每一份 session 各 seed 一次
- * （`packages/core/session/src/invariant.ts:218-220`）。
+ * 一次組裝一張，`observe()` 就是那兩行。installer 仍然**每一份會話各跑一次**。
  *
  * **後半還沒有**：投影仍然自己持在 closure 裡，沒有 `stateVersion`、沒有 `wire.view`、
- * 沒有註冊表負責的重放與 checkpoint。同 {@link ./invariants.ts | InvariantSubject}
- * 標過的那一條，代價也一樣。
+ * 沒有註冊表負責的重放與 checkpoint。
  *
  * ## 模型工具走的是隔壁那條，不是這一條
  *
@@ -67,8 +45,7 @@ import type { SessionEvent, SessionLog, SessionLogView } from './session-log.js'
  * 一個參與者拿到的東西。
  *
  * **`log` 是可寫的，而那正是這個通道存在的理由。** 拿到它的人記得下 `goal/change` 這種
- * 權威 domain 事件——`invariants` 那條路交出的是同一份日誌的
- * {@link ./session-log.ts | SessionLogView}，只看得到；能力歸能力，兩條路一人一半。
+ * 權威 domain 事件。
  */
 export interface SessionSubject {
   /**
@@ -87,8 +64,7 @@ export interface SessionSubject {
    * 這條 thread 的 root 日誌，**唯讀**（[#1491](https://github.com/DemianLi/nexus-agent/issues/1491) Q2-1）。
    *
    * 子代理的參與者有時要看父代理當下的狀態（例如 `@nexus/plugin-permission-presets` 要知道父代理的核准政策才推得出組合名）；
-   * 子代理自己的 `address` 只帶 `runId`，查不到 root 日誌。**所有參與者都不能經由它寫 root**：型別是 {@link SessionLogView}
-   * （不變量那條路交的同一個型別，見 `invariants.ts`）。「誰寫 root 日誌，誰就移得動 fence 與閘門」（#1494）這句話靠它成立——
+   * 子代理自己的 `address` 只帶 `runId`，查不到 root 日誌。**所有參與者都不能經由它寫 root**：型別是 {@link SessionLogView}。「誰寫 root 日誌，誰就移得動 fence 與閘門」（#1494）這句話靠它成立——
    * 交出一份可寫的 root 日誌，等於每一位相容層參與者都能移動兩顆控制器。
    *
    * 參與者本身就是 root 時，它就是 {@link log} 的唯讀視圖。**必填**：生產碼只有一處建構點（`agent-factory.ts`）。
@@ -149,20 +125,18 @@ export interface SessionRunnerOptions {
 /**
  * 把一份日誌接上註冊著的參與者，**每一個各裝一次**。
  *
- * 三件事與 {@link ./invariants.ts | createInvariantRunner} 一樣，理由也一樣：
+ * 三條規矩：
  *
  * 1. **裝到一半失敗就整個不算**——那個參與者掛上的觀察者全部拿掉，在這一份日誌上就當
- *    沒裝過，其他參與者照裝。**已經寫進日誌的東西收不回來**：append 是定案的，這一點
- *    與 `invariants` 那條路不同，因為那條路的參與者寫不了東西。
+ *    沒裝過，其他參與者照裝。**已經寫進日誌的東西收不回來**：append 是定案的。
  * 2. **訂閱歸這裡擁有**，一份日誌只掛一個 listener，事件進來再分給每一位。
  * 3. **參與者拋錯被圍堵成一行 warn**——一個參與者壞掉不該餓死其他參與者，也不該扳倒
  *    agent loop。**所以參與者自己要有辦法把壞掉的狀態記下來**：`@nexus/plugin-goal`
  *    的折疊就是這樣做的（第一次重放失敗就把理由扣住，之後每一次讀與每一次變更都拒絕），
  *    不然「折疊壞了」與「什麼都沒發生」在外面看起來一模一樣。
  *
- * **與 `createInvariantRunner` 不同的那一件：`observe()` 當場就生效，不是等這一輪裝完
- * 才一起掛上。** 那邊可以先暫存再一起採用，因為不變量只看不寫；這裡的參與者寫得動日誌，
- * 而暫存的話「安裝期寫進去的那一筆」會落在自己的觀察者掛上之前——寫的人讀回來會看到一份
+ * **`observe()` 當場就生效，不是等這一輪裝完才一起掛上。** 參與者寫得動日誌，
+ * 暫存的話「安裝期寫進去的那一筆」會落在自己的觀察者掛上之前——寫的人讀回來會看到一份
  * 沒有那一筆的狀態。見 {@link SessionSubject.observe}。
  *
  * `dispatch` 跑在 `SessionLog` 的 `#publishing` 期間，所以 listener **不能回頭

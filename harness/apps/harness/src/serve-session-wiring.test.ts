@@ -1,13 +1,10 @@
 /**
- * **serve 的每條 thread 真的接上了不變量與遙測**——[#668](https://github.com/DemianLi/nexus-agent/issues/668)
+ * **serve 的每條 thread 真的接上了參與者與遙測**——[#668](https://github.com/DemianLi/nexus-agent/issues/668)
  * 的突變驗收。
  *
- * 以前 `ThreadAgent` 上的接線口全是選配，`serve.ts` 少轉交 `attachInvariants` 或 `attachTelemetry`
- * 既不報型別錯誤、`wire-handler.ts` 用 `?.()` 也不報執行期錯誤，而且沒有任何測試會紅：這個檔以前不存在，
- * web 路徑上的測試全是手搭 `ThreadAgent`。現在口只有一個而且必填（`AttachSessions`），這個檔補上**行為**那一半：
- * 走 `runServe`，插一顆探針，跑一輪，看探針的回音真的出來。
+ * `AttachSessions` 是一個必填的口；這個檔守**行為**那一半：走 `runServe`，插一顆探針，跑一輪，看探針的回音真的出來。
  *
- * 突變（量過）：拿掉 `session-attach.ts` 的 `attachInvariants(sessions)` 或 `attachTelemetry(sessions)` 其中一行，
+ * 突變（量過）：拿掉 `session-attach.ts` 的 `attachSession(sessions, backgroundPort)` 或 `attachTelemetry(sessions)` 其中一行，
  * 對應那一條紅。
  *
  * **零憑證、零外部連線**：模型是出貨的假腳本。
@@ -18,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { foldTurn, serveClient } from './fixtures.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
-import { probeSink, resetProbeSink, WIRING_PROBE_PACKAGE } from './serve-session-wiring.fixture.js';
+import { joinedSessions, probeSink, resetProbeSink } from './serve-session-wiring.fixture.js';
 
 const PATCH = new URL('./serve-session-wiring.patch.yml', import.meta.url).pathname;
 
@@ -34,10 +31,10 @@ afterEach(async () => {
   running = undefined;
 });
 
-async function oneTurn(threadId: string, log: (line: string) => void = () => undefined) {
+async function oneTurn(threadId: string) {
   running = await runServe({
     argv: ['--port', '0', '--patch', PATCH],
-    log,
+    log: () => undefined,
     env: {},
   });
   const client = await serveClient(running as RunningServe);
@@ -47,21 +44,10 @@ async function oneTurn(threadId: string, log: (line: string) => void = () => und
 }
 
 describe('serve 的 thread 接上了會話消費者', () => {
-  it('不變量：探針看到 turn/start 就報，違規以 error 等級進伺服器日誌（#1534）', async () => {
-    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const lines: string[] = [];
-    await oneTurn('wiring-invariant', (line) => lines.push(line));
-    expect(lines).toContainEqual(
-      expect.stringMatching(
-        new RegExp(
-          ` \\[E\\] invariant invariant violated by "${WIRING_PROBE_PACKAGE}": 看到 turn/start$`,
-        ),
-      ),
-    );
-    // 不再走 runner 預設的 `console.error`。
-    expect(spy.mock.calls.map((call) => String(call[0]))).not.toContain(
-      `invariant violated by "${WIRING_PROBE_PACKAGE}": 看到 turn/start`,
-    );
+  it('參與者：這條 thread 的日誌交到了探針手上', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await oneTurn('wiring-participant');
+    expect(joinedSessions).toContain('wiring-participant');
   });
 
   it('遙測：這條 thread 的記錄進了後端，號是 threadId', async () => {

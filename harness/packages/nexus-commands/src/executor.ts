@@ -163,7 +163,7 @@ function withAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
  * 在註冊表的邊界上驗 handler 的回傳值。
  *
  * **handler 是別人寫的**，回傳值進日誌之前要先確定它是那個形狀——`command/done` 的
- * `kind` 壞掉，配對不變量就檢查了一個不存在的東西。
+ * `kind` 壞掉，讀它的人拿到的就是一個不存在的結果。
  */
 function normalizeResult(command: string, value: unknown): CommandResult {
   if (typeof value !== 'object' || value === null || !('kind' in value)) {
@@ -251,9 +251,8 @@ export interface CommandExecutor {
 /**
  * 建一個命令發派面。
  *
- * **序列性是這個形狀的前提，也是不變量檢查的依據**：一個 REPL 一次只跑一個命令，
- * `execute` 回來之前不會有第二次。並行呼叫同一個執行器會讓兩次執行在日誌裡交錯，
- * 而 `@nexus/plugin-commands/invariant` 的配套入口會把那件事報成違規——那是對的，不是誤報。
+ * **序列性是這個形狀的前提**：一個 REPL 一次只跑一個命令，`execute` 回來之前不會有第二次。
+ * 並行呼叫同一個執行器會讓兩次執行在日誌裡交錯，同目錄的 `command-pairing.test.ts` 把那件事當缺陷。
  *
  * `command/run`／`command/done` 由執行器寫進宿主傳入的 `sessionLog`；REPL 與 `serve` 各建一個。
  *

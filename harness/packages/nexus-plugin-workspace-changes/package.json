@@ -7,7 +7,6 @@
   "exports": {
     ".": "./lib/index.js",
     "./types": "./lib/types.js",
-    "./invariant": "./lib/invariant.js",
     "./src/*": "./src/*",
     "./package.json": "./package.json"
   },

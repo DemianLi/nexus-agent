@@ -7,7 +7,6 @@
   "exports": {
     ".": "./lib/index.js",
     "./approval-gate": "./lib/approval.js",
-    "./invariant": "./lib/invariant.js",
     "./model-usage": "./lib/model-usage.js",
     "./observation-policy": "./lib/observation.js",
     "./repeat-reminder": "./lib/repeat-reminder.js",
