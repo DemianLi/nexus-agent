@@ -58,7 +58,7 @@ it('每次都重新取：服務換了一份，下一次呼叫讀到新的', () =
   expect(() => access.source()).toThrow(SandboxModeUnavailableError);
 });
 
-it('有 --workspace 而 sandbox-policy 那一列沒提供服務：組裝拒絕', async () => {
+it('有 --workspace 而 sandbox-policy 那一列沒提供服務：組裝拒絕，啟動試組放行', async () => {
   const workspace = mkdtempSync(join(tmpdir(), 'nexus-mode-missing-'));
   temporary.push(workspace);
   const plugins = (await shippedPlugins()).map((entry) =>
@@ -69,4 +69,9 @@ it('有 --workspace 而 sandbox-policy 那一列沒提供服務：組裝拒絕',
   await expect(createCliAgent({ live: false, workspace }, plugins, workspace)).rejects.toThrow(
     `${SANDBOX_MODE_SERVICE} 服務沒有這條 thread`,
   );
+  // 啟動試組（`kernelRowsPending`）時內核的列還沒起來：同一份清單照樣組得起來。
+  const trial = await createCliAgent({ live: false, workspace }, plugins, workspace, {
+    kernelRowsPending: true,
+  });
+  await trial.dispose();
 });

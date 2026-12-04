@@ -58,8 +58,10 @@ describe('apply（行程級）', () => {
       log: { info: () => {} },
       tools: { threadSource: (source: unknown) => registered.push(source) },
     } as unknown as Handles;
-    plugin.apply(handles, {}, controller.signal);
+    const provided = plugin.apply(handles, {}, controller.signal);
     expect(registered).toEqual([]);
+    // manifest 宣告了 `provides`，abort 也要交出來。
+    expect(provided).toHaveProperty('sandboxMode');
   });
 });
 
