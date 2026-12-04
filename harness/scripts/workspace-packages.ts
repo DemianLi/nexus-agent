@@ -33,7 +33,7 @@ export interface Manifest {
 
 /** 開發時一個說法（套件名、subpath、`#` 開頭的 imports）對到哪個來源檔。 */
 export interface Alias {
-  /** 例：`@nexus/core`、`@nexus/core/invariant`、`#settings/*`。 */
+  /** 例：`@nexus/core`、`@nexus/core/approval-gate`、`#settings/*`。 */
   readonly specifier: string;
   /** 相對 repo 根的來源檔，可含一個 `*`。例：`./harness/packages/nexus-core/src/index.ts`。 */
   readonly source: string;

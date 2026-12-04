@@ -215,7 +215,7 @@ export function assertStoredInheritance(
  * 1. 同一個子代理的 `subagent/catalog` 只能登記一次（#1549 N0603）。兩個寫入點都在派出的當下各寫一次、寫不進去
  *    就不落盤，重複只可能是寫壞或拼接出錯；讀方（`subagentLinkOf`）只取第一筆，後一筆會被靜靜忽略。
  * 2. turn、工具、模型呼叫、重試、送出佇列的配對（[#1597](https://github.com/DemianLi/nexus-agent/issues/1597)）：逐顆餵 core 的
- *    `createSessionRelationshipChecker`，跟執行期的配套入口同一支，第一筆違規就拒開。規則與為舊形狀留的分支（end-seed 時輪還開著的
+ *    `createSessionRelationshipChecker`，第一筆違規就拒開。規則與為舊形狀留的分支（end-seed 時輪還開著的
  *    `carried`）寫在那一支裡。
  * 3. 標題的來源（#1597）：見 {@link titleSourceProblem}。`session/title` 與 `session/title-llm-request` 是 harness 用 `declare module`
  *    補進的詞彙（`session-title.ts`），core 那一支不解讀，由擁有者在這裡驗。

@@ -72,10 +72,9 @@ const CHANNELS = {
   memory: true,
   // 系統提示詞的中段（[#2414](https://github.com/DemianLi/nexus-agent/issues/2414)）：fold 折成 `middleware` 裡的轉接格。
   prompt: true,
-  // 十條不折進任何參數的正交通道（其中最後一條 `disabledEntries` 是唯讀視圖）。
+  // 九條不折進任何參數的正交通道（其中最後一條 `disabledEntries` 是唯讀視圖）。
   lifecycle: true,
   telemetry: true,
-  invariants: true,
   commands: true,
   sessions: true,
   // 插件宣告的會話投影（[#1026](https://github.com/DemianLi/nexus-agent/issues/1026)）：產物不進圖，pump 與歷史路由讀它。
@@ -85,7 +84,7 @@ const CHANNELS = {
   services: true,
   // 外掛在 `apply` 裡交出警告的出口（[#751](https://github.com/DemianLi/nexus-agent/issues/751)）。
   logger: true,
-  // 第八條是唯讀視圖，不是註冊點——沒有人往它註冊東西
+  // 最後這一條是唯讀視圖，不是註冊點——沒有人往它註冊東西
   // （[#456](https://github.com/DemianLi/nexus-agent/issues/456)）。它照樣要進這份窮舉表，
   // 因為 `satisfies` 比的是 `PluginRegistry` 的欄位集合，而它確實是一個欄位。
   disabledEntries: true,
@@ -93,8 +92,8 @@ const CHANNELS = {
 
 /** 折進 `createDeepAgent` 參數的那幾個。`registry.ts` 檔頭的「十個註冊點」。 */
 const FOLDED_CHANNELS = 10;
-/** 不折進任何參數的正交通道。`registry.ts` 檔頭的「外加八條」。 */
-const ORTHOGONAL_CHANNELS = 10;
+/** 不折進任何參數的正交通道。`registry.ts` 檔頭的「外加九條」。 */
+const ORTHOGONAL_CHANNELS = 9;
 /** 兩者相加，也就是 `PluginRegistry` 的欄位數。 */
 const TOTAL_CHANNELS = FOLDED_CHANNELS + ORTHOGONAL_CHANNELS;
 

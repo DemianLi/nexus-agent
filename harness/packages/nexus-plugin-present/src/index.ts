@@ -92,7 +92,7 @@
  * 這個檔套 SDK lint：會話日誌與位址的型別取自 `@nexus/session`、路徑換算取自 `@nexus/fs`，兩個都是 core 的單向轉出。
  * 呼叫的身分在 `execute` 的第二個參數 `ToolExec` 上（`@nexus/tools` 契約 `2.0.0`）。`deliverables/presented` 的事件擴充放在 core 的 `session-log.ts`
  * （前例 `todo/write`），**偏離 dsh**：dsh 把型別和事件擴充都放在插件自己的 `src/types.ts`，我們的宿主（wire、web 的事件讀端、
- * `conversation-history`）要不經插件就讀到這份型別。`present-invariant` 那一列（`src/invariant.ts`）仍在相容層，eslint 只排除那一個檔（#1463 Q3 (a)）。
+ * `conversation-history`）要不經插件就讀到這份型別。
  *
  * @see [#441](https://github.com/DemianLi/nexus-agent/issues/441)
  * @module

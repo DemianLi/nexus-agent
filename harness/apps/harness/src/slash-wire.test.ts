@@ -20,7 +20,6 @@
  */
 
 import type { PluginEntry, SessionLog } from '@nexus/core';
-import { createCommandsInvariantPlugin } from '@nexus/plugin-commands/invariant';
 import { createEchoPlugin } from './echo.fixture.js';
 import {
   PLAN_ALREADY_ACTIVE_MESSAGE,
@@ -44,7 +43,6 @@ interface Wired {
   readonly client: WireClient;
   /** 這條 thread 的日誌。**開線之後才有**——pump 是 lazy 建的。 */
   log(): SessionLog;
-  readonly violations: readonly string[];
   close(): Promise<void>;
 }
 
@@ -62,10 +60,7 @@ afterEach(async () => {
  * （`ThreadAgent` 的說明），拿它當觀測點不需要在 handler 上開新的洞。
  */
 async function wire(plugins: readonly PluginEntry[] = shipped): Promise<Wired> {
-  const violations: string[] = [];
-  const built = await createCliAgent({ live: false }, plugins, undefined, {
-    onInvariantViolation: (error) => violations.push(error.message),
-  });
+  const built = await createCliAgent({ live: false }, plugins);
   let captured: SessionLog | undefined;
   const handler = createWireHandler({
     auth: TEST_BROWSER_AUTH,
@@ -73,7 +68,7 @@ async function wire(plugins: readonly PluginEntry[] = shipped): Promise<Wired> {
       agent: built.agent,
       commands: built.commands,
       dispose: built.dispose,
-      // **三件事都接，跟 `serve-run.ts` 一樣。** 計劃模式住在會話日誌上（#251 的第二刀），
+      // **接整個口，跟 `serve-run.ts` 一樣。** 計劃模式住在會話日誌上（#251 的第二刀），
       // 少了參與者 `/plan` 回的是「還沒接上」——那是替身的缺，不是產品的。
       attachSessions: (sessions, backgroundPort) => {
         // 觀測 root 那一份就夠：這條線問的是「命令有沒有進日誌」，而命令是進入點寫的。
@@ -92,7 +87,6 @@ async function wire(plugins: readonly PluginEntry[] = shipped): Promise<Wired> {
       if (captured === undefined) throw new Error('這條 thread 還沒建起來');
       return captured;
     },
-    violations,
     close: () => handler.close(),
   };
   opened = wired;
@@ -287,7 +281,6 @@ describe('認不得的一行', () => {
       'command/run',
       'command/done',
     ]);
-    expect(wired.violations).toEqual([]);
   });
 });
 
@@ -334,8 +327,8 @@ describe('序列', () => {
 
   it('兩個分頁同時打：一個做完，一個被拒，日誌裡只有一對', async () => {
     // **這一條是這張卡的重點。** `handle()` 是一次請求一次呼叫，本身沒有序列性——
-    // 放行的話兩次執行會在日誌裡交錯，而 `@nexus/plugin-commands` 的配套入口會把那件事
-    // 報成違規（執行器的檔頭寫著那不是誤報）。
+    // 放行的話兩次執行會在日誌裡交錯，`command/run` 與
+    // `command/done` 就配不起來。
     let release: (() => void) | undefined;
     let entered: (() => void) | undefined;
     const started = new Promise<void>((resolve) => (entered = resolve));
@@ -354,12 +347,7 @@ describe('序列', () => {
           }),
       },
     };
-    const wired = await wire([
-      createEchoPlugin(),
-      createCommandsInvariantPlugin(),
-      slow,
-      await shippedModelRow(),
-    ]);
+    const wired = await wire([createEchoPlugin(), slow, await shippedModelRow()]);
     await wired.client.openEvents('t');
 
     const first = wired.client.slashRun('t', '/slow');
@@ -403,6 +391,5 @@ describe('序列', () => {
       'command/run',
       'command/done',
     ]);
-    expect(wired.violations).toEqual([]);
   });
 });

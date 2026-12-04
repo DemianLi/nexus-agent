@@ -37,11 +37,11 @@
 | T3 | 檔案工具組（`tool-fs`、`tool-fs-search` 管的那組工具）留底座，還是做成插件 | 留底座，跟 `fs` 內建服務同一邊；這份不展開 | 兩列跟著工具組變成它的插件設定 |
 | T4 | 模型供應端（`live-model`、`cli-script`）是插件 | 是；`agent-default-model` 留底座設定，指向供應端那一列。型錄（宿主要列給使用者選的模型清單）由供應端用 `model.catalog@1` 提供，宿主以 M2 讀；取不到就沒有 live 模型，`--live` 起不來（`startupFailure: live` 照舊） | `live-model` 變底座設定，模型呼叫步直接內建連線 |
 | T5 | 32 列 `#settings/*` 的去處 | 29 列併進底座設定、2 列變插件（`live-model`、`cli-script`）、1 列拿掉（`history-source`） | 第 6.2 節 |
-| T6 | 命令的執行（今天的 `@nexus/plugin-commands`）併進底座 | 併進底座，登記處與執行同一邊；宿主不再 import 插件套件 | 宿主從底座套件子路徑 `@nexus/commands/executor` import 的三個名字（`createCommandExecutor`、`CommandAttachmentRejected`、`runsWhileBusy`）改走 handle |
+| T6 | 命令的執行（原本的 `plugin-commands` 套件）併進底座 | 併進底座，登記處與執行同一邊；宿主不再 import 它 | 宿主從底座套件子路徑 `@nexus/commands/executor` import 的三個名字（`createCommandExecutor`、`CommandAttachmentRejected`、`runsWhileBusy`）改走 handle |
 | T7 | 「宿主讀插件狀態」要不要新增 manifest 的「日誌折疊狀態」宣告（第 5.1 節的 M3） | 新增，這是缺的那條接縫 | `recordedPlanMode`、`recordedSandboxMode` 改由插件自己在續接時處理 |
 | T8 | manifest 的 `reload`（第 7.3 節） | (a) 拿掉 | (b)、(c) |
 | T9 | `REQUIRED_TREE_ENTRY_IDS` 與 `ROW_RULES`（第 7.4 節） | (a) 併成一張 | (b) 分開、都納入 B18 |
-| T10 | 配套入口第二刀（ADR 0002）不在這張決定；兩個走向對新契約的影響寫在第 6.3 節 | 兩個走向下，八列都不再是清單上的獨立列 | — |
+| T10 | 配套入口第二刀（ADR 0002）：走向一已定案（2026-12-04，八個全拿掉，#3537），見第 6.3 節 | 八列從清單消失 | — |
 | T11 | **修改了已拍板的 #3026 §7 批 3**：T6 讓 `commands` 不再是批 3 要補 manifest 的插件 | 批 3 拿掉 `commands`；`commands` 的 manifest 不補，命令執行的程式併進底座（第 4.2 節）。契約文件已改：§7 的清單與批 3、§14 的缺 manifest 名單 | T6 不同意時批 3 照舊 |
 | T12 | **修改了已拍板的 #3026 §15.3**：該節寫 `reload` 仍管 `startup-read`、`mount-restart`、`next-thread` 三個值，第 7.1 節刪 `mount-restart`（今天沒有任何一列用它） | 刪，連同 `liveFields` 一起寫進資料檔的 schema。契約文件 §15.3 已改成兩個值 | 不同意就保留這個值，其餘不變 |
 
@@ -285,7 +285,7 @@
 
 小計：插件 5、底座設定 3。
 
-**配套入口，8 列**：見第 6.3 節；兩個走向下都不再是清單上的獨立列。
+**配套入口，8 列**：見第 6.3 節；不再是清單上的列。
 
 **函式插件，18 列**：不是這一題，照 #3029 的批表。
 
@@ -299,33 +299,19 @@
 - 底座設定的區段只是 manifest 裡的分組，不是新的列種類：區段名 `threads`、`serve`、`tools`、`fs-tools`、`subagents`、`model`、`loop`、`session-log`。
 - 變成插件的兩個 `#settings/*`（`live-model`、`cli-script`）今天也是「只講設定」（`apply` 空，`settings/live-model.ts:476`、`scripted-model.ts:59`），供應端的程式在宿主的 `model-provider.ts` 與 core 的模型綁定（`model-bind.ts`、`model-route.ts`）。T4 的傾向是把那段程式搬成 `ModelPort` 的實作（插件），兩列的設定跟著它；這是整個設計裡搬動最大的一項，T4 不同意時兩列併進底座設定的 `model` 區段，其餘不變。
 
-### 6.3 配套入口：ADR 0002 第二刀兩個走向的影響
+### 6.3 配套入口：走向一已定案
 
-八個配套入口（`…/invariant`）是跨筆關係的運行時檢查，把事件流對起來看（例如命令與日誌的關係、計劃模式的轉換）。ADR 0002 第二刀（要不要拿掉）沒決定。這張不決定它，只寫兩個走向各對新契約的影響：
+八個配套入口（`…/invariant`）是跨筆關係的運行時檢查。ADR 0002 第二刀在 2026-12-04 定案為**走向一：全部拿掉**（[#3537](https://github.com/DemianLi/nexus-agent/issues/3537)）：
 
-| | 走向一：拿掉八個 | 走向二：保留 |
-| --- | --- | --- |
-| 清單上的列 | 八列消失 | 八列消失（不論哪個走向，它都不應該是獨立的列：C10 的單一 `apply` 下，一顆插件只有一個入口） |
-| 檢查在哪 | 不在了 | 每個檢查是所屬插件的一個**訂閱**（K10：manifest 宣告，帶 `kind: invariant`），違規寫進 K17 事件紀錄；`core-invariant` 屬底座，檢查底座自己的關係，是底座的測試與診斷，不是一列 |
-| 接線防線 | 由 B18 驗證函式與組合行程的確定性模擬（A15）承接；#1827 的兩段決議需要重新寫 | 保留現有檢查的語意，載體從 Cordis 列換成訂閱 |
-| 對 #3029 的影響 | 批表少掉八列的改寫，七顆插件的 `/invariant` 入口檔直接刪 | 七顆插件各自 manifest 多一個訂閱宣告，`/invariant` 入口檔併進 `src/index.ts` |
-| 對 #3027 的影響 | 組裝器少一種列 | 組裝器沒有「配套入口」這一種列，仍是普通訂閱 |
-| `docs/adr/0002` | 第二刀走向確定，ADR 更新結局 | 第二刀改成「保留」，ADR 更新結局 |
+| | 結果 |
+| --- | --- |
+| 清單上的列 | 八列從 `cordis.yml` 拿掉 |
+| 檢查在哪 | 執行期不在了；跨筆關係改由測試守（去處見 [ADR 0002](../adr/0002-invariant-companions-first-cut.md)） |
+| 接線防線 | 由 B18 驗證函式與組合行程的確定性模擬（A15）承接 |
+| 對 #3029 的影響 | 批表少掉八列的改寫 |
+| 對 #3027 的影響 | 組裝器少一種列 |
 
-逐列去處（8 列都在 `cordis.yml`；依據 C10、A2、C5）：
-
-| 列 id | 走向一：拿掉 | 走向二：保留 |
-| --- | --- | --- |
-| `core-invariant` | 拿掉；底座自己的關係靠組合行程的確定性模擬（A15） | 底座的訂閱（檢查底座自己的關係），是底座的測試與診斷，不是一列 |
-| `commands-invariant` | 拿掉 | 底座的訂閱：命令執行併進底座（T6），所以它跟 `core-invariant` 同一邊，`@nexus/plugin-commands/invariant` 這個入口隨命令執行搬進底座 |
-| `goal-invariant` | 拿掉 | `goal` 插件的訂閱（manifest 宣告，`kind: invariant`） |
-| `plan-mode-invariant` | 拿掉 | `plan-mode` 插件的訂閱 |
-| `present-invariant` | 拿掉 | `present` 插件的訂閱 |
-| `sandbox-policy-invariant` | 拿掉 | `sandbox-policy` 插件的訂閱 |
-| `todo-invariant` | 拿掉 | `todo` 插件的訂閱 |
-| `workspace-changes-invariant` | 拿掉 | `workspace-changes` 插件的訂閱。**注意**：今天這一列在 `cordis.yml`，而 `workspace-changes` 只在 `cordis.serve.yml`（只有 serve 載），所以 CLI 現在就載著這個檢查、serve 之外沒有它的功能；併進插件之後，檢查跟著插件走，**CLI 就沒有這項檢查了**。要保留 CLI 的檢查就得把 `workspace-changes` 也放進 CLI 的清單，這是行為變更，列給 demian |
-
-**T10 的結果**：這張只認定去處（第 6.2 節：配套入口併走或拿掉）；走向由 demian 在 ADR 0002 的後續決定。
+**T10 的結果**：走向一。第 6.1、6.2 節的配套入口 8 列是認定當時的盤點，那 8 列已不在清單上。
 
 ## 7. 必答 4：一列受什麼規則管
 

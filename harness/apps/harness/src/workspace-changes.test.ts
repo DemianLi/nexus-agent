@@ -36,13 +36,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { tool } from '@langchain/core/tools';
-import type {
-  InvariantError,
-  PluginEntry,
-  SandboxMode,
-  SessionEvent,
-  SessionRegistry,
-} from '@nexus/core';
+import type { PluginEntry, SandboxMode, SessionEvent, SessionRegistry } from '@nexus/core';
 import { withModelCallStep } from '@nexus/core';
 import type { Event } from '@nexus/wire';
 import {
@@ -74,6 +68,7 @@ import { loadPluginConfig, serveShippedConfigPath } from './plugin-config.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { createWireHandler } from './wire-handler.js';
+import { watchSessionRelationships } from './session-relationships.testkit.js';
 
 // 「每一輪改了哪些檔」那一列在 serve 專屬層（`cordis.serve.yml`，#669 第 4 步）：這支測試的產品組裝是 serve 的那一份，
 // CLI 的（`shippedPlugins`）只在「組裝點」那幾條拿來對照。
@@ -199,7 +194,6 @@ async function run(
       turns,
     ),
     root,
-    { onInvariantViolation: (error: InvariantError) => void violations.push(error.message) },
   );
   const model = built.model as ScriptedChatModel;
   let sessions: SessionRegistry | undefined;
@@ -213,6 +207,7 @@ async function run(
       stepInbox: built.stepInbox,
       attachSessions: (registry, backgroundPort) => {
         sessions = registry;
+        watchSessionRelationships(registry, violations);
         return built.attachSessions(registry, backgroundPort);
       },
     }),

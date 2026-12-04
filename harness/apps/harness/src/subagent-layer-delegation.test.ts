@@ -156,7 +156,6 @@ describe.each(CASES)('$label', (entry) => {
         mode: 'workspace-write',
       }),
       backgroundSubagents: {},
-      onInvariantViolation: (error) => reported.push(`不變量：${error.message}`),
     });
     const pump = new ThreadPump(built.agent, 'layer-root');
     const detach = built.attachSession(pump.sessions);

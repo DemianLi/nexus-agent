@@ -72,7 +72,6 @@ import { MemorySaver } from '@langchain/langgraph';
 import type { BaseMessage } from '@langchain/core/messages';
 import type { SessionLog } from '@nexus/core';
 import { GOAL_WRAPUP_MARKER } from '@nexus/plugin-goal';
-import { createGoalInvariantPlugin } from '@nexus/plugin-goal/invariant';
 import { describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
@@ -81,7 +80,8 @@ import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedModelState, ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
 import { createGoalPlugin, goalCoreOf } from './goal.fixture.js';
-import { GOALS_SERVICE } from '@nexus/goal';
+import { watchSessionRelationships } from './session-relationships.testkit.js';
+import { GOALS_SERVICE, foldGoal } from '@nexus/goal';
 
 /**
  * 腳本：人講一句 → 模型建目標 → **續行那一輪把 `update_goal(complete)` 與 `ls` 叫在同一批**
@@ -198,16 +198,15 @@ const ORDER_CHANGED_GUIDANCE =
   '而收尾指示送給模型的位置是它的副作用。那才是真的要查的事。';
 
 describe('自主收尾與另一顆工具同批時，收尾指示插在兩顆結果中間', () => {
-  it('模型下一輪讀到的就是 tool → human → tool，而伴生一個字都沒說', async () => {
+  it('模型下一輪讀到的就是 tool → human → tool，日誌的目標串也折得起來', async () => {
     let serial = 0;
     const plugin = createGoalPlugin({ now: () => 100, newGoalId: () => `goal-${(serial += 1)}` });
     const state: ScriptedModelState = { turn: 0, boundToolNames: [], lastPrompt: [], prompts: [] };
     const violations: string[] = [];
-    const { agent, dispose, attachSession, attachInvariants, services } = await createNexusAgent({
+    const { agent, dispose, attachSession, services } = await createNexusAgent({
       model: new ScriptedChatModel({ turns: TURNS, shared: state }) as never,
-      plugins: [plugin, createGoalInvariantPlugin()],
+      plugins: [plugin],
       checkpointer: new MemorySaver(),
-      onInvariantViolation: (error) => void violations.push(error.message),
     });
     // 同 `wire-handler.ts`：port 要日誌，而日誌由 pump 建，而 pump 的建構參數是 port。
     const late: { log?: SessionLog } = {};
@@ -222,23 +221,18 @@ describe('自主收尾與另一顆工具同批時，收尾指示插在兩顆結�
     };
     const pump = new ThreadPump(agent, 'wrapup-batch', port);
     late.log = pump.sessionLog;
-    // 先接伴生、再接參與者，同 `composeAttachSessions` 的順序。順序不承重（不變量 runner 接上時會重播日誌），
-    // 這裡跟著產品的順序只是為了讓形狀一致。
-    const detachInvariants = attachInvariants(pump.sessions);
+    const unwatch = watchSessionRelationships(pump.sessions, violations);
     const detachSession = attachSession(pump.sessions);
     try {
       await pump.submit({ kind: 'message', text: '把 CI 修綠' });
       await settle(pump);
 
       expect(wrapupBatch(state), ORDER_CHANGED_GUIDANCE).toEqual(TOOL_HUMAN_TOOL);
-      // **先證伴生在看，再證它沒說話。** `attachInvariants` 在一個 companion 都沒有時回
-      // `undefined`（`agent-factory.ts`），所以少了這一句，一個沒掛檢查的組裝也會給出
-      // 空陣列——那與「檢查跑了、什麼都沒發現」逐字相同。
-      expect(detachInvariants, '不變量伴生根本沒接上，下面那句空陣列證不到任何事').toBeDefined();
-      expect(violations, '伴生對這條路開口了——那是新的事，先去看它說了什麼').toEqual([]);
+      expect(violations).toEqual([]);
+      expect(() => foldGoal(pump.sessionLog.events)).not.toThrow();
     } finally {
       detachSession();
-      detachInvariants?.();
+      unwatch();
       await dispose();
     }
   });

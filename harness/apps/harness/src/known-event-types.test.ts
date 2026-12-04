@@ -18,7 +18,7 @@ import {
   KNOWN_EVENT_TYPES_REGENERATE,
   renderKnownEventTypes,
 } from './known-event-types-catalog.js';
-import { repositoryRoot } from './package-invariants.js';
+import { repositoryRoot } from './repository-root.js';
 
 const ROOTS = ['harness/packages', 'harness/apps/harness/src'];
 

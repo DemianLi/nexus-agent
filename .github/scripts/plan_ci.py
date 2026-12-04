@@ -179,13 +179,11 @@ HARNESS_SCAN_GUARDS: list[str] = [
     'apps/harness/src/event-table.test.ts',
     'apps/harness/src/history-source-log-default.test.ts',
     'apps/harness/src/interception-index.test.ts',
-    'apps/harness/src/invariant-companions.test.ts',
     'apps/harness/src/known-event-types.test.ts',
     'apps/harness/src/lib-manifests.test.ts',
     'apps/harness/src/migrated-plugin-gate.test.ts',
     'apps/harness/src/no-bare-dispatcher.test.ts',
     'apps/harness/src/no-group-signal.test.ts',
-    'apps/harness/src/package-invariants.test.ts',
     'apps/harness/src/peer-socket-auth.test.ts',
     'apps/harness/src/persistence-changes.test.ts',
     'apps/harness/src/persistence-schema.test.ts',
@@ -200,7 +198,7 @@ HARNESS_SCAN_GUARDS: list[str] = [
     'apps/harness/src/typecheck-projects.test.ts',
     'packages/nexus-host-bridge/src/pair-client.test.ts',
     'packages/nexus-plugin-sandbox-policy/src/boundary.test.ts',
-    'packages/nexus-plugin-sandbox-policy/src/eslint-exclusion.test.ts',
+    'packages/nexus-plugin-sandbox-policy/src/eslint-disable.test.ts',
     'packages/nexus-plugin-system-prompt/src/boundary.test.ts',
     'packages/nexus-plugin-trajectory/src/index.test.ts',
 ]
@@ -238,7 +236,6 @@ HARNESS_SCAN_INPUTS: dict[str, tuple[str, ...]] = {
         r'^apps/harness/src/fixtures/session-format/',
     ),
     'apps/harness/src/interception-index.test.ts': (_PACKAGE_CONFIG_TS,),
-    'apps/harness/src/invariant-companions.test.ts': (_PACKAGE_MANIFEST,),
     'apps/harness/src/known-event-types.test.ts': (_PACKAGE_CONFIG_TS,),
     'apps/harness/src/lib-manifests.test.ts': (
         _HARNESS_MANIFEST,
@@ -249,7 +246,6 @@ HARNESS_SCAN_INPUTS: dict[str, tuple[str, ...]] = {
     'apps/harness/src/migrated-plugin-gate.test.ts': (_ROOT_ESLINT, _PACKAGE_ESLINT, _PACKAGE_MANIFEST, _HARNESS_TESTS),
     'apps/harness/src/no-bare-dispatcher.test.ts': (_HARNESS_TESTS, _PACKAGE_CONFIG_TS),
     'apps/harness/src/no-group-signal.test.ts': (_HARNESS_TESTS,),
-    'apps/harness/src/package-invariants.test.ts': (_PACKAGE_MANIFEST,),
     'apps/harness/src/persistence-changes.test.ts': (_PERSISTENCE_SCHEMA, r'^docs/persistence-changes/', _PACKAGE_CONFIG_TS),
     'apps/harness/src/persistence-schema.test.ts': (_PERSISTENCE_SCHEMA, _PACKAGE_CONFIG_TS),
     'apps/harness/src/release-scripts.test.ts': (
@@ -303,7 +299,7 @@ HARNESS_SCAN_INPUTS: dict[str, tuple[str, ...]] = {
     'packages/nexus-plugin-sandbox-policy/src/boundary.test.ts': (
         r'^packages/nexus-plugin-sandbox-policy/src/[^/]+\.test\.ts$',
     ),
-    'packages/nexus-plugin-sandbox-policy/src/eslint-exclusion.test.ts': (_ROOT_ESLINT, _PACKAGE_ESLINT),
+    'packages/nexus-plugin-sandbox-policy/src/eslint-disable.test.ts': (_ROOT_ESLINT, _PACKAGE_ESLINT),
     'packages/nexus-plugin-system-prompt/src/boundary.test.ts': (
         r'^packages/nexus-plugin-system-prompt/src/[^/]+\.test\.ts$',
     ),

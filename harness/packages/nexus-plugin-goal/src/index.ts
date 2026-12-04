@@ -26,28 +26,25 @@
  * ## `goal-round-driver` 拆成兩處，而拆點是一筆登記過的載體偏離
  *
  * dsh 把它做成一個獨立套件；[#180](https://github.com/DemianLi/nexus-agent/issues/180)
- * 落地時發現**排程器不可能是一個 plugin**——`PluginRegistry` 二十條通道沒有一條排得出
+ * 落地時發現**排程器不可能是一個 plugin**——`PluginRegistry` 十九條通道沒有一條排得出
  * 一輪，輪迴圈歸入口點所有（`thread-pump.ts` 的 `#runOnce`、`cli.ts` 的 `runTurn`）。
  * 所以：
  *
  * - **排程器落在 `harness/apps/harness`**，由 `--goal-driver` 旗標決定掛不掛。載體丟掉、紀律
  *   照抄，同 `containment.ts` 對 `guard/timeout-policy` 那一筆。
- * - **檢查與 renderer 留在這裡**：`prompt.ts` 是續行文字的唯一來源，`invariant.ts` 驗
- *   每一顆 goal 輪次逐字等於它。判準是**只要 `kind: 'goal'` 這個詞彙存在，伴生就武裝**
- *   ——與有沒有掛排程器無關。只在掛了排程器時才擋的檢查，對一顆手寫或寫壞的輪次是零
- *   防守。
+ * - **renderer 不在 app 裡**：`@nexus/goal` 的 `prompt.ts` 是續行文字的唯一來源。
  *
  * 順序當初是被強制的：先掛排程器、後補判別欄的話，它自己排的那一輪在日誌上跟人打的一
  * 模一樣，於是模型自己就過了上面那道人類授權檢查
  * （[#152](https://github.com/DemianLi/nexus-agent/issues/152) 的決議）。所以那張卡的
- * 內部順序是詞彙 → 折疊 → 伴生 → 排程器，排程器最後。
+ * 內部順序是詞彙 → 折疊 → 排程器，排程器最後。
  *
  * ## 這個套件進了預設清單
  *
  * **上一張 PR 這裡寫的是「不進」**，理由是「域在 `/goal` 落地之前沒有任何人打得到的
  * 入口」。`/goal` 落地了，那個理由就沒了：這一列現在同時掛域與命令，
- * 兩件事一起進出貨清單（`harness/apps/harness/cordis.yml`）。位置跟在計劃模式後面、所有配套入口前面——啟動時印的
- * `plugin：` 那一行按清單順序走，域與配套入口混在一起會讓那行讀不出誰是誰。
+ * 兩件事一起進出貨清單（`harness/apps/harness/cordis.yml`）。位置跟在計劃模式後面——啟動時印的
+ * `plugin：` 那一行按清單順序走。
  *
  * **域與命令不拆成兩個 plugin。** dsh 拆（`dsh-goal` 與 `dsh-command-goal` 是兩個套件），
  * 因為它的組裝清單逐套件掛載，「掛域不掛命令」是 ACP 那種自動化應用真的要的組裝。我們
@@ -56,7 +53,7 @@
  *
  * ## 遷上 Cordis 樹（[#1486](https://github.com/DemianLi/nexus-agent/issues/1486)，Part of #1385）
  *
- * 函式插件，具名匯出 `name`／`inject`／`Config`／`manifest`／`apply`，**沒有 default**；`src/` 除了從 lint 排除的 `invariant.ts` 都不 import
+ * 函式插件，具名匯出 `name`／`inject`／`Config`／`manifest`／`apply`，**沒有 default**；`src/` 不 import
  * `@nexus/core`（套 #1420 的 lint 設定）。這是第一個**插件提供、宿主消費、而且狀態是逐份日誌**的服務：
  *
  * - **`goals` 由這一列提供**（`@nexus/goal` 的 token，契約 `1.1.0`，`onActivationChanged` 從 1.1.0 起）：`new` 一個繼承 `ContractService` 的類別，宿主組 thread 時把它折進
@@ -74,9 +71,6 @@
  * 要的三個服務都由宿主在樹上提供：`tools`（`^2.0.0`，三顆工具一律 `rootOnly` 並帶 `outputSchema`）、`commands`（`^1.1.0`）、
  * `sessionLookup`（`^1.0.0`）。**舊的 `NexusPlugin` 外殼搬走了**（`harness/apps/harness/src/goal.fixture.ts` 給 harness 的測試，這個套件自己的測試用 `goal-shell.test.helper.ts`，同 todo、feedback 的前例）：它與樹上這一列共用
  * 同一份 lazy 核心（{@link createGoalCore}），只有「這次呼叫的會話怎麼來」那一格不同。
- *
- * **`src/invariant.ts` 不在這條路上**：配套入口還是相容層的列（`goal-invariant`），它 import `@nexus/core` 並寫 `NexusPlugin`。它從 SDK lint 排除
- * （偏離，登記在 `docs/plugin-contract.md`；撤除條件是 2026-11-03 配套入口重審）。
  *
  * @see [#126](https://github.com/DemianLi/nexus-agent/issues/126)
  * @module

@@ -313,13 +313,13 @@ export function withSystemPromptVariables(plugins: readonly PluginEntry[]): Plug
  *
  * `ThreadAgent.commands` 是必填的（理由見它自己的說明），所以只驗線的測試也得給一個。
  * **給真的註冊點而不是 `undefined as never`**：後者型別上騙得過去，但那樣 `slash.list`
- * 走到的就不是真的程式碼了——同 `invariant-companions.test.ts` 給真日誌的理由。
+ * 走到的就不是真的程式碼了。
  *
  * @returns 一個空的註冊點，只露出這條線用得到的兩支。
  */
 /**
  * 「這條 thread 什麼都不接」：手搭 `ThreadAgent` 的測試用，它的 agent 是腳本或替身，與會話消費者無關。
- * **要量遙測、不變量或參與者的測試不該用它**，用 `createCliAgent` 回傳的 `attachSessions`
+ * **要量遙測或參與者的測試不該用它**，用 `createCliAgent` 回傳的 `attachSessions`
  * （[#668](https://github.com/DemianLi/nexus-agent/issues/668)：`ThreadAgent` 上這一格必填，漏接不再是靜默的）。
  */
 export const noSessions: AttachSessions = () => ({ detach: async () => {} });

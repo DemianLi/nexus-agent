@@ -26,8 +26,7 @@ import {
   repairInvalidToolCalls,
   SessionRegistry,
 } from '@nexus/core';
-import type { InvariantError, PluginEntry, SessionEvent } from '@nexus/core';
-import { createCoreInvariantPlugin } from '@nexus/core/invariant';
+import type { PluginEntry, SessionEvent } from '@nexus/core';
 import type { Event } from '@nexus/wire';
 import { emptyConversation, reduceConversation } from '@nexus/wire';
 import { describe, expect, it } from 'vitest';
@@ -35,6 +34,7 @@ import { z } from 'zod';
 import { createNexusAgent } from './agent-factory.js';
 import { toAgentInvocation } from './messages.js';
 import { ThreadPump } from './thread-pump.js';
+import { watchSessionRelationships } from './session-relationships.testkit.js';
 
 /** 連 JSON 都不是：值沒有引號。 */
 const BROKEN = '{"text": 嗨}';
@@ -275,20 +275,17 @@ const ROOT_ID = 'invalid-args-root';
 /** CLI 那條：`agent.stream`，串流模式同 `cli.ts`（`updates`／`values`，不串逐字）。 */
 async function assembleCli(replies: readonly Reply[], plugins: readonly PluginEntry[]) {
   const upstream = await fakeOpenAi(replies);
-  // **日誌的不變量也跑一遍**：核准那條一個 callId 有兩顆 `tool/call`、一顆 `tool/result`，
+  // **日誌的跨筆關係也驗一遍**：核准那條一個 callId 有兩顆 `tool/call`、一顆 `tool/result`，
   // 只看日誌內容的斷言看不出它配不配得起來。
-  const violations: InvariantError[] = [];
+  const violations: string[] = [];
   const built = await createNexusAgent({
     model: openAi(upstream.baseURL),
     checkpointer: new MemorySaver(),
-    plugins: [...plugins, createCoreInvariantPlugin()],
-    onInvariantViolation: (error) => violations.push(error),
+    plugins: [...plugins],
   });
   const sessions = new SessionRegistry(ROOT_ID);
   const detach = built.attachSession(sessions);
-  const unwatch = built.attachInvariants(sessions);
-  // 沒接上的話 `violations` 永遠是空的，下面那條斷言就是假綠。
-  if (unwatch === undefined) throw new Error('不變量沒接上：配套入口是空的');
+  const unwatch = watchSessionRelationships(sessions, violations);
   const config = { configurable: { thread_id: ROOT_ID } };
   const logOf = (kind: 'root' | 'subagent'): (readonly SessionEvent[])[] =>
     sessions
@@ -310,11 +307,11 @@ async function assembleCli(replies: readonly Reply[], plugins: readonly PluginEn
     root: (): readonly SessionEvent[] => logOf('root')[0] ?? [],
     subagents: (): (readonly SessionEvent[])[] => logOf('subagent'),
     close: async () => {
-      unwatch?.();
+      unwatch();
       detach();
       await built.dispose();
       await upstream.close();
-      expect(violations.map((error) => error.message)).toEqual([]);
+      expect(violations).toEqual([]);
     },
   };
 }
@@ -390,17 +387,15 @@ describe.each([
       { text: '參數壞了，不叫了。' },
       { text: '好。' },
     ]);
-    const violations: InvariantError[] = [];
+    const violations: string[] = [];
     const built = await createNexusAgent({
       model: openAi(upstream.baseURL),
       checkpointer: new MemorySaver(),
-      plugins: [toolsPlugin(bodies), createCoreInvariantPlugin()],
-      onInvariantViolation: (error) => violations.push(error),
+      plugins: [toolsPlugin(bodies)],
     });
     const pump = new ThreadPump(built.agent, 'invalid-args-web');
     const detach = built.attachSession(pump.sessions);
-    const unwatch = built.attachInvariants(pump.sessions);
-    if (unwatch === undefined) throw new Error('不變量沒接上：配套入口是空的');
+    const unwatch = watchSessionRelationships(pump.sessions, violations);
     const frames: Event[] = [];
     const line = new AbortController();
     // **刻意不訂 `messages`**：pump 從那一條學原字串，但客戶端只訂工具卡時也要換得到。
@@ -443,11 +438,11 @@ describe.each([
       await pump.submit({ kind: 'message', text: '再一句' });
       expect(upstream.requests).toHaveLength(3);
       expect(replayOf(upstream.requests[2], 'call_bad').arguments).toBe('{}');
-      expect(violations.map((error) => error.message)).toEqual([]);
+      expect(violations).toEqual([]);
     } finally {
       line.abort();
       await draining;
-      unwatch?.();
+      unwatch();
       detach();
       await built.dispose();
       await upstream.close();

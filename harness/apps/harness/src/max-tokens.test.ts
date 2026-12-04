@@ -19,8 +19,7 @@ import { tool } from '@langchain/core/tools';
 import { MemorySaver } from '@langchain/langgraph';
 import { ChatOpenAI } from '@langchain/openai';
 import { SessionRegistry, SUBAGENT_MAX_TOKENS_REASON } from '@nexus/core';
-import type { InvariantError, PluginEntry, SessionEvent } from '@nexus/core';
-import { createCoreInvariantPlugin } from '@nexus/core/invariant';
+import type { PluginEntry, SessionEvent } from '@nexus/core';
 import type { AiEntry, ConversationState, Event } from '@nexus/wire';
 import { emptyConversation, reduceConversation } from '@nexus/wire';
 import { describe, expect, it } from 'vitest';
@@ -31,6 +30,7 @@ import { historyFrames } from './conversation-history.js';
 import { withEmptyAssistantContent } from './live-model.js';
 import { DEFAULT_TOOL_TEXT_MAX_BYTES } from './settings/tool-text.js';
 import { ThreadPump } from './thread-pump.js';
+import { watchSessionRelationships } from './session-relationships.testkit.js';
 
 /** 串到一半被切掉的參數。 */
 const CUT_ARGS = '{"text": "嗨';
@@ -203,17 +203,15 @@ function textOf(content: unknown): string {
 /** CLI 那條：`runTurn` 本身，串流模式、`turn/end` 都是它寫的。 */
 async function assembleCli(replies: readonly Reply[], plugins: readonly PluginEntry[]) {
   const upstream = await fakeOpenAi(replies);
-  const violations: InvariantError[] = [];
+  const violations: string[] = [];
   const built = await createNexusAgent({
     model: openAi(upstream.baseURL),
     checkpointer: new MemorySaver(),
-    plugins: [...plugins, createCoreInvariantPlugin()],
-    onInvariantViolation: (error) => violations.push(error),
+    plugins: [...plugins],
   });
   const sessions = new SessionRegistry('max-tokens-cli');
   const detach = built.attachSession(sessions);
-  const unwatch = built.attachInvariants(sessions);
-  if (unwatch === undefined) throw new Error('不變量沒接上：配套入口是空的');
+  const unwatch = watchSessionRelationships(sessions, violations);
   return {
     upstream,
     sessions,
@@ -223,7 +221,7 @@ async function assembleCli(replies: readonly Reply[], plugins: readonly PluginEn
       detach();
       await built.dispose();
       await upstream.close();
-      expect(violations.map((error) => error.message)).toEqual([]);
+      expect(violations).toEqual([]);
     },
   };
 }
@@ -314,17 +312,15 @@ describe('CLI（非串流）', () => {
 /** web 那條：真的 pump、訂 `messages`／`tools`／`lifecycle`，同瀏覽器那一端。 */
 async function assembleWeb(replies: readonly Reply[], bodies: string[]) {
   const upstream = await fakeOpenAi(replies);
-  const violations: InvariantError[] = [];
+  const violations: string[] = [];
   const built = await createNexusAgent({
     model: openAi(upstream.baseURL),
     checkpointer: new MemorySaver(),
-    plugins: [echoPlugin(bodies), createCoreInvariantPlugin()],
-    onInvariantViolation: (error) => violations.push(error),
+    plugins: [echoPlugin(bodies)],
   });
   const pump = new ThreadPump(built.agent, 'max-tokens-web');
   const detach = built.attachSession(pump.sessions);
-  const unwatch = built.attachInvariants(pump.sessions);
-  if (unwatch === undefined) throw new Error('不變量沒接上：配套入口是空的');
+  const unwatch = watchSessionRelationships(pump.sessions, violations);
   const frames: Event[] = [];
   const line = new AbortController();
   const stream = pump.subscribe(['messages', 'tools', 'lifecycle'], line.signal);
@@ -342,7 +338,7 @@ async function assembleWeb(replies: readonly Reply[], bodies: string[]) {
       detach();
       await built.dispose();
       await upstream.close();
-      expect(violations.map((error) => error.message)).toEqual([]);
+      expect(violations).toEqual([]);
     },
   };
 }

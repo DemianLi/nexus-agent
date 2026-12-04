@@ -1,8 +1,5 @@
 /**
  * `sessions` 通道：註冊、撤銷，與接線的三道防護。
- *
- * **這裡刻意驗「交出去的日誌寫得動」**——那是這個通道與 `invariants` 的唯一差別，
- * 而型別上兩者長得一樣，不寫這一條就沒有東西擋住有人哪天把它換成唯讀視圖。
  */
 
 import { HumanMessage } from '@langchain/core/messages';

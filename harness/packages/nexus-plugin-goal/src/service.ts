@@ -31,9 +31,6 @@
  * 接住並把第一次失敗寫進 `failure`，`state()` 在 `failure` 不是 null 時拋——我們照抄那個
  * 形狀：{@link GoalService} 自己接住、扣住理由，**之後每一次讀與每一次變更都拒絕**。
  *
- * 另一半在配套入口（`./invariant.ts`）：那條路會**大聲報違規**。兩個機制不重複——這裡
- * 保證「壞掉之後不會給出錯的答案」，那裡保證「壞掉這件事有人講」。
- *
  * @module
  */
 
@@ -80,9 +77,6 @@ export type GoalErrorCode =
 
 /**
  * 域邊界丟出來的**可預期拒絕**。
- *
- * 形狀照 {@link @nexus/core!InvariantError}：Error 子類別加一格穩定的 `code`。dsh 那側
- * 繼承的是 `HarnessError`，我們沒有那個共用基底。
  *
  * **它與「壞掉」不同**：`GOAL_STALE_REVISION` 是兩個人同時改一個目標的正常結果，不是
  * 誰的 bug。折疊壞掉那種丟的是裸 `Error`，讓上面的人分得出來。

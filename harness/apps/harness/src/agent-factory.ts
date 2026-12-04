@@ -40,11 +40,9 @@
 import type { BaseChatModel } from '@langchain/core/language_models/chat_models';
 import {
   assembleAgent,
-  assertInvariantSelection,
   createFsService,
   createHostServicesPlugin,
   createHistoryShadowTally,
-  createInvariantRunner,
   createSessionRunner,
   compileSubagentGraph,
   foldRegistry,
@@ -66,12 +64,9 @@ import {
   type AgentStore,
   type ToolFilter,
   type ApprovalPolicy,
-  type InvariantError,
-  type InvariantSelection,
   type FoldOptions,
   type HistoryShadowSink,
   type HistorySource,
-  type InvariantTap,
   type DroppedEntry,
   type FileToolsOptions,
   type ModelContextLimits,
@@ -438,40 +433,6 @@ export interface CreateNexusAgentOptions {
    */
   readonly recursionLimit?: number;
   /**
-   * 哪些 package 的不變量檢查要真的裝上去。省略即全裝。
-   *
-   * **這是次要的那個開關。** 條目層的 {@link PluginEntry.disabled} 才是主要答案：一個配套
-   * 入口 plugin 對一個 package 名，關掉那個條目就等於關掉那個 package 的檢查，而且
-   * 錯誤訊息裡指得出是誰。這裡收的 selection 補的是條目層表達不了的兩件事——`enabled:
-   * false` 這個總開關，以及跨多個 package 的 regex 樣式。
-   *
-   * **原樣轉給 `createInvariantRunner`，這裡不加任何語意**：驗證與過濾規則只有
-   * {@link InvariantSelection} 那一份。
-   */
-  readonly invariants?: InvariantSelection;
-  /**
-   * 違規往哪裡講。省略即 `createInvariantRunner` 的預設，也就是 `console.error`。
-   *
-   * **這道縫存在的理由不是「換一個 fd」**——預設的 `console.error` 本來就是 stderr。它買到
-   * 的是三件事，缺一件違規就會變成一個沒有人管得到的輸出：呼叫端**指得出格式**（CLI 有
-   * 自己的 `Printer`，違規不繞過它）、**測得到**（在這道縫之前，唯一驗違規的辦法是去攔
-   * `console.error`），以及**歸得了因**（違規跟 agent 的輸出落在同一個終端機上，沒有前綴
-   * 就分不出誰是誰）。
-   *
-   * 定案見 [#107](https://github.com/DemianLi/nexus-agent/issues/107)。**`serve-run.ts` 那條
-   * 路徑傳的是伺服器日誌的 `invariant` logger**（[#1534](https://github.com/DemianLi/nexus-agent/issues/1534)：改走伺服器日誌的 error 等級，
-   * 才分得出等級、也跟著 `format: json`；以前維持預設，預設的 `console.error` 進的是 stderr，撞不到任何人的終端機，也進不了伺服器日誌的門檻）。
-   * 兩條進入點答案不同是選的，不是漏的。
-   */
-  readonly onInvariantViolation?: (error: InvariantError) => void;
-  /**
-   * 只記錄的旁路（[#976](https://github.com/DemianLi/nexus-agent/issues/976)）：每一份日誌**裝上了
-   * 哪幾個** package 的檢查，以及報了哪一條違規，原樣轉給每個 runner。**它不取代
-   * {@link CreateNexusAgentOptions.onInvariantViolation}**——違規照舊走那條路，tap 另外收一份；
-   * tap 拋了一律吞掉。為第二刀的決策量測用，第二刀若選全部拿掉，這個選項跟著拿掉。
-   */
-  readonly invariantTap?: InvariantTap;
-  /**
    * 模型歷史從哪裡來（[#2355](https://github.com/DemianLi/nexus-agent/issues/2355)），CLI 的 `--history-source`。由 {@link historyFor}
    * 的四層決定：明著傳的 > `#settings/history-source` 那一列 > {@link defaultHistorySource} > {@link DEFAULT_HISTORY_SOURCE}。
    */
@@ -526,13 +487,9 @@ export const HEADLESS_APPROVALS: ApprovalPolicy = { enabled: false };
  * 拿到 registry（誰掛了後端、誰掛了脫敏規則）與一份 {@link SessionLog}，而**只有組裝點
  * 同時看得到這兩個**——core 那側不知道日誌是誰建的，兩條進入點那側不知道 registry。
  *
- * `attachInvariants` 同一個理由，接的是不變量配套入口。兩者**不合併**：遙測是把事件
- * 送出去，不變量是檢查事件之間的關係，一個有出境資料一個沒有，開關與失敗語意都不一樣。
- *
- * `attachSession` 是第三個，接的是 `sessions` 通道的參與者。它與另外兩個的差別是**方向**：
- * 那兩個只讀，這一個交出去的日誌**寫得動**——`goal/change` 這種權威 domain 事件就是從
- * 這裡進日誌的。理由與否掉沿用 `invariants` 的兩條見
- * {@link @nexus/core!SessionSubject}。
+ * `attachSession` 是另一個，接的是 `sessions` 通道的參與者。它與遙測那個的差別是**方向**：
+ * 遙測只讀，這一個交出去的日誌**寫得動**——`goal/change` 這種權威 domain 事件就是從
+ * 這裡進日誌的。理由見 {@link @nexus/core!SessionSubject}。
  */
 export type NexusAgentHandle = Awaited<ReturnType<typeof createNexusAgent>>;
 
@@ -546,8 +503,8 @@ export type NexusAgentHandle = Awaited<ReturnType<typeof createNexusAgent>>;
  * @param options - 清單，加上組裝點自有的那些。
  * @returns 建好的 agent 與收掉它的方法。
  * @throws 模型解出來的 harness profile 與宣告不符、清單載入失敗（重名、`requires` 缺件、
- *   `apply` 拋錯）、`invariants` 的 pattern 不合法、fold 的前置條件不成立，或基座自己在
- *   建構時擋下這份組裝——五種都在載入期發生，不會拖到跑起來才炸。
+ *   `apply` 拋錯）、fold 的前置條件不成立，或基座自己在
+ *   建構時擋下這份組裝——四種都在載入期發生，不會拖到跑起來才炸。
  */
 /**
  * 暫存路由接的那個前綴：組裝點那一格（core 的 `toolResultEvictionWrap`）在工具結果超過 80,000 字元時寫
@@ -929,10 +886,6 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
     if (fatal.size > 0) throw new AssemblyDropError(assemblyDrops, fatal);
     // 逐列掉模式下每一列已經查過自己的了；整份再查一次當安全網，全有全無那條路則靠它。
     assertNoBaseToolNameCollision(registry);
-    // 選擇的合法性在**這裡**驗，不是等接線時才驗：runner 是每一份會話日誌各建一個的，
-    // 壞掉的 regex 預設會拖到第一輪對話才炸，那不是組裝失敗該出現的地方。
-    if (options.invariants !== undefined) assertInvariantSelection(options.invariants);
-
     // 暫存的路由目標與外溢層的存檔服務是**同一個實例**：同一個會話目錄、同一套權限，外溢的檔與基座 eviction 的檔
     // 都落在模型 `read_file` 讀得到的同一條前綴底下（#719）。
     // 附件路由只露出這條 thread 的 root 日誌引用過的檔（#1773）：路由在這裡建、比日誌接上還早，所以先建一個沒綁日誌的 scope，
@@ -1225,48 +1178,6 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
         };
       },
       /**
-       * 把一份會話日誌接上註冊著的不變量配套入口。**沒有人註冊時回 `undefined`**——
-       * 同 `attachTelemetry` 的理由：沒有檢查就不要在熱路徑上多掛一個訂閱。
-       *
-       * 過濾器（`enabled` / allowlist / blocklist）從 {@link CreateNexusAgentOptions.invariants}
-       * 來，**原樣轉下去**。沒給就是全裝。違規的去處同理，從
-       * {@link CreateNexusAgentOptions.onInvariantViolation} 來，沒給就是 runner 的預設。
-       *
-       * **`companions.length === 0` 這一條擋在過濾之前，不是之後**：這裡問的是「有沒有
-       * 人註冊」，而不是「過濾完還剩幾個」。過濾成空集合是一個有效的選擇結果，runner
-       * 照樣要接（它擁有訂閱與失敗語意），只是一個檢查都不裝。
-       *
-       * **每一份會話各一個 runner**。subagent 的日誌因此不會變成
-       * 一個沒有檢查的角落。
-       *
-       * @param sessions - 這次組裝的會話註冊表。
-       * @returns 收掉這一次接線的函式，或沒有配套入口時的 `undefined`。
-       */
-      attachInvariants(sessions: SessionRegistry): (() => void) | undefined {
-        const companions = registry.invariants.companions();
-        if (companions.length === 0) return undefined;
-        const runners: (() => void)[] = [];
-        const unobserve = sessions.observe(({ log }) => {
-          runners.push(
-            createInvariantRunner({
-              log,
-              companions,
-              ...(options.invariants !== undefined && { selection: options.invariants }),
-              ...(options.onInvariantViolation !== undefined && {
-                onViolation: options.onInvariantViolation,
-              }),
-              ...(options.invariantTap !== undefined && { tap: options.invariantTap }),
-            }),
-          );
-        });
-        return () => {
-          unobserve();
-          // 倒著收，同 `load.ts` 收 lifecycle disposer 的順序。
-          for (const stop of [...runners].reverse()) stop();
-          runners.length = 0;
-        };
-      },
-      /**
        * 把會話註冊表接上來：**綁給模型工具，並把每一份會話裝上 `sessions` 參與者**。
        *
        * **它做兩件事，而且不再有「沒有人註冊就回 `undefined`」那條短路。** 短路以前成立
@@ -1274,10 +1185,7 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
        * （`registry.sessions.forCall`）。一個只註冊工具、沒有 `join` 任何參與者的 plugin
        * 在短路底下會永遠拿到「沒接上」，而那是一個**看起來像設定問題的假象**。
        *
-       * **這裡沒有 selection 也沒有 `onViolation`。** 那兩樣是不變量的東西：一個回答
-       * 「這個 package 的檢查要不要裝」，一個回答「違規往哪裡印」。參與者不產生違規，
-       * 它產生的是事件；要不要裝它由清單那一層答（條目層的 `disabled`），而它自己壞掉
-       * 只換來一行 warn。
+       * 要不要裝某個參與者由清單那一層答（條目層的 `disabled`），而它自己壞掉只換來一行 warn。
        *
        * @param sessions - 這次組裝的會話註冊表。
        * @param backgroundPort - 背景子代理往主對話這個方向的出口：結算通知（#840）與寫來的話（#849）。

@@ -1219,8 +1219,7 @@ describe('產品路徑：serve --live', () => {
     ]);
   }, 30000);
 
-  it('模型標題在那一輪收完之後才到：閒著的 thread 照推、照折，不變量不報錯', async () => {
-    const errors = vi.spyOn(console, 'error');
+  it('模型標題在那一輪收完之後才到：閒著的 thread 照推、照折', async () => {
     const { client, frames } = await openThread('late', 'title-llm-late');
     await client.runStart('title-llm-late', FIRST);
     await until(() => rootCompletions(frames) === 1);
@@ -1240,13 +1239,6 @@ describe('產品路徑：serve --live', () => {
     const lastTitleAt = frames.map((frame) => titlePushes([frame]).length > 0).lastIndexOf(true);
     expect(lastTitleAt).toBeGreaterThan(completedAt);
     expect(reduceAll(emptyConversation(), frames).title).toBe(MODEL_TITLE);
-    // 一輪之外寫的 `session/title-llm-request` 與 `session/title` 沒讓不變量 runner 報錯（serve 走它的預設 console.error）。
-    expect(
-      errors.mock.calls
-        .map((call) => call.map(String).join(' '))
-        .filter((line) => /invariant/u.test(line)),
-    ).toEqual([]);
-    errors.mockRestore();
   }, 30000);
 
   it('標題請求卡住：主回覆照常收尾；關掉 server 時那次請求在 fetch 層被中止', async () => {
