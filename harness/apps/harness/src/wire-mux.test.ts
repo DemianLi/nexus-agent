@@ -472,19 +472,20 @@ describe('中止', () => {
       { muxLimits: { maxStreams: 50 } },
     );
     const fetcher = muxFetch(url);
+    const controllers = Array.from({ length: 50 }, () => new AbortController());
+    await Promise.all(
+      controllers.map((controller) => fetcher(STREAM, { ...post, signal: controller.signal })),
+    );
+    // 回收只強制在開完、取消之前：開著壓縮時每顆訊息要走幾輪非同步，邊壓邊強制回收慢兩個數量級。
     const stopGc = startForcedGc(5);
     try {
-      const controllers = Array.from({ length: 50 }, () => new AbortController());
-      await Promise.all(
-        controllers.map((controller) => fetcher(STREAM, { ...post, signal: controller.signal })),
-      );
       await new Promise((resolve) => setTimeout(resolve, 100));
-      expect(signals).toHaveLength(50);
-      for (const controller of controllers) controller.abort();
-      await eventually(() => signals.every((signal) => signal.aborted));
     } finally {
       stopGc();
     }
+    expect(signals).toHaveLength(50);
+    for (const controller of controllers) controller.abort();
+    await eventually(() => signals.every((signal) => signal.aborted));
   });
 
   it('收工：socket 斷掉、本體放掉，`close` 不被卡住', async () => {
