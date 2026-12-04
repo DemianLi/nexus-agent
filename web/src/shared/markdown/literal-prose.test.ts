@@ -1,8 +1,3 @@
-/**
- * 一般中文敘述不該變成 markdown 標記（#3552）：同一段字有兩種讀法時照原文顯示。
- * 串流中（{@link parseGfm}）與講完（{@link parseGfmWithMath}）兩套解析各跑一次。
- */
-
 import type { Nodes } from 'mdast';
 import type {} from 'mdast-util-math';
 import { describe, expect, it } from 'vitest';
@@ -52,8 +47,7 @@ describe.each(arms)('%s那套解析：一般敘述照原文', (_name, parse) => 
     expect(types('這段 ~~刪掉~~ 了')).toContain('delete');
   });
 
-  // 已知行為：CommonMark 的標準讀法，刻意不改（#3552）。
-  it('2*3*4 照 CommonMark 解析成斜體', () => {
+  it('已知行為：2*3*4 照 CommonMark 解析成斜體', () => {
     expect(types('2*3*4')).toContain('emphasis');
   });
 });
@@ -70,6 +64,10 @@ describe('講完那套解析：公式照舊', () => {
 
   it.each(['$$5x$$', '前面 $$5x$$ 後面', '$$\n5x\n$$'])('$$ 公式裡開頭是數字照舊：%s', (text) => {
     expect(types(text).some((type) => type === 'math' || type === 'inlineMath')).toBe(true);
+  });
+
+  it.each(['$2x$', '$1$'])('數字開頭的行內公式照字面：%s', (text) => {
+    expect(types(text)).not.toContain('inlineMath');
   });
 
   it('串流那套沒有 TeX', () => {

@@ -37,35 +37,32 @@ const LANGS = [langTs, langBash, langJson];
 /**
  * 換掉 Go 文法裡一行式 struct 欄位那條規則（[worlpaker/go-syntax#25](https://github.com/worlpaker/go-syntax/pull/25)）：
  * 原規則遇到 `struct {` 後面帶大括號的註解會指數回溯，一行就能把畫面卡住，時間花在單一次 regex 比對裡，
- * {@link HIGHLIGHT_LINE_MAX_CHARS} 與 shiki 的每行時限都擋不住。`@shikijs/langs` 帶進修正後整個拿掉。
- * 找不到唯一那一條就丟錯：Go 程式碼畫純文字，不用沒修的文法。
+ * {@link HIGHLIGHT_LINE_MAX_CHARS} 與 shiki 的每行時限都擋不住。
  */
 function patchGoGrammar(grammars: LangModule['default']): LangModule['default'] {
-  return grammars.map((grammar) => {
-    if (grammar.name !== 'go') return grammar;
-    const fields = grammar.repository.struct_variables_types_fields;
-    const patterns = fields?.patterns ?? [];
-    const broken = patterns.filter(
-      (rule) => typeof rule.match === 'string' && rule.match.includes('[^"/`\\s]+;?'),
-    );
-    if (fields === undefined || broken.length !== 1) {
-      throw new Error(`Go 文法要換掉的規則應該剛好一條，找到 ${broken.length} 條`);
-    }
-    return {
-      ...grammar,
-      repository: {
-        ...grammar.repository,
-        struct_variables_types_fields: {
-          ...fields,
-          patterns: patterns.map((rule) =>
-            rule === broken[0]
-              ? { ...rule, match: '(?:(?<=\\{)([^/\\`"]*[^\\s/\\`"])\\s*(?=\\}))' }
-              : rule,
-          ),
-        },
+  const go = grammars.find((grammar) => grammar.name === 'go');
+  const fields = go?.repository.struct_variables_types_fields;
+  const patterns = fields?.patterns ?? [];
+  const broken = patterns.filter(
+    (rule) => typeof rule.match === 'string' && rule.match.includes('[^"/`\\s]+;?'),
+  );
+  const unpatchable: LangModule['default'] = [];
+  if (go === undefined || fields === undefined || broken.length !== 1) return unpatchable;
+  const patched = {
+    ...go,
+    repository: {
+      ...go.repository,
+      struct_variables_types_fields: {
+        ...fields,
+        patterns: patterns.map((rule) =>
+          rule === broken[0]
+            ? { ...rule, match: '(?:(?<=\\{)([^/\\`"]*[^\\s/\\`"])\\s*(?=\\}))' }
+            : rule,
+        ),
       },
-    };
-  });
+    },
+  };
+  return grammars.map((grammar) => (grammar === go ? patched : grammar));
 }
 
 /** 用到才載的文法，以文法 id 為鍵；各自在 `import()` 後面，不進主 chunk。 */

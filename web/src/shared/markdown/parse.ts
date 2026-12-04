@@ -15,7 +15,6 @@ import { cjkFriendlyStrong } from './cjk-friendly-strong';
 import { literalDollarAmounts } from './dollar-amounts';
 import { mathCompatibility } from './math-compatibility';
 
-/** 刪除線要成對的 `~~`：單一個 `~` 照字面，中文常用它表示範圍（`1~5`、`A01~A10`）。 */
 const GFM_OPTIONS = { singleTilde: false };
 
 /**
