@@ -1082,3 +1082,63 @@ describe.each<Theme>(['light', 'dark'])('Windows 高對比（#2796）：%s', (th
     }
   });
 });
+
+describe('瀏覽器量每個子頁的捲動區塊（#3547）', () => {
+  const scan = (page: Page) =>
+    page.evaluate(() => {
+      const describeEl = (el: Element) =>
+        `${el.tagName.toLowerCase()}[${el.getAttribute('data-slot') ?? ''}].${String(el.getAttribute('class')).slice(0, 80)}`;
+      const scrolls = (style: CSSStyleDeclaration) =>
+        /auto|scroll/.test(`${style.overflowX} ${style.overflowY}`);
+      const containsAbsolute = (style: CSSStyleDeclaration) =>
+        style.position !== 'static' ||
+        style.transform !== 'none' ||
+        style.filter !== 'none' ||
+        style.backdropFilter !== 'none' ||
+        /paint|layout|strict|content/.test(style.contain);
+      const all = [...document.querySelectorAll('*')];
+      const scrollers = all.filter((el) => scrolls(getComputedStyle(el)));
+      const thick = scrollers
+        .filter((el) => getComputedStyle(el).scrollbarWidth !== 'thin')
+        .map((el) => `${describeEl(el)}：${getComputedStyle(el).scrollbarWidth}`);
+      const escaping = all
+        .filter(
+          (el) => el.classList.contains('sr-only') && getComputedStyle(el).position === 'absolute',
+        )
+        .flatMap((el) => {
+          for (let a = el.parentElement; a !== null; a = a.parentElement) {
+            const style = getComputedStyle(a);
+            if (containsAbsolute(style)) return [];
+            if (scrolls(style) && a !== document.documentElement && a !== document.body)
+              return [`${el.textContent?.slice(0, 20)} ← ${describeEl(a)}`];
+          }
+          return [];
+        });
+      return { count: scrollers.length, thick, escaping };
+    });
+
+  test('捲軸是細的，sr-only 不跑出捲動區', async () => {
+    const thick = new Set<string>();
+    const escaping = new Set<string>();
+    let scrollers = 0;
+    for (let i = 0; i < OVERLAY_NAMES.length; i += 4) {
+      await Promise.all(
+        OVERLAY_NAMES.slice(i, i + 4).map(async (name) => {
+          const page = await openOverlay(name, 'light', { marks: {} });
+          try {
+            const found = await scan(page);
+            scrollers += found.count;
+            for (const item of found.thick) thick.add(`${name}：${item}`);
+            for (const item of found.escaping) escaping.add(`${name}：${item}`);
+          } finally {
+            await page.close();
+          }
+        }),
+      );
+    }
+    report['scrollers'] = scrollers;
+    expect(scrollers).toBeGreaterThan(20);
+    expect([...thick]).toEqual([]);
+    expect([...escaping]).toEqual([]);
+  }, 240_000);
+});
