@@ -200,6 +200,8 @@ export { AUTH_FAILURE_CODE, AUTH_FAILURE_MESSAGE, turnFailureText } from './turn
 export { LLM_RETRY, LLM_RETRY_STARTED } from './llm-retry.js';
 export type { LlmRetryPayload, LlmRetryStartedPayload, WireLlmRetry } from './llm-retry.js';
 export { MESSAGE_DISCARD } from './message-discard.js';
+export { asReplyDigest, replyDigest } from './reply-digest.js';
+export type { ReplyDigest } from './reply-digest.js';
 export {
   HOST_TOOL_INTERRUPT_KIND,
   HOST_TOOL_LIMITS,
@@ -466,6 +468,7 @@ export {
   prependEntries,
   reduceAll,
   reduceConversation,
+  restoreReply,
   uniformDecisions,
 } from './conversation.js';
 
