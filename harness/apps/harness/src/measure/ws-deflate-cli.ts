@@ -2,12 +2,13 @@
  * 量瀏覽器下行 WebSocket 開／關壓縮的位元組、記憶體、CPU（見 `ws-deflate.ts`）。
  *
  * 先 `pnpm run build:lib`。serve 的暫存資料夾開在 `os.tmpdir()` 底下，要改位置就帶 `TMPDIR`。
+ * 用 `node --import tsx` 起：`tsx` 指令會在 `TMPDIR` 開 socket，路徑太長就起不來。
  *
  * ```bash
  * # 一條連線的位元組與各組壓縮參數的比較
- * pnpm --filter @nexus/harness exec tsx --tsconfig ../../../tsconfig.runtime.json src/measure/ws-deflate-cli.ts bytes
+ * pnpm --filter @nexus/harness exec node --import tsx src/measure/ws-deflate-cli.ts bytes
  * # N 條連線看同一輪回覆：serve 的記憶體、CPU、送完的時間
- * pnpm --filter @nexus/harness exec tsx --tsconfig ../../../tsconfig.runtime.json src/measure/ws-deflate-cli.ts load --connections 1024 --chars 300 --token-delay 60 --repeat 3
+ * pnpm --filter @nexus/harness exec node --import tsx src/measure/ws-deflate-cli.ts load --connections 1024 --chars 300 --token-delay 60 --repeat 3
  * ```
  */
 

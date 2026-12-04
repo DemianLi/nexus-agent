@@ -2,8 +2,8 @@
  * 下行串流的**心跳間隔、每條線位元組上限與 WebSocket 壓縮**的設定條目（[#1504](https://github.com/DemianLi/nexus-agent/issues/1504)，
  * 「底座保險絲」之外、同一條路上的第二層：卡住的分頁不再讓 serve 的記憶體跟著長，也不再把 thread 的名額釘死）。
  *
- * **這一顆不裝功能，只講設定**，`apply` 是空的，同 `thread-capacity`、`projection-flush` 那幾列：值由 `startupSetting` 在起動期讀出來，
- * （分類 `startup-read`，`plugin-row-classes.ts`）。
+ * **這一顆不裝功能，只講設定**，`apply` 是空的，同 `thread-capacity`、`projection-flush` 那幾列：值由 `startupSetting` 在起動期讀出來。
+ * **改了要重啟 serve**（分類 `startup-read`，`plugin-row-classes.ts`）。
  *
  * ## 偏離登記
  *

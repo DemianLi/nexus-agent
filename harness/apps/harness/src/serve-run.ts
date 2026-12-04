@@ -2323,6 +2323,7 @@ async function startServer(
       warn: (error, request) => {
         warn(`[請求] ${request.method} ${request.path} 處理失敗，回 400：${error.message}`);
       },
+      // **另開一個選項，不借上面的 `warn`**：那一個會把每則訊息包成「處理失敗，回 400」。
       heartbeatIntervalMs: downlink.heartbeatIntervalMs,
       muxCompression: downlink.webSocketCompression,
       warnDisconnect: warn,
