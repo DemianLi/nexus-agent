@@ -32,6 +32,8 @@ type ToolOptions = Parameters<PluginTree['adoptKernelTool']>[2];
 
 type ResultListener = Parameters<PluginTree['adoptKernelResult']>[1];
 
+type GateListener = Parameters<PluginTree['adoptKernelGate']>[1];
+
 type ThreadSource = Parameters<PluginTree['adoptKernelThreadSource']>[1];
 
 type ThreadSourceOptions = Parameters<PluginTree['adoptKernelThreadSource']>[2];
@@ -150,6 +152,8 @@ export function createKernelLeaf(
         register: (tool: Tool, options?: ToolOptions) => {
           stageAdoption(scope, () => tree.adoptKernelTool(scope.plugin, tool, options));
         },
+        gate: (listener: GateListener) =>
+          stageAdoption(scope, tree.adoptKernelGate(scope.plugin, listener)),
         onResult: (listener: ResultListener) => {
           stageAdoption(scope, () => tree.adoptKernelResult(scope.plugin, listener));
         },
