@@ -2,11 +2,13 @@ import type { Context } from '@nexus/cordis';
 import { Context as RootContext } from '@nexus/cordis';
 import Loader from '@nexus/cordis-plugin-loader';
 import type { EntryOptions } from '@nexus/cordis-plugin-loader';
+import { SessionLog } from '@nexus/core';
 import { injectOf, need, service } from '@nexus/sdk';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { createCommandExecutor } from './executor.js';
 import { commandsToken } from './index.js';
-import type { CommandDefinition } from './index.js';
+import type { CommandDefinition, CommandRegistry } from './index.js';
 import { createCommandsProvider } from './provider.js';
 
 const define = (name: string, description = `命令 ${name}`): CommandDefinition => ({
@@ -94,6 +96,32 @@ describe('命令登記處的提供者', () => {
     await loader.await();
     await stop('row-a');
     expect(provider.entries().map((entry) => entry.definition.name)).toEqual(['beta']);
+  });
+
+  it('find 回那一筆定義（含 handler）；不認得的名字與撤掉的登記是 undefined', async () => {
+    const { loader, add, stop } = await boot();
+    await add('row-a', ['alpha']);
+    await loader.await();
+    const registry = root!.get('commands') as CommandRegistry;
+    expect(registry.find('alpha')?.description).toBe('命令 alpha');
+    expect(typeof registry.find('alpha')?.handler).toBe('function');
+    expect(registry.find('nope')).toBeUndefined();
+    await stop('row-a');
+    expect(registry.find('alpha')).toBeUndefined();
+  });
+
+  it('執行器直接吃登記處：宿主執行一行命令，查得到、跑得到、記得到', async () => {
+    const { loader, add } = await boot();
+    await add('row-a', ['alpha']);
+    await loader.await();
+    const sessionLog = new SessionLog('t');
+    const executor = createCommandExecutor({
+      commands: root!.get('commands') as CommandRegistry,
+      sessionLog,
+    });
+    const execution = await executor.execute('/alpha', new AbortController().signal);
+    expect(execution?.result).toEqual({ kind: 'success' });
+    expect(sessionLog.events.map((event) => event.type)).toEqual(['command/run', 'command/done']);
   });
 
   describe('中繼資料在登記時就驗', () => {

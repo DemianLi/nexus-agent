@@ -12,7 +12,7 @@ import {
   SUBAGENT_MAX_TOKENS_REASON as CORE_MAX_TOKENS_REASON,
 } from '@nexus/core';
 import { EXTERNAL_MCP_CONTENT_NOTICE as CORE_MCP_NOTICE } from '@nexus/core';
-import { parseCommand, runsWhileBusy } from '@nexus/plugin-commands';
+import { parseCommand, runsWhileBusy } from '@nexus/commands/executor';
 import {
   EXIT_PLAN_MODE_TOOL_NAME as PLAN_TOOL,
   PLAN_KEEP_PLANNING_MESSAGE as PLAN_KEEP,

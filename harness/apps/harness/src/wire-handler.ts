@@ -166,13 +166,13 @@ import { childForkSeed } from './thread-fork.js';
 import { OWNER_PRINCIPAL, principalMayReach } from './wire-principal.js';
 import type { EmbedPrincipal, WirePrincipal } from './wire-principal.js';
 import type { GoalId } from '@nexus/goal';
-import type { CommandExecutor } from '@nexus/plugin-commands';
+import type { CommandExecutor } from '@nexus/commands/executor';
 import type { WorkspaceChanges } from '@nexus/plugin-workspace-changes';
 import {
   CommandAttachmentRejected,
   createCommandExecutor,
   runsWhileBusy,
-} from '@nexus/plugin-commands';
+} from '@nexus/commands/executor';
 import { AttachmentError } from './attachment-store.js';
 import { CHECKPOINT_DEPTH_EXCEEDED } from './checkpoint-serde.js';
 import { answerElicitation } from './mcp-elicitation.js';

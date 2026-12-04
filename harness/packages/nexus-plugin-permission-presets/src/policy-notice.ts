@@ -12,7 +12,7 @@
 
 import type { PreStepInjection, PreStepInvocation, PreStepListener } from '@nexus/agent-loop';
 // 讓 `command/run`／`command/done` 的宣告合併進得了這個編譯單元；沒有執行期的引用。
-import type {} from '@nexus/plugin-commands';
+import type {} from '@nexus/commands';
 import { PERMISSION_COMMAND_NAME } from '@nexus/permission-presets';
 import type { SessionEvent, SessionLookup } from '@nexus/session';
 

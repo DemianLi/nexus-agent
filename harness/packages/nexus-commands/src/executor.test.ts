@@ -13,8 +13,8 @@ import {
   createCommandExecutor,
   parseCommand,
   runsWhileBusy,
-} from './index.js';
-import type { CommandAttachmentSubmission } from './index.js';
+} from './executor.js';
+import type { CommandAttachmentSubmission } from './executor.js';
 
 const origin: PluginOrigin = { id: 'alpha#0', name: 'alpha' };
 

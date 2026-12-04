@@ -337,14 +337,10 @@ class PluginImportTest(unittest.TestCase):
         self.assertEqual(
             listed,
             [
-                'CommandAttachmentRejected',
                 'McpConnectionPool',
                 'McpConnectionPool',
                 'SandboxModeController',
-                'createCommandExecutor',
-                'createCommandExecutor',
                 'hostHeaders',
-                'runsWhileBusy',
             ],
         )
         for item in check_boundary.PLUGIN_ALLOWLIST:

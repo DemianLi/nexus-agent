@@ -16,8 +16,7 @@ import { repositoryRoot } from './package-invariants.js';
 
 const KNOWN: Readonly<Record<string, readonly string[]>> = {
   '#3415': ['@nexus/plugin-system-prompt｜ctx.effect'],
-  '#3529': [
-    '@nexus/plugin-commands｜registry.commands.find',
+  '#3413': [
     '@nexus/plugin-workspace-changes｜registry.lifecycle.onDispose',
     '@nexus/plugin-workspace-changes｜registry.services.get(gitStarter)',
     '@nexus/plugin-workspace-changes｜registry.services.get(workspaceRoot)',

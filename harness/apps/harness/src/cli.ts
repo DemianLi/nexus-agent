@@ -39,7 +39,6 @@ import {
   recordedSandboxMode,
 } from '@nexus/core';
 import type { HistorySource } from '@nexus/core';
-import { createCommandExecutor } from '@nexus/plugin-commands';
 import { RUN_DURABILITY } from './pruned-memory-saver.js';
 import { liveModelPlugin } from './settings/live-model.js';
 import { startupEntryMounted, startupSetting } from './settings/startup.js';
@@ -69,6 +68,7 @@ import {
 } from '@nexus/core';
 import { createJsonlSessionStore, openJsonlSessionStore } from './jsonl-session-store.js';
 import { assertSameCwd, assertSameWorkspaceRoot } from './resume-guards.js';
+import { createCommandExecutor } from '@nexus/commands/executor';
 import { AssemblyDropError, HEADLESS_APPROVALS } from './agent-factory.js';
 import { driveGoalRound } from './goal-driver.js';
 import type { GoalDriverPort, GoalRoundCap, GoalRoundRequest } from './goal-driver.js';
