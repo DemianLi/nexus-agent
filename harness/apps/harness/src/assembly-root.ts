@@ -820,7 +820,6 @@ export interface CreateCliAgentSession {
    * CLI 這條傳 {@link HEADLESS_APPROVALS}，因為它收不了核准決定（[#113](https://github.com/DemianLi/nexus-agent/issues/113)）。
    */
   readonly approvals?: ApprovalPolicy;
-  /** 原樣轉給 `createNexusAgent`。只有組合模式的 serve 傳。 */
   readonly approvalJudge?: ApprovalJudgeFactory;
   /**
    * root 日誌的 seed：續接時上一個行程留下的事件（`--resume`，[#251](https://github.com/DemianLi/nexus-agent/issues/251)

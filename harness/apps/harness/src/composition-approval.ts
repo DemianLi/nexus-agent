@@ -1,11 +1,6 @@
 /**
  * 組合模式的核准判斷：閘門鏈交給組合行程，每次呼叫經橋問它（`host/src/composition/approval_port.rs`
- * 的 `approval_gates`／`approval_judge`）。人的答覆與事件照舊在這個行程。
- *
- * - 判不出來（橋斷、回錯、回覆看不懂）就拋，那次呼叫不執行；不退回在這個行程裡判。呼叫回錯時換新號重送鏈、再問一次
- *   （組合行程只留有限幾條鏈）。
- * - 一位閘門都沒有的鏈就地放行，不走橋。
- * - 鏈裡有函式閘門（`gate(listener)`）時整條在這個行程判：組合行程叫不到它。
+ * 的 `approval_gates`／`approval_judge`）。
  *
  * @module
  */
@@ -33,7 +28,6 @@ const REFUSALS = {
   'policy-never': { code: APPROVAL_POLICY_NEVER, audit: 'rejected' },
 } as const;
 
-/** 組合行程的回覆。認不得的拋。 */
 export function settlementOf(reply: Json): ApprovalSettlement {
   const fields =
     typeof reply === 'object' && reply !== null && !Array.isArray(reply)
@@ -53,10 +47,7 @@ export function settlementOf(reply: Json): ApprovalSettlement {
   throw new Error(`看不懂的判斷回覆 ${JSON.stringify(reply)}`);
 }
 
-/**
- * @param link - 送呼叫的那一段，跟會話日誌同一種（滿了或暫停時等）。
- * @param warn - 退回在這個行程判的時候說一聲。
- */
+/** 判不出來時判斷器拋錯，呼叫方不得放行；它自己不退回在這個行程判。 */
 export function createCompositionApprovalJudge(
   link: SessionLogLink,
   warn: (line: string) => void,
@@ -88,6 +79,13 @@ export function createCompositionApprovalJudge(
     return held.chain;
   };
 
+  /** 組合行程只留有限幾條鏈：問失敗就換新號重送一次。 */
+  const askResendingChain = (gates: string, ask: () => Promise<Json>): Promise<Json> =>
+    ask().catch(() => {
+      chains.delete(gates);
+      return ask();
+    });
+
   return (listeners, ownerOf) => {
     if (listeners.length === 0) return localApprovalJudge(listeners);
     const sets = listeners.map((entry) => gateRuleSetOf(entry.value));
@@ -114,12 +112,7 @@ export function createCompositionApprovalJudge(
           policy,
         });
       try {
-        return settlementOf(
-          await ask().catch(() => {
-            chains.delete(gates);
-            return ask();
-          }),
-        );
+        return settlementOf(await askResendingChain(gates, ask));
       } catch (error) {
         throw new Error(
           `組合行程沒有判出 "${exec.name}" 要不要核准，所以沒有執行：` +

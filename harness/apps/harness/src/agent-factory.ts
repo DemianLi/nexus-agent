@@ -365,7 +365,6 @@ export interface CreateNexusAgentOptions {
   readonly store?: AgentStore;
   /** 核准政策的 session 開關。省略即「這個 session 有人在」。 */
   readonly approvals?: ApprovalPolicy;
-  /** 原樣轉給 `FoldOptions.approvalJudge`，背景閘門也用同一個。 */
   readonly approvalJudge?: ApprovalJudgeFactory;
   /**
    * 摘要的門檻與去向。給物件就逐格淺合併到 `DEFAULT_SUMMARIZATION` 上，`false` 是真的

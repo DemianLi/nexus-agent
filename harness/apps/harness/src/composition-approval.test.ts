@@ -86,7 +86,6 @@ describe('組合模式的核准判斷', () => {
     );
     failing = false;
     await expect(judge(EXEC, around())).resolves.toEqual({ kind: 'run' });
-    // 失敗的那次呼叫重試過一次（兩次送鏈），之後這次再送一次。
     expect(sent.map(([method]) => method)).toEqual([
       'approval_gates',
       'approval_gates',

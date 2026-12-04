@@ -9,21 +9,18 @@
  *   pnpm --filter @nexus/harness exec tsx src/measure/approval-bridge-cli.ts
  * ```
  *
- * 一輪的時間要跟「不經橋」比：把 `serve-run.ts` 的 `approvalJudge` 暫時改成 `undefined` 再跑一次。
- *
  * @module
  */
 
 import { execFileSync } from 'node:child_process';
 
 import { gateRulesListener, localApprovalJudge, type ApprovalJudge } from '@nexus/core';
-import { PairClient } from '@nexus/host-bridge';
 import type { ToolGateRuleSet } from '@nexus/tools';
 
 import { createCompositionApprovalJudge } from '../composition-approval.js';
 import { createSessionLogLink } from '../composition-session-store.js';
 import { foldTurn } from '../fixtures.js';
-import { Composition, until } from '../kernel-composition-testkit.js';
+import { Composition, joinAsLeaf } from '../kernel-composition-testkit.js';
 import { startPaired } from '../kernel-paired.testkit.js';
 import { kernelTreeDocument } from '../kernel-tree.js';
 
@@ -32,7 +29,6 @@ const TOOLS = 100;
 const TURNS = 10;
 const CALLS_PER_TURN = 20;
 
-/** 一台 100 支工具的 MCP 加 submit-record：兩位閘門。 */
 const SETS: readonly ToolGateRuleSet[] = [
   {
     rules: Array.from({ length: TOOLS }, (_, index) => ({
@@ -82,18 +78,7 @@ function rssKiB(composition: Composition): number {
 
 async function perCall(): Promise<void> {
   const composition = await Composition.start(kernelTreeDocument(), { externalLeaf: true });
-  composition.announceLeaf(process.pid);
-  const client = await PairClient.connect({
-    socketPath: composition.pairSocket,
-    startupDeadlineMs: 20_000,
-    register: { tools: [], hooks: [] },
-    methods: { begin: async (payload) => payload },
-  });
-  await until(
-    '組合行程送 ready',
-    () => composition.reports.includes('ready'),
-    () => composition.log(),
-  );
+  const client = await joinAsLeaf(composition);
   const link = createSessionLogLink();
   link.connect(client);
   const listeners = SETS.map((set) => ({
@@ -127,7 +112,6 @@ async function perTurn(): Promise<void> {
   ];
   const paired = await startPaired({
     turns: Array.from({ length: TURNS + 1 }, () => turn).flat(),
-    // 出廠一位閘門都沒有（空鏈不走橋），掛回 submit-record 才有鏈可問。
     extraRows: '- id: submit-record\n  disabled: false\n',
     serveArgs: ['--agent-loop', 'native'],
   });
@@ -137,7 +121,6 @@ async function perTurn(): Promise<void> {
     const from = performance.now();
     await paired.client.runStart(paired.thread, `第 ${i} 輪`);
     await foldTurn(events);
-    // 第 0 輪是暖身。
     if (i > 0) samples.push(performance.now() - from);
   }
   samples.sort((a, b) => a - b);

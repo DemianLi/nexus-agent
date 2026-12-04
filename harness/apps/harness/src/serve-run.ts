@@ -647,7 +647,6 @@ export interface ConversationProcessMode {
   readonly kernel?: true;
   /** 組合模式：會話日誌的寫入經這裡交給組合行程（{@link createCompositionSessionStore}）。 */
   readonly sessionLog?: SessionLogLink;
-  /** 組合模式：核准的判斷經這裡問組合行程（{@link createCompositionApprovalJudge}）。只有 `--agent-loop native` 用。 */
   readonly approval?: SessionLogLink;
 }
 
@@ -1434,6 +1433,12 @@ async function startServer(
     imageCompressionConcurrency: attachmentImages.imageCompressionConcurrency,
   });
 
+  const approvalLink = options.conversation?.approval;
+  const approvalJudge =
+    approvalLink === undefined || invocation.agentLoop !== 'native'
+      ? undefined
+      : createCompositionApprovalJudge(approvalLink, warn);
+
   // **會話根按目錄分，一個專案一格**
   // （[#251](https://github.com/DemianLi/nexus-agent/issues/251) 拍板的第 3 件）。一條
   // thread 一個檔落在那一格裡，檔名就是 thread id，所以重開 server 之後同一條 thread 找得
@@ -1441,11 +1446,6 @@ async function startServer(
   // 地方會每次都撞；serve 的 root 是 thread id，本來就全域唯一。subagent 那幾份的 id 是
   // `<thread>/<LangGraph task id>`，而 task id 由當下那顆 checkpoint 的 id 算出來
   // （`uuid5(…, checkpoint.id)`，checkpoint id 是帶時間與亂數的 `uuid6`），跨行程不會重複。
-  const approvalLink = options.conversation?.approval;
-  const approvalJudge =
-    approvalLink === undefined || invocation.agentLoop !== 'native'
-      ? undefined
-      : createCompositionApprovalJudge(approvalLink, warn);
   const sessionLogLink = options.conversation?.sessionLog;
   const localSessionStore =
     sessionLogDir === undefined

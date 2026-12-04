@@ -69,7 +69,6 @@ export interface PairLeafOptions {
   ) => KernelLeaf;
   /** 有給就在連上橋之後把連線交給它：會話日誌的寫入走這條橋（`composition-session-store.ts`）。 */
   readonly sessionLog?: { connect(client: SessionLogClient): void };
-  /** 同上，核准的判斷走的那一段（`composition-approval.ts`）。 */
   readonly approval?: { connect(client: SessionLogClient): void };
   /** 預設 {@link PairClient.connect}；測試換成假的。 */
   readonly connect?: (options: PairConnectOptions) => Promise<PairLeafClient>;

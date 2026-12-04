@@ -24,7 +24,6 @@ pub const METHOD_GATES: &str = "approval_gates";
 pub const METHOD_JUDGE: &str = "approval_judge";
 pub const METHODS: [&str; 2] = [METHOD_GATES, METHOD_JUDGE];
 
-/// 一條連線最多同時留幾條鏈。
 pub const MAX_CHAINS: usize = 32;
 
 #[derive(Default)]
@@ -42,7 +41,6 @@ impl ApprovalPort {
         self.unsent.push_back((call, outcome));
     }
 
-    /// 回給葉子；橋暫停時留著，下一圈再送。
     pub fn pump(&mut self, pair: &mut Pair) {
         while let Some((call, outcome)) = self.unsent.front() {
             if pair.finish(*call, outcome.clone()) == Err(SendError::Paused) {

@@ -6,7 +6,6 @@ import {
   type ApprovalChannel,
   type ApprovalPolicyValue,
 } from '@nexus/core';
-import { PairClient } from '@nexus/host-bridge';
 import type { ToolGateRuleSet } from '@nexus/tools';
 import { emptyConversation, reduceConversation, uniformDecisions } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -14,7 +13,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createCompositionApprovalJudge } from './composition-approval.js';
 import { createSessionLogLink } from './composition-session-store.js';
 import { approvalAt, foldTurn } from './fixtures.js';
-import { BIN, Composition, until } from './kernel-composition-testkit.js';
+import { BIN, Composition, joinAsLeaf } from './kernel-composition-testkit.js';
 import { startPaired, type Paired } from './kernel-paired.testkit.js';
 import { kernelTreeDocument } from './kernel-tree.js';
 
@@ -40,24 +39,11 @@ const { cases } = JSON.parse(
 ) as { cases: Vector[] };
 
 describe.skipIf(BIN === undefined)('核准的判斷經橋交給組合行程（#2572 Q2a）', () => {
-  /** 起真的組合行程，這個測試行程當葉子。 */
   async function bridge() {
     const composition = await Composition.start(kernelTreeDocument(), { externalLeaf: true });
     closing.push(() => composition.stop());
-    composition.announceLeaf(process.pid);
-    const client = await PairClient.connect({
-      socketPath: composition.pairSocket,
-      startupDeadlineMs: 20_000,
-      register: { tools: [], hooks: [] },
-      // 帶 `--tree` 的組合行程先叫 `begin`，葉子原樣帶回。
-      methods: { begin: async (payload) => payload },
-    });
+    const client = await joinAsLeaf(composition);
     closing.push(async () => client.close());
-    await until(
-      '組合行程送 ready',
-      () => composition.reports.includes('ready'),
-      () => composition.log(),
-    );
     const link = createSessionLogLink();
     link.connect(client);
     return Object.assign(link, { composition });
@@ -72,7 +58,6 @@ describe.skipIf(BIN === undefined)('核准的判斷經橋交給組合行程（#2
         value: gateRulesListener(set, ownerOf),
         origin: { name: 'vector', id: 'vector' } as never,
       }));
-      // 一筆一個判斷器，鏈各自從 1 編號、整份換掉。
       const remote = createCompositionApprovalJudge(link, () => undefined)(listeners, ownerOf);
       const exec = { name: vector.call.name, args: {}, callId: 'c' };
       const around = {
@@ -145,7 +130,6 @@ describe.skipIf(BIN === undefined)('核准的判斷經橋交給組合行程（#2
       interrupt_id: pending.interruptId,
       response: uniformDecisions(pending, 'approve'),
     });
-    // 停下來問人的那一輪先收尾，答覆開的是下一輪。
     while (!JSON.stringify(state.entries).includes('收工。')) state = await foldTurn(events, state);
     await events.return?.(undefined);
   }, 120_000);

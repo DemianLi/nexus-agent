@@ -1138,7 +1138,6 @@ fn without_a_session_root_there_are_no_log_methods() {
     );
 }
 
-/// 葉子叫一個 method，回它的結果。
 fn call(leaf: &mut Leaf, id: u64, method: &str, payload: Value) -> Result<Value, CallError> {
     let call = CallRef {
         side: Side::Leaf,
