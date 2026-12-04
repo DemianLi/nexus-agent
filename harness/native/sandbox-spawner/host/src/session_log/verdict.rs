@@ -1,8 +1,5 @@
-//! 兩套判定，不可混用。
-//!
 //! 讀盤（[`scan_body`]）要和 `jsonl-session-store.ts` 的 `parseJsonlSessionBody`（recoverable）一模一樣，
 //! 包括截在哪個位元組，不能比它嚴。收新行（[`check_new_line`]）是寫入前的關卡，可以比它嚴。
-//! 資料規則與事件之間的關係兩套都不驗，留在 TS。
 
 use std::io::{self, BufRead};
 
@@ -32,7 +29,6 @@ pub enum ReadError {
         seq: f64,
         kind: String,
     },
-    /// header 行讀不了。
     Header(&'static str),
 }
 
@@ -59,7 +55,7 @@ impl std::error::Error for ReadError {}
 
 fn string<'a>(line: &'a Scanned, key: &str) -> Option<&'a [u8]> {
     match line.get(key) {
-        Some(Val::Str(value)) => Some(value),
+        Some(Val::AsciiComparable(value)) => Some(value),
         _ => None,
     }
 }
@@ -83,7 +79,6 @@ fn is_negative_zero(value: f64) -> bool {
     value == 0.0 && value.is_sign_negative()
 }
 
-/// `assertSessionEventEnvelope` 的 `checkSeq: false`。
 fn envelope_holds(line: &Scanned) -> bool {
     line.object
         && line
@@ -116,7 +111,6 @@ pub fn scan_body(mut body: impl BufRead, first_line: u64) -> Result<Prefix, Read
         line_number += 1;
         let parsed = scan(&raw);
         let line = parsed.as_ref();
-        // 准入先於復原：壞行與壞行之後的行都先過，否則新版寫的事件會被當成壞尾截掉。
         if let Some(line) = line {
             if let (Some(kind), Some(_), Some(seq)) = (
                 string(line, "type"),
@@ -155,7 +149,6 @@ pub fn scan_body(mut body: impl BufRead, first_line: u64) -> Result<Prefix, Read
     Ok(prefix)
 }
 
-/// 目前格式的 header 行。只認得身分與鍵白名單；各格的形狀留給 TS。
 pub(super) fn check_header(line: &[u8], id: &str) -> Result<(), ReadError> {
     let bad = ReadError::Header;
     let line = scan(line)
@@ -188,7 +181,6 @@ pub(super) fn check_header(line: &[u8], id: &str) -> Result<(), ReadError> {
     Ok(())
 }
 
-/// 寫入前的關卡，`line` 不含換行。種類認不認得不在這裡判：寫入時拒詞彙會讓正在跑的會話卡住。
 pub(super) fn check_new_line(line: &[u8], expected_seq: u64) -> Result<(), &'static str> {
     if std::str::from_utf8(line).is_err() {
         return Err("不是 UTF-8");
@@ -206,8 +198,8 @@ pub(super) fn check_new_line(line: &[u8], expected_seq: u64) -> Result<(), &'sta
     if is_negative_zero(seq) || seq != expected_seq as f64 {
         return Err("seq 不接續");
     }
-    // 信封自己算一層，`data` 的上限因此是 `max_depth`。
-    if parsed.depth > spec().max_depth + 1 {
+    let data_depth = parsed.depth.saturating_sub(1);
+    if data_depth > spec().max_depth {
         return Err("巢狀超過上限");
     }
     Ok(())

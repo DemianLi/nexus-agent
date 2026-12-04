@@ -1,5 +1,6 @@
 {
   "formatVersion": 56,
+  "firstGenerationFormatVersion": 52,
   "maxDepth": 600,
   "knownEventTypes": [
     "command/run",

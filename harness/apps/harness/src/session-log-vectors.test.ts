@@ -1,6 +1,3 @@
-/**
- * `session-log-vectors.json` 在這一側的結果；Rust 那一側是 `native/sandbox-spawner/host/tests/session_log.rs`。
- */
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

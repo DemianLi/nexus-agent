@@ -1,5 +1,3 @@
-//! 寫租約、發佈、追加與截回。
-
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::fd::AsRawFd;
@@ -8,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
+use super::spec::spec;
 use super::verdict::{check_header, check_new_line, scan_body, Prefix, ReadError};
 
 pub const LOCK_FILE: &str = "session.lock";
@@ -30,7 +29,6 @@ pub struct Layout {
 #[derive(Debug)]
 pub enum WriterError {
     Io(io::Error),
-    /// 租約在別人手上。
     Locked,
     AlreadyExists,
     /// 這一批第幾行不收，整批沒寫。
@@ -71,15 +69,8 @@ impl std::fmt::Display for WriterError {
 impl std::error::Error for WriterError {}
 
 enum State {
-    /// 磁碟上還沒有這份會話。
-    Fresh {
-        header_line: Vec<u8>,
-    },
-    /// 世代檔已經 `link` 上去，後面幾步還沒做完。
-    Linked {
-        temp: PathBuf,
-        header_line: Vec<u8>,
-    },
+    Fresh { header_line: Vec<u8> },
+    Linked { temp: PathBuf, header_line: Vec<u8> },
     Ready,
     Broken,
 }
@@ -98,6 +89,8 @@ pub struct Writer {
     state: State,
     next_seq: u64,
     lease: Option<File>,
+    /// 發佈時已經寫進世代檔、`append` 還沒回過 `Ok` 的行。
+    unacknowledged: Vec<u8>,
     write: WriteSynced,
 }
 
@@ -117,6 +110,7 @@ impl Writer {
             },
             next_seq: 0,
             lease: None,
+            unacknowledged: Vec::new(),
             write: write_synced,
         })
     }
@@ -137,6 +131,7 @@ impl Writer {
             state: State::Ready,
             next_seq: prefix.events,
             lease: Some(lease),
+            unacknowledged: Vec::new(),
             write: write_synced,
         };
         Ok((writer, prefix))
@@ -146,7 +141,8 @@ impl Writer {
         self.next_seq
     }
 
-    /// 追加幾行（每行含換行）。回 `Ok` 就是落盤了。整批先驗完才寫；寫失敗就截回寫前大小，同一批可以重送。
+    /// 追加幾行（每行含換行）。回 `Ok` 就是落盤了。整批先驗完才寫；回 `Err` 時 `next_seq` 不動，重送要從同一顆起（後面可以多帶）。
+    /// 寫失敗就截回寫前大小。新會話的世代檔已經連上、之後的步驟才失敗的話，那幾行留在檔案裡，重送時不再寫。
     pub fn append(&mut self, lines: &[u8]) -> Result<(), WriterError> {
         if matches!(self.state, State::Broken) {
             return Err(WriterError::Broken);
@@ -155,16 +151,23 @@ impl Writer {
             return Ok(());
         }
         let count = self.check(lines)?;
+        if !lines.starts_with(&self.unacknowledged) {
+            return Err(WriterError::Rejected {
+                index: 0,
+                reason: "和已經寫進檔案的那幾行不同",
+            });
+        }
         if let State::Fresh { header_line } = &self.state {
             let header_line = header_line.clone();
             self.link(header_line, lines)?;
-            self.next_seq += count;
-            // 這批已經在世代檔裡：收尾失敗不算這次追加失敗，下一次呼叫補做。
-            let _ = self.finish_publish();
-            return Ok(());
+            self.unacknowledged = lines.to_vec();
         }
         self.finish_publish()?;
-        self.persist(lines)?;
+        let rest = &lines[self.unacknowledged.len()..];
+        if !rest.is_empty() {
+            self.persist(rest)?;
+        }
+        self.unacknowledged.clear();
         self.next_seq += count;
         Ok(())
     }
@@ -195,7 +198,6 @@ impl Writer {
         Ok(count)
     }
 
-    /// 建目錄、拿租約、暫存檔 fsync、`link`。`link` 之前失敗就收回自己留下的東西。
     fn link(&mut self, header_line: Vec<u8>, first: &[u8]) -> Result<(), WriterError> {
         let result = self.try_link(&header_line, first);
         match result {
@@ -204,8 +206,7 @@ impl Writer {
                 Ok(())
             }
             Err(error) => {
-                // 撞上別人的世代檔時，鎖檔與目錄是他們的。
-                if !matches!(error, WriterError::AlreadyExists | WriterError::Locked) {
+                if !belongs_to_another_writer(&error) {
                     if self.lease.is_some() {
                         let _ = fs::remove_file(self.layout.session_dir.join(LOCK_FILE));
                     }
@@ -251,7 +252,6 @@ impl Writer {
 
     fn persist(&mut self, lines: &[u8]) -> Result<(), WriterError> {
         let mut file = OpenOptions::new().append(true).open(&self.layout.log)?;
-        // 取檔案現在的大小，不在記憶體裡累計。
         let before = file.metadata()?.len();
         let Err(error) = (self.write)(&mut file, lines) else {
             return Ok(());
@@ -286,6 +286,10 @@ fn parent(path: &Path) -> &Path {
 
 fn sync_directory(path: &Path) -> io::Result<()> {
     File::open(path)?.sync_all()
+}
+
+fn belongs_to_another_writer(error: &WriterError) -> bool {
+    matches!(error, WriterError::AlreadyExists | WriterError::Locked)
 }
 
 fn collision(error: io::Error) -> WriterError {
@@ -323,7 +327,6 @@ fn write_temp(target: &Path, chunks: &[&[u8]]) -> io::Result<PathBuf> {
     Ok(temp)
 }
 
-/// 舊路徑的墓碑，內容是 header 行；已經是同一個 id 的墓碑就算寫好了。
 fn publish_tombstone(layout: &Layout, id: &str, header_line: &[u8]) -> Result<(), WriterError> {
     let temp = write_temp(&layout.tombstone, &[header_line])?;
     let linked = match fs::hard_link(&temp, &layout.tombstone) {
@@ -342,7 +345,6 @@ fn publish_tombstone(layout: &Layout, id: &str, header_line: &[u8]) -> Result<()
     synced
 }
 
-/// 同 TS 的 `tombstoneOf`：世代佈局的版本（52 起）加同一個 id。
 fn is_tombstone_of(path: &Path, id: &str) -> bool {
     let Ok(text) = fs::read(path) else {
         return false;
@@ -352,7 +354,7 @@ fn is_tombstone_of(path: &Path, id: &str) -> bool {
     };
     value["version"]
         .as_f64()
-        .is_some_and(|version| version >= 52.0)
+        .is_some_and(|version| version >= spec().first_generation_format_version)
         && value["id"] == id
 }
 

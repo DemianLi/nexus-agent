@@ -1,26 +1,20 @@
 //! 一行日誌的掃描：收的語法同讀方的 `JSON.parse`，只取頂層那幾格。
 //!
 //! 不走 `serde_json`：它拒收單獨的代理對、擋深巢狀，兩樣 `JSON.parse` 都收，判定會和 TS 讀方分岔。
-//! 字串裡的非法 UTF-8 照收（TS 先解成 U+FFFD），字串外只認 ASCII，所以非法位元組在那裡一樣是壞行。
-//! 巢狀用堆上的堆疊走，不遞迴。
 
-/// 頂層成員的值。容器的內容不留。
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Val {
     Null,
     Bool(bool),
     Num(f64),
-    /// 跳脫解開後的位元組；單獨的代理對照 WTF-8 編。
-    Str(Vec<u8>),
+    AsciiComparable(Vec<u8>),
     Container,
 }
 
 #[derive(Debug, Default)]
 pub(super) struct Scanned {
     pub object: bool,
-    /// 根是物件時的成員，照出現順序，重複的鍵都在。
     pub members: Vec<(Vec<u8>, Val)>,
-    /// 物件與陣列最多巢狀幾層，根是容器就算第 1 層。
     pub depth: usize,
 }
 
@@ -66,7 +60,7 @@ pub(super) fn scan(src: &[u8]) -> Option<Scanned> {
                 }
                 None
             }
-            b'"' => Some(Val::Str(cursor.string()?)),
+            b'"' => Some(Val::AsciiComparable(cursor.string()?)),
             b't' => Some(cursor.literal(b"true", Val::Bool(true))?),
             b'f' => Some(cursor.literal(b"false", Val::Bool(false))?),
             b'n' => Some(cursor.literal(b"null", Val::Null)?),
@@ -132,7 +126,6 @@ impl Cursor<'_> {
         hit
     }
 
-    /// 鍵加冒號。
     fn key(&mut self) -> Option<Vec<u8>> {
         let name = self.string()?;
         self.ws();
@@ -170,7 +163,7 @@ impl Cursor<'_> {
                         b'n' => out.push(b'\n'),
                         b'r' => out.push(b'\r'),
                         b't' => out.push(b'\t'),
-                        b'u' => push_code_unit(&mut out, self.hex4()?),
+                        b'u' => push_unit_unpaired(&mut out, self.hex4()?),
                         _ => return None,
                     }
                 }
@@ -221,8 +214,7 @@ impl Cursor<'_> {
     }
 }
 
-/// 代理對不合併：比對的對象全是 ASCII。
-fn push_code_unit(out: &mut Vec<u8>, unit: u32) {
+fn push_unit_unpaired(out: &mut Vec<u8>, unit: u32) {
     match unit {
         0..=0x7f => out.push(unit as u8),
         0x80..=0x7ff => out.extend([0xc0 | (unit >> 6) as u8, 0x80 | (unit & 0x3f) as u8]),

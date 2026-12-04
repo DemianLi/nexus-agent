@@ -1,5 +1,3 @@
-//! 會話日誌寫入端。`session-log-vectors.json` 在 TS 那一側由 `session-log-vectors.test.ts` 驗同一份。
-
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -234,9 +232,20 @@ fn a_rejected_batch_writes_nothing() {
         );
         assert_eq!(fs::read(&layout.log).unwrap(), before);
     }
-    // 上限剛好的那一層收得下；寫入時不看種類認不認得。
-    writer.append(&nested(1, 600)).unwrap();
-    writer.append(&event(2, "never/declared")).unwrap();
+}
+
+#[test]
+fn data_nested_exactly_at_the_limit_is_accepted() {
+    let root = Root::new("depth");
+    let mut writer = Writer::create(root.layout("s"), "s", &header("s")).unwrap();
+    writer.append(&nested(0, 600)).unwrap();
+}
+
+#[test]
+fn an_unknown_event_type_is_not_refused_on_write() {
+    let root = Root::new("vocabulary");
+    let mut writer = Writer::create(root.layout("s"), "s", &header("s")).unwrap();
+    writer.append(&event(0, "never/declared")).unwrap();
 }
 
 #[test]
@@ -288,12 +297,22 @@ fn a_tombstone_that_cannot_be_published_is_retried_without_rewriting_events() {
     let layout = root.layout("s");
     fs::create_dir_all(&layout.tombstone).unwrap();
     let mut writer = Writer::create(layout.clone(), "s", &header("s")).unwrap();
-    writer.append(&event(0, "turn/start")).unwrap();
-    assert_eq!(writer.next_seq(), 1);
+    let first = event(0, "turn/start");
+    assert!(writer.append(&first).is_err());
+    assert_eq!(writer.next_seq(), 0);
     assert!(writer.flush().is_err());
 
     fs::remove_dir(&layout.tombstone).unwrap();
-    writer.append(&event(1, "turn/end")).unwrap();
+    writer.flush().unwrap();
+    // 重送的那批要從已經寫進檔案的那幾行開始，那幾行不重寫。
+    assert!(matches!(
+        writer.append(&event(0, "turn/end")),
+        Err(WriterError::Rejected { index: 0, .. })
+    ));
+    writer
+        .append(&[first, event(1, "turn/end")].concat())
+        .unwrap();
+    assert_eq!(writer.next_seq(), 2);
     assert_eq!(fs::read(&layout.tombstone).unwrap(), header("s"));
     assert_eq!(
         fs::read(&layout.log).unwrap(),

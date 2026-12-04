@@ -8,6 +8,7 @@ const SPEC: &str = include_str!("../../../session-log-spec.json");
 
 pub(super) struct Spec {
     pub format_version: f64,
+    pub first_generation_format_version: f64,
     pub max_depth: usize,
     pub known_event_types: Vec<String>,
     pub turn_closers: Vec<String>,
@@ -31,6 +32,7 @@ pub(super) fn spec() -> &'static Spec {
         };
         Spec {
             format_version: number("formatVersion") as f64,
+            first_generation_format_version: number("firstGenerationFormatVersion") as f64,
             max_depth: number("maxDepth") as usize,
             known_event_types: strings("knownEventTypes"),
             turn_closers: strings("turnClosers"),
