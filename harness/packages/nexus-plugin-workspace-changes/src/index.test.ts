@@ -162,10 +162,11 @@ function applyPlugin(
   tools: object,
   signal: AbortSignal = new AbortController().signal,
   on: () => void = () => undefined,
+  info: (message: string) => void = () => undefined,
 ): WorkspaceChanges {
   const provided = createWorkspaceChangesPlugin().apply(
     {
-      log: { info: () => undefined },
+      log: { info },
       tools,
       events: {
         on: () => {
@@ -998,6 +999,83 @@ describe('宿主缺能力', () => {
       [missing]: undefined,
     });
     expect(() => sources[0]!(thread)).toThrow('thread.join()、thread.onDispose()');
+  });
+});
+
+describe('沒有測試縫時講話的地方', () => {
+  async function talkServices() {
+    const root = await directory('nexus-wc-talk-root-');
+    return (name: string) =>
+      name === WORKSPACE_ROOT_SERVICE
+        ? root
+        : name === GIT_STARTER_SERVICE
+          ? directGitStarter
+          : undefined;
+  }
+
+  async function mounted(git: string | null) {
+    const sources: ToolThreadSource[] = [];
+    const info = vi.fn();
+    const warn = vi.fn();
+    applyPlugin(
+      workspaceChangesConfigSchema.parse({ git, tempRoot: await directory('nexus-wc-temp-') }),
+      {
+        threadSource: (source: ToolThreadSource) => {
+          sources.push(source);
+          return () => undefined;
+        },
+      },
+      new AbortController().signal,
+      () => undefined,
+      info,
+    );
+    const log = new SessionRegistry('talk').root;
+    let observed: (event: SessionEvent) => void = () => undefined;
+    const cleanups: (() => unknown)[] = [];
+    sources[0]!(
+      fakeThread(await directory('nexus-wc-talk-'), {
+        services: { get: await talkServices() },
+        logger: { warn },
+        join: (install: (subject: unknown) => unknown) =>
+          void install({
+            address: { kind: 'root' },
+            log,
+            rootLog: log,
+            observe: (listener: (event: SessionEvent) => void) => {
+              observed = listener;
+              return () => undefined;
+            },
+          }),
+        onDispose: (cleanup: () => unknown) => void cleanups.push(cleanup),
+      }),
+    );
+    return {
+      info,
+      warn,
+      start: () => observed(log.append('turn/start', { kind: 'message', text: '改。' })),
+      async dispose() {
+        for (const cleanup of cleanups) await cleanup();
+      },
+    };
+  }
+
+  it('「沒有 git」走 log.info', async () => {
+    const m = await mounted(null);
+    await vi.waitFor(() =>
+      expect(m.info).toHaveBeenCalledWith('workspace-changes: 沒有 git，只列檔案工具的改動'),
+    );
+    expect(m.warn).not.toHaveBeenCalled();
+    await m.dispose();
+  });
+
+  it('失敗走這條 thread 的 logger.warn', async () => {
+    const m = await mounted('/nonexistent/not-git');
+    m.start();
+    await vi.waitFor(() =>
+      expect(m.warn).toHaveBeenCalledWith(expect.stringMatching(/not-git ENOENT/u)),
+    );
+    expect(m.info).not.toHaveBeenCalled();
+    await m.dispose();
   });
 });
 
