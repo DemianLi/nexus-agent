@@ -74,7 +74,7 @@ server.registerTool(
 
 /**
  * 回**空的** `content` 陣列的那一支（#1562）：MCP 允許工具什麼都不回（只做事、沒有可講的結果）。`projectNonText`
- * （`harness/packages/nexus-mcp-pool/src/project-content.ts:51`）遇到空陣列不換，ToolMessage 的 content 留著 `[]`，模型端點收到的
+ * 遇到空陣列不換，ToolMessage 的 content 留著 `[]`，模型端點收到的
  * 工具訊息就是空的——驗收看的是下一個請求裡那則工具訊息被補成 `(no output)`。
  */
 export const EMPTY_RESULT = 'empty_result';
