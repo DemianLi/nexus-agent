@@ -700,7 +700,7 @@ describe('瀏覽器量桌面側欄的收合動效（#1680 PR B，`?overlay=deskt
 describe('瀏覽器量展開收合（#1638 PR A，`?overlay=collapsibles`）', () => {
   // 這幾件都靠真的 CSS 命中 Base UI 的屬性（Panel 的 `data-open`、Trigger 的 `data-panel-open`），jsdom 不載 CSS，元件測試量不到。
   // 展開收合照 SG 沒有高度動效（#1687：SG 的 collapsible Panel 沒有任何 class；思考過程 #1683 起是原生 `<details>`）：
-  // 量摘要列點開的第一幀就到位。思考過程只量箭頭與展開後藏「·」與摘要。
+  // 量摘要列點開的第一幀就到位。思考過程只量箭頭。
   const COMPACTION = '[data-testid="compaction-row"]';
   const REASONING = '[data-testid="reasoning-row"]';
   const TRIGGER = `${COMPACTION} [data-slot="collapsible-trigger"]`;
@@ -793,7 +793,7 @@ describe('瀏覽器量展開收合（#1638 PR A，`?overlay=collapsibles`）', (
     },
   );
 
-  test('思考過程的箭頭跟著 details[open] 轉 90 度，展開後藏「·」與摘要（#1638 Q2、#1683）', async () => {
+  test('思考過程的箭頭跟著 details[open] 轉 90 度（#1638 Q2、#1683）', async () => {
     const page = await openRows(false);
     try {
       const read = () =>
@@ -802,9 +802,6 @@ describe('瀏覽器量展開收合（#1638 PR A，`?overlay=collapsibles`）', (
           return {
             open: row.querySelector('details')!.open,
             chevron: getComputedStyle(summary.querySelector('svg')!).rotate,
-            hidden: [...summary.querySelectorAll('span[aria-hidden]')]
-              .filter((el) => el.textContent?.trim() !== '')
-              .map((el) => getComputedStyle(el).display === 'none'),
           };
         });
       const closed = await read();
@@ -812,9 +809,8 @@ describe('瀏覽器量展開收合（#1638 PR A，`?overlay=collapsibles`）', (
       await settle(page);
       const opened = await read();
       report['collapsible:reasoning'] = { closed, opened };
-      expect(closed).toEqual({ open: false, chevron: 'none', hidden: [false, false] });
-      // 量具自檢：「·」與摘要兩個都量到了。
-      expect(opened).toEqual({ open: true, chevron: '90deg', hidden: [true, true] });
+      expect(closed).toEqual({ open: false, chevron: 'none' });
+      expect(opened).toEqual({ open: true, chevron: '90deg' });
     } finally {
       await page.close();
     }

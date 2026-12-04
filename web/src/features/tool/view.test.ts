@@ -106,8 +106,8 @@ describe('classifyTool', () => {
     expect(pendingLabel(pending, { index: 0, total: 1 })).toBe(`等待核准：${ESCALATION_TITLE}`);
     // 釘的是「共用」不是「字一樣」：表上引用常數，不再自己寫一份字面。
     const source = readFileSync(new URL('./tools.ts', import.meta.url), 'utf8');
-    expect(source).toContain(
-      '[SANDBOX_ESCALATION_TOOL]: { adapter: others, title: ESCALATION_TITLE }',
+    expect(source).toMatch(
+      /\[SANDBOX_ESCALATION_TOOL\]: \{\s*adapter: others,\s*title: ESCALATION_TITLE,/,
     );
     expect(source).not.toContain(`'${ESCALATION_TITLE}'`);
   });
