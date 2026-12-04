@@ -13,6 +13,7 @@
  * 輪詢間隔的下限是 1 秒，所以這一檔的每一條要等一兩秒。**零憑證、零外部連線**：模型是預設的假模型。
  */
 
+import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
 import { chmodSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -70,7 +71,7 @@ function home(patch?: string): Home {
 
 async function start(h: Home, lines: string[], raw?: string[]): Promise<RunningServe> {
   const server = (await runServe({
-    argv: ['--port', '0', '--workspace', h.workspace],
+    argv: ['--port', '0', '--patch', OPTIONAL_ROWS_PATCH, '--workspace', h.workspace],
     log: bodyLog(lines, raw),
     env: h.env,
     // 量的是逐出與續接，不是私有根：可寫根固定成 `--workspace`（接縫，#1775 之前的形狀）。

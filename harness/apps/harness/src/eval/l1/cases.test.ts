@@ -23,15 +23,16 @@ describe('題組', () => {
     for (const entry of L1_CASES) expect(entry.prompt, entry.id).toMatch(/\p{Script=Han}/u);
   });
 
-  it('用到的工具都是出貨的工具', async () => {
+  it('用到的工具都是出貨的工具（禁止清單可以點名出貨停用的工具）', async () => {
     const { measureShippedComposition } = await import('./composition.js');
     const shipped = new Set((await measureShippedComposition()).tools.map((tool) => tool.name));
+    const SHIPPED_OFF = new Set(['create_goal', 'echo', 'submit_record']);
+    for (const name of SHIPPED_OFF) expect(shipped.has(name), `${name} 其實出貨了`).toBe(false);
     for (const entry of L1_CASES) {
-      const named = [
-        ...(entry.expect.calls ?? []).map((c) => c.name),
-        ...(entry.expect.forbidden ?? []),
-      ];
-      for (const name of named) expect(shipped.has(name), `${entry.id}: ${name}`).toBe(true);
+      for (const c of entry.expect.calls ?? [])
+        expect(shipped.has(c.name), `${entry.id}: ${c.name}`).toBe(true);
+      for (const name of entry.expect.forbidden ?? [])
+        expect(shipped.has(name) || SHIPPED_OFF.has(name), `${entry.id}: ${name}`).toBe(true);
     }
   });
 

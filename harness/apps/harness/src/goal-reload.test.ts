@@ -23,7 +23,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { goalDriverPort } from './assembly-root.js';
 import { createCordisRoot, entryApprovalChannel } from './cordis-root.js';
 import type { CordisRoot, NexusAssembly } from './cordis-root.js';
-import { withScriptedModel } from './fixtures.js';
+import { OPTIONAL_ROWS_PATCH, withScriptedModel } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { toAgentInvocation } from './messages.js';
 import { loadDefaultPlugins } from './plugin-config.js';
@@ -57,7 +57,10 @@ interface Booted {
 async function boot(env: NodeJS.ProcessEnv): Promise<Booted> {
   const root = createCordisRoot({ channel: entryApprovalChannel(undefined) });
   roots.push(root);
-  const loaded = await loadDefaultPlugins({ env, warn: warnNothing }, { tree: root.tree });
+  const loaded = await loadDefaultPlugins(
+    { env, patches: [OPTIONAL_ROWS_PATCH], warn: warnNothing },
+    { tree: root.tree },
+  );
   const assembly = await root.boot('serve', { plugins: loaded.plugins });
   return { root, loaded, assembly };
 }
@@ -139,7 +142,7 @@ describe('D：設定中途改了，開著的 thread 不動、新的 thread 看�
     // 設定在中間改了：同一棵樹再讀一次（home 層 patch 生效，樹上 goal 那一列換成新的一列）。
     seedHomePatch(h.dir, ['- id: goal', '  config:', '    defaultMaxGoalRounds: 3', ''].join('\n'));
     const reloaded = await loadDefaultPlugins(
-      { env: h.env, warn: warnNothing },
+      { env: h.env, patches: [OPTIONAL_ROWS_PATCH], warn: warnNothing },
       { tree: booted.root.tree },
     );
     expect(reloaded.dropped).toEqual([]);
@@ -203,7 +206,7 @@ describe('N0376：goal 列重載之後，續行授權的通知仍到得了訂閱
 
     seedHomePatch(h.dir, ['- id: goal', '  config:', '    defaultMaxGoalRounds: 3', ''].join('\n'));
     const reloaded = await loadDefaultPlugins(
-      { env: h.env, warn: warnNothing },
+      { env: h.env, patches: [OPTIONAL_ROWS_PATCH], warn: warnNothing },
       { tree: booted.root.tree },
     );
     expect(reloaded.dropped).toEqual([]);

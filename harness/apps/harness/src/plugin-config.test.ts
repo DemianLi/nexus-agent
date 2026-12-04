@@ -375,7 +375,7 @@ describe('出貨的 cordis.yml', () => {
     // `plan-mode.test.ts` 的 `SHIPPED_GUIDANCE` 是從 yml 讀的，量不到字有沒有變；字面值只能釘在這裡。
     expect(byId.get('plan-mode')).toEqual({
       guidance:
-        '你現在在計劃模式。先探索與設計，不要動手改東西；計劃完成後用 exit_plan_mode 把完整的計劃交出去等人批准。',
+        'You are in plan mode. Explore and design; change nothing. When the plan is complete, submit it with exit_plan_mode and wait for approval.',
     });
 
     const withConfig = [...byId].filter(([, config]) => config !== undefined).map(([id]) => id);

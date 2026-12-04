@@ -26,6 +26,8 @@ const TSX = join(ROOT, 'node_modules', '.bin', 'tsx');
 const SERVE = join(ROOT, 'harness', 'apps', 'harness', 'src', 'serve.ts');
 const TSCONFIG = join(ROOT, 'tsconfig.runtime.json');
 
+export const SUBMIT_RECORD_ROW = '- id: submit-record\n  disabled: false\n';
+
 /** 起動日誌裡帶登入 token 的那個網址。 */
 const AUTHENTICATED_URL = /http:\/\/127\.0\.0\.1:\d+\/\?token=\S+/;
 

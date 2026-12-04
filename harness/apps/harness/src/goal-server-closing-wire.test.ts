@@ -58,7 +58,7 @@ async function goalText(client: WireClient, thread: string): Promise<string> {
 }
 
 async function start() {
-  served = await startScriptedServe([SLOW, SLOW, SLOW]);
+  served = await startScriptedServe([SLOW, SLOW, SLOW], { optionalRows: true });
   const { running } = served;
   const client = await serveClient(running);
   // per-thread 的 fixture 跨不了行程，拿不到 `stopAdmission`（`ServeUnderTest`）；整組在 per-thread 下跳過。

@@ -56,7 +56,7 @@ import {
 } from '@nexus/plugin-sandbox-policy';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedToolCall, ScriptedTurn } from './scripted-model.js';
-import { shippedPlugins, withScriptedModel } from './fixtures.js';
+import { shippedPluginsWithOptionalRows, withScriptedModel } from './fixtures.js';
 import {
   APPROVAL_INVALID_REPLY,
   ApprovalPolicyController,
@@ -68,13 +68,13 @@ import {
 import type { ApprovalPolicyValue, PluginEntry } from '@nexus/core';
 
 /** 出貨清單上的 sandbox-policy 那一列：橋接列要經 `loadPluginConfig` 綁定才組得起來（沒綁的外殼一組裝就拋）。 */
-const shippedSandboxPolicy = (await shippedPlugins()).find(
+const shippedSandboxPolicy = (await shippedPluginsWithOptionalRows()).find(
   (entry) => entry.id === 'sandbox-policy',
 );
 if (shippedSandboxPolicy === undefined) throw new Error('出貨清單上沒有 sandbox-policy 那一列');
 const sandboxPolicyRow = shippedSandboxPolicy;
 
-const shipped = await shippedPlugins();
+const shipped = await shippedPluginsWithOptionalRows();
 
 /** 把一則訊息的 `content` 攤成字串，同 `sandbox-policy.test.ts`。 */
 function flatten(content: unknown): string {

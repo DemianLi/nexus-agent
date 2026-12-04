@@ -50,7 +50,7 @@ async function start(
   turns: readonly ScriptedTurn[],
   options: Parameters<typeof startScriptedServe>[1] = {},
 ): Promise<ScriptedServe> {
-  const serve = await startScriptedServe(turns, options);
+  const serve = await startScriptedServe(turns, { optionalRows: true, ...options });
   opened.push(serve);
   return serve;
 }

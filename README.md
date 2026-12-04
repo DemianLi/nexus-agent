@@ -31,14 +31,13 @@ pnpm workspace，Node 要 22.19 以上的 22.x，或 24 以上（23 已 EOL，�
 ## 能力
 
 **開箱就有**，patch 也關不掉（CLI 與 serve 共用同一個組裝函式）：給了 `--workspace` 才掛的檔案圍堵與
-`/permission`（權限組合）、工作區改動紀錄。`ask_user_question` 與 `submit_record` 現在在下面那份清單裡，跟其他列一樣看得見、關得掉。
+`/permission`（權限組合）、工作區改動紀錄。`ask_user_question` 與 `submit_record` 是清單上的列，跟其他列一樣看得見、關得掉（`submit_record` 出廠停用）。
 
 **在出貨的清單裡**（[`harness/apps/harness/cordis.yml`](harness/apps/harness/cordis.yml)，用 patch 檔改，見 [`docs/operations.md`](docs/operations.md#plugin-清單)）：
 
 | 能力 | 一句話 | 細節在 `harness/packages/` |
 | --- | --- | --- |
 | 計劃模式 | 先探索再動手，計劃交出去等人批准；開關是 `/plan` | `nexus-plugin-plan-mode` |
-| 長期目標 | 一個會話記得住跨多輪的目標；開關是 `/goal` | `nexus-plugin-goal` |
 | Todo | 模型自己維護的工作清單 | `nexus-plugin-todo` |
 | 工作區指令 | 工作區的 `AGENTS.md` 當一則訊息送進每個 agent | `nexus-plugin-agent-instructions` |
 | 時間讀數 | 每次呼叫開頭追加現在時間與距上一則訊息的時長，同一條會話 10 分鐘內不重複 | `nexus-plugin-time-context` |
@@ -46,7 +45,9 @@ pnpm workspace，Node 要 22.19 以上的 22.x，或 24 以上（23 已 EOL，�
 | 交付宣告 | 模型指名這一輪交付了哪些檔 | `nexus-plugin-present` |
 | 評分與回饋 | `/feedback` | `nexus-plugin-feedback` |
 
-**要自己疊一層 patch 才掛**：MCP、QuickJS 直譯器、記憶、OpenTelemetry 遙測。每個套件的
+**要自己疊一層 patch 才掛**：MCP、QuickJS 直譯器、記憶、OpenTelemetry 遙測。
+
+**在清單裡但出廠停用**，patch 寫 `disabled: false` 才掛：長期目標（`/goal`，`nexus-plugin-goal`）、`submit_record`（寫 CSV，帶核准閘門）、`echo`（接線檢查）。每個套件的
 `src/index.ts` 檔頭寫著它自己的完整規格；QuickJS 與 dsh 的偏離寫在它的
 [README](harness/packages/nexus-plugin-quickjs/README.md)。人打的斜線命令不經過模型，由進入點解析發派。
 
@@ -54,7 +55,7 @@ pnpm workspace，Node 要 22.19 以上的 22.x，或 24 以上（23 已 EOL，�
 
 ```bash
 pnpm install
-pnpm --filter @nexus/harness run cli "把這句話回聲一次。"   # 一次性，跑完就退出
+pnpm --filter @nexus/harness run cli "看一下工作區。"   # 一次性，跑完就退出
 pnpm --filter @nexus/harness run cli                        # REPL，/help 看命令，/exit 結束
 pnpm --filter @nexus/harness run cli:live "..."             # 換成真實供應商，需要 API key
 ```

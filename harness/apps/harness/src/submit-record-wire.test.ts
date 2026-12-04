@@ -105,6 +105,7 @@ async function connect(
 ): Promise<Omit<Session, 'root'>> {
   // 量的是 submit-record 的核准流，不是私有根：把可寫根固定成 `--workspace`（接縫，#1775 之前的形狀）。
   const serve = await startScriptedServe(turns, {
+    optionalRows: true,
     ...(workspace !== undefined && { workspace, workspaceRootOf: () => workspace }),
   });
   const client = await serveClient(serve.running);

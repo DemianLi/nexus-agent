@@ -1,9 +1,9 @@
 import { BaseCallbackHandler } from '@langchain/core/callbacks/base';
 import type { BaseMessage } from '@langchain/core/messages';
-import { convertToOpenAITool } from '@langchain/core/utils/function_calling';
 import { currentInjectionSources, extractRequest, tagModelRoute } from '@nexus/core';
 import type { InjectionSourceReport, PluginEntry } from '@nexus/core';
 
+import { toCompletionsTool } from '../../base-chat-openai.js';
 import { ScriptedChatModel } from '../../scripted-model.js';
 import { BENCHMARK } from '../dataset.js';
 import { runBenchmarkCase } from '../runner.js';
@@ -69,9 +69,7 @@ function attribute(
 }
 
 function wireTool(tool: unknown): unknown {
-  if (typeof tool === 'object' && tool !== null && 'type' in tool && 'function' in tool)
-    return tool;
-  return convertToOpenAITool(tool as never);
+  return toCompletionsTool(tool, {});
 }
 
 function nameOf(wire: unknown): string {

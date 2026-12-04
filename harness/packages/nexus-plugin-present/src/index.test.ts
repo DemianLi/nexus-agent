@@ -255,16 +255,13 @@ describe('模型看到的描述', () => {
     const { tool } = await mount();
     const { function: sent } = convertToOpenAITool(tool);
     expect(sent.description).toBe(
-      'Declare existing files as final deliverables for the user. ' +
-        'Use it when the user needs a separate file, especially Office documents, spreadsheets, and slide decks; ' +
-        'prefer your final response when that suffices. The user opens the current files; their contents are not copied.',
+      'Declare existing files as final deliverables when the user needs a separate file, such as an Office document; ' +
+        'otherwise answer in your reply.',
     );
     const parameters = sent.parameters as {
       properties: { files: { description?: string } };
     };
-    expect(parameters.properties.files.description).toBe(
-      'Usually the 1-2 most important deliverables; at most 4 per call.',
-    );
+    expect(parameters.properties.files.description).toBe('Usually 1-2 deliverables; at most 4.');
   });
 });
 

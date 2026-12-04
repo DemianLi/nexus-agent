@@ -158,14 +158,16 @@ describe('第一次啟動遷移', () => {
     await prepareJournal({ env });
     const journalBefore = readFileSync(journalPathOf(dir));
 
-    const planted = legacy(dir, '- id: goal\n  disabled: true\n- id: skills\n  disabled: true\n');
+    const planted = legacy(
+      dir,
+      '- id: plan-mode\n  disabled: true\n- id: skills\n  disabled: true\n',
+    );
     const warnings: string[] = [];
     const again = await prepareJournal({ env });
     expect(again.status).toBe('present');
 
     const loaded = await loadDefaultPlugins({ env, warn: (message) => warnings.push(message) });
-    // 不讀：goal 沒被停用；紀錄裡原本的 todo 還是停用。
-    expect(loaded.entries.find((entry) => entry.id === 'goal')?.disabled).not.toBe(true);
+    expect(loaded.entries.find((entry) => entry.id === 'plan-mode')?.disabled).not.toBe(true);
     expect(loaded.entries.find((entry) => entry.id === 'todo')?.disabled).toBe(true);
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain(planted);

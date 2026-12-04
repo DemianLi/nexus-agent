@@ -49,32 +49,22 @@ const UNKNOWN_CALLER =
   'Cannot tell which session this call belongs to, so its session log cannot be read.';
 
 const address = {
-  entry: z
-    .number()
-    .optional()
-    .describe('Entry number from the summary <index>, e.g. 2 for "[#2 messages …]".'),
-  segment: z
-    .number()
-    .optional()
-    .describe(
-      `Segment id as printed by ${HISTORY_SEARCH_TOOL_NAME}, for stretches that have no index entry.`,
-    ),
+  entry: z.number().optional().describe('Entry number in the summary <index>.'),
+  segment: z.number().optional().describe(`Segment id from ${HISTORY_SEARCH_TOOL_NAME}.`),
 };
 
 const readSchema = z.strictObject({
   ...address,
-  offset: z.number().optional().describe('Character offset to start from. Defaults to 0.'),
+  offset: z.number().optional().describe('Character offset. Default 0.'),
 });
 
 const searchSchema = z.strictObject({
-  query: z.string().describe('Literal string to look for. Case-insensitive, not a regex.'),
+  query: z.string().describe('Literal string, not a regex.'),
   ...address,
   limit: z
     .number()
     .optional()
-    .describe(
-      `Maximum matches to return. Defaults to ${HISTORY_SEARCH_DEFAULT_LIMIT}, at most ${HISTORY_SEARCH_MAX_LIMIT}.`,
-    ),
+    .describe(`Default ${HISTORY_SEARCH_DEFAULT_LIMIT}, max ${HISTORY_SEARCH_MAX_LIMIT}.`),
 });
 
 /** 沒給的鍵整個拿掉：core 的參數是 `exactOptionalPropertyTypes` 下的選填。 */
@@ -113,11 +103,8 @@ function build<Args extends object>(
 export function createHistoryReadTool(lookup: (exec: ToolExec) => SessionLookup): NexusTool {
   return build(
     HISTORY_READ_TOOL_NAME,
-    'Read back, verbatim, a stretch of this conversation that was replaced by a summary. ' +
-      'Pass the entry number shown in the summary <index> (or a segment id from ' +
-      `${HISTORY_SEARCH_TOOL_NAME}). Returns a transcript page of up to ${HISTORY_READ_PAGE_CHARS} characters; ` +
-      'the last line gives the offset of the next page. Use it when you need an exact detail ' +
-      '(a value, an error string, a file path, what a tool returned) that the summary does not give.',
+    'Read verbatim what a summary replaced, by entry number or segment id ' +
+      `(find it with ${HISTORY_SEARCH_TOOL_NAME}). A page is ${HISTORY_READ_PAGE_CHARS} characters and gives the next offset.`,
     readSchema,
     lookup,
     (events, args) => historyRead(events, defined(args)),
@@ -131,10 +118,8 @@ export function createHistoryReadTool(lookup: (exec: ToolExec) => SessionLookup)
 export function createHistorySearchTool(lookup: (exec: ToolExec) => SessionLookup): NexusTool {
   return build(
     HISTORY_SEARCH_TOOL_NAME,
-    'Search the stretches of this conversation that were replaced by a summary for a literal string ' +
-      '(case-insensitive, not a regex, not semantic). Returns each match with its entry number, a character offset ' +
-      `and surrounding text; pass that entry and offset to ${HISTORY_READ_TOOL_NAME} to read around it. ` +
-      'Messages still in context are not searched.',
+    'Find a literal, case-insensitive string in what summaries replaced (not in messages still in context), ' +
+      `for ${HISTORY_READ_TOOL_NAME}.`,
     searchSchema,
     lookup,
     (events, args) => historySearch(events, defined(args)),

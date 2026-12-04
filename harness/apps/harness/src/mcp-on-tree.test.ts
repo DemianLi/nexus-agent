@@ -26,6 +26,7 @@ import { createCliAgent } from './assembly-root.js';
 import { createCordisRoot } from './cordis-root.js';
 import type { CordisRoot } from './cordis-root.js';
 import { CREDENTIALS_FILE, createCredentialService } from './credentials.js';
+import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { processLaunchEnv } from './launch-env.js';
 import { toAgentInvocation } from './messages.js';
@@ -378,7 +379,11 @@ async function runOne(
     chmodSync(file, 0o600);
   }
   const loaded = await loadDefaultPlugins(
-    { env: { [HARNESS_HOME_ENV]: dir }, patches: [overlay(dir, spec, marker)], warn: () => {} },
+    {
+      env: { [HARNESS_HOME_ENV]: dir },
+      patches: [OPTIONAL_ROWS_PATCH, overlay(dir, spec, marker)],
+      warn: () => {},
+    },
     { tree: root.tree },
   );
   expect(loaded.dropped).toEqual([]);
@@ -542,7 +547,10 @@ it(
     const loaded = await loadDefaultPlugins(
       {
         env: { [HARNESS_HOME_ENV]: dir },
-        patches: [overlay(dir, { server: 'legacy', second: true, secondName: SERVER }, marker)],
+        patches: [
+          OPTIONAL_ROWS_PATCH,
+          overlay(dir, { server: 'legacy', second: true, secondName: SERVER }, marker),
+        ],
         warn: () => {},
       },
       { tree: root.tree },
@@ -577,7 +585,10 @@ it(
     const loaded = await loadDefaultPlugins(
       {
         env: { [HARNESS_HOME_ENV]: dir },
-        patches: [overlay(dir, { server: 'legacy', second: true, secondName: SERVER }, marker)],
+        patches: [
+          OPTIONAL_ROWS_PATCH,
+          overlay(dir, { server: 'legacy', second: true, secondName: SERVER }, marker),
+        ],
         warn: () => {},
       },
       { tree: root.tree },

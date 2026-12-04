@@ -154,7 +154,7 @@ describe('H：快照與列分類對上樹的 echo', () => {
   }
 
   it('echo 在快照上是「下一條 thread」那一類，停用了就是 disabled、掉了的階段不變', async () => {
-    const running = await sourceOf();
+    const running = await sourceOf('- id: echo\n  disabled: false\n');
     const saved = await sourceOf('- id: echo\n  disabled: true\n');
     const snapshot = buildPluginSnapshot({ running, saved, generatedAt: new Date(0) });
     const echo = snapshot.rows.find((row) => row.id === 'echo');

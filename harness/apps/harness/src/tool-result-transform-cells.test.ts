@@ -36,7 +36,11 @@ import { z } from 'zod';
 import { createNexusAgent } from './agent-factory.js';
 import { createCliAgent } from './assembly-root.js';
 import { createCordisRoot } from './cordis-root.js';
-import { shippedPlugins, withScriptedModel } from './fixtures.js';
+import {
+  OPTIONAL_ROWS_PATCH,
+  shippedPluginsWithOptionalRows,
+  withScriptedModel,
+} from './fixtures.js';
 import type { GoalDriverPort } from './goal-driver.js';
 import { createGoalPlugin, goalCoreOf } from './goal.fixture.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
@@ -65,7 +69,7 @@ vi.mock('node:crypto', async (importOriginal) => {
 const BASELINE = new URL('./tool-result-transform-cells.baseline.json', import.meta.url);
 const LOOPS: readonly AgentLoopKind[] = ['langgraph', 'native'];
 
-const shipped = await shippedPlugins();
+const shipped = await shippedPluginsWithOptionalRows();
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -559,7 +563,11 @@ it(
     const root = createCordisRoot();
     cleanups.push(() => root.dispose());
     const loaded = await loadDefaultPlugins(
-      { env: { [HARNESS_HOME_ENV]: home }, patches: [overlay], warn: () => {} },
+      {
+        env: { [HARNESS_HOME_ENV]: home },
+        patches: [overlay, OPTIONAL_ROWS_PATCH],
+        warn: () => {},
+      },
       { tree: root.tree },
     );
     expect(loaded.dropped).toEqual([]);

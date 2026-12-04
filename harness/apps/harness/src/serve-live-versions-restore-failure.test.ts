@@ -10,6 +10,7 @@
  * (b) `read()` 之後先用 `[]` 綁一次。兩個都會讓下面「失敗那條」的斷言變紅。
  */
 
+import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
 import { chmodSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -56,7 +57,7 @@ afterEach(async () => {
 
 async function start(env: NodeJS.ProcessEnv): Promise<RunningServe> {
   const server = (await runServe({
-    argv: ['--port', '0'],
+    argv: ['--port', '0', '--patch', OPTIONAL_ROWS_PATCH],
     log: () => undefined,
     env,
   })) as RunningServe;

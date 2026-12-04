@@ -19,6 +19,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { runCli } from './cli.js';
 import { foldTurn, serveClient } from './fixtures.js';
 import type { ScriptedTurn } from './scripted-model.js';
+import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
 import { scriptedPatchText, startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
 
@@ -99,7 +100,11 @@ async function untilBlocked(
   extraRows: string,
   log?: (line: string) => void,
 ): Promise<WireClient> {
-  served = await startScriptedServe(turns, { extraRows, ...(log === undefined ? {} : { log }) });
+  served = await startScriptedServe(turns, {
+    extraRows,
+    optionalRows: true,
+    ...(log === undefined ? {} : { log }),
+  });
   const client = await serveClient(served.running);
   const events = await client.openEvents(thread);
   expect((await client.runStart(thread, '開個頭')).type).toBe('success');
@@ -179,7 +184,7 @@ async function cli(argv: readonly string[], turns: readonly ScriptedTurn[], rows
   const out: string[] = [];
   const record = (...parts: unknown[]): void => void out.push(parts.join(' '));
   await runCli({
-    argv: ['--patch', patch, ...argv, '開個頭'],
+    argv: ['--patch', OPTIONAL_ROWS_PATCH, '--patch', patch, ...argv, '開個頭'],
     input: new PassThrough(),
     output: new PassThrough(),
     printer: { log: record, error: record },

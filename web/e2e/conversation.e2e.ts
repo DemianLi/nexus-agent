@@ -9,7 +9,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 
 import { commandPath } from '@nexus/wire';
 
-import { startE2eServe, type E2eServe, type ScriptTurn } from './serve';
+import { SUBMIT_RECORD_ROW, startE2eServe, type E2eServe, type ScriptTurn } from './serve';
 import { shot } from './shot';
 
 const LOOP = process.env.NEXUS_E2E_AGENT_LOOP || 'langgraph';
@@ -40,7 +40,7 @@ async function sendFirstMessage(
   text: string,
   watch?: (page: Page) => void,
 ): Promise<Page> {
-  serve = await startE2eServe(turns);
+  serve = await startE2eServe(turns, SUBMIT_RECORD_ROW);
   const page = await browser.newPage();
   watch?.(page);
   await page.goto(serve.url);

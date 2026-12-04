@@ -85,9 +85,9 @@ describe('模型知不知道自己在哪一格', () => {
   it('掛了 --workspace 的組裝會講，而且用工具收的位址指名可寫根：`/`，不給主機路徑', async () => {
     const prompt = await promptOf({ workspace: root }, root);
 
-    expect(prompt).toContain('目前的檔案政策：workspace-write');
+    expect(prompt).toContain('Current file policy: workspace-write');
     // **指名是重點**：「在工作區之內」對模型不是一個位址。但指名要用工具收的那一種位址。
-    expect(prompt).toContain('`/` 就是工作區根');
+    expect(prompt).toContain('`/`, the workspace root');
     // **翻面的絆索**：這一條原本斷言 prompt 裡**有**主機路徑，把缺陷寫成了規格。第 2 階段 live
     // 量到用到檔案工具的 30 輪裡有 23 輪照著那個字串傳主機路徑，工具全都落空。macOS 的 tmpdir 還有一個
     // `/private` 前綴的別名，兩種寫法都不能出現。
@@ -110,10 +110,10 @@ describe('模型知不知道自己在哪一格', () => {
   it('--sandbox read-only 講的是 read-only 那一段，而且叫模型不要先拒絕', async () => {
     const prompt = await promptOf({ workspace: root, sandbox: 'read-only' }, root);
 
-    expect(prompt).toContain('目前的檔案政策：read-only');
+    expect(prompt).toContain('Current file policy: read-only');
     // 少了下面這一句，模型會把政策當成「這件事做不到」而連試都不試——
     // 那是把一道圍堵變成一個能力謊報。
-    expect(prompt).toContain('不要只因這個政策就拒絕必要的修改');
+    expect(prompt).toContain('Do not refuse a needed change just because of this');
     expect(prompt).not.toContain('workspace-write');
   });
 
@@ -183,7 +183,7 @@ describe('sandbox-policy 是清單上的一列（#669）', () => {
     const prompt = systemPrompt(
       (model as unknown as { lastPrompt: readonly BaseMessage[] }).lastPrompt,
     );
-    expect(prompt).not.toContain('目前的檔案政策');
+    expect(prompt).not.toContain('Current file policy');
   });
 });
 
