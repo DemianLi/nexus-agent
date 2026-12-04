@@ -8,7 +8,7 @@
  * | --- | --- |
  * | `contract` | `contract` 是 `'v2'`，不是就不跑（9.3：`v1-cordis` 走舊套件） |
  * | `manifest` | manifest 在場、通過 `validateManifest`；葉子的設定 schema 就是 manifest 的 `config`（1、5） |
- * | `handles` | 內核指名的 handle 與插件 `apply` 實際拿到的，正好是 `consumes` 加 `log`：只拿到宣告過的（1、6） |
+ * | `handles` | 內核指名的 handle 與插件 `apply` 實際拿到的，正好是 `consumes` 加 `log`，宣告了 `subscribes` 的再加 `events`：只拿到宣告過的（1、6） |
  * | `config` | 設定裡有 schema 不認得的鍵，那一列報 `failed`、什麼都沒登記（5） |
  * | `unload` | 掛上後有活資源、報 `applied`、內核判 Active；卸載時 `signal` abort、活資源回到掛載前、報 `disposed`（2） |
  * | `missing` | 內核這一側沒有提供者時，那一列停在等待：不 apply、不拋、不卡住（3） |
@@ -16,6 +16,8 @@
  *
  * @module
  */
+
+import { isDeepStrictEqual } from 'node:util';
 
 import { PairClient } from '@nexus/host-bridge';
 import { ManifestError, contractOf, validateManifest } from '@nexus/sdk';
@@ -181,6 +183,7 @@ async function mount(
     [row]: {
       config: target.plugin.config,
       ...(target.plugin.provides !== undefined && { provides: target.plugin.provides }),
+      ...(target.plugin.subscribes !== undefined && { subscribes: target.plugin.subscribes }),
       apply: (given_: never, config: never, signal: AbortSignal) => {
         events.push('apply');
         given.push(Object.keys(given_ as object).sort());
@@ -242,6 +245,9 @@ export async function checkKernelConformance(
   if (target.plugin.config !== manifest.config) {
     fail('manifest', '葉子收的 config 不是 manifest.config 同一個物件：schema 不能有第二份');
   }
+  if (!isDeepStrictEqual(target.plugin.subscribes ?? [], manifest.subscribes ?? [])) {
+    fail('manifest', '葉子收的 subscribes 跟 manifest.subscribes 不一樣');
+  }
 
   const consumed = manifest.consumes.map((consume) => consume.token);
   const hosted = manifest.consumes.map((consume) => ({
@@ -274,11 +280,12 @@ export async function checkKernelConformance(
         () => m.one.log(),
       );
 
-      const wanted = [...consumed, 'log'].sort();
+      const subscribes = (manifest.subscribes?.length ?? 0) > 0 ? ['events'] : [];
+      const wanted = [...consumed, 'log', ...subscribes].sort();
       if (JSON.stringify(m.given[0]) !== JSON.stringify(wanted)) {
         fail(
           'handles',
-          `apply 拿到的 handle 是 [${(m.given[0] ?? []).join('、')}]，要正好是 consumes 加 log：[${wanted.join('、')}]`,
+          `apply 拿到的 handle 是 [${(m.given[0] ?? []).join('、')}]，要正好是 consumes 加 log（有訂閱的再加 events）：[${wanted.join('、')}]`,
         );
       }
 

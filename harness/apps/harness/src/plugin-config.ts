@@ -885,6 +885,12 @@ const FOLD_STEPS = [
       registry.events.on('tools/result', listener as (...args: never[]) => void);
     }
   }),
+  // 事件訂閱：掛進這條 thread 的匯流排。跟上面幾格不同，列撤掉時開著的 thread 也收不到（`attach` 記著撤除）。
+  foldStep(['subscriptions'], (registry, { subscriptions }) => {
+    for (const subscription of subscriptions) {
+      registry.lifecycle.onDispose(subscription.attach(registry.events));
+    }
+  }),
   // `agent/pre-step` listener（#1474）：**一位一顆 middleware**，名字用登記時給的名字、掛在 `beforeAgent`，走 `registry.middleware.use`
   // 且**不帶 `prepend`／`last`**——它在鏈上的位置就是這一列在出貨清單上的位置，與遷移之前 `useWithBackend` 的落點相同；一份實例走遍
   // root 與每個子代理（`fold.ts` 的 `pluginMiddleware`）。日誌用**這條 thread 自己的** `registry.sessions`（不走行程級的

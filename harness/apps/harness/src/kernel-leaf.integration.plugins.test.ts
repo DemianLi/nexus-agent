@@ -36,6 +36,7 @@ import { createCordisRoot } from './cordis-root.js';
 import type { CordisRoot, CordisRootOptions, NexusAssembly } from './cordis-root.js';
 import { foldTurn, shippedPlugins, withScriptedModel } from './fixtures.js';
 import { BIN, Composition, until } from './kernel-composition-testkit.js';
+import { denials, EVENTS_ID, EVENTS_TOOL, EVENTS_VETO, trail } from './kernel-events.fixture.js';
 import { createKernelLeaf } from './kernel-leaf-host.js';
 import {
   HOST_USES_COMMAND,
@@ -513,6 +514,7 @@ const LISTED_MODULES: Readonly<Record<string, string>> = {
   [SERVICE_CONSUMER_ID]: import.meta.resolve('./kernel-service-consumer.fixture.ts'),
   [SERVICE_RIVAL_ID]: import.meta.resolve('./kernel-service-rival.fixture.ts'),
   [THREAD_SOURCE_ID]: import.meta.resolve('./kernel-thread-source.fixture.ts'),
+  [EVENTS_ID]: import.meta.resolve('./kernel-events.fixture.ts'),
   'session-persistence': '@nexus/core/session-persistence',
   'skill-invocation': '@nexus/plugin-skills/invocation',
 };
@@ -933,6 +935,120 @@ describe.skipIf(BIN === undefined)(
         [THREAD_SOURCE_ID, expect.stringContaining('channel 沒有授權給這顆插件')],
       ]);
       expect(one.root.tree.kernelThreadSources(THREAD_SOURCE_ID)).toBe(0);
+    });
+  },
+);
+
+describe.skipIf(BIN === undefined)(
+  '葉子的事件訂閱（真的樹、真的葉子薄層、真的內核、真的組裝，#3467）',
+  { timeout: 120_000 },
+  () => {
+    const dump = (one: Booted) => () => `${one.composition.log()}\n${one.logs.join('\n')}`;
+
+    const call = (veto: boolean): ScriptedTurn => ({
+      content: '叫探針',
+      toolCalls: [{ name: EVENTS_TOOL, args: { veto } }],
+    });
+
+    async function assembled(
+      assembly: NexusAssembly,
+      list: Awaited<ReturnType<Booted['list']>>,
+      threadId: string,
+      turns: readonly ScriptedTurn[],
+    ) {
+      const plugins = withScriptedModel([...(await shippedPlugins()), ...list.plugins], turns);
+      const built = await assembly.create({ live: false }, { plugins });
+      const attachment = built.attachSessions(new SessionRegistry(threadId));
+      return {
+        async say(text: string): Promise<string> {
+          const state = await built.agent.invoke(toAgentInvocation(text), {
+            configurable: { thread_id: threadId },
+          });
+          return JSON.stringify(state);
+        },
+        async close() {
+          await attachment.detach();
+          await built.dispose();
+        },
+      };
+    }
+
+    async function mounted(one: Booted, config?: Readonly<Record<string, unknown>>) {
+      const list = await one.list([EVENTS_ID], config === undefined ? {} : { [EVENTS_ID]: config });
+      expect(list.dropped).toEqual([]);
+      await until(
+        '在內核判 Active',
+        () => one.composition.log().includes(`${EVENTS_ID} Loading → Active`),
+        dump(one),
+      );
+      return list;
+    }
+
+    it('三種派發照各事件的宣告收到，不呼叫 next() 就否決；卸載後開著與新開的 thread 都收不到', async () => {
+      trail.length = 0;
+      const one = await boot();
+      const list = await mounted(one);
+      const declared = [
+        'tools/pre-execute',
+        'tools/execute',
+        'agent/turn-stopping',
+        'tools/result',
+      ];
+      expect(one.root.tree.kernelSubscriptions(EVENTS_ID)).toEqual(declared);
+      const assembly = await one.root.boot('serve', { plugins: list.plugins });
+      const open = await assembled(assembly, list, 'thread-a', [
+        call(false),
+        { content: '完成' },
+        call(true),
+        { content: '完成' },
+        call(true),
+        { content: '完成' },
+      ]);
+
+      expect(await open.say('放行')).toContain('本體跑過了');
+      expect(trail).toEqual([
+        `pre:${EVENTS_TOOL}`,
+        'pre-next:allow',
+        `execute:${EVENTS_TOOL}`,
+        'body:false',
+        `result:${EVENTS_TOOL}`,
+        'stopping',
+      ]);
+
+      trail.length = 0;
+      expect(await open.say('否決')).toContain(EVENTS_VETO);
+      expect(trail).toContain('veto');
+      expect(trail.filter((line) => line.startsWith('body:'))).toEqual([]);
+
+      await one.list([]);
+      await until(
+        '收掉',
+        () => one.logs.some((line) => line.includes(`收掉 ${EVENTS_ID}`)),
+        dump(one),
+      );
+      expect(one.root.tree.kernelSubscriptions(EVENTS_ID)).toEqual([]);
+
+      trail.length = 0;
+      expect(await open.say('卸載後，開著的 thread')).toContain('本體跑過了');
+      expect(trail).toEqual(['body:true']);
+      await open.close();
+
+      trail.length = 0;
+      const fresh = await assembled(assembly, await one.list([]), 'thread-b', [
+        call(true),
+        { content: '完成' },
+      ]);
+      await fresh.say('卸載後，新的 thread');
+      expect(trail).toEqual([]);
+      await fresh.close();
+    });
+
+    it('沒宣告的事件訂不到', async () => {
+      denials.length = 0;
+      const one = await boot();
+      await mounted(one, { undeclared: true });
+      expect(denials).toEqual([expect.stringContaining('tools/post-execute，events.on 回 Denied')]);
+      expect(one.root.tree.kernelSubscriptions(EVENTS_ID)).not.toContain('tools/post-execute');
     });
   },
 );

@@ -44,6 +44,14 @@ const contributions: RowContributions = {
   toolOptions: new Map(),
   gates: [(() => undefined) as never],
   resultListeners: [(() => undefined) as never],
+  subscriptions: [
+    {
+      attach: (events) => {
+        events.on('tools/result', () => undefined);
+        return () => undefined;
+      },
+    },
+  ],
   preSteps: [{ name: 'pre', listener: (() => undefined) as never }],
   participants: [(() => undefined) as never],
   projections: [{ key: 'k' } as never],
@@ -58,7 +66,7 @@ const contributions: RowContributions = {
 };
 
 describe('registerFolded：一列之內的折疊順序', () => {
-  it('十格同步折，順序固定；沒有 thread 來源時 `registerFolded` 同步回傳 undefined', () => {
+  it('十一格同步折，順序固定；沒有 thread 來源時 `registerFolded` 同步回傳 undefined', () => {
     const calls: string[] = [];
     const registry = recordingRegistry(calls);
     const result = registerFolded(registry as never, contributions, { id: 'row', module: {} });
@@ -66,6 +74,8 @@ describe('registerFolded：一列之內的折疊順序', () => {
     expect(calls).toEqual([
       'tools',
       'gates',
+      'resultListeners',
+      // `subscriptions` 也走 `events.on`，記成同一個名字。
       'resultListeners',
       'preSteps',
       'systemPrompt',

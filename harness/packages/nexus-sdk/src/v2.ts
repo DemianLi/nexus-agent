@@ -65,6 +65,44 @@ export function defineProvide<S>(): <const N extends string>(
   return (token, version) => ({ token, version });
 }
 
+declare const eventTable: unique symbol;
+
+/** manifest 的 `subscribes`：事件名清單，另帶事件表（只在型別層）。用 {@link defineSubscribes} 造。 */
+export type Subscriptions<E = unknown, N extends string = string> = readonly N[] & {
+  readonly [eventTable]: E;
+};
+
+/**
+ * 宣告要訂閱的事件。先給事件表、再給名字，名字只收表裡有的：
+ *
+ * ```ts
+ * const subscribes = defineSubscribes<Events>()('tools/execute', 'agent/turn-stopping');
+ * ```
+ */
+export function defineSubscribes<E>(): <const N extends keyof E & string>(
+  ...names: N[]
+) => Subscriptions<E, N> {
+  return <const N extends keyof E & string>(...names: N[]) =>
+    names as readonly N[] as Subscriptions<E, N>;
+}
+
+/** 宣告了 `subscribes` 的列拿到的 handle。 */
+export interface EventsHandle<E, N extends keyof E> {
+  /**
+   * 掛一位監聽者；派發方式照那個事件的宣告。只收 manifest 的 `subscribes` 列的名字，其他回 `Denied`。
+   *
+   * @returns 撤掉這一筆的函式。列卸載時也會撤掉。
+   */
+  on<K extends N>(name: K, listener: E[K]): () => void;
+}
+
+type EventHandlesOf<S> =
+  S extends Subscriptions<infer E, infer N>
+    ? [N] extends [never]
+      ? unknown
+      : { readonly events: EventsHandle<E, N & keyof E> }
+    : unknown;
+
 type HandleOf<D> = D extends HandleDecl<string, infer H, boolean> ? H : never;
 
 /** 必要依賴的 handle 是必要屬性、`optional: true` 的是可選屬性；另加每列都有的 {@link BaseHandles}。 */
@@ -98,11 +136,13 @@ export interface ManifestV2<
   C extends readonly HandleDecl[] = readonly HandleDecl[],
   P extends readonly ProvideDecl[] = readonly ProvideDecl[],
   Cfg extends z.ZodObject = z.ZodObject,
-> extends Omit<Manifest, 'consumes' | 'provides' | 'config' | 'contract'> {
+  S extends Subscriptions<unknown, string> = Subscriptions<any, string>,
+> extends Omit<Manifest, 'consumes' | 'provides' | 'config' | 'contract' | 'subscribes'> {
   readonly contract: 'v2';
   readonly consumes: C;
   readonly provides: P;
   readonly config: Cfg;
+  readonly subscribes?: S;
 }
 
 /** 宣告一份 v2 manifest：只為了讓型別推得出來，執行期原樣回傳。 */
@@ -110,7 +150,8 @@ export function defineManifestV2<
   const C extends readonly HandleDecl[],
   const P extends readonly ProvideDecl[],
   Cfg extends z.ZodObject,
->(manifest: ManifestV2<C, P, Cfg>): ManifestV2<C, P, Cfg> {
+  S extends Subscriptions<unknown, string> = Subscriptions<unknown, never>,
+>(manifest: ManifestV2<C, P, Cfg, S>): ManifestV2<C, P, Cfg, S> {
   defineManifest(manifest);
   return manifest;
 }
@@ -122,7 +163,7 @@ export type ApplyResult<P extends readonly ProvideDecl[]> = ProvidedOf<P> | Prom
 export interface PluginV2<M extends ManifestV2> {
   readonly manifest: M;
   apply(
-    handles: HandlesOf<M['consumes']>,
+    handles: HandlesOf<M['consumes']> & EventHandlesOf<NonNullable<M['subscribes']>>,
     config: z.output<M['config']>,
     signal: AbortSignal,
   ): ApplyResult<M['provides']>;
@@ -137,6 +178,7 @@ export function definePluginV2<const M extends ManifestV2>(plugin: PluginV2<M>):
 export interface LeafShape {
   readonly config: { parse(raw: unknown): unknown };
   readonly provides: readonly Provide[];
+  readonly subscribes: readonly string[];
   apply(handles: never, config: never, signal: AbortSignal): unknown;
 }
 
@@ -145,6 +187,7 @@ export function leafShapeOf<M extends ManifestV2>(plugin: PluginV2<M>): LeafShap
   return {
     config: plugin.manifest.config,
     provides: plugin.manifest.provides.map(({ token, version }) => ({ token, version })),
+    subscribes: plugin.manifest.subscribes ?? [],
     apply: (handles, config, signal) =>
       (plugin.apply as (...args: unknown[]) => unknown)(handles, config, signal),
   };
