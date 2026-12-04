@@ -20,7 +20,7 @@ import {
   KERNEL_HOST_SERVICE_GAPS,
   kernelManifestOf,
 } from './kernel-tree.js';
-import { loadPluginNamespaces, pluginPackages, v2Packages } from './migrated-plugin-gate.js';
+import { loadPluginNamespaces, pluginPackages, v2Packages } from './switch-gate.js';
 import { repositoryRoot } from './repository-root.js';
 import { isFunctionPluginModule } from './plugin-tree.js';
 import type { PluginTree } from './plugin-tree.js';

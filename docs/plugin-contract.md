@@ -27,7 +27,7 @@ capabilities 的執行、版本路由與兩版並存不在這一刀，見文末�
 `approval-channel`、`session-lookup`、`fs`、`pre-step`；id 與順序以 `harness/apps/harness/src/builtin-rows.ts` 的 `BUILTIN_ROW_IDS` 為準）、`include`（讀出貨清單的那一列）、
 `session-durability`（落盤確認，只在清單掛著落盤時才有，不在必掛名單上），加上逐顆遷出的函式插件。**哪些宿主列、哪幾顆已經遷出，以兩處為準，這一節不寫名單與數字**
 （每張遷出卡都會改，寫在這裡一定漏）：宿主列看 `harness/apps/harness/src/startup-audit.ts` 的 `REQUIRED_TREE_ENTRY_IDS` 與下面「接進清單」的樹表；
-遷出的插件看「接進清單」開頭的順序與 `harness/apps/harness/src/migrated-plugin-gate.test.ts` 的 `EXPECTED_MIGRATED`（gate 會對它量，漏一顆就紅）。
+遷出的插件看「接進清單」開頭的順序與 `harness/apps/harness/src/switch-gate.test.ts` 的 `EXPECTED_V2`（`contract: 'v2'` 的）加 `EXPECTED_MIGRATED`（還不是 `v2` 的；gate 會對這兩份量，漏一顆就紅）。
 還留在相容層裡的是 `NexusPlugin` 物件，照舊 `export default`（`cordis.yml` 的 `name` 要靠它指到那顆物件），不受下面
 「不能有 default」的約束。遷出一顆，它就從物件形式換成這裡的函式插件形式。載入器怎麼分辨兩種形式，見下面
 「接進清單」。
@@ -282,8 +282,8 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
   - **形狀**：`{ rules, tightenOnly? }`。`rules` 照順序比，第一條命中的定案；每條是 `match`（`names`、`prefix`、`owner`、`any`）加 `decision`（`pass`、`ask`、`deny`），後兩種帶 `reason`（字串與 `{ slot: 'name' | 'after-prefix' }` 的陣列）。`pass` 與沒有一條命中都是交給下一位閘門。**沒有 `allow`**。
   - **看得到什麼**：只有工具名與登記那個工具的插件名，不看參數、不看日誌。要看這兩樣的條件寫不成規則。
   - **登記時**複製一份（之後改原物件不影響）。形狀不對拋 `TypeError`：`thread.gateRules` 在登記當下拋；`tools.gateRules` 登記時只複製，到那一列折進每條 thread 的 `registry.approvals.rules` 時才驗、才拋。規則閘門跟函式閘門在同一條 waterfall 上，照登記順序。
-  - **一份向量**：`harness/native/sandbox-spawner/approval-vectors.json` 釘住規則、管道、政策與一次呼叫得出的決定與拒絕碼，今天只有 `harness/packages/nexus-core/src/gate-rules.test.ts` 讀它；改語意要一起改它。Rust 組合行程還沒有規則的求值，搬進 Rust 是 [`design/plugin-contract-and-kernel.md`](design/plugin-contract-and-kernel.md) 第 5.10 節定的方向。
-  - **`gate(listener)` 是退路**：給寫不成資料的條件。今天兩種閘門都在對話行程裡判（組合模式下那就是葉子），葉子被攻破時兩種的答案都不能當數；規則是資料，之後能交給 Rust 組合行程判，函式不行。
+  - **一份向量**：`harness/native/sandbox-spawner/approval-vectors.json` 釘住規則、管道、政策與一次呼叫得出的決定與拒絕碼，以及兩邊都要整組不收的規則形狀（`invalid`）。TS（`harness/packages/nexus-core/src/gate-rules.test.ts`）與 Rust（`harness/native/sandbox-spawner/host/tests/approval.rs`）讀同一份；改語意要兩邊一起改。Rust 的判斷函式（`harness/native/sandbox-spawner/host/src/approval.rs`）還沒有接線：今天的呼叫仍由 TS 判。
+  - **`gate(listener)` 是退路**：給寫不成資料的條件。今天兩種閘門都在對話行程裡判（組合模式下那就是葉子），葉子被攻破時兩種的答案都不能當數；規則是資料，接線之後能交給 Rust 組合行程判，函式不行。
   - **組合模式**：授權名單與 `gate` 同一份；登記的規則一律改成 `tightenOnly: true`：後面的閘門照跑，取較嚴的，一樣嚴取後面的。
 - **工具接縫 1.2.0：核准閘門**（`@nexus/tools`，#1466 Q1 (a)）。`ToolRegistry` 多一個**選配**方法 `gate(listener)`：登記一位 pre-execute 閘門，`(exec, next) => allow | deny | ask`，鏈底 `allow`（照 dsh
   `ctx.on('tools/pre-execute')` 的 waterfall）。**消費者**宣告 `^1.2.0`，並在呼叫前檢查 `gate` 存在（`1.0.0`／`1.1.0` 的提供者沒有它，缺就是啟動失敗而不是靜靜少一道閘）。**折進去**：
@@ -434,9 +434,9 @@ expect(await checkConformance({ row, module, providers, residue })).toEqual([]);
 ### 誰受管
 
 **遷出的插件**：模組有 `manifest` 具名匯出，判別就是 `harness/apps/harness/src/plugin-tree.ts` 的 `isFunctionPluginModule`。
-Include 的 allow-list、`tool-catalog` 與 gate 用的是**同一支**（`migrated-plugin-gate.test.ts` 的 E 那組釘住：定義只有
-一份、三處都 import 並呼叫、harness 沒有第二份手寫的「有沒有 manifest」）。沒有 `manifest` 匯出的舊插件，這一節
-一概不管；它們遷出時才受管。
+Include 的 allow-list、`tool-catalog` 與 gate 用的是**同一支**（`switch-gate.test.ts` 的 E 那組釘住：定義只有
+一份、三處都 import 並呼叫、harness 沒有第二份手寫的「有沒有 manifest」）。沒有 `manifest` 匯出的舊插件，lint、
+一致性測試與 `scripts` 三項不管；gate 只在 `contract` 那一格把它列成違規。
 
 ### lint：`@nexus/sdk/lint`
 
@@ -499,23 +499,29 @@ ctx.effect(() => {
 - 這些由審查與一致性套件的 `unload` 那一格補：副作用沒走 `ctx.effect`，卸載後就有殘留，`unload` 會紅。真的有人繞過，
   再升級成帶型別的規則。
 
-### gate：`harness/apps/harness/src/migrated-plugin-gate.ts`
+### gate：`harness/apps/harness/src/switch-gate.ts`
 
-形狀照 dsh 的 verify gate（`AGENTS.md:171`），純函式，由
-`migrated-plugin-gate.test.ts` 在 `pnpm -r run test` 裡跑，CI 不必多一個 step。它依檔案路徑 import 每個
-`harness/packages/nexus-plugin-*` 的入口（新插件不一定在 harness 的相依裡；載不進來是違規，不跳過），對遷出的每一顆查：
+形狀照 dsh 的 verify gate（`scripts/verify-*.ts`，例如 `scripts/verify-cordis-config.ts:337` 回錯誤字串陣列），純函式加讀檔，由
+`switch-gate.test.ts` 在 `pnpm -r run test` 裡跑，CI 不必多一個 step。它是出貨切到新容器的門檻（#3383，判斷表是
+[設計 14.2](design/plugin-contract-and-kernel.md)）：逐顆看 `harness/packages/nexus-plugin-*`，逐列看 `cordis.yml` 與 `cordis.serve.yml`，
+每一格的意思只寫在 `switch-gate.ts` 的檔頭。插件那一半它依檔案路徑 import 每顆的入口（新插件不一定在 harness 的相依裡；
+載不進來是違規，不跳過）。對遷出的與新契約的每一顆查：
 
 1. **lint 設定生效**：量解析後的設定，不 grep 字串。對 `<pkg>/src/index.ts` 問 ESLint 最後的規則，逐條比對
    `@nexus/sdk/lint` 的值。`files` 寫錯、後面蓋掉，都抓得到。
-2. **有一條測試呼叫從 `@nexus/sdk` import 的 `checkConformance`**（TS AST；註解、字串、沒呼叫的 import 都不算）。它
-   **不看結果有沒有被斷言**，只量機械判得出來的東西。
+2. **一致性測試在場**：還不是 `v2` 的函式插件查「套件裡有測試呼叫從 `@nexus/sdk` import 的 `checkConformance`」，不看斷言。
+   `contract: 'v2'` 的查 `harness/apps/harness/src/kernel-conformance.integration*.test.ts` 裡有一條對它跑
+   `checkKernelConformance` **而且斷言全綠**（`conformance-coverage.ts` 用 TS AST 追 target 的 `manifest`；追不出來算沒有）。
 3. **`scripts.lint` 與 `scripts.test` 在場**：少了它們，`pnpm -r run` 會靜靜跳過這個套件，上面兩項在 CI 上就沒跑。
 
-「一支中央測試自動對每顆跑 `checkConformance`」做不到，因為 `row`、`providers`、`residue` 是每顆插件各自的東西，所以
-gate 檢查的是「這條測試存在」。
+「一支中央測試自動對每顆跑一致性套件」做不到，因為 `row`、`plugin`、`bindings` 是每顆插件各自的東西，所以
+gate 檢查的是「這條測試存在」。紅掉的一致性格由那幾支整合測試自己報：每一條的 `check` 是格名，訊息以列名開頭。
+
+切換前的違規寫在 `switch-gate.test.ts` 的 `PENDING`：多一條或少一條都紅，做掉一項的 PR 同時刪掉那一行。
+`cordis.serve.yml` 的 `process-model` 一旦不是 `single`，`PENDING` 一條都不放行。
 
 **CI 上哪裡跑**：lint 在全跑那一層 static job 的 `pnpm -r run lint`，輕的模式只 lint 異動檔；gate 在 harness 的測試，
-功能 PR 改到 `harness/apps/harness/src` 或 `harness/packages/*/src` 的非測試 `.ts`、`src` 底下的測試檔、套件的 `package.json` 或 `eslint.config.js`、根目錄的 `eslint.config.js` 時，輕的模式把它當全樹掃描守衛一起跑（`plan_ci.py` 的 `HARNESS_SCAN_GUARDS` 與 `HARNESS_SCAN_INPUTS`）；合併進 `develop` 之後的那一輪一律跑。
+功能 PR 改到 `harness/apps/harness/src` 或 `harness/packages/*/src` 的非測試 `.ts`、`src` 底下的測試檔、出貨清單的兩個 `cordis*.yml`、套件的 `package.json` 或 `eslint.config.js`、根目錄的 `eslint.config.js` 時，輕的模式把它當全樹掃描守衛一起跑（`plan_ci.py` 的 `HARNESS_SCAN_GUARDS` 與 `HARNESS_SCAN_INPUTS`）；合併進 `develop` 之後的那一輪一律跑。
 
 ## 能比版本路由早上樹的插件
 
@@ -594,7 +600,7 @@ resume 之後同一個 `callId` 覆寫那一筆、只交付一次（`harness/pac
 
 | 偏離 dsh 的什麼 | 理由類別 | 說明 |
 | --- | --- | --- |
-| vitest worker 的 `execArgv` 裝 tsx 的 ESM hook，`TSX_TSCONFIG_PATH` 指 `tsconfig.runtime.json`（#1502，PM 改判 A） | 表達不出來（理由 1） | dsh 處理 workspace 裸名插件只有兩種做法：開子行程（`packages/test-support/loader-smoke/src/index.ts:100-127`），或在 `mkdtemp` 底下手寫 `node_modules`（`app-boot.spec.ts` 約 `:934-990`）。兩種都表達不出 `harness/apps/harness` 99 個測試檔（424 檔中，#1650 在 `959e9af7` 實測）對行程內物件的斷言（函式身分 `toBe(applyX)`、樹上的列、middleware 鏈、ctx 服務物件）；`plugin-tree.ts` 的 `resolveBareSpecifier` 是 Node 原生的 `import.meta.resolve`，看不到 vite 的 paths 外掛，要經 tsx 的 resolve hook。退到：只在 worker 的 `execArgv` 裝 ESM hook（dsh source-launch 筆記的機制），子行程的**啟動指令**不動；但 hook 的 `TSX_TSCONFIG_PATH` 是在 vitest 主行程設的，測試裡開的每個 `node --import tsx` 子行程（例如沒傳 `env` 的 `entry-main.test.ts`）都會繼承，實際解析因此也改走 runtime 那份 tsconfig。撤除條件：這批測試改走子行程或 `lib` 模式。不違反 `docs/testing.md:49`（那條管載入 Cordis 設定的子行程）。**已盤點、撤不掉（#1650）**：不裝 hook，99 檔會紅；分類見 #1650 的表——85 檔只靠 `plugin-tree.ts` 的 `resolveBareSpecifier`（其中 68 檔經 `runServe`／`serveClient`），4 檔自己呼叫 `import.meta.resolve`，2 檔的 `toBe(applyX)` 在先建 `lib` 之後仍紅（src／lib 各一份模組），1 檔（`migrated-plugin-gate`）在行程內載 ESLint 設定，7 檔開 `node --import tsx` 子行程。dsh 的兩種做法都套不上：`mkdtemp` 底下的 `node_modules` 只有錨在它裡面的檔看得到（實跑：`import.meta.resolve('@nexus/plugin-echo')` 從 `mkdtemp` 內的檔得到該目錄，從 `harness/apps/harness/src` 的檔得到 `harness/apps/harness/node_modules/@nexus/plugin-echo/lib/index.js`），而 `resolveBareSpecifier` 的錨固定在 `plugin-tree.ts`，要讓測試改錨得動產品碼；子行程做法要改子行程的啟動指令，超出 #1502 Q-C 的界線。撤除條件不變 |
+| vitest worker 的 `execArgv` 裝 tsx 的 ESM hook，`TSX_TSCONFIG_PATH` 指 `tsconfig.runtime.json`（#1502，PM 改判 A） | 表達不出來（理由 1） | dsh 處理 workspace 裸名插件只有兩種做法：開子行程（`packages/test-support/loader-smoke/src/index.ts:100-127`），或在 `mkdtemp` 底下手寫 `node_modules`（`app-boot.spec.ts` 約 `:934-990`）。兩種都表達不出 `harness/apps/harness` 99 個測試檔（424 檔中，#1650 在 `959e9af7` 實測）對行程內物件的斷言（函式身分 `toBe(applyX)`、樹上的列、middleware 鏈、ctx 服務物件）；`plugin-tree.ts` 的 `resolveBareSpecifier` 是 Node 原生的 `import.meta.resolve`，看不到 vite 的 paths 外掛，要經 tsx 的 resolve hook。退到：只在 worker 的 `execArgv` 裝 ESM hook（dsh source-launch 筆記的機制），子行程的**啟動指令**不動；但 hook 的 `TSX_TSCONFIG_PATH` 是在 vitest 主行程設的，測試裡開的每個 `node --import tsx` 子行程（例如沒傳 `env` 的 `entry-main.test.ts`）都會繼承，實際解析因此也改走 runtime 那份 tsconfig。撤除條件：這批測試改走子行程或 `lib` 模式。不違反 `docs/testing.md:49`（那條管載入 Cordis 設定的子行程）。**已盤點、撤不掉（#1650）**：不裝 hook，99 檔會紅；分類見 #1650 的表——85 檔只靠 `plugin-tree.ts` 的 `resolveBareSpecifier`（其中 68 檔經 `runServe`／`serveClient`），4 檔自己呼叫 `import.meta.resolve`，2 檔的 `toBe(applyX)` 在先建 `lib` 之後仍紅（src／lib 各一份模組），1 檔（`switch-gate`）在行程內載 ESLint 設定，7 檔開 `node --import tsx` 子行程。dsh 的兩種做法都套不上：`mkdtemp` 底下的 `node_modules` 只有錨在它裡面的檔看得到（實跑：`import.meta.resolve('@nexus/plugin-echo')` 從 `mkdtemp` 內的檔得到該目錄，從 `harness/apps/harness/src` 的檔得到 `harness/apps/harness/node_modules/@nexus/plugin-echo/lib/index.js`），而 `resolveBareSpecifier` 的錨固定在 `plugin-tree.ts`，要讓測試改錨得動產品碼；子行程做法要改子行程的啟動指令，超出 #1502 Q-C 的界線。撤除條件不變 |
 | `tsconfig.runtime.json` 第二份 tsconfig（#1502） | 表達不出來（理由 1） | dsh 只有一份 `tsconfig.base.json`（`:100-108` 把 vendor 也映到 `src`），嚴格度靠 project references 隔開，base 本身就是 `verbatimModuleSyntax: false`（`:18`）。nexus 的 base 是嚴格單檔、沒有 project references：vendor 放進去 `tsc` 多出 186 個錯，所以分兩份（base 不含 vendor、runtime 含 vendor 並關 `verbatimModuleSyntax`，後者因 cosmokit `Dict` 這類未標 `type` 的 import 在 tsx 下載入失敗），由同一支 `scripts/gen-tsconfig-paths.ts` 寫、`--check` 同查。撤除條件：改用 project references 隔開 vendor |
 | tsdown 的 `deps.neverBundle: true`（#1502） | 表達不出來（理由 1） | dsh 靠 tsdown 預設只外掛 `dependencies`／`peerDependencies`，再用 `scripts/check-workspace-constraints.ts:513-521` 強制每個套件把 cordis 同時列進 peer 與 dev。nexus 沒有那支約束檢查，devDependencies 裡的 workspace 套件（例如 `@nexus/cordis`）預設會被內嵌成第二份、單例就壞了，所以退到 `neverBundle`：效果相同（套件之間不內嵌）。撤除條件：補上那支約束檢查 |
 | manifest 必填欄位 | 產品需求超出 dsh | dsh 的身分只有 `package.json` 的 name／version 加 Loader 列 id，`dsh` 欄位沒有 id、owner、provides、consumes、capabilities、reload（`packages/util/package-manifest/src/types.ts:8-39`）。決議 §3-4 第 10 條 |
