@@ -187,7 +187,7 @@ export function namesCommand(commands: readonly SlashDescriptor[], line: string)
  * 這一行在一輪跑著、或停在核准點時能不能執行（[#1517](https://github.com/DemianLi/nexus-agent/issues/1517)）：照 `slash.list`
  * 帶下來的 `runWhileBusy` 宣告（#1516），**不在前端另寫一份各命令的文法**。
  *
- * 判斷跟 server 的閘門同一套（`@nexus/plugin-commands` 的 `runsWhileBusy`）：命令名照 `parseCommand` 的規則解出來，名字後面
+ * 判斷跟 server 的閘門同一套（`@nexus/commands/executor` 的 `runsWhileBusy`）：命令名照 `parseCommand` 的規則解出來，名字後面
  * 那段輸入去掉頭尾空白後，要**逐字**等於宣告的某一格（`/goal pause` 放行，`/goal PAUSE`、`/goal pause 1` 不放行）。
  * 清單還沒到、名字不認得、沒宣告，一律不放行——跟 server 一樣預設擋。`queue-view.test.ts` 拿真的 `runsWhileBusy`
  * 對照同一批輸入，兩邊分岔就紅。

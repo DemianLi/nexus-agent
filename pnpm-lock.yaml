@@ -660,13 +660,19 @@ importers:
 
   harness/packages/nexus-plugin-commands:
     dependencies:
-      '@nexus/commands':
-        specifier: workspace:*
-        version: link:../nexus-commands
       '@nexus/core':
         specifier: workspace:*
         version: link:../nexus-core
     devDependencies:
+      '@nexus/commands':
+        specifier: workspace:*
+        version: link:../nexus-commands
+      '@nexus/cordis':
+        specifier: workspace:*
+        version: link:../../vendor/cordis
+      '@nexus/sdk':
+        specifier: workspace:*
+        version: link:../nexus-sdk
       '@types/node':
         specifier: ^24.10.0
         version: 24.13.3
