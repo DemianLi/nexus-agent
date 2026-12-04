@@ -8,7 +8,7 @@
 
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { repositoryRoot } from './package-invariants.js';
+import { repositoryRoot } from './repository-root.js';
 import { collectToolCatalog, renderToolCatalog } from './tool-catalog.js';
 
 const root = repositoryRoot();

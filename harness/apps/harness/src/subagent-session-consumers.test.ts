@@ -1,15 +1,8 @@
 /**
- * **subagent 的那份日誌，三個消費者一個都不能少**——
+ * **subagent 的那份日誌，兩個消費者一個都不能少**——
  * [#137](https://github.com/DemianLi/nexus-agent/issues/137) 的第四條驗收。
  *
- * 一份日誌今天被三樣東西訂閱：不變量 runner、`sessions` 參與者 runner、遙測協調器。
- * 在會話註冊表出現之前，接線是**組裝點手做的一步，一次接一份**——所以第二份日誌不重接
- * 就沒有檢查、沒有參與者、也不進遙測，而**三件事都是靜默的**。這一檔就是那三個靜默失敗
- * 的絆索。
- *
- * **它們不是三個政策決定。** 沒有「要不要接」這個問題：消費者訂的是 session
- * 註冊表，不是一份 session。我們把那個結構補起來，
- * 三題就一起消失了。
+ * 一份日誌今天被兩樣東西訂閱：`sessions` 參與者 runner、遙測協調器。
  *
  * **零憑證、零外部連線**：後端是測試自己的假貨，模型是 `ScriptedChatModel`。
  */
@@ -20,12 +13,7 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { SessionRegistry } from '@nexus/core';
 import { SESSION_TELEMETRY_SERVICE } from '@nexus/core';
-import type {
-  InvariantError,
-  PluginEntry,
-  SessionTelemetryRecord,
-  SessionTelemetryService,
-} from '@nexus/core';
+import type { PluginEntry, SessionTelemetryRecord, SessionTelemetryService } from '@nexus/core';
 import { GOAL_COMMAND_NAME, GOAL_NONE_MESSAGE } from '@nexus/plugin-goal';
 import { createNexusAgent } from './agent-factory.js';
 
@@ -33,6 +21,7 @@ import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { shippedPlugins, withoutTimeContext } from './fixtures.js';
 import { createGoalPlugin, goalCoreOf } from './goal.fixture.js';
+import { watchSessionRelationships } from './session-relationships.testkit.js';
 import { GOALS_SERVICE } from '@nexus/goal';
 
 const shipped = withoutTimeContext(await shippedPlugins());
@@ -40,9 +29,8 @@ const shipped = withoutTimeContext(await shippedPlugins());
 const WRITER_TOOL_NAME = 'writer_tool';
 const ROOT_ID = 'consumers';
 
-/** 三位消費者各自看到的 `(日誌 id, 事件種類)`。 */
+/** 兩位消費者各自看到的 `(日誌 id, 事件種類)`。 */
 interface Seen {
-  readonly invariants: string[];
   readonly participants: string[];
   readonly telemetry: SessionTelemetryRecord[];
 }
@@ -56,9 +44,9 @@ function collectingSink(records: SessionTelemetryRecord[]): SessionTelemetryServ
 }
 
 /**
- * 一個 plugin 掛上全部四樣：會寫日誌的工具、一個 subagent，以及三位消費者。
+ * 一個 plugin 掛上全部：會寫日誌的工具、一個 subagent，以及兩位消費者。
  *
- * **四樣掛在同一個 `apply` 裡是刻意的**：這一檔問的正是「同一次組裝裡，後來才出生的那份
+ * **掛在同一個 `apply` 裡是刻意的**：這一檔問的正是「同一次組裝裡，後來才出生的那份
  * 日誌有沒有被同一批消費者接上」。拆成四個 plugin 問的是另一個問題。
  */
 function observingPlugin(seen: Seen): PluginEntry {
@@ -85,11 +73,6 @@ function observingPlugin(seen: Seen): PluginEntry {
         );
         registry.subagents.register({ name: 'worker', description: '幹活的。' });
 
-        registry.invariants.register('@nexus/observing', (subject) => {
-          subject.observe(
-            (event) => void seen.invariants.push(`${subject.log.sessionId}/${event.type}`),
-          );
-        });
         registry.sessions.join((subject) => {
           subject.observe(
             (event) => void seen.participants.push(`${subject.log.sessionId}/${event.type}`),
@@ -101,8 +84,8 @@ function observingPlugin(seen: Seen): PluginEntry {
   };
 }
 
-describe('subagent 的日誌與三個消費者', () => {
-  it('三個都自動接上了——沒有人記得替第二份日誌重接', async () => {
+describe('subagent 的日誌與兩個消費者', () => {
+  it('兩個都自動接上了——沒有人記得替第二份日誌重接', async () => {
     const model = new ScriptedChatModel({
       turns: [
         { content: '根記一筆。', toolCalls: [{ name: WRITER_TOOL_NAME, args: { note: '根' } }] },
@@ -119,24 +102,21 @@ describe('subagent 的日誌與三個消費者', () => {
         { content: '根再收一次。' },
       ],
     });
-    const seen: Seen = { invariants: [], participants: [], telemetry: [] };
-    const { agent, attachTelemetry, attachInvariants, attachSession, dispose } =
-      await createNexusAgent({
-        model,
-        checkpointer: new MemorySaver(),
-        plugins: [observingPlugin(seen)],
-      });
+    const seen: Seen = { participants: [], telemetry: [] };
+    const { agent, attachTelemetry, attachSession, dispose } = await createNexusAgent({
+      model,
+      checkpointer: new MemorySaver(),
+      plugins: [observingPlugin(seen)],
+    });
     const sessions = new SessionRegistry(ROOT_ID);
-    // 順序同兩條進入點：遙測、不變量、參與者。
+    // 順序同兩條進入點：遙測、參與者。
     const detachTelemetry = attachTelemetry(sessions);
-    const detachInvariants = attachInvariants(sessions);
     const detachSession = attachSession(sessions);
 
     try {
       await agent.invoke(toAgentInvocation('跑。'), { configurable: { thread_id: ROOT_ID } });
     } finally {
       detachSession();
-      detachInvariants?.();
       await detachTelemetry?.();
       await dispose();
     }
@@ -145,8 +125,6 @@ describe('subagent 的日誌與三個消費者', () => {
     expect(subagent).toBeDefined();
     const subagentId = subagent!.log.sessionId;
 
-    // **不變量**：接了才擋得住 subagent 寫壞狀態；不接就是一個沒有檢查的角落。
-    expect(seen.invariants).toContain(`${subagentId}/turn/failed`);
     // **參與者**：接了才有人在摺 subagent 那份日誌的狀態。
     expect(seen.participants).toContain(`${subagentId}/turn/failed`);
     // **遙測**：接了 subagent 的事件才出得去。
@@ -156,8 +134,7 @@ describe('subagent 的日誌與三個消費者', () => {
         .map((record) => record.attributes['session.id']),
     ).toContain(subagentId);
 
-    // 三個都同時看得到 root 那份——新結構不是把 root 換成 subagent，是兩份都有。
-    expect(seen.invariants).toContain(`${ROOT_ID}/turn/failed`);
+    // 兩個都同時看得到 root 那份——新結構不是把 root 換成 subagent，是兩份都有。
     expect(seen.participants).toContain(`${ROOT_ID}/turn/failed`);
   });
 });
@@ -210,24 +187,16 @@ function delegatingModel(toolName: string): ScriptedChatModel {
   });
 }
 
-/**
- * 跑一輪，回報**真的出貨的那幾個配套入口**報了什麼。
- *
- * **重點在「真的」。** 上面那一組掛的是自己寫的 `@nexus/observing`，它從來不 `fail`，
- * 所以它證得了「消費者接上了」，證不了「接上去之後不會誤報」。而誤報的去處是使用者的
- * 終端機（`cli.ts` 的 `printer.error('[不變量] …')`），一條會在正常流量上誤報的檢查比
- * 沒有檢查更糟——同 `invariant-paths.test.ts` 檔頭那一條。
- */
+/** 帶出貨清單跑一輪，回跨筆關係的違規。 */
 async function violationsFrom(plugin: PluginEntry, toolName: string): Promise<string[]> {
   const violations: string[] = [];
-  const { agent, attachInvariants, attachSession, dispose } = await createNexusAgent({
+  const { agent, attachSession, dispose } = await createNexusAgent({
     model: delegatingModel(toolName),
     checkpointer: new MemorySaver(),
     plugins: [...shipped, plugin],
-    onInvariantViolation: (error: InvariantError) => void violations.push(error.message),
   });
   const sessions = new SessionRegistry('boundary');
-  const detachInvariants = attachInvariants(sessions);
+  const unwatch = watchSessionRelationships(sessions, violations);
   const detachSession = attachSession(sessions);
   try {
     // 照兩條進入點實際發的順序，把 root 那一輪包起來。
@@ -236,14 +205,14 @@ async function violationsFrom(plugin: PluginEntry, toolName: string): Promise<st
     sessions.root.append('turn/end', {});
   } finally {
     detachSession();
-    detachInvariants?.();
+    unwatch();
     await dispose();
   }
   return violations;
 }
 
 describe('輪的擁有者是進入點，不是工具', () => {
-  it('多出一份 subagent 日誌本身不會讓任何配套入口吭聲', async () => {
+  it('多出一份 subagent 日誌本身不算違規', async () => {
     expect(await violationsFrom(boundaryPlugin(false), OPEN_ONLY)).toEqual([]);
   });
 
@@ -253,23 +222,22 @@ describe('輪的擁有者是進入點，不是工具', () => {
    * subagent 的日誌上**永遠不會有 `turn/start`**：發 turn 事件的是進入點
    * （`thread-pump.ts` 的 `#runOnce`、`cli.ts` 的 `runTurn`），而 subagent 不經過進入點
    * ——它是基座的 `task` middleware 跑的，我們看不到它開始也看不到它結束。所以一顆
-   * `turn/failed` 落在那份日誌上，就是「關了一個沒有開著的輪」，核心的 turn 配對當場報。
+   * `turn/failed` 落在那份日誌上，就是「關了一個沒有開著的輪」，讀盤的 turn 配對會拒開。
    *
    * **報得對，不要去鬆綁它。** 鬆綁的代價是 root 那側真正的配對錯誤跟著看不見。要往
    * subagent 的日誌寫東西的工具，該用**自己域的事件種類**（[#132](https://github.com/DemianLi/nexus-agent/issues/132)
-   * 的 `todo/write` 會是第一顆），而配套入口對不認得的種類是放行的（`invariant.ts` 的
-   * `default` 分支）。
+   * 的 `todo/write` 會是第一顆），檢查對不認得的種類是放行的（`default` 分支）。
    *
    * 也不要靠「開會話的時候補一顆 `turn/start`」來擺平——那是合成一顆沒有人發過的事件，
    * 而日誌的價值來自它記的是量到的東西。
    */
-  it('工具往 subagent 的日誌寫 turn 事件，核心配套入口會報——而那是對的', async () => {
+  it('工具往 subagent 的日誌寫 turn 事件，跨筆關係檢查會報——而那是對的', async () => {
     // seq 0 是子代理收到的那句話（`user/message`，出生就記，#1159），seq 1、5 是叫出這次工具的那次模型呼叫的起訖（#266），
     // 夾著它的請求快照（seq 2、3，#1020）與回覆（seq 4，#305），seq 6 是摘要器在起訖外層記的量測（#528），seq 7 是工具呼叫
     // 自己的 `tool/call`（#264），工具在 handler 裡寫的那顆落在它後面。**只報這一條**：
     // 模型起訖與工具事件的配對在這份沒有輪的日誌上一句話都不說。
     expect(await violationsFrom(boundaryPlugin(true), WRITE_TURN)).toEqual([
-      'invariant violated by "@nexus/core": turn/failed（seq 8）關了一個沒有開著的輪',
+      'turn/failed（seq 8）關了一個沒有開著的輪',
     ]);
   });
 });

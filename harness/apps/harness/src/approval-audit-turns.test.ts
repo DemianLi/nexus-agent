@@ -1,9 +1,9 @@
 /**
  * 核准稽核落在開著的輪內（[#2026](https://github.com/DemianLi/nexus-agent/issues/2026)），用產品路徑量真的日誌形狀：
- * 真的 `createNexusAgent`＋真的 `ThreadPump`，掛上 `@nexus/core` 的不變量配套入口（每一份會話各一個 runner）。
+ * 真的 `createNexusAgent`＋真的 `ThreadPump`，每一份會話日誌各掛一份 core 的跨筆關係檢查。
  *
  * 政策是 `never` 時，前景子代理叫的要核准的工具由政策路徑回絕，稽核寫進**子代理自己那份日誌**，而那份日誌沒有 `turn/*`。
- * 這條釘的是：這個正常形狀不報違規。
+ * 這條釘的是：這個正常形狀不算違規。
  *
  * **零憑證、零外部連線**：模型是 `ScriptedChatModel`。
  */
@@ -15,8 +15,7 @@ import {
   approvalGatePlugin,
   createHostServicesPlugin,
 } from '@nexus/core';
-import type { InvariantError, PluginEntry } from '@nexus/core';
-import { createCoreInvariantPlugin } from '@nexus/core/invariant';
+import type { PluginEntry } from '@nexus/core';
 import { expect, it } from 'vitest';
 import { z } from 'zod';
 
@@ -24,6 +23,7 @@ import { createNexusAgent } from './agent-factory.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { composeAttachSessions } from './session-attach.js';
 import { ThreadPump } from './thread-pump.js';
+import { watchSessionRelationships } from './session-relationships.testkit.js';
 
 const DANGER: PluginEntry = {
   plugin: {
@@ -42,7 +42,7 @@ const DANGER: PluginEntry = {
 
 it('政策 never、前景子代理碰到要核准的工具：子代理日誌有一對稽核、沒有輪，不報違規', async () => {
   const controller = new ApprovalPolicyController('never');
-  const violations: InvariantError[] = [];
+  const violations: string[] = [];
   const built = await createNexusAgent({
     model: new ScriptedChatModel({
       turns: [
@@ -60,13 +60,11 @@ it('政策 never、前景子代理碰到要核准的工具：子代理日誌有�
       createHostServicesPlugin({ approvalPolicy: controller }),
       { plugin: approvalGatePlugin },
       DANGER,
-      createCoreInvariantPlugin(),
     ],
     approvals: { policy: controller.source },
-    onInvariantViolation: (error) => violations.push(error),
   });
   const pump = new ThreadPump(built.agent, 'approval-audit-turns');
-  // 產品接線那一口：遙測、不變量、參與者一起接（`built.attachSession` 只接參與者，不變量不會掛上）。
+  watchSessionRelationships(pump.sessions, violations);
   const attachment = composeAttachSessions(built)(pump.sessions);
   try {
     await pump.submit({ kind: 'message', text: '開始' });

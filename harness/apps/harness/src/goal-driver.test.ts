@@ -69,7 +69,7 @@ describe('排得出一輪', () => {
   /**
    * **文字只 render 一次，而且就是這個值。** 入口點拿它同時寫日誌與構模型訊息，所以
    * 「日誌上寫的」與「模型讀到的」在結構上是同一串字。這一條釘的是決策交出去的那一份
-   * 逐字等於套件自有的 renderer——伴生驗的也是它。
+   * 逐字等於套件自有的 renderer。
    */
   it('交出去的文字逐字等於套件自有的 renderer', () => {
     const goal = view({ objective: '把測試修綠', maxGoalRounds: 4, roundsStarted: 1 });

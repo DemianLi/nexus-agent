@@ -232,7 +232,7 @@ class ServerLogExporter {
 export interface ServerLog {
   /** `serve` 這個名字的 logger；serve 自己的行一律從這裡講，等級照 `error`／`warn`／`info`。 */
   readonly serve: ServerLogger;
-  /** 別的名字的 logger（例如 `invariant`）：門檻可以在清單的 `levels` 裡以名字單獨設。 */
+  /** 別的名字的 logger：門檻可以在清單的 `levels` 裡以名字單獨設。 */
   logger(name: string): ServerLogger;
   /**
    * `serve` logger，但這一條帶著結構化欄位（#1536）：JSON 模式多出 `thread_id`、`run_id`、`seq`、`code`、`status`、`provider_request_id`

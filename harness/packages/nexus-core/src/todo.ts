@@ -9,7 +9,7 @@
  * `todo/write` 這個事件種類住在 {@link ./session-log.ts | SessionEventMap}（[#1463](https://github.com/DemianLi/nexus-agent/issues/1463)
  * Q2 (a)：以前由 `@nexus/plugin-todo` 用宣告合併補進來，照 dsh 的 `declare module '@deepseek-ai/dsh-session/types'`，
  * [#679](https://github.com/DemianLi/nexus-agent/issues/679) 第 4 步；遷上樹之後那顆插件不能再 import `@nexus/core`，
- * 所以事件擴充搬回 core，同 `feedback/*`）。工具、驗證與不變量仍住在插件裡；酬載裡的 {@link TodoItem} 留在這裡，因為
+ * 所以事件擴充搬回 core，同 `feedback/*`）。工具與驗證仍住在插件裡；酬載裡的 {@link TodoItem} 留在這裡，因為
  * web 的測試讀這個檔的原文。三個名字經 `@nexus/session` 單向轉出給遷出的插件用。
  *
  * @see [#132](https://github.com/DemianLi/nexus-agent/issues/132)
@@ -19,7 +19,7 @@
 /**
  * 一條待辦的生命週期狀態，**執行期的那一份**。
  *
- * 抽成常數是因為驗證要走訪它（`@nexus/plugin-todo` 的不變量與工具各一次），而型別
+ * 抽成常數是因為驗證要走訪它（`@nexus/plugin-todo` 的工具），而型別
  * 走訪不了。兩邊都由這一份推出來，所以加一種狀態只有一個地方要改。
  */
 export const TODO_STATUSES = ['pending', 'in_progress', 'completed'] as const;

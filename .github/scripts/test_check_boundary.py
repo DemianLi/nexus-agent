@@ -91,7 +91,7 @@ class WebTest(unittest.TestCase):
 
     def test_every_import_shape_fails(self) -> None:
         for line in (
-            "import type { T } from '@nexus/plugin-commands';",
+            "import type { T } from '@nexus/plugin-todo';",
             "export * from '@nexus/core/src/todo.ts';",
             "const m = await import('@nexus/core');",
             "const m = require('@nexus/core');",

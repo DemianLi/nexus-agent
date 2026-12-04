@@ -335,6 +335,17 @@ function anchorInsertedNames(patch: ConfigPatch, file: string): ConfigPatch {
   };
 }
 
+const REMOVED_INVARIANT_IDS = [
+  'core-invariant',
+  'commands-invariant',
+  'goal-invariant',
+  'plan-mode-invariant',
+  'present-invariant',
+  'workspace-changes-invariant',
+  'sandbox-policy-invariant',
+  'todo-invariant',
+] as const;
+
 /**
  * 出貨清單上拿掉的列：id → 講給操作的人聽的那一句（含升級指南的路徑）。兩個地方讀它，所以講法只有一份：
  *
@@ -349,6 +360,11 @@ export const REMOVED_ENTRY_IDS: ReadonlyMap<string, string> = new Map([
     '`plan-mode-model-call` 這一列已移除，它做的事併進了 `plan-mode` 與 core（#2358），' +
       '見 docs/upgrade-guide/v0.6.1/plan-mode-model-call/guide.md。',
   ],
+  ...REMOVED_INVARIANT_IDS.map((id): [string, string] => [
+    id,
+    `\`${id}\` 這一列已移除，執行期不再做不變量檢查（#3537），` +
+      '見 docs/upgrade-guide/v0.6.3/invariant-companions-removed/guide.md。',
+  ]),
 ]);
 
 /**
@@ -710,9 +726,7 @@ export function serveShippedConfigPath(): string {
  * 把一列條目變成一個可以載入的 `PluginEntry`。
  *
  * **`module.default ?? module`**：
- * 先看 default，沒有才退回 namespace。配套入口的 plugin 是巢狀常數，所以實際上走的是 default 那一條
- * （[#493](https://github.com/DemianLi/nexus-agent/pull/493) 讓當時的二十個配套入口都有了 default
- * export；#974 之後剩八個）。兩種形狀都接得住，是因為退路本來就是標準的一部分。
+ * 先看 default，沒有才退回 namespace。兩種形狀都接得住，是因為退路本來就是標準的一部分。
  *
  * **指到檔案的條目，import 之前先過 {@link assertPrivateFile}**（[#542](https://github.com/DemianLi/nexus-agent/issues/542)）。
  * 判別式是 `file:` 開頭：出貨清單的 `name` 全是裸 specifier，patch 裡只有 `insert` 生得出新 `name`，而
@@ -1908,8 +1922,7 @@ export interface PrepareJournalOptions {
    * 紀錄檔和舊 patch 檔都不在的時候要不要建一個空的，省略即 `true`。
    *
    * serve 與寫入口要建（那是「第一次啟動」的界線，見 {@link prepareJournal}）；**一次性的 CLI 傳 `false`**：
-   * 落盤關掉的那一次、預設根被拒絕的那一次，承諾的是「home 連目錄都不建」（`session-log-durability.test.ts`、
-   * `invariant-log.test.ts`），建一個空紀錄檔就破了它。沒有舊檔要遷的時候 CLI 什麼都不寫，讀端本來就把「沒有紀錄檔」
+   * 落盤關掉的那一次、預設根被拒絕的那一次，承諾的是「home 連目錄都不建」（`session-log-durability.test.ts`），建一個空紀錄檔就破了它。沒有舊檔要遷的時候 CLI 什麼都不寫，讀端本來就把「沒有紀錄檔」
    * 當成沒有這一層（驗收 H）。
    */
   readonly createWhenAbsent?: boolean;

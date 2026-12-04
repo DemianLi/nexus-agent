@@ -9,10 +9,7 @@
  * `createGoalCommandPlugin()` 拆成兩個並不會讓任何一種組裝變得表達得出來，只會多一個
  * 「掛了域卻沒掛命令」的無聲失敗態。
  *
- * 它不住在 `index.ts` 裡的理由與 `@nexus/plugin-plan-mode` 的 `command.ts` **只重疊一半**：
- * 那邊有兩條理由（文法的判準要跟配套入口共用一份、`/invariant` 子路徑要輕），這裡兩條
- * 都不成立——goal 的配套入口驗的是 `goal/change` 串本身，不讀命令的文法。留下來的那條
- * 是模組內聚：`index.ts` 回答「這個 plugin 掛什麼」，這裡回答「這一行字是什麼意思、
+ * 它不住在 `index.ts` 裡的理由是模組內聚：`index.ts` 回答「這個 plugin 掛什麼」，這裡回答「這一行字是什麼意思、
  * 要印什麼回去」，兩件事各自有測試。
  *
  * ## 不渲染 id 與 revision

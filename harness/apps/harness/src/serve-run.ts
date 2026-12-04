@@ -56,7 +56,6 @@ import {
   formatGoalDriverDisclosure,
   goalDriverPort,
   serveGoalDriver,
-  resolveInvariantLogPath,
   assertLaunchPathsOutsideWorkspace,
   assertPatchesOutsideWorkspace,
   resolveSessionLogDir,
@@ -136,7 +135,6 @@ import {
 import { HARNESS_HOME_ENV, resolveHarnessHome } from './harness-home.js';
 import { acquireHomeLock } from './home-lock.js';
 import type { TryLock } from './kernel-file-lock.js';
-import { createInvariantLog } from './invariant-log.js';
 import { createWebStaticHandler } from './web-static.js';
 import { createWireHandler, SubagentSessionError } from './wire-handler.js';
 import { forwardedFromClosingFront } from './forwarded-principal.js';
@@ -1002,7 +1000,6 @@ async function startServer(
   const fail = (line: string): void => {
     serverLogOut.serve.error(line);
   };
-  const invariantLogger = serverLogOut.logger('invariant');
   const cwd = options.cwd ?? process.cwd();
   // **瀏覽器會話的密鑰也從這一份 env 解 home**（#424）：日誌根與密鑰落在同一個 home 底下。
   // 密鑰在下面讀：權限過寬、記錄壞掉，都該在 server 還沒起來的時候就講。每次啟動只讀這一次，
@@ -1215,17 +1212,6 @@ async function startServer(
   const tokenAnchorBook = new TokenAnchorBook({
     singleDigitModels: singleDigitModelIds(liveModel.models),
   });
-  // **不變量的量測記錄（#976）**：一台 server 一份，每條 thread 的組裝傳同一個 tap。違規本身走伺服器日誌的 `invariant` logger（error 等級，
-  // #1534；以前走 runner 預設的 `console.error`），這份只是另外留一份可數的紀錄；試組那一次不接線所以不傳。
-  // 落盤關掉或 home 在工作區底下時不寫，理由見 `resolveInvariantLogPath`。
-  const invariantLogPath = resolveInvariantLogPath(
-    invocation.workspace,
-    persistenceMounted,
-    cwd,
-    env,
-  );
-  const invariantTap =
-    invariantLogPath === undefined ? undefined : createInvariantLog(invariantLogPath);
   const historyShadowLogger = serverLogOut.logger('history-shadow');
   const historyShadow = createHistoryShadowTally((outcome) => {
     historyShadowLogger.debug(`${outcome.kind}：${outcome.detail ?? ''}`);
@@ -1885,14 +1871,7 @@ async function startServer(
         handedOff = true;
         await resumed?.stored.close();
       };
-      // **第四個引數傳伺服器日誌的 `invariant` logger，第五個刻意不傳，而且理由不同。**
-      //
-      // 第四個（不變量違規往哪裡講）：傳進去的是下面 `session.onInvariantViolation`，違規走伺服器日誌的 error 等級
-      // （[#1534](https://github.com/DemianLi/nexus-agent/issues/1534)；原先維持 `createInvariantRunner` 預設的 `console.error`，
-      // 進的是 stderr、不受門檻與格式管，[#107](https://github.com/DemianLi/nexus-agent/issues/107)）。CLI 那條要繞過 `Printer` 才印得出前綴，
-      // 這裡沒有那個問題——伺服器日誌本來就沒有跟誰搶終端機。
-      //
-      // 第五個（核准政策）：**這裡維持預設的「有人在」**。CLI 與 eval 關掉它是因為那兩個
+      // 核准政策：**這裡維持預設的「有人在」**。CLI 與 eval 關掉它是因為那兩個
       // 入口收不了核准決定，而 web 這端真的按得下去（[#79](https://github.com/DemianLi/nexus-agent/pull/79)
       // 的核准迴圈，`serve.test.ts` 的「核准那份清單」整條走過一遍）。關掉它會把一個
       // 做得出來的功能關掉（[#113](https://github.com/DemianLi/nexus-agent/issues/113)）。
@@ -2024,17 +2003,12 @@ async function startServer(
           {
             plugins: threadList.plugins,
             // 帳是這台 server 的，不是這條 thread 的：第二條 thread 的第一次借第一條的（#702）。
-            // 不變量違規走伺服器日誌的 error 等級（#1534）：logger 名 `invariant`，文字就是 runner 預設 `console.error` 印的那一句。
             session: {
               tokenAnchorBook,
               mcpPool,
               ...(options.conversation?.hostBridge !== undefined && {
                 hostBridge: options.conversation.hostBridge,
               }),
-              onInvariantViolation: (error) => {
-                invariantLogger.error(error.message);
-              },
-              ...(invariantTap !== undefined && { invariantTap }),
               historyShadow,
             },
           },
@@ -2238,7 +2212,7 @@ async function startServer(
                   ...(profile === 'embed' && { rootProfile: profile }),
                   ...(createdOwner !== undefined && { rootOwner: headerFieldsOf(createdOwner) }),
                   // CLI 那條走 `Printer` 是為了前綴分得出誰在講話；這裡沒有那個問題，
-                  // 伺服器日誌本來就沒有跟誰搶終端機（同不變量那條的理由）。
+                  // 伺服器日誌本來就沒有跟誰搶終端機。
                   warn: (message) => {
                     warn(`[會話日誌] ${message}`);
                   },

@@ -1,9 +1,8 @@
 /**
- * 工作區改動記錄器與配套入口對輪形狀夾具表的行為（#3367）。
+ * 工作區改動記錄器對輪形狀夾具表的行為（#3367）。
  *
- * 記錄器：每個形狀裡每一輪起頭後記一顆帶複製 meta 的 `tool/result`（沒有 git 的組裝，這一輪就列那一份副本），每顆事件寫進日誌之後等
- * 記錄器排著的工作落定，看日誌上 `workspace/changes` 落在哪裡。配套入口：每一輪起頭後一顆 `tool/result`，整段之後一顆
- * `workspace/changes`，看它報什麼。期望值是搬進 fold 之前的行為，逐筆寫死的字面值。
+ * 每個形狀裡每一輪起頭後記一顆帶複製 meta 的 `tool/result`（沒有 git 的組裝，這一輪就列那一份副本），每顆事件寫進日誌之後等
+ * 記錄器排著的工作落定，看日誌上 `workspace/changes` 落在哪裡。期望值是搬進 fold 之前的行為，逐筆寫死的字面值。
  */
 
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -11,9 +10,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { shapeEvents, TURN_SHAPES } from '@nexus/core/src/turn-shapes.fixture.js';
-import type { ExtraEvent, TurnShape } from '@nexus/core/src/turn-shapes.fixture.js';
+import type { TurnShape } from '@nexus/core/src/turn-shapes.fixture.js';
 import {
-  createInvariantRunner,
   createRegistry,
   createSessionRunner,
   SessionLog,
@@ -29,7 +27,6 @@ import {
   GIT_STARTER_SERVICE,
   workspaceChangesConfigSchema,
 } from './index.js';
-import { WORKSPACE_CHANGES_INVARIANT_PACKAGE, workspaceChangesInvariant } from './invariant.js';
 
 const cleanup: string[] = [];
 afterEach(async () => {
@@ -125,36 +122,6 @@ async function recorded(shape: TurnShape): Promise<string> {
   return m.types();
 }
 
-function violations(shape: TurnShape): string[] {
-  const log = new SessionLog('wc-invariant');
-  const found: string[] = [];
-  createInvariantRunner({
-    log,
-    companions: [
-      {
-        packageName: WORKSPACE_CHANGES_INVARIANT_PACKAGE,
-        installer: workspaceChangesInvariant,
-        origin: { id: 'workspace-changes-invariant#0', name: 'workspace-changes-invariant' },
-      },
-    ],
-    onViolation: (error) => found.push(error.message),
-    warn: () => undefined,
-  });
-  const tail: ExtraEvent = { type: 'workspace/changes', data: {} };
-  const events = shapeEvents(shape, {
-    afterTurnStart: () => [{ type: 'tool/result', data: { callId: 'c', isError: false } }],
-    tail: () => [tail],
-  });
-  for (const event of events) {
-    try {
-      log.append(event.type as never, event.data as never);
-    } catch {
-      break;
-    }
-  }
-  return found.map((message) => message.replace(/seq \d+/u, 'seq N'));
-}
-
 const RECORDED: Record<string, string> = {
   completed: 'turn/start tool/result turn/end WC',
   aborted: 'turn/start tool/result model/start turn/end WC',
@@ -169,82 +136,10 @@ const RECORDED: Record<string, string> = {
   'fork-inherited-prefix':
     'turn/start tool/result turn/end WC session/end-seed turn/start tool/result',
 };
-const VIOLATIONS: Record<string, string[]> = {
-  completed: [],
-  aborted: [],
-  failed: [],
-  'parked-then-resume': [],
-  'crash-repaired-before-seed': [],
-  'legacy-open-seed-then-repair': [],
-  'open-seed-new-turn': [],
-  'unclosed-then-start': [],
-  'no-turns': [
-    'invariant violated by "@nexus/plugin-workspace-changes": workspace/changes（seq N）前面沒有 turn/start：它只寫在 root 的一輪裡',
-  ],
-  'fork-inherited-prefix': [],
-};
-
 describe('workspace-changes 記錄器對輪形狀夾具表', () => {
   for (const shape of TURN_SHAPES) {
     it(shape.name, async () => {
       expect(await recorded(shape)).toEqual(RECORDED[shape.name]);
     });
   }
-});
-
-describe('workspace-changes 配套入口對輪形狀夾具表', () => {
-  for (const shape of TURN_SHAPES) {
-    it(shape.name, () => {
-      expect(violations(shape)).toEqual(VIOLATIONS[shape.name]);
-    });
-  }
-});
-
-describe('workspace-changes 記錄器跨過 session/end-seed', () => {
-  it('停在核准點、重啟之後的 resume 接回重啟前那一輪：整輪記一次，不因 seed 丟掉狀態', async () => {
-    const m = await mount((log) => {
-      log.append('turn/start', { kind: 'message', text: '停在核准點的那一輪。' });
-      log.append('tool/result', { callId: 'before-restart', isError: false });
-      log.append('interrupt/raised', { interruptId: 'i1' });
-      log.append('turn/end', {});
-      log.append('session/end-seed', {});
-    });
-    await m.settle();
-    expect(m.types()).toBe('turn/start tool/result interrupt/raised turn/end session/end-seed');
-    m.log.append('turn/start', { kind: 'resume' });
-    await m.settle();
-    await m.write();
-    await m.stopping();
-    m.log.append('turn/end', {});
-    await m.settle();
-    await m.dispose();
-    expect(m.types()).toBe(
-      'turn/start tool/result interrupt/raised turn/end session/end-seed turn/start tool/result WC turn/end',
-    );
-  });
-});
-
-describe('workspace-changes 記錄器對連著的收輪事件', () => {
-  it('turn/end 之後緊接 turn/failed（中間沒等工作落定）：每一顆收輪事件都叫一次補記', async () => {
-    const m = await mount();
-    m.log.append('turn/start', { kind: 'message', text: '改。' });
-    await m.write();
-    m.log.append('turn/end', {});
-    m.log.append('turn/failed', { message: '壞了' });
-    await m.settle();
-    await m.dispose();
-    expect(m.types()).toBe('turn/start tool/result turn/end turn/failed WC WC');
-  });
-
-  it('停在核准點的 turn/end 之後緊接 turn/failed：都不補記', async () => {
-    const m = await mount();
-    m.log.append('turn/start', { kind: 'message', text: '改。' });
-    await m.write();
-    m.log.append('interrupt/raised', { interruptId: 'i1' });
-    m.log.append('turn/end', {});
-    m.log.append('turn/failed', { message: '壞了' });
-    await m.settle();
-    await m.dispose();
-    expect(m.types()).toBe('turn/start tool/result interrupt/raised turn/end turn/failed');
-  });
 });

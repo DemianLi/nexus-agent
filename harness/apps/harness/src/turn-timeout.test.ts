@@ -23,7 +23,6 @@ import {
 import type { PluginEntry, SessionEvent, SessionLog } from '@nexus/core';
 import { GOALS_SERVICE } from '@nexus/goal';
 import type { GoalServices } from '@nexus/goal';
-import { createGoalInvariantPlugin } from '@nexus/plugin-goal/invariant';
 import type { Event } from '@nexus/wire';
 import { createWireClient } from '@nexus/wire';
 import { createMiddleware } from 'langchain';
@@ -797,9 +796,9 @@ describe('目標（驗收 8）', () => {
     const slow: ScriptedTurn = { content: '這一輪故意拖得很長。'.repeat(12), tokenDelayMs: 20 };
     const plugin = createGoalPlugin({ now: () => 100, newGoalId: () => 'goal-1' });
     const model = new ScriptedChatModel({ turns: [slow, slow, slow] });
-    const { agent, dispose, attachSession, attachInvariants, services } = await createNexusAgent({
+    const { agent, dispose, attachSession, services } = await createNexusAgent({
       model: model as never,
-      plugins: [plugin, createGoalInvariantPlugin()],
+      plugins: [plugin],
       checkpointer: new MemorySaver(),
     });
     const late: { log?: SessionLog } = {};
@@ -824,7 +823,6 @@ describe('目標（驗收 8）', () => {
       { timeoutMs: TIMEOUT_MS, graceMs: GRACE_MS, timers },
     );
     late.log = pump.sessionLog;
-    const detachInvariants = attachInvariants(pump.sessions);
     const detachSession = attachSession(pump.sessions);
     try {
       const service = goals.serviceFor(pump.sessionLog);
@@ -842,7 +840,6 @@ describe('目標（驗收 8）', () => {
       expect(service?.get()).toMatchObject({ phase: 'active', activation: 'disarmed' });
     } finally {
       detachSession();
-      detachInvariants?.();
       await dispose();
     }
   });

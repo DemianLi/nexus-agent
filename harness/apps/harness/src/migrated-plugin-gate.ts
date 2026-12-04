@@ -2,7 +2,7 @@
  * **遷出的插件套件的 gate**（[#1420](https://github.com/DemianLi/nexus-agent/issues/1420)）：插件規範四層強制
  * （決議 §3-4 第 12 條）的後兩層之一，保證「每顆遷出的插件都套了 lint、都有一條跑一致性套件的測試」。
  *
- * 形狀的前例是 `package-invariants.ts`：純函式、由 `migrated-plugin-gate.test.ts` 在 `pnpm -r run test` 裡跑，CI 不必多一個 step。
+ * 純函式、由 `migrated-plugin-gate.test.ts` 在 `pnpm -r run test` 裡跑，CI 不必多一個 step。
  *
  * ## 什麼叫「遷出的」
  *
@@ -16,7 +16,7 @@
  *    它最後的規則是什麼，逐條比對 SDK 匯出的 {@link pluginLintRules}。這樣也抓得到 `files` 範圍寫錯、以及後面又寫了
  *    一份 `no-restricted-syntax` 把整份蓋掉（flat config 的規則不合併）。
  * 2. **有一條測試呼叫 `checkConformance`**：用 TS AST 找從 `@nexus/sdk` import 進來的那個識別字的呼叫，註解與字串
- *    裡提到不算。**不看結果有沒有被斷言**——跟 `package-invariants` 一樣，這裡只量機械判得出來的東西。
+ *    裡提到不算。**不看結果有沒有被斷言**——這裡只量機械判得出來的東西。
  * 3. **`scripts.lint` 與 `scripts.test` 在場**：少了它們，`pnpm -r run` 會靜靜跳過這個套件，上面兩項在 CI 上就沒
  *    跑。這一項是 (1)(2) 為了讓「兩道檢查真的在 CI 上跑」成立的一部分。
  *

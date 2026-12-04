@@ -22,7 +22,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { tool } from '@langchain/core/tools';
-import type { InvariantError, PluginEntry, SessionEvent, SessionRegistry } from '@nexus/core';
+import type { PluginEntry, SessionEvent, SessionRegistry } from '@nexus/core';
 import {
   PRESENT_NO_WORKSPACE_MESSAGE,
   PRESENT_TOOL_NAME,
@@ -53,6 +53,7 @@ import {
 } from './fixtures.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { createWireHandler } from './wire-handler.js';
+import { watchSessionRelationships } from './session-relationships.testkit.js';
 
 const shipped = await shippedPlugins();
 
@@ -155,7 +156,6 @@ async function run(
     { live: false, ...(workspace && { workspace: root }) },
     withScriptedModel([...shipped, WORKER, ...(options.extra ?? [])], turns),
     root,
-    { onInvariantViolation: (error: InvariantError) => void violations.push(error.message) },
   );
   let sessions: SessionRegistry | undefined;
   const handler = createWireHandler({
@@ -166,6 +166,7 @@ async function run(
       dispose: built.dispose,
       attachSessions: (registry, backgroundPort) => {
         sessions = registry;
+        watchSessionRelationships(registry, violations);
         return built.attachSessions(registry, backgroundPort);
       },
     }),

@@ -341,7 +341,6 @@ describe('每個註冊點的回滾', () => {
     registry.services.provide(SESSION_TELEMETRY_SERVICE, fakeSink());
     registry.services.provide(MESSAGE_FEEDBACK_SERVICE, fakeFeedback());
     registry.services.provide('collaborator', { who: 'greedy' });
-    registry.invariants.register('@nexus/greedy', () => () => {});
     registry.commands.register({
       name: 'greedy',
       description: '貪心',
@@ -373,7 +372,6 @@ describe('每個註冊點的回滾', () => {
     expect(registry.services.get(SESSION_TELEMETRY_SERVICE)).toBeUndefined();
     expect(registry.services.get(MESSAGE_FEEDBACK_SERVICE)).toBeUndefined();
     expect(registry.services.get('collaborator')).toBeUndefined();
-    expect(registry.invariants.companions()).toEqual([]);
     expect(registry.commands.list()).toEqual([]);
     expect(registry.sessions.installers()).toEqual([]);
     expect(registry.events.listeners()).toEqual([]);

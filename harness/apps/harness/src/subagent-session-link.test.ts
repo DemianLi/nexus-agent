@@ -44,10 +44,7 @@ import type { WireHandler } from './wire-handler.js';
 
 let dir: string;
 const opened: WireHandler[] = [];
-/**
- * 不變量的違規與 handler 的 warn 收在這裡，每條結尾斷言是空的：新的事件種類若讓哪一個配套入口（core、present……）
- * 不認帳，只會換來一行 warn，套件照樣綠——不收起來看就等於沒驗。
- */
+/** handler 的 warn 收在這裡，每條結尾斷言是空的：不收起來看就等於沒驗。 */
 let reported: string[] = [];
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'nexus-subagent-link-'));
@@ -136,7 +133,6 @@ async function build(entry: Case, root: string, warmup = false, worker?: Scripte
     plugins: [workerPlugin(worker)],
     backend: new ContainedFilesystemBackend({ rootDir: root, mode: 'workspace-write' }),
     ...(entry.background && { backgroundSubagents: {} }),
-    onInvariantViolation: (error) => reported.push(`不變量：${error.message}`),
   });
 }
 

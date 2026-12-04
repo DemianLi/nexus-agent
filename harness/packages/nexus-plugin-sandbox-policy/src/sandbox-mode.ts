@@ -348,7 +348,7 @@ export class SandboxModeController implements SandboxGrantLedger {
       if (!this.#logs.includes(log)) return;
       if (event.type !== 'sandbox/mode' || event.data.source !== undefined) return;
       // **不驗值，原樣跟**：續接時控制器就是從日誌最後一顆（連同被改壞的值）起算的，驗了的話重播會把格子停在
-      // 「最後一顆合法值」而不是剛釘的這一格，與接線前不一致。認不得的名字由 `invariant.ts` 報違規，不在這裡擋。
+      // 「最後一顆合法值」而不是剛釘的這一格，與接線前不一致。
       this.#mode = event.data.mode;
     });
     return () => {

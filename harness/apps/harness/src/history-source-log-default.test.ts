@@ -17,7 +17,7 @@ import { createCliAgent } from './assembly-root.js';
 import { runCli } from './cli.js';
 import { createCordisRoot } from './cordis-root.js';
 import { foldTurn, serveClient, shippedPlugins, shippedPluginsWithConfig } from './fixtures.js';
-import { repositoryRoot } from './package-invariants.js';
+import { repositoryRoot } from './repository-root.js';
 import { loadPluginConfig } from './plugin-config.js';
 import { runServe } from './serve-run.js';
 import { collectToolCatalog } from './tool-catalog.js';

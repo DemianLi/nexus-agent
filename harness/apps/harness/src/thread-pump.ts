@@ -2018,7 +2018,7 @@ export class ThreadPump {
    * 排一件事到這條 thread 的序列上：一輪 run，或一次收回（{@link ThreadPump.#withdrawPending}）。
    *
    * 收回走同一條序列，是因為它也要讀寫 checkpoint、也要寫一輪日誌——跟一輪 run 並行的話，
-   * 兩邊的 `turn/start`／`turn/end` 會交錯，不變量會把它讀成寫錯了。
+   * 兩邊的 `turn/start`／`turn/end` 會交錯，讀盤會把它當成寫壞而拒開。
    *
    * @param answers - 是不是答覆（`resume`、收回），見 {@link QueuedJob.answers}。
    * @param extra.itemId - 見 {@link QueuedJob.itemId}。
@@ -2208,7 +2208,7 @@ export class ThreadPump {
    *
    * 那時沒有 run 在跑，圍堵看不到它們，所以日誌由這裡寫：**一輪 `resume`**（那張核准卡被回覆了，
    * 回覆的內容是「停」）→ 每一顆懸著的呼叫一個 `tool/result` → `turn/end` 帶 aborted。同一批排在核准那顆後面、
-   * 還沒起跑的呼叫沒有 `tool/call`，先補一顆再寫結果。不變量的配對
+   * 還沒起跑的呼叫沒有 `tool/call`，先補一顆再寫結果。讀盤的配對
    * 成立，那顆中斷也就算答了（日誌上「答了」的樣子本來就是下一顆 `resume`）。
    *
    * 對話那一側也由這裡寫：每一顆一則錯誤 ToolMessage。**不讓基座補**——
@@ -3052,8 +3052,8 @@ export class ThreadPump {
       );
     }
     // **`text` 只讀一次的那個值就是上面寫進日誌的那個。** 兩份分開算的話，一顆日誌上
-    // 逐字正確的 `turn/start` 可以配上餵給模型的任意字串，而不變量伴生只看得到日誌那
-    // 一份——它結構上驗不到這種偏差。所以這兩行必須共用同一個來源。
+    // 逐字正確的 `turn/start` 可以配上餵給模型的任意字串，而讀日誌的人只看得到日誌那
+    // 一份——結構上驗不到這種偏差。所以這兩行必須共用同一個來源。
     const payload =
       input.kind === 'resume'
         ? // **逐 id 派送，不是裸值。** 鍵是那顆 `XXH3(checkpoint_ns)`，基座只把值送給
@@ -3758,7 +3758,7 @@ export class ThreadPump {
 
   /**
    * 目標的折疊折壞了（接不上的變更、不屬於目前目標的續行輪次）：講一行 warn，**只講一次**。投影從此停在最後一個好的
-   * 值（`goal-wire.ts`）；日誌那一側的違規由 goal 的配套入口報，這裡報的是「畫面上的目標不再更新」。
+   * 值（`goal-wire.ts`）；這裡報的是「畫面上的目標不再更新」。
    */
   #reportGoalFailure(): void {
     const failure = this.#goal.takeFailure();
