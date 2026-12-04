@@ -7,7 +7,7 @@ import {
   SessionLog,
   SessionPersistenceCoordinator,
 } from '@nexus/core';
-import type { SessionStore, StoredSession } from '@nexus/core';
+import type { SessionEvent, SessionStore, StoredSession } from '@nexus/core';
 
 import { percentile } from './host-kill-stats.js';
 
@@ -48,10 +48,15 @@ const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 
 /**
  * 延遲的終點含那一批之後的 `flush()`：`StoredSession` 的契約只在 `flush` 承諾耐久，`append` resolve 只代表接受。
+ * 窗口不在協調器的後端（組合行程）給 `durable`：`flush()` 會跳過它那一側的窗口，量到的就不是產品路徑。
  */
 export async function measureDurability(options: {
   readonly store: SessionStore;
   readonly workload: DurabilityWorkload;
+  /** 協調器的批次窗口；省略即它的預設。 */
+  readonly windowMs?: number;
+  /** 剛接受的那一批落盤了才完成。給了就拿它當終點、不叫 `flush()`，也不擋下一批。 */
+  readonly durable?: () => Promise<unknown>;
 }): Promise<DurabilityResult> {
   const { store, workload } = options;
   if (workload.idleMs <= DEFAULT_PERSISTENCE_WINDOW_MS) {
@@ -66,24 +71,36 @@ export async function measureDurability(options: {
   const appendedAt = new Map<number, number>();
   const latencies: number[] = [];
   let batches = 0;
+  const confirming: Promise<void>[] = [];
+  const confirm = (events: readonly SessionEvent[]): void => {
+    const confirmed = performance.now();
+    batches += 1;
+    for (const event of events) {
+      const started = appendedAt.get(event.seq);
+      if (started === undefined) continue;
+      appendedAt.delete(event.seq);
+      latencies.push(confirmed - started);
+    }
+  };
   const timed: StoredSession = {
     append: async (events) => {
       await stored.append(events);
-      await stored.flush();
-      const confirmed = performance.now();
-      batches += 1;
-      for (const event of events) {
-        const started = appendedAt.get(event.seq);
-        if (started === undefined) continue;
-        appendedAt.delete(event.seq);
-        latencies.push(confirmed - started);
+      if (options.durable === undefined) {
+        await stored.flush();
+        confirm(events);
+      } else {
+        confirming.push(options.durable().then(() => confirm(events)));
       }
     },
     flush: () => stored.flush(),
     close: () => stored.close(),
   };
   const log = new SessionLog(sessionId);
-  const coordinator = new SessionPersistenceCoordinator({ log, stored: timed });
+  const coordinator = new SessionPersistenceCoordinator({
+    log,
+    stored: timed,
+    ...(options.windowMs !== undefined && { windowMs: options.windowMs }),
+  });
   const system = 'x'.repeat(workload.payloadBytes);
   let appended = 0;
   const burst = async (): Promise<void> => {
@@ -106,6 +123,7 @@ export async function measureDurability(options: {
     }
   } finally {
     await coordinator.dispose();
+    await Promise.all(confirming);
   }
   return {
     sessionId,

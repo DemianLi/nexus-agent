@@ -752,7 +752,11 @@ describe('組合行程開關（#3419）', () => {
 
   let launchDir = '';
 
-  async function launchWith(config: string, withBinary: boolean): Promise<string[] | Error> {
+  async function launchWith(
+    config: string,
+    withBinary: boolean,
+    sessionLogRoot?: () => string | undefined,
+  ): Promise<string[] | Error> {
     const dir = await mkdtemp(join(tmpdir(), 'process-launcher-composition-'));
     dirs.push(dir);
     launchDir = dir;
@@ -779,6 +783,7 @@ describe('組合行程開關（#3419）', () => {
         env: { NEXUS_AGENT_HOME: home },
         platform: 'linux',
         cwd: dir,
+        ...(sessionLogRoot !== undefined && { sessionLogRoot }),
       });
     } catch (error) {
       if (captured === undefined) return error as Error;
@@ -794,12 +799,53 @@ describe('組合行程開關（#3419）', () => {
     expect(argv).not.toContain('--composition');
   });
 
+  it('launchProcessModel：會話日誌根只在起組合行程時解，解不出來就不帶（#2571）', async () => {
+    let asked = 0;
+    const root = () => {
+      asked += 1;
+      return '/logs';
+    };
+    expect(await launchWith('', true, root)).not.toContain('--session-log-root');
+    expect(asked).toBe(0);
+    const on = await launchWith('    composition: true\n', true, root);
+    expect(on).toContain('--session-log-root');
+    expect(on).toContain('/logs');
+    expect(on).toContain('--composition-session-log');
+    const none = (await launchWith('    composition: true\n', true, () => undefined)) as string[];
+    expect(none).toContain('--kernel');
+    expect(none).not.toContain('--session-log-root');
+    expect(none).not.toContain('--composition-session-log');
+  });
+
   it('launchProcessModel：開關開著，帶監督行程旁邊的 nexus-composition', async () => {
     const argv = await launchWith('    composition: true\n', true);
     expect(argv).toBeInstanceOf(Array);
     const list = argv as string[];
     const value = list[list.indexOf('--composition') + 1]!;
     expect(value).toBe(join(launchDir, 'nexus-composition'));
+  });
+
+  it('supervisorLaunch：會話日誌根只給組合行程，葉子的旗標跟著它（#2571）', () => {
+    const composition = '/opt/nexus/native/nexus-composition';
+    const on = supervisorLaunch({ ...input, composition, sessionLogRoot: '/logs' }).args;
+    const at = on.indexOf('--session-log-root');
+    expect(on.slice(at - 1, at + 3)).toEqual([
+      '--composition-arg',
+      '--session-log-root',
+      '--composition-arg',
+      '/logs',
+    ]);
+    const flag = on.indexOf('--composition-session-log');
+    expect(on.slice(flag - 1, flag + 1)).toEqual([
+      '--conversation-arg',
+      '--composition-session-log',
+    ]);
+    const off = supervisorLaunch({ ...input, sessionLogRoot: '/logs' }).args;
+    expect(off).not.toContain('--session-log-root');
+    expect(off).not.toContain('--composition-session-log');
+    expect(supervisorLaunch({ ...input, composition }).args).not.toContain(
+      '--composition-session-log',
+    );
   });
 
   it('supervisorLaunch：給了期望樹就帶 --composition-arg --tree 與對話行程的 --kernel；沒給 composition 時不帶 --tree（#3444、#3027）', () => {

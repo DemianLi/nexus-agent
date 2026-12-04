@@ -53,12 +53,20 @@ impl Rig {
 
     /// 同 [`Rig::start`]，`--socket` 給的是暫存目錄底下的 `front`。
     fn start_at(tag: &str, front: &str) -> Rig {
+        Rig::spawn(tag, front, false)
+    }
+
+    fn spawn(tag: &str, front: &str, session_log: bool) -> Rig {
         static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let dir = std::env::temp_dir().join(format!("ncomp-{tag}-{}-{n}", me()));
         std::fs::create_dir_all(&dir).unwrap();
         let leaf_listener = UnixListener::bind(dir.join("leaf.sock")).unwrap();
-        let mut child = Command::new(env!("CARGO_BIN_EXE_nexus-composition"))
+        let mut command = Command::new(env!("CARGO_BIN_EXE_nexus-composition"));
+        if session_log {
+            command.arg("--session-log-root").arg(dir.join("logs"));
+        }
+        let mut child = command
             .arg("--socket")
             .arg(dir.join(front))
             .arg("--pair-socket")
@@ -858,4 +866,273 @@ fn links_are_capped_and_the_next_one_waits_for_a_free_slot() {
     let mut behind = rig.accept();
     extra.write_all(b"late").unwrap();
     assert_eq!(read_exactly(&mut behind, 4), b"late");
+}
+
+const LOG_HEADER: &str = "{\"type\":\"session\",\"version\":56,\"id\":\"t\",\"createdAt\":1}\n";
+
+fn log_event(seq: u64, kind: &str) -> String {
+    format!("{{\"type\":\"{kind}\",\"seq\":{seq},\"time\":1,\"data\":{{}}}}\n")
+}
+
+fn log_names(rig: &Rig) -> serde_json::Value {
+    serde_json::json!({
+        "root": rig.dir.join("logs"), "id": "t", "project": "p", "directory": "t",
+        "log": "session.v56.jsonl", "tombstone": "t.header.json"
+    })
+}
+
+fn writing(tag: &str) -> (Rig, Leaf) {
+    let mut rig = Rig::spawn(tag, "front.sock", true);
+    rig.command(&hello());
+    assert!(matches!(rig.next(), ConversationReport::Hello { .. }));
+    rig.command(&ConversationCommand::Leaf { pid: me() });
+    let mut leaf = Leaf::join(&rig);
+    leaf.register();
+    assert_eq!(rig.next_but_heartbeats(), ConversationReport::Ready);
+    (rig, leaf)
+}
+
+impl Leaf {
+    fn ask(&mut self, id: u64, method: &str, payload: serde_json::Value) {
+        self.send(&PairMessage::Call {
+            call: CallRef {
+                side: Side::Leaf,
+                id,
+            },
+            parent: None,
+            method: method.into(),
+            payload,
+        });
+    }
+
+    fn answer(&mut self) -> (u64, Result<Value, CallError>) {
+        match self.read() {
+            Some(PairMessage::Result { call, outcome }) => (call.id, outcome),
+            other => panic!("不是回覆：{other:?}"),
+        }
+    }
+
+    fn call_log(
+        &mut self,
+        id: u64,
+        method: &str,
+        payload: serde_json::Value,
+    ) -> Result<Value, CallError> {
+        self.ask(id, method, payload);
+        let (answered, outcome) = self.answer();
+        assert_eq!(answered, id);
+        outcome
+    }
+
+    fn create_log(&mut self, rig: &Rig, id: u64) -> u64 {
+        let mut payload = log_names(rig);
+        payload["header"] = LOG_HEADER.into();
+        self.call_log(id, "log_open", payload).unwrap()["log"]
+            .as_u64()
+            .unwrap()
+    }
+}
+
+fn log_file(rig: &Rig) -> PathBuf {
+    rig.dir.join("logs/p/t/session.v56.jsonl")
+}
+
+#[test]
+fn an_append_is_answered_only_once_it_is_on_disk() {
+    let (rig, mut leaf) = writing("log-append");
+    let log = leaf.create_log(&rig, 1);
+    assert!(!log_file(&rig).exists());
+
+    leaf.ask(
+        2,
+        "log_append",
+        serde_json::json!({ "log": log, "lines": log_event(0, "turn/start") }),
+    );
+    let line = log_event(1, "turn/start");
+    let (head, tail) = line.split_at(10);
+    leaf.ask(
+        3,
+        "log_append",
+        serde_json::json!({ "log": log, "lines": head, "more": true }),
+    );
+    leaf.ask(
+        4,
+        "log_append",
+        serde_json::json!({ "log": log, "lines": tail }),
+    );
+    let mut answered = Vec::new();
+    for _ in 0..3 {
+        let (id, outcome) = leaf.answer();
+        outcome.unwrap();
+        answered.push(id);
+        if id == 4 {
+            let expected = [LOG_HEADER, &log_event(0, "turn/start"), &line].concat();
+            assert_eq!(std::fs::read_to_string(log_file(&rig)).unwrap(), expected);
+        }
+    }
+    answered.sort_unstable();
+    assert_eq!(answered, [2, 3, 4]);
+}
+
+#[test]
+fn disconnecting_writes_what_was_sent_and_releases_the_lease() {
+    let (mut rig, mut leaf) = writing("log-gone");
+    let log = leaf.create_log(&rig, 1);
+    leaf.ask(
+        2,
+        "log_append",
+        serde_json::json!({ "log": log, "lines": log_event(0, "turn/start") }),
+    );
+    // 排在後面、馬上回的一段當見證：上一則已經進了寫入執行緒。它也在窗口裡就斷線。
+    leaf.ask(
+        3,
+        "log_append",
+        serde_json::json!({ "log": log, "lines": "{", "more": true }),
+    );
+    // 機器慢的話窗口先到期，第 2 號的回覆排在前面。
+    while leaf.answer().0 != 3 {}
+    leaf.stream.shutdown(Shutdown::Both).unwrap();
+
+    rig.command(&ConversationCommand::Leaf { pid: me() });
+    let mut next = Leaf::join(&rig);
+    next.register();
+    let mut resume = log_names(&rig);
+    resume["events"] = 1.into();
+    let opened = next.call_log(1, "log_open", resume).unwrap()["log"]
+        .as_u64()
+        .unwrap();
+    assert_ne!(opened, log);
+    let stale = next.call_log(2, "log_flush", serde_json::json!({ "log": log }));
+    assert_eq!(stale.unwrap_err().code, ErrorCode::ServiceError);
+}
+
+#[test]
+fn resume_refuses_a_different_event_count_and_names_stay_under_the_root() {
+    let (rig, mut leaf) = writing("log-refuse");
+    let log = leaf.create_log(&rig, 1);
+    leaf.call_log(2, "log_flush", serde_json::json!({ "log": log }))
+        .unwrap();
+    leaf.call_log(3, "log_close", serde_json::json!({ "log": log }))
+        .unwrap();
+
+    let mut resume = log_names(&rig);
+    resume["events"] = 1.into();
+    assert!(leaf.call_log(4, "log_open", resume).is_err());
+
+    for (id, escape) in ["..", "a/b", "/etc", ""].into_iter().enumerate() {
+        let mut payload = log_names(&rig);
+        payload["project"] = escape.into();
+        payload["header"] = LOG_HEADER.into();
+        let got = leaf.call_log(5 + id as u64, "log_open", payload);
+        assert_eq!(got.unwrap_err().code, ErrorCode::BadPayload, "{escape:?}");
+    }
+    let mut elsewhere = log_names(&rig);
+    elsewhere["root"] = rig.dir.join("other").to_str().unwrap().into();
+    elsewhere["header"] = LOG_HEADER.into();
+    let got = leaf.call_log(9, "log_open", elsewhere);
+    assert_eq!(got.unwrap_err().code, ErrorCode::BadPayload);
+    assert_eq!(std::fs::read_to_string(log_file(&rig)).unwrap(), LOG_HEADER);
+}
+
+fn named(rig: &Rig, id: &str) -> serde_json::Value {
+    let mut payload = log_names(rig);
+    payload["id"] = id.into();
+    payload["directory"] = id.into();
+    payload["tombstone"] = format!("{id}.header.json").into();
+    payload["header"] = LOG_HEADER
+        .replace("\"id\":\"t\"", &format!("\"id\":\"{id}\""))
+        .into();
+    payload
+}
+
+#[test]
+fn a_turn_closer_does_not_wait_for_the_window() {
+    let (rig, mut leaf) = writing("log-closer");
+    let slow = leaf.create_log(&rig, 1);
+    let closing = leaf.call_log(2, "log_open", named(&rig, "u")).unwrap()["log"]
+        .as_u64()
+        .unwrap();
+    let ask = |log: u64, kind: &str| serde_json::json!({ "log": log, "lines": log_event(0, kind) });
+    leaf.ask(3, "log_append", ask(slow, "turn/start"));
+    leaf.ask(4, "log_append", ask(closing, "turn/end"));
+    let no_such_log = u64::from(u32::MAX);
+    leaf.ask(5, "log_append", ask(no_such_log, "turn/start"));
+    let order: Vec<u64> = (0..3).map(|_| leaf.answer().0).collect();
+    let at = |call: u64| order.iter().position(|&answered| answered == call);
+    assert!(at(4) < at(5) && at(4) < at(3), "{order:?}");
+}
+
+#[test]
+fn a_failed_write_keeps_the_lines_until_a_flush_and_close_writes_the_rest() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (rig, mut leaf) = writing("log-fail");
+    let log = leaf.create_log(&rig, 1);
+    let append = |seq: u64| serde_json::json!({ "log": log, "lines": log_event(seq, "turn/end") });
+    leaf.call_log(2, "log_append", append(0)).unwrap();
+    let mode = |mode: u32| {
+        std::fs::set_permissions(log_file(&rig), std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    let on_disk = || std::fs::read_to_string(log_file(&rig)).unwrap();
+    mode(0o400);
+    assert!(leaf.call_log(3, "log_append", append(1)).is_err());
+    mode(0o600);
+    assert!(leaf.call_log(4, "log_append", append(2)).is_err());
+    assert_eq!(on_disk(), [LOG_HEADER, &log_event(0, "turn/end")].concat());
+    leaf.call_log(5, "log_flush", serde_json::json!({ "log": log }))
+        .unwrap();
+    let all: String = (0..3).map(|seq| log_event(seq, "turn/end")).collect();
+    assert_eq!(on_disk(), [LOG_HEADER, &all].concat());
+
+    leaf.ask(
+        6,
+        "log_append",
+        serde_json::json!({ "log": log, "lines": log_event(3, "turn/start") }),
+    );
+    leaf.ask(7, "log_close", serde_json::json!({ "log": log }));
+    assert!(leaf.answer().1.is_ok());
+    assert!(leaf.answer().1.is_ok());
+    assert!(on_disk().ends_with(&log_event(3, "turn/start")));
+    let closed = leaf.call_log(8, "log_close", serde_json::json!({ "log": log }));
+    assert_eq!(closed.unwrap_err().code, ErrorCode::ServiceError);
+}
+
+#[test]
+fn a_failed_publish_on_flush_makes_close_fail_too() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (rig, mut leaf) = writing("log-publish-fail");
+    let log = leaf.create_log(&rig, 1);
+    let store = log_file(&rig)
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .to_owned();
+    std::fs::create_dir_all(&store).unwrap();
+    let mode = |mode: u32| {
+        std::fs::set_permissions(&store, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    mode(0o500);
+    let handle = serde_json::json!({ "log": log });
+    assert!(leaf.call_log(2, "log_flush", handle.clone()).is_err());
+    let closed = leaf.call_log(3, "log_close", handle);
+    mode(0o700);
+    assert!(closed.is_err(), "{closed:?}");
+}
+
+#[test]
+fn without_a_session_root_there_are_no_log_methods() {
+    let (rig, mut leaf) = Rig::ready("log-off");
+    let got = leaf.call_log(1, "log_open", log_names(&rig));
+    assert!(
+        matches!(
+            &got,
+            Err(CallError {
+                code: ErrorCode::UnknownMethod,
+                ..
+            })
+        ),
+        "{got:?}"
+    );
 }

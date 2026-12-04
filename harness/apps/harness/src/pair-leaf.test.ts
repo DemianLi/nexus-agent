@@ -160,6 +160,47 @@ describe('沒給 --pair-socket', () => {
   });
 });
 
+describe('會話日誌的橋（#2571）', () => {
+  const control: PairLeafControl = {
+    bind: async () => ({ ok: true }),
+    attached: false,
+    isIdle: () => true,
+    stopAdmission: () => undefined,
+  };
+  const closed = new Promise<PairDisconnect>(() => undefined);
+  const start = (client: object, connected: unknown[]) =>
+    startPairLeaf({
+      socketPath: '/run/p.sock',
+      control,
+      log: () => undefined,
+      exit: () => undefined,
+      connect: async () => client as never,
+      sessionLog: { connect: (log) => connected.push(log) },
+    });
+
+  it('連上之後把連線交給會話日誌', async () => {
+    const connected: unknown[] = [];
+    const client = {
+      closed,
+      paused: false,
+      writable: async () => undefined,
+      call: async () => null,
+    };
+
+    await start(client, connected);
+
+    expect(connected).toEqual([client]);
+  });
+
+  it('連線寫不了日誌就拋，不靜默照跑', async () => {
+    const connected: unknown[] = [];
+
+    await expect(start({ closed }, connected)).rejects.toThrow('不能寫會話日誌');
+
+    expect(connected).toEqual([]);
+  });
+});
+
 describe('連線與登記', () => {
   it('登記是空的 tools、hooks，只做 attach 這一個 method', async () => {
     const r = await rig();

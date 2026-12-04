@@ -66,6 +66,7 @@ export interface PairedOptions {
   readonly extraRows?: string;
   /** 加在對話行程後面的 serve 旗標。 */
   readonly serveArgs?: readonly string[];
+  readonly compositionLogRoot?: 'same-as-leaf' | 'different-from-leaf';
 }
 
 export interface Paired {
@@ -89,8 +90,15 @@ export interface Paired {
  */
 export async function startPaired(options: PairedOptions): Promise<Paired> {
   const thread = 'paired-thread';
-  const composition = await Composition.start(kernelTreeDocument(), { externalLeaf: true });
   const dir = await mkdtemp(join(tmpdir(), 'nkp-'));
+  const logRoot = join(dir, 'logs');
+  const composition = await Composition.start(kernelTreeDocument(), {
+    externalLeaf: true,
+    ...(options.compositionLogRoot !== undefined && {
+      sessionLogRoot:
+        options.compositionLogRoot === 'same-as-leaf' ? logRoot : join(dir, 'elsewhere'),
+    }),
+  });
   const home = join(dir, 'home', 'harness-home');
   await mkdir(home, { recursive: true, mode: 0o700 });
   const patch = join(dir, 'script.patch.yml');
@@ -106,6 +114,9 @@ export async function startPaired(options: PairedOptions): Promise<Paired> {
       '--pair-socket',
       composition.pairSocket,
       '--kernel',
+      ...(options.compositionLogRoot === undefined
+        ? []
+        : ['--composition-session-log', '--session-log', logRoot]),
       '--patch',
       patch,
       ...(options.serveArgs ?? []),

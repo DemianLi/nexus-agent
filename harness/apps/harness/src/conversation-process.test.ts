@@ -342,6 +342,22 @@ describe('parseConversationArgs', () => {
     );
   });
 
+  it('--composition-session-log 是旗標（#2571）：抽掉、不從 --kernel 推；沒有 --pair-socket 就拋', () => {
+    const base = ['--socket', '/s/l.sock', '--pair-socket', '/s/p.sock'];
+    expect(parseConversationArgs([...base, '--composition-session-log', '--live'])).toEqual({
+      socketPath: '/s/l.sock',
+      pairSocketPath: '/s/p.sock',
+      compositionSessionLog: true,
+      serveArgv: ['--live'],
+    });
+    expect(parseConversationArgs([...base, '--kernel'])).not.toHaveProperty(
+      'compositionSessionLog',
+    );
+    expect(() =>
+      parseConversationArgs(['--socket', '/s/l.sock', '--composition-session-log']),
+    ).toThrow('--composition-session-log 要跟 --pair-socket 一起給');
+  });
+
   it('--pair-socket 沒給路徑就拋', () => {
     expect(() => parseConversationArgs(['--socket', '/s/l.sock', '--pair-socket'])).toThrow(
       '--pair-socket 要給路徑',

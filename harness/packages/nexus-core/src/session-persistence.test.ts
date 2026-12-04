@@ -1147,6 +1147,29 @@ describe('flushPending()（#2689：搜尋前請活著的對話排空）', () => 
     await persistence.dispose();
   });
 
+  it('後端收下了但還沒 flush 的也排；flush 失敗的下一次再排（#2571）', async () => {
+    const handles = new Map<string, ReturnType<typeof fakeStored>>();
+    const sessions = new SessionRegistry('root-u');
+    const persistence = attachSessionPersistence(sessions, recordingStore(handles), {
+      windowMs: 0,
+    });
+    turn(sessions.root);
+    const root = handles.get('root-u')!;
+    await vi.waitFor(() => expect(root.written.length).toBeGreaterThan(0));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(root.flushes).toBe(0);
+
+    const working = root.flush;
+    root.flush = () => Promise.reject(new Error('斷了'));
+    await expect(persistence.flushPending()).rejects.toThrow(/會話 "root-u" flush 失敗/u);
+    root.flush = working;
+    await persistence.flushPending();
+    expect(root.flushes).toBe(1);
+    await persistence.flushPending();
+    expect(root.flushes).toBe(1);
+    await persistence.dispose();
+  });
+
   it('一份寫不進去：其餘照寫，最後響亮地拒絕並指名是哪一份', async () => {
     const handles = new Map<string, ReturnType<typeof fakeStored>>();
     const sessions = new SessionRegistry('root-f');
