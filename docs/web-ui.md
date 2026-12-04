@@ -312,7 +312,7 @@
 - 觸控目標 44px。
 - `message-scroller` 的一個坑：item 帶 `content-visibility:auto`（paint containment），會把卡片外陰影與面板光暈切成直角；vendor 的 `message-scroller.tsx` 仍帶它，長列表的效能與陰影要一起顧。
 - **捲動**（[#3547](https://github.com/DemianLi/nexus-agent/issues/3547)）：整頁不捲動，版面固定在視窗內，只有對話區、側欄、面板這些區塊各自捲。
-  - 可以捲動的區塊一律細捲軸，由全域預設提供（`web/src/styles/scrollbar.css`，顏色同 SG 的 `.scrollbar-thin`）；元件不另外寫、也不藏捲軸，vendor 藏捲軸的 class 用 patch 拿掉（vendor README 本地修改第 88 條）。例外只有對話區自動捲動時把捲軸換成透明。
+  - 可以捲動的區塊一律細捲軸，由全域預設提供（`web/src/styles/scrollbar.css`，顏色同 SG 的 `.scrollbar-thin`）；nexus 的元件不另外寫、也不藏捲軸；vendor 藏捲軸的 class 用 patch 拿掉（vendor README 本地修改第 88 條）。例外只有對話區自動捲動時把捲軸換成透明。
   - `sr-only` 放在捲動區裡時，捲動區要加 `relative`：`sr-only` 是 `position: absolute`，捲動區沒定位的話它的定位祖先在外面，`overflow` 裁不到它，整頁會被撐高。
   - `web/guard/` 標著 #3547 的兩組守著：整個外殼每個分頁量整頁高度，每個子頁掃捲軸寬度與 `sr-only` 的定位祖先。
 - `history.replaceState` 在沙盒 iframe 裡可能拋錯（原型包了 try/catch；產品頁面不在 iframe 裡，視情況處理）。側欄不寫 cookie。
