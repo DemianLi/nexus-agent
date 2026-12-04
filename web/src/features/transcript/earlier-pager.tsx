@@ -72,7 +72,7 @@ export function EarlierPager({
   const name = useSettledLabel(label, earlier.loading);
   // 待命與讀取中是同一顆 sm 鈕（vendor Button 的 `h-7`），高度不變，接上一頁之前畫面不跳。
   return (
-    <div className="mx-auto w-full max-w-2xl px-6 pt-4">
+    <div data-slot="earlier-pager" className="mx-auto w-full max-w-2xl px-6 pt-4">
       <div className="flex min-h-7 flex-wrap items-center justify-center gap-2">
         <Button
           type="button"

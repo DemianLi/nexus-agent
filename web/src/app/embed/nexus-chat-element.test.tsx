@@ -254,6 +254,81 @@ describe('<nexus-chat>', () => {
     expect(localStorage.getItem('nexus.threads.current')).toBeNull();
   });
 
+  test('版面屬性（#3568）：density 掛在 .nexus-app 上、錯值退回預設；不蓋掉情境標籤', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const element = mount();
+    element.setAttribute('context', 'B-07');
+    const app = element.shadowRoot!.querySelector<HTMLElement>('.nexus-app')!;
+    element.setAttribute('density', 'compact');
+    expect(app.dataset.density).toBe('compact');
+    element.setAttribute('hide', '');
+    element.setAttribute('reasoning', 'indicator');
+    expect(warn).not.toHaveBeenCalled();
+    element.setAttribute('density', 'tight');
+    expect(app.dataset.density).toBe('comfortable');
+    element.setAttribute('reasoning', 'none');
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(await shadow(element).findByText('目前選取：B-07')).toBeTruthy();
+    expect(element.context).toEqual({ label: 'B-07' });
+  });
+
+  test('hide（#3568）：新對話鈕、情境標籤、讚踩鈕各自藏掉，拿掉屬性就回來；情境照樣送', async () => {
+    const script = new Script();
+    events = [
+      script.running(),
+      ...script.human('inbox:r1', '問'),
+      ...script.ai('a1', { text: '好了。' }),
+      script.completed(),
+    ];
+    const element = mount();
+    element.context = 'B-07';
+    const view = shadow(element);
+    const like = () => view.queryByTestId('rating-buttons');
+    await view.findByText('目前選取：B-07');
+    await waitFor(() => expect(like()).not.toBeNull());
+    expect(view.getByRole('button', { name: '新對話' })).toBeTruthy();
+    element.setAttribute('hide', 'new-thread context feedback');
+    await waitFor(() => expect(view.queryByRole('button', { name: '新對話' })).toBeNull());
+    expect(view.queryByText('目前選取：B-07')).toBeNull();
+    expect(like()).toBeNull();
+    expect(view.getByRole('button', { name: '複製回覆' })).toBeTruthy();
+    await say(element, '它現在溫度多少？');
+    expect(clients[0]?.startOptions[0]?.context).toEqual({ label: 'B-07' });
+    element.removeAttribute('hide');
+    await view.findByText('目前選取：B-07');
+    expect(view.getByRole('button', { name: '新對話' })).toBeTruthy();
+  });
+
+  test('藏了「新對話」，這一條打不開時照樣畫出來（#3568）', async () => {
+    failOpen = new WireRejectedError(THREAD_NOT_OWNED, 'thread "t" 不是這位使用者開的', '下行被拒');
+    const element = document.createElement(ELEMENT_NAME);
+    element.setAttribute('hide', 'new-thread');
+    document.body.append(element);
+    const view = shadow(element);
+    await waitFor(() => expect(view.getByRole('status').textContent).toBe(THREAD_NOT_OWNED_TEXT));
+    expect(view.getByRole('button', { name: '新對話' }).hasAttribute('disabled')).toBe(false);
+  });
+
+  test('尺寸 token（#3568）：寫錯的在 .nexus-root 上設回 initial、講一聲且同值只講一次；合法的不碰', () => {
+    vi.stubGlobal('CSS', {
+      supports: (_property: string, value: string) => /^(?:max\()?\d+px/u.test(value),
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const element = document.createElement(ELEMENT_NAME);
+    element.style.setProperty('--nexus-gutter', '4px');
+    element.style.setProperty('--nexus-font-size', 'big');
+    document.body.append(element);
+    const root = element.shadowRoot!.querySelector<HTMLElement>('.nexus-root')!;
+    expect(root.style.getPropertyValue('--nexus-gutter')).toBe('');
+    expect(root.style.getPropertyValue('--nexus-font-size')).toBe('initial');
+    window.dispatchEvent(new Event('resize'));
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[0]).toContain('--nexus-font-size');
+    element.style.setProperty('--nexus-font-size', '16px');
+    window.dispatchEvent(new Event('resize'));
+    expect(root.style.getPropertyValue('--nexus-font-size')).toBe('');
+  });
+
   test('拿掉元素就卸掉畫面；同一個 tick 裡搬到別處不卸', async () => {
     const element = mount();
     await shadow(element).findByRole('textbox', { name: '要說的話' });

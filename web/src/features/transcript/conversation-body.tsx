@@ -37,6 +37,7 @@ export function ConversationBody({
   deliverableDownload,
   fork,
   replayEnd,
+  hideRatings,
 }: {
   readonly conversation: Pick<
     Conversation,
@@ -53,6 +54,7 @@ export function ConversationBody({
   readonly deliverableDownload: DeliverableDownloader;
   readonly fork?: TranscriptFork;
   readonly replayEnd?: ReplayEnd;
+  readonly hideRatings?: boolean;
 }) {
   const replayed = useReplayedIds(conversation.history !== undefined, conversation.state.entries);
   const historyError =
@@ -61,7 +63,10 @@ export function ConversationBody({
     );
   if (conversation.state.entries.length === 0 && !hasSteers) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6">
+      <div
+        data-slot="conversation-empty"
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6"
+      >
         {historyError !== undefined && (
           <div className="mx-auto w-full max-w-2xl pt-4">{historyError}</div>
         )}
@@ -83,14 +88,18 @@ export function ConversationBody({
               ? {}
               : { replay: { ids: replayed, end: replayEnd } })}
             {...(historyError === undefined ? {} : { head: historyError })}
-            feedback={{
-              ratings: feedback.ratings,
-              busy: !conversation.connected,
-              loadFailed: feedback.ratingsLoadFailed,
-              unsupported: feedback.ratingsUnsupported,
-              onSeed: feedback.seedRatings,
-              onRate: (messageId, rating) => void feedback.rate(messageId, rating),
-            }}
+            {...(hideRatings === true
+              ? {}
+              : {
+                  feedback: {
+                    ratings: feedback.ratings,
+                    busy: !conversation.connected,
+                    loadFailed: feedback.ratingsLoadFailed,
+                    unsupported: feedback.ratingsUnsupported,
+                    onSeed: feedback.seedRatings,
+                    onRate: (messageId, rating) => void feedback.rate(messageId, rating),
+                  },
+                })}
             {...(conversation.history === undefined
               ? {}
               : {
