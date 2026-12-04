@@ -4,10 +4,11 @@
  * 或 SG 欄位表達不了的那幾種檢視。`ToolEntry` 怎麼變成 SG 的 `Step` 在轉接層 `features/tool/step.ts`（`toStep`）。
  *
  * - **外觀照 SG**（#1468 Q8）：不再是浮起來的卡片，沒有狀態圖示（它們都是 `aria-hidden`、跟狀態字同義）、沒有執行中的邊框光、
- *   參數不上色、展開沒有動效。狀態字一定在 trailing 裡（規格 §7：狀態不能只靠動效表達；label 包在 truncate 裡，窄的時候會被截）。
+ *   參數不上色、展開沒有動效。狀態一定有字（規格 §7：不能只靠動效表達）：一列一句的在 label 開頭的「正在」「已」，
+ *   其餘在 trailing（label 包在 truncate 裡，窄的時候會被截尾）。
  *   執行中 SG 會讓按鈕閃（`animate-pulse`），覆寫檔停掉（波谷時次要字的對比不到 4.5，Q5 優先）。
  * - **展開由這裡控制**（patch `0017`）：停在提問時被停止的那一刻打開，觀測分頁一掛上就是開的（`defaultOpen`）。
- * - **報讀**（§8）：狀態變化不唸，狀態由狀態列講；按鈕的名稱含標題、摘要與狀態字。
+ * - **報讀**（§8）：狀態變化不唸，狀態由狀態列講；按鈕的名稱含標題、摘要與狀態字（一列一句的是那一句）。
  * - **寫檔／改檔的 diff 交給 SG**（#601；#1685 B 起是 `step.patch`）：列上的 `+N −M` 與展開後的 `DiffView` 都由 vendor 畫，
  *   上限與報讀在 nexus 層 `components/ui/diff-view.tsx`。手機版的歸屬照樣畫在 children 槽（patch `0018` 的 patch 分支也接 children）。
  * - **SG 欄位表達不了的畫在 children 槽**（patch `0018`，接在 SG 的明細後面）：讀檔卡與搜尋卡（#625）、提問清單（§4.3，#409、#439）、
@@ -36,7 +37,7 @@ import {
 import { outputOf } from '@/shared/lib/tool-output';
 import { toStep } from '@/features/tool/step';
 import { classifyTool } from '@/features/tool/view';
-import { hasOwnTitle } from '@/features/tool/tools';
+import { hasOwnTitle, sentenceNeedsName } from '@/features/tool/tools';
 
 export { TOOL_STATUS_LABEL } from '@/features/tool/step';
 
@@ -123,8 +124,11 @@ export function ToolCard({
   answer,
   subagentNames,
   defaultOpen = false,
+  line = false,
 }: {
   entry: ToolEntry;
+  /** 對話裡的一列一句（#3020）：列名寫「正在…」「已…」，不掛狀態 Badge。哪幾顆見 `features/transcript/tool-runs.ts`。 */
+  line?: boolean;
   /** 一掛上就是展開的（觀測分頁在列上按開才掛這張卡，不必再點第二下，#1033）。 */
   defaultOpen?: boolean;
   /** 配到這張提問卡的那一則答案（`pairAnswers`）；別的工具、或配不到時沒有。 */
@@ -151,6 +155,7 @@ export function ToolCard({
     if (stopped) setOpen(true);
   }
   const body = toolBody(entry, view);
+  const sentence = line ? view.sentence : undefined;
   return (
     <div
       data-testid="tool-entry"
@@ -158,13 +163,14 @@ export function ToolCard({
       data-variant={classifyTool(entry.name)}
     >
       <StepRow
-        step={view.step}
+        step={sentence === undefined ? view.step : { ...view.step, label: sentence }}
         open={open}
         onOpenChange={setOpen}
         trailing={
           <>
-            {/* 標題不是這支工具專屬的（{@link hasOwnTitle}）才補工具名；手機寬度讓給摘要（#625 實機）。 */}
-            {!hasOwnTitle(entry.name) && (
+            {(sentence === undefined
+              ? !hasOwnTitle(entry.name)
+              : sentenceNeedsName(entry.name)) && (
               <code className="hidden shrink-0 font-mono text-tip sm:inline">{entry.name}</code>
             )}
             {view.todoExtra > 0 && (
@@ -179,9 +185,11 @@ export function ToolCard({
             <span className="hidden shrink-0 sm:inline-flex">
               <AttributionBadge attribution={entry.attribution} />
             </span>
-            <Badge variant={view.failed ? 'destructive' : 'secondary'} className="shrink-0">
-              {view.statusText}
-            </Badge>
+            {sentence === undefined && (
+              <Badge variant={view.failed ? 'destructive' : 'secondary'} className="shrink-0">
+                {view.statusText}
+              </Badge>
+            )}
           </>
         }
       >

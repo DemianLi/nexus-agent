@@ -3,6 +3,7 @@ import type { Attribution, BackgroundSubagentMeta, ConversationEntry } from '@ne
 
 import { refusalText } from '@/shared/connection/refusal-text';
 import { firstLine } from '@/features/tool/view';
+import { SEND_LEAD } from '@/features/tool/tools';
 
 /**
  * 背景子代理在對話裡怎麼被叫出來（[#861](https://github.com/DemianLi/nexus-agent/issues/861)）。資料是折疊器的項目：
@@ -99,7 +100,7 @@ export function sendMessageSummary(
     return undefined;
   }
   const to = attribution.kind === 'subagent' ? '主對話' : subagentLabel(names, agentId);
-  return `傳給 ${to}：${firstLine(message.trim())}`;
+  return `${SEND_LEAD} ${to}：${firstLine(message.trim())}`;
 }
 
 /**

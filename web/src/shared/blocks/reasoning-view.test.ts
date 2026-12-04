@@ -1,27 +1,42 @@
+import type { AiEntry } from '@nexus/wire';
 import { describe, expect, it } from 'vitest';
 
-import { reasoningSummary } from '@/shared/blocks/reasoning-view';
+import { reasoningSeconds } from '@/shared/blocks/reasoning-view';
 
-describe('reasoningSummary', () => {
-  it('講完的是第一行，跳過開頭的空行', () => {
-    expect(reasoningSummary('\n\n  first line  \nsecond', false)).toBe('first line');
+const thought = (over: Partial<AiEntry> = {}): AiEntry => ({
+  kind: 'ai',
+  id: 'r1',
+  text: '',
+  reasoning: '看一下',
+  streaming: false,
+  attribution: { kind: 'root' },
+  startedAt: 10_000,
+  settledAt: 14_400,
+  ...over,
+});
+
+describe('reasoningSeconds', () => {
+  it('只想沒說話的那一步：起訖相減、四捨五入', () => {
+    expect(reasoningSeconds(thought())).toBe(4);
+    expect(reasoningSeconds(thought({ text: '\n\n' }))).toBe(4);
   });
 
-  it('串流中是最新一行，跳過結尾的空行', () => {
-    expect(reasoningSummary('first\nlatest so far\n\n', true)).toBe('latest so far');
+  it('不到一秒寫 1', () => {
+    expect(reasoningSeconds(thought({ settledAt: 10_200 }))).toBe(1);
   });
 
-  it('只有一行時兩種都是那一行', () => {
-    expect(reasoningSummary('only', false)).toBe('only');
-    expect(reasoningSummary('only', true)).toBe('only');
+  it.each([
+    ['有正文（時長含寫答案的時間）', { text: '答案' }],
+    ['還在串流', { streaming: true }],
+    ['起訖相同（舊日誌）', { settledAt: 10_000 }],
+  ] as const)('算不出思考時間就不給：%s', (_, over) => {
+    expect(reasoningSeconds(thought(over))).toBeUndefined();
   });
 
-  it('拿掉 `**`', () => {
-    expect(reasoningSummary('**Plan**: read **both** files', false)).toBe('Plan: read both files');
-  });
-
-  it('只有空白時是空字串', () => {
-    expect(reasoningSummary(' \n \n', false)).toBe('');
-    expect(reasoningSummary(' \n \n', true)).toBe('');
+  it('缺起點或終點不給', () => {
+    const { startedAt: _started, ...noStart } = thought();
+    const { settledAt: _settled, ...noEnd } = thought();
+    expect(reasoningSeconds(noStart)).toBeUndefined();
+    expect(reasoningSeconds(noEnd)).toBeUndefined();
   });
 });
