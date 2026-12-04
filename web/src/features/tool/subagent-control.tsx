@@ -476,7 +476,7 @@ function Conversation({
             </p>
           )}
           {hasEntries && (
-            <div ref={scroller} className="flex max-h-96 flex-col gap-3 overflow-y-auto">
+            <div ref={scroller} className="relative flex max-h-96 flex-col gap-3 overflow-y-auto">
               {entries.map((entry, index) => (
                 <div key={entry.id} className="flex flex-col gap-1">
                   {fromStart && index === 0 && entry.kind === 'human' && (

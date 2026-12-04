@@ -87,6 +87,7 @@
  *   `trajectoryTurn` 照 seq 回應，`trace-digests` 一律不回）：空狀態、計劃那一列（結果 chip、定位鈕）、更早的摘要、只有摘要的組、子代理的呼叫結構、
  *   一輪裡的各種列（`trace-steps`，#1690 T3、T5、T7：輸入、重試、成功與失敗的工具、兩次模型呼叫、派出子代理的工具，子代理推了一輪兩次呼叫）。
  *   量狀態膠囊的字、載入細節的鈕與進度、空狀態、圓角，以及分頁只有一格 `role=status`（#1690）；`trace-steps` 另量列、數字格、結果框的字與焦點外框，375 寬時列高 44px。
+ * - `?overlay=shell` 畫整個產品外殼（#3547）：左側欄、很長的對話、右側欄五種分頁。
  * - `?overlay=cost` 畫打開成本分頁的右側欄（產品的 `RightSidebarPanel`：root 的總帳、口徑、兩個背景子代理，假的讀取照 runId 回應），
  *   主區放頂列的用量鈕（#1691）。量用量鈕的圓角（#1827 G2）、字與焦點外框，分頁裡的總計與子代理列的字。
  * - `?overlay=right-empty` 畫打開、但一個分頁都沒有的右側欄（產品的 `RightSidebarPanel`，#1696）：收起鈕與兩顆「打開某面板」的鈕，
@@ -109,6 +110,7 @@ import {
   reduceAll,
 } from '@nexus/wire';
 import type {
+  Event,
   ConversationEntry,
   ConversationState,
   PendingApproval,
@@ -203,6 +205,9 @@ import type { ThreadManagement } from '@/features/threads/management';
 import type { RowStatus } from '@/features/threads/status';
 import type { TurnHead } from '@/features/trace/view';
 import { createTrajectoryPuller } from '@/features/trace/trajectory-pull';
+import { TAB_DEFINITIONS } from '@/app/right-sidebar/tabs';
+import { meterTurn, meterView, span, withMeter } from '@/test/token-meter-fixtures';
+import type { DeliverableFileState, DeliverableFileStore } from '@/features/deliverable/file';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
@@ -1324,6 +1329,178 @@ function CostPage() {
   );
 }
 
+const SHELL_ROUNDS = 40;
+const SHELL_LINES = Array.from({ length: 200 }, (_, i) => `第 ${i + 1} 行：撐高面板用的一行文字。`);
+
+function shellState(): ConversationState {
+  const script = new Script();
+  const frames: Event[] = [];
+  for (let n = 1; n <= SHELL_ROUNDS; n++)
+    frames.push(
+      script.running(),
+      ...script.human(`inbox:r${n}`, `第 ${n} 個問題`),
+      ...script.ai(`m${n}`, { text: SHELL_LINES.slice(0, 8).join('\n\n') }),
+      script.completed(),
+    );
+  frames.push(
+    script.tokenUsage(COST_USAGE_VIEW),
+    script.sessionStats(COST_STATS),
+    script.custom(MODEL_USAGE, { inputTokens: 98_200 }),
+  );
+  const traced = withTrajectory(
+    reduceAll(emptyConversation(), frames),
+    script,
+    view([turn(SHELL_ROUNDS, { calls: [call(SHELL_ROUNDS * 10)] })], {
+      digests: Array.from({ length: SHELL_ROUNDS - 1 }, (_, i) => digest(i + 1)),
+    }),
+  );
+  return withMeter(
+    traced,
+    script,
+    meterView({
+      turns: Array.from({ length: SHELL_ROUNDS }, (_, i) =>
+        meterTurn(i + 1, { seq: (i + 1) * 100, steps: 2, inputTokens: 900, outputTokens: 80 }),
+      ),
+      outside: span(),
+      totalTurns: SHELL_ROUNDS,
+    }),
+  );
+}
+
+const SHELL_DIRECTORY: ThreadDirectory = {
+  ...THREAD_DIRECTORY,
+  listing: {
+    kind: 'ok',
+    result: {
+      items: Array.from({ length: 80 }, (_, index) => ({
+        threadId: `s${index}`,
+        updatedAt: Date.now() - index * 60_000,
+        running: false,
+        blank: false,
+        title: `第 ${index + 1} 條會話`,
+      })),
+      unreadable: 0,
+    },
+  },
+  statusOf: () => 'completed',
+};
+
+const SHELL_PLAN = `# 很長的計劃\n\n${SHELL_LINES.map((line) => `- ${line}`).join('\n')}`;
+
+const SHELL_CHANGES = createChangesStores({
+  threadId: 'guard-shell',
+  baseUrl: 'http://guard.invalid',
+  fetch: async (url) =>
+    new Response(
+      JSON.stringify(
+        new URL(String(url)).pathname.endsWith('/summary')
+          ? DIFF_SUMMARY
+          : {
+              ...DIFF_FILE,
+              hunks: [
+                {
+                  oldStart: 1,
+                  oldLines: 0,
+                  newStart: 1,
+                  newLines: SHELL_LINES.length,
+                  lines: SHELL_LINES.map((line) => `+${line}`),
+                },
+              ],
+            },
+      ),
+    ),
+});
+
+const SHELL_FILE: DeliverableFileState = {
+  path: 'report.txt',
+  version: 'v1',
+  text: SHELL_LINES.join('\n'),
+  offset: 0,
+  lines: SHELL_LINES.length,
+  bytes: 8000,
+  eof: true,
+};
+const SHELL_FILES: DeliverableFileStore = {
+  read: () => SHELL_FILE,
+  load: () => undefined,
+  subscribe: () => () => undefined,
+  revision: () => 1,
+};
+
+function ShellPage() {
+  const [sources] = useState(() => {
+    const threadId = 'guard-shell';
+    localStorage.setItem(
+      LAYOUT_KEY_PREFIX + threadId,
+      JSON.stringify({
+        open: true,
+        tabs: [
+          { kind: 'trace' },
+          { kind: 'cost' },
+          { kind: 'plan', id: 'call-plan' },
+          { kind: 'changes', seq: 7, index: 0 },
+          { kind: 'deliverable', file: { path: 'report.txt', seq: 7, index: 0 } },
+        ],
+        active: 'trace',
+      }),
+    );
+    const state = shellState();
+    return {
+      threadId,
+      state,
+      conversation: createConversationStore(state),
+      trajectoryPull: createTrajectoryPuller(
+        { trajectoryTurn: () => new Promise(() => {}) },
+        threadId,
+      ),
+    };
+  });
+  return (
+    <SidebarProvider style={{ height: '100svh' }}>
+      <RightSidebarProvider
+        threadId={sources.threadId}
+        sources={{
+          conversation: sources.conversation,
+          trajectoryPull: sources.trajectoryPull,
+          subagentUsage: costLoader,
+          plans: new Map([['call-plan', planDocument(SHELL_PLAN)]]),
+          changes: SHELL_CHANGES,
+          deliverableFiles: SHELL_FILES,
+        }}
+      >
+        <AppSidebar
+          directory={SHELL_DIRECTORY}
+          currentThreadId="s0"
+          currentTitle="第 1 條會話"
+          onNewConversation={() => undefined}
+          onPick={() => undefined}
+          management={THREAD_MANAGEMENT}
+        />
+        <SidebarInset
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            height: '100svh',
+            minWidth: 0,
+            flexBasis: 480,
+          }}
+        >
+          <header
+            style={{ display: 'flex', height: 56, flexShrink: 0, alignItems: 'center', gap: 8 }}
+            data-guard-tab-kinds={TAB_DEFINITIONS.map((tab) => tab.kind)
+              .sort()
+              .join(' ')}
+          >
+            <RightSidebarToggle />
+          </header>
+          <Transcript state={sources.state} isFresh={() => false} />
+        </SidebarInset>
+        <RightSidebarPanel />
+      </RightSidebarProvider>
+    </SidebarProvider>
+  );
+}
+
 /** 展開收合的元件（#1638 PR A）：思考過程、摘要列、工具卡（Root 用 `render` 接 `Surface`）、待辦、提問面板（內容保持掛載）。都是關著畫出來的。 */
 function CollapsiblesPage() {
   const composerRef = useRef<HTMLTextAreaElement>(null);
@@ -2441,6 +2618,8 @@ function OverlayPage({ name }: { name: string }) {
       return <TracePanelPage name={name} />;
     case 'cost':
       return <CostPage />;
+    case 'shell':
+      return <ShellPage />;
     case 'right-empty':
       return <RightEmptyPage />;
     case 'thread-statuses':

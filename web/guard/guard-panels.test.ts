@@ -1350,3 +1350,92 @@ describe.each<Theme>(['light', 'dark'])('瀏覽器量會話清單的狀態（#16
     },
   );
 });
+
+const SHELL_TABS = ['trace', 'cost', 'plan', 'changes', 'deliverable'];
+const SHELL_VIEWPORT = { width: 1650, height: 940 };
+const TRANSCRIPT_VIEWPORT = '[data-slot="message-scroller-viewport"]';
+const SIDEBAR_CONTENT = '[data-slot="sidebar-content"]';
+
+describe.each(['light', 'dark'] as const)('瀏覽器量整個外殼（#3547）：%s', (theme) => {
+  test('右側欄每個分頁都撐滿時整頁不捲動，捲動區塊是細捲軸', async () => {
+    const page = await openOverlay('shell', theme, {
+      viewport: SHELL_VIEWPORT,
+      marks: { [`${TRANSCRIPT_VIEWPORT}, [role="tablist"] [role="tab"]`]: {} },
+    });
+    try {
+      const kinds = await page
+        .locator('[data-guard-tab-kinds]')
+        .getAttribute('data-guard-tab-kinds');
+      expect(kinds?.split(' ')).toEqual([...SHELL_TABS].sort());
+      const tabs = page.locator('[role="tablist"] [role="tab"]');
+      await expect.poll(() => tabs.count()).toBe(SHELL_TABS.length);
+      for (const selector of [TRANSCRIPT_VIEWPORT, SIDEBAR_CONTENT]) {
+        const box = await page
+          .locator(selector)
+          .first()
+          .evaluate((el) => ({
+            overflowing: el.scrollHeight > el.clientHeight,
+            width: getComputedStyle(el).scrollbarWidth,
+          }));
+        expect(box, selector).toEqual({ overflowing: true, width: 'thin' });
+      }
+      for (const [index, kind] of SHELL_TABS.entries()) {
+        await tabs.nth(index).click();
+        const scrollers = () =>
+          page.evaluate(() =>
+            [...document.querySelectorAll('[data-testid="right-sidebar"] *')]
+              .filter(
+                (el) =>
+                  /auto|scroll/.test(getComputedStyle(el).overflowY) &&
+                  el.checkVisibility() &&
+                  el.scrollHeight > el.clientHeight,
+              )
+              .map((el) => getComputedStyle(el).scrollbarWidth),
+          );
+        await expect
+          .poll(async () => (await scrollers()).length, { message: kind })
+          .toBeGreaterThan(0);
+        await settle(page);
+        const widths = await scrollers();
+        expect(widths, kind).toEqual(widths.map(() => 'thin'));
+        const height = await page.evaluate(() => ({
+          page: document.documentElement.scrollHeight,
+          window: innerHeight,
+        }));
+        report[`shell:${theme}:${kind}`] = height;
+        expect(height.page, `${kind}：${JSON.stringify(height)}`).toBeLessThanOrEqual(
+          height.window,
+        );
+      }
+    } finally {
+      await page.close();
+    }
+  });
+
+  test('對話區自動捲動時捲軸變透明，平常跟其他捲動區塊同色', async () => {
+    const page = await openOverlay('shell', theme, {
+      viewport: SHELL_VIEWPORT,
+      marks: { [TRANSCRIPT_VIEWPORT]: {} },
+    });
+    try {
+      const colors = await page.evaluate((selector) => {
+        const viewport = document.querySelector(selector)!;
+        const trace = document.querySelector('[data-testid="right-sidebar-panel-trace"]')!;
+        viewport.removeAttribute('data-autoscrolling');
+        const rest = getComputedStyle(viewport).scrollbarColor;
+        viewport.setAttribute('data-autoscrolling', '');
+        return {
+          rest,
+          other: getComputedStyle(trace).scrollbarColor,
+          autoscrolling: getComputedStyle(viewport).scrollbarColor,
+        };
+      }, TRANSCRIPT_VIEWPORT);
+      report[`shell:${theme}:scrollbar-color`] = colors;
+      expect(colors.rest).toBe(colors.other);
+      expect(colors.rest).not.toBe('auto');
+      expect(colors.autoscrolling).toBe('rgba(0, 0, 0, 0) rgba(0, 0, 0, 0)');
+    } finally {
+      await page.close();
+    }
+  });
+});
