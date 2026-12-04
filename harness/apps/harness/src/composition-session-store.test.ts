@@ -33,6 +33,7 @@ import { createSessionLogBudget } from './session-log-budget.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { OWNER_PRINCIPAL } from './wire-principal.js';
 import { scriptedPatchText } from './scripted-serve.js';
+import { internalThreadPath } from './wire-handler.js';
 import { runServe } from './serve-run.js';
 
 const ID = 'composed-thread';
@@ -467,7 +468,8 @@ function bufferedSocketFetch(socketPath: string): typeof globalThis.fetch {
           const chunks: Buffer[] = [];
           incoming.on('data', (chunk: Buffer) => chunks.push(chunk));
           incoming.on('end', () => {
-            resolve(new Response(Buffer.concat(chunks), { status: incoming.statusCode ?? 500 }));
+            const received = chunks.length === 0 ? null : Buffer.concat(chunks);
+            resolve(new Response(received, { status: incoming.statusCode ?? 500 }));
           });
         },
       );
@@ -518,6 +520,17 @@ describe('serve 的接線', () => {
             '"turn/end"',
           );
         }, 10_000);
+        await vi.waitFor(() => {
+          expect(running?.conversationHandler?.idleState('wired')?.idle).toBe(true);
+        }, 10_000);
+        const flushes = () => fake.methods().filter((method) => method === 'log_flush').length;
+        const before = flushes();
+        const drained = await bufferedSocketFetch(join(sockets, 'c.sock'))(
+          `http://localhost${internalThreadPath('wired', 'flush')}`,
+          { method: 'POST' },
+        );
+        expect(drained.ok).toBe(true);
+        expect(flushes()).toBe(before + 1);
       }
       return fake.methods();
     } finally {
@@ -526,7 +539,7 @@ describe('serve 的接線', () => {
     }
   }
 
-  it('給了 sessionLog：寫入走它，不等清單上的批次窗口', async () => {
+  it('給了 sessionLog：寫入走它，不等清單上的批次窗口；前台的排空請求走到 log_flush', async () => {
     const methods = await openThread(true);
     expect(methods.slice(0, 2)).toEqual(['log_open', 'log_append']);
   }, 60_000);
