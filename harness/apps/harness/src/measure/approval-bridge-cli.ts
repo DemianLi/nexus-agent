@@ -127,6 +127,8 @@ async function perTurn(): Promise<void> {
   ];
   const paired = await startPaired({
     turns: Array.from({ length: TURNS + 1 }, () => turn).flat(),
+    // 出廠一位閘門都沒有（空鏈不走橋），掛回 submit-record 才有鏈可問。
+    extraRows: '- id: submit-record\n  disabled: false\n',
     serveArgs: ['--agent-loop', 'native'],
   });
   const events = await paired.client.openEvents(paired.thread);
