@@ -29,7 +29,7 @@
  *
  * ## 樹上的一列
  *
- * **`plan-mode`**（這個入口）是樹上的函式插件：逐條 thread 接上 root 日誌、聽 `agent/pre-step` 交出待關、登記指引段
+ * **`plan-mode`**（這個入口）是樹上的 v2 插件（`@nexus/sdk/v2`）：逐條 thread 接上 root 日誌、聽 `agent/pre-step` 交出待關、登記指引段
  * （{@link mountPlanModeThread}），行程級登記 `exit_plan_mode` 與 `/plan`（{@link mountPlanMode}）。每份 root 日誌上的模式與排著的待關
  * 以那份日誌為鍵，放在一次掛載一份的狀態表（`./plan-mode-state.ts`）。`exit_plan_mode` 被 core 拿掉的 `name`，送模型之前由 core 補回
  * （`@nexus/core` 的 `tool-name-restore.ts`），不歸這裡。
@@ -178,24 +178,34 @@
  *   以前這一格寫「我們沒有 attachment store」，[#732](https://github.com/DemianLi/nexus-agent/issues/732) 之後已過時。
  */
 
-import { approvalChannelToken, QUESTION_INTERRUPT_KIND } from '@nexus/approval-channel';
+import { QUESTION_INTERRUPT_KIND } from '@nexus/approval-channel';
 import type {
   ApprovalChannel,
+  ApprovalChannelService,
   QuestionInterruptPayload,
   QuestionReply,
 } from '@nexus/approval-channel';
-import { commandsToken } from '@nexus/commands';
-import type { AttachmentRef, CommandDefinition, CommandResult } from '@nexus/commands';
-import type { Context } from '@nexus/cordis';
-import { defineManifest, injectOf, need, service } from '@nexus/sdk';
-import { sessionLookupToken } from '@nexus/session';
-import type { SessionEvent, SessionLog, SessionLookup, SessionSubject } from '@nexus/session';
+import type {
+  AttachmentRef,
+  CommandDefinition,
+  CommandRegistry,
+  CommandResult,
+} from '@nexus/commands';
+import { defineHandle, defineManifestV2, definePluginV2 } from '@nexus/sdk/v2';
+import type {
+  SessionEvent,
+  SessionLog,
+  SessionLookup,
+  SessionLookupService,
+  SessionSubject,
+} from '@nexus/session';
 import { SECTION_ORDERS } from '@nexus/system-prompt';
-import { isHumanInputUnavailable, refusal, toolsToken } from '@nexus/tools';
+import { isHumanInputUnavailable, refusal } from '@nexus/tools';
 import type {
   JsonValue,
   NexusTool,
   ToolExec,
+  ToolRegistry,
   ToolThread,
   ToolThreadSection,
   ToolThreadSource,
@@ -735,67 +745,54 @@ export function mountPlanMode(host: PlanModeMountHost, config: PlanModeConfig): 
   });
 }
 
-/** 插件在樹上的列用的名字。 */
-export const name = 'plan-mode';
-
-/**
- * 要的服務：`tools`（`^2.11.0`，`thread.on` 收 `agent/pre-step`）、`commands`、`sessionLookup` 與 `approvalChannel`。範圍在這裡宣告，經
- * `Service.resolveIntercept` 合併，提供者的 `check` 讀得到。
- */
-export const inject = injectOf(
-  need(toolsToken, '^2.11.0'),
-  need(commandsToken, '^1.0.0'),
-  need(sessionLookupToken, '^1.0.0'),
-  need(approvalChannelToken, '^1.0.0'),
+const tools = defineHandle<Pick<ToolRegistry, 'register' | 'threadSource'>>()('tools', '^2.11.0');
+const commands = defineHandle<Pick<CommandRegistry, 'register'>>()('commands', '^1.0.0');
+const sessionLookup = defineHandle<Pick<SessionLookupService, 'forCall'>>()(
+  'sessionLookup',
+  '^1.0.0',
+);
+const approvalChannel = defineHandle<Pick<ApprovalChannelService, 'current'>>()(
+  'approvalChannel',
+  '^1.0.0',
 );
 
-/** 這個插件的設定：見 {@link planModeConfigSchema}。`strictObject`：未知欄位讓載入失敗。 */
-export const Config = planModeConfigSchema;
-
-export const manifest = defineManifest({
+export const manifest = defineManifestV2({
   id: 'plan-mode',
   version: '0.6.0',
   owner: '平台團隊',
+  contract: 'v2',
   provides: [],
-  consumes: [
-    { token: toolsToken.name, range: '^2.11.0' },
-    { token: commandsToken.name, range: '^1.0.0' },
-    { token: sessionLookupToken.name, range: '^1.0.0' },
-    { token: approvalChannelToken.name, range: '^1.0.0' },
-  ],
-  config: Config,
+  consumes: [tools, commands, sessionLookup, approvalChannel],
+  config: planModeConfigSchema,
   // 換程式碼要重啟行程；設定一改，下一條 thread 看到新的指引，開著的不動。
   reload: { code: 'restart', config: 'next-thread' },
   capabilities: [],
 });
 
-/**
- * 行程級的那一次：四個服務抓進閉包（列卸載之後經 `ctx` 取服務會拋，抓住的那份仍可呼叫），交給 {@link mountPlanMode}。
- *
- * @param ctx - 這一列的 context。
- * @param config - 驗過的設定。
- * @throws 宿主的工具接縫沒有 `threadSource`。
- */
-export function apply(ctx: Context, config: PlanModeConfig): void {
-  const tools = service(ctx, toolsToken);
-  const commands = service(ctx, commandsToken);
-  const sessions = service(ctx, sessionLookupToken);
-  const channel = service(ctx, approvalChannelToken);
-  const { threadSource } = tools;
-  if (threadSource === undefined) {
-    throw new Error('plan-mode 要宿主的 tools.threadSource()，這個宿主沒有提供');
-  }
-  mountPlanMode(
-    {
-      registerTool: (tool) => void tools.register(tool),
-      registerCommand: (definition) => void commands.register(definition),
-      threadSource: (source) => void threadSource.call(tools, source),
-      forCall: (invocation) => sessions.forCall(invocation),
-      channel: () => channel.current(),
-    },
-    config,
-  );
-}
+export const plugin = definePluginV2({
+  manifest,
+  apply(handles, config, signal) {
+    if (signal.aborted) return;
+    const { tools: registry, commands: slash, sessionLookup: sessions } = handles;
+    const channel = handles.approvalChannel;
+    const { threadSource } = registry;
+    if (threadSource === undefined) {
+      throw new Error('plan-mode 要宿主的 tools.threadSource()，這個宿主沒有提供');
+    }
+    mountPlanMode(
+      {
+        registerTool: (tool) => void registry.register(tool),
+        registerCommand: (definition) => void slash.register(definition),
+        threadSource: (source) => void threadSource.call(registry, source),
+        forCall: (invocation) => sessions.forCall(invocation),
+        channel: () => channel.current(),
+      },
+      config,
+    );
+  },
+});
+
+export const apply = plugin.apply;
 
 declare module '@nexus/core' {
   interface SessionEventMap {

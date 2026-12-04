@@ -1,8 +1,17 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { loadPlugins } from '@nexus/core';
+import { loadPlugins, SessionRegistry } from '@nexus/core';
+import type { FsLookupService } from '@nexus/fs';
 import { PairClient } from '@nexus/host-bridge';
 import { AGENT_INSTRUCTIONS_MIDDLEWARE_NAME } from '@nexus/plugin-agent-instructions';
 import { ASK_USER_QUESTION_TOOL_NAME, DELEGATED_CALLER_MESSAGE } from '@nexus/plugin-ask-user';
@@ -24,8 +33,8 @@ import type { ConversationState, Event, ToolEntry } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createCordisRoot } from './cordis-root.js';
-import type { CordisRoot } from './cordis-root.js';
-import { foldTurn } from './fixtures.js';
+import type { CordisRoot, CordisRootOptions, NexusAssembly } from './cordis-root.js';
+import { foldTurn, shippedPlugins, withScriptedModel } from './fixtures.js';
 import { BIN, Composition, until } from './kernel-composition-testkit.js';
 import { createKernelLeaf } from './kernel-leaf-host.js';
 import {
@@ -48,9 +57,19 @@ import {
 } from './kernel-service-provider.fixture.js';
 import type { Greeter } from './kernel-service-provider.fixture.js';
 import { SERVICE_RIVAL_ID } from './kernel-service-rival.fixture.js';
+import {
+  records,
+  THREAD_PROBE_HIDDEN,
+  THREAD_PROBE_SECTION,
+  THREAD_PROBE_SERVICES,
+  THREAD_PROBE_TOOL,
+  THREAD_PROBE_WARNING,
+  THREAD_SOURCE_ID,
+} from './kernel-thread-source.fixture.js';
 import { kernelTreeDocument } from './kernel-tree.js';
+import { toAgentInvocation } from './messages.js';
 import { loadPluginConfig } from './plugin-config.js';
-import type { ScriptedTurn } from './scripted-model.js';
+import type { ScriptedChatModel, ScriptedTurn } from './scripted-model.js';
 import { closedSessionEvents, sessionsUnder } from './session-files.fixture.js';
 
 const QUESTIONS = [
@@ -493,6 +512,7 @@ const LISTED_MODULES: Readonly<Record<string, string>> = {
   [SERVICE_PROVIDER_ID]: import.meta.resolve('./kernel-service-provider.fixture.ts'),
   [SERVICE_CONSUMER_ID]: import.meta.resolve('./kernel-service-consumer.fixture.ts'),
   [SERVICE_RIVAL_ID]: import.meta.resolve('./kernel-service-rival.fixture.ts'),
+  [THREAD_SOURCE_ID]: import.meta.resolve('./kernel-thread-source.fixture.ts'),
   'session-persistence': '@nexus/core/session-persistence',
   'skill-invocation': '@nexus/plugin-skills/invocation',
 };
@@ -509,9 +529,9 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-async function boot(): Promise<Booted> {
+async function boot(options: CordisRootOptions = {}): Promise<Booted> {
   const composition = await Composition.start(kernelTreeDocument());
-  const root = createCordisRoot();
+  const root = createCordisRoot(options);
   root.tree.hostKernel();
   const logs: string[] = [];
   const holder: { client?: PairClient } = {};
@@ -771,6 +791,148 @@ describe.skipIf(BIN === undefined)(
       const kept = await one.list([SERVICE_PROVIDER_ID]);
       expect(kept.dropped).toEqual([]);
       expect((await thread(kept)).greeter?.greet('宿主')).toBe('你好，宿主（第 1 次）');
+    });
+  },
+);
+
+describe.skipIf(BIN === undefined)(
+  '逐條 thread 的工具來源（真的樹、真的葉子薄層、真的內核、真的組裝，#3466）',
+  { timeout: 120_000 },
+  () => {
+    const dump = (one: Booted) => () => `${one.composition.log()}\n${one.logs.join('\n')}`;
+    const grants = new Map([[LISTED_MODULES[THREAD_SOURCE_ID]!, THREAD_PROBE_SERVICES]]);
+
+    async function mounted(one: Booted, config?: Readonly<Record<string, unknown>>) {
+      return one.list(
+        [THREAD_SOURCE_ID],
+        config === undefined ? {} : { [THREAD_SOURCE_ID]: config },
+      );
+    }
+
+    async function assembled(
+      one: Booted,
+      assembly: NexusAssembly,
+      list: Awaited<ReturnType<Booted['list']>>,
+      threadId: string,
+      workspace?: string,
+    ) {
+      const before = records.length;
+      const plugins = withScriptedModel(
+        [...(await shippedPlugins()), ...list.plugins],
+        [
+          { content: '叫探針', toolCalls: [{ name: THREAD_PROBE_TOOL, args: {} }] },
+          { content: '完成' },
+        ],
+      );
+      const built = await assembly.create(
+        {
+          live: false,
+          ...(workspace === undefined ? {} : { workspace, sandbox: 'workspace-write' as const }),
+        },
+        { plugins },
+      );
+      const sessions = new SessionRegistry(threadId);
+      const attachment = built.attachSessions(sessions);
+      const tree = await one.root.tree.context();
+      const looked = (tree.get('fs') as FsLookupService).forCall({
+        configurable: { thread_id: threadId, checkpoint_ns: 'tools:a' },
+      });
+      return {
+        built,
+        sessions,
+        calls: records.length - before,
+        record: records[before],
+        hasWorkspace: looked.kind === 'ok' ? looked.fs.hasWorkspace() : looked.kind,
+        async close() {
+          await attachment.detach();
+          await built.dispose();
+        },
+      };
+    }
+
+    function workspaceDir(): string {
+      const dir = realpathSync(mkdtempSync(join(tmpdir(), 'nexus-kernel-thread-')));
+      dirs.push(dir);
+      chmodSync(dir, 0o700);
+      return dir;
+    }
+
+    it('每條 thread 叫一次，ToolThread 除 gate 外每一項都通；卸載後不再叫', async () => {
+      records.length = 0;
+      const one = await boot({ contained: true, threadServiceGrants: grants });
+      const list = await mounted(one);
+      expect(list.dropped).toEqual([]);
+      await until(
+        '在內核判 Active',
+        () => one.composition.log().includes(`${THREAD_SOURCE_ID} Loading → Active`),
+        dump(one),
+      );
+      expect(one.root.tree.kernelThreadSources(THREAD_SOURCE_ID)).toBe(2);
+      expect(one.root.tree.kernelThreadSources('echo')).toBe(0);
+      const assembly = await one.root.boot('serve', { plugins: list.plugins });
+
+      const workspace = workspaceDir();
+      const first = await assembled(one, assembly, list, 'thread-a', workspace);
+      expect(first.calls).toBe(1);
+      const record = first.record!;
+      expect(record.sandboxRoot).toBe(workspace);
+      expect(record.hasContainment).toBe(true);
+      expect(record.undeclared).toContain('沒有在 tools.threadSource() 宣告');
+      expect(record.gate).toMatch(/沒有授權.*#3465/);
+      expect(record.secondSharesObject).toBe(true);
+      expect(first.built.warnings.map((warning) => warning.message)).toContain(
+        THREAD_PROBE_WARNING,
+      );
+
+      const state = await first.built.agent.invoke(toAgentInvocation('跑一次'), {
+        configurable: { thread_id: 'thread-a' },
+      });
+      expect(JSON.stringify(state)).toContain(`${THREAD_PROBE_TOOL} 跑過了`);
+      const model = first.built.model as ScriptedChatModel;
+      expect(model.boundToolNames).toContain(THREAD_PROBE_TOOL);
+      expect(model.boundToolNames).not.toContain(THREAD_PROBE_HIDDEN);
+      expect(JSON.stringify(model.prompts[0])).toContain(THREAD_PROBE_SECTION);
+      expect(record.executed).toContain(THREAD_PROBE_TOOL);
+      expect(record.preSteps).toBeGreaterThan(0);
+      expect(record.joined[0]).toBeDefined();
+      expect(record.disposed).toBe(false);
+      await first.close();
+      expect(record.disposed).toBe(true);
+
+      const second = await assembled(one, assembly, list, 'thread-b');
+      expect(second.calls).toBe(1);
+      expect(second.hasWorkspace).toBe(true);
+      expect(second.record!.sandboxRoot).toBeUndefined();
+      expect(second.record!.shared).not.toBe(record.shared);
+      await second.close();
+
+      const removed = await one.list([]);
+      await until(
+        '收掉',
+        () => one.logs.some((line) => line.includes(`收掉 ${THREAD_SOURCE_ID}`)),
+        dump(one),
+      );
+      expect(one.root.tree.kernelThreadSources(THREAD_SOURCE_ID)).toBe(0);
+      const third = await assembled(one, assembly, removed, 'thread-c');
+      expect(third.calls).toBe(0);
+      expect(third.hasWorkspace).toBe(false);
+      await third.close();
+
+      const again = await mounted(one);
+      await until('重掛', () => one.root.tree.kernelThreadSources(THREAD_SOURCE_ID) > 0, dump(one));
+      const fourth = await assembled(one, assembly, again, 'thread-d');
+      expect(fourth.calls).toBe(1);
+      await fourth.close();
+    });
+
+    it('宣告了沒授權的服務：那一列起不來，什麼都沒登記', async () => {
+      records.length = 0;
+      const one = await boot({ contained: true, threadServiceGrants: grants });
+      const list = await mounted(one, { ungrantedServices: ['channel'] });
+      expect(list.dropped.map((row) => [row.id, row.message])).toEqual([
+        [THREAD_SOURCE_ID, expect.stringContaining('channel 沒有授權給這顆插件')],
+      ]);
+      expect(one.root.tree.kernelThreadSources(THREAD_SOURCE_ID)).toBe(0);
     });
   },
 );

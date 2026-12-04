@@ -23,11 +23,6 @@ import type {
 import { runThreadSources, toLangChainTool } from '@nexus/tool-adapter';
 import type { ToolThreadSource } from '@nexus/tools';
 import { interrupt } from '@langchain/langgraph';
-import { createApprovalChannelProvider } from '@nexus/approval-channel/provider';
-import { createCommandsProvider } from '@nexus/commands/provider';
-import { checkConformance } from '@nexus/sdk';
-import { createSessionLookupProvider } from '@nexus/session/provider';
-import { createToolsProvider } from '@nexus/tools/provider';
 import { describe, expect, it, vi } from 'vitest';
 import * as planModeModule from './index.js';
 import { createPlanModeState } from './plan-mode-state.js';
@@ -970,32 +965,9 @@ describe('設定（#453）', () => {
   });
 });
 
-describe('一致性套件：真的提供者、真的 Loader（#2551）', () => {
-  it('plan-mode 全格通過：manifest、匯出形式、卸載後工具與命令都撤掉、缺提供者停在 PENDING', async () => {
-    let latestTools = createToolsProvider();
-    let latestCommands = createCommandsProvider();
-    const failures = await checkConformance({
-      row: 'plan-mode',
-      module: planModeModule,
-      config: { guidance: '計劃模式。' },
-      providers: {
-        tools: () => {
-          latestTools = createToolsProvider();
-          return latestTools.Provider;
-        },
-        commands: () => {
-          latestCommands = createCommandsProvider();
-          return latestCommands.Provider;
-        },
-        sessionLookup: () => createSessionLookupProvider(() => ({ kind: 'not-attached' })).Provider,
-        approvalChannel: () => createApprovalChannelProvider({ kind: 'human' }).Provider,
-      },
-      residue: () => latestTools.entries().length + latestCommands.registrations(),
-    });
-    expect(failures).toEqual([]);
-  });
-
-  it('manifest：消費 tools／commands／sessionLookup／approvalChannel，不提供服務；沒有 default 匯出', () => {
+describe('manifest', () => {
+  it('消費 tools／commands／sessionLookup／approvalChannel，不提供服務；沒有 default 匯出', () => {
+    expect(planModeModule.manifest.contract).toBe('v2');
     expect(planModeModule.manifest.consumes).toEqual([
       { token: 'tools', range: '^2.11.0' },
       { token: 'commands', range: '^1.0.0' },

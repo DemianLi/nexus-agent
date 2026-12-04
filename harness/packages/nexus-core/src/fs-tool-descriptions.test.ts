@@ -55,6 +55,8 @@ describe('filesystemToolDescriptions', () => {
     expect(d.grep).toContain('read_file');
     expect(d.read_file).toContain('grep');
     expect(d.write_file).toContain('edit_file');
+    // 覆寫沒讀過的既有檔會被拒，描述不能說不必先讀（#3505）。
+    expect(d.write_file).not.toMatch(/read the file first/iu);
   });
 
   it('行號照實際輸出寫 tab，禁止範圍涵蓋 write_file 與 edit_file（#2286）', () => {

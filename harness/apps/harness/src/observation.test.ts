@@ -317,6 +317,7 @@ describe('先讀後改只在 edit_file 的工具描述講一次（#3017）', () 
     const everywhere = [system, ...Object.values(descriptions)].join('\n');
     expect(everywhere.match(/read (the|an existing|a) file before/giu)).toHaveLength(1);
     expect(descriptions['write_file']).not.toContain('fs-observation-policy');
+    expect(descriptions['write_file']).not.toContain('do not need to read');
   });
 });
 

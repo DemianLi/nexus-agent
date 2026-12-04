@@ -61,6 +61,7 @@ import type { ApprovalChannel, ApprovalPolicy, PluginEntry } from '@nexus/core';
 import { createCliAgent } from './assembly-root.js';
 import type { CreateCliAgentSession } from './assembly-root.js';
 import { PluginTree } from './plugin-tree.js';
+import type { PluginTreeOptions } from './plugin-tree.js';
 import type { SessionLookupRegistrar } from './thread-sessions.js';
 import { auditTreeEntries, bootFailure, StartupError } from './startup-audit.js';
 
@@ -219,6 +220,8 @@ export interface CordisRootOptions {
    * **不帶根**：可寫根是逐條 thread 的，由組裝點依「thread → 根」取得。
    */
   readonly contained?: boolean;
+  /** `tools.threadSource` 的授權表；不給就是出廠那一份。給只在測試用的 fixture 插件加授權用。 */
+  readonly threadServiceGrants?: PluginTreeOptions['threadServiceGrants'];
 }
 
 /** 一個還沒建的根。入口先拿到它，失敗與關掉的收尾才有東西可收。 */
@@ -226,6 +229,9 @@ export function createCordisRoot(options: CordisRootOptions = {}): CordisRoot {
   const tree = new PluginTree({
     ...(options.channel !== undefined && { channel: options.channel }),
     ...(options.contained === true && { contained: true }),
+    ...(options.threadServiceGrants !== undefined && {
+      threadServiceGrants: options.threadServiceGrants,
+    }),
   });
   let booted = false;
   const shutdown = new HostShutdown();

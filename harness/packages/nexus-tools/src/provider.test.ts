@@ -361,3 +361,37 @@ describe('工具登記處的提供者', () => {
     expect(one.Provider).not.toBe(two.Provider);
   });
 });
+
+describe('adoptThreadSource（不經 Cordis 登記逐條 thread 的來源）', () => {
+  const source = () => {};
+
+  it('出現在 threadSources()、服務去重、收回函式只撤自己那一筆', () => {
+    const provider = createToolsProvider({ authorizeThreadServices: () => [] });
+    const release = provider.adoptThreadSource('a', source, { services: ['x', 'x'] });
+    provider.adoptThreadSource('b', source);
+    expect(provider.threadSources().map((entry) => [entry.source, entry.services])).toEqual([
+      ['a', ['x']],
+      ['b', []],
+    ]);
+    release();
+    release();
+    expect(provider.threadSources().map((entry) => entry.source)).toEqual(['b']);
+  });
+
+  it('沒授權的服務當場拋，什麼都不收', () => {
+    const provider = createToolsProvider({ authorizeThreadServices: () => ['x'] });
+    expect(() => provider.adoptThreadSource('a', source, { services: ['x'] })).toThrow(
+      '沒有授權給這顆插件',
+    );
+    expect(provider.threadSources()).toEqual([]);
+  });
+
+  it('沒給授權函式：宣告了服務就拋，沒宣告照收', () => {
+    const provider = createToolsProvider();
+    expect(() => provider.adoptThreadSource('a', source, { services: ['x'] })).toThrow(
+      '沒有授權給這顆插件',
+    );
+    provider.adoptThreadSource('b', source);
+    expect(provider.threadSources().map((entry) => entry.source)).toEqual(['b']);
+  });
+});
