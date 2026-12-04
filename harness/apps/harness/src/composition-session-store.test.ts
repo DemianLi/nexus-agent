@@ -1,8 +1,3 @@
-/**
- * 組合模式會話日誌的葉子這一側（`composition-session-store.ts`）。組合行程換成只記呼叫、照劇本回覆的假橋；
- * 讀與續接用真的 JSONL 後端與臨時目錄。真的組合行程在 `per-thread.integration.test.ts`。
- */
-
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -69,7 +64,6 @@ interface Call {
   readonly payload: Readonly<Record<string, Json>>;
 }
 
-/** 記下呼叫的假橋；`answer` 回 `Error` 就讓那一次呼叫拒絕。 */
 function fakeLink(answer: (call: Call) => Json | Error = () => null) {
   const calls: Call[] = [];
   const link: SessionLogLink = {
@@ -87,7 +81,6 @@ function fakeLink(answer: (call: Call) => Json | Error = () => null) {
   return { link, calls, methods };
 }
 
-/** 手寫一份世代檔：header 行、`body`，加上舊路徑的墓碑。 */
 async function plant(body: string): Promise<string> {
   const paths = sessionPathsIn(dir, ID);
   const first = `${JSON.stringify({ type: 'session', ...header() })}\n`;
@@ -141,7 +134,6 @@ describe('寫入交給組合行程', () => {
       first + stored.map(line).join(''),
     );
     expect(warnings.join('\n')).toContain('已截到');
-    // 另一個後端拿得到寫租約。
     const again = await local().resume(ID);
     await again.stored.close();
     await resumed.stored.close();
@@ -306,7 +298,6 @@ describe('createSessionLogLink', () => {
     const big = event(0, 'model/usage', { text: 'x'.repeat(LOG_CHUNK_UNITS * 2) });
 
     await expect(stored.append([big])).rejects.toThrow('橋斷了');
-    // seq 沒前進：同一顆還能再送。
     await stored.append([big]);
   });
 

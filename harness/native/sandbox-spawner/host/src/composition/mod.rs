@@ -9,7 +9,7 @@
 //!
 //! `--socket` 是前台連的（這裡 listen），`--pair-socket` 是橋（這裡 listen、葉子連進來），`--leaf-socket` 是葉子自己 listen 的資料 socket。
 //! `--tree` 選填：給了就在這個行程裡跑內核，照那份期望樹對葉子發 `begin`、`apply`、`dispose`（[`kernel_host`]）；
-//! 沒給就沒有內核。`--session-log-root` 選填：給了橋上才收會話日誌的四個 method（[`log_port`]），葉子只能寫在它底下。
+//! 沒給就沒有內核。`--session-log-root` 選填：給了橋上才收會話日誌的四個 method（`log_port.rs`），葉子只能寫在它底下。
 //!
 //! 控制通道是 stdin／stdout，走對話行程那一組訊息（[`nexus_sandbox_spawner::supervisor_protocol`]）。單執行緒、一個 poll 迴圈。
 //!
@@ -186,7 +186,6 @@ struct Composition {
     pair: Pair,
     forward: Forward,
     kernel: Option<KernelHost>,
-    /// 帶 `--session-log-root` 時的會話日誌寫入端。
     log: Option<LogPort>,
     term: OwnedFd,
     /// 收到監督行程的 `hello` 了。
@@ -298,7 +297,6 @@ pub fn run(args: Vec<OsString>) -> i32 {
         heartbeat: None,
     };
     let code = composition.serve();
-    // 每一條出口都先把留著的行寫下去、放掉租約。
     if let Some(log) = composition.log.take() {
         log.stop();
     }

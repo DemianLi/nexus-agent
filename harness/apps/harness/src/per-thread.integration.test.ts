@@ -1773,7 +1773,6 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
         childrenRunning(supervisor, entry).filter((pid) => openFiles(pid).includes(lock));
       expect(holding('nexus-composition')).toHaveLength(1);
       expect(holding('conversation-process')).toEqual([]);
-      // 跨行程互斥：組合行程（Rust）握著的鎖，這一側（TS）拿不到。
       await expect(
         openJsonlSessionStore({ directory: projectDir(first) }).resume('thread-log'),
       ).rejects.toBeInstanceOf(SessionAlreadyOwnedError);
@@ -1910,7 +1909,7 @@ describe.skipIf(COMPOSITION === undefined)(
       await resumed.stored.close();
     }, 60_000);
 
-    it('續接要補收尾、尾巴撕裂：組合行程接著寫，seq 接續；TS 握著鎖時它開不了', async () => {
+    it('續接要補收尾、尾巴撕裂：組合行程接著寫，seq 接續；TS 握著鎖時它寫不下去', async () => {
       const { local, composed, project } = await pairWithComposition();
       const first = local().create(headerOf('thread-torn'));
       await first.append([event(0, 'turn/start'), event(1, 'model/usage')]);
@@ -1924,7 +1923,6 @@ describe.skipIf(COMPOSITION === undefined)(
 
       const again = await local().resume('thread-torn');
       expect(again.events).toEqual(resumed.events);
-      // 換手：TS 現在握著鎖，組合行程這一側開同一份要被拒。
       const paths = sessionPathsIn(project, 'thread-held');
       await mkdir(paths.sessionDirectory, { recursive: true, mode: 0o700 });
       const lease = await acquireSessionLease(
@@ -1935,7 +1933,6 @@ describe.skipIf(COMPOSITION === undefined)(
       await held.append([event(0, 'turn/start')]);
       await expect(held.flush()).rejects.toBeInstanceOf(SessionAlreadyOwnedError);
       expect(existsSync(paths.log)).toBe(false);
-      // 放掉之後留著的那一行由下一次 flush 寫下去。
       if ('release' in lease) await lease.release();
       await held.flush();
       expect(await readFile(paths.log, 'utf8')).toContain('"turn/start"');
@@ -1956,7 +1953,6 @@ describe.skipIf(COMPOSITION === undefined)(
       const workload = { steps: 10, eventsPerBurst: 8, payloadBytes: 1024, gapMs: 2, idleMs: 40 };
       for (let run = 1; run <= 3; run += 1) {
         const before = await measureDurability({ store: local(), workload });
-        // 產品的組合模式：協調器窗口 0，10 ms 的窗口在組合行程，`log_append` 的回覆就是落盤確認。
         const after = await measureDurability({
           store: createCompositionSessionStore(local(), watched),
           workload,

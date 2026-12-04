@@ -89,7 +89,6 @@ async function main(): Promise<void> {
     const hostBridge = createConversationHostBridge(hostSocket);
     // serve 起好之後才有 handler 可以交給控制面；在那之前來的請求看到的是還沒綁。
     const bound: { control?: ConversationControl } = {};
-    // 組合模式（`--kernel`）下會話日誌由組合行程寫。
     const sessionLog = kernel === undefined ? undefined : createSessionLogLink();
     const running = await runServe({
       argv: serveArgv,

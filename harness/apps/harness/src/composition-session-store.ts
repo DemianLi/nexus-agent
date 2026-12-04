@@ -2,7 +2,7 @@
  * 組合模式的會話日誌：讀、續接、遷移照舊在這個行程（{@link JsonlSessionStore}），寫入交給組合行程
  * （`host/src/composition/log_port.rs` 的 `log_open`／`log_append`／`log_flush`／`log_close`）。落盤的位元組相同。
  *
- * - 第一次寫才交接（{@link handOverSessionWriter}）：撕裂的尾巴照舊由這一側截，之後寫租約由組合行程握著。
+ * - 第一次 `append` 或 `flush` 才交接（{@link handOverSessionWriter}）：撕裂的尾巴照舊由這一側截，之後寫租約由組合行程握著。
  * - `append` 在行送上橋就完成，不等落盤；`flush` 與 `close` 完成代表落盤了。
  * - 組合行程寫失敗時行留在它那裡：下一次 `append` 先 `log_flush` 重試，重試不成就拒收新的一批。
  * - 橋斷了就寫不進去，`flush`／`close` 拒絕；送出去還沒回的那些由組合行程寫完。
@@ -28,7 +28,10 @@ import {
   type SessionHandOver,
 } from './jsonl-session-store.js';
 
-/** 一個 `log_append` 最多帶幾個 UTF-16 單位：最壞的 UTF-8 加 JSON 跳脫仍裝得進一框。 */
+/**
+ * 一個 `log_append` 最多帶幾個 UTF-16 單位。帶的是 JSON 行，沒有孤立代理對、換行以外沒有控制字元，
+ * 再編進框裡每單位最多 3 位元組，一塊最多 768 KiB，裝得進兩側的框上限（1 MiB）。
+ */
 export const LOG_CHUNK_UNITS = 256 * 1024;
 /** 這個行程同時在飛的日誌呼叫上限，留一半的 `PAIR_MAX_CALLS` 給別的呼叫。 */
 export const LOG_CALLS_IN_FLIGHT = 32;
@@ -69,7 +72,6 @@ export function createSessionLogLink(): SessionLogLink & {
       const client = await connected;
       let reply: Promise<Json>;
       for (;;) {
-        // 斷了就照送：`call` 自己拒絕。
         while (!lost && (client.paused || inFlight.size >= LOG_CALLS_IN_FLIGHT)) {
           await (client.paused ? client.writable() : Promise.race(inFlight));
         }
@@ -77,7 +79,7 @@ export function createSessionLogLink(): SessionLogLink & {
         const refused = await refusalOf(reply);
         if (refused === undefined) break;
         if (refused.reason !== 'busy' && refused.reason !== 'paused') throw refused;
-        // 別的呼叫佔滿了橋的名額：等自己的回一個，沒有就讓一圈。
+        // 橋的名額被別的呼叫佔滿（`busy`）或剛暫停（`paused`）：等自己的回一個，沒有就讓一圈。
         await (inFlight.size > 0
           ? Promise.race(inFlight)
           : new Promise((resolve) => setImmediate(resolve)));
@@ -144,7 +146,6 @@ class CompositionStoredSession implements StoredSession {
   readonly #link: SessionLogLink;
   #nextSeq: number;
   #handOver: SessionHandOver | undefined;
-  /** 組合行程的寫入把手。 */
   #log: number | undefined;
   /** 上一次落盤失敗了，行還在組合行程手上。 */
   #failed = false;
@@ -198,7 +199,6 @@ class CompositionStoredSession implements StoredSession {
     return log;
   }
 
-  /** `append` 不等的那個回覆。 */
   #watch(reply: Promise<Json>): void {
     reply.then(
       (answer) => {

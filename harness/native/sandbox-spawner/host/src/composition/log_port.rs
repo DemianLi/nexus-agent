@@ -2,11 +2,11 @@
 //! 另一條執行緒握著 [`Writer`]、做 `write` 與 `fsync`，做完經自管道叫醒主迴圈回覆。主迴圈同時跑前台轉送與心跳，不能在那裡落盤。
 //!
 //! - `log_append` 的回覆就是落盤確認。窗口是 [`WINDOW`]：第一批進來開窗，到期一起寫；收尾事件一到就寫；上一次寫的期間
-//!   到的不再等窗口，接著寫（TS 的協調器排空時也是這樣）。
-//! - 寫失敗：行留著、記一行、之後的 `log_append` 照收但直接回錯，下一次 `log_flush` 或 `log_close` 重試。
-//! - 一行大於一框時葉子分段送，`more` 的那幾段只暫存、馬上回。
+//!   到的不再等窗口，接著寫。
+//! - 寫失敗：行留著、記一行、之後的 `log_append` 照收但直接回錯，不再自動寫；`log_flush`、`log_close`、葉子斷線與行程收尾時重試。
+//! - 一批太長時葉子在碼點邊界分段送，不一定切在行尾；`more` 的那幾段只暫存、馬上回。
 //! - 葉子斷線：留著的行先寫，再放掉全部寫入器（放租約）。舊連線的呼叫不回。
-//! - 會話根是自己的 argv 給的，葉子只送名字，每一個都要是單一路徑元件。
+//! - 會話根是自己的 argv 給的：葉子送來的 `root` 要和它相同，其餘只送名字，每一個都要是單一路徑元件。
 
 use std::collections::{HashMap, VecDeque};
 use std::os::fd::RawFd;
@@ -47,13 +47,8 @@ enum Op {
 }
 
 enum Start {
-    Create {
-        header: String,
-    },
-    /// 接著寫：葉子手上的顆數要和磁碟上的一樣。
-    Resume {
-        events: u64,
-    },
+    Create { header: String },
+    Resume { events: u64 },
 }
 
 enum Job {
@@ -78,7 +73,6 @@ pub struct LogPort {
     jobs: Sender<Job>,
     done: Receiver<Done>,
     wake: Wake,
-    /// 葉子的第幾條連線；舊連線的結果丟掉。
     generation: u64,
     unsent: VecDeque<Done>,
     thread: Option<JoinHandle<()>>,
@@ -104,17 +98,14 @@ impl LogPort {
         })
     }
 
-    /// 主迴圈要多看的一個 fd。
     pub fn fd(&self) -> RawFd {
         self.wake.fd()
     }
 
-    /// 葉子叫了 [`METHODS`] 裡的一個。
     pub fn call(&mut self, call: u64, method: &str, payload: &Value) {
         let generation = self.generation;
         match parse(&self.root, method, payload) {
             Ok(op) => {
-                // 執行緒沒了的話下面的 `pump` 收不到結果，這裡直接回。
                 if self
                     .jobs
                     .send(Job::Call {
@@ -244,14 +235,13 @@ struct Session {
     log: PathBuf,
     /// 收了還沒落盤的整行。
     buffer: Vec<u8>,
-    /// 分段送到一半的那一行。
+    /// 分段送到一半的那一批（`more` 的段）。
     partial: Vec<u8>,
     /// 等這一批落盤的 `log_append`。
     waiting: Vec<(u64, u64)>,
     due: Option<Instant>,
-    /// 上一次寫完的時刻。
     written: Option<Instant>,
-    /// 上一次寫失敗的原因；有值時只有明確的 flush／close 重試。
+    /// 上一次寫失敗的原因；有值時不自動寫，只在 flush、close 與放掉全部寫入器時重試。
     failed: Option<String>,
 }
 
@@ -414,7 +404,6 @@ impl Worker {
         Ok(json!({ "log": handle }))
     }
 
-    /// 把留著的行寫下去，回在等的那幾個呼叫。
     fn write_out(&mut self, log: u64) {
         let Some(session) = self.sessions.get_mut(&log) else {
             return;
@@ -458,7 +447,6 @@ impl Worker {
         if let Some(why) = &session.failed {
             return Err(service(why));
         }
-        // 沒寫過事件的新會話在這裡才出現在磁碟上。
         session
             .writer
             .flush()

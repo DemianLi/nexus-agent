@@ -534,7 +534,6 @@ function isAlreadyExists(error: unknown): boolean {
   return (error as { code?: unknown } | null)?.code === 'EEXIST';
 }
 
-/** 一批事件寫成日誌的行：一行一顆、每行以換行收尾。 */
 function assertContiguous(id: string, batch: readonly SessionEvent[], nextSeq: number): void {
   for (const [index, event] of batch.entries()) {
     const expected = nextSeq + index;
@@ -547,7 +546,7 @@ function assertContiguous(id: string, batch: readonly SessionEvent[], nextSeq: n
   }
 }
 
-/** 一批事件在檔案裡的位元組（未編碼的字串），驗過 `seq` 從 `nextSeq` 接續。交給別的行程寫時用。 */
+/** 一批事件在檔案裡的位元組（未編碼的字串），驗過 `seq` 從 `nextSeq` 接續。 */
 export function encodeAppendBatch(
   id: string,
   events: readonly SessionEvent[],
@@ -579,6 +578,7 @@ export function handOverSessionWriter(stored: StoredSession): Promise<SessionHan
   return stored.handOver();
 }
 
+/** 一批事件寫成日誌的行：一行一顆、每行以換行收尾。 */
 function eventLines(events: readonly SessionEvent[]): string {
   return events.map((event) => `${JSON.stringify(event)}\n`).join('');
 }
@@ -673,7 +673,6 @@ class JsonlStoredSession implements StoredSession {
   #publish: PublishProgress = {};
   /** 這個把手講過日誌長過額度了沒（{@link #warnIfOverBudget}）。 */
   #overBudgetWarned = false;
-  /** 寫入交給別的行程了（{@link handOver}），這個把手不再寫。 */
   #handedOver = false;
 
   /**

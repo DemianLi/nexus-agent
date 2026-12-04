@@ -56,7 +56,6 @@ impl Rig {
         Rig::spawn(tag, front, false)
     }
 
-    /// `session_log` 為真就帶 `--session-log-root <暫存目錄>/logs`。
     fn spawn(tag: &str, front: &str, session_log: bool) -> Rig {
         static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -882,7 +881,6 @@ fn log_names(rig: &Rig) -> serde_json::Value {
     })
 }
 
-/// 綁好、帶會話根的一對。
 fn writing(tag: &str) -> (Rig, Leaf) {
     let mut rig = Rig::spawn(tag, "front.sock", true);
     rig.command(&hello());
@@ -1000,7 +998,6 @@ fn disconnecting_writes_what_was_sent_and_releases_the_lease() {
     next.register();
     let mut resume = log_names(&rig);
     resume["events"] = 1.into();
-    // 舊把手跟著舊連線走了，新的葉子拿得到租約、讀得到那一顆。
     let opened = next.call_log(1, "log_open", resume).unwrap()["log"]
         .as_u64()
         .unwrap();
