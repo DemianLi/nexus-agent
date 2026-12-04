@@ -189,8 +189,7 @@ export function namesCommand(commands: readonly SlashDescriptor[], line: string)
  *
  * 判斷跟 server 的閘門同一套（`@nexus/commands/executor` 的 `runsWhileBusy`）：命令名照 `parseCommand` 的規則解出來，名字後面
  * 那段輸入去掉頭尾空白後，要**逐字**等於宣告的某一格（`/goal pause` 放行，`/goal PAUSE`、`/goal pause 1` 不放行）。
- * 清單還沒到、名字不認得、沒宣告，一律不放行——跟 server 一樣預設擋。`queue-view.test.ts` 拿真的 `runsWhileBusy`
- * 對照同一批輸入，兩邊分岔就紅。
+ * 清單還沒到、名字不認得、沒宣告，一律不放行——跟 server 一樣預設擋。
  */
 export function slashRunsWhileBusy(commands: readonly SlashDescriptor[], line: string): boolean {
   const match = COMMAND_TOKEN.exec(line);

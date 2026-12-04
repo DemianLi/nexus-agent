@@ -17,7 +17,6 @@ export const HOST_USES_PROJECTION = 'host-uses';
 export const HOST_USES_SKILL_SOURCE = '/host-uses-skills/';
 export const HOST_USES_COMMAND = 'host-uses';
 
-/** 葉子的 `commands` handle 給的就是這兩個方法。 */
 type LeafCommands = Pick<CommandRegistry, 'register' | 'list'>;
 
 const configSchema = z.strictObject({});
