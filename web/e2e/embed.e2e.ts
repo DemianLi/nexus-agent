@@ -201,6 +201,51 @@ function shot(page: Page, name: string): Promise<void> {
   return saveShot(page, name, 'nexus-chat');
 }
 
+/** 宿主常見的角落框：固定 380×600、`overflow:hidden`、44px 標題列，元件填滿剩下的高度。把測試頁上的元件搬進去。 */
+async function moveIntoCornerBox(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const box = document.createElement('div');
+    box.id = 'corner';
+    box.style.cssText =
+      'position:fixed;right:20px;bottom:20px;width:380px;height:600px;display:flex;flex-direction:column;overflow:hidden;background:#fff;z-index:10';
+    const header = document.createElement('div');
+    header.style.cssText = 'flex:none;height:44px';
+    header.textContent = '智慧客服';
+    const element = document.querySelector('nexus-chat') as HTMLElement;
+    element.style.cssText = 'flex:1;min-height:0';
+    box.append(header, element);
+    document.body.append(box);
+  });
+}
+
+/** 角落框裡的版面量測（CSS px）。底部區是元件最外層那一欄裡包住核准面板的那一格。 */
+function cornerLayout(page: Page) {
+  return page.evaluate(() => {
+    const element = document.querySelector('nexus-chat')!;
+    const root = element.shadowRoot!;
+    const column = root.querySelector('.nexus-app > div')!;
+    let bottom: Element = root.querySelector('[data-slot="pending-panel"]')!;
+    while (bottom.parentElement !== column) bottom = bottom.parentElement!;
+    const box = document.querySelector('#corner')!;
+    const params = root.querySelector('[aria-label="要執行的內容"]')!;
+    const approve = [...root.querySelectorAll('[data-testid="approval-card"] button')].find(
+      (button) => button.textContent === '全部核准',
+    )!;
+    const rect = (node: Element) => node.getBoundingClientRect();
+    return {
+      elementHeight: rect(element).height,
+      bottomHeight: rect(bottom).height,
+      bottomOverflow: rect(bottom).bottom - rect(element).bottom,
+      transcriptHeight: root.querySelector('[aria-label="對話訊息"]')!.clientHeight,
+      boxScrollTop: box.scrollTop,
+      headerOffset: rect(box.firstElementChild!).top - rect(box).top,
+      cardHeight: rect(root.querySelector('[data-testid="approval-card"]')!).height,
+      paramsHidden: params.scrollHeight - params.clientHeight,
+      approveBelow: rect(approve).bottom - rect(element).bottom,
+    };
+  });
+}
+
 describe('Vue 頁面裡的 <nexus-chat>', () => {
   test('一般回覆串完；情境標籤跟著宿主頁的選取；宿主頁的樣式進不來', async () => {
     const reply = '這是從 serve 串過來的腳本回覆。';
@@ -271,6 +316,45 @@ describe('Vue 頁面裡的 <nexus-chat>', () => {
     await settled(page);
     await expect.poll(() => focused(page)).toBe('textarea');
     await shot(page, 'approval-done');
+  });
+
+  test('380×600 的框裡出長參數核准卡：不撐破元件、對話區留得住、卡高只跟框走', async () => {
+    const note = '將冰水出水溫度由 7.0 調整為 7.5 °C，同時依時段分三段調整送風量。'.repeat(8);
+    const record = Object.fromEntries(
+      Array.from({ length: 12 }, (_, index) => [`參數${index + 1}`, index === 0 ? note : '值']),
+    );
+    const page = await openDemo(
+      [
+        {
+          content: '這次的設定變更比較多，請確認。',
+          toolCalls: [{ name: 'submit_record', args: { file_path: '/visitors.csv', record } }],
+        },
+        { content: '好。' },
+      ],
+      { width: 1100, height: 1000 },
+    );
+    await moveIntoCornerBox(page);
+    await send(page, '幫我調整設定');
+    const approve = chat(page).getByRole('button', { name: '全部核准' });
+    await expect.poll(() => approve.count(), { timeout: 30_000 }).toBe(1);
+
+    const cardHeights: number[] = [];
+    for (const height of [1000, 700]) {
+      await page.setViewportSize({ width: 1100, height });
+      await shot(page, `approval-corner-${height}`);
+      const layout = await cornerLayout(page);
+      console.log(`corner@${height}`, JSON.stringify(layout));
+      expect.soft(layout.bottomHeight).toBeLessThanOrEqual(layout.elementHeight);
+      expect.soft(layout.bottomOverflow).toBeLessThanOrEqual(0.5);
+      expect.soft(layout.transcriptHeight).toBeGreaterThanOrEqual(120);
+      expect.soft(layout.boxScrollTop).toBe(0);
+      expect.soft(layout.headerOffset).toBe(0);
+      expect.soft(layout.approveBelow).toBeLessThanOrEqual(0);
+      // 內容真的頂到上限、在卡內捲，下面的「卡高相同」才證明得了事。
+      expect.soft(layout.paramsHidden).toBeGreaterThan(0);
+      cardHeights.push(layout.cardHeight);
+    }
+    expect(cardHeights[1]).toBe(cardHeights[0]);
   });
 
   test('反問：選了答案送出，模型接著回', async () => {
