@@ -268,10 +268,9 @@ export const submitRecordGate: ToolGateListener = (exec, next) =>
     ? { kind: 'ask', reason: '這一列要寫出去，先讓人看過' }
     : next();
 
-const tools = defineHandle<Pick<ToolRegistry, 'register' | 'gate'>>()('tools', '^2.0.0');
+const tools = defineHandle<Required<Pick<ToolRegistry, 'register' | 'gate'>>>()('tools', '^2.0.0');
 const fs = defineHandle<Pick<FsLookupService, 'forCall'>>()('fs', '^2.0.0');
 
-/** 這個插件的設定（manifest 的 `config`）：沒有資料設定。`strictObject`：未知欄位讓載入失敗。 */
 const configSchema = z.strictObject({});
 
 export const manifest = defineManifestV2({
@@ -287,27 +286,13 @@ export const manifest = defineManifestV2({
   capabilities: [],
 });
 
-/**
- * 掛上：把 `submit_record` 與它的核准閘門登記進行程級的工具登記處。
- *
- * **fs 查找在這裡抓進閉包**，列卸載之後抓住的那份仍可呼叫。**呼叫當下才 `forCall`**：行程裡活著哪幾條
- * thread 是呼叫當下的事實，不是掛載當下的；`backend()` 也在那一次才讀（同 #694，排在提供者前面或後面都一樣）。
- *
- * **閘門缺席不是靜默跳過**：`gate` 在契約上是選填（舊提供者沒有它），但這個插件要它，真的沒有就是接線壞了——
- * 當場拋，不讓一個沒有閘門的 `submit_record` 起來（那一條路上模型會直接把檔案寫出去）。組合模式下沒授權時 `gate` 拋 `Denied`，同樣起不來。
- */
 export const plugin = definePluginV2({
   manifest,
   apply(handles) {
     const { tools: registry, fs: lookup } = handles;
-    const { gate } = registry;
-    if (gate === undefined) {
-      throw new Error(
-        'submit-record: tools 服務沒有 gate()（要 @nexus/tools ^2.0.0），不讓沒有核准閘門的 submit_record 起來。',
-      );
-    }
+    // 閘門先登記：登記不上就不讓沒人擋的 `submit_record` 起來。
+    registry.gate(submitRecordGate);
     registry.register(createSubmitRecordTool((invocation) => lookup.forCall(invocation)));
-    gate.call(registry, submitRecordGate);
   },
 });
 

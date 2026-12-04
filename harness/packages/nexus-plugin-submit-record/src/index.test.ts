@@ -1,14 +1,3 @@
-/**
- * `submit_record` 的單元面：**對欄名**、**未知欄名要拒絕**、**`filesUpdate` 那一支**，
- * 加上閘門的兩格（認得它 / 不認得別人），以及它的 manifest 與 `apply` 登記了什麼（`@nexus/sdk/v2`，#3465）。
- *
- * backend 在這裡是假的，因為這一層驗的是「拿到什麼就寫出什麼」，不是磁碟。真的走線、
- * 真的核准卡、真的讀檔那一份在 `harness/apps/harness/src/submit-record-wire.test.ts`；樹上兩條 thread 同時活著的每一種呼叫形狀在
- * `harness/apps/harness/src/submit-record-on-tree.test.ts`；經內核與葉子掛上、卸載在 `kernel-conformance.integration.batch5.test.ts`。
- *
- * **測試檔不受 SDK lint 管**（`PLUGIN_LINT_IGNORES`），所以這裡可以 import `@nexus/core` 的 `runApprovalGate`；`src/index.ts` 不行。
- */
-
 import type { StructuredToolInterface } from '@langchain/core/tools';
 import { runApprovalGate } from '@nexus/core';
 import type { FsLookup, FsService } from '@nexus/fs';
@@ -45,7 +34,6 @@ function alwaysOk(handle: FsService): (config: unknown) => FsLookup {
   });
 }
 
-/** 以真的工具登記處接 `apply`：`lookup` 是宿主的 fs 挑法。 */
 function mount(lookup: (config: unknown) => FsLookup) {
   const tools = createToolsProvider();
   submitRecord.apply(
@@ -254,8 +242,6 @@ describe('閘門只認 submit_record', () => {
   it('認得它 → `ask`；別人 → 走到鏈底 `allow`', async () => {
     const { backend } = fakeBackend();
     const { tools } = mount(alwaysOk(fsHandle(backend)));
-    // 閘門住在 tools 提供者的 `gates()`（來源是登記它的那一列）；折進 thread 的 `registry.approvals` 是宿主的事
-    // （`harness/apps/harness/src/submit-record-on-tree.test.ts` 與 `approval-gate-order.test.ts` 量）。
     const gates = tools.gates();
     expect(gates.map((gate) => gate.source)).toEqual(['submit-record']);
     const listeners = gates.map((gate) => ({ value: gate.listener, origin: {} as never }));
@@ -285,7 +271,7 @@ describe('manifest 與 apply', () => {
     expect('default' in submitRecord).toBe(false);
   });
 
-  it('**tools 沒有 `gate()` 就拋、工具不登記**：不讓一個沒有閘門的 submit_record 掛上去', () => {
+  it('**閘門登記不上就拋、工具不登記**：不讓一個沒有閘門的 submit_record 掛上去', () => {
     const tools = createToolsProvider();
     expect(() =>
       submitRecord.apply(
@@ -299,7 +285,7 @@ describe('manifest 與 apply', () => {
         {} as never,
         new AbortController().signal,
       ),
-    ).toThrow('gate()');
+    ).toThrow('gate is not a function');
     expect(tools.entries()).toEqual([]);
   });
 });

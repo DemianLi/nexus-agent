@@ -7,8 +7,6 @@
  * @module
  */
 
-/** 拿得到工具閘門的模組 specifier。 */
 export type ToolGateGrants = ReadonlySet<string>;
 
-/** 出廠的授權表。 */
 export const DEFAULT_TOOL_GATE_GRANTS: ToolGateGrants = new Set(['@nexus/plugin-submit-record']);
