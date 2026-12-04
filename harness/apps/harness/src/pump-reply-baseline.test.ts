@@ -334,6 +334,40 @@ describe('回覆串流到一半才接上的下行', () => {
     ]);
   });
 
+  it('前一則還沒落盤、下一則已經開頭：兩則都照原本的順序補送（#3572）', async () => {
+    const run = await running();
+    await run.send(start('r1', 'run-r1'));
+    await run.send(text('r1', '第一則'));
+    await run.send(finish('r1'));
+    await run.send(start('r2', 'run-r2'));
+    await run.send(text('r2', '第二'));
+
+    const joined = join(run.pump);
+    open.push(joined);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(aiEntries(fold(run.pump, joined.frames))).toEqual([
+      { text: '第一則', reasoning: undefined, streaming: false },
+      { text: '第二', reasoning: undefined, streaming: true },
+    ]);
+    const seqs = joined.frames.map((frame) => frame.seq ?? -1);
+    expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
+  });
+
+  it('日誌比 pump 讀到開頭還早記下的那一則：不留在待補送裡', async () => {
+    const run = await running();
+    run.pump.sessionLog.append('assistant/message', {
+      message: toLoggedMessage(new AIMessage({ content: '第一則', id: 'run-r1' })),
+    });
+    await run.send(start('r1', 'run-r1'));
+    await run.send(text('r1', '第一則'));
+    await run.send(finish('r1'));
+
+    const joined = join(run.pump);
+    open.push(joined);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(joined.frames).toEqual([]);
+  });
+
   it('停止與重新整理撞在一起（#1044）：補送排著、回覆才被記成中斷的半段，畫面上仍只有一則', async () => {
     const run = await running();
     await run.send(start('r1', 'run-r1'));
