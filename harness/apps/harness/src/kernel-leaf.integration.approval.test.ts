@@ -99,38 +99,46 @@ describe.skipIf(BIN === undefined)('核准的判斷經橋交給組合行程（#2
     expect(await judges[0]!(exec, around)).toEqual({ kind: 'deny', reason: '第 0 條' });
   }, 60_000);
 
-  it('native 一輪：閘門鏈送到組合行程，照它的判斷停下來問人，核准後工具跑完', async () => {
-    const paired: Paired = await startPaired({
-      turns: [
-        {
-          content: '送出這一列。',
-          toolCalls: [{ name: 'submit_record', id: 'call-1', args: { content: '甲' } }],
-        },
-        { content: '收工。' },
-      ],
-      extraRows: '- id: submit-record\n  disabled: false\n',
-      serveArgs: ['--agent-loop', 'native'],
-    });
-    closing.push(() => paired.close());
-    const events = await paired.client.openEvents(paired.thread);
-    await paired.client.runStart(paired.thread, '送出去');
-    let state = emptyConversation();
-    while (state.pendings.length === 0) {
-      const next = await events.next();
-      if (next.done === true) throw new Error(`沒停下來問人\n${paired.leafLog()}`);
-      state = reduceConversation(state, next.value);
-    }
-    const pending = approvalAt(state.pendings);
-    expect(JSON.stringify(pending)).toContain('這一列要寫出去，先讓人看過');
-    expect(paired.compositionLog()).toContain('收到核准閘門鏈');
-    expect(paired.leafLog()).not.toContain('有函式閘門');
+  it.each([
+    { loop: 'native', bridged: true },
+    { loop: 'langgraph', bridged: false },
+  ])(
+    '$loop 一輪停下來問人、核准後跑完；閘門鏈送到組合行程＝$bridged',
+    async ({ loop, bridged }) => {
+      const paired: Paired = await startPaired({
+        turns: [
+          {
+            content: '送出這一列。',
+            toolCalls: [{ name: 'submit_record', id: 'call-1', args: { content: '甲' } }],
+          },
+          { content: '收工。' },
+        ],
+        extraRows: '- id: submit-record\n  disabled: false\n',
+        serveArgs: ['--agent-loop', loop],
+      });
+      closing.push(() => paired.close());
+      const events = await paired.client.openEvents(paired.thread);
+      await paired.client.runStart(paired.thread, '送出去');
+      let state = emptyConversation();
+      while (state.pendings.length === 0) {
+        const next = await events.next();
+        if (next.done === true) throw new Error(`沒停下來問人\n${paired.leafLog()}`);
+        state = reduceConversation(state, next.value);
+      }
+      const pending = approvalAt(state.pendings);
+      expect(JSON.stringify(pending)).toContain('這一列要寫出去，先讓人看過');
+      expect(paired.compositionLog().includes('收到核准閘門鏈')).toBe(bridged);
+      expect(paired.leafLog()).not.toContain('有函式閘門');
 
-    await paired.client.inputRespond(paired.thread, {
-      namespace: [...pending.namespace],
-      interrupt_id: pending.interruptId,
-      response: uniformDecisions(pending, 'approve'),
-    });
-    while (!JSON.stringify(state.entries).includes('收工。')) state = await foldTurn(events, state);
-    await events.return?.(undefined);
-  }, 120_000);
+      await paired.client.inputRespond(paired.thread, {
+        namespace: [...pending.namespace],
+        interrupt_id: pending.interruptId,
+        response: uniformDecisions(pending, 'approve'),
+      });
+      while (!JSON.stringify(state.entries).includes('收工。'))
+        state = await foldTurn(events, state);
+      await events.return?.(undefined);
+    },
+    120_000,
+  );
 });
