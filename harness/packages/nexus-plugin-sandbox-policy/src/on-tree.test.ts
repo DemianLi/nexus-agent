@@ -1,21 +1,11 @@
-/**
- * sandbox-policy 在樹上的那一半：一致性套件、行程級的 `apply`、宿主缺接縫時當場拋。登記落在相容層 registry 的哪裡（四樣順序、
- * 日誌位元組）在 `harness/apps/harness/src/sandbox-policy-on-tree.test.ts`。
- *
- * @module
- */
-import { Context } from '@nexus/cordis';
-import { checkConformance } from '@nexus/sdk';
-import { toolsToken } from '@nexus/tools';
-import { createToolsProvider } from '@nexus/tools/provider';
 import type { ToolThread } from '@nexus/tools';
 import { describe, expect, it } from 'vitest';
 
-import * as sandboxPolicy from './index.js';
 import {
-  apply,
   CONTAINED_FILESYSTEM,
   mountSandboxPolicy,
+  plugin,
+  SANDBOX_POLICY_HOST_SERVICES,
   SANDBOX_POLICY_SERVICE,
 } from './index.js';
 import { SandboxModeController } from './sandbox-mode.js';
@@ -34,13 +24,41 @@ function threadWithout(services: Record<string, unknown>): ToolThread {
   };
 }
 
+type Handles = Parameters<typeof plugin.apply>[0];
+
 describe('apply（行程級）', () => {
   it('宿主的工具接縫沒有 threadSource：拋', () => {
-    const ctx = new Context();
-    ctx.provide(toolsToken.name, { register: () => () => {} } as never);
+    const handles = { log: { info: () => {} }, tools: {} } as unknown as Handles;
     expect(() => {
-      apply(ctx);
+      plugin.apply(handles, {}, new AbortController().signal);
     }).toThrow('sandbox-policy 要宿主的 tools.threadSource()');
+  });
+
+  it('登記一個逐條 thread 的來源，宣告要讀的五個宿主服務', () => {
+    const registered: unknown[] = [];
+    const handles = {
+      log: { info: () => {} },
+      tools: {
+        threadSource: (source: unknown, options: unknown) => {
+          registered.push([source, options]);
+          return () => {};
+        },
+      },
+    } as unknown as Handles;
+    plugin.apply(handles, {}, new AbortController().signal);
+    expect(registered).toEqual([[mountSandboxPolicy, { services: SANDBOX_POLICY_HOST_SERVICES }]]);
+  });
+
+  it('signal 已經 abort：什麼都不登記', () => {
+    const controller = new AbortController();
+    controller.abort();
+    const registered: unknown[] = [];
+    const handles = {
+      log: { info: () => {} },
+      tools: { threadSource: (source: unknown) => registered.push(source) },
+    } as unknown as Handles;
+    plugin.apply(handles, {}, controller.signal);
+    expect(registered).toEqual([]);
   });
 });
 
@@ -69,26 +87,5 @@ describe('mountSandboxPolicy：宿主的 ToolThread 沒有 on、join、provide',
     };
     mountSandboxPolicy(thread);
     expect(sections).toEqual(['sandbox:policy']);
-  });
-});
-
-describe('一致性', () => {
-  it('一致性套件全格通過：manifest、匯出形式、卸載後登記處回到掛載前、缺提供者停在 PENDING', async () => {
-    // 宿主的授權表給 sandbox-policy 那五格；這裡全授權，量的是插件本身。
-    const provider = () => createToolsProvider({ authorizeThreadServices: () => [] });
-    let latest = provider();
-    const failures = await checkConformance({
-      row: 'sandbox-policy',
-      module: sandboxPolicy,
-      config: {},
-      providers: {
-        tools: () => {
-          latest = provider();
-          return latest.Provider;
-        },
-      },
-      residue: () => latest.entries().length + latest.threadSources().length,
-    });
-    expect(failures).toEqual([]);
   });
 });

@@ -22,7 +22,6 @@
   },
   "devDependencies": {
     "@nexus/approval-channel": "workspace:*",
-    "@nexus/cordis": "workspace:*",
     "@nexus/fs": "workspace:*",
     "@nexus/permission-presets": "workspace:*",
     "@nexus/sdk": "workspace:*",
