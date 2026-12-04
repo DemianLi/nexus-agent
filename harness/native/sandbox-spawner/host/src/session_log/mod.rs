@@ -1,0 +1,15 @@
+//! 會話事件日誌的寫入端（單檔世代佈局），落盤步驟照 `jsonl-session-store.ts`。還沒有呼叫方。
+//!
+//! 事件由呼叫方序列化好交進來，這裡驗信封、`seq` 與深度，位元組原樣寫；路徑與 header 行也由呼叫方給，
+//! 命名與序列化規則不在 Rust 重寫一份。舊版遷移、資料規則、事件之間的關係留在 TS。
+//!
+//! 和 TS 的差別：續接的撕裂尾巴在 [`Writer::open`] 就截（TS 等到第一次寫），所以只在確定要寫時才開。
+
+mod scan;
+mod spec;
+mod verdict;
+mod writer;
+
+pub use spec::format_version;
+pub use verdict::{scan_body, Prefix, ReadError};
+pub use writer::{read_log, Layout, Writer, WriterError, LOCK_FILE};

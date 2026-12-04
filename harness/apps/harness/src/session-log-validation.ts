@@ -18,13 +18,14 @@ import {
   SessionCorruptionError,
   validateSessionEventData,
 } from '@nexus/core';
-import type { SessionEvent } from '@nexus/core';
+import type { SessionEvent, StoredSessionHeader } from '@nexus/core';
 
 /**
  * 這一版寫得出來的 header 鍵（`@nexus/core` 的 `StoredSessionHeader`）：必填的與允許的精確鍵白名單。
+ * 組合行程的寫入端從 `session-log-spec.json` 拿同一份（`session-log-spec.ts`）。
  */
-const REQUIRED_HEADER_KEYS = ['version', 'id', 'createdAt'] as const;
-const ALLOWED_HEADER_KEYS: ReadonlySet<string> = new Set([
+export const REQUIRED_HEADER_KEYS = ['version', 'id', 'createdAt'] as const;
+export const HEADER_KEYS = [
   ...REQUIRED_HEADER_KEYS,
   'cwd',
   'workspaceRoot',
@@ -38,7 +39,12 @@ const ALLOWED_HEADER_KEYS: ReadonlySet<string> = new Set([
   'profile',
   'owner',
   'embedOrigin',
-]);
+] as const satisfies readonly (keyof StoredSessionHeader)[];
+// `StoredSessionHeader` 多一格而上面沒列，這一行型別檢查不過。
+true satisfies [Exclude<keyof StoredSessionHeader, (typeof HEADER_KEYS)[number]>] extends [never]
+  ? true
+  : false;
+const ALLOWED_HEADER_KEYS: ReadonlySet<string> = new Set(HEADER_KEYS);
 /** 有的話要是字串的那幾格。 */
 const OPTIONAL_STRING_KEYS = [
   'workspaceRoot',
