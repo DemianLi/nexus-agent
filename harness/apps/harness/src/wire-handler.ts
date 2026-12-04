@@ -384,7 +384,7 @@ export interface ThreadAgent {
   attachPersistence?(sessions: SessionRegistry):
     | {
         flush(): Promise<void>;
-        /** 只排還沒過耐久屏障的那幾份（core `attachSessionPersistence` 的 `flushPending`，#2689）：前台搜尋前請活著的對話排空用。 */
+        /** 只排還沒過耐久屏障的那幾份（core `attachSessionPersistence` 的 `flushPending`，#2689）。 */
         flushPending?(): Promise<void>;
         dispose(): Promise<void>;
         abandon?(): Promise<void>;
@@ -1023,7 +1023,7 @@ function historyQueryOf(search: URLSearchParams): ThreadHistoryQuery | Response 
  * `plugins` 用 GET 問這條 thread 綁著哪幾列（{@link WireHandlerOptions.liveBindings}），
  * `turn-failures` 用 GET 接這個行程的回合失敗（{@link WireHandlerOptions.turnFailures}），
  * `fork-seed` 用 POST 交出分叉子 thread 的 seed，`fork-adopt` 用 POST 照 seed 建子 thread（`forkSeedRoute`／`forkAdoptRoute`），
- * `flush` 用 POST 請它把還沒落盤的事件寫出去（#2689，前台搜尋前叫；見 `flushRoute`）。
+ * `flush` 用 POST 請它把還沒落盤的事件寫出去（#2689，見 `flushRoute`）。
  */
 export function internalThreadPath(
   threadId: string,
@@ -1285,7 +1285,6 @@ interface ThreadState {
   readonly storedCount: number;
   /** root 那一份檔的 header，見 {@link ThreadAgent.attachPersistence}；沒開落盤是 `undefined`。 */
   readonly storedHeader: () => StoredSessionHeader | undefined;
-  /** 把還沒落盤的事件寫出去（{@link ThreadAgent.attachPersistence} 的 `flushPending`，#2689）；沒開落盤、或接線沒給 `flushPending` 時什麼都不做。 */
   readonly flushPending: () => Promise<void>;
   /** 這一次組裝的工作區根，沒給 `--workspace` 就是 `undefined`。見 {@link ThreadAgent.workspaceRoot}。 */
   readonly workspaceRoot: string | undefined;

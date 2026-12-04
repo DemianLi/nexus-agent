@@ -1467,7 +1467,6 @@ async function startServer(
           warn: (message, error) => {
             warn(`[列表] ${message}：${errorChain(error)}`);
           },
-          // per-thread 的前台：標起來的那幾條可能有事件還沒落盤，重讀之前請它們先排空（同搜尋，#2689）。
           ...(options.front !== undefined && {
             beforeReread: flushLiveThreadsOverSocket(
               options.front.supervisor,
@@ -1561,7 +1560,6 @@ async function startServer(
           ...(sessionStore !== undefined && { store: sessionStore }),
           // 活的 thread 讀記憶體（#1599）：表在下面建的 handler 手上，搜尋只經 handler 進來，叫到時它一定在了（同 `OpsMetrics` 那一支）。
           liveThreads: () => handler.liveThreads(),
-          // per-thread 的前台手上沒有活的 thread（上一行恆為空），活著的對話可能有事件還沒落盤：搜之前請它們先排空（#2689）。
           ...(options.front !== undefined && {
             beforeList: flushLiveThreadsOverSocket(
               options.front.supervisor,

@@ -56,7 +56,7 @@ export interface ThreadIndexOptions {
   readonly warn: (message: string, error: unknown) => void;
   readonly now?: () => number;
   /**
-   * 重讀標起來的那幾條之前叫一次。per-thread 的前台用它請對話行程把還沒落盤的日誌排空，不然讀到的是舊的那一份。
+   * 重讀標起來的那幾條之前叫一次。
    * 不拋；`signal` 是那一次請求的。
    */
   readonly beforeReread?: (signal?: AbortSignal) => Promise<void>;
