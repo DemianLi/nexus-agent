@@ -1,13 +1,4 @@
 /**
- * 切換 gate 的測試（#3383 第 1 項；判斷表是設計 14.2）。
- *
- * 三半：
- *
- * 1. **對著真的 repo 跑**：掃得到的套件、列、遷出的集合與今天的違規**寫死**。掃描根寫壞、入口讀錯、判別式換了——這幾種
- *    缺陷會讓 gate 掃到空集合然後回報零違規，也就是永遠綠。
- * 2. **突變**：拿真的 repo 的輸入改一處，gate 要紅並指名。
- * 3. **對著臨時目錄裡的假套件跑**：每一項檢查配一個真的會紅的樣本。
- *
  * 假套件的 `eslint.config.js` 用 SDK lint 的**絕對檔案 URL** import：臨時目錄解析不到 `@nexus/sdk`。
  */
 
@@ -67,12 +58,8 @@ const EXPECTED_V2 = [
 ];
 const EXPECTED_MIGRATED = ['@nexus/plugin-system-prompt'];
 
-/** 清單上現在的列數（`cordis.yml` 加 `cordis.serve.yml`），寫死。 */
 const EXPECTED_ROWS = 58;
 
-/**
- * 今天已知、切換前要清光的違規。**只減不增**：做掉一項的 PR 要在這裡刪掉對應那一行（不刪就紅），多出任何一條也紅。
- */
 const PENDING = [
   'plugin:@nexus/plugin-system-prompt [contract]',
   'row:system-prompt [contract]',
@@ -146,14 +133,12 @@ describe('對著真的 repo', () => {
   });
 });
 
-/** 對真的輸入改一處，回多出來的違規鍵。 */
 async function added(change: Partial<SwitchGateInput>): Promise<string[]> {
   const before = new Set(realViolations.map(violationKey));
   const after = await collectSwitchGateViolations({ ...real, ...change });
   return keysOf(after.filter((violation) => !before.has(violationKey(violation))));
 }
 
-/** 把一個模組的 manifest 換掉 `contract`。 */
 function withContract(
   modules: ReadonlyMap<string, LoadedNamespace>,
   key: string,
@@ -390,7 +375,6 @@ function fakeRepo(options: FakeOptions = {}): string {
   return root;
 }
 
-/** 假套件只看套件那一半；`contract` 那一格每顆 v1 的假套件都有，要看它的測試自己斷言。 */
 async function gate(root: string) {
   const packages = pluginPackages(root);
   const loaded = await loadPluginNamespaces(packages);
@@ -542,6 +526,11 @@ describe('新契約的插件：量的是新套件的涵蓋，不是舊套件', (
     expect(violations.map(violationKey)).toEqual(['plugin:@nexus/plugin-fake [conformance]']);
     expect(violations[0]!.message).toContain('checkKernelConformance');
   });
+
+  it('gate 認的整合測試檔名，CI 帶內核跑的那一步挑得到', () => {
+    const workflow = readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8');
+    expect(workflow).toMatch(/vitest run [^\n]*\ssrc\/kernel-conformance\.integration\s/);
+  });
 });
 
 describe('callsCheckConformance：看的是 import 進來的識別字的呼叫', () => {
@@ -596,7 +585,7 @@ describe('驗收 E：「遷出的」判別只有一個出處', () => {
   const CALLERS = [
     'harness/apps/harness/src/plugin-config.ts', // `resolveEntryModule`：Include 的 allow-list 從它算
     'harness/apps/harness/src/tool-catalog.ts',
-    'harness/apps/harness/src/switch-gate.ts', // 這一道 gate
+    'harness/apps/harness/src/switch-gate.ts',
   ];
 
   /** 一個檔裡：有沒有從 `./plugin-tree.js` import `isFunctionPluginModule`、有沒有呼叫它。 */

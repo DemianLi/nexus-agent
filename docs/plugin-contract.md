@@ -27,7 +27,7 @@ capabilities 的執行、版本路由與兩版並存不在這一刀，見文末�
 `approval-channel`、`session-lookup`、`fs`、`pre-step`；id 與順序以 `harness/apps/harness/src/builtin-rows.ts` 的 `BUILTIN_ROW_IDS` 為準）、`include`（讀出貨清單的那一列）、
 `session-durability`（落盤確認，只在清單掛著落盤時才有，不在必掛名單上），加上逐顆遷出的函式插件。**哪些宿主列、哪幾顆已經遷出，以兩處為準，這一節不寫名單與數字**
 （每張遷出卡都會改，寫在這裡一定漏）：宿主列看 `harness/apps/harness/src/startup-audit.ts` 的 `REQUIRED_TREE_ENTRY_IDS` 與下面「接進清單」的樹表；
-遷出的插件看「接進清單」開頭的順序與 `harness/apps/harness/src/switch-gate.test.ts` 的 `EXPECTED_MIGRATED`（gate 會對它量，漏一顆就紅）。
+遷出的插件看「接進清單」開頭的順序與 `harness/apps/harness/src/switch-gate.test.ts` 的 `EXPECTED_V2`（`contract: 'v2'` 的）加 `EXPECTED_MIGRATED`（還不是 `v2` 的；gate 會對這兩份量，漏一顆就紅）。
 還留在相容層裡的是 `NexusPlugin` 物件，照舊 `export default`（`cordis.yml` 的 `name` 要靠它指到那顆物件），不受下面
 「不能有 default」的約束。遷出一顆，它就從物件形式換成這裡的函式插件形式。載入器怎麼分辨兩種形式，見下面
 「接進清單」。
@@ -435,8 +435,8 @@ expect(await checkConformance({ row, module, providers, residue })).toEqual([]);
 
 **遷出的插件**：模組有 `manifest` 具名匯出，判別就是 `harness/apps/harness/src/plugin-tree.ts` 的 `isFunctionPluginModule`。
 Include 的 allow-list、`tool-catalog` 與 gate 用的是**同一支**（`switch-gate.test.ts` 的 E 那組釘住：定義只有
-一份、三處都 import 並呼叫、harness 沒有第二份手寫的「有沒有 manifest」）。沒有 `manifest` 匯出的舊插件，這一節
-一概不管；它們遷出時才受管。
+一份、三處都 import 並呼叫、harness 沒有第二份手寫的「有沒有 manifest」）。沒有 `manifest` 匯出的舊插件，lint、
+一致性測試與 `scripts` 三項不管；gate 只在 `contract` 那一格把它列成違規。
 
 ### lint：`@nexus/sdk/lint`
 
@@ -501,7 +501,7 @@ ctx.effect(() => {
 
 ### gate：`harness/apps/harness/src/switch-gate.ts`
 
-形狀照 dsh 的 verify gate（`AGENTS.md:171`），純函式加讀檔，由
+形狀照 dsh 的 verify gate（`scripts/verify-*.ts`，例如 `scripts/verify-cordis-config.ts:337` 回錯誤字串陣列），純函式加讀檔，由
 `switch-gate.test.ts` 在 `pnpm -r run test` 裡跑，CI 不必多一個 step。它是出貨切到新容器的門檻（#3383，判斷表是
 [設計 14.2](design/plugin-contract-and-kernel.md)）：逐顆看 `harness/packages/nexus-plugin-*`，逐列看 `cordis.yml` 與 `cordis.serve.yml`，
 每一格的意思只寫在 `switch-gate.ts` 的檔頭。插件那一半它依檔案路徑 import 每顆的入口（新插件不一定在 harness 的相依裡；
@@ -509,13 +509,13 @@ ctx.effect(() => {
 
 1. **lint 設定生效**：量解析後的設定，不 grep 字串。對 `<pkg>/src/index.ts` 問 ESLint 最後的規則，逐條比對
    `@nexus/sdk/lint` 的值。`files` 寫錯、後面蓋掉，都抓得到。
-2. **一致性測試在場**：還沒遷的查「套件裡有測試呼叫從 `@nexus/sdk` import 的 `checkConformance`」，不看斷言。
+2. **一致性測試在場**：還不是 `v2` 的函式插件查「套件裡有測試呼叫從 `@nexus/sdk` import 的 `checkConformance`」，不看斷言。
    `contract: 'v2'` 的查 `harness/apps/harness/src/kernel-conformance.integration*.test.ts` 裡有一條對它跑
    `checkKernelConformance` **而且斷言全綠**（`conformance-coverage.ts` 用 TS AST 追 target 的 `manifest`；追不出來算沒有）。
 3. **`scripts.lint` 與 `scripts.test` 在場**：少了它們，`pnpm -r run` 會靜靜跳過這個套件，上面兩項在 CI 上就沒跑。
 
-「一支中央測試自動對每顆跑一致性套件」做不到，因為 `row`、`providers`、`bindings` 是每顆插件各自的東西，所以
-gate 檢查的是「這條測試存在」。紅掉的一致性格由那幾支整合測試自己報，訊息帶列名與格名。
+「一支中央測試自動對每顆跑一致性套件」做不到，因為 `row`、`plugin`、`bindings` 是每顆插件各自的東西，所以
+gate 檢查的是「這條測試存在」。紅掉的一致性格由那幾支整合測試自己報：每一條的 `check` 是格名，訊息以列名開頭。
 
 切換前的違規寫在 `switch-gate.test.ts` 的 `PENDING`：多一條或少一條都紅，做掉一項的 PR 同時刪掉那一行。
 `cordis.serve.yml` 的 `process-model` 一旦不是 `single`，`PENDING` 一條都不放行。

@@ -24,7 +24,6 @@ type Declared =
   | { readonly kind: 'opaque' };
 
 interface Imports {
-  /** 本檔的名字 → 提供 `manifest` 的模組 specifier。 */
   readonly manifests: ReadonlyMap<string, string>;
   readonly suite: ReadonlySet<string>;
 }
@@ -80,7 +79,6 @@ function declaredIn(statements: ts.NodeArray<ts.Statement>, name: string): Decla
   return undefined;
 }
 
-/** 照詞法範圍往外找 `name` 的宣告；本檔沒有（import 進來的或全域的）回 `undefined`。 */
 function lookup(from: ts.Node, name: string): Declared | undefined {
   for (let node: ts.Node | undefined = from.parent; node !== undefined; node = node.parent) {
     if (ts.isBlock(node) || ts.isSourceFile(node)) {
@@ -115,7 +113,6 @@ function returned(fn: ts.FunctionLikeDeclaration): ts.Expression | undefined {
   return last?.expression === undefined ? undefined : unwrap(last.expression);
 }
 
-/** 一個運算式可能是哪些物件字面值（陣列取元素）；追不出來回 `undefined`。 */
 function literalsOf(input: ts.Expression, depth = 0): ts.ObjectLiteralExpression[] | undefined {
   if (depth > MAX_DEPTH) return undefined;
   const node = unwrap(input);
@@ -155,7 +152,6 @@ function manifestsOfExpression(input: ts.Expression, imports: Imports, depth: nu
   return [];
 }
 
-/** 一個 target 字面值量的是哪個模組的 manifest；`manifest` 之後又展開別的東西就不算。 */
 function manifestsOfLiteral(
   literal: ts.ObjectLiteralExpression,
   imports: Imports,
@@ -171,7 +167,6 @@ function manifestsOfLiteral(
   return value === undefined ? [] : manifestsOfExpression(value, imports, depth);
 }
 
-/** 這個呼叫（直接或經本檔的一層函式）交給套件的 target。 */
 function suiteTarget(call: ts.CallExpression, imports: Imports): ts.Expression | undefined {
   if (!ts.isIdentifier(call.expression)) return undefined;
   if (imports.suite.has(call.expression.text)) return call.arguments[0];
@@ -204,7 +199,6 @@ function assertsGreen(body: ts.Block, result: string): boolean {
   );
 }
 
-/** 這個 `it` 會不會跑：沒有被 `skip`／`todo` 包住，`skipIf` 只認 `BIN === undefined`。 */
 function runs(call: ts.CallExpression): boolean {
   for (let node: ts.Node | undefined = call.parent; node !== undefined; node = node.parent) {
     if (!ts.isCallExpression(node)) continue;
