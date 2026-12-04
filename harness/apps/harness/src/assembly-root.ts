@@ -1223,7 +1223,7 @@ export async function createCliAgent(
   }
   // **沙箱模式的狀態住在 `sandbox-policy` 那一列**（#3538）：這裡只拿一把逐次呼叫去取的把手，起始值經 `sandboxPolicy` 服務交過去。
   const sandboxMode = createSandboxModeAccess();
-  // **核准政策的控制器也建在這裡**，理由同上（一條 thread 一格）。`approvals.policy` 把它的來源交給閘門與升級工具，
+  // **核准政策的控制器建在這裡**，一條 thread 一格。`approvals.policy` 把它的來源交給閘門與升級工具，
   // `approvalPolicy` 服務把控制器本身交給 `approval-gate` 那一列去接日誌；**與 `approvals.enabled`（入口有沒有人在）是兩件事**。
   //
   // **起始值：續接用日誌記的，新會話由 `--sandbox` 推**（偏離，登記在 `harness/packages/nexus-plugin-permission-presets/src/index.ts` 檔頭第 1 條）：
