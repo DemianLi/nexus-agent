@@ -52,8 +52,12 @@ describe('段與卡共用同一份 patch（#1685 B.6、B.7）', () => {
     expect(group.textContent).toContain('+5');
     expect(within(group).getByText('新增 5 行，刪除 0 行')).toBeTruthy();
     fireEvent.click(group);
-    expect(screen.getByRole('button', { name: /寫入檔案.*新增 3 行，刪除 0 行/ })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /寫入檔案.*新增 2 行，刪除 0 行/ })).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: /已寫入 \/a\.md.*新增 3 行，刪除 0 行/ }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: /已寫入 \/b\.md.*新增 2 行，刪除 0 行/ }),
+    ).toBeTruthy();
   });
 
   /**

@@ -1,11 +1,9 @@
-import type { Event, ToolEntry } from '@nexus/wire';
+import type { Event } from '@nexus/wire';
 import { emptyConversation, reduceAll } from '@nexus/wire';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { ToolRun } from '@/features/transcript/tool-run';
 import { Transcript } from '@/features/transcript/transcript';
-import { MIN_TOOLS } from '@/features/transcript/tool-runs';
 import { locateTranscriptItem, findTranscriptItem } from '@/features/transcript/locate';
 import { axeViolations } from '@/test/axe';
 import { Script } from '@/test/conversation-frames';
@@ -43,15 +41,18 @@ function turn({
 
 const show = (state: ReturnType<typeof turn>) =>
   render(<Transcript state={state} isFresh={() => false} />);
-const runButton = () => screen.getByRole('button', { name: /個工具呼叫/ });
+const runButton = () => screen.getByRole('button', { name: /個檔案/ });
+const rows = (within_: HTMLElement = document.body) =>
+  within(within_)
+    .queryAllByTestId('tool-entry')
+    .map((card) => card.querySelector('button')!);
 
 describe('連續完成的工具呼叫收成一列（#1309）', () => {
   it('預設收合：一顆按鈕講幾顆、哪些工具，帶 aria-expanded；工具卡與思考都不在畫面上，回覆照畫', () => {
     show(turn({ steps: 4 }));
     const button = runButton();
     expect(button.getAttribute('aria-expanded')).toBe('false');
-    // SG 的群組那一列是一段字（#1682）：顆數接工具摘要。
-    expect(button.textContent).toBe('4 個工具呼叫，讀取 ×3、寫入檔案');
+    expect(button.textContent).toBe('讀取了 3 個檔案、寫入了 1 個檔案');
     expect(screen.queryAllByTestId('tool-entry')).toHaveLength(0);
     expect(screen.queryAllByTestId('reasoning-row')).toHaveLength(1); // 只剩回覆那一則自己的
     expect(screen.getByText('人事最久沒更新。')).toBeTruthy();
@@ -75,18 +76,64 @@ describe('連續完成的工具呼叫收成一列（#1309）', () => {
     expect(runButton().getAttribute('aria-expanded')).toBe('false');
   });
 
-  it('單顆不收', () => {
-    show(turn({ steps: 1 }));
-    expect(screen.queryByRole('button', { name: /個工具呼叫/ })).toBeNull();
-    expect(screen.getAllByTestId('tool-entry')).toHaveLength(1);
+  it('每一顆一列過去式，不掛狀態 Badge；再點那一列才是參數與結果', () => {
+    show(turn({ steps: 2 }));
+    fireEvent.click(runButton());
+    expect(rows().map((row) => row.textContent)).toEqual(['已讀取 /kb/1.md', '已寫入 /kb/2.md']);
+    const first = rows()[0]!;
+    expect(first.getAttribute('aria-expanded')).toBe('false');
+    const card = screen.getAllByTestId('tool-entry')[0]!;
+    expect(card.querySelector('pre')).toBeNull();
+    fireEvent.click(first);
+    expect(first.getAttribute('aria-expanded')).toBe('true');
+    expect(card.querySelector('pre')).not.toBeNull();
   });
 
-  it('還在跑的那顆在段外；前面完成的照收', () => {
+  it('只有一顆也收成一列，打開是那一顆的一列，不是直接攤成工具卡', () => {
+    show(turn({ steps: 1 }));
+    const button = runButton();
+    expect(button.textContent).toBe('寫入了 1 個檔案');
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryAllByTestId('tool-entry')).toHaveLength(0);
+    fireEvent.click(button);
+    const run = screen.getByTestId('tool-run');
+    expect(rows(run).map((row) => row.textContent)).toEqual(['已寫入 /kb/1.md']);
+    expect(within(run).getAllByTestId('reasoning-row')).toHaveLength(1);
+    expect(run.querySelector('[data-slot="step-list"]')).not.toBeNull();
+  });
+
+  it('還在跑的那顆在段外，是一列現在式；前面完成的照收', () => {
     show(turn({ steps: 3, running: true, reply: false }));
-    expect(runButton().textContent).toContain('3 個工具呼叫');
+    expect(runButton().textContent).toBe('讀取了 2 個檔案、寫入了 1 個檔案');
     const cards = screen.getAllByTestId('tool-entry');
     expect(cards).toHaveLength(1);
     expect(cards[0]!.getAttribute('data-status')).toBe('running');
+    expect(rows()[0]!.textContent).toBe('正在讀取 /kb/x.md…');
+  });
+
+  it('不認得的工具（MCP）那一列寫「使用」，列尾補原始工具名', () => {
+    const script = new Script();
+    show(
+      reduceAll(emptyConversation(), [
+        script.running(),
+        script.started('c1', 'mcp__crm__lookup', { query: '王小明' }),
+      ]),
+    );
+    expect(rows()[0]!.textContent).toBe('正在使用工具 王小明…mcp__crm__lookup');
+  });
+
+  it('失敗的卡照舊：標題加錯誤、帶狀態字，不寫成一句', () => {
+    const script = new Script();
+    show(
+      reduceAll(emptyConversation(), [
+        script.running(),
+        script.started('c1', 'read_file', { file_path: '/kb/1.md' }),
+        script.failed('c1', '找不到檔案'),
+      ]),
+    );
+    expect(screen.queryByTestId('tool-run')).toBeNull();
+    expect(rows()[0]!.textContent).toContain('讀取 找不到檔案');
+    expect(rows()[0]!.textContent).toContain('失敗');
   });
 
   it('從觀測分頁定位到收起來的卡：先展開那一段，再找得到那一格', () => {
@@ -131,35 +178,28 @@ describe('連續完成的工具呼叫收成一列（#1309）', () => {
     expect(order).toEqual(['reasoning', 'tool', 'reasoning', 'tool', 'reasoning', 'tool']);
   });
 
-  it('段至少兩顆：SG 的 StepGroup 只有一步（而且不在跑）時退化成 StepRow，children、trailing、open 都不轉過去（#1722 審查）', () => {
-    // 工具段一律自己給 children 與 open；只剩一步的話 SG 會丟掉它們，段裡的卡、定位、思考列都會不見。
-    expect(MIN_TOOLS).toBeGreaterThanOrEqual(2);
-    // 直接畫一顆的段、而且說要打開：沒有群組按鈕、沒有任何一格條目，SG 只畫一列（上面那條限制的理由）。
-    const entries = turn({ steps: 1, reply: false }).entries.filter(
-      (entry) => entry.kind === 'tool' || entry.kind === 'ai',
-    );
-    const tools = entries.filter((entry): entry is ToolEntry => entry.kind === 'tool');
-    expect(tools).toHaveLength(1);
-    render(
-      <ToolRun
-        run={{ kind: 'tool-run', id: 'tools:r1', entries, tools }}
-        open
-        onOpenChange={() => {}}
-        renderEntry={(entry) => <span data-testid="run-child">{entry.id}</span>}
-      />,
-    );
-    const run = screen.getByTestId('tool-run');
-    expect(run.querySelector('[data-slot="step-group"]')).toBeNull();
-    expect(run.querySelector('[aria-expanded]')).toBeNull();
-    expect(run.querySelectorAll('[data-message-id]')).toHaveLength(0);
-    expect(screen.queryAllByTestId('run-child')).toHaveLength(0);
-    expect(run.querySelectorAll('[data-slot="step-row"]')).toHaveLength(1);
-  });
-
   it('收合與展開都沒有 axe 違規', async () => {
     const { container } = show(turn({ steps: 4 }));
     expect(await axeViolations(container)).toEqual([]);
     fireEvent.click(runButton());
     expect(await axeViolations(container)).toEqual([]);
+    fireEvent.click(rows()[0]!);
+    expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it('只想沒說話的那一步寫「思考了 N 秒」，有正文的回覆不寫秒數（#3020）', () => {
+    const state = turn({ steps: 1 });
+    const timed = {
+      ...state,
+      entries: state.entries.map((entry) =>
+        entry.kind === 'ai' ? { ...entry, startedAt: 1_000, settledAt: 4_200 } : entry,
+      ),
+    };
+    show(timed);
+    fireEvent.click(runButton());
+    const titles = screen
+      .getAllByTestId('reasoning-row')
+      .map((row) => row.querySelector('summary')!.textContent);
+    expect(titles).toEqual(['思考了 3 秒', '思考過程']);
   });
 });
