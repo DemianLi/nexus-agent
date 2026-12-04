@@ -16,7 +16,7 @@ function recordingRegistry(calls: string[]) {
   const registry = {
     tools: { register: () => calls.push('tools') },
     approvals: { gate: () => calls.push('gates') },
-    events: { on: () => calls.push('resultListeners') },
+    events: { on: () => calls.push('events.on') },
     middleware: {
       use: (_middleware: unknown, options?: { readonly last?: boolean }) =>
         calls.push(options?.last === true ? 'systemPrompt' : 'preSteps'),
@@ -44,6 +44,14 @@ const contributions: RowContributions = {
   toolOptions: new Map(),
   gates: [(() => undefined) as never],
   resultListeners: [(() => undefined) as never],
+  subscriptions: [
+    {
+      attach: (events) => {
+        events.on('tools/result', () => undefined);
+        return () => undefined;
+      },
+    },
+  ],
   preSteps: [{ name: 'pre', listener: (() => undefined) as never }],
   participants: [(() => undefined) as never],
   projections: [{ key: 'k' } as never],
@@ -58,7 +66,7 @@ const contributions: RowContributions = {
 };
 
 describe('registerFolded：一列之內的折疊順序', () => {
-  it('十格同步折，順序固定；沒有 thread 來源時 `registerFolded` 同步回傳 undefined', () => {
+  it('十一格同步折，順序固定；沒有 thread 來源時 `registerFolded` 同步回傳 undefined', () => {
     const calls: string[] = [];
     const registry = recordingRegistry(calls);
     const result = registerFolded(registry as never, contributions, { id: 'row', module: {} });
@@ -66,7 +74,8 @@ describe('registerFolded：一列之內的折疊順序', () => {
     expect(calls).toEqual([
       'tools',
       'gates',
-      'resultListeners',
+      'events.on',
+      'events.on',
       'preSteps',
       'systemPrompt',
       'projections',

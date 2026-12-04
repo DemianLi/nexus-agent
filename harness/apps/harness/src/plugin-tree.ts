@@ -70,6 +70,9 @@ import type { CommandEntry, CommandsProviderHandle } from '@nexus/commands/provi
 import { checkpointSession, concludeTurn, SESSION_TELEMETRY_SERVICE } from '@nexus/core';
 import type {
   CommandDefinition,
+  EventName,
+  EventRegistrationPoint,
+  Events,
   FsService,
   ProjectionUnit,
   SessionLog,
@@ -112,7 +115,11 @@ import { KERNEL_DURABLE_HOST_SERVICES, kernelRowOf } from './kernel-tree.js';
 import type { KernelHostService, KernelRow } from './kernel-tree.js';
 import { BUILTIN_ROW_IDS } from './builtin-rows.js';
 import type { BuiltinRowId } from './builtin-rows.js';
-import type { HostService, RowContributions } from './plugin-contributions.js';
+import type {
+  HostService,
+  RowContributions,
+  SubscriptionContribution,
+} from './plugin-contributions.js';
 import { ThreadSessions } from './thread-sessions.js';
 import { installV2Adapter } from './v2-adapter.js';
 import { DEFAULT_THREAD_SERVICE_GRANTS, deniedThreadServices } from './thread-service-grants.js';
@@ -207,6 +214,33 @@ interface AdoptedService {
   readonly name: string;
   readonly version: string;
   readonly value: object;
+}
+
+class KernelSubscription<K extends EventName> implements SubscriptionContribution {
+  readonly #attached = new Set<() => void>();
+  #released = false;
+
+  constructor(
+    readonly source: string,
+    readonly name: K,
+    private readonly listener: Events[K],
+  ) {}
+
+  attach(events: EventRegistrationPoint): () => void {
+    if (this.#released) return () => undefined;
+    const undo = events.on(this.name, this.listener);
+    this.#attached.add(undo);
+    return () => {
+      this.#attached.delete(undo);
+      undo();
+    };
+  }
+
+  release(): void {
+    this.#released = true;
+    for (const undo of this.#attached) undo();
+    this.#attached.clear();
+  }
 }
 
 /**
@@ -457,6 +491,7 @@ export class PluginTree {
   readonly #contractErrors = new Map<string, ContractError>();
   readonly #kernelModules = new Map<string, unknown>();
   readonly #kernelServices: AdoptedService[] = [];
+  readonly #kernelSubscriptions = new Set<KernelSubscription<EventName>>();
   #disposed = false;
   /**
    * **自我停用過的列**（#1424，Q1 (b)）：鍵是樹上的列 id，值是它**停用當時**宣告的簽章。宣告沒變就一直算停著（不推
@@ -620,6 +655,37 @@ export class PluginTree {
   ): () => void {
     if (!this.#kernelMode) throw new Error(`${rowId} 不是核心掛的列：這棵樹沒開組合模式`);
     return this.#provider.adoptResult(treeId(rowId), listener);
+  }
+
+  /**
+   * 替核心掛上的那一列訂閱一個事件：歸屬是那一列，宿主折 thread 時掛進那一條 thread 的匯流排。收回時**已經開著的 thread 也撤掉**。
+   *
+   * @returns 收回這一筆的函式。
+   */
+  adoptKernelListener<K extends EventName>(
+    rowId: string,
+    name: K,
+    listener: Events[K],
+  ): () => void {
+    if (!this.#kernelMode) throw new Error(`${rowId} 不是核心掛的列：這棵樹沒開組合模式`);
+    const subscription = new KernelSubscription<EventName>(
+      treeId(rowId),
+      name,
+      listener as Events[EventName],
+    );
+    this.#kernelSubscriptions.add(subscription);
+    return () => {
+      this.#kernelSubscriptions.delete(subscription);
+      subscription.release();
+    };
+  }
+
+  kernelSubscriptions(rowId: string): readonly string[] {
+    return this.#subscriptionsOf(treeId(rowId)).map((subscription) => subscription.name);
+  }
+
+  #subscriptionsOf(source: string): readonly KernelSubscription<EventName>[] {
+    return [...this.#kernelSubscriptions].filter((subscription) => subscription.source === source);
   }
 
   /** 替核心掛上的那一列登記一個投影單元：歸屬是那一列。 @returns 收回這一筆的函式。 */
@@ -1314,6 +1380,7 @@ export class PluginTree {
         .resultListeners()
         .filter((item) => item.source === id)
         .map((item) => item.listener),
+      subscriptions: this.#subscriptionsOf(id),
       preSteps: this.#preSteps
         .preSteps()
         .filter((item) => item.source === id)
@@ -1604,6 +1671,7 @@ export async function mountDetached(mount: DetachedMount): Promise<RowContributi
           .resultListeners()
           .filter((entry) => entry.source === mount.id)
           .map((entry) => entry.listener),
+        subscriptions: [],
         preSteps: preSteps
           .preSteps()
           .filter((entry) => entry.source === mount.id)
