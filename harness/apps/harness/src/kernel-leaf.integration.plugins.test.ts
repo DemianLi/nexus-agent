@@ -1245,6 +1245,38 @@ describe.skipIf(BIN === undefined)(
       });
     });
 
+    describe.each(['tools', 'thread'] as const)('掛在 %s.gateRules', (via) => {
+      it('葉子的規則回 ask、後面的閘門回 deny：deny', async () => {
+        const one = await boot({ toolGateGrants: grants });
+        const list = await mounted(one, { via, form: 'rules', answer: 'ask' });
+        expect((await decide(list, DENY)).decision).toEqual(DENY);
+      });
+
+      it('葉子的規則回 ask、後面的閘門回 allow：ask', async () => {
+        const one = await boot({ toolGateGrants: grants });
+        const list = await mounted(one, { via, form: 'rules', answer: 'ask' });
+        expect((await decide(list, ALLOW)).decision).toEqual({
+          kind: 'ask',
+          reason: TOOL_GATE_REASON,
+        });
+      });
+    });
+
+    it('沒授權的列叫 tools.gateRules：Denied，那一列起不來、什麼都沒登記', async () => {
+      const one = await boot();
+      const list = await one.list([TOOL_GATE_ID], { [TOOL_GATE_ID]: { form: 'rules' } });
+      expect(list.dropped.map((row) => [row.id, row.message])).toEqual([
+        [TOOL_GATE_ID, expect.stringContaining('gate 回 Denied')],
+      ]);
+      expect(one.root.tree.kernelGates(TOOL_GATE_ID)).toBe(0);
+    });
+
+    it('沒授權的列叫 thread.gateRules：Denied，那條 thread 組不起來', async () => {
+      const one = await boot();
+      const list = await mounted(one, { via: 'thread', form: 'rules', answer: 'ask' });
+      await expect(decide(list, ALLOW)).rejects.toThrow('gate 回 Denied');
+    });
+
     it('列卸載後閘門撤掉，重掛又接上', async () => {
       const one = await boot({ toolGateGrants: grants });
       await mounted(one, { answer: 'ask' });

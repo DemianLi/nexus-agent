@@ -72,6 +72,7 @@
  * @module
  */
 
+import type { ToolGateExecution } from '@nexus/tools';
 import { ToolMessage } from '@langchain/core/messages';
 import { Command, isCommand, isGraphBubbleUp } from '@langchain/langgraph';
 import type { PreToolDecision } from './approval.js';
@@ -110,11 +111,9 @@ import { isTurnCancelled } from './turn-cancel.js';
  * 跟核准鏈的 `approval.ts` 的 `ToolExecution`是同一個概念的兩個視圖：那個是核准 listener 看的窄版（名字、參數、可選的 id），
  * 這個多了呼叫者身分、`callId` 一律是字串。核准搬上匯流排時兩者合併。
  */
-export interface PipelineExecution {
+export interface PipelineExecution extends Pick<ToolGateExecution, 'name' | 'callId'> {
   /** 這次呼叫的 id（模型給的 `tool_call.id`）；取不到是 `''`。 */
   readonly callId: string;
-  /** 工具名。 */
-  readonly name: string;
   /** 解析後的參數：**深凍結的複本**，監聽者改不動——模型可見的內容只能走已記錄的通道，不能在這裡悄悄改參數。 */
   readonly args: unknown;
   /** 誰在呼叫：root 或某個子代理（`runId`）；認不出來（不在圖裡）是 `undefined`。 */

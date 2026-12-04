@@ -3,7 +3,7 @@
  *
  * submit-record 本身已經是樹上的函式插件（`harness/packages/nexus-plugin-submit-record`，`src/index.ts` 沒有一行 `@nexus/core`）。手搭
  * `PluginEntry` 清單、直接 `createNexusAgent` 的測試要一顆「登記 `submit_record` 與它的核准閘門」的 `NexusPlugin`，就走這個外殼
- * ——**工具本體與閘門 listener 取自同一份**（`createSubmitRecordTool`、`submitRecordGate`），所以行為只有一個出處。同
+ * ——**工具本體與閘門規則取自同一份**（`createSubmitRecordTool`、`submitRecordRules`），所以行為只有一個出處。同
  * `todo.fixture.ts`、`feedback.fixture.ts`、`ask-user.fixture.ts` 的前例。
  *
  * **fs 怎麼取**：照遷出之前的樣子，問這一次組裝自己的 `registry.services` 的 `fs` 服務（`registryFsLookup`）——只看那一份。
@@ -15,17 +15,17 @@
  */
 
 import type { NexusPlugin, PluginEntry } from '@nexus/core';
-import { createSubmitRecordTool, submitRecordGate } from '@nexus/plugin-submit-record';
+import { createSubmitRecordTool, submitRecordRules } from '@nexus/plugin-submit-record';
 
 import { toLangChainTool } from '@nexus/tool-adapter';
 import { registryFsLookup } from './registry-fs-lookup.js';
 
-/** submit-record 的 `NexusPlugin` 外殼：登記 `submit_record` 與只認它的核准閘門。 */
+/** submit-record 的 `NexusPlugin` 外殼：登記 `submit_record` 與只認它的核准規則。 */
 export const submitRecordPlugin: NexusPlugin = {
   name: 'submit-record',
   apply(registry) {
     registry.tools.register(toLangChainTool(createSubmitRecordTool(registryFsLookup(registry))));
-    registry.approvals.gate(submitRecordGate);
+    registry.approvals.rules(submitRecordRules);
   },
 };
 

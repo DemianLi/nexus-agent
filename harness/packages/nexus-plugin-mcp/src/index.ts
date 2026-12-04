@@ -27,7 +27,7 @@ import {
 import type { NexusTool, ToolAdmission, ToolRegistry, ToolThread } from '@nexus/tools';
 import { z } from 'zod';
 import { SERVER_NAME_PATTERN, publicToolName } from './names.js';
-import { mcpApprovalGate, mcpApprovalSchema, unknownExempt } from './approval.js';
+import { mcpApprovalRules, mcpApprovalSchema, unknownExempt } from './approval.js';
 import {
   attemptsOn,
   closeGeneration,
@@ -392,8 +392,8 @@ export async function mountServer(thread: ToolThread, declared: McpConfig): Prom
       registered.push(thread.register(tool));
     }
     // 閘門跟工具一起進 `registered`：下面任何一步收住或拋，它跟工具一起撤掉，不留一位擋著不存在的工具的 listener。
-    const gate = mcpApprovalGate(serverName, config.approval, rawNameOf);
-    if (gate !== undefined) registered.push(thread.gate(gate));
+    const rules = mcpApprovalRules(serverName, config.approval, rawNameOf);
+    if (rules !== undefined) registered.push(thread.gateRules!(rules));
     const unknown = unknownExempt(config.approval, rawNameOf.values());
     if (unknown.length > 0) {
       thread.logger.warn(
@@ -564,8 +564,8 @@ async function applyShared(
       registered.push(thread.register(tool));
     }
     // 閘門一份註冊表一顆，同自己連的那條（#1622）；共用的只有連線。
-    const gate = mcpApprovalGate(serverName, config.approval, rawNameOf);
-    if (gate !== undefined) registered.push(thread.gate(gate));
+    const rules = mcpApprovalRules(serverName, config.approval, rawNameOf);
+    if (rules !== undefined) registered.push(thread.gateRules!(rules));
     const unknown = unknownExempt(config.approval, rawNameOf.values());
     if (unknown.length > 0) {
       thread.logger.warn(
@@ -616,7 +616,7 @@ async function applyShared(
 /** {@link apply} 向宿主要的 `tools` handle：只用得到 `threadSource`。 */
 export type McpToolsHandle = Pick<ToolRegistry, 'threadSource'>;
 
-const tools = defineHandle<McpToolsHandle>()('tools', '^2.6.0');
+const tools = defineHandle<McpToolsHandle>()('tools', '^2.12.0');
 
 /** 不提供服務，只用工具接縫；每條 thread 組的時候才掛 server，改設定從下一條 thread 起生效。 */
 export const manifest = defineManifestV2({

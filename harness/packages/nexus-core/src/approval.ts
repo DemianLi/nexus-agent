@@ -25,6 +25,7 @@ import {
   DEFAULT_APPROVAL_POLICY,
   type ApprovalPolicySource,
 } from './approval-policy.js';
+import type { ToolGateExecution } from '@nexus/tools';
 import type { AgentMiddleware } from './base-types.js';
 import type { ToolEventSessions } from './containment.js';
 import type { NamedEntry } from './entries.js';
@@ -50,22 +51,8 @@ import {
 /** 核准閘門 middleware 的名字。錯誤訊息與排序斷言用得到。 */
 export const APPROVAL_GATE_MIDDLEWARE_NAME = 'nexusApprovalGate';
 
-/**
- * 一次待決的工具呼叫。
- *
- * 照 dsh 的 `ToolExecution` 取三格：名字、已解析的參數、call id。**刻意不帶 `tool`
- * 實例** —— 基座在動態註冊時給的是 `undefined`（`langchain@1.5.10`，
- * `dist/agents/middleware/types.d.ts:75-100`），型別上可選、伸手拿就會炸，跟舊機制
- * 裡 `when` 收到的 `request.tool` 恆為 `undefined` 是同一個坑。不放進來就沒得踩。
- */
-export interface ToolExecution {
-  /** 工具名。**執行當下拿到的，不是宣告出來的。** */
-  readonly name: string;
-  /** 已解析的參數。 */
-  readonly args: Record<string, unknown>;
-  /** 這一次呼叫的 id。基座偶爾不給，所以是可選的。 */
-  readonly callId: string | undefined;
-}
+/** 一次待決的工具呼叫。 */
+export type ToolExecution = ToolGateExecution;
 
 /**
  * 一次 pre-execute 決定。
@@ -289,6 +276,83 @@ export async function runApprovalGate(
   return step(0);
 }
 
+/** 問人之前那幾格判出來的結果：只有決定與拒絕碼，不含給模型看的文字。 */
+export type ApprovalSettlement =
+  | { readonly kind: 'run' }
+  | { readonly kind: 'ask'; readonly because: string }
+  | { readonly kind: 'deny'; readonly reason: string }
+  | {
+      readonly kind: 'refuse';
+      readonly because: string;
+      readonly cause: 'channel-never' | 'no-channel' | 'policy-never';
+      readonly code: typeof APPROVAL_POLICY_NEVER | typeof APPROVAL_NO_CHANNEL;
+      readonly audit: 'rejected' | 'unavailable';
+    };
+
+/**
+ * 閘門的答案、管道與政策合起來怎麼收。
+ *
+ * @param decision - 閘門鏈的答案。
+ * @param around - 管道與政策。`humanUnavailable` 與 `policy` 只在輪到它們時才讀。
+ */
+export function settleApproval(
+  decision: PreToolDecision,
+  around: {
+    readonly exec: Pick<ToolExecution, 'name'>;
+    readonly channel: ApprovalChannel;
+    readonly humanUnavailable: () => boolean;
+    readonly policy: ApprovalPolicySource;
+  },
+): ApprovalSettlement {
+  if (decision.kind === 'allow') return { kind: 'run' };
+  if (decision.kind === 'deny') return { kind: 'deny', reason: decision.reason };
+  const { exec } = around;
+  const because = decision.reason ?? `"${exec.name}" 需要人工核准`;
+  const refuse = (
+    cause: 'channel-never' | 'no-channel' | 'policy-never',
+    code: typeof APPROVAL_POLICY_NEVER | typeof APPROVAL_NO_CHANNEL,
+    audit: 'rejected' | 'unavailable',
+  ): ApprovalSettlement => ({ kind: 'refuse', because, cause, code, audit });
+  if (around.channel.kind === 'policy-never') {
+    return refuse('channel-never', APPROVAL_POLICY_NEVER, 'rejected');
+  }
+  // native 在讀不到等人服務的呼叫上放「這裡沒人可問」（`human-input.ts`）：組裝的管道是 human，這一顆照樣是沒有管道那一格。
+  if (around.channel.kind === 'no-channel' || around.humanUnavailable()) {
+    return refuse('no-channel', APPROVAL_NO_CHANNEL, 'unavailable');
+  }
+  // **政策在管道之後判**：入口沒有人在（上面兩格）是更根本的原因，說的話也不同。政策每次判都現讀：`/permission` 切換之後，
+  // 下一次呼叫與還在等答覆的這一顆都照新的一格。
+  if (around.policy() === 'never') {
+    return refuse('policy-never', APPROVAL_POLICY_NEVER, 'rejected');
+  }
+  return { kind: 'ask', because };
+}
+
+function refusalText(
+  settled: Extract<ApprovalSettlement, { kind: 'refuse' }>,
+  channel: ApprovalChannel,
+  afterApproval: boolean,
+): string {
+  const { because, cause } = settled;
+  if (cause === 'channel-never') {
+    return channel.kind === 'policy-never' && channel.reason === 'background-subagent'
+      ? `${because}，但背景子代理沒有人可以問（主對話沒有在等它），所以沒有執行。` +
+          `這不是有人拒絕了它——是沒有人被問到。需要的話，在最終結果裡說明，讓委派你的 agent 處理。`
+      : `${because}，但這個 session 關掉了人工核准，所以沒有執行。` +
+          `這不是有人拒絕了它——是沒有人被問到。`;
+  }
+  if (cause === 'no-channel') {
+    return (
+      `${because}，但這次組裝沒有 checkpointer，核准之後接不回來，所以沒有執行。` +
+      `這不是有人拒絕了它——是沒有可用的核准管道。`
+    );
+  }
+  return !afterApproval
+    ? `${because}，但這個 session 的核准政策是不問（never），所以沒有執行。` +
+        `這不是有人拒絕了它——是沒有人被問到。`
+    : `${because}，人答了之後，這個 session 的核准政策已切到不問（never），所以沒有執行。`;
+}
+
 /**
  * 一則說得出原因的拒絕，政策擋的與人按拒絕的都走這裡。dsh 兩種都是 `Error: <原因>`
  * （`packages/core/tools/src/index.ts:1479-1487`）。**`status` 不是模型分辨它的依據**：Chat
@@ -434,65 +498,30 @@ export function approvalGateToolStep(
     const beforeAsking = async (
       afterApproval = false,
     ): Promise<{ readonly done: ToolCallResult } | { readonly ask: string }> => {
-      const decision = await runApprovalGate(listeners, exec);
-      if (decision.kind === 'allow') return { done: await next() };
-      if (decision.kind === 'deny') {
+      const settled = settleApproval(await runApprovalGate(listeners, exec), {
+        exec,
+        channel,
+        humanUnavailable: () => humanInputUnavailable({ configurable: call.configurable }),
+        policy,
+      });
+      if (settled.kind === 'run') return { done: await next() };
+      if (settled.kind === 'ask') return { ask: settled.because };
+      if (settled.kind === 'deny') {
         return {
-          done: denial(exec, decision.reason, {
+          done: denial(exec, settled.reason, {
             name: PRE_EXECUTE_DENIED,
             code: TOOL_DENIED_BY_LISTENER,
           }),
         };
       }
-
-      const because = decision.reason ?? `"${exec.name}" 需要人工核准`;
-      if (channel.kind === 'policy-never') {
-        auditDecision(sessions, call, exec, because, 'rejected');
-        return {
-          done: denial(
-            exec,
-            channel.reason === 'background-subagent'
-              ? `${because}，但背景子代理沒有人可以問（主對話沒有在等它），所以沒有執行。` +
-                  `這不是有人拒絕了它——是沒有人被問到。需要的話，在最終結果裡說明，讓委派你的 agent 處理。`
-              : `${because}，但這個 session 關掉了人工核准，所以沒有執行。` +
-                  `這不是有人拒絕了它——是沒有人被問到。`,
-            approvalDenied(APPROVAL_POLICY_NEVER),
-          ),
-        };
-      }
-      // native 在讀不到等人服務的呼叫上放「這裡沒人可問」（`human-input.ts`）：組裝的管道是 human，這一顆照樣是沒有管道那一格。
-      if (
-        channel.kind === 'no-channel' ||
-        humanInputUnavailable({ configurable: call.configurable })
-      ) {
-        auditDecision(sessions, call, exec, because, 'unavailable');
-        return {
-          done: denial(
-            exec,
-            `${because}，但這次組裝沒有 checkpointer，核准之後接不回來，所以沒有執行。` +
-              `這不是有人拒絕了它——是沒有可用的核准管道。`,
-            approvalDenied(APPROVAL_NO_CHANNEL),
-          ),
-        };
-      }
-
-      // **政策在管道之後判**：入口沒有人在（上面兩格）是更根本的原因，說的話也不同。政策每次判都現讀：`/permission` 切換之後，
-      // 下一次呼叫與還在等答覆的這一顆都照新的一格。
-      if (policy() === 'never') {
-        auditDecision(sessions, call, exec, because, 'rejected');
-        return {
-          done: denial(
-            exec,
-            // 人核准之後再判（`afterApproval`）時人已經被問過，不能說「沒有人被問到」。
-            !afterApproval
-              ? `${because}，但這個 session 的核准政策是不問（never），所以沒有執行。` +
-                  `這不是有人拒絕了它——是沒有人被問到。`
-              : `${because}，人答了之後，這個 session 的核准政策已切到不問（never），所以沒有執行。`,
-            approvalDenied(APPROVAL_POLICY_NEVER),
-          ),
-        };
-      }
-      return { ask: because };
+      auditDecision(sessions, call, exec, settled.because, settled.audit);
+      return {
+        done: denial(
+          exec,
+          refusalText(settled, channel, afterApproval),
+          approvalDenied(settled.code),
+        ),
+      };
     };
     const before = await beforeAsking();
     if ('done' in before) return before.done;

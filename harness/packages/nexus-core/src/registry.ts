@@ -28,11 +28,12 @@
  */
 
 import type { StructuredTool } from '@langchain/core/tools';
-import type { NexusTool } from '@nexus/tools';
+import type { NexusTool, ToolGateRuleSet } from '@nexus/tools';
 import type { AnyBackendProtocol, SubAgent } from 'deepagents';
 import type { ZodType } from 'zod';
 import type { AgentMiddleware } from './base-types.js';
 import type { ApprovalChannel, ChannelForThread, PreToolListener } from './approval.js';
+import { gateRulesListener } from './gate-rules.js';
 import type { ApprovalPolicyController } from './approval-policy.js';
 import { normalizeCommandDefinition } from './commands.js';
 import { EventBus } from './events.js';
@@ -586,6 +587,14 @@ export interface ApprovalRegistrationPoint {
    * @returns 只撤銷這一次掛載的冪等 undo。
    */
   gate(listener: PreToolListener): () => void;
+  /**
+   * 掛一位宣告式的規則閘門（#2572）。跟 {@link ApprovalRegistrationPoint.gate} 掛的排在同一條鏈上、照掛的順序。
+   *
+   * @param set - 規則，掛的時候複製一份。
+   * @returns 只撤銷這一次掛載的冪等 undo。
+   * @throws {TypeError} 規則的形狀不對。
+   */
+  rules(set: ToolGateRuleSet): () => void;
   /**
    * 目前掛著的 listener。
    * @returns 依註冊順序的每一位。
@@ -1674,6 +1683,10 @@ export function createRegistry(options: CreateRegistryOptions = {}): InternalPlu
   const approvalPoint: ApprovalRegistrationPoint = {
     gate: (listener) =>
       effect('approvals.gate()', (origin) => approvalListeners.append(listener, origin)),
+    rules: (set) => {
+      const listener = gateRulesListener(set, (name) => tools.resolve(name)?.origin.name);
+      return effect('approvals.rules()', (origin) => approvalListeners.append(listener, origin));
+    },
     listeners: () => [...approvalListeners.entries()],
   };
 

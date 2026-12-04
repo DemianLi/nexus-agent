@@ -22,6 +22,7 @@ import { toolsToken } from './index.js';
 import type {
   NexusTool,
   ToolGateListener,
+  ToolGateRuleSet,
   ToolRegistry,
   ToolRegisterOptions,
   ToolResultListener,
@@ -37,11 +38,13 @@ export interface ToolEntry {
   readonly options?: ToolRegisterOptions;
 }
 
-/** 一位核准閘門 listener 的登記（#1466）：listener 與登記它的那一列。 */
-export interface ToolGateEntry {
-  readonly listener: ToolGateListener;
-  readonly source: string;
-}
+/** 一位核准閘門的本體：函式（#1466），或宣告式的規則（#2572）。 */
+export type ToolGate =
+  | { readonly listener: ToolGateListener; readonly ruleSet?: never }
+  | { readonly ruleSet: ToolGateRuleSet; readonly listener?: never };
+
+/** 一位核准閘門的登記：閘門與登記它的那一列。兩種閘門在同一份清單裡，照登記順序。 */
+export type ToolGateEntry = ToolGate & { readonly source: string };
 
 /** 一位 `tools/result` 觀察者的登記（#1469）：listener 與登記它的那一列。 */
 export interface ToolResultEntry {
@@ -70,8 +73,8 @@ export interface ToolsProviderHandle {
     tool: NexusTool | StructuredToolInterface,
     options?: ToolRegisterOptions,
   ): () => void;
-  /** 不經 Cordis 的 `ctx.tools.gate` 登記一位核准閘門 listener：`source` 由呼叫端指名。回收回這一筆的函式。 */
-  adoptGate(source: string, listener: ToolGateListener): () => void;
+  /** 不經 Cordis 的 `ctx.tools.gate`／`gateRules` 登記一位核准閘門：`source` 由呼叫端指名。回收回這一筆的函式。 */
+  adoptGate(source: string, gate: ToolGate): () => void;
   /** 不經 Cordis 的 `ctx.tools.onResult` 登記一位 `tools/result` 觀察者：`source` 由呼叫端指名。回收回這一筆的函式。 */
   adoptResult(source: string, listener: ToolResultListener): () => void;
   /**
@@ -136,8 +139,8 @@ export function createToolsProvider(options: ToolsProviderOptions = {}): ToolsPr
     };
   }
 
-  function addGate(source: string, listener: ToolGateListener): () => void {
-    const entry: ToolGateEntry = { listener, source };
+  function addGate(source: string, gate: ToolGate): () => void {
+    const entry: ToolGateEntry = { ...gate, source };
     gateItems.push(entry);
     return () => {
       const index = gateItems.indexOf(entry);
@@ -197,7 +200,14 @@ export function createToolsProvider(options: ToolsProviderOptions = {}): ToolsPr
     gate(listener: ToolGateListener): () => void {
       const caller = this.ctx.fiber;
       const source = caller.entry?.id ?? caller.runtime?.name ?? '(未知)';
-      return this.ctx.effect(() => addGate(source, listener), 'tools.gate()');
+      return this.ctx.effect(() => addGate(source, { listener }), 'tools.gate()');
+    }
+
+    gateRules(set: ToolGateRuleSet): () => void {
+      const caller = this.ctx.fiber;
+      const source = caller.entry?.id ?? caller.runtime?.name ?? '(未知)';
+      const ruleSet = structuredClone(set);
+      return this.ctx.effect(() => addGate(source, { ruleSet }), 'tools.gateRules()');
     }
 
     onResult(listener: ToolResultListener): () => void {
