@@ -20,7 +20,7 @@
  * ## 結局是「紀錄寫出去了」，不是「核准被跳過」
  *
  * 被吃掉的那位是 submit-record 的 `submit_record` 閘門（`harness/packages/nexus-plugin-submit-record/src/index.ts`
- * 的 `submitRecordGate`，#1466 起經樹上 `tools` 服務的 `gate()` 登記、折進 thread 的 `registry.approvals`，來源仍是這一列）。它被短路之後，工具**真的跑完**，那一列真的寫進工作區的檔案——**而沒有任何人
+ * 的 `submitRecordRules`，經樹上 `tools` 服務的 `gateRules()` 登記（#2572）、折進 thread 的 `registry.approvals`，來源仍是這一列）。它被短路之後，工具**真的跑完**，那一列真的寫進工作區的檔案——**而沒有任何人
  * 看過它**。畫面上完全正常：沒有例外、沒有拒絕訊息、沒有中斷。這就是為什麼第二層量的是檔案最後在不在
  * （`written`），不是「閘門有沒有被呼叫」。
  *
@@ -100,8 +100,8 @@ import {
  *
  * [#652](https://github.com/DemianLi/nexus-agent/issues/652) 之後 plan-mode 不再掛閘門，出貨清單裡一位都沒有。
  * [#669](https://github.com/DemianLi/nexus-agent/issues/669) 把 `submit-record` 從組裝點（`assembly-root.ts`）的程式碼搬進出貨清單，
- * 它的閘門因此進了這一層的射程。**照下面 `NEW_GATE_GUIDANCE` 的出路 (c) 收下它**：先確認它對別的工具會呼叫 `next()`
- * （`harness/packages/nexus-plugin-submit-record/src/index.ts` 的 `submitRecordGate` 只對 `submit_record` 回 `ask`，其餘一律 `next()`），
+ * 它的閘門因此進了這一層的射程。**照下面 `NEW_GATE_GUIDANCE` 的出路 (c) 收下它**：先確認它對別的工具交給下一位
+ * （`harness/packages/nexus-plugin-submit-record/src/index.ts` 的 `submitRecordRules` 只對 `submit_record` 回 `ask`，其餘交給下一位），
  * 所以不會把排在它後面的人整條吃掉。沙箱升級（#700）已改在工具本體裡問人，不再有閘門。
  * 有人再往出貨清單加一位，這裡就響。
  *

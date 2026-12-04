@@ -83,7 +83,11 @@ export {
   createApprovalGateMiddleware,
   deriveApprovalChannel,
   runApprovalGate,
+  settleApproval,
 } from './approval.js';
+export type { ApprovalSettlement } from './approval.js';
+export { gateRuleSetOf, gateRulesListener, judgeGateRules } from './gate-rules.js';
+export type { GateCall } from './gate-rules.js';
 
 export type {
   CommandDefinition,

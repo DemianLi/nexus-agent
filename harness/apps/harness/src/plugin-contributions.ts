@@ -8,7 +8,8 @@ import type {
 } from '@nexus/core';
 import type { SystemPromptAssembly } from '@nexus/system-prompt';
 import type { FoldedThreadSource } from '@nexus/tool-adapter';
-import type { ToolGateListener, ToolRegisterOptions, ToolResultListener } from '@nexus/tools';
+import type { ToolRegisterOptions, ToolResultListener } from '@nexus/tools';
+import type { ToolGate } from '@nexus/tools/provider';
 
 /** 樹上某一列提供、宿主取到的服務：服務名與當下取到的值（Cordis 的 traceable proxy，列卸載之後仍能呼叫）。 */
 export interface HostService {
@@ -41,8 +42,8 @@ export interface RowContributions {
    * 這一列登記工具時帶的註冊選項（#1458 Q3）：`rootOnly`、`outputSchema`。**只有帶了選項的工具才有一格**，沒帶的不在裡面。
    */
   readonly toolOptions: ReadonlyMap<StructuredToolInterface, ToolRegisterOptions>;
-  /** 這一列登記的核准閘門監聽（#1466 Q1 (a)，`@nexus/tools` 1.2.0 的 `gate`）。 */
-  readonly gates: readonly ToolGateListener[];
+  /** 這一列登記的核准閘門（`@nexus/tools` 的 `gate` 或 `gateRules`），照登記順序。 */
+  readonly gates: readonly ToolGate[];
   /** 這一列登記的 `tools/result` 觀察者（#1469，`@nexus/tools` 1.3.0 的 `onResult`）。 */
   readonly resultListeners: readonly ToolResultListener[];
   /** 這一列的事件訂閱（組合模式下 v2 列的 `events.on`）。 */

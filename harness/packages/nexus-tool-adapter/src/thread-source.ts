@@ -102,6 +102,10 @@ export async function runThreadSources(
         live('gate');
         return registry.approvals.gate(listener);
       },
+      gateRules(set) {
+        live('gateRules');
+        return registry.approvals.rules(set);
+      },
       admit(admission, options) {
         live('admit');
         admissions += 1;

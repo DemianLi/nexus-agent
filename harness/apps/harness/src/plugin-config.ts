@@ -885,11 +885,14 @@ const FOLD_STEPS = [
       );
     }
   }),
-  // 核准閘門（#1466）：**走 `registry.approvals.gate`，來源就是這一列的橋接插件**——`approval-gate-order.test.ts` 的層一仍是
+  // 核准閘門（#1466）：**走 `registry.approvals` 的 `gate`／`rules`，來源就是這一列的橋接插件**——`approval-gate-order.test.ts` 的層一仍是
   // `submit-record (submit-record)`。監聽的形狀是結構型別（`@nexus/tools` 不 import core），與 core 的 `PreToolListener` 同形。
   // 排在工具之後、投影之前：與相容層那一列「`apply` 裡先 `tools.register` 再 `approvals.gate`」同一個順序。
   foldStep(['gates'], (registry, { gates }) => {
-    for (const listener of gates) registry.approvals.gate(listener);
+    for (const gate of gates) {
+      if (gate.ruleSet === undefined) registry.approvals.gate(gate.listener);
+      else registry.approvals.rules(gate.ruleSet);
+    }
   }),
   // `tools/result` 觀察者（#1469）：走 `registry.events.on`，**和工具一起折進同一條 thread**——工具與觀察者共用同一個閉包（present 的
   // 交付表），兩者必須在同一條 thread 上成對存在，之後列被卸載也不拆開。事件的簽名由核心的事件表定（`Readonly<PipelineExecution>`、

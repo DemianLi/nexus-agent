@@ -327,7 +327,7 @@ export interface CreateNexusAgentOptions {
   readonly backgroundSubagents?: BackgroundSubagentsOptions;
   /**
    * 照哪一份設定檔組（[#2367](https://github.com/DemianLi/nexus-agent/issues/2367)），省略即 `full`。`embed`：不掛子代理（`task` 與
-   * {@link backgroundSubagents} 都不掛，給了後者就拋），工具照 `embedApprovalGate` 要核准，`subagentKinds` 缺席。
+   * {@link backgroundSubagents} 都不掛，給了後者就拋），工具照 `embedApprovalRules` 要核准，`subagentKinds` 缺席。
    */
   readonly profile?: ThreadProfile;
   /**
