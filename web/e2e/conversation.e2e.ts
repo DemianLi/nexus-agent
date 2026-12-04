@@ -188,7 +188,6 @@ describe('核准卡的四種收法（#2358）', () => {
   test('核准：這一輪結束、工具完成', async () => {
     const page = await stopAtApproval(recordTurns('已經寫進 /visitors.csv。'));
     await shot(page, `${LOOP}-approve-1-card`);
-    // 獨立頁面沒有 `size` 容器，卡的上限 `40cqb` 退回視窗高的 40%（嵌入版看元件高，#3567）。
     const capRatio = await approvalCard(page)
       .getByRole('group', { name: '要執行的內容' })
       .evaluate((node) => parseFloat(getComputedStyle(node).maxHeight) / window.innerHeight);

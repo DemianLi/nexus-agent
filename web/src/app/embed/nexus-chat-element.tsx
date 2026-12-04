@@ -73,10 +73,7 @@ export interface DefineOptions {
   readonly scriptUrl?: string;
 }
 
-/**
- * 元素自己的版面：填滿父容器，斷點跟著 `.nexus-app` 的寬度走。容器是 `size`（不只 `inline-size`）：核准卡的高度上限用 `cqb` 看元件高，
- * 找不到 `size` 容器時 `cqb` 退回視窗高（獨立頁面就是這樣）。代價是元件的高度不再由內容撐開，父容器要給高度。
- */
+/** 元素自己的版面：填滿父容器，斷點跟著 `.nexus-app` 的寬度走。 */
 const ELEMENT_CSS = `:host{display:block;inline-size:100%;block-size:100%}
 .${SHADOW_ROOT_CLASS}{block-size:100%}
 .nexus-app{container:${SHADOW_CONTAINER_NAME} / size;block-size:100%}`;

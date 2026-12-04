@@ -251,7 +251,6 @@ function EmbeddedConversation({
           {NEW_CONVERSATION_LABEL}
         </Button>
       </header>
-      {/* 對話區至少 120px：底部區再高也壓不到它以下（#3567），底部區自己收縮。 */}
       <div className="flex min-h-30 flex-1 flex-col">
         <ConversationBody
           conversation={conversation}

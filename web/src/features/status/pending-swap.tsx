@@ -97,7 +97,6 @@ export function PendingSwap({
 
   const phase = leaving ? 'out' : swapped ? 'in' : undefined;
   return (
-    // 這幾層是可收縮的直欄：放它的那一格高度不夠時，由面板裡能捲的那一塊吸收；吸收不完的在 `Card` 裡捲，不裁掉（嵌入版，#3567）。
     <div ref={zone} className="flex min-h-0 flex-col">
       <div className="motion-swap flex min-h-0 flex-col" data-phase={phase}>
         <div hidden={panel !== undefined} inert={panel !== undefined}>

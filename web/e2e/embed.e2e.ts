@@ -201,7 +201,6 @@ function shot(page: Page, name: string): Promise<void> {
   return saveShot(page, name, 'nexus-chat');
 }
 
-/** 宿主常見的角落框：固定 380×600、`overflow:hidden`、44px 標題列，元件填滿剩下的高度。把測試頁上的元件搬進去。 */
 async function moveIntoCornerBox(page: Page): Promise<void> {
   await page.evaluate(() => {
     const box = document.createElement('div');
@@ -218,7 +217,6 @@ async function moveIntoCornerBox(page: Page): Promise<void> {
   });
 }
 
-/** 元件裡會結束的動畫都跑完。面板進場帶 `scale`，量到中間那一格高度會差幾 px。 */
 async function animationsDone(page: Page): Promise<void> {
   await expect
     .poll(() =>
@@ -238,9 +236,6 @@ async function animationsDone(page: Page): Promise<void> {
     .toBe(0);
 }
 
-/**
- * 角落框裡的版面量測（CSS px），先等動畫跑完。底部區是元件最外層那一欄裡包住核准面板的那一格。
- */
 async function cornerLayout(page: Page) {
   await animationsDone(page);
   return page.evaluate(() => {
@@ -373,15 +368,12 @@ describe('Vue 頁面裡的 <nexus-chat>', () => {
       expect.soft(layout.boxScrollTop).toBe(0);
       expect.soft(layout.headerOffset).toBe(0);
       expect.soft(layout.approveBelow).toBeLessThanOrEqual(0);
-      // 上限看元件高，不看視窗高。
       expect.soft(layout.capRatio).toBeCloseTo(0.4, 3);
-      // 內容真的頂到上限、在卡內捲，下面的「卡高相同」才證明得了事。
       expect.soft(layout.paramsHidden).toBeGreaterThan(0);
       cardHeights.push(layout.cardHeight);
     }
     expect(cardHeights[1]).toBeCloseTo(cardHeights[0]!, 1);
 
-    // 框再矮一點，卡照上限放不下了：縮的是卡內的參數區，對話區停在保留值、按鈕列照樣看得到。
     await page.evaluate(
       () => (document.querySelector<HTMLElement>('#corner')!.style.height = '500px'),
     );
@@ -392,8 +384,8 @@ describe('Vue 頁面裡的 <nexus-chat>', () => {
     expect(short.approveBelow).toBeLessThanOrEqual(0);
     expect(short.boxScrollTop).toBe(0);
 
-    // 矮到卡本身都放不下：整張卡在原地用滾輪捲得到按鈕，不裁掉。不用 `scrollIntoViewIfNeeded`：它連 `overflow: hidden`
-    // 都捲得動，看不出人捲不捲得到。框先往上移：貼著視窗下緣時，headless Chrome 的滾輪捲不動這一格。
+    // 不用 `scrollIntoViewIfNeeded`：它連 `overflow: hidden` 都捲得動，看不出人捲不捲得到。
+    // 框先往上移：貼著視窗下緣時，headless Chrome 的滾輪捲不動這一格。
     await page.evaluate(() => {
       const box = document.querySelector<HTMLElement>('#corner')!;
       box.style.height = '300px';
@@ -458,7 +450,6 @@ describe('Vue 頁面裡的 <nexus-chat>', () => {
     expect(layout.transcriptHeight).toBeGreaterThanOrEqual(120);
     expect(layout.boxScrollTop).toBe(0);
 
-    // 框再矮到面板照上限也放不下：面板跟著縮、在裡面捲，送出鈕照樣釘在看得到的地方。
     await page.evaluate(
       () => (document.querySelector<HTMLElement>('#corner')!.style.height = '440px'),
     );
