@@ -36,11 +36,7 @@ import {
   v2Packages,
   violationKey,
 } from './switch-gate.js';
-import type {
-  LoadedNamespace,
-  SwitchGateInput,
-  SwitchGateViolation,
-} from './switch-gate.js';
+import type { LoadedNamespace, SwitchGateInput, SwitchGateViolation } from './switch-gate.js';
 import { repositoryRoot } from './repository-root.js';
 
 const ROOT = repositoryRoot();
