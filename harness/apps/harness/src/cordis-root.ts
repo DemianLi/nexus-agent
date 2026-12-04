@@ -222,6 +222,8 @@ export interface CordisRootOptions {
   readonly contained?: boolean;
   /** `tools.threadSource` 的授權表；不給就是出廠那一份。給只在測試用的 fixture 插件加授權用。 */
   readonly threadServiceGrants?: PluginTreeOptions['threadServiceGrants'];
+  /** 組合模式下的工具閘門授權表；不給就是出廠那一份。給只在測試用的 fixture 插件加授權用。 */
+  readonly toolGateGrants?: PluginTreeOptions['toolGateGrants'];
 }
 
 /** 一個還沒建的根。入口先拿到它，失敗與關掉的收尾才有東西可收。 */
@@ -232,6 +234,7 @@ export function createCordisRoot(options: CordisRootOptions = {}): CordisRoot {
     ...(options.threadServiceGrants !== undefined && {
       threadServiceGrants: options.threadServiceGrants,
     }),
+    ...(options.toolGateGrants !== undefined && { toolGateGrants: options.toolGateGrants }),
   });
   let booted = false;
   const shutdown = new HostShutdown();
