@@ -68,6 +68,7 @@ import { DEFAULT_RECURSION_LIMIT } from './settings/recursion-limit.js';
 import { DEFAULT_GOAL_ROUND_CAP, goalRoundCapConfigSchema } from './settings/goal-round-cap.js';
 import { DEFAULT_TURN_TIMEOUT_MS, turnTimeoutConfigSchema } from './settings/turn-timeout.js';
 import { DEFAULT_DOWNLINK_MAX_BYTES } from './bounded-event-queue.js';
+import { DEFAULT_MUX_COMPRESSION } from './wire-mux.js';
 import { DEFAULT_SSE_HEARTBEAT_INTERVAL_MS } from './wire-server.js';
 import { PROJECTION_FLUSH_MS } from './projection-coalescer.js';
 import { downlinkConfigSchema } from './settings/downlink.js';
@@ -221,10 +222,12 @@ describe('出貨的 cordis.yml', () => {
     expect(byId.get('downlink')).toEqual({
       heartbeatIntervalMs: DEFAULT_SSE_HEARTBEAT_INTERVAL_MS,
       maxQueuedBytes: DEFAULT_DOWNLINK_MAX_BYTES,
+      webSocketCompression: DEFAULT_MUX_COMPRESSION,
     });
     expect(downlinkConfigSchema.parse({})).toEqual({
       heartbeatIntervalMs: 2000,
       maxQueuedBytes: 2 * 1024 * 1024,
+      webSocketCompression: true,
     });
     // **thread 數上限與閒置逐出**（#1619，出廠打開）。出貨那一行的值必須就是 schema 的預設，同上面幾列：兩邊各寫一份數字，
     // 改了一邊忘了另一邊，`--dump-config` 印的跟沒寫 `config:` 的部署實際拿到的就會不一樣。預設是 500 條（理由 2）與 2 小時。

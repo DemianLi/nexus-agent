@@ -1185,8 +1185,6 @@ async function startServer(
   }
   // 記憶體量具（#1490）：只讀只講，預設關閉（`reportIntervalMs: 0`），開了才在起動尾端起，見 `memory-gauge.ts`。
   const memoryGaugeConfig = startupSetting(plugins, memoryGaugePlugin);
-  // 下行串流的心跳間隔與每條線的位元組上限（#1504）。**兩個消費點在兩處**：心跳間隔交給 `startWireServer`（socket 那一層），位元組上限交給
-  // `createWireHandler`（訂閱者佇列）。預設開、關不掉（`plugin-config.ts` 的 `PROTECTED_ENTRY_REASONS`）。
   const downlink = startupSetting(plugins, downlinkPlugin);
   // 探針與指標（#1535）：探針預設開，指標預設關。路由與披露在下面，token 檔在瀏覽器密鑰之後讀。
   const opsConfig = startupSetting(plugins, opsEndpointsPlugin);
@@ -2334,8 +2332,9 @@ async function startServer(
       warn: (error, request) => {
         warn(`[請求] ${request.method} ${request.path} 處理失敗，回 400：${error.message}`);
       },
-      // 下行串流的心跳間隔與斷線的那一行 warn（#1504）。**另開一個選項，不借上面的 `warn`**：那一個會把每則訊息包成「處理失敗，回 400」。
+      // **另開一個選項，不借上面的 `warn`**：那一個會把每則訊息包成「處理失敗，回 400」。
       heartbeatIntervalMs: downlink.heartbeatIntervalMs,
+      muxCompression: downlink.webSocketCompression,
       warnDisconnect: warn,
       // 請求計數（#1535）：回完每個請求算一次，面按路徑分（跟路由同一份判斷）。
       ...(opsMetrics !== undefined && {

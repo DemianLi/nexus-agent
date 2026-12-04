@@ -73,6 +73,8 @@ import type { WireTodoItem } from './todos.js';
 import type { WirePresentedFile } from './deliverables.js';
 import { WORKSPACE_CHANGES } from './workspace-changes.js';
 import type { Event } from './protocol.js';
+import { asReplyDigest, replyDigest } from './reply-digest.js';
+import type { ReplyDigest } from './reply-digest.js';
 
 /** 一則東西是誰說的。 */
 export type Attribution =
@@ -246,6 +248,10 @@ export interface AiEntry {
   readonly startedAt?: number;
   /** 講完的時刻：`message-finish`、`error`，或講到一半被停止時收尾那顆 `lifecycle` 的時刻。還在吐字就沒有。 */
   readonly settledAt?: number;
+  /**
+   * 拼出來的字跟 `message-finish` 的 {@link ReplyDigest} 對不上：畫面上這一則不可信，客戶端拿歷史那份換掉它（{@link restoreReply}）。
+   */
+  readonly mismatch?: { readonly expected: ReplyDigest; readonly actual: ReplyDigest };
 }
 
 export interface ToolEntry {
@@ -1917,6 +1923,37 @@ function attribute(state: ConversationState, namespace: readonly string[]): Attr
   return found === undefined ? { kind: 'unattributed', namespace } : { kind: 'subagent', ...found };
 }
 
+/**
+ * 把 {@link AiEntry.mismatch} 那一則的正文與推理換成歷史那一份。`source` 照 `messageId` 對；對不到、或那一則沒有記號就原樣交回。
+ */
+export function restoreReply(state: ConversationState, source: AiEntry): ConversationState {
+  const index = state.entries.findIndex(
+    (entry) =>
+      entry.kind === 'ai' &&
+      entry.mismatch !== undefined &&
+      entry.messageId !== undefined &&
+      entry.messageId === source.messageId,
+  );
+  if (index === -1) return state;
+  const { mismatch: _mismatch, reasoning: _reasoning, ...kept } = state.entries[index] as AiEntry;
+  const restored: AiEntry = {
+    ...kept,
+    text: source.text,
+    ...(source.reasoning === undefined ? {} : { reasoning: source.reasoning }),
+  };
+  const entries = [...state.entries];
+  entries[index] = restored;
+  return { ...state, entries };
+}
+
+function mismatchOf(entry: AiEntry, digest: ReplyDigest | undefined): Pick<AiEntry, 'mismatch'> {
+  if (digest === undefined) return {};
+  const actual = replyDigest(entry.text, entry.reasoning ?? '');
+  return actual.text === digest.text && actual.reasoning === digest.reasoning
+    ? {}
+    : { mismatch: { expected: digest, actual } };
+}
+
 function replace(
   entries: readonly ConversationEntry[],
   id: string,
@@ -1934,6 +1971,7 @@ interface MessageData {
   /** `text-delta` 帶 `text`，`reasoning-delta` 帶 `reasoning`（`@langchain/core` 的 `ContentBlockDelta`）。 */
   readonly delta?: { readonly type?: string; readonly text?: string; readonly reasoning?: string };
   readonly message?: string;
+  readonly digest?: unknown;
   /** 歷史重播的人話帶的 `@` 引用（#713），即時那條走 `inbox` 的 `claimed`。 */
   readonly references?: unknown;
   /** 歷史重播的人話帶的附件參照（#732），即時那條走 `inbox` 的 `claimed`。 */
@@ -2036,7 +2074,12 @@ function reduceMessage(
         ...state,
         entries: replace(state.entries, id, (entry) =>
           entry.kind === 'ai'
-            ? { ...entry, streaming: false, ...timeField('settledAt', time) }
+            ? {
+                ...entry,
+                streaming: false,
+                ...timeField('settledAt', time),
+                ...mismatchOf(entry, asReplyDigest(data.digest)),
+              }
             : entry,
         ),
       };

@@ -91,4 +91,45 @@ describe('回覆串流到一半重新整理', () => {
     expect(liveAi.messageId).toEqual(expect.any(String));
     expect(liveAi.messageId).toBe(settledAi.messageId);
   }, 30000);
+
+  it('一輪兩則回覆、第二則串流中重新整理：第一則拿得回來（#3572）', async () => {
+    served = await startScriptedServe([
+      { content: '先看一下目錄。', toolCalls: [{ name: 'ls', args: { path: '/' } }] },
+      { content: REPLY, tokenDelayMs: 150 },
+    ]);
+    const sender = await serveClient(served.running);
+    const first = await sender.openEvents(THREAD);
+    await sender.runStart(THREAD, '哈囉');
+    let starts = 0;
+    while (starts < 2) {
+      const next = await first.next();
+      if (next.done === true) throw new Error('下行在第二則回覆開頭之前就斷了');
+      const data = next.value.params.data as { event?: string };
+      if (next.value.method === 'messages' && data.event === 'message-start') starts += 1;
+    }
+
+    const reloaded = await serveClient(served.running);
+    const live = await reloaded.openEvents(THREAD);
+    const page = await reloaded.threadHistory(THREAD);
+    if (page.kind !== 'ok') throw new Error(`歷史拿不到：${page.message}`);
+    let state: ConversationState = reduceAll(emptyConversation(), page.result.events);
+    expect(state.status).toBe('running');
+
+    for (;;) {
+      const next = await live.next();
+      if (next.done === true) throw new Error('下行在 root 收尾之前就斷了');
+      state = reduceConversation(state, next.value);
+      const data = next.value.params.data as { event?: string; graph_name?: string } | null;
+      if (
+        next.value.method === 'lifecycle' &&
+        data?.graph_name === 'root' &&
+        (data.event === 'completed' || data.event === 'failed')
+      ) {
+        break;
+      }
+    }
+    const replies = state.entries.flatMap((entry) => (entry.kind === 'ai' ? [entry.text] : []));
+    expect(replies).toEqual(['先看一下目錄。', REPLY]);
+    expect(state.entries.filter((entry) => entry.kind === 'ai' && entry.mismatch)).toEqual([]);
+  }, 30000);
 });

@@ -925,8 +925,8 @@ serve 沒重開過的話面板會回來、答了接著跑；重開過就是上�
 2 拍都沒有排出去，serve 斷那一條線並在伺服器日誌記一行 `[下行] 斷開卡住的串流 …`（含路徑與卡住的位元組數，不含對話內容）。另外每條線
 排著等送的事件有位元組上限 `maxQueuedBytes`（出廠 2 MiB）：對方活著但比事件產生得慢、積壓超過上限時，只斷那一條線，其他分頁不受影響。
 **單一事件本身就超過 `maxQueuedBytes` 時**（例如極大的工具結果）**那條線也會被斷開重連**，所以調大 `spill-policy` 或讀檔的上限時，`maxQueuedBytes` 要跟著調大。斷線之後網頁走既有的重連（狀態列短暫出現「連線中斷，正在重新連線…」，接回來後重抓歷史）。**預設開、這一列關不掉**（`disabled: true`
-會在啟動時拋錯）：要放寬就把兩個數值調大；改了要重啟 serve。數值全照 dsh（`websocketHeartbeatIntervalMs` 預設 2000、漏 2 拍淘汰、
-`TerminalFollower` 的 2 MiB）。
+會在啟動時拋錯）：要放寬就把兩個數值調大；改了要重啟 serve。兩個數值全照 dsh（`websocketHeartbeatIntervalMs` 預設 2000、漏 2 拍淘汰、
+`TerminalFollower` 的 2 MiB）。同一列的第三格 `webSocketCompression` 見〈[下行 WebSocket 的壓縮](#下行-websocket-的壓縮)〉。
 
 **網頁從來不由 Vite 服務**（[#426](https://github.com/DemianLi/nexus-agent/issues/426)）：`vite` 與
 `vite preview` 會拒絕啟動。Vite 的開發伺服器會把整個 repo 的檔案交給連得到那個 port 的任何人，
@@ -1693,10 +1693,55 @@ token **不要放進命令列**（`-H "Authorization: Bearer …"` 的字串會�
 
 - **壓什麼**：網頁 bundle、CSS 與 JSON 回應（歷史頁、列表），而且只在瀏覽器的 `Accept-Encoding` 接受 gzip 時（`gzip;q=0.5, identity;q=1` 這種偏好 identity 的不壓）。已知長度小於門檻的不壓，長度未知的串流可以壓；**目前只對自帶 `Content-Length` 的回應有效**——nexus 的回應都沒有已知長度（`writeResponse` 先 `writeHead` 再寫 body），所以門檻實際上不會生效，語意跟 dsh 相同。
 - **不壓什麼**：`text/event-stream`（SSE 下行）與帶 `Content-Range` 的回應。壓縮串流會把逐顆 frame 積在緩衝裡，等於關掉 SSE 的即時性，所以 SSE 一律照原樣送；帶 range 的回應壓了位元組範圍就對不上。探針與 `/metrics` 照同一套規則：因為門檻不生效，抓取端帶 `Accept-Encoding: gzip` 時連只有 `ok` 兩個字的探針本文也會被壓（實測壓成 22 位元組），抓取端不需要這個的話不要帶。
+- **WebSocket 下行另有自己的壓縮開關**，見〈[下行 WebSocket 的壓縮](#下行-websocket-的壓縮)〉。
 - **三個旗標逐欄獨立驗**（同 dsh）：等級超出 0 到 9、門檻不是非負整數、`--compression` 不是 `none`／`gzip` 都是 usage error，在任何檔案寫入之前失敗；沒打開 gzip 時給等級或門檻照收但不生效。
 - **設定走旗標，不走 `cordis.yml` 的列**：listener 的設定（`--port`）本來就是旗標，將來的 `--host` 與 TLS（[#1547](https://github.com/DemianLi/nexus-agent/issues/1547)）也一樣。起動時決定，改了要重啟。
 - **放在反向代理後面時**（〈[放在反向代理後面](#放在反向代理後面)〉），代理也可以自己壓（nginx 的 `gzip`），跟 `serve` 這一層擇一開就好。
 - **偏離 dsh**：無。形狀照抄 dsh `packages/host/webserver/src/index.ts` 的 `createGzipMiddleware`（`:218-246`）與接在 listener 最外層的做法（`:443-457`），只是載體從 Cordis 的 `WebServer` 服務換成 `wire-server.ts`。
+
+## 下行 WebSocket 的壓縮
+
+[#3571](https://github.com/DemianLi/nexus-agent/issues/3571)。網頁與嵌入元件的下行走一條 WebSocket（`/threads/mux`、`/embed/threads/mux`），serve **預設接 `permessage-deflate`**。瀏覽器在握手時自己會提，不用改網頁；沒提的對方照原樣收送。協定不變。這跟上面 HTTP 回應的 `--compression` 是兩件事，SSE 下行照舊不壓。
+
+要關掉，在 patch 檔改 `downlink` 那一列，改了要重啟 serve：
+
+```yaml
+- id: downlink
+  config:
+    webSocketCompression: false
+```
+
+**參數是寫死的**（`harness/apps/harness/src/wire-mux.ts` 的 `MUX_DEFLATE`）：每顆訊息都壓、跨訊息保留字典（瀏覽器不提 `server_no_context_takeover` 時；提了的對方，小於 1024 byte 的訊息不壓）、等級 1、伺服器視窗 12、`memLevel` 5、zlib 的 `chunkSize` 1024。
+
+**預設開的理由**：下行的位元組幾乎都是逐顆事件重複的 JSON 信封，壓得掉九成以上；量到的代價是每條連線多約 60–290 KiB 記憶體與每顆訊息約 50 µs CPU，瀏覽器端逐字到達間隔的 p50／p95 沒有差。
+
+**量測**（macOS arm64、12 核、36 GB，2026-12-05；`node lib/serve.js` 單行程，模型是腳本，一個中文字一顆增量，是顆數最多的情況。位元組、記憶體與 CPU 的量具是 `harness/apps/harness/src/measure/ws-deflate-cli.ts`，「`ws` 原廠視窗」那幾列是暫時把 `MUX_DEFLATE` 改成只剩 `level: 1` 量的。**Linux 上沒有量過**）：
+
+一條連線、一則 1,464 字的回覆（1,490 顆訊息，文字本身 4,358 byte）：
+
+|                      | 上線位元組 | 每顆訊息 | 對文字本身 |
+| -------------------- | ---------- | -------- | ---------- |
+| 不壓                 | 約 705 KB  | 473 byte | 162 倍     |
+| 壓（出貨參數）       | 約 53 KB   | 36 byte  | 12 倍      |
+| 壓（`ws` 原廠視窗）   | 約 50 KB   | 33 byte  | 11 倍      |
+
+1,024 條連線（`DEFAULT_MUX_MAX_SOCKETS`，上限）同時看同一則 300 字的回覆、每 60 ms 一顆，不壓量 6 次、壓的兩組各 3 次。記憶體是整個 serve 行程的 `footprint`，不壓時的起點約 290 MiB：
+
+|                      | 開著閒置（每條） | 送完之後（整個行程） | serve CPU | 送完花的時間 |
+| -------------------- | ---------------- | -------------------- | --------- | ------------ |
+| 不壓                 | 15–21 KiB        | 398–518 MiB          | 6.7–7.6 s | 18.7–20.1 s  |
+| 壓（出貨參數）       | 80–92 KiB        | 618–691 MiB          | 21–24 s   | 18.5–18.6 s  |
+| 壓（`ws` 原廠視窗）   | 220–224 KiB      | 740–916 MiB          | 24–27 s   | 19.2–22.5 s  |
+
+- **記憶體怎麼估**：跑滿 1,024 條時，開壓縮（出貨參數）比不開多約 60–80 MiB（全部閒置）到 100–290 MiB（全部串流過；不壓那一欄各次本身就差約 120 MiB）。zlib 的緩衝是 native 記憶體，不算在 V8 heap 裡，吃的是〈[用 systemd 常駐](#用-systemd-常駐)〉「記憶體上限」留給 heap 以外的那 30%。`per-thread` 下這些連線在前台行程。
+- **CPU**：1,024 條同時串流時在約 18 秒的串流裡多約 15 秒 CPU（約每顆訊息 50 µs），壓縮跑在 libuv 的執行緒池，跟檔案讀寫共用。64 條、1,464 字、每 20 ms 一顆（約 31 秒）時，CPU 從 4–6 秒變約 9 秒。
+- **事件迴圈很忙時比較慢**：壓縮是非同步的、一條 socket 一次壓一顆。在一條 socket 上開 50 條串流，同時每 5 ms 強制一次完整垃圾回收：不壓 74 ms，壓 4.2 s（不強制回收時壓的那一組 33 ms）。這是人為的壓力，正常負載下沒有量到。
+- **逐字顯示**：真的 Chrome、一個分頁、680 顆增量每 20 ms 一顆，開與關各 2 次：到達間隔 p50 21.9–22.0 ms、p95 24.2–24.6 ms 沒有差，p99 從 25.6–26.0 ms 變 29.1–29.9 ms，整段時間 15.0–15.2 s。
+- **1,024 條的量法**：量測端是一個行程扛全部連線的解壓，要把量測端 `ws` 的 zlib 並行上限放寬，否則量到的是量測端自己（放寬前出貨參數那一組送完要 35–47 s）。
+
+**心跳**：壓縮是非同步的，serve 改看 TCP 那一層有沒有積壓來認「排過隊才完成的寫入」，所以不回 pong、寫入又沒有在 TCP 排隊的對方，在下行一直送的時候照樣兩拍後斷線；有排隊而排得掉的寫入照舊算活著。
+
+**什麼時候關掉**：serve 主機的 CPU 吃緊；或在 serve 前面的 TLS 代理上，擔心靠壓縮後長度推內容的側信道（CRIME／BREACH 那一類，要攻擊者能反覆注入內容又看得到密文長度）。
 
 ## 行程模型：`single` 與 `per-thread`
 
@@ -2668,7 +2713,7 @@ patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
 | `thread-search`             | 按內容搜尋以前的會話（側欄的搜尋框）；**出廠不開**                                                                             | 有（一格）                       | 關得掉（＝搜尋一律失敗） |
 | `session-reference`         | 引用別的會話：一則訊息最多引幾條、候選清單上限、每條來源最多留幾個位元組（照模型窗口算）；**出廠 3 條、候選 50、窗口的 10%**，見〈引用別的會話〉 | 有（四格，`maxReferenceBytes` 選配） | **關不掉**               |
 | `thread-capacity`           | serve 行程裡最多同時有幾條 thread，與閒置的 thread 多久之後撤出記憶體；**出廠開著**（500 條、2 小時）                           | 有（兩格）                       | **關不掉**               |
-| `downlink`                  | 下行串流的心跳間隔，與每條下行線排著等送的位元組上限；**出廠開著**                                                              | 有（兩格）                       | **關不掉**               |
+| `downlink`                  | 下行串流的心跳間隔、每條下行線排著等送的位元組上限、瀏覽器 WebSocket 的壓縮；**出廠開著** | 有（三格）                       | **關不掉**               |
 | `logger-console`            | 伺服器日誌的等級門檻與格式（文字／一行一筆 JSON）；**只有 `serve` 載**，見〈伺服器日誌的等級與格式〉；**出廠 info、文字**           | 有（五格）                       | **關不掉**               |
 | `attachment-images`         | 圖片轉碼（落盤前規範化）同時最多幾張；**只有 `serve` 載**；**出廠 2**（1 到 8），見〈送出時帶附件〉                                | 有（一格）                       | **關不掉**               |
 | `host-tools`                | 嵌入的對話框替宿主頁宣告的工具（`page__<名字>`）：哪幾支不先問人（`approval.exempt`，宿主頁宣告時的名字），與宿主頁幾毫秒沒回就交回逾時（`timeoutMs`）；**只有 `serve` 載**；**出廠空名單、30 秒**，見 [`host-page-tools-2374-design-2026-11-03.md`（封存）](https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/host-page-tools-2374-design-2026-11-03.md) | 有（兩格）                       | 關得掉（＝空名單、30 秒） |

@@ -84,6 +84,7 @@ import {
   THREAD_PROTOCOL_ERROR_PAGE_TEXT,
   THREAD_PROTOCOL_ERROR_TEXT,
 } from '@/shared/connection/thread-protocol-error';
+import { useRestoreMismatchedReplies } from '@/shared/connection/use-restore-mismatched-replies';
 import { randomUuid } from '@/shared/lib/uuid';
 
 /**
@@ -568,6 +569,8 @@ export function useConversation(options: UseConversationOptions = {}): Conversat
   const jump = useRef<{ target: number; promise: Promise<void> } | undefined>(undefined);
   const clientRef = useRef(client);
   clientRef.current = client;
+
+  useRestoreMismatchedReplies(state, { threadId, clientRef, historyEpoch, advance });
   const onFeedbackCommandRef = useRef(options.onFeedbackCommand);
   onFeedbackCommandRef.current = options.onFeedbackCommand;
 

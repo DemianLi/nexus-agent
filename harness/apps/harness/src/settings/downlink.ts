@@ -1,10 +1,9 @@
 /**
- * 下行串流的**心跳間隔與每條線位元組上限**的設定條目（[#1504](https://github.com/DemianLi/nexus-agent/issues/1504)，
+ * 下行串流的**心跳間隔、每條線位元組上限與 WebSocket 壓縮**的設定條目（[#1504](https://github.com/DemianLi/nexus-agent/issues/1504)，
  * 「底座保險絲」之外、同一條路上的第二層：卡住的分頁不再讓 serve 的記憶體跟著長，也不再把 thread 的名額釘死）。
  *
- * **這一顆不裝功能，只講設定**，`apply` 是空的，同 `thread-capacity`、`projection-flush` 那幾列：值由 `startupSetting` 在起動期讀出來，
- * 一份交給 `startWireServer`（心跳間隔），一份交給 `createWireHandler`（位元組上限）。**改了要重啟 serve**
- * （分類 `startup-read`，`plugin-row-classes.ts`）。
+ * **這一顆不裝功能，只講設定**，`apply` 是空的，同 `thread-capacity`、`projection-flush` 那幾列：值由 `startupSetting` 在起動期讀出來。
+ * **改了要重啟 serve**（分類 `startup-read`，`plugin-row-classes.ts`）。
  *
  * ## 偏離登記
  *
@@ -19,7 +18,7 @@
  *   （`MAX_MISSED_HEARTBEATS = 2`，`wire-mux.ts`），不開成設定。
  * - `maxQueuedBytes` 預設 2 MiB。
  *
- * **預設開**（demian 2026-10-17 拍板）：只有不 drain 的線才會被動到，健康的線只多收到看不見的心跳註解行。
+ * **預設開**（demian 2026-10-17 拍板）：只有不 drain 的線才會被動到，健康的線在這兩項上只多收到看不見的心跳註解行。
  *
  * ## 這一列關不掉
  *
@@ -39,6 +38,7 @@ import {
   DEFAULT_SSE_HEARTBEAT_INTERVAL_MS,
   MAX_SSE_HEARTBEAT_INTERVAL_MS,
 } from '../wire-server.js';
+import { DEFAULT_MUX_COMPRESSION } from '../wire-mux.js';
 
 /** 這一列在訊息裡叫什麼。 */
 export const DOWNLINK_PLUGIN_NAME = 'downlink';
@@ -54,6 +54,8 @@ export const downlinkConfigSchema = z.strictObject({
     .default(DEFAULT_SSE_HEARTBEAT_INTERVAL_MS),
   /** 每條下行線排著的位元組上限。正整數。 */
   maxQueuedBytes: z.number().int().positive().default(DEFAULT_DOWNLINK_MAX_BYTES),
+  /** 瀏覽器下行的 WebSocket 接不接 `permessage-deflate`。SSE 不受影響。 */
+  webSocketCompression: z.boolean().default(DEFAULT_MUX_COMPRESSION),
 });
 
 /** 驗過的設定。 */

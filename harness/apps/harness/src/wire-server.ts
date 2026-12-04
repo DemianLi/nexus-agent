@@ -197,6 +197,8 @@ export interface StartWireServerOptions {
    * 跟 {@link handler} 分開：`handler` 在 `serve` 是加上網頁與營運端點的那一層，升級只進 wire。
    */
   readonly mux?: WireMuxHandler;
+  /** {@link mux} 那條 WebSocket 接不接壓縮，見 [`wire-mux.ts`](./wire-mux.ts)。 */
+  readonly muxCompression?: boolean;
   /** socket 總數、每條的串流數、每條串流的額度；測試用，預設見 `wire-mux.ts`。 */
   readonly muxLimits?: {
     readonly maxSockets?: number;
@@ -549,6 +551,7 @@ export async function startWireServer(options: StartWireServerOptions): Promise<
       ? undefined
       : new WireMux({
           ...options.muxLimits,
+          ...(options.muxCompression !== undefined && { compression: options.muxCompression }),
           handler: options.mux,
           origin: originOf,
           heartbeatIntervalMs: options.heartbeatIntervalMs ?? DEFAULT_SSE_HEARTBEAT_INTERVAL_MS,
