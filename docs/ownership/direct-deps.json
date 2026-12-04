@@ -586,10 +586,6 @@
           "section": "peerDependencies"
         },
         {
-          "manifest": "harness/packages/nexus-plugin-plan-mode/package.json",
-          "section": "devDependencies"
-        },
-        {
           "manifest": "harness/packages/nexus-plugin-present/package.json",
           "section": "peerDependencies"
         },
