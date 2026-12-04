@@ -220,26 +220,29 @@ def guards(*names: str) -> set[str]:
 
 
 PACKAGE_MANIFEST_READERS = guards(
-    'composition-inventory', 'lib-manifests', 'migrated-plugin-gate',
+    'composition-inventory', 'lib-manifests', 'switch-gate',
     'release-scripts', 'third-party-notices', 'typecheck-projects',
 )
 VENDOR_MANIFEST_READERS = guards(
     'composition-inventory', 'lib-manifests', 'release-scripts', 'third-party-notices', 'typecheck-projects',
 )
 SCRIPT_SCANNERS = guards('session-files-single-owner', 'turn-event-literals')
-ESLINT_READERS = guards('migrated-plugin-gate', f'{SANDBOX}eslint-disable.test.ts')
+ESLINT_READERS = guards('switch-gate', f'{SANDBOX}eslint-disable.test.ts')
 PACKAGE_TS_WALKERS = guards(
     'interception-index', 'known-event-types', 'no-bare-dispatcher', 'persistence-changes', 'persistence-schema',
     'session-files-single-owner', 'session-resume-doors', 'state-readers', 'tool-error-prefix', 'turn-event-literals',
 )
-TEST_FILE_SCANNERS = guards('migrated-plugin-gate', 'no-bare-dispatcher', 'no-group-signal')
+TEST_FILE_SCANNERS = guards('switch-gate', 'no-bare-dispatcher', 'no-group-signal')
 
 GUARD_INPUT_CASES: dict[str, set[str]] = {
     'harness/native/sandbox-spawner/host/src/composition/kernel_host.rs': guards('composition-inventory'),
     'harness/apps/harness/cordis.yml': guards(
-        'composition-inventory', 'eval/assembly', 'history-source-log-default', 'release-scripts', 'tool-catalog',
+        'composition-inventory', 'eval/assembly', 'history-source-log-default', 'release-scripts', 'switch-gate',
+        'tool-catalog',
     ),
-    'harness/apps/harness/cordis.serve.yml': guards('eval/assembly', 'history-source-log-default', 'release-scripts'),
+    'harness/apps/harness/cordis.serve.yml': guards(
+        'eval/assembly', 'history-source-log-default', 'release-scripts', 'switch-gate',
+    ),
     'harness/packages/nexus-plugin-echo/package.json': PACKAGE_MANIFEST_READERS,
     'harness/packages/nexus-host-bridge/package.json': PACKAGE_MANIFEST_READERS
     | guards('packages/nexus-host-bridge/src/pair-client.test.ts'),
@@ -297,7 +300,7 @@ class ScanGuardTest(unittest.TestCase):
         for guard in plan_ci.HARNESS_SCAN_GUARDS:
             with self.subTest(guard=guard):
                 self.assertTrue((plan_ci.ROOT / actual(guard, lambda p: (plan_ci.ROOT / p).is_file())).is_file())
-        for name in ('composition-inventory', 'session-files-single-owner', 'migrated-plugin-gate'):
+        for name in ('composition-inventory', 'session-files-single-owner', 'switch-gate'):
             self.assertIn(f'apps/harness/src/{name}.test.ts', plan_ci.HARNESS_SCAN_GUARDS)
 
     def test_harness_sources_run_every_guard(self) -> None:
@@ -311,7 +314,7 @@ class ScanGuardTest(unittest.TestCase):
                 found = self.selected([path])
                 self.assertLessEqual(set(plan_ci.HARNESS_SCAN_GUARDS), found)
                 self.assertIn('apps/harness/src/composition-inventory.test.ts', found)
-                self.assertIn('apps/harness/src/migrated-plugin-gate.test.ts', found)
+                self.assertIn('apps/harness/src/switch-gate.test.ts', found)
                 self.assertIn('apps/harness/src/session-files-single-owner.test.ts', found)
 
     def test_other_changes_do_not_run_them(self) -> None:
