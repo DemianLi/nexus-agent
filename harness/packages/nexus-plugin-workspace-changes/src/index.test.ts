@@ -25,7 +25,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   createHostServicesPlugin,
@@ -52,6 +52,7 @@ import {
   directGitStarter,
   GIT_STARTER_SERVICE,
   mutationPath,
+  TurnRecorder,
   WORKSPACE_CHANGES_LIMITS,
   WORKSPACE_CHANGES_SERVICE,
   workspaceChangesConfigSchema,
@@ -59,6 +60,7 @@ import {
 import type {
   GitStarter,
   WorkspaceChanges,
+  WorkspaceChangesConfig,
   WorkspaceChangesLimits,
   WorkspaceChangesReader,
 } from './index.js';
@@ -109,6 +111,12 @@ const THREAD = 'wc';
 /** 呼叫者：root，或 `task` 委派出去的子代理。 */
 const ROOT_TOOL: SessionAddress = { kind: 'root' };
 const SUBAGENT_TOOL: SessionAddress = { kind: 'subagent', runId: 'task-1' };
+const BACKGROUND_TOOL: SessionAddress = { kind: 'subagent', runId: 'bg-0123456789ab' };
+
+/** 背景子代理的一次呼叫：thread 是它自己的日誌 id（`<root>/<runId>`）。 */
+function backgroundExecution(name: string, args: unknown, root = THREAD): PipelineExecution {
+  return { ...execution(name, args, BACKGROUND_TOOL), thread: `${root}/bg-0123456789ab` };
+}
 
 /** 一次工具呼叫在匯流排上的樣子。 */
 function execution(name: string, args: unknown, agent: SessionAddress): PipelineExecution {
@@ -147,6 +155,38 @@ async function turnStopping(registry: ReturnType<typeof createRegistry>): Promis
     step: 1,
     signal: new AbortController().signal,
   });
+}
+
+/** 直接拿假的 handle 掛一次插件，回它提供的服務。 */
+function applyPlugin(
+  config: WorkspaceChangesConfig,
+  tools: object,
+  signal: AbortSignal = new AbortController().signal,
+  on: () => void = () => undefined,
+): WorkspaceChanges {
+  const provided = createWorkspaceChangesPlugin().apply(
+    {
+      log: { info: () => undefined },
+      tools,
+      events: {
+        on: () => {
+          on();
+          return () => undefined;
+        },
+      },
+    } as unknown as Parameters<ReturnType<typeof createWorkspaceChangesPlugin>['apply']>[0],
+    config,
+    signal,
+  ) as { [WORKSPACE_CHANGES_SERVICE]: WorkspaceChanges };
+  return provided[WORKSPACE_CHANGES_SERVICE];
+}
+
+function fakeThread(root: string, over: Record<string, unknown>): Parameters<ToolThreadSource>[0] {
+  return {
+    services: { get: (name: string) => (name === WORKSPACE_ROOT_SERVICE ? root : undefined) },
+    logger: { warn: () => undefined },
+    ...over,
+  } as unknown as Parameters<ToolThreadSource>[0];
 }
 
 interface Mounted {
@@ -526,6 +566,74 @@ describe('輪的邊界', () => {
     expect(m.service.summary(event!.seq)?.files.map((file) => file.path)).toEqual(['a.md']);
   });
 
+  it('背景子代理的擷取算進 root 這一輪：它的 thread 是 `<root>/<runId>`', async () => {
+    const m = await mount({ 'a.md': 'a\n' });
+    m.log.append('turn/start', { kind: 'message', text: '委派。' });
+    await dispatchTool(
+      m.registry,
+      backgroundExecution('edit_file', { file_path: 'a.md', old_string: 'a', new_string: 'b' }),
+      () => writeFile(join(m.root, 'a.md'), 'b\n'),
+    );
+    result(m.log, 'task');
+    await m.turnStopping();
+    const [event] = m.changes();
+    expect(m.service.summary(event!.seq)?.files.map((file) => file.path)).toEqual(['a.md']);
+  });
+
+  it('別條 thread 的背景子代理不記到這一條', async () => {
+    const m = await mount({ 'a.md': 'a\n' });
+    m.log.append('turn/start', { kind: 'message', text: '委派。' });
+    await dispatchTool(
+      m.registry,
+      backgroundExecution(
+        'edit_file',
+        { file_path: 'a.md', old_string: 'a', new_string: 'b' },
+        'other',
+      ),
+      () => writeFile(join(m.root, 'a.md'), 'b\n'),
+    );
+    result(m.log, 'task');
+    await m.turnStopping();
+    expect(m.changes()).toEqual([]);
+  });
+
+  it('認不出呼叫者的呼叫不擷取：thread 對得上也不記', async () => {
+    const m = await mount({ 'a.md': 'a\n' });
+    m.log.append('turn/start', { kind: 'message', text: '改。' });
+    await dispatchTool(
+      m.registry,
+      {
+        ...execution(
+          'edit_file',
+          { file_path: 'a.md', old_string: 'a', new_string: 'b' },
+          ROOT_TOOL,
+        ),
+        agent: undefined,
+      },
+      () => writeFile(join(m.root, 'a.md'), 'b\n'),
+    );
+    result(m.log);
+    await m.turnStopping();
+    expect(m.changes()).toEqual([]);
+  });
+
+  it('背景子代理 thread 的收尾不替 root 在輪內記錄', async () => {
+    const m = await mount({ 'a.md': 'a\n' });
+    m.log.append('turn/start', { kind: 'message', text: '委派。' });
+    await m.tool('edit_file', { file_path: 'a.md', old_string: 'a', new_string: 'b' }, () =>
+      writeFile(join(m.root, 'a.md'), 'b\n'),
+    );
+    result(m.log);
+    await m.registry.dispatch.serial('agent/turn-stopping', {
+      threadId: `${THREAD}/bg-0123456789ab`,
+      step: 1,
+      signal: new AbortController().signal,
+    });
+    expect(m.changes()).toEqual([]);
+    await m.turnStopping();
+    expect(m.changes()).toHaveLength(1);
+  });
+
   it('子代理的 copy_file（#2311）：從子代理的日誌讀 meta，root 這一輪列出目的地時帶上 copiedFrom', async () => {
     const m = await mount({ 'a.md': 'one\n' });
     m.log.append('turn/start', { kind: 'message', text: '委派。' });
@@ -689,11 +797,6 @@ describe('上限與內容', () => {
     });
   });
 
-  /**
-   * 從前這裡是 `'一份只能掛一次組裝'`：工廠回的那一份帶著閉包狀態，掛第二次會靜靜地把兩次組裝
-   * 混在一起，所以用一顆 `applied` 旗標擋住。旗標沒了，擋的人換成 `services.provide`，而它擋的
-   * 理由也換了——**同一顆 plugin 掛兩次組裝現在是對的**。所以舊的那一條翻成下面兩條。
-   */
   it('另一個掛載的服務看不到這一個記下的東西', async () => {
     const m = await mount({ 'a.md': 'a\n' });
     const second = applyWorkspaceChangesTo(
@@ -786,9 +889,10 @@ describe('上限與內容', () => {
     };
     expect(files(a)).toEqual(['a-only.md']);
     expect(files(b)).toEqual(['b-only.md']);
-    for (const one of [a, b]) {
-      for (const { value } of one.registry.lifecycle.disposers()) await value();
-    }
+    for (const { value } of a.registry.lifecycle.disposers()) await value();
+    expect(files(a)).toBeUndefined();
+    expect(files(b)).toEqual(['b-only.md']);
+    for (const { value } of b.registry.lifecycle.disposers()) await value();
   });
 
   it('同一個 registry 裡提供兩次會拋，訊息指名前一個提供者', () => {
@@ -802,6 +906,100 @@ describe('上限與內容', () => {
         'workspace-changes#1',
       ),
     ).toThrow(/workspace-changes#0/u);
+  });
+});
+
+describe('同一個 thread id 重開', () => {
+  it('舊的那一份收掉（會話收尾與組裝收尾）不拿掉後來的記錄器', async () => {
+    const root = await directory('nexus-wc-reopen-');
+    const tempRoot = await directory('nexus-wc-temp-');
+    const sources: ToolThreadSource[] = [];
+    const config = workspaceChangesConfigSchema.parse({ tempRoot, git: null });
+    const provided = applyPlugin(config, {
+      threadSource: (source: ToolThreadSource) => {
+        sources.push(source);
+        return () => undefined;
+      },
+    });
+    const open = () => {
+      const cleanups: (() => unknown)[] = [];
+      let uninstall: unknown;
+      const log = new SessionRegistry('reopened').root;
+      sources[0]!(
+        fakeThread(root, {
+          join: (install: (subject: unknown) => unknown) => {
+            uninstall = install({
+              address: { kind: 'root' },
+              log,
+              rootLog: log,
+              observe: () => () => undefined,
+            });
+          },
+          onDispose: (cleanup: () => unknown) => void cleanups.push(cleanup),
+        }),
+      );
+      return { log, cleanups, uninstall: uninstall as () => void };
+    };
+    const stale = open();
+    const staler = open();
+    const current = open();
+    // 服務查得到記錄器才會叫到它的 `summary`。
+    const asked = vi.spyOn(TurnRecorder.prototype, 'summary');
+    const alive = (): number => {
+      asked.mockClear();
+      provided.serviceFor(current.log).summary(0);
+      return asked.mock.calls.length;
+    };
+    stale.uninstall();
+    expect(alive()).toBe(1);
+    for (const cleanup of staler.cleanups) await cleanup();
+    expect(alive()).toBe(1);
+    current.uninstall();
+    expect(alive()).toBe(0);
+    asked.mockRestore();
+  });
+});
+
+describe('宿主缺能力', () => {
+  const config = workspaceChangesConfigSchema.parse({ git: null });
+
+  it('沒有 tools.threadSource：掛上就拋', () => {
+    expect(() => applyPlugin(config, {})).toThrow('tools.threadSource()');
+  });
+
+  it('掛上前就中止：只回服務，不登記來源、不訂事件', () => {
+    const controller = new AbortController();
+    controller.abort();
+    const calls: string[] = [];
+    const provided = applyPlugin(
+      config,
+      {
+        threadSource: () => {
+          calls.push('source');
+          return () => undefined;
+        },
+      },
+      controller.signal,
+      () => void calls.push('on'),
+    );
+    expect(provided.serviceFor(new SessionRegistry('x').root).summary(0)).toBeUndefined();
+    expect(calls).toEqual([]);
+  });
+
+  it.each(['join', 'onDispose'])('thread 沒有 %s：這條 thread 掛不起來', (missing) => {
+    const sources: ToolThreadSource[] = [];
+    applyPlugin(config, {
+      threadSource: (source: ToolThreadSource) => {
+        sources.push(source);
+        return () => undefined;
+      },
+    });
+    const thread = fakeThread(tmpdir(), {
+      join: () => undefined,
+      onDispose: () => undefined,
+      [missing]: undefined,
+    });
+    expect(() => sources[0]!(thread)).toThrow('thread.join()、thread.onDispose()');
   });
 });
 

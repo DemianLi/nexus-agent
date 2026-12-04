@@ -34,7 +34,8 @@
  * 5. **子代理改的檔算進 root 這一輪**。dsh 不記子代理的會話（`eligible`），這一點照做：事件與摘要只在 root。
  *    dsh 的主路徑是 git 快照，子代理在這一輪裡改的檔本來就會出現在 root 的摘要裡；只有快照蓋不到的路徑、
  *    與「沒有 git」那條模式漏掉它們。所以子代理的檔案工具呼叫也在本體前擷取，記在 root 的記錄器上——
- *    結果在每一條路上都與 dsh 主路徑一樣。
+ *    結果在每一條路上都與 dsh 主路徑一樣。背景子代理的呼叫帶的 thread id 是它自己的日誌 id（`<root>/<runId>`），
+ *    監聽者去掉 `/<runId>` 找回 root 那一份。
  * 6. **Config 多兩格資料**（[#459](https://github.com/DemianLi/nexus-agent/issues/459)）。dsh 的 `Config` 只有五個
  *    上限（`src/index.ts:50-56`，`ddefc45`），我們逐格照抄，另外多了 `tempRoot`、`git` 兩格：
  *    - `tempRoot`：dsh 寫死 `tmpdir()`（`src/index.ts:134`）。
@@ -411,7 +412,8 @@ export function createWorkspaceChangesPlugin(seams: WorkspaceChangesSeams = {}) 
 /**
  * 掛三位監聽者：工具跑之前等排著的工作、本體跑之前擷取、這一輪要停時在輪內記錄。這三顆是整個行程掛一次、服務好幾條
  * thread，所以按呼叫帶的 thread id 找記錄器；認得出呼叫者（root 或子代理）才記到那條 thread 的 root 記錄器上（見檔頭偏離 5）。
- * `agent/turn-stopping` 只對 root 派，收尾那一位因此不看呼叫者。
+ * root 與同步子代理帶的是 root 的 thread id；背景子代理帶的是 `<root>/<runId>`。
+ * `agent/turn-stopping` 只對 root 派，收尾那一位因此照 payload 的 thread id 直接查。
  */
 function listenWorkspaceChanges(
   events: EventsHandle<Events, (typeof subscribes)[number]>,
@@ -419,8 +421,14 @@ function listenWorkspaceChanges(
 ): void {
   const recorderOf = (thread: string | undefined): TurnRecorder | undefined =>
     thread === undefined ? undefined : recorders.get(thread);
-  const recorderFor = (exec: PipelineExecution): TurnRecorder | undefined =>
-    exec.agent === undefined ? undefined : recorderOf(exec.thread);
+  const recorderFor = (exec: PipelineExecution): TurnRecorder | undefined => {
+    const { agent, thread } = exec;
+    if (agent === undefined) return undefined;
+    const own = recorderOf(thread);
+    if (own !== undefined || agent.kind !== 'subagent') return own;
+    const suffix = `/${agent.runId}`;
+    return thread?.endsWith(suffix) ? recorderOf(thread.slice(0, -suffix.length)) : undefined;
+  };
   // 每一顆工具都先等排著的工作，不只檔案工具：shell 這類工具也會改檔，不能搶在還沒落定的擷取前面。
   events.on('tools/pre-execute', async (exec, next) => {
     await recorderFor(exec)?.settled();

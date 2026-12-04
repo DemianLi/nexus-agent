@@ -86,6 +86,50 @@ describe('single 模式', () => {
     expect(JSON.stringify(loaded.dropped)).toContain('沒有授權訂攔截事件 tools/pre-execute');
   });
 
+  it('沒開組合模式的樹不替核心掛的列授權', async () => {
+    const root = createCordisRoot();
+    cleanup.push(() => root.dispose());
+    expect(() => root.tree.authorizeKernelListener('workspace-changes', 'tools/execute')).toThrow(
+      '沒開組合模式',
+    );
+  });
+
+  it('訂閱撤兩次只撤掉自己那一筆', async () => {
+    const module = {
+      manifest: { ...workspaceChanges.manifest, consumes: [], provides: [] },
+      apply: (handles: { events: { on(name: string, listener: unknown): () => void } }) => {
+        const undo = handles.events.on('tools/pre-execute', () => undefined);
+        handles.events.on('agent/turn-stopping', () => undefined);
+        undo();
+        undo();
+      },
+    };
+    const contributions = await mountDetached({
+      id: 'workspace-changes',
+      specifier: MODULE,
+      module: module as unknown as Parameters<typeof mountDetached>[0]['module'],
+      config: {},
+    });
+    expect(contributions.subscriptions).toHaveLength(1);
+  });
+
+  it('mountDetached 照出廠名單授權：別的模組訂 waterfall 事件被拒', async () => {
+    const module = {
+      manifest: { ...workspaceChanges.manifest, consumes: [], provides: [] },
+      apply: (handles: { events: { on(name: string, listener: unknown): () => void } }) => {
+        handles.events.on('tools/execute', () => undefined);
+      },
+    };
+    await expect(
+      mountDetached({
+        id: 'workspace-changes',
+        specifier: '@nexus/plugin-other',
+        module: module as unknown as Parameters<typeof mountDetached>[0]['module'],
+        config: {},
+      }),
+    ).rejects.toThrow('沒有授權訂攔截事件');
+  });
+
   it('manifest 的 subscribes 沒宣告的事件訂不到', async () => {
     const { manifest, apply } = workspaceChanges;
     const module = {

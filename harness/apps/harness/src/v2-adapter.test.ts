@@ -584,4 +584,36 @@ describe('events handle（single 模式、真的 Cordis 樹）', () => {
     expect(live).toEqual([]);
     await one.root.fiber.dispose();
   });
+
+  it('沒有宿主接訂閱：宣告過的事件訂了拋 Unavailable', async () => {
+    const tried: string[] = [];
+    const module = {
+      ...listening([]),
+      apply: (handles: { events: { on(name: string, listener: unknown): () => void } }) => {
+        try {
+          handles.events.on('probe/declared', () => undefined);
+        } catch (error) {
+          tried.push((error as Error).message);
+        }
+      },
+    };
+    const one = await boot({ listener: module });
+    await one.create({ id: 'listener', name: 'cordis:listener', config: {} });
+    await one.root.loader.await();
+    expect(tried).toEqual([expect.stringContaining('events.on 回 Unavailable')]);
+    await one.root.fiber.dispose();
+  });
+
+  it('manifest 沒有 subscribes：handles 裡沒有 events', async () => {
+    const seen: boolean[] = [];
+    const module = {
+      manifest: { ...v2WidgetManifest, id: 'quiet', consumes: [], provides: [] },
+      apply: (handles: object) => void seen.push('events' in handles),
+    };
+    const one = await boot({ quiet: module }, { listen: () => () => undefined });
+    await one.create({ id: 'quiet', name: 'cordis:quiet', config: {} });
+    await one.root.loader.await();
+    expect(seen).toEqual([false]);
+    await one.root.fiber.dispose();
+  });
 });
