@@ -1,6 +1,11 @@
 import type { StructuredToolInterface } from '@langchain/core/tools';
 import type { PreStepListener } from '@nexus/agent-loop';
-import type { CommandDefinition, ProjectionUnit, SessionInstaller } from '@nexus/core';
+import type {
+  CommandDefinition,
+  EventRegistrationPoint,
+  ProjectionUnit,
+  SessionInstaller,
+} from '@nexus/core';
 import type { SystemPromptAssembly } from '@nexus/system-prompt';
 import type { FoldedThreadSource } from '@nexus/tool-adapter';
 import type { ToolGateListener, ToolRegisterOptions, ToolResultListener } from '@nexus/tools';
@@ -14,6 +19,16 @@ export interface HostService {
 export interface PreStepContribution {
   readonly name: string;
   readonly listener: PreStepListener;
+}
+
+/** 一列的一位事件訂閱。列撤掉時，掛過的每條 thread 都撤下來。 */
+export interface SubscriptionContribution {
+  /**
+   * 掛到一條 thread 的匯流排；列已經撤掉就不掛。
+   *
+   * @returns thread 收掉時叫的撤除。
+   */
+  attach(events: EventRegistrationPoint): () => void;
 }
 
 /**
@@ -30,6 +45,8 @@ export interface RowContributions {
   readonly gates: readonly ToolGateListener[];
   /** 這一列登記的 `tools/result` 觀察者（#1469，`@nexus/tools` 1.3.0 的 `onResult`）。 */
   readonly resultListeners: readonly ToolResultListener[];
+  /** 這一列的事件訂閱（組合模式下 v2 列的 `events.on`）。 */
+  readonly subscriptions: readonly SubscriptionContribution[];
   /** 這一列登記的 `agent/pre-step` listener（#1474，`@nexus/agent-loop` 1.0.0 的 `preStep`）。 */
   readonly preSteps: readonly PreStepContribution[];
   /** 這一列登記的會話參與者（#1491，`@nexus/session` 1.1.0 的 `join`）。 */

@@ -85,6 +85,8 @@ export interface Manifest {
   readonly capabilities: readonly string[];
   /** 遷移期的暫時欄位，缺欄當 `v1-cordis`（讀它用 {@link contractOf}）。契約檢查依它分流。 */
   readonly contract?: Contract;
+  /** 這一列要訂閱的事件名（只有 `v2` 能寫）；葉子的 `events.on` 只收這裡列的名字。 */
+  readonly subscribes?: readonly string[];
 }
 
 /** 一份 manifest 屬於哪個契約：缺 `contract` 欄就是 `v1-cordis`，所以還沒遷的插件不用改 manifest。 */
@@ -160,6 +162,10 @@ const manifestShape = z.strictObject({
   reload: z.strictObject({ code: z.enum(CODE_RELOADS), config: z.enum(CONFIG_RELOADS) }),
   capabilities: z.array(nonEmpty),
   contract: z.enum(CONTRACTS).optional(),
+  subscribes: z
+    .array(nonEmpty)
+    .refine((names) => new Set(names).size === names.length, '事件名不能重複')
+    .optional(),
 });
 
 function lookup(value: unknown, path: string): unknown {
@@ -208,6 +214,10 @@ export function validateManifest(raw: unknown, row: string): Manifest {
       reason:
         "'coexist' 還不放行：兩版並存要等版本路由的案例驗過才收（#1416 Q4），先宣告就是沒驗過的承諾；請宣告 'restart'",
     });
+  }
+
+  if (lookup(raw, 'subscribes') !== undefined && lookup(raw, 'contract') !== 'v2') {
+    invalid.push({ field: 'subscribes', reason: "只有 contract: 'v2' 能宣告訂閱" });
   }
 
   if (missing.length > 0 || invalid.length > 0) {
