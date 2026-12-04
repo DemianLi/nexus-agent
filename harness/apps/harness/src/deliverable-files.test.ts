@@ -16,7 +16,7 @@
  * 4. **五種拒絕各有各的碼**：壓成同一個的話前端分不出該畫什麼，而畫面上看不出來。
  * 5. **上限是拒絕不是截斷**。
  *
- * **走產品組裝**（#670）：agent 是 `createCliAgent`（出貨清單、組裝點建的 backend 與沙箱控制器）組的，模型換成清單上的腳本
+ * **走產品組裝**（#670）：agent 是 `createCliAgent`（出貨清單、組裝點建的 backend、`sandbox-policy` 建的控制器）組的，模型換成清單上的腳本
  * 提供者；handler 這一層（上限、續接的 seed、header 記的根、錨）由測試明著給，因為那幾格正是各條測試要變動的東西。
  * `workspaceRoot` 取自 `createCliAgent` 回傳的那一個，就是 `serve-run.ts` 轉交的那一個。
  *

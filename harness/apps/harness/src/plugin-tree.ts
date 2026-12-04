@@ -88,6 +88,7 @@ import { createProjectionsProvider } from '@nexus/projections/provider';
 import type { ProjectionEntry, ProjectionsProviderHandle } from '@nexus/projections/provider';
 import { feedbackToken } from '@nexus/feedback';
 import { goalsToken } from '@nexus/goal';
+import { SANDBOX_MODE_SERVICE_RANGE, sandboxModeToken } from '@nexus/fs';
 import { permissionPresetsToken } from '@nexus/permission-presets';
 import { ContractError, FIBER_STATE, missingServices } from '@nexus/sdk';
 import { defineToken } from '@nexus/sdk';
@@ -208,6 +209,7 @@ const HOST_SERVICES: readonly { readonly token: ServiceToken<unknown>; readonly 
       range: PERMISSION_PRESETS_SERVICE_RANGE,
     },
     { token: sessionTelemetryToken, range: SESSION_TELEMETRY_SERVICE_RANGE },
+    { token: sandboxModeToken as ServiceToken<unknown>, range: SANDBOX_MODE_SERVICE_RANGE },
   ];
 
 /**

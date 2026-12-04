@@ -37,7 +37,7 @@
 | T3 | 檔案工具組（`tool-fs`、`tool-fs-search` 管的那組工具）留底座，還是做成插件 | 留底座，跟 `fs` 內建服務同一邊；這份不展開 | 兩列跟著工具組變成它的插件設定 |
 | T4 | 模型供應端（`live-model`、`cli-script`）是插件 | 是；`agent-default-model` 留底座設定，指向供應端那一列。型錄（宿主要列給使用者選的模型清單）由供應端用 `model.catalog@1` 提供，宿主以 M2 讀；取不到就沒有 live 模型，`--live` 起不來（`startupFailure: live` 照舊） | `live-model` 變底座設定，模型呼叫步直接內建連線 |
 | T5 | 32 列 `#settings/*` 的去處 | 29 列併進底座設定、2 列變插件（`live-model`、`cli-script`）、1 列拿掉（`history-source`） | 第 6.2 節 |
-| T6 | 命令的執行（原本的 `plugin-commands` 套件）併進底座 | 併進底座，登記處與執行同一邊；宿主不再 import 它 | `createCommandExecutor` 等三個名字改走 handle |
+| T6 | 命令的執行（原本的 `plugin-commands` 套件）併進底座 | 併進底座，登記處與執行同一邊；宿主不再 import 它 | 宿主從底座套件子路徑 `@nexus/commands/executor` import 的三個名字（`createCommandExecutor`、`CommandAttachmentRejected`、`runsWhileBusy`）改走 handle |
 | T7 | 「宿主讀插件狀態」要不要新增 manifest 的「日誌折疊狀態」宣告（第 5.1 節的 M3） | 新增，這是缺的那條接縫 | `recordedPlanMode`、`recordedSandboxMode` 改由插件自己在續接時處理 |
 | T8 | manifest 的 `reload`（第 7.3 節） | (a) 拿掉 | (b)、(c) |
 | T9 | `REQUIRED_TREE_ENTRY_IDS` 與 `ROW_RULES`（第 7.4 節） | (a) 併成一張 | (b) 分開、都納入 B18 |
@@ -168,16 +168,16 @@
 | I03 | `assembly-root.ts:89` | `GIT_STARTER_SERVICE`（`:1302`） | 供給 | M1：`workspace-changes.git-starter@1`，工作區根由宿主給 | 宿主不收錯誤（它是提供者）。沒有工作區 → 回 `Unavailable`；`workspace-changes` 那列依 `requiredWhen`（第 7.1 節）判 |
 | I03 | 同上 | `WORKSPACE_CHANGES_SERVICE`（讀，`:1477`） | **讀** | M2：宿主拿 `workspace-changes.read@1` 的 handle，政策表授權宿主 | `Unavailable`（那列沒掛）→ 宿主不帶 `workspaceChanges`，功能不出現（同今天 `undefined`）；`Expired` 重取；`ContractMismatch`→ 那個功能 fail-closed |
 | I04 | `assembly-root.ts:97` | `CONTAINED_FILESYSTEM`（`:1303`，傳成 `fsContainment`） | 供給（常數） | M5：「有沒有圍堵」是宿主的事實，介面 `fs.containment@1` 由**底座**的 manifest 宣告（`fs` 是底座服務，第 4.2 節）；常數由 codegen 出，宿主不 import 插件 | 宿主不收錯誤（它供給的是一個事實，不是呼叫）。沒有圍堵時不供給，`sandbox-policy` 看到 `Option` handle 為空而只貢獻那句不宣稱圍堵的政策（同今天） |
-| I05 | `assembly-root.ts:108` | `SandboxModeController`（類別，`:1206`） | 供給（類別） | M4＋M3：沙箱模式的狀態住進 `sandbox-policy` 自己；宿主**不建控制器**。起始值走設定（CLI 的 `--sandbox` 寫進期望樹那一列的設定欄），續接值走 M3 的日誌折疊。背景委派（`background-delegation.ts:121` 用的 `delegate`、`delegateFromLog`）改走 `sandbox.mode@1` 的 handle | 宿主對 `sandbox.mode@1` 是**呼叫端**：`Unavailable`（那列被關）→ 委派不套沙箱模式，**fail-closed**：模式取不到就拒絕委派，不放行；`Expired` 重取一次 |
-| I06 | `cli.ts:41` | `createCommandExecutor`（`:789`） | 函式 | M5：命令執行併進底座（T6），宿主呼叫的是底座的 `commands` 內建服務 | 底座服務，不會 `Unavailable`；命令定義來自登記處 |
+| I05 | `assembly-root.ts:108` | `SandboxModeController`（類別，`:1206`） | 供給（類別） | M4：沙箱模式的狀態住進 `sandbox-policy` 自己，控制器由那一列逐 thread 建，宿主**不建控制器**。控制器的起始值（續接的日誌記的值，新會話是 `--sandbox`）經逐 thread 的宿主服務 `sandboxPolicy` 交過去，不走列設定：列設定是行程級的，serve 的起始值逐 thread 不同；組裝回來之後，宿主再照權限組合 `start` 回的值靜默切一次。續接值由宿主用底座 `@nexus/core` 的 `recordedSandboxMode` 折（`@nexus/session` 轉出的是同一個；M3 未實作）。有圍堵時，宿主讀寫這一格（fence、git、`toolMode`、權限組合起始值、委派上限、背景委派）一律經 `sandbox.mode@1`（`@nexus/fs` 的 `sandboxModeToken`，服務名 `sandboxMode`）；沒有圍堵時沒有這一格，`toolMode` 照起始值 | 宿主對 `sandbox.mode@1` 是**呼叫端**，逐次取、不留 handle。有圍堵（這條 thread 有可寫根）時那一列必掛：沒掛，每次組裝都在建 fence 與組裝之前拋，重讀關掉它之後的每條新 thread 也是。掛了而取不到模式：組裝拒絕（啟動試組 `kernelRowsPending` 時放行）；fence、git 與背景委派逐次取，取不到就拋（**fail-closed**），不放行。沒有圍堵時不拍快照，委派照跑 |
+| I06 | `cli.ts:41` | `createCommandExecutor`（`:789`） | 函式 | M5：命令執行併進底座（T6），宿主 import 底座套件的子路徑 `@nexus/commands/executor`；底座不是插件，不違反 P4 | 底座套件，不會 `Unavailable`；命令定義來自登記處 |
 | I07 | `cli.ts:70` | `PLAN_COMMAND_NAME`（`:438`、`:1388`） | 常數 | M4：續接時的「計劃模式還開著」那句提示（`RESUMED_PLAN_MODE_NOTICE`，`:438`）是 plan-mode 專屬文字，移進 plan-mode 插件，由它訂閱續接事件發出；宿主只印通用的通知事件，不知道命令叫 `plan` | 不適用 |
 | I07 | 同上 | `recordedPlanMode`（`:1389`） | 日誌折疊 | M3：plan-mode 宣告 `mode` 狀態（事件 `plan/mode`，取最後一筆）；續接提示由插件自己看這份狀態發 | 不適用（宿主不再讀）；插件被關時沒有狀態，也不發提示（同今天 `commands.find(...) !== undefined` 那一條） |
 | I08 | `cli.ts:76` | `recordedSandboxMode`（`:1142`） | 日誌折疊 | M3：sandbox-policy 宣告 `mode` 狀態（事件 `sandbox/mode`，取最後一筆）；宿主用 `sandbox.mode@1` 讀 | `Unavailable`→ 續接照預設起算（同今天「沒有 fence 就照常從預設起算」），但有 `--workspace` 的衝突檢查改在 B18（`--sandbox` 與 `--workspace` 的關係屬必掛條件，第 7.2 節） |
 | I09 | `serve-run.ts:99` | `McpConnectionPool`（`:913`） | 供給（類別） | M1：同 I01 的 `mcp.pool@1`。池的實作離開 `@nexus/plugin-mcp`，放進宿主側的套件（行程級，不屬任何對話的插件）；mcp 插件只保留使用它的那一半 | 宿主不收錯誤（它是提供者）；同 I01 |
 | I10 | `serve-run.ts:100` | `recordedSandboxMode`（`:1914`） | 日誌折疊 | M3，同 I08 | 同 I08 |
-| I11 | `wire-handler.ts:171` | `createCommandExecutor`（`:2437`） | 函式 | M5，同 I06 | 同 I06 |
-| I11 | 同上 | `CommandAttachmentRejected`（`:3587`） | 類別（錯誤） | M5：變成命令執行結果的一個 variant（`attachment-rejected`，schema 在底座 manifest），不再是匯入的例外類別 | 不適用 |
-| I11 | 同上 | `runsWhileBusy`（`:3549`） | 函式 | M5：底座 `commands` 服務的方法 | 底座服務 |
+| I11 | `wire-handler.ts:171` | `createCommandExecutor`（`:2437`） | 函式 | M5：命令執行併進底座（T6），宿主 import 底座套件的子路徑 `@nexus/commands/executor`；底座不是插件，不違反 P4 | 底座套件，不會 `Unavailable`；命令定義來自登記處 |
+| I11 | 同上 | `CommandAttachmentRejected`（`:3587`） | 類別（錯誤） | M5：同 I06，例外類別隨命令執行併進底座，從 `@nexus/commands/executor` import | 不適用 |
+| I11 | 同上 | `runsWhileBusy`（`:3549`） | 函式 | M5：同 I06，函式隨命令執行併進底座，從 `@nexus/commands/executor` import | 底座套件 |
 | I12 | `thread-service-grants.ts:11` | `MCP_POOL_SERVICE`（表上 `:30`） | 授權表 | M5＋B3：變成介面 id 加版本，寫在政策表，不 import；見第 5.3 節 | 宿主是政策的維護者，不收錯誤；消費者（mcp）未授權 → `Denied`（今天是登記當下就拋），B18 在提交前就擋 |
 | I12 | `thread-service-grants.ts:11` | `MCP_HOST_ROW_SERVICE`（表上 `:31`） | 授權表 | M5＋B3：變成介面 id 加版本，寫在政策表，不 import；見第 5.3 節 | 宿主是政策的維護者，不收錯誤；消費者（mcp）未授權 → `Denied`（今天是登記當下就拋），B18 在提交前就擋 |
 | I12 | `thread-service-grants.ts:11` | `MCP_HOST_BRIDGE_SERVICE`（表上 `:32`） | 授權表 | M5＋B3：變成介面 id 加版本，寫在政策表，不 import；見第 5.3 節 | 宿主是政策的維護者，不收錯誤；消費者（mcp）未授權 → `Denied`（今天是登記當下就拋），B18 在提交前就擋 |

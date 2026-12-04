@@ -332,11 +332,8 @@ class PluginImportTest(unittest.TestCase):
         self.assertEqual(len(errors), 1)
         self.assertIn('沒有命中', errors[0])
 
-    def test_allowlist_is_only_the_direct_uses_tracked_by_3538(self) -> None:
-        listed = sorted(item.name for item in check_boundary.PLUGIN_ALLOWLIST)
-        self.assertEqual(listed, ['SandboxModeController'])
-        for item in check_boundary.PLUGIN_ALLOWLIST:
-            self.assertIn('#3538', item.reason)
+    def test_allowlist_is_empty(self) -> None:
+        self.assertEqual(check_boundary.PLUGIN_ALLOWLIST, ())
 
 
 class RepositoryTest(unittest.TestCase):

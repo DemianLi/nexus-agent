@@ -97,7 +97,7 @@ import type { GoalDriverPort, GoalRoundCap } from './goal-driver.js';
 import type { AssemblyDrop } from './agent-factory.js';
 import type { DelegationToolName, LoopAgent } from '@nexus/core';
 import { isSandboxMode, SANDBOX_MODES, ContainedFilesystemBackend } from './contained-backend.js';
-import { CONTAINED_FILESYSTEM } from '@nexus/fs';
+import { CONTAINED_FILESYSTEM, SANDBOX_MODE_SERVICE } from '@nexus/fs';
 import {
   PERMISSION_PRESETS_PLUGIN_NAME,
   PERMISSION_PRESETS_SERVICE,
@@ -108,7 +108,6 @@ import type {
   PermissionNarrowing,
   PermissionPresetsService,
 } from '@nexus/permission-presets';
-import { SandboxModeController } from '@nexus/plugin-sandbox-policy';
 import type { SandboxMode } from './contained-backend.js';
 import type { CredentialService } from './credentials.js';
 import { assertUsableMcpCredential } from './mcp-credential.js';
@@ -121,6 +120,7 @@ import type { ModelSelectionHost } from './model-selection-host.js';
 import { createFileReferencePlugin } from './file-references.js';
 import { createGitStarter } from './git-sandbox.js';
 import { createMcpGuardWrapper, createMcpSandboxWrapper } from './mcp-sandbox.js';
+import { createSandboxModeAccess } from './sandbox-mode-access.js';
 import { sharedReservedWrites } from './shared-reserved-writes.js';
 
 /** 一次呼叫解析出來的東西。`prompt` 缺席即 REPL。 */
@@ -1152,9 +1152,8 @@ export async function createCliAgent(
   // **模式是傳一個來源進去，不是一個字面值**：fence 逐次呼叫問一次，所以 `/permission` 換掉
   // 控制器那一格之後，下一次檔案變更就照新那格判（理由見 `SandboxModeSource`）。
   //
-  // **控制器建在這裡而不是模組層**，這決定了它的壽命：`serve-run.ts` 一條 thread 呼叫一次
-  // `createCliAgent`，所以一條 thread 一格。建在模組層或工廠閉包裡的話兩條 thread 會共用
-  // 同一格——一條 thread 的 `/permission read-only` 收緊到另一條 thread 的檔案工具上，
+  // **一條 thread 一格**：`serve-run.ts` 一條 thread 呼叫一次 `createCliAgent`，這次呼叫的把手只認自己那一格。
+  // 兩條 thread 共用同一格的話，一條 thread 的 `/permission read-only` 收緊到另一條 thread 的檔案工具上，
   // 而那是靜默的（見 `sandbox-mode.ts` 的模組註解）。
   // 鍵在就用它的值（`undefined` 也算：沒有圍堵）；鍵不在才退回 `--workspace`（#1775，見 `workspaceRoot` 選項）。
   const workspaceRoot = Object.hasOwn(invocation, 'workspaceRoot')
@@ -1173,8 +1172,10 @@ export async function createCliAgent(
       }
     }
   }
-  const sandboxMode = new SandboxModeController(invocation.sandbox ?? 'workspace-write');
-  // **核准政策的控制器也建在這裡**，理由同上（一條 thread 一格）。`approvals.policy` 把它的來源交給閘門與升級工具，
+  const sandboxMode = createSandboxModeAccess(
+    workspaceRoot === undefined ? (invocation.sandbox ?? 'workspace-write') : undefined,
+  );
+  // **核准政策的控制器建在這裡**，一條 thread 一格。`approvals.policy` 把它的來源交給閘門與升級工具，
   // `approvalPolicy` 服務把控制器本身交給 `approval-gate` 那一列去接日誌；**與 `approvals.enabled`（入口有沒有人在）是兩件事**。
   //
   // **起始值：續接用日誌記的，新會話由 `--sandbox` 推**（偏離，登記在 `harness/packages/nexus-plugin-permission-presets/src/index.ts` 檔頭第 1 條）：
@@ -1193,7 +1194,7 @@ export async function createCliAgent(
         new ContainedFilesystemBackend({
           rootDir: workspaceRoot,
           mode: sandboxMode.source,
-          grants: sandboxMode,
+          grants: sandboxMode.grants,
           // 多人共用主機上的使用者工作區：別人的 0600 檔、0700 目錄讀不到不讓整次搜尋失敗（#1704）。
           tolerateUnreadable: true,
           // 技能來源與記憶來源要 fold 完才知道，所以逐次讀下面填的 `settled`。
@@ -1261,9 +1262,6 @@ export async function createCliAgent(
         [MCP_SANDBOX_SERVICE]: createMcpSandboxWrapper(),
         // 沒宣告沙箱的 stdio 也跟著宿主行程走（#2197）：缺席或包不了＝照舊直接起。
         [MCP_GUARD_SERVICE]: createMcpGuardWrapper(),
-        // **有沒有圍堵是一格獨立的事實，不是控制器在不在**（#669）。`sandbox-policy` 那一列據它
-        // 分岔——有圍堵就掛控制器、升級；沒有就只貢獻那一句不宣稱圍堵的政策。兩個服務一起交，缺一個
-        // 那一列載入當場拋（有圍堵卻缺控制器）。
         ...(workspaceRoot === undefined
           ? {}
           : {
@@ -1272,7 +1270,8 @@ export async function createCliAgent(
               [GIT_STARTER_SERVICE]: createGitStarter(sandboxMode.source, workspaceRoot),
               fsContainment: CONTAINED_FILESYSTEM,
               sandboxPolicy: {
-                controller: sandboxMode,
+                thread: sandboxMode.thread,
+                ...(invocation.sandbox !== undefined && { initialMode: invocation.sandbox }),
                 rootDir: workspaceRoot,
                 // 舊 thread 的保留清單（#1960）：升級工具據它不對寫不進去的目標掛卡（#2078）。
                 ...(backend !== undefined && {
@@ -1345,7 +1344,7 @@ export async function createCliAgent(
         ...(invocation.live && {
           modelFor: liveSubagentModelFor(liveModel, invocation.credentials, invocation.requestGate),
         }),
-        ...(workspaceRoot !== undefined && { sandbox: sandboxMode }),
+        ...(workspaceRoot !== undefined && { sandbox: sandboxMode.delegation }),
       },
     }),
     toolMode: sandboxMode.source,
@@ -1355,11 +1354,11 @@ export async function createCliAgent(
     ...(invocation.attachments !== undefined && { attachments: invocation.attachments }),
     ...(invocation.spillPolicy !== undefined && { spillPolicy: invocation.spillPolicy }),
   });
+  sandboxMode.bind(services);
   settled.fs = services.get(FS_SERVICE);
   settled.memorySources = memorySources;
   // **權限組合的起始值**（#1491 Q3 (a)）：向 `permission-presets` 那一列要（它提供、折進這條 thread 的 `permissionPresets` 服務），再對兩顆控制器
-  // **靜默** `switchTo` 回來的值。呼叫點在 `createNexusAgent` 回來之後、回傳之前——控制器與 fence 早在 `createNexusAgent` 之前就建好了，
-  // 折進來的服務要等它回來才拿得到。**這時還沒有日誌接著**（`attachSessions` 在呼叫端），所以不寫事件，新會話日誌上 `sandbox/mode` 仍只有一顆；
+  // **靜默** `switchTo` 回來的值。**這時還沒有日誌接著**（`attachSessions` 在呼叫端），所以不寫事件，新會話日誌上 `sandbox/mode` 仍只有一顆；
   // 之後各參與者接日誌時才把起始值釘進去。跟以前一樣：以前也是在還沒接日誌時由那一列的 `apply` 靜默切。
   //
   // 這一步的兩種錯（跟 `--sandbox` 矛盾、起始值對不上任何一組）是逐條 thread 的，包成以 `permission-presets` 為不能少掛條目的
@@ -1371,12 +1370,21 @@ export async function createCliAgent(
     workspaceRoot === undefined
       ? undefined
       : services.get<PermissionPresetsService>(PERMISSION_PRESETS_SERVICE);
-  if (workspaceRoot !== undefined && !(presets === undefined && kernelRowsPending)) {
+  const startingMode = workspaceRoot === undefined ? undefined : sandboxMode.find();
+  const rowsMissing = presets === undefined || startingMode === undefined;
+  if (workspaceRoot !== undefined && !(rowsMissing && kernelRowsPending)) {
     if (presets === undefined) {
       await dispose().catch(() => {});
       throw new Error(
         `有 --workspace（檔案系統有圍堵），但 ${PERMISSION_PRESETS_SERVICE} 服務沒有折進這條 thread——` +
           'permission-presets 那一列沒有提供它（這條 thread 的圍堵事實沒有交到樹上，或那一列沒有起來）。',
+      );
+    }
+    if (startingMode === undefined) {
+      await dispose().catch(() => {});
+      throw new Error(
+        `有 --workspace（檔案系統有圍堵），但 ${SANDBOX_MODE_SERVICE} 服務沒有這條 thread——` +
+          'sandbox-policy 那一列沒有提供它（這條 thread 的圍堵事實沒有交到樹上，或那一列沒有起來）。',
       );
     }
     try {
@@ -1390,17 +1398,17 @@ export async function createCliAgent(
           sandboxExplicit:
             invocation.approvalPolicy === undefined && invocation.sandbox !== undefined,
         },
-        sandbox: sandboxMode.current,
+        sandbox: startingMode.current,
         approval: approvalPolicy.current,
       });
-      sandboxMode.switchTo(started.sandbox);
+      startingMode.switchTo(started.sandbox);
       approvalPolicy.switchTo(started.approval);
       permissionCatalog = started.catalog;
       permissionNarrowed = started.narrowed;
       // **冷復活的背景子代理讀回委派快照時過的上限**（#1739）：背景子代理每一輪由 host 的 `enter` 走 `delegateFromLog`，快照是委派當下寫進它自己日誌的；
       // 部署方事後把全開從組合表拿掉，root 在續接時收回了，冷復活的子代理讀回的仍是全開。只看「表＋快照」，不讀 root 當下的狀態（快照在
       // 委派時拍、冷復活只重播）；讀回時收、**不寫子代理日誌**（多寫就多一個能移動 fence 的寫入處）。偏離登記在 `@nexus/plugin-permission-presets` 檔頭第 10 條。
-      sandboxMode.setDelegationCeiling((recorded, log) => {
+      startingMode.setDelegationCeiling((recorded, log) => {
         const narrowing = presets.narrowDelegated(recorded);
         if (narrowing === undefined) return recorded;
         if (!warnedDelegationNarrowing.has(log.sessionId)) {

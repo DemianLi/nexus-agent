@@ -103,13 +103,7 @@ class PluginImport:
     reason: str
 
 
-def _direct_use(path: str, specifier: str, name: str) -> PluginImport:
-    return PluginImport(f'{HOST_SOURCE}/{path}', f'@nexus/plugin-{specifier}', name, '宿主直接用插件的類別或函式，掛 #3538 清掉')
-
-
-PLUGIN_ALLOWLIST: tuple[PluginImport, ...] = (
-    _direct_use('assembly-root.ts', 'sandbox-policy', 'SandboxModeController'),
-)
+PLUGIN_ALLOWLIST: tuple[PluginImport, ...] = ()
 
 
 @dataclass(frozen=True)

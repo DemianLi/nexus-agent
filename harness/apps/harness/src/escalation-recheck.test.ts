@@ -20,11 +20,12 @@ import {
   CONTAINED_FILESYSTEM,
   nonWideningRefusal,
   SANDBOX_ESCALATION_TOOL_NAME,
-  SandboxModeController,
+  type SandboxModeController,
   unaskedRefusal,
 } from '@nexus/plugin-sandbox-policy';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { createSandboxModeAccess } from './sandbox-mode-access.js';
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { shippedPlugins } from './fixtures.js';
@@ -93,14 +94,14 @@ interface Built {
 }
 
 async function assemble(loop: (typeof LOOPS)[number]): Promise<Built> {
-  const controller = new SandboxModeController('read-only');
+  const sandbox = createSandboxModeAccess();
   const approvalPolicy = new ApprovalPolicyController('ask');
   const backend = new ContainedFilesystemBackend({
     rootDir: root,
-    mode: controller.source,
-    grants: controller,
+    mode: sandbox.source,
+    grants: sandbox.grants,
   });
-  const { agent, dispose } = await createNexusAgent({
+  const { agent, dispose, services } = await createNexusAgent({
     model: new ScriptedChatModel({ turns: TURNS }),
     backend,
     plugins: [
@@ -109,13 +110,15 @@ async function assemble(loop: (typeof LOOPS)[number]): Promise<Built> {
         approvalPolicy,
         channel: deriveApprovalChannel({ awaitsAnswer: true }),
         fsContainment: CONTAINED_FILESYSTEM,
-        sandboxPolicy: { controller, rootDir: root },
+        sandboxPolicy: { thread: sandbox.thread, initialMode: 'read-only', rootDir: root },
       }),
       sandboxPolicyRow!,
     ],
     checkpointer: new MemorySaver(),
     agentLoop: loop,
   });
+  sandbox.bind(services);
+  const controller = sandbox.require() as SandboxModeController;
   const streaming = agent as unknown as Streaming;
   const options = { version: 'v3', configurable: { thread_id: 't' } };
   const drain = async (input: unknown): Promise<StreamEvent[]> => {
