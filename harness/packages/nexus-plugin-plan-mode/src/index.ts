@@ -375,8 +375,7 @@ export type PlanModePluginOptions = z.input<typeof planModeConfigSchema>;
 /**
  * 從一串事件讀出最後一次的模式。
  *
- * 給讀日誌的人用——這個套件的續接提示、測試。**不看 `session/end-seed`**：模式跨得過那顆
- * 標記，理由見檔頭。
+ * **不看 `session/end-seed`**：模式跨得過那顆標記，理由見檔頭。
  *
  * @param events - 一份日誌的事件。
  * @returns 最後一顆 `plan/mode` 的值；一顆都沒有時是 `undefined`，由呼叫端決定初值。
@@ -617,14 +616,18 @@ function createExitPlanModeTool(
   };
 }
 
+function resumedWithPlanOn(events: readonly SessionEvent[]): boolean {
+  return (
+    events.some((event) => event.type === 'session/end-seed') && recordedPlanMode(events) === true
+  );
+}
+
 /**
  * 掛在一條 thread 上：接上 root 那份日誌、折它的 `plan/mode`，再登記指引那一段。
  *
  * - **會話參與者**（`thread.join`）：**只管 root**，同 goal：模式是人對這個會話選的，subagent 沒有人可以選。接上時把這份日誌的模式登記進
  *   這次掛載的狀態表，退出工具、`/plan` 與 pre-step 監聽者都從那裡讀。
  * - **pre-step 監聽者**（`thread.on('agent/pre-step')`）：交出這條 thread 的 root 日誌排著的待關，見檔頭「模式在下一個模型步驟之前才關」。
- * - **續接提示**：接上的 root 日誌是續接回來的、最後記的模式是開著、而宿主沒有人可以回答時，交一行
- *   {@link RESUMED_PLAN_MODE_NOTICE} 給宿主呈現（`SessionSubject.notify`）。有人可以回答的入口（web）計劃交得出去，不講。
  * - **段**（`thread.section`）：指引那一段（{@link PLAN_POLICY_SECTION_NAME}），模式生效才接。段在模型呼叫那一刻才判，在 pre-step 交完待關之後
  *   （#2414）；記憶由基座最內層接，所以照樣在指引後面。
  *
@@ -639,7 +642,6 @@ function createExitPlanModeTool(
  * @param forCall - 認這一次呼叫屬於哪份日誌。
  * @param config - 驗過的設定。
  * @param state - 這次掛載的狀態表。
- * @param channel - 這一次有沒有人可以回答；接上日誌那一刻問。
  * @throws 宿主的 `ToolThread` 沒有 `join`，或 `on` 不收 `agent/pre-step`（`@nexus/tools` 2.11.0 起）。
  */
 function mountPlanModeThread(
@@ -665,12 +667,7 @@ function mountPlanModeThread(
     const detach = state.attach(session);
     attachedHere.add(session);
     sessionsHere.set(subject.log, session);
-    // 只看日誌上記著的那一格，不看 `startActive`：講的是「從續接的日誌來」。
-    if (
-      channel()?.kind !== 'human' &&
-      subject.log.events.some((event) => event.type === 'session/end-seed') &&
-      recordedPlanMode(subject.log.events) === true
-    ) {
+    if (channel()?.kind !== 'human' && resumedWithPlanOn(subject.log.events)) {
       subject.notify?.(RESUMED_PLAN_MODE_NOTICE);
     }
     return () => {

@@ -23,7 +23,6 @@ describe('@nexus/session 是 @nexus/core 的單向轉出', () => {
     expect(session.foldTurn).toBe(core.foldTurn);
     expect(session.initialTurnFold).toBe(core.initialTurnFold);
     expect(session.turnView).toBe(core.turnView);
-    // sandbox-policy 續接時讀起始 mode；宿主直接從 core 拿同一支（#3468）。
     expect(session.recordedSandboxMode).toBe(core.recordedSandboxMode);
   });
 

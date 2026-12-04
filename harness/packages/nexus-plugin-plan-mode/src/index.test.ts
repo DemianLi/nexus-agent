@@ -1048,7 +1048,6 @@ describe('狀態表以 root 日誌為鍵（#2551）', () => {
 });
 
 describe('續接回來的提示（`SessionSubject.notify`）', () => {
-  /** 掛好計劃模式、接上一份日誌，回這一次交給宿主呈現的話。 */
   async function noticesOn(
     channel: 'human' | 'policy-never',
     log: SessionLog,

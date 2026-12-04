@@ -68,7 +68,6 @@ export { currentTurnStart, sourceKwargs } from '@nexus/core';
 // 兩支讀日誌的述詞（#1625）：「這一顆開不開新的邏輯輪」與「這一顆會不會進模型」（含 `compaction/summary`，time-context 讀它）。
 // 本來就住在 core 的 `session-log.ts`，這裡單向轉出。
 export { isLogicalTurnStart, isModelVisibleEvent } from '@nexus/core';
-// 續接時讀日誌上最後一顆 `sandbox/mode`（#3468）：`sandbox-policy` 與宿主讀同一支。實作住在 core，這裡單向轉出。
 export { recordedSandboxMode } from '@nexus/core';
 
 // 輪的 fold（`@nexus/core` 的 `turn-fold.ts`，#3364）：goal 的「往回追到人」與 time-context 的「這一輪」讀它，不自己推導輪界（#3367）。

@@ -8,13 +8,11 @@
 /** 樹上那一列的插件名：橋接列的 `origin.name` 取它，embed 的審批靠它認出 mcp 的工具。 */
 export const MCP_PLUGIN_NAME = 'mcp';
 
-/** 宿主交連線池的服務名。 */
 export const MCP_POOL_SERVICE = 'mcp:pool';
 
 /** 不是建立那一份的取用，最多等第一次連線多久（毫秒），見 `@nexus/plugin-mcp` 的 `pool.ts` 檔頭的偏離。 */
 export const FIRST_CONNECT_WAIT_MS = 5_000;
 
-/** 宿主交憑證服務的服務名。 */
 export const MCP_CREDENTIALS_SERVICE = 'mcp:credentials';
 
 /**

@@ -162,7 +162,6 @@ export interface FsContainment {
   readonly kind: 'contained-filesystem';
 }
 
-/** 組裝點交 {@link FS_CONTAINMENT_SERVICE} 時用的那顆值（組裝點與手掛測試共用，免得各自拼字面量）。 */
 export const CONTAINED_FILESYSTEM: FsContainment = { kind: 'contained-filesystem' };
 
 /**

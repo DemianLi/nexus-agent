@@ -206,8 +206,6 @@ export interface SandboxPolicyService {
   readonly reservedReason?: (target: string) => Promise<string | undefined>;
 }
 
-// 這三個名字與型別定義在 `@nexus/fs`（#3468），這裡轉出。圍堵事實的那一格對應 dsh 的 `ctx.fs.sandboxMode`
-// （capability fact，`packages/fs/tool-fs/src/sandbox.ts:7`）。
 export { CONTAINED_FILESYSTEM, FS_CONTAINMENT_SERVICE, SANDBOX_POLICY_SERVICE };
 export type { FsContainment };
 

@@ -609,7 +609,6 @@ async function applyShared(
   thread.onDispose(unregisterSource);
 }
 
-/** 樹上那一列的插件名，見 `@nexus/tools` 的 {@link MCP_PLUGIN_NAME}。 */
 export const name = MCP_PLUGIN_NAME;
 
 /** 要宿主的工具接縫 `^2.6.0`：`threadSource` 從 2.5.0 起、`ToolThread.section` 從 2.6.0 起。 */

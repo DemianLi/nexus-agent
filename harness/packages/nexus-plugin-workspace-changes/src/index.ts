@@ -78,7 +78,6 @@ import { TurnRecorder } from './recorder.js';
 export { copyMetaOf, mutationPath } from './capture.js';
 export type { CopyMeta } from './capture.js';
 export { directGitStarter, GitRunner, resolveGitExecutable } from './git.js';
-// 兩個服務名定義在 `@nexus/core`（#3468），這裡轉出。改動紀錄的服務位址同 dsh 的 `ctx.workspaceChanges`。
 export { GIT_STARTER_SERVICE, WORKSPACE_CHANGES_SERVICE };
 export type { GitOutcome, GitProcess, GitStart, GitStarter, GitStartFailure } from './git.js';
 export { TurnRecorder } from './recorder.js';

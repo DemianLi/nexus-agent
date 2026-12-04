@@ -1,7 +1,4 @@
-"""web 與 `harness/` 的邊界檢查（字串比對；掃 `web`、`harness/apps/harness` 與 `harness/scripts`，後兩者算 harness 一側），
-加上宿主與插件的邊界：`harness/apps/harness/src` 的非測試檔不准 import `@nexus/plugin-*` 的值（[#3468](https://github.com/DemianLi/nexus-agent/issues/3468)）。
-`*.test.ts`、`*.fixture.ts` 與 `fixtures.ts` 是測試用的組裝，不查；`import type` 與 `typeof import()` 不算值，靜態與動態 `import()`、
-`require()`、轉出都算。放行的只有 `PLUGIN_ALLOWLIST` 逐一列出的「檔案、套件、名字」。
+"""web 與 `harness/` 的邊界檢查（字串比對；掃 `web`、`harness/apps/harness` 與 `harness/scripts`，後兩者算 harness 一側）。
 
 只看程式碼裡的字串字面值與樣板字串的靜態片段，不做資料流分析：變數拼出來的路徑、
 `--filter '@nexus/web'` 這類參數字串、`node_modules/@nexus/web/dist` 這類安裝後的路徑都不保證抓得到，留給拆倉後的實體邊界。
@@ -100,8 +97,6 @@ PLUGIN_PREFIX = '@nexus/plugin-'
 
 @dataclass(frozen=True)
 class PluginImport:
-    """宿主非測試檔裡放行的一個插件值：檔案、套件與名字三格都對上才放行。"""
-
     path: str
     specifier: str
     name: str
@@ -433,7 +428,6 @@ STATIC_CLAUSE = re.compile(r"""(?:^|[;}\n])\s*(?:import|export)\b(?P<clause>[^;'
 
 
 def imported_names(clause: str) -> list[str]:
-    """`import`／`export` 到 `from` 之間那一段帶進來的**值**名字（改名取原名）；只有型別時是空的。"""
     clause = clause.strip()
     if re.match(r'type\b(?!\s*(,|$))', clause):
         return []
@@ -455,10 +449,6 @@ def imported_names(clause: str) -> list[str]:
 
 
 def plugin_values(text: str) -> list[tuple[int, str, str]]:
-    """一份原始碼裡對 `@nexus/plugin-*` 的值引用：(行號, specifier, 名字)。型別引用不列。
-
-    認不出形狀的靜態寫法一律當成值（寧可誤擋）。變數拼出來的 specifier 抓不到。
-    """
     found: list[tuple[int, str, str]] = []
     for lit in string_literals(text):
         if not lit.value.startswith(PLUGIN_PREFIX):

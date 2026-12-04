@@ -1370,7 +1370,6 @@ async function runLaunched(
             `${formatConversationRestore(restored, built.historySource)}；` +
             `${invocation.workspace === undefined ? '虛擬檔案系統與' : ''}會話歷史檔沒有回來）`,
     );
-    // 外掛接上日誌時交給人看的話（今天只有計劃模式續接回來還開著那一句，由 `@nexus/plugin-plan-mode` 自己判）。
     for (const notice of built.sessionNotices()) {
       printer.log(notice);
     }

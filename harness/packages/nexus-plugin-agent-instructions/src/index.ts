@@ -166,7 +166,6 @@ export const AGENT_INSTRUCTIONS_MARKER = 'nexus.agentInstructions';
  */
 export const INJECTION_DEFERRED_BYTES_KEY = 'nexus_injection_deferred_bytes';
 
-// 候選檔定義在 `@nexus/fs`（#3468），這裡轉出。照 dsh `src/config.ts:11-13` 的 `instructionFileCandidates` 與 `localInstructionFileCandidates`。
 export { INSTRUCTION_FILE_CANDIDATES };
 
 /**

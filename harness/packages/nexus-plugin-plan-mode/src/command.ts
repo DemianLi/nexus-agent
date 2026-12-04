@@ -80,9 +80,5 @@ export const PLAN_ALREADY_INACTIVE_MESSAGE = '本來就不在計劃模式裡。'
 
 /**
  * 續接回來的計劃模式開著、而這個入口收不了核准時，接上日誌那一刻對打指令的人講的那一行（`SessionSubject.notify`）。
- *
- * **這是 [#251](https://github.com/DemianLi/nexus-agent/issues/251) 第二刀才走得到的狀態。** 計劃模式搬進日誌之前，它跨不過重啟；
- * 現在跨得過，而收不了核准的入口（今天是 CLI）上模型交出去的計劃會被確定性拒絕，唯一的出路是人打 `/plan off`。
- * 等模型被拒了才知道原因太晚，所以在一開始就講。
  */
 export const RESUMED_PLAN_MODE_NOTICE = `計劃模式：開著（從續接的日誌來）。這個入口收不了核准，計劃交不出去——要動手就先 /${PLAN_COMMAND_NAME} off。`;

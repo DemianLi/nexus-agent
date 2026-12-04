@@ -239,7 +239,6 @@ describe('計劃模式跟著回來', () => {
     // **接回來的是一個 CLI 收不了核准的狀態**：計劃交不出去，唯一的出路是人打 `/plan off`。
     // 以前這個狀態跨不過重啟，現在跨得過，所以要在一開始就講，不是等模型被拒了才知道。
     expect(once.stdout).toContain(RESUMED_PLAN_MODE_NOTICE);
-    // 那一行是插件經 `SessionSubject.notify` 交出來的：原樣印（不加前綴）、走 stdout、排在開場披露裡。
     const lines = once.stdout.split('\n');
     const noticeAt = lines.indexOf(RESUMED_PLAN_MODE_NOTICE);
     expect(noticeAt).toBeGreaterThan(lines.findIndex((line) => line.startsWith('會話日誌：')));

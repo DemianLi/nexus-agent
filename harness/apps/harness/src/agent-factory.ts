@@ -1109,9 +1109,6 @@ export async function createNexusAgent(options: CreateNexusAgentOptions) {
        * 外掛在 `apply` 裡交出的警告（#751，`registry.logger`），例如 MCP 連不上而照樣掛上。呼叫端跟掉了的列印在同一段。
        */
       warnings: registry.logger.warnings(),
-      /**
-       * 會話參與者交給人看的話（`SessionSubject.notify`，#3468），依交出的順序。`attachSession` 之後才有；今天只有 CLI 印。
-       */
       sessionNotices: (): readonly string[] => [...sessionNotices],
       /**
        * 組裝完之後外掛**執行期**交出的警告（#1099，`registry.logger.bind()`），例如 MCP 掉線重連的進度。外掛不自己寫標準錯誤，
