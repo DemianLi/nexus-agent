@@ -1,11 +1,8 @@
 /**
  * MCP 那一列的核准宣告（[#1622](https://github.com/DemianLi/nexus-agent/issues/1622)）：哪些工具要先讓人看過。
  *
- * 宣告寫在那一列的 `approval`，編成一組核准閘門規則，經逐條 thread 的 `thread.gateRules()` 登記（`index.ts` 的 `mountServer`
- * 與 `applyShared`），宿主轉給這條 thread 的 `registry.approvals.rules()`，跟其他核准閘門同一條 waterfall。
- * 規則**只有 `ask`，沒比到的交給下一位**；回 `ask` 之後的事（政策 never、沒有管道、背景子代理、人按不允許）全在 core 的
- * `nexusApprovalGate` 中介層，碼也沿用那裡的 `APPROVAL_*`。**絕不回 `allow`**：不呼叫 `next()` 的 `allow` 會把排在後面的
- * 閘門整條吃掉（`harness/apps/harness/src/approval-gate-order.test.ts` 釘著）。
+ * 回 `ask` 之後的事（政策 never、沒有管道、背景子代理、人按不允許）全在 core 的
+ * `nexusApprovalGate` 中介層，碼也沿用那裡的 `APPROVAL_*`。
  *
  * 宣告寫在 MCP 那一列：內部系統的寫入全走 MCP，「哪台、哪幾支要人看過」是部署方的業務判斷，要能寫在設定裡。
  *

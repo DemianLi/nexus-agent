@@ -886,7 +886,7 @@ const FOLD_STEPS = [
     }
   }),
   // 核准閘門（#1466）：**走 `registry.approvals` 的 `gate`／`rules`，來源就是這一列的橋接插件**——`approval-gate-order.test.ts` 的層一仍是
-  // `submit-record (submit-record)`。監聽的形狀是結構型別（`@nexus/tools` 不 import core），與 core 的 `PreToolListener` 同形。
+  // `submit-record (submit-record)`。函式閘門的形狀是結構型別（`@nexus/tools` 不 import core），與 core 的 `PreToolListener` 同形；規則閘門交的是資料。
   // 排在工具之後、投影之前：與相容層那一列「`apply` 裡先 `tools.register` 再 `approvals.gate`」同一個順序。
   foldStep(['gates'], (registry, { gates }) => {
     for (const gate of gates) {

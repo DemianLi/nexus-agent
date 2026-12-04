@@ -281,16 +281,16 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
 - **工具接縫 2.12.0：核准閘門規則**（`@nexus/tools`，#2572）。`ToolRegistry` 與 `ToolThread` 各多一個**選配**方法 `gateRules(set)`：把一位閘門寫成資料。用的宣告 `^2.12.0`；不呼叫它的不受影響。**要登記閘門就用它**。
   - **形狀**：`{ rules, tightenOnly? }`。`rules` 照順序比，第一條命中的定案；每條是 `match`（`names`、`prefix`、`owner`、`any`）加 `decision`（`pass`、`ask`、`deny`），後兩種帶 `reason`（字串與 `{ slot: 'name' | 'after-prefix' }` 的陣列）。`pass` 與沒有一條命中都是交給下一位閘門。**沒有 `allow`**。
   - **看得到什麼**：只有工具名與登記那個工具的插件名，不看參數、不看日誌。要看這兩樣的條件寫不成規則。
-  - **登記時**複製一份（之後改原物件不影響），形狀不對拋 `TypeError`。規則閘門跟函式閘門在同一條 waterfall 上，照登記順序。
-  - **一份向量**：`harness/native/sandbox-spawner/approval-vectors.json` 釘住規則、管道、政策與一次呼叫得出的決定與拒絕碼。Rust 組合行程要判同一批規則，改語意要一起改它。
-  - **`gate(listener)` 是退路**：給寫不成資料的條件。它跑在插件所在的行程裡，組合模式下那是葉子：葉子被攻破時，這位閘門的答案不算數。
-  - **組合模式**：授權名單與 `gate` 同一份；登記的規則一律強制 `tightenOnly: true`，後面的閘門先跑，取較嚴的。
+  - **登記時**複製一份（之後改原物件不影響）。形狀不對拋 `TypeError`：`thread.gateRules` 在登記當下拋；`tools.gateRules` 登記時只複製，到那一列折進每條 thread 的 `registry.approvals.rules` 時才驗、才拋。規則閘門跟函式閘門在同一條 waterfall 上，照登記順序。
+  - **一份向量**：`harness/native/sandbox-spawner/approval-vectors.json` 釘住規則、管道、政策與一次呼叫得出的決定與拒絕碼，今天只有 `harness/packages/nexus-core/src/gate-rules.test.ts` 讀它；改語意要一起改它。Rust 組合行程還沒有規則的求值，搬進 Rust 是 [`design/plugin-contract-and-kernel.md`](design/plugin-contract-and-kernel.md) 第 5.10 節定的方向。
+  - **`gate(listener)` 是退路**：給寫不成資料的條件。今天兩種閘門都在對話行程裡判（組合模式下那就是葉子），葉子被攻破時兩種的答案都不能當數；規則是資料，之後能交給 Rust 組合行程判，函式不行。
+  - **組合模式**：授權名單與 `gate` 同一份；登記的規則一律改成 `tightenOnly: true`：後面的閘門照跑，取較嚴的，一樣嚴取後面的。
 - **工具接縫 1.2.0：核准閘門**（`@nexus/tools`，#1466 Q1 (a)）。`ToolRegistry` 多一個**選配**方法 `gate(listener)`：登記一位 pre-execute 閘門，`(exec, next) => allow | deny | ask`，鏈底 `allow`（照 dsh
   `ctx.on('tools/pre-execute')` 的 waterfall）。**消費者**宣告 `^1.2.0`，並在呼叫前檢查 `gate` 存在（`1.0.0`／`1.1.0` 的提供者沒有它，缺就是啟動失敗而不是靜靜少一道閘）。**折進去**：
-  `RowContributions.gates` → `registerFolded` 逐位進這條 thread 的 `registry.approvals.gate`，**來源仍是那一列的 `name`（`submit-record (submit-record)`）**，
+  `RowContributions.gates` → `registerFolded` 逐位進這條 thread 的 `registry.approvals.gate`（規則閘門走 `.rules`），**來源仍是那一列的 `name`（`submit-record (submit-record)`）**，
   所以 `approval-gate-order.test.ts` 的順序守衛與問人時顯示的來源都不變；問人仍走 `nexusApprovalGate` 中介層（管道、政策、確定拒絕照舊，CLI headless 與背景子代理仍是 policy-never）。
   次版號升級：既有消費者（`echo`、`ask-user`、`todo` 等）不呼叫它，照常。
-  **組合模式**（#3465）：`tools.gate`、`thread.gate` 與兩者的 `gateRules` 只有模組在 `harness/apps/harness/src/tool-gate-grants.ts` 上的列叫得到（出廠是 mcp 與 submit-record），其他列拋 `Denied`；答案只能讓判定更嚴（`tighten-only-gate.ts`：後面的閘門一律先跑，deny > ask > allow 取較嚴的）。
+  **組合模式**（#3465）：`tools.gate`、`thread.gate` 與兩者的 `gateRules` 只有模組在 `harness/apps/harness/src/tool-gate-grants.ts` 上的列叫得到（出廠是 mcp 與 submit-record），其他列拋 `Denied`；答案只能讓判定更嚴，deny > ask > allow 取較嚴的（函式閘門包一層 `tighten-only-gate.ts`，後面的閘門一律先跑；規則閘門被改成 `tightenOnly: true`，由 `harness/packages/nexus-core/src/gate-rules.ts` 取較嚴的）。
 - **工具接縫 1.3.0：`tools/result` 觀察者**（`@nexus/tools`，#1469 Q1 (a)）。`ToolRegistry` 多一個**選配**方法 `onResult(listener)`：登記一位工具結果的觀察者，`(exec, result) => void | Promise<void>`，
   `exec` 帶 `callId`、`name`、`args`、`agent`（root 或子代理 `runId`，認不出是 `undefined`）與 `thread`（#1418 要的逐條 thread 暫存鍵），`result` 只暴露 `isError`——**全是結構型別寫在 `@nexus/tools` 裡，套件不 import core**。
   **消費者**宣告 `^1.3.0`，並在 `apply` 裡檢查 `onResult` 存在（`1.2.0` 以前的提供者沒有它，缺就是**掛載失敗**而不是靜靜不交付，前例是 submit-record 對 `gate()`）。**折進去**：提供者記下登記者是哪一列，

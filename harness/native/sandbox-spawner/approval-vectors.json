@@ -1,5 +1,5 @@
 {
-  "description": "核准閘門規則、管道與政策怎麼判的共用樣本：TS 的 gateRulesListener 加 settleApproval（harness/packages/nexus-core/src/gate-rules.ts、approval.ts）與 Rust 組合行程跑同一份。gates 照登記順序；沒寫 owner 是查不到登記者。",
+  "description": "核准閘門規則、管道與政策怎麼判的共用樣本：TS 的 gateRulesListener 加 settleApproval（harness/packages/nexus-core/src/gate-rules.ts、approval.ts）今天跑它；Rust 組合行程的判斷函式要跑同一份。gates 照登記順序；沒寫 owner 是查不到登記者。",
   "cases": [
     {
       "name": "沒有閘門就放行",

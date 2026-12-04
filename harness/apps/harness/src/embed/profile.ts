@@ -118,8 +118,6 @@ export function hostToolApprovalReason(name: string): string {
  *
  * 宿主頁工具（`page__<name>`，#2374）看 serve 設定的免核准名單（`host-tools` 那一列，營運者定），名單上的不問、其餘都問；宿主頁自己怎麼宣告都不算。
  *
- * 只回 `ask` 或交給下一位，**沒有 `allow`**：`allow` 會把排在後面的閘門整條吃掉（`approval-gate-order.test.ts`）。
- *
  * @param hostToolExempt - 宿主頁工具的免核准名單，宣告時的名字（不帶 `page__`）。
  */
 export function embedApprovalRules(

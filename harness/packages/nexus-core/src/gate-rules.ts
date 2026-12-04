@@ -1,12 +1,3 @@
-/**
- * 宣告式閘門規則的判斷（[#2572](https://github.com/DemianLi/nexus-agent/issues/2572)）。規則的型別在 `@nexus/tools`。
- *
- * 判斷只看工具名與登記那個工具的插件，不看參數、不看日誌。**Rust 組合行程要判同一批規則**，兩邊的行為由
- * `harness/native/sandbox-spawner/approval-vectors.json` 綁住：改這裡的語意要一起改那份向量。
- *
- * @module
- */
-
 import type { ToolGateMatch, ToolGateRule, ToolGateRuleSet } from '@nexus/tools';
 
 import type { PreToolDecision, PreToolListener, ToolExecution } from './approval.js';
@@ -84,8 +75,6 @@ function assertRule(rule: ToolGateRule): void {
   }
 }
 
-const ruleSets = new WeakMap<PreToolListener, ToolGateRuleSet>();
-
 /**
  * 把一位規則閘門變成核准 waterfall 上的一位 listener，跟函式閘門排在同一條鏈上。
  *
@@ -105,11 +94,5 @@ export function gateRulesListener(
     if (copy.tightenOnly !== true) return own;
     return next().then((later) => (STRICTNESS[own.kind] > STRICTNESS[later.kind] ? own : later));
   };
-  ruleSets.set(listener, copy);
   return listener;
-}
-
-/** 這位 listener 是規則編出來的話，交出它的規則；函式閘門是 `undefined`。 */
-export function gateRuleSetOf(listener: PreToolListener): ToolGateRuleSet | undefined {
-  return ruleSets.get(listener);
 }

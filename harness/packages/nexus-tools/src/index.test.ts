@@ -64,7 +64,6 @@ describe('@nexus/tools 的定義', () => {
     // 2.9.0（#2575）：工具事件的視圖帶 `shape`、`command` 視圖帶內容、execute 能只換 `Command` 裡那一則；三顆改成 core 監聽者。
     // 2.10.0（#2358）：`exec.interrupt` 多一種寫明的拒絕 `HumanInputUnavailable`。
     // 2.11.0（#2358）：`ToolThread.on` 多收 `'agent/pre-step'`。
-    // 2.12.0（#2572）：多 `gateRules`，閘門可以用規則登記。
     expect(TOOLS_CONTRACT_VERSION).toBe('2.12.0');
     expect(TOOLS_CONTRACT_VERSION.split('.')[0]).toBe('2');
   });

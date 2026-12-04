@@ -51,10 +51,7 @@ import {
 /** 核准閘門 middleware 的名字。錯誤訊息與排序斷言用得到。 */
 export const APPROVAL_GATE_MIDDLEWARE_NAME = 'nexusApprovalGate';
 
-/**
- * 一次待決的工具呼叫。形狀的出處是 `@nexus/tools` 的 `ToolGateExecution`（插件看的、規則判的、向量寫的都是它），
- * 這裡照用（#2572）。
- */
+/** 一次待決的工具呼叫。 */
 export type ToolExecution = ToolGateExecution;
 
 /**
@@ -293,8 +290,7 @@ export type ApprovalSettlement =
     };
 
 /**
- * 閘門的答案、管道與政策合起來怎麼收。**Rust 組合行程要判同一件事**，兩邊由
- * `harness/native/sandbox-spawner/approval-vectors.json` 綁住。
+ * 閘門的答案、管道與政策合起來怎麼收。
  *
  * @param decision - 閘門鏈的答案。
  * @param around - 管道與政策。`humanUnavailable` 與 `policy` 只在輪到它們時才讀。
@@ -332,7 +328,6 @@ export function settleApproval(
   return { kind: 'ask', because };
 }
 
-/** 沒有問人就收掉時給模型看的那一句。 */
 function refusalText(
   settled: Extract<ApprovalSettlement, { kind: 'refuse' }>,
   channel: ApprovalChannel,
@@ -352,7 +347,6 @@ function refusalText(
       `這不是有人拒絕了它——是沒有可用的核准管道。`
     );
   }
-  // 人核准之後再判（`afterApproval`）時人已經被問過，不能說「沒有人被問到」。
   return !afterApproval
     ? `${because}，但這個 session 的核准政策是不問（never），所以沒有執行。` +
         `這不是有人拒絕了它——是沒有人被問到。`

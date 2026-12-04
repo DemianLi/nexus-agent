@@ -1,7 +1,3 @@
-/**
- * 規則閘門的判斷。向量檔 `harness/native/sandbox-spawner/approval-vectors.json` 是 TS 與 Rust 共用的一份。
- */
-
 import { readFileSync } from 'node:fs';
 
 import type { ToolGateRuleSet } from '@nexus/tools';
@@ -9,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { runApprovalGate, settleApproval } from './approval.js';
 import type { ApprovalChannel } from './approval.js';
-import { gateRuleSetOf, gateRulesListener } from './gate-rules.js';
+import { gateRulesListener } from './gate-rules.js';
 import { TOOL_DENIED_BY_LISTENER } from './tool-events.js';
 
 interface Vector {
@@ -74,11 +70,6 @@ describe('gateRulesListener', () => {
     const listener = gateRulesListener(rules, () => undefined);
     (rules.rules as unknown[]).length = 0;
     expect(await listener(call, allow)).toEqual({ kind: 'ask', reason: 'r' });
-  });
-
-  it('認得出哪一位是規則閘門', () => {
-    expect(gateRuleSetOf(gateRulesListener(set(), () => undefined))).toEqual(set());
-    expect(gateRuleSetOf((_exec, next) => next())).toBeUndefined();
   });
 
   it.each([

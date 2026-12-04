@@ -1,8 +1,3 @@
-/**
- * 宿主兩位閘門（submit-record、embed-profile）經真的核准步驟判出來的決定與理由。只走 `registry.approvals.listeners()` 與
- * `runApprovalGate`，不碰閘門怎麼登記，所以改登記方式時這份照跑。mcp 那一位在插件套件裡（`approval-behavior.test.ts`）。
- */
-
 import { createRegistry, loadPlugins, runApprovalGate } from '@nexus/core';
 import type { PluginEntry } from '@nexus/core';
 import { MCP_PLUGIN_NAME } from '@nexus/tools';

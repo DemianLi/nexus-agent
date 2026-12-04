@@ -1,8 +1,3 @@
-/**
- * mcp 那一列的閘門經真的核准步驟判出來的決定與理由，走一台真的 stdio server。只走 `registry.approvals.listeners()` 與
- * `runApprovalGate`，不碰閘門怎麼登記，所以改登記方式時這份照跑。
- */
-
 import { fileURLToPath } from 'node:url';
 
 import { runApprovalGate } from '@nexus/core';

@@ -73,7 +73,7 @@ export interface ToolsProviderHandle {
     tool: NexusTool | StructuredToolInterface,
     options?: ToolRegisterOptions,
   ): () => void;
-  /** 不經 Cordis 的 `ctx.tools.gate` 登記一位核准閘門 listener：`source` 由呼叫端指名。回收回這一筆的函式。 */
+  /** 不經 Cordis 的 `ctx.tools.gate`／`gateRules` 登記一位核准閘門：`source` 由呼叫端指名。回收回這一筆的函式。 */
   adoptGate(source: string, gate: ToolGate): () => void;
   /** 不經 Cordis 的 `ctx.tools.onResult` 登記一位 `tools/result` 觀察者：`source` 由呼叫端指名。回收回這一筆的函式。 */
   adoptResult(source: string, listener: ToolResultListener): () => void;

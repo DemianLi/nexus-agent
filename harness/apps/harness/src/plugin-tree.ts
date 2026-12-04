@@ -142,7 +142,6 @@ import type { ThreadServiceGrants } from './thread-service-grants.js';
 
 declare const authorized: unique symbol;
 
-/** 一筆閘門登記扣掉歸屬。 */
 function gateOf(entry: ToolGateEntry): ToolGate {
   return entry.ruleSet === undefined ? { listener: entry.listener } : { ruleSet: entry.ruleSet };
 }

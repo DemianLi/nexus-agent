@@ -250,12 +250,6 @@ export function createSubmitRecordTool(fsFor: (exec: ToolExec) => FsLookup): Nex
  *
  * **閘門沒有開關**。做成可選的失敗方式是有人為了跑測試把它關掉，然後那個組裝就變成
  * 「模型自己把資料寫進真實磁碟」——而 `--workspace` 之下那就是真的檔案。
- *
- * ## 閘門的入口
- *
- * 樹上沒有事件匯流排的服務 token，而核准不搬上匯流排（demian 2026-10-09），所以閘門經 tools 服務登記：`@nexus/tools` 2.12.0 的
- * `gateRules`，登記的是規則（資料，#2572）。同一個 waterfall、鏈底 `allow`；宿主把它折進每條 thread 自己的 `registry.approvals`，
- * 問人仍走 `nexusApprovalGate` 中介層。
  */
 export const submitRecordRules: ToolGateRuleSet = {
   rules: [
