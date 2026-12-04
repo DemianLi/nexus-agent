@@ -282,6 +282,54 @@ fn revoking_the_era_takes_down_what_the_old_leaf_owned_and_keeps_the_wires() {
     assert_eq!(replay(rig.kernel.graph_log()), rig.kernel.graph());
 }
 
+/// 一個提供者列加一個消費者，兩邊都 ACTIVE。
+fn active_provider_and_consumer(rig: &mut Rig) -> FiberId {
+    let provider = rig.mount_leaf(1);
+    let root = rig.kernel.root();
+    let consumer = rig
+        .kernel
+        .mount(root, &consumer_spec(), Value::Null)
+        .unwrap();
+    rig.kernel.wire(consumer, "leaf-svc", provider).unwrap();
+    rig.run(Duration::ZERO);
+    let apply = rig.only_command();
+    rig.report(apply, Outcome::Applied);
+    rig.run(Duration::ZERO);
+    assert_eq!(rig.kernel.state(consumer), Some(State::Active));
+    provider
+}
+
+#[test]
+fn nothing_points_at_the_old_era_after_a_revoke() {
+    let mut rig = Rig::new();
+    let provider = active_provider_and_consumer(&mut rig);
+    rig.link.revoke(&mut rig.kernel, &[provider]);
+    assert_eq!(
+        rig.link.stale_pointers(&rig.kernel, &[provider]),
+        Vec::<String>::new()
+    );
+}
+
+#[cfg(feature = "test-hooks")]
+#[test]
+fn a_revoke_that_is_not_atomic_is_reported_as_stale_pointers() {
+    let mut rig = Rig::new();
+    let provider = active_provider_and_consumer(&mut rig);
+    rig.link.set_mutation(nexus_host::kernel::leaf::Mutation {
+        drop_stale: true,
+        atomic_revoke: false,
+    });
+    rig.link.revoke(&mut rig.kernel, &[provider]);
+    assert_eq!(
+        rig.link.stale_pointers(&rig.kernel, &[provider]),
+        [
+            "列 leaf-1 仍是 Active",
+            "consumer 的 leaf-svc 還綁著 leaf-1",
+            "協定鍵 1 停在世代 1",
+        ]
+    );
+}
+
 #[test]
 fn an_apply_that_times_out_asks_for_the_leaf_to_be_killed() {
     let mut rig = Rig::new();
