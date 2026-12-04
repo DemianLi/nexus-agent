@@ -217,12 +217,12 @@ Q21（`archive/docs-2026-11` tag 裡的 `.docs/nexus-cordis-full-rust-2026-11-02
 | 3 | feedback、permission-presets、telemetry-otel | 取 #3462 補上的宿主服務，並提供服務給宿主（telemetry-otel 只提供、不取，同時補 manifest）。submit-record 有閘門，等閘門的登記形狀；`commands` 已併進底座，不在這批，見 [#3382](base-scope-and-row-destinations.md) T11 |
 | 3b | skills、token-meter、trajectory | 只取宿主服務（`skillSources`、`projections`），不提供服務、沒有閘門或命令；跟批 3 並行 |
 | 4a | plan-mode | 政策與狀態事件（#2572 相鄰）；較大。前置是 #3466（葉子的 `tools.threadSource`）；不變量配套入口不在這批，等 ADR 0002 第二刀 |
-| 4b | sandbox-policy | 同上；與 4a 並行，不碰同一個插件目錄 |
+| 4b | sandbox-policy | 政策與狀態事件（#2572 相鄰）；較大。前置同 4a（#3466）；與 4a 並行，不碰同一個插件目錄 |
 | 5 | goal、workspace-changes | 大；有命令與事件；workspace-changes 補 manifest |
 | 6 | mcp | 最大；重連與預算（A16）；跟 #2570 相鄰，只擋跟 MCP 有關的部分 |
 | 7 | 出貨清單上不是函式插件的 48 列、`measure/cordis-1386/`、測試與量具的 import | 照 #3382 第 3 題的去處 |
 
-每批的驗收：該批插件在 `contract` 欄標 `v2`、新一致性套件全綠（第 14.2 節的判斷表）。批與批之間有兩條依賴：批 1 要等 #3028 的型別與一致性套件合進去；批 4a 要等 #3466。
+每批的驗收：該批插件在 `contract` 欄標 `v2`、新一致性套件全綠（第 14.2 節的判斷表）。批與批之間有兩條依賴：批 1 要等 #3028 的型別與一致性套件合進去；批 4a、4b 要等 #3466。
 
 ## 8. 內核語意文件（第 6 題）
 
