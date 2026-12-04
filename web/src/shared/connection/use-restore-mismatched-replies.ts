@@ -8,7 +8,6 @@ const MAX_ATTEMPTS = 3;
 /**
  * 帶 {@link AiEntry.mismatch} 的回覆換成歷史最新一頁那一份，每一則記一筆 `console.warn`。拿的時機有三個：出現新的不一致、
  * 對話狀態改變、條目數改變（`message-finish` 可能早於落盤，那一次拿不到）。`historyEpoch` 在拿的途中換了就整份丟掉。
- * 同一則拿了 {@link MAX_ATTEMPTS} 次還換不掉（不在最新一頁、一直沒落盤、歷史被拒）就不再為它拿，記號留著；沒有訊息 id 的不拿。
  */
 export function useRestoreMismatchedReplies(
   state: ConversationState,

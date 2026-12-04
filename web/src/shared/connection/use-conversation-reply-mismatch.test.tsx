@@ -25,8 +25,7 @@ function reply(runId: string, text: string, digestOf?: string): Event[] {
   ];
 }
 
-/** 換成另一個訊息 id：歷史這一頁只有別則。 */
-const renamed = (event: Event): Event => {
+const withOtherMessageId = (event: Event): Event => {
   const data = event.params.data as Record<string, unknown>;
   return data.id === undefined ? event : frame({ ...data, id: 'm-other' });
 };
@@ -106,13 +105,14 @@ describe('回覆跟定稿不一致', () => {
   });
 
   it('歷史一直給不出那一則（不在最新一頁）：拿三次就不再拿', async () => {
-    const run = await connected([page(reply('history-9', '別的').map(renamed))]);
+    const run = await connected([page(reply('history-9', '別的').map(withOtherMessageId))]);
     await run.push(...reply('r1', '甲丙', '甲乙丙'));
     for (const event of ['running', 'completed', 'running', 'completed', 'running']) {
       await run.push(frame({ event, graph_name: 'root' }, 'lifecycle'));
     }
     expect(run.threadHistory).toHaveBeenCalledTimes(4);
     expect(texts(run.result.current.state.entries)).toEqual(['甲丙']);
+    expect(run.result.current.state.entries[0]).toHaveProperty('mismatch');
   });
 
   it('一致的回覆不重抓', async () => {
