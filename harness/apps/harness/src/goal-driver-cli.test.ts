@@ -590,6 +590,17 @@ describe('披露', () => {
     }
   });
 
+  it('goal 列打開之後，serve 印的那一行照實說開啟', async () => {
+    const served: string[] = [];
+    const server = await startScriptedServe([{ content: '好。' }], {
+      optionalRows: true,
+      log: (line) => served.push(line),
+    });
+    await server.close();
+    expect(served.join('\n')).toContain('續行：開啟');
+    expect(served.join('\n')).not.toContain('沒有作用');
+  });
+
   it('runCli 印的那一行帶著真的生效值', async () => {
     const { printer, out } = recorder();
     await runCli({
