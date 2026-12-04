@@ -8378,7 +8378,7 @@
       "digest": "792b3c9204dabf5978a3df37a0818049b97ebed33e6cba4d3fdd4f24546543fe",
       "names": [],
       "sources": [
-        "harness/packages/nexus-plugin-commands/src/index.ts"
+        "harness/packages/nexus-commands/src/index.ts"
       ]
     },
     {
@@ -8604,9 +8604,9 @@
       "digest": "8b25693a378bed9a964e31bf5cee021f1f708e9df73a18c29190b0964100dad0",
       "names": [],
       "sources": [
+        "harness/packages/nexus-commands/src/index.ts",
         "harness/packages/nexus-core/src/session-log.ts",
-        "harness/packages/nexus-core/src/session-log.ts",
-        "harness/packages/nexus-plugin-commands/src/index.ts"
+        "harness/packages/nexus-core/src/session-log.ts"
       ]
     },
     {
@@ -9561,7 +9561,7 @@
       "digest": "f4df6ce1b64340f7895e630168d908f33d391852895fd974c8a7e779a945be00",
       "names": [],
       "sources": [
-        "harness/packages/nexus-plugin-commands/src/index.ts"
+        "harness/packages/nexus-commands/src/index.ts"
       ]
     },
     {
