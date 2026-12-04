@@ -301,9 +301,7 @@ const presentToolSchema = z.object({
         .object({
           path: z
             .string()
-            .describe(
-              'Existing file; relative paths start at the working directory.',
-            ),
+            .describe('Existing file; relative paths start at the working directory.'),
           description: z.string().optional().describe('Short description, in their language.'),
         })
         // `.strict()`：落庫的要等於模型以為它寫的。

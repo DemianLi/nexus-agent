@@ -13,7 +13,7 @@
  * `PreToolListener`、`registry.ts` 的 `ApprovalRegistrationPoint.gate` 兩處都寫著）。於是一位排在前面、回 `{ kind: 'allow' }` 而不呼叫
  * `next()` 的 gate，會把排在它後面的每一位整條吃掉。
  *
- * **今天不是缺陷**：出貨清單裡**剛好一位** gate（下面第一層就是在釘這件事）——submit-record 的 `submit_record` 閘門，
+ * **今天不是缺陷**：出廠啟用的列沒有 gate；掛回出廠停用的列（#3515）之後**剛好一位**（下面第一層兩件都釘）——submit-record 的 `submit_record` 閘門，
  * 它對別的工具一律 `next()`、對 `submit_record` 回 `ask`，從不回 `allow`。但那是**這一位的寫法**，不是機制擋住的。沙箱升級的問人在工具本體裡
  * （[#700](https://github.com/DemianLi/nexus-agent/issues/700)），排在前面的 gate 怎麼放行都跳不過它。
  *
@@ -64,9 +64,11 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 
 import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
-import { shippedPlugins, withSystemPromptVariables } from './fixtures.js';
-
-const shipped = await shippedPlugins();
+import {
+  shippedPlugins,
+  shippedPluginsWithOptionalRows,
+  withSystemPromptVariables,
+} from './fixtures.js';
 
 /* -------------------------------------------------------------------------- */
 /* 第一層：預設組裝裡的核准 gate 是誰掛的                                        */
@@ -103,6 +105,9 @@ const shipped = await shippedPlugins();
  * 所以不會把排在它後面的人整條吃掉。沙箱升級（#700）已改在工具本體裡問人，不再有閘門。
  * 有人再往出貨清單加一位，這裡就響。
  *
+ * [#3515](https://github.com/DemianLi/nexus-agent/issues/3515) 之後 `submit-record` 出廠停用，出廠啟用的列一位都沒有；
+ * 這份清單是掛回它之後的樣子。
+ *
  * 這一格因此比以前更穩：自動編號的 `<name>#<序號>` 本來就不承諾跨清單穩定，而設定檔裡的
  * id 是人指定的，**它會變的唯一情形是有人真的去改那一行**——那本來就是該響的事。id 是
  * 外部 patch 指得著這一列的唯一辦法，改它會靜靜弄壞別人的 patch。
@@ -138,14 +143,21 @@ describe('預設組裝裡的核准 gate', () => {
    * 就整個漏掉了——而測試夾具那位 gate（`harness/apps/harness/src/approval.fixture.ts`）正是規矩的那種，
    * 這個形狀早就存在。
    */
-  it('出貨清單裡剛好一位：submit-record 的 `submit_record` 閘門', async () => {
+  it.each([
+    ['出廠啟用的列一位都沒有', shippedPlugins, []],
+    [
+      '掛回停用列之後剛好一位：submit-record 的 `submit_record` 閘門',
+      shippedPluginsWithOptionalRows,
+      EXPECTED_APPROVAL_GATES,
+    ],
+  ])('%s', async (_label, load, expected) => {
     const { registry, dispose } = await loadPlugins(
-      withSystemPromptVariables(shipped),
+      withSystemPromptVariables(await load()),
       createRegistry({ adaptTool: toLangChainTool }),
     );
     try {
       const gates = registry.approvals.listeners().map((entry) => formatOrigin(entry.origin));
-      expect(gates, NEW_GATE_GUIDANCE).toEqual(EXPECTED_APPROVAL_GATES);
+      expect(gates, NEW_GATE_GUIDANCE).toEqual(expected);
     } finally {
       await dispose();
     }

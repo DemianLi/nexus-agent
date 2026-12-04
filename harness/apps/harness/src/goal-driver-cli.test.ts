@@ -30,7 +30,7 @@ import { DEFAULT_GOAL_ROUND_CAP, GOAL_ROUND_CAP_SOURCE } from './settings/goal-r
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedModelState, ScriptedTurn } from './scripted-model.js';
 import type { NexusAgentHandle } from './agent-factory.js';
-import { shippedPlugins } from './fixtures.js';
+import { OPTIONAL_ROWS_PATCH, shippedPluginsWithOptionalRows } from './fixtures.js';
 import { goalId, SessionRegistry } from '@nexus/core';
 import { createGoalPlugin, goalCoreOf, goalPlugin } from './goal.fixture.js';
 import { GOALS_SERVICE, renderGoalRoundPrompt } from '@nexus/goal';
@@ -39,7 +39,9 @@ import type { GoalServices } from '@nexus/goal';
 /** 出貨清單上 `goal-round-cap` 那一列的上限：`runCli` 走出貨清單，披露那一行帶的就是它。 */
 const SHIPPED_ROUND_CAP = { limit: DEFAULT_GOAL_ROUND_CAP, source: GOAL_ROUND_CAP_SOURCE };
 
-const shipped = await shippedPlugins();
+const shipped = await shippedPluginsWithOptionalRows();
+// goal 出廠停用（#3515）：每個走 runCli 的測試先疊 overlay；要拿掉 goal 的測試接在後面的 patch 會蓋過它。
+const OPTIONAL_ARGV = ['--patch', OPTIONAL_ROWS_PATCH] as const;
 
 type NexusAgent = NexusAgentHandle['agent'];
 
@@ -261,7 +263,7 @@ describe('REPL 那條路自己排下一輪', () => {
     const input = new PassThrough();
     input.end(`/${GOAL_COMMAND_NAME} 把 CI 修綠\n/exit\n`);
     await runCli({
-      argv: ['--goal-driver', '--max-goal-rounds', '1'],
+      argv: [...OPTIONAL_ARGV, '--goal-driver', '--max-goal-rounds', '1'],
       input,
       output: new PassThrough(),
       printer,
@@ -277,7 +279,7 @@ describe('REPL 那條路自己排下一輪', () => {
     const input = new PassThrough();
     input.end(`/${GOAL_COMMAND_NAME} 把 CI 修綠\n/exit\n`);
     await runCli({
-      argv: [],
+      argv: [...OPTIONAL_ARGV],
       input,
       output: new PassThrough(),
       printer,
@@ -570,7 +572,7 @@ describe('披露', () => {
   it('runCli 印的那一行帶著真的生效值', async () => {
     const { printer, out } = recorder();
     await runCli({
-      argv: ['--goal-driver', '--max-goal-rounds', '2', '把這句話回聲一次。'],
+      argv: [...OPTIONAL_ARGV, '--goal-driver', '--max-goal-rounds', '2', '把這句話回聲一次。'],
       input: new PassThrough(),
       output: new PassThrough(),
       printer,
@@ -596,7 +598,7 @@ describe('披露', () => {
   it('patch 把 goal 那一列關掉之後，開著旗標也安靜地什麼都不做', async () => {
     const { printer, out } = recorder();
     await runCli({
-      argv: ['--patch', 'src/goal-disabled.patch.yml', '--goal-driver', '動手'],
+      argv: [...OPTIONAL_ARGV, '--patch', 'src/goal-disabled.patch.yml', '--goal-driver', '動手'],
       input: new PassThrough(),
       output: new PassThrough(),
       printer,
@@ -622,7 +624,7 @@ describe('披露', () => {
     const input = new PassThrough();
     input.end(`/${GOAL_COMMAND_NAME} 隨便一個目標\n/exit\n`);
     await runCli({
-      argv: ['--patch', 'src/goal-disabled.patch.yml'],
+      argv: [...OPTIONAL_ARGV, '--patch', 'src/goal-disabled.patch.yml'],
       input,
       output: new PassThrough(),
       printer,
@@ -639,7 +641,9 @@ describe('披露', () => {
     for (const on of [false, true]) {
       const { printer, out } = recorder();
       await runCli({
-        argv: on ? ['--goal-driver', '把這句話回聲一次。'] : ['把這句話回聲一次。'],
+        argv: on
+          ? [...OPTIONAL_ARGV, '--goal-driver', '把這句話回聲一次。']
+          : [...OPTIONAL_ARGV, '把這句話回聲一次。'],
         input: new PassThrough(),
         output: new PassThrough(),
         printer,

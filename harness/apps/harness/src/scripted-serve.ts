@@ -15,6 +15,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
 import type { MemoryGaugeDeps } from './memory-gauge.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import type { SessionLogBudget } from './session-log-budget.js';
@@ -74,6 +75,11 @@ export async function startScriptedServe(
     readonly sessionLogBudget?: SessionLogBudget;
     /** 行程環境（`RunServeOptions.env`）；省略即空的。 */
     readonly env?: NodeJS.ProcessEnv;
+    /**
+     * 疊 {@link OPTIONAL_ROWS_PATCH}（#3515）：echo、goal、submit-record 三列掛回來。要驗這三個功能本身的 serve 測試打開；
+     * 不要的（驗出貨清單長什麼樣的）省略。
+     */
+    readonly optionalRows?: boolean;
   } = {},
 ): Promise<ScriptedServe> {
   const dir = await mkdtemp(join(tmpdir(), 'nexus-scripted-serve-'));
@@ -84,6 +90,7 @@ export async function startScriptedServe(
       '--port',
       '0',
       ...(options.workspace === undefined ? [] : ['--workspace', options.workspace]),
+      ...(options.optionalRows === true ? ['--patch', OPTIONAL_ROWS_PATCH] : []),
       '--patch',
       patch,
       ...(options.argv ?? []),

@@ -50,9 +50,11 @@ export const BASE_DESCRIPTION_HEADS = {
   grep: 'Search for a LITERAL text pattern across files (NOT regex).',
 } as const;
 
-const LS = 'List the direct entries of one directory. Use glob to find files by name, grep to search contents.';
+const LS =
+  'List the direct entries of one directory. Use glob to find files by name, grep to search contents.';
 
-const WRITE_FILE = 'Create a file, or replace all of it. To change part of an existing file use edit_file.';
+const WRITE_FILE =
+  'Create a file, or replace all of it. To change part of an existing file use edit_file.';
 
 const EDIT_FILE =
   'Replace an exact string in a file. You must read the file before editing; keep its indentation and leave out line-number prefixes.';

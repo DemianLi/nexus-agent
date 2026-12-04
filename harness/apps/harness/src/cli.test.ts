@@ -23,12 +23,20 @@ import { DISPOSE_FAILURE } from './cli-dispose-failure.fixture.js';
 import { documentedFixture } from './documented-fixture.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
-import { shippedModelRow, shippedPlugins } from './fixtures.js';
+import { OPTIONAL_ROWS_PATCH, shippedPluginsWithOptionalRows } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { DEFAULT_LIVE_MODEL_ID } from './live-model.js';
 import { liveModelPatch, shippedLiveModelConfig } from './log-derived-history.fixture.js';
 
-const shipped = await shippedPlugins();
+const shipped = await shippedPluginsWithOptionalRows();
+/** #3515：echo、goal、submit-record 出廠停用；要打到它們的 CLI 測試先疊這一份。 */
+/** 疊過 overlay 的出貨假模型那一列（腳本第一步是 echo）。 */
+async function shippedOptionalModelRow(): Promise<PluginEntry> {
+  const row = (await shippedPluginsWithOptionalRows()).find((entry) => entry.id === 'cli-script');
+  if (row === undefined) throw new Error('出貨清單上沒有 cli-script 那一列');
+  return row;
+}
+const OPTIONAL = ['--patch', OPTIONAL_ROWS_PATCH] as const;
 
 /** 收 CLI 印出來的東西，讓斷言看得到順序。 */
 function recorder() {
@@ -166,7 +174,7 @@ describe('一次性模式', () => {
     const { printer, stdout } = recorder();
 
     await runCli({
-      argv: ['把這句話回聲一次。'],
+      argv: [...OPTIONAL, '把這句話回聲一次。'],
       input: new PassThrough(),
       output: new PassThrough(),
       printer,
@@ -174,6 +182,24 @@ describe('一次性模式', () => {
 
     expect(stdout()).toContain('假模型（ScriptedChatModel）');
     expect(stdout()).toContain('回聲：CLI 接線測試');
+  });
+
+  it('不疊覆蓋層的出貨假模型腳本：ls 與 write_file 兩次工具呼叫都成功（#3515 換了腳本，這條守住它仍接得上）', async () => {
+    const { printer, stdout } = recorder();
+
+    await runCli({
+      argv: ['說點什麼'],
+      input: new PassThrough(),
+      output: new PassThrough(),
+      printer,
+    });
+
+    // 腳本第一步呼叫 `ls`：工具列出了目錄（不是錯誤回傳）。
+    expect(stdout()).toContain('[tools/ls]');
+    expect(stdout()).not.toMatch(/\[tools\/ls\][^\n]*(error|錯誤|UNKNOWN_TOOL)/i);
+    // 第二步呼叫 `write_file`：寫進虛擬 FS 成功，最後一行印出那個檔。
+    expect(stdout()).toContain("[tools/write_file] Successfully wrote to '/cli.md'");
+    expect(stdout()).toContain(`虛擬檔案系統：${CLI_PROBE_FILE}`);
   });
 
   it('--help 只印用法，不組 agent', async () => {
@@ -379,7 +405,7 @@ describe('banner 的 tracing 披露', () => {
   it('關著的時候明說關著', async () => {
     const { printer, stdout } = recorder();
     await runCli({
-      argv: ['把這句話回聲一次。'],
+      argv: [...OPTIONAL, '把這句話回聲一次。'],
       input: new PassThrough(),
       output: new PassThrough(),
       printer,
@@ -391,7 +417,7 @@ describe('banner 的 tracing 披露', () => {
   it('開著的時候說出是誰開的、送去哪、送的是原文', async () => {
     const { printer, stdout } = recorder();
     await runCli({
-      argv: ['把這句話回聲一次。'],
+      argv: [...OPTIONAL, '把這句話回聲一次。'],
       input: new PassThrough(),
       output: new PassThrough(),
       printer,
@@ -646,7 +672,8 @@ describe('CLI 的核准政策', () => {
 
     const { agent, dispose, attachSessions } = await createCliAgent(
       { live: false },
-      [createEchoPlugin(), gateWriteFile, await shippedModelRow()],
+      // 腳本要叫 echo：出貨的腳本已改成先 ls，這裡取疊過 overlay 的那一列（#3515）。
+      [createEchoPlugin(), gateWriteFile, await shippedOptionalModelRow()],
       undefined,
       { approvals: HEADLESS_APPROVALS },
     );
@@ -669,7 +696,7 @@ describe('CLI 的核准政策', () => {
   it('banner 說得出核准是關的——(a) 不加旗標，換成把它講出來', async () => {
     const { printer, stdout } = recorder();
     await runCli({
-      argv: ['把這句話回聲一次。'],
+      argv: [...OPTIONAL, '把這句話回聲一次。'],
       input: new PassThrough(),
       output: new PassThrough(),
       printer,
@@ -991,7 +1018,7 @@ describe('CLI 行程', () => {
    * 吞掉——它從 registry 一路傳到行程的 stderr，那段警告指名撞的是哪兩個 plugin。
    */
   it('兩個 plugin 撞同一個工具名：後來的那一列掉了、退出碼是 0，stderr 的警告指名是誰撞了什麼', async () => {
-    const { code, stderr } = await runProcess(['--patch', fixture, '說點什麼']);
+    const { code, stderr } = await runProcess([...OPTIONAL, '--patch', fixture, '說點什麼']);
 
     expect(code).toBe(0);
     expect(stderr).toMatch(

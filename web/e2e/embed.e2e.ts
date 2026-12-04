@@ -19,7 +19,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { THREADS_PATH } from '@nexus/wire';
 import { EMBED_UNAUTHORIZED_TEXT } from '../src/shared/connection/embed-unauthorized';
 
-import { startE2eServe, type E2eServe, type ScriptTurn } from './serve';
+import { startE2eServe, SUBMIT_RECORD_ROW, type E2eServe, type ScriptTurn } from './serve';
 import { shot as saveShot } from './shot';
 
 const DEMO_CONFIG = fileURLToPath(new URL('../embed-demo/vite.config.ts', import.meta.url));
@@ -72,7 +72,7 @@ async function openDemo(
   beforeDemo?: (page: Page) => Promise<void>,
   extraRows?: string,
 ): Promise<Page> {
-  serve = await startE2eServe(turns, extraRows);
+  serve = await startE2eServe(turns, `${SUBMIT_RECORD_ROW}${extraRows ?? ''}`);
   const page = await browser.newPage({ viewport });
   await page.goto(serve.url);
   await beforeDemo?.(page);
@@ -893,7 +893,7 @@ describe('核准卡把對話往上推：捲動區頂端淡出（#2407）', () =>
   });
 
   test('獨立頁面：捲到一行跨在頂端時那一行淡出', async () => {
-    serve = await startE2eServe(APPROVAL_AFTER_REPLY);
+    serve = await startE2eServe(APPROVAL_AFTER_REPLY, SUBMIT_RECORD_ROW);
     const page = await browser.newPage({ viewport: { width: 1100, height: 560 } });
     await page.goto(serve.url);
     const surface = { page, embedded: false };
@@ -916,17 +916,21 @@ describe('換票登入（#2370）', () => {
 
   /** 起一台開了換票的 serve，對應表上有 crm 的 alice 與 bob；回傳替其中一位換一張票的函式。 */
   async function startWithEmbedLogin(turns: readonly ScriptTurn[], cookieMaxAgeSeconds = 900) {
-    serve = await startE2eServe(turns, embedLogin(cookieMaxAgeSeconds), async (home) => {
-      const mappings = [
-        { embedder: 'crm', subject: 'alice', userId: 'alice' },
-        { embedder: 'crm', subject: 'bob', userId: 'bob' },
-      ];
-      await writeFile(
-        join(home, 'embed-identities.json'),
-        JSON.stringify({ version: 1, mappings }),
-        { mode: 0o600 },
-      );
-    });
+    serve = await startE2eServe(
+      turns,
+      `${SUBMIT_RECORD_ROW}${embedLogin(cookieMaxAgeSeconds)}`,
+      async (home) => {
+        const mappings = [
+          { embedder: 'crm', subject: 'alice', userId: 'alice' },
+          { embedder: 'crm', subject: 'bob', userId: 'bob' },
+        ];
+        await writeFile(
+          join(home, 'embed-identities.json'),
+          JSON.stringify({ version: 1, mappings }),
+          { mode: 0o600 },
+        );
+      },
+    );
     const origin = new URL(serve.url).origin;
     const credential = (await readFile(join(serve.home, 'embed-credential-crm'), 'utf8')).trim();
     const ticket = async (subject = 'alice'): Promise<string> => {

@@ -592,9 +592,7 @@ function misplaced(args: UpdateArgs): string | undefined {
 const getSchema = z.object({});
 
 const createSchema = z.object({
-  objective: z
-    .string()
-    .describe('The completion objective.'),
+  objective: z.string().describe('The completion objective.'),
   max_goal_rounds: z.number().optional().describe(GOAL_CREATE_MAX_ROUNDS_DESCRIPTION),
 });
 
@@ -603,14 +601,8 @@ const updateSchema = z.object({
   revision: z.number().describe('From get_goal.'),
   action: z.enum(UPDATE_ACTIONS),
   objective: z.string().optional().describe('New objective; edit only.'),
-  max_goal_rounds: z
-    .number()
-    .optional()
-    .describe('New round cap; edit only.'),
-  blocked_reason: z
-    .string()
-    .optional()
-    .describe('The blocking condition; blocked only.'),
+  max_goal_rounds: z.number().optional().describe('New round cap; edit only.'),
+  blocked_reason: z.string().optional().describe('The blocking condition; blocked only.'),
 });
 
 /**

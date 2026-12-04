@@ -47,7 +47,11 @@ import { HEADLESS_APPROVALS } from './agent-factory.js';
 import { createCliAgent, THREAD_ID } from './assembly-root.js';
 import { createCordisRoot, entryApprovalChannel } from './cordis-root.js';
 import type { CordisRoot } from './cordis-root.js';
-import { shippedPlugins, withScriptedModel } from './fixtures.js';
+import {
+  OPTIONAL_ROWS_PATCH,
+  shippedPluginsWithOptionalRows,
+  withScriptedModel,
+} from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { toAgentInvocation } from './messages.js';
 import { loadDefaultPlugins } from './plugin-config.js';
@@ -58,7 +62,8 @@ type CliAgent = Awaited<ReturnType<typeof createCliAgent>>;
 
 const BASELINE = new URL('./plan-mode-on-tree.baseline.json', import.meta.url);
 const LOOPS: readonly AgentLoopKind[] = ['langgraph', 'native'];
-const shipped = await shippedPlugins();
+// 出貨停用的三列（#3515）要掛回來，這份對照組才是 goal 等在清單裡的那一版。
+const shipped = await shippedPluginsWithOptionalRows();
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -215,7 +220,12 @@ async function bootTree(
   });
   cleanups.push(() => root.dispose());
   const loaded = await loadDefaultPlugins(
-    { env: { [HARNESS_HOME_ENV]: home }, warn: () => {}, serve: surface === 'serve' },
+    {
+      env: { [HARNESS_HOME_ENV]: home },
+      warn: () => {},
+      serve: surface === 'serve',
+      patches: [OPTIONAL_ROWS_PATCH],
+    },
     { tree: root.tree },
   );
   expect(loaded.dropped).toEqual([]);

@@ -45,9 +45,7 @@ describe('出貨組裝的組成表', () => {
       composition.sources.map((source) => source.id).sort(),
     );
     const unlabeled = composition.rows.filter((row) => row.source === undefined && !row.separator);
-    expect(unlabeled.map((row) => row.head)).toEqual([
-      'When a step needs a tool',
-    ]);
+    expect(unlabeled.map((row) => row.head)).toEqual(['When a step needs a tool']);
   });
 
   it('各支工具加總等於真模型實際送出的工具陣列', async () => {

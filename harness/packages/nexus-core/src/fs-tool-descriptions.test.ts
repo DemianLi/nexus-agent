@@ -31,7 +31,10 @@ describe('filesystemToolDescriptions', () => {
     const read = filesystemToolDescriptions({ readContinuation: true, searchDescriptions: false });
     expect(read).toHaveProperty('read_file');
     expect(read).not.toHaveProperty('grep');
-    const search = filesystemToolDescriptions({ readContinuation: false, searchDescriptions: true });
+    const search = filesystemToolDescriptions({
+      readContinuation: false,
+      searchDescriptions: true,
+    });
     expect(search).toHaveProperty('grep');
     expect(search).toHaveProperty('glob');
     expect(search).not.toHaveProperty('read_file');

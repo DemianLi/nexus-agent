@@ -13,6 +13,7 @@
  * `--resume` 的對照：同一個工作區、同一份清單，起始那一格是 `workspace-write`。
  */
 
+import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
 import { appendFile, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -79,7 +80,7 @@ async function cli(argv: readonly string[], lines = '/exit\n', cwd?: string) {
   const input = new PassThrough();
   input.end(lines);
   await runCli({
-    argv: [...argv],
+    argv: ['--patch', OPTIONAL_ROWS_PATCH, ...argv],
     input,
     output: new PassThrough(),
     printer,

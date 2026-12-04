@@ -362,10 +362,14 @@ describe('並行派那一句只給 root（#2414）', () => {
       await run.say();
       const systemOf = (prompt: (typeof run.workerModel.prompts)[number]): string =>
         prompt.find((message) => message.getType() === 'system')!.text;
-      expect(systemOf(run.rootModel.prompts[0]!)).toContain('Launch independent subagents together in one message');
+      expect(systemOf(run.rootModel.prompts[0]!)).toContain(
+        'Launch independent subagents together in one message',
+      );
       expect(run.workerModel.prompts.length).toBeGreaterThan(0);
       for (const prompt of run.workerModel.prompts) {
-        expect(systemOf(prompt)).not.toContain('Launch independent subagents together in one message');
+        expect(systemOf(prompt)).not.toContain(
+          'Launch independent subagents together in one message',
+        );
       }
     } finally {
       await run.close();

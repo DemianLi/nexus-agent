@@ -291,7 +291,9 @@ export const SANDBOX_ESCALATION_DESCRIPTION =
 const escalationSchema = z.object({
   file_path: z.string().describe('The blocked file, written as in the blocked call.'),
   sandbox_permissions: z.enum(ESCALATION_TARGETS).describe('Narrowest level that suffices.'),
-  justification: z.string().describe('One sentence for the approver, in their language: why this needs wider access.'),
+  justification: z
+    .string()
+    .describe('One sentence for the approver, in their language: why this needs wider access.'),
 });
 
 /** 升級工具的參數，`input` 模式（同 `NexusTool.parameters`）。 */

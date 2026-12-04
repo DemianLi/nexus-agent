@@ -8,6 +8,7 @@
  * plugin 的工具都接上了」。
  */
 
+import { readFileSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -163,6 +164,24 @@ export const OPTIONAL_ROWS_PATCH = fileURLToPath(
 );
 
 /**
+ * {@link OPTIONAL_ROWS_PATCH} 裡只打開三列（不含假模型腳本那一段）。給要拼自己的 patch 文字、又要 echo／goal／submit-record 開著的測試
+ * （例如 {@link liveModelPatch} 那一族）。
+ */
+export function optionalRowsFlagsText(): string {
+  const text = readFileSync(OPTIONAL_ROWS_PATCH, 'utf8');
+  return text.slice(0, text.indexOf('# 出廠的假模型腳本'));
+}
+
+/**
+ * {@link OPTIONAL_ROWS_PATCH} 裡只換假模型腳本的那一段（`cli-script`，呼叫 `echo`）。給要用 `echo` 那張卡、但又得用 journal
+ * 停用／啟用 echo 的測試：疊整份 overlay 的話它的 `disabled: false` 會蓋過 journal。
+ */
+export function echoScriptPatchText(): string {
+  const text = readFileSync(OPTIONAL_ROWS_PATCH, 'utf8');
+  return text.slice(text.indexOf('- id: cli-script'));
+}
+
+/**
  * 出貨清單疊上 {@link OPTIONAL_ROWS_PATCH}：給驗 `echo`、goal、`submit_record` 本身的測試。同樣一列都不能掉。
  *
  * @param options.serve - 底下是 serve 的出貨清單（{@link shippedServePlugins}）；省略是 CLI 的（{@link shippedPlugins}）。
@@ -183,7 +202,8 @@ export function shippedPluginsWithOptionalRows(
         ...dropped.map((drop) => drop.message),
         ...ignoredConfig.map((row) => `${row.id} 寫了沒有作用的 config`),
       ];
-      if (problems.length > 0) throw new Error(`掛回停用列的清單有列沒掛上：${problems.join('；')}`);
+      if (problems.length > 0)
+        throw new Error(`掛回停用列的清單有列沒掛上：${problems.join('；')}`);
       return plugins;
     });
     shippedOptionalRows.set(serve, loaded);

@@ -1,9 +1,9 @@
 import { BaseCallbackHandler } from '@langchain/core/callbacks/base';
 import type { BaseMessage } from '@langchain/core/messages';
-import { convertToOpenAITool } from '@langchain/core/utils/function_calling';
 import { currentInjectionSources, extractRequest, tagModelRoute } from '@nexus/core';
 import type { InjectionSourceReport, PluginEntry } from '@nexus/core';
 
+import { toCompletionsTool } from '../../base-chat-openai.js';
 import { ScriptedChatModel } from '../../scripted-model.js';
 import { BENCHMARK } from '../dataset.js';
 import { runBenchmarkCase } from '../runner.js';
@@ -68,10 +68,12 @@ function attribute(
   return { rows, unmatched: free };
 }
 
+/**
+ * 工具換成線上形狀：走跟真模型轉接層同一支 `toCompletionsTool`（含送出前的 schema 瘦身，#3515），量的才是真的送出去的那份。
+ * 早先這裡只做 `convertToOpenAITool`，量到的比送出去的多（瘦身前的 `$schema`、`additionalProperties`）。
+ */
 function wireTool(tool: unknown): unknown {
-  if (typeof tool === 'object' && tool !== null && 'type' in tool && 'function' in tool)
-    return tool;
-  return convertToOpenAITool(tool as never);
+  return toCompletionsTool(tool, {});
 }
 
 function nameOf(wire: unknown): string {

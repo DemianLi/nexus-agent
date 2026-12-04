@@ -19,6 +19,8 @@ import { HARNESS_HOME_ENV } from './harness-home.js';
 import { aiDone, idleWithContent, runServeDriver, settle } from './log-derived-history.fixture.js';
 import type { Body, DriverRun, Reply, Script } from './log-derived-history.fixture.js';
 import { seedHomePatch, writeJournalText } from './plugin-journal.fixture.js';
+import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
+import { changePlugin } from './plugin-change.js';
 import { loadDefaultPlugins } from './plugin-config.js';
 import { declarationSignature } from './plugin-row-state.js';
 import { PLUGIN_SNAPSHOT_FILE_NAME } from './plugin-snapshot.js';
@@ -70,9 +72,10 @@ function home(): Home {
   };
 }
 
-async function start(env: NodeJS.ProcessEnv): Promise<RunningServe> {
+/** `overlay` 省略即疊 #3515 的三列（echo 出廠停用）；要用 journal 停用 echo 的那條關掉它，不然 overlay 的 `disabled: false` 會蓋過去。 */
+async function start(env: NodeJS.ProcessEnv, overlay = true): Promise<RunningServe> {
   const server = (await runServe({
-    argv: ['--port', '0'],
+    argv: ['--port', '0', ...(overlay ? ['--patch', OPTIONAL_ROWS_PATCH] : [])],
     log: () => undefined,
     env,
   })) as RunningServe;
@@ -205,7 +208,11 @@ describe('活著的設定版本（#1442）', () => {
         '',
       ].join('\n'),
     );
-    const server = await start(h.env);
+    // 不疊 overlay：它會把下面 goal 的停用蓋過去。echo 用寫入口打開（它出廠停用）。
+    expect(await changePlugin({ op: 'enable', id: 'echo' }, { env: h.env })).toMatchObject({
+      outcome: 'recorded',
+    });
+    const server = await start(h.env, false);
     expect(await say(server, 'ok')).toBeUndefined();
     const snapshot = h.snapshot();
     // 起動期讀的列：生效的是啟動那一份，不進表。
@@ -269,12 +276,22 @@ describe('活著的設定版本（#1442）', () => {
 
   it('停用之後開出下一條 thread：舊版沒有任何一版是 current，列得出還握著它的 thread（PM 審查第 3 項）', async () => {
     const h = home();
-    const server = await start(h.env);
+    // echo 出廠停用、goal 也是：用寫入口打開，之後不疊 overlay（它會蓋過下面 journal 的停用）。
+    for (const id of ['echo', 'goal']) {
+      expect(await changePlugin({ op: 'enable', id }, { env: h.env })).toMatchObject({
+        outcome: 'recorded',
+      });
+    }
+    const server = await start(h.env, false);
     expect(await say(server, 't1')).toBeUndefined();
     expect(rowOf(h.snapshot(), 'todo').live).toMatchObject([{ current: true, threads: ['t1'] }]);
 
     // 兩種「列不再掛上」：todo 是相容層的列、echo 是樹上的列，各停用一次。
-    h.patch(['- id: todo', '  disabled: true', '- id: echo', '  disabled: true', ''].join('\n'));
+    for (const id of ['todo', 'echo']) {
+      expect(await changePlugin({ op: 'disable', id }, { env: h.env })).toMatchObject({
+        outcome: 'recorded',
+      });
+    }
     expect(await say(server, 't2')).toBeUndefined();
     const snapshot = h.snapshot();
     for (const id of ['todo', 'echo']) {
@@ -335,7 +352,8 @@ describe('活著的設定版本（#1442）', () => {
 
   it('開機後、還沒組裝任何 thread：快照每一列都沒有 live，鍵與以前相同（驗收 G）', async () => {
     const h = home();
-    await start(h.env);
+    // 出廠（沒有 overlay、沒有 journal）：鍵集是這條要守的，所以什麼都不寫。
+    await start(h.env, false);
     const snapshot = h.snapshot();
     expect(snapshot.rows.length).toBeGreaterThan(40);
     for (const row of snapshot.rows) {

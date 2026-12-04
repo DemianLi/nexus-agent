@@ -17,6 +17,7 @@
  * 「卡住」的那一輪模擬一次進行中的網路呼叫：中止訊號舉起來就中斷，沒有訊號就永遠不回。
  */
 
+import { OPTIONAL_ROWS_PATCH } from '../fixtures.js';
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -100,7 +101,16 @@ describe('仍在用舊版插件的 thread', () => {
 
   async function start(version: 'v1' | 'v2'): Promise<RunningServe> {
     const server = await runServe({
-      argv: ['--port', '0', '--session-log', logs, '--patch', join(dir, `patch-${version}.yml`)],
+      argv: [
+        '--port',
+        '0',
+        '--session-log',
+        logs,
+        '--patch',
+        OPTIONAL_ROWS_PATCH,
+        '--patch',
+        join(dir, `patch-${version}.yml`),
+      ],
       log: () => undefined,
       // 每一台各給一個 home（#1503）：同一個 home 只能起一個 serve。共用的是 `--session-log`，那才是這裡要量的東西。
       env: { [HARNESS_HOME_ENV]: join(dir, `home-${String(servers.length)}`) },

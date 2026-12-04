@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import type { ToolEntry } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { foldTurn, serveClient } from './fixtures.js';
+import { echoScriptPatchText, foldTurn, serveClient } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { changePlugin } from './plugin-change.js';
 import { shippedConfigPath } from './plugin-config.js';
@@ -39,13 +39,22 @@ function home(): { dir: string; env: NodeJS.ProcessEnv } {
   return { dir, env: { [HARNESS_HOME_ENV]: dir } };
 }
 
+/**
+ * 起一台 serve。出貨的假模型腳本第一步已經改成 `ls`；這個檔的每一條都要 `echo` 那張卡，所以先疊一份只換腳本的 patch
+ * （取自 {@link OPTIONAL_ROWS_PATCH} 的 `cli-script` 段）。**不疊停用那三列**：要用 journal 停用、啟用 echo 的測試得自己管得到它。
+ */
 async function start(
   env: NodeJS.ProcessEnv,
   lines: string[] = [],
   extra: readonly string[] = [],
 ): Promise<RunningServe> {
+  const scriptDir = mkdtempSync(join(tmpdir(), 'nexus-serve-echo-script-'));
+  chmodSync(scriptDir, 0o700);
+  temporary.push(scriptDir);
+  const script = join(scriptDir, 'echo-script.patch.yml');
+  writeFileSync(script, echoScriptPatchText(), { mode: 0o600 });
   const server = (await runServe({
-    argv: ['--port', '0', ...extra],
+    argv: ['--port', '0', '--patch', script, ...extra],
     log: (line) => lines.push(line),
     env,
   })) as RunningServe;
@@ -88,6 +97,11 @@ const journalLines = (dir: string): number =>
 describe('E：寫入口停用 echo，serve 的下一條 thread 沒有它，啟用就回來', () => {
   it('紀錄 +1 行、出貨檔位元組不變；寫入之後立刻開的 thread 就看到新狀態', async () => {
     const { dir, env } = home();
+
+    // 出廠的 echo 是停用的：用寫入口打開（部署方打開的同一條路），之後的停用、啟用全走 journal。
+    expect(await changePlugin({ op: 'enable', id: 'echo' }, { env })).toMatchObject({
+      outcome: 'recorded',
+    });
     const shipped = readFileSync(shippedConfigPath(), 'utf8');
     const installBefore = installTreeListing();
     const server = await start(env);
@@ -116,6 +130,11 @@ describe('E：寫入口停用 echo，serve 的下一條 thread 沒有它，啟�
 describe('F：改前綴，serve 的下一條 thread 是新值', () => {
   it('改了就是新值、還原就回舊值；寫入之後立刻開的 thread 就看到', async () => {
     const { env } = home();
+
+    // 出廠的 echo 是停用的：用寫入口打開（部署方打開的同一條路），之後的停用、啟用全走 journal。
+    expect(await changePlugin({ op: 'enable', id: 'echo' }, { env })).toMatchObject({
+      outcome: 'recorded',
+    });
     const server = await start(env);
     expect(echoed(await openAndSay(server, 'a'))).toBe('回聲：CLI 接線測試');
     await changePlugin({ op: 'config-set', id: 'echo', config: { prefix: '聽到了' } }, { env });
@@ -128,6 +147,11 @@ describe('F：改前綴，serve 的下一條 thread 是新值', () => {
 describe('C：echo 在啟動試組就掉了', () => {
   it('設定驗不過：不重試的那一列，用寫入口改回合法值後下一條 thread 重試、echo 回來，樹上那一列不會回不來', async () => {
     const { dir, env } = home();
+
+    // 出廠的 echo 是停用的：用寫入口打開（部署方打開的同一條路），之後的停用、啟用全走 journal。
+    expect(await changePlugin({ op: 'enable', id: 'echo' }, { env })).toMatchObject({
+      outcome: 'recorded',
+    });
     // 寫入口不會放行這個值；驗證之後才壞掉的設定（手動改了紀錄、或下一版收緊了格式）用 raw 造。
     await appendRaw(dir, {
       op: 'config-set',
@@ -159,12 +183,19 @@ describe('C：echo 在啟動試組就掉了', () => {
     expect(echoed(await openAndSay(server, 'c'))).toBe('再改：CLI 接線測試');
     await changePlugin({ op: 'disable', id: 'echo' }, { env });
     expect(echoed(await openAndSay(server, 'd'))).toBeUndefined();
-    await changePlugin({ op: 'enable', id: 'echo' }, { env });
+    expect(await changePlugin({ op: 'enable', id: 'echo' }, { env })).toMatchObject({
+      outcome: 'recorded',
+    });
     expect(echoed(await openAndSay(server, 'e'))).toBe('再改：CLI 接線測試');
   }, 120000);
 
   it('設定改回「原來的」宣告（還原成繼承值）也能重試：紀錄裡的覆蓋拿掉後 echo 回來', async () => {
     const { dir, env } = home();
+
+    // 出廠的 echo 是停用的：用寫入口打開（部署方打開的同一條路），之後的停用、啟用全走 journal。
+    expect(await changePlugin({ op: 'enable', id: 'echo' }, { env })).toMatchObject({
+      outcome: 'recorded',
+    });
     await appendRaw(dir, {
       op: 'config-set',
       id: 'echo',
@@ -232,6 +263,11 @@ export function apply(handles, config, signal) {
 
   it('契約不相容：那一列在啟動就掉在 requires，日誌指名原因，echo 與 serve 其餘照常', async () => {
     const { dir, env } = home();
+
+    // 出廠的 echo 是停用的：用寫入口打開（部署方打開的同一條路），之後的停用、啟用全走 journal。
+    expect(await changePlugin({ op: 'enable', id: 'echo' }, { env })).toMatchObject({
+      outcome: 'recorded',
+    });
     // 一列要 `tools ^3.0.0` 的函式插件，插在出貨的 cordis.yml 旁（`--patch` 的 insert）。Include 讀的是出貨檔，
     // 所以這一列走的是「上不了樹」那條路（`cordis.yml` 沒有它）；契約不相容的那一條由 `echo-on-tree-edges.test.ts`
     // 用暫存的出貨檔量，這裡量的是 serve 把這一類的掉列講出來、不拖累其餘的列。

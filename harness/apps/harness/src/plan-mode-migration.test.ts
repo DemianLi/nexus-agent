@@ -23,8 +23,8 @@ import { expect, it } from 'vitest';
 import { HEADLESS_APPROVALS } from './agent-factory.js';
 import { createCliAgent, THREAD_ID } from './assembly-root.js';
 import {
-  shippedPlugins,
   shippedPluginsWithConfig,
+  shippedPluginsWithOptionalRows,
   withoutTimeContext,
   withScriptedModel,
 } from './fixtures.js';
@@ -34,7 +34,8 @@ import type { ScriptedChatModel } from './scripted-model.js';
 const BASELINE = new URL('./plan-mode-migration.baseline.json', import.meta.url);
 const PLAN = '# 計劃\n\n先看再改。';
 
-const shipped = withoutTimeContext(await shippedPlugins());
+// 出貨停用的三列（#3515）要掛回來，這份對照組錄的是 goal 還在清單裡的那一版。
+const shipped = withoutTimeContext(await shippedPluginsWithOptionalRows());
 const GUIDANCE = (shipped.find((entry) => entry.id === 'plan-mode')?.config as { guidance: string })
   .guidance;
 

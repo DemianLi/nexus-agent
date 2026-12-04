@@ -16,6 +16,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
+import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -49,14 +50,20 @@ function tmp(): string {
 }
 
 /** 在一個空的 harness home 底下，用這份 patch 讀一次出貨清單。 */
-async function load(patch?: string): Promise<LoadedPluginConfig> {
+async function load(patch?: string, overlay = true): Promise<LoadedPluginConfig> {
   const dir = tmp();
   if (patch !== undefined) {
     const file = join(dir, 'cordis.patch.yml');
     writeFileSync(file, patch);
     chmodSync(file, 0o600);
   }
-  return loadDefaultPlugins({ serve: true, env: { [HARNESS_HOME_ENV]: dir }, warn: () => {} });
+  // 出貨的 echo、goal、submit-record 出廠停用，兩邊都疊 #3515 的三列當作部署方打開的樣子。
+  return loadDefaultPlugins({
+    serve: true,
+    env: { [HARNESS_HOME_ENV]: dir },
+    ...(overlay && { patches: [OPTIONAL_ROWS_PATCH] }),
+    warn: () => {},
+  });
 }
 
 function sourceOf(loaded: LoadedPluginConfig): SnapshotSource {
@@ -73,8 +80,10 @@ async function compare(
   running: string | undefined,
   saved: string | undefined,
   classify?: Parameters<typeof buildPluginSnapshot>[0]['classify'],
+  // 存的那一份要不要疊 #3515 的 overlay：overlay 的 `disabled: false` 會蓋過存檔裡的停用，要比「存的停用」時得關掉。
+  savedOverlay = true,
 ): Promise<{ snapshot: PluginSnapshot; byId: (id: string) => PluginSnapshot['rows'][number] }> {
-  const [a, b] = [await load(running), await load(saved)];
+  const [a, b] = [await load(running), await load(saved, savedOverlay)];
   const snapshot = buildPluginSnapshot({
     running: sourceOf(a),
     saved: sourceOf(b),
@@ -139,9 +148,12 @@ describe('buildPluginSnapshot', () => {
   });
 
   it('goal、sandbox-policy、workspace-changes：關掉是 next-thread，不是 restart', async () => {
+    // 執行中：三列都開著（疊 overlay）；存的：三列關掉、不疊 overlay（它會蓋過存檔的停用）。
     const { byId } = await compare(
       undefined,
       '- id: goal\n  disabled: true\n- id: sandbox-policy\n  disabled: true\n- id: workspace-changes\n  disabled: true\n',
+      undefined,
+      false,
     );
     expect(byId('goal').sync).toBe('next-thread');
     expect(byId('sandbox-policy').sync).toBe('next-thread');
@@ -438,14 +450,20 @@ describe('createThreadPluginList 的快照', () => {
   it('read() 等快照寫完才回：開一條對話要等一次寫檔，不是丟著不管', async () => {
     const dir = tmp();
     const env = { [HARNESS_HOME_ENV]: dir };
-    const startup = await loadDefaultPlugins({ serve: true, env, warn: () => {} });
+    const startup = await loadDefaultPlugins({
+      serve: true,
+      env,
+      patches: [OPTIONAL_ROWS_PATCH],
+      warn: () => {},
+    });
     let release: () => void = () => {};
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
     const published: PluginSnapshot[] = [];
     const reader = createThreadPluginList({
-      load: (warn) => loadDefaultPlugins({ serve: true, env, warn }),
+      load: (warn) =>
+        loadDefaultPlugins({ serve: true, env, patches: [OPTIONAL_ROWS_PATCH], warn }),
       startup,
       trialDropped: [],
       audit: { live: false },

@@ -118,7 +118,9 @@ export const systemPromptConfigSchema = z.strictObject({
   domainPack: z
     .string()
     .default('')
-    .describe('行業規則（領域包）原文，建議 1,500 token 內；空字串即沒有。可以用 {{model}}、{{cwd}}。'),
+    .describe(
+      '行業規則（領域包）原文，建議 1,500 token 內；空字串即沒有。可以用 {{model}}、{{cwd}}。',
+    ),
   tenantConfig: z
     .string()
     .default('')
