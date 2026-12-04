@@ -1,11 +1,9 @@
 /**
- * 量「`append` 到落盤確認」的延遲（見 `session-log-durability.ts`）。不進 CI。
- *
  * ```bash
  * pnpm --filter @nexus/harness exec tsx --tsconfig ../../../tsconfig.runtime.json src/measure/session-log-durability-cli.ts --dir <寫在哪一顆碟上的空目錄>
  * ```
  *
- * `--dir` 要給：`fsync` 的代價跟著檔案系統走，前後對照要指到同一顆碟。每一次執行在底下開自己的 run 目錄，不清。
+ * `--dir` 要給：`fsync` 的代價跟著檔案系統走，前後對照要指到同一顆碟。
  *
  * @module
  */
@@ -47,7 +45,7 @@ const ms = (value: number): string => `${value.toFixed(2)}ms`;
 console.log(`負載 ${JSON.stringify(workload)}`);
 for (let run = 1; run <= integer('runs', values.runs!); run += 1) {
   const store = createJsonlSessionStore({ rootDir: values.dir });
-  const result = await measureDurability({ store, sessionId: 'measure', workload });
+  const result = await measureDurability({ store, workload });
   const { appendToDurableMs: a, barrierWaitMs: b } = result;
   console.log(
     `run ${run}：${result.appended} 顆、${result.batches} 批、未確認 ${result.unconfirmed}；` +

@@ -1,8 +1,4 @@
-/**
- * #2571 兩支量具量到的是宣稱的東西：延遲的終點在後端確認之後、位元組跟落盤的檔一致。
- */
-
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -32,17 +28,17 @@ describe('append 到落盤確認的量具', () => {
       create: (header) => {
         const stored = inner.create(header);
         return {
-          append: async (events) => {
-            await stored.append(events);
+          append: (events) => stored.append(events),
+          flush: async () => {
+            await stored.flush();
             await new Promise((resolve) => setTimeout(resolve, delayMs));
           },
-          flush: () => stored.flush(),
           close: () => stored.close(),
         };
       },
     };
 
-    const result = await measureDurability({ store: slow, sessionId: 's', workload: WORKLOAD });
+    const result = await measureDurability({ store: slow, workload: WORKLOAD });
 
     expect(result.appended).toBe(12);
     expect(result.unconfirmed).toBe(0);
@@ -54,10 +50,10 @@ describe('append 到落盤確認的量具', () => {
 
   it('位元組分佈跟落盤的行一樣長', async () => {
     const store = createJsonlSessionStore({ rootDir: root });
-    await measureDurability({ store, sessionId: 's', workload: WORKLOAD });
+    const { sessionId } = await measureDurability({ store, workload: WORKLOAD });
     const listed = await store.list();
     expect(listed.sessions).toHaveLength(1);
-    const reader = await store.open('s', 'read');
+    const reader = await store.open(sessionId, 'read');
     const events = await reader.read();
 
     const { all, byType } = summarizeEventBytes(events);
@@ -68,11 +64,17 @@ describe('append 到落盤確認的量具', () => {
     expect(events.map(eventLineBytes)).toEqual(onDisk);
     expect(all.n).toBe(12);
     expect(all.max).toBe(Math.max(...onDisk));
-    expect(byType.map(([type]) => type)).toEqual(['measure/payload']);
+    expect(byType.map(([type]) => type)).toEqual(['request/system']);
+  });
+
+  it('閒置比批次窗口短就不量', async () => {
+    const store = createJsonlSessionStore({ rootDir: root });
+    await expect(
+      measureDurability({ store, workload: { ...WORKLOAD, idleMs: 10 } }),
+    ).rejects.toThrow('idleMs');
   });
 
   async function findLogs(store: ReturnType<typeof createJsonlSessionStore>): Promise<string[]> {
-    const { readdir } = await import('node:fs/promises');
     const found: string[] = [];
     for (const entry of await readdir(store.directory, { withFileTypes: true })) {
       const session = await readSessionEntry(store.directory, entry);
