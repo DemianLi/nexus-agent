@@ -131,6 +131,7 @@ import {
   LLM_RETRY_STARTED,
   GOAL_ACTIVATION,
   MESSAGE_DISCARD,
+  replyDigest,
   SessionReferenceError,
   SUBAGENT_STATUS,
 } from '@nexus/wire';
@@ -913,11 +914,15 @@ interface CurrentRun {
   /** root 有一則回覆講到一半。 */
   replyOpen: boolean;
   /**
-   * root 上最近一則**還沒落進日誌**的回覆，給新接上的下行補送（[#953](https://github.com/DemianLi/nexus-agent/issues/953)
-   * 第二刀）。跟 {@link partial} 分開：它撐到 `assistant/message` 落盤才放掉，不是撐到 `message-finish`（量過，
+   * root 上**還沒落進日誌或還沒收尾**的回覆，照開頭的先後，鍵是 {@link UnsettledReply.key}。沒落盤的那些給新接上的下行補送
+   * （[#953](https://github.com/DemianLi/nexus-agent/issues/953) 第二刀、[#3572](https://github.com/DemianLi/nexus-agent/issues/3572)）。
+   * 跟 {@link partial} 分開：撐到 `assistant/message` 落盤，不是撐到 `message-finish`（量過，
    * `message-finish` 先到 pump、日誌後寫，中間那段重新整理拿不到歷史、線上也沒有，回覆就憑空消失）；而且不收人話。
+   * 落了盤但 pump 還沒讀到收尾的那些也留著：收尾的指紋要整則的字。
    */
-  reply: UnsettledReply | undefined;
+  readonly replies: Map<string, UnsettledReply>;
+  /** 這一輪日誌已經記下的回覆 id。日誌可能比 pump 讀到那一則的開頭還早，到時靠它認出「已落盤」。 */
+  readonly loggedReplies: Set<string>;
   /** root 那顆收尾的 `lifecycle` 已經標成中止送上線了。日誌照它收尾，畫面與日誌才對得上。 */
   stopped: boolean;
   /** 同 {@link stopped}，標的是撞到輸出上限（#433）。 */
@@ -980,14 +985,35 @@ function trackRootReply(current: CurrentRun, raw: RawProtocolEvent): void {
   }
 }
 
-/** 手上那則講到一半的回覆跟剛記進日誌的那則，兩邊都有 id 而且不同。 */
-function isOtherReply(reply: UnsettledReply | undefined, logged: LoggedMessage): boolean {
-  const live = (reply?.start as { id?: unknown } | undefined)?.id;
-  const written = (logged.data as { id?: unknown }).id;
-  return typeof live === 'string' && typeof written === 'string' && live !== written;
+function messageIdOf(start: object): string | undefined {
+  const id = (start as { id?: unknown }).id;
+  return typeof id === 'string' && id !== '' ? id : undefined;
 }
 
-/** 一則已經上線、日誌還沒記的 root 回覆：開頭、到目前為止的推理與正文、收尾（有的話）。見 {@link CurrentRun.reply}。 */
+/**
+ * 日誌記下了一則回覆：把它對應的那一則標成已落盤，收過尾的就放掉。對 id；任一邊沒有 id 的話取最早那則還沒標的。
+ * 兩邊都有 id 又不同的不標：讀得慢的時候，日誌記的可能已經是重打那一次，而 pump 手上還是失敗那一次，留給作廢記號收。
+ */
+function markReplyLogged(current: CurrentRun, logged: LoggedMessage): void {
+  const id = messageIdOf(logged.data);
+  if (id !== undefined) current.loggedReplies.add(id);
+  for (const reply of current.replies.values()) {
+    if (reply.logged) continue;
+    const live = messageIdOf(reply.start);
+    if (id !== undefined && live !== undefined && live !== id) continue;
+    reply.logged = true;
+    if (reply.finish !== undefined) current.replies.delete(reply.key);
+    return;
+  }
+}
+
+/** 最後開頭、還沒落盤的那一則。 */
+function latestUnsettledReply(current: CurrentRun): UnsettledReply | undefined {
+  const latest = [...current.replies.values()].at(-1);
+  return latest?.logged === false ? latest : undefined;
+}
+
+/** 一則已經上線的 root 回覆：開頭、到目前為止的推理與正文、收尾（有的話）。見 {@link CurrentRun.replies}。 */
 interface UnsettledReply {
   /** 畫面上那一格的 key：`run_id`，沒有就取 `id`（同 `@nexus/wire` 的 `reduceMessage`）。 */
   readonly key: string;
@@ -998,19 +1024,23 @@ interface UnsettledReply {
   readonly start: object;
   reasoning: string;
   text: string;
-  /** `message-finish` 的 `data` 原樣；還沒收尾是 `undefined`。 */
+  /** 廣播出去的那份 `message-finish` 的 `data`（帶指紋）；還沒收尾是 `undefined`。 */
   finish: object | undefined;
+  /** 日誌已經記下它：歷史拿得到，不再補送。 */
+  logged: boolean;
 }
 
 /**
- * 跟著 root 那一層的訊息片段，記下 {@link CurrentRun.reply}。
+ * 跟著 root 那一層的訊息片段，記下 {@link CurrentRun.replies}。
  *
  * **只收回覆、不收人話**：圖裡注進來的 human 訊息不上線（{@link ThreadPump.#dropInjectedMessage}），這裡記下它的話，
  * 補送出去的是一則線上從沒出現過的訊息。**之後的片段認 key 不認順序**：別則訊息的 `message-finish` 不能把這一則收掉。
  * 跟 {@link trackRootReply} 在同一個同步段裡呼叫、早於廣播，所以 `subscribe` 看到的永遠是已經廣播出去的那一份。
+ *
+ * @returns 要往下送的那一顆：root 回覆的 `message-finish` 補上這則的指紋（`@nexus/wire` 的 `ReplyDigest`），其餘原樣。
  */
-function trackUnsettledReply(current: CurrentRun, raw: RawProtocolEvent): void {
-  if (raw.method !== 'messages' || raw.params.namespace.length > 1) return;
+function trackUnsettledReply(current: CurrentRun, raw: RawProtocolEvent): RawProtocolEvent {
+  if (raw.method !== 'messages' || raw.params.namespace.length > 1) return raw;
   const data = raw.params.data as {
     event?: string;
     role?: string;
@@ -1018,12 +1048,13 @@ function trackUnsettledReply(current: CurrentRun, raw: RawProtocolEvent): void {
     run_id?: unknown;
     delta?: { type?: string; text?: string; reasoning?: string };
   } | null;
-  if (data === null || typeof data !== 'object') return;
+  if (data === null || typeof data !== 'object') return raw;
   const key = typeof data.run_id === 'string' ? data.run_id : data.id;
-  if (typeof key !== 'string') return;
+  if (typeof key !== 'string') return raw;
   if (data.event === 'message-start') {
-    if (data.role === 'human') return;
-    current.reply = {
+    if (data.role === 'human') return raw;
+    const id = messageIdOf(data);
+    current.replies.set(key, {
       key,
       namespace: raw.params.namespace,
       node: raw.params.node,
@@ -1032,17 +1063,22 @@ function trackUnsettledReply(current: CurrentRun, raw: RawProtocolEvent): void {
       reasoning: '',
       text: '',
       finish: undefined,
-    };
-    return;
+      logged: id !== undefined && current.loggedReplies.has(id),
+    });
+    return raw;
   }
-  const reply = current.reply;
-  if (reply === undefined || reply.key !== key) return;
+  const reply = current.replies.get(key);
+  if (reply === undefined) return raw;
   if (data.event === 'content-block-delta') {
     if (data.delta?.type === 'text-delta') reply.text += data.delta.text ?? '';
     if (data.delta?.type === 'reasoning-delta') reply.reasoning += data.delta.reasoning ?? '';
   } else if (data.event === 'message-finish') {
-    reply.finish = data;
+    const finish = { ...data, digest: replyDigest(reply.text, reply.reasoning) };
+    reply.finish = finish;
+    if (reply.logged) current.replies.delete(key);
+    return { ...raw, params: { ...raw.params, data: finish } };
   }
+  return raw;
 }
 
 /**
@@ -1053,6 +1089,7 @@ function trackUnsettledReply(current: CurrentRun, raw: RawProtocolEvent): void {
  *
  * 下行與歷史是兩個請求，所以 ①在下行註冊時補送、②蓋新號（合成的片段沒有原始號）、③撐到
  * `assistant/message` 落盤才放掉（量過 `message-finish` 先到），重疊由折疊器照訊息 id 擋。
+ * 好幾則時照開頭的先後一則一則接著送，號照送出的順序往上蓋。
  */
 function replyBaseline(reply: UnsettledReply): Event[] {
   const frame = (data: object): Event =>
@@ -1687,7 +1724,7 @@ export class ThreadPump {
    *   `input.requested` 先放進這條線的佇列。歷史折不出它們——酬載不在日誌上。**號是原本那顆的**：歷史的 frame 不帶號，從空重折的一頁收得下它，
    *   之後的即時 frame 號都比它大。答掉或收回的那一刻就從 `#pending` 拿掉，之後接上的不會再拿到。
    * - 背景子代理現況（#867）。
-   * - 還沒落盤的 root 回覆（[#953](https://github.com/DemianLi/nexus-agent/issues/953)），見 {@link CurrentRun.reply}。
+   * - 還沒落盤的 root 回覆（[#953](https://github.com/DemianLi/nexus-agent/issues/953)），見 {@link CurrentRun.replies}。
    */
   subscribe(
     channels: readonly WireChannel[],
@@ -1743,8 +1780,9 @@ export class ThreadPump {
       // **蓋的是新號、不是原本的號**：合成的字是一整塊，沒有哪一顆原始 frame 的號對得上；新號比這條線上已經排著的
       // （上面兩種）都大、又比之後的即時 frame 都小，折疊器照號丟的規則不會把它丟掉，也不會把後面的丟掉。
       // 補送與歷史可能重疊（回覆在開線與拿歷史之間落盤了），由折疊器照訊息 id 擋掉，見 `@nexus/wire` 的 `reduceMessage`。
-      const reply = this.#current?.reply;
-      if (!subscriber.done && reply !== undefined) {
+      for (const reply of this.#current?.replies.values() ?? []) {
+        if (subscriber.done) break;
+        if (reply.logged) continue;
         const frames = replyBaseline(reply);
         if (frames.length > 0 && accepts(subscriber, frames[0] as Event)) {
           for (const frame of frames) seed(this.#seal(frame));
@@ -3073,7 +3111,8 @@ export class ThreadPump {
       partial: '',
       reasoning: '',
       replyOpen: false,
-      reply: undefined,
+      replies: new Map(),
+      loggedReplies: new Set(),
       stopped: false,
       maxTokens: false,
       blocked: false,
@@ -3181,10 +3220,10 @@ export class ThreadPump {
           for await (const raw of run) {
             this.#applyStreamRetrySignal(current, raw);
             trackRootReply(current, raw);
-            trackUnsettledReply(current, raw);
+            const outgoing = trackUnsettledReply(current, raw);
             releaseFailure();
             if (isRootFailed(raw)) heldFailure = raw;
-            else send(raw);
+            else send(outgoing);
           }
         } catch (error) {
           releaseFailure(error);
@@ -3317,7 +3356,7 @@ export class ThreadPump {
     modelCall: number | undefined,
     attemptRecorded: boolean,
   ): void {
-    const previous = current.reply;
+    const previous = latestUnsettledReply(current);
     if (!current.replyOpen || previous === undefined || previous.finish !== undefined) return;
     // 通知帶 `attemptRecorded`：模型呼叫的起訖紀錄器已在失敗當下把這半段記成 `assistant/attempt`，這裡只管線上與追蹤。
     if (!attemptRecorded) {
@@ -3353,7 +3392,7 @@ export class ThreadPump {
       }
     }
     this.#presentCustom({ name: MESSAGE_DISCARD, payload: { messageId: previous.key } });
-    current.reply = undefined;
+    current.replies.delete(previous.key);
     current.partial = '';
     current.reasoning = '';
     current.replyOpen = false;
@@ -3383,10 +3422,10 @@ export class ThreadPump {
     const text = current.partial.trim() === '' ? '' : current.partial;
     if (!current.replyOpen || (reasoning === '' && text === '')) return;
     // **沿用即時那則的 id**（[#1044](https://github.com/DemianLi/nexus-agent/issues/1044)）：沒有 id 的話，停止與重新整理撞在一起時，
-    // 下行補送的那份（帶即時 id，{@link CurrentRun.reply}）與歷史那份（日誌上這一則）對不起來，畫面出現同一則兩次，折疊器照訊息
+    // 下行補送的那份（帶即時 id，{@link CurrentRun.replies}）與歷史那份（日誌上這一則）對不起來，畫面出現同一則兩次，折疊器照訊息
     // id 去重擋不到（下行與歷史是兩個請求）。**評分不因此開放**：兩處讀方都明確排除 `interrupted`（`@nexus/core` 的 `currentMessageFeedback`、
     // 評分外掛的 `isAssistantMessage`），web 的 `isRatable` 也照舊不畫。
-    const liveId = (current.reply?.start as { id?: unknown } | undefined)?.id;
+    const liveId = (latestUnsettledReply(current)?.start as { id?: unknown } | undefined)?.id;
     const reply = new AIMessage({
       ...(typeof liveId === 'string' && liveId !== '' ? { id: liveId } : {}),
       content:
@@ -3804,15 +3843,13 @@ export class ThreadPump {
     }
     // 一輪收尾（root 的 `turn/end`）：合併視窗裡待送的當場全送，下行看到的就是最終值（#1071）。`turn/failed` 今天不 flush（待送的值等視窗到），`thread-pump-projection-flush.test.ts` 釘著。
     if (rootTurnEnd === 'end') this.#projectionOut.flush();
-    // 回覆落進日誌了：從這一刻起歷史拿得到它，不再補送（#953）。日誌由圖寫、片段由 pump 讀，兩邊不同步：讀得慢的時候，記下來的
-    // 可能已經是重打那一次，而 pump 手上還是失敗那一次（還沒讀到重打記號）。兩邊都有 id 又不同就不清，留給作廢記號收。
+    // 回覆落進日誌了：從這一刻起歷史拿得到它，不再補送（#953）。日誌由圖寫、片段由 pump 讀，兩邊不同步，對法見 {@link markReplyLogged}。
     if (
       event.type === 'assistant/message' &&
       entry.address.kind === 'root' &&
-      this.#current !== undefined &&
-      !isOtherReply(this.#current.reply, event.data.message)
+      this.#current !== undefined
     ) {
-      this.#current.reply = undefined;
+      markReplyLogged(this.#current, event.data.message);
     }
     if (event.type === 'tool/call') this.#openCard(entry.address, event.data);
     else if (event.type === 'tool/result') this.#noteVerdict(event, entry.address);

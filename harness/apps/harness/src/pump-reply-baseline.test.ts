@@ -14,7 +14,7 @@
 import { AIMessage } from '@langchain/core/messages';
 import { toLoggedMessage } from '@nexus/core';
 import type { ConversationState, Event } from '@nexus/wire';
-import { emptyConversation, reduceAll, reduceConversation } from '@nexus/wire';
+import { emptyConversation, reduceAll, reduceConversation, replyDigest } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { historyFrames } from './conversation-history.js';
@@ -314,7 +314,7 @@ describe('回覆串流到一半才接上的下行', () => {
     expect(joined.frames).toEqual([]);
   });
 
-  it('下一則回覆開頭取代上一則：補送的是最新那一則', async () => {
+  it('上一則已落盤、下一則開頭：只補送下一則，上一則由歷史給', async () => {
     const run = await running();
     await run.send(start('r1', 'run-r1'));
     await run.send(text('r1', '第一則'));
@@ -366,6 +366,44 @@ describe('回覆串流到一半才接上的下行', () => {
     open.push(joined);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(joined.frames).toEqual([]);
+  });
+
+  it('`message-finish` 帶整則的指紋，即時與補送的一樣；日誌先記下的那一則也帶（#3572）', async () => {
+    const run = await running();
+    const early = join(run.pump);
+    open.push(early);
+    await run.send(start('r1', 'run-r1'));
+    await run.send(reasoning('r1', '想'));
+    await run.send(text('r1', '前半'));
+
+    const during = join(run.pump);
+    open.push(during);
+    run.pump.sessionLog.append('assistant/message', {
+      message: toLoggedMessage(new AIMessage({ content: '前半後半', id: 'run-r1' })),
+    });
+    await run.send(text('r1', '後半'));
+    await run.send(finish('r1'));
+    await run.send(start('r2', 'run-r2'));
+    await run.send(text('r2', '第二'));
+    await run.send(finish('r2'));
+    const late = join(run.pump);
+    open.push(late);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    const digests = (frames: readonly Event[]) =>
+      frames.flatMap((frame) => {
+        const data = frame.params.data as { event?: string; digest?: unknown };
+        return data.event === 'message-finish' ? [data.digest] : [];
+      });
+    const expected = [replyDigest('前半後半', '想'), replyDigest('第二', '')];
+    expect(digests(early.frames)).toEqual(expected);
+    expect(digests(during.frames)).toEqual(expected);
+    expect(digests(late.frames)).toEqual([expected[1]]);
+    expect(
+      fold(run.pump, during.frames).entries.filter(
+        (entry) => entry.kind === 'ai' && entry.mismatch !== undefined,
+      ),
+    ).toEqual([]);
   });
 
   it('停止與重新整理撞在一起（#1044）：補送排著、回覆才被記成中斷的半段，畫面上仍只有一則', async () => {

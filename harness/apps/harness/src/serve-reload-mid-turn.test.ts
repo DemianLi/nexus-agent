@@ -130,5 +130,7 @@ describe('回覆串流到一半重新整理', () => {
     }
     const replies = state.entries.flatMap((entry) => (entry.kind === 'ai' ? [entry.text] : []));
     expect(replies).toEqual(['先看一下目錄。', REPLY]);
+    // 真的 server 送的指紋跟接起來的字對得上。
+    expect(state.entries.filter((entry) => entry.kind === 'ai' && entry.mismatch)).toEqual([]);
   }, 30000);
 });
