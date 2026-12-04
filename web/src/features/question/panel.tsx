@@ -170,7 +170,8 @@ export function QuestionPanel({
     <Surface
       ref={surface}
       tone="stage"
-      className="motion-resize max-h-[55svh] overflow-auto px-4 pt-4"
+      // 裡面的 `sr-only` 題號是 absolute：沒有 `relative` 會跑出這個捲動區（#3547）。
+      className="motion-resize relative max-h-[55svh] overflow-auto px-4 pt-4"
     >
       {origin !== undefined && <OriginBlock origin={origin} />}
       <Questionnaire

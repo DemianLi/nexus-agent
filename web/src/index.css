@@ -12,6 +12,7 @@
 @import './styles/tokens.generated.css';
 @import './styles/solid-glass.overrides.css';
 @import './styles/theme.css';
+@import './styles/scrollbar.css';
 @import './styles/motion.css';
 @import './styles/markdown.css';
 @import './styles/shiki.css';

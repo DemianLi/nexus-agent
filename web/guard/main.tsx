@@ -206,6 +206,7 @@ import type { RowStatus } from '@/features/threads/status';
 import type { TurnHead } from '@/features/trace/view';
 import { createTrajectoryPuller } from '@/features/trace/trajectory-pull';
 import { TAB_DEFINITIONS } from '@/app/right-sidebar/tabs';
+import { meterTurn, meterView, span, withMeter } from '@/test/token-meter-fixtures';
 import type { DeliverableFileState, DeliverableFileStore } from '@/features/deliverable/file';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -1350,11 +1351,23 @@ function shellState(): ConversationState {
     script.sessionStats(COST_STATS),
     script.custom(MODEL_USAGE, { inputTokens: 98_200 }),
   );
-  return withTrajectory(
+  const traced = withTrajectory(
     reduceAll(emptyConversation(), frames),
     script,
     view([turn(SHELL_ROUNDS, { calls: [call(SHELL_ROUNDS * 10)] })], {
       digests: Array.from({ length: SHELL_ROUNDS - 1 }, (_, i) => digest(i + 1)),
+    }),
+  );
+  // 成本分頁每一輪一段，要有用量投影才長得出來。
+  return withMeter(
+    traced,
+    script,
+    meterView({
+      turns: Array.from({ length: SHELL_ROUNDS }, (_, i) =>
+        meterTurn(i + 1, { seq: (i + 1) * 100, steps: 2, inputTokens: 900, outputTokens: 80 }),
+      ),
+      outside: span(),
+      totalTurns: SHELL_ROUNDS,
     }),
   );
 }
@@ -1448,7 +1461,7 @@ function ShellPage() {
     };
   });
   return (
-    <SidebarProvider className="h-svh">
+    <SidebarProvider style={{ height: '100svh' }}>
       <RightSidebarProvider
         threadId={sources.threadId}
         sources={{
@@ -1468,9 +1481,17 @@ function ShellPage() {
           onPick={() => undefined}
           management={THREAD_MANAGEMENT}
         />
-        <SidebarInset className="flex h-svh min-w-0 flex-col" style={{ flexBasis: 480 }}>
+        <SidebarInset
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            height: '100svh',
+            minWidth: 0,
+            flexBasis: 480,
+          }}
+        >
           <header
-            className="flex h-14 shrink-0 items-center gap-2 border-b px-2"
+            style={{ display: 'flex', height: 56, flexShrink: 0, alignItems: 'center', gap: 8 }}
             data-guard-tab-kinds={TAB_DEFINITIONS.map((tab) => tab.kind)
               .sort()
               .join(' ')}
