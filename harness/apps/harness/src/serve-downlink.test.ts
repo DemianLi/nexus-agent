@@ -2,9 +2,9 @@
  * 下行串流的心跳間隔與位元組上限走完**serve 的組裝**（[#1504](https://github.com/DemianLi/nexus-agent/issues/1504)，驗收 6）。
  *
  * `wire-server-downlink.test.ts`、`thread-pump-bounds.test.ts` 直接把選項傳給 `startWireServer`／`ThreadPump`，量的是機制本身；
- * 那種測法拿掉 `serve-run.ts` 把設定交出去的那幾行也照樣綠，而這一張卡有**兩個**消費點、在 serve 裡是兩行不同的接線：
- * 心跳間隔交給 `startWireServer`、位元組上限交給 `createWireHandler`。這一檔從 `runServe` 起——出貨清單加一份調過 `downlink` 的 patch——
- * 各量一條：
+ * 那種測法拿掉 `serve-run.ts` 把設定交出去的那幾行也照樣綠，而這一張卡有**兩個**消費點、在 serve 裡是不同的接線行：
+ * 心跳間隔與 WebSocket 壓縮交給 `startWireServer`、位元組上限交給 `createWireHandler`。這一檔從 `runServe` 起——出貨清單加一份調過
+ * `downlink` 的 patch——各量一條：
  *
  * - **心跳間隔**：調短的間隔真的是那條線上 `: ping` 的節奏（拿掉 `heartbeatIntervalMs` 那一行，預設 2 秒，這個窗口裡一個都收不到）。
  * - **位元組上限**：調到比任何一顆 frame 都小，下行第一顆就超限、被斷，serve 日誌有那一行（拿掉 `downlinkMaxBytes` 那一行，預設 2 MiB，下行好好跑完）。
@@ -16,8 +16,9 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { createWireClient } from '@nexus/wire';
+import { createWireClient, WIRE_MUX_PATH } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
+import WebSocket from 'ws';
 
 import { bodyLog, exchangeServeToken, fetchWithCookie, foldTurn } from './fixtures.js';
 import { startScriptedServe } from './scripted-serve.js';
@@ -97,7 +98,28 @@ describe('下行串流設定，從 serve 組裝起（#1504 驗收 6）', () => {
     ]);
   });
 
-  it('serve-run.ts 把兩個值交到各自的消費點，斷線的 warn 走 warn 等級、不借「處理失敗，回 400」那一條', () => {
+  it.each([
+    ['出貨值', '', 'permessage-deflate'],
+    ['關掉', '- id: downlink\n  config:\n    webSocketCompression: false\n', ''],
+  ])('WebSocket 壓縮（#3571）：%s', async (_name, extraRows, negotiated) => {
+    serve = await startScriptedServe(TURNS, { extraRows });
+    const cookie = await exchangeServeToken(serve.running.authenticatedUrl);
+    const origin = new URL(serve.running.url).origin;
+    const socket = new WebSocket(`${origin.replace('http:', 'ws:')}${WIRE_MUX_PATH}`, {
+      headers: { cookie, origin },
+    });
+    try {
+      await new Promise((resolve, reject) => {
+        socket.once('open', resolve);
+        socket.once('error', reject);
+      });
+      expect(socket.extensions.split(';')[0]).toBe(negotiated);
+    } finally {
+      socket.terminate();
+    }
+  });
+
+  it('serve-run.ts 把心跳間隔與位元組上限交到各自的消費點，斷線的 warn 走 warn 等級、不借「處理失敗，回 400」那一條', () => {
     const source = readFileSync(join(import.meta.dirname, 'serve-run.ts'), 'utf8');
     expect(source).toContain('downlinkMaxBytes: downlink.maxQueuedBytes');
     expect(source).toContain('heartbeatIntervalMs: downlink.heartbeatIntervalMs');
