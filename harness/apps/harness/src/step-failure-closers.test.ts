@@ -90,7 +90,6 @@ async function assemble(
   const agent = built.agent;
   const pump = new ThreadPump(options.wrapAgent?.(agent) ?? agent, THREAD);
   watchSessionRelationships(pump.sessions, violations);
-  // 產品接線那一口。
   const attachment = composeAttachSessions(built)(pump.sessions);
   cleanups.push(async () => {
     await attachment.detach();

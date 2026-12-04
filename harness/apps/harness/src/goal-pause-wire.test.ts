@@ -156,7 +156,6 @@ describe('續行輪在跑：兩條入口都收，都當場中止那一輪（#151
     await served?.close();
     served = undefined;
     const logged = await sessionEventsOf(logs, 'wire-pause-a');
-    // 防空轉：暫停那一次命令真的寫進了這份日誌。
     expect(logged.map((event) => event.type)).toContain('command/run');
     expect(relationshipViolations(logged)).toEqual([]);
     await rm(logs, { recursive: true, force: true });

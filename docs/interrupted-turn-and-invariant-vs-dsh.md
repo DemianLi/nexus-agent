@@ -36,7 +36,7 @@ nexus 原有的 `@nexus/core/invariant` 是照 dsh 的「每個 package 的 `./i
 - dsh 的升級指南 `docs/upgrade-guide/v0.2.0-rc.2/remove-runtime-invariants/guide.md` 寫明：下一個版本不再發佈 `@deepseek-ai/dsh-invariants`、`InvariantRegistry`、`InvariantInstaller`、任何 `<package>/invariant` 子路徑；`sdk-minimal` 不再含 `session-invariant` 等五列。
 - `agent-spine-demo` 在 `8bd0733` 也已移除（`.agents/notes/archived/simplification/2026-08-26-remove-agent-spine-demo.md`；只確認該檔存在與檔名，**沒讀內容**）；`477b4f4` 的 `packages/` 下也已經沒有，所以舊檔頭那句在引 `477b4f4` 時就已過時。
 
-所以：配套入口的**形狀來源在 dsh 現行版本上已不存在**，nexus 在 2026-12-04 也全部拿掉。移除的提交是 `f028f25667d`（2026-09-30，`refactor: remove runtime invariant plugins`），是 `8bd0733` 的祖先、不是 `477b4f4` 與 `c291e79` 的祖先。這件事與前因已記在 `docs/adr/0002-invariant-companions-first-cut.md`，這份對照不重複。
+所以：配套入口的**形狀來源在 dsh 現行版本上已不存在**，nexus 也全部拿掉（[#3537](https://github.com/DemianLi/nexus-agent/issues/3537)）。移除的提交是 `f028f25667d`（2026-09-30，`refactor: remove runtime invariant plugins`），是 `8bd0733` 的祖先、不是 `477b4f4` 與 `c291e79` 的祖先。這件事與前因已記在 `docs/adr/0002-invariant-companions-first-cut.md`，這份對照不重複。
 
 ## 五、沒核到的
 

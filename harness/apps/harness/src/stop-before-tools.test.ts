@@ -101,7 +101,6 @@ async function assemble(turns: readonly ScriptedTurn[], plugin: PluginEntry) {
   const agent = built.agent;
   const pump = new ThreadPump(agent, THREAD);
   watchSessionRelationships(pump.sessions, violations);
-  // 走產品的接線（`composeAttachSessions`）。
   const attachment = composeAttachSessions(built)(pump.sessions);
   cleanups.push(async () => {
     await attachment.detach();

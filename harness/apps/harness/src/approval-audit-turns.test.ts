@@ -65,7 +65,6 @@ it('政策 never、前景子代理碰到要核准的工具：子代理日誌有�
   });
   const pump = new ThreadPump(built.agent, 'approval-audit-turns');
   watchSessionRelationships(pump.sessions, violations);
-  // 產品接線那一口。
   const attachment = composeAttachSessions(built)(pump.sessions);
   try {
     await pump.submit({ kind: 'message', text: '開始' });

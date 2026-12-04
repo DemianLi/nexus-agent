@@ -46,7 +46,6 @@ function sources(): readonly string[] {
 
 describe('套件邊界', () => {
   it('掃得到這個套件的每一個 .ts——掃空的結構檢查永遠綠', () => {
-    // 今天是 6 個（index / sandbox-mode / sandbox-escalation / invariant ＋ 兩份測試）。
     // 下限寫 6：再拆檔案不該讓這一條紅，少掉檔案該讓它紅。
     expect(sources().length).toBeGreaterThanOrEqual(6);
   });

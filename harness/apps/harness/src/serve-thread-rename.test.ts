@@ -83,7 +83,6 @@ async function listedTitle(server: RunningServe, threadId: string): Promise<stri
 describe('serve 上的改名', () => {
   it('改名之後列表讀得到、再說話退回標題不蓋過它、重啟之後還在，日誌上是 source:user', async () => {
     const root = await mkdtemp(join(tmpdir(), 'nexus-serve-rename-'));
-    // 改名與之後的對話都不該讓任何東西走到 `console.error`。
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const first = await start(root);
     await driveTurn(first, 'alpha', '請幫我整理這份文件');

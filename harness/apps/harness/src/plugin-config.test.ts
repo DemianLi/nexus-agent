@@ -11,7 +11,7 @@
  * [#490](https://github.com/DemianLi/nexus-agent/issues/490) 拒絕過這個形狀。
  *
  * **接手的不是另一條等價測試，是出貨檔自己變成了交付物**：`harness/apps/harness/cordis.yml` 現在
- * 由 **17 個測試檔**經 `shippedPlugins()` 真的載進去組裝（`session-relationship-paths`、
+ * 由 **幾十個測試檔**經 `shippedPlugins()` 真的載進去組裝（`session-relationship-paths`、
  * `approval-gate-order`、`agent-instructions`、`session-telemetry-paths`、`sandbox-*`、
  * `goal-driver-cli`……）。少掉一列、
  * 改錯一個 id 或一個 config 值，紅的是那些測試——它們量的是行為，不是清單長得像不像。
@@ -524,6 +524,23 @@ describe('疊加', () => {
     expect(out).toEqual(base);
     expect(said).toEqual([`patch：${REMOVED_ENTRY_IDS.get('plan-mode-model-call')!}這一條跳過。`]);
     expect(said[0]).toContain('docs/upgrade-guide/v0.6.1/plan-mode-model-call/guide.md');
+  });
+
+  it.each([
+    'core-invariant',
+    'commands-invariant',
+    'goal-invariant',
+    'plan-mode-invariant',
+    'present-invariant',
+    'workspace-changes-invariant',
+    'sandbox-policy-invariant',
+    'todo-invariant',
+  ])('指到拿掉的配套入口 %s：警告指到它的升級指南', (id) => {
+    const said: string[] = [];
+    const out = applyEntryPatches(base, [{ id, disabled: true }], (m) => said.push(m));
+    expect(out).toEqual(base);
+    expect(said).toEqual([expect.stringContaining(`\`${id}\` 這一列已移除`)]);
+    expect(said[0]).toContain('docs/upgrade-guide/v0.6.3/invariant-companions-removed/guide.md');
   });
 
   it('name 是斷言不是選擇器：對不上就跳過，原列一個字都不動', () => {

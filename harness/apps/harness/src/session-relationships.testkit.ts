@@ -1,7 +1,5 @@
 /**
  * 測試用：把 core 的跨筆關係檢查（`createSessionRelationshipChecker`）掛到一張會話註冊表的每一份日誌上。
- *
- * 沒有執行期檢查；寫方寫壞的日誌要到下次讀盤才拒開，所以走真組裝的測試自己掛這一份，在寫的當下就量。
  */
 
 import { createSessionRelationshipChecker } from '@nexus/core';

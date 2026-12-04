@@ -57,7 +57,6 @@ import {
 import { relationshipViolations } from './session-relationships.testkit.js';
 import { PERMISSION_COMMAND_NAME } from '@nexus/permission-presets';
 
-/** 分開收 stdout 與 stderr。 */
 function recorder() {
   const out: string[] = [];
   const err: string[] = [];
@@ -349,12 +348,6 @@ describe('接第二次', () => {
 });
 
 describe('尾巴', () => {
-  /**
-   * 上一個行程當在輪中、一個命令沒落定、最後一行寫到一半——三件事都是當掉的常態。
-   *
-   * 截掉半行是讀方的事，不重設 turn 的開關是讀方的事；三件任何一件沒做，
-   * 這一條都會紅：半行會讓續寫的第一行黏成壞行，另外兩件會讓跨筆關係報違規。
-   */
   it('當在輪中、命令沒落定、最後一行寫到一半：接得回來，不報違規，半行被截掉', async () => {
     const runDir = await firstRun();
     const logPath = logOf(runDir);
@@ -558,7 +551,6 @@ describe('認不得的沙箱模式', () => {
 
     const { stdout } = await cli(['--workspace', workspace, '--resume', runDir]);
 
-    // 真的是從日誌接回來的那一格，不是預設。
     expect(stdout).toContain('起始 mode: bogus');
   });
 });

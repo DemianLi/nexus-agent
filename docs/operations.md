@@ -1536,7 +1536,7 @@ CLI 不歸這一節：它走 `Printer` 到標準錯誤，是互動介面。
 | --- | --- |
 | `ts` | ISO 8601，UTC（`2026-10-19T02:00:00.000Z`） |
 | `level` | `error`／`warn`／`info`／`debug` |
-| `logger` | logger 名（`serve`，樹上插件是它的名稱） |
+| `logger` | logger 名（`serve`、`mcp`、`history-shadow`，樹上插件是它的名稱） |
 | `msg` | 訊息本文（錯誤物件放 `stack`，沒有就放 `message`；物件參數用 `util.inspect` 的形式） |
 | `thread_id`、`run_id`、`session_id`、`seq`、`code`、`status`、`provider_request_id` | 只有 `[回合] … 失敗` 那一行帶（見〈從回報追到請求〉）；其他行沒有這幾個鍵。`provider_request_id` 沒有就不出現，超過 200 字元的截斷接 `…` |
 

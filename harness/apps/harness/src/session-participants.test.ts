@@ -108,7 +108,6 @@ describe('組裝點', () => {
 
 describe('CLI 那條', () => {
   it('`runCli` 真的接了——參與者安裝當下寫得動日誌、讀得回來', async () => {
-    // 觀測點是 fixture 裡那位參與者經 `notify` 講的一句話，理由見它的檔頭。
     const { printer, stdout } = recorder();
     await runCli({
       argv: ['--patch', 'src/cli-session-participant.patch.yml', '說點什麼'],

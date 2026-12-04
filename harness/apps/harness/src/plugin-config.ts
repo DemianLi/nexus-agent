@@ -335,6 +335,18 @@ function anchorInsertedNames(patch: ConfigPatch, file: string): ConfigPatch {
   };
 }
 
+/** 八個不變量配套入口的列（#3537），講法同一句。 */
+const REMOVED_INVARIANT_IDS = [
+  'core-invariant',
+  'commands-invariant',
+  'goal-invariant',
+  'plan-mode-invariant',
+  'present-invariant',
+  'workspace-changes-invariant',
+  'sandbox-policy-invariant',
+  'todo-invariant',
+] as const;
+
 /**
  * 出貨清單上拿掉的列：id → 講給操作的人聽的那一句（含升級指南的路徑）。兩個地方讀它，所以講法只有一份：
  *
@@ -349,6 +361,11 @@ export const REMOVED_ENTRY_IDS: ReadonlyMap<string, string> = new Map([
     '`plan-mode-model-call` 這一列已移除，它做的事併進了 `plan-mode` 與 core（#2358），' +
       '見 docs/upgrade-guide/v0.6.1/plan-mode-model-call/guide.md。',
   ],
+  ...REMOVED_INVARIANT_IDS.map((id): [string, string] => [
+    id,
+    `\`${id}\` 這一列已移除，執行期不再做不變量檢查（#3537），` +
+      '見 docs/upgrade-guide/v0.6.3/invariant-companions-removed/guide.md。',
+  ]),
 ]);
 
 /**

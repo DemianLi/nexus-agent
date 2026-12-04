@@ -263,7 +263,7 @@ export function withSystemPromptVariables(plugins: readonly PluginEntry[]): Plug
  *
  * `ThreadAgent.commands` 是必填的（理由見它自己的說明），所以只驗線的測試也得給一個。
  * **給真的註冊點而不是 `undefined as never`**：後者型別上騙得過去，但那樣 `slash.list`
- * 走到的就不是真的程式碼了——同 `invariant-companions.test.ts` 給真日誌的理由。
+ * 走到的就不是真的程式碼了。
  *
  * @returns 一個空的註冊點，只露出這條線用得到的兩支。
  */

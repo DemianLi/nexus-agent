@@ -128,6 +128,13 @@ describe('這份檢查看得到缺陷', () => {
     ]);
   });
 
+  it('拿掉一筆 command/run：它的 command/done 配不到開著的那一次', () => {
+    const dropped = nth('command/run', 0);
+    expect(pairingProblems(events.filter((event) => event !== dropped))).toEqual([
+      expect.stringContaining('配不到開著的 command/run'),
+    ]);
+  });
+
   it('拿掉最後一筆 command/done：結尾懸著', () => {
     const dropped = nth('command/done', 3);
     expect(pairingProblems(events.filter((event) => event !== dropped))).toEqual([

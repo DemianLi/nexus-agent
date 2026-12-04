@@ -249,7 +249,6 @@ describe('掛了旗標', () => {
     // 模型在續行那一輪收到的第一則新訊息，逐字等於日誌上那一串。
     const lastPrompt = state.prompts.at(-1) ?? [];
     expect(lastPrompt.at(-1)?.content).toBe(data.text);
-    // 寫出來的日誌：跨筆關係沒有違規，目標串嚴格折得起來。
     expect(violations).toEqual([]);
     expect(() => foldGoal(pump.sessionLog.events)).not.toThrow();
     await stop();

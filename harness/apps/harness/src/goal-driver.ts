@@ -6,12 +6,10 @@
  *
  * ## 為什麼它落在 `harness/apps/harness` 而不是一個 plugin——一筆登記過的載體偏離
  *
- * 我們的 `PluginRegistry` 十九條通道（`registry.ts:863-883`）
+ * 我們的 `PluginRegistry` 十九條通道（`@nexus/core` 的 `registry.ts`，`PluginRegistry` 介面）
  * **沒有一條排得出一輪**——輪迴圈歸入口點所有（`thread-pump.ts` 的 `#runOnce`、
  * `cli.ts` 的 `runTurn`）。所以排程器放在入口點旁、不做成 plugin，同 `containment.ts` 對
  * `guard/timeout-policy` 那一筆。
- *
- * **續行文字的 renderer 不跟著搬**：它在 `@nexus/goal`。讀回日誌時的嚴格 fold 也在套件那一側，與有沒有掛排程器無關。
  *
  * ## 這個模組是純的，`flush()` 不在裡面
  *

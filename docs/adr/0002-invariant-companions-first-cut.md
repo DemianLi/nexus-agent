@@ -6,7 +6,7 @@
 
 - core 的輪、工具、模型呼叫、重試、送出佇列：規則仍在 `createSessionRelationshipChecker`，讀盤時違規就拒開；寫方由 `harness/apps/harness/src/session-relationship-paths.test.ts` 與走真組裝的測試守。
 - `command/run` ↔ `command/done`：`harness/packages/nexus-commands/src/command-pairing.test.ts`。
-- 其餘六個檢的是各插件自己寫的事件，由該插件的行為測試守。
+- 其餘六個檢的是各插件自己寫的事件（例如 `todo/write` 要落在開著的輪內），這些關係不再有檢查：core 的檢查不解讀插件的事件種類（`harness/packages/nexus-core/src/session-relationships.ts` 的 `createSessionRelationshipChecker`）。各插件的行為測試量的是寫出什麼，不是事件之間的關係。
 
 dsh 已於 `f028f25667d`（2026-09-30）把整套運行時不變量移除，拿掉之後兩邊一致。
 
