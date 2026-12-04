@@ -114,8 +114,7 @@
 # **域與命令是同一個 plugin**，理由寫在 `@nexus/plugin-goal` 的
 # 檔頭上。
 #
-# **這一列走 Cordis 樹**（#1486）：`apply` 提供 `goals` 服務（定義在 `@nexus/goal`，第二個「插件提供、宿主消費」的服務，
-# 前例是 `messageFeedback`），並經工具／命令／會話查找三個接縫登記三顆工具與 `/goal`。**每份 root 日誌上的 goal 域是查找時才建的**
+# **每份 root 日誌上的 goal 域是查找時才建的**
 # （`WeakMap<SessionLog, GoalService>`，建的當下同步重播 `log.events`、再 `log.subscribe`），所以不再有「每一次執行多接一位會話參與者」
 # 那一筆代價，`/goal` 也不再有「一份都沒接」「接了不只一份」兩句；宿主組 thread 時把 `goals` 折進該條 thread 的 `registry.services`。
 # **出廠停用（#3515）**：內建工具 schema 有 token 上限。停掉這一列，三顆工具與 `/goal` 一起不在；要掛回來在 patch 寫 `disabled: false`。

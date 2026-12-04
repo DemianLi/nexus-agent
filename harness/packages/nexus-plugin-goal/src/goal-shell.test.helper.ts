@@ -3,7 +3,6 @@
  * **與 `harness/apps/harness/src/goal.fixture.ts` 同形**（那一份給 harness 的測試；套件不能反向依賴 app，所以各留一份）。檔名帶 `.test.` 是為了
  * 落在 SDK lint 的排除樣式裡（`PLUGIN_LINT_IGNORES`）：它 import `@nexus/core`，只有測試可以。
  *
- * goal 本身已經是樹上的函式插件（`harness/packages/nexus-plugin-goal`，`src/` 的產品檔不 import `@nexus/core`）。
  * 手搭 `PluginEntry` 清單、直接 `createNexusAgent` 的測試要一顆「掛三顆工具、`/goal` 與 `goals` 服務」的 `NexusPlugin`，就走這個外殼——
  * **lazy 核心（`createGoalCore`）、三顆工具與命令 handler 取自同一份**（`mountGoal`），所以行為只有一個出處，**這裡沒有重建舊的
  * `sessions.join` 行為**。同 `harness/apps/harness` 的 `todo.fixture.ts`、`feedback.fixture.ts` 的前例。

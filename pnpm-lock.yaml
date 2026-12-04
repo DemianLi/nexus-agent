@@ -768,6 +768,9 @@ importers:
       '@langchain/langgraph':
         specifier: ^1.4.13
         version: 1.4.19(@langchain/core@1.2.9(@opentelemetry/api@1.9.1)(openai@7.5.0(ws@8.21.3)(zod@4.6.7))(ws@8.21.3))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(zod@4.6.7)
+      '@nexus/cordis':
+        specifier: workspace:*
+        version: link:../../vendor/cordis
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -775,12 +778,6 @@ importers:
       '@nexus/commands':
         specifier: workspace:*
         version: link:../nexus-commands
-      '@nexus/cordis':
-        specifier: workspace:*
-        version: link:../../vendor/cordis
-      '@nexus/cordis-plugin-loader':
-        specifier: workspace:*
-        version: link:../../vendor/loader
       '@nexus/core':
         specifier: workspace:*
         version: link:../nexus-core

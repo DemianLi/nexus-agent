@@ -1,8 +1,7 @@
 /**
  * goal 遷上樹之後，**宿主這一側**要證的事（[#1486](https://github.com/DemianLi/nexus-agent/issues/1486)，驗收 D、E 與 PM 補的三點）。
  *
- * 插件本身的 lazy 語意、一致性與「套一次服務兩條 thread」在 `harness/packages/nexus-plugin-goal/src/tree.test.ts`；這一檔問的是宿主拿著
- * `goals` 服務做的事：
+ * 這一檔問的是宿主拿著 `goals` 服務做的事：
  *
  * - **逐出判斷走非建立式讀（`existingFor`）**：真的 wire handler＋真的 `goals` 服務＋真的 `create`。武裝中的目標不撤；沒碰過 goal
  *   的 thread 被撤，而且那一掃沒有替它建出服務；折疊壞掉的目標判成「不閒置」，不是一個沒人接的 rejection。
