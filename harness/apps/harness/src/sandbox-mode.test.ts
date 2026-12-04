@@ -184,7 +184,7 @@ describe('組裝起來之後', () => {
     const second = await createCliAgent({ live: false, workspace: root }, shipped, root);
     try {
       // **活的 signal**，不是一個已經 abort 的。發派面在中止時根本不呼叫 handler
-      // （`@nexus/plugin-commands` 的 `execute` 在進 handler 之前就 `throw abortError`），
+      // （`@nexus/commands/executor` 的 `execute` 在進 handler 之前就 `throw abortError`），
       // 所以餵一個 abort 過的進來會讓這條測試記下一件產品路徑上不成立的事。
       const signal = new AbortController().signal;
       const command = first.commands.find(PERMISSION_COMMAND_NAME);

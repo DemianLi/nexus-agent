@@ -25,8 +25,7 @@ const KNOWN: Readonly<Record<string, readonly string[]>> = {
     '@nexus/plugin-workspace-changes｜registry.events.on(tools/pre-execute)',
     '@nexus/plugin-workspace-changes｜registry.invariants.register',
   ],
-  '#3529': [
-    '@nexus/plugin-commands｜registry.commands.find',
+  '#3413': [
     '@nexus/plugin-workspace-changes｜registry.lifecycle.onDispose',
     '@nexus/plugin-workspace-changes｜registry.services.get(gitStarter)',
     '@nexus/plugin-workspace-changes｜registry.services.get(workspaceRoot)',

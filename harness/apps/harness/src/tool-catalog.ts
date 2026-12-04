@@ -114,7 +114,7 @@ export const PACKAGE_MANIFEST: Readonly<Record<string, PackageExpectation>> = {
   'nexus-plugin-ask-user': { kind: 'shipped', reason: '`ask_user_question`。' },
   'nexus-plugin-commands': {
     kind: 'none',
-    reason: '命令解析與執行的函式庫，不是 plugin（沒有預設匯出的 plugin）。',
+    reason: '只有命令事件的不變量配套入口（解析與執行在底座 `@nexus/commands`），沒有工具。',
   },
   'nexus-plugin-echo': { kind: 'shipped', reason: '`echo`，出廠清單上的示範工具。' },
   'nexus-plugin-feedback': {

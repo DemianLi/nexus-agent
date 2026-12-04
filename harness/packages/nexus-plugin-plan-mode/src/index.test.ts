@@ -672,7 +672,7 @@ describe('/plan <message>', () => {
 
 /**
  * `/plan` 收附件（[#1607](https://github.com/DemianLi/nexus-agent/issues/1607)，照 dsh `plan-mode/src/index.ts:228-275`）。
- * 沒宣告 `input.attachments` 的命令，執行器在 handler 之前就落定成 `error`（`@nexus/plugin-commands` 的測試）；
+ * 沒宣告 `input.attachments` 的命令，執行器在 handler 之前就落定成 `error`（`@nexus/commands` 的 `executor.test.ts`）；
  * 所以「宣告了」本身就是一條要釘的合約。
  */
 describe('/plan 附件', () => {

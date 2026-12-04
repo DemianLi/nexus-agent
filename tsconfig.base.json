@@ -29,6 +29,7 @@
       "@nexus/brand": ["./harness/packages/nexus-brand/src/index.ts"],
       "@nexus/commands": ["./harness/packages/nexus-commands/src/index.ts"],
       "@nexus/commands/provider": ["./harness/packages/nexus-commands/src/provider.ts"],
+      "@nexus/commands/executor": ["./harness/packages/nexus-commands/src/executor.ts"],
       "@nexus/core": ["./harness/packages/nexus-core/src/index.ts"],
       "@nexus/core/approval-gate": ["./harness/packages/nexus-core/src/approval.ts"],
       "@nexus/core/invariant": ["./harness/packages/nexus-core/src/invariant.ts"],

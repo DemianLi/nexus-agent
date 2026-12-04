@@ -64,7 +64,7 @@ import type { ToolErrorInfo } from './tool-error-codes.js';
  * **種類是 {@link SessionEventMap} 的鍵，而鍵不全在核心**（[#679](https://github.com/DemianLi/nexus-agent/issues/679)
  * 第 4 步，照 dsh 的 `SessionEventType = keyof SessionEventMap`）：核心留下的是跨 plugin 的流程骨架（輪、中斷、模型
  * 呼叫、訊息、壓縮、工具、子代理、回饋、收件匣），領域的種類由擁有者用 `declare module '@nexus/core'` 補——
- * `command/*`（`@nexus/plugin-commands`）、`goal/change`（`@nexus/plugin-goal`）、`todo/write`（`@nexus/plugin-todo`）、
+ * `command/*`（`@nexus/commands`）、`goal/change`（`@nexus/plugin-goal`）、`todo/write`（`@nexus/plugin-todo`）、
  * `plan/mode`（`@nexus/plugin-plan-mode`）、`sandbox/mode`（`@nexus/plugin-sandbox-policy`）、`deliverables/presented`
  * （`@nexus/plugin-present`）、`workspace/changes`（`@nexus/plugin-workspace-changes`）、`session/title*`
  * （`harness/apps/harness/src/session-title.ts`）。**宣告合併是以編譯單元為單位的**：一個套件只看得到自己 import 的擁有者補的

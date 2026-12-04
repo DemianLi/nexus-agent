@@ -152,9 +152,11 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
   `service(ctx, commandsToken).register({ name, description, handler })`。**中繼資料在登記時就驗**（規則同 core 的
   `normalizeCommandDefinition`），**同一個名字只收一次**（Q5 (a)）：後登記的那一列掉在 `apply`，訊息指名兩邊；同一列改設定重掛不會
   被自己舊的那一份判成重名。命令的型別（`CommandDefinition`、`CommandInvocation`、`CommandResult`……）由這個定義套件**單向轉出**
-  `@nexus/core`，插件只 import 定義套件。**跟 `@nexus/plugin-commands` 的分工**：`@nexus/commands` 管**登記**（有哪些命令、誰登記的、
-  重名怎麼擋），`@nexus/plugin-commands` 管**執行**（解析一行輸入、查命令、寫 `command/run`／`command/done`、呼叫 handler）；
-  執行器只讀每條 thread 的 `registry.commands`，宿主把樹上登記的命令折進那一張 registry，所以執行那一半不動。
+  `@nexus/core`，插件只 import 定義套件。**登記與執行同一邊**（#3529，base-scope T6）：登記在 `@nexus/commands/provider`，**執行**
+  （解析一行輸入、查命令、寫 `command/run`／`command/done`、呼叫 handler）在 `@nexus/commands/executor`，只由宿主的兩個發派入口
+  import；兩顆事件的型別宣告在主入口；`@nexus/plugin-commands` 只剩不變量配套入口。執行器只要一份有 `find` 的命令表，宿主交給它的
+  是每條 thread 的 `registry.commands`（樹上登記的命令折進那一張，相容層的命令直接寫在那裡）。
+  **契約 1.2.0（#3529，minor）**：`CommandRegistry` 多 `find(name)`；組合模式葉子的 `commands` handle 不給這個方法。
   **契約 1.1.0（#1516，minor）**：`CommandDefinition` 多一格**選填**的 `runWhileBusy?: readonly string[]`——命令宣告「一輪跑著、
   或停在核准點時也放行」的完整字面值（資料，不是函式也不是整個命令的布林；每一格非空、頭尾無空白，重複的收成一格）。宿主的閘門與
   `slash.list` 的 descriptor 讀同一份資料。舊的 1.0.0 消費者不受影響（範圍 `^1.0.0` 仍相容）；`goal` 的 `need` 與 manifest 收緊到 `^1.1.0`。

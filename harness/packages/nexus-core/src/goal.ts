@@ -6,7 +6,7 @@
  * 日期 2026-09-01，版本 `0a53fb55bea101816fa226bb964ae2bed71c343b`）。
  *
  * **詞彙今天在這裡而域在 plugin：** 命令的詞彙（{@link ./commands.ts | CommandDefinition}）
- * 住在 `@nexus/core`，執行那一半住在 `@nexus/plugin-commands`；goal 一樣——`goal/change`
+ * 住在 `@nexus/core`，執行那一半住在 `@nexus/commands`；goal 一樣——`goal/change`
  * 這個事件種類由 `@nexus/plugin-goal` 用宣告合併補進 {@link ./session-log.ts | SessionEventMap}（照 dsh 的
  * `declare module '@deepseek-ai/dsh-session/types'`，[#679](https://github.com/DemianLi/nexus-agent/issues/679)
  * 第 4 步），折疊、服務、錯誤與活的視圖也住在那裡；酬載型別 {@link GoalChangeMeta} 留在這裡。`GoalId` 例外會留在 core：

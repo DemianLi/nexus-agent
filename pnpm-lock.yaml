@@ -660,6 +660,9 @@ importers:
 
   harness/packages/nexus-plugin-commands:
     dependencies:
+      '@nexus/commands':
+        specifier: workspace:*
+        version: link:../nexus-commands
       '@nexus/core':
         specifier: workspace:*
         version: link:../nexus-core
@@ -913,9 +916,6 @@ importers:
       '@nexus/permission-presets':
         specifier: workspace:*
         version: link:../nexus-permission-presets
-      '@nexus/plugin-commands':
-        specifier: workspace:*
-        version: link:../nexus-plugin-commands
       '@nexus/projections':
         specifier: workspace:*
         version: link:../nexus-projections
@@ -949,9 +949,6 @@ importers:
       '@nexus/core':
         specifier: workspace:*
         version: link:../nexus-core
-      '@nexus/plugin-commands':
-        specifier: workspace:*
-        version: link:../nexus-plugin-commands
       langchain:
         specifier: ^1.5.10
         version: 1.5.10(@langchain/core@1.2.9(@opentelemetry/api@1.9.1)(openai@7.5.0(ws@8.21.3)(zod@4.6.7))(ws@8.21.3))(@opentelemetry/api@1.9.1)(openai@7.5.0(ws@8.21.3)(zod@4.6.7))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(ws@8.21.3)

@@ -26,6 +26,7 @@
  * @module
  */
 
+import type {} from '@nexus/commands';
 import type { InvariantInstaller, NexusPlugin, PluginEntry } from '@nexus/core';
 
 /** 這個配套入口認領的 package 名。 */
