@@ -113,9 +113,8 @@ const ROOT_TOOL: SessionAddress = { kind: 'root' };
 const SUBAGENT_TOOL: SessionAddress = { kind: 'subagent', runId: 'task-1' };
 const BACKGROUND_TOOL: SessionAddress = { kind: 'subagent', runId: 'bg-0123456789ab' };
 
-/** 背景子代理的一次呼叫：thread 是它自己的日誌 id（`<root>/<runId>`）。 */
 function backgroundExecution(name: string, args: unknown, root = THREAD): PipelineExecution {
-  return { ...execution(name, args, BACKGROUND_TOOL), thread: `${root}/bg-0123456789ab` };
+  return { ...execution(name, args, BACKGROUND_TOOL), thread: `${root}/${BACKGROUND_TOOL.runId}` };
 }
 
 /** 一次工具呼叫在匯流排上的樣子。 */
@@ -157,7 +156,6 @@ async function turnStopping(registry: ReturnType<typeof createRegistry>): Promis
   });
 }
 
-/** 直接拿假的 handle 掛一次插件，回它提供的服務。 */
 function applyPlugin(
   config: WorkspaceChangesConfig,
   tools: object,
@@ -625,7 +623,7 @@ describe('輪的邊界', () => {
     );
     result(m.log);
     await m.registry.dispatch.serial('agent/turn-stopping', {
-      threadId: `${THREAD}/bg-0123456789ab`,
+      threadId: `${THREAD}/${BACKGROUND_TOOL.runId}`,
       step: 1,
       signal: new AbortController().signal,
     });
@@ -943,19 +941,18 @@ describe('同一個 thread id 重開', () => {
     const stale = open();
     const staler = open();
     const current = open();
-    // 服務查得到記錄器才會叫到它的 `summary`。
     const asked = vi.spyOn(TurnRecorder.prototype, 'summary');
-    const alive = (): number => {
+    const recorderReached = (): number => {
       asked.mockClear();
       provided.serviceFor(current.log).summary(0);
       return asked.mock.calls.length;
     };
     stale.uninstall();
-    expect(alive()).toBe(1);
+    expect(recorderReached()).toBe(1);
     for (const cleanup of staler.cleanups) await cleanup();
-    expect(alive()).toBe(1);
+    expect(recorderReached()).toBe(1);
     current.uninstall();
-    expect(alive()).toBe(0);
+    expect(recorderReached()).toBe(0);
     asked.mockRestore();
   });
 });
