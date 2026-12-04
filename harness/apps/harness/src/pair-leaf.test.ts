@@ -199,6 +199,23 @@ describe('會話日誌的橋（#2571）', () => {
 
     expect(connected).toEqual([]);
   });
+
+  it('要問核准而連線叫不了就拋，不靜默改在葉子判', async () => {
+    const connected: unknown[] = [];
+
+    await expect(
+      startPairLeaf({
+        socketPath: '/run/p.sock',
+        control,
+        log: () => undefined,
+        exit: () => undefined,
+        connect: async () => ({ closed }) as never,
+        approval: { connect: (link) => connected.push(link) },
+      }),
+    ).rejects.toThrow('不能問核准');
+
+    expect(connected).toEqual([]);
+  });
 });
 
 describe('連線與登記', () => {

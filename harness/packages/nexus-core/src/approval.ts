@@ -328,6 +328,31 @@ export function settleApproval(
   return { kind: 'ask', because };
 }
 
+/** 問人之前判一次：這次呼叫照閘門鏈、管道與政策怎麼收。判不出來就拋。 */
+export type ApprovalJudge = (
+  exec: ToolExecution,
+  around: Pick<Parameters<typeof settleApproval>[1], 'channel' | 'humanUnavailable' | 'policy'>,
+) => Promise<ApprovalSettlement>;
+
+/**
+ * 組裝點換掉「判」這一步用的接縫（組合模式交給組合行程判）。
+ *
+ * @param listeners - 這顆閘門的整條鏈。
+ * @param ownerOf - 工具名查得到的登記插件名。
+ */
+export type ApprovalJudgeFactory = (
+  listeners: readonly NamedEntry<PreToolListener>[],
+  ownerOf: (name: string) => string | undefined,
+) => ApprovalJudge;
+
+/** 在這個行程裡跑整條鏈再收。 */
+export function localApprovalJudge(
+  listeners: readonly NamedEntry<PreToolListener>[],
+): ApprovalJudge {
+  return async (exec, around) =>
+    settleApproval(await runApprovalGate(listeners, exec), { exec, ...around });
+}
+
 function refusalText(
   settled: Extract<ApprovalSettlement, { kind: 'refuse' }>,
   channel: ApprovalChannel,
@@ -458,10 +483,11 @@ export function createApprovalGateMiddleware(
   channel: ApprovalChannel,
   sessions?: ToolEventSessions,
   policy: ApprovalPolicySource = () => DEFAULT_APPROVAL_POLICY,
+  judge?: ApprovalJudge,
 ): AgentMiddleware {
   return createToolCallStepMiddleware(
     APPROVAL_GATE_MIDDLEWARE_NAME,
-    approvalGateToolStep(listeners, channel, sessions, policy),
+    approvalGateToolStep(listeners, channel, sessions, policy, judge),
   );
 }
 
@@ -478,6 +504,7 @@ export function createApprovalGateMiddleware(
  * @param channel - 這次組裝有沒有人可以按核准。
  * @param sessions - 記審計事件用的通道。
  * @param policy - 核准政策的來源。
+ * @param judge - 問人之前由誰判；省略是 {@link localApprovalJudge}。它拋的錯照閘門自己拋的處理。
  * @returns 這一步。
  */
 export function approvalGateToolStep(
@@ -485,6 +512,7 @@ export function approvalGateToolStep(
   channel: ApprovalChannel,
   sessions?: ToolEventSessions,
   policy: ApprovalPolicySource = () => DEFAULT_APPROVAL_POLICY,
+  judge: ApprovalJudge = localApprovalJudge(listeners),
 ): ToolCallStep {
   return async (call, next) => {
     const exec: ToolExecution = {
@@ -498,8 +526,7 @@ export function approvalGateToolStep(
     const beforeAsking = async (
       afterApproval = false,
     ): Promise<{ readonly done: ToolCallResult } | { readonly ask: string }> => {
-      const settled = settleApproval(await runApprovalGate(listeners, exec), {
-        exec,
+      const settled = await judge(exec, {
         channel,
         humanUnavailable: () => humanInputUnavailable({ configurable: call.configurable }),
         policy,
