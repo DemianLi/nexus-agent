@@ -1755,7 +1755,7 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       return (await store.open(thread, 'read')).read();
     };
 
-    it('寫鎖與日誌檔握在組合行程手上，TS 這一側拿不到；整台重啟後接著寫、seq 接續', async () => {
+    it('寫鎖握在組合行程手上，TS 這一側拿不到；整台重啟後接著寫、seq 接續', async () => {
       const first = await start([{ content: '第一輪。' }], '', undefined, [], {
         composition: true,
       });
@@ -1767,8 +1767,9 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       await vi.waitFor(async () => {
         expect((await eventsOf(first, 'thread-log')).map((e) => e.type)).toContain('turn/end');
       });
+      const lock = join(paths.sessionDirectory, 'session.lock');
       const holding = (entry: string) =>
-        childrenRunning(supervisor, entry).filter((pid) => openFiles(pid).includes(paths.log));
+        childrenRunning(supervisor, entry).filter((pid) => openFiles(pid).includes(lock));
       expect(holding('nexus-composition')).toHaveLength(1);
       expect(holding('conversation-process')).toEqual([]);
       // 跨行程互斥：組合行程（Rust）握著的鎖，這一側（TS）拿不到。
@@ -1811,7 +1812,8 @@ describe.skipIf(SUPERVISOR === undefined || COMPOSITION === undefined)(
       });
       const client = await clientOf(await running.loginUrl(1));
 
-      await turn(client, 'thread-held', '你好');
+      await client.openEvents('thread-held');
+      await client.runStart('thread-held', '你好').catch(() => undefined);
 
       await vi.waitFor(() => {
         expect(running.log()).toContain('寫租約在別的行程手上');
@@ -1868,7 +1870,8 @@ describe.skipIf(COMPOSITION === undefined)(
       link.connect(client);
       const project = join(dir, 'logs', 'project');
       const local = () => openJsonlSessionStore({ directory: project, warn: () => {} });
-      return { dir, link, project, local, composed: createCompositionSessionStore(local(), link) };
+      const composed = createCompositionSessionStore(local(), link);
+      return { dir, link, project, local, composed, pid: child.pid! };
     }
 
     const headerOf = (id: string): StoredSessionHeader => ({
@@ -1943,7 +1946,7 @@ describe.skipIf(COMPOSITION === undefined)(
     }, 60_000);
 
     it(`append 到落盤確認的延遲：TS 直接寫對組合行程寫，各 ${String(LATENCY_SAMPLES)} 次（只印數字）`, async () => {
-      const { local, link } = await pairWithComposition();
+      const { local, link, pid } = await pairWithComposition();
       const time = async (run: () => Promise<unknown>) => {
         const from = performance.now();
         await run();
@@ -1982,6 +1985,11 @@ describe.skipIf(COMPOSITION === undefined)(
         }
         await timed.close();
         expect(after).toHaveLength(LATENCY_SAMPLES);
+        const status = `/proc/${String(pid)}/status`;
+        if (existsSync(status)) {
+          const rss = /VmRSS:\s*(\d+ kB)/u.exec(readFileSync(status, 'utf8'))?.[1];
+          console.log(`[#2571 量測] 寫過 ${type} 之後組合行程 VmRSS ${String(rss)}`);
+        }
         console.log(
           `[#2571 量測] ${type} append 到落盤確認：TS 直接寫 ${summary(before)}；組合行程 ${summary(after)}`,
         );
