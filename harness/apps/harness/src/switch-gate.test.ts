@@ -73,7 +73,6 @@ const PENDING = [
   'row:history-source [row-form]',
   'suite:events-schema [suite]',
   'suite:config-form [suite]',
-  'suite:stale-pointers [suite]',
 ];
 
 let real: SwitchGateInput;
