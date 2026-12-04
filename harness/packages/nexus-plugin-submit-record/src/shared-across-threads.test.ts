@@ -2,8 +2,7 @@
  * `submit_record` 套一次、服務兩條 thread（[#1466](https://github.com/DemianLi/nexus-agent/issues/1466)，#1418 的 C 類）。
  *
  * 一份服務好幾條 thread：「同一份掛一次、綁兩條 thread、交錯呼叫」的結果，要與「各自一份」相同
- * （`@nexus/sdk` 的 {@link checkSharedAcrossThreads}，SDK 不 import type { ToolGateRuleSet } from '@nexus/tools';
-import core，轉接在這裡寫）。
+ * （`@nexus/sdk` 的 {@link checkSharedAcrossThreads}，SDK 不 import core，轉接在這裡寫）。
  *
  * **這一檔量的是插件本身**：它不保存任何逐條 thread 的狀態，每次呼叫都問 fs 查找（`apply` 抓進閉包的那一份）、被問到的把手的
  * `backend()` 也在那一次才讀。**行程裡活著哪幾條 thread 的挑法**不在這裡——那是宿主的、與相容層共用的 `pickBoundForCall`，在
