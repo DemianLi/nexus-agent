@@ -41,7 +41,9 @@ const SETS: readonly ToolGateRuleSet[] = [
       reason: ['要讓人看過'],
     })),
   },
-  { rules: [{ match: { kind: 'names', names: ['submit_record'] }, decision: 'ask', reason: ['x'] }] },
+  {
+    rules: [{ match: { kind: 'names', names: ['submit_record'] }, decision: 'ask', reason: ['x'] }],
+  },
 ];
 
 const at = (sorted: readonly number[], share: number): number =>
