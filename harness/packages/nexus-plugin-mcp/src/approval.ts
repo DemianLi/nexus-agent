@@ -53,12 +53,12 @@ export const mcpApprovalSchema = z
 export type McpApproval = z.infer<typeof mcpApprovalSchema>;
 
 /**
- * 建這一列的閘門。
+ * 建這一列的閘門規則。
  *
  * @param serverName - 這一台 server 的命名空間，進 `reason`。
  * @param approval - 驗過的宣告。
- * @param rawNameOf - 這一列註冊的工具：public name → raw name。不在表上的工具不是這一列的，一律 `next()`。
- * @returns 要登記的 listener；`default: allow`、或 `tools/list` 一支都沒列出時是 `undefined`（不登記：沒有工具可擋）。
+ * @param rawNameOf - 這一列註冊的工具：public name → raw name。不在表上的工具不是這一列的，沒有規則比得到。
+ * @returns 要登記的規則，一支非豁免工具一條；`default: allow`、或 `tools/list` 一支都沒列出時是 `undefined`（不登記：沒有工具可擋）。
  */
 export function mcpApprovalRules(
   serverName: string,
@@ -78,6 +78,13 @@ export function mcpApprovalRules(
   };
 }
 
+/**
+ * 給人看的理由：寫 server 名與 raw name。被補了指紋的 public name 人看不懂。
+ *
+ * @param serverName - server 的命名空間。
+ * @param rawName - server 自己公告的工具名。
+ * @returns 進 `approval/asked` 與回絕文字的那一句。
+ */
 export function approvalReason(serverName: string, rawName: string): string {
   return `MCP server ${serverName} 的工具 ${rawName} 要先讓人看過（設定 approval）`;
 }
