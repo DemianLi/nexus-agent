@@ -1,6 +1,6 @@
 /**
  * **切換門檻的 gate**（[#3383](https://github.com/DemianLi/nexus-agent/issues/3383) 第 1 項；判斷表是設計
- * `docs/design/plugin-contract-and-kernel.md` 14.2）。取代舊的遷出插件 gate（#1420），不並存。
+ * `docs/design/plugin-contract-and-kernel.md` 14.2）。
  *
  * 純函式加讀檔，由 `switch-gate.test.ts` 在 `pnpm -r run test` 裡跑。逐顆看 `harness/packages/nexus-plugin-*`，
  * 逐列看出貨清單（`cordis.yml`、`cordis.serve.yml`），回一串違規，每一條指名**哪一顆或哪一列**、**哪一格**。
