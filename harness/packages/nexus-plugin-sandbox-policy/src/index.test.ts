@@ -30,13 +30,15 @@ import {
   sharedReadOnlyRefusal,
 } from './index.js';
 import { ESCALATABLE_MODES, ESCALATION_TARGETS } from './sandbox-escalation.js';
-import { SandboxModeController } from './sandbox-mode.js';
+import type { SandboxModeController } from './sandbox-mode.js';
 
 /**
  * 模擬宿主橋接列的 threadSource 那一段：同 `harness/apps/harness` 的 `plugin-config.ts`，在那一列的 `apply` 裡經 `runThreadSources` 跑
  * {@link mountSandboxPolicy}，登記落在這一列的位置；不走 Loader 與授權表。
  */
-function sandboxPolicyRow(): PluginEntry {
+function sandboxPolicyRow(
+  controllers: WeakMap<object, SandboxModeController> = new WeakMap(),
+): PluginEntry {
   return {
     id: 'sandbox-policy',
     plugin: {
@@ -44,7 +46,12 @@ function sandboxPolicyRow(): PluginEntry {
       apply: (registry) =>
         runThreadSources(
           registry,
-          [{ threadSource: mountSandboxPolicy, services: SANDBOX_POLICY_HOST_SERVICES }],
+          [
+            {
+              threadSource: (thread) => mountSandboxPolicy(thread, controllers),
+              services: SANDBOX_POLICY_HOST_SERVICES,
+            },
+          ],
           { id: 'sandbox-policy', module: sandboxPolicy },
         ),
     },
@@ -101,10 +108,7 @@ describe('唯讀共用參考區那一句（#1775）', () => {
           sharedWorkspace: '/shared',
           ...(withFence && {
             fsContainment: CONTAINED_FILESYSTEM,
-            sandboxPolicy: {
-              controller: new SandboxModeController('workspace-write'),
-              rootDir: '/w',
-            },
+            sandboxPolicy: { thread: {}, rootDir: '/w' },
           }),
         }),
         sandboxPolicyRow(),
@@ -162,10 +166,6 @@ describe('政策那句話本身', () => {
 });
 
 /**
- * **有圍堵時，控制器是硬相依**（[#459](https://github.com/DemianLi/nexus-agent/issues/459)、[#669](https://github.com/DemianLi/nexus-agent/issues/669)）：
- * 控制器與可寫根走服務注入，有圍堵而這顆 plugin 沒有它們一件事都做不了——所以缺件是**載入失敗**，不是
- * 靜靜地少掛半套。沒有圍堵（`fsContainment` 服務不在）時它不需要控制器，只貢獻那一句政策。
- *
  * 各守一半：`use()` 當場拋的那句要指名是誰要的（`requires` 的事後檢查來不及，消費者會先撞上一個
  * `undefined`），而正面那條確認有提供者時這顆真的掛得上去。
  */
@@ -178,22 +178,17 @@ describe('圍堵政策的協作者在有圍堵時是硬相依', () => {
     await expect(load([withFence, sandboxPolicyRow()])).rejects.toThrow('sandbox-policy');
   });
 
-  it('有圍堵、組裝點提供了就掛得上去，而且拿到的是同一顆控制器', async () => {
-    const controller = new SandboxModeController('read-only');
-    const { registry } = await load([
-      createHostServicesPlugin({
-        fsContainment: CONTAINED_FILESYSTEM,
-        sandboxPolicy: { controller, rootDir: '/workspace' },
-      }),
-      sandboxPolicyRow(),
-    ]);
+  it('有圍堵、組裝點提供了就掛得上去，控制器由這一列建、起始值照服務給的、登記在那把鍵底下', async () => {
+    const { registry, controller } = await loadContained('read-only');
     // `/sandbox` 拿掉了（#437）：唯一的切換入口是 `@nexus/plugin-permission-presets` 的 `/permission`。有圍堵也不註冊，
     // 否則部署的人刪掉「全開」那一組也關不掉全開。
     expect(registry.commands.find('sandbox')).toBeUndefined();
-    // **同一顆，不是快照**：切換之後這顆 plugin 讀到的要跟著動。
+    expect(controller.current).toBe('read-only');
     controller.switchTo('danger-full-access');
-    expect(registry.services.use('sandboxPolicy').controller).toBe(controller);
-    expect(registry.services.use('sandboxPolicy').controller.source()).toBe('danger-full-access');
+    const text = registry.prompt.sections()[0]!.text;
+    expect(typeof text === 'function' && text({ agent: undefined, call: {}, tools: [] })).toContain(
+      'unrestricted',
+    );
   });
 
   it('沒有圍堵：載得起來、只貢獻那一句（一段，沒有 middleware、沒有 `tools/execute` 監聽者），不要控制器', async () => {
@@ -207,12 +202,14 @@ describe('圍堵政策的協作者在有圍堵時是硬相依', () => {
   });
 
   it('沒有圍堵時就算交了 sandboxPolicy 也不掛控制器那半（訊號是 fsContainment，不是控制器在不在）', async () => {
-    const controller = new SandboxModeController('read-only');
+    const controllers = new WeakMap<object, SandboxModeController>();
+    const key = {};
     const { registry } = await load([
-      createHostServicesPlugin({ sandboxPolicy: { controller, rootDir: '/workspace' } }),
-      sandboxPolicyRow(),
+      createHostServicesPlugin({ sandboxPolicy: { thread: key, rootDir: '/workspace' } }),
+      sandboxPolicyRow(controllers),
     ]);
     expect(registry.commands.find('sandbox')).toBeUndefined();
+    expect(controllers.get(key)).toBeUndefined();
   });
 });
 
@@ -221,15 +218,20 @@ function execution(name: string): PipelineExecution {
   return { callId: 'c1', name, args: {}, agent: undefined, thread: undefined, signal: undefined };
 }
 
-/** 有圍堵、交了控制器的那一份註冊表。 */
-async function loadContained(controller: SandboxModeController): ReturnType<typeof load> {
-  return load([
+/** 有圍堵的那一份註冊表，連同那一列替它建的控制器。 */
+async function loadContained(
+  initialMode: SandboxMode,
+): Promise<Awaited<ReturnType<typeof load>> & { readonly controller: SandboxModeController }> {
+  const controllers = new WeakMap<object, SandboxModeController>();
+  const key = {};
+  const loaded = await load([
     createHostServicesPlugin({
       fsContainment: CONTAINED_FILESYSTEM,
-      sandboxPolicy: { controller, rootDir: '/workspace' },
+      sandboxPolicy: { thread: key, initialMode, rootDir: '/workspace' },
     }),
-    sandboxPolicyRow(),
+    sandboxPolicyRow(controllers),
   ]);
+  return { ...loaded, controller: controllers.get(key)! };
 }
 
 /** 本體回的那一則；這組測試不看它。 */
@@ -237,7 +239,7 @@ const RESULT: PipelineResult = { kind: 'message', blocks: [], content: '', isErr
 
 describe('委派那一刻拍下這一格（#326）', () => {
   it('有圍堵時掛一位 `tools/execute` 監聽者，不掛 middleware', async () => {
-    const { registry } = await loadContained(new SandboxModeController('workspace-write'));
+    const { registry } = await loadContained('workspace-write');
     expect(registry.middleware.list()).toHaveLength(0);
     expect(
       registry.events.listeners().filter((each) => each.name === 'tools/execute'),
@@ -245,8 +247,7 @@ describe('委派那一刻拍下這一格（#326）', () => {
   });
 
   it('`task`：派發的那一刻同步拍，往內交之後 root 再切，本體（含 await 之後）讀到的仍是委派那一格', async () => {
-    const controller = new SandboxModeController('workspace-write');
-    const { registry } = await loadContained(controller);
+    const { registry, controller } = await loadContained('workspace-write');
     const seen: (string | undefined)[] = [];
     const pending = registry.dispatch.waterfall('tools/execute', execution('task'), async () => {
       seen.push(controller.current, controller.delegatedMode);
@@ -266,8 +267,7 @@ describe('委派那一刻拍下這一格（#326）', () => {
   });
 
   it('不是 `task` 的工具不進委派：本體讀到的是 root 當下那一格', async () => {
-    const controller = new SandboxModeController('workspace-write');
-    const { registry } = await loadContained(controller);
+    const { registry, controller } = await loadContained('workspace-write');
     const seen: (string | undefined)[] = [];
     const pending = registry.dispatch.waterfall('tools/execute', execution('ls'), async () => {
       await Promise.resolve();

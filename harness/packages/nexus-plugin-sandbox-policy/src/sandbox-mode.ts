@@ -25,7 +25,7 @@
  *
  * ## 這顆格子的壽命是「一次組裝」，而那剛好就是一條 thread
  *
- * 它由 `createCliAgent` 建，而 `serve.ts` 是**一條 thread 呼叫一次 `createCliAgent`**
+ * 它由 `index.ts` 的 `mountSandboxPolicy` 逐次組裝建，而 `serve-run.ts` 是**一條 thread 呼叫一次 `createCliAgent`**
  * （「一個 thread 一個 agent——各自的 checkpointer、各自的虛擬檔案系統」）。所以兩條 thread
  * 不會共用同一格。**放進模組層或工廠閉包就會串台**，同 `@nexus/plugin-goal` 那段註解記的
  * 事故形狀：一條 thread 的 `/permission read-only` 收緊到另一條 thread 的檔案工具上。
@@ -80,10 +80,10 @@
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
+import type { DelegationCeiling, SandboxModeHandle } from '@nexus/fs';
 import type {
   SandboxDenial,
   SandboxGrant,
-  SandboxGrantLedger,
   SandboxMode,
   SandboxModeSource,
 } from '@nexus/permission-presets';
@@ -91,15 +91,6 @@ import { recordedSandboxMode } from '@nexus/session';
 import type { SessionLog, SessionSubject } from '@nexus/session';
 
 import { canEscalateFrom } from './sandbox-escalation.js';
-
-/**
- * 背景子代理被叫醒、讀回委派快照時的上限（[#1739](https://github.com/DemianLi/nexus-agent/issues/1739)）：收到的是日誌上記的那一格與子代理的日誌，
- * 回傳這一輪實際用的那一格（不收就原樣回傳）。**純函式、不寫日誌**；由宿主在權限組合服務 `start` 之後設上。
- */
-export type DelegationCeiling = (
-  recorded: SandboxMode,
-  log: Pick<SessionLog, 'sessionId'>,
-) => SandboxMode;
 
 /** 一次切換的結局。 */
 export type SandboxSwitchOutcome =
@@ -115,7 +106,7 @@ export type SandboxSwitchOutcome =
  * 各自透過 {@link SandboxModeController.source}。兩邊各存一份快照的話，切換那天畫面上講的
  * 與實際擋的會是兩格，而**沒有任何測試會紅**——那正是這個 class 只有一格狀態的原因。
  */
-export class SandboxModeController implements SandboxGrantLedger {
+export class SandboxModeController implements SandboxModeHandle {
   #mode: SandboxMode;
 
   /**
@@ -159,7 +150,7 @@ export class SandboxModeController implements SandboxGrantLedger {
   readonly #logs: SessionLog[] = [];
 
   /**
-   * @param initial - 起始那一格，通常來自 `--sandbox`。省略即 `workspace-write`——
+   * @param initial - 起始那一格，來自 `--sandbox` 或續接的日誌。省略即 `workspace-write`——
    *   預設要是設防的那一個，同 fence 自己的預設。
    */
   constructor(initial: SandboxMode = 'workspace-write') {

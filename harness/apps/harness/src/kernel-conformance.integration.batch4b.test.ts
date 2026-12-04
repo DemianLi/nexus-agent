@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { SessionRegistry } from '@nexus/core';
 import type { PluginEntry } from '@nexus/core';
+import { SANDBOX_MODE_SERVICE } from '@nexus/fs';
 import type { FsLookupService } from '@nexus/fs';
 import { PairClient } from '@nexus/host-bridge';
 import {
@@ -11,6 +12,7 @@ import {
   manifest,
   plugin,
   SANDBOX_ESCALATION_TOOL_NAME,
+  SandboxModeController,
 } from '@nexus/plugin-sandbox-policy';
 import { leafShapeOf } from '@nexus/sdk/v2';
 import { emptyConversation, reduceConversation, uniformDecisions } from '@nexus/wire';
@@ -289,13 +291,26 @@ describe.skipIf(BIN === undefined)(
       await expect(
         assembled(one, assembly, removed.plugins, 'thread-b', workspace),
       ).rejects.toThrow('sandbox-policy 那一列沒有掛');
-      const bypassRowRequiredCheck: PluginEntry = { id: ROW, plugin: { name: ROW, apply() {} } };
+      const withoutMode: PluginEntry = { id: ROW, plugin: { name: ROW, apply() {} } };
+      await expect(
+        assembled(one, assembly, [...removed.plugins, withoutMode], 'thread-c', workspace),
+      ).rejects.toThrow('sandboxMode 服務沒有這條 thread');
+      const bypassRowChecks: PluginEntry = {
+        id: ROW,
+        plugin: {
+          name: ROW,
+          apply(host) {
+            const controller = new SandboxModeController('workspace-write');
+            host.services.provide(SANDBOX_MODE_SERVICE, { forThread: () => controller });
+          },
+        },
+      };
       expect(
         await assembled(
           one,
           assembly,
-          [...removed.plugins, bypassRowRequiredCheck],
-          'thread-c',
+          [...removed.plugins, bypassRowChecks],
+          'thread-d',
           workspace,
         ),
       ).toBe(false);

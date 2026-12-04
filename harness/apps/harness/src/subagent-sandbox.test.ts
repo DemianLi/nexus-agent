@@ -28,9 +28,11 @@ import { Command, MemorySaver } from '@langchain/langgraph';
 import type { PluginEntry } from '@nexus/core';
 import { createHostServicesPlugin } from '@nexus/core';
 import type { Event } from '@nexus/wire';
+import type { SandboxModeHandle } from '@nexus/fs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
+import { createSandboxModeAccess } from './sandbox-mode-access.js';
 import { createNexusAgent } from './agent-factory.js';
 import { createCliAgent } from './assembly-root.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
@@ -41,7 +43,7 @@ import {
   SANDBOX_ESCALATION_TOOL_NAME,
   unaskedRefusal,
 } from '@nexus/plugin-sandbox-policy';
-import { SandboxModeController } from '@nexus/plugin-sandbox-policy';
+import type { SandboxModeController } from '@nexus/plugin-sandbox-policy';
 import { CONTAINED_FILESYSTEM, sandboxPolicySentence } from '@nexus/plugin-sandbox-policy';
 import {
   shippedPlugins,
@@ -79,7 +81,7 @@ const WORKER: PluginEntry = {
 };
 
 /** `/sandbox` 的替身，理由見檔頭。 */
-function flipPlugin(controller: SandboxModeController): PluginEntry {
+function flipPlugin(controller: Pick<SandboxModeHandle, 'switchTo'>): PluginEntry {
   return {
     plugin: {
       name: 'flip',
@@ -180,7 +182,7 @@ describe('子代理的沙箱模式', () => {
    * 升級從 #700 起在工具本體裡讀它，讀不到就 fail-closed。
    */
   async function assemble(mode: SandboxMode, turns: readonly ScriptedTurn[]) {
-    const controller = new SandboxModeController(mode);
+    const sandbox = createSandboxModeAccess();
     const model = new ScriptedChatModel({ turns });
     const built = await createNexusAgent({
       model,
@@ -189,19 +191,20 @@ describe('子代理的沙箱模式', () => {
         createHostServicesPlugin({
           channel: { kind: 'human' },
           fsContainment: CONTAINED_FILESYSTEM,
-          sandboxPolicy: { controller, rootDir: root },
+          sandboxPolicy: { thread: sandbox.thread, initialMode: mode, rootDir: root },
         }),
         WORKER,
-        flipPlugin(controller),
+        flipPlugin({ switchTo: (to) => sandbox.require().switchTo(to) }),
         sandboxPolicyRow,
       ],
       backend: new ContainedFilesystemBackend({
         rootDir: root,
-        mode: controller.source,
-        grants: controller,
+        mode: sandbox.source,
+        grants: sandbox.grants,
       }),
     });
-    return { ...built, controller, model };
+    sandbox.bind(built.services);
+    return { ...built, controller: sandbox.require() as SandboxModeController, model };
   }
 
   /**

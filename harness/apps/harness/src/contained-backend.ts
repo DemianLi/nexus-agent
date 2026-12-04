@@ -323,10 +323,6 @@ export { isSandboxMode, SANDBOX_MODES } from '@nexus/core';
 /**
  * fence 與政策之間的**合約**，詞彙同一條路：**住在 `@nexus/core`**（`sandbox.ts`）。
  *
- * 搬過去的理由與 {@link SandboxMode} 同型，只是對面換了人：實作 {@link SandboxGrantLedger}
- * 的是 `@nexus/plugin-sandbox-policy` 的 `SandboxModeController`，跟這道 fence 分屬兩個
- * 套件。合約放在其中一邊，另一邊就得反向依賴。
- *
  * 從這個檔案 re-export 是為了讓 fence 的使用者仍然只需要認得一個門。
  */
 export type {

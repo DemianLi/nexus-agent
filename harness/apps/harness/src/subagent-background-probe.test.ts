@@ -1,7 +1,7 @@
 /**
  * **手搭組裝（#670）**：這一檔留在手搭（`createNexusAgent`），而且不會搬：它是一支**探針**，量的就是組裝內部——
  * 用 `vi.mock` 攔 `createDeepAgent` 收到的 `SubAgent` 規格、自己用 `compileBackground` 編背景圖，再用閘門排 root 與背景的順序。
- * 這些在產品組裝（`createCliAgent`）外面看不到；沙箱那幾條還由測試握著 `SandboxModeController`，產品的控制器建在組裝點裡。
+ * 這些在產品組裝（`createCliAgent`）外面看不到；沙箱那幾條還由測試握著 `SandboxModeController`，`createCliAgent` 不把它交出來。
  *
  * 背景續行子代理的探針（[#738](https://github.com/DemianLi/nexus-agent/issues/738)，地圖 #737 的第一張）。
  *
@@ -52,6 +52,7 @@ import {
   TURN_CANCEL_CONFIG_KEY,
 } from '@nexus/core';
 import { DELEGATED_CALLER_MESSAGE } from '@nexus/plugin-ask-user';
+import { createSandboxModeAccess } from './sandbox-mode-access.js';
 import { createAskUserPlugin } from './ask-user.fixture.js';
 import type { SandboxMode } from '@nexus/core';
 import { CONTAINED_FILESYSTEM, SandboxModeController } from '@nexus/plugin-sandbox-policy';
@@ -621,28 +622,27 @@ class PinnedController extends SandboxModeController {
 
 describe('第 3 項：沙箱快照在背景路徑上', () => {
   /** 照 `cli.ts` 的接法：fence 與 plugin 讀同一顆控制器。 */
-  async function fenced(
-    mode: SandboxMode,
-    turns: readonly ScriptedTurn[],
-    controller: SandboxModeController = new SandboxModeController(mode),
-  ) {
+  async function fenced(mode: SandboxMode, turns: readonly ScriptedTurn[]) {
+    const sandbox = createSandboxModeAccess();
     const backend = new ContainedFilesystemBackend({
       rootDir: dir,
-      mode: controller.source,
-      grants: controller,
+      mode: sandbox.source,
+      grants: sandbox.grants,
     });
     const run = await assemble(
       turns,
       [
         createHostServicesPlugin({
           fsContainment: CONTAINED_FILESYSTEM,
-          sandboxPolicy: { controller, rootDir: dir },
+          sandboxPolicy: { thread: sandbox.thread, initialMode: mode, rootDir: dir },
         }),
         WORKER,
         sandboxPolicyRow,
       ],
       { backend },
     );
+    sandbox.bind(run.built.services);
+    const controller = sandbox.require() as SandboxModeController;
     return { ...run, controller, graph: compileBackground(run.spec('worker'), run.params) };
   }
 
@@ -749,24 +749,26 @@ describe('第 3 項：沙箱快照在背景路徑上', () => {
     ['read-only', 'workspace-write', REFUSED],
   ] as const) {
     it(`產品路徑：委派在 ${delegated}、之後 root 切到 ${later}，叫醒時從子代理日誌讀回，仍照 ${delegated}`, async () => {
-      const controller = new SandboxModeController(delegated);
+      const sandbox = createSandboxModeAccess();
       const backend = new ContainedFilesystemBackend({
         rootDir: dir,
-        mode: controller.source,
-        grants: controller,
+        mode: sandbox.source,
+        grants: sandbox.grants,
       });
       const run = await assembleWithPump(
         [...twoTurns(`/${delegated}-a.txt`, `/${delegated}-b.txt`)],
         [
           createHostServicesPlugin({
             fsContainment: CONTAINED_FILESYSTEM,
-            sandboxPolicy: { controller, rootDir: dir },
+            sandboxPolicy: { thread: sandbox.thread, initialMode: delegated, rootDir: dir },
           }),
           WORKER,
           sandboxPolicyRow,
         ],
         { backend },
       );
+      sandbox.bind(run.built.services);
+      const controller = sandbox.require() as SandboxModeController;
       try {
         const graph = compileBackground(run.spec('worker'), run.params);
         const extra = { [BACKGROUND_SESSION_CONFIG_KEY]: 'bg-1' };

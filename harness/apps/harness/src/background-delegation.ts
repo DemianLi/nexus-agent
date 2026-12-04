@@ -36,9 +36,8 @@
  *
  * ## 沙箱快照
  *
- * 接受那一刻用控制器的 `delegate` 包住 {@link BackgroundSubagentHost.start}：日誌在包裡開，參與者把
+ * 接受那一刻用沙箱模式的 `delegate` 包住 {@link BackgroundSubagentHost.start}：日誌在包裡開，參與者把
  * `sandbox/mode {source:'delegation'}` 寫進去；之後每一輪由 host 的 `enter` 用 `delegateFromLog` 讀回（#827）。
- * **沒有控制器**（沒掛沙箱 plugin 的組裝）時兩頭都原樣跑——`delegateFromLog` 在日誌上找不到那一顆會拋。
  *
  * @module
  */
@@ -71,7 +70,7 @@ import type {
   ToolCallStep,
   ToolErrorInfo,
 } from '@nexus/core';
-import type { SandboxModeController } from '@nexus/plugin-sandbox-policy';
+import type { SandboxModeHandle } from '@nexus/fs';
 import { MIDDLE_SECTION_ORDERS } from '@nexus/core';
 import type { MiddleSection, ToolListStep } from '@nexus/core';
 import { createMiddleware } from 'langchain';
@@ -117,8 +116,8 @@ export const BACKGROUND_DELEGATION_MIDDLEWARE_NAME = 'nexusBackgroundDelegation'
 
 /** 選項：只有沙箱那一頭，其餘都從組裝推。 */
 export interface BackgroundSubagentsOptions {
-  /** 沙箱控制器（cli／serve 建的那一個）。沒有就不做快照與讀回。 */
-  readonly sandbox?: Pick<SandboxModeController, 'delegate' | 'delegateFromLog'>;
+  /** 這條 thread 的沙箱模式。有圍堵才給；沒給就不做快照與讀回。給了而取不到模式時它拋，那一次委派被拒。 */
+  readonly sandbox?: Pick<SandboxModeHandle, 'delegate' | 'delegateFromLog'>;
   /** 每個主對話同時存活的背景子代理上限，預設 8（#836），見 `BackgroundSubagentHostOptions.maxActive`。 */
   readonly maxActive?: number;
   /**
