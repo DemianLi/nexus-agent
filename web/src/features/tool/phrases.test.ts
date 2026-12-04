@@ -4,10 +4,6 @@ import { describe, expect, it } from 'vitest';
 import { catalogToolNames } from '@/test/tool-catalog';
 import { runSentence, toolSentence } from '@/features/tool/phrases';
 
-/**
- * 一列一句（#3020）：每支內建工具的現在式、過去式與計數句。期望值是字面的句子，不從 `tools.ts` 那張表讀出來。
- * `execute` 不在 wire 的目錄裡（`view.test.ts` 講過原因），手列。
- */
 const SENTENCES: readonly (readonly [name: string, now: string, done: string, twice: string])[] = [
   ['ls', '正在列出資料夾…', '已列出資料夾', '列出了 2 個資料夾'],
   ['read_file', '正在讀取檔案…', '已讀取檔案', '讀取了 2 個檔案'],

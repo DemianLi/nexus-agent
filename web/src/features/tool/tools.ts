@@ -26,7 +26,6 @@ import { ADAPTERS } from '@/features/tool/adapters';
 import type { ToolAdapter } from '@/features/tool/adapter';
 import { ESCALATION_TITLE, SANDBOX_ESCALATION_TOOL } from '@/features/tool/sandbox-escalation';
 
-/** 一列一句（`phrases.ts`）要的三段字。 */
 export interface ToolPhrase {
   /** 後面接關鍵參數的動詞：「讀取」→「正在讀取 config.yml…」「已讀取 config.yml」。 */
   readonly verb: string;
@@ -69,7 +68,10 @@ function copySummary(args: Readonly<Record<string, unknown>>): string | undefine
     : undefined;
 }
 
-/** 認得的工具名 → 那一列。`others` 又沒有專屬標題的不用列：查不到就是它。列在表上的都要給 `phrase`。 */
+/** `send_message` 收合摘要的開頭（`sendMessageSummary`）。 */
+export const SEND_LEAD = '傳給';
+
+/** 認得的工具名 → 那一列。`others` 又沒有專屬標題的不用列：查不到就是它。 */
 export const TOOLS: Readonly<Record<string, ToolRow & { readonly phrase: ToolPhrase }>> = {
   ls: { adapter: read, phrase: phrase('列出', '列出資料夾', (n) => `列出了 ${n} 個資料夾`) },
   read_file: { adapter: read, phrase: phrase('讀取', '讀取檔案', (n) => `讀取了 ${n} 個檔案`) },
@@ -110,8 +112,10 @@ export const TOOLS: Readonly<Record<string, ToolRow & { readonly phrase: ToolPhr
   send_message: {
     adapter: others,
     title: '傳訊給子代理',
-    // 摘要是「傳給某某：…」（`sendMessageSummary`）。
-    phrase: { ...phrase('傳送訊息', '傳送訊息', (n) => `傳送了 ${n} 則訊息`), ownSentence: '傳給' },
+    phrase: {
+      ...phrase('傳送訊息', '傳送訊息', (n) => `傳送了 ${n} 則訊息`),
+      ownSentence: SEND_LEAD,
+    },
   },
   list_subagent_models: {
     adapter: others,
@@ -222,8 +226,7 @@ export function hasOwnTitle(name: string): boolean {
 }
 
 /**
- * 一列一句（#3020）的列尾要不要另寫原始工具名：只有表上沒有的（MCP）要。表上的句子本身就分得出是哪一類動作，
- * 宿主頁工具的名字已經在句子裡。
+ * 一列一句（#3020）的列尾要不要另寫原始工具名：只有表上沒有的（MCP）要。
  */
 export function sentenceNeedsName(name: string): boolean {
   return !name.startsWith(HOST_TOOL_PREFIX) && !isKnown(name);

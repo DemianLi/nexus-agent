@@ -516,7 +516,6 @@ describe('背景子代理寄來的話與 send_message 卡（#861）', () => {
     };
     const state = { ...emptyConversation(), entries: [delegation, send] };
     render(<Transcript state={state} isFresh={() => false} />);
-    // 完成的 `send_message` 收成一段（#3020），打開才是那一列。
     fireEvent.click(screen.getByRole('button', { name: '傳送了 1 則訊息' }));
     expect(screen.getByRole('button', { name: /已傳給 researcher：先看 A/ })).toBeTruthy();
   });

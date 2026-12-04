@@ -126,7 +126,6 @@ function Harness({
 }
 
 function open() {
-  // 完成的那一顆收在工具段裡（#3020），先把段打開。
   const run = screen.queryByTestId('tool-run');
   if (run !== null) fireEvent.click(within(run).getAllByRole('button')[0]!);
   const card = screen.getByTestId('tool-entry');

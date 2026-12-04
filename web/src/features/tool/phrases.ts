@@ -1,9 +1,3 @@
-/**
- * 工具的一列一句（[#3020](https://github.com/DemianLi/nexus-agent/issues/3020)）：執行中「正在…」、做完「已…」、一段收起來的
- * 「…了 N …」。字在 `tools.ts` 那張表的 `phrase`；表上沒有的（MCP、頁面工具）退回「使用」加 `toolTitle`。
- * 時態就是狀態字（`docs/web-ui.md` §8），這幾列因此不另掛狀態 Badge。
- */
-
 import { rowOf, titleOf, type ToolPhrase } from '@/features/tool/tools';
 
 function phraseOf(name: string): ToolPhrase {

@@ -12,13 +12,20 @@ import { toolRunSummary } from '@/features/transcript/tool-runs';
 import { toolDiffView } from '@/shared/lib/tool-diff';
 import { toolTitle } from '@/features/tool';
 
+function useSameItems<T>(next: readonly T[]): readonly T[] {
+  const [kept, setKept] = useState(next);
+  if (kept.length !== next.length || kept.some((item, index) => item !== next[index]))
+    setKept(next);
+  return kept;
+}
+
 /**
  * 收起來的一段工具呼叫（[#1309](https://github.com/DemianLi/nexus-agent/issues/1309)）：SG 的 `StepGroup`（#1682，地圖 #1497 第 ④ 步）。
  * 收著是一列過去式的計數句「讀取了 7 個檔案、寫入了 1 個檔案」（[#3020](https://github.com/DemianLi/nexus-agent/issues/3020)），
  * 點開是每顆一列「已讀取 …」與夾在中間的思考，順序不變；再點一列才是那顆的參數、結果、diff。哪些收、哪些切開見
  * `features/transcript/tool-runs.ts`。
  *
- * - 收著那一列照 SG（按鈕帶 `aria-expanded`）。那一句是純字串、會被報讀，所以用「、」接、不用「·」。
+ * - 收著那一列照 SG（按鈕帶 `aria-expanded`）。
  *   不開 live region：段長大時列上的數字跟著變，不唸。
  * - **展開由呼叫端控制**（patch `0017`）：從觀測分頁「在對話裡定位」進來時要同步打開（`transcript.tsx` 的 `flushSync`）。
  *   SG 沒有展開動效，所以定位進來的那一次也不必另外關掉動畫。
@@ -41,10 +48,7 @@ export function ToolRun({
   onOpenChange: (open: boolean) => void;
   renderEntry: (entry: ConversationEntry) => ReactNode;
 }) {
-  // 串流中 `entries` 每一格都換、分組每次回新陣列；段裡的工具沒換就沿用同一個，`steps` 不跟著重算。
-  const [tools, setTools] = useState(run.tools);
-  if (tools.length !== run.tools.length || tools.some((tool, index) => tool !== run.tools[index]))
-    setTools(run.tools);
+  const tools = useSameItems(run.tools);
   const steps = useMemo(
     () =>
       tools.map((tool): Step => {

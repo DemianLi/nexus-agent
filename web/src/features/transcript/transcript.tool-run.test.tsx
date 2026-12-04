@@ -42,7 +42,6 @@ function turn({
 const show = (state: ReturnType<typeof turn>) =>
   render(<Transcript state={state} isFresh={() => false} />);
 const runButton = () => screen.getByRole('button', { name: /個檔案/ });
-/** 每支工具那一列的按鈕（工具卡自己的那一顆）。 */
 const rows = (within_: HTMLElement = document.body) =>
   within(within_)
     .queryAllByTestId('tool-entry')
@@ -53,7 +52,6 @@ describe('連續完成的工具呼叫收成一列（#1309）', () => {
     show(turn({ steps: 4 }));
     const button = runButton();
     expect(button.getAttribute('aria-expanded')).toBe('false');
-    // SG 的群組那一列是一段字（#1682）：過去式的計數句（#3020）。
     expect(button.textContent).toBe('讀取了 3 個檔案、寫入了 1 個檔案');
     expect(screen.queryAllByTestId('tool-entry')).toHaveLength(0);
     expect(screen.queryAllByTestId('reasoning-row')).toHaveLength(1); // 只剩回覆那一則自己的

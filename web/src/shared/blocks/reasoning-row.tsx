@@ -15,8 +15,6 @@ export function ReasoningIndicator() {
  *
  * 轉接層（#1683，地圖 #1497 第 ④ 步）：畫成 SG 的 `Reasoning`（原生 `<details>`／`<summary>`），外觀照 SG（#1468 Q8）。
  *
- * - 收合時只有標題，不摘要思考內容（[#3020](https://github.com/DemianLi/nexus-agent/issues/3020)）：「思考中」「思考了 N 秒」；
- *   算不出秒數的（`reasoningSeconds`）寫「思考過程」。
  * - 內文用正文的 `MarkdownText`（patch `0020` 讓 SG 收節點）。SG 的內文框是 `whitespace-pre-wrap`、會往下繼承，把 markdown 的軟換行
  *   變成硬換行，所以包一層 `whitespace-normal` 擋掉。內文照 SG 一直掛載，收著時也在 DOM 裡（#1683 PM 決定題 1；成本由驗收 E 量）。
  * - 名稱就是標題，展開與否由原生 `<summary>` 報。推理不進 polite 區唸（狀態列已經唸「執行中」）。
@@ -30,7 +28,7 @@ export function ReasoningRow({
 }: {
   text: string;
   running: boolean;
-  /** 想了幾秒（`reasoningSeconds`）；沒給就寫預設的「思考過程」。 */
+  /** 想了幾秒（`reasoningSeconds`）；沒給的話，講完寫預設的「思考過程」。 */
   seconds?: number | undefined;
 }) {
   return (
