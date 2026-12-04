@@ -20,7 +20,33 @@
           { "match": { "kind": "any" }, "decision": "ask", "reason": [{ "slot": "after-prefix" }] }
         ]
       }
-    }
+    },
+    { "name": "rules 不是陣列", "gate": { "rules": "" } },
+    { "name": "缺 match", "gate": { "rules": [{ "decision": "pass" }] } },
+    {
+      "name": "names 不是陣列",
+      "gate": { "rules": [{ "match": { "kind": "names", "names": "x" }, "decision": "pass" }] }
+    },
+    {
+      "name": "owner 不是字串",
+      "gate": { "rules": [{ "match": { "kind": "owner", "owner": 1 }, "decision": "pass" }] }
+    },
+    {
+      "name": "ask 缺 reason",
+      "gate": { "rules": [{ "match": { "kind": "any" }, "decision": "ask" }] }
+    },
+    {
+      "name": "reason 是字串",
+      "gate": { "rules": [{ "match": { "kind": "any" }, "decision": "ask", "reason": "r" }] }
+    },
+    {
+      "name": "slot 不認得",
+      "gate": {
+        "rules": [{ "match": { "kind": "any" }, "decision": "ask", "reason": [{ "slot": "args" }] }]
+      }
+    },
+    { "name": "缺 decision", "gate": { "rules": [{ "match": { "kind": "any" } }] } },
+    { "name": "整個不是物件", "gate": "x" }
   ],
   "cases": [
     {

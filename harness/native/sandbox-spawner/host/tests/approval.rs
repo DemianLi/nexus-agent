@@ -60,7 +60,7 @@ fn shared_cases() {
 #[test]
 fn shared_invalid_rule_sets() {
     let invalid = vectors("invalid");
-    assert!(invalid.len() >= 4, "讀到 {} 筆", invalid.len());
+    assert!(invalid.len() >= 13, "讀到 {} 筆", invalid.len());
     for case in invalid {
         assert!(parse_rule_set(&case["gate"]).is_err(), "{}", case["name"]);
     }

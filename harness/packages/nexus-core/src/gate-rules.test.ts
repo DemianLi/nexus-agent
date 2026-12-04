@@ -51,7 +51,7 @@ async function judge(vector: Vector): Promise<Record<string, string>> {
 describe('共用向量', () => {
   it('讀得到向量', () => {
     expect(cases.length).toBeGreaterThanOrEqual(20);
-    expect(invalid.length).toBeGreaterThanOrEqual(4);
+    expect(invalid.length).toBeGreaterThanOrEqual(13);
   });
 
   it.each(cases)('$name', async (vector) => {
