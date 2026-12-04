@@ -2,7 +2,7 @@
 /**
  * nexus-agent 的命令列入口——**後續 phase 的手動驗證工具**。
  *
- *   pnpm --filter @nexus/harness run cli "把這句話回聲一次。"   # 一次性，跑完就退出
+ *   pnpm --filter @nexus/harness run cli "看一下工作區。"   # 一次性，跑完就退出
  *   pnpm --filter @nexus/harness run cli                        # REPL
  *   pnpm --filter @nexus/harness run cli:live "..."             # 換成真實供應商
  *

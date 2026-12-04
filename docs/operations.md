@@ -3224,7 +3224,7 @@ thread 的第一句話開跑、主回覆的第一次模型呼叫送出之後，�
 | `core` | `false` | 放上核心規則。英文原稿在 [`core.en.md`](../harness/packages/nexus-plugin-system-prompt/core/core.en.md)，中文對照 [`core.zh.md`](../harness/packages/nexus-plugin-system-prompt/core/core.zh.md) 不出貨 |
 | `agentName` | `the internal chatbot assistant` | 核心裡的助理名稱 |
 | `organizationName` | `an enterprise` | 核心裡的組織名稱 |
-| `domainPack` | 空 | 行業規則原文，建議 800 字內；門檻值、SOP、聯絡人不放這裡 |
+| `domainPack` | 空 | 行業規則原文，建議 1,500 token 內；門檻值、SOP、聯絡人不放這裡 |
 | `tenantConfig` | 空 | 組織自己的設定原文 |
 
 三塊依「核心、領域包、組織設定」排在身分句之後、`personaPrefix` 之前；空的整塊不出現。子代理同樣帶著。
@@ -3478,7 +3478,7 @@ pnpm --filter @nexus/harness run serve --patch src/approval.patch.yml
 > 那是設計不是故障。也因為這樣，只改這份文件的 PR 會觸發 CI 的完整掃描（`ci.yml` 的窄例外）。
 > 整段指令改寫法、或這份文件多出第二道 `run serve --patch`，解析會當場拋並指名該修哪裡。
 
-這一份把 `echo` 與 `write_file` 標起來，假模型的腳本正好兩個都會呼叫——一條對話會停兩次，核准或
+這一份把 `echo` 與 `write_file` 標起來。出廠的假模型腳本呼叫 `write_file`（`echo` 出廠停用），所以一條對話會停一次，核准或
 拒絕都繼續得下去。**介面一批只送一個決定**（`uniformDecisions`）：逐筆按是介面還沒做，不是底下擋著。
 
 `exit_plan_mode` 不走核准：它問一題「同意這份計劃並離開計劃模式？」，計劃全文附在題目裡，選「繼續規劃」

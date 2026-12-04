@@ -29,17 +29,15 @@
 #
 #   服務相依  清單上的列在 `apply` 當下讀的服務都由組裝點的 host-services 提供（它排在整份清單
 #             前面），沒有一列讀另一列提供的服務。守它的是 `src/shipped-service-reads.test.ts`。
-#   核准閘門  waterfall 的順序就是載入順序，今天清單裡**剛好一位** gate：submit-record 的
-#             `submit_record` 閘門（#1466 起經樹上 `tools` 服務的 `gate()` 登記、折進每條 thread
-#             的 `registry.approvals`，來源仍是 `submit-record (submit-record)`）。守它的是
-#             `src/approval-gate-order.test.ts`；清單上多一位 gate，那條測試要先重算。
+#   核准閘門  waterfall 的順序就是載入順序，今天出廠啟用的列**一位 gate 都沒有**（`submit-record` 出廠停用，
+#             掛回來才有它那一位）。守它的是 `src/approval-gate-order.test.ts`；清單上多一位 gate，那條測試要先重算。
 
 # ── 功能 ──────────────────────────────────────────────────────────────────────
 #
 # **預設組裝不替誰決定該裝什麼。**
 # 哪些工具 plugin 該進出貨清單是設定的事——這份檔案就是那件事有地方講之後的樣子（#46）。
 #
-# 下面四個是講得出理由的例外，每一個的代價都寫在它自己那一列上。
+# 下面標「例外」的幾列是講得出理由的，每一個的代價都寫在它自己那一列上。
 
 # **出廠停用（#3515）**：內建工具 schema 有 token 上限，接線檢查用的 `echo` 不該佔常駐的位子。要掛回來在 patch 寫 `disabled: false`。
 - id: echo
@@ -775,20 +773,20 @@
 # 出貨的假模型：沒帶 `--live` 時的預設提供者（#670）。**腳本就是這一列的 config**，所以 `--dump-config` 看得到它，
 # 組裝用的和印出來的是同一份資料，不再有一份只存在程式碼裡的腳本。
 #
-# 它是對著這份清單寫的：拿 patch 把 `echo` 那一列關掉或換掉，就該一起換 `--live` 或換掉這一列的 `turns`——
+# 它是對著這份清單寫的：拿 patch 把腳本用到的工具關掉或換掉，就該一起換 `--live` 或換掉這一列的 `turns`——
 # 腳本裡的工具名那時多半不存在，假模型只會製造一個看不懂的失敗。腳本四輪，而第一句話就用掉三輪
-# （呼叫 echo、呼叫 write_file、拿到結果再回覆），第二句拿到最後一輪，所以假模型下的 REPL 問到第三句就會用完
+# （呼叫 ls、呼叫 write_file、拿到結果再回覆），第二句拿到最後一輪，所以假模型下的 REPL 問到第三句就會用完
 # （`ScriptedChatModel` 當場失敗而不是靜默重播）；REPL 的正經用法是 `--live`。第二輪寫的檔（`/cli.md`）是給 `--workspace` 用的：預設的虛擬 FS 底下它只是讓
 # 「虛擬檔案系統：…」那行有東西可印，換成真實磁碟時它就是「檔案真的落在那個目錄底下」的證據（`CLI_PROBE_FILE`）。
 - id: cli-script
   name: '#settings/scripted-model'
   config:
     turns:
-      - content: 先回聲一次，確認工具接得上。
+      - content: 先列一次目錄，確認工具接得上。
         toolCalls:
-          - name: echo
+          - name: ls
             args:
-              message: CLI 接線測試
+              path: /
       - content: 再寫一個檔，確認檔案系統接得上。
         toolCalls:
           - name: write_file
