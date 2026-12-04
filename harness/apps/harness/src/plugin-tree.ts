@@ -662,7 +662,11 @@ export class PluginTree {
    *
    * @returns 收回這一筆的函式。
    */
-  adoptKernelListener<K extends EventName>(rowId: string, name: K, listener: Events[K]): () => void {
+  adoptKernelListener<K extends EventName>(
+    rowId: string,
+    name: K,
+    listener: Events[K],
+  ): () => void {
     if (!this.#kernelMode) throw new Error(`${rowId} 不是核心掛的列：這棵樹沒開組合模式`);
     const subscription = new KernelSubscription<EventName>(
       treeId(rowId),

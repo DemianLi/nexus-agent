@@ -136,7 +136,7 @@ export interface ManifestV2<
   C extends readonly HandleDecl[] = readonly HandleDecl[],
   P extends readonly ProvideDecl[] = readonly ProvideDecl[],
   Cfg extends z.ZodObject = z.ZodObject,
-  S extends Subscriptions<unknown, string> = Subscriptions<any, string>,
+  S extends Subscriptions<unknown, string> = Subscriptions<unknown, string>,
 > extends Omit<Manifest, 'consumes' | 'provides' | 'config' | 'contract' | 'subscribes'> {
   readonly contract: 'v2';
   readonly consumes: C;
