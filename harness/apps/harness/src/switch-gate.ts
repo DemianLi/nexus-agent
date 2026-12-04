@@ -473,12 +473,6 @@ export const SUITE_GAPS: readonly SwitchGateViolation[] = [
     message:
       '14.2 第 5 項（設定 schema 與表單一致，C6）只量了一半：`config` 格只看未知鍵被拒收，v2 的 manifest 還沒有產生表單的路可對',
   },
-  {
-    subject: 'suite:stale-pointers',
-    cell: 'suite',
-    message:
-      '14.2 第 7 項只量了一半：`stale` 格看舊世代的回報被丟、新世代起得來，沒有看重起後沒有東西還指向舊世代（第 16 節 I1）',
-  },
 ];
 
 const COMPAT_LEAF = /compat/i;

@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { v2WidgetLeaf, v2WidgetManifest } from '@nexus/sdk/src/fixtures/v2-widget-plugin.js';
 import { describe, expect, it } from 'vitest';
 
-import { BIN } from './kernel-composition-testkit.js';
+import { BIN, HOOKS_BIN } from './kernel-composition-testkit.js';
 import { checkKernelConformance } from './kernel-conformance.js';
 import type { KernelConformanceTarget } from './kernel-conformance.js';
 import * as events from './kernel-events.fixture.js';
@@ -39,12 +39,12 @@ function widgetTarget(overrides: Partial<KernelConformanceTarget> = {}): KernelC
 }
 
 describe.skipIf(BIN === undefined)('新一致性套件：真的內核加真的葉子（#3028）', GUARD, () => {
-  it('fixture（contract: v2）七格全綠，而且真的跑了', async () => {
+  it('fixture（contract: v2）八格全綠，而且真的跑了', async () => {
     const result = await checkKernelConformance(widgetTarget());
     expect(result).toEqual({ ran: true, failures: [] });
   });
 
-  it('echo（contract: v2）七格全綠，而且真的跑了', async () => {
+  it('echo（contract: v2）八格全綠，而且真的跑了', async () => {
     const result = await checkKernelConformance({
       row: 'echo',
       manifest: echoManifest,
@@ -56,7 +56,7 @@ describe.skipIf(BIN === undefined)('新一致性套件：真的內核加真的�
     expect(result.ran).toBe(true);
   });
 
-  it('宣告了 subscribes 的列：多拿一個 events handle，七格全綠（#3467）', async () => {
+  it('宣告了 subscribes 的列：多拿一個 events handle，八格全綠（#3467）', async () => {
     const result = await checkKernelConformance({
       row: events.EVENTS_ID,
       manifest: events.manifest,
@@ -85,6 +85,24 @@ describe.skipIf(BIN === undefined)('新一致性套件：真的內核加真的�
       widgetTarget({ plugin: { ...v2WidgetLeaf, subscribes: ['tools/execute'] } }),
     );
     expect(result.failures.map((failure) => failure.check)).toContain('manifest');
+  });
+
+  it('換世代不原子撤除的內核：stale-pointers 那一格紅並指名；同一支二進位不開突變時全綠（#3587）', async () => {
+    expect(
+      HOOKS_BIN,
+      'NEXUS_COMPOSITION_HOOKS_BIN 沒設：突變要帶 test-hooks 的組合行程',
+    ).toBeDefined();
+    const bin = HOOKS_BIN as string;
+    const clean = await checkKernelConformance(widgetTarget(), { bin });
+    expect(clean).toEqual({ ran: true, failures: [] });
+
+    const mutated = await checkKernelConformance(widgetTarget(), {
+      bin,
+      env: { NEXUS_COMPOSITION_TEST_NO_ATOMIC_REVOKE: '1' },
+    });
+    const failure = mutated.failures.find((each) => each.check === 'stale-pointers');
+    expect(failure?.message).toContain('列 v2-widget');
+    expect(failure?.message).toMatch(/指向舊世代：.*v2-widget 仍是 Active/);
   });
 
   describe('判斷表（設計 14.2）', () => {
