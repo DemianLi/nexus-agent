@@ -19,7 +19,6 @@ import { PrunedMemorySaver } from './pruned-memory-saver.js';
 import { ROW_RULES } from './plugin-row-rules.js';
 import type {
   AgentLoopKind,
-  ApprovalJudgeFactory,
   ApprovalPolicy,
   CommandRegistrationPoint,
   ProjectionRegistrationPoint,
@@ -820,7 +819,6 @@ export interface CreateCliAgentSession {
    * CLI 這條傳 {@link HEADLESS_APPROVALS}，因為它收不了核准決定（[#113](https://github.com/DemianLi/nexus-agent/issues/113)）。
    */
   readonly approvals?: ApprovalPolicy;
-  readonly approvalJudge?: ApprovalJudgeFactory;
   /**
    * root 日誌的 seed：續接時上一個行程留下的事件（`--resume`，[#251](https://github.com/DemianLi/nexus-agent/issues/251)
    * 的門 A）。省略即一份新日誌。serve 不傳：它的註冊表不是這裡建的（一條 thread 一份，在 `ThreadPump`），seed 經
@@ -1000,7 +998,6 @@ export async function createCliAgent(
   {
     historyShadow,
     approvals,
-    approvalJudge,
     rootSeed,
     tokenAnchorBook,
     sessionLookup,
@@ -1319,7 +1316,6 @@ export async function createCliAgent(
     awaitsAnswer: AWAITS_ANSWER,
     ...(sessionLookup !== undefined && { sessionLookup }),
     approvals: { ...approvals, policy: approvalPolicy.source },
-    ...(approvalJudge !== undefined && { approvalJudge }),
     ...(invocation.optionalEntries !== undefined && {
       optionalEntries: invocation.optionalEntries,
     }),

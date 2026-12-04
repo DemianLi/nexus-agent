@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { runApprovalGate, settleApproval } from './approval.js';
 import type { ApprovalChannel } from './approval.js';
-import { gateRuleSetOf, gateRulesListener } from './gate-rules.js';
+import { gateRulesListener } from './gate-rules.js';
 import { TOOL_DENIED_BY_LISTENER } from './tool-events.js';
 
 interface Vector {
@@ -75,20 +75,5 @@ describe('gateRulesListener', () => {
 
   it.each(invalid)('$name：登記時拋', ({ gate }) => {
     expect(() => gateRulesListener(gate, () => undefined)).toThrow(TypeError);
-  });
-
-  it('缺 match 的訊息跟比對不認得同一句，不是讀屬性的原生錯誤', () => {
-    const gate = invalid.find((each) => each.name === '缺 match')!.gate;
-    expect(() => gateRulesListener(gate, () => undefined)).toThrow('閘門規則的比對不認得');
-  });
-});
-
-describe('gateRuleSetOf', () => {
-  it('規則閘門拿得回登記當下那一份，函式閘門沒有', () => {
-    const set = { rules: [{ match: { kind: 'any' }, decision: 'pass' }] } satisfies ToolGateRuleSet;
-    const listener = gateRulesListener(set, () => undefined);
-    expect(gateRuleSetOf(listener)).toEqual(set);
-    expect(gateRuleSetOf(listener)).not.toBe(set);
-    expect(gateRuleSetOf((_exec, next) => next())).toBeUndefined();
   });
 });

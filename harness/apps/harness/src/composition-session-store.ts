@@ -51,7 +51,7 @@ export interface SessionLogLink {
 }
 
 /** 橋在 store 之後才連上：`connect` 之前的 `send` 等著。 */
-export function createSessionLogLink(maxInFlight = LOG_CALLS_IN_FLIGHT): SessionLogLink & {
+export function createSessionLogLink(): SessionLogLink & {
   connect(client: SessionLogClient): void;
 } {
   let connect: (client: SessionLogClient) => void = () => undefined;
@@ -72,7 +72,7 @@ export function createSessionLogLink(maxInFlight = LOG_CALLS_IN_FLIGHT): Session
       const client = await connected;
       let reply: Promise<Json>;
       for (;;) {
-        while (!lost && (client.paused || inFlight.size >= maxInFlight)) {
+        while (!lost && (client.paused || inFlight.size >= LOG_CALLS_IN_FLIGHT)) {
           await (client.paused ? client.writable() : Promise.race(inFlight));
         }
         reply = client.call(method, payload);

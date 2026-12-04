@@ -59,8 +59,8 @@ const MATCH_FIELDS: Readonly<Record<ToolGateMatch['kind'], (match: ToolGateMatch
 };
 
 function assertRule(rule: ToolGateRule): void {
-  const match = rule.match as ToolGateMatch | undefined;
-  if (!match || !Object.hasOwn(MATCH_FIELDS, match.kind) || !MATCH_FIELDS[match.kind](match)) {
+  const match = rule.match;
+  if (!Object.hasOwn(MATCH_FIELDS, match.kind) || !MATCH_FIELDS[match.kind](match)) {
     throw new TypeError(`閘門規則的比對不認得：${JSON.stringify(match)}`);
   }
   if (rule.decision === 'pass') return;
@@ -76,13 +76,6 @@ function assertRule(rule: ToolGateRule): void {
     if (part.slot === 'after-prefix' && match.kind === 'prefix') continue;
     throw new TypeError(`閘門規則的理由代不進去：${JSON.stringify(rule)}`);
   }
-}
-
-const RULE_SETS = new WeakMap<PreToolListener, ToolGateRuleSet>();
-
-/** 這位 listener 背後的規則；函式閘門沒有，回 `undefined`。 */
-export function gateRuleSetOf(listener: PreToolListener): ToolGateRuleSet | undefined {
-  return RULE_SETS.get(listener);
 }
 
 /**
@@ -107,6 +100,5 @@ export function gateRulesListener(
     if (copy.tightenOnly !== true) return own;
     return next().then((later) => (STRICTNESS[own.kind] > STRICTNESS[later.kind] ? own : later));
   };
-  RULE_SETS.set(listener, copy);
   return listener;
 }

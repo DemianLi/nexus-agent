@@ -6,8 +6,6 @@ import type { Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { PairClient } from '@nexus/host-bridge';
-
 import {
   decodeConversationReport,
   encodeConversationCommand,
@@ -34,24 +32,6 @@ export async function until(
 
 export const pause = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
-
-/** 起好的組合行程（帶 `externalLeaf`）把這個行程認成葉子，連上橋、等它 ready。 */
-export async function joinAsLeaf(composition: Composition): Promise<PairClient> {
-  composition.announceLeaf(process.pid);
-  const client = await PairClient.connect({
-    socketPath: composition.pairSocket,
-    startupDeadlineMs: 20_000,
-    register: { tools: [], hooks: [] },
-    // 帶 `--tree` 的組合行程先叫 `begin`，葉子要原樣帶回。
-    methods: { begin: async (payload) => payload },
-  });
-  await until(
-    '組合行程送 ready',
-    () => composition.reports.includes('ready'),
-    () => composition.log(),
-  );
-  return client;
-}
 
 export class Composition {
   readonly stderr: string[] = [];

@@ -16,7 +16,6 @@ import { Writable } from 'node:stream';
 
 import type { HostClient } from '@nexus/host-bridge';
 
-import { APPROVAL_CALLS_IN_FLIGHT } from './composition-approval.js';
 import { createSessionLogLink } from './composition-session-store.js';
 import { ConversationControl } from './conversation-control.js';
 import { connectHost, createConversationHostBridge, parseHostSocketArg } from './host-client.js';
@@ -96,8 +95,6 @@ async function main(): Promise<void> {
     // serve 起好之後才有 handler 可以交給控制面；在那之前來的請求看到的是還沒綁。
     const bound: { control?: ConversationControl } = {};
     const sessionLog = compositionSessionLog === undefined ? undefined : createSessionLogLink();
-    const approval =
-      pairSocketPath === undefined ? undefined : createSessionLogLink(APPROVAL_CALLS_IN_FLIGHT);
     const running = await runServe({
       argv: serveArgv,
       log: (line) => console.error(line),
@@ -109,7 +106,6 @@ async function main(): Promise<void> {
         ...(hostBridge !== undefined && { hostBridge: hostBridge.bridge }),
         ...(kernel !== undefined && { kernel }),
         ...(sessionLog !== undefined && { sessionLog }),
-        ...(approval !== undefined && { approval }),
       },
     });
     if (running?.conversationHandler === undefined) {
@@ -146,7 +142,6 @@ async function main(): Promise<void> {
       socketPath: pairSocketPath,
       control,
       ...(sessionLog !== undefined && { sessionLog }),
-      ...(approval !== undefined && { approval }),
       ...(kernelTree !== undefined && {
         kernel: (report, commit) =>
           createKernelLeaf(kernelTree, report, commit, (line) => console.error(line)),
