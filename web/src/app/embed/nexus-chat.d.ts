@@ -65,6 +65,15 @@ interface NexusChatElementEventMap extends HTMLElementEventMap {
   'nexus-ticket-needed': CustomEvent<NexusTicketNeededDetail>;
 }
 
+/**
+ * 版面屬性（#3568），寫在元素上，名字與意圖是承諾的、實際尺寸可以隨版本微調。寫錯的值不套用、console 講一聲。
+ *
+ * - `density`：`comfortable`（預設）或 `compact`（留白與底部固定區的間距較小）；
+ * - `hide`：空白分隔，`new-thread`（「新對話」鈕；這一條打不開時照樣畫）、`context`（情境標籤，情境照樣送）、`feedback`（讚踩鈕）；
+ * - `reasoning`：`full`（預設）或 `indicator`（只在想的時候畫「思考中」）。只是版面，思考內容照樣送到瀏覽器。
+ *
+ * 尺寸用元素上的 CSS 自訂屬性：`--nexus-gutter`、`--nexus-font-size`、`--nexus-approval-max-height`（`docs/embed-chat.md`）。
+ */
 interface NexusChatElement extends HTMLElement {
   /**
    * 情境：字串或 `{ label }`，`null` 清掉。讀回來一律是 `{ label }` 或 `null`。寫錯的值不收、console 講一聲，標籤維持原樣。

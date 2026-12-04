@@ -24,6 +24,7 @@ import { refusalText } from '@/shared/connection/refusal-text';
  * @param fork - 分支鈕（#1581）。沒給就不畫。
  * @param changes - 改動卡從哪裡讀（#443）。沒給就不畫改動卡。
  * @param replayEnd - 重播結尾那條線畫哪一種（`replay-end.tsx`）。沒給就不畫。
+ * @param hideRatings - 回覆底下不畫讚踩鈕（嵌入版的 `hide="feedback"`，#3568）。
  */
 export function ConversationBody({
   conversation,
@@ -37,6 +38,7 @@ export function ConversationBody({
   deliverableDownload,
   fork,
   replayEnd,
+  hideRatings,
 }: {
   readonly conversation: Pick<
     Conversation,
@@ -53,6 +55,7 @@ export function ConversationBody({
   readonly deliverableDownload: DeliverableDownloader;
   readonly fork?: TranscriptFork;
   readonly replayEnd?: ReplayEnd;
+  readonly hideRatings?: boolean;
 }) {
   const replayed = useReplayedIds(conversation.history !== undefined, conversation.state.entries);
   const historyError =
@@ -61,7 +64,10 @@ export function ConversationBody({
     );
   if (conversation.state.entries.length === 0 && !hasSteers) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6">
+      <div
+        data-slot="conversation-empty"
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6"
+      >
         {historyError !== undefined && (
           <div className="mx-auto w-full max-w-2xl pt-4">{historyError}</div>
         )}
@@ -83,14 +89,18 @@ export function ConversationBody({
               ? {}
               : { replay: { ids: replayed, end: replayEnd } })}
             {...(historyError === undefined ? {} : { head: historyError })}
-            feedback={{
-              ratings: feedback.ratings,
-              busy: !conversation.connected,
-              loadFailed: feedback.ratingsLoadFailed,
-              unsupported: feedback.ratingsUnsupported,
-              onSeed: feedback.seedRatings,
-              onRate: (messageId, rating) => void feedback.rate(messageId, rating),
-            }}
+            {...(hideRatings === true
+              ? {}
+              : {
+                  feedback: {
+                    ratings: feedback.ratings,
+                    busy: !conversation.connected,
+                    loadFailed: feedback.ratingsLoadFailed,
+                    unsupported: feedback.ratingsUnsupported,
+                    onSeed: feedback.seedRatings,
+                    onRate: (messageId, rating) => void feedback.rate(messageId, rating),
+                  },
+                })}
             {...(conversation.history === undefined
               ? {}
               : {

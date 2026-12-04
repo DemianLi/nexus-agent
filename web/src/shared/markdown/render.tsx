@@ -30,6 +30,7 @@ import { CodeBlock } from '@/shared/markdown/code-block';
 import type { PositionedBlock } from './incremental';
 import { renderTexToReact } from './katex';
 import { cjkCellFit } from './cjk-cells';
+import { isShortCodeCell } from './code-cells';
 import { numericColumns } from './numeric-columns';
 import { inlineText } from './plain-text';
 
@@ -322,10 +323,12 @@ function renderTableRow(
     const cell = row.children[index];
     const alignValue = align?.[index];
     // 短中文值不斷行、長中文描述給最小寬度（#1332，`cjk-cells.ts`）。
-    const fit = cell === undefined ? undefined : cjkCellFit(inlineText(cell));
+    const text = cell === undefined ? '' : inlineText(cell);
+    const fit = cell === undefined ? undefined : cjkCellFit(text);
     const className = [
       numeric[index] === true ? 'md-num' : undefined,
       fit === undefined ? undefined : `md-cjk-${fit}`,
+      isShortCodeCell(text) ? 'md-code-short' : undefined,
     ]
       .filter((name) => name !== undefined)
       .join(' ');

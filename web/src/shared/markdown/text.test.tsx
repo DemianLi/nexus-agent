@@ -140,6 +140,17 @@ describe('GFM', () => {
     ]);
   });
 
+  it('代碼類短值的格子掛 md-code-short（#3568）：要不要不斷行由版面決定', () => {
+    const { container } = render(
+      <MarkdownText
+        text={['| 設備 | 讀值 |', '| --- | --- |', '| `AHU-07` | 23.4 °C |'].join('\n')}
+      />,
+    );
+    expect(
+      [...container.querySelectorAll('td')].map((cell) => cell.classList.contains('md-code-short')),
+    ).toEqual([true, false]);
+  });
+
   it('程式碼區塊帶語言標籤，內容原字不動', () => {
     const { container } = render(<MarkdownText text={'```ts {1}\nconst a = 1;\n```'} />);
     expect(container.querySelector('.md-code pre')?.textContent).toBe('const a = 1;');

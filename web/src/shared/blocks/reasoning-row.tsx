@@ -1,6 +1,15 @@
 import { MarkdownText } from '@/shared/markdown/text';
-import { Reasoning } from '@/components/ui/reasoning';
+import { Reasoning, REASONING_LABELS } from '@/components/ui/reasoning';
 import { reasoningSummary } from '@/shared/blocks/reasoning-view';
+
+/** 只畫「思考中」（#3568）：不能展開，所以不是 `<details>`；shimmer 在 reduced-motion 下停住（§7）。 */
+export function ReasoningIndicator() {
+  return (
+    <p className="text-muted-foreground text-tip" data-testid="reasoning-indicator">
+      <span className="status-shimmer">{REASONING_LABELS.thinkingLabel}</span>
+    </p>
+  );
+}
 
 /**
  * 一則回覆的推理（[#527](https://github.com/DemianLi/nexus-agent/issues/527)），畫在泡泡上方、跟工具卡分開
