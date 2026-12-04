@@ -9,13 +9,19 @@ import {
   createFsService,
   SHARED_WORKSPACE_SERVICE as CORE_SHARED_WORKSPACE_SERVICE,
   virtualPathOf as coreVirtualPathOf,
+  hostPathOf as coreHostPathOf,
+  WORKSPACE_CHANGES_SERVICE as CORE_WORKSPACE_CHANGES_SERVICE,
+  WORKSPACE_ROOT_SERVICE as CORE_WORKSPACE_ROOT_SERVICE,
 } from '@nexus/core';
 import type { FsService } from '@nexus/core';
 
 import {
   FS_LOOKUP_CONTRACT_VERSION,
   fsToken,
+  hostPathOf,
   SHARED_WORKSPACE_SERVICE,
+  WORKSPACE_CHANGES_SERVICE,
+  WORKSPACE_ROOT_SERVICE,
   virtualPathOf,
 } from './index.js';
 import type { FsLookup } from './index.js';
@@ -42,6 +48,12 @@ describe('@nexus/fs 的定義', () => {
 
   it('SHARED_WORKSPACE_SERVICE 是 core 那一格的單向轉出（#2557）', () => {
     expect(SHARED_WORKSPACE_SERVICE).toBe(CORE_SHARED_WORKSPACE_SERVICE);
+  });
+
+  it('hostPathOf 與工作區的兩個服務名是 core 那幾格的單向轉出（#3554）', () => {
+    expect(hostPathOf).toBe(coreHostPathOf);
+    expect(WORKSPACE_ROOT_SERVICE).toBe(CORE_WORKSPACE_ROOT_SERVICE);
+    expect(WORKSPACE_CHANGES_SERVICE).toBe(CORE_WORKSPACE_CHANGES_SERVICE);
   });
 
   it('提供者的服務：每次呼叫都問宿主交進來的函式（不快取），config 原樣傳入', async () => {

@@ -16,7 +16,8 @@ import {
   MCP_POOL_SERVICE,
   MCP_SANDBOX_SERVICE,
 } from '@nexus/tools';
-import { FS_CONTAINMENT_SERVICE, SANDBOX_POLICY_SERVICE } from '@nexus/fs';
+import { FS_CONTAINMENT_SERVICE, SANDBOX_POLICY_SERVICE, WORKSPACE_ROOT_SERVICE } from '@nexus/fs';
+import { GIT_STARTER_SERVICE } from '@nexus/subprocess';
 
 /** 模組 specifier → 允許它讀的宿主服務名。 */
 export type ThreadServiceGrants = ReadonlyMap<string, readonly string[]>;
@@ -45,6 +46,7 @@ export const DEFAULT_THREAD_SERVICE_GRANTS: ThreadServiceGrants = new Map([
       APPROVAL_POLICY_SERVICE,
     ],
   ],
+  ['@nexus/plugin-workspace-changes', [WORKSPACE_ROOT_SERVICE, GIT_STARTER_SERVICE]],
 ]);
 
 /**

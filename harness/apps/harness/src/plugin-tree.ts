@@ -51,8 +51,8 @@
  *   （`plugin-failure-recorder.ts`）。
  *   **只在那一列自己的宣告改了才重試（未實測的推論，撤除條件：讀清單改成不是每條 thread 都推）**：nexus 每條
  *   thread 都重推一次，每次都把自我停用的列蓋回啟用就是原本的閃動。
- * - **`cordis.serve.yml` 不經 Include**：Include 只有一個 `path`，serve 專屬那一層是相容層疊在出貨層後面的另一個檔。
- *   那一層裡的函式插件上不了樹（它們會在這裡被判成 `absent`，指名原因）；今天那一層沒有函式插件。
+ * - **`cordis.serve.yml` 不經 Include 讀檔**：Include 只有一個 `path`，serve 專屬那一層是相容層疊在出貨層後面的另一個檔。
+ *   那一層裡走橋接的列由宿主當 `insert` patch 推給 Include（`plugin-config.ts` 的 `treeInputOf`）。
  *
  * @module
  */
@@ -67,7 +67,12 @@ import type { ApprovalChannel } from '@nexus/approval-channel';
 import { createApprovalChannelProvider } from '@nexus/approval-channel/provider';
 import { createCommandsProvider } from '@nexus/commands/provider';
 import type { CommandEntry, CommandsProviderHandle } from '@nexus/commands/provider';
-import { checkpointSession, concludeTurn, SESSION_TELEMETRY_SERVICE } from '@nexus/core';
+import {
+  checkpointSession,
+  concludeTurn,
+  SESSION_TELEMETRY_SERVICE,
+  WORKSPACE_CHANGES_SERVICE,
+} from '@nexus/core';
 import type {
   CommandDefinition,
   EventName,
@@ -123,6 +128,12 @@ import type {
 } from './plugin-contributions.js';
 import { ThreadSessions } from './thread-sessions.js';
 import { installV2Adapter } from './v2-adapter.js';
+import type { V2EventHost } from './v2-adapter.js';
+import {
+  assertInterceptGranted,
+  DEFAULT_EVENT_INTERCEPT_GRANTS,
+} from './event-intercept-grants.js';
+import type { EventInterceptGrants } from './event-intercept-grants.js';
 import { DEFAULT_THREAD_SERVICE_GRANTS, deniedThreadServices } from './thread-service-grants.js';
 import { tightenOnlyGate } from './tighten-only-gate.js';
 import { DEFAULT_TOOL_GATE_GRANTS } from './tool-gate-grants.js';
@@ -199,6 +210,13 @@ const sessionTelemetryToken: ServiceToken<unknown> = defineToken<unknown>(
   '1.0.0',
 );
 
+const WORKSPACE_CHANGES_SERVICE_RANGE = '^1.0.0';
+
+const workspaceChangesToken: ServiceToken<unknown> = defineToken<unknown>(
+  WORKSPACE_CHANGES_SERVICE,
+  '1.0.0',
+);
+
 /** 宿主取的每一個服務：token 與範圍。加一個「插件提供、宿主消費」的服務就在這裡多一格。 */
 const HOST_SERVICES: readonly { readonly token: ServiceToken<unknown>; readonly range: string }[] =
   [
@@ -210,6 +228,7 @@ const HOST_SERVICES: readonly { readonly token: ServiceToken<unknown>; readonly 
     },
     { token: sessionTelemetryToken, range: SESSION_TELEMETRY_SERVICE_RANGE },
     { token: sandboxModeToken as ServiceToken<unknown>, range: SANDBOX_MODE_SERVICE_RANGE },
+    { token: workspaceChangesToken, range: WORKSPACE_CHANGES_SERVICE_RANGE },
   ];
 
 /**
@@ -459,6 +478,8 @@ export interface PluginTreeOptions {
   readonly threadServiceGrants?: ThreadServiceGrants;
   /** 組合模式下拿得到工具閘門的模組（#3465）。不給就是出廠那一份（{@link DEFAULT_TOOL_GATE_GRANTS}）。 */
   readonly toolGateGrants?: ToolGateGrants;
+  /** 拿得到攔截事件訂閱的模組。不給就是出廠那一份（{@link DEFAULT_EVENT_INTERCEPT_GRANTS}）。 */
+  readonly eventInterceptGrants?: EventInterceptGrants;
 }
 
 /** 一棵 Cordis 樹加上它的工具登記處與 Include。 */
@@ -468,6 +489,7 @@ export class PluginTree {
   #context?: Promise<Context>;
   #threadServiceGrants: ThreadServiceGrants = DEFAULT_THREAD_SERVICE_GRANTS;
   #toolGateGrants: ToolGateGrants = DEFAULT_TOOL_GATE_GRANTS;
+  #eventInterceptGrants: EventInterceptGrants = DEFAULT_EVENT_INTERCEPT_GRANTS;
   /** 樹上的列 id → 模組 specifier，每次 {@link sync} 依清單換一份：`tools.threadSource` 據它查授權表。 */
   #modules = new Map<string, string>();
   #provider = createToolsProvider({
@@ -530,6 +552,9 @@ export class PluginTree {
       this.#threadServiceGrants = options.threadServiceGrants;
     }
     if (options.toolGateGrants !== undefined) this.#toolGateGrants = options.toolGateGrants;
+    if (options.eventInterceptGrants !== undefined) {
+      this.#eventInterceptGrants = options.eventInterceptGrants;
+    }
     this.#fsLookup = createFsLookupProvider(
       (config) => this.#threadSessions.fsForCall(config),
       (threadId) => this.#threadSessions.fsForThread(threadId),
@@ -684,6 +709,36 @@ export class PluginTree {
   ): () => void {
     if (!this.#kernelMode) throw new Error(`${rowId} 不是核心掛的列：這棵樹沒開組合模式`);
     return this.#provider.adoptResult(treeId(rowId), listener);
+  }
+
+  /**
+   * 組合模式下核心掛的列訂事件之前叫：攔截事件另外查授權。
+   *
+   * @throws {Error} 沒授權。
+   */
+  authorizeKernelListener(rowId: string, name: string): void {
+    if (!this.#kernelMode) throw new Error(`${rowId} 不是核心掛的列：這棵樹沒開組合模式`);
+    assertInterceptGranted(
+      this.#eventInterceptGrants,
+      rowId,
+      this.#modules.get(treeId(rowId)),
+      name,
+    );
+  }
+
+  #listen(ctx: Context, name: string, listener: unknown): () => void {
+    const source = ctx.fiber.entry?.id ?? ctx.fiber.runtime?.name ?? '(未知)';
+    assertInterceptGranted(this.#eventInterceptGrants, source, this.#modules.get(source), name);
+    const subscription = new KernelSubscription<EventName>(
+      source,
+      name as EventName,
+      listener as Events[EventName],
+    );
+    this.#kernelSubscriptions.add(subscription);
+    return () => {
+      this.#kernelSubscriptions.delete(subscription);
+      subscription.release();
+    };
   }
 
   /**
@@ -880,7 +935,9 @@ export class PluginTree {
     });
     await root.plugin(Loader);
     root.loader.resolver = resolveBareSpecifier;
-    installV2Adapter(root.loader);
+    installV2Adapter(root.loader, {
+      listen: (ctx, name, listener) => this.#listen(ctx, name, listener),
+    });
     // Loader 自我停用那一格的呼叫點發的（`harness/vendor/loader` 本地修改第 10 條）：只有插件自己 `ctx.fiber.dispose()` 才有。
     root.on('loader/self-disable', (entry, legacy) => this.#noteSelfDisable(root, entry, legacy));
     const builtinRows = {
@@ -1465,8 +1522,7 @@ export class PluginTree {
         kind: 'dropped',
         stage: 'apply',
         message:
-          `樹上沒有 ${id} 這一列：Include 只讀出貨的 cordis.yml，` +
-          '寫在 cordis.serve.yml 的函式插件、或出貨檔裡沒寫 id 的列上不了樹',
+          `樹上沒有 ${id} 這一列：Include 只讀出貨的 cordis.yml，` + '出貨檔裡沒寫 id 的列上不了樹',
       };
     }
     // 兩支疊 patch 的演算法對不上時，不靜靜地各走各的。
@@ -1587,6 +1643,30 @@ export interface DetachedMount {
 }
 
 /**
+ * 無樹掛載的訂閱：收進這一次掛載的清單。撤掉時只從清單拿掉、不 `release`——掛載用完即丟，卸載之後那份快照還要折進 thread。
+ */
+function detachedEvents(
+  mount: DetachedMount,
+  subscriptions: SubscriptionContribution[],
+): V2EventHost {
+  return {
+    listen: (_ctx, name, listener) => {
+      assertInterceptGranted(DEFAULT_EVENT_INTERCEPT_GRANTS, mount.id, mount.specifier, name);
+      const subscription = new KernelSubscription<EventName>(
+        mount.id,
+        name as EventName,
+        listener as Events[EventName],
+      );
+      subscriptions.push(subscription);
+      return () => {
+        const index = subscriptions.indexOf(subscription);
+        if (index >= 0) subscriptions.splice(index, 1);
+      };
+    },
+  };
+}
+
+/**
  * 不經產品的樹，把一顆函式插件單獨掛一次、取出它登記的十二格（{@link RowContributions}）、立刻卸載。
  *
  * 給**沒有樹的呼叫端**用：手搭 `PluginEntry` 清單、直接 `createCliAgent` 的測試與基準任務，以及 `shippedPlugins()`、`tool-catalog.ts`（產生
@@ -1622,6 +1702,7 @@ export async function mountDetached(mount: DetachedMount): Promise<RowContributi
     mount.contained === true,
   );
   const preSteps = createAgentLoopProvider();
+  const subscriptions: SubscriptionContribution[] = [];
   const root = new Context();
   const contractErrors = new Map<string, ContractError>();
   root.logger.exporter({
@@ -1635,7 +1716,7 @@ export async function mountDetached(mount: DetachedMount): Promise<RowContributi
   try {
     await root.plugin(Loader);
     root.loader.resolver = resolveBareSpecifier;
-    installV2Adapter(root.loader);
+    installV2Adapter(root.loader, detachedEvents(mount, subscriptions));
     const builtinRows = {
       [TOOLS_ROW_ID]: provider.Provider,
       [PROJECTIONS_ROW_ID]: projections.Provider,
@@ -1700,7 +1781,7 @@ export async function mountDetached(mount: DetachedMount): Promise<RowContributi
           .resultListeners()
           .filter((entry) => entry.source === mount.id)
           .map((entry) => entry.listener),
-        subscriptions: [],
+        subscriptions: [...subscriptions],
         preSteps: preSteps
           .preSteps()
           .filter((entry) => entry.source === mount.id)
