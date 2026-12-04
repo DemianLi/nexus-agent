@@ -15,7 +15,6 @@ import {
 } from './supervisor-protocol.js';
 
 export const BIN = process.env.NEXUS_COMPOSITION_BIN;
-/** 帶 `test-hooks` 建置的組合行程：只有突變測試用。 */
 export const HOOKS_BIN = process.env.NEXUS_COMPOSITION_HOOKS_BIN;
 const GUARD_MS = 30_000;
 
@@ -72,7 +71,6 @@ export class Composition {
     options: {
       readonly externalLeaf?: boolean;
       readonly sessionLogRoot?: string;
-      /** 換掉要起的二進位與加環境變數；省略就是 {@link BIN} 與本行程的環境。 */
       readonly bin?: string;
       readonly env?: Readonly<Record<string, string>>;
     } = {},

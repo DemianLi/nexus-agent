@@ -348,8 +348,7 @@ impl LeafLink {
         handshake
     }
 
-    /// 換世代之後還指向舊世代的東西，每個一句；空的就是沒有。`rows` 是葉子擁有的 fiber。只在 [`LeafLink::revoke`] 回來之後、新葉子回報之前問：
-    /// 那時葉子上的 fiber 不可能是 ACTIVE、也不該有人綁著它們，協定那一側也沒有舊世代的列或指令。
+    /// 換世代之後還指向舊世代的東西，每個一句；空的就是沒有。`rows` 是葉子擁有的 fiber。只在 [`LeafLink::revoke`] 回來之後、新葉子回報之前問。
     pub fn stale_pointers(&self, kernel: &Kernel, rows: &[FiberId]) -> Vec<String> {
         let names: HashMap<FiberId, String> = kernel
             .report()

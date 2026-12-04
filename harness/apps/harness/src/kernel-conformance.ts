@@ -72,7 +72,6 @@ export interface KernelConformanceTarget {
   };
 }
 
-/** 只給突變測試：換掉要起的組合行程二進位、加環境變數。 */
 export interface CompositionOverride {
   readonly bin?: string;
   readonly env?: Readonly<Record<string, string>>;
@@ -150,6 +149,10 @@ class TestLeaf {
 
 function escape(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function ownRowReachedActive(log: string, id: string): boolean {
+  return new RegExp(`內核：${escape(id)} \\S+ → Active`).test(log);
 }
 
 function countProvidedWhenNothingConsumed(
@@ -441,10 +444,9 @@ export async function checkKernelConformance(
         fail('stale-pointers', '掛不上來，量不到換世代');
         return;
       }
-      // 只認這一列自己的狀態行：同名的宿主服務列印成 `host:<名字>`。
       await until(
         '內核判這一列起來了',
-        () => new RegExp(`內核：${escape(manifest.id)} \\S+ → Active`).test(m.one.log()),
+        () => ownRowReachedActive(m.one.log(), manifest.id),
         () => m.one.log(),
       );
       m.leaf.close();

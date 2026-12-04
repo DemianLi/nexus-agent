@@ -282,7 +282,6 @@ fn revoking_the_era_takes_down_what_the_old_leaf_owned_and_keeps_the_wires() {
     assert_eq!(replay(rig.kernel.graph_log()), rig.kernel.graph());
 }
 
-/// 一個提供者列加一個消費者，兩邊都 ACTIVE。
 fn active_provider_and_consumer(rig: &mut Rig) -> FiberId {
     let provider = rig.mount_leaf(1);
     let root = rig.kernel.root();
@@ -315,7 +314,6 @@ fn nothing_points_at_the_old_era_after_a_revoke() {
 fn a_revoke_that_is_not_atomic_is_reported_as_stale_pointers() {
     let mut rig = Rig::new();
     let provider = active_provider_and_consumer(&mut rig);
-    // 第二列的 apply 指令排著沒取走。
     let waiting = rig.mount_leaf(2);
     rig.run(Duration::ZERO);
     rig.link.set_mutation(nexus_host::kernel::leaf::Mutation {
