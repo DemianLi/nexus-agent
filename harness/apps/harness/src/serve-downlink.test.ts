@@ -2,13 +2,12 @@
  * 下行串流的心跳間隔與位元組上限走完**serve 的組裝**（[#1504](https://github.com/DemianLi/nexus-agent/issues/1504)，驗收 6）。
  *
  * `wire-server-downlink.test.ts`、`thread-pump-bounds.test.ts` 直接把選項傳給 `startWireServer`／`ThreadPump`，量的是機制本身；
- * 那種測法拿掉 `serve-run.ts` 把設定交出去的那幾行也照樣綠，而這一張卡有**兩個**消費點、在 serve 裡是兩行不同的接線：
+ * 那種測法拿掉 `serve-run.ts` 把設定交出去的那幾行也照樣綠，而這一張卡有**兩個**消費點、在 serve 裡是不同的接線行：
  * 心跳間隔與 WebSocket 壓縮交給 `startWireServer`、位元組上限交給 `createWireHandler`。這一檔從 `runServe` 起——出貨清單加一份調過
  * `downlink` 的 patch——各量一條：
  *
  * - **心跳間隔**：調短的間隔真的是那條線上 `: ping` 的節奏（拿掉 `heartbeatIntervalMs` 那一行，預設 2 秒，這個窗口裡一個都收不到）。
  * - **位元組上限**：調到比任何一顆 frame 都小，下行第一顆就超限、被斷，serve 日誌有那一行（拿掉 `downlinkMaxBytes` 那一行，預設 2 MiB，下行好好跑完）。
- * - **WebSocket 壓縮**（#3571）：出貨值協商得到擴充，關掉就沒有。
  * - **斷線 warn 走 warn 等級（#1534）、不借 400 的那條**：檢 `serve-run.ts` 的接線文字（斷線要真的卡住才看得到，造不出來）。
  *
  * **零憑證、零外部連線**：模型是腳本。

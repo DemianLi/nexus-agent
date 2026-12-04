@@ -2,12 +2,9 @@
  * 瀏覽器下行那條 WebSocket（`wire-mux.ts`）的位元組、記憶體與 CPU——[#3571](https://github.com/DemianLi/nexus-agent/issues/3571)。
  *
  * **serve 是真的產品行程**（`node lib/serve.js`，子行程；先 `pnpm run build:lib`），模型換成腳本提供者（`#settings/scripted-model`），不打模型端點。
- * 客戶端是網頁走的那一條：`createWireClient` ＋ `createMuxFetch`，一條下行一條 socket。開／關壓縮靠 `downlink` 那一列的
- * `webSocketCompression`。
  *
  * - **上線位元組**讀客戶端 TCP socket 的 `bytesRead`（含 WebSocket 標頭，不含升級的握手回應）。
  * - **記憶體**讀 serve 行程的 `footprint`（macOS；含壓縮掉的頁）或 RSS（其他平台）。zlib 的緩衝是原生記憶體，heap 讀數看不到。
- *   出貨預設是 single 行程模型，只量那一個行程。
  * - **CPU** 讀 serve 行程的累計 CPU 時間（`ps`，含 libuv 執行緒池）。
  *
  * @module
@@ -31,7 +28,6 @@ const run = promisify(execFile);
 const SRC = fileURLToPath(new URL('..', import.meta.url));
 const AUTHENTICATED_URL = /http:\/\/127\.0\.0\.1:\d+\/\?token=\S+/;
 
-/** 一段中文回答，重複到指定字數。中文模型的 token 大約一到兩個字，腳本模型逐字吐。 */
 export function sampleReply(chars: number): string {
   const unit =
     '依來文所詢，本案適用採購法第二十二條第一項第九款，須先辦理公開評選並簽報機關首長核准；' +
@@ -146,16 +142,17 @@ export async function serveUsage(child: ChildProcess): Promise<ServeUsage> {
 
 export interface Viewer {
   readonly client: WireClient;
-  /** 目前為止收到的上線位元組。 */
   wireBytes(): number;
-  /** 解壓之後的 mux 訊息，依到達順序。 */
   readonly messages: { readonly at: number; readonly raw: string }[];
   extensions(): string;
   close(): void;
 }
 
-/** 一個分頁：一條 socket。`keep` 關掉就只計數、不留訊息（上千條時省記憶體）。 */
-export function openViewer(serve: ServeHandle, keep: boolean): Viewer {
+/** 一個分頁：一條 socket。 */
+export function openViewer(
+  serve: ServeHandle,
+  { recordMessages }: { readonly recordMessages: boolean },
+): Viewer {
   const messages: { at: number; raw: string }[] = [];
   let socket: WebSocket | undefined;
   let handshake = 0;
@@ -169,11 +166,10 @@ export function openViewer(serve: ServeHandle, keep: boolean): Viewer {
       });
       socket = opened;
       opened.on('upgrade', (response) => {
-        // 升級回應之後，這條 TCP 上剩下的都是 WebSocket 資料。
         handshake = response.socket.bytesRead;
       });
       opened.on('message', (data) => {
-        if (keep) messages.push({ at: performance.now(), raw: String(data) });
+        if (recordMessages) messages.push({ at: performance.now(), raw: String(data) });
       });
       return opened as unknown as MuxSocket;
     },
@@ -196,7 +192,6 @@ export function openViewer(serve: ServeHandle, keep: boolean): Viewer {
   };
 }
 
-/** 讀到 root 收尾那顆 lifecycle 為止。 */
 export async function drainTurn(events: AsyncIterator<unknown>): Promise<void> {
   for (;;) {
     const next = await events.next();
@@ -218,13 +213,9 @@ export async function drainTurn(events: AsyncIterator<unknown>): Promise<void> {
 }
 
 export interface ByteBreakdown {
-  /** mux 訊息顆數。 */
   readonly messages: number;
-  /** 解壓之後的 mux 訊息（UTF-8）。 */
   readonly muxBytes: number;
-  /** `data` 訊息裡的 `text` 欄（SSE 文字，跳脫之前）。 */
   readonly sseBytes: number;
-  /** 回覆文字本身：`content-block-delta` 的文字。 */
   readonly textBytes: number;
   readonly textDeltas: number;
 }
@@ -264,8 +255,7 @@ export interface DeflateVariant {
   readonly level: number;
   readonly windowBits: number;
   readonly memLevel: number;
-  /** 小於這個位元組的訊息不壓（也不進字典）。 */
-  readonly minBytes: number;
+  readonly skipDeflateAndDictionaryBelowBytes: number;
 }
 
 /** 同一串訊息照 permessage-deflate（保留字典、每顆 `Z_SYNC_FLUSH`、去掉尾端 4 byte）壓出來的位元組，含 WebSocket 標頭。 */
@@ -286,7 +276,7 @@ export async function simulateDeflate(
   let total = 0;
   for (const raw of raws) {
     const bytes = Buffer.byteLength(raw);
-    if (bytes < variant.minBytes) {
+    if (bytes < variant.skipDeflateAndDictionaryBelowBytes) {
       total += bytes + header(bytes);
       continue;
     }

@@ -476,7 +476,7 @@ describe('中止', () => {
     await Promise.all(
       controllers.map((controller) => fetcher(STREAM, { ...post, signal: controller.signal })),
     );
-    // 回收只強制在開完、取消之前：開著壓縮時每顆訊息要走幾輪非同步，邊壓邊強制回收慢兩個數量級。
+    // 回收只強制在開完、取消之前：開著壓縮時每顆訊息要走幾輪非同步，邊壓邊強制回收慢數十倍。
     const stopGc = startForcedGc(5);
     try {
       await new Promise((resolve) => setTimeout(resolve, 100));
@@ -614,7 +614,6 @@ describe('心跳', () => {
 describe('壓縮（#3571）', () => {
   const text = 'data: {"type":"event","method":"messages","seq":1}\n\n'.repeat(4);
 
-  /** 每隔幾毫秒吐一段，直到這條被取消。 */
   const steady = (chunk: () => string, everyMs: number): ReadableStream<Uint8Array> => {
     let timer: NodeJS.Timeout;
     return new ReadableStream({
@@ -631,11 +630,10 @@ describe('壓縮（#3571）', () => {
     socket.send('{"t":"open","id":"1","method":"POST","path":"/threads/t/stream","body":"{}"}');
   };
 
-  /** 收滿 `count` 顆訊息時，TCP 上多收了幾個位元組、解開之後是幾個位元組。 */
   async function receive(
     socket: WebSocket,
     count: number,
-  ): Promise<{ wire: number; plain: number; last: string }> {
+  ): Promise<{ wireBytes: number; inflatedBytes: number; last: string }> {
     const raw = (): number => (socket as unknown as { _socket: Socket })._socket.bytesRead;
     await outcome(socket);
     const before = raw();
@@ -652,7 +650,7 @@ describe('壓縮（#3571）', () => {
     });
     openStream(socket);
     await done;
-    return { wire: raw() - before, plain, last };
+    return { wireBytes: raw() - before, inflatedBytes: plain, last };
   }
 
   it('預設協商 `permessage-deflate`，逐顆小訊息也壓得掉', async () => {
@@ -661,7 +659,7 @@ describe('壓縮（#3571）', () => {
     const got = await receive(socket, 50);
     expect(socket.extensions).toContain('permessage-deflate');
     expect(JSON.parse(got.last)).toEqual({ t: 'data', id: '1', text });
-    expect(got.wire).toBeLessThan(got.plain / 4);
+    expect(got.wireBytes).toBeLessThan(got.inflatedBytes / 4);
   });
 
   it('關掉就不協商，照原樣送', async () => {
@@ -671,7 +669,7 @@ describe('壓縮（#3571）', () => {
     const socket = dial(url);
     const got = await receive(socket, 50);
     expect(socket.extensions).toBe('');
-    expect(got.wire).toBeGreaterThan(got.plain);
+    expect(got.wireBytes).toBeGreaterThan(got.inflatedBytes);
   });
 
   it('對方沒提這個擴充：照樣升級，不壓', async () => {
@@ -680,7 +678,7 @@ describe('壓縮（#3571）', () => {
     opened.push(socket);
     const got = await receive(socket, 10);
     expect(socket.extensions).toBe('');
-    expect(got.wire).toBeGreaterThan(got.plain);
+    expect(got.wireBytes).toBeGreaterThan(got.inflatedBytes);
   });
 
   it('不回 pong 的對方：下行一直在送，照樣連兩拍之後斷線', async () => {

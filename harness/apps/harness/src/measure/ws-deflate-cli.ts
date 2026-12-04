@@ -1,11 +1,11 @@
 /**
- * 量瀏覽器下行 WebSocket 開／關壓縮的位元組、記憶體、CPU（見 `ws-deflate.ts`）。不進 CI。
+ * 量瀏覽器下行 WebSocket 開／關壓縮的位元組、記憶體、CPU（見 `ws-deflate.ts`）。
  *
  * ```bash
  * # 一條連線的位元組與各組壓縮參數的比較
  * pnpm --filter @nexus/harness exec tsx --tsconfig ../../../tsconfig.runtime.json src/measure/ws-deflate-cli.ts bytes
  * # N 條連線看同一輪回覆：serve 的記憶體、CPU、送完的時間
- * pnpm --filter @nexus/harness exec tsx --tsconfig ../../../tsconfig.runtime.json src/measure/ws-deflate-cli.ts load --connections 1024 --repeat 3
+ * pnpm --filter @nexus/harness exec tsx --tsconfig ../../../tsconfig.runtime.json src/measure/ws-deflate-cli.ts load --connections 1024 --chars 300 --token-delay 60 --repeat 3
  * ```
  */
 
@@ -18,6 +18,7 @@ import {
   simulateDeflate,
   startMeasuredServe,
 } from './ws-deflate.js';
+import type { Viewer } from './ws-deflate.js';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -38,7 +39,7 @@ const THREAD = 'measure';
 
 async function bytes(compression: boolean): Promise<void> {
   const serve = await startMeasuredServe({ compression, replyChars, tokenDelayMs });
-  const viewer = openViewer(serve, true);
+  const viewer = openViewer(serve, { recordMessages: true });
   try {
     const events = await viewer.client.openEvents(THREAD);
     await viewer.client.runStart(THREAD, '請說明本案的採購程序。');
@@ -73,7 +74,12 @@ async function bytes(compression: boolean): Promise<void> {
           [10, 4],
         ] as const) {
           for (const minBytes of [0, 1024]) {
-            const total = await simulateDeflate(raws, { level, windowBits, memLevel, minBytes });
+            const total = await simulateDeflate(raws, {
+              level,
+              windowBits,
+              memLevel,
+              skipDeflateAndDictionaryBelowBytes: minBytes,
+            });
             console.log(
               `模擬 level=${level} windowBits=${windowBits} memLevel=${memLevel} minBytes=${minBytes}：${total} byte，對文字 ${(total / parts.textBytes).toFixed(1)}x`,
             );
@@ -88,18 +94,22 @@ async function bytes(compression: boolean): Promise<void> {
   }
 }
 
+async function assembleThreadBeforeBaseline(viewer: Viewer) {
+  const events = await viewer.client.openEvents(THREAD);
+  await sleep(2000);
+  return events;
+}
+
 async function load(compression: boolean, connections: number): Promise<void> {
   const serve = await startMeasuredServe({ compression, replyChars, tokenDelayMs });
-  const viewers = [openViewer(serve, true)];
+  const viewers = [openViewer(serve, { recordMessages: true })];
   try {
-    // 先讓 serve 把這條 thread 組起來，基準讀數才不含組裝。
-    const first = await viewers[0]!.client.openEvents(THREAD);
-    await sleep(2000);
+    const first = await assembleThreadBeforeBaseline(viewers[0]!);
     const base = await serveUsage(serve.child);
     const streams = [first];
     while (viewers.length < connections) {
       const batch = Array.from({ length: Math.min(64, connections - viewers.length) }, () =>
-        openViewer(serve, false),
+        openViewer(serve, { recordMessages: false }),
       );
       viewers.push(...batch);
       streams.push(...(await Promise.all(batch.map((v) => v.client.openEvents(THREAD)))));

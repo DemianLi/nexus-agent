@@ -44,6 +44,7 @@ export const DEFAULT_MUX_MAX_STREAMS = 16;
 /** 每條邏輯串流的額度（字元）：用完就停止讀本體，手上已讀到的那一段照送，所以實際可多出一段。 */
 export const DEFAULT_MUX_WINDOW_CHARS = 1024 * 1024;
 
+/** 瀏覽器下行的 WebSocket 接不接壓縮的出貨值。 */
 export const DEFAULT_MUX_COMPRESSION = true;
 
 /**
@@ -51,7 +52,6 @@ export const DEFAULT_MUX_COMPRESSION = true;
  *
  * - **每顆都壓，保留字典**：下行的位元組幾乎都在幾百 byte 的逐顆 frame，重複的信封要靠前面訊息的字典才壓得掉。
  *   `ws` 在保留字典時也不看 `threshold`。
- * - **等級 1**：逐顆送出，延遲優先於壓縮率。
  * - **視窗、`memLevel`、`chunkSize` 都調小**：每條連線常駐一份壓縮與解壓狀態，記憶體照連線數算。
  *   對方要求比 12 更小的伺服器視窗時 `ws` 拒絕升級，那一頁改走 SSE。
  * - **不設 `clientMaxWindowBits`**：設了之後，沒提 `client_max_window_bits` 的對方整個升級被拒。
@@ -143,7 +143,6 @@ class MuxConnection {
 
   constructor(
     readonly socket: WebSocket,
-    /** `socket` 底下那條 TCP（或 unix）連線，判寫入有沒有排隊用。 */
     private readonly transport: Duplex,
     upgrade: Headers,
     /** 從嵌入版的升級路徑進來的：這條線上只開嵌入版的路由，免得繞過前綴拿到完整的設定檔。 */
