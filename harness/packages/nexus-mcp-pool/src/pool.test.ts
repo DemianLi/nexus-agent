@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -51,6 +51,14 @@ const killAll = (pids: number[]) => {
     }
   }
 };
+
+async function waitFor(check: () => Promise<boolean> | boolean, ms = 10_000): Promise<void> {
+  const start = Date.now();
+  while (!(await check())) {
+    if (Date.now() - start > ms) throw new Error('等太久了');
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+}
 
 /** 一份池，測試結束時關；`logged` 是池的日誌（serve 給伺服器日誌），`errors` 是寫成 error 級的那幾句。 */
 function pool(extra: Pick<McpConnectionPoolOptions, 'firstAcquireWaitMs'> = {}): {
@@ -148,4 +156,82 @@ describe('池的鍵', () => {
     expect(human.shared).not.toBe(none.shared);
     expect(r.pids()).toHaveLength(2);
   }, 30_000);
+});
+
+describe('放棄重連之後', () => {
+  it('放棄之後同時來兩次取用：只重開一份、只起 1 個子行程', async () => {
+    const { pool: shared, logged } = pool();
+    const r = row({ reconnect: { initialDelayMs: 20, maxDelayMs: 40, maxAttempts: 2 } });
+    const config = serverConfig(r.options);
+    const { shared: old } = await shared.acquire(config, false);
+    r.down();
+    killAll(r.pids());
+    await waitFor(() => logged.some((m) => m.includes('giving up after 2 consecutive')));
+
+    r.up();
+    const [x, y] = await Promise.all([
+      shared.acquire(config, false),
+      shared.acquire(config, false),
+    ]);
+    expect(x.shared).not.toBe(old);
+    expect(y.shared).toBe(x.shared);
+    expect(r.pids()).toHaveLength(1);
+  }, 30_000);
+
+  /**
+   * 嘗試在 `tools/list` 之後才失敗（重連拿到超過上限的指引，#1824）：那一次的子行程當場收掉
+   * （[#1835](https://github.com/DemianLi/nexus-agent/issues/1835)），放棄之後、關池之前一個都不剩。
+   */
+  it('嘗試在握手之後才失敗：放棄之後、關池之前沒有子行程', async () => {
+    const { pool: shared, logged } = pool();
+    const r = row({ reconnect: { initialDelayMs: 20, maxDelayMs: 40, maxAttempts: 2 } });
+    const file = join(mkdtempSync(join(tmpdir(), 'nexus-mcp-pool-instructions-')), 'instructions');
+    cleanup.push(() => {
+      rmSync(dirname(file), { recursive: true, force: true });
+    });
+    // 出處標頭 21 位元組 + 一個中文字 3 位元組 = 24，沒超過 40。
+    writeFileSync(file, '短');
+    const options: ServerConfigInput = {
+      ...r.options,
+      maxInstructionBytes: 40,
+      connection: {
+        ...(r.options.connection as { transport: 'stdio'; command: string; args: string[] }),
+        env: { FIXTURE_INSTRUCTIONS_FILE: file },
+      },
+    };
+    await shared.acquire(serverConfig(options), false);
+    expect(r.pids()).toHaveLength(1);
+
+    // 21 + 30 = 51 位元組，超過 40。
+    writeFileSync(file, '字'.repeat(10));
+    killAll(r.pids());
+    await waitFor(() => logged.some((m) => m.includes('giving up after 2 consecutive')));
+    const attempts = logged.filter((m) => m.includes('connection attempt failed'));
+    expect(attempts).toHaveLength(2);
+    for (const message of attempts) {
+      expect(message).toContain('server instructions exceed maxInstructionBytes (40)');
+    }
+    expect(r.pids()).toEqual([]);
+  }, 30_000);
+});
+
+describe('憑證引用的池鍵', () => {
+  const config = serverConfig({
+    serverName: 'srv',
+    connection: {
+      transport: 'stdio',
+      command: process.execPath,
+      args: ['--import', 'tsx', FIXTURE_SERVER],
+      env: { MCP_TOKEN: { credential: 'GITHUB_PAT' }, PLAIN: 'plain' },
+    },
+  });
+  const SECRET = 'tok-0123456789-secret';
+
+  it('池鍵帶名字與指紋、不帶值；值一樣鍵就一樣，值換了鍵就換', () => {
+    const key = poolKey(config, false, new Map([['GITHUB_PAT', SECRET]]));
+    expect(key).toContain('GITHUB_PAT');
+    expect(key).not.toContain(SECRET);
+    expect(poolKey(config, false, new Map([['GITHUB_PAT', SECRET]]))).toBe(key);
+    expect(poolKey(config, false, new Map([['GITHUB_PAT', `${SECRET}-2`]]))).not.toBe(key);
+  });
 });
