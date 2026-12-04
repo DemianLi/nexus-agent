@@ -1,7 +1,3 @@
-/**
- * 批 6（mcp）的新一致性套件（#3414）。
- */
-
 import { manifest, plugin } from '@nexus/plugin-mcp';
 import { leafShapeOf } from '@nexus/sdk/v2';
 import { describe, expect, it } from 'vitest';

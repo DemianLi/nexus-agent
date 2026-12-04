@@ -1,7 +1,7 @@
 /**
  * `@nexus/plugin-mcp`——把一台外部 MCP server 的工具接進 agent。
  *
- * **樹上的函式插件**（#2533），`contract: 'v2'`，具名匯出 `manifest`／`plugin`／`apply`，**沒有 default**。**一列對一台 server**：
+ * **新插件契約**（`@nexus/sdk/v2`，`contract: 'v2'`），具名匯出 `manifest`／`plugin`／`apply`，**沒有 default**。**一列對一台 server**：
  * 同一顆插件掛多列是合法的，`serverName: 'github'` 與 `serverName: 'linear'` 兩列的工具各在 `mcp__github__*` 與 `mcp__linear__*`
  * 底下。同一條 thread 上兩列用同一個 `serverName`，後來那一列在連線之前就拋（{@link mountServer}）。
  *
@@ -613,12 +613,12 @@ async function applyShared(
   thread.onDispose(unregisterSource);
 }
 
+/** {@link apply} 向宿主要的 `tools` handle：只用得到 `threadSource`。 */
 export type McpToolsHandle = Pick<ToolRegistry, 'threadSource'>;
 
-/** `threadSource` 從 2.5.0 起、`ToolThread.section` 從 2.6.0 起。 */
 const tools = defineHandle<McpToolsHandle>()('tools', '^2.6.0');
 
-/** 樹上的宣告：不提供服務，只用工具接縫；每條 thread 組的時候才掛 server，改設定從下一條 thread 起生效。 */
+/** 不提供服務，只用工具接縫；每條 thread 組的時候才掛 server，改設定從下一條 thread 起生效。 */
 export const manifest = defineManifestV2({
   id: MCP_PLUGIN_NAME,
   version: '0.6.0',

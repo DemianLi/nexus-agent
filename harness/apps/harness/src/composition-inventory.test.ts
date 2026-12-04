@@ -66,10 +66,11 @@ describe('組合模式缺口的靜態清冊（#3474）', () => {
     const source = readFileSync(KERNEL_HOST, 'utf8');
     const mutated = source.replace('("tools", provider::<ToolsHost>),', '');
     expect(rustHostServices(mutated)).not.toContain('tools');
-    // 清冊上的目標沒有一顆取宿主服務，用一筆假的取用量。
-    const sample = new Map([['樣本', new Map([['服務 tools', ['manifest']]])]]);
+    const taken = [...uses.values()].flatMap((list) => [...list.keys()]);
+    expect(taken.filter((key) => key.startsWith('服務 '))).toEqual([]);
+    const sample = new Map([['假目標', new Map([['服務 tools', ['manifest']]])]]);
     expect(gapsOf(sample, supply)).toEqual([]);
-    expect(gapsOf(sample, await currentSupply(mutated))).toEqual(['樣本｜服務 tools']);
+    expect(gapsOf(sample, await currentSupply(mutated))).toEqual(['假目標｜服務 tools']);
   });
 
   it('突變：一顆插件多取一項不存在的服務，缺口多出來', async () => {
@@ -81,8 +82,7 @@ describe('組合模式缺口的靜態清冊（#3474）', () => {
       "$&\n  service(ctx, defineToken<{ ping(): void }>('nope', '1.0.0')).ping();",
     );
     expect(mutated).not.toBe(source);
-    // 整份清單一起清點：型別檢查器要靠其他目標載到 core 的 registry。
-    const changed = await usesOf(targets, {
+    const changed = await usesOf([target], {
       [entry]: `import { defineToken, service } from '@nexus/sdk';\n${mutated}`,
     });
     const added = gapsOf(changed, supply).filter((one) => !known.includes(one));

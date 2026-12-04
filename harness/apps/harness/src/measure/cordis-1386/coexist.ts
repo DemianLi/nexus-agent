@@ -221,15 +221,9 @@ async function pinWorkspaceImports(dir: string): Promise<void> {
 
 type NexusTreePlugin = (ctx: Context, config: McpConfig) => void;
 
-/** mcp 套件入口的命名空間：v2 插件（`manifest`、`apply`）。 */
 type McpModule = typeof import('@nexus/plugin-mcp');
 type McpConfig = Parameters<McpModule['apply']>[1];
 
-/**
- * 把一份 mcp 副本的樹上 `apply` 包成一顆 `NexusPlugin`，給 {@link nexusVersion} 交給 `loadPlugins`：自己的 Cordis 根上掛
- * `createToolsProvider` 與轉接後的那一份插件，它登記的來源交給宿主那一份 `runThreadSources` 掛進註冊表（同宿主沒有樹時單獨掛一列）。
- * 子行程與管線在 `runThreadSources` 那一刻開，收尾跟著註冊表走。授權表全給：量的不是授權。
- */
 function treeVersion(module: McpModule): NexusPlugin<McpConfig> {
   return {
     name: module.manifest.id,

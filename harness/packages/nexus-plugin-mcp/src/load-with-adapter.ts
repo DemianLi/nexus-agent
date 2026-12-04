@@ -1,6 +1,6 @@
 /**
  * 測試用的組裝：`loadPlugins` 的註冊表帶轉接器的 `adaptTool`（MCP 的工具是 `NexusTool`，註冊時要轉成 LangChain 工具，同組裝點），
- * 與 {@link mcpEntry}：把 mcp 那一列經樹上的 `apply(ctx)` 與宿主的 `runThreadSources` 掛進那一份註冊表。
+ * 與 {@link mcpEntry}：把 mcp 那一列經插件的 `apply` 與宿主的 `runThreadSources` 掛進那一份註冊表。
  *
  * @module
  */
@@ -25,9 +25,6 @@ export function loadPlugins(
 }
 
 /**
- * mcp 的一列，形狀同宿主清單上的橋接列：`Config` 是 manifest 的 `config`，`apply` 叫插件的 `apply`、handle 只給一個收來源的
- * `tools.threadSource`，再把它登記的來源交給宿主那一份 `runThreadSources`，掛進這一條 thread 的註冊表。
- *
  * 跟宿主（harness 的 `plugin-tree.ts` 的 `mountDetached`）不同的地方：授權表全給，來源宣告的服務都讀得到。
  *
  * @param config - 那一列的 `config`，照宿主清單的寫法（交給 schema 解析之前）。
