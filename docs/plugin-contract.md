@@ -278,12 +278,19 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
   - **拋錯**：同 `tools/execute`，原樣往外拋，這一步拋錯，這一輪以那個錯收尾。
   - **只有 root 會派**：子代理的步驟不派。要只管自己那份狀態的，仍照 `threadId` 自己認（計劃模式認 root 日誌的 `sessionId`）；同一步可能被叫不只一次（`langgraph` 下重試與 `afterAgent` 跳回模型的那一次也派），listener 要冪等。
   - 消費者是計劃模式：`exit_plan_mode` 同意之後排的待關，在下一步開頭交出。
+- **工具接縫 2.12.0：核准閘門規則**（`@nexus/tools`，#2572）。`ToolRegistry` 與 `ToolThread` 各多一個**選配**方法 `gateRules(set)`：把一位閘門寫成資料。用的宣告 `^2.12.0`；不呼叫它的不受影響。**要登記閘門就用它**。
+  - **形狀**：`{ rules, tightenOnly? }`。`rules` 照順序比，第一條命中的定案；每條是 `match`（`names`、`prefix`、`owner`、`any`）加 `decision`（`pass`、`ask`、`deny`），後兩種帶 `reason`（字串與 `{ slot: 'name' | 'after-prefix' }` 的陣列）。`pass` 與沒有一條命中都是交給下一位閘門。**沒有 `allow`**。
+  - **看得到什麼**：只有工具名與登記那個工具的插件名，不看參數、不看日誌。要看這兩樣的條件寫不成規則。
+  - **登記時**複製一份（之後改原物件不影響），形狀不對拋 `TypeError`。規則閘門跟函式閘門在同一條 waterfall 上，照登記順序。
+  - **一份向量**：`harness/native/sandbox-spawner/approval-vectors.json` 釘住規則、管道、政策與一次呼叫得出的決定與拒絕碼。Rust 組合行程要判同一批規則，改語意要一起改它。
+  - **`gate(listener)` 是退路**：給寫不成資料的條件。它跑在插件所在的行程裡，組合模式下那是葉子：葉子被攻破時，這位閘門的答案不算數。
+  - **組合模式**：授權名單與 `gate` 同一份；登記的規則一律強制 `tightenOnly: true`，後面的閘門先跑，取較嚴的。
 - **工具接縫 1.2.0：核准閘門**（`@nexus/tools`，#1466 Q1 (a)）。`ToolRegistry` 多一個**選配**方法 `gate(listener)`：登記一位 pre-execute 閘門，`(exec, next) => allow | deny | ask`，鏈底 `allow`（照 dsh
   `ctx.on('tools/pre-execute')` 的 waterfall）。**消費者**宣告 `^1.2.0`，並在呼叫前檢查 `gate` 存在（`1.0.0`／`1.1.0` 的提供者沒有它，缺就是啟動失敗而不是靜靜少一道閘）。**折進去**：
   `RowContributions.gates` → `registerFolded` 逐位進這條 thread 的 `registry.approvals.gate`，**來源仍是那一列的 `name`（`submit-record (submit-record)`）**，
   所以 `approval-gate-order.test.ts` 的順序守衛與問人時顯示的來源都不變；問人仍走 `nexusApprovalGate` 中介層（管道、政策、確定拒絕照舊，CLI headless 與背景子代理仍是 policy-never）。
   次版號升級：既有消費者（`echo`、`ask-user`、`todo` 等）不呼叫它，照常。
-  **組合模式**（#3465）：`tools.gate` 與 `thread.gate` 只有模組在 `harness/apps/harness/src/tool-gate-grants.ts` 上的列叫得到（出廠是 mcp 與 submit-record），其他列拋 `Denied`；答案只能讓判定更嚴（`tighten-only-gate.ts`：後面的閘門一律先跑，deny > ask > allow 取較嚴的）。
+  **組合模式**（#3465）：`tools.gate`、`thread.gate` 與兩者的 `gateRules` 只有模組在 `harness/apps/harness/src/tool-gate-grants.ts` 上的列叫得到（出廠是 mcp 與 submit-record），其他列拋 `Denied`；答案只能讓判定更嚴（`tighten-only-gate.ts`：後面的閘門一律先跑，deny > ask > allow 取較嚴的）。
 - **工具接縫 1.3.0：`tools/result` 觀察者**（`@nexus/tools`，#1469 Q1 (a)）。`ToolRegistry` 多一個**選配**方法 `onResult(listener)`：登記一位工具結果的觀察者，`(exec, result) => void | Promise<void>`，
   `exec` 帶 `callId`、`name`、`args`、`agent`（root 或子代理 `runId`，認不出是 `undefined`）與 `thread`（#1418 要的逐條 thread 暫存鍵），`result` 只暴露 `isError`——**全是結構型別寫在 `@nexus/tools` 裡，套件不 import core**。
   **消費者**宣告 `^1.3.0`，並在 `apply` 裡檢查 `onResult` 存在（`1.2.0` 以前的提供者沒有它，缺就是**掛載失敗**而不是靜靜不交付，前例是 submit-record 對 `gate()`）。**折進去**：提供者記下登記者是哪一列，
@@ -291,7 +298,7 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
   （`tool/call` → 觀察者 → `tool/result`，觀察者的失敗被隔離），這一層只決定「誰聽」。工具與觀察者是**同一次折疊進同一條 thread**，所以之後列被卸載也不拆開。
   次版號升級：宣告 `^1.2.0` 的 `submit-record`、`echo`、`ask-user` 不呼叫它，照常（`harness/packages/nexus-tools/src/provider.test.ts` 的 `old-120` 消費者釘住）。
 - **工具接縫 2.5.0：逐條 thread 的工具來源**（`@nexus/tools`，#2533）。`ToolRegistry` 多一個**選配**方法 `threadSource(source, { services? })`：登記一個來源，宿主每組一條 thread 就在那一列
-  折進 thread 的位置 await 它一次，交給它這條 thread 的 `ToolThread`：`register`、`gate`、`admit`、`section`（2.6.0 起）、`onDispose`、`logger`、`services.get` 與 `shared`。**消費者**宣告 `^2.5.0`（用 `section` 的宣告 `^2.6.0`），並在 `apply` 裡檢查
+  折進 thread 的位置 await 它一次，交給它這條 thread 的 `ToolThread`：`register`、`gate`、`gateRules`（2.12.0 起）、`admit`、`section`（2.6.0 起）、`onDispose`、`logger`、`services.get` 與 `shared`。**消費者**宣告 `^2.5.0`（用 `section` 的宣告 `^2.6.0`），並在 `apply` 裡檢查
   `threadSource` 存在。**折進去**：`RowContributions.threadSources` → `registerFolded` 同步折完其餘各格之後，交給 `runThreadSources` 依序 await（所以來源讀得到同一列剛提供的服務，`plugin-fold-tree.test.ts` 釘住）（`harness/packages/nexus-tool-adapter/src/thread-source.ts`；授權表在宿主的 `harness/apps/harness/src/thread-service-grants.ts`）；
   沒有樹的呼叫端走 `mountDetached` 取同一格，授權一律查出廠的表。樹上沒有來源的列，`apply` 只做 `registerFolded` 的同步各步、同步回傳。
   - **給誰用**：工具、閘門與隱藏規則要**每條 thread 各一份**、而且要在組 thread 當下讀宿主服務才定得出來的插件。消費者有 mcp（#2533 把它搬上樹）、plan-mode、sandbox-policy 與 workspace-changes。mcp 的理由：憑證逐 thread 輪替（池鍵帶憑證指紋，#1989）、serve 用連線池而 CLI 每列自己連、
@@ -307,7 +314,7 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
     三個都回傳冪等的 undo；那一列掉了由 rollback 一併撤，thread 收掉時監聽者跟著清（`harness/packages/nexus-tool-adapter/src/thread-source.test.ts`）。供 sandbox-policy 上樹用（#2533）。撤除條件見偏離表。
   - **失敗**：來源 reject 等於那一列的 `apply` 拋錯，走相容層同一條路——預設模式整次組裝失敗，`perEntry` 模式那一列掉（在可少掛清單上的成了警告），訊息帶那一列的 origin。宿主多做一件事：
     **先照反序跑完這一列每個來源已登記的 `onDispose`**（含先前已 resolve 的），再原樣拋出原本的錯誤（收資源失敗不蓋掉它）；全部 resolve 之後才交給這條 thread 的收尾。
-    來源結束（resolve 或 reject）之後再呼叫 `register`、`gate`、`admit`、`section`、`on`、`join`、`provide`、`onDispose` 會拋，`services.get`、`shared`、`logger.warn` 不受限。
+    來源結束（resolve 或 reject）之後再呼叫 `register`、`gate`、`gateRules`、`admit`、`section`、`on`、`join`、`provide`、`onDispose` 會拋，`services.get`、`shared`、`logger.warn` 不受限。
   - **為什麼不做行程級的 `admit`**：要藏的工具是那一條 thread 自己連出去的那一份（放棄重連是逐條 thread、逐份連線的事），行程級的規則看不到是哪一條 thread 的哪一份連線，只能藏所有 thread 的同名工具。
   - **撤除條件**：憑證與連線池改成行程級服務、mcp 能在 `apply` 裡連一次線的那一天，這一格連同 `harness/packages/nexus-tool-adapter/src/thread-source.ts` 與授權表一起拿掉，mcp 改用 `register` 與 `gate`。
 - **fs 接縫 1.1.0：工作區事實跟著把手走**（`@nexus/fs`，#1469 Q2 (a)）。`FsService` 多 `hasWorkspace(): boolean`；`offWorkspacePrefixes()` 把 plugin 用 `backend.mount()` 掛的路由前綴也併進來（組裝點明著交的在前、plugin 掛的在後，重複 fold 不累加）。
@@ -670,7 +677,7 @@ resume 之後同一個 `callId` 覆寫那一筆、只交付一次（`harness/pac
   樹上那一列的 `disabled` 與 `config` 跟相容層疊出來的是否相同，不同那一列算掉了，不靜靜地各走各的。
 - **樹上的結果怎麼對回清單上的掉列**：樹上那一列 FAILED 或缺席是 `apply` 階段、PENDING（缺服務、契約不相容）是 `requires`
   階段，在**讀清單那一步**就判定（以前 echo 重名要到組裝那一刻才掉）。契約不相容的訊息帶消費者列 id（樹上的 `include:<id>`）。
-- **橋接列折入十二格貢獻（#1421、#1446、#1456、#1458、#1466、#1469、#1474、#1477、#1491、#2533）**：一列在樹上登記的東西有十二格——`tools`、`toolOptions`、`gates`、`resultListeners`、`preSteps`、`participants`、`projections`、`skillSources`、`commands`、`services`、`systemPrompt`、`threadSources`——**形狀只宣告一次**：`harness/apps/harness/src/plugin-contributions.ts` 的 `RowContributions`（`RowVerdict` 的 `active` 是它加上 `kind`）。橋接列的 `apply` 把來源是那一列的各自折進這條 thread 的 registry：工具走 `registry.tools.register`（**帶它登記時的 `rootOnly`／`outputSchema` 選項**，#1458），核准閘門走 `registry.approvals.gate`（**來源是那一列的名字**，#1466，照登記順序），投影單元走 `registry.projections.register`，
+- **橋接列折入十二格貢獻（#1421、#1446、#1456、#1458、#1466、#1469、#1474、#1477、#1491、#2533）**：一列在樹上登記的東西有十二格——`tools`、`toolOptions`、`gates`、`resultListeners`、`preSteps`、`participants`、`projections`、`skillSources`、`commands`、`services`、`systemPrompt`、`threadSources`——**形狀只宣告一次**：`harness/apps/harness/src/plugin-contributions.ts` 的 `RowContributions`（`RowVerdict` 的 `active` 是它加上 `kind`）。橋接列的 `apply` 把來源是那一列的各自折進這條 thread 的 registry：工具走 `registry.tools.register`（**帶它登記時的 `rootOnly`／`outputSchema` 選項**，#1458），核准閘門走 `registry.approvals.gate`、規則閘門走 `registry.approvals.rules`（**來源是那一列的名字**，#1466，照登記順序），投影單元走 `registry.projections.register`，
   技能來源走 `registry.skills.addSource`（**照那一列登記的順序**：`sources` 依序即優先序，後面的來源贏過前面的同名 skill），
   命令走 `registry.commands.register`（照登記順序），**那一列提供的服務**走 `registry.services.provide`，其餘各格的通道見各接縫的段落。
   同一個投影 key 由兩列共用時，樹上只交給其中一列（見偏離表），這條 thread 的登記處才不會撞上它自己的重複拒絕；技能來源不共用，

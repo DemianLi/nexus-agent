@@ -469,6 +469,7 @@ const LEGACY_EQUIVALENT: readonly (readonly [RegExp, string])[] = [
   [/^registry\.services\.provide\((.*)\)$/u, '提供 $1'],
   [/^registry\.events\.on\((.*)\)$/u, '事件 $1'],
   [/^registry\.approvals\.gate$/u, 'tools.gate'],
+  [/^registry\.approvals\.rules$/u, 'tools.gateRules'],
 ];
 
 function equivalentOf(key: string): string {
@@ -482,7 +483,7 @@ function equivalentOf(key: string): string {
  * 這一項能力在組合模式有沒有。認不得的鍵一律算沒有。
  *
  * `thread.*` 的各項沒辦法在 `threadSource` 還不存在時量，照 #3466 的寫法判：葉子有 `tools.threadSource` 就逐項接上，
- * 唯 `gate` 另看葉子有沒有 `tools.gate`。
+ * 唯 `gate` 與 `gateRules` 另看葉子的 `tools` 有沒有同名方法。
  */
 export function supplied(supply: Supply, key: string): boolean {
   const use = equivalentOf(key);
@@ -498,7 +499,8 @@ export function supplied(supply: Supply, key: string): boolean {
   if (use.startsWith('tools.register 選項 ')) return member('tools', 'register');
   if (use.startsWith('thread.')) {
     if (!member('tools', 'threadSource')) return false;
-    return use === 'thread.gate' ? member('tools', 'gate') : true;
+    const gate = /^thread\.(gate|gateRules)$/u.exec(use);
+    return gate === null || member('tools', gate[1]!);
   }
   const found = /^([A-Za-z]+)\.([A-Za-z]+)$/u.exec(use);
   return found !== null && member(found[1]!, found[2]!);
