@@ -264,7 +264,6 @@ impl Session {
     }
 }
 
-/// 這一批到期前還等多久：上一次寫完之前就到的不等。
 fn wait_after(arrived: Instant, written: Option<Instant>) -> Duration {
     match written {
         Some(written) if arrived <= written => Duration::ZERO,

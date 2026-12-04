@@ -292,7 +292,6 @@ describe('寫入交給組合行程', () => {
 
     await expect(stored.close()).rejects.toThrow('關不掉');
 
-    // 這個 id 已經不算建著。
     expect(() => store.create(header())).not.toThrow();
   });
 
@@ -451,8 +450,7 @@ describe('createSessionLogLink', () => {
   });
 });
 
-/** 走 unix socket 的 `fetch`，只給不串流的命令用。 */
-function socketFetch(socketPath: string): typeof globalThis.fetch {
+function bufferedSocketFetch(socketPath: string): typeof globalThis.fetch {
   return async (input, init) => {
     const sent = new Request(input, init);
     const body = await sent.text();
@@ -480,17 +478,16 @@ function socketFetch(socketPath: string): typeof globalThis.fetch {
 }
 
 describe('serve 的接線', () => {
-  /** 起一台對話行程模式的 serve、跑一輪，回它送了哪些日誌呼叫。 */
+  const WINDOW_LONGER_THAN_THE_WAIT_MS = 600_000;
   async function openThread(sessionLog: boolean): Promise<readonly string[]> {
     const home = join(root, 'home');
     await mkdir(home, { mode: 0o700 });
     const patch = join(root, 'p.yml');
-    // 窗口拉到測試等不到：組合模式不吃這個值。
     await writeFile(
       patch,
       scriptedPatchText(
         [{ content: '好' }],
-        '- id: session-persistence\n  config:\n    windowMs: 600000\n',
+        `- id: session-persistence\n  config:\n    windowMs: ${WINDOW_LONGER_THAN_THE_WAIT_MS}\n`,
       ),
     );
     const sockets = await mkdtemp(join(tmpdir(), 'ncs-'));
@@ -512,7 +509,7 @@ describe('serve 的接線', () => {
       await running?.conversationHandler?.open('wired');
       const started = await createWireClient({
         baseUrl: 'http://localhost',
-        fetch: socketFetch(join(sockets, 'c.sock')),
+        fetch: bufferedSocketFetch(join(sockets, 'c.sock')),
       }).runStart('wired', '嗨');
       expect(started.type).toBe('success');
       if (sessionLog) {

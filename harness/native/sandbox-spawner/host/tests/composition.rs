@@ -1055,8 +1055,8 @@ fn a_turn_closer_does_not_wait_for_the_window() {
     let ask = |log: u64, kind: &str| serde_json::json!({ "log": log, "lines": log_event(0, kind) });
     leaf.ask(3, "log_append", ask(slow, "turn/start"));
     leaf.ask(4, "log_append", ask(closing, "turn/end"));
-    // 打到不存在把手的呼叫當場就回；收尾那一批要比它早回，沒收尾的那一批等窗口。
-    leaf.ask(5, "log_append", ask(u64::from(u32::MAX), "turn/start"));
+    let no_such_log = u64::from(u32::MAX);
+    leaf.ask(5, "log_append", ask(no_such_log, "turn/start"));
     let order: Vec<u64> = (0..3).map(|_| leaf.answer().0).collect();
     let at = |call: u64| order.iter().position(|&answered| answered == call);
     assert!(at(4) < at(5) && at(4) < at(3), "{order:?}");
@@ -1077,7 +1077,6 @@ fn a_failed_write_keeps_the_lines_until_a_flush_and_close_writes_the_rest() {
     mode(0o400);
     assert!(leaf.call_log(3, "log_append", append(1)).is_err());
     mode(0o600);
-    // 寫得回去了，但自動寫入還暫停著：新的一批照收、直接回錯，盤上不動。
     assert!(leaf.call_log(4, "log_append", append(2)).is_err());
     assert_eq!(on_disk(), [LOG_HEADER, &log_event(0, "turn/end")].concat());
     leaf.call_log(5, "log_flush", serde_json::json!({ "log": log }))
@@ -1085,7 +1084,6 @@ fn a_failed_write_keeps_the_lines_until_a_flush_and_close_writes_the_rest() {
     let all: String = (0..3).map(|seq| log_event(seq, "turn/end")).collect();
     assert_eq!(on_disk(), [LOG_HEADER, &all].concat());
 
-    // 還在窗口裡的一批由 close 寫下去；之後把手不能用。
     leaf.ask(
         6,
         "log_append",
