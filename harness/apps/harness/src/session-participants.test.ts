@@ -11,6 +11,7 @@
 
 import { PassThrough } from 'node:stream';
 
+import { PROBE_OBJECTIVE } from './cli-session-participant.fixture.js';
 import { createEchoPlugin } from './echo.fixture.js';
 import { GOAL_CLEARED_MESSAGE, GOAL_COMMAND_NAME } from '@nexus/plugin-goal';
 import { SessionRegistry } from '@nexus/core';
@@ -106,23 +107,16 @@ describe('組裝點', () => {
 });
 
 describe('CLI 那條', () => {
-  it('`runCli` 真的接了——安裝當下寫的那一筆被檢查看到', async () => {
-    // 觀測點是 fixture 裡那個一看到 `goal/change` 就吭聲的配套入口，理由見它的檔頭。
-    // 這一行印得出來，同時證了四件事：參與者裝上了、它寫得動日誌、它在安裝當下就讀得
-    // 回自己寫的東西（`GoalService.create()` append 完會立刻讀自己的折疊——`observe()`
-    // 要是等這一輪裝完才生效，那一行會拋，參與者整個不算，這裡就是空的），以及參與者寫的那一筆
-    // 被檢查看到了。**這一條證的是「有接上」，不是順序**：不變量 runner 接上時會重播日誌，所以
-    // 順序反過來也印得出同一行（`session-attach.ts`）。
-    const { printer, stderr } = recorder();
+  it('`runCli` 真的接了——參與者安裝當下寫得動日誌、讀得回來', async () => {
+    // 觀測點是 fixture 裡那位參與者經 `notify` 講的一句話，理由見它的檔頭。
+    const { printer, stdout } = recorder();
     await runCli({
       argv: ['--patch', 'src/cli-session-participant.patch.yml', '說點什麼'],
       input: new PassThrough(),
       output: new PassThrough(),
       printer,
     });
-    expect(stderr()).toContain(
-      '[不變量] invariant violated by "@nexus/goal-probe": 看到 goal/change',
-    );
+    expect(stdout()).toContain(`goal-probe：${PROBE_OBJECTIVE}`);
   });
 
   it('**REPL 裡打 `/goal` 真的動得了那一份日誌**——出貨清單，沒有任何 patch', async () => {

@@ -11,10 +11,9 @@
  * [#490](https://github.com/DemianLi/nexus-agent/issues/490) 拒絕過這個形狀。
  *
  * **接手的不是另一條等價測試，是出貨檔自己變成了交付物**：`harness/apps/harness/cordis.yml` 現在
- * 由 **17 個測試檔**經 `shippedPlugins()` 真的載進去組裝（`invariant-paths`、
+ * 由 **17 個測試檔**經 `shippedPlugins()` 真的載進去組裝（`session-relationship-paths`、
  * `approval-gate-order`、`agent-instructions`、`session-telemetry-paths`、`sandbox-*`、
- * `goal-driver-cli`……），加上 `invariant-companions.test.ts` 與 `package-invariants.test.ts`
- * 的配套入口對帳（[#489](https://github.com/DemianLi/nexus-agent/issues/489)）。少掉一列、
+ * `goal-driver-cli`……）。少掉一列、
  * 改錯一個 id 或一個 config 值，紅的是那些測試——它們量的是行為，不是清單長得像不像。
  *
  * 這個檔案留下的是**機制**：解析、疊加、權限、模組解析，以及出貨那一份真的組得起來。
@@ -125,15 +124,12 @@ describe('出貨的 cordis.yml', () => {
     const { plugins: fromYaml, dropped, ignoredConfig } = await loadPluginConfig();
     expect(dropped).toEqual([]);
     expect(ignoredConfig).toEqual([]);
-    // 60 = 17 個功能 ＋ 8 個 core 的條目（5 顆 middleware 設定、關不掉的核准閘門、`session-persistence`、`session-checkpoint-policy`）
-    // ＋ 27 個 harness 自己的設定條目（`#settings/…`，含 `agent-default-model` 旁那列出貨的腳本提供者 `cli-script`）＋ 8 個配套入口。**數目寫在這裡是為了擋
-    // 「靜靜少一列」**：底下那些測試各自只看得到自己關心的那幾列，少掉一個配套入口
-    // 不會有人紅。確切該有哪些配套入口由 `invariant-companions.test.ts` 對帳（#489）。
+    // **數目寫在這裡是為了擋「靜靜少一列」**：底下那些測試各自只看得到自己關心的那幾列。
     //
     // **這一條同時是 `#settings/…` 這個載體唯一的整條路驗收**（#529）：它走的是真的
-    // `loadPluginConfig`，所以那八列要真的經由 `harness/apps/harness/package.json` 的 `imports`
-    // 解析、import、而且長得像一顆 plugin，才數得到 60。拿掉那個 `imports` 區塊，這裡當場紅。
-    expect(fromYaml).toHaveLength(61);
+    // `loadPluginConfig`，所以 `#settings/…` 那幾列要真的經由 `harness/apps/harness/package.json` 的 `imports`
+    // 解析、import、而且長得像一顆 plugin，才數得到這個數目。拿掉那個 `imports` 區塊，這裡當場紅。
+    expect(fromYaml).toHaveLength(53);
     for (const entry of fromYaml) expect(typeof entry.plugin.apply).toBe('function');
   });
 
@@ -141,9 +137,6 @@ describe('出貨的 cordis.yml', () => {
     const ids = composeEntries().map((entry) => entry.id);
     expect(ids).not.toContain(undefined);
     expect(ids).toContain('echo');
-    expect(ids).toContain('core-invariant');
-    // 八個配套入口一個不漏，對帳的另一半在 `invariant-companions.test.ts`。
-    expect(ids.filter((id) => id?.endsWith('-invariant'))).toHaveLength(8);
   });
 
   /**
@@ -187,8 +180,7 @@ describe('出貨的 cordis.yml', () => {
     // 這一行只管出貨檔跟它沒有漂開。
     expect(byId.get('summarization')).toEqual({ ...DEFAULT_SUMMARIZATION });
 
-    // **其餘每一列都不帶 config**，這半句同樣承重：八個配套入口一個 `Config` schema 都
-    // 沒有，給它們設定沒有作用——原樣交下去、不驗，啟動時印警告（#751）。
+    // **其餘每一列都不帶 config**，這半句同樣承重：沒有 `Config` schema 的列給了設定沒有作用——原樣交下去、不驗，啟動時印警告（#751）。
     //
     // **`observation-policy` 不在這張名單上，而那是承重的不對稱**（#456）：那一顆沒有設定、
     // 也沒有 Config schema，替它加一行 `config:` 沒有作用、啟動時印警告。它進到這棵樹裡的唯一
@@ -940,7 +932,7 @@ describe('模組解析', () => {
   });
 
   it('沒寫 config 就不帶——不替沒有 Config 的 plugin 編一份設定出來', async () => {
-    const entry = await resolveEntryModule({ name: '@nexus/core/invariant' });
+    const entry = await resolveEntryModule({ name: '@nexus/core/observation-policy' });
     expect('config' in entry).toBe(false);
   });
 

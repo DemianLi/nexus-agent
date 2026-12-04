@@ -97,7 +97,7 @@ describe('掛載', () => {
     // [#177](https://github.com/DemianLi/nexus-agent/issues/177) 之後那句話**不再成立而且
     // 不該成立**：模型側的三顆工具就是這張卡要交的東西。所以這一條換成釘住**剛好那三顆、
     // 而且三顆都是 `rootOnly`**——多一顆、少一顆、或哪天有人把 `rootOnly` 拿掉，這裡紅。
-    // middleware 與配套入口仍然一格都不碰。
+    // middleware 仍然一格都不碰。
     const registry = createRegistry();
     applyGoalTo(registry, createGoalPlugin());
     // #1486：服務是 lazy 的，不再有「每份會話各裝一次」的參與者——這一格是 0。
@@ -112,7 +112,6 @@ describe('掛載', () => {
       expect(registry.tools.outputSchemaOf(entry.value)).toBe(GOAL_TOOL_OUTPUT_SCHEMA);
     }
     expect(registry.middleware.list()).toEqual([]);
-    expect(registry.invariants.companions()).toEqual([]);
   });
 
   it('lazy：第一次問才建，同一份日誌永遠同一個，`existingFor` 只看不建', () => {

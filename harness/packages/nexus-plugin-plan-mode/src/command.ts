@@ -1,15 +1,7 @@
 /**
  * `/plan` 的詞彙：**命令名、參數文法，與它回給人的每一句話**。
  *
- * 這個模組刻意只相依標準庫，而且刻意不住在 `index.ts` 裡，兩個理由各擋一種缺陷：
- *
- * 1. **判準只能有一份。** `index.ts` 註冊 handler 時用 {@link parsePlanCommandArgs}
- *    判參數合不合法，`invariant.ts` 用**同一個函式**判日誌裡那一筆 `command/run` 的
- *    `args`。各寫一份 `trim() === 'off'` 的話，兩邊一漂，配套入口報的就是不存在的違規。
- * 2. **配套入口的子路徑要輕。** `@nexus/plugin-commands` 那份 `invariant.ts` 只有
- *    type-only import 是刻意的——`invariant-companions.test.ts` 與 CLI 的預設清單都走
- *    `@nexus/plugin-plan-mode/invariant`，從那裡值匯入 `index.js` 會把 `langchain`、
- *    `zod` 與 `@langchain/langgraph` 整串拖進那條路。
+ * 這個模組刻意只相依標準庫，而且不住在 `index.ts` 裡：文法（{@link parsePlanCommandArgs}）與回給人的字只有一份。
  *
  * @module
  */
@@ -38,8 +30,8 @@ export type PlanCommandRequest =
  *
  * **這裡沒有「不合法的參數」了。** 以前只收空的與 `off`，其餘回 `error`，理由是安靜吞掉打錯的
  * 參數會讓 `/plan of` 看起來成功了而其實做了相反的事；收下自由訊息之後，`/plan of` 就是
- * 「進計劃模式並把 `of` 送給模型」，同 dsh。要擋這一類缺陷改由 `invariant.ts` 看日誌：
- * `/plan off` 落定之前寫下的 `plan/mode` 必須是關、其餘必須是開。
+ * 「進計劃模式並把 `of` 送給模型」，同 dsh。「`/plan off` 落定時模式是關、其餘是開」由
+ * `index.test.ts`〈/plan 的結果〉守。
  *
  * @param rawInput - 命令名之後的原文，**含分隔的空白**（`CommandInvocation.rawInput`
  *   不做 trim，文法歸這裡管）。

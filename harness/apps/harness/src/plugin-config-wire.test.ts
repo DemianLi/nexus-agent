@@ -1,7 +1,7 @@
 /**
  * 設定檔接線：**兩條進入點都真的走 `cordis.yml` 那條路**。
  *
- * 跟 [`invariant-paths.test.ts`](./invariant-paths.test.ts) 與
+ * 跟 [`session-relationship-paths.test.ts`](./session-relationship-paths.test.ts) 與
  * [`session-telemetry-paths.test.ts`](./session-telemetry-paths.test.ts) 是同一型的檔案：
  * 漏接任何一邊都不會有型別錯誤，只會靜靜地少掉一整層設定——而「我的 patch 沒有生效」在
  * 畫面上跟「我的 patch 寫錯了」長得一模一樣。

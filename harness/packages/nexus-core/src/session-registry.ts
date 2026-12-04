@@ -3,29 +3,28 @@
  *
  * ## 它補的是什麼
  *
- * 在這之前，一份 `SessionLog` 是各進入點自己 `new` 出來的，而三個消費者——不變量
- * runner、`sessions` 參與者 runner、遙測協調器——由組裝點**逐份手接**。那個形狀有一個
+ * 在這之前，一份 `SessionLog` 是各進入點自己 `new` 出來的，而它的消費者——`sessions`
+ * 參與者 runner、遙測協調器——由組裝點**逐份手接**。那個形狀有一個
  * 說不出口的假設：一次組裝只有一份日誌。subagent 要有自己的一份，那個假設就破了，而破掉
- * 的方式是靜默的：第二份日誌不重接就沒有不變量檢查、沒有參與者、也不進遙測，三件事都
+ * 的方式是靜默的：第二份日誌不重接就沒有參與者、也不進遙測，兩件事都
  * 沒有任何徵兆。
  *
  * **dsh 沒有這個問題，而且不是因為它更小心。** 它的消費者訂的是 session **註冊表**，
  * 不是一份 session：
  *
  * ```ts
- * // packages/core/session/src/invariant.ts:218-220（SHA 0a53fb55bea101816fa226bb964ae2bed71c343b）
+ * // dsh 的消費者掃一遍現有的 session，再訂 `session/created`
  * for (const session of ctx.sessions.list()) seedSession(session)
  * ctx.on('session/created', (session) => { seedSession(session) }, { global: true })
  * ```
  *
- * `packages/core/tools/src/invariant.ts:76-77`、`llm-retry`、`time-context`、`schedule`
- * 逐字同型；遙測的 coordinator 檔頭寫的是 “subscribes to the session firehose” 加
+ * 遙測的 coordinator 檔頭寫的是 “subscribes to the session firehose” 加
  * “sweeps already-live sessions”；投影是 `ctx.sessionProjections.register(...)` 註冊一次、
  * 讀的時候才 per session 求值。而 subagent 的 session 就是一般的 session——
  * `subagent-spawn-in-process` 的檔頭寫著子代理跑在 **“the same cordis context”** 上，
  * 同一個 context 就是同一批訂閱者。
  *
- * **所以「第二份日誌要不要接上那三個消費者」在標準那側不是一個問題**，它是這個註冊表
+ * **所以「第二份日誌要不要接上那些消費者」在標準那側不是一個問題**，它是這個註冊表
  * 不存在造出來的問題。這個模組把它取消掉，而不是回答它。
  *
  * ## 與 dsh 的偏離，兩條

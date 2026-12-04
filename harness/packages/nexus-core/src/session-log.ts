@@ -1461,7 +1461,7 @@ export interface SessionEventMap {
    * **事件擴充住在 core 了**（[#1463](https://github.com/DemianLi/nexus-agent/issues/1463) Q2 (a)）：以前是 `@nexus/plugin-todo`
    * 對 `@nexus/core` 寫 `declare module`，而遷上樹之後那顆插件不能 import `@nexus/core`（#1420 的 lint），宿主又有五處靠
    * `import type {}` 把這個擴充帶進來。前例 `feedback/*` 三顆也住在這裡。生產者仍是 `@nexus/plugin-todo` 的 `todo_write`，
-   * 不變量在它的 `invariant.ts`。
+   * 驗證在它的工具裡。
    */
   'todo/write': { readonly todos: readonly TodoItem[] };
   /**
@@ -1516,8 +1516,8 @@ export interface SessionEventMap {
    * **建構子是唯一合法的寫者**，seed 已經以一顆它結尾時不再補（重開一份沒動過的會話不
    * 疊標記）。它存在的理由是 seed 的歷史與這個行程的活動**逐位元組長得一樣**：一顆在它
    * 之前沒配到的開頭（`turn/start`、`command/run`、`interrupt/raised`）屬於一個已經結束
-   * 的生命週期，不管它是怎麼結束的。所以讀「當前這一段」的人與帶開關狀態的配套入口都
-   * 要在這裡重設——見 {@link currentTurnStart} 與 core、todo、commands 三份配套入口。
+   * 的生命週期，不管它是怎麼結束的。所以讀「當前這一段」的人與帶開關狀態的檢查都
+   * 要在這裡重設——見 {@link currentTurnStart} 與 {@link ./session-relationships.ts | createSessionRelationshipChecker}。
    *
    * **`inherited: true` 是分叉的切點**（[#1579](https://github.com/DemianLi/nexus-agent/issues/1579)，照 dsh 的
    * `{ inherited?: true }`，`packages/core/session/src/types.ts:428`，`687f282e`）：它之前的事件是從另一份會話複製來的前綴，
@@ -1586,7 +1586,7 @@ export function SessionLogOffset(value: number): SessionLogOffset {
  *
  * **刻意是分配式的條件型別，不是 interface。** 寫成 `interface { type: T; data:
  * SessionEventMap[T] }` 的話，`SessionEvent`（T 是整個 union）的 `data` 是所有酬載的
- * 聯集，而 `event.type === 'command/run'` **narrow 不動它**——不變量檢查與遙測投影都
+ * 聯集，而 `event.type === 'command/run'` **narrow 不動它**——遙測投影這類讀方就
  * 只拿得到聯集，只能靠轉型硬讀。分配之後 `SessionEvent` 是六個具體形狀的 union，
  * `type` 就是它的判別欄位。
  */
@@ -2343,7 +2343,7 @@ export interface SessionLogOptions {
    *
    * 照 dsh 的帶 seed 建構（`packages/core/session/src/index.ts:477-497,584-609`，`c291e79`）：
    * seed **不發給任何觀察者**——建構當下本來就沒有人訂閱，而之後掛上來的消費者要看歷史
-   * 就自己讀 {@link SessionLog.events}（持久化協調器、參與者、不變量都是這樣接的）。
+   * 就自己讀 {@link SessionLog.events}（持久化協調器與參與者都是這樣接的）。
    * seed 結尾自動補一顆 `session/end-seed`，已經以它結尾的不再補。
    *
    * 每一顆照 `append` 的規矩拷、凍：從磁碟讀回來的是純物件，不凍的話「改不動」只對這個
@@ -2370,24 +2370,10 @@ export interface SessionAppendOptions {
 /**
  * 一份日誌**看得到的那一面**：身分、長度、事件。沒有 `append`，也沒有 `subscribe`。
  *
- * 它是為了 {@link ./invariants.ts | InvariantSubject} 而存在的。那條路的語義是「觀察，
- * 違規時 `fail`」——`fail` 的型別甚至是 `never`。在這之前它交出的是完整的
- * {@link SessionLog}，於是**任何註冊了配套入口的 package 都寫得動會話日誌**：通道的
- * 名字說它只是來看的，型別說它可以寫。
+ * 交給只該看、不該寫的人（例如參與者拿到的 root 日誌）。要寫日誌走 {@link ./sessions.ts | registry.sessions}，
+ * 那個通道的名字認這件事。
  *
- * **這是照 dsh，不是我們自己加嚴。** dsh 的不變量註冊表交給配套入口的是一個乾淨的子
- * Cordis context——`InvariantInstaller` 的簽章是 `(ctx, fail)`
- * （`references/deepseek-harness/packages/runtime-diagnostics/invariants/src/index.ts:32`），
- * `register()` 裡是 `ctx.plugin(installInvariant)`（同檔 `:160-168`），**註冊表一份
- * session 都不交**。要看得到 session 的配套入口自己 `inject: ['sessions']`
- * （`packages/goal/goal/src/invariant.ts:71`），而那樣拿到的 `Session` 是寫得動的
- * （`append` 在 `packages/core/session/src/index.ts:602`）。
- *
- * 所以 dsh 的答案不是「配套入口不准寫」，是「**寫入要另外去要**」。收窄之後我們一樣：
- * 要寫日誌走 {@link ./sessions.ts | registry.sessions}，那個通道的名字認這件事。
- *
- * **收窄只發生在型別上。** 接線那一層傳的仍然是同一個 `SessionLog` 實例
- * （`invariants.ts` 的 `log: options.log`），runtime 上 `append` 還在，一個 cast 就穿得
+ * **收窄只發生在型別上。** 傳的仍然是同一個 `SessionLog` 實例，runtime 上 `append` 還在，一個 cast 就穿得
  * 過去。這裡要擋的是順手寫一筆，不是惡意。包一層真物件換不到多少，卻要記得 `length`
  * 與 `events` 都得是 getter——照抄成快照的話，重播之後讀到的是凍住的那一份。
  *

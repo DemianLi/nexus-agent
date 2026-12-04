@@ -15,7 +15,7 @@ import {
   KNOWN_EVENT_TYPES_PATH,
   renderKnownEventTypes,
 } from './known-event-types-catalog.js';
-import { repositoryRoot } from './package-invariants.js';
+import { repositoryRoot } from './repository-root.js';
 
 const root = repositoryRoot();
 const { events, violations } = collectSessionEventTypes(root, EVENT_CATALOG_ROOTS);

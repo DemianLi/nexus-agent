@@ -2,13 +2,13 @@
  * 工具 schema 目錄（[#442](https://github.com/DemianLi/nexus-agent/issues/442)）的驗收：**提交進 repo 的
  * `docs/tool-catalog.md` 不能落後於模型實際收到的工具**，而且套件清單要完整。
  *
- * 新鮮度是在這個測試裡驗的，不是 CI 另開一個 step：它跟 `package-invariants.test.ts` 同一個形狀，跑在 `test-harness` 裡。
+ * 新鮮度是在這個測試裡驗的，不是 CI 另開一個 step：它跑在 `test-harness` 裡。
  */
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { repositoryRoot } from './package-invariants.js';
+import { repositoryRoot } from './repository-root.js';
 import {
   ASSEMBLY_SOURCE,
   assertManifestComplete,

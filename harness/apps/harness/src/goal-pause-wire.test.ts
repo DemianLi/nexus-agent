@@ -8,8 +8,7 @@
  */
 
 import type { Event, WireClient } from '@nexus/wire';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { MockInstance } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { foldTurn, serveClient } from './fixtures.js';
 import type { ScriptedTurn } from './scripted-model.js';
@@ -18,20 +17,9 @@ import { ASK_USER_QUESTION_TOOL_NAME } from '@nexus/plugin-ask-user';
 import type { ScriptedServe } from './scripted-serve.js';
 
 let served: ScriptedServe | undefined;
-/**
- * 不變量違規的去處是 `console.error`（runner 的預設）。`/goal pause` 在一輪中間執行，日誌上多一對 `command/run`＋`command/done` 落在開著的 turn 裡，
- * 配套入口（配對、turn 結構）不能因此報違規——這個斜線入口以前從沒在 turn 中間跑過。
- */
-let errors: MockInstance<typeof console.error>;
-beforeEach(() => {
-  errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-});
 afterEach(async () => {
   await served?.close();
   served = undefined;
-  const logged = errors.mock.calls.map((call) => call.map(String).join(' '));
-  errors.mockRestore();
-  expect(logged).toEqual([]);
 });
 
 /** 一輪故意拖長的回覆。被中止時不會跑完。 */

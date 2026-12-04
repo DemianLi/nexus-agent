@@ -29,7 +29,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { basename, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { JSON_SCHEMA, load } from 'js-yaml';
-import { repositoryRoot } from './package-invariants.js';
+import { repositoryRoot } from './repository-root.js';
 import {
   extractPersistenceSchema,
   PERSISTENCE_SCHEMA_PATH,

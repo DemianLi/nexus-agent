@@ -20,7 +20,6 @@
     "@nexus/permission-presets",
     "@nexus/plugin-agent-instructions",
     "@nexus/plugin-ask-user",
-    "@nexus/plugin-commands",
     "@nexus/plugin-echo",
     "@nexus/plugin-feedback",
     "@nexus/plugin-goal",
@@ -558,14 +557,6 @@
           "section": "peerDependencies"
         },
         {
-          "manifest": "harness/packages/nexus-plugin-commands/package.json",
-          "section": "peerDependencies"
-        },
-        {
-          "manifest": "harness/packages/nexus-plugin-commands/package.json",
-          "section": "devDependencies"
-        },
-        {
           "manifest": "harness/packages/nexus-plugin-feedback/package.json",
           "section": "peerDependencies"
         },
@@ -1033,10 +1024,6 @@
           "section": "devDependencies"
         },
         {
-          "manifest": "harness/packages/nexus-plugin-commands/package.json",
-          "section": "devDependencies"
-        },
-        {
           "manifest": "harness/packages/nexus-plugin-echo/package.json",
           "section": "devDependencies"
         },
@@ -1429,10 +1416,6 @@
         },
         {
           "manifest": "harness/packages/nexus-plugin-ask-user/package.json",
-          "section": "devDependencies"
-        },
-        {
-          "manifest": "harness/packages/nexus-plugin-commands/package.json",
           "section": "devDependencies"
         },
         {
@@ -1864,10 +1847,6 @@
           "section": "devDependencies"
         },
         {
-          "manifest": "harness/packages/nexus-plugin-commands/package.json",
-          "section": "devDependencies"
-        },
-        {
           "manifest": "harness/packages/nexus-plugin-echo/package.json",
           "section": "devDependencies"
         },
@@ -2110,10 +2089,6 @@
         },
         {
           "manifest": "harness/packages/nexus-plugin-ask-user/package.json",
-          "section": "devDependencies"
-        },
-        {
-          "manifest": "harness/packages/nexus-plugin-commands/package.json",
           "section": "devDependencies"
         },
         {

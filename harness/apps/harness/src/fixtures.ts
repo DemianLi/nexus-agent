@@ -269,7 +269,7 @@ export function withSystemPromptVariables(plugins: readonly PluginEntry[]): Plug
  */
 /**
  * 「這條 thread 什麼都不接」：手搭 `ThreadAgent` 的測試用，它的 agent 是腳本或替身，與會話消費者無關。
- * **要量遙測、不變量或參與者的測試不該用它**，用 `createCliAgent` 回傳的 `attachSessions`
+ * **要量遙測或參與者的測試不該用它**，用 `createCliAgent` 回傳的 `attachSessions`
  * （[#668](https://github.com/DemianLi/nexus-agent/issues/668)：`ThreadAgent` 上這一格必填，漏接不再是靜默的）。
  */
 export const noSessions: AttachSessions = () => ({ detach: async () => {} });

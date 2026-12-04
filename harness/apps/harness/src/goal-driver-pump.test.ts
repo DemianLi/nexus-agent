@@ -3,7 +3,7 @@
  *
  * 決策那一半的單元在 `goal-driver.test.ts`。**這一份存在是因為那個決定要走完最後一段**
  * ——把排出來的那一輪交回 `submit()`，而那一段是「日誌上寫的字」與「模型讀到的字」分不
- * 分得開的唯一地方。不變量伴生**結構上驗不到**這件事：它只看得到日誌那一份。
+ * 分得開的唯一地方。只看日誌的檢查**結構上驗不到**這件事。
  */
 
 import { HumanMessage } from '@langchain/core/messages';
@@ -15,7 +15,6 @@ import {
   GOAL_WRAPUP_MARKER,
   renderWrapupContext,
 } from '@nexus/plugin-goal';
-import { createGoalInvariantPlugin } from '@nexus/plugin-goal/invariant';
 import {
   CONCURRENCY_SAFE_METADATA_KEY,
   fromLoggedMessage,
@@ -36,10 +35,11 @@ import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedModelState, ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
 import { createGoalPlugin, goalCoreOf } from './goal.fixture.js';
-import { GOALS_SERVICE, renderGoalRoundPrompt } from '@nexus/goal';
+import { GOALS_SERVICE, renderGoalRoundPrompt, foldGoal } from '@nexus/goal';
 import type { GoalServices } from '@nexus/goal';
 import type { GoalCore } from '@nexus/plugin-goal';
 import { fakeBackgroundAgent } from './fake-agent.fixture.js';
+import { watchSessionRelationships } from './session-relationships.testkit.js';
 
 /** 一份 port，記下它被要求做過什麼。 */
 function portFor(
@@ -118,16 +118,14 @@ async function build(options: {
   const plugin = createGoalPlugin({ now: () => 100, newGoalId: () => `goal-${(serial += 1)}` });
   const state: ScriptedModelState = { turn: 0, boundToolNames: [], lastPrompt: [], prompts: [] };
   const violations: string[] = [];
-  const { agent, dispose, attachSession, attachInvariants, services } = await createNexusAgent({
+  const { agent, dispose, attachSession, services } = await createNexusAgent({
     model: new ScriptedChatModel({ turns: options.turns, shared: state }) as never,
     plugins: [
       plugin,
-      createGoalInvariantPlugin(),
       ...(options.gated === true ? [GATED_FIXTURE] : []),
       ...(options.extraPlugins ?? []),
     ],
     checkpointer: new MemorySaver(),
-    onInvariantViolation: (error) => void violations.push(error.message),
   });
   // 同 `wire-handler.ts`：port 要日誌，而日誌由 pump 建，而 pump 的建構參數是 port。
   const late: { log?: SessionLog } = {};
@@ -149,9 +147,7 @@ async function build(options: {
     options.isArchived,
   );
   late.log = pump.sessionLog;
-  // 先接伴生、再接參與者，同 `composeAttachSessions` 的順序。順序不承重（不變量 runner 接上時會重播日誌，
-  // 參與者裝上去寫的東西不論誰先接都被檢查看到），這裡跟著產品的順序只是為了讓讀的人看到一致的形狀。
-  const detachInvariants = attachInvariants(pump.sessions);
+  const unwatch = watchSessionRelationships(pump.sessions, violations);
   const detachSession = attachSession(pump.sessions);
   return {
     pump,
@@ -161,7 +157,7 @@ async function build(options: {
     violations,
     stop: async () => {
       detachSession();
-      detachInvariants?.();
+      unwatch();
       await dispose();
     },
   };
@@ -219,7 +215,7 @@ describe('掛了旗標', () => {
    * **這一條是這一份檔案的主角。**
    *
    * 日誌那顆 `turn/start.text` 與模型真的收到的那則訊息**必須是同一串字**。兩份分開算
-   * 的話，一顆逐字正確的日誌可以配上餵給模型的任意內容，而伴生只看得到日誌那一份——
+   * 的話，一顆逐字正確的日誌可以配上餵給模型的任意內容，而只看日誌的檢查看不到——
    * 它結構上驗不到這種偏差，所以這裡是唯一驗得到的地方。
    */
   it('人那一輪落定之後排第 1 輪，而模型讀到的字就是日誌上那一串', async () => {
@@ -253,9 +249,9 @@ describe('掛了旗標', () => {
     // 模型在續行那一輪收到的第一則新訊息，逐字等於日誌上那一串。
     const lastPrompt = state.prompts.at(-1) ?? [];
     expect(lastPrompt.at(-1)?.content).toBe(data.text);
-    // **不變量伴生跑在同一份組裝上，而且一聲都不吭。** 少了這一句，排程器與 renderer
-    // 算出不同的字時，這一份測試照樣綠——它自己拿的是同一個 renderer。
+    // 寫出來的日誌：跨筆關係沒有違規，目標串嚴格折得起來。
     expect(violations).toEqual([]);
+    expect(() => foldGoal(pump.sessionLog.events)).not.toThrow();
     await stop();
   });
 

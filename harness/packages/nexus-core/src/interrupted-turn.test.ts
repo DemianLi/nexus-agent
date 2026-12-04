@@ -1,6 +1,6 @@
 /**
  * 續接時補寫當掉那一輪的收尾（[#721](https://github.com/DemianLi/nexus-agent/issues/721)）：算補結的規則、
- * 寫回的把手、冪等，以及補寫之後模型那一側與不變量都不變。接到 CLI／serve 的整合在 `harness/apps/harness`。
+ * 寫回的把手、冪等，以及補寫之後模型那一側不變、跨筆關係沒有違規。接到 CLI／serve 的整合在 `harness/apps/harness`。
  */
 
 import { AIMessage, ToolMessage } from '@langchain/core/messages';
@@ -12,13 +12,12 @@ import {
   readColdSession,
   resumeClosingInterruptedTurn,
 } from './interrupted-turn.js';
-import { createInvariantRunner } from './invariants.js';
 import { replayConversation } from './langchain-message-adapter.js';
-import type { InvariantError } from './invariants.js';
-import { sessionInvariant, CORE_INVARIANT_PACKAGE } from './invariant.js';
 import { toLoggedMessage } from './logged-message.js';
 import { SessionLog } from './session-log.js';
 import type { SessionEvent } from './session-log.js';
+import { createSessionRelationshipChecker } from './session-relationships.js';
+import type { SessionRelationshipViolation } from './session-relationships.js';
 import { SESSION_LOG_FORMAT_VERSION } from './session-store.js';
 import type { ResumedStoredSession, SessionStore, StoredSession } from './session-store.js';
 import { TOOL_NOT_STARTED, TOOL_OUTCOME_UNKNOWN } from './tool-events.js';
@@ -233,22 +232,15 @@ const messageTexts = (events: readonly SessionEvent[]) => {
     : replay.reason;
 };
 
-function runInvariant(log: SessionLog): InvariantError[] {
-  const violations: InvariantError[] = [];
-  createInvariantRunner({
-    log,
-    companions: [
-      {
-        packageName: CORE_INVARIANT_PACKAGE,
-        installer: sessionInvariant,
-        origin: { id: 'core-invariant#0', name: 'core-invariant' },
-      },
-    ],
-    onViolation: (error) => violations.push(error),
-    warn: (message) => {
-      throw new Error(`不該有 warn：${message}`);
-    },
-  });
+/** 重播已經有的事件、再訂閱後續，回跨筆關係的違規。 */
+function watchRelationships(log: SessionLog): SessionRelationshipViolation[] {
+  const violations: SessionRelationshipViolation[] = [];
+  const checker = createSessionRelationshipChecker();
+  const accept = (event: SessionEvent): void => {
+    violations.push(...checker.accept(event));
+  };
+  log.events.forEach(accept);
+  log.subscribe(accept);
   return violations;
 }
 
@@ -279,39 +271,39 @@ describe('補寫之後', () => {
     expect(messageTexts([...seeded.events, ...closers])).toEqual(messageTexts(seeded.events));
   });
 
-  it('不變量不報違規：補結＋end-seed＋新一輪（含還沒開始的結果與 model/end）', () => {
+  it('跨筆關係沒有違規：補結＋end-seed＋新一輪（含還沒開始的結果與 model/end）', () => {
     const first = crashedMixed();
     const resumed = new SessionLog('crash', {
       seed: [...first.events, ...interruptedTurnClosers(first.events)],
     });
-    const violations = runInvariant(resumed);
+    const violations = watchRelationships(resumed);
     resumed.append('turn/start', { kind: 'message', text: '再來' });
     resumed.append('turn/end', {});
     expect(violations).toEqual([]);
   });
 
-  it('不變量不報違規：舊檔形狀（開著的輪＋end-seed）補結接在後面，再接新一輪', () => {
+  it('跨筆關係沒有違規：舊檔形狀（開著的輪＋end-seed）補結接在後面，再接新一輪', () => {
     const old = new SessionLog('crash', { seed: crashedMixed().events });
     const resumed = new SessionLog('crash', {
       seed: [...old.events, ...interruptedTurnClosers(old.events)],
     });
-    const violations = runInvariant(resumed);
+    const violations = watchRelationships(resumed);
     resumed.append('turn/start', { kind: 'message', text: '再來' });
     resumed.append('turn/end', {});
     expect(violations).toEqual([]);
   });
 
-  it('不變量不報違規：舊檔「開著的輪＋end-seed＋新一輪」照舊（沒有補結）', () => {
+  it('跨筆關係沒有違規：舊檔「開著的輪＋end-seed＋新一輪」照舊（沒有補結）', () => {
     const resumed = new SessionLog('crash', { seed: crashedMixed().events });
-    const violations = runInvariant(resumed);
+    const violations = watchRelationships(resumed);
     resumed.append('turn/start', { kind: 'message', text: '再來' });
     resumed.append('turn/end', {});
     expect(violations).toEqual([]);
   });
 
-  it('不變量仍抓得到沒有前面 tool/call 的一般結果；只有「還沒開始」那個碼放行', () => {
+  it('跨筆關係檢查仍抓得到沒有前面 tool/call 的一般結果；只有「還沒開始」那個碼放行', () => {
     const log = new SessionLog('v');
-    const violations = runInvariant(log);
+    const violations = watchRelationships(log);
     log.append('turn/start', { kind: 'message', text: 'x' });
     log.append('tool/result', {
       callId: 'ghost',
@@ -330,7 +322,7 @@ describe('補寫之後', () => {
 
   it('帶過 end-seed 的開著的輪，不會讓下一輪之後的孤兒結果漏網', () => {
     const resumed = new SessionLog('crash', { seed: crashedMixed().events });
-    const violations = runInvariant(resumed);
+    const violations = watchRelationships(resumed);
     resumed.append('turn/start', { kind: 'message', text: '再來' });
     resumed.append('tool/result', {
       callId: 'b',

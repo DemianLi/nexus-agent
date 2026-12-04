@@ -4,7 +4,7 @@
  * `createCliAgent` 把一份 plugin 清單、模型、圍堵、落盤與標題接成一個可以跑的 agent；`cli.ts` 與 `serve-run.ts` 各自擁有
  * 輪迴圈與會話接線，但組裝只有這一份。以前它住在 `cli.ts`，serve 為了它反向相依 CLI 入口檔（`cli.ts` 有 `main()`，
  * 只靠檔尾守衛才不會在被 import 時跑起來），而 patch 載進來的 plugin 若靜態 import `cli.js` 會卡在 unsettled top-level
- * await、以 13 退出（見 `cli-invariant-violation.fixture.ts`）。
+ * await、以 13 退出。
  *
  * 入口檔很薄，共用的開機邏輯住在這個沒有 main 的獨立模組。**方向只能是入口檔指向這裡**：這個模組不 import
  * `cli.ts` 也不 import `serve-run.ts`（`import type` 也不行）。
@@ -23,10 +23,8 @@ import type {
   CommandRegistrationPoint,
   ProjectionRegistrationPoint,
   FeedbackService,
-  InvariantError,
   HistoryShadowSink,
   HistorySource,
-  InvariantTap,
   ModelRoute,
   PluginEntry,
   PluginWarning,
@@ -84,7 +82,6 @@ import {
   HARNESS_HOME_DIR_NAME,
   HARNESS_HOME_ENV,
   HARNESS_SESSIONS_DIR_NAME,
-  harnessInvariantLogPath,
   harnessSessionsDir,
   resolveHarnessHome,
 } from './harness-home.js';
@@ -475,36 +472,6 @@ export function launchWorkspaceRootOf(workspace: string | undefined, cwd: string
 }
 
 /**
- * 不變量量測記錄（[#976](https://github.com/DemianLi/nexus-agent/issues/976)）要寫到哪裡；
- * **不該寫的時候回 `undefined`**，呼叫端就不建 tap。它跟著會話日誌的兩條既有承諾走，不另立規矩：
- *
- * - **落盤關掉就一個位元組都不寫**（#612）：清單上 `session-persistence` 那一列沒掛，home 連目錄都不建。
- * - **預設位置不能落在 `--workspace` 底下**（#424）：寫在可寫根裡，模型讀得到也改得動。會話日誌那一格
- *   遇到這種情況是當場拋（`resolveSessionLogDir`）；這裡**只是不寫**，因為量測記錄不是使用者要的東西，
- *   不值得替它擋掉一次啟動。唯一到得了這個分支的組合是 `--session-log` 明指到工作區外、home 卻在工作區裡，
- *   而且只有 CLI 到得了：serve 啟動時 home 落在工作區裡就起不來（{@link assertLaunchPathsOutsideWorkspace}，#1620）。
- *
- * @param workspace - `--workspace`，沒給就沒有圍堵、也就沒有這一條。
- * @param persistenceMounted - 清單上落盤那一列這次有沒有掛。
- * @param cwd - 解析相對路徑的基準。
- * @param env - 同 {@link resolveHarnessHome}。
- * @returns 記錄檔的絕對路徑，或 `undefined`（不寫）。
- */
-export function resolveInvariantLogPath(
-  workspace: string | undefined,
-  persistenceMounted: boolean,
-  cwd: string,
-  env: Readonly<Record<string, string | undefined>>,
-): string | undefined {
-  if (!persistenceMounted) return undefined;
-  try {
-    return outsideWorkspace(harnessInvariantLogPath(env), workspace, cwd, '量測記錄');
-  } catch {
-    return undefined;
-  }
-}
-
-/**
  * 兩個日誌目錄旗標共用的那道檢查。**一份**，理由同 {@link resolveSessionLogDir} 的呼叫端。
  *
  * ## 「啟動路徑的安全檢查都拿 `--workspace` 來比」在 #1775 之後仍然對（逐條重判）
@@ -520,7 +487,6 @@ export function resolveInvariantLogPath(
  * | --- | --- | --- | --- |
  * | `assertLaunchPathsOutsideWorkspace` | `serve-run.ts` 的 `runServe` | 目前資料夾的 `.env`、home、home 的 `.env`、舊 `.env` ⇄ `--workspace` | 不改。讀得到就洩漏 key 與金鑰；檔頭補了私有根的 Q3 例外 |
  * | `resolveSessionLogDir`（本體 `:316`，走本函式） | `serve-run.ts` 的 `runServe`、`cli.ts:1003` | `--session-log`／預設日誌根 ⇄ `--workspace` | 不改。日誌在共用區 ＝ 所有人讀得到整份對話史 |
- * | `resolveInvariantLogPath`（`:443`，走本函式） | `serve-run.ts` 的 `runServe`、`cli.ts:991` | 量測記錄 ⇄ `--workspace` | 不改，且仍是「只不寫」不拋 |
  * | `loadConfigHashKey`（`session-header-metadata.ts:134`，走本函式） | `serve-run.ts` 的 `runServe`（直接一次、經 `createSessionHeaderMetadataResolver` 一次）、`cli.ts:1170`（經 `resolveSessionHeaderMetadata`） | 設定雜湊鍵檔 ⇄ `--workspace` | 不改。**這三處是安全檢查，不是顯示用的**（#1783 內文把它們標成 header metadata／顯示用，那一格分類是錯的） |
  * | `--resume` 的日誌路徑 | `cli.ts:354` | 續接的日誌 ⇄ `--workspace` | 不改，CLI 的可寫根仍是 `--workspace` |
  * | `assertPatchesOutsideWorkspace` | `runServe`、`runCli`、`plugin` | 每份 `--patch` ⇄ `--workspace` | 例外：判準是寫得到，不是讀得到；覆寫檔能換 MCP 的 `command`。不比新 thread 的私有根 |
@@ -841,18 +807,6 @@ export type NexusAgent = LoopAgent;
 
 /** {@link createCliAgent} 的入口身分選項。**省略都是有意義的**：兩個入口各自只傳自己的那幾格。 */
 export interface CreateCliAgentSession {
-  /**
-   * 不變量違規往哪裡講。[`serve-run.ts`](./serve-run.ts) 傳伺服器日誌的 `invariant` logger（error 等級，
-   * [#1534](https://github.com/DemianLi/nexus-agent/issues/1534)；原先維持 runner 預設，[#107](https://github.com/DemianLi/nexus-agent/issues/107)）。
-   */
-  readonly onInvariantViolation?: (error: InvariantError) => void;
-  /**
-   * 不變量的只記錄旁路（[#976](https://github.com/DemianLi/nexus-agent/issues/976)），原樣轉給
-   * `createNexusAgent`：每一份日誌裝上了哪幾個 package 的檢查、報了哪一條違規。**CLI 與 serve 都傳**
-   * （各自建一份寫到 `$NEXUS_AGENT_HOME/invariant-log.jsonl`），所以兩條路徑答案相同；其餘呼叫端
-   * 省略就是不記，測試與 eval 不會寫到任何人的家目錄。
-   */
-  readonly invariantTap?: InvariantTap;
   /** `shadow` 時比對結果的去處，原樣轉給 `createNexusAgent`。serve 一台一份；CLI 一次行程一份。 */
   readonly historyShadow?: HistoryShadowSink;
   /**
@@ -1037,8 +991,6 @@ export async function createCliAgent(
   plugins: readonly PluginEntry[],
   cwd: string = process.cwd(),
   {
-    onInvariantViolation,
-    invariantTap,
     historyShadow,
     approvals,
     rootSeed,
@@ -1058,17 +1010,16 @@ export async function createCliAgent(
   commands: CommandRegistrationPoint;
   projections: ProjectionRegistrationPoint;
   /**
-   * 把這條 thread 的**每一份**會話日誌接上遙測、不變量配套入口與 `sessions` 通道的參與者，一個口三件事
+   * 把這條 thread 的**每一份**會話日誌接上遙測與 `sessions` 通道的參與者，一個口兩件事
    * （[#668](https://github.com/DemianLi/nexus-agent/issues/668)）。見 {@link SessionsAttachment}。
    */
   attachSessions: AttachSessions;
   /**
-   * 三個口各自的原件，**只給要量單一消費者的測試**（例如「沒有配套入口時不接線」「出貨清單接得上」）。
-   * 兩個入口與手搭 `ThreadAgent` 一律走 {@link attachSessions}：`ThreadAgent` 上沒有這三個，
+   * 兩個口各自的原件，**只給要量單一消費者的測試**。
+   * 兩個入口與手搭 `ThreadAgent` 一律走 {@link attachSessions}：`ThreadAgent` 上沒有這兩個，
    * 所以 serve 不可能再少轉交其中一個。
    */
   attachTelemetry: (sessions: SessionRegistry) => (() => Promise<void>) | undefined;
-  attachInvariants: (sessions: SessionRegistry) => (() => void) | undefined;
   attachSession: (sessions: SessionRegistry, backgroundPort?: BackgroundParentPort) => () => void;
   telemetrySharing: SessionTelemetrySharingStatus | undefined;
   /** 評分與評語的規則。serve 那條交給 wire-handler；CLI 那條只用得到 `/feedback`（走命令面）。 */
@@ -1261,7 +1212,6 @@ export async function createCliAgent(
     projections,
     dispose,
     attachTelemetry,
-    attachInvariants,
     attachSession,
     telemetrySharing,
     feedback,
@@ -1361,8 +1311,6 @@ export async function createCliAgent(
     ...(checkpointer !== undefined && { checkpointer }),
     awaitsAnswer: AWAITS_ANSWER,
     ...(sessionLookup !== undefined && { sessionLookup }),
-    ...(onInvariantViolation !== undefined && { onInvariantViolation }),
-    ...(invariantTap !== undefined && { invariantTap }),
     approvals: { ...approvals, policy: approvalPolicy.source },
     ...(invocation.optionalEntries !== undefined && {
       optionalEntries: invocation.optionalEntries,
@@ -1473,7 +1421,6 @@ export async function createCliAgent(
   // 註冊表接」這一個決定，不再各寫一份三行接線。
   const attachSessions = composeAttachSessions({
     attachTelemetry,
-    attachInvariants,
     attachSession,
   });
   return {
@@ -1488,7 +1435,6 @@ export async function createCliAgent(
     projections,
     attachSessions,
     attachTelemetry,
-    attachInvariants,
     attachSession,
     telemetrySharing,
     feedback,

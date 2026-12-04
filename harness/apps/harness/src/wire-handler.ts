@@ -346,11 +346,11 @@ export interface ThreadAgent {
   readonly modelSelection?: ThreadModelSelection;
   dispose(): Promise<void>;
   /**
-   * 把這個 thread 的**每一份**會話日誌接上遙測、不變量配套入口與參與者，**必填**（[#668](https://github.com/DemianLi/nexus-agent/issues/668)）。
+   * 把這個 thread 的**每一份**會話日誌接上遙測與參與者，**必填**（[#668](https://github.com/DemianLi/nexus-agent/issues/668)）。
    *
-   * 三件事是一個口，答案都來自 `createCliAgent`（掛了什麼 plugin 決定有沒有遙測後端、有沒有配套入口、有沒有參與者），
-   * 而且**一律要接**：以前這是三個選配口，`serve.ts` 少轉交任何一個都不報錯、也沒有測試會紅，後果卻是 web 上
-   * 每條 thread 的不變量檢查整個消失、或遙測一筆都不送，CLI 照常所以本機看不出來。接線點仍在這裡（pump 建好的那一刻），
+   * 兩件事是一個口，答案都來自 `createCliAgent`（掛了什麼 plugin 決定有沒有遙測後端、有沒有參與者），
+   * 而且**一律要接**：以前這是幾個選配口，`serve.ts` 少轉交任何一個都不報錯、也沒有測試會紅，後果卻是 web 上
+   * 每條 thread 的參與者整個消失、或遙測一筆都不送，CLI 照常所以本機看不出來。接線點仍在這裡（pump 建好的那一刻），
    * 因為註冊表是 pump 建的、知道有沒有掛後端的是組裝點，兩邊只在這個口碰得到面。
    *
    * **參與者那一份同時是模型工具那條線。** 綁上註冊表之後，plugin 註冊的工具才問得出「我這次呼叫該寫進哪一份日誌」
@@ -362,8 +362,8 @@ export interface ThreadAgent {
   /**
    * 把這個 thread 的**每一份**會話日誌接上落盤，選配。
    *
-   * **這一條與上面三條不同層**：那三個的答案來自 `createCliAgent`（掛了什麼 plugin
-   * 決定有沒有遙測後端、有沒有配套入口、有沒有參與者），而落盤是**一台 server 一份**的答案
+   * **這一條與上面那個口不同層**：那兩件事的答案來自 `createCliAgent`（掛了什麼 plugin
+   * 決定有沒有遙測後端、有沒有參與者），而落盤是**一台 server 一份**的答案
    * ——開不開由清單上 `session-persistence` 那一列講（#612，`runServe` 起動期解一次），寫去哪裡
    * 由**呼叫方式**講（`serve-run.ts` 的日誌根：`--session-log`，沒給就是 harness home 底下的
    * `sessions`，#444）。所以組裝點是 `runServe` 自己的閉包，不是 `createCliAgent` 的回傳值。
@@ -1195,9 +1195,8 @@ function requestedChannels(body: EventStreamRequest): readonly WireChannel[] | u
 /**
  * 一條 thread 在這台 server 上的全部狀態。
  *
- * 命令執行器**一條 thread 一個**，跟 CLI 的「一個 REPL 一個」是同一條規則——
- * `@nexus/plugin-commands` 的配套入口就是靠那件事在檢查 `command/run` 與
- * `command/done` 的配對。
+ * 命令執行器**一條 thread 一個**，跟 CLI 的「一個 REPL 一個」是同一條規則：同一份日誌上的
+ * `command/run` 與 `command/done` 不交錯。
  */
 /**
  * `run.start` 的 `attachments` 逐件驗形狀（[#732](https://github.com/DemianLi/nexus-agent/issues/732)）。
@@ -1309,8 +1308,8 @@ interface ThreadState {
    * 有沒有一次 `slash.run` 還沒回來。
    *
    * **HTTP handler 本身沒有序列性**：`handle()` 是一次請求一次呼叫，兩個分頁同時打
-   * `slash.run` 會同時走到同一個執行器上，而那正是配套入口會報成違規的交錯
-   * （執行器自己的檔頭寫著那不是誤報）。REPL 的序列性是 readline 白送的，這條線沒有，
+   * `slash.run` 會同時走到同一個執行器上，兩次執行會在日誌裡交錯
+   * （見 `createCommandExecutor` 的檔頭）。REPL 的序列性是 readline 白送的，這條線沒有，
    * 所以在這裡明著擋。
    */
   slashInFlight: boolean;
@@ -2270,7 +2269,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         await step('列檔索引退訂', () => attached.unsubscribeFileSearch?.());
         await step('一輪邊緣退訂', () => attached.unsubscribeTurns?.());
         await step('列檔索引', () => attached.fileSearch?.dispose());
-        // 參與者、不變量、遙測三個一起收，順序（參與者先、遙測最後）住在 `createCliAgent` 的 `attachSessions`。
+        // 參與者與遙測一起收，順序（參與者先、遙測最後）住在 `createCliAgent` 的 `attachSessions`。
         await step('會話接線', () => attached.attachment?.detach());
         // **落盤收在 agent 之前，但這一行的依據跟上面三條不一樣，別讀成驗過的因果。**
         // 「有這一行」是量出來的（拿掉它，`serve` 那組落盤斷言會紅）；「排在
@@ -2359,7 +2358,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         );
         const seededActivation = driver?.currentActivation?.();
         if (seededActivation !== undefined) pump.notifyGoalActivation(seededActivation);
-        // 遙測、不變量、參與者一個口接完（#668）；順序與「參與者寫的會被檢查看到」的保證見 `AttachSessions`。
+        // 遙測與參與者一個口接完（#668）；順序見 `AttachSessions`。
         // 背景子代理結算了，通知這條 thread 的主對話（#840）：閒著就叫醒它開一輪，見 `ThreadPump.notifySettled`。
         const attachment = (attached.attachment = threadAgent.attachSessions(pump.sessions, {
           // 三個背景子代理的回呼都先推最後活動時間（#1484）：一輪背景工作的起落不一定經過 pump 的狀態。
@@ -3564,8 +3563,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     // 這一次是不是在忙的時候執行：是的話執行器讓 `steer` 拋錯（宣告過的呼叫不該 steer）。
     const executedWhileBusy = thread.pump.agentRunning;
     if (thread.slashInFlight) {
-      // 兩個分頁同時打。放行的話兩次執行會在日誌裡交錯，而配套入口會把那件事報成違規
-      // ——**那是對的，不是誤報**（見 `createCommandExecutor` 的檔頭）。
+      // 兩個分頁同時打。放行的話兩次執行會在日誌裡交錯（見 `createCommandExecutor` 的檔頭）。
       return json(
         errorResponse(id, 'invalid_argument', '這條 thread 上已經有一個斜線命令在跑：等它回來'),
       );

@@ -12,7 +12,7 @@ import {
   usesOf,
 } from './composition-inventory.testkit.js';
 import type { Supply, Target } from './composition-inventory.testkit.js';
-import { repositoryRoot } from './package-invariants.js';
+import { repositoryRoot } from './repository-root.js';
 
 const KNOWN: Readonly<Record<string, readonly string[]>> = {
   '#3415': ['@nexus/plugin-system-prompt｜ctx.effect'],
@@ -21,11 +21,6 @@ const KNOWN: Readonly<Record<string, readonly string[]>> = {
     '@nexus/plugin-workspace-changes｜registry.services.get(gitStarter)',
     '@nexus/plugin-workspace-changes｜registry.services.get(workspaceRoot)',
     '@nexus/plugin-workspace-changes｜registry.sessions.join',
-  ],
-  '#3537': [
-    '@nexus/plugin-commands｜registry.invariants.register',
-    '@nexus/plugin-goal｜registry.invariants.register',
-    '@nexus/plugin-workspace-changes｜registry.invariants.register',
   ],
 };
 

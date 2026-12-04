@@ -16,12 +16,8 @@ import { createEchoPlugin, ECHO_TOOL_NAME } from './echo.fixture.js';
 
 import { createNexusAgent } from './agent-factory.js';
 import { runRepl } from './cli.js';
-import { createCliAgent } from './assembly-root.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
-import { shippedPlugins } from './fixtures.js';
-
-const shipped = await shippedPlugins();
 
 /** 一輪：叫一次 echo 就收工。腳本只有這一輪，**第二輪會拋**。 */
 const ONE_TURN: readonly ScriptedTurn[] = [
@@ -299,56 +295,5 @@ describe('日誌', () => {
     expect(commandEvents.map((event) => event.type)).toEqual(['command/run', 'command/done']);
     // `/nope` 那行走的是模型，所以日誌裡有它的 turn 而沒有它的 command。
     expect(events.some((event) => event.type === 'turn/start')).toBe(true);
-  });
-});
-
-describe('預設組裝', () => {
-  it('配套入口真的接上了，而且一段正常的命令流不誤報', async () => {
-    const violations: string[] = [];
-    const { dispose, sessions, sessionLog, attachInvariants } = await createCliAgent(
-      { live: false },
-      shipped,
-      undefined,
-      { onInvariantViolation: (error) => violations.push(error.message) },
-    );
-    try {
-      const detach = attachInvariants(sessions);
-      expect(detach).toBeDefined();
-
-      sessionLog.append('command/run', {
-        commandId: 'cmd-1',
-        name: 'ping',
-        args: '',
-        source: { kind: 'user' },
-      });
-      sessionLog.append('command/done', { commandId: 'cmd-1', kind: 'success' });
-      expect(violations).toEqual([]);
-
-      // **同一條線上手動製造一次缺陷**：接上去了才報得出來，這一句是在證明上面那個
-      // 「不誤報」不是因為沒人在看。
-      sessionLog.append('command/done', { commandId: 'cmd-幽靈', kind: 'success' });
-      expect(violations).toHaveLength(1);
-      expect(violations[0]).toContain('@nexus/plugin-commands');
-
-      // **第二種缺陷：漏掉一顆 `command/done`。** 這個形狀值得單獨釘一次，因為
-      // 「done 配得到 run」那一條**抓不到它**——漏掉的是 done，懸空的是 run。抓到它的
-      // 是序列性那一條，而且要等下一次執行來才踩得到。
-      sessionLog.append('command/run', {
-        commandId: 'cmd-2',
-        name: 'ping',
-        args: '',
-        source: { kind: 'user' },
-      });
-      sessionLog.append('command/run', {
-        commandId: 'cmd-3',
-        name: 'ping',
-        args: '',
-        source: { kind: 'user' },
-      });
-      expect(violations).toHaveLength(2);
-      expect(violations[1]).toMatch(/"cmd-2" 還沒落定/);
-    } finally {
-      await dispose();
-    }
   });
 });

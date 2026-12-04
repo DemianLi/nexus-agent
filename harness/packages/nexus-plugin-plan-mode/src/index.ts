@@ -83,9 +83,8 @@
  * **這一格曾經是一條登記過的偏離**：模式狀態住在 middleware 的 `stateSchema` 裡，由
  * checkpointer 持久化。登記的理由換過兩次，兩次都被後來的東西消耗掉：
  *
- * - 第一版是「plugin 拿不到 `SessionLog`」。錯的——`invariants` 那條路交出的一直是一份
- *   可寫的日誌，[#127](https://github.com/DemianLi/nexus-agent/issues/127) 才把它收窄；
- *   而 [#126](https://github.com/DemianLi/nexus-agent/issues/126) 加的 `sessions` 通道，
+ * - 第一版是「plugin 拿不到 `SessionLog`」。錯的——日誌拿得到：
+ *   [#126](https://github.com/DemianLi/nexus-agent/issues/126) 加的 `sessions` 通道，
  *   名字就說它交出可寫的日誌，goal 走的正是它。
  * - 第二版是「日誌耐久了，但沒有讀方」——[#173](https://github.com/DemianLi/nexus-agent/pull/173)
  *   讓日誌活過行程，[#251](https://github.com/DemianLi/nexus-agent/issues/251) 的
@@ -154,7 +153,7 @@
  * - **`/plan <message>` 已經收了**（[#776](https://github.com/DemianLi/nexus-agent/issues/776) 重判）。
  *   原本登記的兩個理由都不成立：
  *   1. 「基座沒有從圖外插一則訊息的表達」——[#710](https://github.com/DemianLi/nexus-agent/issues/710) 之後有了。
- *   2. 「在 `CommandResult` 上加一格 steer 會弄糊 `command/done`，也碰到配套入口的序列性」——載體不是結果，
+ *   2. 「在 `CommandResult` 上加一格 steer 會弄糊 `command/done`，也碰到命令的序列性」——載體不是結果，
  *      是 `CommandInvocation.steer`（handler 呼叫，同 dsh 的 `agent.steer()`）；宿主等 `command/done` 寫完才動，
  *      `command/run` → `command/done` 的配對先完整收掉，才有 `turn/start`，序列性規則看不到這一輪。
  *
@@ -398,7 +397,7 @@ export function recordedPlanMode(events: readonly SessionEvent[]): boolean | und
 function trackPlanMode(subject: SessionSubject, startActive: boolean): PlanModeSession {
   let active = startActive;
   subject.observe((event) => {
-    // **刻意不看 `session/end-seed`。** 別的配套入口在那裡重設開關；這一格要熬過它。
+    // **刻意不看 `session/end-seed`。** 別的折疊在那裡重設開關；這一格要熬過它。
     if (event.type === 'plan/mode') active = event.data.active;
   });
   return { log: subject.log, active: () => active };
@@ -408,7 +407,7 @@ function trackPlanMode(subject: SessionSubject, startActive: boolean): PlanModeS
  * 跑一次 `/plan`。
  *
  * **`off` 以外的參數都是進入，非空的部分是要送進對話的話**，同 dsh（見 {@link parsePlanCommandArgs}）。
- * 「`/plan` 的方向與模式一致」這條關係由這個套件配套入口看日誌檢（見 `invariant.ts`）。
+ * 「`/plan` 的方向與模式一致」由 `index.test.ts`〈/plan 的結果〉守。
  *
  * **命令勝過排著的待關**：成功落定時待關跟著丟（見檔頭「兩值」那節最後一段）；落定成 `error` 時待關照樣排著。
  *

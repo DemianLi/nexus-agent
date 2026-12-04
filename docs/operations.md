@@ -674,8 +674,8 @@ thread id、截到第幾個位元組、丟了幾個位元組。**截掉的位元
 離線掃描（`eval/session-scan.ts`）仍是 strict：任何壞行都報成讀不了。
 
 **事件之間的關係錯掉的日誌，讀盤時拒開**（[#1597](https://github.com/DemianLi/nexus-agent/issues/1597)）。續接與唯讀打開讀完之後，
-逐顆檢查輪的開關、工具結果配呼叫、模型呼叫的起訖與 `modelCall`、重試連號與開跑、送出佇列，規則跟執行期的不變量
-檢查同一支（`@nexus/core` 的 `createSessionRelationshipChecker`）；標題的來源另由 harness 驗。第一筆違規就回「存檔壞了：第 N 行不合
+逐顆檢查輪的開關、工具結果配呼叫、模型呼叫的起訖與 `modelCall`、重試連號與開跑、送出佇列，規則在
+`@nexus/core` 的 `createSessionRelationshipChecker`；標題的來源另由 harness 驗。第一筆違規就回「存檔壞了：第 N 行不合
 事件之間的關係（規則）：…」（標題來源不對時是「第 N 行的 session/title …」）；
 serve 上那條對話建不起來，回應與伺服器日誌照上面「對話建不起來、又沒有專用碼時」那一段。出貨過的寫入器寫得出的形狀都照常讀回，會被拒的是手改、拼接或寫壞的日誌。
 列表、搜尋走撿回，不跑這一道；離線掃描也不跑。升級時要做什麼見
@@ -758,38 +758,6 @@ serve 上那條對話建不起來，回應與伺服器日誌照上面「對話�
 - **每台**：每台 MCP server 各一個上限，由 MCP 插件執行（超過的那一台算連線失敗）。
 
 各源的上限彼此不共用；總量仍由摘要門檻管。
-
-### 不變量量測記錄
-
-不變量配套入口的違規原本只進 `console.error`（CLI 是 stderr 的 `[不變量] …`，serve 起初也是 `console.error`，#1534 起走伺服器日誌的 `error` 等級，見〈伺服器日誌的等級與格式〉），
-沒有計數、沒有留存，所以「這些檢查過去有沒有報過」答不了。為了讓第二刀（那八個配套入口要不要留）
-的決策有數字（[#976](https://github.com/DemianLi/nexus-agent/issues/976)），CLI 與 serve 都會另外
-append 一份 `$NEXUS_AGENT_HOME/invariant-log.jsonl`，一行一筆、兩種：
-
-- `{"kind":"installed","sessionId":…,"packages":[…]}`：**每一份會話日誌各一行**，列這一份上真的
-  裝上了哪幾個 package 的檢查。這是分母——沒有它，「零違規」與「檢查根本沒掛上」長得一模一樣。
-  過濾成空集合時 `packages` 是空的，照樣寫。
-- `{"kind":"violation","sessionId":…,"package":…,"message":…}`：一條違規，`message` 最多留前 500 個字元。
-
-**跟著會話日誌的兩條承諾走**：清單上 `session-persistence` 那一列關掉時一個位元組都不寫（home 不建）；
-home 落在 `--workspace` 底下時也不寫（不拋——量測記錄不值得擋掉一次啟動；只有 CLI 到得了這一格，serve 上 home 在工作區裡
-就起不來）。檔案 `0600`、目錄 `0700`，
-不輪替，要清就直接刪。寫不進去只講一次，不影響產品；違規本身仍照舊印出來。
-
-每個 package 掛上幾個會話、報了幾次違規：
-
-```bash
-jq -rs '
-  (map(select(.kind=="installed") | .packages[]) | group_by(.) | map({key: .[0], value: length}) | from_entries) as $s
-  | (map(select(.kind=="violation") | .package) | group_by(.) | map({key: .[0], value: length}) | from_entries) as $v
-  | ([$s, $v] | map(keys) | add | unique) as $all
-  | (["package", "sessions", "violations"] | @tsv),
-    ($all[] | [., ($s[.] // 0), ($v[.] // 0)] | @tsv)' ~/.nexus-agent/invariant-log.jsonl | column -t
-```
-
-`sessions` 是 0 而 `violations` 不是 0 的列是異常（報了違規卻沒有「裝上」那一行），先查記錄有沒有被截斷或
-換過 home。**零違規是弱證據**：一個人在自己機器上跑一陣子沒報過，不代表檢查沒有價值（它們擋的是回歸，
-測試也擋回歸）。這份記錄是 dsh 沒有的、我們自己加的；第二刀若選全部拿掉，它跟著拿掉。
 
 ## 已刪除存放區
 
@@ -1532,7 +1500,7 @@ CLI 不歸這一節：它走 `Printer` 到標準錯誤，是互動介面。
 
 | 等級 | 放什麼 |
 | --- | --- |
-| `error` | 起不來、收不了（`[啟動失敗] 收尾也出錯`）、不變量違規（logger 名 `invariant`）、Cordis 樹上 disposer 拋的錯（例如插件關不掉；以前只進記憶體緩衝，緩衝滿 1000 則就被擠掉） |
+| `error` | 起不來、收不了（`[啟動失敗] 收尾也出錯`）、Cordis 樹上 disposer 拋的錯（例如插件關不掉；以前只進記憶體緩衝，緩衝滿 1000 則就被擠掉） |
 | `warn` | 要人處理的：`[組裝] …沒掛上`／`警告`、`[外掛]`（含 MCP 掉線重連的進度）、`[權限] … 收窄`（有會話的權限被收回）、`[清單]` 的警告、`[請求] <方法> <路徑> 處理失敗，回 400`、`[回合] … 失敗`（一輪對話失敗，見〈從回報追到請求〉）、寫不進去的 `[會話日誌]`／`[對照快照]`／`[變更紀錄]`、不可用的 `代理：`、`[home 鎖]`、`serve 收尾逾時`（收尾到了 5 秒上限，見〈會話日誌〉停 `serve` 那一段） |
 | `info` | 狀態披露：網址、模型、plugin 清單、會話日誌路徑、thread 上限、閒置逐出、遙測與 tracing 披露、`[會話日誌] … 接回來了`、`[對照快照]` 的摘要 |
 
@@ -1550,7 +1518,7 @@ CLI 不歸這一節：它走 `Printer` 到標準錯誤，是互動介面。
     format: json          # text（預設）| json
     levels:
       default: warn       # 共用主機只留警告以上
-      invariant: error    # 也可以按 logger 名單獨設
+      serve: info         # 也可以按 logger 名單獨設
     showTime: ''          # 文字格式的時間前綴；journald 底下它自己會加，設空字串就不重複
 ```
 
@@ -1568,7 +1536,7 @@ CLI 不歸這一節：它走 `Printer` 到標準錯誤，是互動介面。
 | --- | --- |
 | `ts` | ISO 8601，UTC（`2026-10-19T02:00:00.000Z`） |
 | `level` | `error`／`warn`／`info`／`debug` |
-| `logger` | logger 名（`serve`、`invariant`，樹上插件是它的名稱） |
+| `logger` | logger 名（`serve`，樹上插件是它的名稱） |
 | `msg` | 訊息本文（錯誤物件放 `stack`，沒有就放 `message`；物件參數用 `util.inspect` 的形式） |
 | `thread_id`、`run_id`、`session_id`、`seq`、`code`、`status`、`provider_request_id` | 只有 `[回合] … 失敗` 那一行帶（見〈從回報追到請求〉）；其他行沒有這幾個鍵。`provider_request_id` 沒有就不出現，超過 200 字元的截斷接 `…` |
 
@@ -1772,7 +1740,7 @@ nexus-agent serve --process-model per-thread
   規則同 `single`，只是前台要冷讀那個檔，對帳的窗口比較長，碰到的機會比較多（加上排空之前的實測：2 顆 CPU 的容器把 per-thread 整合測試「搜尋與 @ 會話候選只讀磁碟」連跑 12 次，每次搜完隔 10 ms 再搜，約 5,400 次裡 2 次）。
 - **`@` 會話候選也由前台讀磁碟**，但不先排空：剛開的會話與它的標題，要等對話行程的批次窗口寫出去才出現在候選裡（per-thread 整合測試在 CI 上實測 8–147 ms）。
 - `plugin-snapshot.json` 由前台寫，`live` 列的是對話行程回報的 thread（只看過歷史、沒講話的也算），行程收掉就不再列。
-  掉列紀錄與不變量記錄檔由各對話行程直接寫同一個檔，路徑與格式同 `single`。
+  掉列紀錄檔由各對話行程直接寫同一個檔，路徑與格式同 `single`。
 - **插件模組每個對話行程各求值一次、各試組一次**（`single` 整台一次），所以求值的總次數跟著起過的行程數走；清單本身在起動與組裝綁著的那條 thread 時各讀一次。
   起動試組實測約 19 ms（主機負載約 12 時量的）；預熱的行程在綁 thread 之前就做完，不在請求路徑上，只有預熱池空了的冷開才算進第一句的延遲。
 - **試組掉了的列每個行程各記各的**：前台起動時試組掉了的列，每個新起的對話行程會再試一次；同一個行程裡設定沒變就不再試，改了才重試。
@@ -2075,7 +2043,6 @@ home 是 `NEXUS_AGENT_HOME`，沒設就是 `~/.nexus-agent`（systemd 的設法�
 | `embed-credential-<id>` | 嵌入方 `<id>` 換票用的服務憑證 | **秘密**；`embed-login` 列了嵌入方才有，`credentialFile` 有設就在那個位置、不在 home |
 | `embed-audit.jsonl` | 嵌入換票與兌換的稽核紀錄 | `embed-login` 列了嵌入方才有；只追加 |
 | `embed-identities.json` | 嵌入方的身分對應表（對方帳號 → nexus 使用者） | **管理者寫**；`embed-login` 列了嵌入方就要有，serve 不建 |
-| `invariant-log.jsonl` | 不變量量測記錄 | |
 | `plugin-snapshot.json` | 已儲存與執行中的清單對照 | 每次啟動重寫，還原時不必在意 |
 | `host-plugins.json` | 宿主的插件清單（主機級，見〈宿主 `nexus-host`〉） | **harness 產生，不手改**；`per-thread` 啟動時照環境整份重寫；宿主重起才讀到 |
 | `serve.lock` | 「一個 home 一個 serve」的鎖檔 | 備份可以帶，還原時不必 |
@@ -2104,7 +2071,7 @@ serve 啟動時會讀 home 底下幾份狀態檔（[#1507](https://github.com/De
 | `embed-audit.jsonl` | `embed-login` 列了嵌入方時，在綁 port 之前打開（只追加，不讀內容）；沒有就建（`0600`） | **起不來**：權限讓別人讀得到；訊息指名檔案。跑著的時候寫不進去：那一次換票回 500、不發票，那一次兌換回 500、不設 cookie，那一次嵌入版下行開線回 500、不開線（認不出是誰的那一類、下行的收尾與對話被拒只記伺服器日誌，照原本的回應） | 權限過寬跑 `chmod 600`；內容不讀，壞行不影響啟動 |
 | `config-hash-key.json`（秘密） | 會話落盤開著才讀（落盤關掉就不取）；啟動時讀兩處：會話日誌 header 的設定雜湊、對照快照的活著版本 | **警告，少一格**：兩處各講一次，新寫的會話日誌 header 不記設定雜湊、對照快照不列活著的設定版本；檔不動，之後每次啟動都一樣，直到它修好 | 要重設：刪掉它，之後寫的設定雜湊換一套，**跟之前的比不起來** |
 
-表裡「起不來」的，serve 不碰檔：不會備份、不會用空內容重建、不會跳過壞的部分。`plugin-snapshot.json` 每次啟動重寫、`invariant-log.jsonl` 只追加，serve 啟動時都不讀它們，壞了不影響啟動；`serve.lock` 是空的鎖檔，不用管。
+表裡「起不來」的，serve 不碰檔：不會備份、不會用空內容重建、不會跳過壞的部分。`plugin-snapshot.json` 每次啟動重寫，serve 啟動時不讀它，壞了不影響啟動；`serve.lock` 是空的鎖檔，不用管。
 `.env` 是設定、不是狀態檔，寫壞了同樣起不來（見〈金鑰放哪裡〉）。`sessions/` 與 `attachments/` 用到才讀，各有自己的處置，見〈會話日誌〉與〈接著上一次跑下去〉。
 
 之後改這幾份檔的 schema 或版本時，同一張 PR 要留著 v1 的夾具，並證明舊檔怎麼處置（`docs/standards.md` 的〈home 底下的狀態檔〉）。

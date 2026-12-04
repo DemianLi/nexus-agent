@@ -8,7 +8,6 @@
  * @see [#101](https://github.com/DemianLi/nexus-agent/issues/101)
  */
 
-import { createSessionRelationshipChecker } from '@nexus/core';
 import type { SessionEvent, SessionRegistry } from '@nexus/core';
 import type { Event } from '@nexus/wire';
 import { createWireClient } from '@nexus/wire';
@@ -18,16 +17,12 @@ import { createCliAgent } from './assembly-root.js';
 import { runTurn } from './cli.js';
 import { TEST_BROWSER_AUTH, loopbackRequest, shippedPlugins } from './fixtures.js';
 import { createWireHandler } from './wire-handler.js';
+import { relationshipViolations } from './session-relationships.testkit.js';
 
 const shipped = await shippedPlugins();
 
 const BASE_URL = 'http://relationships.test';
 const silent = { log: () => undefined, error: () => undefined };
-
-function violationsOf(events: readonly SessionEvent[]): string[] {
-  const checker = createSessionRelationshipChecker();
-  return events.flatMap((event) => checker.accept(event).map((violation) => violation.message));
-}
 
 const turnEdges = (events: readonly SessionEvent[]): string[] =>
   events.map((event) => event.type).filter((type) => type === 'turn/start' || type === 'turn/end');
@@ -67,7 +62,7 @@ describe('寫方寫出的日誌合乎事件之間的關係', () => {
 
     // 防空轉：真的跑完了一輪。
     expect(turnEdges(sessionLog.events)).toEqual(['turn/start', 'turn/end']);
-    expect(violationsOf(sessionLog.events)).toEqual([]);
+    expect(relationshipViolations(sessionLog.events)).toEqual([]);
   });
 
   it('web 那條路：pump 自己那份日誌', async () => {
@@ -99,6 +94,6 @@ describe('寫方寫出的日誌合乎事件之間的關係', () => {
 
     const logged = attached!.root.events;
     expect(turnEdges(logged)).toEqual(['turn/start', 'turn/end']);
-    expect(violationsOf(logged)).toEqual([]);
+    expect(relationshipViolations(logged)).toEqual([]);
   });
 });

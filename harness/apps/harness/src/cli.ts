@@ -100,7 +100,6 @@ import {
   startupWarning,
   describeWarnings,
 } from './startup-audit.js';
-import { createInvariantLog } from './invariant-log.js';
 import { toAgentInvocation } from './messages.js';
 import { formatTelemetryDisclosure } from './telemetry-disclosure.js';
 import { formatTracingDisclosure, readTracingDisclosure } from './tracing.js';
@@ -108,7 +107,6 @@ import {
   type CliInvocation,
   parseAgentLoop,
   parseSandboxMode,
-  resolveInvariantLogPath,
   resolveSessionLogDir,
   SESSION_LOG_OFF_DISCLOSURE,
   assertPersistenceFlags,
@@ -568,7 +566,7 @@ export async function runTurn(
   }
 
   // **一個 `text`，兩個消費者。** 分開算的話，一顆日誌上逐字正確的 `turn/start` 可以配
-  // 上餵給模型的任意字串，而不變量伴生只看得到日誌那一份——它結構上驗不到那種偏差。
+  // 上餵給模型的任意字串，而只讀日誌的檢查結構上驗不到那種偏差。
   const text = typeof input === 'string' ? input : input.text;
   const turnStart: SessionEventMap['turn/start'] =
     typeof input === 'string'
@@ -756,7 +754,7 @@ function assertNoReplNameCollision(commands: Pick<CommandRegistrationPoint, 'fin
  * @param sessionLog - 這條 REPL 的事件日誌。
  * @param commands - plugin 註冊的命令。`find` 給執行器派發，`list` 給 `/help` 列清單。
  *   **執行器在這裡建，一個 REPL 一個**——
- *   `@nexus/plugin-commands` 的配套入口就是靠「一次一個」這件事在檢查配對的。
+ *   `command/run`／`command/done` 的配對（`@nexus/commands` 的 `command-pairing.test.ts`）假設一次一個。
  * @param titleLimits - 見 {@link runTurn}。
  * @param line - 非同步輸出與輸入行的協調點，見 {@link ReplLine}；REPL 活著的期間它的 `redraw` 才有值。
  * @param loop - 見 {@link runTurn}。
@@ -1073,14 +1071,6 @@ async function runLaunched(
   // 續接那條不解析根——那時根本不寫那裡，拿它擋人（例如 `--workspace ~`）是誤擋。落盤關掉
   // （#612）就一個 store 都不建，根也不解析：只在記憶體裡的一次啟動被那道檢查擋下同樣是誤擋。
   // 兩個工廠都是惰性的：第一次寫入之前不碰磁碟。
-  const invariantLogPath = resolveInvariantLogPath(
-    invocation.workspace,
-    persistenceMounted,
-    options.cwd ?? process.cwd(),
-    options.env ?? process.env,
-  );
-  const invariantTap =
-    invariantLogPath === undefined ? undefined : createInvariantLog(invariantLogPath);
   // 會話日誌額度（#2115）：同 serve，讀 `thread-capacity` 的 `sessionLogBudgetMiB`；那一列其餘的格是 serve 的，CLI 不用。
   const logBudget = sessionLogBudgetFromSetting(
     startupSetting(plugins, threadCapacityPlugin).sessionLogBudgetMiB,
@@ -1208,14 +1198,7 @@ async function runLaunched(
         },
         {
           session: {
-            // **不繞過 `Printer`。** 違規跟 agent 的輸出落在同一個終端機上，前綴是唯一分得出
-            // 誰在講話的東西——同 `printInterrupt` 的 `[核准]`。訊息本身已經帶著
-            // `invariant violated by "<pkg>"`，所以擁有它的 package 不必在這裡再講一次。
-            onInvariantViolation: (error) => printer.error(`[不變量] ${error.message}`),
-            // 量測記錄（#976）：違規照上面那行印出來，另外留一份可數的紀錄，並記下這一輪實際裝上了哪幾個檢查。
-            // 落盤關掉或 home 在工作區底下時沒有 tap，理由見 `resolveInvariantLogPath`。
-            ...(invariantTap !== undefined && { invariantTap }),
-            // 影子比對（#2355）不是 `match` 的那幾次印在標準錯誤，前綴的理由同上面 `[不變量]` 那行；沒開 `shadow` 時組裝點不叫它。
+            // 影子比對（#2355）不是 `match` 的那幾次印在標準錯誤，前綴是唯一分得出誰在講話的東西——同 `printInterrupt` 的 `[核准]`；沒開 `shadow` 時組裝點不叫它。
             historyShadow: createHistoryShadowTally((outcome) =>
               printer.error(`[歷史比對] ${outcome.kind}：${outcome.detail ?? ''}`),
             ),
@@ -1264,7 +1247,7 @@ async function runLaunched(
         ? undefined
         : await restoreConversation(built.agent, THREAD_ID, resumed.events);
     // REPL 是一條連續對話，一份日誌就是整個 session，所以接線點在這裡而不是每輪。
-    // 回傳的把手不留：`dispose()` 會把還接著的協調器一起收掉，不變量的 runner 只是一個訂閱，行程走了它就沒了。
+    // 回傳的把手不留：`dispose()` 會把還接著的協調器一起收掉，行程走了訂閱就沒了。
     built.attachSessions(built.sessions);
   } catch (error) {
     await resumed?.stored.close().catch(() => {});
@@ -1311,7 +1294,7 @@ async function runLaunched(
             },
           }),
           // **背景寫入被拒只有這一行看得見**（協調器自己吞掉，響亮的那次歸 `flush`）。
-          // 走 `printer.error` 而不是 `console.warn`，理由同不變量那條：前綴是唯一分得出
+          // 走 `printer.error` 而不是 `console.warn`，理由同 `[核准]`：前綴是唯一分得出
           // 誰在講話的東西。
           warn: (message) => {
             printer.error(`[會話日誌] ${message}`);

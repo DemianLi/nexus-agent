@@ -203,20 +203,10 @@ const ALLOWED: Readonly<Record<string, Entry>> = {
     literals: ['turn/start'],
     why: '讀 `turn/start` 的 goal 輪次',
   },
-  'packages/nexus-plugin-commands/src/invariant.ts': {
-    identity: 'CONTENT',
-    literals: ['session/end-seed'],
-    why: '`session/end-seed` 只當命令待結狀態的重設點',
-  },
   'packages/nexus-plugin-goal/src/authority.ts': {
     identity: 'CONTENT',
     literals: ['turn/start'],
     why: '只在型別上引 `turn/start` 的內容',
-  },
-  'packages/nexus-plugin-goal/src/invariant.ts': {
-    identity: 'CONTENT',
-    literals: ['turn/start'],
-    why: '讀 goal 輪的 `turn/start` 內容',
   },
   'packages/nexus-plugin-goal/src/service.ts': {
     identity: 'CONTENT',

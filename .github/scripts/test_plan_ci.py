@@ -220,14 +220,14 @@ def guards(*names: str) -> set[str]:
 
 
 PACKAGE_MANIFEST_READERS = guards(
-    'composition-inventory', 'invariant-companions', 'lib-manifests', 'migrated-plugin-gate',
-    'package-invariants', 'release-scripts', 'third-party-notices', 'typecheck-projects',
+    'composition-inventory', 'lib-manifests', 'migrated-plugin-gate',
+    'release-scripts', 'third-party-notices', 'typecheck-projects',
 )
 VENDOR_MANIFEST_READERS = guards(
     'composition-inventory', 'lib-manifests', 'release-scripts', 'third-party-notices', 'typecheck-projects',
 )
 SCRIPT_SCANNERS = guards('session-files-single-owner', 'turn-event-literals')
-ESLINT_READERS = guards('migrated-plugin-gate', f'{SANDBOX}eslint-exclusion.test.ts')
+ESLINT_READERS = guards('migrated-plugin-gate', f'{SANDBOX}eslint-disable.test.ts')
 PACKAGE_TS_WALKERS = guards(
     'interception-index', 'known-event-types', 'no-bare-dispatcher', 'persistence-changes', 'persistence-schema',
     'session-files-single-owner', 'session-resume-doors', 'state-readers', 'tool-error-prefix', 'turn-event-literals',
