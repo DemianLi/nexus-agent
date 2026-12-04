@@ -157,6 +157,40 @@ export function shippedPluginsWithFullAccess(
   return loaded;
 }
 
+/** 把出廠停用的三列掛回來的 patch（#3515）。走 `--patch` 或 `overlays` 的測試直接疊它。 */
+export const OPTIONAL_ROWS_PATCH = fileURLToPath(
+  new URL('./optional-rows.patch.yml', import.meta.url),
+);
+
+/**
+ * 出貨清單疊上 {@link OPTIONAL_ROWS_PATCH}：給驗 `echo`、goal、`submit_record` 本身的測試。同樣一列都不能掉。
+ *
+ * @param options.serve - 底下是 serve 的出貨清單（{@link shippedServePlugins}）；省略是 CLI 的（{@link shippedPlugins}）。
+ * @returns 三列都掛著的出貨清單。
+ */
+const shippedOptionalRows = new Map<boolean, Promise<readonly PluginEntry[]>>();
+export function shippedPluginsWithOptionalRows(
+  options: { readonly serve?: boolean } = {},
+): Promise<readonly PluginEntry[]> {
+  const serve = options.serve ?? false;
+  let loaded = shippedOptionalRows.get(serve);
+  if (loaded === undefined) {
+    loaded = loadPluginConfig({
+      ...(serve && { shippedLayers: [serveShippedConfigPath()] }),
+      overlays: [OPTIONAL_ROWS_PATCH],
+    }).then(({ plugins, dropped, ignoredConfig }) => {
+      const problems = [
+        ...dropped.map((drop) => drop.message),
+        ...ignoredConfig.map((row) => `${row.id} 寫了沒有作用的 config`),
+      ];
+      if (problems.length > 0) throw new Error(`掛回停用列的清單有列沒掛上：${problems.join('；')}`);
+      return plugins;
+    });
+    shippedOptionalRows.set(serve, loaded);
+  }
+  return loaded;
+}
+
 /**
  * 出貨清單上某一列的設定換成 `config`（整份替換）：跟部署方用 `--patch` 改那一列之後組出來的相同。
  *

@@ -18,18 +18,13 @@ review 時就看得到模型看到的字變了什麼。範圍與做法見 `harne
 描述：
 
 ```text
-Deletes a file or directory from the filesystem.
-
-Usage:
-- Deleting a directory removes it and everything inside it, recursively.
-- This cannot be undone, so only delete paths you are sure are no longer needed.
+Delete a file or directory (recursively). Cannot be undone.
 ```
 
 參數：
 
 ```json
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
     "file_path": {
@@ -39,8 +34,7 @@ Usage:
   },
   "required": [
     "file_path"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -49,18 +43,13 @@ Usage:
 描述：
 
 ```text
-Performs exact string replacements in files.
-
-Usage:
-- You must read the file before editing; this tool errors otherwise.
-- Preserve the exact indentation from the read output, and never include line-number prefixes in old_string or new_string.
+Replace an exact string in a file. You must read the file before editing; keep its indentation and leave out line-number prefixes.
 ```
 
 參數：
 
 ```json
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
     "file_path": {
@@ -86,8 +75,7 @@ Usage:
     "old_string",
     "new_string",
     "replace_all"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -96,16 +84,13 @@ Usage:
 描述：
 
 ```text
-Find files, not directories, whose paths match a glob pattern, including hidden and ignored files. Returns absolute paths in modification-time order, oldest first. Directory searches skip symbolic links. To search inside files use grep.
-
-Supports `*` (any characters), `**` (any directories), `?` (single character), e.g. `**/*.py`, `*.txt`, `/subdir/**/*.md`.
+Find files (not directories) by path pattern, including hidden and ignored files, in modification-time order (oldest first); skips symlinked directories. Use grep to search contents.
 ```
 
 參數：
 
 ```json
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
     "pattern": {
@@ -113,14 +98,13 @@ Supports `*` (any characters), `**` (any directories), `?` (single character), e
       "description": "Glob pattern to match file paths against (e.g. \"**/*.ts\", \"src/**/*.test.js\"). A pattern with no \"/\" matches the basename at any depth, so \"*\" and \"*.ts\" both search the whole tree; include a separator to anchor the depth."
     },
     "path": {
-      "description": "Base directory to search from. Defaults to the backend's default root.",
+      "description": "Base directory.",
       "type": "string"
     }
   },
   "required": [
     "pattern"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -129,20 +113,13 @@ Supports `*` (any characters), `**` (any directories), `?` (single character), e
 描述：
 
 ```text
-Search file contents with a ripgrep regular expression.
-
-Files under `/conversation_history/` are the exception: they are searched as literal text.
-
-Directory searches skip symbolic links.
-
-Returns matching files or content per `output_mode`. To match file names use glob; to view a file you already know use read_file.
+Search file contents with a ripgrep regular expression (literal under `/conversation_history/`); skips symlinked directories. Use glob for file names, read_file for a file you already know.
 ```
 
 參數：
 
 ```json
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
     "pattern": {
@@ -151,7 +128,7 @@ Returns matching files or content per `output_mode`. To match file names use glo
     },
     "path": {
       "default": "/",
-      "description": "Base path to search from (default: /)",
+      "description": "Base directory.",
       "type": "string"
     },
     "glob": {
@@ -164,7 +141,7 @@ Returns matching files or content per `output_mode`. To match file names use glo
     },
     "max_count": {
       "default": null,
-      "description": "Optional cap on the total number of matches returned across all files. Leave unset to use the configured default. When the cap is hit, results are truncated and a note says so; narrow the pattern or path to see the rest.",
+      "description": "Cap on total matches; truncation is noted.",
       "anyOf": [
         {
           "type": "integer",
@@ -178,7 +155,7 @@ Returns matching files or content per `output_mode`. To match file names use glo
     },
     "output_mode": {
       "default": "content",
-      "description": "Output format: 'files_with_matches' lists matching file paths, 'content' shows matching lines (default), 'count' shows match counts per file",
+      "description": "Default content.",
       "type": "string",
       "enum": [
         "files_with_matches",
@@ -193,8 +170,7 @@ Returns matching files or content per `output_mode`. To match file names use glo
     "glob",
     "max_count",
     "output_mode"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -203,30 +179,28 @@ Returns matching files or content per `output_mode`. To match file names use glo
 描述：
 
 ```text
-Read back, verbatim, a stretch of this conversation that was replaced by a summary. Pass the entry number shown in the summary <index> (or a segment id from history_search; use that tool first when you do not know where the detail is). Returns a transcript page of up to 16000 characters; the last line gives the offset of the next page. Use it when you need an exact detail (a value, an error string, a file path, what a tool returned) that the summary does not give.
+Read verbatim what a summary replaced, by entry number or segment id (find it with history_search). A page is 16000 characters and gives the next offset.
 ```
 
 參數：
 
 ```json
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
     "entry": {
-      "description": "Entry number from the summary <index>, e.g. 2 for \"[#2 messages …]\".",
+      "description": "Entry number in the summary <index>.",
       "type": "number"
     },
     "segment": {
-      "description": "Segment id as printed by history_search, for stretches that have no index entry.",
+      "description": "Segment id from history_search.",
       "type": "number"
     },
     "offset": {
-      "description": "Character offset to start from. Defaults to 0.",
+      "description": "Character offset. Default 0.",
       "type": "number"
     }
-  },
-  "additionalProperties": false
+  }
 }
 ```
 
@@ -235,37 +209,35 @@ Read back, verbatim, a stretch of this conversation that was replaced by a summa
 描述：
 
 ```text
-Search the stretches of this conversation that were replaced by a summary for a literal string (case-insensitive, not a regex, not semantic). Returns each match with its entry number, a character offset and surrounding text; pass that entry and offset to history_read to read around it. Messages still in context are not searched.
+Find a literal, case-insensitive string in what summaries replaced (not in messages still in context), for history_read.
 ```
 
 參數：
 
 ```json
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
     "query": {
       "type": "string",
-      "description": "Literal string to look for. Case-insensitive, not a regex."
+      "description": "Literal string, not a regex."
     },
     "entry": {
-      "description": "Entry number from the summary <index>, e.g. 2 for \"[#2 messages …]\".",
+      "description": "Entry number in the summary <index>.",
       "type": "number"
     },
     "segment": {
-      "description": "Segment id as printed by history_search, for stretches that have no index entry.",
+      "description": "Segment id from history_search.",
       "type": "number"
     },
     "limit": {
-      "description": "Maximum matches to return. Defaults to 20, at most 100.",
+      "description": "Default 20, max 100.",
       "type": "number"
     }
   },
   "required": [
     "query"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -274,14 +246,13 @@ Search the stretches of this conversation that were replaced by a summary for a 
 描述：
 
 ```text
-Lists the direct entries of one directory. To find files by name use glob; to search file contents use grep.
+List the direct entries of one directory. Use glob to find files by name, grep to search contents.
 ```
 
 參數：
 
 ```json
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
     "path": {
@@ -292,8 +263,7 @@ Lists the direct entries of one directory. To find files by name use glob; to se
   },
   "required": [
     "path"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -302,19 +272,13 @@ Lists the direct entries of one directory. To find files by name use glob; to se
 描述：
 
 ```text
-Reads a file from the filesystem. To find which file or line contains something, use grep.
-
-Usage:
-- By default, it reads up to 2000 lines starting from the beginning of the file. Use `offset`/`limit` to page through large files instead of reading them whole.
-- Results are returned with line numbers starting at `offset` + 1 (1 by default), then a tab, then the source line. The number and the tab are not file content: never include them in `write_file` content or in `edit_file` old_string or new_string.
-- For images and PDFs, supply `file_path` only.
+Read a file. By default, it reads up to 2000 lines; page long files with offset/limit. To find which file or line has something, use grep. Each line is its number, a tab, then the content: never copy the number or tab into `write_file` or `edit_file` strings. For images and PDFs pass `file_path` only.
 ```
 
 參數：
 
 ```json
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
     "file_path": {
@@ -334,8 +298,7 @@ Usage:
   "required": [
     "file_path",
     "offset"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -362,7 +325,6 @@ Specify subagent_type to select the agent. Usage notes:
 
 ```json
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
     "description": {
@@ -377,8 +339,7 @@ Specify subagent_type to select the agent. Usage notes:
   "required": [
     "description",
     "subagent_type"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -387,18 +348,13 @@ Specify subagent_type to select the agent. Usage notes:
 描述：
 
 ```text
-Writes content to a file. Creates the file if it does not exist; replaces it entirely if it does.
-
-Usage:
-- Use this tool when you intend to create a new file or replace the whole file. You do not need to read the file first.
-- Prefer to edit existing files (with the edit_file tool) over creating new ones when possible.
+Create a file, or replace all of it. To change part of an existing file use edit_file.
 ```
 
 參數：
 
 ```json
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
     "file_path": {
@@ -413,8 +369,7 @@ Usage:
   "required": [
     "file_path",
     "content"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -427,30 +382,28 @@ Usage:
 描述：
 
 ```text
-Copy an existing file to a new path byte for byte, without retyping its content. Use this instead of read_file followed by write_file when the new file should have the same content. The destination must not exist yet.
+Copy a file byte for byte. Use instead of read_file then write_file when the content stays the same.
 ```
 
 參數：
 
 ```json
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
     "source_path": {
       "type": "string",
-      "description": "Path of the existing file to copy."
+      "description": "File to copy."
     },
     "destination_path": {
       "type": "string",
-      "description": "Path of the new file. Must not exist yet."
+      "description": "New path; must not exist."
     }
   },
   "required": [
     "source_path",
     "destination_path"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -459,38 +412,36 @@ Copy an existing file to a new path byte for byte, without retyping its content.
 描述：
 
 ```text
-檔案變更被圍堵擋下來、而這件事真的需要更寬的權限時，用這個工具請人核准一次升級。**只在剛被擋下之後用**，file_path 填被擋的那個檔；核准之後把那一次操作原樣重試一次。一次核准只蓋被擋下的那一次操作：同一個檔、同樣的內容、只蓋一次；改了內容就要重新升級。被拒絕時不要換個路徑再寫，去問人為什麼。
+Only after the sandbox blocked a file change that needs wider access: ask the user to approve it, then retry exactly that operation once. If rejected, do not write elsewhere; ask why.
 ```
 
 參數：
 
 ```json
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
     "file_path": {
       "type": "string",
-      "description": "剛才被擋下的那個檔，照被擋的那次呼叫的寫法填。"
+      "description": "The blocked file, written as in the blocked call."
     },
     "sandbox_permissions": {
       "type": "string",
       "enum": [
         "workspace-write"
       ],
-      "description": "要升到哪一格。選夠用的最窄那一格。"
+      "description": "Narrowest level that suffices."
     },
     "justification": {
       "type": "string",
-      "description": "一句話，給按核准的人看：為什麼這一次操作需要更寬的權限。"
+      "description": "One sentence for the approver, in their language: why this needs wider access."
     }
   },
   "required": [
     "file_path",
     "sandbox_permissions",
     "justification"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -503,25 +454,23 @@ Copy an existing file to a new path byte for byte, without retyping its content.
 描述：
 
 ```text
-Ask a subagent to stop its current work. This call returns without waiting for it to stop. You can continue a direct child's conversation later with send_message. Subagents it started will keep running.
+Ask a subagent to stop its current work, without waiting. Its own subagents keep running.
 ```
 
 參數：
 
 ```json
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
     "agent_id": {
       "type": "string",
-      "description": "The id of an agent created under you: your direct child or a deeper descendant."
+      "description": "A child or deeper descendant."
     }
   },
   "required": [
     "agent_id"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -530,17 +479,15 @@ Ask a subagent to stop its current work. This call returns without waiting for i
 描述：
 
 ```text
-List subagents you started, with their ids, labels, and status. running means it is working; inactive means it is not currently working. You will be notified when a subagent finishes; there is no need to keep checking its status. Use send_message to continue the conversation.
+List your subagents: id, label, status (running or inactive). You are told when one finishes; do not poll.
 ```
 
 參數：
 
 ```json
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
-  "properties": {},
-  "additionalProperties": false
+  "properties": {}
 }
 ```
 
@@ -549,30 +496,27 @@ List subagents you started, with their ids, labels, and status. running means it
 描述：
 
 ```text
-Send a message to an agent. A working agent receives it at its next step; an idle agent starts a new turn with it. Returns delivery confirmation, not the agent's answer.
+Send a message to an agent: it gets it at its next step, or starts a turn if idle. Returns only delivery.
 ```
 
 參數：
 
 ```json
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
     "agent_id": {
       "type": "string",
-      "description": "The id of one of your background subagents (from subagent or list_agents), or your direct parent when you are a resident continuable child."
+      "description": "Your background subagent, or your parent if you are a continuable child."
     },
     "message": {
-      "type": "string",
-      "description": "The message to deliver to the agent."
+      "type": "string"
     }
   },
   "required": [
     "agent_id",
     "message"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -581,47 +525,36 @@ Send a message to an agent. A working agent receives it at its next step; an idl
 描述：
 
 ```text
-Launch a subagent to handle a complex, multi-step task in an isolated context window.
+Delegate a multi-step task to a subagent with its own context. It sees only your prompt: give full detail and say what to return. Relay its result yourself.
 
-Available agent types and the tools they have access to:
-- general-purpose: General-purpose agent for researching complex questions, searching for files and content, and executing multi-step tasks. When you are searching for a keyword or file and are not confident that you will find the right match in the first few tries use this agent to perform the search for you. This agent has access to all tools as the main agent.
+Agent types:
+- general-purpose: Research and multi-step work, with your tools.
 
-Specify subagent_type to select the agent. Usage notes:
-- Launch multiple agents concurrently when their tasks are independent, using a single message with multiple tool calls.
-- Each new delegation starts fresh: the agent sees only the prompt you give it, and reports its final result when it finishes. Put full detail in the prompt and state exactly what it should return.
-- The agent's report is not shown to the user; relay a summary yourself.
-- Tell the agent whether to create content, analyze, or only research, since it cannot see the user's intent.
-- If an agent's description says to use it proactively, do so without waiting to be asked.
-- When only general-purpose is available, use it for any complex, context-heavy task; it has the same capabilities as the main agent.
-
-子代理預設在背景跑（見 `run_in_background`）。
+Subagents run in the background unless `run_in_background` is false.
 ```
 
 參數：
 
 ```json
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
     "description": {
-      "type": "string",
-      "description": "交給子代理的任務，寫清楚它需要的背景與期待的產出。"
+      "type": "string"
     },
     "subagent_type": {
       "type": "string",
-      "description": "要用哪一種子代理（見上面的清單）。"
+      "description": "An agent type listed above."
     },
     "run_in_background": {
-      "description": "預設 true：當場回子代理編號，你接著做別的事。要等結果才能往下時傳 false。",
+      "description": "Default true: returns an id at once. false waits for the result.",
       "type": "boolean"
     }
   },
   "required": [
     "description",
     "subagent_type"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -630,57 +563,46 @@ Specify subagent_type to select the agent. Usage notes:
 描述：
 
 ```text
-Launch a subagent to handle a complex, multi-step task in an isolated context window.
+Delegate a multi-step task to a subagent with its own context. It sees only your prompt: give full detail and say what to return. Relay its result yourself.
 
-Available agent types and the tools they have access to:
-- general-purpose: General-purpose agent for researching complex questions, searching for files and content, and executing multi-step tasks. When you are searching for a keyword or file and are not confident that you will find the right match in the first few tries use this agent to perform the search for you. This agent has access to all tools as the main agent.
+Agent types:
+- general-purpose: Research and multi-step work, with your tools.
 
-Specify subagent_type to select the agent. Usage notes:
-- Launch multiple agents concurrently when their tasks are independent, using a single message with multiple tool calls.
-- Each new delegation starts fresh: the agent sees only the prompt you give it, and reports its final result when it finishes. Put full detail in the prompt and state exactly what it should return.
-- The agent's report is not shown to the user; relay a summary yourself.
-- Tell the agent whether to create content, analyze, or only research, since it cannot see the user's intent.
-- If an agent's description says to use it proactively, do so without waiting to be asked.
-- When only general-purpose is available, use it for any complex, context-heavy task; it has the same capabilities as the main agent.
+Subagents run in the background unless `run_in_background` is false.
 
-子代理預設在背景跑（見 `run_in_background`）。
-
-選模型是選填的：省略 `model` 與 `reasoning_effort` 就沿用你現在的模型。要指定時，先用 `list_subagent_models` 看可選的模型與它的推理等級；換了模型卻沒給推理等級，就用新模型的預設。選模型只在背景委派（`run_in_background` 為 true）時可用。
+`model` and `reasoning_effort` are optional and need `run_in_background` true; see list_subagent_models.
 ```
 
 參數：
 
 ```json
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
     "description": {
-      "type": "string",
-      "description": "交給子代理的任務，寫清楚它需要的背景與期待的產出。"
+      "type": "string"
     },
     "subagent_type": {
       "type": "string",
-      "description": "要用哪一種子代理（見上面的清單）。"
+      "description": "An agent type listed above."
     },
     "run_in_background": {
-      "description": "預設 true：當場回子代理編號，你接著做別的事。要等結果才能往下時傳 false。",
+      "description": "Default true: returns an id at once. false waits for the result.",
       "type": "boolean"
     },
     "model": {
-      "description": "子代理用哪一顆模型（型錄 id）。省略＝沿用你現在用的這顆。先用 list_subagent_models 看可選的。",
+      "description": "Model id from list_subagent_models. Omit to keep yours.",
       "type": "string"
     },
     "reasoning_effort": {
-      "description": "子代理在這顆模型上的推理等級。省略＝這顆模型的預設；換了模型卻沒給，也用新模型的預設。",
+      "description": "Reasoning effort for that model. Omit for its default.",
       "type": "string"
     }
   },
   "required": [
     "description",
     "subagent_type"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -700,15 +622,13 @@ List the models a subagent may use, without changing your own. Call with no argu
 
 ```json
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
     "model": {
       "description": "Exact model id to inspect. Omit to list the authorized models.",
       "type": "string"
     }
-  },
-  "additionalProperties": false
+  }
 }
 ```
 
@@ -721,14 +641,13 @@ plugin，套件 harness/packages/nexus-plugin-ask-user
 描述：
 
 ```text
-需要確認、需要人在幾個選項裡挑一個，或者缺了你補不出來的資料時，用這個工具問人，不要自己猜。一次可以送多題，每一題給一個穩定的 id，答案會照那個 id 回來。有明確選項的時候把選項列出來；沒有選項時人可以自由作答。
+Ask the user when you need a decision, a choice between options, or information you cannot get yourself. Do not guess.
 ```
 
 參數：
 
 ```json
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
     "questions": {
@@ -738,111 +657,104 @@ plugin，套件 harness/packages/nexus-plugin-ask-user
         "properties": {
           "id": {
             "type": "string",
-            "description": "這一題的穩定 id，答案會照它回來。"
+            "description": "Answer key."
           },
           "question": {
             "type": "string",
-            "description": "要問的那句話，具體一點。"
+            "description": "The specific question."
           },
           "header": {
-            "description": "可選的短標題，例如「確認」或「選模式」。",
+            "description": "Short title.",
             "type": "string"
           },
           "options": {
-            "description": "可選的選項清單。你有推薦的就放第一個，並在標籤後面加上「（推薦）」。",
+            "description": "Choices. Put your recommendation first and end its label with 「（推薦）」.",
             "type": "array",
             "items": {
               "type": "object",
               "properties": {
                 "label": {
                   "type": "string",
-                  "description": "選項的短標籤，直接顯示給人看。"
+                  "description": "Short label shown to the user."
                 },
                 "description": {
-                  "description": "一句話說明這個選項的取捨或後果。",
+                  "description": "One-line trade-off.",
                   "type": "string"
                 }
               },
               "required": [
                 "label"
-              ],
-              "additionalProperties": false
+              ]
             }
           },
           "multi_select": {
-            "description": "人可不可以複選。預設單選。",
+            "description": "Allow several choices. Default false.",
             "type": "boolean"
           }
         },
         "required": [
           "id",
           "question"
-        ],
-        "additionalProperties": false
-      },
-      "description": "繼續之前要問人的那幾題。"
+        ]
+      }
     }
   },
   "required": [
     "questions"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
 ## echo
 
-plugin，套件 harness/packages/nexus-plugin-echo
+plugin，套件 harness/packages/nexus-plugin-echo。**出廠停用**，patch 寫 `disabled: false` 才有。
 
 ### `echo`
 
 描述：
 
 ```text
-把收到的訊息原樣回聲，用來確認工具接線是通的。
+Echo a message back unchanged, to check that tools are wired.
 ```
 
 參數：
 
 ```json
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
     "message": {
       "type": "string",
-      "description": "要回聲的訊息"
+      "description": "The message."
     }
   },
   "required": [
     "message"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
 ## goal
 
-plugin，套件 harness/packages/nexus-plugin-goal
+plugin，套件 harness/packages/nexus-plugin-goal。**出廠停用**，patch 寫 `disabled: false` 才有。
 
 ### `create_goal`
 
 描述：
 
 ```text
-Create the one long-running completion objective for this session, when the current direct human request is such an objective. You may infer that intent from the request in any language; the user does not have to say "create a goal". Do not create a goal for routine single-turn work. Requires a direct human turn on the top-level agent.
+Set the session's one long-running objective when the user's current request is one, in any language. Not for single-turn work.
 ```
 
 參數：
 
 ```json
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
     "objective": {
       "type": "string",
-      "description": "The concrete completion objective inferred from the human request."
+      "description": "The completion objective."
     },
     "max_goal_rounds": {
       "description": "Optional positive safe-integer limit on automatic continuation rounds.",
@@ -851,8 +763,7 @@ Create the one long-running completion objective for this session, when the curr
   },
   "required": [
     "objective"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -861,17 +772,15 @@ Create the one long-running completion objective for this session, when the curr
 描述：
 
 ```text
-Read the current session goal: its exact id and revision, objective, phase, round cap, rounds started so far, and blocker reason when present. Returns {"goal":null} when there is none. Call this before update_goal and copy its exact goal_id and revision. After session resume, an active goal is disarmed: when a human asks to continue or resume in any wording or language, use update_goal action resume to rearm it. When automatic continuation is enabled, an active goal is given further rounds in this same session until it is completed, blocked, or reaches maxGoalRounds.
+Read the session goal: id, revision, objective, phase, round cap, rounds used and blocker; {"goal":null} if none. Call before update_goal. A resumed session disarms an active goal: use update_goal resume when the user asks to continue.
 ```
 
 參數：
 
 ```json
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
-  "properties": {},
-  "additionalProperties": false
+  "properties": {}
 }
 ```
 
@@ -880,23 +789,22 @@ Read the current session goal: its exact id and revision, objective, phase, roun
 描述：
 
 ```text
-Update the exact current goal revision. Call get_goal first and copy its goal_id and revision. Mark complete only when the objective is actually achieved. Mark blocked only for a concrete blocking condition you report in blocked_reason; difficulty, uncertainty, or useful remaining work is not blocked. Inside a continuation round, mark blocked only after the same blocking condition has persisted for at least 3 consecutive rounds. Actions complete and blocked accept either a direct human turn or the current continuation round; edit, pause, and resume always require a direct human turn on the top-level agent.
+Update the goal, with goal_id and revision from get_goal. complete only when it is actually achieved. blocked only for a concrete condition you put in blocked_reason, not mere difficulty; in continuation rounds only after it persisted 3 rounds in a row. edit, pause and resume need a direct user request.
 ```
 
 參數：
 
 ```json
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
     "goal_id": {
       "type": "string",
-      "description": "Exact id returned by get_goal."
+      "description": "From get_goal."
     },
     "revision": {
       "type": "number",
-      "description": "Exact positive revision returned by get_goal."
+      "description": "From get_goal."
     },
     "action": {
       "type": "string",
@@ -906,19 +814,18 @@ Update the exact current goal revision. Call get_goal first and copy its goal_id
         "resume",
         "complete",
         "blocked"
-      ],
-      "description": "edit | pause | resume | complete | blocked"
+      ]
     },
     "objective": {
-      "description": "Replacement objective; valid only with action edit.",
+      "description": "New objective; edit only.",
       "type": "string"
     },
     "max_goal_rounds": {
-      "description": "Replacement round cap; valid only with action edit. Raise it to give a goal that ran out of rounds more; see get_goal for roundsStarted.",
+      "description": "New round cap; edit only.",
       "type": "number"
     },
     "blocked_reason": {
-      "description": "Concrete blocking condition; required only with action blocked.",
+      "description": "The blocking condition; blocked only.",
       "type": "string"
     }
   },
@@ -926,8 +833,7 @@ Update the exact current goal revision. Call get_goal first and copy its goal_id
     "goal_id",
     "revision",
     "action"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -940,25 +846,23 @@ plugin，套件 harness/packages/nexus-plugin-plan-mode
 描述：
 
 ```text
-只在計劃模式下使用。提交計劃供人評審，獲准後離開計劃模式。送完整的 Markdown 計劃，以一個為計劃命名的 # 標題開頭。對方可以批准（從你的下一步起執行），也可以要求你繼續規劃——那時反饋會從這個工具的結果回來，改完再提交一次。
+Plan mode only: submit your plan for review. If approved, execute it from your next step; otherwise the result carries feedback — revise and resubmit.
 ```
 
 參數：
 
 ```json
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
     "plan": {
       "type": "string",
-      "description": "完整的計劃，Markdown，以一個為計劃命名的 # 標題開頭。"
+      "description": "The full Markdown plan, starting with a # title that names it."
     }
   },
   "required": [
     "plan"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -971,14 +875,13 @@ plugin，套件 harness/packages/nexus-plugin-present
 描述：
 
 ```text
-Declare existing files as final deliverables for the user. Use it when the user needs a separate file, especially Office documents, spreadsheets, and slide decks; prefer your final response when that suffices. The user opens the current files; their contents are not copied.
+Declare existing files as final deliverables when the user needs a separate file, such as an Office document; otherwise answer in your reply.
 ```
 
 參數：
 
 ```json
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
     "files": {
@@ -988,25 +891,23 @@ Declare existing files as final deliverables for the user. Use it when the user 
         "properties": {
           "path": {
             "type": "string",
-            "description": "Path of an existing regular file. Relative paths use the Session working directory."
+            "description": "Existing file; relative paths start at the working directory."
           },
           "description": {
-            "description": "Brief description for the user.",
+            "description": "Short description, in their language.",
             "type": "string"
           }
         },
         "required": [
           "path"
-        ],
-        "additionalProperties": false
+        ]
       },
-      "description": "Usually the 1-2 most important deliverables; at most 4 per call."
+      "description": "Usually 1-2 deliverables; at most 4."
     }
   },
   "required": [
     "files"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -1026,7 +927,6 @@ plugin，套件 harness/packages/nexus-plugin-quickjs
 
 ```json
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
     "code": {
@@ -1036,33 +936,31 @@ plugin，套件 harness/packages/nexus-plugin-quickjs
   },
   "required": [
     "code"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
 ## submit-record
 
-plugin，套件 harness/packages/nexus-plugin-submit-record
+plugin，套件 harness/packages/nexus-plugin-submit-record。**出廠停用**，patch 寫 `disabled: false` 才有。
 
 ### `submit_record`
 
 描述：
 
 ```text
-把湊齊的欄位寫成目標檔案的一列。**欄位缺了就先用 ask_user_question 問人，不要自己編、不要留空送出。**送出一定要經過人核准，所以你會停一下；被拒絕時不要換個路徑再送一次，去問人為什麼。欄名要跟檔案表頭一致；檔案不存在時會用你這次給的鍵當表頭建起來。
+Append one record as a row of a CSV file. Ask with ask_user_question for any missing field; never invent or leave one blank. It needs human approval; if rejected, do not retry at another path — ask why.
 ```
 
 參數：
 
 ```json
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
     "file_path": {
       "type": "string",
-      "description": "目標檔案的絕對路徑，例如 \"/visitors.csv\"。不存在就會被建出來。"
+      "description": "Absolute path, e.g. \"/visitors.csv\". Created if missing."
     },
     "record": {
       "type": "object",
@@ -1072,14 +970,13 @@ plugin，套件 harness/packages/nexus-plugin-submit-record
       "additionalProperties": {
         "type": "string"
       },
-      "description": "這一列的欄位，鍵是欄名、值是欄位內容。值一律是字串。"
+      "description": "Column name to value (strings); names must match the file header."
     }
   },
   "required": [
     "file_path",
     "record"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```
 
@@ -1099,7 +996,6 @@ Record the task list for multi-step work; skip it for single-step tasks. Every c
 
 ```json
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
     "todos": {
@@ -1108,8 +1004,7 @@ Record the task list for multi-step work; skip it for single-step tasks. Every c
         "type": "object",
         "properties": {
           "content": {
-            "type": "string",
-            "description": "What the task is — a short imperative line."
+            "type": "string"
           },
           "status": {
             "type": "string",
@@ -1117,22 +1012,18 @@ Record the task list for multi-step work; skip it for single-step tasks. Every c
               "pending",
               "in_progress",
               "completed"
-            ],
-            "description": "pending (not started) | in_progress (now) | completed (done)."
+            ]
           }
         },
         "required": [
           "content",
           "status"
-        ],
-        "additionalProperties": false
-      },
-      "description": "The COMPLETE task list, replacing any previous list."
+        ]
+      }
     }
   },
   "required": [
     "todos"
-  ],
-  "additionalProperties": false
+  ]
 }
 ```

@@ -1,0 +1,8 @@
+# 把出廠停用的三列（`echo`、`goal`、`submit-record`，#3515）掛回來：跟部署方用 `--patch` 打開它們之後組出來的相同。
+# 讀它的是驗這三個功能本身的測試；要驗「出廠長什麼樣」的測試不要疊它。
+- id: echo
+  disabled: false
+- id: goal
+  disabled: false
+- id: submit-record
+  disabled: false
