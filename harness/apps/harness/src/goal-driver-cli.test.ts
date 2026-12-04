@@ -33,6 +33,7 @@ import type { NexusAgentHandle } from './agent-factory.js';
 import { OPTIONAL_ROWS_PATCH, shippedPluginsWithOptionalRows } from './fixtures.js';
 import { goalId, SessionRegistry } from '@nexus/core';
 import { createGoalPlugin, goalCoreOf, goalPlugin } from './goal.fixture.js';
+import { startScriptedServe } from './scripted-serve.js';
 import { GOALS_SERVICE, renderGoalRoundPrompt } from '@nexus/goal';
 import type { GoalServices } from '@nexus/goal';
 
@@ -569,6 +570,26 @@ describe('披露', () => {
     expect(formatGoalDriverDisclosure(true)).toContain('也沒有給 --max-goal-rounds');
   });
 
+  it('出貨組成沒掛 goal：兩個入口預設的那一行都說沒有作用，不說開啟', async () => {
+    const { printer, out } = recorder();
+    await runCli({
+      argv: ['--goal-driver', '看一下'],
+      input: new PassThrough(),
+      output: new PassThrough(),
+      printer,
+      env: {},
+    });
+    const served: string[] = [];
+    const server = await startScriptedServe([{ content: '好。' }], {
+      log: (line) => served.push(line),
+    });
+    await server.close();
+    for (const said of [out.join('\n'), served.join('\n')]) {
+      expect(said).toContain('續行：沒有作用（goal 那一列沒掛');
+      expect(said).not.toContain('續行：開啟');
+    }
+  });
+
   it('runCli 印的那一行帶著真的生效值', async () => {
     const { printer, out } = recorder();
     await runCli({
@@ -605,8 +626,9 @@ describe('披露', () => {
       env: {},
     });
     const said = out.join('\n');
-    // 披露照樣說「開啟」——旗標真的開著，說謊的披露比沒有披露更糟。
-    expect(said).toContain(formatGoalDriverDisclosure(true, SHIPPED_ROUND_CAP));
+    // 旗標開著也沒有目標可續，披露要照實講，不能說「開啟」。
+    expect(said).toContain(formatGoalDriverDisclosure(true, SHIPPED_ROUND_CAP, 'cli', false));
+    expect(said).not.toContain('續行：開啟');
     // 但一輪都沒排，也沒有任何抱怨。
     expect(said).not.toContain('[續行] 第');
     expect(said).not.toContain('[續行] 排下一輪時出事');

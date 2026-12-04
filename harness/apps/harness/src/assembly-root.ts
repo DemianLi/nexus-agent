@@ -786,13 +786,18 @@ export const THREAD_ID = 'cli';
  * @param on - 續行開著沒有。
  * @param roundCap - 操作者那條上限與它的來源；省略即沒有（那一列關掉、CLI 也沒給旗標）。
  * @param entry - 哪個入口；預設 CLI。
+ * @param hasGoals - 這次組裝掛沒掛目標（`goal` 那一列，出廠停用）。沒掛時旗標開關都一樣：沒有目標可續。
  * @returns 那一行。
  */
 export function formatGoalDriverDisclosure(
   on: boolean,
   roundCap?: GoalRoundCap,
   entry: 'cli' | 'serve' = 'cli',
+  hasGoals = true,
 ): string {
+  if (!hasGoals) {
+    return '續行：沒有作用（goal 那一列沒掛，沒有目標可續；在 --patch 覆寫檔把它寫成 disabled: false 打開）';
+  }
   const own = `目標自己的 max_goal_rounds（模型在 create_goal 填的，沒填就是 ${DEFAULT_MAX_GOAL_ROUNDS}）`;
   const limits =
     roundCap === undefined

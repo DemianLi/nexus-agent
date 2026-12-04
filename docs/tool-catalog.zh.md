@@ -1,7 +1,7 @@
 # 工具 schema 目錄
 
 [`tool-catalog.md`](tool-catalog.md) 的中文對照版，給不讀英文的開發者看。**模型收到的是英文**，以英文為準；這份不出貨、不進評估。
-改工具的描述或參數說明時，同一個 PR 一起改這裡。CI 只比對兩份的章節標題，不比對內容。型別、必填與 enum 看英文版。
+改工具的描述或參數說明時，同一個 PR 一起改這裡。CI 只比對兩份的章節標題，不比對內容。型別、必填與 enum 看英文版；英文版沒給說明的參數標「（沒有參數說明）」。
 
 ## 基座（deepagents）
 
@@ -123,13 +123,13 @@
 送訊息給一個代理：它在下一步收到；閒著的話會開一輪。只回報投遞結果。
 
 - `agent_id`：你的背景子代理；你是可續行子代理時也可以是父代理。
-- `message`：訊息內容。
+- `message`：（沒有參數說明）
 
 ### `subagent`
 
 把多步驟任務交給有自己上下文的子代理。它只看得到你的提示：寫齊細節，說明要回什麼。結果由你自己轉述。代理類型：general-purpose（研究與多步驟工作，用你的工具）。子代理預設在背景跑，除非 `run_in_background` 是 false。
 
-- `description`：任務內容。
+- `description`：（沒有參數說明）
 - `subagent_type`：上面列的代理類型。
 - `run_in_background`：預設 true，立刻回 id。false 則等結果。
 
@@ -154,7 +154,7 @@
 
 需要使用者做決定、在選項間挑，或要一項你自己拿不到的資訊時問使用者。不要猜。
 
-- `questions`：問題清單。
+- `questions`：（沒有參數說明）
 - `questions[].id`：答案的鍵。
 - `questions[].question`：具體問題。
 - `questions[].header`：短標題。
@@ -190,7 +190,7 @@
 
 - `goal_id`：取自 `get_goal`。
 - `revision`：取自 `get_goal`。
-- `action`：要做的動作。
+- `action`：（沒有參數說明）
 - `objective`：新的目標內容，只給 `edit`。
 - `max_goal_rounds`：新的輪數上限，只給 `edit`。
 - `blocked_reason`：阻礙條件，只給 `blocked`。
@@ -234,6 +234,6 @@
 
 多步驟工作記任務清單；單步任務不用。每次呼叫**整份取代**。正在做的標 `in_progress`（只有真的並行才可同時多個）。做完立刻標 `completed`。
 
-- `todos`：任務清單。
-- `todos[].content`：任務內容。
-- `todos[].status`：狀態。
+- `todos`：（沒有參數說明）
+- `todos[].content`：（沒有參數說明）
+- `todos[].status`：（沒有參數說明）

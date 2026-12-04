@@ -11,7 +11,7 @@ description: "出廠停用 `echo`、goal、`submit_record` 三列（`/goal` 與 
 
 - **出廠停用三列**，CLI 與 serve 都一樣：
   - `goal`：`create_goal`、`get_goal`、`update_goal` 三支工具與 `/goal` 命令不在，目標不會自己續行。`--goal-driver`、`--max-goal-rounds`、`--no-goal-driver`
-    照樣收，但沒有目標域時什麼都不做；啟動時印的「續行」那一行不會跟著改。
+    照樣收，但沒有目標域時什麼都不做；啟動時印的「續行」那一行改說「沒有作用」。
   - `submit-record`：`submit_record` 工具與它的核准閘門一起不在。出廠啟用的列因此沒有任何一位登記的核准閘門。
   - `echo`：接線檢查用的工具不在。出廠假模型腳本的第一步改成呼叫 `ls`。
 - **系統提示詞與工具描述改成英文**。模型一律用繁體中文（zh-TW）回覆，只有使用者明確要求英文時才用英文；舊版沒有這條規則。

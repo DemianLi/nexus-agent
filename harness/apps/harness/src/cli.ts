@@ -1393,7 +1393,9 @@ async function runLaunched(
     }
     // 第七行：**這一輪結束之後還會不會有下一輪**。前六行講的是東西往哪裡去，這一行講
     // 的是誰在推——而那是 `--goal-driver` 落地之後畫面上唯一看得出來的差別。
-    printer.log(formatGoalDriverDisclosure(invocation.goalDriver, goalRoundCap));
+    printer.log(
+      formatGoalDriverDisclosure(invocation.goalDriver, goalRoundCap, 'cli', goals !== undefined),
+    );
 
     const driver = invocation.goalDriver
       ? goalDriverPort(
