@@ -10,17 +10,14 @@
  */
 
 import type { StructuredToolInterface } from '@langchain/core/tools';
-import { Context } from '@nexus/cordis';
-import Loader from '@nexus/cordis-plugin-loader';
 import type { FsLookup, FsService } from '@nexus/fs';
-import { createFsLookupProvider } from '@nexus/fs/provider';
 import { checkSharedAcrossThreads } from '@nexus/sdk';
 import type { ThreadStep } from '@nexus/sdk';
 import { langChainToolOf } from '@nexus/tool-adapter';
 import type { ToolExec } from '@nexus/tools';
 import { createToolsProvider } from '@nexus/tools/provider';
 import type { AnyBackendProtocol } from 'deepagents';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import * as submitRecord from './index.js';
 
@@ -28,11 +25,6 @@ interface Mounted {
   readonly tool: StructuredToolInterface;
   readonly files: ReadonlyMap<string, Map<string, string>>;
 }
-
-const opened: Context[] = [];
-afterEach(async () => {
-  for (const root of opened.splice(0)) await root.fiber.dispose();
-});
 
 /** 每條 thread 各一個假 backend（寫進自己的 Map）。 */
 function fakeBackendOver(files: Map<string, string>): AnyBackendProtocol {
@@ -77,20 +69,18 @@ async function mountFor(threads: readonly string[]): Promise<Mounted> {
       : { kind: 'ok', fs, address: { kind: 'root' } as never };
   };
   const tools = createToolsProvider();
-  const root = new Context();
-  opened.push(root);
-  await root.plugin(Loader);
-  Object.assign(root.loader.builtins, {
-    tools: tools.Provider,
-    fs: createFsLookupProvider(lookup).Provider,
-    'submit-record': submitRecord,
-  });
-  const create = (options: { id: string; name: string; config?: unknown }) =>
-    root.loader.create(options as never, null);
-  await create({ id: 'tools', name: 'cordis:tools' });
-  await create({ id: 'fs', name: 'cordis:fs' });
-  await create({ id: 'submit-record', name: 'cordis:submit-record', config: {} });
-  await root.loader.await();
+  submitRecord.apply(
+    {
+      tools: {
+        register: (tool: Parameters<typeof tools.adopt>[1]) => tools.adopt('submit-record', tool),
+        gate: (listener: Parameters<typeof tools.adoptGate>[1]) =>
+          tools.adoptGate('submit-record', listener),
+      },
+      fs: { forCall: lookup },
+    } as never,
+    {} as never,
+    new AbortController().signal,
+  );
   const entry = tools
     .entries()
     .find((item) => item.tool.name === submitRecord.SUBMIT_RECORD_TOOL_NAME);

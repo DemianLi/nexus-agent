@@ -72,12 +72,16 @@
  * @module
  */
 
-import type { Context } from '@nexus/cordis';
-import { fsToken } from '@nexus/fs';
-import type { FsLookup } from '@nexus/fs';
-import { defineManifest, injectOf, need, service } from '@nexus/sdk';
-import { refusal, toolsToken, zodTool } from '@nexus/tools';
-import type { NexusTool, NexusToolResult, ToolExec, ToolGateListener } from '@nexus/tools';
+import type { FsLookup, FsLookupService } from '@nexus/fs';
+import { defineHandle, defineManifestV2, definePluginV2 } from '@nexus/sdk/v2';
+import { refusal, zodTool } from '@nexus/tools';
+import type {
+  NexusTool,
+  NexusToolResult,
+  ToolExec,
+  ToolGateListener,
+  ToolRegistry,
+} from '@nexus/tools';
 import { resolveBackend } from 'deepagents';
 import type { BackendProtocolV2 } from 'deepagents';
 import { z } from 'zod';
@@ -264,52 +268,32 @@ export const submitRecordGate: ToolGateListener = (exec, next) =>
     ? { kind: 'ask', reason: '這一列要寫出去，先讓人看過' }
     : next();
 
-/** 插件在樹上的列用的名字（`ctx.fiber.runtime.name`，錯誤訊息、log 與相容層清單用）。 */
-export const name = 'submit-record';
+const tools = defineHandle<Required<Pick<ToolRegistry, 'register' | 'gate'>>>()('tools', '^2.0.0');
+const fs = defineHandle<Pick<FsLookupService, 'forCall'>>()('fs', '^2.0.0');
 
-/**
- * 要的服務：`tools`（**`^2.0.0`**：要有 `gate`）與 `fs`（`^2.0.0`）。範圍在這裡宣告，經 `Service.resolveIntercept` 合併，
- * 提供者的 `check` 讀得到；`tools` 提供者比 1.2.0 舊時，這一列在 `requires` 階段就掉，不會在「閘門沒掛」的狀態下起來。
- */
-export const inject = injectOf(need(toolsToken, '^2.0.0'), need(fsToken, '^2.0.0'));
+const configSchema = z.strictObject({});
 
-/** 這個插件的設定（manifest 的 `config`）：沒有資料設定。`strictObject`：未知欄位讓載入失敗。 */
-export const Config = z.strictObject({});
-
-export const manifest = defineManifest({
+export const manifest = defineManifestV2({
   id: 'submit-record',
   version: '0.1.0',
   owner: '平台團隊',
+  contract: 'v2',
   provides: [],
-  consumes: [
-    { token: toolsToken.name, range: '^2.0.0' },
-    { token: fsToken.name, range: '^2.0.0' },
-  ],
-  config: Config,
+  consumes: [tools, fs],
+  config: configSchema,
   // 換程式碼要重啟行程；沒有資料設定（唯一的協作者 fs 在呼叫當下才讀）。
   reload: { code: 'restart', config: 'next-thread' },
   capabilities: [],
 });
 
-/**
- * 掛上：把 `submit_record` 與它的核准閘門登記進行程級的工具登記處。
- *
- * **fs 查找在這裡抓進閉包**，列卸載之後經 `ctx` 取服務會拋，抓住的那份仍可呼叫。**呼叫當下才 `forCall`**：行程裡活著哪幾條
- * thread 是呼叫當下的事實，不是掛載當下的；`backend()` 也在那一次才讀（同 #694，排在提供者前面或後面都一樣）。
- *
- * **閘門缺席不是靜默跳過**：`gate` 在契約上是選填（舊提供者沒有它），但這個插件宣告了 `^1.2.0`，真的沒有就是接線壞了——
- * 當場拋，不讓一個沒有閘門的 `submit_record` 起來（那一條路上模型會直接把檔案寫出去）。
- *
- * @param ctx - 這一列的 Cordis context。
- */
-export function apply(ctx: Context): void {
-  const fs = service(ctx, fsToken);
-  const tools = service(ctx, toolsToken);
-  if (tools.gate === undefined) {
-    throw new Error(
-      'submit-record: tools 服務沒有 gate()（要 @nexus/tools ^2.0.0），不讓沒有核准閘門的 submit_record 起來。',
-    );
-  }
-  tools.register(createSubmitRecordTool((invocation) => fs.forCall(invocation)));
-  tools.gate(submitRecordGate);
-}
+export const plugin = definePluginV2({
+  manifest,
+  apply(handles) {
+    const { tools: registry, fs: lookup } = handles;
+    // 閘門先登記：登記不上就不讓沒人擋的 `submit_record` 起來。
+    registry.gate(submitRecordGate);
+    registry.register(createSubmitRecordTool((invocation) => lookup.forCall(invocation)));
+  },
+});
+
+export const apply = plugin.apply;

@@ -16,7 +16,6 @@ import { repositoryRoot } from './package-invariants.js';
 
 const KNOWN: Readonly<Record<string, readonly string[]>> = {
   '#3415': ['@nexus/plugin-system-prompt｜ctx.effect'],
-  '#3465': ['@nexus/plugin-mcp｜thread.gate', '@nexus/plugin-submit-record｜tools.gate'],
   '#3413': [
     '@nexus/plugin-workspace-changes｜registry.lifecycle.onDispose',
     '@nexus/plugin-workspace-changes｜registry.services.get(gitStarter)',
@@ -76,14 +75,14 @@ describe('組合模式缺口的靜態清冊（#3474）', () => {
 
   it('突變：Rust 的 HOST_SERVICES 少一個名字，缺口多出來', async () => {
     const source = readFileSync(KERNEL_HOST, 'utf8');
-    const mutated = source.replace('("fs", provider::<FsHost>),', '');
-    expect(rustHostServices(mutated)).not.toContain('fs');
+    const mutated = source.replace('("sessionLookup", provider::<SessionLookupHost>),', '');
+    expect(rustHostServices(mutated)).not.toContain('sessionLookup');
     const added = gapsOf(uses, await currentSupply(mutated)).filter((one) => !known.includes(one));
-    expect(added).toContain('@nexus/plugin-submit-record｜服務 fs');
+    expect(added).toContain('@nexus/plugin-goal｜服務 sessionLookup');
   });
 
   it('突變：一顆插件多取一項不存在的服務，缺口多出來', async () => {
-    const target = targets.find((one) => one.id === '@nexus/plugin-submit-record')!;
+    const target = targets.find((one) => one.id === '@nexus/plugin-goal')!;
     const entry = target.entries[0]!;
     const source = readFileSync(entry, 'utf8');
     const mutated = source.replace(
@@ -95,17 +94,18 @@ describe('組合模式缺口的靜態清冊（#3474）', () => {
       [entry]: `import { defineToken } from '@nexus/sdk';\n${mutated}`,
     });
     const added = gapsOf(changed, supply).filter((one) => !known.includes(one));
-    expect(added).toEqual([
-      '@nexus/plugin-submit-record｜nope.ping',
-      '@nexus/plugin-submit-record｜服務 nope',
-    ]);
+    expect(added).toEqual(['@nexus/plugin-goal｜nope.ping', '@nexus/plugin-goal｜服務 nope']);
   }, 120_000);
 
   it('缺口卡補上能力而名單沒縮：紅', () => {
-    const closed: Supply = { ...supply, handles: new Map([...supply.handles, ['tools', 'raw']]) };
+    const closed: Supply = {
+      ...supply,
+      services: new Set([...supply.services, 'ctx']),
+      handles: new Map([...supply.handles, ['ctx', 'raw']]),
+    };
     expect(gapsOf(uses, closed)).not.toEqual(known);
     expect(known.filter((one) => !gapsOf(uses, closed).includes(one))).toContain(
-      '@nexus/plugin-submit-record｜tools.gate',
+      '@nexus/plugin-system-prompt｜ctx.effect',
     );
   });
 

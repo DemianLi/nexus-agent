@@ -70,6 +70,8 @@ export interface ToolsProviderHandle {
     tool: NexusTool | StructuredToolInterface,
     options?: ToolRegisterOptions,
   ): () => void;
+  /** 不經 Cordis 的 `ctx.tools.gate` 登記一位核准閘門 listener：`source` 由呼叫端指名。回收回這一筆的函式。 */
+  adoptGate(source: string, listener: ToolGateListener): () => void;
   /** 不經 Cordis 的 `ctx.tools.onResult` 登記一位 `tools/result` 觀察者：`source` 由呼叫端指名。回收回這一筆的函式。 */
   adoptResult(source: string, listener: ToolResultListener): () => void;
   /**
@@ -134,6 +136,15 @@ export function createToolsProvider(options: ToolsProviderOptions = {}): ToolsPr
     };
   }
 
+  function addGate(source: string, listener: ToolGateListener): () => void {
+    const entry: ToolGateEntry = { listener, source };
+    gateItems.push(entry);
+    return () => {
+      const index = gateItems.indexOf(entry);
+      if (index >= 0) gateItems.splice(index, 1);
+    };
+  }
+
   function addResult(source: string, listener: ToolResultListener): () => void {
     const entry: ToolResultEntry = { listener, source };
     resultItems.push(entry);
@@ -186,14 +197,7 @@ export function createToolsProvider(options: ToolsProviderOptions = {}): ToolsPr
     gate(listener: ToolGateListener): () => void {
       const caller = this.ctx.fiber;
       const source = caller.entry?.id ?? caller.runtime?.name ?? '(未知)';
-      return this.ctx.effect(() => {
-        const entry: ToolGateEntry = { listener, source };
-        gateItems.push(entry);
-        return () => {
-          const index = gateItems.indexOf(entry);
-          if (index >= 0) gateItems.splice(index, 1);
-        };
-      }, 'tools.gate()');
+      return this.ctx.effect(() => addGate(source, listener), 'tools.gate()');
     }
 
     onResult(listener: ToolResultListener): () => void {
@@ -222,6 +226,7 @@ export function createToolsProvider(options: ToolsProviderOptions = {}): ToolsPr
   return {
     Provider: ToolsRegistryService,
     adopt: add,
+    adoptGate: addGate,
     adoptResult: addResult,
     adoptThreadSource: (source, threadSource, sourceOptions) =>
       addThreadSource(source, threadSource, sourceOptions)(),

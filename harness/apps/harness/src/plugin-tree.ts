@@ -105,7 +105,7 @@ import type { SystemPrompt, SystemPromptAssembly } from '@nexus/system-prompt';
 import type { SkillSourceEntry } from '@nexus/skills/provider';
 import { createToolsProvider } from '@nexus/tools/provider';
 import type { ToolsProviderHandle } from '@nexus/tools/provider';
-import type { ToolRegisterOptions } from '@nexus/tools';
+import type { ToolGateListener, ToolRegisterOptions } from '@nexus/tools';
 import type { ToolEntry } from '@nexus/tools/provider';
 import semver from 'semver';
 
@@ -123,7 +123,15 @@ import type {
 import { ThreadSessions } from './thread-sessions.js';
 import { installV2Adapter } from './v2-adapter.js';
 import { DEFAULT_THREAD_SERVICE_GRANTS, deniedThreadServices } from './thread-service-grants.js';
+import { tightenOnlyGate } from './tighten-only-gate.js';
+import { DEFAULT_TOOL_GATE_GRANTS } from './tool-gate-grants.js';
+import type { ToolGateGrants } from './tool-gate-grants.js';
 import type { ThreadServiceGrants } from './thread-service-grants.js';
+
+declare const authorized: unique symbol;
+
+/** 查過授權、包成只能更嚴的閘門；只有 {@link PluginTree.authorizeKernelGate} 造得出來。 */
+export type AuthorizedGate = ToolGateListener & { readonly [authorized]: true };
 
 /** 工具登記處那一列的 id。 */
 export const TOOLS_ROW_ID = 'tools' satisfies BuiltinRowId;
@@ -447,6 +455,8 @@ export interface PluginTreeOptions {
   readonly contained?: boolean;
   /** `tools.threadSource` 的授權表（#2533）。不給就是出廠那一份（{@link DEFAULT_THREAD_SERVICE_GRANTS}）。 */
   readonly threadServiceGrants?: ThreadServiceGrants;
+  /** 組合模式下拿得到工具閘門的模組（#3465）。不給就是出廠那一份（{@link DEFAULT_TOOL_GATE_GRANTS}）。 */
+  readonly toolGateGrants?: ToolGateGrants;
 }
 
 /** 一棵 Cordis 樹加上它的工具登記處與 Include。 */
@@ -455,6 +465,7 @@ export class PluginTree {
   #builtRoot?: Context;
   #context?: Promise<Context>;
   #threadServiceGrants: ThreadServiceGrants = DEFAULT_THREAD_SERVICE_GRANTS;
+  #toolGateGrants: ToolGateGrants = DEFAULT_TOOL_GATE_GRANTS;
   /** 樹上的列 id → 模組 specifier，每次 {@link sync} 依清單換一份：`tools.threadSource` 據它查授權表。 */
   #modules = new Map<string, string>();
   #provider = createToolsProvider({
@@ -516,6 +527,7 @@ export class PluginTree {
     if (options.threadServiceGrants !== undefined) {
       this.#threadServiceGrants = options.threadServiceGrants;
     }
+    if (options.toolGateGrants !== undefined) this.#toolGateGrants = options.toolGateGrants;
     this.#fsLookup = createFsLookupProvider(
       (config) => this.#threadSessions.fsForCall(config),
       (threadId) => this.#threadSessions.fsForThread(threadId),
@@ -594,7 +606,7 @@ export class PluginTree {
 
   /**
    * 替核心掛上的那一列登記一個逐條 thread 的工具來源：服務授權照那一列的模組查 `thread-service-grants.ts`。交給來源的 `ToolThread`
-   * 就是相容層那一份，只有 `gate` 拋錯（組合模式的閘門在 #3465 之前沒有授權）。
+   * 就是相容層那一份，只有 `gate` 跟 {@link authorizeKernelGate} 走同一道：查授權、只能更嚴。
    *
    * @returns 收回這一筆的函式。
    */
@@ -609,12 +621,27 @@ export class PluginTree {
       (thread) =>
         threadSource({
           ...thread,
-          gate: () => {
-            throw new Error(`${rowId} 沒有授權：組合模式下的 thread.gate() 要等 #3465`);
-          },
+          gate: (listener) => thread.gate(this.authorizeKernelGate(rowId, listener)),
         }),
       options,
     );
+  }
+
+  authorizeKernelGate(rowId: string, listener: ToolGateListener): AuthorizedGate {
+    if (!this.#kernelMode) throw new Error(`${rowId} 不是核心掛的列：這棵樹沒開組合模式`);
+    const module = this.#modules.get(treeId(rowId));
+    if (module === undefined || !this.#toolGateGrants.has(module)) {
+      throw new Error(`${rowId} 沒有授權拿工具閘門，gate 回 Denied`);
+    }
+    return tightenOnlyGate(rowId, listener) as AuthorizedGate;
+  }
+
+  adoptKernelGate(rowId: string, gate: AuthorizedGate): () => void {
+    return this.#provider.adoptGate(treeId(rowId), gate);
+  }
+
+  kernelGates(rowId: string): number {
+    return this.#provider.gates().filter((entry) => entry.source === treeId(rowId)).length;
   }
 
   kernelThreadSources(rowId: string): number {
