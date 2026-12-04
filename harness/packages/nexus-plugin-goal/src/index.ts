@@ -53,24 +53,12 @@
  *
  * ## 新契約的插件（`@nexus/sdk/v2`，[#3413](https://github.com/DemianLi/nexus-agent/issues/3413)）
  *
- * 具名匯出 `manifest`／`plugin`／`apply`／`Config`，**沒有 default**；`src/` 的產品檔不 import `@nexus/core` 與 `@nexus/cordis*`。
- * 這是第一個**插件提供、宿主消費、而且狀態是逐份日誌**的服務：
+ * 具名匯出 `manifest`／`plugin`／`apply`／`Config`，**沒有 default**。
  *
- * - **`goals` 由這一列提供**（`manifest.provides`，契約 `1.1.0`，`onActivationChanged` 從 1.1.0 起）：`apply` 回傳 {@link createGoalCore}
- *   的那個普通物件，宿主組 thread 時把它折進 `registry.services`（同 #1456 的 `feedback`）。
- * - **逐份日誌的 `GoalService` 是 lazy 的**（#1486）：第一次被問到某份 root 日誌時才建，存在 `apply` 閉包裡的 `WeakMap<SessionLog, GoalService>`。
- *   三個入口——工具（`sessionLookup.forCall` 回的 root 日誌）、`/goal`（命令執行器交的 `sessionLog`）、宿主（`goals.serviceFor(log)`）——都出自
- *   **同一次 `apply`** 的閉包，所以一份日誌只有一個服務；列重載之後，開著的 thread 手上三樣還是舊閉包的（組 thread 時在同一個臨界區取的快照），
- *   新閉包只會被新 thread 問到。訂閱與閉包**不掛在卸載的回收上**，列卸載不會撤掉開著的 thread 的狀態（決議 §3-2 第 6 條）。
  * - **`goals.attached()` 沒了**：`WeakMap` 列舉不了，而服務折進每條 thread 之後各條 thread 也不該看見彼此的服務。
  * - **行為改變（只在產品路徑走不到的那幾條上，Q2）**：`/goal` 的「接了幾份」（`goalAmbiguousMessage`）與兩句「沒接上」（`GOAL_NOT_ATTACHED_MESSAGE`、
  *   root 那條的 `GOAL_TOOL_NO_SERVICE_MESSAGE`）拿掉了——lazy 之後服務一定建得出來，產品上一次組裝也只有一份 root。**工具層非 root 的那一句還在**
  *   （`GOAL_TOOL_NOT_ROOT_MESSAGE`，文字沿用原句）：直接帶子代理的 `checkpoint_ns` 呼叫真工具今天就走得到。
- *
- * 要的三個 handle 寫在 `manifest.consumes`：`tools`（`^2.1.0`，三顆工具一律 `rootOnly` 並帶 `outputSchema`）、`commands`（`^1.1.0`）、
- * `sessionLookup`（`^1.0.0`）。相容層的測試外殼（`harness/apps/harness/src/goal.fixture.ts` 給 harness 的測試，這個套件自己的測試用
- * `goal-shell.test.helper.ts`，同 todo、feedback 的前例）與 `apply` 共用同一份 lazy 核心（{@link createGoalCore}）與 {@link mountGoal}，
- * 只有「這次呼叫的會話怎麼來」那一格不同。
  *
  * @see [#126](https://github.com/DemianLi/nexus-agent/issues/126)
  * @module
@@ -216,12 +204,10 @@ export interface GoalCore {
 }
 
 /**
- * 逐份日誌的 lazy 核心：`WeakMap<SessionLog, GoalService>` 與建服務的那一步。**`apply` 與相容層的測試外殼共用這一份**。
+ * 逐份日誌的 lazy 核心：`WeakMap<SessionLog, GoalService>` 與建服務的那一步。
  *
  * **狀態全在這個函式的閉包裡**——模組層級一格都沒有。同一個 process 裡兩次掛載各有各的 `WeakMap`，症狀是一條 thread 的 `/goal pause` 暫停到另一條
  * thread 的目標，那條路由 {@link #459} 拆掉之後不能回來。
- *
- * **訂閱不掛在卸載的回收上**：列卸載之後開著的 thread 仍會來問（它手上的三個入口是組 thread 時取的快照）。
  *
  * @param config - 驗過的設定。
  * @param seams - 時鐘與 id 工廠；產品路徑上是空的。
@@ -289,8 +275,7 @@ export interface GoalMountHost {
 }
 
 /**
- * 把三顆工具與 `/goal` 掛上去。**`apply`（{@link createGoalApply}）與相容層的測試外殼（`harness/apps/harness/src/goal.fixture.ts`）共用這一份**：
- * 兩邊唯一不同的是「這次呼叫的會話怎麼來」（`host.forCall`），所以工具本體、命令 handler 與 lazy 核心只有一個出處。
+ * 把三顆工具與 `/goal` 掛上去。
  *
  * @param host - 登記處與會話查找。
  * @param core - {@link createGoalCore} 的結果。
@@ -342,15 +327,12 @@ export const manifest = defineManifestV2({
   provides: [goals],
   consumes: [tools, commands, sessionLookup],
   config: Config,
-  // 換程式碼要重啟行程；設定一改，下一條 thread 看到新的上限與政策，開著的不動（#1405、決議 §3-2 第 6 條）。
   reload: { code: 'restart', config: 'next-thread' },
   capabilities: [],
 });
 
 /**
  * 造一個帶測試縫的 `apply`。產品路徑上的 {@link apply} 就是 `createGoalApply()`。
- *
- * 回傳的 `goals` 是 {@link createGoalCore} 的普通物件，方法閉包住核心的狀態，不依賴列還掛著。
  *
  * @param seams - 時鐘與 id 工廠。
  * @returns 可以放進 {@link definePluginV2} 的 `apply`。
@@ -364,7 +346,6 @@ export function createGoalApply(seams: GoalSeams = {}): PluginV2<typeof manifest
         {
           registerTool: (goalTool, options) => void registry.register(goalTool, options),
           registerCommand: (definition) => void slash.register(definition),
-          // **呼叫當下才 `forCall`**。
           forCall: (exec) => sessions.forCall(exec),
         },
         core,

@@ -1,10 +1,4 @@
 /**
- * goal 這一次掛載（[#1486](https://github.com/DemianLi/nexus-agent/issues/1486)、#3413）：manifest、lazy 的服務、兩條 thread 同時活著。
- *
- * 這一檔直接呼叫 `plugin.apply`，handle 是記下登記的小替身，會話挑法用真的 `pickSessionForCall`。新契約的一致性套件走真的內核加真的葉子，
- * 要組合行程，住在 `harness/apps/harness`（`kernel-conformance.integration.batch5a.test.ts`）。和 `index.test.ts`（相容層外殼上的域語意）分工：
- * 那邊問「目標這個域怎麼運作」，這邊問「掛上之後，服務什麼時候出生、跟著誰、兩條 thread 會不會串」。
- *
  * **測試檔不受 SDK lint 管**（`PLUGIN_LINT_IGNORES`），所以這裡可以 import `@nexus/core` 造日誌與挑法；`src/index.ts` 不行。
  */
 
@@ -28,7 +22,6 @@ interface Mounted {
   readonly tool: (name: string) => StructuredToolInterface;
   /** 以某條 thread 的身分打 `/goal <input>`：回命令答的字。 */
   readonly command: (thread: string, input: string) => string;
-  /** 撤掉這次掛載：abort `signal`。 */
   readonly unload: () => void;
 }
 
@@ -219,7 +212,6 @@ describe('lazy：服務在第一次被問到才出生，跟著日誌而不是跟
     mounted.unload();
     service.create({ objective: '卸載之後還能建' });
     expect(service.get()?.objective).toBe('卸載之後還能建');
-    // 手上抓著的核心（thread 組裝時取的快照）卸載後再被問到新日誌：核心不依賴掛載，所以不拋。
     expect(() => mounted.goals.serviceFor(later)).not.toThrow();
   });
 });

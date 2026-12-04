@@ -37,7 +37,6 @@ const TOOL_NAMES = [GOAL_CREATE_TOOL_NAME, GOAL_GET_TOOL_NAME, GOAL_UPDATE_TOOL_
 
 type Bindings = ReturnType<KernelConformanceTarget['bindings']>;
 
-/** `leaks` 列的 handle 登記了卻不交 disposer（突變用）。 */
 function bindings(leaks: readonly string[] = []): Bindings {
   const live = new Set<object>();
   const take = (scope: RowScope, name: string): (() => void) => {

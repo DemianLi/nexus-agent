@@ -7,7 +7,7 @@
  * | 角色 | 是誰 | 依賴什麼 |
  * | --- | --- | --- |
  * | 定義 | 這個套件：`goals` 的 token 與結構介面、折疊（`applyGoalEvent`…）、續行輪次的提示文字、目標視圖的型別 | `@nexus/sdk`，與 `@nexus/core` 的詞彙（見下） |
- * | 提供者 | `@nexus/plugin-goal`，清單上一列新契約插件：`manifest.provides` 宣告 `goals`，`apply` 回傳普通物件 | 這個套件、`@nexus/sdk`、`@nexus/session`、`@nexus/tools`、`@nexus/commands` |
+ * | 提供者 | `@nexus/plugin-goal` | 這個套件、`@nexus/sdk`、`@nexus/session`、`@nexus/tools`、`@nexus/commands` |
  * | 消費者 | 宿主（`harness/apps/harness`）：組 thread 時把服務折進 `registry.services`，續行排程器、逐出判斷與 pump 讀它 | 這個套件；**不 import 提供者套件**（決議 §3-4 第 16 條） |
  *
  * ## 偏離登記
