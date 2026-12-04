@@ -45,7 +45,6 @@ export interface RowScope {
   /** 內核給這一列的 key：一個 fiber 一個，同一個插件在先掛後卸的期間會有兩個。 */
   readonly row: number;
   readonly signal: AbortSignal;
-  /** 這一列的 manifest 宣告要訂閱的事件名。 */
   readonly subscribes: readonly string[];
   /** 把一個 disposer 交給這一列保管；這一列已經收掉就拋 `Error`（訊息含 `Expired`）。 */
   defer(dispose: () => void | Promise<void>): void;
@@ -304,7 +303,6 @@ export class KernelLeaf {
         },
       };
       const handles: Record<string, unknown> = {};
-      // 內核點名的只有 manifest 的 `consumes`；`log` 每列都有，`events` 給有宣告訂閱的列。
       const events = rowScope.subscribes.length > 0 ? ['events'] : [];
       for (const name of new Set([...handleNames, 'log', ...events])) {
         const provider = bindings.get(name);

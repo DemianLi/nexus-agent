@@ -90,12 +90,12 @@
 - listener 收到的是同一個 Rust 型別的事件，名稱一樣、型別不同的不會互相收到。
 - 派發時先取一份 listener 的固定快照；派發途中新登記或收掉的不影響這一次。
 - **順序**照期望樹：父在子前面，同層照列在樹上的先後；不是照列掛的（`mount`、`Cx::plugin`）排在列後面、照掛上的先後；同一個 fiber 的照登記先後。重新 apply、被提交換掉的列位置不變；提交插列或換順序，切換時才套上，切換之前候選排在同層所有現行的 fiber 後面。
-- **emit 與 serial**：一個回完才呼叫下一個。每個 listener 各自接錯：一個回錯，內核記一筆 `ListenerFailed`，其他照跑，送的一方不會收到這個錯。本地 listener 全是同步呼叫，所以兩種跑起來一樣；差別要到跨行程的 listener 才看得出來（設計：emit 不等回覆、serial 逐個等，#3467）。
+- **emit 與 serial**：一個回完才呼叫下一個。每個 listener 各自接錯：一個回錯，內核記一筆 `ListenerFailed`，其他照跑，送的一方不會收到這個錯。本地 listener 全是同步呼叫，所以兩種跑起來一樣；差別要到跨行程的 listener 才看得出來（設計：emit 不等回覆、serial 逐個等，#3415）。
 - **waterfall**：listener 收前一個的結果、回下一個。停在第一個沒做完的（回錯或被重入），後面的不呼叫；呼叫方拿到 `Flow::Stopped`，帶停下前的值（最後一個做完的結果；一個都沒做完就是送進去的值），內核在 `ListenerFailed` 之後記一筆 `WaterfallStopped`，帶做完幾個與那個值的文字（`WaterfallEvent::record`）。
 - listener 派發途中又觸發自己（重入）時，那一次不呼叫它，記成 `ListenerFailed`。
 - **訂閱選項**：`from` 是主體前綴，內核在呼叫之前比送出方的主體（發事件那個 fiber 的主體，宿主送的是空主體），不符的當作沒訂。`once` 在第一次呼叫之前註銷，回錯也算；被篩掉的不消耗。
 - `internal/` 開頭的名稱只給內核用：插件不能登記、也不能送。內核自己的事件走 `drain_events`，不經事件匯流排。
-- **設計（C1–C3，K9、K10）**，還沒做：訂閱寫在 manifest；動態訂閱只能訂已宣告的事件；沒設 `from` 的訂閱也由內核按擁有者擋；發與聽是政策表上的能力、waterfall 另外授權並進稽核；葉子的訂閱與派發（#3467）。
+- **設計（C1–C3，K9、K10）**，內核這一層還沒做（TS 匯流排那一側的葉子訂閱見第 12 節）：訂閱寫在 manifest；動態訂閱只能訂已宣告的事件；沒設 `from` 的訂閱也由內核按擁有者擋；發與聽是政策表上的能力、waterfall 另外授權並進稽核；葉子的跨行程派發（#3415）。
 
 ## 8. 時限與計時器（已合併；列 A5、A6、A11）
 
@@ -162,7 +162,7 @@
 - **在橋上**（`composition/leaf_exec.rs`）：`begin{era, credential}`（組合行程呼叫，葉子原樣回）、`apply`／`dispose{row, era, seq}`（組合行程呼叫，結果 `null` 只代表收到，回錯算這道指令失敗）、`report{row, era, seq, outcome, message?}`（葉子呼叫）。世代與憑證放在 `begin`，不放進 `hello` 框，所以不升橋的協定版本、不動 `pair-vectors.json`。橋斷線是 `LeafLost`，擁有者接著呼叫 `revoke`。
 - **葉子列提供的服務**（已合併；#3463）：列在 manifest 宣告 `provides: [{name, version}]`（`Spec.provides`）。葉子回報 `applied` 的那一刻內核才替這一列提供（`Cx::provide_leaf`），之後照第 4 節的規則：同名、同主體重複提供當場拒（`AlreadyProvided`），提供者等消費者卸載完才收。服務表裡的值只記提供者是葉子的哪一列，物件留在葉子。消費者綁到葉子列提供的服務時，那一列的 `apply` 另帶 `bindings: {服務名: 提供者那一列}`，取自內核 committed 的綁定，葉子照它取物件、不自己挑。
 - **葉子那一側**（`apps/harness/src/kernel-leaf.ts`）：`apply` 的回傳要剛好是 `provides` 宣告的那幾個物件，少了、多了、不是物件，那一列報 `failed`。別列拿到的 handle 直接呼叫提供者的物件，每次讀屬性與呼叫之前先看提供者那一列收掉沒有，收掉了拋含 `Expired` 的錯。只做到同一個葉子裡；跨葉子、跨行程的服務呼叫還沒有。撤銷只包一層：讀到的非函式屬性值與方法回傳的物件都不再包。葉子把每個提供的服務都交進樹（`PluginTree.adoptKernelService`），時間在報 `applied` 之前，也就是內核接受這筆提供之前，所以會被內核以 `AlreadyProvided` 拒掉的那一列，卸載之前也在樹上。宿主取的服務名照 `readHostService` 讀，同名取先交進來的那一筆；`systemPrompt` 只交快照；其他名字折進每條 thread 的 `registry.services`。列卸載就撤掉；已經組好的 thread 手上的物件不收回。
-- **葉子列的事件訂閱**（已合併；#3467）：v2 manifest 宣告 `subscribes: [事件名]` 的列多拿一個 `events` handle（不寫進 `consumes`，內核看不到這個欄位），`events.on` 只收宣告過的名字，其他拋含 `Denied` 的錯。監聽者掛進對話行程每條 thread 的 TS 事件匯流排（`nexus-core/src/events.ts`），派發方式照那個事件的宣告；不經內核的事件匯流排，跨行程的派發還沒有。列卸載就撤掉，**已經組好的 thread 上也撤掉**（跟上一條提供的服務不同）；換上的新列只掛進之後組的 thread。
+- **葉子列的事件訂閱**（已合併；#3467）：v2 manifest 宣告 `subscribes: [事件名]` 的列多拿一個 `events` handle（不寫進 `consumes`，內核看不到這個欄位），`events.on` 只收宣告過的名字，其他拋含 `Denied` 的錯。監聽者掛進對話行程每條 thread 的 TS 事件匯流排（`packages/nexus-core/src/events.ts`），派發方式照那個事件的宣告；不經內核的事件匯流排，跨行程的派發還沒有。列卸載就撤掉，**已經組好的 thread 上也撤掉**（跟上一條提供的服務不同）；換上的新列只掛進之後組的 thread。
 - **逾時**：見第 8 節。apply 逾時、收尾逾時都是請求殺葉子，不是請求換世代；殺了、橋斷了，才由擁有者換世代。
 
 **驗證**：沿用 `docs/design/a10-prototype/` 的亂數產生器與那幾種故障注入（隨機的期望變動、殺葉子、重起、指令與回報延遲重排、回報重送），換成真的內核與兩種傳輸（記憶體佇列、真的橋）；I1、I2 每一步查，I3、I4 在葉子處理指令時查，I5 在靜止之後查：I1 沒有 Active 的列指向舊世代；I2 葉子活著時每個 Active 的列都在葉子上；I3 葉子 apply 時依賴已在；I4 葉子 dispose 時沒有依賴者還在；I5 靜止之後收斂到期望（失敗的列扣掉）。三個突變（不丟過時回報、撤除不原子、依賴順序不由內核排）各自讓其中一條紅。測試在 `tests/kernel_leaf.rs` 與 `tests/leaf_bridge.rs`。

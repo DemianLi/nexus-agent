@@ -885,7 +885,6 @@ const FOLD_STEPS = [
       registry.events.on('tools/result', listener as (...args: never[]) => void);
     }
   }),
-  // 事件訂閱：掛進這條 thread 的匯流排。跟上面幾格不同，列撤掉時開著的 thread 也收不到（`attach` 記著撤除）。
   foldStep(['subscriptions'], (registry, { subscriptions }) => {
     for (const subscription of subscriptions) {
       registry.lifecycle.onDispose(subscription.attach(registry.events));

@@ -16,7 +16,7 @@ function recordingRegistry(calls: string[]) {
   const registry = {
     tools: { register: () => calls.push('tools') },
     approvals: { gate: () => calls.push('gates') },
-    events: { on: () => calls.push('resultListeners') },
+    events: { on: () => calls.push('events.on') },
     middleware: {
       use: (_middleware: unknown, options?: { readonly last?: boolean }) =>
         calls.push(options?.last === true ? 'systemPrompt' : 'preSteps'),
@@ -74,9 +74,8 @@ describe('registerFolded：一列之內的折疊順序', () => {
     expect(calls).toEqual([
       'tools',
       'gates',
-      'resultListeners',
-      // `subscriptions` 也走 `events.on`，記成同一個名字。
-      'resultListeners',
+      'events.on',
+      'events.on',
       'preSteps',
       'systemPrompt',
       'projections',

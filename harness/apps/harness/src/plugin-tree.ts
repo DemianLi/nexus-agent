@@ -680,7 +680,6 @@ export class PluginTree {
     };
   }
 
-  /** 核心掛上的那一列現在訂閱著的事件名（診斷與測試用）。 */
   kernelSubscriptions(rowId: string): readonly string[] {
     return this.#subscriptionsOf(treeId(rowId)).map((subscription) => subscription.name);
   }
@@ -1672,7 +1671,6 @@ export async function mountDetached(mount: DetachedMount): Promise<RowContributi
           .resultListeners()
           .filter((entry) => entry.source === mount.id)
           .map((entry) => entry.listener),
-        // 訂閱只在組合模式的樹上有。
         subscriptions: [],
         preSteps: preSteps
           .preSteps()
