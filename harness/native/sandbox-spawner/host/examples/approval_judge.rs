@@ -1,7 +1,3 @@
-//! 單次核准判斷的時間：拿 `approval-vectors.json` 的每一筆重複判，規則先解好，量的是 `decide` 加 `settle`。
-//!
-//! `cargo run --release -p nexus-host --example approval_judge`
-
 use std::hint::black_box;
 use std::time::Instant;
 

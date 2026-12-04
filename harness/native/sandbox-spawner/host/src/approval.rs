@@ -1,7 +1,6 @@
-//! 核准的判斷（#2572）：宣告式閘門規則、管道與政策，一次呼叫收成放行、拒絕、不問人就收掉、或要問人。還沒有接線，沒有呼叫端。
+//! 核准的判斷：宣告式閘門規則、管道與政策，一次呼叫收成放行、拒絕、不問人就收掉、或要問人。
 //!
-//! 跟 TS 的 `gate-rules.ts`、`approval.ts`（`settleApproval`）判同一件事，兩邊讀同一份 `approval-vectors.json`。
-//! 規則是葉子交來的外來資料：[`parse_rule_set`] 認不得的形狀整組不收，判斷本身不遞迴、不 panic。
+//! 規則是葉子交來的外來資料：[`parse_rule_set`] 認不得的形狀整組不收（`names` 裡不是字串的元素只略過），判斷本身不遞迴、不 panic。
 
 use crate::json::Value;
 
@@ -37,7 +36,7 @@ struct Rule {
     outcome: Outcome,
 }
 
-/// 一位規則閘門。只由 [`parse_rule_set`] 造得出來。
+/// 一位規則閘門。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RuleSet {
     rules: Vec<Rule>,
@@ -52,7 +51,6 @@ pub struct Call<'a> {
     pub owner: Option<&'a str>,
 }
 
-/// 閘門鏈的答案。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Decision {
     Allow,
@@ -92,7 +90,6 @@ pub enum Refusal {
 }
 
 impl Refusal {
-    /// 拒絕碼。
     pub fn code(self) -> &'static str {
         match self {
             Refusal::ChannelNever | Refusal::PolicyNever => APPROVAL_POLICY_NEVER,
@@ -185,7 +182,6 @@ fn parse_rule(value: &Value) -> Result<Rule, RuleError> {
 }
 
 impl RuleSet {
-    /// 這一位對這次呼叫的答案：第一條比到的規則定案；沒比到或比到 `pass` 是 `None`（交給下一位）。
     fn answer(&self, call: Call<'_>) -> Option<Decision> {
         let rule = self.rules.iter().find(|rule| match &rule.when {
             Match::Names(names) => names.iter().any(|name| name == call.name),

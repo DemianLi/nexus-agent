@@ -1,5 +1,3 @@
-//! 核准的判斷：跑 TS 也在跑的 `approval-vectors.json`（`harness/packages/nexus-core/src/gate-rules.test.ts`）。
-
 use nexus_host::approval::{
     decide, parse_rule_set, settle, Call, Channel, Policy, RuleSet, Settlement,
     TOOL_DENIED_BY_LISTENER,
