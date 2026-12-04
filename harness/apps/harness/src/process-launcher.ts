@@ -275,7 +275,7 @@ export interface SupervisorLaunchInput {
   readonly frontEntry: string;
   readonly conversationEntry: string;
   readonly serveArgv: readonly string[];
-  /** 組合行程寫會話日誌的根（`--composition-arg --session-log-root`）；要 {@link SupervisorLaunchInput.composition} 也有給才帶。 */
+  /** 組合行程寫會話日誌的根（`--composition-arg --session-log-root`）；要 {@link SupervisorLaunchInput.composition} 也有給才帶，帶了葉子才拿到 `--composition-session-log`，沒帶的葉子自己寫。 */
   readonly sessionLogRoot?: string;
   /** 對話行程閒置多久收掉（毫秒，`0` 不收）；省略用監督行程的預設。 */
   readonly idleMs?: number;
@@ -321,6 +321,8 @@ export function supervisorLaunch(input: SupervisorLaunchInput): SupervisorLaunch
   const { front, conversation } = splitServeArgv(input.serveArgv);
   const each = (flag: string, values: readonly string[]) =>
     values.flatMap((value) => [flag, value]);
+  // 組合行程拿到根才有日誌方法，葉子的旗標跟著同一個條件。
+  const logRoot = input.composition === undefined ? undefined : input.sessionLogRoot;
   return {
     file: input.supervisor,
     args: [
@@ -343,9 +345,7 @@ export function supervisorLaunch(input: SupervisorLaunchInput): SupervisorLaunch
       ...(input.composition === undefined || input.kernelTree === undefined
         ? []
         : each('--composition-arg', ['--tree', input.kernelTree.file])),
-      ...(input.composition === undefined || input.sessionLogRoot === undefined
-        ? []
-        : each('--composition-arg', ['--session-log-root', input.sessionLogRoot])),
+      ...(logRoot === undefined ? [] : each('--composition-arg', ['--session-log-root', logRoot])),
       '--front',
       input.execPath,
       ...each('--front-arg', [...input.execArgv, input.frontEntry, ...front]),
@@ -356,6 +356,7 @@ export function supervisorLaunch(input: SupervisorLaunchInput): SupervisorLaunch
         input.conversationEntry,
         ...conversation,
         ...(input.kernelTree === undefined ? [] : ['--kernel']),
+        ...(logRoot === undefined ? [] : ['--composition-session-log']),
       ]),
     ],
   };

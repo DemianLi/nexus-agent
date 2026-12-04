@@ -378,7 +378,9 @@ impl Worker {
             }
             Op::Close { log } => {
                 let outcome = match self.sessions.get(&log) {
-                    Some(session) if !session.buffer.is_empty() => self.flush(log),
+                    Some(session) if !session.buffer.is_empty() || session.failed.is_some() => {
+                        self.flush(log)
+                    }
                     Some(_) => Ok(Value::Null),
                     None => Err(missing()),
                 };
@@ -453,10 +455,10 @@ impl Worker {
         if let Some(why) = &session.failed {
             return Err(service(why));
         }
-        session
-            .writer
-            .flush()
-            .map_err(|error| writer_error(&error))?;
+        session.writer.flush().map_err(|error| {
+            session.failed = Some(writer_error(&error).message);
+            writer_error(&error)
+        })?;
         Ok(json!({ "bytes": session.size() }))
     }
 

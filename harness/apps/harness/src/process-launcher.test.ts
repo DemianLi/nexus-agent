@@ -810,8 +810,11 @@ describe('組合行程開關（#3419）', () => {
     const on = await launchWith('    composition: true\n', true, root);
     expect(on).toContain('--session-log-root');
     expect(on).toContain('/logs');
-    const none = await launchWith('    composition: true\n', true, () => undefined);
+    expect(on).toContain('--composition-session-log');
+    const none = (await launchWith('    composition: true\n', true, () => undefined)) as string[];
+    expect(none).toContain('--kernel');
     expect(none).not.toContain('--session-log-root');
+    expect(none).not.toContain('--composition-session-log');
   });
 
   it('launchProcessModel：開關開著，帶監督行程旁邊的 nexus-composition', async () => {
@@ -822,7 +825,7 @@ describe('組合行程開關（#3419）', () => {
     expect(value).toBe(join(launchDir, 'nexus-composition'));
   });
 
-  it('supervisorLaunch：會話日誌根只給組合行程（#2571）', () => {
+  it('supervisorLaunch：會話日誌根只給組合行程，葉子的旗標跟著它（#2571）', () => {
     const composition = '/opt/nexus/native/nexus-composition';
     const on = supervisorLaunch({ ...input, composition, sessionLogRoot: '/logs' }).args;
     const at = on.indexOf('--session-log-root');
@@ -832,8 +835,16 @@ describe('組合行程開關（#3419）', () => {
       '--composition-arg',
       '/logs',
     ]);
-    expect(supervisorLaunch({ ...input, sessionLogRoot: '/logs' }).args).not.toContain(
-      '--session-log-root',
+    const flag = on.indexOf('--composition-session-log');
+    expect(on.slice(flag - 1, flag + 1)).toEqual([
+      '--conversation-arg',
+      '--composition-session-log',
+    ]);
+    const off = supervisorLaunch({ ...input, sessionLogRoot: '/logs' }).args;
+    expect(off).not.toContain('--session-log-root');
+    expect(off).not.toContain('--composition-session-log');
+    expect(supervisorLaunch({ ...input, composition }).args).not.toContain(
+      '--composition-session-log',
     );
   });
 

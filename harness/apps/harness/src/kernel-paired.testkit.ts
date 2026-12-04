@@ -66,6 +66,11 @@ export interface PairedOptions {
   readonly extraRows?: string;
   /** 加在對話行程後面的 serve 旗標。 */
   readonly serveArgs?: readonly string[];
+  /**
+   * 給了就由組合行程寫會話日誌（葉子帶 `--composition-session-log`，日誌根是 `<dir>/logs`）。組合行程的根是同一個
+   * （`leaf`）或另一個目錄（`elsewhere`，它會拒收每一次 `log_open`）。省略即葉子自己寫。
+   */
+  readonly compositionLogRoot?: 'leaf' | 'elsewhere';
 }
 
 export interface Paired {
@@ -89,8 +94,14 @@ export interface Paired {
  */
 export async function startPaired(options: PairedOptions): Promise<Paired> {
   const thread = 'paired-thread';
-  const composition = await Composition.start(kernelTreeDocument(), { externalLeaf: true });
   const dir = await mkdtemp(join(tmpdir(), 'nkp-'));
+  const logRoot = join(dir, 'logs');
+  const composition = await Composition.start(kernelTreeDocument(), {
+    externalLeaf: true,
+    ...(options.compositionLogRoot !== undefined && {
+      sessionLogRoot: options.compositionLogRoot === 'leaf' ? logRoot : join(dir, 'elsewhere'),
+    }),
+  });
   const home = join(dir, 'home', 'harness-home');
   await mkdir(home, { recursive: true, mode: 0o700 });
   const patch = join(dir, 'script.patch.yml');
@@ -106,6 +117,9 @@ export async function startPaired(options: PairedOptions): Promise<Paired> {
       '--pair-socket',
       composition.pairSocket,
       '--kernel',
+      ...(options.compositionLogRoot === undefined
+        ? []
+        : ['--composition-session-log', '--session-log', logRoot]),
       '--patch',
       patch,
       ...(options.serveArgs ?? []),

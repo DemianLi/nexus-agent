@@ -33,13 +33,14 @@ const HEARTBEAT_MS = 1_000;
 const PAIR_EXIT_CLOSE_MS = 5_000;
 
 /**
- * 拆出 `--socket <path>`、有給的 `--pair-socket <path>` 與旗標 `--kernel`（組合模式：清單上 `v2` 的列歸內核，#3027，要跟 `--pair-socket` 一起給），
- * 其餘原樣交給 serve。
+ * 拆出 `--socket <path>`、有給的 `--pair-socket <path>`、旗標 `--kernel`（組合模式：清單上 `v2` 的列歸內核，#3027）與
+ * `--composition-session-log`（會話日誌交組合行程寫，#2571）；兩個旗標都要跟 `--pair-socket` 一起給。其餘原樣交給 serve。
  */
 export function parseConversationArgs(argv: readonly string[]): {
   readonly socketPath: string;
   readonly pairSocketPath?: string;
   readonly kernel?: true;
+  readonly compositionSessionLog?: true;
   readonly serveArgv: readonly string[];
 } {
   const index = argv.indexOf('--socket');
@@ -49,10 +50,16 @@ export function parseConversationArgs(argv: readonly string[]): {
   }
   const afterSocket = [...argv.slice(0, index), ...argv.slice(index + 2)];
   const kernel = afterSocket.includes('--kernel');
-  const rest = afterSocket.filter((arg) => arg !== '--kernel');
+  const compositionSessionLog = afterSocket.includes('--composition-session-log');
+  const rest = afterSocket.filter(
+    (arg) => arg !== '--kernel' && arg !== '--composition-session-log',
+  );
   const pairIndex = rest.indexOf('--pair-socket');
   if (pairIndex === -1) {
     if (kernel) throw new Error('--kernel 要跟 --pair-socket 一起給');
+    if (compositionSessionLog) {
+      throw new Error('--composition-session-log 要跟 --pair-socket 一起給');
+    }
     return { socketPath, serveArgv: rest };
   }
   const pairSocketPath = rest[pairIndex + 1];
@@ -63,6 +70,7 @@ export function parseConversationArgs(argv: readonly string[]): {
     socketPath,
     pairSocketPath,
     ...(kernel && { kernel: true as const }),
+    ...(compositionSessionLog && { compositionSessionLog: true as const }),
     serveArgv: [...rest.slice(0, pairIndex), ...rest.slice(pairIndex + 2)],
   };
 }
@@ -82,6 +90,7 @@ async function main(): Promise<void> {
       socketPath,
       pairSocketPath,
       kernel,
+      compositionSessionLog,
       serveArgv: rest,
     } = parseConversationArgs(process.argv.slice(2));
     const { hostSocket, rest: serveArgv } = parseHostSocketArg(rest);
@@ -89,7 +98,7 @@ async function main(): Promise<void> {
     const hostBridge = createConversationHostBridge(hostSocket);
     // serve 起好之後才有 handler 可以交給控制面；在那之前來的請求看到的是還沒綁。
     const bound: { control?: ConversationControl } = {};
-    const sessionLog = kernel === undefined ? undefined : createSessionLogLink();
+    const sessionLog = compositionSessionLog === undefined ? undefined : createSessionLogLink();
     const running = await runServe({
       argv: serveArgv,
       log: (line) => console.error(line),

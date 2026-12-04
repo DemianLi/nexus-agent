@@ -1098,6 +1098,30 @@ fn a_failed_write_keeps_the_lines_until_a_flush_and_close_writes_the_rest() {
 }
 
 #[test]
+fn a_failed_publish_on_flush_makes_close_fail_too() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (rig, mut leaf) = writing("log-publish-fail");
+    let log = leaf.create_log(&rig, 1);
+    let store = log_file(&rig)
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .to_owned();
+    std::fs::create_dir_all(&store).unwrap();
+    let mode = |mode: u32| {
+        std::fs::set_permissions(&store, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    mode(0o500);
+    let handle = serde_json::json!({ "log": log });
+    assert!(leaf.call_log(2, "log_flush", handle.clone()).is_err());
+    let closed = leaf.call_log(3, "log_close", handle);
+    mode(0o700);
+    assert!(closed.is_err(), "{closed:?}");
+}
+
+#[test]
 fn without_a_session_root_there_are_no_log_methods() {
     let (rig, mut leaf) = Rig::ready("log-off");
     let got = leaf.call_log(1, "log_open", log_names(&rig));
