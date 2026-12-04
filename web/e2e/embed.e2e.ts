@@ -393,7 +393,7 @@ describe('Vue 頁面裡的 <nexus-chat>', () => {
     expect(short.boxScrollTop).toBe(0);
 
     // 矮到卡本身都放不下：整張卡在原地用滾輪捲得到按鈕，不裁掉。不用 `scrollIntoViewIfNeeded`：它連 `overflow: hidden`
-    // 都捲得動，看不出人捲不捲得到。框往上移：headless 視窗比模擬的 viewport 矮，貼著下緣的滾輪事件送不到。
+    // 都捲得動，看不出人捲不捲得到。框先往上移：貼著視窗下緣時，headless Chrome 的滾輪捲不動這一格。
     await page.evaluate(() => {
       const box = document.querySelector<HTMLElement>('#corner')!;
       box.style.height = '300px';
