@@ -18,6 +18,9 @@
  * 畫面上就看得見——每一顆中斷自己一個面板、名稱帶「（1／2）」，不需要一句話代勞。`actionRequests` 經我們的
  * fold 恆長度 1，所以那條分支本來也到不了。
  *
+ * **要執行的內容的高度上限是 `40cqb`**（#3567）：嵌入版看元件高（`.nexus-app` 是 `size` 容器），獨立頁面沒有 `size` 容器、退回視窗高。
+ * 放它的那一欄不夠高時，這一塊再往下縮、在裡面捲，按鈕列不縮。
+ *
  * **現在是換手層裡的面板**（#408，規格 §4.3）：外框、名稱、邊框光與焦點歸 `pending-swap.tsx`，這裡只畫要執行的內容與
  * 按鈕。只有允許／不允許，沒有 ❌、沒有停止、不可收起、Esc 不做事（§8）——停在核准點想結束就按不允許，讓模型
  * 接著回話（#376 第 10、11 條：#265 Q7「停在核准點按停止收回」因此在畫面上沒有入口，demian 知情後選的）。
@@ -65,7 +68,7 @@ function Actions({ pending, asker }: { pending: PendingApproval; asker?: Pending
       role="group"
       tabIndex={0}
       aria-label="要執行的內容"
-      className="flex max-h-[40svh] flex-col gap-3 overflow-auto p-3"
+      className="flex max-h-[40cqb] flex-col gap-3 overflow-auto p-3"
     >
       {/* 前景子代理要核准（#328）時它在做的事（委派卡的 `description`）；root 自己問的、或沒有 `description` 的，沒有這一行。 */}
       {asker?.description !== undefined && (
@@ -155,7 +158,7 @@ export function ApprovalCard({
     );
   }
   return (
-    <div className="flex flex-col" data-testid="approval-card">
+    <div className="flex min-h-0 flex-col" data-testid="approval-card">
       <Actions pending={pending} {...(asker === undefined ? {} : { asker })} />
       <div className="flex justify-end gap-2 p-2">
         {/* 不允許在左、允許在右。 */}

@@ -97,8 +97,9 @@ export function PendingSwap({
 
   const phase = leaving ? 'out' : swapped ? 'in' : undefined;
   return (
-    <div ref={zone}>
-      <div className="motion-swap" data-phase={phase}>
+    // 這幾層是可收縮的直欄：放它的那一格高度不夠時，由面板裡能捲的那一塊吸收；吸收不完的在 `Card` 裡捲，不裁掉（嵌入版，#3567）。
+    <div ref={zone} className="flex min-h-0 flex-col">
+      <div className="motion-swap flex min-h-0 flex-col" data-phase={phase}>
         <div hidden={panel !== undefined} inert={panel !== undefined}>
           {composer}
         </div>
@@ -169,7 +170,7 @@ function PendingPanel({
       role="region"
       aria-label={label}
       // 邊框光（§5、§7）：等你處理的整圈呼吸；靜態補償在 `styles/theme.css`。
-      className="border-beam gap-0 rounded-3xl p-1"
+      className="border-beam gap-0 overflow-y-auto rounded-3xl p-1"
       data-kind="pending"
       data-active="true"
       onKeyDown={(event) => {
@@ -181,10 +182,15 @@ function PendingPanel({
       }}
     >
       {collapsible ? (
-        <Collapsible open={open} onOpenChange={setOpen}>
+        <Collapsible open={open} onOpenChange={setOpen} className="flex min-h-0 flex-col">
           {headRow}
           {/* 內容一直掛著，答到一半的不丟；收起就 `hidden`，不等 Base UI 自己設（#1687 驗收 B3）。 */}
-          <CollapsibleContent keepMounted hidden={!open} inert={!open} className="overflow-hidden">
+          <CollapsibleContent
+            keepMounted
+            hidden={!open}
+            inert={!open}
+            className="flex min-h-0 flex-col overflow-hidden"
+          >
             {children}
           </CollapsibleContent>
         </Collapsible>
