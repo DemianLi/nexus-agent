@@ -5,8 +5,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { useConversation } from '@/shared/connection/use-conversation';
 
-/** 拼出來的字跟 `message-finish` 的定稿指紋對不上：畫面改用歷史那份（#3572）。 */
-
 const frame = (data: Record<string, unknown>, method = 'messages'): Event =>
   ({ type: 'event', method, params: { namespace: [], timestamp: 0, data } }) as Event;
 
@@ -32,7 +30,6 @@ const page = (events: Event[]): ThreadHistoryOutcome => ({
   result: { events, firstSeq: 0, throughSeq: 9, hasMore: false, legacy: false },
 });
 
-/** 下行由測試推；歷史第一次是空的，之後照 `later` 的順序回，用完重複最後一份。 */
 function scriptedClient(later: ThreadHistoryOutcome[]) {
   const queue: Event[] = [];
   let wake: (() => void) | undefined;

@@ -249,8 +249,7 @@ export interface AiEntry {
   /** 講完的時刻：`message-finish`、`error`，或講到一半被停止時收尾那顆 `lifecycle` 的時刻。還在吐字就沒有。 */
   readonly settledAt?: number;
   /**
-   * 拼出來的字跟 `message-finish` 的 {@link ReplyDigest} 對不上（[#3572](https://github.com/DemianLi/nexus-agent/issues/3572)）：
-   * 畫面上這一則不可信，客戶端拿歷史那份換掉它（{@link restoreReply}）。
+   * 拼出來的字跟 `message-finish` 的 {@link ReplyDigest} 對不上：畫面上這一則不可信，客戶端拿歷史那份換掉它（{@link restoreReply}）。
    */
   readonly mismatch?: { readonly expected: ReplyDigest; readonly actual: ReplyDigest };
 }
@@ -1972,7 +1971,6 @@ interface MessageData {
   /** `text-delta` 帶 `text`，`reasoning-delta` 帶 `reasoning`（`@langchain/core` 的 `ContentBlockDelta`）。 */
   readonly delta?: { readonly type?: string; readonly text?: string; readonly reasoning?: string };
   readonly message?: string;
-  /** `message-finish` 帶的定稿指紋（{@link ReplyDigest}），只有即時的 root 回覆帶。 */
   readonly digest?: unknown;
   /** 歷史重播的人話帶的 `@` 引用（#713），即時那條走 `inbox` 的 `claimed`。 */
   readonly references?: unknown;

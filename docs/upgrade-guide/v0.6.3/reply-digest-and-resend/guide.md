@@ -18,6 +18,7 @@ description: wire 的 root 回覆 `message-finish` 多一格 `digest`；下行�
 ## 遷移
 
 1. 容許 `message-finish` 的 `data` 有 `digest`。要對帳的話，用 `replyDigest(正文, 推理)` 算自己拼出來的那份，不一樣就拿歷史裡
-   同一個訊息 id（`message-start` 的 `id`）的那則換掉。
+   同一個訊息 id（`message-start` 的 `id`）的那則換掉。`message-finish` 可能比那則落進日誌還早，當下的歷史可能還沒有它；
+   拿不到就晚一點再拿，例如下一顆 frame 進來或這一輪收尾之後。
 2. 補送的回覆照 `message-start` 的 `id` 與歷史去重，不要假設只有一則。
 3. 確認：開一段會跑工具的對話，回覆途中重開下行，每則回覆各只出現一次、內容完整。

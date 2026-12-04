@@ -7,7 +7,6 @@
  */
 
 import type {
-  AiEntry,
   AnswerEntry,
   CommandOutcome,
   ConversationState,
@@ -41,7 +40,6 @@ import {
   QUEUE_ITEM_NOT_FOUND,
   reduceAll,
   reduceConversation,
-  restoreReply,
   settleHostCall,
   STEER_UNAVAILABLE,
   uniformDecisions,
@@ -86,6 +84,7 @@ import {
   THREAD_PROTOCOL_ERROR_PAGE_TEXT,
   THREAD_PROTOCOL_ERROR_TEXT,
 } from '@/shared/connection/thread-protocol-error';
+import { useRestoreMismatchedReplies } from '@/shared/connection/use-restore-mismatched-replies';
 import { randomUuid } from '@/shared/lib/uuid';
 
 /**
@@ -571,42 +570,7 @@ export function useConversation(options: UseConversationOptions = {}): Conversat
   const clientRef = useRef(client);
   clientRef.current = client;
 
-  // 拼出來的字跟定稿指紋對不上的回覆，換成歷史那份（#3572）。`message-finish` 可能早於落盤，這一次拿不到的話，
-  // 下一顆讓條目變多或狀態改變的 frame（下一步、這一輪收尾）再拿一次。
-  const mismatched = state.entries.filter(
-    (entry): entry is AiEntry => entry.kind === 'ai' && entry.mismatch !== undefined,
-  );
-  const mismatchKey = mismatched.map((entry) => entry.id).join(' ');
-  const mismatchedRef = useRef(mismatched);
-  mismatchedRef.current = mismatched;
-  const reportedMismatches = useRef(new Set<string>());
-  useEffect(() => {
-    if (mismatchKey === '') return;
-    for (const { id, messageId, mismatch } of mismatchedRef.current) {
-      if (reportedMismatches.current.has(id)) continue;
-      reportedMismatches.current.add(id);
-      console.warn('回覆拼出來的字跟定稿不一致，改以歷史為準', {
-        threadId,
-        messageId,
-        ...mismatch,
-      });
-    }
-    let cancelled = false;
-    const epoch = historyEpoch.current;
-    void clientRef.current.threadHistory(threadId).then(
-      (page) => {
-        if (cancelled || epoch !== historyEpoch.current || page.kind !== 'ok') return;
-        const sources = reduceAll(emptyConversation(), page.result.events).entries.filter(
-          (entry): entry is AiEntry => entry.kind === 'ai',
-        );
-        advance((previous) => sources.reduce(restoreReply, previous));
-      },
-      (error: unknown) => console.warn('重抓不一致的回覆失敗', error),
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [mismatchKey, state.status, state.entries.length, threadId, advance]);
+  useRestoreMismatchedReplies(state, { threadId, clientRef, historyEpoch, advance });
   const onFeedbackCommandRef = useRef(options.onFeedbackCommand);
   onFeedbackCommandRef.current = options.onFeedbackCommand;
 
