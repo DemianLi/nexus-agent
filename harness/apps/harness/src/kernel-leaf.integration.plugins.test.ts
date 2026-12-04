@@ -151,6 +151,7 @@ const ROSTER: readonly RosterEntry[] = [
   {
     id: 'submit-record',
     tool: SUBMIT_RECORD_TOOL_NAME,
+    listRow: '- id: submit-record\n  disabled: false\n',
     gates: 1,
     turns: [
       {
