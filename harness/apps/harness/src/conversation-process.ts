@@ -32,10 +32,6 @@ const HEARTBEAT_MS = 1_000;
 /** 結束前最多等 serve 收尾多久；橋斷後的結束走這條（{@link startPairLeaf}）。 */
 const PAIR_EXIT_CLOSE_MS = 5_000;
 
-/**
- * 拆出 `--socket <path>`、有給的 `--pair-socket <path>`、旗標 `--kernel`（組合模式：清單上 `v2` 的列歸內核，#3027）與
- * `--composition-session-log`（會話日誌交組合行程寫，#2571）；兩個旗標都要跟 `--pair-socket` 一起給。其餘原樣交給 serve。
- */
 export function parseConversationArgs(argv: readonly string[]): {
   readonly socketPath: string;
   readonly pairSocketPath?: string;

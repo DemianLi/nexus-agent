@@ -66,11 +66,7 @@ export interface PairedOptions {
   readonly extraRows?: string;
   /** 加在對話行程後面的 serve 旗標。 */
   readonly serveArgs?: readonly string[];
-  /**
-   * 給了就由組合行程寫會話日誌（葉子帶 `--composition-session-log`，日誌根是 `<dir>/logs`）。組合行程的根是同一個
-   * （`leaf`）或另一個目錄（`elsewhere`，它會拒收每一次 `log_open`）。省略即葉子自己寫。
-   */
-  readonly compositionLogRoot?: 'leaf' | 'elsewhere';
+  readonly compositionLogRoot?: 'same-as-leaf' | 'different-from-leaf';
 }
 
 export interface Paired {
@@ -99,7 +95,8 @@ export async function startPaired(options: PairedOptions): Promise<Paired> {
   const composition = await Composition.start(kernelTreeDocument(), {
     externalLeaf: true,
     ...(options.compositionLogRoot !== undefined && {
-      sessionLogRoot: options.compositionLogRoot === 'leaf' ? logRoot : join(dir, 'elsewhere'),
+      sessionLogRoot:
+        options.compositionLogRoot === 'same-as-leaf' ? logRoot : join(dir, 'elsewhere'),
     }),
   });
   const home = join(dir, 'home', 'harness-home');
