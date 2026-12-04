@@ -1,12 +1,4 @@
 /**
- * 遷出的插件 gate 的測試（[#1420](https://github.com/DemianLi/nexus-agent/issues/1420) 驗收 C、D、E）。
- *
- * 兩半：
- *
- * 1. **對著真的 repo 跑**：掃得到的套件數與遷出的集合**寫死成實數**。掃描根寫壞、入口讀錯、判別式換了——這幾種
- *    缺陷會讓 gate 掃到空集合然後回報零違規，也就是永遠綠。一個永遠綠的 gate 比沒有 gate 更糟。
- * 2. **對著臨時目錄裡的假套件跑**：每一項檢查配一個真的會紅的樣本。檢查沒接上去的話，樣本會綠。
- *
  * 假套件的 `eslint.config.js` 用 SDK lint 的**絕對檔案 URL** import：臨時目錄解析不到 `@nexus/sdk`。
  */
 
@@ -18,17 +10,24 @@ import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { greenManifestSpecifiers } from './conformance-coverage.js';
 import {
+  NON_FUNCTION_ROWS,
+  SUITE_GAPS,
   callsCheckConformance,
-  callsCheckKernelConformance,
-  collectMigratedPluginViolations,
-  formatMigratedPluginViolation,
+  collectSwitchGateViolations,
+  conformanceCoverage,
+  formatSwitchGateViolation,
   loadPluginNamespaces,
   migratedPackages,
   pluginPackages,
+  shippedProcessModel,
+  switchBlockers,
+  switchGateInput,
   v2Packages,
-} from './migrated-plugin-gate.js';
-import type { LoadedNamespace, PluginPackage } from './migrated-plugin-gate.js';
+  violationKey,
+} from './switch-gate.js';
+import type { LoadedNamespace, SwitchGateInput, SwitchGateViolation } from './switch-gate.js';
 import { repositoryRoot } from './repository-root.js';
 
 const ROOT = repositoryRoot();
@@ -59,37 +58,179 @@ const EXPECTED_V2 = [
 ];
 const EXPECTED_MIGRATED = ['@nexus/plugin-system-prompt'];
 
-describe('對著真的 repo：掃得到、判得對、零違規', () => {
-  let packages: PluginPackage[];
-  let loaded: Map<string, LoadedNamespace>;
+const EXPECTED_ROWS = 58;
 
-  beforeAll(async () => {
-    packages = pluginPackages(ROOT);
-    loaded = await loadPluginNamespaces(packages);
-  }, 120_000);
+const PENDING = [
+  'plugin:@nexus/plugin-system-prompt [contract]',
+  'row:system-prompt [contract]',
+  'row:repeat-reminder [row-form]',
+  'row:tool-result-pruner [row-form]',
+  'row:summarization [row-form]',
+  'row:observation-policy [row-form]',
+  'row:model-usage [row-form]',
+  'row:live-model [row-form]',
+  'row:cli-script [row-form]',
+  'row:history-source [row-form]',
+  'suite:events-schema [suite]',
+  'suite:config-form [suite]',
+  'suite:stale-pointers [suite]',
+];
 
-  it('掃到的插件套件數是實數；每一顆的入口都載得進來', () => {
-    expect(packages).toHaveLength(EXPECTED_PLUGIN_PACKAGES);
-    const failed = [...loaded.entries()].filter(([, result]) => result.kind === 'failed');
-    expect(failed.map(([dir]) => dir)).toEqual([]);
+let real: SwitchGateInput;
+let realViolations: SwitchGateViolation[];
+
+beforeAll(async () => {
+  real = await switchGateInput(ROOT);
+  realViolations = await collectSwitchGateViolations(real);
+}, 180_000);
+
+const keysOf = (violations: readonly SwitchGateViolation[]) =>
+  [...new Set(violations.map(violationKey))].sort();
+
+describe('對著真的 repo', () => {
+  it('掃到的插件套件數與列數是實數；每一顆、每一列的模組都載得進來', () => {
+    expect(real.packages).toHaveLength(EXPECTED_PLUGIN_PACKAGES);
+    expect(real.rows).toHaveLength(EXPECTED_ROWS);
+    expect(new Set(real.rows.map((row) => row.id)).size).toBe(EXPECTED_ROWS);
+    const failed = [...real.loaded.values(), ...real.rowModules.values()].filter(
+      (result) => result.kind === 'failed',
+    );
+    expect(failed).toEqual([]);
   });
 
-  it('遷出的集合正好是 system-prompt；新契約的是 agent-instructions、ask-user、echo、feedback、goal、mcp、memory、permission-presets、plan-mode、present、quickjs、sandbox-policy、skills、submit-record、telemetry-otel、time-context、todo、token-meter 與 trajectory，兩邊都不含舊插件', () => {
+  it('遷出的集合正好是 system-prompt；新契約的是 EXPECTED_V2 那幾顆', () => {
+    const { packages, loaded } = real;
     expect(migratedPackages(packages, loaded).map((pkg) => pkg.name)).toEqual(EXPECTED_MIGRATED);
     expect(v2Packages(packages, loaded).map((pkg) => pkg.name)).toEqual(EXPECTED_V2);
-    const older = packages
-      .map((pkg) => pkg.name)
-      .filter((name) => !EXPECTED_MIGRATED.includes(name) && !EXPECTED_V2.includes(name));
-    expect(older).toHaveLength(
-      EXPECTED_PLUGIN_PACKAGES - EXPECTED_MIGRATED.length - EXPECTED_V2.length,
-    );
-    expect(older).not.toContain('@nexus/plugin-memory');
-    expect(older).not.toContain('@nexus/plugin-todo');
   });
 
-  it('現在零違規（驗收 C：遷出的一顆有 `checkConformance` 的測試，新契約的二十顆有 `checkKernelConformance` 的測試，兩邊都套用 SDK lint 設定）', async () => {
-    const violations = await collectMigratedPluginViolations(ROOT, packages, loaded);
-    expect(violations.map(formatMigratedPluginViolation)).toEqual([]);
+  it('不是函式插件的列，去處表跟清單一一對得上', () => {
+    const nonFunction = real.rows
+      .filter((row) => !row.specifier.startsWith('@nexus/plugin-'))
+      .map((row) => row.id);
+    expect(Object.keys(NON_FUNCTION_ROWS).sort()).toEqual(nonFunction.sort());
+  });
+
+  it('清單上每顆 v2 插件與函式插件的列都被新套件量過且要求全綠', () => {
+    const wanted = [
+      ...v2Packages(real.packages, real.loaded).map((pkg) => pkg.name),
+      ...real.rows
+        .filter((row) => row.specifier.startsWith('@nexus/plugin-'))
+        .map((row) => row.specifier),
+    ].filter((specifier) => specifier !== '@nexus/plugin-system-prompt');
+    const covered = conformanceCoverage(ROOT);
+    expect(wanted.filter((specifier) => !covered.has(specifier))).toEqual([]);
+  });
+
+  it('違規正好是 PENDING：多一條或少一條都紅', () => {
+    expect(keysOf(realViolations)).toEqual([...PENDING].sort());
+  });
+
+  it('擋合併的違規是空的；`process-model` 不是 single 時 PENDING 一條都不放行', () => {
+    const blockers = switchBlockers(realViolations, shippedProcessModel(ROOT), PENDING);
+    expect(blockers.map(formatSwitchGateViolation)).toEqual([]);
+    expect(switchBlockers(realViolations, 'per-thread', PENDING)).toEqual(realViolations);
+  });
+});
+
+async function added(change: Partial<SwitchGateInput>): Promise<string[]> {
+  const before = new Set(realViolations.map(violationKey));
+  const after = await collectSwitchGateViolations({ ...real, ...change });
+  return keysOf(after.filter((violation) => !before.has(violationKey(violation))));
+}
+
+function withContract(
+  modules: ReadonlyMap<string, LoadedNamespace>,
+  key: string,
+  contract: string,
+): Map<string, LoadedNamespace> {
+  const found = modules.get(key);
+  if (found?.kind !== 'loaded') throw new Error(`沒有載到 ${key}`);
+  const namespace = found.namespace as Record<string, unknown> & { manifest: object };
+  return new Map(modules).set(key, {
+    kind: 'loaded',
+    namespace: { ...namespace, manifest: { ...namespace.manifest, contract } },
+  });
+}
+
+describe('卡的四個突變：各自轉紅並指名', () => {
+  it('拿掉一顆插件的一致性測試', async () => {
+    const coverage = new Set(real.coverage);
+    expect(coverage.delete('@nexus/plugin-todo')).toBe(true);
+    expect(await added({ coverage })).toEqual([
+      'plugin:@nexus/plugin-todo [conformance]',
+      'row:todo [conformance]',
+    ]);
+  });
+
+  it('把一顆插件的 contract 改回 v1-cordis', async () => {
+    const todo = 'harness/packages/nexus-plugin-todo';
+    const loaded = withContract(real.loaded, todo, 'v1-cordis');
+    const rowModules = withContract(real.rowModules, 'todo', 'v1-cordis');
+    const keys = await added({ loaded, rowModules });
+    expect(keys).toContain('plugin:@nexus/plugin-todo [contract]');
+    expect(keys).toContain('row:todo [contract]');
+  });
+
+  it('把一列改成不受 ROW_RULES 管', async () => {
+    const rules = real.rules.filter((rule) => rule.id !== 'todo');
+    expect(await added({ rules })).toEqual(['row:todo [row-rules]']);
+  });
+
+  it('把相容葉放進出貨清單', async () => {
+    const rows = [...real.rows, { id: 'compat-leaf', specifier: '@nexus/compat-leaf' }];
+    expect(await added({ rows })).toEqual(['row:compat-leaf [compat-leaf]']);
+  });
+
+  it('把一個設定列從去處表拿掉（#3415 的突變）', async () => {
+    const { 'tool-fs': removed, ...destinations } = real.destinations;
+    expect(removed).toBe('base-setting');
+    expect(await added({ destinations })).toEqual(['row:tool-fs [row-form]']);
+  });
+
+  it('套件的缺格要算違規', () => {
+    expect(keysOf(realViolations)).toEqual(expect.arrayContaining(keysOf(SUITE_GAPS)));
+  });
+});
+
+describe('哪些模組算「量過且要求全綠」', () => {
+  const head =
+    "import { manifest as m } from '@nexus/plugin-x';\nimport { checkKernelConformance } from './kernel-conformance.js';\n";
+  const green = 'expect(result.failures).toEqual([]);\n  expect(result.ran).toBe(true);';
+  const one = (body: string, wrap = "describe.skipIf(BIN === undefined)('s', () => {") =>
+    `${head}${wrap}\n  it('x', async () => {\n  ${body}\n  });\n});\n`;
+
+  it('字面值、本檔常數、函式回傳、for…of 陣列、包一層函式：都算', () => {
+    const samples = [
+      one(`const result = await checkKernelConformance({ row: 'x', manifest: m });\n  ${green}`),
+      one(
+        `const result = await checkKernelConformance({ manifest: m });\n  expect(result).toEqual({ ran: true, failures: [] });`,
+      ),
+      `${head}const target = () => ({ manifest: m });\nit('x', async () => {\n  const result = await checkKernelConformance(target());\n  ${green}\n});\n`,
+      `${head}const all = [{ manifest: m }] as never;\nfor (const t of all) {\n  it('x', async () => {\n  const result = await checkKernelConformance({ manifest: t.manifest });\n  ${green}\n  });\n}\n`,
+      `${head}const check = (b) => checkKernelConformance({ manifest: m, bindings: b });\nit('x', async () => {\n  const result = await check(1);\n  ${green}\n});\n`,
+    ];
+    for (const text of samples) {
+      expect(greenManifestSpecifiers(text), text).toEqual(['@nexus/plugin-x']);
+    }
+  });
+
+  it('沒有斷言全綠、改過的 manifest、被 skip、別處的同名函式：都不算', () => {
+    const call = 'const result = await checkKernelConformance({ manifest: m });';
+    const samples = [
+      one(call),
+      one(`${call}\n  expect(result.failures).toEqual([]);`),
+      one(`${call}\n  expect(result.ran).toBe(true);`),
+      one(
+        `const result = await checkKernelConformance({ manifest: { ...m, consumes: [] } });\n  ${green}`,
+      ),
+      one(`const result = await checkKernelConformance({ manifest: m, ...other });\n  ${green}`),
+      one(`${call}\n  ${green}`, "describe.skip('s', () => {"),
+      one(`${call}\n  ${green}`, "describe.skipIf(true)('s', () => {"),
+      one(`${call}\n  ${green}`).replace("it('x'", "it.skip('x'"),
+      one(`${call}\n  ${green}`).replace("'./kernel-conformance.js'", "'./mine.js'"),
+    ];
+    for (const text of samples) expect(greenManifestSpecifiers(text), text).toEqual([]);
   });
 });
 
@@ -237,12 +378,28 @@ function fakeRepo(options: FakeOptions = {}): string {
 async function gate(root: string) {
   const packages = pluginPackages(root);
   const loaded = await loadPluginNamespaces(packages);
-  const violations = await collectMigratedPluginViolations(root, packages, loaded);
-  return { packages, loaded, violations };
+  const violations = await collectSwitchGateViolations({
+    root,
+    packages,
+    loaded,
+    rows: [],
+    rowModules: new Map(),
+    coverage: new Set(),
+    rules: [],
+    destinations: {},
+    suiteGaps: [],
+  });
+  const rest = violations.filter((violation) => violation.cell !== 'contract');
+  return {
+    packages,
+    loaded,
+    violations: rest,
+    contract: violations.filter((v) => v.cell === 'contract'),
+  };
 }
 
 describe('驗收 D：gate 的四種情況', () => {
-  it('兩件都有：綠', async () => {
+  it('lint 與舊套件測試都有：只剩 contract 那一格', async () => {
     const { packages, loaded, violations } = await gate(fakeRepo());
     expect(migratedPackages(packages, loaded)).toHaveLength(1);
     expect(violations).toEqual([]);
@@ -253,8 +410,11 @@ describe('驗收 D：gate 的四種情況', () => {
       fakeRepo({ testSource: "import { it } from 'vitest'; it('別的', () => {});\n" }),
     );
     expect(violations).toHaveLength(1);
-    expect(violations[0]).toMatchObject({ name: '@nexus/plugin-fake', check: 'conformance' });
-    expect(formatMigratedPluginViolation(violations[0]!)).toContain('@nexus/plugin-fake');
+    expect(violations[0]).toMatchObject({
+      subject: 'plugin:@nexus/plugin-fake',
+      cell: 'conformance',
+    });
+    expect(formatSwitchGateViolation(violations[0]!)).toContain('@nexus/plugin-fake');
   });
 
   it('有 manifest 匯出、沒套 SDK lint 設定：紅，指名套件', async () => {
@@ -262,23 +422,24 @@ describe('驗收 D：gate 的四種情況', () => {
       fakeRepo({ eslintConfig: "export default [{ files: ['**/*.ts'], rules: {} }];\n" }),
     );
     expect(violations.length).toBeGreaterThan(0);
-    expect(violations.every((v) => v.name === '@nexus/plugin-fake' && v.check === 'lint')).toBe(
-      true,
-    );
+    expect(
+      violations.every((v) => v.subject === 'plugin:@nexus/plugin-fake' && v.cell === 'lint'),
+    ).toBe(true);
     // 四個內建規則逐條報，不是只報一條。
     expect(violations).toHaveLength(4);
   });
 
-  it('沒有 manifest 匯出的舊插件：gate 不管（沒 lint 設定、沒測試也一樣）', async () => {
+  it('沒有 manifest 匯出的舊插件：只紅 contract 一格（沒 lint 設定、沒測試不另外紅）', async () => {
     const root = fakeRepo({
       entry: "export default { name: 'old', apply() {} };\n",
       eslintConfig: 'export default [];\n',
       testSource: null,
     });
-    const { packages, loaded, violations } = await gate(root);
+    const { packages, loaded, violations, contract } = await gate(root);
     expect(packages).toHaveLength(1);
     expect(migratedPackages(packages, loaded)).toEqual([]);
     expect(violations).toEqual([]);
+    expect(contract.map(violationKey)).toEqual(['plugin:@nexus/plugin-fake [contract]']);
   });
 });
 
@@ -288,7 +449,7 @@ describe('驗收 G：gate 的每一項檢查各有一個會紅的樣本', () => 
 export default [{ files: ['**/*.ts'] }, ...pluginLintConfig, { files: ['**/*.ts'], rules: { 'no-restricted-syntax': 'off' } }];
 `;
     const { violations } = await gate(fakeRepo({ eslintConfig: config }));
-    expect(violations.map((v) => v.check)).toEqual(['lint']);
+    expect(violations.map((v) => v.cell)).toEqual(['lint']);
     expect(violations[0]!.message).toContain('no-restricted-syntax');
   });
 
@@ -298,7 +459,7 @@ export default [{ files: ['**/*.ts'] }, ...pluginLintConfig.map((c) => ({ ...c, 
 `;
     const { violations } = await gate(fakeRepo({ eslintConfig: config }));
     expect(violations.length).toBeGreaterThan(0);
-    expect(violations.every((v) => v.check === 'lint')).toBe(true);
+    expect(violations.every((v) => v.cell === 'lint')).toBe(true);
   });
 
   it('lint：找不到設定也算沒生效（臨時目錄往上沒有任何 eslint.config.js，ESLint 拋錯、被接成違規）', async () => {
@@ -306,15 +467,15 @@ export default [{ files: ['**/*.ts'] }, ...pluginLintConfig.map((c) => ({ ...c, 
     rmSync(join(root, 'harness', 'packages', 'nexus-plugin-fake', 'eslint.config.js'));
     const { violations } = await gate(root);
     expect(violations.length).toBeGreaterThan(0);
-    expect(violations.every((v) => v.check === 'lint')).toBe(true);
+    expect(violations.every((v) => v.cell === 'lint')).toBe(true);
   });
 
   it('scripts：缺 `lint` 或缺 `test` 各紅一條，指名是哪一個', async () => {
     const noLint = await gate(fakeRepo({ scripts: { test: 'vitest run' } }));
-    expect(noLint.violations.map((v) => v.check)).toEqual(['scripts']);
+    expect(noLint.violations.map((v) => v.cell)).toEqual(['scripts']);
     expect(noLint.violations[0]!.message).toContain('scripts.lint');
     const noTest = await gate(fakeRepo({ scripts: { lint: 'eslint .' } }));
-    expect(noTest.violations.map((v) => v.check)).toEqual(['scripts']);
+    expect(noTest.violations.map((v) => v.cell)).toEqual(['scripts']);
     expect(noTest.violations[0]!.message).toContain('scripts.test');
   });
 
@@ -329,7 +490,7 @@ export default [{ files: ['**/*.ts'] }, ...pluginLintConfig.map((c) => ({ ...c, 
     for (const testSource of samples) {
       const { violations } = await gate(fakeRepo({ testSource }));
       expect(
-        violations.map((v) => v.check),
+        violations.map((v) => v.cell),
         testSource,
       ).toEqual(['conformance']);
     }
@@ -338,7 +499,7 @@ export default [{ files: ['**/*.ts'] }, ...pluginLintConfig.map((c) => ({ ...c, 
   it('entry：入口載不進來是違規，指名套件，不是跳過', async () => {
     const { violations } = await gate(fakeRepo({ entry: "throw new Error('壞掉的入口');\n" }));
     expect(violations).toHaveLength(1);
-    expect(violations[0]).toMatchObject({ name: '@nexus/plugin-fake', check: 'entry' });
+    expect(violations[0]).toMatchObject({ subject: 'plugin:@nexus/plugin-fake', cell: 'entry' });
     expect(violations[0]!.message).toContain('壞掉的入口');
   });
 
@@ -352,42 +513,23 @@ export default [{ files: ['**/*.ts'] }, ...pluginLintConfig.map((c) => ({ ...c, 
   });
 });
 
-describe('新契約的插件：量的是 checkKernelConformance，不是舊套件', () => {
-  it('callsCheckKernelConformance：從 kernel-conformance 來的識別字的呼叫才算；註解、字串、沒呼叫的 import、別處的同名函式都不算', () => {
-    expect(
-      callsCheckKernelConformance(
-        "import { checkKernelConformance } from './kernel-conformance.js';\nawait checkKernelConformance({} as never);\n",
-      ),
-    ).toBe(true);
-    expect(
-      callsCheckKernelConformance(
-        "import { checkKernelConformance as run } from './kernel-conformance.js';\nawait run({} as never);\n",
-      ),
-    ).toBe(true);
-    for (const text of [
-      '// checkKernelConformance(x)\nvoid 0;\n',
-      "void 'checkKernelConformance(x)';\n",
-      "import { checkKernelConformance } from './kernel-conformance.js';\nvoid checkKernelConformance;\n",
-      "import { checkKernelConformance } from './mine.js';\nawait checkKernelConformance({});\n",
-      "import type { checkKernelConformance } from './kernel-conformance.js';\nvoid 0;\n",
-      "import { checkConformance } from '@nexus/sdk';\nawait checkConformance({} as never);\n",
-    ]) {
-      expect(callsCheckKernelConformance(text), text).toBe(false);
-    }
-  });
-
-  it('v2 的套件只跑舊套件、沒有 checkKernelConformance 的測試：紅', async () => {
+describe('新契約的插件：量的是新套件的涵蓋，不是舊套件', () => {
+  it('v2 的套件只跑舊套件、沒有新套件的全綠測試：紅', async () => {
     const root = fakeRepo({
       entry: "export const manifest = { contract: 'v2' };\nexport const apply = () => {};\n",
       testSource: CONFORMANCE_TEST,
     });
-    const { packages, loaded, violations } = await gate(root);
+    const { packages, loaded, violations, contract } = await gate(root);
     expect(migratedPackages(packages, loaded)).toHaveLength(0);
     expect(v2Packages(packages, loaded)).toHaveLength(1);
-    expect(violations.map((v) => [v.name, v.check])).toEqual([
-      ['@nexus/plugin-fake', 'conformance'],
-    ]);
+    expect(contract).toEqual([]);
+    expect(violations.map(violationKey)).toEqual(['plugin:@nexus/plugin-fake [conformance]']);
     expect(violations[0]!.message).toContain('checkKernelConformance');
+  });
+
+  it('gate 認的整合測試檔名，CI 帶內核跑的那一步挑得到', () => {
+    const workflow = readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8');
+    expect(workflow).toMatch(/vitest run [^\n]*\ssrc\/kernel-conformance\.integration\s/);
   });
 });
 
@@ -443,7 +585,7 @@ describe('驗收 E：「遷出的」判別只有一個出處', () => {
   const CALLERS = [
     'harness/apps/harness/src/plugin-config.ts', // `resolveEntryModule`：Include 的 allow-list 從它算
     'harness/apps/harness/src/tool-catalog.ts',
-    'harness/apps/harness/src/migrated-plugin-gate.ts', // 這一道 gate
+    'harness/apps/harness/src/switch-gate.ts',
   ];
 
   /** 一個檔裡：有沒有從 `./plugin-tree.js` import `isFunctionPluginModule`、有沒有呼叫它。 */

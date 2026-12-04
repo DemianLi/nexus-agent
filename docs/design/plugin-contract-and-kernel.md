@@ -452,6 +452,8 @@ demian 2026-11-30 先定「由設計量完容量與記憶體之後再選」，�
 | 清單上有一列不受 `ROW_RULES` 管 | 不過 |
 | 相容葉還在出貨清單裡 | 不過（K14：不進出貨） |
 
+**現況（#3383 第 1 項）**：gate 在 `harness/apps/harness/src/switch-gate.ts`，`migrated-plugin-gate.ts` 已拿掉。比上表多定了三件：#3382 去處是「變成插件」或「拿掉」而還沒做的非函式列也算不過；相容葉今天沒有實體，以列 id 或 specifier 含 `compat` 認；切換的判定點是 `process-model` 不是 `single`。上面七項裡，第 4 項與第 5、7 項的另一半新套件還沒有格，gate 把它們當違規列出（`SUITE_GAPS`），切換前要補。
+
 ### 14.3 切換那一刻改哪幾處
 
 在同一個 PR 裡一次改完：

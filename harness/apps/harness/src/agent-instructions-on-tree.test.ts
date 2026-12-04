@@ -4,8 +4,7 @@
  * 量的是產品路徑——真的 `createCordisRoot`、真的 `loadDefaultPlugins`（帶樹）、真的相容層 `assembly.create`（serve 每條 thread
  * 一次）、真的 `attachSessions`、真的檔案系統 backend；不手搭 `ctx.plugin`。
  *
- * 驗收 A（SDK lint、一致性套件、套一次服務兩條 thread）在 `harness/packages/nexus-plugin-agent-instructions` 與
- * `migrated-plugin-gate.test.ts`；既有的產品路徑測試（一個 agent 一份、子代理各有一份、摘要之後補回、畫面上看不到）是
+ * 既有的產品路徑測試（一個 agent 一份、子代理各有一份、摘要之後補回、畫面上看不到）是
  * `agent-instructions.test.ts`，斷言一個字沒動；`pre-step-middleware.test.ts` 量宿主建的 middleware 本身；驗收 C（golden）是一次性
  * 錄製，做法與數字寫在 PR 內文。
  *
