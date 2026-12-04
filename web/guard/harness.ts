@@ -1298,7 +1298,7 @@ export const REASONING_ROWS = '[data-guard-reasoning]';
 export const reasoningIn = (block: 'done' | 'running' | 'panel') =>
   `[data-guard-reasoning="${block}"] [data-slot="reasoning"]`;
 
-/** 收著時看得見的（標題、「·」、摘要、summary 的焦點）交給 `openOverlay` 等；內文收著時看不見，打開之後才補標記（`markReasoningBody`）。 */
+/** 收著時看得見的（標題、summary 的焦點）交給 `openOverlay` 等；內文收著時看不見，打開之後才補標記（`markReasoningBody`）。 */
 export const reasoningMarks: Record<string, Record<string, string>> = Object.fromEntries(
   (
     [
@@ -1310,11 +1310,6 @@ export const reasoningMarks: Record<string, Record<string, string>> = Object.fro
     const row = reasoningIn(block);
     return [
       [`${row} > summary`, { 'data-guard-focus': `reasoning-summary-${block}` }],
-      [`${row} > summary > span:nth-child(2)`, { 'data-guard-text': `reasoning-dot-${on}` }],
-      [
-        `${row} [data-testid="reasoning-summary"]`,
-        { 'data-guard-text': `reasoning-trailing-${on}` },
-      ],
       ...(block === 'running'
         ? []
         : [
@@ -1354,7 +1349,7 @@ export const openReasoningRows = (page: Page, blocks: ('done' | 'running' | 'pan
       document.querySelector<HTMLDetailsElement>(selector)!.open = true;
   }, blocks.map(reasoningIn));
 
-export const REASONING_HEAD = ['title', 'dot', 'trailing'];
+export const REASONING_HEAD = ['title'];
 
 // ---------- 狀態列（#1684，`?overlay=turn-status`） ----------
 

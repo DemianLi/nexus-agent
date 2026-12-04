@@ -123,7 +123,7 @@ describe('對話流裡的工具卡', () => {
         isFresh={() => false}
       />,
     );
-    fireEvent.click(screen.getByRole('button', { name: /執行指令/ }));
+    fireEvent.click(screen.getByRole('button', { name: /正在執行 pnpm test/ }));
     expect(await axeViolations(container)).toEqual([]);
   });
 

@@ -291,26 +291,18 @@ describe('正文空的回覆', () => {
 describe('推理列', () => {
   const long = '\n**First** we list the files.\nThen we read a.txt.\nNow read b.txt.\n';
 
-  it('預設收合；講完的摘要是第一行、拿掉 `**`', () => {
+  it('預設收合；收合那一列只有標題，不摘要思考內容（#3020）', () => {
     show([running(), start('a'), think('a', long), finish('a')]);
-    expect(nameOf(summaryIn(document.body))).toBe('思考過程');
+    expect(summaryIn(document.body).textContent).toBe('思考過程');
     expect(detailsIn(document.body).open).toBe(false);
-    expect(screen.getByTestId('reasoning-summary').textContent).toBe('First we list the files.');
   });
 
-  it('串流中的摘要是最新一行', () => {
+  it('串流中的標題是「思考中」，不帶推理的字', () => {
     show([running(), start('a'), think('a', long)]);
-    expect(screen.getByTestId('reasoning-summary').textContent).toBe('Now read b.txt.');
+    expect(summaryIn(document.body).textContent).toBe('思考中');
   });
 
-  it('摘要不進 summary 的可存取名稱：每來一顆 chunk 它就變一次', () => {
-    show([running(), start('a'), think('a', long)]);
-    const summary = summaryIn(document.body);
-    expect(summary.textContent).toContain('Now read b.txt.');
-    expect(nameOf(summary)).toBe('思考中');
-  });
-
-  it('展開後畫出推理全文（markdown），摘要收起來', () => {
+  it('展開後畫出推理全文（markdown）', () => {
     show([running(), start('a'), think('a', long), finish('a')]);
     fireEvent.click(summaryIn(document.body));
     expect(detailsIn(document.body).open).toBe(true);
@@ -332,7 +324,7 @@ describe('推理列', () => {
       }),
       frame('messages', SUB, { event: 'message-finish', reason: 'stop', run_id: 's' }),
     ]);
-    expect(screen.getByTestId('reasoning-summary').textContent).toBe('sub thinking');
+    expect(screen.getByTestId('reasoning-row').textContent).toContain('sub thinking');
   });
 });
 
@@ -524,8 +516,9 @@ describe('背景子代理寄來的話與 send_message 卡（#861）', () => {
     };
     const state = { ...emptyConversation(), entries: [delegation, send] };
     render(<Transcript state={state} isFresh={() => false} />);
-    const trigger = screen.getByRole('button', { name: /傳訊給子代理/ });
-    expect(trigger.textContent).toContain('傳給 researcher：先看 A');
+    // 完成的 `send_message` 收成一段（#3020），打開才是那一列。
+    fireEvent.click(screen.getByRole('button', { name: '傳送了 1 則訊息' }));
+    expect(screen.getByRole('button', { name: /已傳給 researcher：先看 A/ })).toBeTruthy();
   });
 });
 

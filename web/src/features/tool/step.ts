@@ -38,6 +38,7 @@ import {
 import { TODO_WRITE, todosOf, todoSummary } from '@/features/tool/todo-view';
 import type { TodoItem } from '@/features/tool/todo-view';
 import type { ToolResultView } from '@/features/tool/adapter';
+import { toolSentence } from '@/features/tool/phrases';
 import { adapterOf } from '@/features/tool/tools';
 import { abortedToolLabel, STOPPED_STATUS_LABEL } from '@/features/tool/aborted';
 import { SUBAGENT_MAX_TOKENS_TEXT, subagentMaxTokensOf } from '@/features/tool/max-tokens-view';
@@ -76,6 +77,8 @@ export function sgStatus(entry: ToolEntry, stopped: boolean): Step['status'] {
 
 export interface ToolStep {
   readonly step: Step;
+  /** 畫成一列一句時的列名（`phrases.ts`）；只有執行中與完成的有。 */
+  readonly sentence: string | undefined;
   /** trailing 裡的狀態字。 */
   readonly statusText: string;
   readonly failed: boolean;
@@ -205,6 +208,10 @@ export function toStep(
   };
   return {
     step,
+    sentence:
+      entry.status === 'running' || entry.status === 'done'
+        ? toolSentence(entry.name, entry.status, summary)
+        : undefined,
     statusText: stopped ? STOPPED_STATUS_LABEL : (interrupted ?? TOOL_STATUS_LABEL[entry.status]),
     failed,
     stopped,

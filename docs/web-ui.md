@@ -80,8 +80,8 @@
 | 8 | 會話標頭 | 自建；標題規則在 `features/threads/title.ts`（標頭、瀏覽器分頁標題、側欄列表共用），換字不做動效 | 在 `app/App.tsx` |
 | 9 | 歷史往回捲 | SG `MessageScroller`（帶 `@shadcn/react`） | — |
 | 10／11 | 使用者／助理訊息 | SG `Message`＋`Bubble`；**markdown 自建**：`mdast-util-from-markdown`＋`micromark-extension-gfm`＋增量解析＋`cjkFriendlyStrong`。撞到輸出上限的那一輪，最後一則底下一行灰字，同「（已停止）」（`features/tool/max-tokens-view.ts`） | `features/transcript/transcript.tsx` 留（歸屬、狀態字面） |
-| 12 | 推理區塊（思考過程） | solid-glass 的 `Reasoning`（vendor `components/ui/reasoning.tsx`，套 vendor README「本地修改」第 67、68 條的 patch、第 69 條的包裝，第 63、64 條的覆寫擴到它身上）。原生 `<details>`，預設收合；收合時一行摘要放在標題後面的 `trailing`；內文用列 10／11 那一套 markdown | `shared/blocks/reasoning-row.tsx` 留轉接 |
-| 13 | 工具卡 | solid-glass 的 `StepRow`（vendor `components/ui/tool-steps.tsx`，套 vendor README「本地修改」第 56–59 條的 patch、第 60–66 條的包裝與覆寫）。`features/tool/step.ts` 把 `ToolEntry` 轉成 SG 的 `Step`：狀態收成 SG 的三態，四格 `ToolEntry.status` 的字放在列尾的 `badge`（狀態不靠顏色或動效）；通用卡的參數、結果、錯誤用 SG 的結果框，寫檔／改檔給 SG 的 `step.patch`（列上的 `+N −M` 與展開後的 `DiffView` 由 SG 畫；上限與報讀在 nexus 層，第 77–80 條），其餘專屬呈現（列 14）、提問、交付、待辦、子代理面板畫在展開後的 children，不畫兩次。連續完成的工具（至少 2 顆）收成 SG 的 `StepGroup`（工具段，`features/transcript/tool-run.tsx`），段收著那一列有整段的 `+N −M`。沒有狀態圖示、邊框光、外框卡片 | `features/tool/card.tsx`、`features/transcript/tool-run.tsx` |
+| 12 | 推理區塊（思考過程） | solid-glass 的 `Reasoning`（vendor `components/ui/reasoning.tsx`，套 vendor README「本地修改」第 67、68 條的 patch、第 69 條的包裝，第 63、64 條的覆寫擴到它身上）。原生 `<details>`，預設收合；收合時只有標題，不摘要思考內容：想的時候「思考中」，只想沒說話的那一步寫「思考了 N 秒」，算不出秒數的（有正文的回覆：線上只有整則回覆的起訖）寫「思考過程」；內文用列 10／11 那一套 markdown | `shared/blocks/reasoning-row.tsx` 留轉接 |
+| 13 | 工具卡 | solid-glass 的 `StepRow`（vendor `components/ui/tool-steps.tsx`，套 vendor README「本地修改」第 56–59 條的 patch、第 60–66 條的包裝與覆寫）。`features/tool/step.ts` 把 `ToolEntry` 轉成 SG 的 `Step`：狀態收成 SG 的三態，執行中與完成的工具是一列一句（執行中「正在讀取 config.yml…」、完成「已讀取 config.yml」，點開才是參數與結果；每支內建工具的字在 `features/tool/tools.ts`，不認得的寫「使用」加標題；計劃、提問、交付、背景委派照舊畫卡），時態就是狀態字；其餘狀態（等你回答、失敗、停止）的字放在列尾的 `badge`（狀態不靠顏色或動效）；通用卡的參數、結果、錯誤用 SG 的結果框，寫檔／改檔給 SG 的 `step.patch`（列上的 `+N −M` 與展開後的 `DiffView` 由 SG 畫；上限與報讀在 nexus 層，第 77–80 條），其餘專屬呈現（列 14）、提問、交付、待辦、子代理面板畫在展開後的 children，不畫兩次。連續完成的工具（一顆也收）收成一列過去式的計數句（「讀取了 7 個檔案、寫入了 1 個檔案」），用 SG 的 `StepGroup`（工具段，`features/transcript/tool-run.tsx`；只有一顆時是 `StepRow` 包 `StepList`），段收著那一列有整段的 `+N −M`；打開是每顆一列與夾在中間的思考。沒有狀態圖示、邊框光、外框卡片 | `features/tool/card.tsx`、`features/transcript/tool-run.tsx` |
 | 14 | 工具專屬呈現 | 自建：依工具名分類（`classifyTool`）＋通用卡兜底，分哪幾類照 nexus 實際工具名定；讀檔卡的高亮 `shiki/core`（ts／bash／json 靜態、其餘 `import()`）、數學 `katex`。通用卡的參數是 SG 結果框裡的純文字，不上色。寫檔／改檔的 diff 是 SG 的 `DiffView`（轉換在 `shared/lib/tool-diff.ts`，見列 13） | `features/tool/result.tsx`、`shared/lib/tool-diff.ts` |
 | 15／22 | 子代理歸屬、決定紀錄 | 自建＋SG `Badge` | 在 `features/transcript/transcript.tsx` |
 | 21 | 核准 | 自建，`Surface`＋SG `Button`、`Collapsible`，換掉輸入框（§4.3） | `features/approval/card.tsx` 留邏輯 |
@@ -294,12 +294,12 @@
 - 往前翻讀完：另一格 polite 唸「載入了較早的 N 則。」（N＝人打的字與模型的回覆，同 wire 一頁的單位），**不唸接上來的內容**，也不跟上一條共用一格。
 - 工具卡狀態變化不唸。狀態列的 glyph（SG `StatusGlyph`）旁已有同義文字時 `aria-hidden`；`DotLoader` 本身沒有名稱，旁邊要有同義的字，或者放在停用（`aria-disabled`）的鈕裡，由停用狀態表達讀取中。glyph 是裝飾，非文字對比以裝飾性豁免（WCAG 1.4.11 只管辨識內容所需的圖形；這一刻在做什麼由狀態列的字與工具列的字講，不靠 glyph）。
 - **工具卡與工具段**（SG 的 `StepRow`／`StepGroup`）：
-  - 列是一顆帶 `aria-expanded` 的按鈕，名稱＝標題＋摘要＋列尾看得見的字（工具名、計數、歸屬、狀態字）。狀態一定有字（Badge），不靠顏色、圖示或動效。
-  - 群組按鈕的名稱＝「N 個工具呼叫，讀取 ×3、寫入檔案」（段裡只收完成的工具）。摘要是純字串、會被報讀，用「，」「、」接，不用「·」。段裡有寫檔／改檔時名稱後面接整段的合計「新增 N 行，刪除 M 行」（看得見的「+N −M」`aria-hidden`）。
+  - 列是一顆帶 `aria-expanded` 的按鈕，名稱＝標題＋摘要（或「正在…」「已…」那一句）＋列尾看得見的字（工具名、計數、歸屬、狀態字）。狀態一定有字（句子開頭的「正在」「已」，或 Badge），不靠顏色、圖示或動效。
+  - 群組按鈕的名稱＝收著那一句，例如「讀取了 3 個檔案、寫入了 1 個檔案」（段裡只收完成的工具）。它是純字串、會被報讀，用「、」接，不用「·」。段裡有寫檔／改檔時名稱後面接整段的合計「新增 N 行，刪除 M 行」（看得見的「+N −M」`aria-hidden`）。
   - 寫檔／改檔的列名稱裡「新增 N 行，刪除 M 行」只唸一次（同上）。展開後的 diff（SG `DiffView`）停得上焦點（vendor patch `0024`），名稱「改動內容」，方向鍵可以橫向、直向捲。
   - 展開後沒有內容的列，SG 會停用按鈕（聽起來像壞掉），所以空的時候放一句 emptyNote（「沒有參數。」「還沒有結果。」「沒有結果文字。」），按鈕照樣按得到。
   - 結果框的 `pre` 停得上焦點（vendor patch `0019`），名稱是框的標題（「參數」「結果」「錯誤」），鍵盤可以捲。
-- **思考過程**（SG 的 `Reasoning`）：原生 `<summary>`，不另加 role、`aria-expanded`，展開與否由瀏覽器報。名稱只有「思考過程」或「思考中」；收合時那行摘要與「·」`aria-hidden`（摘要每來一顆 chunk 就變，焦點停在上面時報讀器會跟著重唸）。推理不進 polite 區唸（狀態列已經唸「執行中」）。
+- **思考過程**（SG 的 `Reasoning`）：原生 `<summary>`，不另加 role、`aria-expanded`，展開與否由瀏覽器報。名稱就是標題：「思考中」「思考了 N 秒」或「思考過程」。推理不進 polite 區唸（狀態列已經唸「執行中」）。
 - **狀態列執行中那一列**（SG 的 `TurnStatus`）：live region 是 `features/status/line.tsx` 包在外面的 `<div role="status">`，vendor 的兩處 `role="status"` 由 patch `0023` 拿掉（按鈕上那處還會蓋掉按鈕角色）。字固定「執行中…」，不跟著 glyph 的樣子換（換一次就唸一次）。經過時間在 live region 外、`aria-hidden`，不接 SG 的經過時間、token 數與 children（都在那一列裡，會被一起唸）。
 - **輸入框**：名稱「要說的話」（`<label for="prompt">`），送出的說明（平常「Enter 送出」，跑著時「Enter 排隊・⌘/Ctrl Enter 插話」，`features/composer/submit-mode.ts`）是 sr-only 的一段、掛在 `aria-describedby`。`/` 與 @ 選單開著時輸入框帶 `aria-controls`（清單）與 `aria-activedescendant`（目前那一項）。主按鈕的名稱是「送出」「排隊送出」「插話送出」「停止」之一，照 dsh 的 `primaryLabel`。
 - ❌ 的名稱「停止這一輪，不回答這些問題」（`aria-label` 與 tooltip 同一句），不加確認。

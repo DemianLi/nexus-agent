@@ -11,7 +11,8 @@
  *
  * 模型的推理畫在它那則回覆的泡泡上方，預設收合（`ReasoningRow`，#527）。
  *
- * 一輪裡連續完成的工具呼叫（連同夾在中間、只有思考的那幾步）收成一列，預設收合（`ToolRun`，#1309；收哪些見 `features/transcript/tool-runs.ts`）。
+ * 執行中與完成的工具畫成一列一句（#3020）；連續完成的（連同夾在中間、只有思考的那幾步）收成一列，預設收合（`ToolRun`，#1309；
+ * 收哪些見 `features/transcript/tool-runs.ts`）。
  *
  * 模型與工具都可能來自 subagent，
  * 而**歸屬是折疊器 join 出來的**——線上沒有 subagent 的名字，只有 namespace 樹
@@ -85,7 +86,7 @@ import {
 } from '@/components/ui/message-scroller';
 import { mentionDisplayText } from '@/shared/lib/session-mention';
 import { decisionText } from '@/features/approval';
-import { groupToolRuns, toolRunOf } from '@/features/transcript/tool-runs';
+import { groupToolRuns, isLineTool, toolRunOf } from '@/features/transcript/tool-runs';
 import type { GroupedItem } from '@/features/transcript/tool-runs';
 import { ReplayEndDivider, replayEndIndex } from '@/features/transcript/replay-end';
 import type { ReplayEnd } from '@/features/transcript/replay-end';
@@ -113,7 +114,11 @@ import {
   pendingSteerText,
 } from '@/features/queue';
 import { pairAnswers } from '@/features/question';
-import { reasoningRunning, visibleReasoning } from '@/shared/blocks/reasoning-view';
+import {
+  reasoningRunning,
+  reasoningSeconds,
+  visibleReasoning,
+} from '@/shared/blocks/reasoning-view';
 
 /**
  * 評分按鈕要的東西（[#278](https://github.com/DemianLi/nexus-agent/issues/278)、
@@ -387,6 +392,7 @@ export function Entry({
     return (
       <ToolCard
         entry={entry}
+        line={isLineTool(entry)}
         subagentNames={subagentNames}
         {...(answer === undefined ? {} : { answer })}
       />
@@ -428,7 +434,11 @@ export function Entry({
   const forkable = fork !== undefined && hasForkButton(entry);
   const reasoningNode =
     reasoning === undefined ? null : reasoningDisplay === 'full' ? (
-      <ReasoningRow text={reasoning} running={reasoningRunning(entry)} />
+      <ReasoningRow
+        text={reasoning}
+        running={reasoningRunning(entry)}
+        seconds={reasoningSeconds(entry)}
+      />
     ) : reasoningRunning(entry) ? (
       <ReasoningIndicator />
     ) : null;

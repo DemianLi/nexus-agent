@@ -486,7 +486,7 @@ test('第 66 條：工具段裡空的那一則不留空格，清單頂端就是�
 describe.each(
   MODES.flatMap((mode) => (['light', 'dark'] as const).map((theme) => [mode, theme] as const)),
 )('瀏覽器量推理列（#1683）：%s、%s', (mode, theme) => {
-  test('頁面與 --panel 兩種底上的標題、「·」、摘要、內文（段落、清單、粗體、連結、行內 code）過 4.5；summary 的焦點（外框 offset 2px）', async () => {
+  test('頁面與 --panel 兩種底上的標題、內文（段落、清單、粗體、連結、行內 code）過 4.5；summary 的焦點（外框 offset 2px）', async () => {
     const page = await openOverlay('reasoning', theme, { mode, marks: reasoningMarks });
     try {
       const head = (await collectTexts(page)).filter((t) =>
@@ -520,14 +520,10 @@ describe.each(
             texts.filter((t) => t.name === name).length,
           ]),
         );
-      // 量具自檢：收著時兩種底上的標題、三列的「·」與摘要；打開後兩種底上的兩段、兩項清單、粗體、連結、行內 code 都量到。
+      // 量具自檢：收著時兩種底上的標題；打開後兩種底上的兩段、兩項清單、粗體、連結、行內 code 都量到。
       expect(count(head)).toEqual({
         'reasoning-title-page': 1,
         'reasoning-title-panel': 1,
-        'reasoning-dot-page': 2,
-        'reasoning-dot-panel': 1,
-        'reasoning-trailing-page': 2,
-        'reasoning-trailing-panel': 1,
       });
       expect(count(body)).toEqual(
         Object.fromEntries(
@@ -794,45 +790,6 @@ describe('瀏覽器量推理列的行為與覆寫（#1683）', () => {
       }
     },
   );
-
-  test('375 寬、還在想、摘要很長：第 70 條：summary 不超出欄寬、標題不折行，摘要往左裁、留著最新的字', async () => {
-    const page = await openOverlay('reasoning', 'light', {
-      viewport: { width: 375, height: 812 },
-      marks,
-    });
-    try {
-      const measured = await page.$eval('[data-guard-reasoning="running"]', (block) => {
-        const summary = block.querySelector('summary')!;
-        const title = summary.querySelector('span')!;
-        const outer = block.querySelector('[data-testid="reasoning-summary"]')!;
-        const inner = outer.firstElementChild!;
-        const box = (el: Element) => el.getBoundingClientRect();
-        return {
-          summaryRight: box(summary).right,
-          summaryHeight: box(summary).height,
-          columnRight: box(block).right,
-          titleHeight: box(title).height,
-          titleLine: parseFloat(getComputedStyle(title).lineHeight),
-          innerLeft: box(inner).left,
-          outerLeft: box(outer).left,
-          innerRight: box(inner).right,
-          outerRight: box(outer).right,
-          pageOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
-        };
-      });
-      report['reasoning:375-running'] = measured;
-      expect(measured.summaryRight).toBeLessThanOrEqual(measured.columnRight + 0.5);
-      // 第 70 條的第二個選擇器：標題不跟著摘要縮，只有一行、summary 仍是第 63 條的 44px。
-      expect(measured.titleHeight).toBeLessThan(measured.titleLine * 1.5);
-      expect(measured.summaryHeight).toBe(44);
-      // 量具自檢：摘要真的放不下（裡面那層比外面寬、左邊被裁）。
-      expect(measured.innerLeft).toBeLessThan(measured.outerLeft);
-      expect(Math.abs(measured.innerRight - measured.outerRight)).toBeLessThanOrEqual(0.5);
-      expect(measured.pageOverflow).toBe(false);
-    } finally {
-      await page.close();
-    }
-  });
 });
 
 describe.each<Theme>(['light', 'dark'])('瀏覽器量核准與換手（#1694）：%s', (theme) => {

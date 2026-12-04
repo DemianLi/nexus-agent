@@ -511,7 +511,7 @@ body {
 /*
  * 工具列執行中不閃（#1682 PM 決定 Q1；README 本地修改第 61 條）：vendor 的 `StepRow`（`vendor/solid-glass/components/ui/tool-steps.tsx`）
  * 在 `status === "running"` 時給整顆按鈕 `animate-pulse`，波谷 opacity .5 時次要字的對比亮色約 2.0、暗色約 2.75，過不了 §5 的 4.5。
- * Q5 優先於 Q8（先例第 48 條）：動畫停掉，執行中由 trailing 裡的狀態字「執行中」表示（§7：狀態不能只靠動效）。選擇器錨在 vendor 的
+ * Q5 優先於 Q8（先例第 48 條）：動畫停掉，執行中由列上的字表示（列名開頭的「正在」，或 trailing 裡的狀態字「執行中」；§7：狀態不能只靠動效）。選擇器錨在 vendor 的
  * class 上，寫在 layer 外；`local-edits.test.ts` 釘 vendor 仍是 `animate-pulse`，`guard/` 量執行中那一列的 `animation-name`。
  */
 /* prettier-ignore */
@@ -587,25 +587,6 @@ body {
 /* prettier-ignore */
 [data-slot="step-list"] > div:has(> [data-slot="message-scroller-item"]:empty) {
   display: none;
-}
-
-/*
- * 思考過程的 `<summary>` 不超出欄寬（#1683 PM 決定題 3；README 本地修改第 70 條）：vendor 的 summary 是 `w-fit`
- * （`components/ui/reasoning.tsx:27`），`fit-content` 下限是 min-content，收合時那行摘要不折行（`whitespace-nowrap`／`truncate`），
- * min-content 就是整行摘要的寬：375 寬串流中量到 summary 右緣 688px、欄寬 359.5px。補 `max-width: 100%`，寬度蓋在欄寬，
- * 摘要在裡面縮（轉接層的 `min-w-0`），串流中往左裁、講完時 `…` 截斷。
- * 寬度蓋住之後，vendor 的標題 span（summary 的第一個 span，沒有 `shrink-0`）跟著 flex 一起縮：「思考中」量到折成 3 行（56.25px），
- * 同一個根因（上游的 summary 裡沒有會變長的東西，trailing 是 patch `0021` 加的），併在這一條給標題 `flex-shrink: 0`
- * （#1683 PM 決定 issuecomment-6259021234，錨在 vendor 結構上的選擇器先例是第 31 條）。寫在 layer 外。`guard/` 在 375 寬量。
- */
-/* prettier-ignore */
-[data-slot="reasoning"] > summary {
-  max-width: 100%;
-}
-
-/* prettier-ignore */
-[data-slot="reasoning"] > summary > span:first-child {
-  flex-shrink: 0;
 }
 
 /*
