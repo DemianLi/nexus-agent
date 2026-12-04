@@ -204,6 +204,7 @@ export function createKernelLeaf(
               `${scope.plugin} 沒在 manifest 的 subscribes 宣告 ${name}，events.on 回 Denied`,
             );
           }
+          tree.authorizeKernelListener(scope.plugin, name);
           return stageAdoption(scope, () => tree.adoptKernelListener(scope.plugin, name, listener));
         },
       }),

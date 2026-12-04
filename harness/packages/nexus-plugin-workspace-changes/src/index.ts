@@ -12,15 +12,17 @@
  * `copy_file` 成功時，`tool/result` 的 `meta` 帶來源、位元組數與 sha256，列出目的地時一起帶上（`copiedFrom`，#2289）。
  * 子代理的 `copy_file` 寫在子代理自己的日誌，從那裡讀，同樣帶上（#2311）。
  *
- * ## 掛法：出貨清單的 serve 專屬層，一列；不合格由工作區根缺席表達
+ * ## 掛法：出貨清單的 serve 專屬層，一列（新契約 `v2`）；不合格由工作區根缺席表達
  *
  * - dsh 由 web-app bundle 出廠掛（`packages/bundle/web-app/cordis.patch.yml:300`），終端機那側不掛；我們同樣
  *   只在 serve 掛，做法是 `harness/apps/harness/cordis.serve.yml`（疊在 `cordis.yml` 之上的 serve 專屬出貨層，
  *   [#669](https://github.com/DemianLi/nexus-agent/issues/669)），CLI 不載那一層，沒有人讀摘要。
  * - dsh 的 `eligible` 看會話 header 的 `cwd`，沒有就不記（`src/index.ts:58-61`）；我們的「沒有工作區」＝沒給 `--workspace`，
- *   組裝點只在有根的時候經 host 服務交 {@link WORKSPACE_ROOT_SERVICE}。**這一列在 `apply` 當下讀它，沒有就什麼都不註冊**
- *   （不提供 {@link WORKSPACE_CHANGES_SERVICE}、不掛監聽者、不接會話），消費者據此當作沒有改動紀錄。
- * - dsh 跳過子代理的會話；我們在 `sessions.join` 只替 root 那一份建記錄器，子代理那一份只讀它的 `copy_file`（見偏離 5：子代理改的檔算進 root 這一輪）。
+ *   組裝點只在有根的時候經 host 服務交 {@link WORKSPACE_ROOT_SERVICE}。**每條 thread 組的時候讀它，沒有就這條 thread 什麼都不接**
+ *   （不接會話、不建記錄器），服務對那條 thread 一律答沒有紀錄。
+ * - `apply` 整個行程只跑一次：服務與三位監聽者是行程級的，記錄器與 git 啟動器逐條 thread，監聽者靠呼叫帶的 thread id
+ *   （就是 root 日誌的 `sessionId`）找回自己那一份。
+ * - dsh 跳過子代理的會話；我們在 `thread.join` 只替 root 那一份建記錄器，子代理那一份只讀它的 `copy_file`（見偏離 5：子代理改的檔算進 root 這一輪）。
  *
  * ## 與 dsh 的偏離
  *
@@ -28,7 +30,8 @@
  * 2. **事件不帶 `turn`**，時序因此另有要求；接上時重播的舊輪不拍快照。見 `recorder.ts` 檔頭。
  * 3. **擷取的工具換成我們基座的那三個**，見 `capture.ts` 的 `mutationPath`。`delete` 是 dsh 沒有的工具。
  * 4. **擷取的位置**：擷取在 `tools/execute`（核准之後、本體之前），路徑由參數算（`capture.ts` 的 {@link mutationPath}）；
- *    `tools/pre-execute` 只等排著的工作；正常收尾聽 `agent/turn-stopping`；會話事件走 `sessions.join` 的 `observe`。
+ *    `tools/pre-execute` 只等排著的工作；正常收尾聽 `agent/turn-stopping`；會話事件走 `thread.join` 的 `observe`。
+ *    前兩顆是帶 `next()` 的攔截事件，要宿主的攔截授權名單放行。
  * 5. **子代理改的檔算進 root 這一輪**。dsh 不記子代理的會話（`eligible`），這一點照做：事件與摘要只在 root。
  *    dsh 的主路徑是 git 快照，子代理在這一輪裡改的檔本來就會出現在 root 的摘要裡；只有快照蓋不到的路徑、
  *    與「沒有 git」那條模式漏掉它們。所以子代理的檔案工具呼叫也在本體前擷取，記在 root 的記錄器上——
@@ -43,36 +46,36 @@
  *    dsh 每一份會話各自從 header 的 `cwd` 拿根而我們表達不出來，退到「根是資料」。現在根改走 {@link WORKSPACE_ROOT_SERVICE}
  *    由組裝點交——仍不是 dsh 的「會話 header」，但讓這一列進得了出貨清單（Config 裡不再有組裝點才知道的值）。
  *    **一次組裝只有一個根**這一點不變：dsh 那顆 plugin 服務整台 Host，我們的 `createCliAgent` 每條 thread 各跑一次。
- * 7. **`warn`／`info` 退成預設回呼**。dsh 講話走 `ctx.logger`（`src/index.ts:123`、`:136`）；我們的
- *    {@link PluginRegistry} 十五個註冊點沒有說話管道。**退的是載體不是紀律**：「沒有 git 只講一次 `info`、
- *    每一次失敗 `warn`」照抄，只有承載它的東西換成 `console.*`。它們是函式不是資料，所以**不進 Config**，
- *    走 {@link createWorkspaceChanges} 的縫，同 `@nexus/plugin-goal` 的 `now`／`newGoalId`。
+ * 7. **`info` 走 `log` handle、`warn` 走 `thread.logger`**。dsh 講話走 `ctx.logger`（`src/index.ts:123`、`:136`）；`log` handle
+ *    只有 `info`，所以「失敗 `warn`」交給這條 thread 的 `logger.warn`。「沒有 git 每條 thread 只講一次 `info`、每一次失敗 `warn`」
+ *    照抄。兩道測試縫是函式不是資料，**不進 Config**，走 {@link createWorkspaceChangesPlugin}。
  *
  * @module
  */
 
 import { tmpdir } from 'node:os';
 
+import { WORKSPACE_CHANGES_SERVICE, WORKSPACE_ROOT_SERVICE } from '@nexus/fs';
+import {
+  defineHandle,
+  defineManifestV2,
+  definePluginV2,
+  defineProvide,
+  defineSubscribes,
+} from '@nexus/sdk/v2';
+import type { EventsHandle } from '@nexus/sdk/v2';
+import { foldTurn, initialTurnFold } from '@nexus/session';
+import type { SessionLog, SessionSubject } from '@nexus/session';
+import { GIT_STARTER_SERVICE } from '@nexus/subprocess';
+import type { Events, PipelineExecution } from '@nexus/tool-result';
+import type { ToolRegistry, ToolThread } from '@nexus/tools';
 import { z } from 'zod';
 
-import {
-  foldTurn,
-  GIT_STARTER_SERVICE,
-  initialTurnFold,
-  WORKSPACE_CHANGES_SERVICE,
-  WORKSPACE_ROOT_SERVICE,
-} from '@nexus/core';
-import type {
-  NexusPlugin,
-  PluginEntry,
-  PluginRegistry,
-  PipelineExecution,
-  SessionLog,
-} from '@nexus/core';
 import type { WorkspaceChangesSummary, WorkspaceFileDiff } from './types.js';
 
 import { copyMetaOf, mutationPath } from './capture.js';
 import { GitRunner, resolveGitExecutable } from './git.js';
+import type { GitStarter } from './git.js';
 import { TurnRecorder } from './recorder.js';
 
 export { copyMetaOf, mutationPath } from './capture.js';
@@ -82,6 +85,9 @@ export { GIT_STARTER_SERVICE, WORKSPACE_CHANGES_SERVICE };
 export type { GitOutcome, GitProcess, GitStart, GitStarter, GitStartFailure } from './git.js';
 export { TurnRecorder } from './recorder.js';
 export type { RecorderEnvironment } from './recorder.js';
+
+/** {@link WorkspaceChanges} 的契約版本。 */
+export const WORKSPACE_CHANGES_CONTRACT_VERSION = '1.0.0';
 
 /** 上限，照 dsh 的 Config。 */
 export interface WorkspaceChangesLimits {
@@ -116,7 +122,7 @@ export const WORKSPACE_CHANGES_LIMITS: WorkspaceChangesLimits = {
 /**
  * 設定，**全是資料**：五個上限逐格照 dsh 的 `Config`，另外兩格見檔頭偏離 6。
  *
- * 上限的合法性**不在這裡驗**，在 {@link workspaceChangesPlugin} 的 `apply` 裡驗，照 dsh
+ * 上限的合法性**不在這裡驗**，在 {@link createWorkspaceChangesPlugin} 的 `apply` 裡驗，照 dsh
  * （`src/index.ts:95-100`，`ddefc45`）——訊息原文照抄，而 schema 驗的話那句話就換了出處。
  *
  * **有一種攔不住：`NaN`**。zod 4 的 `z.number()` 自己就不收它，所以那一種在 `apply` 之前就被
@@ -142,28 +148,24 @@ export const workspaceChangesConfigSchema = z.strictObject({
 export type WorkspaceChangesConfig = z.infer<typeof workspaceChangesConfigSchema>;
 
 /**
- * **這一次組裝**講話的地方。
+ * 講話的地方。
  *
- * 不是部署協作者，是**測試縫**：生產路徑一次都沒有傳過它們（`harness/apps/harness/src/cli.ts`），走的是
- * `console.*`。它們是函式，所以不進 Config——見檔頭偏離 7。
+ * 不是部署協作者，是**測試縫**：生產路徑一次都沒有傳過它們，走的是 `log` handle 與 `thread.logger`。它們是函式，
+ * 所以不進 Config——見檔頭偏離 7。
  */
 export interface WorkspaceChangesSeams {
-  /** 失敗往哪裡講，省略是 `console.warn`。 */
+  /** 失敗往哪裡講，省略是這條 thread 的 `logger.warn`。 */
   readonly warn?: (message: string) => void;
-  /** 「沒有 git」這類一次性的消息往哪裡講，省略是 `console.info`。 */
+  /** 「沒有 git」這類一次性的消息往哪裡講，省略是 `log.info`。 */
   readonly info?: (message: string) => void;
 }
 
-/** {@link createWorkspaceChanges} 收的東西：設定的輸入形狀，外加兩道縫。 */
-export type WorkspaceChangesOptions = z.input<typeof workspaceChangesConfigSchema> &
-  WorkspaceChangesSeams;
-
-/** 兩條路由讀的服務，對到 dsh 的 `ctx.workspaceChanges`。一次組裝一條 thread，所以不帶會話 id。 */
-export interface WorkspaceChanges {
+/** 一條 thread 的改動紀錄，兩條路由讀它。 */
+export interface WorkspaceChangesReader {
   /**
    * 一顆 `workspace/changes` 宣告的摘要。
    * @param seq - 那顆事件在 root 日誌裡的 `seq`。
-   * @returns 摘要；會話已經收掉、或這次組裝從沒記過時是 `undefined`。
+   * @returns 摘要；會話已經收掉、或這條 thread 從沒記過時是 `undefined`。
    */
   summary(seq: number): WorkspaceChangesSummary | undefined;
   /**
@@ -171,63 +173,101 @@ export interface WorkspaceChanges {
    * @param seq - 那顆事件的 `seq`。
    * @param index - 它在摘要 `files` 裡的位置。
    * @param signal - 取消讀取。
-   * @returns 比較；會話已經收掉、這次組裝從沒記過、或沒有那個位置時是 `undefined`。
+   * @returns 比較；會話已經收掉、這條 thread 從沒記過、或沒有那個位置時是 `undefined`。
    * @throws 會話還活著時讀檔失敗。
    */
   diff(seq: number, index: number, signal: AbortSignal): Promise<WorkspaceFileDiff | undefined>;
 }
 
+/** 提供出去的服務，對到 dsh 的 `ctx.workspaceChanges`。整個行程一份，用 root 日誌指名 thread。 */
+export interface WorkspaceChanges {
+  /**
+   * @param log - 那條 thread 的 root 日誌。
+   * @returns 那條 thread 的紀錄；晚綁，記錄器還沒出生或已經收掉時兩顆方法都回 `undefined`。
+   */
+  serviceFor(log: SessionLog): WorkspaceChangesReader;
+}
+
 declare module '@nexus/core' {
   interface NexusServices {
-    /** 這次組裝記下的改動。見 {@link WORKSPACE_CHANGES_SERVICE}。 */
+    /** 改動紀錄。見 {@link WORKSPACE_CHANGES_SERVICE}。 */
     workspaceChanges: WorkspaceChanges;
   }
 }
 
+/** 樹上那一列的插件名。 */
+export const name = 'workspace-changes';
+
+/** 樹上宣告用的設定。 */
+export const Config = workspaceChangesConfigSchema;
+
+export type WorkspaceChangesToolsHandle = Pick<ToolRegistry, 'threadSource'>;
+
+const tools = defineHandle<WorkspaceChangesToolsHandle>()('tools', '^2.7.0');
+
+const provided = defineProvide<WorkspaceChanges>()(
+  WORKSPACE_CHANGES_SERVICE,
+  WORKSPACE_CHANGES_CONTRACT_VERSION,
+);
+
+const subscribes = defineSubscribes<Events>()(
+  'tools/pre-execute',
+  'tools/execute',
+  'agent/turn-stopping',
+);
+
+/** 樹上的宣告：提供改動紀錄服務、用工具接縫、訂三顆事件；記錄器在每條 thread 組的時候才掛。 */
+export const manifest = defineManifestV2({
+  id: name,
+  version: '0.7.0',
+  owner: '平台團隊',
+  contract: 'v2',
+  provides: [provided],
+  consumes: [tools],
+  config: Config,
+  reload: { code: 'restart', config: 'next-thread' },
+  capabilities: [],
+  subscribes,
+});
+
+/** {@link mountWorkspaceChanges} 讀的宿主服務：`threadSource` 要先宣告，`thread.services.get` 才給。 */
+export const WORKSPACE_CHANGES_HOST_SERVICES = [
+  WORKSPACE_ROOT_SERVICE,
+  GIT_STARTER_SERVICE,
+] as const;
+
+/** 行程級的那張表：thread id（root 日誌的 `sessionId`）→ 那條 thread 的記錄器。 */
+type Recorders = Map<string, TurnRecorder>;
+
 /**
- * 一次掛載。**每一次組裝各跑一遍，狀態全在這個函式的閉包裡**——模組層級一格都沒有。
+ * 掛在一條 thread 上：有工作區根才接會話。**每條 thread 各跑一次，狀態全在這個函式的閉包裡**——模組層級一格都沒有。
  *
- * 這一點是承重的：服務答的是**這一次組裝**的 root，而 `serve.ts` 每條 thread 各跑一次
- * `createCliAgent`（`:341`）。從前用一顆 `applied` 旗標擋「一份只能掛一次組裝」，是因為狀態住在
- * 工廠的閉包裡、沒有地方交出控制面；現在狀態住在這裡，而重複提供由
- * `registry.services.provide` 自己擋（重名拋錯，訊息指名前一個提供者）。
- *
- * @param registry - 這一次組裝的註冊點。
+ * @param thread - 這條 thread 的組裝。
  * @param config - 驗過的設定。
+ * @param recorders - 行程級的那張表，監聽者與服務靠它找這條 thread 的記錄器。
  * @param seams - 兩道測試縫，生產路徑是空的。
- * @throws 上限不是正的安全整數，同 dsh 在載入時驗。
+ * @param log - 沒給 `info` 縫時往哪裡講。
+ * @throws 宿主的 `ToolThread` 沒有 `join`、`onDispose`。
  */
-function applyWorkspaceChanges(
-  registry: PluginRegistry,
+function mountWorkspaceChanges(
+  thread: ToolThread,
   config: WorkspaceChangesConfig,
+  recorders: Recorders,
   seams: WorkspaceChangesSeams,
+  log: (message: string) => void,
 ): void {
-  // 照 dsh `src/index.ts:95-100`：上限在 `apply` 當下驗，訊息原文照抄。
-  for (const field of [
-    'timeoutMs',
-    'outputMaxBytes',
-    'maxFiles',
-    'maxFileBytes',
-    'diffTimeoutMs',
-  ] as const) {
-    const value = config[field];
-    if (!Number.isSafeInteger(value) || value < 1) {
-      throw new Error(`workspace-changes requires a positive integer ${field}`);
-    }
-  }
-  // **不合格＝沒有工作區根**（照 dsh 的 `eligible`，見檔頭「掛法」）：上限先驗（設定寫壞不因為這一次用不到就放過），
-  // 然後沒有根就什麼都不註冊。
-  const root = registry.services.get(WORKSPACE_ROOT_SERVICE);
+  // **不合格＝沒有工作區根**（照 dsh 的 `eligible`，見檔頭「掛法」）。
+  const root = thread.services.get(WORKSPACE_ROOT_SERVICE) as string | undefined;
   if (root === undefined) return;
-  const info =
-    seams.info ??
-    ((message: string) => {
-      console.info(message);
-    });
-  /** 找 git 延到第一份記錄器要用時，一個實例找一次，同 dsh 的 `gitRunner`。 */
+  const { join, onDispose, logger } = thread;
+  if (join === undefined || onDispose === undefined) {
+    throw new Error('workspace-changes 要宿主的 thread.join()、thread.onDispose()');
+  }
+  const start = thread.services.get(GIT_STARTER_SERVICE) as GitStarter | undefined;
+  const info = seams.info ?? log;
+  /** 找 git 延到第一份記錄器要用時，一條 thread 找一次，同 dsh 的 `gitRunner`。 */
   let runner: Promise<GitRunner | null> | undefined;
   const git = (): Promise<GitRunner | null> => {
-    const start = registry.services.get(GIT_STARTER_SERVICE);
     runner ??= (
       config.git === undefined ? resolveGitExecutable() : Promise.resolve(config.git)
     ).then((executable) => {
@@ -248,18 +288,14 @@ function applyWorkspaceChanges(
     maxFiles: config.maxFiles,
     maxFileBytes: config.maxFileBytes,
     diffTimeoutMs: config.diffTimeoutMs,
-    warn:
-      seams.warn ??
-      ((message: string) => {
-        console.warn(message);
-      }),
+    warn: seams.warn ?? ((message: string) => logger.warn(message)),
   };
-  /** root 那一份的記錄器；接上之前、收掉之後都沒有。 */
-  let current: TurnRecorder | undefined;
-  const recorders = new Map<SessionLog, TurnRecorder>();
+  /** 這條 thread 出生過的記錄器；收掉這條 thread 時一起收。 */
+  const own = new Set<TurnRecorder>();
   /** 已經開始收、還沒刪完暫存目錄的那些；組裝收掉時要等它們。 */
   const disposing = new Set<Promise<void>>();
-  registry.sessions.join((subject) => {
+  join((raw) => {
+    const subject = raw as SessionSubject;
     // 子代理的會話不建記錄器、不寫事件。只把它成功的 `copy_file` 記到 root 這一輪（偏離 5），不推動 root 的輪：
     // 它的 `seq` 屬於子代理自己的日誌。接上時重播的舊事件不收：子代理的日誌沒有 root 的輪界，重播出來的舊複製會被記進
     // root 正在跑的這一輪。
@@ -269,7 +305,7 @@ function applyWorkspaceChanges(
         if (event.type !== 'tool/result' || event.seq < joinedAt) return;
         const copy = copyMetaOf(event.data.meta);
         if (copy === undefined) return;
-        current?.copied(copy.destination, {
+        recorders.get(subject.rootLog.sessionId)?.copied(copy.destination, {
           source: copy.source,
           bytes: copy.bytes,
           sha256: copy.sha256,
@@ -277,14 +313,15 @@ function applyWorkspaceChanges(
       });
       return;
     }
+    const key = subject.log.sessionId;
     const recorder = new TurnRecorder(subject.log, root, { ...env, git: git() });
-    recorders.set(subject.log, recorder);
-    current = recorder;
+    recorders.set(key, recorder);
+    own.add(recorder);
     // 接上當下已經在的事件（續接的 seed）會先重播一遍。**重播出來的輪不拍快照**：一份有 N 輪的 thread
     // 接上就會跑 N 次 `git add --all`，見 `recorder.ts` 檔頭第 3 點。其餘的照樣推動記錄器——副本只在這個
     // 行程裡產生，重播出來的舊輪一個副本都沒有，補記也列不出東西。
     const joinedAt = subject.log.length;
-    // 輪界由 `@nexus/core` 的輪 fold 回答；**刻意**不處理 `session/end-seed`：停在核准點、serve 重開之後的 `resume`
+    // 輪界由輪 fold 回答；**刻意**不處理 `session/end-seed`：停在核准點、serve 重開之後的 `resume`
     // 接的是重啟前那一輪，記錄器的狀態要跨過 seed 才接得回去（`index.turn-shapes.test.ts` 釘著）。
     let turn = initialTurnFold();
     subject.observe((event) => {
@@ -313,97 +350,109 @@ function applyWorkspaceChanges(
       }
     });
     return () => {
-      recorders.delete(subject.log);
-      if (current === recorder) current = undefined;
+      if (recorders.get(key) === recorder) recorders.delete(key);
+      own.delete(recorder);
       // 會話的收尾是同步的；刪目錄是非同步的，交給組裝的收尾去等（見下面的 `onDispose`）。
       const done = recorder.dispose();
       disposing.add(done);
       void done.finally(() => disposing.delete(done));
     };
   });
-  registry.lifecycle.onDispose(async () => {
-    const all = [...recorders.values()];
-    recorders.clear();
-    current = undefined;
+  onDispose(async () => {
+    const all = [...own];
+    own.clear();
+    for (const [key, recorder] of recorders) {
+      if (all.includes(recorder)) recorders.delete(key);
+    }
     await Promise.all([...all.map((recorder) => recorder.dispose()), ...disposing]);
   });
-  // 照 dsh `src/index.ts:114-118`：控制面是一個服務。**晚綁**——`provide` 跑在 `apply` 當下，
-  // 而記錄器要到 `sessions.join` 才出生，所以交出去的是讀 `current` 的兩顆方法，不是記錄器本身。
-  registry.services.provide(WORKSPACE_CHANGES_SERVICE, {
-    summary: (seq) => current?.summary(seq),
-    diff: (seq, index, signal) => current?.diff(seq, index, signal) ?? Promise.resolve(undefined),
-  } satisfies WorkspaceChanges);
-  listenWorkspaceChanges(registry, recorders);
 }
 
 /**
- * 改動紀錄的 plugin。
+ * 行程級的那一次：登記一個逐條 thread 的來源、掛三位監聽者、回改動紀錄服務。
  *
- * **模組層級的一顆常數**，給 [#454](https://github.com/DemianLi/nexus-agent/issues/454) 從設定檔 import；
- * 設定全是資料（{@link workspaceChangesConfigSchema}），控制面走 {@link WORKSPACE_CHANGES_SERVICE} 交出去。
+ * @param seams - 兩道測試縫，生產路徑是空的。
+ * @throws 上限不是正的安全整數（同 dsh 在載入時驗）；宿主的工具接縫沒有 `threadSource`。
  */
-export const workspaceChangesPlugin: NexusPlugin<WorkspaceChangesConfig> = {
-  name: 'workspace-changes',
-  Config: workspaceChangesConfigSchema,
-  apply: (registry, config) => applyWorkspaceChanges(registry, config, {}),
-};
-
-export default workspaceChangesPlugin;
-
-/**
- * 建一個條目。**薄薄一層**：沒有縫的時候回的就是 {@link workspaceChangesPlugin} 本人。
- *
- * 那個身分是承重的，不是省一顆物件：兩道縫幾乎只有測試在用，而生產路徑（`harness/apps/harness/src/cli.ts`）
- * 一道都不傳。包一層新的 plugin 物件就會讓「測試量到的」與「出廠跑的」是兩顆不同的東西——
- * 相似品，不是交付物。絆索見 `index.test.ts` 的身分那一條。
- *
- * @param options - 設定，形狀見 {@link workspaceChangesConfigSchema}；外加 {@link WorkspaceChangesSeams} 兩道縫。
- * @returns 可以放進組裝點清單的條目。
- */
-export function createWorkspaceChanges(options: WorkspaceChangesOptions): PluginEntry {
-  const { warn, info, ...config } = options;
-  if (warn === undefined && info === undefined) return { plugin: workspaceChangesPlugin, config };
-  const seams: WorkspaceChangesSeams = {
-    ...(warn === undefined ? {} : { warn }),
-    ...(info === undefined ? {} : { info }),
-  };
-  return {
-    plugin: {
-      name: 'workspace-changes',
-      Config: workspaceChangesConfigSchema,
-      apply: (registry, resolved) => applyWorkspaceChanges(registry, resolved, seams),
-    } satisfies NexusPlugin<WorkspaceChangesConfig>,
-    config,
-  };
+export function createWorkspaceChangesPlugin(seams: WorkspaceChangesSeams = {}) {
+  return definePluginV2({
+    manifest,
+    apply(handles, config, signal) {
+      // 照 dsh `src/index.ts:95-100`：上限在 `apply` 當下驗，訊息原文照抄。
+      for (const field of [
+        'timeoutMs',
+        'outputMaxBytes',
+        'maxFiles',
+        'maxFileBytes',
+        'diffTimeoutMs',
+      ] as const) {
+        const value = config[field];
+        if (!Number.isSafeInteger(value) || value < 1) {
+          throw new Error(`workspace-changes requires a positive integer ${field}`);
+        }
+      }
+      const recorders: Recorders = new Map();
+      const result = {
+        [WORKSPACE_CHANGES_SERVICE]: {
+          // **晚綁**：記錄器要到 `thread.join` 才出生，所以交出去的是每次現查的兩顆方法，不是記錄器本身。
+          serviceFor: (log: SessionLog): WorkspaceChangesReader => ({
+            summary: (seq) => recorders.get(log.sessionId)?.summary(seq),
+            diff: (seq, index, abort) =>
+              recorders.get(log.sessionId)?.diff(seq, index, abort) ?? Promise.resolve(undefined),
+          }),
+        } satisfies WorkspaceChanges,
+      };
+      if (signal.aborted) return result;
+      const registry = handles.tools;
+      if (registry.threadSource === undefined) {
+        throw new Error('workspace-changes 要宿主的 tools.threadSource()，這個宿主沒有提供');
+      }
+      registry.threadSource(
+        (thread) =>
+          mountWorkspaceChanges(thread, config, recorders, seams, (message) =>
+            handles.log.info(message),
+          ),
+        { services: WORKSPACE_CHANGES_HOST_SERVICES },
+      );
+      listenWorkspaceChanges(handles.events, recorders);
+      return result;
+    },
+  });
 }
 
 /**
- * 掛三位監聽者：工具跑之前等排著的工作、本體跑之前擷取、這一輪要停時在輪內記錄。插件匯流排上的呼叫都屬於這次組裝，
- * 所以認得出呼叫者（root 或子代理）就記到 root 的記錄器（見檔頭偏離 5）。`recorders` 裡只有 root 那一份
- * （`sessions.join` 只接 root），一次組裝一份。`agent/turn-stopping` 只對 root 派，收尾那一位因此不看呼叫者。
+ * 掛三位監聽者：工具跑之前等排著的工作、本體跑之前擷取、這一輪要停時在輪內記錄。這三顆是整個行程掛一次、服務好幾條
+ * thread，所以按呼叫帶的 thread id 找記錄器；認得出呼叫者（root 或子代理）才記到那條 thread 的 root 記錄器上（見檔頭偏離 5）。
+ * `agent/turn-stopping` 只對 root 派，收尾那一位因此不看呼叫者。
  */
 function listenWorkspaceChanges(
-  registry: PluginRegistry,
-  recorders: ReadonlyMap<SessionLog, TurnRecorder>,
+  events: EventsHandle<Events, (typeof subscribes)[number]>,
+  recorders: ReadonlyMap<string, TurnRecorder>,
 ): void {
-  const root = (): TurnRecorder | undefined => recorders.values().next().value;
+  const recorderOf = (thread: string | undefined): TurnRecorder | undefined =>
+    thread === undefined ? undefined : recorders.get(thread);
   const recorderFor = (exec: PipelineExecution): TurnRecorder | undefined =>
-    exec.agent === undefined ? undefined : root();
+    exec.agent === undefined ? undefined : recorderOf(exec.thread);
   // 每一顆工具都先等排著的工作，不只檔案工具：shell 這類工具也會改檔，不能搶在還沒落定的擷取前面。
-  registry.events.on('tools/pre-execute', async (exec, next) => {
+  events.on('tools/pre-execute', async (exec, next) => {
     await recorderFor(exec)?.settled();
     return next();
   });
   // 擷取在核准之後、本體之前：被拒絕或被擋下的呼叫不擷取。`mutationPath` 算不出路徑的呼叫（不是檔案工具）不擷取、
   // 不 await，同步往內交。
-  registry.events.on('tools/execute', (exec, next) => {
+  events.on('tools/execute', (exec, next) => {
     const recorder = recorderFor(exec);
     if (recorder === undefined || mutationPath(exec.name, exec.args) === undefined) return next();
     recorder.capture(exec.name, exec.args as Parameters<TurnRecorder['capture']>[1]);
     return recorder.settled().then(next);
   });
-  registry.events.on('agent/turn-stopping', () => root()?.stopping());
+  events.on('agent/turn-stopping', (payload) => recorderOf(payload.threadId)?.stopping());
 }
+
+/** 樹上的插件，不帶測試縫。 */
+export const plugin = createWorkspaceChangesPlugin();
+
+export const apply = plugin.apply;
 
 declare module '@nexus/core' {
   interface SessionEventMap {

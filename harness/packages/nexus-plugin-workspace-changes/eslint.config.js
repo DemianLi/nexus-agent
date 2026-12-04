@@ -1,3 +1,6 @@
+import { pluginLintConfig } from '@nexus/sdk/lint';
+
 import base from '../../../eslint.config.js';
 
-export default base;
+// 遷出的插件套用 SDK 的 lint 設定（#1420）：`src/**` 不准 import `@nexus/core`、不准有模組層級的可變狀態。
+export default [...base, ...pluginLintConfig];

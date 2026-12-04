@@ -64,8 +64,18 @@ function provideService(ctx: Context, token: string, version: string, value: obj
   }
 }
 
-/** 轉接後 `apply` 掛上時才取 handle（選配的每次讀才取）；卸載時先 abort `signal`，再逆序呼叫 handle 方法回傳的函式。 */
-export function adaptV2Module(module: V2Module): AdaptedPlugin {
+/** 宿主那一側接 single 模式的訂閱。授權在這裡判：轉接層只知道 manifest，認不得那一列是哪個模組。 */
+export interface V2EventHost {
+  /** @returns 撤掉這一筆的函式。 */
+  listen(ctx: Context, name: string, listener: unknown): () => void;
+}
+
+/**
+ * 轉接後 `apply` 掛上時才取 handle（選配的每次讀才取）；卸載時先 abort `signal`，再逆序呼叫 handle 方法回傳的函式。
+ *
+ * manifest 有 `subscribes` 就給 `events` handle；沒宣告的名字一樣拒絕。
+ */
+export function adaptV2Module(module: V2Module, events?: V2EventHost): AdaptedPlugin {
   const { manifest } = module;
   const inject: Record<string, { range: string }> = {};
   for (const consume of manifest.consumes) {
@@ -103,6 +113,24 @@ export function adaptV2Module(module: V2Module): AdaptedPlugin {
         }
         handles[consume.token] = wrap((ctx as unknown as Record<string, unknown>)[consume.token]);
       }
+      const subscribes = manifest.subscribes ?? [];
+      if (subscribes.length > 0) {
+        handles['events'] = {
+          on: (name: string, listener: unknown): (() => void) => {
+            if (!subscribes.includes(name)) {
+              throw new Error(
+                `${manifest.id} 沒在 manifest 的 subscribes 宣告 ${name}，events.on 回 Denied`,
+              );
+            }
+            if (events === undefined) {
+              throw new Error(`${manifest.id} 的訂閱沒有宿主接，events.on 回 Unavailable`);
+            }
+            const undo = events.listen(ctx, name, listener);
+            disposers.push(undo);
+            return undo;
+          },
+        };
+      }
       const provided: unknown = await (module.apply as (...args: unknown[]) => unknown)(
         handles,
         config,
@@ -122,10 +150,13 @@ export function adaptV2Module(module: V2Module): AdaptedPlugin {
 }
 
 /** 改寫這個 Loader 實例的 `unwrapExports`：v2 模組換成 Cordis 插件，其餘原樣。只用在 single 模式的樹。 */
-export function installV2Adapter(loader: { unwrapExports(exports: unknown): unknown }): void {
+export function installV2Adapter(
+  loader: { unwrapExports(exports: unknown): unknown },
+  events?: V2EventHost,
+): void {
   const original = loader.unwrapExports.bind(loader);
   loader.unwrapExports = (exports) => {
     const unwrapped = original(exports);
-    return isV2Module(unwrapped) ? adaptV2Module(unwrapped) : unwrapped;
+    return isV2Module(unwrapped) ? adaptV2Module(unwrapped, events) : unwrapped;
   };
 }

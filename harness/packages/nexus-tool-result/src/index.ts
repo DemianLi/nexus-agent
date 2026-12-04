@@ -56,5 +56,8 @@ export {
   toolRefusal,
 } from '@nexus/core';
 
+// 事件表與工具呼叫視圖的型別（#3554）：訂 `events` handle 的插件宣告 `subscribes` 與監聽者簽名要用。
+export type { Events, PipelineExecution } from '@nexus/core';
+
 // 錯誤碼的型別：`markToolError` 的第二個參數、`rootOnly` 拒絕樁與升級工具拒絕結果的 `error`。
 export type { ToolErrorInfo } from '@nexus/core';

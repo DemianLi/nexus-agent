@@ -36,6 +36,7 @@ import {
   WORKSPACE_ROOT_SERVICE,
 } from '@nexus/core';
 import type {
+  EventName,
   PipelineExecution,
   PluginEntry,
   SessionAddress,
@@ -43,22 +44,31 @@ import type {
   SessionLog,
 } from '@nexus/core';
 
+import { runThreadSources } from '@nexus/tool-adapter';
+import type { ToolThreadSource, ToolThreadSourceOptions } from '@nexus/tools';
+
 import {
-  createWorkspaceChanges,
+  createWorkspaceChangesPlugin,
   directGitStarter,
   GIT_STARTER_SERVICE,
   mutationPath,
   WORKSPACE_CHANGES_LIMITS,
   WORKSPACE_CHANGES_SERVICE,
   workspaceChangesConfigSchema,
-  workspaceChangesPlugin,
 } from './index.js';
-import type { GitStarter, WorkspaceChanges, WorkspaceChangesLimits } from './index.js';
+import type {
+  GitStarter,
+  WorkspaceChanges,
+  WorkspaceChangesLimits,
+  WorkspaceChangesReader,
+} from './index.js';
+import { createWorkspaceChanges } from './workspace-changes-shell.test.helper.js';
 
 /**
  * 把一個條目掛上一個 registry，回它提供的服務。
  *
- * **走 `entry.plugin.apply(registry, Config.parse(entry.config))`**，與 `loadPlugins` 做的同一件事；
+ * **走 `entry.plugin.apply(registry, Config.parse(entry.config))`**（舊外殼，見 `workspace-changes-shell.test.helper.ts`），與
+ * `loadPlugins` 做的同一件事；
  * 服務從 `registry.services` 取，不從工廠產物上拿——那正是這一刀改掉的東西。
  */
 function applyWorkspaceChangesTo(
@@ -93,13 +103,16 @@ async function directory(prefix: string): Promise<string> {
   return path;
 }
 
+/** 這份測試的 thread id：root 日誌的 `sessionId`，呼叫與收尾帶它，監聽者才找得到記錄器。 */
+const THREAD = 'wc';
+
 /** 呼叫者：root，或 `task` 委派出去的子代理。 */
 const ROOT_TOOL: SessionAddress = { kind: 'root' };
 const SUBAGENT_TOOL: SessionAddress = { kind: 'subagent', runId: 'task-1' };
 
 /** 一次工具呼叫在匯流排上的樣子。 */
 function execution(name: string, args: unknown, agent: SessionAddress): PipelineExecution {
-  return { callId: `call-${name}`, name, args, agent, thread: undefined, signal: undefined };
+  return { callId: `call-${name}`, name, args, agent, thread: THREAD, signal: undefined };
 }
 
 /**
@@ -130,7 +143,7 @@ async function dispatchTool(
 /** 這一輪要停：派 `agent/turn-stopping`（只有 root 派）。 */
 async function turnStopping(registry: ReturnType<typeof createRegistry>): Promise<void> {
   await registry.dispatch.serial('agent/turn-stopping', {
-    threadId: undefined,
+    threadId: THREAD,
     step: 1,
     signal: new AbortController().signal,
   });
@@ -141,7 +154,7 @@ interface Mounted {
   readonly tempRoot: string;
   readonly log: SessionLog;
   readonly warnings: string[];
-  readonly service: WorkspaceChanges;
+  readonly service: WorkspaceChangesReader;
   readonly registry: ReturnType<typeof createRegistry>;
   /** 扮演一顆檔案工具：擷取、等排著的工作，然後跑 `body`（那次改檔）。 */
   tool(
@@ -188,10 +201,11 @@ async function mount(
     ...(options.git !== undefined && { git: options.git }),
   });
   const registry = createRegistry();
-  const service = applyWorkspaceChangesTo(registry, wcEntry, root, undefined, options.gitStarter);
-  const sessions = new SessionRegistry('wc');
+  const provider = applyWorkspaceChangesTo(registry, wcEntry, root, undefined, options.gitStarter);
+  const sessions = new SessionRegistry(THREAD);
   registry.sessions.bind(sessions);
   const log = sessions.root;
+  const service = provider.serviceFor(log);
   createSessionRunner({
     address: { kind: 'root' },
     log,
@@ -680,12 +694,13 @@ describe('上限與內容', () => {
    * 混在一起，所以用一顆 `applied` 旗標擋住。旗標沒了，擋的人換成 `services.provide`，而它擋的
    * 理由也換了——**同一顆 plugin 掛兩次組裝現在是對的**。所以舊的那一條翻成下面兩條。
    */
-  it('同一顆 plugin 掛兩次組裝，第二次看不到第一次記下的東西', async () => {
+  it('另一個掛載的服務看不到這一個記下的東西', async () => {
     const m = await mount({ 'a.md': 'a\n' });
-    // 第二次組裝：同一顆 plugin、同一個工作區根，另一個 registry，而且**沒有接上任何日誌**。
-    // 記錄器與 `current` 住在各自 `apply` 的閉包裡，所以這一份應該什麼都答不出來；把它們提到
-    // 模組層級的話，這一份會看到第一次那顆記錄器（突變驗收 7）。
-    const second = applyWorkspaceChangesTo(createRegistry(), createWorkspaceChanges({}), m.root);
+    const second = applyWorkspaceChangesTo(
+      createRegistry(),
+      createWorkspaceChanges({}),
+      m.root,
+    ).serviceFor(m.log);
     m.log.append('turn/start', { kind: 'message', text: '改。' });
     await m.tool('edit_file', { file_path: 'a.md', old_string: 'a', new_string: 'b' }, () =>
       writeFile(join(m.root, 'a.md'), 'b\n'),
@@ -695,7 +710,85 @@ describe('上限與內容', () => {
     const [event] = m.changes();
     expect(m.service.summary(event!.seq)?.files.map((file) => file.path)).toEqual(['a.md']);
     expect(second.summary(event!.seq)).toBeUndefined();
-    expect(second).not.toBe(m.service);
+  });
+
+  it('一個實例服務兩條 thread：各記各的，用呼叫帶的 thread id 分開', async () => {
+    const root = await directory('nexus-wc-two-root-');
+    const tempRoot = await directory('nexus-wc-two-temp-');
+    const sources: { threadSource: ToolThreadSource; services: readonly string[] }[] = [];
+    const listeners: [EventName, unknown][] = [];
+    const config = workspaceChangesConfigSchema.parse({ tempRoot, git: null });
+    const service = createWorkspaceChangesPlugin({
+      warn: () => undefined,
+      info: () => undefined,
+    }).apply(
+      {
+        log: { info: () => undefined },
+        tools: {
+          threadSource: (threadSource: ToolThreadSource, options?: ToolThreadSourceOptions) => {
+            sources.push({ threadSource, services: options?.services ?? [] });
+            return () => undefined;
+          },
+        },
+        events: {
+          on: (name: EventName, listener: unknown) => {
+            listeners.push([name, listener]);
+            return () => undefined;
+          },
+        },
+      } as Parameters<ReturnType<typeof createWorkspaceChangesPlugin>['apply']>[0],
+      config,
+      new AbortController().signal,
+    ) as { [WORKSPACE_CHANGES_SERVICE]: WorkspaceChanges };
+    const thread = async (id: string) => {
+      const registry = createRegistry();
+      const host = registry.enter({ id: 'host-services#0', name: 'host-services' });
+      registry.services.provide(WORKSPACE_ROOT_SERVICE, root);
+      host();
+      const exit = registry.enter({ id: 'workspace-changes#0', name: 'workspace-changes' });
+      await runThreadSources(registry, sources, { id: 'workspace-changes#0', module: sources });
+      for (const [name, listener] of listeners) {
+        registry.events.on(name, listener as (...args: never[]) => void);
+      }
+      exit();
+      const sessions = new SessionRegistry(id);
+      createSessionRunner({
+        address: { kind: 'root' },
+        log: sessions.root,
+        rootLog: sessions.root,
+        installers: registry.sessions.installers(),
+      });
+      sessions.root.append('turn/start', { kind: 'message', text: '改。' });
+      return { registry, log: sessions.root };
+    };
+    const a = await thread('thread-a');
+    const b = await thread('thread-b');
+    const write = async (one: typeof a, id: string, file: string) => {
+      const exec = {
+        ...execution('write_file', { file_path: file, content: 'x\n' }, ROOT_TOOL),
+        thread: id,
+      };
+      await dispatchTool(one.registry, exec, () => writeFile(join(root, file), 'x\n'));
+      result(one.log);
+      await one.registry.dispatch.serial('agent/turn-stopping', {
+        threadId: id,
+        step: 1,
+        signal: new AbortController().signal,
+      });
+    };
+    await write(a, 'thread-a', 'a-only.md');
+    await write(b, 'thread-b', 'b-only.md');
+    const files = (one: typeof a) => {
+      const event = one.log.events.find((entry) => entry.type === 'workspace/changes');
+      return service[WORKSPACE_CHANGES_SERVICE].serviceFor(one.log)
+        .summary(event!.seq)
+        ?.files.map((file) => file.path);
+    };
+    expect(files(a)).toEqual(['a-only.md']);
+    expect(files(b)).toEqual(['b-only.md']);
+    for (const one of [a, b]) {
+      for (const { value } of one.registry.lifecycle.disposers()) await value();
+    }
   });
 
   it('同一個 registry 裡提供兩次會拋，訊息指名前一個提供者', () => {
@@ -710,28 +803,30 @@ describe('上限與內容', () => {
       ),
     ).toThrow(/workspace-changes#0/u);
   });
-
-  it('沒有縫的時候回的就是模組層級那一顆，有縫才包一層', () => {
-    // 生產路徑一道縫都不傳，所以「測試量到的」與「出廠跑的」必須是同一顆物件。
-    expect(createWorkspaceChanges({}).plugin).toBe(workspaceChangesPlugin);
-    expect(createWorkspaceChanges({ warn: () => undefined }).plugin).not.toBe(
-      workspaceChangesPlugin,
-    );
-  });
 });
 
 describe('合格與否（#669）', () => {
-  it('沒有工作區根：什麼都不註冊——沒有服務、沒有監聽者、不接會話', async () => {
+  it('沒有工作區根：這條 thread 什麼都不接——不接會話、沒有收尾、服務答不出任何東西', async () => {
     const registry = createRegistry();
     const exit = registry.enter({ id: 'workspace-changes#0', name: 'workspace-changes' });
-    workspaceChangesPlugin.apply(registry, workspaceChangesConfigSchema.parse({}));
+    createWorkspaceChanges({}).plugin.apply(registry, workspaceChangesConfigSchema.parse({}));
     exit();
-    expect(registry.services.get(WORKSPACE_CHANGES_SERVICE)).toBeUndefined();
-    expect(registry.middleware.list()).toHaveLength(0);
-    for (const event of ['tools/pre-execute', 'tools/execute', 'agent/turn-stopping'] as const) {
-      expect([event, registry.dispatch.count(event)]).toEqual([event, 0]);
-    }
+    const log = new SessionRegistry('no-root').root;
+    const service = registry.services.use(WORKSPACE_CHANGES_SERVICE).serviceFor(log);
+    expect(service.summary(0)).toBeUndefined();
+    await expect(service.diff(0, 0, new AbortController().signal)).resolves.toBeUndefined();
     expect(registry.sessions.installers()).toHaveLength(0);
+    expect(registry.lifecycle.disposers()).toHaveLength(0);
+    // 監聽者是行程級的，沒有工作區的 thread 上原樣往內交。
+    await expect(
+      registry.dispatch.waterfall(
+        'tools/pre-execute',
+        execution('read_file', {}, ROOT_TOOL),
+        async () => ({
+          kind: 'allow' as const,
+        }),
+      ),
+    ).resolves.toEqual({ kind: 'allow' });
   });
 
   it('沒有工作區根時上限寫壞照樣當場失敗（設定寫壞不因為這一次用不到就放過）', async () => {
@@ -1166,7 +1261,7 @@ describe('git 快照（#461）', () => {
       createWorkspaceChanges({ tempRoot, info: () => undefined }),
       root,
     );
-    const sessions = new SessionRegistry('seeded');
+    const sessions = new SessionRegistry(THREAD);
     registry.sessions.bind(sessions);
     const log = sessions.root;
     for (let turn = 0; turn < 3; turn += 1) {
@@ -1201,7 +1296,12 @@ describe('git 快照（#461）', () => {
     log.append('tool/result', { callId: 'after-restart', isError: false });
     await turnStopping(registry);
     const [event] = log.events.filter((e) => e.type === 'workspace/changes');
-    expect(service.summary(event!.seq)?.files.map((file) => file.path)).toEqual(['b.md']);
+    expect(
+      service
+        .serviceFor(log)
+        .summary(event!.seq)
+        ?.files.map((file) => file.path),
+    ).toEqual(['b.md']);
     for (const { value } of registry.lifecycle.disposers()) await value();
   });
 });

@@ -1748,6 +1748,7 @@ async function loadPluginConfigOnce(
 /**
  * 這一份清單推給樹的是什麼。
  *
+ * - **serve 專屬層裡走橋接的列當 `insert` 推**：Include 只讀出貨的 `cordis.yml`，不推的話那一列上不了樹。
  * - **只推走橋接的那幾列的 patch**：指到其他列的 patch 對樹沒有意義，也不該讓它們的內容（例如一顆舊插件的 `config`）
  *   過樹的 `__jsExpr` 掃描。目標 id 取自出貨檔那一層與 `insert` 進來的橋接列。
  * - **插進來的列補上相容層解析後的 id**：Include 對沒有 id 的 `insert` 會補隨機 id，樹上那一列對不回相容層的列。
@@ -1764,14 +1765,20 @@ function treeInputOf(
   const modules = new Set(bridged.map((row) => row.module));
   const treeIds = new Set<string>();
   const patches: Record<string, unknown>[] = [];
+  const layered: Record<string, unknown>[] = [];
   source.rows.forEach((row, index) => {
-    if (source.rowOrigins[index] !== source.shipped) return;
     const id = row['id'];
     const name = row['name'];
     if (typeof id !== 'string' || typeof name !== 'string' || !modules.has(name)) return;
     treeIds.add(id);
+    if (source.rowOrigins[index] !== source.shipped) {
+      layered.push({ ...structuredClone(row), id, config: row['config'] ?? {} });
+      return;
+    }
     if (row['config'] === undefined) patches.push({ id, config: {} });
   });
+  // 排在使用者的 patch 之前：指到這些列的停用與改設定才落得到。
+  if (layered.length > 0) patches.push({ insert: layered });
   let inserted = 0;
   for (const patch of source.patches) {
     if (patch.insert !== undefined) {

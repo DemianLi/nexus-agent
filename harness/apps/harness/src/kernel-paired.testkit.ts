@@ -71,6 +71,8 @@ export interface PairedOptions {
 export interface Paired {
   readonly thread: string;
   readonly client: WireClient;
+  /** 打葉子的 HTTP socket：wire client 沒有包的那幾條路由用它。 */
+  readonly fetch: typeof globalThis.fetch;
   readonly composition: Composition;
   /** 對話行程（葉子）的 harness home。 */
   readonly home: string;
@@ -158,6 +160,7 @@ export async function startPaired(options: PairedOptions): Promise<Paired> {
       baseUrl: 'http://localhost',
       fetch: socketFetch(composition.leafSocket),
     }),
+    fetch: socketFetch(composition.leafSocket),
     composition,
     home,
     dir,
