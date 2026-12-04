@@ -1,0 +1,301 @@
+/**
+ * 瀏覽器下行那條 WebSocket（`wire-mux.ts`）的位元組、記憶體與 CPU——[#3571](https://github.com/DemianLi/nexus-agent/issues/3571)。
+ *
+ * **serve 是真的產品行程**（`node lib/serve.js`，子行程；先 `pnpm run build:lib`），模型換成腳本提供者（`#settings/scripted-model`），不打模型端點。
+ * 客戶端是網頁走的那一條：`createWireClient` ＋ `createMuxFetch`，一條下行一條 socket。開／關壓縮靠 `downlink` 那一列的
+ * `webSocketCompression`。
+ *
+ * - **上線位元組**讀客戶端 TCP socket 的 `bytesRead`（含 WebSocket 標頭，不含升級的握手回應）。
+ * - **記憶體**讀 serve 行程的 `footprint`（macOS；含壓縮掉的頁）或 RSS（其他平台）。zlib 的緩衝是原生記憶體，heap 讀數看不到。
+ *   出貨預設是 single 行程模型，只量那一個行程。
+ * - **CPU** 讀 serve 行程的累計 CPU 時間（`ps`，含 libuv 執行緒池）。
+ *
+ * @module
+ */
+
+import { execFile, spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { createDeflateRaw, constants as zlibConstants } from 'node:zlib';
+
+import { WIRE_MUX_PATH, createMuxFetch, createWireClient } from '@nexus/wire';
+import type { MuxSocket, WireClient } from '@nexus/wire';
+import WebSocket from 'ws';
+
+const run = promisify(execFile);
+
+const SRC = fileURLToPath(new URL('..', import.meta.url));
+const AUTHENTICATED_URL = /http:\/\/127\.0\.0\.1:\d+\/\?token=\S+/;
+
+/** 一段中文回答，重複到指定字數。中文模型的 token 大約一到兩個字，腳本模型逐字吐。 */
+export function sampleReply(chars: number): string {
+  const unit =
+    '依來文所詢，本案適用採購法第二十二條第一項第九款，須先辦理公開評選並簽報機關首長核准；' +
+    '評選委員會之組成、評選項目與配分應於招標文件載明。附件請於十個工作日內函復本署憑辦。\n';
+  return unit.repeat(Math.ceil(chars / unit.length)).slice(0, chars);
+}
+
+export interface ServeHandle {
+  readonly child: ChildProcess;
+  readonly origin: string;
+  readonly cookie: string;
+  close(): Promise<void>;
+}
+
+export async function startMeasuredServe(options: {
+  readonly compression: boolean;
+  readonly replyChars: number;
+  readonly tokenDelayMs: number;
+}): Promise<ServeHandle> {
+  const dir = await mkdtemp(join(tmpdir(), 'nexus-ws-deflate-'));
+  const patch = join(dir, 'measure.patch.yml');
+  const turns = [{ content: sampleReply(options.replyChars), tokenDelayMs: options.tokenDelayMs }];
+  await writeFile(
+    patch,
+    `- insert:
+    - id: measure-script
+      name: '#settings/scripted-model'
+      config: ${JSON.stringify({ turns })}
+- id: agent-default-model
+  config:
+    provider: measure-script
+- id: downlink
+  config:
+    heartbeatIntervalMs: 60000
+    maxQueuedBytes: 67108864
+    webSocketCompression: ${String(options.compression)}
+`,
+    'utf8',
+  );
+  const child = spawn(
+    process.execPath,
+    [join(SRC, '..', 'lib', 'serve.js'), '--port', '0', '--patch', patch],
+    {
+      cwd: dir,
+      env: { PATH: process.env.PATH, HOME: dir, NEXUS_AGENT_HOME: join(dir, 'harness-home') },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
+  );
+  let output = '';
+  const url = await new Promise<string>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`serve 起不來：\n${output}`)), 90_000);
+    const read = (chunk: Buffer): void => {
+      output += chunk.toString();
+      const found = AUTHENTICATED_URL.exec(output);
+      if (found !== null) {
+        clearTimeout(timer);
+        resolve(found[0]);
+      }
+    };
+    child.stdout?.on('data', read);
+    child.stderr?.on('data', read);
+    child.once('exit', (code) =>
+      reject(new Error(`serve 先結束了（${String(code)}）：\n${output}`)),
+    );
+  });
+  const login = await fetch(url, { redirect: 'manual' });
+  const cookie = login.headers.get('set-cookie')?.split(';')[0];
+  const close = async (): Promise<void> => {
+    if (child.exitCode === null && child.signalCode === null) {
+      const done = new Promise((resolve) => child.once('exit', resolve));
+      child.kill('SIGTERM');
+      await done;
+    }
+    await rm(dir, { recursive: true, force: true });
+  };
+  if (cookie === undefined || output.includes('patch：找不到')) {
+    await close();
+    throw new Error(`serve 沒給 cookie 或 patch 沒套上：\n${output}`);
+  }
+  return { child, origin: new URL(url).origin, cookie, close };
+}
+
+export interface ServeUsage {
+  readonly memoryBytes: number;
+  readonly cpuSeconds: number;
+}
+
+/** `ps` 的 `time` 是 `[[dd-]hh:]mm:ss.cc`。 */
+export function parseCpuTime(text: string): number {
+  const [days, clock] = text.includes('-') ? text.split('-') : ['0', text];
+  const seconds = (clock ?? '').split(':').reduce((total, part) => total * 60 + Number(part), 0);
+  return Number(days) * 86_400 + seconds;
+}
+
+async function processMemory(pid: number): Promise<number> {
+  if (process.platform === 'darwin') {
+    // macOS 會把閒置的頁壓縮掉，RSS 跟著變小；`footprint` 的數字含壓縮掉的頁。
+    const { stdout } = await run('footprint', ['-p', String(pid)]);
+    const found = /Footprint: ([\d.]+) (KB|MB|GB)/u.exec(stdout);
+    if (found === null) throw new Error(`看不懂 footprint 的輸出：${stdout}`);
+    return Number(found[1]) * 1024 ** ({ KB: 1, MB: 2, GB: 3 }[found[2] as 'KB'] ?? 0);
+  }
+  const { stdout } = await run('ps', ['-o', 'rss=', '-p', String(pid)]);
+  return Number(stdout.trim()) * 1024;
+}
+
+export async function serveUsage(child: ChildProcess): Promise<ServeUsage> {
+  const pid = child.pid!;
+  const { stdout } = await run('ps', ['-o', 'time=', '-p', String(pid)]);
+  return { memoryBytes: await processMemory(pid), cpuSeconds: parseCpuTime(stdout.trim()) };
+}
+
+export interface Viewer {
+  readonly client: WireClient;
+  /** 目前為止收到的上線位元組。 */
+  wireBytes(): number;
+  /** 解壓之後的 mux 訊息，依到達順序。 */
+  readonly messages: { readonly at: number; readonly raw: string }[];
+  extensions(): string;
+  close(): void;
+}
+
+/** 一個分頁：一條 socket。`keep` 關掉就只計數、不留訊息（上千條時省記憶體）。 */
+export function openViewer(serve: ServeHandle, keep: boolean): Viewer {
+  const messages: { at: number; raw: string }[] = [];
+  let socket: WebSocket | undefined;
+  let handshake = 0;
+  const mux = createMuxFetch({
+    url: `${serve.origin.replace('http:', 'ws:')}${WIRE_MUX_PATH}`,
+    createSocket: (url) => {
+      const opened = new WebSocket(url, {
+        headers: { cookie: serve.cookie, origin: serve.origin },
+        // `ws` 的 zlib 並行上限是行程全域、第一條決定：量測端一個行程扛上千條的解壓，不放寬就量到自己。
+        perMessageDeflate: { concurrencyLimit: 64 },
+      });
+      socket = opened;
+      opened.on('upgrade', (response) => {
+        // 升級回應之後，這條 TCP 上剩下的都是 WebSocket 資料。
+        handshake = response.socket.bytesRead;
+      });
+      opened.on('message', (data) => {
+        if (keep) messages.push({ at: performance.now(), raw: String(data) });
+      });
+      return opened as unknown as MuxSocket;
+    },
+    fallback: () => Promise.reject(new Error('不該退回 SSE')),
+  });
+  const authed: typeof globalThis.fetch = (input, init) => {
+    const headers = new Headers(init?.headers);
+    headers.set('cookie', serve.cookie);
+    headers.set('origin', serve.origin);
+    return fetch(input, { ...init, headers });
+  };
+  return {
+    client: createWireClient({ baseUrl: serve.origin, fetch: authed, streamFetch: mux }),
+    wireBytes: () =>
+      ((socket as unknown as { _socket?: { bytesRead: number } })?._socket?.bytesRead ?? 0) -
+      handshake,
+    messages,
+    extensions: () => socket?.extensions ?? '',
+    close: () => socket?.terminate(),
+  };
+}
+
+/** 讀到 root 收尾那顆 lifecycle 為止。 */
+export async function drainTurn(events: AsyncIterator<unknown>): Promise<void> {
+  for (;;) {
+    const next = await events.next();
+    if (next.done === true) throw new Error('下行在 root 收尾之前就斷了');
+    const event = next.value as {
+      method: string;
+      params: { namespace: unknown[]; data: { event?: unknown; graph_name?: unknown } | null };
+    };
+    if (
+      event.method === 'lifecycle' &&
+      event.params.namespace.length === 0 &&
+      event.params.data?.graph_name === 'root' &&
+      (event.params.data.event === 'completed' || event.params.data.event === 'failed')
+    ) {
+      if (event.params.data.event === 'failed') throw new Error('這一輪失敗了');
+      return;
+    }
+  }
+}
+
+export interface ByteBreakdown {
+  /** mux 訊息顆數。 */
+  readonly messages: number;
+  /** 解壓之後的 mux 訊息（UTF-8）。 */
+  readonly muxBytes: number;
+  /** `data` 訊息裡的 `text` 欄（SSE 文字，跳脫之前）。 */
+  readonly sseBytes: number;
+  /** 回覆文字本身：`content-block-delta` 的文字。 */
+  readonly textBytes: number;
+  readonly textDeltas: number;
+}
+
+export function breakdown(raws: readonly string[]): ByteBreakdown {
+  let muxBytes = 0;
+  let sse = '';
+  for (const raw of raws) {
+    muxBytes += Buffer.byteLength(raw);
+    const message = JSON.parse(raw) as { t: string; text?: string };
+    if (message.t === 'data') sse += message.text ?? '';
+  }
+  let textBytes = 0;
+  let textDeltas = 0;
+  for (const line of sse.split('\n')) {
+    if (!line.startsWith('data: ')) continue;
+    const data = (
+      JSON.parse(line.slice(6)) as {
+        params?: { data?: { event?: string; delta?: { text?: unknown } } };
+      }
+    ).params?.data;
+    if (data?.event === 'content-block-delta' && typeof data.delta?.text === 'string') {
+      textBytes += Buffer.byteLength(data.delta.text);
+      textDeltas += 1;
+    }
+  }
+  return {
+    messages: raws.length,
+    muxBytes,
+    sseBytes: Buffer.byteLength(sse),
+    textBytes,
+    textDeltas,
+  };
+}
+
+export interface DeflateVariant {
+  readonly level: number;
+  readonly windowBits: number;
+  readonly memLevel: number;
+  /** 小於這個位元組的訊息不壓（也不進字典）。 */
+  readonly minBytes: number;
+}
+
+/** 同一串訊息照 permessage-deflate（保留字典、每顆 `Z_SYNC_FLUSH`、去掉尾端 4 byte）壓出來的位元組，含 WebSocket 標頭。 */
+export async function simulateDeflate(
+  raws: readonly string[],
+  variant: DeflateVariant,
+): Promise<number> {
+  const deflate = createDeflateRaw({
+    level: variant.level,
+    windowBits: variant.windowBits,
+    memLevel: variant.memLevel,
+  });
+  let produced = 0;
+  deflate.on('data', (chunk: Buffer) => {
+    produced += chunk.length;
+  });
+  const header = (length: number): number => (length < 126 ? 2 : length < 65_536 ? 4 : 10);
+  let total = 0;
+  for (const raw of raws) {
+    const bytes = Buffer.byteLength(raw);
+    if (bytes < variant.minBytes) {
+      total += bytes + header(bytes);
+      continue;
+    }
+    const before = produced;
+    deflate.write(raw);
+    await new Promise<void>((resolve) => deflate.flush(zlibConstants.Z_SYNC_FLUSH, resolve));
+    const compressed = produced - before - 4;
+    total += compressed + header(compressed);
+  }
+  deflate.close();
+  return total;
+}

@@ -6,6 +6,7 @@ import { adaptLangGraph } from '@nexus/core';
 import { createMuxFetch, createWireClient, EMBED_PATH_PREFIX, WIRE_MUX_PATH } from '@nexus/wire';
 import type { MuxSocket } from '@nexus/wire';
 import { createDeepAgent, StateBackend } from 'deepagents';
+import { randomBytes } from 'node:crypto';
 import { connect } from 'node:net';
 import type { Socket } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -606,6 +607,107 @@ describe('心跳', () => {
     await outcome(alive);
     await new Promise((resolve) => setTimeout(resolve, 80));
     expect(alive.readyState).toBe(WebSocket.OPEN);
+  });
+});
+
+describe('壓縮（#3571）', () => {
+  const text = 'data: {"type":"event","method":"messages","seq":1}\n\n'.repeat(4);
+
+  /** 每隔幾毫秒吐一段，直到這條被取消。 */
+  const steady = (chunk: () => string, everyMs: number): ReadableStream<Uint8Array> => {
+    let timer: NodeJS.Timeout;
+    return new ReadableStream({
+      start(controller) {
+        timer = setInterval(() => controller.enqueue(encoder.encode(chunk())), everyMs);
+      },
+      cancel() {
+        clearInterval(timer);
+      },
+    });
+  };
+
+  const openStream = (socket: WebSocket): void => {
+    socket.send('{"t":"open","id":"1","method":"POST","path":"/threads/t/stream","body":"{}"}');
+  };
+
+  /** 收滿 `count` 顆訊息時，TCP 上多收了幾個位元組、解開之後是幾個位元組。 */
+  async function receive(
+    socket: WebSocket,
+    count: number,
+  ): Promise<{ wire: number; plain: number; last: string }> {
+    const raw = (): number => (socket as unknown as { _socket: Socket })._socket.bytesRead;
+    await outcome(socket);
+    const before = raw();
+    let seen = 0;
+    let plain = 0;
+    let last = '';
+    const done = new Promise<void>((resolve) => {
+      socket.on('message', (data) => {
+        seen += 1;
+        last = String(data);
+        plain += Buffer.byteLength(last);
+        if (seen === count) resolve();
+      });
+    });
+    openStream(socket);
+    await done;
+    return { wire: raw() - before, plain, last };
+  }
+
+  it('預設協商 `permessage-deflate`，逐顆小訊息也壓得掉', async () => {
+    const url = await start(() => Promise.resolve(streamResponse(steady(() => text, 1))));
+    const socket = dial(url);
+    const got = await receive(socket, 50);
+    expect(socket.extensions).toContain('permessage-deflate');
+    expect(JSON.parse(got.last)).toEqual({ t: 'data', id: '1', text });
+    expect(got.wire).toBeLessThan(got.plain / 4);
+  });
+
+  it('關掉就不協商，照原樣送', async () => {
+    const url = await start(() => Promise.resolve(streamResponse(steady(() => text, 1))), {
+      muxCompression: false,
+    });
+    const socket = dial(url);
+    const got = await receive(socket, 50);
+    expect(socket.extensions).toBe('');
+    expect(got.wire).toBeGreaterThan(got.plain);
+  });
+
+  it('對方沒提這個擴充：照樣升級，不壓', async () => {
+    const url = await start(() => Promise.resolve(streamResponse(steady(() => text, 1))));
+    const socket = new WebSocket(url, { headers: PAGE, perMessageDeflate: false });
+    opened.push(socket);
+    const got = await receive(socket, 10);
+    expect(socket.extensions).toBe('');
+    expect(got.wire).toBeGreaterThan(got.plain);
+  });
+
+  it('不回 pong 的對方：下行一直在送，照樣連兩拍之後斷線', async () => {
+    const lines: string[] = [];
+    const url = await start(() => Promise.resolve(streamResponse(steady(() => text, 5))), {
+      heartbeatIntervalMs: 50,
+      warnDisconnect: (line) => void lines.push(line),
+    });
+    const mute = dial(url, PAGE, false);
+    const gone = closed(mute);
+    await outcome(mute);
+    expect(mute.extensions).toContain('permessage-deflate');
+    openStream(mute);
+    await gone;
+    expect(lines).toHaveLength(1);
+  });
+
+  it('寫不完、排空過的大段算對方活著', async () => {
+    const big = randomBytes(3 * 1024 * 1024).toString('base64');
+    const url = await start(() => Promise.resolve(streamResponse(steady(() => big, 20))), {
+      heartbeatIntervalMs: 200,
+      muxLimits: { windowChars: Number.MAX_SAFE_INTEGER },
+    });
+    const mute = dial(url, PAGE, false);
+    await outcome(mute);
+    openStream(mute);
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    expect(mute.readyState).toBe(WebSocket.OPEN);
   });
 });
 

@@ -1,0 +1,149 @@
+/**
+ * 量瀏覽器下行 WebSocket 開／關壓縮的位元組、記憶體、CPU（見 `ws-deflate.ts`）。不進 CI。
+ *
+ * ```bash
+ * # 一條連線的位元組與各組壓縮參數的比較
+ * pnpm --filter @nexus/harness exec tsx --tsconfig ../../../tsconfig.runtime.json src/measure/ws-deflate-cli.ts bytes
+ * # N 條連線看同一輪回覆：serve 的記憶體、CPU、送完的時間
+ * pnpm --filter @nexus/harness exec tsx --tsconfig ../../../tsconfig.runtime.json src/measure/ws-deflate-cli.ts load --connections 1024 --repeat 3
+ * ```
+ */
+
+import { parseArgs } from 'node:util';
+import {
+  breakdown,
+  drainTurn,
+  openViewer,
+  serveUsage,
+  simulateDeflate,
+  startMeasuredServe,
+} from './ws-deflate.js';
+
+const { values, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    chars: { type: 'string', default: '1464' },
+    'token-delay': { type: 'string', default: '5' },
+    connections: { type: 'string', default: '256' },
+    repeat: { type: 'string', default: '1' },
+    modes: { type: 'string', default: 'off,on' },
+  },
+});
+const replyChars = Number(values.chars);
+const tokenDelayMs = Number(values['token-delay']);
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+const percentile = (sorted: number[], p: number): number =>
+  sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))] ?? 0;
+const THREAD = 'measure';
+
+async function bytes(compression: boolean): Promise<void> {
+  const serve = await startMeasuredServe({ compression, replyChars, tokenDelayMs });
+  const viewer = openViewer(serve, true);
+  try {
+    const events = await viewer.client.openEvents(THREAD);
+    await viewer.client.runStart(THREAD, '請說明本案的採購程序。');
+    await drainTurn(events);
+    await sleep(500);
+    const raws = viewer.messages.map((message) => message.raw);
+    const parts = breakdown(raws);
+    const wire = viewer.wireBytes();
+    const arrivals = viewer.messages.map((message) => message.at);
+    const gaps = arrivals
+      .slice(1)
+      .map((at, index) => at - arrivals[index]!)
+      .sort((a, b) => a - b);
+    console.log(
+      JSON.stringify({
+        compression,
+        negotiated: viewer.extensions(),
+        replyChars,
+        ...parts,
+        wireBytes: wire,
+        wirePerMessage: Math.round(wire / parts.messages),
+        wirePerText: +(wire / parts.textBytes).toFixed(1),
+        gapP50Ms: +percentile(gaps, 0.5).toFixed(2),
+        gapP99Ms: +percentile(gaps, 0.99).toFixed(2),
+      }),
+    );
+    if (!compression) {
+      for (const level of [1, 6]) {
+        for (const [windowBits, memLevel] of [
+          [15, 8],
+          [12, 5],
+          [10, 4],
+        ] as const) {
+          for (const minBytes of [0, 1024]) {
+            const total = await simulateDeflate(raws, { level, windowBits, memLevel, minBytes });
+            console.log(
+              `模擬 level=${level} windowBits=${windowBits} memLevel=${memLevel} minBytes=${minBytes}：${total} byte，對文字 ${(total / parts.textBytes).toFixed(1)}x`,
+            );
+          }
+        }
+      }
+    }
+    await events.return?.(undefined);
+  } finally {
+    viewer.close();
+    await serve.close();
+  }
+}
+
+async function load(compression: boolean, connections: number): Promise<void> {
+  const serve = await startMeasuredServe({ compression, replyChars, tokenDelayMs });
+  const viewers = [openViewer(serve, true)];
+  try {
+    // 先讓 serve 把這條 thread 組起來，基準讀數才不含組裝。
+    const first = await viewers[0]!.client.openEvents(THREAD);
+    await sleep(2000);
+    const base = await serveUsage(serve.child);
+    const streams = [first];
+    while (viewers.length < connections) {
+      const batch = Array.from({ length: Math.min(64, connections - viewers.length) }, () =>
+        openViewer(serve, false),
+      );
+      viewers.push(...batch);
+      streams.push(...(await Promise.all(batch.map((v) => v.client.openEvents(THREAD)))));
+    }
+    await sleep(2000);
+    const idle = await serveUsage(serve.child);
+    const started = performance.now();
+    const done = Promise.all(streams.map((events) => drainTurn(events)));
+    await viewers[0]!.client.runStart(THREAD, '請說明本案的採購程序。');
+    await done;
+    const elapsedMs = performance.now() - started;
+    const after = await serveUsage(serve.child);
+    await sleep(3000);
+    const settled = await serveUsage(serve.child);
+    const mib = (value: number): number => +(value / 1024 / 1024).toFixed(1);
+    const perConnection = (value: number): number =>
+      +((value - base.memoryBytes) / 1024 / connections).toFixed(1);
+    console.log(
+      JSON.stringify({
+        compression,
+        negotiated: viewers[0]!.extensions(),
+        connections,
+        baseMiB: mib(base.memoryBytes),
+        idleMiB: mib(idle.memoryBytes),
+        afterMiB: mib(after.memoryBytes),
+        settledMiB: mib(settled.memoryBytes),
+        idlePerConnectionKiB: perConnection(idle.memoryBytes),
+        settledPerConnectionKiB: perConnection(settled.memoryBytes),
+        cpuSeconds: +(after.cpuSeconds - idle.cpuSeconds).toFixed(2),
+        elapsedMs: Math.round(elapsedMs),
+        wireBytesFirst: viewers[0]!.wireBytes(),
+      }),
+    );
+  } finally {
+    for (const viewer of viewers) viewer.close();
+    await serve.close();
+  }
+}
+
+const mode = positionals[0] ?? 'bytes';
+for (let round = 0; round < Number(values.repeat); round += 1) {
+  for (const compression of values.modes.split(',').map((name) => name === 'on')) {
+    if (mode === 'load') await load(compression, Number(values.connections));
+    else await bytes(compression);
+  }
+}
+process.exit(0);

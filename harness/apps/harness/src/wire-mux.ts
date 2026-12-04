@@ -44,6 +44,24 @@ export const DEFAULT_MUX_MAX_STREAMS = 16;
 /** 每條邏輯串流的額度（字元）：用完就停止讀本體，手上已讀到的那一段照送，所以實際可多出一段。 */
 export const DEFAULT_MUX_WINDOW_CHARS = 1024 * 1024;
 
+export const DEFAULT_MUX_COMPRESSION = true;
+
+/**
+ * `permessage-deflate` 的參數。量測在 `docs/operations.md`〈下行 WebSocket 的壓縮〉。
+ *
+ * - **每顆都壓，保留字典**：下行的位元組幾乎都在幾百 byte 的逐顆 frame，重複的信封要靠前面訊息的字典才壓得掉。
+ *   `ws` 在保留字典時也不看 `threshold`。
+ * - **等級 1**：逐顆送出，延遲優先於壓縮率。
+ * - **視窗、`memLevel`、`chunkSize` 都調小**：每條連線常駐一份壓縮與解壓狀態，記憶體照連線數算。
+ *   對方要求比 12 更小的伺服器視窗時 `ws` 拒絕升級，那一頁改走 SSE。
+ * - **不設 `clientMaxWindowBits`**：設了之後，沒提 `client_max_window_bits` 的對方整個升級被拒。
+ */
+const MUX_DEFLATE = {
+  serverMaxWindowBits: 12,
+  zlibDeflateOptions: { level: 1, memLevel: 5, chunkSize: 1024 },
+  zlibInflateOptions: { chunkSize: 1024 },
+};
+
 const PROTOCOL_ERROR_CLOSE = 1008;
 
 const ROUTE_NOT_ALLOWED = 'route not allowed';
@@ -68,6 +86,8 @@ export interface WireMuxOptions {
   readonly maxStreams?: number;
   /** 預設 {@link DEFAULT_MUX_WINDOW_CHARS}。 */
   readonly windowChars?: number;
+  /** 接不接 `permessage-deflate`，預設 {@link DEFAULT_MUX_COMPRESSION}。對方沒提就是不壓。 */
+  readonly compression?: boolean;
 }
 
 /** 計數要的 pathname：開線的路徑是對方送的原文，可能帶 query。 */
@@ -123,6 +143,8 @@ class MuxConnection {
 
   constructor(
     readonly socket: WebSocket,
+    /** `socket` 底下那條 TCP（或 unix）連線，判寫入有沒有排隊用。 */
+    private readonly transport: Duplex,
     upgrade: Headers,
     /** 從嵌入版的升級路徑進來的：這條線上只開嵌入版的路由，免得繞過前綴拿到完整的設定檔。 */
     private readonly embed: boolean,
@@ -139,6 +161,7 @@ class MuxConnection {
         this.#fail(error);
       }
     });
+    transport.on('drain', this.#alive);
     // 沒接的話 `ws` 的 error 會變成沒人處理的事件，整個行程退出。超過 `maxPayload` 也走這裡。
     socket.on('error', (error) => {
       this.#fail(error);
@@ -331,22 +354,27 @@ class MuxConnection {
         if (queued) this.#alive();
         resolve();
       });
-      queued = this.socket.bufferedAmount > 0;
+      // 看 TCP 那一層，不看 `socket.bufferedAmount`：壓縮是非同步的，那個數字把排著等壓的本顆也算進去，每一顆都會像排過隊，
+      // 不回 pong 的對方就永遠不會被斷。
+      queued = this.transport.writableLength > 0;
     });
   }
 }
 
 /** 一台 serve 一個。 */
 export class WireMux {
-  readonly #server = new WebSocketServer({
-    noServer: true,
-    perMessageDeflate: false,
-    maxPayload: MAX_CLIENT_MESSAGE_BYTES,
-  });
+  readonly #server: WebSocketServer;
   readonly #connections = new Set<MuxConnection>();
   #timer: NodeJS.Timeout | undefined;
 
-  constructor(private readonly options: WireMuxOptions) {}
+  constructor(private readonly options: WireMuxOptions) {
+    this.#server = new WebSocketServer({
+      noServer: true,
+      perMessageDeflate: (options.compression ?? DEFAULT_MUX_COMPRESSION) ? MUX_DEFLATE : false,
+      // 解壓之後的大小也受它限。
+      maxPayload: MAX_CLIENT_MESSAGE_BYTES,
+    });
+  }
 
   /** 接一個升級請求。沒過閘門的不交給 `ws`。 */
   handleUpgrade(incoming: IncomingMessage, socket: Duplex, head: Buffer): void {
@@ -378,6 +406,7 @@ export class WireMux {
       this.options.count(path, 101);
       const connection: MuxConnection = new MuxConnection(
         websocket,
+        socket,
         headers,
         embed,
         this.options,
