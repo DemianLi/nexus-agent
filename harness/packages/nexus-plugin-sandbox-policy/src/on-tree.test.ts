@@ -1,10 +1,3 @@
-/**
- * sandbox-policy 在樹上的那一半：行程級的 `apply`、宿主缺接縫時當場拋。登記落在相容層 registry 的哪裡（四樣順序、
- * 日誌位元組）在 `harness/apps/harness/src/sandbox-policy-on-tree.test.ts`；一致性（真的內核加真的葉子）在
- * `harness/apps/harness/src/kernel-conformance.integration.batch4b.test.ts`。
- *
- * @module
- */
 import type { ToolThread } from '@nexus/tools';
 import { describe, expect, it } from 'vitest';
 

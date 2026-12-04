@@ -253,10 +253,8 @@ function policySection(
 /** 樹上那一列的插件名：橋接列的 `origin.name` 取它。 */
 export const name = 'sandbox-policy';
 
-/** 這個插件從宿主工具接縫要的：只登記逐條 thread 的來源。 */
 export type SandboxPolicyToolsHandle = Pick<ToolRegistry, 'threadSource'>;
 
-/** 要宿主的工具接縫 `^2.7.0`：`ToolThread.on`、`join`、`provide` 從 2.7.0 起。 */
 const tools = defineHandle<SandboxPolicyToolsHandle>()('tools', '^2.7.0');
 
 /**

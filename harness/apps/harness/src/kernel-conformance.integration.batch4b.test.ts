@@ -1,9 +1,3 @@
-/**
- * 批 4b（sandbox-policy）改成新契約之後：新一致性套件、組合模式的 serve、同一條 thread 的 `fs.hasWorkspace()`
- * （[#3528](https://github.com/DemianLi/nexus-agent/issues/3528)）。要真的組合行程，`NEXUS_COMPOSITION_BIN` 沒設就整支略過。
- *
- * @module
- */
 import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -42,7 +36,6 @@ const ROW = 'sandbox-policy';
 
 type Bindings = ReturnType<KernelConformanceTarget['bindings']>;
 
-/** 假的工具接縫：登記一筆就記一筆活資源，收回與否由 `defer` 決定。 */
 function threadSourceBindings(release: boolean): () => Bindings {
   return () => {
     const live = new Set<object>();
@@ -242,7 +235,6 @@ async function boot(): Promise<Booted> {
   return one;
 }
 
-/** 出貨清單裡的 sandbox-policy 是行程內的那一列；拿掉它，只剩內核那一列（或沒有）。 */
 async function assembled(
   one: Booted,
   assembly: NexusAssembly,
@@ -250,8 +242,11 @@ async function assembled(
   threadId: string,
   workspace: string,
 ) {
-  const shipped = (await shippedPlugins()).filter((entry) => entry.id !== ROW);
-  const plugins = withScriptedModel([...shipped, ...entries], [{ content: '好。' }]);
+  const shippedWithoutInProcessRow = (await shippedPlugins()).filter((entry) => entry.id !== ROW);
+  const plugins = withScriptedModel(
+    [...shippedWithoutInProcessRow, ...entries],
+    [{ content: '好。' }],
+  );
   const built = await assembly.create(
     { live: false, workspace, sandbox: 'workspace-write' as const },
     { plugins },
@@ -291,14 +286,18 @@ describe.skipIf(BIN === undefined)(
       await until('收掉', () => one.logs.some((line) => line.includes(`收掉 ${ROW}`)), dump);
       expect(one.root.tree.kernelThreadSources(ROW)).toBe(0);
       expect(removed.plugins.map((entry) => entry.id)).not.toContain(ROW);
-      // 有 `--workspace` 的 thread 少了這一列，產品直接拒絕組裝。
       await expect(
         assembled(one, assembly, removed.plugins, 'thread-b', workspace),
       ).rejects.toThrow('sandbox-policy 那一列沒有掛');
-      // 只墊一個同名、什麼都不登記的條目過那道檢查，才組得出一條有圍堵、而內核已經沒有這一列的 thread 來讀能力。
-      const nameOnly: PluginEntry = { id: ROW, plugin: { name: ROW, apply() {} } };
+      const bypassRowRequiredCheck: PluginEntry = { id: ROW, plugin: { name: ROW, apply() {} } };
       expect(
-        await assembled(one, assembly, [...removed.plugins, nameOnly], 'thread-c', workspace),
+        await assembled(
+          one,
+          assembly,
+          [...removed.plugins, bypassRowRequiredCheck],
+          'thread-c',
+          workspace,
+        ),
       ).toBe(false);
     });
   },
