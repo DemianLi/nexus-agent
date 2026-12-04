@@ -3,13 +3,16 @@ import {
   APPROVAL_POLICY_NEVER,
   gateRulesListener,
   type ApprovalChannel,
+  type ApprovalJudgeFactory,
   type PreToolListener,
 } from '@nexus/core';
 import type { Json } from '@nexus/host-bridge';
 import { describe, expect, it, vi } from 'vitest';
 
+import { createNexusAgent } from './agent-factory.js';
 import { createCompositionApprovalJudge, settlementOf } from './composition-approval.js';
 import type { SessionLogLink } from './composition-session-store.js';
+import { ScriptedChatModel } from './scripted-model.js';
 
 const entry = (value: PreToolListener) => ({ value, origin: { name: 'x', id: 'x' } as never });
 const rules = entry(
@@ -134,4 +137,16 @@ describe('組合模式的核准判斷', () => {
   ])('回覆 %j 拋', (reply) => {
     expect(() => settlementOf(reply)).toThrow('看不懂的判斷回覆');
   });
+});
+
+it('組裝把工廠交給前景與背景兩顆閘門', async () => {
+  const factory = vi.fn<ApprovalJudgeFactory>(() => async () => ({ kind: 'run' }));
+  const built = await createNexusAgent({
+    model: new ScriptedChatModel({ turns: [] }),
+    plugins: [],
+    agentLoop: 'native',
+    approvalJudge: factory,
+  });
+  expect(factory).toHaveBeenCalledTimes(2);
+  await built.dispose();
 });
