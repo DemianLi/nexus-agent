@@ -1,6 +1,8 @@
 /**
  * 量瀏覽器下行 WebSocket 開／關壓縮的位元組、記憶體、CPU（見 `ws-deflate.ts`）。
  *
+ * 先 `pnpm run build:lib`。serve 的暫存資料夾開在 `os.tmpdir()` 底下，要改位置就帶 `TMPDIR`。
+ *
  * ```bash
  * # 一條連線的位元組與各組壓縮參數的比較
  * pnpm --filter @nexus/harness exec tsx --tsconfig ../../../tsconfig.runtime.json src/measure/ws-deflate-cli.ts bytes

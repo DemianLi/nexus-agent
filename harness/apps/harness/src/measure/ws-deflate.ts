@@ -192,6 +192,7 @@ export function openViewer(
   };
 }
 
+/** 讀到 root 這一輪收尾為止；收尾是 `failed`、或下行先斷了就拋。 */
 export async function drainTurn(events: AsyncIterator<unknown>): Promise<void> {
   for (;;) {
     const next = await events.next();
@@ -216,6 +217,7 @@ export interface ByteBreakdown {
   readonly messages: number;
   readonly muxBytes: number;
   readonly sseBytes: number;
+  /** 只算 `content-block-delta` 的文字。 */
   readonly textBytes: number;
   readonly textDeltas: number;
 }
