@@ -931,8 +931,6 @@ async function startUnderHomeLock(
   let running: RunningServe;
   let failureRecorder: FailureRecorder | undefined;
   try {
-    // **掛不上的列記進變更紀錄**（#1414）：紀錄裡有被接受的改動指到它才記，紀錄檔不在就什麼都不做；等鎖上限 2 秒、
-    // 不擋 thread。規則與去重見 `plugin-failure-recorder.ts`。建在這裡，下面起不來的每一條路才等得到它。
     failureRecorder = createFailureRecorder({
       path: join(resolveHarnessHome(env), PLUGIN_JOURNAL_FILE_NAME),
       effective: hostActor(env).effective,
@@ -954,7 +952,6 @@ async function startUnderHomeLock(
     );
   } catch (error) {
     serverLog.mountDefault();
-    // 排進去的 `failed` 寫完才往外拋：呼叫端接著放 home 鎖，之後 home 裡不能還有在寫的東西。
     await failureRecorder?.flush();
     await mcpPool.close();
     await root.dispose().catch(() => {});
@@ -1056,7 +1053,6 @@ async function startServer(
   try {
     auditStartupEntries(loaded, audit);
   } catch (error) {
-    // 必掛的掉了、起不來：這一筆照樣要記進紀錄（#1414）。
     if (error instanceof StartupError) {
       // 啟動沒有「上一次」可比，不帶 newlyDropped（#1423：啟動試組不套新規則）。
       failureRecorder.note(failedRowsOf(error.dropped, undefined), 'startup');
