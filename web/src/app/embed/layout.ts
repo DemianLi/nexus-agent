@@ -20,6 +20,7 @@ export type Hideable = (typeof HIDEABLE)[number];
 
 export const NARROW_BELOW = '480px';
 
+/** 第一個選項是預設值。不在清單上的值會 `console.warn`，回預設值；沒寫（`null`）不警告。 */
 export function parseChoice<T extends string>(
   name: string,
   choices: readonly [T, ...T[]],
@@ -34,6 +35,7 @@ export function parseChoice<T extends string>(
   return choices[0];
 }
 
+/** 認不得的那一個字 `console.warn` 後丟掉，其餘照收。 */
 export function parseHide(value: string | null): ReadonlySet<Hideable> {
   const hidden = new Set<Hideable>();
   for (const word of (value ?? '').split(/\s+/u).filter((each) => each !== '')) {
@@ -72,6 +74,7 @@ export const SIZE_TOKENS: readonly {
 
 const CSS_WIDE = /^(?:inherit|initial|unset|revert|revert-layer)$/iu;
 
+/** 回傳有寫、但用不了的 `[屬性, 值]`；沒寫的不算。 */
 export function invalidSizeTokens(
   read: (property: string) => string,
   supports: Supports,
