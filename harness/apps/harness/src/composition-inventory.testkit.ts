@@ -149,7 +149,11 @@ export async function usesOf(
   const read = host.readFile.bind(host);
   host.readFile = (path) => overrides[path] ?? read(path);
   const files = targets.flatMap((target) => target.files);
-  const program = ts.createProgram(files, options, host);
+  // 下面要讀這兩個介面，不靠 targets 的 import 順帶載到。
+  const interfaces = ['nexus-core/src/registry.ts', 'nexus-tools/src/index.ts'].map((path) =>
+    resolve(HARNESS, 'packages', path),
+  );
+  const program = ts.createProgram([...files, ...interfaces], options, host);
   const checker = program.getTypeChecker();
 
   const sourceOf = (suffix: string): ts.SourceFile => {

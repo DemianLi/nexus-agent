@@ -9,4 +9,7 @@
 
 export type ToolGateGrants = ReadonlySet<string>;
 
-export const DEFAULT_TOOL_GATE_GRANTS: ToolGateGrants = new Set(['@nexus/plugin-submit-record']);
+export const DEFAULT_TOOL_GATE_GRANTS: ToolGateGrants = new Set([
+  '@nexus/plugin-mcp',
+  '@nexus/plugin-submit-record',
+]);
