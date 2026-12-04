@@ -21,7 +21,6 @@ const KNOWN: Readonly<Record<string, readonly string[]>> = {
     '@nexus/plugin-commands｜registry.invariants.register',
     '@nexus/plugin-goal｜registry.invariants.register',
     '@nexus/plugin-plan-mode｜registry.invariants.register',
-    '@nexus/plugin-sandbox-policy｜registry.invariants.register',
     '@nexus/plugin-workspace-changes｜registry.events.on(agent/turn-stopping)',
     '@nexus/plugin-workspace-changes｜registry.events.on(tools/execute)',
     '@nexus/plugin-workspace-changes｜registry.events.on(tools/pre-execute)',

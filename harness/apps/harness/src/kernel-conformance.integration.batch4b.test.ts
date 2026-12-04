@@ -165,7 +165,11 @@ describe.skipIf(BIN === undefined)(
         state = reduceConversation(state, step.value);
         return step.value;
       };
-      while (state.status !== 'awaiting-input') await next();
+      const awaiting = (): boolean => state.status === 'awaiting-input';
+      const settled = (): boolean =>
+        state.status === 'idle' &&
+        state.entries.some((entry) => entry.kind === 'ai' && entry.text === '收工。');
+      while (!awaiting()) await next();
       const pending = state.pendings[0];
       if (pending === undefined || pending.kind !== 'approval') {
         throw new Error(`掛著的不是核准卡：${JSON.stringify(pending)}`);
@@ -178,11 +182,7 @@ describe.skipIf(BIN === undefined)(
         interrupt_id: pending.interruptId,
         response: uniformDecisions(pending, 'approve'),
       });
-      while (!(
-        state.status === 'idle' && state.entries.some((e) => e.kind === 'ai' && e.text === '收工。')
-      )) {
-        await next();
-      }
+      while (!settled()) await next();
       await events.return?.(undefined);
       const calls = state.entries.filter((entry): entry is ToolEntry => entry.kind === 'tool');
       expect(calls.map((call) => [call.name, call.status])).toEqual([
