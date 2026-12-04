@@ -172,11 +172,13 @@ describe('寫入交給組合行程', () => {
 
   it('組合行程說已經有這份：拋 SessionAlreadyExistsError', async () => {
     const { link } = fakeLink((call) =>
-      call.method === 'log_open' ? new Error('already_exists: 在了') : null,
+      call.method === 'log_flush' ? new Error('already_exists: 在了') : null,
     );
     const stored = createCompositionSessionStore(local(), link).create(header());
 
-    await expect(stored.append([event(0)])).rejects.toBeInstanceOf(SessionAlreadyExistsError);
+    await stored.append([event(0)]);
+
+    await expect(stored.flush()).rejects.toBeInstanceOf(SessionAlreadyExistsError);
   });
 
   it('落盤失敗：下一批先 log_flush 重試，重試不成就拒收；成了才送新的', async () => {
@@ -215,7 +217,7 @@ describe('寫入交給組合行程', () => {
     expect(pieces.join('')).toBe(line(big));
     for (const piece of pieces) {
       expect(piece.length).toBeLessThanOrEqual(LOG_CHUNK_UNITS);
-      expect(piece.isWellFormed()).toBe(true);
+      expect(piece).not.toMatch(/\p{Surrogate}/u);
     }
   });
 

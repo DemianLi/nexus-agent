@@ -158,16 +158,7 @@ class CompositionStoredSession implements StoredSession {
     if (this.#log !== undefined) return this.#log;
     this.#handOver ??= await handOverSessionWriter(this.#inner);
     const { reply } = await this.#link.send('log_open', { ...this.#handOver.open });
-    let answer: Json;
-    try {
-      answer = await reply;
-    } catch (error: unknown) {
-      if (error instanceof Error && error.message.startsWith('already_exists:')) {
-        throw new SessionAlreadyExistsError(this.#id, { cause: error });
-      }
-      throw error;
-    }
-    const log = fieldOf(answer, 'log');
+    const log = fieldOf(await reply, 'log');
     if (log === undefined) throw new Error(`會話 "${this.#id}" 的 log_open 沒有回寫入把手`);
     this.#log = log;
     return log;
@@ -200,6 +191,10 @@ class CompositionStoredSession implements StoredSession {
     } catch (error: unknown) {
       this.#failed = true;
       this.#handOver?.written();
+      // 發佈撞上同名的世代檔在寫入時才知道；型別照 TS 後端。
+      if (error instanceof Error && error.message.startsWith('already_exists:')) {
+        throw new SessionAlreadyExistsError(this.#id, { cause: error });
+      }
       throw error;
     }
     this.#failed = false;

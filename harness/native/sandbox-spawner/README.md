@@ -241,7 +241,7 @@ nexus-host [--plugins <檔>] --socket <路徑>
 一對裡 Rust 的那一個（#2583），每條對話一個。現在是骨架：監督行程給了 `--composition` 才起它（見上面〈一對〉）、不出貨。harness 的啟動器在 process-model 那一列開 `composition`（預設關，測試路徑用）時帶 `--composition` 指向監督行程旁邊的它（#3419）；CI 的 per-thread 打包（`nexus-supervisor`、`nexus-host`、`nexus-composition`）帶著它，`release:verify-packed-install` 驗得到。整合測試（`host/tests/composition.rs` 與 `tests/supervisor.rs`）也起它；還不連宿主。邏輯在 `host/src/composition/`，檔頭是完整的行為。
 
 ```text
-nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑>
+nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑> [--session-log-root <目錄>]
 ```
 
 `--socket` 是前台連的，`--pair-socket` 是橋（葉子連進來），這兩個由它 listen；`--leaf-socket` 是葉子自己 listen 的資料 socket。控制通道是 stdin／stdout，走對話行程那一組訊息（`src/supervisor_protocol.rs`）。單執行緒、一個 poll 迴圈。
@@ -252,6 +252,11 @@ nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑
 - 心跳：收到第一則 `bind` 起每 1 s 一則（跟對話行程的間隔相同），之後不停。
 - `drain`：loop 不在這裡，記一行、不理。
 - 葉子斷線：行程照活，等下一則 `leaf{pid}`。
+- 給了 `--session-log-root` 就替葉子寫會話日誌（#2571，`host/src/composition/log_port.rs`）：橋上多收 `log_open`、`log_append`、`log_flush`、`log_close`，寫入在另一條執行緒，落盤步驟見下面〈會話日誌寫入端 `session_log`〉。
+  - `log_open` 帶 `id`、`project`、`directory`、`log`、`tombstone`（四個名字都要是單一路徑元件），新會話再帶 `header`（含換行的一行），續接帶 `events`（磁碟上該有幾顆，對不上就拒絕）；回 `{log: 把手}`。新會話到第一次寫才發佈、拿寫租約，撞名與租約被佔也在那時才回錯。
+  - `log_append` 帶 `log` 與 `lines`；`more: true` 是一行還沒送完的一段，立刻回。其餘等落盤才回 `{bytes}`：最多等 10 ms 併批，含 `turn/end`／`turn/failed` 就立刻寫。
+  - 寫失敗：截回、行留著、暫停自動寫入、stderr 一行；只有 `log_flush`／`log_close` 重試。撞名與租約被佔的錯誤訊息以 `already_exists:`、`locked:` 開頭。
+  - 葉子斷線：收到的行寫完、把手全部作廢、放掉寫租約。
 - 協定錯誤，以 3 結束：第一框不是同一版的 `hello`；解不開的框或訊息；第一則 `ready` 之前的 `bind`；thread 跟第一次不同、或不是 UTF-8 的 `bind`；現在的葉子已經綁了、`attach` 還沒回、或已經有一則 `bind` 留著時又來的 `bind`。
 - 結束碼（組合行程 `nexus-composition` 自己的，跟監督行程的那一張各自編號；監督行程不看它的數字，只原樣記進稽核的 `exit_code`）：0 是 stdin 讀到 EOF 或收到 SIGTERM；1 是綁不了 socket（這時還沒送 `hello`）；2 是參數不對；3 是協定錯誤；4 是 `attach` 明確失敗（見上面 `bind` 那一條）。0、3、4 結束前都刪掉兩個 socket。
 - 前台連線的轉送（`host/src/composition/forward.rs`）：`--socket` 上每收一條就對 `--leaf-socket` 連一條，位元組原樣雙向對接，不解析內容。每個方向最多留 64 KiB 還沒寫出去的，留著的寫完之前不讀來源，所以對方不讀時來源那一端會被核心擋住。一邊讀到 EOF，留著的寫完之後只關另一邊寫的方向；兩個方向都結束、或有一邊整條關了而它剩下的都轉完，才整條關。同時最多 64 條，到了就不 accept，多的排在 backlog。連不上葉子（含葉子的 backlog 滿了）就把進來的那一條直接關。
@@ -260,7 +265,7 @@ nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑
 
 ## 會話日誌寫入端 `session_log`
 
-`host/src/session_log/` 是會話事件日誌（單檔世代佈局）的寫入端，**還沒有呼叫方**：產品的寫入路徑仍是 `apps/harness/src/jsonl-session-store.ts`。它管寫租約（`session.lock` 上的 `flock`）、發佈（暫存檔、`link`、目錄 `fsync`、舊路徑的墓碑）、追加與失敗截回、續接時截撕裂的尾巴。事件的序列化、檔名與目錄名由呼叫方給。
+`host/src/session_log/` 是會話事件日誌（單檔世代佈局）的寫入端。呼叫方只有開了組合行程時的組合行程（葉子那一側是 `apps/harness/src/composition-session-store.ts`）；其餘情形仍由 `apps/harness/src/jsonl-session-store.ts` 寫。它管寫租約（`session.lock` 上的 `flock`）、發佈（暫存檔、`link`、目錄 `fsync`、舊路徑的墓碑）、追加與失敗截回、續接時截撕裂的尾巴。事件的序列化、檔名與目錄名由呼叫方給。
 
 - **讀盤判定**要和 `parseJsonlSessionBody`（recoverable）相同，包括截在哪個位元組；兩側跑同一份 `session-log-vectors.json`。
 - **收新行的關卡**比讀盤嚴（重複鍵、`seq` 接續、巢狀上限、UTF-8），種類認不認得不在寫入時判。

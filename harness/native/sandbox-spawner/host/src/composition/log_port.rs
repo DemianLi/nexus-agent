@@ -414,7 +414,7 @@ impl Worker {
                         session.log.display()
                     );
                 }
-                session.failed = Some(error.to_string());
+                session.failed = Some(writer_error(&error).message);
                 Err(writer_error(&error))
             }
         };
