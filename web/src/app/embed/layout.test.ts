@@ -49,7 +49,6 @@ describe('版面屬性（#3568）', () => {
 });
 
 describe('尺寸 token（#3568）', () => {
-  /** 假的 `CSS.supports`：只認 `12px` 這種長度（放在 `max()` 裡也算）。真瀏覽器認什麼由 e2e 量。 */
   const supports = (_property: string, value: string) =>
     /^(?:max\()?\d+(?:\.\d+)?(?:px|cqb|%)(?:, 1px\))?$/u.test(value);
   const read = (values: Readonly<Record<string, string>>) => (property: string) =>

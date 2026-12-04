@@ -24,7 +24,6 @@ import { refusalText } from '@/shared/connection/refusal-text';
  * @param fork - 分支鈕（#1581）。沒給就不畫。
  * @param changes - 改動卡從哪裡讀（#443）。沒給就不畫改動卡。
  * @param replayEnd - 重播結尾那條線畫哪一種（`replay-end.tsx`）。沒給就不畫。
- * @param hideRatings - 回覆底下不畫讚踩鈕（嵌入版的 `hide="feedback"`，#3568）。
  */
 export function ConversationBody({
   conversation,

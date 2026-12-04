@@ -426,22 +426,21 @@ export function Entry({
   const ratable = feedback !== undefined && isRatable(entry);
   // 分支鈕跟評分脫鉤：沒有評分外掛的部署也有。
   const forkable = fork !== undefined && hasForkButton(entry);
-  const thinking = reasoning !== undefined && reasoningRunning(entry);
-  // `indicator` 想完了、這一步又沒有別的可畫：整則不畫，否則列表多一格空的間距。
-  if (
-    reasoningDisplay === 'indicator' &&
-    reasoning !== undefined &&
-    !thinking &&
-    !bubble &&
-    !copyable &&
-    !ratable &&
-    !forkable &&
-    entry.stopped !== true &&
-    entry.maxTokens !== true &&
-    entry.error === undefined
-  ) {
-    return null;
-  }
+  const reasoningNode =
+    reasoning === undefined ? null : reasoningDisplay === 'full' ? (
+      <ReasoningRow text={reasoning} running={reasoningRunning(entry)} />
+    ) : reasoningRunning(entry) ? (
+      <ReasoningIndicator />
+    ) : null;
+  const actions = copyable || ratable || forkable;
+  const hasContent =
+    reasoningNode !== null ||
+    bubble ||
+    actions ||
+    entry.stopped === true ||
+    entry.maxTokens === true ||
+    entry.error !== undefined;
+  if (!hasContent) return null;
   return (
     <Message
       align="start"
@@ -454,12 +453,7 @@ export function Entry({
             <AttributionBadge attribution={entry.attribution} />
           </MessageHeader>
         )}
-        {reasoning !== undefined &&
-          (reasoningDisplay === 'full' ? (
-            <ReasoningRow text={reasoning} running={reasoningRunning(entry)} />
-          ) : (
-            thinking && <ReasoningIndicator />
-          ))}
+        {reasoningNode}
         {bubble && (
           <Bubble variant="ghost">
             <BubbleContent className="text-body">
@@ -485,7 +479,7 @@ export function Entry({
           <MessageFooter className="px-0">{MAX_TOKENS_NOTICE}</MessageFooter>
         )}
         {entry.error !== undefined && <p className="text-destructive text-tip">{entry.error}</p>}
-        {(copyable || ratable || forkable) && (
+        {actions && (
           <div className="flex items-center gap-1">
             {copyable && <ReplyCopyButton text={entry.text} />}
             {forkable && <ForkButton entry={entry} fork={fork} />}

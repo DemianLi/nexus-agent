@@ -130,7 +130,6 @@ export function defineNexusChat({
     #overrides: readonly string[] = [];
     #unwatchSystem: (() => void) | undefined;
     #unwatchSize: (() => void) | undefined;
-    /** 已經講過的寫錯的值：尺寸變動時會一直重查，同一個值只講一次。 */
     readonly #warned = new Map<string, string>();
     #hidden: ReadonlySet<Hideable> = new Set();
     #reasoning: ReasoningDisplay = 'full';
@@ -324,7 +323,6 @@ export function defineNexusChat({
       this.#checkSizes();
     }
 
-    /** 尺寸 token 照繼承生效；這裡只把寫錯的在 `.nexus-root` 上設回 `initial`（`layout.ts`）。 */
     #checkSizes() {
       const host = getComputedStyle(this);
       const invalid = new Map(

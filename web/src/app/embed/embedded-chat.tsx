@@ -79,7 +79,6 @@ interface ChatProps {
   readonly onHostCall: (detail: NexusHostToolDetail) => void;
   /** `signIn` 成功過幾次，續期也算：下行被 401 擋下之後，這個數變了才重開（#2490）。 */
   readonly signIns: number;
-  /** 宿主頁 `hide` 屬性藏掉的。只藏畫面：情境照樣隨每一句送出。 */
   readonly hidden: ReadonlySet<Hideable>;
   readonly reasoning: ReasoningDisplay;
 }
@@ -95,8 +94,6 @@ interface ChatProps {
  * @param hostTools - 宿主頁宣告的工具（#2374）：每一句送出時附上當下的值，同 `context`；沒有就不送。
  * @param onHostCall - 模型叫了 `hostTools` 裡的一支時呼叫，交給宿主頁執行。
  * @param signIn - 最近一次換票的結果；沒換過是 `undefined`。
- * @param hidden - 不畫哪幾樣（#3568）。「新對話」鈕藏著時，這一條打不開（`refusal`）還是畫出來，不然使用者沒有出路。
- * @param reasoning - 思考過程畫多少（#3568）。
  */
 export function EmbeddedChat({ signIn, ...props }: ChatProps & { readonly signIn?: EmbedSignIn }) {
   return signIn === undefined ? (
@@ -254,10 +251,13 @@ function EmbeddedConversation({
   const engaged =
     !conversation.connected || conversation.attempted || conversation.state.entries.length > 0;
 
+  const newThreadIsOnlyWayOut = conversation.refusal !== undefined;
+  const showNewThread = !hidden.has('new-thread') || newThreadIsOnlyWayOut;
+
   return (
     <ReasoningDisplayContext.Provider value={reasoning}>
       <div className="flex h-full min-h-0 flex-col">
-        {(!hidden.has('new-thread') || conversation.refusal !== undefined) && (
+        {showNewThread && (
           <header
             data-slot="embed-header"
             className="flex shrink-0 items-center justify-end gap-2 px-3 pt-2"

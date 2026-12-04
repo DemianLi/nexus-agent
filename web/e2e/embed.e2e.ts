@@ -875,7 +875,6 @@ async function offCenter(page: Page, id: string): Promise<number> {
   return Math.abs(point.x - (box.x + box.width / 2));
 }
 
-/** 把元件放進宿主頁右下角的框：框寬高給定，上面 44px 是宿主自己的標題列。沒放過就建。 */
 async function boxElement(page: Page, width: number, height: number): Promise<void> {
   if ((await page.locator('#corner').count()) === 0) await moveIntoCornerBox(page);
   await page.evaluate(
@@ -888,7 +887,6 @@ async function boxElement(page: Page, width: number, height: number): Promise<vo
   );
 }
 
-/** 對話欄、輸入區與回覆內文現在實際算出來的版面。 */
 async function boxLayout(page: Page) {
   await animationsDone(page);
   return page.evaluate(() => {
@@ -983,7 +981,7 @@ describe('嵌入版的版面參數（#3568）', () => {
         rowGap: '12px',
       });
       // 對話區的細捲軸吃掉幾 px：量的是扣掉捲軸之後的內文寬。
-      const scrollbar = width - 24 - comfortable.textWidth;
+      const scrollbar = width - 2 * parseFloat(comfortable.gutter) - comfortable.textWidth;
       expect(scrollbar).toBeGreaterThanOrEqual(0);
       expect(scrollbar).toBeLessThan(16);
       expect(compact.textWidth).toBe(comfortable.textWidth + 8);
