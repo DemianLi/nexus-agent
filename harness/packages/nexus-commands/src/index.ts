@@ -8,20 +8,15 @@
  * | --- | --- | --- |
  * | 定義 | 這個套件的主入口：token、介面、契約版本，與命令定義的型別 | `@nexus/sdk`，與 `@nexus/core` 的**型別**（見下） |
  * | 提供者 | 樹上一列，行程級的命令登記處：同一個套件的另一個入口 `@nexus/commands/provider`，由宿主（`harness/apps/harness`）掛一列 | 這個套件、`@nexus/sdk`、`@nexus/core` 的 `normalizeCommandDefinition` |
- * | 消費者 | 想登記命令的插件，今天是 `feedback` | **只有這個套件**與 `@nexus/sdk`，永不 import 提供者與執行器 |
+ * | 消費者 | 想登記命令的插件 | **只有這個套件**與 `@nexus/sdk`，永不 import 提供者與執行器 |
  *
- * ## 登記與執行同一邊（#3529，base-scope T6）
+ * ## 三個入口
  *
  * | 入口 | 管什麼 | 誰 import |
  * | --- | --- | --- |
  * | `@nexus/commands`（這裡） | **接縫的定義**：型別、token、`command/run`／`command/done` 兩顆事件的宣告 | 登記命令的插件、宿主的樹 |
  * | `@nexus/commands/provider` | **登記**：行程級登記處、重名怎麼擋 | 宿主的樹 |
  * | `@nexus/commands/executor` | **執行**：解析一行輸入、查命令（`find`）、寫兩顆事件、呼叫 handler | 兩個發派入口（REPL、wire handler） |
- *
- * 兩顆事件的配對檢查在 `@nexus/plugin-commands/invariant`。
- *
- * 兩個發派入口交給執行器的是**每條 thread 的 `registry.commands`**，不是樹上的登記處：宿主把樹上登記的命令折進那一張
- * registry（`harness/apps/harness` 的 `registerFolded`），相容層的命令也直接寫在那裡。執行器只要它的 `find`。
  *
  * ## 偏離登記：這個定義套件相依 `@nexus/core` 的型別（照 `@nexus/projections` 的 #1421 Q2 (a)）
  *
@@ -59,8 +54,7 @@ export type {
  * - `1.1.0`（#1516）：`CommandDefinition`／`CommandDescriptor` 多一個**選配**的 `runWhileBusy`（忙的時候也放行的呼叫字面值）。
  *   加欄位、舊的登記者與消費者照舊，所以升 minor；要宣告它的命令（`goal`）把範圍收緊到 `^1.1.0`，舊版提供者不認這一格，
  *   靜靜丟掉的話 `/goal pause` 在跑著時就永遠打不動。
- * - `1.2.0`（#3529）：`CommandRegistry` 多一個 `find(name)`。加方法、舊的消費者照舊，所以升 minor。組合模式葉子的
- *   `commands` handle **不給** `find`（命令的執行在底座，葉子只登記與列出）。
+ * - `1.2.0`（#3529）：`CommandRegistry` 多一個 `find(name)`。組合模式葉子的 `commands` handle **不給** `find`。
  */
 export const COMMANDS_CONTRACT_VERSION = '1.2.0';
 

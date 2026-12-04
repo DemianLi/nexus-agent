@@ -1,8 +1,7 @@
 /**
- * `@nexus/commands/executor`——**人打的斜線命令**：解析、執行、記日誌（底座，base-scope T6）。
+ * `@nexus/commands/executor`——**人打的斜線命令**：解析、執行、記日誌。
  *
- * 詞彙在 `@nexus/core` 的 {@link @nexus/core!CommandDefinition}，這裡是**執行那一半**。呼叫端是宿主的兩個發派入口（REPL、
- * wire handler）；插件只 import 主入口 `@nexus/commands`。`command/run`／`command/done` 的型別宣告在主入口。
+ * 詞彙在 `@nexus/core` 的 {@link @nexus/core!CommandDefinition}，這裡是**執行那一半**。
  *
  * ## 兩件看起來像細節其實是語意的事
  *
@@ -320,7 +319,6 @@ export function createCommandExecutor(options: CommandExecutorOptions): CommandE
       sessionLog.append('command/run', {
         commandId,
         name: parsed.name,
-        // 命令自己的 domain 事件帶著這段輸入時不再記一次（`./index.ts` 的 `SessionEventMap` 裡 `command/run` 的宣告）。
         ...(definition.recordInput === false ? {} : { args: parsed.rawInput }),
         source: { kind: 'user' },
       });

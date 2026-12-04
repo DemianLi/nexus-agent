@@ -1,8 +1,7 @@
 /**
  * 人的命令，**在真的 REPL 裡**。
  *
- * `harness/packages/nexus-commands` 的 `executor.test.ts` 驗解析與執行，`nexus-plugin-commands` 的 `invariant.test.ts` 驗配對關係；這裡驗的是
- * 接線 —— 一行 `/name` 到底走了哪條路。三條路都要有人守：跑 handler、掉回模型、
+ * 這裡驗的是接線 —— 一行 `/name` 到底走了哪條路。三條路都要有人守：跑 handler、掉回模型、
  * 收工。少了「掉回模型」那一條，一個把所有斜線行都吞掉的實作照樣會綠。
  *
  * 對應 [#118](https://github.com/DemianLi/nexus-agent/issues/118)。
