@@ -122,6 +122,7 @@ const ROSTER: readonly RosterEntry[] = [
   {
     id: 'echo',
     tool: 'echo',
+    listRow: '- id: echo\n  disabled: false\n',
     turns: [
       { content: '叫 echo', toolCalls: [{ name: 'echo', args: { message: '經內核' } }] },
       { content: '完成' },
