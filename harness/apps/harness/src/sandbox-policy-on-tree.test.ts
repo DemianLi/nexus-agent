@@ -464,6 +464,30 @@ function withRenames(baseline: Registration): Registration {
   };
 }
 
+/**
+ * serve 沒圍堵那兩格比對照組多出來的東西（#3554）：workspace-changes 改成新契約之後，三位監聽者在行程載入時掛、跟這條 thread 有沒有
+ * 工作區根無關（沒有根的 thread 上它們原樣往內交）。langgraph 下多了 `agent/turn-stopping` 監聽者，鏈上因此多一格
+ * `nexusTurnStopping`。這裡先核對正好是這幾樣，再從量到的結果拿掉。
+ */
+function withoutIdleChangeListeners(label: string, result: Registration): Registration {
+  if (!label.startsWith('順序｜serve｜沒圍堵｜')) return result;
+  const idle = (info: Registration['listeners'][number]): boolean =>
+    info.origin === 'workspace-changes｜workspace-changes';
+  expect(
+    result.listeners
+      .filter(idle)
+      .map((info) => info.event)
+      .sort(),
+    label,
+  ).toEqual(['agent/turn-stopping', 'tools/execute', 'tools/pre-execute']);
+  expect(result.middleware.includes('nexusTurnStopping'), label).toBe(label.endsWith('langgraph'));
+  return {
+    ...result,
+    listeners: result.listeners.filter((info) => !idle(info)),
+    middleware: result.middleware.filter((name) => name !== 'nexusTurnStopping'),
+  };
+}
+
 const SANDBOX_POLICY_ID = 'sandbox-policy';
 const isSandboxPolicy = (origin: string): boolean => origin.startsWith(`${SANDBOX_POLICY_ID}｜`);
 
@@ -549,7 +573,10 @@ it(
       const expected = key.startsWith('順序｜')
         ? withPreStepHandoff(withRenames(baseline[key] as Registration), key.split('｜').at(-1)!)
         : baseline[key];
-      expect(now[key], key).toEqual(expected);
+      const actual = key.startsWith('順序｜')
+        ? withoutIdleChangeListeners(key, now[key] as Registration)
+        : now[key];
+      expect(actual, key).toEqual(expected);
     }
     if (only === undefined) {
       expect([...usedRenames].sort(), '改名表上每一條都要用到').toEqual([...RENAMED.keys()].sort());

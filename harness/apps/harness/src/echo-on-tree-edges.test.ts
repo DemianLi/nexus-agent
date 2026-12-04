@@ -297,8 +297,8 @@ describe('沒遷移的列不上樹，也不會被兩邊各套一次', () => {
   }, 60000);
 });
 
-describe('已知限制：cordis.serve.yml 那一層不經 Include', () => {
-  it('serve 專屬層裡的函式插件上不了樹，那一列掉在 apply 並指名原因', async () => {
+describe('cordis.serve.yml 那一層不經 Include 讀檔', () => {
+  it('serve 專屬層裡的函式插件由宿主推給 Include，上得了樹', async () => {
     const dir = scratch();
     const module = write(
       dir,
@@ -316,11 +316,8 @@ describe('已知限制：cordis.serve.yml 那一層不經 Include', () => {
       { shipped, shippedLayers: [serveLayer], warn: warnNothing },
       { tree: root.tree },
     );
-    const drop = loaded.dropped.find((candidate) => candidate.id === 'serve-only');
-    expect(drop?.stage).toBe('apply');
-    expect(drop?.message).toContain('cordis.serve.yml');
-    // 出貨檔那一層的 echo 不受影響。
-    expect(loaded.dropped.find((candidate) => candidate.id === 'echo')).toBeUndefined();
+    expect(loaded.dropped).toEqual([]);
+    expect(loaded.plugins.map((entry) => entry.id)).toContain('serve-only');
   }, 60000);
 });
 
