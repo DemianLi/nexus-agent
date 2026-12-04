@@ -21,6 +21,7 @@
   },
   "devDependencies": {
     "@nexus/core": "workspace:*",
+    "@nexus/sdk": "workspace:*",
     "@nexus/subprocess": "workspace:*",
     "@nexus/tool-result": "workspace:*",
     "@nexus/tools": "workspace:*",
@@ -36,6 +37,7 @@
   },
   "peerDependencies": {
     "@nexus/core": "workspace:*",
+    "@nexus/sdk": "workspace:*",
     "@nexus/subprocess": "workspace:*",
     "@nexus/tool-result": "workspace:*",
     "@nexus/tools": "workspace:*"

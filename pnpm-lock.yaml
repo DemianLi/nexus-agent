@@ -560,6 +560,9 @@ importers:
       '@nexus/core':
         specifier: workspace:*
         version: link:../nexus-core
+      '@nexus/sdk':
+        specifier: workspace:*
+        version: link:../nexus-sdk
       '@nexus/subprocess':
         specifier: workspace:*
         version: link:../nexus-subprocess
