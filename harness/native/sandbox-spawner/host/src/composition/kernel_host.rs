@@ -40,6 +40,8 @@ use std::time::Instant;
 use super::leaf_exec::{LeafPort, PortEvent, RowInfo, METHOD_TREE};
 use crate::host_protocol::{CallError, ErrorCode};
 use crate::json::{self, Value};
+#[cfg(feature = "test-hooks")]
+use crate::kernel::leaf::Mutation;
 use crate::kernel::leaf::{LeafLink, LeafRow};
 use crate::kernel::{
     Applied, Booting, Build, Cx, FiberId, Health, Kernel, KernelEvent, Limits, Plugin, PluginError,
@@ -368,6 +370,13 @@ impl KernelHost {
         let initial = parse_rows(top.get("rows"))?;
 
         let link = LeafLink::new();
+        #[cfg(feature = "test-hooks")]
+        if std::env::var_os("NEXUS_COMPOSITION_TEST_NO_ATOMIC_REVOKE").is_some() {
+            link.set_mutation(Mutation {
+                drop_stale: true,
+                atomic_revoke: false,
+            });
+        }
         let port = LeafPort::new(&link);
         let mut booting = Booting::new(Limits::default(), now);
         booting.set_log(|line| say!("內核：{line}"));
@@ -451,6 +460,13 @@ impl KernelHost {
                     let ids = self.row_fibers();
                     let era = self.link.revoke(self.core.kernel(), &ids).era;
                     say!("葉子斷線，換到世代 {era}，撤掉 {} 列", ids.len());
+                    let stale = self.link.stale_pointers(self.core.view(), &ids);
+                    say!(
+                        "換世代檢查：查 {} 列，指向舊世代 {} 個：{}",
+                        ids.len(),
+                        stale.len(),
+                        stale.join("；")
+                    );
                 }
             }
         }

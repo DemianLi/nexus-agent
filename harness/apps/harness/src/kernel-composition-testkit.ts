@@ -15,6 +15,7 @@ import {
 } from './supervisor-protocol.js';
 
 export const BIN = process.env.NEXUS_COMPOSITION_BIN;
+export const HOOKS_BIN = process.env.NEXUS_COMPOSITION_HOOKS_BIN;
 const GUARD_MS = 30_000;
 
 export async function until(
@@ -67,9 +68,15 @@ export class Composition {
   /** `externalLeaf` 時不 listen {@link leafSocket}、也不送 `leaf`：由呼叫端起葉子、自己 {@link announceLeaf}。 */
   static async start(
     tree: unknown,
-    options: { readonly externalLeaf?: boolean; readonly sessionLogRoot?: string } = {},
+    options: {
+      readonly externalLeaf?: boolean;
+      readonly sessionLogRoot?: string;
+      readonly bin?: string;
+      readonly env?: Readonly<Record<string, string>>;
+    } = {},
   ): Promise<Composition> {
-    if (BIN === undefined) throw new Error('NEXUS_COMPOSITION_BIN 沒設');
+    const bin = options.bin ?? BIN;
+    if (bin === undefined) throw new Error('NEXUS_COMPOSITION_BIN 沒設');
     const dir = await mkdtemp(join(tmpdir(), 'nkl-'));
     const treeFile = join(dir, 'tree.json');
     await writeFile(treeFile, JSON.stringify(tree));
@@ -78,7 +85,7 @@ export class Composition {
       await new Promise<void>((resolve) => leafListener.listen(join(dir, 'leaf.sock'), resolve));
     }
     const child = spawn(
-      BIN,
+      bin,
       [
         '--socket',
         join(dir, 'front.sock'),
@@ -92,7 +99,7 @@ export class Composition {
           ? []
           : ['--session-log-root', options.sessionLogRoot]),
       ],
-      { stdio: ['pipe', 'pipe', 'pipe'] },
+      { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...options.env } },
     );
     const composition = new Composition(dir, child, leafListener);
     composition.#send({ type: 'hello', version: PROTOCOL_VERSION, token: 'token' });

@@ -47,7 +47,7 @@ serve 在 `/nexus/` 底下供應兩個檔：
 | `context`   | 字串                                          | 情境標籤上顯示的字，例如畫面上目前選取的設備。                                                                                                                                                               |
 | `density`   | `comfortable`、`compact`                      | 預設 `comfortable`。`compact` 縮左右留白、對話之間與底部固定區的間距。                                                                                                                                       |
 | `hide`      | 空白分隔：`new-thread`、`context`、`feedback` | 不畫「新對話」鈕、情境標籤、回覆底下的讚踩鈕。只藏畫面：`context` 的值照樣隨每一句送給模型。藏了「新對話」，伺服器拒絕打開這一條時（別人的、在完整對話頁開的、會話數滿了這類）鈕照樣畫出來；單純連不上不算。 |
-| `reasoning` | `full`、`indicator`                           | 預設 `full`。`indicator` 不畫思考過程的摘要與展開內容，只在想的時候畫「思考中」。**這只是版面，思考內容照樣送到瀏覽器，不是保密措施。**                                                                      |
+| `reasoning` | `full`、`indicator`                           | 預設 `full`。`indicator` 不畫思考過程那一列與它的內容，只在想的時候畫「思考中」。**這只是版面，思考內容照樣送到瀏覽器，不是保密措施。**                                                                      |
 
 `density`、`hide`、`reasoning` 寫錯的值不套用、退回預設（`hide` 只丟掉認不得的那一個），並在 console 印一句警告。核准卡沒有可以關掉的參數。
 
