@@ -322,7 +322,7 @@ describe('子代理的沙箱模式', () => {
       expect(subagentPrompts).toHaveLength(1);
       const system =
         subagentPrompts[0]?.find((message) => message.getType() === 'system')?.text ?? '';
-      expect(system).toContain('目前的檔案政策：workspace-write');
+      expect(system).toContain('Current file policy: workspace-write');
       expect(system).not.toContain('圍堵');
     } finally {
       await run.close();

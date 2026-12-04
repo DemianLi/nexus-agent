@@ -43,10 +43,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { CONVERSATION_HISTORY_PREFIX, TOOL_RESULT_STASH_PREFIX } from './agent-factory.js';
 import { createCliAgent } from './assembly-root.js';
-import { shippedPlugins, withScriptedModel } from './fixtures.js';
+import { shippedPluginsWithOptionalRows, withScriptedModel } from './fixtures.js';
 import { toAgentInvocation } from './messages.js';
 
-const shipped = await shippedPlugins();
+const shipped = await shippedPluginsWithOptionalRows();
 
 let root: string;
 

@@ -39,6 +39,14 @@ describe('核心系統提示詞', () => {
     expect(placeholders(chinese)).toEqual(placeholders(CORE_PROMPT_TEMPLATE));
   });
 
+  it('回覆語言的規則寫在 hard_limits（#3515）；模型有沒有照做另外打真端點看', () => {
+    const limits = /<hard_limits>\n([\s\S]*?)\n<\/hard_limits>/u.exec(CORE_PROMPT_TEMPLATE)?.[1];
+    expect(limits).toContain('in Traditional Chinese (zh-TW)');
+    expect(limits).toContain('even when the user writes in another language');
+    expect(limits).toContain('Use English only when the user explicitly asks for it.');
+    expect(limits).toContain('Never use a third language.');
+  });
+
   it('代入兩個名字，{{model}} 留給每次模型呼叫', () => {
     const text = renderCorePrompt('Ada $&', 'Acme');
     expect(text).toContain('You are Ada $& of Acme, powered by the {{model}} model.');

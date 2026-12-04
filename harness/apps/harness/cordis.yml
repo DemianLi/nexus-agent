@@ -29,20 +29,15 @@
 #
 #   服務相依  清單上的列在 `apply` 當下讀的服務都由組裝點的 host-services 提供（它排在整份清單
 #             前面），沒有一列讀另一列提供的服務。守它的是 `src/shipped-service-reads.test.ts`。
-#   核准閘門  waterfall 的順序就是載入順序，今天清單裡**剛好一位** gate：submit-record 的
-#             `submit_record` 閘門（#1466 起經樹上 `tools` 服務的 `gate()` 登記、折進每條 thread
-#             的 `registry.approvals`，來源仍是 `submit-record (submit-record)`）。守它的是
-#             `src/approval-gate-order.test.ts`；清單上多一位 gate，那條測試要先重算。
+#   核准閘門  waterfall 的順序就是載入順序，今天出廠啟用的列**一位 gate 都沒有**（`submit-record` 出廠停用，
+#             掛回來才有它那一位）。守它的是 `src/approval-gate-order.test.ts`；清單上多一位 gate，那條測試要先重算。
 
 # ── 功能 ──────────────────────────────────────────────────────────────────────
-#
-# **工具只有 echo 一個。** 預設組裝要能證明「工具真的接上了」，而不是替誰決定該裝什麼。
-# 哪些工具 plugin 該進出貨清單是設定的事——這份檔案就是那件事有地方講之後的樣子（#46）。
-#
-# 下面四個是講得出理由的例外，每一個的代價都寫在它自己那一列上。
 
+# **出廠停用（#3515）**：內建工具 schema 有 token 上限，接線檢查用的 `echo` 不該佔常駐的位子。要掛回來在 patch 寫 `disabled: false`。
 - id: echo
   name: '@nexus/plugin-echo'
+  disabled: true
 
 # 工作區指令（#388）：產品路徑上的 CLI 與 serve 也看得到 `AGENTS.md`。這一列經
 # `agent/pre-step` 接縫（`@nexus/agent-loop`，#1474）在每次 agent 呼叫開頭登記一位 listener，
@@ -109,7 +104,7 @@
 - id: plan-mode
   name: '@nexus/plugin-plan-mode'
   config:
-    guidance: '你現在在計劃模式。先探索與設計，不要動手改東西；計劃完成後用 exit_plan_mode 把完整的計劃交出去等人批准。'
+    guidance: 'You are in plan mode. Explore and design; change nothing. When the plan is complete, submit it with exit_plan_mode and wait for approval.'
 
 # **例外二：goal**（#126）。同一條理由：命令沒進清單，`/goal 把測試修綠` 會掉回模型變成
 # 一句閒聊。代價一筆：模型側多三顆工具（`create_goal`／`get_goal`／`update_goal`，#177 之後
@@ -123,8 +118,10 @@
 # 前例是 `messageFeedback`），並經工具／命令／會話查找三個接縫登記三顆工具與 `/goal`。**每份 root 日誌上的 goal 域是查找時才建的**
 # （`WeakMap<SessionLog, GoalService>`，建的當下同步重播 `log.events`、再 `log.subscribe`），所以不再有「每一次執行多接一位會話參與者」
 # 那一筆代價，`/goal` 也不再有「一份都沒接」「接了不只一份」兩句；宿主組 thread 時把 `goals` 折進該條 thread 的 `registry.services`。
+# **出廠停用（#3515）**：內建工具 schema 有 token 上限。停掉這一列，三顆工具與 `/goal` 一起不在；要掛回來在 patch 寫 `disabled: false`。
 - id: goal
   name: '@nexus/plugin-goal'
+  disabled: true
 
 # **例外三：todo**（#132），代價是四者裡最重的：它**真的多一顆面向模型的工具**
 # （`todo_write`），所以每一次請求都多一份 schema 與描述的 token，不打任何命令也一樣。
@@ -180,8 +177,10 @@
 - id: ask-user
   name: '@nexus/plugin-ask-user'
 
+# **出廠停用（#3515）**：內建工具 schema 有 token 上限。要 `submit_record` 與它的核准閘門，在 patch 寫 `disabled: false`。
 - id: submit-record
   name: '@nexus/plugin-submit-record'
+  disabled: true
 
 # **例外六：軌跡投影**（#1027，地圖 #1015）。把 root 日誌一輪一組折成「每次模型呼叫發生了什麼」——起訖、用量、重試、回覆、工具、決策點——
 # 與每次呼叫實際送出的系統提示詞和請求設定，經 #1026 的投影通道送到 web 的觀測分頁。
@@ -769,20 +768,20 @@
 # 出貨的假模型：沒帶 `--live` 時的預設提供者（#670）。**腳本就是這一列的 config**，所以 `--dump-config` 看得到它，
 # 組裝用的和印出來的是同一份資料，不再有一份只存在程式碼裡的腳本。
 #
-# 它是對著這份清單寫的：拿 patch 把 `echo` 那一列關掉或換掉，就該一起換 `--live` 或換掉這一列的 `turns`——
+# 它是對著這份清單寫的：拿 patch 把腳本用到的工具關掉或換掉，就該一起換 `--live` 或換掉這一列的 `turns`——
 # 腳本裡的工具名那時多半不存在，假模型只會製造一個看不懂的失敗。腳本四輪，而第一句話就用掉三輪
-# （呼叫 echo、呼叫 write_file、拿到結果再回覆），第二句拿到最後一輪，所以假模型下的 REPL 問到第三句就會用完
+# （呼叫 ls、呼叫 write_file、拿到結果再回覆），第二句拿到最後一輪，所以假模型下的 REPL 問到第三句就會用完
 # （`ScriptedChatModel` 當場失敗而不是靜默重播）；REPL 的正經用法是 `--live`。第二輪寫的檔（`/cli.md`）是給 `--workspace` 用的：預設的虛擬 FS 底下它只是讓
 # 「虛擬檔案系統：…」那行有東西可印，換成真實磁碟時它就是「檔案真的落在那個目錄底下」的證據（`CLI_PROBE_FILE`）。
 - id: cli-script
   name: '#settings/scripted-model'
   config:
     turns:
-      - content: 先回聲一次，確認工具接得上。
+      - content: 先列一次目錄，確認工具接得上。
         toolCalls:
-          - name: echo
+          - name: ls
             args:
-              message: CLI 接線測試
+              path: /
       - content: 再寫一個檔，確認檔案系統接得上。
         toolCalls:
           - name: write_file

@@ -813,7 +813,7 @@ jq -rs '
 CLI 用 `--resume <run 目錄>` 讀回那個目錄裡 root 的那一份日誌、往同一個檔續寫；serve 不用旗標——
 碰到一條以前在同一個會話根寫過的 thread 就接回來。
 
-**回來的是日誌上推得出來的**：沙箱模式、目標（授權打回 disarmed，要 `/goal resume` 才會再往下走）、
+**回來的是日誌上推得出來的**：沙箱模式、目標（`goal` 列出廠停用，打開才有；授權打回 disarmed，要 `/goal resume` 才會再往下走）、
 計劃模式，以及對話——模型歷史從日誌推出來、在第一輪之前灌回模型。**推不出完整歷史的就不灌半截**，
 模型從空的開始，入口會講原因。
 
@@ -2255,12 +2255,15 @@ serve 啟動時會讀 home 底下幾份狀態檔（[#1507](https://github.com/De
 與沒宣告的外掛工具都是獨佔；外掛工具要重疊，在工具的 `metadata` 上寫 `concurrencySafe: true`（只有剛好是 `true` 才算）。
 **要核准的工具因此一次只問一顆**：同一步裡排前面的先問，後面的等它答完才開卡。
 
+**目標功能出廠停用**：`goal` 那一列在清單裡但 `disabled: true`，打開它（例如在 `--patch` 覆寫檔寫 `disabled: false`，或 `plugin enable goal`）才有目標、`/goal` 與續行
+（[升級指南](upgrade-guide/v0.6.2/builtin-tools-trim/guide.md)）。以下講的是打開之後。
+
 **目標自己往下走與否，CLI 與 `serve` 的預設相反**（[#445](https://github.com/DemianLi/nexus-agent/issues/445)）。
 開著的時候，一個 active 的目標在每一輪落定時會自己再開一輪，直到它被完成、被擋住、用完自己的
 `max_goal_rounds`（預設 256），或撞到操作者給的上限（`goal-round-cap` 那一列或 `--max-goal-rounds`，見下一段）。**CLI 預設關**，要 `--goal-driver` 才開：CLI 的核准是自動拒絕，續行只會一再撞
 同一個拒絕、空轉燒輪。**`serve` 預設開**，要 `--no-goal-driver` 才關：要核准的工具在 `serve` 上是停下來等人，
 不會空轉（`serve` 也接受 `--goal-driver`，意思是明講要開；兩個一起給會報錯）。啟動時印的那一行「續行：…」
-講的是這一次實際的狀態。模型從第 `blockedAfterConsecutiveRounds` 輪（預設 3）起可以把自己標成 blocked 而退出迴圈，
+講的是這一次實際的狀態（`goal` 那一列沒掛時寫「沒有作用」）。模型從第 `blockedAfterConsecutiveRounds` 輪（預設 3）起可以把自己標成 blocked 而退出迴圈，
 但那是准許不是保證。額外那條「連續 N 輪沒進展就停」刻意沒做，理由在
 `harness/apps/harness/src/goal-driver.ts` 的檔頭。
 
@@ -3224,7 +3227,7 @@ thread 的第一句話開跑、主回覆的第一次模型呼叫送出之後，�
 | `core` | `false` | 放上核心規則。英文原稿在 [`core.en.md`](../harness/packages/nexus-plugin-system-prompt/core/core.en.md)，中文對照 [`core.zh.md`](../harness/packages/nexus-plugin-system-prompt/core/core.zh.md) 不出貨 |
 | `agentName` | `the internal chatbot assistant` | 核心裡的助理名稱 |
 | `organizationName` | `an enterprise` | 核心裡的組織名稱 |
-| `domainPack` | 空 | 行業規則原文，建議 800 字內；門檻值、SOP、聯絡人不放這裡 |
+| `domainPack` | 空 | 行業規則原文，建議 1,500 token 內；門檻值、SOP、聯絡人不放這裡 |
 | `tenantConfig` | 空 | 組織自己的設定原文 |
 
 三塊依「核心、領域包、組織設定」排在身分句之後、`personaPrefix` 之前；空的整塊不出現。子代理同樣帶著。
@@ -3406,6 +3409,7 @@ server、不綁 port：
 # == /path/to/harness/apps/harness/cordis.yml
 - id: echo
   name: '@nexus/plugin-echo'
+  disabled: true
 # == /path/to/harness/apps/harness/cordis.yml, patched by /home/you/.nexus-agent/plugin-journal.jsonl
 - id: todo
   name: '@nexus/plugin-todo'
@@ -3478,7 +3482,7 @@ pnpm --filter @nexus/harness run serve --patch src/approval.patch.yml
 > 那是設計不是故障。也因為這樣，只改這份文件的 PR 會觸發 CI 的完整掃描（`ci.yml` 的窄例外）。
 > 整段指令改寫法、或這份文件多出第二道 `run serve --patch`，解析會當場拋並指名該修哪裡。
 
-這一份把 `echo` 與 `write_file` 標起來，假模型的腳本正好兩個都會呼叫——一條對話會停兩次，核准或
+這一份把 `echo` 與 `write_file` 標起來。出廠的假模型腳本呼叫 `write_file`（`echo` 出廠停用），所以一條對話會停一次，核准或
 拒絕都繼續得下去。**介面一批只送一個決定**（`uniformDecisions`）：逐筆按是介面還沒做，不是底下擋著。
 
 `exit_plan_mode` 不走核准：它問一題「同意這份計劃並離開計劃模式？」，計劃全文附在題目裡，選「繼續規劃」

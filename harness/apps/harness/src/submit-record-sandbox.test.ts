@@ -28,10 +28,10 @@ import { SUBMIT_RECORD_TOOL_NAME } from '@nexus/plugin-submit-record';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createCliAgent } from './assembly-root.js';
-import { shippedPlugins, withScriptedModel } from './fixtures.js';
+import { shippedPluginsWithOptionalRows, withScriptedModel } from './fixtures.js';
 import { toAgentInvocation } from './messages.js';
 
-const shipped = await shippedPlugins();
+const shipped = await shippedPluginsWithOptionalRows();
 const CSV_PATH = '/visitors.csv';
 const RECORD = { 姓名: '阿明', 日期: '週二' };
 

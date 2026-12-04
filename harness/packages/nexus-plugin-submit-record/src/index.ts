@@ -99,15 +99,13 @@ export const SUBMIT_RECORD_TOOL_NAME = 'submit_record';
  * 紀錄，按下核准之後就落盤了。
  */
 export const SUBMIT_RECORD_DESCRIPTION =
-  '把湊齊的欄位寫成目標檔案的一列。**欄位缺了就先用 ask_user_question 問人，不要自己編、不要留空送出。**' +
-  '送出一定要經過人核准，所以你會停一下；被拒絕時不要換個路徑再送一次，去問人為什麼。' +
-  '欄名要跟檔案表頭一致；檔案不存在時會用你這次給的鍵當表頭建起來。';
+  'Append one record as a row of a CSV file. Ask with ask_user_question for any missing field; never invent or leave one blank. It needs human approval; if rejected, do not retry at another path — ask why.';
 
 const submitSchema = z.object({
-  file_path: z.string().describe('目標檔案的絕對路徑，例如 "/visitors.csv"。不存在就會被建出來。'),
+  file_path: z.string().describe('Absolute path, e.g. "/visitors.csv". Created if missing.'),
   record: z
     .record(z.string(), z.string())
-    .describe('這一列的欄位，鍵是欄名、值是欄位內容。值一律是字串。'),
+    .describe('Column name to value (strings); names must match the file header.'),
 });
 
 /** 讀回檔案現在的全文。**讀不到一律當作「還沒有這個檔案」**，見下面的說明。 */

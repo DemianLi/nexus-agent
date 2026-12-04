@@ -9,6 +9,7 @@
  * @see [#126](https://github.com/DemianLi/nexus-agent/issues/126)
  */
 
+import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
 import { PassThrough } from 'node:stream';
 
 import { createEchoPlugin } from './echo.fixture.js';
@@ -136,7 +137,12 @@ describe('CLI 那條', () => {
 /${GOAL_COMMAND_NAME} clear
 /exit
 `);
-    await runCli({ argv: [], input, output: new PassThrough(), printer });
+    await runCli({
+      argv: ['--patch', OPTIONAL_ROWS_PATCH],
+      input,
+      output: new PassThrough(),
+      printer,
+    });
 
     const text = stdout();
     expect(text).toContain('目標建好了');

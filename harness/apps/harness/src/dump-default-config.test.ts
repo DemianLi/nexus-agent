@@ -84,7 +84,7 @@ describe('假模型是清單上的一列（#670）', () => {
     expect(dump).toContain('id: cli-script');
     expect(dump).toContain('name: "#settings/scripted-model"');
     // 腳本的內容是資料，印得出來：呼叫的工具名、寫的檔，跟 CLI 測試拿來確認 `--workspace` 的 `CLI_PROBE_FILE` 同一個字串。
-    expect(dump).toContain('name: echo');
+    expect(dump).toContain('name: ls');
     expect(dump).toContain('name: write_file');
     expect(dump).toContain(`file_path: ${CLI_PROBE_FILE}`);
   });

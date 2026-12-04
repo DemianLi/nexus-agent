@@ -47,7 +47,7 @@ const IDENTITY = 'You are an AI agent powered by nexus-agent.';
 const OPENING = 'You are a helpful assistant powered by the scripted model.';
 const CLOSING = 'Your working directory is /.';
 /** 組裝點傳的那句指引，不是 persona，要留著。 */
-const GUIDANCE = '需要動用工具時就真的呼叫';
+const GUIDANCE = 'When a step needs a tool, call it';
 
 const temporary: string[] = [];
 afterEach(() => {
@@ -131,8 +131,8 @@ describe('CLI 與 serve 共用的產品組裝：出貨值', () => {
     temporary.push(root);
     await writeFile(join(root, 'AGENTS.md'), '# 這個專案的規矩\n先讀再改。\n');
     const text = await cliPrompt(threePart, { workspace: root }, root);
-    expect(text).toContain('目前的檔案政策');
-    expect(text.indexOf('目前的檔案政策')).toBeLessThan(text.indexOf(CLOSING));
+    expect(text).toContain('Current file policy');
+    expect(text.indexOf('Current file policy')).toBeLessThan(text.indexOf(CLOSING));
     expect(text.trimEnd().endsWith(CLOSING)).toBe(true);
     expect(occurrences(text, CLOSING)).toBe(1);
   });

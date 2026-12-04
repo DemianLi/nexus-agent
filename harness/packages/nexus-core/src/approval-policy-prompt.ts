@@ -22,15 +22,15 @@ export const APPROVAL_POLICY_PROMPT_MIDDLEWARE_NAME = 'nexusApprovalPolicyPrompt
 
 /** 確定性回絕每一次核准時講的那句（`policy-never` 不帶 `reason`，或政策是 `never`）；背景子代理講 {@link APPROVAL_POLICY_BACKGROUND_SENTENCE}。 */
 export const APPROVAL_POLICY_NEVER_SENTENCE =
-  '需要核准的動作一律自動回絕，不要請求沙箱升級（不要設 `sandbox_permissions`）。';
+  'Actions that need approval are rejected automatically; do not request sandbox escalation (do not set `sandbox_permissions`).';
 
 /** 背景子代理（管道是 `policy-never`，`reason: 'background-subagent'`）講的那句：回絕的原因是沒有人可以問，不是設定（#2649）。 */
 export const APPROVAL_POLICY_BACKGROUND_SENTENCE =
-  '你是背景子代理，沒人可問：需要核准的動作一律自動回絕，不要請求沙箱升級（`sandbox_permissions`）。';
+  'You are a background subagent with no one to ask: actions that need approval are rejected automatically; do not request sandbox escalation (`sandbox_permissions`).';
 
 /** 需要核准的動作會去問、但仍可能拒絕收場時講的那句。 */
 export const APPROVAL_POLICY_ASK_SENTENCE =
-  '需要核准的操作會經由核准管道問使用者；沒有管道時以拒絕收場。';
+  'Actions that need approval are sent to the user to approve; without an approval channel they are refused.';
 
 /**
  * 這張圖這一刻的核准政策句。

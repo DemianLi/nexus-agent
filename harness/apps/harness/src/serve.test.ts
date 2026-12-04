@@ -13,8 +13,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { documentedFixture } from './documented-fixture.js';
-import { approvalAt, exchangeServeToken, foldTurn, serveClient } from './fixtures.js';
+import {
+  approvalAt,
+  exchangeServeToken,
+  foldTurn,
+  OPTIONAL_ROWS_PATCH,
+  serveClient,
+} from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
+
+const OPTIONAL_ARGV = ['--patch', OPTIONAL_ROWS_PATCH] as const;
 import { DEFAULT_PORT, parseServeArgs, runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 
@@ -162,7 +170,11 @@ describe('serve 的旗標', () => {
 
 describe('起起來之後', () => {
   it('port 被佔住時說得出原因，而不是行程莫名其妙地死掉', async () => {
-    running = await runServe({ argv: ['--port', '0'], log: () => undefined, env: {} });
+    running = await runServe({
+      argv: ['--port', '0', ...OPTIONAL_ARGV],
+      log: () => undefined,
+      env: {},
+    });
     const taken = Number(new URL((running as RunningServe).url).port);
     // 第二台要有自己的 home（#1503）：同一個 home 在綁 port 之前就被 home 鎖擋下，這一條量的是 port 那一關。
     const otherHome = await mkdtemp(join(tmpdir(), 'nexus-serve-port-'));
@@ -182,16 +194,16 @@ describe('起起來之後', () => {
   it('瀏覽器端連得上，而且一路折得出對話', async () => {
     const lines: string[] = [];
     running = await runServe({
-      argv: ['--port', '0'],
+      argv: ['--port', '0', ...OPTIONAL_ARGV],
       log: (line) => lines.push(line),
       env: {},
     });
     expect(running).toBeDefined();
     const started = running as RunningServe;
-    // 印出來的那幾行是人要看的：位址、模型、plugin 清單。
-    expect(lines[0]).toContain(started.url);
-    expect(lines[1]).toContain('假模型');
-    expect(lines[2]).toContain('echo');
+    const printed = lines.filter((line) => !line.includes('未稽核的覆蓋層'));
+    expect(printed[0]).toContain(started.url);
+    expect(printed[1]).toContain('假模型');
+    expect(printed[2]).toContain('echo');
 
     const client = await serveClient(started);
     const events = await client.openEvents('web');
@@ -218,7 +230,11 @@ describe('起起來之後', () => {
 describe('gzip 壓縮接上了 serve（#1570）', () => {
   /** 帶著登入 cookie 打 `GET /threads`，回 `content-encoding`。 */
   async function listEncoding(argv: readonly string[]): Promise<string | null> {
-    running = await runServe({ argv: ['--port', '0', ...argv], log: () => undefined, env: {} });
+    running = await runServe({
+      argv: ['--port', '0', ...OPTIONAL_ARGV, ...argv],
+      log: () => undefined,
+      env: {},
+    });
     const started = running as RunningServe;
     const cookie = await exchangeServeToken(started.authenticatedUrl);
     const response = await fetch(`${started.url}/threads`, {
@@ -248,7 +264,7 @@ describe('serve 上的工具拋錯', () => {
     process.on('unhandledRejection', record);
     try {
       running = await runServe({
-        argv: ['--port', '0', '--patch', 'src/tool-throw.patch.yml'],
+        argv: ['--port', '0', ...OPTIONAL_ARGV, '--patch', 'src/tool-throw.patch.yml'],
         log: () => undefined,
         env: {},
       });
@@ -288,7 +304,11 @@ describe('serve 上的工具拋錯', () => {
  */
 describe('serve 的命令面', () => {
   it('預設清單起的 server 上，瀏覽器打得到 /plan', async () => {
-    running = await runServe({ argv: ['--port', '0'], log: () => undefined, env: {} });
+    running = await runServe({
+      argv: ['--port', '0', ...OPTIONAL_ARGV],
+      log: () => undefined,
+      env: {},
+    });
     const started = running as RunningServe;
     const client = await serveClient(started);
     await client.openEvents('planning');
@@ -315,7 +335,7 @@ describe('serve 的命令面', () => {
     // 以前綠，是賭第二、三次請求搶在那一輪的耐久檢查點（`flush()`）寫完之前；develop 上在第三次之前多等 80ms 就 3/3 紅，
     // #1405 的 CI 兩次都輸掉這場賭。這一條驗的是目標各自一份，續行有下面兩條專門的測試。
     running = await runServe({
-      argv: ['--port', '0', '--no-goal-driver'],
+      argv: ['--port', '0', ...OPTIONAL_ARGV, '--no-goal-driver'],
       log: () => undefined,
       env: {},
     });
@@ -343,7 +363,11 @@ describe('serve 的命令面', () => {
   it('**沒先訂事件流就打 `/goal` 也接得上**——服務是 lazy 的，不依賴任何接線步驟', async () => {
     // 遷上樹之前 `/goal` 的正確性依賴 `attachSession` 跑過（沒接就回「goal 沒接上」那句）。#1486 之後服務在第一次被問到時
     // 才建，建的時候就讀 `log.events` 重播，所以「先發派」與「先 `openEvents`」是同一條路。
-    running = await runServe({ argv: ['--port', '0'], log: () => undefined, env: {} });
+    running = await runServe({
+      argv: ['--port', '0', ...OPTIONAL_ARGV],
+      log: () => undefined,
+      env: {},
+    });
     const started = running as RunningServe;
     const client = await serveClient(started);
 
@@ -371,7 +395,7 @@ describe('/goal 之後的續行', () => {
 
   it('沒給旗標（預設開）：打 /goal 之後不說話，第 1 輪自己開始', async () => {
     running = await runServe({
-      argv: ['--port', '0'],
+      argv: ['--port', '0', ...OPTIONAL_ARGV],
       log: () => undefined,
       env: {},
     });
@@ -387,7 +411,7 @@ describe('/goal 之後的續行', () => {
 
   it('--no-goal-driver：打 /goal 之後一輪都不排', async () => {
     running = await runServe({
-      argv: ['--port', '0', '--no-goal-driver'],
+      argv: ['--port', '0', ...OPTIONAL_ARGV, '--no-goal-driver'],
       log: () => undefined,
       env: {},
     });
@@ -417,7 +441,7 @@ describe('核准那份清單', () => {
       // **fixture 是從 `docs/operations.md` 讀進來的，不是抄的**（#490）——文件教人跑的那道
       // 指令改了路徑，這一條會當場紅。開發計劃 Phase 5 的驗收句共用同一份：預設清單不觸發
       // 任何中斷，少了它「核准工具」那半句在瀏覽器裡跑不出來。
-      argv: ['--port', '0', '--patch', documentedFixture()],
+      argv: ['--port', '0', ...OPTIONAL_ARGV, '--patch', documentedFixture()],
       log: () => undefined,
       env: {},
     });
@@ -469,7 +493,7 @@ describe('核准那份清單', () => {
 
   it('serve 的每條對話都掛了插話：停在核准點時送的插話進 next-step（#710）', async () => {
     running = await runServe({
-      argv: ['--port', '0', '--patch', documentedFixture()],
+      argv: ['--port', '0', ...OPTIONAL_ARGV, '--patch', documentedFixture()],
       log: () => undefined,
       env: {},
     });

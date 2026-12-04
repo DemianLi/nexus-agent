@@ -19,6 +19,8 @@ import { HARNESS_HOME_ENV } from './harness-home.js';
 import { aiDone, idleWithContent, runServeDriver, settle } from './log-derived-history.fixture.js';
 import type { Body, DriverRun, Reply, Script } from './log-derived-history.fixture.js';
 import { seedHomePatch, writeJournalText } from './plugin-journal.fixture.js';
+import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
+import { changePlugin } from './plugin-change.js';
 import { loadDefaultPlugins } from './plugin-config.js';
 import { declarationSignature } from './plugin-row-state.js';
 import { PLUGIN_SNAPSHOT_FILE_NAME } from './plugin-snapshot.js';
@@ -70,9 +72,12 @@ function home(): Home {
   };
 }
 
-async function start(env: NodeJS.ProcessEnv): Promise<RunningServe> {
+async function start(
+  env: NodeJS.ProcessEnv,
+  { journalOnly = false }: { journalOnly?: boolean } = {},
+): Promise<RunningServe> {
   const server = (await runServe({
-    argv: ['--port', '0'],
+    argv: ['--port', '0', ...(journalOnly ? [] : ['--patch', OPTIONAL_ROWS_PATCH])],
     log: () => undefined,
     env,
   })) as RunningServe;
@@ -205,7 +210,10 @@ describe('活著的設定版本（#1442）', () => {
         '',
       ].join('\n'),
     );
-    const server = await start(h.env);
+    expect(await changePlugin({ op: 'enable', id: 'echo' }, { env: h.env })).toMatchObject({
+      outcome: 'recorded',
+    });
+    const server = await start(h.env, { journalOnly: true });
     expect(await say(server, 'ok')).toBeUndefined();
     const snapshot = h.snapshot();
     // 起動期讀的列：生效的是啟動那一份，不進表。
@@ -269,12 +277,21 @@ describe('活著的設定版本（#1442）', () => {
 
   it('停用之後開出下一條 thread：舊版沒有任何一版是 current，列得出還握著它的 thread（PM 審查第 3 項）', async () => {
     const h = home();
-    const server = await start(h.env);
+    for (const id of ['echo', 'goal']) {
+      expect(await changePlugin({ op: 'enable', id }, { env: h.env })).toMatchObject({
+        outcome: 'recorded',
+      });
+    }
+    const server = await start(h.env, { journalOnly: true });
     expect(await say(server, 't1')).toBeUndefined();
     expect(rowOf(h.snapshot(), 'todo').live).toMatchObject([{ current: true, threads: ['t1'] }]);
 
     // 兩種「列不再掛上」：todo 是相容層的列、echo 是樹上的列，各停用一次。
-    h.patch(['- id: todo', '  disabled: true', '- id: echo', '  disabled: true', ''].join('\n'));
+    for (const id of ['todo', 'echo']) {
+      expect(await changePlugin({ op: 'disable', id }, { env: h.env })).toMatchObject({
+        outcome: 'recorded',
+      });
+    }
     expect(await say(server, 't2')).toBeUndefined();
     const snapshot = h.snapshot();
     for (const id of ['todo', 'echo']) {
@@ -335,7 +352,7 @@ describe('活著的設定版本（#1442）', () => {
 
   it('開機後、還沒組裝任何 thread：快照每一列都沒有 live，鍵與以前相同（驗收 G）', async () => {
     const h = home();
-    await start(h.env);
+    await start(h.env, { journalOnly: true });
     const snapshot = h.snapshot();
     expect(snapshot.rows.length).toBeGreaterThan(40);
     for (const row of snapshot.rows) {

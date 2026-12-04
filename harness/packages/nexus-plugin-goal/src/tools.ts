@@ -453,19 +453,10 @@ function toRef(rawId: string, revision: number): GoalRef | undefined {
 }
 
 const GET_DESCRIPTION =
-  'Read the current session goal: its exact id and revision, objective, phase, round cap, ' +
-  'rounds started so far, and blocker reason when present. Returns {"goal":null} when there ' +
-  'is none. Call this before update_goal and copy its exact goal_id and revision. After ' +
-  'session resume, an active goal is disarmed: when a human asks to continue or resume in any ' +
-  'wording or language, use update_goal action resume to rearm it. When ' +
-  'automatic continuation is enabled, an active goal is given further rounds in this same ' +
-  'session until it is completed, blocked, or reaches maxGoalRounds.';
+  'Read the session goal: id, revision, objective, phase, round cap, rounds used and blocker; {"goal":null} if none. Call before update_goal. A resumed session disarms an active goal: use update_goal resume when the user asks to continue.';
 
 const CREATE_DESCRIPTION =
-  'Create the one long-running completion objective for this session, when the current direct ' +
-  'human request is such an objective. You may infer that intent from the request in any ' +
-  'language; the user does not have to say "create a goal". Do not create a goal for routine ' +
-  'single-turn work. Requires a direct human turn on the top-level agent.';
+  "Set the session's one long-running objective when the user's current request is one, in any language. Not for single-turn work.";
 
 /**
  * `create_goal` 的 `max_goal_rounds` 那格說明——**與 dsh 逐字相同**
@@ -505,14 +496,9 @@ export const GOAL_CREATE_MAX_ROUNDS_DESCRIPTION =
  */
 function updateDescription(blockedAfter: number): string {
   return (
-    'Update the exact current goal revision. Call get_goal first and copy its goal_id and ' +
-    'revision. Mark complete only when the objective is actually achieved. Mark blocked only ' +
-    'for a concrete blocking condition you report in blocked_reason; difficulty, uncertainty, ' +
-    'or useful remaining work is not blocked. Inside a continuation round, mark blocked only ' +
-    `after the same blocking condition has persisted for at least ${blockedAfter} consecutive ` +
-    'rounds. Actions complete and blocked accept either a direct human turn or the current ' +
-    'continuation round; edit, pause, and resume always require a direct human turn on the ' +
-    'top-level agent.'
+    'Update the goal, with goal_id and revision from get_goal. complete only when it is actually achieved. ' +
+    'blocked only for a concrete condition you put in blocked_reason; difficulty, uncertainty or remaining work is not blocked. ' +
+    `In continuation rounds, only after the same condition persisted ${blockedAfter} rounds in a row. edit, pause and resume need a direct user request.`
   );
 }
 
@@ -606,28 +592,17 @@ function misplaced(args: UpdateArgs): string | undefined {
 const getSchema = z.object({});
 
 const createSchema = z.object({
-  objective: z
-    .string()
-    .describe('The concrete completion objective inferred from the human request.'),
+  objective: z.string().describe('The completion objective.'),
   max_goal_rounds: z.number().optional().describe(GOAL_CREATE_MAX_ROUNDS_DESCRIPTION),
 });
 
 const updateSchema = z.object({
-  goal_id: z.string().describe('Exact id returned by get_goal.'),
-  revision: z.number().describe('Exact positive revision returned by get_goal.'),
-  action: z.enum(UPDATE_ACTIONS).describe('edit | pause | resume | complete | blocked'),
-  objective: z.string().optional().describe('Replacement objective; valid only with action edit.'),
-  max_goal_rounds: z
-    .number()
-    .optional()
-    .describe(
-      'Replacement round cap; valid only with action edit. Raise it to give a goal that ' +
-        'ran out of rounds more; see get_goal for roundsStarted.',
-    ),
-  blocked_reason: z
-    .string()
-    .optional()
-    .describe('Concrete blocking condition; required only with action blocked.'),
+  goal_id: z.string().describe('From get_goal.'),
+  revision: z.number().describe('From get_goal.'),
+  action: z.enum(UPDATE_ACTIONS),
+  objective: z.string().optional().describe('New objective; edit only.'),
+  max_goal_rounds: z.number().optional().describe('New round cap; edit only.'),
+  blocked_reason: z.string().optional().describe('The blocking condition; blocked only.'),
 });
 
 /**

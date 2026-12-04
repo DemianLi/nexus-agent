@@ -1,0 +1,25 @@
+# 把出廠停用的三列（`echo`、`goal`、`submit-record`，#3515）掛回來：跟部署方用 `--patch` 打開它們之後組出來的相同。
+# 讀它的是驗這三個功能本身的測試；要驗「出廠長什麼樣」的測試不要疊它。
+- id: echo
+  disabled: false
+- id: goal
+  disabled: false
+- id: submit-record
+  disabled: false
+# 出廠的假模型腳本第一步呼叫 `ls`；這幾項功能的測試要它呼叫 `echo`，腳本一起換回來。
+- id: cli-script
+  config:
+    turns:
+      - content: 先回聲一次，確認工具接得上。
+        toolCalls:
+          - name: echo
+            args:
+              message: CLI 接線測試
+      - content: 再寫一個檔，確認檔案系統接得上。
+        toolCalls:
+          - name: write_file
+            args:
+              file_path: /cli.md
+              content: CLI 寫的
+      - content: 工具回來了，這條線是通的。
+      - content: 假模型只會照腳本說話——要真的對話請用 --live。

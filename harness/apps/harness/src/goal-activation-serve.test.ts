@@ -15,7 +15,7 @@ import type { Event, WireClient } from '@nexus/wire';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
 
-import { serveClient } from './fixtures.js';
+import { OPTIONAL_ROWS_PATCH, serveClient } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { scriptedPatchText } from './scripted-serve.js';
@@ -73,6 +73,8 @@ async function start(where: Layout, turns: readonly ScriptedTurn[]): Promise<Run
       where.workspace,
       '--session-log',
       where.sessionLog,
+      '--patch',
+      OPTIONAL_ROWS_PATCH,
       '--patch',
       patch,
     ],

@@ -9,6 +9,7 @@
  * 對不對。
  */
 
+import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
 import { appendFile, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -98,7 +99,7 @@ describe('CLI 的 --resume', () => {
     const input = new PassThrough();
     input.end(lines);
     await runCli({
-      argv: [...argv, '--patch', FIXTURE],
+      argv: [...argv, '--patch', OPTIONAL_ROWS_PATCH, '--patch', FIXTURE],
       input,
       output: new PassThrough(),
       printer: { log: (line) => void out.push(line), error: (line) => void out.push(line) },
@@ -285,7 +286,16 @@ describe('serve 重開之後', () => {
 
   async function start(root: string, lines: string[] = []): Promise<RunningServe> {
     running = await runServe({
-      argv: ['--port', '0', '--session-log', root, '--patch', FIXTURE],
+      argv: [
+        '--port',
+        '0',
+        '--session-log',
+        root,
+        '--patch',
+        OPTIONAL_ROWS_PATCH,
+        '--patch',
+        FIXTURE,
+      ],
       log: (line) => void lines.push(line),
       env: {},
     });

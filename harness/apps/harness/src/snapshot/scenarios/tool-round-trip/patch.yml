@@ -1,0 +1,3 @@
+# echo 出廠停用（#3515）：這個場景要 echo 成功的那一輪，所以打開它。
+- id: echo
+  disabled: false

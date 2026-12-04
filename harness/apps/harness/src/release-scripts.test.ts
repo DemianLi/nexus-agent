@@ -182,7 +182,9 @@ describe('出貨清單的 name', () => {
   it('真的 cordis.yml／cordis.serve.yml：每個 - id: 都取得到一個 name', () => {
     for (const file of ['cordis.yml', 'cordis.serve.yml']) {
       const text = readFileSync(join(ROOT, 'harness/apps/harness', file), 'utf8');
-      expect(shippedNames(text)).toHaveLength((text.match(/^- id:/gmu) ?? []).length);
+      const rows = (text.match(/^- id:/gmu) ?? []).length;
+      const disabled = (text.match(/^ {2}disabled: true$/gmu) ?? []).length;
+      expect(shippedNames(text)).toHaveLength(rows - disabled);
     }
   });
 

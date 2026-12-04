@@ -462,9 +462,9 @@ function errorReason(reason: unknown, fallback: string): Error {
  * （`base-tools.ts`）。
  */
 export const FILE_REFERENCE_PROMPT =
-  '`@` 開頭的是使用者明確引用的路徑，從 `/` 寫起，`/` 就是工作區根。' +
-  '結尾是 `/` 的是資料夾，內容要緊時先用 ls 列出它；其他的是檔案，需要內容時用 read_file 讀，讀之前不要說你看過了。' +
-  '`@"…"` 是含空白的路徑。';
+  'A path starting with `@` is one the user referenced; it starts at `/`, the workspace root. ' +
+  'A trailing `/` means a folder: ls it if its contents matter. Otherwise read the file with read_file when needed, ' +
+  'and do not claim you have seen it before reading. `@"…"` is a path with spaces.';
 
 /** 這一段的名字。 */
 export const FILE_REFERENCE_SECTION_NAME = 'file-reference';

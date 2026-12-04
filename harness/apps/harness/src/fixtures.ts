@@ -8,6 +8,7 @@
  * plugin 的工具都接上了」。
  */
 
+import { readFileSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -36,6 +37,7 @@ import { runThreadSources } from '@nexus/tool-adapter';
 import type { ToolThreadSource } from '@nexus/tools';
 import { StateBackend } from 'deepagents';
 import type { FileData } from 'deepagents';
+import { parse, stringify } from 'yaml';
 import { z } from 'zod';
 import { BrowserAuth } from './browser-auth.js';
 import { loadPluginConfig, serveShippedConfigPath } from './plugin-config.js';
@@ -153,6 +155,54 @@ export function shippedPluginsWithFullAccess(
       return plugins;
     });
     shippedFullAccess.set(serve, loaded);
+  }
+  return loaded;
+}
+
+export const OPTIONAL_ROWS_PATCH = fileURLToPath(
+  new URL('./optional-rows.patch.yml', import.meta.url),
+);
+
+/** {@link OPTIONAL_ROWS_PATCH} 裡打開三列的部分，不含假模型腳本。 */
+export function optionalRowsFlagsText(): string {
+  return optionalRowsText((id) => id !== 'cli-script');
+}
+
+/** {@link OPTIONAL_ROWS_PATCH} 裡只換假模型腳本（`cli-script`）的部分。 */
+export function echoScriptPatchText(): string {
+  return optionalRowsText((id) => id === 'cli-script');
+}
+
+function optionalRowsText(keep: (id: string) => boolean): string {
+  const rows = parse(readFileSync(OPTIONAL_ROWS_PATCH, 'utf8')) as { readonly id: string }[];
+  const kept = rows.filter((row) => keep(row.id));
+  if (kept.length === 0 || kept.length === rows.length) {
+    throw new Error(`${OPTIONAL_ROWS_PATCH} 裡要同時有 cli-script 與其他列`);
+  }
+  return stringify(kept);
+}
+
+const shippedOptionalRows = new Map<boolean, Promise<readonly PluginEntry[]>>();
+/** 出貨清單疊上 {@link OPTIONAL_ROWS_PATCH}；`serve` 選 serve 的出貨清單。 */
+export function shippedPluginsWithOptionalRows(
+  options: { readonly serve?: boolean } = {},
+): Promise<readonly PluginEntry[]> {
+  const serve = options.serve ?? false;
+  let loaded = shippedOptionalRows.get(serve);
+  if (loaded === undefined) {
+    loaded = loadPluginConfig({
+      ...(serve && { shippedLayers: [serveShippedConfigPath()] }),
+      overlays: [OPTIONAL_ROWS_PATCH],
+    }).then(({ plugins, dropped, ignoredConfig }) => {
+      const problems = [
+        ...dropped.map((drop) => drop.message),
+        ...ignoredConfig.map((row) => `${row.id} 寫了沒有作用的 config`),
+      ];
+      if (problems.length > 0)
+        throw new Error(`掛回停用列的清單有列沒掛上：${problems.join('；')}`);
+      return plugins;
+    });
+    shippedOptionalRows.set(serve, loaded);
   }
   return loaded;
 }
