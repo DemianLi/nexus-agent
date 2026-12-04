@@ -1,8 +1,8 @@
 /**
  * **手搭組裝（#670）**：這一檔留在手搭（`createNexusAgent`），產品組裝（`createCliAgent`）組不出來。兩個原因，都查過：
  * 一是背景子代理的規格帶**自己的假模型**（`model`），root 與背景那一輪各吃各的腳本，產品組裝的模型來源只有一列提供者；
- * 二是沙箱那幾條由測試握著 `SandboxModeController`（`createHostServicesPlugin({ fsContainment: CONTAINED_FILESYSTEM, sandboxPolicy: { controller, … } })`），
- * 要在背景那一輪跑到一半時對它 `switchTo`；產品的控制器建在組裝點裡，測試拿不到（同 `subagent-sandbox.test.ts`）。
+ * 二是沙箱那幾條由測試經 `createSandboxModeAccess` 握著那一列建的控制器（`sandboxPolicy: { thread, … }`），
+ * 要在背景那一輪跑到一半時對它 `switchTo`；`createCliAgent` 不把它交出來，測試拿不到（同 `subagent-sandbox.test.ts`）。
  *
  * 背景派出的委派工具 `subagent`（[#831](https://github.com/DemianLi/nexus-agent/issues/831)）的驗收。
  *
@@ -30,6 +30,8 @@ import {
   withModelCallStep,
 } from '@nexus/core';
 import { ASK_USER_QUESTION_TOOL_NAME, DELEGATED_CALLER_MESSAGE } from '@nexus/plugin-ask-user';
+import type { SandboxModeHandle } from '@nexus/fs';
+import { createSandboxModeAccess } from './sandbox-mode-access.js';
 import { createAskUserPlugin } from './ask-user.fixture.js';
 import { hasDirectHumanTurn } from '@nexus/plugin-goal';
 import {
@@ -114,10 +116,14 @@ interface Options {
   readonly workerTurns: readonly ScriptedTurn[];
   /** `undefined`＝不給選項（今天的樣子）。 */
   readonly background?:
-    { readonly sandbox?: SandboxModeController; readonly maxActive?: number } | undefined;
+    | {
+        readonly sandbox?: Pick<SandboxModeController, 'delegate' | 'delegateFromLog'>;
+        readonly maxActive?: number;
+      }
+    | undefined;
   readonly plugins?: readonly PluginEntry[];
   readonly backend?: ContainedFilesystemBackend;
-  readonly flipTo?: SandboxModeController;
+  readonly flipTo?: Pick<SandboxModeHandle, 'switchTo'>;
   /** 子代理寫話給主對話的出口（#849）。不給就是沒有出口。 */
   readonly onMessage?: (message: BackgroundAgentMessage) => void;
   readonly maxTurns?: number;
@@ -1069,35 +1075,36 @@ describe('背景路徑上的 #324：核准自動拒絕、問答拒絕樁', () =>
 describe('背景路徑上的 #326：沙箱快照', () => {
   /** root 是 read-only 時派出去；背景那一輪裡 root 被切到 workspace-write，寫檔仍要被擋。 */
   async function readOnlyDelegation(withSandboxPlugin: boolean) {
-    const controller = new SandboxModeController('read-only');
+    // 沒掛插件的那一版沒有人替它建控制器，自己拿一顆。
+    const standalone = withSandboxPlugin ? undefined : new SandboxModeController('read-only');
+    const sandbox = createSandboxModeAccess();
     const backend = new ContainedFilesystemBackend({
       rootDir: dir,
-      mode: controller.source,
-      grants: controller,
+      mode: standalone?.source ?? sandbox.source,
+      grants: standalone ?? sandbox.grants,
     });
-    return {
-      controller,
-      run: await assemble({
-        rootTurns: [delegate(true), { content: '根收尾' }],
-        workerTurns: [
-          call('flip', { to: 'workspace-write' }),
-          call('write_file', { file_path: '/b.txt', content: '寫' }),
-          { content: '背景收工' },
-        ],
-        background: { sandbox: controller },
-        flipTo: controller,
-        backend,
-        plugins: withSandboxPlugin
-          ? [
-              createHostServicesPlugin({
-                fsContainment: CONTAINED_FILESYSTEM,
-                sandboxPolicy: { controller, rootDir: dir },
-              }),
-              sandboxPolicyRow,
-            ]
-          : [],
-      }),
-    };
+    const run = await assemble({
+      rootTurns: [delegate(true), { content: '根收尾' }],
+      workerTurns: [
+        call('flip', { to: 'workspace-write' }),
+        call('write_file', { file_path: '/b.txt', content: '寫' }),
+        { content: '背景收工' },
+      ],
+      background: { sandbox: standalone ?? sandbox.delegation },
+      flipTo: standalone ?? { switchTo: (to) => sandbox.require().switchTo(to) },
+      backend,
+      plugins: withSandboxPlugin
+        ? [
+            createHostServicesPlugin({
+              fsContainment: CONTAINED_FILESYSTEM,
+              sandboxPolicy: { thread: sandbox.thread, initialMode: 'read-only', rootDir: dir },
+            }),
+            sandboxPolicyRow,
+          ]
+        : [],
+    });
+    sandbox.bind(run.built.services);
+    return { controller: standalone ?? (sandbox.require() as SandboxModeController), run };
   }
 
   it('委派那一格記在子代理日誌，root 之後放寬也不越權', async () => {
@@ -1129,7 +1136,7 @@ describe('背景路徑上的 #326：沙箱快照', () => {
    * 本體就會讀到有人在、真的中斷，root 那一輪停在一張從子代理冒出來的核准卡上。
    */
   async function widenFromSubagent(runInBackground: boolean) {
-    const controller = new SandboxModeController('read-only');
+    const sandbox = createSandboxModeAccess();
     const run = await assemble({
       rootTurns: [delegate(runInBackground), { content: '根收尾' }],
       workerTurns: [
@@ -1140,22 +1147,23 @@ describe('背景路徑上的 #326：沙箱快照', () => {
         }),
         { content: '子代理收工' },
       ],
-      background: { sandbox: controller },
+      background: { sandbox: sandbox.delegation },
       backend: new ContainedFilesystemBackend({
         rootDir: dir,
-        mode: controller.source,
-        grants: controller,
+        mode: sandbox.source,
+        grants: sandbox.grants,
       }),
       plugins: [
         createHostServicesPlugin({
           channel: { kind: 'human' },
           fsContainment: CONTAINED_FILESYSTEM,
-          sandboxPolicy: { controller, rootDir: dir },
+          sandboxPolicy: { thread: sandbox.thread, initialMode: 'read-only', rootDir: dir },
         }),
         sandboxPolicyRow,
       ],
     });
-    return { controller, run };
+    sandbox.bind(run.built.services);
+    return { controller: sandbox.require() as SandboxModeController, run };
   }
 
   /**
@@ -1250,6 +1258,25 @@ describe('背景路徑上的 #326：沙箱快照', () => {
       }
     });
   }
+
+  it('有圍堵而取不到沙箱模式：背景委派被拒，不派出子代理（#3538）', async () => {
+    const run = await assemble({
+      rootTurns: [delegate(true), { content: '根收尾' }],
+      workerTurns: [{ content: '背景收工' }],
+      // 沒接服務查詢，同「那一列沒起來」。
+      background: { sandbox: createSandboxModeAccess().delegation },
+    });
+    try {
+      await run.say();
+      const refused = toolTexts(run.rootModel.prompts.at(-1)!).at(-1);
+      expect(refused).toContain('取不到這條 thread 的沙箱模式');
+      await settle();
+      expect(run.backgroundLogs()).toHaveLength(0);
+      expect(run.workerModel.prompts).toHaveLength(0);
+    } finally {
+      await run.close();
+    }
+  });
 
   it('沒掛沙箱 plugin 的組裝：背景那一輪正常結束，不是 turn/failed', async () => {
     const run = await assemble({

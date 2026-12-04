@@ -108,7 +108,6 @@ def _direct_use(path: str, specifier: str, name: str) -> PluginImport:
 
 
 PLUGIN_ALLOWLIST: tuple[PluginImport, ...] = (
-    _direct_use('assembly-root.ts', 'sandbox-policy', 'SandboxModeController'),
     _direct_use('mcp-host-http-row.ts', 'mcp', 'hostHeaders'),
     _direct_use('plugin-trial.ts', 'mcp', 'McpConnectionPool'),
     _direct_use('serve-run.ts', 'mcp', 'McpConnectionPool'),

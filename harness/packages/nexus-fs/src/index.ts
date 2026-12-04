@@ -40,7 +40,13 @@
  * @module
  */
 
-import type { FsService, SessionAddress } from '@nexus/core';
+import type {
+  FsService,
+  SandboxGrantLedger,
+  SandboxMode,
+  SessionAddress,
+  SessionLog,
+} from '@nexus/core';
 import { defineToken } from '@nexus/sdk';
 
 // 型別出口（#1466 Q2-1 (a)）：工具要在簽名裡寫 `FsService`，但不能 import `@nexus/core`。單向轉出，實作留在 core。
@@ -152,8 +158,69 @@ export const fsToken = defineToken<FsLookupService>('fs', FS_LOOKUP_CONTRACT_VER
 export const SANDBOX_POLICY_SERVICE = 'sandboxPolicy';
 
 /**
+ * 圍堵政策的協作者：{@link SANDBOX_POLICY_SERVICE} 的值，逐次組裝一份。
+ *
+ * **控制器的建構參數由組裝點交，不走列的設定**：列設定是行程級的，而 serve 的起始模式逐 thread 不同（續接值來自那條 thread 的日誌）。
+ * 偏離登記在 `@nexus/plugin-sandbox-policy` 的 `mountSandboxPolicy`。
+ */
+export interface SandboxPolicyService {
+  /** 這次組裝的鍵：組裝點拿它向 {@link SandboxModeService.forThread} 取這條 thread 的那一格。 */
+  readonly thread: object;
+  /** 起始那一格：續接的日誌記的值，新會話是 `--sandbox`。省略由控制器取它的預設。 */
+  readonly initialMode?: SandboxMode;
+  /** 可寫根在主機上的絕對路徑。只用在 `/permission` 報給人看；講給模型聽的那句不用它。 */
+  readonly rootDir: string;
+  /**
+   * 這個目標是不是不論模式、不認領 grant 都寫不進去；是的話回理由。升級工具據它不掛核准卡（#2078）。
+   * 判斷跟 fence 擋變更的是同一份規則，所以由組裝點從 fence 拿來交。省略＝沒有這種目標。
+   */
+  readonly reservedReason?: (target: string) => Promise<string | undefined>;
+}
+
+/**
+ * 背景子代理被叫醒、讀回委派快照時的上限（[#1739](https://github.com/DemianLi/nexus-agent/issues/1739)）：收到的是日誌上記的那一格與子代理的日誌，
+ * 回傳這一輪實際用的那一格（不收就原樣回傳）。**純函式、不寫日誌**；由宿主在權限組合服務 `start` 之後設上。
+ */
+export type DelegationCeiling = (
+  recorded: SandboxMode,
+  log: Pick<SessionLog, 'sessionId'>,
+) => SandboxMode;
+
+/**
+ * 一條 thread 的沙箱模式：現在那一格、授權帳本、切換與委派快照。狀態住在提供它的插件裡，各成員的語意見
+ * `@nexus/plugin-sandbox-policy` 的 `sandbox-mode.ts`。
+ */
+export interface SandboxModeHandle extends SandboxGrantLedger {
+  /** 這一刻是哪一格；在子代理裡是委派那一刻拍下的那一格。 */
+  readonly current: SandboxMode;
+  switchTo(next: SandboxMode): void;
+  /** 進去之前同步拍下這一格，`run` 裡讀到的都是它。 */
+  delegate<T>(run: () => T): T;
+  /** 用子代理日誌上記的那一格跑 `run`；日誌上沒有就拋。 */
+  delegateFromLog<T>(log: Pick<SessionLog, 'events' | 'sessionId'>, run: () => T): T;
+  setDelegationCeiling(ceiling: DelegationCeiling | undefined): void;
+}
+
+/** 圍堵政策插件提供、組裝點消費的服務（設計文件的 `sandbox.mode@1`）。 */
+export interface SandboxModeService {
+  /**
+   * @param thread - 這次組裝的 {@link SandboxPolicyService.thread}。
+   * @returns 那條 thread 的那一格；那條 thread 沒掛圍堵政策（沒有圍堵、或沒組到）是 `undefined`。
+   */
+  forThread(thread: object): SandboxModeHandle | undefined;
+}
+
+export const SANDBOX_MODE_SERVICE = 'sandboxMode';
+export const SANDBOX_MODE_CONTRACT_VERSION = '1.0.0';
+export const SANDBOX_MODE_SERVICE_RANGE = '^1.0.0';
+export const sandboxModeToken = defineToken<SandboxModeService>(
+  SANDBOX_MODE_SERVICE,
+  SANDBOX_MODE_CONTRACT_VERSION,
+);
+
+/**
  * 「這次組裝的檔案系統有圍堵」這一格事實的服務名：**有就是有圍堵，沒有就是沒有**。由組裝點經 host 服務交，與
- * {@link SANDBOX_POLICY_SERVICE}（控制器）分開——訊號不能是控制器在不在。
+ * {@link SANDBOX_POLICY_SERVICE}（協作者）分開——訊號不能是協作者在不在。
  */
 export const FS_CONTAINMENT_SERVICE = 'fsContainment';
 
@@ -180,3 +247,12 @@ export const INSTRUCTION_FILE_CANDIDATES = [
  * `@nexus/plugin-agent-instructions` 寫它，評估讀它。
  */
 export const AGENT_INSTRUCTIONS_BUDGET_NOTICE = 'Workspace instruction budget';
+
+declare module '@nexus/core' {
+  interface NexusServices {
+    /** 圍堵政策的協作者。見 {@link SANDBOX_POLICY_SERVICE}。 */
+    sandboxPolicy: SandboxPolicyService;
+    /** 檔案系統有圍堵這件事實。見 {@link FS_CONTAINMENT_SERVICE}。 */
+    fsContainment: FsContainment;
+  }
+}

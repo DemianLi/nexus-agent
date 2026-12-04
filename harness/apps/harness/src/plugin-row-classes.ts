@@ -25,7 +25,7 @@
  * - **workspace-changes**：`assembly-root.ts` 的 `createCliAgent` 每次組裝各取一份（`WORKSPACE_CHANGES_SERVICE`）；`serve-run.ts` 的 `runServe` 在 thread 組裝區塊裡取兩次，沒掛就
  *   缺席；`wire-handler.ts` 讀它的兩處（變更摘要、`workspaceChanges` 服務）讀的是 `ready.get(threadId)?.workspaceChanges`，一條 thread 一份。它是
  *   `cordis.serve.yml` 的一列，不是組裝點自己建的。
- * - **sandbox-policy**：控制器每條 thread 組裝時各建一個（`assembly-root.ts` 的 `createCliAgent` 裡 `new SandboxModeController`）。**關掉它的後果不是「照舊」而是
+ * - **sandbox-policy**：控制器每條 thread 組裝時各建一個（那一列的 `mountSandboxPolicy` 裡建）。**關掉它的後果不是「照舊」而是
  *   「建不起來」**：有 `--workspace` 又沒掛這一列，那條 thread 的組裝直接拋（`plugin-row-rules.ts` 上 `workspaceRequired` 那一句），重讀之後每條新 thread 都是。
  *   這跟 #1405 Q1「必掛的列掉了，只讓這一條 thread 建不起來，大聲報出來」同一路，不另做處理。
  * - **permission-presets**（不在 PM 的 R2／R3 名單上，順手補記）：同一種後果，有 `--workspace` 又沒掛這一列，組裝一樣拋

@@ -11,7 +11,7 @@
  * 4. 沒有工作區（沒掛 sandbox-policy）時，工具在、叫了被拒。
  * 5. 圖自己發的 `custom` frame 不上線：那一格只放 pump 從日誌合成的東西。
  *
- * **走產品組裝**（#670）：agent 是 `createCliAgent` 組的（出貨清單、組裝點建的 backend 與沙箱控制器），模型換成清單上的腳本提供者，
+ * **走產品組裝**（#670）：agent 是 `createCliAgent` 組的（出貨清單、組裝點建的 backend、`sandbox-policy` 建的控制器），模型換成清單上的腳本提供者，
  * 測試自己的 plugin（子代理來源、寫 `custom` channel 的工具）從 `plugins` 帶進去。以前這裡自己抄一份組裝，兩邊同不同形沒有東西守。
  *
  * **零憑證、零外部連線**：模型是腳本，工作區是暫存目錄，測試不碰真的 `~/.nexus-agent`。
@@ -149,7 +149,7 @@ async function run(
   }
   const workspace = options.workspace ?? true;
   const violations: string[] = [];
-  // **產品組裝**（#670）：出貨清單、組裝點建的 backend 與沙箱控制器、答題管道都是 `createCliAgent` 給的，這裡只換模型、
+  // **產品組裝**（#670）：出貨清單、組裝點建的 backend、`sandbox-policy` 建的控制器、答題管道都是 `createCliAgent` 給的，這裡只換模型、
   // 帶進測試自己的 plugin。`workspace` 為否就是沒給 `--workspace`——產品組裝在那種情況下不建 backend、不掛 sandbox-policy。
   const built = await createCliAgent(
     { live: false, ...(workspace && { workspace: root }) },

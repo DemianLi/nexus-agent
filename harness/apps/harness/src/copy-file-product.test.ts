@@ -7,7 +7,7 @@
  * - `permissions` 規則照產品的 fold 擋。
  * - 子代理的 `copy_file`：`meta` 只落在子代理自己的日誌，root 那一份沒有（改動摘要照樣帶 `copiedFrom`，在 `workspace-changes.test.ts`）。
  *
- * 升級詢問在 `sandbox-escalation.test.ts`（產品的控制器建在組裝點裡，那一檔有現成的組法）。
+ * 升級詢問在 `sandbox-escalation.test.ts`（`createCliAgent` 不把控制器交出來，那一檔有現成的組法）。
  *
  * **零憑證、零外部連線**：模型是腳本，儲存放 `/var/tmp`。
  */

@@ -352,7 +352,7 @@ export type KnownServiceName = keyof NexusServices & string;
  *
  * 這是 [#459](https://github.com/DemianLi/nexus-agent/issues/459) 要的注入點，照 dsh 的
  * `ctx.provide` / `ctx.get`（`harness/vendor/cordis/src/reflect.ts:277-305`）。它存在的理由是
- * **讓 plugin 的設定回到「只是資料」**：協作者（通道、backend、圍堵控制器）從這裡拿，
+ * **讓 plugin 的設定回到「只是資料」**：協作者（通道、backend、可寫根）從這裡拿，
  * 不再塞進工廠的閉包裡。
  *
  * **與 `capabilities` 的分野在碰撞政策，不是口味**：`capabilities.provide` 冪等、多提供者

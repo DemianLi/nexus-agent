@@ -9,8 +9,8 @@
  *
  * ## 為什麼選 sandbox-policy
  *
- * 它是 C 類（在 `apply` 當下就把逐條 thread 的值抓死）：`apply` 讀 `sandboxPolicy` 服務的控制器，把它的 `source` 閉包進政策句那一段的 `text`，
- * 之後每次模型呼叫都問那一顆控制器。今天每條 thread 各組裝一次，沒事；一份服務兩條 thread 時，宿主只能交一顆控制器，**第二條 thread
+ * 它是 C 類（在 `apply` 當下就把逐條 thread 的值抓死）：`apply` 照 `sandboxPolicy` 服務的起始值建控制器，把它的 `source` 閉包進政策句那一段的 `text`，
+ * 之後每次模型呼叫都問那一顆控制器。今天每條 thread 各組裝一次，沒事；一份服務兩條 thread 時，只有一顆控制器，**第二條 thread
  * 的提示詞會講著第一條的檔案政策**。這是結構上必然會紅的一顆，不靠哪個測試造的時序。
  *
  * ## 這是「尚未改寫」的釘子，而且 system-prompt 是已經翻過去的那一顆（#1477）
@@ -23,11 +23,7 @@
 
 import { createRegistry, loadPlugins } from '@nexus/core';
 import * as systemPromptModule from '@nexus/plugin-system-prompt';
-import {
-  CONTAINED_FILESYSTEM,
-  SANDBOX_POLICY_SECTION_NAME,
-  SandboxModeController,
-} from '@nexus/plugin-sandbox-policy';
+import { CONTAINED_FILESYSTEM, SANDBOX_POLICY_SECTION_NAME } from '@nexus/plugin-sandbox-policy';
 import { toLangChainTool } from '@nexus/tool-adapter';
 import { checkSharedAcrossThreads } from '@nexus/sdk';
 import type { ThreadStep } from '@nexus/sdk';
@@ -77,7 +73,7 @@ async function systemPromptOf(wrap: Wrap): Promise<{ systemPrompt: unknown }> {
 /** 政策句那一段：每次模型呼叫現算的文字（#2414）。 */
 type PolicyText = () => string;
 
-/** 掛一份 sandbox-policy，控制器由宿主交進來——**一份掛載只能交一顆**，這正是共用時的處境。 */
+/** 掛一份 sandbox-policy，起始值由宿主交進來——**一份掛載只有一格**，這正是共用時的處境。 */
 async function mountSandboxPolicy(mode: 'read-only' | 'workspace-write'): Promise<PolicyText> {
   const { registry } = await loadPlugins(
     [
@@ -87,7 +83,8 @@ async function mountSandboxPolicy(mode: 'read-only' | 'workspace-write'): Promis
           apply(host) {
             host.services.provide('fsContainment', CONTAINED_FILESYSTEM);
             host.services.provide('sandboxPolicy', {
-              controller: new SandboxModeController(mode),
+              thread: {},
+              initialMode: mode,
               rootDir: '/tmp/unused',
             });
           },
@@ -111,7 +108,7 @@ describe('沒改過的 C 類插件在這一格會紅（#1418 驗收 E）', () =>
     const failures = await checkSharedAcrossThreads<PolicyText, string>({
       name: 'sandbox-policy',
       steps: STEPS,
-      // 各自一份：綁一條就拿那一條的政策。共用一份：宿主只能交一顆控制器，只好是第一條的。
+      // 各自一份：綁一條就拿那一條的政策。共用一份：只有一顆控制器，起始值只好是第一條的。
       mount: (threads) => mountSandboxPolicy(MODE_OF[(threads[0] ?? 'a') as 'a' | 'b']),
       call: (policy) => Promise.resolve({ systemPrompt: policy() }),
     });

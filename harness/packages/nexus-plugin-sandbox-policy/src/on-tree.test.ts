@@ -8,7 +8,6 @@ import {
   SANDBOX_POLICY_HOST_SERVICES,
   SANDBOX_POLICY_SERVICE,
 } from './index.js';
-import { SandboxModeController } from './sandbox-mode.js';
 
 /** 一條假的 thread：服務照 `services` 給，沒有 `on`／`join`／`provide`（契約 2.7.0 以前的宿主）。 */
 function threadWithout(services: Record<string, unknown>): ToolThread {
@@ -46,7 +45,9 @@ describe('apply（行程級）', () => {
       },
     } as unknown as Handles;
     plugin.apply(handles, {}, new AbortController().signal);
-    expect(registered).toEqual([[mountSandboxPolicy, { services: SANDBOX_POLICY_HOST_SERVICES }]]);
+    expect(registered).toEqual([
+      [expect.any(Function), { services: SANDBOX_POLICY_HOST_SERVICES }],
+    ]);
   });
 
   it('signal 已經 abort：什麼都不登記', () => {
@@ -66,13 +67,10 @@ describe('mountSandboxPolicy：宿主的 ToolThread 沒有 on、join、provide',
   it('有圍堵：當場拋，指名要 2.7.0', () => {
     const thread = threadWithout({
       fsContainment: CONTAINED_FILESYSTEM,
-      [SANDBOX_POLICY_SERVICE]: {
-        controller: new SandboxModeController('read-only'),
-        rootDir: '/w',
-      },
+      [SANDBOX_POLICY_SERVICE]: { thread: {}, initialMode: 'read-only', rootDir: '/w' },
     });
     expect(() => {
-      mountSandboxPolicy(thread);
+      mountSandboxPolicy(thread, new WeakMap());
     }).toThrow('@nexus/tools 2.7.0');
   });
 
@@ -85,7 +83,7 @@ describe('mountSandboxPolicy：宿主的 ToolThread 沒有 on、join、provide',
         return () => {};
       },
     };
-    mountSandboxPolicy(thread);
+    mountSandboxPolicy(thread, new WeakMap());
     expect(sections).toEqual(['sandbox:policy']);
   });
 });

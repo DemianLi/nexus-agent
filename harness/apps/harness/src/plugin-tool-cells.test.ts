@@ -16,8 +16,8 @@ import { HumanMessage, ToolMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
 import { SessionRegistry, toolCallStepOf, withToolCallStep, wrapToolCallWith } from '@nexus/core';
 import type { PluginEntry, ToolCallStep } from '@nexus/core';
-import { SANDBOX_POLICY_SERVICE } from '@nexus/plugin-sandbox-policy';
-import type { SandboxModeController } from '@nexus/plugin-sandbox-policy';
+import { SANDBOX_MODE_SERVICE, SANDBOX_POLICY_SERVICE } from '@nexus/fs';
+import type { SandboxModeService, SandboxPolicyService } from '@nexus/fs';
 import { workspaceChangesPlugin } from '@nexus/plugin-workspace-changes';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -122,13 +122,16 @@ function flipAfterDelegating(flipped: string[], names: Map<string, string>): Plu
     plugin: {
       name: 'zz-flip-after-delegating',
       apply(registry) {
-        const { controller } = registry.services.get(SANDBOX_POLICY_SERVICE) as {
-          readonly controller: SandboxModeController;
-        };
         registry.events.on('tools/execute', (exec, next) => {
           names.set(exec.callId, exec.name);
           const result = next();
           if (exec.callId === 'root-sub') {
+            const { thread } = registry.services.get(
+              SANDBOX_POLICY_SERVICE,
+            ) as SandboxPolicyService;
+            const controller = (
+              registry.services.get(SANDBOX_MODE_SERVICE) as SandboxModeService
+            ).forThread(thread)!;
             controller.switchTo('read-only');
             flipped.push(controller.current);
           }

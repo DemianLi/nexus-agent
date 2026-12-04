@@ -37,6 +37,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { BaseMessage } from '@langchain/core/messages';
 import { Command, MemorySaver } from '@langchain/langgraph';
 
+import { createSandboxModeAccess } from './sandbox-mode-access.js';
 import { createNexusAgent } from './agent-factory.js';
 import { createCliAgent } from './assembly-root.js';
 import { ContainedFilesystemBackend, GRANT_MISMATCH_NOTE } from './contained-backend.js';
@@ -179,7 +180,9 @@ describe('升級', () => {
       approvalPolicy?: ApprovalPolicyValue;
     } = {},
   ) {
-    const controller = new SandboxModeController(mode);
+    // 沒掛插件的那一版沒有人替它建控制器，自己拿一顆。
+    const standalone = options.plugin === false ? new SandboxModeController(mode) : undefined;
+    const sandbox = createSandboxModeAccess();
     const approvalPolicy =
       options.approvalPolicy === undefined
         ? undefined
@@ -187,8 +190,8 @@ describe('升級', () => {
     const model = new ScriptedChatModel({ turns });
     const backend = new ContainedFilesystemBackend({
       rootDir: root,
-      mode: controller.source,
-      grants: controller,
+      mode: standalone?.source ?? sandbox.source,
+      grants: standalone ?? sandbox.grants,
     });
     const built = await createNexusAgent({
       model,
@@ -209,7 +212,7 @@ describe('升級', () => {
             ? {}
             : {
                 fsContainment: CONTAINED_FILESYSTEM,
-                sandboxPolicy: { controller, rootDir: root },
+                sandboxPolicy: { thread: sandbox.thread, initialMode: mode, rootDir: root },
               }),
         }),
         ...(options.permissive === true ? [permissiveGate()] : []),
@@ -220,6 +223,8 @@ describe('升級', () => {
         approvals: { enabled: options.approvalsEnabled },
       }),
     });
+    sandbox.bind(built.services);
+    const controller = standalone ?? (sandbox.require() as SandboxModeController);
     const detach = built.attachSession(new SessionRegistry('sandbox-escalation'));
     const dispose = async (): Promise<void> => {
       detach();
@@ -230,7 +235,7 @@ describe('升級', () => {
 
   /**
    * **產品組裝**（#670）：`createCliAgent` ＋ 出貨清單，`--workspace`、`--sandbox` 給模式，模型換成清單上的腳本提供者。
-   * 給**只經過 agent、不碰控制器內部**的案例：產品的控制器建在組裝點裡，測試拿不到，要讀 `peekGrant()`／`current`／
+   * 給**只經過 agent、不碰控制器內部**的案例：`createCliAgent` 不把控制器交出來，測試拿不到，要讀 `peekGrant()`／`current`／
    * `lastDenial` 的案例留在上面手搭的那一份（見檔頭）。
    */
   async function assembleProduct(mode: SandboxMode, turns: readonly ScriptedTurn[]) {
