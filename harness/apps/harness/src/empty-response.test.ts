@@ -61,7 +61,11 @@ async function endpoint(shapeOf: (nth: number) => Shape) {
       id,
     };
   }, false);
-  return { baseUrl: upstream.baseURL, counts, close: upstream.close };
+  return {
+    baseUrl: upstream.baseURL,
+    counts,
+    close: () => upstream.close({ closeAllConnections: true }),
+  };
 }
 
 async function cliEvents(root: string): Promise<SessionEvent[]> {
