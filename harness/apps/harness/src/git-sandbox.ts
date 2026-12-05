@@ -17,13 +17,14 @@
  * @module
  */
 
-import { readFile, realpath, stat } from 'node:fs/promises';
+import { realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
 import type { SandboxMode } from '@nexus/core';
 import type { GitOutcome, GitStartFailure, GitStarter } from '@nexus/plugin-workspace-changes';
 
+import { isKind, readText } from './fs-probe.js';
 import { reportSandbox, productToolLauncher } from './tool-launcher.js';
 import type { ToolLauncher, ToolProcess, ToolResult } from './tool-process.js';
 
@@ -49,15 +50,6 @@ const PROBE_TIMEOUT_MS = 10_000;
 
 /** 只問路徑類的鍵：值不會是 token。 */
 const PATH_KEYS = '^(include|includeif\\..*)\\.path$|^core\\.(excludesfile|attributesfile)$';
-
-const isKind = (path: string, kind: 'isFile' | 'isDirectory'): Promise<boolean> =>
-  stat(path).then(
-    (found) => found[kind](),
-    () => false,
-  );
-
-const readText = (path: string): Promise<string | undefined> =>
-  readFile(path, 'utf8').catch(() => undefined);
 
 /** 從工作目錄往上，最近的 `.git` 的那一層。 */
 async function repoRootOf(cwd: string): Promise<string | undefined> {
