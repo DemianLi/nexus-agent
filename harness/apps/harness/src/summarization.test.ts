@@ -1142,26 +1142,6 @@ describe('關掉摘要是真的關掉', () => {
     expect(2 + CALLS).toBeGreaterThan(keep.value);
   }
 
-  it('root：壓力遠超基座的兜底門檻，也沒有摘要那次模型呼叫', async () => {
-    const model = new ScriptedChatModel({
-      turns: [...chunkRounds('收工。'), { content: '備料，摘要器動手才會用到。' }],
-    });
-    assertBaseWouldSummarize(model);
-    const { agent, dispose } = await createNexusAgent({
-      model,
-      plugins: [crew],
-      summarization: false,
-    });
-    try {
-      await agent.invoke(toAgentInvocation('去拿。'));
-    } finally {
-      await dispose();
-    }
-
-    expect(model.prompts).toHaveLength(2);
-    expect(summarizedWithHistory(model)).toBe(false);
-  });
-
   it.each(['writer', 'general-purpose'])(
     '委派給 %s：壓力只在 subagent 那側，也沒有摘要，委派照常',
     async (subagentType) => {
@@ -1210,15 +1190,21 @@ describe('關掉摘要是真的關掉', () => {
    * 這裡量的是**基座那顆有沒有回來**——`assertBaseWouldSummarize` 先證明這一坨真的會讓
    * 基座動手，然後「模型只被叫兩次」才有意義。少了前提，這條是假綠。
    */
-  it('條目 `disabled: true`：壓力遠超基座的兜底門檻，也沒有摘要那次模型呼叫', async () => {
+  it.each<[string, Pick<Parameters<typeof createNexusAgent>[0], 'plugins' | 'summarization'>]>([
+    [
+      'root：壓力遠超基座的兜底門檻，也沒有摘要那次模型呼叫',
+      { plugins: [crew], summarization: false },
+    ],
+    [
+      '條目 `disabled: true`：壓力遠超基座的兜底門檻，也沒有摘要那次模型呼叫',
+      { plugins: [crew, { plugin: summarizationPlugin, disabled: true }] },
+    ],
+  ])('%s', async (_title, how) => {
     const model = new ScriptedChatModel({
       turns: [...chunkRounds('收工。'), { content: '備料，摘要器動手才會用到。' }],
     });
     assertBaseWouldSummarize(model);
-    const { agent, dispose } = await createNexusAgent({
-      model,
-      plugins: [crew, { plugin: summarizationPlugin, disabled: true }],
-    });
+    const { agent, dispose } = await createNexusAgent({ model, ...how });
     try {
       await agent.invoke(toAgentInvocation('去拿。'));
     } finally {
