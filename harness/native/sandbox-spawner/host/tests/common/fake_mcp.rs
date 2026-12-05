@@ -43,6 +43,11 @@ impl Sessions {
         self.valid.store(0, Ordering::SeqCst);
     }
 
+    /// 解除 [`Sessions::reject_all`]：之後發的 session 有效。
+    pub fn accept_again(&self) {
+        self.reject_all.store(false, Ordering::SeqCst);
+    }
+
     /// 之後發出去的 session 也一律無效：每個帶 session id 的 POST 都回 404。
     pub fn reject_all(&self) {
         self.reject_all.store(true, Ordering::SeqCst);

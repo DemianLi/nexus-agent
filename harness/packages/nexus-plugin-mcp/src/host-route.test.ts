@@ -30,11 +30,13 @@ function chunked(text: string): { chunks: string[]; summary: { chunks: number; b
 
 function fakeHost() {
   const seen: { method: string; payload: Record<string, unknown> }[] = [];
+  let openChunk: ((chunk: unknown) => void) | undefined;
   const caller: HostCaller = {
     call(_service, method, payload, callOptions: HostCallOptionsLike = {}) {
       seen.push({ method, payload: payload as Record<string, unknown> });
       callOptions.onId?.(7);
       if (method === 'open') {
+        openChunk = callOptions.onChunk;
         const doc = {
           tools: [
             { name: 'echo', description: 'e', inputSchema: { type: 'object', properties: {} } },
@@ -55,7 +57,7 @@ function fakeHost() {
     },
     onReady: () => () => undefined,
   };
-  return { caller, seen };
+  return { caller, seen, push: (chunk: unknown) => openChunk?.(chunk) };
 }
 
 async function mounted(
@@ -68,6 +70,27 @@ async function mounted(
   ]);
   cleanup.push(dispose);
   return { registry, dispose };
+}
+
+/** `mcp-tools-guard` 現在讓模型看到哪些名字。 */
+function visible(registry: PluginRegistry): string[] {
+  const guard = registry.middleware
+    .list()
+    .map(
+      (entry) =>
+        (entry.value as { middleware?: { name?: string; wrapModelCall?: unknown } }).middleware,
+    )
+    .find((middleware) => middleware?.name === 'mcp-tools-guard:srv');
+  const wrap = guard?.wrapModelCall as (
+    request: { tools: { name: string }[] },
+    handler: (request: { tools: { name: string }[] }) => unknown,
+  ) => unknown;
+  let names: string[] = [];
+  void wrap({ tools: [{ name: 'mcp__srv__echo' }, { name: 'read_file' }] }, (request) => {
+    names = request.tools.map((t) => t.name);
+    return undefined;
+  });
+  return names;
 }
 
 describe('MCP 連線走宿主', () => {
@@ -96,6 +119,22 @@ describe('MCP 連線走宿主', () => {
       elicitation: false,
     });
     expect(host.seen[1]?.payload).toMatchObject({ open: 7, method: 'tools/call' });
+  });
+
+  it('宿主推藏：這一台的工具不放行；推回來就放行', async () => {
+    const host = fakeHost();
+    const { registry } = await mounted({
+      [MCP_HOST_ROW_SERVICE]: (config: { serverName: string }) => ({
+        serverName: config.serverName,
+        connection: { transport: 'http', url: 'x' },
+      }),
+      [MCP_HOST_BRIDGE_SERVICE]: host.caller,
+    });
+    expect(visible(registry)).toEqual(['mcp__srv__echo', 'read_file']);
+    host.push({ state: { hidden: true } });
+    expect(visible(registry)).toEqual(['read_file']);
+    host.push({ state: { hidden: false } });
+    expect(visible(registry)).toEqual(['mcp__srv__echo', 'read_file']);
   });
 
   it('只有門面、沒有 row 服務：不走宿主（沒有宿主的行程把門面掛成一律 host_absent）', async () => {

@@ -191,7 +191,7 @@ mod pool {
     use std::sync::{Arc, Mutex};
 
     use super::*;
-    use nexus_host::mcp::pool::{Acquired, Connector, Generation, Log, Pool};
+    use nexus_host::mcp::pool::{Acquired, Connector, Generation, Log, Pool, Status};
     use nexus_host::mcp::supervisor::State;
     use tokio::sync::Notify;
 
@@ -218,6 +218,26 @@ mod pool {
         steps: Arc<Mutex<VecDeque<Step>>>,
         /// 每次嘗試收到的 `secrets`。
         attempts: Arc<Mutex<Vec<Vec<String>>>>,
+        /// 進行中的嘗試加還沒丟掉的一代：現在幾個、最多同時幾個。
+        alive: Arc<Mutex<(usize, usize)>>,
+    }
+
+    /// 一次嘗試到它那一代被丟掉為止算一個。
+    struct Alive(Arc<Mutex<(usize, usize)>>);
+
+    impl Alive {
+        fn new(count: &Arc<Mutex<(usize, usize)>>) -> Alive {
+            let mut now = count.lock().expect("鎖");
+            now.0 += 1;
+            now.1 = now.1.max(now.0);
+            Alive(Arc::clone(count))
+        }
+    }
+
+    impl Drop for Alive {
+        fn drop(&mut self) {
+            self.0.lock().expect("鎖").0 -= 1;
+        }
     }
 
     impl Fake {
@@ -231,6 +251,14 @@ mod pool {
         fn attempts(&self) -> usize {
             self.attempts.lock().expect("鎖").len()
         }
+
+        fn alive(&self) -> usize {
+            self.alive.lock().expect("鎖").0
+        }
+
+        fn most_alive(&self) -> usize {
+            self.alive.lock().expect("鎖").1
+        }
     }
 
     struct FakeGeneration {
@@ -238,6 +266,7 @@ mod pool {
         tools: Vec<String>,
         lost: Arc<Notify>,
         hang_close: bool,
+        _alive: Alive,
     }
 
     impl Connector for Fake {
@@ -249,6 +278,7 @@ mod pool {
                 attempts.push(secrets.to_vec());
                 attempts.len()
             };
+            let alive = Alive::new(&self.alive);
             let step = self.steps.lock().expect("鎖").pop_front();
             let mut hang_close = false;
             let tools = match step.unwrap_or(Step::Up(&["a"])) {
@@ -273,6 +303,7 @@ mod pool {
                 tools: tools.iter().map(|t| t.to_string()).collect(),
                 lost: Arc::default(),
                 hang_close,
+                _alive: alive,
             })
         }
     }
@@ -629,7 +660,7 @@ mod pool {
     }
 
     #[tokio::test]
-    async fn 放棄之後下一次取用重開一份() {
+    async fn 放棄之後下一次取用在同一份上重起() {
         let fake = Fake::new([Step::Fail("refused")]);
         let (pool, lines) = pool(&fake);
         let s = server(json!({ "reconnect": { "enabled": false } }));
@@ -637,14 +668,185 @@ mod pool {
         assert!(first.error.is_some());
         until("放棄", || first.shared.state() == State::Stopped).await;
         let second = pool.acquire(&s, true).await.expect("重開");
-        assert!(!Arc::ptr_eq(&first.shared, &second.shared));
-        assert!(second.error.is_none(), "重開的那一份連上了");
+        assert!(
+            Arc::ptr_eq(&first.shared, &second.shared),
+            "先前取到的那一份要跟著恢復"
+        );
+        assert!(second.error.is_none(), "重起的監督者連上了");
+        assert!(first.shared.current().is_some());
         assert_eq!(fake.attempts(), 2);
         let lines = lines.lock().expect("鎖").clone();
         assert!(
             lines.iter().any(|l| l.contains("reconnect is disabled")),
             "{lines:?}"
         );
+        pool.close().await;
+    }
+
+    fn quick(extra: serde_json::Value) -> serde_json::Value {
+        let mut config =
+            json!({ "reconnect": { "initialDelayMs": 5, "maxDelayMs": 10, "maxAttempts": 2 } });
+        for (k, v) in extra.as_object().expect("物件") {
+            config[k] = v.clone();
+        }
+        config
+    }
+
+    fn stdio_server() -> Server {
+        Server::parse(&json!({
+            "serverName": "fake",
+            "connection": { "transport": "stdio", "command": "/bin/true", "env": {}, "credentialEnv": [] },
+        }))
+        .expect("設定")
+    }
+
+    #[tokio::test]
+    async fn 放棄之後手動重連_同一份恢復_預算重新起算() {
+        let fail = || Step::Fail("refused");
+        // 連上一代；掉線後兩次都失敗就放棄；手動重連的頭兩次再失敗，新的預算撐到第三次。
+        let fake = Fake::new([Step::Up(&["a"]), fail(), fail(), fail(), fail()]);
+        let (pool, lines) = pool(&fake);
+        let s = server(quick(json!({})));
+        let held = pool.acquire(&s, true).await.expect("取得到").shared;
+        assert_eq!(held.status(), Status::Connected);
+        assert!(!held.hidden());
+        held.current().expect("連著").lost();
+        until("放棄", || {
+            held.status() == Status::GaveUp && held.hidden()
+        })
+        .await;
+        assert_eq!(fake.attempts(), 3);
+
+        held.reconnect().expect("放棄之後可以重連");
+        until("連回來", || held.status() == Status::Connected).await;
+        assert!(!held.hidden());
+        assert!(held.current().is_some(), "握著的這一份叫得動");
+        assert_eq!(fake.attempts(), 6);
+        assert_eq!(fake.most_alive(), 1);
+        let lines = lines.lock().expect("鎖").clone();
+        assert!(
+            lines
+                .iter()
+                .any(|l| l == "mcp-client(fake): reconnected (attempt 2/2)"),
+            "{lines:?}"
+        );
+        pool.close().await;
+    }
+
+    #[tokio::test]
+    async fn 停用收掉那一代並藏起來_啟用才放回來() {
+        let gate = Arc::new(Notify::new());
+        let fake = Fake::new([Step::Up(&["a"]), Step::UpAfter(Arc::clone(&gate), &["a"])]);
+        let (pool, _) = pool(&fake);
+        let s = server(json!({}));
+        let held = pool.acquire(&s, true).await.expect("取得到").shared;
+
+        held.disable().expect("停得掉");
+        assert_eq!(held.status(), Status::Disabled, "回來時已經停用");
+        assert!(held.current().is_none(), "停用之後沒有可呼叫的一代");
+        assert!(held.hidden());
+        assert!(!held.gave_up(), "停用不是放棄");
+        until("那一代收掉", || fake.alive() == 0).await;
+        held.disable().expect("停兩次一樣");
+        assert!(held.reconnect().is_err(), "停用中不能重連");
+
+        let again = pool.acquire(&s, true).await.expect("停用中照樣交出清單");
+        assert!(Arc::ptr_eq(&again.shared, &held));
+        assert_eq!(again.error, None);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(fake.attempts(), 1, "取用不啟用它");
+
+        held.enable().expect("啟得動");
+        assert!(held.hidden(), "連上之前還藏著");
+        until("第二次嘗試", || fake.attempts() == 2).await;
+        assert_eq!(held.status(), Status::Connecting { attempt: 0 });
+        assert!(held.hidden());
+        gate.notify_one();
+        until("連上", || held.status() == Status::Connected).await;
+        assert!(!held.hidden());
+        assert_eq!(fake.most_alive(), 1);
+        pool.close().await;
+    }
+
+    #[tokio::test]
+    async fn 同時亂打重連_停用_啟用_取用_同一時間最多一代() {
+        let fake = Fake::default();
+        let (pool, _) = pool(&fake);
+        let pool = Arc::new(pool);
+        let s = server(quick(json!({})));
+        let held = pool.acquire(&s, true).await.expect("取得到").shared;
+        let tasks: Vec<_> = (0..4)
+            .map(|task| {
+                let (pool, s, held) = (Arc::clone(&pool), s.clone(), Arc::clone(&held));
+                tokio::spawn(async move {
+                    for step in 0..200 {
+                        match (task + step) % 5 {
+                            0 | 1 => drop(held.reconnect()),
+                            2 => drop(held.disable()),
+                            3 => drop(held.enable()),
+                            _ => drop(pool.acquire(&s, true).await),
+                        }
+                        if step % 3 == 0 {
+                            tokio::time::sleep(Duration::from_millis(1)).await;
+                        }
+                    }
+                })
+            })
+            .collect();
+        for task in tasks {
+            task.await.expect("任務");
+        }
+        held.enable().expect("啟用");
+        held.reconnect().expect("重連");
+        until("最後連得上", || held.status() == Status::Connected).await;
+        assert!(!held.hidden());
+        until("只剩一代", || fake.alive() == 1).await;
+        assert_eq!(fake.most_alive(), 1);
+        assert!(fake.attempts() > 2, "中間真的換過代：{}", fake.attempts());
+        pool.close().await;
+    }
+
+    #[tokio::test]
+    async fn stdio_的嘗試還沒落定就重連_等它收完才起下一個() {
+        let gate = Arc::new(Notify::new());
+        let fake = Fake::new([Step::UpAfter(Arc::clone(&gate), &["a"])]);
+        let (log, _) = logs();
+        let pool = Pool::new(
+            fake.clone(),
+            Vec::new(),
+            log,
+            Some(Duration::from_millis(20)),
+        );
+        let held = pool
+            .acquire(&stdio_server(), true)
+            .await
+            .expect("到期照樣回")
+            .shared;
+        held.reconnect().expect("重連");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(fake.attempts(), 1, "上一個嘗試還沒落定，不起下一個");
+        gate.notify_one();
+        until("下一個連上", || held.status() == Status::Connected).await;
+        assert_eq!(fake.attempts(), 2);
+        assert_eq!(fake.most_alive(), 1);
+        pool.close().await;
+    }
+
+    #[tokio::test]
+    async fn 收不乾淨的那一份_拒絕重連與啟用_取用另建一份() {
+        let fake = Fake::new([Step::HangOnClose]);
+        let (pool, _) = pool(&fake);
+        let s = server(json!({}));
+        let held = pool.acquire(&s, true).await.expect("取得到").shared;
+        held.reconnect().expect("重連要求本身收下");
+        tokio::time::sleep(Duration::from_millis(5300)).await;
+        assert_eq!(held.status(), Status::Unclosed);
+        assert!(held.hidden());
+        assert_eq!(fake.attempts(), 1, "舊的一代沒確認收掉，不起下一個");
+        assert!(held.reconnect().is_err());
+        assert!(held.enable().is_err());
+        let other = pool.acquire(&s, true).await.expect("另建一份").shared;
+        assert!(!Arc::ptr_eq(&other, &held));
         pool.close().await;
     }
 
@@ -1070,7 +1272,7 @@ mod http {
 
     mod bridge {
         use super::*;
-        use nexus_host::mcp::bridge::{Bridge, Command, Outcome};
+        use nexus_host::mcp::bridge::{Action, Bridge, Command, Outcome};
 
         /// 等喚醒 fd 可讀、取走結果，直到 `want` 挑中一則；其餘的（日誌等）丟掉。
         fn wait_for(bridge: &Bridge, want: impl Fn(&Outcome) -> bool) -> Outcome {
@@ -1254,6 +1456,78 @@ mod http {
             fake.sessions = Some(Arc::clone(&sessions));
             let (port, log) = start(fake);
             (port, log, sessions)
+        }
+
+        fn visibility(bridge: &Bridge, open: u64, want: bool) {
+            wait_for(bridge, |o| *o == Outcome::Visibility { open, hidden: want });
+        }
+
+        fn control(bridge: &Bridge, id: u64, action: Action) -> Result<serde_json::Value, String> {
+            bridge.send(Command::Control {
+                id,
+                server: "fake".into(),
+                action,
+            });
+            done(bridge, id).map(|text| serde_json::from_str(&text).expect("JSON 文字"))
+        }
+
+        #[test]
+        fn 放棄後手動重連_停用_啟用_已開的綁定跟著藏與恢復() {
+            let (port, _log, sessions) = with_sessions();
+            let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
+            open_fast(&bridge, port, 2);
+            sessions.reject_all();
+            sessions.forget();
+            call(&bridge, 10, 1, "echo");
+            done(&bridge, 10).expect_err("過期");
+            visibility(&bridge, 1, true);
+            let report = control(&bridge, 20, Action::Status).expect("查得到");
+            assert_eq!(report[0]["status"], "gave-up");
+            assert_eq!(report[0]["maxAttempts"], 2);
+
+            sessions.accept_again();
+            control(&bridge, 21, Action::Reconnect).expect("重連");
+            visibility(&bridge, 1, false);
+            call(&bridge, 30, 1, "echo");
+            done(&bridge, 30).expect("同一個綁定叫得動");
+
+            let report = control(&bridge, 22, Action::Disable).expect("停用");
+            assert_eq!(report[0]["status"], "disabled");
+            visibility(&bridge, 1, true);
+            call(&bridge, 31, 1, "echo");
+            assert_eq!(
+                done(&bridge, 31).expect_err("停用後叫不動"),
+                "mcp-client(fake): server is disabled"
+            );
+            assert!(control(&bridge, 23, Action::Reconnect).is_err());
+
+            // 停用中新開的綁定拿得到清單，帶著「藏」。
+            bridge.send(Command::Open {
+                open: 2,
+                server: Box::new(server(
+                    port,
+                    json!({ "reconnect": { "initialDelayMs": 20, "maxDelayMs": 40, "maxAttempts": 2 } }),
+                )),
+                elicitation: false,
+            });
+            let late = opened(&bridge, 2).expect("停用中照樣開");
+            assert!(late.hidden);
+            assert_eq!(late.warning, None);
+            assert!(late.tools.contains("echo"), "{}", late.tools);
+
+            control(&bridge, 24, Action::Enable).expect("啟用");
+            visibility(&bridge, 1, false);
+            call(&bridge, 32, 1, "echo");
+            done(&bridge, 32).expect("啟用後叫得動");
+
+            bridge.send(Command::Control {
+                id: 25,
+                server: "nobody".into(),
+                action: Action::Status,
+            });
+            assert!(done(&bridge, 25).is_err_and(|e| e.contains("nobody")));
+            bridge.send(Command::Shutdown);
+            wait_for(&bridge, |o| *o == Outcome::Closed);
         }
 
         fn open_fast(bridge: &Bridge, port: u16, max_attempts: u64) {
