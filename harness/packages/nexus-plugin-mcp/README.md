@@ -112,7 +112,8 @@ name。public name 是 `(serverName, rawName)` 的純函式——連線順序、
   清單登記同一批工具。連回來之後同一批工具物件又叫得動，工具定義逐位元組
   不變，提示詞前綴不會因重連失效。**放棄之後**那台的工具從每次模型請求的工具清單拿掉（註冊表上仍在，呼叫得到「已放棄重連」），
   要等重新組裝（`serve` 的下一條對話、或重啟）才恢復：`serve` 下一條對話取用時，池替那一份重開一個監督者、重新起算預算，開著的
-  對話照舊隱藏。`reconnect.enabled: false` 關掉自動重連（工具照列、呼叫失敗，直到重新組裝）。重連的進度——掉線、第 n 次嘗試、
+  對話照舊隱藏（`process-model: per-thread` 的連線在宿主，開著的對話跟著恢復，另可手動重連、停用、啟用，見
+  [`docs/host-mcp.md`](../../../docs/host-mcp.md)〈連線池〉）。`reconnect.enabled: false` 關掉自動重連（工具照列、呼叫失敗，直到重新組裝）。重連的進度——掉線、第 n 次嘗試、
   放棄、連回來——CLI 交給 `thread.logger`（記在這一列名下，印到標準錯誤、帶 `[外掛]` 前綴）；`serve` 的連線
   不屬於哪一條對話，記進伺服器日誌的 `mcp` logger，本文是 `mcp-client(<名字>): …`。偵測的來源：SDK client 的 `onclose`（子行程被殺立刻觸發）；工具／資源呼叫
   失敗且錯誤是 `Not connected`／`Connection closed`（沒掛 `onclose` 的傳輸也能觸發）；HTTP 帶 session id 的請求回 404（下面那條）。

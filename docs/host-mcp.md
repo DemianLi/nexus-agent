@@ -12,7 +12,7 @@ per-thread 的前台與對話行程啟動時的試組都不連線（`mcp-trial-h
 
 兩層重連，各管各的：宿主自己對 MCP server 退避重連（空窗裡的呼叫回 `server is disconnected`，綁定不變）；綁定沒了之後，對話行程在宿主連線回來或下一次呼叫進來時重新 `open`（單飛、單一期限 W＝5 秒，到了回 `server is disconnected`，不送出）。**W 只保證蓋住第一次宿主重起**：監督行程對宿主重起有退避（第一次等 1 秒，每次加倍到 30 秒，宿主活過 60 秒才歸回 1 秒），每一代都活不到 60 秒就被殺時，第四次重起起，退避（8 秒）就超過 W。正式值 5 秒（暫定，只量 arm64，結果見 [`mcp-pool-baseline-2570-2026-11-10.md`（封存）](https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/mcp-pool-baseline-2570-2026-11-10.md)〈後測結果〉）：30 次單次殺（每次殺之前宿主活過 60 秒、退避 1 秒），段 A 最大 1.42 秒、段 B 最大 0.15 秒，兩段相加最大 1.58 秒，公式值 3 秒，低於下限 5 秒。連續殺實測第 4 次重起的退避是 8 秒（段 A 約 8.4 秒），超過 W，與上面一致。
 送出去之後宿主連線斷了的呼叫回「結果不明」，不重送。
-**宿主放棄重連（`maxAttempts` 到了）時 TS 收不到訊號**：`hiddenAfterGiveUp` 在宿主路徑不觸發，放棄後工具仍在清單、呼叫回斷線（已知差異，補訊號另開 #3008）。
+**放棄與停用會推給對話行程**：宿主在掛著的 `open` 上送 `{"state":{"hidden":bool}}`，`HostMcpClient.hidden` 記住它，`hiddenAfterGiveUp` 那顆閘門每次模型呼叫前一起問，把那一台的工具藏起來或放回來。斷線重連中的空窗不藏。
 
 - 程式：`host/src/mcp/`（`config.rs` 設定、`connection.rs` 一代連線、`stdio.rs` stdio 的子行程、`supervisor.rs` 退避重連、`pool.rs` 連線池、`bridge.rs` 跑它們的執行緒、
   `service.rs` 插件與服務）、`host/src/wake.rs`、`host/src/tls.rs`、`host/src/proxy.rs`。
@@ -26,7 +26,7 @@ per-thread 的前台與對話行程啟動時的試組都不連線（`mcp-trial-h
 
 | 方法 | payload | 塊 | 收尾 |
 | --- | --- | --- | --- |
-| `open` | `{ server: <下面〈設定〉的一列>, elicitation?: bool }` | 清單文件 `{"tools":[...],"instructions":"...","warning":...}` 切成的字串塊，再一塊 `{"ready":{"chunks":n,"bytes":b}}` | 不收尾：一直掛著當綁定，取消或斷線時放掉 |
+| `open` | `{ server: <下面〈設定〉的一列>, elicitation?: bool }` | 清單文件 `{"tools":[...],"instructions":"...","warning":...,"hidden":bool}` 切成的字串塊，再一塊 `{"ready":{"chunks":n,"bytes":b}}`；之後工具要藏或放回來時各一塊 `{"state":{"hidden":bool}}` | 不收尾：一直掛著當綁定，取消或斷線時放掉 |
 | `call` | `{ open: <同一條連線上 open 的呼叫編號>, method, params: <JSON 文字> }` | server 回的結果切成的字串塊 | `{"chunks":n,"bytes":b}` |
 
 **這一格是 JSON 文字**：`params`、清單文件、結果都是 JSON 序列化成的字串，不是宿主框裡的巢狀值。宿主的框有巢狀層數與大小上限，
@@ -48,7 +48,7 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
 `bridge.rs`：連線池、監督者與每一次請求跑在自己的執行緒（tokio current_thread）。宿主那一側送命令不會卡；結果排進收件匣、
 寫一個位元組到自管道（`wake.rs`，兩端 `O_CLOEXEC`、非阻塞，管道滿了不卡）叫醒宿主，宿主把這個 fd 放進 poll。
 
-- 請求送到那一份當下活著的一代；斷線空窗裡回 `server is disconnected`。逾時照 `toolCallTimeoutMs`，逾時不算掉線（stdio 另見下面的探活）。
+- 請求送到那一份當下活著的一代；停用中回 `<label>: server is disabled`，斷線空窗裡回 `server is disconnected`。逾時照 `toolCallTimeoutMs`，逾時不算掉線（stdio 另見下面的探活）。
 - 單次請求失敗（server 回非 2xx、回應太大、連不上）只是這一次失敗，連線不斷；TS 的 HTTP 遇到非 2xx 與連不上也一樣。帶 session id 的 404 兩邊都除外（下面「session 過期算掉線」）。
 - **stdio 的探活**（[#3073](https://github.com/DemianLi/nexus-agent/issues/3073)，同 TS 的 `probeLiveness`）：stdio 的請求逾時或被取消之後，橋在背景對送出那次請求的那一代送一次 `tools/list`，等 `livenessTimeoutMs`，不擋那次請求回去。
   探活等滿 `livenessTimeoutMs` 還沒回應才判卡死（transport 關了的照掉線走）：記 `<label>: server stopped responding; restarting it`（同 TS），那一代照掉線走，監督者收掉子行程（〈stdio〉的收線梯度）、照退避重連；任何回應都算活著，錯誤回應也是。
@@ -139,8 +139,16 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
   反覆取用連不上的 server，已收掉的那幾份會一直留在清單裡到池關。其餘的取用最多等 5 秒，到期是 `still connecting after <ms>ms` 那一句，連線照樣在背景繼續。到期或第一次失敗時，
   寫了 `failOnStartupError` 就回錯，否則錯誤跟著取用的結果照樣回。
 - 斷線空窗裡沒有活著的一代（`Shared::current` 是 `None`），清單照最近一代的（`Shared::listed`）。
-- 放棄重連之後，下一次取用替這一份重開一個監督者、重新起算預算。
-- 關池時同時收每一份（含被重開取代的、還在連第一次的），不等卡住的握手。
+- 放棄重連之後，下一次取用在**同一份**上重起監督者、重新起算預算；先前握著這一份的綁定跟著恢復。
+- 每一份可以查狀態（`Shared::status`：`connecting`／`reconnecting` 帶第幾次、`connected`、`gave-up`、`unclosed`、`disabled`），以及 `reconnect`、`disable`、`enable`。
+  橋收 `Command::Control`（照 `serverName` 對池裡每一份做）；**`mcp/client` 服務沒有對應的方法**，對話行程叫不到，管理者的入口還沒做（[#3608](https://github.com/DemianLi/nexus-agent/issues/3608)）。
+  - `reconnect`：丟掉現在的監督者（連著的那一代照常收掉）起一個新的，預算重新起算；`failOnStartupError` 的列也照退避重試。停用中回錯。
+  - `disable`：回來時已經沒有可呼叫的一代、工具標成藏；那一代在背景照常收掉。停用中的那一份取用照樣交出（有清單就不帶 `warning`），不啟用它。
+  - `enable`：起新的監督者；連上一代之前工具仍藏著。沒停用的不動。
+  - 停用只在記憶體裡：宿主重起就沒了。控制作用在當下表裡的連線，之後用新設定（例如換過憑證）建出的那一份不受影響。
+- 同一份同時最多一個監督者：監督者只由那一份自己的任務起與等，上一個結束了才起下一個。stdio 的嘗試被丟下時（握手後的子行程要照收線梯度走幾秒），先等它落定、收掉，才起下一個；HTTP 的嘗試直接丟下。
+- 有一代收線在 5 秒內確認不了時，那一份是 `unclosed`：工具藏起來，`reconnect`／`enable` 回錯；之後的取用另建一份（停用中的除外）。
+- 關池時同時收每一份（含被取代的、還在連第一次的），不等卡住的握手。
 - 一代怎麼連由建池時給的 `Connector` 決定；池把池的秘密（代理帳密等）加上這一列的秘密交給它。測試用記憶體裡的假 `Connector`。
 
 ## TLS 與代理
@@ -193,6 +201,7 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
 
 ## 跟 TS 的差距
 
+- **放棄與恢復**（[#3607](https://github.com/DemianLi/nexus-agent/issues/3607)，[ADR 0009](adr/0009-mcp-open-conversations-recover.md)）：TS 的連線池（單行程 serve）放棄後開著的對話停在舊監督者上，新對話才拿到重開的那一個；沒有手動重連、停用、啟用。宿主在同一份上重起，開著的對話跟著恢復。監督者與錯誤訊息裡 `until the plugin is assembled again`、`assemble the plugin again to reconnect` 兩句仍逐字同 TS；在宿主路徑上，開一條新對話或手動重連都會讓開著的對話恢復。
 - stdio 的探活在宿主做（〈橋〉），TS 那一側的 `probeLiveness` 在宿主路徑上沒有作用：它探的是門面的 `listTools`，回 open 當下的清單，不送到 server。
 - **session 過期**：兩邊都把帶 session id 的 404 當掉線（TS 是 [#3606](https://github.com/DemianLi/nexus-agent/issues/3606)，`@nexus/mcp-pool` 的 `isSessionExpired`），宿主見〈橋〉。差在認法與訊息：
   TS 的 SDK（`@modelcontextprotocol/client` 2.3.1）不為它關 transport、不叫 `onclose`，所以在呼叫失敗那一側認 `SdkHttpError` 的 `status` 404 加上這一代 transport 有 `sessionId`；這一次呼叫的錯誤是 SDK 的錯誤、帶伺服器回的內容（工具呼叫外面再包一層 `Error calling tool …`），宿主回自己那一句 `session expired (HTTP 404)`。
