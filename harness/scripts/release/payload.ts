@@ -30,7 +30,7 @@ import {
 import { createRequire } from 'node:module';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
-import { ROOT } from '../workspace-packages.js';
+import { ROOT, parseYaml } from '../workspace-packages.js';
 import { spawnerProblems } from './spawner.js';
 
 /** 一條違規：哪個路徑、為什麼。 */
@@ -372,13 +372,6 @@ export function collectPayloadViolations(
   }
   return violations;
 }
-
-/** `yaml` 是 harness/apps/harness 的相依，不在根 `node_modules`：從 harness 的位置解。 */
-const parseYaml = (
-  createRequire(join(ROOT, 'harness/apps/harness/package.json'))('yaml') as {
-    parse: (text: string) => unknown;
-  }
-).parse;
 
 /**
  * 出貨清單要載入的列，其 `name:` 取出來。
