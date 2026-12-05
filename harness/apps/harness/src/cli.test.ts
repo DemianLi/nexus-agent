@@ -23,7 +23,7 @@ import { DISPOSE_FAILURE } from './cli-dispose-failure.fixture.js';
 import { documentedFixture } from './documented-fixture.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
-import { OPTIONAL_ROWS_PATCH, shippedPluginsWithOptionalRows } from './fixtures.js';
+import { OPTIONAL_ROWS_PATCH, shippedPluginsWithOptionalRows, silentIo } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { DEFAULT_LIVE_MODEL_ID } from './live-model.js';
 import { liveModelPatch, shippedLiveModelConfig } from './log-derived-history.fixture.js';
@@ -132,8 +132,7 @@ describe('exitCodeFor', () => {
     const failure = await runCli({
       // 明給 loop：`vitest.native.config.ts` 會把沒指定的組裝換成 native，那一條要看的是 langgraph 的碼。
       argv: ['--agent-loop', 'langgraph', '--recursion-limit', '8', '說點什麼'],
-      input: new PassThrough(),
-      output: new PassThrough(),
+      ...silentIo(),
       printer,
     }).catch((error: unknown) => error);
 
@@ -152,8 +151,7 @@ describe('exitCodeFor', () => {
     const { printer } = recorder();
     const failure = await runCli({
       argv: ['--agent-loop', 'native', '--recursion-limit', '8', '說點什麼'],
-      input: new PassThrough(),
-      output: new PassThrough(),
+      ...silentIo(),
       printer,
     }).catch((error: unknown) => error);
 
@@ -173,8 +171,7 @@ describe('一次性模式', () => {
 
     await runCli({
       argv: [...OPTIONAL, '把這句話回聲一次。'],
-      input: new PassThrough(),
-      output: new PassThrough(),
+      ...silentIo(),
       printer,
     });
 
@@ -187,8 +184,7 @@ describe('一次性模式', () => {
 
     await runCli({
       argv: ['說點什麼'],
-      input: new PassThrough(),
-      output: new PassThrough(),
+      ...silentIo(),
       printer,
     });
 
@@ -202,8 +198,7 @@ describe('一次性模式', () => {
     const { printer, stdout } = recorder();
     await runCli({
       argv: ['--help'],
-      input: new PassThrough(),
-      output: new PassThrough(),
+      ...silentIo(),
       printer,
     });
     expect(stdout()).toContain('用法：');
@@ -378,8 +373,7 @@ describe('banner 的 tracing 披露', () => {
     const { printer, stdout } = recorder();
     await runCli({
       argv: [...OPTIONAL, '把這句話回聲一次。'],
-      input: new PassThrough(),
-      output: new PassThrough(),
+      ...silentIo(),
       printer,
       env: {},
     });
@@ -390,8 +384,7 @@ describe('banner 的 tracing 披露', () => {
     const { printer, stdout } = recorder();
     await runCli({
       argv: [...OPTIONAL, '把這句話回聲一次。'],
-      input: new PassThrough(),
-      output: new PassThrough(),
+      ...silentIo(),
       printer,
       // 只是給披露看的假設定，不會讓這一輪真的送出任何東西——
       // 真正的開關是 `process.env`，這裡沒碰。
@@ -579,8 +572,7 @@ describe('CLI 收人話的入口照 loop 拒收', () => {
     await expect(
       runCli({
         argv: ['--agent-loop', 'native', tooLarge],
-        input: new PassThrough(),
-        output: new PassThrough(),
+        ...silentIo(),
         printer,
       }),
     ).rejects.toThrow(REJECTION);
@@ -607,8 +599,7 @@ describe('CLI 的核准政策', () => {
       // **fixture 是從 `docs/operations.md` 讀進來的**（#490），跟 `serve.test.ts` 同一份：
       // `echo` 與 `write_file` 都標了要核准，而假模型的腳本兩個都會叫。
       argv: ['--patch', documentedFixture(), '動手'],
-      input: new PassThrough(),
-      output: new PassThrough(),
+      ...silentIo(),
       printer,
       env: {},
     });
@@ -668,8 +659,7 @@ describe('CLI 的核准政策', () => {
     const { printer, stdout } = recorder();
     await runCli({
       argv: [...OPTIONAL, '把這句話回聲一次。'],
-      input: new PassThrough(),
-      output: new PassThrough(),
+      ...silentIo(),
       printer,
       env: {},
     });
@@ -693,8 +683,7 @@ describe('--workspace 換成真實磁碟', () => {
 
     await runCli({
       argv: ['--workspace', root, '說點什麼'],
-      input: new PassThrough(),
-      output: new PassThrough(),
+      ...silentIo(),
       printer,
     });
 
@@ -707,8 +696,7 @@ describe('--workspace 換成真實磁碟', () => {
 
     await runCli({
       argv: ['說點什麼'],
-      input: new PassThrough(),
-      output: new PassThrough(),
+      ...silentIo(),
       printer,
     });
 
@@ -744,8 +732,7 @@ describe('關機清理與原本的錯誤', () => {
     await expect(
       runCli({
         argv: ['--patch', fixture, '說點什麼'],
-        input: new PassThrough(),
-        output: new PassThrough(),
+        ...silentIo(),
         printer,
       }),
     ).rejects.toThrow(failure.message);
@@ -757,8 +744,7 @@ describe('關機清理與原本的錯誤', () => {
     await expect(
       runCli({
         argv: ['--patch', fixture, '說點什麼'],
-        input: new PassThrough(),
-        output: new PassThrough(),
+        ...silentIo(),
         printer,
       }),
     ).rejects.toThrow(DISPOSE_FAILURE);
@@ -1052,8 +1038,7 @@ describe('--patch 與工作區（#2162）', () => {
     const { printer, stdout } = recorder();
     await runCli({
       argv: ['--dump-config', '--workspace', workspace, '--patch', join(outside, 'p.yml')],
-      input: new PassThrough(),
-      output: new PassThrough(),
+      ...silentIo(),
       printer,
     });
     expect(stdout()).toContain('# == ');
@@ -1068,8 +1053,7 @@ describe('--patch 與工作區（#2162）', () => {
     await expect(
       runCli({
         argv: ['--workspace', workspace, '--patch', join(workspace, 'p.yml'), '說點什麼'],
-        input: new PassThrough(),
-        output: new PassThrough(),
+        ...silentIo(),
         printer,
       }),
     ).rejects.toThrow('不能在 --workspace 底下');
@@ -1083,8 +1067,7 @@ describe('--patch 與工作區（#2162）', () => {
           '--patch',
           join(workspace, 'p.yml'),
         ],
-        input: new PassThrough(),
-        output: new PassThrough(),
+        ...silentIo(),
         printer,
       }),
     ).rejects.toThrow('不能在 --workspace 底下');
@@ -1145,8 +1128,7 @@ describe('CLI 單機的會話日誌（夾具）', () => {
           ],
           cwd,
           env: { [HARNESS_HOME_ENV]: home },
-          input: new PassThrough(),
-          output: new PassThrough(),
+          ...silentIo(),
           printer: { log: () => undefined, error: () => undefined },
         });
       } finally {
@@ -1463,8 +1445,7 @@ describe('CLI 單機 native 的串流計時與用量', () => {
         argv: ['--live', '--agent-loop', 'native', '--session-log', logs, '--patch', patch, '嗨'],
         cwd,
         env: { [HARNESS_HOME_ENV]: home },
-        input: new PassThrough(),
-        output: new PassThrough(),
+        ...silentIo(),
         printer: { log: () => undefined, error: () => undefined },
       }).catch((error: unknown) => {
         thrown = error;

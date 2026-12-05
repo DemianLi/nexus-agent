@@ -16,19 +16,17 @@ import { MemorySaver } from '@langchain/langgraph';
 import { TURN_CANCEL_CONFIG_KEY } from '@nexus/core';
 import type { PluginEntry, SessionEvent, SessionRegistry } from '@nexus/core';
 import { hasDirectHumanTurn } from '@nexus/plugin-goal';
-import { createWireClient, emptyConversation, reduceConversation } from '@nexus/wire';
+import { emptyConversation, reduceConversation } from '@nexus/wire';
 import type { ConversationState, Event } from '@nexus/wire';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
-import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
+import { until, wireHandlerOver, wireClientOver } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { REAL_TURN_TIMERS } from './turn-clock.js';
 import type { TurnClock } from './turn-clock.js';
-import { createWireHandler } from './wire-handler.js';
-import { composeAttachSessions } from './session-attach.js';
 
 const BASE_URL = 'http://settle.test';
 
@@ -39,14 +37,6 @@ beforeEach(async () => {
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
-
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
 
 async function assemble(options: {
   readonly stepInbox: boolean;
@@ -134,24 +124,12 @@ async function assemble(options: {
     stepInbox: options.stepInbox,
   });
   let sessions: SessionRegistry | undefined;
-  const handler = createWireHandler({
-    auth: TEST_BROWSER_AUTH,
-    ...(options.turnClock === undefined ? {} : { turnClock: options.turnClock }),
-    createAgent: async () => ({
-      agent: built.agent,
-      commands: emptyCommandPoint(),
-      stepInbox: built.stepInbox,
-      attachSessions: (registry, backgroundPort) => {
-        sessions = registry;
-        return composeAttachSessions(built)(registry, backgroundPort);
-      },
-      dispose: built.dispose,
-    }),
+  const handler = wireHandlerOver(built, {
+    onSessions: (registry) => (sessions = registry),
+    stepInbox: built.stepInbox,
+    turnClock: options.turnClock,
   });
-  const client = createWireClient({
-    baseUrl: BASE_URL,
-    fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-  });
+  const client = wireClientOver(handler, BASE_URL);
   const events = await client.openEvents('settle-thread');
   const frames: Event[] = [];
   let state: ConversationState = emptyConversation();

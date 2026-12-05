@@ -16,29 +16,15 @@ import { tool } from '@langchain/core/tools';
 import { CONCURRENCY_SAFE_METADATA_KEY } from '@nexus/core';
 import type { PluginEntry } from '@nexus/core';
 import type { ConversationState, Event, WireChannel, WireClient } from '@nexus/wire';
-import {
-  createWireClient,
-  emptyConversation,
-  reduceAll,
-  reduceConversation,
-  uniformDecisions,
-} from '@nexus/wire';
+import { emptyConversation, reduceAll, reduceConversation, uniformDecisions } from '@nexus/wire';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { PrunedMemorySaver } from './pruned-memory-saver.js';
 import { createNexusAgent } from './agent-factory.js';
-import {
-  approvalAt,
-  approvalToolNames,
-  emptyCommandPoint,
-  loopbackRequest,
-  TEST_BROWSER_AUTH,
-} from './fixtures.js';
+import { approvalAt, approvalToolNames, wireHandlerOver, wireClientOver } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import { createWireHandler } from './wire-handler.js';
-import { composeAttachSessions } from './session-attach.js';
 
 const BASE_URL = 'http://pending-replay.test';
 const ALL: readonly WireChannel[] = ['messages', 'tools', 'lifecycle', 'input'];
@@ -292,20 +278,8 @@ async function refresh(client: WireClient, threadId: string): Promise<Line> {
 /** 真的 handler 與 client，產品路徑的閘門擋 `alpha`。 */
 async function wire() {
   const built = await build(['alpha']);
-  const handler = createWireHandler({
-    auth: TEST_BROWSER_AUTH,
-    createAgent: async () => ({
-      agent: built.agent,
-      commands: emptyCommandPoint(),
-      // 沒接的話日誌裡沒有模型與工具的事件，歷史折出來只剩使用者那句——重新整理量不到真的那一頁。
-      attachSessions: composeAttachSessions(built),
-      dispose: built.dispose,
-    }),
-  });
-  const client = createWireClient({
-    baseUrl: BASE_URL,
-    fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-  });
+  const handler = wireHandlerOver(built);
+  const client = wireClientOver(handler, BASE_URL);
   return { client, handler };
 }
 

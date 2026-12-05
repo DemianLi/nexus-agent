@@ -42,6 +42,7 @@ import type { GlobPathsResult, GrepPathsResult } from './contained-backend.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
+import { until } from './fixtures.js';
 
 const event = (type: string, data: unknown): SessionEvent =>
   ({ type, seq: 0, time: 0, data }) as unknown as SessionEvent;
@@ -665,14 +666,6 @@ describe('路由只露出這條 thread 日誌引用過的檔', () => {
 describe('產品路徑：兩條 thread 共用一個儲存，前景子代理跟著 root 的日誌', () => {
   const GP = GENERAL_PURPOSE_SUBAGENT.name;
   const SECRET = 'KOHAKU-5520';
-
-  async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-    const start = Date.now();
-    while (!predicate()) {
-      if (Date.now() - start > ms) throw new Error('等太久了');
-      await new Promise((resolve) => setTimeout(resolve, 2));
-    }
-  }
 
   /** 一條 thread：root 委派給子代理，子代理 `read_file` 讀 `readPath`。回傳子代理讀到的 tool 訊息文字。 */
   async function subagentReads(

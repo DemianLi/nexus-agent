@@ -18,7 +18,6 @@ import { EXIT_PLAN_MODE_TOOL_NAME, PLAN_REVIEW_DISMISSED_MESSAGE } from '@nexus/
 import type { Event } from '@nexus/wire';
 import {
   cancelResponse,
-  createWireClient,
   emptyConversation,
   isQuestionPending,
   reduceConversation,
@@ -28,11 +27,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createCliAgent } from './assembly-root.js';
 import {
-  loopbackRequest,
   shippedPluginsWithConfig,
   shippedServePlugins,
   TEST_BROWSER_AUTH,
   withScriptedModel,
+  wireClientOver,
 } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
@@ -107,10 +106,7 @@ async function dismissAfterWriting(): Promise<{
       },
     }),
   });
-  const client = createWireClient({
-    baseUrl: 'http://plan-dismiss.test',
-    fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-  });
+  const client = wireClientOver(handler, 'http://plan-dismiss.test');
   const threadId = 'plan-dismiss-ws';
   const events = await client.openEvents(threadId);
   await client.runStart(threadId, '寫個檔再交計劃。');

@@ -3,7 +3,6 @@ import { adaptLangGraph } from '@nexus/core';
 import type { ConversationState, Event, WireClient } from '@nexus/wire';
 import {
   appendDecision,
-  createWireClient,
   emptyConversation,
   reduceConversation,
   uniformDecisions,
@@ -19,9 +18,10 @@ import {
   approvalAt,
   approvalToolNames,
   emptyCommandPoint,
-  loopbackRequest,
   noSessions,
   TEST_BROWSER_AUTH,
+  settled,
+  wireClientOver,
 } from './fixtures.js';
 import { createWireHandler } from './wire-handler.js';
 
@@ -87,10 +87,7 @@ function connect(agent: PumpAgent) {
   });
   return {
     handler,
-    client: createWireClient({
-      baseUrl: BASE_URL,
-      fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-    }),
+    client: wireClientOver(handler, BASE_URL),
   };
 }
 
@@ -148,20 +145,6 @@ async function decide(session: Session, threadId: string, decision: string) {
     interrupt_id: pending.interruptId,
     response: uniformDecisions(pending, decision),
   });
-}
-
-/**
- * 這一輪真的收完了。
- *
- * **不能只看 `status === 'idle'`**：中斷那一輪自己也會發一顆 `lifecycle completed / root`，
- * 而那顆在按下決定之後才被抽到的話會把狀態翻成 idle——resume 那一輪還沒開始跑。
- * 拿它當停止條件的話，「工具沒跑」與「還沒輪到工具跑」在測試裡分不出來，整組會靜靜
- * 地假綠。所以數模型講完幾輪話：核准或拒絕之後模型一定會再講一輪。
- */
-function settled(turns: number) {
-  return (state: ConversationState): boolean =>
-    state.status === 'idle' &&
-    state.entries.filter((entry) => entry.kind === 'ai' && !entry.streaming).length >= turns;
 }
 
 function toolFrames(session: Session): Event[] {

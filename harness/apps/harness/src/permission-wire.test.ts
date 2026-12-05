@@ -14,7 +14,7 @@ import type { Event, WireClient } from '@nexus/wire';
 import { emptyConversation, PERMISSIONS_PROJECTION_KEY, PROJECTION, reduceAll } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { FULL_ACCESS_PATCH, serveClient } from './fixtures.js';
+import { FULL_ACCESS_PATCH, serveClient, follow } from './fixtures.js';
 import { startServeUnderTest } from './serve-under-test.fixture.js';
 import type { ServeUnderTest } from './serve-under-test.fixture.js';
 
@@ -67,19 +67,6 @@ async function refreshed(client: WireClient, threadId: string): Promise<string |
     PERMISSIONS_PROJECTION_KEY
   ]?.view as { currentValue: string } | undefined;
   return view?.currentValue;
-}
-
-async function follow(client: WireClient, threadId: string): Promise<Event[]> {
-  const frames: Event[] = [];
-  const events = await client.openEvents(threadId);
-  void (async () => {
-    try {
-      for await (const frame of events) frames.push(frame);
-    } catch {
-      // server 收掉時下行會斷，不是測試要量的事。
-    }
-  })();
-  return frames;
 }
 
 async function until(done: () => boolean): Promise<void> {

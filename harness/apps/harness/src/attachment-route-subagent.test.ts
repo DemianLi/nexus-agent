@@ -37,6 +37,7 @@ import { createJsonlSessionStore, openJsonlSessionStore } from './jsonl-session-
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
+import { until } from './fixtures.js';
 
 const ROOT = 'attachment-root';
 const SECRET_F = 'KOHAKU-F-7731';
@@ -64,14 +65,6 @@ function openLogs() {
     return created;
   }
   return openJsonlSessionStore({ directory: logDirectory });
-}
-
-async function until(predicate: () => boolean, ms = 8000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
 }
 
 /** 存兩個檔：`f` 之後由 root 引用，`g` 不引用。 */

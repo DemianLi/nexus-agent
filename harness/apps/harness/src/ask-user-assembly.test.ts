@@ -19,7 +19,6 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PassThrough } from 'node:stream';
 
 import { ASK_USER_QUESTION_TOOL_NAME, noAnswererMessage } from '@nexus/plugin-ask-user';
 import { isQuestionPending } from '@nexus/wire';
@@ -27,7 +26,7 @@ import type { ConversationState } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { runCli } from './cli.js';
-import { serveClient, foldTurn } from './fixtures.js';
+import { serveClient, foldTurn, silentIo } from './fixtures.js';
 import { scriptedPatchText, startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
 import type { ScriptedTurn } from './scripted-model.js';
@@ -64,8 +63,7 @@ describe('ask_user_question 的答題管道，在產品組裝上', () => {
 
     await runCli({
       argv: ['--patch', patch, '問我一個問題。'],
-      input: new PassThrough(),
-      output: new PassThrough(),
+      ...silentIo(),
       printer: { log: record, error: record },
       env: {},
     });

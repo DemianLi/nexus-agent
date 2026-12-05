@@ -46,7 +46,7 @@ import {
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createCliAgent } from './assembly-root.js';
-import { locateDeliverable, locateDeliverableFile } from './deliverable-files.js';
+import { locateDeliverableFile } from './deliverable-files.js';
 import {
   deliverableFilesConfigSchema,
   DEFAULT_DELIVERABLE_MAX_LINES,
@@ -59,6 +59,7 @@ import {
   shippedPlugins,
   TEST_BROWSER_AUTH,
   withScriptedModel,
+  wireClientOver,
 } from './fixtures.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
@@ -151,10 +152,7 @@ async function present(
       }),
     }),
   });
-  const client = createWireClient({
-    baseUrl: BASE_URL,
-    fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-  });
+  const client = wireClientOver(handler, BASE_URL);
   try {
     const events = await client.openEvents(THREAD_ID);
     await client.runStart(THREAD_ID, '交付吧。');
@@ -732,6 +730,7 @@ describe('錨', () => {
     try {
       expect(refusedOf(await readPage(outcome, { seq: 0 })).code).toBe('deliverable/not-found');
       expect(refusedOf(await readPage(outcome, { index: 9 })).code).toBe('deliverable/not-found');
+      expect(refusedOf(await readPage(outcome, { seq: 9999 })).code).toBe('deliverable/not-found');
       await invalidArgumentOf(outcome, 'deliverable.read', { seq: 'abc', index: 0 });
       await invalidArgumentOf(outcome, 'deliverable.read', { seq: outcome.seq });
     } finally {
@@ -857,35 +856,6 @@ describe('真的 serve 上，錨從組裝點傳到方法', () => {
 
   it('沒給 --workspace：拒絕的理由就是沒有錨', async () => {
     expect(await refusalText([])).toContain('--workspace');
-  });
-});
-
-/**
- * `locateDeliverable` 只剩形狀檢查——**錨錨不錨得住是 `locateAt` 的事**，證它的測試
- * 在上面那一組「錨」（[#519](https://github.com/DemianLi/nexus-agent/issues/519)）。
- */
-describe('locateDeliverable', () => {
-  const event = (seq: number, paths: readonly string[]): SessionEvent =>
-    ({
-      type: 'deliverables/presented',
-      seq,
-      time: 0,
-      data: { callId: 'c', files: paths.map((path) => ({ path })) },
-    }) as unknown as SessionEvent;
-
-  it('那個 seq 上是交付宣告，就把原路徑字串交出來', () => {
-    const events = [event(0, ['a.md']), event(1, ['b.md'])];
-    expect(locateDeliverable(events, 0, 0)).toEqual({ kind: 'ok', value: 'a.md' });
-    expect(locateDeliverable(events, 1, 0)).toEqual({ kind: 'ok', value: 'b.md' });
-  });
-
-  it('那個 seq 上沒有事件、或它不是交付宣告：not-found', () => {
-    const other = { type: 'run/started', seq: 0, time: 0, data: {} } as unknown as SessionEvent;
-    expect(locateDeliverable([other], 0, 0)).toMatchObject({
-      kind: 'refused',
-      reason: 'not-found',
-    });
-    expect(locateDeliverable([], 0, 0)).toMatchObject({ kind: 'refused', reason: 'not-found' });
   });
 });
 
