@@ -1,8 +1,9 @@
-import type { Event, WireClient } from '@nexus/wire';
+import type { Event } from '@nexus/wire';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { useConversation } from '@/shared/connection/use-conversation';
+import { idleClient } from '@/test/idle-client';
 
 /**
  * 交回宿主頁工具的結果（[#2374](https://github.com/DemianLi/nexus-agent/issues/2374)）：送出的形狀與本地收掉那一支。轉交給宿主頁、
@@ -29,24 +30,14 @@ function setup(reply: { readonly type: 'success' } | { readonly type: 'error' })
       payload: { kind: 'host_tool', name: 'focus_device', args: { id: 'P-101' } },
     }),
   ];
-  const client = {
-    openEvents: async () =>
-      (async function* stream() {
-        yield* events;
-        await new Promise<void>(() => {});
-      })(),
-    threadHistory: async () => ({
-      kind: 'ok',
-      result: { events: [], firstSeq: 0, throughSeq: 0, hasMore: false, legacy: false },
-    }),
-    slashList: async () => ({ kind: 'ok', commands: [] }),
+  const client = idleClient(events, {
     inputRespond: async (_threadId: string, params: unknown) => {
       responded.push(params);
       return reply.type === 'success'
         ? { type: 'success', id: 1, result: {} }
         : { type: 'error', id: 1, error: 'no_such_interrupt', message: '那顆中斷已經不在了' };
     },
-  } as unknown as WireClient;
+  });
   return { client, responded };
 }
 
