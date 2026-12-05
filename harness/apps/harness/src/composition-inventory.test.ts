@@ -85,7 +85,7 @@ describe('組合模式缺口的靜態清冊（#3474）', () => {
     const entry = target.entries[0]!;
     const source = readFileSync(entry, 'utf8');
     const mutated = source.replace(
-      'export function apply(ctx: Context, config: SystemPromptConfig): void {',
+      'apply(ctx: Context, config: SystemPromptConfig): void {',
       "$&\n  service(ctx, defineToken<{ ping(): void }>('nope', '1.0.0')).ping();",
     );
     expect(mutated).not.toBe(source);

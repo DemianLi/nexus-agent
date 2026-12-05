@@ -9,7 +9,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { createApprovalChannelProvider } from './cordis-registries.js';
 
-/** 消費者：`inject` 宣告必要依賴；`apply` 當下抓住服務。另一顆要的範圍不含 1.0.0（用來看契約檢查）。 */
 function consumers(captured: { held?: ApprovalChannelService }) {
   return {
     required: {
@@ -88,9 +87,7 @@ describe('提供者', () => {
     await loader.await();
     const held = captured.held;
     await loader.resolve('approval-channel').fiber?.ctx.fiber.dispose();
-    // root 上的服務確實撤了……
     expect(root?.get(approvalChannelToken.name, false)).toBeUndefined();
-    // ……但抓住的那份還答得出來（#1456 驗收 D 的同一個形狀）。
     expect(held?.current()).toEqual({ kind: 'human' });
   });
 });

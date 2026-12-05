@@ -49,7 +49,7 @@ type：`feat` `fix` `refactor` `perf` `test` `docs` `ci` `chore`，`develop → 
 
 本機跑 `python3 .github/scripts/check_dsh_cleanup.py` 印出第 1、3 條要填的列，貼進內文再補。補完內文不用推 commit，gate 會用新內文重判。
 
-程式碼裡的 dsh 引用數、註解裡的變更敘事用語，與 `harness/` 下非測試檔（`*.test.*`、`*.fixture.*` 以外，不含 vendor）import `@nexus/cordis*` 的檔數只降不升，由 [`.github/scripts/check_ratchets.py`](../.github/scripts/check_ratchets.py) 擋，基準在 [`.github/ratchets/`](../.github/ratchets/)；清掉引用的 PR 要在同一張把基準調低（`python3 .github/scripts/check_ratchets.py --write`），基準不能調高。
+程式碼裡的 dsh 引用數、註解裡的變更敘事用語，與 `harness/` 下 import `@nexus/cordis*` 的 TS／JS 檔數（檔名結尾 `.test.<副檔名>`、`.fixture.<副檔名>` 的不算，`*.test.helper.ts` 照算；不含 vendor）只降不升，由 [`.github/scripts/check_ratchets.py`](../.github/scripts/check_ratchets.py) 擋，基準在 [`.github/ratchets/`](../.github/ratchets/)；清掉引用的 PR 要在同一張把基準調低（`python3 .github/scripts/check_ratchets.py --write`），基準不能調高。
 
 ## ADR
 

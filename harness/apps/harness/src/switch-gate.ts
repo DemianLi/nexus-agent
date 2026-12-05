@@ -31,7 +31,7 @@ import { parse as parseYaml } from 'yaml';
 
 import { greenManifestSpecifiers } from './conformance-coverage.js';
 import { CONFIG_FORM_GAPS } from './kernel-conformance-config-form.js';
-import { asTreeModule, treeModule } from './cordis-system-prompt.js';
+import { asTreeModule, isTreeModule } from './cordis-system-prompt.js';
 import { isFunctionPluginModule } from './plugin-tree.js';
 import { ROW_RULES } from './plugin-row-rules.js';
 import type { RowRule } from './plugin-row-rules.js';
@@ -146,7 +146,6 @@ export async function loadPluginNamespaces(
   const loaded = new Map<string, LoadedNamespace>();
   for (const pkg of packages) {
     try {
-      // 跟樹載入時同一個替換：邏輯與上樹那一份分在兩處的套件，判的是上樹那一份。
       const namespace: unknown = asTreeModule(await import(pathToFileURL(pkg.entry).href));
       loaded.set(pkg.dir, { kind: 'loaded', namespace });
     } catch (error) {
@@ -301,8 +300,7 @@ export function callsCheckConformance(sourceText: string, fileName = 'file.test.
 function conformanceViolations(root: string, pkg: PluginPackage, namespace: unknown): string[] {
   const packageDir = resolve(root, pkg.dir);
   const files = testFilesOf(packageDir);
-  // 上樹那一份在 harness 的套件，一致性測試跟它放在一起。
-  if (namespace === treeModule) {
+  if (isTreeModule(namespace)) {
     files.push(resolve(root, 'harness/apps/harness/src/cordis-system-prompt.test.ts'));
   }
   const has = files.some((file) => callsCheckConformance(readFileSync(file, 'utf8'), file));

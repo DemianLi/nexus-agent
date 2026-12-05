@@ -131,7 +131,7 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
 八個內建登記處（`tools`、`projections`、`skills`、`commands`、`approval-channel`、`session`、`fs`、`agent-loop`）與 `system-prompt` 的
 提供者分兩層（#3622）：邏輯是定義套件 `./provider`（`system-prompt` 是插件套件本身）裡不依 Cordis 的類別；繼承 `ContractService`、讓登記隨登記者
 那一列撤的薄轉接層在 [`apps/harness`](../harness/apps/harness/src/cordis-registries.ts)（`cordis-registries.ts` 的 `createXxxProvider()`、
-`cordis-system-prompt.ts`），只給單進程與 CLI 的 Cordis 樹用，隨 #3469、#3470 刪。下文寫「提供者放某套件的 `./provider`」指邏輯那一層。
+`cordis-system-prompt.ts`），隨 #3469、#3470 刪。下文寫「提供者放某套件的 `./provider`」指邏輯那一層。
 
 - token 是一個值：`defineToken<ToolRegistry>('tools', '1.0.0')`。名字與型別綁在一起、由定義套件擁有，打錯名字或拿錯型別
   在 `tsc` 就停下（`token.test.ts` 的 `typePins`，用 `@ts-expect-error` 釘住）。字串鍵只留給框架內部。
@@ -302,7 +302,7 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
   **消費者**宣告 `^1.3.0`，並在 `apply` 裡檢查 `onResult` 存在（`1.2.0` 以前的提供者沒有它，缺就是**掛載失敗**而不是靜靜不交付，前例是 submit-record 對 `gate()`）。**折進去**：提供者記下登記者是哪一列，
   `RowContributions.resultListeners` → `registerFolded` 逐位進這條 thread 的 `registry.events.on('tools/result', l)`——**派發的時機與次序仍是核心圍堵的**
   （`tool/call` → 觀察者 → `tool/result`，觀察者的失敗被隔離），這一層只決定「誰聽」。工具與觀察者是**同一次折疊進同一條 thread**，所以之後列被卸載也不拆開。
-  次版號升級：宣告 `^1.2.0` 的 `submit-record`、`echo`、`ask-user` 不呼叫它，照常（`harness/apps/harness/src/cordis-registry-tools.test.ts` 的 `old-120` 消費者釘住）。
+  次版號升級：不呼叫它的消費者照常。
 - **工具接縫 2.5.0：逐條 thread 的工具來源**（`@nexus/tools`，#2533）。`ToolRegistry` 多一個**選配**方法 `threadSource(source, { services? })`：登記一個來源，宿主每組一條 thread 就在那一列
   折進 thread 的位置 await 它一次，交給它這條 thread 的 `ToolThread`：`register`、`gate`、`gateRules`（2.12.0 起）、`admit`、`section`（2.6.0 起）、`onDispose`、`logger`、`services.get` 與 `shared`。**消費者**宣告 `^2.5.0`（用 `section` 的宣告 `^2.6.0`），並在 `apply` 裡檢查
   `threadSource` 存在。**折進去**：`RowContributions.threadSources` → `registerFolded` 同步折完其餘各格之後，交給 `runThreadSources` 依序 await（所以來源讀得到同一列剛提供的服務，`plugin-fold-tree.test.ts` 釘住）（`harness/packages/nexus-tool-adapter/src/thread-source.ts`；授權表在宿主的 `harness/apps/harness/src/thread-service-grants.ts`）；

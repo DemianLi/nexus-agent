@@ -59,7 +59,6 @@ describe('@nexus/fs 的 Cordis 提供者', () => {
     expect(grabbed?.forCall(config)).toEqual({ kind: 'ambiguous', count: 2 });
     expect(seen).toEqual([config, config]);
 
-    // 提供者那一列卸載之後，抓在手上的服務仍可呼叫（方法是屬性閉包、不碰 `this.ctx`）。
     await context.loader.resolve('fs').fiber?.ctx.fiber.dispose();
     expect(grabbed?.forCall(config)).toEqual({ kind: 'ambiguous', count: 2 });
   });
@@ -139,8 +138,6 @@ describe('@nexus/fs 的 Cordis 提供者', () => {
     }
   });
 
-  // #1785 第 1 點（卡 #1774 驗收「契約版本」）：2.0.0 是破壞性改動，宣告舊範圍的消費者不能掛上新提供者（Loader 的 `inject` 檢查擋下）。
-  // 2.1.0（#1775）是向後相容的新增：`^2.0.0` 照樣掛得上，要新方法的消費者宣告 `^2.1.0`；2.2.0（#1919）同樣是新增，`^2.2.0` 掛得上，更新的 `^2.3.0` 掛不上。
   it.each([
     ['^1.0.0', false],
     ['^1.1.0', false],

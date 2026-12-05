@@ -17,7 +17,6 @@ const unit: ProjectionUnit<number, number> = {
 
 const config = z.strictObject({});
 
-/** 只相依 `@nexus/projections` 與 `@nexus/sdk` 的消費者（三角色紀律的消費者那一角）。 */
 const consumer = {
   name: 'projections-consumer',
   inject: injectOf(need(projectionsToken, '^1.0.0')),

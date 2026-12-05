@@ -1,8 +1,5 @@
 /**
- * agent loop 登記處的**邏輯**（三角色紀律的提供者那一角，決議 §3-4 第 16 條；#1474）。不依 Cordis：包成樹上服務的那一層在
- * `harness/apps/harness` 的 `cordis-registries.ts`（#3622）。
- *
- * 跟定義（`./index.ts`）分在兩個入口：消費者插件只 import 定義，不 import 這裡（測試要量真的登記內容時除外）。
+ * agent loop 登記處的**邏輯**（三角色紀律的提供者那一角，決議 §3-4 第 16 條；#1474）。
  *
  * ## 行程級、一列；只收 listener，不建 middleware
  *

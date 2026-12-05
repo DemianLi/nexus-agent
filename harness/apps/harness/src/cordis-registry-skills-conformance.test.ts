@@ -8,7 +8,6 @@ import { createSkillSourcesProvider } from './cordis-registries.js';
 
 const config = z.strictObject({});
 
-/** 只相依 `@nexus/skills` 與 `@nexus/sdk` 的消費者（三角色紀律的消費者那一角）。 */
 const consumer = {
   name: 'skill-sources-consumer',
   inject: injectOf(need(skillSourcesToken, '^1.0.0')),

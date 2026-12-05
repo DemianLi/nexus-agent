@@ -1,12 +1,5 @@
 /**
- * 各登記處包成 Cordis 服務的那一層（#3622）。登記處本體在各套件的 `./provider`，不依 Cordis；這裡只做兩件事：服務名與契約版本
- * 取自 token，以及讓每一筆登記隨**登記者那一列**撤掉。只給單進程與 CLI 的樹用，隨 #3469、#3470 一起刪。
- *
- * 每個 `createXxxProvider` 回的是登記處本體多掛一個 `Provider`（交給 Loader 當內建插件的類別），狀態每次呼叫都是新的。
- *
- * 逐列登記的方法裡 `this.ctx` 追蹤到呼叫者（消費者），登記者那一列的 id 取自它；本體放在閉包變數，不放 `this`。其餘服務的方法
- * 是**自己的屬性、閉包住本體**：消費者在 `apply` 當下抓住服務（traceable proxy），提供者那一列卸載之後開著的 thread 仍要能問它
- * （#1456 驗收 D 的同一個形狀）。
+ * 逐列登記的方法裡 `this.ctx` 追蹤到呼叫者（消費者），登記者那一列的 id 取自它。
  *
  * @module
  */
@@ -56,7 +49,6 @@ import type {
 import { ToolRegistrations } from '@nexus/tools/provider';
 import type { ToolRegistrationsOptions } from '@nexus/tools/provider';
 
-/** 呼叫者那一列的 id（Cordis 的列 id；沒有列就是插件名）。 */
 function sourceOf(ctx: Context): string {
   return ctx.fiber.entry?.id ?? ctx.fiber.runtime?.name ?? '(未知)';
 }
@@ -139,7 +131,6 @@ export function createCommandsProvider(): CommandsProviderHandle {
 
 export type FsLookupProviderHandle = Provided<FsLookupSource, FsLookupService>;
 
-/** 參數同 {@link FsLookupSource}。 */
 export function createFsLookupProvider(
   ...args: ConstructorParameters<typeof FsLookupSource>
 ): FsLookupProviderHandle {
@@ -189,7 +180,6 @@ export function createProjectionsProvider(): ProjectionsProviderHandle {
 
 export type SessionLookupProviderHandle = Provided<SessionRegistrations, SessionLookupService>;
 
-/** 參數同 {@link SessionRegistrations}。 */
 export function createSessionLookupProvider(
   lookup: (config: unknown) => SessionLookup,
 ): SessionLookupProviderHandle {
@@ -217,7 +207,7 @@ export function createSessionLookupProvider(
 
 /**
  * 落盤確認的服務（[#1606](https://github.com/DemianLi/nexus-agent/issues/1606)）。**做法由宿主交進來**：排空哪一張註冊表、
- * 從哪一個 store 讀回，是宿主的事實。它沒有登記處，只有這一層。
+ * 從哪一個 store 讀回，是宿主的事實。
  *
  * @param checkpoint - 宿主的做法，見 {@link SessionDurabilityService.checkpoint}。
  * @returns 交給 Loader 當內建列的類別。

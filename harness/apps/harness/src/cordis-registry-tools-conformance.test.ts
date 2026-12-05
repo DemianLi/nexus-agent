@@ -17,7 +17,6 @@ const echoTool = (name: string): StructuredToolInterface =>
 
 const config = z.strictObject({ name: z.string().default('probe_tool') });
 
-/** 只相依 `@nexus/tools` 與 `@nexus/sdk` 的消費者（三角色紀律的消費者那一角）。 */
 const consumer = {
   name: 'tools-consumer',
   inject: injectOf(need(toolsToken, '^2.0.0')),

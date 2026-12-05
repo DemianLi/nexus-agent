@@ -1,9 +1,3 @@
-/**
- * 抽出來的登記處本體，不經 Cordis 直接量（#3622）：撤銷函式只撤自己那一筆，以及形狀在 `prepare` 當下就驗、不等到寫入。
- *
- * @module
- */
-
 import { AgentLoopRegistry } from '@nexus/agent-loop/provider';
 import { CommandRegistrations } from '@nexus/commands/provider';
 import { SystemPromptRegistrations } from '@nexus/plugin-system-prompt';

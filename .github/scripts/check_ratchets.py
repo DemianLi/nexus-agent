@@ -33,7 +33,6 @@ TEST_FILE = re.compile(r'\.(?:test|fixture)\.[cm]?[jt]sx?$')
 
 
 def imports_cordis(path: str, text: str) -> bool:
-    """`harness/` 下的非測試檔（`*.test.*`、`*.fixture.*` 以外）有沒有 import `@nexus/cordis*`；註解行不算。"""
     if not path.startswith('harness/') or not path.endswith(SCRIPT_SOURCES) or TEST_FILE.search(path):
         return False
     return any(
@@ -50,7 +49,6 @@ RULES = {
     'narrative': '註解裡的變更敘事用語',
     'cordis': 'harness 非測試檔 import @nexus/cordis* 的檔',
 }
-# 後來才加的規則：基準檔裡可以不寫（＝0）；比對版的腳本還沒有它時，不比「基準只能降」。
 LATER_RULES = ('cordis',)
 Counts = dict[str, dict[str, int]]
 

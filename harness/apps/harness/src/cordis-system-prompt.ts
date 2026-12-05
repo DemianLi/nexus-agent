@@ -1,17 +1,15 @@
-/**
- * `system-prompt` 那一列在 Cordis 樹上的樣子（#3622）：邏輯在 `@nexus/plugin-system-prompt`，不依 Cordis；這裡把它包成
- * `systemPrompt` 服務與函式插件。宿主載入那個套件時換成 {@link treeModule}（{@link asTreeModule}），所以清單上的列名、設定與
- * manifest 照舊。只給單進程與 CLI 的樹用，隨 #3469、#3470 一起刪。
- *
- * @module
- */
-
 import type { Context } from '@nexus/cordis';
-import * as definition from '@nexus/plugin-system-prompt';
+import type * as Definition from '@nexus/plugin-system-prompt';
 import type { SystemPromptConfig } from '@nexus/plugin-system-prompt';
 import { ContractService } from '@nexus/sdk';
 import { SYSTEM_PROMPT_VARIABLE_NAMES, systemPromptToken } from '@nexus/system-prompt';
 import type { PromptSection, SystemPrompt, SystemPromptAssembly } from '@nexus/system-prompt';
+
+/** 載入到的 `@nexus/plugin-system-prompt` 命名空間。宿主不 import 插件的值，邏輯一律從這裡取。 */
+export type SystemPromptDefinition = typeof Definition;
+
+/** 與定義套件的 `hostMount` 同一個全域符號。 */
+const HOST_MOUNT = Symbol.for('nexus.host-mount.system-prompt');
 
 /** {@link createSystemPromptService} 的回傳：服務，與登記筆數（一致性套件的 `residue` 用）。 */
 export interface SystemPromptServiceHandle {
@@ -27,9 +25,13 @@ export interface SystemPromptServiceHandle {
  * 私有欄位在那個 receiver 上會拋。`section()`／`variable()` 用 `this.ctx.effect`，`this.ctx` 追蹤到呼叫者，所以登記隨**登記者
  * 那一列**撤；`assemble()` 一律不碰 `this.ctx`：列卸載之後宿主手上那份資料仍完整。
  *
+ * @param definition - 載入到的定義套件。
  * @param ctx - 這一列的 Cordis context。
  */
-export function createSystemPromptService(ctx: Context): SystemPromptServiceHandle {
+export function createSystemPromptService(
+  definition: SystemPromptDefinition,
+  ctx: Context,
+): SystemPromptServiceHandle {
   const registrations = new definition.SystemPromptRegistrations();
 
   class SystemPromptService extends ContractService<SystemPrompt> implements SystemPrompt {
@@ -56,52 +58,57 @@ export function createSystemPromptService(ctx: Context): SystemPromptServiceHand
 }
 
 /**
- * 掛上身分與 persona。{@link apply} 就是它；回傳 handle 是為了一致性套件量登記筆數。
+ * 掛上身分與 persona：提供 `systemPrompt` 服務，自己登記 `model`、`cwd` 兩個變數名與設定對應的段。
  *
- * 順序：**先驗再建**。設定的文字寫壞時，服務根本沒建起來（沒有任何東西需要撤）。
+ * **單一佔位，重名當場拋**：同名服務由 Cordis 在 `provide` 當場拋，後掛的那一列掉在 `apply`。
  *
+ * @param definition - 載入到的定義套件。
  * @param ctx - 這一列的 Cordis context。
  * @param config - 驗過的設定。
  * @throws {SystemPromptTemplateError} 見 `assertTemplatesValid`。
  */
-export function mount(ctx: Context, config: SystemPromptConfig): SystemPromptServiceHandle {
+export function mount(
+  definition: SystemPromptDefinition,
+  ctx: Context,
+  config: SystemPromptConfig,
+): SystemPromptServiceHandle {
   definition.assertTemplatesValid(config, SYSTEM_PROMPT_VARIABLE_NAMES);
-  const handle = createSystemPromptService(ctx);
+  const handle = createSystemPromptService(definition, ctx);
   for (const variable of SYSTEM_PROMPT_VARIABLE_NAMES) handle.service.variable(variable);
   for (const section of definition.systemPromptSectionsOf(config)) handle.service.section(section);
   return handle;
 }
 
-/**
- * 掛上身分與 persona：提供 `systemPrompt` 服務，自己登記 `model`、`cwd` 兩個變數名與設定對應的段。
- *
- * **每次掛載才有的狀態一律活在這裡**：設定是這一次掛載的，服務建在 `apply` 裡。
- *
- * **單一佔位，重名當場拋**：同名服務由 Cordis 在 `provide` 當場拋，後掛的那一列掉在 `apply`。
- *
- * @param ctx - 這一列的 Cordis context。
- * @param config - 驗過的設定。
- */
-export function apply(ctx: Context, config: SystemPromptConfig): void {
-  mount(ctx, config);
+function treeModuleOf(definition: SystemPromptDefinition) {
+  return {
+    name: definition.name,
+    inject: definition.inject,
+    Config: definition.Config,
+    manifest: definition.manifest,
+    apply(ctx: Context, config: SystemPromptConfig): void {
+      mount(definition, ctx, config);
+    },
+  };
 }
 
-/** 樹上那一份：定義套件的 `name`／`inject`／`Config`／`manifest`，加上這裡的 `apply`。 */
-export const treeModule = {
-  name: definition.name,
-  inject: definition.inject,
-  Config: definition.Config,
-  manifest: definition.manifest,
-  apply,
-};
+export type SystemPromptTreeModule = ReturnType<typeof treeModuleOf>;
 
-/**
- * 載入到的模組命名空間換成樹上要掛的那一份；認的是定義套件的 `hostMount` 記號，其餘原樣交回。
- *
- * @param namespace - `import()` 得到的命名空間。
- */
+const treeModules = new WeakMap<object, SystemPromptTreeModule>();
+const adapted = new WeakSet<object>();
+
 export function asTreeModule(namespace: unknown): unknown {
   if (typeof namespace !== 'object' || namespace === null) return namespace;
-  const marker = (namespace as { hostMount?: unknown }).hostMount;
-  return marker === definition.hostMount ? treeModule : namespace;
+  if ((namespace as { hostMount?: unknown }).hostMount !== HOST_MOUNT) return namespace;
+  let tree = treeModules.get(namespace);
+  if (tree === undefined) {
+    tree = treeModuleOf(namespace as SystemPromptDefinition);
+    treeModules.set(namespace, tree);
+    adapted.add(tree);
+  }
+  return tree;
+}
+
+/** `value` 是不是 {@link asTreeModule} 換出來的那一份。 */
+export function isTreeModule(value: unknown): boolean {
+  return typeof value === 'object' && value !== null && adapted.has(value);
 }

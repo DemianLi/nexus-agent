@@ -13,11 +13,9 @@
  * | `session-lookup` | 行程級的會話查找（`@nexus/session/provider`，#1463），契約服務，一列；**宿主給挑法**（行程裡每一條活著的 thread 綁上的註冊表，`thread-sessions.ts`），不是插件登記進來的 |
  * | `fs` | 行程級的 fs 查找（`@nexus/fs/provider`，#1466），契約服務，一列；**宿主給挑法**（同一張登記表、同一支 `pickBoundForCall`，每一筆登記同時帶這條 thread 的 fs 把手），不是插件登記進來的 |
  * | `pre-step` | 行程級的 `agent/pre-step` 登記處（`@nexus/agent-loop/provider`，#1474），契約服務，一列；插件登記 listener，**宿主**把登記者是某一列的那幾位建成 middleware 折進每條 thread（`pre-step-middleware.ts`） |
- * | `session-durability` | 行程級的落盤確認（`@nexus/session/provider`，#1606），契約服務，一列；**只在清單掛著落盤時才有**（{@link TreeInput.durable}），做法由宿主給（這棵樹的註冊表登記＋{@link PluginTree.bindDurableStore} 交進來的 store） |
+ * | `session-durability` | 行程級的落盤確認（`cordis-registries.ts`，#1606），契約服務，一列；**只在清單掛著落盤時才有**（{@link TreeInput.durable}），做法由宿主給（這棵樹的註冊表登記＋{@link PluginTree.bindDurableStore} 交進來的 store） |
  * | `include` | vendor 的 Include：讀出貨的 `cordis.yml`，疊上 patch，把樹掛起來 |
  * | `include:<id>` | Include 底下的列，模組有 `manifest` 匯出的才上樹 |
- *
- * 表裡的 `./provider` 指各登記處的邏輯；包成樹上服務的那一層在 `cordis-registries.ts`（#3622）。
  *
  * ## 清單怎麼進樹
  *

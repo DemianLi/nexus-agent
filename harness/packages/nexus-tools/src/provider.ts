@@ -1,8 +1,5 @@
 /**
- * 工具登記處的**邏輯**（三角色紀律的提供者那一角，決議 §3-4 第 16 條；#1416 PR 2）。不依 Cordis：包成樹上服務的那一層在
- * `harness/apps/harness` 的 `cordis-registries.ts`（#3622）。
- *
- * 跟定義（`./index.ts`）分在兩個入口：消費者插件只 import 定義，不 import 這裡（測試要量真的登記內容時除外）。
+ * 工具登記處的**邏輯**（三角色紀律的提供者那一角，決議 §3-4 第 16 條；#1416 PR 2）。
  *
  * ## 行程級、一列
  *
@@ -55,7 +52,6 @@ export interface ToolThreadSourceEntry {
   readonly source: string;
 }
 
-/** {@link ToolRegistrations} 的選項。 */
 export interface ToolRegistrationsOptions {
   /**
    * `tools.concludeTurn(toolName)` 要委派給的實作（契約 `1.4.0`，#1607）：宿主傳 `@nexus/core` 的 `concludeTurn`。
@@ -152,7 +148,6 @@ export class ToolRegistrations {
   readonly threadSources = (): readonly ToolThreadSourceEntry[] => [...this.#threadSources];
 }
 
-/** 推進清單，回只撤這一筆的函式。 */
 function append<T>(list: T[], entry: T): () => void {
   list.push(entry);
   return () => {

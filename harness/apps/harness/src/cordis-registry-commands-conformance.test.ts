@@ -8,7 +8,6 @@ import { createCommandsProvider } from './cordis-registries.js';
 
 const config = z.strictObject({});
 
-/** 只相依 `@nexus/commands` 與 `@nexus/sdk` 的消費者（三角色紀律的消費者那一角）。 */
 const consumer = {
   name: 'commands-consumer',
   inject: injectOf(need(commandsToken, '^1.0.0')),

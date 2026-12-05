@@ -3,16 +3,14 @@
  *
  * ## 形狀（#1477：第十一顆搬上 Cordis 樹的插件，第一顆必掛列）
  *
- * 具名匯出 `name`／`inject`／`Config`／`manifest`，**沒有 default**，也**沒有 `apply`**：這裡是設定、段與服務的邏輯，不依 Cordis；樹上
- * 那一列的 `apply` 在 `harness/apps/harness` 的 `cordis-system-prompt.ts`，宿主載入本模組時依 {@link hostMount} 換成它（#3622）。
- * 相依是 `@nexus/sdk`、`@nexus/system-prompt`（服務的定義）與 `zod`：**沒有一行 `@nexus/core`**（決議 §3-4 第 17 條；#1420 的 lint
- * 規則擋它）。
+ * 具名匯出 `name`／`inject`／`Config`／`manifest`，**沒有 default**。相依是 `@nexus/sdk`、`@nexus/system-prompt`（服務的定義）
+ * 與 `zod`：**沒有一行 `@nexus/core`**（決議 §3-4 第 17 條；#1420 的 lint 規則擋它）。
  *
  * - **提供一個服務**：`systemPrompt`（`@nexus/system-prompt` 1.2.0），登記內容在 {@link SystemPromptRegistrations}。
  *   **這一列的設定是服務自己的設定**：這個服務建好之後自己登記 {@link systemPromptSectionsOf} 的段，
  *   日後 `plan-mode`、`sandbox-policy`、`goal` 遷移時對同一個服務登記它們自己的段。
  * - **宿主消費它，而且取的是快照**：宿主在組 thread 時 `assemble()` 一次，拿各段的原文，之後每次模型呼叫只代入變數、渲染成請求
- *   （`harness/apps/harness/src/system-prompt-middleware.ts`）。所以服務的 `assemble()` 不碰 `this.ctx`，列卸載之後宿主手上的資料仍完整。
+ *   （`harness/apps/harness/src/system-prompt-middleware.ts`）。所以列卸載之後宿主手上的資料仍完整。
  *   前後綴**前置／附加**的渲染住在宿主那一側，不在這裡：渲染要訊息型別與 `wrapModelCall`，插件的 `src` 不 import `@nexus/core`，
  *   也不依賴 `langchain`。
  *
@@ -25,8 +23,8 @@
  * 都拋**，不會把字面的 `{{…}}` 送給模型——一份寫壞的提示詞比一個大聲的失敗更糟。單獨一個 `{{` 而後面沒有 `}}`
  * 是普通的字；代入進去的值不會再被掃一次。
  *
- * **掛載當下驗語法與名字，值每次模型呼叫才取**（#1477 Q2 (a)）：這一列自己登記 `model`、`cwd` 兩個名字，`apply` 裡先用一組
- * 空值把部署方寫的文字走一遍，寫壞的設定（`{{modle}}`、`{{a b}}`）當場拋 → 這一列掉 → 必掛 → 起不來，跟 #720 一樣；訊息（`SystemPromptTemplateError`）
+ * **掛載當下驗語法與名字，值每次模型呼叫才取**（#1477 Q2 (a)）：這一列自己登記 `model`、`cwd` 兩個名字，掛載當下先用一組
+ * 空值把部署方寫的文字走一遍（{@link assertTemplatesValid}），寫壞的設定（`{{modle}}`、`{{a b}}`）當場拋 → 這一列掉 → 必掛 → 起不來，跟 #720 一樣；訊息（`SystemPromptTemplateError`）
  * 逐字不變。我們的名字在掛載當下就全部知道，所以不必等到第一輪才全面失敗。
  * 值（`model`、`cwd`）是宿主每次呼叫交的：`model` 跟著那一步實際用的模型走（#723）。
  *

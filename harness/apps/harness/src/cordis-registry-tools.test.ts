@@ -54,7 +54,6 @@ const gatingConsumer = {
   },
 };
 
-/** 登記資料形式閘門的消費者；`ruleSet` 是登記當下交出去的那一份，登記完就在原地改掉它。 */
 const ruleSetConsumer = {
   name: 'tools-rule-set-consumer',
   inject: injectOf(need(toolsToken, '^2.0.0')),

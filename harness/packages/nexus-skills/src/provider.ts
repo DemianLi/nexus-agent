@@ -1,8 +1,5 @@
 /**
- * 技能來源登記處的**邏輯**（三角色紀律的提供者那一角，決議 §3-4 第 16 條；#1446）。不依 Cordis：包成樹上服務的那一層在
- * `harness/apps/harness` 的 `cordis-registries.ts`（#3622）。
- *
- * 跟定義（`./index.ts`）分在兩個入口：消費者插件只 import 定義，不 import 這裡（測試要量真的登記內容時除外）。
+ * 技能來源登記處的**邏輯**（三角色紀律的提供者那一角，決議 §3-4 第 16 條；#1446）。
  *
  * ## 行程級、一列；只收路徑，不掃描
  *
@@ -62,7 +59,6 @@ export class SkillSourceRegistrations {
       const slot: SkillSourceEntry = { path, source };
       this.#slots.set(normalized, slot);
       return () => {
-        // 只撤自己那一筆：同一個目錄被別的登記者拿走之後，這支 disposer 什麼也不動。
         if (this.#slots.get(normalized) === slot) this.#slots.delete(normalized);
       };
     };

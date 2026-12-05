@@ -8,7 +8,6 @@ import { createAgentLoopProvider } from './cordis-registries.js';
 
 const config = z.strictObject({});
 
-/** 只相依 `@nexus/agent-loop` 與 `@nexus/sdk` 的消費者（三角色紀律的消費者那一角）。 */
 const consumer = {
   name: 'agent-loop-consumer',
   inject: injectOf(need(agentLoopToken, '^1.0.0')),

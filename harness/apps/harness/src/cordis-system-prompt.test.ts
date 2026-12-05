@@ -1,9 +1,3 @@
-/**
- * `system-prompt` 上樹那一份的測試：服務的快照語意、掛載當下的驗證、一致性套件（#720、#1477；#3622）。
- *
- * @module
- */
-
 import { Context } from '@nexus/cordis';
 import type { Context as CordisContext } from '@nexus/cordis';
 import Loader from '@nexus/cordis-plugin-loader';
@@ -24,12 +18,13 @@ import {
 import type { SystemPrompt } from '@nexus/system-prompt';
 import { describe, expect, it } from 'vitest';
 
-import { asTreeModule, mount, treeModule } from './cordis-system-prompt.js';
-import type { SystemPromptServiceHandle } from './cordis-system-prompt.js';
+import { asTreeModule, isTreeModule, mount } from './cordis-system-prompt.js';
+import type { SystemPromptServiceHandle, SystemPromptTreeModule } from './cordis-system-prompt.js';
+
+const treeModule = asTreeModule(definition) as SystemPromptTreeModule;
 
 type ServiceOnRoot = SystemPrompt & { provider: string; contractVersion: string };
 
-/** 一棵只有 system-prompt 這一列的樹（設定可換）；回傳樹上取得的服務。 */
 async function boot(config: unknown = {}, row = 'system-prompt') {
   const root = new Context();
   await root.plugin(Loader);
@@ -48,9 +43,8 @@ describe('一致性套件：真的 Loader', () => {
     let latest: SystemPromptServiceHandle | undefined;
     const wrapped = {
       ...treeModule,
-      // 量的是真的 `mount`（`apply` 就是它）：把它回的把手留下來，residue 讀把手的登記筆數。
       apply(ctx: CordisContext, config: definition.SystemPromptConfig): void {
-        latest = mount(ctx, config);
+        latest = mount(definition, ctx, config);
       },
     };
     const failures = await checkConformance({
@@ -126,7 +120,6 @@ describe('掛上之後', () => {
       '前',
       '後',
     ]);
-    // 卸載之後再問，登記已隨列撤掉：空的，不是舊資料。
     expect(await service.assemble()).toEqual({ sections: [], variables: [] });
   });
 
@@ -273,7 +266,7 @@ describe('mount 先驗再建', () => {
   it('樣板寫壞：拋出去，服務根本沒建', async () => {
     const root = new Context();
     try {
-      expect(() => mount(root, { personaPrefix: '{{nope}}' } as never)).toThrow(
+      expect(() => mount(definition, root, { personaPrefix: '{{nope}}' } as never)).toThrow(
         SystemPromptTemplateError,
       );
       expect(root.get(systemPromptToken.name, false)).toBeUndefined();
@@ -286,6 +279,8 @@ describe('mount 先驗再建', () => {
 describe('asTreeModule', () => {
   it('只換帶 hostMount 記號的命名空間，其餘（含空值與別的記號）原樣交回', () => {
     expect(asTreeModule(definition)).toBe(treeModule);
+    expect(isTreeModule(treeModule)).toBe(true);
+    expect(isTreeModule(definition)).toBe(false);
     const other = { hostMount: Symbol('other') };
     for (const value of [null, undefined, 'x', other]) expect(asTreeModule(value)).toBe(value);
   });
