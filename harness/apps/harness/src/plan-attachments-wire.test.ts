@@ -15,18 +15,17 @@ import { join } from 'node:path';
 
 import type { SessionEvent, SessionRegistry } from '@nexus/core';
 import { PLAN_COMMAND_NAME, PLAN_OFF_ATTACHMENTS_MESSAGE } from '@nexus/plugin-plan-mode';
-import { createWireClient } from '@nexus/wire';
 import type { PromptAttachment } from '@nexus/wire';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createCliAgent } from './assembly-root.js';
 import { AttachmentStore, attachmentsRootOf } from './attachment-store.js';
 import {
-  loopbackRequest,
   shippedPlugins,
   TEST_BROWSER_AUTH,
   withScriptedModel,
   withoutTimeContext,
+  wireClientOver,
 } from './fixtures.js';
 import { createWireHandler } from './wire-handler.js';
 
@@ -64,10 +63,7 @@ async function connect() {
       },
     }),
   });
-  const client = createWireClient({
-    baseUrl: 'http://plan-attachments.test',
-    fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-  });
+  const client = wireClientOver(handler, 'http://plan-attachments.test');
   const events = (): readonly SessionEvent[] => registry?.root.events ?? [];
   return { client, handler, events };
 }

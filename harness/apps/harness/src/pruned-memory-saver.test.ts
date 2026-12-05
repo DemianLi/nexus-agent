@@ -5,7 +5,6 @@ import type { Checkpoint, CheckpointMetadata } from '@langchain/langgraph-checkp
 import type { ConversationState, Event, WireClient } from '@nexus/wire';
 import {
   appendDecision,
-  createWireClient,
   emptyConversation,
   reduceConversation,
   uniformDecisions,
@@ -16,9 +15,9 @@ import { z } from 'zod';
 import {
   approvalAt,
   emptyCommandPoint,
-  loopbackRequest,
   noSessions,
   TEST_BROWSER_AUTH,
+  wireClientOver,
 } from './fixtures.js';
 import { PrunedMemorySaver, RETAINED_CHECKPOINTS, RUN_DURABILITY } from './pruned-memory-saver.js';
 import { ScriptedChatModel } from './scripted-model.js';
@@ -189,10 +188,7 @@ function connect(agent: PumpAgent) {
   });
   return {
     handler,
-    client: createWireClient({
-      baseUrl: BASE_URL,
-      fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-    }),
+    client: wireClientOver(handler, BASE_URL),
   };
 }
 

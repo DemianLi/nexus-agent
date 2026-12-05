@@ -39,6 +39,7 @@ import {
   noSessions,
   TEST_BROWSER_AUTH,
   untilTurnsEnd,
+  wireClientOver,
 } from './fixtures.js';
 import { PNG_7X5 } from './image-fixtures.js';
 import { createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
@@ -668,10 +669,7 @@ describe('不支援附件的組裝', () => {
         };
       },
     });
-    const client = createWireClient({
-      baseUrl: BASE_URL,
-      fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-    });
+    const client = wireClientOver(handler, BASE_URL);
     try {
       expect(await client.runStart(THREAD, '圖', { attachments: [IMAGE] })).toMatchObject({
         type: 'error',

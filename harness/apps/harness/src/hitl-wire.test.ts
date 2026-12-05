@@ -3,7 +3,6 @@ import { adaptLangGraph } from '@nexus/core';
 import type { ConversationState, Event, WireClient } from '@nexus/wire';
 import {
   appendDecision,
-  createWireClient,
   emptyConversation,
   reduceConversation,
   uniformDecisions,
@@ -19,10 +18,10 @@ import {
   approvalAt,
   approvalToolNames,
   emptyCommandPoint,
-  loopbackRequest,
   noSessions,
   TEST_BROWSER_AUTH,
   settled,
+  wireClientOver,
 } from './fixtures.js';
 import { createWireHandler } from './wire-handler.js';
 
@@ -88,10 +87,7 @@ function connect(agent: PumpAgent) {
   });
   return {
     handler,
-    client: createWireClient({
-      baseUrl: BASE_URL,
-      fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-    }),
+    client: wireClientOver(handler, BASE_URL),
   };
 }
 

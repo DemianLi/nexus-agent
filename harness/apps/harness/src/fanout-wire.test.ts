@@ -31,22 +31,20 @@ import { CONCURRENCY_SAFE_METADATA_KEY } from '@nexus/core';
 import { MemorySaver } from '@langchain/langgraph';
 import type { PluginEntry } from '@nexus/core';
 import type { ConversationState, Event, WireClient } from '@nexus/wire';
-import { createWireClient, emptyConversation, uniformDecisions } from '@nexus/wire';
+import { emptyConversation, uniformDecisions } from '@nexus/wire';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { createNexusAgent } from './agent-factory.js';
 import {
   approvalAt,
   approvalToolNames,
-  emptyCommandPoint,
-  loopbackRequest,
   noSessions,
-  TEST_BROWSER_AUTH,
   pullUntil,
   settled,
+  wireHandlerOver,
+  wireClientOver,
 } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
-import { createWireHandler } from './wire-handler.js';
 
 const BASE_URL = 'http://fanout.test';
 
@@ -124,19 +122,8 @@ async function open(threadId: string, tools: readonly string[]): Promise<Session
     checkpointer: new MemorySaver(),
     plugins: [spyPlugin(tools), gatePlugin(tools)],
   });
-  const handler = createWireHandler({
-    auth: TEST_BROWSER_AUTH,
-    createAgent: async () => ({
-      agent: built.agent,
-      attachSessions: noSessions,
-      commands: emptyCommandPoint(),
-      dispose: built.dispose,
-    }),
-  });
-  const client = createWireClient({
-    baseUrl: BASE_URL,
-    fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-  });
+  const handler = wireHandlerOver(built, { attachSessions: noSessions });
+  const client = wireClientOver(handler, BASE_URL);
   const events = await client.openEvents(threadId);
   await client.runStart(threadId, '動手');
   return {

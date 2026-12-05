@@ -59,6 +59,7 @@ import {
   shippedPlugins,
   TEST_BROWSER_AUTH,
   withScriptedModel,
+  wireClientOver,
 } from './fixtures.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
@@ -151,10 +152,7 @@ async function present(
       }),
     }),
   });
-  const client = createWireClient({
-    baseUrl: BASE_URL,
-    fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-  });
+  const client = wireClientOver(handler, BASE_URL);
   try {
     const events = await client.openEvents(THREAD_ID);
     await client.runStart(THREAD_ID, '交付吧。');

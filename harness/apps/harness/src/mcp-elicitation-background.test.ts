@@ -12,21 +12,12 @@ import { fileURLToPath } from 'node:url';
 import { MemorySaver } from '@langchain/langgraph';
 import { createHostServicesPlugin } from '@nexus/core';
 import type { PluginEntry, SessionEvent, SessionRegistry } from '@nexus/core';
-import { createWireClient } from '@nexus/wire';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { createNexusAgent } from './agent-factory.js';
 import { mcpRows, stdioConnection } from './mcp-rows.fixture.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
-import {
-  emptyCommandPoint,
-  loopbackRequest,
-  shippedPlugins,
-  TEST_BROWSER_AUTH,
-  until,
-} from './fixtures.js';
+import { shippedPlugins, until, wireHandlerOver, wireClientOver } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
-import { composeAttachSessions } from './session-attach.js';
-import { createWireHandler } from './wire-handler.js';
 
 const SERVER = fileURLToPath(
   new URL('../../../packages/nexus-plugin-mcp/src/modern-stdio-server.ts', import.meta.url),
@@ -96,23 +87,11 @@ it('背景子代理的工具被反問：系統回絕、工具照常回傳、子�
     backgroundSubagents: {},
   });
   let sessions: SessionRegistry | undefined;
-  const handler = createWireHandler({
-    auth: TEST_BROWSER_AUTH,
-    createAgent: async () => ({
-      agent: built.agent,
-      commands: emptyCommandPoint(),
-      stepInbox: built.stepInbox,
-      attachSessions: (registry, backgroundPort) => {
-        sessions = registry;
-        return composeAttachSessions(built)(registry, backgroundPort);
-      },
-      dispose: built.dispose,
-    }),
+  const handler = wireHandlerOver(built, {
+    onSessions: (registry) => (sessions = registry),
+    stepInbox: built.stepInbox,
   });
-  const client = createWireClient({
-    baseUrl: 'http://bg-elicit.test',
-    fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-  });
+  const client = wireClientOver(handler, 'http://bg-elicit.test');
   const events = await client.openEvents('bg-elicit-thread');
   const draining = (async () => {
     for (;;) {

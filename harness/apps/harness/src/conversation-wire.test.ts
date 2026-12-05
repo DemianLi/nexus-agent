@@ -3,7 +3,7 @@ import { adaptLangGraph } from '@nexus/core';
 import { tool } from '@langchain/core/tools';
 import { MemorySaver } from '@langchain/langgraph';
 import type { ConversationState, Event, WireChannel } from '@nexus/wire';
-import { createWireClient, emptyConversation, reduceConversation } from '@nexus/wire';
+import { emptyConversation, reduceConversation } from '@nexus/wire';
 import { createDeepAgent, StateBackend } from 'deepagents';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -14,9 +14,9 @@ import {
   approvalAt,
   approvalToolNames,
   emptyCommandPoint,
-  loopbackRequest,
   noSessions,
   TEST_BROWSER_AUTH,
+  wireClientOver,
 } from './fixtures.js';
 import { createWireHandler } from './wire-handler.js';
 
@@ -90,10 +90,7 @@ function connect(agent: PumpAgent) {
   });
   return {
     handler,
-    client: createWireClient({
-      baseUrl: BASE_URL,
-      fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-    }),
+    client: wireClientOver(handler, BASE_URL),
   };
 }
 

@@ -24,7 +24,6 @@ import type { ConversationState, Event, PendingQuestion, WireClient } from '@nex
 import {
   answerResponse,
   cancelResponse,
-  createWireClient,
   emptyConversation,
   isQuestionPending,
   reduceAll,
@@ -36,17 +35,14 @@ import { PrunedMemorySaver } from './pruned-memory-saver.js';
 import { createNexusAgent } from './agent-factory.js';
 import { historyFrames, historyPage } from './conversation-history.js';
 import {
-  emptyCommandPoint,
   humanChannelPlugin,
-  loopbackRequest,
-  TEST_BROWSER_AUTH,
   testPlanModePlugin,
   pullUntil,
+  wireHandlerOver,
+  wireClientOver,
 } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { DEFAULT_TOOL_TEXT_MAX_BYTES } from './settings/tool-text.js';
-import { createWireHandler } from './wire-handler.js';
-import { composeAttachSessions } from './session-attach.js';
 
 const BASE_URL = 'http://plan-review.test';
 const PLAN = '# 計劃\n\n先看再改。';
@@ -87,23 +83,11 @@ async function open(
   });
   // 日誌接在 pump 自己那一份註冊表上，同 `ask-user-wire.test.ts`：另建一份的話計劃模式折的是別人。
   let sessions: SessionRegistry | undefined;
-  const handler = createWireHandler({
-    auth: TEST_BROWSER_AUTH,
-    createAgent: async () => ({
-      agent: built.agent,
-      ...(built.stepInbox && { stepInbox: true }),
-      commands: emptyCommandPoint(),
-      attachSessions: (registry, backgroundPort) => {
-        sessions = registry;
-        return composeAttachSessions(built)(registry, backgroundPort);
-      },
-      dispose: built.dispose,
-    }),
+  const handler = wireHandlerOver(built, {
+    onSessions: (registry) => (sessions = registry),
+    stepInbox: built.stepInbox,
   });
-  const client = createWireClient({
-    baseUrl: BASE_URL,
-    fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-  });
+  const client = wireClientOver(handler, BASE_URL);
   const events = await client.openEvents(threadId);
   await client.runStart(threadId, '幫我改一下');
   return {

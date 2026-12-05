@@ -25,7 +25,6 @@ import { createCommandExecutor } from '@nexus/commands/executor';
 import type { AiEntry, ConversationState, Event, WireClient } from '@nexus/wire';
 import {
   appendDecision,
-  createWireClient,
   emptyConversation,
   reduceAll,
   reduceConversation,
@@ -40,9 +39,9 @@ import { createFeedbackPlugin } from './feedback.fixture.js';
 import {
   TEST_BROWSER_AUTH,
   approvalAt,
-  loopbackRequest,
   shippedPlugins,
   settled,
+  wireClientOver,
 } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
@@ -116,11 +115,7 @@ async function line(
     }),
   });
   opened.push(handler);
-  const connect = () =>
-    createWireClient({
-      baseUrl: BASE_URL,
-      fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-    });
+  const connect = () => wireClientOver(handler, BASE_URL);
   return {
     model,
     handler,
@@ -635,10 +630,7 @@ describe('/feedback 與零 plugin 設定', () => {
       }),
     });
     opened.push(handler);
-    const client = createWireClient({
-      baseUrl: BASE_URL,
-      fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-    });
+    const client = wireClientOver(handler, BASE_URL);
     return { built, client, log: () => captured! };
   }
 

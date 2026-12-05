@@ -10,10 +10,9 @@
 
 import { createRegistry, HUMAN_MESSAGE_LIMIT_CHARS, mentionHintText } from '@nexus/core';
 import type { AgentLoopKind, SessionEvent } from '@nexus/core';
-import { createWireClient } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { foldTurn, loopbackRequest, serveClient, TEST_BROWSER_AUTH, until } from './fixtures.js';
+import { foldTurn, serveClient, TEST_BROWSER_AUTH, until, wireClientOver } from './fixtures.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import type { PumpAgent } from './thread-pump.js';
@@ -89,10 +88,7 @@ describe('wire handler 照 agentLoop 拒收', () => {
       }),
     });
     opened.push(handler);
-    const client = createWireClient({
-      baseUrl: 'http://size.test',
-      fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-    });
+    const client = wireClientOver(handler, 'http://size.test');
     const types = () => (pumpLog?.() ?? []).map((event) => event.type);
     return { client, types };
   }

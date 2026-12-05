@@ -47,7 +47,15 @@ import type { WireMessage } from './log-derived-history.fixture.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { serverLogBody, serverLogLevel } from './server-log-line.js';
 import { scriptedModelPlugin } from './settings/scripted-model.js';
-import type { AttachSessions } from './session-attach.js';
+import { composeAttachSessions } from './session-attach.js';
+import type { AttachSessions, SessionAttachers } from './session-attach.js';
+import { createWireHandler } from './wire-handler.js';
+import type {
+  IdleSweepingWireHandler,
+  ThreadAgent,
+  WireHandler,
+  WireHandlerOptions,
+} from './wire-handler.js';
 import { systemPromptDefaultsEntry } from './system-prompt-middleware.js';
 
 /**
@@ -739,4 +747,40 @@ export function wireTextOf(message: WireMessage): string {
   return (message.content as { type?: unknown; text?: unknown }[])
     .map((block) => (block.type === 'text' && typeof block.text === 'string' ? block.text : ''))
     .join('');
+}
+
+export function wireClientOver(handler: Pick<WireHandler, 'handle'>, baseUrl: string): WireClient {
+  return createWireClient({
+    baseUrl,
+    fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
+  });
+}
+
+/** 沒傳 `attachSessions` 時照產品那樣接日誌（`composeAttachSessions`）。 */
+export function wireHandlerOver(
+  built: SessionAttachers & Pick<ThreadAgent, 'agent' | 'dispose'>,
+  options: {
+    onSessions?: (sessions: Parameters<AttachSessions>[0]) => void;
+    commands?: ThreadAgent['commands'];
+    attachSessions?: AttachSessions;
+    stepInbox?: boolean;
+    turnClock?: WireHandlerOptions['turnClock'];
+  } = {},
+): IdleSweepingWireHandler {
+  return createWireHandler({
+    auth: TEST_BROWSER_AUTH,
+    ...(options.turnClock !== undefined && { turnClock: options.turnClock }),
+    createAgent: async () => ({
+      agent: built.agent,
+      commands: options.commands ?? emptyCommandPoint(),
+      ...(options.stepInbox !== undefined && { stepInbox: options.stepInbox }),
+      attachSessions:
+        options.attachSessions ??
+        ((sessions, backgroundPort) => {
+          options.onSessions?.(sessions);
+          return composeAttachSessions(built)(sessions, backgroundPort);
+        }),
+      dispose: built.dispose,
+    }),
+  });
 }

@@ -27,7 +27,6 @@ import {
   appendAnswers,
   appendQuestionCancel,
   cancelResponse,
-  createWireClient,
   emptyConversation,
   isQuestionPending,
   reduceConversation,
@@ -38,17 +37,14 @@ import { PrunedMemorySaver } from './pruned-memory-saver.js';
 import { createNexusAgent } from './agent-factory.js';
 import { historyFrames } from './conversation-history.js';
 import {
-  emptyCommandPoint,
   humanChannelPlugin,
-  loopbackRequest,
-  TEST_BROWSER_AUTH,
   pullUntil,
   settled,
+  wireHandlerOver,
+  wireClientOver,
 } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
-import { createWireHandler } from './wire-handler.js';
 import { DEFAULT_TOOL_TEXT_MAX_BYTES } from './settings/tool-text.js';
-import { composeAttachSessions } from './session-attach.js';
 
 const BASE_URL = 'http://ask.test';
 
@@ -86,22 +82,8 @@ async function open(threadId: string): Promise<Session> {
   // 另外建一份的話圍堵寫的是別人，pump 一顆 `tool/result` 都收不到——工具卡的終態就退回只看基座的
   // frame，#439 的結果文字也不會出現。產品路徑（`serve-run.ts`）走的就是這一條。
   let sessions: SessionRegistry | undefined;
-  const handler = createWireHandler({
-    auth: TEST_BROWSER_AUTH,
-    createAgent: async () => ({
-      agent: built.agent,
-      commands: emptyCommandPoint(),
-      attachSessions: (registry, backgroundPort) => {
-        sessions = registry;
-        return composeAttachSessions(built)(registry, backgroundPort);
-      },
-      dispose: built.dispose,
-    }),
-  });
-  const client = createWireClient({
-    baseUrl: BASE_URL,
-    fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-  });
+  const handler = wireHandlerOver(built, { onSessions: (registry) => (sessions = registry) });
+  const client = wireClientOver(handler, BASE_URL);
   const events = await client.openEvents(threadId);
   await client.runStart(threadId, '幫我登記一位訪客');
   return {
