@@ -248,6 +248,19 @@ class Gate(unittest.TestCase):
                 self.assertIn(job, skipped)
                 self.assertIn(job, required)
 
+    def test_judges_these_jobs_by_their_result(self) -> None:
+        """不在上面那條迴圈裡的 job：結果經 env 交給判斷段，並被要求 success 或 skipped。"""
+        for job, key in (
+            ('sandbox-spawner', 'SANDBOX_SPAWNER'),
+            ('sandbox-spawner-arm64', 'SANDBOX_SPAWNER_ARM64'),
+            ('e2e-single', 'E2E_SINGLE'),
+            ('e2e-per-thread', 'E2E_PER_THREAD'),
+        ):
+            with self.subTest(job=job):
+                self.assertEqual(self.step['env'][key], f'${{{{ needs.{job}.result }}}}')
+                self.assertIn(f'[ "${key}" = "success" ] || fail', self.step['run'])
+                self.assertIn(f'[ "${key}" = "skipped" ] || fail', self.step['run'])
+
     def test_skips_only_when_plan_already_decided(self) -> None:
         """plan 成功、輕的模式、rust 為 false、其餘全是 skipped 才不起 job，少一個就照跑。"""
         cond = ' '.join(self.gate['if'].split())
@@ -421,13 +434,9 @@ class E2ePerThread(unittest.TestCase):
         single = next(s for s in self.ci['jobs']['e2e-single']['steps'] if s.get('name') == '建置 lib 與 web')
         self.assertEqual(self.steps['建置 lib 與 web']['run'], single['run'])
 
-    def test_only_in_the_post_merge_run_and_judged_by_gate(self) -> None:
+    def test_only_in_the_post_merge_run(self) -> None:
         self.assertEqual(self.job['if'], 'inputs.full')
         self.assertEqual(self.job['needs'], 'plan')
-        step = next(s for s in self.ci['jobs']['gate']['steps'] if s.get('name') == '彙總')
-        self.assertEqual(step['env']['E2E_PER_THREAD'], '${{ needs.e2e-per-thread.result }}')
-        self.assertIn('[ "$E2E_PER_THREAD" = "success" ] || fail', step['run'])
-        self.assertIn('[ "$E2E_PER_THREAD" = "skipped" ] || fail', step['run'])
 
 
 class E2eNative(unittest.TestCase):
@@ -854,9 +863,6 @@ class SandboxSpawner(unittest.TestCase):
         self.assertNotIn('with', use, 'arm64 不出貨，不打 bundle')
         step = next(s for s in self.ci['jobs']['gate']['steps'] if s.get('name') == '彙總')
         self.assertEqual(step['env']['FULL'], '${{ inputs.full }}')
-        self.assertEqual(step['env']['SANDBOX_SPAWNER_ARM64'], '${{ needs.sandbox-spawner-arm64.result }}')
-        self.assertIn('[ "$SANDBOX_SPAWNER_ARM64" = "success" ] || fail', step['run'])
-        self.assertIn('[ "$SANDBOX_SPAWNER_ARM64" = "skipped" ] || fail', step['run'])
 
     def test_release_packs_the_x64_bundle_and_only_builds_arm64(self) -> None:
         jobs = load(CI.with_name('release.yml'))['jobs']
@@ -902,10 +908,6 @@ class SandboxSpawner(unittest.TestCase):
     def test_gate_judges_it_by_the_rust_flag(self) -> None:
         step = next(s for s in self.ci['jobs']['gate']['steps'] if s.get('name') == '彙總')
         self.assertEqual(step['env']['RUST'], '${{ needs.plan.outputs.rust }}')
-        self.assertEqual(step['env']['SANDBOX_SPAWNER'], '${{ needs.sandbox-spawner.result }}')
-        script = step['run']
-        self.assertIn('[ "$SANDBOX_SPAWNER" = "success" ] || fail', script)
-        self.assertIn('[ "$SANDBOX_SPAWNER" = "skipped" ] || fail', script)
 
     def test_shipped_build_has_no_test_hooks_and_tests_require_landlock(self) -> None:
         build = self.steps['編譯']['run']
@@ -1057,12 +1059,6 @@ class WebE2e(unittest.TestCase):
     def test_not_serialized_in_static(self) -> None:
         runs = [step.get('run', '') for step in self.ci['jobs']['static']['steps']]
         self.assertFalse(any('test:e2e' in run for run in runs))
-
-    def test_judged_by_gate(self) -> None:
-        step = next(s for s in self.ci['jobs']['gate']['steps'] if s.get('name') == '彙總')
-        self.assertEqual(step['env']['E2E_SINGLE'], '${{ needs.e2e-single.result }}')
-        self.assertIn('[ "$E2E_SINGLE" = "success" ] || fail', step['run'])
-        self.assertIn('[ "$E2E_SINGLE" = "skipped" ] || fail', step['run'])
 
 
 class TypecheckCache(unittest.TestCase):
