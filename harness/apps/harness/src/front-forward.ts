@@ -18,6 +18,15 @@ import { Readable } from 'node:stream';
 
 import { FRONT_CLOSING_HEADER, PRINCIPAL_HEADER } from './forwarded-principal.js';
 
+/** 前台往對話行程的長線斷了之後，隔多久重連。 */
+export const RECONNECT_MS = 1_000;
+
+/** 對話行程回的狀態不能用：收掉本文，交回要拋的錯。 */
+export async function refusedResponse(response: Response): Promise<Error> {
+  await response.body?.cancel();
+  return new Error(`對話行程回 ${String(response.status)}`);
+}
+
 /** 不往對話行程傳的請求標頭。 */
 const DROPPED_REQUEST_HEADERS: ReadonlySet<string> = new Set([
   'connection',
