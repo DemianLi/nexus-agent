@@ -1,5 +1,5 @@
 /**
- * 葉子薄層（[#3444](https://github.com/DemianLi/nexus-agent/issues/3444)，設計 `docs/design/plugin-contract-and-kernel.md` 第 5、11 節）：
+ * 葉子薄層（設計 `docs/design/plugin-contract-and-kernel.md` 第 5、11 節）：
  * 組合行程裡的內核對葉子發 `begin`、`apply`、`dispose`，這裡照指令把插件的 `apply(handles, config, signal)` 跑起來或收掉，做完送 `report`。
  *
  * **只照指令執行**：掛什麼（`plugin`）、設定、要哪些 handle、順序、重試、逾時，全由內核決定；這裡不排序、不重試、不判逾時

@@ -19,7 +19,7 @@ import type { SessionEvent } from '@nexus/core';
 import { GENERAL_PURPOSE_SUBAGENT } from 'deepagents';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createNexusAgent } from './agent-factory.js';
-import { mcpRows } from './mcp-rows.fixture.js';
+import { mcpRows, stdioConnection } from './mcp-rows.fixture.js';
 import { shippedPlugins } from './fixtures.js';
 import {
   answerElicitation,
@@ -210,11 +210,7 @@ async function rig(turns: ScriptedTurn[], channel: 'human' | 'none' = 'human'): 
         serverName: 'srv',
         // 量的不是核准：這台的工具都不問（#1622 起沒寫 approval 就整台都問）。
         approval: { default: 'allow' },
-        connection: {
-          transport: 'stdio',
-          command: process.execPath,
-          args: ['--import', 'tsx', SERVER],
-        },
+        connection: stdioConnection(SERVER),
       })),
     ],
   });

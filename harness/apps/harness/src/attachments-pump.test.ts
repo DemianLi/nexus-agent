@@ -21,6 +21,7 @@ import { historyFrames } from './conversation-history.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
+import { until, gate } from './fixtures.js';
 
 const FILE: AttachmentRef = {
   type: 'file',
@@ -37,20 +38,6 @@ const IMAGE: AttachmentRef = {
   height: 2,
   name: 'shot.png',
 };
-
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
-
-function gate() {
-  let open!: () => void;
-  const opened = new Promise<void>((resolve) => (open = resolve));
-  return { open, opened };
-}
 
 const POKE: ScriptedTurn = { content: '', toolCalls: [{ name: 'poke', args: {} }] };
 

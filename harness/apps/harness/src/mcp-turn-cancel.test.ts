@@ -17,7 +17,7 @@ import type { SessionEvent } from '@nexus/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
-import { mcpRows } from './mcp-rows.fixture.js';
+import { mcpRows, stdioConnection } from './mcp-rows.fixture.js';
 import { CHANGELOG, SLOW_QUERY, SLOW_QUERY_MS, SLOW_REPORT_URI } from './mcp-fixture-server.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
@@ -76,12 +76,7 @@ async function assemble(turns: readonly ScriptedTurn[], toolCallTimeoutMs?: numb
         // 量的不是核准：這台的工具都不問。
         approval: { default: 'allow' },
         ...(toolCallTimeoutMs !== undefined && { toolCallTimeoutMs }),
-        connection: {
-          transport: 'stdio',
-          command: process.execPath,
-          args: ['--import', 'tsx', FIXTURE_SERVER],
-          env: { FIXTURE_SLOW_LOG: slowLog },
-        },
+        connection: stdioConnection(FIXTURE_SERVER, { FIXTURE_SLOW_LOG: slowLog }),
       })),
     ],
   });

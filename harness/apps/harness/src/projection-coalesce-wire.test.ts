@@ -22,7 +22,7 @@ import { tool } from '@langchain/core/tools';
 import type { PluginEntry, SessionEvent, SessionRegistry } from '@nexus/core';
 import { createProjectionFold } from '@nexus/core';
 import type { Event, TrajectoryView } from '@nexus/wire';
-import { createWireClient, emptyConversation, PROJECTION, reduceAll } from '@nexus/wire';
+import { emptyConversation, PROJECTION, reduceAll } from '@nexus/wire';
 import { TRAJECTORY_PROJECTION } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -30,9 +30,9 @@ import { z } from 'zod';
 import { createCliAgent } from './assembly-root.js';
 import {
   TEST_BROWSER_AUTH,
-  loopbackRequest,
   shippedPlugins,
   withScriptedModel,
+  wireClientOver,
 } from './fixtures.js';
 import { PROJECTION_FLUSH_MS } from './projection-coalescer.js';
 import type { ScriptedTurn } from './scripted-model.js';
@@ -113,10 +113,7 @@ async function run(flushMs?: number): Promise<Outcome> {
       },
     }),
   });
-  const client = createWireClient({
-    baseUrl: 'http://coalesce.test',
-    fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-  });
+  const client = wireClientOver(handler, 'http://coalesce.test');
   const live: Event[] = [];
   try {
     const events = await client.openEvents(THREAD_ID);

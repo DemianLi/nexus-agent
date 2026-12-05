@@ -19,18 +19,15 @@ import { MemorySaver } from '@langchain/langgraph';
 import { APPROVAL_POLICY_NEVER, createHostServicesPlugin } from '@nexus/core';
 import type { PluginEntry, SessionEvent, SessionRegistry } from '@nexus/core';
 import { publicToolName } from '@nexus/plugin-mcp';
-import { createWireClient } from '@nexus/wire';
 import type { Event } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
-import { mcpRows } from './mcp-rows.fixture.js';
+import { mcpRows, stdioConnection } from './mcp-rows.fixture.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
-import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
+import { until, wireHandlerOver, wireClientOver } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
-import { composeAttachSessions } from './session-attach.js';
 import { ThreadPump } from './thread-pump.js';
-import { createWireHandler } from './wire-handler.js';
 
 const SERVER = fileURLToPath(new URL('./mcp-fixture-server.ts', import.meta.url));
 const RECORD = publicToolName('crm', 'record_order');
@@ -47,13 +44,7 @@ function temp(prefix: string): string {
   return dir;
 }
 
-async function until(predicate: () => boolean, ms = 20_000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-}
+const poll = (predicate: () => boolean) => until(predicate, 20_000);
 
 /** 一列沒寫 `approval` 的 MCP（#1622 Q2 (a)：整台都問），server 收到的呼叫記進回傳的檔。 */
 async function crmRow(): Promise<{ readonly row: PluginEntry; calls(): string[] }> {
@@ -62,12 +53,7 @@ async function crmRow(): Promise<{ readonly row: PluginEntry; calls(): string[] 
     row: (
       await mcpRows({
         serverName: 'crm',
-        connection: {
-          transport: 'stdio',
-          command: process.execPath,
-          args: ['--import', 'tsx', SERVER],
-          env: { FIXTURE_CALL_LOG: callLog },
-        },
+        connection: stdioConnection(SERVER, { FIXTURE_CALL_LOG: callLog }),
       })
     )[0]!,
     calls: () =>
@@ -134,23 +120,11 @@ describe('子代理叫宣告要問的 MCP 工具', () => {
       backgroundSubagents: {},
     });
     let sessions: SessionRegistry | undefined;
-    const handler = createWireHandler({
-      auth: TEST_BROWSER_AUTH,
-      createAgent: async () => ({
-        agent: built.agent,
-        commands: emptyCommandPoint(),
-        stepInbox: built.stepInbox,
-        attachSessions: (registry, backgroundPort) => {
-          sessions = registry;
-          return composeAttachSessions(built)(registry, backgroundPort);
-        },
-        dispose: built.dispose,
-      }),
+    const handler = wireHandlerOver(built, {
+      onSessions: (registry) => (sessions = registry),
+      stepInbox: built.stepInbox,
     });
-    const client = createWireClient({
-      baseUrl: 'http://mcp-bg-approval.test',
-      fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-    });
+    const client = wireClientOver(handler, 'http://mcp-bg-approval.test');
     const events = await client.openEvents('bg-approval');
     const draining = (async () => {
       for (;;) {
@@ -162,14 +136,14 @@ describe('子代理叫宣告要問的 MCP 工具', () => {
       sessions?.list().find((entry) => entry.address.kind === kind)?.log.events ?? [];
     try {
       await client.runStart('bg-approval', '幫我登記');
-      await until(() => logOf('subagent').some((event) => event.type === 'tool/result'));
+      await poll(() => logOf('subagent').some((event) => event.type === 'tool/result'));
 
       const result = logOf('subagent').find((event) => event.type === 'tool/result');
       expect(result?.data).toMatchObject({ error: { code: APPROVAL_POLICY_NEVER } });
       expect(logOf('subagent').some((event) => event.type === 'interrupt/raised')).toBe(false);
       expect(logOf('root').some((event) => event.type === 'interrupt/raised')).toBe(false);
       // 子代理照常做完、主對話被叫醒：沒有卡在一顆沒人會答的中斷上。
-      await until(() =>
+      await poll(() =>
         logOf('root').some(
           (event) => event.type === 'turn/start' && event.data.kind === 'subagent-settled',
         ),
@@ -206,7 +180,7 @@ describe('子代理叫宣告要問的 MCP 工具', () => {
     })();
     try {
       await pump.submit({ kind: 'message', text: '委派' });
-      await until(() => pump.awaitingInput);
+      await poll(() => pump.awaitingInput);
       await pump.whenIdle();
 
       const requests = frames.filter((frame) => frame.method === 'input.requested');

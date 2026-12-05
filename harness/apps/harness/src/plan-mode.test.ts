@@ -208,17 +208,46 @@ const PLAN_SCRIPT: readonly ScriptedTurn[] = [
   { content: '開始動手。' },
 ];
 
+async function promptAfterHello(options?: AssembleOptions): Promise<string> {
+  const { agent, model, dispose } = await assemble(quiet(), options);
+  try {
+    await agent.invoke(toAgentInvocation('嗨。'), { configurable: { thread_id: THREAD_ID } });
+  } finally {
+    await dispose();
+  }
+  return systemPrompt(model.lastPrompt);
+}
+
+function recordingInbox(pending: HumanMessage[] = []) {
+  let queued = pending;
+  const finishCalls: number[] = [];
+  const inbox: StepInbox = {
+    claim: () => Promise.resolve([]),
+    finish: () => {
+      finishCalls.push(queued.length);
+      const taken = queued;
+      queued = [];
+      return Promise.resolve(taken);
+    },
+  };
+  return { inbox, finishCalls };
+}
+
+async function invokeHeadless(options: AssembleOptions) {
+  const { agent, sessions, dispose } = await assemble(PLAN_SCRIPT, { ...options, headless: true });
+  try {
+    const result = await agent.invoke(toAgentInvocation('幫我改一下。'), {
+      configurable: { thread_id: THREAD_ID },
+    });
+    return { result, sessions };
+  } finally {
+    await dispose();
+  }
+}
+
 describe('計劃指引進不進 system prompt', () => {
   it('startActive 開著就夾進去', async () => {
-    const { agent, model, dispose } = await assemble(quiet(), { plan: { startActive: true } });
-
-    try {
-      await agent.invoke(toAgentInvocation('嗨。'), { configurable: { thread_id: THREAD_ID } });
-    } finally {
-      await dispose();
-    }
-
-    expect(systemPrompt(model.lastPrompt)).toContain(SHIPPED_GUIDANCE);
+    expect(await promptAfterHello({ plan: { startActive: true } })).toContain(SHIPPED_GUIDANCE);
   });
 
   /**
@@ -228,34 +257,12 @@ describe('計劃指引進不進 system prompt', () => {
    * 這一條走**出貨的 `plan-mode` 那一列、不加任何 config**：出貨預設是關的才算數。
    */
   it('出貨預設是關的，prompt 裡一個字都不多', async () => {
-    const { agent, model, dispose } = await assemble(quiet());
-
-    try {
-      await agent.invoke(toAgentInvocation('嗨。'), {
-        configurable: { thread_id: THREAD_ID },
-      });
-    } finally {
-      await dispose();
-    }
-
-    expect(systemPrompt(model.lastPrompt)).not.toContain(SHIPPED_GUIDANCE);
+    expect(await promptAfterHello()).not.toContain(SHIPPED_GUIDANCE);
   });
 
   it('部署換掉的指引就是原樣那一段', async () => {
     const guidance = '<部署自己寫的那一段>';
-    const { agent, model, dispose } = await assemble(quiet(), {
-      plan: { startActive: true, guidance },
-    });
-
-    try {
-      await agent.invoke(toAgentInvocation('嗨。'), {
-        configurable: { thread_id: THREAD_ID },
-      });
-    } finally {
-      await dispose();
-    }
-
-    const prompt = systemPrompt(model.lastPrompt);
+    const prompt = await promptAfterHello({ plan: { startActive: true, guidance } });
     expect(prompt).toContain(guidance);
     expect(prompt).not.toContain(SHIPPED_GUIDANCE);
   });
@@ -276,19 +283,11 @@ describe('計劃指引進不進 system prompt', () => {
   it('記憶與指引在同一份 prompt 裡同時存在', async () => {
     const root = await tmpRoot('nexus-plan-');
     await writeFile(join(root, 'AGENTS.md'), '使用者的代號是胡桃。');
-    const { agent, model, dispose } = await assemble(quiet(), {
+    const prompt = await promptAfterHello({
       plan: { startActive: true },
       before: [createMemoryPlugin()],
       workspace: root,
     });
-
-    try {
-      await agent.invoke(toAgentInvocation('嗨。'), { configurable: { thread_id: THREAD_ID } });
-    } finally {
-      await dispose();
-    }
-
-    const prompt = systemPrompt(model.lastPrompt);
     expect(prompt).toContain('胡桃');
     expect(prompt).toContain(SHIPPED_GUIDANCE);
   });
@@ -329,18 +328,7 @@ describe('計劃指引進不進 system prompt', () => {
       },
     };
 
-    const { agent, model, dispose } = await assemble(quiet(), {
-      plan: { startActive: true },
-      before: [outer],
-    });
-
-    try {
-      await agent.invoke(toAgentInvocation('嗨。'), { configurable: { thread_id: THREAD_ID } });
-    } finally {
-      await dispose();
-    }
-
-    const prompt = systemPrompt(model.lastPrompt);
+    const prompt = await promptAfterHello({ plan: { startActive: true }, before: [outer] });
     expect(prompt).toContain(marker);
     expect(prompt).toContain(SHIPPED_GUIDANCE);
   });
@@ -529,17 +517,7 @@ describe('exit_plan_mode 的結局', () => {
    * 同機器輸入在跑著的一輪裡進 `next-step`。第二次模型呼叫要讀到那件輸入。
    */
   it('關掉這一題、但 next-step 還有一件輸入 → 這一輪繼續，第二次呼叫讀到那件輸入', async () => {
-    let pending: HumanMessage[] = [new HumanMessage('補一句：先不要動 lib/。')];
-    const finishCalls: number[] = [];
-    const inbox: StepInbox = {
-      claim: () => Promise.resolve([]),
-      finish: () => {
-        finishCalls.push(pending.length);
-        const taken = pending;
-        pending = [];
-        return Promise.resolve(taken);
-      },
-    };
+    const { inbox, finishCalls } = recordingInbox([new HumanMessage('補一句：先不要動 lib/。')]);
     const { after, events, model } = await reviewPlan({ cancelled: true }, inbox);
 
     // 第一次收尾領走那一件、跳回模型；第二次收尾（模型說完）窗是空的。
@@ -558,14 +536,7 @@ describe('exit_plan_mode 的結局', () => {
 
   /** 沒有插話就關窗：`finish()` 被叫一次（取代 step-inbox 被跳過的 `afterAgent`），這一輪收。 */
   it('關掉這一題、next-step 是空的 → 收，並且關了窗（finish 叫一次）', async () => {
-    const finishCalls: number[] = [];
-    const inbox: StepInbox = {
-      claim: () => Promise.resolve([]),
-      finish: () => {
-        finishCalls.push(0);
-        return Promise.resolve([]);
-      },
-    };
+    const { inbox, finishCalls } = recordingInbox();
     const { model } = await reviewPlan({ cancelled: true }, inbox);
 
     expect(finishCalls).toEqual([0]);
@@ -651,14 +622,7 @@ describe('exit_plan_mode 的結局', () => {
       { name: 'write_todos', args: { todos: [] } },
     ];
     calls.splice(at, 0, { name: EXIT_PLAN_MODE_TOOL_NAME, args: { plan: '# 計劃\n\n先看再改。' } });
-    const finishCalls: number[] = [];
-    const inbox: StepInbox = {
-      claim: () => Promise.resolve([]),
-      finish: () => {
-        finishCalls.push(0);
-        return Promise.resolve([]);
-      },
-    };
+    const { inbox, finishCalls } = recordingInbox();
     const { after, events, model } = await reviewPlan({ cancelled: true }, inbox, [
       { content: '並行。', toolCalls: calls },
       { content: '再說一句。' },
@@ -686,19 +650,7 @@ describe('exit_plan_mode 的結局', () => {
    * `createHostServicesPlugin({ channel })`，現在是產品算出來的那一顆。
    */
   it('headless → 請使用者自己切模式，沒有中斷，模式還開著', async () => {
-    const { agent, sessions, dispose } = await assemble(PLAN_SCRIPT, {
-      plan: { startActive: true },
-      headless: true,
-    });
-
-    let result;
-    try {
-      result = await agent.invoke(toAgentInvocation('幫我改一下。'), {
-        configurable: { thread_id: THREAD_ID },
-      });
-    } finally {
-      await dispose();
-    }
+    const { result, sessions } = await invokeHeadless({ plan: { startActive: true } });
 
     expect(result.__interrupt__).toBeUndefined();
     expect(lastToolMessage(result.messages as BaseMessage[])?.text).toBe(
@@ -726,19 +678,7 @@ describe('exit_plan_mode 的結局', () => {
         },
       },
     };
-    const { agent, sessions, dispose } = await assemble(PLAN_SCRIPT, {
-      before: [askEverything],
-      headless: true,
-    });
-
-    let result;
-    try {
-      result = await agent.invoke(toAgentInvocation('幫我改一下。'), {
-        configurable: { thread_id: THREAD_ID },
-      });
-    } finally {
-      await dispose();
-    }
+    const { result, sessions } = await invokeHeadless({ before: [askEverything] });
 
     const refusal = lastToolMessage(result.messages as BaseMessage[]);
     expect(refusal?.text).toContain('是沒有人被問到');

@@ -2,6 +2,8 @@ import { ContractService, defineToken } from '@nexus/sdk';
 import type { Manifest } from '@nexus/sdk';
 import type { Context } from '@nexus/cordis';
 
+import { asTreeModule } from './cordis-system-prompt.js';
+
 export interface V2Module {
   readonly name?: unknown;
   readonly manifest: Manifest;
@@ -156,7 +158,7 @@ export function installV2Adapter(
 ): void {
   const original = loader.unwrapExports.bind(loader);
   loader.unwrapExports = (exports) => {
-    const unwrapped = original(exports);
+    const unwrapped = asTreeModule(original(exports));
     return isV2Module(unwrapped) ? adaptV2Module(unwrapped, events) : unwrapped;
   };
 }

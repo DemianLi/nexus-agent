@@ -43,6 +43,13 @@ describe('組合模式缺口的靜態清冊（#3474）', () => {
     supply = await currentSupply();
   }, 120_000);
 
+  it('上樹那一份在 harness 的套件才多掃轉接檔', () => {
+    const adapted = targets.filter((target) =>
+      target.entries.some((entry) => entry.endsWith('/cordis-system-prompt.ts')),
+    );
+    expect(adapted.map((target) => target.id)).toEqual(['@nexus/plugin-system-prompt']);
+  });
+
   it('缺口與已知名單一字不差：名單外多一項紅，名單上的項目組合模式已經有了也紅', () => {
     expect(gapsOf(uses, supply)).toEqual(known);
   });
@@ -78,7 +85,7 @@ describe('組合模式缺口的靜態清冊（#3474）', () => {
     const entry = target.entries[0]!;
     const source = readFileSync(entry, 'utf8');
     const mutated = source.replace(
-      'export function apply(ctx: Context, config: SystemPromptConfig): void {',
+      'apply(ctx: Context, config: SystemPromptConfig): void {',
       "$&\n  service(ctx, defineToken<{ ping(): void }>('nope', '1.0.0')).ping();",
     );
     expect(mutated).not.toBe(source);

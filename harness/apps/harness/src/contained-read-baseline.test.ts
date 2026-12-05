@@ -25,14 +25,7 @@ import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
-
-const textOf = (message: ToolMessage | undefined): string => {
-  const content = message?.content;
-  if (typeof content === 'string') return content;
-  return (content ?? [])
-    .map((block) => ((block as { text?: unknown }).text as string | undefined) ?? '')
-    .join('');
-};
+import { toolTextOf as textOf } from './fixtures.js';
 
 let root: string;
 let outside: string;

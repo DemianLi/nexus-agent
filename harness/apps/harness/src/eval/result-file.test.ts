@@ -15,10 +15,11 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AgentModel } from '@nexus/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ScriptedChatModel, type ScriptedTurn } from '../scripted-model.js';
+import { ScriptedChatModel } from '../scripted-model.js';
 import { useTempDirs } from '../temp-dirs.testkit.js';
 import { compareTiers, evalModelRounds, summarize, type TierOutcome } from './compare.js';
 import { BENCHMARK, BENCHMARK_FILE, EASY_CASE_COUNT, type BenchmarkCase } from './dataset.js';
+import { PERFECT } from './perfect-script.testkit.js';
 import type { ModelUnderTest } from './model-under-test.js';
 import {
   EVAL_RESULT_FORMAT_VERSION,
@@ -38,20 +39,6 @@ import {
 } from './result-file.js';
 
 const FIRST_CASE = BENCHMARK[0] as BenchmarkCase;
-
-const PERFECT: readonly ScriptedTurn[] = [
-  {
-    content: '先寫。',
-    toolCalls: [{ name: 'write_file', args: { file_path: BENCHMARK_FILE, content: '第二次' } }],
-    usage: { inputTokens: 100, outputTokens: 10 },
-  },
-  {
-    content: '再讀回來。',
-    toolCalls: [{ name: 'read_file', args: { file_path: BENCHMARK_FILE } }],
-    usage: { inputTokens: 120, outputTokens: 6 },
-  },
-  { content: '裡面是「第二次」。', usage: { inputTokens: 140, outputTokens: 6 } },
-];
 
 const GOOD: ModelUnderTest & { measuredOn: string } = {
   label: 'good',

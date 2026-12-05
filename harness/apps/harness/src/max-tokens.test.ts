@@ -31,6 +31,7 @@ import { withEmptyAssistantContent } from './live-model.js';
 import { DEFAULT_TOOL_TEXT_MAX_BYTES } from './settings/tool-text.js';
 import { ThreadPump } from './thread-pump.js';
 import { watchSessionRelationships } from './session-relationships.testkit.js';
+import { contentTextOf as textOf } from './fixtures.js';
 
 /** 串到一半被切掉的參數。 */
 const CUT_ARGS = '{"text": "嗨';
@@ -190,14 +191,6 @@ function roles(request: Recorded | undefined): string[] {
       ? 'assistant+calls'
       : message.role,
   );
-}
-
-function textOf(content: unknown): string {
-  if (typeof content === 'string') return content;
-  if (Array.isArray(content)) {
-    return content.map((part) => (part as { text?: string }).text ?? '').join('');
-  }
-  return '';
 }
 
 /** CLI 那條：`runTurn` 本身，串流模式、`turn/end` 都是它寫的。 */

@@ -1,12 +1,12 @@
 /**
- * 前台的 wire handler（[#2341](https://github.com/DemianLi/nexus-agent/issues/2341)，設計 https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/supervisor-1947-design-2026-11-03.md §三-3、§四）：
+ * 前台的 wire handler（設計 https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/supervisor-1947-design-2026-11-03.md §三-3、§四）：
  * 包住前台自己那一支 `wire-handler.ts`，**指名一條 thread 的請求轉給那條的對話行程**，其餘在前台答。
  *
  * - **閘門在前台**：先過本地那支的 `admit`（信任圍欄、cookie），過了才 `ensure`、才轉送。驗出來的身分放進內部標頭往下傳
  *   （`forwarded-principal.ts`），客戶端帶來的同名標頭由轉送器刪掉。
  * - **嵌入版兩道檢查**：前台先用本地那支的 `embedRefusal` 擋（白名單、是不是嵌入版開的、是不是這個身分的，冷讀 header），
  *   對話行程收到之後照樣再核一次；那一道拒絕時帶回原因，`access` 稽核由前台記（對話行程沒有稽核檔）。
- * - **嵌入版的 thread 下行由前台登記**（#2489）：開線先記 `opened`，每 {@link EmbedStreamGuard.intervalMs} 拿開線時的標頭重驗一次，
+ * - **嵌入版的 thread 下行由前台登記**：開線先記 `opened`，每 {@link EmbedStreamGuard.intervalMs} 拿開線時的標頭重驗一次，
  *   驗不過就切掉往對話行程的那條、記 `cut`；收掉記 `closed`。對話行程收不到 cookie，重驗只能在這裡做。
  * - **核准先記再轉**（{@link FrontWireOptions.recordApprovals}）：`input.respond` 的回答是核准時，先經監督行程告訴那條 thread 的組合行程（{@link SupervisorClient.approve}），
  *   拿到回條才轉送；拿不到就回可重試的錯，不轉。拒絕與其他回答直接轉。
@@ -88,7 +88,6 @@ export interface FrontWireOptions {
   readonly newThreadId?: () => string;
 }
 
-/** 前台登記中的一條嵌入版下行。 */
 interface ForwardedEmbedStream {
   readonly headers: Headers;
   cut(reason: EmbedCookieRefusal): void;
@@ -425,7 +424,7 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
   }
 
   /**
-   * 分叉（https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/supervisor-1947-design-2026-11-03.md §4-3）：來源的對話行程照 `handleFork`（`wire-handler.ts`）的第 1 到 4 步算出子 thread 的 seed
+   * 分叉（設計 https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/supervisor-1947-design-2026-11-03.md §4-3）：來源的對話行程照 `handleFork`（`wire-handler.ts`）的第 1 到 4 步算出子 thread 的 seed
    * （`fork-seed`；冷的來源用 `read-only` 開：照樣佔一格，名額滿時先被收），分得出去才替子 thread 開一個行程、交給它照第 5、6 步建（`fork-adopt`）。
    * 來源開不起來（名額滿）時回那一份，排在參數與切點的檢查之前；分不出去的、子 thread 建不起來的，原樣回對話行程的那一份；`fork-adopt` 回的不是 2xx（例如本文超過上限的 413）時回 `unknown_error`，
    * 已經開好的子行程照閒置時間收。
@@ -590,7 +589,7 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
         if (isRunCancelMethod(route.method) && supervisor.socketOf(route.threadId) === undefined) {
           return local.handle(request);
         }
-        // 收尾中不開新一輪（#1787），同本地那支：`subagent.send` 一律擋；`run.start` 只擋沒有行程的（有行程的轉過去，
+        // 收尾中不開新一輪，同本地那支：`subagent.send` 一律擋；`run.start` 只擋沒有行程的（有行程的轉過去，
         // 窗前收過的重送由對話行程照 request_id 去重、拿回原本的 run_id）。不為一句不會收的話起一個對話行程。
         // 嵌入路由的 `thread.fork` 與讀不出 id 的照一般轉送；後者封包的錯由對話行程照 single 回。
         const forkId =
@@ -672,11 +671,11 @@ export function threadActivityOverSocket(
   };
 }
 
-/** 搜尋前排空整段最多等多久（#2689）：到了就不等，照舊冷讀。 */
+/** 搜尋前排空整段最多等多久：到了就不等，照舊冷讀。 */
 export const SEARCH_FLUSH_TIMEOUT_MS = 1_000;
 
 /**
- * 請每條活著的對話行程把還沒落盤的事件寫出去（#2689）。
+ * 請每條活著的對話行程把還沒落盤的事件寫出去。
  *
  * - **只問行程表上已經有的**（`liveThreads`、`socketOf`），不 `ensure`：不為了搜尋起行程，也不讓監督行程重新計時閒置。
  *   不經 `onForwarded`：搜尋不是這條 thread 的請求。

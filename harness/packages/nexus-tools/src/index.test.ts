@@ -2,14 +2,11 @@ import { readFileSync } from 'node:fs';
 
 import { tool } from '@langchain/core/tools';
 import type { StructuredToolInterface } from '@langchain/core/tools';
-import type { Context } from '@nexus/cordis';
-import { checkConformance, defineManifest, injectOf, need, service } from '@nexus/sdk';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { isNexusTool, refusal, TOOLS_CONTRACT_VERSION, toolsToken, zodTool } from './index.js';
 import type { NexusTool, ToolExec } from './index.js';
-import { createToolsProvider } from './provider.js';
 
 const echoTool = (name: string): StructuredToolInterface =>
   tool(({ message }) => message, {
@@ -17,28 +14,6 @@ const echoTool = (name: string): StructuredToolInterface =>
     description: '測試用',
     schema: z.object({ message: z.string() }),
   });
-
-const config = z.strictObject({ name: z.string().default('probe_tool') });
-
-/** 只相依 `@nexus/tools` 與 `@nexus/sdk` 的消費者（三角色紀律的消費者那一角）。 */
-const consumer = {
-  name: 'tools-consumer',
-  inject: injectOf(need(toolsToken, '^2.0.0')),
-  Config: config,
-  manifest: defineManifest({
-    id: 'tools-consumer',
-    version: '1.0.0',
-    owner: '平台團隊',
-    provides: [],
-    consumes: [{ token: toolsToken.name, range: '^2.0.0' }],
-    config,
-    reload: { code: 'restart', config: 'next-thread' },
-    capabilities: [],
-  }),
-  apply(ctx: Context, cfg: z.infer<typeof config>) {
-    service(ctx, toolsToken).register(echoTool(cfg.name));
-  },
-};
 
 describe('@nexus/tools 的定義', () => {
   it('isNexusTool 分得出 NexusTool 與 LangChain 的工具', () => {
@@ -66,22 +41,6 @@ describe('@nexus/tools 的定義', () => {
     // 2.11.0（#2358）：`ToolThread.on` 多收 `'agent/pre-step'`。
     expect(TOOLS_CONTRACT_VERSION).toBe('2.12.0');
     expect(TOOLS_CONTRACT_VERSION.split('.')[0]).toBe('2');
-  });
-
-  it('一致性套件跑在 tools 接縫上：載入→卸載後登記處回到空的、缺件指名', async () => {
-    let latest = createToolsProvider();
-    const failures = await checkConformance({
-      row: 'row-tools-consumer',
-      module: consumer,
-      providers: {
-        tools: () => {
-          latest = createToolsProvider();
-          return latest.Provider;
-        },
-      },
-      residue: () => latest.entries().length,
-    });
-    expect(failures).toEqual([]);
   });
 
   it('三角色：定義套件只相依 SDK 與工具的型別，不相依 @nexus/core；SDK 是 peer（同一份 ContractError 的 instanceof）', () => {

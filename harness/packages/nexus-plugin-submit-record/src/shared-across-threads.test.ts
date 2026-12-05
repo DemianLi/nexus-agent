@@ -15,7 +15,7 @@ import { checkSharedAcrossThreads } from '@nexus/sdk';
 import type { ThreadStep } from '@nexus/sdk';
 import { langChainToolOf } from '@nexus/tool-adapter';
 import type { ToolExec, ToolGateRuleSet } from '@nexus/tools';
-import { createToolsProvider } from '@nexus/tools/provider';
+import { ToolRegistrations } from '@nexus/tools/provider';
 import type { AnyBackendProtocol } from 'deepagents';
 import { describe, expect, it } from 'vitest';
 
@@ -68,7 +68,7 @@ async function mountFor(threads: readonly string[]): Promise<Mounted> {
       ? { kind: 'ambiguous', count: handles.size }
       : { kind: 'ok', fs, address: { kind: 'root' } as never };
   };
-  const tools = createToolsProvider();
+  const tools = new ToolRegistrations();
   submitRecord.apply(
     {
       tools: {

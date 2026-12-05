@@ -3,14 +3,14 @@
  *
  * ## 形狀（#1477：第十一顆搬上 Cordis 樹的插件，第一顆必掛列）
  *
- * 函式插件，具名匯出 `name`／`inject`／`Config`／`manifest`／`apply`，**沒有 default**。相依是 `@nexus/sdk`、`@nexus/system-prompt`（服務的定義）、`@nexus/cordis` 與 `zod`：**沒有一行 `@nexus/core`**（決議 §3-4 第 17 條；#1420 的 lint 規則擋它）。
+ * 具名匯出 `name`／`inject`／`Config`／`manifest`，**沒有 default**。相依是 `@nexus/sdk`、`@nexus/system-prompt`（服務的定義）
+ * 與 `zod`：**沒有一行 `@nexus/core`**（決議 §3-4 第 17 條；#1420 的 lint 規則擋它）。
  *
- * - **提供一個服務**：`systemPrompt`（`@nexus/system-prompt` 1.2.0）。`apply` 裡 `new` 一個繼承 `ContractService` 的類別，建構時
- *   `provide`；用 `new` 不用 `ctx.plugin(Class)`（後者開子 fiber），歸屬（`.provider`）是這一列的 id，宿主據此只把服務折給 active 的這一列。
+ * - **提供一個服務**：`systemPrompt`（`@nexus/system-prompt` 1.2.0），登記內容在 {@link SystemPromptRegistrations}。
  *   **這一列的設定是服務自己的設定**：這個服務建好之後自己登記 {@link systemPromptSectionsOf} 的段，
  *   日後 `plan-mode`、`sandbox-policy`、`goal` 遷移時對同一個服務登記它們自己的段。
  * - **宿主消費它，而且取的是快照**：宿主在組 thread 時 `assemble()` 一次，拿各段的原文，之後每次模型呼叫只代入變數、渲染成請求
- *   （`harness/apps/harness/src/system-prompt-middleware.ts`）。所以服務的 `assemble()` 不碰 `this.ctx`，列卸載之後宿主手上的資料仍完整。
+ *   （`harness/apps/harness/src/system-prompt-middleware.ts`）。所以列卸載之後宿主手上的資料仍完整。
  *   前後綴**前置／附加**的渲染住在宿主那一側，不在這裡：渲染要訊息型別與 `wrapModelCall`，插件的 `src` 不 import `@nexus/core`，
  *   也不依賴 `langchain`。
  *
@@ -23,8 +23,8 @@
  * 都拋**，不會把字面的 `{{…}}` 送給模型——一份寫壞的提示詞比一個大聲的失敗更糟。單獨一個 `{{` 而後面沒有 `}}`
  * 是普通的字；代入進去的值不會再被掃一次。
  *
- * **掛載當下驗語法與名字，值每次模型呼叫才取**（#1477 Q2 (a)）：這一列自己登記 `model`、`cwd` 兩個名字，`apply` 裡先用一組
- * 空值把部署方寫的文字走一遍，寫壞的設定（`{{modle}}`、`{{a b}}`）當場拋 → 這一列掉 → 必掛 → 起不來，跟 #720 一樣；訊息（`SystemPromptTemplateError`）
+ * **掛載當下驗語法與名字，值每次模型呼叫才取**（#1477 Q2 (a)）：這一列自己登記 `model`、`cwd` 兩個名字，掛載當下先用一組
+ * 空值把部署方寫的文字走一遍（{@link assertTemplatesValid}），寫壞的設定（`{{modle}}`、`{{a b}}`）當場拋 → 這一列掉 → 必掛 → 起不來，跟 #720 一樣；訊息（`SystemPromptTemplateError`）
  * 逐字不變。我們的名字在掛載當下就全部知道，所以不必等到第一輪才全面失敗。
  * 值（`model`、`cwd`）是宿主每次呼叫交的：`model` 跟著那一步實際用的模型走（#723）。
  *
@@ -51,8 +51,7 @@
  * @module
  */
 
-import type { Context } from '@nexus/cordis';
-import { ContractService, defineManifest, injectOf } from '@nexus/sdk';
+import { defineManifest, injectOf } from '@nexus/sdk';
 import {
   assertSectionRegistrable,
   interpolateStrict,
@@ -66,7 +65,6 @@ import {
 } from '@nexus/system-prompt';
 import type {
   PromptSection,
-  SystemPrompt,
   SystemPromptAssembly,
   SystemPromptVariables,
 } from '@nexus/system-prompt';
@@ -228,112 +226,59 @@ export const manifest = defineManifest({
   capabilities: [],
 });
 
-/** {@link createSystemPromptService} 的回傳：服務，與登記筆數（一致性套件的 `residue` 用）。 */
-export interface SystemPromptServiceHandle {
-  readonly service: SystemPrompt;
-  /** 目前登記的段與變數名的總數。 */
-  registrations(): number;
-}
+/** 宿主認得本模組、換成樹上那一份的記號。 */
+export const hostMount = Symbol.for('nexus.host-mount.system-prompt');
 
 /**
- * 造一份 `systemPrompt` 服務，**狀態活在這次呼叫的閉包裡**（兩列各掛一次各算各的；不是模組層級）。
- *
- * 方法是**原型上的方法、狀態在閉包的陣列**，不用 `#私有欄位`：宿主取到的是 traceable proxy，方法在 proxy 的 shadow 上執行，
- * 私有欄位在那個 receiver 上會拋。`section()`／`variable()` 用 `this.ctx.effect`，`this.ctx` 追蹤到呼叫者，所以登記隨**登記者那一列**撤；
- * `assemble()` 一律不碰 `this.ctx`（見檔頭）。
- *
- * @param ctx - 這一列的 Cordis context。
+ * 一份 `systemPrompt` 的登記內容，**狀態活在實例裡**（兩列各掛一次各算各的；不是模組層級）。方法是自己的屬性，解構出去照樣能呼叫。
  */
-export function createSystemPromptService(ctx: Context): SystemPromptServiceHandle {
-  const sections: PromptSection[] = [];
-  const variables: string[] = [];
+export class SystemPromptRegistrations {
+  readonly #sections: PromptSection[] = [];
+  readonly #variables: string[] = [];
 
-  class SystemPromptService extends ContractService<SystemPrompt> implements SystemPrompt {
-    constructor() {
-      super(ctx, systemPromptToken);
-    }
-
-    section(section: PromptSection): () => void {
-      assertSectionRegistrable(section);
-      const entry: PromptSection = {
-        name: section.name,
-        order: section.order,
-        text: section.text,
-      };
-      return this.ctx.effect(() => {
-        if (sections.some((existing) => existing.name === entry.name)) {
-          throw new Error(`systemPrompt 的段 ${entry.name} 已經登記過，不能再登記同名的段`);
-        }
-        sections.push(entry);
-        return () => {
-          const index = sections.indexOf(entry);
-          if (index >= 0) sections.splice(index, 1);
-        };
-      }, 'systemPrompt.section()');
-    }
-
-    variable(variableName: string): () => void {
-      if (typeof variableName !== 'string' || !VARIABLE_NAME.test(variableName)) {
-        throw new TypeError(
-          `systemPrompt.variable() 的名字 "${String(variableName)}" 不合規則：要符合 ${String(VARIABLE_NAME)}`,
-        );
+  /** 現在就驗這一段（不合當場拋），回傳的函式才寫進登記處；同名在寫的時候拋。 */
+  readonly prepareSection = (section: PromptSection): (() => () => void) => {
+    assertSectionRegistrable(section);
+    const entry: PromptSection = { name: section.name, order: section.order, text: section.text };
+    return () => {
+      if (this.#sections.some((existing) => existing.name === entry.name)) {
+        throw new Error(`systemPrompt 的段 ${entry.name} 已經登記過，不能再登記同名的段`);
       }
-      return this.ctx.effect(() => {
-        if (variables.includes(variableName)) {
-          throw new Error(`systemPrompt 的變數 ${variableName} 已經登記過，不能再登記同名的變數`);
-        }
-        variables.push(variableName);
-        return () => {
-          const index = variables.indexOf(variableName);
-          if (index >= 0) variables.splice(index, 1);
-        };
-      }, 'systemPrompt.variable()');
-    }
-
-    async assemble(): Promise<SystemPromptAssembly> {
-      // 只讀閉包裡的陣列，不碰 `this.ctx`：列卸載之後宿主手上那份資料仍完整，卸載之後再呼叫得到空的（登記已隨列撤掉）。
-      return {
-        sections: [...sections]
-          .sort((left, right) => left.order - right.order)
-          .map((s) => ({ ...s })),
-        variables: [...variables],
+      this.#sections.push(entry);
+      return () => {
+        const index = this.#sections.indexOf(entry);
+        if (index >= 0) this.#sections.splice(index, 1);
       };
-    }
-  }
-
-  return {
-    service: new SystemPromptService(),
-    registrations: () => sections.length + variables.length,
+    };
   };
-}
 
-/**
- * 掛上身分與 persona。{@link apply} 就是它；回傳 handle 是為了一致性套件量登記筆數。
- *
- * 順序：**先驗再建**。設定的文字寫壞時，服務根本沒建起來（沒有任何東西需要撤）。
- *
- * @param ctx - 這一列的 Cordis context。
- * @param config - 驗過的設定。
- * @throws {SystemPromptTemplateError} 見 {@link assertTemplatesValid}。
- */
-export function mount(ctx: Context, config: SystemPromptConfig): SystemPromptServiceHandle {
-  assertTemplatesValid(config, SYSTEM_PROMPT_VARIABLE_NAMES);
-  const handle = createSystemPromptService(ctx);
-  for (const variable of SYSTEM_PROMPT_VARIABLE_NAMES) handle.service.variable(variable);
-  for (const section of systemPromptSectionsOf(config)) handle.service.section(section);
-  return handle;
-}
+  /** 現在就驗名字（不合當場拋），回傳的函式才寫進登記處；同名在寫的時候拋。 */
+  readonly prepareVariable = (variableName: string): (() => () => void) => {
+    if (typeof variableName !== 'string' || !VARIABLE_NAME.test(variableName)) {
+      throw new TypeError(
+        `systemPrompt.variable() 的名字 "${String(variableName)}" 不合規則：要符合 ${String(VARIABLE_NAME)}`,
+      );
+    }
+    return () => {
+      if (this.#variables.includes(variableName)) {
+        throw new Error(`systemPrompt 的變數 ${variableName} 已經登記過，不能再登記同名的變數`);
+      }
+      this.#variables.push(variableName);
+      return () => {
+        const index = this.#variables.indexOf(variableName);
+        if (index >= 0) this.#variables.splice(index, 1);
+      };
+    };
+  };
 
-/**
- * 掛上身分與 persona：提供 `systemPrompt` 服務，自己登記 `model`、`cwd` 兩個變數名與設定對應的段。
- *
- * **每次掛載才有的狀態一律活在這裡**：設定是這一次掛載的，服務建在 `apply` 裡。
- *
- * **單一佔位，重名當場拋**：同名服務由 Cordis 在 `provide` 當場拋，後掛的那一列掉在 `apply`。
- *
- * @param ctx - 這一列的 Cordis context。
- * @param config - 驗過的設定。
- */
-export function apply(ctx: Context, config: SystemPromptConfig): void {
-  mount(ctx, config);
+  /** 快照：段依 order 排好。登記撤掉之後再呼叫得到空的。 */
+  readonly assemble = (): SystemPromptAssembly => ({
+    sections: [...this.#sections]
+      .sort((left, right) => left.order - right.order)
+      .map((s) => ({ ...s })),
+    variables: [...this.#variables],
+  });
+
+  /** 目前登記的段與變數名的總數。 */
+  readonly registrations = (): number => this.#sections.length + this.#variables.length;
 }

@@ -38,6 +38,17 @@ async function patchFile(content: string): Promise<string> {
   return path;
 }
 
+const LAUNCH_INPUT = {
+  supervisor: '/opt/nexus/native/nexus-supervisor',
+  home: '/h',
+  execPath: '/usr/bin/node',
+  execArgv: [],
+  frontEntry: '/front.js',
+  conversationEntry: '/conversation.js',
+  serveArgv: [],
+} as const;
+const HOST_BINARY = '/opt/nexus/native/nexus-host';
+
 describe('splitServeArgv', () => {
   it('前台拿 --process-model 以外的全部，對話行程只拿組裝要的', () => {
     const argv = [
@@ -147,15 +158,7 @@ describe('supervisorLaunch', () => {
 });
 
 describe('supervisorLaunch 的 startTimeoutMs', () => {
-  const input = {
-    supervisor: '/s',
-    home: '/h',
-    execPath: '/node',
-    execArgv: [],
-    frontEntry: '/f.js',
-    conversationEntry: '/c.js',
-    serveArgv: [],
-  };
+  const input = LAUNCH_INPUT;
 
   it('沒給就不傳旗標，給了（含 0）原樣傳', () => {
     expect(supervisorLaunch(input).args).not.toContain('--start-timeout-ms');
@@ -172,13 +175,8 @@ describe('supervisorLaunch 的 startTimeoutMs', () => {
 describe('childExecArgv', () => {
   it('supervisorLaunch：前台照原樣帶 inspector 旗標，對話行程不帶', () => {
     const { args } = supervisorLaunch({
-      supervisor: '/s',
-      home: '/h',
-      execPath: '/node',
+      ...LAUNCH_INPUT,
       execArgv: ['--inspect=9229', '--import', 'tsx'],
-      frontEntry: '/front.js',
-      conversationEntry: '/conversation.js',
-      serveArgv: [],
     });
     const values = (flag: string) => args.filter((_, index) => args[index - 1] === flag);
     expect(values('--front-arg')).toEqual(['--inspect=9229', '--import', 'tsx', '/front.js']);
@@ -356,16 +354,7 @@ describe('resolveProcessModel', () => {
 
 describe('宿主', () => {
   it('supervisorLaunch：給了 host 就帶 --host，放在 --front 之前', () => {
-    const { args } = supervisorLaunch({
-      supervisor: '/opt/nexus/native/nexus-supervisor',
-      host: '/opt/nexus/native/nexus-host',
-      home: '/h',
-      execPath: '/usr/bin/node',
-      execArgv: [],
-      frontEntry: '/front.js',
-      conversationEntry: '/conversation.js',
-      serveArgv: [],
-    });
+    const { args } = supervisorLaunch({ ...LAUNCH_INPUT, host: HOST_BINARY });
     const at = args.indexOf('--host');
     expect(args.slice(at, at + 6)).toEqual([
       '--host',
@@ -379,30 +368,13 @@ describe('宿主', () => {
   });
 
   it('supervisorLaunch：不帶 --eof-grace-ms（拆除梯度用監督行程自己的預設，宿主等橋的 5.5 秒排在它裡面）', () => {
-    const { args } = supervisorLaunch({
-      supervisor: '/opt/nexus/native/nexus-supervisor',
-      host: '/opt/nexus/native/nexus-host',
-      home: '/h',
-      execPath: '/usr/bin/node',
-      execArgv: [],
-      frontEntry: '/front.js',
-      conversationEntry: '/conversation.js',
-      serveArgv: [],
-    });
+    const { args } = supervisorLaunch({ ...LAUNCH_INPUT, host: HOST_BINARY });
     expect(args).not.toContain('--eof-grace-ms');
     expect(args.join(' ')).not.toContain('eof-grace');
   });
 
   it('supervisorLaunch：沒給 host 就不帶 --host，也不帶任何 --host-arg', () => {
-    const { args } = supervisorLaunch({
-      supervisor: '/opt/nexus/native/nexus-supervisor',
-      home: '/h',
-      execPath: '/usr/bin/node',
-      execArgv: [],
-      frontEntry: '/front.js',
-      conversationEntry: '/conversation.js',
-      serveArgv: [],
-    });
+    const { args } = supervisorLaunch(LAUNCH_INPUT);
     expect(args).not.toContain('--host');
     expect(args).not.toContain('--host-arg');
     expect(args.join(' ')).not.toContain(HOST_PLUGINS_FILE);
@@ -664,17 +636,7 @@ describe('findSupervisorBinary', () => {
 });
 
 describe('組合行程開關（#3419）', () => {
-  const input = {
-    supervisor: '/opt/nexus/native/nexus-supervisor',
-    host: '/opt/nexus/native/nexus-host',
-    home: '/h',
-    execPath: '/usr/bin/node',
-    execArgv: [],
-    frontEntry: '/front.js',
-    conversationEntry: '/conversation.js',
-    serveArgv: [],
-    idleMs: 60_000,
-  } as const;
+  const input = { ...LAUNCH_INPUT, host: HOST_BINARY, idleMs: 60_000 } as const;
 
   it('supervisorLaunch：沒給 composition，命令列與沒有這個欄位時逐字相同，不帶 --composition', () => {
     const { args } = supervisorLaunch(input);

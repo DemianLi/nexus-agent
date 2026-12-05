@@ -53,6 +53,7 @@ import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
 import { fakeBackgroundAgent } from './fake-agent.fixture.js';
+import { gate } from './fixtures.js';
 
 const OVERLOADED = 'Service temporarily overloaded';
 
@@ -70,13 +71,6 @@ afterEach(() => {
 
 /** 未處理的 rejection 在 microtask 排空之後才報，等一拍再數。 */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 60));
-
-/** 一顆手動開的閘門。 */
-function gate() {
-  let open!: () => void;
-  const opened = new Promise<void>((resolve) => (open = resolve));
-  return { open, opened };
-}
 
 const types = (log: { readonly events: readonly { readonly type: string }[] }) =>
   log.events.map((event) => event.type).filter((type) => type.startsWith('turn/'));

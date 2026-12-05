@@ -12,9 +12,11 @@ import { readFileSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { tool } from '@langchain/core/tools';
 import type { StructuredTool } from '@langchain/core/tools';
+import type { ToolMessage } from '@langchain/core/messages';
 import type { CommandRegistrationPoint, PluginEntry } from '@nexus/core';
 import type {
   ConversationState,
@@ -41,11 +43,20 @@ import { parse, stringify } from 'yaml';
 import { z } from 'zod';
 import { BrowserAuth } from './browser-auth.js';
 import { loadPluginConfig, serveShippedConfigPath } from './plugin-config.js';
+import type { WireMessage } from './log-derived-history.fixture.js';
 import type { PluginConfigSources } from './plugin-config.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { serverLogBody, serverLogLevel } from './server-log-line.js';
 import { scriptedModelPlugin } from './settings/scripted-model.js';
-import type { AttachSessions } from './session-attach.js';
+import { composeAttachSessions } from './session-attach.js';
+import type { AttachSessions, SessionAttachers } from './session-attach.js';
+import { createWireHandler } from './wire-handler.js';
+import type {
+  IdleSweepingWireHandler,
+  ThreadAgent,
+  WireHandler,
+  WireHandlerOptions,
+} from './wire-handler.js';
 import { systemPromptDefaultsEntry } from './system-prompt-middleware.js';
 
 /**
@@ -627,4 +638,119 @@ export function testPlanModePlugin(
   options: { startActive?: boolean; guidance?: string } = {},
 ): PluginEntry {
   return { plugin: planModeShell, config: { guidance: TEST_PLAN_GUIDANCE, ...options } };
+}
+
+export async function until(predicate: () => boolean, ms = 8000): Promise<void> {
+  const start = Date.now();
+  while (!predicate()) {
+    if (Date.now() - start > ms) throw new Error('等太久了');
+    await new Promise((resolve) => setTimeout(resolve, 2));
+  }
+}
+
+export const isRootDone = (frame: Event): boolean =>
+  frame.method === 'lifecycle' &&
+  frame.params.namespace.length === 0 &&
+  (frame.params.data as { graph_name?: unknown }).graph_name === 'root' &&
+  ['completed', 'failed'].includes(String((frame.params.data as { event?: unknown }).event));
+
+export function gate() {
+  let open!: () => void;
+  const opened = new Promise<void>((resolve) => (open = resolve));
+  return { open, opened };
+}
+
+export async function pullUntil<
+  S extends {
+    readonly events: AsyncGenerator<Event, void, undefined>;
+    readonly frames: Event[];
+    state: ConversationState;
+  },
+>(session: S, done: (session: S) => boolean): Promise<void> {
+  while (!done(session)) {
+    const next = await session.events.next();
+    if (next.done === true) break;
+    session.frames.push(next.value);
+    session.state = reduceConversation(session.state, next.value);
+  }
+}
+
+/**
+ * 不能只看 `status === 'idle'`：中斷那一輪自己也會發一顆 `lifecycle completed / root`，還沒 resume 時那個停止條件就會成立。
+ * 所以數模型講完幾輪話。
+ */
+export function settled(turns: number) {
+  return (state: ConversationState): boolean =>
+    state.status === 'idle' &&
+    state.entries.filter((entry) => entry.kind === 'ai' && !entry.streaming).length >= turns;
+}
+
+export async function follow(client: WireClient, threadId: string): Promise<Event[]> {
+  const frames: Event[] = [];
+  const events = await client.openEvents(threadId);
+  void (async () => {
+    try {
+      for await (const frame of events) frames.push(frame);
+    } catch {
+      // server 收掉時下行會斷，不是測試要量的事。
+    }
+  })();
+  return frames;
+}
+
+export const silentIo = () => ({ input: new PassThrough(), output: new PassThrough() });
+
+export function contentTextOf(content: unknown): string {
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    return content.map((part) => (part as { text?: string }).text ?? '').join('');
+  }
+  return '';
+}
+
+export const toolTextOf = (message: ToolMessage | undefined): string =>
+  contentTextOf(message?.content);
+
+export function wireTextOf(message: WireMessage): string {
+  if (typeof message.content === 'string') return message.content;
+  if (!Array.isArray(message.content)) return JSON.stringify(message.content ?? '');
+  return (message.content as { type?: unknown; text?: unknown }[])
+    .map((block) => (block.type === 'text' && typeof block.text === 'string' ? block.text : ''))
+    .join('');
+}
+
+export function wireClientOver(handler: Pick<WireHandler, 'handle'>, baseUrl: string): WireClient {
+  return createWireClient({
+    baseUrl,
+    fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
+  });
+}
+
+/** 沒傳 `attachSessions` 時照產品那樣接日誌（`composeAttachSessions`）。 */
+export function wireHandlerOver(
+  built: SessionAttachers & Pick<ThreadAgent, 'agent' | 'dispose'>,
+  options: {
+    onSessions?: (sessions: Parameters<AttachSessions>[0]) => void;
+    commands?: ThreadAgent['commands'];
+    attachSessions?: AttachSessions;
+    stepInbox?: boolean;
+    turnClock?: WireHandlerOptions['turnClock'];
+  } = {},
+): IdleSweepingWireHandler {
+  return createWireHandler({
+    auth: TEST_BROWSER_AUTH,
+    ...(options.turnClock !== undefined && { turnClock: options.turnClock }),
+    createAgent: async () => ({
+      agent: built.agent,
+      commands: options.commands ?? emptyCommandPoint(),
+      ...(options.stepInbox !== undefined && { stepInbox: options.stepInbox }),
+      attachSessions:
+        options.attachSessions ??
+        ((sessions, backgroundPort) => {
+          options.onSessions?.(sessions);
+          return composeAttachSessions(built)(sessions, backgroundPort);
+        }),
+      dispose: built.dispose,
+    }),
+  });
 }
