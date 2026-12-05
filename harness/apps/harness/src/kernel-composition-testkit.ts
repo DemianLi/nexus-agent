@@ -91,7 +91,6 @@ export class Composition {
     options: {
       readonly externalLeaf?: boolean;
       readonly sessionLogRoot?: string;
-      /** 多帶 `--approval-ledger`。 */
       readonly approvalLedger?: boolean;
       readonly bin?: string;
       readonly env?: Readonly<Record<string, string>>;

@@ -24,6 +24,8 @@ import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
+import type { AgentLoopKind } from '@nexus/core';
+
 import { resolveHarnessHome } from './harness-home.js';
 import { hostPluginRows, writeHostPluginsFile } from './host-plugins-file.js';
 import { findNativeBinary } from './native-binary.js';
@@ -277,7 +279,7 @@ export interface SupervisorLaunchInput {
   readonly serveArgv: readonly string[];
   /** 組合行程寫會話日誌的根（`--composition-arg --session-log-root`）；要 {@link SupervisorLaunchInput.composition} 也有給才帶。 */
   readonly sessionLogRoot?: string;
-  /** 葉子的核准判斷走橋（`--agent-loop native`）：帶 `--composition-arg --approval-ledger`，要有帶會話日誌根才帶。 */
+  /** 帶 `--composition-arg --approval-ledger`；要 {@link SupervisorLaunchInput.sessionLogRoot} 也有給才帶。 */
   readonly approvalLedger?: boolean;
   /** 對話行程閒置多久收掉（毫秒，`0` 不收）；省略用監督行程的預設。 */
   readonly idleMs?: number;
@@ -382,8 +384,7 @@ export interface LaunchContext {
   readonly cwd?: string;
   /** 解會話日誌的根，只在起組合行程時呼叫。 */
   readonly sessionLogRoot?: () => string | undefined;
-  /** `--agent-loop` 解出來的值；`native` 時組合行程要對帳（{@link SupervisorLaunchInput.approvalLedger}）。 */
-  readonly agentLoop?: string;
+  readonly agentLoop?: AgentLoopKind;
 }
 
 /**

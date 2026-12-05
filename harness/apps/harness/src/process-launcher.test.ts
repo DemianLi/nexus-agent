@@ -756,7 +756,7 @@ describe('組合行程開關（#3419）', () => {
     config: string,
     withBinary: boolean,
     sessionLogRoot?: () => string | undefined,
-    agentLoop?: string,
+    agentLoop?: 'native' | 'langgraph',
   ): Promise<string[] | Error> {
     const dir = await mkdtemp(join(tmpdir(), 'process-launcher-composition-'));
     dirs.push(dir);

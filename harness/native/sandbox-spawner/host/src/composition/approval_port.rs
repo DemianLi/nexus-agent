@@ -36,7 +36,6 @@ pub const METHODS: [&str; 2] = [METHOD_GATES, METHOD_JUDGE];
 
 const MAX_CHAINS: usize = 32;
 const MAX_PENDING: usize = 256;
-/// 不經閘門、自己發核准中斷的工具（`nexus-plugin-sandbox-policy`）。
 const UNGATED_TOOL: &str = "request_sandbox_escalation";
 
 struct Judged {
@@ -51,7 +50,6 @@ struct Ledger {
 }
 
 impl Ledger {
-    /// 回對不上的原因。
     fn record(&mut self, line: &[u8]) -> Option<String> {
         let event: serde_json::Value = serde_json::from_slice(line).ok()?;
         let data = &event["data"];
@@ -103,7 +101,6 @@ pub struct ApprovalPort {
 }
 
 impl ApprovalPort {
-    /// 要對帳的那一種：只在葉子的判斷走橋、而且會話日誌經這裡寫時用。
     pub fn with_ledger() -> ApprovalPort {
         ApprovalPort {
             ledger: Some(Ledger::default()),
@@ -111,7 +108,6 @@ impl ApprovalPort {
         }
     }
 
-    /// 收一行核准稽核事件（不含換行）。
     pub fn record(&mut self, line: &[u8]) {
         if let Some(why) = self.ledger.as_mut().and_then(|ledger| ledger.record(line)) {
             say!("核准對不上：{why}");

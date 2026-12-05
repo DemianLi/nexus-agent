@@ -56,7 +56,6 @@ impl Rig {
         Rig::spawn(tag, front, false, false)
     }
 
-    /// `session_log` 開著時 stderr 收進暫存目錄的 `stderr.log`；`ledger` 開著時多帶 `--approval-ledger`。
     fn spawn(tag: &str, front: &str, session_log: bool, ledger: bool) -> Rig {
         static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);

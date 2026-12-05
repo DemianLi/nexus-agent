@@ -67,7 +67,6 @@ export interface PairedOptions {
   /** 加在對話行程後面的 serve 旗標。 */
   readonly serveArgs?: readonly string[];
   readonly compositionLogRoot?: 'same-as-leaf' | 'different-from-leaf';
-  /** 組合行程帶 `--approval-ledger`。 */
   readonly approvalLedger?: boolean;
 }
 

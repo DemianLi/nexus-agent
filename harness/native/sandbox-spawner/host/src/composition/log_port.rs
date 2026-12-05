@@ -80,7 +80,6 @@ pub struct LogPort {
 }
 
 impl LogPort {
-    /// `forward_audit` 開著時，收到的核准稽核行拼成整行後交回主迴圈（[`LogPort::audit_lines`]）。
     pub fn start(root: PathBuf, forward_audit: bool) -> std::io::Result<LogPort> {
         let wake = Wake::new()?;
         let (jobs, inbox) = channel();
@@ -156,7 +155,6 @@ impl LogPort {
         }
     }
 
-    /// 現在這個葉子送來的核准稽核行。在 [`LogPort::pump`] 之後叫：叫醒的位元組在那裡讀掉。
     pub fn audit_lines(&mut self) -> impl Iterator<Item = Vec<u8>> + '_ {
         let current = self.generation;
         self.audit

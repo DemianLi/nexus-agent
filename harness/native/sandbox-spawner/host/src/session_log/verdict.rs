@@ -100,7 +100,6 @@ pub fn closes_turn_line(line: &[u8]) -> bool {
     scan(line).is_some_and(|line| closes_turn(&line))
 }
 
-/// 這一行（不含換行）是不是核准的稽核事件（`approval/asked`、`approval/decided`）。
 pub fn is_approval_audit_line(line: &[u8]) -> bool {
     scan(line).is_some_and(|line| {
         string(&line, "type")
