@@ -318,6 +318,20 @@ function versionedEvent(
   return { ...typeRoot('event:example/value', {}), schema, digest: schemaDigest(schema) };
 }
 
+type Root = Parameters<typeof classifyPersistenceChange>[0];
+
+function needsReview(before: Root, after: Root): void {
+  expect(
+    classifyPersistenceChange(before, after).some((change) => change.requiresCompatibilityReview),
+  ).toBe(true);
+}
+
+function noReview(before: Root, after: Root): void {
+  expect(
+    classifyPersistenceChange(before, after).every((change) => !change.requiresCompatibilityReview),
+  ).toBe(true);
+}
+
 describe('嚴格解析器的事件 metadata', () => {
   it('宣告位置帶行號照收', () => {
     const snapshot = surfaceEvent('required');
@@ -494,11 +508,7 @@ describe('從基線起算的同版紀錄', () => {
     expect(runPersistenceChanges(['--check'], root, () => amended)).toContain('roots match');
     const breaking = inventory({ value: 'number', 'label?': 'number', 'extra?': 'boolean' });
     const accepted = inventory({ value: 'number' }).roots[2]!;
-    expect(
-      classifyPersistenceChange(accepted, breaking.roots[2]!).every(
-        (change) => !change.requiresCompatibilityReview,
-      ),
-    ).toBe(true);
+    noReview(accepted, breaking.roots[2]!);
     const before = contents(root);
     expect(() =>
       runPersistenceChanges(
@@ -582,34 +592,13 @@ describe('持久化變更的分類', () => {
       ]),
       versionedEvent([{ version: 1, mode: 'unknown' }]),
     ])
-      expect(
-        classifyPersistenceChange(before, after).some(
-          (change) => change.requiresCompatibilityReview,
-        ),
-      ).toBe(true);
+      needsReview(before, after);
     const expanded = versionedEvent([...variants, { version: 1, mode: 'unknown' }]);
-    expect(
-      classifyPersistenceChange(expanded, before).some(
-        (change) => change.requiresCompatibilityReview,
-      ),
-    ).toBe(true);
-    expect(
-      classifyPersistenceChange({ ...before, surface: true }, { ...expanded, surface: true }).some(
-        (change) => change.requiresCompatibilityReview,
-      ),
-    ).toBe(true);
-    expect(
-      classifyPersistenceChange(
-        { ...before, kind: 'header' },
-        { ...expanded, kind: 'header' },
-      ).some((change) => change.requiresCompatibilityReview),
-    ).toBe(true);
+    needsReview(expanded, before);
+    needsReview({ ...before, surface: true }, { ...expanded, surface: true });
+    needsReview({ ...before, kind: 'header' }, { ...expanded, kind: 'header' });
     const unversioned = unionBody([[{ name: 'mode', type: 2, optional: false }]]);
-    expect(
-      classifyPersistenceChange(unversioned, expanded).some(
-        (change) => change.requiresCompatibilityReview,
-      ),
-    ).toBe(true);
+    needsReview(unversioned, expanded);
   });
 
   it('新增的選填子樹算一處新增，裡面有必填欄位也一樣', () => {
@@ -631,21 +620,13 @@ describe('持久化變更的分類', () => {
   it('酬載的必填改選填放行；反方向、改型別、刪欄位都要審查', () => {
     const required = typeRoot('event:example/value', { value: 'string' });
     const optional = typeRoot('event:example/value', { 'value?': 'string' });
-    expect(
-      classifyPersistenceChange(required, optional).every(
-        (change) => !change.requiresCompatibilityReview,
-      ),
-    ).toBe(true);
+    noReview(required, optional);
     for (const after of [
       required,
       typeRoot('event:example/value', { 'value?': 'number' }),
       typeRoot('event:example/value', {}),
     ]) {
-      expect(
-        classifyPersistenceChange(optional, after).some(
-          (change) => change.requiresCompatibilityReview,
-        ),
-      ).toBe(true);
+      needsReview(optional, after);
     }
   });
 
@@ -745,11 +726,7 @@ describe('持久化變更的分類', () => {
       flexible,
       [{ name: 'different', type: 4, optional: true }],
     ]);
-    expect(
-      classifyPersistenceChange(before, noCompleteMatching).some(
-        (change) => change.requiresCompatibilityReview,
-      ),
-    ).toBe(true);
+    needsReview(before, noCompleteMatching);
   });
 
   it('聯集分支數、刪欄位、新必填欄位與值的型別一律嚴格', () => {
@@ -771,11 +748,7 @@ describe('持久化變更的分類', () => {
       ]),
     ];
     for (const after of variants) {
-      expect(
-        classifyPersistenceChange(before, after).some(
-          (change) => change.requiresCompatibilityReview,
-        ),
-      ).toBe(true);
+      needsReview(before, after);
     }
   });
 
@@ -789,25 +762,13 @@ describe('持久化變更的分類', () => {
       [...first, extra],
       [...second, extra],
     ]);
-    expect(
-      classifyPersistenceChange(before, additive).every(
-        (change) => !change.requiresCompatibilityReview,
-      ),
-    ).toBe(true);
+    noReview(before, additive);
     const invalid = unionBody([
       [...first, extra],
       [{ name: 'b', type: 2, optional: false }, next, extra],
     ]);
-    expect(
-      classifyPersistenceChange(before, invalid).some(
-        (change) => change.requiresCompatibilityReview,
-      ),
-    ).toBe(true);
-    expect(
-      classifyPersistenceChange(invalid, before).some(
-        (change) => change.requiresCompatibilityReview,
-      ),
-    ).toBe(true);
+    needsReview(before, invalid);
+    needsReview(invalid, before);
   });
 
   it('陣列與 tuple 裡照樣算酬載範圍；同時改值的型別就要審查', () => {
@@ -825,16 +786,8 @@ describe('持久化變更的分類', () => {
       const schema = canonicalizeSchema(nodes, 0);
       return { ...typeRoot('event:example/value', {}), schema, digest: schemaDigest(schema) };
     }
-    expect(
-      classifyPersistenceChange(wrapped(false), wrapped(true)).every(
-        (change) => !change.requiresCompatibilityReview,
-      ),
-    ).toBe(true);
-    expect(
-      classifyPersistenceChange(wrapped(false), wrapped(true, 'number')).some(
-        (change) => change.requiresCompatibilityReview,
-      ),
-    ).toBe(true);
+    noReview(wrapped(false), wrapped(true));
+    needsReview(wrapped(false), wrapped(true, 'number'));
   });
 
   it('header／封裝的選填欄位與 surface 事件的新增一律嚴格', () => {
