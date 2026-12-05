@@ -550,39 +550,27 @@ if __name__ == '__main__':
     unittest.main()
 
 
-class SessionFormatFixtures(unittest.TestCase):
-    """會話日誌夾具（#1529）不是 .ts：只改它的 commit 在全跑那一層要觸發掃描，拿掉 SCAN_RES 那一條，讀它的測試就靜靜不跑。"""
+class NonCodeTestInputs(unittest.TestCase):
+    """不是 .ts 的測試輸入：只改它的 commit 在全跑那一層要觸發掃描，拿掉對到它的那一條規則，讀它的測試就靜靜不跑。"""
 
-    def test_fixture_only_change_scans(self) -> None:
-        self.assertEqual(plan_ci.plan(['apps/harness/src/fixtures/session-format/v14/cli.jsonl'], 'push', '')['ts'], 'true')
+    PATHS = (
+        # 會話日誌夾具（#1529），靠 SCAN_RES。
+        'apps/harness/src/fixtures/session-format/v14/cli.jsonl',
+        # 重放快照的場景（#1556），靠 SCAN_RES。
+        'apps/harness/src/snapshot/scenarios/plain-reply/snapshot/session.v52.jsonl',
+        'apps/harness/src/snapshot/scenarios/plain-reply/recorded.json',
+        'apps/harness/src/snapshot/scenarios/approval-resume/patch.yml',
+        # 持久化型別圖（#1856），靠 TS_RE。
+        'docs/persistence-schema.json',
+        # 確認紀錄（#1856 ⓪b-2）。
+        'docs/persistence-changes/README.md',
+        'docs/persistence-changes/2026-10-23-initial.schema.json',
+    )
 
-
-class SnapshotScenarios(unittest.TestCase):
-    """重放快照的場景（#1556）是 .jsonl、.json、.yml：只改它們的 commit 在全跑那一層要觸發掃描，拿掉 SCAN_RES 那一條，快照測試就靜靜不跑。"""
-
-    def test_scenario_only_change_scans(self) -> None:
-        for path in (
-            'apps/harness/src/snapshot/scenarios/plain-reply/snapshot/session.v52.jsonl',
-            'apps/harness/src/snapshot/scenarios/plain-reply/recorded.json',
-            'apps/harness/src/snapshot/scenarios/approval-resume/patch.yml',
-        ):
+    def test_a_change_to_only_this_file_scans(self) -> None:
+        for path in self.PATHS:
             with self.subTest(path=path):
                 self.assertEqual(plan_ci.plan([path], 'push', '')['ts'], 'true')
-
-
-class PersistenceSchema(unittest.TestCase):
-    """持久化型別圖（#1856）是 .json：只手改它的 commit 要觸發掃描，拿掉 TS_RE 那一條，比對它的新鮮度測試就靜靜不跑。"""
-
-    def test_schema_only_change_scans(self) -> None:
-        self.assertEqual(plan_ci.plan(['docs/persistence-schema.json'], 'push', '')['ts'], 'true')
-
-
-class PersistenceChanges(unittest.TestCase):
-    """確認紀錄（#1856 ⓪b-2）是 .md 與 .json：只改紀錄的 commit 要觸發掃描。"""
-
-    def test_record_only_change_scans(self) -> None:
-        for path in ('docs/persistence-changes/README.md', 'docs/persistence-changes/2026-10-23-initial.schema.json'):
-            self.assertEqual(plan_ci.plan([path], 'push', '')['ts'], 'true', path)
 
 
 class PostMerge(unittest.TestCase):
