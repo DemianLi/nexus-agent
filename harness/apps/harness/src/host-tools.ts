@@ -53,7 +53,6 @@ declare module '@nexus/core' {
   }
 }
 
-/** 宿主頁幾毫秒沒回就當失敗。 */
 export const HOST_TOOL_TIMEOUT_MS = 30_000;
 
 /** 逾時由系統代答時，`interrupt/system-answered` 的 `reason`。 */
@@ -147,7 +146,6 @@ function build(declaration: HostToolDeclaration): NexusTool {
       const problem = hostToolResponseProblem(answer);
       if (problem !== undefined) return { ok: false, content: problem };
       const response = answer as HostToolResponse;
-      // 超過上限不截斷，這次呼叫算失敗，模型看得到原因。
       const tooLarge = hostToolResultProblem(response);
       if (tooLarge !== undefined) return { ok: false, content: tooLarge };
       if (!response.ok) {
