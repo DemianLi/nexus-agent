@@ -5,14 +5,14 @@
  *
  * - **上線位元組**讀客戶端 TCP socket 的 `bytesRead`（含 WebSocket 標頭，不含升級的握手回應）。
  * - **記憶體**讀 serve 行程的 `footprint`（macOS；含壓縮掉的頁）或 RSS（其他平台）。zlib 的緩衝是原生記憶體，heap 讀數看不到。
- * - **CPU** 讀 serve 行程的累計 CPU 時間（`ps`，含 libuv 執行緒池）。
+ * - **CPU** 讀 serve 行程的累計 CPU 時間（含 libuv 執行緒池）：Linux 讀 `/proc/<pid>/stat`，其他平台用 `ps`。
  *
  * @module
  */
 
 import { execFile, spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -46,10 +46,13 @@ export async function startMeasuredServe(options: {
   readonly compression: boolean;
   readonly replyChars: number;
   readonly tokenDelayMs: number;
+  /** 同一條 thread 上能跑幾輪；每輪回覆相同。 */
+  readonly turns?: number;
 }): Promise<ServeHandle> {
   const dir = await mkdtemp(join(tmpdir(), 'nexus-ws-deflate-'));
   const patch = join(dir, 'measure.patch.yml');
-  const turns = [{ content: sampleReply(options.replyChars), tokenDelayMs: options.tokenDelayMs }];
+  const turn = { content: sampleReply(options.replyChars), tokenDelayMs: options.tokenDelayMs };
+  const turns = Array.from({ length: options.turns ?? 1 }, () => turn);
   await writeFile(
     patch,
     `- insert:
@@ -134,10 +137,24 @@ async function processMemory(pid: number): Promise<number> {
   return Number(stdout.trim()) * 1024;
 }
 
+/** `/proc/<pid>/stat` 的 `utime`＋`stime`。第 2 欄是行程名、可能有空白，從最後一個 `)` 之後起算。 */
+export function parseProcStatCpu(stat: string, ticksPerSecond: number): number {
+  const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+  return (Number(fields[11]) + Number(fields[12])) / ticksPerSecond;
+}
+
+async function processCpuSeconds(pid: number): Promise<number> {
+  if (process.platform === 'linux') {
+    const { stdout } = await run('getconf', ['CLK_TCK']);
+    return parseProcStatCpu(await readFile(`/proc/${pid}/stat`, 'utf8'), Number(stdout.trim()));
+  }
+  const { stdout } = await run('ps', ['-o', 'time=', '-p', String(pid)]);
+  return parseCpuTime(stdout.trim());
+}
+
 export async function serveUsage(child: ChildProcess): Promise<ServeUsage> {
   const pid = child.pid!;
-  const { stdout } = await run('ps', ['-o', 'time=', '-p', String(pid)]);
-  return { memoryBytes: await processMemory(pid), cpuSeconds: parseCpuTime(stdout.trim()) };
+  return { memoryBytes: await processMemory(pid), cpuSeconds: await processCpuSeconds(pid) };
 }
 
 export interface Viewer {
