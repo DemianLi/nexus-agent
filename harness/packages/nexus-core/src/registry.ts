@@ -1976,7 +1976,7 @@ export function createRegistry(options: CreateRegistryOptions = {}): InternalPlu
  * @param origin - 註冊者，錯誤訊息要指名是誰寫的。
  * @throws 路徑以 `~` 開頭、不是絕對路徑、或含 `.` / `..` / 空的路段。
  */
-function assertLoadableMemoryPath(path: string, origin: PluginOrigin): void {
+export function assertLoadableMemoryPath(path: string, origin: PluginOrigin): void {
   const reject = (why: string): never => {
     throw new Error(
       `${formatOrigin(origin)} 註冊的 memory 來源 "${path}" ${why}。` +
