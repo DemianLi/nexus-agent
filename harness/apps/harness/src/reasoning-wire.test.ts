@@ -12,8 +12,6 @@
  * 歷史少一截會像產品 bug。
  */
 
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { tool } from '@langchain/core/tools';
 import { MemorySaver } from '@langchain/langgraph';
 import { ChatOpenAI } from '@langchain/openai';
@@ -25,6 +23,7 @@ import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
 import { historyFrames } from './conversation-history.js';
+import { listenHttp, sseChunk } from './fake-openai.testkit.js';
 import { DEFAULT_TOOL_TEXT_MAX_BYTES } from './settings/tool-text.js';
 import { ThreadPump } from './thread-pump.js';
 
@@ -54,20 +53,17 @@ const SCRIPT: readonly (readonly [Record<string, unknown>[], string])[] = [
 
 async function scriptedOpenAi() {
   let requests = 0;
-  const server = createServer((req, res) => {
+  const { baseUrl, close } = await listenHttp((req, res) => {
     req.resume();
     req.on('end', () => {
       const index = requests;
       requests += 1;
       const [deltas, finish] = SCRIPT[index] ?? [[{ content: '腳本用完了' }], 'stop'];
       const chunk = (delta: Record<string, unknown>, reason: string | null = null) =>
-        `data: ${JSON.stringify({
-          id: `chatcmpl-${index}`,
-          object: 'chat.completion.chunk',
-          created: 0,
-          model: 'fake',
-          choices: [{ index: 0, delta, finish_reason: reason }],
-        })}\n\n`;
+        sseChunk(
+          { id: `chatcmpl-${index}` },
+          { choices: [{ index: 0, delta, finish_reason: reason }] },
+        );
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       res.write(chunk({ role: 'assistant', content: '' }));
       for (const delta of deltas) res.write(chunk(delta));
@@ -75,12 +71,10 @@ async function scriptedOpenAi() {
       res.end('data: [DONE]\n\n');
     });
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-  const { port } = server.address() as AddressInfo;
   return {
-    baseURL: `http://127.0.0.1:${port}/v1`,
+    baseURL: baseUrl,
     requests: () => requests,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+    close,
   };
 }
 

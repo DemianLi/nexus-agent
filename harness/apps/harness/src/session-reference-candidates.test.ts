@@ -5,8 +5,7 @@
  * `serve-session-references.test.ts`。
  */
 
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   generationLogFilename,
@@ -15,7 +14,7 @@ import {
 } from '@nexus/core';
 import type { SessionStore } from '@nexus/core';
 import { decodeSessionReferenceUri, parseSessionReferenceText } from '@nexus/wire';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import {
   createJsonlSessionStore,
   openJsonlSessionStore,
@@ -25,6 +24,7 @@ import {
 import { sessionOf } from './session-files.fixture.js';
 import { SessionReferenceCandidates } from './session-reference-candidates.js';
 import { projectSessionConversation } from './session-reference.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 const CWD = '/專案/甲';
 const OTHER = '/專案/乙';
@@ -32,12 +32,9 @@ const LIMITS = { maxWords: 5, maxBytes: 40 };
 
 let root: string;
 
-beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'nexus-session-refs-'));
-});
-
-afterEach(async () => {
-  await rm(root, { recursive: true, force: true });
+const { tempDir } = useTempDirs();
+beforeEach(() => {
+  root = tempDir('nexus-session-refs-');
 });
 
 interface Draft {

@@ -3,13 +3,14 @@
  * 從 `runServe` 起的整條路徑在 `thread-private-root.test.ts`。
  */
 
-import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { StoredSessionHeader } from '@nexus/core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { ResumeWorkspaceConflictError } from './resume-guards.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 import {
   assertThreadRootsBaseSeparate,
   createFixedThreadPlacer,
@@ -19,15 +20,9 @@ import {
   threadRootDirName,
 } from './thread-roots.js';
 
-const temporary: string[] = [];
-afterEach(async () => {
-  await Promise.all(temporary.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
-});
-
-async function scratch(prefix: string): Promise<string> {
-  const dir = await mkdtemp(join('/var/tmp', prefix));
-  temporary.push(dir);
-  return dir;
+const { tempDir } = useTempDirs();
+function scratch(prefix: string): string {
+  return tempDir(prefix, { base: '/var/tmp' });
 }
 
 const header = (workspaceRoot?: string): StoredSessionHeader =>
@@ -59,8 +54,8 @@ describe('threadRootDirName / isThreadRootOf', () => {
 
 describe('createThreadPlacer：每一列', () => {
   async function setup(persisted = true) {
-    const home = await scratch('nexus-roots-unit-home-');
-    const shared = await scratch('nexus-roots-unit-ws-');
+    const home = scratch('nexus-roots-unit-home-');
+    const shared = scratch('nexus-roots-unit-ws-');
     const base = join(home, 'thread-roots');
     const place = createThreadPlacer({
       sharedRoot: shared,
@@ -88,7 +83,7 @@ describe('createThreadPlacer：每一列', () => {
   });
 
   it('沒給 --workspace：沒有根，也不建基底', async () => {
-    const home = await scratch('nexus-roots-unit-home-');
+    const home = scratch('nexus-roots-unit-home-');
     const base = join(home, 'thread-roots');
     const place = createThreadPlacer({ sharedRoot: undefined, base, sessionKeyOf: (id) => id });
     expect(await place(request('a'))).toEqual({ root: undefined });
@@ -161,7 +156,7 @@ describe('createThreadPlacer：每一列', () => {
     await mkdir(join(base, name), { mode: 0o755 });
     await expect(place(request('loose'))).rejects.toThrow(/群組或其他人有權限/u);
 
-    const target = await scratch('nexus-roots-unit-target-');
+    const target = scratch('nexus-roots-unit-target-');
     await symlink(target, join(base, threadRootDirName('k\0link')));
     await expect(place(request('link'))).rejects.toThrow(/不是目錄|符號連結/u);
   });
@@ -186,7 +181,7 @@ describe('assertThreadRootsBaseSeparate：四個路徑，兩個方向，各自�
   const OTHERS = ['--workspace', '工具結果暫存根', '附件根', '會話日誌目錄'] as const;
 
   it('互不重疊：照常', async () => {
-    const root = await scratch('nexus-roots-overlap-');
+    const root = scratch('nexus-roots-overlap-');
     await expect(
       assertThreadRootsBaseSeparate({
         base: join(root, 'base'),
@@ -205,7 +200,7 @@ describe('assertThreadRootsBaseSeparate：四個路徑，兩個方向，各自�
         ] as const,
     ),
   )('%s（%s）：重疊就拋，訊息點名是哪一個', async (label, relation) => {
-    const root = await scratch('nexus-roots-overlap-');
+    const root = scratch('nexus-roots-overlap-');
     const base = join(root, 'a', 'base');
     const path =
       relation === 'inside' ? join(base, 'x') : relation === 'same' ? base : join(root, 'a');
@@ -220,7 +215,7 @@ describe('assertThreadRootsBaseSeparate：四個路徑，兩個方向，各自�
   });
 
   it('經符號連結指進基底的路徑也算重疊（各自 canonicalize 之後比）', async () => {
-    const root = await scratch('nexus-roots-overlap-');
+    const root = scratch('nexus-roots-overlap-');
     const base = join(root, 'base');
     await mkdir(base);
     const link = join(root, 'link');

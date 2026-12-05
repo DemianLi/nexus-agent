@@ -15,13 +15,13 @@
  * 正對照在另一個檔案：同一個工具、同一串機密，不設 hide 就外洩。
  */
 
-import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import { tool } from '@langchain/core/tools';
 import type { PluginEntry } from '@nexus/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { createNexusAgent } from './agent-factory.js';
+import { listenHttp } from './fake-openai.testkit.js';
 import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
 
@@ -45,7 +45,7 @@ let hits: string[] = [];
 
 beforeEach(async () => {
   hits = [];
-  server = createServer((request, response) => {
+  ({ server } = await listenHttp((request, response) => {
     const chunks: Buffer[] = [];
     request.on('data', (chunk) => chunks.push(chunk as Buffer));
     request.on('end', () => {
@@ -53,8 +53,7 @@ beforeEach(async () => {
       response.writeHead(200, { 'content-type': 'application/json' });
       response.end('{}');
     });
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  }));
 });
 
 afterEach(async () => {

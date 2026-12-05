@@ -8,9 +8,7 @@
  * **零憑證、零外部連線。**
  */
 
-import { createServer } from 'node:http';
-import type { IncomingMessage, Server, ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -21,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
+import { listenHttp, replyCompletion, sseChunk } from './fake-openai.testkit.js';
 import { createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
 import { toAgentInvocation } from './messages.js';
 import { RequestGate } from './request-gate.js';
@@ -29,7 +28,7 @@ import { liveModelConfigSchema } from './settings/live-model.js';
 /** 摘要那次呼叫的提示詞開頭；用它從請求裡把摘要請求挑出來。 */
 const SUMMARY_MARK = SUMMARY_PROMPT.split('\n')[0]!;
 
-let server: Server;
+let upstream: Awaited<ReturnType<typeof listenHttp>>;
 let baseUrl: string;
 let dir: string;
 let savedKey: string | undefined;
@@ -47,7 +46,7 @@ beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'nexus-gate-summary-'));
   savedKey = process.env[LIVE_API_KEY_ENV];
   process.env[LIVE_API_KEY_ENV] = 'nvapi-test-value-not-a-real-key';
-  server = createServer((request: IncomingMessage, response: ServerResponse) => {
+  upstream = await listenHttp((request: IncomingMessage, response: ServerResponse) => {
     const chunks: Buffer[] = [];
     request.on('data', (chunk: Buffer) => chunks.push(chunk));
     request.on('end', () => {
@@ -62,29 +61,11 @@ beforeEach(async () => {
       const reply = (): void => {
         const text = summary ? '摘要' : '好';
         if (body.stream !== true) {
-          response.writeHead(200, { 'content-type': 'application/json' });
-          response.end(
-            JSON.stringify({
-              id: 'r',
-              object: 'chat.completion',
-              created: 0,
-              model: 'fake',
-              choices: [
-                { index: 0, message: { role: 'assistant', content: text }, finish_reason: 'stop' },
-              ],
-              usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-            }),
-          );
+          replyCompletion(response, { id: 'r', content: text });
           return;
         }
         const chunk = (delta: Record<string, unknown>, finish: string | null): string =>
-          `data: ${JSON.stringify({
-            id: 'r',
-            object: 'chat.completion.chunk',
-            created: 0,
-            model: 'fake',
-            choices: [{ index: 0, delta, finish_reason: finish }],
-          })}\n\n`;
+          sseChunk({ id: 'r' }, { choices: [{ index: 0, delta, finish_reason: finish }] });
         response.writeHead(200, { 'content-type': 'text/event-stream' });
         response.write(chunk({ role: 'assistant', content: text }, null));
         response.write(chunk({}, 'stop'));
@@ -94,15 +75,13 @@ beforeEach(async () => {
       else reply();
     });
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-  baseUrl = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/v1`;
+  baseUrl = upstream.baseUrl;
 });
 
 afterEach(async () => {
   if (savedKey === undefined) delete process.env[LIVE_API_KEY_ENV];
   else process.env[LIVE_API_KEY_ENV] = savedKey;
-  server.closeAllConnections();
-  await new Promise<void>((resolve) => server.close(() => resolve()));
+  await upstream.close({ closeAllConnections: true });
   await rm(dir, { recursive: true, force: true });
 });
 

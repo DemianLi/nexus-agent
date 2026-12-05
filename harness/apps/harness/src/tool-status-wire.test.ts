@@ -16,9 +16,7 @@
  * **零憑證、零外部連線**：模型是 `ScriptedChatModel`。
  */
 
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { readdir } from 'node:fs/promises';
 import { ToolMessage } from '@langchain/core/messages';
 import { tool } from '@langchain/core/tools';
 import { MemorySaver } from '@langchain/langgraph';
@@ -26,13 +24,14 @@ import { createToolCallStepMiddleware, TOOL_ABORTED_TEXT, toLoggedMessage } from
 import type { PluginEntry, SandboxMode } from '@nexus/core';
 import type { ConversationState, Event } from '@nexus/wire';
 import { emptyConversation, reduceConversation } from '@nexus/wire';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 import { ThreadPump } from './thread-pump.js';
 import { fakePumpAgent } from './fake-agent.fixture.js';
 
@@ -78,12 +77,9 @@ function toolEntries(frames: readonly Event[]): ToolEntry[] {
 describe('產品路徑：handler 之後被改成錯誤的結果，web 畫成失敗', () => {
   let root: string;
 
-  beforeEach(async () => {
-    root = await mkdtemp(join(tmpdir(), 'nexus-tool-status-'));
-  });
-
-  afterEach(async () => {
-    await rm(root, { recursive: true, force: true });
+  const { tempDir } = useTempDirs();
+  beforeEach(() => {
+    root = tempDir('nexus-tool-status-');
   });
 
   /** 真的組裝接上一個 pump 與一條下行——serve 那條路的形狀，同 `turn-cancel.test.ts`。 */

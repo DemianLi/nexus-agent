@@ -6,10 +6,8 @@
  * 這個檔自己開的 loopback 假端點。**零憑證、零外部連線**：key 用 `vi.stubEnv` 給一把假的，同 `settings/live-model.test.ts`。
  */
 
-import { createServer } from 'node:http';
-import type { IncomingMessage, Server, ServerResponse } from 'node:http';
+import type { Server } from 'node:http';
 import { mkdtemp, readdir, writeFile } from 'node:fs/promises';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -31,6 +29,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { runCli } from './cli.js';
 import { createCliAgent } from './assembly-root.js';
+import { listenHttp, replyCompletion, sseChunk } from './fake-openai.testkit.js';
 import { bodyLog, serveClient, shippedPlugins } from './fixtures.js';
 import { DEFAULT_LIVE_MODEL_ENTRY, DEFAULT_LIVE_MODEL_ID, LIVE_API_KEY_ENV } from './live-model.js';
 import { projectKey } from './jsonl-session-store.js';
@@ -848,7 +847,7 @@ async function startFakeEndpoint(titleMode: 'reply' | 'hang' | 'absent' | 'late'
   const titleSeen = new Promise<void>((resolve) => (titleArrived = resolve));
   if (titleMode === 'absent') titleArrived();
   let next = 0;
-  const server = createServer((request: IncomingMessage, response: ServerResponse) => {
+  const { server, baseUrl } = await listenHttp((request, response) => {
     const chunks: Buffer[] = [];
     request.on('data', (chunk: Buffer) => chunks.push(chunk));
     request.on('end', () => {
@@ -883,23 +882,7 @@ async function startFakeEndpoint(titleMode: 'reply' | 'hang' | 'absent' | 'late'
           return;
         }
         const reply = (): void => {
-          response.writeHead(200, { 'content-type': 'application/json' });
-          response.end(
-            JSON.stringify({
-              id,
-              object: 'chat.completion',
-              created: 1_790_000_000,
-              model,
-              choices: [
-                {
-                  index: 0,
-                  message: { role: 'assistant', content: MODEL_TITLE },
-                  finish_reason: 'stop',
-                },
-              ],
-              usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-            }),
-          );
+          replyCompletion(response, { id, model, created: 1_790_000_000, content: MODEL_TITLE });
         };
         if (titleMode === 'late') void released.then(reply);
         else reply();
@@ -908,33 +891,14 @@ async function startFakeEndpoint(titleMode: 'reply' | 'hang' | 'absent' | 'late'
       void Promise.race([titleSeen, new Promise((resolve) => setTimeout(resolve, 5000))]).then(
         () => {
           if (body.stream !== true) {
-            response.writeHead(200, { 'content-type': 'application/json' });
-            response.end(
-              JSON.stringify({
-                id,
-                object: 'chat.completion',
-                created: 1_790_000_000,
-                model,
-                choices: [
-                  {
-                    index: 0,
-                    message: { role: 'assistant', content: '好' },
-                    finish_reason: 'stop',
-                  },
-                ],
-                usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-              }),
-            );
+            replyCompletion(response, { id, model, created: 1_790_000_000, content: '好' });
             return;
           }
           const chunk = (delta: Record<string, unknown>, finish: string | null): string =>
-            `data: ${JSON.stringify({
-              id,
-              object: 'chat.completion.chunk',
-              created: 1_790_000_000,
-              model,
-              choices: [{ index: 0, delta, finish_reason: finish }],
-            })}\n\n`;
+            sseChunk(
+              { id, model, created: 1_790_000_000 },
+              { choices: [{ index: 0, delta, finish_reason: finish }] },
+            );
           response.writeHead(200, { 'content-type': 'text/event-stream' });
           response.write(chunk({ role: 'assistant', content: '' }, null));
           response.write(chunk({ content: '好' }, null));
@@ -944,11 +908,9 @@ async function startFakeEndpoint(titleMode: 'reply' | 'hang' | 'absent' | 'late'
       );
     });
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address() as AddressInfo;
   return {
     server,
-    baseUrl: `http://127.0.0.1:${String(port)}/v1`,
+    baseUrl,
     seen,
     titleClosed: () => titleClosed,
     release,

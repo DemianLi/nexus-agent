@@ -12,8 +12,6 @@
  */
 
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MemorySaver } from '@langchain/langgraph';
@@ -21,6 +19,7 @@ import { ChatOpenAI } from '@langchain/openai';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
+import { listenHttp, replyCompletion, sseChunk } from './fake-openai.testkit.js';
 import { toAgentInvocation } from './messages.js';
 import { ThreadPump } from './thread-pump.js';
 
@@ -54,7 +53,7 @@ interface Step {
  */
 async function scriptedOpenAi(steps: readonly Step[]) {
   const requests: RecordedRequest[] = [];
-  const server = createServer((req, res) => {
+  const { baseUrl, close } = await listenHttp((req, res) => {
     let body = '';
     req.on('data', (chunk: Buffer) => (body += chunk.toString()));
     req.on('end', () => {
@@ -82,33 +81,18 @@ async function scriptedOpenAi(steps: readonly Step[]) {
             ];
       const finish = toolCalls === undefined ? 'stop' : 'tool_calls';
       if (parsed.stream !== true) {
-        res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(
-          JSON.stringify({
-            id: `resp_${index}`,
-            object: 'chat.completion',
-            created: 0,
-            model: 'fake',
-            choices: [
-              {
-                index: 0,
-                message: { role: 'assistant', content: step.text ?? '', tool_calls: toolCalls },
-                finish_reason: finish,
-              },
-            ],
-            usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-          }),
-        );
+        replyCompletion(res, {
+          id: `resp_${index}`,
+          content: step.text ?? '',
+          tool_calls: toolCalls,
+        });
         return;
       }
       const chunk = (delta: Record<string, unknown>, finishReason: string | null = null) =>
-        `data: ${JSON.stringify({
-          id: `resp_${index}`,
-          object: 'chat.completion.chunk',
-          created: 0,
-          model: 'fake',
-          choices: [{ index: 0, delta, finish_reason: finishReason }],
-        })}\n\n`;
+        sseChunk(
+          { id: `resp_${index}` },
+          { choices: [{ index: 0, delta, finish_reason: finishReason }] },
+        );
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       res.write(chunk({ role: 'assistant', content: step.text ?? '' }));
       if (toolCalls !== undefined) {
@@ -120,12 +104,10 @@ async function scriptedOpenAi(steps: readonly Step[]) {
       res.end('data: [DONE]\n\n');
     });
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-  const { port } = server.address() as AddressInfo;
   return {
-    baseURL: `http://127.0.0.1:${port}/v1`,
+    baseURL: baseUrl,
     requests,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+    close,
   };
 }
 

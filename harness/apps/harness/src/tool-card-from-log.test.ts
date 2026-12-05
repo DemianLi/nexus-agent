@@ -17,8 +17,7 @@
  * **零憑證、零外部連線**：模型是 `ScriptedChatModel`。
  */
 
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ToolMessage } from '@langchain/core/messages';
 import { tool } from '@langchain/core/tools';
@@ -27,7 +26,7 @@ import { TOOL_ABORTED_BEFORE_DISPATCH_TEXT, toLoggedMessage } from '@nexus/core'
 import type { PluginEntry } from '@nexus/core';
 import type { ConversationState, Event } from '@nexus/wire';
 import { emptyConversation, reduceConversation } from '@nexus/wire';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
@@ -35,6 +34,7 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import { historyFrames } from './conversation-history.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 import { ThreadPump } from './thread-pump.js';
 import { DEFAULT_TOOL_TEXT_MAX_BYTES } from './settings/tool-text.js';
 import { fakePumpAgent } from './fake-agent.fixture.js';
@@ -115,12 +115,9 @@ const DELEGATE: ScriptedTurn = {
 describe('產品路徑：本體沒被呼叫到的呼叫，web 上有一張卡', () => {
   let root: string;
 
-  beforeEach(async () => {
-    root = await mkdtemp(join(tmpdir(), 'nexus-tool-card-'));
-  });
-
-  afterEach(async () => {
-    await rm(root, { recursive: true, force: true });
+  const { tempDir } = useTempDirs();
+  beforeEach(() => {
+    root = tempDir('nexus-tool-card-');
   });
 
   /** 真的組裝接上一個 pump 與一條下行——serve 那條路的形狀，同 `tool-status-wire.test.ts`。 */
@@ -793,12 +790,9 @@ describe('meta：即時與重播同一份（#617）', () => {
 describe('產品路徑：讀檔 meta 的上限是文字的兩倍（#630）', () => {
   let root: string;
 
-  beforeEach(async () => {
-    root = await mkdtemp(join(tmpdir(), 'nexus-read-meta-cap-'));
-  });
-
-  afterEach(async () => {
-    await rm(root, { recursive: true, force: true });
+  const { tempDir } = useTempDirs();
+  beforeEach(() => {
+    root = tempDir('nexus-read-meta-cap-');
   });
 
   const bytes = (meta: unknown) => Buffer.byteLength(JSON.stringify(meta), 'utf8');
@@ -895,12 +889,9 @@ describe('產品路徑：讀檔 meta 的上限是文字的兩倍（#630）', () 
 describe('產品路徑：外溢層開著，卡上是日誌裡那則預覽，一字不差（#736）', () => {
   let root: string;
 
-  beforeEach(async () => {
-    root = await mkdtemp(join(tmpdir(), 'nexus-spill-card-'));
-  });
-
-  afterEach(async () => {
-    await rm(root, { recursive: true, force: true });
+  const { tempDir } = useTempDirs();
+  beforeEach(() => {
+    root = tempDir('nexus-spill-card-');
   });
 
   /** 每行都不一樣（一種字重複 o200k 會壓成很少的 token，量不出預算），約 40,000 字元。 */

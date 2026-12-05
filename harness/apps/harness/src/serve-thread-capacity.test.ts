@@ -11,8 +11,7 @@
  * **零憑證、零外部連線**：模型是腳本。
  */
 
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { THREAD_AT_CAPACITY, WireRejectedError } from '@nexus/wire';
@@ -22,15 +21,15 @@ import { bodyLog, foldTurn, serveClient } from './fixtures.js';
 import { scriptedPatchText, startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
 import { runServe } from './serve-run.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 let serve: ScriptedServe | undefined;
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 
 afterEach(async () => {
   vi.restoreAllMocks();
   await serve?.close();
   serve = undefined;
-  for (const dir of temporary.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 
 const TURNS = [{ content: '好' }] as const;
@@ -190,8 +189,7 @@ describe('出廠打開（#1619）', () => {
 
   /** 起動失敗的那幾條：不經 `startScriptedServe`，自己收暫存目錄（它在 `runServe` 拋了之後不會收）。 */
   async function startFails(extraRows: string): Promise<unknown> {
-    const dir = await mkdtemp(join(tmpdir(), 'nexus-thread-capacity-'));
-    temporary.push(dir);
+    const dir = tempDir('nexus-thread-capacity-');
     const patch = join(dir, 'scripted.patch.yml');
     await writeFile(patch, scriptedPatchText(TURNS, extraRows), 'utf8');
     return runServe({

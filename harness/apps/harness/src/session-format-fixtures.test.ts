@@ -9,16 +9,15 @@
  */
 
 import { createHash } from 'node:crypto';
-import { cp, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { cp, readFile } from 'node:fs/promises';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { createFeedbackService } from '@nexus/plugin-feedback';
 import { deriveBrowserTimeZoneContext } from '@nexus/plugin-time-context';
 import { applyTrajectory, initialTrajectory, viewTrajectory } from '@nexus/plugin-trajectory';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
   approvalPolicyOnResume,
@@ -57,6 +56,7 @@ import {
   sessionPathsIn,
 } from './jsonl-session-store.js';
 import { assertSameWorkspaceRoot } from './resume-guards.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 const FIXTURES = fileURLToPath(new URL('./fixtures/session-format/', import.meta.url));
 const REPO = fileURLToPath(new URL('../../../../', import.meta.url));
@@ -123,12 +123,9 @@ const expectedOf = (name: string): Expected =>
 
 let scratch: string;
 
-beforeEach(async () => {
-  scratch = await mkdtemp(join(tmpdir(), 'nexus-session-format-'));
-});
-
-afterEach(async () => {
-  await rm(scratch, { recursive: true, force: true });
+const { tempDir } = useTempDirs();
+beforeEach(() => {
+  scratch = tempDir('nexus-session-format-');
 });
 
 /** 把一份夾具複製到暫存目錄底下的 `as`（省略即夾具名），回傳那個目錄。 */

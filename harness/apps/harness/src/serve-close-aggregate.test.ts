@@ -5,8 +5,6 @@
  * 其餘一律是真的（真的 `runServe`、真的 server），只在 `close()` 上動手腳——包一層讓它拒絕，並記下 `failureRecorder.flush()` 有沒有被叫到。
  */
 
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const hooks = vi.hoisted(() => ({
@@ -50,6 +48,7 @@ vi.mock('./plugin-failure-recorder.js', async (importOriginal) => {
   };
 });
 
+import { listenHttp } from './fake-openai.testkit.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 
@@ -78,9 +77,7 @@ describe('serve 收尾序列（#1511）', () => {
   });
 
   it('啟動失敗（port 被占）而且 handler.close() 也拒絕：浮上來的是原本的啟動錯誤，不是收尾的錯', async () => {
-    const blocker = createServer();
-    await new Promise<void>((resolve) => blocker.listen(0, '127.0.0.1', resolve));
-    const { port } = blocker.address() as AddressInfo;
+    const { port, close } = await listenHttp();
     hooks.handlerCloseError = new Error('收尾的錯不該蓋掉啟動錯誤');
     try {
       const error: unknown = await runServe({
@@ -96,7 +93,7 @@ describe('serve 收尾序列（#1511）', () => {
       expect((error as Error).message).not.toContain('收尾的錯不該蓋掉啟動錯誤');
       expect(hooks.handlerCloses).toBe(1);
     } finally {
-      await new Promise<void>((resolve) => blocker.close(() => resolve()));
+      await close();
     }
   });
 });

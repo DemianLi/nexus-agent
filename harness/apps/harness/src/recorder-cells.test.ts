@@ -12,18 +12,15 @@
  *   看得到。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
 import { HumanMessage } from '@langchain/core/messages';
 import * as core from '@nexus/core';
 import type { PluginEntry } from '@nexus/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createCliAgent } from './assembly-root.js';
 import { shippedPlugins, withScriptedModel } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 const shipped = await shippedPlugins();
 
@@ -66,11 +63,9 @@ const worker: PluginEntry = {
 };
 
 let workspace: string;
-beforeEach(async () => {
-  workspace = await mkdtemp(join(tmpdir(), 'nexus-recorder-cells-'));
-});
-afterEach(async () => {
-  await rm(workspace, { recursive: true, force: true });
+const { tempDir } = useTempDirs();
+beforeEach(() => {
+  workspace = tempDir('nexus-recorder-cells-');
 });
 
 async function run(loop: 'native' | 'langgraph') {

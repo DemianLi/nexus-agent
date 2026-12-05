@@ -1,10 +1,9 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { SessionCorruptionError, SessionEventUnsupportedError } from '@nexus/core';
 import type { SessionEvent, StoredSessionHeader } from '@nexus/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
   createJsonlSessionStore,
@@ -13,6 +12,7 @@ import {
   sessionPathsIn,
 } from './jsonl-session-store.js';
 import { repositoryRoot } from './repository-root.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 interface ReadVector {
   readonly name: string;
@@ -64,11 +64,9 @@ describe('讀盤判定向量', () => {
 
 describe('寫入向量', () => {
   let root: string;
-  beforeEach(async () => {
-    root = await mkdtemp(join(tmpdir(), 'nexus-vectors-'));
-  });
-  afterEach(async () => {
-    await rm(root, { recursive: true, force: true });
+  const { tempDir } = useTempDirs();
+  beforeEach(() => {
+    root = tempDir('nexus-vectors-');
   });
 
   it('這一側的寫入器寫出的整個檔逐位元組相同', async () => {
