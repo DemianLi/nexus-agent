@@ -319,6 +319,13 @@ mod tests {
     }
 
     #[test]
+    fn a_port_without_a_ledger_keeps_no_approval() {
+        let mut port = ApprovalPort::default();
+        port.approved(b"a");
+        assert!(port.ledger.is_none());
+    }
+
+    #[test]
     fn a_full_ledger_forgets_the_oldest_judgement() {
         let mut port = asking_port();
         for call in 0..=MAX_PENDING {

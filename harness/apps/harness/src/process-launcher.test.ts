@@ -870,6 +870,10 @@ describe('組合行程開關（#3419）', () => {
       recordApprovals: true,
     });
     expect(takeFrontArgv(['--live'])).toEqual({ argv: ['--live'], recordApprovals: false });
+    expect(takeFrontArgv(['--live', RECORD_APPROVALS_ARG])).toEqual({
+      argv: ['--live', RECORD_APPROVALS_ARG],
+      recordApprovals: false,
+    });
   });
 
   it('supervisorLaunch：會話日誌根只給組合行程，葉子的旗標跟著它（#2571）', () => {

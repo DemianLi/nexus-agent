@@ -931,6 +931,7 @@ describe('createFrontWireHandler 的核准', () => {
     ['批次形', 'input.respond', { ...approve, responses: [] }],
     ['沒有 interrupt_id', 'input.respond', { response: approve.response }],
     ['沒有 response', 'input.respond', { interrupt_id: 'i-1' }],
+    ['interrupt_id 是數字', 'input.respond', { ...approve, interrupt_id: 5 }],
     ['別的指令', 'run.start', approve],
   ])('%s：直接轉送，不送核准', async (_name, method, params) => {
     const h = await setup();
