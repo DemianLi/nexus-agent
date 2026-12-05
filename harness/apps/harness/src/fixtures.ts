@@ -680,3 +680,39 @@ export async function pullUntil<
     session.state = reduceConversation(session.state, next.value);
   }
 }
+
+/**
+ * 不能只看 `status === 'idle'`：中斷那一輪自己也會發一顆 `lifecycle completed / root`，還沒 resume 時那個停止條件就會成立。
+ * 所以數模型講完幾輪話。
+ */
+export function settled(turns: number) {
+  return (state: ConversationState): boolean =>
+    state.status === 'idle' &&
+    state.entries.filter((entry) => entry.kind === 'ai' && !entry.streaming).length >= turns;
+}
+
+export async function untilTurnsEnd(
+  events: () => readonly { type: string }[],
+  turns: number,
+): Promise<void> {
+  const deadline = Date.now() + 15_000;
+  while (Date.now() < deadline) {
+    const done = events().filter((e) => e.type === 'turn/end' || e.type === 'turn/failed').length;
+    if (done >= turns) return;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error('等不到這一輪收尾');
+}
+
+export async function follow(client: WireClient, threadId: string): Promise<Event[]> {
+  const frames: Event[] = [];
+  const events = await client.openEvents(threadId);
+  void (async () => {
+    try {
+      for await (const frame of events) frames.push(frame);
+    } catch {
+      // server 收掉時下行會斷，不是測試要量的事。
+    }
+  })();
+  return frames;
+}

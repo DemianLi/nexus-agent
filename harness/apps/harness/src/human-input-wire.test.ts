@@ -36,7 +36,13 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
-import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH, pullUntil } from './fixtures.js';
+import {
+  emptyCommandPoint,
+  loopbackRequest,
+  TEST_BROWSER_AUTH,
+  pullUntil,
+  settled,
+} from './fixtures.js';
 import { createJsonlSessionStore } from './jsonl-session-store.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
@@ -312,14 +318,6 @@ const awaiting =
   (session: Session): boolean =>
     session.state.status === 'awaiting-input' && session.state.pendings.length === count;
 
-/** 這一輪收完了：模型講完 `turns` 輪話。 */
-const settled =
-  (turns: number) =>
-  (session: Session): boolean =>
-    session.state.status === 'idle' &&
-    session.state.entries.filter((entry) => entry.kind === 'ai' && !entry.streaming).length >=
-      turns;
-
 /** 停下來了：停止或逾時收掉的那一輪，線上是 `stopped`。 */
 const stopped = (session: Session): boolean =>
   session.state.status === 'stopped' && session.state.pendings.length === 0;
@@ -393,7 +391,7 @@ describe('掛起與答覆', () => {
     });
 
     expect(await answer(session, 'h1', { pick: 'A' })).toMatchObject({ type: 'success' });
-    await pullUntil(session, settled(2));
+    await pullUntil(session, (s) => settled(2)(s.state));
 
     expect(probe.answers).toEqual([{ pick: 'A' }]);
     // native 從等的那一行接著跑；langgraph 接回時把本體從頭再跑一次。
@@ -436,7 +434,7 @@ describe('掛起與答覆', () => {
     expect(probe.answers).toEqual([]);
 
     expect(await answer(session, 'h2', { pick: 'A' })).toMatchObject({ type: 'success' });
-    await pullUntil(session, settled(2));
+    await pullUntil(session, (s) => settled(2)(s.state));
     expect(
       await session.client.inputRespond('h2', {
         namespace: [...pending.namespace],
@@ -468,7 +466,7 @@ describe('掛起與答覆', () => {
     ).toEqual(['q1']);
 
     await answer(session, 'h3', '二', '第二題');
-    await pullUntil(session, settled(2));
+    await pullUntil(session, (s) => settled(2)(s.state));
     expect(probe.answers).toEqual(['一', '二']);
     expect(
       rootEvents(session, ['tool/result']).map(
@@ -551,7 +549,7 @@ describe('日誌整串對齊：兩個 loop 同一個情境，事件的種類與�
     );
     await untilAsked(session, '可以嗎', 1);
     await answer(session, 'a1', APPROVE, '可以嗎');
-    await pullUntil(session, settled(2));
+    await pullUntil(session, (s) => settled(2)(s.state));
     await untilLogged(session, 'turn/end', 2);
 
     expect(shapeOf(session)).toEqual([
@@ -596,7 +594,7 @@ describe('日誌整串對齊：兩個 loop 同一個情境，事件的種類與�
     await answer(session, 'a2', APPROVE, '甲');
     await untilAsked(session, '乙', 2);
     await answer(session, 'a2', APPROVE, '乙');
-    await pullUntil(session, settled(2));
+    await pullUntil(session, (s) => settled(2)(s.state));
     await untilLogged(session, 'turn/end', 3);
 
     expect(shapeOf(session)).toEqual([
@@ -646,7 +644,7 @@ describe('日誌整串對齊：兩個 loop 同一個情境，事件的種類與�
     await answer(session, 'a3', APPROVE, '一');
     await untilAsked(session, '二', 2);
     await answer(session, 'a3', APPROVE, '二');
-    await pullUntil(session, settled(2));
+    await pullUntil(session, (s) => settled(2)(s.state));
     await untilLogged(session, 'turn/end', 3);
 
     // 第一次接回時沒答到的 p2 也再記一顆：langgraph 把同一批還沒收完的都從頭重進。
@@ -697,7 +695,7 @@ describe('屏障：同一步兩顆 exclusive 都問人', () => {
     );
     await untilLogged(session, 'turn/end', 2);
     await answer(session, 'x1', 'B', '乙');
-    await pullUntil(session, settled(2));
+    await pullUntil(session, (s) => settled(2)(s.state));
 
     expect(probe.answers).toEqual(['A', 'B']);
   });
@@ -717,7 +715,7 @@ describe('屏障：同一步兩顆 exclusive 都問人', () => {
     );
     await untilLogged(session, 'turn/end', 2);
     await answer(session, 'x2', 'B', '乙');
-    await pullUntil(session, settled(2));
+    await pullUntil(session, (s) => settled(2)(s.state));
 
     expect(probe.answers).toEqual([REFUSE, 'B']);
   });
@@ -746,7 +744,7 @@ describe('屏障：同一步兩顆 exclusive 都問人', () => {
     expect(probe.entered).toBe(NATIVE ? 1 : 2);
 
     await session.client.runStart('x3', '再來');
-    await pullUntil(session, settled(2));
+    await pullUntil(session, (s) => settled(2)(s.state));
   });
 
   it('停在前一顆的提問上按停止：兩顆都放掉，後一顆的本體沒進去過', async () => {
@@ -763,7 +761,7 @@ describe('屏障：同一步兩顆 exclusive 都問人', () => {
     expect(probe.withdrawn).toBe(NATIVE ? 1 : 0);
 
     await session.client.runStart('x4', '再來');
-    await pullUntil(session, settled(2));
+    await pullUntil(session, (s) => settled(2)(s.state));
   });
 });
 
@@ -792,7 +790,7 @@ describe('停止', () => {
     expect(probe.withdrawn).toBe(NATIVE ? 1 : 0);
 
     await session.client.runStart('s1', '換一題');
-    await pullUntil(session, settled(2));
+    await pullUntil(session, (s) => settled(2)(s.state));
     expect(rootEvents(session, ['turn/failed'])).toEqual([]);
     const values = (await session.agent.getState({ configurable: { thread_id: 's1' } })).values as {
       messages: unknown[];
@@ -1028,7 +1026,7 @@ describe('同一批一顆的結果記不進日誌、一顆在問人', () => {
       expect(probe.answers).toEqual([]);
 
       await session.client.runStart('t-break', '再一句');
-      await pullUntil(session, settled(1));
+      await pullUntil(session, (s) => settled(1)(s.state));
       expect(session.state.status).toBe('idle');
     },
   );

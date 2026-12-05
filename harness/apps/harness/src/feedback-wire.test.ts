@@ -37,7 +37,13 @@ import { z } from 'zod';
 import { createNexusAgent } from './agent-factory.js';
 import { createCliAgent } from './assembly-root.js';
 import { createFeedbackPlugin } from './feedback.fixture.js';
-import { TEST_BROWSER_AUTH, approvalAt, loopbackRequest, shippedPlugins } from './fixtures.js';
+import {
+  TEST_BROWSER_AUTH,
+  approvalAt,
+  loopbackRequest,
+  shippedPlugins,
+  settled,
+} from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
@@ -163,13 +169,6 @@ async function rootCompleted(session: Session): Promise<void> {
     )
       return;
   }
-}
-
-/** 模型講完幾輪話、而且閒下來了。不能只看 idle，理由同 `hitl-wire.test.ts` 的 `settled`。 */
-function settled(turns: number) {
-  return (state: ConversationState): boolean =>
-    state.status === 'idle' &&
-    state.entries.filter((entry) => entry.kind === 'ai' && !entry.streaming).length >= turns;
 }
 
 /** 折出來的 AI 條目，依歸屬。 */

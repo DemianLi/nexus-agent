@@ -31,7 +31,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createNexusAgent } from './agent-factory.js';
 import { AttachmentStore, attachmentsRootOf } from './attachment-store.js';
 import { ambientCredentials } from './credentials.js';
-import { loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
+import { loopbackRequest, TEST_BROWSER_AUTH, untilTurnsEnd } from './fixtures.js';
 import { PNG_7X5 } from './image-fixtures.js';
 import { createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
 import { createModelSelectionHost } from './model-selection-host.js';
@@ -186,16 +186,6 @@ function connect(modelId: 'vision' | 'texty' | 'silent') {
   };
 }
 
-async function settled(events: () => readonly { type: string }[], turns: number): Promise<void> {
-  const deadline = Date.now() + 15_000;
-  while (Date.now() < deadline) {
-    const done = events().filter((e) => e.type === 'turn/end' || e.type === 'turn/failed').length;
-    if (done >= turns) return;
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-  throw new Error('等不到這一輪收尾');
-}
-
 const IMAGE: PromptAttachment = {
   type: 'image',
   mediaType: 'image/png',
@@ -233,7 +223,7 @@ describe('slash.run 帶附件', () => {
         IMAGE,
       ]);
       expect(result).toMatchObject({ kind: 'success' });
-      await settled(events, 1);
+      await untilTurnsEnd(events, 1);
 
       expect(seen).toHaveLength(1);
       expect(seen[0]!.map((ref) => ref.type)).toEqual(['file', 'image']);
@@ -274,7 +264,7 @@ describe('slash.run 帶附件', () => {
         { type: 'file', receiptId: receipt.receiptId },
       ]);
       expect(result).toMatchObject({ kind: 'success' });
-      await settled(events, 1);
+      await untilTurnsEnd(events, 1);
 
       const [admitted] = seen[0]!;
       const start = events().find((e) => e.type === 'turn/start');

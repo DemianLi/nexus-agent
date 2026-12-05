@@ -54,6 +54,7 @@ import {
   loopbackRequest,
   TEST_BROWSER_AUTH,
   pullUntil,
+  settled,
 } from './fixtures.js';
 import { createJsonlSessionStore } from './jsonl-session-store.js';
 import { ScriptedChatModel } from './scripted-model.js';
@@ -191,14 +192,6 @@ async function open(
 const requested = (session: Session): boolean =>
   session.frames.some((frame) => frame.method === 'input.requested');
 
-/** 這一輪收完了：模型講完 `turns` 輪話。 */
-const settled =
-  (turns: number) =>
-  (session: Session): boolean =>
-    session.state.status === 'idle' &&
-    session.state.entries.filter((entry) => entry.kind === 'ai' && !entry.streaming).length >=
-      turns;
-
 async function respond(
   session: Session,
   threadId: string,
@@ -266,7 +259,7 @@ describe('人那條路：asked 在中斷的那一刻、decided 在回答的那�
     await pullUntil(session, requested);
     const interruptId = approvalAt(session.state.pendings).interruptId;
     await respond(session, 'a1', 'approve');
-    await pullUntil(session, settled(2));
+    await pullUntil(session, (s) => settled(2)(s.state));
 
     // 前提：工具真的跑了（核准那條走完），不是閘門根本沒觸發。
     expect(ran).toEqual([GATED]);
@@ -344,7 +337,7 @@ describe('人那條路：asked 在中斷的那一刻、decided 在回答的那�
     ]);
     await pullUntil(session, requested);
     await respond(session, 'a2', 'reject');
-    await pullUntil(session, settled(3));
+    await pullUntil(session, (s) => settled(3)(s.state));
 
     expect(ran).toEqual([]);
     const decided = rootEvents(session, ['approval/decided']);
@@ -413,7 +406,7 @@ describe('人那條路：asked 在中斷的那一刻、decided 在回答的那�
       interrupt_id: pending.interruptId,
       response: { decisions: [{ type: 'maybe' }] },
     });
-    await pullUntil(session, settled(2));
+    await pullUntil(session, (s) => settled(2)(s.state));
 
     expect(ran).toEqual([]);
     const order = rootEvents(session, [
@@ -469,7 +462,7 @@ describe('人那條路：asked 在中斷的那一刻、decided 在回答的那�
     const second = approvalAt(session.state.pendings).interruptId;
     expect(second).not.toBe(first);
     await respond(session, 'a4', 'reject');
-    await pullUntil(session, settled(2));
+    await pullUntil(session, (s) => settled(2)(s.state));
 
     const asked = rootEvents(session, ['approval/asked']).map((event) => event.data);
     expect(asked).toEqual([
@@ -534,7 +527,7 @@ describe('重開之後', () => {
     await pullUntil(session, requested);
     const interruptId = approvalAt(session.state.pendings).interruptId;
     await respond(session, 'r1', 'approve');
-    await pullUntil(session, settled(2));
+    await pullUntil(session, (s) => settled(2)(s.state));
     const rows = await interruptRowsAfterReopen(session, 'r1');
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
@@ -562,7 +555,7 @@ describe('重開之後', () => {
 describe('不必問人就確定的：閘門在圖內一次寫一對', () => {
   it('政策關掉 → asked＋decided(rejected) 落在 tool/call 與 tool/result 之間，沒有 interrupt/raised；碼是 APPROVAL_POLICY_NEVER', async () => {
     const session = await open('p1', SCRIPT_TWO_TURNS, { approvalsEnabled: false });
-    await pullUntil(session, settled(2));
+    await pullUntil(session, (s) => settled(2)(s.state));
 
     expect(ran).toEqual([]);
     expect(rootEvents(session, ['interrupt/raised'])).toEqual([]);
@@ -627,7 +620,7 @@ describe('不必問人就確定的：閘門在圖內一次寫一對', () => {
       ],
       { plugins: [worker], policy: () => 'never' },
     );
-    await pullUntil(session, settled(2));
+    await pullUntil(session, (s) => settled(2)(s.state));
 
     expect(ran).toEqual([]);
     const child = session

@@ -43,6 +43,7 @@ import {
   loopbackRequest,
   TEST_BROWSER_AUTH,
   pullUntil,
+  settled,
 } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { createWireHandler } from './wire-handler.js';
@@ -115,24 +116,6 @@ async function open(threadId: string): Promise<Session> {
         .map((entry) => entry.log.events)[0] ?? [],
     close: () => handler.close(),
   };
-}
-
-/**
- * 這一輪真的收完了。
- *
- * **不能只看 `status === 'idle'`，也不能只看「有沒有 tool entry」**：中斷在線上就會產生一則
- * tool entry，而中斷那一輪的 `lifecycle completed / root` 照樣會發。兩個判準都會在**還沒
- * resume** 的時候就成立。所以數模型講完幾輪話。
- *
- * **那則 entry 的 `status` 曾經是 `'failed'`**（`error` 裝著整顆 `GraphInterrupt` 的酬載），
- * 那正是 [#239](https://github.com/DemianLi/nexus-agent/issues/239) 第 1 項修掉的東西；
- * 現在是 `'suspended'`，驗收句在下面「掛著與收尾各自說對了什麼」。
- */
-function settled(session: Session): boolean {
-  return (
-    session.state.status === 'idle' &&
-    session.state.entries.filter((entry) => entry.kind === 'ai' && !entry.streaming).length >= 2
-  );
 }
 
 /**
@@ -219,7 +202,7 @@ describe('ask_user_question 走真的線', () => {
       interrupt_id: pending.interruptId,
       response: answerResponse(answers),
     });
-    await pullUntil(session, settled);
+    await pullUntil(session, (s) => settled(2)(s.state));
 
     const message = toolMessageOf(session);
     expect(message.status).toBe('success');
@@ -283,7 +266,7 @@ describe('ask_user_question 走真的線', () => {
       interrupt_id: pending.interruptId,
       response: cancelResponse(),
     });
-    await pullUntil(session, settled);
+    await pullUntil(session, (s) => settled(2)(s.state));
 
     const message = toolMessageOf(session);
     // **承重的是 `status`**：只看內容的話，一則普通的工具結果也可能夾著這串字，
@@ -307,7 +290,7 @@ describe('掛著與收尾各自說對了什麼', () => {
       interrupt_id: pending.interruptId,
       response: cancelResponse(),
     });
-    await pullUntil(session, settled);
+    await pullUntil(session, (s) => settled(2)(s.state));
 
     const tools = session.state.entries.filter((entry) => entry.kind === 'tool');
     // **這一條與上面「掛著不說失敗」是一對。** 少了它，一個把所有工具都畫成
@@ -338,7 +321,7 @@ describe('掛著與收尾各自說對了什麼', () => {
       interrupt_id: pending.interruptId,
       response: answerResponse(answers),
     });
-    await pullUntil(session, settled);
+    await pullUntil(session, (s) => settled(2)(s.state));
 
     const tool = session.state.entries.find((entry) => entry.kind === 'tool');
     if (tool === undefined || tool.kind !== 'tool') throw new Error('一則工具紀錄都沒有');

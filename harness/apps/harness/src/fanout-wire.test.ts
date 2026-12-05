@@ -43,6 +43,7 @@ import {
   noSessions,
   TEST_BROWSER_AUTH,
   pullUntil,
+  settled,
 } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { createWireHandler } from './wire-handler.js';
@@ -153,20 +154,6 @@ async function open(threadId: string, tools: readonly string[]): Promise<Session
  * 用 `next()` 不用 `for await` ＋ `break`：`break` 會 `iterator.return()` 把下行關掉，
  * 而這條線要跨兩輪重複抽。
  */
-/**
- * 這一輪真的收完了。
- *
- * 不能只看 `status === 'idle'`：中斷那一輪自己也會發一顆 `lifecycle completed / root`，
- * 在按下決定之後才抽到的話會把狀態翻成 idle——resume 那一輪還沒開始跑，而「工具沒跑」
- * 與「還沒輪到工具跑」在那個停止條件下分不出來。所以數模型講完幾輪話。
- */
-function settled(turns: number) {
-  return (session: Session): boolean =>
-    session.state.status === 'idle' &&
-    session.state.entries.filter((entry) => entry.kind === 'ai' && !entry.streaming).length >=
-      turns;
-}
-
 function interruptFrames(session: Session): Event[] {
   return session.frames.filter((frame) => frame.method === 'input.requested');
 }
@@ -219,7 +206,7 @@ describe('同一輪兩顆核准中斷，走真的線', () => {
     // **`|| settled` 那半邊是為了讓錯的機制當場說話。** resume 送裸值時基座廣播給每一顆
     // 待決 task，`beta` 不會再中斷、這一輪直接收工——只等第三顆 frame 的話，這條會卡到
     // vitest 逾時才紅，而逾時說不出「兩個工具都跑了」。
-    await pullUntil(session, (s) => interruptFrames(s).length >= 3 || settled(2)(s));
+    await pullUntil(session, (s) => interruptFrames(s).length >= 3 || settled(2)(s.state));
 
     // **這就是整刀的驗收句**：`beta` 沒有被同一個決定套到。
     expect(ran).toEqual(['alpha']);
@@ -234,7 +221,7 @@ describe('同一輪兩顆核准中斷，走真的線', () => {
       interrupt_id: left.interruptId,
       response: uniformDecisions(left, 'approve'),
     });
-    await pullUntil(session, settled(2));
+    await pullUntil(session, (s) => settled(2)(s.state));
 
     expect(ran).toEqual(['alpha', 'beta']);
     expect(session.state.pendings).toEqual([]);
