@@ -7,6 +7,7 @@ import { ThreadList } from '@/features/threads/list';
 import type { ThreadDeletion, ThreadManagement } from '@/features/threads/management';
 import type { RowStatus } from '@/features/threads/status';
 import type { ThreadDirectory } from '@/features/threads/use-directory';
+import { fakeDirectory, fakeManagement } from '@/test/thread-fixtures';
 
 /** 側欄的刪除與「最近刪除」（[#2958](https://github.com/DemianLi/nexus-agent/issues/2958) 第二、三項）。 */
 
@@ -23,33 +24,13 @@ function directory(
   items: readonly ThreadSummary[] = ITEMS,
   statuses: Readonly<Record<string, RowStatus>> = {},
 ): ThreadDirectory {
-  return {
-    listing: { kind: 'ok', result: { items, unreadable: 0 } },
-    statusOf: (item) => statuses[item.threadId],
-    blankOf: (item) => item.blank,
-    refresh: () => undefined,
-    placeholders: [],
-    addPlaceholder: () => undefined,
-    pushedSets: {},
-    loadMore: () => undefined,
-    loadingMore: false,
-    ensureRows: () => undefined,
-    findTitles: () => Promise.resolve(undefined),
-    removals: 0,
-  };
+  return fakeDirectory(items, { statusOf: (item) => statuses[item.threadId] });
 }
 
 function managed(deletion: Partial<ThreadDeletion> | undefined, archived: string[] = []) {
   const calls: string[] = [];
-  const management: ThreadManagement = {
-    pinnedIds: [],
+  const management = fakeManagement({
     archivedIds: new Set(archived),
-    titles: new Map(),
-    onPin: async () => undefined,
-    onUnpin: async () => undefined,
-    onArchive: async () => undefined,
-    onUnarchive: async () => undefined,
-    onRename: async () => undefined,
     ...(deletion === undefined
       ? {}
       : {
@@ -60,7 +41,7 @@ function managed(deletion: Partial<ThreadDeletion> | undefined, archived: string
             ...deletion,
           },
         }),
-  };
+  });
   return { management, calls };
 }
 

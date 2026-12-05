@@ -5,12 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CLEAR_SEARCH_LABEL, ThreadList } from '@/features/threads/list';
 import { SidebarProvider } from '@/components/ui/sidebar';
-import type { ThreadDirectory } from '@/features/threads/use-directory';
 import { SEARCH_DEBOUNCE_MS } from '@/features/threads/search';
 import { ROW_STATUS_TEXT } from '@/features/threads/status';
 import type { RowStatus } from '@/features/threads/status';
 import type { ThreadManagement } from '@/features/threads/management';
 import { axeViolations } from '@/test/axe';
+import { fakeDirectory } from '@/test/thread-fixtures';
 
 /**
  * 側欄按內容搜（[#760](https://github.com/DemianLi/nexus-agent/issues/760)）。合併與標亮的規則驗在
@@ -22,20 +22,7 @@ function thread(threadId: string, title: string): ThreadSummary {
   return { threadId, updatedAt: NOW, running: false, blank: false, title };
 }
 const ITEMS = [thread('a', '幫我改登入頁'), thread('b', '讀規格'), thread('c', '整理部署腳本')];
-const DIRECTORY: ThreadDirectory = {
-  listing: { kind: 'ok', result: { items: ITEMS, unreadable: 0 } },
-  statusOf: () => undefined,
-  blankOf: (item) => item.blank,
-  refresh: () => undefined,
-  placeholders: [],
-  addPlaceholder: () => undefined,
-  pushedSets: {},
-  loadMore: () => undefined,
-  loadingMore: false,
-  ensureRows: () => undefined,
-  findTitles: () => Promise.resolve(undefined),
-  removals: 0,
-};
+const DIRECTORY = fakeDirectory(ITEMS);
 
 function searcher() {
   const calls: {
