@@ -26,6 +26,18 @@ function rule(
   return { value: fn, origin };
 }
 
+/** 一份日誌、一個假出口、接在兩者上的協調器。不給 `log` 就開一份新的 `thread-a`。 */
+function rigOf(
+  options: Partial<ConstructorParameters<typeof SessionTelemetryCoordinator>[0]> & {
+    readonly sink?: ReturnType<typeof fakeSink>;
+  } = {},
+  log: SessionLog = new SessionLog('thread-a'),
+) {
+  const { sink = fakeSink(), ...rest } = options;
+  const coordinator = new SessionTelemetryCoordinator({ ...rest, log, sink });
+  return { log, sink, coordinator };
+}
+
 describe('哪幾顆准 feedback-only 補送', () => {
   it('只有三顆 feedback/*', () => {
     const log = new SessionLog('thread-a');
@@ -54,9 +66,7 @@ describe('哪幾顆准 feedback-only 補送', () => {
 
 describe('ledger 投影', () => {
   it('每筆事件鏡像成一筆 ledger 記錄，識別只有那三個', () => {
-    const log = new SessionLog('thread-a');
-    const sink = fakeSink();
-    new SessionTelemetryCoordinator({ log, sink });
+    const { log, sink } = rigOf();
 
     log.append('turn/start', { kind: 'message', text: '你好' });
 
@@ -73,9 +83,7 @@ describe('ledger 投影', () => {
   });
 
   it('沒有來源的欄位就是不在：cwd / parent_id 不出現，不是分叉來的也不帶 seed_length', () => {
-    const log = new SessionLog('thread-a');
-    const sink = fakeSink();
-    new SessionTelemetryCoordinator({ log, sink });
+    const { log, sink } = rigOf();
     log.append('turn/end', {});
 
     const keys = Object.keys(sink.records[0]!.attributes);
@@ -85,9 +93,7 @@ describe('ledger 投影', () => {
   });
 
   it('turn/failed 是 error，其餘是 info', () => {
-    const log = new SessionLog('thread-a');
-    const sink = fakeSink();
-    new SessionTelemetryCoordinator({ log, sink });
+    const { log, sink } = rigOf();
 
     log.append('turn/start', { kind: 'resume' });
     log.append('interrupt/raised', { interruptId: 'i-1' });
@@ -97,9 +103,7 @@ describe('ledger 投影', () => {
   });
 
   it('time 是事件的 append 時間，不是送出的時間', () => {
-    const log = new SessionLog('thread-a');
-    const sink = fakeSink();
-    new SessionTelemetryCoordinator({ log, sink });
+    const { log, sink } = rigOf();
     const event = log.append('turn/end', {});
     expect(sink.records[0]!.time).toBe(event.time);
   });
@@ -109,16 +113,13 @@ describe('ledger 投影', () => {
     log.append('turn/start', { kind: 'resume' });
     log.append('turn/end', {});
 
-    const sink = fakeSink();
-    new SessionTelemetryCoordinator({ log, sink });
+    const { sink } = rigOf({}, log);
 
     expect(sink.records.map((record) => record.attributes['event.seq'])).toEqual([0, 1]);
   });
 
   it('on-demand 不訂閱，只有被叫到才讀，而且不重送已經交過的', () => {
-    const log = new SessionLog('thread-a');
-    const sink = fakeSink();
-    const coordinator = new SessionTelemetryCoordinator({ log, sink, capture: 'on-demand' });
+    const { log, sink, coordinator } = rigOf({ capture: 'on-demand' });
 
     log.append('turn/start', { kind: 'resume' });
     expect(sink.records).toHaveLength(0);
@@ -150,8 +151,7 @@ describe('分叉來的日誌（#1580）', () => {
   it('live：從繼承標記那一顆起送，前綴不重送；每筆都帶切點', () => {
     const log = forkedLog();
     expect(log.inheritedEventCount).toBe(5);
-    const sink = fakeSink();
-    new SessionTelemetryCoordinator({ log, sink });
+    const { sink } = rigOf({}, log);
     log.append('turn/start', { kind: 'message', text: '子會話自己的' });
 
     expect(sink.records.map((record) => record.attributes['event.seq'])).toEqual([5, 6]);
@@ -163,8 +163,7 @@ describe('分叉來的日誌（#1580）', () => {
 
   it('includeHistory：從頭送，連前綴一起，前綴那幾筆也帶切點', () => {
     const log = forkedLog();
-    const sink = fakeSink();
-    new SessionTelemetryCoordinator({ log, sink, includeHistory: true });
+    const { sink } = rigOf({ includeHistory: true }, log);
 
     expect(sink.records.map((record) => record.attributes['event.seq'])).toEqual([
       0, 1, 2, 3, 4, 5,
@@ -176,8 +175,7 @@ describe('分叉來的日誌（#1580）', () => {
 
   it('on-demand 不給 includeHistory 也從標記起：前綴裡的回饋不補送', () => {
     const log = forkedLog();
-    const sink = fakeSink();
-    const coordinator = new SessionTelemetryCoordinator({ log, sink, capture: 'on-demand' });
+    const { sink, coordinator } = rigOf({ capture: 'on-demand' }, log);
     coordinator.captureNow();
 
     expect(sink.records.map((record) => record.attributes['event.seq'])).toEqual([5]);
@@ -185,13 +183,7 @@ describe('分叉來的日誌（#1580）', () => {
 
   it('on-demand＋includeHistory（feedback-only 的組法）：補送整份，前綴裡的回饋也在', () => {
     const log = forkedLog();
-    const sink = fakeSink();
-    const coordinator = new SessionTelemetryCoordinator({
-      log,
-      sink,
-      capture: 'on-demand',
-      includeHistory: true,
-    });
+    const { sink, coordinator } = rigOf({ capture: 'on-demand', includeHistory: true }, log);
     coordinator.captureNow();
 
     expect(sink.records.map((record) => record.attributes['event.type'])).toContain(
@@ -207,8 +199,7 @@ describe('分叉來的日誌（#1580）', () => {
     const log = new SessionLog('child', { seed: first.events });
     expect(log.inheritedEventCount).toBe(5);
 
-    const sink = fakeSink();
-    new SessionTelemetryCoordinator({ log, sink });
+    const { sink } = rigOf({}, log);
 
     expect(sink.records.map((record) => record.attributes['event.seq'])).toEqual([5, 6, 7, 8]);
     for (const record of sink.records) {
@@ -218,8 +209,7 @@ describe('分叉來的日誌（#1580）', () => {
 
   it('ops 的 shutdown 不帶切點', async () => {
     const log = forkedLog();
-    const sink = fakeSink();
-    const coordinator = new SessionTelemetryCoordinator({ log, sink });
+    const { sink, coordinator } = rigOf({}, log);
     await coordinator.dispose();
 
     expect(sink.records.at(-1)!.attributes).toEqual({
@@ -231,19 +221,13 @@ describe('分叉來的日誌（#1580）', () => {
 
 describe('脫敏折疊', () => {
   it('沒有規則時記錄原樣通過', () => {
-    const log = new SessionLog('thread-a');
-    const sink = fakeSink();
-    new SessionTelemetryCoordinator({ log, sink, rules: () => [] });
+    const { log, sink } = rigOf({ rules: () => [] });
     log.append('turn/start', { kind: 'message', text: 'sk-abc123' });
     expect(sink.records[0]!.body).toEqual({ kind: 'message', text: 'sk-abc123' });
   });
 
   it('多條規則依註冊順序折疊：前一條的產物是後一條的輸入', () => {
-    const log = new SessionLog('thread-a');
-    const sink = fakeSink();
-    new SessionTelemetryCoordinator({
-      log,
-      sink,
+    const { log, sink } = rigOf({
       rules: () => [
         rule('scrub', (record) => ({
           ...record,
@@ -261,15 +245,8 @@ describe('脫敏折疊', () => {
   });
 
   it('規則是現讀的：補送歷史時套的是「現在」掛著的策略', () => {
-    const log = new SessionLog('thread-a');
-    const sink = fakeSink();
     let mounted: NamedEntry<SessionTelemetryRedactRule>[] = [];
-    const coordinator = new SessionTelemetryCoordinator({
-      log,
-      sink,
-      capture: 'on-demand',
-      rules: () => mounted,
-    });
+    const { log, sink, coordinator } = rigOf({ capture: 'on-demand', rules: () => mounted });
 
     log.append('turn/start', { kind: 'message', text: 'sk-abc123' });
     mounted = [rule('scrub', (record) => ({ ...record, body: { redacted: true } }))];
@@ -279,12 +256,8 @@ describe('脫敏折疊', () => {
   });
 
   it('規則拋錯 → 那一筆被扣住、指得出是誰掛的、append 本身沒事', () => {
-    const log = new SessionLog('thread-a');
-    const sink = fakeSink();
     const warnings: string[] = [];
-    new SessionTelemetryCoordinator({
-      log,
-      sink,
+    const { log, sink } = rigOf({
       warn: (message) => void warnings.push(message),
       rules: () => [
         rule('leaky-rule', () => {
@@ -306,12 +279,8 @@ describe('脫敏折疊', () => {
   });
 
   it('被扣住的那筆不推進游標，補送時會再試一遍', () => {
-    const log = new SessionLog('thread-a');
-    const sink = fakeSink();
     let broken = true;
-    const coordinator = new SessionTelemetryCoordinator({
-      log,
-      sink,
+    const { log, sink, coordinator } = rigOf({
       warn: () => {},
       rules: () => [
         rule('flaky', (record) => {
@@ -332,14 +301,15 @@ describe('脫敏折疊', () => {
 
 describe('圍堵', () => {
   it('後端 emit 拋錯只換來一行 warn，agent loop 那側照常', () => {
-    const log = new SessionLog('thread-a');
     const warnings: string[] = [];
-    const sink = fakeSink({
-      onEmit: () => {
-        throw new Error('後端炸了');
-      },
+    const { log } = rigOf({
+      sink: fakeSink({
+        onEmit: () => {
+          throw new Error('後端炸了');
+        },
+      }),
+      warn: (message) => void warnings.push(message),
     });
-    new SessionTelemetryCoordinator({ log, sink, warn: (message) => void warnings.push(message) });
 
     expect(() => log.append('turn/end', {})).not.toThrow();
     expect(log.length).toBe(1);
@@ -349,9 +319,7 @@ describe('圍堵', () => {
 
 describe('flush 提示', () => {
   it('turn 的終結事件給提示，中途的事件不給', () => {
-    const log = new SessionLog('thread-a');
-    const sink = fakeSink();
-    new SessionTelemetryCoordinator({ log, sink });
+    const { log, sink } = rigOf();
 
     log.append('turn/start', { kind: 'resume' });
     log.append('interrupt/raised', { interruptId: 'i-1' });
@@ -368,9 +336,7 @@ describe('flush 提示', () => {
 
 describe('關機', () => {
   it('發一筆 ops 的 shutdown，然後轉發後端的 shutdown()', async () => {
-    const log = new SessionLog('thread-a');
-    const sink = fakeSink();
-    const coordinator = new SessionTelemetryCoordinator({ log, sink });
+    const { log, sink, coordinator } = rigOf();
     log.append('turn/end', {});
 
     await coordinator.dispose();
@@ -384,9 +350,7 @@ describe('關機', () => {
   });
 
   it('收掉之後就不再跟著日誌走', async () => {
-    const log = new SessionLog('thread-a');
-    const sink = fakeSink();
-    const coordinator = new SessionTelemetryCoordinator({ log, sink });
+    const { log, sink, coordinator } = rigOf();
     await coordinator.dispose();
 
     const before = sink.records.length;
@@ -395,9 +359,7 @@ describe('關機', () => {
   });
 
   it('dispose 第二次是 no-op', async () => {
-    const log = new SessionLog('thread-a');
-    const sink = fakeSink();
-    const coordinator = new SessionTelemetryCoordinator({ log, sink });
+    const { sink, coordinator } = rigOf();
 
     await coordinator.dispose();
     await coordinator.dispose();
@@ -407,9 +369,7 @@ describe('關機', () => {
   });
 
   it('on-demand 不發 ops 的 shutdown，但照樣轉發後端的 shutdown()', async () => {
-    const log = new SessionLog('thread-a');
-    const sink = fakeSink();
-    const coordinator = new SessionTelemetryCoordinator({ log, sink, capture: 'on-demand' });
+    const { log, sink, coordinator } = rigOf({ capture: 'on-demand' });
     log.append('turn/end', {});
 
     await coordinator.dispose();
@@ -420,16 +380,13 @@ describe('關機', () => {
   });
 
   it('後端關機失敗只換來一行 warn，dispose 自己不拋', async () => {
-    const log = new SessionLog('thread-a');
     const warnings: string[] = [];
-    const sink = fakeSink({
-      onShutdown: () => {
-        throw new Error('排空失敗');
-      },
-    });
-    const coordinator = new SessionTelemetryCoordinator({
-      log,
-      sink,
+    const { coordinator } = rigOf({
+      sink: fakeSink({
+        onShutdown: () => {
+          throw new Error('排空失敗');
+        },
+      }),
       warn: (message) => void warnings.push(message),
     });
 
@@ -440,9 +397,7 @@ describe('關機', () => {
 
 describe('交出去的是拷貝', () => {
   it('ledger 的 body 不是日誌裡那個物件', () => {
-    const log = new SessionLog('thread-a');
-    const sink = fakeSink();
-    new SessionTelemetryCoordinator({ log, sink });
+    const { log, sink } = rigOf();
 
     const event = log.append('turn/start', { kind: 'message', text: '你好' });
 
@@ -452,11 +407,7 @@ describe('交出去的是拷貝', () => {
   });
 
   it('規則就地改動 body 不會碰到正典日誌', () => {
-    const log = new SessionLog('thread-a');
-    const sink = fakeSink();
-    new SessionTelemetryCoordinator({
-      log,
-      sink,
+    const { log, sink } = rigOf({
       rules: () => [
         rule('mutating', (record) => {
           (record.body as { text: string }).text = '[改過了]';
@@ -474,16 +425,13 @@ describe('交出去的是拷貝', () => {
 
 describe('flush 的圍堵自成一格', () => {
   it('flush 拋錯不會讓那一筆看起來像捕獲失敗', () => {
-    const log = new SessionLog('thread-a');
     const warnings: string[] = [];
-    const sink = fakeSink({
-      onFlush: () => {
-        throw new Error('flush 壞了');
-      },
-    });
-    const coordinator = new SessionTelemetryCoordinator({
-      log,
-      sink,
+    const { log, sink, coordinator } = rigOf({
+      sink: fakeSink({
+        onFlush: () => {
+          throw new Error('flush 壞了');
+        },
+      }),
       warn: (message) => void warnings.push(message),
       capture: 'on-demand',
     });
@@ -526,8 +474,7 @@ describe('請求快照不進遙測（#1020）', () => {
 
   it('live（full）：兩種快照都不送，其餘照送，游標照推', () => {
     const log = logWithSnapshots();
-    const sink = fakeSink();
-    new SessionTelemetryCoordinator({ log, sink });
+    const { sink } = rigOf({}, log);
     log.append(
       'request/system',
       { system: `改了。${SECRET}`, reason: 'change' },
@@ -543,8 +490,10 @@ describe('請求快照不進遙測（#1020）', () => {
 
   it('on-demand（feedback-only 補送整份前綴）：前綴裡的快照一樣不送，補送不回頭撈', () => {
     const log = logWithSnapshots();
-    const sink = fakeSink({ sharing: 'feedback-only' });
-    const coordinator = new SessionTelemetryCoordinator({ log, sink, capture: 'on-demand' });
+    const { sink, coordinator } = rigOf(
+      { sink: fakeSink({ sharing: 'feedback-only' }), capture: 'on-demand' },
+      log,
+    );
     log.append('feedback/record', { text: '回答錯了' });
     coordinator.captureNow();
 
@@ -600,9 +549,8 @@ describe('深巢狀的事件照樣交得出去（#1526）', () => {
     // 寫入那一關有深度上限（#1661），3000 層只會出現在上限之前寫下、續接回來的舊日誌裡；live 建構當下會補送它。
     const meta = deepMixed(3_000);
     const log = resumedLog('thread-a', [['tool/result', { callId: 'c1', isError: false, meta }]]);
-    const sink = fakeSink();
     const warnings: string[] = [];
-    new SessionTelemetryCoordinator({ log, sink, warn: (message) => warnings.push(message) });
+    const { sink } = rigOf({ warn: (message) => warnings.push(message) }, log);
 
     expect(warnings).toEqual([]);
     const records = sink.records.filter(
