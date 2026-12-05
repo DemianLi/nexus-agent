@@ -139,7 +139,7 @@ describe.skipIf(BIN === undefined)(
       };
     };
 
-    it('workspace-changes（contract: v2）九格全綠，而且真的跑了', async () => {
+    it('workspace-changes（contract: v2）十格全綠，而且真的跑了', async () => {
       const result = await checkKernelConformance(target());
       expect(result.failures).toEqual([]);
       expect(result.ran).toBe(true);

@@ -40,12 +40,12 @@ function widgetTarget(overrides: Partial<KernelConformanceTarget> = {}): KernelC
 }
 
 describe.skipIf(BIN === undefined)('新一致性套件：真的內核加真的葉子（#3028）', GUARD, () => {
-  it('fixture（contract: v2）九格全綠，而且真的跑了', async () => {
+  it('fixture（contract: v2）十格全綠，而且真的跑了', async () => {
     const result = await checkKernelConformance(widgetTarget());
     expect(result).toEqual({ ran: true, failures: [] });
   });
 
-  it('echo（contract: v2）九格全綠，而且真的跑了', async () => {
+  it('echo（contract: v2）十格全綠，而且真的跑了', async () => {
     const result = await checkKernelConformance({
       row: 'echo',
       manifest: echoManifest,
@@ -57,7 +57,7 @@ describe.skipIf(BIN === undefined)('新一致性套件：真的內核加真的�
     expect(result.ran).toBe(true);
   });
 
-  it('宣告了 subscribes 的列：多拿一個 events handle，九格全綠（#3467）', async () => {
+  it('宣告了 subscribes 的列：多拿一個 events handle，十格全綠（#3467）', async () => {
     const result = await checkKernelConformance({
       row: events.EVENTS_ID,
       manifest: events.manifest,
@@ -176,6 +176,25 @@ describe.skipIf(BIN === undefined)('新一致性套件：真的內核加真的�
         }),
       );
       expect(result.failures.map((failure) => failure.check)).toContain('manifest');
+    });
+
+    it('真插件的設定加一條 refine：只有 config-form 紅，指名那一列', async () => {
+      const refined = z.strictObject({
+        prefix: z
+          .string()
+          .refine(() => true)
+          .default('回聲'),
+      });
+      const result = await checkKernelConformance({
+        row: 'echo',
+        manifest: { ...echoManifest, config: refined },
+        plugin: { ...leafShapeOf(echoPlugin), config: refined },
+        config: { prefix: '回聲' },
+        bindings: () => registry(),
+      });
+      expect(result.failures.map((failure) => failure.check)).toEqual(['config-form']);
+      expect(result.failures[0]?.message).toContain('列 echo');
+      expect(result.failures[0]?.message).toContain('refine（prefix）');
     });
 
     it('葉子收的 config 不是 manifest.config 同一個物件：不過（manifest）', async () => {

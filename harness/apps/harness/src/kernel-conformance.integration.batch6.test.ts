@@ -68,7 +68,7 @@ describe.skipIf(BIN === undefined)(
   '批 6 的新一致性套件：真的內核加真的葉子（#3414）',
   GUARD,
   () => {
-    it('mcp（contract: v2）九格全綠，而且真的跑了', async () => {
+    it('mcp（contract: v2）十格全綠，而且真的跑了', async () => {
       const result = await checkKernelConformance(target());
       expect(result.failures).toEqual([]);
       expect(result.ran).toBe(true);

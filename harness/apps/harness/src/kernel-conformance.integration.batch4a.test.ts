@@ -78,7 +78,7 @@ describe.skipIf(BIN === undefined)(
   '批 4a 的新一致性套件：真的內核加真的葉子（#3412）',
   GUARD,
   () => {
-    it('plan-mode（contract: v2）九格全綠，而且真的跑了', async () => {
+    it('plan-mode（contract: v2）十格全綠，而且真的跑了', async () => {
       const result = await checkKernelConformance({
         row: 'plan-mode',
         manifest: planModeManifest,
