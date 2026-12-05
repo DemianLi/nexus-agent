@@ -1701,21 +1701,31 @@ token **不要放進命令列**（`-H "Authorization: Bearer …"` 的字串會�
 
 ## 下行 WebSocket 的壓縮
 
-[#3571](https://github.com/DemianLi/nexus-agent/issues/3571)。網頁與嵌入元件的下行走一條 WebSocket（`/threads/mux`、`/embed/threads/mux`），serve **預設接 `permessage-deflate`**。瀏覽器在握手時自己會提，不用改網頁；沒提的對方照原樣收送。協定不變。這跟上面 HTTP 回應的 `--compression` 是兩件事，SSE 下行照舊不壓。
+[#3571](https://github.com/DemianLi/nexus-agent/issues/3571)。網頁與嵌入元件的下行走一條 WebSocket（`/threads/mux`、`/embed/threads/mux`），serve 可以接 `permessage-deflate`，**出廠是關的**（[#3598](https://github.com/DemianLi/nexus-agent/issues/3598)）。開了之後瀏覽器在握手時自己會提，不用改網頁；沒提的對方照原樣收送。協定不變。這跟上面 HTTP 回應的 `--compression` 是兩件事，SSE 下行照舊不壓。
 
-要關掉，在 patch 檔改 `downlink` 那一列，改了要重啟 serve：
+要打開，在 patch 檔改 `downlink` 那一列，改了要重啟 serve：
 
 ```yaml
 - id: downlink
   config:
-    webSocketCompression: false
+    webSocketCompression: true
 ```
 
 **參數是寫死的**（`harness/apps/harness/src/wire-mux.ts` 的 `MUX_DEFLATE`）：每顆訊息都壓、跨訊息保留字典（瀏覽器不提 `server_no_context_takeover` 時；提了的對方，小於 1024 byte 的訊息不壓）、等級 1、伺服器視窗 12、`memLevel` 5、zlib 的 `chunkSize` 1024。
 
-**預設開的理由**：下行的位元組幾乎都是逐顆事件重複的 JSON 信封，壓得掉九成以上；量到的代價是每條連線多約 60–290 KiB 記憶體與每顆訊息約 50 µs CPU，瀏覽器端逐字到達間隔的 p50／p95 沒有差。
+**預設關的理由**：壓縮只省頻寬（下行的位元組幾乎都是逐顆事件重複的 JSON 信封，壓得掉九成以上），代價是 CPU。在出貨平台 linux-x64 上，1,024 條連線同時串流時整機 CPU 是不壓的約 2.9–3.6 倍，serve 的主執行緒吃到串流時間的 92–99%（不壓 44–71%）；每輪換新連線的兩組，一則回覆送完的時間是不壓的約 1.8 倍（較早一次在 EPYC 7763 上是 2.4 倍）。主執行緒是整個 serve 行程共用的。記憶體不是理由（見下面 Linux 那張表）。
 
-**量測**（macOS arm64、12 核、36 GB，2026-12-05；`node lib/serve.js` 單行程，模型是腳本，一個中文字一顆增量，是顆數最多的情況。位元組、記憶體與 CPU 的量具是 `harness/apps/harness/src/measure/ws-deflate-cli.ts`，「`ws` 原廠視窗」那幾列是暫時把 `MUX_DEFLATE` 改成只剩 `level: 1` 量的。**Linux 上沒有量過**）：
+**Linux 量測**（2026-12-05，GitHub `ubuntu-latest`：4 vCPU（2 實體核）、約 16 GB、無 swap、glibc 2.43、Node 24.22.3；[run 47474946132](https://github.com/DemianLi/nexus-agent/actions/runs/47474946132)，head `6a3c9ec02`）。1,024 條連線看同一則回覆、每 60 ms 一顆，每組在同一個 serve 行程裡接連跑多輪，先關後開；表裡是各輪的中位數。**三組拿到的 CPU 型號不同，只能在同一組裡比開與關**。量測端（解壓 1,024 條）跟 serve 在同一台，它的主執行緒開壓縮時是串流時間的 79–88%，整機 4 vCPU 平均用掉 2.5–2.7 個。
+
+| 組（每則字數×輪數；CPU）                         | 送完時間 關／開 | serve CPU 秒 關／開 | 整機 CPU 秒 關／開 | 末輪 RSS 關／開 |
+| ------------------------------------------------ | --------------- | ------------------- | ------------------ | --------------- |
+| 連線留著（300×20；Xeon 6975P-C）                 | 18.6／18.6 s    | 9.0／28.2           | 17.4／51.0         | 716／880 MiB    |
+| 每輪重連（300×20；EPYC 9V45）                    | 18.9／34.3 s    | 14.4／48.7          | 24.9／86.8         | 744／655 MiB    |
+| 每輪重連、回覆短（60×80；EPYC 9V74）             | 4.3／7.8 s      | 3.2／11.9           | 5.8／21.0          | 583／506 MiB    |
+
+「末輪 RSS」在重連的兩組是全部斷線之後，連線留著那組是末輪送完 3 秒後。80 輪那一組，開與關的 RSS 都隨輪數往上走，開壓縮那組在後 40 輪沒有比不壓的高，所以看不出 deflate 造成的累積；「每輪重連」20 輪的兩次 run，末輪開減關一次 +234、一次 −89 MiB，不拿單次比。連線留著那組開減關從約 80 MiB 走到約 164 MiB，但同一條 thread 一輪接一輪、每輪下行量也在增加。重跑：`.github/workflows/measure-ws-deflate.yml`（手動觸發）。
+
+**macOS 量測**（macOS arm64、12 核、36 GB，2026-12-05；`node lib/serve.js` 單行程，模型是腳本，一個中文字一顆增量，是顆數最多的情況。位元組、記憶體與 CPU 的量具是 `harness/apps/harness/src/measure/ws-deflate-cli.ts`，「`ws` 原廠視窗」那幾列是暫時把 `MUX_DEFLATE` 改成只剩 `level: 1` 量的。這幾張表記憶體是 `footprint`，不能跟上面 Linux 的 RSS 直接比）：
 
 一條連線、一則 1,464 字的回覆（1,490 顆訊息，文字本身 4,358 byte）：
 
@@ -1733,7 +1743,7 @@ token **不要放進命令列**（`-H "Authorization: Bearer …"` 的字串會�
 | 壓（出貨參數）       | 80–92 KiB        | 618–691 MiB          | 21–24 s   | 18.5–18.6 s  |
 | 壓（`ws` 原廠視窗）   | 220–224 KiB      | 740–916 MiB          | 24–27 s   | 19.2–22.5 s  |
 
-- **記憶體怎麼估**：跑滿 1,024 條時，開壓縮（出貨參數）比不開多約 60–80 MiB（全部閒置）到 100–290 MiB（全部串流過；不壓那一欄各次本身就差約 120 MiB）。zlib 的緩衝是 native 記憶體，不算在 V8 heap 裡，吃的是〈[用 systemd 常駐](#用-systemd-常駐)〉「記憶體上限」留給 heap 以外的那 30%。`per-thread` 下這些連線在前台行程。
+- **記憶體怎麼估**：macOS 上跑滿 1,024 條時，開壓縮（出貨參數）比不開多約 60–80 MiB（全部閒置）到 100–290 MiB（全部串流過；不壓那一欄各次本身就差約 120 MiB）。zlib 的緩衝是 native 記憶體，不算在 V8 heap 裡，吃的是〈[用 systemd 常駐](#用-systemd-常駐)〉「記憶體上限」留給 heap 以外的那 30%。`per-thread` 下這些連線在前台行程。
 - **CPU**：1,024 條同時串流時在約 18 秒的串流裡多約 15 秒 CPU（約每顆訊息 50 µs），壓縮跑在 libuv 的執行緒池，跟檔案讀寫共用。64 條、1,464 字、每 20 ms 一顆（約 31 秒）時，CPU 從 4–6 秒變約 9 秒。
 - **事件迴圈很忙時比較慢**：壓縮是非同步的、一條 socket 一次壓一顆。在一條 socket 上開 50 條串流，同時每 5 ms 強制一次完整垃圾回收：不壓 74 ms，壓 4.2 s（不強制回收時壓的那一組 33 ms）。這是人為的壓力，正常負載下沒有量到。
 - **逐字顯示**：真的 Chrome、一個分頁、680 顆增量每 20 ms 一顆，開與關各 2 次：到達間隔 p50 21.9–22.0 ms、p95 24.2–24.6 ms 沒有差，p99 從 25.6–26.0 ms 變 29.1–29.9 ms，整段時間 15.0–15.2 s。
@@ -1741,7 +1751,7 @@ token **不要放進命令列**（`-H "Authorization: Bearer …"` 的字串會�
 
 **心跳**：壓縮是非同步的，serve 改看 TCP 那一層有沒有積壓來認「排過隊才完成的寫入」，所以不回 pong、寫入又沒有在 TCP 排隊的對方，在下行一直送的時候照樣兩拍後斷線；有排隊而排得掉的寫入照舊算活著。
 
-**什麼時候關掉**：serve 主機的 CPU 吃緊；或在 serve 前面的 TLS 代理上，擔心靠壓縮後長度推內容的側信道（CRIME／BREACH 那一類，要攻擊者能反覆注入內容又看得到密文長度）。
+**什麼時候打開**：使用者到 serve 之間的頻寬是瓶頸，而且主機的 CPU 有餘裕。開之前另外考慮：在 serve 前面的 TLS 代理上，靠壓縮後長度推內容的側信道（CRIME／BREACH 那一類，要攻擊者能反覆注入內容又看得到密文長度）。
 
 ## 行程模型：`single` 與 `per-thread`
 

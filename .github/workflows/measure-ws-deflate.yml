@@ -4,10 +4,6 @@ name: 量下行 WebSocket 壓縮
 # 不列進 gate、不帶 secret。
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - .github/workflows/measure-ws-deflate.yml
-      - harness/apps/harness/src/measure/ws-deflate*.ts
 
 permissions:
   contents: read
