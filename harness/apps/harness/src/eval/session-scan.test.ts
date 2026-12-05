@@ -39,6 +39,7 @@ import { LoopingChatModel } from '../looping-model.js';
 import type { LoopingChatModelOptions } from '../looping-model.js';
 import { ScriptedChatModel } from '../scripted-model.js';
 import { ThreadPump } from '../thread-pump.js';
+import { call, events, nextCallId, same, type Entry } from './session-events.testkit.js';
 import {
   formatScanReport,
   readSessionLogs,
@@ -46,27 +47,6 @@ import {
   UNCODED_ERROR,
 } from './session-scan.js';
 import type { SessionScan } from './session-scan.js';
-
-/** 一顆手寫的事件：種類與酬載。種類刻意是 `string`，認不得的那條要寫得出來。 */
-type Entry = readonly [type: string, data: Record<string, unknown>];
-
-/** 排好 `seq` 的一份日誌。 */
-function events(entries: readonly Entry[]): SessionEvent[] {
-  return entries.map(
-    ([type, data], seq) => ({ type, seq, time: seq, data }) as unknown as SessionEvent,
-  );
-}
-
-let nextCall = 0;
-/** 一次呼叫，`callId` 每次新的。 */
-function call(name: string, args: Record<string, unknown>, callId = `c${nextCall++}`): Entry {
-  return ['tool/call', { callId, name, arguments: JSON.stringify(args) }];
-}
-
-/** 同一個工具同一份參數，叫 n 次。 */
-function same(n: number, name = 'grep'): Entry[] {
-  return Array.from({ length: n }, () => call(name, { pattern: 'x' }));
-}
 
 const turn = (
   kind: 'message' | 'goal' | 'resume' | 'subagent-settled' | 'agent-message',
@@ -130,7 +110,7 @@ describe('疑似打轉：同工具同參數連到提醒器的第二道門檻', (
   it('JSON 都不合格的那顆記的是原字串：解不開照樣讀，同一個原字串照樣連成一串（#281）', () => {
     const raw = (): Entry => [
       'tool/call',
-      { callId: `c${nextCall++}`, name: 'grep', arguments: '{"x": 嗨}' },
+      { callId: nextCallId(), name: 'grep', arguments: '{"x": 嗨}' },
     ];
     expect(scan([turn('message'), raw(), raw(), raw(), raw(), raw()])).toMatchObject({
       looping: true,

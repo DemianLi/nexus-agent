@@ -28,6 +28,7 @@ import { formatScanReport, readSessionLogs, scanSessionLog } from './eval/sessio
 import { createJsonlSessionStore } from './jsonl-session-store.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
+import { until } from './fixtures.js';
 
 let dir: string;
 let reported: string[] = [];
@@ -38,14 +39,6 @@ beforeEach(async () => {
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
-
-async function until(predicate: () => boolean, ms = 8000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
 
 const resultOf = (events: readonly SessionEvent[], callId: string) =>
   events.find(

@@ -30,6 +30,7 @@ import { createJsonlSessionStore, openJsonlSessionStore } from './jsonl-session-
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
+import { until } from './fixtures.js';
 
 export const ROOT = 'cold-root';
 
@@ -56,13 +57,7 @@ export function openStore() {
   return openJsonlSessionStore({ directory: world.storeDirectory });
 }
 
-export async function until(predicate: () => boolean, ms = 8000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
+export { until };
 
 /** 一則訊息的可比較形狀（型別加文字）。 */
 export const shape = (message: BaseMessage) => ({ type: message.type, content: message.content });

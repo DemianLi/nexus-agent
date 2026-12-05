@@ -1,7 +1,4 @@
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-
-import { defaultResultDir, readGitProvenance } from '../result-file.js';
+import { startTrialFile } from '../result-file.js';
 import type { EvalProvenance } from '../result-file.js';
 import type { Sizes } from './measure.js';
 import { hasViolation } from './trial.js';
@@ -49,37 +46,8 @@ export function startResultFile(
   dir: string | undefined,
   header: Omit<Tau2Header, 'type' | 'formatVersion' | 'tool' | 'startedAt' | 'provenance'>,
 ) {
-  const resolved = dir ?? defaultResultDir();
-  mkdirSync(resolved, { recursive: true });
-  const startedAt = new Date().toISOString();
-  // session-file-exempt: eval:tau2 結果檔，不是會話日誌。
-  const path = join(resolved, `tau2-${startedAt.replace(/[:.]/g, '-')}.jsonl`);
-  const full: Tau2Header = {
-    type: 'header',
-    formatVersion: TAU2_RESULT_FORMAT_VERSION,
-    tool: 'eval:tau2',
-    startedAt,
-    provenance: readGitProvenance(),
-    ...header,
-  };
-  writeFileSync(path, `${JSON.stringify(full)}\n`, { flag: 'wx' });
-  let count = 0;
-  return {
-    path,
-    append(sample: number, trial: Tau2Trial): void {
-      appendFileSync(path, `${JSON.stringify({ type: 'trial', sample, ...trial })}\n`);
-      count += 1;
-    },
-    finish(requests: Pick<Tau2Footer, 'approvedRequests' | 'sentRequests' | 'stoppedByCap'>): void {
-      const footer: Tau2Footer = {
-        type: 'footer',
-        finishedAt: new Date().toISOString(),
-        trials: count,
-        ...requests,
-      };
-      appendFileSync(path, `${JSON.stringify(footer)}\n`);
-    },
-  };
+  type Totals = Pick<Tau2Footer, 'approvedRequests' | 'sentRequests' | 'stoppedByCap'>;
+  return startTrialFile<Tau2Trial, Totals>(dir, 'eval:tau2', TAU2_RESULT_FORMAT_VERSION, header);
 }
 
 export function parseResultFile(text: string): Tau2Result {

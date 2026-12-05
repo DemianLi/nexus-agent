@@ -19,6 +19,14 @@ export const pathsPlugin = (): ReturnType<typeof tsconfigPaths> =>
   tsconfigPaths({ projects: [RUNTIME_TSCONFIG] });
 
 /**
+ * 每個 `vitest*.config.ts` 的 `setupFiles` 都要帶的那一份（`harness/apps/harness/src/tracing-env-guard.test.ts` 守著）。
+ * 給絕對路徑：`setupFiles` 的相對路徑照各套件的 root 解析。
+ */
+export const tracingEnvSetup = fileURLToPath(
+  new URL('./vitest.tracing-env.setup.ts', import.meta.url),
+);
+
+/**
  * `plugin-tree.ts` 的 `resolveBareSpecifier` 是 Node 原生的 `import.meta.resolve`，看不到 vite 的 `paths` 外掛，
  * 要經 tsx 的 resolve hook 才會照 `paths` 解析。所以只在 vitest worker 的 `execArgv` 裝 tsx 的 ESM hook，
  * `TSX_TSCONFIG_PATH` 指到上面那份 tsconfig。

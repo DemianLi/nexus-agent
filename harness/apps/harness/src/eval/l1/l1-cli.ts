@@ -1,15 +1,11 @@
 /**
  * **這裡不設 `LANGSMITH_TRACING`，也不要在跑它的 shell 裡設**（題目與工具參數會跟著 trace 出境）。
  */
-import { installLaunchProxy } from '../../http-proxy-boot.js';
-import {
-  createLiveModel,
-  DEFAULT_LIVE_MODEL_ID,
-  LIVE_API_KEY_ENV,
-  loadLiveLaunchEnv,
-} from '../../live-model.js';
+import { createLiveModel, DEFAULT_LIVE_MODEL_ID } from '../../live-model.js';
 import { liveModelConfigForModel } from '../../settings/live-model.js';
 import { EVAL_DEADLINE_MS, EVAL_RECURSION_LIMIT, evalModelRounds } from '../compare.js';
+import { flagValue } from '../cli-args.js';
+import { prepareEvalLaunch } from '../live-launch.js';
 import { defaultResultDir } from '../result-file.js';
 import { readFileSync } from 'node:fs';
 import { L1_CASES } from './cases.js';
@@ -44,14 +40,6 @@ const USAGE = `用法：eval:l1 [模式] [選項]
   --backoff-ms <N>       一筆 trial 被 429 吃掉之後先暫停 N 毫秒再跑下一筆，預設 ${DEFAULT_L1_THROTTLE.backoffInitialMs}；連續被限就加倍；0 不退避。被吃掉的那一筆照舊記資料損失，不重跑、不補跑。
   --backoff-max-ms <N>   連續被限時暫停的上限，預設 ${DEFAULT_L1_THROTTLE.backoffMaxMs} 毫秒。節流與退避都不改請求數：上限照舊在出口硬擋。
   --out <dir>          結果檔目錄，預設 ${'harness/apps/harness/eval-results/'}（不進版控）。`;
-
-function flagValue(argv: readonly string[], flag: string): string | undefined {
-  const at = argv.indexOf(flag);
-  if (at < 0) return undefined;
-  const value = argv[at + 1];
-  if (value === undefined || value.startsWith('--')) throw new Error(`${flag} 後面要接值`);
-  return value;
-}
 
 function parseSamples(argv: readonly string[]): number {
   const raw = flagValue(argv, '--samples');
@@ -115,13 +103,7 @@ async function runLive(argv: readonly string[]): Promise<void> {
     );
   }
   const approvedRequests = Number(approved);
-  const { credentials, launchEnv, keySourceOf, assertKeyLocated } = loadLiveLaunchEnv({
-    store: false,
-  });
-  assertKeyLocated(LIVE_API_KEY_ENV);
-  const keySource = keySourceOf(LIVE_API_KEY_ENV);
-  if (keySource !== undefined) console.error(keySource);
-  await installLaunchProxy(launchEnv, (message) => console.error(message));
+  const { credentials } = await prepareEvalLaunch();
 
   const modelId = DEFAULT_LIVE_MODEL_ID;
   const liveConfig = liveModelConfigForModel(modelId);

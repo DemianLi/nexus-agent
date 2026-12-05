@@ -20,32 +20,24 @@
  * 基準任務的題目與工具參數會跟著 trace 一起出境（見 `eval.test.ts` 檔頭量到的第二個寄件人）。
  */
 import type { CredentialService } from '../credentials.js';
-import { installLaunchProxy } from '../http-proxy-boot.js';
-import { createLiveModel, LIVE_API_KEY_ENV, loadLiveLaunchEnv } from '../live-model.js';
-import {
-  liveModelConfigForModel,
-  liveModelConfigSchema,
-  streamRetryOptionsOf,
-} from '../settings/live-model.js';
+import { createLiveModel } from '../live-model.js';
+import { liveModelConfigForModel } from '../settings/live-model.js';
 import {
   compareTiers,
   evalModelRounds,
   summarize,
   EVAL_DEADLINE_MS,
   EVAL_RECURSION_LIMIT,
-  type TierOutcome,
   type TierSummary,
 } from './compare.js';
 import { parseCases, parseModels, parseOut, parseSamples } from './cli-args.js';
+import { EVAL_RETRY_POLICY, prepareEvalLaunch } from './live-launch.js';
 import { BENCHMARK, type BenchmarkCase } from './dataset.js';
-import { summaryLines } from './compare-report.js';
+import { summaryLines, printOutcome, type LostRuns } from './compare-report.js';
 import { floorHolds, formatFloor, summarizeFloor } from './floor.js';
 import { startResultFile, type ResultWriter } from './result-file.js';
 import { shippedSystemPrompt } from './runner.js';
 import { MEASURED_MODELS, type MeasuredModel } from './tiers.js';
-
-/** eval 的重試政策（#1427）：跟出貨預設同一份，不跟任何一台部署的設定走（`settings/live-model.ts` 的「eval 不跟這一列走」）。 */
-const EVAL_RETRY_POLICY = streamRetryOptionsOf(liveModelConfigSchema.parse({}).retryPolicy);
 
 const USAGE = `用法：eval:compare [--samples <n>] [--cases <id,id,...>] [--models <label,...>] [--out <dir>] [--floor-only]
 
@@ -72,41 +64,7 @@ function printSummary(summary: TierSummary<MeasuredModel>, floor: readonly TierS
   }
 }
 
-/** 被上限切掉的執行數。**它是資料損失，不是分數**，所以跑完要單獨提一句。 */
-let budgetHits = 0;
-
-/**
- * 重試耗盡後仍被限流的執行數。**同樣是資料損失，但要做的事跟 `budget` 不同。**
- *
- * 看到它就表示這一輪跑得比端點的配額快 —— 那不是模型的問題，讀成模型的問題會出事
- * （2026-08-28 出過一次）。
- */
-let throttledHits = 0;
-
-/** 沒有可判的那一格印 `—`，不印 `0.00`。理由同 `formatSpread`。 */
-function formatScore(value: number | undefined): string {
-  return value === undefined ? '—' : value.toFixed(2);
-}
-
-function printOutcome(tier: MeasuredModel, outcome: TierOutcome): void {
-  if (outcome.kind === 'scored') {
-    const { score } = outcome;
-    console.log(
-      `  · ${tier.label} ${score.caseId} ${outcome.seconds}s` +
-        ` 工具=${formatScore(score.toolCallSuccess)} 參數=${formatScore(score.argumentCorrectness)}` +
-        ` 多叫=${score.extraToolCalls} 提到=${formatScore(score.mentions)}` +
-        ` token=${score.cost?.totalTokens ?? '—'}`,
-    );
-    return;
-  }
-  if (outcome.reason === 'budget') budgetHits += 1;
-  if (outcome.reason === 'throttled') throttledHits += 1;
-  const status = outcome.status === undefined ? '' : ` ${outcome.status}`;
-  console.log(
-    `  · ${tier.label} ${outcome.caseId} ${outcome.seconds}s` +
-      ` 失敗：${outcome.reason}${status} — ${outcome.message.slice(0, 100)}`,
-  );
-}
+const lost: LostRuns = { budget: 0, throttled: 0 };
 
 async function runAll(
   models: readonly MeasuredModel[],
@@ -125,7 +83,7 @@ async function runAll(
     cases,
     onOutcome: (tier, outcome) => {
       writer.append(tier, outcome);
-      printOutcome(tier, outcome);
+      printOutcome(tier.label, outcome, lost);
     },
   });
   for (const report of reports) printSummary(summarize(report), floor);
@@ -151,15 +109,7 @@ async function main(argv: readonly string[]): Promise<void> {
   }
   const models = parseModels(argv, MEASURED_MODELS);
   const out = parseOut(argv);
-  const { credentials, launchEnv, keySourceOf, assertKeyLocated } = loadLiveLaunchEnv({
-    store: false,
-  });
-  // 這支腳本用出廠設定（`liveModelConfigForModel`），金鑰名一律是預設的（#1604），搬家檢查照舊在這裡做。
-  assertKeyLocated(LIVE_API_KEY_ENV);
-  const keySource = keySourceOf(LIVE_API_KEY_ENV);
-  if (keySource !== undefined) console.error(keySource);
-  // 對外代理（#746）：跟 CLI／serve 同一個時間點，載完環境之後、連模型之前。這支腳本跑到行程結束，不另收尾。
-  await installLaunchProxy(launchEnv, (message) => console.error(message));
+  const { credentials } = await prepareEvalLaunch();
 
   const scope = cases.length === BENCHMARK.length ? '' : `（${cases.map((c) => c.id).join('、')}）`;
   const who =
@@ -219,15 +169,15 @@ async function main(argv: readonly string[]): Promise<void> {
   if (samples === 1) {
     console.log('\n注意：每題只取樣一次，取樣是隨機的 —— 這組數字是指示性的，不是定論。');
   }
-  if (budgetHits > 0) {
+  if (lost.budget > 0) {
     console.log(
-      `\n注意：有 ${budgetHits} 次執行被上限切掉（budget）。**那是資料損失，不是低分** ——` +
+      `\n注意：有 ${lost.budget} 次執行被上限切掉（budget）。**那是資料損失，不是低分** ——` +
         `模型有沒有做完這題我們不知道。要嘛調高上限重跑，要嘛就把它讀成「這個模型在這題上跑不完」。`,
     );
   }
-  if (throttledHits > 0) {
+  if (lost.throttled > 0) {
     console.log(
-      `\n注意：有 ${throttledHits} 次執行在重試 ${EVAL_RETRY_POLICY.maxRetries} 次之後仍然被限流（throttled）。` +
+      `\n注意：有 ${lost.throttled} 次執行在重試 ${EVAL_RETRY_POLICY.maxRetries} 次之後仍然被限流（throttled）。` +
         `**那是我們打太快，不是模型的問題** —— 它跟端點的 4xx 一樣不進平均，但要做的事是` +
         `跑慢一點或調高重試次數，不是換 id。實測這個端點約 120k 的每分鐘 token 配額，` +
         `觸發後十幾秒就恢復。`,

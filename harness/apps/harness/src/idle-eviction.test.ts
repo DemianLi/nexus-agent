@@ -15,7 +15,6 @@
  * 從 serve 組裝起的接線、以及「撤掉之後重開等價於重啟」的對照（驗收 B），在 `serve-idle-eviction.test.ts`。
  */
 
-import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -26,7 +25,7 @@ import type { PromptAttachment } from '@nexus/wire';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AttachmentStore, attachmentsRootOf } from './attachment-store.js';
-import { mcpRows } from './mcp-rows.fixture.js';
+import { mcpRows, stdioConnection } from './mcp-rows.fixture.js';
 import { foldTurn, loopbackRequest } from './fixtures.js';
 import type { GoalDriverPort } from './goal-driver.js';
 import {
@@ -46,7 +45,7 @@ import {
 } from './idle-eviction.fixture.js';
 import type { Rig } from './idle-eviction.fixture.js';
 import { PNG_7X5 } from './image-fixtures.js';
-import { signalPid } from './test-pids.fixture.js';
+import { signalPid, pidsOf } from './test-pids.fixture.js';
 
 let handlers: Rig[] = [];
 function track(r: Rig): Rig {
@@ -476,19 +475,6 @@ const MODERN_STDIO_SERVER = fileURLToPath(
   new URL('../../../packages/nexus-plugin-mcp/src/modern-stdio-server.ts', import.meta.url),
 );
 
-/** 命令列含記號的行程；不經 shell（同 `harness/packages/nexus-plugin-mcp/src/reconnect.test.ts`）。 */
-function pidsOf(marker: string): number[] {
-  try {
-    return execFileSync('pgrep', ['-f', '--', marker])
-      .toString()
-      .split('\n')
-      .filter(Boolean)
-      .map(Number);
-  } catch {
-    return [];
-  }
-}
-
 function killAll(pids: readonly number[]): void {
   for (const pid of pids) signalPid(pid, 'SIGKILL');
 }
@@ -504,12 +490,11 @@ describe('H：MCP 收尾有期限（#1543）', () => {
         plugins: [
           ...(await mcpRows({
             serverName: 'srv',
-            connection: {
-              transport: 'stdio',
-              command: process.execPath,
-              args: ['--import', 'tsx', MODERN_STDIO_SERVER, marker],
-              env: { FIXTURE_HANG_IF_FILE: flag },
-            },
+            connection: stdioConnection(
+              MODERN_STDIO_SERVER,
+              { FIXTURE_HANG_IF_FILE: flag },
+              marker,
+            ),
             reconnect: { initialDelayMs: 40, maxDelayMs: 160, maxAttempts: 5 },
           })),
         ],

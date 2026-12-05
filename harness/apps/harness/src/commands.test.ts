@@ -220,11 +220,18 @@ describe('/help', () => {
 });
 
 describe('REPL 自己那兩個名字撞不得', () => {
-  it('plugin 註冊了 `help` → **REPL 開起來就拋**，不是靜默被遮蔽', async () => {
+  it.each([
+    [
+      'plugin 註冊了 `help` → **REPL 開起來就拋**，不是靜默被遮蔽',
+      'help',
+      [pingPlugin([], { kind: 'success' })],
+    ],
+    ['`exit` 也一樣——**這個洞在 `/help` 之前就在了**', 'exit', []],
+  ])('%s', async (_title, name, others) => {
     const { agent, commands, sessionLog } = await replFor([
       createEchoPlugin(),
-      pingPlugin([], { kind: 'success' }),
-      helpNamedPlugin('help'),
+      ...others,
+      helpNamedPlugin(name),
     ]);
     const input = new PassThrough();
     input.end('/exit\n');
@@ -236,25 +243,7 @@ describe('REPL 自己那兩個名字撞不得', () => {
         sessionLog,
         commands,
       ),
-    ).rejects.toThrow(/"help"/u);
-  });
-
-  it('`exit` 也一樣——**這個洞在 `/help` 之前就在了**', async () => {
-    const { agent, commands, sessionLog } = await replFor([
-      createEchoPlugin(),
-      helpNamedPlugin('exit'),
-    ]);
-    const input = new PassThrough();
-    input.end('/exit\n');
-    await expect(
-      runRepl(
-        agent,
-        { input, output: new PassThrough() },
-        recorder().printer,
-        sessionLog,
-        commands,
-      ),
-    ).rejects.toThrow(/"exit"/u);
+    ).rejects.toThrow(new RegExp(`"${name}"`, 'u'));
   });
 });
 

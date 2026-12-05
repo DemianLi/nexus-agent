@@ -54,7 +54,7 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import type { SandboxMode } from './contained-backend.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedToolCall, ScriptedTurn } from './scripted-model.js';
-import { shippedPlugins } from './fixtures.js';
+import { shippedPlugins, until } from './fixtures.js';
 
 /** 出貨清單上的 sandbox-policy 那一列：橋接列要經 `loadPluginConfig` 綁定才組得起來（沒綁的外殼一組裝就拋）。 */
 const shippedSandboxPolicy = (await shippedPlugins()).find(
@@ -99,13 +99,6 @@ function systemTextOf(prompt: readonly BaseMessage[]): string {
     .join('\n');
 }
 
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
 const settle = () => new Promise((resolve) => setTimeout(resolve, 60));
 
 const toolTexts = (messages: readonly BaseMessage[]) =>

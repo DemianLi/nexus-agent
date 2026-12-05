@@ -15,9 +15,9 @@
  * **`LANGSMITH_TRACING` 有值就不跑。** 這裡跑的是真的 agent，題目、工具參數與回覆會跟著 trace 出境。
  */
 
-import { installLaunchProxy } from '../../http-proxy-boot.js';
-import { DEFAULT_LIVE_MODEL_ID, LIVE_API_KEY_ENV, loadLiveLaunchEnv } from '../../live-model.js';
+import { DEFAULT_LIVE_MODEL_ID } from '../../live-model.js';
 import { parseSamples } from '../cli-args.js';
+import { prepareEvalLaunch } from '../live-launch.js';
 import { DEFERRAL_CASES, deferralCaseId } from './fixture.js';
 import type { DeferralCase } from './fixture.js';
 import { DEFERRAL_MAX_REQUESTS, runDeferralCase } from './runner.js';
@@ -51,13 +51,7 @@ async function main(): Promise<void> {
     throw new Error('LANGSMITH_TRACING 有值：題目與回覆會跟著 trace 出境，請先 unset 再跑');
   }
 
-  const { credentials, launchEnv, keySourceOf, assertKeyLocated } = loadLiveLaunchEnv({
-    store: false,
-  });
-  assertKeyLocated(LIVE_API_KEY_ENV);
-  const keySource = keySourceOf(LIVE_API_KEY_ENV);
-  if (keySource !== undefined) console.error(keySource);
-  await installLaunchProxy(launchEnv, (message) => console.error(message));
+  const { credentials } = await prepareEvalLaunch();
 
   const runs: DeferralRun[] = [];
   let failed = 0;

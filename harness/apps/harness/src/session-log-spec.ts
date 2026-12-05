@@ -1,4 +1,6 @@
 import {
+  APPROVAL_POLICIES,
+  SANDBOX_MODES,
   SESSION_EVENT_ENVELOPE_KEYS,
   SESSION_EVENT_MAX_DEPTH,
   SESSION_LOG_FORMAT_VERSION,
@@ -20,6 +22,8 @@ export function renderSessionLogSpec(knownEventTypes: readonly string[]): string
     envelopeKeys: [...SESSION_EVENT_ENVELOPE_KEYS],
     requiredHeaderKeys: REQUIRED_HEADER_KEYS,
     headerKeys: HEADER_KEYS,
+    approvalPolicies: APPROVAL_POLICIES,
+    sandboxModes: SANDBOX_MODES,
   };
   return `${JSON.stringify(spec, null, 2)}\n`;
 }

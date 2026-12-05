@@ -1,6 +1,6 @@
 import { defineConfig } from 'vitest/config';
 
-import { pathsPlugin } from '../../../vitest.shared.ts';
+import { pathsPlugin, tracingEnvSetup } from '../../../vitest.shared.ts';
 
 /**
  * 這個套件的測試差不多都要起一個真的子行程（stdio MCP server，`node --import tsx …`）。
@@ -14,6 +14,7 @@ import { pathsPlugin } from '../../../vitest.shared.ts';
 export default defineConfig({
   plugins: [pathsPlugin()],
   test: {
+    setupFiles: [tracingEnvSetup],
     testTimeout: 30_000,
   },
 });

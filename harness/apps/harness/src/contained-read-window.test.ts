@@ -55,6 +55,7 @@ import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend, READ_STREAM_MIN_SIZE } from './contained-backend.js';
 import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
+import { toolTextOf as textOf } from './fixtures.js';
 
 interface Call {
   readonly name: string;
@@ -74,14 +75,6 @@ const edit = (file: string, from: string, to: string): Call => ({
   name: 'edit_file',
   args: { file_path: file, old_string: from, new_string: to },
 });
-
-const textOf = (message: ToolMessage): string => {
-  const content = message.content;
-  if (typeof content === 'string') return content;
-  return content
-    .map((block) => ((block as { text?: unknown }).text as string | undefined) ?? '')
-    .join('');
-};
 
 /** 照順序跑完這幾個工具呼叫，回每一則工具訊息。 */
 async function run(
@@ -222,45 +215,53 @@ describe('驗收 2b：讀檔回報的版本與寫前比對的一樣——先讀�
     });
   });
 
-  it('讀過之後檔案被換掉 → 仍然擋下（版本真的在比）', async () => {
-    const file = join(root, 'v-changed.txt');
-    await writeFile(file, 'before\n');
-    const { agent, attachSession, dispose } = await createNexusAgent({
-      model: new ScriptedChatModel({
-        turns: [
-          { content: '', toolCalls: [read('/v-changed.txt')] },
-          { content: '', toolCalls: [edit('/v-changed.txt', 'before', 'after')] },
-          { content: '收工。' },
-        ],
-      }),
-      backend,
-      checkpointer: new MemorySaver(),
-      plugins: [
-        {
-          plugin: {
-            name: 'touch',
-            apply(registry) {
-              registry.approvals.gate(async (exec, next) => {
-                if (exec.name === 'edit_file') await writeFile(file, 'someone else\n');
-                return next();
-              });
+  it.each([
+    ['.txt', 'v-changed.txt', 'touch', 'read-window-stale'],
+    ['非文字副檔名也一樣（.png）', 'e-changed.png', 'touch-png', 'read-window-stale-png'],
+  ])(
+    '讀過之後檔案被換掉 → 仍然擋下（版本真的在比）：%s',
+    async (_label, name, pluginName, threadId) => {
+      const file = join(root, name);
+      await writeFile(file, 'before\n');
+      const { agent, attachSession, dispose } = await createNexusAgent({
+        model: new ScriptedChatModel({
+          turns: [
+            { content: '', toolCalls: [read(`/${name}`)] },
+            { content: '', toolCalls: [edit(`/${name}`, 'before', 'after')] },
+            { content: '收工。' },
+          ],
+        }),
+        backend,
+        checkpointer: new MemorySaver(),
+        plugins: [
+          {
+            plugin: {
+              name: pluginName,
+              apply(registry) {
+                registry.approvals.gate(async (exec, next) => {
+                  if (exec.name === 'edit_file') await writeFile(file, 'someone else\n');
+                  return next();
+                });
+              },
             },
           },
-        },
-      ],
-    });
-    const detach = attachSession(new SessionRegistry('read-window-stale'));
-    try {
-      const state = (await agent.invoke(toAgentInvocation('讀。'), {
-        configurable: { thread_id: 'read-window-stale' },
-      })) as { messages: BaseMessage[] };
-      const tools = state.messages.filter((m): m is ToolMessage => ToolMessage.isInstance(m));
-      expect(tools[1]?.status).toBe('error');
-    } finally {
-      detach();
-      await dispose();
-    }
-  });
+        ],
+      });
+      const detach = attachSession(new SessionRegistry(threadId));
+      try {
+        const state = (await agent.invoke(toAgentInvocation('讀。'), {
+          configurable: { thread_id: threadId },
+        })) as { messages: BaseMessage[] };
+        const tools = state.messages.filter((m): m is ToolMessage => ToolMessage.isInstance(m));
+        expect(tools[0]?.status).toBe('success');
+        expect(tools[1]?.status).toBe('error');
+        expect(tools[1]?.text ?? textOf(tools[1]!)).toContain('被改動');
+      } finally {
+        detach();
+        await dispose();
+      }
+    },
+  );
 });
 
 describe('驗收 3：串流路與整份路輸出逐字相同', () => {
@@ -365,48 +366,6 @@ describe('驗收 6b：副檔名不是文字的純文字檔，讀過就改得了�
     expect(results[0]?.status).toBe('success');
     expect(results[1]?.status).not.toBe('error');
     expect(results[1]?.text).toContain('Successfully replaced');
-  });
-
-  it('讀完被別人換掉的還是擋下（版本真的在比）：非文字副檔名也一樣', async () => {
-    const file = join(root, 'e-changed.png');
-    await writeFile(file, 'before\n');
-    const { agent, attachSession, dispose } = await createNexusAgent({
-      model: new ScriptedChatModel({
-        turns: [
-          { content: '', toolCalls: [read('/e-changed.png')] },
-          { content: '', toolCalls: [edit('/e-changed.png', 'before', 'after')] },
-          { content: '收工。' },
-        ],
-      }),
-      backend,
-      checkpointer: new MemorySaver(),
-      plugins: [
-        {
-          plugin: {
-            name: 'touch-png',
-            apply(registry) {
-              registry.approvals.gate(async (exec, next) => {
-                if (exec.name === 'edit_file') await writeFile(file, 'someone else\n');
-                return next();
-              });
-            },
-          },
-        },
-      ],
-    });
-    const detach = attachSession(new SessionRegistry('read-window-stale-png'));
-    try {
-      const state = (await agent.invoke(toAgentInvocation('讀。'), {
-        configurable: { thread_id: 'read-window-stale-png' },
-      })) as { messages: BaseMessage[] };
-      const tools = state.messages.filter((m): m is ToolMessage => ToolMessage.isInstance(m));
-      expect(tools[0]?.status).toBe('success');
-      expect(tools[1]?.status).toBe('error');
-      expect(tools[1]?.text ?? textOf(tools[1]!)).toContain('被改動');
-    } finally {
-      detach();
-      await dispose();
-    }
   });
 });
 

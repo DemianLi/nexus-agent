@@ -37,7 +37,6 @@ import {
 } from '@nexus/plugin-plan-mode';
 import {
   answerResponse,
-  createWireClient,
   emptyConversation,
   isQuestionPending,
   reduceConversation,
@@ -47,24 +46,21 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
 import {
-  emptyCommandPoint,
   foldTurn,
   humanChannelPlugin,
-  loopbackRequest,
   serveClient,
   shippedPlugins,
-  TEST_BROWSER_AUTH,
   TEST_PLAN_GUIDANCE,
   testPlanModePlugin,
+  wireHandlerOver,
+  wireClientOver,
 } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
 import { sessionEventsOf } from './session-files.fixture.js';
-import { composeAttachSessions } from './session-attach.js';
 import type { SessionLog, SessionRegistry } from '@nexus/core';
-import { createWireHandler } from './wire-handler.js';
 
 type Loop = 'langgraph' | 'native';
 
@@ -392,23 +388,9 @@ async function openWire(
     plugins: [humanChannelPlugin(), testPlanModePlugin({ startActive: true }), ...extra],
   });
   let sessions: SessionRegistry | undefined;
-  const handler = createWireHandler({
-    auth: TEST_BROWSER_AUTH,
-    createAgent: async () => ({
-      agent: built.agent,
-      commands: emptyCommandPoint(),
-      attachSessions: (registry, backgroundPort) => {
-        sessions = registry;
-        return composeAttachSessions(built)(registry, backgroundPort);
-      },
-      dispose: built.dispose,
-    }),
-  });
+  const handler = wireHandlerOver(built, { onSessions: (registry) => (sessions = registry) });
   cleanups.push(() => handler.close());
-  const client = createWireClient({
-    baseUrl: 'http://plan-pre-step.test',
-    fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-  });
+  const client = wireClientOver(handler, 'http://plan-pre-step.test');
   const thread = `plan-pre-step-abort-${loop}`;
   const events = await client.openEvents(thread);
   return {

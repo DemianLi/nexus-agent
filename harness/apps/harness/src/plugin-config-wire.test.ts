@@ -28,7 +28,7 @@ import { BROWSER_SESSION_SECRET_FILE } from './browser-session-secret.js';
 import { parseCliArgs, runCli } from './cli.js';
 import { createCliAgent } from './assembly-root.js';
 import { CREDENTIALS_FILE } from './credentials.js';
-import { bodyLog, foldTurn, serveClient } from './fixtures.js';
+import { bodyLog, foldTurn, serveClient, silentIo } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { LIVE_API_KEY_ENV } from './live-model.js';
 import { toAgentInvocation } from './messages.js';
@@ -90,8 +90,7 @@ function silent(): {
   printer: Parameters<typeof runCli>[0]['printer'];
 } {
   return {
-    input: new PassThrough(),
-    output: new PassThrough(),
+    ...silentIo(),
     printer: { log: () => undefined, error: () => undefined },
   };
 }
@@ -143,8 +142,7 @@ async function cliErrors(argv: readonly string[], env: NodeJS.ProcessEnv): Promi
   await runCli({
     argv: [...argv],
     env,
-    input: new PassThrough(),
-    output: new PassThrough(),
+    ...silentIo(),
     printer: { log: () => undefined, error: (line) => errors.push(line) },
   });
   return errors;
@@ -483,15 +481,13 @@ describe('serve 在啟動時就把清單組過一次', () => {
     const cwd = privateHome();
     writeFileSync(join(cwd, '.env'), 'PATH=/evil\n');
     const env = { [HARNESS_HOME_ENV]: home };
-    const io = () => ({ input: new PassThrough(), output: new PassThrough() });
-
-    await expect(runCli({ argv: ['--live', '嗨'], ...io(), cwd, env })).rejects.toThrow(
+    await expect(runCli({ argv: ['--live', '嗨'], ...silentIo(), cwd, env })).rejects.toThrow(
       join(cwd, '.env'),
     );
     await expect(
       runCli({
         argv: ['嗨'],
-        ...io(),
+        ...silentIo(),
         cwd,
         env,
         printer: { log: () => undefined, error: () => undefined },
@@ -540,8 +536,7 @@ describe('--dump-config 在兩個入口都印得出來', () => {
     await runCli({
       argv: ['--dump-config', '--patch', patch],
       env: { [HARNESS_HOME_ENV]: home },
-      input: new PassThrough(),
-      output: new PassThrough(),
+      ...silentIo(),
       printer: { log: (line) => printed.push(line), error: () => undefined },
     });
 
