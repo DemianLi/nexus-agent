@@ -54,6 +54,19 @@ const gatingConsumer = {
   },
 };
 
+/** 登記資料形式閘門的消費者；`ruleSet` 是登記當下交出去的那一份，登記完就在原地改掉它。 */
+const ruleSetConsumer = {
+  name: 'tools-rule-set-consumer',
+  inject: injectOf(need(toolsToken, '^2.0.0')),
+  apply(ctx: Context) {
+    const tools = service(ctx, toolsToken);
+    if (tools.gateRules === undefined) throw new Error('提供者沒有 gateRules');
+    const ruleSet = { rules: [], tightenOnly: true };
+    tools.gateRules(ruleSet);
+    ruleSet.tightenOnly = false;
+  },
+};
+
 /** 觀察者看到的呼叫，依 `config.key` 分開記（Loader 會把列的 config 深複製，不能把陣列塞進 config 傳回來）。 */
 const seen = new Map<string, string[]>();
 
@@ -136,6 +149,7 @@ async function boot(options: Parameters<typeof createToolsProvider>[0] = {}) {
     consumer,
     optioned: optionedConsumer,
     gating: gatingConsumer,
+    'rule-set': ruleSetConsumer,
     results: resultConsumer,
     concluding: concludingConsumer,
     nexus: nexusConsumer,
@@ -228,6 +242,16 @@ describe('工具登記處的提供者', () => {
     await loader.await();
     await loader.resolve('gate-a').fiber?.ctx.fiber.dispose();
     expect(provider.gates().map((entry) => entry.source)).toEqual(['gate-b']);
+  });
+
+  it('資料形式閘門：收的是登記當下的那一份，登記者那一列卸載就撤掉', async () => {
+    const { provider, loader, create } = await boot();
+    await create({ id: 'rules-a', name: 'cordis:rule-set' });
+    await create({ id: 'rules-b', name: 'cordis:rule-set' });
+    await loader.await();
+    expect(provider.gates().map((entry) => entry.ruleSet?.tightenOnly)).toEqual([true, true]);
+    await loader.resolve('rules-a').fiber?.ctx.fiber.dispose();
+    expect(provider.gates().map((entry) => entry.source)).toEqual(['rules-b']);
   });
 
   it('tools/result 觀察者：登記記下登記者那一列的 id，依登記順序；listener 是原函式，每次呼叫都收到 exec 與結果', async () => {

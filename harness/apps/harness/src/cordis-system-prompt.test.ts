@@ -269,6 +269,20 @@ describe('掛載當下驗', () => {
   });
 });
 
+describe('mount 先驗再建', () => {
+  it('樣板寫壞：拋出去，服務根本沒建', async () => {
+    const root = new Context();
+    try {
+      expect(() => mount(root, { personaPrefix: '{{nope}}' } as never)).toThrow(
+        SystemPromptTemplateError,
+      );
+      expect(root.get(systemPromptToken.name, false)).toBeUndefined();
+    } finally {
+      await root.fiber.dispose();
+    }
+  });
+});
+
 describe('asTreeModule', () => {
   it('只換帶 hostMount 記號的命名空間，其餘（含空值與別的記號）原樣交回', () => {
     expect(asTreeModule(definition)).toBe(treeModule);

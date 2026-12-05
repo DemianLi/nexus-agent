@@ -68,6 +68,15 @@ describe('技能來源登記處的提供者', () => {
     expect(provider.registrations()).toBe(3);
   });
 
+  it('路徑不合：錯誤訊息指名登記者那一列與它的插件名', async () => {
+    const { loader, add, errorOf } = await boot();
+    await add('row-bad', ['relative']);
+    await loader.await();
+    const error = await errorOf('row-bad');
+    expect(error?.message).toContain('row-bad');
+    expect(error?.message).toContain(consumer.name);
+  });
+
   it('消費者那一列卸載，它登記的路徑自己撤掉，別的列不受影響', async () => {
     const { provider, loader, add, stop } = await boot();
     await add('row-a', ['/a/']);
