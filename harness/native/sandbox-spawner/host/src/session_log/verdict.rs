@@ -100,9 +100,25 @@ pub fn closes_turn_line(line: &[u8]) -> bool {
     scan(line).is_some_and(|line| closes_turn(&line))
 }
 
-pub fn is_approval_decided_line(line: &[u8]) -> bool {
-    scan(line)
-        .is_some_and(|line| string(&line, "type").is_some_and(|kind| kind == b"approval/decided"))
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GatedEvent {
+    Asked,
+    Decided,
+    ApprovalPolicy,
+    SandboxMode,
+    PermissionPreset,
+}
+
+pub fn gated_event(line: &[u8]) -> Option<GatedEvent> {
+    let line = scan(line)?;
+    Some(match string(&line, "type")? {
+        b"approval/asked" => GatedEvent::Asked,
+        b"approval/decided" => GatedEvent::Decided,
+        b"approval/policy" => GatedEvent::ApprovalPolicy,
+        b"sandbox/mode" => GatedEvent::SandboxMode,
+        b"permission/preset" => GatedEvent::PermissionPreset,
+        _ => return None,
+    })
 }
 
 pub fn is_approval_audit_line(line: &[u8]) -> bool {
