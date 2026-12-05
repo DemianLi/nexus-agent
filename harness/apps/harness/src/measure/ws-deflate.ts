@@ -6,6 +6,7 @@
  * - **上線位元組**讀客戶端 TCP socket 的 `bytesRead`（含 WebSocket 標頭，不含升級的握手回應）。
  * - **記憶體**讀 serve 行程的 `footprint`（macOS；含壓縮掉的頁）或 RSS（其他平台）。zlib 的緩衝是原生記憶體，heap 讀數看不到。
  * - **CPU** 讀 serve 行程的累計 CPU 時間（含 libuv 執行緒池）：Linux 讀 `/proc/<pid>/stat`，其他平台用 `ps`。
+ *   量測端跟 serve 在同一台主機，Linux 上另讀兩邊主執行緒與整機的 CPU 時間，分得出送得慢是卡在哪一邊。
  *
  * @module
  */
@@ -118,6 +119,14 @@ export interface ServeUsage {
   readonly cpuSeconds: number;
 }
 
+/** 累計 CPU 秒。只有 Linux 有。 */
+export interface HostCpu {
+  readonly serveMainThread: number;
+  readonly viewerProcess: number;
+  readonly viewerMainThread: number;
+  readonly host: number;
+}
+
 /** `ps` 的 `time` 是 `[[dd-]hh:]mm:ss.cc`。 */
 export function parseCpuTime(text: string): number {
   const [days, clock] = text.includes('-') ? text.split('-') : ['0', text];
@@ -143,10 +152,34 @@ export function parseProcStatCpu(stat: string, ticksPerSecond: number): number {
   return (Number(fields[11]) + Number(fields[12])) / ticksPerSecond;
 }
 
+async function ticksPerSecond(): Promise<number> {
+  const { stdout } = await run('getconf', ['CLK_TCK']);
+  return Number(stdout.trim());
+}
+
+async function procStatCpu(path: string, ticks: number): Promise<number> {
+  return parseProcStatCpu(await readFile(path, 'utf8'), ticks);
+}
+
+export async function hostCpu(child: ChildProcess): Promise<HostCpu | undefined> {
+  if (process.platform !== 'linux') return undefined;
+  const ticks = await ticksPerSecond();
+  const serve = child.pid!;
+  const self = process.pid;
+  // `/proc/stat` 第一行：user nice system idle iowait irq softirq steal …
+  const total = (await readFile('/proc/stat', 'utf8')).split('\n')[0]!.trim().split(/\s+/);
+  const busy = [1, 2, 3, 6, 7, 8].reduce((sum, index) => sum + Number(total[index]), 0);
+  return {
+    serveMainThread: await procStatCpu(`/proc/${serve}/task/${serve}/stat`, ticks),
+    viewerProcess: await procStatCpu(`/proc/${self}/stat`, ticks),
+    viewerMainThread: await procStatCpu(`/proc/${self}/task/${self}/stat`, ticks),
+    host: busy / ticks,
+  };
+}
+
 async function processCpuSeconds(pid: number): Promise<number> {
   if (process.platform === 'linux') {
-    const { stdout } = await run('getconf', ['CLK_TCK']);
-    return parseProcStatCpu(await readFile(`/proc/${pid}/stat`, 'utf8'), Number(stdout.trim()));
+    return procStatCpu(`/proc/${pid}/stat`, await ticksPerSecond());
   }
   const { stdout } = await run('ps', ['-o', 'time=', '-p', String(pid)]);
   return parseCpuTime(stdout.trim());

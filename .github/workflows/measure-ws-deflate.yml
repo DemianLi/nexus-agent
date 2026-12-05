@@ -20,15 +20,18 @@ jobs:
   measure:
     name: ${{ matrix.scenario }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 100
     strategy:
       fail-fast: false
       matrix:
         include:
           - scenario: 連線留著
-            flags: ''
+            flags: --chars 300 --rounds 20
           - scenario: 每輪重連
-            flags: --reconnect
+            flags: --chars 300 --rounds 20 --reconnect
+          # 回覆短、輪數多：看斷線重連很多次之後記憶體有沒有到頂。
+          - scenario: 重連八十輪
+            flags: --chars 60 --rounds 80 --reconnect
     steps:
       - uses: actions/checkout@v7
         with:
@@ -57,7 +60,7 @@ jobs:
           set -euo pipefail
           for mode in off on; do
             pnpm --filter @nexus/harness --fail-if-no-match exec node --import tsx src/measure/ws-deflate-cli.ts \
-              load --modes "$mode" --connections 1024 --chars 300 --token-delay 60 --rounds 20 $FLAGS \
+              load --modes "$mode" --connections 1024 --token-delay 60 $FLAGS \
               | tee -a "$RUNNER_TEMP/rounds.jsonl"
           done
           {

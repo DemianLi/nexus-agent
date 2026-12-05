@@ -20,6 +20,7 @@ import { parseArgs } from 'node:util';
 import {
   breakdown,
   drainTurn,
+  hostCpu,
   openViewer,
   serveUsage,
   simulateDeflate,
@@ -140,6 +141,7 @@ async function load(compression: boolean, connections: number): Promise<void> {
         await sleep(2000);
       }
       const idle = await serveUsage(serve.child);
+      const cpuBefore = await hostCpu(serve.child);
       const wireBefore = viewers[0]!.wireBytes();
       const started = performance.now();
       const done = Promise.all(streams.map((events) => drainTurn(events)));
@@ -147,6 +149,9 @@ async function load(compression: boolean, connections: number): Promise<void> {
       await done;
       const elapsedMs = performance.now() - started;
       const after = await serveUsage(serve.child);
+      const cpuAfter = await hostCpu(serve.child);
+      const spent = (key: 'serveMainThread' | 'viewerProcess' | 'viewerMainThread' | 'host') =>
+        cpuBefore && cpuAfter ? +(cpuAfter[key] - cpuBefore[key]).toFixed(2) : undefined;
       await sleep(3000);
       const settled = await serveUsage(serve.child);
       const negotiated = viewers[0]!.extensions();
@@ -175,6 +180,10 @@ async function load(compression: boolean, connections: number): Promise<void> {
           idlePerConnectionKiB: perConnection(idle.memoryBytes),
           settledPerConnectionKiB: perConnection(settled.memoryBytes),
           cpuSeconds: +(after.cpuSeconds - idle.cpuSeconds).toFixed(2),
+          serveMainThreadCpuSeconds: spent('serveMainThread'),
+          viewerCpuSeconds: spent('viewerProcess'),
+          viewerMainThreadCpuSeconds: spent('viewerMainThread'),
+          hostBusyCpuSeconds: spent('host'),
           elapsedMs: Math.round(elapsedMs),
           wireBytesFirst,
         }),
