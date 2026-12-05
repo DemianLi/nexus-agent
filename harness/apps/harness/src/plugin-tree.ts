@@ -517,7 +517,6 @@ export class PluginTree {
   #kernelMode = false;
   #bridgeLater = false;
   #kernelSink: KernelSink | undefined;
-  /** 組合模式下核心掛的列登記的 `memory` 來源，照登記順序；同一路徑不去重，跟 core 的 `registry.memory` 一致。 */
   readonly #kernelMemorySources: { readonly source: string; readonly path: string }[] = [];
   readonly #kernelApplied = new Map<string, Set<number>>();
   readonly #kernelFailed = new Map<string, string>();
@@ -1840,7 +1839,6 @@ export async function mountDetached(mount: DetachedMount): Promise<RowContributi
           .entries()
           .filter((entry) => entry.source === mount.id)
           .map((entry) => entry.path),
-        // 沒有樹的路徑不接 `memory` 服務：相容層的列直接呼叫 `registry.memory`。
         memorySources: [],
         commands: commands
           .entries()

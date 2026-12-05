@@ -738,9 +738,6 @@ export function serveShippedConfigPath(): string {
  * 旁邊一個 `0664` 的檔被改內容；要逐檔檢查得掛 loader hook，那是另一張卡的事。所以放 plugin 的目錄要整個
  * 私有（`docs/operations.md`）。
  *
- * **帶 `NexusPlugin` 形 default 的 v2 模組**（今天是 `@nexus/plugin-memory`）分兩路：單進程的樹上沒有它要的提供者，走相容層的外殼；
- * 組合模式有宿主服務，照 v2 列走。
- *
  * @param entry - 驗過的一列。
  * @param composition - 這一次讀清單的樹開著組合模式。
  * @returns 可以放進 `loadPlugins` 的條目。

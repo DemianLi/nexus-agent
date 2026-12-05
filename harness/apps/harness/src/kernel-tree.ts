@@ -33,7 +33,6 @@ const hostServiceOf = (token: KernelHostService): KernelHostService => ({
   version: token.version,
 });
 
-/** `memory` 沒有定義套件：樹上只有組合模式用得到，版本在這裡寫。 */
 const memoryService: KernelHostService = { name: 'memory', version: '1.0.0' };
 
 /** 組合行程起來時就提供的服務。名字要在 `composition/kernel_host.rs` 的 `HOST_SERVICES` 表裡。 */
