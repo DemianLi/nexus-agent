@@ -46,6 +46,7 @@ import {
 import { THREAD_PROTOCOL_ERROR_TEXT } from '@/shared/connection/thread-protocol-error';
 import { THREAD_REFUSED_TEXT } from '@/shared/connection/thread-refused';
 import { StreamHaltedError } from '@/shared/connection/stream-halted';
+import { scriptedClient, tick } from '@/test/scripted-client';
 
 /**
  * 斷線與重接（#593）。退避公式本身驗在 `shared/connection/reconnect.test.ts`；這裡驗 hook 真的在斷線時翻回沒連上、照退避排
@@ -65,75 +66,6 @@ function frame(seq: number, runId: string): Event {
       data: { event: 'message-start', role: 'ai', id: `m-${runId}`, run_id: runId },
     },
   } as Event;
-}
-
-/** 一條下行：測試推 frame、正常收掉、或讓它出錯。 */
-interface Line {
-  push(...events: Event[]): void;
-  end(): void;
-  fail(failure: string | Error): void;
-}
-
-/**
- * 每次 `openEvents` 開一條新的 `Line`；`failOpen` 為真時那一次開線直接拋。`extra` 補上其他用得到的 method。
- */
-function scriptedClient(extra: Record<string, unknown> = {}) {
-  const lines: Line[] = [];
-  let failOpen: string | Error | undefined;
-  const openEvents = vi.fn(async () => {
-    if (failOpen !== undefined) throw typeof failOpen === 'string' ? new Error(failOpen) : failOpen;
-    const queue: Event[] = [];
-    let wake: (() => void) | undefined;
-    let ended = false;
-    let error: Error | undefined;
-    lines.push({
-      push: (...events) => {
-        queue.push(...events);
-        wake?.();
-      },
-      end: () => {
-        ended = true;
-        wake?.();
-      },
-      fail: (failure) => {
-        error = typeof failure === 'string' ? new Error(failure) : failure;
-        wake?.();
-      },
-    });
-    return (async function* stream() {
-      for (;;) {
-        while (queue.length > 0) yield queue.shift()!;
-        if (error !== undefined) throw error;
-        if (ended) return;
-        await new Promise<void>((resolve) => (wake = resolve));
-      }
-    })();
-  });
-  const client = {
-    openEvents,
-    threadHistory: async () => ({
-      kind: 'ok',
-      result: { events: [], firstSeq: 0, throughSeq: 0, hasMore: false, legacy: false },
-    }),
-    slashList: async () => ({ kind: 'ok', commands: [] }),
-    ...extra,
-  } as unknown as WireClient;
-  return {
-    client,
-    openEvents,
-    line: (index: number) => lines[index]!,
-    latest: () => lines[lines.length - 1]!,
-    setFailOpen: (failure: string | Error | undefined) => (failOpen = failure),
-  };
-}
-
-/** 讓 promise 鏈跑完、再推進假時鐘。 */
-async function tick(ms = 0) {
-  await act(async () => {
-    for (let i = 0; i < 10; i++) await Promise.resolve();
-    if (ms > 0) await vi.advanceTimersByTimeAsync(ms);
-    for (let i = 0; i < 10; i++) await Promise.resolve();
-  });
 }
 
 let online = true;
