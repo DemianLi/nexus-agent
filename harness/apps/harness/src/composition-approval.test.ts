@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,6 +12,7 @@ import {
   type PreToolListener,
 } from '@nexus/core';
 import type { Json } from '@nexus/host-bridge';
+import { SANDBOX_ESCALATION_TOOL_NAME } from '@nexus/plugin-sandbox-policy';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
@@ -227,4 +229,15 @@ describe('只有 native 會要組合行程的核准連線', () => {
     await rm(dir, { recursive: true, force: true });
     expect(approval).toHaveBeenCalledTimes(opened);
   });
+});
+
+it('組合行程對帳時不要判斷紀錄的那個工具名，就是升級工具的名字', () => {
+  const port = readFileSync(
+    new URL(
+      '../../../native/sandbox-spawner/host/src/composition/approval_port.rs',
+      import.meta.url,
+    ),
+    'utf8',
+  );
+  expect(port).toContain(`const UNGATED_TOOL: &str = "${SANDBOX_ESCALATION_TOOL_NAME}";`);
 });
