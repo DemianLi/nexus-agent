@@ -183,7 +183,7 @@ pub enum FrontEvent {
         rss_kib: u32,
         deaths: [u32; DEATH_CAUSES],
     },
-    /// 回 [`FrontRequest::Approve`]。`recorded` 為真是這條 thread 的組合行程回了（它開著核准帳本才記）；沒有可交的組合行程
+    /// 回 [`FrontRequest::Approve`]。`recorded` 為真是這條 thread 的組合行程回了（沒開核准帳本或沒有日誌時不記，照回真）；沒有可交的組合行程
     /// （不成對、那一對不在、還沒送 `hello` 或正在收）由監督行程直接回假。
     Approved { request: u32, recorded: bool },
 }
