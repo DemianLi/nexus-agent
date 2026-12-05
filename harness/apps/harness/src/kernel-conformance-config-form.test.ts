@@ -36,6 +36,51 @@ describe('config-form 格', () => {
     ]);
   });
 
+  it('省略時沒有值的欄位卻寫了 default、省略得掉的欄位寫成必填：紅', () => {
+    const [name, rounds, note] = fields;
+    expect(configFormProblems('x', config, [{ ...name!, default: 'x' }, rounds!, note!])).toEqual([
+      '欄位 name 的預設值跟省略時 schema 給的不一樣',
+    ]);
+    expect(configFormProblems('x', config, [name!, rounds!, { ...note!, required: true }])).toEqual(
+      ['欄位 note 的必填標錯：表單寫 true'],
+    );
+  });
+
+  it('多出來的欄位名撞到原型上的屬性：照樣算多了', () => {
+    expect(
+      configFormProblems('x', config, [
+        ...fields,
+        { name: 'constructor', type: 'string', required: false },
+      ]),
+    ).toEqual(['表單多了 schema 沒有的欄位 constructor']);
+  });
+
+  it('預設值物件裡值是 undefined 的鍵不算不一樣', () => {
+    const nested = z.strictObject({
+      exporter: z.object({ url: z.string().optional() }).default({ url: undefined }),
+    });
+    expect(configFormProblems('x', nested)).toEqual([]);
+  });
+
+  it('掛在整份設定上的限制：紅，位置寫根', () => {
+    const refined = z.strictObject({ name: z.string() }).refine(() => true);
+    expect(configFormProblems('x', refined)).toEqual([
+      '設定有表單帶不出來的限制 refine（根），不在已知缺口表（CONFIG_FORM_GAPS）',
+    ]);
+  });
+
+  it('別顆插件的缺口不放行這一顆', () => {
+    const guidance = z.strictObject({
+      guidance: z
+        .string()
+        .refine(() => true)
+        .refine(() => true),
+    });
+    const unlisted =
+      '設定有表單帶不出來的限制 refine（guidance），不在已知缺口表（CONFIG_FORM_GAPS）';
+    expect(configFormProblems('echo', guidance)).toEqual([unlisted, unlisted]);
+  });
+
   it('不在缺口表的限制：紅', () => {
     const refined = z.strictObject({ name: z.string().refine(() => true) });
     expect(configFormProblems('x', refined)).toEqual([

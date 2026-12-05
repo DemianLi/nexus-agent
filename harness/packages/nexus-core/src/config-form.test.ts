@@ -13,7 +13,7 @@ describe('configFields', () => {
       rounds: z.number().int().default(3),
       git: z.string().nullable().optional(),
     });
-    expect(fieldsOf(config)).toEqual([
+    expect(fieldsOf(config)).toStrictEqual([
       { name: 'name', type: 'string', description: '名字', required: true },
       { name: 'rounds', type: 'integer', default: 3, required: false },
       { name: 'git', type: 'string|null', required: false },
@@ -34,6 +34,13 @@ describe('configFields', () => {
       ['either', 'object'],
       ['anything', 'unknown'],
     ]);
+  });
+
+  it('anyOf 的聯集用 | 接起各支的型別，重複的只寫一次', () => {
+    const config = z.strictObject({
+      value: z.union([z.string(), z.number(), z.string().min(1)]),
+    });
+    expect(fieldsOf(config).map((field) => field.type)).toEqual(['string|number']);
   });
 
   it('沒宣告設定、或沒有欄位：空清單', () => {
