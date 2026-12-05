@@ -549,7 +549,6 @@ export class PluginTree {
    * 閃動照樣止住（記憶體那一頭）。
    */
   onSelfDisable?: (event: SelfDisableEvent) => void;
-  /** 宿主掛上來的接收者：組合模式下核心掛的列登記了一條 `memory` 來源時呼叫。**同步呼叫，不要拋。** */
   onKernelMemorySource?: (path: string) => void;
 
   constructor(options: PluginTreeOptions = {}) {
@@ -811,8 +810,8 @@ export class PluginTree {
     if (!this.#kernelMode) throw new Error(`${rowId} 不是核心掛的列：這棵樹沒開組合模式`);
     const entry = { source: treeId(rowId), path };
     assertLoadableMemoryPath(path, { id: entry.source, name: rowId });
-    this.#kernelMemorySources.push(entry);
     this.onKernelMemorySource?.(path);
+    this.#kernelMemorySources.push(entry);
     return () => {
       const index = this.#kernelMemorySources.indexOf(entry);
       if (index >= 0) this.#kernelMemorySources.splice(index, 1);
