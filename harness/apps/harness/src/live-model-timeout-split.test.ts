@@ -9,11 +9,10 @@
  * **零憑證**：金鑰是假的，只為了過工廠的「缺 key 當場失敗」。
  */
 
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createLiveModel, LIVE_API_KEY_ENV, StreamIdleTimeoutError } from './live-model.js';
 import { liveModelConfigSchema } from './settings/live-model.js';
+import { listenHttp, sseChunk } from './fake-openai.testkit.js';
 
 /** 假端點的兩段等待：吐第一則事件之前等多久、第一則事件之後到下一段之間等多久（毫秒）。 */
 interface Pacing {
@@ -22,16 +21,10 @@ interface Pacing {
 }
 
 async function pacedOpenAi(pacing: Pacing) {
-  const server = createServer((req, res) => {
+  const server = await listenHttp((req, res) => {
     req.resume();
     const chunk = (delta: Record<string, unknown>, finish: string | null = null) =>
-      `data: ${JSON.stringify({
-        id: 'c',
-        object: 'chat.completion.chunk',
-        created: 0,
-        model: 'fake',
-        choices: [{ index: 0, delta, finish_reason: finish }],
-      })}\n\n`;
+      sseChunk({ id: 'c' }, { choices: [{ index: 0, delta, finish_reason: finish }] });
     const timers: NodeJS.Timeout[] = [];
     res.on('close', () => timers.forEach(clearTimeout));
     timers.push(
@@ -48,16 +41,7 @@ async function pacedOpenAi(pacing: Pacing) {
       }, pacing.firstEventDelayMs),
     );
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-  const { port } = server.address() as AddressInfo;
-  return {
-    baseUrl: `http://127.0.0.1:${port}/v1`,
-    close: () =>
-      new Promise<void>((resolve) => {
-        server.closeAllConnections();
-        server.close(() => resolve());
-      }),
-  };
+  return { baseUrl: server.baseUrl, close: () => server.close({ closeAllConnections: true }) };
 }
 
 /** 對假端點跑一次串流，回頭交出拼起來的文字或拋出的東西，以及花了多久。 */

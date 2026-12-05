@@ -19,8 +19,6 @@
  */
 
 import { writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { MemorySaver } from '@langchain/langgraph';
 import { ChatOpenAI } from '@langchain/openai';
@@ -35,6 +33,7 @@ import { NON_TEXT_EXTENSIONS, TextOnlyStateBackend } from './binary-read.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { ThreadPump } from './thread-pump.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
+import { fakeEndpoint } from './log-derived-history.fixture.js';
 
 const temps = useTempDirs();
 
@@ -305,56 +304,25 @@ function acceptedToolContent(content: unknown): boolean {
 async function strictOpenAi(steps: readonly Step[]) {
   const requests: RecordedRequest[] = [];
   let served = 0;
-  const server = createServer((req, res) => {
-    let body = '';
-    req.on('data', (chunk: Buffer) => (body += chunk.toString()));
-    req.on('end', () => {
-      const parsed = JSON.parse(body) as { messages?: { role: string; content: unknown }[] };
-      const messages = parsed.messages ?? [];
-      const rejected = messages.some(
-        (message) => message.role === 'tool' && !acceptedToolContent(message.content),
-      );
-      requests.push({ messages, rejected });
-      if (rejected) {
-        res.writeHead(400, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ error: { message: REJECTED, type: 'Bad Request', code: 400 } }));
-        return;
-      }
-      const index = served++;
-      const step = steps[index] ?? { text: '（腳本用完）' };
-      const toolCalls =
-        step.call === undefined
-          ? undefined
-          : [
-              {
-                index: 0,
-                id: `call_${index}`,
-                type: 'function',
-                function: { name: step.call.name, arguments: JSON.stringify(step.call.args) },
-              },
-            ];
-      const chunk = (delta: Record<string, unknown>, finishReason: string | null = null) =>
-        `data: ${JSON.stringify({
-          id: `resp_${index}`,
-          object: 'chat.completion.chunk',
-          created: 0,
-          model: 'fake',
-          choices: [{ index: 0, delta, finish_reason: finishReason }],
-        })}\n\n`;
-      res.writeHead(200, { 'content-type': 'text/event-stream' });
-      res.write(chunk({ role: 'assistant', content: step.text ?? '' }));
-      if (toolCalls !== undefined) res.write(chunk({ tool_calls: toolCalls }));
-      res.write(chunk({}, toolCalls === undefined ? 'stop' : 'tool_calls'));
-      res.end('data: [DONE]\n\n');
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-  const { port } = server.address() as AddressInfo;
-  return {
-    baseURL: `http://127.0.0.1:${port}/v1`,
-    requests,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
-  };
+  const upstream = await fakeEndpoint((_index, body) => {
+    const messages = body.messages as RecordedRequest['messages'];
+    const rejected = messages.some(
+      (message) => message.role === 'tool' && !acceptedToolContent(message.content),
+    );
+    requests.push({ messages, rejected });
+    if (rejected)
+      return { status: 400, error: { message: REJECTED, type: 'Bad Request', code: 400 } };
+    const index = served++;
+    const step = steps[index] ?? { text: '（腳本用完）' };
+    return {
+      content: step.text ?? '',
+      ...(step.call !== undefined && {
+        tools: [{ id: `call_${index}`, name: step.call.name, args: step.call.args }],
+      }),
+      id: `resp_${index}`,
+    };
+  }, true);
+  return { baseURL: upstream.baseURL, requests, close: upstream.close };
 }
 
 /** 跑兩輪、收掉資源，回日誌事件。 */

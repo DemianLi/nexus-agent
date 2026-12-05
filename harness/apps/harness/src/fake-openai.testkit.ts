@@ -3,7 +3,8 @@ import type { RequestListener, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 interface Envelope {
-  id: string;
+  /** 沒給就不帶 id。 */
+  id: string | undefined;
   model?: string;
   created?: number;
 }

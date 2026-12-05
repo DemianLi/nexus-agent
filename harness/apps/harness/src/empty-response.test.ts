@@ -17,10 +17,7 @@
  * **零憑證、零外部連線**。
  */
 
-import { createServer } from 'node:http';
-import type { IncomingMessage, ServerResponse } from 'node:http';
 import { mkdtemp, readdir, writeFile } from 'node:fs/promises';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MemorySaver } from '@langchain/langgraph';
@@ -33,6 +30,7 @@ import { sessionEventsOf } from './session-files.fixture.js';
 import { liveModelConfigSchema, streamRetryOptionsOf } from './settings/live-model.js';
 import { ThreadPump } from './thread-pump.js';
 import { silentIo } from './fixtures.js';
+import { fakeEndpoint } from './log-derived-history.fixture.js';
 
 const FAKE_KEY = 'nvapi-fake-for-loopback-only';
 const RETRIES = 2;
@@ -45,104 +43,25 @@ type Shape = 'empty' | 'reasoning-only' | 'tool-only' | 'text';
 
 async function endpoint(shapeOf: (nth: number) => Shape) {
   const counts = { main: 0, streamed: 0 };
-  const server = createServer((request: IncomingMessage, response: ServerResponse) => {
-    const chunks: Buffer[] = [];
-    request.on('data', (piece: Buffer) => chunks.push(piece));
-    request.on('end', () => {
-      const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
-        stream?: boolean;
-        messages: { role: string; content: unknown }[];
-      };
-      const first = body.messages[0];
-      const title =
-        first?.role === 'system' &&
-        typeof first.content === 'string' &&
-        first.content.startsWith('Create a concise title');
-      const id = `chatcmpl-empty-${String(counts.main)}`;
-      if (title) {
-        response.writeHead(200, { 'content-type': 'application/json' });
-        response.end(
-          JSON.stringify({
-            id,
-            object: 'chat.completion',
-            created: 1_790_000_000,
-            model: 'fake',
-            choices: [
-              {
-                index: 0,
-                message: { role: 'assistant', content: '一個標題' },
-                finish_reason: 'stop',
-              },
-            ],
-          }),
-        );
-        return;
-      }
-      counts.main += 1;
-      const shape = shapeOf(counts.main);
-      const message: Record<string, unknown> = { role: 'assistant', content: '' };
-      let finish = 'stop';
-      if (shape === 'reasoning-only') message.reasoning_content = '想了很久，沒有答案。';
-      if (shape === 'text') message.content = '好';
-      if (shape === 'tool-only') {
-        finish = 'tool_calls';
-        message.tool_calls = [
-          {
-            id: 'call_1',
-            type: 'function',
-            function: { name: 'no_such_tool', arguments: '{}' },
-          },
-        ];
-      }
-      if (body.stream === true) counts.streamed += 1;
-      if (body.stream !== true) {
-        response.writeHead(200, { 'content-type': 'application/json' });
-        response.end(
-          JSON.stringify({
-            id,
-            object: 'chat.completion',
-            created: 1_790_000_000,
-            model: 'fake',
-            choices: [{ index: 0, message, finish_reason: finish }],
-            usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-          }),
-        );
-        return;
-      }
-      const piece = (delta: Record<string, unknown>, reason: string | null): string =>
-        `data: ${JSON.stringify({
-          id,
-          object: 'chat.completion.chunk',
-          created: 1_790_000_000,
-          model: 'fake',
-          choices: [{ index: 0, delta, finish_reason: reason }],
-        })}\n\n`;
-      response.writeHead(200, { 'content-type': 'text/event-stream' });
-      response.write(piece({ role: 'assistant', content: '' }, null));
-      if (shape === 'reasoning-only') {
-        response.write(piece({ reasoning_content: message.reasoning_content }, null));
-      }
-      if (shape === 'text') response.write(piece({ content: '好' }, null));
-      if (shape === 'tool-only') {
-        response.write(
-          piece({ tool_calls: [{ index: 0, ...(message.tool_calls as object[])[0]! }] }, null),
-        );
-      }
-      response.write(piece({}, finish));
-      response.end('data: [DONE]\n\n');
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address() as AddressInfo;
-  return {
-    baseUrl: `http://127.0.0.1:${String(port)}/v1`,
-    counts,
-    close: () =>
-      new Promise<void>((resolve) => {
-        server.closeAllConnections();
-        server.close(() => resolve());
-      }),
-  };
+  const upstream = await fakeEndpoint((_index, body) => {
+    const first = body.messages[0];
+    const title =
+      first?.role === 'system' &&
+      typeof first.content === 'string' &&
+      first.content.startsWith('Create a concise title');
+    const id = `chatcmpl-empty-${String(counts.main)}`;
+    if (title) return { content: '一個標題', id };
+    counts.main += 1;
+    const shape = shapeOf(counts.main);
+    if (body.stream === true) counts.streamed += 1;
+    return {
+      content: shape === 'text' ? '好' : '',
+      ...(shape === 'reasoning-only' && { reasoning: '想了很久，沒有答案。' }),
+      ...(shape === 'tool-only' && { tools: [{ id: 'call_1', name: 'no_such_tool', args: {} }] }),
+      id,
+    };
+  }, false);
+  return { baseUrl: upstream.baseURL, counts, close: upstream.close };
 }
 
 async function cliEvents(root: string): Promise<SessionEvent[]> {

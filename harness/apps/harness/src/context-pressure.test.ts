@@ -14,8 +14,6 @@
  * **零憑證**：對手方是本機的假端點。每次回應的 id 都不一樣——同 id 的 AI 訊息會被 reducer 取代。
  */
 
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { MemorySaver } from '@langchain/langgraph';
 import { ChatOpenAI } from '@langchain/openai';
 import { indexModelCalls } from '@nexus/core';
@@ -40,6 +38,7 @@ import {
   totalsOf,
 } from './session-totals.fixture.js';
 import { isRootDone, until } from './fixtures.js';
+import { fakeEndpoint } from './log-derived-history.fixture.js';
 
 /** 一次請求怎麼回：正文、或一顆工具呼叫、或整個請求失敗。 */
 type Reply =
@@ -58,89 +57,30 @@ type Reply =
  * @param sized - `prompt_tokens` 跟著 body 大小走。
  */
 async function fakeOpenAi(script: readonly Reply[] = [], sized = false) {
-  let requests = 0;
-  /** 每一次請求是不是串流、有沒有帶工具——摘要那一次沒有工具。 */
-  const seen: { readonly stream: boolean; readonly tools: boolean }[] = [];
-  const server = createServer((req, res) => {
-    const chunks: Buffer[] = [];
-    req.on('data', (chunk: Buffer) => chunks.push(chunk));
-    req.on('end', () => {
-      const index = requests;
-      requests += 1;
-      const raw = Buffer.concat(chunks).toString('utf8');
-      const body = JSON.parse(raw) as {
-        stream?: boolean;
-        tools?: unknown;
-      };
-      seen.push({ stream: body.stream === true, tools: Array.isArray(body.tools) });
-      const reply = script[index] ?? { text: 'ok' };
-      if ('status' in reply) {
-        res.writeHead(reply.status, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ error: { message: '假端點掛了', type: 'server_error' } }));
-        return;
-      }
-      const usage = {
-        prompt_tokens: sized ? raw.length : 1000 + index,
-        completion_tokens: 1,
-        total_tokens: (sized ? raw.length : 1000 + index) + 1,
-      };
-      const toolCalls =
-        'call' in reply
-          ? [
-              {
-                index: 0,
-                id: `call-${index}`,
-                type: 'function',
-                function: { name: reply.call.name, arguments: JSON.stringify(reply.call.args) },
-              },
-            ]
-          : undefined;
-      const finish = toolCalls === undefined ? 'stop' : 'tool_calls';
-      const id = `chatcmpl-${index}`;
-      if (body.stream !== true) {
-        res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(
-          JSON.stringify({
-            id,
-            object: 'chat.completion',
-            created: 0,
-            model: 'fake',
-            choices: [
-              {
-                index: 0,
-                message: {
-                  role: 'assistant',
-                  content: 'text' in reply ? reply.text : '',
-                  ...(toolCalls && { tool_calls: toolCalls.map(({ index: _, ...call }) => call) }),
-                },
-                finish_reason: finish,
-              },
-            ],
-            usage,
-          }),
-        );
-        return;
-      }
-      const chunk = (extra: Record<string, unknown>) =>
-        `data: ${JSON.stringify({ id, object: 'chat.completion.chunk', created: 0, model: 'fake', ...extra })}\n\n`;
-      const delta = (value: Record<string, unknown>, reason: string | null = null) =>
-        chunk({ choices: [{ index: 0, delta: value, finish_reason: reason }] });
-      res.writeHead(200, { 'content-type': 'text/event-stream' });
-      res.write(delta({ role: 'assistant', content: '' }));
-      res.write(delta('text' in reply ? { content: reply.text } : { tool_calls: toolCalls }));
-      res.write(delta({}, finish));
-      // `stream_options.include_usage` 的那一顆：`choices` 是空的，只帶 usage。
-      res.write(chunk({ choices: [], usage }));
-      res.end('data: [DONE]\n\n');
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-  const { port } = server.address() as AddressInfo;
+  const upstream = await fakeEndpoint((index, body) => {
+    const reply = script[index] ?? { text: 'ok' };
+    if ('status' in reply)
+      return { status: reply.status, error: { message: '假端點掛了', type: 'server_error' } };
+    const prompt_tokens = sized ? JSON.stringify(body).length : 1000 + index;
+    return {
+      ...('text' in reply
+        ? { content: reply.text }
+        : { tools: [{ id: `call-${index}`, name: reply.call.name, args: reply.call.args }] }),
+      id: `chatcmpl-${index}`,
+      usage: { prompt_tokens, completion_tokens: 1, total_tokens: prompt_tokens + 1 },
+    };
+  }, false);
   return {
-    baseURL: `http://127.0.0.1:${port}/v1`,
-    requests: () => requests,
-    seen,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+    baseURL: upstream.baseURL,
+    requests: () => upstream.bodies.length,
+    /** 每一次請求是不是串流、有沒有帶工具——摘要那一次沒有工具。 */
+    get seen() {
+      return upstream.bodies.map((body) => ({
+        stream: body.stream === true,
+        tools: Array.isArray(body.tools),
+      }));
+    },
+    close: upstream.close,
   };
 }
 
