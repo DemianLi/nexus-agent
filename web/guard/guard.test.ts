@@ -51,6 +51,7 @@ import {
   scrimDimming,
   worstContrast,
   worstOn,
+  keep,
 } from './harness';
 
 test('量具自檢：往上任一層的 opacity 不是 1 就判不合格，全是 1 才照常算', () => {
@@ -85,7 +86,7 @@ describe.each<Theme>(['light', 'dark'])('瀏覽器量出貨的 CSS：%s', (theme
   let groups: Record<string, { opacity: string; backgroundColor: string }>;
 
   beforeAll(async () => {
-    page = await open(theme);
+    page = keep(await open(theme));
     texts = await collectTexts(page);
     shadows = await collectShadows(page);
     chips = await collectChips(page);
@@ -379,7 +380,7 @@ describe.each(
   let surfaces: { name: string; backgroundColor: string; backdropFilter: string }[];
 
   beforeAll(async () => {
-    page = await open(theme, mode);
+    page = keep(await open(theme, mode));
     texts = await collectTexts(page);
     surfaces = await page.$$eval('[data-guard-surface]', (els) =>
       els.map((el) => {
@@ -437,11 +438,13 @@ describe.each(
   let checks: { name: string; visible: string[]; hidden: number }[];
 
   beforeAll(async () => {
-    page = await openOverlay(overlay.name, theme, {
-      ...(overlay.viewport === undefined ? {} : { viewport: overlay.viewport }),
-      marks: overlay.marks,
-      ...(overlay.prepare === undefined ? {} : { prepare: overlay.prepare }),
-    });
+    page = keep(
+      await openOverlay(overlay.name, theme, {
+        ...(overlay.viewport === undefined ? {} : { viewport: overlay.viewport }),
+        marks: overlay.marks,
+        ...(overlay.prepare === undefined ? {} : { prepare: overlay.prepare }),
+      }),
+    );
     texts = await collectTexts(page);
     rows = await page.$$eval(
       '[data-guard-text^="dropdown-item"], [data-guard-text^="command-item"]',
@@ -630,12 +633,14 @@ describe.each(
   let backdrops: BackdropSample[];
 
   beforeAll(async () => {
-    page = await openOverlay(overlay.name, theme, {
-      mode,
-      ...(overlay.viewport === undefined ? {} : { viewport: overlay.viewport }),
-      marks: overlay.marks,
-      ...(overlay.prepare === undefined ? {} : { prepare: overlay.prepare }),
-    });
+    page = keep(
+      await openOverlay(overlay.name, theme, {
+        mode,
+        ...(overlay.viewport === undefined ? {} : { viewport: overlay.viewport }),
+        marks: overlay.marks,
+        ...(overlay.prepare === undefined ? {} : { prepare: overlay.prepare }),
+      }),
+    );
     texts = await collectTexts(page);
     surfaces = await collectSurfaces(page);
     backdrops = await collectBackdrops(page);
@@ -675,7 +680,7 @@ describe.each<Theme>(['light', 'dark'])('axe 在真瀏覽器裡跑（#2765）：
   let axe: Awaited<ReturnType<typeof collectAxe>>;
 
   beforeAll(async () => {
-    page = await open(theme);
+    page = keep(await open(theme));
     axe = await collectAxe(page);
     report[`${theme}:axe`] = axe;
   });
@@ -783,7 +788,7 @@ describe.each<Theme>(['light', 'dark'])('Button 的尺寸與停用（#2762）：
   let buttons: Record<string, { height: number; opacity: string; pointerEvents: string }>;
 
   beforeAll(async () => {
-    page = await openOverlay('buttons', theme, { marks: { '[data-guard-button]': {} } });
+    page = keep(await openOverlay('buttons', theme, { marks: { '[data-guard-button]': {} } }));
     buttons = Object.fromEntries(
       await page.$$eval('[data-guard-button]', (els) =>
         els.map((el) => {
@@ -1030,13 +1035,9 @@ describe.each<Theme>(['light', 'dark'])('Windows 高對比（#2796）：%s', (th
     const expected = CASES[name] ?? {};
     const marks = Object.fromEntries(Object.keys(expected).map((selector) => [selector, {}]));
     const page = await openOverlay(name, theme, { forcedColors: true, marks });
-    try {
-      expect(await outlines(page, Object.keys(expected))).toEqual(
-        Object.entries(expected).map(([selector, width]) => `${selector} solid ${width}`),
-      );
-    } finally {
-      await page.close();
-    }
+    expect(await outlines(page, Object.keys(expected))).toEqual(
+      Object.entries(expected).map(([selector, width]) => `${selector} solid ${width}`),
+    );
   });
 
   test('目前這條會話不畫成停用：不變淡，字色跟其他會話列一樣', async () => {
@@ -1045,41 +1046,31 @@ describe.each<Theme>(['light', 'dark'])('Windows 高對比（#2796）：%s', (th
       forcedColors: true,
       marks: { [current]: {} },
     });
-    try {
-      const look = await page.evaluate((selector) => {
-        const el = document.querySelector(selector);
-        const other = document.querySelector(
-          "[data-slot='sidebar-menu-button']:not([data-active]):not(:disabled)",
-        );
-        if (el === null || other === null) return null;
-        const colors = [el, ...el.querySelectorAll('*')].map(
-          (node) => getComputedStyle(node).color,
-        );
-        return {
-          opacity: getComputedStyle(el).opacity,
-          colors: [...new Set(colors)],
-          other: getComputedStyle(other).color,
-        };
-      }, current);
-      expect(look).not.toBeNull();
-      expect(look?.opacity).toBe('1');
-      expect(look?.colors).toEqual([look?.other]);
-    } finally {
-      await page.close();
-    }
+    const look = await page.evaluate((selector) => {
+      const el = document.querySelector(selector);
+      const other = document.querySelector(
+        "[data-slot='sidebar-menu-button']:not([data-active]):not(:disabled)",
+      );
+      if (el === null || other === null) return null;
+      const colors = [el, ...el.querySelectorAll('*')].map((node) => getComputedStyle(node).color);
+      return {
+        opacity: getComputedStyle(el).opacity,
+        colors: [...new Set(colors)],
+        other: getComputedStyle(other).color,
+      };
+    }, current);
+    expect(look).not.toBeNull();
+    expect(look?.opacity).toBe('1');
+    expect(look?.colors).toEqual([look?.other]);
   });
 
   test('一般模式下沒有這些外框', async () => {
     const page = await openOverlay('dialog', theme, {
       marks: { "[data-slot='dialog-content']": {} },
     });
-    try {
-      expect(await outlines(page, ["[data-slot='dialog-content']"])).toEqual([
-        expect.stringContaining(' none '),
-      ]);
-    } finally {
-      await page.close();
-    }
+    expect(await outlines(page, ["[data-slot='dialog-content']"])).toEqual([
+      expect.stringContaining(' none '),
+    ]);
   });
 });
 

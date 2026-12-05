@@ -93,7 +93,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright-core';
-import { afterAll, beforeAll, expect } from 'vitest';
+import { afterAll, afterEach, beforeAll, expect } from 'vitest';
 import {
   backdrops,
   composite,
@@ -220,6 +220,21 @@ export let browser: Browser | undefined;
 
 export const report: Record<string, unknown> = {};
 
+/** `open`／`openOverlay` 開的頁，每個測試結束時關掉。 */
+const opened = new Set<Page>();
+
+/** 這一頁跨測試共用（`beforeAll` 開的），不在測試結束時關掉。 */
+export function keep(page: Page): Page {
+  opened.delete(page);
+  return page;
+}
+
+afterEach(async () => {
+  const pages = [...opened];
+  opened.clear();
+  await Promise.all(pages.map((page) => page.close()));
+});
+
 beforeAll(async () => {
   server = await startGuardServer();
   try {
@@ -281,6 +296,7 @@ export async function settle(page: Page): Promise<void> {
 export async function open(theme: Theme, mode: Mode = 'translucent'): Promise<Page> {
   if (browser === undefined || server === undefined) throw new Error('瀏覽器或伺服器沒起來');
   const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
+  opened.add(page);
   if (mode === 'reduced-transparency') {
     // Playwright 的 emulateMedia 沒有這一項，直接下 CDP。
     const cdp = await page.context().newCDPSession(page);
@@ -1084,6 +1100,7 @@ export async function openOverlay(
     viewport: options.viewport ?? { width: 1280, height: 1000 },
     ...(options.clock === undefined ? {} : { timezoneId: options.clock.timezoneId }),
   });
+  opened.add(page);
   if (options.clock !== undefined) await page.clock.setFixedTime(options.clock.at);
   if (options.reducedMotion === true) await page.emulateMedia({ reducedMotion: 'reduce' });
   if (options.forcedColors === true) await page.emulateMedia({ forcedColors: 'active' });
