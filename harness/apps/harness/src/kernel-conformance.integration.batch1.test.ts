@@ -155,6 +155,10 @@ describe.skipIf(BIN === undefined)(
         expect(result.ran).toBe(true);
         expect(result.failures.map((failure) => failure.check)).toContain('unload');
         expect(result.failures.map((failure) => failure.message).join('\n')).toContain('掛不上來');
+        expect(result.failures.map((failure) => failure.check)).toContain('hooks-schema');
+        expect(result.failures.map((failure) => failure.message).join('\n')).toContain(
+          '掛不上來，量不到 hook',
+        );
       });
 
       it('time-context 交出不合 schema 的注入訊息 → hooks-schema 紅並指名那一列', async () => {

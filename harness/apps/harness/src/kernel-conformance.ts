@@ -368,7 +368,7 @@ export async function checkKernelConformance(
     });
 
     await guard('hooks-schema', async () => {
-      let recorder: HookRecorder | undefined;
+      let recorder!: HookRecorder;
       let fixtures: HookFixtures = {};
       const m = await mount(
         {
@@ -393,8 +393,8 @@ export async function checkKernelConformance(
         () => `${m.one.log()}\n${m.leaf.logs.join('\n')}`,
       );
       const failed = m.leaf.sent.find((body) => body.outcome === 'failed');
-      if (failed !== undefined || recorder === undefined) {
-        fail('hooks-schema', `掛不上來，量不到 hook：${failed?.message ?? '(沒有訊息)'}`);
+      if (failed !== undefined) {
+        fail('hooks-schema', `掛不上來，量不到 hook：${failed.message ?? '(沒有訊息)'}`);
         return;
       }
       for (const problem of await recorder.verify(manifest, fixtures)) {
