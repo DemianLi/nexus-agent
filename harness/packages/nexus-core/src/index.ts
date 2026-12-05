@@ -301,7 +301,7 @@ export {
   toolResultEvictionPath,
   toolResultEvictionWrap,
 } from './tool-result-eviction.js';
-export { filesystemModelCallWrap, filesystemToolAdmission } from './filesystem-tool-admission.js';
+export { filesystemToolAdmission } from './filesystem-tool-admission.js';
 export {
   HUMAN_MESSAGE_LIMIT_CHARS,
   HUMAN_MESSAGE_TOO_LARGE,
