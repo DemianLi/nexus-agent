@@ -10,8 +10,7 @@
  * 祖先被刪之後外溢內容還找不找得到，在 [`fork-stash-deleted.test.ts`](./fork-stash-deleted.test.ts)。
  */
 
-import { emptyConversation, reduceAll } from '@nexus/wire';
-import type { ConversationEntry, WireClient } from '@nexus/wire';
+import type { WireClient } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { serveClient } from './fixtures.js';
@@ -20,7 +19,7 @@ import { startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
 import { findSession } from './session-files.fixture.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
-import { sayAndFold as say } from './serve-under-test.fixture.js';
+import { sayAndFold as say, historyEntries as entries } from './serve-under-test.fixture.js';
 
 const opened: ScriptedServe[] = [];
 const { tempDir } = useTempDirs();
@@ -67,12 +66,6 @@ async function rig(): Promise<Rig> {
       current = undefined;
     },
   };
-}
-
-async function entries(client: WireClient, threadId: string): Promise<ConversationEntry[]> {
-  const page = await client.threadHistory(threadId);
-  if (page.kind !== 'ok') throw new Error(`歷史拿不到：${page.message}`);
-  return [...reduceAll(emptyConversation(), page.result.events).entries];
 }
 
 /**

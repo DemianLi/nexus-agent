@@ -17,7 +17,7 @@
 
 import { EMPTY_INBOX, foldInbox, inheritedEventCount, loggedMessageId } from '@nexus/core';
 import type { SessionEvent } from '@nexus/core';
-import { emptyConversation, reduceAll, reduceConversation, THREAD_AT_CAPACITY } from '@nexus/wire';
+import { emptyConversation, reduceConversation, THREAD_AT_CAPACITY } from '@nexus/wire';
 import type { ConversationEntry, WireClient } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -25,7 +25,12 @@ import { serveClient } from './fixtures.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
-import { PROCESS_MODEL_UNDER_TEST, sayAndFold as say } from './serve-under-test.fixture.js';
+import {
+  PROCESS_MODEL_UNDER_TEST,
+  sayAndFold as say,
+  forkOk,
+  historyEntries as entries,
+} from './serve-under-test.fixture.js';
 import { findSession, sessionEvents, sessionsUnder, sessionOf } from './session-files.fixture.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
@@ -58,13 +63,6 @@ const TURNS: readonly ScriptedTurn[] = [
   { content: '回四' },
 ];
 
-/** 這條 thread 讀歷史折出來的畫面，照 web。 */
-async function entries(client: WireClient, threadId: string): Promise<ConversationEntry[]> {
-  const page = await client.threadHistory(threadId);
-  if (page.kind !== 'ok') throw new Error(`歷史拿不到：${page.message}`);
-  return [...reduceAll(emptyConversation(), page.result.events).entries];
-}
-
 /** 每一輪收尾那則回覆的 `messageId`，web 的分叉按鈕指名的就是它。 */
 async function tailIds(client: WireClient, threadId: string): Promise<string[]> {
   return (await entries(client, threadId)).flatMap((entry) =>
@@ -78,14 +76,6 @@ function texts(list: readonly ConversationEntry[]): string[] {
   return list.flatMap((entry) =>
     entry.kind === 'human' || entry.kind === 'ai' ? [`${entry.kind}:${entry.text}`] : [],
   );
-}
-
-async function forkOk(client: WireClient, threadId: string, messageId: string): Promise<string> {
-  const outcome = await client.threadFork(threadId, messageId);
-  if (outcome.kind !== 'ok' || !outcome.result.ok) {
-    throw new Error(`分叉失敗：${JSON.stringify(outcome)}`);
-  }
-  return outcome.result.value.threadId;
 }
 
 async function eventsOnDisk(root: string, threadId: string): Promise<SessionEvent[]> {
