@@ -1,7 +1,7 @@
 /**
  * 續行排程器的**決策那一半**：一輪收工之後，要不要再排一輪。
  *
- * 時刻：`agent/turn-stopping`。輪迴圈歸入口點所有，見下面那條載體偏離。人插話走 `@nexus/core` 的 `step-inbox.ts`（[#710](https://github.com/DemianLi/nexus-agent/issues/710)），
+ * 時刻：`agent/turn-stopping`。輪迴圈歸入口點所有，見下面那條載體偏離。人插話走 `@nexus/core` 的 `step-inbox.ts`，
  * 由 pump 送進圖，這裡碰不到。索引見 `harness/apps/harness/src/interception-index.test.ts`。
  *
  * ## 為什麼它落在 `harness/apps/harness` 而不是一個 plugin——一筆登記過的載體偏離
@@ -21,29 +21,24 @@
  *
  * `thread-pump.ts` 把「跑完**與停在核准點**」都算收工。要問的不只 `turn/end` 到了沒有，見 {@link decideGoalRound}。
  *
- * ## CLI 的那條額外停損：做的是這一條，不是 #180 要的那一條
+ * ## 不做停滯偵測，只有一條人講死的輪數上限
  *
- * [#180](https://github.com/DemianLi/nexus-agent/issues/180) 第五節要求「旗標開著時 CLI
- * 要另有一條停損：連續 N 輪沒有任何工具成功就停」。**那一條經評估後刻意不做**，結論沒有
- * 變，理由少了一條（見第一點）：
+ * 這裡不做「連續 N 輪沒有工具成功就停」這一類停滯偵測：
  *
- * - 「連續 N 輪沒有工具成功」**以前量不到**，[#264](https://github.com/DemianLi/nexus-agent/issues/264)
- *   之後會話日誌有 `tool/result` 了。**但量得到不等於判得準**：`HEADLESS_APPROVALS` 是**拒絕**
+ * - 「連續 N 輪沒有工具成功」量得到但判不準：`HEADLESS_APPROVALS` 是**拒絕**
  *   不是靜默，被拒的呼叫在日誌上是一顆 `isError` 而且沒碼的結果，跟工具自己拋錯長得一樣
- *   ——所以那個計數會把「沒有人在」數成「模型卡住了」，抓不到它要抓的那件事。量得到之後的
- *   評估歸地圖 [#263](https://github.com/DemianLi/nexus-agent/issues/263)，而那張圖拍過板：
+ *   ——所以那個計數會把「沒有人在」數成「模型卡住了」，抓不到它要抓的那件事。
  *   **會停下來的迴圈偵測不進執行期**。
  * - 「連續 N 輪沒有 `goal/change`」更糟：一個正常工作的模型可以幾十輪不碰 goal 工具，
  *   那是這條路的**正常樣子**，不是停滯。這個判準會在長任務中途把目標 block 掉。
  * - **一條會誤殺健康長任務的停損，比沒有停損更糟。**
  *
- * 做的是另一條，而且問的是完全不同的問題：**操作的人講死一個輪數**（見 {@link decideGoalRound} 的
- * `roundCap`）。它不猜停滯，所以誤殺不了任何東西——它回答的是「人每授權一次，我准你燒幾輪」。兩個入口都有
- * （[#1623](https://github.com/DemianLi/nexus-agent/issues/1623)）：serve 讀 `cordis.yml` 的 `goal-round-cap` 那一列
+ * 這裡的停損是**操作的人講死一個輪數**（見 {@link decideGoalRound} 的
+ * `roundCap`）。它不猜停滯，所以誤殺不了任何東西——它回答的是「人每授權一次，我准你燒幾輪」。兩個入口都有：serve 讀 `cordis.yml` 的 `goal-round-cap` 那一列
  * （出廠 20）；CLI 讀同一列，命令列的 `--max-goal-rounds` 贏過它。**數的是最後一次建立或恢復目標之後的輪數**，不是累計
- * （#1614 Q-A2 (a)，見 {@link GoalRoundCap}）。
+ * （見 {@link GoalRoundCap}）。
  *
- * **為什麼非有一條不可**：`maxGoalRounds` 不是操作的人設得動的。`service.ts:254` 是
+ * **為什麼非有一條不可**：`maxGoalRounds` 不是操作的人設得動的。`@nexus/plugin-goal` 的 `service.ts` 是
  * `request.maxGoalRounds ?? this.#defaultMaxGoalRounds`——`??` 而不是 `Math.min`，所以
  * 模型在 `create_goal` 裡自己填的那個數字**贏過**組裝點給的預設，而且還能用 `update_goal` 中途調高。
  * 「唯一的硬上限是 `maxGoalRounds`」在真 key 上等於「唯一的硬上限由模型自己挑」，那不是一條停損。
@@ -52,8 +47,7 @@
  * 出廠就開著續行，一個失控的目標會一直花錢、佔 thread 名額，部署的人要能從外面夾住它。CLI 那一半同理：旗標後面直接是一支
  * 燒 API key 的迴圈（`cli.ts` 的 `driveGoalRounds`）。補的是一條模型改不動的上限；目標域的 `??` 不動。
  *
- * （**serve 預設開、CLI 維持
- * 預設關**（#445）——serve 要核准時停下來等人，不會空轉；CLI 的 `HEADLESS_APPROVALS` 會確定性拒絕。）
+ * **serve 預設開、CLI 維持預設關**——serve 要核准時停下來等人，不會空轉；CLI 的 `HEADLESS_APPROVALS` 會確定性拒絕。
  *
  * 剩下的那一半照舊：`blockedAfterConsecutiveRounds`（預設 3）讓模型從第 3 輪起**可以**把
  * 自己 block 出去——那是准許不是保證，沒有東西逼它用。所以 CLI 開旗標時要把**兩條**上限
@@ -82,9 +76,9 @@ export const ROUND_LIMIT_BLOCK_CODE = 'round-limit';
 export const ROUND_CAP_BLOCK_CODE = 'round-cap';
 
 /**
- * 操作的人給的那條上限：人每授權一次（建立或恢復目標），續行最多再排幾輪（[#1623](https://github.com/DemianLi/nexus-agent/issues/1623)）。
+ * 操作的人給的那條上限：人每授權一次（建立或恢復目標），續行最多再排幾輪。
  *
- * **數的是授權之後的輪數，不是累計**（#1614 Q-A2 (a)）：比累計的話，`round-cap` 之後人按恢復，域那邊會成功（它只看目標自己的上限），
+ * **數的是授權之後的輪數，不是累計**：比累計的話，`round-cap` 之後人按恢復，域那邊會成功（它只看目標自己的上限），
  * 排程器卻下一次決定就又記 `round-cap`，人怎麼按都續不了。每次授權重新起算，意思是「部署的人保證每 N 輪至少有一個人看過」。
  */
 export interface GoalRoundCap {
@@ -94,7 +88,6 @@ export interface GoalRoundCap {
   readonly source: string;
 }
 
-/** 排得出一輪時，要交給入口點的東西。 */
 export interface GoalRoundRequest {
   /** 送進模型的那一串字。**入口點拿同一個值同時寫日誌與構訊息**，見 `thread-pump.ts`。 */
   readonly text: string;
@@ -112,38 +105,34 @@ export type GoalDriverIdleReason =
   /** 上一輪還在跑（沒有結尾）。 */
   | 'turn-open'
   /**
-   * 上一輪**拋錯**結束。續行不重試，見 [#180](https://github.com/DemianLi/nexus-agent/issues/180) 的 Out of scope。
+   * 上一輪**拋錯**結束。續行不重試。
    * 不只這一次不排：{@link driveGoalRound} 還會收回續行授權。
    */
   | 'turn-failed'
   /**
    * 上一輪**被人中止**（`turn/end` 帶 `reason.kind: 'aborted'`）。人按了停止，續行不接著排，也不會在人
-   * 隨便再說一句話之後接回來——[#265](https://github.com/DemianLi/nexus-agent/issues/265) 的 Q8。
+   * 隨便再說一句話之後接回來。
    * {@link driveGoalRound} 收回續行授權，要續行得走一次有人授權的 `resume`。
    * 停在核准點時按停止的那一種（收回）也落在這裡：收回寫的是一輪 `resume` 帶 aborted 收尾。
    *
    * **收尾之後又有人下了 `create` 或 `resume`，就不算**——那次收尾針對的是上一份授權，見 {@link reauthorizedSince}
-   * （[#1516](https://github.com/DemianLi/nexus-agent/issues/1516)：暫停一定中止在跑的那一輪，「暫停 → 恢復」靠這一句才會自己續上）。
+   * （暫停一定中止在跑的那一輪，「暫停 → 恢復」靠這一句才會自己續上）。
    *
-   * 只收回行程內的授權，相位與修訂號不動（[#265](https://github.com/DemianLi/nexus-agent/issues/265) 的 Q8）。
+   * 只收回行程內的授權，相位與修訂號不動。
    */
   | 'turn-aborted'
   /**
-   * 上一輪**撞到了模型的輸出上限**（`turn/end` 帶 `reason.kind: 'max-tokens'`，
-   * [#433](https://github.com/DemianLi/nexus-agent/issues/433)）。不只這一次不排：{@link driveGoalRound} 還會
+   * 上一輪**撞到了模型的輸出上限**（`turn/end` 帶 `reason.kind: 'max-tokens'`）。不只這一次不排：{@link driveGoalRound} 還會
    * 收回續行授權，要續行得走一次有人授權的 `resume`。
    */
   | 'turn-max-tokens'
-  /** 停在核准點，中斷還掛著。 */
   | 'interrupt-pending'
-  /** 沒有目前的目標。 */
   | 'no-goal'
   /** 有目標但相位不是 active（完成、暫停、被擋住都算）。 */
   | 'not-active'
   /** 相位是 active 但這個 process 沒有續行授權。 */
   | 'disarmed';
 
-/** 這一刻該做什麼。 */
 export type GoalDriverDecision =
   | { readonly kind: 'run'; readonly round: GoalRoundRequest }
   | { readonly kind: 'block'; readonly ref: GoalRef; readonly reason: GoalBlockReason }
@@ -156,14 +145,13 @@ export type GoalDriverDecision =
  * 兩個入口點都是這樣寫的（`thread-pump.ts` 的 `#runOnce`、`cli.ts` 的 `runTurn`，兩處都
  * 有註解說為什麼），所以「一輪跑過但日誌上沒有頭」這個狀態不存在。哪天有人把 append 挪進 `try` 裡，這裡讀到的就會是一個假的 idle。
  *
- * ## 這個行程裡一輪都還沒開始，算收工（[#661](https://github.com/DemianLi/nexus-agent/issues/661)）
+ * ## 這個行程裡一輪都還沒開始，算收工
  *
- * 以前這一格回 `no-turn`、不排。它把「就緒與否」綁在這個行程「跑過一輪」上，結果新開的行程、或續接回來還沒說過話的會話，
+ * 要這個行程「跑過一輪」才算就緒的話，新開的行程、或續接回來還沒說過話的會話，
  * 打 `/goal <目標>` 或 `/goal resume` 之後什麼都不會發生，要等人再講一句話。
  *
  * 放行不會讓續接回來的會話自己跑起來：授權從 `disarmed` 開始，只有一次有人下的 `create` 或 `resume` 才 armed
- * （`service.ts`）；而輪的視圖只看最後一顆 `session/end-seed` 之後這一段，上一個行程的輪不會被當成現在這一輪
- * （[#251](https://github.com/DemianLi/nexus-agent/issues/251)）。
+ * （`service.ts`）；而輪的視圖只看最後一顆 `session/end-seed` 之後這一段，上一個行程的輪不會被當成現在這一輪。
  */
 function turnClosed(events: readonly SessionEvent[]): GoalDriverIdleReason | undefined {
   const fold = foldTurns(events);
@@ -184,8 +172,7 @@ function turnClosed(events: readonly SessionEvent[]): GoalDriverIdleReason | und
  * 有的話，輪次的收尾（中止、拋錯、撞輸出上限）針對的是上一份授權，不該再收回這一份。
  * 決定是無狀態的、讀日誌算的，所以要用日誌上的先後把「收尾在授權之前」
  * 與「收尾在授權之後」分開。少了這一句，「暫停 → 恢復」與「停止 → 恢復」之後 driver 一決定就把剛武裝的授權收回，
- * 續行輪不會自己開跑（[#1516](https://github.com/DemianLi/nexus-agent/issues/1516) 起暫停一定中止在跑的那一輪，
- * 這條變成主流程）。
+ * 續行輪不會自己開跑。
  *
  * 收尾在授權**之前**才收回的另一半不變：`create` 之後同一份授權跑的那一輪被中止，收尾在 `create` 之後，照樣收回。
  */
@@ -258,7 +245,7 @@ export function decideGoalRound(
   if (goal === undefined) return { kind: 'idle', reason: 'no-goal' };
   if (goal.phase !== 'active') return { kind: 'idle', reason: 'not-active' };
   // **掛載、resume、fork 之後絕不自行復活**：授權從 `disarmed` 開始，要一次有人授權的
-  // `create` 或 `resume` 才 armed（`service.ts` 的「永遠不持久」）。
+  // `create` 或 `resume` 才 armed（`@nexus/goal` 的「永遠不持久」）。
   if (goal.activation !== 'armed') return { kind: 'idle', reason: 'disarmed' };
   if (goal.roundsStarted >= goal.maxGoalRounds) {
     return {
@@ -309,17 +296,16 @@ export interface GoalDriverPort {
    * 那時排程器要安靜地什麼都不做，不是拋。
    */
   goal(): GoalView | undefined;
-  /** 記一顆 blocker。 */
   block(ref: GoalRef, reason: GoalBlockReason): void;
   /**
-   * 暫停目標（續行預約被人從佇列上刪掉或改掉時用，[#638](https://github.com/DemianLi/nexus-agent/issues/638)）。
+   * 暫停目標（續行預約被人從佇列上刪掉或改掉時用）。
    * 帶預約當時的修訂：目標之後被 resume 過（修訂變了）就不該又被暫停，呼叫端先比過，服務自己也會拒絕對不上的修訂。
    */
   pause(ref: GoalRef): void;
   /** 收回續行授權，**不動耐久的相位**。耐久檢查點失敗、上一輪撞到輸出上限、被中止或拋錯時用。 */
   disarm(): void;
   /**
-   * 這條 thread 的目標現在是不是 **active 且 armed**——**不建立、不重播**的讀法，給閒置逐出的判斷用（#1484、#1486）。
+   * 這條 thread 的目標現在是不是 **active 且 armed**——**不建立、不重播**的讀法，給閒置逐出的判斷用。
    *
    * 逐出掃描對每條 thread 每輪問一次，用會建立的 {@link goal} 會對一條從沒碰過 goal 的 thread 觸發整份日誌的重播。
    * 沒被問過的日誌上沒有服務，就沒有人掛過授權（授權只活在行程內，只有服務自己的方法掛得上），所以「還沒被問過」等價於「沒有武裝的目標」。
@@ -331,14 +317,14 @@ export interface GoalDriverPort {
   /** 排隊前的耐久檢查點。沒有落盤時是 no-op。 */
   flush(): Promise<void>;
   /**
-   * 等背景子代理停下來（[#1575](https://github.com/DemianLi/nexus-agent/issues/1575) N0372）。**回 `true` 表示等過東西**，呼叫端要重新判斷；`false` 是本來就沒有在推進的。
+   * 等背景子代理停下來。**回 `true` 表示等過東西**，呼叫端要重新判斷；`false` 是本來就沒有在推進的。
    * `signal` 舉起就不再等（pump 收線）。
    *
-   * 選填：沒有背景 host 的組裝（CLI、沒開背景續行）缺席，行為與以前逐字相同。
+   * 選填：沒有背景 host 的組裝（CLI、沒開背景續行）缺席。
    */
   waitForChildren?(signal?: AbortSignal): Promise<boolean>;
   /**
-   * 訂續行授權的變化（[#1575](https://github.com/DemianLi/nexus-agent/issues/1575) N0376）。
+   * 訂續行授權的變化。
    * **不建服務**（理由同 {@link armed}）；回取消訂閱。pump 拿它送 `goal/activation` frame 給下行。選填：手搭的測試替身與 CLI 缺席。
    */
   onActivationChanged?(listener: GoalActivationListener): () => void;
@@ -347,10 +333,9 @@ export interface GoalDriverPort {
    * 服務折疊壞掉時回 `undefined`（種不出來就不種，不拋）。選填。
    */
   currentActivation?(): GoalActivationChange | undefined;
-  /** 排程器自己出事時說一聲。 */
   warn(message: string): void;
   /**
-   * 操作的人給的上限（[#1623](https://github.com/DemianLi/nexus-agent/issues/1623)，serve 的 `goal-round-cap` 那一列）。**不是域的事**，
+   * 操作的人給的上限（serve 的 `goal-round-cap` 那一列）。**不是域的事**，
    * 放在這裡是因為 pump 只拿得到 port：serve 在組 port 的閉包裡把起動期讀的值掛上來，pump 照原樣交給 {@link driveGoalRound}。
    * 缺席即只有目標自己那一條。CLI 不經 pump，直接把上限傳給 {@link driveGoalRound}。
    */
@@ -376,10 +361,10 @@ export interface GoalDriverPort {
  *
  * ## 上一輪撞到輸出上限也是停用
  *
- * #433：模型一輪寫不完，自動再排一輪多半再撞一次，要人看過再決定。只收回授權、不動相位，
+ * 模型一輪寫不完，自動再排一輪多半再撞一次，要人看過再決定。只收回授權、不動相位，
  * 跟上面那一條同一個動作。
  *
- * ## 背景子代理還在推進就先等（[#1575](https://github.com/DemianLi/nexus-agent/issues/1575) N0372）
+ * ## 背景子代理還在推進就先等
  *
  * 檢查點之後、判上限與預約之前 `await waitForChildren`，等完複查。
  * 不等的話，某一輪派出背景子代理就結束、下一個續行輪馬上排上，模型看一眼就收工，`roundsStarted` 一路加到 `round-limit`。

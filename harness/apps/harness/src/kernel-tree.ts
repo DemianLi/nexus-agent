@@ -1,5 +1,5 @@
 /**
- * 組合行程的期望樹（[#3444](https://github.com/DemianLi/nexus-agent/issues/3444)、[#3027](https://github.com/DemianLi/nexus-agent/issues/3027)）：
+ * 組合行程的期望樹：
  * serve 帶 `--composition` 時，啟動器把「宿主提供哪些服務」寫成檔、用 `--composition-arg --tree <檔>` 交給組合行程；
  * 清單上 `contract: 'v2'` 的列則由對話行程在每次讀清單時經橋送 `tree` 給組合行程（`plugin-tree.ts` 的 `#commitKernel`）。
  *
