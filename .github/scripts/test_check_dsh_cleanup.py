@@ -9,6 +9,7 @@ from pathlib import Path
 
 import check_dsh_cleanup as mod
 from check_dsh_cleanup import analyze, core_of, names, norm, scan, terms_of, units, verify
+from testsupport import commit, git
 
 W = 'd' + 'sh'
 
@@ -48,31 +49,19 @@ export function f(): number {
 CLEAN = TS_BASE.replace(d('跟 @@ 的對照：@@ 把這一段放在 loop 裡。'), '')
 
 
-def run(root: Path, *args: str) -> str:
-    return subprocess.run(['git', *args], cwd=root, capture_output=True, text=True, check=True).stdout
-
-
 class Repo:
     def __init__(self, test: unittest.TestCase) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         test.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        run(self.root, 'init', '-q', '-b', 'main')
-        run(self.root, 'config', 'user.email', 't@example.com')
-        run(self.root, 'config', 'user.name', 't')
+        git(self.root, 'init', '-q', '-b', 'main')
         mod.show.cache_clear()
         self._patch = unittest.mock.patch.object(mod, 'ROOT', self.root)
         self._patch.start()
         test.addCleanup(self._patch.stop)
 
     def commit(self, files: dict[str, str]) -> str:
-        for path, text in files.items():
-            p = self.root / path
-            p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_text(text, encoding='utf-8')
-        run(self.root, 'add', '-A')
-        run(self.root, 'commit', '-q', '-m', 'c')
-        return run(self.root, 'rev-parse', 'HEAD').strip()
+        return commit(self.root, files)
 
 
 import unittest.mock  # noqa: E402

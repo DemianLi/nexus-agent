@@ -25,7 +25,7 @@ from check_ratchets import (
     read_baseline,
     write_baseline,
 )
-from testsupport import write
+from testsupport import commit, git, write
 
 
 class MeasureTest(unittest.TestCase):
@@ -161,27 +161,6 @@ def canonical_new(path: str) -> str:
         return 'web/' + path[len('apps/web/'):]
     head = path.split('/', 1)[0]
     return 'harness/' + path if head in ('apps', 'packages', 'native', 'vendor', 'scripts') else path
-
-
-def git(root: Path, *args: str) -> str:
-    out = subprocess.run(
-        ['git', '-c', 'user.name=t', '-c', 'user.email=t@t', *args],
-        cwd=root, capture_output=True, text=True, check=True,
-    )
-    return out.stdout.strip()
-
-
-def commit(root: Path, files: dict[str, str | None], message: str = 'c') -> str:
-    for path, text in files.items():
-        p = root / path
-        if text is None:
-            git(root, 'rm', '-q', path)
-            continue
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(text, encoding='utf-8')
-        git(root, 'add', path)
-    git(root, 'commit', '-q', '--allow-empty', '-m', message)
-    return git(root, 'rev-parse', 'HEAD')
 
 
 def entry(dsh: int, narrative: int = 0) -> str:
