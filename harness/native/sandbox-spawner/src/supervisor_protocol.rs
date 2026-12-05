@@ -25,7 +25,7 @@ use crate::protocol::{DecodeError, Reader, Writer};
 
 /// 控制面的協定版本。兩邊各自的常數要跟 `supervisor-vectors.json` 的 `protocolVersion` 相等（兩邊的測試各自核對）；改了任何一則訊息的格式就加一。
 /// 宿主 socket 的協定版本另算（`nexus-host` 的 `HOST_PROTOCOL_VERSION`，向量檔 `host-vectors.json`）。
-pub const PROTOCOL_VERSION: u32 = 6;
+pub const PROTOCOL_VERSION: u32 = 7;
 
 /// 宿主的 `--plugins` 檔案讀不了或解析不過時的結束碼。監督行程看它判斷插件清單壞了，所以放在兩邊共用的協定這裡。
 pub const HOST_EXIT_CONFIG: i32 = 4;
@@ -107,7 +107,7 @@ pub enum FrontRequest {
     Ensure { thread_id: Vec<u8>, open: OpenMode },
     /// 前台用完了（例如讀完歷史），這條 thread 的行程可以先收。只收只讀開啟的；已經轉成一般的（收到過 `ensure(run)` 或 `turn(begin)`）不理，照閒置時限收。
     Release { thread_id: Vec<u8> },
-    /// 人核准了 `thread_id` 上的 `interrupt_id`。前台收到帶同一個 `request` 的 [`FrontEvent::Approved`] 才把答覆轉給對話行程。
+    /// 人核准了 `thread_id` 上的 `interrupt_id`。前台收到帶同一個 `request`、`recorded` 為真的 [`FrontEvent::Approved`] 才把答覆轉給對話行程。
     /// `request` 是前台自己編的號。
     Approve {
         request: u32,
@@ -183,8 +183,9 @@ pub enum FrontEvent {
         rss_kib: u32,
         deaths: [u32; DEATH_CAUSES],
     },
-    /// 回 [`FrontRequest::Approve`]：這條 thread 的組合行程回了（它開著核准帳本才記）。沒有可交的組合行程（不成對、那一對不在、還沒送 `hello` 或正在收）由監督行程直接回。
-    Approved { request: u32 },
+    /// 回 [`FrontRequest::Approve`]。`recorded` 為真是這條 thread 的組合行程回了（它開著核准帳本才記）；沒有可交的組合行程
+    /// （不成對、那一對不在、還沒送 `hello` 或正在收）由監督行程直接回假。
+    Approved { request: u32, recorded: bool },
 }
 
 /// 宿主連線的身分是誰的。
@@ -513,9 +514,10 @@ pub fn encode_front_event(event: &FrontEvent) -> Vec<u8> {
                 w.u32(*count);
             }
         }
-        FrontEvent::Approved { request } => {
+        FrontEvent::Approved { request, recorded } => {
             w.u8(EV_APPROVED);
             w.u32(*request);
+            w.u8(u8::from(*recorded));
         }
     }
     w.0
@@ -537,7 +539,14 @@ pub fn decode_front_event(payload: &[u8]) -> Result<FrontEvent, DecodeError> {
                 thread_id: r.bytes()?,
                 cause: DeathCause::from_u8(r.u8()?).ok_or(DecodeError("不認得的死因"))?,
             },
-            EV_APPROVED => FrontEvent::Approved { request: r.u32()? },
+            EV_APPROVED => FrontEvent::Approved {
+                request: r.u32()?,
+                recorded: match r.u8()? {
+                    0 => false,
+                    1 => true,
+                    _ => return Err(DecodeError("不認得的核准回條")),
+                },
+            },
             EV_CAPACITY => FrontEvent::Capacity {
                 thread_id: r.bytes()?,
                 current: r.u32()?,
@@ -807,7 +816,10 @@ mod tests {
             rss_kib: u32::MAX,
             deaths: [1, 2, 3, 4, 5, 6, 7, 8],
         });
-        events.push(FrontEvent::Approved { request: 7 });
+        events.extend([true, false].map(|recorded| FrontEvent::Approved {
+            request: 7,
+            recorded,
+        }));
         events
     }
 
@@ -1116,6 +1128,14 @@ mod tests {
         assert_eq!(
             decode_conversation_report(&[&hello[..5], &[2]].concat()),
             Err(DecodeError("不認得的 loop 宣告"))
+        );
+        let approved = encode_front_event(&FrontEvent::Approved {
+            request: 1,
+            recorded: true,
+        });
+        assert_eq!(
+            decode_front_event(&[&approved[..5], &[2]].concat()),
+            Err(DecodeError("不認得的核准回條"))
         );
         let mut ensure = encode_front_request(&FrontRequest::Ensure {
             thread_id: Vec::new(),
