@@ -151,8 +151,18 @@ function escape(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function ownRowReachedActive(log: string, id: string): boolean {
-  return new RegExp(`內核：${escape(id)} \\S+ → Active`).test(log);
+export function ownRowReached(
+  log: string,
+  id: string,
+  ...states: readonly ('Active' | 'Failed')[]
+): boolean {
+  return new RegExp(`內核：${escape(id)} \\S+ → (?:${states.join('|')})`).test(log);
+}
+
+export function ownRowApplyFailed(log: string, id: string): boolean {
+  return new RegExp(
+    `內核：ApplyFailed \\{ fiber: FiberId \\{[^}\\n]*\\}, name: "${escape(id)}",`,
+  ).test(log);
 }
 
 function countProvidedWhenNothingConsumed(
@@ -298,7 +308,7 @@ export async function checkKernelConformance(
       }
       await until(
         '內核判這一列起來了',
-        () => new RegExp(`${escape(manifest.id)}.*Active`).test(m.one.log()),
+        () => ownRowReached(m.one.log(), manifest.id, 'Active'),
         () => m.one.log(),
       );
 
@@ -361,7 +371,10 @@ export async function checkKernelConformance(
         await pause(1_500);
         if (m.events.length > 0)
           fail('missing', `缺提供者卻呼叫了 apply（${m.events.join('、')}）`);
-        if (new RegExp(`${escape(manifest.id)}.*(Active|Failed|ApplyFailed)`).test(m.one.log())) {
+        if (
+          ownRowReached(m.one.log(), manifest.id, 'Active', 'Failed') ||
+          ownRowApplyFailed(m.one.log(), manifest.id)
+        ) {
           fail('missing', `缺提供者時內核判了 Active 或 Failed：${m.one.log()}`);
         }
         if (m.leaf.sent.length > 0) fail('missing', '缺提供者卻有回報');
@@ -424,10 +437,10 @@ export async function checkKernelConformance(
       await second.leaf.release();
       await until(
         '內核判這一列起來了',
-        () => new RegExp(`${escape(manifest.id)}.*Active`).test(one.log()),
+        () => ownRowReached(one.log(), manifest.id, 'Active'),
         () => one.log(),
       );
-      if (new RegExp(`${escape(manifest.id)}.*Failed`).test(one.log())) {
+      if (ownRowReached(one.log(), manifest.id, 'Failed')) {
         fail('stale', '舊世代的 failed 被內核收下了');
       }
       if (second.residue() === 0) fail('stale', '新世代起來之後沒有登記，量不到');
@@ -446,7 +459,7 @@ export async function checkKernelConformance(
       }
       await until(
         '內核判這一列起來了',
-        () => ownRowReachedActive(m.one.log(), manifest.id),
+        () => ownRowReached(m.one.log(), manifest.id, 'Active'),
         () => m.one.log(),
       );
       m.leaf.close();
