@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { isNexusTool, toolsToken } from '@nexus/tools';
+import type { ToolRegistry } from '@nexus/tools';
 import { createToolsProvider } from './cordis-registries.js';
 
 const make = (name: string): StructuredToolInterface =>
@@ -173,6 +174,22 @@ describe('工具登記處的提供者', () => {
       ['a1', 'row-a'],
       ['a2', 'row-a'],
       ['b1', 'row-b'],
+    ]);
+  });
+
+  it('不是清單列的登記者：記插件名；連插件名也沒有（根）記「(未知)」', async () => {
+    const { provider } = await boot();
+    await root!.plugin({
+      name: 'bare-plugin',
+      inject: injectOf(need(toolsToken, '^2.0.0')),
+      apply: (ctx: Context) => {
+        service(ctx, toolsToken).register(make('from_plugin'));
+      },
+    });
+    (root!.get(toolsToken.name) as ToolRegistry).register(make('from_root'));
+    expect(provider.entries().map(({ tool: t, source }) => [t.name, source])).toEqual([
+      ['from_plugin', 'bare-plugin'],
+      ['from_root', '(未知)'],
     ]);
   });
 
