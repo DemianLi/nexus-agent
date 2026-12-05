@@ -78,6 +78,7 @@ async function fakeOpenAi(replies: readonly Reply[]) {
         })),
       }),
       finish: reply.finish,
+      // 每次回覆的 id 要不同：同 id 的兩則 AI 訊息會被 reducer 當成同一則取代掉。
       id: `chatcmpl-${index + 1}`,
       usage: { prompt_tokens: 1, completion_tokens: 16, total_tokens: 17 },
     };
