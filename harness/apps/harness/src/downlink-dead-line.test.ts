@@ -22,6 +22,7 @@ import {
   noSessions,
   TEST_BROWSER_AUTH,
   testSessionCookie,
+  until,
 } from './fixtures.js';
 import { createWireHandler } from './wire-handler.js';
 import type { IdleSweepingWireHandler } from './wire-handler.js';
@@ -30,14 +31,6 @@ import type { WireServer } from './wire-server.js';
 import { fakePumpAgent } from './fake-agent.fixture.js';
 
 const T = 10_000;
-
-async function until(predicate: () => boolean, ms = 8000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-}
 
 const raw = (method: string, data: unknown) => ({
   type: 'event',

@@ -22,6 +22,7 @@ import {
   loopbackRequest,
   shippedPlugins,
   TEST_BROWSER_AUTH,
+  until,
 } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { composeAttachSessions } from './session-attach.js';
@@ -40,13 +41,7 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-async function until(predicate: () => boolean, ms = 20_000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-}
+const poll = (predicate: () => boolean) => until(predicate, 20_000);
 
 it('背景子代理的工具被反問：系統回絕、工具照常回傳、子代理做完，日誌記代答', async () => {
   const worker: PluginEntry = {
@@ -139,7 +134,7 @@ it('背景子代理的工具被反問：系統回絕、工具照常回傳、子�
     const child = (): readonly SessionEvent[] =>
       childLogs().find((log) => log.some((event) => event.type === 'interrupt/system-answered')) ??
       [];
-    await until(() => child().some((event) => event.type === 'tool/result'));
+    await poll(() => child().some((event) => event.type === 'tool/result'));
     expect(
       child()
         .filter((event) => event.type === 'interrupt/system-answered')
@@ -152,7 +147,7 @@ it('背景子代理的工具被反問：系統回絕、工具照常回傳、子�
       true,
     );
     // 子代理做完，主對話被叫醒（背景子代理沒有因此卡在中斷上）。
-    await until(() =>
+    await poll(() =>
       (sessions?.list().find((e) => e.address.kind === 'root')?.log.events ?? []).some(
         (event) => event.type === 'turn/start' && event.data.kind === 'subagent-settled',
       ),

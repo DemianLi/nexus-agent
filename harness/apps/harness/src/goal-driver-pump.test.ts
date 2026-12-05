@@ -40,6 +40,7 @@ import type { GoalServices } from '@nexus/goal';
 import type { GoalCore } from '@nexus/plugin-goal';
 import { fakeBackgroundAgent } from './fake-agent.fixture.js';
 import { watchSessionRelationships } from './session-relationships.testkit.js';
+import { until } from './fixtures.js';
 
 /** 一份 port，記下它被要求做過什麼。 */
 function portFor(
@@ -1364,13 +1365,7 @@ describe('續行等背景子代理（N0372）', () => {
   }
 
   /** 等到 `predicate` 成立（逾時就拋，讓「該發生而沒發生」明確紅）。 */
-  async function until(predicate: () => boolean, ms = 3000): Promise<void> {
-    const start = Date.now();
-    while (!predicate()) {
-      if (Date.now() - start > ms) throw new Error('等太久了');
-      await new Promise((resolve) => setTimeout(resolve, 5));
-    }
-  }
+  const poll = (predicate: () => boolean) => until(predicate, 3000);
 
   const goalRounds = (log: SessionLog): number[] =>
     log.events
@@ -1382,7 +1377,7 @@ describe('續行等背景子代理（N0372）', () => {
   it('紅燈 1：子代理跑著時不排第 2 個續行輪；放行後順序是 subagent-settled → goal 第 2 輪', async () => {
     const { pump, host, hold, state, stop } = await rig({ limit: 5 });
     await pump.submit({ kind: 'message', text: '把 CI 修綠' });
-    await until(() => state.turn >= 4);
+    await poll(() => state.turn >= 4);
     await settle(pump);
     await new Promise((resolve) => setTimeout(resolve, 100));
     // 放行之前：日誌上只有人那一輪與續行第 1 輪，沒有第 2 個 goal；模型只被叫了 4 次。
@@ -1390,7 +1385,7 @@ describe('續行等背景子代理（N0372）', () => {
     expect(state.turn).toBe(4);
     expect(host.hasRunning()).toBe(true);
     hold.open();
-    await until(() => goalRounds(pump.sessionLog).length >= 2);
+    await poll(() => goalRounds(pump.sessionLog).length >= 2);
     await settle(pump);
     expect(startKinds(pump.sessionLog).slice(0, 4)).toEqual([
       'message',
@@ -1421,7 +1416,7 @@ describe('續行等背景子代理（N0372）', () => {
     await first.outcome;
     expect(host.hasRunning()).toBe(false);
     await pump.submit({ kind: 'message', text: '把 CI 修綠' });
-    await until(() => goalRounds(pump.sessionLog).length >= 2);
+    await poll(() => goalRounds(pump.sessionLog).length >= 2);
     await settle(pump);
     expect(goalRounds(pump.sessionLog)).toEqual([1, 2]);
     await host.close();
@@ -1432,13 +1427,13 @@ describe('續行等背景子代理（N0372）', () => {
   it('紅燈 3：等子代理時按停止——授權收成 disarmed，放行後不排續行輪', async () => {
     const { pump, host, hold, goals, state, stop } = await rig({ limit: 5 });
     await pump.submit({ kind: 'message', text: '把 CI 修綠' });
-    await until(() => state.turn >= 4);
+    await poll(() => state.turn >= 4);
     await settle(pump);
-    await until(() => pump.goalRoundInFlight);
+    await poll(() => pump.goalRoundInFlight);
     expect(pump.cancel()).toBe('drive');
     expect(goals.serviceFor(pump.sessionLog).get()?.activation).toBe('disarmed');
     hold.open();
-    await until(() => !host.hasRunning());
+    await poll(() => !host.hasRunning());
     await settle(pump);
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(goalRounds(pump.sessionLog)).toEqual([1]);
@@ -1450,11 +1445,11 @@ describe('續行等背景子代理（N0372）', () => {
   it('紅燈 4：等待期間 close()——排程器在有限時間內回來、不預約，goalRoundInFlight 回到假', async () => {
     const { pump, host, hold, state, stop } = await rig({ limit: 5 });
     await pump.submit({ kind: 'message', text: '把 CI 修綠' });
-    await until(() => state.turn >= 4);
+    await poll(() => state.turn >= 4);
     await settle(pump);
-    await until(() => pump.goalRoundInFlight);
+    await poll(() => pump.goalRoundInFlight);
     pump.close();
-    await until(() => !pump.goalRoundInFlight);
+    await poll(() => !pump.goalRoundInFlight);
     hold.open();
     await host.close();
     expect(goalRounds(pump.sessionLog)).toEqual([1]);
@@ -1479,12 +1474,12 @@ describe('續行等背景子代理（N0372）', () => {
     ];
     const { pump, host, hold, state, stop } = await rig({ limit: 5, turns, notifySettled: false });
     await pump.submit({ kind: 'message', text: '把 CI 修綠' });
-    await until(() => state.turn >= 4);
+    await poll(() => state.turn >= 4);
     await settle(pump);
-    await until(() => pump.goalRoundInFlight);
+    await poll(() => pump.goalRoundInFlight);
     // 排程 A 在等的時候，人插進一句；那一輪收完會再問一次排程器（排程 B）。
     await pump.submit({ kind: 'message', text: '另外還有一件事' });
-    await until(() => state.turn >= 5);
+    await poll(() => state.turn >= 5);
     await settle(pump);
     // 正向錨點：兩個排程確實都還在等——第 1 輪預約過了，第 2 輪還沒有任何一份。
     expect(host.hasRunning()).toBe(true);
@@ -1494,7 +1489,7 @@ describe('續行等背景子代理（N0372）', () => {
       );
     expect(goalSplices()).toEqual([1]);
     hold.open();
-    await until(() => goalRounds(pump.sessionLog).length >= 2);
+    await poll(() => goalRounds(pump.sessionLog).length >= 2);
     await settle(pump);
     // 第 2 輪只被預約過一次；沒去重的話，A 與 B 各預約一份（第二份領走時驗不過被丟，但佇列上確實排過兩份）。
     expect(goalSplices().filter((round) => round === 2)).toHaveLength(1);
@@ -1506,7 +1501,7 @@ describe('續行等背景子代理（N0372）', () => {
   it('紅燈 5：輪數已到頂、子代理還在跑——round-limit 的 blocker 落在 subagent-settled 那一輪之後', async () => {
     const { pump, host, hold, state, stop } = await rig({ limit: 1 });
     await pump.submit({ kind: 'message', text: '把 CI 修綠' });
-    await until(() => state.turn >= 4);
+    await poll(() => state.turn >= 4);
     await settle(pump);
     await new Promise((resolve) => setTimeout(resolve, 100));
     // 放行之前不記 blocker：輪數雖然到頂了，先等子代理。
@@ -1517,7 +1512,7 @@ describe('續行等背景子代理（N0372）', () => {
       );
     expect(blocked()).toBe(false);
     hold.open();
-    await until(blocked);
+    await poll(blocked);
     const settledAt = pump.sessionLog.events.findIndex(
       (event) =>
         event.type === 'turn/start' && (event.data as { kind: string }).kind === 'subagent-settled',

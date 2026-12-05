@@ -39,7 +39,7 @@ import {
   pumpWithProjections,
   totalsOf,
 } from './session-totals.fixture.js';
-import { isRootDone } from './fixtures.js';
+import { isRootDone, until } from './fixtures.js';
 
 /** 一次請求怎麼回：正文、或一顆工具呼叫、或整個請求失敗。 */
 type Reply =
@@ -144,13 +144,7 @@ async function fakeOpenAi(script: readonly Reply[] = [], sized = false) {
   };
 }
 
-async function until(predicate: () => boolean, ms = 15000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-}
+const poll = (predicate: () => boolean) => until(predicate, 15000);
 
 /**
  * 經 pump 講幾輪，一輪收工再送下一輪。
@@ -194,7 +188,7 @@ async function converse(
     for (const [index, text] of texts.entries()) {
       // 一輪失敗時 `submit` 會 reject；收起來，由案例自己斷言。
       await pump.submit({ kind: 'message', text }).catch((error: unknown) => failures.push(error));
-      await until(() => frames.filter(isRootDone).length > index);
+      await poll(() => frames.filter(isRootDone).length > index);
     }
     // 日誌訂閱者合成的 frame 跟 root 收工那一顆不在同一個 tick；讓尾巴的都進來。
     await new Promise((resolve) => setImmediate(resolve));

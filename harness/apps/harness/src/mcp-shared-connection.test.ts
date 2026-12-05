@@ -28,7 +28,7 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { bodyLog, foldTurn, serveClient } from './fixtures.js';
+import { bodyLog, foldTurn, serveClient, until } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { changePlugin } from './plugin-change.js';
 import type { PluginChange } from './plugin-change.js';
@@ -80,13 +80,7 @@ async function settle(marker: string, ms = 10_000): Promise<Reading> {
   }
 }
 
-async function until(predicate: () => boolean, ms = 15_000): Promise<void> {
-  const deadline = Date.now() + ms;
-  while (!predicate()) {
-    if (Date.now() > deadline) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-}
+const poll = (predicate: () => boolean) => until(predicate, 15_000);
 
 /** 一個私有 home：插一列 stdio MCP（`args` 帶記號），閒置逐出調到 50 毫秒。 */
 function home(server: string, marker: string): NodeJS.ProcessEnv {
@@ -151,7 +145,7 @@ describe.each([
     for (const thread of ['a', 'b', 'c']) releases.push(await openThread(running, thread));
     readings['3 條 thread 後'] = await settle(marker);
     for (const release of releases) await release();
-    await until(() => lines.filter((line) => line.includes('[閒置逐出]')).length >= 3);
+    await poll(() => lines.filter((line) => line.includes('[閒置逐出]')).length >= 3);
     readings['全部逐出後'] = await settle(marker);
     await running.close();
     running = undefined;
@@ -320,7 +314,7 @@ describe('驗收 C、C2：執行中改那一列的設定', () => {
     // C2：兩條舊 thread 逐出。A′：不數使用者、不回收，舊的一份留到 serve 結束。
     await a.release();
     await b.release();
-    await until(() => lines.filter((line) => line.includes('[閒置逐出]')).length >= 2);
+    await poll(() => lines.filter((line) => line.includes('[閒置逐出]')).length >= 2);
     expect((await settle(marker)).stable).toBe(2);
     await c.release();
   }, 60_000);
@@ -345,7 +339,7 @@ describe('驗收 F：殺掉共用的那個子行程', () => {
     expect(before).toHaveLength(1);
 
     for (const pid of before) signalPid(pid, 'SIGKILL');
-    await until(() => lines.some((line) => line.startsWith('mcp-client(crm): reconnected')));
+    await poll(() => lines.some((line) => line.startsWith('mcp-client(crm): reconnected')));
     const after = (await settle(marker)).pids;
     expect(after).toHaveLength(1);
     expect(after[0]).not.toBe(before[0]);
@@ -376,7 +370,7 @@ describe('驗收 G：重連放棄之後（Q5 (b)）', () => {
 
     writeFileSync(flag, '');
     for (const pid of (await settle(marker)).pids) signalPid(pid, 'SIGKILL');
-    await until(() => lines.some((line) => line.includes('giving up after 2 consecutive')));
+    await poll(() => lines.some((line) => line.includes('giving up after 2 consecutive')));
     unlinkSync(flag);
 
     const b = await hold(server, 'b');

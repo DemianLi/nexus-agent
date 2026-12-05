@@ -19,7 +19,7 @@ import { join } from 'node:path';
 import { NativeAgent } from '@nexus/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { bodyLog, foldTurn, serveClient } from './fixtures.js';
+import { bodyLog, foldTurn, serveClient, until } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import {
   fakeEndpoint,
@@ -127,14 +127,6 @@ function seedsOf(spy: ReturnType<typeof spyOnSeed>, thread: string): number {
 }
 
 const spyOnSeed = () => vi.spyOn(NativeAgent.prototype, 'seedThread');
-
-async function until(predicate: () => boolean, ms = 8000): Promise<void> {
-  const deadline = Date.now() + ms;
-  while (!predicate() && Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  if (!predicate()) throw new Error('等太久了');
-}
 
 describe('serve --agent-loop native：快取不在時對話只從日誌來（#2360）', () => {
   it('重啟續聊：新的一台開同一條 thread，從日誌灌回，下一輪模型收到重啟之前的人話與回覆', async () => {
