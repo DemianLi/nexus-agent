@@ -496,6 +496,34 @@ impl Worker {
 mod tests {
     use super::*;
 
+    fn audit_lines_after_an_append(tag: &str, disconnect: bool) -> usize {
+        let root = std::env::temp_dir().join(format!("nlp-{tag}-{}", std::process::id()));
+        let mut port = LogPort::start(root.clone(), true).unwrap();
+        let open = json!({
+            "root": root, "id": "t", "project": "p", "directory": "t",
+            "log": "session.v56.jsonl", "tombstone": "t.header.json",
+            "header": "{\"type\":\"session\",\"version\":56,\"id\":\"t\",\"createdAt\":1}\n"
+        });
+        port.call(1, "log_open", &open);
+        let log = port.done.recv().unwrap().outcome.unwrap()["log"].clone();
+        let line = "{\"type\":\"approval/decided\",\"seq\":0,\"time\":1,\"data\":{\"id\":\"a\"}}\n";
+        port.call(2, "log_append", &json!({ "log": log, "lines": line }));
+        port.done.recv().unwrap().outcome.unwrap();
+        if disconnect {
+            port.disconnected();
+        }
+        let count = port.audit_lines().count();
+        port.stop();
+        std::fs::remove_dir_all(&root).unwrap();
+        count
+    }
+
+    #[test]
+    fn audit_lines_of_a_gone_leaf_are_not_handed_over() {
+        assert_eq!(audit_lines_after_an_append("here", false), 1);
+        assert_eq!(audit_lines_after_an_append("gone", true), 0);
+    }
+
     #[test]
     fn lines_that_arrived_during_a_write_do_not_wait() {
         let written = Instant::now() + Duration::from_secs(1);

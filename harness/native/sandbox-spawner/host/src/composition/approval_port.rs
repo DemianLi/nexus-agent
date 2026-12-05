@@ -289,6 +289,14 @@ mod tests {
     }
 
     #[test]
+    fn an_audit_event_without_an_id_does_not_match() {
+        let mut ledger = Ledger::default();
+        let line = json!({ "type": "approval/decided", "data": {} }).to_string();
+        let why = ledger.record(line.as_bytes());
+        assert_eq!(why.as_deref(), Some("approval/decided 沒有 id"));
+    }
+
+    #[test]
     fn a_method_it_does_not_know_is_refused_not_judged() {
         let mut port = ApprovalPort::default();
         let ask = json!({
