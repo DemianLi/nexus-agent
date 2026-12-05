@@ -8,17 +8,11 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-import { AIMessage, HumanMessage } from '@langchain/core/messages';
-import { StateBackend } from 'deepagents';
 import { createMiddleware } from 'langchain';
-import { fakeModel } from '../fixtures.js';
 import { describe, expect, it, vi } from 'vitest';
 
+import { runRootTaskSubagent } from './subagent-run.fixture.js';
 import { countsOn, type SideCounts, type Via } from './cells.fixture.js';
-import { assembleAgent } from '../agent-assembly.js';
-import { fakePlugin, fakeTool } from '../fixtures.js';
-import { foldRegistry } from '../fold.js';
-import { loadPlugins } from '../load.js';
 import { MIDDLE_SECTION_ORDERS } from '../prompt-sections.js';
 import type * as SystemPromptStepModule from '../system-prompt-step.js';
 
@@ -65,9 +59,8 @@ vi.mock('../system-prompt-step.js', async (importOriginal) => {
 
 async function run() {
   counts.clear();
-  const { registry } = await loadPlugins([
-    fakePlugin('tools', (r) => {
-      r.tools.register(fakeTool('alpha'));
+  return runRootTaskSubagent({
+    register: (r) => {
       r.skills.addSource('/skills/');
       r.memory.addSource('/AGENTS.md');
       r.prompt.section({
@@ -80,39 +73,9 @@ async function run() {
         order: MIDDLE_SECTION_ORDERS.PLUGIN_POLICY,
         text: '政策',
       });
-    }),
-  ]);
-  const backend = new StateBackend();
-  const params = foldRegistry(registry, {
-    summarization: false,
-    stepInbox: true,
-    defaultBackend: backend,
-    events: registry.dispatch,
+    },
+    fold: { summarization: false, stepInbox: true },
   });
-  const model = fakeModel()
-    .respondWithTools([{ name: 'alpha', args: {}, id: 'root-alpha' }])
-    .respondWithTools([
-      {
-        name: 'task',
-        args: { description: '叫一下 alpha', subagent_type: 'general-purpose' },
-        id: 'root-task',
-      },
-    ])
-    .respondWithTools([{ name: 'alpha', args: {}, id: 'sub-alpha' }])
-    .respond(new AIMessage('子代理好了'))
-    .respond(new AIMessage('好了'));
-  const agent = assembleAgent({
-    ...params,
-    model,
-    backend: params.backend ?? backend,
-    loop: 'native',
-    events: registry.dispatch,
-  });
-  const state = await agent.invoke(
-    { messages: [new HumanMessage('動手')] },
-    { configurable: { thread_id: 't' } },
-  );
-  return { messages: state.messages };
 }
 
 describe('native 的系統提示那幾格：root 與前景子代理都由 native 原位呼叫', () => {

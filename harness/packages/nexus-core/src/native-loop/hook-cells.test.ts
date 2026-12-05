@@ -9,17 +9,11 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-import { AIMessage, HumanMessage } from '@langchain/core/messages';
-import { StateBackend } from 'deepagents';
-import { fakeModel } from '../fixtures.js';
 import { describe, expect, it, vi } from 'vitest';
 
+import { runRootTaskSubagent } from './subagent-run.fixture.js';
 import { countsOn, type SideCounts, type Via } from './cells.fixture.js';
-import { assembleAgent } from '../agent-assembly.js';
-import { fakePlugin, fakeTool } from '../fixtures.js';
-import { foldRegistry } from '../fold.js';
 import type * as HookStepModule from '../hook-step.js';
-import { loadPlugins } from '../load.js';
 
 /** 每一格（`名字.hook`）在哪一邊（照 state 的第一則訊息）各被叫了幾次，分成兩條路。 */
 const counts = vi.hoisted(() => new Map() as SideCounts<Via>);
@@ -67,45 +61,14 @@ vi.mock('../hook-step.js', async (importOriginal) => {
 
 async function run() {
   counts.clear();
-  const { registry } = await loadPlugins([
-    fakePlugin('tools', (r) => {
-      r.tools.register(fakeTool('alpha'));
+  // 只在有設定時才掛的那幾格（插話、skills、記憶）全打開；重複提醒照預設開著。
+  return runRootTaskSubagent({
+    register: (r) => {
       r.skills.addSource('/skills/');
       r.memory.addSource('/AGENTS.md');
-    }),
-  ]);
-  const backend = new StateBackend();
-  // 只在有設定時才掛的那幾格（插話、skills、記憶）全打開；重複提醒照預設開著。
-  const params = foldRegistry(registry, {
-    summarization: false,
-    stepInbox: true,
-    defaultBackend: backend,
-    events: registry.dispatch,
+    },
+    fold: { summarization: false, stepInbox: true },
   });
-  const model = fakeModel()
-    .respondWithTools([{ name: 'alpha', args: {}, id: 'root-alpha' }])
-    .respondWithTools([
-      {
-        name: 'task',
-        args: { description: '叫一下 alpha', subagent_type: 'general-purpose' },
-        id: 'root-task',
-      },
-    ])
-    .respondWithTools([{ name: 'alpha', args: {}, id: 'sub-alpha' }])
-    .respond(new AIMessage('子代理好了'))
-    .respond(new AIMessage('好了'));
-  const agent = assembleAgent({
-    ...params,
-    model,
-    backend: params.backend ?? backend,
-    loop: 'native',
-    events: registry.dispatch,
-  });
-  const state = await agent.invoke(
-    { messages: [new HumanMessage('動手')] },
-    { configurable: { thread_id: 't' } },
-  );
-  return { messages: state.messages };
 }
 
 const ROOT = '動手';

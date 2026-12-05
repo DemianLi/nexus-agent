@@ -5,16 +5,10 @@
  * 數每一格對每一次呼叫各被叫了幾次。
  */
 
-import { AIMessage, HumanMessage } from '@langchain/core/messages';
-import { StateBackend } from 'deepagents';
-import { fakeModel } from '../fixtures.js';
 import { describe, expect, it } from 'vitest';
 
-import { assembleAgent } from '../agent-assembly.js';
+import { runRootTaskSubagent } from './subagent-run.fixture.js';
 import type { AgentMiddleware } from '../base-types.js';
-import { fakePlugin, fakeTool } from '../fixtures.js';
-import { foldRegistry } from '../fold.js';
-import { loadPlugins } from '../load.js';
 import { SHARED_WORKSPACE_SERVICE } from '../sandbox.js';
 import { toolCallStepOf, withToolCallStep, wrapToolCallWith } from '../tool-call-step.js';
 import type { ToolCallStep } from '../tool-call-step.js';
@@ -60,60 +54,36 @@ function instrument(middleware: Iterable<AgentMiddleware>, counts: Counts): Set<
 }
 
 async function run() {
-  const { registry } = await loadPlugins([
-    fakePlugin('tools', (r) => {
-      r.tools.register(fakeTool('alpha'));
-      r.services.provide(SHARED_WORKSPACE_SERVICE, '/shared/');
-    }),
-  ]);
-  const backend = new StateBackend();
-  // 只在有設定時才掛的那幾格（外溢、搜尋上限、檔案工具兩顆、先讀後改、共用區前綴、子代理工具過濾）全打開，名單涵蓋每一顆登記過的。
-  const params = foldRegistry(registry, {
-    summarization: false,
-    repeatReminder: false,
-    observationPolicy: true,
-    defaultBackend: backend,
-    spillPolicy: {
-      maxInlineTokens: 100_000,
-      store: { saveText: () => Promise.reject(new Error('這條測試不會存')) },
-    },
-    searchOverflow: { limits: { grepMaxMatches: 250, globMaxResults: 100 } },
-    baseToolNames: ['write_file'],
-    subagentToolFilter: { deny: ['write_file'] },
-    events: registry.dispatch,
-  });
   const counts: Counts = new Map();
-  const rootStack = params.middleware;
-  const subagentStacks = params.subagents.map(
-    (spec) => ((spec as { middleware?: AgentMiddleware[] }).middleware ?? []) as AgentMiddleware[],
-  );
-  const instrumented = instrument([...rootStack, ...subagentStacks.flat()], counts);
-  const model = fakeModel()
-    .respondWithTools([{ name: 'alpha', args: {}, id: 'root-alpha' }])
-    .respondWithTools([
-      {
-        name: 'task',
-        args: { description: '叫一下 alpha', subagent_type: 'general-purpose' },
-        id: 'root-task',
+  let rootCells: AgentMiddleware[] = [];
+  let subagentCells: AgentMiddleware[] = [];
+  // 只在有設定時才掛的那幾格（外溢、搜尋上限、檔案工具兩顆、先讀後改、共用區前綴、子代理工具過濾）全打開，名單涵蓋每一顆登記過的。
+  const { messages } = await runRootTaskSubagent({
+    register: (r) => r.services.provide(SHARED_WORKSPACE_SERVICE, '/shared/'),
+    fold: {
+      summarization: false,
+      repeatReminder: false,
+      observationPolicy: true,
+      spillPolicy: {
+        maxInlineTokens: 100_000,
+        store: { saveText: () => Promise.reject(new Error('這條測試不會存')) },
       },
-    ])
-    .respondWithTools([{ name: 'alpha', args: {}, id: 'sub-alpha' }])
-    .respond(new AIMessage('子代理好了'))
-    .respond(new AIMessage('好了'));
-  const agent = assembleAgent({
-    ...params,
-    model,
-    backend: params.backend ?? backend,
-    loop: 'native',
-    events: registry.dispatch,
+      searchOverflow: { limits: { grepMaxMatches: 250, globMaxResults: 100 } },
+      baseToolNames: ['write_file'],
+      subagentToolFilter: { deny: ['write_file'] },
+    },
+    beforeAssemble: (params) => {
+      const rootStack = params.middleware;
+      const subagentStacks = params.subagents.map(
+        (spec) =>
+          ((spec as { middleware?: AgentMiddleware[] }).middleware ?? []) as AgentMiddleware[],
+      );
+      const instrumented = instrument([...rootStack, ...subagentStacks.flat()], counts);
+      rootCells = rootStack.filter((m) => instrumented.has(m));
+      subagentCells = (subagentStacks[0] ?? []).filter((m) => instrumented.has(m));
+    },
   });
-  const state = await agent.invoke(
-    { messages: [new HumanMessage('動手')] },
-    { configurable: { thread_id: 't' } },
-  );
-  const rootCells = rootStack.filter((m) => instrumented.has(m));
-  const subagentCells = (subagentStacks[0] ?? []).filter((m) => instrumented.has(m));
-  return { counts, rootCells, subagentCells, messages: state.messages };
+  return { counts, rootCells, subagentCells, messages };
 }
 
 const count = (counts: Counts, m: object, callId: string) =>

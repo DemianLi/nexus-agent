@@ -7,16 +7,10 @@
  * root 是「動手」，子代理是委派的描述。
  */
 
-import { AIMessage, HumanMessage } from '@langchain/core/messages';
-import { StateBackend } from 'deepagents';
-import { fakeModel } from '../fixtures.js';
 import { describe, expect, it, vi } from 'vitest';
 
+import { runRootTaskSubagent } from './subagent-run.fixture.js';
 import type { SideCounts } from './cells.fixture.js';
-import { assembleAgent } from '../agent-assembly.js';
-import { fakePlugin, fakeTool } from '../fixtures.js';
-import { foldRegistry } from '../fold.js';
-import { loadPlugins } from '../load.js';
 import { SHARED_WORKSPACE_SERVICE } from '../sandbox.js';
 import type * as ToolListStepModule from '../tool-list-step.js';
 
@@ -59,53 +53,23 @@ vi.mock('../tool-list-step.js', async (importOriginal) => {
 
 async function run() {
   counts.clear();
-  const { registry } = await loadPlugins([
-    fakePlugin('tools', (r) => {
-      r.tools.register(fakeTool('alpha'));
-      r.services.provide(SHARED_WORKSPACE_SERVICE, '/shared/');
-    }),
-  ]);
-  const backend = new StateBackend();
   // 只在有設定時才掛的那幾格（backend 下的檔案工具與讀檔續讀、共用區搜尋描述、子代理工具過濾）全打開，名單涵蓋 core 每一顆登記了工具清單那一步的。
-  const params = foldRegistry(registry, {
-    summarization: false,
-    repeatReminder: false,
-    observationPolicy: true,
-    defaultBackend: backend,
-    spillPolicy: {
-      maxInlineTokens: 100_000,
-      store: { saveText: () => Promise.reject(new Error('這條測試不會存')) },
-    },
-    searchOverflow: { limits: { grepMaxMatches: 250, globMaxResults: 100 } },
-    workspaceSearch: true,
-    baseToolNames: ['write_file'],
-    subagentToolFilter: { deny: ['write_file'] },
-    events: registry.dispatch,
-  });
-  const model = fakeModel()
-    .respondWithTools([{ name: 'alpha', args: {}, id: 'root-alpha' }])
-    .respondWithTools([
-      {
-        name: 'task',
-        args: { description: '叫一下 alpha', subagent_type: 'general-purpose' },
-        id: 'root-task',
+  return runRootTaskSubagent({
+    register: (r) => r.services.provide(SHARED_WORKSPACE_SERVICE, '/shared/'),
+    fold: {
+      summarization: false,
+      repeatReminder: false,
+      observationPolicy: true,
+      spillPolicy: {
+        maxInlineTokens: 100_000,
+        store: { saveText: () => Promise.reject(new Error('這條測試不會存')) },
       },
-    ])
-    .respondWithTools([{ name: 'alpha', args: {}, id: 'sub-alpha' }])
-    .respond(new AIMessage('子代理好了'))
-    .respond(new AIMessage('好了'));
-  const agent = assembleAgent({
-    ...params,
-    model,
-    backend: params.backend ?? backend,
-    loop: 'native',
-    events: registry.dispatch,
+      searchOverflow: { limits: { grepMaxMatches: 250, globMaxResults: 100 } },
+      workspaceSearch: true,
+      baseToolNames: ['write_file'],
+      subagentToolFilter: { deny: ['write_file'] },
+    },
   });
-  const state = await agent.invoke(
-    { messages: [new HumanMessage('動手')] },
-    { configurable: { thread_id: 't' } },
-  );
-  return { messages: state.messages };
 }
 
 const ROOT = '動手';
