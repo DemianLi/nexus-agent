@@ -12,11 +12,9 @@
 
 import { decodeSseData } from '@nexus/wire';
 
+import { RECONNECT_MS, refusedResponse } from './front-forward.js';
 import type { FrontForwarder } from './front-forward.js';
 import { internalThreadPath } from './wire-handler.js';
-
-/** 線斷了之後，隔多久重連。 */
-const RECONNECT_MS = 1_000;
 
 /** 線上的一框：這個失敗碼又失敗了幾次。 */
 interface FailureFrame {
@@ -148,8 +146,7 @@ export class FrontTurnFailures {
           socket,
         );
         if (!response.ok || response.body === null) {
-          await response.body?.cancel();
-          throw new Error(`對話行程回 ${String(response.status)}`);
+          throw await refusedResponse(response);
         }
         for await (const frame of decodeSseData(response.body)) {
           if (isFailureFrame(frame)) this.#count?.(frame.code, frame.count);

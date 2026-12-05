@@ -1,6 +1,7 @@
 import { HOOKS, NO_VALUE } from '@nexus/sdk';
 import type { HookContract, Manifest } from '@nexus/sdk';
 
+import { errorMessage } from './error-message.js';
 import type { HandleFactory } from './kernel-leaf.js';
 
 /** 套件叫回呼要用的東西，由 target 的 `bindings()` 一起交。 */
@@ -27,10 +28,6 @@ export interface HookRecorder {
 }
 
 const noop = (): void => undefined;
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 function isValue(value: unknown): boolean {
   if (value === undefined || value === '') return false;
@@ -145,7 +142,7 @@ export function recordHooks(handles: Readonly<Record<string, HandleFactory>>): H
     try {
       for (const source of sources) {
         await openThread(source, fixtures, disposers).catch((error: unknown) => {
-          problems.push(`逐條 thread 的來源拋錯：${messageOf(error)}`);
+          problems.push(`逐條 thread 的來源拋錯：${errorMessage(error)}`);
         });
       }
       for (const entry of [...seen]) {
@@ -179,7 +176,7 @@ export function recordHooks(handles: Readonly<Record<string, HandleFactory>>): H
           try {
             check(await entry.callback(...args));
           } catch (error) {
-            problems.push(`${name} 的回呼拋錯：${messageOf(error)}`);
+            problems.push(`${name} 的回呼拋錯：${errorMessage(error)}`);
             accounted.add(name);
           }
         }

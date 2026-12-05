@@ -15,30 +15,14 @@
  * @module
  */
 
-import { readFile, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
+
+import { isKind, readText } from './fs-probe.js';
 
 /** rg 認的設定檔裡的那一行，同 `ignore` crate 的 `gitconfig_excludes_path`。 */
 const EXCLUDES_FILE = /^\s*excludesfile\s*=\s*"?\s*(\S+?)\s*"?\s*$/imu;
 
 const PARENT_IGNORE_FILES = ['.gitignore', '.ignore', '.rgignore'] as const;
-
-async function isFile(path: string): Promise<boolean> {
-  return stat(path).then(
-    (found) => found.isFile(),
-    () => false,
-  );
-}
-
-async function isDirectory(path: string): Promise<boolean> {
-  return stat(path).then(
-    (found) => found.isDirectory(),
-    () => false,
-  );
-}
-
-const readText = (path: string): Promise<string | undefined> =>
-  readFile(path, 'utf8').catch(() => undefined);
 
 /** `.git` 指標檔：回沿路要讀的檔（指標檔、`commondir`、`info/exclude`）；解不出 `gitdir` 時只有指標檔。 */
 async function gitDirBehind(pointer: string): Promise<readonly string[]> {
@@ -62,10 +46,10 @@ async function repoIgnoreFiles(cwd: string): Promise<readonly string[]> {
     if (dir !== cwd) files.push(...PARENT_IGNORE_FILES.map((name) => join(dir, name)));
     if (!repoFound) {
       const dotGit = join(dir, '.git');
-      if (await isDirectory(dotGit)) {
+      if (await isKind(dotGit, 'isDirectory')) {
         repoFound = true;
         files.push(join(dotGit, 'info/exclude'));
-      } else if (await isFile(dotGit)) {
+      } else if (await isKind(dotGit, 'isFile')) {
         repoFound = true;
         files.push(...(await gitDirBehind(dotGit)));
       }
@@ -111,11 +95,11 @@ export async function ripgrepReadRoots(
 ): Promise<readonly string[]> {
   const candidates = [...(await repoIgnoreFiles(cwd)), ...(await globalIgnoreFiles(env))];
   const files = await Promise.all(
-    candidates.map(async (path) => ((await isFile(path)) ? path : undefined)),
+    candidates.map(async (path) => ((await isKind(path, 'isFile')) ? path : undefined)),
   );
   return [
-    ...((await isDirectory(cwd)) ? [cwd] : []),
-    ...((await isFile(executable)) ? [executable] : []),
+    ...((await isKind(cwd, 'isDirectory')) ? [cwd] : []),
+    ...((await isKind(executable, 'isFile')) ? [executable] : []),
     ...new Set(files.filter((path) => path !== undefined)),
   ];
 }
