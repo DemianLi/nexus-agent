@@ -1445,7 +1445,7 @@ fn an_allowed_once_nobody_approved_never_reaches_the_log() {
 
 #[test]
 fn a_new_leaf_does_not_inherit_the_approvals_of_the_last_one() {
-    let (mut rig, mut leaf) = writing_with("forged-leaf", true);
+    let (mut rig, leaf) = writing_with("forged-leaf", true);
     approve(&mut rig, 1, "a1");
     leaf.die();
     rig.command(&ConversationCommand::Leaf { pid: me() });
@@ -1496,15 +1496,16 @@ fn a_forked_log_may_only_repeat_the_approvals_in_its_source() {
     append(&mut leaf, 101, &child, &inherited).unwrap();
     refused_because(append(&mut leaf, 102, &child, &decided(1, "a2")));
 
-    let ignored: [(&str, &dyn Fn(&mut Value, &mut Value)); 3] = [
-        ("c2", &|header, _| header["isSeeded"] = false.into()),
-        ("c3", &|header, _| header["parentSession"] = Value::Null),
-        ("c4", &|_, payload| {
+    type Change = fn(&mut Value, &mut Value);
+    let ignored: [(&str, Change); 3] = [
+        ("c2", |header, _| header["isSeeded"] = false.into()),
+        ("c3", |header, _| header["parentSession"] = Value::Null),
+        ("c4", |_, payload| {
             payload.as_object_mut().unwrap().remove("sourceDirectory");
         }),
     ];
     for (call, (id, change)) in (103..).zip(ignored) {
-        let log = open(&mut leaf, id, change).unwrap();
+        let log = open(&mut leaf, id, &change).unwrap();
         refused_because(append(&mut leaf, call, &log, &inherited));
     }
 
