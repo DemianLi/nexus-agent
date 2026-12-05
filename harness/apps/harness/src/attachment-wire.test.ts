@@ -38,9 +38,9 @@ import {
   loopbackRequest,
   noSessions,
   TEST_BROWSER_AUTH,
-  untilTurnsEnd,
   wireClientOver,
 } from './fixtures.js';
+import { untilTurnsEnd } from './turn-end.fixture.js';
 import { PNG_7X5 } from './image-fixtures.js';
 import { createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
 import { probeImageHeader } from './image-intake.js';

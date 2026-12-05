@@ -702,19 +702,6 @@ export function settled(turns: number) {
     state.entries.filter((entry) => entry.kind === 'ai' && !entry.streaming).length >= turns;
 }
 
-export async function untilTurnsEnd(
-  events: () => readonly { type: string }[],
-  turns: number,
-): Promise<void> {
-  const deadline = Date.now() + 15_000;
-  while (Date.now() < deadline) {
-    const done = events().filter((e) => e.type === 'turn/end' || e.type === 'turn/failed').length;
-    if (done >= turns) return;
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-  throw new Error('等不到這一輪收尾');
-}
-
 export async function follow(client: WireClient, threadId: string): Promise<Event[]> {
   const frames: Event[] = [];
   const events = await client.openEvents(threadId);
