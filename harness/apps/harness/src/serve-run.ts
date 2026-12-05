@@ -647,6 +647,7 @@ export interface ConversationProcessMode {
   readonly kernel?: true;
   /** 組合模式：會話日誌的寫入經這裡交給組合行程（{@link createCompositionSessionStore}）。 */
   readonly sessionLog?: SessionLogLink;
+  /** 組合模式：核准的判斷經這裡問組合行程。只有 `--agent-loop native` 會叫它，最多一次；沒叫就不建這條連線。 */
   readonly approval?: () => SessionLogLink;
 }
 
