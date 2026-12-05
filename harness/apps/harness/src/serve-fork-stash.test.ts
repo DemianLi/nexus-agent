@@ -9,8 +9,8 @@
  * 名單與路由的細項在 [`fork-stash.test.ts`](./fork-stash.test.ts)。**零憑證、零外部連線**。
  */
 
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { readdir, readFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import type { SessionEvent } from '@nexus/core';
@@ -25,14 +25,14 @@ import type { ScriptedTurn } from './scripted-model.js';
 import { startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
 import { TOOL_RESULT_STASH_DIR_NAME } from './settings/tool-result-stash.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 import { stashSessionDirName } from './tool-result-stash.js';
 
 const opened: ScriptedServe[] = [];
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 
 afterEach(async () => {
   for (const serve of opened.splice(0)) await serve.close();
-  for (const dir of temporary.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 
 async function start(turns: readonly ScriptedTurn[], root: string): Promise<ScriptedServe> {
@@ -93,8 +93,7 @@ async function readResults(directory: string, threadId: string) {
 
 describe('分叉的子 thread 讀繼承來的外溢檔（驗收 7）', () => {
   it('重啟後續接、從繼承來的那一輪再分叉都讀得到；新的外溢檔寫在自己的目錄', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'nexus-fork-stash-'));
-    temporary.push(root);
+    const root = tempDir('nexus-fork-stash-');
     const directory = join(root, projectKey(process.cwd()));
     const stashRoot = join(homedir(), HARNESS_HOME_DIR_NAME, TOOL_RESULT_STASH_DIR_NAME);
     const dirOf = (threadId: string) =>

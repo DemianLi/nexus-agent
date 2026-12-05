@@ -3,13 +3,11 @@
  * 以及 JSONL 存放處怎麼用它（開著的日誌長過額度時講一行、續接佔到把手關掉、唯讀讀完就還、拒收的連 `readFile` 都不做）。
  */
 
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { readFile, stat } from 'node:fs/promises';
 
 import { SESSION_LOG_FORMAT_VERSION, SessionLogTooLargeError } from '@nexus/core';
 import type { SessionEvent } from '@nexus/core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { openJsonlSessionStore, sessionPathsIn } from './jsonl-session-store.js';
 import type { StableReadFileSystem } from './jsonl-session-store.js';
@@ -20,6 +18,7 @@ import {
   HEAP_BYTES_PER_LOG_BYTE,
   RSS_BYTES_PER_LOG_BYTE,
 } from './session-log-budget.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 const MiB = 1024 * 1024;
 
@@ -202,15 +201,10 @@ describe('出廠容量', () => {
 });
 
 describe('JSONL 存放處', () => {
-  const roots: string[] = [];
-  afterEach(async () => {
-    await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
-  });
-
+  const { tempDir } = useTempDirs();
   /** 一個目錄裡落一份 `alpha`（幾顆 `model/usage`），回目錄與日誌的位元組數。 */
   async function seeded(): Promise<{ directory: string; bytes: number }> {
-    const directory = await mkdtemp(join(tmpdir(), 'nexus-2115-'));
-    roots.push(directory);
+    const directory = tempDir('nexus-2115-');
     const stored = openJsonlSessionStore({ directory }).create({
       version: SESSION_LOG_FORMAT_VERSION,
       id: 'alpha',
@@ -348,8 +342,7 @@ describe('JSONL 存放處', () => {
     });
 
     it('還沒算的出廠額度，寫入不替它算', async () => {
-      const directory = await mkdtemp(join(tmpdir(), 'nexus-2215-'));
-      roots.push(directory);
+      const directory = tempDir('nexus-2215-');
       let computed = 0;
       const budget = createSessionLogBudget(() => {
         computed += 1;

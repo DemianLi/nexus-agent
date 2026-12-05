@@ -7,9 +7,7 @@
  * **零憑證、零外部連線**：agent 是空殼，冷讀由測試給。
  */
 
-import { mkdtemp, open, readdir, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { open, readdir } from 'node:fs/promises';
 
 import { AIMessage } from '@langchain/core/messages';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -35,16 +33,16 @@ import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixture
 import { openJsonlSessionStore } from './jsonl-session-store.js';
 import type { LogFileHandle, OpenLogFile } from './jsonl-session-store.js';
 import { findSession } from './session-files.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 import { createWireHandler } from './wire-handler.js';
 import type { ThreadForkSeed, WireHandler } from './wire-handler.js';
 import { fakePumpAgent } from './fake-agent.fixture.js';
 
 const opened: WireHandler[] = [];
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 
 afterEach(async () => {
   for (const handler of opened.splice(0)) await handler.close();
-  for (const dir of temporary.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 
 type HandlerOptions = Parameters<typeof createWireHandler>[0];
@@ -227,8 +225,7 @@ async function realRig(options: {
   readonly failTitles?: number;
   readonly openLog?: OpenLogFile;
 }) {
-  const directory = await mkdtemp(join(tmpdir(), 'nexus-fork-real-'));
-  temporary.push(directory);
+  const directory = tempDir('nexus-fork-real-');
   const store = flakyStore(
     openJsonlSessionStore({
       directory,

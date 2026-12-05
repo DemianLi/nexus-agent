@@ -6,22 +6,11 @@
  * 遷移當下當掉（`pending`）與遷移之後舊兩檔又被寫過（並存）；來源不動、撕裂的尾巴不帶過去。
  */
 
-import {
-  appendFile,
-  mkdir,
-  mkdtemp,
-  open,
-  readdir,
-  readFile,
-  rm,
-  stat,
-  writeFile,
-} from 'node:fs/promises';
+import { appendFile, mkdir, open, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
   generationLogFilename,
@@ -43,15 +32,13 @@ import type {
   StableReadFileSystem,
 } from './jsonl-session-store.js';
 import { LEGACY_TWO_FILE_FORMAT_VERSION } from './session-files.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 let dir: string;
 
-beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'nexus-generation-writer-'));
-});
-
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
+const { tempDir } = useTempDirs();
+beforeEach(() => {
+  dir = tempDir('nexus-generation-writer-');
 });
 
 const CURRENT = SESSION_LOG_FORMAT_VERSION;

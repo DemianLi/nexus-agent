@@ -23,10 +23,8 @@
 import {
   chmod,
   mkdir,
-  mkdtemp,
-  readFile,
   readdir,
-  rm,
+  readFile,
   stat,
   symlink,
   utimes,
@@ -51,25 +49,23 @@ import {
   sessionHeaderOf,
   sessionsUnder,
 } from './session-files.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 import { SHARED_WORKSPACE_PREFIX, THREAD_ROOTS_DIR_NAME } from './thread-roots.js';
 
 const PERSISTENCE_OFF_PATCH = fileURLToPath(
   new URL('./settings/persistence-off.patch.yml', import.meta.url),
 );
 
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 let running: RunningServe | undefined;
 
 afterEach(async () => {
   await running?.close();
   running = undefined;
-  await Promise.all(temporary.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
-async function scratch(prefix: string): Promise<string> {
-  const dir = await mkdtemp(join('/var/tmp', prefix));
-  temporary.push(dir);
-  return dir;
+function scratch(prefix: string): string {
+  return tempDir(prefix, { base: '/var/tmp' });
 }
 
 interface Fixture {
@@ -79,8 +75,8 @@ interface Fixture {
 }
 
 async function fixture(): Promise<Fixture> {
-  const home = await scratch('nexus-private-root-home-');
-  const shared = await scratch('nexus-private-root-ws-');
+  const home = scratch('nexus-private-root-home-');
+  const shared = scratch('nexus-private-root-ws-');
   await writeFile(join(shared, 'ref.md'), 'REF-CONTENT', 'utf8');
   return { home, shared };
 }
@@ -101,7 +97,7 @@ async function start(
 ): Promise<RunningServe> {
   await running?.close();
   running = undefined;
-  const patch = join(await scratch('nexus-private-root-patch-'), 'script.patch.yml');
+  const patch = join(scratch('nexus-private-root-patch-'), 'script.patch.yml');
   await writeFile(patch, scriptedPatchText(turns, options.extraRows), 'utf8');
   running = (await runServe({
     argv: [
@@ -406,7 +402,7 @@ describe('續接一律讀 header，不用 thread id 重算', () => {
   it('header 的根既不是共用區、也不在基底底下：接不回來，專用碼不帶路徑，serve 的日誌指名兩個根', async () => {
     const fx = await fixture();
     await makeOldThread(fx, 'old');
-    const elsewhere = await scratch('nexus-private-root-elsewhere-');
+    const elsewhere = scratch('nexus-private-root-elsewhere-');
     await rewriteHeader(fx.home, 'old', (header) => {
       header.workspaceRoot = elsewhere;
     });
@@ -423,7 +419,7 @@ describe('續接一律讀 header，不用 thread id 重算', () => {
   it('header 的 cwd 是別的目錄：接不回來，回應是固定訊息，路徑只在 serve 的日誌', async () => {
     const fx = await fixture();
     await makeOldThread(fx, 'old');
-    const elsewhere = await scratch('nexus-private-root-cwd-');
+    const elsewhere = scratch('nexus-private-root-cwd-');
     await rewriteHeader(fx.home, 'old', (header) => {
       header.cwd = elsewhere;
     });

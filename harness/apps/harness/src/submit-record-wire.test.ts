@@ -33,8 +33,7 @@
  * 提供者（`startScriptedServe`）——出貨清單掛的 ask-user 與 submit-record、組裝點算的答題管道與 backend 全是真的。
  */
 
-import { mkdtempSync, readFileSync, existsSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { ASK_USER_QUESTION_TOOL_NAME } from '@nexus/plugin-ask-user';
@@ -50,12 +49,13 @@ import {
   reduceConversation,
   uniformDecisions,
 } from '@nexus/wire';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { serveClient } from './fixtures.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { startScriptedServe } from './scripted-serve.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 const CSV_PATH = '/visitors.csv';
 const QUESTIONS = [
   { id: 'name', question: '訪客姓名？', header: '姓名' },
@@ -63,11 +63,7 @@ const QUESTIONS = [
 ];
 const RECORD = { 姓名: '阿明', 日期: '週二' };
 
-const workspaces: string[] = [];
-
-afterEach(() => {
-  for (const root of workspaces.splice(0)) rmSync(root, { recursive: true, force: true });
-});
+const { tempDir } = useTempDirs();
 
 interface Session {
   readonly client: WireClient;
@@ -125,8 +121,7 @@ async function connect(
 
 /** 真實磁碟那一組：`--workspace` 指向一個 tmpdir。 */
 async function open(threadId: string): Promise<Session> {
-  const root = mkdtempSync(join(tmpdir(), 'nexus-record-'));
-  workspaces.push(root);
+  const root = tempDir('nexus-record-');
   const session = await connect(threadId, root, [...ASK_THEN_SUBMIT, { content: '收工。' }]);
   return { ...session, root };
 }
@@ -243,8 +238,7 @@ describe('基座在這條路上的一個不對稱', () => {
     // 哪天基座把 `readRaw` 改成回結構化錯誤，這一條會紅。那時候該做的是**確認**工具那側
     // 的 try/catch 變成多餘（然後決定留不留），不是反過來把它拿掉——兩種回法都要接住，
     // 是因為 `submit_record` 收的是組裝點給的任何一種 backend。
-    const root = mkdtempSync(join(tmpdir(), 'nexus-record-'));
-    workspaces.push(root);
+    const root = tempDir('nexus-record-');
     const backend = new ContainedFilesystemBackend({ rootDir: root });
 
     await expect(backend.readRaw('/nope.csv')).rejects.toThrow('ENOENT');

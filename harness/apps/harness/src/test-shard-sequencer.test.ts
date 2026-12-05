@@ -4,12 +4,13 @@
  * 「每個檔恰好落在一片」對四種資料各驗一次：讀得懂的、讀不懂的、缺新檔的、有一份讀不到（子目錄）的；目錄不存在時要跟 vitest 內建的雜湊切法一模一樣。
  */
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BaseSequencer } from 'vitest/node';
 import type { TestSpecification, Vitest } from 'vitest/node';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { useTempDirs } from './temp-dirs.testkit.js';
 import {
   DURATIONS_DIR_ENV,
   DurationSequencer,
@@ -22,16 +23,14 @@ import {
 const ROOT = '/repo/apps/harness';
 const PATHS = Array.from({ length: 40 }, (_, i) => `src/f${String(i).padStart(2, '0')}.test.ts`);
 
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 afterEach(() => {
   vi.unstubAllEnvs();
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 /** 一個耗時目錄，每個參數一份檔。 */
 function durationsDir(...files: string[]): string {
-  const dir = mkdtempSync('/var/tmp/nexus-shard-durations-');
-  temporary.push(dir);
+  const dir = tempDir('nexus-shard-durations-', { base: '/var/tmp' });
   files.forEach((text, i) => {
     writeFileSync(join(dir, `results-${String(i + 1)}.json`), text);
   });

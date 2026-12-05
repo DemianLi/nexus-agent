@@ -18,9 +18,6 @@
  * 零憑證、零外部連線。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { ContextOverflowError } from '@langchain/core/errors';
 import { BaseChatModel } from '@langchain/core/language_models/chat_models';
 import { AIMessage } from '@langchain/core/messages';
@@ -30,7 +27,7 @@ import { tool } from '@langchain/core/tools';
 import { MemorySaver } from '@langchain/langgraph';
 import { recallHistory, replayConversation, SessionRegistry } from '@nexus/core';
 import type { PluginEntry, RecalledHistory, SessionEvent } from '@nexus/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
@@ -38,6 +35,7 @@ import { toolResultAsSeen } from './conversation-restore.js';
 import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 import { ThreadPump } from './thread-pump.js';
 
 type Behavior = 'ok' | 'overflow' | 'error' | 'hang';
@@ -105,11 +103,9 @@ const user = (n: number) => `User: 第 ${String(n)} 句。${USER_PAD}`;
 const assistant = (n: number) => `Assistant: 第 ${String(n)} 次回話。${REPLY_PAD}`;
 
 let dir: string;
-beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'nexus-history-staging-'));
-});
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
+const { tempDir } = useTempDirs();
+beforeEach(() => {
+  dir = tempDir('nexus-history-staging-');
 });
 
 interface Snapshot {

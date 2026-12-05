@@ -4,8 +4,6 @@
  * 即時下行與冷讀歷史拿到同一個碼。**零憑證、零外部連線**。
  */
 
-import { createServer } from 'node:http';
-import type { Server } from 'node:http';
 import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -26,6 +24,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createNexusAgent } from './agent-factory.js';
 import { runCli } from './cli.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
+import { listenHttp } from './fake-openai.testkit.js';
 import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
 import { ambientCredentials } from './credentials.js';
 import type { CredentialService } from './credentials.js';
@@ -46,7 +45,7 @@ import { fakePumpAgent } from './fake-agent.fixture.js';
 
 const LEAK = 'sk-FAKE-LEAK-1234567890';
 
-let server: Server;
+let upstream: Awaited<ReturnType<typeof listenHttp>>;
 let baseUrl: string;
 let status = 401;
 let midStream = false;
@@ -59,7 +58,7 @@ beforeEach(async () => {
   hits = 0;
   vi.stubEnv(LIVE_API_KEY_ENV, 'fake-key-for-loopback');
   dir = await mkdtemp(join(tmpdir(), 'nexus-turn-failure-'));
-  server = createServer((request, response) => {
+  upstream = await listenHttp((request, response) => {
     hits += 1;
     request.resume();
     if (midStream) {
@@ -72,16 +71,13 @@ beforeEach(async () => {
     response.writeHead(status, { 'content-type': 'application/json' });
     response.end(JSON.stringify({ error: { message: `Incorrect API key: ${LEAK}`, type: 'x' } }));
   });
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-  const address = server.address() as { port: number };
-  baseUrl = `http://127.0.0.1:${String(address.port)}/v1`;
+  baseUrl = upstream.baseUrl;
 });
 
 afterEach(async () => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
-  server.closeAllConnections();
-  await new Promise<void>((done) => server.close(() => done()));
+  await upstream.close({ closeAllConnections: true });
   await rm(dir, { recursive: true, force: true });
 });
 

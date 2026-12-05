@@ -12,13 +12,12 @@
  * **零憑證**：對手方是本機的假 SSE 端點；金鑰是假的，只為了過工廠的「缺 key 當場失敗」。
  */
 
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { MemorySaver } from '@langchain/langgraph';
 import type { SessionEventMap } from '@nexus/core';
 import type { Event } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createNexusAgent } from './agent-factory.js';
+import { listenHttp, sseChunk } from './fake-openai.testkit.js';
 import { createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
 import { liveModelConfigSchema } from './settings/live-model.js';
 import { ThreadPump } from './thread-pump.js';
@@ -26,31 +25,19 @@ import { ThreadPump } from './thread-pump.js';
 /** 吐一個字就停住的端點。 */
 async function stallingOpenAi() {
   let hits = 0;
-  const server = createServer((req, res) => {
+  const { baseUrl, close } = await listenHttp((req, res) => {
     hits += 1;
     req.resume();
     const chunk = (delta: Record<string, unknown>) =>
-      `data: ${JSON.stringify({
-        id: 'c',
-        object: 'chat.completion.chunk',
-        created: 0,
-        model: 'fake',
-        choices: [{ index: 0, delta, finish_reason: null }],
-      })}\n\n`;
+      sseChunk({ id: 'c' }, { choices: [{ index: 0, delta, finish_reason: null }] });
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     res.write(chunk({ role: 'assistant', content: '' }));
     res.write(chunk({ content: '甲' }));
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-  const { port } = server.address() as AddressInfo;
   return {
-    baseUrl: `http://127.0.0.1:${port}/v1`,
+    baseUrl,
     hits: () => hits,
-    close: () =>
-      new Promise<void>((resolve) => {
-        server.closeAllConnections();
-        server.close(() => resolve());
-      }),
+    close: () => close({ closeAllConnections: true }),
   };
 }
 

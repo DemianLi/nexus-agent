@@ -28,17 +28,15 @@
  * **零憑證、零外部連線**，模型是腳本。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { MemorySaver } from '@langchain/langgraph';
 import { estimateTextTokens, IMAGE_TOKENS, requestImageHandleText } from '@nexus/core';
 import type { AttachmentRef, SessionEvent } from '@nexus/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { ScriptedChatModel } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 import { ThreadPump } from './thread-pump.js';
 
 const imageRef = (
@@ -57,11 +55,9 @@ const FIRST = imageRef('a', 'one.png');
 const SECOND = imageRef('b', 'two.png');
 
 let dir: string;
-beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'nexus-1376-'));
-});
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
+const { tempDir } = useTempDirs();
+beforeEach(() => {
+  dir = tempDir('nexus-1376-');
 });
 
 const measures = (events: readonly SessionEvent[]) =>
