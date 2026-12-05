@@ -37,7 +37,7 @@ const consumer = {
   },
 };
 
-describe('@nexus/tools 的 Cordis 提供者：一致性套件（#3622 自定義套件搬來）', () => {
+describe('@nexus/tools 的 Cordis 提供者：一致性套件（#3622）', () => {
   it('一致性套件跑在 tools 接縫上：載入→卸載後登記處回到空的、缺件指名', async () => {
     let latest = createToolsProvider();
     const failures = await checkConformance({
