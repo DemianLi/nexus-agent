@@ -47,7 +47,6 @@ export function fakeBackgroundAgent(members: Partial<BackgroundAgent> = {}): Bac
   });
 }
 
-/** 假的 agent 吐得出來的原始封包。 */
 export function interruptFrame(id: string) {
   return {
     type: 'event',

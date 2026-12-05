@@ -172,13 +172,13 @@ describe('背壓：寫入等 drain（驗收 1）', () => {
 
 describe('背壓不因打開 gzip 而退化（#1570 驗收 5）', () => {
   const GZIP = { compression: { level: 1, thresholdBytes: 1024 } } as const;
+  const incompressibleFrame = randomBytes(FRAME_BYTES).toString('base64');
 
   it.each([
     ['SSE 下行（不經壓縮）：打開 gzip 之後對方不收，來源照樣停在一個小常數', {}],
     [
       '會被壓的串流（application/json）：對方不收，壓縮串流的 write() 回 false 也一路傳回來，來源不衝上天花板',
-      // 隨機位元組的 base64：壓不掉多少，緩衝一定吃得滿。
-      { contentType: 'application/json', frame: randomBytes(FRAME_BYTES).toString('base64') },
+      { contentType: 'application/json', frame: incompressibleFrame },
     ],
   ])('%s', async (_title, options) => {
     const source = bulkSource(options);

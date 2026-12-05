@@ -1,8 +1,3 @@
-/**
- * 用量與軌跡投影的三份子代理 wire 測試共用的鷹架：前景與背景子代理的案例表、
- * 帶工具呼叫與用量的子代理、root 的組裝，以及每個案例自己的暫存目錄與要收掉的 handler。
- */
-
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -50,7 +45,6 @@ export const CASES = [
 ] as const;
 export type Case = (typeof CASES)[number];
 
-/** 子代理：叫兩次工具再收尾，每次呼叫都報用量。 */
 function hostPlugin(): PluginEntry {
   return {
     plugin: {

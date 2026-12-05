@@ -313,7 +313,6 @@ describe('runner：判準的每個條件各有一條反例', () => {
   });
 });
 
-/** 打開 `tolerateUnreadable` 的 backend，它的 rg 讀不到 `path`。 */
 async function toleratingBackend(path: string): Promise<ContainedFilesystemBackend> {
   return new ContainedFilesystemBackend({
     rootDir: root,

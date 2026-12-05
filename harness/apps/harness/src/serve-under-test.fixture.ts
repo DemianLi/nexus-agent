@@ -256,13 +256,11 @@ export async function startServeUnderTest(
   });
 }
 
-/** 在這條 thread 上說一句，讓它組裝一次、跑完一輪；建不起來就回錯誤訊息。 */
 export async function sayOrError(
   server: ServeUnderTest,
   thread: string,
 ): Promise<string | undefined> {
   const client = await serveClient(server);
-  // 建不起來的 thread，開下行那一步就被拒，原因在 serve 的日誌。
   const events = await client.openEvents(thread).catch((error: unknown) => error as Error);
   if (events instanceof Error) return events.message;
   try {
@@ -275,7 +273,6 @@ export async function sayOrError(
   }
 }
 
-/** 在這條 thread 上說一句並跑完一輪；起 run 沒成功就讓案例失敗。 */
 export async function sayAndFold(
   client: WireClient,
   threadId: string,
@@ -287,7 +284,6 @@ export async function sayAndFold(
   await events.return?.(undefined);
 }
 
-/** 跑完一整輪。 */
 export async function driveTurn(
   server: ServeUnderTest,
   threadId: string,
@@ -300,7 +296,6 @@ export async function driveTurn(
   await events.return?.(undefined);
 }
 
-/** 從這則訊息分叉；沒成功就拋，成功回新 thread 的 id。 */
 export async function forkOk(
   client: WireClient,
   threadId: string,
@@ -313,7 +308,6 @@ export async function forkOk(
   return outcome.result.value.threadId;
 }
 
-/** 這條 thread 第一則收尾回覆的 `messageId`，分叉指名的就是它。 */
 export async function firstTailId(client: WireClient, threadId: string): Promise<string> {
   const page = await client.threadHistory(threadId);
   if (page.kind !== 'ok') throw new Error(`歷史拿不到：${page.message}`);
@@ -324,7 +318,6 @@ export async function firstTailId(client: WireClient, threadId: string): Promise
   return tail.messageId;
 }
 
-/** 這條 thread 日誌裡 `read_file` 的結果（文字與成敗）；`directory` 是活的目錄或存放區裡這個專案那一格。 */
 export async function readResults(directory: string, threadId: string) {
   const events: readonly SessionEvent[] = await (
     await openJsonlSessionStore({ directory }).open(threadId, 'read')
@@ -336,7 +329,6 @@ export async function readResults(directory: string, threadId: string) {
   );
 }
 
-/** 在 `threadId` 的會話引用候選裡找 `target`，回它的提及文字。 */
 export async function mentionOf(
   client: WireClient,
   threadId: string,
@@ -349,7 +341,6 @@ export async function mentionOf(
   return candidate.mention;
 }
 
-/** 這條 thread 讀歷史折出來的畫面，照 web。 */
 export async function historyEntries(
   client: WireClient,
   threadId: string,

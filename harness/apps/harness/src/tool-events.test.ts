@@ -261,9 +261,6 @@ describe('每一種失敗從它真正的生產者冒出來', () => {
   });
 });
 
-/**
- * root 派 `task` 給 `type`，子代理叫一次 `call` 之後收工。跑完整輪、確認恰好一份子代理日誌，再交給 `check`。
- */
 async function delegated(
   type: string,
   call: { name: string; args: Record<string, unknown> },

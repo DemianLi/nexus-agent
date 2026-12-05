@@ -159,7 +159,6 @@ async function readBack(root: string, seen: string, offset: number): Promise<str
   return lastToolResult(model.prompts[1]);
 }
 
-/** 叫一次 `bulk`（回 `BIG`）之後收尾，回模型第二次呼叫看到的工具結果。 */
 async function bulkResultSeen(spillPolicy?: { maxInlineTokens: number }) {
   const model = new ScriptedChatModel({
     turns: [{ content: '', toolCalls: [{ name: 'bulk', args: {} }] }, { content: '好。' }],

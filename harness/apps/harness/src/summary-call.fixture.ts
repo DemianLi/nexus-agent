@@ -24,7 +24,6 @@ export function isSummaryCallPrompt(prompt: readonly BaseMessage[]): boolean {
   );
 }
 
-/** 每一次主呼叫：日誌推出的歷史是不是實際送出的那一串。 */
 export function derivedVersusActual(run: {
   model: { seen: readonly (readonly string[])[] };
   events: readonly SessionEvent[];

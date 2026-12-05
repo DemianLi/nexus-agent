@@ -209,7 +209,6 @@ const forever = (count: number): ScriptedTurn[] =>
     toolCalls: [{ name: 'slow_lookup', args: {} }],
   }));
 
-/** 第一輪會卡在工具裡直到 `release`；後面備著給下一句的回覆。 */
 async function heldToolTurn(clock: TurnClock | undefined) {
   let release!: () => void;
   const probe: Probe = {

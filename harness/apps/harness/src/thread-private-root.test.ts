@@ -399,7 +399,6 @@ describe('續接一律讀 header，不用 thread id 重算', () => {
     expect(await privateRoots(fx)).toEqual([]);
   }, 90000);
 
-  /** 接 `id` 被以 `code` 拒絕：`paths` 只在 serve 的日誌、不在回應。回序列化後的回應。 */
   async function refusedResume(fx: Fixture, id: string, code: string, paths: readonly string[]) {
     const lines: string[] = [];
     const client = await serveClient(await start(fx, PROBE, { log: (line) => lines.push(line) }));
