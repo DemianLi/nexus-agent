@@ -23,7 +23,6 @@ import { mkdtemp, readdir, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PassThrough } from 'node:stream';
 import { MemorySaver } from '@langchain/langgraph';
 import type { SessionEvent } from '@nexus/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -33,6 +32,7 @@ import { createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
 import { sessionEventsOf } from './session-files.fixture.js';
 import { liveModelConfigSchema, streamRetryOptionsOf } from './settings/live-model.js';
 import { ThreadPump } from './thread-pump.js';
+import { silentIo } from './fixtures.js';
 
 const FAKE_KEY = 'nvapi-fake-for-loopback-only';
 const RETRIES = 2;
@@ -195,8 +195,7 @@ describe.each([
         patch,
         '說點什麼',
       ],
-      input: new PassThrough(),
-      output: new PassThrough(),
+      ...silentIo(),
       printer: { log: () => undefined, error: () => undefined },
       env: {},
     }).then(

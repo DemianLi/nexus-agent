@@ -49,7 +49,13 @@ import {
   createCompositionSessionStore,
   createSessionLogLink,
 } from './composition-session-store.js';
-import { approvalAt, exchangeServeToken, fetchWithCookie, foldTurn } from './fixtures.js';
+import {
+  approvalAt,
+  exchangeServeToken,
+  fetchWithCookie,
+  foldTurn,
+  wireTextOf as textOf,
+} from './fixtures.js';
 import {
   fakeEndpoint,
   isMainCall,
@@ -1328,14 +1334,6 @@ describe.skipIf(SUPERVISOR === undefined)(
   'per-thread --agent-loop native：換了對話行程，對話從日誌來',
   () => {
     const NATIVE = ['--agent-loop', 'native'];
-
-    function textOf(message: WireMessage): string {
-      if (typeof message.content === 'string') return message.content;
-      if (!Array.isArray(message.content)) return JSON.stringify(message.content ?? '');
-      return (message.content as { type?: unknown; text?: unknown }[])
-        .map((block) => (block.type === 'text' && typeof block.text === 'string' ? block.text : ''))
-        .join('');
-    }
 
     /** 主呼叫裡最後一則人話含 `prompt` 的那一次，回它每一則（系統以外）。 */
     function messagesFor(upstream: FakeEndpoint, prompt: string): WireMessage[] {

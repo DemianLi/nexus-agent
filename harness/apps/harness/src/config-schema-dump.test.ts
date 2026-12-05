@@ -8,7 +8,6 @@
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PassThrough } from 'node:stream';
 
 import Ajv2020 from 'ajv/dist/2020.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -22,6 +21,7 @@ import {
 import type { ConfigSchemaDump } from './config-schema-dump.js';
 import { composeEntries } from './plugin-config.js';
 import { parseServeArgs, runServe } from './serve-run.js';
+import { silentIo } from './fixtures.js';
 
 const temporary: string[] = [];
 afterEach(() => {
@@ -274,8 +274,7 @@ describe('旗標', () => {
     await expect(
       runCli({
         argv: ['--dump-config-schema'],
-        input: new PassThrough(),
-        output: new PassThrough(),
+        ...silentIo(),
         env: { NEXUS_AGENT_HOME: home },
         printer: { log: (line) => log.push(line), error: (line) => error.push(line) },
       }),
@@ -306,8 +305,7 @@ describe('旗標', () => {
     const log: string[] = [];
     await runCli({
       argv: ['--dump-config-schema', '--patch', patch],
-      input: new PassThrough(),
-      output: new PassThrough(),
+      ...silentIo(),
       env: { NEXUS_AGENT_HOME: root },
       printer: { log: (line) => log.push(line), error: () => undefined },
     }).catch(() => undefined);

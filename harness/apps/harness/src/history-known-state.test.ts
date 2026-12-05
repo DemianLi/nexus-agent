@@ -9,11 +9,11 @@
 import { createProjectionFold, SessionLog } from '@nexus/core';
 import type { ProjectionUnit, SessionEvent } from '@nexus/core';
 import * as core from '@nexus/core';
-import { createWireClient, emptyConversation, reduceAll } from '@nexus/wire';
+import { emptyConversation, reduceAll } from '@nexus/wire';
 import { describe, expect, it, vi } from 'vitest';
 
 import { historyPage, isLegacyLog } from './conversation-history.js';
-import { emptyCommandPoint, loopbackRequest, noSessions, TEST_BROWSER_AUTH } from './fixtures.js';
+import { emptyCommandPoint, noSessions, TEST_BROWSER_AUTH, wireClientOver } from './fixtures.js';
 import { TOY_PROJECTION_KEY, toyUnit } from './projection-toy.fixture.js';
 import { ThreadPump } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
@@ -66,10 +66,7 @@ describe('handler 讀歷史', () => {
         dispose: async () => undefined,
       }),
     });
-    const client = createWireClient({
-      baseUrl: 'http://wire.test',
-      fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-    });
+    const client = wireClientOver(handler, 'http://wire.test');
     const replay = vi.mocked(core.replayConversation);
 
     const cold = await client.threadHistory('t');

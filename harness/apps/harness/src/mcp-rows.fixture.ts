@@ -37,3 +37,16 @@ export async function mcpRows(...configs: readonly unknown[]): Promise<readonly 
     rmSync(dir, { recursive: true, force: true });
   }
 }
+
+export function stdioConnection<E extends Record<string, unknown> = never>(
+  script: string,
+  env?: E,
+  ...extraArgs: string[]
+) {
+  return {
+    transport: 'stdio' as const,
+    command: process.execPath,
+    args: ['--import', 'tsx', script, ...extraArgs],
+    ...(env === undefined ? {} : { env }),
+  };
+}

@@ -13,14 +13,13 @@ import { createServer } from 'node:net';
 import { chmodSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PassThrough } from 'node:stream';
 
 import type { PluginEntry } from '@nexus/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { runCli } from './cli.js';
 import { compatLayer, createCordisRoot } from './cordis-root.js';
-import { foldTurn, serveClient, shippedPlugins } from './fixtures.js';
+import { foldTurn, serveClient, shippedPlugins, silentIo } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { runServe } from './serve-run.js';
 import { describeDrop, StartupError } from './startup-audit.js';
@@ -131,8 +130,7 @@ describe('相容層那一列起不來（驗收 E）', () => {
     const error = await runCli({
       argv: ['說點什麼'],
       env: home(),
-      input: new PassThrough(),
-      output: new PassThrough(),
+      ...silentIo(),
       printer: { log: () => undefined, error: () => undefined },
     }).then(
       () => undefined,

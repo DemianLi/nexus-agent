@@ -33,7 +33,7 @@ import {
   DepthCheckedSerializer,
   checkpointDepth,
 } from './checkpoint-serde.js';
-import { foldTurn, serveClient } from './fixtures.js';
+import { foldTurn, serveClient, wireTextOf as textOf } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { projectKey, sessionPathsIn } from './jsonl-session-store.js';
 import { NESTING_TOO_DEEP_CODE } from './live-model.js';
@@ -218,15 +218,6 @@ beforeEach(() => {
   });
   return () => vi.restoreAllMocks();
 });
-
-/** 一則請求訊息的文字：字串，或文字塊接起來。 */
-function textOf(message: WireMessage): string {
-  if (typeof message.content === 'string') return message.content;
-  if (!Array.isArray(message.content)) return JSON.stringify(message.content);
-  return (message.content as { type?: unknown; text?: unknown }[])
-    .map((block) => (block.type === 'text' && typeof block.text === 'string' ? block.text : ''))
-    .join('');
-}
 
 /**
  * 主呼叫照這一串最後一則決定：工具結果之後收尾；使用者說「深:<名字>」就叫一個參數是 `deep[名字]` 的工具。

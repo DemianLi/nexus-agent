@@ -14,13 +14,12 @@ import { join } from 'node:path';
 
 import { MemorySaver } from '@langchain/langgraph';
 import type { SessionLog } from '@nexus/core';
-import { createWireClient } from '@nexus/wire';
 import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
 import { AttachmentStore, attachmentsRootOf } from './attachment-store.js';
-import { loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
+import { TEST_BROWSER_AUTH, wireClientOver } from './fixtures.js';
 import { GIF_7X5, PNG_7X5 } from './image-fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { composeAttachSessions } from './session-attach.js';
@@ -64,10 +63,7 @@ async function connect() {
       },
     }),
   });
-  const client = createWireClient({
-    baseUrl: BASE_URL,
-    fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-  });
+  const client = wireClientOver(handler, BASE_URL);
   return {
     handler,
     client,

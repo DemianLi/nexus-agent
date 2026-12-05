@@ -35,7 +35,7 @@ import {
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { historyPage } from './conversation-history.js';
-import { serveClient } from './fixtures.js';
+import { serveClient, follow } from './fixtures.js';
 import { TOY_PROJECTION_KEY, TOY_PROJECTION_VERSION, toyUnit } from './projection-toy.fixture.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
@@ -94,20 +94,6 @@ async function untilProjectionFrames(frames: readonly Event[], count: number): P
   for (let tries = 0; tries < 400 && projectionPayloads(frames).length < count; tries += 1) {
     await settle();
   }
-}
-
-/** 開下行並在背景抽進陣列。 */
-async function follow(client: WireClient, threadId: string): Promise<Event[]> {
-  const frames: Event[] = [];
-  const events = await client.openEvents(threadId);
-  void (async () => {
-    try {
-      for await (const frame of events) frames.push(frame);
-    } catch {
-      // server 收掉時下行會斷，不是測試要量的事。
-    }
-  })();
-  return frames;
 }
 
 describe('玩具投影端到端', () => {

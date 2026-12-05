@@ -26,7 +26,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createNexusAgent } from './agent-factory.js';
 import { goalDriverPort } from './assembly-root.js';
 import type { GoalDriverPort } from './goal-driver.js';
-import { loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
+import { loopbackRequest, TEST_BROWSER_AUTH, wireClientOver } from './fixtures.js';
 import { createGoalPlugin, goalCoreOf } from './goal.fixture.js';
 import { PrunedMemorySaver } from './pruned-memory-saver.js';
 import { ScriptedChatModel } from './scripted-model.js';
@@ -106,10 +106,7 @@ function rig(wrap: WrapPort = (port) => port): Rig {
   });
   const made: Rig = {
     handler,
-    client: createWireClient({
-      baseUrl: BASE,
-      fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-    }),
+    client: wireClientOver(handler, BASE),
     core,
     logs,
     disposed,

@@ -1279,14 +1279,35 @@ describe('insert 的模組路徑錨在 patch 檔旁邊', () => {
     return path;
   }
 
-  it('相對 patch 檔的 ./ 指得到它旁邊那個模組', async () => {
+  type Row = { id: string; probe?: string; patchDir?: string; name: (root: string) => string };
+
+  it.each<[string, Row]>([
+    [
+      '相對 patch 檔的 ./ 指得到它旁邊那個模組',
+      { id: 'probe', probe: 'probe.ts', name: () => './probe.ts' },
+    ],
+    [
+      '../ 也指得到，錨點是 patch 檔不是 cwd 也不是 loader',
+      { id: 'up', probe: 'up.ts', patchDir: 'nested', name: () => '../up.ts' },
+    ],
+    [
+      '絕對路徑也轉成 file URL',
+      { id: 'abs', probe: 'abs.ts', name: (root) => join(root, 'abs.ts') },
+    ],
+    [
+      '裸的套件名原樣留給 Node 解析——轉成 URL 會變成一個不存在的路徑',
+      { id: 'echo', name: () => '@nexus/plugin-echo' },
+    ],
+  ])('%s', async (_title, { id, probe, patchDir, name }) => {
     const root = privateDirectory();
+    const dir = patchDir === undefined ? root : join(root, patchDir);
+    if (patchDir !== undefined) mkdirSync(dir);
     const shipped = writePrivate(root, 'cordis.yml', '[]\n');
-    probeModule(root, 'probe.ts', 'probe');
+    if (probe !== undefined) probeModule(root, probe, id);
     const patch = writePrivate(
-      root,
+      dir,
       'p.yml',
-      "- insert:\n    - id: probe\n      name: './probe.ts'\n",
+      `- insert:\n    - id: ${id}\n      name: '${name(root)}'\n`,
     );
 
     const { plugins: loaded } = await loadPluginConfig({
@@ -1295,62 +1316,7 @@ describe('insert 的模組路徑錨在 patch 檔旁邊', () => {
       warn: () => {},
     });
     expect(loaded).toHaveLength(1);
-    expect(loaded[0]?.plugin.name).toBe('probe');
-  });
-
-  it('../ 也指得到，錨點是 patch 檔不是 cwd 也不是 loader', async () => {
-    const root = privateDirectory();
-    const nested = join(root, 'nested');
-    mkdirSync(nested);
-    const shipped = writePrivate(root, 'cordis.yml', '[]\n');
-    probeModule(root, 'up.ts', 'up');
-    const patch = writePrivate(
-      nested,
-      'p.yml',
-      "- insert:\n    - id: up\n      name: '../up.ts'\n",
-    );
-
-    const { plugins: loaded } = await loadPluginConfig({
-      shipped,
-      overlays: [patch],
-      warn: () => {},
-    });
-    expect(loaded[0]?.plugin.name).toBe('up');
-  });
-
-  it('絕對路徑也轉成 file URL', async () => {
-    const root = privateDirectory();
-    const shipped = writePrivate(root, 'cordis.yml', '[]\n');
-    const module = probeModule(root, 'abs.ts', 'abs');
-    const patch = writePrivate(
-      root,
-      'p.yml',
-      `- insert:\n    - id: abs\n      name: '${module}'\n`,
-    );
-
-    const { plugins: loaded } = await loadPluginConfig({
-      shipped,
-      overlays: [patch],
-      warn: () => {},
-    });
-    expect(loaded[0]?.plugin.name).toBe('abs');
-  });
-
-  it('裸的套件名原樣留給 Node 解析——轉成 URL 會變成一個不存在的路徑', async () => {
-    const root = privateDirectory();
-    const shipped = writePrivate(root, 'cordis.yml', '[]\n');
-    const patch = writePrivate(
-      root,
-      'p.yml',
-      "- insert:\n    - id: echo\n      name: '@nexus/plugin-echo'\n",
-    );
-
-    const { plugins: loaded } = await loadPluginConfig({
-      shipped,
-      overlays: [patch],
-      warn: () => {},
-    });
-    expect(loaded[0]?.plugin.name).toBe('echo');
+    expect(loaded[0]?.plugin.name).toBe(id);
   });
 
   it('對既有條目的 name 斷言不動——轉了它就永遠比不中', () => {
