@@ -424,7 +424,6 @@ impl Supervisor {
         true
     }
 
-    /// 前台說人核准了：交給這條 thread 的組合行程記；沒有可交的就自己回，前台照常轉答覆。
     pub(super) fn approve(&mut self, request: u32, thread: &[u8], interrupt_id: Vec<u8>) {
         let recorder = self.compositions.iter_mut().find(|composition| {
             composition.thread.as_deref() == Some(thread)

@@ -31,6 +31,7 @@ import {
 
 import { randomUUID } from 'node:crypto';
 
+import { firstDecisionType } from './approval-reply.js';
 import type { EmbedAccessRoute, StreamRecord } from './embed/audit.js';
 import { IDENTITY_TABLE_STAT_INTERVAL_MS } from './embed/identities.js';
 import { EMBED_ROUTE_KINDS, withoutEmbedPrefix } from './embed/profile.js';
@@ -113,7 +114,6 @@ async function envelopeId(request: Request, route: Route): Promise<number | null
   }
 }
 
-/** 這個請求是對一顆中斷的核准時回那個 `interrupt_id`。判法同 `thread-pump.ts`：只看第一個決定；批次形對話行程不收，這裡也不算。 */
 async function approvedInterrupt(request: Request, route: Route): Promise<string | undefined> {
   if (route.kind !== 'command' || route.method !== 'input.respond') return undefined;
   try {
@@ -121,12 +121,12 @@ async function approvedInterrupt(request: Request, route: Route): Promise<string
       params?: {
         interrupt_id?: unknown;
         responses?: unknown;
-        response?: { decisions?: readonly ({ type?: unknown } | null)[] };
+        response?: unknown;
       };
     } | null;
     const params = body?.params;
     if (typeof params?.interrupt_id !== 'string' || 'responses' in params) return undefined;
-    return params.response?.decisions?.[0]?.type === 'approve' ? params.interrupt_id : undefined;
+    return firstDecisionType(params.response) === 'approve' ? params.interrupt_id : undefined;
   } catch {
     return undefined;
   }

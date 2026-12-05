@@ -138,6 +138,7 @@ import {
 import type { CustomFrameData, HostToolDeclaration, SubagentStatusPayload } from '@nexus/wire';
 import { HOST_TOOL_TIMEOUT_ERROR } from '@nexus/wire';
 
+import { firstDecisionType } from './approval-reply.js';
 import {
   BoundedQueue,
   DEFAULT_DOWNLINK_MAX_BYTES,
@@ -3491,7 +3492,7 @@ export class ThreadPump {
     if (response === undefined) {
       outcome = 'cancelled';
     } else {
-      const type = (response as { decisions?: { type?: unknown }[] } | null)?.decisions?.[0]?.type;
+      const type = firstDecisionType(response);
       if (type === 'approve') outcome = 'allowed-once';
       else if (type === 'reject') outcome = 'rejected';
       else outcome = 'unavailable';

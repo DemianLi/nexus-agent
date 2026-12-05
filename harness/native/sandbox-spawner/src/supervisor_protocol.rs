@@ -41,7 +41,7 @@ pub enum ConversationCommand {
     Drain,
     /// 只給組合行程：同一對裡葉子行程現在的 pid，以最後收到的一則為準；組合行程只認這個 pid 的連線。監督行程目前還不送（#2583）。
     Leaf { pid: u32 },
-    /// 只給組合行程：人核准了這條對話的 `interrupt_id`（[`FrontRequest::Approve`]）。組合行程記下之後回 [`ConversationReport::Approved`]，帶回 `request`。
+    /// 只給組合行程：人核准了這條對話的 `interrupt_id`（[`FrontRequest::Approve`]）。組合行程交給核准帳本（沒開就不記）之後回 [`ConversationReport::Approved`]，帶回 `request`。
     Approve { request: u32, interrupt_id: Vec<u8> },
 }
 
@@ -183,7 +183,7 @@ pub enum FrontEvent {
         rss_kib: u32,
         deaths: [u32; DEATH_CAUSES],
     },
-    /// 回 [`FrontRequest::Approve`]：這條 thread 的組合行程記下了。沒有組合行程可記的（不成對，或那一對不在）由監督行程直接回。
+    /// 回 [`FrontRequest::Approve`]：這條 thread 的組合行程回了（它開著核准帳本才記）。沒有可交的組合行程（不成對、那一對不在、還沒送 `hello` 或正在收）由監督行程直接回。
     Approved { request: u32 },
 }
 

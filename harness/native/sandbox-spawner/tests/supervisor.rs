@@ -3765,7 +3765,6 @@ fn a_pair_is_up_on_the_composition_socket_and_reaches_the_leaf() {
     assert!(pair_audit(&h).is_empty());
 }
 
-/// 核准走控制通道到這條 thread 的組合行程，回條是它的 `approved` 轉回來的：停住它就沒有回條。沒有組合行程的 thread，監督行程直接回（#2572）。
 #[test]
 fn an_approval_is_acknowledged_by_the_composition_of_that_thread() {
     let mut h = Harness::start(paired());

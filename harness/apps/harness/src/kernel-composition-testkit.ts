@@ -148,7 +148,6 @@ export class Composition {
     this.#send({ type: 'bind', threadId });
   }
 
-  /** 監督行程轉來的人的核准：送出，等組合行程回 `approved`。 */
   async approve(interruptId: string): Promise<void> {
     const answered = (): number => this.reports.filter((type) => type === 'approved').length;
     const before = answered();

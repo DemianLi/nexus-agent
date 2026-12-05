@@ -20,8 +20,8 @@
 //! - `approval/asked` 用掉一格工具名與 `callId` 都相同的，它的 `id` 從此開著；沒有這樣的格子就對不上。
 //!   `request_sandbox_escalation` 不經閘門，不要格子。
 //! - `approval/decided` 的 `id` 要開著，對上就結掉；結掉的 `id` 之後可以再開。
-//! - `decided` 的結局是 `allowed-once` 時，那個 `id` 要先收過人的核准（監督行程轉來的 `approve`），沒收過就對不上。
-//!   一次核准抵一顆 `decided`；別的結局不看。
+//! - `decided` 的結局是 `allowed-once` 時，那個 `id` 要先收過人的核准（監督行程轉來的 `approve`），沒收過就對不上、那個 `id` 也結掉。
+//!   不論結局，`decided` 都用掉那個 `id` 收過的每一次核准；只有 `allowed-once` 要求收過。
 //! - 三張表各留 256 筆，滿了丟最舊的；葉子斷線全丟。
 
 use crate::approval::{decide, parse_rule_set, settle, Call, Channel, Policy, Refusal};
