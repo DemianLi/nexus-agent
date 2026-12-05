@@ -350,6 +350,7 @@ export async function mountServer(thread: ToolThread, declared: McpConfig): Prom
     await applyShared(thread, config, await pool.acquire(config, elicitation, credentials));
     return;
   }
+  let hostClient: HostMcpClient | undefined;
   const attempts = attemptsOn(
     config,
     elicitation,
@@ -364,6 +365,7 @@ export async function mountServer(thread: ToolThread, declared: McpConfig): Prom
             },
           });
           track(client as never);
+          hostClient = client;
           return client as never;
         }
       : undefined,
@@ -431,7 +433,7 @@ export async function mountServer(thread: ToolThread, declared: McpConfig): Prom
     // 所以改在每次模型呼叫前把它們從請求的工具清單拿掉，見 `@nexus/mcp-pool` 的 `supervisor.ts` 檔頭偏離 4）。
     registered.push(
       thread.admit(
-        hiddenAfterGiveUp(names, () => current.gaveUp),
+        hiddenAfterGiveUp(names, () => current.gaveUp || hostClient?.hidden === true),
         {
           name: `mcp-tools-guard:${serverName}`,
         },

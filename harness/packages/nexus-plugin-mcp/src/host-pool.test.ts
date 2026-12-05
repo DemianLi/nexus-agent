@@ -158,6 +158,29 @@ describe('HostMcpClient.open', () => {
   });
 });
 
+describe('HostMcpClient 的 hidden', () => {
+  it('照清單文件起始，之後照 open 推的 state；重新 open 用新那一份的文件', async () => {
+    const doc = { tools: [], instructions: '', warning: null, hidden: true };
+    const host = fakeHost({ doc });
+    const client = await HostMcpClient.open(host.caller, { server, elicitation: false });
+    expect(client.hidden).toBe(true);
+    const first = host.opens()[0];
+    first?.options.onChunk?.({ state: { hidden: false } });
+    expect(client.hidden).toBe(false);
+    first?.options.onChunk?.({ state: { hidden: true } });
+    expect(client.hidden).toBe(true);
+
+    doc.hidden = false;
+    first?.reject(new HostError('host_lost', '宿主重起'));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    host.fireReady();
+    expect(host.opens()).toHaveLength(2);
+    expect(client.hidden).toBe(false);
+    first?.options.onChunk?.({ state: { hidden: true } });
+    expect(client.hidden).toBe(false);
+  });
+});
+
 describe('HostMcpClient 的呼叫', () => {
   it('call 指到 open 的編號，params 是 JSON 文字，結果拼回', async () => {
     const host = fakeHost({

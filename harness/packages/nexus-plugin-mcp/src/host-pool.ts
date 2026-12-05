@@ -6,6 +6,7 @@
  * `connectGeneration`、`toolCallOf`、`Supervisor`、資源來源都不知道連線在宿主那邊。
  *
  * **兩層重連，各管各的**：宿主自己對 MCP server 退避重連（空窗裡的呼叫回 `server is disconnected`，綁定不變、不通知這一側）；
+ * 例外是停用、放棄與恢復：宿主在掛著的 `open` 上推 `{ state: { hidden } }`，這一側記在 {@link HostMcpClient.hidden}。
  * 綁定沒了（宿主的 `open` 呼叫結束，包括宿主連線斷了）之後，這一側在宿主連線回來（`onReady`）或下一次呼叫進來時重新 `open`，同一時間只有一個（單飛）。所以這個 client 只在自己 `close()` 時呼叫 `onclose`（SDK 的 client 也是；
  * TS 的 `Supervisor` 靠它確認這一代關掉了），宿主重起、server 掉線都不呼叫，`Supervisor` 不會因此重連，也不吃那一列的 `reconnect` 設定。
  *
@@ -71,6 +72,8 @@ interface OpenDocument {
   readonly tools: readonly Tool[];
   readonly instructions: string;
   readonly warning: string | null;
+  /** 開的當下這一台的工具要不要藏著。 */
+  readonly hidden?: boolean;
 }
 
 /** 拼塊時核對的摘要。 */
@@ -182,6 +185,7 @@ export class HostMcpClient {
   readonly #waiters = new Set<() => void>();
   /** 第一次 `open` 的清單；之後重新 `open` 回的不蓋它（宿主可能回空清單加 `warning`）。 */
   #document: OpenDocument | undefined;
+  #hidden = false;
   /** 當前綁定的呼叫編號；空窗（還沒綁、宿主斷線）是 `undefined`。 */
   #bound: number | undefined;
   /** 下一次重新 `open` 失敗後，等綁定的呼叫隔多久再試。 */
@@ -223,6 +227,11 @@ export class HostMcpClient {
     return client;
   }
 
+  /** 宿主說這一台的工具現在要藏起來（停用或放棄重連）。照最後一次 `open` 的清單文件與它之後推的 `state`。 */
+  get hidden(): boolean {
+    return this.#hidden;
+  }
+
   /** 發一次 `open`，ready 時回清單；ready 之後的結局（斷線、取消）在背景處理，只清自己那一次的綁定。 */
   #openOnce(): Promise<OpenDocument> {
     const attempt = ++this.#attempts;
@@ -261,13 +270,21 @@ export class HostMcpClient {
                 text.push(chunk);
                 return;
               }
-              const summary = (chunk as { ready?: unknown } | null)?.ready;
+              const { ready: summary, state } = (chunk ?? {}) as {
+                ready?: unknown;
+                state?: { hidden?: unknown };
+              };
+              if (ready && typeof state?.hidden === 'boolean') {
+                if (attempt === this.#attempts) this.#hidden = state.hidden;
+                return;
+              }
               if (!isSummary(summary)) throw new Error('宿主 open 送來認不得的塊');
               const document = JSON.parse(text.text(summary)) as OpenDocument;
               ready = true;
               if (attempt === this.#attempts) {
                 if (this.#bound !== undefined) this.#stale.add(this.#bound);
                 this.#bound = id;
+                this.#hidden = document.hidden === true;
               }
               this.#wake();
               resolve(document);
