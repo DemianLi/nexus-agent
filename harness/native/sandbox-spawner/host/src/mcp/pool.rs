@@ -417,7 +417,7 @@ impl<G: Generation> Drop for Shared<G> {
 pub struct Acquired<G: Generation> {
     pub shared: Arc<Shared<G>>,
     /// 第一次連線失敗或等到期限還沒落定時的錯誤；第一次連線成功才是 `None`。
-    /// 第一次失敗、之後重連上的那一份，之後的取用照樣帶第一次的錯，同 TS。
+    /// 同一個監督者之內，第一次失敗、之後重連上的那一份，之後的取用照樣帶第一次的錯，同 TS。
     pub error: Option<String>,
 }
 

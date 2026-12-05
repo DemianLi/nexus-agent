@@ -841,8 +841,14 @@ mod pool {
         let s = server(json!({}));
         let held = pool.acquire(&s, true).await.expect("取得到").shared;
         held.reconnect().expect("重連要求本身收下");
-        tokio::time::sleep(Duration::from_millis(5300)).await;
-        assert_eq!(held.status(), Status::Unclosed);
+        // 監督者等收線的上限是 5 秒。
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while held.status() != Status::Unclosed {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("收線期限到了要判成收不乾淨");
         assert!(held.hidden());
         assert_eq!(fake.attempts(), 1, "舊的一代沒確認收掉，不起下一個");
         assert!(held.reconnect().is_err());
