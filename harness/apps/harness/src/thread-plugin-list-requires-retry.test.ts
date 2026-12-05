@@ -7,31 +7,25 @@
  * 「被重試」的觀察量是 `read()` 交出的那一列有沒有被標成停用——標了就是記憶說「已知掉了、這一條不組裝」。
  */
 
-import { chmodSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { chmodSync } from 'node:fs';
 
 import type { PluginEntry } from '@nexus/core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { changePlugin } from './plugin-change.js';
 import { loadDefaultPlugins } from './plugin-config.js';
 import type { LoadedPluginConfig } from './plugin-config.js';
 import { appendRaw } from './plugin-journal.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 import { createThreadPluginList } from './thread-plugin-list.js';
 import type { ThreadPluginList } from './thread-plugin-list.js';
 
-const temporary: string[] = [];
-afterEach(() => {
-  for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
-});
-
+const { tempDir } = useTempDirs();
 type Stage = 'module' | 'config' | 'apply' | 'requires';
 
 async function reader(stage: Stage) {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-requires-retry-unit-'));
-  temporary.push(dir);
+  const dir = tempDir('nexus-requires-retry-unit-');
   chmodSync(dir, 0o700);
   const env = { [HARNESS_HOME_ENV]: dir };
   const startup = await loadDefaultPlugins({ serve: true, env, warn: () => {} });

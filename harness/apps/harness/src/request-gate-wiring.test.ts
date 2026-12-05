@@ -19,9 +19,7 @@
  * **零憑證、零外部連線。**
  */
 
-import { createServer } from 'node:http';
-import type { IncomingMessage, Server, ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import type { ServerResponse } from 'node:http';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -30,6 +28,7 @@ import { HumanMessage } from '@langchain/core/messages';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { liveSubagentModelFor } from './assembly-root.js';
+import { listenHttp, replyCompletion, sseChunk } from './fake-openai.testkit.js';
 import { bodyLog, serveClient, TIME_CONTEXT_OFF_PATCH_ROWS } from './fixtures.js';
 import { DEFAULT_LIVE_MODEL_ENTRY, LIVE_API_KEY_ENV } from './live-model.js';
 import { RequestGate } from './request-gate.js';
@@ -70,7 +69,7 @@ async function startEndpoint(): Promise<Endpoint> {
     sub: { active: false, waiting: [] },
   };
   const sockets = new Set<ServerResponse>();
-  const server: Server = createServer((request: IncomingMessage, response: ServerResponse) => {
+  const { baseUrl, close } = await listenHttp((request, response) => {
     const chunks: Buffer[] = [];
     request.on('data', (chunk: Buffer) => chunks.push(chunk));
     request.on('end', () => {
@@ -112,13 +111,10 @@ async function startEndpoint(): Promise<Endpoint> {
             },
           };
           const piece = (delta: Record<string, unknown>, reason: string | null): string =>
-            `data: ${JSON.stringify({
-              id,
-              object: 'chat.completion.chunk',
-              created: 0,
-              model: body.model,
-              choices: [{ index: 0, delta, finish_reason: reason }],
-            })}\n\n`;
+            sseChunk(
+              { id, model: body.model },
+              { choices: [{ index: 0, delta, finish_reason: reason }] },
+            );
           response.writeHead(200, { 'content-type': 'text/event-stream' });
           response.write(piece({ role: 'assistant', content: '' }, null));
           response.write(piece({ tool_calls: [{ index: 0, ...call }] }, null));
@@ -127,29 +123,14 @@ async function startEndpoint(): Promise<Endpoint> {
           return;
         }
         if (body.stream !== true) {
-          response.writeHead(200, { 'content-type': 'application/json' });
-          response.end(
-            JSON.stringify({
-              id,
-              object: 'chat.completion',
-              created: 0,
-              model: body.model,
-              choices: [
-                { index: 0, message: { role: 'assistant', content: text }, finish_reason: 'stop' },
-              ],
-              usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-            }),
-          );
+          replyCompletion(response, { id, model: body.model, content: text });
           return;
         }
         const chunk = (delta: Record<string, unknown>, finish: string | null): string =>
-          `data: ${JSON.stringify({
-            id,
-            object: 'chat.completion.chunk',
-            created: 0,
-            model: body.model,
-            choices: [{ index: 0, delta, finish_reason: finish }],
-          })}\n\n`;
+          sseChunk(
+            { id, model: body.model },
+            { choices: [{ index: 0, delta, finish_reason: finish }] },
+          );
         response.writeHead(200, { 'content-type': 'text/event-stream' });
         response.write(chunk({ role: 'assistant', content: text }, null));
         response.write(chunk({}, 'stop'));
@@ -160,10 +141,8 @@ async function startEndpoint(): Promise<Endpoint> {
       else reply();
     });
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-  const { port } = server.address() as AddressInfo;
   return {
-    baseUrl: `http://127.0.0.1:${port}/v1`,
+    baseUrl,
     seen,
     hold(which) {
       held[which].active = true;
@@ -174,8 +153,7 @@ async function startEndpoint(): Promise<Endpoint> {
     },
     async close() {
       for (const response of sockets) response.destroy();
-      server.closeAllConnections();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await close({ closeAllConnections: true });
     },
   };
 }

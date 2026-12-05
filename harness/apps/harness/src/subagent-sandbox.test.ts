@@ -19,8 +19,7 @@
  * **零憑證、零外部連線**：模型是 `ScriptedChatModel`，它的輪數由 root 與子代理依序吃掉。
  */
 
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { BaseMessage } from '@langchain/core/messages';
 import { tool } from '@langchain/core/tools';
@@ -29,7 +28,7 @@ import type { PluginEntry } from '@nexus/core';
 import { createHostServicesPlugin } from '@nexus/core';
 import type { Event } from '@nexus/wire';
 import type { SandboxModeHandle } from '@nexus/fs';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { createSandboxModeAccess } from './sandbox-mode-access.js';
@@ -53,6 +52,7 @@ import {
 } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedToolCall, ScriptedTurn } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 import { ThreadPump } from './thread-pump.js';
 import type { PumpAgent } from './thread-pump.js';
 
@@ -169,12 +169,9 @@ async function exists(path: string): Promise<boolean> {
 describe('子代理的沙箱模式', () => {
   let root: string;
 
-  beforeEach(async () => {
-    root = await mkdtemp(join(tmpdir(), 'nexus-subagent-sandbox-'));
-  });
-
-  afterEach(async () => {
-    await rm(root, { recursive: true, force: true });
+  const { tempDir } = useTempDirs();
+  beforeEach(() => {
+    root = tempDir('nexus-subagent-sandbox-');
   });
 
   /**

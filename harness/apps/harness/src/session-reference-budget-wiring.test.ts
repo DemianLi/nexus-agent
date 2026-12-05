@@ -12,10 +12,6 @@
  * **零憑證、零外部連線。**
  */
 
-import { createServer } from 'node:http';
-import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
-
 import { AIMessage } from '@langchain/core/messages';
 import { MemorySaver } from '@langchain/langgraph';
 import { SESSION_LOG_FORMAT_VERSION, SessionLog, toLoggedMessage } from '@nexus/core';
@@ -25,6 +21,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
 import { ambientCredentials } from './credentials.js';
+import { listenHttp, sseChunk } from './fake-openai.testkit.js';
 import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
 import { createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
 import { createModelSelectionHost, createModelSelectionPlugin } from './model-selection-host.js';
@@ -48,12 +45,12 @@ interface Recorded {
   readonly messages: { role: string; content: unknown }[];
 }
 
-let upstream: Server;
+let upstream: Awaited<ReturnType<typeof listenHttp>>;
 let requests: Recorded[];
 
 beforeEach(async () => {
   requests = [];
-  upstream = createServer((req, res) => {
+  upstream = await listenHttp((req, res) => {
     let body = '';
     req.on('data', (chunk: Buffer) => (body += chunk.toString()));
     req.on('end', () => {
@@ -64,30 +61,25 @@ beforeEach(async () => {
       requests.push({ model: parsed.model, messages: parsed.messages ?? [] });
       const index = requests.length;
       const chunk = (delta: Record<string, unknown>, finish: string | null = null) =>
-        `data: ${JSON.stringify({
-          id: `resp_${index}`,
-          object: 'chat.completion.chunk',
-          created: 0,
-          model: 'fake',
-          choices: [{ index: 0, delta, finish_reason: finish }],
-        })}\n\n`;
+        sseChunk(
+          { id: `resp_${index}` },
+          { choices: [{ index: 0, delta, finish_reason: finish }] },
+        );
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       res.write(chunk({ role: 'assistant', content: '收到。' }));
       res.write(chunk({}, 'stop'));
       res.end('data: [DONE]\n\n');
     });
   });
-  await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', () => resolve()));
 });
 
 afterEach(async () => {
-  await new Promise<void>((resolve) => upstream.close(() => resolve()));
+  await upstream.close();
 });
 
 function liveConfig(modelId: 'small' | 'big') {
-  const { port } = upstream.address() as AddressInfo;
   return liveModelConfigSchema.parse({
-    baseUrl: `http://127.0.0.1:${port}/v1`,
+    baseUrl: upstream.baseUrl,
     modelId,
     retryPolicy: { mode: 'normal', maxRetries: 0 },
     models: [

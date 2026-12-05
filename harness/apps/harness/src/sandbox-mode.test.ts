@@ -19,16 +19,14 @@
  * **沒有**多出東西。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createCliAgent } from './assembly-root.js';
 import { toAgentInvocation } from './messages.js';
 import { PERMISSION_COMMAND_NAME } from '@nexus/permission-presets';
 import type { ScriptedChatModel } from './scripted-model.js';
 import { shippedPlugins, withScriptedModel } from './fixtures.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 const shipped = await shippedPlugins();
 
@@ -57,12 +55,9 @@ function systemPrompt(model: ScriptedChatModel): string {
 describe('一次切換搬得動兩個消費者', () => {
   let root: string;
 
-  beforeEach(async () => {
-    root = await mkdtemp(join(tmpdir(), 'nexus-sandbox-switch-'));
-  });
-
-  afterEach(async () => {
-    await rm(root, { recursive: true, force: true });
+  const { tempDir } = useTempDirs();
+  beforeEach(() => {
+    root = tempDir('nexus-sandbox-switch-');
   });
 
   it('`/permission read-only` 之後 `write_file` 被擋，而且下一輪的提示句也換成 read-only', async () => {
@@ -122,12 +117,9 @@ describe('一次切換搬得動兩個消費者', () => {
 describe('組裝起來之後', () => {
   let root: string;
 
-  beforeEach(async () => {
-    root = await mkdtemp(join(tmpdir(), 'nexus-sandbox-assembly-'));
-  });
-
-  afterEach(async () => {
-    await rm(root, { recursive: true, force: true });
+  const { tempDir } = useTempDirs();
+  beforeEach(() => {
+    root = tempDir('nexus-sandbox-assembly-');
   });
 
   it('掛了 --workspace 的組裝有 `/permission`（沒有 `/sandbox`），日誌上也有那顆起始值與起始組合', async () => {

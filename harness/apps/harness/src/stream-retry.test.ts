@@ -8,9 +8,7 @@
  * **零憑證**：對手方是本機的假端點；金鑰是假的，只為了過工廠的「缺 key 當場失敗」。
  */
 
-import { createServer } from 'node:http';
 import type { ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { tool } from '@langchain/core/tools';
 import { MemorySaver } from '@langchain/langgraph';
 import { deriveTokenUsage } from '@nexus/core';
@@ -28,6 +26,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { STREAM_RETRY_SIGNAL, streamRetrySignalOf } from '@nexus/core';
 import { createNexusAgent } from './agent-factory.js';
+import { listenHttp, sseChunk } from './fake-openai.testkit.js';
 import { createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
 import { liveModelConfigSchema } from './settings/live-model.js';
 import { ThreadPump } from './thread-pump.js';
@@ -68,27 +67,20 @@ const DENSE = 300;
 
 /** 每個 chunk 帶所屬請求的編號當 id：兩次嘗試的 id 不同，作廢記號指對了哪一則才分得出來。 */
 const chunk = (id: string, delta: Record<string, unknown>, finish: string | null = null): string =>
-  `data: ${JSON.stringify({
-    id,
-    object: 'chat.completion.chunk',
-    created: 0,
-    model: 'fake',
-    choices: [{ index: 0, delta, finish_reason: finish }],
-  })}\n\n`;
+  sseChunk({ id }, { choices: [{ index: 0, delta, finish_reason: finish }] });
 
 const usageChunk = (id: string, prompt: number, completion: number): string =>
-  `data: ${JSON.stringify({
-    id,
-    object: 'chat.completion.chunk',
-    created: 0,
-    model: 'fake',
-    choices: [],
-    usage: {
-      prompt_tokens: prompt,
-      completion_tokens: completion,
-      total_tokens: prompt + completion,
+  sseChunk(
+    { id },
+    {
+      choices: [],
+      usage: {
+        prompt_tokens: prompt,
+        completion_tokens: completion,
+        total_tokens: prompt + completion,
+      },
     },
-  })}\n\n`;
+  );
 
 const envelope = (code: number): string =>
   `data: ${JSON.stringify({ error: { message: '上游出事了', type: 'upstream', code } })}\n\n`;
@@ -96,7 +88,7 @@ const envelope = (code: number): string =>
 /** 照劇本演的假 OpenAI 端點。劇本用完之後的請求一律演 `ok`。 */
 async function scriptedOpenAi(script: readonly Act[]) {
   let hits = 0;
-  const server = createServer((req, res: ServerResponse) => {
+  const { baseUrl, close } = await listenHttp((req, res: ServerResponse) => {
     const act = script[hits] ?? 'ok';
     hits += 1;
     const id = `chatcmpl-${hits}`;
@@ -179,16 +171,10 @@ async function scriptedOpenAi(script: readonly Act[]) {
       res.end('data: [DONE]\n\n');
     }, 30);
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-  const { port } = server.address() as AddressInfo;
   return {
-    baseUrl: `http://127.0.0.1:${port}/v1`,
+    baseUrl,
     hits: () => hits,
-    close: () =>
-      new Promise<void>((resolve) => {
-        server.closeAllConnections();
-        server.close(() => resolve());
-      }),
+    close: () => close({ closeAllConnections: true }),
   };
 }
 

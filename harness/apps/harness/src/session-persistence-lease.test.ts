@@ -8,10 +8,6 @@
  * （「多半是另一個行程還開著它」，其實握著的是 serve 自己）。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
 import {
   SESSION_LOG_FORMAT_VERSION,
   attachSessionPersistence,
@@ -19,16 +15,15 @@ import {
   SessionRegistry,
 } from '@nexus/core';
 import type { SessionEvent, SessionStore, StoredSession, StoredSessionHeader } from '@nexus/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { openJsonlSessionStore } from './jsonl-session-store.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 let dir: string;
-beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'nexus-flush-aggregate-'));
-});
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
+const { tempDir } = useTempDirs();
+beforeEach(() => {
+  dir = tempDir('nexus-flush-aggregate-');
 });
 
 function header(id: string): StoredSessionHeader {

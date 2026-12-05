@@ -20,20 +20,9 @@
  */
 
 import { createHash } from 'node:crypto';
-import { createServer } from 'node:http';
 import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import {
-  chmodSync,
-  existsSync,
-  mkdtempSync,
-  readdirSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
+import { chmodSync, existsSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 
@@ -43,6 +32,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 
 import { runCli } from './cli.js';
+import { listenHttp, sseChunk } from './fake-openai.testkit.js';
 import { foldTurn, serveClient } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { legacyTwoFilePathsIn, projectKey, sessionPathsIn } from './jsonl-session-store.js';
@@ -61,23 +51,22 @@ import {
   resolveSessionHeaderMetadata,
 } from './session-header-metadata.js';
 import { stableStringify } from './stable-stringify.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 /** 長得像金鑰的值：`sk-` 開頭、夠長、夠亂。任何一處原文出現它就是漏了。 */
 const CANARY = 'sk-nexus-canary-1025-9f8e7d6c5b4a39281706f5e4d3c2b1a0';
 
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 let running: RunningServe | undefined;
 
 afterEach(async () => {
   await running?.close();
   running = undefined;
   vi.unstubAllEnvs();
-  for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
 function privateDir(prefix: string): string {
-  const root = mkdtempSync(join(tmpdir(), prefix));
-  temporary.push(root);
+  const root = tempDir(prefix);
   chmodSync(root, 0o700);
   return root;
 }
@@ -547,18 +536,19 @@ describe('serve：寫上磁碟的 header', () => {
   /** 本機假端點：回一句話就收。每次的 id 都不同（同 id 的 AI 訊息會被 reducer 取代）。 */
   async function startEndpoint(): Promise<{ server: Server; baseUrl: string }> {
     let next = 0;
-    const server = createServer((request, response) => {
+    const { server, baseUrl } = await listenHttp((request, response) => {
       request.resume();
       request.on('end', () => {
         next += 1;
-        const frame = (payload: Record<string, unknown>): string =>
-          `data: ${JSON.stringify({
-            id: `chatcmpl-header-${String(next)}`,
-            object: 'chat.completion.chunk',
-            created: 1_790_000_000,
-            model: DEFAULT_LIVE_MODEL_ID,
-            ...payload,
-          })}\n\n`;
+        const frame = (payload: Parameters<typeof sseChunk>[1]): string =>
+          sseChunk(
+            {
+              id: `chatcmpl-header-${String(next)}`,
+              model: DEFAULT_LIVE_MODEL_ID,
+              created: 1_790_000_000,
+            },
+            payload,
+          );
         response.writeHead(200, { 'content-type': 'text/event-stream' });
         response.write(
           frame({ choices: [{ index: 0, delta: { role: 'assistant', content: '好' } }] }),
@@ -567,9 +557,7 @@ describe('serve：寫上磁碟的 header', () => {
         response.end('data: [DONE]\n\n');
       });
     });
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    const { port } = server.address() as AddressInfo;
-    return { server, baseUrl: `http://127.0.0.1:${String(port)}/v1` };
+    return { server, baseUrl };
   }
 
   it('帶 `--live`：記建置、插件清單（同 `--dump-config`）、雜湊與模型型錄 id，不漏金鑰樣的值', async () => {

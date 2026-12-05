@@ -5,9 +5,8 @@
  * 探針有沒有接上 `/readyz` 與 `/metrics`。測試機的磁碟滿不了，所以只換 `statfs`。
  */
 
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -15,6 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { bodyLog } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { METRICS_TOKEN_FILE } from './metrics-token.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 import { resolveThreadRootsBase } from './thread-roots.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
@@ -34,14 +34,13 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   };
 });
 
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 let running: RunningServe | undefined;
 
 afterEach(async () => {
   await running?.close();
   running = undefined;
   fullPath.value = undefined;
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 /** 起一台 serve；`full` 從 home 與測試的暫存目錄指出哪條路徑滿了。 */
@@ -49,9 +48,8 @@ async function start(
   full: (where: { home: string; base: string }) => string | undefined = () => undefined,
   extraArgs: (base: string) => string[] = () => [],
 ) {
-  const base = mkdtempSync(join(tmpdir(), 'nexus-storage-'));
+  const base = tempDir('nexus-storage-');
   chmodSync(base, 0o700);
-  temporary.push(base);
   const home = join(base, 'home');
   const cwd = join(base, 'project');
   mkdirSync(home, { mode: 0o700 });
