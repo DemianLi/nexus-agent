@@ -21,7 +21,7 @@ import { historyFrames } from './conversation-history.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import { until } from './fixtures.js';
+import { until, gate } from './fixtures.js';
 
 const FILE: AttachmentRef = {
   type: 'file',
@@ -38,12 +38,6 @@ const IMAGE: AttachmentRef = {
   height: 2,
   name: 'shot.png',
 };
-
-function gate() {
-  let open!: () => void;
-  const opened = new Promise<void>((resolve) => (open = resolve));
-  return { open, opened };
-}
 
 const POKE: ScriptedTurn = { content: '', toolCalls: [{ name: 'poke', args: {} }] };
 

@@ -24,7 +24,7 @@ import { historyPage } from './conversation-history.js';
 import { ThreadPump } from './thread-pump.js';
 import type { PumpAgent } from './thread-pump.js';
 import { fakePumpAgent } from './fake-agent.fixture.js';
-import { until } from './fixtures.js';
+import { until, gate } from './fixtures.js';
 
 const MESSAGE = {
   text: 'Agent settle-root/bg-1 sent a message: 入口在 A',
@@ -37,12 +37,6 @@ const COMPLETED = {
   method: 'lifecycle',
   params: { namespace: [], timestamp: 0, data: { event: 'completed', graph_name: 'root' } },
 };
-
-function gate() {
-  let open!: () => void;
-  const opened = new Promise<void>((resolve) => (open = resolve));
-  return { open, opened };
-}
 
 interface Step {
   /** 領插話之前先等這道門（這一段停在「跑著、還沒到工具邊界」）。 */

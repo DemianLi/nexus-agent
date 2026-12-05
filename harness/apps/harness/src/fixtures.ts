@@ -659,3 +659,9 @@ export const isRootDone = (frame: Event): boolean =>
   frame.params.namespace.length === 0 &&
   (frame.params.data as { graph_name?: unknown }).graph_name === 'root' &&
   ['completed', 'failed'].includes(String((frame.params.data as { event?: unknown }).event));
+
+export function gate() {
+  let open!: () => void;
+  const opened = new Promise<void>((resolve) => (open = resolve));
+  return { open, opened };
+}
