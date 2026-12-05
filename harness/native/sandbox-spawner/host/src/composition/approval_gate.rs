@@ -178,6 +178,12 @@ mod tests {
     }
 
     #[test]
+    fn only_decisions_are_looked_at() {
+        let other = r#"{"type":"turn/start","data":{"id":"a","outcome":"allowed-once"}}"#;
+        assert_eq!(admit(&mut Gate::default(), &format!("{other}\n")), Ok(()));
+    }
+
+    #[test]
     fn another_spelling_of_a_decision_is_still_a_decision() {
         let spellings = [
             r#"{"type":"approval/decided","data":{"id":"a","outcome":"allowed-once"}}"#,
@@ -239,7 +245,7 @@ mod tests {
     }
 
     /// 來源日誌裡：`seq` 0 是 `a` 的 `allowed-once`，1 是 `b` 的 `rejected`，2 是別種事件、帶 `c` 的
-    /// `allowed-once`，3 的 `id` 是數字，4 的 `e` 深到解不開，最後是 `d` 的 `allowed-once`、沒有換行。
+    /// `allowed-once`，3 的 `id` 是數字，4 的 `e` 深到解不開，5 的 `seq` 寫成 `5.0`，最後是 `d` 的、沒有換行。
     fn forked(tag: &str) -> Forked {
         let root = std::env::temp_dir().join(format!("ngate-{tag}-{}", std::process::id()));
         let directory = root.join("parent");
@@ -258,9 +264,10 @@ mod tests {
         let unreadable = format!(
             r#"{{"type":"approval/decided","seq":4,"time":1,"data":{{"id":"e","outcome":"allowed-once","x":{deep}}}}}"#
         );
-        let torn = allowed(5, "d");
+        let fractional = r#"{"type":"approval/decided","seq":5.0,"time":1,"data":{"id":"f","outcome":"allowed-once"}}"#;
+        let torn = allowed(6, "d");
         let body = format!(
-            "{}{}{other}\n{numbered}\n{unreadable}\n{}",
+            "{}{}{other}\n{numbered}\n{unreadable}\n{fractional}\n{}",
             allowed(0, "a"),
             decided_line(1, "b", "rejected"),
             torn.trim_end()
@@ -283,7 +290,15 @@ mod tests {
         let forked = forked("repeat");
         let source = &forked.source;
         assert_eq!(inherit(source, &allowed(0, "a")), Ok(()));
-        for (seq, id) in [(1, "a"), (0, "x"), (1, "b"), (2, "c"), (4, "e"), (5, "d")] {
+        for (seq, id) in [
+            (1, "a"),
+            (0, "x"),
+            (1, "b"),
+            (2, "c"),
+            (4, "e"),
+            (5, "f"),
+            (6, "d"),
+        ] {
             assert!(inherit(source, &allowed(seq, id)).is_err(), "{seq} {id}");
         }
         let unnumbered =
