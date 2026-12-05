@@ -14,6 +14,22 @@ def committed() -> dict:
     return json.loads(mod.DATA.read_text(encoding='utf-8'))
 
 
+def named(data: dict, name: str) -> dict:
+    return next(e for e in data['entries'] if e['name'] == name)
+
+
+# (案例, 只改壞一格, 要出現的訊息)
+SPOILED = (
+    ('查到卻沒有 owner', lambda d: d['entries'][0].update(owner=None), '標「查到」但沒有 owner'),
+    ('查到卻沒有 owner_source', lambda d: d['entries'][0].update(owner_source=''), '標「查到」但沒有 owner 或 owner_source'),
+    ('未知卻有 owner', lambda d: d['entries'][0].update(status='未知'), '標「未知」卻有 owner'),
+    ('status 不是那兩個詞', lambda d: d['entries'][0].update(status='大概是'), 'status 要是'),
+    ('只在開發用的相依標成會出貨', lambda d: named(d, 'typescript').update(ships=True), 'ships 判錯'),
+    ('少列一個用到它的 manifest', lambda d: named(d, 'zod')['uses'].pop(), 'uses 跟 manifest 不同'),
+    ('workspace_packages 少一個', lambda d: d['workspace_packages'].pop(), 'workspace_packages'),
+)
+
+
 class InventoryTest(unittest.TestCase):
     def test_committed_list_matches_manifests(self) -> None:
         self.assertEqual(mod.check(committed()), [])
@@ -31,60 +47,32 @@ class InventoryTest(unittest.TestCase):
         data['entries'].append(extra)
         self.assertEqual(mod.check(data), [f"清單有、manifest 沒有：{(extra['ecosystem'], extra['name'])}"])
 
-    def test_found_status_needs_owner_and_source(self) -> None:
-        data = committed()
-        data['entries'][0]['owner'] = None
-        self.assertTrue(any('標「查到」但沒有 owner' in e for e in mod.check(data)))
-
-    def test_unknown_status_must_not_carry_an_owner(self) -> None:
-        data = committed()
-        data['entries'][0]['status'] = '未知'
-        self.assertTrue(any('標「未知」卻有 owner' in e for e in mod.check(data)))
-
     def test_unknown_status_without_owner_is_accepted(self) -> None:
         data = committed()
         row = data['entries'][0]
         row.update(status='未知', owner=None, owner_source=None)
         self.assertEqual(mod.check(data), [])
 
-    def test_status_is_one_of_two_words(self) -> None:
-        data = committed()
-        data['entries'][0]['status'] = '大概是'
-        self.assertTrue(any('status 要是' in e for e in mod.check(data)))
-
     def test_dev_only_dependency_does_not_ship(self) -> None:
-        data = committed()
-        typescript = next(e for e in data['entries'] if e['name'] == 'typescript')
-        self.assertFalse(typescript['ships'])
-        typescript['ships'] = True
-        self.assertTrue(any('ships 判錯' in e for e in mod.check(data)))
+        self.assertFalse(named(committed(), 'typescript')['ships'])
 
-    def test_unlisted_manifest_use_is_reported(self) -> None:
-        data = committed()
-        zod = next(e for e in data['entries'] if e['name'] == 'zod')
-        zod['uses'].pop()
-        self.assertTrue(any('uses 跟 manifest 不同' in e for e in mod.check(data)))
+    def test_one_wrong_field_is_reported(self) -> None:
+        for case, spoil, message in SPOILED:
+            with self.subTest(case):
+                data = committed()
+                spoil(data)
+                self.assertTrue(any(message in e for e in mod.check(data)))
 
     def test_wrong_schema_is_reported(self) -> None:
         data = committed()
         data['schema'] = 2
         self.assertEqual(mod.check(data), ['schema 不是 1：2'])
 
-    def test_workspace_packages_must_match_manifest_names(self) -> None:
-        data = committed()
-        data['workspace_packages'].pop()
-        self.assertTrue(any('workspace_packages' in e for e in mod.check(data)))
-
     def test_duplicate_entry_is_reported(self) -> None:
         data = committed()
         data['entries'].append(copy.deepcopy(data['entries'][0]))
         key = (data['entries'][0]['ecosystem'], data['entries'][0]['name'])
         self.assertEqual(mod.check(data), [f'{key} 重複'])
-
-    def test_found_status_needs_owner_source_too(self) -> None:
-        data = committed()
-        data['entries'][0]['owner_source'] = ''
-        self.assertTrue(any('標「查到」但沒有 owner 或 owner_source' in e for e in mod.check(data)))
 
 
 def write_json(path: Path, value: dict) -> None:
