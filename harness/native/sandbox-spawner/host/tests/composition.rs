@@ -1297,8 +1297,23 @@ fn asked(seq: u64, id: &str, tool: &str, call: &str) -> String {
 }
 
 fn decided(seq: u64, id: &str) -> String {
-    let data = serde_json::json!({ "id": id, "outcome": "allowed-once" });
+    decided_as(seq, id, "allowed-once")
+}
+
+fn decided_as(seq: u64, id: &str, outcome: &str) -> String {
+    let data = serde_json::json!({ "id": id, "outcome": outcome });
     audit_event(seq, "approval/decided", data)
+}
+
+fn approve(rig: &mut Rig, request: u32, id: &str) {
+    rig.command(&ConversationCommand::Approve {
+        request,
+        interrupt_id: id.as_bytes().to_vec(),
+    });
+    assert_eq!(
+        rig.next_but_heartbeats(),
+        ConversationReport::Approved { request }
+    );
 }
 
 fn mismatches(rig: &Rig) -> Vec<String> {
@@ -1314,7 +1329,7 @@ fn mismatches(rig: &Rig) -> Vec<String> {
 
 #[test]
 fn approval_lines_in_the_log_are_checked_against_what_was_judged() {
-    let (rig, mut leaf) = writing_with("ledger", true);
+    let (mut rig, mut leaf) = writing_with("ledger", true);
     let log = leaf.create_log(&rig, 1);
     let gates = serde_json::json!({ "chain": 1, "gates": [{ "rules": [
         { "match": { "kind": "any" }, "decision": "ask", "reason": ["看看"] }
@@ -1337,6 +1352,7 @@ fn approval_lines_in_the_log_are_checked_against_what_was_judged() {
     append(&mut leaf, 4, head.into(), true);
     append(&mut leaf, 5, tail.into(), false);
     judge(&mut leaf, 6, "c1", "ask", true);
+    approve(&mut rig, 1, "a1");
     append(
         &mut leaf,
         7,
@@ -1345,7 +1361,7 @@ fn approval_lines_in_the_log_are_checked_against_what_was_judged() {
     );
 
     judge(&mut leaf, 8, "c2", "never", true);
-    let refused = asked(3, "a3", "w", "c2") + &decided(4, "a3");
+    let refused = asked(3, "a3", "w", "c2") + &decided_as(4, "a3", "rejected");
     append(&mut leaf, 9, refused, false);
 
     judge(&mut leaf, 10, "c3", "ask", false);
@@ -1353,14 +1369,36 @@ fn approval_lines_in_the_log_are_checked_against_what_was_judged() {
     append(&mut leaf, 12, asked(6, "a5", "x", "c3"), false);
 
     let escalation = asked(7, "a6", "request_sandbox_escalation", "c4") + &decided(8, "a6");
+    approve(&mut rig, 2, "a6");
     append(&mut leaf, 13, escalation, false);
     append(&mut leaf, 14, decided(9, "a1"), false);
+    append(&mut leaf, 15, decided_as(10, "a1", "rejected"), false);
+
+    judge(&mut leaf, 16, "c5", "ask", false);
+    approve(&mut rig, 3, "someone-else");
+    let forged =
+        asked(11, "a7", "w", "c5") + &decided(12, "a7") + &decided_as(13, "a7", "rejected");
+    append(&mut leaf, 17, forged, false);
+
+    for (id, call_id) in [(18, "c6"), (19, "c7"), (20, "c8")] {
+        judge(&mut leaf, id, call_id, "ask", false);
+    }
+    approve(&mut rig, 4, "a8");
+    approve(&mut rig, 5, "a9");
+    let asks =
+        asked(14, "a8", "w", "c6") + &asked(15, "a9", "w", "c7") + &asked(16, "a10", "w", "c8");
+    let decisions = decided(17, "a10") + &decided(18, "a8") + &decided(19, "a9");
+    append(&mut leaf, 21, asks + &decisions, false);
 
     let expected = [
         "approval/asked a2（\"w\"）沒有判過要問",
         "approval/asked a4（\"w\"）沒有判過要問",
         "approval/asked a5（\"x\"）沒有判過要問",
+        "approval/decided a1 是 allowed-once，但沒收過人的核准",
         "approval/decided a1 沒有開著的詢問",
+        "approval/decided a7 是 allowed-once，但沒收過人的核准",
+        "approval/decided a7 沒有開著的詢問",
+        "approval/decided a10 是 allowed-once，但沒收過人的核准",
     ];
     let deadline = Instant::now() + GUARD;
     while mismatches(&rig).len() < expected.len() && Instant::now() < deadline {
@@ -1368,7 +1406,7 @@ fn approval_lines_in_the_log_are_checked_against_what_was_judged() {
     }
     assert_eq!(mismatches(&rig), expected);
     let written = std::fs::read_to_string(log_file(&rig)).unwrap();
-    assert_eq!(written.lines().count(), 1 + 10, "對不上的行照樣寫進日誌");
+    assert_eq!(written.lines().count(), 1 + 20, "對不上的行照樣寫進日誌");
 }
 
 #[test]
@@ -1377,6 +1415,7 @@ fn without_the_ledger_flag_nothing_is_checked() {
     let log = leaf.create_log(&rig, 1);
     let payload = serde_json::json!({ "log": log, "lines": decided(0, "nobody") });
     leaf.call_log(2, "log_append", payload).unwrap();
+    approve(&mut rig, 1, "nobody");
     rig.stdin = None;
     assert!(rig.child.wait().unwrap().success());
     assert_eq!(mismatches(&rig), [""; 0]);

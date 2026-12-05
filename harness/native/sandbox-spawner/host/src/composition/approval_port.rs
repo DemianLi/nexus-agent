@@ -20,7 +20,9 @@
 //! - `approval/asked` 用掉一格工具名與 `callId` 都相同的，它的 `id` 從此開著；沒有這樣的格子就對不上。
 //!   `request_sandbox_escalation` 不經閘門，不要格子。
 //! - `approval/decided` 的 `id` 要開著，對上就結掉；結掉的 `id` 之後可以再開。
-//! - 兩張表各留 256 筆，滿了丟最舊的；葉子斷線全丟。
+//! - `decided` 的結局是 `allowed-once` 時，那個 `id` 要先收過人的核准（監督行程轉來的 `approve`），沒收過就對不上、那個 `id` 也結掉。
+//!   不論結局，`decided` 都用掉那個 `id` 收過的每一次核准；只有 `allowed-once` 要求收過。
+//! - 三張表各留 256 筆，滿了丟最舊的；葉子斷線全丟。
 
 use crate::approval::{decide, parse_rule_set, settle, Call, Channel, Policy, Refusal};
 use crate::approval::{RuleSet, Settlement};
@@ -47,6 +49,7 @@ struct Judged {
 struct Ledger {
     judged: VecDeque<Judged>,
     open: VecDeque<String>,
+    approved: VecDeque<String>,
 }
 
 impl Ledger {
@@ -77,6 +80,12 @@ impl Ledger {
                 None
             }
             "approval/decided" => {
+                let approved = self.approved.iter().any(|approved| approved == id);
+                self.approved.retain(|approved| approved != id);
+                if data["outcome"] == "allowed-once" && !approved {
+                    self.open.retain(|open| open != id);
+                    return Some(format!("{kind} {id} 是 allowed-once，但沒收過人的核准"));
+                }
                 let Some(at) = self.open.iter().position(|open| open == id) else {
                     return Some(format!("{kind} {id} 沒有開著的詢問"));
                 };
@@ -137,6 +146,14 @@ impl ApprovalPort {
         ApprovalPort {
             ledger: Some(Ledger::default()),
             ..ApprovalPort::default()
+        }
+    }
+
+    /// 監督行程轉來的：前台收到人核准了 `interrupt_id`。
+    pub fn approved(&mut self, interrupt_id: &[u8]) {
+        if let Some(ledger) = self.ledger.as_mut() {
+            let id = String::from_utf8_lossy(interrupt_id).into_owned();
+            keep(&mut ledger.approved, id);
         }
     }
 
@@ -302,6 +319,26 @@ mod tests {
     }
 
     #[test]
+    fn a_port_without_a_ledger_keeps_no_approval() {
+        let mut port = ApprovalPort::default();
+        port.approved(b"a");
+        assert!(port.ledger.is_none());
+    }
+
+    #[test]
+    fn a_full_ledger_forgets_the_oldest_approval() {
+        let mut port = asking_port();
+        for n in 0..=MAX_PENDING {
+            port.approved(format!("a{n}").as_bytes());
+        }
+        let line = br#"{"type":"approval/decided","data":{"id":"a0","outcome":"allowed-once"}}"#;
+        assert_eq!(
+            port.ledger.unwrap().record(line).as_deref(),
+            Some("approval/decided a0 是 allowed-once，但沒收過人的核准")
+        );
+    }
+
+    #[test]
     fn a_full_ledger_forgets_the_oldest_judgement() {
         let mut port = asking_port();
         for call in 0..=MAX_PENDING {
@@ -316,8 +353,14 @@ mod tests {
     fn a_disconnected_leaf_takes_its_judgements_with_it() {
         let mut port = asking_port();
         judged(&mut port, "c");
+        port.approved(b"a");
         port.disconnected();
         assert!(asked(&mut port, "c").is_some());
+        let line = br#"{"type":"approval/decided","data":{"id":"a","outcome":"allowed-once"}}"#;
+        assert_eq!(
+            port.ledger.unwrap().record(line).as_deref(),
+            Some("approval/decided a 是 allowed-once，但沒收過人的核准")
+        );
     }
 
     #[test]

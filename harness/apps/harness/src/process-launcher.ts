@@ -49,6 +49,18 @@ export const PER_THREAD_ENTRIES = {
   conversation: 'conversation-process',
 } as const;
 
+/** 前台入口的第一個參數：回答是核准時先告訴組合行程（`front-wire.ts`）。{@link supervisorLaunch} 帶它的條件跟組合行程的 `--approval-ledger` 相同。 */
+export const RECORD_APPROVALS_ARG = '--record-approvals';
+
+/** 把 {@link RECORD_APPROVALS_ARG} 從前台的參數裡拿掉，剩下的是 serve 的旗標。 */
+export function takeFrontArgv(argv: readonly string[]): {
+  readonly argv: readonly string[];
+  readonly recordApprovals: boolean;
+} {
+  const recordApprovals = argv[0] === RECORD_APPROVALS_ARG;
+  return { argv: recordApprovals ? argv.slice(1) : argv, recordApprovals };
+}
+
 /** 宿主執行檔的檔名，跟監督行程放在同一個目錄（同一個 Cargo workspace 編出來）。 */
 export const HOST_BINARY_NAME = 'nexus-host';
 
@@ -326,6 +338,7 @@ export function supervisorLaunch(input: SupervisorLaunchInput): SupervisorLaunch
   const each = (flag: string, values: readonly string[]) =>
     values.flatMap((value) => [flag, value]);
   const logRoot = input.composition === undefined ? undefined : input.sessionLogRoot;
+  const ledger = logRoot !== undefined && input.approvalLedger === true;
   return {
     file: input.supervisor,
     args: [
@@ -349,12 +362,15 @@ export function supervisorLaunch(input: SupervisorLaunchInput): SupervisorLaunch
         ? []
         : each('--composition-arg', ['--tree', input.kernelTree.file])),
       ...(logRoot === undefined ? [] : each('--composition-arg', ['--session-log-root', logRoot])),
-      ...(logRoot === undefined || input.approvalLedger !== true
-        ? []
-        : each('--composition-arg', ['--approval-ledger'])),
+      ...(ledger ? each('--composition-arg', ['--approval-ledger']) : []),
       '--front',
       input.execPath,
-      ...each('--front-arg', [...input.execArgv, input.frontEntry, ...front]),
+      ...each('--front-arg', [
+        ...input.execArgv,
+        input.frontEntry,
+        ...(ledger ? [RECORD_APPROVALS_ARG] : []),
+        ...front,
+      ]),
       '--conversation',
       input.execPath,
       ...each('--conversation-arg', [

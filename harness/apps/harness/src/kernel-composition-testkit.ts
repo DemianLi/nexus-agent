@@ -148,6 +148,17 @@ export class Composition {
     this.#send({ type: 'bind', threadId });
   }
 
+  async approve(interruptId: string): Promise<void> {
+    const answered = (): number => this.reports.filter((type) => type === 'approved').length;
+    const before = answered();
+    this.#send({ type: 'approve', request: before + 1, interruptId });
+    await until(
+      '組合行程的 approved',
+      () => answered() > before,
+      () => this.log(),
+    );
+  }
+
   #send(command: Parameters<typeof encodeConversationCommand>[0]): void {
     this.#child.stdin.write(frame(encodeConversationCommand(command)));
   }

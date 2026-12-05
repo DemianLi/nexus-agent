@@ -8,6 +8,8 @@
  *   對話行程收到之後照樣再核一次；那一道拒絕時帶回原因，`access` 稽核由前台記（對話行程沒有稽核檔）。
  * - **嵌入版的 thread 下行由前台登記**（#2489）：開線先記 `opened`，每 {@link EmbedStreamGuard.intervalMs} 拿開線時的標頭重驗一次，
  *   驗不過就切掉往對話行程的那條、記 `cut`；收掉記 `closed`。對話行程收不到 cookie，重驗只能在這裡做。
+ * - **核准先記再轉**（{@link FrontWireOptions.recordApprovals}）：`input.respond` 的回答是核准時，先經監督行程告訴那條 thread 的組合行程（{@link SupervisorClient.approve}），
+ *   拿到回條才轉送；拿不到就回可重試的錯，不轉。拒絕與其他回答直接轉。
  * - **前台自己答的**：列表、搜尋（搜之前請活著的對話行程排空，見 {@link flushLiveThreadsOverSocket}）、全域下行（不指名 thread）、`@` 的會話候選（冷讀磁碟，看不到還沒落盤的事件）；釘選與封存（整理檔只有前台一個寫的人）；`run.cancel` 在那條
  *   thread 沒有行程時（嵌入路由也一樣，本地答受理，同 single 取消一條沒在跑的）。評分一律轉送：它要寫那條 thread 的日誌，
  *   前台不載 thread，本地答只會是「還沒開過」。
@@ -29,6 +31,7 @@ import {
 
 import { randomUUID } from 'node:crypto';
 
+import { firstDecisionType } from './approval-reply.js';
 import type { EmbedAccessRoute, StreamRecord } from './embed/audit.js';
 import { IDENTITY_TABLE_STAT_INTERVAL_MS } from './embed/identities.js';
 import { EMBED_ROUTE_KINDS, withoutEmbedPrefix } from './embed/profile.js';
@@ -78,6 +81,8 @@ export interface FrontWireOptions {
   /** 轉送給一條 thread 的請求拿到了對話行程的回應（不論狀態碼；那條 thread 不一定已組裝，看路由）。前台拿它去問 plugin 綁定（`front-plugins.ts`）。 */
   readonly onForwarded?: (threadId: string) => void;
   readonly warn?: (message: string) => void;
+  /** 回答是核准時先經監督行程告訴組合行程（{@link SupervisorClient.approve}）。省略是不送。 */
+  readonly recordApprovals?: boolean;
   /** 分叉出來的子 thread 的 id；省略用 `randomUUID`（測試給固定的）。 */
   readonly newThreadId?: () => string;
 }
@@ -106,6 +111,24 @@ async function envelopeId(request: Request, route: Route): Promise<number | null
     return typeof id === 'number' ? id : null;
   } catch {
     return null;
+  }
+}
+
+async function approvedInterrupt(request: Request, route: Route): Promise<string | undefined> {
+  if (route.kind !== 'command' || route.method !== 'input.respond') return undefined;
+  try {
+    const body = (await request.clone().json()) as {
+      params?: {
+        interrupt_id?: unknown;
+        responses?: unknown;
+        response?: unknown;
+      };
+    } | null;
+    const params = body?.params;
+    if (typeof params?.interrupt_id !== 'string' || 'responses' in params) return undefined;
+    return firstDecisionType(params.response) === 'approve' ? params.interrupt_id : undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -470,6 +493,22 @@ export function createFrontWireHandler(options: FrontWireOptions): IdleSweepingW
       );
     }
     if (outcome.type !== 'up') return outcomeFailure(outcome, id, route.threadId);
+    const approved =
+      options.recordApprovals === true ? await approvedInterrupt(request, route) : undefined;
+    if (approved !== undefined) {
+      try {
+        await supervisor.approve(route.threadId, approved, request.signal);
+      } catch (error) {
+        if (request.signal.aborted) throw error;
+        return json(
+          errorResponse(
+            id,
+            'unknown_error',
+            `thread "${route.threadId}" 的核准沒有記下，這個回答沒有送出去，請重試。`,
+          ),
+        );
+      }
+    }
     const guarded =
       embedded && route.kind === 'stream' && principal.kind === 'embed' && guard !== undefined;
     // 嵌入版下行要能從這一側切：另開一支 signal，客戶端斷線或掃描切掉都中止往對話行程的那條。

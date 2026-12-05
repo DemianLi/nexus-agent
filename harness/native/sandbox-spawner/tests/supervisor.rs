@@ -274,6 +274,14 @@ impl Harness {
         });
     }
 
+    fn approve(&mut self, request: u32, thread: &str) {
+        self.request(&FrontRequest::Approve {
+            request,
+            thread_id: thread.as_bytes().to_vec(),
+            interrupt_id: b"i-1".to_vec(),
+        });
+    }
+
     fn request(&mut self, request: &FrontRequest) {
         self.front
             .as_mut()
@@ -3763,6 +3771,59 @@ fn a_pair_is_up_on_the_composition_socket_and_reaches_the_leaf() {
     // 已經 up 的再要一次：同一對。
     assert_eq!(h.up("a"), socket);
     assert!(pair_audit(&h).is_empty());
+}
+
+#[test]
+fn an_approval_is_acknowledged_by_the_composition_of_that_thread() {
+    let mut h = Harness::start(paired());
+    let socket = h.up("a");
+    let pid = composition_pid(&h, &socket);
+    kill(pid, libc::SIGSTOP);
+    h.approve(1, "a");
+    h.approve(2, "b");
+    assert_eq!(h.event(), FrontEvent::Approved { request: 2 });
+    kill(pid, libc::SIGCONT);
+    assert_eq!(h.event(), FrontEvent::Approved { request: 1 });
+}
+
+#[test]
+fn an_approval_for_a_composition_that_has_not_said_hello_is_answered_at_once() {
+    let mut h = Harness::start(Options {
+        composition: Some(example("fake_conversation")),
+        extra: vec![
+            "--composition-arg",
+            "--skip-hello",
+            "--composition-arg",
+            "--no-register",
+        ],
+        ..Options::default()
+    });
+    h.ensure("a");
+    h.approve(1, "a");
+    assert_eq!(h.event(), FrontEvent::Approved { request: 1 });
+}
+
+#[test]
+fn an_approval_for_a_composition_that_is_stopping_is_answered_at_once() {
+    let mut h = Harness::start(Options {
+        eof_grace_ms: 60_000,
+        ..paired()
+    });
+    let thread = "a,idle:0";
+    let socket = h.up_read_only(thread);
+    let pid = composition_pid(&h, &socket);
+    kill(pid, libc::SIGSTOP);
+    h.release(thread);
+    h.audit_line("\"cause\":\"evicted\"");
+    h.approve(1, thread);
+    loop {
+        match h.event() {
+            FrontEvent::Approved { request: 1 } => break,
+            FrontEvent::Down { .. } => {}
+            other => panic!("要 approved，拿到 {other:?}"),
+        }
+    }
+    kill(pid, libc::SIGKILL);
 }
 
 /// 組合行程的 `hello` 宣告 loop 在自己這裡（拿假對話行程當組合行程）：`protocol`，葉子不起。

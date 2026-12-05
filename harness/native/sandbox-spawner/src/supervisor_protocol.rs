@@ -25,7 +25,7 @@ use crate::protocol::{DecodeError, Reader, Writer};
 
 /// 控制面的協定版本。兩邊各自的常數要跟 `supervisor-vectors.json` 的 `protocolVersion` 相等（兩邊的測試各自核對）；改了任何一則訊息的格式就加一。
 /// 宿主 socket 的協定版本另算（`nexus-host` 的 `HOST_PROTOCOL_VERSION`，向量檔 `host-vectors.json`）。
-pub const PROTOCOL_VERSION: u32 = 5;
+pub const PROTOCOL_VERSION: u32 = 6;
 
 /// 宿主的 `--plugins` 檔案讀不了或解析不過時的結束碼。監督行程看它判斷插件清單壞了，所以放在兩邊共用的協定這裡。
 pub const HOST_EXIT_CONFIG: i32 = 4;
@@ -41,6 +41,8 @@ pub enum ConversationCommand {
     Drain,
     /// 只給組合行程：同一對裡葉子行程現在的 pid，以最後收到的一則為準；組合行程只認這個 pid 的連線。監督行程目前還不送（#2583）。
     Leaf { pid: u32 },
+    /// 只給組合行程：人核准了這條對話的 `interrupt_id`（[`FrontRequest::Approve`]）。組合行程交給核准帳本（沒開就不記）之後回 [`ConversationReport::Approved`]，帶回 `request`。
+    Approve { request: u32, interrupt_id: Vec<u8> },
 }
 
 /// 一輪的開始或結束。
@@ -79,6 +81,10 @@ pub enum ConversationReport {
     Heartbeat,
     /// 回 [`ConversationCommand::Drain`]：確認仍閒置，不再接新的請求，可以收了。
     Drained,
+    /// 只有組合行程送：回 [`ConversationCommand::Approve`]。
+    Approved {
+        request: u32,
+    },
 }
 
 /// 前台要一條 thread 的對話行程時，這次打開是為了什麼。
@@ -101,6 +107,13 @@ pub enum FrontRequest {
     Ensure { thread_id: Vec<u8>, open: OpenMode },
     /// 前台用完了（例如讀完歷史），這條 thread 的行程可以先收。只收只讀開啟的；已經轉成一般的（收到過 `ensure(run)` 或 `turn(begin)`）不理，照閒置時限收。
     Release { thread_id: Vec<u8> },
+    /// 人核准了 `thread_id` 上的 `interrupt_id`。前台收到帶同一個 `request` 的 [`FrontEvent::Approved`] 才把答覆轉給對話行程。
+    /// `request` 是前台自己編的號。
+    Approve {
+        request: u32,
+        thread_id: Vec<u8>,
+        interrupt_id: Vec<u8>,
+    },
 }
 
 /// 對話行程為什麼結束（設計 §6-2 的七類，加上 [`DeathCause::Protocol`]）。碼從 1 起，[`FrontEvent::Stats`] 的 `deaths` 依碼的順序排。
@@ -170,6 +183,8 @@ pub enum FrontEvent {
         rss_kib: u32,
         deaths: [u32; DEATH_CAUSES],
     },
+    /// 回 [`FrontRequest::Approve`]：這條 thread 的組合行程回了（它開著核准帳本才記）。沒有可交的組合行程（不成對、那一對不在、還沒送 `hello` 或正在收）由監督行程直接回。
+    Approved { request: u32 },
 }
 
 /// 宿主連線的身分是誰的。
@@ -242,6 +257,7 @@ const CMD_HELLO: u8 = b'w';
 const CMD_BIND: u8 = b'b';
 const CMD_DRAIN: u8 = b'd';
 const CMD_LEAF: u8 = b'l';
+const CMD_APPROVE: u8 = b'n';
 const REP_HELLO: u8 = b'V';
 const REP_READY: u8 = b'R';
 const REP_BOUND: u8 = b'B';
@@ -250,16 +266,19 @@ const REP_IDLE: u8 = b'I';
 const REP_BUSY: u8 = b'Y';
 const REP_HEARTBEAT: u8 = b'H';
 const REP_DRAINED: u8 = b'D';
+const REP_APPROVED: u8 = b'W';
 const REQ_HELLO: u8 = b'F';
 const REQ_ADMISSION_STOPPED: u8 = b'S';
 const REQ_ENSURE: u8 = b'E';
 const REQ_RELEASE: u8 = b'L';
+const REQ_APPROVE: u8 = b'A';
 const EV_HELLO: u8 = b'f';
 const EV_STOP_ADMISSION: u8 = b's';
 const EV_UP: u8 = b'u';
 const EV_DOWN: u8 = b'x';
 const EV_CAPACITY: u8 = b'c';
 const EV_STATS: u8 = b'm';
+const EV_APPROVED: u8 = b'o';
 const HCMD_HELLO: u8 = b'k';
 const HCMD_GRANT: u8 = b'a';
 const HCMD_REVOKE: u8 = b'r';
@@ -297,6 +316,14 @@ pub fn encode_conversation_command(command: &ConversationCommand) -> Vec<u8> {
             w.u8(CMD_LEAF);
             w.u32(*pid);
         }
+        ConversationCommand::Approve {
+            request,
+            interrupt_id,
+        } => {
+            w.u8(CMD_APPROVE);
+            w.u32(*request);
+            w.bytes(interrupt_id);
+        }
     }
     w.0
 }
@@ -313,6 +340,10 @@ pub fn decode_conversation_command(payload: &[u8]) -> Result<ConversationCommand
             },
             CMD_DRAIN => ConversationCommand::Drain,
             CMD_LEAF => ConversationCommand::Leaf { pid: r.u32()? },
+            CMD_APPROVE => ConversationCommand::Approve {
+                request: r.u32()?,
+                interrupt_id: r.bytes()?,
+            },
             _ => return Err(DecodeError("不認得的種類")),
         })
     })
@@ -342,6 +373,10 @@ pub fn encode_conversation_report(report: &ConversationReport) -> Vec<u8> {
         ConversationReport::Busy => w.u8(REP_BUSY),
         ConversationReport::Heartbeat => w.u8(REP_HEARTBEAT),
         ConversationReport::Drained => w.u8(REP_DRAINED),
+        ConversationReport::Approved { request } => {
+            w.u8(REP_APPROVED);
+            w.u32(*request);
+        }
     }
     w.0
 }
@@ -372,6 +407,7 @@ pub fn decode_conversation_report(payload: &[u8]) -> Result<ConversationReport, 
             REP_BUSY => ConversationReport::Busy,
             REP_HEARTBEAT => ConversationReport::Heartbeat,
             REP_DRAINED => ConversationReport::Drained,
+            REP_APPROVED => ConversationReport::Approved { request: r.u32()? },
             _ => return Err(DecodeError("不認得的種類")),
         })
     })
@@ -394,6 +430,16 @@ pub fn encode_front_request(request: &FrontRequest) -> Vec<u8> {
             w.u8(REQ_RELEASE);
             w.bytes(thread_id);
         }
+        FrontRequest::Approve {
+            request,
+            thread_id,
+            interrupt_id,
+        } => {
+            w.u8(REQ_APPROVE);
+            w.u32(*request);
+            w.bytes(thread_id);
+            w.bytes(interrupt_id);
+        }
     }
     w.0
 }
@@ -413,6 +459,11 @@ pub fn decode_front_request(payload: &[u8]) -> Result<FrontRequest, DecodeError>
             },
             REQ_RELEASE => FrontRequest::Release {
                 thread_id: r.bytes()?,
+            },
+            REQ_APPROVE => FrontRequest::Approve {
+                request: r.u32()?,
+                thread_id: r.bytes()?,
+                interrupt_id: r.bytes()?,
             },
             _ => return Err(DecodeError("不認得的種類")),
         })
@@ -462,6 +513,10 @@ pub fn encode_front_event(event: &FrontEvent) -> Vec<u8> {
                 w.u32(*count);
             }
         }
+        FrontEvent::Approved { request } => {
+            w.u8(EV_APPROVED);
+            w.u32(*request);
+        }
     }
     w.0
 }
@@ -482,6 +537,7 @@ pub fn decode_front_event(payload: &[u8]) -> Result<FrontEvent, DecodeError> {
                 thread_id: r.bytes()?,
                 cause: DeathCause::from_u8(r.u8()?).ok_or(DecodeError("不認得的死因"))?,
             },
+            EV_APPROVED => FrontEvent::Approved { request: r.u32()? },
             EV_CAPACITY => FrontEvent::Capacity {
                 thread_id: r.bytes()?,
                 current: r.u32()?,
@@ -652,6 +708,10 @@ mod tests {
             },
             ConversationCommand::Drain,
             ConversationCommand::Leaf { pid: 4242 },
+            ConversationCommand::Approve {
+                request: 7,
+                interrupt_id: b"0123456789abcdef".to_vec(),
+            },
         ]
     }
 
@@ -680,6 +740,7 @@ mod tests {
             ConversationReport::Busy,
             ConversationReport::Heartbeat,
             ConversationReport::Drained,
+            ConversationReport::Approved { request: u32::MAX },
         ]
     }
 
@@ -699,6 +760,11 @@ mod tests {
             },
             FrontRequest::Release {
                 thread_id: T.to_vec(),
+            },
+            FrontRequest::Approve {
+                request: 1,
+                thread_id: b"t-1".to_vec(),
+                interrupt_id: "é".as_bytes().to_vec(),
             },
         ]
     }
@@ -741,6 +807,7 @@ mod tests {
             rss_kib: u32::MAX,
             deaths: [1, 2, 3, 4, 5, 6, 7, 8],
         });
+        events.push(FrontEvent::Approved { request: 7 });
         events
     }
 
@@ -888,7 +955,7 @@ mod tests {
         };
         expect(
             "conversationCommands",
-            &[CMD_HELLO, CMD_BIND, CMD_DRAIN, CMD_LEAF],
+            &[CMD_HELLO, CMD_BIND, CMD_DRAIN, CMD_LEAF, CMD_APPROVE],
         );
         expect(
             "conversationReports",
@@ -901,11 +968,18 @@ mod tests {
                 REP_BUSY,
                 REP_HEARTBEAT,
                 REP_DRAINED,
+                REP_APPROVED,
             ],
         );
         expect(
             "frontRequests",
-            &[REQ_HELLO, REQ_ADMISSION_STOPPED, REQ_ENSURE, REQ_RELEASE],
+            &[
+                REQ_HELLO,
+                REQ_ADMISSION_STOPPED,
+                REQ_ENSURE,
+                REQ_RELEASE,
+                REQ_APPROVE,
+            ],
         );
         expect(
             "frontEvents",
@@ -916,6 +990,7 @@ mod tests {
                 EV_DOWN,
                 EV_CAPACITY,
                 EV_STATS,
+                EV_APPROVED,
             ],
         );
         expect(
