@@ -1,5 +1,5 @@
 /**
- * per-thread 的回合失敗計數（[#2341](https://github.com/DemianLi/nexus-agent/issues/2341)，`/metrics` 的 `nexus_turn_failures_total`）：
+ * per-thread 的回合失敗計數（`/metrics` 的 `nexus_turn_failures_total`）：
  * 一輪在對話行程裡失敗，計數在前台。
  *
  * - **推，不拉**：對話行程失敗的當下推給前台（`internalThreadPath(id, 'turn-failures')`，一條 SSE），前台照收到的累加。抓取時才去各行程
@@ -43,7 +43,6 @@ export class TurnFailureOutbox {
   readonly #pending = new Map<string, number>();
   #subscriber: ReadableStreamDefaultController<Uint8Array> | undefined;
 
-  /** 一輪失敗了。 */
   record(code: string): void {
     if (this.#subscriber !== undefined) {
       try {

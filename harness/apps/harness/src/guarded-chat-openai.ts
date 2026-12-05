@@ -8,7 +8,7 @@ export interface GuardedChatOpenAIFields extends BaseChatOpenAIFields {
 }
 
 /**
- * 模型呼叫的三個入口拋出來的錯，先過一次 {@link GuardedChatOpenAIFields.translateFailure}（[#2267](https://github.com/DemianLi/nexus-agent/issues/2267)）。
+ * 模型呼叫的三個入口拋出來的錯，先過一次 {@link GuardedChatOpenAIFields.translateFailure}。
  *
  * 放在模型物件上，不放在 `wrapModelCall`：標題那顆不在模型呼叫圖裡，而重試那一顆在 `maxRetries` 為 0 時不掛。錯誤從這裡出去之後，
  * 基座發的 `tool-error`、圍堵翻的工具結果、`turn/failed` 拿到的都是換過的。
