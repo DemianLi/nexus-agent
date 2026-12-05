@@ -539,7 +539,7 @@ export type { SpillPolicyOptions, SpillRef, SpillSaveRequest, SpillStore } from 
 export { formatSpillNotice, SPILL_RETRIEVAL_HINT } from './spill-policy.js';
 
 // 搜尋結果的筆數上限（#735）也是一對（監聽者開槽、backend 包裝截前段），只由 `foldRegistry` 組起來，主入口只公開
-// 設定與名字。
+// 設定與上限。
 export type { SearchOverflowOptions, SearchResultLimits } from './search-overflow.js';
 export { GLOB_MAX_RESULTS, GREP_MAX_LINE_BYTES, GREP_MAX_MATCHES } from './search-overflow.js';
 
