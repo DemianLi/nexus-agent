@@ -29,6 +29,7 @@ import {
 import { fakeDownlink } from '@/test/downlink';
 import { UNWIRED_WIRE_CONTRACT } from '@/test/wire-contract';
 import { memoryStorage } from '@/test/memory-storage';
+import { submitPrompt } from '@/test/submit-prompt';
 
 /**
  * 切回以前的 thread，畫面照日誌重播（[#306](https://github.com/DemianLi/nexus-agent/issues/306) 的畫面那一刀）。
@@ -275,8 +276,7 @@ describe('畫面照日誌重播', () => {
     const divider = await screen.findByRole('separator', { name: '以上是之前的對話' });
     expect(divider.textContent).toBe('');
     await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
-    fireEvent.change(screen.getByLabelText('要說的話'), { target: { value: '新的一句' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('新的一句');
     await waitFor(() => expect(transcript().at(-1)).toBe('新的一句'));
 
     const items = [...document.querySelectorAll('[data-slot="message-scroller-item"]')];
@@ -675,8 +675,7 @@ describe('進場動效與報讀', () => {
     const { client } = fakeClient(async () => ({ kind: 'ok', result: page([]) }));
     render(<App client={client} />);
     await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
-    fireEvent.change(screen.getByLabelText('要說的話'), { target: { value: '第一句' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('第一句');
 
     await waitFor(() => expect(item('第一句').classList.contains('motion-rise-in')).toBe(true));
   });

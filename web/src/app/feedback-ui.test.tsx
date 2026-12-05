@@ -19,6 +19,7 @@ import { stubCmdkLayout } from '@/test/cmdk';
 import { UNWIRED_WIRE_CONTRACT } from '@/test/wire-contract';
 import { frame, reply, setSeq } from '@/test/frame';
 import { memoryStorage } from '@/test/memory-storage';
+import { submitPrompt } from '@/test/submit-prompt';
 
 /**
  * 評分與 `/feedback` 的畫面（[#278](https://github.com/DemianLi/nexus-agent/issues/278)）。
@@ -425,8 +426,7 @@ describe('伺服器不收評分（not_supported，#1849）', () => {
     await ready();
     fireEvent.pointerEnter(buttons()[0]!);
     await waitFor(() => expect(stopped(buttons()[0]!)).toBe(true));
-    fireEvent.change(screen.getByLabelText('要說的話'), { target: { value: '/feedback' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('/feedback');
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: FEEDBACK_COPY.submit }));
     await waitFor(() => expect(fake.records).toEqual([{}]));
@@ -442,8 +442,7 @@ describe('/feedback', () => {
     render(<App client={fake.client} />);
     await ready();
 
-    fireEvent.change(screen.getByLabelText('要說的話'), { target: { value: '/feedback' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('/feedback');
     const dialog = await screen.findByRole('dialog');
     expect(fake.slashed).toEqual([]);
 
@@ -459,8 +458,7 @@ describe('/feedback', () => {
     render(<App client={fake.client} />);
     await ready();
 
-    fireEvent.change(screen.getByLabelText('要說的話'), { target: { value: '/feedback 很慢' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('/feedback 很慢');
     await waitFor(() => expect(fake.slashed).toEqual(['/feedback 很慢']));
     expect(screen.queryByRole('dialog')).toBeNull();
   });

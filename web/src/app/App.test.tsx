@@ -80,6 +80,7 @@ import {
   ONE_TURN_HISTORY,
   toastWith,
 } from '@/test/app-harness.fixture';
+import { submitPrompt } from '@/test/submit-prompt';
 
 // `serverSupportsAttachments` 的真實作回 true（#733）；這裡接到 `attachmentGate`，預設關著。這一檔沒有測試打開它。
 vi.mock('@/features/attachments/attachments', async (importOriginal) => ({
@@ -196,8 +197,7 @@ describe('對話介面', () => {
     render(<App client={client} />);
 
     await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
-    fireEvent.change(screen.getByLabelText('要說的話'), { target: { value: '記一筆。' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('記一筆。');
     await waitFor(() => expect(fake.sent).toEqual(['記一筆。']));
     expect(screen.queryByText('記一筆。')).toBeNull();
 
@@ -1042,8 +1042,7 @@ describe('斜線命令', () => {
     render(<App client={client} />);
 
     await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
-    fireEvent.change(screen.getByLabelText('要說的話'), { target: { value: '/plan' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('/plan');
 
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('計劃模式打開了'));
     // **一句都沒送給模型**，而且畫面上沒有「使用者說了 /plan」這一筆——
@@ -1063,8 +1062,7 @@ describe('斜線命令', () => {
     render(<App client={client} />);
 
     await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
-    fireEvent.change(screen.getByLabelText('要說的話'), { target: { value: '/nope' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('/nope');
 
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('不認得這個命令'));
     expect(sent).toEqual([]);
@@ -1082,14 +1080,12 @@ describe('斜線命令', () => {
     render(<App client={client} />);
 
     await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
-    fireEvent.change(screen.getByLabelText('要說的話'), { target: { value: '/plan off' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('/plan off');
     await waitFor(() =>
       expect(screen.getByRole('status').textContent).toContain('本來就不在計劃模式'),
     );
 
-    fireEvent.change(screen.getByLabelText('要說的話'), { target: { value: '/plan' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('/plan');
     // 「沒送出去」與「送出去了但命令說不行」是兩件事，混起來的那一刻人就不知道要等
     // 還是要改。
     await waitFor(() =>
@@ -1116,8 +1112,7 @@ describe('slash.run 遇到 serve 收尾（#1995）', () => {
 
       await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
       const input = screen.getByLabelText('要說的話') as HTMLTextAreaElement;
-      fireEvent.change(input, { target: { value: '/plan 想一下' } });
-      fireEvent.click(screen.getByRole('button', { name: '送出' }));
+      submitPrompt('/plan 想一下');
 
       await waitFor(() => expect(screen.getByRole('status').textContent).toContain(text));
       expect(screen.getByRole('status').textContent).not.toContain('serve 給的原文');
@@ -1427,8 +1422,7 @@ describe('斜線命令回應讓位給伺服器自己排的輪（#947）', () => 
 
   async function typeGoal() {
     await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
-    fireEvent.change(screen.getByLabelText('要說的話'), { target: { value: '/goal 做完' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('/goal 做完');
   }
 
   it('回應畫出來之後伺服器開了一輪：跑著時講執行中，收尾後講就緒，命令回應不再冒出來', async () => {
@@ -1946,8 +1940,7 @@ describe('上行被拒絕的時候', () => {
 
     await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
     const input = screen.getByLabelText('要說的話') as HTMLTextAreaElement;
-    fireEvent.change(input, { target: { value: '一句話' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('一句話');
 
     // sonner 的 toast 是全域的、跨測試留著：斷言這一條才有的說明，不斷言共用的標題。
     expect(await screen.findByText(message)).toBeTruthy();
@@ -1968,8 +1961,7 @@ describe('上行被拒絕的時候', () => {
 
     await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
     const input = screen.getByLabelText('要說的話') as HTMLTextAreaElement;
-    fireEvent.change(input, { target: { value: '第一句' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('第一句');
     fireEvent.change(input, { target: { value: '第二句' } });
     reject({ type: 'error', id: 1, error: 'invalid_argument', message: '第一句收不了' });
 
@@ -1993,8 +1985,7 @@ describe('上行被拒絕的時候', () => {
 
       await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
       const input = screen.getByLabelText('要說的話') as HTMLTextAreaElement;
-      fireEvent.change(input, { target: { value: '一句話' } });
-      fireEvent.click(screen.getByRole('button', { name: '送出' }));
+      submitPrompt('一句話');
 
       const card = await toastWith(`原樣再按一次送出，不會重複。（${error.message}）`);
       expect(card.getAttribute('data-type')).toBe('warning');
@@ -2035,9 +2026,7 @@ describe('上行被拒絕的時候', () => {
     render(<App client={{ ...fake.client, runStart }} />);
 
     await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
-    const input = screen.getByLabelText('要說的話') as HTMLTextAreaElement;
-    fireEvent.change(input, { target: { value: '一句話' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('一句話');
 
     const card = await toastWith(message);
     expect(card.getAttribute('data-type')).toBe('error');
@@ -2110,8 +2099,7 @@ describe('上行被拒絕的時候', () => {
 
       await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
       const input = screen.getByLabelText('要說的話') as HTMLTextAreaElement;
-      fireEvent.change(input, { target: { value: '這一句' } });
-      fireEvent.click(screen.getByRole('button', { name: '送出' }));
+      submitPrompt('這一句');
 
       const card = await toastWith(text);
       expect(card.textContent).not.toContain(forbidden);

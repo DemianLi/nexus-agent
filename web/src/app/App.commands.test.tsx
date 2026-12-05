@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '@/app/App';
 import { stubCmdkLayout } from '@/test/cmdk';
 import { attachmentGate, fakeClient, frame, setSeq } from '@/test/app-harness.fixture';
+import { submitPrompt } from '@/test/submit-prompt';
 
 // `serverSupportsAttachments` 的真實作回 true（#733）；這裡接到 `attachmentGate`，預設關著，測附件的測試才打開。
 vi.mock('@/features/attachments/attachments', async (importOriginal) => ({
@@ -116,8 +117,7 @@ describe('@子代理 提及（#328）', () => {
     await pick('請看 @rev');
     expect(chip()?.textContent).toBe('@reviewer');
     expect(input().value).toBe('請看 ');
-    type('請看 這個檔案');
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('請看 這個檔案');
     await waitFor(() => expect(runStart).toHaveBeenCalledTimes(1));
     const [, text, options] = runStart.mock.calls[0]!;
     // 提及走 `mention` 欄位，不轉成文字塞進 input。
@@ -132,8 +132,7 @@ describe('@子代理 提及（#328）', () => {
 
   it('沒選就沒有 mention 欄位：只帶請求編號與時區（#1335、#1630）', async () => {
     const { runStart } = await ready();
-    type('一句話');
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('一句話');
     await waitFor(() => expect(runStart).toHaveBeenCalledTimes(1));
     expect(Object.keys(runStart.mock.calls[0]![2] as object)).toEqual([
       'requestId',
@@ -146,8 +145,7 @@ describe('@子代理 提及（#328）', () => {
     await pick('@');
     await pick('@', 1);
     expect(chip()?.textContent).toBe('@reviewer');
-    type('甲');
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('甲');
     await waitFor(() => expect(runStart).toHaveBeenCalledTimes(1));
     expect(runStart.mock.calls[0]![2]).toEqual({
       mention: { kind: 'subagent', name: 'reviewer' },
@@ -164,8 +162,7 @@ describe('@子代理 提及（#328）', () => {
       message: '伺服器自己的訊息',
     });
     await pick('@');
-    type('乙');
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('乙');
     expect(await screen.findByText('這個伺服器不收點名子代理：取消標記再送。')).toBeTruthy();
     expect(chip()?.textContent).toBe('@explorer');
     expect(input().value).toBe('乙');
@@ -179,8 +176,7 @@ describe('@子代理 提及（#328）', () => {
       message: '沒有叫 explorer 的子代理',
     });
     await pick('@');
-    type('丙');
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('丙');
     expect(await screen.findByText('沒有叫 explorer 的子代理')).toBeTruthy();
     expect(chip()?.textContent).toBe('@explorer');
   });
@@ -198,8 +194,7 @@ describe('@子代理 提及（#328）', () => {
     render(<App client={{ ...fake.client, runStart, subagentList: supported }} />);
     await screen.findByPlaceholderText('說點什麼…');
     await pick('@', 1);
-    type('甲');
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('甲');
     await waitFor(() => expect(runStart).toHaveBeenCalledTimes(1));
     expect(chip()).toBeNull();
     await pick('@');
@@ -218,8 +213,7 @@ describe('@子代理 提及（#328）', () => {
     });
     const ids = () => runStart.mock.calls.map(([, , options]) => options?.requestId);
     await pick('@');
-    type('乙');
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('乙');
     await waitFor(() => expect(runStart).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(chip()?.textContent).toBe('@explorer'));
 
@@ -230,8 +224,7 @@ describe('@子代理 提及（#328）', () => {
     await waitFor(() => expect(chip()?.textContent).toBe('@explorer'));
     await pick('@', 1);
     expect(chip()?.textContent).toBe('@reviewer');
-    type('乙');
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('乙');
     await waitFor(() => expect(runStart).toHaveBeenCalledTimes(3));
     expect(ids()[2]).not.toBe(ids()[1]);
   });
@@ -329,8 +322,7 @@ describe('@子代理 提及（#328）', () => {
     render(<App client={{ ...fake.client, runStart, subagentList: supported, slashList }} />);
     await screen.findByPlaceholderText('說點什麼…');
     await pick('@');
-    type('先一句');
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('先一句');
     await waitFor(() => expect(runStart).toHaveBeenCalledTimes(1));
     expect(chip()).toBeNull();
 
@@ -366,8 +358,7 @@ describe('@子代理 提及（#328）', () => {
     render(<App client={{ ...fake.client, runStart, subagentList: supported }} />);
     await screen.findByPlaceholderText('說點什麼…');
     await pick('@');
-    type('先一句（#1941）');
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('先一句（#1941）');
     await waitFor(() => expect(runStart).toHaveBeenCalledTimes(1));
     expect(chip()).toBeNull();
 
@@ -435,8 +426,7 @@ describe('@子代理 提及（#328）', () => {
     fireEvent.change(screen.getByTestId('attachment-input'), {
       target: { files: [new File(['PNG'], 'a.png', { type: 'image/png' })] },
     });
-    type('看這張');
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('看這張');
     await waitFor(() => expect(runStart).toHaveBeenCalledTimes(1));
     const options = runStart.mock.calls[0]![2];
     expect(options?.mention).toEqual({ kind: 'subagent', name: 'reviewer' });
