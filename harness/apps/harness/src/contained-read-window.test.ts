@@ -128,7 +128,7 @@ let root: string;
 let backend: ContainedFilesystemBackend;
 
 beforeAll(async () => {
-  root = await mkdtemp(join(tmpdir(), 'nexus-read-window-'));
+  root = await realpath(await mkdtemp(join(tmpdir(), 'nexus-read-window-')));
   backend = new ContainedFilesystemBackend({ rootDir: root, mode: 'workspace-write' });
 });
 
@@ -473,7 +473,7 @@ describe('驗收 7：取消', () => {
       detach();
       await dispose();
     }
-    expect(ours).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(ours).toHaveBeenCalledTimes(1));
     await expect(ours.mock.results[0]!.value).resolves.toEqual({ error: 'read aborted' });
     expect(openCountOf(file) - before).toBe(0);
   });

@@ -1,0 +1,184 @@
+import {
+  APPROVAL_NO_CHANNEL,
+  APPROVAL_POLICY_NEVER,
+  gateRulesListener,
+  type ApprovalChannel,
+  type ApprovalJudgeFactory,
+  type PreToolListener,
+} from '@nexus/core';
+import type { Json } from '@nexus/host-bridge';
+import { describe, expect, it, vi } from 'vitest';
+
+import { createNexusAgent } from './agent-factory.js';
+import { createCompositionApprovalJudge, settlementOf } from './composition-approval.js';
+import type { SessionLogLink } from './composition-session-store.js';
+import { ScriptedChatModel } from './scripted-model.js';
+
+const entry = (value: PreToolListener) => ({ value, origin: { name: 'x', id: 'x' } as never });
+const rules = entry(
+  gateRulesListener(
+    { rules: [{ match: { kind: 'any' }, decision: 'ask', reason: ['看看'] }] },
+    () => undefined,
+  ),
+);
+const EXEC = { name: 'rm', args: { path: '/secret' }, callId: 'c' };
+const HUMAN: ApprovalChannel = { kind: 'human' };
+
+function fakeLink(answer: (method: string, payload: Json) => Json | Error) {
+  const sent: [string, Json][] = [];
+  const link: SessionLogLink = {
+    async send(method, payload) {
+      sent.push([method, payload]);
+      const result = answer(method, payload);
+      const reply = result instanceof Error ? Promise.reject(result) : Promise.resolve(result);
+      reply.catch(() => undefined);
+      return { reply };
+    },
+  };
+  return { link, sent };
+}
+
+const around = (channel: ApprovalChannel = HUMAN) => ({
+  channel,
+  humanUnavailable: vi.fn(() => false),
+  policy: vi.fn(() => 'ask' as const),
+});
+
+const allowing = (method: string): Json => (method === 'approval_gates' ? null : { kind: 'run' });
+
+describe('組合模式的核准判斷', () => {
+  it('鏈只送一次，之後每次只問；不送參數，登記插件名查得到才帶', async () => {
+    const { link, sent } = fakeLink(allowing);
+    const judge = createCompositionApprovalJudge(link, () => undefined)([rules], (name) =>
+      name === 'rm' ? 'fs' : undefined,
+    );
+    await Promise.all([judge(EXEC, around()), judge({ ...EXEC, name: 'ls' }, around())]);
+
+    expect(sent.map(([method]) => method)).toEqual([
+      'approval_gates',
+      'approval_judge',
+      'approval_judge',
+    ]);
+    const asked = { chain: 1, channel: 'human', humanUnavailable: false, policy: 'ask' };
+    expect(sent[1]![1]).toEqual({ ...asked, name: 'rm', owner: 'fs' });
+    expect(sent[2]![1]).toEqual({ ...asked, name: 'ls' });
+  });
+
+  it('管道不是 human 時不讀政策、也不讀問不問得到人', async () => {
+    const { link, sent } = fakeLink(allowing);
+    const judge = createCompositionApprovalJudge(link, () => undefined)([rules], () => undefined);
+    const seen = around({ kind: 'policy-never' });
+    await judge(EXEC, seen);
+    expect(seen.humanUnavailable).not.toHaveBeenCalled();
+    expect(seen.policy).not.toHaveBeenCalled();
+    expect(sent[1]![1]).toMatchObject({ channel: 'policy-never', policy: 'ask' });
+  });
+
+  it('組合行程回錯就拋、不在這裡判；送鏈失敗的下一次重送', async () => {
+    let failing = true;
+    const { link, sent } = fakeLink((method) => {
+      if (method === 'approval_gates' && failing) return new Error('橋斷了');
+      return allowing(method);
+    });
+    const judge = createCompositionApprovalJudge(link, () => undefined)([rules], () => undefined);
+    await expect(judge(EXEC, around())).rejects.toThrow(
+      '組合行程沒有判出 "rm" 要不要核准，所以沒有執行：橋斷了',
+    );
+    failing = false;
+    await expect(judge(EXEC, around())).resolves.toEqual({ kind: 'run' });
+    expect(sent.map(([method]) => method)).toEqual([
+      'approval_gates',
+      'approval_gates',
+      'approval_gates',
+      'approval_judge',
+    ]);
+  });
+
+  it('組合行程不認得這條鏈：換新號重送、再問一次', async () => {
+    let dropped = false;
+    const { link, sent } = fakeLink((method) => {
+      if (method === 'approval_judge' && dropped) {
+        dropped = false;
+        return new Error('沒有這條鏈');
+      }
+      return allowing(method);
+    });
+    const judge = createCompositionApprovalJudge(link, () => undefined)([rules], () => undefined);
+    await judge(EXEC, around());
+    dropped = true;
+    await expect(judge(EXEC, around())).resolves.toEqual({ kind: 'run' });
+    expect(sent.map(([method, payload]) => [method, (payload as { chain: number }).chain])).toEqual(
+      [
+        ['approval_gates', 1],
+        ['approval_judge', 1],
+        ['approval_judge', 1],
+        ['approval_gates', 2],
+        ['approval_judge', 2],
+      ],
+    );
+  });
+
+  it('一位閘門都沒有的鏈就地放行，不走橋', async () => {
+    const { link, sent } = fakeLink(allowing);
+    const judge = createCompositionApprovalJudge(link, () => undefined)([], () => undefined);
+    await expect(judge(EXEC, around())).resolves.toEqual({ kind: 'run' });
+    expect(sent).toEqual([]);
+  });
+
+  it('看不懂的回覆也拋', async () => {
+    const { link } = fakeLink((method) => (method === 'approval_gates' ? null : { kind: 'allow' }));
+    const judge = createCompositionApprovalJudge(link, () => undefined)([rules], () => undefined);
+    await expect(judge(EXEC, around())).rejects.toThrow('看不懂的判斷回覆');
+  });
+
+  it('鏈裡有函式閘門：整條在這裡判、不送任何呼叫、只說一次', async () => {
+    const { link, sent } = fakeLink(allowing);
+    const warn = vi.fn();
+    const factory = createCompositionApprovalJudge(link, warn);
+    const denying = entry(async () => ({ kind: 'deny', reason: '函式說不' }));
+    const judge = factory([denying, rules], () => undefined);
+    factory([denying], () => undefined);
+    await expect(judge(EXEC, around())).resolves.toEqual({ kind: 'deny', reason: '函式說不' });
+    expect(sent).toEqual([]);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('不問人就收掉的拒絕碼與稽核結局由原因推，不照抄回覆', () => {
+    const refuse = (cause: string) =>
+      settlementOf({ kind: 'refuse', because: 'b', cause, code: 'X', audit: 'allowed-once' });
+    expect(refuse('channel-never')).toMatchObject({
+      code: APPROVAL_POLICY_NEVER,
+      audit: 'rejected',
+    });
+    expect(refuse('no-channel')).toMatchObject({ code: APPROVAL_NO_CHANNEL, audit: 'unavailable' });
+    expect(refuse('policy-never')).toMatchObject({
+      code: APPROVAL_POLICY_NEVER,
+      audit: 'rejected',
+    });
+  });
+
+  it.each<Json>([
+    null,
+    'run',
+    [],
+    {},
+    { kind: 'ask' },
+    { kind: 'deny', because: 'b' },
+    { kind: 'refuse', because: 'b', cause: 'other' },
+    { kind: 'refuse', cause: 'no-channel' },
+  ])('回覆 %j 拋', (reply) => {
+    expect(() => settlementOf(reply)).toThrow('看不懂的判斷回覆');
+  });
+});
+
+it('組裝把工廠交給前景與背景兩顆閘門', async () => {
+  const factory = vi.fn<ApprovalJudgeFactory>(() => async () => ({ kind: 'run' }));
+  const built = await createNexusAgent({
+    model: new ScriptedChatModel({ turns: [] }),
+    plugins: [],
+    agentLoop: 'native',
+    approvalJudge: factory,
+  });
+  expect(factory).toHaveBeenCalledTimes(2);
+  await built.dispose();
+});
