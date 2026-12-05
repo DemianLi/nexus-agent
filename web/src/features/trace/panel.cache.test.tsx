@@ -1,28 +1,14 @@
-import type { ConversationState, TrajectoryCall } from '@nexus/wire';
+import type { TrajectoryCall } from '@nexus/wire';
 import { emptyConversation, reduceAll } from '@nexus/wire';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
 
-import { RightSidebarToggle } from '@/app/right-sidebar/right-sidebar';
-import { createConversationStore } from '@/shared/connection/conversation-store';
-import { LAYOUT_KEY_PREFIX } from '@/shared/right-sidebar/layout';
-import type { SidebarLayout } from '@/shared/right-sidebar/layout';
 import { tokenParts } from '@/features/trace/trajectory-view';
 import { Script } from '@/test/conversation-frames';
-import { memoryStorage, WithRightSidebar } from '@/test/right-sidebar';
 import { call, tool, turn, view, withTrajectory } from '@/test/trajectory-fixtures';
+import { registerTraceHooks, mountTrace as mount } from '@/test/right-sidebar';
 
-beforeEach(() => {
-  vi.stubGlobal('localStorage', memoryStorage());
-});
-
-afterEach(() => {
-  cleanup();
-  document.body.innerHTML = '';
-  vi.unstubAllGlobals();
-});
-
-const open: SidebarLayout = { open: true, tabs: [{ kind: 'trace' }], active: 'trace' };
+registerTraceHooks();
 
 type TurnSpec = Parameters<typeof turn>[1];
 
@@ -46,15 +32,6 @@ function conversation(specs: { turn?: TurnSpec; usage?: TrajectoryCall['usage'] 
   });
   frames.push(script.completed());
   return withTrajectory(reduceAll(emptyConversation(), frames), script, view(turns));
-}
-
-function mount(state: ConversationState) {
-  localStorage.setItem(LAYOUT_KEY_PREFIX + 't', JSON.stringify(open));
-  return render(
-    <WithRightSidebar sources={{ conversation: createConversationStore(state) }}>
-      <RightSidebarToggle />
-    </WithRightSidebar>,
-  );
 }
 
 /** 展開第一次呼叫，回傳說明內文，與小格、下面欄位表各自的「欄位 → 值」。 */
