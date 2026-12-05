@@ -11,5 +11,8 @@ mod verdict;
 mod writer;
 
 pub use spec::format_version;
-pub use verdict::{closes_turn_line, is_approval_audit_line, scan_body, Prefix, ReadError};
+pub use verdict::{
+    closes_turn_line, is_approval_audit_line, is_approval_decided_line, scan_body, Prefix,
+    ReadError,
+};
 pub use writer::{read_log, Layout, Writer, WriterError, LOCK_FILE};
