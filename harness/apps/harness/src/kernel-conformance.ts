@@ -151,16 +151,20 @@ function escape(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/** 錨在 `內核：<列名> ` 開頭：宿主服務列叫 `host:<名字>`，名字跟本列 id 相同時不能算到本列。 */
 export function ownRowReached(
   log: string,
   id: string,
   ...states: readonly ('Active' | 'Failed')[]
 ): boolean {
-  return new RegExp(`${escape(id)}.*(?:${states.join('|')})`).test(log);
+  return new RegExp(`內核：${escape(id)} \\S+ → (?:${states.join('|')})`).test(log);
 }
 
+/** `ApplyFailed` 是事件的 Debug 輸出、不是狀態行，列名在 `name` 欄位。 */
 export function ownRowApplyFailed(log: string, id: string): boolean {
-  return new RegExp(`${escape(id)}.*ApplyFailed`).test(log);
+  return new RegExp(
+    `內核：ApplyFailed \\{ fiber: FiberId \\{[^}\\n]*\\}, name: "${escape(id)}",`,
+  ).test(log);
 }
 
 function countProvidedWhenNothingConsumed(
