@@ -840,7 +840,6 @@ describe('附件送出（#733、#732）', () => {
     expect(uploads).toEqual([{ threadId: expect.any(String), name: 'b.pdf' }]);
   });
 
-  /** 上傳卡住、直到測試呼叫 `release`。 */
   function slowUploads(client: WireClient) {
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => {

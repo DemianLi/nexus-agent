@@ -7,7 +7,6 @@ export function setSeq(value: number): void {
   seq = value;
 }
 
-/** 造一幀，序號取模組的 `seq` 再加一，`event_id` 跟著序號。 */
 export function frame(method: string, namespace: readonly string[], data: unknown): Event {
   const current = seq++;
   return {
@@ -19,7 +18,6 @@ export function frame(method: string, namespace: readonly string[], data: unknow
   } as Event;
 }
 
-/** 一則模型回覆的三幀：開頭、一段文字、收尾。 */
 export function reply(
   id: string,
   text: string,

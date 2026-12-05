@@ -1616,7 +1616,6 @@ const GUARD_SUBAGENTS: SubagentControl = {
 };
 const ASK_INPUT = JSON.stringify({ questions: [{ id: 'd', question: '哪一天？' }] });
 
-/** 段裡每一則是一格 `MessageScrollerItem`，要包在 scroller 裡（同 `Transcript`）。 */
 function ScrolledRun({ children }: { children: ReactNode }) {
   return (
     <MessageScrollerProvider>

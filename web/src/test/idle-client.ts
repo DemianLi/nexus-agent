@@ -1,6 +1,5 @@
 import type { Event, WireClient } from '@nexus/wire';
 
-/** 最小的假 client：下行送完 `events` 就掛著不收、歷史是空的、沒有斜線命令。`extra` 補上或換掉 method。 */
 export function idleClient(
   events: readonly Event[] = [],
   extra: Record<string, unknown> = {},

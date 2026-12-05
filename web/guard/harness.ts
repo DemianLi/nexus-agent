@@ -111,7 +111,6 @@ export type MeasuredLayer = BackgroundLayer & { opacity: string };
 
 declare global {
   interface Window {
-    /** 從 `from` 往上走到根，一層一格底色與透明度；`open`／`openOverlay` 開的頁才有。 */
     __guardChain: (from: Element | null) => MeasuredLayer[];
   }
 }
@@ -186,7 +185,6 @@ export type Mode = 'translucent' | 'reduced-transparency' | 'opaque';
 
 export const MODES: Mode[] = ['translucent', 'reduced-transparency', 'opaque'];
 
-/** 每一種面的狀態各配亮、暗兩色。 */
 export const MODE_THEMES = MODES.flatMap((mode) =>
   (['light', 'dark'] as const).map((theme) => [mode, theme] as const),
 );
@@ -243,7 +241,6 @@ export let browser: Browser | undefined;
 
 export const report: Record<string, unknown> = {};
 
-/** `open`／`openOverlay` 開的頁，每個測試結束時關掉。 */
 const opened = new Set<Page>();
 
 /** 這一頁跨測試共用（`beforeAll` 開的），不在測試結束時關掉。 */

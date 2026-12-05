@@ -39,14 +39,12 @@ export function WithRightSidebar({
 
 export { memoryStorage };
 
-/** 停靠著觀測分頁的版面。 */
 export const TRACE_LAYOUT: SidebarLayout = {
   open: true,
   tabs: [{ kind: 'trace' }],
   active: 'trace',
 };
 
-/** 觀測分頁測試的開場，在測試檔的模組層呼叫：每條測試一份新的 `localStorage`，結束清掉畫面與 stub。 */
 export function registerTraceHooks(): void {
   beforeEach(() => {
     vi.stubGlobal('localStorage', memoryStorage());
@@ -59,7 +57,6 @@ export function registerTraceHooks(): void {
   });
 }
 
-/** 掛上右側欄並直接停在觀測分頁；`extra` 補上對話以外的資料來源。 */
 export function mountTrace(
   state: ConversationState,
   extra: Omit<RightSidebarSources, 'conversation'> = {},
