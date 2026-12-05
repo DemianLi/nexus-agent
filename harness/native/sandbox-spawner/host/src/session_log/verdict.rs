@@ -105,7 +105,6 @@ pub fn is_approval_decided_line(line: &[u8]) -> bool {
         .is_some_and(|line| string(&line, "type").is_some_and(|kind| kind == b"approval/decided"))
 }
 
-/// `approval/asked` 或 `approval/decided`。
 pub fn is_approval_audit_line(line: &[u8]) -> bool {
     scan(line).is_some_and(|line| {
         string(&line, "type")

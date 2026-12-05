@@ -6,8 +6,8 @@
 //! - 寫失敗：行留著、記一行、之後的 `log_append` 照收但直接回錯，不再自動寫；`log_flush`、`log_close`、葉子斷線與行程收尾時重試。
 //! - 一批太長時葉子在碼點邊界分段送，不一定切在行尾；`more` 的那幾段只暫存、馬上回。
 //! - 葉子斷線：留著的行先寫，再放掉全部寫入器（放租約）。舊連線的呼叫不回。
-//! - 開了核准帳本時，每一批在進緩衝之前先過 [`super::approval_gate`]；不收的一批整批丟掉、回錯，稽核行也不轉。那個寫入器
-//!   從此停用：之後的 `log_append`、`log_flush`、`log_close` 都回同一個錯，先前收下的行照寫。
+//! - 開了核准帳本時，[`super::approval_gate`] 不收的一批整批丟掉、回 `approval_refused`；那個寫入器之後的 `log_append`、
+//!   `log_flush`、`log_close` 也回錯，先前收下的行照寫。
 //! - 會話根是自己的 argv 給的：葉子送來的 `root` 要和它相同，其餘只送名字，每一個都要是單一路徑元件。
 
 use std::collections::{HashMap, VecDeque};
@@ -85,13 +85,12 @@ pub struct LogPort {
 }
 
 impl LogPort {
-    /// `ledger`：開了核准帳本。寫入前判 `allowed-once`，稽核行轉出來給對帳。
-    pub fn start(root: PathBuf, ledger: bool) -> std::io::Result<LogPort> {
+    pub fn start(root: PathBuf, approval_ledger: bool) -> std::io::Result<LogPort> {
         let wake = Wake::new()?;
         let (jobs, inbox) = channel();
         let (outbox, done) = channel();
         let (audit_out, audit) = channel();
-        let ledger = ledger.then(|| Ledger {
+        let ledger = approval_ledger.then(|| Ledger {
             gate: Gate::default(),
             audit: audit_out,
         });
@@ -147,7 +146,6 @@ impl LogPort {
         }
     }
 
-    /// 人核准了 `interrupt_id`。排在這之後才叫的 `log_append` 看得到。
     pub fn approved(&mut self, interrupt_id: &[u8]) {
         let _ = self.jobs.send(Job::Approved(interrupt_id.to_vec()));
     }
@@ -269,7 +267,6 @@ fn parse(root: &Path, method: &str, payload: &Value) -> Result<Op, &'static str>
     })
 }
 
-/// header 帶 `isSeeded: true` 與字串的 `parentSession` 時，來源的 id。
 fn forked_from(header: &str) -> Option<String> {
     let header: Value = serde_json::from_str(header).ok()?;
     if header["isSeeded"] != true {
@@ -280,7 +277,6 @@ fn forked_from(header: &str) -> Option<String> {
 
 struct Session {
     writer: Writer,
-    /// 分叉的來源，第一批收下就丟掉。
     source: Option<Box<Source>>,
     log: PathBuf,
     /// 收了還沒落盤的整行。
@@ -293,7 +289,6 @@ struct Session {
     written: Option<Instant>,
     /// 上一次寫失敗的原因；有值時不自動寫，只在 flush、close 與放掉全部寫入器時重試。
     failed: Option<String>,
-    /// 拒收過一批的原因。那一批已經丟掉，之後不能再回成功。
     refused: Option<String>,
 }
 
@@ -325,7 +320,6 @@ fn wait_after(arrived: Instant, written: Option<Instant>) -> Duration {
     }
 }
 
-/// 開了核准帳本時寫入執行緒握著的兩樣。
 struct Ledger {
     gate: Gate,
     audit: Sender<(u64, Vec<u8>)>,

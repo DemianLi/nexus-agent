@@ -561,7 +561,7 @@ export function encodeAppendBatch(
 export interface SessionHandOver {
   /**
    * 組合行程 `log_open` 的 payload（`host/src/composition/log_port.rs`）。新會話帶 `header`，續接帶 `events`；分叉出來的
-   * 會話另帶 `sourceDirectory`（來源的會話目錄名），組合行程只在新建時用它核對繼承來的核准。
+   * 會話另帶 `sourceDirectory`（來源的會話目錄名）。
    */
   readonly open: Readonly<Record<string, string | number>>;
   /** 同 {@link JsonlSessionStoreOptions.onWritten}。 */

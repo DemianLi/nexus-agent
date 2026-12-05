@@ -1,19 +1,9 @@
-//! 寫入日誌之前的那一道：`approval/decided` 的結局是 `allowed-once` 時，那個 `id` 要收過人的核准，否則整批不收。
-//! 在日誌的寫入執行緒上判（[`super::log_port`]），只有開了核准帳本才有。
-//!
-//! - 收一批的條件：以換行結尾，而且每一行 `approval/decided` 都解得開；`allowed-once` 的那幾行，`id` 是字串，而且
-//!   收過人的核准，或來源日誌裡有同一個 `seq`、`id` 的 `allowed-once`。
-//! - 收下的一批裡，每個 `decided` 的 `id` 收過的核准都用掉，不論結局。不收的一批什麼都不用掉。
-//! - 核准最多留 256 筆，滿了丟最舊的；葉子斷線全丟。
-//! - 來源日誌只有分叉出來的新日誌有（[`Source`]）。
-
 use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 
 use super::approval_port::{keep, parse_line};
 use crate::session_log::{is_approval_decided_line, read_log};
 
-/// 分叉的來源日誌：`<會話根>/<project>/<來源的會話目錄>/<世代檔>`，header 的 `id` 要是 `id`。
 #[derive(Debug, Clone)]
 pub struct Source {
     pub directory: PathBuf,
@@ -22,7 +12,6 @@ pub struct Source {
 }
 
 impl Source {
-    /// 來源裡每一顆 `allowed-once` 的 `(seq, id)`。目錄或檔是符號連結、讀不出來、`id` 不符都回錯。
     fn allowed(&self) -> Result<HashSet<(u64, String)>, String> {
         let kind = |path: &Path| {
             std::fs::symlink_metadata(path)
@@ -60,7 +49,6 @@ pub struct Gate {
 }
 
 impl Gate {
-    /// 監督行程轉來的：前台收到人核准了 `interrupt_id`。
     pub fn approved(&mut self, interrupt_id: &[u8]) {
         let id = String::from_utf8_lossy(interrupt_id).into_owned();
         keep(&mut self.approved, id);
@@ -70,7 +58,6 @@ impl Gate {
         self.approved.clear();
     }
 
-    /// 這一批收不收。不收回原因。
     pub fn admit(&mut self, batch: &[u8], source: Option<&Source>) -> Result<(), String> {
         if !batch.is_empty() && !batch.ends_with(b"\n") {
             return Err("這一批不是以換行結尾".to_string());
@@ -244,8 +231,6 @@ mod tests {
         }
     }
 
-    /// 來源日誌裡：`seq` 0 是 `a` 的 `allowed-once`，1 是 `b` 的 `rejected`，2 是別種事件、帶 `c` 的
-    /// `allowed-once`，3 的 `id` 是數字，4 的 `e` 深到解不開，5 的 `seq` 寫成 `5.0`，最後是 `d` 的、沒有換行。
     fn forked(tag: &str) -> Forked {
         let root = std::env::temp_dir().join(format!("ngate-{tag}-{}", std::process::id()));
         let directory = root.join("parent");

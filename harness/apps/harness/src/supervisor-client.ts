@@ -8,7 +8,6 @@
  *   舊行程的非逐出 `down` 在等待中的 `ensure` 送出之後才到時，也不算回答：前台重送一次（見 `#apply`）。
  * - **活著的行程表只由 `up`／`down` 維護**。前台重啟之後監督行程先把每條活著的送一次 `up`，表就這樣重建，不用另外問。
  * - 控制通道斷了（監督行程走了），在等的全部丟錯，之後的 `ensure`、`approve` 也直接丟。
- * - `approve` 以送出時編的號認 `approved`；`recorded` 是 `false`，或那條 thread 先 `down`，就丟錯。
  * - **第一框是 `hello`**：建構時就先送自己的；監督行程送來的第一框也要是版本相等的 `hello`，帶著連宿主用的 token
  *   （{@link SupervisorClient.hostToken}）。不是就當控制通道壞了。
  * - 收到 `stop-admission`（監督行程要停機）就呼叫 `onStopAdmission`，回來之後回 `admission-stopped`。

@@ -4069,7 +4069,6 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     | {
         readonly header: StoredSessionHeader;
         readonly events: readonly SessionEvent[];
-        /** 活著的那一條；冷讀的沒有。 */
         readonly live?: ThreadState;
       }
     | undefined
@@ -4115,6 +4114,22 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     const child = await threadOrError(childId, id, source.fork);
     if (child instanceof Response) return child;
     return json(successResponse(id, { ok: true, value: { threadId: childId } }));
+  }
+
+  async function flushSourceBeforeSeed(
+    sourceId: string,
+    live: ThreadState | undefined,
+  ): Promise<void> {
+    try {
+      await live?.pump.sessions.flush(live.pump.sessionLog);
+    } catch (error: unknown) {
+      withheldReason(
+        options.warn,
+        '分叉前排空沒做成',
+        `[thread] "${sourceId}" 分叉前排空沒做成，照舊分叉`,
+        error,
+      );
+    }
   }
 
   /** 分叉的第 1 到 4 步：分得出去回子 thread 的 seed，分不出去回要回給客戶端的那一份。 */
@@ -4167,17 +4182,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     if (boundary === undefined) {
       return { answer: successResponse(id, { ok: false, error: { code: 'fork_unavailable' } }) };
     }
-    // 組合行程拿子對話繼承來的核准回頭對來源的日誌檔（`log_port.rs`），所以交出 seed 之前把記憶體裡的尾巴排下去。
-    try {
-      await source.live?.pump.sessions.flush(source.live.pump.sessionLog);
-    } catch (error: unknown) {
-      withheldReason(
-        options.warn,
-        '分叉前排空沒做成',
-        `[thread] "${sourceId}" 分叉前排空沒做成，照舊分叉`,
-        error,
-      );
-    }
+    await flushSourceBeforeSeed(sourceId, source.live);
     return {
       fork: { sourceHeader: source.header, seed: childForkSeed(source.events, boundary) },
     };
