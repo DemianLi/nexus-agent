@@ -53,6 +53,7 @@ import {
   humanChannelPlugin,
   loopbackRequest,
   TEST_BROWSER_AUTH,
+  pullUntil,
 } from './fixtures.js';
 import { createJsonlSessionStore } from './jsonl-session-store.js';
 import { ScriptedChatModel } from './scripted-model.js';
@@ -187,15 +188,6 @@ async function open(
   };
 }
 
-async function until(session: Session, done: (session: Session) => boolean): Promise<void> {
-  while (!done(session)) {
-    const next = await session.events.next();
-    if (next.done === true) break;
-    session.frames.push(next.value);
-    session.state = reduceConversation(session.state, next.value);
-  }
-}
-
 const requested = (session: Session): boolean =>
   session.frames.some((frame) => frame.method === 'input.requested');
 
@@ -271,10 +263,10 @@ const SCRIPT_TWO_TURNS: readonly ScriptedTurn[] = [
 describe('人那條路：asked 在中斷的那一刻、decided 在回答的那一輪', () => {
   it('核准 → allowed-once；id 是中斷的 id、callId 配得上 tool/call；軌跡的中斷列帶 approval，即時 = 歷史', async () => {
     const session = await open('a1', SCRIPT_TWO_TURNS);
-    await until(session, requested);
+    await pullUntil(session, requested);
     const interruptId = approvalAt(session.state.pendings).interruptId;
     await respond(session, 'a1', 'approve');
-    await until(session, settled(2));
+    await pullUntil(session, settled(2));
 
     // 前提：工具真的跑了（核准那條走完），不是閘門根本沒觸發。
     expect(ran).toEqual([GATED]);
@@ -350,9 +342,9 @@ describe('人那條路：asked 在中斷的那一刻、decided 在回答的那�
       { content: '收工。' },
       { content: '再收一次工。' },
     ]);
-    await until(session, requested);
+    await pullUntil(session, requested);
     await respond(session, 'a2', 'reject');
-    await until(session, settled(3));
+    await pullUntil(session, settled(3));
 
     expect(ran).toEqual([]);
     const decided = rootEvents(session, ['approval/decided']);
@@ -379,13 +371,13 @@ describe('人那條路：asked 在中斷的那一刻、decided 在回答的那�
 
   it('停在核准點按停止 → cancelled，落在收回的那一輪裡（turn/start 之後、turn/end 之前）', async () => {
     const session = await open('a3', SCRIPT_TWO_TURNS);
-    await until(session, requested);
+    await pullUntil(session, requested);
     // 停在核准點的那一輪先在日誌上收完，這時按停止走的才是收回那條路（不是中止一輪正在跑的）。
     await vi.waitFor(() => {
       expect(rootEvents(session, ['turn/end'])).toHaveLength(1);
     });
     await session.client.runCancel('a3');
-    await until(session, (each) => each.state.status === 'stopped');
+    await pullUntil(session, (each) => each.state.status === 'stopped');
 
     expect(ran).toEqual([]);
     const order = rootEvents(session, [
@@ -413,7 +405,7 @@ describe('人那條路：asked 在中斷的那一刻、decided 在回答的那�
 
   it('回覆看不懂（不是 approve 也不是 reject）→ 不放行，unavailable 落在回答它的那一輪裡，拒絕帶碼（#2027）', async () => {
     const session = await open('a5', SCRIPT_TWO_TURNS);
-    await until(session, requested);
+    await pullUntil(session, requested);
     const pending = approvalAt(session.state.pendings);
     // wire 只驗則數，不驗詞彙：這一則照樣送得進閘門。
     await session.client.inputRespond('a5', {
@@ -421,7 +413,7 @@ describe('人那條路：asked 在中斷的那一刻、decided 在回答的那�
       interrupt_id: pending.interruptId,
       response: { decisions: [{ type: 'maybe' }] },
     });
-    await until(session, settled(2));
+    await pullUntil(session, settled(2));
 
     expect(ran).toEqual([]);
     const order = rootEvents(session, [
@@ -465,11 +457,11 @@ describe('人那條路：asked 在中斷的那一刻、decided 在回答的那�
       { content: '收工。' },
       { content: '再收一次工。' },
     ]);
-    await until(session, requested);
+    await pullUntil(session, requested);
     const first = approvalAt(session.state.pendings).interruptId;
     await respond(session, 'a4', 'approve');
     // 第二顆以**同一個 id** 再掛上來（resume 輪），等它出現在 pendings 才答。
-    await until(session, (each) =>
+    await pullUntil(session, (each) =>
       each.state.pendings.some(
         (pending) => pending.kind === 'approval' && pending.interruptId !== first,
       ),
@@ -477,7 +469,7 @@ describe('人那條路：asked 在中斷的那一刻、decided 在回答的那�
     const second = approvalAt(session.state.pendings).interruptId;
     expect(second).not.toBe(first);
     await respond(session, 'a4', 'reject');
-    await until(session, settled(2));
+    await pullUntil(session, settled(2));
 
     const asked = rootEvents(session, ['approval/asked']).map((event) => event.data);
     expect(asked).toEqual([
@@ -539,10 +531,10 @@ async function interruptRowsAfterReopen(session: Session, threadId: string) {
 describe('重開之後', () => {
   it('答完的：中斷列帶著 approval 與結局，和即時一樣', async () => {
     const session = await open('r1', SCRIPT_TWO_TURNS);
-    await until(session, requested);
+    await pullUntil(session, requested);
     const interruptId = approvalAt(session.state.pendings).interruptId;
     await respond(session, 'r1', 'approve');
-    await until(session, settled(2));
+    await pullUntil(session, settled(2));
     const rows = await interruptRowsAfterReopen(session, 'r1');
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
@@ -553,7 +545,7 @@ describe('重開之後', () => {
 
   it('停在核准點沒人答就關掉的：asked 開著、沒有結局（不憑空推一個），也不當掉', async () => {
     const session = await open('r2', SCRIPT_TWO_TURNS);
-    await until(session, requested);
+    await pullUntil(session, requested);
     await vi.waitFor(() => {
       expect(rootEvents(session, ['turn/end'])).toHaveLength(1);
     });
@@ -570,7 +562,7 @@ describe('重開之後', () => {
 describe('不必問人就確定的：閘門在圖內一次寫一對', () => {
   it('政策關掉 → asked＋decided(rejected) 落在 tool/call 與 tool/result 之間，沒有 interrupt/raised；碼是 APPROVAL_POLICY_NEVER', async () => {
     const session = await open('p1', SCRIPT_TWO_TURNS, { approvalsEnabled: false });
-    await until(session, settled(2));
+    await pullUntil(session, settled(2));
 
     expect(ran).toEqual([]);
     expect(rootEvents(session, ['interrupt/raised'])).toEqual([]);
@@ -635,7 +627,7 @@ describe('不必問人就確定的：閘門在圖內一次寫一對', () => {
       ],
       { plugins: [worker], policy: () => 'never' },
     );
-    await until(session, settled(2));
+    await pullUntil(session, settled(2));
 
     expect(ran).toEqual([]);
     const child = session
@@ -679,12 +671,12 @@ describe('問答中斷不長核准事件', () => {
       ],
       { plugins: [humanChannelPlugin(), createAskUserPlugin()] },
     );
-    await until(session, requested);
+    await pullUntil(session, requested);
     // 前提：中斷真的發生了，且記進日誌。
-    await until(session, () => rootEvents(session, ['interrupt/raised']).length === 1);
+    await pullUntil(session, () => rootEvents(session, ['interrupt/raised']).length === 1);
     expect(rootEvents(session, ['interrupt/raised'])).toHaveLength(1);
     expect(rootEvents(session, ['approval/asked', 'approval/decided'])).toEqual([]);
-    await until(session, (each) => {
+    await pullUntil(session, (each) => {
       const row = trajectoryOf(each.state)
         ?.turns.flatMap((turn) => turn.decisions)
         .find((decision) => decision.kind === 'interrupt');

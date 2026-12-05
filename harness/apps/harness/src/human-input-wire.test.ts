@@ -30,13 +30,13 @@ import {
   turnCancelSignalOf,
 } from '@nexus/core';
 import type { PluginEntry, SessionEvent, SessionRegistry } from '@nexus/core';
-import { createWireClient, emptyConversation, reduceConversation } from '@nexus/wire';
+import { createWireClient, emptyConversation } from '@nexus/wire';
 import type { ConversationState, Event, WireClient } from '@nexus/wire';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
-import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
+import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH, pullUntil } from './fixtures.js';
 import { createJsonlSessionStore } from './jsonl-session-store.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
@@ -307,15 +307,6 @@ async function open(
   };
 }
 
-async function until(session: Session, done: (session: Session) => boolean): Promise<void> {
-  while (!done(session)) {
-    const next = await session.events.next();
-    if (next.done === true) break;
-    session.frames.push(next.value);
-    session.state = reduceConversation(session.state, next.value);
-  }
-}
-
 const awaiting =
   (count = 1) =>
   (session: Session): boolean =>
@@ -395,14 +386,14 @@ describe('掛起與答覆', () => {
   it('問一題：input.requested 帶問題，答了接著跑完；日誌是兩輪，接回那一輪同一個 callId 再記一對', async () => {
     const probe = newProbe();
     const session = await open('h1', ONE_QUESTION, probe);
-    await until(session, awaiting());
+    await pullUntil(session, awaiting());
     expect(pendingOf(session)).toMatchObject({
       kind: 'question',
       questions: [{ id: '哪一個', question: '哪一個' }],
     });
 
     expect(await answer(session, 'h1', { pick: 'A' })).toMatchObject({ type: 'success' });
-    await until(session, settled(2));
+    await pullUntil(session, settled(2));
 
     expect(probe.answers).toEqual([{ pick: 'A' }]);
     // native 從等的那一行接著跑；langgraph 接回時把本體從頭再跑一次。
@@ -428,7 +419,7 @@ describe('掛起與答覆', () => {
   it('no_such_interrupt：不認得的 id、答過的 id 都退回，掛著的那顆不受影響', async () => {
     const probe = newProbe();
     const session = await open('h2', ONE_QUESTION, probe);
-    await until(session, awaiting());
+    await pullUntil(session, awaiting());
     const pending = pendingOf(session);
 
     expect(
@@ -445,7 +436,7 @@ describe('掛起與答覆', () => {
     expect(probe.answers).toEqual([]);
 
     expect(await answer(session, 'h2', { pick: 'A' })).toMatchObject({ type: 'success' });
-    await until(session, settled(2));
+    await pullUntil(session, settled(2));
     expect(
       await session.client.inputRespond('h2', {
         namespace: [...pending.namespace],
@@ -463,11 +454,11 @@ describe('掛起與答覆', () => {
   it('同一步兩題分兩次答：答了一題仍停著、另一題帶原 id 再交一次；兩題都答完才收', async () => {
     const probe = newProbe();
     const session = await open('h3', TWO_QUESTIONS, probe);
-    await until(session, awaiting(2));
+    await pullUntil(session, awaiting(2));
     const second = pendingOf(session, '第二題').interruptId;
 
     await answer(session, 'h3', '一', '第一題');
-    await until(session, (s) => awaiting(1)(s) && rootEvents(s, ['turn/end']).length === 2);
+    await pullUntil(session, (s) => awaiting(1)(s) && rootEvents(s, ['turn/end']).length === 2);
     expect(pendingOf(session).interruptId).toBe(second);
     // 答了的那顆接著跑完、先記它的結果；沒答的那顆照舊掛著。
     expect(
@@ -477,7 +468,7 @@ describe('掛起與答覆', () => {
     ).toEqual(['q1']);
 
     await answer(session, 'h3', '二', '第二題');
-    await until(session, settled(2));
+    await pullUntil(session, settled(2));
     expect(probe.answers).toEqual(['一', '二']);
     expect(
       rootEvents(session, ['tool/result']).map(
@@ -504,7 +495,7 @@ const APPROVE = { decisions: [{ type: 'approve' }] };
 
 /** 等到只掛著「q」那一顆，而且 pump 收完了第 `turns` 輪。 */
 async function untilAsked(session: Session, q: string, turns: number): Promise<void> {
-  await until(session, (s) => {
+  await pullUntil(session, (s) => {
     if (!awaiting(1)(s)) return false;
     try {
       pendingOf(s, q);
@@ -560,7 +551,7 @@ describe('日誌整串對齊：兩個 loop 同一個情境，事件的種類與�
     );
     await untilAsked(session, '可以嗎', 1);
     await answer(session, 'a1', APPROVE, '可以嗎');
-    await until(session, settled(2));
+    await pullUntil(session, settled(2));
     await untilLogged(session, 'turn/end', 2);
 
     expect(shapeOf(session)).toEqual([
@@ -605,7 +596,7 @@ describe('日誌整串對齊：兩個 loop 同一個情境，事件的種類與�
     await answer(session, 'a2', APPROVE, '甲');
     await untilAsked(session, '乙', 2);
     await answer(session, 'a2', APPROVE, '乙');
-    await until(session, settled(2));
+    await pullUntil(session, settled(2));
     await untilLogged(session, 'turn/end', 3);
 
     expect(shapeOf(session)).toEqual([
@@ -650,12 +641,12 @@ describe('日誌整串對齊：兩個 loop 同一個情境，事件的種類與�
       ],
       probe,
     );
-    await until(session, awaiting(2));
+    await pullUntil(session, awaiting(2));
     await untilLogged(session, 'turn/end', 1);
     await answer(session, 'a3', APPROVE, '一');
     await untilAsked(session, '二', 2);
     await answer(session, 'a3', APPROVE, '二');
-    await until(session, settled(2));
+    await pullUntil(session, settled(2));
     await untilLogged(session, 'turn/end', 3);
 
     // 第一次接回時沒答到的 p2 也再記一顆：langgraph 把同一批還沒收完的都從頭重進。
@@ -692,12 +683,12 @@ describe('屏障：同一步兩顆 exclusive 都問人', () => {
   it('一次只掛一顆：前一顆答完才輪到後一顆問；兩次都答完才收', async () => {
     const probe = newProbe();
     const session = await open('x1', TWO_EXCLUSIVE, probe);
-    await until(session, awaiting(1));
+    await pullUntil(session, awaiting(1));
     expect(pendingOf(session, '甲')).toBeDefined();
     await untilLogged(session, 'turn/end', 1);
 
     await answer(session, 'x1', 'A', '甲');
-    await until(
+    await pullUntil(
       session,
       (s) =>
         awaiting(1)(s) &&
@@ -706,7 +697,7 @@ describe('屏障：同一步兩顆 exclusive 都問人', () => {
     );
     await untilLogged(session, 'turn/end', 2);
     await answer(session, 'x1', 'B', '乙');
-    await until(session, settled(2));
+    await pullUntil(session, settled(2));
 
     expect(probe.answers).toEqual(['A', 'B']);
   });
@@ -714,11 +705,11 @@ describe('屏障：同一步兩顆 exclusive 都問人', () => {
   it('前一顆拿到答覆後失敗：後一顆照屏障往下跑、照常問人', async () => {
     const probe = newProbe();
     const session = await open('x2', TWO_EXCLUSIVE, probe);
-    await until(session, awaiting(1));
+    await pullUntil(session, awaiting(1));
     await untilLogged(session, 'turn/end', 1);
 
     await answer(session, 'x2', REFUSE, '甲');
-    await until(
+    await pullUntil(
       session,
       (s) =>
         awaiting(1)(s) &&
@@ -726,7 +717,7 @@ describe('屏障：同一步兩顆 exclusive 都問人', () => {
     );
     await untilLogged(session, 'turn/end', 2);
     await answer(session, 'x2', 'B', '乙');
-    await until(session, settled(2));
+    await pullUntil(session, settled(2));
 
     expect(probe.answers).toEqual([REFUSE, 'B']);
   });
@@ -740,13 +731,13 @@ describe('屏障：同一步兩顆 exclusive 都問人', () => {
       return untilAborted(config);
     };
     const session = await open('x3', TWO_EXCLUSIVE, probe);
-    await until(session, awaiting(1));
+    await pullUntil(session, awaiting(1));
     await untilLogged(session, 'turn/end', 1);
 
     await answer(session, 'x3', 'A', '甲');
     await answered;
     await session.client.runCancel('x3');
-    await until(session, stopped);
+    await pullUntil(session, stopped);
     await untilLogged(session, 'turn/end', 2);
 
     expect(rootEvents(session, ['turn/end']).at(-1)?.data).toEqual({
@@ -755,24 +746,24 @@ describe('屏障：同一步兩顆 exclusive 都問人', () => {
     expect(probe.entered).toBe(NATIVE ? 1 : 2);
 
     await session.client.runStart('x3', '再來');
-    await until(session, settled(2));
+    await pullUntil(session, settled(2));
   });
 
   it('停在前一顆的提問上按停止：兩顆都放掉，後一顆的本體沒進去過', async () => {
     const probe = newProbe();
     const session = await open('x4', TWO_EXCLUSIVE, probe);
-    await until(session, awaiting(1));
+    await pullUntil(session, awaiting(1));
     await untilLogged(session, 'turn/end', 1);
 
     await session.client.runCancel('x4');
-    await until(session, stopped);
+    await pullUntil(session, stopped);
     await untilLogged(session, 'turn/end', 2);
 
     expect(probe.entered).toBe(1);
     expect(probe.withdrawn).toBe(NATIVE ? 1 : 0);
 
     await session.client.runStart('x4', '再來');
-    await until(session, settled(2));
+    await pullUntil(session, settled(2));
   });
 });
 
@@ -784,11 +775,11 @@ describe('停止', () => {
       [...ONE_QUESTION.slice(0, 1), { content: '好，換一題' }],
       probe,
     );
-    await until(session, awaiting());
+    await pullUntil(session, awaiting());
     await untilLogged(session, 'turn/end', 1);
 
     await session.client.runCancel('s1');
-    await until(session, stopped);
+    await pullUntil(session, stopped);
     await drain();
 
     const afterStop = rootEvents(session);
@@ -801,7 +792,7 @@ describe('停止', () => {
     expect(probe.withdrawn).toBe(NATIVE ? 1 : 0);
 
     await session.client.runStart('s1', '換一題');
-    await until(session, settled(2));
+    await pullUntil(session, settled(2));
     expect(rootEvents(session, ['turn/failed'])).toEqual([]);
     const values = (await session.agent.getState({ configurable: { thread_id: 's1' } })).values as {
       messages: unknown[];
@@ -823,12 +814,12 @@ describe('停止', () => {
       return untilAborted(config);
     };
     const session = await open('s2', ONE_QUESTION, probe);
-    await until(session, awaiting());
+    await pullUntil(session, awaiting());
 
     await answer(session, 's2', 'A');
     await answered;
     await session.client.runCancel('s2');
-    await until(session, stopped);
+    await pullUntil(session, stopped);
 
     const ends = rootEvents(session, ['turn/end']);
     expect(ends.at(-1)?.data).toEqual({ reason: { kind: 'aborted', cause: { kind: 'user' } } });
@@ -852,7 +843,7 @@ describe('一輪的時鐘', () => {
     const session = await open('c1', ONE_QUESTION, probe, {
       turnClock: { timeoutMs: TIMEOUT_MS, graceMs: GRACE_MS, timers },
     });
-    await until(session, awaiting());
+    await pullUntil(session, awaiting());
     await untilLogged(session, 'turn/end', 1);
     // 等人的時間不算：中斷那一輪收了，時鐘跟著清掉。
     expect(timers.delays()).toEqual([]);
@@ -861,7 +852,7 @@ describe('一輪的時鐘', () => {
     await answered;
     expect(timers.delays()).toEqual([TIMEOUT_MS]);
     timers.fire(TIMEOUT_MS);
-    await until(session, stopped);
+    await pullUntil(session, stopped);
 
     expect(rootEvents(session, ['turn/end']).at(-1)?.data).toEqual({
       reason: { kind: 'aborted', cause: { kind: 'hook', reason: 'turn-timeout' } },
@@ -902,8 +893,8 @@ describe('一輪的時鐘：同一批還有一顆在跑', () => {
     // 中止不砍還在跑的工具，等它落定（`turn-cancel.ts`）：這一輪還沒收。
     expect(rootEvents(session, ['turn/end'])).toEqual([]);
     letGo();
-    await until(session, awaiting(1));
-    await until(session, stopped);
+    await pullUntil(session, awaiting(1));
+    await pullUntil(session, stopped);
     await untilLogged(session, 'turn/end', 2);
     // 收尾那顆 frame 是中斷，不是中止：這一輪照停在中斷上收（同 pump「中止照上線那顆收尾 frame 判」），
     // 接著由這一輪的中止收回掛著的那顆（#2592），原因是到點，不是人按的。
@@ -919,7 +910,7 @@ describe('閒置驅逐', () => {
   it('停在中斷上不撤；按停止收回之後才撤', async () => {
     const probe = newProbe();
     const session = await open('e1', ONE_QUESTION, probe, { idleEvictMs: 1 });
-    await until(session, awaiting());
+    await pullUntil(session, awaiting());
     await untilLogged(session, 'turn/end', 1);
     // 下行掛著也算不閒：斷掉它，只剩「掛著的中斷」擋著。
     await session.hangUp();
@@ -943,7 +934,7 @@ describe('收線與重開', () => {
   it('停在中斷上收線：那次 run 一起收掉；重開之後答那顆舊 id 是 no_such_interrupt', async () => {
     const probe = newProbe();
     const first = await open('r1', ONE_QUESTION, probe);
-    await until(first, awaiting());
+    await pullUntil(first, awaiting());
     const pending = pendingOf(first);
     await first.hangUp();
     await first.handler.close();
@@ -987,7 +978,7 @@ describe('同一批一顆的結果記不進日誌、一顆在問人', () => {
         ],
         probe,
       );
-      await until(session, (each) => each.state.status === 'failed');
+      await pullUntil(session, (each) => each.state.status === 'failed');
       await untilLogged(session, 'turn/failed', 1);
       expect(shapeOf(session)).toEqual([
         ...OPENING,
@@ -1037,7 +1028,7 @@ describe('同一批一顆的結果記不進日誌、一顆在問人', () => {
       expect(probe.answers).toEqual([]);
 
       await session.client.runStart('t-break', '再一句');
-      await until(session, settled(1));
+      await pullUntil(session, settled(1));
       expect(session.state.status).toBe('idle');
     },
   );

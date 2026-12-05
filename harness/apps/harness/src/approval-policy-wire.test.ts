@@ -30,13 +30,7 @@ import {
 import type { ApprovalPolicyValue, PluginEntry, SessionEvent, SessionRegistry } from '@nexus/core';
 import { ASK_USER_QUESTION_TOOL_NAME } from '@nexus/plugin-ask-user';
 import { createAskUserPlugin } from './ask-user.fixture.js';
-import {
-  appendDecision,
-  createWireClient,
-  emptyConversation,
-  reduceConversation,
-  uniformDecisions,
-} from '@nexus/wire';
+import { appendDecision, createWireClient, emptyConversation, uniformDecisions } from '@nexus/wire';
 import type { ConversationState, Event, WireClient } from '@nexus/wire';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -48,6 +42,7 @@ import {
   humanChannelPlugin,
   loopbackRequest,
   TEST_BROWSER_AUTH,
+  pullUntil,
 } from './fixtures.js';
 import { createJsonlSessionStore } from './jsonl-session-store.js';
 import { ScriptedChatModel } from './scripted-model.js';
@@ -165,15 +160,6 @@ async function open(
   return session;
 }
 
-async function until(session: Session, done: (session: Session) => boolean): Promise<void> {
-  while (!done(session)) {
-    const next = await session.events.next();
-    if (next.done === true) break;
-    session.frames.push(next.value);
-    session.state = reduceConversation(session.state, next.value);
-  }
-}
-
 const requested = (session: Session): boolean =>
   session.frames.some((frame) => frame.method === 'input.requested');
 
@@ -215,7 +201,7 @@ describe('政策 never：要核准的工具回絕，不發中斷', () => {
     const session = await open('n1', [CALL_ALPHA('call-n1'), { content: '收工。' }], {
       policy: 'never',
     });
-    await until(session, settled(2));
+    await pullUntil(session, settled(2));
 
     // 前提：工具確實沒有跑，而且整輪走完，不是卡在某個地方。
     expect(ran).toEqual([]);
@@ -239,10 +225,10 @@ describe('政策 never：要核准的工具回絕，不發中斷', () => {
     const session = await open('n2', [CALL_ALPHA('call-n2'), { content: '收工。' }], {
       policy: 'ask',
     });
-    await until(session, requested);
+    await pullUntil(session, requested);
     expect(ran).toEqual([]);
     await approve(session);
-    await until(session, settled(2));
+    await pullUntil(session, settled(2));
     expect(ran).toEqual([GATED]);
   });
 });
@@ -259,16 +245,16 @@ describe('執行中切換，驗到第二輪', () => {
       ],
       { policy: 'ask' },
     );
-    await until(session, requested);
+    await pullUntil(session, requested);
     await approve(session);
-    await until(session, settled(2));
+    await pullUntil(session, settled(2));
     expect(ran).toEqual([GATED]);
     const interruptsAfterFirst = rootEvents(session, ['interrupt/raised']).length;
     expect(interruptsAfterFirst).toBe(1);
 
     expect(session.controller.switchTo('never').kind).toBe('switched');
     await session.client.runStart('s1', '再來一次');
-    await until(session, settled(4));
+    await pullUntil(session, settled(4));
 
     // 第二輪：沒有再多一顆中斷，工具沒有再跑，回絕帶碼。
     expect(rootEvents(session, ['interrupt/raised'])).toHaveLength(interruptsAfterFirst);
@@ -304,7 +290,7 @@ describe('拆旗標：never 只管核准，提問照常；入口沒有人在才�
       policy: 'never',
       plugins: [humanChannelPlugin(), createAskUserPlugin()],
     });
-    await until(session, requested);
+    await pullUntil(session, requested);
     expect(rootEvents(session, ['interrupt/raised'])).toHaveLength(1);
     // 是問答的中斷，不是核准：沒有核准事件。
     expect(rootEvents(session, ['approval/asked', 'approval/decided'])).toEqual([]);
@@ -316,7 +302,7 @@ describe('拆旗標：never 只管核准，提問照常；入口沒有人在才�
       approvalsEnabled: false,
       plugins: [createAskUserPlugin()],
     });
-    await until(session, settled(2));
+    await pullUntil(session, settled(2));
     expect(requested(session)).toBe(false);
     expect(rootEvents(session, ['interrupt/raised'])).toEqual([]);
   });
@@ -325,7 +311,7 @@ describe('拆旗標：never 只管核准，提問照常；入口沒有人在才�
 describe('日誌：起始值與切換', () => {
   it('接上日誌釘起始值；淨變化為零不寫；切換各寫一顆', async () => {
     const session = await open('l1', [{ content: '收工。' }], { policy: 'ask' });
-    await until(session, settled(1));
+    await pullUntil(session, settled(1));
     expect(rootEvents(session, ['approval/policy']).map((event) => event.data)).toEqual([
       { policy: 'ask' },
     ]);

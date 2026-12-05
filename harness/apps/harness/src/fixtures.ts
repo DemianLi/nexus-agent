@@ -665,3 +665,18 @@ export function gate() {
   const opened = new Promise<void>((resolve) => (open = resolve));
   return { open, opened };
 }
+
+export async function pullUntil<
+  S extends {
+    readonly events: AsyncGenerator<Event, void, undefined>;
+    readonly frames: Event[];
+    state: ConversationState;
+  },
+>(session: S, done: (session: S) => boolean): Promise<void> {
+  while (!done(session)) {
+    const next = await session.events.next();
+    if (next.done === true) break;
+    session.frames.push(next.value);
+    session.state = reduceConversation(session.state, next.value);
+  }
+}

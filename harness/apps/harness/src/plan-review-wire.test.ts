@@ -41,6 +41,7 @@ import {
   loopbackRequest,
   TEST_BROWSER_AUTH,
   testPlanModePlugin,
+  pullUntil,
 } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { DEFAULT_TOOL_TEXT_MAX_BYTES } from './settings/tool-text.js';
@@ -121,18 +122,9 @@ async function open(
   };
 }
 
-async function until(session: Session, done: (session: Session) => boolean): Promise<void> {
-  while (!done(session)) {
-    const next = await session.events.next();
-    if (next.done === true) break;
-    session.frames.push(next.value);
-    session.state = reduceConversation(session.state, next.value);
-  }
-}
-
 /** 停在計劃審核那一題上，回傳那張卡。 */
 async function pendingReview(session: Session): Promise<PendingQuestion> {
-  await until(session, (s) => s.state.status === 'awaiting-input');
+  await pullUntil(session, (s) => s.state.status === 'awaiting-input');
   const pending = session.state.pendings[0];
   if (pending === undefined || !isQuestionPending(pending)) throw new Error('沒有掛著的提問');
   return pending;
@@ -213,7 +205,7 @@ describe('計劃審核在線上', () => {
       interrupt_id: pending.interruptId,
       response: answerResponse(answers),
     });
-    await until(session, turnEnded);
+    await pullUntil(session, turnEnded);
 
     expect(exitResultText(session)).toBe(PLAN_APPROVED_MESSAGE);
     expect(recordedPlanMode(session.log())).toBe(false);
@@ -251,7 +243,7 @@ describe('計劃審核在線上', () => {
       interrupt_id: pending.interruptId,
       response: cancelResponse(),
     });
-    await until(session, turnEnded);
+    await pullUntil(session, turnEnded);
 
     expect(exitResultText(session)).toBe(PLAN_REVIEW_DISMISSED_MESSAGE);
     expect(exitResultIsError(session)).toBe(false);
@@ -284,7 +276,7 @@ describe('計劃審核在線上', () => {
       interrupt_id: pending.interruptId,
       response: cancelResponse(),
     });
-    await until(session, turnEnded);
+    await pullUntil(session, turnEnded);
 
     expect(exitResultText(session)).toBe(PLAN_REVIEW_DISMISSED_MESSAGE);
     expect(session.model.prompts).toHaveLength(1);
@@ -318,7 +310,7 @@ describe('計劃審核在線上', () => {
       interrupt_id: after.interruptId,
       response: answerResponse([{ id: PLAN_REVIEW_QUESTION_ID, selected: [PLAN_APPROVE_LABEL] }]),
     });
-    await until(session, turnEnded);
+    await pullUntil(session, turnEnded);
 
     expect(exitResultText(session)).toBe(PLAN_APPROVED_MESSAGE);
     expect(recordedPlanMode(session.log())).toBe(false);
@@ -335,7 +327,7 @@ describe('計劃審核在線上', () => {
 
     // 卡一上線就按，停止可能落在那一輪還沒收尾的時候；那一輪收完之後一樣收回（#2592），不用等它停穩。
     await session.client.runCancel(session.threadId);
-    await until(session, turnEnded);
+    await pullUntil(session, turnEnded);
 
     expect(exitResultText(session)).toBe(TOOL_ABORTED_BEFORE_DISPATCH_TEXT);
     expect(resumedTurnEnd(session)?.data).toEqual({
@@ -356,7 +348,7 @@ describe('計劃審核在線上', () => {
     const session = await open('review-stop-code');
     await pendingReview(session);
     await session.client.runCancel(session.threadId);
-    await until(session, (s) => s.state.status === 'stopped');
+    await pullUntil(session, (s) => s.state.status === 'stopped');
 
     const finishedOf = (frames: readonly Event[]) =>
       frames

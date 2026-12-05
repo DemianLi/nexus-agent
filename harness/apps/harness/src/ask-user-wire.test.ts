@@ -42,6 +42,7 @@ import {
   humanChannelPlugin,
   loopbackRequest,
   TEST_BROWSER_AUTH,
+  pullUntil,
 } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { createWireHandler } from './wire-handler.js';
@@ -116,15 +117,6 @@ async function open(threadId: string): Promise<Session> {
   };
 }
 
-async function until(session: Session, done: (session: Session) => boolean): Promise<void> {
-  while (!done(session)) {
-    const next = await session.events.next();
-    if (next.done === true) break;
-    session.frames.push(next.value);
-    session.state = reduceConversation(session.state, next.value);
-  }
-}
-
 /**
  * 這一輪真的收完了。
  *
@@ -196,7 +188,7 @@ describe('判別式的兩個字串', () => {
 describe('ask_user_question 走真的線', () => {
   it('中斷帶著 `kind` 與整批問題上線，折疊器折成一顆問答', async () => {
     const session = await open('a1');
-    await until(session, (s) => s.state.status === 'awaiting-input');
+    await pullUntil(session, (s) => s.state.status === 'awaiting-input');
 
     const frame = session.frames.find((candidate) => candidate.method === 'input.requested');
     const payload = (frame?.params as { data: { payload?: { kind?: string } } }).data.payload;
@@ -213,7 +205,7 @@ describe('ask_user_question 走真的線', () => {
 
   it('**答案原封不動走到工具手上**——空的 `selected` 是跳過，不會在路上被補成別的', async () => {
     const session = await open('a2');
-    await until(session, (s) => s.state.status === 'awaiting-input');
+    await pullUntil(session, (s) => s.state.status === 'awaiting-input');
     const pending = session.state.pendings[0];
     if (pending === undefined) throw new Error('沒有掛著的問答');
 
@@ -227,7 +219,7 @@ describe('ask_user_question 走真的線', () => {
       interrupt_id: pending.interruptId,
       response: answerResponse(answers),
     });
-    await until(session, settled);
+    await pullUntil(session, settled);
 
     const message = toolMessageOf(session);
     expect(message.status).toBe('success');
@@ -263,7 +255,7 @@ describe('ask_user_question 走真的線', () => {
 
   it('**掛著的時候不說失敗，也不把中斷酬載當錯誤字印出來**', async () => {
     const session = await open('a4');
-    await until(session, (s) => s.state.status === 'awaiting-input');
+    await pullUntil(session, (s) => s.state.status === 'awaiting-input');
 
     const tools = session.state.entries.filter((entry) => entry.kind === 'tool');
     const tool = tools[0];
@@ -281,7 +273,7 @@ describe('ask_user_question 走真的線', () => {
 
   it('**放棄整組讓工具收到錯誤**，而不是一份「每題都跳過」的答案', async () => {
     const session = await open('a3');
-    await until(session, (s) => s.state.status === 'awaiting-input');
+    await pullUntil(session, (s) => s.state.status === 'awaiting-input');
     const pending = session.state.pendings[0];
     if (pending === undefined) throw new Error('沒有掛著的問答');
 
@@ -291,7 +283,7 @@ describe('ask_user_question 走真的線', () => {
       interrupt_id: pending.interruptId,
       response: cancelResponse(),
     });
-    await until(session, settled);
+    await pullUntil(session, settled);
 
     const message = toolMessageOf(session);
     // **承重的是 `status`**：只看內容的話，一則普通的工具結果也可能夾著這串字，
@@ -305,7 +297,7 @@ describe('ask_user_question 走真的線', () => {
 describe('掛著與收尾各自說對了什麼', () => {
   it('**放棄之後那一格是「失敗」不是「完成」，而且同一個 callId 只剩一個條目**', async () => {
     const session = await open('a5');
-    await until(session, (s) => s.state.status === 'awaiting-input');
+    await pullUntil(session, (s) => s.state.status === 'awaiting-input');
     const pending = session.state.pendings[0];
     if (pending === undefined) throw new Error('沒有掛著的問答');
 
@@ -315,7 +307,7 @@ describe('掛著與收尾各自說對了什麼', () => {
       interrupt_id: pending.interruptId,
       response: cancelResponse(),
     });
-    await until(session, settled);
+    await pullUntil(session, settled);
 
     const tools = session.state.entries.filter((entry) => entry.kind === 'tool');
     // **這一條與上面「掛著不說失敗」是一對。** 少了它，一個把所有工具都畫成
@@ -332,7 +324,7 @@ describe('掛著與收尾各自說對了什麼', () => {
 
   it('**答完的那一格是「完成」**——不是把每一格都畫成失敗', async () => {
     const session = await open('a6');
-    await until(session, (s) => s.state.status === 'awaiting-input');
+    await pullUntil(session, (s) => s.state.status === 'awaiting-input');
     const pending = session.state.pendings[0];
     if (pending === undefined) throw new Error('沒有掛著的問答');
 
@@ -346,7 +338,7 @@ describe('掛著與收尾各自說對了什麼', () => {
       interrupt_id: pending.interruptId,
       response: answerResponse(answers),
     });
-    await until(session, settled);
+    await pullUntil(session, settled);
 
     const tool = session.state.entries.find((entry) => entry.kind === 'tool');
     if (tool === undefined || tool.kind !== 'tool') throw new Error('一則工具紀錄都沒有');
@@ -368,13 +360,13 @@ describe('停在提問時按停止：碼跨線（#667）', () => {
 
   it('即時與重新整理那顆 `tool-finished` 都帶同一個碼，卡上的 `errorCode` 也是它', async () => {
     const session = await open('a-stop');
-    await until(session, (s) => s.state.status === 'awaiting-input');
+    await pullUntil(session, (s) => s.state.status === 'awaiting-input');
     // 停在提問的那一輪先在日誌上收完（中斷那一輪照樣寫 `turn/end`），這時按停止走的才是收回那條路。
     await vi.waitFor(() => {
       expect(session.log().some((event) => event.type === 'turn/end')).toBe(true);
     });
     await session.client.runCancel('a-stop');
-    await until(session, (s) => s.state.status === 'stopped');
+    await pullUntil(session, (s) => s.state.status === 'stopped');
 
     const finishedOf = (frames: readonly Event[]) =>
       frames
