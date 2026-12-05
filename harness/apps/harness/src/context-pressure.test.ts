@@ -73,7 +73,6 @@ async function fakeOpenAi(script: readonly Reply[] = [], sized = false) {
   return {
     baseURL: upstream.baseURL,
     requests: () => upstream.bodies.length,
-    /** 每一次請求是不是串流、有沒有帶工具——摘要那一次沒有工具。 */
     get seen() {
       return upstream.bodies.map((body) => ({
         stream: body.stream === true,

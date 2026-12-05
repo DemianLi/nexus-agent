@@ -539,7 +539,8 @@ async function fakeOpenAi(texts: readonly string[], chunkId: boolean) {
   return fakeEndpoint(
     (index) => ({
       content: texts[index] ?? '（腳本用完）',
-      id: chunkId ? `chatcmpl-${index + 1}` : null,
+      id: `chatcmpl-${index + 1}`,
+      omitId: !chunkId,
     }),
     true,
   );

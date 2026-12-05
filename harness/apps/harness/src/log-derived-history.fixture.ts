@@ -116,15 +116,12 @@ export interface Reply {
   /** 先睡這麼多毫秒才回（讓「模型呼叫進行中」有一段可以按停、插話的時間）。 */
   delay?: number;
   delayUntil?: Promise<void>;
-  /** 推理內容（`reasoning_content`）；串流時切成片段。 */
   reasoning?: string;
-  /** 回這個狀態碼與 `{ error }`，不回補全。 */
   status?: number;
   error?: Record<string, unknown>;
-  /** 回應的 id；`null` 不帶 id。 */
-  id?: string | null;
+  id?: string;
+  omitId?: boolean;
   usage?: Record<string, number>;
-  /** 回應的 model 名；沒給時整包 JSON 是 `fake`、串流是出廠預設。 */
   model?: string;
   /** 串流專用：內容、推理、並行工具呼叫的參數都拆成小片，且並行工具的片段交錯。 */
   chunky?: boolean;
@@ -164,7 +161,6 @@ export interface FakeEndpoint {
  * 回 SSE 或一整包 JSON。
  * 每次回應的 id 都不同（同 id 會被上層當成重複）。
  * 設了 `NEXUS_REQUEST_BASELINE_OUT` 時，收到的每份 body 也交給請求基準檔錄製。
- * `onRequest` 拿得到原始請求（看標頭用），被 `hold` 扣住的請求不呼叫。
  */
 export async function fakeEndpoint(
   script: Script,
@@ -198,10 +194,9 @@ export async function fakeEndpoint(
         res.end(JSON.stringify({ error: reply.error }));
         return;
       }
-      const id =
-        reply.id === null
-          ? undefined
-          : (reply.id ?? `chatcmpl-${index}-${Math.random().toString(36).slice(2)}`);
+      const id = reply.omitId
+        ? undefined
+        : (reply.id ?? `chatcmpl-${index}-${Math.random().toString(36).slice(2)}`);
       const usage = reply.usage ?? { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 };
       const finish = reply.finish ?? (reply.tools === undefined ? 'stop' : 'tool_calls');
       const text = reply.content ?? (reply.tools === undefined ? '好。' : '');
