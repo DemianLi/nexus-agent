@@ -60,8 +60,8 @@ describe('config-form 格', () => {
 
   it('缺口表每一筆都有理由與卡號', () => {
     for (const gap of CONFIG_FORM_GAPS) {
-      expect(gap.reason, gap.id).not.toBe('');
-      expect(gap.card, gap.id).toBeGreaterThan(0);
+      expect(gap.reason, gap.manifestId).not.toBe('');
+      expect(gap.closingIssue, gap.manifestId).toBeGreaterThan(0);
     }
   });
 });

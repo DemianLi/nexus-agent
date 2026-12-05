@@ -1,6 +1,6 @@
 /**
- * 設定表單：把 {@link configToJsonSchema} 的 JSON Schema 攤成欄位清單（設計 `docs/design/plugin-contract-and-kernel.md`
- * 第 12 節的 C6）。只是表單的描述，沒有畫面。
+ * 設定表單：把 `configToJsonSchema` 的 JSON Schema 攤成欄位清單（設計 `docs/design/plugin-contract-and-kernel.md`
+ * 第 12 節的 C6）。
  *
  * 只列頂層欄位；物件與聯集只記型別，不展開。
  *

@@ -388,7 +388,7 @@ async function gate(root: string) {
     coverage: new Set(),
     rules: [],
     destinations: {},
-    suiteGaps: [],
+    knownGaps: [],
   });
   const rest = violations.filter((violation) => violation.cell !== 'contract');
   return {
