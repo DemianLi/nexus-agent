@@ -12,14 +12,13 @@
  * （`fold.ts` 的槽位表），這裡都給；影子比對與從日誌推最多掛一顆，分兩輪。
  */
 
-import { AsyncLocalStorage } from 'node:async_hooks';
-
-import { AIMessage, HumanMessage } from '@langchain/core/messages';
+import { HumanMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
 import { StateBackend } from 'deepagents';
 import { fakeModel } from '../fixtures.js';
 import { describe, expect, it, vi } from 'vitest';
 
+import { reply, type Via, type Count } from './cells.fixture.js';
 import type { AgentLoopKind } from '../agent-assembly.js';
 import { assembleAgent } from '../agent-assembly.js';
 import { fakePlugin, fakeTool } from '../fixtures.js';
@@ -29,48 +28,23 @@ import { ModelSelectionController } from '../model-selection.js';
 import type * as ModelCallStepModule from '../model-call-step.js';
 import { SessionRegistry } from '../session-registry.js';
 
-type Via = 'native' | 'hook';
-type Count = Record<Via, number>;
-
 /** `格名 › 哪一邊` → 兩條路各被叫了幾次。 */
 const counts = vi.hoisted(() => new Map<string, Count>());
 /** 每一次進到登記的那一步，照先後記 `哪一邊 › 格名`；登記了環繞步的格全記，只記錄的七格也在內。 */
 const entered = vi.hoisted((): string[] => []);
 
 vi.mock('../model-call-step.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof ModelCallStepModule>();
-  const viaNative = new AsyncLocalStorage<true>();
-  const sideOf = (request: unknown): string =>
-    (request as { state?: { messages?: readonly BaseMessage[] } }).state?.messages?.[0]?.text ?? '';
-  const withModelCallStep: typeof actual.withModelCallStep = (step, build) => {
-    let name = '';
-    const middleware = actual.withModelCallStep((request, next) => {
-      const key = `${name} › ${sideOf(request)}`;
-      const entry = counts.get(key) ?? { native: 0, hook: 0 };
-      counts.set(key, entry);
-      entered.push(`${sideOf(request)} › ${name}`);
-      entry[(viaNative.getStore() === true ? 'native' : 'hook') satisfies Via] += 1;
-      return step(request, (inner) => viaNative.exit(() => next(inner)));
-    }, build);
-    name = String((middleware as { name?: unknown }).name);
-    return middleware;
-  };
-  const wrapModelCallFromStep = ((step: ModelCallStepModule.ModelCallStep) => {
-    const wrap = actual.wrapModelCallFromStep(step);
-    return (request: object, handler: (request: object) => unknown) =>
-      viaNative.run(true, () => wrap(request, handler));
-  }) as typeof actual.wrapModelCallFromStep;
-  return { ...actual, withModelCallStep, wrapModelCallFromStep };
+  const { countedModelCallStep } = await import('./cells.fixture.js');
+  return countedModelCallStep(await importOriginal<typeof ModelCallStepModule>(), {
+    counts,
+    entered,
+  });
 });
 
 const ROOT_ONLY = ['nexusModelSelection', 'nexusImageOffload'];
 const SUBAGENT_ONLY = ['nexusSubagentModelFollow'];
 const SHARED = ['nexusInvalidToolArgs', 'nexusMaxTokens', 'patchToolCallsMiddleware'];
 const CELLS = [...ROOT_ONLY, ...SUBAGENT_ONLY, ...SHARED, 'historyShadow', 'historyFromLog'];
-
-const usage = { input_tokens: 3, output_tokens: 4, total_tokens: 7 };
-const reply = (fields: ConstructorParameters<typeof AIMessage>[0] & object) =>
-  new AIMessage({ ...fields, usage_metadata: usage });
 
 async function run(loop: AgentLoopKind, history: 'shadow' | 'log') {
   counts.clear();

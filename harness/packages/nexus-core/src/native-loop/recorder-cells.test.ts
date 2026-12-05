@@ -9,14 +9,13 @@
  * 的 root 日誌，用量與回覆指到的 `model/start` 要相同；請求快照（格式 55 起不帶識別）看位置，歸給它之後的第一顆 `model/start`。
  */
 
-import { AsyncLocalStorage } from 'node:async_hooks';
-
-import { AIMessage, HumanMessage } from '@langchain/core/messages';
+import { HumanMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
 import { StateBackend } from 'deepagents';
 import { fakeModel } from '../fixtures.js';
 import { describe, expect, it, vi } from 'vitest';
 
+import { reply, type Count } from './cells.fixture.js';
 import type { AgentLoopKind } from '../agent-assembly.js';
 import { assembleAgent } from '../agent-assembly.js';
 import { fakePlugin, fakeTool } from '../fixtures.js';
@@ -25,35 +24,12 @@ import { loadPlugins } from '../load.js';
 import type * as ModelCallStepModule from '../model-call-step.js';
 import { SessionRegistry } from '../session-registry.js';
 
-type Via = 'native' | 'hook';
-type Count = Record<Via, number>;
-
 /** `格名 › 哪一邊` → 兩條路各被叫了幾次。 */
 const counts = vi.hoisted(() => new Map<string, Count>());
 
 vi.mock('../model-call-step.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof ModelCallStepModule>();
-  const viaNative = new AsyncLocalStorage<true>();
-  const sideOf = (request: unknown): string =>
-    (request as { state?: { messages?: readonly BaseMessage[] } }).state?.messages?.[0]?.text ?? '';
-  const withModelCallStep: typeof actual.withModelCallStep = (step, build) => {
-    let name = '';
-    const middleware = actual.withModelCallStep((request, next) => {
-      const key = `${name} › ${sideOf(request)}`;
-      const entry = counts.get(key) ?? { native: 0, hook: 0 };
-      counts.set(key, entry);
-      entry[(viaNative.getStore() === true ? 'native' : 'hook') satisfies Via] += 1;
-      return step(request, (inner) => viaNative.exit(() => next(inner)));
-    }, build);
-    name = String((middleware as { name?: unknown }).name);
-    return middleware;
-  };
-  const wrapModelCallFromStep = ((step: ModelCallStepModule.ModelCallStep) => {
-    const wrap = actual.wrapModelCallFromStep(step);
-    return (request: object, handler: (request: object) => unknown) =>
-      viaNative.run(true, () => wrap(request, handler));
-  }) as typeof actual.wrapModelCallFromStep;
-  return { ...actual, withModelCallStep, wrapModelCallFromStep };
+  const { countedModelCallStep } = await import('./cells.fixture.js');
+  return countedModelCallStep(await importOriginal<typeof ModelCallStepModule>(), { counts });
 });
 
 const CELLS = [
@@ -65,10 +41,6 @@ const CELLS = [
   'nexusRequestSnapshot',
   'nexusTurnCancelModelSignal',
 ];
-
-const usage = { input_tokens: 3, output_tokens: 4, total_tokens: 7 };
-const reply = (fields: ConstructorParameters<typeof AIMessage>[0] & object) =>
-  new AIMessage({ ...fields, usage_metadata: usage });
 
 async function run(loop: AgentLoopKind) {
   counts.clear();
