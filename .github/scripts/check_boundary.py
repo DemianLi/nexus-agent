@@ -304,19 +304,15 @@ def web_forbidden(path: str) -> bool:
     return under(path, HARNESS_ROOT) and not under(path, WIRE_PACKAGE)
 
 
-URL_POSITION = re.compile(r'\bURL\s*\(\s*$')
-
-
-def relative_paths(file: str, text: str, literals: list[Literal]) -> list[tuple[int, str, str | None, bool]]:
-    found: list[tuple[int, str, str | None, bool]] = []
+def relative_paths(file: str, text: str, literals: list[Literal]) -> list[tuple[int, str, str | None]]:
+    found: list[tuple[int, str, str | None]] = []
     for lit in literals:
         if is_relative(lit.value):
-            as_path = URL_POSITION.search(text[max(0, lit.start - 20) : lit.start]) is not None
-            found.append((lit.line, lit.value, resolve(file, lit.value), as_path))
+            found.append((lit.line, lit.value, resolve(file, lit.value)))
     for first, segments in path_segments(text, literals):
         joined = '/'.join(segments)
         if is_relative(joined):
-            found.append((first.line, joined, resolve(file, joined), True))
+            found.append((first.line, joined, resolve(file, joined)))
     return found
 
 
@@ -334,7 +330,7 @@ def web_findings(file: str, text: str) -> list[tuple[int, str, str]]:
         joined = '/'.join(segments)
         if HARNESS_SEGMENT.search(joined):
             found.append((first.line, 'web-path', f'web 不准用路徑讀 wire 以外的 harness 內容：`{joined}`。'))
-    for line, value, target, as_path in relative_paths(file, text, literals):
+    for line, value, target in relative_paths(file, text, literals):
         if target is not None and web_forbidden(target):
             found.append((line, 'web-path', f'web 不准用路徑讀 wire 以外的 harness 內容：`{value}` 指到 `{target}`。'))
     for lit in literals:
@@ -395,7 +391,7 @@ def harness_findings(file: str, text: str) -> list[tuple[int, str, str]]:
         if lit.template and lit.value == 'web' and text.startswith('`web`', lit.start):
             if is_call_argument(text, Literal(lit.line, 'web', lit.start, lit.start + 5)):
                 found.append((lit.line, 'harness-path', 'harness 不准掃或讀 web：`web`。'))
-    for line, value, target, as_path in relative_paths(file, text, literals):
+    for line, value, target in relative_paths(file, text, literals):
         if target is not None and under(target, WEB):
             found.append((line, 'harness-path', f'harness 不准掃或讀 web：`{value}` 指到 `{target}`。'))
     for lit in literals:
