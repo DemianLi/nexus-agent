@@ -13,7 +13,7 @@ import { EXTERNAL_MCP_CONTENT_NOTICE, SessionRegistry } from '@nexus/core';
 import { createWireClient } from '@nexus/wire';
 import { describe, expect, it } from 'vitest';
 import { createNexusAgent } from './agent-factory.js';
-import { mcpRows } from './mcp-rows.fixture.js';
+import { mcpRows, stdioConnection } from './mcp-rows.fixture.js';
 import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
 import { PrunedMemorySaver } from './pruned-memory-saver.js';
 import { ScriptedChatModel } from './scripted-model.js';
@@ -70,12 +70,7 @@ async function run(
       ...(await mcpRows({
         serverName: 'srv',
         approval: { default: 'allow' },
-        connection: {
-          transport: 'stdio',
-          command: process.execPath,
-          args: ['--import', 'tsx', SERVER],
-          env: { FIXTURE_RESOURCES: '1' },
-        },
+        connection: stdioConnection(SERVER, { FIXTURE_RESOURCES: '1' }),
       })),
     ],
   });

@@ -27,7 +27,7 @@ import type { McpPluginOptions } from '@nexus/plugin-mcp';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createCliAgent } from './assembly-root.js';
-import { mcpRows } from './mcp-rows.fixture.js';
+import { mcpRows, stdioConnection } from './mcp-rows.fixture.js';
 import { runCli } from './cli.js';
 import { CREDENTIALS_FILE, createCredentialService } from './credentials.js';
 import { bodyLog, foldTurn, serveClient, shippedPlugins, withScriptedModel } from './fixtures.js';
@@ -74,12 +74,7 @@ function managedFile(home: string, value: string, mode = 0o600): void {
 /** 一列 stdio MCP：`MCP_TOKEN` 引用 {@link NAME}。夾具只回資料，所以核准整台設 allow，這一輪不停下來問人。 */
 const ROW: McpPluginOptions = {
   serverName: 'srv',
-  connection: {
-    transport: 'stdio',
-    command: process.execPath,
-    args: ['--import', 'tsx', FIXTURE_SERVER],
-    env: { MCP_TOKEN: { credential: NAME } },
-  },
+  connection: stdioConnection(FIXTURE_SERVER, { MCP_TOKEN: { credential: NAME } }),
   approval: { default: 'allow' },
 };
 

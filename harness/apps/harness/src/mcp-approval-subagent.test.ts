@@ -24,7 +24,7 @@ import type { Event } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
-import { mcpRows } from './mcp-rows.fixture.js';
+import { mcpRows, stdioConnection } from './mcp-rows.fixture.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH, until } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
@@ -56,12 +56,7 @@ async function crmRow(): Promise<{ readonly row: PluginEntry; calls(): string[] 
     row: (
       await mcpRows({
         serverName: 'crm',
-        connection: {
-          transport: 'stdio',
-          command: process.execPath,
-          args: ['--import', 'tsx', SERVER],
-          env: { FIXTURE_CALL_LOG: callLog },
-        },
+        connection: stdioConnection(SERVER, { FIXTURE_CALL_LOG: callLog }),
       })
     )[0]!,
     calls: () =>

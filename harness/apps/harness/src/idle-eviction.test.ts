@@ -25,7 +25,7 @@ import type { PromptAttachment } from '@nexus/wire';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AttachmentStore, attachmentsRootOf } from './attachment-store.js';
-import { mcpRows } from './mcp-rows.fixture.js';
+import { mcpRows, stdioConnection } from './mcp-rows.fixture.js';
 import { foldTurn, loopbackRequest } from './fixtures.js';
 import type { GoalDriverPort } from './goal-driver.js';
 import {
@@ -490,12 +490,11 @@ describe('H：MCP 收尾有期限（#1543）', () => {
         plugins: [
           ...(await mcpRows({
             serverName: 'srv',
-            connection: {
-              transport: 'stdio',
-              command: process.execPath,
-              args: ['--import', 'tsx', MODERN_STDIO_SERVER, marker],
-              env: { FIXTURE_HANG_IF_FILE: flag },
-            },
+            connection: stdioConnection(
+              MODERN_STDIO_SERVER,
+              { FIXTURE_HANG_IF_FILE: flag },
+              marker,
+            ),
             reconnect: { initialDelayMs: 40, maxDelayMs: 160, maxAttempts: 5 },
           })),
         ],
