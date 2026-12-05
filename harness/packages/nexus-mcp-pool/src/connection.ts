@@ -401,9 +401,27 @@ export function isRequestTimeout(error: unknown): boolean {
   return false;
 }
 
+/**
+ * server 忘掉了這一代的 session（[#3606](https://github.com/DemianLi/nexus-agent/issues/3606)，宿主那一側是 #2690）：
+ * 這一代帶著 session id，請求回 HTTP 404。SDK 的 HTTP transport 不因此關閉、不叫 `onclose`，掉線得由呼叫端判。
+ * 認 `SdkHttpError` 的 `status`，沿 `cause` 往下找；不用 `instanceof`，遮蔽過的是複本（`redact.ts` 的 `scrubbedCopy` 留著 `status`）。
+ * 沒有 session id 的 404（網址錯、server 不發 session）不算。
+ */
+export function isSessionExpired(error: unknown, sdk: SdkClient | undefined): boolean {
+  if (sdk?.transport?.sessionId === undefined) return false;
+  for (let current = error, depth = 0; current !== undefined && depth < 5; depth += 1) {
+    const { status, cause } = (current ?? {}) as { status?: unknown; cause?: unknown };
+    if (status === 404) return true;
+    current = cause;
+  }
+  return false;
+}
+
 /** SDK client 上，探活、資源與工具呼叫會用到的那幾個方法；結構型別，測試換成假的。 */
 export interface SdkClient extends Pick<Client, 'callTool'> {
   onclose?: () => void;
+  /** HTTP 的舊協議 server 在握手時發 session id；stdio、新協議、無狀態的 server 沒有。 */
+  readonly transport?: { readonly sessionId?: string | undefined } | undefined;
   close?(): Promise<void>;
   getInstructions(): string | undefined;
   /** 探活用：只要它回來，不讀內容。 */
