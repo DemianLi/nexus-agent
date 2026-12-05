@@ -7,9 +7,9 @@ import { Context } from '@nexus/cordis';
 import Loader from '@nexus/cordis-plugin-loader';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { sessionLookupToken } from './index.js';
-import type { SessionInstaller, SessionLookupService } from './index.js';
-import { createSessionLookupProvider } from './provider.js';
+import { sessionLookupToken } from '@nexus/session';
+import type { SessionInstaller, SessionLookupService } from '@nexus/session';
+import { createSessionLookupProvider } from './cordis-registries.js';
 
 const opened: Context[] = [];
 afterEach(async () => {

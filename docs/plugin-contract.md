@@ -125,8 +125,13 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
 | 角色 | 是誰 | 依賴什麼 |
 | --- | --- | --- |
 | 定義 | 服務定義套件，例如 `@nexus/tools`：token、介面、契約版本 | 只有 `@nexus/sdk`（與介面用到的型別） |
-| 提供者 | 樹上一列，繼承 `ContractService` | 定義套件、`@nexus/sdk` |
+| 提供者 | 樹上一列，繼承 `ContractService`；內建登記處與 `system-prompt` 分兩層（下一段） | 定義套件、`@nexus/sdk` |
 | 消費者 | 想用這個服務的插件 | **只有定義套件與 `@nexus/sdk`**，永不 import 提供者 |
+
+八個內建登記處（`tools`、`projections`、`skills`、`commands`、`approval-channel`、`session`、`fs`、`agent-loop`）與 `system-prompt` 的
+提供者分兩層（#3622）：邏輯是定義套件 `./provider`（`system-prompt` 是插件套件本身）裡不依 Cordis 的類別；繼承 `ContractService`、讓登記隨登記者
+那一列撤的薄轉接層在 [`apps/harness`](../harness/apps/harness/src/cordis-registries.ts)（`cordis-registries.ts` 的 `createXxxProvider()`、
+`cordis-system-prompt.ts`），只給單進程與 CLI 的 Cordis 樹用，隨 #3469、#3470 刪。下文寫「提供者放某套件的 `./provider`」指邏輯那一層。
 
 - token 是一個值：`defineToken<ToolRegistry>('tools', '1.0.0')`。名字與型別綁在一起、由定義套件擁有，打錯名字或拿錯型別
   在 `tsc` 就停下（`token.test.ts` 的 `typePins`，用 `@ts-expect-error` 釘住）。字串鍵只留給框架內部。
@@ -179,7 +184,7 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
   - **定義套件**：token（`approvalChannelToken`，服務名 `approvalChannel`）、`ApprovalChannelService`（只有 `current(): ApprovalChannel | undefined`）、
     契約版本，與 `@nexus/core` 的 `ApprovalChannel`、`ChannelForThread`、`QUESTION_INTERRUPT_KIND`、`CHANNEL_SERVICE`、`CHANNEL_FOR_THREAD_SERVICE`、
     `QuestionReply`⋯的**單向轉出**（core 放 `peerDependencies`，同 `@nexus/session` 的前例）。`channelForThread` 的 token 與型別留在這個定義套件，**今天沒有提供者**。
-  - **提供者**：`@nexus/approval-channel/provider` 的 `createApprovalChannelProvider(channel | undefined)`，宿主在樹上掛一列 `approval-channel`（`PluginTree.#build` 與
+  - **提供者**：`cordis-registries.ts` 的 `createApprovalChannelProvider(channel | undefined)`，宿主在樹上掛一列 `approval-channel`（`PluginTree.#build` 與
     `mountDetached` 兩處）；值是進入點算出來、建樹時交進去的那一份——serve「有人在」是 `human`、CLI headless 是 `policy-never`
     （`cordis-root.ts` 的 `entryApprovalChannel`、`createCordisRoot({ channel })`）。**沒有樹的呼叫端**（`bindDetached`）從組裝根的 `channel` 服務讀、交給
     `mountDetached`，讀不到就是「沒有指定」。
@@ -191,7 +196,7 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
   - **定義套件**：token（`sessionLookupToken`，服務名 `sessionLookup`，契約版本 `1.0.0`）、`SessionLookupService`（只有 `forCall(invocation: unknown): SessionLookup`），
     與 `@nexus/core` 的 `SessionLookup`、`SessionAddress`、`TodoItem`、`TodoStatus`、`TODO_STATUSES` 的**單向轉出**（core 放 `peerDependencies`，同前例；`todo/write` 的事件擴充搬進 core 的 `session-log.ts`，
     因為它原本寫在 `@nexus/plugin-todo` 的 `declare module`，消費者不能再 import 那個套件）。
-  - **提供者**：`@nexus/session/provider` 的 `createSessionLookupProvider(lookup)`，宿主掛一列 `session-lookup`（`PluginTree.#build` 與 `mountDetached` 兩處，列在必掛名單，`startup-audit.ts`）。
+  - **提供者**：`cordis-registries.ts` 的 `createSessionLookupProvider(lookup)`，宿主掛一列 `session-lookup`（`PluginTree.#build` 與 `mountDetached` 兩處，列在必掛名單，`startup-audit.ts`）。
     查找函式是**行程級的**：樹那一邊是 `harness/apps/harness/src/thread-sessions.ts` 的 `ThreadSessions`（每條活著的 thread 一張註冊表，鍵是 root 日誌 id）；沒有樹的那一邊是**那一次組裝自己的** `registry.sessions.forCall`
     （`bindDetached` 交給 `mountDetached`），兩份無樹組裝互不相見。
   - **挑法只有一份實作**：`@nexus/core` 的 `pickSessionForCall(bound, config)`——沒有就 `not-attached`；一張時：相容層不看 `thread_id`，樹上的行程級查找（`ThreadSessions`）**也核對**——呼叫帶了 `thread_id` 而那一張不擁有它就是 `ambiguous`（#1482，選項 `verifySingle`），沒帶 `thread_id` 的呼叫維持直接挑它；多張依 `thread_id` 挑「有一份日誌的 id 等於它」的**恰好一張**，挑不出一律 `ambiguous`（寧可明說也不猜）；
@@ -207,7 +212,7 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
   - **定義套件**：token（`fsToken`，服務名 `fs`，契約版本 `1.0.0`）、`FsLookupService`（只有 `forCall(invocation: unknown): FsLookup`）、`FsLookup` 四種結果（`ok` 帶 `fs` 把手與位址、`not-attached`、
     `unknown-caller`、`ambiguous{count}`），與 `@nexus/core` 的 `FsService`、`SessionAddress` 的**單向轉出**（只轉型別，core 放 `peerDependencies`，同 `@nexus/session`）。
     **把手**就是這次組裝 host-services 裡那一格 `fs` 服務（`createFsService`／`settleFsService`，fold 之後填值），不另建 backend；消費者在呼叫當下才讀 `backend()`。
-  - **提供者**：`@nexus/fs/provider` 的 `createFsLookupProvider(lookup)`，宿主掛一列 `fs`（`PluginTree.#build` 與 `mountDetached` 兩處，列在必掛名單，`startup-audit.ts`）。
+  - **提供者**：`cordis-registries.ts` 的 `createFsLookupProvider(lookup)`，宿主掛一列 `fs`（`PluginTree.#build` 與 `mountDetached` 兩處，列在必掛名單，`startup-audit.ts`）。
     樹那一邊是 `thread-sessions.ts` 的 `ThreadSessions.fsForCall`；沒有樹的那一邊是 `registry-fs-lookup.ts` 的 `registryFsLookup(registry)`（**那一次組裝自己的** `fs` 服務，兩份無樹組裝互不相見）。
   - **同一張登記表、同一支挑法**：一次 `attachSession` 登記**一筆**，這一筆**同時帶這條 thread 的會話註冊表與 fs 把手**（`ThreadEntry = { sessions, fs }`）；會話查找與 fs 查找都套同一支
     `@nexus/core` 的 `pickBoundForCall`（`pickSessionForCall` 是它外面包一層「開日誌」），**挑法只有一份實作**，不另寫一份。所以兩個查找對「這次呼叫屬於哪一條 thread」永遠給同一個答案。
@@ -297,7 +302,7 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
   **消費者**宣告 `^1.3.0`，並在 `apply` 裡檢查 `onResult` 存在（`1.2.0` 以前的提供者沒有它，缺就是**掛載失敗**而不是靜靜不交付，前例是 submit-record 對 `gate()`）。**折進去**：提供者記下登記者是哪一列，
   `RowContributions.resultListeners` → `registerFolded` 逐位進這條 thread 的 `registry.events.on('tools/result', l)`——**派發的時機與次序仍是核心圍堵的**
   （`tool/call` → 觀察者 → `tool/result`，觀察者的失敗被隔離），這一層只決定「誰聽」。工具與觀察者是**同一次折疊進同一條 thread**，所以之後列被卸載也不拆開。
-  次版號升級：宣告 `^1.2.0` 的 `submit-record`、`echo`、`ask-user` 不呼叫它，照常（`harness/packages/nexus-tools/src/provider.test.ts` 的 `old-120` 消費者釘住）。
+  次版號升級：宣告 `^1.2.0` 的 `submit-record`、`echo`、`ask-user` 不呼叫它，照常（`harness/apps/harness/src/cordis-registry-tools.test.ts` 的 `old-120` 消費者釘住）。
 - **工具接縫 2.5.0：逐條 thread 的工具來源**（`@nexus/tools`，#2533）。`ToolRegistry` 多一個**選配**方法 `threadSource(source, { services? })`：登記一個來源，宿主每組一條 thread 就在那一列
   折進 thread 的位置 await 它一次，交給它這條 thread 的 `ToolThread`：`register`、`gate`、`gateRules`（2.12.0 起）、`admit`、`section`（2.6.0 起）、`onDispose`、`logger`、`services.get` 與 `shared`。**消費者**宣告 `^2.5.0`（用 `section` 的宣告 `^2.6.0`），並在 `apply` 裡檢查
   `threadSource` 存在。**折進去**：`RowContributions.threadSources` → `registerFolded` 同步折完其餘各格之後，交給 `runThreadSources` 依序 await（所以來源讀得到同一列剛提供的服務，`plugin-fold-tree.test.ts` 釘住）（`harness/packages/nexus-tool-adapter/src/thread-source.ts`；授權表在宿主的 `harness/apps/harness/src/thread-service-grants.ts`）；
@@ -337,7 +342,7 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
   - **定義套件**：token `systemPrompt`、`SystemPrompt`（`section(section)`、`variable(name)`、`assemble()`）、`SECTION_ORDERS`、嚴格插值 `interpolateStrict` 與前後段的組法 `composeSystemPromptParts`、契約版本。只依賴 `@nexus/sdk`，不 import `@nexus/core`，也不碰訊息型別。
   - **契約 1.1.0（#2537，minor）**：`SECTION_ORDERS` 多一格 `PLUGIN_POLICY: 2000`，值同 core 的 `MIDDLE_SECTION_ORDERS.PLUGIN_POLICY`（`middle-section-orders.test.ts` 釘住同值）。它落在前後綴之間，**只給 `thread.section()`**，交給 `systemPrompt.section()` 會拋。只增不減，`^1.0.0` 的消費者照常。
   - **契約 1.2.0（#2551，minor）**：`SECTION_ORDERS` 多一格 `PLAN_POLICY: 500`，值同 core 的 `MIDDLE_SECTION_ORDERS.PLAN_POLICY`（同一支測試釘住），給 plan-mode 搬上樹（#2551）之後經 `thread.section()` 交的 `plan:policy` 段；在那之前 plan-mode 仍經相容層的 `registry.prompt.section` 交這一段，值取 core 的 `MIDDLE_SECTION_ORDERS.PLAN_POLICY`。同 `PLUGIN_POLICY` 只給 `thread.section()`。只增不減，`^1.0.0` 的消費者照常。
-  - **提供者**：`system-prompt` 那一列（`@nexus/plugin-system-prompt`，`manifest.provides` 宣告）。`apply` 裡 `new` 一個 `ContractService`，設定（`includeHarnessIdentity`、`personaPrefix`、`personaSuffix`、`core`、`agentName`、`organizationName`、`domainPack`、`tenantConfig`）是這個服務自己的設定，登記身分句（`includeHarnessIdentity` 開著且沒開 `core`）、核心（開 `core`）、領域包與組織設定（有內容）、前綴、後綴與 `model`、`cwd` 兩個變數名。**掛載當下**用空值把部署方寫的文字走一遍（寫壞的語法、不存在的變數名當場拋，那一列掉在 `apply`，必掛，所以起不來，#720）。
+  - **提供者**：`system-prompt` 那一列（`@nexus/plugin-system-prompt`，`manifest.provides` 宣告）。宿主載入時換成 `apps/harness` 的 `cordis-system-prompt.ts`，它的 `apply` 裡 `new` 一個 `ContractService`，設定（`includeHarnessIdentity`、`personaPrefix`、`personaSuffix`、`core`、`agentName`、`organizationName`、`domainPack`、`tenantConfig`）是這個服務自己的設定，登記身分句（`includeHarnessIdentity` 開著且沒開 `core`）、核心（開 `core`）、領域包與組織設定（有內容）、前綴、後綴與 `model`、`cwd` 兩個變數名。**掛載當下**用空值把部署方寫的文字走一遍（寫壞的語法、不存在的變數名當場拋，那一列掉在 `apply`，必掛，所以起不來，#720）。
   - **宿主取快照**：組 thread 時，`PluginTree.#snapshot` 在 `run` 的臨界區裡對 `active` 且 `provides` 含 `systemPrompt` 的列呼叫 `assemble()` 一次，存成 `RowVerdict.active.systemPrompt`（各段原文與變數名，不含值）；沒有樹的路徑在 `mountDetached` 卸載之前取。**活服務不折進 thread 的 `registry.services`**（相容層的插件拿到就能呼叫 `section()`，段會跨 thread 疊加）。宣告了 `provides` 卻取不到服務、歸屬不符、契約範圍不符、或 `assemble()` 拋，那一列掉成 `dropped`（`apply` 或 `requires`），並帶原因。
   - **宿主建 middleware**：`registerFolded` 以快照建一顆 `nexusSystemPrompt`（`registry.middleware.use(mw, { last: true })`，位置在鏈的最內側；`agent-instructions-on-tree.test.ts` 的三張鏈名守衛原樣不動）。每次模型呼叫代入 `{ model, cwd }`：`model` 取模型實例上的路由標籤（#723，沒貼標籤的用組裝時定的那份），`cwd` 取組裝點給的值。**代入之後頭尾都是空的就不掛**。
   - **預設值走宿主內部的路，不擴充 `NexusServices`**：組裝點（`createNexusAgent`）在清單最前面放一個條目，把 `model`／`cwd` 記在以 `registry.middleware` 為鍵的 `WeakMap` 上，`registerFolded` 讀回。不經 `registry.services`，相容層的插件讀不到。
@@ -372,7 +377,7 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
   - **宿主**：`HOST_SERVICES` 多一格（`permissionPresets`，`^1.2.0`）。組 thread 時 `createNexusAgent` 之後向它要 `start`，據回傳值靜默 `switchTo` 兩顆控制器，目錄也從回傳值拿（`wire` 的 `permission.catalog`）。兩種錯（跟 `--sandbox` 矛盾、起始值對不上任何一組）包成以 `permission-presets` 為不能少掛條目的 `AssemblyDropError`，serve 試組與逐條 thread、CLI 都照「那一列掉了」記錄與轉換；產品路徑上（CLI `cli.ts`、serve 的試組與逐條 thread 都傳 `optionalEntries`，`optionalEntriesOf` 把必掛名單排除在外）以前這兩種錯也是 `apply` 拋、經 `dropped` 變成 `AssemblyDropError`，所以**外層型別與紀錄行為沒變**；實際變的只有那一行 drop 文字，從 `load.ts` 的「`…` 的 apply 失敗，它註冊的東西已全數撤銷 — 〔原因〕」換成 `agent-factory.ts` 的 `assemblyDropErrorFor` 寫的「`…` 在組裝這條 thread 時失敗 — 〔原因〕」，原因（內層訊息）逐字不變。
   - **續接收回（`@nexus/permission-presets` 1.1.0，#1621 第 2 步）**：`PermissionStarted` 多一個選填的 `narrowed`（`PermissionNarrowing`：預設組名與兩顆旋鈕的來源、目標值）。續接的日誌記的沙箱比表裡每一組都寬時才有；`start` 回的 `sandbox`／`approval` 仍是日誌原值，**收回由會話參與者往 root 日誌寫**（`permission/preset` → `sandbox/mode` → `approval/policy`，只寫變了的），因為沙箱與核准的參與者排在前面、會把控制器釘回日誌的值，宿主在 `start` 之後切控制器會被蓋回去。宿主只用 `narrowed` 在 serve 日誌／CLI 標準錯誤留一行 `[權限]`。沒有新事件種類，日誌格式不動。寬窄序只有一份：定義套件 `@nexus/permission-presets` 的 `isSandboxWider`。
   - **委派快照收回（`@nexus/permission-presets` 1.2.0，#1739）**：`PermissionPresetsService` 多一個純函式 `narrowDelegated(sandbox)`（只增不減，`^1.0.0`／`^1.1.0` 的舊消費者不受影響；宿主範圍抬到 `^1.2.0`）。背景子代理被叫醒時，宿主在 `SandboxModeController.delegateFromLog` 讀回自己日誌上的委派沙箱之後問它：比表裡每一組都寬就回要收到的那一格（條件與目標同 `narrowingOf`：`defaultPreset`，沒設是表裡檔案政策最寬的一組），否則 `undefined`。只收沙箱、核准不動；只看「表＋這一格快照」，不讀 root 當下的狀態、不碰日誌（子代理日誌仍記委派當時那一格）；同步子代理走 `delegate`，不過這一道。宿主在 `presets.start` 之後把它包成 `setDelegationCeiling` 交給控制器。偏離登記見偏離表與插件檔頭第 10 條。
-  - **紅燈**：`harness/packages/nexus-plugin-permission-presets/src/index.test.ts`（一致性、套一次服務兩條 thread、參與者含 R2、`/permission`）、`harness/packages/nexus-session/src/provider.test.ts`（登記簿）；宿主端——`permission-presets-on-tree.test.ts`（三顆事件順序、冷復活、目錄來自服務、工作區根沒交到樹上）、`permission-presets.test.ts`（`--sandbox`、續接、必掛名單、wire）、`serve-plugin-failed-record.test.ts`（矛盾時紀錄指名 `permission-presets`）、`permission-presets-audit.test.ts`（`apply` 拋 → 稽核接住，CLI 啟動、serve 起動、serve 中途換設定後組 thread 三處；換表後開著的 thread 照舊表、新 thread 用新表）。既有測試：D1 `sandbox-mode.test.ts:68`、E2 `serve-idle-eviction.test.ts:99`。
+  - **紅燈**：`harness/packages/nexus-plugin-permission-presets/src/index.test.ts`（一致性、套一次服務兩條 thread、參與者含 R2、`/permission`）、`harness/apps/harness/src/cordis-registry-session.test.ts`（登記簿）；宿主端——`permission-presets-on-tree.test.ts`（三顆事件順序、冷復活、目錄來自服務、工作區根沒交到樹上）、`permission-presets.test.ts`（`--sandbox`、續接、必掛名單、wire）、`serve-plugin-failed-record.test.ts`（矛盾時紀錄指名 `permission-presets`）、`permission-presets-audit.test.ts`（`apply` 拋 → 稽核接住，CLI 啟動、serve 起動、serve 中途換設定後組 thread 三處；換表後開著的 thread 照舊表、新 thread 用新表）。既有測試：D1 `sandbox-mode.test.ts:68`、E2 `serve-idle-eviction.test.ts:99`。
 
 ## 契約版本走 semver
 
@@ -696,7 +701,7 @@ resume 之後同一個 `callId` 覆寫那一筆、只交付一次（`harness/pac
   **跨列**的順序是橋接列在清單上的位置（各列的 `apply` 依清單順序被叫）。一列之內的順序由 `plugin-fold-order.test.ts` 釘住，同一列的服務與 thread 來源由 `plugin-fold-tree.test.ts` 釘住（走樹、自己帶授權表）。
   **漏一格編不過**：折疊的每一步用 `foldStep` 宣告它消費哪幾格、而且只拿得到宣告的那幾格；十二格裡沒有任何一步宣告的，`EVERY_CONTRIBUTION_CONSUMED` 的型別檢查在編譯期紅。
 - **加一個新接縫要動哪幾處**：(1) 定義套件（token、介面、契約版本，`@nexus/*` 但不放 `@nexus/plugin-*`）與提供者
-  （`<定義>/provider`，`createXxxProvider()` 回 `{ Provider, entries(), … }`）；(2) `plugin-contributions.ts` 的 `RowContributions` 多一格（**只在這裡宣告**）；
+  （`<定義>/provider`，邏輯類別；樹上那一層加在 `cordis-registries.ts`，`createXxxProvider()` 回邏輯類別多掛一個 `Provider`）；(2) `plugin-contributions.ts` 的 `RowContributions` 多一格（**只在這裡宣告**）；
   兩個產生者的字面值（`plugin-tree.ts` 的 `#verdictOf` 回的、`mountDetached` 回的）與折疊的 `FOLD_STEPS`（`plugin-config.ts`）由編譯器逼著補，
   要跨列才分得出的格另在 `#snapshot` 加一支 `#assign*`；(3) 要掛一列內建列時，id 加進 `builtin-rows.ts` 的 `BUILTIN_ROW_IDS`，
   `PluginTree.#build` 與 `mountDetached` 兩處的提供者表少一個編不過，`startup-audit.ts` 的 `REQUIRED_TREE_ENTRY_IDS` 由它展開；

@@ -66,6 +66,7 @@ import type { Manifest } from '@nexus/sdk';
 import { runThreadSources } from '@nexus/tool-adapter';
 import type { ThreadSourceOwner } from '@nexus/tool-adapter';
 
+import { asTreeModule } from './cordis-system-prompt.js';
 import { resolveHarnessHome } from './harness-home.js';
 import { nextContextWindowOf } from './model-selection-host.js';
 import { createPreStepMiddleware } from './pre-step-middleware.js';
@@ -759,7 +760,7 @@ export async function resolveEntryModule(
   }
   let module: Record<string, unknown>;
   try {
-    module = (await import(entry.name)) as Record<string, unknown>;
+    module = asTreeModule(await import(entry.name)) as Record<string, unknown>;
   } catch (error) {
     throw new PluginConfigError(
       `條目 ${describeEntry(entry)} 載不起來：${String((error as Error).message)}`,

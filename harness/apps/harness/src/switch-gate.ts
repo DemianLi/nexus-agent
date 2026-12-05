@@ -31,6 +31,7 @@ import { parse as parseYaml } from 'yaml';
 
 import { greenManifestSpecifiers } from './conformance-coverage.js';
 import { CONFIG_FORM_GAPS } from './kernel-conformance-config-form.js';
+import { asTreeModule, treeModule } from './cordis-system-prompt.js';
 import { isFunctionPluginModule } from './plugin-tree.js';
 import { ROW_RULES } from './plugin-row-rules.js';
 import type { RowRule } from './plugin-row-rules.js';
@@ -145,7 +146,8 @@ export async function loadPluginNamespaces(
   const loaded = new Map<string, LoadedNamespace>();
   for (const pkg of packages) {
     try {
-      const namespace: unknown = await import(pathToFileURL(pkg.entry).href);
+      // 跟樹載入時同一個替換：邏輯與上樹那一份分在兩處的套件，判的是上樹那一份。
+      const namespace: unknown = asTreeModule(await import(pathToFileURL(pkg.entry).href));
       loaded.set(pkg.dir, { kind: 'loaded', namespace });
     } catch (error) {
       loaded.set(pkg.dir, {
@@ -296,9 +298,13 @@ export function callsCheckConformance(sourceText: string, fileName = 'file.test.
   return called;
 }
 
-function conformanceViolations(root: string, pkg: PluginPackage): string[] {
+function conformanceViolations(root: string, pkg: PluginPackage, namespace: unknown): string[] {
   const packageDir = resolve(root, pkg.dir);
   const files = testFilesOf(packageDir);
+  // 上樹那一份在 harness 的套件，一致性測試跟它放在一起。
+  if (namespace === treeModule) {
+    files.push(resolve(root, 'harness/apps/harness/src/cordis-system-prompt.test.ts'));
+  }
   const has = files.some((file) => callsCheckConformance(readFileSync(file, 'utf8'), file));
   if (has) return [];
   return [
@@ -548,7 +554,7 @@ async function packageViolations(input: SwitchGateInput): Promise<SwitchGateViol
     if (!v2 && !migrated) continue;
     push('scripts', scriptViolations(pkg));
     push('lint', await lintViolations(input.root, pkg));
-    if (migrated) push('conformance', conformanceViolations(input.root, pkg));
+    if (migrated) push('conformance', conformanceViolations(input.root, pkg, result.namespace));
     else if (!input.coverage.has(pkg.name)) push('conformance', [missingCoverage(pkg.name)]);
   }
   return violations;

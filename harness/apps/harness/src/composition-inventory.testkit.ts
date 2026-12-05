@@ -12,6 +12,7 @@ import { defineHandle } from '@nexus/sdk/v2';
 import ts from 'typescript';
 import { z } from 'zod';
 
+import { treeModule } from './cordis-system-prompt.js';
 import { createKernelLeaf, LEAF_HANDLE_NAMES } from './kernel-leaf-host.js';
 import type { LeafReportBody } from './kernel-leaf.js';
 import {
@@ -103,7 +104,13 @@ export async function unmigratedTargets(): Promise<Target[]> {
   const plugins = packages
     .filter((pkg) => !migrated.has(pkg.name))
     .map((pkg) => {
-      const entries = sourceEntries(resolve(ROOT, pkg.dir));
+      const result = loaded.get(pkg.dir);
+      // 上樹那一份在 harness 的套件，掃它取了什麼要連那個檔一起掃；排在前面，突變那一條改的是它。
+      const adapter =
+        result?.kind === 'loaded' && result.namespace === treeModule
+          ? [resolve(ROOT, 'harness/apps/harness/src/cordis-system-prompt.ts')]
+          : [];
+      const entries = [...adapter, ...sourceEntries(resolve(ROOT, pkg.dir))];
       return { id: pkg.name, entries, files: reachable(entries) };
     });
   const rows = Object.entries(ROW_TARGETS).map(([id, path]) => {

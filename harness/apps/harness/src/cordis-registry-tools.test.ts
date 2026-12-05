@@ -7,8 +7,8 @@ import { injectOf, need, service } from '@nexus/sdk';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
-import { isNexusTool, toolsToken } from './index.js';
-import { createToolsProvider } from './provider.js';
+import { isNexusTool, toolsToken } from '@nexus/tools';
+import { createToolsProvider } from './cordis-registries.js';
 
 const make = (name: string): StructuredToolInterface =>
   tool(({ message }) => message, {

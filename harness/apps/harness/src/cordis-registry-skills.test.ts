@@ -5,8 +5,8 @@ import type { EntryOptions } from '@nexus/cordis-plugin-loader';
 import { injectOf, need, service } from '@nexus/sdk';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { skillSourcesToken } from './index.js';
-import { createSkillSourcesProvider } from './provider.js';
+import { skillSourcesToken } from '@nexus/skills';
+import { createSkillSourcesProvider } from './cordis-registries.js';
 
 /** 一顆依序登記 `config.sources` 的消費者，以命名空間物件的形式。 */
 const consumer = {

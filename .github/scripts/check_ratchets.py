@@ -25,11 +25,33 @@ EXEMPT = {'.github/scripts/check_ratchets.py', '.github/scripts/test_check_ratch
 DSH = re.compile(r'(?i)(?<![a-z0-9_])dsh(?![a-z0-9_])|deepseek[-_ ]?harness')
 COMMENT_OR_INLINE_SLASHES = re.compile(r'^\s*(?://|/\*|\*|#)|\s//\s')
 NARRATIVE = re.compile(r'這張 ?PR|這張卡|本 ?PR|原本寫|(?<!還)原先')
+CORDIS_IMPORT = re.compile(
+    r"""(?:\bfrom|\bimport\s*\(?|\brequire\s*\(|\bdeclare\s+module)\s*['"]@nexus/cordis(?:[-/][^'"]*)?['"]"""
+)
+SCRIPT_SOURCES = ('.ts', '.tsx', '.mts', '.cts', '.js', '.mjs', '.cjs')
+TEST_FILE = re.compile(r'\.(?:test|fixture)\.[cm]?[jt]sx?$')
+
+
+def imports_cordis(path: str, text: str) -> bool:
+    """`harness/` 下的非測試檔（`*.test.*`、`*.fixture.*` 以外）有沒有 import `@nexus/cordis*`；註解行不算。"""
+    if not path.startswith('harness/') or not path.endswith(SCRIPT_SOURCES) or TEST_FILE.search(path):
+        return False
+    return any(
+        CORDIS_IMPORT.search(line) for line in text.split('\n') if not line.lstrip().startswith(('*', '//', '/*'))
+    )
+
+
 def reference_lines(text: str) -> int:
     return sum(1 for line in text.split('\n') if DSH.search(line))
 
 
-RULES = {'dsh': '程式碼裡的 dsh 引用', 'narrative': '註解裡的變更敘事用語'}
+RULES = {
+    'dsh': '程式碼裡的 dsh 引用',
+    'narrative': '註解裡的變更敘事用語',
+    'cordis': 'harness 非測試檔 import @nexus/cordis* 的檔',
+}
+# 後來才加的規則：基準檔裡可以不寫（＝0）；比對版的腳本還沒有它時，不比「基準只能降」。
+LATER_RULES = ('cordis',)
 Counts = dict[str, dict[str, int]]
 
 
@@ -63,6 +85,8 @@ def measure(root: Path, files: list[str]) -> dict[str, dict[str, int]]:
         except (OSError, UnicodeDecodeError):
             continue
         key = directory(path)
+        if imports_cordis(path, text):
+            counts['cordis'][key] += 1
         for line in text.split('\n'):
             if DSH.search(line):
                 counts['dsh'][key] += 1
@@ -86,7 +110,7 @@ def compare(
                 errors.append(f'{label}：{key} 有 {n} 處，基準是 {b}。新增的要拿掉。')
             elif n < b:
                 errors.append(f'{label}：{key} 降到 {n} 處，把 {baseline_path(key)} 的基準從 {b} 調成 {n}（check_ratchets.py --write）。')
-        if base is None:
+        if base is None or rule not in base:
             continue
         before = base.get(rule, {})
         for key, b in sorted(want.items()):
@@ -112,10 +136,11 @@ def parse_file(text: str, label: str) -> dict[str, int]:
         data = json.loads(text)
     except json.JSONDecodeError as e:
         raise BaselineError(f'{label} 不是合法的 JSON：{e}') from e
-    if not isinstance(data, dict) or set(data) != set(RULES) or not all(
+    required = set(RULES) - set(LATER_RULES)
+    if not isinstance(data, dict) or not required <= set(data) <= set(RULES) or not all(
         isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in data.values()
     ):
-        raise BaselineError(f'{label} 的內容要剛好是 {sorted(RULES)} 兩個非負整數。')
+        raise BaselineError(f'{label} 的內容要是 {sorted(RULES)} 的非負整數（{list(LATER_RULES)} 可省略）。')
     return data
 
 
@@ -127,9 +152,9 @@ def assemble(files: dict[str, str]) -> Counts:
     for path, text in sorted(files.items()):
         data = parse_file(text, path)
         for rule in RULES:
-            if data[rule]:
+            if data.get(rule):
                 counts[rule][key_of(path)] = data[rule]
-    return counts
+    return {rule: c for rule, c in counts.items() if c or rule not in LATER_RULES}
 
 
 def read_baseline(root: Path) -> Counts:
@@ -150,11 +175,15 @@ def read_baseline(root: Path) -> Counts:
 def write_baseline(root: Path, actual: Counts) -> list[str]:
     folder = root / BASELINE_DIR
     folder.mkdir(parents=True, exist_ok=True)
-    keys = {k for rule in RULES for k in actual[rule]}
+    keys = {k for rule in RULES for k in actual.get(rule, {})}
     changed: list[str] = []
     for key in sorted(keys):
         path = root / baseline_path(key)
-        text = json.dumps({rule: actual[rule].get(key, 0) for rule in RULES}, ensure_ascii=False, indent=2) + '\n'
+        row = {rule: actual.get(rule, {}).get(key, 0) for rule in RULES}
+        for rule in LATER_RULES:
+            if not row[rule]:
+                del row[rule]
+        text = json.dumps(row, ensure_ascii=False, indent=2) + '\n'
         if not path.exists() or path.read_text(encoding='utf-8') != text:
             path.write_text(text, encoding='utf-8')
             changed.append(baseline_path(key))
@@ -205,6 +234,20 @@ def regular_blob(root: Path, rev: str, entry: tuple[str, str, str]) -> str:
 
 
 def baseline_at(root: Path, rev: str) -> Counts | None:
+    counts = _baseline_at(root, rev)
+    if counts is None:
+        return None
+    shown = git(root, 'show', f'{rev}:{SCRIPT}')
+    source = shown.stdout.decode('utf-8', 'replace') if shown.returncode == 0 else ''
+    for rule in LATER_RULES:
+        if f"'{rule}'" in source:
+            counts.setdefault(rule, {})
+        else:
+            counts.pop(rule, None)
+    return counts
+
+
+def _baseline_at(root: Path, rev: str) -> Counts | None:
     folder = tree_entries(root, rev, BASELINE_DIR)
     legacy = tree_entries(root, rev, LEGACY_BASELINE)
     script = git(root, 'show', f'{rev}:{SCRIPT}')
