@@ -1,5 +1,5 @@
 /**
- * 對話行程連宿主（[#2569](https://github.com/DemianLi/nexus-agent/issues/2569)）：監督行程有起宿主時，在對話行程的 argv 多帶
+ * 對話行程連宿主：監督行程有起宿主時，在對話行程的 argv 多帶
  * `--host-socket <路徑>`（就是宿主 bind 的那一個），token 則在控制通道的 `hello` 裡給。兩樣都到了才連，連線本身交給 `@nexus/host-bridge`。
  *
  * TS 插件經 `@nexus/host-bridge` 的門面（`hostBridge` 服務）呼叫宿主服務：有 `--host-socket` 時組裝之前就建好門面

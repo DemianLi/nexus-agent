@@ -10,7 +10,6 @@
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PassThrough } from 'node:stream';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -20,6 +19,7 @@ import { ConfigSchemaIncompleteError } from './config-schema-dump.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { USER_PATCH_FILENAME, renderConfigDump, serveShippedConfigPath } from './plugin-config.js';
 import { parseServeArgs, runServe } from './serve-run.js';
+import { silentIo } from './fixtures.js';
 
 const temporary: string[] = [];
 afterEach(() => {
@@ -45,8 +45,7 @@ async function cliPrint(argv: readonly string[], home: string): Promise<string> 
   await runCli({
     argv,
     env: { [HARNESS_HOME_ENV]: home },
-    input: new PassThrough(),
-    output: new PassThrough(),
+    ...silentIo(),
     printer: { log: (line) => printed.push(line), error: () => undefined },
   });
   return printed.join('\n');
@@ -201,8 +200,7 @@ describe('dump 跟著入口走：serve 多一層專屬出貨清單', () => {
       await runCli({
         argv: ['--dump-config-schema'],
         env: { [HARNESS_HOME_ENV]: home },
-        input: new PassThrough(),
-        output: new PassThrough(),
+        ...silentIo(),
         printer: { log: (line) => captured.push(line), error: () => undefined },
       });
       return captured.join('\n');

@@ -15,7 +15,6 @@
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PassThrough } from 'node:stream';
 
 import {
   SessionRegistry,
@@ -33,7 +32,7 @@ import { createCliAgent } from './assembly-root.js';
 import { runCli } from './cli.js';
 import { createCordisRoot, entryApprovalChannel } from './cordis-root.js';
 import type { CordisRoot, NexusAssembly } from './cordis-root.js';
-import { withScriptedModel } from './fixtures.js';
+import { withScriptedModel, silentIo } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { HEADLESS_APPROVALS } from './agent-factory.js';
 import { toAgentInvocation } from './messages.js';
@@ -605,8 +604,7 @@ describe('三個入口各有一條（拿掉任一入口的接線要紅）', () =
 
     await runCli({
       argv: ['--patch', patch, '--workspace', workspace, '交付吧。'],
-      input: new PassThrough(),
-      output: new PassThrough(),
+      ...silentIo(),
       printer: { log: record, error: record },
       env: { [HARNESS_HOME_ENV]: dir },
       cwd: workspace,

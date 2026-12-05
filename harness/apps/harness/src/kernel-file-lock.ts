@@ -1,6 +1,5 @@
 /**
- * 對一個鎖檔拿非阻塞的 kernel 排他鎖——會話寫租約（`session-lease.ts`）與 home 鎖（`home-lock.ts`）共用的那一段
- * （[#1503](https://github.com/DemianLi/nexus-agent/issues/1503)）。
+ * 對一個鎖檔拿非阻塞的 kernel 排他鎖——會話寫租約（`session-lease.ts`）與 home 鎖（`home-lock.ts`）共用的那一段。
  *
  * 開檔、對 fd 拿非阻塞 `flock(2)`、**鎖到之後驗一次路徑上那個檔還是鎖到的那個**（flock 鎖的是 inode 不是路徑，檔在中間被刪了又建就重來，
  * 最多三次）。握到把手關掉為止；行程死了 kernel 放鎖。**刻意沒有逾期**，卡住但活著的持有者不會被搶。釋放不刪鎖檔。
@@ -18,7 +17,7 @@
  *
  * Node 沒有 flock。fd 傳給 `nexus-sandbox-spawner --flock`，它拿了鎖就結束：鎖屬於 open file description，
  * 由兩邊共用，所以留在這裡的把手上，釋放與行程死掉時的行為跟在本行程呼叫 `flock(2)` 一樣。
- * spawner 只在 Linux 出貨（#2253），其他平台是 `unavailable`。
+ * spawner 只在 Linux 出貨，其他平台是 `unavailable`。
  *
  * **flock 這一下的 `contended` 只看 spawner 的結束碼。** `spawn` 本身在行程數到頂時也丟 `EAGAIN`，那不是別人握著鎖，
  * 所以起不了 spawner 的錯一律包成 `ERR_FLOCK_SPAWN` 往外拋。

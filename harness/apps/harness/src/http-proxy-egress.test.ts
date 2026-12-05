@@ -22,7 +22,7 @@ import { HARNESS_HOME_ENV } from './harness-home.js';
 import { LIVE_API_KEY_ENV } from './live-model.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
-import { bodyLog } from './fixtures.js';
+import { bodyLog, silentIo } from './fixtures.js';
 
 const PROXY_NAMES = [
   'http_proxy',
@@ -255,8 +255,7 @@ describe('每一條啟動路徑都裝，收尾一定還原', () => {
 
     await runCli({
       argv: ['嗨'],
-      input: new PassThrough(),
-      output: new PassThrough(),
+      ...silentIo(),
       cwd: home,
       env: { [HARNESS_HOME_ENV]: home },
       printer: { log: () => undefined, error: () => undefined },
@@ -276,8 +275,7 @@ describe('每一條啟動路徑都裝，收尾一定還原', () => {
 
     await runCli({
       argv: ['嗨'],
-      input: new PassThrough(),
-      output: new PassThrough(),
+      ...silentIo(),
       cwd: home,
       env: { [HARNESS_HOME_ENV]: home },
       printer: { log: () => undefined, error: (line) => errors.push(line) },

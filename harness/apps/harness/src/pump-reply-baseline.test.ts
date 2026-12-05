@@ -21,16 +21,9 @@ import { historyFrames } from './conversation-history.js';
 import { DEFAULT_TOOL_TEXT_MAX_BYTES } from './settings/tool-text.js';
 import { ThreadPump } from './thread-pump.js';
 import { fakePumpAgent } from './fake-agent.fixture.js';
+import { until } from './fixtures.js';
 
 type AiEntry = Extract<ConversationState['entries'][number], { kind: 'ai' }>;
-
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
 
 const CHANNELS = ['messages', 'tools', 'lifecycle', 'input', 'custom'] as const;
 

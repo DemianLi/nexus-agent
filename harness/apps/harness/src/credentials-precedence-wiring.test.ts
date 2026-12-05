@@ -20,13 +20,12 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PassThrough } from 'node:stream';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { runCli } from './cli.js';
 import { CREDENTIALS_FILE } from './credentials.js';
-import { bodyLog, foldTurn, serveClient } from './fixtures.js';
+import { bodyLog, foldTurn, serveClient, silentIo } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { LIVE_API_KEY_ENV } from './live-model.js';
 import { runServe } from './serve-run.js';
@@ -140,8 +139,7 @@ async function serve(where: ReturnType<typeof layout>, lines: string[]): Promise
 async function cli(where: ReturnType<typeof layout>, errors: string[]): Promise<void> {
   await runCli({
     argv: ['--live', '--patch', where.patch, '說點什麼'],
-    input: new PassThrough(),
-    output: new PassThrough(),
+    ...silentIo(),
     printer: { log: () => undefined, error: (line) => void errors.push(line) },
     env: where.env,
     cwd: where.cwd,

@@ -10,10 +10,9 @@ import { adaptLangGraph } from '@nexus/core';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PassThrough } from 'node:stream';
 import { MemorySaver } from '@langchain/langgraph';
 import type { SessionEvent } from '@nexus/core';
-import { createWireClient, PERMISSIONS_PROJECTION_KEY } from '@nexus/wire';
+import { PERMISSIONS_PROJECTION_KEY } from '@nexus/wire';
 import { createDeepAgent, StateBackend } from 'deepagents';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -22,12 +21,13 @@ import { runCli } from './cli.js';
 import {
   emptyCommandPoint,
   FULL_ACCESS_PATCH,
-  loopbackRequest,
   noSessions,
   shippedPlugins,
   shippedPluginsWithConfig,
   shippedPluginsWithFullAccess,
   TEST_BROWSER_AUTH,
+  silentIo,
+  wireClientOver,
 } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { createWireHandler } from './wire-handler.js';
@@ -309,8 +309,7 @@ describe('該起不來的時候起不來', () => {
           ...extra,
           '說點什麼',
         ],
-        input: new PassThrough(),
-        output: new PassThrough(),
+        ...silentIo(),
         printer: quiet,
         env: { NEXUS_AGENT_HOME: home },
       });
@@ -373,10 +372,7 @@ describe('wire 的 permission.catalog', () => {
         }),
       }),
     });
-    const client = createWireClient({
-      baseUrl: 'http://wire.test',
-      fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-    });
+    const client = wireClientOver(handler, 'http://wire.test');
     return { built, handler, client };
   }
 

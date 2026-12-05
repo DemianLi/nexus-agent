@@ -11,15 +11,12 @@ import { createHostServicesPlugin, SessionRegistry } from '@nexus/core';
 import type { SessionEvent } from '@nexus/core';
 import { McpConnectionPool } from '@nexus/mcp-pool';
 import { MCP_POOL_SERVICE } from '@nexus/plugin-mcp';
-import { createWireClient } from '@nexus/wire';
 import { describe, expect, it } from 'vitest';
 import { createNexusAgent } from './agent-factory.js';
-import { mcpRows } from './mcp-rows.fixture.js';
-import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
+import { mcpRows, stdioConnection } from './mcp-rows.fixture.js';
+import { wireHandlerOver, wireClientOver } from './fixtures.js';
 import { PrunedMemorySaver } from './pruned-memory-saver.js';
 import { ScriptedChatModel } from './scripted-model.js';
-import { composeAttachSessions } from './session-attach.js';
-import { createWireHandler } from './wire-handler.js';
 
 const SERVER = fileURLToPath(
   new URL('../../../packages/nexus-plugin-mcp/src/fixture-server.ts', import.meta.url),
@@ -57,32 +54,14 @@ async function measure(tool: string, kb: number, pool?: McpConnectionPool): Prom
         serverName: 'srv',
         // 量的不是核准：這台的工具都不問（#1622 起沒寫 approval 就整台都問）。
         approval: { default: 'allow' },
-        connection: {
-          transport: 'stdio',
-          command: process.execPath,
-          args: ['--import', 'tsx', SERVER],
-        },
+        connection: stdioConnection(SERVER),
       })),
     ],
   });
   let sessions: SessionRegistry | undefined;
-  const handler = createWireHandler({
-    auth: TEST_BROWSER_AUTH,
-    createAgent: async () => ({
-      agent: built.agent,
-      commands: emptyCommandPoint(),
-      attachSessions: (registry, backgroundPort) => {
-        sessions = registry;
-        return composeAttachSessions(built)(registry, backgroundPort);
-      },
-      dispose: built.dispose,
-    }),
-  });
+  const handler = wireHandlerOver(built, { onSessions: (registry) => (sessions = registry) });
   try {
-    const client = createWireClient({
-      baseUrl: 'http://m.test',
-      fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-    });
+    const client = wireClientOver(handler, 'http://m.test');
     const thread = `artifact-size-${tool}`;
     const events = await client.openEvents(thread);
     await client.runStart(thread, '呼叫工具');

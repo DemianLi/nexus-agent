@@ -31,7 +31,6 @@ import {
 import type { DeliverablesPresentedPayload, Event } from '@nexus/wire';
 import {
   CONTEXT_MEASURE,
-  createWireClient,
   DELIVERABLES_PRESENTED,
   INBOX,
   MODEL_USAGE,
@@ -47,9 +46,9 @@ import { createCliAgent } from './assembly-root.js';
 import {
   TEST_BROWSER_AUTH,
   createMountPlugin,
-  loopbackRequest,
   shippedPlugins,
   withScriptedModel,
+  wireClientOver,
 } from './fixtures.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { createWireHandler } from './wire-handler.js';
@@ -171,10 +170,7 @@ async function run(
       },
     }),
   });
-  const client = createWireClient({
-    baseUrl: BASE_URL,
-    fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-  });
+  const client = wireClientOver(handler, BASE_URL);
   const live: Event[] = [];
   try {
     const events = await client.openEvents(THREAD_ID);

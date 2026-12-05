@@ -26,6 +26,7 @@ import {
   HARD_CASES,
   type BenchmarkCase,
 } from './dataset.js';
+import { PERFECT } from './perfect-script.testkit.js';
 import type { MeasuredModel } from './tiers.js';
 
 const TIER: MeasuredModel = {
@@ -36,21 +37,6 @@ const TIER: MeasuredModel = {
 };
 
 const FIRST_CASE = BENCHMARK[0] as BenchmarkCase;
-
-/** 照著做的腳本：叫對工具、參數對、有回報 usage。 */
-const PERFECT: readonly ScriptedTurn[] = [
-  {
-    content: '先寫。',
-    toolCalls: [{ name: 'write_file', args: { file_path: BENCHMARK_FILE, content: '第二次' } }],
-    usage: { inputTokens: 100, outputTokens: 10 },
-  },
-  {
-    content: '再讀回來。',
-    toolCalls: [{ name: 'read_file', args: { file_path: BENCHMARK_FILE } }],
-    usage: { inputTokens: 120, outputTokens: 6 },
-  },
-  { content: '裡面是「第二次」。', usage: { inputTokens: 140, outputTokens: 6 } },
-];
 
 /** 只講話不動手 —— 小模型最常見的那種失敗，而它是**結果**，該被評到分。 */
 const ALL_TALK: readonly ScriptedTurn[] = [
@@ -540,14 +526,8 @@ describe('evalModelRounds：印給人看的輪數要等於實際跑到的輪數'
     expect(mismatches).toEqual([]);
   }, 30_000);
 
-  it('出貨的上限實測就是 8 輪', async () => {
-    expect(await roundsAt(EVAL_RECURSION_LIMIT)).toBe(8);
-  });
-
   it('出貨的上限是 8 輪，不是舊算法印出來的 19', () => {
     expect(evalModelRounds(EVAL_RECURSION_LIMIT)).toBe(8);
-    // 舊的 `(上限 - 2) / 2` 是裸組裝每輪兩格的算法，對這個組裝多算了十一輪。
-    expect((EVAL_RECURSION_LIMIT - 2) / 2).toBe(19);
   });
 });
 

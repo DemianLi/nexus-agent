@@ -87,3 +87,17 @@ export function parseOut(argv: readonly string[]): string | undefined {
   if (raw === undefined || raw.startsWith('--')) throw new Error('--out 要一個目錄路徑');
   return raw;
 }
+
+export function flagValue(argv: readonly string[], flag: string): string | undefined {
+  const at = argv.indexOf(flag);
+  if (at < 0) return undefined;
+  const value = argv[at + 1];
+  if (value === undefined || value.startsWith('--')) throw new Error(`${flag} 後面要接值`);
+  return value;
+}
+
+export function integer(name: string, raw: string): number {
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < 0) throw new Error(`--${name} 要非負整數：${raw}`);
+  return value;
+}

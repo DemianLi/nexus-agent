@@ -1,12 +1,11 @@
 /**
- * harness home：這台機器上屬於這個使用者的 nexus-agent 資料根目錄
- * （[#424](https://github.com/DemianLi/nexus-agent/issues/424)）。
+ * harness home：這台機器上屬於這個使用者的 nexus-agent 資料根目錄。
  *
  * 環境變數有值就用它，空字串或只有空白算沒設（不然空的覆寫會把 home 解到目前目錄）；沒設就是
  * `~/.nexus-agent`；`~`、`~/` 開頭展開成作業系統的家目錄；最後正規化成絕對路徑。
  *
- * 住在這裡的：瀏覽器會話的簽章密鑰（`browser-session-secret.ts`）、會話日誌 header 設定雜湊的鍵（`session-header-metadata.ts`，
- * #1025）、清單的變更紀錄（`plugin-journal.jsonl`，#1412，`plugin-journal.ts`；舊的 `cordis.patch.yml` 第一次啟動時遷進去），
+ * 住在這裡的：瀏覽器會話的簽章密鑰（`browser-session-secret.ts`）、會話日誌 header 設定雜湊的鍵（`session-header-metadata.ts`）、
+ * 清單的變更紀錄（`plugin-journal.jsonl`，`plugin-journal.ts`；舊的 `cordis.patch.yml` 第一次啟動時遷進去），
  * 以及會話日誌的預設根（{@link harnessSessionsDir}）。
  */
 
@@ -44,10 +43,10 @@ export function resolveHarnessHome(env: Readonly<Record<string, string | undefin
 export const HARNESS_SESSIONS_DIR_NAME = 'sessions';
 
 /**
- * 會話日誌的預設根（[#444](https://github.com/DemianLi/nexus-agent/issues/444)）。
+ * 會話日誌的預設根。
  *
  * `--session-log` 給了就換成那個位置；清單上 `session-persistence` 那一列
- * 關掉（#612）就一個字都不寫，這個路徑也不解析。
+ * 關掉就一個字都不寫，這個路徑也不解析。
  *
  * @param env - 同 {@link resolveHarnessHome}。
  * @returns `<harness home>/sessions` 的絕對路徑。只解析，不建目錄——建目錄的是第一次寫入

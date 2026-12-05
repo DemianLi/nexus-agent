@@ -1,6 +1,5 @@
 /**
- * 行程層的致命例外處理：未處理的 rejection 與未捕捉的例外，先印一行帶標籤的診斷，再有界收尾，最後以 1 結束
- * （[#1501](https://github.com/DemianLi/nexus-agent/issues/1501)）。
+ * 行程層的致命例外處理：未處理的 rejection 與未捕捉的例外，先印一行帶標籤的診斷，再有界收尾，最後以 1 結束。
  *
  * **`installFailLoud` 的行為**：
  *
@@ -17,8 +16,7 @@
  * - latch：第一顆失敗是被回報的那顆；`release` 期間 handler 保持安裝，之後來的（含 `release` 自己的）一律吞掉，
  *   不讓 Node 在收尾中途殺掉行程。
  *
- * **不對 Loader 衍生的 rejection 去重**：#1501 驗收 5 量過，vendor rc.11 底下試組掉一列不會衍生未處理 rejection，
- * 結果見該 PR。
+ * **不對 Loader 衍生的 rejection 去重**：量過，vendor rc.11 底下試組掉一列不會衍生未處理 rejection。
  *
  * @module
  */

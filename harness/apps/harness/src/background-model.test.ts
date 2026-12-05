@@ -25,13 +25,7 @@ import type { ModelChoice } from './background-subagents.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { fakeBackgroundAgent } from './fake-agent.fixture.js';
-
-/** 一顆手動開的閘門。 */
-function gate() {
-  let open!: () => void;
-  const opened = new Promise<void>((resolve) => (open = resolve));
-  return { open, opened };
-}
+import { gate } from './fixtures.js';
 
 describe('host 逐次帶模型（假 agent）', () => {
   /** 每次 `compile` 記一筆 `(名字, 模型)`，回一個記下自己是誰、收到什麼話的假 agent。 */

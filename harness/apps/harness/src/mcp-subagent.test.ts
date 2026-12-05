@@ -14,7 +14,7 @@ import { GENERAL_PURPOSE_SUBAGENT } from 'deepagents';
 import { describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
-import { mcpRows } from './mcp-rows.fixture.js';
+import { mcpRows, stdioConnection } from './mcp-rows.fixture.js';
 import { shippedPlugins } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 
@@ -52,12 +52,10 @@ describe('子代理也拿得到 MCP 的資源工具與指引', () => {
         ...shipped,
         ...(await mcpRows({
           serverName: 'srv',
-          connection: {
-            transport: 'stdio',
-            command: process.execPath,
-            args: ['--import', 'tsx', FIXTURE_SERVER],
-            env: { FIXTURE_INSTRUCTIONS: INSTRUCTIONS, FIXTURE_RESOURCES: '1' },
-          },
+          connection: stdioConnection(FIXTURE_SERVER, {
+            FIXTURE_INSTRUCTIONS: INSTRUCTIONS,
+            FIXTURE_RESOURCES: '1',
+          }),
         })),
       ],
     });

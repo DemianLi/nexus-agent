@@ -1,10 +1,10 @@
 /**
- * 把全機的模型請求並行閘（[#1505](https://github.com/DemianLi/nexus-agent/issues/1505)，`request-gate.ts`）掛在 `BaseChatOpenAI` 的
+ * 把全機的模型請求並行閘（`request-gate.ts`）掛在 `BaseChatOpenAI` 的
  * 三個呼叫方法上的子類，也是 {@link AttachmentChatOpenAI}（附件投影）的基底。
  *
  * ## 為什麼閘在這三個方法上，而不是重試層或 fetch
  *
- * 讀碼查到兩個位置都不能用：
+ * 兩個位置都不能用：
  *
  * 1. **重試層（`retryModelCall`／`streamRetry` middleware）**：管理者把 `maxRetries` 設成 0 時重試 middleware 根本不掛
  *    （`@nexus/core` 的 `fold.ts`），摘要器生摘要的那一次也不一定經它。閘放在那裡，這時就整個失效。
@@ -12,7 +12,7 @@
  *    排隊等太久會被當成逾時、重試、再排一次隊。
  *
  * 模型類別的呼叫方法在 SDK 計時器**外面**、重試迴圈**裡面**：每一次嘗試各自取、各自放，所以 **429 之後的退避那段時間不佔名額**，
- * 重打前重新排隊——一起回來的重試同時在跑的數量也不超過上限。排隊的時間不算 #1427 的重試次數、不寫 `llm/retry`、不吃首事件逾時。
+ * 重打前重新排隊——一起回來的重試同時在跑的數量也不超過上限。排隊的時間不算重試次數、不寫 `llm/retry`、不吃首事件逾時。
  *
  * ## 三個方法都要，順序是「便宜的檢查 → 取名額 → 投影 → 送」
  *
@@ -23,7 +23,7 @@
  *
  * 釋放只有一個冪等的函式，三個觸發點：那一次呼叫結束的 `finally`（成功、失敗、串流的消費者 `break` 時呼叫 `return()`）、
  * 以及**這一輪的中止訊號舉起來的那一刻**（消費者在中止時不一定會呼叫 `return()`，見 `#enter`）。串流方法的名額到 `yield*` 結束才還。
- * 消費者提早結束時，`stream()` 先舉起那顆訊號（見那個方法）：不然 `return()` 排在還沒到的下一段後面，連線也沒關（#1546）。
+ * 消費者提早結束時，`stream()` 先舉起那顆訊號（見那個方法）：不然 `return()` 排在還沒到的下一段後面，連線也沒關。
  *
  * ## `withConfig` 也要覆寫
  *
@@ -71,7 +71,7 @@ export class GatedChatOpenAI extends GuardedChatOpenAI {
    * 取名額（沒有閘就什麼都不做）。`options.signal` 帶著這一輪的停止訊號：等待中按停止就立刻離開隊伍；**拿到之後按停止，名額也在
    * 訊號舉起來的那一刻還**，不等生成器的 `finally`。
    *
-   * 後者是實測出來的洞（2026-10-18）：串流停在 `yield`、消費者（LangChain 的迭代層）在中止時直接拋錯而**不呼叫 `return()`**，
+   * 後者是實測出來的洞：串流停在 `yield`、消費者（LangChain 的迭代層）在中止時直接拋錯而**不呼叫 `return()`**，
    * 生成器就永遠停在那裡，`finally` 不會跑——按了停止，名額卻永遠不還。`release` 是冪等的，所以「訊號舉起」與「`finally`」
    * 誰先到都不會多放出名額。
    */
@@ -126,8 +126,7 @@ export class GatedChatOpenAI extends GuardedChatOpenAI {
   }
 
   /**
-   * 消費者提早結束（`break` 觸發 `return()`，或呼叫 `throw()`）時**先中止底下的請求**，名額與連線一起收
-   * （[#1546](https://github.com/DemianLi/nexus-agent/issues/1546) 換主版本 Node 24 時出現）。
+   * 消費者提早結束（`break` 觸發 `return()`，或呼叫 `throw()`）時**先中止底下的請求**，名額與連線一起收。
    *
    * 一顆 `consumer` 訊號跟呼叫端的 `signal` 合併，消費者停下就 `abort()`；生成器自己的收尾不等，因為它排在還沒到的那一段後面。
    *

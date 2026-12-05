@@ -1,6 +1,5 @@
 /**
- * 從原始碼掃出「這個 repo 寫得出來的每一種會話事件」，生成 `@nexus/core` 的 `known-event-types.ts`
- * （[#679](https://github.com/DemianLi/nexus-agent/issues/679) 第 4 步、[#507](https://github.com/DemianLi/nexus-agent/issues/507)）。
+ * 從原始碼掃出「這個 repo 寫得出來的每一種會話事件」，生成 `@nexus/core` 的 `known-event-types.ts`。
  *
  * 掃過每一處
  * `SessionEventMap` 的宣告（核心那一份本體，加上各套件的 `declare module '@nexus/core'` 區塊），用 TypeScript 的
@@ -26,7 +25,6 @@ import ts from 'typescript';
 /** 核心套件名：頂層的 `SessionEventMap` 本體只能住在這裡。 */
 const CORE_MODULE = '@nexus/core';
 
-/** 一個掃出來的事件種類，連同宣告它的位置。 */
 export interface CatalogEvent {
   /** `scope/name` 形式的種類，例如 `todo/write`。 */
   readonly name: string;
@@ -37,13 +35,11 @@ export interface CatalogEvent {
 /** 一條違反宣告規則的地方：訊息已經講明哪個檔、哪一行、該怎麼改。 */
 export type CatalogViolation = string;
 
-/** {@link collectSessionEventTypes} 的結果。 */
 export interface CatalogScan {
   readonly events: readonly CatalogEvent[];
   readonly violations: readonly CatalogViolation[];
 }
 
-/** 掃描時略過的目錄。 */
 const SKIPPED_DIRECTORIES: ReadonlySet<string> = new Set([
   'node_modules',
   'lib',

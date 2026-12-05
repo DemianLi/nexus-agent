@@ -31,25 +31,20 @@ import { CONCURRENCY_SAFE_METADATA_KEY } from '@nexus/core';
 import { MemorySaver } from '@langchain/langgraph';
 import type { PluginEntry } from '@nexus/core';
 import type { ConversationState, Event, WireClient } from '@nexus/wire';
-import {
-  createWireClient,
-  emptyConversation,
-  reduceConversation,
-  uniformDecisions,
-} from '@nexus/wire';
+import { emptyConversation, uniformDecisions } from '@nexus/wire';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { createNexusAgent } from './agent-factory.js';
 import {
   approvalAt,
   approvalToolNames,
-  emptyCommandPoint,
-  loopbackRequest,
   noSessions,
-  TEST_BROWSER_AUTH,
+  pullUntil,
+  settled,
+  wireHandlerOver,
+  wireClientOver,
 } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
-import { createWireHandler } from './wire-handler.js';
 
 const BASE_URL = 'http://fanout.test';
 
@@ -127,19 +122,8 @@ async function open(threadId: string, tools: readonly string[]): Promise<Session
     checkpointer: new MemorySaver(),
     plugins: [spyPlugin(tools), gatePlugin(tools)],
   });
-  const handler = createWireHandler({
-    auth: TEST_BROWSER_AUTH,
-    createAgent: async () => ({
-      agent: built.agent,
-      attachSessions: noSessions,
-      commands: emptyCommandPoint(),
-      dispose: built.dispose,
-    }),
-  });
-  const client = createWireClient({
-    baseUrl: BASE_URL,
-    fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-  });
+  const handler = wireHandlerOver(built, { attachSessions: noSessions });
+  const client = wireClientOver(handler, BASE_URL);
   const events = await client.openEvents(threadId);
   await client.runStart(threadId, '動手');
   return {
@@ -157,29 +141,6 @@ async function open(threadId: string, tools: readonly string[]): Promise<Session
  * 用 `next()` 不用 `for await` ＋ `break`：`break` 會 `iterator.return()` 把下行關掉，
  * 而這條線要跨兩輪重複抽。
  */
-async function until(session: Session, done: (session: Session) => boolean): Promise<void> {
-  while (!done(session)) {
-    const next = await session.events.next();
-    if (next.done === true) break;
-    session.frames.push(next.value);
-    session.state = reduceConversation(session.state, next.value);
-  }
-}
-
-/**
- * 這一輪真的收完了。
- *
- * 不能只看 `status === 'idle'`：中斷那一輪自己也會發一顆 `lifecycle completed / root`，
- * 在按下決定之後才抽到的話會把狀態翻成 idle——resume 那一輪還沒開始跑，而「工具沒跑」
- * 與「還沒輪到工具跑」在那個停止條件下分不出來。所以數模型講完幾輪話。
- */
-function settled(turns: number) {
-  return (session: Session): boolean =>
-    session.state.status === 'idle' &&
-    session.state.entries.filter((entry) => entry.kind === 'ai' && !entry.streaming).length >=
-      turns;
-}
-
 function interruptFrames(session: Session): Event[] {
   return session.frames.filter((frame) => frame.method === 'input.requested');
 }
@@ -187,7 +148,7 @@ function interruptFrames(session: Session): Event[] {
 describe('同一輪兩顆核准中斷，走真的線', () => {
   it('**線上兩顆 `input.requested`，折疊器兩顆都留著**', async () => {
     const session = await open('f1', ['alpha', 'beta']);
-    await until(session, (s) => interruptFrames(s).length >= 2);
+    await pullUntil(session, (s) => interruptFrames(s).length >= 2);
 
     // 先證「真的有兩顆」——沒有這一句，「只有一顆中斷」也會讓下面的斷言綠。
     expect(interruptFrames(session)).toHaveLength(2);
@@ -213,7 +174,7 @@ describe('同一輪兩顆核准中斷，走真的線', () => {
 
   it('**只答第一顆，就只有第一顆跑**——另一顆帶著原本那顆 id 再度掛上來', async () => {
     const session = await open('f2', ['alpha', 'beta']);
-    await until(session, (s) => interruptFrames(s).length >= 2);
+    await pullUntil(session, (s) => interruptFrames(s).length >= 2);
 
     const first = approvalAt(session.state.pendings, 0);
     const second = approvalAt(session.state.pendings, 1);
@@ -232,7 +193,7 @@ describe('同一輪兩顆核准中斷，走真的線', () => {
     // **`|| settled` 那半邊是為了讓錯的機制當場說話。** resume 送裸值時基座廣播給每一顆
     // 待決 task，`beta` 不會再中斷、這一輪直接收工——只等第三顆 frame 的話，這條會卡到
     // vitest 逾時才紅，而逾時說不出「兩個工具都跑了」。
-    await until(session, (s) => interruptFrames(s).length >= 3 || settled(2)(s));
+    await pullUntil(session, (s) => interruptFrames(s).length >= 3 || settled(2)(s.state));
 
     // **這就是整刀的驗收句**：`beta` 沒有被同一個決定套到。
     expect(ran).toEqual(['alpha']);
@@ -247,7 +208,7 @@ describe('同一輪兩顆核准中斷，走真的線', () => {
       interrupt_id: left.interruptId,
       response: uniformDecisions(left, 'approve'),
     });
-    await until(session, settled(2));
+    await pullUntil(session, (s) => settled(2)(s.state));
 
     expect(ran).toEqual(['alpha', 'beta']);
     expect(session.state.pendings).toEqual([]);

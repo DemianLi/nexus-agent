@@ -16,7 +16,6 @@
 import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PassThrough } from 'node:stream';
 
 import type { BaseMessage } from '@langchain/core/messages';
 import { SessionRegistry } from '@nexus/core';
@@ -37,7 +36,7 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import { runCli } from './cli.js';
 import { createCordisRoot, entryApprovalChannel } from './cordis-root.js';
 import type { CordisRoot, NexusAssembly } from './cordis-root.js';
-import { foldTurn, serveClient, shippedPlugins, withScriptedModel } from './fixtures.js';
+import { foldTurn, serveClient, shippedPlugins, withScriptedModel, silentIo } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { LoopingChatModel } from './looping-model.js';
 import { toAgentInvocation } from './messages.js';
@@ -894,8 +893,7 @@ describe('真的入口：runCli 與 runServe（落盤的會話日誌是證據）
       const record = (...parts: unknown[]): void => void lines.push(parts.join(' '));
       await runCli({
         argv: ['--patch', patch, ...(withWorkspace ? ['--workspace', workspace] : []), '開工。'],
-        input: new PassThrough(),
-        output: new PassThrough(),
+        ...silentIo(),
         printer: { log: record, error: record },
         env: { [HARNESS_HOME_ENV]: home },
         cwd: workspace,
@@ -1083,8 +1081,7 @@ describe('讀整份與單檔上限，經各入口的組裝（#1533）', () => {
       const record = (...parts: unknown[]): void => void lines.push(parts.join(' '));
       await runCli({
         argv: ['--patch', patch, '--workspace', workspace, '開工。'],
-        input: new PassThrough(),
-        output: new PassThrough(),
+        ...silentIo(),
         printer: { log: record, error: record },
         env: { [HARNESS_HOME_ENV]: home },
         cwd: workspace,

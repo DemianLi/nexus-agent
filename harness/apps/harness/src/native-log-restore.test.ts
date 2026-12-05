@@ -19,7 +19,7 @@ import { join } from 'node:path';
 import { NativeAgent } from '@nexus/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { bodyLog, foldTurn, serveClient } from './fixtures.js';
+import { bodyLog, foldTurn, serveClient, until, wireTextOf as textOf } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import {
   fakeEndpoint,
@@ -27,7 +27,7 @@ import {
   liveModelPatch,
   mainOnly,
 } from './log-derived-history.fixture.js';
-import type { FakeEndpoint, WireMessage } from './log-derived-history.fixture.js';
+import type { FakeEndpoint } from './log-derived-history.fixture.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 
@@ -98,14 +98,6 @@ async function say(server: RunningServe, thread: string, prompt: string): Promis
   await events.return?.(undefined).catch(() => undefined);
 }
 
-function textOf(message: WireMessage): string {
-  if (typeof message.content === 'string') return message.content;
-  if (!Array.isArray(message.content)) return JSON.stringify(message.content ?? '');
-  return (message.content as { type?: unknown; text?: unknown }[])
-    .map((block) => (block.type === 'text' && typeof block.text === 'string' ? block.text : ''))
-    .join('');
-}
-
 /** 主呼叫裡最後一則人話是 `prompt` 的那一次，回它每一則的角色與文字。 */
 function requestFor(upstream: FakeEndpoint, prompt: string): string[] {
   const body = upstream.bodies.findLast(
@@ -127,14 +119,6 @@ function seedsOf(spy: ReturnType<typeof spyOnSeed>, thread: string): number {
 }
 
 const spyOnSeed = () => vi.spyOn(NativeAgent.prototype, 'seedThread');
-
-async function until(predicate: () => boolean, ms = 8000): Promise<void> {
-  const deadline = Date.now() + ms;
-  while (!predicate() && Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  if (!predicate()) throw new Error('等太久了');
-}
 
 describe('serve --agent-loop native：快取不在時對話只從日誌來（#2360）', () => {
   it('重啟續聊：新的一台開同一條 thread，從日誌灌回，下一輪模型收到重啟之前的人話與回覆', async () => {
