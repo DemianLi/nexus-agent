@@ -24,7 +24,7 @@ import {
   wrapToolCallWith,
 } from '@nexus/core';
 import type { PluginEntry, ToolAddition, ToolCallStep, ToolListStep } from '@nexus/core';
-import { toLangChainTool } from '@nexus/tool-adapter';
+import { closed, toLangChainTool } from '@nexus/tool-adapter';
 import type { JsonSchema, JsonValue, NexusTool, NexusToolResult } from '@nexus/tools';
 import {
   HOST_TOOL_INTERRUPT_KIND,
@@ -110,25 +110,14 @@ export function hostToolDescription(description: string): string {
   return `${DESCRIPTION_OPEN}${quoted(description)}`;
 }
 
-/** 帶 `properties`、沒寫 `additionalProperties` 的物件補 `false`：LangChain 送上線時本來就這樣補，先補了巢狀的物件才轉得過 zod 那一趟。 */
-function closed(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(closed);
-  if (typeof value !== 'object' || value === null) return value;
-  const out: Record<string, unknown> = {};
-  for (const [key, inner] of Object.entries(value)) out[key] = closed(inner);
-  if (out.type === 'object' && out.properties !== undefined && !('additionalProperties' in out)) {
-    out.additionalProperties = false;
-  }
-  return out;
-}
-
 /**
  * 宿主頁手寫的 schema 換成送上線的形狀（`$schema`、鍵序、`additionalProperties: false` 都同內建工具的 `z.toJSONSchema`）。轉接器要求
  * `parameters` 就是送上線的那一份，手寫的鍵序與省略對不上。換不過去的（轉接器不認的關鍵字，例如 `integer` 帶出的 `minimum`）
  * 照樣在轉接器那一關拋。
  */
 function wireParameters(parameters: HostToolDeclaration['parameters']): JsonSchema {
-  return toJsonSchema(z.fromJSONSchema(closed(parameters) as never)) as JsonSchema;
+  // 先把 `additionalProperties: false` 補齊（含巢狀的物件），才轉得過 zod 那一趟。
+  return toJsonSchema(z.fromJSONSchema(closed(parameters as JsonValue) as never)) as JsonSchema;
 }
 
 const tools = new WeakMap<HostToolDeclaration, NexusTool>();

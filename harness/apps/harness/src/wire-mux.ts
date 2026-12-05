@@ -90,9 +90,12 @@ export interface WireMuxOptions {
   readonly compression?: boolean;
 }
 
-/** 計數要的 pathname：開線的路徑是對方送的原文，可能帶 query。 */
-function pathOf(target: string): string {
-  return target.split(/[?#]/u, 1)[0] ?? '';
+/**
+ * 原始請求目標 → pathname：**在 `?` 與 `#` 前切開，不解析**。計數與最後一道防線的日誌都用它：目標是對方送的原文，可能畸形，
+ * `new URL()` 自己會拋，拋了那一行就印不出來；用切的，畸形的也有結果，而 query 裡的權杖一個字都進不來。
+ */
+export function pathnameOf(target: string | undefined): string {
+  return (target ?? '').split(/[?#]/u, 1)[0] ?? '';
 }
 
 function requestHeaders(incoming: IncomingMessage): Headers {
@@ -244,7 +247,7 @@ class MuxConnection {
           ? 'too many streams'
           : undefined;
     if (refused !== undefined) {
-      this.options.count(pathOf(path), refused === ROUTE_NOT_ALLOWED ? 404 : 429);
+      this.options.count(pathnameOf(path), refused === ROUTE_NOT_ALLOWED ? 404 : 429);
       // socket 已關：'close' 會收掉每一條。
       void this.#send({ t: 'error', id, message: refused }).catch(() => undefined);
       return;
@@ -261,7 +264,7 @@ class MuxConnection {
       .catch((error: unknown) => {
         if (stream.abort.signal.aborted) return;
         if (error instanceof StreamCutError) {
-          this.options.warnDisconnect(`[下行] ${pathOf(path)}：${error.message}`);
+          this.options.warnDisconnect(`[下行] ${pathnameOf(path)}：${error.message}`);
         } else {
           this.options.warn(error instanceof Error ? error : new Error(String(error)), {
             method,
@@ -377,7 +380,7 @@ export class WireMux {
 
   /** 接一個升級請求。沒過閘門的不交給 `ws`。 */
   handleUpgrade(incoming: IncomingMessage, socket: Duplex, head: Buffer): void {
-    const path = pathOf(incoming.url ?? '');
+    const path = pathnameOf(incoming.url ?? '');
     const reject = (status: number): void => {
       this.options.count(path, status);
       refuse(socket, status);
