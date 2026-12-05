@@ -1,5 +1,5 @@
 /**
- * root 會話目前的目標，折成線上的 `custom` 事件 `data`（[#897](https://github.com/DemianLi/nexus-agent/issues/897)）。
+ * root 會話目前的目標，折成線上的 `custom` 事件 `data`。
  * 形狀與規則見 `@nexus/wire` 的 `goal.ts`。
  *
  * 即時（pump 逐顆餵）與歷史（一頁一次餵整段）共用這一個類別，所以兩條路對同一份日誌算出同一個值。折疊用的是
@@ -106,7 +106,6 @@ export class RootGoal {
     return this.#touched;
   }
 
-  /** 折壞了嗎。 */
   get broken(): boolean {
     return this.#failure !== undefined;
   }

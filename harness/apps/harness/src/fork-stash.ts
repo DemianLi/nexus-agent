@@ -1,5 +1,5 @@
 /**
- * 分叉的子 thread 讀繼承來的外溢檔（[#1580](https://github.com/DemianLi/nexus-agent/issues/1580) 第 6 點、Q1 (a)）。
+ * 分叉的子 thread 讀繼承來的外溢檔。
  *
  * 子 thread 的 seed 是來源日誌的前綴，裡面的預覽指著 `/large_tool_results/<名字>`。那個檔寫在**來源**會話的暫存目錄
  * （`tool-result-stash.ts`，鑰匙是專案日誌目錄加 thread id），子 thread 的路由卻掛在自己的目錄。這裡算出兩樣交給
@@ -17,7 +17,7 @@
  *
  * ## 範圍取捨（不是偏離理由）
  *
- * - **列目錄、整個前綴的 `glob`／`grep` 列不出繼承來的檔**，只看自己的目錄。把幾代的目錄合起來列做得到，這張沒做：
+ * - **列目錄、整個前綴的 `glob`／`grep` 列不出繼承來的檔**，只看自己的目錄。把幾代的目錄合起來列做得到但沒做：
  *   取回提示給的是單一檔的路徑，模型照著讀或搜那個檔都轉得過去。
  * - **名單收得比「工具結果的預覽」寬**：事件文字掃的是前綴裡所有事件（人說的話、助手的文字、工具參數都算）。前綴裡出現過、
  *   祖先目錄裡又有的名字都轉；來源在分叉之後改過那個檔（模型寫得進這個前綴），子 thread 讀到的是改過的那一份。
@@ -25,7 +25,7 @@
  * ## 名單為什麼不能用「標記數」分段
  *
  * 從一條本身是分叉來的 thread 再分叉時，它的日誌裡**不一定**還留著它自己那顆繼承標記（前綴切在祖先那一段裡就只剩一顆），
- * 所以不能拿標記數當祖先代數、把前綴切成每一代各自的一段。改成整段前綴收一份名單，讀的時候沿祖先鏈逐代找，取第一個有的。
+ * 所以不能拿標記數當祖先代數、把前綴切成每一代各自的一段。整段前綴收一份名單，讀的時候沿祖先鏈逐代找，取第一個有的。
  *
  * @module
  */
@@ -56,7 +56,6 @@ const LOCATOR_RE = new RegExp(`${TOOL_RESULT_STASH_PREFIX}/([A-Za-z0-9._-]+)`, '
  * 沒有繼承前綴（不是分叉來的）就是空的。
  *
  * @param events - 這條 thread 的日誌（seed 或讀回來的）。
- * @returns 檔名集合。
  */
 export function inheritedStashNames(events: readonly SessionEvent[]): ReadonlySet<string> {
   const names = new Set<string>();
@@ -77,7 +76,7 @@ export function inheritedStashNames(events: readonly SessionEvent[]): ReadonlySe
 }
 
 /**
- * 冷讀祖先的 header 時，活的目錄找不到就退回已刪除存放區（[#2957](https://github.com/DemianLi/nexus-agent/issues/2957)）。
+ * 冷讀祖先的 header 時，活的目錄找不到就退回已刪除存放區。
  *
  * 祖先被刪之後它的日誌搬進了存放區；分叉出來的子會話還要沿它往上找外溢檔（外溢檔本身不搬，見 `operations.md`），
  * 所以 header 也要找得到，不然祖先鏈在那一格斷掉、更早的外溢檔就讀不到。兩處都找不到（`SessionNotFoundError`）回 undefined；
@@ -112,7 +111,6 @@ export function withDeletedFallback(
  * 讀不到某一代的 header（找不到、讀不了）就停在那一代：那一代本身照樣列進來（它的暫存目錄可能還在），再往上不找，
  * 兩種都講一聲，不讓這條 thread 建不起來——讀不到的只是更早的外溢檔。繞回自己看過的 id 也停。
  *
- * @param header - 這條 thread 的 header。
  * @param readHeader - 冷讀一條會話的 header；找不到回 undefined。
  * @param warn - 停在半路時講一聲。
  * @returns thread id，近的在前。

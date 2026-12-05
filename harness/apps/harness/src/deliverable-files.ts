@@ -1,31 +1,27 @@
 /**
- * 讀一個**宣告過的**交付檔（[#452](https://github.com/DemianLi/nexus-agent/issues/452) 第二刀）。
+ * 讀一個**宣告過的**交付檔。
  *
  * 兩支方法（`deliverable.read`、`deliverable.readBytes`）共用的那一半：把 `(seq, index)` 這個座標換成磁碟上的一個檔，或是一個
- * 講得出理由的拒絕。命令通道那一半在 {@link ./wire-handler.ts}（[#747](https://github.com/DemianLi/nexus-agent/issues/747)）。
+ * 講得出理由的拒絕。命令通道那一半在 {@link ./wire-handler.ts}。
  *
  * ## 錨怎麼選的：**不在這裡**
  *
  * 這個模組不挑錨，也不認得續接線。錨是呼叫端交出來的一個目錄
  * （{@link locateDeliverableFile} 的 `rootDir`），怎麼挑的寫在 `wire-handler.ts` 的
  * `locateAt`——那是唯一挑得起的地方，因為線的位置（`storedCount`）與日誌 header 記下的
- * 根都只在那裡（[#519](https://github.com/DemianLi/nexus-agent/issues/519)）。
+ * 根都只在那裡。
  *
  * **把它留在呼叫端不是成本考量，是正確性。** 從 `threadFor` 拿到的是**這一次組裝**的 backend；
  * 對一顆重播的事件而言那就是錯的錨——它不是通往修復的路，它就是那個 bug。
  *
  * 讀錯檔的樣子要寫在這裡，因為那是錨挑錯時唯一的徵兆：拿這台 server 這一次的 `--workspace` 去讀
  * 上一個行程宣告的路徑，讀到的會是另一個工作區裡的同名檔，而畫面上跟讀對了一模一樣。**不猜、
- * 直接拒**不是新發明：`assertSameCwd` 對 `header.cwd === undefined` 的處置就是拒絕。
+ * 直接拒**，同 `assertSameCwd` 對 `header.cwd === undefined` 的處置。
  *
  * ## 預覽串流，整檔沒有大小上限
  *
- * 預覽不受檔案大小限制：從串流切頁，讀到頁尾之後的第一個字元就停
- * （[#544](https://github.com/DemianLi/nexus-agent/issues/544)），見 {@link readDeliverablePage}。
+ * 預覽不受檔案大小限制：從串流切頁，讀到頁尾之後的第一個字元就停，見 {@link readDeliverablePage}。
  * **`maxFileBytes` 只管整檔讀**（`deliverable.readBytes` 不給範圍）。
- *
- * 從前這裡登記過一條偏離：「整檔讀進來再切頁，所以超過 `maxFileBytes` 的文字檔預覽不了」。那條
- * 偏離的理由是實作選擇，不是基礎建設表達不出來，#544 把它收掉了。
  *
  * ## 偏離
  *
@@ -34,9 +30,8 @@
  *    模型宣告當下走的是折過的 backend，那一層會把 `/conversation_history` 底下的路徑導到別的地方；
  *    這條路直接解到工作區裡的同名檔。實務上 `present` 宣告的是工作區裡的產出，不是那層 overlay
  *    的內容，但這是一條真的分岔，登記在此。
- * 3. **不經基座的檔案 backend 讀**（#452 決議字面寫「自己建一個唯讀 backend」）：理由是量出來的
- *    ——基座那支會弄壞二進位檔，逐字見 {@link readDeliverableBytes}。偏離的是載體，決議給的紀律
- *    （錨由這條路由自己挑）原封不動。
+ * 3. **不經基座的檔案 backend 讀**：基座那支會弄壞二進位檔，逐字見 {@link readDeliverableBytes}。
+ *    偏離的是載體，錨仍由這條路由自己挑。
  *
  * @module
  */
@@ -53,7 +48,6 @@ import { isWithin } from './canonical-path.js';
 import type { DeliverableFilesConfig } from './settings/deliverable-files.js';
 import { NotUtf8, streamUtf8 } from './utf8-stream.js';
 
-/** 文字不會帶的那個位元組；它在就代表這個檔不是文字。 */
 const NUL = String.fromCharCode(0);
 
 /**
@@ -77,7 +71,6 @@ export type DeliverableRefusal =
   /** 解出來的文字含 NUL 位元組。 */
   | 'not-text';
 
-/** 成功，或一個講得出理由的拒絕。 */
 export type DeliverableResult<T> =
   | { readonly kind: 'ok'; readonly value: T }
   | {
@@ -85,7 +78,7 @@ export type DeliverableResult<T> =
       readonly reason: DeliverableRefusal;
       readonly message: string;
       /**
-       * `too-large` 才有：被超過的那個上限（位元組）。命令通道上 `deliverable/too-large` 帶它（#747）；
+       * `too-large` 才有：被超過的那個上限（位元組）。命令通道上 `deliverable/too-large` 帶它；
        * 舊的 `GET` 路由只講 `message`，用不到。
        */
       readonly maxBytes?: number;
@@ -112,7 +105,6 @@ function refuse<T>(
  * @param events - root 日誌這一刻的全部事件，`seq === index`。
  * @param seq - 那顆 `deliverables/presented` 的位置。
  * @param index - 它在 `files` 裡的位置。
- * @returns 模型給的原路徑字串，或拒絕。
  */
 export function locateDeliverable(
   events: readonly SessionEvent[],
@@ -153,7 +145,6 @@ export interface LocatedDeliverable {
  *
  * @param rootDir - 這一次的工作區根，呼叫端交出來的錨。
  * @param declaredPath - 模型宣告時給的原字串。
- * @returns 通過所有閘門的檔，或拒絕。
  */
 export async function locateDeliverableFile(
   rootDir: string,
@@ -230,14 +221,9 @@ export async function locateDeliverableFile(
  * {@link locateDeliverableFile} 的每一道閘門（realpath 圍堵 ＋ `lstat` 擋符號連結 ＋ 兩次
  * `stat`），而那道閘門比基座的 lexical 圍堵**更嚴**，不是更鬆。
  *
- * **這是對 #452 決議字面的一處偏離**（決議寫「路由自己建一個唯讀 backend」），但它保住了
- * 決議給的**理由**：錨由這條路由自己挑，不是從 `threadFor` 繼承來的。偏離的是載體，不是紀律。
- *
  * @param located - 已經通過閘門的檔。
- * @param limits - 這台 server 的三個上限，起動期從 `#settings/deliverable-files` 那一列解出來
- *   （[#529](https://github.com/DemianLi/nexus-agent/issues/529)）。**這裡只讀不挑**：挑在
- *   `serve-run.ts`，因為上限是 server 的性質而這個模組一條 thread 都不認得。
- * @returns 原始位元組，或拒絕。
+ * @param limits - 這台 server 的三個上限，起動期從 `#settings/deliverable-files` 那一列解出來。
+ *   **這裡只讀不挑**：挑在 `serve-run.ts`，因為上限是 server 的性質而這個模組一條 thread 都不認得。
  */
 export async function readDeliverableBytes(
   located: LocatedDeliverable,
@@ -289,7 +275,7 @@ interface CutPage {
 
 /**
  * 從解碼過的串流切出第 `offset` 到 `offset + limit - 1` 行（0 起算），**讀到頁尾之後的第一個字元
- * 就停**，檔案其餘部分不讀。行號 0 起算。
+ * 就停**，檔案其餘部分不讀。
  *
  * **記憶體有兩道界限**：頁之前的行只數不留；頁內的位元組一超過 `maxBytes`
  * 就當場丟出，不是先攢完再比——所以一條巨大的長行也撐不大記憶體。這台機器是多人共用的。
@@ -300,7 +286,6 @@ interface CutPage {
  * @param offset - 從第幾行起，0 起算。
  * @param limit - 最多幾行。
  * @param maxBytes - 一頁的位元組上限，含行與行之間的換行。
- * @returns 那一頁。
  * @throws {PageTooLarge} 這一頁超過 `maxBytes`。
  */
 async function cutPage(
@@ -346,7 +331,7 @@ async function cutPage(
 }
 
 /**
- * 切一頁文字出來，**串流讀、只讀到這一頁為止**（#544）。
+ * 切一頁文字出來，**串流讀、只讀到這一頁為止**。
  *
  * `offset` 是行偏移（0 起算），`limit` 是這一頁最多幾行。**要超過 `limits.maxLines` 是拒絕**，
  * 不是給到上限為止。
@@ -362,14 +347,13 @@ async function cutPage(
  * **不是 UTF-8 就是 `not-text`**；讀到哪裡判到哪裡，同下一段 NUL 的道理。
  *
  * **NUL 只掃這一頁**。串流讀看不到還沒讀的部分，
- * 所以一個後段才出現 NUL 的檔，前面的頁讀得到、有 NUL 的那一頁才回 `not-text`。從前整檔讀進來時
- * 是整份掃，那個「第 0 頁說是文字、第 3 頁才說不是」的不一致因此是**刻意接受的**，不是疏漏。
+ * 所以一個後段才出現 NUL 的檔，前面的頁讀得到、有 NUL 的那一頁才回 `not-text`。這個「第 0 頁說是
+ * 文字、第 3 頁才說不是」的不一致是**刻意接受的**。
  *
  * @param located - 已經通過閘門的檔。
  * @param limits - 這台 server 的三個上限，起動期從 `#settings/deliverable-files` 那一列解出來。
  * @param offset - 從第幾行起。
  * @param limit - 最多幾行。
- * @returns 一頁，或拒絕。
  */
 export async function readDeliverablePage(
   located: LocatedDeliverable,

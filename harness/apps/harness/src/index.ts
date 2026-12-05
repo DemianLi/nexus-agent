@@ -9,7 +9,7 @@
  *
  * 另外它也是 web 那條線的 server 端：`ThreadPump` 把 N 個 run 接成一條長期下行，
  * `createWireHandler` 是不綁 port 的 `(Request) => Response`，`startWireServer` 才碰
- * socket。協定本身在 `@nexus/wire`，見開發計劃第 7 節決策 6。
+ * socket。協定本身在 `@nexus/wire`。
  */
 
 export type { CreateNexusAgentOptions } from './agent-factory.js';

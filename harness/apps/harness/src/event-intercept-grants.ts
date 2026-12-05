@@ -23,10 +23,8 @@ export const WATERFALL_EVENTS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * @param grants - 授權名單。
  * @param row - 訂閱的那一列，只用在訊息裡。
  * @param module - 那一列的模組 specifier；認不出來是 `undefined`，不授權。
- * @param event - 要訂的事件名。
  * @throws {Error} 事件是 waterfall 而模組不在名單上。
  */
 export function assertInterceptGranted(
