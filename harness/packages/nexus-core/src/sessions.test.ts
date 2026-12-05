@@ -60,6 +60,21 @@ describe('註冊', () => {
   });
 });
 
+/** 把 `registry` 上掛的參與者接到 root 日誌上。 */
+function attach(
+  log: SessionLog,
+  registry: ReturnType<typeof registryWith>,
+  extra: { readonly warn?: (message: string) => void } = {},
+) {
+  return createSessionRunner({
+    address: ROOT_ADDRESS,
+    log,
+    rootLog: log,
+    installers: registry.sessions.installers(),
+    ...extra,
+  });
+}
+
 describe('接線', () => {
   it('交出去的日誌寫得動，而且寫進去的東西自己看得到', () => {
     const log = new SessionLog('s');
@@ -68,12 +83,7 @@ describe('接線', () => {
       subject.observe((event) => seen.push(event));
       subject.log.append('turn/start', { kind: 'resume' });
     });
-    createSessionRunner({
-      address: ROOT_ADDRESS,
-      log,
-      rootLog: log,
-      installers: registry.sessions.installers(),
-    });
+    attach(log, registry);
     expect(log.length).toBe(1);
     // 安裝當下寫的那一筆走的是重播那條路：observe 是先暫存、裝完才重播的。
     expect(seen.map((event) => event.type)).toEqual(['turn/start']);
@@ -92,12 +102,7 @@ describe('接線', () => {
       subject.log.append('turn/start', { kind: 'resume' });
       expect(seenDuringInstall).toBe(1);
     });
-    createSessionRunner({
-      address: ROOT_ADDRESS,
-      log,
-      rootLog: log,
-      installers: registry.sessions.installers(),
-    });
+    attach(log, registry);
     expect(seenDuringInstall).toBe(1);
   });
 
@@ -112,12 +117,7 @@ describe('接線', () => {
         subject.observe((event) => seen.push(event.type));
       },
     );
-    createSessionRunner({
-      address: ROOT_ADDRESS,
-      log,
-      rootLog: log,
-      installers: registry.sessions.installers(),
-    });
+    attach(log, registry);
     expect(seen).toEqual(['turn/start']);
   });
 
@@ -128,12 +128,7 @@ describe('接線', () => {
     const registry = registryWith((subject) => {
       subject.observe((event) => seen.push(event.type));
     });
-    createSessionRunner({
-      address: ROOT_ADDRESS,
-      log,
-      rootLog: log,
-      installers: registry.sessions.installers(),
-    });
+    attach(log, registry);
     expect(seen).toEqual(['turn/start']);
     log.append('turn/end', {});
     expect(seen).toEqual(['turn/start', 'turn/end']);
@@ -152,13 +147,7 @@ describe('接線', () => {
         subject.observe(() => seen.push('好的'));
       },
     );
-    createSessionRunner({
-      address: ROOT_ADDRESS,
-      log,
-      rootLog: log,
-      installers: registry.sessions.installers(),
-      warn,
-    });
+    attach(log, registry, { warn });
     log.append('turn/end', {});
     expect(seen).toEqual(['好的']);
     expect(warn).toHaveBeenCalledTimes(1);
@@ -174,13 +163,7 @@ describe('接線', () => {
       subject.observe((event) => seen.push(event.type));
       throw new Error('重播完才發現裝不起來');
     });
-    createSessionRunner({
-      address: ROOT_ADDRESS,
-      log,
-      rootLog: log,
-      installers: registry.sessions.installers(),
-      warn,
-    });
+    attach(log, registry, { warn });
     // 重播那一筆它收到了——那是沒辦法收回的事實，所以斷言的是**之後**不再收。
     expect(seen).toEqual(['turn/start']);
     log.append('turn/end', {});
@@ -202,13 +185,7 @@ describe('接線', () => {
         subject.observe(() => seen.push('好的'));
       },
     );
-    createSessionRunner({
-      address: ROOT_ADDRESS,
-      log,
-      rootLog: log,
-      installers: registry.sessions.installers(),
-      warn,
-    });
+    attach(log, registry, { warn });
     log.append('turn/end', {});
     expect(seen).toEqual(['好的']);
     expect(warn.mock.calls[0]?.[0]).toMatch(/參與者拋了/u);
@@ -225,12 +202,7 @@ describe('接線', () => {
       },
       () => () => order.push('後'),
     );
-    const detach = createSessionRunner({
-      address: ROOT_ADDRESS,
-      log,
-      rootLog: log,
-      installers: registry.sessions.installers(),
-    });
+    const detach = attach(log, registry);
     detach();
     detach();
     expect(order).toEqual(['後', '先']);
