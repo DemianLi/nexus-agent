@@ -678,14 +678,17 @@ describe('日誌整串對齊：兩個 loop 同一個情境，事件的種類與�
 });
 
 describe('屏障：同一步兩顆 exclusive 都問人', () => {
-  it('一次只掛一顆：前一顆答完才輪到後一顆問；兩次都答完才收', async () => {
+  it.each([
+    ['一次只掛一顆：前一顆答完才輪到後一顆問；兩次都答完才收', 'x1', 'A'],
+    ['前一顆拿到答覆後失敗：後一顆照屏障往下跑、照常問人', 'x2', REFUSE],
+  ])('%s', async (_title, threadId, first) => {
     const probe = newProbe();
-    const session = await open('x1', TWO_EXCLUSIVE, probe);
+    const session = await open(threadId, TWO_EXCLUSIVE, probe);
     await pullUntil(session, awaiting(1));
     expect(pendingOf(session, '甲')).toBeDefined();
     await untilLogged(session, 'turn/end', 1);
 
-    await answer(session, 'x1', 'A', '甲');
+    await answer(session, threadId, first, '甲');
     await pullUntil(
       session,
       (s) =>
@@ -694,30 +697,10 @@ describe('屏障：同一步兩顆 exclusive 都問人', () => {
         (s.state.pendings[0].questions[0] as { id?: unknown }).id === '乙',
     );
     await untilLogged(session, 'turn/end', 2);
-    await answer(session, 'x1', 'B', '乙');
+    await answer(session, threadId, 'B', '乙');
     await pullUntil(session, (s) => settled(2)(s.state));
 
-    expect(probe.answers).toEqual(['A', 'B']);
-  });
-
-  it('前一顆拿到答覆後失敗：後一顆照屏障往下跑、照常問人', async () => {
-    const probe = newProbe();
-    const session = await open('x2', TWO_EXCLUSIVE, probe);
-    await pullUntil(session, awaiting(1));
-    await untilLogged(session, 'turn/end', 1);
-
-    await answer(session, 'x2', REFUSE, '甲');
-    await pullUntil(
-      session,
-      (s) =>
-        awaiting(1)(s) &&
-        (s.state.pendings[0] as { questions?: { id?: unknown }[] }).questions?.[0]?.id === '乙',
-    );
-    await untilLogged(session, 'turn/end', 2);
-    await answer(session, 'x2', 'B', '乙');
-    await pullUntil(session, (s) => settled(2)(s.state));
-
-    expect(probe.answers).toEqual([REFUSE, 'B']);
+    expect(probe.answers).toEqual([first, 'B']);
   });
 
   it('前一顆拿到答覆後被中止：後一顆不再等它、照中止的規則收，不留在 idle', async () => {
