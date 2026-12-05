@@ -87,6 +87,7 @@ class MeasureTest(unittest.TestCase):
                 ),
                 'harness/vendor/loader/src/j.ts': "import { Context } from '@nexus/cordis';\n",
                 '.github/scripts/k.mjs': "import { Context } from '@nexus/cordis';\n",
+                'harness/apps/harness/src/l.sh': "echo from '@nexus/cordis'\n",
             })
             self.assertEqual(measure(root, files)['cordis'], {'apps/harness': 3, 'packages/nexus-core': 3})
 
@@ -303,7 +304,7 @@ class BaselineFilesTest(unittest.TestCase):
             assemble({f'{BASELINE_DIR}/apps__web.json': entry(1), f'{BASELINE_DIR}/z/apps__web.json': entry(2)})
 
     def test_broken_file_is_an_error(self) -> None:
-        for text in ('{', '[]', '{"dsh": 1}', '{"dsh": -1, "narrative": 0}', '{"dsh": true, "narrative": 0}'):
+        for text in ('{', '[]', '{"dsh": 1}', '{"dsh": -1, "narrative": 0}', '{"dsh": true, "narrative": 0}', '{"dsh": 0, "narrative": 0, "other": 1}'):
             with tempfile.TemporaryDirectory() as d:
                 root = Path(d)
                 write(root, {baseline_path('apps/web'): text})
