@@ -22,17 +22,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import {
-  mkdtemp,
-  readdir,
-  readFile,
-  realpath,
-  rm,
-  stat,
-  symlink,
-  writeFile,
-} from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readdir, readFile, realpath, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { tool } from '@langchain/core/tools';
@@ -67,6 +57,7 @@ import {
 import { loadPluginConfig, serveShippedConfigPath } from './plugin-config.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 import { createWireHandler } from './wire-handler.js';
 import { watchSessionRelationships } from './session-relationships.testkit.js';
 
@@ -78,16 +69,13 @@ const cliShipped = await shippedPlugins();
 const BASE_URL = 'http://changes.test';
 const THREAD_ID = 'changes';
 
-const roots: string[] = [];
-afterEach(async () => {
+const { tempDir } = useTempDirs();
+afterEach(() => {
   vi.unstubAllEnvs();
-  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
 });
 
-async function directory(prefix: string): Promise<string> {
-  const path = await mkdtemp(join(tmpdir(), prefix));
-  roots.push(path);
-  return path;
+function directory(prefix: string): string {
+  return tempDir(prefix);
 }
 
 /** 一個子代理的來源：委派那一條要有人可以委派。 */
@@ -139,8 +127,8 @@ async function run(
     steer?: { readonly afterModelCall: number; readonly text: string };
   } = {},
 ): Promise<Outcome> {
-  const root = await directory('nexus-changes-e2e-');
-  const tempRoot = await directory('nexus-changes-temp-');
+  const root = directory('nexus-changes-e2e-');
+  const tempRoot = directory('nexus-changes-temp-');
   for (const [name, content] of Object.entries(files)) await writeFile(join(root, name), content);
   await options.setup?.(root);
   // 產品組裝的暫存根是 `os.tmpdir()`（出貨那一列沒給 `tempRoot`），指到這一份的 `TMPDIR`
@@ -616,7 +604,7 @@ describe('組裝點', () => {
   it('serve 的出貨清單有這一列、CLI 的沒有；要有 --workspace、而且那一列沒被停用才掛', async () => {
     expect(shipped.some((entry) => entry.id === 'workspace-changes')).toBe(true);
     expect(cliShipped.some((entry) => entry.id === 'workspace-changes')).toBe(false);
-    const workspace = await directory('nexus-changes-cli-');
+    const workspace = directory('nexus-changes-cli-');
     const cases: [string, Parameters<typeof createCliAgent>[0], readonly PluginEntry[], boolean][] =
       [
         ['serve＋工作區', { live: false, workspace }, shipped, true],
@@ -648,7 +636,7 @@ describe('組裝點', () => {
    * `provide` 整個拿掉，這裡就是 `undefined`。
    */
   it('兩次 createCliAgent 各拿各的一份', async () => {
-    const workspace = await directory('nexus-changes-cli-');
+    const workspace = directory('nexus-changes-cli-');
     const invocation = { live: false, workspace } as const;
     const first = await createCliAgent(invocation, shipped);
     const second = await createCliAgent(invocation, shipped);
@@ -669,8 +657,7 @@ describe('工作區外', () => {
    * 的暫存目錄不列」那條規則先排掉——放在 `os.tmpdir()` 底下的話，這一條量到的是那條規則，不是 fence。
    */
   async function outsideDirectory(): Promise<string> {
-    const path = await mkdtemp('/var/tmp/nexus-changes-outside-');
-    roots.push(path);
+    const path = tempDir('nexus-changes-outside-', { base: '/var/tmp' });
     await writeFile(join(path, 'secret.txt'), 'top secret\n');
     return path;
   }
@@ -873,7 +860,7 @@ const OUTSIDE_B: ScriptedTurn = {
 
 /** serve 出貨清單疊一份 patch，把子代理的 `write_file` 遮掉（`background-subagents` 的 `toolFilter`）。 */
 async function serveRowsDenyingWriteFile(): Promise<readonly PluginEntry[]> {
-  const dir = await directory('nexus-changes-patch-');
+  const dir = directory('nexus-changes-patch-');
   const patch = join(dir, 'deny.patch.yml');
   await writeFile(
     patch,

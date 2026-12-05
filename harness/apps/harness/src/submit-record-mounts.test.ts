@@ -31,31 +31,27 @@
  * **零憑證、零外部連線**：模型是 `ScriptedChatModel`，工作區是暫存目錄。
  */
 
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { readdir } from 'node:fs/promises';
 import { ToolMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
 import { Command } from '@langchain/langgraph';
 import { presentOffWorkspaceMessage } from '@nexus/plugin-present';
 import { SUBMIT_RECORD_TOOL_NAME } from '@nexus/plugin-submit-record';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { CONVERSATION_HISTORY_PREFIX, TOOL_RESULT_STASH_PREFIX } from './agent-factory.js';
 import { createCliAgent } from './assembly-root.js';
 import { shippedPluginsWithOptionalRows, withScriptedModel } from './fixtures.js';
 import { toAgentInvocation } from './messages.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 const shipped = await shippedPluginsWithOptionalRows();
 
 let root: string;
 
-beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'nexus-submit-record-backend-'));
-});
-
-afterEach(async () => {
-  await rm(root, { recursive: true, force: true });
+const { tempDir } = useTempDirs();
+beforeEach(() => {
+  root = tempDir('nexus-submit-record-backend-');
 });
 
 /** 模型拿到的那幾則工具訊息，依工具名。 */

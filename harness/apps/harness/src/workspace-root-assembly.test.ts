@@ -10,26 +10,18 @@
  * **零憑證、零外部連線**：假模型，目錄都在 `/var/tmp`。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { join } from 'node:path';
-
 import type { FsService, PluginEntry } from '@nexus/core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { createCliAgent } from './assembly-root.js';
 import { shippedPlugins } from './fixtures.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 const shipped = await shippedPlugins();
-const roots: string[] = [];
+const { tempDir } = useTempDirs();
 
-afterEach(async () => {
-  await Promise.all(roots.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
-});
-
-async function scratch(prefix: string): Promise<string> {
-  const dir = await mkdtemp(join('/var/tmp', prefix));
-  roots.push(dir);
-  return dir;
+function scratch(prefix: string): string {
+  return tempDir(prefix, { base: '/var/tmp' });
 }
 
 interface Seen {
@@ -60,8 +52,8 @@ function probe(): { entry: PluginEntry; seen: Seen } {
 
 describe('createCliAgent 的 workspaceRoot', () => {
   it('有給：host 服務 workspaceRoot、sandboxPolicy.rootDir、fs 把手與回傳值都是給的那一個，不是 --workspace 的', async () => {
-    const launch = await scratch('nexus-root-assembly-d-');
-    const given = await scratch('nexus-root-assembly-x-');
+    const launch = scratch('nexus-root-assembly-d-');
+    const given = scratch('nexus-root-assembly-x-');
     const { entry, seen } = probe();
     const built = await createCliAgent(
       { live: false, workspace: launch, workspaceRoot: given },
@@ -79,7 +71,7 @@ describe('createCliAgent 的 workspaceRoot', () => {
   });
 
   it('沒給：退回 --workspace 解析出來的根（手上只有 --workspace 的呼叫端行為不變）', async () => {
-    const launch = await scratch('nexus-root-assembly-d-');
+    const launch = scratch('nexus-root-assembly-d-');
     const { entry, seen } = probe();
     const built = await createCliAgent(
       { live: false, workspace: launch },
@@ -97,7 +89,7 @@ describe('createCliAgent 的 workspaceRoot', () => {
   });
 
   it('沒有 --workspace 也沒給根：沒有圍堵，fs 把手的根是 undefined', async () => {
-    const cwd = await scratch('nexus-root-assembly-cwd-');
+    const cwd = scratch('nexus-root-assembly-cwd-');
     const { entry, seen } = probe();
     const built = await createCliAgent({ live: false }, [...shipped, entry], cwd);
     try {

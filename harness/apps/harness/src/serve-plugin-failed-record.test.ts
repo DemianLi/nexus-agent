@@ -7,8 +7,7 @@
  * `plugin-failure-recorder.test.ts`。
  */
 
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -23,14 +22,14 @@ import { readJournal } from './plugin-journal.js';
 import type { JournalBody, JournalRecord } from './plugin-journal.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 let running: RunningServe | undefined;
 
 afterEach(async () => {
   await running?.close();
   running = undefined;
-  for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
 interface Home {
@@ -42,8 +41,7 @@ interface Home {
 }
 
 function home(failUnlessOk = true): Home {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-serve-failed-'));
-  temporary.push(dir);
+  const dir = tempDir('nexus-serve-failed-');
   chmodSync(dir, 0o700);
   const module = join(dir, 'probe.ts');
   writeFileSync(
@@ -505,8 +503,7 @@ describe('權限組合的起始值與 --sandbox 矛盾（#1491）', () => {
 
   function workspaceArgs(): string[] {
     // 工作區要在 home 外面（#1620 拒絕重疊）。
-    const workspace = mkdtempSync(join(tmpdir(), 'nexus-serve-failed-ws-'));
-    temporary.push(workspace);
+    const workspace = tempDir('nexus-serve-failed-ws-');
     return ['--workspace', workspace, '--sandbox', 'workspace-write'];
   }
 

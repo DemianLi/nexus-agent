@@ -13,8 +13,6 @@
  * 規則與手算的數字在 `harness/packages/nexus-plugin-token-meter/src/fold.test.ts`。
  */
 
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -31,6 +29,7 @@ import {
   tokenUsageOf,
 } from '@nexus/wire';
 import type { ConversationState, Event, TokenMeterView } from '@nexus/wire';
+import { listenHttp, sseChunk } from './fake-openai.testkit.js';
 import { createSessionLedgerPlugin } from './session-totals.fixture.js';
 import { createTokenMeterPlugin, tokenMeterUnit } from './token-meter.fixture.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -323,18 +322,18 @@ describe.each(CASES)('$label：用量投影', (entry) => {
 // ── 失敗那一列是真的進帳 ──────────────────────────────────────────────────────────────
 
 describe('失敗的呼叫：真的 createLiveModel 對假 SSE 端點', () => {
-  let server: ReturnType<typeof createServer>;
+  let upstream: Awaited<ReturnType<typeof listenHttp>>;
   let baseUrl: string;
   let savedKey: string | undefined;
 
   beforeEach(async () => {
     savedKey = process.env[LIVE_API_KEY_ENV];
     process.env[LIVE_API_KEY_ENV] = 'fake-key-for-loopback';
-    server = createServer((req, res) => {
+    upstream = await listenHttp((req, res) => {
       req.on('data', () => undefined);
       req.on('end', () => {
-        const chunk = (extra: Record<string, unknown>) =>
-          `data: ${JSON.stringify({ id: 'chatcmpl-x', object: 'chat.completion.chunk', created: 0, model: 'fake', ...extra })}\n\n`;
+        const chunk = (extra: Parameters<typeof sseChunk>[1]) =>
+          sseChunk({ id: 'chatcmpl-x' }, extra);
         res.writeHead(200, { 'content-type': 'text/event-stream' });
         res.write(chunk({ choices: [{ index: 0, delta: { role: 'assistant', content: '' } }] }));
         res.write(
@@ -350,15 +349,13 @@ describe('失敗的呼叫：真的 createLiveModel 對假 SSE 端點', () => {
         setTimeout(() => res.socket?.destroy(), 60);
       });
     });
-    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-    baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
+    baseUrl = upstream.baseUrl;
   });
 
   afterEach(async () => {
     if (savedKey === undefined) delete process.env[LIVE_API_KEY_ENV];
     else process.env[LIVE_API_KEY_ENV] = savedKey;
-    server.closeAllConnections();
-    await new Promise<void>((done) => server.close(() => done()));
+    await upstream.close({ closeAllConnections: true });
   });
 
   it('斷線的那一次：用量投影的失敗列有 321／45，總計含它，與 token-usage 總帳同數', async () => {

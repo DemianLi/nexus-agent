@@ -9,14 +9,12 @@
 import {
   chmodSync,
   existsSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -32,22 +30,21 @@ import { PLUGIN_SNAPSHOT_FILE_NAME } from './plugin-snapshot.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import { findSession, sessionEvents } from './session-files.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 import { THREAD_ORGANIZATION_FILE } from './thread-organization.js';
 
 const probePatch = fileURLToPath(new URL('./home-lock-probe.patch.yml', import.meta.url));
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 const servers: RunningServe[] = [];
 
 afterEach(async () => {
   vi.restoreAllMocks();
   for (const server of servers.splice(0)) await server.close().catch(() => undefined);
-  for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
 function newHome(): { readonly dir: string; readonly env: NodeJS.ProcessEnv } {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-home-lock-'));
+  const dir = tempDir('nexus-home-lock-');
   chmodSync(dir, 0o700);
-  temporary.push(dir);
   return { dir, env: { [HARNESS_HOME_ENV]: dir } };
 }
 
@@ -123,8 +120,7 @@ async function untilTurnEndIsOnDisk(root: string, threadId: string): Promise<voi
  * 產品裡這個延遲是排隊與 fsync 的時間，量不準也壓不住；這裡換成固定值，才能讓「沒等」確定地紅。
  */
 async function delayTurnEndFlush(ms: number): Promise<void> {
-  const probe = join(mkdtempSync(join(tmpdir(), 'nexus-fh-')), 'probe');
-  temporary.push(join(probe, '..'));
+  const probe = join(tempDir('nexus-fh-'), 'probe');
   writeFileSync(probe, '');
   const handle = await open(probe);
   const proto = Object.getPrototypeOf(handle) as {
