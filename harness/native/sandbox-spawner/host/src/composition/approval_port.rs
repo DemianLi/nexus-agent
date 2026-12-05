@@ -51,7 +51,9 @@ struct Ledger {
 
 impl Ledger {
     fn record(&mut self, line: &[u8]) -> Option<String> {
-        let event: serde_json::Value = serde_json::from_slice(line).ok()?;
+        let Ok(event) = parse_line(line) else {
+            return Some("稽核行解不開".to_string());
+        };
         let data = &event["data"];
         let kind = event["type"].as_str()?;
         let Some(id) = data["id"].as_str() else {
@@ -84,6 +86,36 @@ impl Ledger {
             _ => None,
         }
     }
+}
+
+/// `JSON.stringify` 把落單的代理對寫成 `\ud800` 這種跳脫，`serde_json` 不收：換成 U+FFFD 再解一次。
+fn parse_line(line: &[u8]) -> serde_json::Result<serde_json::Value> {
+    serde_json::from_slice(line)
+        .or_else(|_| serde_json::from_slice(&without_surrogate_escapes(line)))
+}
+
+fn without_surrogate_escapes(line: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(line.len());
+    let mut rest = line;
+    while let Some((&byte, tail)) = rest.split_first() {
+        let taken = match rest {
+            [b'\\', b'u', b'd' | b'D', b'8' | b'9' | b'a'..=b'f' | b'A'..=b'F', _, _, ..] => {
+                out.extend_from_slice(b"\\ufffd");
+                6
+            }
+            [b'\\', escaped, ..] => {
+                out.extend_from_slice(&[b'\\', *escaped]);
+                2
+            }
+            _ => {
+                out.push(byte);
+                rest = tail;
+                continue;
+            }
+        };
+        rest = &rest[taken..];
+    }
+    out
 }
 
 fn keep<T>(queue: &mut VecDeque<T>, item: T) {
@@ -286,6 +318,18 @@ mod tests {
         judged(&mut port, "c");
         port.disconnected();
         assert!(asked(&mut port, "c").is_some());
+    }
+
+    #[test]
+    fn a_lone_surrogate_in_a_line_does_not_hide_it() {
+        let line = br#"{"type":"approval/asked","data":{"id":"a","toolName":"w","reason":"\\ud800 \udfff"}}"#;
+        let why = Ledger::default().record(line);
+        assert_eq!(
+            why.as_deref(),
+            Some("approval/asked a（\"w\"）沒有判過要問")
+        );
+        let broken = Ledger::default().record(b"{\"type\":");
+        assert_eq!(broken.as_deref(), Some("稽核行解不開"));
     }
 
     #[test]
