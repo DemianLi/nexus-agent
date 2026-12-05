@@ -3,7 +3,7 @@ import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   resumeClosingInterruptedTurn,
@@ -35,6 +35,9 @@ import { OWNER_PRINCIPAL } from './wire-principal.js';
 import { scriptedPatchText } from './scripted-serve.js';
 import { internalThreadPath } from './wire-handler.js';
 import { runServe } from './serve-run.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const ID = 'composed-thread';
 let root: string;
@@ -43,14 +46,10 @@ let warnings: string[];
 let written: string[];
 
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'nexus-composed-'));
+  root = temps.tempDir('nexus-composed-');
   dir = join(root, 'project');
   warnings = [];
   written = [];
-});
-
-afterEach(async () => {
-  await rm(root, { recursive: true, force: true });
 });
 
 function header(): StoredSessionHeader {

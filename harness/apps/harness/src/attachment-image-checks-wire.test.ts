@@ -9,13 +9,10 @@
  * **零憑證、零外部連線**：模型是 `ScriptedChatModel`，附件根放 `/var/tmp`。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { join } from 'node:path';
-
 import { MemorySaver } from '@langchain/langgraph';
 import type { SessionLog } from '@nexus/core';
 import sharp from 'sharp';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
 import { AttachmentStore, attachmentsRootOf } from './attachment-store.js';
@@ -24,6 +21,9 @@ import { GIF_7X5, PNG_7X5 } from './image-fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { composeAttachSessions } from './session-attach.js';
 import { createWireHandler } from './wire-handler.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const BASE_URL = 'http://image-checks.test';
 const THREAD = 'image-checks';
@@ -32,12 +32,8 @@ let home: string;
 let store: AttachmentStore;
 
 beforeEach(async () => {
-  home = await mkdtemp(join('/var/tmp', 'nexus-imgchk-'));
+  home = temps.tempDir('nexus-imgchk-', { base: '/var/tmp' });
   store = new AttachmentStore(attachmentsRootOf(home));
-});
-
-afterEach(async () => {
-  await rm(home, { recursive: true, force: true });
 });
 
 async function connect() {

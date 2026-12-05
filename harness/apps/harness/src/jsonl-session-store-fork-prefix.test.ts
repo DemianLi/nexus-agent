@@ -7,11 +7,9 @@
  * - 子代理目錄的唯一性只看切點之後（撤掉 #1549 N0603 的過渡）。
  */
 
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { writeFile } from 'node:fs/promises';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import {
   SESSION_LOG_FORMAT_VERSION,
@@ -23,12 +21,9 @@ import {
 import { legacyTwoFilePathsIn, openJsonlSessionStore } from './jsonl-session-store.js';
 import { LEGACY_TWO_FILE_FORMAT_VERSION, sessionHeaderOf } from './session-files.fixture.js';
 import { isListedThread } from './session-list.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const roots: string[] = [];
-
-afterEach(async () => {
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
-});
+const temps = useTempDirs();
 
 /**
  * 同 `jsonl-session-store-read-validation.test.ts` 的 `written`：手寫一份舊兩檔（版本 {@link LEGACY_TWO_FILE_FORMAT_VERSION}），
@@ -38,8 +33,7 @@ async function written(
   events: readonly (Record<string, unknown> | string)[],
   header: Record<string, unknown> = {},
 ): Promise<string> {
-  const directory = await mkdtemp(join(tmpdir(), 'nexus-1579-'));
-  roots.push(directory);
+  const directory = temps.tempDir('nexus-1579-');
   const paths = legacyTwoFilePathsIn(directory, 'a');
   await writeFile(
     paths.header,

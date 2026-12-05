@@ -7,9 +7,6 @@
  */
 
 import { mkdtemp, rm } from 'node:fs/promises';
-import { createServer } from 'node:http';
-import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 
 import { HumanMessage } from '@langchain/core/messages';
@@ -29,6 +26,7 @@ import { modelEntrySchema } from './model-catalog.js';
 import { loadDefaultPlugins } from './plugin-config.js';
 import { liveModelPlugin } from './settings/live-model.js';
 import { startupSetting } from './settings/startup.js';
+import { listenHttp } from './fake-openai.testkit.js';
 
 const IMAGE = {
   attachmentId: `sha256:${'d'.repeat(64)}`,
@@ -64,12 +62,12 @@ function message(): HumanMessage {
   });
 }
 
-let server: Server;
+let server: Awaited<ReturnType<typeof listenHttp>>;
 let bodies: { stream?: boolean; messages: { role: string; content: unknown }[] }[];
 
 beforeEach(async () => {
   bodies = [];
-  server = createServer((req, res) => {
+  server = await listenHttp((req, res) => {
     let body = '';
     req.on('data', (chunk: Buffer) => (body += chunk.toString()));
     req.on('end', () => {
@@ -104,11 +102,10 @@ beforeEach(async () => {
       );
     });
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
 });
 
 afterEach(async () => {
-  await new Promise<void>((resolve) => server.close(() => resolve()));
+  await server.close();
 });
 
 function model(
@@ -116,7 +113,7 @@ function model(
   src = source(),
   imageBudget?: ImageBudget,
 ) {
-  const { port } = server.address() as AddressInfo;
+  const { port } = server;
   return new AttachmentChatOpenAI(
     {
       model: 'fake',

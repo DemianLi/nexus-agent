@@ -12,14 +12,12 @@
  * `hold` 上佔住名額，第二個被拒。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { tool } from '@langchain/core/tools';
 import { MemorySaver } from '@langchain/langgraph';
 import { TOOL_ERROR_PREFIX, attachSessionPersistence, fromLoggedMessage } from '@nexus/core';
 import type { PluginEntry, SessionEvent, SessionEventMap } from '@nexus/core';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { beforeEach, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
@@ -29,15 +27,15 @@ import { createJsonlSessionStore } from './jsonl-session-store.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
 import { until } from './fixtures.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 let dir: string;
 let reported: string[] = [];
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'nexus-background-refusal-'));
+  dir = temps.tempDir('nexus-background-refusal-');
   reported = [];
-});
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
 });
 
 const resultOf = (events: readonly SessionEvent[], callId: string) =>

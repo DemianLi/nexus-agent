@@ -5,19 +5,19 @@
  * 反問會讓它停在一顆沒人會答的中斷上；現在它收到 `decline`，工具照常回傳，子代理繼續做完、主對話被叫醒。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MemorySaver } from '@langchain/langgraph';
 import { createHostServicesPlugin } from '@nexus/core';
 import type { PluginEntry, SessionEvent, SessionRegistry } from '@nexus/core';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { beforeEach, expect, it } from 'vitest';
 import { createNexusAgent } from './agent-factory.js';
 import { mcpRows, stdioConnection } from './mcp-rows.fixture.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { shippedPlugins, until, wireHandlerOver, wireClientOver } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const SERVER = fileURLToPath(
   new URL('../../../packages/nexus-plugin-mcp/src/modern-stdio-server.ts', import.meta.url),
@@ -26,10 +26,7 @@ const shipped = await shippedPlugins();
 
 let dir: string;
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'nexus-bg-elicit-'));
-});
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
+  dir = temps.tempDir('nexus-bg-elicit-');
 });
 
 const poll = (predicate: () => boolean) => until(predicate, 20_000);

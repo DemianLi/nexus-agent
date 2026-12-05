@@ -1,5 +1,4 @@
-import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { SessionRegistry } from '@nexus/core';
@@ -42,6 +41,9 @@ import { toAgentInvocation } from './messages.js';
 import { loadPluginConfig } from './plugin-config.js';
 import type { ScriptedChatModel, ScriptedTurn } from './scripted-model.js';
 import { closedSessionEvents, sessionsUnder } from './session-files.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const GUARD = { timeout: 120_000 };
 const GUIDANCE = '【批 4a 計劃指引】先探索與設計，不要動手改東西。';
@@ -117,7 +119,6 @@ interface Booted {
   list(rows: string): ReturnType<typeof loadPluginConfig>;
 }
 const booted: Booted[] = [];
-const dirs: string[] = [];
 
 afterEach(async () => {
   for (const paired of opened.splice(0)) await paired.close();
@@ -126,7 +127,6 @@ afterEach(async () => {
     await one.root.dispose().catch(() => undefined);
     await one.composition.stop();
   }
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 const PLAN_ROW = (config: Record<string, unknown>): string =>
@@ -279,9 +279,7 @@ async function boot(): Promise<Booted> {
     methods: kernel.methods(),
   });
   holder.client = client;
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-kernel-batch4a-'));
-  dirs.push(dir);
-  chmodSync(dir, 0o700);
+  const dir = temps.tempDir('nexus-kernel-batch4a-', { mode: 0o700 });
   const shipped = join(dir, 'cordis.yml');
   const one: Booted = {
     composition,

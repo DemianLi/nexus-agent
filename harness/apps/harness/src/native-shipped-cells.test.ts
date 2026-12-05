@@ -6,16 +6,15 @@
  * 往裡加一顆要先經過決策（#2416 驗收）。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
 import { NativeAgent } from '@nexus/core';
 import type { PluginEntry } from '@nexus/core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { createCliAgent } from './assembly-root.js';
 import { shippedPlugins, shippedServePlugins, withScriptedModel } from './fixtures.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 /**
  * native 還在原位呼叫的工具步驟，照類別排：
@@ -41,16 +40,8 @@ const TOOL_STEPS_IN_PLACE = [
   'nexusTurnCancel',
 ];
 
-const dirs: string[] = [];
-
-afterEach(async () => {
-  await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
-});
-
 async function tempDir(prefix: string): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), prefix));
-  dirs.push(dir);
-  return dir;
+  return temps.tempDir(prefix);
 }
 
 type Invocation = Parameters<typeof createCliAgent>[0];

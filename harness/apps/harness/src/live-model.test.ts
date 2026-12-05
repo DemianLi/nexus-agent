@@ -1,6 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createServer } from 'node:http';
-import type { Server } from 'node:http';
 import { ContextOverflowError } from '@langchain/core/errors';
 import { AIMessage, HumanMessage, ToolMessage } from '@langchain/core/messages';
 import { ChatOpenAI, wrapOpenAIClientError } from '@langchain/openai';
@@ -30,6 +28,7 @@ import {
 } from './live-model.js';
 import { MEASURED_MODELS } from './eval/tiers.js';
 import { liveModelConfigForModel, liveModelConfigSchema } from './settings/live-model.js';
+import { listenHttp } from './fake-openai.testkit.js';
 
 /** schema 預設的那一組（#545）。`createLiveModel` 沒有預設參數，要建預設那顆就明著傳這個。 */
 const DEFAULTS = liveModelConfigSchema.parse({});
@@ -331,22 +330,19 @@ describe('上游還不認得這個 body（絆索）', () => {
  * 這個型別，埋在 `cause` 底下也認得）。兩個檔各證一半，合起來才是整條。
  */
 describe('假端點回那個 400，到我們手上是 ContextOverflowError', () => {
-  let server: Server;
+  let server: Awaited<ReturnType<typeof listenHttp>>;
   let baseURL: string;
 
   beforeEach(async () => {
-    server = createServer((_request, response) => {
+    server = await listenHttp((_request, response) => {
       response.writeHead(400, { 'content-type': 'application/json' });
       response.end(JSON.stringify({ error: { ...CAPTURED_OVERFLOW_BODY } }));
     });
-    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-    const address = server.address();
-    if (address === null || typeof address === 'string') throw new Error('拿不到 loopback 埠');
-    baseURL = `http://127.0.0.1:${address.port}/v1`;
+    baseURL = server.baseUrl;
   });
 
   afterEach(async () => {
-    await new Promise<void>((done) => server.close(() => done()));
+    await server.close();
   });
 
   /** 用的是 `createLiveModel` 那組設定的**同一支** handler，不是測試自己另寫一份。 */
@@ -479,25 +475,22 @@ describe('模型下架（410）', () => {
  */
 describe('假端點回那個 410，我們只打一次就放棄', () => {
   const RETRIES = 2;
-  let server: Server;
+  let server: Awaited<ReturnType<typeof listenHttp>>;
   let baseURL: string;
   let hits = 0;
 
   beforeEach(async () => {
     hits = 0;
-    server = createServer((_request, response) => {
+    server = await listenHttp((_request, response) => {
       hits += 1;
       response.writeHead(410, { 'content-type': 'application/json' });
       response.end(JSON.stringify(CAPTURED_GONE_BODY));
     });
-    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-    const address = server.address();
-    if (address === null || typeof address === 'string') throw new Error('拿不到 loopback 埠');
-    baseURL = `http://127.0.0.1:${address.port}/v1`;
+    baseURL = server.baseUrl;
   });
 
   afterEach(async () => {
-    await new Promise<void>((done) => server.close(() => done()));
+    await server.close();
   });
 
   function modelAgainstGone(onFailedAttempt?: (error: unknown) => void): ChatOpenAI {
@@ -593,14 +586,14 @@ describe('串流內回報的錯誤（#516）', () => {
     })}\n\n`;
   }
 
-  let server: Server;
+  let server: Awaited<ReturnType<typeof listenHttp>>;
   let baseURL: string;
   let hits = 0;
   let cell: Cell = 'head503';
 
   beforeEach(async () => {
     hits = 0;
-    server = createServer((request, response) => {
+    server = await listenHttp((request, response) => {
       hits += 1;
       request.resume();
 
@@ -667,16 +660,12 @@ describe('串流內回報的錯誤（#516）', () => {
       send(sseChunk({}, 'tool_calls'));
       response.end('data: [DONE]\n\n');
     });
-    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-    const address = server.address();
-    if (address === null || typeof address === 'string') throw new Error('拿不到 loopback 埠');
-    baseURL = `http://127.0.0.1:${address.port}/v1`;
+    baseURL = server.baseUrl;
   });
 
   afterEach(async () => {
     // `stalled` 那一格會留著一條沒關的連線，不砍掉的話 `close` 永遠不回來。
-    server.closeAllConnections();
-    await new Promise<void>((done) => server.close(() => done()));
+    await server.close({ closeAllConnections: true });
   });
 
   /**
@@ -932,14 +921,14 @@ describe('串流閒置逾時（#521）', () => {
 
   const DRIP = ['交付', '物已', '備妥', '，請', '查收'];
 
-  let server: Server;
+  let server: Awaited<ReturnType<typeof listenHttp>>;
   let baseURL: string;
   let hits = 0;
   let cell: Cell = 'midstall';
 
   beforeEach(async () => {
     hits = 0;
-    server = createServer((request, response) => {
+    server = await listenHttp((request, response) => {
       hits += 1;
       request.resume();
       response.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -964,15 +953,11 @@ describe('串流閒置逾時（#521）', () => {
         );
       });
     });
-    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-    const address = server.address();
-    if (address === null || typeof address === 'string') throw new Error('拿不到 loopback 埠');
-    baseURL = `http://127.0.0.1:${address.port}/v1`;
+    baseURL = server.baseUrl;
   });
 
   afterEach(async () => {
-    server.closeAllConnections();
-    await new Promise<void>((done) => server.close(() => done()));
+    await server.close({ closeAllConnections: true });
   });
 
   /** `createLiveModel` 那兩層 fetch 的疊法；`watched` 為假時只剩 #516 那層（今天的行為）。 */

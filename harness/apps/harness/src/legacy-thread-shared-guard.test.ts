@@ -10,7 +10,7 @@
  * **零憑證、零外部連線**：目錄都在 `/var/tmp`。
  */
 
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -22,20 +22,19 @@ import type { ScriptedTurn } from './scripted-model.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe, RunServeOptions } from './serve-run.js';
 import { sessionEventsOf } from './session-files.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
+const temps = useTempDirs();
+
 let running: RunningServe | undefined;
 
 afterEach(async () => {
   await running?.close();
   running = undefined;
-  await Promise.all(temporary.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
 async function scratch(prefix: string): Promise<string> {
-  const dir = await mkdtemp(join('/var/tmp', prefix));
-  temporary.push(dir);
-  return dir;
+  return temps.tempDir(prefix, { base: '/var/tmp' });
 }
 
 interface Fixture {

@@ -4,7 +4,7 @@
  * 從 `runServe` 起量：真的 serve、真的 JSONL 日誌、真的續接重放。**零憑證、零外部連線**：模型是腳本。
  */
 
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import type { BaseMessage } from '@langchain/core/messages';
@@ -23,8 +23,10 @@ import { ScriptedChatModel } from './scripted-model.js';
 import { scriptedPatchText } from './scripted-serve.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
+const temps = useTempDirs();
+
 let running: RunningServe | undefined;
 /** 模型實際收到的每一輪。 */
 let prompts: (readonly BaseMessage[])[];
@@ -54,13 +56,10 @@ afterEach(async () => {
   vi.restoreAllMocks();
   await running?.close();
   running = undefined;
-  await Promise.all(temporary.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
 async function scratch(prefix: string): Promise<string> {
-  const dir = await mkdtemp(join('/var/tmp', prefix));
-  temporary.push(dir);
-  return dir;
+  return temps.tempDir(prefix, { base: '/var/tmp' });
 }
 
 const PRESETS = `- id: permission-presets

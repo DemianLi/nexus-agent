@@ -7,8 +7,7 @@
  * 模型是腳本：先由模型建目標（`create_goal`），之後的續行輪是一段故意拖長的回覆，測試在中間動手。**零憑證、零外部連線**。
  */
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { Event, WireClient } from '@nexus/wire';
@@ -21,8 +20,10 @@ import type { ScriptedTurn } from './scripted-model.js';
 import { scriptedPatchText } from './scripted-serve.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
+const temps = useTempDirs();
+
 const servers: RunningServe[] = [];
 let errors: MockInstance<typeof console.error>;
 beforeEach(() => {
@@ -30,7 +31,6 @@ beforeEach(() => {
 });
 afterEach(async () => {
   for (const server of servers.splice(0)) await server.close();
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
   errors.mockRestore();
 });
 
@@ -54,8 +54,7 @@ interface Layout {
 }
 
 function layout(): Layout {
-  const base = mkdtempSync(join(tmpdir(), 'nexus-goal-activation-'));
-  temporary.push(base);
+  const base = temps.tempDir('nexus-goal-activation-');
   const home = join(base, 'home');
   const workspace = join(base, 'workspace');
   for (const dir of [home, workspace]) mkdirSync(dir, { mode: 0o700 });
@@ -63,7 +62,7 @@ function layout(): Layout {
 }
 
 async function start(where: Layout, turns: readonly ScriptedTurn[]): Promise<RunningServe> {
-  const patch = join(where.home, `scripted-${temporary.length}-${Date.now()}.patch.yml`);
+  const patch = join(where.home, `scripted-${temps.dirCount()}-${Date.now()}.patch.yml`);
   writeFileSync(patch, scriptedPatchText(turns));
   const server = (await runServe({
     argv: [

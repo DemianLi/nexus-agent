@@ -9,7 +9,6 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -17,10 +16,9 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { loadDefaultPlugins } from './plugin-config.js';
@@ -34,19 +32,14 @@ import type { PluginSnapshot, SnapshotSource } from './plugin-snapshot.js';
 import { createLiveVersionTable } from './plugin-live-versions.js';
 import { declarationSignature } from './plugin-row-state.js';
 import { createThreadPluginList } from './thread-plugin-list.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
+const temps = useTempDirs();
+
 const AT = new Date('2026-10-12T00:00:00.000Z');
 
-afterEach(() => {
-  for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
-});
-
 function tmp(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-plugin-snapshot-'));
-  temporary.push(dir);
-  chmodSync(dir, 0o700);
-  return dir;
+  return temps.tempDir('nexus-plugin-snapshot-', { mode: 0o700 });
 }
 
 /** 在一個空的 harness home 底下，用這份 patch 讀一次出貨清單。 */

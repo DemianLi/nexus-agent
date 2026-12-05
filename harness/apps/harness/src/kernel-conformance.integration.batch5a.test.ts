@@ -1,5 +1,4 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { createRegistry, loadPlugins } from '@nexus/core';
@@ -30,6 +29,9 @@ import { startPaired } from './kernel-paired.testkit.js';
 import type { Paired } from './kernel-paired.testkit.js';
 import { kernelTreeDocument } from './kernel-tree.js';
 import { loadPluginConfig } from './plugin-config.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const GUARD = { timeout: 120_000 };
 const OBJECTIVE = '批 5a 的長期目標';
@@ -109,7 +111,6 @@ interface Booted {
   readonly logs: string[];
 }
 const booted: Booted[] = [];
-const dirs: string[] = [];
 
 afterEach(async () => {
   for (const paired of opened.splice(0)) await paired.close();
@@ -118,7 +119,6 @@ afterEach(async () => {
     await one.root.dispose().catch(() => undefined);
     await one.composition.stop();
   }
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 async function say(one: Paired, text: string): Promise<ConversationState> {
@@ -216,9 +216,7 @@ async function boot(): Promise<
     methods: kernel.methods(),
   });
   holder.client = client;
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-kernel-batch5a-'));
-  dirs.push(dir);
-  chmodSync(dir, 0o700);
+  const dir = temps.tempDir('nexus-kernel-batch5a-', { mode: 0o700 });
   const shipped = join(dir, 'cordis.yml');
   const one = { composition, root, client, logs };
   booted.push(one);

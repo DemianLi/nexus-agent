@@ -9,9 +9,8 @@
 import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
@@ -32,6 +31,9 @@ import {
   takeFrames,
 } from './supervisor-protocol.js';
 import type { ConversationCommand, ConversationReport } from './supervisor-protocol.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const ENTRY = fileURLToPath(new URL('./conversation-process.ts', import.meta.url));
 /** cwd 是暫存目錄，`--import tsx` 照 cwd 解析會找不到，給絕對位置。 */
@@ -96,19 +98,16 @@ interface Running {
   end(): Promise<number | null>;
 }
 
-const roots: string[] = [];
 const children: ChildProcess[] = [];
 
 afterEach(async () => {
   for (const child of children.splice(0)) {
     if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
   }
-  await Promise.all(roots.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
 async function start(turns: readonly ScriptedTurn[]): Promise<Running> {
-  const dir = await mkdtemp(join(tmpdir(), 'nexus-conversation-process-'));
-  roots.push(dir);
+  const dir = temps.tempDir('nexus-conversation-process-');
   const sockets = join(dir, 'sockets');
   await mkdir(sockets, { mode: 0o700 });
   const socketPath = join(sockets, 'wire.sock');
@@ -278,8 +277,7 @@ describe('對話行程經 Unix socket 跑一整段對話', () => {
   }, 120_000);
 
   it('socket 目錄不是 0700：起不來、退出碼 1', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'nexus-conversation-process-'));
-    roots.push(dir);
+    const dir = temps.tempDir('nexus-conversation-process-');
     const sockets = join(dir, 'sockets');
     await mkdir(sockets, { mode: 0o755 });
     const child = spawn(
