@@ -39,6 +39,7 @@ import {
   recordedSandboxMode,
 } from '@nexus/core';
 import type { HistorySource } from '@nexus/core';
+import { errorMessage } from './error-message.js';
 import { RUN_DURABILITY } from './pruned-memory-saver.js';
 import { liveModelPlugin } from './settings/live-model.js';
 import { startupEntryMounted, startupSetting } from './settings/startup.js';
@@ -863,11 +864,6 @@ export async function runRepl(
 
   if (line !== undefined) line.redraw = undefined;
   rl.close();
-}
-
-/** 只取 `message`：`load.ts` 把原因接進訊息本身，正是因為這是錯誤處理最常見的形狀。 */
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 export interface RunCliOptions {
