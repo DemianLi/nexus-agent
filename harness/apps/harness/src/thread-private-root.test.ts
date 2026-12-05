@@ -399,6 +399,20 @@ describe('續接一律讀 header，不用 thread id 重算', () => {
     expect(await privateRoots(fx)).toEqual([]);
   }, 90000);
 
+  /** 接 `id` 被以 `code` 拒絕：`paths` 只在 serve 的日誌、不在回應。回序列化後的回應。 */
+  async function refusedResume(fx: Fixture, id: string, code: string, paths: readonly string[]) {
+    const lines: string[] = [];
+    const client = await serveClient(await start(fx, PROBE, { log: (line) => lines.push(line) }));
+    const refused = await client.slashRun(id, '/permission');
+    expect(refused).toMatchObject({ kind: 'rejected', code });
+    const response = JSON.stringify(refused);
+    for (const path of paths) {
+      expect(response).not.toContain(path);
+      expect(lines.join('\n')).toContain(path);
+    }
+    return response;
+  }
+
   it('header 的根既不是共用區、也不在基底底下：接不回來，專用碼不帶路徑，serve 的日誌指名兩個根', async () => {
     const fx = await fixture();
     await makeOldThread(fx, 'old');
@@ -406,14 +420,7 @@ describe('續接一律讀 header，不用 thread id 重算', () => {
     await rewriteHeader(fx.home, 'old', (header) => {
       header.workspaceRoot = elsewhere;
     });
-    const lines: string[] = [];
-    const client = await serveClient(await start(fx, PROBE, { log: (line) => lines.push(line) }));
-    const refused = await client.slashRun('old', '/permission');
-    expect(refused).toMatchObject({ kind: 'rejected', code: THREAD_ROOT_MISMATCH });
-    expect(JSON.stringify(refused)).not.toContain(elsewhere);
-    expect(JSON.stringify(refused)).not.toContain(fx.shared);
-    expect(lines.join('\n')).toContain(elsewhere);
-    expect(lines.join('\n')).toContain(fx.shared);
+    await refusedResume(fx, 'old', THREAD_ROOT_MISMATCH, [elsewhere, fx.shared]);
   }, 90000);
 
   it('header 的 cwd 是別的目錄：接不回來，回應是固定訊息，路徑只在 serve 的日誌', async () => {
@@ -423,13 +430,8 @@ describe('續接一律讀 header，不用 thread id 重算', () => {
     await rewriteHeader(fx.home, 'old', (header) => {
       header.cwd = elsewhere;
     });
-    const lines: string[] = [];
-    const client = await serveClient(await start(fx, PROBE, { log: (line) => lines.push(line) }));
-    const refused = await client.slashRun('old', '/permission');
-    expect(refused).toMatchObject({ kind: 'rejected', code: 'unknown_error' });
-    expect(JSON.stringify(refused)).toContain('原因記在 serve 的日誌');
-    expect(JSON.stringify(refused)).not.toContain(elsewhere);
-    expect(lines.join('\n')).toContain(elsewhere);
+    const refused = await refusedResume(fx, 'old', 'unknown_error', [elsewhere]);
+    expect(refused).toContain('原因記在 serve 的日誌');
   }, 90000);
 
   it('私有根的權限被改壞：接不回來，回應是固定訊息，路徑只在 serve 的日誌', async () => {
@@ -440,13 +442,8 @@ describe('續接一律讀 header，不用 thread id 重算', () => {
     running = undefined;
     const root = (await headerOf(fx.home, 'a')).workspaceRoot!;
     await chmod(root, 0o750);
-    const lines: string[] = [];
-    const client = await serveClient(await start(fx, PROBE, { log: (line) => lines.push(line) }));
-    const refused = await client.slashRun('a', '/permission');
-    expect(refused).toMatchObject({ kind: 'rejected', code: 'unknown_error' });
-    expect(JSON.stringify(refused)).toContain('原因記在 serve 的日誌');
-    expect(JSON.stringify(refused)).not.toContain(root);
-    expect(lines.join('\n')).toContain(root);
+    const refused = await refusedResume(fx, 'a', 'unknown_error', [root]);
+    expect(refused).toContain('原因記在 serve 的日誌');
   }, 90000);
 
   it.each([
