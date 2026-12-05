@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 
 from check_md_links import GROUPS, PATTERNS, collect, empty_groups, github_slug, main
+from testsupport import write
 
 OPS = """# 操作
 
@@ -42,10 +43,7 @@ def scan(files: dict[str, str], links: dict[str, str] | None = None) -> tuple[li
     """files 相對於 repo 根；links 是「符號連結 → 它指的檔」，同樣相對於 repo 根。"""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        for rel, text in files.items():
-            path = root / rel
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text, encoding='utf-8')
+        write(root, files)
         for rel, target in (links or {}).items():
             path = root / rel
             path.parent.mkdir(parents=True, exist_ok=True)

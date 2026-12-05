@@ -26,14 +26,7 @@ from check_ratchets import (
     read_baseline,
     write_baseline,
 )
-
-
-def write(root: Path, files: dict[str, str]) -> list[str]:
-    for path, text in files.items():
-        p = root / path
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(text, encoding='utf-8')
-    return list(files)
+from testsupport import write
 
 
 class MeasureTest(unittest.TestCase):

@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 from check_adrs import adr_dirs, check, floor_errors, main
+from testsupport import write
 
 GOOD = '# 標題\n\n正文。\n'
 BAD = '沒有標題\n'
@@ -15,9 +16,7 @@ class Tree(unittest.TestCase):
     def build(self, files: dict[str, str]) -> Path:
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
-        for rel, text in files.items():
-            (Path(tmp) / rel).parent.mkdir(parents=True, exist_ok=True)
-            (Path(tmp) / rel).write_text(text, encoding='utf-8')
+        write(Path(tmp), files)
         return Path(tmp)
 
 
