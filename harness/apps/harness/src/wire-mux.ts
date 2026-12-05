@@ -45,7 +45,7 @@ export const DEFAULT_MUX_MAX_STREAMS = 16;
 export const DEFAULT_MUX_WINDOW_CHARS = 1024 * 1024;
 
 /** 瀏覽器下行的 WebSocket 接不接壓縮的出貨值。 */
-export const DEFAULT_MUX_COMPRESSION = true;
+export const DEFAULT_MUX_COMPRESSION = false;
 
 /**
  * `permessage-deflate` 的參數。量測在 `docs/operations.md`〈下行 WebSocket 的壓縮〉。
