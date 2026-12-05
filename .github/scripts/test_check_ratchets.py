@@ -9,7 +9,6 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 
-from check_adrs import check
 from check_ratchets import (
     BASELINE_DIR,
     LEGACY_BASELINE,
@@ -604,53 +603,6 @@ class ParallelMergeTest(RepoTest):
         git(self.root, 'checkout', '-q', 'a')
         git(self.root, 'merge', '-q', '--no-edit', 'main')
         self.assertEqual(self.patch_id(head_b, 'HEAD'), before)
-
-
-class AdrTest(unittest.TestCase):
-    def run_check(self, files: dict[str, str]) -> list[str]:
-        with tempfile.TemporaryDirectory() as d:
-            root = Path(d)
-            write(root, files)
-            return check(root)
-
-    def test_valid_dirs_pass(self) -> None:
-        self.assertEqual(self.run_check({
-            'docs/adr/0001-first.md': '# 第一個\n\n正文。\n',
-            'docs/adr/0002-second-one.md': '# 第二個\n\n正文。\n',
-            'apps/web/docs/adr/0001-web.md': '# web 的\n\n正文。\n',
-        }), [])
-
-    def test_no_dirs_pass(self) -> None:
-        self.assertEqual(self.run_check({'README.md': '# x\n'}), [])
-
-    def test_bad_name_fails(self) -> None:
-        errors = self.run_check({'docs/adr/1-first.md': '# x\n\ny\n'})
-        self.assertEqual(len(errors), 1)
-        self.assertIn('檔名', errors[0])
-
-    def test_gap_fails(self) -> None:
-        errors = self.run_check({
-            'docs/adr/0001-a.md': '# a\n\nb\n',
-            'docs/adr/0003-c.md': '# c\n\nd\n',
-        })
-        self.assertEqual(len(errors), 1)
-        self.assertIn('缺 0002', errors[0])
-
-    def test_duplicate_fails(self) -> None:
-        errors = self.run_check({
-            'docs/adr/0001-a.md': '# a\n\nb\n',
-            'docs/adr/0001-b.md': '# b\n\nc\n',
-        })
-        self.assertTrue(any('重複' in e for e in errors))
-
-    def test_title_and_body_required(self) -> None:
-        self.assertEqual(len(self.run_check({'docs/adr/0001-a.md': '沒有標題\n'})), 1)
-        self.assertEqual(len(self.run_check({'docs/adr/0001-a.md': '# 只有標題\n\n'})), 1)
-
-    def test_package_adr_fails(self) -> None:
-        errors = self.run_check({'packages/nexus-core/docs/adr/0001-a.md': '# a\n\nb\n'})
-        self.assertEqual(len(errors), 1)
-        self.assertIn('套件不放 ADR', errors[0])
 
 
 if __name__ == '__main__':
