@@ -14,8 +14,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import type { WireClient } from '@nexus/wire';
+
 import { expect, onTestFailed, onTestFinished } from 'vitest';
 
+import { foldTurn, serveClient } from './fixtures.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe, RunServeOptions } from './serve-run.js';
 
@@ -248,4 +251,48 @@ export async function startServeUnderTest(
   return new Proxy(server, {
     get: (target, key) => (key === 'close' ? timedClose : Reflect.get(target, key, target)),
   });
+}
+
+/** 在這條 thread 上說一句，讓它組裝一次、跑完一輪；建不起來就回錯誤訊息。 */
+export async function sayOrError(
+  server: ServeUnderTest,
+  thread: string,
+): Promise<string | undefined> {
+  const client = await serveClient(server);
+  // 建不起來的 thread，開下行那一步就被拒，原因在 serve 的日誌。
+  const events = await client.openEvents(thread).catch((error: unknown) => error as Error);
+  if (events instanceof Error) return events.message;
+  try {
+    const started = await client.runStart(thread, '說點什麼');
+    if (started.type === 'error') return started.message;
+    await foldTurn(events);
+    return undefined;
+  } finally {
+    await events.return?.(undefined);
+  }
+}
+
+/** 在這條 thread 上說一句並跑完一輪；起 run 沒成功就讓案例失敗。 */
+export async function sayAndFold(
+  client: WireClient,
+  threadId: string,
+  text: string,
+): Promise<void> {
+  const events = await client.openEvents(threadId);
+  expect((await client.runStart(threadId, text)).type).toBe('success');
+  await foldTurn(events);
+  await events.return?.(undefined);
+}
+
+/** 跑完一整輪。 */
+export async function driveTurn(
+  server: ServeUnderTest,
+  threadId: string,
+  prompt: string,
+): Promise<void> {
+  const client = await serveClient(server);
+  const events = await client.openEvents(threadId);
+  await client.runStart(threadId, prompt);
+  await foldTurn(events);
+  await events.return?.(undefined);
 }

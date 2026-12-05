@@ -20,7 +20,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   exchangeServeToken,
   fetchWithCookie,
-  foldTurn,
   loopbackRequest,
   noSessions,
   serveClient,
@@ -33,6 +32,7 @@ import type { RunningServe } from './serve-run.js';
 import { LEGACY_TWO_FILE_FORMAT_VERSION, sessionEventsOf } from './session-files.fixture.js';
 import { createWireHandler } from './wire-handler.js';
 import { fakePumpAgent } from './fake-agent.fixture.js';
+import { driveTurn } from './serve-under-test.fixture.js';
 
 let running: RunningServe | undefined;
 
@@ -67,15 +67,6 @@ async function start(root: string | undefined): Promise<RunningServe> {
 async function stop(server: RunningServe): Promise<void> {
   await server.close();
   running = undefined;
-}
-
-/** 跑完一整輪。同 `serve-session-log.test.ts` 那一份。 */
-async function driveTurn(server: RunningServe, threadId: string, prompt: string): Promise<void> {
-  const client = await serveClient(server);
-  const events = await client.openEvents(threadId);
-  await client.runStart(threadId, prompt);
-  await foldTurn(events);
-  await events.return?.(undefined);
 }
 
 async function list(server: RunningServe): Promise<ThreadListOutcome> {

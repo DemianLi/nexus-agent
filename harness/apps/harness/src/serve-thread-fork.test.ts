@@ -21,11 +21,11 @@ import { emptyConversation, reduceAll, reduceConversation, THREAD_AT_CAPACITY } 
 import type { ConversationEntry, WireClient } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { foldTurn, serveClient } from './fixtures.js';
+import { serveClient } from './fixtures.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
-import { PROCESS_MODEL_UNDER_TEST } from './serve-under-test.fixture.js';
+import { PROCESS_MODEL_UNDER_TEST, sayAndFold as say } from './serve-under-test.fixture.js';
 import { findSession, sessionEvents, sessionsUnder, sessionOf } from './session-files.fixture.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
@@ -57,13 +57,6 @@ const TURNS: readonly ScriptedTurn[] = [
   { content: '回三' },
   { content: '回四' },
 ];
-
-async function say(client: WireClient, threadId: string, text: string): Promise<void> {
-  const events = await client.openEvents(threadId);
-  expect((await client.runStart(threadId, text)).type).toBe('success');
-  await foldTurn(events);
-  await events.return?.(undefined);
-}
 
 /** 這條 thread 讀歷史折出來的畫面，照 web。 */
 async function entries(client: WireClient, threadId: string): Promise<ConversationEntry[]> {

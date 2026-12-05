@@ -14,12 +14,13 @@ import { emptyConversation, reduceAll } from '@nexus/wire';
 import type { ConversationEntry, WireClient } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { foldTurn, serveClient } from './fixtures.js';
+import { serveClient } from './fixtures.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
 import { findSession } from './session-files.fixture.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
+import { sayAndFold as say } from './serve-under-test.fixture.js';
 
 const opened: ScriptedServe[] = [];
 const { tempDir } = useTempDirs();
@@ -66,13 +67,6 @@ async function rig(): Promise<Rig> {
       current = undefined;
     },
   };
-}
-
-async function say(client: WireClient, threadId: string, text: string): Promise<void> {
-  const events = await client.openEvents(threadId);
-  expect((await client.runStart(threadId, text)).type).toBe('success');
-  await foldTurn(events);
-  await events.return?.(undefined);
 }
 
 async function entries(client: WireClient, threadId: string): Promise<ConversationEntry[]> {

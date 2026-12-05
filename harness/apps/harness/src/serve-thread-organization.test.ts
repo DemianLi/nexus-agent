@@ -14,10 +14,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { SessionEvent } from '@nexus/core';
 import { afterEach, describe, expect, it } from 'vitest';
-import { foldTurn, serveClient } from './fixtures.js';
+import { serveClient } from './fixtures.js';
 import { projectKey } from './jsonl-session-store.js';
 import { LEGACY_TWO_FILE_FORMAT_VERSION, sessionEventsOf } from './session-files.fixture.js';
-import { startServeUnderTest } from './serve-under-test.fixture.js';
+import { startServeUnderTest, driveTurn } from './serve-under-test.fixture.js';
 import type { ServeUnderTest } from './serve-under-test.fixture.js';
 
 let running: ServeUnderTest | undefined;
@@ -39,14 +39,6 @@ async function start(root: string): Promise<ServeUnderTest> {
 async function stop(server: ServeUnderTest): Promise<void> {
   await server.close();
   running = undefined;
-}
-
-async function driveTurn(server: ServeUnderTest, threadId: string, prompt: string): Promise<void> {
-  const client = await serveClient(server);
-  const events = await client.openEvents(threadId);
-  await client.runStart(threadId, prompt);
-  await foldTurn(events);
-  await events.return?.(undefined);
 }
 
 function readEvents(root: string, threadId: string): Promise<readonly SessionEvent[]> {
