@@ -45,7 +45,8 @@ import { basename, dirname, join, resolve } from 'node:path';
 
 import { isSubagentSessionHeader, sessionDirectoryName } from '@nexus/core';
 
-import { syncDirectory, writeAtomic } from './atomic-file.js';
+import { isMissing, syncDirectory, writeAtomic } from './atomic-file.js';
+import { isRecord } from './is-record.js';
 import {
   legacyTwoFilePathsIn,
   openJsonlSessionStore,
@@ -205,10 +206,6 @@ function unreadable(path: string, why: string): ThreadDeletionError {
   );
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 function parsePrincipal(value: unknown): WirePrincipal | undefined {
   if (!isRecord(value)) return undefined;
   if (value['kind'] === 'owner') return { kind: 'owner' };
@@ -300,7 +297,7 @@ export async function readThreadDeletionState(path: string): Promise<ThreadDelet
   try {
     text = await readFile(path, 'utf8');
   } catch (error: unknown) {
-    if (isNotFound(error)) return emptyState();
+    if (isMissing(error)) return emptyState();
     throw error;
   }
   let parsed: unknown;
@@ -340,7 +337,7 @@ export async function appendDeletionLog(path: string, entry: DeletionLogEntry): 
   try {
     text = await readFile(path, 'utf8');
   } catch (error: unknown) {
-    if (!isNotFound(error)) throw error;
+    if (!isMissing(error)) throw error;
   }
   const lines = text.split('\n');
   const torn = text.length > 0 && !text.endsWith('\n');
@@ -377,13 +374,9 @@ async function exists(path: string): Promise<boolean> {
     await lstat(path);
     return true;
   } catch (error: unknown) {
-    if (isNotFound(error)) return false;
+    if (isMissing(error)) return false;
     throw error;
   }
-}
-
-function isNotFound(error: unknown): boolean {
-  return isRecord(error) && error['code'] === 'ENOENT';
 }
 
 /**
@@ -434,7 +427,7 @@ async function countFiles(directory: string): Promise<number> {
   try {
     entries = await readdir(directory, { withFileTypes: true });
   } catch (error: unknown) {
-    if (isNotFound(error)) return 0;
+    if (isMissing(error)) return 0;
     throw error;
   }
   let total = 0;

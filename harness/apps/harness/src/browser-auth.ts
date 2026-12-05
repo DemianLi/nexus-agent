@@ -34,6 +34,7 @@
 
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
+import { isRecord } from './is-record.js';
 import { DEFAULT_BROWSER_SESSION_MAX_AGE_DAYS } from './settings/browser-session.js';
 import { OWNER_PRINCIPAL } from './wire-principal.js';
 import type { OwnerPrincipal } from './wire-principal.js';
@@ -64,10 +65,6 @@ export function decodeBase64Url(value: string): Buffer | undefined {
   if (!BASE64URL_PATTERN.test(value)) return undefined;
   const decoded = Buffer.from(value, 'base64url');
   return encodeBase64Url(decoded) === value ? decoded : undefined;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /** 正規化過的請求 authority：cookie 名字與簽章裡的 audience 都用它。Host 缺或解析不了回 `undefined`。 */

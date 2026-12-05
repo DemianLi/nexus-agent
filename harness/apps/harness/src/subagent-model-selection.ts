@@ -111,7 +111,7 @@ export type ModelSelectionOutcome =
   | { readonly ok: false; readonly error: string };
 
 /** 一顆條目宣告過的推理等級名（沒宣告或這顆不推理是空的）。 */
-function declaredEfforts(entry: ModelEntry): string[] {
+export function declaredEfforts(entry: ModelEntry): string[] {
   const efforts = entry.reasoningEfforts;
   return efforts === undefined || efforts === false ? [] : Object.keys(efforts);
 }

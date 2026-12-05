@@ -15,6 +15,11 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { link, open, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
+/** 錯誤是不是「檔案不在」（`ENOENT`）。 */
+export function isMissing(error: unknown): boolean {
+  return (error as NodeJS.ErrnoException | null)?.code === 'ENOENT';
+}
+
 /**
  * 把 `path` 整份換成 `data`，回來時已經斷電也不會退回上一版。
  *
