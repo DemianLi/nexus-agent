@@ -24,6 +24,7 @@ function recordingRegistry(calls: string[]) {
     sessions: { join: () => calls.push('participants'), forCall: () => ({ kind: 'not-attached' }) },
     projections: { register: () => calls.push('projections') },
     skills: { addSource: () => calls.push('skillSources') },
+    memory: { addSource: () => calls.push('memorySources') },
     commands: { register: () => calls.push('commands') },
     services: {
       provide: (name: string, value: unknown) => {
@@ -56,6 +57,7 @@ const contributions: RowContributions = {
   participants: [(() => undefined) as never],
   projections: [{ key: 'k' } as never],
   skillSources: ['/skills'],
+  memorySources: ['/AGENTS.md'],
   commands: [{ name: 'cmd' } as never],
   services: [{ name: SERVICE, value: { ok: true } }],
   systemPrompt: {
@@ -66,7 +68,7 @@ const contributions: RowContributions = {
 };
 
 describe('registerFolded：一列之內的折疊順序', () => {
-  it('十一格同步折，順序固定；沒有 thread 來源時 `registerFolded` 同步回傳 undefined', () => {
+  it('十二格同步折，順序固定；沒有 thread 來源時 `registerFolded` 同步回傳 undefined', () => {
     const calls: string[] = [];
     const registry = recordingRegistry(calls);
     const result = registerFolded(registry as never, contributions, { id: 'row', module: {} });
@@ -81,6 +83,7 @@ describe('registerFolded：一列之內的折疊順序', () => {
       'projections',
       'participants',
       'skillSources',
+      'memorySources',
       'commands',
       'services',
     ]);

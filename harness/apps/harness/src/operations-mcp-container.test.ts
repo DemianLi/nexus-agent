@@ -47,7 +47,9 @@ function extractMcpContainerExample(markdown: string): string {
 async function loadExample(yaml: string): Promise<{ plugin: { name: string }; config: unknown }[]> {
   const label = 'operations.md 的 MCP 容器範例';
   const rows = applyEntryPatches([], parsePatchList(yaml, label));
-  const entries = await Promise.all(validateEntries(rows, label).map(resolveEntryModule));
+  const entries = await Promise.all(
+    validateEntries(rows, label).map((entry) => resolveEntryModule(entry)),
+  );
   return resolveEntries(entries).map((resolved) => ({
     plugin: resolved.plugin,
     config: resolved.config,

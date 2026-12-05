@@ -23,6 +23,7 @@ export const LEAF_HANDLE_NAMES: readonly string[] = [
   'tools',
   'log',
   'events',
+  'memory',
   ...TREE_HOST_SERVICE_NAMES,
 ];
 
@@ -188,6 +189,10 @@ export function createKernelLeaf(
         addSource: (path: string) =>
           stageAdoption(scope, () => tree.adoptKernelSkillSource(scope.plugin, path)),
         sources: () => (tree.hostService('skillSources') as SkillSourceRegistry).sources(),
+      }),
+      memory: (scope) => ({
+        addSource: (path: string) =>
+          stageAdoption(scope, () => tree.adoptKernelMemorySource(scope.plugin, path)),
       }),
       sessionLookup: (scope) => ({
         forCall: (invocation: unknown) =>
