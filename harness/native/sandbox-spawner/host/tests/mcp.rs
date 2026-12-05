@@ -192,7 +192,7 @@ mod pool {
 
     use super::*;
     use nexus_host::mcp::pool::{Acquired, Connector, Generation, Log, Pool, Status};
-    use nexus_host::mcp::supervisor::State;
+    use nexus_host::mcp::supervisor::{State, GENERATION_CLOSE_TIMEOUT};
     use tokio::sync::Notify;
 
     /// `'static` 的一個工具清單：`&["a"][..]` 是對暫存陣列取切片，不會被提升成 `'static`。
@@ -218,25 +218,30 @@ mod pool {
         steps: Arc<Mutex<VecDeque<Step>>>,
         /// 每次嘗試收到的 `secrets`。
         attempts: Arc<Mutex<Vec<Vec<String>>>>,
-        /// 進行中的嘗試加還沒丟掉的一代：現在幾個、最多同時幾個。
-        alive: Arc<Mutex<(usize, usize)>>,
+        alive: Arc<Mutex<AliveCount>>,
     }
 
     /// 一次嘗試到它那一代被丟掉為止算一個。
-    struct Alive(Arc<Mutex<(usize, usize)>>);
+    struct Alive(Arc<Mutex<AliveCount>>);
+
+    #[derive(Default)]
+    struct AliveCount {
+        now: usize,
+        most: usize,
+    }
 
     impl Alive {
-        fn new(count: &Arc<Mutex<(usize, usize)>>) -> Alive {
+        fn new(count: &Arc<Mutex<AliveCount>>) -> Alive {
             let mut now = count.lock().expect("鎖");
-            now.0 += 1;
-            now.1 = now.1.max(now.0);
+            now.now += 1;
+            now.most = now.most.max(now.now);
             Alive(Arc::clone(count))
         }
     }
 
     impl Drop for Alive {
         fn drop(&mut self) {
-            self.0.lock().expect("鎖").0 -= 1;
+            self.0.lock().expect("鎖").now -= 1;
         }
     }
 
@@ -253,11 +258,11 @@ mod pool {
         }
 
         fn alive(&self) -> usize {
-            self.alive.lock().expect("鎖").0
+            self.alive.lock().expect("鎖").now
         }
 
         fn most_alive(&self) -> usize {
-            self.alive.lock().expect("鎖").1
+            self.alive.lock().expect("鎖").most
         }
     }
 
@@ -841,8 +846,7 @@ mod pool {
         let s = server(json!({}));
         let held = pool.acquire(&s, true).await.expect("取得到").shared;
         held.reconnect().expect("重連要求本身收下");
-        // 監督者等收線的上限是 5 秒。
-        tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::time::timeout(GENERATION_CLOSE_TIMEOUT * 2, async {
             while held.status() != Status::Unclosed {
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
@@ -1544,7 +1548,6 @@ mod http {
             );
             assert!(held.control(23, Action::Reconnect).is_err());
 
-            // 停用中新開的綁定拿得到清單，帶著「藏」。
             bridge.send(Command::Open {
                 open: 2,
                 server: Box::new(server(

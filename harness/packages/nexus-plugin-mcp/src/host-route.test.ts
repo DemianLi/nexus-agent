@@ -72,7 +72,6 @@ async function mounted(
   return { registry, dispose };
 }
 
-/** `mcp-tools-guard` 現在讓模型看到哪些名字。 */
 function visible(registry: PluginRegistry): string[] {
   const guard = registry.middleware
     .list()

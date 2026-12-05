@@ -83,7 +83,6 @@ pub enum Command {
     Shutdown,
 }
 
-/// [`Command::Control`] 要做的事。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
     Status,
@@ -280,11 +279,9 @@ fn thread_main(
     drop(guard);
 }
 
-/// 一個綁定握著的東西。
 struct Binding {
     shared: Arc<Shared<Generation>>,
     elicitation: bool,
-    /// 盯著藏與顯示的任務。
     watcher: AbortHandle,
 }
 

@@ -26,7 +26,7 @@ per-thread 的前台與對話行程啟動時的試組都不連線（`mcp-trial-h
 
 | 方法 | payload | 塊 | 收尾 |
 | --- | --- | --- | --- |
-| `open` | `{ server: <下面〈設定〉的一列>, elicitation?: bool }` | 清單文件 `{"tools":[...],"instructions":"...","warning":...,"hidden":bool}` 切成的字串塊，再一塊 `{"ready":{"chunks":n,"bytes":b}}`；之後工具要藏或放回來時各一塊 `{"state":{"hidden":bool}}` | 不收尾：一直掛著當綁定，取消或斷線時放掉 |
+| `open` | `{ server: <下面〈設定〉的一列>, elicitation?: bool }` | 清單文件 `{"tools":[...],"instructions":"...","warning":...,"hidden":bool}` 切成的字串塊，再一塊 `{"ready":{"chunks":n,"bytes":b}}`；之後工具要藏或放回來時送 `{"state":{"hidden":bool}}`，還沒送出去的只留最新的值 | 不收尾：一直掛著當綁定，取消或斷線時放掉 |
 | `call` | `{ open: <同一條連線上 open 的呼叫編號>, method, params: <JSON 文字> }` | server 回的結果切成的字串塊 | `{"chunks":n,"bytes":b}` |
 
 **這一格是 JSON 文字**：`params`、清單文件、結果都是 JSON 序列化成的字串，不是宿主框裡的巢狀值。宿主的框有巢狀層數與大小上限，

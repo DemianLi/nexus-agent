@@ -1710,7 +1710,6 @@ mod calls {
                 .count()
         }
 
-        /// 放棄重連時掛著的 `open` 收到「藏」；另一條取用在同一份上重起監督者，兩邊都跟著恢復。
         #[test]
         fn 放棄與恢復_經掛著的_open_送給對話行程() {
             let sessions: Arc<Sessions> = Arc::default();

@@ -43,7 +43,6 @@ impl Sessions {
         self.valid.store(0, Ordering::SeqCst);
     }
 
-    /// 解除 [`Sessions::reject_all`]：之後發的 session 有效。
     pub fn accept_again(&self) {
         self.reject_all.store(false, Ordering::SeqCst);
     }

@@ -113,7 +113,6 @@ fn put<T>(slot: &Slot<T>, value: Option<Arc<T>>) {
     }
 }
 
-/// 一份連線這一刻的狀態。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
     /// 還沒有一代連上；`attempt` 是這一次中斷已經排定的第幾次重試，`0` 是還在第一次嘗試。
@@ -130,6 +129,11 @@ pub enum Status {
     /// 有一代收線確認不了。拒絕重連與啟用。
     Unclosed,
     Disabled,
+}
+
+enum Change {
+    Keep,
+    Start { retry_first: bool },
 }
 
 /// 管理者要的與監督者走到哪。所有改動都經同一個 `watch` 通道，彼此不交錯。
@@ -183,7 +187,6 @@ impl<G: Generation> Shared<G> {
             .or_else(|| self.last.lock().ok()?.clone())
     }
 
-    /// 這一刻的狀態。
     pub fn status(&self) -> Status {
         let control = self.control.borrow();
         if !control.enabled {
@@ -207,12 +210,10 @@ impl<G: Generation> Shared<G> {
         }
     }
 
-    /// 沒被停用。
     pub fn enabled(&self) -> bool {
         self.control.borrow().enabled
     }
 
-    /// 這一份的工具現在要不要對模型藏起來。
     pub fn hidden(&self) -> bool {
         self.control.borrow().hidden
     }
@@ -234,7 +235,7 @@ impl<G: Generation> Shared<G> {
             if !control.enabled {
                 return Err("server is disabled — enable it first");
             }
-            Ok(Some(true))
+            Ok(Change::Start { retry_first: true })
         })
     }
 
@@ -269,17 +270,16 @@ impl<G: Generation> Shared<G> {
     pub fn enable(&self) -> Result<(), String> {
         self.change(|control| {
             if control.enabled {
-                return Ok(None);
+                return Ok(Change::Keep);
             }
             control.enabled = true;
-            Ok(Some(true))
+            Ok(Change::Start { retry_first: true })
         })
     }
 
-    /// 在一次不可分割的改動裡決定要不要起新的監督者：`decide` 回 `Some(retry_first)` 就起。
     fn change(
         &self,
-        decide: impl FnOnce(&mut Control) -> Result<Option<bool>, &'static str>,
+        decide: impl FnOnce(&mut Control) -> Result<Change, &'static str>,
     ) -> Result<(), String> {
         let mut outcome = Ok(());
         self.control.send_modify(|control| {
@@ -295,14 +295,14 @@ impl<G: Generation> Shared<G> {
                 return;
             }
             match decide(control) {
-                Ok(Some(retry_first)) => {
+                Ok(Change::Start { retry_first }) => {
                     control.wanted += 1;
                     control.retry_first = retry_first;
                     control.attempt = 0;
                     put(&self.current, None);
                     self.ready.send_replace(None);
                 }
-                Ok(None) => {}
+                Ok(Change::Keep) => {}
                 Err(why) => outcome = Err(self.refusal(why)),
             }
         });
@@ -554,7 +554,6 @@ async fn control_loop<C: Connector>(
     }
 }
 
-/// 跑第 `epoch` 個監督者，直到它自己停，或 [`Control`] 要它停。
 async fn supervise<C: Connector>(
     wiring: &Arc<Wiring<C>>,
     label: &str,
@@ -614,7 +613,6 @@ async fn supervise<C: Connector>(
     exit
 }
 
-/// 等到第 `epoch` 個監督者該停了。
 async fn replaced(mut control: watch::Receiver<Control>, epoch: u64) {
     let _ = control.wait_for(|c| c.closing || c.wanted != epoch).await;
 }
@@ -704,7 +702,11 @@ impl<C: Connector> Pool<C> {
                 Some(existing) => {
                     let restarted = existing.gave_up()
                         && existing
-                            .change(|_| Ok(Some(!server.fail_on_startup_error)))
+                            .change(|_| {
+                                Ok(Change::Start {
+                                    retry_first: !server.fail_on_startup_error,
+                                })
+                            })
                             .is_ok();
                     (Arc::clone(existing), false, restarted)
                 }
@@ -724,8 +726,7 @@ impl<C: Connector> Pool<C> {
         };
         let Some(outcome) = shared.settled(wait).await else {
             let error = shared.still_connecting(wait.unwrap_or_default());
-            // 建立那一份的取用到期不算失敗，同 TS。
-            if server.fail_on_startup_error && !created {
+            if server.fail_on_startup_error {
                 return Err(error);
             }
             return Ok(Acquired {
