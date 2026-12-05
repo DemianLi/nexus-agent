@@ -20,7 +20,7 @@
 
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { appendFile, mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -280,4 +280,12 @@ export async function runEmbedEval<
   // session-file-exempt: 轉接器記下的每個請求（欄位見 `ProxiedRequest`），依記錄順序；核對請求數與哪一個不是 200 用，不是會話日誌（#2380）。
   await writeFile(join(options.out, 'requests.jsonl'), requestLines(proxy));
   console.log(`\n${summary}`);
+}
+
+/** 讀回 {@link runEmbedEval} 寫的 `runs.jsonl`，一行一筆。 */
+export async function readRecords<R>(path: string): Promise<R[]> {
+  return (await readFile(path, 'utf8'))
+    .split('\n')
+    .filter((line) => line.trim() !== '')
+    .map((line) => JSON.parse(line) as R);
 }

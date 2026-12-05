@@ -28,12 +28,11 @@ import {
   EVAL_DEADLINE_MS,
   EVAL_RECURSION_LIMIT,
   type Spread,
-  type TierOutcome,
   type TierReport,
   type TierSummary,
 } from './compare.js';
 import { BENCHMARK, HARD_CASES } from './dataset.js';
-import { intervalLines, tokenTotalsLine } from './compare-report.js';
+import { intervalLines, tokenTotalsLine, printOutcome, type LostRuns } from './compare-report.js';
 import { startResultFile } from './result-file.js';
 import { shippedSystemPrompt } from './runner.js';
 import type { CaseStats } from './stats.js';
@@ -54,10 +53,7 @@ const USAGE = `用法：eval:survey [--samples <n>] [--cases <id,...>] [--models
 
 需要環境變數 NVIDIA_API_KEY（見 .env.example）。`;
 
-/** 被上限切掉的執行數。**資料損失，不是分數。** */
-let budgetHits = 0;
-/** 重試耗盡後仍被限流的執行數。**是我們打太快，不是模型的問題。** */
-let throttledHits = 0;
+const lost: LostRuns = { budget: 0, throttled: 0 };
 
 /**
  * 一欄數字。**樣本數永遠跟著印。**
@@ -74,30 +70,6 @@ function formatSpread(spread: Spread | undefined): string {
       ? mean
       : `${mean}（範圍 ${spread.min.toFixed(2)}–${spread.max.toFixed(2)}）`;
   return `${body} n=${spread.count}`;
-}
-
-function formatScore(value: number | undefined): string {
-  return value === undefined ? '—' : value.toFixed(2);
-}
-
-function printOutcome(model: SurveyModel, outcome: TierOutcome): void {
-  if (outcome.kind === 'scored') {
-    const { score } = outcome;
-    console.log(
-      `  · ${model.label} ${score.caseId} ${outcome.seconds}s` +
-        ` 工具=${formatScore(score.toolCallSuccess)} 參數=${formatScore(score.argumentCorrectness)}` +
-        ` 多叫=${score.extraToolCalls} 提到=${formatScore(score.mentions)}` +
-        ` token=${score.cost?.totalTokens ?? '—'}`,
-    );
-    return;
-  }
-  if (outcome.reason === 'budget') budgetHits += 1;
-  if (outcome.reason === 'throttled') throttledHits += 1;
-  const status = outcome.status === undefined ? '' : ` ${outcome.status}`;
-  console.log(
-    `  · ${model.label} ${outcome.caseId} ${outcome.seconds}s` +
-      ` 失敗：${outcome.reason}${status} — ${outcome.message.slice(0, 100)}`,
-  );
 }
 
 /**
@@ -216,7 +188,7 @@ async function main(argv: readonly string[]): Promise<void> {
     cases,
     onOutcome: (model, outcome) => {
       writer.append(model, outcome);
-      printOutcome(model, outcome);
+      printOutcome(model.label, outcome, lost);
     },
   });
   const saved = writer.finish();
@@ -232,15 +204,15 @@ async function main(argv: readonly string[]): Promise<void> {
   if (samples === 1) {
     console.log('\n注意：每題只取樣一次，取樣是隨機的 —— 這組數字是指示性的，不是定論。');
   }
-  if (budgetHits > 0) {
+  if (lost.budget > 0) {
     console.log(
-      `\n注意：有 ${budgetHits} 次執行被上限切掉（budget）。**那是資料損失，不是低分** ——` +
+      `\n注意：有 ${lost.budget} 次執行被上限切掉（budget）。**那是資料損失，不是低分** ——` +
         `模型有沒有做完這題我們不知道。`,
     );
   }
-  if (throttledHits > 0) {
+  if (lost.throttled > 0) {
     console.log(
-      `\n注意：有 ${throttledHits} 次執行在重試 ${EVAL_RETRY_POLICY.maxRetries} 次之後仍然被限流（throttled）。` +
+      `\n注意：有 ${lost.throttled} 次執行在重試 ${EVAL_RETRY_POLICY.maxRetries} 次之後仍然被限流（throttled）。` +
         `**那不是分數，是沒有資料** —— 先看每一列的 n，被限流多的那幾列 n 會很小，` +
         `而小 n 的 1.00 跟大 n 的 1.00 不是同一個東西。\n` +
         `  2026-08-29 那一輪量到的是：47 次 throttled 全部集中在 3 個候選（其餘 11 個零），` +

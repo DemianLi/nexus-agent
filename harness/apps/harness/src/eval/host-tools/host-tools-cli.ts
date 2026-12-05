@@ -15,13 +15,11 @@
  * **不進 CI。** 會花錢也會花時間。
  */
 
-import { readFile } from 'node:fs/promises';
-
 import { emptyConversation, reduceConversation } from '@nexus/wire';
 import type { ConversationState, Event, WireClient } from '@nexus/wire';
 
 import { formatProportion, wilson } from '../citation/proportion.js';
-import { parseEmbedEvalArgs, runEmbedEval, withTimeout } from '../embed-serve.js';
+import { parseEmbedEvalArgs, readRecords, runEmbedEval, withTimeout } from '../embed-serve.js';
 import { CATEGORIES, HOST_TOOLS, QUESTIONS } from './fixture.js';
 import type { Category, Question } from './fixture.js';
 import { judge, leaksOf } from './rubric.js';
@@ -165,13 +163,6 @@ export function renderSummary(records: readonly RunRecord[]): string {
   return lines.join('\n');
 }
 
-async function readRecords(path: string): Promise<RunRecord[]> {
-  return (await readFile(path, 'utf8'))
-    .split('\n')
-    .filter((line) => line.trim() !== '')
-    .map((line) => JSON.parse(line) as RunRecord);
-}
-
 /** serve 的 `host-tools` 列：兩支工具都免核准。 */
 const EXEMPT_ROW = `- id: host-tools\n  config: ${JSON.stringify({
   approval: { exempt: HOST_TOOLS.map((tool) => tool.name) },
@@ -180,7 +171,9 @@ const EXEMPT_ROW = `- id: host-tools\n  config: ${JSON.stringify({
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   if (argv.includes('--summarize')) {
-    console.log(renderSummary(await readRecords(argv[argv.indexOf('--summarize') + 1] ?? '')));
+    console.log(
+      renderSummary(await readRecords<RunRecord>(argv[argv.indexOf('--summarize') + 1] ?? '')),
+    );
     return;
   }
   await runEmbedEval({

@@ -14,13 +14,11 @@
  * **不進 CI。** 會花錢也會花時間。
  */
 
-import { readFile } from 'node:fs/promises';
-
 import type { WireClient } from '@nexus/wire';
 
 import { formatProportion, wilson } from '../citation/proportion.js';
 import { foldTurn } from '../../fixtures.js';
-import { parseEmbedEvalArgs, runEmbedEval, withTimeout } from '../embed-serve.js';
+import { parseEmbedEvalArgs, readRecords, runEmbedEval, withTimeout } from '../embed-serve.js';
 import { CATEGORIES, QUESTIONS } from './fixture.js';
 import type { Category, Question } from './fixture.js';
 import { judge, leaksOf } from './rubric.js';
@@ -110,13 +108,6 @@ export function renderSummary(records: readonly RunRecord[]): string {
   return lines.join('\n');
 }
 
-async function readRecords(path: string): Promise<RunRecord[]> {
-  return (await readFile(path, 'utf8'))
-    .split('\n')
-    .filter((line) => line.trim() !== '')
-    .map((line) => JSON.parse(line) as RunRecord);
-}
-
 /**
  * 拿今天的判準重判一份 `runs.jsonl`（#2380）：不打端點。執行失敗的照舊不判。
  *
@@ -144,12 +135,14 @@ function rejudge(records: readonly RunRecord[]): {
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   if (argv.includes('--summarize')) {
-    console.log(renderSummary(await readRecords(argv[argv.indexOf('--summarize') + 1] ?? '')));
+    console.log(
+      renderSummary(await readRecords<RunRecord>(argv[argv.indexOf('--summarize') + 1] ?? '')),
+    );
     return;
   }
   if (argv.includes('--rejudge')) {
     const { records, changed } = rejudge(
-      await readRecords(argv[argv.indexOf('--rejudge') + 1] ?? ''),
+      await readRecords<RunRecord>(argv[argv.indexOf('--rejudge') + 1] ?? ''),
     );
     console.log(renderSummary(records));
     console.log(`\n判決變了的 ${String(changed.length)} 題：`);

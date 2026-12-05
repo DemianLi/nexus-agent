@@ -6,7 +6,7 @@
  * 那一行與失敗次數的 token 都得有測試釘住它印得出來，所以文字要活在一個可以 import 的地方。
  */
 
-import type { Spread, TierSummary } from './compare.js';
+import type { Spread, TierOutcome, TierSummary } from './compare.js';
 import { formatFloor } from './floor.js';
 import type { ModelUnderTest } from './model-under-test.js';
 import { formatCaseStats, type CaseStats } from './stats.js';
@@ -109,4 +109,41 @@ export function tokenTotalsLine(summary: TierSummary): string | undefined {
       ? ''
       : `（${totals.failedRuns} 次失敗中 ${totals.failedReported} 次有記到，是下限）`;
   return `  token 合計  評到分 ${tokens(totals.scored)} ＋ 失敗 ${tokens(totals.failed)}${failedNote} ＝ ${tokens(totals.all)}`;
+}
+
+/** 一輪裡沒有拿到分數的執行數。**兩種都是資料損失，不是低分。** */
+export interface LostRuns {
+  /** 被上限切掉的。 */
+  budget: number;
+  /**
+   * 重試耗盡後仍被限流的。要做的事跟 `budget` 不同：看到它就表示這一輪跑得比端點的配額快 ——
+   * 那不是模型的問題，讀成模型的問題會出事（2026-08-28 出過一次）。
+   */
+  throttled: number;
+}
+
+/** 沒有可判的那一格印 `—`，不印 `0.00`。理由同 {@link formatSpread}。 */
+function formatScore(value: number | undefined): string {
+  return value === undefined ? '—' : value.toFixed(2);
+}
+
+/** 印一次執行的結果；沒拿到分數的那兩種原因順手記進 `lost`。 */
+export function printOutcome(label: string, outcome: TierOutcome, lost: LostRuns): void {
+  if (outcome.kind === 'scored') {
+    const { score } = outcome;
+    console.log(
+      `  · ${label} ${score.caseId} ${outcome.seconds}s` +
+        ` 工具=${formatScore(score.toolCallSuccess)} 參數=${formatScore(score.argumentCorrectness)}` +
+        ` 多叫=${score.extraToolCalls} 提到=${formatScore(score.mentions)}` +
+        ` token=${score.cost?.totalTokens ?? '—'}`,
+    );
+    return;
+  }
+  if (outcome.reason === 'budget') lost.budget += 1;
+  if (outcome.reason === 'throttled') lost.throttled += 1;
+  const status = outcome.status === undefined ? '' : ` ${outcome.status}`;
+  console.log(
+    `  · ${label} ${outcome.caseId} ${outcome.seconds}s` +
+      ` 失敗：${outcome.reason}${status} — ${outcome.message.slice(0, 100)}`,
+  );
 }

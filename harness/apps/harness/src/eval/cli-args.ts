@@ -87,3 +87,12 @@ export function parseOut(argv: readonly string[]): string | undefined {
   if (raw === undefined || raw.startsWith('--')) throw new Error('--out 要一個目錄路徑');
   return raw;
 }
+
+/** `<flag> <值>`：旗標不在回 `undefined`；後面沒接值或接到下一個旗標就拋。 */
+export function flagValue(argv: readonly string[], flag: string): string | undefined {
+  const at = argv.indexOf(flag);
+  if (at < 0) return undefined;
+  const value = argv[at + 1];
+  if (value === undefined || value.startsWith('--')) throw new Error(`${flag} 後面要接值`);
+  return value;
+}
