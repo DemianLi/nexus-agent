@@ -258,6 +258,13 @@ function composition(): Composition {
   return rig;
 }
 
+async function connectAgainst(onConn: Composition['onConn']) {
+  const rig = composition();
+  rig.onConn = onConn;
+  await rig.listen();
+  return { rig, ...(await rig.run()) };
+}
+
 afterEach(() => {
   for (const rig of rigs) rig.close();
   rigs = [];
@@ -374,14 +381,11 @@ describe('握手與四種結局', () => {
   });
 
   it('每次都被要求稍後再試：退避不短於下限，到啟動時限回報「一直被要求稍後再試」，帶次數、經過多久與最後的理由', async () => {
-    const rig = composition();
-    rig.onConn = (conn, index) => {
+    const { rig, failure } = await connectAgainst((conn, index) => {
       conn.read();
       conn.send(rejected('retry_later', `還沒有葉子的 pid（第 ${String(index + 1)} 次）`));
       conn.socket.end();
-    };
-    await rig.listen();
-    const { failure } = await rig.run();
+    });
     expect(failure).toMatchObject({
       kind: 'retry_later',
       attempts: 8,
@@ -405,14 +409,11 @@ describe('握手與四種結局', () => {
   }, 60_000);
 
   it('版本不對：被拒，帶 code 與 reason，不重試', async () => {
-    const rig = composition();
-    rig.onConn = (conn) => {
+    const { rig, failure } = await connectAgainst((conn) => {
       conn.read();
       conn.send(rejected('version', '版本不對'));
       conn.socket.end();
-    };
-    await rig.listen();
-    const { failure } = await rig.run();
+    });
     expect(failure).toMatchObject({
       kind: 'rejected',
       code: 'version',
@@ -424,49 +425,37 @@ describe('握手與四種結局', () => {
   });
 
   it.each(['identity', 'protocol'] as const)('%s：被拒，不重試', async (code) => {
-    const rig = composition();
-    rig.onConn = (conn) => {
+    const { failure } = await connectAgainst((conn) => {
       conn.send(rejected(code, '不收'));
       conn.socket.end();
-    };
-    await rig.listen();
-    const { failure } = await rig.run();
+    });
     expect(failure).toMatchObject({ kind: 'rejected', code, attempts: 1 });
   });
 
   it('code 不認得的 rejected：照被拒回報，code 是 undefined，不重試', async () => {
-    const rig = composition();
-    rig.onConn = (conn) => {
+    const { failure } = await connectAgainst((conn) => {
       conn.sendJson('{"type":"rejected","code":"come_back_tomorrow","reason":"新版的理由"}');
       conn.socket.end();
-    };
-    await rig.listen();
-    const { failure } = await rig.run();
+    });
     expect(failure).toMatchObject({ kind: 'rejected', reason: '新版的理由', attempts: 1 });
     expect(failure?.kind === 'rejected' && failure.code).toBeUndefined();
   });
 
   it('code 認得、別的欄位不合的 rejected 照 code 判：retry_later 多了欄位照樣重連', async () => {
-    const rig = composition();
-    rig.onConn = (conn) => {
+    const { failure } = await connectAgainst((conn) => {
       conn.sendJson('{"type":"rejected","code":"retry_later","reason":"等一下","until":5}');
       conn.socket.end();
-    };
-    await rig.listen();
-    const { failure } = await rig.run();
+    });
     expect(failure).toMatchObject({ kind: 'retry_later', lastReason: '等一下' });
     expect(failure?.attempts).toBeGreaterThan(1);
     expect(failure?.retryLater).toBe(failure?.attempts);
   });
 
   it('code 認得、reason 不是字串的 rejected 照 code 判：identity 不重試，reason 是空的', async () => {
-    const rig = composition();
-    rig.onConn = (conn) => {
+    const { failure } = await connectAgainst((conn) => {
       conn.sendJson('{"type":"rejected","code":"identity","reason":7}');
       conn.socket.end();
-    };
-    await rig.listen();
-    const { failure } = await rig.run();
+    });
     expect(failure).toMatchObject({ kind: 'rejected', code: 'identity', reason: '', attempts: 1 });
   });
 
@@ -477,13 +466,10 @@ describe('握手與四種結局', () => {
   ])(
     '沒有 code 或 code 不是字串的 rejected（%s）：不當成被拒，算違反協定，不重試',
     async (_name, json) => {
-      const rig = composition();
-      rig.onConn = (conn) => {
+      const { rig, failure } = await connectAgainst((conn) => {
         conn.sendJson(json);
         conn.socket.end();
-      };
-      await rig.listen();
-      const { failure } = await rig.run();
+      });
       expect(failure).toMatchObject({ kind: 'violation', attempts: 1 });
       expect(rig.retries).toEqual([]);
     },
@@ -572,12 +558,9 @@ describe('握手與四種結局', () => {
   });
 
   it('connect 成功、沒收到任何框就被關：重試到啟動時限，回報「對方不在」但帶連上過幾次', async () => {
-    const rig = composition();
-    rig.onConn = (conn) => {
+    const { rig, failure } = await connectAgainst((conn) => {
       conn.socket.destroy();
-    };
-    await rig.listen();
-    const { failure } = await rig.run();
+    });
     expect(failure).toMatchObject({
       kind: 'absent',
       attempts: 8,
@@ -592,12 +575,9 @@ describe('握手與四種結局', () => {
   });
 
   it('只收到半框就被關：一樣算沒收到任何框', async () => {
-    const rig = composition();
-    rig.onConn = (conn) => {
+    const { failure } = await connectAgainst((conn) => {
       conn.socket.end(frame(encodePairMessage(HELLO)).subarray(0, 6));
-    };
-    await rig.listen();
-    const { failure } = await rig.run();
+    });
     expect(failure).toMatchObject({ kind: 'absent', closedBeforeFrame: 8 });
   });
 
@@ -677,15 +657,12 @@ describe('握手與四種結局', () => {
     ['解不開的框', '{"type":"hello"'],
     ['不認得的種類', '{"type":"welcome"}'],
   ])('組合行程在驗過之前違反協定（%s）：關連線，不重試', async (_name, json) => {
-    const rig = composition();
-    rig.onConn = (conn) => {
+    const { rig, failure } = await connectAgainst((conn) => {
       conn.onHello = () => {
         conn.sendJson(json);
       };
       conn.read();
-    };
-    await rig.listen();
-    const { failure } = await rig.run();
+    });
     expect(failure).toMatchObject({ kind: 'violation', attempts: 1 });
     await until(() => rig.conns[0]?.closed === true, '葉子關連線');
     expect(rig.conns[0]?.frames).toEqual([HELLO]);
@@ -693,24 +670,18 @@ describe('握手與四種結局', () => {
   });
 
   it('葉子還沒送 hello 組合行程就送 hello：違反協定，不當成驗過', async () => {
-    const rig = composition();
-    rig.onConn = (conn) => {
+    const { failure } = await connectAgainst((conn) => {
       conn.send(HELLO);
-    };
-    await rig.listen();
-    const { failure } = await rig.run();
+    });
     expect(failure).toMatchObject({ kind: 'violation', attempts: 1 });
   });
 
   it('第一框的長度超過上限：違反協定', async () => {
-    const rig = composition();
-    rig.onConn = (conn) => {
+    const { failure } = await connectAgainst((conn) => {
       const head = Buffer.alloc(4);
       head.writeUInt32LE(PAIR_MAX_FRAME + 1);
       conn.socket.write(head);
-    };
-    await rig.listen();
-    const { failure } = await rig.run();
+    });
     expect(failure).toMatchObject({ kind: 'violation', attempts: 1 });
   });
 
