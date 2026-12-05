@@ -30,6 +30,7 @@ import { createNexusAgent } from './agent-factory.js';
 import { historyFrames } from './conversation-history.js';
 import { DEFAULT_TOOL_TEXT_MAX_BYTES } from './settings/tool-text.js';
 import { ThreadPump } from './thread-pump.js';
+import { until } from './fixtures.js';
 
 type AiEntry = Extract<ConversationState['entries'][number], { kind: 'ai' }>;
 
@@ -95,13 +96,7 @@ async function slowOpenAi(scripts: readonly (readonly Record<string, unknown>[])
   };
 }
 
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-}
+const poll = (predicate: () => boolean) => until(predicate, 5000);
 
 /** root 那一層已經上了線的某一種片段，照順序接起來——就是瀏覽器畫出來的那些。 */
 function onWire(frames: readonly Event[], type: 'text-delta' | 'reasoning-delta'): string {
@@ -179,7 +174,7 @@ async function stopWhen(
     for await (const frame of stream) frames.push(frame);
   })();
   const turn = pump.submit({ kind: 'message', text: '想一想再說' });
-  await until(() => ready(frames));
+  await poll(() => ready(frames));
   expect(pump.cancel()).toBe('run');
   await turn;
   const interrupted = pump.sessions.root.events

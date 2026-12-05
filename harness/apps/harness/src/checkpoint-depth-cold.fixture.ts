@@ -24,12 +24,12 @@ import { WireRejectedError } from '@nexus/wire';
 import type { Event } from '@nexus/wire';
 
 import { DEPTH_TRUNCATED } from './bounded-event-queue.js';
-import { foldTurn, serveClient } from './fixtures.js';
+import { foldTurn, serveClient, wireTextOf as textOf } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { projectKey, sessionPathsIn } from './jsonl-session-store.js';
 import { LIVE_API_KEY_ENV } from './live-model.js';
 import { fakeEndpoint, isMainCall, liveModelPatch } from './log-derived-history.fixture.js';
-import type { Body, Reply, WireMessage } from './log-derived-history.fixture.js';
+import type { Body, Reply } from './log-derived-history.fixture.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 
@@ -43,14 +43,6 @@ function mixedJson(levels: number): string {
     text = level % 2 ? `{"next":${text}}` : `[${text}]`;
   }
   return `{"v":${text}}`;
-}
-
-function textOf(message: WireMessage): string {
-  if (typeof message.content === 'string') return message.content;
-  if (!Array.isArray(message.content)) return JSON.stringify(message.content);
-  return (message.content as { type?: unknown; text?: unknown }[])
-    .map((block) => (block.type === 'text' && typeof block.text === 'string' ? block.text : ''))
-    .join('');
 }
 
 /** 主呼叫照最後一則決定：工具結果之後收尾；使用者說「深:<名字>」就叫一個工具，參數是 `argsJson`（有給的話）或淺的。 */

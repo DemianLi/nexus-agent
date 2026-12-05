@@ -19,13 +19,13 @@ import { MemorySaver } from '@langchain/langgraph';
 import type { PluginEntry, SessionEvent, SessionLog } from '@nexus/core';
 import { PLAN_COMMAND_NAME } from '@nexus/plugin-plan-mode';
 import type { Event, WireClient } from '@nexus/wire';
-import { createWireClient, emptyConversation, PLAN_MODE, reduceAll } from '@nexus/wire';
+import { emptyConversation, PLAN_MODE, reduceAll } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
 import { createCliAgent } from './assembly-root.js';
 import { historyPage } from './conversation-history.js';
-import { loopbackRequest, shippedPlugins, TEST_BROWSER_AUTH } from './fixtures.js';
+import { shippedPlugins, TEST_BROWSER_AUTH, wireClientOver } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
@@ -76,10 +76,7 @@ async function wire(): Promise<Wired> {
       },
     }),
   });
-  const client = createWireClient({
-    baseUrl: BASE_URL,
-    fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-  });
+  const client = wireClientOver(handler, BASE_URL);
   const frames: Event[] = [];
   const events = await client.openEvents('t');
   void (async () => {

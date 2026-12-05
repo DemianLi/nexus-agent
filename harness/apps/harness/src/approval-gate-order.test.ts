@@ -56,7 +56,7 @@ import type { PluginEntry } from '@nexus/core';
 import { toLangChainTool } from '@nexus/tool-adapter';
 import { SUBMIT_RECORD_TOOL_NAME } from '@nexus/plugin-submit-record';
 import { createSubmitRecordPlugin } from './submit-record.fixture.js';
-import { mcpRows } from './mcp-rows.fixture.js';
+import { mcpRows, stdioConnection } from './mcp-rows.fixture.js';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
@@ -282,11 +282,7 @@ async function mcpRowPlugin(): Promise<PluginEntry> {
   return (
     await mcpRows({
       serverName: 'crm',
-      connection: {
-        transport: 'stdio',
-        command: process.execPath,
-        args: ['--import', 'tsx', MCP_SERVER],
-      },
+      connection: stdioConnection(MCP_SERVER),
     })
   )[0]!;
 }

@@ -10,14 +10,13 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PassThrough } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { runCli } from './cli.js';
 import { createCliAgent } from './assembly-root.js';
-import { bodyLog, foldTurn, levelsOf, serveClient } from './fixtures.js';
+import { bodyLog, foldTurn, levelsOf, serveClient, silentIo } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { toAgentInvocation } from './messages.js';
 import { loadDefaultPlugins } from './plugin-config.js';
@@ -133,8 +132,7 @@ describe('MCP 連不上、沒寫 failOnStartupError', () => {
     await runCli({
       argv: ['說點什麼'],
       env,
-      input: new PassThrough(),
-      output: new PassThrough(),
+      ...silentIo(),
       printer: { log: () => undefined, error: (line) => errors.push(line) },
     });
     expect(errors).toEqual([

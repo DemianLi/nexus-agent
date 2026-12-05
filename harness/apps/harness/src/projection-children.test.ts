@@ -25,7 +25,7 @@ import { z } from 'zod';
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { readSessionLogs } from './eval/session-scan.js';
-import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
+import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH, until } from './fixtures.js';
 import { createJsonlSessionStore } from './jsonl-session-store.js';
 import {
   catalogRunIds,
@@ -48,14 +48,6 @@ afterEach(async () => {
   for (const handler of opened.splice(0)) await handler.close();
   await rm(dir, { recursive: true, force: true });
 });
-
-async function until(predicate: () => boolean, ms = 8000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
 
 const CHILD_KEY = 'child-calls';
 const ROOT_KEY = 'root-calls';

@@ -33,7 +33,14 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createNexusAgent } from './agent-factory.js';
 import { AttachmentStore, attachmentsRootOf } from './attachment-store.js';
 import { ambientCredentials } from './credentials.js';
-import { emptyCommandPoint, loopbackRequest, noSessions, TEST_BROWSER_AUTH } from './fixtures.js';
+import {
+  emptyCommandPoint,
+  loopbackRequest,
+  noSessions,
+  TEST_BROWSER_AUTH,
+  wireClientOver,
+} from './fixtures.js';
+import { untilTurnsEnd } from './turn-end.fixture.js';
 import { PNG_7X5 } from './image-fixtures.js';
 import { createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
 import { probeImageHeader } from './image-intake.js';
@@ -151,16 +158,6 @@ function connect(modelId: 'vision' | 'texty' | 'silent', agentLoop?: 'langgraph'
   };
 }
 
-async function settled(events: () => readonly { type: string }[], turns: number): Promise<void> {
-  const deadline = Date.now() + 15_000;
-  while (Date.now() < deadline) {
-    const done = events().filter((e) => e.type === 'turn/end' || e.type === 'turn/failed').length;
-    if (done >= turns) return;
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-  throw new Error('等不到這一輪收尾');
-}
-
 const IMAGE: PromptAttachment = {
   type: 'image',
   mediaType: 'image/png',
@@ -183,7 +180,7 @@ describe('檔案收據', () => {
         attachments: [{ type: 'file', receiptId: receipt.receiptId }],
       });
       expect(result).toMatchObject({ type: 'success' });
-      await settled(events, 1);
+      await untilTurnsEnd(events, 1);
 
       const start = events().find((e) => e.type === 'turn/start');
       expect(start?.data).toMatchObject({
@@ -212,7 +209,7 @@ describe('檔案收據', () => {
       expect(await client.runStart(THREAD, '一', { attachments })).toMatchObject({
         type: 'success',
       });
-      await settled(events, 1);
+      await untilTurnsEnd(events, 1);
       const before = events().length;
       expect(await client.runStart(THREAD, '二', { attachments })).toMatchObject({
         type: 'error',
@@ -236,7 +233,7 @@ describe('檔案收據', () => {
       const attachments: PromptAttachment[] = [{ type: 'file', receiptId: receipt.receiptId }];
       const first = await client.runStart(THREAD, '一', { attachments, requestId: 'req-1' });
       expect(first).toMatchObject({ type: 'success' });
-      await settled(events, 1);
+      await untilTurnsEnd(events, 1);
       const before = events().length;
       // 重送帶的是同一批收據，第一次就用掉了：查編號排在收據之前，所以認得、不報錯。
       const again = await client.runStart(THREAD, '一', { attachments, requestId: 'req-1' });
@@ -269,7 +266,7 @@ describe('檔案收據', () => {
       expect((b as { result: { run_id: string } }).result.run_id).toBe(
         (a as { result: { run_id: string } }).result.run_id,
       );
-      await settled(events, 1);
+      await untilTurnsEnd(events, 1);
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(events().filter((event) => event.type === 'turn/start')).toHaveLength(1);
     } finally {
@@ -289,7 +286,7 @@ describe('檔案收據', () => {
       expect(await client.runStart(THREAD, '好的', { attachments: [file] })).toMatchObject({
         type: 'success',
       });
-      await settled(events, 1);
+      await untilTurnsEnd(events, 1);
     } finally {
       await handler.close();
     }
@@ -316,7 +313,7 @@ describe('內嵌的圖', () => {
     try {
       const result = await client.runStart(THREAD, '這張圖是什麼', { attachments: [IMAGE] });
       expect(result).toMatchObject({ type: 'success' });
-      await settled(events, 1);
+      await untilTurnsEnd(events, 1);
 
       const user = requests[0]!.messages.find((m) => m.role === 'user')!;
       const blocks = user.content as { type: string; text?: string; image_url?: { url: string } }[];
@@ -343,7 +340,7 @@ describe('內嵌的圖', () => {
     try {
       const result = await client.runStart(THREAD, '這張圖是什麼', { attachments: [IMAGE] });
       expect(result).toMatchObject({ type: 'success' });
-      await settled(events, 1);
+      await untilTurnsEnd(events, 1);
       // 前提：base64 真的在這次請求裡，下面的「不在」才有意義。
       expect(requests[0]!.raw).toContain(PNG_7X5);
       const tuple = await checkpointer.getTuple({ configurable: { thread_id: THREAD } });
@@ -382,7 +379,7 @@ describe('內嵌的圖', () => {
         ],
       });
       expect(result).toMatchObject({ type: 'success' });
-      await settled(events, 1);
+      await untilTurnsEnd(events, 1);
 
       const start = events().find((event) => event.type === 'turn/start') as unknown as {
         data: { attachments: { attachmentId: string; width: number; height: number }[] };
@@ -461,9 +458,9 @@ describe('內嵌的圖', () => {
         ],
       });
       expect(result).toMatchObject({ type: 'success' });
-      await settled(events, 1);
+      await untilTurnsEnd(events, 1);
       expect(await client.runStart(THREAD, '再看一次')).toMatchObject({ type: 'success' });
-      await settled(events, 2);
+      await untilTurnsEnd(events, 2);
 
       const start = events().find((event) => event.type === 'turn/start') as unknown as {
         data: { attachments: { attachmentId: string; width: number; height: number }[] };
@@ -513,7 +510,7 @@ describe('內嵌的圖', () => {
     try {
       const result = await client.runStart(THREAD, '', { attachments: [IMAGE] });
       expect(result).toMatchObject({ type: 'success' });
-      await settled(events, 1);
+      await untilTurnsEnd(events, 1);
       const user = requests[0]!.messages.find((m) => m.role === 'user')!;
       expect((user.content as { type: string }[]).map((b) => b.type)).toEqual([
         'text',
@@ -538,7 +535,7 @@ describe('內嵌的圖', () => {
         attachments: [{ type: 'file', receiptId: receipt.receiptId }],
       });
       expect(ok).toMatchObject({ type: 'success' });
-      await settled(events, 1);
+      await untilTurnsEnd(events, 1);
     } finally {
       await handler.close();
     }
@@ -553,7 +550,7 @@ describe('讀圖路由（#733）', () => {
   ): Promise<string> {
     const result = await c.client.runStart(thread, '圖', { attachments: [IMAGE] });
     expect(result).toMatchObject({ type: 'success' });
-    await settled(c.events, 1);
+    await untilTurnsEnd(c.events, 1);
     const start = c.events().find((e) => e.type === 'turn/start');
     const [ref] = (start?.data as unknown as { attachments: { attachmentId: string }[] })
       .attachments;
@@ -586,7 +583,7 @@ describe('讀圖路由（#733）', () => {
       await c.client.runStart(THREAD, '檔', {
         attachments: [{ type: 'file', receiptId: receipt.receiptId }],
       });
-      await settled(c.events, 2);
+      await untilTurnsEnd(c.events, 2);
       const fileId = (
         c
           .events()
@@ -672,10 +669,7 @@ describe('不支援附件的組裝', () => {
         };
       },
     });
-    const client = createWireClient({
-      baseUrl: BASE_URL,
-      fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-    });
+    const client = wireClientOver(handler, BASE_URL);
     try {
       expect(await client.runStart(THREAD, '圖', { attachments: [IMAGE] })).toMatchObject({
         type: 'error',

@@ -10,8 +10,8 @@
  * 計劃原本記著「`LANGSMITH_TEST_TRACKING=false` 讓它不連外」。實測是**反過來的**：
  * 不設 `LANGSMITH_TRACING` 時本來就零連外（帶不帶那支旗標、帶不帶 reporter 都一樣）；
  * 那支旗標是 `LANGSMITH_TRACING` 打開之後才開始承重的護欄。而 [#72](https://github.com/DemianLi/nexus-agent/pull/72)
- * 的 tracing 披露正是在教開發者把 tracing 打開 —— 也就是說，這個檔案的最壞情況是
- * 「開發機開著 tracing 跑 `pnpm test`」，那不是假想，是被文件鼓勵的用法。
+ * 的 tracing 披露正是在教開發者把 tracing 打開 —— 也就是說，開發機的環境裡開著 tracing 是被文件鼓勵的用法。
+ * 共用 setup（`vitest.tracing-env.setup.ts`）會先清掉環境裡的變數；這個檔的最壞情況是行程裡 tracing 開著跑它。
  *
  * 所以這裡**主動 arm 那個最壞情況**（loopback 端點 ＋ `LANGSMITH_TRACING=true`），
  * 讓護欄在每次 CI 都真的承一次重。護欄沒設時實測的症狀是：發出 `POST /sessions` 與
@@ -204,6 +204,8 @@ beforeAll(async () => {
   process.env.LANGCHAIN_CALLBACKS_BACKGROUND = 'false';
   expect(process.env.LANGSMITH_ENDPOINT).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
   expect(process.env.LANGSMITH_TEST_TRACKING).toBe('false');
+  // 這是端點之外的另一條扇出路徑，設了 trace 會同時送過去；setup 已經清掉（#3630），這裡是第二道。
+  expect(process.env.LANGSMITH_RUNS_ENDPOINTS).toBeUndefined();
   process.env.LANGSMITH_TRACING = 'true';
 });
 

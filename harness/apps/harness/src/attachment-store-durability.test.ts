@@ -82,9 +82,8 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 
 const { AttachmentStore, attachmentsRootOf } = await import('./attachment-store.js');
 const { MemorySaver } = await import('@langchain/langgraph');
-const { createWireClient } = await import('@nexus/wire');
 const { createNexusAgent } = await import('./agent-factory.js');
-const { emptyCommandPoint, loopbackRequest, noSessions, TEST_BROWSER_AUTH } =
+const { emptyCommandPoint, noSessions, TEST_BROWSER_AUTH, wireClientOver } =
   await import('./fixtures.js');
 const { ScriptedChatModel } = await import('./scripted-model.js');
 const { createWireHandler } = await import('./wire-handler.js');
@@ -383,10 +382,7 @@ describe.runIf(POSIX)('H 接線：經 wire 的上傳路由', () => {
         };
       },
     });
-    const client = createWireClient({
-      baseUrl: 'http://wire.test',
-      fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-    });
+    const client = wireClientOver(handler, 'http://wire.test');
     try {
       const text = '上傳的內容\n';
       const digest = sha(text);

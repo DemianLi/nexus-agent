@@ -35,6 +35,7 @@ import {
   pumpWithProjections,
   totalsOf,
 } from './session-totals.fixture.js';
+import { until } from './fixtures.js';
 
 /** 假端點這一次請求怎麼收場。 */
 type Ending =
@@ -120,13 +121,7 @@ const isRootDone = (frame: Event): boolean =>
   frame.params.namespace.length === 0 &&
   ['completed', 'failed'].includes(String((frame.params.data as { event?: unknown }).event));
 
-async function until(predicate: () => boolean, ms = 15_000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-}
+const poll = (predicate: () => boolean) => until(predicate, 15_000);
 
 /** 經 pump 跑一輪：`stopAfterText` 為真就等正文上線之後按停止；否則等這一輪自己收（斷線那種）。 */
 async function runTurn(stopAfterText: boolean) {
@@ -148,13 +143,13 @@ async function runTurn(stopAfterText: boolean) {
   try {
     const turn = pump.submit({ kind: 'message', text: '說點什麼' }).catch(() => undefined);
     if (stopAfterText) {
-      await until(() => JSON.stringify(frames).includes('說到一半'));
+      await poll(() => JSON.stringify(frames).includes('說到一半'));
       // 用量那一顆（若有）要先到對面，才不是「按停止的同一刻它還在路上」。
       await new Promise((resolve) => setTimeout(resolve, 150));
       expect(pump.cancel()).toBe('run');
     }
     await turn;
-    await until(() => frames.some(isRootDone));
+    await poll(() => frames.some(isRootDone));
     await new Promise((resolve) => setTimeout(resolve, PROJECTION_FLUSH_MS + 100));
     return { frames, root: pump.sessionLog.events };
   } finally {

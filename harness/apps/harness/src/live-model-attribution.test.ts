@@ -16,7 +16,6 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { homedir, hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 
 import { publicToolName } from '@nexus/plugin-mcp';
@@ -24,7 +23,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { APP_IDENTITY, userAgent } from './attribution.js';
 import { runCli } from './cli.js';
-import { bodyLog, foldTurn, serveClient } from './fixtures.js';
+import { bodyLog, foldTurn, serveClient, silentIo } from './fixtures.js';
 import { HARNESS_VERSION } from './harness-version.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import {
@@ -384,8 +383,7 @@ describe('createLiveModel：每個請求都帶產品的 User-Agent', () => {
     const where = layout();
     await runCli({
       argv: ['--live', '--patch', where.patch, '說點什麼'],
-      input: new PassThrough(),
-      output: new PassThrough(),
+      ...silentIo(),
       printer: { log: () => undefined, error: () => undefined },
       env: where.env,
       cwd: where.cwd,

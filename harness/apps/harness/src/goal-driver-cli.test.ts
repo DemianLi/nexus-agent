@@ -30,9 +30,9 @@ import { DEFAULT_GOAL_ROUND_CAP, GOAL_ROUND_CAP_SOURCE } from './settings/goal-r
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedModelState, ScriptedTurn } from './scripted-model.js';
 import type { NexusAgentHandle } from './agent-factory.js';
-import { OPTIONAL_ROWS_PATCH, shippedPluginsWithOptionalRows } from './fixtures.js';
+import { OPTIONAL_ROWS_PATCH, shippedPluginsWithOptionalRows, silentIo } from './fixtures.js';
 import { SessionRegistry } from '@nexus/core';
-import { createGoalPlugin, goalCoreOf, goalPlugin } from './goal.fixture.js';
+import { createGoalPlugin, goalCoreOf, goalPlugin, createGoalTurns } from './goal.fixture.js';
 import { startScriptedServe } from './scripted-serve.js';
 import { GOALS_SERVICE, renderGoalRoundPrompt } from '@nexus/goal';
 import type { GoalServices } from '@nexus/goal';
@@ -98,13 +98,7 @@ async function build(turns: readonly ScriptedTurn[]): Promise<{
 }
 
 /** 建一個上限 1 的目標，這樣續行剛好排一輪就停。 */
-const CREATE_TURNS: readonly ScriptedTurn[] = [
-  {
-    content: '',
-    toolCalls: [{ name: 'create_goal', args: { objective: '把 CI 修綠', max_goal_rounds: 1 } }],
-  },
-  { content: '建好了。' },
-];
+const CREATE_TURNS: readonly ScriptedTurn[] = createGoalTurns(1);
 
 /** REPL 要的命令註冊點：一個都沒有，每一行都當一句話送給模型。 */
 const NO_COMMANDS = { find: () => undefined, list: () => [] };
@@ -229,11 +223,7 @@ describe('REPL 那條路自己排下一輪', () => {
    */
   it('REPL：續行輪次拋錯、人再說一句，續行不會接回；目標的耐久狀態不動', async () => {
     const { agent, log, goals, port, stop } = await build([
-      {
-        content: '',
-        toolCalls: [{ name: 'create_goal', args: { objective: '把 CI 修綠', max_goal_rounds: 5 } }],
-      },
-      { content: '建好了。' },
+      ...createGoalTurns(5),
       { content: '', error: '供應商過載' },
       { content: '好的，我等你。' },
       { content: '不該被讀到。' },
@@ -297,11 +287,7 @@ describe('REPL 那條路自己排下一輪', () => {
   it('續行輪次的頭不清零：第 2 輪的第 1 次呼叫是總第 3 次，模型拿到提醒', async () => {
     const echo = { name: ECHO_TOOL_NAME, args: { message: 'x' } };
     const { agent, log, port, state, stop } = await build([
-      {
-        content: '',
-        toolCalls: [{ name: 'create_goal', args: { objective: '把 CI 修綠', max_goal_rounds: 2 } }],
-      },
-      { content: '建好了。' },
+      ...createGoalTurns(2),
       { content: '', toolCalls: [echo] },
       { content: '', toolCalls: [echo] },
       { content: '第一輪結束。' },
@@ -346,11 +332,7 @@ describe('REPL 那條路自己排下一輪', () => {
 describe('--max-goal-rounds', () => {
   it('模型自己填 5，人給 1，就只跑得到 1 輪', async () => {
     const { agent, log, goals, port, stop } = await build([
-      {
-        content: '',
-        toolCalls: [{ name: 'create_goal', args: { objective: '把 CI 修綠', max_goal_rounds: 5 } }],
-      },
-      { content: '建好了。' },
+      ...createGoalTurns(5),
       { content: '再看看。' },
       { content: '不該跑到這一輪。' },
     ]);
@@ -373,11 +355,7 @@ describe('--max-goal-rounds', () => {
    */
   it('round-cap 之後人恢復，重新起算再跑滿上限', async () => {
     const { agent, log, goals, port, stop } = await build([
-      {
-        content: '',
-        toolCalls: [{ name: 'create_goal', args: { objective: '把 CI 修綠', max_goal_rounds: 5 } }],
-      },
-      { content: '建好了。' },
+      ...createGoalTurns(5),
       { content: '第 1 輪。' },
       { content: '第 2 輪。' },
       { content: '不該跑到這一輪。' },
@@ -405,11 +383,7 @@ describe('--max-goal-rounds', () => {
    */
   it('同一份腳本不給上限就跑滿模型自己填的 5——對照組', async () => {
     const { agent, log, goals, port, stop } = await build([
-      {
-        content: '',
-        toolCalls: [{ name: 'create_goal', args: { objective: '把 CI 修綠', max_goal_rounds: 5 } }],
-      },
-      { content: '建好了。' },
+      ...createGoalTurns(5),
       { content: '第 1 輪。' },
       { content: '第 2 輪。' },
       { content: '第 3 輪。' },
@@ -485,8 +459,7 @@ describe('披露', () => {
     const { printer, out } = recorder();
     await runCli({
       argv: ['--goal-driver', '看一下'],
-      input: new PassThrough(),
-      output: new PassThrough(),
+      ...silentIo(),
       printer,
       env: {},
     });
@@ -516,8 +489,7 @@ describe('披露', () => {
     const { printer, out } = recorder();
     await runCli({
       argv: [...OPTIONAL_ARGV, '--goal-driver', '--max-goal-rounds', '2', '把這句話回聲一次。'],
-      input: new PassThrough(),
-      output: new PassThrough(),
+      ...silentIo(),
       printer,
       env: {},
     });
@@ -542,8 +514,7 @@ describe('披露', () => {
     const { printer, out } = recorder();
     await runCli({
       argv: [...OPTIONAL_ARGV, '--patch', 'src/goal-disabled.patch.yml', '--goal-driver', '動手'],
-      input: new PassThrough(),
-      output: new PassThrough(),
+      ...silentIo(),
       printer,
       env: {},
     });
@@ -587,8 +558,7 @@ describe('披露', () => {
         argv: on
           ? [...OPTIONAL_ARGV, '--goal-driver', '把這句話回聲一次。']
           : [...OPTIONAL_ARGV, '把這句話回聲一次。'],
-        input: new PassThrough(),
-        output: new PassThrough(),
+        ...silentIo(),
         printer,
         env: {},
       });

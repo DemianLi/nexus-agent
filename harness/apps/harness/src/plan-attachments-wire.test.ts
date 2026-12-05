@@ -15,18 +15,17 @@ import { join } from 'node:path';
 
 import type { SessionEvent, SessionRegistry } from '@nexus/core';
 import { PLAN_COMMAND_NAME, PLAN_OFF_ATTACHMENTS_MESSAGE } from '@nexus/plugin-plan-mode';
-import { createWireClient } from '@nexus/wire';
 import type { PromptAttachment } from '@nexus/wire';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createCliAgent } from './assembly-root.js';
 import { AttachmentStore, attachmentsRootOf } from './attachment-store.js';
 import {
-  loopbackRequest,
   shippedPlugins,
   TEST_BROWSER_AUTH,
   withScriptedModel,
   withoutTimeContext,
+  wireClientOver,
 } from './fixtures.js';
 import { createWireHandler } from './wire-handler.js';
 
@@ -64,10 +63,7 @@ async function connect() {
       },
     }),
   });
-  const client = createWireClient({
-    baseUrl: 'http://plan-attachments.test',
-    fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-  });
+  const client = wireClientOver(handler, 'http://plan-attachments.test');
   const events = (): readonly SessionEvent[] => registry?.root.events ?? [];
   return { client, handler, events };
 }
@@ -95,36 +91,18 @@ const types = (events: readonly SessionEvent[], pattern: RegExp): string[] =>
   events.map((event) => event.type).filter((type) => pattern.test(type));
 
 describe('/plan 收附件', () => {
-  it('/plan <字> ＋檔案：成功；plan/mode 在 command/done 之前；那一輪 turn/start 帶同一份附件', async () => {
+  it.each([
+    [
+      '/plan <字> ＋檔案：成功；plan/mode 在 command/done 之前；那一輪 turn/start 帶同一份附件',
+      '看這份',
+    ],
+    ['只有附件、沒有字的 /plan：照樣開模式、起一輪，字是空的、附件在', ''],
+  ])('%s', async (_title, text) => {
     const { client, handler, events } = await connect();
     try {
       const file = await upload(client);
-      const result = await client.slashRun(THREAD, `/${PLAN_COMMAND_NAME} 看這份`, [file]);
-      expect(result).toMatchObject({ kind: 'success' });
-      await turnsEnded(events, 1);
-
-      expect(types(events(), /^(command\/|plan\/mode|turn\/start)/u)).toEqual([
-        'command/run',
-        'plan/mode',
-        'command/done',
-        'turn/start',
-      ]);
-      const start = events().find((e) => e.type === 'turn/start');
-      expect(start?.data).toMatchObject({
-        kind: 'message',
-        text: '看這份',
-        attachments: [{ type: 'file', name: '規格.txt' }],
-      });
-    } finally {
-      await handler.close();
-    }
-  });
-
-  it('只有附件、沒有字的 /plan：照樣開模式、起一輪，字是空的、附件在', async () => {
-    const { client, handler, events } = await connect();
-    try {
-      const file = await upload(client);
-      const result = await client.slashRun(THREAD, `/${PLAN_COMMAND_NAME}`, [file]);
+      const command = text === '' ? `/${PLAN_COMMAND_NAME}` : `/${PLAN_COMMAND_NAME} ${text}`;
+      const result = await client.slashRun(THREAD, command, [file]);
       expect(result).toMatchObject({ kind: 'success' });
       await turnsEnded(events, 1);
 
@@ -136,7 +114,7 @@ describe('/plan 收附件', () => {
       ]);
       expect(events().find((e) => e.type === 'turn/start')?.data).toMatchObject({
         kind: 'message',
-        text: '',
+        text,
         attachments: [{ type: 'file', name: '規格.txt' }],
       });
     } finally {

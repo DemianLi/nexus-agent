@@ -24,7 +24,7 @@ import {
 } from '@nexus/wire';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { foldTurn, serveClient } from './fixtures.js';
+import { foldTurn, serveClient, follow } from './fixtures.js';
 import { DEFAULT_LIVE_MODEL_ENTRY, LIVE_API_KEY_ENV } from './live-model.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
@@ -176,19 +176,6 @@ async function untilFrames(frames: readonly Event[], count: number): Promise<voi
   for (let tries = 0; tries < 400 && projectionPayloads(frames).length < count; tries += 1) {
     await settle();
   }
-}
-
-async function follow(client: WireClient, threadId: string): Promise<Event[]> {
-  const frames: Event[] = [];
-  const events = await client.openEvents(threadId);
-  void (async () => {
-    try {
-      for await (const frame of events) frames.push(frame);
-    } catch {
-      // server 收掉時下行會斷，不是測試要量的事。
-    }
-  })();
-  return frames;
 }
 
 /** 這條 thread 的歷史最新一頁折出的 `projections[model-selection].view`。 */
