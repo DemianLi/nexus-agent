@@ -11,6 +11,7 @@
 import { loadavg } from 'node:os';
 import { parseArgs } from 'node:util';
 
+import { integer } from '../eval/cli-args.js';
 import { createJsonlSessionStore } from '../jsonl-session-store.js';
 import { measureDurability } from './session-log-durability.js';
 
@@ -25,12 +26,6 @@ const { values } = parseArgs({
     idle: { type: 'string', default: '30' },
   },
 });
-
-const integer = (name: string, raw: string): number => {
-  const value = Number(raw);
-  if (!Number.isSafeInteger(value) || value < 0) throw new Error(`--${name} 要非負整數：${raw}`);
-  return value;
-};
 
 if (values.dir === undefined) throw new Error('--dir 要給一個目錄');
 

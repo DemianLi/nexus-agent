@@ -18,27 +18,15 @@
 import type { AIMessage, BaseMessage } from '@langchain/core/messages';
 import type { NexusTool } from '@nexus/tools';
 import { retryModelCall } from '@nexus/core';
-import { installLaunchProxy } from '../../http-proxy-boot.js';
-import {
-  createLiveModel,
-  DEFAULT_LIVE_MODEL_ID,
-  LIVE_API_KEY_ENV,
-  loadLiveLaunchEnv,
-} from '../../live-model.js';
-import {
-  liveModelConfigForModel,
-  liveModelConfigSchema,
-  streamRetryOptionsOf,
-} from '../../settings/live-model.js';
+import { createLiveModel, DEFAULT_LIVE_MODEL_ID } from '../../live-model.js';
+import { liveModelConfigForModel } from '../../settings/live-model.js';
 import { parseSamples } from '../cli-args.js';
+import { EVAL_RETRY_POLICY, prepareEvalLaunch } from '../live-launch.js';
 import { ALL_FIDELITY_VARIANTS, DETAIL_VARIANTS, FIDELITY_VARIANTS } from './dataset.js';
 import type { FidelityVariant } from './dataset.js';
 import { formatFidelityReport } from './report.js';
 import { FIDELITY_RECALL_MAX_REQUESTS, runFidelityVariant } from './runner.js';
 import type { FidelityVariantResult } from './runner.js';
-
-/** eval 的重試政策：跟出貨預設同一份（同 `../survey-cli.ts`）。 */
-const EVAL_RETRY_POLICY = streamRetryOptionsOf(liveModelConfigSchema.parse({}).retryPolicy);
 
 const USAGE = `用法：eval:summary-fidelity [--samples <n>] [--variants <id,...>] [--summary-call <template|replay>] [--recall [--paired]] [--answers] [--count]
 
@@ -115,13 +103,7 @@ async function main(argv: readonly string[]): Promise<void> {
   );
   if (argv.includes('--count')) return;
 
-  const { credentials, launchEnv, keySourceOf, assertKeyLocated } = loadLiveLaunchEnv({
-    store: false,
-  });
-  assertKeyLocated(LIVE_API_KEY_ENV);
-  const keySource = keySourceOf(LIVE_API_KEY_ENV);
-  if (keySource !== undefined) console.error(keySource);
-  await installLaunchProxy(launchEnv, (message) => console.error(message));
+  const { credentials } = await prepareEvalLaunch();
 
   const model = createLiveModel(
     liveModelConfigForModel(DEFAULT_LIVE_MODEL_ID),
