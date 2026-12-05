@@ -44,7 +44,7 @@
  * @module
  */
 
-import { assertPrivateFile, JOURNAL_FILE_ROLE } from './plugin-config.js';
+import { checkJournalFile } from './plugin-config.js';
 import {
   appendJournalRecord,
   failureTriggerOf,
@@ -154,9 +154,7 @@ export function createFailureRecorder(options: FailureRecorderOptions): FailureR
     if (rows.length === 0) return;
     let records;
     try {
-      records = readJournal(path, {
-        check: (file) => assertPrivateFile(file, JOURNAL_FILE_ROLE),
-      })?.records;
+      records = readJournal(path, { check: checkJournalFile })?.records;
     } catch {
       // 紀錄壞了、權限不對：讀清單那一步早就拋過，這裡不再多講一次。
       return;
@@ -180,7 +178,7 @@ export function createFailureRecorder(options: FailureRecorderOptions): FailureR
             ...(options.now !== undefined && { now: options.now }),
             // 截半行的警告：讀端那一步已經講過，這裡不重複。
             warn: () => undefined,
-            check: (file) => assertPrivateFile(file, JOURNAL_FILE_ROLE),
+            check: checkJournalFile,
             waitMs: Math.max(0, deadline - Date.now()),
           },
           // **去重在鎖裡**，用現有的那份紀錄：鎖外查的那次可能已經過時（另一個 serve、或上一條 thread 剛寫了同一筆）。
@@ -211,9 +209,7 @@ export function createFailureRecorder(options: FailureRecorderOptions): FailureR
   async function handleSelfDisabled(row: SelfDisabledRow): Promise<void> {
     let present: boolean;
     try {
-      present =
-        readJournal(path, { check: (file) => assertPrivateFile(file, JOURNAL_FILE_ROLE) }) !==
-        undefined;
+      present = readJournal(path, { check: checkJournalFile }) !== undefined;
     } catch {
       // 紀錄壞了、權限不對：讀清單那一步早就拋過，這裡不再多講一次。
       return;
@@ -227,7 +223,7 @@ export function createFailureRecorder(options: FailureRecorderOptions): FailureR
           actor: { kind: 'serve', effective },
           ...(options.now !== undefined && { now: options.now }),
           warn: () => undefined,
-          check: (file) => assertPrivateFile(file, JOURNAL_FILE_ROLE),
+          check: checkJournalFile,
           waitMs,
         },
         (): JournalBody => ({ op: 'self-disabled', id: row.id, name: row.module }),
