@@ -31,7 +31,7 @@ import type { Loader } from '@nexus/cordis-plugin-loader';
 import { createRegistry, loadPlugins } from '@nexus/core';
 import type { NexusPlugin, PluginRegistry } from '@nexus/core';
 import { runThreadSources, toLangChainTool } from '@nexus/tool-adapter';
-import { createToolsProvider } from '@nexus/tools/provider';
+import { createToolsProvider } from '../../cordis-registries.js';
 import { adaptV2Module } from '../../v2-adapter.js';
 import { STATE, boot, createEntry, fiberOf } from './tree.js';
 

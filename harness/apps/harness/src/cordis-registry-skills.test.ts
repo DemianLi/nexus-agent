@@ -5,8 +5,8 @@ import type { EntryOptions } from '@nexus/cordis-plugin-loader';
 import { injectOf, need, service } from '@nexus/sdk';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { skillSourcesToken } from './index.js';
-import { createSkillSourcesProvider } from './provider.js';
+import { skillSourcesToken } from '@nexus/skills';
+import { createSkillSourcesProvider } from './cordis-registries.js';
 
 /** 一顆依序登記 `config.sources` 的消費者，以命名空間物件的形式。 */
 const consumer = {
@@ -66,6 +66,15 @@ describe('技能來源登記處的提供者', () => {
       { path: '/other/', source: 'row-b' },
     ]);
     expect(provider.registrations()).toBe(3);
+  });
+
+  it('路徑不合：錯誤訊息指名登記者那一列與它的插件名', async () => {
+    const { loader, add, errorOf } = await boot();
+    await add('row-bad', ['relative']);
+    await loader.await();
+    const error = await errorOf('row-bad');
+    expect(error?.message).toContain('row-bad');
+    expect(error?.message).toContain(consumer.name);
   });
 
   it('消費者那一列卸載，它登記的路徑自己撤掉，別的列不受影響', async () => {

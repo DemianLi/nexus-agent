@@ -3,7 +3,7 @@ import type { StructuredToolInterface } from '@langchain/core/tools';
 import { gateRulesListener, runApprovalGate } from '@nexus/core';
 import type { FsLookup, FsService } from '@nexus/fs';
 import { langChainToolOf } from '@nexus/tool-adapter';
-import { createToolsProvider } from '@nexus/tools/provider';
+import { ToolRegistrations } from '@nexus/tools/provider';
 import type { AnyBackendProtocol, FileData, WriteResult } from 'deepagents';
 import { describe, expect, it } from 'vitest';
 
@@ -36,7 +36,7 @@ function alwaysOk(handle: FsService): (config: unknown) => FsLookup {
 }
 
 function mount(lookup: (config: unknown) => FsLookup) {
-  const tools = createToolsProvider();
+  const tools = new ToolRegistrations();
   submitRecord.apply(
     {
       tools: {
@@ -275,7 +275,7 @@ describe('manifest 與 apply', () => {
   });
 
   it('**閘門登記不上就拋、工具不登記**：不讓一個沒有閘門的 submit_record 掛上去', () => {
-    const tools = createToolsProvider();
+    const tools = new ToolRegistrations();
     expect(() =>
       submitRecord.apply(
         {

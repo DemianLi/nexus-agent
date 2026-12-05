@@ -28,7 +28,7 @@ import {
 import type { FsService, SessionEvent, SessionLog } from '@nexus/core';
 import type { FsLookup } from '@nexus/fs';
 import { langChainToolOf } from '@nexus/tool-adapter';
-import { createToolsProvider } from '@nexus/tools/provider';
+import { ToolRegistrations } from '@nexus/tools/provider';
 import { FilesystemBackend } from 'deepagents';
 
 import * as present from './index.js';
@@ -68,7 +68,7 @@ interface Mounted {
   readonly tool: StructuredToolInterface;
   readonly sessions: SessionRegistry;
   readonly unload: () => void;
-  readonly tools: ReturnType<typeof createToolsProvider>;
+  readonly tools: ToolRegistrations;
   readonly backend: FilesystemBackend | undefined;
 }
 
@@ -103,7 +103,7 @@ async function mount(
     skillSources: () => [],
   };
   const sessions = new SessionRegistry('unit');
-  const tools = createToolsProvider();
+  const tools = new ToolRegistrations();
   const lookupFs = (config: unknown): FsLookup => {
     if (options.fs === 'none') return { kind: 'not-attached' };
     const address = toolCallSessionAddress(config);
@@ -631,7 +631,7 @@ describe('樹上這一列（#1469、#3410）', () => {
   it('掛的時候 signal 已經 abort：什麼都不登記', () => {
     const controller = new AbortController();
     controller.abort();
-    const tools = createToolsProvider();
+    const tools = new ToolRegistrations();
     present.apply(
       {
         tools: {
@@ -650,7 +650,7 @@ describe('樹上這一列（#1469、#3410）', () => {
   });
 
   it('handle 沒有 onResult就拒絕掛載：工具沒登記，不讓它靜靜不交付', () => {
-    const tools = createToolsProvider();
+    const tools = new ToolRegistrations();
     expect(() =>
       present.apply(
         {

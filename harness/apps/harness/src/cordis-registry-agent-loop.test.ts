@@ -5,9 +5,9 @@ import type { EntryOptions } from '@nexus/cordis-plugin-loader';
 import { injectOf, need, service } from '@nexus/sdk';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { agentLoopToken } from './index.js';
-import type { PreStepListener } from './index.js';
-import { createAgentLoopProvider } from './provider.js';
+import { agentLoopToken } from '@nexus/agent-loop';
+import type { PreStepListener } from '@nexus/agent-loop';
+import { createAgentLoopProvider } from './cordis-registries.js';
 
 const NOOP: PreStepListener = () => undefined;
 
