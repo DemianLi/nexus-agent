@@ -111,31 +111,6 @@ export function referencedImage(
   return undefined;
 }
 
-/**
- * 這條 thread 的日誌引用過這份附件嗎（[#1773](https://github.com/DemianLi/nexus-agent/issues/1773)）：模型讀附件那條路由的判準，
- * 檔案與圖兩種都認。
- *
- * - **檔案**：`attachmentId` 與 `name` 都要對上。同樣的位元組被不同的人用不同的檔名上傳，各自有一條檔名別名（`files/<前兩碼>/<hex>/<檔名>`），
- *   引用的是哪一條就只算哪一條。
- * - **圖**：只比 `attachmentId`（圖不建檔名別名，模型不經檔案路徑讀圖，這一支給讀圖類的判準用）。
- *
- * @param events - 這條 thread 的 root 日誌（呼叫當下的樣子，不要拿快照）。
- * @param target - 要問的參照。
- */
-export function referencesAttachment(
-  events: readonly SessionEvent[],
-  target:
-    | { readonly kind: 'file'; readonly attachmentId: string; readonly name: string }
-    | { readonly kind: 'image'; readonly attachmentId: string },
-): boolean {
-  for (const found of referencedAttachments(events)) {
-    if (found.kind !== target.kind || found.ref.attachmentId !== target.attachmentId) continue;
-    if (target.kind === 'image') return true;
-    if ((found.ref as FileAttachmentRef).name === target.name) return true;
-  }
-  return false;
-}
-
 const ATTACHMENT_ID = /^sha256:([a-f0-9]{64})$/u;
 
 /**

@@ -1103,13 +1103,10 @@ export class BackgroundSubagentHost {
     try {
       this.#onStatus(items);
     } catch (error) {
-      try {
-        this.#warn?.(
+      this.#warnQuietly(
+        () =>
           `[背景子代理] 現況沒送到主對話：${error instanceof Error ? error.message : String(error)}`,
-        );
-      } catch {
-        // 講不出來也不影響輪次。
-      }
+      );
     }
   }
 
@@ -1406,13 +1403,10 @@ export class BackgroundSubagentHost {
         () => this.#expire(job.runId, running),
         () => {
           const tools = unsettledToolNames(opened.events);
-          try {
-            this.#warn?.(
+          this.#warnQuietly(
+            () =>
               `[背景子代理] ${job.runId} 的一輪到點中止之後還沒收尾，等著還沒落定的工具：${tools.length === 0 ? '（沒有）' : tools.join('、')}`,
-            );
-          } catch {
-            // 講不出來也不影響輪次。
-          }
+          );
         },
       );
       // **輪頭先問，話不進圖**（#633，同 `ThreadPump.#runOnce` 的輪頭檢查）：子代理那一層被閘門擋下時不拋、回合成的空訊息讓圖正常收尾，
@@ -1505,13 +1499,10 @@ export class BackgroundSubagentHost {
     try {
       await this.#sessions.flush(log);
     } catch (error) {
-      try {
-        this.#warn?.(
+      this.#warnQuietly(
+        () =>
           `[背景子代理] ${runId} 結算前的最後一次落盤失敗，續接時狀態可能是舊的或讀不到：${errorChain(error)}`,
-        );
-      } catch {
-        // 講不出來也不影響結算。
-      }
+      );
     }
   }
 
@@ -1526,11 +1517,7 @@ export class BackgroundSubagentHost {
   }
 
   #warnSettle(runId: string, message: string): void {
-    try {
-      this.#warn?.(`[背景子代理] ${runId} 的結算通知沒送到主對話：${message}`);
-    } catch {
-      // 講不出來也不影響輪次。
-    }
+    this.#warnQuietly(() => `[背景子代理] ${runId} 的結算通知沒送到主對話：${message}`);
   }
 
   /** `turn/failed` 寫進這個子代理的日誌之後通知外面（#1536）。拋錯只講一聲，不影響輪次，也不當成「寫不進 turn/failed」。 */
@@ -1547,21 +1534,22 @@ export class BackgroundSubagentHost {
         ...(failure?.requestId !== undefined && { requestId: failure.requestId }),
       });
     } catch (callbackError) {
-      try {
-        this.#warn?.(
+      this.#warnQuietly(
+        () =>
           `[背景子代理] ${job.runId} 的失敗通知講不出去：${callbackError instanceof Error ? callbackError.message : String(callbackError)}`,
-        );
-      } catch {
-        // 講不出來也不影響輪次。
-      }
+      );
     }
   }
 
   #warnFailure(job: Job, message: string): void {
+    this.#warnQuietly(() => `[背景子代理] ${job.runId} 的一輪拉不起來：${message}`);
+  }
+
+  #warnQuietly(message: () => string): void {
     try {
-      this.#warn?.(`[背景子代理] ${job.runId} 的一輪拉不起來：${message}`);
+      this.#warn?.(message());
     } catch {
-      // 講不出來也不影響輪次。
+      // 吞掉。
     }
   }
 

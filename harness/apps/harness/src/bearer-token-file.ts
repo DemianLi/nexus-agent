@@ -16,7 +16,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, stat } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 
-import { publishNewFile } from './atomic-file.js';
+import { isMissing, publishNewFile } from './atomic-file.js';
 import { assertOwnerOnlyMode, PRIVATE_DIR_MODE } from './owner-only.js';
 
 const TOKEN_BYTES = 32;
@@ -28,10 +28,6 @@ export interface BearerTokenFileLabels {
   readonly label: string;
   /** 刪檔重設之後，另一側要做的事，接在「要重設就刪掉它再重啟 serve——」後面。 */
   readonly resetHint: string;
-}
-
-function isMissing(error: unknown): boolean {
-  return (error as NodeJS.ErrnoException | null)?.code === 'ENOENT';
 }
 
 async function readTokenFile(
