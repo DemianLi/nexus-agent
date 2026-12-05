@@ -107,6 +107,8 @@ export function createCompositionApprovalJudge(
           chain: await chainOf(gates),
           name: exec.name,
           ...(owner !== undefined && { owner }),
+          ...(exec.callId !== undefined && exec.callId !== '' && { callId: exec.callId }),
+          ...(around.recheck === true && { recheck: true }),
           channel,
           humanUnavailable,
           policy,

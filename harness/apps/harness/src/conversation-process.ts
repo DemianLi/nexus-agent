@@ -97,7 +97,7 @@ async function main(): Promise<void> {
     const bound: { control?: ConversationControl } = {};
     const sessionLog = compositionSessionLog === undefined ? undefined : createSessionLogLink();
     const approval: { link?: ReturnType<typeof createSessionLogLink> } = {};
-    const openApproval = () => (approval.link = createSessionLogLink(APPROVAL_CALLS_IN_FLIGHT));
+    const openApproval = () => (approval.link ??= createSessionLogLink(APPROVAL_CALLS_IN_FLIGHT));
     const running = await runServe({
       argv: serveArgv,
       log: (line) => console.error(line),
