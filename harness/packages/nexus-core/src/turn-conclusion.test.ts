@@ -9,15 +9,11 @@
 import { AIMessage, ToolMessage } from '@langchain/core/messages';
 import { describe, expect, it } from 'vitest';
 
+import type { Wrapper } from './hooks.fixture.js';
 import { createContainmentMiddleware } from './containment.js';
 import { markToolError, toolErrorOf } from './tool-events.js';
 import { concludeTurn } from './tool-result-meta.js';
 import { settleTurnConclusion } from './turn-conclusion.js';
-
-type Wrapper = (
-  request: unknown,
-  handler: (request: unknown) => Promise<unknown>,
-) => Promise<unknown>;
 
 const wrap = (createContainmentMiddleware() as unknown as { wrapToolCall: Wrapper }).wrapToolCall;
 

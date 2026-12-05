@@ -5,6 +5,7 @@
 import { AIMessage, HumanMessage, ToolMessage } from '@langchain/core/messages';
 import { describe, expect, it } from 'vitest';
 
+import { chat, reply } from './conversation.fixture.js';
 import {
   HISTORY_READ_PAGE_CHARS,
   historyRead,
@@ -17,17 +18,6 @@ import { SessionLog } from './session-log.js';
 import type { SessionEvent } from './session-log.js';
 import { composeSummaryHead } from './summary-head.js';
 import type { SummaryEntryDraft } from './summary-head.js';
-
-function reply(text: string) {
-  return toLoggedMessage(new AIMessage(text));
-}
-
-/** 一輪只講話。 */
-function chat(log: SessionLog, said: string, answered: string): void {
-  log.append('turn/start', { kind: 'message', text: said });
-  log.append('assistant/message', { message: reply(answered) });
-  log.append('turn/end', {});
-}
 
 /** 帶索引的摘要訊息：`pointers` 是到這一筆為止每一筆的範圍。 */
 function indexed(pointers: readonly (readonly [number, number])[], state: string) {

@@ -12,6 +12,7 @@ import { ToolInputParsingException } from '@langchain/core/tools';
 import { Command, GraphInterrupt } from '@langchain/langgraph';
 import { MiddlewareError, ToolInvocationError } from 'langchain';
 import { describe, expect, it, vi } from 'vitest';
+import { wrapperOf, type Wrapper } from './hooks.fixture.js';
 import {
   classifyThrownToolError,
   createContainmentMiddleware,
@@ -31,19 +32,6 @@ import {
   TOOL_OUTCOME_UNKNOWN,
   UNKNOWN_TOOL,
 } from './tool-events.js';
-
-/** middleware 的 `wrapToolCall` 拿出來直接呼叫用的形狀。 */
-type Wrapper = (
-  request: unknown,
-  handler: (request: unknown) => Promise<unknown>,
-) => Promise<unknown>;
-
-/** 從 middleware 上取出 `wrapToolCall`，沒有就當場失敗。 */
-function wrapperOf(middleware: unknown): Wrapper {
-  const wrap = (middleware as { wrapToolCall?: Wrapper }).wrapToolCall;
-  if (wrap === undefined) throw new Error('這個 middleware 沒有 wrapToolCall');
-  return wrap;
-}
 
 /** 一次工具呼叫的假請求。`budgetMs` 給了就當這顆工具宣告了預算。 */
 function requestFor(toolName: string, budgetMs?: number): unknown {

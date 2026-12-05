@@ -192,22 +192,6 @@ export function openModelCall(log: SessionLog, writeStart: () => number): Opened
 }
 
 /**
- * 在一次 `model/start` **已經寫好**的呼叫範圍裡跑 `call`：{@link openModelCall} 接著立刻寫，給手上已經有 `seq` 的呼叫端。
- *
- * @param log - 這次呼叫寫進的日誌。
- * @param modelCall - 這次呼叫的 `model/start` 的 `seq`。
- */
-export function runInModelCall<T>(
-  log: SessionLog,
-  modelCall: number,
-  call: () => T | Promise<T>,
-): Promise<T> {
-  const opened = openModelCall(log, () => modelCall);
-  opened.ensureStarted();
-  return opened.run(call);
-}
-
-/**
  * 此刻所在那次模型呼叫的識別——**只在那次呼叫寫進的就是 `log` 這一份時**才給。還沒寫 `model/start` 的話現在寫
  * （檔頭第 2 條），所以寫不進去會拋。不在任何呼叫範圍裡（標題請求、pump、測試直接叫）一律 `undefined`。
  */

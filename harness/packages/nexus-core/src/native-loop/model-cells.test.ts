@@ -7,38 +7,23 @@
  * root 是「動手」，子代理是委派的描述。
  */
 
-import { AIMessage, HumanMessage } from '@langchain/core/messages';
-import type { BaseMessage } from '@langchain/core/messages';
-import { StateBackend } from 'deepagents';
-import { fakeModel } from '../fixtures.js';
 import { describe, expect, it, vi } from 'vitest';
 
-import { assembleAgent } from '../agent-assembly.js';
-import { fakePlugin, fakeTool } from '../fixtures.js';
-import { foldRegistry } from '../fold.js';
-import { loadPlugins } from '../load.js';
+import { runRootTaskSubagent } from './subagent-run.fixture.js';
+import type { SideCounts } from './cells.fixture.js';
 import { SHARED_WORKSPACE_SERVICE } from '../sandbox.js';
 import type * as ToolListStepModule from '../tool-list-step.js';
 
 type Via = 'native' | 'wrapModelCall';
 
 /** 每一格（照名字）在哪一邊（照請求的第一則訊息）各被叫了幾次，分成兩條路。 */
-const counts = vi.hoisted(
-  () => new Map<string, Map<string, Record<'native' | 'wrapModelCall', number>>>(),
-);
+const counts = vi.hoisted(() => new Map() as SideCounts<Via>);
 
 vi.mock('../tool-list-step.js', async (importOriginal) => {
   const actual = await importOriginal<typeof ToolListStepModule>();
-  const sideOf = (request: unknown): string =>
-    (request as { messages?: readonly BaseMessage[] }).messages?.[0]?.text ?? '';
-  const bump = (name: string, request: unknown, via: Via): void => {
-    let bySide = counts.get(name);
-    if (bySide === undefined) counts.set(name, (bySide = new Map()));
-    const side = sideOf(request);
-    const entry = bySide.get(side) ?? { native: 0, wrapModelCall: 0 };
-    entry[via] += 1;
-    bySide.set(side, entry);
-  };
+  const { bumpSide, sideOf } = await import('./cells.fixture.js');
+  const bump = (name: string, request: unknown, via: Via): void =>
+    bumpSide(counts, name, sideOf(request), via, { native: 0, wrapModelCall: 0 });
   const withToolListStep: typeof actual.withToolListStep = (middleware, step, inner) => {
     const target = middleware as unknown as {
       name: string;
@@ -68,53 +53,23 @@ vi.mock('../tool-list-step.js', async (importOriginal) => {
 
 async function run() {
   counts.clear();
-  const { registry } = await loadPlugins([
-    fakePlugin('tools', (r) => {
-      r.tools.register(fakeTool('alpha'));
-      r.services.provide(SHARED_WORKSPACE_SERVICE, '/shared/');
-    }),
-  ]);
-  const backend = new StateBackend();
   // 只在有設定時才掛的那幾格（backend 下的檔案工具與讀檔續讀、共用區搜尋描述、子代理工具過濾）全打開，名單涵蓋 core 每一顆登記了工具清單那一步的。
-  const params = foldRegistry(registry, {
-    summarization: false,
-    repeatReminder: false,
-    observationPolicy: true,
-    defaultBackend: backend,
-    spillPolicy: {
-      maxInlineTokens: 100_000,
-      store: { saveText: () => Promise.reject(new Error('這條測試不會存')) },
-    },
-    searchOverflow: { limits: { grepMaxMatches: 250, globMaxResults: 100 } },
-    workspaceSearch: true,
-    baseToolNames: ['write_file'],
-    subagentToolFilter: { deny: ['write_file'] },
-    events: registry.dispatch,
-  });
-  const model = fakeModel()
-    .respondWithTools([{ name: 'alpha', args: {}, id: 'root-alpha' }])
-    .respondWithTools([
-      {
-        name: 'task',
-        args: { description: '叫一下 alpha', subagent_type: 'general-purpose' },
-        id: 'root-task',
+  return runRootTaskSubagent({
+    register: (r) => r.services.provide(SHARED_WORKSPACE_SERVICE, '/shared/'),
+    fold: {
+      summarization: false,
+      repeatReminder: false,
+      observationPolicy: true,
+      spillPolicy: {
+        maxInlineTokens: 100_000,
+        store: { saveText: () => Promise.reject(new Error('這條測試不會存')) },
       },
-    ])
-    .respondWithTools([{ name: 'alpha', args: {}, id: 'sub-alpha' }])
-    .respond(new AIMessage('子代理好了'))
-    .respond(new AIMessage('好了'));
-  const agent = assembleAgent({
-    ...params,
-    model,
-    backend: params.backend ?? backend,
-    loop: 'native',
-    events: registry.dispatch,
+      searchOverflow: { limits: { grepMaxMatches: 250, globMaxResults: 100 } },
+      workspaceSearch: true,
+      baseToolNames: ['write_file'],
+      subagentToolFilter: { deny: ['write_file'] },
+    },
   });
-  const state = await agent.invoke(
-    { messages: [new HumanMessage('動手')] },
-    { configurable: { thread_id: 't' } },
-  );
-  return { messages: state.messages };
 }
 
 const ROOT = '動手';

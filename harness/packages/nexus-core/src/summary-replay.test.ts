@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { lastSentRequestOf, noteSentRequest } from './last-sent-request.js';
 import type { SessionLookup } from './registry.js';
 import { SessionLog } from './session-log.js';
+import { conversation } from './summary-rig.fixture.js';
 import {
   createSummarizer,
   DEFAULT_SUMMARIZATION,
@@ -21,17 +22,6 @@ import type { SentHistoryReader } from './summarization.js';
 import { SummaryCutoffTable } from './summary-cutoffs.js';
 import { SUMMARY_ENTRY_INSTRUCTION } from './summary-head.js';
 import { TokenAnchorBook } from './token-estimate.js';
-
-const BIG = '這是一段很長的內容。'.repeat(300);
-const conversation = (): BaseMessage[] => [
-  new HumanMessage(BIG),
-  new AIMessage('一'),
-  new HumanMessage('二'),
-  new AIMessage('三'),
-  new HumanMessage('四'),
-  new AIMessage('五'),
-  new HumanMessage('短問題'),
-];
 
 const SYSTEM = new SystemMessage('送出去的系統提示。');
 const TOOLS = [{ type: 'function', function: { name: 'echo', parameters: {} } }];

@@ -65,9 +65,6 @@ import { toolNameOfCall } from './tool-call-step.js';
 import { TOOL_ERROR_PREFIX } from './tool-events.js';
 import type { CoreToolListener, PipelineExecuteResult, PipelineResult } from './tool-pipeline.js';
 
-/** 檔案工具失敗標成錯誤的名字常數：不對應 stack 裡任何一格，監聽者也不帶名字；`@nexus/core` 主入口轉出它。 */
-export const FS_TOOL_ERRORS_MIDDLEWARE_NAME = 'nexusFsToolErrors';
-
 /** fence 擋下一次變更的碼。dsh `FsErrorCode` 的同名成員。 */
 export const FS_SANDBOX_DENIED = 'FS_SANDBOX_DENIED';
 

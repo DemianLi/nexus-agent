@@ -88,6 +88,7 @@ import type { EventDispatcher, EventListenerInfo, Events } from './events.js';
 import { waitedSince } from './human-input.js';
 import { formatOrigin } from './plugin.js';
 import { callThreadId, toolCallSessionAddress } from './session-address.js';
+import { deepFreeze } from './session-log.js';
 import type { SessionAddress } from './session-address.js';
 import {
   createToolCallStepMiddleware,
@@ -300,15 +301,6 @@ declare module './events.js' {
 export interface PipelineRequest {
   readonly toolCall: { readonly id?: string; readonly name: string; readonly args?: unknown };
   readonly runtime?: { readonly configurable?: unknown; readonly signal?: AbortSignal | undefined };
-}
-
-/** 遞迴凍結。 */
-function deepFreeze<T>(value: T): T {
-  if (typeof value === 'object' && value !== null && !Object.isFrozen(value)) {
-    Object.freeze(value);
-    for (const child of Object.values(value)) deepFreeze(child);
-  }
-  return value;
 }
 
 /**

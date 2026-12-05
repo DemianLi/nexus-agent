@@ -122,11 +122,6 @@ export const READ_MAX_BYTES = 50 * 1024;
  */
 export const READ_MAX_LINE_LENGTH = 2000;
 
-/** 被截斷的行接的後綴，措辭同 dsh（`read-render.ts:69-71`）。 */
-export function readLineTruncationSuffix(maxLineLength: number = READ_MAX_LINE_LENGTH): string {
-  return `... (line truncated to ${maxLineLength} chars)`;
-}
-
 /**
  * 一次 `read_file` 要 backend 建的那一頁（[#1530](https://github.com/DemianLi/nexus-agent/issues/1530)）。
  * `offset` 從 0 起算（同基座），`limit` 是工具的 `limit`（已套預設與上限）。
