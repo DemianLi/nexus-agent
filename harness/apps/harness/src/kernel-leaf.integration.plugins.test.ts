@@ -569,6 +569,10 @@ describe.skipIf(BIN === undefined)(
           serveArgs: ['--workspace', workspace],
         });
         opened.push(paired);
+        const events = await paired.client.openEvents(paired.thread);
+        await paired.client.runStart(paired.thread, '你好');
+        await foldTurn(events);
+        await events.return?.(undefined);
         await until(
           'memory 來源的警告',
           () => paired.leafLog().includes('來源 "/MEMORY.md" 不在 /shared/ 底下'),
