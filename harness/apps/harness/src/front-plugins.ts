@@ -10,6 +10,7 @@
  * @module
  */
 
+import { refusedResponse } from './front-forward.js';
 import type { FrontForwarder } from './front-forward.js';
 import type { LiveRowBinding } from './plugin-live-versions.js';
 import { internalThreadPath } from './wire-handler.js';
@@ -110,8 +111,7 @@ export class FrontPluginBindings {
         tracked.socket,
       );
       if (!response.ok) {
-        await response.body?.cancel();
-        throw new Error(`對話行程回 ${String(response.status)}`);
+        throw await refusedResponse(response);
       }
       const body = (await response.json()) as { bindings?: unknown };
       bindings = Array.isArray(body.bindings) ? body.bindings.filter(isBinding) : [];

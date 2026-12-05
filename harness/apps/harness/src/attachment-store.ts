@@ -52,7 +52,7 @@
 
 import { createHash, randomBytes } from 'node:crypto';
 import { chmod, link, mkdir, open, readFile, rename, stat, unlink } from 'node:fs/promises';
-import { constants, createReadStream } from 'node:fs';
+import { constants } from 'node:fs';
 import { dirname, join, parse, resolve } from 'node:path';
 
 import { ATTACHMENTS_MODEL_PREFIX } from '@nexus/core';
@@ -64,6 +64,7 @@ import { ThreadScopedAttachmentBackend } from './attachment-route.js';
 import type { AttachmentScope } from './attachment-route.js';
 import type { SandboxModeSource } from './contained-backend.js';
 import { CompressionLimiter } from './compression-limiter.js';
+import { digestFile } from './file-digest.js';
 import { probeImageHeader } from './image-intake.js';
 import { DEFAULT_NORMALIZATION_POLICY, prepareImage } from './image-normalization.js';
 import type { ImageSubmission, PreparedImage } from './image-normalization.js';
@@ -668,9 +669,7 @@ export class AttachmentStore {
 
   /** 串流重算既有物件的摘要（檔案可以很大，不整份讀進記憶體）。 */
   async #verifyObject(path: string, expectedSha256: string): Promise<void> {
-    const hash = createHash('sha256');
-    for await (const chunk of createReadStream(path)) hash.update(chunk as Uint8Array);
-    if (hash.digest('hex') !== expectedSha256) {
+    if ((await digestFile(path)).sha256 !== expectedSha256) {
       throw new AttachmentError(
         `既有物件的內容對不上它的雜湊（sha256:${expectedSha256}），不拿來去重`,
         'ATTACHMENT_CORRUPT',

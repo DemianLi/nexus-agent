@@ -120,12 +120,15 @@ export function encodeRequest(request: SpawnerRequest): Buffer {
   ]);
 }
 
-class Reader {
+export class Reader {
   private offset = 0;
-  constructor(private readonly buf: Buffer) {}
+  constructor(
+    private readonly buf: Buffer,
+    private readonly failure: new (message: string) => Error,
+  ) {}
 
   private need(n: number): void {
-    if (this.buf.length - this.offset < n) throw new SpawnerProtocolError('框被截斷');
+    if (this.buf.length - this.offset < n) throw new this.failure('框被截斷');
   }
 
   u8(): number {
@@ -152,14 +155,20 @@ class Reader {
     return value;
   }
 
+  pick<T>(table: readonly T[], base: number, what: string): T {
+    const value = table[this.u8() - base];
+    if (value === undefined) throw new this.failure(`不認得的${what}`);
+    return value;
+  }
+
   end(): void {
-    if (this.offset !== this.buf.length) throw new SpawnerProtocolError('框尾有多餘的內容');
+    if (this.offset !== this.buf.length) throw new this.failure('框尾有多餘的內容');
   }
 }
 
 /** 解一框事件的內容（不含長度前綴）。截斷、框尾有多餘內容、不認得的事件或失敗種類都丟 {@link SpawnerProtocolError}。 */
 export function decodeEvent(payload: Buffer): SpawnerEvent {
-  const r = new Reader(payload);
+  const r = new Reader(payload, SpawnerProtocolError);
   let event: SpawnerEvent;
   switch (r.u8()) {
     case EV_UNAVAILABLE:

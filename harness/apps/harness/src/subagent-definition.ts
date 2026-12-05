@@ -14,13 +14,7 @@ import type { NexusSubAgent } from '@nexus/core';
 
 import { findModelEntry } from './model-catalog.js';
 import type { ModelEntry } from './model-catalog.js';
-import { SUPPORTED_EFFORTS } from './subagent-model-selection.js';
-
-/** 一顆條目宣告過的推理等級名。 */
-function declaredEfforts(entry: ModelEntry): string[] {
-  const efforts = entry.reasoningEfforts;
-  return efforts === undefined || efforts === false ? [] : Object.keys(efforts);
-}
+import { declaredEfforts, SUPPORTED_EFFORTS } from './subagent-model-selection.js';
 
 /**
  * 造註冊時用的驗證函式。

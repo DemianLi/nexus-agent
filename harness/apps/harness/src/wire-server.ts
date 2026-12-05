@@ -45,7 +45,7 @@ import { Readable } from 'node:stream';
 import compressionMiddleware from 'compression';
 import Negotiator from 'negotiator';
 import type { WireHandler } from './wire-handler.js';
-import { MAX_MISSED_HEARTBEATS, WireMux } from './wire-mux.js';
+import { MAX_MISSED_HEARTBEATS, pathnameOf, WireMux } from './wire-mux.js';
 import type { WireMuxHandler } from './wire-mux.js';
 import { wireRequestBodyMode } from './wire-handler.js';
 import { MAX_TIMER_DELAY_MS } from '@nexus/timeout';
@@ -430,14 +430,6 @@ async function writeResponse(
 export interface WarnedRequest {
   readonly method: string;
   readonly path: string;
-}
-
-/**
- * 原始請求目標 → pathname：**在 `?` 與 `#` 前切開，不解析**。最後一道防線本來就會收到畸形的網址，`new URL()` 自己會拋，
- * 拋了這一行就印不出來；用切的，畸形的也有結果，而 query 裡的權杖一個字都進不來。
- */
-export function pathnameOf(target: string | undefined): string {
-  return (target ?? '').split(/[?#]/u, 1)[0] ?? '';
 }
 
 export async function startWireServer(options: StartWireServerOptions): Promise<WireServer> {

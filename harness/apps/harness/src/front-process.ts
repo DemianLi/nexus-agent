@@ -10,24 +10,17 @@
  * @module
  */
 
-import { Writable } from 'node:stream';
-
 import { FrontFeed } from './front-feed.js';
 import { FrontPluginBindings } from './front-plugins.js';
 import { FrontForwarder } from './front-forward.js';
 import { FrontTurnFailures } from './front-turn-failures.js';
 import { takeFrontArgv } from './process-launcher.js';
 import { installServeProcessLifecycle, runServe } from './serve-run.js';
+import { claimStdoutForFrames } from './stdout-frames.js';
 import { SupervisorClient } from './supervisor-client.js';
 
 async function main(): Promise<void> {
-  const stdoutWrite = process.stdout.write.bind(process.stdout);
-  const frames = new Writable({
-    write(chunk: Buffer, _encoding, callback) {
-      stdoutWrite(chunk, (error) => callback(error ?? null));
-    },
-  });
-  process.stdout.write = process.stderr.write.bind(process.stderr) as typeof process.stdout.write;
+  const frames = claimStdoutForFrames();
 
   const lifecycle = installServeProcessLifecycle();
   const forwarder = new FrontForwarder();
