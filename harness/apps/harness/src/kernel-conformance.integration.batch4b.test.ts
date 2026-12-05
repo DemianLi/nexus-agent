@@ -46,7 +46,6 @@ function threadSourceBindings(release: boolean): () => Bindings {
     const live = new Set<object>();
     const log = new SessionLog('conformance-thread');
     return {
-      // 有圍堵的 thread 走得到的那一整套：圍堵在、政策服務在。
       threadServices: {
         [FS_CONTAINMENT_SERVICE]: {},
         [SANDBOX_POLICY_SERVICE]: { thread: {}, initialMode: 'workspace-write' },

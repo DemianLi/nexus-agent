@@ -1,9 +1,10 @@
 /**
- * `v2` 插件交值回宿主的每一種接法，各一份輸入輸出的 schema（[#3590](https://github.com/DemianLi/nexus-agent/issues/3590)，設計
+ * `v2` 插件在 handle 與逐條 thread（`ToolThread`）上登記給宿主的接法裡有 schema 的那幾種，各一份輸入輸出的 schema（設計
  * `docs/design/plugin-contract-and-kernel.md` 14.2 第 4 項）。manifest 的 `hooks` 引用這裡的物件，不另寫一份；新一致性套件
  * （`kernel-conformance.ts` 的 `hooks-schema`）拿它驗插件實際交出的值。
  *
- * hook 是宿主在對話的某個點拿插件的回呼回傳值或規則去用的接法；行程內事件是 manifest `subscribes` 列的名字，同樣要在 `hooks` 宣告。
+ * hook 是插件登記給宿主的回呼（宿主在對話的某個點叫它）或值（閘門規則、字串的提示詞段）；行程內事件是 manifest `subscribes`
+ * 列的名字，同樣要在 `hooks` 宣告。
  *
  * | 名字 | 插件從哪裡接 |
  * | --- | --- |
@@ -84,13 +85,12 @@ const gateRule = z.discriminatedUnion('decision', [
   }),
 ]);
 
-/** 工具派發往外交的結果：`next()` 交回的那一份原樣往外傳也要合，所以多的鍵放行。 */
 const toolResult = z.looseObject({
   kind: z.enum(['message', 'command']),
   isError: z.boolean(),
 });
 
-/** 每一種接法的輸入輸出。鍵就是 manifest `hooks` 的鍵。 */
+/** 有 schema 的接法的輸入輸出。鍵就是 manifest `hooks` 的鍵。 */
 export const HOOKS = {
   'agentLoop/preStep': {
     input: z.tuple([

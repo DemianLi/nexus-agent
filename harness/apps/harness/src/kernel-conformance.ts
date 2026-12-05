@@ -10,7 +10,7 @@
  * | `manifest` | manifest 在場、通過 `validateManifest`；葉子的設定 schema 就是 manifest 的 `config`（1、5） |
  * | `handles` | 內核指名的 handle 與插件 `apply` 實際拿到的，正好是 `consumes` 加 `log`，宣告了 `subscribes` 的再加 `events`：只拿到宣告過的（1、6） |
  * | `config` | 設定裡有 schema 不認得的鍵，那一列報 `failed`、什麼都沒登記（5） |
- * | `hooks-schema` | 插件交給宿主的每個 hook 與事件回呼都在 manifest `hooks` 宣告，拿樣本叫過之後，交出的值合那份 schema（4、第 12 節；`kernel-conformance-hooks.ts`） |
+ * | `hooks-schema` | 插件在 handle 與 `ToolThread` 上登記的 hook 回呼與值、訂閱的事件都在 manifest `hooks` 宣告，宣告的是 `HOOKS` 裡那一份；拿 target 給的樣本叫過回呼，樣本合輸入、交出的值合輸出（4、第 12 節；`kernel-conformance-hooks.ts`） |
  * | `unload` | 掛上後有活資源、報 `applied`、內核判 Active；卸載時 `signal` abort、活資源回到掛載前、報 `disposed`（2） |
  * | `missing` | 內核這一側沒有提供者時，那一列停在等待：不 apply、不拋、不卡住（3） |
  * | `stale` | 舊世代送來的 `failed` 被內核丟掉；新世代的世代號較大，那一列照樣起來而且有登記（7） |
@@ -199,8 +199,7 @@ async function mount(
     readonly config?: Record<string, unknown>;
     readonly hold?: boolean;
     readonly composition?: CompositionOverride;
-    /** 在 handle 工廠外面包一層，用來攔插件的登記。 */
-    readonly wrap?: (
+    readonly tapHandles?: (
       handles: Readonly<Record<string, HandleFactory>>,
     ) => Readonly<Record<string, HandleFactory>>;
   },
@@ -243,7 +242,7 @@ async function mount(
   opened.composition.push(one);
   const leaf = await TestLeaf.join(one.pairSocket, {
     plugins,
-    handles: options.wrap?.(handles) ?? handles,
+    handles: options.tapHandles?.(handles) ?? handles,
     hold: options.hold,
     onProvide: counted.onProvide,
   });
@@ -384,7 +383,7 @@ export async function checkKernelConformance(
         {
           host: hosted,
           composition,
-          wrap: (handles) => (recorder = recordHooks(handles)).handles,
+          tapHandles: (handles) => (recorder = recordHooks(handles)).handles,
         },
         opened,
       );

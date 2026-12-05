@@ -42,7 +42,6 @@ const roots: string[] = [];
 afterAll(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
-/** 一份只有 `AGENTS.md` 的工作區，讓 agent-instructions 有東西可注入。 */
 function workspace(): string {
   const root = mkdtempSync(join(tmpdir(), 'nexus-batch1-'));
   roots.push(root);

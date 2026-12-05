@@ -1,5 +1,3 @@
-/** 一致性整合測試給 `hooks-schema` 格的樣本。 */
-
 export function toolExec(name: string, extra: Record<string, unknown> = {}) {
   return { name, callId: 'conformance-call', args: {}, ...extra };
 }

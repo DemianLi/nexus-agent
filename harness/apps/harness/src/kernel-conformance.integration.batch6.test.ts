@@ -11,7 +11,6 @@ import type { RowScope } from './kernel-leaf.js';
 
 const GUARD = { timeout: 120_000 };
 
-/** 真的 stdio 假伺服器：`hooks-schema` 格要它連得上，閘門規則、工具守衛與提示詞段才交得出值。 */
 const CONFIG = {
   serverName: 'srv',
   connection: {

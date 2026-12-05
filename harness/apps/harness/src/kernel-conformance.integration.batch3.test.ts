@@ -67,7 +67,6 @@ const bindingsOf: Record<string, () => Bindings> = {
         fs: () => ({ forThread: () => undefined, hasContainment: () => true }),
         commands: (scope) => ({ register: () => items.take(scope) }),
         projections: (scope) => ({ register: () => items.take(scope) }),
-        // 掛上時就把 root 日誌接上帳本，並照 `/permission` 的順序寫一次核准政策切換，下一步才有通知可發。
         sessionLookup: (scope) => ({
           forCall: () => ({ kind: 'ok', log }),
           join: (participant: (subject: unknown) => unknown) => {

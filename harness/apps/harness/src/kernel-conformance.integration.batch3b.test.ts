@@ -41,7 +41,6 @@ const roots: string[] = [];
 afterAll(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
-/** 一份只有 `demo` 這個技能的工作區。 */
 function skillRoot(): string {
   const root = mkdtempSync(join(tmpdir(), 'nexus-batch3b-'));
   roots.push(root);

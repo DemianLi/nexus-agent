@@ -1,16 +1,3 @@
-/**
- * 一致性套件的 `hooks-schema` 格（`kernel-conformance.ts`，14.2 第 4 項）：攔下插件經 handle 與逐條 thread 的接法交給宿主的回呼與值，
- * 拿樣本輸入叫每個回呼，照 manifest `hooks` 的 schema 驗輸入與插件實際交出的值。接法的名字與 schema 見 `@nexus/sdk` 的 `hooks.ts`。
- *
- * 紅的情況：登記了 manifest 沒宣告的接法；宣告了而沒量到值（沒登記、沒有樣本、回呼只回空）；宣告的 schema 不是 SDK 的那一份；
- * `subscribes` 的事件沒在 `hooks`；樣本不合輸入；交出的值不合輸出。
- *
- * **攔得到的只有這些**：`agentLoop.preStep`、`events.on`、`tools` 的 `onResult`、`gate`、`gateRules`、`threadSource`，以及
- * `ToolThread` 的 `on`、`section`、`admit`、`gate`、`gateRules`。工具本體、命令、投影、會話參與者與服務呼叫不歸這一格。
- *
- * @module
- */
-
 import { HOOKS, NO_VALUE } from '@nexus/sdk';
 import type { HookContract, Manifest } from '@nexus/sdk';
 
@@ -18,7 +5,7 @@ import type { HandleFactory } from './kernel-leaf.js';
 
 /** 套件叫回呼要用的東西，由 target 的 `bindings()` 一起交。 */
 export interface HookFixtures {
-  /** 鍵是接法的名字，每一項是一次呼叫的引數序列。要讓回呼交得出值。 */
+  /** 鍵是接法的名字，每一項是一次呼叫的引數序列。輸出不是 `NO_VALUE` 的接法，樣本要讓回呼交得出值。 */
   readonly samples?: Readonly<Record<string, readonly (readonly unknown[])[]>>;
   /** 逐條 thread 的來源用 `thread.services.get()` 拿得到的東西。 */
   readonly threadServices?: Readonly<Record<string, unknown>>;
@@ -36,11 +23,6 @@ type ThreadSource = (thread: unknown) => unknown;
 
 export interface HookRecorder {
   readonly handles: Readonly<Record<string, HandleFactory>>;
-  /**
-   * 叫過每一個逐條 thread 的來源、每一個回呼，驗交出的值；最後跑來源交的 `onDispose`。
-   *
-   * @returns 不合格的地方；空陣列是全過。
-   */
   verify(manifest: Manifest, fixtures: HookFixtures): Promise<string[]>;
 }
 
@@ -159,8 +141,7 @@ export function recordHooks(handles: Readonly<Record<string, HandleFactory>>): H
 
     const disposers: (() => unknown)[] = [];
     const registered = new Set<string>();
-    // 值不合、樣本不合或回呼拋錯的也算量過：那幾條已經報了，不再補一句「沒量到值」。
-    const measured = new Set<string>();
+    const accounted = new Set<string>();
     try {
       for (const source of sources) {
         await openThread(source, fixtures, disposers).catch((error: unknown) => {
@@ -179,9 +160,9 @@ export function recordHooks(handles: Readonly<Record<string, HandleFactory>>): H
           const parsed = contract.output.safeParse(given);
           if (!parsed.success) {
             problems.push(`${name} 交出的值不合輸出 schema：${parsed.error.message}`);
-            measured.add(name);
+            accounted.add(name);
           } else if (contract.output === NO_VALUE || isValue(given)) {
-            measured.add(name);
+            accounted.add(name);
           }
         };
         if ('value' in entry) {
@@ -192,14 +173,14 @@ export function recordHooks(handles: Readonly<Record<string, HandleFactory>>): H
           const input = contract.input.safeParse([...args]);
           if (!input.success) {
             problems.push(`${name} 的樣本不合輸入 schema：${input.error.message}`);
-            measured.add(name);
+            accounted.add(name);
             continue;
           }
           try {
             check(await entry.callback(...args));
           } catch (error) {
             problems.push(`${name} 的回呼拋錯：${messageOf(error)}`);
-            measured.add(name);
+            accounted.add(name);
           }
         }
       }
@@ -208,7 +189,7 @@ export function recordHooks(handles: Readonly<Record<string, HandleFactory>>): H
     }
     for (const name of Object.keys(declared)) {
       if (!registered.has(name)) problems.push(`宣告了 ${name} 卻沒有接`);
-      else if (!measured.has(name)) {
+      else if (!accounted.has(name)) {
         problems.push(`宣告了 ${name} 卻沒量到值：要有樣本讓回呼交出值`);
       }
     }
