@@ -1549,15 +1549,16 @@ fn a_forked_log_may_only_repeat_the_approvals_in_its_source() {
         payload["sourceDirectory"] = "..".into();
     });
     assert!(unseeded.is_ok(), "用不到的來源名不檢查");
-    let mut garbled = log_names(&rig);
-    garbled["header"] = "not json\n".into();
-    garbled["sourceDirectory"] = "parent".into();
-    let log = leaf.call_log(200, "log_open", garbled);
-    let refused = match log {
-        Ok(log) => append(&mut leaf, 201, &log, &log_event(0, "turn/start")).is_err(),
-        Err(_) => true,
-    };
-    assert!(refused);
+    let mut unparsed = log_names(&rig);
+    unparsed["header"] = concat!(
+        r#"{"type":"session","version":56,"id":"t","createdAt":1,"#,
+        r#""isSeeded":true,"parentSession":"parent","cwd":"\ud800"}"#,
+        "\n"
+    )
+    .into();
+    unparsed["sourceDirectory"] = "parent".into();
+    let log = leaf.call_log(200, "log_open", unparsed).unwrap();
+    refused_because(append(&mut leaf, 201, &log, &inherited));
 
     let child = open(&mut leaf, "c8", &|_, _| {}).unwrap();
     append(&mut leaf, 106, &child, &log_event(0, "turn/start")).unwrap();
