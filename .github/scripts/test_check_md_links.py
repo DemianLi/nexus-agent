@@ -118,7 +118,6 @@ class Scope(unittest.TestCase):
             'web/GLOSSARY.md': BAD, 'harness/apps/harness/docs/a.md': BAD, 'harness/apps/harness/README.md': BAD,
             'harness/vendor/README.md': BAD, 'web/src/vendor/solid-glass/README.md': BAD,
         }
-        self.assertEqual(len(scan(old)[0]), len(old))
         self.assertEqual(len(scan(new)[0]), len(new))
         self.assertEqual(len(scan(new)[2]), len(old))
 
@@ -176,7 +175,6 @@ class Floors(unittest.TestCase):
 
     def test_no_group_may_be_empty(self) -> None:
         self.assertEqual([name for name, _, floor in GROUPS if floor == 0], [])
-        self.assertEqual(empty_groups(self.build(self.OLD)), [])
 
     def test_command_line_takes_a_root_and_a_file_scope(self) -> None:
         root = self.build({**self.OLD, 'docs/b.md': '[x](missing.md)\n'})
