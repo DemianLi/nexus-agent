@@ -56,6 +56,7 @@ import {
   definePluginV2,
   defineProvide,
   defineSubscribes,
+  defineHooks,
 } from '@nexus/sdk/v2';
 import type { EventsHandle } from '@nexus/sdk/v2';
 import { foldTurn, initialTurnFold } from '@nexus/session';
@@ -215,6 +216,7 @@ export const manifest = defineManifestV2({
   version: '0.7.0',
   owner: '平台團隊',
   contract: 'v2',
+  hooks: defineHooks('tools/pre-execute', 'tools/execute', 'agent/turn-stopping'),
   provides: [provided],
   consumes: [tools],
   config: Config,

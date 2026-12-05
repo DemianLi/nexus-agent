@@ -190,7 +190,7 @@ import type {
   CommandRegistry,
   CommandResult,
 } from '@nexus/commands';
-import { defineHandle, defineManifestV2, definePluginV2 } from '@nexus/sdk/v2';
+import { defineHandle, defineManifestV2, definePluginV2, defineHooks } from '@nexus/sdk/v2';
 import type {
   SessionEvent,
   SessionLog,
@@ -776,6 +776,7 @@ export const manifest = defineManifestV2({
   version: '0.6.0',
   owner: '平台團隊',
   contract: 'v2',
+  hooks: defineHooks('thread:agent/pre-step', 'thread:section'),
   provides: [],
   consumes: [tools, commands, sessionLookup, approvalChannel],
   config: planModeConfigSchema,

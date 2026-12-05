@@ -133,7 +133,7 @@ import type {
 } from '@nexus/agent-loop';
 import { AGENT_INSTRUCTIONS_BUDGET_NOTICE, INSTRUCTION_FILE_CANDIDATES } from '@nexus/fs';
 import type { FsLookup, FsLookupService } from '@nexus/fs';
-import { defineHandle, defineManifestV2, definePluginV2 } from '@nexus/sdk/v2';
+import { defineHandle, defineManifestV2, definePluginV2, defineHooks } from '@nexus/sdk/v2';
 import { adaptBackendProtocol } from 'deepagents';
 import type { AnyBackendProtocol } from 'deepagents';
 import { z } from 'zod';
@@ -382,6 +382,7 @@ export const manifest = defineManifestV2({
   version: '0.1.0',
   owner: '平台團隊',
   contract: 'v2',
+  hooks: defineHooks('agentLoop/preStep'),
   provides: [],
   consumes: [agentLoop, fs],
   config: agentInstructionsConfigSchema,

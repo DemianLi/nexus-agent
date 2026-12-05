@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import {
   manifest as agentInstructionsManifest,
   plugin as agentInstructions,
@@ -7,9 +11,12 @@ import { manifest as echoManifest, plugin as echo } from '@nexus/plugin-echo';
 import { manifest as memoryManifest, plugin as memory } from '@nexus/plugin-memory';
 import { manifest as timeContextManifest, plugin as timeContext } from '@nexus/plugin-time-context';
 import { leafShapeOf } from '@nexus/sdk/v2';
-import { describe, expect, it } from 'vitest';
+import { FilesystemBackend } from 'deepagents';
+import { afterAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 
 import { BIN } from './kernel-composition-testkit.js';
+import { preStepArgs } from './kernel-conformance-hooks.testkit.js';
 import { checkKernelConformance } from './kernel-conformance.js';
 import type { KernelConformanceTarget } from './kernel-conformance.js';
 import type { RowScope } from './kernel-leaf.js';
@@ -30,6 +37,18 @@ function registry() {
 }
 
 type Bindings = ReturnType<KernelConformanceTarget['bindings']>;
+
+const roots: string[] = [];
+afterAll(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+/** 一份只有 `AGENTS.md` 的工作區，讓 agent-instructions 有東西可注入。 */
+function workspace(): string {
+  const root = mkdtempSync(join(tmpdir(), 'nexus-batch1-'));
+  roots.push(root);
+  writeFileSync(join(root, 'AGENTS.md'), '照做。\n');
+  return root;
+}
 
 const bindingsOf: Record<string, () => Bindings> = {
   echo: () => {
@@ -61,9 +80,19 @@ const bindingsOf: Record<string, () => Bindings> = {
     return {
       handles: {
         agentLoop: (scope) => ({ preStep: () => items.take(scope) }),
-        fs: () => ({ forCall: () => ({ kind: 'not-attached' }) }),
+        fs: () => ({
+          forCall: () => ({
+            kind: 'ok',
+            address: { kind: 'root' },
+            fs: {
+              backend: () => new FilesystemBackend({ rootDir: workspace(), virtualMode: true }),
+              sharedWorkspacePrefix: () => undefined,
+            },
+          }),
+        }),
       },
       residue: () => items.live.size,
+      samples: { 'agentLoop/preStep': [preStepArgs()] },
     };
   },
   'time-context': () => {
@@ -74,6 +103,7 @@ const bindingsOf: Record<string, () => Bindings> = {
         sessionLookup: () => ({ forCall: () => ({ kind: 'not-attached' }) }),
       },
       residue: () => items.live.size,
+      samples: { 'agentLoop/preStep': [preStepArgs()] },
     };
   },
 };
@@ -101,7 +131,7 @@ describe.skipIf(BIN === undefined)(
   GUARD,
   () => {
     for (const target of TARGETS) {
-      it(`${target.row}（contract: v2）八格全綠，而且真的跑了`, async () => {
+      it(`${target.row}（contract: v2）九格全綠，而且真的跑了`, async () => {
         const result = await checkKernelConformance({
           row: target.row,
           manifest: target.manifest,
@@ -126,6 +156,57 @@ describe.skipIf(BIN === undefined)(
         expect(result.ran).toBe(true);
         expect(result.failures.map((failure) => failure.check)).toContain('unload');
         expect(result.failures.map((failure) => failure.message).join('\n')).toContain('掛不上來');
+      });
+
+      it('time-context 交出不合 schema 的注入訊息 → hooks-schema 紅並指名那一列', async () => {
+        const shape = leafShapeOf(timeContext);
+        const result = await checkKernelConformance({
+          row: 'time-context',
+          manifest: timeContextManifest,
+          plugin: {
+            ...shape,
+            apply: (handles: never, config: never, signal: AbortSignal) => {
+              const given = handles as unknown as Parameters<typeof timeContext.apply>[0];
+              return shape.apply(
+                {
+                  ...given,
+                  agentLoop: {
+                    preStep: (name: string) =>
+                      given.agentLoop.preStep(name, () => [{ content: 42 as never }]),
+                  },
+                } as never,
+                config,
+                signal,
+              );
+            },
+          },
+          config: {},
+          bindings: bindingsOf['time-context']!,
+        });
+        expect(result.failures.map((failure) => failure.check)).toEqual(['hooks-schema']);
+        expect(result.failures[0]?.message).toContain('列 time-context');
+        expect(result.failures[0]?.message).toContain('agentLoop/preStep 交出的值不合輸出 schema');
+      });
+
+      it('manifest 少宣告接了的 hook、或換成另一份 schema → hooks-schema 紅', async () => {
+        const check = (hooks: unknown) =>
+          checkKernelConformance({
+            row: 'time-context',
+            manifest: { ...timeContextManifest, hooks },
+            plugin: leafShapeOf(timeContext),
+            config: {},
+            bindings: bindingsOf['time-context']!,
+          });
+        const undeclared = await check({});
+        expect(undeclared.failures.map((failure) => failure.message)).toEqual([
+          '列 time-context：接了 manifest.hooks 沒宣告的 agentLoop/preStep',
+        ]);
+        const loose = await check({
+          'agentLoop/preStep': { input: z.unknown(), output: z.unknown() },
+        });
+        expect(loose.failures.map((failure) => failure.message)).toEqual([
+          '列 time-context：manifest.hooks 的 agentLoop/preStep 不是 @nexus/sdk 的 HOOKS 那一份',
+        ]);
       });
 
       it('dispose 漏收一個 effect（登記了卻沒交 disposer）→ unload 紅，指名活資源沒回到掛載前', async () => {

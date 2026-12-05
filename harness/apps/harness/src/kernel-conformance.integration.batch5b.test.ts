@@ -21,6 +21,7 @@ import type { CordisRoot } from './cordis-root.js';
 import { foldTurn } from './fixtures.js';
 import { BIN, Composition, until } from './kernel-composition-testkit.js';
 import { checkKernelConformance } from './kernel-conformance.js';
+import { stepPayload, toolExec } from './kernel-conformance-hooks.testkit.js';
 import type { KernelConformanceTarget } from './kernel-conformance.js';
 import type { RowScope } from './kernel-leaf.js';
 import { createKernelLeaf } from './kernel-leaf-host.js';
@@ -94,6 +95,26 @@ function bindings(root: string): Bindings {
       }),
     },
     residue: () => live.size + born - disposed.size,
+    threadServices: { [WORKSPACE_ROOT_SERVICE]: root },
+    samples: {
+      'tools/pre-execute': [
+        [
+          toolExec('write_file', { agent: { kind: 'root' }, thread: 'conformance-thread' }),
+          () => Promise.resolve({ kind: 'allow' }),
+        ],
+      ],
+      'tools/execute': [
+        [
+          toolExec('write_file', {
+            args: { file_path: '/a.txt', content: 'x' },
+            agent: { kind: 'root' },
+            thread: 'conformance-thread',
+          }),
+          () => Promise.resolve({ kind: 'message', content: 'ok', isError: false }),
+        ],
+      ],
+      'agent/turn-stopping': [[stepPayload()]],
+    },
   };
 }
 
@@ -118,7 +139,7 @@ describe.skipIf(BIN === undefined)(
       };
     };
 
-    it('workspace-changes（contract: v2）八格全綠，而且真的跑了', async () => {
+    it('workspace-changes（contract: v2）九格全綠，而且真的跑了', async () => {
       const result = await checkKernelConformance(target());
       expect(result.failures).toEqual([]);
       expect(result.ran).toBe(true);

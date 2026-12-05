@@ -71,7 +71,6 @@ const PENDING = [
   'row:live-model [row-form]',
   'row:cli-script [row-form]',
   'row:history-source [row-form]',
-  'suite:events-schema [suite]',
   'suite:config-form [suite]',
 ];
 

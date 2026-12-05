@@ -13,7 +13,7 @@
 import type { Tool } from '@modelcontextprotocol/client';
 import { CHANNEL_SERVICE } from '@nexus/approval-channel';
 import type { ApprovalChannel } from '@nexus/approval-channel';
-import { defineHandle, defineManifestV2, definePluginV2 } from '@nexus/sdk/v2';
+import { defineHandle, defineManifestV2, definePluginV2, defineHooks } from '@nexus/sdk/v2';
 import {
   FIRST_CONNECT_WAIT_MS,
   MCP_CREDENTIALS_SERVICE,
@@ -624,6 +624,7 @@ export const manifest = defineManifestV2({
   version: '0.6.0',
   owner: '平台團隊',
   contract: 'v2',
+  hooks: defineHooks('tools:gateRules', 'thread:admit', 'thread:section'),
   provides: [],
   consumes: [tools],
   config: mcpConfigSchema,

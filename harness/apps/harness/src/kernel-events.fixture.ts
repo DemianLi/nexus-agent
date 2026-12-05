@@ -1,6 +1,12 @@
 import { tool } from '@langchain/core/tools';
 import type { Events } from '@nexus/core';
-import { defineHandle, defineManifestV2, definePluginV2, defineSubscribes } from '@nexus/sdk/v2';
+import {
+  defineHandle,
+  defineHooks,
+  defineManifestV2,
+  definePluginV2,
+  defineSubscribes,
+} from '@nexus/sdk/v2';
 import type { ToolRegistry } from '@nexus/tools';
 import { z } from 'zod';
 
@@ -33,6 +39,7 @@ export const manifest = defineManifestV2({
   reload: { code: 'restart', config: 'next-thread' },
   capabilities: [],
   contract: 'v2',
+  hooks: defineHooks('tools/pre-execute', 'tools/execute', 'agent/turn-stopping', 'tools/result'),
   subscribes,
 });
 

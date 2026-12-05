@@ -86,7 +86,13 @@ import {
 import type { FsContainment, SandboxModeService, SandboxPolicyService } from '@nexus/fs';
 import { APPROVAL_POLICY_SERVICE } from '@nexus/permission-presets';
 import type { SandboxMode } from '@nexus/permission-presets';
-import { defineHandle, defineManifestV2, definePluginV2, defineProvide } from '@nexus/sdk/v2';
+import {
+  defineHandle,
+  defineManifestV2,
+  definePluginV2,
+  defineProvide,
+  defineHooks,
+} from '@nexus/sdk/v2';
 import type { SessionSubject } from '@nexus/session';
 import { SECTION_ORDERS } from '@nexus/system-prompt';
 import { REFERENCE_RULE } from '@nexus/tool-result';
@@ -228,6 +234,7 @@ export const manifest = defineManifestV2({
   version: '0.8.0',
   owner: '平台團隊',
   contract: 'v2',
+  hooks: defineHooks('thread:tools/execute', 'thread:section'),
   provides: [sandboxMode],
   consumes: [tools],
   config: Config,

@@ -59,7 +59,7 @@ import type {
   PreStepListener,
 } from '@nexus/agent-loop';
 import type { FsLookup, FsLookupService } from '@nexus/fs';
-import { defineHandle, defineManifestV2, definePluginV2 } from '@nexus/sdk/v2';
+import { defineHandle, defineManifestV2, definePluginV2, defineHooks } from '@nexus/sdk/v2';
 import { isHumanSpeech, renderSkillInvocation, scanSkills } from '@nexus/skills';
 import { z } from 'zod';
 
@@ -108,6 +108,7 @@ export const manifest = defineManifestV2({
   version: '0.1.0',
   owner: '平台團隊',
   contract: 'v2',
+  hooks: defineHooks('agentLoop/preStep'),
   provides: [],
   consumes: [agentLoop, fs],
   config: Config,

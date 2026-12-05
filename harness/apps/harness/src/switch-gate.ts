@@ -462,12 +462,6 @@ export const NON_FUNCTION_ROWS: Readonly<Record<string, RowDestination>> = Objec
 /** 設計 14.2 的七項裡新套件還沒有格的。 */
 export const SUITE_GAPS: readonly SwitchGateViolation[] = [
   {
-    subject: 'suite:events-schema',
-    cell: 'suite',
-    message:
-      '14.2 第 4 項（事件與 hook 的輸入輸出符合 schema，第 12 節）沒有格：manifest 還沒有事件與 hook 的 schema 可對',
-  },
-  {
     subject: 'suite:config-form',
     cell: 'suite',
     message:

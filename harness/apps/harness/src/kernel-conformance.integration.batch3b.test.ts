@@ -1,3 +1,8 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { HumanMessage } from '@langchain/core/messages';
 import { manifest as skillsManifest, plugin as skills } from '@nexus/plugin-skills';
 import {
   manifest as invocationManifest,
@@ -6,10 +11,12 @@ import {
 import { manifest as tokenMeterManifest, plugin as tokenMeter } from '@nexus/plugin-token-meter';
 import { manifest as trajectoryManifest, plugin as trajectory } from '@nexus/plugin-trajectory';
 import { leafShapeOf } from '@nexus/sdk/v2';
-import { describe, expect, it } from 'vitest';
+import { FilesystemBackend } from 'deepagents';
+import { afterAll, describe, expect, it } from 'vitest';
 
 import { BIN } from './kernel-composition-testkit.js';
 import { checkKernelConformance } from './kernel-conformance.js';
+import { preStepArgs } from './kernel-conformance-hooks.testkit.js';
 import type { KernelConformanceTarget } from './kernel-conformance.js';
 import type { RowScope } from './kernel-leaf.js';
 
@@ -30,7 +37,21 @@ function registry() {
 
 type Bindings = ReturnType<KernelConformanceTarget['bindings']>;
 
-const notAttached = () => ({ kind: 'not-attached' }) as const;
+const roots: string[] = [];
+afterAll(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+/** 一份只有 `demo` 這個技能的工作區。 */
+function skillRoot(): string {
+  const root = mkdtempSync(join(tmpdir(), 'nexus-batch3b-'));
+  roots.push(root);
+  mkdirSync(join(root, 'skills', 'demo'), { recursive: true });
+  writeFileSync(
+    join(root, 'skills', 'demo', 'SKILL.md'),
+    '---\nname: demo\ndescription: 示範。\n---\n照做。\n',
+  );
+  return root;
+}
 
 const projectionBindings = (): Bindings => {
   const items = registry();
@@ -53,9 +74,19 @@ const bindingsOf: Record<string, () => Bindings> = {
     return {
       handles: {
         agentLoop: (scope) => ({ preStep: () => items.take(scope) }),
-        fs: () => ({ forCall: notAttached }),
+        fs: () => ({
+          forCall: () => ({
+            kind: 'ok',
+            address: { kind: 'root' },
+            fs: {
+              backend: () => new FilesystemBackend({ rootDir: skillRoot(), virtualMode: true }),
+              skillSources: () => ['/skills/'],
+            },
+          }),
+        }),
       },
       residue: () => items.live.size,
+      samples: { 'agentLoop/preStep': [preStepArgs([new HumanMessage('/demo 幫我')])] },
     };
   },
   'token-meter': projectionBindings,
@@ -78,7 +109,7 @@ describe.skipIf(BIN === undefined)(
   GUARD,
   () => {
     for (const target of TARGETS) {
-      it(`${target.row}（contract: v2）八格全綠，而且真的跑了`, async () => {
+      it(`${target.row}（contract: v2）九格全綠，而且真的跑了`, async () => {
         const result = await checkKernelConformance({
           row: target.row,
           manifest: target.manifest,
