@@ -64,16 +64,14 @@ import {
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import { createWireHandler } from './wire-handler.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const shipped = await shippedPlugins();
 
 const BASE_URL = 'http://deliverable.test';
 const THREAD_ID = 'deliverable';
-
-const roots: string[] = [];
-afterEach(async () => {
-  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
-});
 
 interface Outcome {
   /** 那顆 `deliverables/presented` 在 root 日誌裡的位置。 */
@@ -109,8 +107,7 @@ async function present(
     limits?: DeliverableFilesConfig;
   } = {},
 ): Promise<Outcome> {
-  const root = await mkdtemp(join(tmpdir(), 'nexus-deliverable-'));
-  roots.push(root);
+  const root = temps.tempDir('nexus-deliverable-');
   for (const [name, content] of Object.entries(files)) {
     await mkdir(join(root, name, '..'), { recursive: true });
     await writeFile(join(root, name), content);
@@ -849,8 +846,7 @@ describe('真的 serve 上，錨從組裝點傳到方法', () => {
   }
 
   it('給了 --workspace：錨到得了方法，拒絕的理由是座標而不是沒錨', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'nexus-deliverable-serve-'));
-    roots.push(root);
+    const root = temps.tempDir('nexus-deliverable-serve-');
     expect(await refusalText(['--workspace', root])).toContain('沒有交付宣告');
   });
 

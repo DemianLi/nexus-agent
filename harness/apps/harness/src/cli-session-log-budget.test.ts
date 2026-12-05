@@ -6,21 +6,18 @@
  * （遠大於 1 MiB），日誌照常被讀，結果是什麼都不會是「太大」。
  */
 
-import { appendFile, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { appendFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 
 import { PERMISSION_COMMAND_NAME } from '@nexus/permission-presets';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { runCli } from './cli.js';
 import { sessionOf } from './session-files.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const roots: string[] = [];
-afterEach(async () => {
-  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
-});
+const temps = useTempDirs();
 
 async function cli(argv: readonly string[], lines = '/exit\n'): Promise<void> {
   const input = new PassThrough();
@@ -36,8 +33,7 @@ async function cli(argv: readonly string[], lines = '/exit\n'): Promise<void> {
 
 describe('CLI 的會話日誌額度', () => {
   it('寫了 sessionLogBudgetMiB 就照它拒收；不寫照記憶體自動算', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'nexus-cli-log-budget-'));
-    roots.push(root);
+    const root = temps.tempDir('nexus-cli-log-budget-');
     const logs = join(root, 'logs');
     await cli(['--session-log', logs], `/${PERMISSION_COMMAND_NAME} read-only\n/exit\n`);
     const [run] = await readdir(logs);

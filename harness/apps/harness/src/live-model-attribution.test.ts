@@ -10,11 +10,11 @@
  * **零憑證、零外部連線**：key 是假值，端點在 loopback。
  */
 
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { homedir, hostname, tmpdir } from 'node:os';
+import { homedir, hostname } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -36,6 +36,9 @@ import { EMPTY_RESULT } from './mcp-fixture-server.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import { liveModelConfigSchema } from './settings/live-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const SERVER = fileURLToPath(new URL('./mcp-fixture-server.ts', import.meta.url));
 const HARNESS = fileURLToPath(new URL('..', import.meta.url));
@@ -52,7 +55,6 @@ interface Seen {
   readonly messages: readonly Record<string, unknown>[];
 }
 
-const temporary: string[] = [];
 let upstream: { baseUrl: string; seen: Seen[]; close(): Promise<void> } | undefined;
 let running: RunningServe | undefined;
 
@@ -154,9 +156,7 @@ async function endpoint(callTool?: string) {
 }
 
 function scratch(prefix: string): string {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
-  temporary.push(dir);
-  return dir;
+  return temps.tempDir(prefix);
 }
 
 /** 一個 home、一個專案資料夾、一份指到假端點的 patch（可選：多插一列 MCP，連 `empty_result` 那支夾具）。 */
@@ -241,7 +241,6 @@ afterEach(async () => {
   await upstream?.close();
   upstream = undefined;
   vi.unstubAllEnvs();
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 describe('withAttribution：輸入的形狀', () => {

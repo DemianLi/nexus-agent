@@ -6,8 +6,6 @@
  * 數 `wx` 建鎖檔的次數。有佇列時每個寫入只建一次（沒有任何一次撞到別人的鎖）；拿掉佇列，後面的每輪重試都多一次。
  */
 
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -31,6 +29,9 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 
 import { appendJournalRecord, readJournal, withFileLock } from './plugin-journal.js';
 import type { JournalActor } from './plugin-journal.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const ACTOR: JournalActor = {
   kind: 'host-account',
@@ -39,16 +40,12 @@ const ACTOR: JournalActor = {
   invokerSource: 'SUDO_USER',
 };
 
-const temporary: string[] = [];
 afterEach(() => {
   lockCreates.count = 0;
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 function dir(): string {
-  const root = mkdtempSync(join(tmpdir(), 'plugin-journal-queue-'));
-  temporary.push(root);
-  return root;
+  return temps.tempDir('plugin-journal-queue-');
 }
 
 /** 一道手動開的閘：`open()` 之前 `wait` 不會回來。 */

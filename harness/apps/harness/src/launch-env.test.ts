@@ -6,27 +6,25 @@
  * 見最後一組。
  */
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { legacyEnvFilesFor, legacyEnvMovedError, loadLaunchEnv } from './launch-env.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 let root: string;
 let cwd: string;
 let home: string;
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), 'launch-env-'));
+  root = temps.tempDir('launch-env-');
   cwd = join(root, 'project');
   home = join(root, 'home');
   mkdirSync(cwd);
   mkdirSync(home);
-});
-
-afterEach(() => {
-  rmSync(root, { recursive: true, force: true });
 });
 
 function env(dir: string, text: string): void {

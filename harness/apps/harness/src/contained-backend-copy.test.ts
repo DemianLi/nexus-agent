@@ -7,39 +7,28 @@
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import {
-  appendFile,
-  mkdir,
-  mkdtemp,
-  readFile,
-  readdir,
-  rm,
-  symlink,
-  writeFile,
-} from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { appendFile, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { COPY_INTO, COPY_SOURCE, copyFileOf } from '@nexus/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { AtomicWriteInternals } from './atomic-workspace-write.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import type { SandboxMode } from './contained-backend.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 let base: string;
 let root: string;
 let outside: string;
 
 beforeEach(async () => {
-  base = await mkdtemp(join(tmpdir(), 'nexus-copy-'));
+  base = temps.tempDir('nexus-copy-');
   root = join(base, 'root');
   outside = join(base, 'outside');
   await mkdir(root);
   await mkdir(outside);
-});
-
-afterEach(async () => {
-  await rm(base, { recursive: true, force: true });
 });
 
 /** 結果攤平成一個物件，斷言好寫。 */

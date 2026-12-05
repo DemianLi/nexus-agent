@@ -15,11 +15,10 @@
  * **零憑證、零外部連線**：key 是假值，端點在 loopback。
  */
 
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -38,6 +37,9 @@ import {
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import { liveModelConfigSchema } from './settings/live-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 /**
  * 舊位置的 `.env`（程式碼資料夾根目錄）在這裡由測試注入：`runServe`／`runCli` 沒有這個旋鈕（真的位置由模組目錄推出來），
@@ -68,7 +70,6 @@ interface Seen {
   readonly title: boolean;
 }
 
-const temporary: string[] = [];
 let upstream: { baseUrl: string; seen: Seen[]; close(): Promise<void> } | undefined;
 let running: RunningServe | undefined;
 
@@ -137,10 +138,7 @@ async function endpoint() {
 }
 
 function scratch(prefix: string): string {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
-  chmodSync(dir, 0o700);
-  temporary.push(dir);
-  return dir;
+  return temps.tempDir(prefix, { mode: 0o700 });
 }
 
 /**
@@ -231,7 +229,6 @@ afterEach(async () => {
   vi.unstubAllEnvs();
   delete process.env[LIVE_API_KEY_ENV];
   delete process.env[NAME];
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 describe('apiKeyEnv 的值與形狀', () => {

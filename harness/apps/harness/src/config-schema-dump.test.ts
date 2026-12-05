@@ -5,8 +5,7 @@
  * 出貨的清單疊完之後，每一列都收得到、標得對，輸出的文件真的能驗東西，以及模組載入的副作用進不了標準輸出。
  */
 
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import Ajv2020 from 'ajv/dist/2020.js';
@@ -22,19 +21,17 @@ import type { ConfigSchemaDump } from './config-schema-dump.js';
 import { composeEntries } from './plugin-config.js';
 import { parseServeArgs, runServe } from './serve-run.js';
 import { silentIo } from './fixtures.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
+const temps = useTempDirs();
+
 afterEach(() => {
-  for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
   vi.restoreAllMocks();
   delete (globalThis as { __nx741?: unknown }).__nx741;
 });
 
 function privateDirectory(): string {
-  const root = mkdtempSync(join(tmpdir(), 'nexus-config-schema-'));
-  temporary.push(root);
-  chmodSync(root, 0o700);
-  return root;
+  return temps.tempDir('nexus-config-schema-', { mode: 0o700 });
 }
 
 function writePrivate(root: string, name: string, content: string, mode = 0o600): string {

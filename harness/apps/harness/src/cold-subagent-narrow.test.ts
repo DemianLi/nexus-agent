@@ -15,8 +15,7 @@
  * 另外：warn 一個子代理一個行程一行（送兩次話）；叫升級仍被拒（收回之後的那一格沒有格子升得到）。
  */
 
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { nonWideningRefusal, SANDBOX_ESCALATION_TOOL_NAME } from '@nexus/plugin-sandbox-policy';
@@ -30,14 +29,15 @@ import { scriptedPatchText } from './scripted-serve.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import { sessionEvents, sessionsUnder } from './session-files.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
+const temps = useTempDirs();
+
 let running: RunningServe | undefined;
 
 afterEach(async () => {
   await running?.close();
   running = undefined;
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 const READ_ONLY = { sandbox: 'read-only', approval: 'ask' } as const;
@@ -109,8 +109,7 @@ interface Layout {
 }
 
 function layout(): Layout {
-  const base = mkdtempSync(join(tmpdir(), 'nexus-cold-narrow-'));
-  temporary.push(base);
+  const base = temps.tempDir('nexus-cold-narrow-');
   const home = join(base, 'home');
   const workspace = join(base, 'workspace');
   const outside = join(base, 'outside');
@@ -130,7 +129,7 @@ async function startServe(
   turns: readonly ScriptedTurn[],
   lines: string[],
 ): Promise<RunningServe> {
-  const patch = join(where.home, `scripted-${temporary.length}-${Date.now()}.patch.yml`);
+  const patch = join(where.home, `scripted-${temps.dirCount()}-${Date.now()}.patch.yml`);
   writeFileSync(patch, scriptedPatchText(turns));
   return (await runServe({
     argv: [

@@ -21,12 +21,9 @@
  * **零憑證、零外部連線**。
  */
 
-import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { MemorySaver } from '@langchain/langgraph';
 import { withModelCallStep } from '@nexus/core';
 import type { PluginEntry, SessionEvent } from '@nexus/core';
@@ -37,10 +34,12 @@ import { createNexusAgent } from './agent-factory.js';
 import { LIVE_API_KEY_ENV, createLiveModel } from './live-model.js';
 import { liveModelConfigSchema, streamRetryOptionsOf } from './settings/live-model.js';
 import { ThreadPump } from './thread-pump.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 type Behavior = 'ok' | 'head-502' | 'mid-disconnect';
 
-let root: string;
 let server: Server;
 let baseUrl: string;
 let behavior: Behavior;
@@ -56,7 +55,7 @@ const chunk = (delta: Record<string, unknown>, reason: string | null): string =>
   })}\n\n`;
 
 beforeEach(async () => {
-  root = mkdtempSync(join(tmpdir(), 'model-failure-mark-'));
+  temps.tempDir('model-failure-mark-');
   behavior = 'ok';
   requests = 0;
   vi.stubEnv(LIVE_API_KEY_ENV, 'nvapi-fake-for-loopback-only');
@@ -88,7 +87,6 @@ afterEach(async () => {
   vi.unstubAllEnvs();
   server.closeAllConnections();
   await new Promise<void>((done) => server.close(() => done()));
-  rmSync(root, { recursive: true, force: true });
 });
 
 /** cause 帶 `ECONNREFUSED` 的錯：MCP 伺服器連不上那種形狀。 */

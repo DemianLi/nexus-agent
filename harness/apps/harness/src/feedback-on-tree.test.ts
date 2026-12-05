@@ -7,8 +7,7 @@
  * 讀的就是這兩樣，不是清單長什麼樣。驗收 C（行為不變的 golden）是一次性錄製，不在這個檔，做法與數字寫在 PR 內文。
  */
 
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { MemorySaver } from '@langchain/langgraph';
@@ -30,20 +29,18 @@ import { classOfRow } from './plugin-row-classes.js';
 import { buildPluginSnapshot } from './plugin-snapshot.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { auditStartupEntries } from './startup-audit.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
+const temps = useTempDirs();
+
 const roots: CordisRoot[] = [];
 
 afterEach(async () => {
   for (const root of roots.splice(0)) await root.dispose().catch(() => {});
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 function scratch(prefix = 'nexus-feedback-tree-'): string {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
-  chmodSync(dir, 0o700);
-  temporary.push(dir);
-  return dir;
+  return temps.tempDir(prefix, { mode: 0o700 });
 }
 
 function newRoot(): CordisRoot {

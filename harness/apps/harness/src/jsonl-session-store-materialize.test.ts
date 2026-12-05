@@ -6,12 +6,11 @@
  * 照 `attachment-alias-atomic.test.ts` 的做法：包一層 `node:fs/promises`，記下檔案系統呼叫的順序、在指定的地方注入失敗。
  */
 
-import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
+import { readdir, readFile, stat } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   generationLogFilename,
@@ -21,6 +20,9 @@ import {
   SessionNotFoundError,
 } from '@nexus/core';
 import type { SessionEvent, StoredSessionHeader } from '@nexus/core';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 /** 失敗注入。每條測試開頭重設。 */
 interface Injection {
@@ -154,7 +156,7 @@ const { openJsonlSessionStore } = await import('./jsonl-session-store.js');
 let root: string;
 
 beforeEach(async () => {
-  tmpBase = await mkdtemp(join(tmpdir(), 'nexus-materialize-'));
+  tmpBase = temps.tempDir('nexus-materialize-');
   root = join(tmpBase, 'root');
   projectDir = join(root, 'project');
   calls.length = 0;
@@ -168,10 +170,6 @@ beforeEach(async () => {
   };
   fileHandles.opened = 0;
   fileHandles.closed = 0;
-});
-
-afterEach(async () => {
-  await rm(tmpBase, { recursive: true, force: true });
 });
 
 function header(id: string): StoredSessionHeader {

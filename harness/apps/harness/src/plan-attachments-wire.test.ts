@@ -10,13 +10,10 @@
  * **零憑證、零外部連線**：附件根放 `/var/tmp`。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { join } from 'node:path';
-
 import type { SessionEvent, SessionRegistry } from '@nexus/core';
 import { PLAN_COMMAND_NAME, PLAN_OFF_ATTACHMENTS_MESSAGE } from '@nexus/plugin-plan-mode';
 import type { PromptAttachment } from '@nexus/wire';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createCliAgent } from './assembly-root.js';
 import { AttachmentStore, attachmentsRootOf } from './attachment-store.js';
@@ -28,6 +25,9 @@ import {
   wireClientOver,
 } from './fixtures.js';
 import { createWireHandler } from './wire-handler.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const shipped = withoutTimeContext(await shippedPlugins());
 const THREAD = 'plan-attachments';
@@ -36,12 +36,8 @@ let home: string;
 let store: AttachmentStore;
 
 beforeEach(async () => {
-  home = await mkdtemp(join('/var/tmp', 'nexus-planatt-'));
+  home = temps.tempDir('nexus-planatt-', { base: '/var/tmp' });
   store = new AttachmentStore(attachmentsRootOf(home));
-});
-
-afterEach(async () => {
-  await rm(home, { recursive: true, force: true });
 });
 
 async function connect() {

@@ -22,19 +22,10 @@
  * 之後要加 v2 時：新增 `fixtures/home-state/v2/`，**不動 v1**，這支測試對 v1 的斷言繼續留著。
  */
 
-import {
-  chmodSync,
-  cpSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, cpSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { loadOrCreateBrowserSessionSecret } from './browser-session-secret.js';
 import { CREDENTIALS_FILE, createCredentialService } from './credentials.js';
@@ -51,6 +42,9 @@ import { CONFIG_HASH_KEY_FILE, loadConfigHashKey } from './session-header-metada
 import { THREAD_ORGANIZATION_FILE, ThreadOrganization } from './thread-organization.js';
 import { readThreadDeletionState, THREAD_DELETIONS_FILE } from './thread-deletion.js';
 import { assertOwnerOnlyMode } from './owner-only.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const FIXTURES = fileURLToPath(new URL('./fixtures/home-state/v1/', import.meta.url));
 
@@ -59,15 +53,11 @@ let home: string;
 
 /** 把整份 v1 夾具複製進暫存 home，每個檔 0600。 */
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), 'home-state-v1-'));
+  root = temps.tempDir('home-state-v1-');
   home = join(root, 'home');
   mkdirSync(home, { mode: 0o700 });
   cpSync(FIXTURES, home, { recursive: true });
   for (const name of readdirSync(home)) chmodSync(join(home, name), 0o600);
-});
-
-afterEach(() => {
-  rmSync(root, { recursive: true, force: true });
 });
 
 const fixtureText = (name: string): string => readFileSync(join(FIXTURES, name), 'utf8');

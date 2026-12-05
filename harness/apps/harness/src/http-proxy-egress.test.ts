@@ -8,11 +8,10 @@
  * **以「假代理有沒有收到」為準**，不是「有沒有呼叫設定函式」。
  */
 
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -23,6 +22,9 @@ import { LIVE_API_KEY_ENV } from './live-model.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import { bodyLog, silentIo } from './fixtures.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const PROXY_NAMES = [
   'http_proxy',
@@ -103,7 +105,6 @@ afterAll(async () => {
   });
 });
 
-const temporary: string[] = [];
 let running: RunningServe | undefined;
 
 afterEach(async () => {
@@ -111,7 +112,6 @@ afterEach(async () => {
   running = undefined;
   seen = [];
   vi.unstubAllEnvs();
-  for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
 /**
@@ -129,10 +129,7 @@ async function proxyIsRouting(): Promise<boolean> {
 }
 
 function privateDir(): string {
-  const root = mkdtempSync(join(tmpdir(), 'nexus-proxy-'));
-  temporary.push(root);
-  chmodSync(root, 0o700);
-  return root;
+  return temps.tempDir('nexus-proxy-', { mode: 0o700 });
 }
 
 /** 讓這條測試從空的代理環境開始；結束時 `vi.unstubAllEnvs` 還原這台機器原有的。 */
@@ -142,7 +139,7 @@ function cleanProxyEnv(): void {
 }
 
 function writePatch(dir: string, baseUrl: string): string {
-  const path = join(dir, `patch-${String(temporary.length)}.yml`);
+  const path = join(dir, `patch-${String(temps.dirCount())}.yml`);
   writeFileSync(
     path,
     [

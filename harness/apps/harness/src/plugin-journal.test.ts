@@ -7,13 +7,12 @@
  */
 
 import { execFile } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import {
   appendJournalRecord,
@@ -28,19 +27,14 @@ import {
   withFileLock,
 } from './plugin-journal.js';
 import type { JournalActor, JournalBody, JournalRecord } from './plugin-journal.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const run = promisify(execFile);
-const temporary: string[] = [];
-
-afterEach(() => {
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
 
 function dir(): string {
-  const root = mkdtempSync(join(tmpdir(), 'nexus-journal-'));
-  chmodSync(root, 0o700);
-  temporary.push(root);
-  return root;
+  return temps.tempDir('nexus-journal-', { mode: 0o700 });
 }
 
 const ACTOR: JournalActor = {

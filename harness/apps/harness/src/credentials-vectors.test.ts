@@ -3,11 +3,10 @@
  * Rust 端若自己解析，跑同一份。契約見 `docs/credentials-file.md`。
  */
 
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
   CREDENTIALS_DOCUMENT_VERSION,
@@ -18,6 +17,9 @@ import {
 import { InvalidCredentialError } from './api-key.js';
 import { loadLaunchEnv } from './launch-env.js';
 import { assertUsableMcpCredential } from './mcp-credential.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 interface AcceptVector {
   readonly name: string;
@@ -158,11 +160,7 @@ describe('權限位元', () => {
   let home: string;
 
   beforeEach(() => {
-    home = mkdtempSync(join(tmpdir(), 'credentials-vectors-'));
-  });
-
-  afterEach(() => {
-    rmSync(home, { recursive: true, force: true });
+    home = temps.tempDir('credentials-vectors-');
   });
 
   it.runIf(process.platform !== 'win32').each(VECTORS.modes.map((v) => [v.mode, v] as const))(

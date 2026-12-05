@@ -11,8 +11,7 @@
  * 形狀照 `mcp-elicitation-background.test.ts`；H 走 `ThreadPump`，形狀照 `subagent-approval.test.ts`。
  */
 
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MemorySaver } from '@langchain/langgraph';
@@ -20,7 +19,7 @@ import { APPROVAL_POLICY_NEVER, createHostServicesPlugin } from '@nexus/core';
 import type { PluginEntry, SessionEvent, SessionRegistry } from '@nexus/core';
 import { publicToolName } from '@nexus/plugin-mcp';
 import type { Event } from '@nexus/wire';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
 import { mcpRows, stdioConnection } from './mcp-rows.fixture.js';
@@ -28,20 +27,16 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import { until, wireHandlerOver, wireClientOver } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const SERVER = fileURLToPath(new URL('./mcp-fixture-server.ts', import.meta.url));
 const RECORD = publicToolName('crm', 'record_order');
 const REASON = 'MCP server crm 的工具 record_order 要先讓人看過（設定 approval）';
 
-const temps: string[] = [];
-afterEach(() => {
-  for (const dir of temps.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
-
 function temp(prefix: string): string {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
-  temps.push(dir);
-  return dir;
+  return temps.tempDir(prefix);
 }
 
 const poll = (predicate: () => boolean) => until(predicate, 20_000);

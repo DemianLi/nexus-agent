@@ -11,13 +11,10 @@
  * 本卡不開任何模型可見的欄位，指定模型的入口只有 `host.start({ model })`；工具面在 #877。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { MemorySaver } from '@langchain/langgraph';
 import type { PluginEntry } from '@nexus/core';
 import { SessionRegistry } from '@nexus/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
 import { BackgroundSubagentHost } from './background-subagents.js';
@@ -26,6 +23,9 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { fakeBackgroundAgent } from './fake-agent.fixture.js';
 import { gate } from './fixtures.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 describe('host 逐次帶模型（假 agent）', () => {
   /** 每次 `compile` 記一筆 `(名字, 模型)`，回一個記下自己是誰、收到什麼話的假 agent。 */
@@ -192,10 +192,7 @@ describe('host 逐次帶模型（假 agent）', () => {
 describe('指定的模型真的接到圖上（真圖＋假端點）', () => {
   let dir: string;
   beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), 'nexus-bg-model-'));
-  });
-  afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
+    dir = temps.tempDir('nexus-bg-model-');
   });
 
   it('子代理的請求打到被指定的那顆，root 的那顆一次都沒被叫；第二輪沿用', async () => {

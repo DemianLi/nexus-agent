@@ -4,12 +4,12 @@
  */
 
 import { createHash } from 'node:crypto';
-import { chmod, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { SessionEvent } from '@nexus/core';
 import sharp from 'sharp';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { scopeOfEvents } from './attachment-route.js';
 import {
@@ -25,17 +25,16 @@ import {
   requestImagesRootOf,
   requestImageVariantId,
 } from './request-image.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 let home: string;
 let store: AttachmentStore;
 
 beforeEach(async () => {
-  home = await mkdtemp(join('/var/tmp', 'nexus-attachments-'));
+  home = temps.tempDir('nexus-attachments-', { base: '/var/tmp' });
   store = new AttachmentStore(attachmentsRootOf(home));
-});
-
-afterEach(async () => {
-  await rm(home, { recursive: true, force: true });
 });
 
 const sha = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');

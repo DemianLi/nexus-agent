@@ -9,10 +9,9 @@
 
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import type { Server, Socket } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -36,6 +35,9 @@ import {
   takeFrames,
 } from './supervisor-protocol.js';
 import type { ConversationReport } from './supervisor-protocol.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const ENTRY = fileURLToPath(new URL('./conversation-process.ts', import.meta.url));
 const TSX = import.meta.resolve('tsx');
@@ -152,7 +154,6 @@ interface Leaf {
   exited(): Promise<number | null>;
 }
 
-const roots: string[] = [];
 const children: ChildProcess[] = [];
 const bridges: FakeComposition[] = [];
 
@@ -161,12 +162,10 @@ afterEach(async () => {
     if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
   }
   await Promise.all(bridges.splice(0).map((bridge) => bridge.close()));
-  await Promise.all(roots.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
 async function start(): Promise<Leaf> {
-  const dir = await mkdtemp(join(tmpdir(), 'nexus-pair-leaf-'));
-  roots.push(dir);
+  const dir = temps.tempDir('nexus-pair-leaf-');
   const sockets = join(dir, 'sockets');
   await mkdir(sockets, { mode: 0o700 });
   const bridge = await FakeComposition.listen(join(sockets, 'p.sock'));

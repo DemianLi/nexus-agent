@@ -11,8 +11,7 @@
  * **零憑證、零外部連線**：serve 用預設的假模型。
  */
 
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -24,8 +23,10 @@ import { appendRaw, readJournalText } from './plugin-journal.fixture.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import { bodyLog } from './fixtures.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
+const temps = useTempDirs();
+
 const running: RunningServe[] = [];
 
 beforeAll(() => {
@@ -36,16 +37,13 @@ afterAll(() => {
 });
 afterEach(async () => {
   for (const server of running.splice(0)) await server.close();
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 const FIX = '`plugin enable thread-capacity`';
 
 /** 一個 home，紀錄裡已經有一筆 #1619 之前寫得進去的 `disable thread-capacity`。 */
 async function upgradedHome(): Promise<{ dir: string; env: NodeJS.ProcessEnv }> {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-protected-journal-'));
-  chmodSync(dir, 0o700);
-  temporary.push(dir);
+  const dir = temps.tempDir('nexus-protected-journal-', { mode: 0o700 });
   await appendRaw(dir, {
     op: 'disable',
     id: 'thread-capacity',
@@ -126,9 +124,7 @@ describe('紀錄裡留著舊的 disable，那一列後來關不掉（#1619）', 
   });
 
   it('`--patch` 關的（不是紀錄）：訊息是拿掉 disabled 那一句，不是 plugin enable', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'nexus-protected-journal-'));
-    chmodSync(dir, 0o700);
-    temporary.push(dir);
+    const dir = temps.tempDir('nexus-protected-journal-', { mode: 0o700 });
     const overlay = join(dir, 'overlay.yml');
     writeFileSync(overlay, '- id: thread-capacity\n  disabled: true\n', { mode: 0o600 });
     const error = await failure(

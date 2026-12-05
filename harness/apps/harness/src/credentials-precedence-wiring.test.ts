@@ -14,11 +14,10 @@
  * **零憑證、零外部連線**：key 是假值，端點在 loopback。
  */
 
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -30,12 +29,14 @@ import { HARNESS_HOME_ENV } from './harness-home.js';
 import { LIVE_API_KEY_ENV } from './live-model.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 /** 兩把假 key：前 6 個字元各自獨特，拿來斷言「來源那一行不帶值的任何片段」。 */
 const FROM_FILE = 'zq9file-managed-0123456789';
 const FROM_ENV = 'zq9envr-process-0123456789';
 
-const temporary: string[] = [];
 let upstream: { baseUrl: string; auth: string[]; close(): Promise<void> } | undefined;
 let running: RunningServe | undefined;
 
@@ -92,10 +93,7 @@ async function endpoint() {
 }
 
 function scratch(prefix: string): string {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
-  chmodSync(dir, 0o700);
-  temporary.push(dir);
-  return dir;
+  return temps.tempDir(prefix, { mode: 0o700 });
 }
 
 /** 一個 home、一個專案資料夾、一份指到假端點的 patch（標題模型關掉，免得多一個帶同一把 key 的請求）。 */
@@ -156,7 +154,6 @@ afterEach(async () => {
   upstream = undefined;
   vi.unstubAllEnvs();
   delete process.env[LIVE_API_KEY_ENV];
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 describe('serve（Web profile）：受管檔最優先', () => {

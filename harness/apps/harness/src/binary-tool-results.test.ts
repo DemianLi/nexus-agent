@@ -18,15 +18,14 @@
  * **零憑證、零外部連線。**
  */
 
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MemorySaver } from '@langchain/langgraph';
 import { ChatOpenAI } from '@langchain/openai';
 import { createFilesystemMiddleware, StateBackend } from 'deepagents';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import {
   CONVERSATION_HISTORY_PREFIX,
   createNexusAgent,
@@ -35,6 +34,9 @@ import {
 import { NON_TEXT_EXTENSIONS, TextOnlyStateBackend } from './binary-read.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { ThreadPump } from './thread-pump.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 /** 一張 1×1 的 PNG。檔頭的 IHDR 長度欄位就有 NUL，所以它在內容判準下是二進位。 */
 const PNG = Buffer.from(
@@ -48,10 +50,7 @@ const REJECTED =
 
 let root: string;
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'nexus-binary-'));
-});
-afterEach(async () => {
-  await rm(root, { recursive: true, force: true });
+  root = temps.tempDir('nexus-binary-');
 });
 
 function backend(): ContainedFilesystemBackend {
