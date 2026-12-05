@@ -559,6 +559,26 @@ describe.skipIf(BIN === undefined)(
       }
     });
 
+    it('memory 來源讀不到部署方的檔：組合模式照樣在 serve 的日誌上警告', async () => {
+      const workspace = mkdtempSync(join(tmpdir(), 'nkw-'));
+      try {
+        chmodSync(workspace, 0o700);
+        const paired = await startPaired({
+          turns: [{ content: '好。' }],
+          extraRows: `${disabledExcept('memory')}- insert:\n    - id: memory\n      name: '@nexus/plugin-memory'\n      config: { sources: ['/MEMORY.md'] }\n`,
+          serveArgs: ['--workspace', workspace],
+        });
+        opened.push(paired);
+        await until(
+          'memory 來源的警告',
+          () => paired.leafLog().includes('來源 "/MEMORY.md" 不在 /shared/ 底下'),
+          () => `${paired.compositionLog()}\n${paired.leafLog()}`,
+        );
+      } finally {
+        rmSync(workspace, { recursive: true, force: true });
+      }
+    });
+
     it('ask-user 登記時帶的 rootOnly 在組合模式生效：子代理叫它被拒，沒有停下來問人', async () => {
       const paired = await startPaired({
         turns: [
