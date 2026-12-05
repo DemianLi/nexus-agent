@@ -250,7 +250,7 @@ class Gate(unittest.TestCase):
                 self.assertIn(job, required)
 
     def test_judges_these_jobs_by_their_result(self) -> None:
-        """不在上面那條迴圈裡的 job：結果經 env 交給判斷段，並被要求 success 或 skipped。"""
+        """這幾個 job 不走上面那條迴圈：結果經 env 交給判斷段，並被要求 success 或 skipped。"""
         for job, key in (
             ('sandbox-spawner', 'SANDBOX_SPAWNER'),
             ('sandbox-spawner-arm64', 'SANDBOX_SPAWNER_ARM64'),
