@@ -24,7 +24,7 @@ import { modelCallLimitMiddleware } from 'langchain';
 import type { AgentLoopKind } from './agent-assembly.js';
 import type { AgentCheckpointer, AgentMiddleware, AgentModel, AgentStore } from './base-types.js';
 import type { EventDispatcher } from './events.js';
-import { createApprovalGateMiddleware } from './approval.js';
+import { createApprovalGateMiddleware, type ApprovalJudgeFactory } from './approval.js';
 import { createApprovalPolicyPromptMiddleware } from './approval-policy-prompt.js';
 import type { ApprovalPolicySource } from './approval-policy.js';
 import { DEFAULT_APPROVAL_POLICY } from './approval-policy.js';
@@ -314,6 +314,8 @@ export interface FoldOptions {
   store?: AgentStore;
   /** 核准政策的 session 開關。 */
   approvals?: ApprovalPolicy;
+  /** 問人之前由誰判；省略在這個行程裡判（{@link ./approval.ts | localApprovalJudge}）。前景與背景閘門的鏈各叫一次。 */
+  approvalJudge?: ApprovalJudgeFactory;
   /**
    * 摘要的門檻與去向。給物件就逐格淺合併到 {@link DEFAULT_SUMMARIZATION} 上。
    *
@@ -1295,12 +1297,22 @@ function foldPermissions(registry: PluginRegistry): FilesystemPermission[] {
  * `enabled` 與 `awaitsAnswer` 這兩格答的是不同的問題，映射見 {@link ApprovalChannel}。
  */
 function foldApprovalGate(registry: PluginRegistry, options: FoldOptions): AgentMiddleware {
+  const listeners = registry.approvals.listeners();
   return createApprovalGateMiddleware(
-    registry.approvals.listeners(),
+    listeners,
     foldApprovalChannel(options),
     registry.sessions,
     options.approvals?.policy,
+    judgeFor(registry, listeners, options.approvalJudge),
   );
+}
+
+function judgeFor(
+  registry: PluginRegistry,
+  listeners: ReturnType<PluginRegistry['approvals']['listeners']>,
+  factory: ApprovalJudgeFactory | undefined,
+) {
+  return factory?.(listeners, (name) => registry.tools.resolve(name)?.origin.name);
 }
 
 /**
@@ -1329,12 +1341,19 @@ function foldApprovalChannel(options: FoldOptions): ApprovalChannel {
  * 變的是問不問得到人。無狀態，一份走遍每張背景圖。
  *
  * @param registry - 載入完的註冊表（listener 與審計通道從這裡來）。
+ * @param judge - 同 {@link FoldOptions.approvalJudge}。
  */
-export function createBackgroundApprovalGate(registry: PluginRegistry): AgentMiddleware {
+export function createBackgroundApprovalGate(
+  registry: PluginRegistry,
+  judge?: ApprovalJudgeFactory,
+): AgentMiddleware {
+  const listeners = registry.approvals.listeners();
   return createApprovalGateMiddleware(
-    registry.approvals.listeners(),
+    listeners,
     { kind: 'policy-never', reason: 'background-subagent' },
     registry.sessions,
+    undefined,
+    judgeFor(registry, listeners, judge),
   );
 }
 
