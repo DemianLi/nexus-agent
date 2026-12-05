@@ -96,3 +96,10 @@ export function flagValue(argv: readonly string[], flag: string): string | undef
   if (value === undefined || value.startsWith('--')) throw new Error(`${flag} 後面要接值`);
   return value;
 }
+
+/** 量具的非負整數旗標值；不是就拋，訊息帶旗標名（不含 `--` 的 `name`）。 */
+export function integer(name: string, raw: string): number {
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < 0) throw new Error(`--${name} 要非負整數：${raw}`);
+  return value;
+}
