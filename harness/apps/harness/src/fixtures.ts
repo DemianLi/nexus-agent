@@ -74,7 +74,6 @@ export function shippedPlugins(): Promise<readonly PluginEntry[]> {
   return shipped;
 }
 
-/** 載一份清單；有列沒掛上就拋，`label` 是訊息裡怎麼稱呼這一份。 */
 async function loadShipped(
   label: string,
   sources: PluginConfigSources = {},

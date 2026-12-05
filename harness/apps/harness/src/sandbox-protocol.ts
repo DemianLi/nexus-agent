@@ -120,7 +120,6 @@ export function encodeRequest(request: SpawnerRequest): Buffer {
   ]);
 }
 
-/** 依序讀一框的內容。讀不下去丟 `failure`（兩份協定各自的錯誤類別）。 */
 export class Reader {
   private offset = 0;
   constructor(
@@ -156,7 +155,6 @@ export class Reader {
     return value;
   }
 
-  /** 一個 byte 的列舉，碼是 `table` 的索引加上 `base`。 */
   pick<T>(table: readonly T[], base: number, what: string): T {
     const value = table[this.u8() - base];
     if (value === undefined) throw new this.failure(`不認得的${what}`);

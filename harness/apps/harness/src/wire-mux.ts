@@ -90,10 +90,6 @@ export interface WireMuxOptions {
   readonly compression?: boolean;
 }
 
-/**
- * 原始請求目標 → pathname：**在 `?` 與 `#` 前切開，不解析**。計數與最後一道防線的日誌都用它：目標是對方送的原文，可能畸形，
- * `new URL()` 自己會拋，拋了那一行就印不出來；用切的，畸形的也有結果，而 query 裡的權杖一個字都進不來。
- */
 export function pathnameOf(target: string | undefined): string {
   return (target ?? '').split(/[?#]/u, 1)[0] ?? '';
 }

@@ -525,7 +525,6 @@ type WriteOperation = 'write' | 'edit' | 'delete' | 'uploadFiles' | 'copy';
 /** 暫存檔跟讀到的來源對不上。 */
 class CopyMismatchError extends Error {}
 
-/** 讀取面開檔：不跟最後一段的連結，開到 FIFO 不卡住。 */
 function openForRead(path: string): Promise<FileHandle> {
   return open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
 }

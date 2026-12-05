@@ -1223,12 +1223,11 @@ async function runLaunched(
     if (built.permissionNarrowed !== undefined) {
       printer.error(`[權限] ${describePermissionNarrowing(built.permissionNarrowed)}`);
     }
-    // 冷復活的背景子代理叫醒時，委派快照比權限表裡每一組都寬就收回預設組（#1739）：叫醒發生在組裝之後，所以是訂閱；每個子代理一個行程只印一行。
-    // REPL 正在等輸入時，印完要把提示行畫回來。
     const printAbovePrompt = (print: () => void): void => {
       if (replLine.redraw === undefined) print();
       else replLine.redraw(print);
     };
+    // 冷復活的背景子代理叫醒時，委派快照比權限表裡每一組都寬就收回預設組（#1739）：叫醒發生在組裝之後，所以是訂閱；每個子代理一個行程只印一行。
     built.onDelegationNarrowed((event) => {
       printAbovePrompt(() => printer.error(`[權限] ${describeDelegationNarrowing(event)}`));
     });

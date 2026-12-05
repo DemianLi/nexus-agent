@@ -116,7 +116,6 @@ export function hostToolDescription(description: string): string {
  * 照樣在轉接器那一關拋。
  */
 function wireParameters(parameters: HostToolDeclaration['parameters']): JsonSchema {
-  // 先把 `additionalProperties: false` 補齊（含巢狀的物件），才轉得過 zod 那一趟。
   return toJsonSchema(z.fromJSONSchema(closed(parameters as JsonValue) as never)) as JsonSchema;
 }
 

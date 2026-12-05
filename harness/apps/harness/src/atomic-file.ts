@@ -15,7 +15,6 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { link, open, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-/** 錯誤是不是「檔案不在」（`ENOENT`）。 */
 export function isMissing(error: unknown): boolean {
   return (error as NodeJS.ErrnoException | null)?.code === 'ENOENT';
 }
@@ -91,7 +90,6 @@ export async function syncDirectory(directory: string): Promise<void> {
   await syncPath(directory, 'r');
 }
 
-/** 開檔、fsync、關檔。`flags`：目錄用 `r`，剛寫好的檔用 `r+`。 */
 export async function syncPath(path: string, flags: 'r' | 'r+'): Promise<void> {
   const handle = await open(path, flags);
   try {

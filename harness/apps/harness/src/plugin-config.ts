@@ -579,7 +579,6 @@ export const JOURNAL_FILE_ROLE: PrivateFileRole = {
   why: '它折出來的 patch 改得動 plugin 清單，包括 insert 新模組進來。',
 };
 
-/** 讀寫變更紀錄時的權限檢查（`plugin-journal.ts` 的 `check`）。 */
 export const checkJournalFile = (path: string): void => assertPrivateFile(path, JOURNAL_FILE_ROLE);
 
 /** `insert` 進來、指到檔案的模組（[#542](https://github.com/DemianLi/nexus-agent/issues/542)）。 */
@@ -1697,15 +1696,14 @@ async function loadPluginConfigOnce(
     const resolution = resolutions[index];
     if (resolution === undefined) return entry;
     const { origin, configError } = resolution;
-    // 交出去的每一份（原條目、停用版、綁好的）都要在 `rows` 裡查得到是哪一列。
-    const tracked = (handed: PluginEntry): PluginEntry => {
+    const recordRow = (handed: PluginEntry): PluginEntry => {
       rows.set(handed, { id: origin.id, module: row.name });
       return handed;
     };
-    tracked(entry);
+    recordRow(entry);
     if (resolution.disabled) return entry;
     if (configError !== undefined) {
-      const off = tracked({ ...entry, disabled: true });
+      const off = recordRow({ ...entry, disabled: true });
       dropped.push({
         id: origin.id,
         module: row.name,
@@ -1721,10 +1719,10 @@ async function loadPluginConfigOnce(
     if (!isBridgeEntry(entry)) return entry;
     // 橋接列：樹上起來了就折它登記的工具；沒起來就跟設定驗不過同一個待遇——標成停用、記進 `dropped`，
     // 哪一步掉的取樹上的（FAILED／缺席是 `apply`，缺服務與契約不相容是 `requires`）。
-    if (snapshot === undefined) return tracked(bindDetached(entry, origin.id));
+    if (snapshot === undefined) return recordRow(bindDetached(entry, origin.id));
     const verdict = snapshot.verdict(origin.id);
     if (verdict.kind === 'dropped') {
-      const off = tracked({ ...entry, disabled: true });
+      const off = recordRow({ ...entry, disabled: true });
       dropped.push({
         id: origin.id,
         module: row.name,
@@ -1737,9 +1735,9 @@ async function loadPluginConfigOnce(
     if (verdict.kind === 'off') {
       // 樹上這一列自我停用過、宣告沒變（#1424）：不是掉了，是它自己停的，行程裡一直停著。標成停用，不進 `dropped`，
       // 所以不會在紀錄裡多一筆 `failed`、也不會讓必掛名單把它當成掛不上。
-      return tracked({ ...entry, disabled: true });
+      return recordRow({ ...entry, disabled: true });
     }
-    return tracked(bindToTree(entry, origin.id, verdict));
+    return recordRow(bindToTree(entry, origin.id, verdict));
   });
   return { plugins, dropped, ignoredConfig, rows, entries, ids, layers: report, acceptedSeq };
 }

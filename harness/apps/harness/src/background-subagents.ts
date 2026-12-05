@@ -1545,7 +1545,6 @@ export class BackgroundSubagentHost {
     this.#warnQuietly(() => `[背景子代理] ${job.runId} 的一輪拉不起來：${message}`);
   }
 
-  /** 寫伺服器日誌。講不出來（訊息組不出來、或寫的那一端拋錯）不影響輪次與結算。 */
   #warnQuietly(message: () => string): void {
     try {
       this.#warn?.(message());

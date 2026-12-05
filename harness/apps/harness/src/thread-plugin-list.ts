@@ -372,7 +372,6 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
   }
   // 活著的設定版本（#1442）：表在行程記憶體裡，沒給 `liveVersions` 就不維護。
   const liveTable = options.liveVersions === undefined ? undefined : createLiveVersionTable();
-  /** 沒見過的掉列：記下、講一次。 */
   function noteUnknownDrop(key: string, drop: StartupDrop): void {
     if (known.has(key)) return;
     known.add(key);
