@@ -24,7 +24,7 @@ import {
 import type { SystemPrompt } from '@nexus/system-prompt';
 import { describe, expect, it } from 'vitest';
 
-import { mount, treeModule } from './cordis-system-prompt.js';
+import { asTreeModule, mount, treeModule } from './cordis-system-prompt.js';
 import type { SystemPromptServiceHandle } from './cordis-system-prompt.js';
 
 type ServiceOnRoot = SystemPrompt & { provider: string; contractVersion: string };
@@ -266,5 +266,13 @@ describe('掛載當下驗', () => {
     } finally {
       await run.dispose();
     }
+  });
+});
+
+describe('asTreeModule', () => {
+  it('只換帶 hostMount 記號的命名空間，其餘（含空值與別的記號）原樣交回', () => {
+    expect(asTreeModule(definition)).toBe(treeModule);
+    const other = { hostMount: Symbol('other') };
+    for (const value of [null, undefined, 'x', other]) expect(asTreeModule(value)).toBe(value);
   });
 });
