@@ -12,7 +12,7 @@ import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
 import type { BackgroundSubagentControl } from './background-subagents.js';
-import { foldTurn, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
+import { foldTurn, loopbackRequest, TEST_BROWSER_AUTH, wireClientOver } from './fixtures.js';
 import type { GoalDriverPort } from './goal-driver.js';
 import { PrunedMemorySaver } from './pruned-memory-saver.js';
 import { ScriptedChatModel } from './scripted-model.js';
@@ -242,10 +242,7 @@ export function rig(options: Partial<WireHandlerOptions> = {}): Rig {
     },
     ...options,
   });
-  const client = createWireClient({
-    baseUrl: BASE,
-    fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-  });
+  const client = wireClientOver(handler, BASE);
   return {
     handler,
     client,
