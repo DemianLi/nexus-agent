@@ -41,6 +41,7 @@ import { parse, stringify } from 'yaml';
 import { z } from 'zod';
 import { BrowserAuth } from './browser-auth.js';
 import { loadPluginConfig, serveShippedConfigPath } from './plugin-config.js';
+import type { PluginConfigSources } from './plugin-config.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { serverLogBody, serverLogLevel } from './server-log-line.js';
 import { scriptedModelPlugin } from './settings/scripted-model.js';
@@ -69,15 +70,22 @@ import { systemPromptDefaultsEntry } from './system-prompt-middleware.js';
  */
 let shipped: Promise<readonly PluginEntry[]> | undefined;
 export function shippedPlugins(): Promise<readonly PluginEntry[]> {
-  shipped ??= loadPluginConfig().then(({ plugins, dropped, ignoredConfig }) => {
-    const problems = [
-      ...dropped.map((drop) => drop.message),
-      ...ignoredConfig.map((row) => `${row.id} 寫了沒有作用的 config`),
-    ];
-    if (problems.length > 0) throw new Error(`出貨清單有列沒掛上：${problems.join('；')}`);
-    return plugins;
-  });
+  shipped ??= loadShipped('出貨清單');
   return shipped;
+}
+
+/** 載一份清單；有列沒掛上就拋，`label` 是訊息裡怎麼稱呼這一份。 */
+async function loadShipped(
+  label: string,
+  sources: PluginConfigSources = {},
+): Promise<readonly PluginEntry[]> {
+  const { plugins, dropped, ignoredConfig } = await loadPluginConfig(sources);
+  const problems = [
+    ...dropped.map((drop) => drop.message),
+    ...ignoredConfig.map((row) => `${row.id} 寫了沒有作用的 config`),
+  ];
+  if (problems.length > 0) throw new Error(`${label}有列沒掛上：${problems.join('；')}`);
+  return plugins;
 }
 
 /**
@@ -108,16 +116,7 @@ export const TIME_CONTEXT_OFF_PATCH_ROWS = '- id: time-context\n  disabled: true
  */
 let shippedServe: Promise<readonly PluginEntry[]> | undefined;
 export function shippedServePlugins(): Promise<readonly PluginEntry[]> {
-  shippedServe ??= loadPluginConfig({ shippedLayers: [serveShippedConfigPath()] }).then(
-    ({ plugins, dropped, ignoredConfig }) => {
-      const problems = [
-        ...dropped.map((drop) => drop.message),
-        ...ignoredConfig.map((row) => `${row.id} 寫了沒有作用的 config`),
-      ];
-      if (problems.length > 0) throw new Error(`serve 出貨清單有列沒掛上：${problems.join('；')}`);
-      return plugins;
-    },
-  );
+  shippedServe ??= loadShipped('serve 出貨清單', { shippedLayers: [serveShippedConfigPath()] });
   return shippedServe;
 }
 
@@ -143,16 +142,9 @@ export function shippedPluginsWithFullAccess(
   const serve = options.serve ?? false;
   let loaded = shippedFullAccess.get(serve);
   if (loaded === undefined) {
-    loaded = loadPluginConfig({
+    loaded = loadShipped('加回全開的清單', {
       ...(serve && { shippedLayers: [serveShippedConfigPath()] }),
       overlays: [FULL_ACCESS_PATCH],
-    }).then(({ plugins, dropped, ignoredConfig }) => {
-      const problems = [
-        ...dropped.map((drop) => drop.message),
-        ...ignoredConfig.map((row) => `${row.id} 寫了沒有作用的 config`),
-      ];
-      if (problems.length > 0) throw new Error(`加回全開的清單有列沒掛上：${problems.join('；')}`);
-      return plugins;
     });
     shippedFullAccess.set(serve, loaded);
   }
@@ -190,17 +182,9 @@ export function shippedPluginsWithOptionalRows(
   const serve = options.serve ?? false;
   let loaded = shippedOptionalRows.get(serve);
   if (loaded === undefined) {
-    loaded = loadPluginConfig({
+    loaded = loadShipped('掛回停用列的清單', {
       ...(serve && { shippedLayers: [serveShippedConfigPath()] }),
       overlays: [OPTIONAL_ROWS_PATCH],
-    }).then(({ plugins, dropped, ignoredConfig }) => {
-      const problems = [
-        ...dropped.map((drop) => drop.message),
-        ...ignoredConfig.map((row) => `${row.id} 寫了沒有作用的 config`),
-      ];
-      if (problems.length > 0)
-        throw new Error(`掛回停用列的清單有列沒掛上：${problems.join('；')}`);
-      return plugins;
     });
     shippedOptionalRows.set(serve, loaded);
   }
