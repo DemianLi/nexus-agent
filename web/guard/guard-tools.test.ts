@@ -181,15 +181,8 @@ describe.each(['light', 'dark'] as const)('瀏覽器量問答與附件（#1638 P
               backgroundImage: 'none',
               opacity: own.opacity,
             },
+            ...window.__guardChain(el.parentElement),
           ];
-          for (let node = el.parentElement; node !== null; node = node.parentElement) {
-            const style = getComputedStyle(node);
-            chain.push({
-              backgroundColor: style.backgroundColor,
-              backgroundImage: style.backgroundImage,
-              opacity: style.opacity,
-            });
-          }
           return {
             name: el.textContent ?? '',
             fill: own.webkitTextFillColor,
@@ -503,15 +496,8 @@ describe.each(['light', 'dark'] as const)('瀏覽器量推理列的「思考中�
       // 漸層畫在標題自己身上、只透過字露出來：底色從上一層開始疊；自己那層只帶 opacity。
       const chain = [
         { backgroundColor: 'rgba(0, 0, 0, 0)', backgroundImage: 'none', opacity: own.opacity },
+        ...window.__guardChain(el.parentElement),
       ];
-      for (let node = el.parentElement; node !== null; node = node.parentElement) {
-        const style = getComputedStyle(node);
-        chain.push({
-          backgroundColor: style.backgroundColor,
-          backgroundImage: style.backgroundImage,
-          opacity: style.opacity,
-        });
-      }
       return {
         name: el.textContent ?? '',
         shimmer: el.classList.contains('status-shimmer'),

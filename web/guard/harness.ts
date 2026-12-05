@@ -109,6 +109,29 @@ export type Theme = 'light' | 'dark';
 /** 往上疊的一層，加上那一層自己的 `opacity`（#1523）：{@link worstOn} 遇到不是 1 的就判不合格，見檔頭第 2 條。 */
 export type MeasuredLayer = BackgroundLayer & { opacity: string };
 
+declare global {
+  interface Window {
+    /** 從 `from` 往上走到根，一層一格底色與透明度；`open`／`openOverlay` 開的頁才有。 */
+    __guardChain: (from: Element | null) => MeasuredLayer[];
+  }
+}
+
+/** 在頁面裡跑（`addInitScript`），裝上 `window.__guardChain`。 */
+function installGuardChain(): void {
+  window.__guardChain = (from) => {
+    const chain = [];
+    for (let node = from; node !== null; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      chain.push({
+        backgroundColor: style.backgroundColor,
+        backgroundImage: style.backgroundImage,
+        opacity: style.opacity,
+      });
+    }
+    return chain;
+  };
+}
+
 /**
  * 亮色時有看得見的投影的元素（`data-guard-shadow`）與各自每層投影的透明度上限。上限是 SG 現在的值（#1512 量到的）：
  * 0.28 是 `--glass-shade`（浮起來的那一層），0.06 是 `--glass-contact`（貼地的那一層）；靜態那一層 `shadow-alpha.test.ts` 釘 token 本身。
@@ -304,6 +327,7 @@ export async function open(theme: Theme, mode: Mode = 'translucent'): Promise<Pa
       features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }],
     });
   }
+  await page.addInitScript(installGuardChain);
   await page.goto(`${server.url}?theme=${theme}${mode === 'opaque' ? '&glass=opaque' : ''}`);
   await page.waitForSelector('[data-guard-text="tooltip"]');
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
@@ -313,23 +337,11 @@ export async function open(theme: Theme, mode: Mode = 'translucent'): Promise<Pa
 
 export function collectTexts(page: Page): Promise<TextSample[]> {
   return page.evaluate((defaultMin) => {
-    const chainOf = (el: Element) => {
-      const chain = [];
-      for (let node: Element | null = el; node !== null; node = node.parentElement) {
-        const style = getComputedStyle(node);
-        chain.push({
-          backgroundColor: style.backgroundColor,
-          backgroundImage: style.backgroundImage,
-          opacity: style.opacity,
-        });
-      }
-      return chain;
-    };
     const sample = (el: Element, name: string, min: number) => ({
       name,
       min,
       color: getComputedStyle(el).color,
-      chain: chainOf(el),
+      chain: window.__guardChain(el),
     });
     const samples = [];
     for (const el of document.querySelectorAll('[data-guard-text]')) {
@@ -364,21 +376,15 @@ export async function collectFocus(page: Page): Promise<FocusSample[]> {
       target.evaluate((el) => {
         const host = el.closest('[data-guard-outline-host]') ?? el;
         const hostStyle = getComputedStyle(host);
-        const outlineChain = [];
-        for (let node = host.parentElement; node !== null; node = node.parentElement) {
-          const style = getComputedStyle(node);
-          outlineChain.push({
-            backgroundColor: style.backgroundColor,
-            backgroundImage: style.backgroundImage,
-            opacity: style.opacity,
-          });
-        }
         // 外框是 host 自己畫的，host 的 opacity 也算：前面墊一層透明的底，只帶 opacity。
-        outlineChain.unshift({
-          backgroundColor: 'rgba(0, 0, 0, 0)',
-          backgroundImage: 'none',
-          opacity: hostStyle.opacity,
-        });
+        const outlineChain = [
+          {
+            backgroundColor: 'rgba(0, 0, 0, 0)',
+            backgroundImage: 'none',
+            opacity: hostStyle.opacity,
+          },
+          ...window.__guardChain(host.parentElement),
+        ];
         return {
           outlineChain,
           focusVisible: el.matches(':focus-visible'),
@@ -462,15 +468,7 @@ export async function collectChips(page: Page): Promise<ChipSample[]> {
     const read = async (state: ChipState) => {
       await settle(page);
       const measured = await target.evaluate((el, state) => {
-        const chain = [];
-        for (let node: Element | null = el; node !== null; node = node.parentElement) {
-          const style = getComputedStyle(node);
-          chain.push({
-            backgroundColor: style.backgroundColor,
-            backgroundImage: style.backgroundImage,
-            opacity: style.opacity,
-          });
-        }
+        const chain = window.__guardChain(el);
         const hover = el.matches(':hover');
         const open = el.getAttribute('aria-expanded') === 'true';
         return {
@@ -519,15 +517,7 @@ export async function collectHovers(page: Page): Promise<HoverSample[]> {
       else await target.hover();
       await settle(page);
       const measured = await target.evaluate((el) => {
-        const chain = [];
-        for (let node: Element | null = el; node !== null; node = node.parentElement) {
-          const style = getComputedStyle(node);
-          chain.push({
-            backgroundColor: style.backgroundColor,
-            backgroundImage: style.backgroundImage,
-            opacity: style.opacity,
-          });
-        }
+        const chain = window.__guardChain(el);
         return {
           hover: el.matches(':hover'),
           color: getComputedStyle(el).color,
@@ -581,15 +571,7 @@ export async function collectPresses(page: Page): Promise<PressSample[]> {
       if (state === 'pressed') await page.mouse.down();
       await settle(page);
       const measured = await target.evaluate((el) => {
-        const chain = [];
-        for (let node: Element | null = el; node !== null; node = node.parentElement) {
-          const style = getComputedStyle(node);
-          chain.push({
-            backgroundColor: style.backgroundColor,
-            backgroundImage: style.backgroundImage,
-            opacity: style.opacity,
-          });
-        }
+        const chain = window.__guardChain(el);
         return {
           hover: el.matches(':hover'),
           active: el.matches(':active'),
@@ -1110,6 +1092,7 @@ export async function openOverlay(
       features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }],
     });
   }
+  await page.addInitScript(installGuardChain);
   await page.goto(
     `${server.url}?theme=${theme}&overlay=${name}${mode === 'opaque' ? '&glass=opaque' : ''}`,
   );
@@ -1409,15 +1392,8 @@ export const readLabel = (page: Page) =>
     const own = getComputedStyle(el);
     const chain = [
       { backgroundColor: 'rgba(0, 0, 0, 0)', backgroundImage: 'none', opacity: own.opacity },
+      ...window.__guardChain(el.parentElement),
     ];
-    for (let node = el.parentElement; node !== null; node = node.parentElement) {
-      const style = getComputedStyle(node);
-      chain.push({
-        backgroundColor: style.backgroundColor,
-        backgroundImage: style.backgroundImage,
-        opacity: style.opacity,
-      });
-    }
     return {
       name: el.textContent ?? '',
       color: own.color,

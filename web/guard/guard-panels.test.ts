@@ -560,15 +560,7 @@ describe.each<Theme>(['light', 'dark'])('瀏覽器量會話引用與圓角（#16
         const brand = getComputedStyle(probe).color;
         probe.remove();
         const read = (el: Element) => {
-          const chain = [];
-          for (let node: Element | null = el; node !== null; node = node.parentElement) {
-            const style = getComputedStyle(node);
-            chain.push({
-              backgroundColor: style.backgroundColor,
-              backgroundImage: style.backgroundImage,
-              opacity: style.opacity,
-            });
-          }
+          const chain = window.__guardChain(el);
           const style = getComputedStyle(el);
           return {
             line: style.textDecorationLine,
@@ -777,15 +769,7 @@ describe.each<Theme>(['light', 'dark'])('瀏覽器量觀測分頁（#1690 PR A�
     // 色調畫在圓點上：點對膠囊底過非文字的門檻。
     const dots = await page.evaluate(() =>
       [...document.querySelectorAll('[data-testid="trace-head-dot"]')].map((el) => {
-        const chain = [];
-        for (let node = el.parentElement; node !== null; node = node.parentElement) {
-          const style = getComputedStyle(node);
-          chain.push({
-            backgroundColor: style.backgroundColor,
-            backgroundImage: style.backgroundImage,
-            opacity: style.opacity,
-          });
-        }
+        const chain = window.__guardChain(el.parentElement);
         return {
           head: el.closest('[data-guard-head]')!.getAttribute('data-guard-head') ?? '',
           color: getComputedStyle(el).backgroundColor,
