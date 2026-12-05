@@ -1,13 +1,12 @@
 /**
- * 讀一個宣告過的交付檔的**位元組窗口**（[#544](https://github.com/DemianLi/nexus-agent/issues/544) 的 B）。
+ * 讀一個宣告過的交付檔的**位元組窗口**。
  *
  * ## 為什麼要有這一條
  *
  * 文字預覽按行切頁，一頁超過 `maxBytes` 是拒絕，不是截斷：靜靜切短的一頁會被當成整頁。所以一個**單行本身就超過 `maxBytes`** 的檔，按行怎麼切都是 `too-large`。
  *
- * #544 的原案是讓文字頁在那時候回切短的一段、標明還有下文。demian 2026-09-23 拍板走另一條：**開位元組窗口**。
- * 頁的拒絕一個字都不動；讀不動的那種檔，呼叫端改用窗口一段一段讀。「拿窗口來做什麼」
- * 是我們 web 的 UI 決定，不在這條路由的射程裡。
+ * 文字頁在那時候不回切短的一段：頁的拒絕不動，讀不動的那種檔，呼叫端改用窗口一段一段讀。
+ * 「拿窗口來做什麼」是我們 web 的 UI 決定，不在這條路由的射程裡。
  *
  * ## 窗口的規則
  *
@@ -30,7 +29,6 @@ import type { DeliverableBytes } from '@nexus/wire';
 import type { DeliverableResult, LocatedDeliverable } from './deliverable-files.js';
 import type { DeliverableFilesConfig } from './settings/deliverable-files.js';
 
-/** 驗過的窗口。 */
 export interface DeliverableWindow {
   readonly offset: number;
   readonly length: number;
@@ -46,7 +44,6 @@ export interface DeliverableWindow {
  * @param offset - 窗口從第幾個位元組起，呼叫端已經驗過是非負安全整數。
  * @param length - 窗口最多幾個位元組，同上。
  * @param limits - 這台 server 的三個上限，只用 `maxBytes`。
- * @returns 驗過的窗口，或拒絕。
  */
 export function resolveDeliverableWindow(
   offset: number,
@@ -72,11 +69,10 @@ export function resolveDeliverableWindow(
  *
  * **記憶體以 `length` 為界**，而 `length` 過了驗證就不超過 `maxBytes`：緩衝區開的是請求的長度，不是檔案大小。
  * 一次 `read` 可能回得比要的少（規格沒保證一般檔一次讀滿），所以讀到滿或讀到 0 為止。
- * 結果的 `data` 是位元組，命令通道（[#747](https://github.com/DemianLi/nexus-agent/issues/747)）用多段表單帶出去。
+ * 結果的 `data` 是位元組，命令通道用多段表單帶出去。
  *
  * @param located - 已經通過閘門的檔。
  * @param window - 驗過的窗口。
- * @returns 那個窗口，或拒絕。
  */
 export async function readDeliverableWindow(
   located: LocatedDeliverable,

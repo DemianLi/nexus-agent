@@ -1,5 +1,5 @@
 /**
- * `@` 引用的列檔與它那一句提示（[#651](https://github.com/DemianLi/nexus-agent/issues/651)）。
+ * `@` 引用的列檔與它那一句提示。
  *
  * - {@link WorkspaceFileSearch}：不讀 `.gitignore`、用固定清單按 basename 排除目錄、
  *   隱藏檔預設不列、不跟符號連結、不出工作區；一次最多 20 筆，索引上限 5 萬筆。空 query 或含 `/` 的即時列那一層，
@@ -40,9 +40,7 @@ import type { NexusPlugin, PluginEntry } from '@nexus/core';
 import { MIDDLE_SECTION_ORDERS } from '@nexus/core';
 import type { FileReferenceCandidate } from '@nexus/wire';
 
-/** 一次查詢最多回幾筆。 */
 export const FILE_SEARCH_MAX_RESULTS = 20;
-/** 一份索引最多收幾筆。 */
 export const FILE_SEARCH_MAX_ENTRIES = 50_000;
 /**
  * 按 basename 排除、不走也不列的目錄：版本控制、相依，
@@ -71,7 +69,6 @@ export const FILE_SEARCH_EXCLUDED_DIRECTORIES = [
 
 /** 一份索引的上限與排除。 */
 export interface FileSearchConfig {
-  /** 一次查詢最多回幾筆。 */
   readonly maxResults: number;
   /** 索引最多收幾筆檔案與資料夾。 */
   readonly maxEntries: number;
@@ -338,7 +335,7 @@ async function resolveDisplayDirectory(
     try {
       const status = await lstat(current);
       signal.throwIfAborted();
-      // `lstat` 不跟隨連結，連結的 `isDirectory()` 本來就是 `false`，所以前半句是多餘的：突變量過，拿掉它測試全綠。
+      // `lstat` 不跟隨連結，連結的 `isDirectory()` 本來就是 `false`，所以前半句是多餘的。
       // 留著它，把「連結一律拒」寫明在這一行，不靠讀的人知道 `lstat` 的語意。
       if (status.isSymbolicLink() || !status.isDirectory()) return undefined;
     } catch {
@@ -466,11 +463,10 @@ export const FILE_REFERENCE_PROMPT =
   'A trailing `/` means a folder: ls it if its contents matter. Otherwise read the file with read_file when needed, ' +
   'and do not claim you have seen it before reading. `@"…"` is a path with spaces.';
 
-/** 這一段的名字。 */
 export const FILE_REFERENCE_SECTION_NAME = 'file-reference';
 
 /**
- * 把 {@link FILE_REFERENCE_PROMPT} 登記成系統提示詞的一段，fold 接在 `plugins.rest` 區頭那一格（#2414）。
+ * 把 {@link FILE_REFERENCE_PROMPT} 登記成系統提示詞的一段，fold 接在 `plugins.rest` 區頭那一格。
  *
  * **只在有工作區的組裝上掛**，條件跟組裝點交 `fsContainment` 服務的那一格同一個（有工作區根），理由見模組註解的偏離 2。
  */
@@ -486,7 +482,6 @@ export const fileReferencePlugin: NexusPlugin = {
   },
 };
 
-/** 建一個條目，放進組裝點的清單。 */
 export function createFileReferencePlugin(): PluginEntry {
   return { plugin: fileReferencePlugin };
 }

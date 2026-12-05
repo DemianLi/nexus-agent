@@ -1,7 +1,5 @@
 export const TURN_CLOSER_TYPES = ['turn/end', 'turn/failed'] as const;
 
-export type TurnCloserType = (typeof TURN_CLOSER_TYPES)[number];
-
 export interface TurnFoldEvent {
   readonly type: string;
   readonly data?: unknown;

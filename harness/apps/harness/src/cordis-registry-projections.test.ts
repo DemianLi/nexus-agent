@@ -6,8 +6,8 @@ import type { ProjectionUnit } from '@nexus/core';
 import { injectOf, need, service } from '@nexus/sdk';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { projectionsToken } from './index.js';
-import { createProjectionsProvider } from './provider.js';
+import { projectionsToken } from '@nexus/projections';
+import { createProjectionsProvider } from './cordis-registries.js';
 
 const unit = (key: string, stateVersion = 1): ProjectionUnit<number, number> => ({
   key,
