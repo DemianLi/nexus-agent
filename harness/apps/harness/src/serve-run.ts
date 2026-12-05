@@ -1509,7 +1509,6 @@ async function startServer(
       for (const line of await memorySourceWarnings(sources, sharedWorkspaceRoot)) warn(line);
     };
     await warnMemorySources(trial.memorySources);
-    // 組合模式下試組時橋還沒接上，核心掛的列的來源要等它登記時才看得到。
     root.tree.onKernelMemorySource = (path) => void warnMemorySources([path]);
     // 落盤關掉（#612）：沒有 header、不能續接、沒有會話鑰匙，新 thread 的可寫根是記憶體，`--workspace` 照樣唯讀掛成共用區（PM 裁決 (f)，偏離 2 的延伸）。
     // **照實講**，不靜靜收下：`--sandbox` 在這個組合下一個位元組都影響不到（可寫根不在磁碟上，共用區固定唯讀），所以直接拒絕（同 `parseSandboxMode`
