@@ -10,32 +10,24 @@
  */
 
 import { ContextOverflowError } from '@langchain/core/errors';
-import { AIMessage, HumanMessage, SystemMessage, ToolMessage } from '@langchain/core/messages';
+import { AIMessage, HumanMessage, ToolMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
 import { describe, expect, it, vi } from 'vitest';
 import type { SessionLookup } from './registry.js';
 import { SessionLog } from './session-log.js';
+import {
+  callSummarizer,
+  conversation,
+  summaryModel,
+  TOKEN_TRIGGER,
+  BIG,
+} from './summary-rig.fixture.js';
 import { createSummarizer, DEFAULT_SUMMARIZATION } from './summarization.js';
 import type { SummarizationSettings } from './summarization.js';
 import { SummaryCutoffTable } from './summary-cutoffs.js';
 import { TokenAnchorBook } from './token-estimate.js';
 import { TOOL_RESULT_PRUNE_MARKER } from './tool-result-pruner.js';
 import type { ToolResultPruneConfig } from './tool-result-pruner.js';
-
-const BIG = '這是一段很長的內容。'.repeat(300);
-const conversation = (): BaseMessage[] => [
-  new HumanMessage(BIG),
-  new AIMessage('一'),
-  new HumanMessage('二'),
-  new AIMessage('三'),
-  new HumanMessage('四'),
-  new AIMessage('五'),
-  new HumanMessage('短問題'),
-];
-
-const TOKEN_TRIGGER: Partial<SummarizationSettings> = {
-  trigger: [{ type: 'tokens', value: 2_000 }],
-};
 
 /**
  * 同一套組裝跑好幾次呼叫。`fail` 為真時 `failType`（預設 `compaction/summary`）寫不進去，其餘照真的寫；
@@ -77,14 +69,7 @@ function rig(
   }) as typeof log.append);
   const reports: string[] = [];
   const writes: string[] = [];
-  let invokes = 0;
-  const model = {
-    profile: {},
-    invoke: async () => {
-      invokes += 1;
-      return { text: '這是摘要。' };
-    },
-  };
+  const model = summaryModel();
   const cutoffs = new SummaryCutoffTable();
   const config = { configurable: { thread_id: 't', checkpoint_ns: 'model_request:x' } };
   const middleware = createSummarizer(
@@ -109,29 +94,13 @@ function rig(
     messages: readonly BaseMessage[],
     handlerThrows?: (call: number) => Error | undefined,
   ): Promise<{ result?: unknown; error?: unknown; cutoff?: unknown }> => {
-    try {
-      return {
-        result: await middleware.wrapModelCall?.(
-          {
-            messages,
-            state: { messages },
-            model,
-            systemMessage: new SystemMessage('系統。'),
-            tools: [],
-            runtime: config,
-          } as never,
-          ((request: { messages: BaseMessage[] }) => {
-            handled.push(request.messages);
-            const error = handlerThrows?.(handled.length);
-            if (error !== undefined) throw error;
-            return new AIMessage('好。');
-          }) as never,
-        ),
-        cutoff: cutoffs.lookup(config, messages),
-      };
-    } catch (error) {
-      return { error, cutoff: cutoffs.lookup(config, messages) };
-    }
+    const outcome = await callSummarizer(
+      middleware,
+      { messages, state: { messages }, model, runtime: config },
+      handled,
+      handlerThrows,
+    );
+    return { ...outcome, cutoff: cutoffs.lookup(config, messages) };
   };
   return {
     log,
@@ -140,7 +109,7 @@ function rig(
     handled,
     call,
     get invokes() {
-      return invokes;
+      return model.invokes;
     },
     get summaryAppends() {
       return summaryAppends;
