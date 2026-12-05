@@ -14,21 +14,13 @@
  * **不進 CI。** 會花錢也會花時間。
  */
 
-import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { readFile } from 'node:fs/promises';
 
 import type { WireClient } from '@nexus/wire';
 
 import { formatProportion, wilson } from '../citation/proportion.js';
 import { foldTurn } from '../../fixtures.js';
-import { startCountingProxy } from '../../smoke/counting-proxy.js';
-import {
-  parseEmbedEvalArgs,
-  requestLines,
-  startEmbedServe,
-  stoppedBy,
-  withTimeout,
-} from '../embed-serve.js';
+import { parseEmbedEvalArgs, runEmbedEval, withTimeout } from '../embed-serve.js';
 import { CATEGORIES, QUESTIONS } from './fixture.js';
 import type { Category, Question } from './fixture.js';
 import { judge, leaksOf } from './rubric.js';
@@ -167,68 +159,15 @@ async function main(): Promise<void> {
     for (const record of leaked) console.log(`- ${record.id}：${(record.leaks ?? []).join('、')}`);
     return;
   }
-  const options = parseEmbedEvalArgs(argv);
-  await mkdir(options.out, { recursive: true });
-  // session-file-exempt: 畫面情境量測每次執行的結果紀錄，不是會話日誌。
-  const runsFile = join(options.out, 'runs.jsonl');
-  await writeFile(runsFile, '');
-  const proxy = await startCountingProxy({ upstream: options.upstream, cap: options.maxRequests });
-  const serve = await startEmbedServe(options, proxy.baseUrl);
-  const records: RunRecord[] = [];
-  try {
-    for (let rep = 1; rep <= options.reps; rep += 1) {
-      for (const question of QUESTIONS) {
-        if (stoppedBy(proxy) !== undefined) break;
-        const before = proxy.forwardedPosts();
-        const started = Date.now();
-        let record: RunRecord;
-        try {
-          const observed = await runOne(serve.embed, question, rep, options.timeoutMs);
-          record = {
-            ...observed,
-            requests: proxy.forwardedPosts() - before,
-            durationMs: Date.now() - started,
-            ...(observed.error === undefined && {
-              verdict: judge(question, observed),
-              leaks: leaksOf(observed.answer),
-            }),
-          };
-        } catch (error) {
-          record = {
-            id: `${question.id}-r${String(rep)}`,
-            question: question.id,
-            category: question.category,
-            rep,
-            answer: '',
-            askText: '',
-            toolCalls: [],
-            status: 'run-failed',
-            requests: proxy.forwardedPosts() - before,
-            durationMs: Date.now() - started,
-            error: error instanceof Error ? error.message : String(error),
-          };
-        }
-        records.push(record);
-        await appendFile(runsFile, `${JSON.stringify(record)}\n`);
-        console.log(
-          `${record.id} ${record.verdict ?? `失敗：${record.error ?? ''}`}（請求 ${String(record.requests)}，累計 ${String(proxy.forwardedPosts())}）`,
-        );
-      }
-    }
-  } finally {
-    serve.child.kill('SIGTERM');
-    await proxy.close();
-  }
-  const summary = [
-    renderSummary(records),
-    '',
-    `請求共 ${String(proxy.forwardedPosts())} 個（上限 ${String(options.maxRequests)}）。${stoppedBy(proxy) === undefined ? '' : `停下：${stoppedBy(proxy) ?? ''}`}`,
-  ].join('\n');
-  await writeFile(join(options.out, 'summary.md'), `${summary}\n`);
-  // session-file-exempt: 轉接器記下的每個請求（欄位見 `ProxiedRequest`），依記錄順序；核對請求數與哪一個不是 200 用，不是會話日誌（#2380）。
-  const requestsFile = join(options.out, 'requests.jsonl');
-  await writeFile(requestsFile, requestLines(proxy));
-  console.log(`\n${summary}`);
+  await runEmbedEval({
+    options: parseEmbedEvalArgs(argv),
+    questions: QUESTIONS,
+    runOne,
+    judge,
+    leaksOf,
+    renderSummary,
+    blank: { answer: '', askText: '' },
+  });
 }
 
 await main();
