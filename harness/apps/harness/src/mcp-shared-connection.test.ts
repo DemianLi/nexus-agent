@@ -11,7 +11,6 @@
  * `harness/packages/nexus-plugin-mcp/src/modern-stdio-server.ts`（新協定，版本協商可能多起探測行程，所以讀數要等穩定）。
  */
 
-import { execFileSync } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
@@ -38,7 +37,7 @@ import type { ScriptedTurn } from './scripted-model.js';
 import { scriptedPatchText } from './scripted-serve.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
-import { signalPid } from './test-pids.fixture.js';
+import { signalPid, pidsOf } from './test-pids.fixture.js';
 
 const LEGACY_SERVER = fileURLToPath(new URL('./mcp-fixture-server.ts', import.meta.url));
 const MODERN_SERVER = fileURLToPath(
@@ -56,19 +55,6 @@ afterEach(async () => {
     for (const pid of pidsOf(marker)) signalPid(pid, 'SIGKILL');
   for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
 });
-
-/** 命令列含記號的行程；不經 shell（同 `idle-eviction.test.ts`）。 */
-function pidsOf(marker: string): number[] {
-  try {
-    return execFileSync('pgrep', ['-f', '--', marker])
-      .toString()
-      .split('\n')
-      .filter(Boolean)
-      .map(Number);
-  } catch {
-    return [];
-  }
-}
 
 /**
  * 一次讀數：連續兩次相同的 pid 集合才算穩定（版本協商的探測行程會來了又走），峰值另外記。記 pid 不只記個數：

@@ -7,7 +7,6 @@
  *    `answerResponse` 與 `declineResponse` 這兩個既有的 wire 回覆形狀，server 分別收到 `accept`／`decline`。
  */
 
-import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { MemorySaver } from '@langchain/langgraph';
@@ -37,6 +36,7 @@ import { ScriptedChatModel } from './scripted-model.js';
 import { composeAttachSessions } from './session-attach.js';
 import { createWireHandler } from './wire-handler.js';
 import type { WireHandler } from './wire-handler.js';
+import { pidsOf } from './test-pids.fixture.js';
 
 const SERVER = fileURLToPath(
   new URL('../../../packages/nexus-plugin-mcp/src/modern-stdio-server.ts', import.meta.url),
@@ -231,16 +231,3 @@ it('共用一條連線：A 的問答卡只出在 A；B 同時叫別支工具不�
     await pool.close();
   }
 }, 60_000);
-
-/** 命令列含記號的行程；不經 shell（同 `idle-eviction.test.ts`）。 */
-function pidsOf(marker: string): number[] {
-  try {
-    return execFileSync('pgrep', ['-f', '--', marker])
-      .toString()
-      .split('\n')
-      .filter(Boolean)
-      .map(Number);
-  } catch {
-    return [];
-  }
-}

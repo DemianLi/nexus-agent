@@ -9,7 +9,7 @@
  * `node -e 'process.exit(1)'`。home 放 `/var/tmp`，不放系統暫存目錄。
  */
 
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -22,7 +22,7 @@ import { HARNESS_HOME_ENV } from './harness-home.js';
 import { defaultSources } from './plugin-config.js';
 import { seedHomePatch } from './plugin-journal.fixture.js';
 import { trialMount } from './plugin-trial.js';
-import { signalPid } from './test-pids.fixture.js';
+import { signalPid, pidsOf } from './test-pids.fixture.js';
 
 const MODERN_SERVER = fileURLToPath(
   new URL('../../../packages/nexus-plugin-mcp/src/modern-stdio-server.ts', import.meta.url),
@@ -39,19 +39,6 @@ afterEach(() => {
     for (const pid of pidsOf(marker)) signalPid(pid, 'SIGKILL');
   for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
-
-/** 命令列含記號的行程；不經 shell。 */
-function pidsOf(marker: string): number[] {
-  try {
-    return execFileSync('pgrep', ['-f', '--', marker])
-      .toString()
-      .split('\n')
-      .filter(Boolean)
-      .map(Number);
-  } catch {
-    return [];
-  }
-}
 
 /** 一個 home，紀錄裡插一列 stdio MCP；回 home 目錄與 `defaultSources` 要的 env。 */
 function home(

@@ -12,6 +12,7 @@
  * @module
  */
 
+import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 
 /** 把一段文字解成 pid；不是完整的大於 1 的整數就丟錯（0 是群組、1 是 init、負數是群組）。 */
@@ -82,5 +83,17 @@ export function signalPid(pid: number, signal: NodeJS.Signals): boolean {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ESRCH') return false;
     throw error;
+  }
+}
+
+export function pidsOf(marker: string): number[] {
+  try {
+    return execFileSync('pgrep', ['-f', '--', marker])
+      .toString()
+      .split('\n')
+      .filter(Boolean)
+      .map(Number);
+  } catch {
+    return [];
   }
 }
