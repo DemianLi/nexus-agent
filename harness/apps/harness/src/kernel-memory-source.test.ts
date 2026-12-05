@@ -38,6 +38,13 @@ describe('組合模式的 memory 來源（#3622）', () => {
     expect(kernel.kernelMemorySources('a')).toEqual([]);
   });
 
+  it('同一列登記同一路徑兩次，兩筆都在', () => {
+    const kernel = tree(true);
+    kernel.adoptKernelMemorySource('a', '/a.md');
+    kernel.adoptKernelMemorySource('a', '/a.md');
+    expect(kernel.kernelMemorySources('a')).toEqual(['/a.md', '/a.md']);
+  });
+
   it('沒開組合模式的樹拒收', () => {
     expect(() => tree(false).adoptKernelMemorySource('a', '/a.md')).toThrow('這棵樹沒開組合模式');
   });
