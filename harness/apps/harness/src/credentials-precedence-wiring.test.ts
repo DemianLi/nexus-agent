@@ -15,9 +15,6 @@
  */
 
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
-import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -30,6 +27,7 @@ import { LIVE_API_KEY_ENV } from './live-model.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
+import { fakeEndpoint } from './log-derived-history.fixture.js';
 
 const temps = useTempDirs();
 
@@ -42,53 +40,16 @@ let running: RunningServe | undefined;
 
 async function endpoint() {
   const auth: string[] = [];
-  const server: Server = createServer((request, response) => {
-    auth.push(String(request.headers.authorization));
-    const chunks: Buffer[] = [];
-    request.on('data', (chunk: Buffer) => chunks.push(chunk));
-    request.on('end', () => {
-      const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { stream?: boolean };
-      const id = `chatcmpl-${String(auth.length)}`;
-      if (body.stream !== true) {
-        response.writeHead(200, { 'content-type': 'application/json' });
-        response.end(
-          JSON.stringify({
-            id,
-            object: 'chat.completion',
-            created: 0,
-            model: 'fake',
-            choices: [
-              { index: 0, message: { role: 'assistant', content: '好' }, finish_reason: 'stop' },
-            ],
-            usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-          }),
-        );
-        return;
-      }
-      const piece = (delta: Record<string, unknown>, reason: string | null): string =>
-        `data: ${JSON.stringify({
-          id,
-          object: 'chat.completion.chunk',
-          created: 0,
-          model: 'fake',
-          choices: [{ index: 0, delta, finish_reason: reason }],
-        })}\n\n`;
-      response.writeHead(200, { 'content-type': 'text/event-stream' });
-      response.write(piece({ role: 'assistant', content: '好' }, null));
-      response.write(piece({}, 'stop'));
-      response.end('data: [DONE]\n\n');
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address() as AddressInfo;
+  const upstream = await fakeEndpoint(
+    () => ({ content: '好' }),
+    false,
+    undefined,
+    (request) => void auth.push(String(request.headers.authorization)),
+  );
   return {
-    baseUrl: `http://127.0.0.1:${String(port)}/v1`,
+    baseUrl: upstream.baseURL,
     auth,
-    close: () =>
-      new Promise<void>((resolve) => {
-        server.closeAllConnections();
-        server.close(() => resolve());
-      }),
+    close: () => upstream.close({ closeAllConnections: true }),
   };
 }
 

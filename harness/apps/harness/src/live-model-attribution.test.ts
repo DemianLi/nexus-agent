@@ -11,9 +11,6 @@
  */
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
-import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { homedir, hostname } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,6 +34,7 @@ import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import { liveModelConfigSchema } from './settings/live-model.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
+import { fakeEndpoint } from './log-derived-history.fixture.js';
 
 const temps = useTempDirs();
 
@@ -65,93 +63,31 @@ let running: RunningServe | undefined;
 async function endpoint(callTool?: string) {
   const seen: Seen[] = [];
   let mainRequests = 0;
-  const server: Server = createServer((request, response) => {
-    const chunks: Buffer[] = [];
-    request.on('data', (chunk: Buffer) => chunks.push(chunk));
-    request.on('end', () => {
-      const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
-        model: string;
-        stream?: boolean;
-        messages?: Record<string, unknown>[];
-      };
+  const upstream = await fakeEndpoint(
+    () => {
+      const title = seen.at(-1)!.title;
+      if (title || callTool === undefined || (mainRequests += 1) !== 1) return { content: '好' };
+      return { tools: [{ id: 'call-empty-1', name: callTool, args: {} }] };
+    },
+    false,
+    undefined,
+    (request, body) => {
       const first = body.messages?.[0];
-      const title =
-        first?.['role'] === 'system' &&
-        typeof first['content'] === 'string' &&
-        first['content'].startsWith('Create a concise title');
       seen.push({
         userAgent: request.headers['user-agent'],
-        model: body.model,
-        title,
+        model: String(body.model),
+        title:
+          first?.role === 'system' &&
+          typeof first.content === 'string' &&
+          first.content.startsWith('Create a concise title'),
         messages: body.messages ?? [],
       });
-      const id = `chatcmpl-${String(seen.length)}`;
-      const toolCall =
-        !title && callTool !== undefined && (mainRequests += 1) === 1
-          ? {
-              id: 'call-empty-1',
-              type: 'function',
-              function: { name: callTool, arguments: '{}' },
-            }
-          : undefined;
-      if (body.stream !== true) {
-        response.writeHead(200, { 'content-type': 'application/json' });
-        response.end(
-          JSON.stringify({
-            id,
-            object: 'chat.completion',
-            created: 0,
-            model: 'fake',
-            choices: [
-              {
-                index: 0,
-                message: {
-                  role: 'assistant',
-                  content: toolCall === undefined ? '好' : null,
-                  ...(toolCall !== undefined && { tool_calls: [toolCall] }),
-                },
-                finish_reason: toolCall === undefined ? 'stop' : 'tool_calls',
-              },
-            ],
-            usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-          }),
-        );
-        return;
-      }
-      const piece = (delta: Record<string, unknown>, reason: string | null): string =>
-        `data: ${JSON.stringify({
-          id,
-          object: 'chat.completion.chunk',
-          created: 0,
-          model: 'fake',
-          choices: [{ index: 0, delta, finish_reason: reason }],
-        })}\n\n`;
-      response.writeHead(200, { 'content-type': 'text/event-stream' });
-      if (toolCall === undefined) {
-        response.write(piece({ role: 'assistant', content: '好' }, null));
-        response.write(piece({}, 'stop'));
-      } else {
-        response.write(
-          piece(
-            { role: 'assistant', content: null, tool_calls: [{ index: 0, ...toolCall }] },
-            null,
-          ),
-        );
-        response.write(piece({}, 'tool_calls'));
-      }
-      response.end('data: [DONE]\n\n');
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address() as AddressInfo;
+    },
+  );
   return {
-    baseUrl: `http://127.0.0.1:${String(port)}/v1`,
+    baseUrl: upstream.baseURL,
     seen,
-    close: () =>
-      new Promise<void>((resolve) => {
-        server.closeAllConnections();
-        server.close(() => resolve());
-      }),
+    close: () => upstream.close({ closeAllConnections: true }),
   };
 }
 

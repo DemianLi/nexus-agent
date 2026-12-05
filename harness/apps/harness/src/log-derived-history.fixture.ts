@@ -156,7 +156,7 @@ export const mainOnly = (script: (k: number) => Reply): Script => {
 export interface FakeEndpoint {
   readonly baseURL: string;
   readonly bodies: Body[];
-  close(): Promise<void>;
+  close(options?: { closeAllConnections?: boolean }): Promise<void>;
 }
 
 /**
@@ -164,17 +164,17 @@ export interface FakeEndpoint {
  * 回 SSE 或一整包 JSON。
  * 每次回應的 id 都不同（同 id 會被上層當成重複）。
  * 設了 `NEXUS_REQUEST_BASELINE_OUT` 時，收到的每份 body 也交給請求基準檔錄製。
+ * `onRequest` 拿得到原始請求（看標頭用），被 `hold` 扣住的請求不呼叫。
  */
 export async function fakeEndpoint(
   script: Script,
   stream: boolean,
   hold?: (body: Body) => boolean,
-  onRequest?: (request: IncomingMessage) => void,
+  onRequest?: (request: IncomingMessage, body: Body) => void,
 ): Promise<FakeEndpoint> {
   const bodies: Body[] = [];
   const recorded = openEndpointCollection();
   const server = await listenHttp((req, res) => {
-    onRequest?.(req);
     const chunks: Buffer[] = [];
     req.on('data', (chunk: Buffer) => chunks.push(chunk));
     req.on('end', async () => {
@@ -188,6 +188,7 @@ export async function fakeEndpoint(
       const index = bodies.length;
       bodies.push(body);
       recorded?.push(body);
+      onRequest?.(req, body);
       const reply = script(index, body);
       if (reply.delay !== undefined)
         await new Promise((resolve) => setTimeout(resolve, reply.delay));
@@ -334,7 +335,7 @@ export async function fakeEndpoint(
       res.end('data: [DONE]\n\n');
     });
   });
-  return { baseURL: server.baseUrl, bodies, close: () => server.close() };
+  return { baseURL: server.baseUrl, bodies, close: server.close };
 }
 
 const model = (baseURL: string) =>
