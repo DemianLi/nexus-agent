@@ -9,18 +9,11 @@
  * 的 root 日誌，用量與回覆指到的 `model/start` 要相同；請求快照（格式 55 起不帶識別）看位置，歸給它之後的第一顆 `model/start`。
  */
 
-import { HumanMessage } from '@langchain/core/messages';
-import type { BaseMessage } from '@langchain/core/messages';
-import { StateBackend } from 'deepagents';
-import { fakeModel } from '../fixtures.js';
 import { describe, expect, it, vi } from 'vitest';
 
+import { runRootTaskSubagent } from './subagent-run.fixture.js';
 import { reply, type Count } from './cells.fixture.js';
 import type { AgentLoopKind } from '../agent-assembly.js';
-import { assembleAgent } from '../agent-assembly.js';
-import { fakePlugin, fakeTool } from '../fixtures.js';
-import { foldRegistry } from '../fold.js';
-import { loadPlugins } from '../load.js';
 import type * as ModelCallStepModule from '../model-call-step.js';
 import { SessionRegistry } from '../session-registry.js';
 
@@ -44,48 +37,14 @@ const CELLS = [
 
 async function run(loop: AgentLoopKind) {
   counts.clear();
-  const { registry } = await loadPlugins([
-    fakePlugin('tools', (r) => {
-      r.tools.register(fakeTool('alpha'));
-    }),
-  ]);
   const sessions = new SessionRegistry('t');
-  registry.sessions.bind(sessions);
-  const backend = new StateBackend();
-  const params = foldRegistry(registry, {
-    stepInbox: true,
-    defaultBackend: backend,
-    events: registry.dispatch,
-  });
-  const model = fakeModel()
-    .respond(reply({ content: '', tool_calls: [{ name: 'alpha', args: {}, id: 'root-alpha' }] }))
-    .respond(
-      reply({
-        content: '',
-        tool_calls: [
-          {
-            name: 'task',
-            args: { description: '叫一下 alpha', subagent_type: 'general-purpose' },
-            id: 'root-task',
-          },
-        ],
-      }),
-    )
-    .respond(reply({ content: '', tool_calls: [{ name: 'alpha', args: {}, id: 'sub-alpha' }] }))
-    .respond(reply({ content: '子代理好了' }))
-    .respond(reply({ content: '好了' }));
-  const agent = assembleAgent({
-    ...params,
-    model,
-    backend: params.backend ?? backend,
+  const { messages } = await runRootTaskSubagent({
+    fold: { stepInbox: true },
     loop,
-    events: registry.dispatch,
+    sessions,
+    reply,
   });
-  const state = await agent.invoke(
-    { messages: [new HumanMessage('動手')] },
-    { configurable: { thread_id: 't' } },
-  );
-  return { messages: state.messages as BaseMessage[], root: sessions.root };
+  return { messages, root: sessions.root };
 }
 
 const cellCounts = () =>

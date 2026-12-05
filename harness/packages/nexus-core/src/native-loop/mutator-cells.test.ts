@@ -12,18 +12,11 @@
  * （`fold.ts` 的槽位表），這裡都給；影子比對與從日誌推最多掛一顆，分兩輪。
  */
 
-import { HumanMessage } from '@langchain/core/messages';
-import type { BaseMessage } from '@langchain/core/messages';
-import { StateBackend } from 'deepagents';
-import { fakeModel } from '../fixtures.js';
 import { describe, expect, it, vi } from 'vitest';
 
+import { runRootTaskSubagent } from './subagent-run.fixture.js';
 import { reply, type Via, type Count } from './cells.fixture.js';
 import type { AgentLoopKind } from '../agent-assembly.js';
-import { assembleAgent } from '../agent-assembly.js';
-import { fakePlugin, fakeTool } from '../fixtures.js';
-import { foldRegistry } from '../fold.js';
-import { loadPlugins } from '../load.js';
 import { ModelSelectionController } from '../model-selection.js';
 import type * as ModelCallStepModule from '../model-call-step.js';
 import { SessionRegistry } from '../session-registry.js';
@@ -49,54 +42,22 @@ const CELLS = [...ROOT_ONLY, ...SUBAGENT_ONLY, ...SHARED, 'historyShadow', 'hist
 async function run(loop: AgentLoopKind, history: 'shadow' | 'log') {
   counts.clear();
   entered.length = 0;
-  const { registry } = await loadPlugins([
-    fakePlugin('tools', (r) => {
-      r.tools.register(fakeTool('alpha'));
-    }),
-  ]);
-  const sessions = new SessionRegistry('t');
-  registry.sessions.bind(sessions);
-  const backend = new StateBackend();
-  const params = foldRegistry(registry, {
-    stepInbox: true,
-    defaultBackend: backend,
-    events: registry.dispatch,
-    modelSelection: new ModelSelectionController({
-      defaultRoute: { model: 'm' },
-      instanceFor: () => undefined,
-    }),
-    modelLimits: () => undefined,
-    history: history === 'shadow' ? { source: 'shadow', sink: { record() {} } } : { source: 'log' },
-  });
-  const model = fakeModel()
-    .respond(reply({ content: '', tool_calls: [{ name: 'alpha', args: {}, id: 'root-alpha' }] }))
-    .respond(
-      reply({
-        content: '',
-        tool_calls: [
-          {
-            name: 'task',
-            args: { description: '叫一下 alpha', subagent_type: 'general-purpose' },
-            id: 'root-task',
-          },
-        ],
+  const { messages } = await runRootTaskSubagent({
+    fold: {
+      stepInbox: true,
+      modelSelection: new ModelSelectionController({
+        defaultRoute: { model: 'm' },
+        instanceFor: () => undefined,
       }),
-    )
-    .respond(reply({ content: '', tool_calls: [{ name: 'alpha', args: {}, id: 'sub-alpha' }] }))
-    .respond(reply({ content: '子代理好了' }))
-    .respond(reply({ content: '好了' }));
-  const agent = assembleAgent({
-    ...params,
-    model,
-    backend: params.backend ?? backend,
+      modelLimits: () => undefined,
+      history:
+        history === 'shadow' ? { source: 'shadow', sink: { record() {} } } : { source: 'log' },
+    },
     loop,
-    events: registry.dispatch,
+    sessions: new SessionRegistry('t'),
+    reply,
   });
-  const state = await agent.invoke(
-    { messages: [new HumanMessage('動手')] },
-    { configurable: { thread_id: 't' } },
-  );
-  return state.messages as BaseMessage[];
+  return messages;
 }
 
 const cellCounts = () =>
