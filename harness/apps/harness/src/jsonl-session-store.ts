@@ -559,7 +559,10 @@ export function encodeAppendBatch(
 
 /** {@link handOverSessionWriter} 交出來的東西。 */
 export interface SessionHandOver {
-  /** 組合行程 `log_open` 的 payload（`host/src/composition/log_port.rs`）。新會話帶 `header`，續接帶 `events`。 */
+  /**
+   * 組合行程 `log_open` 的 payload（`host/src/composition/log_port.rs`）。新會話帶 `header`，續接帶 `events`；分叉出來的
+   * 會話另帶 `sourceDirectory`（來源的會話目錄名）。
+   */
   readonly open: Readonly<Record<string, string | number>>;
   /** 同 {@link JsonlSessionStoreOptions.onWritten}。 */
   written(): void;
@@ -740,6 +743,8 @@ class JsonlStoredSession implements StoredSession {
       this.#lease = undefined;
       await lease?.release();
       this.#handedOver = true;
+      const { isSeeded, parentSession } = this.#header;
+      const forkedFrom = isSeeded === true ? parentSession : undefined;
       return {
         open: {
           id,
@@ -751,6 +756,9 @@ class JsonlStoredSession implements StoredSession {
           ...(this.#resume === undefined
             ? { header: encodeHeaderLine(this.#header) }
             : { events: this.#nextSeq }),
+          ...(forkedFrom !== undefined && {
+            sourceDirectory: sessionDirectoryName(forkedFrom),
+          }),
         },
         written: () => {
           this.#context.written(id);

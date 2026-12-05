@@ -6,6 +6,8 @@
 //! - 寫失敗：行留著、記一行、之後的 `log_append` 照收但直接回錯，不再自動寫；`log_flush`、`log_close`、葉子斷線與行程收尾時重試。
 //! - 一批太長時葉子在碼點邊界分段送，不一定切在行尾；`more` 的那幾段只暫存、馬上回。
 //! - 葉子斷線：留著的行先寫，再放掉全部寫入器（放租約）。舊連線的呼叫不回。
+//! - 開了核准帳本時，[`super::approval_gate`] 不收的一批整批丟掉、回 `approval_refused`；那個寫入器之後的 `log_append`、
+//!   `log_flush`、`log_close` 也回錯，先前收下的行照寫。
 //! - 會話根是自己的 argv 給的：葉子送來的 `root` 要和它相同，其餘只送名字，每一個都要是單一路徑元件。
 
 use std::collections::{HashMap, VecDeque};
@@ -17,6 +19,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
+use super::approval_gate::{Gate, Source};
 use crate::host_protocol::{CallError, ErrorCode};
 use crate::pair::{Pair, SendError};
 use crate::session_log::{closes_turn_line, is_approval_audit_line, Layout, Writer, WriterError};
@@ -32,6 +35,7 @@ enum Op {
         layout: Layout,
         id: String,
         start: Start,
+        source: Option<Box<Source>>,
     },
     Append {
         log: u64,
@@ -58,6 +62,7 @@ enum Job {
         arrived: Instant,
         op: Op,
     },
+    Approved(Vec<u8>),
     Reset,
     Stop,
 }
@@ -80,16 +85,19 @@ pub struct LogPort {
 }
 
 impl LogPort {
-    pub fn start(root: PathBuf, forward_audit: bool) -> std::io::Result<LogPort> {
+    pub fn start(root: PathBuf, approval_ledger: bool) -> std::io::Result<LogPort> {
         let wake = Wake::new()?;
         let (jobs, inbox) = channel();
         let (outbox, done) = channel();
         let (audit_out, audit) = channel();
-        let audit_out = forward_audit.then_some(audit_out);
+        let ledger = approval_ledger.then(|| Ledger {
+            gate: Gate::default(),
+            audit: audit_out,
+        });
         let waker = wake.waker();
         let thread = std::thread::Builder::new()
             .name("session-log".into())
-            .spawn(move || Worker::new(outbox, audit_out, waker).run(&inbox))?;
+            .spawn(move || Worker::new(outbox, ledger, waker).run(&inbox))?;
         Ok(LogPort {
             root,
             jobs,
@@ -136,6 +144,10 @@ impl LogPort {
                 }),
             }),
         }
+    }
+
+    pub fn approved(&mut self, interrupt_id: &[u8]) {
+        let _ = self.jobs.send(Job::Approved(interrupt_id.to_vec()));
     }
 
     /// 把做完的回給葉子；橋暫停時留著，下一圈再送。
@@ -208,7 +220,21 @@ fn parse(root: &Path, method: &str, payload: &Value) -> Result<Op, &'static str>
             }
             let store_dir = root.join(name("project")?);
             let session_dir = store_dir.join(name("directory")?);
+            let source = match payload["header"].as_str() {
+                Some(header) if payload.get("sourceDirectory").is_some() => forked_from(header)
+                    .map(|id| -> Result<Box<Source>, &'static str> {
+                        let directory = store_dir.join(name("sourceDirectory")?);
+                        Ok(Box::new(Source {
+                            log: directory.join(name("log")?),
+                            directory,
+                            id,
+                        }))
+                    })
+                    .transpose()?,
+                _ => None,
+            };
             Op::Open {
+                source,
                 layout: Layout {
                     log: session_dir.join(name("log")?),
                     tombstone: store_dir.join(name("tombstone")?),
@@ -241,8 +267,17 @@ fn parse(root: &Path, method: &str, payload: &Value) -> Result<Op, &'static str>
     })
 }
 
+fn forked_from(header: &str) -> Option<String> {
+    let header: Value = serde_json::from_str(header).ok()?;
+    if header["isSeeded"] != true {
+        return None;
+    }
+    header["parentSession"].as_str().map(str::to_owned)
+}
+
 struct Session {
     writer: Writer,
+    source: Option<Box<Source>>,
     log: PathBuf,
     /// 收了還沒落盤的整行。
     buffer: Vec<u8>,
@@ -254,12 +289,14 @@ struct Session {
     written: Option<Instant>,
     /// 上一次寫失敗的原因；有值時不自動寫，只在 flush、close 與放掉全部寫入器時重試。
     failed: Option<String>,
+    refused: Option<String>,
 }
 
 impl Session {
-    fn new(writer: Writer, log: PathBuf) -> Session {
+    fn new(writer: Writer, log: PathBuf, source: Option<Box<Source>>) -> Session {
         Session {
             writer,
+            source,
             log,
             buffer: Vec::new(),
             partial: Vec::new(),
@@ -267,6 +304,7 @@ impl Session {
             due: None,
             written: None,
             failed: None,
+            refused: None,
         }
     }
 
@@ -282,19 +320,24 @@ fn wait_after(arrived: Instant, written: Option<Instant>) -> Duration {
     }
 }
 
+struct Ledger {
+    gate: Gate,
+    audit: Sender<(u64, Vec<u8>)>,
+}
+
 struct Worker {
     out: Sender<Done>,
-    audit: Option<Sender<(u64, Vec<u8>)>>,
+    ledger: Option<Ledger>,
     waker: Waker,
     sessions: HashMap<u64, Session>,
     next: u64,
 }
 
 impl Worker {
-    fn new(out: Sender<Done>, audit: Option<Sender<(u64, Vec<u8>)>>, waker: Waker) -> Worker {
+    fn new(out: Sender<Done>, ledger: Option<Ledger>, waker: Waker) -> Worker {
         Worker {
             out,
-            audit,
+            ledger,
             waker,
             sessions: HashMap::new(),
             next: 1,
@@ -326,7 +369,17 @@ impl Worker {
                         arrived,
                         op,
                     } => self.handle(generation, call, arrived, op),
-                    Job::Reset => self.release_all(),
+                    Job::Approved(interrupt_id) => {
+                        if let Some(ledger) = self.ledger.as_mut() {
+                            ledger.gate.approved(&interrupt_id);
+                        }
+                    }
+                    Job::Reset => {
+                        self.release_all();
+                        if let Some(ledger) = self.ledger.as_mut() {
+                            ledger.gate.disconnected();
+                        }
+                    }
                     Job::Stop => return self.release_all(),
                 }
                 next = inbox.try_recv().ok();
@@ -356,14 +409,22 @@ impl Worker {
     fn handle(&mut self, generation: u64, call: u64, arrived: Instant, op: Op) {
         let missing = || service("沒有這個寫入把手");
         match op {
-            Op::Open { layout, id, start } => {
-                let outcome = self.open(layout, &id, &start);
+            Op::Open {
+                layout,
+                id,
+                start,
+                source,
+            } => {
+                let outcome = self.open(layout, &id, &start, source);
                 self.reply(generation, call, outcome);
             }
             Op::Append { log, lines, more } => {
                 let Some(session) = self.sessions.get_mut(&log) else {
                     return self.reply(generation, call, Err(missing()));
                 };
+                if let Some(why) = session.refused.clone() {
+                    return self.reply(generation, call, Err(service(why)));
+                }
                 if more {
                     session.partial.extend_from_slice(lines.as_bytes());
                     return self.reply(generation, call, Ok(Value::Null));
@@ -371,10 +432,19 @@ impl Worker {
                 let from = session.buffer.len();
                 session.buffer.append(&mut session.partial);
                 session.buffer.extend_from_slice(lines.as_bytes());
-                if let Some(audit) = &self.audit {
+                if let Some(ledger) = self.ledger.as_mut() {
+                    let batch = &session.buffer[from..];
+                    if let Err(why) = ledger.gate.admit(batch, session.source.as_deref()) {
+                        say!("拒收一批日誌：{why}：{}", session.log.display());
+                        session.buffer.truncate(from);
+                        let why = format!("approval_refused: {why}");
+                        session.refused = Some(why.clone());
+                        return self.reply(generation, call, Err(service(why)));
+                    }
+                    session.source = None;
                     for line in session.buffer[from..].split(|&byte| byte == b'\n') {
                         if is_approval_audit_line(line) {
-                            let _ = audit.send((generation, line.to_vec()));
+                            let _ = ledger.audit.send((generation, line.to_vec()));
                             self.waker.wake();
                         }
                     }
@@ -399,7 +469,11 @@ impl Worker {
             }
             Op::Close { log } => {
                 let outcome = match self.sessions.get(&log) {
-                    Some(session) if !session.buffer.is_empty() || session.failed.is_some() => {
+                    Some(session)
+                        if !session.buffer.is_empty()
+                            || session.failed.is_some()
+                            || session.refused.is_some() =>
+                    {
                         self.flush(log)
                     }
                     Some(_) => Ok(Value::Null),
@@ -411,7 +485,13 @@ impl Worker {
         }
     }
 
-    fn open(&mut self, layout: Layout, id: &str, start: &Start) -> Result<Value, CallError> {
+    fn open(
+        &mut self,
+        layout: Layout,
+        id: &str,
+        start: &Start,
+        source: Option<Box<Source>>,
+    ) -> Result<Value, CallError> {
         let log = layout.log.clone();
         let writer = match start {
             Start::Create { header } => Writer::create(layout, id, header.as_bytes()),
@@ -429,7 +509,8 @@ impl Worker {
         .map_err(|error| writer_error(&error))?;
         let handle = self.next;
         self.next += 1;
-        self.sessions.insert(handle, Session::new(writer, log));
+        self.sessions
+            .insert(handle, Session::new(writer, log, source));
         Ok(json!({ "log": handle }))
     }
 
@@ -480,6 +561,9 @@ impl Worker {
             session.failed = Some(writer_error(&error).message);
             writer_error(&error)
         })?;
+        if let Some(why) = &session.refused {
+            return Err(service(why));
+        }
         Ok(json!({ "bytes": session.size() }))
     }
 

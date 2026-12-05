@@ -3773,6 +3773,10 @@ fn a_pair_is_up_on_the_composition_socket_and_reaches_the_leaf() {
     assert!(pair_audit(&h).is_empty());
 }
 
+fn approved(request: u32, recorded: bool) -> FrontEvent {
+    FrontEvent::Approved { request, recorded }
+}
+
 #[test]
 fn an_approval_is_acknowledged_by_the_composition_of_that_thread() {
     let mut h = Harness::start(paired());
@@ -3781,9 +3785,9 @@ fn an_approval_is_acknowledged_by_the_composition_of_that_thread() {
     kill(pid, libc::SIGSTOP);
     h.approve(1, "a");
     h.approve(2, "b");
-    assert_eq!(h.event(), FrontEvent::Approved { request: 2 });
+    assert_eq!(h.event(), approved(2, false));
     kill(pid, libc::SIGCONT);
-    assert_eq!(h.event(), FrontEvent::Approved { request: 1 });
+    assert_eq!(h.event(), approved(1, true));
 }
 
 #[test]
@@ -3800,7 +3804,7 @@ fn an_approval_for_a_composition_that_has_not_said_hello_is_answered_at_once() {
     });
     h.ensure("a");
     h.approve(1, "a");
-    assert_eq!(h.event(), FrontEvent::Approved { request: 1 });
+    assert_eq!(h.event(), approved(1, false));
 }
 
 #[test]
@@ -3818,7 +3822,7 @@ fn an_approval_for_a_composition_that_is_stopping_is_answered_at_once() {
     h.approve(1, thread);
     loop {
         match h.event() {
-            FrontEvent::Approved { request: 1 } => break,
+            event if event == approved(1, false) => break,
             FrontEvent::Down { .. } => {}
             other => panic!("要 approved，拿到 {other:?}"),
         }

@@ -130,6 +130,28 @@ describe('寫入交給組合行程', () => {
     expect(written).toContain(ID);
   });
 
+  it('分叉出來的新會話另帶來源的會話目錄名；沒有 isSeeded 或沒有來源的不帶', async () => {
+    const parent = 'parent';
+    const cases = [
+      [
+        { isSeeded: true, parentSession: parent },
+        basename(sessionPathsIn(dir, parent).sessionDirectory),
+      ],
+      [{ parentSession: parent }, undefined],
+      [{ isSeeded: true }, undefined],
+    ] as const;
+    for (const [lineage, expected] of cases) {
+      const { link, calls } = fakeLink();
+      const stored = createCompositionSessionStore(local(), link).create({
+        ...header(),
+        ...lineage,
+      });
+      await stored.flush();
+      expect(calls[0]?.payload['sourceDirectory']).toBe(expected);
+      await stored.close();
+    }
+  });
+
   it('續接要補收尾：顆數是補之前磁碟上的，撕裂的尾巴由這一側截，寫租約放掉', async () => {
     const stored = [event(0, 'turn/start'), event(1)];
     const first = await plant(`${stored.map(line).join('')}{撕裂`);

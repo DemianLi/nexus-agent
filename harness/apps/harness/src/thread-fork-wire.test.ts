@@ -391,6 +391,40 @@ describe('thread.fork', () => {
     expect(inheritedEventCount(record.forks[0]!.fork.seed)).toBe(6);
   });
 
+  it('冷的來源分叉不排空也不記', async () => {
+    const warnings: string[] = [];
+    const { client } = rig({
+      warn: (message) => warnings.push(message),
+      readStoredThread: async (id) => (id === 'src' ? cold('src', sourceEvents()) : undefined),
+    });
+    expect(await client.threadFork('src', 'm2')).toMatchObject({ result: { ok: true } });
+    expect(warnings).toEqual([]);
+  });
+
+  it('活的來源在交出 seed 之前排空一次；排不出去記一行、照舊分叉', async () => {
+    for (const failing of [false, true]) {
+      const live = sourceEvents();
+      const order: string[] = [];
+      const warnings: string[] = [];
+      const { client, record } = rig({
+        seeds: { src: live },
+        warn: (message) => warnings.push(message),
+        onFlush: (threadId) => {
+          order.push(`${threadId} ${String(record.forks.length)}`);
+          if (failing && threadId === 'src') throw new Error('磁碟滿了');
+        },
+        readStoredThread: async (id) => (id === 'src' ? cold('src', live) : undefined),
+      });
+      const events = await client.openEvents('src');
+      await events.return?.(undefined);
+      expect(await client.threadFork('src', 'm2')).toMatchObject({ result: { ok: true } });
+      expect(order[0]).toBe('src 0');
+      expect(warnings.filter((message) => message.includes('分叉前排空'))).toHaveLength(
+        failing ? 1 : 0,
+      );
+    }
+  });
+
   it('名額滿：thread_at_capacity（協定層），不建子 thread、名額數不變', async () => {
     const { client, raw, record, handler } = rig({
       maxThreads: 1,

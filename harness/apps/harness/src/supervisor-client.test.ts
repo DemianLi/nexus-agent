@@ -306,10 +306,10 @@ describe('SupervisorClient', () => {
       { type: 'approve', request: 1, threadId: 't1', interruptId: 'i-1' },
       { type: 'approve', request: 2, threadId: 't1', interruptId: 'i-2' },
     ]);
-    h.emit({ type: 'approved', request: 2 });
+    h.emit({ type: 'approved', request: 2, recorded: true });
     await second;
     expect(settled).toEqual(['second']);
-    h.emit({ type: 'approved', request: 1 });
+    h.emit({ type: 'approved', request: 1, recorded: true });
     await first;
   });
 
@@ -320,8 +320,15 @@ describe('SupervisorClient', () => {
     const rejected = expect(gone).rejects.toThrow('crash');
     h.emit({ type: 'down', threadId: 't1', cause: 'crash' });
     await rejected;
-    h.emit({ type: 'approved', request: 2 });
+    h.emit({ type: 'approved', request: 2, recorded: true });
     await kept;
+  });
+
+  it('沒記到的 approved 讓那顆 approve 丟錯', async () => {
+    const h = harness();
+    const rejected = expect(h.client.approve('t1', 'i-1')).rejects.toThrow('沒有可記');
+    h.emit({ type: 'approved', request: 1, recorded: false });
+    await rejected;
   });
 
   it('逐出的 down 也讓那條 thread 在等的 approve 丟錯', async () => {
@@ -337,7 +344,8 @@ describe('SupervisorClient', () => {
     const aborted = h.client.approve('t1', 'i-1', controller.signal);
     controller.abort(new Error('client gone'));
     await expect(aborted).rejects.toThrow('client gone');
-    h.emit({ type: 'approved', request: 1 });
+    h.emit({ type: 'approved', request: 1, recorded: true });
+    h.emit({ type: 'approved', request: 1, recorded: false });
     await tick();
     expect(h.warnings).toEqual([]);
     await expect(h.client.approve('t1', 'i-2', controller.signal)).rejects.toThrow('client gone');

@@ -175,6 +175,9 @@ describe('supervisor-protocol', () => {
       const down = encodeFrontEvent({ type: 'down', threadId: '', cause: 'heap' });
       down[down.length - 1] = code;
       expect(() => decodeFrontEvent(down)).toThrow('不認得的死因');
+      const approved = encodeFrontEvent({ type: 'approved', request: 1, recorded: true });
+      approved[5] = 2;
+      expect(() => decodeFrontEvent(approved)).toThrow('不認得的核准回條');
     }
   });
 });

@@ -875,7 +875,7 @@ describe('createFrontWireHandler 的核准', () => {
     expect(h.approvals[0]).toMatchObject({ threadId: 't1', interruptId: 'i-1' });
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(h.upstream.seen).toHaveLength(0);
-    h.emit({ type: 'approved', request: h.approvals[0]!.request });
+    h.emit({ type: 'approved', request: h.approvals[0]!.request, recorded: true });
     expect((await sent.response).status).toBe(200);
     expect(h.bodies).toEqual([sent.body]);
   });

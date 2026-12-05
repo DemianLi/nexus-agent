@@ -441,7 +441,10 @@ impl Supervisor {
                     .chan
                     .send(&encode_conversation_command(&approve));
             }
-            None => self.tell_front(&FrontEvent::Approved { request }),
+            None => self.tell_front(&FrontEvent::Approved {
+                request,
+                recorded: false,
+            }),
         }
     }
 
@@ -556,7 +559,10 @@ impl Supervisor {
                     }
                 }
                 ConversationReport::Approved { request } => {
-                    self.tell_front(&FrontEvent::Approved { request });
+                    self.tell_front(&FrontEvent::Approved {
+                        request,
+                        recorded: true,
+                    });
                 }
                 _ => {}
             }

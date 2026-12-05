@@ -4066,7 +4066,12 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     threadId: string,
     readStored: (threadId: string) => Promise<ColdStoredSession | undefined>,
   ): Promise<
-    { readonly header: StoredSessionHeader; readonly events: readonly SessionEvent[] } | undefined
+    | {
+        readonly header: StoredSessionHeader;
+        readonly events: readonly SessionEvent[];
+        readonly live?: ThreadState;
+      }
+    | undefined
   > {
     const retiring = closing.get(threadId);
     if (retiring !== undefined) await retiring.catch(() => undefined);
@@ -4081,7 +4086,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       stored = await readStored(threadId);
       if (stored === undefined) return undefined;
     }
-    return { header: stored.header, events: live.pump.sessionLog.events };
+    return { header: stored.header, events: live.pump.sessionLog.events, live };
   }
 
   /**
@@ -4109,6 +4114,22 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     const child = await threadOrError(childId, id, source.fork);
     if (child instanceof Response) return child;
     return json(successResponse(id, { ok: true, value: { threadId: childId } }));
+  }
+
+  async function flushSourceBeforeSeed(
+    sourceId: string,
+    live: ThreadState | undefined,
+  ): Promise<void> {
+    try {
+      await live?.pump.sessions.flush(live.pump.sessionLog);
+    } catch (error: unknown) {
+      withheldReason(
+        options.warn,
+        '分叉前排空沒做成',
+        `[thread] "${sourceId}" 分叉前排空沒做成，照舊分叉`,
+        error,
+      );
+    }
   }
 
   /** 分叉的第 1 到 4 步：分得出去回子 thread 的 seed，分不出去回要回給客戶端的那一份。 */
@@ -4161,6 +4182,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     if (boundary === undefined) {
       return { answer: successResponse(id, { ok: false, error: { code: 'fork_unavailable' } }) };
     }
+    await flushSourceBeforeSeed(sourceId, source.live);
     return {
       fork: { sourceHeader: source.header, seed: childForkSeed(source.events, boundary) },
     };

@@ -19,7 +19,7 @@
 export { MAX_FRAME, frame, takeFrames } from './sandbox-protocol.js';
 
 /** 控制面協定的版本，跟 `supervisor_protocol.rs` 的 `PROTOCOL_VERSION` 與向量檔的 `protocolVersion` 相同。 */
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 
 /** 監督行程 → 對話行程（或一對裡的組合行程）。`hello`：第一框，帶這個行程連宿主用的 token（只在這條通道上，不放環境變數與參數）。`bind`：綁定一條 thread，預熱池裡的與一開始就為某條 thread 起的行程都走這一則。`drain`：對話行程確認仍閒置才回 `drained`，否則回 `busy`；收掉是接著關 stdin。`leaf`：只給組合行程，同一對裡葉子現在的 pid，以最後一則為準；監督行程目前還不送（#2583）；對話行程收到不理。`approve`：只給組合行程，前台收到人核准了這顆中斷；沒開核准帳本的也回 `approved`，對話行程收到不理。 */
 export type ConversationCommand =
@@ -60,7 +60,7 @@ export type FrontRequest =
   | { readonly type: 'release'; readonly threadId: string }
   /** 回 `stop-admission`：不再收新的請求了。 */
   | { readonly type: 'admission-stopped' }
-  /** 人核准了這條 thread 的一顆中斷。回 `approved`：記它的組合行程回了，或沒有組合行程可記（監督行程直接回）。 */
+  /** 人核准了這條 thread 的一顆中斷。回 `approved`：記它的組合行程回了，或沒有組合行程可記（監督行程直接回，`recorded` 是 `false`）。 */
   | {
       readonly type: 'approve';
       readonly request: number;
@@ -107,8 +107,8 @@ export type FrontEvent =
       readonly rssKib: number;
       readonly deaths: Readonly<Record<DeathCause, number>>;
     }
-  /** 回 `approve`，帶回同一個 `request`。 */
-  | { readonly type: 'approved'; readonly request: number };
+  /** 回 `approve`，帶回同一個 `request`。`recorded` 是 `false`：沒有可交的組合行程。 */
+  | { readonly type: 'approved'; readonly request: number; readonly recorded: boolean };
 
 const CMD_HELLO = 0x77; // w
 const CMD_BIND = 0x62; // b
@@ -138,7 +138,7 @@ const EV_STATS = 0x6d; // m
 const EV_APPROVED = 0x6f; // o
 
 const PHASES = ['begin', 'end'] as const;
-const LOOP_FLAGS = [false, true] as const;
+const BOOLEANS = [false, true] as const;
 const OPEN_MODES: readonly OpenMode[] = ['run', 'read-only'];
 
 /** 內容解不開（截斷、框尾多餘、不認得的種類或列舉碼）丟這個；框太大是 `takeFrames` 丟的 `SpawnerProtocolError`，兩個都要接。 */
@@ -287,7 +287,7 @@ export function decodeConversationReport(payload: Buffer): ConversationReport {
   return decoded<ConversationReport>(payload, (r, kind) => {
     switch (kind) {
       case REP_HELLO:
-        return { type: 'hello', version: r.u32(), runsLoop: r.pick(LOOP_FLAGS, 0, ' loop 宣告') };
+        return { type: 'hello', version: r.u32(), runsLoop: r.pick(BOOLEANS, 0, ' loop 宣告') };
       case REP_READY:
         return { type: 'ready' };
       case REP_BOUND:
@@ -371,7 +371,11 @@ export function encodeFrontEvent(event: FrontEvent): Buffer {
       for (const cause of DEATH_CAUSES) w.u32(event.deaths[cause]);
       return w.done();
     case 'approved':
-      return w.u8(EV_APPROVED).u32(event.request).done();
+      return w
+        .u8(EV_APPROVED)
+        .u32(event.request)
+        .u8(event.recorded ? 1 : 0)
+        .done();
   }
 }
 
@@ -400,7 +404,7 @@ export function decodeFrontEvent(payload: Buffer): FrontEvent {
         return { type: 'stats', live, warm, rssKib, deaths };
       }
       case EV_APPROVED:
-        return { type: 'approved', request: r.u32() };
+        return { type: 'approved', request: r.u32(), recorded: r.pick(BOOLEANS, 0, '核准回條') };
       default:
         return undefined;
     }
