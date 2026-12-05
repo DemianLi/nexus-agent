@@ -332,6 +332,8 @@ mod pool {
             if self.hang_close {
                 std::future::pending::<()>().await;
             }
+            // 收線要花時間：下一代搶在收完之前起，就會被 `most_alive` 看到。
+            tokio::time::sleep(Duration::from_millis(2)).await;
         }
     }
 
@@ -1458,17 +1460,51 @@ mod http {
             (port, log, sessions)
         }
 
-        fn visibility(bridge: &Bridge, open: u64, want: bool) {
-            wait_for(bridge, |o| *o == Outcome::Visibility { open, hidden: want });
+        /// 收過、還沒被挑走的結果。`Done` 與 `Visibility` 常在同一批 `take()` 裡，[`wait_for`] 會把沒挑中的丟掉。
+        struct Held<'a> {
+            bridge: &'a Bridge,
+            seen: Vec<Outcome>,
         }
 
-        fn control(bridge: &Bridge, id: u64, action: Action) -> Result<serde_json::Value, String> {
-            bridge.send(Command::Control {
-                id,
-                server: "fake".into(),
-                action,
-            });
-            done(bridge, id).map(|text| serde_json::from_str(&text).expect("JSON 文字"))
+        impl Held<'_> {
+            fn wait(&mut self, want: impl Fn(&Outcome) -> bool) -> Outcome {
+                let deadline = std::time::Instant::now() + Duration::from_secs(10);
+                loop {
+                    self.seen.extend(self.bridge.take());
+                    if let Some(at) = self.seen.iter().position(&want) {
+                        return self.seen.remove(at);
+                    }
+                    let left = deadline.saturating_duration_since(std::time::Instant::now());
+                    assert!(!left.is_zero(), "等不到結果，手上有 {:?}", self.seen);
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            }
+
+            fn visibility(&mut self, open: u64, hidden: bool) {
+                self.wait(|o| *o == Outcome::Visibility { open, hidden });
+            }
+
+            fn done(&mut self, id: u64) -> Result<String, String> {
+                match self.wait(|o| matches!(o, Outcome::Done { id: n, .. } if *n == id)) {
+                    Outcome::Done { result, .. } => result,
+                    _ => unreachable!(),
+                }
+            }
+
+            fn call(&mut self, id: u64) -> Result<String, String> {
+                call(self.bridge, id, 1, "echo");
+                self.done(id)
+            }
+
+            fn control(&mut self, id: u64, action: Action) -> Result<serde_json::Value, String> {
+                self.bridge.send(Command::Control {
+                    id,
+                    server: "fake".into(),
+                    action,
+                });
+                self.done(id)
+                    .map(|text| serde_json::from_str(&text).expect("JSON 文字"))
+            }
         }
 
         #[test]
@@ -1476,30 +1512,31 @@ mod http {
             let (port, _log, sessions) = with_sessions();
             let bridge = Bridge::start(client(), Vec::new()).expect("起橋");
             open_fast(&bridge, port, 2);
+            let mut held = Held {
+                bridge: &bridge,
+                seen: Vec::new(),
+            };
             sessions.reject_all();
             sessions.forget();
-            call(&bridge, 10, 1, "echo");
-            done(&bridge, 10).expect_err("過期");
-            visibility(&bridge, 1, true);
-            let report = control(&bridge, 20, Action::Status).expect("查得到");
+            held.call(10).expect_err("過期");
+            held.visibility(1, true);
+            let report = held.control(20, Action::Status).expect("查得到");
             assert_eq!(report[0]["status"], "gave-up");
             assert_eq!(report[0]["maxAttempts"], 2);
 
             sessions.accept_again();
-            control(&bridge, 21, Action::Reconnect).expect("重連");
-            visibility(&bridge, 1, false);
-            call(&bridge, 30, 1, "echo");
-            done(&bridge, 30).expect("同一個綁定叫得動");
+            held.control(21, Action::Reconnect).expect("重連");
+            held.visibility(1, false);
+            held.call(30).expect("同一個綁定叫得動");
 
-            let report = control(&bridge, 22, Action::Disable).expect("停用");
+            let report = held.control(22, Action::Disable).expect("停用");
             assert_eq!(report[0]["status"], "disabled");
-            visibility(&bridge, 1, true);
-            call(&bridge, 31, 1, "echo");
+            held.visibility(1, true);
             assert_eq!(
-                done(&bridge, 31).expect_err("停用後叫不動"),
+                held.call(31).expect_err("停用後叫不動"),
                 "mcp-client(fake): server is disabled"
             );
-            assert!(control(&bridge, 23, Action::Reconnect).is_err());
+            assert!(held.control(23, Action::Reconnect).is_err());
 
             // 停用中新開的綁定拿得到清單，帶著「藏」。
             bridge.send(Command::Open {
@@ -1510,22 +1547,25 @@ mod http {
                 )),
                 elicitation: false,
             });
-            let late = opened(&bridge, 2).expect("停用中照樣開");
+            let late = match held.wait(|o| matches!(o, Outcome::Opened { open: 2, .. })) {
+                Outcome::Opened { result, .. } => result.expect("停用中照樣開"),
+                _ => unreachable!(),
+            };
             assert!(late.hidden);
             assert_eq!(late.warning, None);
             assert!(late.tools.contains("echo"), "{}", late.tools);
 
-            control(&bridge, 24, Action::Enable).expect("啟用");
-            visibility(&bridge, 1, false);
-            call(&bridge, 32, 1, "echo");
-            done(&bridge, 32).expect("啟用後叫得動");
+            held.control(24, Action::Enable).expect("啟用");
+            held.visibility(1, false);
+            held.visibility(2, false);
+            held.call(32).expect("啟用後叫得動");
 
             bridge.send(Command::Control {
                 id: 25,
                 server: "nobody".into(),
                 action: Action::Status,
             });
-            assert!(done(&bridge, 25).is_err_and(|e| e.contains("nobody")));
+            assert!(held.done(25).is_err_and(|e| e.contains("nobody")));
             bridge.send(Command::Shutdown);
             wait_for(&bridge, |o| *o == Outcome::Closed);
         }
