@@ -19,7 +19,7 @@ use serde_json::{json, Value};
 
 use crate::host_protocol::{CallError, ErrorCode};
 use crate::pair::{Pair, SendError};
-use crate::session_log::{closes_turn_line, Layout, Writer, WriterError};
+use crate::session_log::{closes_turn_line, is_approval_audit_line, Layout, Writer, WriterError};
 use crate::wake::{Wake, Waker};
 
 pub const METHODS: [&str; 4] = ["log_open", "log_append", "log_flush", "log_close"];
@@ -72,6 +72,7 @@ pub struct LogPort {
     root: PathBuf,
     jobs: Sender<Job>,
     done: Receiver<Done>,
+    audit: Receiver<(u64, Vec<u8>)>,
     wake: Wake,
     generation: u64,
     unsent: VecDeque<Done>,
@@ -79,18 +80,21 @@ pub struct LogPort {
 }
 
 impl LogPort {
-    pub fn start(root: PathBuf) -> std::io::Result<LogPort> {
+    pub fn start(root: PathBuf, forward_audit: bool) -> std::io::Result<LogPort> {
         let wake = Wake::new()?;
         let (jobs, inbox) = channel();
         let (outbox, done) = channel();
+        let (audit_out, audit) = channel();
+        let audit_out = forward_audit.then_some(audit_out);
         let waker = wake.waker();
         let thread = std::thread::Builder::new()
             .name("session-log".into())
-            .spawn(move || Worker::new(outbox, waker).run(&inbox))?;
+            .spawn(move || Worker::new(outbox, audit_out, waker).run(&inbox))?;
         Ok(LogPort {
             root,
             jobs,
             done,
+            audit,
             wake,
             generation: 0,
             unsent: VecDeque::new(),
@@ -149,6 +153,13 @@ impl LogPort {
             }
             self.unsent.pop_front();
         }
+    }
+
+    pub fn audit_lines(&mut self) -> impl Iterator<Item = Vec<u8>> + '_ {
+        let current = self.generation;
+        self.audit
+            .try_iter()
+            .filter_map(move |(generation, line)| (generation == current).then_some(line))
     }
 
     pub fn disconnected(&mut self) {
@@ -273,15 +284,17 @@ fn wait_after(arrived: Instant, written: Option<Instant>) -> Duration {
 
 struct Worker {
     out: Sender<Done>,
+    audit: Option<Sender<(u64, Vec<u8>)>>,
     waker: Waker,
     sessions: HashMap<u64, Session>,
     next: u64,
 }
 
 impl Worker {
-    fn new(out: Sender<Done>, waker: Waker) -> Worker {
+    fn new(out: Sender<Done>, audit: Option<Sender<(u64, Vec<u8>)>>, waker: Waker) -> Worker {
         Worker {
             out,
+            audit,
             waker,
             sessions: HashMap::new(),
             next: 1,
@@ -358,6 +371,14 @@ impl Worker {
                 let from = session.buffer.len();
                 session.buffer.append(&mut session.partial);
                 session.buffer.extend_from_slice(lines.as_bytes());
+                if let Some(audit) = &self.audit {
+                    for line in session.buffer[from..].split(|&byte| byte == b'\n') {
+                        if is_approval_audit_line(line) {
+                            let _ = audit.send((generation, line.to_vec()));
+                            self.waker.wake();
+                        }
+                    }
+                }
                 if let Some(why) = session.failed.clone() {
                     return self.reply(generation, call, Err(service(why)));
                 }
@@ -474,6 +495,34 @@ impl Worker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn audit_lines_after_an_append(tag: &str, disconnect: bool) -> usize {
+        let root = std::env::temp_dir().join(format!("nlp-{tag}-{}", std::process::id()));
+        let mut port = LogPort::start(root.clone(), true).unwrap();
+        let open = json!({
+            "root": root, "id": "t", "project": "p", "directory": "t",
+            "log": "session.v56.jsonl", "tombstone": "t.header.json",
+            "header": "{\"type\":\"session\",\"version\":56,\"id\":\"t\",\"createdAt\":1}\n"
+        });
+        port.call(1, "log_open", &open);
+        let log = port.done.recv().unwrap().outcome.unwrap()["log"].clone();
+        let line = "{\"type\":\"approval/decided\",\"seq\":0,\"time\":1,\"data\":{\"id\":\"a\"}}\n";
+        port.call(2, "log_append", &json!({ "log": log, "lines": line }));
+        port.done.recv().unwrap().outcome.unwrap();
+        if disconnect {
+            port.disconnected();
+        }
+        let count = port.audit_lines().count();
+        port.stop();
+        std::fs::remove_dir_all(&root).unwrap();
+        count
+    }
+
+    #[test]
+    fn audit_lines_of_a_gone_leaf_are_not_handed_over() {
+        assert_eq!(audit_lines_after_an_append("here", false), 1);
+        assert_eq!(audit_lines_after_an_append("gone", true), 0);
+    }
 
     #[test]
     fn lines_that_arrived_during_a_write_do_not_wait() {

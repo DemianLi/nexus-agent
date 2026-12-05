@@ -331,7 +331,10 @@ export function settleApproval(
 /** 問人之前判一次：這次呼叫照閘門鏈、管道與政策怎麼收。判不出來就拋。 */
 export type ApprovalJudge = (
   exec: ToolExecution,
-  around: Pick<Parameters<typeof settleApproval>[1], 'channel' | 'humanUnavailable' | 'policy'>,
+  around: Pick<Parameters<typeof settleApproval>[1], 'channel' | 'humanUnavailable' | 'policy'> & {
+    /** 人核准之後的補判：這次判成要問也不會再問人。 */
+    readonly recheck?: true;
+  },
 ) => Promise<ApprovalSettlement>;
 
 /**
@@ -530,6 +533,7 @@ export function approvalGateToolStep(
         channel,
         humanUnavailable: () => humanInputUnavailable({ configurable: call.configurable }),
         policy,
+        ...(afterApproval && { recheck: true as const }),
       });
       if (settled.kind === 'run') return { done: await next() };
       if (settled.kind === 'ask') return { ask: settled.because };

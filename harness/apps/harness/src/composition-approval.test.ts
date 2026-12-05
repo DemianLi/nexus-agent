@@ -1,3 +1,8 @@
+import { readFileSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import {
   APPROVAL_NO_CHANNEL,
   APPROVAL_POLICY_NEVER,
@@ -7,12 +12,16 @@ import {
   type PreToolListener,
 } from '@nexus/core';
 import type { Json } from '@nexus/host-bridge';
+import { SANDBOX_ESCALATION_TOOL_NAME } from '@nexus/plugin-sandbox-policy';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
 import { createCompositionApprovalJudge, settlementOf } from './composition-approval.js';
 import type { SessionLogLink } from './composition-session-store.js';
+import { HARNESS_HOME_ENV } from './harness-home.js';
 import { ScriptedChatModel } from './scripted-model.js';
+import { runServe } from './serve-run.js';
+import { OWNER_PRINCIPAL } from './wire-principal.js';
 
 const entry = (value: PreToolListener) => ({ value, origin: { name: 'x', id: 'x' } as never });
 const rules = entry(
@@ -60,8 +69,22 @@ describe('組合模式的核准判斷', () => {
       'approval_judge',
     ]);
     const asked = { chain: 1, channel: 'human', humanUnavailable: false, policy: 'ask' };
-    expect(sent[1]![1]).toEqual({ ...asked, name: 'rm', owner: 'fs' });
-    expect(sent[2]![1]).toEqual({ ...asked, name: 'ls' });
+    expect(sent[1]![1]).toEqual({ ...asked, name: 'rm', owner: 'fs', callId: 'c' });
+    expect(sent[2]![1]).toEqual({ ...asked, name: 'ls', callId: 'c' });
+  });
+
+  it('補判帶 recheck；空的 callId 不帶', async () => {
+    const { link, sent } = fakeLink(allowing);
+    const judge = createCompositionApprovalJudge(link, () => undefined)([rules], () => undefined);
+    await judge({ ...EXEC, callId: '' }, { ...around(), recheck: true });
+    expect(sent[1]![1]).toEqual({
+      chain: 1,
+      name: 'rm',
+      recheck: true,
+      channel: 'human',
+      humanUnavailable: false,
+      policy: 'ask',
+    });
   });
 
   it('管道不是 human 時不讀政策、也不讀問不問得到人', async () => {
@@ -181,4 +204,40 @@ it('組裝把工廠交給前景與背景兩顆閘門', async () => {
   });
   expect(factory).toHaveBeenCalledTimes(2);
   await built.dispose();
+});
+
+describe('只有 native 會要組合行程的核准連線', () => {
+  it.each([
+    { loop: 'langgraph', opened: 0 },
+    { loop: 'native', opened: 1 },
+  ])('$loop：要了 $opened 次', async ({ loop, opened }) => {
+    const dir = await mkdtemp(join(tmpdir(), 'nca-'));
+    const approval = vi.fn(() => fakeLink(allowing).link);
+    const running = await runServe({
+      argv: ['--agent-loop', loop],
+      log: () => undefined,
+      env: { [HARNESS_HOME_ENV]: join(dir, 'home') },
+      conversation: {
+        socketPath: join(dir, 's'),
+        auth: { authenticate: () => OWNER_PRINCIPAL },
+        boundThread: () => undefined,
+        onTurn: () => undefined,
+        approval,
+      },
+    });
+    await running?.close();
+    await rm(dir, { recursive: true, force: true });
+    expect(approval).toHaveBeenCalledTimes(opened);
+  });
+});
+
+it('組合行程對帳時不要判斷紀錄的那個工具名，就是升級工具的名字', () => {
+  const port = readFileSync(
+    new URL(
+      '../../../native/sandbox-spawner/host/src/composition/approval_port.rs',
+      import.meta.url,
+    ),
+    'utf8',
+  );
+  expect(port).toContain(`const UNGATED_TOOL: &str = "${SANDBOX_ESCALATION_TOOL_NAME}";`);
 });

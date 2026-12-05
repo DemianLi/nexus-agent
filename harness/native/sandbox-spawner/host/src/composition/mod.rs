@@ -4,13 +4,14 @@
 //! 監督行程帶 `--composition` 時起它（harness 的 process-model 開了 `composition` 才會帶，出貨不開）。不連宿主。
 //!
 //! ```text
-//! nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑> [--tree <路徑>] [--session-log-root <目錄>]
+//! nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑> [--tree <路徑>] [--session-log-root <目錄>] [--approval-ledger]
 //! ```
 //!
 //! `--socket` 是前台連的（這裡 listen），`--pair-socket` 是橋（這裡 listen、葉子連進來），`--leaf-socket` 是葉子自己 listen 的資料 socket。
 //! `--tree` 選填：給了就在這個行程裡跑內核，照那份期望樹對葉子發 `begin`、`apply`、`dispose`（[`kernel_host`]）；
 //! 沒給就沒有內核。`--session-log-root` 選填：給了橋上才收會話日誌的四個 method（`log_port.rs`），葉子只能寫在它底下。
-//! 橋上一直收核准的兩個 method（`approval_port.rs`）。
+//! 橋上一直收核准的兩個 method（`approval_port.rs`）。`--approval-ledger`（不收值）加上 `--session-log-root` 時，
+//! 另外拿日誌裡的核准事件對判過的紀錄；監督行程只在葉子的判斷走橋時帶它。
 //!
 //! 控制通道是 stdin／stdout，走對話行程那一組訊息（[`nexus_sandbox_spawner::supervisor_protocol`]）。單執行緒、一個 poll 迴圈。
 //!
@@ -70,7 +71,7 @@ pub const EXIT_PROTOCOL: i32 = 3;
 pub const EXIT_ATTACH: i32 = 4;
 
 const USAGE: &str =
-    "nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑> [--tree <路徑>]";
+    "nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑> [--tree <路徑>] [--session-log-root <目錄>] [--approval-ledger]";
 
 /// SIGTERM 的 handler 往這個 fd 寫一個 byte 叫醒迴圈。
 static TERM_FD: AtomicI32 = AtomicI32::new(-1);
@@ -142,13 +143,19 @@ struct Args {
     leaf_socket: PathBuf,
     tree: Option<PathBuf>,
     session_log_root: Option<PathBuf>,
+    approval_ledger: bool,
 }
 
 fn parse(args: Vec<OsString>) -> Result<Args, String> {
     let mut args = args.into_iter();
     let (mut socket, mut pair_socket, mut leaf_socket, mut tree) = (None, None, None, None);
     let mut session_log_root = None;
+    let mut approval_ledger = false;
     while let Some(arg) = args.next() {
+        if arg == "--approval-ledger" {
+            approval_ledger = true;
+            continue;
+        }
         let slot = match arg.to_str() {
             Some("--socket") => &mut socket,
             Some("--pair-socket") => &mut pair_socket,
@@ -168,6 +175,7 @@ fn parse(args: Vec<OsString>) -> Result<Args, String> {
         leaf_socket: leaf_socket.ok_or("少了 --leaf-socket")?,
         tree,
         session_log_root,
+        approval_ledger,
     })
 }
 
@@ -255,7 +263,7 @@ pub fn run(args: Vec<OsString>) -> i32 {
         let log = args
             .session_log_root
             .clone()
-            .map(LogPort::start)
+            .map(|root| LogPort::start(root, args.approval_ledger))
             .transpose()?;
         let mut methods: Vec<&str> = approval_port::METHODS.to_vec();
         if kernel.is_some() {
@@ -290,7 +298,11 @@ pub fn run(args: Vec<OsString>) -> i32 {
         forward,
         kernel,
         log,
-        approvals: ApprovalPort::default(),
+        approvals: if args.approval_ledger {
+            ApprovalPort::with_ledger()
+        } else {
+            ApprovalPort::default()
+        },
         term,
         hello: false,
         ready: false,
@@ -579,6 +591,9 @@ impl Composition {
         }
         if let Some(log) = self.log.as_mut() {
             log.pump(&mut self.pair);
+            for line in log.audit_lines() {
+                self.approvals.record(&line);
+            }
         }
         self.approvals.pump(&mut self.pair);
         if self.held && self.registered && self.kernel_settled() {

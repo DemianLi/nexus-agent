@@ -139,6 +139,8 @@ describe.skipIf(BIN === undefined)('核准的判斷經橋交給組合行程（#2
         ],
         extraRows: '- id: submit-record\n  disabled: false\n',
         serveArgs: ['--agent-loop', loop],
+        compositionLogRoot: 'same-as-leaf',
+        approvalLedger: bridged,
       });
       closing.push(() => paired.close());
       const events = await paired.client.openEvents(paired.thread);
@@ -162,6 +164,7 @@ describe.skipIf(BIN === undefined)('核准的判斷經橋交給組合行程（#2
       while (!JSON.stringify(state.entries).includes('收工。'))
         state = await foldTurn(events, state);
       await events.return?.(undefined);
+      expect(paired.compositionLog()).not.toContain('核准對不上');
     },
     120_000,
   );
