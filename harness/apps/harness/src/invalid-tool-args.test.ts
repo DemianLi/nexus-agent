@@ -35,6 +35,7 @@ import { createNexusAgent } from './agent-factory.js';
 import { toAgentInvocation } from './messages.js';
 import { ThreadPump } from './thread-pump.js';
 import { watchSessionRelationships } from './session-relationships.testkit.js';
+import { contentTextOf as textOf } from './fixtures.js';
 
 /** 連 JSON 都不是：值沒有引號。 */
 const BROKEN = '{"text": 嗨}';
@@ -259,15 +260,6 @@ function replayOf(request: Recorded | undefined, callId: string) {
   );
   const call = messages[at]?.tool_calls?.find((candidate) => candidate.id === callId);
   return { arguments: call?.function.arguments, next: messages[at + 1] };
-}
-
-/** tool 訊息的內容，字串或 content block 陣列都攤平成字串。 */
-function textOf(content: unknown): string {
-  if (typeof content === 'string') return content;
-  if (Array.isArray(content)) {
-    return content.map((part) => (part as { text?: string }).text ?? '').join('');
-  }
-  return '';
 }
 
 const ROOT_ID = 'invalid-args-root';

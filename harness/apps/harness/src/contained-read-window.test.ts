@@ -55,6 +55,7 @@ import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend, READ_STREAM_MIN_SIZE } from './contained-backend.js';
 import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
+import { toolTextOf as textOf } from './fixtures.js';
 
 interface Call {
   readonly name: string;
@@ -74,14 +75,6 @@ const edit = (file: string, from: string, to: string): Call => ({
   name: 'edit_file',
   args: { file_path: file, old_string: from, new_string: to },
 });
-
-const textOf = (message: ToolMessage): string => {
-  const content = message.content;
-  if (typeof content === 'string') return content;
-  return content
-    .map((block) => ((block as { text?: unknown }).text as string | undefined) ?? '')
-    .join('');
-};
 
 /** 照順序跑完這幾個工具呼叫，回每一則工具訊息。 */
 async function run(

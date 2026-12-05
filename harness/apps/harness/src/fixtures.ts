@@ -16,6 +16,7 @@ import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { tool } from '@langchain/core/tools';
 import type { StructuredTool } from '@langchain/core/tools';
+import type { ToolMessage } from '@langchain/core/messages';
 import type { CommandRegistrationPoint, PluginEntry } from '@nexus/core';
 import type {
   ConversationState,
@@ -42,6 +43,7 @@ import { parse, stringify } from 'yaml';
 import { z } from 'zod';
 import { BrowserAuth } from './browser-auth.js';
 import { loadPluginConfig, serveShippedConfigPath } from './plugin-config.js';
+import type { WireMessage } from './log-derived-history.fixture.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { serverLogBody, serverLogLevel } from './server-log-line.js';
 import { scriptedModelPlugin } from './settings/scripted-model.js';
@@ -719,3 +721,22 @@ export async function follow(client: WireClient, threadId: string): Promise<Even
 }
 
 export const silentIo = () => ({ input: new PassThrough(), output: new PassThrough() });
+
+export function contentTextOf(content: unknown): string {
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    return content.map((part) => (part as { text?: string }).text ?? '').join('');
+  }
+  return '';
+}
+
+export const toolTextOf = (message: ToolMessage | undefined): string =>
+  contentTextOf(message?.content);
+
+export function wireTextOf(message: WireMessage): string {
+  if (typeof message.content === 'string') return message.content;
+  if (!Array.isArray(message.content)) return JSON.stringify(message.content ?? '');
+  return (message.content as { type?: unknown; text?: unknown }[])
+    .map((block) => (block.type === 'text' && typeof block.text === 'string' ? block.text : ''))
+    .join('');
+}

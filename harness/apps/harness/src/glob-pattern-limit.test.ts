@@ -25,19 +25,12 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedToolCall } from './scripted-model.js';
+import { toolTextOf as textOf } from './fixtures.js';
 
 const roots: string[] = [];
 afterAll(async () => {
   await Promise.all(roots.map((root) => rm(root, { recursive: true, force: true })));
 });
-
-function textOf(message: ToolMessage | undefined): string {
-  const content = message?.content;
-  if (typeof content === 'string') return content;
-  return (content ?? [])
-    .map((block) => ((block as { text?: unknown }).text as string | undefined) ?? '')
-    .join('');
-}
 
 /** 組一個 agent，照順序打完這些工具呼叫，回每顆工具結果與 backend 的 `glob` 被叫的次數。 */
 async function run(calls: readonly ScriptedToolCall[]) {

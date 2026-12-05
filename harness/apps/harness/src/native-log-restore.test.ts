@@ -19,7 +19,7 @@ import { join } from 'node:path';
 import { NativeAgent } from '@nexus/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { bodyLog, foldTurn, serveClient, until } from './fixtures.js';
+import { bodyLog, foldTurn, serveClient, until, wireTextOf as textOf } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import {
   fakeEndpoint,
@@ -27,7 +27,7 @@ import {
   liveModelPatch,
   mainOnly,
 } from './log-derived-history.fixture.js';
-import type { FakeEndpoint, WireMessage } from './log-derived-history.fixture.js';
+import type { FakeEndpoint } from './log-derived-history.fixture.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 
@@ -96,14 +96,6 @@ async function say(server: RunningServe, thread: string, prompt: string): Promis
   await foldTurn(events);
   downlink.abort();
   await events.return?.(undefined).catch(() => undefined);
-}
-
-function textOf(message: WireMessage): string {
-  if (typeof message.content === 'string') return message.content;
-  if (!Array.isArray(message.content)) return JSON.stringify(message.content ?? '');
-  return (message.content as { type?: unknown; text?: unknown }[])
-    .map((block) => (block.type === 'text' && typeof block.text === 'string' ? block.text : ''))
-    .join('');
 }
 
 /** 主呼叫裡最後一則人話是 `prompt` 的那一次，回它每一則的角色與文字。 */
