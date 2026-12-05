@@ -19,7 +19,7 @@ import { ChatOpenAI } from '@langchain/openai';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
-import { listenHttp, sseChunk } from './fake-openai.testkit.js';
+import { listenHttp, replyCompletion, sseChunk } from './fake-openai.testkit.js';
 import { toAgentInvocation } from './messages.js';
 import { ThreadPump } from './thread-pump.js';
 
@@ -81,23 +81,11 @@ async function scriptedOpenAi(steps: readonly Step[]) {
             ];
       const finish = toolCalls === undefined ? 'stop' : 'tool_calls';
       if (parsed.stream !== true) {
-        res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(
-          JSON.stringify({
-            id: `resp_${index}`,
-            object: 'chat.completion',
-            created: 0,
-            model: 'fake',
-            choices: [
-              {
-                index: 0,
-                message: { role: 'assistant', content: step.text ?? '', tool_calls: toolCalls },
-                finish_reason: finish,
-              },
-            ],
-            usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-          }),
-        );
+        replyCompletion(res, {
+          id: `resp_${index}`,
+          content: step.text ?? '',
+          tool_calls: toolCalls,
+        });
         return;
       }
       const chunk = (delta: Record<string, unknown>, finishReason: string | null = null) =>

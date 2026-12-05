@@ -37,7 +37,7 @@ import { createNexusAgent } from './agent-factory.js';
 import type { CreateNexusAgentOptions } from './agent-factory.js';
 import { runRepl, runTurn } from './cli.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
-import { listenHttp } from './fake-openai.testkit.js';
+import { listenHttp, replyCompletion } from './fake-openai.testkit.js';
 import { TEST_PLAN_GUIDANCE, testPlanModePlugin } from './fixtures.js';
 
 /** 一次請求的 body 裡我們關心的那幾格。 */
@@ -58,19 +58,7 @@ async function fakeEndpoint() {
     req.on('data', (chunk: Buffer) => chunks.push(chunk));
     req.on('end', () => {
       bodies.push(JSON.parse(Buffer.concat(chunks).toString('utf8')) as Body);
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(
-        JSON.stringify({
-          id: `chatcmpl-${bodies.length}`,
-          object: 'chat.completion',
-          created: 0,
-          model: 'fake',
-          choices: [
-            { index: 0, message: { role: 'assistant', content: '好。' }, finish_reason: 'stop' },
-          ],
-          usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-        }),
-      );
+      replyCompletion(res, { id: `chatcmpl-${bodies.length}`, content: '好。' });
     });
   });
   return {

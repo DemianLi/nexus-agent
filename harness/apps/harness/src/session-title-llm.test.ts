@@ -29,7 +29,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { runCli } from './cli.js';
 import { createCliAgent } from './assembly-root.js';
-import { listenHttp, sseChunk } from './fake-openai.testkit.js';
+import { listenHttp, replyCompletion, sseChunk } from './fake-openai.testkit.js';
 import { bodyLog, serveClient, shippedPlugins } from './fixtures.js';
 import { DEFAULT_LIVE_MODEL_ENTRY, DEFAULT_LIVE_MODEL_ID, LIVE_API_KEY_ENV } from './live-model.js';
 import { projectKey } from './jsonl-session-store.js';
@@ -882,23 +882,7 @@ async function startFakeEndpoint(titleMode: 'reply' | 'hang' | 'absent' | 'late'
           return;
         }
         const reply = (): void => {
-          response.writeHead(200, { 'content-type': 'application/json' });
-          response.end(
-            JSON.stringify({
-              id,
-              object: 'chat.completion',
-              created: 1_790_000_000,
-              model,
-              choices: [
-                {
-                  index: 0,
-                  message: { role: 'assistant', content: MODEL_TITLE },
-                  finish_reason: 'stop',
-                },
-              ],
-              usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-            }),
-          );
+          replyCompletion(response, { id, model, created: 1_790_000_000, content: MODEL_TITLE });
         };
         if (titleMode === 'late') void released.then(reply);
         else reply();
@@ -907,23 +891,7 @@ async function startFakeEndpoint(titleMode: 'reply' | 'hang' | 'absent' | 'late'
       void Promise.race([titleSeen, new Promise((resolve) => setTimeout(resolve, 5000))]).then(
         () => {
           if (body.stream !== true) {
-            response.writeHead(200, { 'content-type': 'application/json' });
-            response.end(
-              JSON.stringify({
-                id,
-                object: 'chat.completion',
-                created: 1_790_000_000,
-                model,
-                choices: [
-                  {
-                    index: 0,
-                    message: { role: 'assistant', content: '好' },
-                    finish_reason: 'stop',
-                  },
-                ],
-                usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-              }),
-            );
+            replyCompletion(response, { id, model, created: 1_790_000_000, content: '好' });
             return;
           }
           const chunk = (delta: Record<string, unknown>, finish: string | null): string =>

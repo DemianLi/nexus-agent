@@ -19,7 +19,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
-import { listenHttp, sseChunk } from './fake-openai.testkit.js';
+import { listenHttp, replyCompletion, sseChunk } from './fake-openai.testkit.js';
 import { createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
 import { toAgentInvocation } from './messages.js';
 import { RequestGate } from './request-gate.js';
@@ -61,19 +61,7 @@ beforeEach(async () => {
       const reply = (): void => {
         const text = summary ? '摘要' : '好';
         if (body.stream !== true) {
-          response.writeHead(200, { 'content-type': 'application/json' });
-          response.end(
-            JSON.stringify({
-              id: 'r',
-              object: 'chat.completion',
-              created: 0,
-              model: 'fake',
-              choices: [
-                { index: 0, message: { role: 'assistant', content: text }, finish_reason: 'stop' },
-              ],
-              usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-            }),
-          );
+          replyCompletion(response, { id: 'r', content: text });
           return;
         }
         const chunk = (delta: Record<string, unknown>, finish: string | null): string =>

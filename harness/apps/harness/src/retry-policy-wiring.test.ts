@@ -32,7 +32,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createNexusAgent } from './agent-factory.js';
 import { runCli } from './cli.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
-import { listenHttp, sseChunk } from './fake-openai.testkit.js';
+import { listenHttp, replyCompletion, sseChunk } from './fake-openai.testkit.js';
 import { LIVE_API_KEY_ENV } from './live-model.js';
 import { sessionEventsOf } from './session-files.fixture.js';
 import { ThreadPump } from './thread-pump.js';
@@ -110,23 +110,7 @@ async function endpoint(
           : Promise.resolve();
       if (body.stream !== true) {
         void hold().then(() => {
-          response.writeHead(200, { 'content-type': 'application/json' });
-          response.end(
-            JSON.stringify({
-              id,
-              object: 'chat.completion',
-              created: 1_790_000_000,
-              model: 'fake',
-              choices: [
-                {
-                  index: 0,
-                  message: { role: 'assistant', content: '一個標題' },
-                  finish_reason: 'stop',
-                },
-              ],
-              usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-            }),
-          );
+          replyCompletion(response, { id, created: 1_790_000_000, content: '一個標題' });
           if (title) {
             response.on('finish', () => {
               setTimeout(titleLanded, TITLE_LANDING_SLACK_MS);

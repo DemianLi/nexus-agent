@@ -15,7 +15,7 @@ import type { SessionEvent, SessionEventMap } from '@nexus/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
-import { listenHttp } from './fake-openai.testkit.js';
+import { listenHttp, replyCompletion } from './fake-openai.testkit.js';
 import { createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
 import { LOCAL_CAPACITY_CODE, RequestGate } from './request-gate.js';
 import { liveModelConfigSchema, streamRetryOptionsOf } from './settings/live-model.js';
@@ -48,19 +48,7 @@ beforeEach(async () => {
         response.end(JSON.stringify({ error: { message: 'Rate limit reached', code: 'x' } }));
         return;
       }
-      response.writeHead(200, { 'content-type': 'application/json' });
-      response.end(
-        JSON.stringify({
-          id: 'r',
-          object: 'chat.completion',
-          created: 0,
-          model: 'fake',
-          choices: [
-            { index: 0, message: { role: 'assistant', content: '好' }, finish_reason: 'stop' },
-          ],
-          usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-        }),
-      );
+      replyCompletion(response, { id: 'r', content: '好' });
     });
   });
   baseUrl = upstream.baseUrl;

@@ -28,7 +28,7 @@ import { HumanMessage } from '@langchain/core/messages';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { liveSubagentModelFor } from './assembly-root.js';
-import { listenHttp, sseChunk } from './fake-openai.testkit.js';
+import { listenHttp, replyCompletion, sseChunk } from './fake-openai.testkit.js';
 import { bodyLog, serveClient, TIME_CONTEXT_OFF_PATCH_ROWS } from './fixtures.js';
 import { DEFAULT_LIVE_MODEL_ENTRY, LIVE_API_KEY_ENV } from './live-model.js';
 import { RequestGate } from './request-gate.js';
@@ -123,23 +123,7 @@ async function startEndpoint(): Promise<Endpoint> {
           return;
         }
         if (body.stream !== true) {
-          response.writeHead(200, { 'content-type': 'application/json' });
-          response.end(
-            JSON.stringify({
-              id,
-              object: 'chat.completion',
-              created: 0,
-              model: body.model,
-              choices: [
-                {
-                  index: 0,
-                  message: { role: 'assistant', content: text },
-                  finish_reason: 'stop',
-                },
-              ],
-              usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-            }),
-          );
+          replyCompletion(response, { id, model: body.model, content: text });
           return;
         }
         const chunk = (delta: Record<string, unknown>, finish: string | null): string =>
