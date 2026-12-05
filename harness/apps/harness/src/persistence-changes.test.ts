@@ -15,12 +15,11 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
-  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, posix } from 'node:path';
+import { join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { repositoryRoot } from './repository-root.js';
@@ -54,6 +53,13 @@ import type {
   SchemaNode,
   SchemaProperty,
 } from './persistence-schema-model.js';
+import {
+  HEADER_50,
+  PAYLOAD,
+  SESSION_STORE,
+  put,
+  typeGraphTree,
+} from './persistence-tree.fixture.js';
 
 /** 真抽取器每次建一個 program；驗收那組一格最多抽十幾次。 */
 const EXTRACT_TIMEOUT = 90_000;
@@ -1400,73 +1406,9 @@ describe('明確的同版決定', () => {
 
 // ── 真抽取器：⓪b-1 那種夾具樹（tsconfig.base.json、@nexus/core 的 SessionEventMap 與 StoredSessionHeader） ──
 
-const PAYLOAD = 'harness/packages/fixture-payload/src/types.ts';
-const SESSION_LOG = 'harness/packages/nexus-core/src/session-log.ts';
-const SESSION_STORE = 'harness/packages/nexus-core/src/session-store.ts';
-const HEADER_50 =
-  'export interface StoredSessionHeader { readonly version: 50; readonly id: string; readonly createdAt: number }\n';
-
-function put(root: string, file: string, source: string): void {
-  const path = join(root, file);
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, source);
-}
-
 function sourceTree(payload: string): string {
-  // realpath：macOS 的暫存目錄經過 /var → /private/var 的連結，編譯器解出來的檔名是真路徑。
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'nexus-persistence-changes-tree-')));
+  const root = typeGraphTree('nexus-persistence-changes-tree-', payload, { docs: true });
   roots.push(root);
-  put(
-    root,
-    'tsconfig.base.json',
-    JSON.stringify({
-      compilerOptions: {
-        target: 'ES2023',
-        lib: ['ES2023'],
-        module: 'ESNext',
-        moduleResolution: 'bundler',
-        strict: true,
-        skipLibCheck: true,
-        types: [],
-        paths: {
-          '@nexus/core': ['./harness/packages/nexus-core/src/index.ts'],
-          '@fixture/payload': [`./${PAYLOAD}`],
-        },
-      },
-    }),
-  );
-  mkdirSync(join(root, 'harness', 'apps', 'harness', 'src'), { recursive: true });
-  put(
-    root,
-    'harness/apps/harness/src/jsonl-session-store.ts',
-    "import type { StoredSessionHeader } from '@nexus/core';\nexport interface JsonlHeaderLine extends StoredSessionHeader { readonly type: 'session' }\n",
-  );
-  put(root, PAYLOAD, payload);
-  put(
-    root,
-    'harness/packages/nexus-core/src/index.ts',
-    [
-      "export type { SessionEvent, SessionEventMap } from './session-log.js';",
-      "export type { StoredSessionHeader } from './session-store.js';",
-      '',
-    ].join('\n'),
-  );
-  put(root, SESSION_STORE, HEADER_50);
-  put(
-    root,
-    SESSION_LOG,
-    `
-import type { Payload } from '@fixture/payload';
-export interface SessionEventMap {
-  'test/record': Payload;
-}
-export type SessionEventType = keyof SessionEventMap;
-export type SessionEvent<T extends SessionEventType = SessionEventType> = T extends SessionEventType
-  ? { readonly type: T; readonly seq: number; readonly time: number; readonly data: SessionEventMap[T] }
-  : never;
-`,
-  );
-  mkdirSync(join(root, 'docs'), { recursive: true });
   return root;
 }
 
