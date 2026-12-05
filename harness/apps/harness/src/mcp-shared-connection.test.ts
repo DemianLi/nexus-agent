@@ -14,7 +14,6 @@
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -30,6 +29,7 @@ import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import { signalPid, pidsOf } from './test-pids.fixture.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
+import { listenHttp } from './fake-openai.testkit.js';
 
 const temps = useTempDirs();
 
@@ -371,22 +371,19 @@ describe('起動失敗也收池', () => {
    * 綁 port 在試組之後（試組已經從池連上那一份）：port 被佔走，serve 起不來，那個子行程也要跟著收掉，不能活過 `runServe`。
    */
   it('試組之後才失敗（port 被佔）：子行程數回到 0', async () => {
-    const blocker = createServer();
-    await new Promise<void>((resolve) => blocker.listen(0, '127.0.0.1', resolve));
-    const address = blocker.address();
-    if (address === null || typeof address === 'string') throw new Error('拿不到 port');
+    const blocker = await listenHttp();
     try {
       const marker = `--marker-${randomUUID()}`;
       const lines: string[] = [];
       const outcome = await runServe({
-        argv: ['--port', String(address.port)],
+        argv: ['--port', String(blocker.port)],
         log: bodyLog(lines),
         env: home(LEGACY_SERVER, marker),
       }).catch((error: unknown) => error);
       expect(outcome === undefined || outcome instanceof Error).toBe(true);
       expect((await settle(marker)).stable).toBe(0);
     } finally {
-      await new Promise<void>((resolve) => blocker.close(() => resolve()));
+      await blocker.close();
     }
   }, 60_000);
 });

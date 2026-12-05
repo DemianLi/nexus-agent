@@ -21,9 +21,7 @@
  * **零憑證、零外部連線**。
  */
 
-import { createServer } from 'node:http';
-import type { IncomingMessage, Server, ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { MemorySaver } from '@langchain/langgraph';
 import { withModelCallStep } from '@nexus/core';
 import type { PluginEntry, SessionEvent } from '@nexus/core';
@@ -35,12 +33,13 @@ import { LIVE_API_KEY_ENV, createLiveModel } from './live-model.js';
 import { liveModelConfigSchema, streamRetryOptionsOf } from './settings/live-model.js';
 import { ThreadPump } from './thread-pump.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
+import { listenHttp } from './fake-openai.testkit.js';
 
 const temps = useTempDirs();
 
 type Behavior = 'ok' | 'head-502' | 'mid-disconnect';
 
-let server: Server;
+let server: Awaited<ReturnType<typeof listenHttp>>;
 let baseUrl: string;
 let behavior: Behavior;
 let requests: number;
@@ -59,7 +58,7 @@ beforeEach(async () => {
   behavior = 'ok';
   requests = 0;
   vi.stubEnv(LIVE_API_KEY_ENV, 'nvapi-fake-for-loopback-only');
-  server = createServer((request: IncomingMessage, response: ServerResponse) => {
+  server = await listenHttp((request: IncomingMessage, response: ServerResponse) => {
     requests += 1;
     request.resume();
     request.on('end', () => {
@@ -79,14 +78,12 @@ beforeEach(async () => {
       response.end('data: [DONE]\n\n');
     });
   });
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-  baseUrl = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/v1`;
+  baseUrl = server.baseUrl;
 });
 
 afterEach(async () => {
   vi.unstubAllEnvs();
-  server.closeAllConnections();
-  await new Promise<void>((done) => server.close(() => done()));
+  await server.close({ closeAllConnections: true });
 });
 
 /** cause 帶 `ECONNREFUSED` 的錯：MCP 伺服器連不上那種形狀。 */

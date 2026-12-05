@@ -9,9 +9,6 @@
  */
 
 import { chmodSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
-import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -23,6 +20,7 @@ import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import { bodyLog, silentIo } from './fixtures.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
+import { listenHttp } from './fake-openai.testkit.js';
 
 const temps = useTempDirs();
 
@@ -39,7 +37,7 @@ const PROXY_NAMES = [
 
 /** 假代理收到的請求（`方法 絕對形式目標`）。有東西就證明請求走了隧道。 */
 let seen: string[] = [];
-let proxy: Server;
+let proxy: Awaited<ReturnType<typeof listenHttp>>;
 let proxyUrl: string;
 
 const completion = JSON.stringify({
@@ -73,7 +71,7 @@ const completionStream = [
   .concat('data: [DONE]\n\n');
 
 beforeAll(async () => {
-  proxy = createServer((request, response) => {
+  proxy = await listenHttp((request, response) => {
     seen.push(`${request.method ?? ''} ${request.url ?? ''}`);
     const chunks: Buffer[] = [];
     request.on('data', (chunk: Buffer) => chunks.push(chunk));
@@ -85,24 +83,15 @@ beforeAll(async () => {
       response.end(streaming ? completionStream : completion);
     });
   });
-  proxy.on('connect', (request, socket) => {
+  proxy.server.on('connect', (request, socket) => {
     seen.push(`CONNECT ${request.url ?? ''}`);
     socket.end();
   });
-  const address = await new Promise<AddressInfo>((resolve) => {
-    proxy.listen(0, '127.0.0.1', () => {
-      resolve(proxy.address() as AddressInfo);
-    });
-  });
-  proxyUrl = `http://127.0.0.1:${String(address.port)}`;
+  proxyUrl = proxy.origin;
 });
 
 afterAll(async () => {
-  await new Promise<void>((resolve) => {
-    proxy.close(() => {
-      resolve();
-    });
-  });
+  await proxy.close();
 });
 
 let running: RunningServe | undefined;
