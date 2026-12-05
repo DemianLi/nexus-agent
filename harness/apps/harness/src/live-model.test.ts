@@ -1224,6 +1224,15 @@ describe('createLiveModel 真的掛上了閒置逾時（#521）', () => {
   });
 });
 
+function recording() {
+  const calls: { url: string; init: RequestInit | undefined }[] = [];
+  const base = ((input: string | URL | Request, init?: RequestInit) => {
+    calls.push({ url: input instanceof Request ? input.url : String(input), init });
+    return Promise.resolve(new Response('{}', { status: 200 }));
+  }) as typeof fetch;
+  return { calls, base };
+}
+
 describe('空的助手內容的送法（#592）', () => {
   const call = { id: 'call-1', type: 'function', function: { name: 'noop', arguments: '{}' } };
 
@@ -1300,53 +1309,6 @@ describe('空的助手內容的送法（#592）', () => {
       { role: 'tool', content: [], tool_call_id: 'call-1' },
     ];
     expect(normalizeEmptyAssistantContent(messages)).toBe(messages);
-  });
-
-  /** 記下底層收到的每一次呼叫。 */
-  function recording() {
-    const calls: { url: string; init: RequestInit | undefined }[] = [];
-    const base = ((input: string | URL | Request, init?: RequestInit) => {
-      calls.push({ url: input instanceof Request ? input.url : String(input), init });
-      return Promise.resolve(new Response('{}', { status: 200 }));
-    }) as typeof fetch;
-    return { calls, base };
-  }
-
-  const EMPTY = JSON.stringify({
-    model: 'm',
-    messages: [{ role: 'assistant', content: [], tool_calls: [call] }],
-  });
-
-  it('只改 /chat/completions 的 POST，而且只換 messages', async () => {
-    const { calls, base } = recording();
-    const wrapped = withEmptyAssistantContent(base);
-    const init = { method: 'POST', body: EMPTY, headers: { 'x-a': '1' } };
-    await wrapped('http://h/v1/chat/completions', init);
-    expect(calls).toHaveLength(1);
-    expect(calls[0]!.init!.headers).toEqual({ 'x-a': '1' });
-    expect(JSON.parse(calls[0]!.init!.body as string)).toEqual({
-      model: 'm',
-      messages: [{ role: 'assistant', content: null, tool_calls: [call] }],
-    });
-  });
-
-  it('其餘原樣交下去：同一個 init 物件', async () => {
-    const { calls, base } = recording();
-    const wrapped = withEmptyAssistantContent(base);
-    const cases: [string, RequestInit | undefined][] = [
-      ['http://h/v1/chat/completions', { method: 'GET' }],
-      ['http://h/v1/models', { method: 'POST', body: EMPTY }],
-      ['http://h/v1/chat/completions', { method: 'POST', body: '不是 JSON' }],
-      ['http://h/v1/chat/completions', { method: 'POST', body: JSON.stringify({ messages: 1 }) }],
-      [
-        'http://h/v1/chat/completions',
-        { method: 'POST', body: JSON.stringify({ messages: [{ role: 'user', content: '一' }] }) },
-      ],
-      ['http://h/v1/chat/completions', undefined],
-    ];
-    for (const [url, init] of cases) await wrapped(url, init);
-    expect(calls.map((c) => c.init)).toEqual(cases.map(([, init]) => init));
-    for (const [index, [, init]] of cases.entries()) expect(calls[index]!.init).toBe(init);
   });
 
   describe('經過 createLiveModel：產品路徑上會送出 [] 的兩個來源', () => {
@@ -1468,56 +1430,6 @@ describe('助手訊息不送 name（#1392）', () => {
     expect(stripAssistantName(messages)).toBe(messages);
   });
 
-  function recording() {
-    const calls: { url: string; init: RequestInit | undefined }[] = [];
-    const base = ((input: string | URL | Request, init?: RequestInit) => {
-      calls.push({ url: input instanceof Request ? input.url : String(input), init });
-      return Promise.resolve(new Response('{}', { status: 200 }));
-    }) as typeof fetch;
-    return { calls, base };
-  }
-
-  const NAMED = JSON.stringify({
-    model: 'm',
-    messages: [{ role: 'assistant', name: 'model', content: '好。' }],
-  });
-
-  it('只改 /chat/completions 的 POST，而且只換 messages', async () => {
-    const { calls, base } = recording();
-    await withoutAssistantName(base)('http://h/v1/chat/completions', {
-      method: 'POST',
-      body: NAMED,
-      headers: { 'x-a': '1' },
-    });
-    expect(calls).toHaveLength(1);
-    expect(calls[0]!.init!.headers).toEqual({ 'x-a': '1' });
-    expect(JSON.parse(calls[0]!.init!.body as string)).toEqual({
-      model: 'm',
-      messages: [{ role: 'assistant', content: '好。' }],
-    });
-  });
-
-  it('其餘原樣交下去：同一個 init 物件', async () => {
-    const { calls, base } = recording();
-    const wrapped = withoutAssistantName(base);
-    const cases: [string, RequestInit | undefined][] = [
-      ['http://h/v1/chat/completions', { method: 'GET' }],
-      ['http://h/v1/models', { method: 'POST', body: NAMED }],
-      ['http://h/v1/chat/completions', { method: 'POST', body: '不是 JSON' }],
-      ['http://h/v1/chat/completions', { method: 'POST', body: JSON.stringify({ messages: 1 }) }],
-      [
-        'http://h/v1/chat/completions',
-        {
-          method: 'POST',
-          body: JSON.stringify({ messages: [{ role: 'assistant', content: '好。' }] }),
-        },
-      ],
-      ['http://h/v1/chat/completions', undefined],
-    ];
-    for (const [url, init] of cases) await wrapped(url, init);
-    for (const [index, [, init]] of cases.entries()) expect(calls[index]!.init).toBe(init);
-  });
-
   describe('經過 createLiveModel：出貨的 fetch 疊裡有這一層', () => {
     const original = process.env[LIVE_API_KEY_ENV];
     const originalFetch = globalThis.fetch;
@@ -1564,6 +1476,59 @@ describe('助手訊息不送 name（#1392）', () => {
       expect(assistants).toHaveLength(1);
       expect('name' in assistants[0]!).toBe(false);
     });
+  });
+});
+
+const TOOL_CALL = { id: 'call-1', type: 'function', function: { name: 'noop', arguments: '{}' } };
+
+describe.each([
+  [
+    '空的助手內容的送法（#592）',
+    {
+      wrap: withEmptyAssistantContent,
+      dirty: [{ role: 'assistant', content: [], tool_calls: [TOOL_CALL] }],
+      sent: [{ role: 'assistant', content: null, tool_calls: [TOOL_CALL] }],
+      clean: [{ role: 'user', content: '一' }],
+    },
+  ],
+  [
+    '助手訊息不送 name（#1392）',
+    {
+      wrap: withoutAssistantName,
+      dirty: [{ role: 'assistant', name: 'model', content: '好。' }],
+      sent: [{ role: 'assistant', content: '好。' }],
+      clean: [{ role: 'assistant', content: '好。' }],
+    },
+  ],
+])('%s：fetch 外層', (_label, { wrap, dirty, sent, clean }) => {
+  const DIRTY = JSON.stringify({ model: 'm', messages: dirty });
+
+  it('只改 /chat/completions 的 POST，而且只換 messages', async () => {
+    const { calls, base } = recording();
+    const init = { method: 'POST', body: DIRTY, headers: { 'x-a': '1' } };
+    await wrap(base)('http://h/v1/chat/completions', init);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.init!.headers).toEqual({ 'x-a': '1' });
+    expect(JSON.parse(calls[0]!.init!.body as string)).toEqual({ model: 'm', messages: sent });
+  });
+
+  it('其餘原樣交下去：同一個 init 物件', async () => {
+    const { calls, base } = recording();
+    const wrapped = wrap(base);
+    const cases: [string, RequestInit | undefined][] = [
+      ['http://h/v1/chat/completions', { method: 'GET' }],
+      ['http://h/v1/models', { method: 'POST', body: DIRTY }],
+      ['http://h/v1/chat/completions', { method: 'POST', body: '不是 JSON' }],
+      ['http://h/v1/chat/completions', { method: 'POST', body: JSON.stringify({ messages: 1 }) }],
+      [
+        'http://h/v1/chat/completions',
+        { method: 'POST', body: JSON.stringify({ messages: clean }) },
+      ],
+      ['http://h/v1/chat/completions', undefined],
+    ];
+    for (const [url, init] of cases) await wrapped(url, init);
+    expect(calls.map((c) => c.init)).toEqual(cases.map(([, init]) => init));
+    for (const [index, [, init]] of cases.entries()) expect(calls[index]!.init).toBe(init);
   });
 });
 
@@ -1651,11 +1616,7 @@ describe('fillEmptyToolContent：空的工具結果補上 (no output)（#1562）
   });
 
   it('withEmptyToolContent：/chat/completions 的 POST 換掉；沒有空的就是同一個 init 物件；別的路徑與 GET 不碰', async () => {
-    const calls: { url: string; init: RequestInit | undefined }[] = [];
-    const base = ((input: string | URL | Request, init?: RequestInit) => {
-      calls.push({ url: String(input), init });
-      return Promise.resolve(new Response('{}', { status: 200 }));
-    }) as typeof fetch;
+    const { calls, base } = recording();
     const body = JSON.stringify({
       messages: [{ role: 'tool', content: '', tool_call_id: 'call-1' }],
     });
@@ -1690,15 +1651,6 @@ describe('fillEmptyToolContent：空的工具結果補上 (no output)（#1562）
  */
 describe('夾具與出貨共用的 body 改寫（#1398）', () => {
   const call = { id: 'call-1', type: 'function', function: { name: 'echo', arguments: '{}' } };
-
-  function recording() {
-    const calls: { url: string; init: RequestInit | undefined }[] = [];
-    const base = ((input: string | URL | Request, init?: RequestInit) => {
-      calls.push({ url: input instanceof Request ? input.url : String(input), init });
-      return Promise.resolve(new Response('{}', { status: 200 }));
-    }) as typeof fetch;
-    return { calls, base };
-  }
 
   it('同一個請求裡：空的助手內容換成 null、空的工具結果補 (no output)、助手訊息的 name 拿掉，其餘原樣', async () => {
     const { calls, base } = recording();

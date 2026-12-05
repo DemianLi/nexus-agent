@@ -11,13 +11,12 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PassThrough } from 'node:stream';
 
 import type { WireClient } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { runCli } from './cli.js';
-import { foldTurn, serveClient } from './fixtures.js';
+import { foldTurn, serveClient, silentIo } from './fixtures.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
 import { scriptedPatchText, startScriptedServe } from './scripted-serve.js';
@@ -185,8 +184,7 @@ async function cli(argv: readonly string[], turns: readonly ScriptedTurn[], rows
   const record = (...parts: unknown[]): void => void out.push(parts.join(' '));
   await runCli({
     argv: ['--patch', OPTIONAL_ROWS_PATCH, '--patch', patch, ...argv, '開個頭'],
-    input: new PassThrough(),
-    output: new PassThrough(),
+    ...silentIo(),
     printer: { log: record, error: record },
     env: {},
   });

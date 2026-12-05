@@ -34,12 +34,13 @@ import type { GoalDriverPort } from './goal-driver.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedModelState, ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import { createGoalPlugin, goalCoreOf } from './goal.fixture.js';
+import { createGoalPlugin, goalCoreOf, createGoalTurns } from './goal.fixture.js';
 import { GOALS_SERVICE, renderGoalRoundPrompt, foldGoal } from '@nexus/goal';
 import type { GoalServices } from '@nexus/goal';
 import type { GoalCore } from '@nexus/plugin-goal';
 import { fakeBackgroundAgent } from './fake-agent.fixture.js';
 import { watchSessionRelationships } from './session-relationships.testkit.js';
+import { until } from './fixtures.js';
 
 /** 一份 port，記下它被要求做過什麼。 */
 function portFor(
@@ -164,13 +165,7 @@ async function build(options: {
 }
 
 /** 一輪：模型建一個目標。**上限給 1**，這樣續行剛好排一輪就停，腳本不必無限長。 */
-const CREATE_TURNS: readonly ScriptedTurn[] = [
-  {
-    content: '',
-    toolCalls: [{ name: 'create_goal', args: { objective: '把 CI 修綠', max_goal_rounds: 1 } }],
-  },
-  { content: '建好了。' },
-];
+const CREATE_TURNS: readonly ScriptedTurn[] = createGoalTurns(1);
 
 /** 續行輪次裡模型只講一句話，不動工具。 */
 const QUIET = { content: '再看一下。' } as const;
@@ -264,11 +259,7 @@ describe('掛了旗標', () => {
    */
   it('自己排的那一輪 complete 之後，模型下一則讀到的就是收尾指示', async () => {
     const turns: readonly ScriptedTurn[] = [
-      {
-        content: '',
-        toolCalls: [{ name: 'create_goal', args: { objective: '把 CI 修綠', max_goal_rounds: 2 } }],
-      },
-      { content: '建好了。' },
+      ...createGoalTurns(2),
       {
         content: '',
         toolCalls: [
@@ -308,15 +299,7 @@ describe('掛了旗標', () => {
   });
 
   it('目標的輪次上限用完就停，並記一顆 round-limit', async () => {
-    const turns: readonly ScriptedTurn[] = [
-      {
-        content: '',
-        toolCalls: [{ name: 'create_goal', args: { objective: '把 CI 修綠', max_goal_rounds: 2 } }],
-      },
-      { content: '建好了。' },
-      QUIET,
-      QUIET,
-    ];
+    const turns: readonly ScriptedTurn[] = [...createGoalTurns(2), QUIET, QUIET];
     const { pump, port, stop } = await build({
       turns,
       threadId: 'driver-limit',
@@ -397,13 +380,7 @@ describe('掛了旗標', () => {
   it('續行輪次拋錯、人再說一句，續行不會接回', async () => {
     const { pump, port, state, stop } = await build({
       turns: [
-        {
-          content: '',
-          toolCalls: [
-            { name: 'create_goal', args: { objective: '把 CI 修綠', max_goal_rounds: 5 } },
-          ],
-        },
-        { content: '建好了。' },
+        ...createGoalTurns(5),
         { content: '', error: '供應商過載' },
         { content: '好的，我等你。' },
         { content: '不該被讀到。' },
@@ -587,13 +564,7 @@ describe('掛了旗標', () => {
     const echo = { name: ECHO_TOOL_NAME, args: { message: 'x' } };
     const { pump, state, stop } = await build({
       turns: [
-        {
-          content: '',
-          toolCalls: [
-            { name: 'create_goal', args: { objective: '把 CI 修綠', max_goal_rounds: 2 } },
-          ],
-        },
-        { content: '建好了。' },
+        ...createGoalTurns(2),
         { content: '', toolCalls: [echo] },
         { content: '', toolCalls: [echo] },
         { content: '第一輪結束。' },
@@ -667,11 +638,7 @@ describe('掛了旗標', () => {
    */
   it('續行輪次停在核准點、人按批准之後，模型照樣建不了目標', async () => {
     const turns: readonly ScriptedTurn[] = [
-      {
-        content: '',
-        toolCalls: [{ name: 'create_goal', args: { objective: '把 CI 修綠', max_goal_rounds: 1 } }],
-      },
-      { content: '建好了。' },
+      ...createGoalTurns(1),
       // 續行第 1 輪：叫一顆要核准的工具，停在核准點。
       { content: '', toolCalls: [{ name: 'take_note', args: { text: '一筆' } }] },
       // 人按了批准之後這一段：試著再建一個目標。
@@ -722,11 +689,7 @@ describe('掛了旗標', () => {
    */
   it('**同一輪兩顆中斷、只答一顆時，排程器不排下一輪**', async () => {
     const turns: readonly ScriptedTurn[] = [
-      {
-        content: '',
-        toolCalls: [{ name: 'create_goal', args: { objective: '把 CI 修綠', max_goal_rounds: 3 } }],
-      },
-      { content: '建好了。' },
+      ...createGoalTurns(3),
       // 續行第 1 輪：同一輪叫兩顆要核准的工具 → 兩顆中斷。
       {
         content: '',
@@ -1190,16 +1153,7 @@ describe('封存的會話（#633）', () => {
     let archived = false;
     // 預算給大：被擋下的輪一次就跑完（不叫模型），目標若沒被擋下轉成 blocked，就會在預算內一直開空輪。
     const { pump, port, state, violations, stop } = await build({
-      turns: [
-        {
-          content: '',
-          toolCalls: [
-            { name: 'create_goal', args: { objective: '把 CI 修綠', max_goal_rounds: 50 } },
-          ],
-        },
-        { content: '建好了。' },
-        QUIET,
-      ],
+      turns: [...createGoalTurns(50), QUIET],
       threadId: 'archived-goal',
       withDriver: true,
       isArchived: () => archived,
@@ -1309,13 +1263,7 @@ describe('續行等背景子代理（N0372）', () => {
 
   /** 第 1 輪（人那一輪建目標，上限 `limit`）→ 續行第 1 輪派出子代理。 */
   const turnsFor = (limit: number): readonly ScriptedTurn[] => [
-    {
-      content: '',
-      toolCalls: [
-        { name: 'create_goal', args: { objective: '把 CI 修綠', max_goal_rounds: limit } },
-      ],
-    },
-    { content: '建好了。' },
+    ...createGoalTurns(limit),
     { content: '', toolCalls: [{ name: 'spawn_bg', args: {} }] },
     { content: '派出去了。' },
     { content: '收到結算。' },
@@ -1364,13 +1312,7 @@ describe('續行等背景子代理（N0372）', () => {
   }
 
   /** 等到 `predicate` 成立（逾時就拋，讓「該發生而沒發生」明確紅）。 */
-  async function until(predicate: () => boolean, ms = 3000): Promise<void> {
-    const start = Date.now();
-    while (!predicate()) {
-      if (Date.now() - start > ms) throw new Error('等太久了');
-      await new Promise((resolve) => setTimeout(resolve, 5));
-    }
-  }
+  const poll = (predicate: () => boolean) => until(predicate, 3000);
 
   const goalRounds = (log: SessionLog): number[] =>
     log.events
@@ -1382,7 +1324,7 @@ describe('續行等背景子代理（N0372）', () => {
   it('紅燈 1：子代理跑著時不排第 2 個續行輪；放行後順序是 subagent-settled → goal 第 2 輪', async () => {
     const { pump, host, hold, state, stop } = await rig({ limit: 5 });
     await pump.submit({ kind: 'message', text: '把 CI 修綠' });
-    await until(() => state.turn >= 4);
+    await poll(() => state.turn >= 4);
     await settle(pump);
     await new Promise((resolve) => setTimeout(resolve, 100));
     // 放行之前：日誌上只有人那一輪與續行第 1 輪，沒有第 2 個 goal；模型只被叫了 4 次。
@@ -1390,7 +1332,7 @@ describe('續行等背景子代理（N0372）', () => {
     expect(state.turn).toBe(4);
     expect(host.hasRunning()).toBe(true);
     hold.open();
-    await until(() => goalRounds(pump.sessionLog).length >= 2);
+    await poll(() => goalRounds(pump.sessionLog).length >= 2);
     await settle(pump);
     expect(startKinds(pump.sessionLog).slice(0, 4)).toEqual([
       'message',
@@ -1403,15 +1345,7 @@ describe('續行等背景子代理（N0372）', () => {
   });
 
   it('紅燈 2：只有被 interrupt 暫停的子代理（排著輪次）——續行照常排第 2 輪，不被 idle() 式的等法卡住', async () => {
-    const turns: ScriptedTurn[] = [
-      {
-        content: '',
-        toolCalls: [{ name: 'create_goal', args: { objective: '把 CI 修綠', max_goal_rounds: 2 } }],
-      },
-      { content: '建好了。' },
-      QUIET,
-      QUIET,
-    ];
+    const turns: ScriptedTurn[] = [...createGoalTurns(2), QUIET, QUIET];
     const { pump, host, stop } = await rig({ limit: 2, turns });
     const first = host.start({ subagent: 'worker', text: 'A1' });
     // 等這一輪真的開跑（有控制器可以舉），中斷才算數。
@@ -1421,7 +1355,7 @@ describe('續行等背景子代理（N0372）', () => {
     await first.outcome;
     expect(host.hasRunning()).toBe(false);
     await pump.submit({ kind: 'message', text: '把 CI 修綠' });
-    await until(() => goalRounds(pump.sessionLog).length >= 2);
+    await poll(() => goalRounds(pump.sessionLog).length >= 2);
     await settle(pump);
     expect(goalRounds(pump.sessionLog)).toEqual([1, 2]);
     await host.close();
@@ -1432,13 +1366,13 @@ describe('續行等背景子代理（N0372）', () => {
   it('紅燈 3：等子代理時按停止——授權收成 disarmed，放行後不排續行輪', async () => {
     const { pump, host, hold, goals, state, stop } = await rig({ limit: 5 });
     await pump.submit({ kind: 'message', text: '把 CI 修綠' });
-    await until(() => state.turn >= 4);
+    await poll(() => state.turn >= 4);
     await settle(pump);
-    await until(() => pump.goalRoundInFlight);
+    await poll(() => pump.goalRoundInFlight);
     expect(pump.cancel()).toBe('drive');
     expect(goals.serviceFor(pump.sessionLog).get()?.activation).toBe('disarmed');
     hold.open();
-    await until(() => !host.hasRunning());
+    await poll(() => !host.hasRunning());
     await settle(pump);
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(goalRounds(pump.sessionLog)).toEqual([1]);
@@ -1450,11 +1384,11 @@ describe('續行等背景子代理（N0372）', () => {
   it('紅燈 4：等待期間 close()——排程器在有限時間內回來、不預約，goalRoundInFlight 回到假', async () => {
     const { pump, host, hold, state, stop } = await rig({ limit: 5 });
     await pump.submit({ kind: 'message', text: '把 CI 修綠' });
-    await until(() => state.turn >= 4);
+    await poll(() => state.turn >= 4);
     await settle(pump);
-    await until(() => pump.goalRoundInFlight);
+    await poll(() => pump.goalRoundInFlight);
     pump.close();
-    await until(() => !pump.goalRoundInFlight);
+    await poll(() => !pump.goalRoundInFlight);
     hold.open();
     await host.close();
     expect(goalRounds(pump.sessionLog)).toEqual([1]);
@@ -1465,11 +1399,7 @@ describe('續行等背景子代理（N0372）', () => {
     // **結算不叫醒主對話**（`notifySettled: false`）：不然放行的同一刻會開一輪結算輪，把兩個排程都擋成「日誌上有輪在跑」，去重那一行碰不到。
     // 第 1 輪派出子代理 → 排程 A 在等；等的時候人又講了一句，那一輪收完 → 排程 B 也進來等。兩個都看得到「該排第 2 輪」。
     const turns: ScriptedTurn[] = [
-      {
-        content: '',
-        toolCalls: [{ name: 'create_goal', args: { objective: '把 CI 修綠', max_goal_rounds: 5 } }],
-      },
-      { content: '建好了。' },
+      ...createGoalTurns(5),
       { content: '', toolCalls: [{ name: 'spawn_bg', args: {} }] },
       { content: '派出去了。' },
       { content: '人的第二句，我回了。' },
@@ -1479,12 +1409,12 @@ describe('續行等背景子代理（N0372）', () => {
     ];
     const { pump, host, hold, state, stop } = await rig({ limit: 5, turns, notifySettled: false });
     await pump.submit({ kind: 'message', text: '把 CI 修綠' });
-    await until(() => state.turn >= 4);
+    await poll(() => state.turn >= 4);
     await settle(pump);
-    await until(() => pump.goalRoundInFlight);
+    await poll(() => pump.goalRoundInFlight);
     // 排程 A 在等的時候，人插進一句；那一輪收完會再問一次排程器（排程 B）。
     await pump.submit({ kind: 'message', text: '另外還有一件事' });
-    await until(() => state.turn >= 5);
+    await poll(() => state.turn >= 5);
     await settle(pump);
     // 正向錨點：兩個排程確實都還在等——第 1 輪預約過了，第 2 輪還沒有任何一份。
     expect(host.hasRunning()).toBe(true);
@@ -1494,7 +1424,7 @@ describe('續行等背景子代理（N0372）', () => {
       );
     expect(goalSplices()).toEqual([1]);
     hold.open();
-    await until(() => goalRounds(pump.sessionLog).length >= 2);
+    await poll(() => goalRounds(pump.sessionLog).length >= 2);
     await settle(pump);
     // 第 2 輪只被預約過一次；沒去重的話，A 與 B 各預約一份（第二份領走時驗不過被丟，但佇列上確實排過兩份）。
     expect(goalSplices().filter((round) => round === 2)).toHaveLength(1);
@@ -1506,7 +1436,7 @@ describe('續行等背景子代理（N0372）', () => {
   it('紅燈 5：輪數已到頂、子代理還在跑——round-limit 的 blocker 落在 subagent-settled 那一輪之後', async () => {
     const { pump, host, hold, state, stop } = await rig({ limit: 1 });
     await pump.submit({ kind: 'message', text: '把 CI 修綠' });
-    await until(() => state.turn >= 4);
+    await poll(() => state.turn >= 4);
     await settle(pump);
     await new Promise((resolve) => setTimeout(resolve, 100));
     // 放行之前不記 blocker：輪數雖然到頂了，先等子代理。
@@ -1517,7 +1447,7 @@ describe('續行等背景子代理（N0372）', () => {
       );
     expect(blocked()).toBe(false);
     hold.open();
-    await until(blocked);
+    await poll(blocked);
     const settledAt = pump.sessionLog.events.findIndex(
       (event) =>
         event.type === 'turn/start' && (event.data as { kind: string }).kind === 'subagent-settled',

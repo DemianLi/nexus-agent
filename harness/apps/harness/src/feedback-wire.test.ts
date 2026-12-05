@@ -25,7 +25,6 @@ import { createCommandExecutor } from '@nexus/commands/executor';
 import type { AiEntry, ConversationState, Event, WireClient } from '@nexus/wire';
 import {
   appendDecision,
-  createWireClient,
   emptyConversation,
   reduceAll,
   reduceConversation,
@@ -37,7 +36,13 @@ import { z } from 'zod';
 import { createNexusAgent } from './agent-factory.js';
 import { createCliAgent } from './assembly-root.js';
 import { createFeedbackPlugin } from './feedback.fixture.js';
-import { TEST_BROWSER_AUTH, approvalAt, loopbackRequest, shippedPlugins } from './fixtures.js';
+import {
+  TEST_BROWSER_AUTH,
+  approvalAt,
+  shippedPlugins,
+  settled,
+  wireClientOver,
+} from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
@@ -110,11 +115,7 @@ async function line(
     }),
   });
   opened.push(handler);
-  const connect = () =>
-    createWireClient({
-      baseUrl: BASE_URL,
-      fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-    });
+  const connect = () => wireClientOver(handler, BASE_URL);
   return {
     model,
     handler,
@@ -163,13 +164,6 @@ async function rootCompleted(session: Session): Promise<void> {
     )
       return;
   }
-}
-
-/** 模型講完幾輪話、而且閒下來了。不能只看 idle，理由同 `hitl-wire.test.ts` 的 `settled`。 */
-function settled(turns: number) {
-  return (state: ConversationState): boolean =>
-    state.status === 'idle' &&
-    state.entries.filter((entry) => entry.kind === 'ai' && !entry.streaming).length >= turns;
 }
 
 /** 折出來的 AI 條目，依歸屬。 */
@@ -636,10 +630,7 @@ describe('/feedback 與零 plugin 設定', () => {
       }),
     });
     opened.push(handler);
-    const client = createWireClient({
-      baseUrl: BASE_URL,
-      fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-    });
+    const client = wireClientOver(handler, BASE_URL);
     return { built, client, log: () => captured! };
   }
 

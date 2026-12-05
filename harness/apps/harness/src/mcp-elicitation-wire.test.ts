@@ -7,7 +7,6 @@
  *    `answerResponse` 與 `declineResponse` 這兩個既有的 wire 回覆形狀，server 分別收到 `accept`／`decline`。
  */
 
-import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { MemorySaver } from '@langchain/langgraph';
@@ -17,7 +16,6 @@ import { MCP_POOL_SERVICE } from '@nexus/plugin-mcp';
 import {
   answerResponse,
   appendAnswers,
-  createWireClient,
   declineResponse,
   emptyConversation,
   QUESTION_PENDING_KIND,
@@ -27,16 +25,10 @@ import type { ConversationState, Event } from '@nexus/wire';
 import { afterEach, expect, it } from 'vitest';
 import { createNexusAgent } from './agent-factory.js';
 import { mcpRows } from './mcp-rows.fixture.js';
-import {
-  emptyCommandPoint,
-  loopbackRequest,
-  shippedPlugins,
-  TEST_BROWSER_AUTH,
-} from './fixtures.js';
+import { shippedPlugins, wireHandlerOver, wireClientOver } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
-import { composeAttachSessions } from './session-attach.js';
-import { createWireHandler } from './wire-handler.js';
 import type { WireHandler } from './wire-handler.js';
+import { pidsOf } from './test-pids.fixture.js';
 
 const SERVER = fileURLToPath(
   new URL('../../../packages/nexus-plugin-mcp/src/modern-stdio-server.ts', import.meta.url),
@@ -85,20 +77,9 @@ async function open(
       })),
     ],
   });
-  const handler = createWireHandler({
-    auth: TEST_BROWSER_AUTH,
-    createAgent: async () => ({
-      agent: built.agent,
-      commands: emptyCommandPoint(),
-      dispose: () => built.dispose(),
-      attachSessions: composeAttachSessions(built),
-    }),
-  });
+  const handler = wireHandlerOver(built);
   opened.push(handler);
-  const client = createWireClient({
-    baseUrl: 'http://wire-elicit.test',
-    fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-  });
+  const client = wireClientOver(handler, 'http://wire-elicit.test');
   const events = await client.openEvents(threadId);
   const session = {
     client,
@@ -231,16 +212,3 @@ it('共用一條連線：A 的問答卡只出在 A；B 同時叫別支工具不�
     await pool.close();
   }
 }, 60_000);
-
-/** 命令列含記號的行程；不經 shell（同 `idle-eviction.test.ts`）。 */
-function pidsOf(marker: string): number[] {
-  try {
-    return execFileSync('pgrep', ['-f', '--', marker])
-      .toString()
-      .split('\n')
-      .filter(Boolean)
-      .map(Number);
-  } catch {
-    return [];
-  }
-}

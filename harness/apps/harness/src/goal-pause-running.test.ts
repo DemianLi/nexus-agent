@@ -21,7 +21,7 @@ import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
 import type { GoalDriverPort } from './goal-driver.js';
-import { createGoalPlugin, goalCoreOf } from './goal.fixture.js';
+import { createGoalPlugin, goalCoreOf, createGoalTurns } from './goal.fixture.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedModelState, ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
@@ -356,13 +356,7 @@ describe('人下的暫停當場中止在跑的那一輪（#1516）', () => {
     };
     const rig = await build({
       turns: [
-        {
-          content: '',
-          toolCalls: [
-            { name: 'create_goal', args: { objective: '把 CI 修綠', max_goal_rounds: 5 } },
-          ],
-        },
-        { content: '建好了。' },
+        ...createGoalTurns(5),
         { content: '', toolCalls: [{ name: 'take_note', args: { text: '先記一下' } }] },
         { content: '不該被讀到。' },
       ],

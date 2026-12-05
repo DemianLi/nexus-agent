@@ -83,5 +83,14 @@
     "profile",
     "owner",
     "embedOrigin"
+  ],
+  "approvalPolicies": [
+    "ask",
+    "never"
+  ],
+  "sandboxModes": [
+    "read-only",
+    "workspace-write",
+    "danger-full-access"
   ]
 }

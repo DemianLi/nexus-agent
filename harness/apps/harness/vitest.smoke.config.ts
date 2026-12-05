@@ -1,6 +1,6 @@
 import { defineConfig } from 'vitest/config';
 
-import { pathsPlugin, sourceHook } from '../../../vitest.shared.ts';
+import { pathsPlugin, sourceHook, tracingEnvSetup } from '../../../vitest.shared.ts';
 
 /**
  * 真模型冒煙回歸（#436）：只收 `src/smoke/**\/*.smoke.ts`，一般的 `vitest.config.ts` 收不到它們。
@@ -16,7 +16,7 @@ export default defineConfig({
   test: {
     execArgv: sourceHook(),
     include: ['src/smoke/**/*.smoke.ts'],
-    setupFiles: ['./src/test-home.setup.ts'],
+    setupFiles: [tracingEnvSetup, './src/test-home.setup.ts'],
     fileParallelism: false,
     maxWorkers: 1,
     retry: 0,

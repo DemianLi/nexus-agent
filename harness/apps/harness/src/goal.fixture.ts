@@ -21,6 +21,7 @@ import type { GoalConfig, GoalCore, GoalSeams } from '@nexus/plugin-goal';
 import type { z } from 'zod';
 
 import { toLangChainTool } from '@nexus/tool-adapter';
+import type { ScriptedTurn } from './scripted-model.js';
 
 /**
  * {@link createGoalPlugin} 收的東西：設定的輸入面，加上測試縫（時鐘、id 工廠）。
@@ -86,4 +87,14 @@ export function createGoalPlugin(options: GoalPluginOptions = {}): PluginEntry {
  */
 export function goalCoreOf(goals: GoalServices): GoalCore {
   return goals as GoalCore;
+}
+
+export function createGoalTurns(max: number): readonly ScriptedTurn[] {
+  return [
+    {
+      content: '',
+      toolCalls: [{ name: 'create_goal', args: { objective: '把 CI 修綠', max_goal_rounds: max } }],
+    },
+    { content: '建好了。' },
+  ];
 }

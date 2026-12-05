@@ -9,12 +9,11 @@
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PassThrough } from 'node:stream';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { runCli } from './cli.js';
-import { foldTurn, serveClient } from './fixtures.js';
+import { foldTurn, serveClient, silentIo } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { changePlugin } from './plugin-change.js';
 import { appendRaw, journalPathOf } from './plugin-journal.fixture.js';
@@ -94,8 +93,7 @@ describe('apply 拋 → 稽核接住（三處入口）', () => {
         patch,
         '說點什麼',
       ],
-      input: new PassThrough(),
-      output: new PassThrough(),
+      ...silentIo(),
       printer: quiet,
       env: { [HARNESS_HOME_ENV]: dir },
     }).then(
