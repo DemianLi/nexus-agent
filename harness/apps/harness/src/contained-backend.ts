@@ -73,7 +73,6 @@ import { createHash } from 'node:crypto';
 import { dirname, extname, relative, resolve, sep } from 'node:path';
 import { constants } from 'node:fs';
 import { lstat, mkdir, open, realpath, stat } from 'node:fs/promises';
-import { createReadStream } from 'node:fs';
 import type { BigIntStats } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
 import { adaptBackendProtocol, applyGrepMaxCount, FilesystemBackend } from 'deepagents';
@@ -123,6 +122,7 @@ import {
 import type { AtomicWriteInternals } from './atomic-workspace-write.js';
 import { BINARY_SAMPLE_BYTES, NON_TEXT_EXTENSIONS } from './binary-read.js';
 import { canonicalize, isWithin } from './canonical-path.js';
+import { digestFile } from './file-digest.js';
 import { deleteDenial, permissionDenial } from './path-permissions.js';
 import type { PermissionOperation, PermissionRules } from './path-permissions.js';
 import { resolveRgPath } from './rg-path.js';
@@ -524,17 +524,6 @@ type WriteOperation = 'write' | 'edit' | 'delete' | 'uploadFiles' | 'copy';
 
 /** 暫存檔跟讀到的來源對不上。 */
 class CopyMismatchError extends Error {}
-
-/** 檔案內容的 sha256 與位元組數，串流讀。 */
-async function digestFile(path: string): Promise<{ bytes: number; sha256: string }> {
-  const hash = createHash('sha256');
-  let bytes = 0;
-  for await (const chunk of createReadStream(path) as AsyncIterable<Buffer>) {
-    hash.update(chunk);
-    bytes += chunk.length;
-  }
-  return { bytes, sha256: hash.digest('hex') };
-}
 
 /** 讀取面開檔：不跟最後一段的連結，開到 FIFO 不卡住。 */
 function openForRead(path: string): Promise<FileHandle> {

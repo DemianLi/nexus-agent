@@ -88,7 +88,12 @@ export async function publishNewFile(path: string, data: string): Promise<void> 
  */
 export async function syncDirectory(directory: string): Promise<void> {
   if (process.platform === 'win32') return;
-  const handle = await open(directory, 'r');
+  await syncPath(directory, 'r');
+}
+
+/** 開檔、fsync、關檔。`flags`：目錄用 `r`，剛寫好的檔用 `r+`。 */
+export async function syncPath(path: string, flags: 'r' | 'r+'): Promise<void> {
+  const handle = await open(path, flags);
   try {
     await handle.sync();
   } finally {

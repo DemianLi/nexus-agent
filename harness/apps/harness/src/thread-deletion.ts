@@ -28,8 +28,7 @@
  * @module
  */
 
-import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import {
   chmod,
   copyFile,
@@ -45,7 +44,8 @@ import { basename, dirname, join, resolve } from 'node:path';
 
 import { isSubagentSessionHeader, sessionDirectoryName } from '@nexus/core';
 
-import { isMissing, syncDirectory, writeAtomic } from './atomic-file.js';
+import { isMissing, syncDirectory, syncPath, writeAtomic } from './atomic-file.js';
+import { digestFile } from './file-digest.js';
 import { isRecord } from './is-record.js';
 import {
   legacyTwoFilePathsIn,
@@ -440,16 +440,6 @@ async function countFiles(directory: string): Promise<number> {
 
 // ---------------------------------------------------------------- 搬
 
-async function fingerprint(path: string): Promise<{ size: number; sha256: string }> {
-  const hash = createHash('sha256');
-  let size = 0;
-  for await (const chunk of createReadStream(path)) {
-    size += (chunk as Buffer).length;
-    hash.update(chunk as Buffer);
-  }
-  return { size, sha256: hash.digest('hex') };
-}
-
 /** 複製到一個不存在的 `dst`，逐檔 fsync，每個檔用大小加 sha256 與來源核對。 */
 async function copyTreeVerified(src: string, dst: string, hooks: DeletionHooks): Promise<void> {
   const info = await lstat(src);
@@ -464,15 +454,10 @@ async function copyTreeVerified(src: string, dst: string, hooks: DeletionHooks):
   if (!info.isFile()) throw new Error(`不認得的項目（只搬目錄與一般檔）：${src}`);
   await copyFile(src, dst);
   await chmod(dst, 0o600);
-  const handle = await open(dst, 'r+');
-  try {
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
+  await syncPath(dst, 'r+');
   await hooks.afterFileCopy?.(dst);
-  const [want, got] = await Promise.all([fingerprint(src), fingerprint(dst)]);
-  if (want.size !== got.size || want.sha256 !== got.sha256) {
+  const [want, got] = await Promise.all([digestFile(src), digestFile(dst)]);
+  if (want.bytes !== got.bytes || want.sha256 !== got.sha256) {
     throw new Error(`複製後核對不符：${src}`);
   }
 }
