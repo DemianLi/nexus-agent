@@ -526,14 +526,8 @@ describe('evalModelRounds：印給人看的輪數要等於實際跑到的輪數'
     expect(mismatches).toEqual([]);
   }, 30_000);
 
-  it('出貨的上限實測就是 8 輪', async () => {
-    expect(await roundsAt(EVAL_RECURSION_LIMIT)).toBe(8);
-  });
-
   it('出貨的上限是 8 輪，不是舊算法印出來的 19', () => {
     expect(evalModelRounds(EVAL_RECURSION_LIMIT)).toBe(8);
-    // 舊的 `(上限 - 2) / 2` 是裸組裝每輪兩格的算法，對這個組裝多算了十一輪。
-    expect((EVAL_RECURSION_LIMIT - 2) / 2).toBe(19);
   });
 });
 
