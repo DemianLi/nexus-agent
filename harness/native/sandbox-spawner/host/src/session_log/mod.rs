@@ -12,6 +12,6 @@ mod writer;
 
 pub use spec::{format_version, is_approval_policy, is_sandbox_mode};
 pub use verdict::{
-    closes_turn_line, governed_line, is_approval_audit_line, scan_body, Governed, Prefix, ReadError,
+    closes_turn_line, gated_event, is_approval_audit_line, scan_body, GatedEvent, Prefix, ReadError,
 };
 pub use writer::{read_log, Layout, Writer, WriterError, LOCK_FILE};

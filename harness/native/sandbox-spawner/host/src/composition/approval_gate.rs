@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use super::approval_port::{keep, parse_line};
-use crate::session_log::{governed_line, is_approval_policy, is_sandbox_mode, read_log, Governed};
+use crate::session_log::{gated_event, is_approval_policy, is_sandbox_mode, read_log, GatedEvent};
 
 #[derive(Debug, Clone)]
 pub struct Source {
@@ -13,7 +13,6 @@ pub struct Source {
     pub id: String,
 }
 
-/// 一顆事件在日誌裡是哪一顆：`seq` 加 `data.id`。
 type Key = (u64, String);
 
 fn key(event: &Value) -> Option<Key> {
@@ -23,7 +22,6 @@ fn key(event: &Value) -> Option<Key> {
     ))
 }
 
-/// 一顆 `approval/asked` 問的是什麼：`toolName` 與 `callId`，缺席和任何值都不同。
 type Question = (Option<Value>, Option<Value>);
 
 fn question(event: &Value) -> Question {
@@ -31,7 +29,6 @@ fn question(event: &Value) -> Question {
     (data.get("toolName").cloned(), data.get("callId").cloned())
 }
 
-/// 分叉的來源日誌記了什麼。
 struct Inherited {
     allowed: HashSet<Key>,
     asked: HashMap<Key, Question>,
@@ -61,8 +58,8 @@ impl Source {
             asked: HashMap::new(),
         };
         for line in body.split(|&byte| byte == b'\n') {
-            let kind = governed_line(line);
-            if !matches!(kind, Some(Governed::Asked | Governed::Decided)) {
+            let kind = gated_event(line);
+            if !matches!(kind, Some(GatedEvent::Asked | GatedEvent::Decided)) {
                 continue;
             }
             let Ok(event) = parse_line(line) else {
@@ -71,7 +68,7 @@ impl Source {
             let Some(key) = key(&event) else {
                 continue;
             };
-            if kind == Some(Governed::Asked) {
+            if kind == Some(GatedEvent::Asked) {
                 found.asked.insert(key, question(&event));
             } else if event["data"]["outcome"] == "allowed-once" {
                 found.allowed.insert(key);
@@ -81,7 +78,6 @@ impl Source {
     }
 }
 
-/// `source` 只能缺席或是 `delegation`。
 fn delegated(data: &Value) -> Result<bool, &'static str> {
     match data.get("source") {
         None => Ok(false),
@@ -90,10 +86,9 @@ fn delegated(data: &Value) -> Result<bool, &'static str> {
     }
 }
 
-/// 政策事件的值域。清單同 TS 那一側（`session-log-spec.json`）；`permission/preset` 的組名來自部署設定，只要求非空。
-fn check_value(kind: Governed, data: &Value) -> Result<(), &'static str> {
+fn check_value(kind: GatedEvent, data: &Value) -> Result<(), &'static str> {
     match kind {
-        Governed::ApprovalPolicy => {
+        GatedEvent::ApprovalPolicy => {
             let delegation = delegated(data)?;
             let policy = data["policy"]
                 .as_str()
@@ -103,20 +98,20 @@ fn check_value(kind: Governed, data: &Value) -> Result<(), &'static str> {
                 return Err("委派的 policy 只能是 never");
             }
         }
-        Governed::SandboxMode => {
+        GatedEvent::SandboxMode => {
             delegated(data)?;
             data["mode"]
                 .as_str()
                 .filter(|mode| is_sandbox_mode(mode))
                 .ok_or("mode 不在值域裡")?;
         }
-        Governed::PermissionPreset => {
+        GatedEvent::PermissionPreset => {
             data["preset"]
                 .as_str()
                 .filter(|preset| !preset.is_empty())
                 .ok_or("preset 要是非空字串")?;
         }
-        Governed::Asked | Governed::Decided => {}
+        GatedEvent::Asked | GatedEvent::Decided => {}
     }
     Ok(())
 }
@@ -145,13 +140,13 @@ impl Gate {
         let mut copied: HashSet<String> = HashSet::new();
         let mut asked: Vec<&[u8]> = Vec::new();
         for line in batch.split(|&byte| byte == b'\n') {
-            match governed_line(line) {
+            match gated_event(line) {
                 None => continue,
-                Some(Governed::Asked) => {
+                Some(GatedEvent::Asked) => {
                     asked.push(line);
                     continue;
                 }
-                Some(Governed::Decided) => {}
+                Some(GatedEvent::Decided) => {}
                 Some(kind) => {
                     let event = parse_line(line).map_err(|_| "政策事件那一行解不開")?;
                     check_value(kind, &event["data"])
@@ -186,7 +181,6 @@ impl Gate {
             }
             copied.insert(id);
         }
-        // `asked` 排在它的 `decided` 前面，整批看完才知道哪些 id 是照抄來源的。
         if let Some(found) = &inherited {
             for line in asked {
                 let event = parse_line(line).map_err(|_| "approval/asked 那一行解不開")?;
@@ -304,7 +298,7 @@ mod tests {
         let line = format!(
             r#"{{"type":"approval/decided","data":{{"id":"a","outcome":"rejected","x":{deep}}}}}"#
         );
-        assert_eq!(governed_line(line.as_bytes()), Some(Governed::Decided));
+        assert_eq!(gated_event(line.as_bytes()), Some(GatedEvent::Decided));
         let why = admit(&mut approving(&["a"]), &format!("{line}\n"));
         assert_eq!(why, Err("approval/decided 那一行解不開".to_string()));
     }
@@ -580,7 +574,6 @@ mod tests {
         format!("{line}\n")
     }
 
-    /// 來源核准過 `a`（有 `callId`）、`n`（沒有）與 `u`（它的 `asked` 解不開）；`m` 沒有 `asked`。
     fn asking(tag: &str) -> Forked {
         let forked = forked(tag);
         let deep = format!("{}{}", "[".repeat(200), "]".repeat(200));
@@ -643,7 +636,6 @@ mod tests {
         let nameless = serde_json::json!({ "id": "a", "callId": "c" });
         refused(asked_line(0, nameless) + &a, "a");
         refused(asked(9, "a", "w", Some("c")) + &a, "a");
-        // `seq` 2 在來源是 `n` 的那一顆：同 `seq`、同問題、別的 `id`。
         refused(asked(2, "a", "w", None) + &a + &n, "a");
         let unnumbered =
             r#"{"type":"approval/asked","data":{"id":"a","toolName":"w","callId":"c"}}"#;

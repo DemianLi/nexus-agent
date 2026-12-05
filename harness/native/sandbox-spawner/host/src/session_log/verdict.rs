@@ -100,9 +100,8 @@ pub fn closes_turn_line(line: &[u8]) -> bool {
     scan(line).is_some_and(|line| closes_turn(&line))
 }
 
-/// 組合行程的寫入關卡要看內容的那幾種事件。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Governed {
+pub enum GatedEvent {
     Asked,
     Decided,
     ApprovalPolicy,
@@ -110,14 +109,14 @@ pub enum Governed {
     PermissionPreset,
 }
 
-pub fn governed_line(line: &[u8]) -> Option<Governed> {
+pub fn gated_event(line: &[u8]) -> Option<GatedEvent> {
     let line = scan(line)?;
     Some(match string(&line, "type")? {
-        b"approval/asked" => Governed::Asked,
-        b"approval/decided" => Governed::Decided,
-        b"approval/policy" => Governed::ApprovalPolicy,
-        b"sandbox/mode" => Governed::SandboxMode,
-        b"permission/preset" => Governed::PermissionPreset,
+        b"approval/asked" => GatedEvent::Asked,
+        b"approval/decided" => GatedEvent::Decided,
+        b"approval/policy" => GatedEvent::ApprovalPolicy,
+        b"sandbox/mode" => GatedEvent::SandboxMode,
+        b"permission/preset" => GatedEvent::PermissionPreset,
         _ => return None,
     })
 }
