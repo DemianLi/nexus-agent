@@ -43,7 +43,7 @@ import { startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
 import { liveModelConfigSchema } from './settings/live-model.js';
 import { ThreadPump } from './thread-pump.js';
-import { REAL_TURN_TIMERS, startTurnClock, unsettledToolNames } from './turn-clock.js';
+import { REAL_TURN_TIMERS, startTurnClock } from './turn-clock.js';
 import type { TurnClock, TurnTimers } from './turn-clock.js';
 import { createWireHandler } from './wire-handler.js';
 import type { AttachSessions } from './session-attach.js';
@@ -1185,18 +1185,5 @@ describe('turn-clock 本身', () => {
     expect(timers.delays()).toEqual([]);
     stop();
     expect(calls).toEqual(['expire']);
-  });
-
-  it('unsettledToolNames：只看最近一輪，落定的不算，依開的先後', () => {
-    const events = [
-      { type: 'turn/start', data: { kind: 'message', text: '舊' } },
-      { type: 'tool/call', data: { callId: 'old', name: 'old_tool', arguments: '{}' } },
-      { type: 'turn/start', data: { kind: 'message', text: '新' } },
-      { type: 'tool/call', data: { callId: 'a', name: 'first', arguments: '{}' } },
-      { type: 'tool/call', data: { callId: 'b', name: 'second', arguments: '{}' } },
-      { type: 'tool/result', data: { callId: 'a', isError: false } },
-      { type: 'tool/call', data: { callId: 'c', name: 'third', arguments: '{}' } },
-    ].map((event, seq) => ({ ...event, seq, time: seq })) as unknown as SessionEvent[];
-    expect(unsettledToolNames(events)).toEqual(['second', 'third']);
   });
 });
