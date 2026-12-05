@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { Transcript } from '@/features/transcript/transcript';
 import { COMPACTION_SUMMARY_MAX_REM } from '@/shared/blocks/compaction-view';
+import { frame, setSeq } from '@/test/frame';
 
 /**
  * 壓縮標記（[#944](https://github.com/DemianLi/nexus-agent/issues/944)）。狀態從真的 frame 用 `reduceAll` 折出來：
@@ -12,18 +13,6 @@ import { COMPACTION_SUMMARY_MAX_REM } from '@/shared/blocks/compaction-view';
  */
 
 afterEach(cleanup);
-
-let seq = 0;
-function frame(method: string, namespace: readonly string[], data: unknown): Event {
-  const current = seq++;
-  return {
-    type: 'event',
-    seq: current,
-    event_id: `t:${current}`,
-    method,
-    params: { namespace, timestamp: 0, data },
-  } as Event;
-}
 
 const ROOT = ['model_request:1'];
 const asked = (text: string): Event =>
@@ -57,7 +46,7 @@ const compaction = (payload: {
 }): Event => frame('custom', [], { name: COMPACTION, payload });
 
 function show(events: Event[]) {
-  seq = 0;
+  setSeq(0);
   const state = reduceAll(emptyConversation(), [asked('問'), ...events]);
   render(<Transcript state={state} isFresh={() => false} />);
 }

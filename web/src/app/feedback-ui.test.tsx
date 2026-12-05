@@ -17,6 +17,7 @@ import { TRACE_REPLY_UNPLACED_TEXT } from '@/features/trace/panel';
 import { FEEDBACK_COPY } from '@/features/feedback/feedback';
 import { stubCmdkLayout } from '@/test/cmdk';
 import { UNWIRED_WIRE_CONTRACT } from '@/test/wire-contract';
+import { frame, setSeq } from '@/test/frame';
 
 /**
  * 評分與 `/feedback` 的畫面（[#278](https://github.com/DemianLi/nexus-agent/issues/278)）。
@@ -48,18 +49,6 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
-
-let seq = 0;
-function frame(method: string, namespace: readonly string[], data: unknown): Event {
-  const current = seq++;
-  return {
-    type: 'event',
-    seq: current,
-    event_id: `t:${current}`,
-    method,
-    params: { namespace, timestamp: 0, data },
-  } as Event;
-}
 
 function reply(id: string, text: string): Event[] {
   const namespace = ['model_request:1'];
@@ -200,7 +189,7 @@ async function ready(): Promise<void> {
 
 describe('評分按鈕', () => {
   it('一輪兩則：只有收尾那則長按鈕', async () => {
-    seq = 0;
+    setSeq(0);
     render(<App client={fakeClient().client} />);
     await ready();
     expect(screen.getAllByTestId('rating-buttons')).toHaveLength(1);
@@ -211,7 +200,7 @@ describe('評分按鈕', () => {
   });
 
   it('讚踩列旁的「這一輪的過程」打開右側欄的觀測分頁（#1031）：分頁讀得到這條對話（#1033）；沒有軌跡投影時定位不了那一輪，分頁講明白（#1034）', async () => {
-    seq = 0;
+    setSeq(0);
     render(<App client={fakeClient().client} />);
     await ready();
     expect(screen.queryByRole('tab', { name: '觀測' })).toBeNull();
@@ -227,7 +216,7 @@ describe('評分按鈕', () => {
   });
 
   it('點踩：先開對話框，選分類、寫備註、送出才記；再點一次是收回', async () => {
-    seq = 0;
+    setSeq(0);
     const fake = fakeClient();
     render(<App client={fake.client} />);
     await ready();
@@ -277,7 +266,7 @@ describe('評分按鈕', () => {
   });
 
   it('對話框：打開時游標在備註欄；Esc 關掉不記，同一則再開是空白的表單', async () => {
-    seq = 0;
+    setSeq(0);
     const fake = fakeClient();
     render(<App client={fake.client} />);
     await ready();
@@ -301,7 +290,7 @@ describe('評分按鈕', () => {
   });
 
   it('別的分頁先改了：框留著、講衝突那一句，按鈕畫上目前那筆', async () => {
-    seq = 0;
+    setSeq(0);
     const fake = fakeClient({
       put: () => ({
         ok: false,
@@ -335,7 +324,7 @@ describe('讀回評分（list，#382）', () => {
   } as const;
 
   it('滑過之前是空心、不讀；第一次滑過讀一次，畫上存著的那筆；之後不再讀', async () => {
-    seq = 0;
+    setSeq(0);
     const fake = fakeClient({ list: stored });
     render(<App client={fake.client} />);
     await ready();
@@ -354,7 +343,7 @@ describe('讀回評分（list，#382）', () => {
   });
 
   it('沒滑過就直接點：先等讀回，存著的是踩就是收回，帶的是存著的那個版本', async () => {
-    seq = 0;
+    setSeq(0);
     const fake = fakeClient({ list: stored });
     render(<App client={fake.client} />);
     await ready();
@@ -369,7 +358,7 @@ describe('讀回評分（list，#382）', () => {
   });
 
   it('讀不回來：按鈕旁講一句，點下去照樣開對話框', async () => {
-    seq = 0;
+    setSeq(0);
     const fake = fakeClient({ list: 'rejected' });
     render(<App client={fake.client} />);
     await ready();
@@ -406,7 +395,7 @@ describe('伺服器不收評分（not_supported，#1849）', () => {
     button.getAttribute('aria-disabled') === 'true' && !(button as HTMLButtonElement).disabled;
 
   it('滑過之後：讚踩停用、旁邊講原因（掛在描述上，不是 live region）；「這一輪的過程」照常', async () => {
-    seq = 0;
+    setSeq(0);
     const fake = fakeClient({ list: 'unsupported' });
     render(<App client={fake.client} />);
     await ready();
@@ -427,7 +416,7 @@ describe('伺服器不收評分（not_supported，#1849）', () => {
   });
 
   it('聚焦到讚（鍵盤）：讀回講不收之後焦點還在那顆鈕上，描述唸得到那一句；點下去不開對話框', async () => {
-    seq = 0;
+    setSeq(0);
     const fake = fakeClient({ list: 'unsupported' });
     render(<App client={fake.client} />);
     await ready();
@@ -445,7 +434,7 @@ describe('伺服器不收評分（not_supported，#1849）', () => {
   });
 
   it('沒滑過就直接點（觸控）：等讀回，不收評分就不開對話框、不送 put', async () => {
-    seq = 0;
+    setSeq(0);
     const fake = fakeClient({ list: 'unsupported' });
     render(<App client={fake.client} />);
     await ready();
@@ -457,7 +446,7 @@ describe('伺服器不收評分（not_supported，#1849）', () => {
   });
 
   it('/feedback 照常：評語不受影響', async () => {
-    seq = 0;
+    setSeq(0);
     const fake = fakeClient({ list: 'unsupported' });
     render(<App client={fake.client} />);
     await ready();
@@ -475,7 +464,7 @@ describe('/feedback', () => {
   // 同上：`/feedback` 列在命令清單上（#1929）。
   beforeEach(stubCmdkLayout);
   it('只打 /feedback 開同一個框、不走 slash.run；空著送也記一則', async () => {
-    seq = 0;
+    setSeq(0);
     const fake = fakeClient();
     render(<App client={fake.client} />);
     await ready();
@@ -492,7 +481,7 @@ describe('/feedback', () => {
   });
 
   it('帶文字的 /feedback 照舊走 slash.run', async () => {
-    seq = 0;
+    setSeq(0);
     const fake = fakeClient();
     render(<App client={fake.client} />);
     await ready();

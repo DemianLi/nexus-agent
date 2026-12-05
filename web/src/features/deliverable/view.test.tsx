@@ -16,6 +16,7 @@ import { createDeliverableDownloader } from '@/features/deliverable/download';
 import { createDeliverableFileStore } from '@/features/deliverable/file';
 import { transcriptItems } from '@/features/deliverable/view';
 import { memoryStorage, WithRightSidebar } from '@/test/right-sidebar';
+import { frame } from '@/test/frame';
 
 /**
  * 交付卡片歸到它那一輪的尾端（#441 第二刀）。狀態從真的 frame 用 `reduceAll` 折出來，折疊器怎麼放那一格在
@@ -33,18 +34,6 @@ afterEach(() => {
 });
 
 const ROOT = ['model_request:1'];
-
-let seq = 0;
-function frame(method: string, namespace: readonly string[], data: unknown): Event {
-  const current = seq++;
-  return {
-    type: 'event',
-    seq: current,
-    event_id: `t:${current}`,
-    method,
-    params: { namespace, timestamp: 0, data },
-  } as Event;
-}
 
 const running = () => frame('lifecycle', [], { event: 'running', graph_name: 'root' });
 const completed = () => frame('lifecycle', [], { event: 'completed', graph_name: 'root' });

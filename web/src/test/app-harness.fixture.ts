@@ -12,6 +12,7 @@ import { CLEAR_SEARCH_LABEL } from '@/features/threads/list';
 import { ABORTED_BEFORE_DISPATCH_CODE } from '@/features/question/view';
 import { fakeDownlink } from '@/test/downlink';
 import { UNWIRED_WIRE_CONTRACT } from '@/test/wire-contract';
+import { frame, setSeq } from '@/test/frame';
 
 /**
  * 等換手層面板出現或收掉的上限（#1643）。面板要等 150ms 的換手計時器跑完才換上或拿掉，機器負載一高，渲染加上
@@ -84,24 +85,7 @@ export const UNWIRED_SESSION_REFERENCES: Pick<WireClient, 'sessionReferences'> =
   sessionReferences: async () => ({ kind: 'rejected', message: '這一檔沒有接列會話' }),
 };
 
-let seq = 0;
-
-/** 下一幀的序號從 `value` 起算。`seq` 不隨測試重置，要固定序號的測試自己設。 */
-export function setSeq(value: number): void {
-  seq = value;
-}
-
-/** 造一幀，序號取模組的 `seq` 再加一，`event_id` 跟著序號。 */
-export function frame(method: string, namespace: readonly string[], data: unknown): Event {
-  const current = seq++;
-  return {
-    type: 'event',
-    seq: current,
-    event_id: `t:${current}`,
-    method,
-    params: { namespace, timestamp: 0, data },
-  } as Event;
-}
+export { frame, setSeq };
 
 export function textFrames(id: string, namespace: readonly string[], body: string): Event[] {
   return [

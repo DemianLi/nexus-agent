@@ -3,6 +3,7 @@ import { act, cleanup, configure, renderHook, waitFor } from '@testing-library/r
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { useConversation } from '@/shared/connection/use-conversation';
+import { frame } from '@/test/frame';
 
 /**
  * 串流片段按幀交給 React（#527 Q8）。排程本身驗在 `frame-publisher.test.ts`；這裡驗 hook 真的把每顆事件的
@@ -12,17 +13,6 @@ import { useConversation } from '@/shared/connection/use-conversation';
 afterEach(cleanup);
 
 const ROOT = ['model_request:1'];
-let seq = 0;
-function frame(method: string, namespace: readonly string[], data: unknown): Event {
-  const current = seq++;
-  return {
-    type: 'event',
-    seq: current,
-    event_id: `t:${current}`,
-    method,
-    params: { namespace, timestamp: 0, data },
-  } as Event;
-}
 
 /** 下行由測試一顆一顆推。 */
 function pushedClient() {

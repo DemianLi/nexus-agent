@@ -23,6 +23,7 @@ import {
 } from '@/features/threads/fork';
 import { ONE_TURN_HISTORY } from '@/test/app-harness.fixture';
 import { UNWIRED_WIRE_CONTRACT } from '@/test/wire-contract';
+import { frame, setSeq } from '@/test/frame';
 
 /**
  * 回覆下面的分支鈕（[#1581](https://github.com/DemianLi/nexus-agent/issues/1581) 刀 2）。
@@ -56,18 +57,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-let seq = 0;
-function frame(method: string, namespace: readonly string[], data: unknown): Event {
-  const current = seq++;
-  return {
-    type: 'event',
-    seq: current,
-    event_id: `t:${current}`,
-    method,
-    params: { namespace, timestamp: 0, data },
-  } as Event;
-}
-
 function turn(id: string, text: string, end: 'completed' | 'failed' = 'completed'): Event[] {
   const namespace = ['model_request:1'];
   return [
@@ -88,7 +77,7 @@ function turn(id: string, text: string, end: 'completed' | 'failed' = 'completed
 
 /** 三輪的來源，標題「計劃（1）」；`failedSecond` 讓第二輪失敗收尾。frame 當場建，seq 才會照順序。 */
 function source(options: { readonly failedSecond?: boolean; readonly title?: string } = {}) {
-  seq = 0;
+  setSeq(0);
   return [
     ...(options.title === undefined
       ? []
@@ -249,7 +238,7 @@ describe('分支鈕放哪、能不能按', () => {
   });
 
   it('新的一輪在串流：那一輪沒有鈕，更早那一輪照樣分得出去（server 不看來源在不在跑）', async () => {
-    seq = 0;
+    setSeq(0);
     const namespace = ['model_request:1'];
     const events = [
       ...turn('t1', '第一輪收尾。'),
@@ -276,7 +265,7 @@ describe('分支鈕放哪、能不能按', () => {
   });
 
   it('不是收尾的那一則沒有分支鈕', async () => {
-    seq = 0;
+    setSeq(0);
     const namespace = ['model_request:1'];
     const events = [
       frame('lifecycle', [], { event: 'running', graph_name: 'root' }),
