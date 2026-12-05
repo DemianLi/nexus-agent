@@ -2647,6 +2647,11 @@ patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
   起每次連續失敗加倍、上限 30 秒，連續失敗 10 次放棄，連上之後撐過 30 秒失敗次數歸零；斷線期間工具照列但呼叫失敗，連回來之後同一批
   工具又叫得動、定義不變；`serve` 在斷線空窗裡新組的對話也照最近一代的清單看得到同一批工具。放棄之後那台的工具對模型隱藏，到下一次組裝才恢復。進度往伺服器日誌寫（`serve` 是標準輸出、logger 名 `mcp`，關閉確認不到那幾句是 error、其餘 warn；CLI 才是標準錯誤）。`reconnect.enabled: false`
   關掉。`tools/list_changed` 與重連後的新工具不處理（工具集合在組裝時定下）。
+  **什麼算掉線**：兩種傳輸都認工具或資源呼叫的錯誤帶 `Not connected`／`Connection closed`；此外
+  - stdio：子行程結束；卡死的由探活收掉（[#2194](https://github.com/DemianLi/nexus-agent/issues/2194)）。
+  - HTTP：連線不會自己通報掉線，認帶 session id 的請求回 404（[#3606](https://github.com/DemianLi/nexus-agent/issues/3606)）——舊協定的伺服器重啟、忘掉 session 之後就是這樣。
+    撞到的那一次呼叫失敗（錯誤帶伺服器回的內容），空窗裡的呼叫回 `server is disconnected`，新的 session 連上之後成功。要有呼叫打到才發現。
+    伺服器連不上（`fetch failed`）、回其他狀態碼、沒帶 session id 的 404（新協定、不發 session id 的伺服器）都只是那一次失敗，不重連。
 - **空檔與只有註解的檔會讓啟動失敗。** 要停用某一層請寫 `[]`——「我把它清空了」與「我把它
   寫壞了」在磁碟上長得一樣，所以不猜。
 - **patch 檔只有你自己動得了才會被接受。** 檔案本身與它每一層上層目錄都不能讓群組或其他人
