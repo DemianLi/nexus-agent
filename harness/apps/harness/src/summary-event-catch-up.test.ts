@@ -18,9 +18,6 @@
  * 動手。第 3 輪把 `modelLimits` 換成大窗口（或換模型），請求量過沒到門檻、這一步不摘要。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import type { BaseMessage } from '@langchain/core/messages';
 import { MemorySaver } from '@langchain/langgraph';
 import {
@@ -32,12 +29,13 @@ import {
   tagModelRoute,
 } from '@nexus/core';
 import type { ModelContextLimits, RecalledHistory } from '@nexus/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { toolResultAsSeen } from './conversation-restore.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 import { ThreadPump } from './thread-pump.js';
 
 const SMALL: ModelContextLimits = { contextWindow: 4_200, maxOutputTokens: 200 };
@@ -62,11 +60,9 @@ const H1 = `第 1 句。${PAD}`;
 const A1 = `好 1${PAD}`;
 
 let dir: string;
-beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'nexus-catch-up-'));
-});
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
+const { tempDir } = useTempDirs();
+beforeEach(() => {
+  dir = tempDir('nexus-catch-up-');
 });
 
 interface Round {

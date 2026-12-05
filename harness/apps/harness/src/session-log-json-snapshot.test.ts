@@ -19,9 +19,7 @@
  *   - **C3（剛好上限）**：上限值本身在真的後端上寫得出去、讀得回來。
  */
 
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { readFile, writeFile } from 'node:fs/promises';
 
 import { AIMessage } from '@langchain/core/messages';
 import {
@@ -33,17 +31,16 @@ import {
   toLoggedMessage,
 } from '@nexus/core';
 import type { SessionEvent } from '@nexus/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { openJsonlSessionStore } from './jsonl-session-store.js';
 import { sessionsUnder } from './session-files.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 let dir: string;
-beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'nexus-json-snapshot-'));
-});
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
+const { tempDir } = useTempDirs();
+beforeEach(() => {
+  dir = tempDir('nexus-json-snapshot-');
 });
 
 /** 帶一個自有 `"__proto__"` 鍵的物件，形狀同模型或 MCP 回的 JSON。 */

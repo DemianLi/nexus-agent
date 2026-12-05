@@ -11,7 +11,7 @@
  * 立下的那條線（`fold.ts:252`：「歷史是基礎建設，不是 agent 的工作區」）的第二次應用。
  */
 
-import { appendFile, mkdtemp, readdir, readFile, mkdir, stat } from 'node:fs/promises';
+import { appendFile, readdir, readFile, mkdir, stat } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,6 +23,7 @@ import { resolveSessionLogDir, SESSION_LOG_OFF_DISCLOSURE } from './assembly-roo
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { createJsonlSessionStore, sessionPathsIn } from './jsonl-session-store.js';
 import { sessionHeaderOf } from './session-files.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 import {
   generationLogFilename,
   SESSION_LOG_FORMAT_VERSION,
@@ -32,6 +33,8 @@ import {
   sessionDirectoryName,
 } from '@nexus/core';
 import type { SessionEvent, StoredSessionHeader } from '@nexus/core';
+
+const { tempDir } = useTempDirs();
 
 function recorder(): {
   printer: { log(l: string): void; error(l: string): void };
@@ -49,10 +52,6 @@ function recorder(): {
     },
     stdout: () => lines.join('\n'),
   };
-}
-
-async function tmp(prefix: string): Promise<string> {
-  return mkdtemp(join(tmpdir(), prefix));
 }
 
 /** 跑一輪一次性模式，回傳印出來的東西。 */
@@ -91,7 +90,7 @@ async function onlyRunDir(root: string): Promise<string> {
 
 describe('--session-log 給了', () => {
   it('日誌寫成 jsonl，seq 從 0 連續，事件讀得回來', async () => {
-    const root = await tmp('nexus-log-');
+    const root = tempDir('nexus-log-');
     await runOnce(['--session-log', root, '把這句話回聲一次。']);
 
     const runDir = await onlyRunDir(root);
@@ -108,8 +107,8 @@ describe('--session-log 給了', () => {
   });
 
   it('header 行帶格式版本與身分', async () => {
-    const root = await tmp('nexus-log-');
-    const cwd = await tmp('nexus-cwd-');
+    const root = tempDir('nexus-log-');
+    const cwd = tempDir('nexus-cwd-');
     await runOnce(['--session-log', root, '把這句話回聲一次。'], cwd);
 
     const runDir = await onlyRunDir(root);
@@ -124,13 +123,13 @@ describe('--session-log 給了', () => {
   });
 
   it('披露那一行說得出寫去哪', async () => {
-    const root = await tmp('nexus-log-');
+    const root = tempDir('nexus-log-');
     const printed = await runOnce(['--session-log', root, '把這句話回聲一次。']);
     expect(printed).toContain(`會話日誌：${root}`);
   });
 
   it('跑兩次不會撞——每一次組裝各自一個 run 目錄', async () => {
-    const root = await tmp('nexus-log-');
+    const root = tempDir('nexus-log-');
     await runOnce(['--session-log', root, '第一次。']);
     await runOnce(['--session-log', root, '第二次。']);
     const entries = await readdir(root);
@@ -162,7 +161,7 @@ async function modeOf(path: string): Promise<number> {
 describe('--session-log 沒給', () => {
   it('寫進 harness home 底下的 sessions，披露講得出那個位置，cwd 裡什麼都沒有', async () => {
     const home = testHarnessHome();
-    const cwd = await tmp('nexus-cwd-');
+    const cwd = tempDir('nexus-cwd-');
     const printed = await runOnce(['把這句話回聲一次。'], cwd);
 
     const root = join(home, 'sessions');
@@ -193,14 +192,14 @@ describe('--session-log 沒給', () => {
 
   it('給了 --session-log 就只寫那裡，home 底下一個目錄都不開', async () => {
     const home = testHarnessHome();
-    const root = await tmp('nexus-log-');
+    const root = tempDir('nexus-log-');
     await runOnce(['--session-log', root, '把這句話回聲一次。']);
     await onlyRunDir(root);
     await expect(stat(join(home, 'sessions'))).rejects.toThrow();
   });
 
   it('預設值指到 --workspace 底下時當場拒絕，訊息講得出路徑從哪來、怎麼繞', async () => {
-    const workspace = await tmp('nexus-ws-');
+    const workspace = tempDir('nexus-ws-');
     const env = { [HARNESS_HOME_ENV]: join(workspace, 'home') };
     expect(() => resolveSessionLogDir({ workspace }, '/', env)).toThrow(
       /預設的會話日誌目錄（NEXUS_AGENT_HOME .*不能在 --workspace 底下.*用 --session-log 指到工作區外面/su,
@@ -212,7 +211,7 @@ describe('--session-log 沒給', () => {
   });
 
   it('端到端：預設的根落在 --workspace 底下時，什麼都還沒建就拒絕', async () => {
-    const workspace = await tmp('nexus-ws-');
+    const workspace = tempDir('nexus-ws-');
     process.env[HARNESS_HOME_ENV] = join(workspace, 'home');
     await expect(runOnce(['--workspace', workspace, '嗨'])).rejects.toThrow(
       /預設的會話日誌目錄.*不能在 --workspace 底下/su,
@@ -221,8 +220,8 @@ describe('--session-log 沒給', () => {
   });
 
   it('--resume 不看預設的根：它落在 --workspace 底下也照樣接得回來', async () => {
-    const workspace = await tmp('nexus-ws-');
-    const root = await tmp('nexus-log-');
+    const workspace = tempDir('nexus-ws-');
+    const root = tempDir('nexus-log-');
     await runOnce(['--workspace', workspace, '--session-log', root, '第一次。']);
     const runDir = await onlyRunDir(root);
     // 預設的根這時落在工作區裡；續接寫回的是 runDir，不寫那裡，所以不該被擋。
@@ -245,7 +244,7 @@ const PERSISTENCE_OFF_PATCH = fileURLToPath(
 describe('清單把落盤關掉', () => {
   it('一個位元組都不寫：home 不建、cwd 是空的，披露講只在記憶體裡與是哪一列', async () => {
     const home = testHarnessHome();
-    const cwd = await tmp('nexus-cwd-');
+    const cwd = tempDir('nexus-cwd-');
     const printed = await runOnce(['--patch', PERSISTENCE_OFF_PATCH, '把這句話回聲一次。'], cwd);
 
     expect(printed).toContain(SESSION_LOG_OFF_DISCLOSURE);
@@ -258,7 +257,7 @@ describe('清單把落盤關掉', () => {
   });
 
   it('預設的根落在 --workspace 底下也不擋：關掉的時候根本不解析它', async () => {
-    const workspace = await tmp('nexus-ws-');
+    const workspace = tempDir('nexus-ws-');
     process.env[HARNESS_HOME_ENV] = join(workspace, 'home');
     const printed = await runOnce([
       '--patch',
@@ -272,7 +271,7 @@ describe('清單把落盤關掉', () => {
   });
 
   it('--resume 當場拒絕，點名那一列；那個 run 目錄一個位元組都沒動', async () => {
-    const root = await tmp('nexus-log-');
+    const root = tempDir('nexus-log-');
     await runOnce(['--session-log', root, '第一次。']);
     const runDir = await onlyRunDir(root);
     const before = await readFile(cliLog(runDir), 'utf8');
@@ -287,7 +286,7 @@ describe('清單把落盤關掉', () => {
   });
 
   it('--session-log 當場拒絕，那個目錄沒被建出來', async () => {
-    const root = join(await tmp('nexus-log-'), 'not-yet');
+    const root = join(tempDir('nexus-log-'), 'not-yet');
     await expect(
       runOnce(['--patch', PERSISTENCE_OFF_PATCH, '--session-log', root, '嗨']),
     ).rejects.toThrow(/--session-log 跟設定矛盾.*session-persistence/su);
@@ -297,7 +296,7 @@ describe('清單把落盤關掉', () => {
 
 describe('日誌不落在 agent 的工作區裡', () => {
   it('指到 --workspace 底下時當場拒絕，訊息指得出兩個路徑', async () => {
-    const workspace = await tmp('nexus-ws-');
+    const workspace = tempDir('nexus-ws-');
     const inside = join(workspace, 'logs');
     await expect(
       runOnce(['--workspace', workspace, '--session-log', inside, '嗨']),
@@ -313,8 +312,8 @@ describe('日誌不落在 agent 的工作區裡', () => {
   });
 
   it('兩個目錄分開時跑得完，而且工作區裡一個日誌檔都沒有', async () => {
-    const workspace = await tmp('nexus-ws-');
-    const root = await tmp('nexus-log-');
+    const workspace = tempDir('nexus-ws-');
+    const root = tempDir('nexus-log-');
     await runOnce(['--workspace', workspace, '--session-log', root, '把這句話回聲一次。']);
 
     const runDir = await onlyRunDir(root);
@@ -342,7 +341,7 @@ describe('日誌不落在 agent 的工作區裡', () => {
  */
 describe('檔名基底是單射的', () => {
   async function fileNames(ids: readonly string[]): Promise<readonly string[]> {
-    const root = await tmp('nexus-log-');
+    const root = tempDir('nexus-log-');
     const store = createJsonlSessionStore({ rootDir: root });
     for (const [index, id] of ids.entries()) {
       const stored = store.create({ version: SESSION_LOG_FORMAT_VERSION, id, createdAt: index });
@@ -382,7 +381,7 @@ describe('檔名基底是單射的', () => {
   it('只差大小寫的短 id：分大小寫的檔案系統上各自一個目錄，不分的上面後建的那一份報撞名、不覆寫', async () => {
     // macOS 與 Windows 的檔案系統預設不分大小寫，所以這一條在 Linux 上走的是第一支，
     // 在開發機上走第二支——而開發機正是 `serve` 會被跑起來的地方。第二支：後建的那一份報撞名、不覆寫（#2132）。
-    const probe = await tmp('nexus-case-');
+    const probe = tempDir('nexus-case-');
     await mkdir(join(probe, 'A'));
     const caseInsensitive = await stat(join(probe, 'a')).then(
       () => true,
@@ -411,7 +410,7 @@ describe('後端的兩條拒絕', () => {
    * （`session-lease.ts`）。`create` 之後才出現的同名（`link`／`wx` 那兩道）見 `jsonl-session-store-hardening.test.ts`。
    */
   it('撞名時拒絕：不覆寫、也不續寫——create 當下就拒，開著時續接被租約擋', async () => {
-    const root = await tmp('nexus-log-');
+    const root = tempDir('nexus-log-');
     const store = createJsonlSessionStore({ rootDir: root });
     const header: StoredSessionHeader = {
       version: SESSION_LOG_FORMAT_VERSION,
@@ -433,7 +432,7 @@ describe('後端的兩條拒絕', () => {
   });
 
   it('seq 不連續時拒絕，訊息說得出應該是幾', async () => {
-    const root = await tmp('nexus-log-');
+    const root = tempDir('nexus-log-');
     const store = createJsonlSessionStore({ rootDir: root });
     const stored = store.create({ version: SESSION_LOG_FORMAT_VERSION, id: 'y', createdAt: 1 });
     await expect(
@@ -445,7 +444,7 @@ describe('後端的兩條拒絕', () => {
   });
 
   it('關掉之後每個操作都拒絕', async () => {
-    const root = await tmp('nexus-log-');
+    const root = tempDir('nexus-log-');
     await mkdir(root, { recursive: true });
     const store = createJsonlSessionStore({ rootDir: root });
     const stored = store.create({ version: SESSION_LOG_FORMAT_VERSION, id: 'z', createdAt: 1 });
@@ -471,7 +470,7 @@ describe('--resume 碰到不認得的事件種類', () => {
   }
 
   it('沒標可忽略：當場拒絕，點名種類與第幾筆；日誌一個位元組都沒動', async () => {
-    const root = await tmp('nexus-log-');
+    const root = tempDir('nexus-log-');
     await runOnce(['--session-log', root, '第一次。']);
     const runDir = await onlyRunDir(root);
     const seq = await plantFutureEvent(runDir, {});
@@ -484,7 +483,7 @@ describe('--resume 碰到不認得的事件種類', () => {
   });
 
   it('標了 ignorable: true：接得回來，那一行原樣留著，新事件接在它後面、seq 連續', async () => {
-    const root = await tmp('nexus-log-');
+    const root = tempDir('nexus-log-');
     await runOnce(['--session-log', root, '第一次。']);
     const runDir = await onlyRunDir(root);
     const seq = await plantFutureEvent(runDir, { ignorable: true });

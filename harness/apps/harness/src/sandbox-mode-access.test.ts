@@ -1,22 +1,15 @@
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
 import { SANDBOX_MODE_SERVICE } from '@nexus/fs';
 import type { SandboxModeHandle } from '@nexus/fs';
 import { SandboxModeController } from '@nexus/plugin-sandbox-policy';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createCliAgent } from './assembly-root.js';
 import { shippedPlugins } from './fixtures.js';
 import { createSandboxModeAccess, SandboxModeUnavailableError } from './sandbox-mode-access.js';
 import type { SandboxModeLookup } from './sandbox-mode-access.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
-afterEach(() => {
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
-
+const { tempDir } = useTempDirs();
 const serving = (handle: SandboxModeHandle | undefined): SandboxModeLookup => ({
   get: () => ({ forThread: () => handle }),
 });
@@ -57,8 +50,7 @@ it('每次都重新取：服務換了一份，下一次呼叫讀到新的', () =
 });
 
 it('有 --workspace 而 sandbox-policy 那一列沒提供服務：組裝拒絕，啟動試組放行', async () => {
-  const workspace = mkdtempSync(join(tmpdir(), 'nexus-mode-missing-'));
-  temporary.push(workspace);
+  const workspace = tempDir('nexus-mode-missing-');
   const plugins = (await shippedPlugins()).map((entry) =>
     entry.id === 'sandbox-policy'
       ? { id: entry.id, plugin: { name: 'sandbox-policy', apply: () => {} } }

@@ -8,8 +8,6 @@
  *   **有政策才有那兩格與 `list_subagent_models`；沒政策連帶了那兩格也拒絕**；前景不收；挑到的模型真的是子代理叫的那一顆。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { HumanMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
@@ -22,7 +20,7 @@ import {
   isBackgroundSubagentMeta,
   reduceAll,
 } from '@nexus/wire';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
 import { historyPage } from './conversation-history.js';
@@ -45,6 +43,7 @@ import {
   resolveModelSelection,
 } from './subagent-model-selection.js';
 import type { DelegationBaseline, ModelSelectionConfig } from './subagent-model-selection.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 const entry = (id: string, extra: Partial<ModelEntry> = {}): ModelEntry => ({
   id,
@@ -377,11 +376,9 @@ describe('createLiveModel 的 thinkingOff', () => {
 
 describe('產品路徑：subagent 工具帶 model／reasoning_effort', () => {
   let dir: string;
-  beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), 'nexus-model-select-'));
-  });
-  afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
+  const { tempDir } = useTempDirs();
+  beforeEach(() => {
+    dir = tempDir('nexus-model-select-');
   });
 
   const call = (name: string, args: Record<string, unknown>): ScriptedTurn => ({

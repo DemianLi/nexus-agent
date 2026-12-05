@@ -23,17 +23,8 @@ import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import {
-  chmodSync,
-  existsSync,
-  mkdtempSync,
-  readdirSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
+import { chmodSync, existsSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 
@@ -61,23 +52,22 @@ import {
   resolveSessionHeaderMetadata,
 } from './session-header-metadata.js';
 import { stableStringify } from './stable-stringify.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 /** 長得像金鑰的值：`sk-` 開頭、夠長、夠亂。任何一處原文出現它就是漏了。 */
 const CANARY = 'sk-nexus-canary-1025-9f8e7d6c5b4a39281706f5e4d3c2b1a0';
 
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 let running: RunningServe | undefined;
 
 afterEach(async () => {
   await running?.close();
   running = undefined;
   vi.unstubAllEnvs();
-  for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
 function privateDir(prefix: string): string {
-  const root = mkdtempSync(join(tmpdir(), prefix));
-  temporary.push(root);
+  const root = tempDir(prefix);
   chmodSync(root, 0o700);
   return root;
 }

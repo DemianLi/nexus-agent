@@ -5,12 +5,11 @@
  * `provider-request-id.test.ts` 直接呼叫 `model.stream`，錯誤不經過圖裡的 `wrapModelCall`，量不到真路徑。
  */
 
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -22,8 +21,9 @@ import { LIVE_API_KEY_ENV } from './live-model.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import { sessionEventsOf } from './session-files.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 let server: Server | undefined;
 let baseUrl = '';
 let running: RunningServe | undefined;
@@ -57,13 +57,11 @@ afterEach(async () => {
   });
   vi.unstubAllEnvs();
   delete process.env[LIVE_API_KEY_ENV];
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 async function failingTurn(): Promise<SessionEvent[]> {
-  const base = mkdtempSync(join(tmpdir(), 'nexus-inband-mid-'));
+  const base = tempDir('nexus-inband-mid-');
   chmodSync(base, 0o700);
-  temporary.push(base);
   const home = join(base, 'home');
   const cwd = join(base, 'project');
   mkdirSync(home, { mode: 0o700 });

@@ -7,12 +7,11 @@
  * **零憑證、零外部連線**：模型是腳本，或指到 loopback 上的假端點（回 429）。
  */
 
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { createServer, request as httpRequest } from 'node:http';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
@@ -29,11 +28,12 @@ import type { RunningServe } from './serve-run.js';
 import type { ServeProcess } from './serve-run.js';
 import { PROCESS_MODEL_UNDER_TEST, startServeUnderTest } from './serve-under-test.fixture.js';
 import type { ServeUnderTest } from './serve-under-test.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 const serveEntry = fileURLToPath(new URL('./serve.ts', import.meta.url));
 const harnessDir = fileURLToPath(new URL('../', import.meta.url));
 
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 let running: ServeUnderTest | undefined;
 let child: ChildProcess | undefined;
 let upstream: { baseUrl: string; close(): Promise<void> } | undefined;
@@ -49,14 +49,12 @@ afterEach(async () => {
   upstream = undefined;
   vi.unstubAllEnvs();
   delete process.env[LIVE_API_KEY_ENV];
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 /** 一個 home 與一份 patch；`rows` 是附加的 patch 列。 */
 function layout(rows: string[] = []) {
-  const base = mkdtempSync(join(tmpdir(), 'nexus-ops-'));
+  const base = tempDir('nexus-ops-');
   chmodSync(base, 0o700);
-  temporary.push(base);
   const home = join(base, 'home');
   const cwd = join(base, 'project');
   mkdirSync(home, { mode: 0o700 });

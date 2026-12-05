@@ -9,8 +9,7 @@
  */
 
 import { adaptLangGraph } from '@nexus/core';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { MemorySaver } from '@langchain/langgraph';
@@ -30,14 +29,14 @@ import { startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { SkillCatalog } from './skill-catalog-wire.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 import { createWireHandler } from './wire-handler.js';
 
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 const serves: ScriptedServe[] = [];
 
 afterEach(async () => {
   for (const serve of serves.splice(0)) await serve.close();
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 /** 工作區：`<dir>/<名字>/SKILL.md`（`dir` 預設 `skills`），frontmatter 可以多帶幾行。 */
@@ -45,9 +44,8 @@ function workspace(
   skills: Record<string, string>,
   more: Record<string, Record<string, string>> = {},
 ): string {
-  const root = mkdtempSync(join(tmpdir(), 'nexus-skill-list-ws-'));
+  const root = tempDir('nexus-skill-list-ws-');
   chmodSync(root, 0o700);
-  temporary.push(root);
   const layout = Object.entries({ skills, ...more }).flatMap(([dir, entries]) =>
     Object.entries(entries).map(([name, frontmatter]) => [dir, name, frontmatter] as const),
   );

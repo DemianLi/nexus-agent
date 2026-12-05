@@ -10,8 +10,8 @@
 import { request as httpRequest } from 'node:http';
 import { connect, createServer } from 'node:net';
 import type { AddressInfo } from 'node:net';
-import { chmod, mkdir, mkdtemp, stat, writeFile } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { chmod, mkdir, stat, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { THREADS_PATH } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -20,23 +20,22 @@ import { HARNESS_HOME_ENV } from './harness-home.js';
 import { bodyLog } from './fixtures.js';
 import { PROCESS_MODEL_UNDER_TEST, startServeUnderTest } from './serve-under-test.fixture.js';
 import type { ServeUnderTest } from './serve-under-test.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 const POSIX = process.platform !== 'win32';
 const INDEX = '<!doctype html><title>nexus web</title>';
 
 let running: ServeUnderTest | undefined;
 
+const { tempDir } = useTempDirs();
+
 afterEach(async () => {
   await running?.close();
   running = undefined;
 });
 
-async function tmp(prefix: string): Promise<string> {
-  return mkdtemp(join(tmpdir(), prefix));
-}
-
 async function builtDist(): Promise<string> {
-  const dist = join(await tmp('nexus-serve-dist-'), 'dist');
+  const dist = join(tempDir('nexus-serve-dist-'), 'dist');
   await mkdir(join(dist, 'assets'), { recursive: true });
   await writeFile(join(dist, 'index.html'), INDEX);
   await writeFile(join(dist, 'assets', 'app.js'), 'console.log(1);');
@@ -131,7 +130,7 @@ describe('serve 的瀏覽器會話', () => {
   itWithWebDist(
     '印出來的網址是唯一的入口：偽造 loopback Host 沒用，換到 cookie 才打得到 API',
     async () => {
-      const home = await tmp('nexus-serve-home-');
+      const home = tempDir('nexus-serve-home-');
       const lines: string[] = [];
       const server = await start({ home, webDist: await builtDist() }, lines);
 
@@ -180,7 +179,7 @@ describe('serve 的瀏覽器會話', () => {
   itWithWebDist(
     '放在反向代理後面：指名的 Host 過得了圍欄、印的是公開網址；沒指名的照樣 403（#2369）',
     async () => {
-      const home = await tmp('nexus-serve-home-');
+      const home = tempDir('nexus-serve-home-');
       const lines: string[] = [];
       const server = await start(
         {
@@ -241,7 +240,7 @@ describe('serve 的瀏覽器會話', () => {
   });
 
   it('同一個 home、同一個 port 重啟：舊 cookie 照樣有效，token 換了一個', async () => {
-    const home = await tmp('nexus-serve-home-');
+    const home = tempDir('nexus-serve-home-');
     const port = await freePort();
     const first = await start({ home, port });
     const { cookie } = await exchange(first.authenticatedUrl);
@@ -264,7 +263,7 @@ describe('serve 的瀏覽器會話', () => {
   });
 
   it('密鑰檔落在 home：目錄 0700、檔案 0600；沒設 home 就在家目錄底下', async () => {
-    const home = join(await tmp('nexus-serve-home-'), 'nested', 'home');
+    const home = join(tempDir('nexus-serve-home-'), 'nested', 'home');
     await start({ home });
     const file = join(home, BROWSER_SESSION_SECRET_FILE);
     if (POSIX) {
@@ -289,7 +288,7 @@ describe('serve 的瀏覽器會話', () => {
     '密鑰檔別人讀得到或內容認不得：serve 起不來，也沒有在聽',
     async () => {
       const port = await freePort();
-      const wide = await tmp('nexus-serve-home-');
+      const wide = tempDir('nexus-serve-home-');
       await writeFile(
         join(wide, BROWSER_SESSION_SECRET_FILE),
         JSON.stringify({ version: 1, secret: Buffer.alloc(32, 1).toString('base64url') }),
@@ -297,7 +296,7 @@ describe('serve 的瀏覽器會話', () => {
       await chmod(join(wide, BROWSER_SESSION_SECRET_FILE), 0o644);
       await expect(start({ home: wide, port })).rejects.toThrow(/chmod 600/);
 
-      const broken = await tmp('nexus-serve-home-');
+      const broken = tempDir('nexus-serve-home-');
       await writeFile(join(broken, BROWSER_SESSION_SECRET_FILE), '{壞的', { mode: 0o600 });
       await expect(start({ home: broken, port })).rejects.toThrow(/格式認不得/);
 
@@ -309,7 +308,7 @@ describe('serve 的瀏覽器會話', () => {
   itWithWebDist(
     '同機的人送畸形請求打不掉 serve：absolute-form、壞掉的百分比編碼都只收在那個請求上',
     async () => {
-      const home = await tmp('nexus-serve-home-');
+      const home = tempDir('nexus-serve-home-');
       const lines: string[] = [];
       const server = await start({ home, webDist: await builtDist() }, lines);
       const port = Number(new URL(server.url).port);
@@ -341,9 +340,9 @@ describe('serve 的瀏覽器會話', () => {
   );
 
   itWithWebDist('沒 build 過的 dist：照樣起得來，畫面上講得出要先 build', async () => {
-    const home = await tmp('nexus-serve-home-');
+    const home = tempDir('nexus-serve-home-');
     const lines: string[] = [];
-    const server = await start({ home, webDist: join(await tmp('nexus-no-dist-'), 'dist') }, lines);
+    const server = await start({ home, webDist: join(tempDir('nexus-no-dist-'), 'dist') }, lines);
     expect(lines.some((line) => line.startsWith('網頁：') && line.includes('pnpm build'))).toBe(
       true,
     );
