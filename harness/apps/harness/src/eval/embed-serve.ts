@@ -20,7 +20,7 @@
 
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -30,6 +30,7 @@ import { stringify } from 'yaml';
 
 import { exchangeServeToken, fetchWithCookie } from '../fixtures.js';
 import { shippedLiveModelConfig } from '../log-derived-history.fixture.js';
+import { startCountingProxy } from '../smoke/counting-proxy.js';
 import type { CountingProxy } from '../smoke/counting-proxy.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -190,4 +191,95 @@ export function requestLines(proxy: CountingProxy): string {
     .requests()
     .map((request) => `${JSON.stringify(request)}\n`)
     .join('');
+}
+
+export interface EmbedEvalSpec<Q, O, R> {
+  readonly options: EmbedEvalOptions;
+  readonly questions: readonly Q[];
+  readonly runOne: (embed: WireClient, question: Q, rep: number, timeoutMs: number) => Promise<O>;
+  readonly judge: (question: Q, observed: O) => unknown;
+  readonly leaksOf: (answer: string) => unknown;
+  readonly renderSummary: (records: readonly R[]) => string;
+  /** 失敗紀錄裡排在 `rep` 與 `toolCalls` 之間的空欄位；鍵的順序就是寫進 `runs.jsonl` 的順序。 */
+  readonly blank: Partial<R>;
+  readonly extraRows?: string;
+}
+
+export async function runEmbedEval<
+  Q extends { readonly id: string; readonly category: string },
+  O extends { readonly answer: string; readonly error?: string },
+  R extends {
+    readonly id: string;
+    readonly requests: number;
+    readonly verdict?: string;
+    readonly error?: string;
+  },
+>(spec: EmbedEvalSpec<Q, O, R>): Promise<void> {
+  const { options } = spec;
+  await mkdir(options.out, { recursive: true });
+  // session-file-exempt: 嵌入版量測每次執行的結果紀錄，不是會話日誌。
+  const runsFile = join(options.out, 'runs.jsonl');
+  await writeFile(runsFile, '');
+  const proxy = await startCountingProxy({ upstream: options.upstream, cap: options.maxRequests });
+  const serve = await startEmbedServe(options, proxy.baseUrl, spec.extraRows);
+  const records: R[] = [];
+  try {
+    for (let rep = 1; rep <= options.reps; rep += 1) {
+      for (const question of spec.questions) {
+        if (stoppedBy(proxy) !== undefined) break;
+        const before = proxy.forwardedPosts();
+        const started = Date.now();
+        let record: R;
+        try {
+          const observed = await spec.runOne(serve.embed, question, rep, options.timeoutMs);
+          record = {
+            ...observed,
+            requests: proxy.forwardedPosts() - before,
+            durationMs: Date.now() - started,
+            ...(observed.error === undefined && {
+              verdict: spec.judge(question, observed),
+              leaks: spec.leaksOf(observed.answer),
+            }),
+          } as unknown as R;
+        } catch (error) {
+          record = {
+            id: `${question.id}-r${String(rep)}`,
+            question: question.id,
+            category: question.category,
+            rep,
+            ...spec.blank,
+            toolCalls: [],
+            status: 'run-failed',
+            requests: proxy.forwardedPosts() - before,
+            durationMs: Date.now() - started,
+            error: error instanceof Error ? error.message : String(error),
+          } as unknown as R;
+        }
+        records.push(record);
+        await appendFile(runsFile, `${JSON.stringify(record)}\n`);
+        console.log(
+          `${record.id} ${record.verdict ?? `失敗：${record.error ?? ''}`}（請求 ${String(record.requests)}，累計 ${String(proxy.forwardedPosts())}）`,
+        );
+      }
+    }
+  } finally {
+    serve.child.kill('SIGTERM');
+    await proxy.close();
+  }
+  const summary = [
+    spec.renderSummary(records),
+    '',
+    `請求共 ${String(proxy.forwardedPosts())} 個（上限 ${String(options.maxRequests)}）。${stoppedBy(proxy) === undefined ? '' : `停下：${stoppedBy(proxy) ?? ''}`}`,
+  ].join('\n');
+  await writeFile(join(options.out, 'summary.md'), `${summary}\n`);
+  // session-file-exempt: 轉接器記下的每個請求（欄位見 `ProxiedRequest`），依記錄順序；核對請求數與哪一個不是 200 用，不是會話日誌（#2380）。
+  await writeFile(join(options.out, 'requests.jsonl'), requestLines(proxy));
+  console.log(`\n${summary}`);
+}
+
+export async function readRecords<R>(path: string): Promise<R[]> {
+  return (await readFile(path, 'utf8'))
+    .split('\n')
+    .filter((line) => line.trim() !== '')
+    .map((line) => JSON.parse(line) as R);
 }

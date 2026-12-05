@@ -22,31 +22,11 @@ import { createJsonlSessionStore } from '../jsonl-session-store.js';
 import { LoopingChatModel } from '../looping-model.js';
 import { ScriptedChatModel } from '../scripted-model.js';
 import { ThreadPump } from '../thread-pump.js';
+import { call, events, same, type Entry } from './session-events.testkit.js';
 import { draftSessionLog, formatDraftReport, rankDrafts } from './session-draft.js';
 import type { DraftTurn, SessionDrafts } from './session-draft.js';
 import { readSessionLogs, scanSessionLog } from './session-scan.js';
 import type { LoadedSessionLog } from './session-scan.js';
-
-/** 一顆手寫的事件：種類與酬載。 */
-type Entry = readonly [type: string, data: Record<string, unknown>];
-
-/** 排好 `seq` 的一份日誌。 */
-function events(entries: readonly Entry[]): SessionEvent[] {
-  return entries.map(
-    ([type, data], seq) => ({ type, seq, time: seq, data }) as unknown as SessionEvent,
-  );
-}
-
-let nextCall = 0;
-/** 一次呼叫，`callId` 每次新的。 */
-function call(name: string, args: Record<string, unknown>, callId = `c${nextCall++}`): Entry {
-  return ['tool/call', { callId, name, arguments: JSON.stringify(args) }];
-}
-
-/** 同一個工具同一份參數，叫 n 次。 */
-function same(n: number, name = 'grep'): Entry[] {
-  return Array.from({ length: n }, () => call(name, { pattern: 'x' }));
-}
 
 const say = (text: string): Entry => ['turn/start', { kind: 'message', text }];
 const resume: Entry = ['turn/start', { kind: 'resume' }];
