@@ -1099,82 +1099,31 @@ describe('斜線命令', () => {
 });
 
 describe('slash.run 遇到 serve 收尾（#1995）', () => {
-  it('狀態列畫 web 的那一句，不接 server 的原文；草稿留著', async () => {
-    setSeq(0);
-    const { client } = fakeClient([], {
-      commands: [{ name: 'plan', description: '進出計劃模式。', input: { hint: '[off]' } }],
-      run: () => ({ kind: 'rejected', code: SERVER_CLOSING, message: 'serve 給的原文' }),
-    });
-    render(<App client={client} />);
+  it.each([
+    ['serve 收尾中（#1995）', SERVER_CLOSING, SERVER_CLOSING_TEXT],
+    ['日誌超過額度（#2203）', THREAD_LOG_BUSY, THREAD_LOG_BUSY_TEXT],
+    ['被別的寫入者握著（#2214）', THREAD_WRITER_HELD, THREAD_WRITER_HELD_TEXT],
+    ['開在別的 home 或工作區（#2222）', THREAD_ROOT_MISMATCH, THREAD_ROOT_MISMATCH_TEXT],
+  ] as const)(
+    '%s，碼 %s：狀態列畫 web 的那一句，不接 server 的原文；草稿留著',
+    async (_label, code, text) => {
+      setSeq(0);
+      const { client } = fakeClient([], {
+        commands: [{ name: 'plan', description: '進出計劃模式。', input: { hint: '[off]' } }],
+        run: () => ({ kind: 'rejected', code, message: 'serve 給的原文' }),
+      });
+      render(<App client={client} />);
 
-    await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
-    const input = screen.getByLabelText('要說的話') as HTMLTextAreaElement;
-    fireEvent.change(input, { target: { value: '/plan 想一下' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+      await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
+      const input = screen.getByLabelText('要說的話') as HTMLTextAreaElement;
+      fireEvent.change(input, { target: { value: '/plan 想一下' } });
+      fireEvent.click(screen.getByRole('button', { name: '送出' }));
 
-    await waitFor(() =>
-      expect(screen.getByRole('status').textContent).toContain(SERVER_CLOSING_TEXT),
-    );
-    expect(screen.getByRole('status').textContent).not.toContain('serve 給的原文');
-    expect(input.value).toBe('/plan 想一下');
-  });
-
-  it('日誌超過額度（#2203）：一樣畫 web 的那一句，不接 server 的原文', async () => {
-    setSeq(0);
-    const { client } = fakeClient([], {
-      commands: [{ name: 'plan', description: '進出計劃模式。', input: { hint: '[off]' } }],
-      run: () => ({ kind: 'rejected', code: THREAD_LOG_BUSY, message: 'serve 給的原文' }),
-    });
-    render(<App client={client} />);
-
-    await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
-    const input = screen.getByLabelText('要說的話') as HTMLTextAreaElement;
-    fireEvent.change(input, { target: { value: '/plan 想一下' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
-
-    await waitFor(() =>
-      expect(screen.getByRole('status').textContent).toContain(THREAD_LOG_BUSY_TEXT),
-    );
-    expect(screen.getByRole('status').textContent).not.toContain('serve 給的原文');
-  });
-
-  it('被別的寫入者握著（#2214）：一樣畫 web 的那一句，不接 server 的原文', async () => {
-    setSeq(0);
-    const { client } = fakeClient([], {
-      commands: [{ name: 'plan', description: '進出計劃模式。', input: { hint: '[off]' } }],
-      run: () => ({ kind: 'rejected', code: THREAD_WRITER_HELD, message: 'serve 給的原文' }),
-    });
-    render(<App client={client} />);
-
-    await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
-    const input = screen.getByLabelText('要說的話') as HTMLTextAreaElement;
-    fireEvent.change(input, { target: { value: '/plan 想一下' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
-
-    await waitFor(() =>
-      expect(screen.getByRole('status').textContent).toContain(THREAD_WRITER_HELD_TEXT),
-    );
-    expect(screen.getByRole('status').textContent).not.toContain('serve 給的原文');
-  });
-
-  it('開在別的 home 或工作區（#2222）：一樣畫 web 的那一句，不接 server 的原文', async () => {
-    setSeq(0);
-    const { client } = fakeClient([], {
-      commands: [{ name: 'plan', description: '進出計劃模式。', input: { hint: '[off]' } }],
-      run: () => ({ kind: 'rejected', code: THREAD_ROOT_MISMATCH, message: 'serve 給的原文' }),
-    });
-    render(<App client={client} />);
-
-    await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
-    const input = screen.getByLabelText('要說的話') as HTMLTextAreaElement;
-    fireEvent.change(input, { target: { value: '/plan 想一下' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
-
-    await waitFor(() =>
-      expect(screen.getByRole('status').textContent).toContain(THREAD_ROOT_MISMATCH_TEXT),
-    );
-    expect(screen.getByRole('status').textContent).not.toContain('serve 給的原文');
-  });
+      await waitFor(() => expect(screen.getByRole('status').textContent).toContain(text));
+      expect(screen.getByRole('status').textContent).not.toContain('serve 給的原文');
+      expect(input.value).toBe('/plan 想一下');
+    },
+  );
 });
 
 describe('開頭的字是命令才走 slash.run，其餘送給模型（#1929，#1574 Q2 (a)）', () => {
@@ -2096,83 +2045,66 @@ describe('上行被拒絕的時候', () => {
     expect(card.textContent).not.toContain('不確定');
   });
 
-  it('thread 數滿了（#1478）：草稿放回去，說明換成給使用者看的那一句，不接 server 的原文', async () => {
-    setSeq(0);
-    const fake = fakeClient([frame('lifecycle', [], { event: 'completed', graph_name: 'root' })]);
-    const runStart = async (): Promise<UplinkResult> => ({
-      type: 'error',
-      id: 1,
-      error: THREAD_AT_CAPACITY,
-      message: 'thread 數已到上限 2／2（#1478 toast）；重啟 serve 才會釋放',
-    });
-    render(<App client={{ ...fake.client, runStart }} />);
-
-    await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
-    const input = screen.getByLabelText('要說的話') as HTMLTextAreaElement;
-    fireEvent.change(input, { target: { value: '滿了的那一句' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
-
-    const card = await toastWith(THREAD_AT_CAPACITY_TEXT);
-    expect(card.textContent).not.toContain('#1478 toast');
-    expect(input.value).toBe('滿了的那一句');
-  });
-
-  it('serve 收尾中（#1995）：草稿放回去，說明換成 web 的那一句，不接 server 的原文', async () => {
-    setSeq(0);
-    const fake = fakeClient([frame('lifecycle', [], { event: 'completed', graph_name: 'root' })]);
-    const runStart = async (): Promise<UplinkResult> => ({
-      type: 'error',
-      id: 1,
-      error: SERVER_CLOSING,
-      message: 'serve 給的原文（#1995 toast）',
-    });
-    render(<App client={{ ...fake.client, runStart }} />);
-
-    await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
-    const input = screen.getByLabelText('要說的話') as HTMLTextAreaElement;
-    fireEvent.change(input, { target: { value: '收尾中的那一句' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
-
-    const card = await toastWith(SERVER_CLOSING_TEXT);
-    expect(card.textContent).not.toContain('#1995 toast');
-    expect(input.value).toBe('收尾中的那一句');
-  });
-
-  it('歷史太深（#1753）：草稿放回去，說明換成給使用者看的那一句，不接 server 的原文', async () => {
-    setSeq(0);
-    const fake = fakeClient([frame('lifecycle', [], { event: 'completed', graph_name: 'root' })]);
-    const runStart = async (): Promise<UplinkResult> => ({
-      type: 'error',
-      id: 1,
-      error: THREAD_HISTORY_TOO_DEEP,
-      message: '這條 thread 建不起來：日誌第 3 顆事件巢狀 3000 層（#1753 toast）',
-    });
-    render(<App client={{ ...fake.client, runStart }} />);
-
-    await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
-    const input = screen.getByLabelText('要說的話') as HTMLTextAreaElement;
-    fireEvent.change(input, { target: { value: '太深的那一句' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
-
-    const card = await toastWith(THREAD_HISTORY_TOO_DEEP_TEXT);
-    expect(card.textContent).not.toContain('#1753 toast');
-    expect(input.value).toBe('太深的那一句');
-  });
-
   it.each([
-    [THREAD_LOG_TOO_LARGE, THREAD_LOG_TOO_LARGE_TEXT],
-    [THREAD_LOG_BUSY, THREAD_LOG_BUSY_TEXT],
-    [THREAD_ROOT_MISMATCH, THREAD_ROOT_MISMATCH_TEXT],
+    [
+      'thread 數滿了（#1478）',
+      THREAD_AT_CAPACITY,
+      THREAD_AT_CAPACITY_TEXT,
+      'thread 數已到上限 2／2（#1478 toast）；重啟 serve 才會釋放',
+      '#1478 toast',
+    ],
+    [
+      'serve 收尾中（#1995）',
+      SERVER_CLOSING,
+      SERVER_CLOSING_TEXT,
+      'serve 給的原文（#1995 toast）',
+      '#1995 toast',
+    ],
+    [
+      '歷史太深（#1753）',
+      THREAD_HISTORY_TOO_DEEP,
+      THREAD_HISTORY_TOO_DEEP_TEXT,
+      '這條 thread 建不起來：日誌第 3 顆事件巢狀 3000 層（#1753 toast）',
+      '#1753 toast',
+    ],
+    [
+      '日誌超過額度（#2203）',
+      THREAD_LOG_TOO_LARGE,
+      THREAD_LOG_TOO_LARGE_TEXT,
+      '會話日誌 115 MiB（#2203 toast）',
+      '#2203 toast',
+    ],
+    [
+      '額度被佔滿（#2203）',
+      THREAD_LOG_BUSY,
+      THREAD_LOG_BUSY_TEXT,
+      '會話日誌 115 MiB（#2203 toast）',
+      '#2203 toast',
+    ],
+    [
+      '開在別的 home 或工作區（#2222）',
+      THREAD_ROOT_MISMATCH,
+      THREAD_ROOT_MISMATCH_TEXT,
+      '會話日誌 115 MiB（#2203 toast）',
+      '#2203 toast',
+    ],
+    [
+      '被別的寫入者握著（#2214）',
+      THREAD_WRITER_HELD,
+      THREAD_WRITER_HELD_TEXT,
+      '會話 "t"（#2214 toast）',
+      '#2214 toast',
+    ],
   ] as const)(
-    '伺服器給專用碼（%s，#2203、#2222）：草稿放回去，說明換成那一句，不接原文',
-    async (code, text) => {
+    '%s，碼 %s：草稿放回去，說明換成給使用者看的那一句，不接 server 的原文',
+    async (_label, code, text, message, forbidden) => {
       setSeq(0);
       const fake = fakeClient([frame('lifecycle', [], { event: 'completed', graph_name: 'root' })]);
       const runStart = async (): Promise<UplinkResult> => ({
         type: 'error',
         id: 1,
         error: code,
-        message: '會話日誌 115 MiB（#2203 toast）',
+        message,
       });
       render(<App client={{ ...fake.client, runStart }} />);
 
@@ -2182,31 +2114,10 @@ describe('上行被拒絕的時候', () => {
       fireEvent.click(screen.getByRole('button', { name: '送出' }));
 
       const card = await toastWith(text);
-      expect(card.textContent).not.toContain('#2203 toast');
+      expect(card.textContent).not.toContain(forbidden);
       expect(input.value).toBe('這一句');
     },
   );
-
-  it('被別的寫入者握著（#2214）：草稿放回去，說明換成那一句，不接原文', async () => {
-    setSeq(0);
-    const fake = fakeClient([frame('lifecycle', [], { event: 'completed', graph_name: 'root' })]);
-    const runStart = async (): Promise<UplinkResult> => ({
-      type: 'error',
-      id: 1,
-      error: THREAD_WRITER_HELD,
-      message: '會話 "t"（#2214 toast）',
-    });
-    render(<App client={{ ...fake.client, runStart }} />);
-
-    await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
-    const input = screen.getByLabelText('要說的話') as HTMLTextAreaElement;
-    fireEvent.change(input, { target: { value: '這一句' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
-
-    const card = await toastWith(THREAD_WRITER_HELD_TEXT);
-    expect(card.textContent).not.toContain('#2214 toast');
-    expect(input.value).toBe('這一句');
-  });
 });
 
 describe('重送同一句話（請求編號，#1335）', () => {

@@ -325,167 +325,109 @@ function rejected(code: string, serverMessage: string) {
 }
 
 describe('useConversation 下行被拒：永久的不重試，暫時的照試（#1708）', () => {
-  it('嵌入的對話框碰到獨立頁面開的（#2382）：講那一句、不排重試', async () => {
-    const { client, openEvents, setFailOpen } = scriptedClient();
-    setFailOpen(
-      rejected(
-        THREAD_NOT_EMBEDDED,
-        'thread "t/1" 不是從嵌入的對話框開的，嵌入的對話框不能接手它；請開一條新對話',
-      ),
-    );
-    const { result } = renderHook(() => useConversation({ client, threadId: 't/1' }));
-    await tick();
-    expect(result.current.refusal).toBe(THREAD_NOT_EMBEDDED_TEXT);
-    expect(result.current.connectionError).toBeUndefined();
-    expect(result.current.reconnecting).toBeUndefined();
-    await tick(60_000);
-    expect(openEvents).toHaveBeenCalledOnce();
-  });
-
-  it('嵌入的對話框碰到別人的（#2370）：講那一句、不排重試', async () => {
-    const { client, openEvents, setFailOpen } = scriptedClient();
-    setFailOpen(rejected(THREAD_NOT_OWNED, 'thread "t/1" 不是這位使用者開的；請開一條新對話'));
-    const { result } = renderHook(() => useConversation({ client, threadId: 't/1' }));
-    await tick();
-    expect(result.current.refusal).toBe(THREAD_NOT_OWNED_TEXT);
-    expect(result.current.connectionError).toBeUndefined();
-    expect(result.current.reconnecting).toBeUndefined();
-    await tick(60_000);
-    expect(openEvents).toHaveBeenCalledOnce();
-  });
-
-  it('別的頁籤刪掉了這條（#2958）：講已刪除、指向「最近刪除」，不排重試', async () => {
-    const { client, openEvents, setFailOpen } = scriptedClient();
-    setFailOpen(rejected(THREAD_DELETED, 'thread "t/1" 已刪除，不能再開啟（寬限期內可以復原）'));
-    const { result } = renderHook(() => useConversation({ client, threadId: 't/1' }));
-    await tick();
-    expect(result.current.refusal).toBe(THREAD_DELETED_TEXT);
-    expect(result.current.connectionError).toBeUndefined();
-    expect(result.current.reconnecting).toBeUndefined();
-    await tick(60_000);
-    expect(openEvents).toHaveBeenCalledOnce();
-  });
-
-  it('子代理的會話：講那一句、不排重試；推過最長的退避、按「立刻重連」、網路回來都不再開', async () => {
-    const { client, openEvents, setFailOpen } = scriptedClient();
-    setFailOpen(
-      rejected(
-        THREAD_IS_SUBAGENT,
-        '"t/1" 是子代理的會話，不能當一條 thread 開；要對它說話，請從它的主對話用 subagent.send。',
-      ),
-    );
-    const { result } = renderHook(() => useConversation({ client, threadId: 't/1' }));
-    await tick();
-    expect(result.current.connected).toBe(false);
-    expect(result.current.refusal).toBe(THREAD_IS_SUBAGENT_TEXT);
-    expect(result.current.connectionError).toBeUndefined();
-    expect(result.current.reconnecting).toBeUndefined();
-
-    await tick(60_000);
-    act(() => result.current.reconnectNow());
-    await act(async () => {
-      window.dispatchEvent(new Event('online'));
-    });
-    await tick(60_000);
-    expect(openEvents).toHaveBeenCalledOnce();
-    expect(result.current.refusal).toBe(THREAD_IS_SUBAGENT_TEXT);
-  });
-
-  it('歷史太深（#1753）：講那一句、不接原文、不排重試；推過最長的退避、按「立刻重連」、網路回來都不再開', async () => {
-    const { client, openEvents, setFailOpen } = scriptedClient();
-    setFailOpen(
-      rejected(
-        THREAD_HISTORY_TOO_DEEP,
-        '這條 thread 建不起來：日誌第 3 顆事件巢狀 3000 層，超過上限 600',
-      ),
-    );
-    const { result } = renderHook(() => useConversation({ client, threadId: 't' }));
-    await tick();
-    expect(result.current.connected).toBe(false);
-    expect(result.current.refusal).toBe(THREAD_HISTORY_TOO_DEEP_TEXT);
-    expect(result.current.connectionError).toBeUndefined();
-    expect(result.current.reconnecting).toBeUndefined();
-
-    await tick(60_000);
-    act(() => result.current.reconnectNow());
-    await act(async () => {
-      window.dispatchEvent(new Event('online'));
-    });
-    await tick(60_000);
-    expect(openEvents).toHaveBeenCalledOnce();
-    expect(result.current.refusal).toBe(THREAD_HISTORY_TOO_DEEP_TEXT);
-  });
-
-  it('紀錄太大（#2203）：永久的，講那一句、不排重試，立刻重連與 online 也不再開', async () => {
-    const { client, openEvents, setFailOpen } = scriptedClient();
-    setFailOpen(rejected(THREAD_LOG_TOO_LARGE, '會話日誌 115 MiB 超過額度 109 MiB'));
-    const { result } = renderHook(() => useConversation({ client, threadId: 't' }));
-    await tick();
-    expect(result.current.refusal).toBe(THREAD_LOG_TOO_LARGE_TEXT);
-    expect(result.current.connectionError).toBeUndefined();
-    expect(result.current.reconnecting).toBeUndefined();
-
-    await tick(60_000);
-    act(() => result.current.reconnectNow());
-    await act(async () => {
-      window.dispatchEvent(new Event('online'));
-    });
-    await tick(60_000);
-    expect(openEvents).toHaveBeenCalledOnce();
-  });
-
-  it('開在別的 home 或工作區（#2222）：永久的，講那一句、不排重試，立刻重連與 online 也不再開', async () => {
-    const { client, openEvents, setFailOpen } = scriptedClient();
-    setFailOpen(rejected(THREAD_ROOT_MISMATCH, '會話 "t" 的檔案在另一個 harness home 底下'));
-    const { result } = renderHook(() => useConversation({ client, threadId: 't' }));
-    await tick();
-    expect(result.current.refusal).toBe(THREAD_ROOT_MISMATCH_TEXT);
-    expect(result.current.connectionError).toBeUndefined();
-    expect(result.current.reconnecting).toBeUndefined();
-
-    await tick(60_000);
-    act(() => result.current.reconnectNow());
-    await act(async () => {
-      window.dispatchEvent(new Event('online'));
-    });
-    await tick(60_000);
-    expect(openEvents).toHaveBeenCalledOnce();
-  });
-
-  it('額度被佔滿（#2203）：暫時的，照退避重試，講那一句、不接 server 的原文', async () => {
-    const { client, openEvents, setFailOpen } = scriptedClient();
-    setFailOpen(rejected(THREAD_LOG_BUSY, '額度已佔 100 MiB，上限 109 MiB'));
-    const { result } = renderHook(() => useConversation({ client, threadId: 't' }));
-    await tick();
-    expect(result.current.refusal).toBe(THREAD_LOG_BUSY_TEXT);
-    expect(result.current.connectionError).toBeUndefined();
-    expect(result.current.reconnecting).toEqual({ wasConnected: false, offline: false });
-
-    await tick(60_000);
-    expect(openEvents.mock.calls.length).toBeGreaterThan(1);
-  });
-
-  it('被別的寫入者握著（#2214）：暫時的，照退避重試，講那一句、不接 server 的原文', async () => {
-    const { client, openEvents, setFailOpen } = scriptedClient();
-    setFailOpen(rejected(THREAD_WRITER_HELD, '會話 "t" 正由另一個寫入者握著'));
-    const { result } = renderHook(() => useConversation({ client, threadId: 't' }));
-    await tick();
-    expect(result.current.refusal).toBe(THREAD_WRITER_HELD_TEXT);
-    expect(result.current.connectionError).toBeUndefined();
-    expect(result.current.reconnecting).toEqual({ wasConnected: false, offline: false });
-
-    await tick(60_000);
-    expect(openEvents.mock.calls.length).toBeGreaterThan(1);
-  });
-
-  it.each(['unknown_error', 'invalid_argument', 'not_supported', 'code_from_a_newer_server'])(
-    '碼沒有專用文案（#2222，%s）：照退避重試，講固定的那一句，不接 server 的原文',
-    async (code) => {
+  it.each([
+    [
+      '嵌入的對話框碰到獨立頁面開的（#2382）',
+      THREAD_NOT_EMBEDDED,
+      'thread "t/1" 不是從嵌入的對話框開的，嵌入的對話框不能接手它；請開一條新對話',
+      THREAD_NOT_EMBEDDED_TEXT,
+      't/1',
+    ],
+    [
+      '嵌入的對話框碰到別人的（#2370）',
+      THREAD_NOT_OWNED,
+      'thread "t/1" 不是這位使用者開的；請開一條新對話',
+      THREAD_NOT_OWNED_TEXT,
+      't/1',
+    ],
+    [
+      '別的頁籤刪掉了這條（#2958）',
+      THREAD_DELETED,
+      'thread "t/1" 已刪除，不能再開啟（寬限期內可以復原）',
+      THREAD_DELETED_TEXT,
+      't/1',
+    ],
+    [
+      '子代理的會話（#1708）',
+      THREAD_IS_SUBAGENT,
+      '"t/1" 是子代理的會話，不能當一條 thread 開；要對它說話，請從它的主對話用 subagent.send。',
+      THREAD_IS_SUBAGENT_TEXT,
+      't/1',
+    ],
+    [
+      '歷史太深（#1753）',
+      THREAD_HISTORY_TOO_DEEP,
+      '這條 thread 建不起來：日誌第 3 顆事件巢狀 3000 層，超過上限 600',
+      THREAD_HISTORY_TOO_DEEP_TEXT,
+      't',
+    ],
+    [
+      '紀錄太大（#2203）',
+      THREAD_LOG_TOO_LARGE,
+      '會話日誌 115 MiB 超過額度 109 MiB',
+      THREAD_LOG_TOO_LARGE_TEXT,
+      't',
+    ],
+    [
+      '開在別的 home 或工作區（#2222）',
+      THREAD_ROOT_MISMATCH,
+      '會話 "t" 的檔案在另一個 harness home 底下',
+      THREAD_ROOT_MISMATCH_TEXT,
+      't',
+    ],
+  ])(
+    '%s，碼 %s：永久的，講那一句、不接原文、不排重試；推過最長的退避、按「立刻重連」、網路回來都不再開',
+    async (_label, code, message, text, threadId) => {
       const { client, openEvents, setFailOpen } = scriptedClient();
-      setFailOpen(rejected(code, '這條 thread 建不起來：/srv/home-a/sessions/t 不在私有根底下'));
+      setFailOpen(rejected(code, message));
+      const { result } = renderHook(() => useConversation({ client, threadId }));
+      await tick();
+      expect(result.current.connected).toBe(false);
+      expect(result.current.refusal).toBe(text);
+      expect(result.current.connectionError).toBeUndefined();
+      expect(result.current.reconnecting).toBeUndefined();
+
+      await tick(60_000);
+      act(() => result.current.reconnectNow());
+      await act(async () => {
+        window.dispatchEvent(new Event('online'));
+      });
+      await tick(60_000);
+      expect(openEvents).toHaveBeenCalledOnce();
+      expect(result.current.refusal).toBe(text);
+    },
+  );
+
+  it.each<readonly [string, string, string, string]>([
+    [
+      '額度被佔滿（#2203）',
+      THREAD_LOG_BUSY,
+      '額度已佔 100 MiB，上限 109 MiB',
+      THREAD_LOG_BUSY_TEXT,
+    ],
+    [
+      '被別的寫入者握著（#2214）',
+      THREAD_WRITER_HELD,
+      '會話 "t" 正由另一個寫入者握著',
+      THREAD_WRITER_HELD_TEXT,
+    ],
+    ...['unknown_error', 'invalid_argument', 'not_supported', 'code_from_a_newer_server'].map(
+      (code) =>
+        [
+          '碼沒有專用文案（#2222）',
+          code,
+          '這條 thread 建不起來：/srv/home-a/sessions/t 不在私有根底下',
+          THREAD_REFUSED_TEXT,
+        ] as const,
+    ),
+  ])(
+    '%s，碼 %s：暫時的，照退避重試，講那一句、不接 server 的原文',
+    async (_label, code, message, text) => {
+      const { client, openEvents, setFailOpen } = scriptedClient();
+      setFailOpen(rejected(code, message));
       const { result } = renderHook(() => useConversation({ client, threadId: 't' }));
       await tick();
-      expect(result.current.refusal).toBe(THREAD_REFUSED_TEXT);
+      expect(result.current.refusal).toBe(text);
       expect(result.current.connectionError).toBeUndefined();
       expect(result.current.reconnecting).toEqual({ wasConnected: false, offline: false });
 
