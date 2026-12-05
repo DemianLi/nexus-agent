@@ -1,8 +1,10 @@
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 
+use serde_json::Value;
+
 use super::approval_port::{keep, parse_line};
-use crate::session_log::{is_approval_decided_line, read_log};
+use crate::session_log::{governed_line, is_approval_policy, is_sandbox_mode, read_log, Governed};
 
 #[derive(Debug, Clone)]
 pub struct Source {
@@ -11,8 +13,32 @@ pub struct Source {
     pub id: String,
 }
 
+/// 一顆事件在日誌裡是哪一顆：`seq` 加 `data.id`。
+type Key = (u64, String);
+
+fn key(event: &Value) -> Option<Key> {
+    Some((
+        event["seq"].as_u64()?,
+        event["data"]["id"].as_str()?.to_owned(),
+    ))
+}
+
+/// 一顆 `approval/asked` 問的是什麼：`toolName` 與 `callId`，缺席和任何值都不同。
+type Question = (Option<Value>, Option<Value>);
+
+fn question(event: &Value) -> Question {
+    let data = &event["data"];
+    (data.get("toolName").cloned(), data.get("callId").cloned())
+}
+
+/// 分叉的來源日誌記了什麼。
+struct Inherited {
+    allowed: HashSet<Key>,
+    asked: HashMap<Key, Question>,
+}
+
 impl Source {
-    fn allowed(&self) -> Result<HashSet<(u64, String)>, String> {
+    fn read(&self) -> Result<Inherited, String> {
         let kind = |path: &Path| {
             std::fs::symlink_metadata(path)
                 .map(|found| found.file_type())
@@ -30,17 +56,69 @@ impl Source {
         let body = bytes
             .get(header as usize..(header + prefix.valid_bytes) as usize)
             .ok_or("來源日誌在讀的時候變短了")?;
-        Ok(body
-            .split(|&byte| byte == b'\n')
-            .filter(|line| is_approval_decided_line(line))
-            .filter_map(|line| parse_line(line).ok())
-            .filter(|event| event["data"]["outcome"] == "allowed-once")
-            .filter_map(|event| {
-                let id = event["data"]["id"].as_str()?.to_owned();
-                Some((event["seq"].as_u64()?, id))
-            })
-            .collect())
+        let mut found = Inherited {
+            allowed: HashSet::new(),
+            asked: HashMap::new(),
+        };
+        for line in body.split(|&byte| byte == b'\n') {
+            let kind = governed_line(line);
+            if !matches!(kind, Some(Governed::Asked | Governed::Decided)) {
+                continue;
+            }
+            let Ok(event) = parse_line(line) else {
+                continue;
+            };
+            let Some(key) = key(&event) else {
+                continue;
+            };
+            if kind == Some(Governed::Asked) {
+                found.asked.insert(key, question(&event));
+            } else if event["data"]["outcome"] == "allowed-once" {
+                found.allowed.insert(key);
+            }
+        }
+        Ok(found)
     }
+}
+
+/// `source` 只能缺席或是 `delegation`。
+fn delegated(data: &Value) -> Result<bool, &'static str> {
+    match data.get("source") {
+        None => Ok(false),
+        Some(source) if source == "delegation" => Ok(true),
+        Some(_) => Err("source 不認得"),
+    }
+}
+
+/// 政策事件的值域。清單同 TS 那一側（`session-log-spec.json`）；`permission/preset` 的組名來自部署設定，只要求非空。
+fn check_value(kind: Governed, data: &Value) -> Result<(), &'static str> {
+    match kind {
+        Governed::ApprovalPolicy => {
+            let delegation = delegated(data)?;
+            let policy = data["policy"]
+                .as_str()
+                .filter(|policy| is_approval_policy(policy))
+                .ok_or("policy 不在值域裡")?;
+            if delegation && policy != "never" {
+                return Err("委派的 policy 只能是 never");
+            }
+        }
+        Governed::SandboxMode => {
+            delegated(data)?;
+            data["mode"]
+                .as_str()
+                .filter(|mode| is_sandbox_mode(mode))
+                .ok_or("mode 不在值域裡")?;
+        }
+        Governed::PermissionPreset => {
+            data["preset"]
+                .as_str()
+                .filter(|preset| !preset.is_empty())
+                .ok_or("preset 要是非空字串")?;
+        }
+        Governed::Asked | Governed::Decided => {}
+    }
+    Ok(())
 }
 
 #[derive(Default)]
@@ -64,9 +142,22 @@ impl Gate {
         }
         let mut used: HashSet<String> = HashSet::new();
         let mut inherited = None;
+        let mut copied: HashSet<String> = HashSet::new();
+        let mut asked: Vec<&[u8]> = Vec::new();
         for line in batch.split(|&byte| byte == b'\n') {
-            if !is_approval_decided_line(line) {
-                continue;
+            match governed_line(line) {
+                None => continue,
+                Some(Governed::Asked) => {
+                    asked.push(line);
+                    continue;
+                }
+                Some(Governed::Decided) => {}
+                Some(kind) => {
+                    let event = parse_line(line).map_err(|_| "政策事件那一行解不開")?;
+                    check_value(kind, &event["data"])
+                        .map_err(|why| format!("{kind:?} 事件不合法：{why}"))?;
+                    continue;
+                }
             }
             let event = parse_line(line).map_err(|_| "approval/decided 那一行解不開")?;
             let id = event["data"]["id"].as_str();
@@ -84,14 +175,31 @@ impl Gate {
                 return Err(refused());
             };
             if inherited.is_none() {
-                inherited = Some(source.allowed()?);
+                inherited = Some(source.read()?);
             }
-            let seq = event["seq"].as_u64().ok_or_else(refused)?;
+            let key = key(&event).ok_or_else(refused)?;
             if !inherited
                 .as_ref()
-                .is_some_and(|found| found.contains(&(seq, id.clone())))
+                .is_some_and(|found| found.allowed.contains(&key))
             {
                 return Err(refused());
+            }
+            copied.insert(id);
+        }
+        // `asked` 排在它的 `decided` 前面，整批看完才知道哪些 id 是照抄來源的。
+        if let Some(found) = &inherited {
+            for line in asked {
+                let event = parse_line(line).map_err(|_| "approval/asked 那一行解不開")?;
+                let Some(id) = event["data"]["id"]
+                    .as_str()
+                    .filter(|id| copied.contains(*id))
+                else {
+                    continue;
+                };
+                let recorded = key(&event).and_then(|key| found.asked.get(&key));
+                if recorded != Some(&question(&event)) {
+                    return Err(format!("{id} 的 approval/asked 和來源記的不一樣"));
+                }
             }
         }
         self.approved.retain(|approved| !used.contains(approved));
@@ -196,7 +304,7 @@ mod tests {
         let line = format!(
             r#"{{"type":"approval/decided","data":{{"id":"a","outcome":"rejected","x":{deep}}}}}"#
         );
-        assert!(is_approval_decided_line(line.as_bytes()));
+        assert_eq!(governed_line(line.as_bytes()), Some(Governed::Decided));
         let why = admit(&mut approving(&["a"]), &format!("{line}\n"));
         assert_eq!(why, Err("approval/decided 那一行解不開".to_string()));
     }
@@ -343,7 +451,225 @@ mod tests {
             id: "p".to_string(),
         };
         let mut gate = approving(&["a"]);
-        let batch = allowed(0, "a") + &decided_line(1, "b", "rejected");
+        let batch = asked(0, "a", "w", None) + &allowed(1, "a") + &decided_line(2, "b", "rejected");
         assert_eq!(gate.admit(batch.as_bytes(), Some(&missing)), Ok(()));
+    }
+
+    fn event(kind: &str, data: Value) -> String {
+        let line = serde_json::json!({ "type": kind, "seq": 0, "time": 1, "data": data });
+        format!("{line}\n")
+    }
+
+    fn values(kind: &str, data: Value) -> Result<(), String> {
+        admit(&mut Gate::default(), &event(kind, data))
+    }
+
+    #[test]
+    fn a_policy_event_has_to_stay_inside_its_values() {
+        use serde_json::json;
+        let policy = |data| values("approval/policy", data);
+        let sandbox = |data| values("sandbox/mode", data);
+        let preset = |data| values("permission/preset", data);
+        for data in [
+            json!({ "policy": "ask" }),
+            json!({ "policy": "never" }),
+            json!({ "policy": "never", "source": "delegation" }),
+        ] {
+            assert_eq!(policy(data.clone()), Ok(()), "{data}");
+        }
+        for mode in ["read-only", "workspace-write", "danger-full-access"] {
+            assert_eq!(sandbox(json!({ "mode": mode })), Ok(()), "{mode}");
+            let delegated = json!({ "mode": mode, "source": "delegation" });
+            assert_eq!(sandbox(delegated), Ok(()), "{mode}");
+        }
+        for name in ["workspace-write", "自訂的組", " "] {
+            assert_eq!(preset(json!({ "preset": name })), Ok(()), "{name}");
+        }
+        assert_eq!(preset(json!({ "preset": "x", "source": "other" })), Ok(()));
+
+        let refused = |outcome: Result<(), String>, want: &str| {
+            let why = outcome.unwrap_err();
+            assert!(why.ends_with(want), "{why}");
+        };
+        for data in [
+            json!({ "policy": "always" }),
+            json!({ "policy": "Ask" }),
+            json!({ "policy": "ask " }),
+            json!({ "policy": 1 }),
+            json!({}),
+            json!(null),
+            json!("ask"),
+        ] {
+            refused(policy(data), "policy 不在值域裡");
+        }
+        refused(
+            policy(json!({ "policy": "ask", "source": "delegation" })),
+            "委派的 policy 只能是 never",
+        );
+        for data in [
+            json!({ "mode": "full-access" }),
+            json!({ "mode": "ask" }),
+            json!({ "mode": 1 }),
+            json!({}),
+        ] {
+            refused(sandbox(data), "mode 不在值域裡");
+        }
+        for source in [json!("preset"), json!(""), json!(null), json!(true)] {
+            let data = json!({ "policy": "never", "source": source });
+            refused(policy(data), "source 不認得");
+            let data = json!({ "mode": "read-only", "source": source });
+            refused(sandbox(data), "source 不認得");
+        }
+        for data in [
+            json!({ "preset": "" }),
+            json!({ "preset": 1 }),
+            json!({ "preset": null }),
+            json!({}),
+        ] {
+            refused(preset(data), "preset 要是非空字串");
+        }
+        assert_eq!(values("plan/mode", json!({ "policy": "always" })), Ok(()));
+    }
+
+    #[test]
+    fn another_spelling_of_a_policy_event_is_still_checked() {
+        let spellings = [
+            r#"{"type":"approval\/policy","data":{"policy":"always"}}"#,
+            r#"{"type":"x","type":"approval/policy","data":{"policy":"always"}}"#,
+            r#"{"type":"approval/policy","data":{"policy":"ask"},"data":{"policy":"always"}}"#,
+            r#"{"type":"approval/policy","data":{"policy":"ask","policy":"always"}}"#,
+            r#"{"type":"sandbox\/mode","data":{"mode":"always"}}"#,
+            r#"{"type":"permission\/preset","data":{"preset":""}}"#,
+        ];
+        for line in spellings {
+            let outcome = admit(&mut Gate::default(), &format!("{line}\n"));
+            assert!(
+                outcome.is_err_and(|why| why.contains("事件不合法")),
+                "{line}"
+            );
+        }
+        let deep = format!("{}{}", "[".repeat(200), "]".repeat(200));
+        let line = format!(r#"{{"type":"sandbox/mode","data":{{"mode":"read-only","x":{deep}}}}}"#);
+        let why = admit(&mut Gate::default(), &format!("{line}\n"));
+        assert_eq!(why, Err("政策事件那一行解不開".to_string()));
+        let surrogate = r#"{"type":"permission/preset","data":{"preset":"\ud800"}}"#;
+        let outcome = admit(&mut Gate::default(), &format!("{surrogate}\n"));
+        assert_eq!(outcome, Ok(()));
+    }
+
+    #[test]
+    fn a_batch_with_a_bad_policy_event_uses_nothing_up() {
+        let mut gate = approving(&["a"]);
+        let bad = event("sandbox/mode", serde_json::json!({ "mode": "x" }));
+        assert!(admit(&mut gate, &(allowed(0, "a") + &bad)).is_err());
+        assert_eq!(admit(&mut gate, &allowed(0, "a")), Ok(()));
+    }
+
+    fn asked(seq: u64, id: &str, tool: &str, call: Option<&str>) -> String {
+        let mut data = serde_json::json!({ "id": id, "toolName": tool });
+        if let Some(call) = call {
+            data["callId"] = call.into();
+        }
+        asked_line(seq, data)
+    }
+
+    fn asked_line(seq: u64, data: Value) -> String {
+        let line = serde_json::json!({
+            "type": "approval/asked", "seq": seq, "time": 1, "data": data
+        });
+        format!("{line}\n")
+    }
+
+    /// 來源核准過 `a`（有 `callId`）、`n`（沒有）與 `u`（它的 `asked` 解不開）；`m` 沒有 `asked`。
+    fn asking(tag: &str) -> Forked {
+        let forked = forked(tag);
+        let deep = format!("{}{}", "[".repeat(200), "]".repeat(200));
+        let unreadable = format!(
+            r#"{{"type":"approval/asked","seq":4,"time":1,"data":{{"id":"u","toolName":"w","x":{deep}}}}}"#
+        );
+        let body = asked(0, "a", "w", Some("c"))
+            + &allowed(1, "a")
+            + &asked(2, "n", "w", None)
+            + &allowed(3, "n")
+            + &format!("{unreadable}\n")
+            + &allowed(5, "u")
+            + &allowed(6, "m");
+        let header = "{\"type\":\"session\",\"version\":56,\"id\":\"p\",\"createdAt\":1}\n";
+        std::fs::write(&forked.source.log, format!("{header}{body}")).unwrap();
+        forked
+    }
+
+    #[test]
+    fn a_fork_may_repeat_the_questions_its_source_asked() {
+        let forked = asking("asked-same");
+        let a = asked(0, "a", "w", Some("c")) + &allowed(1, "a");
+        let n = asked(2, "n", "w", None) + &allowed(3, "n");
+        assert_eq!(inherit(&forked.source, &(a.clone() + &n)), Ok(()));
+        assert_eq!(
+            inherit(&forked.source, &allowed(6, "m")),
+            Ok(()),
+            "沒有 asked 可比"
+        );
+        let unrelated = asked(9, "z", "other", None);
+        assert_eq!(inherit(&forked.source, &(a.clone() + &unrelated)), Ok(()));
+        let numbered = asked_line(9, serde_json::json!({ "id": 1, "toolName": "other" }));
+        assert_eq!(inherit(&forked.source, &(a.clone() + &numbered)), Ok(()));
+        let rejected = asked(9, "a", "other", None) + &decided_line(1, "a", "rejected");
+        assert_eq!(inherit(&forked.source, &rejected), Ok(()), "沒有照抄就不比");
+        let mut gate = approving(&["a"]);
+        let live = asked(9, "a", "other", None) + &allowed(10, "a");
+        let outcome = gate.admit(live.as_bytes(), Some(&forked.source));
+        assert_eq!(outcome, Ok(()), "這條連線上人核准的不是照抄的");
+    }
+
+    #[test]
+    fn a_copied_approval_cannot_move_to_another_question() {
+        let forked = asking("asked-moved");
+        let a = allowed(1, "a");
+        let n = allowed(3, "n");
+        let refused = |batch: String, id: &str| {
+            let why = inherit(&forked.source, &batch);
+            let want = format!("{id} 的 approval/asked 和來源記的不一樣");
+            assert_eq!(why, Err(want), "{batch}");
+        };
+        refused(asked(0, "a", "other", Some("c")) + &a, "a");
+        refused(asked(0, "a", "w", Some("d")) + &a, "a");
+        refused(asked(0, "a", "w", None) + &a, "a");
+        refused(asked(2, "n", "w", Some("c")) + &n, "n");
+        let null = serde_json::json!({ "id": "n", "toolName": "w", "callId": null });
+        refused(asked_line(2, null) + &n, "n");
+        let nameless = serde_json::json!({ "id": "a", "callId": "c" });
+        refused(asked_line(0, nameless) + &a, "a");
+        refused(asked(9, "a", "w", Some("c")) + &a, "a");
+        // `seq` 2 在來源是 `n` 的那一顆：同 `seq`、同問題、別的 `id`。
+        refused(asked(2, "a", "w", None) + &a + &n, "a");
+        let unnumbered =
+            r#"{"type":"approval/asked","data":{"id":"a","toolName":"w","callId":"c"}}"#;
+        refused(format!("{unnumbered}\n") + &a, "a");
+        refused(a.clone() + &asked(0, "a", "other", Some("c")), "a");
+        let true_one = asked(0, "a", "w", Some("c"));
+        let false_one = asked(7, "a", "other", None);
+        refused(true_one.clone() + &false_one + &a, "a");
+        refused(false_one + &true_one + &a, "a");
+        refused(asked(4, "u", "w", None) + &allowed(5, "u"), "u");
+        refused(asked(7, "m", "w", None) + &allowed(6, "m"), "m");
+
+        let deep = format!("{}{}", "[".repeat(200), "]".repeat(200));
+        let unreadable = format!(
+            r#"{{"type":"approval/asked","seq":0,"time":1,"data":{{"id":"a","x":{deep}}}}}"#
+        );
+        let why = inherit(&forked.source, &(format!("{unreadable}\n") + &a));
+        assert_eq!(why, Err("approval/asked 那一行解不開".to_string()));
+        let fresh = format!("{unreadable}\n") + &decided_line(1, "b", "rejected");
+        assert_eq!(inherit(&forked.source, &fresh), Ok(()));
+    }
+
+    #[test]
+    fn a_batch_with_a_moved_approval_uses_nothing_up() {
+        let forked = asking("asked-unused");
+        let mut gate = approving(&["z"]);
+        let moved = asked(0, "a", "other", Some("c")) + &allowed(1, "a") + &allowed(7, "z");
+        assert!(gate.admit(moved.as_bytes(), Some(&forked.source)).is_err());
+        assert_eq!(admit(&mut gate, &allowed(0, "z")), Ok(()));
     }
 }

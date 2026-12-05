@@ -100,9 +100,26 @@ pub fn closes_turn_line(line: &[u8]) -> bool {
     scan(line).is_some_and(|line| closes_turn(&line))
 }
 
-pub fn is_approval_decided_line(line: &[u8]) -> bool {
-    scan(line)
-        .is_some_and(|line| string(&line, "type").is_some_and(|kind| kind == b"approval/decided"))
+/// 組合行程的寫入關卡要看內容的那幾種事件。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Governed {
+    Asked,
+    Decided,
+    ApprovalPolicy,
+    SandboxMode,
+    PermissionPreset,
+}
+
+pub fn governed_line(line: &[u8]) -> Option<Governed> {
+    let line = scan(line)?;
+    Some(match string(&line, "type")? {
+        b"approval/asked" => Governed::Asked,
+        b"approval/decided" => Governed::Decided,
+        b"approval/policy" => Governed::ApprovalPolicy,
+        b"sandbox/mode" => Governed::SandboxMode,
+        b"permission/preset" => Governed::PermissionPreset,
+        _ => return None,
+    })
 }
 
 pub fn is_approval_audit_line(line: &[u8]) -> bool {

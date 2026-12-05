@@ -183,7 +183,7 @@ describe.skipIf(BIN === undefined)('核准的判斷經橋交給組合行程（#2
 });
 
 describe.skipIf(BIN === undefined)('組合行程拒收沒核准的 allowed-once（#2572 Q2b-2b）', () => {
-  it('分叉的子日誌照抄來源裡核准過的那一顆寫得進去；來源裡沒有的寫不進去', async () => {
+  it('分叉的子日誌照抄來源裡核准過的那一顆寫得進去；換掉問的工具或來源裡沒有的寫不進去', async () => {
     const root = await mkdtemp(join(tmpdir(), 'nfk-'));
     closing.push(() => rm(root, { recursive: true, force: true }));
     const composition = await Composition.start(kernelTreeDocument(), {
@@ -210,7 +210,7 @@ describe.skipIf(BIN === undefined)('組合行程拒收沒核准的 allowed-once�
 
     const source = new SessionLog('source');
     source.append('turn/start', { kind: 'message', text: '寫' });
-    source.append('approval/asked', { id: 'a-1', toolName: 'submit_record' });
+    source.append('approval/asked', { id: 'a-1', toolName: 'submit_record', callId: 'c-1' });
     source.append('approval/decided', { id: 'a-1', outcome: 'allowed-once' });
     const boundary = source.append('turn/end', {}).seq;
     await composition.approve('a-1');
@@ -229,6 +229,17 @@ describe.skipIf(BIN === undefined)('組合行程拒收沒核准的 allowed-once�
     expect(written).toContain('"outcome":"allowed-once"');
     expect(written.trimEnd().split('\n')).toHaveLength(1 + seed.length);
     await child.close();
+
+    const moved = forked('moved', 'source');
+    await moved.append(
+      seed.map((event) =>
+        event.type === 'approval/asked'
+          ? { ...event, data: { ...event.data, toolName: 'other' } }
+          : event,
+      ),
+    );
+    await expect(moved.flush()).rejects.toThrow('approval_refused');
+    await expect(moved.close()).rejects.toThrow('approval_refused');
 
     const orphan = forked('orphan', 'no-such-source');
     await orphan.append(seed);
