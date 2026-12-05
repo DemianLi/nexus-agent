@@ -63,6 +63,8 @@ export interface RowContributions {
    * 技能來源不共用：同一個目錄兩列登記，後者在提供者那裡就拒絕（Q3 (a)），所以每條路徑只會屬於一列。
    */
   readonly skillSources: readonly string[];
+  /** 這一列登記的 `memory` 來源（組合模式下 v2 列的 `memory.addSource`），照登記順序。 */
+  readonly memorySources: readonly string[];
   /** 這一列登記的命令定義（#1456）。同一個名字只會屬於一列：後登記的在提供者那裡就拒絕（Q5 (a)）。 */
   readonly commands: readonly CommandDefinition[];
   /**

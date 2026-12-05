@@ -1,25 +1,24 @@
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { ambientCredentials } from '../../credentials.js';
+import { replyCompletion } from '../../fake-openai.testkit.js';
 import { createLiveModel, LIVE_API_KEY_ENV } from '../../live-model.js';
 import { liveModelConfigSchema } from '../../settings/live-model.js';
+import { useTempDirs } from '../../temp-dirs.testkit.js';
 import { L1_CASES } from './cases.js';
 import { runL1Live } from './live.js';
 import { formatBaseline, requestLine } from './report.js';
 import { parseL1ResultFile, startL1ResultFile } from './run.js';
 import type { L1Throttle } from './throttle.js';
 
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 let upstream: Server | undefined;
 afterEach(async () => {
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
   upstream?.closeAllConnections();
   await new Promise<void>((resolve) =>
     upstream === undefined ? resolve() : upstream.close(() => resolve()),
@@ -42,19 +41,11 @@ async function fakeUpstream(statusOf: (nth: number) => 200 | 429, retryAfter?: s
         response.end(JSON.stringify({ error: { message: 'too many requests' } }));
         return;
       }
-      response.writeHead(200, { 'content-type': 'application/json' });
-      response.end(
-        JSON.stringify({
-          id: `chatcmpl-${state.posts}`,
-          object: 'chat.completion',
-          created: 1_790_000_000,
-          model: 'fake',
-          choices: [
-            { index: 0, message: { role: 'assistant', content: '好' }, finish_reason: 'stop' },
-          ],
-          usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-        }),
-      );
+      replyCompletion(response, {
+        id: `chatcmpl-${state.posts}`,
+        created: 1_790_000_000,
+        content: '好',
+      });
     });
   });
   await new Promise<void>((resolve) => upstream!.listen(0, '127.0.0.1', resolve));
@@ -82,8 +73,7 @@ async function run(
   caseCount: number,
   extras: RunExtras = {},
 ) {
-  const dir = mkdtempSync(join(tmpdir(), 'l1-live-'));
-  temporary.push(dir);
+  const dir = tempDir('l1-live-');
   const cases = L1_CASES.slice(0, caseCount);
   const writer = startL1ResultFile(dir, {
     argv: [],
