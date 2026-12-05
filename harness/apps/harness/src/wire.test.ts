@@ -1,12 +1,10 @@
 import { AIMessage, HumanMessage } from '@langchain/core/messages';
 import { adaptLangGraph } from '@nexus/core';
-import { tool } from '@langchain/core/tools';
 import { MemorySaver } from '@langchain/langgraph';
 import type { Event } from '@nexus/wire';
 import { commandPath, createWireClient, INBOX, streamPath, TITLE, TODOS } from '@nexus/wire';
 import { createDeepAgent, StateBackend } from 'deepagents';
 import { describe, expect, it } from 'vitest';
-import { z } from 'zod';
 import { createNexusAgent } from './agent-factory.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
@@ -18,6 +16,7 @@ import {
   noSessions,
   TEST_BROWSER_AUTH,
   testSessionCookie,
+  recordingTool,
 } from './fixtures.js';
 import { BrowserAuth } from './browser-auth.js';
 import { createWireHandler } from './wire-handler.js';
@@ -34,20 +33,6 @@ import { createWireHandler } from './wire-handler.js';
  */
 
 const BASE_URL = 'http://wire.test';
-
-function recordingTool(calls: string[]) {
-  return tool(
-    ({ text }: { text: string }) => {
-      calls.push(text);
-      return `已記下：${text}`;
-    },
-    {
-      name: 'take_note',
-      description: '把一段文字記下來。',
-      schema: z.object({ text: z.string().describe('要記下的內容') }),
-    },
-  );
-}
 
 interface Built {
   readonly agent: PumpAgent;

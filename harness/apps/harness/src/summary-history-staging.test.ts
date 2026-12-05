@@ -25,18 +25,18 @@ import type { BaseMessage } from '@langchain/core/messages';
 import type { ChatResult } from '@langchain/core/outputs';
 import { tool } from '@langchain/core/tools';
 import { MemorySaver } from '@langchain/langgraph';
-import { recallHistory, replayConversation, SessionRegistry } from '@nexus/core';
+import { recallHistory, SessionRegistry } from '@nexus/core';
 import type { PluginEntry, RecalledHistory, SessionEvent } from '@nexus/core';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
-import { toolResultAsSeen } from './conversation-restore.js';
 import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 import { ThreadPump } from './thread-pump.js';
+import { derivedVersusActual } from './summary-call.fixture.js';
 
 type Behavior = 'ok' | 'overflow' | 'error' | 'hang';
 
@@ -199,26 +199,6 @@ function expectReadBackFromLog(run: Run): void {
     expect(snapshot.filePaths.every((path) => path === null)).toBe(true);
     expect(snapshot.failure, `第 ${index + 1} 輪`).toBeUndefined();
   }
-}
-
-/** 每一次主呼叫：日誌推出的歷史是不是實際送出的那一串。 */
-function derivedVersusActual(run: Run): string[] {
-  const mains = run.model.seen
-    .map((messages, index) => ({ call: index + 1, messages }))
-    .filter((entry) => entry.messages[0]?.startsWith('system:'));
-  const starts = run.events.filter((event) => event.type === 'model/start');
-  expect(starts).toHaveLength(mains.length);
-  return starts.map((start, index) => {
-    const replay = replayConversation(
-      run.events.filter((event) => event.seq < start.seq),
-      { toolResultAsSeen, applyPrunes: true, applyArgTruncations: true },
-    );
-    if (replay.kind !== 'replayed') return `call${mains[index]!.call}:${replay.kind}`;
-    const derived = replay.messages.map((m) => `${m.getType()}:${String(m.content)}`);
-    return JSON.stringify(derived) === JSON.stringify(mains[index]!.messages.slice(1))
-      ? 'EQ'
-      : `call${mains[index]!.call}:DIFF`;
-  });
 }
 
 /** 所有段落裡的每一行（`User: …` 與 `Assistant: …`）：同一行出現兩次就是原文被讀回兩份。 */

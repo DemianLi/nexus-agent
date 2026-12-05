@@ -34,7 +34,7 @@ import type { PumpInput } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import type { WireHandler } from './wire-handler.js';
 import { composeAttachSessions } from './session-attach.js';
-import { fakePumpAgent } from './fake-agent.fixture.js';
+import { fakePumpAgent, interruptFrame } from './fake-agent.fixture.js';
 
 /** 工具跑到哪裡了——「跑沒跑」的答案在這裡，不在回傳的措辭上。 */
 interface Probe {
@@ -361,21 +361,6 @@ describe('真的組裝：排著的第二句撞上第一輪的核准點', () => {
     }
   }, 20000);
 });
-
-/** 假的 agent 吐得出來的原始封包。 */
-function interruptFrame(id: string) {
-  return {
-    type: 'event',
-    seq: 0,
-    method: 'updates',
-    params: {
-      namespace: [],
-      timestamp: 0,
-      node: '__interrupt__',
-      data: { values: [{ id, value: { actionRequests: [{ name: 'danger', args: {} }] } }] },
-    },
-  };
-}
 
 const COMPLETED = {
   type: 'event',

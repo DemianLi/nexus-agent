@@ -23,7 +23,7 @@ import { createCliAgent } from './assembly-root.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import type { SandboxMode } from './contained-backend.js';
 import { parseServeArgs } from './serve-run.js';
-import { shippedPlugins } from './fixtures.js';
+import { shippedPlugins, flatten } from './fixtures.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
 const shipped = await shippedPlugins();
@@ -42,17 +42,6 @@ function systemPrompt(messages: readonly BaseMessage[]): string {
     .filter((message) => message.getType() === 'system')
     .map((message) => flatten(message.content))
     .join('\n');
-}
-
-/** 把一則訊息的 `content` 攤成可以搜尋的字串。 */
-function flatten(content: unknown): string {
-  if (typeof content === 'string') return content;
-  if (Array.isArray(content)) return content.map(flatten).join('\n');
-  if (content !== null && typeof content === 'object') {
-    const text = (content as { text?: unknown }).text;
-    return typeof text === 'string' ? text : JSON.stringify(content);
-  }
-  return String(content);
 }
 
 /** 跑一輪，回傳模型這一輪收到的 system prompt。 */

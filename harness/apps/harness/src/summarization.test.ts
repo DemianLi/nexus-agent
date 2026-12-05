@@ -43,6 +43,7 @@ import { createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
 import { liveModelConfigSchema } from './settings/live-model.js';
 import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
+import { middlewareNames } from './fixtures.js';
 
 /** 一輪 prompt 裡的 system 訊息。 */
 function systemPrompt(messages: readonly BaseMessage[]): string {
@@ -50,32 +51,6 @@ function systemPrompt(messages: readonly BaseMessage[]): string {
     .filter((message) => message.getType() === 'system')
     .map((message) => message.text)
     .join('\n');
-}
-
-/**
- * 建好的 agent 身上那份 middleware stack 的名字。
- *
- * 這是唯一能分辨「取代」與「多加一個」的辦法——兩者在行為上都會讓我們的 middleware 生效，
- * 差別只在內建那個還在不在。找不到就直接失敗：這個 helper 靠的是基座的內部形狀，
- * 它紅了正是我們要知道的事。
- */
-function middlewareNames(agent: unknown): string[] {
-  const seen = new Set<unknown>();
-  const walk = (node: unknown, depth: number): string[] | null => {
-    if (depth > 5 || node == null || typeof node !== 'object' || seen.has(node)) return null;
-    seen.add(node);
-    for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
-      if (key === 'middleware' && Array.isArray(value)) {
-        return value.map((entry) => String((entry as { name?: string })?.name));
-      }
-      const found = walk(value, depth + 1);
-      if (found) return found;
-    }
-    return null;
-  };
-  const names = walk(agent, 0);
-  if (!names) throw new Error('找不到 agent 的 middleware stack——基座的內部形狀變了。');
-  return names;
 }
 
 /**

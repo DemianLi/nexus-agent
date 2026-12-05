@@ -63,6 +63,7 @@ import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
+import { middlewareNames } from './fixtures.js';
 
 /** 出廠型錄的真數字（`harness/apps/harness/cordis.yml` 的 `live-model`）：預設那顆，與型錄裡窗口最小的那顆。 */
 const DEFAULT_LIMITS: ModelContextLimits = { contextWindow: 700_045, maxOutputTokens: 16_384 };
@@ -84,26 +85,6 @@ const script = (): ScriptedTurn[] =>
 /** 預算層用的那把估算器量一次請求（不是 `countTokensApproximately`：兩者差約四倍，混著比會得出假結論）。 */
 const sizeOf = (prompt: readonly BaseMessage[]) =>
   estimateAnchoredTokens({ messages: [...prompt] } as never, new TokenAnchorBook()).tokens;
-
-/** agent 身上那份 middleware stack 的名字，與 `summarization.test.ts` 同一個走法；找不到就失敗。 */
-function middlewareNames(agent: unknown): string[] {
-  const seen = new Set<unknown>();
-  const walk = (node: unknown, depth: number): string[] | null => {
-    if (depth > 5 || node == null || typeof node !== 'object' || seen.has(node)) return null;
-    seen.add(node);
-    for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
-      if (key === 'middleware' && Array.isArray(value)) {
-        return value.map((entry) => String((entry as { name?: string })?.name));
-      }
-      const found = walk(value, depth + 1);
-      if (found) return found;
-    }
-    return null;
-  };
-  const names = walk(agent, 0);
-  if (!names) throw new Error('找不到 agent 的 middleware stack——基座的內部形狀變了。');
-  return names;
-}
 
 type Label = 'DEFAULT' | 'SMALL' | 'other';
 

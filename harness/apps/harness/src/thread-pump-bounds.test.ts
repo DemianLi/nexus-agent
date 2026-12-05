@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { ThreadPump } from './thread-pump.js';
 import { fakePumpAgent } from './fake-agent.fixture.js';
+import { chain } from './fixtures.js';
 
 async function until(predicate: () => boolean, ms = 5000): Promise<void> {
   const start = Date.now();
@@ -282,18 +283,6 @@ describe('序列化拋錯（補充 (i)）', () => {
     expect(run.outcome.rejected).toBeUndefined();
   });
 });
-
-/** 迭代造一條 `n` 層的陣列鏈。 */
-function chain(n: number): unknown[] {
-  const root: unknown[] = [];
-  let tail = root;
-  for (let level = 1; level < n; level++) {
-    const next: unknown[] = [];
-    tail.push(next);
-    tail = next;
-  }
-  return root;
-}
 
 describe('巢狀太深的事件（偏離 D，#1560 N1384）', () => {
   // 兩萬層：Linux Node 22 上遞迴的 JSON.stringify 會爆（拿掉 `boundFrame` 就走 `#failSubscribers` 把線收掉）；macOS Node 25 不會爆，

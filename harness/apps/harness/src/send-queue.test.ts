@@ -20,20 +20,14 @@ import { tool } from '@langchain/core/tools';
 import { MemorySaver } from '@langchain/langgraph';
 import { goalId, SessionLog } from '@nexus/core';
 import type { InboxSplice, PluginEntry, SessionEvent } from '@nexus/core';
-import type { Event, InboxPayload } from '@nexus/wire';
-import {
-  createWireClient,
-  emptyConversation,
-  INBOX,
-  QUEUE_UPDATE_METHOD,
-  reduceAll,
-} from '@nexus/wire';
+import type { Event } from '@nexus/wire';
+import { createWireClient, emptyConversation, QUEUE_UPDATE_METHOD, reduceAll } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
 import { historyPage } from './conversation-history.js';
-import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
+import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH, inboxPushes } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { GoalDriverPort } from './goal-driver.js';
 import { ThreadPump } from './thread-pump.js';
@@ -41,7 +35,7 @@ import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import type { WireHandler } from './wire-handler.js';
 import type { GoalView } from '@nexus/goal';
-import { fakePumpAgent } from './fake-agent.fixture.js';
+import { fakePumpAgent, interruptFrame } from './fake-agent.fixture.js';
 
 async function until(predicate: () => boolean, ms = 5000): Promise<void> {
   const start = Date.now();
@@ -80,14 +74,6 @@ function splices(events: readonly SessionEvent[]): InboxSplice[] {
   return events.flatMap((event) => (event.type === 'inbox/spliced' ? [event.data] : []));
 }
 
-/** 下行收到的佇列推送。 */
-function inboxPushes(frames: readonly Event[]): InboxPayload[] {
-  return frames.flatMap((frame) => {
-    const data = frame.params.data as { name?: unknown; payload?: unknown } | null;
-    return frame.method === 'custom' && data?.name === INBOX ? [data.payload as InboxPayload] : [];
-  });
-}
-
 const COMPLETED = {
   type: 'event',
   seq: 0,
@@ -105,20 +91,6 @@ function replyStart(runId: string) {
       namespace: [],
       timestamp: 0,
       data: { event: 'message-start', role: 'ai', run_id: runId, id: runId },
-    },
-  };
-}
-
-function interruptFrame(id: string) {
-  return {
-    type: 'event',
-    seq: 0,
-    method: 'updates',
-    params: {
-      namespace: [],
-      timestamp: 0,
-      node: '__interrupt__',
-      data: { values: [{ id, value: { actionRequests: [{ name: 'danger', args: {} }] } }] },
     },
   };
 }

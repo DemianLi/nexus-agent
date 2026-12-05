@@ -16,6 +16,7 @@ import {
   noSessions,
   TEST_BROWSER_AUTH,
   testSessionCookie,
+  rawRequest,
 } from './fixtures.js';
 import { createWireHandler } from './wire-handler.js';
 import { pathnameOf } from './wire-mux.js';
@@ -179,20 +180,6 @@ describe('接上真的 socket', () => {
     handler.close();
   });
 });
-
-/** 直接寫進 socket 的請求，才寫得出 absolute-form 的請求行與壞掉的網址（fetch 會先幫你正規化）。 */
-function rawRequest(port: number, text: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const socket = connect(port, '127.0.0.1', () => socket.write(text));
-    let data = '';
-    socket.setEncoding('utf8');
-    socket.on('data', (chunk: string) => {
-      data += chunk;
-    });
-    socket.on('end', () => resolve(data));
-    socket.on('error', reject);
-  });
-}
 
 describe('最後一道防線', () => {
   it('absolute-form 的請求行照樣處理：只取路徑與 query，帶的 authority 不算數', async () => {

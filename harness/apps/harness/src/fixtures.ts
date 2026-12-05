@@ -9,16 +9,25 @@
  */
 
 import { readFileSync } from 'node:fs';
+import { connect } from 'node:net';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { ToolMessage } from '@langchain/core/messages';
 import { tool } from '@langchain/core/tools';
 import type { StructuredTool } from '@langchain/core/tools';
-import type { CommandRegistrationPoint, PluginEntry } from '@nexus/core';
+import type {
+  CommandRegistrationPoint,
+  PluginEntry,
+  SessionEvent,
+  SessionStore,
+  StoredSession,
+} from '@nexus/core';
 import type {
   ConversationState,
   Event,
+  InboxPayload,
   PendingApproval,
   PendingInput,
   WireClient,
@@ -26,6 +35,7 @@ import type {
 import {
   createWireClient,
   emptyConversation,
+  INBOX,
   isApprovalPending,
   reduceConversation,
 } from '@nexus/wire';
@@ -627,4 +637,154 @@ export function testPlanModePlugin(
   options: { startActive?: boolean; guidance?: string } = {},
 ): PluginEntry {
   return { plugin: planModeShell, config: { guidance: TEST_PLAN_GUIDANCE, ...options } };
+}
+
+/** 後端的替身：記下每份日誌寫進來的事件（key 是日誌 id）。 */
+export function memoryStore() {
+  const written = new Map<string, SessionEvent[]>();
+  const never = () => Promise.reject(new Error('協調器不該讀'));
+  const store: SessionStore = {
+    list: never,
+    open: never,
+    resume: never,
+    create(header): StoredSession {
+      const events: SessionEvent[] = [];
+      written.set(header.id, events);
+      return {
+        append: (batch) => {
+          events.push(...batch);
+          return Promise.resolve();
+        },
+        flush: () => Promise.resolve(),
+        close: () => Promise.resolve(),
+      };
+    },
+  };
+  return { store, written };
+}
+
+/**
+ * 建好的 agent 身上那份 middleware stack 的名字。
+ *
+ * 這是唯一能分辨「取代」與「多加一個」的辦法——兩者在行為上都會讓我們的 middleware 生效，
+ * 差別只在內建那個還在不在。找不到就直接失敗：這個 helper 靠的是基座的內部形狀，
+ * 它紅了正是我們要知道的事。
+ */
+export function middlewareNames(agent: unknown): string[] {
+  const seen = new Set<unknown>();
+  const walk = (node: unknown, depth: number): string[] | null => {
+    if (depth > 5 || node == null || typeof node !== 'object' || seen.has(node)) return null;
+    seen.add(node);
+    for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
+      if (key === 'middleware' && Array.isArray(value)) {
+        return value.map((entry) => String((entry as { name?: string })?.name));
+      }
+      const found = walk(value, depth + 1);
+      if (found) return found;
+    }
+    return null;
+  };
+  const names = walk(agent, 0);
+  if (!names) throw new Error('找不到 agent 的 middleware stack——基座的內部形狀變了。');
+  return names;
+}
+
+/** 記下每次被呼叫時收到的文字，讓「工具真的跑了」可被斷言。 */
+export function recordingTool(calls: string[]) {
+  return tool(
+    ({ text }: { text: string }) => {
+      calls.push(text);
+      return `已記下：${text}`;
+    },
+    {
+      name: 'take_note',
+      description: '把一段文字記下來。',
+      schema: z.object({ text: z.string().describe('要記下的內容') }),
+    },
+  );
+}
+
+/** 直接寫進 socket 的請求，才寫得出 absolute-form 的請求行與壞掉的網址（fetch 會先幫你正規化）。 */
+export function rawRequest(port: number, text: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const socket = connect(port, '127.0.0.1', () => socket.write(text));
+    let data = '';
+    socket.setEncoding('utf8');
+    socket.on('data', (chunk: string) => {
+      data += chunk;
+    });
+    socket.on('end', () => resolve(data));
+    socket.on('error', reject);
+  });
+}
+
+/**
+ * 抽下行抽到 root 走完一輪為止。
+ *
+ * **刻意用 `next()` 而不是 `for await` ＋ `break`**：`break` 會替你呼叫
+ * `iterator.return()` 把整條下行關掉。
+ */
+export async function drainUntilRootCompleted(
+  events: AsyncGenerator<Event, void, undefined>,
+): Promise<void> {
+  for (;;) {
+    const next = await events.next();
+    if (next.done === true) return;
+    const frame = next.value;
+    if (frame.method !== 'lifecycle') continue;
+    const data = frame.params.data as { event?: string; graph_name?: string };
+    if (data.event === 'completed' && data.graph_name === 'root') return;
+  }
+}
+
+/** `tool/call` 記下的名字，照 callId 找。 */
+export function namesOf(events: readonly SessionEvent[]): Map<string, string> {
+  const names = new Map<string, string>();
+  for (const event of events) {
+    if (event.type === 'tool/call') {
+      const { callId, name } = (event as SessionEvent<'tool/call'>).data;
+      names.set(callId, name);
+    }
+  }
+  return names;
+}
+
+/** 迭代造一條 `n` 層的陣列鏈。 */
+export function chain(n: number): unknown[] {
+  const root: unknown[] = [];
+  let tail = root;
+  for (let level = 1; level < n; level++) {
+    const next: unknown[] = [];
+    tail.push(next);
+    tail = next;
+  }
+  return root;
+}
+
+/** 下行收到的佇列推送。 */
+export function inboxPushes(frames: readonly Event[]): InboxPayload[] {
+  return frames.flatMap((frame) => {
+    const data = frame.params.data as { name?: unknown; payload?: unknown } | null;
+    return frame.method === 'custom' && data?.name === INBOX ? [data.payload as InboxPayload] : [];
+  });
+}
+
+/** 把一則訊息的 `content` 攤成可以搜尋的字串。 */
+export function flatten(content: unknown): string {
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) return content.map(flatten).join('\n');
+  if (content !== null && typeof content === 'object') {
+    const text = (content as { text?: unknown }).text;
+    return typeof text === 'string' ? text : JSON.stringify(content);
+  }
+  return String(content);
+}
+
+/** 工具訊息的文字：基座回的可能是字串，也可能是文字塊陣列。 */
+export function textOf(message: ToolMessage | undefined): string {
+  const content = message?.content;
+  if (typeof content === 'string') return content;
+  return (content ?? [])
+    .map((block) => ((block as { text?: unknown }).text as string | undefined) ?? '')
+    .join('');
 }

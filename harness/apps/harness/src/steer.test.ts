@@ -26,8 +26,8 @@ import {
   withModelCallStep,
 } from '@nexus/core';
 import type { InboxSplice, PluginEntry, SessionEvent, StepInbox } from '@nexus/core';
-import type { Event, InboxPayload } from '@nexus/wire';
-import { createWireClient, emptyConversation, INBOX, reduceAll } from '@nexus/wire';
+import type { Event } from '@nexus/wire';
+import { createWireClient, emptyConversation, reduceAll } from '@nexus/wire';
 import { createMiddleware } from 'langchain';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -40,6 +40,7 @@ import {
   shippedPlugins,
   withoutTimeContext,
   TEST_BROWSER_AUTH,
+  inboxPushes,
 } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
@@ -108,13 +109,6 @@ function marks(events: readonly SessionEvent[]): string[] {
 /** 人看得到的訊息：模型讀到的 prompt 裡的人話，照順序。 */
 function humanTexts(prompt: readonly BaseMessage[] | undefined): string[] {
   return (prompt ?? []).filter((message) => message.getType() === 'human').map((m) => m.text);
-}
-
-function inboxPushes(frames: readonly Event[]): InboxPayload[] {
-  return frames.flatMap((frame) => {
-    const data = frame.params.data as { name?: unknown; payload?: unknown } | null;
-    return frame.method === 'custom' && data?.name === INBOX ? [data.payload as InboxPayload] : [];
-  });
 }
 
 interface Hooks {
