@@ -435,8 +435,9 @@ describe('驗收 7：取消', () => {
   // 這一條是讀之前就已經中止：回 `read aborted`、`open` 零次。突變：拿掉那一行早退 → `open` 變 1 次，這條紅
   // （後面的 `readFile({ signal })` 仍會因為已中止而回同一句，所以只看結果分不出來，要數 `open`）。
   it('signal 先中止 → read aborted，open 0 次', async () => {
-    const file = join(root, 'pre-aborted.txt');
-    await writeFile(file, 'a\nb\n');
+    await writeFile(join(root, 'pre-aborted.txt'), 'a\nb\n');
+    // `read` 開的是解析過的實際位置；macOS 的暫存目錄本身經連結。
+    const file = await realpath(join(root, 'pre-aborted.txt'));
     const controller = new AbortController();
     const ours = vi.spyOn(ContainedFilesystemBackend.prototype, 'read');
     const { agent, attachSession, dispose } = await createNexusAgent({
@@ -473,7 +474,8 @@ describe('驗收 7：取消', () => {
       detach();
       await dispose();
     }
-    expect(ours).toHaveBeenCalledTimes(1);
+    // native loop 中止時不等被丟下的本體：`invoke` 回來時 `read` 可能還沒被叫到。
+    await vi.waitFor(() => expect(ours).toHaveBeenCalledTimes(1));
     await expect(ours.mock.results[0]!.value).resolves.toEqual({ error: 'read aborted' });
     expect(openCountOf(file) - before).toBe(0);
   });
