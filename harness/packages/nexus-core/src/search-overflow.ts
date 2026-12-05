@@ -55,13 +55,11 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 
+import { plainText } from './nexus-message.js';
 import type { SharedGrepMark } from './shared-read-mark.js';
 import type { SpillRef, SpillStore } from './spill-policy.js';
 import { toolNameOfCall } from './tool-call-step.js';
 import type { CoreToolListener } from './tool-pipeline.js';
-
-/** 搜尋上限的名字常數：不對應 stack 裡任何一格，監聽者也不帶名字；`@nexus/core` 主入口轉出它。 */
-export const SEARCH_OVERFLOW_MIDDLEWARE_NAME = 'nexusSearchOverflow';
 
 /** `grep` 行內最多留幾筆命中，同 dsh 的 `GREP_MAX_MATCHES`。 */
 export const GREP_MAX_MATCHES = 250;
@@ -372,18 +370,6 @@ function decorate(text: string, overflow: Overflow, ref: SpillRef | undefined): 
   }
   const noun = overflow.tool === 'glob' ? 'paths' : 'entries';
   return `${text}\n\n(Showing ${overflow.kept} of ${seen} ${noun}. ${recovery})`;
-}
-
-/** 結果訊息的文字：字串，或全是文字區塊的陣列。其他形狀回 `undefined`。 */
-function plainText(content: string | readonly unknown[]): string | undefined {
-  if (typeof content === 'string') return content;
-  const parts: string[] = [];
-  for (const block of content) {
-    const typed = block as { readonly type?: unknown; readonly text?: unknown };
-    if (typed.type !== 'text' || typeof typed.text !== 'string') return undefined;
-    parts.push(typed.text);
-  }
-  return parts.join('\n');
 }
 
 /** 一次呼叫的交接格：那三顆工具進 execute 那一半時先清空，超過上限、內層交回非錯誤的訊息時寫進去；post 那一半讀出來並清空。 */

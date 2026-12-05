@@ -7,6 +7,7 @@
 import { AIMessage } from '@langchain/core/messages';
 import { Command } from '@langchain/langgraph';
 import { describe, expect, it, vi } from 'vitest';
+import { hookOf } from './hooks.fixture.js';
 import { pastLogDepthCap } from './fixtures.js';
 import { fromLoggedMessage, toLoggedMessage } from './logged-message.js';
 import { createModelCallRecorder } from './model-calls.js';
@@ -14,13 +15,6 @@ import type { SessionLookup } from './registry.js';
 import { SessionLog } from './session-log.js';
 import type { SessionEventMap } from './session-log.js';
 import { INTERRUPTED_REPLY_MARKER, TURN_CANCEL_CONFIG_KEY } from './turn-cancel.js';
-
-/** 把 middleware 的 `wrapModelCall` 挖出來。 */
-function hookOf(middleware: unknown): (request: unknown, handler: unknown) => Promise<unknown> {
-  const hook = (middleware as { wrapModelCall?: unknown }).wrapModelCall;
-  if (typeof hook !== 'function') throw new Error('這個 middleware 沒有 wrapModelCall');
-  return hook as (request: unknown, handler: unknown) => Promise<unknown>;
-}
 
 const REQUEST = { runtime: { configurable: { checkpoint_ns: 'model_request:x' } } };
 

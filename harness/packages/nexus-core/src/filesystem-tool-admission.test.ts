@@ -8,7 +8,8 @@ import { HumanMessage, SystemMessage } from '@langchain/core/messages';
 import { createFilesystemMiddleware } from 'deepagents';
 import { describe, expect, it } from 'vitest';
 
-import { filesystemModelCallWrap, filesystemToolAdmission } from './filesystem-tool-admission.js';
+import { filesystemToolAdmission, filesystemToolListStep } from './filesystem-tool-admission.js';
+import { wrapModelCallWith } from './tool-list-step.js';
 
 const files = {
   ls: async () => [],
@@ -48,6 +49,13 @@ function toolsOf(backend: object) {
 }
 
 const names = (tools: readonly { readonly name: string }[]) => tools.map((t) => t.name);
+
+function filesystemModelCallWrap<R extends Request, H, T>(
+  backend: unknown,
+  inner: (request: R, handler: H) => T | Promise<T>,
+) {
+  return wrapModelCallWith(filesystemToolListStep(backend), inner) as (r: R, h: H) => Promise<T>;
+}
 
 describe('filesystemModelCallWrap 對著基座的 wrapModelCall', () => {
   for (const [title, backend] of Object.entries({

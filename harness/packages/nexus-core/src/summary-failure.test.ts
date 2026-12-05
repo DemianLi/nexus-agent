@@ -15,7 +15,7 @@
  */
 
 import { ContextOverflowError } from '@langchain/core/errors';
-import { AIMessage, HumanMessage, SystemMessage, ToolMessage } from '@langchain/core/messages';
+import { AIMessage, HumanMessage, ToolMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
 import o200k_base from 'gpt-tokenizer/encoding/o200k_base';
 import { randomUUID } from 'node:crypto';
@@ -27,6 +27,13 @@ vi.mock('node:crypto', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:crypto')>();
   return { ...actual, randomUUID: vi.fn(actual.randomUUID) };
 });
+import {
+  callSummarizer,
+  conversation,
+  summaryModel,
+  TOKEN_TRIGGER,
+  BIG,
+} from './summary-rig.fixture.js';
 import { createSummarizer, DEFAULT_SUMMARIZATION } from './summarization.js';
 import type { SummarizationSettings } from './summarization.js';
 import { SummaryCutoffTable } from './summary-cutoffs.js';
@@ -35,33 +42,6 @@ import { estimateMessageTokens, TokenAnchorBook } from './token-estimate.js';
 import { DEFAULT_TOOL_RESULT_PRUNE, TOOL_RESULT_PRUNE_MARKER } from './tool-result-pruner.js';
 import type { ToolResultPruneConfig } from './tool-result-pruner.js';
 import { TURN_CANCEL_CONFIG_KEY, TurnCancelledError } from './turn-cancel.js';
-
-const BIG = '這是一段很長的內容。'.repeat(300);
-const conversation = (): BaseMessage[] => [
-  new HumanMessage(BIG),
-  new AIMessage('一'),
-  new HumanMessage('二'),
-  new AIMessage('三'),
-  new HumanMessage('四'),
-  new AIMessage('五'),
-  new HumanMessage('短問題'),
-];
-
-/** 摘要模型：`invoke` 依 `fail` 拋錯或回摘要。 */
-function summaryModel(fail?: () => Error) {
-  let invokes = 0;
-  return {
-    get invokes() {
-      return invokes;
-    },
-    profile: {},
-    invoke: async () => {
-      invokes += 1;
-      if (fail !== undefined) throw fail();
-      return { text: '這是摘要。' };
-    },
-  };
-}
 
 async function run(options: {
   messages?: readonly BaseMessage[];
@@ -117,39 +97,17 @@ async function run(options: {
     cutoffs,
   );
   const handled: BaseMessage[][] = [];
-  const outcome = await (async () => {
-    try {
-      return {
-        result: await middleware.wrapModelCall?.(
-          {
-            messages,
-            state: { messages },
-            model,
-            systemMessage: new SystemMessage('系統。'),
-            tools: [],
-            runtime: config,
-          } as never,
-          ((request: { messages: BaseMessage[] }) => {
-            handled.push(request.messages);
-            const error = options.handlerThrows?.(handled.length);
-            if (error !== undefined) throw error;
-            return new AIMessage('好。');
-          }) as never,
-        ),
-      };
-    } catch (error) {
-      return { error };
-    }
-  })();
+  const outcome = await callSummarizer(
+    middleware,
+    { messages, state: { messages }, model, runtime: config },
+    handled,
+    options.handlerThrows,
+  );
   const after = cutoffs.lookup(config, messages);
   /** 這一步落表的新切點；沒摘要（或沒生效）是 `undefined`。 */
   const committed = after === options.previous ? undefined : after;
   return { ...outcome, reports, handled, model, writes, committed };
 }
-
-const TOKEN_TRIGGER: Partial<SummarizationSettings> = {
-  trigger: [{ type: 'tokens', value: 2_000 }],
-};
 
 describe('摘要失敗：我們自己的門檻觸發（pressure 路徑）', () => {
   it('預算門檻合成的超窗、摘要壞了：warn 一條，照原請求送出去，不拋', async () => {

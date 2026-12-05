@@ -12,6 +12,7 @@ import { ToolMessage } from '@langchain/core/messages';
 import { CompositeBackend } from 'deepagents';
 import type { AnyBackendProtocol } from 'deepagents';
 import { describe, expect, it } from 'vitest';
+import { wrapperOf } from './hooks.fixture.js';
 import {
   createObservationListener,
   createVersionHasher,
@@ -30,12 +31,6 @@ import type { PipelineResult } from './tool-pipeline.js';
 function createObservationPolicy(backend: AnyBackendProtocol): unknown {
   return createToolExecuteMiddleware(undefined, { inner: [createObservationListener(backend)] });
 }
-
-/** `wrapToolCall` 拿出來直接呼叫用的形狀。 */
-type Wrapper = (
-  request: unknown,
-  handler: (request: unknown) => Promise<unknown>,
-) => Promise<unknown>;
 
 /** 一個只認得 `readRaw` 的假 backend，內容放在一張可以隨手改的 map 裡。 */
 function fakeBackend(files: Map<string, string>): {
@@ -72,13 +67,6 @@ function fakeBackend(files: Map<string, string>): {
   };
 }
 
-/** 從 middleware 上取出 `wrapToolCall`。 */
-function wrapperOf(middleware: unknown): Wrapper {
-  const wrap = (middleware as { wrapToolCall?: Wrapper }).wrapToolCall;
-  if (wrap === undefined) throw new Error('這個 middleware 沒有 wrapToolCall');
-  return wrap;
-}
-
 /** 一次工具呼叫的假請求。 */
 function requestFor(toolName: string, path: string): unknown {
   return { toolCall: { name: toolName, args: { file_path: path }, id: 'call-1' }, tool: undefined };
@@ -96,17 +84,33 @@ function probe(): { calls: string[]; handler: (request: unknown) => Promise<unkn
   };
 }
 
+function rig(files: [path: string, content: string][] = []) {
+  const fake = fakeBackend(new Map(files));
+  return { ...fake, wrap: wrapperOf(createObservationPolicy(fake.backend)), ...probe() };
+}
+
+function expectRefusal(result: ToolMessage, code: string, toolName: string): void {
+  const content = String(result.content);
+  expect(content).toMatch(/^Error: /);
+  expect(content).not.toContain('FS_');
+  expect(toolErrorOf(result)?.code).toBe(code);
+  const expected = toolRefusal(content.slice(TOOL_ERROR_PREFIX.length), {
+    callId: 'call-1',
+    name: toolName,
+    error: { name: 'FsError', code },
+  });
+  expect(Object.keys(result)).toEqual(Object.keys(expected));
+  expect(JSON.stringify(result)).toBe(JSON.stringify(expected));
+  expect(JSON.stringify(result.toDict())).toBe(JSON.stringify(expected.toDict()));
+}
+
 describe('三個狀態', () => {
   it('沒觀測過就 edit → FS_NOT_OBSERVED，工具沒被叫到', async () => {
-    const { backend } = fakeBackend(new Map([['/a.md', '原本的']]));
-    const wrap = wrapperOf(createObservationPolicy(backend));
-    const { calls, handler } = probe();
+    const { wrap, calls, handler } = rig([['/a.md', '原本的']]);
 
     const result = (await wrap(requestFor(OBSERVED_EDIT_TOOL, '/a.md'), handler)) as ToolMessage;
     expect(result.status).toBe('error');
-    expect(String(result.content)).toMatch(/^Error: /);
-    expect(String(result.content)).not.toContain('FS_');
-    expect(toolErrorOf(result)?.code).toBe('FS_NOT_OBSERVED');
+    expectRefusal(result, 'FS_NOT_OBSERVED', OBSERVED_EDIT_TOOL);
     expect(String(result.content)).toContain('/a.md');
     // 碼也標在訊息外面，會話日誌的 `tool/result` 讀得到（#264）。
     expect(toolErrorOf(result)).toEqual({ name: 'FsError', code: 'FS_NOT_OBSERVED' });
@@ -114,9 +118,7 @@ describe('三個狀態', () => {
   });
 
   it('讀過就放行（上一條的對照組）', async () => {
-    const { backend } = fakeBackend(new Map([['/a.md', '原本的']]));
-    const wrap = wrapperOf(createObservationPolicy(backend));
-    const { calls, handler } = probe();
+    const { wrap, calls, handler } = rig([['/a.md', '原本的']]);
 
     await wrap(requestFor(OBSERVED_READ_TOOL, '/a.md'), handler);
     await wrap(requestFor(OBSERVED_EDIT_TOOL, '/a.md'), handler);
@@ -124,15 +126,11 @@ describe('三個狀態', () => {
   });
 
   it('**讀到不存在是「確認缺席」，不是「沒觀測過」**——edit 拿到的是 FS_NOT_FOUND', async () => {
-    const { backend } = fakeBackend(new Map());
-    const wrap = wrapperOf(createObservationPolicy(backend));
-    const { calls, handler } = probe();
+    const { wrap, calls, handler } = rig();
 
     await wrap(requestFor(OBSERVED_READ_TOOL, '/nope.md'), handler);
     const result = (await wrap(requestFor(OBSERVED_EDIT_TOOL, '/nope.md'), handler)) as ToolMessage;
-    expect(String(result.content)).toMatch(/^Error: /);
-    expect(String(result.content)).not.toContain('FS_');
-    expect(toolErrorOf(result)?.code).toBe('FS_NOT_FOUND');
+    expectRefusal(result, 'FS_NOT_FOUND', OBSERVED_EDIT_TOOL);
     // 兩個碼分得開才有意義：一個是「你還沒看」，一個是「你看過，它不在」。
     expect(String(result.content)).not.toContain('FS_NOT_OBSERVED');
     expect(toolErrorOf(result)).toEqual({ name: 'FsError', code: 'FS_NOT_FOUND' });
@@ -140,9 +138,7 @@ describe('三個狀態', () => {
   });
 
   it('確認缺席**授權**受防護的新建', async () => {
-    const { backend } = fakeBackend(new Map());
-    const wrap = wrapperOf(createObservationPolicy(backend));
-    const { calls, handler } = probe();
+    const { wrap, calls, handler } = rig();
 
     await wrap(requestFor(OBSERVED_READ_TOOL, '/nope.md'), handler);
     await wrap(requestFor(OBSERVED_WRITE_TOOL, '/nope.md'), handler);
@@ -172,30 +168,22 @@ describe('拒絕交回的結果帶 `blocks` 與 `shape`：外側的 `next()` 照
 
 describe('write_file：新建可以，覆蓋沒讀過的不行', () => {
   it('路徑不存在 → 放行', async () => {
-    const { backend } = fakeBackend(new Map());
-    const wrap = wrapperOf(createObservationPolicy(backend));
-    const { calls, handler } = probe();
+    const { wrap, calls, handler } = rig();
 
     await wrap(requestFor(OBSERVED_WRITE_TOOL, '/fresh.md'), handler);
     expect(calls).toEqual([OBSERVED_WRITE_TOOL]);
   });
 
   it('路徑存在而且沒讀過 → FS_NOT_OBSERVED', async () => {
-    const { backend } = fakeBackend(new Map([['/a.md', '原本的']]));
-    const wrap = wrapperOf(createObservationPolicy(backend));
-    const { calls, handler } = probe();
+    const { wrap, calls, handler } = rig([['/a.md', '原本的']]);
 
     const result = (await wrap(requestFor(OBSERVED_WRITE_TOOL, '/a.md'), handler)) as ToolMessage;
-    expect(String(result.content)).toMatch(/^Error: /);
-    expect(String(result.content)).not.toContain('FS_');
-    expect(toolErrorOf(result)?.code).toBe('FS_NOT_OBSERVED');
+    expectRefusal(result, 'FS_NOT_OBSERVED', OBSERVED_WRITE_TOOL);
     expect(calls).toEqual([]);
   });
 
   it('**讀到缺席之後被別人搶先建了 → FS_STALE_VERSION**，不是無聲覆蓋', async () => {
-    const { backend, set } = fakeBackend(new Map());
-    const wrap = wrapperOf(createObservationPolicy(backend));
-    const { calls, handler } = probe();
+    const { set, wrap, calls, handler } = rig();
 
     await wrap(requestFor(OBSERVED_READ_TOOL, '/race.md'), handler);
     set('/race.md', '別人建的');
@@ -203,39 +191,29 @@ describe('write_file：新建可以，覆蓋沒讀過的不行', () => {
       requestFor(OBSERVED_WRITE_TOOL, '/race.md'),
       handler,
     )) as ToolMessage;
-    expect(String(result.content)).toMatch(/^Error: /);
-    expect(String(result.content)).not.toContain('FS_');
-    expect(toolErrorOf(result)?.code).toBe('FS_STALE_VERSION');
+    expectRefusal(result, 'FS_STALE_VERSION', OBSERVED_WRITE_TOOL);
     expect(calls).toEqual([OBSERVED_READ_TOOL]);
   });
 });
 
 describe('版本新鮮度', () => {
   it('讀過之後內容被改掉 → FS_STALE_VERSION', async () => {
-    const { backend, set } = fakeBackend(new Map([['/a.md', '原本的']]));
-    const wrap = wrapperOf(createObservationPolicy(backend));
-    const { calls, handler } = probe();
+    const { set, wrap, calls, handler } = rig([['/a.md', '原本的']]);
 
     await wrap(requestFor(OBSERVED_READ_TOOL, '/a.md'), handler);
     set('/a.md', '別人改的');
     const result = (await wrap(requestFor(OBSERVED_EDIT_TOOL, '/a.md'), handler)) as ToolMessage;
-    expect(String(result.content)).toMatch(/^Error: /);
-    expect(String(result.content)).not.toContain('FS_');
-    expect(toolErrorOf(result)?.code).toBe('FS_STALE_VERSION');
+    expectRefusal(result, 'FS_STALE_VERSION', OBSERVED_EDIT_TOOL);
     expect(calls).toEqual([OBSERVED_READ_TOOL]);
   });
 
   it('讀過之後檔案不見了 → 一樣擋，訊息說的是不見了', async () => {
-    const { backend, remove } = fakeBackend(new Map([['/a.md', '原本的']]));
-    const wrap = wrapperOf(createObservationPolicy(backend));
-    const { calls, handler } = probe();
+    const { remove, wrap, calls, handler } = rig([['/a.md', '原本的']]);
 
     await wrap(requestFor(OBSERVED_READ_TOOL, '/a.md'), handler);
     remove('/a.md');
     const result = (await wrap(requestFor(OBSERVED_EDIT_TOOL, '/a.md'), handler)) as ToolMessage;
-    expect(String(result.content)).toMatch(/^Error: /);
-    expect(String(result.content)).not.toContain('FS_');
-    expect(toolErrorOf(result)?.code).toBe('FS_STALE_VERSION');
+    expectRefusal(result, 'FS_STALE_VERSION', OBSERVED_EDIT_TOOL);
     expect(String(result.content)).toContain('不見了');
     expect(calls).toEqual([OBSERVED_READ_TOOL]);
   });
@@ -261,36 +239,28 @@ describe('版本新鮮度', () => {
   });
 
   it('**`modified_at` 動了、內容沒動 → 照樣算陳舊**（token 是複合的，不是只看內容）', async () => {
-    const { backend, set } = fakeBackend(new Map([['/a.md', '原本的']]));
-    const wrap = wrapperOf(createObservationPolicy(backend));
-    const { calls, handler } = probe();
+    const { set, wrap, calls, handler } = rig([['/a.md', '原本的']]);
 
     await wrap(requestFor(OBSERVED_READ_TOOL, '/a.md'), handler);
     // dsh 的 token 是複合的（`dev:ino:size:mtimeNs:ctimeNs`），所以「同一份內容原地寫
     // 回去」在它那邊也算變了——我們一樣。這條釘的是**它有在看 `modified_at`**。
     set('/a.md', '原本的');
     const result = (await wrap(requestFor(OBSERVED_EDIT_TOOL, '/a.md'), handler)) as ToolMessage;
-    expect(String(result.content)).toMatch(/^Error: /);
-    expect(String(result.content)).not.toContain('FS_');
-    expect(toolErrorOf(result)?.code).toBe('FS_STALE_VERSION');
+    expectRefusal(result, 'FS_STALE_VERSION', OBSERVED_EDIT_TOOL);
     expect(calls).toEqual([OBSERVED_READ_TOOL]);
   });
 });
 
 describe('不歸它管的都原樣放行', () => {
   it('別的工具不碰', async () => {
-    const { backend } = fakeBackend(new Map([['/a.md', '原本的']]));
-    const wrap = wrapperOf(createObservationPolicy(backend));
-    const { calls, handler } = probe();
+    const { wrap, calls, handler } = rig([['/a.md', '原本的']]);
 
     await wrap(requestFor('grep', '/a.md'), handler);
     expect(calls).toEqual(['grep']);
   });
 
   it('**參數沒有 file_path 也放行**——填壞了要讓工具自己講，不是這裡代言', async () => {
-    const { backend } = fakeBackend(new Map([['/a.md', '原本的']]));
-    const wrap = wrapperOf(createObservationPolicy(backend));
-    const { calls, handler } = probe();
+    const { wrap, calls, handler } = rig([['/a.md', '原本的']]);
 
     await wrap({ toolCall: { name: OBSERVED_EDIT_TOOL, args: {}, id: 'c' } }, handler);
     expect(calls).toEqual([OBSERVED_EDIT_TOOL]);
@@ -433,32 +403,26 @@ describe('讀失敗不算讀過', () => {
    * dsh 沒有這個洞是因為 `fs/observed` 由 read 工具在權威成功時才發。
    */
   it('讀一個存在的檔失敗了 → 什麼都沒記，之後的 edit 還是 FS_NOT_OBSERVED', async () => {
-    const { backend } = fakeBackend(new Map([['/a.md', '原本的']]));
-    const wrap = wrapperOf(createObservationPolicy(backend));
+    const { wrap } = rig([['/a.md', '原本的']]);
     const failing = async (): Promise<unknown> =>
       new ToolMessage({ content: '讀不出來', tool_call_id: 'call-1', status: 'error' });
 
     await wrap(requestFor(OBSERVED_READ_TOOL, '/a.md'), failing);
     const { calls, handler } = probe();
     const result = (await wrap(requestFor(OBSERVED_EDIT_TOOL, '/a.md'), handler)) as ToolMessage;
-    expect(String(result.content)).toMatch(/^Error: /);
-    expect(String(result.content)).not.toContain('FS_');
-    expect(toolErrorOf(result)?.code).toBe('FS_NOT_OBSERVED');
+    expectRefusal(result, 'FS_NOT_OBSERVED', OBSERVED_EDIT_TOOL);
     expect(calls).toEqual([]);
   });
 
   it('**同一次失敗照樣攔得住覆蓋**——write_file 那一半也沒被打開', async () => {
-    const { backend } = fakeBackend(new Map([['/a.md', '原本的']]));
-    const wrap = wrapperOf(createObservationPolicy(backend));
+    const { wrap } = rig([['/a.md', '原本的']]);
     const failing = async (): Promise<unknown> =>
       new ToolMessage({ content: '讀不出來', tool_call_id: 'call-1', status: 'error' });
 
     await wrap(requestFor(OBSERVED_READ_TOOL, '/a.md'), failing);
     const { calls, handler } = probe();
     const result = (await wrap(requestFor(OBSERVED_WRITE_TOOL, '/a.md'), handler)) as ToolMessage;
-    expect(String(result.content)).toMatch(/^Error: /);
-    expect(String(result.content)).not.toContain('FS_');
-    expect(toolErrorOf(result)?.code).toBe('FS_NOT_OBSERVED');
+    expectRefusal(result, 'FS_NOT_OBSERVED', OBSERVED_WRITE_TOOL);
     expect(calls).toEqual([]);
   });
 
@@ -470,8 +434,7 @@ describe('讀失敗不算讀過', () => {
    * 就一律不記」，這一條會紅。
    */
   it('讀一個不存在的檔失敗了 → 照樣記成確認缺席，新建放行', async () => {
-    const { backend } = fakeBackend(new Map());
-    const wrap = wrapperOf(createObservationPolicy(backend));
+    const { wrap } = rig();
     const failing = async (): Promise<unknown> =>
       new ToolMessage({ content: "File '/nope.md' not found", tool_call_id: 'c', status: 'error' });
 
@@ -633,51 +596,5 @@ describe('backend 回報讀檔版本（#1530）', () => {
     await wrap(requestFor(OBSERVED_READ_TOOL, '/a.md'), handler);
     // 下一次讀沒回報，照舊 readRaw 一次——沒有拿到上一次殘留的版本。
     expect(calls() - before).toBe(1);
-  });
-});
-
-describe('拒絕訊息的位元組', () => {
-  /** 拒絕從 execute 短路造出來；跟直接用 `toolRefusal` 造的那則逐欄位、逐位元組比。 */
-  function sameAsToolRefusal(result: ToolMessage, toolName: string): void {
-    const content = String(result.content);
-    expect(content.startsWith(TOOL_ERROR_PREFIX)).toBe(true);
-    const code = toolErrorOf(result)?.code;
-    expect(code).toBeDefined();
-    const expected = toolRefusal(content.slice(TOOL_ERROR_PREFIX.length), {
-      callId: 'call-1',
-      name: toolName,
-      error: { name: 'FsError', code: code as string },
-    });
-    expect(Object.keys(result)).toEqual(Object.keys(expected));
-    expect(JSON.stringify(result)).toBe(JSON.stringify(expected));
-    expect(JSON.stringify(result.toDict())).toBe(JSON.stringify(expected.toDict()));
-  }
-
-  it('FS_NOT_OBSERVED', async () => {
-    const { backend } = fakeBackend(new Map([['/a.md', '原本的']]));
-    const wrap = wrapperOf(createObservationPolicy(backend));
-    const { handler } = probe();
-    const result = (await wrap(requestFor(OBSERVED_EDIT_TOOL, '/a.md'), handler)) as ToolMessage;
-    sameAsToolRefusal(result, OBSERVED_EDIT_TOOL);
-  });
-
-  it('FS_NOT_FOUND', async () => {
-    const { backend } = fakeBackend(new Map());
-    const wrap = wrapperOf(createObservationPolicy(backend));
-    const { handler } = probe();
-    await wrap(requestFor(OBSERVED_READ_TOOL, '/nope.md'), handler);
-    const result = (await wrap(requestFor(OBSERVED_EDIT_TOOL, '/nope.md'), handler)) as ToolMessage;
-    sameAsToolRefusal(result, OBSERVED_EDIT_TOOL);
-  });
-
-  it('FS_STALE_VERSION', async () => {
-    const { backend, set } = fakeBackend(new Map([['/a.md', '原本的']]));
-    const wrap = wrapperOf(createObservationPolicy(backend));
-    const { handler } = probe();
-    await wrap(requestFor(OBSERVED_READ_TOOL, '/a.md'), handler);
-    set('/a.md', '別人改過');
-    const result = (await wrap(requestFor(OBSERVED_WRITE_TOOL, '/a.md'), handler)) as ToolMessage;
-    expect(toolErrorOf(result)?.code).toBe('FS_STALE_VERSION');
-    sameAsToolRefusal(result, OBSERVED_WRITE_TOOL);
   });
 });

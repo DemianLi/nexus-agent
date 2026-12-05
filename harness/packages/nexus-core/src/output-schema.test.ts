@@ -8,25 +8,13 @@ import { ToolMessage } from '@langchain/core/messages';
 import { Command } from '@langchain/langgraph';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { wrapperOf } from './hooks.fixture.js';
 import { createOutputSchemaListener } from './output-schema.js';
 import type { OutputSchemaLookup } from './output-schema.js';
 import { INVALID_TOOL_OUTPUT, toolErrorOf } from './tool-events.js';
 import { createToolExecuteMiddleware } from './tool-pipeline.js';
 import type { PipelineExecution, PipelineResult } from './tool-pipeline.js';
 import type { ToolCallSite } from './tool-call-step.js';
-
-/** middleware 的 `wrapToolCall` 拿出來直接呼叫用的形狀。 */
-type Wrapper = (
-  request: unknown,
-  handler: (request: unknown) => Promise<unknown>,
-) => Promise<unknown>;
-
-/** 從 middleware 上取出 `wrapToolCall`，沒有就當場失敗。 */
-function wrapperOf(middleware: unknown): Wrapper {
-  const wrap = (middleware as { wrapToolCall?: Wrapper }).wrapToolCall;
-  if (wrap === undefined) throw new Error('這個 middleware 沒有 wrapToolCall');
-  return wrap;
-}
 
 /** 校驗監聽者掛在 `tools/execute` 內層、沒有派發面的那一顆生產者。 */
 function outputSchemaProducer(schemaOf: OutputSchemaLookup): unknown {

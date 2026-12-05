@@ -12,8 +12,7 @@ import { isSandboxBackend, resolveBackend } from 'deepagents';
 
 import { admittedTools } from './tool-resolution.js';
 import type { ToolAdmission } from './tool-resolution.js';
-import { wrapModelCallWith } from './tool-list-step.js';
-import type { ToolListRequest, ToolListStep } from './tool-list-step.js';
+import type { ToolListStep } from './tool-list-step.js';
 
 /**
  * 這個 backend 下 `execute`、`delete` 放不放行；其餘名字一律放行。
@@ -48,21 +47,4 @@ export function filesystemToolListStep(backend: unknown): ToolListStep {
     const tools = admittedTools(request.tools, filesystemToolAdmission(resolved));
     return tools.length === request.tools.length ? undefined : tools;
   };
-}
-
-/**
- * 先套 {@link filesystemToolListStep}，再交給 `inner`；一顆都沒拿掉時交下原本的請求物件。
- *
- * @param backend - 建基座那一顆時交的 backend（實例或工廠）。
- * @param inner - 基座原本的 `wrapModelCall`。
- * @returns 換上去的 `wrapModelCall`。
- */
-export function filesystemModelCallWrap<R extends ToolListRequest, H, T>(
-  backend: unknown,
-  inner: (request: R, handler: H) => T | Promise<T>,
-): (request: R, handler: H) => Promise<T> {
-  return wrapModelCallWith(filesystemToolListStep(backend), inner) as (
-    request: R,
-    handler: H,
-  ) => Promise<T>;
 }

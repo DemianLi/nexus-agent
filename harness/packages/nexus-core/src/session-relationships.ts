@@ -12,6 +12,7 @@
  * @module
  */
 
+import { isRecord } from './attachment-ref.js';
 import { EMPTY_INBOX, spliceInbox } from './inbox.js';
 import type { InboxSplice, InboxState } from './inbox.js';
 import type { SessionEvent } from './session-log.js';
@@ -357,8 +358,4 @@ function field(event: SessionEvent, key: string): unknown {
 
 function retryKey(event: SessionEvent): string {
   return JSON.stringify([field(event, 'retryId'), field(event, 'retry')]);
-}
-
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

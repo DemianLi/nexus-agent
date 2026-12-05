@@ -32,7 +32,7 @@ import { createRegistry, loadPlugins } from '@nexus/core';
 import type { PluginEntry } from '@nexus/core';
 import { langChainToolOf, toLangChainTool } from '@nexus/tool-adapter';
 import type { NexusTool } from '@nexus/tools';
-import { createToolsProvider } from '@nexus/tools/provider';
+import { createToolsProvider } from './cordis-registries.js';
 import { createNexusAgent } from './agent-factory.js';
 import { createCliAgent } from './assembly-root.js';
 import { toCompletionsTool } from './base-chat-openai.js';

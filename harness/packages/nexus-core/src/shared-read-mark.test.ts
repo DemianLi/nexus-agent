@@ -8,15 +8,11 @@ import { Command } from '@langchain/langgraph';
 import { CompositeBackend, StateBackend } from 'deepagents';
 import { describe, expect, it } from 'vitest';
 
+import type { Wrapper } from './hooks.fixture.js';
 import { EMPTY_CONTENT_WARNING } from './read-continuation.js';
 import { createSharedGrepMark, createSharedReadMarkListener } from './shared-read-mark.js';
 import { createToolPostExecuteMiddleware } from './tool-pipeline.js';
 import { SHARED_WORKSPACE_CONTENT_NOTICE as NOTICE } from './untrusted-content.js';
-
-type Wrapper = (
-  request: unknown,
-  handler: (request: unknown) => Promise<unknown>,
-) => Promise<unknown>;
 
 /** 前綴監聽者掛在 `tools/post-execute` 內層、沒有派發面的那一顆生產者。 */
 function sharedReadMarkProducer(prefix: string, skillSources?: readonly string[]): unknown {

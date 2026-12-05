@@ -78,6 +78,7 @@
 
 import { AIMessage } from '@langchain/core/messages';
 import { createMiddleware } from 'langchain';
+import { isCount } from './attachment-ref.js';
 import { withModelCallStep } from './model-call-step.js';
 import type { AgentMiddleware } from './base-types.js';
 import {
@@ -138,20 +139,6 @@ export function promptTokensOf(usage: {
   readonly cacheWriteTokens?: number | undefined;
 }): number {
   return usage.inputTokens + (usage.cacheReadTokens ?? 0) + (usage.cacheWriteTokens ?? 0);
-}
-
-/**
- * 一個數字算不算數。照 dsh `turn-usage.ts` 的 `isCount`：安全整數且非負。
- *
- * `Number.isSafeInteger` 順手把 `NaN`、`Infinity`、小數與超出安全範圍的整數一起擋掉
- * ——那四種進了 {@link ./session-log.ts | SessionLog.append} 不是拋就是記下一個
- * 沒有意義的數字。
- *
- * @param value - 要檢查的東西。
- * @returns 是不是一個算得上數量的值。
- */
-function isCount(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
 /**

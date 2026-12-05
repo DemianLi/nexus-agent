@@ -66,53 +66,44 @@ describe('重打的判斷', () => {
     expect(calls).toBe(2);
   });
 
-  it('沒有人回報的失敗一律原樣往外拋，不重打（SDK 層已經重試過的、一般的錯誤都在這裡）', async () => {
-    let calls = 0;
-    const boom = new Error('不是串流中段的事');
-    await expect(
-      callWith({ maxRetries: 2, initialDelayMs: 1 }, async () => {
-        calls += 1;
-        throw boom;
-      }),
-    ).rejects.toBe(boom);
-    expect(calls).toBe(1);
-  });
-
-  it('回報的碼不在可重試清單裡（HTTP_422 這類）：不重打，原錯誤往外拋（#1437：碼決定重試）', async () => {
-    let calls = 0;
-    await expect(
-      callWith({ maxRetries: 2, initialDelayMs: 1 }, async () => {
-        calls += 1;
-        noteStreamFailure({ code: 'HTTP_422' });
-        throw new Error('請求有問題');
-      }),
-    ).rejects.toThrow('請求有問題');
-    expect(calls).toBe(1);
-  });
-
-  it('同一次嘗試回報多次以第一次為準：後面連帶的回報不能把「碼不在清單裡」改成可重打', async () => {
-    let calls = 0;
-    await expect(
-      callWith({ maxRetries: 2, initialDelayMs: 1 }, async () => {
-        calls += 1;
+  it.each([
+    {
+      title: '沒有人回報的失敗一律原樣往外拋，不重打（SDK 層已經重試過的、一般的錯誤都在這裡）',
+      report: () => {},
+      message: () => '不是串流中段的事',
+      expectedCalls: 1,
+    },
+    {
+      title: '回報的碼不在可重試清單裡（HTTP_422 這類）：不重打，原錯誤往外拋（#1437：碼決定重試）',
+      report: () => noteStreamFailure({ code: 'HTTP_422' }),
+      message: () => '請求有問題',
+      expectedCalls: 1,
+    },
+    {
+      title: '同一次嘗試回報多次以第一次為準：後面連帶的回報不能把「碼不在清單裡」改成可重打',
+      report: () => {
         noteStreamFailure({ code: 'HTTP_422' });
         noteStreamFailure(RETRYABLE);
-        throw new Error('x');
-      }),
-    ).rejects.toThrow('x');
-    expect(calls).toBe(1);
-  });
-
-  it('預算用完：總共打 1 + maxRetries 次，最後一次的錯誤原樣往外拋', async () => {
-    let calls = 0;
-    await expect(
-      callWith({ maxRetries: 2, initialDelayMs: 1 }, async () => {
-        calls += 1;
-        noteStreamFailure(RETRYABLE);
-        throw new Error(`第 ${calls} 次`);
-      }),
-    ).rejects.toThrow('第 3 次');
-    expect(calls).toBe(3);
+      },
+      message: () => 'x',
+      expectedCalls: 1,
+    },
+    {
+      title: '預算用完：總共打 1 + maxRetries 次，最後一次的錯誤原樣往外拋',
+      report: () => noteStreamFailure(RETRYABLE),
+      message: (call: number) => `第 ${call} 次`,
+      expectedCalls: 3,
+    },
+  ])('$title', async ({ report, message, expectedCalls }) => {
+    const thrown: Error[] = [];
+    const outcome = await callWith({ maxRetries: 2, initialDelayMs: 1 }, async () => {
+      report();
+      const error = new Error(message(thrown.length + 1));
+      thrown.push(error);
+      throw error;
+    }).catch((error: unknown) => error);
+    expect(outcome).toBe(thrown.at(-1));
+    expect(thrown).toHaveLength(expectedCalls);
   });
 
   it('retryableCodes 是閘門：碼不在清單裡就不重打（原錯誤往外拋）；省略取預設的五碼', async () => {
