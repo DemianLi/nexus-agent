@@ -1,11 +1,10 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { ScriptedChatModel } from '../../scripted-model.js';
 import type { ScriptedTurn } from '../../scripted-model.js';
+import { useTempDirs } from '../../temp-dirs.testkit.js';
 import { L1_CASES } from './cases.js';
 import { measureShippedComposition } from './composition.js';
 import {
@@ -19,10 +18,7 @@ import { l1DatasetVersion, parseL1ResultFile, runL1Trial, startL1ResultFile } fr
 import type { L1Trial } from './run.js';
 import type { L1Case } from './types.js';
 
-const temporary: string[] = [];
-afterEach(() => {
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
+const { tempDir } = useTempDirs();
 
 const byId = (id: string): L1Case => L1_CASES.find((entry) => entry.id === id)!;
 const model = (turns: readonly ScriptedTurn[]) => () => new ScriptedChatModel({ turns });
@@ -126,8 +122,7 @@ function recorded(
 }
 
 function resultOf(rates: Record<string, boolean[]>, tokens = 1000) {
-  const dir = mkdtempSync(join(tmpdir(), 'l1-result-'));
-  temporary.push(dir);
+  const dir = tempDir('l1-result-');
   const ids = Object.keys(rates);
   const writer = startL1ResultFile(dir, {
     argv: ['--run'],
@@ -153,8 +148,7 @@ function resultOf(rates: Record<string, boolean[]>, tokens = 1000) {
 
 describe('結果檔記觀察', () => {
   it('trial 的工具呼叫、參數與最後回覆寫進檔、讀得回來', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'l1-result-'));
-    temporary.push(dir);
+    const dir = tempDir('l1-result-');
     const writer = startL1ResultFile(dir, {
       argv: [],
       dataset: { version: 'v', caseIds: ['cap-todo'] },
@@ -199,8 +193,7 @@ describe('結果檔與報表', () => {
   });
 
   it('沒有 footer 的檔是沒跑完的', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'l1-result-'));
-    temporary.push(dir);
+    const dir = tempDir('l1-result-');
     const writer = startL1ResultFile(dir, {
       argv: [],
       dataset: { version: 'v', caseIds: [] },

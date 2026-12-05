@@ -192,6 +192,7 @@ export type {
   ScopeKey,
 } from './registry.js';
 export {
+  assertLoadableMemoryPath,
   assertLoadableSkillsPath,
   createRegistry,
   pickBoundForCall,

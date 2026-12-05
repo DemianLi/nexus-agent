@@ -12,8 +12,7 @@
  * 免得之後有人把時間搬進系統提示詞時這一檔靜靜變成每次都不同。
  */
 
-import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -28,6 +27,7 @@ import { HARNESS_HOME_ENV } from '../harness-home.js';
 import { loadDefaultPlugins } from '../plugin-config.js';
 import { ScriptedChatModel } from '../scripted-model.js';
 import type { ScriptedTurn } from '../scripted-model.js';
+import { useTempDirs } from '../temp-dirs.testkit.js';
 import { BENCHMARK, BENCHMARK_FILE } from './dataset.js';
 import type { BenchmarkCase } from './dataset.js';
 import { systemPromptVersion } from './result-file.js';
@@ -35,7 +35,7 @@ import { runBenchmarkCase, shippedSystemPrompt } from './runner.js';
 import type { ModelCallRecord } from './runner.js';
 
 const T0 = Date.parse('2026-11-27T01:00:00Z');
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -44,14 +44,10 @@ beforeEach(() => {
 
 afterEach(async () => {
   vi.useRealTimers();
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 function scratch(prefix: string): string {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
-  chmodSync(dir, 0o700);
-  temporary.push(dir);
-  return dir;
+  return tempDir(prefix, { mode: 0o700 });
 }
 
 const WRITE_THEN_READ = BENCHMARK.find((entry) => entry.id === 'write-then-read') as BenchmarkCase;

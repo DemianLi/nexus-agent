@@ -33,6 +33,8 @@ const hostServiceOf = (token: KernelHostService): KernelHostService => ({
   version: token.version,
 });
 
+const memoryService: KernelHostService = { name: 'memory', version: '1.0.0' };
+
 /** 組合行程起來時就提供的服務。名字要在 `composition/kernel_host.rs` 的 `HOST_SERVICES` 表裡。 */
 export const KERNEL_HOST_SERVICES: readonly KernelHostService[] = [
   toolsToken,
@@ -43,6 +45,7 @@ export const KERNEL_HOST_SERVICES: readonly KernelHostService[] = [
   projectionsToken,
   skillSourcesToken,
   commandsToken,
+  memoryService,
 ].map(hostServiceOf);
 
 /**
@@ -65,9 +68,7 @@ export const TREE_HOST_SERVICE_NAMES: readonly string[] = [
 ];
 
 /** Rust `HOST_SERVICES`（`composition/kernel_host.rs`）有、葉子這一側還接不到 handle 的服務，與補它的卡。 */
-export const KERNEL_HOST_SERVICE_GAPS: Readonly<Record<string, string>> = {
-  memory: '#3415：組合模式的樹上沒有 memory 的提供者',
-};
+export const KERNEL_HOST_SERVICE_GAPS: Readonly<Record<string, string>> = {};
 
 /** 內核收的一列：`manifest` 是 `Spec::from_manifest` 的形狀，`config` 是清單上這一列的設定（原樣）。 */
 export interface KernelRow {

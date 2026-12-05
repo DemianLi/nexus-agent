@@ -25,9 +25,8 @@ describe('宿主服務表兩邊對得上（#3459）', () => {
     }
   });
 
-  it('今天的缺口只有 memory，交 #3415', () => {
-    expect(Object.keys(KERNEL_HOST_SERVICE_GAPS)).toEqual(['memory']);
-    expect(KERNEL_HOST_SERVICE_GAPS.memory).toContain('#3415');
+  it('今天沒有缺口', () => {
+    expect(Object.keys(KERNEL_HOST_SERVICE_GAPS)).toEqual([]);
   });
 
   it('TS 這一側宣告提供給內核的服務，Rust 都認得、葉子也都接得到', () => {
