@@ -4161,6 +4161,14 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     if (boundary === undefined) {
       return { answer: successResponse(id, { ok: false, error: { code: 'fork_unavailable' } }) };
     }
+    // 組合行程拿子對話繼承來的核准回頭對來源的日誌檔（`log_port.rs`），所以交出 seed 之前把記憶體裡的尾巴排下去。
+    const live = await threads.get(sourceId)?.catch(() => undefined);
+    try {
+      await live?.pump.sessions.flush(live.pump.sessionLog);
+    } catch (error: unknown) {
+      const reason = error instanceof Error ? error.message : String(error);
+      options.warn?.(`[thread] "${sourceId}" 分叉前排空沒做成，照舊分叉：${reason}`);
+    }
     return {
       fork: { sourceHeader: source.header, seed: childForkSeed(source.events, boundary) },
     };
