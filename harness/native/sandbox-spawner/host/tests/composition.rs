@@ -1376,7 +1376,8 @@ fn approval_lines_in_the_log_are_checked_against_what_was_judged() {
 
     judge(&mut leaf, 16, "c5", "ask", false);
     approve(&mut rig, 3, "someone-else");
-    let forged = asked(11, "a7", "w", "c5") + &decided(12, "a7");
+    let forged =
+        asked(11, "a7", "w", "c5") + &decided(12, "a7") + &decided_as(13, "a7", "rejected");
     append(&mut leaf, 17, forged, false);
 
     let expected = [
@@ -1386,6 +1387,7 @@ fn approval_lines_in_the_log_are_checked_against_what_was_judged() {
         "approval/decided a1 是 allowed-once，但沒收過人的核准",
         "approval/decided a1 沒有開著的詢問",
         "approval/decided a7 是 allowed-once，但沒收過人的核准",
+        "approval/decided a7 沒有開著的詢問",
     ];
     let deadline = Instant::now() + GUARD;
     while mismatches(&rig).len() < expected.len() && Instant::now() < deadline {
@@ -1393,7 +1395,7 @@ fn approval_lines_in_the_log_are_checked_against_what_was_judged() {
     }
     assert_eq!(mismatches(&rig), expected);
     let written = std::fs::read_to_string(log_file(&rig)).unwrap();
-    assert_eq!(written.lines().count(), 1 + 13, "對不上的行照樣寫進日誌");
+    assert_eq!(written.lines().count(), 1 + 14, "對不上的行照樣寫進日誌");
 }
 
 #[test]

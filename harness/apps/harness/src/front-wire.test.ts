@@ -852,16 +852,18 @@ describe('createFrontWireHandler 的核准', () => {
       recordApprovals,
       auth: { authenticate: () => OWNER_PRINCIPAL },
     });
-    const send = (method: string, params: unknown) => {
-      const body = JSON.stringify({ id: 7, method, params });
-      const url = `http://nexus.test/threads/t1/commands/${method}`;
-      const headers = { 'content-type': 'application/json' };
-      return {
+    const post = (path: string, body: string, signal?: AbortSignal) => {
+      const request = new Request(`http://nexus.test/threads/t1/${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
         body,
-        response: handler.handle(new Request(url, { method: 'POST', headers, body })),
-      };
+        ...(signal && { signal }),
+      });
+      return { body, response: handler.handle(request) };
     };
-    return { bodies, upstream, approvals, emit, send };
+    const send = (method: string, params: unknown, signal?: AbortSignal) =>
+      post(`commands/${method}`, JSON.stringify({ id: 7, method, params }), signal);
+    return { bodies, upstream, approvals, emit, post, send };
   }
 
   const approve = { interrupt_id: 'i-1', response: { decisions: [{ type: 'approve' }] } };
@@ -887,6 +889,29 @@ describe('createFrontWireHandler 的核准', () => {
     expect(h.upstream.seen).toHaveLength(0);
   });
 
+  it('等回條時請求中止：照中止的原因丟出去，不回錯誤本文、不轉送', async () => {
+    const h = await setup();
+    const controller = new AbortController();
+    const sent = h.send('input.respond', approve, controller.signal);
+    await vi.waitFor(() => expect(h.approvals).toHaveLength(1));
+    const rejected = expect(sent.response).rejects.toThrow('client gone');
+    controller.abort(new Error('client gone'));
+    await rejected;
+    expect(h.upstream.seen).toHaveLength(0);
+  });
+
+  it.each([
+    ['本文解不開', 'commands/input.respond', '{"id":7,'],
+    ['本文是 null', 'commands/input.respond', 'null'],
+    ['不是指令路由', 'history', JSON.stringify({ params: approve })],
+  ])('%s：原樣轉送，不送核准', async (_name, path, body) => {
+    const h = await setup();
+    const sent = h.post(path, body);
+    expect((await sent.response).status).toBe(200);
+    expect(h.approvals).toEqual([]);
+    expect(h.bodies).toEqual([body]);
+  });
+
   it('沒開 recordApprovals：核准也直接轉送，不送', async () => {
     const h = await setup(false);
     const sent = h.send('input.respond', approve);
@@ -905,6 +930,7 @@ describe('createFrontWireHandler 的核准', () => {
     ['反問的回答', 'input.respond', { interrupt_id: 'i-1', response: { action: 'accept' } }],
     ['批次形', 'input.respond', { ...approve, responses: [] }],
     ['沒有 interrupt_id', 'input.respond', { response: approve.response }],
+    ['沒有 response', 'input.respond', { interrupt_id: 'i-1' }],
     ['別的指令', 'run.start', approve],
   ])('%s：直接轉送，不送核准', async (_name, method, params) => {
     const h = await setup();
