@@ -324,6 +324,13 @@ describe('SupervisorClient', () => {
     await kept;
   });
 
+  it('逐出的 down 也讓那條 thread 在等的 approve 丟錯', async () => {
+    const h = harness();
+    const rejected = expect(h.client.approve('t1', 'i-1')).rejects.toThrow('evicted');
+    h.emit({ type: 'down', threadId: 't1', cause: 'evicted' });
+    await rejected;
+  });
+
   it('approve：請求斷了就不等；控制通道斷了丟 SupervisorGoneError', async () => {
     const h = harness();
     const controller = new AbortController();

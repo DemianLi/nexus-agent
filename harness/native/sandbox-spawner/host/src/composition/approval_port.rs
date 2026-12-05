@@ -326,6 +326,19 @@ mod tests {
     }
 
     #[test]
+    fn a_full_ledger_forgets_the_oldest_approval() {
+        let mut port = asking_port();
+        for n in 0..=MAX_PENDING {
+            port.approved(format!("a{n}").as_bytes());
+        }
+        let line = br#"{"type":"approval/decided","data":{"id":"a0","outcome":"allowed-once"}}"#;
+        assert_eq!(
+            port.ledger.unwrap().record(line).as_deref(),
+            Some("approval/decided a0 是 allowed-once，但沒收過人的核准")
+        );
+    }
+
+    #[test]
     fn a_full_ledger_forgets_the_oldest_judgement() {
         let mut port = asking_port();
         for call in 0..=MAX_PENDING {
