@@ -10,9 +10,6 @@
  */
 
 import { adaptLangGraph } from '@nexus/core';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 import type { SessionRegistry } from '@nexus/core';
 import { createWireClient } from '@nexus/wire';
@@ -22,6 +19,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
 import { WorkspaceFileSearch } from './file-references.js';
 import { ScriptedChatModel } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import type { ThreadAgent } from './wire-handler.js';
@@ -78,11 +76,10 @@ function scriptedAgent(): PumpAgent {
   );
 }
 
-const workspaces: string[] = [];
+const { tempDir } = useTempDirs();
 afterEach(() => {
   executorFault.fail = false;
   vi.restoreAllMocks();
-  for (const dir of workspaces.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 /** 組一份 `ThreadAgent`，每接一樣就記一筆。 */
@@ -201,8 +198,7 @@ describe('thread 組到一半失敗：已接上的要收掉（#1467）', () => {
   });
 
   it('指令執行器建不起來（標題、列檔索引都已接）：四樣都收掉，順序同成功路徑', async () => {
-    const workspace = mkdtempSync(join(tmpdir(), 'nexus-assembly-cleanup-'));
-    workspaces.push(workspace);
+    const workspace = tempDir('nexus-assembly-cleanup-');
     const disposeFileSearch = vi.spyOn(WorkspaceFileSearch.prototype, 'dispose');
     executorFault.fail = true;
     const { handler, client, rigs, warnings } = connect({}, workspace);

@@ -11,14 +11,14 @@
  */
 
 import { execFile } from 'node:child_process';
-import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { chmod, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { useTempDirs } from './temp-dirs.testkit.js';
 import { isAlive, readPidFile, signalPid } from './test-pids.fixture.js';
 
 const run = promisify(execFile);
@@ -66,19 +66,17 @@ if (${JSON.stringify(mode)} === 'tracked') {
 }
 `;
 
-const cleanup: string[] = [];
+const { tempDir } = useTempDirs();
 const leftovers: number[] = [];
-afterEach(async () => {
+afterEach(() => {
   for (const pid of leftovers.splice(0)) signalPid(pid, 'SIGKILL');
-  for (const path of cleanup.splice(0)) await rm(path, { recursive: true, force: true });
 });
 
 const alive = isAlive;
 
 /** 跑一次「serve」到它自己結束；回傳假 rg 的 pid 與「serve」的 stdout。 */
 async function serveThenExit(mode: 'tracked' | 'bare' | 'completed') {
-  const dir = await mkdtemp(join(tmpdir(), 'nexus-rg-host-exit-'));
-  cleanup.push(dir);
+  const dir = tempDir('nexus-rg-host-exit-');
   const fakeRg = join(dir, 'rg');
   await writeFile(fakeRg, FAKE_RG);
   await chmod(fakeRg, 0o755);

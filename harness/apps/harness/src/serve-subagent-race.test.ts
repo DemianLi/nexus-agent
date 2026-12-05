@@ -9,8 +9,6 @@
  * 注意這道縫撞上時，日誌在被拒絕之前已經被續接動過（補結已寫回）——只有第一道（冷讀）做得到一個位元組都不動。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { THREAD_IS_SUBAGENT, WireRejectedError } from '@nexus/wire';
@@ -19,6 +17,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { serveClient } from './fixtures.js';
 import { startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 const closed: string[] = [];
 
@@ -67,12 +66,11 @@ function withoutParent<T extends { parentSession?: unknown }>(header: T): T {
 }
 
 let serve: ScriptedServe | undefined;
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 afterEach(async () => {
   await serve?.close();
   serve = undefined;
   closed.length = 0;
-  for (const dir of temporary.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 
 describe('冷讀與續接之間檔案被換掉：第二次核對', () => {
@@ -80,8 +78,7 @@ describe('冷讀與續接之間檔案被換掉：第二次核對', () => {
     const { writeFile, mkdir } = await import('node:fs/promises');
     const { LEGACY_TWO_FILE_FORMAT_VERSION } = await import('./session-files.fixture.js');
     const { projectKey } = await import('./jsonl-session-store.js');
-    const root = await mkdtemp(join(tmpdir(), 'nexus-serve-subagent-race-'));
-    temporary.push(root);
+    const root = tempDir('nexus-serve-subagent-race-');
     const directory = join(root, projectKey(process.cwd()));
     await mkdir(directory, { recursive: true });
     // 手寫一份舊兩檔：續接時遷成這一版的世代，遷過去的 header 照樣帶 parentSession。

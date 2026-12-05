@@ -21,7 +21,7 @@
  * **零憑證、零外部連線**：模型是腳本，目錄都在 `/var/tmp`。
  */
 
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { PRESENT_TOOL_NAME } from '@nexus/plugin-present';
@@ -34,20 +34,18 @@ import { HARNESS_HOME_ENV } from './harness-home.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import { sessionHeaderOf } from './session-files.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const roots: string[] = [];
+const { tempDir, trackTemp } = useTempDirs();
 let running: RunningServe | undefined;
 
 afterEach(async () => {
   await running?.close();
   running = undefined;
-  await Promise.all(roots.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
-async function scratch(prefix: string): Promise<string> {
-  const dir = await mkdtemp(join('/var/tmp', prefix));
-  roots.push(dir);
-  return dir;
+function scratch(prefix: string): string {
+  return tempDir(prefix, { base: '/var/tmp' });
 }
 
 /** 腳本：第一輪寫一個檔，第二輪交付 `probe.md`，第三輪收尾。 */
@@ -77,10 +75,10 @@ interface Fixture {
 
 /** 三個目錄：`--workspace` 的 D，與 A、B 各自的根 X、Y；X、Y 各有 `probe.md` 與只有自己有的檔。 */
 async function fixture(): Promise<Fixture> {
-  const home = await scratch('nexus-root-per-thread-home-');
-  const launch = await scratch('nexus-root-per-thread-d-');
-  const x = await scratch('nexus-root-per-thread-x-');
-  const y = await scratch('nexus-root-per-thread-y-');
+  const home = scratch('nexus-root-per-thread-home-');
+  const launch = scratch('nexus-root-per-thread-d-');
+  const x = scratch('nexus-root-per-thread-x-');
+  const y = scratch('nexus-root-per-thread-y-');
   await mkdir(join(x, 'src'));
   await writeFile(join(x, 'probe.md'), 'X-CONTENT', 'utf8');
   await writeFile(join(x, '/only-x.txt'), 'x', 'utf8');
@@ -95,7 +93,7 @@ async function start(
   log: (line: string) => void = () => undefined,
 ) {
   const patch = join(fx.home, '..', `${fx.home.split('/').pop()}.patch.yml`);
-  roots.push(patch);
+  trackTemp(patch);
   await writeFile(patch, SCRIPT, 'utf8');
   running = (await runServe({
     argv: ['--port', '0', '--workspace', fx.launch, '--patch', patch],
@@ -180,7 +178,7 @@ describe('可寫根逐條 thread：A 回 X、B 回 Y（兩個都不是 --workspa
 describe('續接守衛跟這條 thread 的根比，不跟 --workspace 的 D 比', () => {
   it('header 記 X、這一次函式回 X：接得回來；回 Z：擋下，專用碼不帶路徑，serve 的日誌指名 X 與 Z', async () => {
     const fx = await fixture();
-    const other = await scratch('nexus-root-per-thread-z-');
+    const other = scratch('nexus-root-per-thread-z-');
     const first = await start(fx, () => fx.x);
     await runScript(first, 'a');
     // 前提：header 真的記了 X（沒記的日誌照設計放行，下面證不了東西）。

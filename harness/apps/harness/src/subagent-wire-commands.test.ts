@@ -10,9 +10,6 @@
  * **零憑證、零外部連線**：模型是 `ScriptedChatModel`。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { tool } from '@langchain/core/tools';
 import { MemorySaver } from '@langchain/langgraph';
 import { HUMAN_MESSAGE_LIMIT_CHARS } from '@nexus/core';
@@ -35,6 +32,7 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import { emptyCommandPoint, loopbackRequest, noSessions, TEST_BROWSER_AUTH } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 import { createWireHandler } from './wire-handler.js';
 import type { WireHandler } from './wire-handler.js';
 import { composeAttachSessions } from './session-attach.js';
@@ -370,11 +368,9 @@ describe('替身控制面：wire 這一層', () => {
 
 describe('真組裝：從 wire 對背景子代理傳話、單獨停', () => {
   let dir: string;
-  beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), 'nexus-subagent-wire-'));
-  });
-  afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
+  const { tempDir } = useTempDirs();
+  beforeEach(() => {
+    dir = tempDir('nexus-subagent-wire-');
   });
 
   const delegate: ScriptedTurn = {

@@ -12,9 +12,6 @@
  * @see [#89](https://github.com/DemianLi/nexus-agent/issues/89)
  */
 
-import { once } from 'node:events';
-import { createServer } from 'node:http';
-
 import type { Event } from '@nexus/wire';
 import { createWireClient } from '@nexus/wire';
 import { buildForkSeed, SessionLog, SessionRegistry } from '@nexus/core';
@@ -32,6 +29,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { DISABLED_FEEDBACK_WARNING } from './agent-factory.js';
 import { runTurn } from './cli.js';
 import { createCliAgent } from './assembly-root.js';
+import { listenHttp } from './fake-openai.testkit.js';
 import {
   TEST_BROWSER_AUTH,
   loopbackRequest,
@@ -319,7 +317,7 @@ describe('遙測接線：web 那條路', () => {
 /** 起一個收 `/v1/logs` 的假 collector，只記原始 body。 */
 async function mockCollector(): Promise<{ url: string; bodies: string[]; close: () => void }> {
   const bodies: string[] = [];
-  const server = createServer((request, response) => {
+  const { server, origin } = await listenHttp((request, response) => {
     const chunks: Buffer[] = [];
     request.on('data', (chunk: Buffer) => void chunks.push(chunk));
     request.on('end', () => {
@@ -327,12 +325,8 @@ async function mockCollector(): Promise<{ url: string; bodies: string[]; close: 
       response.writeHead(200, { 'content-type': 'application/json' }).end('{}');
     });
   });
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const address = server.address();
-  if (address === null || typeof address === 'string') throw new Error('沒有拿到 port');
   return {
-    url: `http://127.0.0.1:${address.port}/v1/logs`,
+    url: `${origin}/v1/logs`,
     bodies,
     close: () => {
       server.close();

@@ -20,9 +20,7 @@
  * **零憑證、零外部連線**：模型是腳本，工作區是暫存目錄。
  */
 
-import { appendFile, mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { appendFile } from 'node:fs/promises';
 
 import { tool } from '@langchain/core/tools';
 import type { PluginEntry, SessionEvent, SessionRegistry } from '@nexus/core';
@@ -30,7 +28,7 @@ import { loggedMessageId } from '@nexus/core';
 import { ASK_USER_QUESTION_TOOL_NAME } from '@nexus/plugin-ask-user';
 import type { ConversationEntry, Event } from '@nexus/wire';
 import { answerResponse, createWireClient, emptyConversation, reduceAll } from '@nexus/wire';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { createCliAgent } from './assembly-root.js';
@@ -41,6 +39,7 @@ import {
   withScriptedModel,
 } from './fixtures.js';
 import type { ScriptedTurn } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 import { createWireHandler } from './wire-handler.js';
 
 const shipped = await shippedPlugins();
@@ -59,11 +58,7 @@ const DAYS = [{ label: '週一' }, { label: '週二' }];
 const FIRST = '先慢慢查一下。';
 const SECOND = '查好了。';
 
-const roots: string[] = [];
-afterEach(async () => {
-  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
-});
-
+const { tempDir } = useTempDirs();
 const SLOW: PluginEntry = {
   plugin: {
     name: 'slow-lookup',
@@ -95,8 +90,7 @@ interface Outcome {
  *   {@link WAIT_MS}，再拿它的回傳值回答那一顆。
  */
 async function run(turns: readonly ScriptedTurn[], answer?: () => unknown): Promise<Outcome> {
-  const root = await mkdtemp(join(tmpdir(), 'nexus-entry-time-'));
-  roots.push(root);
+  const root = tempDir('nexus-entry-time-');
   const built = await createCliAgent(
     { live: false, workspace: root },
     withScriptedModel([...shipped, SLOW], turns),

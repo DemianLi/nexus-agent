@@ -3,8 +3,6 @@
  * SDK 流水線在套件的 `index.test.ts`。
  */
 
-import { once } from 'node:events';
-import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 
 import { createRegistry, loadPlugins, SESSION_TELEMETRY_SERVICE } from '@nexus/core';
@@ -12,6 +10,7 @@ import type { SessionTelemetryRecord, SessionTelemetryService } from '@nexus/cor
 import type { SessionTelemetryBackend, TelemetryRecord } from '@nexus/plugin-telemetry-otel';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { listenHttp } from './fake-openai.testkit.js';
 import { createTelemetryOtelPlugin, telemetryOtelPlugin } from './telemetry-otel.fixture.js';
 
 const servers: Server[] = [];
@@ -25,16 +24,12 @@ afterEach(() => {
 
 /** 只收下請求的假 collector。 */
 async function mockCollector(): Promise<{ url: string }> {
-  const server = createServer((request, response) => {
+  const { server, origin } = await listenHttp((request, response) => {
     request.resume();
     request.on('end', () => response.writeHead(200).end('{}'));
   });
   servers.push(server);
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const address = server.address();
-  if (address === null || typeof address === 'string') throw new Error('沒有拿到 port');
-  return { url: `http://127.0.0.1:${address.port}/v1/logs` };
+  return { url: `${origin}/v1/logs` };
 }
 
 describe('plugin 這一層', () => {

@@ -7,9 +7,7 @@
  * 做法同 `live-model-retry-events.test.ts`：真的 `createLiveModel` 放進 `retryModelCall`／真的 `createNexusAgent` 跑，對手方是本機假端點。
  */
 
-import { createServer } from 'node:http';
-import type { IncomingMessage, Server, ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import { MemorySaver } from '@langchain/langgraph';
 import { retryModelCall } from '@nexus/core';
@@ -17,12 +15,13 @@ import type { SessionEvent, SessionEventMap } from '@nexus/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
+import { listenHttp, replyCompletion } from './fake-openai.testkit.js';
 import { createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
 import { LOCAL_CAPACITY_CODE, RequestGate } from './request-gate.js';
 import { liveModelConfigSchema, streamRetryOptionsOf } from './settings/live-model.js';
 import { ThreadPump } from './thread-pump.js';
 
-let server: Server;
+let upstream: Awaited<ReturnType<typeof listenHttp>>;
 let baseUrl: string;
 /** 到端點的請求，依序記下是誰（訊息文字）。 */
 let arrivals: string[];
@@ -35,7 +34,7 @@ beforeEach(async () => {
   firstIs429 = false;
   savedKey = process.env[LIVE_API_KEY_ENV];
   process.env[LIVE_API_KEY_ENV] = 'nvapi-test-value-not-a-real-key';
-  server = createServer((request: IncomingMessage, response: ServerResponse) => {
+  upstream = await listenHttp((request: IncomingMessage, response: ServerResponse) => {
     const chunks: Buffer[] = [];
     request.on('data', (chunk: Buffer) => chunks.push(chunk));
     request.on('end', () => {
@@ -49,30 +48,16 @@ beforeEach(async () => {
         response.end(JSON.stringify({ error: { message: 'Rate limit reached', code: 'x' } }));
         return;
       }
-      response.writeHead(200, { 'content-type': 'application/json' });
-      response.end(
-        JSON.stringify({
-          id: 'r',
-          object: 'chat.completion',
-          created: 0,
-          model: 'fake',
-          choices: [
-            { index: 0, message: { role: 'assistant', content: '好' }, finish_reason: 'stop' },
-          ],
-          usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-        }),
-      );
+      replyCompletion(response, { id: 'r', content: '好' });
     });
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-  baseUrl = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/v1`;
+  baseUrl = upstream.baseUrl;
 });
 
 afterEach(async () => {
   if (savedKey === undefined) delete process.env[LIVE_API_KEY_ENV];
   else process.env[LIVE_API_KEY_ENV] = savedKey;
-  server.closeAllConnections();
-  await new Promise<void>((resolve) => server.close(() => resolve()));
+  await upstream.close({ closeAllConnections: true });
 });
 
 const config = (maxRetries: number, initialDelayMs: number) =>

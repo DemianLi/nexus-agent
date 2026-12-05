@@ -6,14 +6,14 @@
  * 掃描間隔縮到 20 ms；「2 秒內」與「續上的不切」用真的 `EmbedSessionCookies`，前者再加真的對應表檔。
  */
 
-import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { commandPath, EMBED_PATH_PREFIX, historyPath, streamPath } from '@nexus/wire';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createNexusAgent } from '../agent-factory.js';
+import { useTempDirs } from '../temp-dirs.testkit.js';
 import { memoryAudit } from './audit.fixture.js';
 import { EMBED_IDENTITIES_FILE, EmbedIdentityTable } from './identities.js';
 import type { ThreadProfile } from './profile.js';
@@ -46,12 +46,11 @@ const WHO: Readonly<Record<string, WirePrincipal>> = {
   bob: BOB,
 };
 
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 const handlers: ReturnType<typeof createWireHandler>[] = [];
 
 afterEach(async () => {
   await Promise.all(handlers.splice(0).map((handler) => handler.close().catch(() => undefined)));
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 async function realAgent(
@@ -233,8 +232,7 @@ describe('掃描切掉驗不過的下行', () => {
   });
 
   it('從對應表拿掉之後 2 秒內切掉（真的 cookie、真的表檔，掃描間隔用出廠的 1 秒）', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'nexus-embed-revoke-'));
-    temporary.push(dir);
+    const dir = tempDir('nexus-embed-revoke-');
     const file = join(dir, EMBED_IDENTITIES_FILE);
     const mapping = { embedder: 'crm', subject: 'alice', userId: 'alice' };
     writeFileSync(file, JSON.stringify({ version: 1, mappings: [mapping] }), { mode: 0o600 });

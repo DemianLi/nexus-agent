@@ -10,10 +10,6 @@
  * 祖先被刪之後外溢內容還找不找得到，在 [`fork-stash-deleted.test.ts`](./fork-stash-deleted.test.ts)。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
 import { emptyConversation, reduceAll } from '@nexus/wire';
 import type { ConversationEntry, WireClient } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -23,20 +19,14 @@ import type { ScriptedTurn } from './scripted-model.js';
 import { startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
 import { findSession } from './session-files.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 const opened: ScriptedServe[] = [];
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 
 afterEach(async () => {
   for (const serve of opened.splice(0)) await serve.close();
-  for (const dir of temporary.splice(0)) await rm(dir, { recursive: true, force: true });
 });
-
-async function tempDir(prefix: string): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), prefix));
-  temporary.push(dir);
-  return dir;
-}
 
 /** 每條 thread 各吃一份腳本、從第一輪開始，所以回覆照輪次編號就分得出是第幾輪。 */
 const TURNS: readonly ScriptedTurn[] = [
@@ -54,9 +44,9 @@ interface Rig {
 
 /** 一組落盤目錄與已刪除存放區，可以重複起、收同一台 serve。 */
 async function rig(): Promise<Rig> {
-  const root = await tempDir('nexus-fork-del-log-');
-  const deleted = await tempDir('nexus-fork-del-store-');
-  const workspace = await tempDir('nexus-fork-del-ws-');
+  const root = tempDir('nexus-fork-del-log-');
+  const deleted = tempDir('nexus-fork-del-store-');
+  const workspace = tempDir('nexus-fork-del-ws-');
   let current: ScriptedServe | undefined;
   return {
     root,

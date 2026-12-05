@@ -6,9 +6,6 @@
  * **零憑證、零外部連線**：模型是 `ScriptedChatModel`。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { tool } from '@langchain/core/tools';
 import type { PluginEntry } from '@nexus/core';
 import type { ToolCallStep } from '@nexus/core';
@@ -18,7 +15,7 @@ import {
   withToolCallStep,
   wrapToolCallWith,
 } from '@nexus/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
@@ -27,6 +24,7 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import { PrunedMemorySaver } from './pruned-memory-saver.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 import { ThreadPump } from './thread-pump.js';
 
 const ROOT_THREAD = 'tid-root';
@@ -65,11 +63,9 @@ const call = (name: string, args: Record<string, unknown>): ScriptedTurn => ({
 });
 
 let dir: string;
-beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'nexus-thread-id-'));
-});
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
+const { tempDir } = useTempDirs();
+beforeEach(() => {
+  dir = tempDir('nexus-thread-id-');
 });
 
 /**

@@ -16,14 +16,13 @@
 
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
 import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { listenHttp, sseChunk } from './fake-openai.testkit.js';
 import { foldTurn, serveClient } from './fixtures.js';
 import { DEFAULT_LIVE_MODEL_ENTRY, LIVE_API_KEY_ENV } from './live-model.js';
 import { runServe } from './serve-run.js';
@@ -34,7 +33,7 @@ const REPORTED_PROMPT_TOKENS = 40_000;
 
 async function startUsageEndpoint(): Promise<{ server: Server; baseUrl: string }> {
   let next = 0;
-  const server = createServer((request, response) => {
+  const { server, baseUrl } = await listenHttp((request, response) => {
     const chunks: Buffer[] = [];
     request.on('data', (chunk: Buffer) => chunks.push(chunk));
     request.on('end', () => {
@@ -43,14 +42,8 @@ async function startUsageEndpoint(): Promise<{ server: Server; baseUrl: string }
       // 每次回應的 id 都不同：同 id 的 AI 訊息會被 reducer 取代。
       const id = `chatcmpl-anchor-${String(next)}`;
       const model = typeof body.model === 'string' ? body.model : 'unknown';
-      const frame = (payload: Record<string, unknown>): string =>
-        `data: ${JSON.stringify({
-          id,
-          object: 'chat.completion.chunk',
-          created: 1_790_000_000,
-          model,
-          ...payload,
-        })}\n\n`;
+      const frame = (payload: Parameters<typeof sseChunk>[1]): string =>
+        sseChunk({ id, model, created: 1_790_000_000 }, payload);
       response.writeHead(200, { 'content-type': 'text/event-stream' });
       response.write(
         frame({
@@ -74,9 +67,7 @@ async function startUsageEndpoint(): Promise<{ server: Server; baseUrl: string }
       response.end('data: [DONE]\n\n');
     });
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address() as AddressInfo;
-  return { server, baseUrl: `http://127.0.0.1:${String(port)}/v1` };
+  return { server, baseUrl };
 }
 
 describe('serve：帳是這台 server 的，不是一條 thread 的', () => {

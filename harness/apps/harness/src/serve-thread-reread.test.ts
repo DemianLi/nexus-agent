@@ -9,8 +9,7 @@
  * 量具是一顆插進清單的假插件：每次 `apply` 把拿到的設定寫進一個見證檔，模組被求值一次就在另一個見證檔記一筆。
  */
 
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -34,14 +33,14 @@ import {
   startServeUnderTest,
 } from './serve-under-test.fixture.js';
 import type { ServeUnderTest } from './serve-under-test.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 let running: ServeUnderTest | undefined;
 
 afterEach(async () => {
   await running?.close();
   running = undefined;
-  for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
 interface Home {
@@ -67,8 +66,7 @@ interface Home {
  * 一個私有的 harness home，裡面放那顆假插件。`failUnlessOk` 為真時，設定裡沒有 `ok: true` 就在 `apply` 裡拋。
  */
 function home(failUnlessOk = false): Home {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-thread-reread-'));
-  temporary.push(dir);
+  const dir = tempDir('nexus-thread-reread-');
   chmodSync(dir, 0o700);
   const appliedPath = join(dir, 'applied.txt');
   const evaluatedPath = join(dir, 'evaluated.txt');

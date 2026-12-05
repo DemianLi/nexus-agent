@@ -7,19 +7,19 @@
 
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 const serveEntry = fileURLToPath(new URL('./serve.ts', import.meta.url));
 const harnessDir = fileURLToPath(new URL('../', import.meta.url));
 
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 let running: RunningServe | undefined;
 let child: ChildProcess | undefined;
 
@@ -32,12 +32,10 @@ afterEach(async () => {
   child = undefined;
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
-  for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
 function privateDir(): string {
-  const root = mkdtempSync(join(tmpdir(), 'nexus-serve-log-format-'));
-  temporary.push(root);
+  const root = tempDir('nexus-serve-log-format-');
   chmodSync(root, 0o700);
   return root;
 }
