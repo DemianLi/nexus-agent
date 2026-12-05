@@ -438,3 +438,47 @@ export function reportsFromResult(result: ParsedEvalResult): readonly TierReport
     outcomes: result.outcomes.filter((entry) => entry.model === tier.label).map((e) => e.outcome),
   }));
 }
+
+// ───────────────────────── 逐 trial 的結果檔（`eval:l1`、`eval:tau2`） ─────────────────────────
+
+type TrialTool = 'eval:l1' | 'eval:tau2';
+
+/**
+ * 建檔並寫 header（`type`、`formatVersion`、`tool`、`startedAt`、`provenance`，接著是 `header` 的欄位），之後逐筆 append trial。
+ * 檔名是 `<l1|tau2>-<開始時間>.jsonl`；檔案已經存在就拋。`finish` 寫 footer（`finishedAt`、筆數，接著是 `extra`），回傳筆數。
+ */
+export function startTrialFile<T extends object, F extends object>(
+  dir: string | undefined,
+  tool: TrialTool,
+  formatVersion: number,
+  header: object,
+) {
+  const resolved = dir ?? defaultResultDir();
+  mkdirSync(resolved, { recursive: true });
+  const startedAt = new Date().toISOString();
+  const stamp = startedAt.replace(/[:.]/g, '-');
+  // session-file-exempt: eval:l1 與 eval:tau2 的結果檔，不是會話日誌。
+  const path = join(resolved, `${tool.slice('eval:'.length)}-${stamp}.jsonl`);
+  const full = {
+    type: 'header',
+    formatVersion,
+    tool,
+    startedAt,
+    provenance: readGitProvenance(),
+    ...header,
+  };
+  writeFileSync(path, `${JSON.stringify(full)}\n`, { flag: 'wx' });
+  let count = 0;
+  return {
+    path,
+    append(sample: number, trial: T): void {
+      appendFileSync(path, `${JSON.stringify({ type: 'trial', sample, ...trial })}\n`);
+      count += 1;
+    },
+    finish(extra: F): number {
+      const footer = { type: 'footer', finishedAt: new Date().toISOString(), trials: count };
+      appendFileSync(path, `${JSON.stringify({ ...footer, ...extra })}\n`);
+      return count;
+    },
+  };
+}
