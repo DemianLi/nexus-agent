@@ -68,6 +68,7 @@ import { createApprovalChannelProvider } from '@nexus/approval-channel/provider'
 import { createCommandsProvider } from '@nexus/commands/provider';
 import type { CommandEntry, CommandsProviderHandle } from '@nexus/commands/provider';
 import {
+  assertLoadableMemoryPath,
   checkpointSession,
   concludeTurn,
   SESSION_TELEMETRY_SERVICE,
@@ -516,6 +517,8 @@ export class PluginTree {
   #kernelMode = false;
   #bridgeLater = false;
   #kernelSink: KernelSink | undefined;
+  /** 組合模式下核心掛的列登記的 `memory` 來源，照登記順序；同一路徑不去重，跟 core 的 `registry.memory` 一致。 */
+  readonly #kernelMemorySources: { readonly source: string; readonly path: string }[] = [];
   readonly #kernelApplied = new Map<string, Set<number>>();
   readonly #kernelFailed = new Map<string, string>();
   readonly #kernelRejected = new Map<string, string>();
@@ -603,6 +606,11 @@ export class PluginTree {
   hostKernel(options: { readonly bridgeLater?: boolean } = {}): void {
     this.#kernelMode = true;
     this.#bridgeLater = options.bridgeLater === true;
+  }
+
+  /** 這棵樹開著組合模式（{@link hostKernel}）。 */
+  get composition(): boolean {
+    return this.#kernelMode;
   }
 
   /**
@@ -795,6 +803,29 @@ export class PluginTree {
   adoptKernelSkillSource(rowId: string, path: string): () => void {
     if (!this.#kernelMode) throw new Error(`${rowId} 不是核心掛的列：這棵樹沒開組合模式`);
     return this.#skillSources.adopt(treeId(rowId), path);
+  }
+
+  /** 替核心掛上的那一列登記一條 `memory` 來源：歸屬是那一列，路徑格式在這裡就驗。 @returns 收回這一筆的函式。 */
+  adoptKernelMemorySource(rowId: string, path: string): () => void {
+    if (!this.#kernelMode) throw new Error(`${rowId} 不是核心掛的列：這棵樹沒開組合模式`);
+    const entry = { source: treeId(rowId), path };
+    assertLoadableMemoryPath(path, { id: entry.source, name: rowId });
+    this.#kernelMemorySources.push(entry);
+    return () => {
+      const index = this.#kernelMemorySources.indexOf(entry);
+      if (index >= 0) this.#kernelMemorySources.splice(index, 1);
+    };
+  }
+
+  /** 核心掛上的那一列現在登記著的 `memory` 來源（診斷與測試用）。 */
+  kernelMemorySources(rowId: string): readonly string[] {
+    return this.#memorySourcesOf(treeId(rowId));
+  }
+
+  #memorySourcesOf(source: string): readonly string[] {
+    return this.#kernelMemorySources
+      .filter((entry) => entry.source === source)
+      .map((entry) => entry.path);
   }
 
   /** 替核心掛上的那一列登記一個命令：歸屬是那一列。 @returns 收回這一筆的函式。 */
@@ -1489,6 +1520,7 @@ export class PluginTree {
       projections: [],
       // 技能來源路徑由 `#assignSkillSources` 在所有列的結果都有了之後再分。
       skillSources: [],
+      memorySources: this.#memorySourcesOf(id),
       // 命令定義與宿主取的服務也一樣（`#assignCommands`、`#assignServices`）。
       commands: [],
       services: [],
@@ -1808,6 +1840,8 @@ export async function mountDetached(mount: DetachedMount): Promise<RowContributi
           .entries()
           .filter((entry) => entry.source === mount.id)
           .map((entry) => entry.path),
+        // 沒有樹的路徑不接 `memory` 服務：相容層的列直接呼叫 `registry.memory`。
+        memorySources: [],
         commands: commands
           .entries()
           .filter((entry) => entry.source === mount.id)

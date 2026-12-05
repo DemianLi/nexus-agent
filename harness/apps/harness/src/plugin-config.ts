@@ -738,11 +738,18 @@ export function serveShippedConfigPath(): string {
  * 旁邊一個 `0664` 的檔被改內容；要逐檔檢查得掛 loader hook，那是另一張卡的事。所以放 plugin 的目錄要整個
  * 私有（`docs/operations.md`）。
  *
+ * **帶 `NexusPlugin` 形 default 的 v2 模組**（今天是 `@nexus/plugin-memory`）分兩路：單進程的樹上沒有它要的提供者，走相容層的外殼；
+ * 組合模式有宿主服務，照 v2 列走。
+ *
  * @param entry - 驗過的一列。
+ * @param composition - 這一次讀清單的樹開著組合模式。
  * @returns 可以放進 `loadPlugins` 的條目。
  * @throws {PluginConfigError} 模組檔別人動得了、模組載不起來，或它匯出的東西不是一顆 plugin。
  */
-export async function resolveEntryModule(entry: ConfigEntry): Promise<PluginEntry> {
+export async function resolveEntryModule(
+  entry: ConfigEntry,
+  composition = false,
+): Promise<PluginEntry> {
   if (entry.name.startsWith('file:')) {
     assertPrivateModule(entry);
     // **import 之前**判：不相容的模組主體一行都沒跑（#1137）。掉的只有這一列，訊息指名 `套件@版本`、範圍與執行中的版本。
@@ -762,10 +769,8 @@ export async function resolveEntryModule(entry: ConfigEntry): Promise<PluginEntr
     );
   }
   // Include 的允許名單從走 `bridgeEntry` 的列（`isBridgeEntry`）算出來，所以兩邊不會漂移。
-  if (
-    isFunctionPluginModule(module) &&
-    !(isV2Module(module) && isPluginShaped(module['default']))
-  ) {
+  const compatShell = !composition && isV2Module(module) && isPluginShaped(module['default']);
+  if (isFunctionPluginModule(module) && !compatShell) {
     return bridgeEntry(entry, module);
   }
   const exported = (module['default'] ?? module) as unknown;
@@ -954,6 +959,9 @@ const FOLD_STEPS = [
   // 格式與重名在樹上的提供者登記時就驗過了，這一層的 `NamedEntries` 只是第二道（相容層的列也走它）。
   foldStep(['skillSources'], (registry, { skillSources }) => {
     for (const path of skillSources) registry.skills.addSource(path);
+  }),
+  foldStep(['memorySources'], (registry, { memorySources }) => {
+    for (const path of memorySources) registry.memory.addSource(path);
   }),
   // 命令走 `registry.commands.register`（照登記順序；名字格式與重名在樹上的提供者登記時就驗過了，這一層的 `NamedEntries` 是
   // 第二道，相容層的列也走它——樹上的命令跟相容層的命令撞名要到這裡才掉，#1456 已知的縫）。
@@ -1635,7 +1643,7 @@ async function loadPluginConfigOnce(
   const loadedAt: number[] = [];
   for (const [position, row] of entries.entries()) {
     try {
-      loaded.push({ row, entry: await resolveEntryModule(row) });
+      loaded.push({ row, entry: await resolveEntryModule(row, tree?.composition) });
       loadedAt.push(position);
     } catch (error) {
       if (error instanceof PluginModuleAccessError || !(error instanceof PluginConfigError)) {

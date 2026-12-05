@@ -91,6 +91,8 @@ const QUESTIONS = [
 ];
 const WORKSPACE_FILE = 'report.md';
 const AGENTS_TEXT = '內核整合測試的工作區規矩。';
+const MEMORY_TEXT = '內核整合測試的工作區記憶。';
+const MEMORY_CONFIG = { sources: ['/shared/MEMORY.md'] };
 const SKILL_NAME = 'deploy';
 const SKILL_BODY = '內核整合測試的部署步驟。';
 const SKILL_FILES = {
@@ -135,6 +137,7 @@ interface RosterEntry {
   readonly companions?: readonly string[];
   readonly projections?: readonly string[];
   readonly skillSources?: readonly string[];
+  readonly memorySources?: readonly string[];
   readonly turns: readonly ScriptedTurn[];
   readonly workspace?: Readonly<Record<string, string>>;
   call(context: CallContext): Promise<void>;
@@ -375,6 +378,18 @@ const ROSTER: readonly RosterEntry[] = [
     },
   },
   {
+    id: 'memory',
+    config: MEMORY_CONFIG,
+    listRow: `- insert:\n    - id: memory\n      name: '@nexus/plugin-memory'\n      config: ${JSON.stringify(MEMORY_CONFIG)}\n`,
+    memorySources: MEMORY_CONFIG.sources,
+    turns: [{ content: '好。' }],
+    workspace: { 'MEMORY.md': MEMORY_TEXT },
+    async call({ say, logText }) {
+      await say('照記憶做事');
+      expect(await logText()).toContain(MEMORY_TEXT);
+    },
+  },
+  {
     id: 'skills',
     skillSources: [DEFAULT_SKILLS_SOURCE],
     turns: [{ content: '好。' }],
@@ -483,7 +498,7 @@ describe.skipIf(BIN === undefined)(
           await entry.call(context);
           await until(
             `${entry.id} 在內核判 Active`,
-            () => new RegExp(`${entry.id} Loading → Active`).test(paired.compositionLog()),
+            () => paired.compositionLog().includes(`內核：${entry.id} Loading → Active`),
             () => `${paired.compositionLog()}\n${paired.leafLog()}`,
           );
           expect(paired.compositionLog()).not.toMatch(
@@ -576,21 +591,6 @@ describe.skipIf(BIN === undefined)(
       await events.return?.(undefined);
       expect(state.pendings).toEqual([]);
       expect(await logTextOf(paired)).toContain(DELEGATED_CALLER_MESSAGE);
-    });
-
-    it('memory 在組合模式下停在等待：不拋、對話照常，也沒有判 Active（交 #3415）', async () => {
-      const paired = await startPaired({
-        turns: [{ content: '好。' }],
-        extraRows: `${shippedRows.map((entry) => `- id: ${entry.id}\n  disabled: true\n`).join('')}- insert:\n    - id: memory\n      name: '@nexus/plugin-memory'\n`,
-      });
-      opened.push(paired);
-      const events = await paired.client.openEvents(paired.thread);
-      await paired.client.runStart(paired.thread, '你好');
-      const state = await foldTurn(events);
-      await events.return?.(undefined);
-      expect(state.entries.some((entry) => entry.kind === 'ai')).toBe(true);
-      expect(paired.compositionLog()).not.toMatch(/memory.*(Active|Failed|ApplyFailed)/);
-      expect(paired.leafLog()).not.toContain('這個葉子沒有 memory');
     });
   },
 );
@@ -696,7 +696,7 @@ describe.skipIf(BIN === undefined)(
         expect(mounted.dropped).toEqual([]);
         await until(
           `${entry.id} 在內核判 Active`,
-          () => new RegExp(`${entry.id} Loading → Active`).test(one.composition.log()),
+          () => one.composition.log().includes(`內核：${entry.id} Loading → Active`),
           () => `${one.composition.log()}\n${one.logs.join('\n')}`,
         );
         if (entry.tool !== undefined) {
@@ -707,6 +707,7 @@ describe.skipIf(BIN === undefined)(
         }
         expect(one.root.tree.kernelResultListeners(entry.id)).toBe(entry.resultListeners ?? 0);
         expect(one.root.tree.kernelGates(entry.id)).toBe(entry.gates ?? 0);
+        expect(one.root.tree.kernelMemorySources(entry.id)).toEqual(entry.memorySources ?? []);
         expect(one.root.tree.kernelRegistrations(entry.id)).toEqual({
           projections: entry.projections ?? [],
           skillSources: entry.skillSources ?? [],
@@ -726,6 +727,7 @@ describe.skipIf(BIN === undefined)(
         expect(one.root.tree.kernelPreSteps(entry.id)).toEqual([]);
         expect(one.root.tree.kernelResultListeners(entry.id)).toBe(0);
         expect(one.root.tree.kernelGates(entry.id)).toBe(0);
+        expect(one.root.tree.kernelMemorySources(entry.id)).toEqual([]);
         expect(one.root.tree.kernelRegistrations(entry.id)).toEqual({
           projections: [],
           skillSources: [],
