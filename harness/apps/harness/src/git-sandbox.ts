@@ -1,5 +1,5 @@
 /**
- * workspace-changes 的 git 怎麼起（[#1946](https://github.com/DemianLi/nexus-agent/issues/1946)）：插件定 {@link GitStarter}，這裡把它接到
+ * workspace-changes 的 git 怎麼起：插件定 {@link GitStarter}，這裡把它接到
  * 工具接縫。會話是 `danger-full-access` 時用全權（不上 Landlock，網路照擋），每次都讀當下的模式；其餘一律 `workspace-write`，寫根只有
  * 私有目錄。git 不是模型呼叫的工具，`read-only` 的會話也要拍快照。
  *
@@ -221,8 +221,6 @@ async function configFiles(
  * 這一次 git 的讀根。
  *
  * @param launch - 問全域設定用的工具接縫。
- * @param executable - git 的路徑。
- * @param cwd - 工作目錄。
  * @param workspace - 工作區根：這底下的檔是模型寫得到的。
  * @param env - 給 git 的環境：它用這份環境找全域設定。
  * @returns 讀根；問不到全域設定、或 repo 根包住 `$HOME` 時回失敗原因。後者給了讀權就是整個 home，不給又讀不到上層的 `.gitignore`，被忽略的檔會進快照。
@@ -266,9 +264,7 @@ const outcome = (result: ToolResult): GitOutcome =>
  * 沙箱不可用時 recorder 不講話（那一輪留 `failed`，下一輪重試），這裡講一次；起成過之後再壞會再講一次。spawner 重起的過程另有監控的 log。
  *
  * @param mode - 會話當下的模式。
- * @param workspace - 工作區根。
  * @param launcher - 工具接縫，省略是產品那一支。
- * @param report - 診斷往哪裡講。
  */
 export function createGitStarter(
   mode: () => SandboxMode,

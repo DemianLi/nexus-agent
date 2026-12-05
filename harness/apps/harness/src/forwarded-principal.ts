@@ -1,5 +1,5 @@
 /**
- * per-thread 下前台轉給對話行程的身分（[#2341](https://github.com/DemianLi/nexus-agent/issues/2341)）。
+ * per-thread 下前台轉給對話行程的身分。
  *
  * 登入只在前台：前台驗過 cookie 之後，把驗出來的身分放進 {@link PRINCIPAL_HEADER} 往下傳，對話行程照它做嵌入版的擁有者檢查。
  * **信任邊界**：
@@ -22,7 +22,7 @@ export const PRINCIPAL_HEADER = 'x-nexus-principal';
 export const EMBED_REFUSED_HEADER = 'x-nexus-embed-refused';
 
 /**
- * 前台停准入之後轉送的請求帶這個標頭（值 `1`），對話行程照它把**這一個請求**當成停准入（`WireHandlerOptions.frontClosing`，#1787）。
+ * 前台停准入之後轉送的請求帶這個標頭（值 `1`），對話行程照它把**這一個請求**當成停准入（`WireHandlerOptions.frontClosing`）。
  * 信任邊界同 {@link PRINCIPAL_HEADER}：客戶端帶來的由前台刪掉，只有對話行程的 socket 讀。
  */
 export const FRONT_CLOSING_HEADER = 'x-nexus-front-closing';

@@ -1,5 +1,5 @@
 /**
- * 掃事件表：整棵樹所有宣告在 `Events` interface 上的成員（[#1217](https://github.com/DemianLi/nexus-agent/issues/1217)）。
+ * 掃事件表：整棵樹所有宣告在 `Events` interface 上的成員。
  *
  * 事件表是 `@nexus/core` 的 `events.ts` 裡那個空 interface，各套件靠 declaration merging 擴充。「每個事件要有 JSDoc、
  * 標 `@mode`、參數有說明」由這個檔案的掃描器檢查，
@@ -10,8 +10,7 @@
  * **名字假設**：整棵樹裡任何叫 `Events` 的 interface 都被當成事件表。今天沒有同名的別的東西；哪天出現無關的同名
  * interface，這裡會誤報，到時候要把掃描限制在 `@nexus/core` 的宣告與它的 `declare module` 區塊。
  * 同一個假設的另一面：原始碼裡寫不出 `Events` 這個識別字的檔，不可能宣告名叫 `Events` 的 interface，所以 `scanEventTableTree`
- * 不替它建 AST（建 AST 是掃整棵樹的主要成本，[#2412](https://github.com/DemianLi/nexus-agent/issues/2412)；「寫不出」怎麼判見
- * `mayContainIdentifier`）。
+ * 不替它建 AST（建 AST 是掃整棵樹的主要成本；「寫不出」怎麼判見 `mayContainIdentifier`）。
  *
  * 掃描看**語法**不看型別：`interface Events` 出現在兩種地方——`events.ts` 自己的宣告，與 `declare module '…' { interface Events {…} }`
  * 區塊。兩者都算。
@@ -24,9 +23,7 @@ import ts from 'typescript';
 /** 允許的派發方式。`bail`、`parallel` 不做（見 `events.ts` 檔頭）。 */
 export const EVENT_MODES = ['emit', 'serial', 'waterfall'] as const;
 
-/** 事件表裡的一個成員，與它不合規矩的地方。 */
 export interface DeclaredEvent {
-  /** 事件名。 */
   readonly name: string;
   /** 宣告它的檔案，repo 相對路徑。 */
   readonly file: string;
@@ -36,7 +33,6 @@ export interface DeclaredEvent {
   readonly problems: readonly string[];
 }
 
-/** 事件表那個 interface 的名字。 */
 const EVENTS_INTERFACE = 'Events';
 
 function isEventsInterface(node: ts.Node): node is ts.InterfaceDeclaration {
@@ -110,8 +106,6 @@ function checkMember(
  * 掃一份原始碼裡所有 `Events` interface 的成員。
  *
  * @param file - 檔名（報告用）。
- * @param text - 原始碼。
- * @returns 每個成員與它的違規。
  */
 export function scanEventTable(file: string, text: string): DeclaredEvent[] {
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
@@ -169,7 +163,6 @@ function productFiles(root: string): string[] {
  * 掃整棵樹的產品碼：`harness/packages/*\/src` 與 `harness/apps/harness/src`（web 不宣告事件表）。寫不出 `Events` 這個識別字的檔不建 AST（前提見檔頭「名字假設」）。
  *
  * @param root - repo 根。
- * @returns 所有宣告在事件表上的成員。
  */
 export function scanEventTableTree(root: string): DeclaredEvent[] {
   return productFiles(root).flatMap((path) => {
@@ -213,7 +206,7 @@ export function scanEventProducers(text: string): string[] {
  * 整棵樹產品碼裡每個事件名有哪些檔案派發它（排除測試）。
  *
  * 寫不出 {@link DISPATCH_METHODS} 任何一個方法名的檔不建 AST：{@link scanEventProducers} 只認方法名在那份清單上的屬性存取呼叫，
- * 這種檔不可能有這種呼叫，篩掉不會少掉任何生產者（[#2412](https://github.com/DemianLi/nexus-agent/issues/2412)）。
+ * 這種檔不可能有這種呼叫，篩掉不會少掉任何生產者。
  *
  * @param root - repo 根。
  * @returns 事件名 → 派發它的檔案（repo 相對路徑）。

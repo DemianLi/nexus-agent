@@ -1,5 +1,5 @@
 /**
- * 使用者貼的圖，收下之前的檢查（[#732](https://github.com/DemianLi/nexus-agent/issues/732)）。
+ * 使用者貼的圖，收下之前的檢查。
  *
  * `run.start` 帶的圖是內嵌 base64（`{ type: 'image', mediaType, data, name? }`，見 `@nexus/wire` 的 `PromptAttachment`）。
  * 這一支只做**驗證**：解 base64、從位元組本身認出格式與寬高、五道上限。解碼、規範化與存下來是 `AttachmentStore.saveImages`。
@@ -12,11 +12,11 @@
  * | 每句圖數 | 20（{@link MAX_IMAGES_PER_MESSAGE}） |
  * | 每句圖片總量 | 200 MiB（{@link MAX_MESSAGE_IMAGE_BYTES}） |
  * | 每張像素 | 6400 萬（{@link MAX_IMAGE_PIXELS}，寬乘高） |
- * | 每張單邊 | 8192（{@link MAX_IMAGE_DIMENSION}，寬或高，[#1566](https://github.com/DemianLi/nexus-agent/issues/1566)） |
+ * | 每張單邊 | 8192（{@link MAX_IMAGE_DIMENSION}，寬或高） |
  *
  * 超過就**拒收**；規範化只縮這五道以內的圖。位元組上限先看 base64 的長度（不解碼就知道），像素與單邊上限要先讀得出寬高；先比總量、再比單邊。
  *
- * **只收規範的 base64**（#1566）：解碼後再編碼要等於原字串。
+ * **只收規範的 base64**：解碼後再編碼要等於原字串。
  * `QR==` 這種尾端多帶位元的寫法字元集與長度都合格，解出來跟 `QQ==` 一樣，拒收。
  *
  * ## 兩關：檔頭與整張解碼
@@ -77,7 +77,6 @@ export class ImageIntakeError extends Error {
   }
 }
 
-/** 呼叫端送來的一張圖。 */
 export interface ImagePart {
   readonly mediaType: string;
   /** 標準 base64。 */
