@@ -150,8 +150,7 @@ export function pruneThirdPartyMaps(root: string): number {
  */
 export function removeSelfLink(root: string): boolean {
   const link = join(root, 'node_modules/.pnpm/node_modules/@nexus/harness');
-  if (!existsSync(link) && !isLinkPath(link)) return false;
-  if (!lstatSync(link).isSymbolicLink()) return false;
+  if (!isLinkPath(link)) return false;
   rmSync(link);
   return true;
 }
@@ -530,9 +529,4 @@ export function walkInstalledGraph(root: string): { missing: string[]; visited: 
     }
   }
   return { missing, visited: visited.size };
-}
-
-/** 供 CLI 與測試判斷：`lstat` 是否為符號連結。 */
-export function isSymlink(path: string): boolean {
-  return lstatSync(path).isSymbolicLink();
 }
