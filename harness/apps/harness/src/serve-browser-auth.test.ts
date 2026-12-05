@@ -8,14 +8,14 @@
  */
 
 import { request as httpRequest } from 'node:http';
-import { connect, createServer } from 'node:net';
-import type { AddressInfo } from 'node:net';
+import { connect } from 'node:net';
 import { chmod, mkdir, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { THREADS_PATH } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 import { BROWSER_SESSION_SECRET_FILE } from './browser-session-secret.js';
+import { listenHttp } from './fake-openai.testkit.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { bodyLog } from './fixtures.js';
 import { PROCESS_MODEL_UNDER_TEST, startServeUnderTest } from './serve-under-test.fixture.js';
@@ -43,10 +43,8 @@ async function builtDist(): Promise<string> {
 }
 
 async function freePort(): Promise<number> {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address() as AddressInfo;
-  await new Promise<void>((resolve) => server.close(() => resolve()));
+  const { port, close } = await listenHttp();
+  await close();
   return port;
 }
 

@@ -17,10 +17,7 @@
  * **零憑證、零外部連線**：端點是 loopback 上的假伺服器，key 用 `vi.stubEnv` 給一把假的。
  */
 
-import { createServer } from 'node:http';
-import type { IncomingMessage, ServerResponse } from 'node:http';
 import { mkdtemp, readdir, writeFile } from 'node:fs/promises';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -35,6 +32,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createNexusAgent } from './agent-factory.js';
 import { runCli } from './cli.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
+import { listenHttp, sseChunk } from './fake-openai.testkit.js';
 import { LIVE_API_KEY_ENV } from './live-model.js';
 import { sessionEventsOf } from './session-files.fixture.js';
 import { ThreadPump } from './thread-pump.js';
@@ -81,7 +79,7 @@ async function endpoint(
   const titleAnswered = new Promise<void>((resolve) => {
     titleLanded = resolve;
   });
-  const server = createServer((request: IncomingMessage, response: ServerResponse) => {
+  const { baseUrl, close } = await listenHttp((request, response) => {
     const chunks: Buffer[] = [];
     request.on('data', (piece: Buffer) => chunks.push(piece));
     request.on('end', () => {
@@ -138,13 +136,10 @@ async function endpoint(
         return;
       }
       const piece = (delta: Record<string, unknown>, finish: string | null): string =>
-        `data: ${JSON.stringify({
-          id,
-          object: 'chat.completion.chunk',
-          created: 1_790_000_000,
-          model: 'fake',
-          choices: [{ index: 0, delta, finish_reason: finish }],
-        })}\n\n`;
+        sseChunk(
+          { id, created: 1_790_000_000 },
+          { choices: [{ index: 0, delta, finish_reason: finish }] },
+        );
       void hold().then(() => {
         response.writeHead(200, { 'content-type': 'text/event-stream' });
         response.write(piece({ role: 'assistant', content: '' }, null));
@@ -154,17 +149,11 @@ async function endpoint(
       });
     });
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address() as AddressInfo;
   return {
-    baseUrl: `http://127.0.0.1:${String(port)}/v1`,
+    baseUrl,
     seen,
     counts,
-    close: () =>
-      new Promise<void>((resolve) => {
-        server.closeAllConnections();
-        server.close(() => resolve());
-      }),
+    close: () => close({ closeAllConnections: true }),
   };
 }
 

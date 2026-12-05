@@ -9,9 +9,7 @@
 
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
-import { createServer, request as httpRequest } from 'node:http';
-import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { request as httpRequest } from 'node:http';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
@@ -19,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { listenHttp } from './fake-openai.testkit.js';
 import { bodyLog, exchangeServeToken, foldTurn, serveClient } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { LIVE_API_KEY_ENV } from './live-model.js';
@@ -265,22 +264,18 @@ describe('指標打開（驗收 5、6）', () => {
 describe('回合失敗計數（驗收 6）', () => {
   beforeEach(async () => {
     let hits = 0;
-    const server: Server = createServer((request, response) => {
+    const fake = await listenHttp((request, response) => {
       hits += 1;
       request.resume();
       response.writeHead(429, { 'content-type': 'application/json' });
       response.end(JSON.stringify({ error: { message: 'slow down', code: 429 } }));
     });
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    const { port } = server.address() as AddressInfo;
     upstream = {
-      baseUrl: `http://127.0.0.1:${String(port)}/v1`,
-      close: () =>
-        new Promise<void>((resolve) => {
-          void hits;
-          server.closeAllConnections();
-          server.close(() => resolve());
-        }),
+      baseUrl: fake.baseUrl,
+      close: () => {
+        void hits;
+        return fake.close({ closeAllConnections: true });
+      },
     };
   });
 

@@ -10,13 +10,11 @@
 
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
-import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { listenHttp } from './fake-openai.testkit.js';
 import { bodyLog, foldTurn, serveClient } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { sessionPathsIn } from './jsonl-session-store.js';
@@ -32,22 +30,16 @@ let running: RunningServe | undefined;
 
 async function endpoint() {
   let hits = 0;
-  const server: Server = createServer((request, response) => {
+  const { baseUrl, close } = await listenHttp((request, response) => {
     hits += 1;
     request.resume();
     response.writeHead(502, { 'content-type': 'application/json', 'x-request-id': 'gw-123' });
     response.end(JSON.stringify({ error: { message: 'Bad gateway SECRET-PROBE', code: 502 } }));
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address() as AddressInfo;
   return {
-    baseUrl: `http://127.0.0.1:${String(port)}/v1`,
+    baseUrl,
     hits: () => hits,
-    close: () =>
-      new Promise<void>((resolve) => {
-        server.closeAllConnections();
-        server.close(() => resolve());
-      }),
+    close: () => close({ closeAllConnections: true }),
   };
 }
 

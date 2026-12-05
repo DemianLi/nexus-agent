@@ -9,8 +9,6 @@
  * **零憑證、零外部連線**：模型是 `ScriptedChatModel`；退避那一條的對手方是本機的假 SSE 端點，金鑰是假的。
  */
 
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { HumanMessage } from '@langchain/core/messages';
 import { tool } from '@langchain/core/tools';
 import { MemorySaver } from '@langchain/langgraph';
@@ -31,6 +29,7 @@ import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
 import { historyFrames } from './conversation-history.js';
+import { listenHttp, sseChunk } from './fake-openai.testkit.js';
 import { DEFAULT_TOOL_TEXT_MAX_BYTES } from './settings/tool-text.js';
 import { BackgroundSubagentHost } from './background-subagents.js';
 import type { BackgroundSettlement } from './background-subagents.js';
@@ -612,7 +611,7 @@ describe('退避中到點（驗收 3，真的 HTTP）', () => {
   it('第一次就 503、排了 10 秒的退避：到點當場收尾，不再重打', async () => {
     process.env[LIVE_API_KEY_ENV] = 'nvapi-test-value-not-a-real-key';
     let hits = 0;
-    const server = createServer((req, res) => {
+    const { baseUrl, close } = await listenHttp((req, res) => {
       hits += 1;
       req.resume();
       res.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -621,12 +620,10 @@ describe('退避中到點（驗收 3，真的 HTTP）', () => {
       );
       res.end('data: [DONE]\n\n');
     });
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-    const { port } = server.address() as AddressInfo;
     const built = await createNexusAgent({
       model: createLiveModel(
         liveModelConfigSchema.parse({
-          baseUrl: `http://127.0.0.1:${String(port)}/v1`,
+          baseUrl,
           timeoutMs: 2000,
           streamIdleTimeoutMs: 2000,
         }),
@@ -673,8 +670,7 @@ describe('退避中到點（驗收 3，真的 HTTP）', () => {
     } finally {
       detach();
       await built.dispose();
-      server.closeAllConnections();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await close({ closeAllConnections: true });
     }
   });
 });
@@ -695,17 +691,11 @@ describe('串流中到點（驗收 2，真的 ChatOpenAI 與重試政策）', ()
     const full = '甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉';
     let hits = 0;
     let sent = 0;
-    const server = createServer((req, res) => {
+    const { baseUrl, close } = await listenHttp((req, res) => {
       hits += 1;
       req.resume();
       const chunk = (delta: Record<string, unknown>, finish: string | null = null) =>
-        `data: ${JSON.stringify({
-          id: 'c',
-          object: 'chat.completion.chunk',
-          created: 0,
-          model: 'fake',
-          choices: [{ index: 0, delta, finish_reason: finish }],
-        })}\n\n`;
+        sseChunk({ id: 'c' }, { choices: [{ index: 0, delta, finish_reason: finish }] });
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       res.write(chunk({ role: 'assistant', content: '' }));
       let at = 0;
@@ -722,12 +712,8 @@ describe('串流中到點（驗收 2，真的 ChatOpenAI 與重試政策）', ()
         res.end('data: [DONE]\n\n');
       }, 40);
     });
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-    const { port } = server.address() as AddressInfo;
     const built = await createNexusAgent({
-      model: createLiveModel(
-        liveModelConfigSchema.parse({ baseUrl: `http://127.0.0.1:${String(port)}/v1` }),
-      ),
+      model: createLiveModel(liveModelConfigSchema.parse({ baseUrl })),
       checkpointer: new MemorySaver(),
       plugins: [],
       streamRetry: { maxRetries: 6, initialDelayMs: 50, jitterRatio: 0 },
@@ -774,8 +760,7 @@ describe('串流中到點（驗收 2，真的 ChatOpenAI 與重試政策）', ()
     } finally {
       detach();
       await built.dispose();
-      server.closeAllConnections();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await close({ closeAllConnections: true });
     }
   });
 });

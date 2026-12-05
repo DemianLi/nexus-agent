@@ -7,14 +7,12 @@
 
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
-import { createServer } from 'node:http';
-import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionEvent } from '@nexus/core';
 
+import { listenHttp, sseChunk } from './fake-openai.testkit.js';
 import { bodyLog, foldTurn, serveClient } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { LIVE_API_KEY_ENV } from './live-model.js';
@@ -24,7 +22,7 @@ import { sessionEventsOf } from './session-files.fixture.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
 const { tempDir } = useTempDirs();
-let server: Server | undefined;
+let upstream: Awaited<ReturnType<typeof listenHttp>>;
 let baseUrl = '';
 let running: RunningServe | undefined;
 /** 串流中段送出去的信封；每條測試自己設。 */
@@ -34,27 +32,26 @@ let hits = 0;
 beforeEach(async () => {
   envelope = { message: 'mid in-band failure', type: 'x', code: 503 };
   hits = 0;
-  server = createServer((request, response) => {
+  upstream = await listenHttp((request, response) => {
     hits += 1;
     request.resume();
     response.writeHead(200, { 'content-type': 'text/event-stream', 'x-request-id': 'gw-mid' });
     response.write(
-      `data: ${JSON.stringify({ id: 'c', object: 'chat.completion.chunk', created: 0, model: 'm', choices: [{ index: 0, delta: { content: 'hi' }, finish_reason: null }] })}\n\n`,
+      sseChunk(
+        { id: 'c', model: 'm' },
+        { choices: [{ index: 0, delta: { content: 'hi' }, finish_reason: null }] },
+      ),
     );
     response.write(`data: ${JSON.stringify({ error: envelope })}\n\n`);
     response.end('data: [DONE]\n\n');
   });
-  await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve));
-  baseUrl = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/v1`;
+  baseUrl = upstream.baseUrl;
 });
 
 afterEach(async () => {
   await running?.close();
   running = undefined;
-  await new Promise<void>((resolve) => {
-    server!.closeAllConnections();
-    server!.close(() => resolve());
-  });
+  await upstream.close({ closeAllConnections: true });
   vi.unstubAllEnvs();
   delete process.env[LIVE_API_KEY_ENV];
 });

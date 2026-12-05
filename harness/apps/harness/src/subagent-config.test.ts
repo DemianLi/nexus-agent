@@ -13,14 +13,13 @@
  * **零憑證、零外部連線。**
  */
 
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import type { PluginEntry } from '@nexus/core';
 import type { NexusSubAgent } from '@nexus/core';
 import { subagentTurnLimitNote } from '@nexus/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createCliAgent } from './assembly-root.js';
+import { listenHttp, sseChunk } from './fake-openai.testkit.js';
 import { shippedPlugins } from './fixtures.js';
 import { DEFAULT_LIVE_MODEL_ENTRY, LIVE_API_KEY_ENV } from './live-model.js';
 import { liveModelConfigSchema } from './settings/live-model.js';
@@ -52,7 +51,7 @@ type Reply =
 async function fakeEndpoint(answer: (seen: Seen) => Reply, onRequest?: (seen: Seen) => void) {
   const requests: Seen[] = [];
   const counts = { root: 0, worker: 0 };
-  const server = createServer((req, res) => {
+  const { baseUrl, close } = await listenHttp((req, res) => {
     let raw = '';
     req.on('data', (chunk: Buffer) => (raw += chunk.toString()));
     req.on('end', () => {
@@ -74,13 +73,10 @@ async function fakeEndpoint(answer: (seen: Seen) => Reply, onRequest?: (seen: Se
       onRequest?.(seen);
       const reply = answer(seen);
       const chunk = (delta: Record<string, unknown>, finish: string | null = null) =>
-        `data: ${JSON.stringify({
-          id: `chatcmpl-${requests.length}`,
-          object: 'chat.completion.chunk',
-          created: 0,
-          model: 'fake',
-          choices: [{ index: 0, delta, finish_reason: finish }],
-        })}\n\n`;
+        sseChunk(
+          { id: `chatcmpl-${requests.length}` },
+          { choices: [{ index: 0, delta, finish_reason: finish }] },
+        );
       if ('status' in reply) {
         res.writeHead(reply.status, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ error: { message: '暫時不行', type: 'server_error' } }));
@@ -107,29 +103,20 @@ async function fakeEndpoint(answer: (seen: Seen) => Reply, onRequest?: (seen: Se
         res.write(chunk({}, 'tool_calls'));
       }
       res.write(
-        `data: ${JSON.stringify({
-          id: `chatcmpl-${requests.length}`,
-          object: 'chat.completion.chunk',
-          created: 0,
-          model: 'fake',
-          choices: [],
-          usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 },
-        })}\n\n`,
+        sseChunk(
+          { id: `chatcmpl-${requests.length}` },
+          { choices: [], usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 } },
+        ),
       );
       res.end('data: [DONE]\n\n');
     });
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-  const { port } = server.address() as AddressInfo;
   return {
-    baseUrl: `http://127.0.0.1:${port}/v1`,
+    baseUrl,
     requests,
     models: (role: Seen['role']) =>
       requests.filter((seen) => seen.role === role).map((seen) => seen.model),
-    close: async () => {
-      server.closeAllConnections();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
-    },
+    close: () => close({ closeAllConnections: true }),
   };
 }
 
