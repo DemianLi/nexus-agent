@@ -5,8 +5,7 @@
  *
  * - **上線位元組**讀客戶端 TCP socket 的 `bytesRead`（含 WebSocket 標頭，不含升級的握手回應）。
  * - **記憶體**讀 serve 行程的 `footprint`（macOS；含壓縮掉的頁）或 RSS（其他平台）。zlib 的緩衝是原生記憶體，heap 讀數看不到。
- * - **CPU** 讀 serve 行程的累計 CPU 時間（含 libuv 執行緒池）：Linux 讀 `/proc/<pid>/stat`，其他平台用 `ps`。
- *   量測端跟 serve 在同一台主機，Linux 上另讀兩邊主執行緒與整機的 CPU 時間，分得出送得慢是卡在哪一邊。
+ * - **CPU** 讀 serve 行程的累計 CPU 時間（含 libuv 執行緒池）。
  *
  * @module
  */

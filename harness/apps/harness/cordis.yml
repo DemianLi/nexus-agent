@@ -560,7 +560,7 @@
 # 也不再讓那條 thread 因為一條死掉的下行永遠撤不掉、一直佔著 thread 名額。健康的分頁在這兩項保護上沒有感覺：閒著的線只多收到看不見的心跳註解行。
 # **預設開**：`heartbeatIntervalMs` 2000（範圍 1 到 2,147,483,647）、
 # `maxQueuedBytes` 2 MiB；「連兩拍沒排出去就斷」是協定常數，不開成設定。
-# `webSocketCompression` 預設 false：設 true 時瀏覽器下行那條 WebSocket 接 `permessage-deflate`（#3571），SSE 不受影響；出廠關的量測依據在 `docs/operations.md`（#3598）。
+# `webSocketCompression` 預設 false：設 true 時瀏覽器下行那條 WebSocket 接 `permessage-deflate`（#3571），SSE 不受影響。
 # **偏離登記**：偏離 A（心跳退成 SSE 註解行，理由 1）見 `src/wire-server.ts` 檔頭；偏離 B（事件下行加位元組上限，理由 2）、偏離 C（只斷線、
 # 不送終止 frame，理由 1）見 `src/bounded-event-queue.ts` 檔頭。起動期讀一次、改了要重啟。
 # **這一列關不掉**：它預設是開著，關掉（`disabled: true`）只會讓值回到預設、保護照舊在，卻讀起來像拆了保險絲，所以啟動當場拋錯

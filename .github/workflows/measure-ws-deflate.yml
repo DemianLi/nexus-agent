@@ -1,7 +1,5 @@
 name: 量下行 WebSocket 壓縮
 
-# linux-x64 上量下行 `permessage-deflate` 的記憶體與 CPU（#3598）。量具是 `harness/apps/harness/src/measure/ws-deflate-cli.ts`。
-# 不列進 gate、不帶 secret。
 on:
   workflow_dispatch:
 
@@ -25,7 +23,6 @@ jobs:
             flags: --chars 300 --rounds 20
           - scenario: 每輪重連
             flags: --chars 300 --rounds 20 --reconnect
-          # 回覆短、輪數多：看斷線重連很多次之後記憶體有沒有到頂。
           - scenario: 重連八十輪
             flags: --chars 60 --rounds 80 --reconnect
     steps:
