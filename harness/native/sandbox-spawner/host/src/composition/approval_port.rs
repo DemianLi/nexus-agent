@@ -24,7 +24,7 @@ pub const METHOD_GATES: &str = "approval_gates";
 pub const METHOD_JUDGE: &str = "approval_judge";
 pub const METHODS: [&str; 2] = [METHOD_GATES, METHOD_JUDGE];
 
-pub const MAX_CHAINS: usize = 32;
+const MAX_CHAINS: usize = 32;
 
 #[derive(Default)]
 pub struct ApprovalPort {
@@ -36,7 +36,11 @@ impl ApprovalPort {
     pub fn call(&mut self, call: u64, method: &str, payload: &Value) {
         let outcome = match method {
             METHOD_GATES => self.gates(payload),
-            _ => self.judge(payload),
+            METHOD_JUDGE => self.judge(payload),
+            _ => Err(CallError {
+                code: ErrorCode::UnknownMethod,
+                message: format!("核准沒有 {method} 這個 method"),
+            }),
         };
         self.unsent.push_back((call, outcome));
     }
@@ -126,5 +130,35 @@ fn bad(message: &str) -> CallError {
     CallError {
         code: ErrorCode::BadPayload,
         message: message.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_method_it_does_not_know_is_refused_not_judged() {
+        let mut port = ApprovalPort::default();
+        let ask = json!({
+            "chain": 1, "name": "ls", "channel": "human",
+            "humanUnavailable": false, "policy": "ask"
+        });
+        port.call(1, METHOD_GATES, &json!({ "chain": 1, "gates": [] }));
+        port.call(2, "approval_other", &ask);
+        port.call(3, METHOD_JUDGE, &ask);
+        let outcomes: Vec<_> = port
+            .unsent
+            .into_iter()
+            .map(|(_, outcome)| outcome.map_err(|error| error.code))
+            .collect();
+        assert_eq!(
+            outcomes,
+            [
+                Ok(Value::Null),
+                Err(ErrorCode::UnknownMethod),
+                Ok(json!({ "kind": "run" })),
+            ]
+        );
     }
 }

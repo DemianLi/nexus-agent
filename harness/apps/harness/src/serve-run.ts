@@ -647,7 +647,7 @@ export interface ConversationProcessMode {
   readonly kernel?: true;
   /** 組合模式：會話日誌的寫入經這裡交給組合行程（{@link createCompositionSessionStore}）。 */
   readonly sessionLog?: SessionLogLink;
-  readonly approval?: SessionLogLink;
+  readonly approval?: () => SessionLogLink;
 }
 
 /**
@@ -1431,11 +1431,11 @@ async function startServer(
     imageCompressionConcurrency: attachmentImages.imageCompressionConcurrency,
   });
 
-  const approvalLink = options.conversation?.approval;
+  const openApprovalLink = options.conversation?.approval;
   const approvalJudge =
-    approvalLink === undefined || invocation.agentLoop !== 'native'
+    openApprovalLink === undefined || invocation.agentLoop !== 'native'
       ? undefined
-      : createCompositionApprovalJudge(approvalLink, warn);
+      : createCompositionApprovalJudge(openApprovalLink(), warn);
 
   // **會話根按目錄分，一個專案一格**
   // （[#251](https://github.com/DemianLi/nexus-agent/issues/251) 拍板的第 3 件）。一條
