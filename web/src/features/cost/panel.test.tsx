@@ -22,6 +22,7 @@ import type { SubagentUsageLoader, SubagentUsageOutcome } from '@/features/cost/
 import { axeViolations } from '@/test/axe';
 import { Script } from '@/test/conversation-frames';
 import { memoryStorage, WithRightSidebar } from '@/test/right-sidebar';
+import { stubNarrowScreen } from '@/test/narrow-screen';
 
 beforeEach(() => {
   vi.stubGlobal('localStorage', memoryStorage());
@@ -367,16 +368,7 @@ describe('成本分頁：無障礙', () => {
     unmount();
     cleanup();
 
-    vi.stubGlobal(
-      'matchMedia',
-      (query: string) =>
-        ({
-          matches: true,
-          media: query,
-          addEventListener: () => {},
-          removeEventListener: () => {},
-        }) as unknown as MediaQueryList,
-    );
+    stubNarrowScreen();
     document.documentElement.classList.add('dark');
     mount(conversation(), loaderOf({ ...outcomes }));
     await act(async () => {});
