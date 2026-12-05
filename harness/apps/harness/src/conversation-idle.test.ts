@@ -19,7 +19,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { AttachmentStore, attachmentsRootOf } from './attachment-store.js';
 import { ConversationControl } from './conversation-control.js';
-import { foldTurn, loopbackRequest } from './fixtures.js';
+import { foldTurn, loopbackRequest, silentIo } from './fixtures.js';
 import type { GoalDriverPort } from './goal-driver.js';
 import {
   BASE,
@@ -437,8 +437,7 @@ describe('只放一條 thread', () => {
     running.push({
       r,
       control: new ConversationControl({
-        input: new PassThrough(),
-        output: new PassThrough(),
+        ...silentIo(),
         handler: r.handler,
         now: () => r.clock,
         pollMs: 3_600_000,

@@ -30,7 +30,7 @@ import { DEFAULT_GOAL_ROUND_CAP, GOAL_ROUND_CAP_SOURCE } from './settings/goal-r
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedModelState, ScriptedTurn } from './scripted-model.js';
 import type { NexusAgentHandle } from './agent-factory.js';
-import { OPTIONAL_ROWS_PATCH, shippedPluginsWithOptionalRows } from './fixtures.js';
+import { OPTIONAL_ROWS_PATCH, shippedPluginsWithOptionalRows, silentIo } from './fixtures.js';
 import { SessionRegistry } from '@nexus/core';
 import { createGoalPlugin, goalCoreOf, goalPlugin, createGoalTurns } from './goal.fixture.js';
 import { startScriptedServe } from './scripted-serve.js';
@@ -459,8 +459,7 @@ describe('披露', () => {
     const { printer, out } = recorder();
     await runCli({
       argv: ['--goal-driver', '看一下'],
-      input: new PassThrough(),
-      output: new PassThrough(),
+      ...silentIo(),
       printer,
       env: {},
     });
@@ -490,8 +489,7 @@ describe('披露', () => {
     const { printer, out } = recorder();
     await runCli({
       argv: [...OPTIONAL_ARGV, '--goal-driver', '--max-goal-rounds', '2', '把這句話回聲一次。'],
-      input: new PassThrough(),
-      output: new PassThrough(),
+      ...silentIo(),
       printer,
       env: {},
     });
@@ -516,8 +514,7 @@ describe('披露', () => {
     const { printer, out } = recorder();
     await runCli({
       argv: [...OPTIONAL_ARGV, '--patch', 'src/goal-disabled.patch.yml', '--goal-driver', '動手'],
-      input: new PassThrough(),
-      output: new PassThrough(),
+      ...silentIo(),
       printer,
       env: {},
     });
@@ -561,8 +558,7 @@ describe('披露', () => {
         argv: on
           ? [...OPTIONAL_ARGV, '--goal-driver', '把這句話回聲一次。']
           : [...OPTIONAL_ARGV, '把這句話回聲一次。'],
-        input: new PassThrough(),
-        output: new PassThrough(),
+        ...silentIo(),
         printer,
         env: {},
       });

@@ -10,7 +10,6 @@ import { adaptLangGraph } from '@nexus/core';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PassThrough } from 'node:stream';
 import { MemorySaver } from '@langchain/langgraph';
 import type { SessionEvent } from '@nexus/core';
 import { createWireClient, PERMISSIONS_PROJECTION_KEY } from '@nexus/wire';
@@ -28,6 +27,7 @@ import {
   shippedPluginsWithConfig,
   shippedPluginsWithFullAccess,
   TEST_BROWSER_AUTH,
+  silentIo,
 } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { createWireHandler } from './wire-handler.js';
@@ -309,8 +309,7 @@ describe('該起不來的時候起不來', () => {
           ...extra,
           '說點什麼',
         ],
-        input: new PassThrough(),
-        output: new PassThrough(),
+        ...silentIo(),
         printer: quiet,
         env: { NEXUS_AGENT_HOME: home },
       });

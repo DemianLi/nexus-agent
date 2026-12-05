@@ -18,7 +18,6 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { tool } from '@langchain/core/tools';
 import { MemorySaver } from '@langchain/langgraph';
@@ -55,6 +54,7 @@ import {
   TEST_BROWSER_AUTH,
   pullUntil,
   settled,
+  silentIo,
 } from './fixtures.js';
 import { createJsonlSessionStore } from './jsonl-session-store.js';
 import { ScriptedChatModel } from './scripted-model.js';
@@ -696,8 +696,7 @@ describe('CLI 那條產品路徑', () => {
 
     await runCli({
       argv: ['--patch', patch, '--patch', approvalPatch, '--session-log', logs, '請回聲。'],
-      input: new PassThrough(),
-      output: new PassThrough(),
+      ...silentIo(),
       printer: { log: () => undefined, error: () => undefined },
       env: { NEXUS_AGENT_HOME: join(dir, 'home') },
     });

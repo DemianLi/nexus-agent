@@ -12,6 +12,7 @@ import { readFileSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { tool } from '@langchain/core/tools';
 import type { StructuredTool } from '@langchain/core/tools';
@@ -716,3 +717,5 @@ export async function follow(client: WireClient, threadId: string): Promise<Even
   })();
   return frames;
 }
+
+export const silentIo = () => ({ input: new PassThrough(), output: new PassThrough() });
