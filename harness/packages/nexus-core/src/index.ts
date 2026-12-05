@@ -515,7 +515,6 @@ export {
   FS_NO_SPACE,
   FS_PERMISSION_DENIED,
   FS_SANDBOX_DENIED,
-  FS_TOOL_ERRORS_MIDDLEWARE_NAME,
   FS_TOOL_PRIMARY_METHOD,
   noteFsError,
   noteSandboxDenial,
@@ -537,21 +536,12 @@ export {
 } from './glob-pattern-limit.js';
 
 export type { SpillPolicyOptions, SpillRef, SpillSaveRequest, SpillStore } from './spill-policy.js';
-export {
-  formatSpillNotice,
-  SPILL_POLICY_MIDDLEWARE_NAME,
-  SPILL_RETRIEVAL_HINT,
-} from './spill-policy.js';
+export { formatSpillNotice, SPILL_RETRIEVAL_HINT } from './spill-policy.js';
 
 // 搜尋結果的筆數上限（#735）也是一對（監聽者開槽、backend 包裝截前段），只由 `foldRegistry` 組起來，主入口只公開
 // 設定與名字。
 export type { SearchOverflowOptions, SearchResultLimits } from './search-overflow.js';
-export {
-  GLOB_MAX_RESULTS,
-  GREP_MAX_LINE_BYTES,
-  GREP_MAX_MATCHES,
-  SEARCH_OVERFLOW_MIDDLEWARE_NAME,
-} from './search-overflow.js';
+export { GLOB_MAX_RESULTS, GREP_MAX_LINE_BYTES, GREP_MAX_MATCHES } from './search-overflow.js';
 
 export {
   continuationFooter,
@@ -562,7 +552,6 @@ export {
   READ_LIMIT,
   READ_MAX_BYTES,
   READ_MAX_LINE_LENGTH,
-  readLineTruncationSuffix,
 } from './read-continuation.js';
 export type { ReadExtent, ReadLimits, ReadWindowRequest } from './read-continuation.js';
 // 檔案工具的組態（#1605，`tool-fs` 設定列）：形狀與開關換算；功能本體在 fold／agent-assembly。
@@ -970,7 +959,6 @@ export type {
   UserMessageSource,
 } from './session-log.js';
 export type {
-  TurnCloserType,
   TurnFoldEvent,
   TurnFoldState,
   TurnTransition,

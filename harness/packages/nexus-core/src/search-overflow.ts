@@ -61,9 +61,6 @@ import type { SpillRef, SpillStore } from './spill-policy.js';
 import { toolNameOfCall } from './tool-call-step.js';
 import type { CoreToolListener } from './tool-pipeline.js';
 
-/** 搜尋上限的名字常數：不對應 stack 裡任何一格，監聽者也不帶名字；`@nexus/core` 主入口轉出它。 */
-export const SEARCH_OVERFLOW_MIDDLEWARE_NAME = 'nexusSearchOverflow';
-
 /** `grep` 行內最多留幾筆命中，同 dsh 的 `GREP_MAX_MATCHES`。 */
 export const GREP_MAX_MATCHES = 250;
 

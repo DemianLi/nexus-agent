@@ -1858,9 +1858,6 @@ export const MESSAGE_PROJECTION_EVENT_TYPES = [
   'compaction/truncate-args',
 ] as const satisfies readonly SessionEventType[];
 
-/** {@link MESSAGE_PROJECTION_EVENT_TYPES} 的成員。 */
-export type MessageProjectionEventType = (typeof MESSAGE_PROJECTION_EVENT_TYPES)[number];
-
 /**
  * 這個原型是不是某個 realm 的內建原型，而且 constructor 是引擎原生的那一支。照 dsh `hasIntrinsicConstructor`
  * （`packages/util/values/src/index.ts:17-29`，`687f282e`）：名字、`prototype` 互指、`Function.prototype.toString` 三樣都對才算，
