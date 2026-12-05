@@ -4,9 +4,8 @@
  */
 
 import { createHash } from 'node:crypto';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { ConversationState, Event, WireClient } from '@nexus/wire';
@@ -19,6 +18,7 @@ import {
 } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { useTempDirs } from '../temp-dirs.testkit.js';
 import { sessionIdDigest } from './audit.js';
 import { EMBED_IDENTITIES_FILE } from './identities.js';
 import { EMBED_EXCHANGE_PATH } from './login.js';
@@ -29,13 +29,12 @@ import { startScriptedServe } from '../scripted-serve.js';
 import type { ScriptedServe } from '../scripted-serve.js';
 import { sessionHeaderOf } from '../session-files.fixture.js';
 
-const temps: string[] = [];
+const { tempDir } = useTempDirs();
 let served: ScriptedServe | undefined;
 
 afterEach(async () => {
   await served?.close();
   served = undefined;
-  for (const dir of temps.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 const EMBEDDERS = [
@@ -63,9 +62,8 @@ interface Place {
 }
 
 function place(): Place {
-  const base = mkdtempSync(join(tmpdir(), 'nexus-embed-owner-'));
+  const base = tempDir('nexus-embed-owner-');
   chmodSync(base, 0o700);
-  temps.push(base);
   const home = join(base, 'home');
   const logs = join(base, 'logs');
   mkdirSync(home, { mode: 0o700 });

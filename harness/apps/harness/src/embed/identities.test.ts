@@ -3,12 +3,12 @@
  * 接進 serve 的部分在 `embed/serve-login.test.ts`。
  */
 
-import { chmodSync, mkdtempSync, rmSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
+import { useTempDirs } from '../temp-dirs.testkit.js';
 import {
   EMBED_IDENTITIES_FILE,
   EmbedIdentityTable,
@@ -16,18 +16,13 @@ import {
   MAX_IDENTITY_TABLE_BYTES,
 } from './identities.js';
 
-const temporary: string[] = [];
-
-afterEach(() => {
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
+const { tempDir } = useTempDirs();
 
 const EMBEDDERS = ['crm', 'erp'];
 const posixOnly = it.skipIf(process.platform === 'win32');
 
 function tableFile(content: unknown, mode = 0o600): string {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-embed-identities-'));
-  temporary.push(dir);
+  const dir = tempDir('nexus-embed-identities-');
   const file = join(dir, EMBED_IDENTITIES_FILE);
   write(file, content, mode);
   return file;
@@ -76,8 +71,7 @@ describe('啟動時讀表', () => {
   });
 
   it('檔不在：拋，講要由管理者寫、serve 不建', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'nexus-embed-identities-'));
-    temporary.push(dir);
+    const dir = tempDir('nexus-embed-identities-');
     const file = join(dir, EMBED_IDENTITIES_FILE);
     expect(() => EmbedIdentityTable.load(file, EMBEDDERS)).toThrow(
       /嵌入身分對應表 .*embed-identities\.json 不存在.*serve 不會替你建/u,

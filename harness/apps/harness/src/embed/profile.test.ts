@@ -6,8 +6,7 @@
  * MCP 工具照那一列的 `approval`（#1622；#1827 D171）的那一條在最後，接 [`mcp-fixture-server.ts`](./mcp-fixture-server.ts)。
  */
 
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -31,6 +30,7 @@ import {
 } from '@nexus/wire';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { useTempDirs } from '../temp-dirs.testkit.js';
 import { embedApprovalReason } from './profile.js';
 import { exchangeServeToken, fetchWithCookie } from '../fixtures.js';
 import { ScriptedChatModel } from '../scripted-model.js';
@@ -44,7 +44,7 @@ const HARNESS = fileURLToPath(new URL('../..', import.meta.url));
 const RECORD = publicToolName('crm', 'record_order');
 const SEARCH = publicToolName('crm', 'orders.search');
 
-const temps: string[] = [];
+const { tempDir } = useTempDirs();
 let served: ScriptedServe | undefined;
 /** 模型每一次被叫時綁著的工具名。 */
 let bound: string[][];
@@ -81,14 +81,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
   await served?.close();
   served = undefined;
-  for (const dir of temps.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
-
-function temp(prefix: string): string {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
-  temps.push(dir);
-  return dir;
-}
 
 interface Clients {
   readonly full: WireClient;
@@ -111,7 +104,7 @@ async function start(
   }
 > {
   await served?.close();
-  const logs = options.logs ?? temp('nexus-embed-logs-');
+  const logs = options.logs ?? tempDir('nexus-embed-logs-');
   served = await startScriptedServe(turns, {
     argv: ['--session-log', logs],
     ...(options.extraRows !== undefined && { extraRows: options.extraRows }),
@@ -396,7 +389,7 @@ describe('MCP 工具照那一列的 approval（#1622；#1827 D171）', () => {
     existsSync(callLog) ? readFileSync(callLog, 'utf8').split('\n').filter(Boolean) : [];
 
   it('要問的照樣問（嵌入版不放寬），server 一次都沒收到', async () => {
-    const callLog = join(temp('nexus-embed-mcp-'), 'calls.log');
+    const callLog = join(tempDir('nexus-embed-mcp-'), 'calls.log');
     const { embed } = await start(
       [{ content: '登記。', toolCalls: [{ name: RECORD, args: { item: '螺絲' } }] }, hello],
       { extraRows: mcpRow(callLog) },
@@ -409,7 +402,7 @@ describe('MCP 工具照那一列的 approval（#1622；#1827 D171）', () => {
   }, 60_000);
 
   it('那一列標了免問的不問（嵌入版不另外加問），server 收到一次', async () => {
-    const callLog = join(temp('nexus-embed-mcp-'), 'calls.log');
+    const callLog = join(tempDir('nexus-embed-mcp-'), 'calls.log');
     const { embed } = await start(
       [{ content: '查。', toolCalls: [{ name: SEARCH, args: { query: '螺絲' } }] }, hello],
       { extraRows: mcpRow(callLog) },

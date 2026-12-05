@@ -2,23 +2,18 @@
  * 嵌入換票的稽核紀錄（[#2370](https://github.com/DemianLi/nexus-agent/issues/2370)）：一行一筆、`0600`、權限過寬拒開、憑證錯的請求按時間窗合併。
  */
 
-import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
+import { useTempDirs } from '../temp-dirs.testkit.js';
 import { openEmbedAudit, UNAUTHENTICATED_WINDOW_MS } from './audit.js';
 
-const temporary: string[] = [];
-
-afterEach(() => {
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
+const { tempDir } = useTempDirs();
 
 function auditFile(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-embed-audit-'));
-  temporary.push(dir);
+  const dir = tempDir('nexus-embed-audit-');
   return join(dir, 'embed-audit.jsonl');
 }
 
