@@ -252,7 +252,7 @@ nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑
 - `bind`：經橋對葉子發 `attach`（payload 是 `{"threadId": …}`），葉子回成功才送 `bound`。thread 記第一次的，之後每一則都要相同。葉子換過之後監督行程再送同一條 thread 的 `bind`，就對新葉子再 `attach` 一次、成功再送一次 `bound`；`bind` 比新葉子的 `register` 早到就留著，等 `register` 那一刻才 `attach`。葉子回 `attach` 錯、或 `attach` 送不出去（橋上排著的到了暫停線、或編出來超過一框），記一行、以 4 結束：監督行程不會再送 `bind`，留著只會讓這一對停在等 `bound`。葉子回之前斷線（或要送時已經不在橋上）只記一行，不送 `bound`、不自己重試，行程照活。
 - 心跳：收到第一則 `bind` 起每 1 s 一則（跟對話行程的間隔相同），之後不停。
 - `drain`：loop 不在這裡，記一行、不理。
-- `approve`：記下這顆中斷收過人的核准（沒帶 `--approval-ledger` 就不記），回 `approved`。
+- `approve`：記下這顆中斷收過人的核准（沒帶 `--approval-ledger` 或沒有會話日誌根就不記），回 `approved`。監督行程把它轉成前台的 `approved`，`recorded` 為真（不記的時候也是）；沒有可交的組合行程時由監督行程直接回假。
 - 葉子斷線：行程照活，等下一則 `leaf{pid}`。
 - 給了 `--session-log-root` 就替葉子寫會話日誌（#2571，`host/src/composition/log_port.rs`）：橋上多收 `log_open`、`log_append`、`log_flush`、`log_close`，寫入在另一條執行緒，落盤步驟見下面〈會話日誌寫入端 `session_log`〉。
   - `log_open` 帶 `root`（葉子解出的會話日誌根，要和 `--session-log-root` 相同）、`id`、`project`、`directory`、`log`、`tombstone`（四個名字都要是單一路徑元件），新會話再帶 `header`（含換行的一行），續接帶 `events`（磁碟上該有幾顆，對不上就拒絕）；分叉出來的新會話另帶 `sourceDirectory`（來源的會話目錄名，單一路徑元件）；回 `{log: 把手}`。新會話到第一次寫入或 `log_flush` 才發佈、拿寫租約，撞名與租約被佔也在那時才回錯；續接的在 `log_open` 就拿租約。
