@@ -8,11 +8,11 @@
  */
 
 import { AIMessage, HumanMessage } from '@langchain/core/messages';
-import type { BaseMessage } from '@langchain/core/messages';
 import { StateBackend } from 'deepagents';
 import { fakeModel } from '../fixtures.js';
 import { describe, expect, it, vi } from 'vitest';
 
+import type { SideCounts } from './cells.fixture.js';
 import { assembleAgent } from '../agent-assembly.js';
 import { fakePlugin, fakeTool } from '../fixtures.js';
 import { foldRegistry } from '../fold.js';
@@ -23,22 +23,13 @@ import type * as ToolListStepModule from '../tool-list-step.js';
 type Via = 'native' | 'wrapModelCall';
 
 /** 每一格（照名字）在哪一邊（照請求的第一則訊息）各被叫了幾次，分成兩條路。 */
-const counts = vi.hoisted(
-  () => new Map<string, Map<string, Record<'native' | 'wrapModelCall', number>>>(),
-);
+const counts = vi.hoisted(() => new Map() as SideCounts<Via>);
 
 vi.mock('../tool-list-step.js', async (importOriginal) => {
   const actual = await importOriginal<typeof ToolListStepModule>();
-  const sideOf = (request: unknown): string =>
-    (request as { messages?: readonly BaseMessage[] }).messages?.[0]?.text ?? '';
-  const bump = (name: string, request: unknown, via: Via): void => {
-    let bySide = counts.get(name);
-    if (bySide === undefined) counts.set(name, (bySide = new Map()));
-    const side = sideOf(request);
-    const entry = bySide.get(side) ?? { native: 0, wrapModelCall: 0 };
-    entry[via] += 1;
-    bySide.set(side, entry);
-  };
+  const { bumpSide, firstText } = await import('./cells.fixture.js');
+  const bump = (name: string, request: unknown, via: Via): void =>
+    bumpSide(counts, name, firstText(request), via, { native: 0, wrapModelCall: 0 });
   const withToolListStep: typeof actual.withToolListStep = (middleware, step, inner) => {
     const target = middleware as unknown as {
       name: string;

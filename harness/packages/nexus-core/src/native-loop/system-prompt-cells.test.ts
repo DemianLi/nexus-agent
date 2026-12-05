@@ -9,12 +9,12 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 import { AIMessage, HumanMessage } from '@langchain/core/messages';
-import type { BaseMessage } from '@langchain/core/messages';
 import { StateBackend } from 'deepagents';
 import { createMiddleware } from 'langchain';
 import { fakeModel } from '../fixtures.js';
 import { describe, expect, it, vi } from 'vitest';
 
+import { countsOn, type SideCounts, type Via } from './cells.fixture.js';
 import { assembleAgent } from '../agent-assembly.js';
 import { fakePlugin, fakeTool } from '../fixtures.js';
 import { foldRegistry } from '../fold.js';
@@ -22,23 +22,19 @@ import { loadPlugins } from '../load.js';
 import { MIDDLE_SECTION_ORDERS } from '../prompt-sections.js';
 import type * as SystemPromptStepModule from '../system-prompt-step.js';
 
-type Via = 'native' | 'hook';
-
 /** 每一格（middleware 的名字）在哪一邊（照 state 的第一則訊息）各被叫了幾次，分成兩條路。 */
-const counts = vi.hoisted(() => new Map<string, Map<string, Record<Via, number>>>());
+const counts = vi.hoisted(() => new Map() as SideCounts<Via>);
 
 vi.mock('../system-prompt-step.js', async (importOriginal) => {
   const actual = await importOriginal<typeof SystemPromptStepModule>();
+  const { bumpSide, firstText } = await import('./cells.fixture.js');
   const viaHook = new AsyncLocalStorage<true>();
-  const sideOf = (request: unknown): string =>
-    (request as { state?: { messages?: readonly BaseMessage[] } }).state?.messages?.[0]?.text ?? '';
   const bump = (cell: string, request: unknown): void => {
-    let bySide = counts.get(cell);
-    if (bySide === undefined) counts.set(cell, (bySide = new Map()));
-    const side = sideOf(request);
-    const entry = bySide.get(side) ?? { native: 0, hook: 0 };
-    entry[viaHook.getStore() === true ? 'hook' : 'native'] += 1;
-    bySide.set(side, entry);
+    const side = firstText((request as { state?: unknown }).state);
+    bumpSide(counts, cell, side, viaHook.getStore() === true ? 'hook' : 'native', {
+      native: 0,
+      hook: 0,
+    });
   };
   const withSystemPromptStep: typeof actual.withSystemPromptStep = (cell, build) => {
     let name = '';
@@ -119,19 +115,11 @@ async function run() {
   return { messages: state.messages };
 }
 
-/** 這一邊每一格的次數。 */
-const countsOn = (side: string) =>
-  Object.fromEntries(
-    [...counts]
-      .filter(([, bySide]) => bySide.has(side))
-      .map(([cell, bySide]) => [cell, bySide.get(side)]),
-  );
-
 describe('native 的系統提示那幾格：root 與前景子代理都由 native 原位呼叫', () => {
   it('root：每一格都由 native 直接呼叫那一步，經 wrapModelCall 一次都沒有', async () => {
     const { messages } = await run();
     expect(messages.at(-1)?.text).toBe('好了');
-    expect(countsOn('動手')).toMatchInlineSnapshot(`
+    expect(countsOn(counts, '動手')).toMatchInlineSnapshot(`
       {
         "SkillsMiddleware": {
           "hook": 0,
@@ -159,7 +147,7 @@ describe('native 的系統提示那幾格：root 與前景子代理都由 native
 
   it('子代理：每一格都由 native 直接呼叫那一步，經 wrapModelCall 一次都沒有', async () => {
     await run();
-    expect(countsOn('叫一下 alpha')).toMatchInlineSnapshot(`
+    expect(countsOn(counts, '叫一下 alpha')).toMatchInlineSnapshot(`
       {
         "SkillsMiddleware": {
           "hook": 0,

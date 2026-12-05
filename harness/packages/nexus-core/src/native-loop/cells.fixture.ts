@@ -1,8 +1,8 @@
 /**
  * 「格計數」測試放進 `vi.mock` 工廠的夾具。
  *
- * 工廠裡用 `await import` 拿這一檔，所以這裡在執行期**不能 import `model-call-step.js`，也不能 import 任何連到它的模組**
- * （例如 `assembleAgent`），否則 mock 工廠會繞回自己；model-call-step 只能 `import type`。
+ * 工廠裡用 `await import` 拿這一檔，所以這裡在執行期**不能 import 被 mock 的 `*-step.js`，也不能 import 任何連到它們的模組**
+ * （例如 `assembleAgent`），否則 mock 工廠會繞回自己；那些模組只能 `import type`。
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -52,3 +52,37 @@ export function countedModelCallStep(
   }) as typeof actual.wrapModelCallFromStep;
   return { ...actual, withModelCallStep, wrapModelCallFromStep };
 }
+
+/** `格 → 哪一邊 → 兩條路各幾次`。 */
+export type SideCounts<V extends string> = Map<string, Map<string, Record<V, number>>>;
+
+/** state 或請求上第一則訊息的字：root 是人打的那句，子代理是委派的描述。 */
+export const firstText = (holder: unknown): string =>
+  (holder as { messages?: readonly BaseMessage[] } | null)?.messages?.[0]?.text ?? '';
+
+/**
+ * 把 `cell` 在 `side` 那一邊的 `via` 加一。
+ *
+ * @param zero - 這一邊第一次被叫時的起始值，兩條路都要有。
+ */
+export function bumpSide<V extends string>(
+  counts: SideCounts<V>,
+  cell: string,
+  side: string,
+  via: V,
+  zero: Record<V, number>,
+): void {
+  let bySide = counts.get(cell);
+  if (bySide === undefined) counts.set(cell, (bySide = new Map()));
+  const entry = bySide.get(side) ?? zero;
+  entry[via] += 1;
+  bySide.set(side, entry);
+}
+
+/** 這一邊每一格的次數。 */
+export const countsOn = <V extends string>(counts: SideCounts<V>, side: string) =>
+  Object.fromEntries(
+    [...counts]
+      .filter(([, bySide]) => bySide.has(side))
+      .map(([cell, bySide]) => [cell, bySide.get(side)]),
+  );
