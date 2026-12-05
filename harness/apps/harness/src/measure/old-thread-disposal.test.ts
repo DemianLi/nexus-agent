@@ -18,7 +18,7 @@
  */
 
 import { OPTIONAL_ROWS_PATCH } from '../fixtures.js';
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -28,6 +28,7 @@ import { HARNESS_HOME_ENV } from '../harness-home.js';
 import { openJsonlSessionStore, projectKey } from '../jsonl-session-store.js';
 import { runServe } from '../serve-run.js';
 import type { RunningServe } from '../serve-run.js';
+import { useTempDirs } from '../temp-dirs.testkit.js';
 
 /** 版本 `version` 的插件原始碼：每次模型請求記一行；人話含「卡住」就記 `blocked` 然後等中止訊號。 */
 function pluginSource(version: string): string {
@@ -74,12 +75,13 @@ const ONE_TURN = [
 type Witness = { version: string; event: string; shape?: string[] };
 
 describe('仍在用舊版插件的 thread', () => {
+  const { tempDir } = useTempDirs();
   let dir: string;
   let logs: string;
   const servers: RunningServe[] = [];
 
   beforeEach(async () => {
-    dir = await mkdtemp(join(await realpath('/var/tmp'), 'nexus-old-thread-'));
+    dir = tempDir('nexus-old-thread-', { base: await realpath('/var/tmp') });
     logs = join(dir, 'logs');
     await mkdir(logs);
     for (const version of ['v1', 'v2']) {
@@ -96,7 +98,6 @@ describe('仍在用舊版插件的 thread', () => {
 
   afterEach(async () => {
     for (const server of servers.splice(0)) await server.close().catch(() => undefined);
-    await rm(dir, { recursive: true, force: true });
   });
 
   async function start(version: 'v1' | 'v2'): Promise<RunningServe> {

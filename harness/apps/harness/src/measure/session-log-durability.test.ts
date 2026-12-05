@@ -1,23 +1,20 @@
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { readdir, readFile } from 'node:fs/promises';
 
 import type { SessionStore } from '@nexus/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createJsonlSessionStore, readSessionEntry } from '../jsonl-session-store.js';
+import { useTempDirs } from '../temp-dirs.testkit.js';
 import { eventLineBytes, summarizeEventBytes } from './session-event-bytes.js';
 import { measureDurability } from './session-log-durability.js';
 
 const WORKLOAD = { steps: 2, eventsPerBurst: 3, payloadBytes: 100, gapMs: 1, idleMs: 20 };
 
 describe('append 到落盤確認的量具', () => {
+  const { tempDir } = useTempDirs();
   let root: string;
   beforeEach(async () => {
-    root = await mkdtemp(join(tmpdir(), 'nexus-durability-'));
-  });
-  afterEach(async () => {
-    await rm(root, { recursive: true, force: true });
+    root = tempDir('nexus-durability-');
   });
 
   it('每一顆都算到，而且算進了後端確認之前的那段時間', async () => {
