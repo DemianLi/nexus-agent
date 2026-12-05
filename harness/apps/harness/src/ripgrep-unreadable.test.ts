@@ -313,14 +313,18 @@ describe('runner：判準的每個條件各有一條反例', () => {
   });
 });
 
+/** 打開 `tolerateUnreadable` 的 backend，它的 rg 讀不到 `path`。 */
+async function toleratingBackend(path: string): Promise<ContainedFilesystemBackend> {
+  return new ContainedFilesystemBackend({
+    rootDir: root,
+    ripgrep: { executable: await rgThatCannotRead([denied(path)]) },
+    tolerateUnreadable: true,
+  });
+}
+
 describe('backend：假 rg（真的 rg 加 stderr 與結束碼 2），不依賴檔案權限', () => {
   it('grep：其餘檔的命中照樣回來，不是錯誤', async () => {
-    const executable = await rgThatCannotRead([denied('./locked.txt')]);
-    const backend = new ContainedFilesystemBackend({
-      rootDir: root,
-      ripgrep: { executable },
-      tolerateUnreadable: true,
-    });
+    const backend = await toleratingBackend('./locked.txt');
 
     const result = await backend.grep('needle', '/');
 
@@ -330,12 +334,7 @@ describe('backend：假 rg（真的 rg 加 stderr 與結束碼 2），不依賴�
   });
 
   it('grep：全部讀不到、零命中：空結果，不是錯誤（提示由 middleware 接上）', async () => {
-    const executable = await rgThatCannotRead([denied('./locked.txt')]);
-    const backend = new ContainedFilesystemBackend({
-      rootDir: root,
-      ripgrep: { executable },
-      tolerateUnreadable: true,
-    });
+    const backend = await toleratingBackend('./locked.txt');
 
     const result = await backend.grep('並不存在的字串', '/');
 
@@ -344,12 +343,7 @@ describe('backend：假 rg（真的 rg 加 stderr 與結束碼 2），不依賴�
   });
 
   it('glob：其餘檔照樣列出', async () => {
-    const executable = await rgThatCannotRead([denied('./locked-dir')]);
-    const backend = new ContainedFilesystemBackend({
-      rootDir: root,
-      ripgrep: { executable },
-      tolerateUnreadable: true,
-    });
+    const backend = await toleratingBackend('./locked-dir');
 
     const result = await backend.glob('**/*.log', '/');
 

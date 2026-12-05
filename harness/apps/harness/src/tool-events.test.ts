@@ -262,98 +262,83 @@ describe('每一種失敗從它真正的生產者冒出來', () => {
 });
 
 /**
+ * root 派 `task` 給 `type`，子代理叫一次 `call` 之後收工。跑完整輪、確認恰好一份子代理日誌，再交給 `check`。
+ */
+async function delegated(
+  type: string,
+  call: { name: string; args: Record<string, unknown> },
+  plugins: readonly PluginEntry[],
+  check: (root: readonly SessionEvent[], child: readonly SessionEvent[]) => void,
+) {
+  const run = await assemble(
+    [
+      {
+        content: '委派。',
+        toolCalls: [{ name: 'task', args: { description: '幹活', subagent_type: type } }],
+      },
+      { content: '子代理動手。', toolCalls: [call] },
+      { content: '子代理收工。' },
+      ...done,
+    ],
+    plugins,
+  );
+  try {
+    await run.agent.invoke(toAgentInvocation('跑。'), run.config);
+    const subagents = run.subagents();
+    expect(subagents).toHaveLength(1);
+    check(run.root(), subagents[0]!);
+  } finally {
+    await run.close();
+  }
+}
+
+/**
  * **卡上的驗收句 3：射程。** 兩半各有一條會紅的斷言——漏了 subagent 那一注，subagent 那份
  * 是空的；身分算錯，`echo` 出現在 root 那份。
  */
 describe('subagent 裡的呼叫', () => {
-  it('記在 subagent 那份，root 那份只有 task', async () => {
-    const run = await assemble(
-      [
-        {
-          content: '委派。',
-          toolCalls: [{ name: 'task', args: { description: '幹活', subagent_type: 'worker' } }],
-        },
-        { content: '子代理動手。', toolCalls: [{ name: 'echo', args: { text: '子' } }] },
-        { content: '子代理收工。' },
-        ...done,
-      ],
+  it('記在 subagent 那份，root 那份只有 task', () =>
+    delegated(
+      'worker',
+      { name: 'echo', args: { text: '子' } },
       [toolsPlugin, workerPlugin],
-    );
-    try {
-      await run.agent.invoke(toAgentInvocation('跑。'), run.config);
-      expect([...resultsByName(run.root()).keys()]).toEqual(['task']);
-      const subagents = run.subagents();
-      expect(subagents).toHaveLength(1);
-      expect([...resultsByName(subagents[0]!).entries()]).toEqual([
-        ['echo', { callId: expect.any(String), isError: false }],
-      ]);
-    } finally {
-      await run.close();
-    }
-  });
+      (root, child) => {
+        expect([...resultsByName(root).keys()]).toEqual(['task']);
+        expect([...resultsByName(child).entries()]).toEqual([
+          ['echo', { callId: expect.any(String), isError: false }],
+        ]);
+      },
+    ));
 
   /**
    * **未知工具的碼在子代理的疊裡也標得到**（#1024）。碼由最內層標（`invalid-tool-args.ts`），那一顆是槽位表裡
    * `shared` 的一列；子代理那一欄漏接的話，這裡會退成沒碼的錯誤。
    */
-  it('子代理叫不存在的工具：子代理那份記 UNKNOWN_TOOL', async () => {
-    const run = await assemble(
-      [
-        {
-          content: '委派。',
-          toolCalls: [{ name: 'task', args: { description: '幹活', subagent_type: 'worker' } }],
-        },
-        { content: '子代理動手。', toolCalls: [{ name: 'nope', args: {} }] },
-        { content: '子代理收工。' },
-        ...done,
-      ],
-      [toolsPlugin, workerPlugin],
-    );
-    try {
-      await run.agent.invoke(toAgentInvocation('跑。'), run.config);
-      const subagents = run.subagents();
-      expect(subagents).toHaveLength(1);
-      expect(resultsByName(subagents[0]!).get('nope')).toEqual({
+  it('子代理叫不存在的工具：子代理那份記 UNKNOWN_TOOL', () =>
+    delegated('worker', { name: 'nope', args: {} }, [toolsPlugin, workerPlugin], (_root, child) => {
+      expect(resultsByName(child).get('nope')).toEqual({
         callId: expect.any(String),
         isError: true,
         error: { name: 'ToolNotFoundError', code: 'UNKNOWN_TOOL' },
       });
-    } finally {
-      await run.close();
-    }
-  });
+    }));
 
   /**
    * **沒有人註冊的 `general-purpose` 也一樣。** 它以前是基座自己補的那份，我們的 stack 一顆都
    * 沒有——跑完了，但 subagent 那份日誌根本沒出生，root 那份只看得到 `task`。
    */
-  it('general-purpose 也有自己那份，記得到它裡面的呼叫', async () => {
-    const run = await assemble(
-      [
-        {
-          content: '委派。',
-          toolCalls: [
-            { name: 'task', args: { description: '幹活', subagent_type: 'general-purpose' } },
-          ],
-        },
-        { content: '子代理動手。', toolCalls: [{ name: 'echo', args: { text: '子' } }] },
-        { content: '子代理收工。' },
-        ...done,
-      ],
+  it('general-purpose 也有自己那份，記得到它裡面的呼叫', () =>
+    delegated(
+      'general-purpose',
+      { name: 'echo', args: { text: '子' } },
       [toolsPlugin],
-    );
-    try {
-      await run.agent.invoke(toAgentInvocation('跑。'), run.config);
-      expect([...resultsByName(run.root()).keys()]).toEqual(['task']);
-      const subagents = run.subagents();
-      expect(subagents).toHaveLength(1);
-      expect([...resultsByName(subagents[0]!).entries()]).toEqual([
-        ['echo', { callId: expect.any(String), isError: false }],
-      ]);
-    } finally {
-      await run.close();
-    }
-  });
+      (root, child) => {
+        expect([...resultsByName(root).keys()]).toEqual(['task']);
+        expect([...resultsByName(child).entries()]).toEqual([
+          ['echo', { callId: expect.any(String), isError: false }],
+        ]);
+      },
+    ));
 });
 
 /**

@@ -159,6 +159,26 @@ async function readBack(root: string, seen: string, offset: number): Promise<str
   return lastToolResult(model.prompts[1]);
 }
 
+/** 叫一次 `bulk`（回 `BIG`）之後收尾，回模型第二次呼叫看到的工具結果。 */
+async function bulkResultSeen(spillPolicy?: { maxInlineTokens: number }) {
+  const model = new ScriptedChatModel({
+    turns: [{ content: '', toolCalls: [{ name: 'bulk', args: {} }] }, { content: '好。' }],
+  });
+  const root = await newRoot();
+  const { agent, dispose } = await createNexusAgent({
+    model,
+    plugins: [bulkPlugin(BIG)],
+    toolResultStash: { rootDir: root, session: 's' },
+    ...(spillPolicy !== undefined && { spillPolicy }),
+  });
+  try {
+    await agent.invoke(toAgentInvocation('拿。'));
+  } finally {
+    await dispose();
+  }
+  return lastToolResult(model.prompts[1]);
+}
+
 describe('超過預算的結果換成預覽，全文照定位讀得回', () => {
   it('模型收到的那一則不超過預算，頭尾在、中間不在，通知指向全文', async () => {
     const { prompts } = await run(BIG);
@@ -279,42 +299,13 @@ describe('存不下就保留原結果', () => {
   );
 
   it('預算小到連通知都放不下：保留原結果', async () => {
-    const model = new ScriptedChatModel({
-      turns: [{ content: '', toolCalls: [{ name: 'bulk', args: {} }] }, { content: '好。' }],
-    });
-    const root = await newRoot();
-    const { agent, dispose } = await createNexusAgent({
-      model,
-      plugins: [bulkPlugin(BIG)],
-      toolResultStash: { rootDir: root, session: 's' },
-      spillPolicy: { maxInlineTokens: 10 },
-    });
-    try {
-      await agent.invoke(toAgentInvocation('拿。'));
-    } finally {
-      await dispose();
-    }
-    expect(lastToolResult(model.prompts[1])).toBe(BIG);
+    expect(await bulkResultSeen({ maxInlineTokens: 10 })).toBe(BIG);
   });
 });
 
 describe('沒掛外溢層時回到基座那條線', () => {
   it('省略 spillPolicy：同一則 4 萬字元的結果原樣進模型', async () => {
-    const model = new ScriptedChatModel({
-      turns: [{ content: '', toolCalls: [{ name: 'bulk', args: {} }] }, { content: '好。' }],
-    });
-    const root = await newRoot();
-    const { agent, dispose } = await createNexusAgent({
-      model,
-      plugins: [bulkPlugin(BIG)],
-      toolResultStash: { rootDir: root, session: 's' },
-    });
-    try {
-      await agent.invoke(toAgentInvocation('拿。'));
-    } finally {
-      await dispose();
-    }
-    expect(lastToolResult(model.prompts[1])).toBe(BIG);
+    expect(await bulkResultSeen()).toBe(BIG);
   });
 });
 

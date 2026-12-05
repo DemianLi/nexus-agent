@@ -209,6 +209,23 @@ const forever = (count: number): ScriptedTurn[] =>
     toolCalls: [{ name: 'slow_lookup', args: {} }],
   }));
 
+/** 第一輪會卡在工具裡直到 `release`；後面備著給下一句的回覆。 */
+async function heldToolTurn(clock: TurnClock | undefined) {
+  let release!: () => void;
+  const probe: Probe = {
+    started: 0,
+    settled: 0,
+    sleepMs: 0,
+    hold: new Promise<void>((resolve) => (release = resolve)),
+  };
+  const run = await assemble(
+    [...forever(1), { content: 'B 收到。' }, { content: '多的。' }],
+    clock,
+    [toolsPlugin(probe)],
+  );
+  return { run, probe, release };
+}
+
 describe('root 那一輪到點（真 pump）', () => {
   /** 驗收 1；接線紅燈（驗收 11）：拿掉 `#runOnce` 起計時器的那一行，這一條要紅（沒有到點，劇本跑到遞迴上限）。 */
   it('模型一直要工具：到點收成 aborted/hook，之後沒有新的模型請求，沒有 turn/failed；下行帶同一個原因', async () => {
@@ -383,18 +400,7 @@ describe('root 那一輪到點（真 pump）', () => {
    * 不能因為停止改走 `#abortRun` 而變（#1831 審查 B1：第二次停止落在已經中止的那一輪上，`#abortRun` 直接回去，請求沒設回來）。
    */
   it('停止、送出、再停止（那一輪還在等工具落定）：排著的那一句停住；沒給時鐘也一樣', async () => {
-    let release!: () => void;
-    const probe: Probe = {
-      started: 0,
-      settled: 0,
-      sleepMs: 0,
-      hold: new Promise<void>((resolve) => (release = resolve)),
-    };
-    const run = await assemble(
-      [...forever(1), { content: 'B 收到。' }, { content: '多的。' }],
-      undefined,
-      [toolsPlugin(probe)],
-    );
+    const { run, probe, release } = await heldToolTurn(undefined);
     try {
       const first = run.pump.submit({ kind: 'message', text: 'A' });
       await until(() => probe.started === 1);
@@ -418,18 +424,8 @@ describe('root 那一輪到點（真 pump）', () => {
    */
   it('人停止、送出，那一輪的時鐘才到點：原因不改，排著的那一句照常跑', async () => {
     const timers = new ManualTimers();
-    let release!: () => void;
-    const probe: Probe = {
-      started: 0,
-      settled: 0,
-      sleepMs: 0,
-      hold: new Promise<void>((resolve) => (release = resolve)),
-    };
-    const run = await assemble(
-      [...forever(1), { content: 'B 收到。' }, { content: '多的。' }],
-      { timeoutMs: TIMEOUT_MS, graceMs: GRACE_MS, timers },
-      [toolsPlugin(probe)],
-    );
+    const clock = { timeoutMs: TIMEOUT_MS, graceMs: GRACE_MS, timers };
+    const { run, probe, release } = await heldToolTurn(clock);
     try {
       const first = run.pump.submit({ kind: 'message', text: 'A' });
       await until(() => probe.started === 1);
