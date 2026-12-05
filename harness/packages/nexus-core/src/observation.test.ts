@@ -84,13 +84,11 @@ function probe(): { calls: string[]; handler: (request: unknown) => Promise<unkn
   };
 }
 
-/** 一顆假 backend、掛著策略的 `wrapToolCall`、記得到呼叫的下游。 */
 function rig(files: [path: string, content: string][] = []) {
   const fake = fakeBackend(new Map(files));
   return { ...fake, wrap: wrapperOf(createObservationPolicy(fake.backend)), ...probe() };
 }
 
-/** 一則拒絕：模型看到的字、訊息外的碼，以及跟直接用 `toolRefusal` 造的那則逐欄位、逐位元組相同。 */
 function expectRefusal(result: ToolMessage, code: string, toolName: string): void {
   const content = String(result.content);
   expect(content).toMatch(/^Error: /);

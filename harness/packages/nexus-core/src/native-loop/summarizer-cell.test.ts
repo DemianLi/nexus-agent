@@ -66,6 +66,13 @@ vi.mock('../model-call-step.js', async (importOriginal) => {
 const SUMMARY_TEXT = '這是摘要。';
 const PADDING_THAT_OUTWEIGHS_SUMMARY = '背景說明。'.repeat(60);
 
+const overflowThenSummary = () => {
+  const overflow = new ContextOverflowError('Input exceeded the model context window.');
+  const indexEntryReply = new AIMessage('Title: 索引條目\n- 一行');
+  const summaryReply = new AIMessage(SUMMARY_TEXT);
+  return [overflow, indexEntryReply, summaryReply];
+};
+
 async function run(options: { summarization: boolean; overflow?: boolean }) {
   counts.clear();
   return runRootTaskSubagent({
@@ -73,16 +80,8 @@ async function run(options: { summarization: boolean; overflow?: boolean }) {
       ...(options.summarization ? {} : { summarization: false }),
       stepInbox: true,
     },
-    // root 的第三次模型呼叫：端點說超窗 → 生摘要（同一顆模型：索引條目一次、現況一次）→ 保留 0 重走一次。
-    beforeLast:
-      options.overflow === true
-        ? [
-            new ContextOverflowError('Input exceeded the model context window.'),
-            new AIMessage('Title: 索引條目\n- 一行'),
-            new AIMessage(SUMMARY_TEXT),
-          ]
-        : [],
-    padding: [PADDING_THAT_OUTWEIGHS_SUMMARY],
+    beforeLast: options.overflow === true ? overflowThenSummary() : [],
+    extraHumanTexts: [PADDING_THAT_OUTWEIGHS_SUMMARY],
   });
 }
 

@@ -1,5 +1,3 @@
-/** 摘要測試共用的對話、假摘要模型與呼叫收尾。只給本套件的測試用，不從 `index.ts` 對外匯出。 */
-
 import { AIMessage, HumanMessage, SystemMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
 
@@ -21,7 +19,6 @@ export const TOKEN_TRIGGER: Partial<SummarizationSettings> = {
   trigger: [{ type: 'tokens', value: 2_000 }],
 };
 
-/** 摘要模型：每次 `invoke` 都回 `reply()`，並數次數。 */
 export function countingModel(reply: () => unknown) {
   let invokes = 0;
   return {
@@ -36,7 +33,6 @@ export function countingModel(reply: () => unknown) {
   };
 }
 
-/** {@link countingModel} 的常用形狀：`fail` 給了就拋它，否則回摘要。 */
 export function summaryModel(fail?: () => Error) {
   return countingModel(() => {
     if (fail !== undefined) throw fail();
@@ -44,10 +40,6 @@ export function summaryModel(fail?: () => Error) {
   });
 }
 
-/**
- * 叫一次 `wrapModelCall`，拋出的錯收成 `error`。`handled` 累積下游收到的訊息串；`handlerThrows` 照它的長度（1 起算）
- * 決定那一次拋什麼，其餘回 `好。`。
- */
 export async function callSummarizer(
   middleware: ReturnType<typeof createSummarizer>,
   request: Record<string, unknown>,

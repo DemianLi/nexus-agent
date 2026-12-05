@@ -172,7 +172,6 @@ export function nexusContent(message: NexusMessage): MessageContent {
   return (data.content ?? []) as MessageContent;
 }
 
-/** 內容的文字：字串，或全是文字區塊的陣列（以換行接起）。有別的區塊（圖片等）就是 `undefined`。 */
 export function plainText(content: string | readonly unknown[]): string | undefined {
   if (typeof content === 'string') return content;
   const parts: string[] = [];
@@ -184,7 +183,6 @@ export function plainText(content: string | readonly unknown[]): string | undefi
   return parts.join('\n');
 }
 
-/** 逐則換；一則都沒換時回**原本那個陣列**。 */
 export function replaceEach<T>(items: readonly T[], replace: (item: T) => T): readonly T[] {
   let changed = false;
   const next = items.map((item) => {

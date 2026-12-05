@@ -20,10 +20,10 @@ const counts = vi.hoisted(() => new Map() as SideCounts<Via>);
 
 vi.mock('../hook-step.js', async (importOriginal) => {
   const actual = await importOriginal<typeof HookStepModule>();
-  const { bumpSide, firstText } = await import('./cells.fixture.js');
+  const { bumpSide, sideOf } = await import('./cells.fixture.js');
   const viaHook = new AsyncLocalStorage<true>();
   const bump = (cell: string, state: unknown): void =>
-    bumpSide(counts, cell, firstText(state), viaHook.getStore() === true ? 'hook' : 'native', {
+    bumpSide(counts, cell, sideOf(state), viaHook.getStore() === true ? 'hook' : 'native', {
       native: 0,
       hook: 0,
     });
@@ -61,7 +61,6 @@ vi.mock('../hook-step.js', async (importOriginal) => {
 
 async function run() {
   counts.clear();
-  // 只在有設定時才掛的那幾格（插話、skills、記憶）全打開；重複提醒照預設開著。
   return runRootTaskSubagent({
     register: (r) => {
       r.skills.addSource('/skills/');

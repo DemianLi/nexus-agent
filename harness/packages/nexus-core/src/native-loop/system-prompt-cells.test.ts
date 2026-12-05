@@ -21,10 +21,10 @@ const counts = vi.hoisted(() => new Map() as SideCounts<Via>);
 
 vi.mock('../system-prompt-step.js', async (importOriginal) => {
   const actual = await importOriginal<typeof SystemPromptStepModule>();
-  const { bumpSide, firstText } = await import('./cells.fixture.js');
+  const { bumpSide, sideOf } = await import('./cells.fixture.js');
   const viaHook = new AsyncLocalStorage<true>();
   const bump = (cell: string, request: unknown): void => {
-    const side = firstText((request as { state?: unknown }).state);
+    const side = sideOf((request as { state?: unknown }).state);
     bumpSide(counts, cell, side, viaHook.getStore() === true ? 'hook' : 'native', {
       native: 0,
       hook: 0,

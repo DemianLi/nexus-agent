@@ -21,9 +21,9 @@ const counts = vi.hoisted(() => new Map() as SideCounts<Via>);
 
 vi.mock('../tool-list-step.js', async (importOriginal) => {
   const actual = await importOriginal<typeof ToolListStepModule>();
-  const { bumpSide, firstText } = await import('./cells.fixture.js');
+  const { bumpSide, sideOf } = await import('./cells.fixture.js');
   const bump = (name: string, request: unknown, via: Via): void =>
-    bumpSide(counts, name, firstText(request), via, { native: 0, wrapModelCall: 0 });
+    bumpSide(counts, name, sideOf(request), via, { native: 0, wrapModelCall: 0 });
   const withToolListStep: typeof actual.withToolListStep = (middleware, step, inner) => {
     const target = middleware as unknown as {
       name: string;

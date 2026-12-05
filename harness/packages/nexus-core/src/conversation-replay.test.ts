@@ -718,7 +718,6 @@ const PRUNE_ORIGINAL = '字'.repeat(300);
 const ARGS_ORIGINAL = 'abc'.repeat(100);
 const SHORT = 'abc...(argument truncated)';
 
-/** 叫一次工具、得到一顆大結果，還沒記剪法。 */
 function grepped(log: SessionLog): void {
   log.append('turn/start', { kind: 'message', text: '查' });
   log.append('assistant/message', { message: asking('好', [['c1', 'grep']]) });
@@ -736,7 +735,6 @@ function pruned(log: SessionLog, originalChars?: number): void {
   log.append('turn/end', {});
 }
 
-/** 寫一次檔、得到結果，還沒記縮短。 */
 function wrote(log: SessionLog): void {
   log.append('turn/start', { kind: 'message', text: '寫' });
   const call = {
@@ -769,13 +767,6 @@ const argsOf = (replay: ConversationReplay, index: number): unknown => {
   return (replay.messages[index] as AIMessage).tool_calls?.[0]?.args;
 };
 
-/**
- * **工具結果剪刀的剪法**（#1302，格式 46）：`compaction/prune` 記了哪幾顆工具結果剪成什麼。`applyPrunes` 開著，推出來的是模型實際收到的
- * 那一份；省略（續接灌回 graph state 用的）仍是原文，剪刀下一次請求會照日誌換上去。
- *
- * **舊工具呼叫參數的縮短**（#1303，格式 47）：`compaction/truncate-args` 記了哪幾個參數縮成什麼。`applyArgTruncations` 開著，推出來的是
- * 模型實際收到的那一份；省略（續接灌回 graph state 用的）仍是原文，請求端下一次請求會照日誌換上去。
- */
 describe.each([
   {
     name: '工具結果剪刀的剪法（applyPrunes）',
@@ -783,12 +774,10 @@ describe.each([
     called: grepped,
     record: recordPrune,
     whole: pruned,
-    /** 整串看到的東西。 */
     view: (replay: ConversationReplay): unknown => shape(replay),
     originalView: ['human:查', 'ai:好', `tool:c1:${PRUNE_ORIGINAL}`, 'ai:找到了'] as unknown,
     changedView: ['human:查', 'ai:好', 'tool:c1:頭…尾', 'ai:找到了'] as unknown,
-    /** 被那顆事件換掉的那一處。 */
-    spot: (replay: ConversationReplay): unknown => shape(replay)[2],
+    replacedPart: (replay: ConversationReplay): unknown => shape(replay)[2],
     original: `tool:c1:${PRUNE_ORIGINAL}` as unknown,
     changed: 'tool:c1:頭…尾' as unknown,
   },
@@ -807,7 +796,7 @@ describe.each([
       { file_path: '/a.txt', content: SHORT },
       ['human:寫', 'ai:好', 'tool:c1:寫好了', 'ai:完成'],
     ] as unknown,
-    spot: (replay: ConversationReplay): unknown => argsOf(replay, 1),
+    replacedPart: (replay: ConversationReplay): unknown => argsOf(replay, 1),
     original: { file_path: '/a.txt', content: ARGS_ORIGINAL } as unknown,
     changed: { file_path: '/a.txt', content: SHORT } as unknown,
   },
@@ -830,7 +819,7 @@ describe.each([
 
   it('原長度對不上（同一個 callId 是另一顆）不換', () => {
     const replay = replayConversation(logOf((log) => kind.whole(log, 299)).events, kind.options);
-    expect(kind.spot(replay)).toEqual(kind.original);
+    expect(kind.replacedPart(replay)).toEqual(kind.original);
   });
 
   it('只用 `model/start` 之前的日誌推：還沒記的那一次請求仍是原文', () => {
@@ -839,8 +828,8 @@ describe.each([
     kind.record(log);
     log.append('model/start', {});
 
-    expect(kind.spot(replayConversation(before, kind.options))).toEqual(kind.original);
-    expect(kind.spot(replayConversation(log.events.slice(0, -1), kind.options))).toEqual(
+    expect(kind.replacedPart(replayConversation(before, kind.options))).toEqual(kind.original);
+    expect(kind.replacedPart(replayConversation(log.events.slice(0, -1), kind.options))).toEqual(
       kind.changed,
     );
   });

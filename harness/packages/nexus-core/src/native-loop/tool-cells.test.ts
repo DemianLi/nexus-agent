@@ -57,7 +57,6 @@ async function run() {
   const counts: Counts = new Map();
   let rootCells: AgentMiddleware[] = [];
   let subagentCells: AgentMiddleware[] = [];
-  // 只在有設定時才掛的那幾格（外溢、搜尋上限、檔案工具兩顆、先讀後改、共用區前綴、子代理工具過濾）全打開，名單涵蓋每一顆登記過的。
   const { messages } = await runRootTaskSubagent({
     register: (r) => r.services.provide(SHARED_WORKSPACE_SERVICE, '/shared/'),
     fold: {

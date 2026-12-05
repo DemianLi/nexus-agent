@@ -60,7 +60,6 @@ describe('註冊', () => {
   });
 });
 
-/** 把 `registry` 上掛的參與者接到 root 日誌上。 */
 function attach(
   log: SessionLog,
   registry: ReturnType<typeof registryWith>,

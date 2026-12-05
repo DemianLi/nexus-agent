@@ -31,7 +31,6 @@ const NO_READS: Pick<SessionStore, 'list' | 'open'> = {
   open: () => Promise.reject(new Error('協調器不該唯讀打開')),
 };
 
-/** 只認 `create` 的假後端：唯讀與續接一被叫就是錯。 */
 function storeOf(create: SessionStore['create']): SessionStore {
   return { ...NO_READS, create, resume: () => Promise.reject(new Error('這一條不續接')) };
 }

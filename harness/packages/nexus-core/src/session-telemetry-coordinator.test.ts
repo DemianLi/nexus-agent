@@ -26,7 +26,6 @@ function rule(
   return { value: fn, origin };
 }
 
-/** 一份日誌、一個假出口、接在兩者上的協調器。不給 `log` 就開一份新的 `thread-a`。 */
 function rigOf(
   options: Partial<ConstructorParameters<typeof SessionTelemetryCoordinator>[0]> & {
     readonly sink?: ReturnType<typeof fakeSink>;

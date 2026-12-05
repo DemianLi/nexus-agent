@@ -24,11 +24,9 @@ function requestFor(name: string, args: Record<string, unknown> = {}): unknown {
   return { toolCall: { name, args, id: 'call-1' }, state: {}, runtime: {} };
 }
 
-/** `wrapperOf`，結果定型成 `ToolMessage`：本檔的 handler 交回的都是它。 */
 const readWrapper = (middleware: unknown) =>
   wrapperOf(middleware) as (...call: Parameters<Wrapper>) => Promise<ToolMessage>;
 
-/** 叫一次工具，交回下游看到的參數。 */
 async function argsSeen(wrap: Wrapper, name: string, args: Record<string, unknown>) {
   let seen: unknown;
   await wrap(requestFor(name, args), async (request) => {

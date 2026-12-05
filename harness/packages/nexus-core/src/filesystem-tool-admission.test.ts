@@ -50,7 +50,6 @@ function toolsOf(backend: object) {
 
 const names = (tools: readonly { readonly name: string }[]) => tools.map((t) => t.name);
 
-/** 組裝點的接法：先套清單那一步，再交給 `inner`。 */
 function filesystemModelCallWrap<R extends Request, H, T>(
   backend: unknown,
   inner: (request: R, handler: H) => T | Promise<T>,
