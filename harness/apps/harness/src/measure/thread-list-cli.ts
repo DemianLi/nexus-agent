@@ -30,6 +30,7 @@ import { join, resolve } from 'node:path';
 import { monitorEventLoopDelay, performance } from 'node:perf_hooks';
 import { parseArgs } from 'node:util';
 import { createWireClient, THREADS_PATH } from '@nexus/wire';
+import { exchangeServeToken } from '../fixtures.js';
 import { openJsonlSessionStore, projectKey } from '../jsonl-session-store.js';
 import { runServe } from '../serve-run.js';
 import { listStoredThreads } from '../session-list.js';
@@ -216,15 +217,6 @@ async function makeFiller(path: string, gb: number): Promise<void> {
   });
 }
 
-async function exchangeToken(authenticatedUrl: string): Promise<string> {
-  const response = await fetch(authenticatedUrl, { redirect: 'manual' });
-  const setCookie = response.headers.get('set-cookie');
-  if (response.status !== 303 || setCookie === null) {
-    throw new Error(`token 交換失敗：${response.status}`);
-  }
-  return setCookie.split(';', 1)[0]!;
-}
-
 async function measureCell(
   root: string,
   cwd: string,
@@ -244,7 +236,7 @@ async function measureCell(
   });
   if (running === undefined) throw new Error('serve 沒起來');
   try {
-    const cookie = await exchangeToken(running.authenticatedUrl);
+    const cookie = await exchangeServeToken(running.authenticatedUrl);
     const client = createWireClient({
       baseUrl: running.url,
       fetch: (input, init) => {

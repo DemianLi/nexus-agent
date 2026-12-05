@@ -12,8 +12,6 @@
  * @module
  */
 
-import { Writable } from 'node:stream';
-
 import type { HostClient } from '@nexus/host-bridge';
 
 import { APPROVAL_CALLS_IN_FLIGHT } from './composition-approval.js';
@@ -24,6 +22,7 @@ import { createKernelLeaf } from './kernel-leaf-host.js';
 import { startPairLeaf } from './pair-leaf.js';
 import { openPeerSocketAuth } from './peer-socket-auth.js';
 import { installServeProcessLifecycle, runServe } from './serve-run.js';
+import { claimStdoutForFrames } from './stdout-frames.js';
 
 /** 控制面多久問一次閒不閒。 */
 const POLL_MS = 1_000;
@@ -73,13 +72,7 @@ export function parseConversationArgs(argv: readonly string[]): {
 }
 
 async function main(): Promise<void> {
-  const stdoutWrite = process.stdout.write.bind(process.stdout);
-  const frames = new Writable({
-    write(chunk: Buffer, _encoding, callback) {
-      stdoutWrite(chunk, (error) => callback(error ?? null));
-    },
-  });
-  process.stdout.write = process.stderr.write.bind(process.stderr) as typeof process.stdout.write;
+  const frames = claimStdoutForFrames();
 
   const lifecycle = installServeProcessLifecycle();
   try {

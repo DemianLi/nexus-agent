@@ -35,7 +35,8 @@ import { mkdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ThreadActivityKind } from '@nexus/wire';
 
-import { writeAtomic } from './atomic-file.js';
+import { isMissing, writeAtomic } from './atomic-file.js';
+import { isRecord } from './is-record.js';
 import { assertOwnerOnlyMode, PRIVATE_DIR_MODE } from './owner-only.js';
 
 /** 檔案在 harness home 底下的名字。 */
@@ -92,14 +93,6 @@ export interface ArchiveDeps {
 interface OrganizationState {
   readonly pinnedThreadIds: readonly string[];
   readonly archivedThreadIds: readonly string[];
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function isMissing(error: unknown): boolean {
-  return (error as NodeJS.ErrnoException | null)?.code === 'ENOENT';
 }
 
 /** 一串 id：全是非空字串、沒有重複。不是就回 `undefined`。 */

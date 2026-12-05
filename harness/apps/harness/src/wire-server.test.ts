@@ -18,7 +18,8 @@ import {
   testSessionCookie,
 } from './fixtures.js';
 import { createWireHandler } from './wire-handler.js';
-import { pathnameOf, startWireServer } from './wire-server.js';
+import { pathnameOf } from './wire-mux.js';
+import { startWireServer } from './wire-server.js';
 import type { WireHandler } from './wire-handler.js';
 import type { WireServer } from './wire-server.js';
 

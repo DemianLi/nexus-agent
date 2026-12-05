@@ -29,6 +29,7 @@ import { mkdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { publishNewFile } from './atomic-file.js';
+import { encodeBase64Url } from './browser-auth.js';
 import { assertOwnerOnlyMode, PRIVATE_DIR_MODE } from './owner-only.js';
 
 /** 密鑰檔在 harness home 底下的名字。 */
@@ -38,10 +39,6 @@ const SECRET_BYTES = 32;
 const RECORD_VERSION = 1;
 const DIR_MODE = PRIVATE_DIR_MODE;
 const BASE64URL_PATTERN = /^[A-Za-z0-9_-]*$/;
-
-function encodeBase64Url(value: Uint8Array): string {
-  return Buffer.from(value).toString('base64url');
-}
 
 /** 只收 canonical 的 base64url：解回去再編一次要一字不差，擋掉補零、換字元這類變形。 */
 function canonicalSecret(value: unknown): Buffer | undefined {
