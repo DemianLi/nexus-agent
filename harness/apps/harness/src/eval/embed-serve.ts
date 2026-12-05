@@ -193,7 +193,6 @@ export function requestLines(proxy: CountingProxy): string {
     .join('');
 }
 
-/** {@link runEmbedEval} 的一支量測：題目、怎麼跑一題、怎麼判、怎麼彙總。 */
 export interface EmbedEvalSpec<Q, O, R> {
   readonly options: EmbedEvalOptions;
   readonly questions: readonly Q[];
@@ -201,15 +200,11 @@ export interface EmbedEvalSpec<Q, O, R> {
   readonly judge: (question: Q, observed: O) => unknown;
   readonly leaksOf: (answer: string) => unknown;
   readonly renderSummary: (records: readonly R[]) => string;
-  /** 執行失敗的紀錄裡，排在 `rep` 與 `toolCalls` 之間的空欄位（含 `answer`），依寫進檔的順序。 */
+  /** 失敗紀錄裡排在 `rep` 與 `toolCalls` 之間的空欄位；鍵的順序就是寫進 `runs.jsonl` 的順序。 */
   readonly blank: Partial<R>;
-  /** 接給 {@link startEmbedServe} 的 patch 列。 */
   readonly extraRows?: string;
 }
 
-/**
- * 起轉接器與 serve，每題跑 `reps` 次、逐筆寫 `runs.jsonl`，收尾寫 `summary.md` 與 `requests.jsonl`。轉接器看到不是 200 的請求就不再開新題。
- */
 export async function runEmbedEval<
   Q extends { readonly id: string; readonly category: string },
   O extends { readonly answer: string; readonly error?: string },
@@ -282,7 +277,6 @@ export async function runEmbedEval<
   console.log(`\n${summary}`);
 }
 
-/** 讀回 {@link runEmbedEval} 寫的 `runs.jsonl`，一行一筆。 */
 export async function readRecords<R>(path: string): Promise<R[]> {
   return (await readFile(path, 'utf8'))
     .split('\n')

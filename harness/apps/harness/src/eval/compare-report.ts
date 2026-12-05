@@ -111,23 +111,15 @@ export function tokenTotalsLine(summary: TierSummary): string | undefined {
   return `  token 合計  評到分 ${tokens(totals.scored)} ＋ 失敗 ${tokens(totals.failed)}${failedNote} ＝ ${tokens(totals.all)}`;
 }
 
-/** 一輪裡沒有拿到分數的執行數。**兩種都是資料損失，不是低分。** */
 export interface LostRuns {
-  /** 被上限切掉的。 */
   budget: number;
-  /**
-   * 重試耗盡後仍被限流的。要做的事跟 `budget` 不同：看到它就表示這一輪跑得比端點的配額快 ——
-   * 那不是模型的問題，讀成模型的問題會出事（2026-08-28 出過一次）。
-   */
   throttled: number;
 }
 
-/** 沒有可判的那一格印 `—`，不印 `0.00`。理由同 {@link formatSpread}。 */
 function formatScore(value: number | undefined): string {
   return value === undefined ? '—' : value.toFixed(2);
 }
 
-/** 印一次執行的結果；沒拿到分數的那兩種原因順手記進 `lost`。 */
 export function printOutcome(label: string, outcome: TierOutcome, lost: LostRuns): void {
   if (outcome.kind === 'scored') {
     const { score } = outcome;

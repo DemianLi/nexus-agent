@@ -56,10 +56,6 @@ export interface DeliveryResult {
   readonly lost: number;
 }
 
-/**
- * `concurrency` 條線一起放棄 `total` 次：開一條真連線、等 `minDelayMs` 毫秒起最多再 100 毫秒、直接砍 socket（瀏覽器關分頁的樣子）。
- * `url` 是 server 的 origin；`request` 依第幾次（從 0 起）給路徑、方法與 body。
- */
 export async function abandonRequests(
   url: string,
   options: { readonly total: number; readonly concurrency: number },

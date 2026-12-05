@@ -439,14 +439,8 @@ export function reportsFromResult(result: ParsedEvalResult): readonly TierReport
   }));
 }
 
-// ───────────────────────── 逐 trial 的結果檔（`eval:l1`、`eval:tau2`） ─────────────────────────
-
 type TrialTool = 'eval:l1' | 'eval:tau2';
 
-/**
- * 建檔並寫 header（`type`、`formatVersion`、`tool`、`startedAt`、`provenance`，接著是 `header` 的欄位），之後逐筆 append trial。
- * 檔名是 `<l1|tau2>-<開始時間>.jsonl`；檔案已經存在就拋。`finish` 寫 footer（`finishedAt`、筆數，接著是 `extra`），回傳筆數。
- */
 export function startTrialFile<T extends object, F extends object>(
   dir: string | undefined,
   tool: TrialTool,

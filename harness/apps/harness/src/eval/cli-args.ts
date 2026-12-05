@@ -88,7 +88,6 @@ export function parseOut(argv: readonly string[]): string | undefined {
   return raw;
 }
 
-/** `<flag> <值>`：旗標不在回 `undefined`；後面沒接值或接到下一個旗標就拋。 */
 export function flagValue(argv: readonly string[], flag: string): string | undefined {
   const at = argv.indexOf(flag);
   if (at < 0) return undefined;
@@ -97,7 +96,6 @@ export function flagValue(argv: readonly string[], flag: string): string | undef
   return value;
 }
 
-/** 量具的非負整數旗標值；不是就拋，訊息帶旗標名（不含 `--` 的 `name`）。 */
 export function integer(name: string, raw: string): number {
   const value = Number(raw);
   if (!Number.isSafeInteger(value) || value < 0) throw new Error(`--${name} 要非負整數：${raw}`);
