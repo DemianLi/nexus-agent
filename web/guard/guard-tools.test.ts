@@ -14,7 +14,6 @@ import {
   HANDOFF_RUNNING,
   handoffMarks,
   markReasoningBody,
-  MODES,
   openOverlay,
   openReasoningRows,
   QUESTIONNAIRE_INPUT,
@@ -37,6 +36,7 @@ import {
   toolStepsMarks,
   typeIntoSubagent,
   worstOn,
+  MODE_THEMES,
 } from './harness';
 
 describe.each(['light', 'dark'] as const)('瀏覽器量問答與附件（#1638 PR C）：%s', (theme) => {
@@ -359,9 +359,7 @@ describe('瀏覽器量 tool-steps 的覆寫（#1682，第 61、63、64、65 條�
   });
 });
 
-describe.each(
-  MODES.flatMap((mode) => (['light', 'dark'] as const).map((theme) => [mode, theme] as const)),
-)('瀏覽器量產品的工具卡（#1682 PR B）：%s、%s', (mode, theme) => {
+describe.each(MODE_THEMES)('瀏覽器量產品的工具卡（#1682 PR B）：%s、%s', (mode, theme) => {
   test('頁面、清單、結果框三種底上的字與 Badge 過 4.5；錯誤框的紅字也過；列、群組、結果框的焦點', async () => {
     const page = await openOverlay('tool-cards', theme, { mode, marks: toolCardsMarks });
     try {
@@ -483,9 +481,7 @@ test('第 66 條：工具段裡空的那一則不留空格，清單頂端就是�
   }
 });
 
-describe.each(
-  MODES.flatMap((mode) => (['light', 'dark'] as const).map((theme) => [mode, theme] as const)),
-)('瀏覽器量推理列（#1683）：%s、%s', (mode, theme) => {
+describe.each(MODE_THEMES)('瀏覽器量推理列（#1683）：%s、%s', (mode, theme) => {
   test('頁面與 --panel 兩種底上的標題、內文（段落、清單、粗體、連結、行內 code）過 4.5；summary 的焦點（外框 offset 2px）', async () => {
     const page = await openOverlay('reasoning', theme, { mode, marks: reasoningMarks });
     try {

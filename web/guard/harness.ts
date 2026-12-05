@@ -163,6 +163,11 @@ export type Mode = 'translucent' | 'reduced-transparency' | 'opaque';
 
 export const MODES: Mode[] = ['translucent', 'reduced-transparency', 'opaque'];
 
+/** 每一種面的狀態各配亮、暗兩色。 */
+export const MODE_THEMES = MODES.flatMap((mode) =>
+  (['light', 'dark'] as const).map((theme) => [mode, theme] as const),
+);
+
 export interface TextSample {
   name: string;
   min: number;

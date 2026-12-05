@@ -7,7 +7,6 @@ import { PLAN_CHIP_RUNNING_HINT } from '../src/features/plan/chip-view';
 import {
   DIFF_VIEW,
   DIFF_VIEW_KINDS,
-  MODES,
   NON_TEXT_MIN,
   PLAN_EXIT,
   REF_LINK,
@@ -53,11 +52,10 @@ import {
   transcriptRefsMarks,
   transcriptRowMarks,
   worstOn,
+  MODE_THEMES,
 } from './harness';
 
-describe.each(
-  MODES.flatMap((mode) => (['light', 'dark'] as const).map((theme) => [mode, theme] as const)),
-)('瀏覽器量狀態列（#1684）：%s、%s', (mode, theme) => {
+describe.each(MODE_THEMES)('瀏覽器量狀態列（#1684）：%s、%s', (mode, theme) => {
   test('平常：label 是 SG 的 status-shimmer（sg-status-shimmer 2.4s），三個色標對底色都過 4.5；經過時間過 4.5', async () => {
     const page = await openOverlay('turn-status', theme, {
       mode,
@@ -281,9 +279,7 @@ describe('瀏覽器量狀態列的行為（#1684）', () => {
   });
 });
 
-describe.each(
-  MODES.flatMap((mode) => (['light', 'dark'] as const).map((theme) => [mode, theme] as const)),
-)('瀏覽器量增刪行數（#1685 PR A）：%s、%s', (mode, theme) => {
+describe.each(MODE_THEMES)('瀏覽器量增刪行數（#1685 PR A）：%s、%s', (mode, theme) => {
   test('頁面、清單、改動卡、審查頁上的 +／− 過 4.5，顏色是 success／destructive', async () => {
     const page = await openOverlay('diff-stats', theme, {
       mode,
@@ -404,9 +400,7 @@ test('第 76 條：375 寬時包裝層不被擠，寬度跟 vendor 那顆單獨�
   }
 });
 
-describe.each(
-  MODES.flatMap((mode) => (['light', 'dark'] as const).map((theme) => [mode, theme] as const)),
-)('瀏覽器量工具卡的 diff（#1685 PR B）：%s、%s', (mode, theme) => {
+describe.each(MODE_THEMES)('瀏覽器量工具卡的 diff（#1685 PR B）：%s、%s', (mode, theme) => {
   test('每一種行在清單裡與單獨放在頁面上都過 4.5', async () => {
     const page = await openOverlay('diff-view', theme, {
       mode,
