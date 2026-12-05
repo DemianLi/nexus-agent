@@ -15,6 +15,7 @@
 import { parseArgs } from 'node:util';
 import { loadavg } from 'node:os';
 import { stringify } from 'yaml';
+import { integer } from '../eval/cli-args.js';
 import { composeEntries } from '../plugin-config.js';
 import { measureSessionScans } from './session-scan.js';
 
@@ -27,12 +28,6 @@ const { values } = parseArgs({
     'retain-tokens': { type: 'string' },
   },
 });
-
-const integer = (name: string, raw: string): number => {
-  const value = Number(raw);
-  if (!Number.isSafeInteger(value) || value < 0) throw new Error(`--${name} 要非負整數：${raw}`);
-  return value;
-};
 
 /** 以出貨的摘要那一列為底，`retainRatio` 換成 `retainTokens`（兩者擇一；patch 整份替換 `config`）。 */
 const summarizationRow = (retainTokens: number): string => {

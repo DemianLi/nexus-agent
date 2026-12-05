@@ -1,10 +1,7 @@
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-
 import type { AgentModel } from '@nexus/core';
 
 import { classify, EVAL_DEADLINE_MS, EVAL_RECURSION_LIMIT } from '../compare.js';
-import { defaultResultDir, readGitProvenance, redactMessage, shortHash } from '../result-file.js';
+import { redactMessage, shortHash, startTrialFile } from '../result-file.js';
 import type { EvalProvenance } from '../result-file.js';
 import type { FailureReason } from '../compare.js';
 import { runBenchmarkCase } from '../runner.js';
@@ -244,35 +241,16 @@ export function startL1ResultFile(
     readonly argv: readonly string[];
   },
 ): L1ResultWriter {
-  const resolved = dir ?? defaultResultDir();
-  mkdirSync(resolved, { recursive: true });
-  const startedAt = new Date();
-  const stamp = startedAt.toISOString().replace(/[:.]/g, '-');
-  // session-file-exempt: eval:l1 結果檔，不是會話日誌。
-  const path = join(resolved, `l1-${stamp}.jsonl`);
-  const full: L1Header = {
-    type: 'header',
-    formatVersion: L1_RESULT_FORMAT_VERSION,
-    tool: 'eval:l1',
-    startedAt: startedAt.toISOString(),
-    provenance: readGitProvenance(),
-    ...header,
-  };
-  writeFileSync(path, `${JSON.stringify(full)}\n`, { flag: 'wx' });
-  let count = 0;
+  const file = startTrialFile<L1Trial, { requests?: L1RequestAccount }>(
+    dir,
+    'eval:l1',
+    L1_RESULT_FORMAT_VERSION,
+    header,
+  );
   return {
-    path,
-    append(sample, trial) {
-      appendFileSync(path, `${JSON.stringify({ type: 'trial', sample, ...trial })}\n`);
-      count += 1;
-    },
-    finish(requests) {
-      appendFileSync(
-        path,
-        `${JSON.stringify({ type: 'footer', finishedAt: new Date().toISOString(), trials: count, ...(requests === undefined ? {} : { requests }) })}\n`,
-      );
-      return count;
-    },
+    path: file.path,
+    append: file.append,
+    finish: (requests) => file.finish(requests === undefined ? {} : { requests }),
   };
 }
 

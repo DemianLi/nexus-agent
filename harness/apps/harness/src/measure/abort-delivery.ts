@@ -56,6 +56,39 @@ export interface DeliveryResult {
   readonly lost: number;
 }
 
+export async function abandonRequests(
+  url: string,
+  options: { readonly total: number; readonly concurrency: number },
+  minDelayMs: number,
+  request: (index: number) => { path: string; method?: string; body?: string },
+): Promise<void> {
+  let issued = 0;
+  const worker = async (): Promise<void> => {
+    while (issued < options.total) {
+      const { path, method = 'GET', body } = request(issued);
+      issued += 1;
+      const outgoing = httpRequest(url + path, {
+        agent: false,
+        method,
+        headers: {
+          host: 'localhost',
+          cookie: testSessionCookie('localhost'),
+          'content-type': 'application/json',
+        },
+      });
+      const closed = new Promise((resolve) => {
+        outgoing.on('error', resolve);
+        outgoing.on('close', resolve);
+      });
+      outgoing.end(body);
+      await new Promise((resolve) => setTimeout(resolve, minDelayMs + Math.random() * 100));
+      outgoing.destroy();
+      await closed;
+    }
+  };
+  await Promise.all(Array.from({ length: options.concurrency }, worker));
+}
+
 /** 每隔 `everyMs` 毫秒強制一次完整的垃圾回收；回傳停掉它的函式。 */
 export function startForcedGc(everyMs: number): () => void {
   v8.setFlagsFromString('--expose-gc');
@@ -145,29 +178,8 @@ export async function measureAbortDelivery(options: DeliveryOptions): Promise<De
   const stopGc = (options.gcEveryMs ?? 0) > 0 ? startForcedGc(options.gcEveryMs!) : undefined;
   try {
     const url = new URL(server.url);
-    let issued = 0;
-    const worker = async (): Promise<void> => {
-      while (issued < options.total) {
-        issued += 1;
-        const outgoing = httpRequest(url.origin + (options.shape === 'sse' ? '/x' : THREADS_PATH), {
-          agent: false,
-          headers: {
-            host: 'localhost',
-            cookie: testSessionCookie('localhost'),
-            'content-type': 'application/json',
-          },
-        });
-        const closed = new Promise((resolve) => {
-          outgoing.on('error', resolve);
-          outgoing.on('close', resolve);
-        });
-        outgoing.end();
-        await new Promise((resolve) => setTimeout(resolve, 20 + Math.random() * 100));
-        outgoing.destroy();
-        await closed;
-      }
-    };
-    await Promise.all(Array.from({ length: options.concurrency }, worker));
+    const path = options.shape === 'sse' ? '/x' : THREADS_PATH;
+    await abandonRequests(url.origin, options, 20, () => ({ path }));
     // 最後一批：等 handler 看完它們自己的 signal（或撐滿 holdMs）。
     const deadline = performance.now() + options.holdMs + 1000;
     while (noticed + lost < options.total && performance.now() < deadline) {
