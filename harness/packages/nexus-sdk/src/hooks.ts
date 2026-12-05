@@ -11,6 +11,7 @@
  * | `agentLoop/preStep` | `agentLoop.preStep()` |
  * | `thread:agent/pre-step`、`thread:tools/execute` | `ToolThread.on()` |
  * | `thread:section`、`thread:admit` | `ToolThread.section()`、`ToolThread.admit()` |
+ * | `tools:gate`、`thread:gate` | `ToolRegistry.gate()`、`ToolThread.gate()` |
  * | `tools:onResult` | `ToolRegistry.onResult()` |
  * | `tools:gateRules` | `ToolRegistry.gateRules()`、`ToolThread.gateRules()` |
  * | `tools/pre-execute`、`tools/execute`、`tools/result`、`agent/turn-stopping` | `events.on()` |
@@ -85,6 +86,22 @@ const gateRule = z.discriminatedUnion('decision', [
   }),
 ]);
 
+const gateListener = {
+  input: z.tuple([
+    z.looseObject({
+      name: z.string(),
+      args: z.record(z.string(), z.unknown()),
+      callId: z.string().optional(),
+    }),
+    callable,
+  ]),
+  output: z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('allow') }),
+    z.strictObject({ kind: z.literal('deny'), reason: z.string() }),
+    z.strictObject({ kind: z.literal('ask'), reason: z.string().optional() }),
+  ]),
+};
+
 const toolResult = z.looseObject({
   kind: z.enum(['message', 'command']),
   isError: z.boolean(),
@@ -132,6 +149,8 @@ export const HOOKS = {
     input: z.tuple([toolCall, z.looseObject({ isError: z.boolean() })]),
     output: NO_VALUE,
   },
+  'tools:gate': gateListener,
+  'thread:gate': gateListener,
   'tools:gateRules': {
     input: z.tuple([]),
     output: z.strictObject({ rules: z.array(gateRule), tightenOnly: z.boolean().optional() }),
