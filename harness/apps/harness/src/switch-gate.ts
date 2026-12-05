@@ -15,6 +15,7 @@
  * | `row-form` | 不是函式插件的列沒有定去處，或去處是「變成插件／拿掉」而還沒做（{@link NON_FUNCTION_ROWS}） |
  * | `compat-leaf` | 清單上有相容葉（K14：只走測試路徑） |
  * | `suite` | 設計 14.2 要的七項裡，新套件還量不了的（{@link SUITE_GAPS}） |
+ * | `config-form` | 設定有表單帶不出來的限制、套件靠已知缺口表放行的插件（`CONFIG_FORM_GAPS`，`kernel-conformance-config-form.ts`） |
  *
  * @module
  */
@@ -30,6 +31,7 @@ import ts from 'typescript';
 import { parse as parseYaml } from 'yaml';
 
 import { greenManifestSpecifiers } from './conformance-coverage.js';
+import { CONFIG_FORM_GAPS } from './kernel-conformance-config-form.js';
 import { isFunctionPluginModule } from './plugin-tree.js';
 import { ROW_RULES } from './plugin-row-rules.js';
 import type { RowRule } from './plugin-row-rules.js';
@@ -56,7 +58,8 @@ export type SwitchGateCell =
   | 'row-rules'
   | 'row-form'
   | 'compat-leaf'
-  | 'suite';
+  | 'suite'
+  | 'config-form';
 
 export interface SwitchGateViolation {
   /** 哪一顆（`plugin:<套件名>`）、哪一列（`row:<列 id>`）或套件的哪一項（`suite:<名字>`）。 */
@@ -460,14 +463,16 @@ export const NON_FUNCTION_ROWS: Readonly<Record<string, RowDestination>> = Objec
 ]);
 
 /** 設計 14.2 的七項裡新套件還沒有格的。 */
-export const SUITE_GAPS: readonly SwitchGateViolation[] = [
-  {
-    subject: 'suite:config-form',
-    cell: 'suite',
-    message:
-      '14.2 第 5 項（設定 schema 與表單一致，C6）只量了一半：`config` 格只看未知鍵被拒收，v2 的 manifest 還沒有產生表單的路可對',
-  },
-];
+export const SUITE_GAPS: readonly SwitchGateViolation[] = [];
+
+/** 套件放行的已知缺口，切換前仍算違規。 */
+export const CONFIG_FORM_VIOLATIONS: readonly SwitchGateViolation[] = CONFIG_FORM_GAPS.map(
+  (gap) => ({
+    subject: `plugin:${gap.plugin}`,
+    cell: 'config-form',
+    message: `設定的 ${gap.path.join('.')} 表單帶不出來（${gap.kind}）：${gap.reason}（#${String(gap.card)}）`,
+  }),
+);
 
 const COMPAT_LEAF = /compat/i;
 
@@ -511,7 +516,7 @@ export async function switchGateInput(root: string): Promise<SwitchGateInput> {
     coverage: conformanceCoverage(root),
     rules: ROW_RULES,
     destinations: NON_FUNCTION_ROWS,
-    suiteGaps: SUITE_GAPS,
+    suiteGaps: [...SUITE_GAPS, ...CONFIG_FORM_VIOLATIONS],
   };
 }
 

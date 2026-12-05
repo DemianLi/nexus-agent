@@ -108,7 +108,7 @@ describe.skipIf(BIN === undefined)(
   GUARD,
   () => {
     for (const target of TARGETS) {
-      it(`${target.row}（contract: v2）九格全綠，而且真的跑了`, async () => {
+      it(`${target.row}（contract: v2）十格全綠，而且真的跑了`, async () => {
         const result = await checkKernelConformance({
           row: target.row,
           manifest: target.manifest,
