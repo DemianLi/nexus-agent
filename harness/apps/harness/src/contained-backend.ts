@@ -536,6 +536,11 @@ async function digestFile(path: string): Promise<{ bytes: number; sha256: string
   return { bytes, sha256: hash.digest('hex') };
 }
 
+/** 讀取面開檔：不跟最後一段的連結，開到 FIFO 不卡住。 */
+function openForRead(path: string): Promise<FileHandle> {
+  return open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+}
+
 /** 讀取面的圍堵判完的結果：拒絕訊息，或比過根的實際位置。 */
 interface ReadScope {
   readonly denial?: string;
@@ -687,10 +692,7 @@ export class ContainedFilesystemBackend extends FilesystemBackend {
         return { error: `File '${filePath}' not found` };
       }
       await this.atomicInternals?.beforeReadOpen?.(target);
-      const handle = await open(
-        target,
-        constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-      );
+      const handle = await openForRead(target);
       try {
         return await this.readOpened(handle, filePath, offset, limit, signal);
       } finally {
@@ -787,10 +789,7 @@ export class ContainedFilesystemBackend extends FilesystemBackend {
     const resolved = this.resolveVirtual(path);
     if (!(await stat(resolved)).isFile()) return { error: `File '${path}' not found` };
     await this.atomicInternals?.beforeReadOpen?.(resolved);
-    const handle = await open(
-      resolved,
-      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-    );
+    const handle = await openForRead(resolved);
     try {
       const info = await handle.stat();
       if (!info.isFile()) return { error: `File '${path}' not found` };
@@ -870,10 +869,7 @@ export class ContainedFilesystemBackend extends FilesystemBackend {
       error,
     });
     try {
-      const handle = await open(
-        realTarget ?? this.resolveVirtual(filePath),
-        constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-      );
+      const handle = await openForRead(realTarget ?? this.resolveVirtual(filePath));
       try {
         const info = await handle.stat();
         if (info.isDirectory()) return failed('is_directory');
@@ -981,10 +977,7 @@ export class ContainedFilesystemBackend extends FilesystemBackend {
       if (scope.denial !== undefined) return denied({ error: scope.denial });
       const target = scope.realTarget ?? this.resolveVirtual(sourcePath);
       await this.atomicInternals?.beforeCopyOpen?.(target);
-      const handle = await open(
-        target,
-        constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-      );
+      const handle = await openForRead(target);
       let size: number;
       try {
         const info = await handle.stat();
@@ -1113,10 +1106,7 @@ export class ContainedFilesystemBackend extends FilesystemBackend {
         let bytes: Uint8Array;
         let mode: number;
         await this.atomicInternals?.beforeReadOpen?.(resolved);
-        const handle = await open(
-          resolved,
-          constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-        );
+        const handle = await openForRead(resolved);
         try {
           const info = await handle.stat();
           if (!info.isFile()) {
