@@ -34,6 +34,8 @@ export type {
   JsonSchemaDocument,
 } from './config-schema.js';
 export { configToJsonSchema } from './config-schema.js';
+export type { ConfigField } from './config-form.js';
+export { configFields } from './config-form.js';
 
 export type { AgentCheckpointer, AgentMiddleware, AgentModel, AgentStore } from './base-types.js';
 
