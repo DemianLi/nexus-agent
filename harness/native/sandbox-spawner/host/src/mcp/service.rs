@@ -11,9 +11,9 @@
 //!
 //! **MCP 的酬載一律是 JSON 文字**，切成字串塊送：宿主的框有巢狀與大小上限，MCP 的酬載不受它們限。
 //!
-//! - `open` 的塊：先是一份 JSON 文字 `{"tools": [...], "instructions": "...", "warning": "..." | null}` 切成的字串塊，接著一塊
-//!   `{"ready": {"chunks": n, "bytes": b}}`（物件，跟字串塊分得開；`n`、`b` 是前面字串塊的塊數與 UTF-8 位元組數），之後不再送塊、
-//!   不收尾，直到呼叫端取消或斷線，那時放掉綁定。取用失敗（寫了 `failOnStartupError`）以服務的錯收尾。
+//! - `open` 的塊：先是一份 JSON 文字 `{"tools": [...], "instructions": "...", "warning": "..." | null, "hidden": bool}` 切成的字串塊，接著一塊
+//!   `{"ready": {"chunks": n, "bytes": b}}`（物件，跟字串塊分得開；`n`、`b` 是前面字串塊的塊數與 UTF-8 位元組數），之後只在工具要藏起來或放回來時送一塊
+//!   `{"state": {"hidden": bool}}`，不收尾，直到呼叫端取消或斷線，那時放掉綁定。取用失敗（寫了 `failOnStartupError`）以服務的錯收尾。
 //! - `call` 的塊：server 回的結果的 JSON 文字切成的字串塊；收尾的值是 `{"chunks": n, "bytes": b}`。`method` 只收
 //!   [`REQUEST_METHODS`]，`open` 要指到同一條連線上已經送出 `ready` 的綁定。呼叫端取消就送 `notifications/cancelled` 給 server。
 //! - 切塊在 UTF-8 字元的邊界上，一塊最多 [`PIECE_BYTES`] 位元組，一步最多送 [`PIECES_PER_STEP`] 塊：一塊編成框最壞是 6 倍
@@ -116,6 +116,8 @@ enum OpenPhase {
 struct Open {
     bridge: u64,
     phase: OpenPhase,
+    /// 還沒送出去的藏／顯示；只留最新的值。
+    visibility: Option<bool>,
 }
 
 enum CallPhase {
@@ -196,6 +198,7 @@ impl Client {
             Open {
                 bridge: open,
                 phase: OpenPhase::Waiting,
+                visibility: None,
             },
         );
         Progress::Pending
@@ -231,6 +234,7 @@ impl Client {
             Some(Open {
                 bridge,
                 phase: OpenPhase::Bound,
+                ..
             }) => *bridge,
             _ => {
                 return Progress::Err(
@@ -278,6 +282,11 @@ impl Client {
             if sending.step(chunks) && chunks.len() < PIECES_PER_STEP {
                 chunks.push(serde_json::json!({ "ready": sending.summary() }));
                 open.phase = OpenPhase::Bound;
+            }
+        }
+        if matches!(open.phase, OpenPhase::Bound) && chunks.len() < PIECES_PER_STEP {
+            if let Some(hidden) = open.visibility.take() {
+                chunks.push(serde_json::json!({ "state": { "hidden": hidden } }));
             }
         }
         Progress::Pending
@@ -335,6 +344,12 @@ impl Client {
                     None => self.bridge.send(Command::Release { open }),
                 }
             }
+            Outcome::Visibility { open, hidden } => {
+                let target = self.by_bridge.get(&open).copied();
+                if let Some(entry) = target.and_then(|key| self.opens.get_mut(&key)) {
+                    entry.visibility = Some(hidden);
+                }
+            }
             Outcome::Done { id, result } => {
                 let target = self.by_bridge.get(&id).copied();
                 if let Some(request) = target.and_then(|key| self.requests.get_mut(&key)) {
@@ -355,8 +370,8 @@ fn document(opened: &Opened) -> String {
     let instructions = serde_json::to_string(&opened.instructions).unwrap_or_default();
     let warning = serde_json::to_string(&opened.warning).unwrap_or_default();
     format!(
-        r#"{{"tools":{},"instructions":{instructions},"warning":{warning}}}"#,
-        opened.tools
+        r#"{{"tools":{},"instructions":{instructions},"warning":{warning},"hidden":{}}}"#,
+        opened.tools, opened.hidden
     )
 }
 
@@ -707,10 +722,12 @@ mod tests {
             tools: r#"[{"name":"a"}]"#.into(),
             instructions: "說明\n\"引號\"".into(),
             warning: Some("連不上".into()),
+            hidden: true,
         };
         let value: Value = serde_json::from_str(&document(&opened)).expect("JSON");
         assert_eq!(value["tools"][0]["name"], "a");
         assert_eq!(value["instructions"], "說明\n\"引號\"");
         assert_eq!(value["warning"], "連不上");
+        assert_eq!(value["hidden"], true);
     }
 }

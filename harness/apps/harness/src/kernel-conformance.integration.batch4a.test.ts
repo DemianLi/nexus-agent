@@ -31,6 +31,7 @@ import type { CordisRoot, NexusAssembly } from './cordis-root.js';
 import { foldTurn, shippedPlugins, withScriptedModel } from './fixtures.js';
 import { BIN, Composition, until } from './kernel-composition-testkit.js';
 import { checkKernelConformance } from './kernel-conformance.js';
+import { stepPayload } from './kernel-conformance-hooks.testkit.js';
 import type { KernelConformanceTarget } from './kernel-conformance.js';
 import type { RowScope } from './kernel-leaf.js';
 import { createKernelLeaf } from './kernel-leaf-host.js';
@@ -66,6 +67,10 @@ function bindings(): Bindings {
       approvalChannel: () => ({ current: () => ({ kind: 'human' }) }),
     },
     residue: () => live.size,
+    samples: {
+      'thread:agent/pre-step': [[stepPayload()]],
+      'thread:section': [[{ call: undefined }]],
+    },
   };
 }
 
@@ -73,12 +78,12 @@ describe.skipIf(BIN === undefined)(
   '批 4a 的新一致性套件：真的內核加真的葉子（#3412）',
   GUARD,
   () => {
-    it('plan-mode（contract: v2）八格全綠，而且真的跑了', async () => {
+    it('plan-mode（contract: v2）十格全綠，而且真的跑了', async () => {
       const result = await checkKernelConformance({
         row: 'plan-mode',
         manifest: planModeManifest,
         plugin: leafShapeOf(planMode),
-        config: { guidance: GUIDANCE },
+        config: { guidance: GUIDANCE, startActive: true },
         bindings,
       });
       expect(result.failures).toEqual([]);

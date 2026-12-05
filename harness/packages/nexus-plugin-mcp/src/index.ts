@@ -13,7 +13,7 @@
 import type { Tool } from '@modelcontextprotocol/client';
 import { CHANNEL_SERVICE } from '@nexus/approval-channel';
 import type { ApprovalChannel } from '@nexus/approval-channel';
-import { defineHandle, defineManifestV2, definePluginV2 } from '@nexus/sdk/v2';
+import { defineHandle, defineManifestV2, definePluginV2, defineHooks } from '@nexus/sdk/v2';
 import {
   FIRST_CONNECT_WAIT_MS,
   MCP_CREDENTIALS_SERVICE,
@@ -34,6 +34,7 @@ import {
   envValueSchema,
   headerValueSchema,
   isRequestTimeout,
+  isSessionExpired,
   probeLiveness,
   reconnectSchema,
   resolveCredentials,
@@ -349,6 +350,7 @@ export async function mountServer(thread: ToolThread, declared: McpConfig): Prom
     await applyShared(thread, config, await pool.acquire(config, elicitation, credentials));
     return;
   }
+  let hostClient: HostMcpClient | undefined;
   const attempts = attemptsOn(
     config,
     elicitation,
@@ -363,6 +365,7 @@ export async function mountServer(thread: ToolThread, declared: McpConfig): Prom
             },
           });
           track(client as never);
+          hostClient = client;
           return client as never;
         }
       : undefined,
@@ -430,7 +433,7 @@ export async function mountServer(thread: ToolThread, declared: McpConfig): Prom
     // 所以改在每次模型呼叫前把它們從請求的工具清單拿掉，見 `@nexus/mcp-pool` 的 `supervisor.ts` 檔頭偏離 4）。
     registered.push(
       thread.admit(
-        hiddenAfterGiveUp(names, () => current.gaveUp),
+        hiddenAfterGiveUp(names, () => current.gaveUp || hostClient?.hidden === true),
         {
           name: `mcp-tools-guard:${serverName}`,
         },
@@ -624,6 +627,7 @@ export const manifest = defineManifestV2({
   version: '0.6.0',
   owner: '平台團隊',
   contract: 'v2',
+  hooks: defineHooks('tools:gateRules', 'thread:admit', 'thread:section'),
   provides: [],
   consumes: [tools],
   config: mcpConfigSchema,
@@ -726,7 +730,7 @@ function nexusToolOf(
       try {
         return await call(args, exec, client);
       } catch (error) {
-        if (isConnectionLost(error)) supervisor.down(used);
+        if (isConnectionLost(error) || isSessionExpired(error, used.sdk)) supervisor.down(used);
         else if (isRequestTimeout(error)) {
           probeLiveness(used, () => {
             supervisor.stalled(used);
@@ -778,7 +782,7 @@ function resourceSource(
             return await sdk.readResource({ uri: request.uri }, options);
         }
       } catch (error) {
-        if (isConnectionLost(error)) held.lost();
+        if (isConnectionLost(error) || isSessionExpired(error, sdk)) held.lost();
         else if (isRequestTimeout(error)) held.suspect();
         throw error;
       }

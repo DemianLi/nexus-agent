@@ -1541,7 +1541,7 @@ mod calls {
     /// 插件 `mcp`（`src/mcp/service.rs`）：對本機 HTTPS 的假 MCP server，經宿主連線 open、call。
     mod mcp {
         use super::*;
-        use crate::tls_common::fake_mcp::{big_text, handler, FakeMcp};
+        use crate::tls_common::fake_mcp::{big_text, handler, FakeMcp, Sessions};
         use crate::tls_common::{
             fixture, ConnectProxy, PlainServer, ProxyMode, Request, Response, TlsServer,
         };
@@ -1708,6 +1708,40 @@ mod calls {
                 .iter()
                 .filter(|r| String::from_utf8_lossy(&r.body).contains("notifications/cancelled"))
                 .count()
+        }
+
+        #[test]
+        fn 放棄與恢復_經掛著的_open_送給對話行程() {
+            let sessions: Arc<Sessions> = Arc::default();
+            let mut fake = FakeMcp::with_tools(false, &["a"]);
+            fake.sessions = Some(Arc::clone(&sessions));
+            let server = TlsServer::start(handler(fake, Arc::default()));
+            let payload = at(
+                &format!("https://localhost:{}/mcp", server.port),
+                json!({ "reconnect": { "initialDelayMs": 20, "maxDelayMs": 40, "maxAttempts": 1 } }),
+            );
+            let (_host, socket) = host("mcp-visibility");
+            let mut stream = connect(&socket);
+            assert_eq!(open_with(&mut stream, 1, &payload)["hidden"], false);
+            let state = |stream: &mut UnixStream| {
+                let (pieces, outcome) = read_pieces(stream, 1, |p| p.get("state").is_some());
+                assert_eq!(outcome, None, "open 不收尾");
+                pieces.last().expect("有一塊").1.clone()
+            };
+
+            sessions.reject_all();
+            sessions.forget();
+            call_tool(&mut stream, 2, 1, "a", json!({}));
+            let (_, outcome) = read_pieces(&mut stream, 2, |_| false);
+            outcome.expect("要收尾").expect_err("過期");
+            assert_eq!(state(&mut stream), json!({ "state": { "hidden": true } }));
+
+            sessions.accept_again();
+            let mut second = connect(&socket);
+            assert_eq!(open_with(&mut second, 1, &payload)["hidden"], false);
+            assert_eq!(state(&mut stream), json!({ "state": { "hidden": false } }));
+            call_tool(&mut stream, 3, 1, "a", json!({}));
+            result_of(&mut stream, 3);
         }
 
         #[test]

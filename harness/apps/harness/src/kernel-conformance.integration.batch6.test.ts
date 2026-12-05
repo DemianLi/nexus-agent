@@ -1,3 +1,5 @@
+import { fileURLToPath } from 'node:url';
+
 import { manifest, plugin } from '@nexus/plugin-mcp';
 import { leafShapeOf } from '@nexus/sdk/v2';
 import { describe, expect, it } from 'vitest';
@@ -11,7 +13,18 @@ const GUARD = { timeout: 120_000 };
 
 const CONFIG = {
   serverName: 'srv',
-  connection: { transport: 'stdio', command: '/nonexistent/nexus-mcp-conformance' },
+  connection: {
+    transport: 'stdio',
+    command: process.execPath,
+    args: [
+      '--import',
+      'tsx',
+      fileURLToPath(
+        new URL('../../../packages/nexus-plugin-mcp/src/fixture-server.ts', import.meta.url),
+      ),
+    ],
+    env: { FIXTURE_INSTRUCTIONS: '這台伺服器的用法。' },
+  },
 };
 
 type Bindings = ReturnType<KernelConformanceTarget['bindings']>;
@@ -35,6 +48,10 @@ function bindings(release: boolean): () => Bindings {
         }),
       },
       residue: () => live.size,
+      samples: {
+        'thread:admit': [['mcp__srv__echo']],
+        'thread:section': [[{ call: undefined }]],
+      },
     };
   };
 }
@@ -51,7 +68,7 @@ describe.skipIf(BIN === undefined)(
   '批 6 的新一致性套件：真的內核加真的葉子（#3414）',
   GUARD,
   () => {
-    it('mcp（contract: v2）八格全綠，而且真的跑了', async () => {
+    it('mcp（contract: v2）十格全綠，而且真的跑了', async () => {
       const result = await checkKernelConformance(target());
       expect(result.failures).toEqual([]);
       expect(result.ran).toBe(true);

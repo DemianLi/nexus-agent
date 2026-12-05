@@ -10,6 +10,8 @@
  * | `manifest` | manifest 在場、通過 `validateManifest`；葉子的設定 schema 就是 manifest 的 `config`（1、5） |
  * | `handles` | 內核指名的 handle 與插件 `apply` 實際拿到的，正好是 `consumes` 加 `log`，宣告了 `subscribes` 的再加 `events`：只拿到宣告過的（1、6） |
  * | `config` | 設定裡有 schema 不認得的鍵，那一列報 `failed`、什麼都沒登記（5） |
+ * | `config-form` | manifest 的設定 schema 產出的欄位清單跟 schema 一致，沒有已知缺口表以外的、表單帶不出來的限制（5；`kernel-conformance-config-form.ts`） |
+ * | `hooks-schema` | 插件在 handle 與 `ToolThread` 上登記的 hook 回呼與值、訂閱的事件都在 manifest `hooks` 宣告，宣告的是 `HOOKS` 裡那一份；拿 target 給的樣本叫過回呼，樣本合輸入、交出的值合輸出（4、第 12 節；`kernel-conformance-hooks.ts`） |
  * | `unload` | 掛上後有活資源、報 `applied`、內核判 Active；卸載時 `signal` abort、活資源回到掛載前、報 `disposed`（2） |
  * | `missing` | 內核這一側沒有提供者時，那一列停在等待：不 apply、不拋、不卡住（3） |
  * | `stale` | 舊世代送來的 `failed` 被內核丟掉；新世代的世代號較大，那一列照樣起來而且有登記（7） |
@@ -25,6 +27,9 @@ import { ManifestError, contractOf, validateManifest } from '@nexus/sdk';
 import type { Manifest } from '@nexus/sdk';
 
 import { BIN, Composition, pause, until } from './kernel-composition-testkit.js';
+import { configFormProblems } from './kernel-conformance-config-form.js';
+import { recordHooks } from './kernel-conformance-hooks.js';
+import type { HookFixtures, HookRecorder } from './kernel-conformance-hooks.js';
 import { KernelLeaf } from './kernel-leaf.js';
 import type { AnyLeafPlugin, HandleFactory, LeafReportBody } from './kernel-leaf.js';
 import semver from 'semver';
@@ -36,6 +41,8 @@ export type KernelConformanceCheck =
   | 'manifest'
   | 'handles'
   | 'config'
+  | 'config-form'
+  | 'hooks-schema'
   | 'unload'
   | 'missing'
   | 'stale'
@@ -69,7 +76,7 @@ export interface KernelConformanceTarget {
     readonly handles: Readonly<Record<string, HandleFactory>>;
     /** 活資源的數量：登記處裡的東西。掛上後要比掛上前多，卸載後要回到掛載前；沒有變多就是量不到卸載，同樣不合格。 */
     readonly residue: () => number;
-  };
+  } & HookFixtures;
 }
 
 export interface CompositionOverride {
@@ -195,6 +202,9 @@ async function mount(
     readonly config?: Record<string, unknown>;
     readonly hold?: boolean;
     readonly composition?: CompositionOverride;
+    readonly tapHandles?: (
+      handles: Readonly<Record<string, HandleFactory>>,
+    ) => Readonly<Record<string, HandleFactory>>;
   },
   opened: { composition: Composition[]; leaves: TestLeaf[] },
 ): Promise<Mounted> {
@@ -235,7 +245,7 @@ async function mount(
   opened.composition.push(one);
   const leaf = await TestLeaf.join(one.pairSocket, {
     plugins,
-    handles,
+    handles: options.tapHandles?.(handles) ?? handles,
     hold: options.hold,
     onProvide: counted.onProvide,
   });
@@ -279,6 +289,9 @@ export async function checkKernelConformance(
   }
   if (!isDeepStrictEqual(target.plugin.subscribes ?? [], manifest.subscribes ?? [])) {
     fail('manifest', '葉子收的 subscribes 跟 manifest.subscribes 不一樣');
+  }
+  for (const problem of configFormProblems(manifest.id, manifest.config)) {
+    fail('config-form', problem);
   }
 
   const consumed = manifest.consumes.map((consume) => consume.token);
@@ -358,6 +371,41 @@ export async function checkKernelConformance(
       if (m.events.includes('apply')) fail('config', '設定不合 schema，apply 卻被呼叫了');
       if (m.residue() !== 0)
         fail('config', `設定不合 schema，卻留下 ${String(m.residue())} 份登記`);
+    });
+
+    await guard('hooks-schema', async () => {
+      let recorder!: HookRecorder;
+      let fixtures: HookFixtures = {};
+      const m = await mount(
+        {
+          ...target,
+          bindings: () => {
+            const bindings = target.bindings();
+            fixtures = bindings;
+            return bindings;
+          },
+        },
+        manifest,
+        {
+          host: hosted,
+          composition,
+          tapHandles: (handles) => (recorder = recordHooks(handles)).handles,
+        },
+        opened,
+      );
+      await until(
+        '葉子報 applied 或 failed',
+        () => m.leaf.sent.length > 0,
+        () => `${m.one.log()}\n${m.leaf.logs.join('\n')}`,
+      );
+      const failed = m.leaf.sent.find((body) => body.outcome === 'failed');
+      if (failed !== undefined) {
+        fail('hooks-schema', `掛不上來，量不到 hook：${failed.message ?? '(沒有訊息)'}`);
+        return;
+      }
+      for (const problem of await recorder.verify(manifest, fixtures)) {
+        fail('hooks-schema', problem);
+      }
     });
 
     if (consumed.length > 0) {

@@ -30,6 +30,9 @@ export type {
   Reload,
 } from './manifest.js';
 
+export { HOOKS, NO_VALUE, defineHooks } from './hooks.js';
+export type { HookContract, HookName } from './hooks.js';
+
 export { defineToken, injectOf, need, optionalService, service } from './token.js';
 export type { Need, ServiceToken } from './token.js';
 

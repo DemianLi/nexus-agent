@@ -13,7 +13,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { greenManifestSpecifiers } from './conformance-coverage.js';
 import {
   NON_FUNCTION_ROWS,
-  SUITE_GAPS,
+  CONFIG_FORM_VIOLATIONS,
   callsCheckConformance,
   collectSwitchGateViolations,
   conformanceCoverage,
@@ -71,8 +71,9 @@ const PENDING = [
   'row:live-model [row-form]',
   'row:cli-script [row-form]',
   'row:history-source [row-form]',
-  'suite:events-schema [suite]',
-  'suite:config-form [suite]',
+  'plugin:@nexus/plugin-mcp [config-form]',
+  'plugin:@nexus/plugin-plan-mode [config-form]',
+  'plugin:@nexus/plugin-present [config-form]',
 ];
 
 let real: SwitchGateInput;
@@ -187,8 +188,9 @@ describe('卡的四個突變：各自轉紅並指名', () => {
     expect(await added({ destinations })).toEqual(['row:tool-fs [row-form]']);
   });
 
-  it('套件的缺格要算違規', () => {
-    expect(keysOf(realViolations)).toEqual(expect.arrayContaining(keysOf(SUITE_GAPS)));
+  it('套件放行的表單缺口要算違規', () => {
+    expect(CONFIG_FORM_VIOLATIONS).not.toEqual([]);
+    expect(keysOf(realViolations)).toEqual(expect.arrayContaining(keysOf(CONFIG_FORM_VIOLATIONS)));
   });
 });
 
@@ -386,7 +388,7 @@ async function gate(root: string) {
     coverage: new Set(),
     rules: [],
     destinations: {},
-    suiteGaps: [],
+    knownGaps: [],
   });
   const rest = violations.filter((violation) => violation.cell !== 'contract');
   return {

@@ -227,7 +227,7 @@ describe('出貨的 cordis.yml', () => {
     expect(downlinkConfigSchema.parse({})).toEqual({
       heartbeatIntervalMs: 2000,
       maxQueuedBytes: 2 * 1024 * 1024,
-      webSocketCompression: true,
+      webSocketCompression: false,
     });
     // **thread 數上限與閒置逐出**（#1619，出廠打開）。出貨那一行的值必須就是 schema 的預設，同上面幾列：兩邊各寫一份數字，
     // 改了一邊忘了另一邊，`--dump-config` 印的跟沒寫 `config:` 的部署實際拿到的就會不一樣。預設是 500 條（理由 2）與 2 小時。

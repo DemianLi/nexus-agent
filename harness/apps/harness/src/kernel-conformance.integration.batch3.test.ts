@@ -5,7 +5,7 @@ import type { Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { loadPlugins, SESSION_TELEMETRY_SERVICE } from '@nexus/core';
+import { loadPlugins, SESSION_TELEMETRY_SERVICE, SessionLog } from '@nexus/core';
 import { MESSAGE_FEEDBACK_SERVICE } from '@nexus/feedback';
 import { PairClient } from '@nexus/host-bridge';
 import { PERMISSION_PRESETS_SERVICE } from '@nexus/permission-presets';
@@ -20,6 +20,7 @@ import type { CordisRoot } from './cordis-root.js';
 import { foldTurn } from './fixtures.js';
 import { BIN, Composition, until } from './kernel-composition-testkit.js';
 import { checkKernelConformance } from './kernel-conformance.js';
+import { preStepArgs } from './kernel-conformance-hooks.testkit.js';
 import type { KernelConformanceTarget } from './kernel-conformance.js';
 import type { RowScope } from './kernel-leaf.js';
 import { createKernelLeaf } from './kernel-leaf-host.js';
@@ -47,8 +48,6 @@ function registry() {
 
 type Bindings = ReturnType<KernelConformanceTarget['bindings']>;
 
-const notAttached = () => ({ kind: 'not-attached' }) as const;
-
 const bindingsOf: Record<string, () => Bindings> = {
   feedback: () => {
     const items = registry();
@@ -62,15 +61,34 @@ const bindingsOf: Record<string, () => Bindings> = {
   },
   'permission-presets': () => {
     const items = registry();
+    const log = new SessionLog('conformance-thread');
     return {
       handles: {
         fs: () => ({ forThread: () => undefined, hasContainment: () => true }),
         commands: (scope) => ({ register: () => items.take(scope) }),
         projections: (scope) => ({ register: () => items.take(scope) }),
-        sessionLookup: (scope) => ({ forCall: notAttached, join: () => items.take(scope) }),
+        sessionLookup: (scope) => ({
+          forCall: () => ({ kind: 'ok', log }),
+          join: (participant: (subject: unknown) => unknown) => {
+            let observe: (event: unknown) => void = () => undefined;
+            participant({
+              address: { kind: 'root' },
+              log,
+              rootLog: { sessionId: 'conformance-thread' },
+              observe: (listener: (event: unknown) => void) => {
+                observe = listener;
+              },
+              notify: () => undefined,
+            });
+            observe({ type: 'command/run', data: { name: 'permission' } });
+            observe({ type: 'approval/policy', data: { policy: 'never' } });
+            return items.take(scope);
+          },
+        }),
         agentLoop: (scope) => ({ preStep: () => items.take(scope) }),
       },
       residue: () => items.live.size,
+      samples: { 'agentLoop/preStep': [preStepArgs()] },
     };
   },
   'telemetry-otel': () => ({ handles: {}, residue: () => 0 }),
@@ -92,7 +110,7 @@ describe.skipIf(BIN === undefined)(
   GUARD,
   () => {
     for (const target of TARGETS) {
-      it(`${target.row}（contract: v2）八格全綠，而且真的跑了`, async () => {
+      it(`${target.row}（contract: v2）十格全綠，而且真的跑了`, async () => {
         const result = await checkKernelConformance({
           row: target.row,
           manifest: target.manifest,

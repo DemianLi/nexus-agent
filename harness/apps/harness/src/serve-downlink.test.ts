@@ -99,8 +99,8 @@ describe('下行串流設定，從 serve 組裝起（#1504 驗收 6）', () => {
   });
 
   it.each([
-    ['出貨值', '', 'permessage-deflate'],
-    ['關掉', '- id: downlink\n  config:\n    webSocketCompression: false\n', ''],
+    ['出貨值', '', ''],
+    ['打開', '- id: downlink\n  config:\n    webSocketCompression: true\n', 'permessage-deflate'],
   ])('WebSocket 壓縮（#3571）：%s', async (_name, extraRows, negotiated) => {
     serve = await startScriptedServe(TURNS, { extraRows });
     const cookie = await exchangeServeToken(serve.running.authenticatedUrl);

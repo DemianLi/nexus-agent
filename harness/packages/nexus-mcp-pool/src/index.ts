@@ -30,6 +30,7 @@ export {
   connectGeneration,
   generationOf,
   isRequestTimeout,
+  isSessionExpired,
   openClient,
   probeLiveness,
   redactedUrl,

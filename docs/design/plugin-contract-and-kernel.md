@@ -105,7 +105,7 @@ Q21（`archive/docs-2026-11` tag 裡的 `.docs/nexus-cordis-full-rust-2026-11-02
 
 ### 5.1 插件的形狀與拿到的東西
 
-- **K1 單一形狀**（C10、B9）。插件 = manifest ＋ 一個型別由 manifest 推出來的 `apply(handles, config, signal)`。程式碼不得再宣告 `name`、`inject`、`Config`；manifest 是唯一來源。**現況（#3028）**：TS 這一側的 handle 型別與設定型別由 manifest 的型別推導算出（`@nexus/sdk/v2` 的 `defineManifestV2`、`defineHandle`、`HandlesOf`，`consumes` 寫成 `const` 字面型別），不另跑 codegen，也就沒有產物會過期；Rust 內核拿到的 manifest 只有 `name`、`inject`（`harness/apps/harness/src/kernel-tree.ts` 的 `kernelManifestOf` 從 `id`、`consumes` 轉出），只把 handle 的名字交給葉子、不呼叫插件的 handle，所以沒有要產生的 Rust 型別；表單還沒做。同一件事宣告兩次（程式碼一份、manifest 一份）由 #3382 第 4 題的驗證函式（B18）拒收。函式、類別、帶 `apply` 的物件三種形式只留這一種；相容層隨 D169 退場（K14）。
+- **K1 單一形狀**（C10、B9）。插件 = manifest ＋ 一個型別由 manifest 推出來的 `apply(handles, config, signal)`。程式碼不得再宣告 `name`、`inject`、`Config`；manifest 是唯一來源。**現況（#3028）**：TS 這一側的 handle 型別與設定型別由 manifest 的型別推導算出（`@nexus/sdk/v2` 的 `defineManifestV2`、`defineHandle`、`HandlesOf`，`consumes` 寫成 `const` 字面型別），不另跑 codegen，也就沒有產物會過期；Rust 內核拿到的 manifest 只有 `name`、`inject`（`harness/apps/harness/src/kernel-tree.ts` 的 `kernelManifestOf` 從 `id`、`consumes` 轉出），只把 handle 的名字交給葉子、不呼叫插件的 handle，所以沒有要產生的 Rust 型別；表單是由 manifest 的設定 schema 產生的欄位清單（`@nexus/core` 的 `configFields`），沒有設定畫面。同一件事宣告兩次（程式碼一份、manifest 一份）由 #3382 第 4 題的驗證函式（B18）拒收。函式、類別、帶 `apply` 的物件三種形式只留這一種；相容層隨 D169 退場（K14）。
 - **K2 handle**（B5、B11）。`apply` 不拿 `Context`，不存在 Proxy、不存在全域查找、不存在 `ctx.root`、`ctx.registry`、`internal/*`（I12）。它拿的是 manifest 宣告過的型別化能力 handle，每個 handle 綁一個提供者實體的 uid 與宣告式參數；綁定的實體消失，handle 的呼叫回 `Expired`。handle 的呼叫回四類型別化錯誤：`Unavailable`（帶重試時間）、`Expired`、`Denied`、`ContractMismatch`。可選依賴是 manifest 標成可選的 `Option` handle，不再有 `get`／`require`。宿主是政策表上的主體，有自己的授權，不另留一條框架直接讀的路；所有存取都進診斷（K17）。manifest 與實際用到的 handle 不一致：用了沒宣告是編譯錯，宣告了沒用由 lint 抓。
 - **K3 effect**（A2、A6、A10）。登記收尾的單位是 effect：`apply` 裡登記的每一個資源都帶 disposer，由葉子 SDK 保管（過不了橋的 JS 值留在葉子，A10「effect 層留在葉子」）。`nexus-core` 今天的 undo 堆疊併進 effect。計時器是 effect：Rust 內核有計時器 effect，葉子 SDK 補同語意的計時器（I19）。effect 的登記記下 TS 呼叫位置（A7，第 6 節）。
 - **K4 子插件**（A4）。子插件是父插件的 effect，Rust 內核與葉子同一條規則，帶 `Mount` 來源標記供診斷；父卸載時，子是它 effect 堆疊裡的一格，隨堆疊逆序收。
@@ -438,6 +438,8 @@ demian 2026-11-30 先定「由設計量完容量與記憶體之後再選」，�
 6. 能力授權：只拿到宣告過的 handle（B3）。
 7. 過時回報被丟棄、重起後沒有東西指向舊世代（A10、C21；沿用第 16 節的不變量）。
 
+**第 4 項的現況**：manifest 的 `hooks` 欄位宣告這一列用到的 hook 與事件的輸入輸出 schema（定義只在 `harness/packages/nexus-sdk/src/hooks.ts`，manifest 引用同一個物件）。套件的 `hooks-schema` 格攔 `agentLoop.preStep`、`events.on`、`tools` 的 `onResult`／`gate`／`gateRules`／`threadSource` 與 `ToolThread` 的 `on`／`section`／`admit`／`gate`／`gateRules`，拿 target 給的樣本叫插件登記的回呼，驗樣本合輸入、交出的值合輸出；登記時就交的值（閘門規則、字串的提示詞段）直接驗輸出。工具本體、命令結果、投影、會話參與者、服務呼叫、channel 的 `data`、日誌事件的 `data` 不歸這一格；codegen 與橋口嚴格解析（第 12 節）還沒做。
+
 **gate 判斷表**（一顆插件處在哪些狀態算過、哪些算不過；這張就是 #3383 的判斷表來源）：
 
 | 這顆插件的狀態 | 算過？ |
@@ -452,7 +454,7 @@ demian 2026-11-30 先定「由設計量完容量與記憶體之後再選」，�
 | 清單上有一列不受 `ROW_RULES` 管 | 不過 |
 | 相容葉還在出貨清單裡 | 不過（K14：不進出貨） |
 
-**現況（#3383 第 1 項）**：gate 在 `harness/apps/harness/src/switch-gate.ts`，`migrated-plugin-gate.ts` 已拿掉。比上表多定了三件：#3382 去處是「變成插件」或「拿掉」而還沒做的非函式列也算不過；相容葉今天沒有實體，以列 id 或 specifier 含 `compat` 認；切換的判定點是 `process-model` 不是 `single`。上面七項裡，第 4 項（#3590）與第 5 項的另一半（#3591）新套件還沒有格，gate 把它們當違規列出（`SUITE_GAPS`），切換前要補。
+**現況（#3383 第 1 項）**：gate 在 `harness/apps/harness/src/switch-gate.ts`，`migrated-plugin-gate.ts` 已拿掉。比上表多定了三件：#3382 去處是「變成插件」或「拿掉」而還沒做的非函式列也算不過；相容葉今天沒有實體，以列 id 或 specifier 含 `compat` 認；切換的判定點是 `process-model` 不是 `single`。上面七項新套件都有格；設定有表單帶不出來的限制的插件列在 `CONFIG_FORM_GAPS`（#3614），套件放行、gate 仍當違規列出，切換前要收掉。
 
 ### 14.3 切換那一刻改哪幾處
 
