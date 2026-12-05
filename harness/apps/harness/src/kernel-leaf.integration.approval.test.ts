@@ -72,7 +72,30 @@ describe.skipIf(BIN === undefined)('核准的判斷經橋交給組合行程（#2
     expect(link.composition.log()).toContain('收到核准閘門鏈');
   }, 60_000);
 
-  it('同一個行程送過的鏈超過組合行程留得下的，最早那條照樣判得出來', async () => {
+  it('這一顆呼叫問不到人：經橋收成沒有管道，不問', async () => {
+    const link = await bridge();
+    const listeners = [
+      {
+        value: gateRulesListener(
+          { rules: [{ match: { kind: 'any' }, decision: 'ask', reason: ['看看'] }] },
+          () => undefined,
+        ),
+        origin: { name: 'unreachable', id: 'unreachable' } as never,
+      },
+    ];
+    const judge = createCompositionApprovalJudge(link, () => undefined)(listeners, () => undefined);
+    const settled = await judge(
+      { name: 'ls', args: {}, callId: 'c' },
+      {
+        channel: { kind: 'human' } as ApprovalChannel,
+        humanUnavailable: () => true,
+        policy: () => 'ask',
+      },
+    );
+    expect(settled).toMatchObject({ kind: 'refuse', cause: 'no-channel', because: '看看' });
+  }, 60_000);
+
+  it('送過的鏈超過組合行程留得下的：最早那條被丟掉、重送一次後照樣判得出來', async () => {
     const link = await bridge();
     const factory = createCompositionApprovalJudge(link, () => undefined);
     const judgeFor = (reason: string) =>
@@ -97,6 +120,7 @@ describe.skipIf(BIN === undefined)('核准的判斷經橋交給組合行程（#2
     const judges = Array.from({ length: 40 }, (_, index) => judgeFor(`第 ${index} 條`));
     for (const judge of [...judges, judges[0]!]) await judge(exec, around);
     expect(await judges[0]!(exec, around)).toEqual({ kind: 'deny', reason: '第 0 條' });
+    expect(link.composition.log().split('收到核准閘門鏈')).toHaveLength(1 + 40 + 1);
   }, 60_000);
 
   it.each([

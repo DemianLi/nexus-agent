@@ -7,7 +7,7 @@
  *   --manifest-path harness/native/sandbox-spawner/Cargo.toml
  * TSX_TSCONFIG_PATH=$PWD/tsconfig.runtime.json \
  * NEXUS_COMPOSITION_BIN=$PWD/harness/native/sandbox-spawner/target/release/nexus-composition \
- *   pnpm --filter @nexus/harness exec tsx src/measure/approval-bridge-cli.ts
+ *   pnpm --filter @nexus/harness exec node --import tsx src/measure/approval-bridge-cli.ts
  * ```
  *
  * @module

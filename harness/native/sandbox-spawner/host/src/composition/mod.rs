@@ -37,7 +37,6 @@ macro_rules! say {
 }
 
 mod approval_port;
-pub use approval_port::MAX_CHAINS;
 pub mod forward;
 pub mod kernel_host;
 pub mod leaf_exec;
