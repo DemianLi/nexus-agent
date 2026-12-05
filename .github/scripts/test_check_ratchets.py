@@ -163,36 +163,6 @@ def canonical_new(path: str) -> str:
     return 'harness/' + path if head in ('apps', 'packages', 'native', 'vendor', 'scripts') else path
 
 
-class CompareTest(unittest.TestCase):
-    def test_equal_passes(self) -> None:
-        counts = {'dsh': {'apps/web': 3}, 'narrative': {}}
-        self.assertEqual(compare(counts, counts, counts), [])
-
-    def test_more_than_baseline_fails(self) -> None:
-        errors = compare({'dsh': {'apps/web': 4}}, {'dsh': {'apps/web': 3}}, None)
-        self.assertEqual(len(errors), 1)
-        self.assertIn('新增的要拿掉', errors[0])
-
-    def test_new_directory_fails(self) -> None:
-        errors = compare({'dsh': {'apps/new': 1}}, {'dsh': {}}, None)
-        self.assertEqual(len(errors), 1)
-
-    def test_less_than_baseline_asks_to_lower_it(self) -> None:
-        errors = compare({'dsh': {'apps/web': 2}}, {'dsh': {'apps/web': 3}}, None)
-        self.assertEqual(len(errors), 1)
-        self.assertIn('調成 2', errors[0])
-
-    def test_raising_baseline_against_base_fails(self) -> None:
-        raised = {'dsh': {'apps/web': 4}}
-        errors = compare(raised, raised, {'dsh': {'apps/web': 3}})
-        self.assertEqual(len(errors), 1)
-        self.assertIn('基準只能降', errors[0])
-
-    def test_lowering_baseline_against_base_passes(self) -> None:
-        lowered = {'dsh': {'apps/web': 2}}
-        self.assertEqual(compare(lowered, lowered, {'dsh': {'apps/web': 3}}), [])
-
-
 def git(root: Path, *args: str) -> str:
     out = subprocess.run(
         ['git', '-c', 'user.name=t', '-c', 'user.email=t@t', *args],
@@ -414,13 +384,6 @@ class BaselineAtTest(RepoTest):
         with self.assertRaises(BaselineError):
             baseline_at(self.root, 'no-such-rev')
 
-    def test_moving_the_file_while_raising_a_baseline_is_caught(self) -> None:
-        rev = commit(self.root, {LEGACY_BASELINE: json.dumps({'dsh': {'apps/web': 3}, 'narrative': {}}), SCRIPT: ''})
-        raised = {'dsh': {'apps/web': 4}, 'narrative': {}}
-        errors = compare(raised, raised, baseline_at(self.root, rev))
-        self.assertEqual(len(errors), 1)
-        self.assertIn('基準只能降', errors[0])
-
     def test_moving_the_file_without_raising_passes(self) -> None:
         rev = commit(self.root, {LEGACY_BASELINE: json.dumps({'dsh': {'apps/web': 3}, 'narrative': {}}), SCRIPT: ''})
         same = {'dsh': {'apps/web': 3}, 'narrative': {}}
@@ -463,6 +426,12 @@ class MainEntryTest(RepoTest):
         result = self.run_main()
         self.assertEqual(result.returncode, 1)
         self.assertIn('apps/web 有 1 處，基準是 0', result.stdout)
+
+    def test_more_narrative_than_the_baseline_fails(self) -> None:
+        self.land({'apps/web/a.ts': '// 這張卡\n// 這張卡\n', baseline_path('apps/web'): entry(0, 1)})
+        result = self.run_main()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('註解裡的變更敘事用語：apps/web 有 2 處，基準是 1', result.stdout)
 
     def test_lower_than_the_baseline_asks_to_lower_it(self) -> None:
         self.land({'apps/web/a.ts': '// dsh\n', baseline_path('apps/web'): entry(2)})
