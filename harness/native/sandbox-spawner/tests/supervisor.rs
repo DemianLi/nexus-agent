@@ -3803,7 +3803,6 @@ fn an_approval_for_a_composition_that_has_not_said_hello_is_answered_at_once() {
     assert_eq!(h.event(), FrontEvent::Approved { request: 1 });
 }
 
-/// 葉子被逐出、組合行程停著收不掉：它在收，核准不交給它。
 #[test]
 fn an_approval_for_a_composition_that_is_stopping_is_answered_at_once() {
     let mut h = Harness::start(Options {

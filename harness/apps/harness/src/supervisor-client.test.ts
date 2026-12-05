@@ -330,7 +330,6 @@ describe('SupervisorClient', () => {
     const aborted = h.client.approve('t1', 'i-1', controller.signal);
     controller.abort(new Error('client gone'));
     await expect(aborted).rejects.toThrow('client gone');
-    // 遲到的回條沒有人在等：略過。
     h.emit({ type: 'approved', request: 1 });
     await tick();
     expect(h.warnings).toEqual([]);
