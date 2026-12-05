@@ -6,8 +6,7 @@
  */
 
 import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -20,14 +19,14 @@ import { PLUGIN_SNAPSHOT_FILE_NAME } from './plugin-snapshot.js';
 import type { PluginSnapshot } from './plugin-snapshot.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 let running: RunningServe | undefined;
 
 afterEach(async () => {
   await running?.close();
   running = undefined;
-  for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
 interface Home {
@@ -43,8 +42,7 @@ interface Home {
 }
 
 function home(): Home {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-plugin-snapshot-serve-'));
-  temporary.push(dir);
+  const dir = tempDir('nexus-plugin-snapshot-serve-');
   chmodSync(dir, 0o700);
   const snapshotPath = join(dir, PLUGIN_SNAPSHOT_FILE_NAME);
   return {

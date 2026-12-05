@@ -12,9 +12,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { appendFile, mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { appendFile, readFile, readdir } from 'node:fs/promises';
 
 import { THREAD_IS_SUBAGENT, WireRejectedError } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -25,6 +23,7 @@ import { startScriptedServe } from './scripted-serve.js';
 import { rewriteSessionHeader, sessionEvents, sessionsUnder } from './session-files.fixture.js';
 import type { SessionOnDisk } from './session-files.fixture.js';
 import type { ScriptedServe } from './scripted-serve.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 /** 第一台 serve 的腳本：根對話派一個背景子代理，之後都是普通回覆（子代理與根對話共用同一顆腳本模型，輪到誰誰吃）。 */
 const DISPATCH_TURNS = [
@@ -52,12 +51,11 @@ const PLAIN_TURNS = [
 ] as const;
 
 let serve: ScriptedServe | undefined;
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 
 afterEach(async () => {
   await serve?.close();
   serve = undefined;
-  for (const dir of temporary.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 
 const sha1 = (text: string | Buffer): string => createHash('sha1').update(text).digest('hex');
@@ -100,8 +98,7 @@ async function start(
  * 回傳時 serve **還活著**（`serve` 變數），要重啟的測試自己 `close()`。
  */
 async function dispatchRealSubagent(): Promise<RealSubagent> {
-  const root = await mkdtemp(join(tmpdir(), 'nexus-serve-subagent-'));
-  temporary.push(root);
+  const root = tempDir('nexus-serve-subagent-');
   const first = await start(root, DISPATCH_TURNS);
   const client = await serveClient(first.running);
   const events = await client.openEvents('alpha');

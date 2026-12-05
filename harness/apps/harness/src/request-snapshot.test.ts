@@ -20,8 +20,6 @@
  * **零憑證、零外部連線**。
  */
 
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -39,6 +37,7 @@ import { createNexusAgent } from './agent-factory.js';
 import type { CreateNexusAgentOptions } from './agent-factory.js';
 import { runRepl, runTurn } from './cli.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
+import { listenHttp, replyCompletion } from './fake-openai.testkit.js';
 import { TEST_PLAN_GUIDANCE, testPlanModePlugin } from './fixtures.js';
 
 /** 一次請求的 body 裡我們關心的那幾格。 */
@@ -54,32 +53,18 @@ interface Body {
 /** 本機的 OpenAI 相容端點：每次都回「好。」，並把收到的 body 原樣留下。 */
 async function fakeEndpoint() {
   const bodies: Body[] = [];
-  const server = createServer((req, res) => {
+  const { baseUrl, close } = await listenHttp((req, res) => {
     const chunks: Buffer[] = [];
     req.on('data', (chunk: Buffer) => chunks.push(chunk));
     req.on('end', () => {
       bodies.push(JSON.parse(Buffer.concat(chunks).toString('utf8')) as Body);
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(
-        JSON.stringify({
-          id: `chatcmpl-${bodies.length}`,
-          object: 'chat.completion',
-          created: 0,
-          model: 'fake',
-          choices: [
-            { index: 0, message: { role: 'assistant', content: '好。' }, finish_reason: 'stop' },
-          ],
-          usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-        }),
-      );
+      replyCompletion(res, { id: `chatcmpl-${bodies.length}`, content: '好。' });
     });
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-  const { port } = server.address() as AddressInfo;
   return {
-    baseURL: `http://127.0.0.1:${port}/v1`,
+    baseURL: baseUrl,
     bodies,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+    close,
   };
 }
 

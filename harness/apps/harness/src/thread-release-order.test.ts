@@ -14,9 +14,6 @@
  *   舊順序落盤先退訂，這些事件只留在記憶體裡。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { HumanMessage } from '@langchain/core/messages';
 import { tool } from '@langchain/core/tools';
 import { MemorySaver } from '@langchain/langgraph';
@@ -28,20 +25,19 @@ import type {
   SessionStore,
   StoredSession,
 } from '@nexus/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { ScriptedChatModel } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 import { ThreadSessions } from './thread-sessions.js';
 
 let dir: string;
-beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'nexus-release-order-'));
-});
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
+const { tempDir } = useTempDirs();
+beforeEach(() => {
+  dir = tempDir('nexus-release-order-');
 });
 
 /** 後端的替身：記下每份日誌寫進來的事件（key 是日誌 id）。 */

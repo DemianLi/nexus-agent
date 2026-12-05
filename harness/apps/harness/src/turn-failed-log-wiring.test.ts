@@ -8,16 +8,13 @@
  * **失敗訊息本文不進伺服器日誌**：端點回的訊息帶 `SECRET-PROBE`，它只該出現在會話日誌。
  */
 
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
-import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { listenHttp } from './fake-openai.testkit.js';
 import { bodyLog, foldTurn, serveClient } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { sessionPathsIn } from './jsonl-session-store.js';
@@ -25,37 +22,31 @@ import { LIVE_API_KEY_ENV } from './live-model.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import { sessionEventsOf } from './session-files.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 let upstream: { baseUrl: string; hits: () => number; close(): Promise<void> } | undefined;
 let running: RunningServe | undefined;
 
 async function endpoint() {
   let hits = 0;
-  const server: Server = createServer((request, response) => {
+  const { baseUrl, close } = await listenHttp((request, response) => {
     hits += 1;
     request.resume();
     response.writeHead(502, { 'content-type': 'application/json', 'x-request-id': 'gw-123' });
     response.end(JSON.stringify({ error: { message: 'Bad gateway SECRET-PROBE', code: 502 } }));
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address() as AddressInfo;
   return {
-    baseUrl: `http://127.0.0.1:${String(port)}/v1`,
+    baseUrl,
     hits: () => hits,
-    close: () =>
-      new Promise<void>((resolve) => {
-        server.closeAllConnections();
-        server.close(() => resolve());
-      }),
+    close: () => close({ closeAllConnections: true }),
   };
 }
 
 /** 一個 home、一個專案資料夾、一份指到假端點的 patch（不重試，標題模型關掉）。`extra` 是附加的 patch 列。 */
 function layout(extra: string[] = []) {
-  const base = mkdtempSync(join(tmpdir(), 'nexus-turn-failed-log-'));
+  const base = tempDir('nexus-turn-failed-log-');
   chmodSync(base, 0o700);
-  temporary.push(base);
   const home = join(base, 'home');
   const cwd = join(base, 'project');
   mkdirSync(home, { mode: 0o700 });
@@ -118,7 +109,6 @@ afterEach(async () => {
   upstream = undefined;
   vi.unstubAllEnvs();
   delete process.env[LIVE_API_KEY_ENV];
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 describe('一輪失敗在伺服器日誌的那一行（文字模式）', () => {

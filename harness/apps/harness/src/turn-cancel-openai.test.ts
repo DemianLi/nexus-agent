@@ -16,8 +16,6 @@
  * **零憑證**：對手方是本機的假 SSE 端點，照 OpenAI Chat Completions 的串流格式每 40ms 吐一個字。
  */
 
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { AIMessage } from '@langchain/core/messages';
 import { MemorySaver } from '@langchain/langgraph';
 import { ChatOpenAI } from '@langchain/openai';
@@ -30,6 +28,7 @@ import {
 import type { SessionEvent, SessionEventMap } from '@nexus/core';
 import { createFeedbackService } from '@nexus/plugin-feedback';
 
+import { listenHttp, sseChunk } from './fake-openai.testkit.js';
 import { MEMORY_DURABILITY } from './feedback.fixture.js';
 import type { Event } from '@nexus/wire';
 import { emptyConversation, reduceConversation } from '@nexus/wire';
@@ -43,7 +42,7 @@ const FULL = '甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉';
 async function slowOpenAi() {
   const requests: { role: string; content: string }[][] = [];
   const sent: number[] = [];
-  const server = createServer((req, res) => {
+  const { baseUrl, close } = await listenHttp((req, res) => {
     let body = '';
     req.on('data', (chunk: Buffer) => (body += chunk.toString()));
     req.on('end', () => {
@@ -57,13 +56,7 @@ async function slowOpenAi() {
       );
       sent.push(0);
       const chunk = (delta: Record<string, unknown>, finish: string | null = null) =>
-        `data: ${JSON.stringify({
-          id: 'c',
-          object: 'chat.completion.chunk',
-          created: 0,
-          model: 'fake',
-          choices: [{ index: 0, delta, finish_reason: finish }],
-        })}\n\n`;
+        sseChunk({ id: 'c' }, { choices: [{ index: 0, delta, finish_reason: finish }] });
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       res.write(chunk({ role: 'assistant', content: '' }));
       let at = 0;
@@ -81,13 +74,11 @@ async function slowOpenAi() {
       }, 40);
     });
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-  const { port } = server.address() as AddressInfo;
   return {
-    baseURL: `http://127.0.0.1:${port}/v1`,
+    baseURL: baseUrl,
     requests,
     sent,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+    close,
   };
 }
 

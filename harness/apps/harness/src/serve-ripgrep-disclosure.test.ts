@@ -7,15 +7,12 @@
  * **零憑證、零外部連線**：模型是腳本。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
 import { bodyLog } from './fixtures.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 // 讓「內附的不見了」那一條能換掉解析：`ripgrepStatus` 綁的是模組內部的 `resolveRgPath`，所以換的是它並餵一個會失敗的解析函式。
 vi.mock('./rg-path.js', async (importOriginal) => {
@@ -27,7 +24,7 @@ const actualModule = await vi.importActual<typeof import('./rg-path.js')>('./rg-
 const realResolveRgPath = actualModule.resolveRgPath;
 
 let serve: ScriptedServe | undefined;
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 const originalPath = process.env['PATH'];
 
 afterEach(async () => {
@@ -35,7 +32,6 @@ afterEach(async () => {
   vi.mocked(ripgrepStatus).mockImplementation(actualModule.ripgrepStatus);
   await serve?.close();
   serve = undefined;
-  for (const dir of temporary.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 
 const TURNS = [{ content: '好' }] as const;
@@ -51,8 +47,7 @@ describe('啟動日誌講出 grep 的 ripgrep', () => {
   });
 
   it('PATH 上沒有 rg 也一樣：講的是內附那一支，不是「找不到」', async () => {
-    process.env['PATH'] = await mkdtemp(join(tmpdir(), 'nexus-no-rg-'));
-    temporary.push(process.env['PATH']);
+    process.env['PATH'] = tempDir('nexus-no-rg-');
     const lines: string[] = [];
     serve = await startScriptedServe(TURNS, { log: bodyLog(lines) });
 

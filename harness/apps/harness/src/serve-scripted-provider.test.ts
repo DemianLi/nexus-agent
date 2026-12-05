@@ -16,8 +16,7 @@
  * **零憑證、零外部連線**：模型是腳本，工作區是暫存目錄。
  */
 
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { PRESENT_TOOL_NAME } from '@nexus/plugin-present';
@@ -28,28 +27,26 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { exchangeServeToken, fetchWithCookie, foldTurn, serveClient } from './fixtures.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 const THREAD = 'scripted-provider';
 
 /** 單行 200 個位元組：頁的位元組上限調到 64 時，按行切一定 too-large。 */
 const BIG_LINE = `${'x'.repeat(199)}\n`;
 
-const roots: string[] = [];
+const { tempDir } = useTempDirs();
 let running: RunningServe | undefined;
 
 afterEach(async () => {
   await running?.close();
   running = undefined;
-  await Promise.all(roots.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
 /** 起一台 serve（patch 換掉提供者）、跑一輪 `present`，回那顆交付第 0 個檔的 `deliverable.read` 結果。 */
 async function presentThenRead(deliverableFilesPatch: string): Promise<DeliverableReadResult> {
-  const dir = await mkdtemp(join(tmpdir(), 'nexus-scripted-provider-'));
-  roots.push(dir);
+  const dir = tempDir('nexus-scripted-provider-');
   await writeFile(join(dir, 'big.md'), BIG_LINE, 'utf8');
-  const patchDir = await mkdtemp(join(tmpdir(), 'nexus-scripted-patch-'));
-  roots.push(patchDir);
+  const patchDir = tempDir('nexus-scripted-patch-');
   const patch = join(patchDir, 'scripted.patch.yml');
   await writeFile(
     patch,

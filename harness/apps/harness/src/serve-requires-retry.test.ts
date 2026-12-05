@@ -11,8 +11,7 @@
  * 「這一條沒掛上」的日誌行（`[組裝] thread "<id>" 這一條沒掛上`）是組裝時掉了的證據；試了又沒有那一行，就是掛上了。
  */
 
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -25,14 +24,14 @@ import { journalPathOf, seedHomePatch } from './plugin-journal.fixture.js';
 import { readJournal } from './plugin-journal.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 let running: RunningServe | undefined;
 
 afterEach(async () => {
   await running?.close();
   running = undefined;
-  for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
 const CAPABILITY = 'dep-cap';
@@ -47,8 +46,7 @@ interface Home {
 }
 
 function home(): Home {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-requires-retry-'));
-  temporary.push(dir);
+  const dir = tempDir('nexus-requires-retry-');
   chmodSync(dir, 0o700);
   const applied = join(dir, 'dep-a-applied.txt');
   const write = (name: string, lines: string[]): string => {

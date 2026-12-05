@@ -5,22 +5,14 @@
  * **零憑證、零外部連線**：模型是腳本。
  */
 
-import {
-  chmodSync,
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  statSync,
-  utimesSync,
-  writeFileSync,
-} from 'node:fs';
+import { chmodSync, mkdirSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 
+import { useTempDirs } from '../temp-dirs.testkit.js';
 import { EMBED_AUDIT_FILE } from './audit.js';
 import { EMBED_IDENTITIES_FILE } from './identities.js';
 import { EMBED_EXCHANGE_PATH } from './login.js';
@@ -31,13 +23,12 @@ import { HARNESS_HOME_ENV } from '../harness-home.js';
 import { PROCESS_MODEL_UNDER_TEST, startServeUnderTest } from '../serve-under-test.fixture.js';
 import type { ServeUnderTest } from '../serve-under-test.fixture.js';
 
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 let running: ServeUnderTest | undefined;
 
 afterEach(async () => {
   await running?.close();
   running = undefined;
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 const CRM_ROW = [
@@ -58,9 +49,8 @@ const ALICE_TABLE = {
  * @param identities - 有列時寫進 home 的對應表（0600）；`null` 不寫。
  */
 function layout(rows: string[] = [], identities: unknown = ALICE_TABLE) {
-  const base = mkdtempSync(join(tmpdir(), 'nexus-embed-login-'));
+  const base = tempDir('nexus-embed-login-');
   chmodSync(base, 0o700);
-  temporary.push(base);
   const home = join(base, 'home');
   const cwd = join(base, 'project');
   mkdirSync(home, { mode: 0o700 });

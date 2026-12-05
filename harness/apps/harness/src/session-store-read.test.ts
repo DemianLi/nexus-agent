@@ -8,10 +8,9 @@
 
 import { existsSync } from 'node:fs';
 import type { BigIntStats } from 'node:fs';
-import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { appendFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
   SESSION_LOG_FORMAT_VERSION,
@@ -37,15 +36,13 @@ import {
 } from './jsonl-session-store.js';
 import type { SessionDirent, SessionEntry, StableReadFileSystem } from './jsonl-session-store.js';
 import { LEGACY_TWO_FILE_FORMAT_VERSION, rewriteSessionHeader } from './session-files.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 let dir: string;
 
-beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'nexus-store-read-'));
-});
-
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
+const { tempDir } = useTempDirs();
+beforeEach(() => {
+  dir = tempDir('nexus-store-read-');
 });
 
 /** 寫在磁碟上的 header：`version` 可以是任何一版（舊的寫方、比這一版新的寫方）。讀回來才轉譯成這一版。 */

@@ -12,12 +12,11 @@
  *    模式會靜靜地停在建構當下那一格，而**拒絕訊息還會照樣印出新的那個名字**。
  */
 
-import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { BaseMessage } from '@langchain/core/messages';
 import { sandboxPolicySentence } from '@nexus/plugin-sandbox-policy';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { parseCliArgs, runTurn } from './cli.js';
 import { createCliAgent } from './assembly-root.js';
@@ -25,6 +24,7 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import type { SandboxMode } from './contained-backend.js';
 import { parseServeArgs } from './serve-run.js';
 import { shippedPlugins } from './fixtures.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 const shipped = await shippedPlugins();
 
@@ -74,12 +74,9 @@ async function promptOf(
 describe('模型知不知道自己在哪一格', () => {
   let root: string;
 
-  beforeEach(async () => {
-    root = await mkdtemp(join(tmpdir(), 'nexus-sandbox-'));
-  });
-
-  afterEach(async () => {
-    await rm(root, { recursive: true, force: true });
+  const { tempDir } = useTempDirs();
+  beforeEach(() => {
+    root = tempDir('nexus-sandbox-');
   });
 
   it('掛了 --workspace 的組裝會講，而且用工具收的位址指名可寫根：`/`，不給主機路徑', async () => {
@@ -143,12 +140,9 @@ describe('模型知不知道自己在哪一格', () => {
 describe('sandbox-policy 是清單上的一列（#669）', () => {
   let root: string;
 
-  beforeEach(async () => {
-    root = await mkdtemp(join(tmpdir(), 'nexus-sandbox-'));
-  });
-
-  afterEach(async () => {
-    await rm(root, { recursive: true, force: true });
+  const { tempDir } = useTempDirs();
+  beforeEach(() => {
+    root = tempDir('nexus-sandbox-');
   });
 
   const withoutRow = (mode: 'disabled' | 'absent') =>
@@ -190,12 +184,9 @@ describe('sandbox-policy 是清單上的一列（#669）', () => {
 describe('fence 讀的是來源不是快照', () => {
   let root: string;
 
-  beforeEach(async () => {
-    root = await mkdtemp(join(tmpdir(), 'nexus-sandbox-'));
-  });
-
-  afterEach(async () => {
-    await rm(root, { recursive: true, force: true });
+  const { tempDir } = useTempDirs();
+  beforeEach(() => {
+    root = tempDir('nexus-sandbox-');
   });
 
   it('同一顆 backend，來源換一格，下一次呼叫就照新的那一格判', async () => {

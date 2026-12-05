@@ -10,9 +10,6 @@
  * 重試關掉（`maxRetries: 0`）：這裡要的是放棄的那些（金鑰錯、配額、溢出…）怎麼被記，不是重試。
  */
 
-import { createServer } from 'node:http';
-import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import type { ChatGenerationChunk, ChatResult } from '@langchain/core/outputs';
 import { MemorySaver } from '@langchain/langgraph';
 import { DEFAULT_STREAM_RETRYABLE_CODES, SessionEventDepthError, SessionLog } from '@nexus/core';
@@ -22,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createNexusAgent } from './agent-factory.js';
 import { runTurn } from './cli.js';
 import { CheckpointDepthError } from './checkpoint-serde.js';
+import { listenHttp } from './fake-openai.testkit.js';
 import {
   classifyTurnFailure,
   createLiveModel,
@@ -38,7 +36,7 @@ type Reply =
   | { readonly reset: true }
   | { readonly hang: true };
 
-let server: Server;
+let upstream: Awaited<ReturnType<typeof listenHttp>>;
 let baseUrl: string;
 let reply: Reply;
 let savedKey: string | undefined;
@@ -46,7 +44,7 @@ let savedKey: string | undefined;
 beforeEach(async () => {
   savedKey = process.env[LIVE_API_KEY_ENV];
   process.env[LIVE_API_KEY_ENV] = 'nvapi-test-value-not-a-real-key';
-  server = createServer((request, response) => {
+  upstream = await listenHttp((request, response) => {
     request.resume();
     if ('hang' in reply) return;
     if ('reset' in reply) {
@@ -62,15 +60,13 @@ beforeEach(async () => {
     response.writeHead(reply.status, { 'content-type': 'application/json' });
     response.end(JSON.stringify(reply.body));
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
+  baseUrl = upstream.baseUrl;
 });
 
 afterEach(async () => {
   if (savedKey === undefined) delete process.env[LIVE_API_KEY_ENV];
   else process.env[LIVE_API_KEY_ENV] = savedKey;
-  server.closeAllConnections();
-  await new Promise<void>((resolve) => server.close(() => resolve()));
+  await upstream.close({ closeAllConnections: true });
 });
 
 /** 跑一輪、讓它失敗，回 pump 日誌上那一顆 `turn/failed` 的資料。 */

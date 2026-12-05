@@ -12,8 +12,6 @@
  */
 
 import { mkdtemp, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:net';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -21,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { assemblyWitness, resetAssemblyWitness } from './assembly-witness.fixture.js';
 import { runCli } from './cli.js';
+import { listenHttp } from './fake-openai.testkit.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 
@@ -102,9 +101,7 @@ describe('serve：啟動清掃在背景', () => {
   }, 60_000);
 
   it('啟動在清掃之後才失敗（port 被占）：等清掃收斂才往外拋', async () => {
-    const blocker = createServer();
-    await new Promise<void>((resolve) => blocker.listen(0, '127.0.0.1', resolve));
-    const port = (blocker.address() as AddressInfo).port;
+    const { port, close } = await listenHttp();
     try {
       const held = heldSweep();
       release = held.release;
@@ -128,7 +125,7 @@ describe('serve：啟動清掃在背景', () => {
       held.release();
       await expect(starting).rejects.toThrow();
     } finally {
-      await new Promise<void>((resolve) => blocker.close(() => resolve()));
+      await close();
     }
   }, 60_000);
 

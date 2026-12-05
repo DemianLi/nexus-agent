@@ -8,10 +8,6 @@
  * **零憑證、零外部連線**：模型是腳本。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
 import { THREAD_WRITER_HELD, WireRejectedError } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -20,16 +16,16 @@ import { openJsonlSessionStore } from './jsonl-session-store.js';
 import { startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
 import { sessionOf } from './session-files.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 const TURNS = [{ content: '好。' }, { content: '好。' }, { content: '好。' }] as const;
 
 let serve: ScriptedServe | undefined;
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 
 afterEach(async () => {
   await serve?.close();
   serve = undefined;
-  for (const dir of temporary.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 
 async function start(root: string): Promise<ScriptedServe> {
@@ -39,8 +35,7 @@ async function start(root: string): Promise<ScriptedServe> {
 
 describe('寫租約被別的寫入者握著（#2031）', () => {
   it('續接回 thread_writer_held、訊息不帶「建不起來」；放掉之後同一個請求成功', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'nexus-serve-writer-held-'));
-    temporary.push(root);
+    const root = tempDir('nexus-serve-writer-held-');
 
     // 第一台 serve 寫下 `alpha`，關掉：磁碟上留一條要續接的 thread。
     const first = await start(root);

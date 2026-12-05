@@ -27,7 +27,6 @@
  * 的話，一個什麼都沒送的組裝會讓所有負面斷言全綠。
  */
 
-import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import { LangChainTracer } from '@langchain/core/tracers/tracer_langchain';
 import { tool } from '@langchain/core/tools';
@@ -36,6 +35,7 @@ import { Client } from 'langsmith';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { createNexusAgent } from './agent-factory.js';
+import { listenHttp } from './fake-openai.testkit.js';
 import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { formatTracingDisclosure, readTracingDisclosure } from './tracing.js';
@@ -61,7 +61,7 @@ let hits: string[] = [];
 
 // 整個檔案一台 server：端點一旦被 client singleton 記住就換不掉了（見檔頭）。
 beforeAll(async () => {
-  server = createServer((request, response) => {
+  ({ server, origin: endpoint } = await listenHttp((request, response) => {
     const chunks: Buffer[] = [];
     request.on('data', (chunk) => chunks.push(chunk as Buffer));
     request.on('end', () => {
@@ -69,9 +69,7 @@ beforeAll(async () => {
       response.writeHead(200, { 'content-type': 'application/json' });
       response.end('{}');
     });
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  endpoint = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  }));
 });
 
 afterAll(async () => {

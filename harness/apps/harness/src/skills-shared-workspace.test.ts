@@ -8,8 +8,7 @@
  * **零憑證、零外部連線**。
  */
 
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { WireClient } from '@nexus/wire';
@@ -22,19 +21,18 @@ import { scriptedPatchText } from './scripted-serve.js';
 import { closedSessionEvents, sessionsUnder } from './session-files.fixture.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 import { THREAD_ROOTS_DIR_NAME } from './thread-roots.js';
 
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 
 afterEach(() => {
   vi.restoreAllMocks();
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 function scratch(prefix: string): string {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
+  const dir = tempDir(prefix);
   chmodSync(dir, 0o700);
-  temporary.push(dir);
   return dir;
 }
 

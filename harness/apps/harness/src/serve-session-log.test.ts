@@ -15,7 +15,7 @@
  * 3. **披露那一行**：一台正在把每一條 thread 的對話寫上磁碟的 server，畫面上要看得出來。
  */
 
-import { appendFile, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
+import { appendFile, readdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -36,17 +36,16 @@ import {
 import { generationLogFilename, SESSION_LOG_FORMAT_VERSION } from '@nexus/core';
 import type { SessionEvent } from '@nexus/core';
 import { bodyLog, exchangeServeToken, fetchWithCookie, foldTurn, serveClient } from './fixtures.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 let running: RunningServe | undefined;
+
+const { tempDir } = useTempDirs();
 
 afterEach(async () => {
   await running?.close();
   running = undefined;
 });
-
-async function tmp(prefix: string): Promise<string> {
-  return mkdtemp(join(tmpdir(), prefix));
-}
 
 /** 會話根底下，這個專案的那一格。`runServe` 沒給 `cwd`，所以是這個行程的。 */
 function projectDirOf(root: string): string {
@@ -118,7 +117,7 @@ async function headerLineOn(root: string, threadId: string): Promise<string> {
 
 describe('serve 的 --session-log', () => {
   it('每條 thread 一個檔，seq 各自從 0 連續', async () => {
-    const root = await tmp('nexus-serve-log-');
+    const root = tempDir('nexus-serve-log-');
     running = await runServe({
       argv: ['--port', '0', '--session-log', root],
       log: () => undefined,
@@ -144,7 +143,7 @@ describe('serve 的 --session-log', () => {
   });
 
   it('header 記的是 thread id', async () => {
-    const root = await tmp('nexus-serve-log-');
+    const root = tempDir('nexus-serve-log-');
     running = await runServe({
       argv: ['--port', '0', '--session-log', root],
       log: () => undefined,
@@ -174,7 +173,7 @@ describe('serve 的 --session-log', () => {
    * （`session-store.ts` 檔頭），不是拿來擋這個的。
    */
   it('壓平後同名的兩條 thread 各自落成一個檔', async () => {
-    const root = await tmp('nexus-serve-log-');
+    const root = tempDir('nexus-serve-log-');
     running = await runServe({
       argv: ['--port', '0', '--session-log', root],
       log: () => undefined,
@@ -222,7 +221,7 @@ describe('serve 的 --session-log', () => {
   });
 
   it('NEXUS_AGENT_HOME 給了就落在它底下', async () => {
-    const home = await tmp('nexus-serve-home-');
+    const home = tempDir('nexus-serve-home-');
     const lines: string[] = [];
     running = await runServe({
       argv: ['--port', '0'],
@@ -235,7 +234,7 @@ describe('serve 的 --session-log', () => {
   // 預設的根落在 `--workspace` 底下，就是 home 落在工作區裡：serve 先被 #1620 那一道擋下（它排在 home 鎖之前），
   // 日誌根那一道到不了。日誌根那一道自己的訊息由 CLI 那邊守（`session-log-durability.test.ts`）。
   it('預設的根落在 --workspace 底下時起不來：home 跟工作區重疊那一道先擋', async () => {
-    const workspace = await tmp('nexus-serve-ws-');
+    const workspace = tempDir('nexus-serve-ws-');
     await expect(
       runServe({
         argv: ['--port', '0', '--workspace', workspace],
@@ -248,7 +247,7 @@ describe('serve 的 --session-log', () => {
   });
 
   it('給了旗標就把落腳處印出來', async () => {
-    const root = await tmp('nexus-serve-log-');
+    const root = tempDir('nexus-serve-log-');
     const lines: string[] = [];
     running = await runServe({
       argv: ['--port', '0', '--session-log', root],
@@ -260,7 +259,7 @@ describe('serve 的 --session-log', () => {
   });
 
   it('--session-log 不能落在 --workspace 底下', async () => {
-    const workspace = await tmp('nexus-serve-ws-');
+    const workspace = tempDir('nexus-serve-ws-');
     await expect(
       runServe({
         argv: ['--port', '0', '--workspace', workspace, '--session-log', join(workspace, 'logs')],
@@ -278,7 +277,7 @@ describe('serve 的 --session-log', () => {
 
   // #1559 N0633：會話根讀不了在啟動時就報，不等第一條 thread 第一次寫、在背景路徑上變成一行 warn。
   it('--session-log 指到一般檔案：起不來', async () => {
-    const file = join(await tmp('nexus-serve-file-'), 'not-a-directory');
+    const file = join(tempDir('nexus-serve-file-'), 'not-a-directory');
     await writeFile(file, '');
     await expect(
       runServe({ argv: ['--port', '0', '--session-log', file], log: () => undefined, env: {} }),
@@ -347,7 +346,7 @@ describe('serve：清單把落盤關掉', () => {
   });
 
   it('--session-log 跟它矛盾：起不來', async () => {
-    const root = join(await tmp('nexus-serve-log-'), 'not-yet');
+    const root = join(tempDir('nexus-serve-log-'), 'not-yet');
     await expect(
       runServe({
         argv: ['--port', '0', '--patch', PERSISTENCE_OFF_PATCH, '--session-log', root],
@@ -362,7 +361,7 @@ describe('serve：清單把落盤關掉', () => {
   // 「關掉時不解析預設的根」這件事在 serve 上量不到了（預設的根在工作區裡就是 home 在工作區裡），由 CLI 那條守
   // （`session-log-durability.test.ts` 的「預設的根落在 --workspace 底下也不擋」）。
   it('預設的根落在 --workspace 底下：關掉落盤也起不來，home 跟工作區重疊那一道不看落盤', async () => {
-    const workspace = await tmp('nexus-serve-ws-');
+    const workspace = tempDir('nexus-serve-ws-');
     await expect(
       runServe({
         argv: ['--port', '0', '--patch', PERSISTENCE_OFF_PATCH, '--workspace', workspace],
@@ -414,7 +413,7 @@ describe('重開 server 之後接得回同一條 thread', () => {
   }
 
   it('同一個 thread id：同一個檔接著寫，seq 連續，中間只有一顆 end-seed', async () => {
-    const root = await tmp('nexus-serve-resume-');
+    const root = tempDir('nexus-serve-resume-');
     const first = await start(root);
     await driveTurn(first, 'alpha');
     await stop(first);
@@ -436,7 +435,7 @@ describe('重開 server 之後接得回同一條 thread', () => {
    * `session/end-seed`；再重開一次，不再補。
    */
   it('當掉的那一輪：補結與 turn/end interrupted 寫在 end-seed 前面，再重開不重補', async () => {
-    const root = await tmp('nexus-serve-resume-');
+    const root = tempDir('nexus-serve-resume-');
     const first = await start(root);
     await driveTurn(first, 'alpha');
     await stop(first);
@@ -481,7 +480,7 @@ describe('重開 server 之後接得回同一條 thread', () => {
   }
 
   it('核准政策跨重啟（#437）：記著 never 的日誌，重開之後仍是 never，而且空轉的續接不讓日誌長', async () => {
-    const root = await tmp('nexus-serve-resume-');
+    const root = tempDir('nexus-serve-resume-');
     const first = await start(root);
     await driveTurn(first, 'alpha');
     await stop(first);
@@ -509,7 +508,7 @@ describe('重開 server 之後接得回同一條 thread', () => {
   });
 
   it('核准政策跨重啟（#437）：#437 以前的日誌沒有這一顆，照 ask 起算並補上一顆', async () => {
-    const root = await tmp('nexus-serve-resume-');
+    const root = tempDir('nexus-serve-resume-');
     const first = await start(root);
     await driveTurn(first, 'alpha');
     await stop(first);
@@ -536,7 +535,7 @@ describe('重開 server 之後接得回同一條 thread', () => {
   });
 
   it('日誌壞了：這條 thread 起不來，檔案一個位元組都沒動', async () => {
-    const root = await tmp('nexus-serve-resume-');
+    const root = tempDir('nexus-serve-resume-');
     const first = await start(root);
     await driveTurn(first, 'alpha');
     await stop(first);
@@ -558,7 +557,7 @@ describe('重開 server 之後接得回同一條 thread', () => {
    * 讓管理員找得到；**回給瀏覽器的錯誤不帶路徑**——多人共用的主機不把目錄結構交給每一個打開那條 thread 的人。
    */
   it('日誌比這一版新：起不來，伺服器日誌有原始日誌的路徑，回給 client 的錯誤沒有', async () => {
-    const root = await tmp('nexus-serve-resume-');
+    const root = tempDir('nexus-serve-resume-');
     const first = await start(root);
     await driveTurn(first, 'alpha');
     await stop(first);
@@ -592,7 +591,7 @@ describe('重開 server 之後接得回同一條 thread', () => {
   });
 
   it('別的把手握著：起不來；它放了之後同一台 server 重試接得回來', async () => {
-    const root = await tmp('nexus-serve-resume-');
+    const root = tempDir('nexus-serve-resume-');
     const first = await start(root);
     await driveTurn(first, 'alpha');
     await stop(first);
@@ -613,7 +612,7 @@ describe('重開 server 之後接得回同一條 thread', () => {
    * server 下一次請求（`wire-handler.ts` 說好的重試）撞上的是自己上一次留下的租約。
    */
   it('目錄對不上：擋下；改回來之後同一台 server 重試接得回來', async () => {
-    const root = await tmp('nexus-serve-resume-');
+    const root = tempDir('nexus-serve-resume-');
     const first = await start(root);
     await driveTurn(first, 'alpha');
     await stop(first);
@@ -642,9 +641,9 @@ describe('重開 server 之後接得回同一條 thread', () => {
    * 租約那一半同上一條：擋下之後要放掉，同一台 server 換回對的根才重試得了。
    */
   it('換了 --workspace：擋下；換回來之後同一台 server 重試接得回來', async () => {
-    const root = await tmp('nexus-serve-resume-');
-    const workspace = await tmp('nexus-serve-resume-ws-');
-    const other = await tmp('nexus-serve-resume-ws2-');
+    const root = tempDir('nexus-serve-resume-');
+    const workspace = tempDir('nexus-serve-resume-ws-');
+    const other = tempDir('nexus-serve-resume-ws2-');
     const first = await start(root, ['--workspace', workspace]);
     await driveTurn(first, 'alpha');
     await stop(first);
@@ -686,8 +685,8 @@ describe('重開 server 之後接得回同一條 thread', () => {
    * 那份 header 的 `version` 已經被續接覆寫成今天這一版，而那一格仍然不在。
    */
   it('接回來之後線以下那些的錨：header 記著就錨得住，沒記就拒——判準不是 version', async () => {
-    const root = await tmp('nexus-serve-resume-');
-    const workspace = await tmp('nexus-serve-resume-ws-');
+    const root = tempDir('nexus-serve-resume-');
+    const workspace = tempDir('nexus-serve-resume-ws-');
     const first = await start(root, ['--workspace', workspace]);
     await driveTurn(first, 'alpha');
     await stop(first);
@@ -724,8 +723,8 @@ describe('重開 server 之後接得回同一條 thread', () => {
   });
 
   it('沙箱模式跟著回來；日誌記著模式而這一次沒給 --workspace：擋下', async () => {
-    const root = await tmp('nexus-serve-resume-');
-    const workspace = await tmp('nexus-serve-resume-ws-');
+    const root = tempDir('nexus-serve-resume-');
+    const workspace = tempDir('nexus-serve-resume-ws-');
     const first = await start(root, ['--workspace', workspace]);
     const client = await serveClient(first);
     await client.slashRun('alpha', '/permission read-only');
@@ -752,8 +751,8 @@ describe('重開 server 之後接得回同一條 thread', () => {
    * 不擋，接得回來，照日誌上的值起算。
    */
   it('最後一顆 `sandbox/mode` 被改成 bogus：接得回來，照日誌上的值起算', async () => {
-    const root = await tmp('nexus-serve-resume-');
-    const workspace = await tmp('nexus-serve-resume-ws-');
+    const root = tempDir('nexus-serve-resume-');
+    const workspace = tempDir('nexus-serve-resume-ws-');
     const first = await start(root, ['--workspace', workspace]);
     await (await serveClient(first)).slashRun('alpha', '/permission read-only');
     await stop(first);
