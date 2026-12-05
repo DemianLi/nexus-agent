@@ -15,6 +15,8 @@ pub(super) struct Spec {
     pub envelope_keys: Vec<String>,
     pub required_header_keys: Vec<String>,
     pub header_keys: Vec<String>,
+    pub approval_policies: Vec<String>,
+    pub sandbox_modes: Vec<String>,
 }
 
 pub(super) fn spec() -> &'static Spec {
@@ -39,6 +41,8 @@ pub(super) fn spec() -> &'static Spec {
             envelope_keys: strings("envelopeKeys"),
             required_header_keys: strings("requiredHeaderKeys"),
             header_keys: strings("headerKeys"),
+            approval_policies: strings("approvalPolicies"),
+            sandbox_modes: strings("sandboxModes"),
         }
     })
 }
@@ -46,4 +50,15 @@ pub(super) fn spec() -> &'static Spec {
 /// 這一版寫得出來的格式版本。
 pub fn format_version() -> u64 {
     spec().format_version as u64
+}
+
+pub fn is_approval_policy(value: &str) -> bool {
+    spec()
+        .approval_policies
+        .iter()
+        .any(|policy| policy == value)
+}
+
+pub fn is_sandbox_mode(value: &str) -> bool {
+    spec().sandbox_modes.iter().any(|mode| mode == value)
 }

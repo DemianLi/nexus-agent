@@ -1467,6 +1467,30 @@ fn an_allowed_once_nobody_approved_never_reaches_the_log() {
 }
 
 #[test]
+fn a_policy_event_outside_its_values_never_reaches_the_log() {
+    let (rig, mut leaf) = writing_with("policy-values", true);
+    let log = create_named_log(&rig, &mut leaf, 1, "t");
+    let mut append = |id: u64, lines: String| {
+        let payload = serde_json::json!({ "log": log, "lines": lines });
+        leaf.call_log(id, "log_append", payload)
+    };
+    let policy = |seq, value: &str| {
+        audit_event(
+            seq,
+            "approval/policy",
+            serde_json::json!({ "policy": value }),
+        )
+    };
+    append(2, policy(0, "never")).unwrap();
+    let why = refused_because(append(3, policy(1, "always")));
+    assert!(why.starts_with("approval_refused: "), "{why}");
+    assert!(why.ends_with("policy 不在值域裡"), "{why}");
+    refused_because(append(4, policy(1, "ask")));
+    let written = std::fs::read_to_string(log_file(&rig)).unwrap();
+    assert_eq!(written.lines().count(), 1 + 1);
+}
+
+#[test]
 fn a_new_leaf_does_not_inherit_the_approvals_of_the_last_one() {
     let (mut rig, leaf) = writing_with("forged-leaf", true);
     approve(&mut rig, 1, "a1");
