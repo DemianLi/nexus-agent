@@ -10,14 +10,12 @@
  * 計劃原本記著「`LANGSMITH_TEST_TRACKING=false` 讓它不連外」。實測是**反過來的**：
  * 不設 `LANGSMITH_TRACING` 時本來就零連外（帶不帶那支旗標、帶不帶 reporter 都一樣）；
  * 那支旗標是 `LANGSMITH_TRACING` 打開之後才開始承重的護欄。而 [#72](https://github.com/DemianLi/nexus-agent/pull/72)
- * 的 tracing 披露正是在教開發者把 tracing 打開 —— 也就是說，這個檔案的最壞情況是
- * 「開發機開著 tracing 跑 `pnpm test`」，那不是假想，是被文件鼓勵的用法。
+ * 的 tracing 披露正是在教開發者把 tracing 打開 —— 也就是說，開發機的環境裡開著 tracing 是被文件鼓勵的用法。
+ * 共用 setup（`vitest.tracing-env.setup.ts`）會先清掉環境裡的變數；這個檔的最壞情況是行程裡 tracing 開著跑它。
  *
  * 所以這裡**主動 arm 那個最壞情況**（loopback 端點 ＋ `LANGSMITH_TRACING=true`），
  * 讓護欄在每次 CI 都真的承一次重。護欄沒設時實測的症狀是：發出 `POST /sessions` 與
  * `GET /datasets?...`，整個檔案失敗，而且**測試被 skip**。
- *
- * 開發機環境裡的變數由共用 setup 先清掉（`vitest.tracing-env.setup.ts`），所以這個狀態只由這個檔自己 arm 出來。
  *
  * ## 判準因此是「跑了幾條」，不是「沒連外」
  *

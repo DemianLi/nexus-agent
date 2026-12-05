@@ -1,7 +1,3 @@
-/**
- * 測試行程的 tracing 護欄（[#3630](https://github.com/DemianLi/nexus-agent/issues/3630)）：清除邏輯本身，以及每一份 vitest config 都帶著它。
- * 新加的套件或 config 漏掛就紅。
- */
 import { existsSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -48,8 +44,7 @@ describe('清掉 tracing 變數', () => {
 });
 
 describe('每一份 vitest config 都帶 tracing 護欄', () => {
-  // 掃不到東西時下面那組會零條照綠。
-  it('每個套件都有 vitest.config.ts，另外兩份 harness 的 config 也掃得到', () => {
+  it('掃得到每一份 config：漏掃時下面那組會少跑或零條照綠', () => {
     expect(projects.length).toBeGreaterThan(40);
     for (const dir of projects) {
       expect(configs).toContain(relative(HARNESS, join(dir, 'vitest.config.ts')));
@@ -58,7 +53,6 @@ describe('每一份 vitest config 都帶 tracing 護欄', () => {
     expect(configs).toContain(join('apps', 'harness', 'vitest.native.config.ts'));
   });
 
-  // 讀解析後的 config：`mergeConfig` 繼承來的 `setupFiles` 也算。
   it.each(configs)('%s', async (config) => {
     const loaded = (await import(/* @vite-ignore */ join(HARNESS, config))) as {
       default: { test?: { setupFiles?: string | string[] } };
