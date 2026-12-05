@@ -18,3 +18,21 @@ export function frame(method: string, namespace: readonly string[], data: unknow
     params: { namespace, timestamp: 0, data },
   } as Event;
 }
+
+/** 一則模型回覆的三幀：開頭、一段文字、收尾。 */
+export function reply(
+  id: string,
+  text: string,
+  namespace: readonly string[] = ['model_request:1'],
+): Event[] {
+  return [
+    frame('messages', namespace, { event: 'message-start', id: `run-${id}`, run_id: id }),
+    frame('messages', namespace, {
+      event: 'content-block-delta',
+      index: 0,
+      delta: { type: 'text-delta', text },
+      run_id: id,
+    }),
+    frame('messages', namespace, { event: 'message-finish', reason: 'stop', run_id: id }),
+  ];
+}

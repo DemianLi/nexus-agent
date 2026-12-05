@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { Transcript } from '@/features/transcript/transcript';
 import { COMPACTION_SUMMARY_MAX_REM } from '@/shared/blocks/compaction-view';
-import { frame, setSeq } from '@/test/frame';
+import { frame, reply, setSeq } from '@/test/frame';
 
 /**
  * 壓縮標記（[#944](https://github.com/DemianLi/nexus-agent/issues/944)）。狀態從真的 frame 用 `reduceAll` 折出來：
@@ -14,7 +14,6 @@ import { frame, setSeq } from '@/test/frame';
 
 afterEach(cleanup);
 
-const ROOT = ['model_request:1'];
 const asked = (text: string): Event =>
   ({
     type: 'event',
@@ -26,17 +25,6 @@ const asked = (text: string): Event =>
       data: { name: INBOX, payload: { items: [], claimed: { id: 'q', text } } },
     },
   }) as Event;
-
-const reply = (id: string, text: string): Event[] => [
-  frame('messages', ROOT, { event: 'message-start', id: `run-${id}`, run_id: id }),
-  frame('messages', ROOT, {
-    event: 'content-block-delta',
-    index: 0,
-    delta: { type: 'text-delta', text },
-    run_id: id,
-  }),
-  frame('messages', ROOT, { event: 'message-finish', reason: 'stop', run_id: id }),
-];
 
 const compaction = (payload: {
   seq: number;

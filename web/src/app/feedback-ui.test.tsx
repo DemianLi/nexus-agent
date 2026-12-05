@@ -17,7 +17,7 @@ import { TRACE_REPLY_UNPLACED_TEXT } from '@/features/trace/panel';
 import { FEEDBACK_COPY } from '@/features/feedback/feedback';
 import { stubCmdkLayout } from '@/test/cmdk';
 import { UNWIRED_WIRE_CONTRACT } from '@/test/wire-contract';
-import { frame, setSeq } from '@/test/frame';
+import { frame, reply, setSeq } from '@/test/frame';
 
 /**
  * 評分與 `/feedback` 的畫面（[#278](https://github.com/DemianLi/nexus-agent/issues/278)）。
@@ -49,20 +49,6 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
-
-function reply(id: string, text: string): Event[] {
-  const namespace = ['model_request:1'];
-  return [
-    frame('messages', namespace, { event: 'message-start', id: `run-${id}`, run_id: id }),
-    frame('messages', namespace, {
-      event: 'content-block-delta',
-      index: 0,
-      delta: { type: 'text-delta', text },
-      run_id: id,
-    }),
-    frame('messages', namespace, { event: 'message-finish', reason: 'stop', run_id: id }),
-  ];
-}
 
 /** 一輪兩則回覆：`a` 講到一半、`b` 收尾。 */
 const ONE_RUN: readonly Event[] = [

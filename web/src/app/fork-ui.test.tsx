@@ -23,7 +23,7 @@ import {
 } from '@/features/threads/fork';
 import { ONE_TURN_HISTORY } from '@/test/app-harness.fixture';
 import { UNWIRED_WIRE_CONTRACT } from '@/test/wire-contract';
-import { frame, setSeq } from '@/test/frame';
+import { frame, reply, setSeq } from '@/test/frame';
 
 /**
  * 回覆下面的分支鈕（[#1581](https://github.com/DemianLi/nexus-agent/issues/1581) 刀 2）。
@@ -58,17 +58,9 @@ afterEach(() => {
 });
 
 function turn(id: string, text: string, end: 'completed' | 'failed' = 'completed'): Event[] {
-  const namespace = ['model_request:1'];
   return [
     frame('lifecycle', [], { event: 'running', graph_name: 'root' }),
-    frame('messages', namespace, { event: 'message-start', id: `run-${id}`, run_id: id }),
-    frame('messages', namespace, {
-      event: 'content-block-delta',
-      index: 0,
-      delta: { type: 'text-delta', text },
-      run_id: id,
-    }),
-    frame('messages', namespace, { event: 'message-finish', reason: 'stop', run_id: id }),
+    ...reply(id, text),
     end === 'completed'
       ? frame('lifecycle', [], { event: 'completed', graph_name: 'root' })
       : frame('lifecycle', [], { event: 'failed', graph_name: 'root', error: '模型斷線（#1581）' }),
