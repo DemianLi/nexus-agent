@@ -28,7 +28,7 @@ from pathlib import Path
 import yaml
 
 import check_rust_paths
-from project_paths import actual
+from project_paths import actual, tracked
 import plan_ci
 from node_compat import read_list
 
@@ -85,11 +85,6 @@ INTERNAL_FLAG = '--expose-' + 'internals'
 INTERNAL_ADDON = 'node-addon-require-builtin'
 INTERNAL_LOADER_SRC = 'harness/vendor/loader/src/'
 THIS_FILE = Path(__file__).resolve().relative_to(ROOT).as_posix()
-
-
-def tracked_files(root: Path = ROOT) -> list[str]:
-    out = subprocess.run(['git', 'ls-files', '-z'], cwd=root, check=True, capture_output=True).stdout
-    return [f for f in out.decode('utf-8').split('\0') if f]
 
 
 def internal_loader_trigger(root: Path, files: list[str]) -> str | None:
@@ -159,7 +154,7 @@ class NodeCompatShape(unittest.TestCase):
             self.assertTrue((ROOT / actual(f, lambda c: (ROOT / c).exists())).is_file(), f)
 
     def test_matrix_covers_pre_v2_loader_when_internals_are_reachable(self) -> None:
-        gap = internal_loader_gap(ROOT, tracked_files(), self.job['strategy']['matrix']['node'])
+        gap = internal_loader_gap(ROOT, tracked(ROOT), self.job['strategy']['matrix']['node'])
         self.assertIsNone(gap, gap)
 
 
