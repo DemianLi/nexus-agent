@@ -10,6 +10,7 @@ import { AIMessage, HumanMessage, ToolMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
 import { describe, expect, it } from 'vitest';
 
+import { asking, chat, reply, result, summaryMessage, tool } from './conversation.fixture.js';
 import { TOOL_NOT_STARTED_TEXT, TOOL_OUTCOME_UNKNOWN_TEXT } from './conversation-replay.js';
 import { replayConversation } from './langchain-message-adapter.js';
 import type { ConversationReplay } from './langchain-message-adapter.js';
@@ -34,43 +35,6 @@ function shape(replay: ConversationReplay): string[] {
       ? `tool:${message.tool_call_id}:${message.text}`
       : `${message.getType()}:${message.text}`,
   );
-}
-
-/** 一則要叫工具的回覆。 */
-function asking(text: string, calls: readonly (readonly [id: string, name: string])[]) {
-  return toLoggedMessage(
-    new AIMessage({
-      content: text,
-      tool_calls: calls.map(([id, name]) => ({ id, name, args: {}, type: 'tool_call' as const })),
-    }),
-  );
-}
-
-function reply(text: string) {
-  return toLoggedMessage(new AIMessage(text));
-}
-
-function result(id: string, name: string, text: string) {
-  return toLoggedMessage(new ToolMessage({ content: text, tool_call_id: id, name }));
-}
-
-/** 一次工具呼叫，照圍堵的順序：`tool/call` 然後 `tool/result`。 */
-function tool(log: SessionLog, id: string, name: string, text: string): void {
-  log.append('tool/call', { callId: id, name, arguments: '{}' });
-  log.append('tool/result', { callId: id, isError: false, message: result(id, name, text) });
-}
-
-function summaryMessage(text: string) {
-  return toLoggedMessage(
-    new HumanMessage({ content: text, additional_kwargs: { lc_source: 'summarization' } }),
-  );
-}
-
-/** 一輪只講話：`turn/start` → 回覆 → `turn/end`。 */
-function chat(log: SessionLog, said: string, answered: string): void {
-  log.append('turn/start', { kind: 'message', text: said });
-  log.append('assistant/message', { message: reply(answered) });
-  log.append('turn/end', {});
 }
 
 describe('每一種產訊息的事件', () => {
