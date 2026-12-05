@@ -183,3 +183,14 @@ export function plainText(content: string | readonly unknown[]): string | undefi
   }
   return parts.join('\n');
 }
+
+/** 逐則換；一則都沒換時回**原本那個陣列**。 */
+export function replaceEach<T>(items: readonly T[], replace: (item: T) => T): readonly T[] {
+  let changed = false;
+  const next = items.map((item) => {
+    const replaced = replace(item);
+    if (replaced !== item) changed = true;
+    return replaced;
+  });
+  return changed ? next : items;
+}
