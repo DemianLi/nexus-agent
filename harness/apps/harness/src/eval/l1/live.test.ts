@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { ambientCredentials } from '../../credentials.js';
+import { replyCompletion } from '../../fake-openai.testkit.js';
 import { createLiveModel, LIVE_API_KEY_ENV } from '../../live-model.js';
 import { liveModelConfigSchema } from '../../settings/live-model.js';
 import { useTempDirs } from '../../temp-dirs.testkit.js';
@@ -40,19 +41,11 @@ async function fakeUpstream(statusOf: (nth: number) => 200 | 429, retryAfter?: s
         response.end(JSON.stringify({ error: { message: 'too many requests' } }));
         return;
       }
-      response.writeHead(200, { 'content-type': 'application/json' });
-      response.end(
-        JSON.stringify({
-          id: `chatcmpl-${state.posts}`,
-          object: 'chat.completion',
-          created: 1_790_000_000,
-          model: 'fake',
-          choices: [
-            { index: 0, message: { role: 'assistant', content: '好' }, finish_reason: 'stop' },
-          ],
-          usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-        }),
-      );
+      replyCompletion(response, {
+        id: `chatcmpl-${state.posts}`,
+        created: 1_790_000_000,
+        content: '好',
+      });
     });
   });
   await new Promise<void>((resolve) => upstream!.listen(0, '127.0.0.1', resolve));
