@@ -34,6 +34,7 @@ import {
   envValueSchema,
   headerValueSchema,
   isRequestTimeout,
+  isSessionExpired,
   probeLiveness,
   reconnectSchema,
   resolveCredentials,
@@ -727,7 +728,7 @@ function nexusToolOf(
       try {
         return await call(args, exec, client);
       } catch (error) {
-        if (isConnectionLost(error)) supervisor.down(used);
+        if (isConnectionLost(error) || isSessionExpired(error, used.sdk)) supervisor.down(used);
         else if (isRequestTimeout(error)) {
           probeLiveness(used, () => {
             supervisor.stalled(used);
@@ -779,7 +780,7 @@ function resourceSource(
             return await sdk.readResource({ uri: request.uri }, options);
         }
       } catch (error) {
-        if (isConnectionLost(error)) held.lost();
+        if (isConnectionLost(error) || isSessionExpired(error, sdk)) held.lost();
         else if (isRequestTimeout(error)) held.suspect();
         throw error;
       }

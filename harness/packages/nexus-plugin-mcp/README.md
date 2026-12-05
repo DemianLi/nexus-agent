@@ -114,8 +114,8 @@ name。public name 是 `(serverName, rawName)` 的純函式——連線順序、
   要等重新組裝（`serve` 的下一條對話、或重啟）才恢復：`serve` 下一條對話取用時，池替那一份重開一個監督者、重新起算預算，開著的
   對話照舊隱藏。`reconnect.enabled: false` 關掉自動重連（工具照列、呼叫失敗，直到重新組裝）。重連的進度——掉線、第 n 次嘗試、
   放棄、連回來——CLI 交給 `thread.logger`（記在這一列名下，印到標準錯誤、帶 `[外掛]` 前綴）；`serve` 的連線
-  不屬於哪一條對話，記進伺服器日誌的 `mcp` logger，本文是 `mcp-client(<名字>): …`。偵測有兩個來源：SDK client 的 `onclose`（子行程被殺立刻觸發），與工具／資源呼叫
-  失敗且錯誤是 `Not connected`／`Connection closed`（沒掛 `onclose` 的傳輸也能觸發）。
+  不屬於哪一條對話，記進伺服器日誌的 `mcp` logger，本文是 `mcp-client(<名字>): …`。偵測的來源：SDK client 的 `onclose`（子行程被殺立刻觸發）；工具／資源呼叫
+  失敗且錯誤是 `Not connected`／`Connection closed`（沒掛 `onclose` 的傳輸也能觸發）；HTTP 帶 session id 的請求回 404（下面那條）。
 - **`failOnStartupError: true` 讓這一列失敗。** 同樣三件事改成在 `apply` 裡拋：清單上的這一列
   掉了（啟動時的警告指名它），手搭清單則整個載入失敗。`serve` 啟動時就掉了的列之後每條對話都
   算沒掛、不再重連，要到重啟。
@@ -206,8 +206,10 @@ name。public name 是 `(serverName, rawName)` 的純函式——連線順序、
   不再一條對話一份；部署方要保證那台 server 沒有連線級的狀態，或自己隔開（例如每人一份 `serve`）。nexus 今天沒有身分可以交給它
   （#1428）。一次只處理一個請求的 server 會讓一條對話的慢呼叫拖住別條——用 SDK 寫的 server 不會（實測兩條同時叫一支 1 秒的工具，
   共用一條連線也約 1 秒），其他實作未驗。
-- **重連只對 stdio 的子行程掉線有實測。** HTTP 傳輸是每個請求各自連，沒有「連線掉了」這回事；server 重啟之後 session 失效那一類錯誤
-  不在 `Not connected`／`Connection closed` 的辨識裡，不會觸發重連。
+- **HTTP 的 session 過期算掉線**（[#3606](https://github.com/DemianLi/nexus-agent/issues/3606)）。SDK 的 HTTP transport 不會自己叫 `onclose`；
+  舊協議的 server 重啟、忘掉 session 之後，帶 session id 的請求回 404，`@nexus/mcp-pool` 的 `isSessionExpired` 認 `SdkHttpError` 的 `status` 判掉線，
+  這一次呼叫照樣失敗、之後的走新的 session。要有工具或資源呼叫打到才發現。server 連不上、回其他狀態碼、沒帶 session id 的 404 只是那一次失敗，不重連。
+  dsh 的 mcp-client 只看 `onclose`，沒有這一步。
 - **結果的呈現跟 `@langchain/mcp-adapters` 2.0.0 同形。** 文字與圖片進 `content`、embedded resource 進 `artifact`
   （`@nexus/mcp-pool` 的 `src/tool-call.ts` 的 `convertCallToolResult`，#2353 的對照組釘住）。dsh 那套「圖片要先證明這條 model route
   真的收圖片才落地」在這裡沒有對應物。
