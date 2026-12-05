@@ -8,7 +8,7 @@
 
 import { AIMessage } from '@langchain/core/messages';
 import { describe, expect, it, vi } from 'vitest';
-import { beginAttemptReport, runInModelCall } from './model-call-scope.js';
+import { beginAttemptReport, openModelCall } from './model-call-scope.js';
 import { createModelUsageRecorder, readModelUsage } from './model-usage.js';
 import { INTERRUPTED_REPLY_MARKER, TURN_CANCEL_CONFIG_KEY } from './turn-cancel.js';
 import type { SessionLookup } from './registry.js';
@@ -328,7 +328,9 @@ describe('失敗與中止的呼叫', () => {
         },
       },
     };
-    const call = runInModelCall(log, 7, () =>
+    const opened = openModelCall(log, () => 7);
+    opened.ensureStarted();
+    const call = opened.run(() =>
       hookOf(middleware)(request, () => {
         options.attempt?.(beginAttemptReport());
         if (options.outcome === 'throw') throw new Error('串流中途斷了');

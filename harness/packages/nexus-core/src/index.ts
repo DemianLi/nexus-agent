@@ -57,7 +57,6 @@ export {
   ApprovalPolicyController,
   approvalPolicyOnResume,
   DEFAULT_APPROVAL_POLICY,
-  isApprovalPolicy,
   recordedApprovalPolicy,
 } from './approval-policy.js';
 export {
