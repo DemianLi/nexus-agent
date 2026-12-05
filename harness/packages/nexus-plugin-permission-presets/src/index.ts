@@ -77,7 +77,13 @@ import type {
   SandboxMode,
 } from '@nexus/permission-presets';
 import type { ProjectionRegistry } from '@nexus/projections';
-import { defineHandle, defineManifestV2, definePluginV2, defineProvide } from '@nexus/sdk/v2';
+import {
+  defineHandle,
+  defineManifestV2,
+  definePluginV2,
+  defineProvide,
+  defineHooks,
+} from '@nexus/sdk/v2';
 import type { SessionEvent, SessionLog, SessionLookupService } from '@nexus/session';
 
 import { createPermissionsUnit, foldPermissionKnobs } from './fold.js';
@@ -144,6 +150,7 @@ export const manifest = defineManifestV2({
   version: '0.1.0',
   owner: '平台團隊',
   contract: 'v2',
+  hooks: defineHooks('agentLoop/preStep'),
   provides: [permissionPresets],
   consumes: [fs, commands, projections, sessionLookup, agentLoop],
   config: Config,

@@ -438,6 +438,8 @@ demian 2026-11-30 先定「由設計量完容量與記憶體之後再選」，�
 6. 能力授權：只拿到宣告過的 handle（B3）。
 7. 過時回報被丟棄、重起後沒有東西指向舊世代（A10、C21；沿用第 16 節的不變量）。
 
+**第 4 項的現況**：manifest 的 `hooks` 欄位宣告這一列用到的 hook 與事件的輸入輸出 schema（定義只在 `harness/packages/nexus-sdk/src/hooks.ts`，manifest 引用同一個物件）。套件的 `hooks-schema` 格攔 `agentLoop.preStep`、`events.on`、`tools` 的 `onResult`／`gate`／`gateRules`／`threadSource` 與 `ToolThread` 的 `on`／`section`／`admit`／`gate`／`gateRules`，拿 target 給的樣本叫插件登記的回呼，驗樣本合輸入、交出的值合輸出；登記時就交的值（閘門規則、字串的提示詞段）直接驗輸出。工具本體、命令結果、投影、會話參與者、服務呼叫、channel 的 `data`、日誌事件的 `data` 不歸這一格；codegen 與橋口嚴格解析（第 12 節）還沒做。
+
 **gate 判斷表**（一顆插件處在哪些狀態算過、哪些算不過；這張就是 #3383 的判斷表來源）：
 
 | 這顆插件的狀態 | 算過？ |

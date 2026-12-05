@@ -85,7 +85,7 @@ import type {
   PreStepInvocation,
   PreStepListener,
 } from '@nexus/agent-loop';
-import { defineHandle, defineManifestV2, definePluginV2 } from '@nexus/sdk/v2';
+import { defineHandle, defineManifestV2, definePluginV2, defineHooks } from '@nexus/sdk/v2';
 import { foldTurn, initialTurnFold, isModelVisibleEvent, turnView } from '@nexus/session';
 import type { SessionEvent, SessionLookup, SessionLookupService } from '@nexus/session';
 import { z } from 'zod';
@@ -452,6 +452,7 @@ export const manifest = defineManifestV2({
   version: '0.1.0',
   owner: '平台團隊',
   contract: 'v2',
+  hooks: defineHooks('agentLoop/preStep'),
   provides: [],
   consumes: [agentLoop, sessionLookup],
   config: timeContextConfigSchema,

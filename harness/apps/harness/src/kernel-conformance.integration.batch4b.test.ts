@@ -2,7 +2,7 @@ import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { SessionRegistry } from '@nexus/core';
+import { SessionLog, SessionRegistry } from '@nexus/core';
 import type { PluginEntry } from '@nexus/core';
 import { SANDBOX_MODE_SERVICE } from '@nexus/fs';
 import type { FsLookupService } from '@nexus/fs';
@@ -13,6 +13,8 @@ import {
   plugin,
   SANDBOX_ESCALATION_TOOL_NAME,
   SandboxModeController,
+  FS_CONTAINMENT_SERVICE,
+  SANDBOX_POLICY_SERVICE,
 } from '@nexus/plugin-sandbox-policy';
 import { leafShapeOf } from '@nexus/sdk/v2';
 import { emptyConversation, reduceConversation, uniformDecisions } from '@nexus/wire';
@@ -31,6 +33,7 @@ import { startPaired } from './kernel-paired.testkit.js';
 import type { Paired } from './kernel-paired.testkit.js';
 import { kernelTreeDocument } from './kernel-tree.js';
 import { loadPluginConfig } from './plugin-config.js';
+import { toolExec } from './kernel-conformance-hooks.testkit.js';
 import type { ScriptedTurn } from './scripted-model.js';
 
 const GUARD = { timeout: 120_000 };
@@ -41,7 +44,22 @@ type Bindings = ReturnType<KernelConformanceTarget['bindings']>;
 function threadSourceBindings(release: boolean): () => Bindings {
   return () => {
     const live = new Set<object>();
+    const log = new SessionLog('conformance-thread');
     return {
+      threadServices: {
+        [FS_CONTAINMENT_SERVICE]: {},
+        [SANDBOX_POLICY_SERVICE]: { thread: {}, initialMode: 'workspace-write' },
+      },
+      threadSubject: {
+        address: { kind: 'root' },
+        log,
+        rootLog: log,
+        observe: () => () => undefined,
+      },
+      samples: {
+        'thread:tools/execute': [[toolExec('conformance-tool'), () => Promise.resolve({})]],
+        'thread:section': [[{ call: undefined }]],
+      },
       handles: {
         tools: (scope: RowScope) => ({
           threadSource: () => {
@@ -74,7 +92,7 @@ describe.skipIf(BIN === undefined)(
   '批 4b 的新一致性套件：真的內核加真的葉子（#3528）',
   GUARD,
   () => {
-    it('sandbox-policy（contract: v2）八格全綠，而且真的跑了', async () => {
+    it('sandbox-policy（contract: v2）九格全綠，而且真的跑了', async () => {
       const result = await check(threadSourceBindings(true));
       expect(result.failures).toEqual([]);
       expect(result.ran).toBe(true);

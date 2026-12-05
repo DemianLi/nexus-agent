@@ -5,6 +5,7 @@ import { leafShapeOf } from '@nexus/sdk/v2';
 import { describe, expect, it } from 'vitest';
 
 import { BIN } from './kernel-composition-testkit.js';
+import { toolExec } from './kernel-conformance-hooks.testkit.js';
 import { checkKernelConformance } from './kernel-conformance.js';
 import type { KernelConformanceTarget } from './kernel-conformance.js';
 import type { RowScope } from './kernel-leaf.js';
@@ -51,6 +52,7 @@ const bindingsOf: Record<string, () => Bindings> = {
         fs: () => ({ forCall: notAttached }),
       },
       residue: () => items.live.size,
+      samples: { 'tools:onResult': [[toolExec('conformance-tool'), { isError: false }]] },
     };
   },
   quickjs: () => {
@@ -78,7 +80,7 @@ describe.skipIf(BIN === undefined)(
   GUARD,
   () => {
     for (const target of TARGETS) {
-      it(`${target.row}（contract: v2）八格全綠，而且真的跑了`, async () => {
+      it(`${target.row}（contract: v2）九格全綠，而且真的跑了`, async () => {
         const result = await checkKernelConformance({
           row: target.row,
           manifest: target.manifest,
@@ -126,6 +128,7 @@ describe.skipIf(BIN === undefined)(
                 fs: () => ({ forCall: notAttached }),
               },
               residue: () => items.live.size + leaked.size,
+              samples: { 'tools:onResult': [[toolExec('conformance-tool'), { isError: false }]] },
             };
           },
         });

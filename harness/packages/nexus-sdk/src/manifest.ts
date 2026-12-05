@@ -32,6 +32,8 @@
 import semver from 'semver';
 import { z } from 'zod';
 
+import type { HookContract } from './hooks.js';
+
 /** `reload.code` 的值，由鬆到嚴。 */
 export const CODE_RELOADS = ['coexist', 'restart'] as const;
 /** `reload.config` 的值，由鬆到嚴。 */
@@ -87,6 +89,11 @@ export interface Manifest {
   readonly contract?: Contract;
   /** 這一列要訂閱的事件名（只有 `v2` 能寫）；葉子的 `events.on` 只收這裡列的名字。 */
   readonly subscribes?: readonly string[];
+  /**
+   * 這一列用到的 hook 與事件的輸入輸出 schema，鍵是接法的名字（只有 `v2` 能寫）。值取自 `hooks.ts` 的 `HOOKS`
+   * （用 `defineHooks`）；新一致性套件比對是同一個物件。
+   */
+  readonly hooks?: Readonly<Record<string, HookContract>>;
 }
 
 /** 一份 manifest 屬於哪個契約：缺 `contract` 欄就是 `v1-cordis`，所以還沒遷的插件不用改 manifest。 */
@@ -152,6 +159,11 @@ export function isStrictObjectSchema(value: unknown): value is z.ZodObject {
   return def?.type === 'object' && def.catchall?._zod?.def?.type === 'never';
 }
 
+const zodSchema = z.custom<z.ZodType>(
+  (value) => typeof (value as { safeParse?: unknown } | null | undefined)?.safeParse === 'function',
+  '要是 zod schema',
+);
+
 const manifestShape = z.strictObject({
   id: nonEmpty,
   version,
@@ -166,6 +178,7 @@ const manifestShape = z.strictObject({
     .array(nonEmpty)
     .refine((names) => new Set(names).size === names.length, '事件名不能重複')
     .optional(),
+  hooks: z.record(nonEmpty, z.strictObject({ input: zodSchema, output: zodSchema })).optional(),
 });
 
 function lookup(value: unknown, path: string): unknown {
@@ -219,11 +232,16 @@ export function validateManifest(raw: unknown, row: string): Manifest {
   if (lookup(raw, 'subscribes') !== undefined && lookup(raw, 'contract') !== 'v2') {
     invalid.push({ field: 'subscribes', reason: "只有 contract: 'v2' 能宣告訂閱" });
   }
+  if (lookup(raw, 'hooks') !== undefined && lookup(raw, 'contract') !== 'v2') {
+    invalid.push({ field: 'hooks', reason: "只有 contract: 'v2' 能宣告 hook" });
+  }
 
   if (missing.length > 0 || invalid.length > 0) {
     throw new ManifestError(row, pluginId, missing, invalid);
   }
-  return parsed.data as Manifest;
+  // zod 的 record 回的是複本；`hooks` 的值要跟插件宣告的是同一個物件。
+  const hooks = (raw as Manifest).hooks;
+  return { ...(parsed.data as Manifest), ...(hooks !== undefined && { hooks }) };
 }
 
 /** 宣告一份 manifest：只為了讓型別推得出來，執行期原樣回傳。驗證在載入期做，不在這裡。 */

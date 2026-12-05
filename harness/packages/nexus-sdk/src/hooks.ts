@@ -1,0 +1,192 @@
+/**
+ * `v2` 插件在 handle 與逐條 thread（`ToolThread`）上登記給宿主的接法裡有 schema 的那幾種，各一份輸入輸出的 schema（設計
+ * `docs/design/plugin-contract-and-kernel.md` 14.2 第 4 項）。manifest 的 `hooks` 引用這裡的物件，不另寫一份；新一致性套件
+ * （`kernel-conformance.ts` 的 `hooks-schema`）拿它驗插件實際交出的值。
+ *
+ * hook 是插件登記給宿主的回呼（宿主在對話的某個點叫它）或值（閘門規則、字串的提示詞段）；行程內事件是 manifest `subscribes`
+ * 列的名字，同樣要在 `hooks` 宣告。
+ *
+ * | 名字 | 插件從哪裡接 |
+ * | --- | --- |
+ * | `agentLoop/preStep` | `agentLoop.preStep()` |
+ * | `thread:agent/pre-step`、`thread:tools/execute` | `ToolThread.on()` |
+ * | `thread:section`、`thread:admit` | `ToolThread.section()`、`ToolThread.admit()` |
+ * | `tools:gate`、`thread:gate` | `ToolRegistry.gate()`、`ToolThread.gate()` |
+ * | `tools:onResult` | `ToolRegistry.onResult()` |
+ * | `tools:gateRules` | `ToolRegistry.gateRules()`、`ToolThread.gateRules()` |
+ * | `tools/pre-execute`、`tools/execute`、`tools/result`、`agent/turn-stopping` | `events.on()` |
+ *
+ * 輸入是回呼收到的引數序列（`tools:gateRules` 沒有回呼，是空序列），輸出是回傳值 await 之後的樣子。輸入只描述回呼讀得到的格子，
+ * 多的鍵放行；插件自己造的物件（注入的訊息、決定、閘門規則）一律嚴格，多一個鍵就不合。
+ *
+ * @module
+ */
+
+import { z } from 'zod';
+
+/** 一種接法的輸入與輸出。 */
+export interface HookContract {
+  /** 回呼收到的引數序列。 */
+  readonly input: z.ZodType;
+  /** 回傳值 await 之後的樣子；`tools:gateRules` 與字串的提示詞段是登記時交的那個值。 */
+  readonly output: z.ZodType;
+}
+
+/** 不交值的接法的輸出：只能是 `undefined`。套件據此分辨「要量到一個值」與「只量沒回東西」。 */
+export const NO_VALUE: z.ZodType = z.void();
+
+const isObject = (value: unknown): boolean =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const object = z.custom<object>(isObject, '要是物件');
+const callable = z.custom<(...args: never[]) => unknown>(
+  (value) => typeof value === 'function',
+  '要是函式',
+);
+const signal = z.instanceof(AbortSignal);
+
+const toolCall = z.looseObject({
+  name: z.string(),
+  callId: z.string(),
+  args: z.unknown(),
+  thread: z.string().optional(),
+});
+
+const injectionSource = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('plugin'),
+    plugin: z.string(),
+    form: z.literal('instructions').optional(),
+  }),
+  z.strictObject({
+    kind: z.literal('skill-invocation'),
+    name: z.string().min(1),
+    form: z.literal('instructions'),
+  }),
+]);
+
+const gateMatch = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('names'), names: z.array(z.string()) }),
+  z.strictObject({ kind: z.literal('prefix'), prefix: z.string() }),
+  z.strictObject({ kind: z.literal('owner'), owner: z.string() }),
+  z.strictObject({ kind: z.literal('any') }),
+]);
+
+const reasonPart = z.union([
+  z.string(),
+  z.strictObject({ slot: z.enum(['name', 'after-prefix']) }),
+]);
+
+const gateRule = z.discriminatedUnion('decision', [
+  z.strictObject({ match: gateMatch, decision: z.literal('pass') }),
+  z.strictObject({
+    match: gateMatch,
+    decision: z.enum(['ask', 'deny']),
+    reason: z.array(reasonPart),
+  }),
+]);
+
+const gateListener = {
+  input: z.tuple([
+    z.looseObject({
+      name: z.string(),
+      args: z.record(z.string(), z.unknown()),
+      callId: z.string().optional(),
+    }),
+    callable,
+  ]),
+  output: z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('allow') }),
+    z.strictObject({ kind: z.literal('deny'), reason: z.string() }),
+    z.strictObject({ kind: z.literal('ask'), reason: z.string().optional() }),
+  ]),
+};
+
+const toolResult = z.looseObject({
+  kind: z.enum(['message', 'command']),
+  isError: z.boolean(),
+});
+
+/** 有 schema 的接法的輸入輸出。鍵就是 manifest `hooks` 的鍵。 */
+export const HOOKS = {
+  'agentLoop/preStep': {
+    input: z.tuple([
+      z.array(object),
+      z.looseObject({
+        configurable: z.unknown(),
+        signal: signal.optional(),
+        contextWindow: z.number().int().positive().optional(),
+      }),
+    ]),
+    output: z
+      .array(
+        z.strictObject({
+          content: z.string(),
+          additionalKwargs: z.record(z.string(), z.unknown()).optional(),
+          source: injectionSource.optional(),
+        }),
+      )
+      .optional(),
+  },
+  'thread:agent/pre-step': {
+    input: z.tuple([
+      z.looseObject({
+        threadId: z.string().optional(),
+        step: z.number().int().nonnegative(),
+        signal,
+      }),
+    ]),
+    output: NO_VALUE,
+  },
+  // 交回的是宿主造的不透明值（`ToolExecuteOutcome`），插件造不出來，只能把 `next()` 的那一個交回。
+  'thread:tools/execute': { input: z.tuple([toolCall, callable]), output: object },
+  'thread:section': {
+    input: z.tuple([z.looseObject({ call: z.unknown() })]),
+    output: z.string(),
+  },
+  'thread:admit': { input: z.tuple([z.string()]), output: z.boolean() },
+  'tools:onResult': {
+    input: z.tuple([toolCall, z.looseObject({ isError: z.boolean() })]),
+    output: NO_VALUE,
+  },
+  'tools:gate': gateListener,
+  'thread:gate': gateListener,
+  'tools:gateRules': {
+    input: z.tuple([]),
+    output: z.strictObject({ rules: z.array(gateRule), tightenOnly: z.boolean().optional() }),
+  },
+  'tools/pre-execute': {
+    input: z.tuple([toolCall, callable]),
+    output: z.discriminatedUnion('kind', [
+      z.strictObject({ kind: z.literal('allow') }),
+      z.strictObject({ kind: z.literal('deny'), reason: z.string(), error: object.optional() }),
+    ]),
+  },
+  'tools/execute': { input: z.tuple([toolCall, callable]), output: toolResult },
+  'tools/result': {
+    input: z.tuple([toolCall, z.looseObject({ isError: z.boolean() })]),
+    output: NO_VALUE,
+  },
+  'agent/turn-stopping': {
+    input: z.tuple([
+      z.looseObject({
+        threadId: z.string().optional(),
+        step: z.number().int().nonnegative(),
+        signal,
+      }),
+    ]),
+    output: NO_VALUE,
+  },
+} as const satisfies Readonly<Record<string, HookContract>>;
+
+/** 有 schema 的接法。 */
+export type HookName = keyof typeof HOOKS;
+
+/** 挑出一顆插件用到的那幾種，直接放進 manifest 的 `hooks`。 */
+export function defineHooks<const N extends HookName>(
+  ...names: N[]
+): { readonly [K in N]: (typeof HOOKS)[K] } {
+  return Object.fromEntries(names.map((name) => [name, HOOKS[name]])) as {
+    readonly [K in N]: (typeof HOOKS)[K];
+  };
+}

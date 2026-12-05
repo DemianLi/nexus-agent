@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import { BIN, HOOKS_BIN } from './kernel-composition-testkit.js';
 import { checkKernelConformance } from './kernel-conformance.js';
+import { stepPayload, toolExec } from './kernel-conformance-hooks.testkit.js';
 import type { KernelConformanceTarget } from './kernel-conformance.js';
 import * as events from './kernel-events.fixture.js';
 
@@ -39,12 +40,12 @@ function widgetTarget(overrides: Partial<KernelConformanceTarget> = {}): KernelC
 }
 
 describe.skipIf(BIN === undefined)('新一致性套件：真的內核加真的葉子（#3028）', GUARD, () => {
-  it('fixture（contract: v2）八格全綠，而且真的跑了', async () => {
+  it('fixture（contract: v2）九格全綠，而且真的跑了', async () => {
     const result = await checkKernelConformance(widgetTarget());
     expect(result).toEqual({ ran: true, failures: [] });
   });
 
-  it('echo（contract: v2）八格全綠，而且真的跑了', async () => {
+  it('echo（contract: v2）九格全綠，而且真的跑了', async () => {
     const result = await checkKernelConformance({
       row: 'echo',
       manifest: echoManifest,
@@ -56,7 +57,7 @@ describe.skipIf(BIN === undefined)('新一致性套件：真的內核加真的�
     expect(result.ran).toBe(true);
   });
 
-  it('宣告了 subscribes 的列：多拿一個 events handle，八格全綠（#3467）', async () => {
+  it('宣告了 subscribes 的列：多拿一個 events handle，九格全綠（#3467）', async () => {
     const result = await checkKernelConformance({
       row: events.EVENTS_ID,
       manifest: events.manifest,
@@ -65,6 +66,19 @@ describe.skipIf(BIN === undefined)('新一致性套件：真的內核加真的�
         const base = registry();
         return {
           ...base,
+          samples: {
+            'tools/pre-execute': [
+              [toolExec(events.EVENTS_TOOL), () => Promise.resolve({ kind: 'allow' })],
+            ],
+            'tools/execute': [
+              [
+                toolExec(events.EVENTS_TOOL, { args: { veto: false } }),
+                () => Promise.resolve({ kind: 'message', content: 'ok', isError: false }),
+              ],
+            ],
+            'agent/turn-stopping': [[stepPayload()]],
+            'tools/result': [[toolExec(events.EVENTS_TOOL), { isError: false }]],
+          },
           handles: {
             ...base.handles,
             events: (scope) => ({

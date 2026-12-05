@@ -73,7 +73,7 @@
  */
 
 import type { FsLookup, FsLookupService } from '@nexus/fs';
-import { defineHandle, defineManifestV2, definePluginV2 } from '@nexus/sdk/v2';
+import { defineHandle, defineManifestV2, definePluginV2, defineHooks } from '@nexus/sdk/v2';
 import { refusal, zodTool } from '@nexus/tools';
 import type {
   NexusTool,
@@ -274,6 +274,7 @@ export const manifest = defineManifestV2({
   version: '0.1.0',
   owner: '平台團隊',
   contract: 'v2',
+  hooks: defineHooks('tools:gateRules'),
   provides: [],
   consumes: [tools, fs],
   config: configSchema,
