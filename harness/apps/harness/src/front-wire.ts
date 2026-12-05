@@ -47,6 +47,7 @@ import type { EnsureOutcome, SupervisorClient } from './supervisor-client.js';
 import type { OpenMode } from './supervisor-protocol.js';
 import {
   internalThreadPath,
+  json,
   parsePath,
   type EmbedStreamGuard,
   type IdleSweepingWireHandler,
@@ -93,13 +94,6 @@ interface ForwardedEmbedStream {
   cut(reason: EmbedCookieRefusal): void;
   /** 前台關機：記 `closed`（`server`），客戶端那頭以錯誤結束，斷掉往對話行程的那條。 */
   close(): void;
-}
-
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'content-type': 'application/json; charset=utf-8' },
-  });
 }
 
 /** 指令的 envelope id；讀不到是 `null`（錯誤回應照樣回得出去）。讀的是複本，原本那份還要轉送。 */

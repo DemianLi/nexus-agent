@@ -273,20 +273,15 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
   // 這裡要能在掛回來之後再掉一次還算新掉。重讀只會把掉了的列記成 `dropped`，不會把列記成 `mounted`：純相容層的列
   // 掛不掛得上要等組裝才知道，重讀把它當掛上的話，組裝又掉就每條 thread 都算新掉、歸因到無關的最新一筆。
   const lastResult = new Map<string, 'mounted' | 'dropped'>();
-  const trialDroppedIds = new Set<string>();
-  for (const entry of options.trialDropped) {
-    const id = startup.rows.get(entry)?.id;
-    if (id !== undefined) trialDroppedIds.add(id);
-  }
   const startupDroppedIds = new Set(startup.dropped.map((drop) => drop.id));
   for (const entry of startup.plugins) {
     const id = startup.rows.get(entry)?.id;
     if (id === undefined) continue;
-    if (startupDroppedIds.has(id) || trialDroppedIds.has(id)) lastResult.set(id, 'dropped');
+    if (startupDroppedIds.has(id) || assemblyIds.has(id)) lastResult.set(id, 'dropped');
     else if (entry.disabled !== true) lastResult.set(id, 'mounted');
   }
   for (const id of startupDroppedIds) lastResult.set(id, 'dropped');
-  for (const id of trialDroppedIds) lastResult.set(id, 'dropped');
+  for (const id of assemblyIds) lastResult.set(id, 'dropped');
   /** 這幾列這一次掉了：回新掉的（上一次還是 `mounted`），並記成掉了。 */
   function noteDroppedIds(ids: Iterable<string>): Set<string> {
     const fresh = new Set<string>();
@@ -377,6 +372,11 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
   }
   // 活著的設定版本（#1442）：表在行程記憶體裡，沒給 `liveVersions` 就不維護。
   const liveTable = options.liveVersions === undefined ? undefined : createLiveVersionTable();
+  function noteUnknownDrop(key: string, drop: StartupDrop): void {
+    if (known.has(key)) return;
+    known.add(key);
+    logWarn(`[清單] 這一列沒掛上，之後的 thread 也不掛，直到它的設定改了：${describeDrop(drop)}`);
+  }
   // 最近一次 `read()` 回的那一份：綁定之後重寫快照時當「已儲存」（見 {@link ThreadPluginReader.bindThread}）。
   let latestRead: ThreadPluginList | undefined;
   /**
@@ -388,14 +388,7 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
   async function savedOnDisk(): Promise<ThreadPluginList | undefined> {
     try {
       const loaded = await options.load(warn);
-      for (const drop of loaded.dropped) {
-        const key = rowKey(loaded, drop.id);
-        if (known.has(key)) continue;
-        known.add(key);
-        logWarn(
-          `[清單] 這一列沒掛上，之後的 thread 也不掛，直到它的設定改了：${describeDrop(drop)}`,
-        );
-      }
+      for (const drop of loaded.dropped) noteUnknownDrop(rowKey(loaded, drop.id), drop);
       reportStartupDrift(loaded.plugins);
       reportLayers(loaded.layers);
       return { loaded, plugins: loaded.plugins, optionalEntries: optionalEntriesOf(loaded, audit) };
@@ -433,8 +426,6 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
       // **新掉照字面算**（#1423）：上一次組裝或重讀還掛著、這一次掉了；跟下面「日誌講不講」的 `known` 不是同一把尺。
       const newlyDropped = noteDroppedIds(loaded.dropped.map((drop) => drop.id));
       for (const drop of loaded.dropped) {
-        const key = rowKey(loaded, drop.id);
-        const fresh = !known.has(key);
         toRecord.push({
           id: drop.id,
           module: drop.module,
@@ -442,11 +433,7 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
           message: drop.message,
           newlyDropped: newlyDropped.has(drop.id),
         });
-        if (!fresh) continue;
-        known.add(key);
-        logWarn(
-          `[清單] 這一列沒掛上，之後的 thread 也不掛，直到它的設定改了：${describeDrop(drop)}`,
-        );
+        noteUnknownDrop(rowKey(loaded, drop.id), drop);
       }
       const rows = new Map(loaded.rows);
       const plugins = loaded.plugins.map((entry) => {

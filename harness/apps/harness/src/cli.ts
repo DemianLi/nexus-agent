@@ -39,6 +39,7 @@ import {
   recordedSandboxMode,
 } from '@nexus/core';
 import type { HistorySource } from '@nexus/core';
+import { errorMessage } from './error-message.js';
 import { RUN_DURABILITY } from './pruned-memory-saver.js';
 import { liveModelPlugin } from './settings/live-model.js';
 import { startupEntryMounted, startupSetting } from './settings/startup.js';
@@ -865,11 +866,6 @@ export async function runRepl(
   rl.close();
 }
 
-/** 只取 `message`：`load.ts` 把原因接進訊息本身，正是因為這是錯誤處理最常見的形狀。 */
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 export interface RunCliOptions {
   readonly argv: readonly string[];
   readonly input: NodeJS.ReadableStream;
@@ -1227,18 +1223,18 @@ async function runLaunched(
     if (built.permissionNarrowed !== undefined) {
       printer.error(`[權限] ${describePermissionNarrowing(built.permissionNarrowed)}`);
     }
-    // 冷復活的背景子代理叫醒時，委派快照比權限表裡每一組都寬就收回預設組（#1739）：叫醒發生在組裝之後，所以是訂閱；每個子代理一個行程只印一行。
-    built.onDelegationNarrowed((event) => {
-      const print = (): void => printer.error(`[權限] ${describeDelegationNarrowing(event)}`);
+    const printAbovePrompt = (print: () => void): void => {
       if (replLine.redraw === undefined) print();
       else replLine.redraw(print);
+    };
+    // 冷復活的背景子代理叫醒時，委派快照比權限表裡每一組都寬就收回預設組（#1739）：叫醒發生在組裝之後，所以是訂閱；每個子代理一個行程只印一行。
+    built.onDelegationNarrowed((event) => {
+      printAbovePrompt(() => printer.error(`[權限] ${describeDelegationNarrowing(event)}`));
     });
     // 組裝之後外掛執行期交出的話（例如 MCP 掉線重連的進度，#1099）接著印到標準錯誤。
     built.onWarning((warning) => {
       for (const text of describeWarnings(loaded, [warning])) {
-        const print = (): void => printer.error(`[外掛] ${text}`);
-        if (replLine.redraw === undefined) print();
-        else replLine.redraw(print);
+        printAbovePrompt(() => printer.error(`[外掛] ${text}`));
       }
     });
     // **對話從日誌推回模型**（#306），在第一輪之前。放在 try 裡：灌不進去要放掉續接那把租約。
@@ -1271,7 +1267,7 @@ async function runLaunched(
           env: options.env ?? process.env,
           ...(invocation.workspace !== undefined && { workspace: invocation.workspace }),
           cwd: options.cwd ?? process.cwd(),
-          warn: (message) => printer.error(`[會話日誌] ${message}`),
+          warn: sessionLogWarn,
         });
   const persistence =
     sessionStore === undefined
@@ -1296,9 +1292,7 @@ async function runLaunched(
           // **背景寫入被拒只有這一行看得見**（協調器自己吞掉，響亮的那次歸 `flush`）。
           // 走 `printer.error` 而不是 `console.warn`，理由同 `[核准]`：前綴是唯一分得出
           // 誰在講話的東西。
-          warn: (message) => {
-            printer.error(`[會話日誌] ${message}`);
-          },
+          warn: sessionLogWarn,
         });
   // **LLM 標題（#650）接在落盤之後**，所以它寫的兩顆照常落地。它自己不在任何一輪裡，失敗只講一聲。收尾時先拆它
   // 再收落盤：拆掉會中止還在跑的那一次（一次性路徑上行程多半比標題先結束），之後回來的寫不進去。

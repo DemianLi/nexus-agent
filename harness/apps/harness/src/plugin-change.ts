@@ -56,10 +56,9 @@ import { resolveEntriesPerEntry } from '@nexus/core';
 
 import { resolveHarnessHome } from './harness-home.js';
 import {
-  assertPrivateFile,
   composeEntries,
   defaultSources,
-  JOURNAL_FILE_ROLE,
+  checkJournalFile,
   loadPluginConfig,
   PluginConfigError,
   prepareJournal,
@@ -285,7 +284,7 @@ export async function changePlugin(
         actor: options.actor ?? hostActor(env),
         ...(options.now !== undefined && { now: options.now }),
         warn: (message) => warnings.push(message),
-        check: (file) => assertPrivateFile(file, JOURNAL_FILE_ROLE),
+        check: checkJournalFile,
       },
       async (records): Promise<JournalBody | undefined> => {
         // 驗不過不在這裡拋：換成一筆 `rejected` 交給 `appendJournalRecord` 寫進去，寫完才在下面拋（#1414）。
