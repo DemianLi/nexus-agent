@@ -653,3 +653,9 @@ export async function until(predicate: () => boolean, ms = 8000): Promise<void> 
     await new Promise((resolve) => setTimeout(resolve, 2));
   }
 }
+
+export const isRootDone = (frame: Event): boolean =>
+  frame.method === 'lifecycle' &&
+  frame.params.namespace.length === 0 &&
+  (frame.params.data as { graph_name?: unknown }).graph_name === 'root' &&
+  ['completed', 'failed'].includes(String((frame.params.data as { event?: unknown }).event));

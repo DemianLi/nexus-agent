@@ -39,6 +39,7 @@ import {
   pumpWithProjections,
   totalsOf,
 } from './session-totals.fixture.js';
+import { isRootDone } from './fixtures.js';
 
 /** 一次請求怎麼回：正文、或一顆工具呼叫、或整個請求失敗。 */
 type Reply =
@@ -142,12 +143,6 @@ async function fakeOpenAi(script: readonly Reply[] = [], sized = false) {
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }
-
-const isRootDone = (frame: Event): boolean =>
-  frame.method === 'lifecycle' &&
-  frame.params.namespace.length === 0 &&
-  (frame.params.data as { graph_name?: unknown }).graph_name === 'root' &&
-  ['completed', 'failed'].includes(String((frame.params.data as { event?: unknown }).event));
 
 async function until(predicate: () => boolean, ms = 15000): Promise<void> {
   const start = Date.now();

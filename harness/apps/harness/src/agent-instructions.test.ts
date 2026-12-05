@@ -36,18 +36,12 @@ import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import { shippedPlugins, withoutTimeContext, until } from './fixtures.js';
+import { shippedPlugins, withoutTimeContext, until, isRootDone } from './fixtures.js';
 import { isSummaryCallPrompt } from './summary-call.fixture.js';
 
 const shipped = withoutTimeContext(await shippedPlugins());
 
 const GP = GENERAL_PURPOSE_SUBAGENT.name;
-
-const isRootDone = (frame: Event): boolean =>
-  frame.method === 'lifecycle' &&
-  frame.params.namespace.length === 0 &&
-  (frame.params.data as { graph_name?: unknown }).graph_name === 'root' &&
-  ['completed', 'failed'].includes(String((frame.params.data as { event?: unknown }).event));
 
 /** 一輪 prompt 裡有幾則基線。看的是記號不是文字——文字改了這些測試不該跟著改。 */
 function baselines(prompt: readonly BaseMessage[]): BaseMessage[] {
