@@ -16,14 +16,10 @@
  * 題目與工具參數會跟著 trace 出境。
  */
 
-import { installLaunchProxy } from '../http-proxy-boot.js';
-import { createLiveModel, LIVE_API_KEY_ENV, loadLiveLaunchEnv } from '../live-model.js';
-import {
-  liveModelConfigForModel,
-  liveModelConfigSchema,
-  streamRetryOptionsOf,
-} from '../settings/live-model.js';
+import { createLiveModel } from '../live-model.js';
+import { liveModelConfigForModel } from '../settings/live-model.js';
 import { parseCases, parseModels, parseOut, parseSamples } from './cli-args.js';
+import { EVAL_RETRY_POLICY, prepareEvalLaunch } from './live-launch.js';
 import {
   compareTiers,
   evalModelRounds,
@@ -42,9 +38,6 @@ import { startResultFile } from './result-file.js';
 import { shippedSystemPrompt } from './runner.js';
 import type { CaseStats } from './stats.js';
 import { SURVEY_INVENTORY_DATE, SURVEY_MODELS, type SurveyModel } from './survey.js';
-
-/** eval 的重試政策（#1427）：跟出貨預設同一份，不跟任何一台部署的設定走（`settings/live-model.ts` 的「eval 不跟這一列走」）。 */
-const EVAL_RETRY_POLICY = streamRetryOptionsOf(liveModelConfigSchema.parse({}).retryPolicy);
 
 const USAGE = `用法：eval:survey [--samples <n>] [--cases <id,...>] [--models <label,...>] [--out <dir>]
 
@@ -168,15 +161,7 @@ async function main(argv: readonly string[]): Promise<void> {
   const cases = parseCases(argv);
   const models = parseModels(argv, SURVEY_MODELS);
   const out = parseOut(argv);
-  const { credentials, launchEnv, keySourceOf, assertKeyLocated } = loadLiveLaunchEnv({
-    store: false,
-  });
-  // 這支腳本用出廠設定（`liveModelConfigForModel`），金鑰名一律是預設的（#1604），搬家檢查照舊在這裡做。
-  assertKeyLocated(LIVE_API_KEY_ENV);
-  const keySource = keySourceOf(LIVE_API_KEY_ENV);
-  if (keySource !== undefined) console.error(keySource);
-  // 對外代理（#746）：跟 CLI／serve 同一個時間點，載完環境之後、連模型之前。這支腳本跑到行程結束，不另收尾。
-  await installLaunchProxy(launchEnv, (message) => console.error(message));
+  const { credentials } = await prepareEvalLaunch();
 
   // 「難題」是題目的性質不是這一輪的性質，所以先跟這一輪實際要跑的取交集 ——
   // `--cases` 只點了簡單題時，難題那一欄整欄是 `—`，而那是對的。

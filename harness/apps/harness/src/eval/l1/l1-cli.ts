@@ -1,15 +1,10 @@
 /**
  * **這裡不設 `LANGSMITH_TRACING`，也不要在跑它的 shell 裡設**（題目與工具參數會跟著 trace 出境）。
  */
-import { installLaunchProxy } from '../../http-proxy-boot.js';
-import {
-  createLiveModel,
-  DEFAULT_LIVE_MODEL_ID,
-  LIVE_API_KEY_ENV,
-  loadLiveLaunchEnv,
-} from '../../live-model.js';
+import { createLiveModel, DEFAULT_LIVE_MODEL_ID } from '../../live-model.js';
 import { liveModelConfigForModel } from '../../settings/live-model.js';
 import { EVAL_DEADLINE_MS, EVAL_RECURSION_LIMIT, evalModelRounds } from '../compare.js';
+import { prepareEvalLaunch } from '../live-launch.js';
 import { defaultResultDir } from '../result-file.js';
 import { readFileSync } from 'node:fs';
 import { L1_CASES } from './cases.js';
@@ -115,13 +110,7 @@ async function runLive(argv: readonly string[]): Promise<void> {
     );
   }
   const approvedRequests = Number(approved);
-  const { credentials, launchEnv, keySourceOf, assertKeyLocated } = loadLiveLaunchEnv({
-    store: false,
-  });
-  assertKeyLocated(LIVE_API_KEY_ENV);
-  const keySource = keySourceOf(LIVE_API_KEY_ENV);
-  if (keySource !== undefined) console.error(keySource);
-  await installLaunchProxy(launchEnv, (message) => console.error(message));
+  const { credentials } = await prepareEvalLaunch();
 
   const modelId = DEFAULT_LIVE_MODEL_ID;
   const liveConfig = liveModelConfigForModel(modelId);

@@ -1,14 +1,9 @@
 import { readFileSync } from 'node:fs';
 
 import { assertUsableApiKey } from '../../api-key.js';
-import { installLaunchProxy } from '../../http-proxy-boot.js';
-import {
-  createLiveModel,
-  DEFAULT_LIVE_MODEL_ID,
-  LIVE_API_KEY_ENV,
-  loadLiveLaunchEnv,
-} from '../../live-model.js';
+import { createLiveModel, DEFAULT_LIVE_MODEL_ID, LIVE_API_KEY_ENV } from '../../live-model.js';
 import { liveModelConfigForModel } from '../../settings/live-model.js';
+import { loadEvalEnv, startEvalNetwork } from '../live-launch.js';
 import { AIRLINE_DOMAIN_PACK, DOMAIN_PACK_BYTES_LIMIT } from './composition.js';
 import { startDriverProcess } from './driver-process.js';
 import { compositionBytes, composeTau2, TOKEN_PROBE_REQUESTS } from './measure.js';
@@ -115,16 +110,12 @@ async function runLive(argv: readonly string[]): Promise<void> {
   const paths = tau2Paths(argv);
   const domain = await describeDomain(argv);
 
-  const { credentials, launchEnv, keySourceOf, assertKeyLocated } = loadLiveLaunchEnv({
-    store: false,
-  });
-  assertKeyLocated(LIVE_API_KEY_ENV);
+  const env = loadEvalEnv();
+  const { credentials } = env;
   const hit = credentials.resolve(LIVE_API_KEY_ENV);
   if (hit === undefined) throw new Error(`沒有 ${LIVE_API_KEY_ENV}`);
   const apiKey = assertUsableApiKey(LIVE_API_KEY_ENV, hit);
-  const keySource = keySourceOf(LIVE_API_KEY_ENV);
-  if (keySource !== undefined) console.error(keySource);
-  await installLaunchProxy(launchEnv, (message) => console.error(message));
+  await startEvalNetwork(env);
 
   const agentModel = DEFAULT_LIVE_MODEL_ID;
   const liveConfig = liveModelConfigForModel(agentModel);
