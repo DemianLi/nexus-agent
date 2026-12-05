@@ -171,3 +171,15 @@ export function nexusContent(message: NexusMessage): MessageContent {
   }
   return (data.content ?? []) as MessageContent;
 }
+
+/** 內容的文字：字串，或全是文字區塊的陣列（以換行接起）。有別的區塊（圖片等）就是 `undefined`。 */
+export function plainText(content: string | readonly unknown[]): string | undefined {
+  if (typeof content === 'string') return content;
+  const parts: string[] = [];
+  for (const block of content) {
+    const typed = block as { readonly type?: unknown; readonly text?: unknown };
+    if (typed.type !== 'text' || typeof typed.text !== 'string') return undefined;
+    parts.push(typed.text);
+  }
+  return parts.join('\n');
+}

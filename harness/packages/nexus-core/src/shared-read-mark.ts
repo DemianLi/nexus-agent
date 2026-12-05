@@ -38,6 +38,7 @@
  */
 
 import type { ToolMessage } from '@langchain/core/messages';
+import { plainText } from './nexus-message.js';
 import { toolNameOfCall } from './tool-call-step.js';
 import type { CoreToolListener, PipelineContentBlock } from './tool-pipeline.js';
 import { EMPTY_CONTENT_WARNING } from './read-continuation.js';
@@ -72,18 +73,6 @@ function readPathOf(args: unknown): string | undefined {
   return typeof path === 'string' ? path : undefined;
 }
 
-/** 文字結果：字串，或全是文字塊的陣列。其他形狀回 `undefined`。 */
-function textOf(content: ToolMessage['content']): string | undefined {
-  if (typeof content === 'string') return content;
-  const parts: string[] = [];
-  for (const block of content) {
-    const typed = block as { readonly type?: unknown; readonly text?: unknown };
-    if (typed.type !== 'text' || typeof typed.text !== 'string') return undefined;
-    parts.push(typed.text);
-  }
-  return parts.join('\n');
-}
-
 /** 這一次 `read_file` 的結果要不要標。 */
 function readIsMarked(
   args: unknown,
@@ -93,7 +82,7 @@ function readIsMarked(
 ): boolean {
   const path = readPathOf(args);
   if (path === undefined || !isMarkedPath(path, prefix, skillSources)) return false;
-  const text = textOf(content);
+  const text = plainText(content);
   return text === undefined || (text !== '' && !EMPTY_READ.test(text));
 }
 
@@ -106,7 +95,7 @@ function grepIsMarked(
 ): boolean {
   const mode = (args as { readonly output_mode?: unknown } | undefined)?.output_mode;
   if (mode !== undefined && mode !== null && mode !== 'content') return false;
-  const text = textOf(content);
+  const text = plainText(content);
   if (text === undefined) return false;
   return text
     .split('\n')
