@@ -6,7 +6,8 @@
 //! - 寫失敗：行留著、記一行、之後的 `log_append` 照收但直接回錯，不再自動寫；`log_flush`、`log_close`、葉子斷線與行程收尾時重試。
 //! - 一批太長時葉子在碼點邊界分段送，不一定切在行尾；`more` 的那幾段只暫存、馬上回。
 //! - 葉子斷線：留著的行先寫，再放掉全部寫入器（放租約）。舊連線的呼叫不回。
-//! - 開了核准帳本時，每一批在進緩衝之前先過 [`super::approval_gate`]；不收的一批整批丟掉、回錯，稽核行也不轉。
+//! - 開了核准帳本時，每一批在進緩衝之前先過 [`super::approval_gate`]；不收的一批整批丟掉、回錯，稽核行也不轉。那個寫入器
+//!   從此停用：之後的 `log_append`、`log_flush`、`log_close` 都回同一個錯，先前收下的行照寫。
 //! - 會話根是自己的 argv 給的：葉子送來的 `root` 要和它相同，其餘只送名字，每一個都要是單一路徑元件。
 
 use std::collections::{HashMap, VecDeque};
@@ -292,6 +293,8 @@ struct Session {
     written: Option<Instant>,
     /// 上一次寫失敗的原因；有值時不自動寫，只在 flush、close 與放掉全部寫入器時重試。
     failed: Option<String>,
+    /// 拒收過一批的原因。那一批已經丟掉，之後不能再回成功。
+    refused: Option<String>,
 }
 
 impl Session {
@@ -306,6 +309,7 @@ impl Session {
             due: None,
             written: None,
             failed: None,
+            refused: None,
         }
     }
 
@@ -424,6 +428,9 @@ impl Worker {
                 let Some(session) = self.sessions.get_mut(&log) else {
                     return self.reply(generation, call, Err(missing()));
                 };
+                if let Some(why) = session.refused.clone() {
+                    return self.reply(generation, call, Err(service(why)));
+                }
                 if more {
                     session.partial.extend_from_slice(lines.as_bytes());
                     return self.reply(generation, call, Ok(Value::Null));
@@ -436,8 +443,9 @@ impl Worker {
                     if let Err(why) = ledger.gate.admit(batch, session.source.as_deref()) {
                         say!("拒收一批日誌：{why}：{}", session.log.display());
                         session.buffer.truncate(from);
-                        let refused = service(format_args!("approval_refused: {why}"));
-                        return self.reply(generation, call, Err(refused));
+                        let why = format!("approval_refused: {why}");
+                        session.refused = Some(why.clone());
+                        return self.reply(generation, call, Err(service(why)));
                     }
                     session.source = None;
                     for line in session.buffer[from..].split(|&byte| byte == b'\n') {
@@ -467,7 +475,11 @@ impl Worker {
             }
             Op::Close { log } => {
                 let outcome = match self.sessions.get(&log) {
-                    Some(session) if !session.buffer.is_empty() || session.failed.is_some() => {
+                    Some(session)
+                        if !session.buffer.is_empty()
+                            || session.failed.is_some()
+                            || session.refused.is_some() =>
+                    {
                         self.flush(log)
                     }
                     Some(_) => Ok(Value::Null),
@@ -555,6 +567,9 @@ impl Worker {
             session.failed = Some(writer_error(&error).message);
             writer_error(&error)
         })?;
+        if let Some(why) = &session.refused {
+            return Err(service(why));
+        }
         Ok(json!({ "bytes": session.size() }))
     }
 

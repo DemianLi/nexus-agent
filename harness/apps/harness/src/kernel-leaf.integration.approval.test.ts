@@ -1,8 +1,13 @@
 import { readFileSync } from 'node:fs';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import {
   gateRulesListener,
   localApprovalJudge,
+  SESSION_LOG_FORMAT_VERSION,
+  SessionLog,
   type ApprovalChannel,
   type ApprovalPolicyValue,
 } from '@nexus/core';
@@ -11,11 +16,16 @@ import { emptyConversation, reduceConversation, uniformDecisions } from '@nexus/
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createCompositionApprovalJudge } from './composition-approval.js';
-import { createSessionLogLink } from './composition-session-store.js';
+import {
+  createCompositionSessionStore,
+  createSessionLogLink,
+} from './composition-session-store.js';
 import { approvalAt, foldTurn } from './fixtures.js';
+import { openJsonlSessionStore, sessionPathsIn } from './jsonl-session-store.js';
 import { BIN, Composition, joinAsLeaf } from './kernel-composition-testkit.js';
 import { startPaired, type Paired } from './kernel-paired.testkit.js';
 import { kernelTreeDocument } from './kernel-tree.js';
+import { childForkSeed } from './thread-fork.js';
 
 const closing: (() => Promise<unknown>)[] = [];
 
@@ -169,4 +179,60 @@ describe.skipIf(BIN === undefined)('核准的判斷經橋交給組合行程（#2
     },
     120_000,
   );
+});
+
+describe.skipIf(BIN === undefined)('組合行程拒收沒核准的 allowed-once（#2572 Q2b-2b）', () => {
+  it('分叉的子日誌照抄來源裡核准過的那一顆寫得進去；來源裡沒有的寫不進去', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'nfk-'));
+    closing.push(() => rm(root, { recursive: true, force: true }));
+    const composition = await Composition.start(kernelTreeDocument(), {
+      externalLeaf: true,
+      sessionLogRoot: root,
+      approvalLedger: true,
+    });
+    closing.push(() => composition.stop());
+    const client = await joinAsLeaf(composition);
+    closing.push(async () => client.close());
+    const link = createSessionLogLink();
+    link.connect(client);
+    const directory = join(root, 'project');
+    const store = createCompositionSessionStore(
+      openJsonlSessionStore({ directory, warn: () => undefined }),
+      link,
+    );
+    const header = (id: string) => ({
+      version: SESSION_LOG_FORMAT_VERSION,
+      id,
+      createdAt: 1,
+      cwd: '/w',
+    });
+
+    const source = new SessionLog('source');
+    source.append('turn/start', { kind: 'message', text: '寫' });
+    source.append('approval/asked', { id: 'a-1', toolName: 'submit_record' });
+    source.append('approval/decided', { id: 'a-1', outcome: 'allowed-once' });
+    const boundary = source.append('turn/end', {}).seq;
+    await composition.approve('a-1');
+    const parent = store.create(header('source'));
+    await parent.append(source.events);
+    await parent.flush();
+    await parent.close();
+
+    const seed = childForkSeed(source.events, boundary);
+    const forked = (id: string, parentSession: string) =>
+      store.create({ ...header(id), isSeeded: true, parentSession });
+    const child = forked('child', 'source');
+    await child.append(seed);
+    await child.flush();
+    const written = await readFile(sessionPathsIn(directory, 'child').log, 'utf8');
+    expect(written).toContain('"outcome":"allowed-once"');
+    expect(written.trimEnd().split('\n')).toHaveLength(1 + seed.length);
+    await child.close();
+
+    const orphan = forked('orphan', 'no-such-source');
+    await orphan.append(seed);
+    await expect(orphan.flush()).rejects.toThrow('approval_refused');
+    await expect(orphan.close()).rejects.toThrow('approval_refused');
+    expect(composition.log()).toContain('拒收一批日誌');
+  }, 60_000);
 });

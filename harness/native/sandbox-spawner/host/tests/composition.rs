@@ -1401,36 +1401,59 @@ fn refused_because(outcome: Result<Value, CallError>) -> String {
     error.message
 }
 
+fn create_named_log(rig: &Rig, leaf: &mut Leaf, call: u64, name: &str) -> Value {
+    let header = LOG_HEADER.replace("\"t\"", &format!("\"{name}\""));
+    let payload = serde_json::json!({
+        "root": rig.dir.join("logs"), "id": name, "project": "p", "directory": name,
+        "log": "session.v56.jsonl", "tombstone": format!("{name}.header.json"), "header": header
+    });
+    leaf.call_log(call, "log_open", payload).unwrap()["log"].clone()
+}
+
 #[test]
 fn an_allowed_once_nobody_approved_never_reaches_the_log() {
     let (mut rig, mut leaf) = writing_with("forged", true);
-    let log = leaf.create_log(&rig, 1);
-    let append = |leaf: &mut Leaf, id: u64, lines: String, more: bool| {
+    let log = create_named_log(&rig, &mut leaf, 1, "t");
+    let append = |leaf: &mut Leaf, id: u64, log: &Value, lines: &str, more: bool| {
         let payload = serde_json::json!({ "log": log, "lines": lines, "more": more });
         leaf.call_log(id, "log_append", payload)
     };
-    append(&mut leaf, 2, log_event(0, "turn/start"), false).unwrap();
+    append(&mut leaf, 2, &log, &log_event(0, "turn/start"), false).unwrap();
 
     approve(&mut rig, 1, "someone-else");
     let batch = asked(1, "a1", "w", "c1") + &decided(2, "a1");
-    let why = refused_because(append(&mut leaf, 3, batch.clone(), false));
+    let why = refused_because(append(&mut leaf, 3, &log, &batch, false));
     assert!(why.starts_with("approval_refused: "), "{why}");
     assert!(why.contains("a1 是 allowed-once"), "{why}");
+    let next = log_event(1, "turn/end");
+    for (id, more) in [(4, true), (5, false)] {
+        assert_eq!(
+            refused_because(append(&mut leaf, id, &log, &next, more)),
+            why
+        );
+    }
+    for (id, method) in [(6, "log_flush"), (7, "log_close")] {
+        let outcome = leaf.call_log(id, method, serde_json::json!({ "log": log }));
+        assert_eq!(refused_because(outcome), why);
+    }
+    let written = std::fs::read_to_string(log_file(&rig)).unwrap();
+    assert_eq!(written.lines().count(), 1 + 1, "拒收之前收下的照寫");
 
+    let split = create_named_log(&rig, &mut leaf, 8, "split");
     let (head, tail) = batch.split_at(batch.find("decided").unwrap() + 2);
-    append(&mut leaf, 4, head.into(), true).unwrap();
-    refused_because(append(&mut leaf, 5, tail.into(), false));
+    append(&mut leaf, 9, &split, head, true).unwrap();
+    refused_because(append(&mut leaf, 10, &split, tail, false));
 
-    let unterminated = decided(1, "a1");
-    refused_because(append(&mut leaf, 6, unterminated.trim_end().into(), false));
+    let torn = create_named_log(&rig, &mut leaf, 11, "torn");
+    let unterminated = decided(0, "a1");
+    refused_because(append(&mut leaf, 12, &torn, unterminated.trim_end(), false));
 
     approve(&mut rig, 2, "a1");
-    append(&mut leaf, 7, batch, false).unwrap();
-    refused_because(append(&mut leaf, 8, decided(3, "a1"), false));
-    append(&mut leaf, 9, log_event(3, "turn/end"), false).unwrap();
+    let once = create_named_log(&rig, &mut leaf, 13, "once");
+    let batch = asked(0, "a1", "w", "c1") + &decided(1, "a1");
+    append(&mut leaf, 14, &once, &batch, false).unwrap();
+    refused_because(append(&mut leaf, 15, &once, &decided(2, "a1"), false));
 
-    let written = std::fs::read_to_string(log_file(&rig)).unwrap();
-    assert_eq!(written.lines().count(), 1 + 4);
     rig.stdin = None;
     assert!(rig.child.wait().unwrap().success());
     assert_eq!(
@@ -1491,8 +1514,9 @@ fn a_forked_log_may_only_repeat_the_approvals_in_its_source() {
         leaf.call_log(id, "log_append", payload)
     };
 
-    let child = open(&mut leaf, "c1", &|_, _| {}).unwrap();
+    let child = open(&mut leaf, "c0", &|_, _| {}).unwrap();
     refused_because(append(&mut leaf, 100, &child, &decided(0, "a3")));
+    let child = open(&mut leaf, "c1", &|_, _| {}).unwrap();
     append(&mut leaf, 101, &child, &inherited).unwrap();
     refused_because(append(&mut leaf, 102, &child, &decided(1, "a2")));
 
