@@ -67,6 +67,8 @@ import type { GoalBlockReason, GoalId, GoalRef, SessionEvent } from '@nexus/core
 import { renderGoalRoundPrompt } from '@nexus/goal';
 import type { GoalActivationChange, GoalActivationListener, GoalView } from '@nexus/goal';
 
+import { errorMessage } from './error-message.js';
+
 /** 上限耗盡時記的那顆 blocker 的穩定代碼。 */
 export const ROUND_LIMIT_BLOCK_CODE = 'round-limit';
 
@@ -408,7 +410,7 @@ export async function driveGoalRound(
         try {
           port.disarm();
         } catch (error: unknown) {
-          port.warn(`${revoking}之後停用續行失敗：${errorText(error)}`);
+          port.warn(`${revoking}之後停用續行失敗：${errorMessage(error)}`);
         }
       }
       return undefined;
@@ -422,18 +424,18 @@ export async function driveGoalRound(
       try {
         port.block(first.ref, first.reason);
       } catch (error: unknown) {
-        port.warn(`記不下輪次上限的 blocker：${errorText(error)}`);
+        port.warn(`記不下輪次上限的 blocker：${errorMessage(error)}`);
       }
       return undefined;
     }
     try {
       await port.flush();
     } catch (error: unknown) {
-      port.warn(`耐久檢查點失敗，停用續行：${errorText(error)}`);
+      port.warn(`耐久檢查點失敗，停用續行：${errorMessage(error)}`);
       try {
         port.disarm();
       } catch (disarmError: unknown) {
-        port.warn(`連停用續行都失敗了：${errorText(disarmError)}`);
+        port.warn(`連停用續行都失敗了：${errorMessage(disarmError)}`);
       }
       return undefined;
     }
@@ -456,12 +458,7 @@ async function waitForChildren(port: GoalDriverPort, signal?: AbortSignal): Prom
   try {
     return await port.waitForChildren(signal);
   } catch (error: unknown) {
-    port.warn(`等背景子代理時出事，不等了：${errorText(error)}`);
+    port.warn(`等背景子代理時出事，不等了：${errorMessage(error)}`);
     return false;
   }
-}
-
-/** 拿得到就拿訊息，拿不到就整個轉字串。 */
-function errorText(value: unknown): string {
-  return value instanceof Error ? value.message : String(value);
 }

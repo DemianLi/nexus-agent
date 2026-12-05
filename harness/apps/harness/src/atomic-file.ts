@@ -15,6 +15,10 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { link, open, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
+export function isMissing(error: unknown): boolean {
+  return (error as NodeJS.ErrnoException | null)?.code === 'ENOENT';
+}
+
 /**
  * 把 `path` 整份換成 `data`，回來時已經斷電也不會退回上一版。
  *
@@ -83,7 +87,11 @@ export async function publishNewFile(path: string, data: string): Promise<void> 
  */
 export async function syncDirectory(directory: string): Promise<void> {
   if (process.platform === 'win32') return;
-  const handle = await open(directory, 'r');
+  await syncPath(directory, 'r');
+}
+
+export async function syncPath(path: string, flags: 'r' | 'r+'): Promise<void> {
+  const handle = await open(path, flags);
   try {
     await handle.sync();
   } finally {

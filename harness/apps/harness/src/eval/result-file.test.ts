@@ -10,13 +10,13 @@
  * 3. **憑證形狀的東西不會進檔案。**
  */
 
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AgentModel } from '@nexus/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ScriptedChatModel, type ScriptedTurn } from '../scripted-model.js';
+import { useTempDirs } from '../temp-dirs.testkit.js';
 import { compareTiers, evalModelRounds, summarize, type TierOutcome } from './compare.js';
 import { BENCHMARK, BENCHMARK_FILE, EASY_CASE_COUNT, type BenchmarkCase } from './dataset.js';
 import type { ModelUnderTest } from './model-under-test.js';
@@ -71,12 +71,12 @@ const SENT_SYSTEMS = {
   'fake/broken': '你是 nexus-agent（fake/broken）。',
 };
 
+const { tempDir } = useTempDirs();
 let dir: string;
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'eval-results-'));
+  dir = tempDir('eval-results-');
 });
 afterEach(() => {
-  rmSync(dir, { recursive: true, force: true });
   vi.unstubAllEnvs();
 });
 

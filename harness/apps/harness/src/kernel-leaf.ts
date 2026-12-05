@@ -10,6 +10,8 @@
 
 import type { Json } from '@nexus/host-bridge';
 
+import { errorMessage } from './error-message.js';
+
 /** 一個新契約插件：`apply` 的 handle 與設定型別由插件自己定。 */
 export interface LeafPlugin<Handles, Config> {
   /** 把內核給的 `config`（JSON）驗成插件要的型別；驗不過就拋，這一列報 `failed`。 */
@@ -110,10 +112,6 @@ function intOf(fields: { readonly [key: string]: Json }, key: string, what: stri
     fail(`${what} 的 ${key} 要是非負整數`);
   }
   return value;
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 function bindingsOf(raw: Json | undefined): ReadonlyMap<string, number> {
@@ -259,13 +257,13 @@ export class KernelLeaf {
       await work();
       body = { row, era, seq, outcome: success };
     } catch (error) {
-      body = { row, era, seq, outcome: 'failed', message: messageOf(error) };
+      body = { row, era, seq, outcome: 'failed', message: errorMessage(error) };
     }
     try {
       await this.#options.report(body);
     } catch (error) {
       this.#options.log(
-        `[葉子薄層] report 送不出去（${messageOf(error)}）：${JSON.stringify(body)}`,
+        `[葉子薄層] report 送不出去（${errorMessage(error)}）：${JSON.stringify(body)}`,
       );
     }
   }
@@ -328,7 +326,7 @@ export class KernelLeaf {
     } catch (error) {
       await this.#release(scope);
       this.#rows.delete(row);
-      this.#options.onFailed?.(plugin, messageOf(error));
+      this.#options.onFailed?.(plugin, errorMessage(error));
       throw error;
     }
   }
@@ -376,7 +374,7 @@ export class KernelLeaf {
       try {
         await dispose();
       } catch (error) {
-        errors.push(messageOf(error));
+        errors.push(errorMessage(error));
       }
     }
     return errors;

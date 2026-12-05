@@ -32,6 +32,7 @@ import {
   DOWNLINK_MAX_DEPTH,
   boundFrame,
 } from './bounded-event-queue.js';
+import { errorMessage } from './error-message.js';
 import type { PendingInterrupt, PumpActivity } from './thread-pump.js';
 
 interface FeedSubscriber {
@@ -134,7 +135,7 @@ export class ThreadFeed {
         subscriber.done = true;
         subscriber.queue.clear();
         this.#warn?.(
-          `[下行] 全域下行開線時補送的事件無法序列化，已斷開這一條：${errorText(error)}`,
+          `[下行] 全域下行開線時補送的事件無法序列化，已斷開這一條：${errorMessage(error)}`,
         );
       }
     }
@@ -213,7 +214,7 @@ export class ThreadFeed {
       closed += 1;
     }
     this.#warn?.(
-      `[下行] 全域下行有一顆事件無法序列化，已斷開 ${String(closed)} 條線：${errorText(error)}`,
+      `[下行] 全域下行有一顆事件無法序列化，已斷開 ${String(closed)} 條線：${errorMessage(error)}`,
     );
   }
 
@@ -244,8 +245,4 @@ export class ThreadFeed {
       this.#subscribers.delete(subscriber);
     }
   }
-}
-
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

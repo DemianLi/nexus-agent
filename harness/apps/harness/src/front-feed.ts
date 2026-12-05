@@ -16,13 +16,11 @@
 import type { Event } from '@nexus/wire';
 import { decodeSseData, isThreadFeedFrame, THREAD_FEED_PATH } from '@nexus/wire';
 
+import { RECONNECT_MS, refusedResponse } from './front-forward.js';
 import type { FrontForwarder } from './front-forward.js';
 import type { PumpActivity } from './thread-pump.js';
 import { ThreadFeed, type FeedSource } from './thread-feed.js';
 import { internalThreadPath } from './wire-handler.js';
-
-/** 對話行程那條線斷了之後，隔多久重連。 */
-const RECONNECT_MS = 1_000;
 
 export interface FrontFeedOptions {
   readonly forwarder: FrontForwarder;
@@ -112,8 +110,7 @@ class RemoteThread implements FeedSource {
       this.socket,
     );
     if (!response.ok || response.body === null) {
-      await response.body?.cancel();
-      throw new Error(`對話行程回 ${String(response.status)}`);
+      throw await refusedResponse(response);
     }
     let statusSeen = false;
     void this.#snapshot(() => statusSeen);
@@ -148,8 +145,7 @@ class RemoteThread implements FeedSource {
         this.socket,
       );
       if (!response.ok) {
-        await response.body?.cancel();
-        throw new Error(`對話行程回 ${String(response.status)}`);
+        throw await refusedResponse(response);
       }
       const body = (await response.json()) as { activity?: unknown };
       if (!statusSeen() && !this.#closed && Array.isArray(body.activity)) {

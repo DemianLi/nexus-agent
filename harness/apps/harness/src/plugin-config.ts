@@ -580,6 +580,8 @@ export const JOURNAL_FILE_ROLE: PrivateFileRole = {
   why: '它折出來的 patch 改得動 plugin 清單，包括 insert 新模組進來。',
 };
 
+export const checkJournalFile = (path: string): void => assertPrivateFile(path, JOURNAL_FILE_ROLE);
+
 /** `insert` 進來、指到檔案的模組（[#542](https://github.com/DemianLi/nexus-agent/issues/542)）。 */
 export const PLUGIN_MODULE_ROLE: PrivateFileRole = {
   subject: 'plugin 模組',
@@ -1362,9 +1364,7 @@ function readJournalLayer(
 } {
   let contents;
   try {
-    contents = readJournal(source.path, {
-      check: (path) => assertPrivateFile(path, JOURNAL_FILE_ROLE),
-    });
+    contents = readJournal(source.path, { check: checkJournalFile });
   } catch (error) {
     if (error instanceof PluginJournalError) throw new PluginConfigError(error.message);
     throw error;
@@ -1702,11 +1702,14 @@ async function loadPluginConfigOnce(
     const resolution = resolutions[index];
     if (resolution === undefined) return entry;
     const { origin, configError } = resolution;
-    rows.set(entry, { id: origin.id, module: row.name });
+    const recordRow = (handed: PluginEntry): PluginEntry => {
+      rows.set(handed, { id: origin.id, module: row.name });
+      return handed;
+    };
+    recordRow(entry);
     if (resolution.disabled) return entry;
     if (configError !== undefined) {
-      const off: PluginEntry = { ...entry, disabled: true };
-      rows.set(off, { id: origin.id, module: row.name });
+      const off = recordRow({ ...entry, disabled: true });
       dropped.push({
         id: origin.id,
         module: row.name,
@@ -1722,15 +1725,10 @@ async function loadPluginConfigOnce(
     if (!isBridgeEntry(entry)) return entry;
     // 橋接列：樹上起來了就折它登記的工具；沒起來就跟設定驗不過同一個待遇——標成停用、記進 `dropped`，
     // 哪一步掉的取樹上的（FAILED／缺席是 `apply`，缺服務與契約不相容是 `requires`）。
-    if (snapshot === undefined) {
-      const bound = bindDetached(entry, origin.id);
-      rows.set(bound, { id: origin.id, module: row.name });
-      return bound;
-    }
+    if (snapshot === undefined) return recordRow(bindDetached(entry, origin.id));
     const verdict = snapshot.verdict(origin.id);
     if (verdict.kind === 'dropped') {
-      const off: PluginEntry = { ...entry, disabled: true };
-      rows.set(off, { id: origin.id, module: row.name });
+      const off = recordRow({ ...entry, disabled: true });
       dropped.push({
         id: origin.id,
         module: row.name,
@@ -1743,13 +1741,9 @@ async function loadPluginConfigOnce(
     if (verdict.kind === 'off') {
       // 樹上這一列自我停用過、宣告沒變（#1424）：不是掉了，是它自己停的，行程裡一直停著。標成停用，不進 `dropped`，
       // 所以不會在紀錄裡多一筆 `failed`、也不會讓必掛名單把它當成掛不上。
-      const off: PluginEntry = { ...entry, disabled: true };
-      rows.set(off, { id: origin.id, module: row.name });
-      return off;
+      return recordRow({ ...entry, disabled: true });
     }
-    const bound = bindToTree(entry, origin.id, verdict);
-    rows.set(bound, { id: origin.id, module: row.name });
-    return bound;
+    return recordRow(bindToTree(entry, origin.id, verdict));
   });
   return { plugins, dropped, ignoredConfig, rows, entries, ids, layers: report, acceptedSeq };
 }

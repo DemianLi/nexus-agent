@@ -32,6 +32,8 @@ import { randomUUID } from 'node:crypto';
 import { chmod, link, mkdir, open, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
+import { errorMessage } from './error-message.js';
+
 /** 測試接縫：釘暫存名、在各個檢查點觀察或注入失敗。 */
 export interface AtomicWriteInternals {
   /** 暫存目錄名；省略即 `.<basename>.<pid>.<uuid>.tmpdir`。 */
@@ -87,15 +89,11 @@ async function removeStagingDirOrThrow(
     await remove(stagingDir);
   } catch (cleanupError: unknown) {
     throw new Error(
-      `${messageOf(failure)}（暫存目錄 ${stagingDir} 也清不掉：${messageOf(cleanupError)}）`,
+      `${errorMessage(failure)}（暫存目錄 ${stagingDir} 也清不掉：${errorMessage(cleanupError)}）`,
       { cause: failure },
     );
   }
   throw failure;
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /**
@@ -171,7 +169,7 @@ export async function writeFileAtomic(
         await handle.close();
       } catch (closeError: unknown) {
         failure = new Error(
-          `write failed (${messageOf(failure)}) and temp close failed (${messageOf(closeError)})`,
+          `write failed (${errorMessage(failure)}) and temp close failed (${errorMessage(closeError)})`,
           { cause: failure },
         );
       }
