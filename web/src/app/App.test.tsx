@@ -79,6 +79,7 @@ import {
   textFrames,
   ONE_TURN_HISTORY,
   toastWith,
+  heldSlashList,
 } from '@/test/app-harness.fixture';
 import { submitPrompt } from '@/test/submit-prompt';
 
@@ -1185,21 +1186,17 @@ describe('開頭的字是命令才走 slash.run，其餘送給模型（#1929，#
       commands: [planCommand],
       run: () => ({ kind: 'success', command_id: 'c' }),
     });
-    let arrive: (() => void) | undefined;
-    const slashList: WireClient['slashList'] = () =>
-      new Promise((resolve) => {
-        arrive = () => resolve({ kind: 'ok', commands: [planCommand] });
-      });
-    render(<App client={{ ...fake.client, slashList }} />);
+    const held = heldSlashList([planCommand]);
+    render(<App client={{ ...fake.client, slashList: held.slashList }} />);
     await screen.findByPlaceholderText('說點什麼…');
-    await waitFor(() => expect(arrive).toBeDefined());
+    await waitFor(() => expect(held.arrive).toBeDefined());
 
     sendLine('/plan');
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(fake.sent).toEqual([]);
     expect(fake.slashed).toEqual([]);
 
-    arrive!();
+    held.arrive!();
     await waitFor(() => expect(fake.slashed).toEqual(['/plan']));
     expect(fake.sent).toEqual([]);
   });
@@ -1210,14 +1207,10 @@ describe('開頭的字是命令才走 slash.run，其餘送給模型（#1929，#
       commands: [planCommand],
       run: () => ({ kind: 'success', command_id: 'c' }),
     });
-    let arrive: (() => void) | undefined;
-    const slashList: WireClient['slashList'] = () =>
-      new Promise((resolve) => {
-        arrive = () => resolve({ kind: 'ok', commands: [planCommand] });
-      });
-    render(<App client={{ ...fake.client, slashList }} />);
+    const held = heldSlashList([planCommand]);
+    render(<App client={{ ...fake.client, slashList: held.slashList }} />);
     await screen.findByPlaceholderText('說點什麼…');
-    await waitFor(() => expect(arrive).toBeDefined());
+    await waitFor(() => expect(held.arrive).toBeDefined());
 
     sendLine('/plan');
     // 在等的時候草稿不動（還沒 commit）。
@@ -1229,7 +1222,7 @@ describe('開頭的字是命令才走 slash.run，其餘送給模型（#1929，#
     expect(fake.sent).toEqual([]);
     expect(fake.slashed).toEqual([]);
 
-    arrive!();
+    held.arrive!();
     await waitFor(() => expect(fake.slashed).toEqual(['/plan']));
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(fake.slashed).toEqual(['/plan']);
@@ -1239,14 +1232,10 @@ describe('開頭的字是命令才走 slash.run，其餘送給模型（#1929，#
   it('等清單認的期間文字框唯讀：草稿照樣看得到、打字不進去；認完才放開', async () => {
     setSeq(0);
     const fake = fakeClient([], { commands: [planCommand] });
-    let arrive: (() => void) | undefined;
-    const slashList: WireClient['slashList'] = () =>
-      new Promise((resolve) => {
-        arrive = () => resolve({ kind: 'ok', commands: [planCommand] });
-      });
-    render(<App client={{ ...fake.client, slashList }} />);
+    const held = heldSlashList([planCommand]);
+    render(<App client={{ ...fake.client, slashList: held.slashList }} />);
     await screen.findByPlaceholderText('說點什麼…');
-    await waitFor(() => expect(arrive).toBeDefined());
+    await waitFor(() => expect(held.arrive).toBeDefined());
     expect(input().readOnly).toBe(false);
 
     sendLine('/plna 試試');
@@ -1255,7 +1244,7 @@ describe('開頭的字是命令才走 slash.run，其餘送給模型（#1929，#
     fireEvent.change(input(), { target: { value: '/plna 改了' } });
     expect(input().value).toBe('/plna 試試');
 
-    arrive!();
+    held.arrive!();
     await waitFor(() => expect(fake.sent).toEqual(['/plna 試試']));
     await waitFor(() => expect(input().readOnly).toBe(false));
     expect(input().value).toBe('');
@@ -1264,14 +1253,10 @@ describe('開頭的字是命令才走 slash.run，其餘送給模型（#1929，#
   it('等清單認的期間 / 選單收起：游標移回 / 那一段也不開（#1929）', async () => {
     setSeq(0);
     const fake = fakeClient([], { commands: [planCommand] });
-    let arrive: (() => void) | undefined;
-    const slashList: WireClient['slashList'] = () =>
-      new Promise((resolve) => {
-        arrive = () => resolve({ kind: 'ok', commands: [planCommand] });
-      });
-    render(<App client={{ ...fake.client, slashList, skillList }} />);
+    const held = heldSlashList([planCommand]);
+    render(<App client={{ ...fake.client, slashList: held.slashList, skillList }} />);
     await screen.findByPlaceholderText('說點什麼…');
-    await waitFor(() => expect(arrive).toBeDefined());
+    await waitFor(() => expect(held.arrive).toBeDefined());
     // 技能列到了：沒鎖時游標在 `/` 後面就列得出 /deploy。
     fireEvent.change(input(), { target: { value: '/' } });
     await within(await screen.findByRole('listbox')).findByText('/deploy');
@@ -1283,7 +1268,7 @@ describe('開頭的字是命令才走 slash.run，其餘送給模型（#1929，#
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(screen.queryByRole('listbox')).toBeNull();
 
-    arrive!();
+    held.arrive!();
     await waitFor(() => expect(fake.sent).toEqual(['/plna 試試']));
   });
 

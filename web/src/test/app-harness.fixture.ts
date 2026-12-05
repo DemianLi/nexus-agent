@@ -68,6 +68,17 @@ export const UNWIRED_SESSION_REFERENCES: Pick<WireClient, 'sessionReferences'> =
 
 export { frame, memoryStorage, setSeq };
 
+/** 命令清單到不了、直到測試叫它到（#1929）：開頁那一次就卡在途。`arrive` 在清單被要過之後才有值。 */
+export function heldSlashList(commands: readonly SlashDescriptor[]) {
+  const held: { slashList: WireClient['slashList']; arrive?: () => void } = {
+    slashList: () =>
+      new Promise((resolve) => {
+        held.arrive = () => resolve({ kind: 'ok', commands });
+      }),
+  };
+  return held;
+}
+
 export function textFrames(id: string, namespace: readonly string[], body: string): Event[] {
   return [
     frame('messages', namespace, { event: 'message-start', id: `run-${id}`, run_id: id }),

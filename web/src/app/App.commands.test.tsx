@@ -4,7 +4,13 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '@/app/App';
 import { stubCmdkLayout } from '@/test/cmdk';
-import { attachmentGate, fakeClient, frame, setSeq } from '@/test/app-harness.fixture';
+import {
+  attachmentGate,
+  fakeClient,
+  frame,
+  setSeq,
+  heldSlashList,
+} from '@/test/app-harness.fixture';
 import { submitPrompt } from '@/test/submit-prompt';
 
 // `serverSupportsAttachments` 的真實作回 true（#733）；這裡接到 `attachmentGate`，預設關著，測附件的測試才打開。
@@ -242,16 +248,10 @@ describe('@子代理 提及（#328）', () => {
   });
 
   it('命令清單在途時送「/plan」：等到清單認成命令，標記照樣留著（#1929）', async () => {
-    let arrive: (() => void) | undefined;
-    const slashList: WireClient['slashList'] = () =>
-      new Promise((resolve) => {
-        arrive = () =>
-          resolve({
-            kind: 'ok',
-            commands: [{ name: 'plan', description: '計劃模式', input: { hint: '[on|off]' } }],
-          });
-      });
-    const { runStart, slashed } = await ready(supported, undefined, slashList);
+    const held = heldSlashList([
+      { name: 'plan', description: '計劃模式', input: { hint: '[on|off]' } },
+    ]);
+    const { runStart, slashed } = await ready(supported, undefined, held.slashList);
     await pick('@');
     type('/plan');
     fireEvent.keyDown(input(), { key: 'Escape' });
@@ -259,7 +259,7 @@ describe('@子代理 提及（#328）', () => {
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(slashed).toEqual([]);
 
-    arrive!();
+    held.arrive!();
     await waitFor(() => expect(slashed).toEqual(['/plan']));
     expect(runStart).not.toHaveBeenCalled();
     await waitFor(() => expect(chip()).not.toBeNull());
@@ -269,16 +269,10 @@ describe('@子代理 提及（#328）', () => {
   });
 
   it('等清單認的期間 @ 標記改不了：拿不掉、選單挑不了；放行後帶的是畫面上那一個（#1929）', async () => {
-    let arrive: (() => void) | undefined;
-    const slashList: WireClient['slashList'] = () =>
-      new Promise((resolve) => {
-        arrive = () =>
-          resolve({
-            kind: 'ok',
-            commands: [{ name: 'plan', description: '計劃模式', input: { hint: '[on|off]' } }],
-          });
-      });
-    const { runStart } = await ready(supported, undefined, slashList);
+    const held = heldSlashList([
+      { name: 'plan', description: '計劃模式', input: { hint: '[on|off]' } },
+    ]);
+    const { runStart } = await ready(supported, undefined, held.slashList);
     await pick('@');
     type('/deploy 今天');
     fireEvent.keyDown(input(), { key: 'Escape' });
@@ -294,7 +288,7 @@ describe('@子代理 提及（#328）', () => {
     expect(screen.queryByRole('dialog', { name: '@ 選單' })).toBeNull();
     expect(chip()?.textContent).toBe('@explorer');
 
-    arrive!();
+    held.arrive!();
     await waitFor(() => expect(runStart).toHaveBeenCalledTimes(1));
     expect(runStart.mock.calls[0]![1]).toBe('/deploy 今天');
     expect(runStart.mock.calls[0]![2]?.mention).toEqual({ kind: 'subagent', name: 'explorer' });
@@ -310,16 +304,14 @@ describe('@子代理 提及（#328）', () => {
           settle = resolve;
         }),
     );
-    let arrive: (() => void) | undefined;
-    const slashList: WireClient['slashList'] = () =>
-      new Promise((resolve) => {
-        arrive = () =>
-          resolve({
-            kind: 'ok',
-            commands: [{ name: 'plan', description: '計劃模式', input: { hint: '[on|off]' } }],
-          });
-      });
-    render(<App client={{ ...fake.client, runStart, subagentList: supported, slashList }} />);
+    const held = heldSlashList([
+      { name: 'plan', description: '計劃模式', input: { hint: '[on|off]' } },
+    ]);
+    render(
+      <App
+        client={{ ...fake.client, runStart, subagentList: supported, slashList: held.slashList }}
+      />,
+    );
     await screen.findByPlaceholderText('說點什麼…');
     await pick('@');
     submitPrompt('先一句');
@@ -334,7 +326,7 @@ describe('@子代理 提及（#328）', () => {
     expect(chip()).toBeNull();
     expect(input().value).toBe('/plna 這句');
 
-    arrive!();
+    held.arrive!();
     await waitFor(() => expect(runStart).toHaveBeenCalledTimes(2));
     expect(runStart.mock.calls[1]![1]).toBe('/plna 這句');
     expect(runStart.mock.calls[1]![2]?.mention).toBeUndefined();
@@ -378,16 +370,10 @@ describe('@子代理 提及（#328）', () => {
   });
 
   it('等清單認的期間 @ 選單收起：游標移回 @ 那一段也不開（#1929）', async () => {
-    let arrive: (() => void) | undefined;
-    const slashList: WireClient['slashList'] = () =>
-      new Promise((resolve) => {
-        arrive = () =>
-          resolve({
-            kind: 'ok',
-            commands: [{ name: 'plan', description: '計劃模式', input: { hint: '[on|off]' } }],
-          });
-      });
-    const { runStart } = await ready(supported, undefined, slashList);
+    const held = heldSlashList([
+      { name: 'plan', description: '計劃模式', input: { hint: '[on|off]' } },
+    ]);
+    const { runStart } = await ready(supported, undefined, held.slashList);
     type('/deploy @ex');
     await screen.findByRole('dialog', { name: '@ 選單' });
     fireEvent.keyDown(input(), { key: 'Escape' });
@@ -400,7 +386,7 @@ describe('@子代理 提及（#328）', () => {
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(screen.queryByRole('dialog', { name: '@ 選單' })).toBeNull();
 
-    arrive!();
+    held.arrive!();
     await waitFor(() => expect(runStart).toHaveBeenCalledTimes(1));
     expect(runStart.mock.calls[0]![1]).toBe('/deploy @ex');
   });
