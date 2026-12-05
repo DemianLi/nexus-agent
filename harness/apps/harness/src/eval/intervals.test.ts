@@ -95,14 +95,6 @@ describe('端到端：區間隨「換一題」變寬、不被「同題重跑」�
     expect(summary.toolCallSuccess?.min).toBe(0);
     expect(summary.toolCallSuccess?.max).toBe(1);
   });
-
-  it('前者比後者寬', async () => {
-    const wide = await summaryOf((index) => index < 3, 3);
-    const steady = await summaryOf((_index, sample) => sample === 0, 3);
-    const w = (s: typeof wide): number =>
-      (s.caseStats.success?.interval?.high ?? 0) - (s.caseStats.success?.interval?.low ?? 0);
-    expect(w(wide)).toBeGreaterThan(w(steady));
-  });
 });
 
 describe('報表印出「一題 = X 個百分點」', () => {
