@@ -47,6 +47,7 @@ TYPECHECK_CACHE = 'node_modules/.cache/nexus-typecheck'
 COMPAT_NODES = {'22.19', '26'}
 SPAWNER_CRATE = str(check_rust_paths.check_action(ROOT)[0])
 SPAWNER_RELEASE = '${{ github.workspace }}/' + SPAWNER_CRATE + '/target/${{ env.SPAWNER_TARGET }}/release/'
+PER_THREAD_ENV = {'NEXUS_E2E_PROCESS_MODEL': 'per-thread', 'NEXUS_SUPERVISOR_BIN': SPAWNER_RELEASE + 'nexus-supervisor'}
 
 
 def load(path: Path) -> dict:
@@ -421,11 +422,7 @@ class E2ePerThread(unittest.TestCase):
     def test_runs_e2e_against_the_built_supervisor(self) -> None:
         step = self.steps['真瀏覽器 e2e（per-thread）']
         self.assertEqual(step['run'], 'pnpm --filter @nexus/web --fail-if-no-match run test:e2e')
-        self.assertEqual(step['env']['NEXUS_E2E_PROCESS_MODEL'], 'per-thread')
-        self.assertEqual(
-            step['env']['NEXUS_SUPERVISOR_BIN'],
-            SPAWNER_RELEASE + 'nexus-supervisor',
-        )
+        self.assertEqual({k: step['env'].get(k) for k in PER_THREAD_ENV}, PER_THREAD_ENV)
         uses = [s.get('uses') for s in self.job['steps']]
         self.assertLess(uses.index('./.github/actions/sandbox-spawner'), list(self.steps).index('真瀏覽器 e2e（per-thread）'))
 
@@ -582,6 +579,14 @@ class NonCodeTestInputs(unittest.TestCase):
                 self.assertEqual(plan_ci.plan([path], 'push', '')['ts'], 'true')
 
 
+def assert_nothing_named_gate(test: unittest.TestCase, wf: dict) -> None:
+    test.assertNotIn('gate', wf['name'].lower())
+    for job_id, job in wf['jobs'].items():
+        with test.subTest(job=job_id):
+            test.assertNotIn('gate', job_id.lower())
+            test.assertNotIn('gate', job.get('name', '').lower())
+
+
 class PostMerge(unittest.TestCase):
     """合併後完整一輪（#2089）：每個 develop commit 一輪全跑、不被取消、不是 gate。post-merge.yml 不在 PR 上跑，這幾處改錯了只有這組測試會紅。"""
 
@@ -597,11 +602,7 @@ class PostMerge(unittest.TestCase):
 
     def test_nothing_is_named_gate(self) -> None:
         """required check 比對的是 job 的 name；這支若有 job 叫 gate，它在 develop sha 上的結果會被 develop → main 的 PR 當成 gate。"""
-        self.assertNotIn('gate', self.wf['name'].lower())
-        for job_id, job in self.wf['jobs'].items():
-            with self.subTest(job=job_id):
-                self.assertNotIn('gate', job_id.lower())
-                self.assertNotIn('gate', job.get('name', '').lower())
+        assert_nothing_named_gate(self, self.wf)
 
     def test_calls_ci_with_full(self) -> None:
         full = self.wf['jobs']['full']
@@ -752,11 +753,7 @@ class SandboxSpawner(unittest.TestCase):
             step['run'],
             "pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-thread-search -t '批次窗口裡的那一句都搜得到'",
         )
-        self.assertEqual(step['env']['NEXUS_E2E_PROCESS_MODEL'], 'per-thread')
-        self.assertEqual(
-            step['env']['NEXUS_SUPERVISOR_BIN'],
-            SPAWNER_RELEASE + 'nexus-supervisor',
-        )
+        self.assertEqual({k: step['env'].get(k) for k in PER_THREAD_ENV}, PER_THREAD_ENV)
 
     def test_runs_fork_deletion_under_per_thread(self) -> None:
         """刪除碰到分叉在 per-thread 下再跑一次（#2957）：env 沒設時照 single 跑、照樣綠，所以 env 要釘。"""
@@ -765,11 +762,7 @@ class SandboxSpawner(unittest.TestCase):
             step['run'],
             'pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/serve-thread-fork-deletion src/serve-fork-stash-deleted',
         )
-        self.assertEqual(step['env']['NEXUS_E2E_PROCESS_MODEL'], 'per-thread')
-        self.assertEqual(
-            step['env']['NEXUS_SUPERVISOR_BIN'],
-            SPAWNER_RELEASE + 'nexus-supervisor',
-        )
+        self.assertEqual({k: step['env'].get(k) for k in PER_THREAD_ENV}, PER_THREAD_ENV)
 
     def test_per_thread_thread_search_filter_matches_one_test(self) -> None:
         """`-t` 篩不到任何一支時 vitest 4 回 exit 0（全部 skipped），測試改名後這一步會靜靜變綠：名字要恰好對到一支 it。"""
@@ -1439,11 +1432,7 @@ class EditedPullRequest(unittest.TestCase):
     def test_edited_workflow_has_no_gate(self) -> None:
         """這支的 job 或步驟在不用重跑時會被跳過；叫 gate 的話，跳過的 required check 算成通過。"""
         self.assertEqual(self.wf[True]['pull_request']['types'], ['edited'])
-        self.assertNotIn('gate', self.wf['name'].lower())
-        for job_id, job in self.wf['jobs'].items():
-            with self.subTest(job=job_id):
-                self.assertNotIn('gate', job_id.lower())
-                self.assertNotIn('gate', job.get('name', '').lower())
+        assert_nothing_named_gate(self, self.wf)
 
     def test_reruns_only_for_what_gate_reads(self) -> None:
         job = self.wf['jobs']['rerun']
