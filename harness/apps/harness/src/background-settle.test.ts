@@ -23,7 +23,7 @@ import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
-import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
+import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH, until } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { REAL_TURN_TIMERS } from './turn-clock.js';
 import type { TurnClock } from './turn-clock.js';
@@ -39,14 +39,6 @@ beforeEach(async () => {
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
-
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
 
 async function assemble(options: {
   readonly stepInbox: boolean;

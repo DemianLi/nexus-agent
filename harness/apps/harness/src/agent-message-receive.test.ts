@@ -24,6 +24,7 @@ import { historyPage } from './conversation-history.js';
 import { ThreadPump } from './thread-pump.js';
 import type { PumpAgent } from './thread-pump.js';
 import { fakePumpAgent } from './fake-agent.fixture.js';
+import { until } from './fixtures.js';
 
 const MESSAGE = {
   text: 'Agent settle-root/bg-1 sent a message: 入口在 A',
@@ -36,14 +37,6 @@ const COMPLETED = {
   method: 'lifecycle',
   params: { namespace: [], timestamp: 0, data: { event: 'completed', graph_name: 'root' } },
 };
-
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
 
 function gate() {
   let open!: () => void;

@@ -645,3 +645,11 @@ export function testPlanModePlugin(
 ): PluginEntry {
   return { plugin: planModeShell, config: { guidance: TEST_PLAN_GUIDANCE, ...options } };
 }
+
+export async function until(predicate: () => boolean, ms = 8000): Promise<void> {
+  const start = Date.now();
+  while (!predicate()) {
+    if (Date.now() - start > ms) throw new Error('等太久了');
+    await new Promise((resolve) => setTimeout(resolve, 2));
+  }
+}

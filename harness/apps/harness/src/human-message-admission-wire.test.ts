@@ -13,7 +13,7 @@ import type { AgentLoopKind, SessionEvent } from '@nexus/core';
 import { createWireClient } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { foldTurn, loopbackRequest, serveClient, TEST_BROWSER_AUTH } from './fixtures.js';
+import { foldTurn, loopbackRequest, serveClient, TEST_BROWSER_AUTH, until } from './fixtures.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import type { PumpAgent } from './thread-pump.js';
@@ -40,14 +40,6 @@ function sayCommand(touched: string[]) {
     },
   });
   return registry.commands;
-}
-
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
 }
 
 /** 第一輪等 `hold` 開了才收尾的假 agent，讓後面送的那幾件排在隊裡。 */
