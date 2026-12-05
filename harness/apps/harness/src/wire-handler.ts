@@ -988,7 +988,7 @@ const SEARCH_ERROR_CODES: Record<ThreadSearchErrorKind, WireErrorCode> = {
   'source-conflict': 'unknown_error',
 };
 
-function json(body: unknown, status = 200): Response {
+export function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: { 'content-type': `${JSON_MEDIA_TYPE}; charset=utf-8` },

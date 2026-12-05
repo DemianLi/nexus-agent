@@ -18,6 +18,8 @@
 /** 框的長度前綴與切框，同 spawner 那一份。`takeFrames` 遇到超過 `MAX_FRAME` 的框丟 `SpawnerProtocolError`；`frame` 不檢查大小。 */
 export { MAX_FRAME, frame, takeFrames } from './sandbox-protocol.js';
 
+import { Reader } from './sandbox-protocol.js';
+
 /** 控制面協定的版本，跟 `supervisor_protocol.rs` 的 `PROTOCOL_VERSION` 與向量檔的 `protocolVersion` 相同。 */
 export const PROTOCOL_VERSION = 7;
 
@@ -176,48 +178,8 @@ class Writer {
   }
 }
 
-class Reader {
-  private offset = 0;
-  constructor(private readonly buf: Buffer) {}
-
-  private need(n: number): void {
-    if (this.buf.length - this.offset < n) throw new SupervisorProtocolError('框被截斷');
-  }
-
-  u8(): number {
-    this.need(1);
-    return this.buf.readUInt8(this.offset++);
-  }
-
-  u32(): number {
-    this.need(4);
-    const value = this.buf.readUInt32LE(this.offset);
-    this.offset += 4;
-    return value;
-  }
-
-  text(): string {
-    const len = this.u32();
-    this.need(len);
-    const value = this.buf.toString('utf8', this.offset, this.offset + len);
-    this.offset += len;
-    return value;
-  }
-
-  /** 一個 byte 的列舉，碼是 `table` 的索引加上 `base`。 */
-  pick<T>(table: readonly T[], base: number, what: string): T {
-    const value = table[this.u8() - base];
-    if (value === undefined) throw new SupervisorProtocolError(`不認得的${what}`);
-    return value;
-  }
-
-  end(): void {
-    if (this.offset !== this.buf.length) throw new SupervisorProtocolError('框尾有多餘的內容');
-  }
-}
-
 function decoded<T>(payload: Buffer, read: (r: Reader, kind: number) => T | undefined): T {
-  const r = new Reader(payload);
+  const r = new Reader(payload, SupervisorProtocolError);
   const value = read(r, r.u8());
   if (value === undefined) throw new SupervisorProtocolError('不認得的種類');
   r.end();

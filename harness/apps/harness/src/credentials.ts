@@ -45,6 +45,7 @@ import {
   type YAMLError,
 } from 'yaml';
 
+import { isMissing } from './atomic-file.js';
 import { assertOwnerOnlyMode } from './owner-only.js';
 import type { LaunchEnvironment } from './launch-env.js';
 
@@ -273,10 +274,6 @@ function shapeOf(document: Document): {
   return collectionKey === undefined
     ? { depth, collectionKeyNodes }
     : { depth, collectionKey, collectionKeyNodes };
-}
-
-function isMissing(error: unknown): boolean {
-  return (error as NodeJS.ErrnoException | null)?.code === 'ENOENT';
 }
 
 /** {@link parseCredentialsDocument} 的結果。 */
