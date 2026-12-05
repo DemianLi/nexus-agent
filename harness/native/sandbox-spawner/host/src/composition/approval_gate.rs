@@ -610,6 +610,8 @@ mod tests {
             Ok(()),
             "沒有 asked 可比"
         );
+        let question_only = inherit(&forked.source, &allowed(0, "a"));
+        assert!(question_only.is_err(), "來源的 asked 那一顆不是核准");
         let unrelated = asked(9, "z", "other", None);
         assert_eq!(inherit(&forked.source, &(a.clone() + &unrelated)), Ok(()));
         let numbered = asked_line(9, serde_json::json!({ "id": 1, "toolName": "other" }));
