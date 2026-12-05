@@ -56,7 +56,7 @@ impl Rig {
         Rig::spawn(tag, front, false, false)
     }
 
-    /// `ledger` 開著時多帶 `--approval-ledger`，stderr 收進暫存目錄的 `stderr.log`。
+    /// `session_log` 開著時 stderr 收進暫存目錄的 `stderr.log`；`ledger` 開著時多帶 `--approval-ledger`。
     fn spawn(tag: &str, front: &str, session_log: bool, ledger: bool) -> Rig {
         static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -65,11 +65,14 @@ impl Rig {
         let leaf_listener = UnixListener::bind(dir.join("leaf.sock")).unwrap();
         let mut command = Command::new(env!("CARGO_BIN_EXE_nexus-composition"));
         if session_log {
-            command.arg("--session-log-root").arg(dir.join("logs"));
+            let stderr = std::fs::File::create(dir.join("stderr.log")).unwrap();
+            command
+                .arg("--session-log-root")
+                .arg(dir.join("logs"))
+                .stderr(stderr);
         }
         if ledger {
-            let stderr = std::fs::File::create(dir.join("stderr.log")).unwrap();
-            command.arg("--approval-ledger").stderr(stderr);
+            command.arg("--approval-ledger");
         }
         let mut child = command
             .arg("--socket")
@@ -1377,4 +1380,5 @@ fn without_the_ledger_flag_nothing_is_checked() {
     leaf.call_log(2, "log_append", payload).unwrap();
     rig.stdin = None;
     assert!(rig.child.wait().unwrap().success());
+    assert_eq!(mismatches(&rig), [""; 0]);
 }
