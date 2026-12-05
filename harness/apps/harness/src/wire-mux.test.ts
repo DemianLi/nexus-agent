@@ -653,8 +653,10 @@ describe('壓縮（#3571）', () => {
     return { wireBytes: raw() - before, inflatedBytes: plain, last };
   }
 
-  it('預設協商 `permessage-deflate`，逐顆小訊息也壓得掉', async () => {
-    const url = await start(() => Promise.resolve(streamResponse(steady(() => text, 1))));
+  it('打開就協商 `permessage-deflate`，逐顆小訊息也壓得掉', async () => {
+    const url = await start(() => Promise.resolve(streamResponse(steady(() => text, 1))), {
+      muxCompression: true,
+    });
     const socket = dial(url);
     const got = await receive(socket, 50);
     expect(socket.extensions).toContain('permessage-deflate');
@@ -662,10 +664,8 @@ describe('壓縮（#3571）', () => {
     expect(got.wireBytes).toBeLessThan(got.inflatedBytes / 4);
   });
 
-  it('關掉就不協商，照原樣送', async () => {
-    const url = await start(() => Promise.resolve(streamResponse(steady(() => text, 1))), {
-      muxCompression: false,
-    });
+  it('預設不協商，照原樣送', async () => {
+    const url = await start(() => Promise.resolve(streamResponse(steady(() => text, 1))));
     const socket = dial(url);
     const got = await receive(socket, 50);
     expect(socket.extensions).toBe('');
@@ -673,7 +673,9 @@ describe('壓縮（#3571）', () => {
   });
 
   it('對方沒提這個擴充：照樣升級，不壓', async () => {
-    const url = await start(() => Promise.resolve(streamResponse(steady(() => text, 1))));
+    const url = await start(() => Promise.resolve(streamResponse(steady(() => text, 1))), {
+      muxCompression: true,
+    });
     const socket = new WebSocket(url, { headers: PAGE, perMessageDeflate: false });
     opened.push(socket);
     const got = await receive(socket, 10);
@@ -684,6 +686,7 @@ describe('壓縮（#3571）', () => {
   it('不回 pong 的對方：下行一直在送，照樣連兩拍之後斷線', async () => {
     const lines: string[] = [];
     const url = await start(() => Promise.resolve(streamResponse(steady(() => text, 5))), {
+      muxCompression: true,
       heartbeatIntervalMs: 50,
       warnDisconnect: (line) => void lines.push(line),
     });
@@ -699,6 +702,7 @@ describe('壓縮（#3571）', () => {
   it('寫不完、排空過的大段算對方活著', async () => {
     const big = randomBytes(1024 * 1024).toString('base64');
     const url = await start(() => Promise.resolve(streamResponse(steady(() => big, 20))), {
+      muxCompression: true,
       heartbeatIntervalMs: 700,
       muxLimits: { windowChars: Number.MAX_SAFE_INTEGER },
     });
