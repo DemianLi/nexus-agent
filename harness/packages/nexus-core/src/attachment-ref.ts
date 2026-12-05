@@ -177,6 +177,11 @@ const IMAGE_MEDIA_TYPES: ReadonlySet<string> = new Set([
   'image/gif',
 ]);
 
+/** 這個值是不是物件形狀的紀錄：非 `null`、非陣列的物件。 */
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 /**
  * 一個數字算不算數。照 dsh `turn-usage.ts` 的 `isCount`：安全整數且非負。
  *

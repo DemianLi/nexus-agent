@@ -2218,7 +2218,7 @@ export function materializeAppendBatch(events: readonly SessionEvent[]): readonl
  * 原地深凍一整張物件圖，回傳同一個值。照 dsh `deepFreeze`（`packages/util/values/src/index.ts:210-239`，`687f282e`）：
  * **迭代，不遞迴**（深巢狀不撞 `RangeError`）；`WeakSet` 去重；活的 `AbortSignal` 不凍。
  */
-function deepFreeze<T>(value: T): T {
+export function deepFreeze<T>(value: T): T {
   const seen = new WeakSet<object>();
   const pending: (
     | { readonly kind: 'visit'; readonly node: unknown }
