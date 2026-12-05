@@ -756,6 +756,7 @@ describe('組合行程開關（#3419）', () => {
     config: string,
     withBinary: boolean,
     sessionLogRoot?: () => string | undefined,
+    agentLoop?: string,
   ): Promise<string[] | Error> {
     const dir = await mkdtemp(join(tmpdir(), 'process-launcher-composition-'));
     dirs.push(dir);
@@ -784,6 +785,7 @@ describe('組合行程開關（#3419）', () => {
         platform: 'linux',
         cwd: dir,
         ...(sessionLogRoot !== undefined && { sessionLogRoot }),
+        ...(agentLoop !== undefined && { agentLoop }),
       });
     } catch (error) {
       if (captured === undefined) return error as Error;
@@ -823,6 +825,28 @@ describe('組合行程開關（#3419）', () => {
     const list = argv as string[];
     const value = list[list.indexOf('--composition') + 1]!;
     expect(value).toBe(join(launchDir, 'nexus-composition'));
+  });
+
+  it('launchProcessModel：只有 native 讓組合行程對核准紀錄（#2572）', async () => {
+    const on = '    composition: true\n';
+    const root = () => '/logs';
+    expect(await launchWith(on, true, root, 'native')).toContain('--approval-ledger');
+    expect(await launchWith(on, true, root, 'langgraph')).not.toContain('--approval-ledger');
+    expect(await launchWith(on, true, root)).not.toContain('--approval-ledger');
+  });
+
+  it('supervisorLaunch：對帳旗標只給組合行程，沒有會話日誌根就不帶（#2572）', () => {
+    const composition = '/opt/nexus/native/nexus-composition';
+    const full = { ...input, composition, sessionLogRoot: '/logs', approvalLedger: true };
+    const on = supervisorLaunch(full).args;
+    const at = on.indexOf('--approval-ledger');
+    expect(on.slice(at - 1, at + 1)).toEqual(['--composition-arg', '--approval-ledger']);
+    expect(supervisorLaunch({ ...input, composition, approvalLedger: true }).args).not.toContain(
+      '--approval-ledger',
+    );
+    expect(
+      supervisorLaunch({ ...input, sessionLogRoot: '/logs', approvalLedger: true }).args,
+    ).not.toContain('--approval-ledger');
   });
 
   it('supervisorLaunch：會話日誌根只給組合行程，葉子的旗標跟著它（#2571）', () => {

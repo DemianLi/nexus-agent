@@ -100,6 +100,14 @@ pub fn closes_turn_line(line: &[u8]) -> bool {
     scan(line).is_some_and(|line| closes_turn(&line))
 }
 
+/// 這一行（不含換行）是不是核准的稽核事件（`approval/asked`、`approval/decided`）。
+pub fn is_approval_audit_line(line: &[u8]) -> bool {
+    scan(line).is_some_and(|line| {
+        string(&line, "type")
+            .is_some_and(|kind| kind == b"approval/asked" || kind == b"approval/decided")
+    })
+}
+
 /// 掃 header 之後的本文。`first_line` 是本文第一行在檔案裡的行號。沒有換行的尾巴不算。
 pub fn scan_body(mut body: impl BufRead, first_line: u64) -> Result<Prefix, ReadError> {
     let mut prefix = Prefix::default();

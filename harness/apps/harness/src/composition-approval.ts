@@ -107,6 +107,9 @@ export function createCompositionApprovalJudge(
           chain: await chainOf(gates),
           name: exec.name,
           ...(owner !== undefined && { owner }),
+          // 對帳用：`approval/asked` 事件上沒有空字串的 `callId`。
+          ...(exec.callId !== undefined && exec.callId !== '' && { callId: exec.callId }),
+          ...(around.recheck === true && { recheck: true }),
           channel,
           humanUnavailable,
           policy,

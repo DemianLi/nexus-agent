@@ -53,10 +53,11 @@ impl Rig {
 
     /// 同 [`Rig::start`]，`--socket` 給的是暫存目錄底下的 `front`。
     fn start_at(tag: &str, front: &str) -> Rig {
-        Rig::spawn(tag, front, false)
+        Rig::spawn(tag, front, false, false)
     }
 
-    fn spawn(tag: &str, front: &str, session_log: bool) -> Rig {
+    /// `ledger` 開著時多帶 `--approval-ledger`，stderr 收進暫存目錄的 `stderr.log`。
+    fn spawn(tag: &str, front: &str, session_log: bool, ledger: bool) -> Rig {
         static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let dir = std::env::temp_dir().join(format!("ncomp-{tag}-{}-{n}", me()));
@@ -65,6 +66,10 @@ impl Rig {
         let mut command = Command::new(env!("CARGO_BIN_EXE_nexus-composition"));
         if session_log {
             command.arg("--session-log-root").arg(dir.join("logs"));
+        }
+        if ledger {
+            let stderr = std::fs::File::create(dir.join("stderr.log")).unwrap();
+            command.arg("--approval-ledger").stderr(stderr);
         }
         let mut child = command
             .arg("--socket")
@@ -882,7 +887,11 @@ fn log_names(rig: &Rig) -> serde_json::Value {
 }
 
 fn writing(tag: &str) -> (Rig, Leaf) {
-    let mut rig = Rig::spawn(tag, "front.sock", true);
+    writing_with(tag, false)
+}
+
+fn writing_with(tag: &str, ledger: bool) -> (Rig, Leaf) {
+    let mut rig = Rig::spawn(tag, "front.sock", true, ledger);
     rig.command(&hello());
     assert!(matches!(rig.next(), ConversationReport::Hello { .. }));
     rig.command(&ConversationCommand::Leaf { pid: me() });
@@ -1271,4 +1280,101 @@ fn a_new_leaf_does_not_inherit_the_gates_of_the_last_one() {
         judge_payload(1, "ls", "human", "ask"),
     );
     assert_eq!(outcome.map_err(|err| err.code), Err(ErrorCode::BadPayload));
+}
+
+fn audit_event(seq: u64, kind: &str, data: Value) -> String {
+    let line = serde_json::json!({
+        "type": kind, "seq": seq, "time": 1, "data": data, "ignorable": true
+    });
+    format!("{line}\n")
+}
+
+fn asked(seq: u64, id: &str, tool: &str, call: &str) -> String {
+    let data = serde_json::json!({ "id": id, "toolName": tool, "callId": call });
+    audit_event(seq, "approval/asked", data)
+}
+
+fn decided(seq: u64, id: &str) -> String {
+    let data = serde_json::json!({ "id": id, "outcome": "allowed-once" });
+    audit_event(seq, "approval/decided", data)
+}
+
+fn mismatches(rig: &Rig) -> Vec<String> {
+    std::fs::read_to_string(rig.dir.join("stderr.log"))
+        .unwrap()
+        .lines()
+        .filter_map(|line| {
+            line.split_once("核准對不上：")
+                .map(|(_, why)| why.to_string())
+        })
+        .collect()
+}
+
+#[test]
+fn approval_lines_in_the_log_are_checked_against_what_was_judged() {
+    let (rig, mut leaf) = writing_with("ledger", true);
+    let log = leaf.create_log(&rig, 1);
+    let gates = serde_json::json!({ "chain": 1, "gates": [{ "rules": [
+        { "match": { "kind": "any" }, "decision": "ask", "reason": ["看看"] }
+    ] }] });
+    assert_eq!(call(&mut leaf, 2, "approval_gates", gates), Ok(Value::Null));
+    let judge = |leaf: &mut Leaf, id: u64, call_id: &str, policy: &str, recheck: bool| {
+        let mut payload = judge_payload(1, "w", "human", policy);
+        payload["callId"] = call_id.into();
+        payload["recheck"] = recheck.into();
+        call(leaf, id, "approval_judge", payload).unwrap();
+    };
+    let append = |leaf: &mut Leaf, id: u64, lines: String, more: bool| {
+        let payload = serde_json::json!({ "log": log, "lines": lines, "more": more });
+        leaf.call_log(id, "log_append", payload).unwrap();
+    };
+
+    judge(&mut leaf, 3, "c1", "ask", false);
+    let first = asked(0, "a1", "w", "c1");
+    let (head, tail) = first.split_at(first.find("asked").unwrap() + 2);
+    append(&mut leaf, 4, head.into(), true);
+    append(&mut leaf, 5, tail.into(), false);
+    judge(&mut leaf, 6, "c1", "ask", true);
+    append(
+        &mut leaf,
+        7,
+        decided(1, "a1") + &asked(2, "a2", "w", "c1"),
+        false,
+    );
+
+    judge(&mut leaf, 8, "c2", "never", true);
+    let refused = asked(3, "a3", "w", "c2") + &decided(4, "a3");
+    append(&mut leaf, 9, refused, false);
+
+    judge(&mut leaf, 10, "c3", "ask", false);
+    append(&mut leaf, 11, asked(5, "a4", "w", "other"), false);
+    append(&mut leaf, 12, asked(6, "a5", "x", "c3"), false);
+
+    let escalation = asked(7, "a6", "request_sandbox_escalation", "c4") + &decided(8, "a6");
+    append(&mut leaf, 13, escalation, false);
+    append(&mut leaf, 14, decided(9, "a1"), false);
+
+    let expected = [
+        "approval/asked a2（\"w\"）沒有判過要問",
+        "approval/asked a4（\"w\"）沒有判過要問",
+        "approval/asked a5（\"x\"）沒有判過要問",
+        "approval/decided a1 沒有開著的詢問",
+    ];
+    let deadline = Instant::now() + GUARD;
+    while mismatches(&rig).len() < expected.len() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(mismatches(&rig), expected);
+    let written = std::fs::read_to_string(log_file(&rig)).unwrap();
+    assert_eq!(written.lines().count(), 1 + 10, "對不上的行照樣寫進日誌");
+}
+
+#[test]
+fn without_the_ledger_flag_nothing_is_checked() {
+    let (mut rig, mut leaf) = writing("no-ledger");
+    let log = leaf.create_log(&rig, 1);
+    let payload = serde_json::json!({ "log": log, "lines": decided(0, "nobody") });
+    leaf.call_log(2, "log_append", payload).unwrap();
+    rig.stdin = None;
+    assert!(rig.child.wait().unwrap().success());
 }

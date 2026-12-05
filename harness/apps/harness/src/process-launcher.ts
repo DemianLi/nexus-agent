@@ -277,6 +277,8 @@ export interface SupervisorLaunchInput {
   readonly serveArgv: readonly string[];
   /** 組合行程寫會話日誌的根（`--composition-arg --session-log-root`）；要 {@link SupervisorLaunchInput.composition} 也有給才帶。 */
   readonly sessionLogRoot?: string;
+  /** 葉子的核准判斷走橋（`--agent-loop native`）：帶 `--composition-arg --approval-ledger`，要有帶會話日誌根才帶。 */
+  readonly approvalLedger?: boolean;
   /** 對話行程閒置多久收掉（毫秒，`0` 不收）；省略用監督行程的預設。 */
   readonly idleMs?: number;
   /** 傳給 `--start-timeout-ms`：對話行程（成對的是組合行程）從起到回 `ready` 的上限（毫秒，`0` 不判）；省略用監督行程的預設。 */
@@ -345,6 +347,9 @@ export function supervisorLaunch(input: SupervisorLaunchInput): SupervisorLaunch
         ? []
         : each('--composition-arg', ['--tree', input.kernelTree.file])),
       ...(logRoot === undefined ? [] : each('--composition-arg', ['--session-log-root', logRoot])),
+      ...(logRoot === undefined || input.approvalLedger !== true
+        ? []
+        : each('--composition-arg', ['--approval-ledger'])),
       '--front',
       input.execPath,
       ...each('--front-arg', [...input.execArgv, input.frontEntry, ...front]),
@@ -377,6 +382,8 @@ export interface LaunchContext {
   readonly cwd?: string;
   /** 解會話日誌的根，只在起組合行程時呼叫。 */
   readonly sessionLogRoot?: () => string | undefined;
+  /** `--agent-loop` 解出來的值；`native` 時組合行程要對帳（{@link SupervisorLaunchInput.approvalLedger}）。 */
+  readonly agentLoop?: string;
 }
 
 /**
@@ -526,6 +533,7 @@ export function launchProcessModel(context: LaunchContext): false {
     ...(composition !== undefined && { composition }),
     ...(composition !== undefined && { kernelTree }),
     ...(sessionLogRoot !== undefined && { sessionLogRoot }),
+    ...(context.agentLoop === 'native' && { approvalLedger: true }),
   });
   process.execve!(launch.file, [launch.file, ...launch.args], context.env);
   throw new Error('process.execve 回來了');

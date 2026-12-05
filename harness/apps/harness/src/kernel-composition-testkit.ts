@@ -91,6 +91,8 @@ export class Composition {
     options: {
       readonly externalLeaf?: boolean;
       readonly sessionLogRoot?: string;
+      /** 多帶 `--approval-ledger`。 */
+      readonly approvalLedger?: boolean;
       readonly bin?: string;
       readonly env?: Readonly<Record<string, string>>;
     } = {},
@@ -118,6 +120,7 @@ export class Composition {
         ...(options.sessionLogRoot === undefined
           ? []
           : ['--session-log-root', options.sessionLogRoot]),
+        ...(options.approvalLedger === true ? ['--approval-ledger'] : []),
       ],
       { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...options.env } },
     );
