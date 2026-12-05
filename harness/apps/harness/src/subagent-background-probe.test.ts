@@ -622,14 +622,18 @@ class PinnedController extends SandboxModeController {
 
 describe('第 3 項：沙箱快照在背景路徑上', () => {
   /** 照 `cli.ts` 的接法：fence 與 plugin 讀同一顆控制器。 */
-  async function fenced(mode: SandboxMode, turns: readonly ScriptedTurn[]) {
+  async function fenced<R extends Awaited<ReturnType<typeof assemble>>>(
+    mode: SandboxMode,
+    turns: readonly ScriptedTurn[],
+    build = assemble as (...args: Parameters<typeof assemble>) => Promise<R>,
+  ) {
     const sandbox = createSandboxModeAccess();
     const backend = new ContainedFilesystemBackend({
       rootDir: dir,
       mode: sandbox.source,
       grants: sandbox.grants,
     });
-    const run = await assemble(
+    const run = await build(
       turns,
       [
         createHostServicesPlugin({
@@ -653,28 +657,30 @@ describe('第 3 項：沙箱快照在背景路徑上', () => {
     [write(a), { content: '一' }, write(b), { content: '二' }] as const;
   const TWO_TURNS = twoTurns();
 
-  it('沒有任何包裝：被叫醒的那一輪讀 root 現在那一格，不是委派那一格（root 收緊，子代理跟著被擋）', async () => {
-    const run = await fenced('workspace-write', TWO_TURNS);
-    try {
-      const first = await runBackground(run.graph, '第一輪');
-      run.controller.switchTo('read-only');
-      const second = await runBackground(run.graph, '第二輪');
-      expect(lastTool(first.messages)).toContain('Successfully wrote');
+  it.each([
+    [
+      '沒有任何包裝：被叫醒的那一輪讀 root 現在那一格，不是委派那一格（root 收緊，子代理跟著被擋）',
+      'workspace-write',
+      'read-only',
+      'Successfully wrote',
       // 委派時是 workspace-write，照快照應該寫得進去；實際被擋。
-      expect(lastTool(second.messages)).toContain(REFUSED);
-    } finally {
-      await run.built.dispose();
-    }
-  });
-
-  it('沒有任何包裝：root 之後放寬，委派在 read-only 的子代理被叫醒時反而寫得進去（越權）', async () => {
-    const run = await fenced('read-only', TWO_TURNS);
+      REFUSED,
+    ],
+    [
+      '沒有任何包裝：root 之後放寬，委派在 read-only 的子代理被叫醒時反而寫得進去（越權）',
+      'read-only',
+      'workspace-write',
+      REFUSED,
+      'Successfully wrote',
+    ],
+  ] as const)('%s', async (_title, delegated, later, firstSees, secondSees) => {
+    const run = await fenced(delegated, TWO_TURNS);
     try {
       const first = await runBackground(run.graph, '第一輪');
-      run.controller.switchTo('workspace-write');
+      run.controller.switchTo(later);
       const second = await runBackground(run.graph, '第二輪');
-      expect(lastTool(first.messages)).toContain(REFUSED);
-      expect(lastTool(second.messages)).toContain('Successfully wrote');
+      expect(lastTool(first.messages)).toContain(firstSees);
+      expect(lastTool(second.messages)).toContain(secondSees);
     } finally {
       await run.built.dispose();
     }
@@ -749,28 +755,13 @@ describe('第 3 項：沙箱快照在背景路徑上', () => {
     ['read-only', 'workspace-write', REFUSED],
   ] as const) {
     it(`產品路徑：委派在 ${delegated}、之後 root 切到 ${later}，叫醒時從子代理日誌讀回，仍照 ${delegated}`, async () => {
-      const sandbox = createSandboxModeAccess();
-      const backend = new ContainedFilesystemBackend({
-        rootDir: dir,
-        mode: sandbox.source,
-        grants: sandbox.grants,
-      });
-      const run = await assembleWithPump(
-        [...twoTurns(`/${delegated}-a.txt`, `/${delegated}-b.txt`)],
-        [
-          createHostServicesPlugin({
-            fsContainment: CONTAINED_FILESYSTEM,
-            sandboxPolicy: { thread: sandbox.thread, initialMode: delegated, rootDir: dir },
-          }),
-          WORKER,
-          sandboxPolicyRow,
-        ],
-        { backend },
+      const run = await fenced(
+        delegated,
+        twoTurns(`/${delegated}-a.txt`, `/${delegated}-b.txt`),
+        assembleWithPump,
       );
-      sandbox.bind(run.built.services);
-      const controller = sandbox.require() as SandboxModeController;
+      const { controller, graph } = run;
       try {
-        const graph = compileBackground(run.spec('worker'), run.params);
         const extra = { [BACKGROUND_SESSION_CONFIG_KEY]: 'bg-1' };
         // 委派那一刻：在 `delegate` 裡開始第一輪，子代理日誌就是在這裡第一次被開的。
         const first = await controller.delegate(() =>
