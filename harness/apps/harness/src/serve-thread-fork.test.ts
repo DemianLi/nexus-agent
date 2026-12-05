@@ -15,10 +15,6 @@
  * **零憑證、零外部連線**：模型是腳本，工作區與日誌根是暫存目錄。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
 import { EMPTY_INBOX, foldInbox, inheritedEventCount, loggedMessageId } from '@nexus/core';
 import type { SessionEvent } from '@nexus/core';
 import { emptyConversation, reduceAll, reduceConversation, THREAD_AT_CAPACITY } from '@nexus/wire';
@@ -31,20 +27,14 @@ import { startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
 import { PROCESS_MODEL_UNDER_TEST } from './serve-under-test.fixture.js';
 import { findSession, sessionEvents, sessionsUnder, sessionOf } from './session-files.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 const opened: ScriptedServe[] = [];
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 
 afterEach(async () => {
   for (const serve of opened.splice(0)) await serve.close();
-  for (const dir of temporary.splice(0)) await rm(dir, { recursive: true, force: true });
 });
-
-async function tempDir(prefix: string): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), prefix));
-  temporary.push(dir);
-  return dir;
-}
 
 async function start(
   turns: readonly ScriptedTurn[],
@@ -167,8 +157,8 @@ const PER_THREAD = PROCESS_MODEL_UNDER_TEST === 'per-thread';
 
 describe('serve 上的 thread.fork', () => {
   it('分出來的長相、各走各的、回傳之後馬上重啟（驗收 2、3、5）', async () => {
-    const root = await tempDir('nexus-fork-log-');
-    const workspace = await tempDir('nexus-fork-ws-');
+    const root = tempDir('nexus-fork-log-');
+    const workspace = tempDir('nexus-fork-ws-');
     const argv = ['--session-log', root];
     const first = await start(TURNS, { workspace, argv });
     const client = await serveClient(first.running);
@@ -260,7 +250,7 @@ describe('serve 上的 thread.fork', () => {
   });
 
   it('讀活的：落盤窗口拉長、來源的尾巴還在記憶體，照樣分得出去（驗收 4）', async () => {
-    const root = await tempDir('nexus-fork-live-');
+    const root = tempDir('nexus-fork-live-');
     const serve = await start(TURNS, {
       argv: ['--session-log', root],
       extraRows: '- id: session-persistence\n  config:\n    windowMs: 600000\n',
@@ -301,7 +291,7 @@ describe('serve 上的 thread.fork', () => {
 
   // per-thread 的名額由監督行程照記憶體算，`maxThreads` 不管用；名額滿時分叉回什麼碼在 #2342 定。
   it.skipIf(PER_THREAD)('名額滿：thread_at_capacity，磁碟上沒有多出檔（驗收 6）', async () => {
-    const root = await tempDir('nexus-fork-cap-');
+    const root = tempDir('nexus-fork-cap-');
     const serve = await start(TURNS, {
       argv: ['--session-log', root],
       extraRows: '- id: thread-capacity\n  config:\n    maxThreads: 1\n',
@@ -321,7 +311,7 @@ describe('serve 上的 thread.fork', () => {
   });
 
   it('指名子代理的回覆：fork_unavailable；拿子代理的會話當來源：thread_not_found（驗收 6）', async () => {
-    const root = await tempDir('nexus-fork-subagent-');
+    const root = tempDir('nexus-fork-subagent-');
     // 根對話派一個背景子代理（子代理與根對話共用同一顆腳本模型，輪到誰誰吃），同 `serve-subagent-ownership.test.ts`。
     const turns: ScriptedTurn[] = [
       {
@@ -375,7 +365,7 @@ describe('serve 上的 thread.fork', () => {
   }) => {
     const step = stepTimer(onTestFailed);
     step('起 serve');
-    const root = await tempDir('nexus-fork-idle-');
+    const root = tempDir('nexus-fork-idle-');
     // 來源：建目標，續行排程器開的第一輪慢慢吐字；那一輪跑著的時候送一句，排進佇列。之後佇列那句與續行的輪次各吃一份腳本，給足。
     const turns: ScriptedTurn[] = [
       { content: '慢慢說的一輪', tokenDelayMs: 150 },

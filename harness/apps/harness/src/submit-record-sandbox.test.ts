@@ -17,19 +17,19 @@
  * **零憑證、零外部連線**：模型是腳本。
  */
 
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ToolMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
 import { Command } from '@langchain/langgraph';
 import type { SandboxMode, SessionEvent } from '@nexus/core';
 import { SUBMIT_RECORD_TOOL_NAME } from '@nexus/plugin-submit-record';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createCliAgent } from './assembly-root.js';
 import { shippedPluginsWithOptionalRows, withScriptedModel } from './fixtures.js';
 import { toAgentInvocation } from './messages.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 const shipped = await shippedPluginsWithOptionalRows();
 const CSV_PATH = '/visitors.csv';
@@ -47,12 +47,9 @@ function resultsOf(events: readonly SessionEvent[]): unknown[] {
 describe('submit_record 被 fence 擋下', () => {
   let root: string;
 
-  beforeEach(async () => {
-    root = await mkdtemp(join(tmpdir(), 'nexus-submit-record-sandbox-'));
-  });
-
-  afterEach(async () => {
-    await rm(root, { recursive: true, force: true });
+  const { tempDir } = useTempDirs();
+  beforeEach(() => {
+    root = tempDir('nexus-submit-record-sandbox-');
   });
 
   /**

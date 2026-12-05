@@ -14,8 +14,7 @@
  */
 
 import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
-import { chmodSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { WireClient } from '@nexus/wire';
@@ -30,8 +29,9 @@ import type { PluginSnapshot } from './plugin-snapshot.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import { sessionEventsOf } from './session-files.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 const running: RunningServe[] = [];
 
 beforeAll(() => {
@@ -42,7 +42,6 @@ afterAll(() => {
 });
 afterEach(async () => {
   for (const server of running.splice(0)) await server.close();
-  for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
 const EVICT_PATCH = '- id: thread-capacity\n  config:\n    idleEvictAfterMs: 50\n';
@@ -55,10 +54,9 @@ interface Home {
 }
 
 function home(patch?: string): Home {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-idle-evict-'));
+  const dir = tempDir('nexus-idle-evict-');
   chmodSync(dir, 0o700);
-  const workspace = mkdtempSync(join(tmpdir(), 'nexus-idle-evict-ws-'));
-  temporary.push(dir, workspace);
+  const workspace = tempDir('nexus-idle-evict-ws-');
   if (patch !== undefined) seedHomePatch(dir, patch);
   return {
     env: { [HARNESS_HOME_ENV]: dir },

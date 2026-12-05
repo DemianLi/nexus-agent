@@ -7,8 +7,7 @@
  * 開機後快照不變。
  */
 
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { sessionDirectoryName } from '@nexus/core';
@@ -28,8 +27,9 @@ import type { PluginSnapshot, PluginSnapshotRow } from './plugin-snapshot.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import { hmacHashOf, loadConfigHashKey } from './session-header-metadata.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 let running: RunningServe | undefined;
 
 beforeAll(() => {
@@ -41,7 +41,6 @@ afterAll(() => {
 afterEach(async () => {
   await running?.close();
   running = undefined;
-  for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
 interface Home {
@@ -56,8 +55,7 @@ interface Home {
 }
 
 function home(): Home {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-live-versions-serve-'));
-  temporary.push(dir);
+  const dir = tempDir('nexus-live-versions-serve-');
   chmodSync(dir, 0o700);
   const snapshotPath = join(dir, PLUGIN_SNAPSHOT_FILE_NAME);
   return {

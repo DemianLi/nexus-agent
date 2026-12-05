@@ -3,10 +3,9 @@
  * 改 header 不准動版號、寫壞了還原得回來。會話一律用真的後端寫出來，檔名經 `sessionPathsIn`。
  */
 
-import { mkdir, mkdtemp, readFile, rm, writeFile, appendFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readFile, writeFile, appendFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { SESSION_LOG_FORMAT_VERSION } from '@nexus/core';
 import type { SessionEvent, StoredSessionHeader } from '@nexus/core';
@@ -27,15 +26,13 @@ import {
   sessionOf,
   sessionsUnder,
 } from './session-files.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 let root: string;
 
-beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'nexus-session-files-'));
-});
-
-afterEach(async () => {
-  await rm(root, { recursive: true, force: true });
+const { tempDir } = useTempDirs();
+beforeEach(() => {
+  root = tempDir('nexus-session-files-');
 });
 
 function header(id: string): StoredSessionHeader {

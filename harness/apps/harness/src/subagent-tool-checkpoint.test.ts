@@ -10,27 +10,23 @@
  * **零憑證、零外部連線**：模型是 `ScriptedChatModel`。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { HumanMessage } from '@langchain/core/messages';
 import { tool } from '@langchain/core/tools';
 import { MemorySaver } from '@langchain/langgraph';
 import { attachSessionPersistence, MAX_PERSISTENCE_WINDOW_MS, SessionRegistry } from '@nexus/core';
 import type { PluginEntry, SessionEvent, SessionStore, StoredSession } from '@nexus/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { ScriptedChatModel } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 let dir: string;
-beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'nexus-sub-checkpoint-'));
-});
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
+const { tempDir } = useTempDirs();
+beforeEach(() => {
+  dir = tempDir('nexus-sub-checkpoint-');
 });
 
 async function until(predicate: () => boolean, ms = 5000): Promise<void> {

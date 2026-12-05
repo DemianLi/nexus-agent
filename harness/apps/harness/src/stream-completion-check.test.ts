@@ -18,10 +18,10 @@
  * | 型錄條目 `compat.supportsFinishReason: false` | 沒有 finish 也正常結束 |
  */
 
-import { createServer } from 'node:http';
-import type { Server, ServerResponse } from 'node:http';
+import type { ServerResponse } from 'node:http';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { retryModelCall, SessionLog } from '@nexus/core';
+import { listenHttp, sseChunk } from './fake-openai.testkit.js';
 import {
   classifyTurnFailure,
   createLiveModel,
@@ -38,24 +38,14 @@ const RETRIES = 1;
 type Body = (response: ServerResponse) => void;
 
 const chunk = (delta: Record<string, unknown>, finish: string | null = null): string =>
-  `data: ${JSON.stringify({
-    id: 'c1',
-    object: 'chat.completion.chunk',
-    created: 0,
-    model: 'fake',
-    choices: [{ index: 0, delta, finish_reason: finish }],
-  })}\n\n`;
-const usageOnly = `data: ${JSON.stringify({
-  id: 'c1',
-  object: 'chat.completion.chunk',
-  created: 0,
-  model: 'fake',
-  choices: [],
-  usage: { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 },
-})}\n\n`;
+  sseChunk({ id: 'c1' }, { choices: [{ index: 0, delta, finish_reason: finish }] });
+const usageOnly = sseChunk(
+  { id: 'c1' },
+  { choices: [], usage: { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 } },
+);
 const DONE = 'data: [DONE]\n\n';
 
-let server: Server;
+let upstream: Awaited<ReturnType<typeof listenHttp>>;
 let baseUrl: string;
 let hits = 0;
 let body: Body = () => undefined;
@@ -65,23 +55,19 @@ beforeEach(async () => {
   hits = 0;
   savedKey = process.env[LIVE_API_KEY_ENV];
   process.env[LIVE_API_KEY_ENV] = 'fake-key-for-loopback';
-  server = createServer((request, response) => {
+  upstream = await listenHttp((request, response) => {
     hits += 1;
     request.resume();
     response.writeHead(200, { 'content-type': 'text/event-stream' });
     body(response);
   });
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-  const address = server.address();
-  if (address === null || typeof address === 'string') throw new Error('拿不到 loopback 埠');
-  baseUrl = `http://127.0.0.1:${address.port}/v1`;
+  baseUrl = upstream.baseUrl;
 });
 
 afterEach(async () => {
   if (savedKey === undefined) delete process.env[LIVE_API_KEY_ENV];
   else process.env[LIVE_API_KEY_ENV] = savedKey;
-  server.closeAllConnections();
-  await new Promise<void>((done) => server.close(() => done()));
+  await upstream.close({ closeAllConnections: true });
 });
 
 const config = () => liveModelConfigSchema.parse({ baseUrl });

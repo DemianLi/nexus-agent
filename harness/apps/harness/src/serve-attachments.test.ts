@@ -11,7 +11,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -21,31 +21,29 @@ import { foldTurn, serveClient } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { startServeUnderTest } from './serve-under-test.fixture.js';
 import type { ServeUnderTest } from './serve-under-test.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 const THREAD = 'serve-attachments';
 const SECRET = 'MURASAKI-7391';
 const TEXT = `${SECRET}\n第二行\n`;
 
-const roots: string[] = [];
+const { tempDir, trackTemp } = useTempDirs();
 let running: ServeUnderTest | undefined;
 
 afterEach(async () => {
   await running?.close();
   running = undefined;
-  await Promise.all(roots.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
-async function scratch(prefix: string): Promise<string> {
-  const dir = await mkdtemp(join('/var/tmp', prefix));
-  roots.push(dir);
-  return dir;
+function scratch(prefix: string): string {
+  return tempDir(prefix, { base: '/var/tmp' });
 }
 
 /** 起一台 serve：腳本模型第一輪 `read_file` 讀 `readPath`，第二輪收尾。 */
 async function startServe(home: string, readPath: string): Promise<ServeUnderTest> {
-  const workspace = await scratch('nexus-serve-att-ws-');
+  const workspace = scratch('nexus-serve-att-ws-');
   const patch = join(workspace, '..', `${workspace.split('/').pop()}.patch.yml`);
-  roots.push(patch);
+  trackTemp(patch);
   await writeFile(
     patch,
     `- insert:
@@ -72,7 +70,7 @@ async function startServe(home: string, readPath: string): Promise<ServeUnderTes
 
 describe('serve：上傳的檔案存進 NEXUS_AGENT_HOME，模型讀得到', () => {
   it('收據、檔案落在 home/attachments、唯讀；模型用虛擬路徑 read_file 讀回暗號', async () => {
-    const home = await scratch('nexus-serve-att-home-');
+    const home = scratch('nexus-serve-att-home-');
     const digest = createHash('sha256').update(TEXT).digest('hex');
     const modelPath = `/attachments/${digest.slice(0, 2)}/${digest}/notes.txt`;
     running = await startServe(home, modelPath);

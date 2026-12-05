@@ -11,8 +11,7 @@
  */
 
 import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
-import { chmodSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -23,6 +22,7 @@ import { PLUGIN_SNAPSHOT_FILE_NAME } from './plugin-snapshot.js';
 import type { PluginSnapshot } from './plugin-snapshot.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
 const gate = vi.hoisted(() => ({ fail: false, calls: 0 }));
 
@@ -38,7 +38,7 @@ vi.mock('./conversation-restore.js', async (importOriginal) => {
   };
 });
 
-const temporary: string[] = [];
+const { tempDir } = useTempDirs();
 let running: RunningServe | undefined;
 
 beforeAll(() => {
@@ -52,7 +52,6 @@ afterEach(async () => {
   gate.calls = 0;
   await running?.close();
   running = undefined;
-  for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
 async function start(env: NodeJS.ProcessEnv): Promise<RunningServe> {
@@ -82,8 +81,7 @@ async function say(server: RunningServe, thread: string): Promise<string | undef
 
 describe('續接失敗的 thread 不進表（#1442）', () => {
   it('read 成功、組裝成功、續接拋：那一條不在任何版本的 threads 裡，下一次重試成功才綁', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'nexus-live-restore-fail-'));
-    temporary.push(dir);
+    const dir = tempDir('nexus-live-restore-fail-');
     chmodSync(dir, 0o700);
     const env = { [HARNESS_HOME_ENV]: dir };
     const snapshot = (): PluginSnapshot =>

@@ -11,8 +11,8 @@
  * [`serve-fork-stash.test.ts`](./serve-fork-stash.test.ts)。**零憑證、零外部連線**。
  */
 
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { readdir, readFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import type { SessionEvent } from '@nexus/core';
@@ -28,21 +28,15 @@ import { startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
 import { findSession } from './session-files.fixture.js';
 import { TOOL_RESULT_STASH_DIR_NAME } from './settings/tool-result-stash.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 import { stashSessionDirName } from './tool-result-stash.js';
 
 const opened: ScriptedServe[] = [];
-const temporary: string[] = [];
+const { tempDir, trackTemp } = useTempDirs();
 
 afterEach(async () => {
   for (const serve of opened.splice(0)) await serve.close();
-  for (const dir of temporary.splice(0)) await rm(dir, { recursive: true, force: true });
 });
-
-async function tempDir(prefix: string): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), prefix));
-  temporary.push(dir);
-  return dir;
-}
 
 async function say(client: WireClient, threadId: string, text: string): Promise<void> {
   const events = await client.openEvents(threadId);
@@ -98,8 +92,8 @@ async function readResults(directory: string, threadId: string) {
 
 describe('祖先被刪之後讀繼承來的外溢檔', () => {
   it('刪掉存檔的那一代、再刪掉中間那一代，子孫重啟後都還讀得到原文', async () => {
-    const root = await tempDir('nexus-fork-stash-del-log-');
-    const deleted = await tempDir('nexus-fork-stash-del-store-');
+    const root = tempDir('nexus-fork-stash-del-log-');
+    const deleted = tempDir('nexus-fork-stash-del-store-');
     const directory = join(root, projectKey(process.cwd()));
     const deletedDirectory = join(deleted, projectKey(process.cwd()));
     const stashRoot = join(homedir(), HARNESS_HOME_DIR_NAME, TOOL_RESULT_STASH_DIR_NAME);
@@ -136,7 +130,9 @@ describe('祖先被刪之後讀繼承來的外溢檔', () => {
     // 從 child 繼承來的那一輪再分叉：grandchild 的 header 指 child，要經過 child 才找得到 beta。
     const grandchild = await forkOk(second.client, child, await firstTailId(second.client, child));
     await stop(second.serve);
-    temporary.push(dirOf('beta'), dirOf(child), dirOf(grandchild));
+    trackTemp(dirOf('beta'));
+    trackTemp(dirOf(child));
+    trackTemp(dirOf(grandchild));
 
     const [stashed] = await readdir(dirOf('beta'));
     expect(stashed).toMatch(/^[0-9a-f]{12}-session-reference-1\.txt$/u);
