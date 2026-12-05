@@ -19,14 +19,15 @@
 export { MAX_FRAME, frame, takeFrames } from './sandbox-protocol.js';
 
 /** 控制面協定的版本，跟 `supervisor_protocol.rs` 的 `PROTOCOL_VERSION` 與向量檔的 `protocolVersion` 相同。 */
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 
-/** 監督行程 → 對話行程（或一對裡的組合行程）。`hello`：第一框，帶這個行程連宿主用的 token（只在這條通道上，不放環境變數與參數）。`bind`：綁定一條 thread，預熱池裡的與一開始就為某條 thread 起的行程都走這一則。`drain`：對話行程確認仍閒置才回 `drained`，否則回 `busy`；收掉是接著關 stdin。`leaf`：只給組合行程，同一對裡葉子現在的 pid，以最後一則為準；監督行程目前還不送（#2583）；對話行程收到不理。 */
+/** 監督行程 → 對話行程（或一對裡的組合行程）。`hello`：第一框，帶這個行程連宿主用的 token（只在這條通道上，不放環境變數與參數）。`bind`：綁定一條 thread，預熱池裡的與一開始就為某條 thread 起的行程都走這一則。`drain`：對話行程確認仍閒置才回 `drained`，否則回 `busy`；收掉是接著關 stdin。`leaf`：只給組合行程，同一對裡葉子現在的 pid，以最後一則為準；監督行程目前還不送（#2583）；對話行程收到不理。`approve`：只給組合行程，前台收到人核准了這顆中斷；沒開核准帳本的也回 `approved`，對話行程收到不理。 */
 export type ConversationCommand =
   | { readonly type: 'hello'; readonly version: number; readonly token: string }
   | { readonly type: 'bind'; readonly threadId: string }
   | { readonly type: 'drain' }
-  | { readonly type: 'leaf'; readonly pid: number };
+  | { readonly type: 'leaf'; readonly pid: number }
+  | { readonly type: 'approve'; readonly request: number; readonly interruptId: string };
 
 /** 對話行程（或一對裡的組合行程）→ 監督行程。 */
 export type ConversationReport =
@@ -44,7 +45,9 @@ export type ConversationReport =
   /** 一輪中定時送，監督行程用它判斷事件迴圈有沒有卡死。 */
   | { readonly type: 'heartbeat' }
   /** 回 `drain`：確認仍閒置、不再接新的請求，可以收了。 */
-  | { readonly type: 'drained' };
+  | { readonly type: 'drained' }
+  /** 回 `approve`，帶回同一個 `request`。 */
+  | { readonly type: 'approved'; readonly request: number };
 
 /** `ensure` 這次打開是為了什麼。`read-only`：只讀歷史（設計 §7-3），閒置時間短、名額滿時最先被逐出。 */
 export type OpenMode = 'run' | 'read-only';
@@ -56,7 +59,14 @@ export type FrontRequest =
   | { readonly type: 'ensure'; readonly threadId: string; readonly open: OpenMode }
   | { readonly type: 'release'; readonly threadId: string }
   /** 回 `stop-admission`：不再收新的請求了。 */
-  | { readonly type: 'admission-stopped' };
+  | { readonly type: 'admission-stopped' }
+  /** 人核准了這條 thread 的一顆中斷。回 `approved`：記它的組合行程回了，或沒有組合行程可記（監督行程直接回）。 */
+  | {
+      readonly type: 'approve';
+      readonly request: number;
+      readonly threadId: string;
+      readonly interruptId: string;
+    };
 
 /** 對話行程為什麼結束，依碼（1 起）的順序。前七類見設計 §6-2；`protocol`：控制通道的第一框不是版本相同的 `hello`，或 `runsLoop` 是 `false`。 */
 export const DEATH_CAUSES = [
@@ -96,12 +106,15 @@ export type FrontEvent =
       readonly warm: number;
       readonly rssKib: number;
       readonly deaths: Readonly<Record<DeathCause, number>>;
-    };
+    }
+  /** 回 `approve`，帶回同一個 `request`。 */
+  | { readonly type: 'approved'; readonly request: number };
 
 const CMD_HELLO = 0x77; // w
 const CMD_BIND = 0x62; // b
 const CMD_DRAIN = 0x64; // d
 const CMD_LEAF = 0x6c; // l
+const CMD_APPROVE = 0x6e; // n
 const REP_HELLO = 0x56; // V
 const REP_READY = 0x52; // R
 const REP_BOUND = 0x42; // B
@@ -110,16 +123,19 @@ const REP_IDLE = 0x49; // I
 const REP_BUSY = 0x59; // Y
 const REP_HEARTBEAT = 0x48; // H
 const REP_DRAINED = 0x44; // D
+const REP_APPROVED = 0x57; // W
 const REQ_HELLO = 0x46; // F
 const REQ_ENSURE = 0x45; // E
 const REQ_RELEASE = 0x4c; // L
 const REQ_ADMISSION_STOPPED = 0x53; // S
+const REQ_APPROVE = 0x41; // A
 const EV_HELLO = 0x66; // f
 const EV_STOP_ADMISSION = 0x73; // s
 const EV_UP = 0x75; // u
 const EV_DOWN = 0x78; // x
 const EV_CAPACITY = 0x63; // c
 const EV_STATS = 0x6d; // m
+const EV_APPROVED = 0x6f; // o
 
 const PHASES = ['begin', 'end'] as const;
 const LOOP_FLAGS = [false, true] as const;
@@ -220,6 +236,8 @@ export function encodeConversationCommand(command: ConversationCommand): Buffer 
       return w.u8(CMD_DRAIN).done();
     case 'leaf':
       return w.u8(CMD_LEAF).u32(command.pid).done();
+    case 'approve':
+      return w.u8(CMD_APPROVE).u32(command.request).text(command.interruptId).done();
   }
 }
 
@@ -230,6 +248,7 @@ export function decodeConversationCommand(payload: Buffer): ConversationCommand 
     if (kind === CMD_BIND) return { type: 'bind', threadId: r.text() };
     if (kind === CMD_DRAIN) return { type: 'drain' };
     if (kind === CMD_LEAF) return { type: 'leaf', pid: r.u32() };
+    if (kind === CMD_APPROVE) return { type: 'approve', request: r.u32(), interruptId: r.text() };
     return undefined;
   });
 }
@@ -258,6 +277,8 @@ export function encodeConversationReport(report: ConversationReport): Buffer {
       return w.u8(REP_HEARTBEAT).done();
     case 'drained':
       return w.u8(REP_DRAINED).done();
+    case 'approved':
+      return w.u8(REP_APPROVED).u32(report.request).done();
   }
 }
 
@@ -281,6 +302,8 @@ export function decodeConversationReport(payload: Buffer): ConversationReport {
         return { type: 'heartbeat' };
       case REP_DRAINED:
         return { type: 'drained' };
+      case REP_APPROVED:
+        return { type: 'approved', request: r.u32() };
       default:
         return undefined;
     }
@@ -299,6 +322,13 @@ export function encodeFrontRequest(request: FrontRequest): Buffer {
       return w.u8(REQ_RELEASE).text(request.threadId).done();
     case 'admission-stopped':
       return w.u8(REQ_ADMISSION_STOPPED).done();
+    case 'approve':
+      return w
+        .u8(REQ_APPROVE)
+        .u32(request.request)
+        .text(request.threadId)
+        .text(request.interruptId)
+        .done();
   }
 }
 
@@ -311,6 +341,9 @@ export function decodeFrontRequest(payload: Buffer): FrontRequest {
     if (kind === REQ_RELEASE) return { type: 'release', threadId: r.text() };
     if (kind === REQ_HELLO) return { type: 'hello', version: r.u32() };
     if (kind === REQ_ADMISSION_STOPPED) return { type: 'admission-stopped' };
+    if (kind === REQ_APPROVE) {
+      return { type: 'approve', request: r.u32(), threadId: r.text(), interruptId: r.text() };
+    }
     return undefined;
   });
 }
@@ -337,6 +370,8 @@ export function encodeFrontEvent(event: FrontEvent): Buffer {
       w.u8(EV_STATS).u32(event.live).u32(event.warm).u32(event.rssKib);
       for (const cause of DEATH_CAUSES) w.u32(event.deaths[cause]);
       return w.done();
+    case 'approved':
+      return w.u8(EV_APPROVED).u32(event.request).done();
   }
 }
 
@@ -364,6 +399,8 @@ export function decodeFrontEvent(payload: Buffer): FrontEvent {
         >;
         return { type: 'stats', live, warm, rssKib, deaths };
       }
+      case EV_APPROVED:
+        return { type: 'approved', request: r.u32() };
       default:
         return undefined;
     }

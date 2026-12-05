@@ -16,6 +16,7 @@ import { FrontFeed } from './front-feed.js';
 import { FrontPluginBindings } from './front-plugins.js';
 import { FrontForwarder } from './front-forward.js';
 import { FrontTurnFailures } from './front-turn-failures.js';
+import { takeFrontArgv } from './process-launcher.js';
 import { installServeProcessLifecycle, runServe } from './serve-run.js';
 import { SupervisorClient } from './supervisor-client.js';
 
@@ -53,10 +54,11 @@ async function main(): Promise<void> {
     warn,
   });
   process.stdin.once('end', () => lifecycle.stop());
+  const { argv, recordApprovals } = takeFrontArgv(process.argv.slice(2));
   try {
     const running = await runServe({
-      argv: process.argv.slice(2),
-      front: { supervisor, forwarder, feed, plugins, turnFailures },
+      argv,
+      front: { supervisor, forwarder, feed, plugins, turnFailures, recordApprovals },
     });
     if (running === undefined) {
       lifecycle.uninstall();

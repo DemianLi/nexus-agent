@@ -1255,6 +1255,11 @@ impl Supervisor {
             match request {
                 Ok(FrontRequest::Ensure { thread_id, open }) => self.ensure(thread_id, open),
                 Ok(FrontRequest::Release { thread_id }) => self.release(&thread_id),
+                Ok(FrontRequest::Approve {
+                    request,
+                    thread_id,
+                    interrupt_id,
+                }) => self.approve(request, &thread_id, interrupt_id),
                 Ok(FrontRequest::AdmissionStopped) => self.admission_until = None,
                 Ok(FrontRequest::Hello { .. }) => {}
                 Err(err) => {

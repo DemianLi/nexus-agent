@@ -63,7 +63,7 @@ const CODECS: Record<string, AnyCodec> = {
     vectors: VECTORS.conversationCommands,
     encode: encodeConversationCommand,
     decode: decodeConversationCommand,
-    types: { hello: true, bind: true, drain: true, leaf: true },
+    types: { hello: true, bind: true, drain: true, leaf: true, approve: true },
   }),
   conversationReports: codec<ConversationReport>({
     vectors: VECTORS.conversationReports,
@@ -78,13 +78,14 @@ const CODECS: Record<string, AnyCodec> = {
       busy: true,
       heartbeat: true,
       drained: true,
+      approved: true,
     },
   }),
   frontRequests: codec<FrontRequest>({
     vectors: VECTORS.frontRequests,
     encode: encodeFrontRequest,
     decode: decodeFrontRequest,
-    types: { hello: true, ensure: true, release: true, 'admission-stopped': true },
+    types: { hello: true, ensure: true, release: true, 'admission-stopped': true, approve: true },
   }),
   frontEvents: codec<FrontEvent>({
     vectors: VECTORS.frontEvents,
@@ -97,6 +98,7 @@ const CODECS: Record<string, AnyCodec> = {
       down: true,
       capacity: true,
       stats: true,
+      approved: true,
     },
   }),
 };

@@ -27,6 +27,7 @@
 //!   - 葉子回之前斷線（或要送時已經不在橋上）：記一行，不送 `bound`，照活；那則 `bind` 不替下一個葉子重試。
 //! - 心跳：收到第一則 `bind` 起每 [`HEARTBEAT`] 送一次，之後不停。
 //! - `drain`：不該送到這裡（只有宣告 loop 的行程回答），記一行、不理。
+//! - `approve`：交給核准帳本（沒開就不記），回 `approved`。
 //! - 葉子斷線：照活，等下一則 `leaf{pid}`。
 //! - 協定錯誤（回 3）：第一框不是同一版的 `hello`；解不開的框或訊息；第一則 `ready` 之前的 `bind`；thread 不同或不是 UTF-8 的 `bind`；
 //!   現在的葉子已經綁了、`attach` 還沒回、或已經有一則留著時又來的 `bind`。
@@ -467,6 +468,13 @@ impl Composition {
                 self.step_pair(Instant::now())?;
             }
             ConversationCommand::Bind { thread_id } => return self.on_bind(thread_id),
+            ConversationCommand::Approve {
+                request,
+                interrupt_id,
+            } => {
+                self.approvals.approved(&interrupt_id);
+                self.report(&ConversationReport::Approved { request });
+            }
             ConversationCommand::Drain => say!("收到 drain：loop 不在這裡，不理"),
         }
         Ok(())

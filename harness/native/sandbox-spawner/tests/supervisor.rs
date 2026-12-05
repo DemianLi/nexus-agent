@@ -3765,6 +3765,27 @@ fn a_pair_is_up_on_the_composition_socket_and_reaches_the_leaf() {
     assert!(pair_audit(&h).is_empty());
 }
 
+/// 核准走控制通道到這條 thread 的組合行程，回條是它的 `approved` 轉回來的：停住它就沒有回條。沒有組合行程的 thread，監督行程直接回（#2572）。
+#[test]
+fn an_approval_is_acknowledged_by_the_composition_of_that_thread() {
+    let mut h = Harness::start(paired());
+    let socket = h.up("a");
+    let pid = composition_pid(&h, &socket);
+    kill(pid, libc::SIGSTOP);
+    let approve = |h: &mut Harness, request, thread: &str| {
+        h.request(&FrontRequest::Approve {
+            request,
+            thread_id: thread.as_bytes().to_vec(),
+            interrupt_id: b"i-1".to_vec(),
+        });
+    };
+    approve(&mut h, 1, "a");
+    approve(&mut h, 2, "b");
+    assert_eq!(h.event(), FrontEvent::Approved { request: 2 });
+    kill(pid, libc::SIGCONT);
+    assert_eq!(h.event(), FrontEvent::Approved { request: 1 });
+}
+
 /// 組合行程的 `hello` 宣告 loop 在自己這裡（拿假對話行程當組合行程）：`protocol`，葉子不起。
 #[test]
 fn a_composition_that_claims_the_loop_is_down_protocol() {

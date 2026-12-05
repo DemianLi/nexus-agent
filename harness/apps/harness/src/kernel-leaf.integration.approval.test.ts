@@ -156,6 +156,7 @@ describe.skipIf(BIN === undefined)('核准的判斷經橋交給組合行程（#2
       expect(paired.compositionLog().includes('收到核准閘門鏈')).toBe(bridged);
       expect(paired.leafLog()).not.toContain('有函式閘門');
 
+      await paired.composition.approve(pending.interruptId);
       await paired.client.inputRespond(paired.thread, {
         namespace: [...pending.namespace],
         interrupt_id: pending.interruptId,

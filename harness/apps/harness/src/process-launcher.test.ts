@@ -6,6 +6,8 @@ import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
+  RECORD_APPROVALS_ARG,
+  takeFrontArgv,
   childExecArgv,
   findSupervisorBinary,
   HOST_PLUGINS_FILE,
@@ -847,6 +849,27 @@ describe('組合行程開關（#3419）', () => {
     expect(
       supervisorLaunch({ ...input, sessionLogRoot: '/logs', approvalLedger: true }).args,
     ).not.toContain('--approval-ledger');
+  });
+
+  it('supervisorLaunch：前台記核准跟組合行程的對帳旗標同進同出（#2572）', () => {
+    const composition = '/opt/nexus/native/nexus-composition';
+    const full = { ...input, composition, sessionLogRoot: '/logs', approvalLedger: true };
+    const front = (args: readonly string[]) =>
+      args.flatMap((value, at) => (args[at - 1] === '--front-arg' ? [value] : []));
+    const on = front(supervisorLaunch(full).args);
+    expect(on[on.indexOf(input.frontEntry) + 1]).toBe(RECORD_APPROVALS_ARG);
+    for (const off of [
+      { ...input, composition, approvalLedger: true },
+      { ...input, composition, sessionLogRoot: '/logs' },
+      { ...input, sessionLogRoot: '/logs', approvalLedger: true },
+    ]) {
+      expect(front(supervisorLaunch(off).args)).not.toContain(RECORD_APPROVALS_ARG);
+    }
+    expect(takeFrontArgv([RECORD_APPROVALS_ARG, '--live'])).toEqual({
+      argv: ['--live'],
+      recordApprovals: true,
+    });
+    expect(takeFrontArgv(['--live'])).toEqual({ argv: ['--live'], recordApprovals: false });
   });
 
   it('supervisorLaunch：會話日誌根只給組合行程，葉子的旗標跟著它（#2571）', () => {
