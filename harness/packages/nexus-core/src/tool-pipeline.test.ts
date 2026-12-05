@@ -17,6 +17,7 @@ import { EventBus } from './events.js';
 import { SessionLog } from './session-log.js';
 import { FS_SANDBOX_DENIED } from './fs-tool-errors.js';
 import { TOOL_ABORTED, TOOL_TIMEOUT } from './tool-error-codes.js';
+import { wrapperOf } from './hooks.fixture.js';
 import { markToolError, toolErrorOf, UNKNOWN_TOOL } from './tool-events.js';
 import {
   createToolExecuteMiddleware,
@@ -31,12 +32,6 @@ import { TurnCancelledError } from './turn-cancel.js';
 
 type Handler = (request: unknown) => Promise<unknown>;
 type Wrapper = (request: unknown, handler: Handler) => Promise<unknown>;
-
-function wrapperOf(middleware: unknown): Wrapper {
-  const wrap = (middleware as { wrapToolCall?: Wrapper }).wrapToolCall;
-  if (wrap === undefined) throw new Error('這個 middleware 沒有 wrapToolCall');
-  return wrap;
-}
 
 /** 一次工具呼叫的假請求；`namespace` 決定呼叫者身分（`checkpoint_ns`）。 */
 function requestFor(

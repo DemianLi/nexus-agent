@@ -8,6 +8,7 @@ import { ToolMessage } from '@langchain/core/messages';
 import { tool } from '@langchain/core/tools';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { wrapperOf } from './hooks.fixture.js';
 import {
   continuationFooter,
   createReadContinuationMiddleware,
@@ -18,17 +19,6 @@ import {
   READ_MAX_LINE_LENGTH,
   recordReadExtent,
 } from './read-continuation.js';
-
-type Wrapper = (
-  request: unknown,
-  handler: (request: unknown) => Promise<unknown>,
-) => Promise<unknown>;
-
-function wrapperOf(middleware: unknown): Wrapper {
-  const wrap = (middleware as { wrapToolCall?: Wrapper }).wrapToolCall;
-  if (wrap === undefined) throw new Error('這個 middleware 沒有 wrapToolCall');
-  return wrap;
-}
 
 function requestFor(name: string, args: Record<string, unknown> = {}): unknown {
   return { toolCall: { name, args, id: 'call-1' }, state: {}, runtime: {} };

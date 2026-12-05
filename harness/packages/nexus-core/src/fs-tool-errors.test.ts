@@ -6,6 +6,7 @@
 
 import { ToolMessage } from '@langchain/core/messages';
 import { describe, expect, it } from 'vitest';
+import { wrapperOf } from './hooks.fixture.js';
 import {
   currentToolCallSignal,
   fsToolErrorsListener,
@@ -22,18 +23,6 @@ import { createToolExecuteMiddleware } from './tool-pipeline.js';
 /** 正式組裝裡它住的位置：`tools/execute` 的內層。 */
 function createFsToolErrorsMiddleware(): unknown {
   return createToolExecuteMiddleware(undefined, { inner: [fsToolErrorsListener] });
-}
-
-/** middleware 的 `wrapToolCall` 拿出來直接呼叫用的形狀。 */
-type Wrapper = (
-  request: unknown,
-  handler: (request: unknown) => Promise<unknown>,
-) => Promise<unknown>;
-
-function wrapperOf(middleware: unknown): Wrapper {
-  const wrap = (middleware as { wrapToolCall?: Wrapper }).wrapToolCall;
-  if (wrap === undefined) throw new Error('這個 middleware 沒有 wrapToolCall');
-  return wrap;
 }
 
 function requestFor(name: string, id = 'call-1'): unknown {

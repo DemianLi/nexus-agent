@@ -12,6 +12,7 @@ import { ToolMessage } from '@langchain/core/messages';
 import { CompositeBackend } from 'deepagents';
 import type { AnyBackendProtocol } from 'deepagents';
 import { describe, expect, it } from 'vitest';
+import { wrapperOf } from './hooks.fixture.js';
 import {
   createObservationListener,
   createVersionHasher,
@@ -30,12 +31,6 @@ import type { PipelineResult } from './tool-pipeline.js';
 function createObservationPolicy(backend: AnyBackendProtocol): unknown {
   return createToolExecuteMiddleware(undefined, { inner: [createObservationListener(backend)] });
 }
-
-/** `wrapToolCall` 拿出來直接呼叫用的形狀。 */
-type Wrapper = (
-  request: unknown,
-  handler: (request: unknown) => Promise<unknown>,
-) => Promise<unknown>;
 
 /** 一個只認得 `readRaw` 的假 backend，內容放在一張可以隨手改的 map 裡。 */
 function fakeBackend(files: Map<string, string>): {
@@ -70,13 +65,6 @@ function fakeBackend(files: Map<string, string>): {
       stamps.delete(path);
     },
   };
-}
-
-/** 從 middleware 上取出 `wrapToolCall`。 */
-function wrapperOf(middleware: unknown): Wrapper {
-  const wrap = (middleware as { wrapToolCall?: Wrapper }).wrapToolCall;
-  if (wrap === undefined) throw new Error('這個 middleware 沒有 wrapToolCall');
-  return wrap;
 }
 
 /** 一次工具呼叫的假請求。 */

@@ -8,18 +8,12 @@
 
 import { AIMessage } from '@langchain/core/messages';
 import { describe, expect, it, vi } from 'vitest';
+import { hookOf } from './hooks.fixture.js';
 import { beginAttemptReport, openModelCall } from './model-call-scope.js';
 import { createModelUsageRecorder, readModelUsage } from './model-usage.js';
 import { INTERRUPTED_REPLY_MARKER, TURN_CANCEL_CONFIG_KEY } from './turn-cancel.js';
 import type { SessionLookup } from './registry.js';
 import { SessionLog } from './session-log.js';
-
-/** 把 middleware 的 `wrapModelCall` 挖出來。 */
-function hookOf(middleware: unknown): (request: unknown, handler: unknown) => Promise<unknown> {
-  const hook = (middleware as { wrapModelCall?: unknown }).wrapModelCall;
-  if (typeof hook !== 'function') throw new Error('這個 middleware 沒有 wrapModelCall');
-  return hook as (request: unknown, handler: unknown) => Promise<unknown>;
-}
 
 /** 一顆帶指定 `usage_metadata` 的回應。 */
 function reply(usage?: Record<string, unknown>): AIMessage {
