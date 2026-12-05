@@ -1,8 +1,3 @@
-/**
- * 舊協議的 HTTP server 忘掉 session（重啟）之後會重連嗎（[#3606](https://github.com/DemianLi/nexus-agent/issues/3606)）。
- * SDK 的 HTTP transport 不叫 `onclose`，掉線靠帶 session id 的請求回 404 認。起在 `127.0.0.1` 的真 server，量在 server 那一側。
- */
-
 import { createHostServicesPlugin } from '@nexus/core';
 import type { PluginRegistry } from '@nexus/core';
 import { McpConnectionPool } from '@nexus/mcp-pool';
@@ -16,6 +11,7 @@ import { MEMO_TEXT, MEMO_URI } from './resource-fixtures.js';
 
 const FAST = { initialDelayMs: 40, maxDelayMs: 160, maxAttempts: 5 } as const;
 const TOOL = 'mcp__srv__fetch_release_note';
+const PAST_FIRST_BACKOFF_MS = FAST.initialDelayMs * 10;
 
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -36,10 +32,11 @@ const row = (url: string) =>
     reconnect: FAST,
   });
 
-/** 一次組裝；給了池就是 serve 那條（連線整台共用），沒給是 CLI 那條。 */
-async function assemble(url: string, pool?: McpConnectionPool): Promise<PluginRegistry> {
+async function assemble(url: string, servePool?: McpConnectionPool): Promise<PluginRegistry> {
   const loaded = await loadPlugins([
-    ...(pool === undefined ? [] : [createHostServicesPlugin({ [MCP_POOL_SERVICE]: pool })]),
+    ...(servePool === undefined
+      ? []
+      : [createHostServicesPlugin({ [MCP_POOL_SERVICE]: servePool })]),
     row(url),
   ]);
   cleanup.push(() => loaded.dispose());
@@ -60,7 +57,6 @@ const initializes = (server: HttpFixture): number =>
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** 重試到呼叫成功（空窗裡回 `server is disconnected`），5 秒內沒成功就拋最後一次的錯。 */
 async function recovered(call: () => Promise<unknown>): Promise<string> {
   const start = Date.now();
   for (;;) {
@@ -126,8 +122,7 @@ describe('不算掉線', () => {
     server.failRpcMethod('tools/call', false, 404);
     await expect(invoke(registry)).rejects.toThrow(/injected failure/u);
     server.failRpcMethod(undefined);
-    // 比退避（40 ms）久：判成掉線的話這時已經重連過。
-    await pause(500);
+    await pause(PAST_FIRST_BACKOFF_MS);
     expect(String(await invoke(registry))).toContain(RELEASE_NOTE);
     expect(initializes(server)).toBe(1);
     expect(registry.logger.warnings()).toEqual([]);
@@ -139,7 +134,7 @@ describe('不算掉線', () => {
     server.failRpcMethod('tools/call', false, 500);
     await expect(invoke(registry)).rejects.toThrow(/injected failure/u);
     server.failRpcMethod(undefined);
-    await pause(500);
+    await pause(PAST_FIRST_BACKOFF_MS);
     expect(String(await invoke(registry))).toContain(RELEASE_NOTE);
     expect(initializes(server)).toBe(1);
     expect(registry.logger.warnings()).toEqual([]);

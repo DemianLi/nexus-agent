@@ -49,7 +49,7 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
 寫一個位元組到自管道（`wake.rs`，兩端 `O_CLOEXEC`、非阻塞，管道滿了不卡）叫醒宿主，宿主把這個 fd 放進 poll。
 
 - 請求送到那一份當下活著的一代；斷線空窗裡回 `server is disconnected`。逾時照 `toolCallTimeoutMs`，逾時不算掉線（stdio 另見下面的探活）。
-- 單次請求失敗（server 回非 2xx、回應太大、連不上）只是這一次失敗，連線不斷，TS 的 HTTP 也一樣；帶 session id 的 404 除外（下面「session 過期算掉線」，TS 同）。
+- 單次請求失敗（server 回非 2xx、回應太大、連不上）只是這一次失敗，連線不斷；TS 的 HTTP 遇到非 2xx 與連不上也一樣。帶 session id 的 404 兩邊都除外（下面「session 過期算掉線」）。
 - **stdio 的探活**（[#3073](https://github.com/DemianLi/nexus-agent/issues/3073)，同 TS 的 `probeLiveness`）：stdio 的請求逾時或被取消之後，橋在背景對送出那次請求的那一代送一次 `tools/list`，等 `livenessTimeoutMs`，不擋那次請求回去。
   探活等滿 `livenessTimeoutMs` 還沒回應才判卡死（transport 關了的照掉線走）：記 `<label>: server stopped responding; restarting it`（同 TS），那一代照掉線走，監督者收掉子行程（〈stdio〉的收線梯度）、照退避重連；任何回應都算活著，錯誤回應也是。
   同一代一次只探一個；判卡死時那一代已經換掉的不理。HTTP 不探：沒有子行程可收，重連救不了對端。連線整台共用，所以一條對話的逾時觸發的重起，別的對話在那一代上進行中的呼叫會收到連線關閉。
@@ -195,7 +195,7 @@ MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由�
 
 - stdio 的探活在宿主做（〈橋〉），TS 那一側的 `probeLiveness` 在宿主路徑上沒有作用：它探的是門面的 `listTools`，回 open 當下的清單，不送到 server。
 - **session 過期**：兩邊都把帶 session id 的 404 當掉線（TS 是 [#3606](https://github.com/DemianLi/nexus-agent/issues/3606)，`@nexus/mcp-pool` 的 `isSessionExpired`），宿主見〈橋〉。差在認法與訊息：
-  TS 的 SDK（`@modelcontextprotocol/client` 2.3.1）不為它關 transport、不叫 `onclose`，所以在呼叫失敗那一側認 `SdkHttpError` 的 `status` 404 加上這一代 transport 有 `sessionId`；這一次呼叫的錯誤是 SDK 原樣的（帶伺服器回的內容），宿主回自己那一句 `session expired (HTTP 404)`。
+  TS 的 SDK（`@modelcontextprotocol/client` 2.3.1）不為它關 transport、不叫 `onclose`，所以在呼叫失敗那一側認 `SdkHttpError` 的 `status` 404 加上這一代 transport 有 `sessionId`；這一次呼叫的錯誤是 SDK 的錯誤、帶伺服器回的內容（工具呼叫外面再包一層 `Error calling tool …`），宿主回自己那一句 `session expired (HTTP 404)`。
   dsh 的 mcp-client 只看 `onclose`（`packages/mcp/mcp-client/src/connection.ts:292-294`、`generation.ts:45-48`，`8bd0733`），沒有任何地方認 404 或 session 過期。
 - 對話行程那一側的列由 harness 的 `mcp-host-row-service.ts` 產生（`MCP_HOST_ROW_SERVICE`，包 `hostHttpConnection`／`hostStdioConnection`，沒有斜線的 `command` 照 `PATH` 解成絕對路徑）：沒送 `credentialHeaders` 的 HTTP 列，帶任何 header 時在宿主這裡整列拒絕（見〈設定〉）。
 - 設定：`approval` 整列拒絕（TS 收下、不放進池的鍵）；`url` 只收 `http:`／`https:`（TS 只要求非空字串）。

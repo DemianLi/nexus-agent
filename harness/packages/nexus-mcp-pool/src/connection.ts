@@ -402,9 +402,8 @@ export function isRequestTimeout(error: unknown): boolean {
 }
 
 /**
- * server 忘掉了這一代的 session（[#3606](https://github.com/DemianLi/nexus-agent/issues/3606)，宿主那一側是 #2690）：
+ * server 忘掉了這一代的 session：
  * 這一代帶著 session id，請求回 HTTP 404。SDK 的 HTTP transport 不因此關閉、不叫 `onclose`，掉線得由呼叫端判。
- * 認 `SdkHttpError` 的 `status`，沿 `cause` 往下找；不用 `instanceof`，遮蔽過的是複本（`redact.ts` 的 `scrubbedCopy` 留著 `status`）。
  * 沒有 session id 的 404（網址錯、server 不發 session）不算。
  */
 export function isSessionExpired(error: unknown, sdk: SdkClient | undefined): boolean {

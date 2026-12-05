@@ -206,7 +206,7 @@ name。public name 是 `(serverName, rawName)` 的純函式——連線順序、
   不再一條對話一份；部署方要保證那台 server 沒有連線級的狀態，或自己隔開（例如每人一份 `serve`）。nexus 今天沒有身分可以交給它
   （#1428）。一次只處理一個請求的 server 會讓一條對話的慢呼叫拖住別條——用 SDK 寫的 server 不會（實測兩條同時叫一支 1 秒的工具，
   共用一條連線也約 1 秒），其他實作未驗。
-- **HTTP 的掉線只認 session 過期**（[#3606](https://github.com/DemianLi/nexus-agent/issues/3606)）。SDK 的 HTTP transport 不會自己叫 `onclose`；
+- **HTTP 的 session 過期算掉線**（[#3606](https://github.com/DemianLi/nexus-agent/issues/3606)）。SDK 的 HTTP transport 不會自己叫 `onclose`；
   舊協議的 server 重啟、忘掉 session 之後，帶 session id 的請求回 404，`@nexus/mcp-pool` 的 `isSessionExpired` 認 `SdkHttpError` 的 `status` 判掉線，
   這一次呼叫照樣失敗、之後的走新的 session。要有工具或資源呼叫打到才發現。server 連不上、回其他狀態碼、沒帶 session id 的 404 只是那一次失敗，不重連。
   dsh 的 mcp-client 只看 `onclose`，沒有這一步。

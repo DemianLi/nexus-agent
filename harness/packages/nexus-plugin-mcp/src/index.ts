@@ -665,8 +665,7 @@ export const apply = plugin.apply;
 
 /**
  * 連線斷了的錯誤長相：SDK 在 transport 已經關掉之後送請求是 `Not connected`，請求進行到一半被關是 `Connection closed`
- * （MCP 錯誤碼 -32000）。沿 `cause` 往下找。逾時、server 回的 `isError` 都不算。HTTP 的 session 過期不在這裡認，
- * 見 `@nexus/mcp-pool` 的 `isSessionExpired`。
+ * （MCP 錯誤碼 -32000）。沿 `cause` 往下找。逾時、server 回的 `isError` 都不算。
  */
 export function isConnectionLost(error: unknown): boolean {
   for (let current = error, depth = 0; current !== undefined && depth < 5; depth += 1) {
