@@ -67,6 +67,7 @@ export interface PairedOptions {
   /** 加在對話行程後面的 serve 旗標。 */
   readonly serveArgs?: readonly string[];
   readonly compositionLogRoot?: 'same-as-leaf' | 'different-from-leaf';
+  readonly approvalLedger?: boolean;
 }
 
 export interface Paired {
@@ -98,6 +99,7 @@ export async function startPaired(options: PairedOptions): Promise<Paired> {
       sessionLogRoot:
         options.compositionLogRoot === 'same-as-leaf' ? logRoot : join(dir, 'elsewhere'),
     }),
+    ...(options.approvalLedger === true && { approvalLedger: true }),
   });
   const home = join(dir, 'home', 'harness-home');
   await mkdir(home, { recursive: true, mode: 0o700 });
