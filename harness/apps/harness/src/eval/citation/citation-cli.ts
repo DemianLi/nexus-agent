@@ -22,6 +22,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { serveClient, foldTurn } from '../../fixtures.js';
 import { runServe } from '../../serve-run.js';
+import { withTimeout } from '../embed-serve.js';
 import { packBlind, unpackLabels } from './blind.js';
 import type { BlindKey } from './blind.js';
 import { GROUPS, MODE_ENV, QUESTIONS, SERVER_NAME } from './fixture.js';
@@ -104,14 +105,6 @@ interface Task {
   readonly id: string;
   readonly question: string;
   readonly rep: number;
-}
-
-function withTimeout<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
-  let timer: NodeJS.Timeout | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`${what} 逾時（${ms} ms）`)), ms);
-  });
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
 /** 從工具卡的參數取出 `ask_user_question` 問的話。 */
