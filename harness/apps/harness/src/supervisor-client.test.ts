@@ -345,6 +345,7 @@ describe('SupervisorClient', () => {
     controller.abort(new Error('client gone'));
     await expect(aborted).rejects.toThrow('client gone');
     h.emit({ type: 'approved', request: 1, recorded: true });
+    h.emit({ type: 'approved', request: 1, recorded: false });
     await tick();
     expect(h.warnings).toEqual([]);
     await expect(h.client.approve('t1', 'i-2', controller.signal)).rejects.toThrow('client gone');

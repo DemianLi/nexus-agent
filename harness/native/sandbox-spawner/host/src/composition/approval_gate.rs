@@ -239,7 +239,7 @@ mod tests {
     }
 
     /// 來源日誌裡：`seq` 0 是 `a` 的 `allowed-once`，1 是 `b` 的 `rejected`，2 是別種事件、帶 `c` 的
-    /// `allowed-once`，最後是 `d` 的 `allowed-once`、沒有換行。
+    /// `allowed-once`，3 的 `id` 是數字，4 的 `e` 深到解不開，最後是 `d` 的 `allowed-once`、沒有換行。
     fn forked(tag: &str) -> Forked {
         let root = std::env::temp_dir().join(format!("ngate-{tag}-{}", std::process::id()));
         let directory = root.join("parent");
@@ -250,9 +250,17 @@ mod tests {
             "type": "turn/start", "seq": 2, "time": 1,
             "data": { "id": "c", "outcome": "allowed-once" }
         });
-        let torn = allowed(3, "d");
+        let numbered = serde_json::json!({
+            "type": "approval/decided", "seq": 3, "time": 1,
+            "data": { "id": 9, "outcome": "allowed-once" }
+        });
+        let deep = format!("{}{}", "[".repeat(200), "]".repeat(200));
+        let unreadable = format!(
+            r#"{{"type":"approval/decided","seq":4,"time":1,"data":{{"id":"e","outcome":"allowed-once","x":{deep}}}}}"#
+        );
+        let torn = allowed(5, "d");
         let body = format!(
-            "{}{}{other}\n{}",
+            "{}{}{other}\n{numbered}\n{unreadable}\n{}",
             allowed(0, "a"),
             decided_line(1, "b", "rejected"),
             torn.trim_end()
@@ -275,12 +283,17 @@ mod tests {
         let forked = forked("repeat");
         let source = &forked.source;
         assert_eq!(inherit(source, &allowed(0, "a")), Ok(()));
-        for (seq, id) in [(1, "a"), (0, "x"), (1, "b"), (2, "c"), (3, "d")] {
+        for (seq, id) in [(1, "a"), (0, "x"), (1, "b"), (2, "c"), (4, "e"), (5, "d")] {
             assert!(inherit(source, &allowed(seq, id)).is_err(), "{seq} {id}");
         }
         let unnumbered =
             r#"{"type":"approval/decided","data":{"id":"a","outcome":"allowed-once"}}"#;
         assert!(inherit(source, &format!("{unnumbered}\n")).is_err());
+        assert_eq!(
+            inherit(source, &allowed(0, "a")),
+            Ok(()),
+            "解不開的那一行只是不算"
+        );
     }
 
     #[test]
@@ -300,6 +313,7 @@ mod tests {
 
         refused(with(&|s| s.id = "other".into()), "讀不出來");
         refused(with(&|s| s.log = s.directory.join("no-such")), "讀不到");
+        refused(with(&|s| s.directory = s.log.join("no-such")), "讀不到");
         refused(with(&|s| s.log = s.directory.clone()), "不是一般的檔");
         refused(with(&|s| s.directory = s.log.clone()), "不是目錄");
 

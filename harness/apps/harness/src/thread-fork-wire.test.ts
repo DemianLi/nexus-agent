@@ -391,6 +391,16 @@ describe('thread.fork', () => {
     expect(inheritedEventCount(record.forks[0]!.fork.seed)).toBe(6);
   });
 
+  it('冷的來源分叉不排空也不記', async () => {
+    const warnings: string[] = [];
+    const { client } = rig({
+      warn: (message) => warnings.push(message),
+      readStoredThread: async (id) => (id === 'src' ? cold('src', sourceEvents()) : undefined),
+    });
+    expect(await client.threadFork('src', 'm2')).toMatchObject({ result: { ok: true } });
+    expect(warnings).toEqual([]);
+  });
+
   it('活的來源在交出 seed 之前排空一次；排不出去記一行、照舊分叉', async () => {
     for (const failing of [false, true]) {
       const live = sourceEvents();

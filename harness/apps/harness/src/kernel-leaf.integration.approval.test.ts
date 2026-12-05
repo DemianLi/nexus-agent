@@ -10,6 +10,7 @@ import {
   SessionLog,
   type ApprovalChannel,
   type ApprovalPolicyValue,
+  type StoredSessionHeader,
 } from '@nexus/core';
 import type { ToolGateRuleSet } from '@nexus/tools';
 import { emptyConversation, reduceConversation, uniformDecisions } from '@nexus/wire';
@@ -200,7 +201,7 @@ describe.skipIf(BIN === undefined)('組合行程拒收沒核准的 allowed-once�
       openJsonlSessionStore({ directory, warn: () => undefined }),
       link,
     );
-    const header = (id: string) => ({
+    const header = (id: string): StoredSessionHeader => ({
       version: SESSION_LOG_FORMAT_VERSION,
       id,
       createdAt: 1,

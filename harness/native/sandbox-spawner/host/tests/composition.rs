@@ -1544,9 +1544,32 @@ fn a_forked_log_may_only_repeat_the_approvals_in_its_source() {
         assert_eq!(outcome.map_err(|err| err.code), Err(ErrorCode::BadPayload));
     }
 
+    let unseeded = open(&mut leaf, "c9", &|header, payload| {
+        header["isSeeded"] = false.into();
+        payload["sourceDirectory"] = "..".into();
+    });
+    assert!(unseeded.is_ok(), "用不到的來源名不檢查");
+    let mut garbled = log_names(&rig);
+    garbled["header"] = "not json\n".into();
+    garbled["sourceDirectory"] = "parent".into();
+    let log = leaf.call_log(200, "log_open", garbled);
+    let refused = match log {
+        Ok(log) => append(&mut leaf, 201, &log, &log_event(0, "turn/start")).is_err(),
+        Err(_) => true,
+    };
+    assert!(refused);
+
     let child = open(&mut leaf, "c8", &|_, _| {}).unwrap();
     append(&mut leaf, 106, &child, &log_event(0, "turn/start")).unwrap();
     refused_because(append(&mut leaf, 107, &child, &decided(1, "a2")));
+}
+
+#[test]
+fn an_approval_with_no_log_to_write_is_still_answered() {
+    let mut rig = Rig::spawn("no-log", "front.sock", false, true);
+    rig.command(&hello());
+    assert!(matches!(rig.next(), ConversationReport::Hello { .. }));
+    approve(&mut rig, 1, "a1");
 }
 
 #[test]
