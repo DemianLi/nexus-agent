@@ -17,6 +17,8 @@
  * 讓護欄在每次 CI 都真的承一次重。護欄沒設時實測的症狀是：發出 `POST /sessions` 與
  * `GET /datasets?...`，整個檔案失敗，而且**測試被 skip**。
  *
+ * 開發機環境裡的變數由共用 setup 先清掉（`vitest.tracing-env.setup.ts`），所以這個狀態只由這個檔自己 arm 出來。
+ *
  * ## 判準因此是「跑了幾條」，不是「沒連外」
  *
  * 被 skip 的測試同樣不會發請求 —— 一條只看 loopback 請求數的斷言，在它要防的那個情境
@@ -204,6 +206,8 @@ beforeAll(async () => {
   process.env.LANGCHAIN_CALLBACKS_BACKGROUND = 'false';
   expect(process.env.LANGSMITH_ENDPOINT).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
   expect(process.env.LANGSMITH_TEST_TRACKING).toBe('false');
+  // 這是端點之外的另一條扇出路徑，設了 trace 會同時送過去；setup 已經清掉（#3630），這裡是第二道。
+  expect(process.env.LANGSMITH_RUNS_ENDPOINTS).toBeUndefined();
   process.env.LANGSMITH_TRACING = 'true';
 });
 

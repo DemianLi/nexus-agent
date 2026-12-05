@@ -1,6 +1,6 @@
 import { defineConfig } from 'vitest/config';
 
-import { pathsPlugin, sourceHook } from '../../../vitest.shared.ts';
+import { pathsPlugin, sourceHook, tracingEnvSetup } from '../../../vitest.shared.ts';
 import { DurationSequencer } from './src/test-shard-sequencer.ts';
 
 /**
@@ -13,7 +13,7 @@ export default defineConfig({
   plugins: [pathsPlugin()],
   test: {
     execArgv: sourceHook(),
-    setupFiles: ['./src/test-home.setup.ts', './src/request-baseline.setup.ts'],
+    setupFiles: [tracingEnvSetup, './src/test-home.setup.ts', './src/request-baseline.setup.ts'],
     sequence: { sequencer: DurationSequencer },
   },
 });
