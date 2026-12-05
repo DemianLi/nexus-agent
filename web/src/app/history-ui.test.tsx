@@ -28,6 +28,7 @@ import {
 } from '@/shared/connection/refusal-text';
 import { fakeDownlink } from '@/test/downlink';
 import { UNWIRED_WIRE_CONTRACT } from '@/test/wire-contract';
+import { memoryStorage } from '@/test/memory-storage';
 
 /**
  * 切回以前的 thread，畫面照日誌重播（[#306](https://github.com/DemianLi/nexus-agent/issues/306) 的畫面那一刀）。
@@ -35,21 +36,6 @@ import { UNWIRED_WIRE_CONTRACT } from '@/test/wire-contract';
  * **日誌轉 frame 對不對不在這裡驗**——那在 `@nexus/harness`（`conversation-history.test.ts` 與產品路徑的
  * `serve-history.test.ts`）。這裡只驗畫面這一層：歷史畫出來了、之後的即時回覆接得上、送出等歷史、兩句披露、往前翻。
  */
-
-/** 同 `@/test/app-harness.fixture` 那一份：Node 25 的全域已由 `vitest.shared.ts` 統一關掉（#1602），stub 留著是為了每條測試之間隔離。 */
-function memoryStorage(): Storage {
-  const entries = new Map<string, string>();
-  return {
-    get length() {
-      return entries.size;
-    },
-    clear: () => entries.clear(),
-    getItem: (key) => entries.get(key) ?? null,
-    key: (index) => [...entries.keys()][index] ?? null,
-    removeItem: (key) => void entries.delete(key),
-    setItem: (key, value) => void entries.set(key, String(value)),
-  };
-}
 
 beforeEach(() => {
   vi.stubGlobal('localStorage', memoryStorage());

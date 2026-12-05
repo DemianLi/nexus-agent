@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 
 import { RightSidebarPanel, RightSidebarProvider } from '@/app/right-sidebar/right-sidebar';
 import type { RightSidebarSources } from '@/shared/right-sidebar/api';
+import { memoryStorage } from '@/test/memory-storage';
 
 /**
  * 卡片連同右側欄一起畫（#640）：卡片的鈕打開的分頁畫在同一棵樹裡，測試照樣找得到。
@@ -26,17 +27,4 @@ export function WithRightSidebar({
   );
 }
 
-/** 一份記憶體裡的 `Storage`。Node 25 的全域蓋住 jsdom 那份的問題已由 `vitest.shared.ts` 統一關掉（#1602）；這份留著是為了每條測試之間隔離。 */
-export function memoryStorage(): Storage {
-  const entries = new Map<string, string>();
-  return {
-    get length() {
-      return entries.size;
-    },
-    clear: () => entries.clear(),
-    getItem: (key) => entries.get(key) ?? null,
-    key: (index) => [...entries.keys()][index] ?? null,
-    removeItem: (key) => void entries.delete(key),
-    setItem: (key, value) => void entries.set(key, String(value)),
-  };
-}
+export { memoryStorage };

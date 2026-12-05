@@ -18,6 +18,7 @@ import { FEEDBACK_COPY } from '@/features/feedback/feedback';
 import { stubCmdkLayout } from '@/test/cmdk';
 import { UNWIRED_WIRE_CONTRACT } from '@/test/wire-contract';
 import { frame, reply, setSeq } from '@/test/frame';
+import { memoryStorage } from '@/test/memory-storage';
 
 /**
  * 評分與 `/feedback` 的畫面（[#278](https://github.com/DemianLi/nexus-agent/issues/278)）。
@@ -26,20 +27,6 @@ import { frame, reply, setSeq } from '@/test/frame';
  * 畫面拿到的 `messageId` 對得上日誌，驗在 `@nexus/harness` 的 `feedback-wire.test.ts`。這裡驗的是點下去之後
  * 送出了什麼、畫面變成什麼，所以 client 是假的、frame 是手餵的。
  */
-
-function memoryStorage(): Storage {
-  const entries = new Map<string, string>();
-  return {
-    get length() {
-      return entries.size;
-    },
-    clear: () => entries.clear(),
-    getItem: (key) => entries.get(key) ?? null,
-    key: (index) => [...entries.keys()][index] ?? null,
-    removeItem: (key) => void entries.delete(key),
-    setItem: (key, value) => void entries.set(key, String(value)),
-  };
-}
 
 beforeEach(() => {
   vi.stubGlobal('localStorage', memoryStorage());

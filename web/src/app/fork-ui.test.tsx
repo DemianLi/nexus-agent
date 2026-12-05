@@ -24,6 +24,7 @@ import {
 import { ONE_TURN_HISTORY } from '@/test/app-harness.fixture';
 import { UNWIRED_WIRE_CONTRACT } from '@/test/wire-contract';
 import { frame, reply, setSeq } from '@/test/frame';
+import { memoryStorage } from '@/test/memory-storage';
 
 /**
  * 回覆下面的分支鈕（[#1581](https://github.com/DemianLi/nexus-agent/issues/1581) 刀 2）。
@@ -32,20 +33,6 @@ import { frame, reply, setSeq } from '@/test/frame';
  * `turn-tail.test.ts`；佔位與晚到的清單驗在 `features/threads/status.test.ts`。這裡驗點下去之後送了什麼、照什麼順序、畫面變成什麼，
  * 所以 client 是假的、frame 是手餵的。
  */
-
-function memoryStorage(): Storage {
-  const entries = new Map<string, string>();
-  return {
-    get length() {
-      return entries.size;
-    },
-    clear: () => entries.clear(),
-    getItem: (key) => entries.get(key) ?? null,
-    key: (index) => [...entries.keys()][index] ?? null,
-    removeItem: (key) => void entries.delete(key),
-    setItem: (key, value) => void entries.set(key, String(value)),
-  };
-}
 
 beforeEach(() => {
   vi.stubGlobal('localStorage', memoryStorage());
