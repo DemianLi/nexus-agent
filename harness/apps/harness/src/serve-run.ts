@@ -128,7 +128,6 @@ import {
   createSessionHeaderMetadataResolver,
   hmacHashOf,
   loadConfigHashKey,
-  readConfigHashKey,
 } from './session-header-metadata.js';
 import { installFailLoud } from './fail-loud.js';
 import type { FailLoudProcess } from './fail-loud.js';
@@ -1373,10 +1372,11 @@ async function startServer(
   // **活著的設定版本的版本字串用 `config-hash-key.json` 那把鍵**，跟會話日誌 header 的 `configHash` 同一把：
   // 設定值不進檔，改了又改回來是同一版。**落盤關掉就不取**（同 `headerMetadataOf`：關掉落盤的啟動不該在 home 底下建鍵檔），
   // 鍵讀不到或落在工作區底下也只講一次、不帶 `live`；快照其餘照舊。
+  // 對話行程不取：它不發快照，見下面 `liveVersions`。
   const liveVersionKey =
-    sessionLogDir === undefined
+    sessionLogDir === undefined || options.conversation !== undefined
       ? undefined
-      : await (options.conversation === undefined ? loadConfigHashKey : readConfigHashKey)({
+      : await loadConfigHashKey({
           env,
           ...(invocation.workspace !== undefined && { workspace: invocation.workspace }),
           cwd,
@@ -1415,6 +1415,9 @@ async function startServer(
     ...(liveVersionKey !== undefined && {
       liveVersions: { sign: (signature: string) => hmacHashOf(signature, liveVersionKey) },
     }),
+    // 對話行程不發快照，也不簽版本字串：前台拿它回報的 `liveBindings` 用自己的鍵簽。
+    ...(sessionLogDir !== undefined &&
+      options.conversation !== undefined && { liveVersions: { sign: () => '' } }),
   });
   // per-thread 的前台：thread 組在對話行程裡，綁著哪幾列由 `front-plugins.ts` 問來、綁進這張表，快照照樣列。
   options.front?.plugins.bindWith((threadId, bindings) =>

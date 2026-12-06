@@ -115,15 +115,14 @@ export interface ResolveSessionHeaderMetadataOptions {
   readonly workspace?: string;
   readonly cwd: string;
   /**
-   * 鍵歸前台建，這個呼叫端（對話行程）只讀、不建。鍵檔還不在就每 {@link KEY_POLL_MS} 看一次、
-   * 最多等 {@link KEY_WAIT_MS}（前台起動時才建，預熱的對話行程可能比它先起來）；等不到就當讀不到。
+   * 鍵歸前台建，這個呼叫端（對話行程）只讀、不建。鍵檔還不在不擋起動，背景補讀（{@link waitForKey}）。
    */
   readonly readOnlyKey?: boolean;
   /** 測試縮短等鍵的時間。 */
   readonly keyWaitMs?: number;
 }
 
-/** 對話行程等前台把鍵檔建出來的上限與輪詢間隔。 */
+/** 對話行程背景等前台把鍵檔建出來的上限與輪詢間隔。 */
 export const KEY_WAIT_MS = 5000;
 export const KEY_POLL_MS = 50;
 
@@ -161,27 +160,22 @@ export async function loadConfigHashKey(
 }
 
 /**
- * 只讀設定雜湊的鍵，不建（對話行程用；建檔歸前台）。鍵檔還不在就輪詢，最多 `waitMs`。
+ * 只讀設定雜湊的鍵，不建（對話行程用；建檔歸前台）。
  *
- * @returns 鍵。
- * @throws 鍵檔在工作區底下、權限過寬、內容認不得、或等到上限仍不在。
+ * @returns 鍵；檔案還不在回 `undefined`。
+ * @throws 鍵檔在工作區底下、權限過寬、內容認不得。
  */
 export async function readConfigHashKey(
   options: Pick<ResolveSessionHeaderMetadataOptions, 'env' | 'workspace' | 'cwd'>,
-  waitMs: number = KEY_WAIT_MS,
-): Promise<Buffer> {
+): Promise<Buffer | undefined> {
   const home = resolveHarnessHome(options.env);
-  const file = join(home, CONFIG_HASH_KEY_FILE);
-  outsideWorkspace(file, options.workspace, options.cwd, '設定雜湊的鍵檔');
-  const deadline = Date.now() + waitMs;
-  for (;;) {
-    const key = await loadHomeSecret(home, CONFIG_HASH_KEY_ROLE);
-    if (key !== undefined) return key;
-    if (Date.now() >= deadline) {
-      throw new Error(`設定雜湊的鍵檔 ${file} 還不在（建檔由前台做）。`);
-    }
-    await new Promise((resolve) => setTimeout(resolve, KEY_POLL_MS));
-  }
+  outsideWorkspace(
+    join(home, CONFIG_HASH_KEY_FILE),
+    options.workspace,
+    options.cwd,
+    '設定雜湊的鍵檔',
+  );
+  return loadHomeSecret(home, CONFIG_HASH_KEY_ROLE);
 }
 
 /**
@@ -195,21 +189,56 @@ export async function createSessionHeaderMetadataResolver(
   options: Omit<ResolveSessionHeaderMetadataOptions, 'entries'>,
 ): Promise<(entries: readonly ConfigEntry[]) => SessionHeaderBuildMetadata> {
   const build = options.build ?? processBuildVersion();
-  let key: Buffer;
+  let key: Buffer | undefined;
   try {
     key =
       options.readOnlyKey === true
-        ? await readConfigHashKey(options, options.keyWaitMs)
+        ? await readConfigHashKey(options)
         : await loadConfigHashKey(options);
   } catch (error) {
     options.warn(`會話日誌的 header 這一次不記設定雜湊：${errorMessage(error)}`);
     return (entries) => ({ build, plugins: pluginRowsOf(entries) });
   }
-  return (entries) => ({
-    build,
-    plugins: pluginRowsOf(entries),
-    configHash: configHashOf(entries, key),
-  });
+  if (key === undefined) {
+    void waitForKey(options, (found) => {
+      key = found;
+    });
+  }
+  const read = (): Buffer | undefined => key;
+  return (entries) => {
+    const current = read();
+    return {
+      build,
+      plugins: pluginRowsOf(entries),
+      ...(current !== undefined && { configHash: configHashOf(entries, current) }),
+    };
+  };
+}
+
+/**
+ * 對話行程起來時前台還沒建好鍵檔（首次啟動、預熱的行程比前台先起來）：不擋起動，背景每 {@link KEY_POLL_MS} 看一次、
+ * 最多 {@link KEY_WAIT_MS}。前台先建好鍵才收請求，所以新 thread 的 header 在這之前就拿得到鍵；等不到只講一次、之後一律不記雜湊。
+ */
+async function waitForKey(
+  options: Omit<ResolveSessionHeaderMetadataOptions, 'entries'>,
+  found: (key: Buffer) => void,
+): Promise<void> {
+  const deadline = Date.now() + (options.keyWaitMs ?? KEY_WAIT_MS);
+  try {
+    for (;;) {
+      await new Promise((resolve) => setTimeout(resolve, KEY_POLL_MS).unref());
+      const key = await readConfigHashKey(options);
+      if (key !== undefined) return found(key);
+      if (Date.now() >= deadline) {
+        options.warn(
+          '會話日誌的 header 這一次不記設定雜湊：設定雜湊的鍵檔還不在（建檔由前台做）。',
+        );
+        return;
+      }
+    }
+  } catch (error) {
+    options.warn(`會話日誌的 header 這一次不記設定雜湊：${errorMessage(error)}`);
+  }
 }
 
 // ───────────────────────── 讀的一側 ─────────────────────────
