@@ -123,7 +123,6 @@ const NO_RUNTIME_DEPENDENCIES = new Set(
 /** 套件 → 三區（dependencies、peerDependencies、devDependencies）任何一區都不能出現的相依。 */
 const FORBIDDEN_ANYWHERE: Readonly<Record<string, readonly string[]>> = {
   '@nexus/plugin-echo': ['@nexus/core', '@nexus/harness', '@nexus/cordis'],
-  '@nexus/plugin-quickjs': ['@nexus/core', '@nexus/harness', '@langchain/core'],
   '@nexus/tools': ['@nexus/core'],
 };
 

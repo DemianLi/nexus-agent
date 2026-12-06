@@ -213,12 +213,6 @@
 - `files[].path`：既有檔案；相對路徑從工作目錄起算。
 - `files[].description`：簡短描述，用使用者的語言。
 
-## quickjs
-
-### `run_javascript`
-
-這支的出廠描述本來就是中文（選配 plugin，不在出廠清單），見英文版目錄裡的原文。
-
 ## submit-record
 
 ### `submit_record`

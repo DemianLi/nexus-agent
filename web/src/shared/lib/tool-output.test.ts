@@ -38,7 +38,7 @@ describe('showsInput', () => {
     },
   );
 
-  it.each(['echo', 'run_javascript', 'task', 'mcp__x__y'])('%s 參數也畫', (name) => {
+  it.each(['echo', 'task', 'mcp__x__y'])('%s 參數也畫', (name) => {
     expect(showsInput(name)).toBe(true);
   });
 });
