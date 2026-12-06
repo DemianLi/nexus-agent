@@ -220,7 +220,7 @@ describe('產品路徑上的出貨清單就看得到工作區指令', () => {
     try {
       const first = found.prompts[0] ?? [];
       expect(baselines(first)).toHaveLength(0);
-      // 不在預設清單的那一半：`@nexus/plugin-memory` 不在預設清單上，所以那段寫入指示一個字都不該出現。
+      // `@nexus/plugin-memory` 不在預設清單上，所以那段寫入指示一個字都不該出現。
       expect(systemText(first)).not.toContain('<memory_guidelines>');
       expect(systemText(first)).not.toContain('memory_guidelines');
     } finally {
