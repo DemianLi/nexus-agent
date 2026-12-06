@@ -157,6 +157,11 @@ export interface ThreadPluginReader {
    */
   read(): Promise<ThreadPluginList>;
   /**
+   * 前台自己清單上的列（列 id → 模組名）：啟動那一份、最近一次重讀、與現在重讀一次的聯集，掉了的列也算。
+   * 認對話行程回報的列用（`front-plugin-failures.ts` 的 `wireFrontPluginFailures`）；重讀不動快照、不講警告。
+   */
+  knownRows(): Promise<ReadonlyMap<string, string>>;
+  /**
    * 組裝之後交回這一條掉了的條目。啟動試組掉過的列，宣告改了重試又掉，新的宣告記成已知，之後的 thread 不再試。
    *
    * **同時記下每一列這一次組裝的結果**（掛上或掉了）：清單上沒停用、也不在 `dropped` 裡的列就是掛上了。
@@ -455,6 +460,16 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
       latestRead = list;
       await options.publishSnapshot?.(snapshotFor(list));
       return list;
+    },
+    async knownRows() {
+      const known = new Map<string, string>();
+      const fresh = await options.load(() => undefined).catch(() => undefined);
+      for (const loaded of [options.startup, latestRead?.loaded, fresh]) {
+        if (loaded === undefined) continue;
+        for (const row of loaded.rows.values()) known.set(row.id, row.module);
+        for (const drop of loaded.dropped) known.set(drop.id, drop.module);
+      }
+      return known;
     },
     async bindThread(threadId, list, dropped) {
       if (liveTable === undefined) return () => undefined;
