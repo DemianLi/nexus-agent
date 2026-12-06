@@ -76,6 +76,15 @@ describe('核心掛在葉子上的列（依清單上的 contract 欄）', () => 
     ]);
   }, 60000);
 
+  it('system-prompt 不是 v2 的列：葉子照樣掛得上', async () => {
+    const { load } = fixture({
+      row: `- id: system-prompt\n  name: '${import.meta.resolve('@nexus/plugin-system-prompt')}'\n`,
+    });
+    const result = await load();
+    expect(result.dropped).toEqual([]);
+    expect(result.plugins[0]?.disabled).not.toBe(true);
+  }, 60000);
+
   it('葉子還沒回報：那一列靜靜地停著，不算掉了', async () => {
     const { root, load } = fixture();
     const result = await load();

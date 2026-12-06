@@ -5,8 +5,9 @@
  * 新鮮度是在這個測試裡驗的，不是 CI 另開一個 step：它跑在 `test-harness` 裡。
  */
 
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { repositoryRoot } from './repository-root.js';
 import {
@@ -25,6 +26,9 @@ import {
   v2Tools,
 } from './tool-catalog.js';
 import type { PackageExpectation, PackageFacts } from './tool-catalog.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const root = repositoryRoot();
 const CATALOG_PATH = join(root, 'docs', 'tool-catalog.md');
@@ -135,6 +139,19 @@ describe('完整性檢查本身', () => {
       'nexus-plugin-system-prompt',
     );
     expect(found.pluginName).toBe('system-prompt');
+  });
+
+  it('有 manifest 卻沒有 apply、也不由宿主掛的套件不算插件', async () => {
+    const dir = temps.tempDir('nexus-tool-catalog-');
+    mkdirSync(join(dir, 'bare'));
+    const echo = import.meta.resolve('@nexus/plugin-echo');
+    const module = join(dir, 'bare', 'index.mjs');
+    writeFileSync(module, `export { manifest } from ${JSON.stringify(echo)};\n`);
+    writeFileSync(
+      join(dir, 'bare', 'package.json'),
+      JSON.stringify({ name: pathToFileURL(module).href }),
+    );
+    expect((await packageFacts(dir, 'bare')).pluginName).toBeUndefined();
   });
 
   it('齊全時不拋', () => {

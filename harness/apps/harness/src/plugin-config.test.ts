@@ -687,6 +687,15 @@ describe('insert 進來的模組宣告的 @nexus 範圍不滿足：import 之前
     return loadPluginConfig({ shipped, overlays: [patch], warn: () => {} });
   }
 
+  it('有 manifest 卻沒有具名匯出 apply 的模組：那一列掉了，訊息說缺 apply', async () => {
+    const root = privateDirectory();
+    const echo = import.meta.resolve('@nexus/plugin-echo');
+    writePrivate(root, 'team.mjs', `export { manifest } from ${JSON.stringify(echo)};\n`);
+    const { plugins, dropped } = await loadWith(root, './team.mjs');
+    expect(plugins).toEqual([]);
+    expect(dropped[0]?.message).toContain('卻沒有具名匯出 apply');
+  });
+
   it('不滿足：那一列掉了、其餘照樣載，訊息指名 套件@版本、範圍與執行中的版本，模組主體一行都沒跑', async () => {
     const root = privateDirectory();
     const { witness } = peerPlugin(root, '>=999.0.0');
