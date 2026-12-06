@@ -250,7 +250,7 @@ describe('綁定的 IP（--host）', () => {
     expect(bound({ host: '10.0.0.7:8787', origin: 'http://evil.example' })).toBe(false);
   });
 
-  it('https 下 Host 寫 10.0.0.7 與 10.0.0.7:443 是同一個 authority（Origin 依自己的 scheme 比）', () => {
+  it('Origin 是 https 時，Host 寫 10.0.0.7 與 10.0.0.7:443 是同一個 authority（Origin 依自己的 scheme 比）', () => {
     expect(bound({ host: '10.0.0.7', origin: 'https://10.0.0.7' })).toBe(true);
     expect(bound({ host: '10.0.0.7:443', origin: 'https://10.0.0.7' })).toBe(true);
     expect(bound({ host: '10.0.0.7', origin: 'https://10.0.0.7:443' })).toBe(true);

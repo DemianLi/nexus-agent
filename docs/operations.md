@@ -516,7 +516,7 @@ ssh -N -L 9998:/tmp/x.sock <收窄過的帳號>@<主機>   # 轉到 Unix socket�
 echo ls | sftp <收窄過的帳號>@<主機>                # 失敗
 ```
 
-`--host` 與 TLS 那一段留給 [#1547](https://github.com/DemianLi/nexus-agent/issues/1547)；到時「把 port 的可達範圍限制在需要它的內網段」（dsh 的 `public-deployments.zh.md` 也這樣要求）也要寫進來。
+自己綁內網位址的部署照〈[直接綁內網位址（`--host` 加 TLS）](#直接綁內網位址--host-加-tls)〉，那一節也寫了怎麼把 port 的可達範圍限制在需要它的內網段。
 
 ### 7. 全開權限模式
 
@@ -1216,7 +1216,7 @@ server {
 - **剝掉前綴**：serve 只認根路徑。`proxy_pass` 結尾的 `/` 把 `/nexus/threads` 變成 `/threads`。
 - **Host 原樣轉**：serve 拿它比 `--trusted-host`。要用 `$http_host`：`$host` 會丟掉 port，跟瀏覽器送的 `Origin` 對不上，每個 API 請求都會被 403。
 - **轉 WebSocket**：獨立頁面的下行走 `/threads/mux`，元件的走 `/embed/threads/mux`。nginx 1.30.6 的 `proxy_http_version` 預設已經是 1.1，舊版是 1.0，所以範本明寫。
-- **改 cookie**：serve 發的會話 cookie 是 `Path=/`、沒有 `Secure`，因為 serve 自己沒有 TLS。代理把 `Path` 改成掛載路徑，再加上 `Secure`。
+- **改 cookie**：serve 發的會話 cookie 是 `Path=/`、沒有 `Secure`：serve 聽 socket 時沒有自己的 TLS，只有 serve 自己的 listener 走 TLS（`--tls-cert`）才帶。代理把 `Path` 改成掛載路徑，再加上 `Secure`。
 - **裸的掛載路徑轉成帶 `/`**：serve 看不到 `/nexus` 這段，補不回來。
 - **本文上限**：nginx 預設只收 1m，serve 收到 300m。不調的話，附件上傳會先被 nginx 回 413。
 
@@ -1307,6 +1307,7 @@ serve --host 10.0.0.7 --port 8787 \
 - **憑證由客戶的內網 CA 簽發，nexus 不產生、不續期**（沒有 ACME、不做 mTLS、不從 HTTP 跳轉到 HTTPS）。換憑證要重啟 serve。憑證的 SAN 要含使用者網址列上打的那個 IP 或名字，否則瀏覽器會擋。
 - 登入網址照常印在啟動輸出：`https://<IP>:<port>/?token=…`。換到的 cookie 帶 `Secure`（只有這條 listener 自己走 TLS 才帶；經代理終止 TLS 的部署由代理加，見〈[放在反向代理後面](#放在反向代理後面)〉）。
 - **信任圍欄**：`Host` 等於綁定的那個 IP（任何 port）放行；其他非 loopback 的名字 403，要用名字連就另外給 `--trusted-host`。`Origin` 與跨站兩道照判，探針與指標走同一道圍欄（〈[探針與指標](#探針與指標)〉）。
+- **把 port 的可達範圍限制在需要它的內網段**：`--host` 只決定綁哪一張網卡，不管誰連得到那個位址。防火牆（主機的或網段邊界的）只放行需要的內網段連 serve 的 port；`--host` 綁的位址要是只有內網段到得了的那一張。
 - 不能配 `--unix-socket`：那條路徑只讓同主機的反向代理連進來，TLS 歸代理。
 
 **怎麼確認**
@@ -1721,7 +1722,7 @@ token **不要放進命令列**（`-H "Authorization: Bearer …"` 的字串會�
 - **不壓什麼**：`text/event-stream`（SSE 下行）與帶 `Content-Range` 的回應。壓縮串流會把逐顆 frame 積在緩衝裡，等於關掉 SSE 的即時性，所以 SSE 一律照原樣送；帶 range 的回應壓了位元組範圍就對不上。探針與 `/metrics` 照同一套規則：因為門檻不生效，抓取端帶 `Accept-Encoding: gzip` 時連只有 `ok` 兩個字的探針本文也會被壓（實測壓成 22 位元組），抓取端不需要這個的話不要帶。
 - **WebSocket 下行另有自己的壓縮開關**，見〈[下行 WebSocket 的壓縮](#下行-websocket-的壓縮)〉。
 - **三個旗標逐欄獨立驗**（同 dsh）：等級超出 0 到 9、門檻不是非負整數、`--compression` 不是 `none`／`gzip` 都是 usage error，在任何檔案寫入之前失敗；沒打開 gzip 時給等級或門檻照收但不生效。
-- **設定走旗標，不走 `cordis.yml` 的列**：listener 的設定（`--port`）本來就是旗標，將來的 `--host` 與 TLS（[#1547](https://github.com/DemianLi/nexus-agent/issues/1547)）也一樣。起動時決定，改了要重啟。
+- **設定走旗標，不走 `cordis.yml` 的列**：listener 的設定（`--port`、`--host`、`--tls-cert`／`--tls-key`，見〈[直接綁內網位址（`--host` 加 TLS）](#直接綁內網位址--host-加-tls)〉）本來就是旗標。起動時決定，改了要重啟。
 - **放在反向代理後面時**（〈[放在反向代理後面](#放在反向代理後面)〉），代理也可以自己壓（nginx 的 `gzip`），跟 `serve` 這一層擇一開就好。
 - **偏離 dsh**：無。形狀照抄 dsh `packages/host/webserver/src/index.ts` 的 `createGzipMiddleware`（`:218-246`）與接在 listener 最外層的做法（`:443-457`），只是載體從 Cordis 的 `WebServer` 服務換成 `wire-server.ts`。
 

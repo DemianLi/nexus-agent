@@ -284,7 +284,7 @@ describe('旗標在綁 port 與寫檔之前就拒絕', () => {
     expect(() => parseServeArgs(argv)).toThrow(message);
   });
 
-  it('runServe 拒絕時 harness home 底下沒有新檔，也沒有聽任何 port', async () => {
+  it('runServe 拒絕時 harness home 底下沒有新檔', async () => {
     const home = tempDir('nx-home-');
     const before = readdirSync(home);
 
@@ -391,7 +391,7 @@ describe('真行程', () => {
     await expect(httpGet(origin.replace('https:', 'http:'))).rejects.toThrow();
   }, 90_000);
 
-  it('cert 與 key 不成對：行程以非 0 結束，沒有印出任何網址', async () => {
+  it('只給 --tls-cert：行程以非 0 結束，沒有印出任何網址', async () => {
     const spawned = spawnServe(['--tls-cert', pki.cert]);
 
     const code = await spawned.exited;

@@ -623,7 +623,7 @@ export interface WireHandlerOptions {
    */
   readonly frontClosing?: (headers: Headers) => boolean;
   /**
-   * 指名的非 loopback authority（`--trusted-host`），交給 `request-trust.ts` 的圍欄。省略就只認 loopback。
+   * 指名的非 loopback authority（`--trusted-host`），交給 `request-trust.ts` 的圍欄。省略就只認 loopback 與綁定的 IP。
    */
   readonly trustedHosts?: readonly string[];
   readonly bindHost?: string;
