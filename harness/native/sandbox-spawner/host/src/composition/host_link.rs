@@ -609,6 +609,40 @@ mod tests {
     }
 
     #[test]
+    fn a_call_too_big_for_one_frame_is_refused_and_a_host_that_stops_reading_pauses_the_sender() {
+        let (mut link, _host) = up("limits");
+        let huge = "z".repeat(MAX_FRAME + 1);
+        assert_eq!(
+            link.call("mcp/client", "call", serde_json::json!({ "params": huge })),
+            Err(HostSendError::TooLarge)
+        );
+        assert_eq!(link.in_flight(), 0, "送不出去的不佔編號");
+        let body = "q".repeat(100 * 1024);
+        let mut sent = 0;
+        let refusal = loop {
+            match link.call("mcp/client", "call", serde_json::json!({ "params": body })) {
+                Ok(_) => sent += 1,
+                Err(err) => break err,
+            }
+            assert!(sent < MAX_IN_FLIGHT, "到上限都沒被擋住");
+        };
+        assert_eq!(refusal, HostSendError::Paused);
+    }
+
+    #[test]
+    fn the_sixty_fifth_call_in_flight_is_refused_as_busy() {
+        let (mut link, _host) = up("busy");
+        for _ in 0..MAX_IN_FLIGHT {
+            link.call("mcp/client", "call", serde_json::json!({}))
+                .unwrap();
+        }
+        assert_eq!(
+            link.call("mcp/client", "call", serde_json::json!({})),
+            Err(HostSendError::Busy)
+        );
+    }
+
+    #[test]
     fn does_not_connect_before_the_token_arrives() {
         let dir = dir("notoken");
         let listener = UnixListener::bind(dir.join("h.sock")).unwrap();

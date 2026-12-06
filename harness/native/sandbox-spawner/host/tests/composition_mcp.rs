@@ -551,3 +551,43 @@ fn without_host_socket_the_four_mcp_methods_do_not_exist() {
         }
     }
 }
+
+#[test]
+fn the_other_payload_mistakes_of_open_and_watch_are_refused_without_asking_the_host() {
+    let mut world = world("payload-checks");
+    let id = world.leaf_call("mcp_open", json!({ "name": "docs", "elicitation": "yes" }));
+    let (_, outcome) = world.leaf_result(id);
+    assert_eq!(outcome.expect_err("型別不對").code, ErrorCode::BadPayload);
+    let id = world.leaf_call(
+        "mcp_call",
+        json!({ "binding": 1, "method": "m", "params": 5 }),
+    );
+    let (_, outcome) = world.leaf_result(id);
+    assert_eq!(
+        outcome.expect_err("params 不是文字").code,
+        ErrorCode::BadPayload
+    );
+    let (binding, _) = world.open_binding("docs");
+    let first = world.leaf_call("mcp_watch", json!({ "binding": binding }));
+    let second = world.leaf_call("mcp_watch", json!({ "binding": binding }));
+    let (_, outcome) = world.leaf_result(second);
+    assert_eq!(
+        outcome.expect_err("已經有人在 watch").code,
+        ErrorCode::BadPayload
+    );
+    let _ = first;
+}
+
+#[test]
+fn the_thirty_third_binding_is_refused_as_busy_the_thirty_second_is_let_through() {
+    let mut world = world("max-bindings");
+    for n in 1..=32u64 {
+        let id = world.leaf_call("mcp_open", json!({ "name": format!("s{n}") }));
+        let (_, payload) = world.host.expect_call("open");
+        assert_eq!(payload["name"], json!(format!("s{n}")));
+        let _ = id;
+    }
+    let id = world.leaf_call("mcp_open", json!({ "name": "one-too-many" }));
+    let (_, outcome) = world.leaf_result(id);
+    assert_eq!(outcome.expect_err("太多綁定").code, ErrorCode::Busy);
+}
