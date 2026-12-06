@@ -24,7 +24,6 @@ import { z } from 'zod';
 import { tokenMeterUnit } from './fold.js';
 
 export { applyTokenMeter, initialTokenMeter, tokenMeterUnit, viewTokenMeter } from './fold.js';
-export type { TokenMeterState } from './fold.js';
 
 export type TokenMeterProjectionsHandle = Pick<ProjectionRegistry, 'register'>;
 

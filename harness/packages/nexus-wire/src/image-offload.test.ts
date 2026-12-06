@@ -7,21 +7,10 @@
 import { describe, expect, it } from 'vitest';
 
 import { emptyConversation, reduceAll } from './conversation.js';
+import { dataFrame as frame } from './event-frames.fixture.js';
 import { IMAGE_OFFLOAD } from './image-offload.js';
 import { INBOX } from './inbox.js';
 import type { Event } from './protocol.js';
-
-let seq = 0;
-function frame(method: string, data: unknown): Event {
-  const current = seq++;
-  return {
-    type: 'event',
-    seq: current,
-    event_id: `o:${current}`,
-    method,
-    params: { namespace: [], timestamp: 0, data },
-  } as Event;
-}
 
 const FILE = { type: 'file', attachmentId: `sha256:${'a'.repeat(64)}`, name: 'a.csv', bytes: 3 };
 const image = (letter: string) => ({

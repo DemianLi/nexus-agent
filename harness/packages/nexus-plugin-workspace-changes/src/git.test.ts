@@ -3,26 +3,20 @@
  */
 
 import { existsSync } from 'node:fs';
-import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { chmod, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { GitRunner, resolveGitExecutable } from './git.js';
 import { parseNumstat } from './numstat.js';
+import { tempDirectory } from '../test/temp-directory.test.helper.js';
 
-const cleanup: string[] = [];
-afterEach(async () => {
+afterEach(() => {
   vi.unstubAllEnvs();
-  for (const path of cleanup.splice(0)) await rm(path, { recursive: true, force: true });
 });
 
-async function directory(): Promise<string> {
-  const path = await mkdtemp(join(tmpdir(), 'nexus-wc-git-'));
-  cleanup.push(path);
-  return path;
-}
+const directory = () => tempDirectory('nexus-wc-git-');
 
 /** 一支可執行的 shell 腳本。 */
 async function script(dir: string, name: string, body: string): Promise<string> {

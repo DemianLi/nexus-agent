@@ -48,20 +48,13 @@ import { z } from 'zod';
 import { requestSnapshotsUnit } from './snapshots.js';
 import { trajectoryUnit } from './trajectory.js';
 
-export {
-  applyRequestSnapshots,
-  initialRequestSnapshots,
-  requestSnapshotsUnit,
-} from './snapshots.js';
-export type { RequestSnapshotsState } from './snapshots.js';
+export { requestSnapshotsUnit } from './snapshots.js';
 export {
   applyTrajectory,
   initialTrajectory,
-  trajectoryTurnDetail,
   trajectoryUnit,
   viewTrajectory,
 } from './trajectory.js';
-export type { TrajectoryState } from './trajectory.js';
 
 export type TrajectoryProjectionsHandle = Pick<ProjectionRegistry, 'register'>;
 

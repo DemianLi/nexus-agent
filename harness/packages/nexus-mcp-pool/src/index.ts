@@ -7,8 +7,8 @@
  * @module
  */
 
-export { McpConnectionPool, poolKey } from './pool.js';
-export type { Acquired, McpConnectionPoolOptions, SharedConnection } from './pool.js';
+export { McpConnectionPool } from './pool.js';
+export type { Acquired, McpConnectionPoolOptions } from './pool.js';
 export {
   AUTHORIZATION_HEADER_NAMES,
   CREDENTIAL_REF_PATTERN,
@@ -18,12 +18,7 @@ export {
   redactorFor,
   resolveCredentials,
 } from './credentials.js';
-export type {
-  HostHeaders,
-  McpCredentialUse,
-  McpCredentials,
-  ResolvedCredentials,
-} from './credentials.js';
+export type { McpCredentialUse, McpCredentials, ResolvedCredentials } from './credentials.js';
 export {
   attemptsOn,
   closeGeneration,
@@ -33,21 +28,11 @@ export {
   isSessionExpired,
   openClient,
   probeLiveness,
-  redactedUrl,
   withUrlScrubbing,
 } from './connection.js';
-export type {
-  Attempts,
-  Generation,
-  Listed,
-  ListedGeneration,
-  RequestOptions,
-  SdkClient,
-  ToolCall,
-} from './connection.js';
-export { GENERATION_CLOSE_TIMEOUT_MS, reconnectSchema, Supervisor } from './supervisor.js';
-export type { ReconnectPolicy, SupervisorHooks } from './supervisor.js';
-export { createRedactor, NO_REDACTION, PLACEHOLDER, scrubbedCopy } from './redact.js';
+export type { Attempts, Generation, RequestOptions, SdkClient } from './connection.js';
+export { reconnectSchema, Supervisor } from './supervisor.js';
+export type { ReconnectPolicy } from './supervisor.js';
+export { createRedactor, NO_REDACTION } from './redact.js';
 export type { Redactor } from './redact.js';
-export type { McpHttpTarget, McpServerConfig, McpStdioTarget } from './config.js';
 export { CITE_RESOURCE_LINKS } from './project-content.js';
