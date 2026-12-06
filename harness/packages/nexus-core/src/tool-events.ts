@@ -123,8 +123,8 @@ function errorResult(content: string, options: ErrorResultOptions): ToolMessage 
  * **這是我們的 `toolErrorResult`**。
  * dsh 有兩條政策：拋出來的、與 harness 自己寫的「這次沒生效」帶 `Error: `（工具本體拋錯、核准被拒
  * `:1479-1487`、超時、中止）；作者自己寫的回饋原樣（post-execute `block` `:1738-1745`、`repair.ts`）
- * ——後者走 {@link toolFeedback}。拒絕在 dsh 一律是拋，由註冊表接住渲染；我們回訊息而不拋，
- * 所以渲染落在造訊息的這一處，
+ * ——後者走 {@link toolFeedback}。拒絕在 dsh 一律是拋，由註冊表接住渲染；我們回訊息而不拋
+ * （[#271](https://github.com/DemianLi/nexus-agent/issues/271)），所以渲染落在造訊息的這一處，
  * 圍堵接住拋錯的那條也走這裡。**前綴要進文字**：Chat Completions 的轉換器只送
  * `{ role, tool_call_id, content }`（`@langchain/openai@1.5.10` `converters/completions.js:475-479`），
  * `status` 到不了模型。

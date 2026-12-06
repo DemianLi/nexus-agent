@@ -93,7 +93,8 @@ export function turnStartSource(data: SessionEventMap['turn/start']): MessageSou
 }
 
 /**
- * 人說的一句話在 `HumanMessage` 裡的內容：沒有附件就是那串字（逐位元組不變），有附件就是**附件區塊照選取順序在前、文字在後**（dsh 前端一律送 `[...附件, 文字]`，
+ * 人說的一句話在 `HumanMessage` 裡的內容（[#732](https://github.com/DemianLi/nexus-agent/issues/732)）：沒有附件就是那串字（跟以前
+ * 逐位元組相同），有附件就是**附件區塊照選取順序在前、文字在後**（dsh 前端一律送 `[...附件, 文字]`，
  * `ui-conversation/src/client/service.ts:261-267`）；只有附件、沒有字時不放文字區塊。
  *
  * 存進圖與日誌的是**參照**（{@link attachmentBlock}）；變成模型看得到的字或圖是組請求時的事（`harness/apps/harness` 的

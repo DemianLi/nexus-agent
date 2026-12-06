@@ -1,5 +1,6 @@
 /**
- * 模型回覆撞到輸出上限（`finish_reason` 是 `length`）時，照 dsh 收掉這一步、記成截斷。
+ * 模型回覆撞到輸出上限（`finish_reason` 是 `length`）時，照 dsh 收掉這一步、記成截斷
+ * （[#433](https://github.com/DemianLi/nexus-agent/issues/433)）。
  *
  * ## 不攔的話會怎樣
  *

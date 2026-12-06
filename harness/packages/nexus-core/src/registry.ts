@@ -708,7 +708,7 @@ export interface BoundPluginLogger {
 }
 
 /**
- * `logger` 通道：外掛在 `apply` 裡**交出一句給人看的話**，
+ * `logger` 通道：外掛在 `apply` 裡**交出一句給人看的話**（[#751](https://github.com/DemianLi/nexus-agent/issues/751)），
  * 照 dsh 的 `ctx.logger`。例子是 MCP 連不上：那一列照樣掛上、那台伺服器沒有工具，要讓人知道。
  *
  * **誰說的在 `apply` 那一刻定下來**，同其他註冊點：沒有 origin 就講不出是誰說的，所以 {@link PluginLogger.warn} 只收
@@ -976,8 +976,8 @@ export type SessionLookup =
  * [#455](https://github.com/DemianLi/nexus-agent/issues/455)）。兩者的正確答案相反：前者
  * 要真的不掛，後者要維持內建預設。少了這個視圖，兩者在 `services.get()` 眼中一模一樣。
  *
- * **dsh 沒有這第三態，所以這是登記過的偏離**：
- * 它的 `boot()` 只有一個
+ * **dsh 沒有這第三態，所以這是登記過的偏離**
+ * （[#456](https://github.com/DemianLi/nexus-agent/issues/456)）：它的 `boot()` 只有一個
  * 來源——設定樹，條目不在就是不掛（`fs-observation-policy` 的檔頭逐字：“Without this
  * plugin, tools retain the bare provider's unconditional mutation behavior”）。我們的
  * {@link ./fold.ts | foldRegistry} 同時是公開的程式介面而且帶內建預設，於是多出一態。
@@ -1224,8 +1224,7 @@ export interface PickBoundOptions {
  *
  * - 一筆都沒有：`not-attached`。
  * - 只有一筆：**預設不看 `thread_id`**，與逐條 thread 之前逐位元組相同（手搭的測試呼叫沒有它，相容層的 `registry.sessions.forCall` 也是這個預設）。
- *   行程級的查找（宿主的 `ThreadSessions`）傳 {@link PickBoundOptions.verifySingle}：這時**帶了 `thread_id` 而那一筆不擁有它**就回 `ambiguous`
- *   ——行程裡別條 thread 剛好只剩這一筆，不代表這次呼叫屬於它（一條 thread
+ *   行程級的查找（宿主的 `ThreadSessions`）傳 {@link PickBoundOptions.verifySingle}：這時**帶了 `thread_id` 而那一筆不擁有它**就回 `ambiguous`——行程裡別條 thread 剛好只剩這一筆，不代表這次呼叫屬於它（一條 thread
  *   收尾途中還在跑的工具、`thread_id` 認得出主人的呼叫都會碰到）。**沒帶 `thread_id` 的呼叫照舊挑那一筆**：它認不出主人，也就沒有東西可核對。
  * - 多筆：依 {@link callThreadId} 挑「有一份日誌的 id 等於它」的恰好一筆；沒帶 `thread_id`、沒有任何一筆認得、不只一筆認得，
  *   一律 `ambiguous`——寧可明說也不猜（猜錯是一條 thread 的工具寫進另一條 thread 的日誌，靜默的）。

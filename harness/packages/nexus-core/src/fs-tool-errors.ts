@@ -22,7 +22,8 @@
  * （`tool-fs/src/sandbox.ts:124-130`），其餘檔案失敗照樣是 `isError`。**範圍照抄**：每一種 backend
  * 錯誤都是錯誤；fence 拒絕帶 `FS_SANDBOX_DENIED`，自己實作的 `read`／`edit`／`write` 失敗帶 `FS_NOT_FOUND` 等七個原因碼
  * （{@link noteFsError}，#1563）。其餘（基座的 `ls`／`glob`／`delete`）仍沒有碼，要分得解析基座的措辭。**文字只補
- * `Error: `**：照 dsh 的 `toolErrorResult` 補上前綴，
+ * `Error: `**：原本是一字不變（[#271](https://github.com/DemianLi/nexus-agent/issues/271)），
+ * [#318](https://github.com/DemianLi/nexus-agent/issues/318) 照 dsh 的 `toolErrorResult` 補上前綴，
  * 基座自己已經寫成錯誤的那幾句不補（見 {@link fsToolErrorsListener}）。
  *
  * **碼不只給基座的檔案工具**（[#316](https://github.com/DemianLi/nexus-agent/issues/316)）：dsh 的註冊表

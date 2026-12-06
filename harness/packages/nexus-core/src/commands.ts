@@ -18,8 +18,8 @@
  * 這個文法收不收，全是 handler 的決定，收不下就回 `error`。
  *
  * **dsh 的 `agent`（「收到命令的那個 agent」）在我們這裡對應 {@link CommandInvocation.sessionLog}**。
- * 執行器本來就持有那份日誌（`command/run` 寫的就是它），所以照 dsh 讓執行器把它交給 handler，每個需要日誌的命令不必再各自追一遍；
- * 靠 `apply` 的閉包找日誌，前提是「一份 registry 只接一份日誌」，那只有每個 plugin 自己過濾 root 才成立。
+ * 執行器本來就持有那份日誌（`command/run` 寫的就是它）。靠 `apply` 的閉包找日誌，前提是「一份 registry 只接一份日誌」，
+ * 那只有每個 plugin 自己過濾 root 才成立。所以照 dsh 讓執行器把它交給 handler，每個需要日誌的命令不必再各自追一遍。
  *
  * @see [#118](https://github.com/DemianLi/nexus-agent/issues/118)
  */
