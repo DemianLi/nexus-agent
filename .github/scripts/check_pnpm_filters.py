@@ -6,20 +6,16 @@ from __future__ import annotations
 
 import json
 import re
-import subprocess
 import sys
 from pathlib import Path
+
+from project_paths import tracked
 
 ROOT = Path(__file__).resolve().parents[2]
 FLAG = '--fail-if-no-match'
 FILTER = re.compile(r'(?<![\w-])(--filter(?![\w-])|--filter=|-F(?=[ =]))')
 SELF_FLAGGING = 'typecheck.sh'
 TYPECHECK_SCRIPT = '.github/scripts/typecheck.sh'
-
-
-def tracked(root: Path) -> list[str]:
-    out = subprocess.run(['git', 'ls-files', '-z'], cwd=root, capture_output=True, check=True).stdout
-    return [p for p in out.decode('utf-8').split('\0') if p]
 
 
 def targets(paths: list[str]) -> list[str]:

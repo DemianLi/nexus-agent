@@ -49,7 +49,7 @@ import {
   spawnerCrateProblems,
   spawnerLockedCrates,
 } from './release/spawner.js';
-import { ROOT } from './workspace-packages.js';
+import { ROOT, parseYaml, workspaceMemberGlobs } from './workspace-packages.js';
 
 export const OUT = 'THIRD_PARTY_NOTICES.md';
 
@@ -133,24 +133,15 @@ function readJson<T>(path: string): T {
   return JSON.parse(readFileSync(path, 'utf8')) as T;
 }
 
-/** `yaml` 是 harness/apps/harness 的相依，不在根 `node_modules`：從 harness 的位置解（同 `harness/scripts/release/payload.ts`）。 */
-const parseYaml = (
-  createRequire(join(ROOT, 'harness/apps/harness/package.json'))('yaml') as {
-    parse: (text: string) => unknown;
-  }
-).parse;
-
 /** `pnpm-workspace.yaml` 宣告的成員 glob：新增一個區域那天就會被讀到，不在這裡另列。 */
 function workspaceMembers(): string[] {
-  const declared = (
-    parseYaml(readFileSync(join(ROOT, 'pnpm-workspace.yaml'), 'utf8')) as { packages?: unknown }
-  ).packages;
-  if (!Array.isArray(declared) || declared.length === 0) {
+  const declared = workspaceMemberGlobs();
+  if (declared.length === 0) {
     throw new Error(
       'gen-third-party-notices：pnpm-workspace.yaml 沒有宣告成員，推不出 manifest 集合。',
     );
   }
-  return declared.map(String);
+  return declared;
 }
 
 /** 每一份 workspace manifest（以 repo 相對路徑為鍵，分隔符一律 `/`）與所有 workspace 套件名。 */

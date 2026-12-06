@@ -10,7 +10,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { ROOT } from '../workspace-packages.js';
+import { ROOT, workspaceMemberGlobs } from '../workspace-packages.js';
 
 /** 一份參與發版的 manifest。 */
 export interface ReleaseMember {
@@ -25,24 +25,6 @@ export interface ReleaseMember {
 /** 不參與發版的 workspace 群組：照 `pnpm-workspace.yaml` 的寫法。 */
 export const EXCLUDED_GROUPS: readonly string[] = ['harness/vendor/*'];
 
-/** `pnpm-workspace.yaml` 的 `packages:` 清單。 */
-function workspaceGroups(root: string): string[] {
-  const text = readFileSync(join(root, 'pnpm-workspace.yaml'), 'utf8');
-  const groups: string[] = [];
-  let inPackages = false;
-  for (const line of text.split('\n')) {
-    if (/^packages:\s*$/.test(line)) {
-      inPackages = true;
-      continue;
-    }
-    if (!inPackages) continue;
-    const item = /^\s+-\s+['"]?([^'"#\s]+)['"]?\s*(#.*)?$/.exec(line);
-    if (item !== null) groups.push(item[1]!);
-    else if (/^\S/.test(line)) break;
-  }
-  return groups;
-}
-
 /**
  * 盤點發版成員：根與 workspace 每個套件（扣掉 {@link EXCLUDED_GROUPS}）的 `package.json`。
  *
@@ -52,7 +34,7 @@ function workspaceGroups(root: string): string[] {
  */
 export function releaseMembers(root: string = ROOT): ReleaseMember[] {
   const paths = ['package.json'];
-  for (const group of workspaceGroups(root)) {
+  for (const group of workspaceMemberGlobs(root)) {
     if (EXCLUDED_GROUPS.includes(group)) continue;
     if (!group.endsWith('/*')) {
       if (existsSync(join(root, group, 'package.json'))) paths.push(`${group}/package.json`);

@@ -30,13 +30,12 @@
 
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { join } from 'node:path';
 
 import parseSpdx from 'spdx-expression-parse';
 
 import { isPermissive, isReviewedNonPermissive } from '../gen-third-party-notices.js';
-import { ROOT } from '../workspace-packages.js';
+import { ROOT, parseYaml } from '../workspace-packages.js';
 import { SBOM_FILE, installedPackage } from './payload.js';
 import {
   RUST_STD_COPYRIGHT,
@@ -49,13 +48,6 @@ import {
   runtimeCrates,
   rustChannel,
 } from './spawner.js';
-
-/** `yaml` 是 harness/apps/harness 的相依，不在根 `node_modules`：從 harness 的位置解（同 `payload.ts`）。 */
-const parseYaml = (
-  createRequire(join(ROOT, 'harness/apps/harness/package.json'))('yaml') as {
-    parse: (text: string) => unknown;
-  }
-).parse;
 
 /** 閉包自己的 lockfile：`pnpm deploy` 寫在虛擬庫裡，跟著產物出貨。 */
 export const CLOSURE_LOCKFILE = 'node_modules/.pnpm/lock.yaml';

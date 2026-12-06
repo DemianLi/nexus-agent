@@ -8,7 +8,7 @@ import {
   reduceConversation,
 } from './conversation.js';
 import type { ConversationState } from './conversation.js';
-import { INBOX } from './inbox.js';
+import { ROOT, completed, frame, reply, running, said } from './event-frames.fixture.js';
 import type { Event } from './protocol.js';
 
 /**
@@ -16,45 +16,9 @@ import type { Event } from './protocol.js';
  * `trackReplyTails`（#267 的 Q7）搬進折疊器：即時與歷史走同一條，一次折完的歷史也逐顆過。
  */
 
-const ROOT = ['model_request:1'];
 const SUB = ['tools:t1', 'model_request:2'];
-
-let seq = 0;
-function frame(method: string, namespace: readonly string[], data: unknown): Event {
-  const current = seq++;
-  return {
-    type: 'event',
-    seq: current,
-    event_id: `t:${current}`,
-    method,
-    params: { namespace, timestamp: 0, data },
-  } as Event;
-}
-
-const running = () => frame('lifecycle', [], { event: 'running', graph_name: 'root' });
-const completed = () => frame('lifecycle', [], { event: 'completed', graph_name: 'root' });
 const stopped = () =>
   frame('lifecycle', [], { event: 'failed', graph_name: 'root', aborted: true });
-
-function reply(
-  id: string,
-  text: string,
-  namespace: readonly string[] = ROOT,
-  finish = true,
-): Event[] {
-  return [
-    frame('messages', namespace, { event: 'message-start', id: `run-${id}`, run_id: id }),
-    frame('messages', namespace, {
-      event: 'content-block-delta',
-      index: 0,
-      delta: { type: 'text-delta', text },
-      run_id: id,
-    }),
-    ...(finish
-      ? [frame('messages', namespace, { event: 'message-finish', reason: 'stop', run_id: id })]
-      : []),
-  ];
-}
 
 /**
  * 帶推理的一則，講完了。**照順序逐顆建**：frame 的 seq 在建的當下編，插隊的那顆會讓後面的被當成 seq 退回去丟掉，
@@ -110,10 +74,7 @@ const events = (list: readonly Event[]): Step[] =>
  * {@link reasoned}：拖到走的時候才建，seq 會排到後面那串之後，被當成退回去的丟掉。
  */
 const human = (text: string): Step => {
-  const claimed = frame('custom', [], {
-    name: INBOX,
-    payload: { items: [], claimed: { id: `q-${seq}`, text } },
-  });
+  const claimed = said(text);
   return (state) => reduceConversation(state, claimed);
 };
 

@@ -18,6 +18,7 @@
 
 import type { ToolVariant } from '@/features/tool/adapter';
 import { isKnown, rowOf, titleOf } from '@/features/tool/tools';
+import { capHeadEnd } from '@/shared/lib/tool-output';
 
 export type { ToolVariant };
 
@@ -55,14 +56,8 @@ function firstLine(text: string): string {
   const newline = text.indexOf('\n');
   const line = newline === -1 ? text : text.slice(0, newline);
   if (line.length <= SUMMARY_MAX_CHARS) return line;
-  const end = isHighSurrogate(line.charCodeAt(SUMMARY_MAX_CHARS - 1))
-    ? SUMMARY_MAX_CHARS - 1
-    : SUMMARY_MAX_CHARS;
+  const end = capHeadEnd(line, SUMMARY_MAX_CHARS);
   return `${line.slice(0, end)}…`;
-}
-
-function isHighSurrogate(code: number): boolean {
-  return code >= 0xd800 && code <= 0xdbff;
 }
 
 /** 收合時那一行的摘要。表上有專屬摘要的先用它（`copy_file` 寫成「來源 → 目的」）；其餘照類別挑欄位，挑不到就拿第一個字串值，再不行就是參數原文的第一行。 */

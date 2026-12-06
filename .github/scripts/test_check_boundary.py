@@ -9,13 +9,7 @@ from pathlib import Path
 
 import check_boundary
 from check_boundary import check, check_plugin_imports, empty_scans, main, plugin_values, string_literals
-
-
-def tree(root: Path, files: dict[str, str]) -> None:
-    for path, text in files.items():
-        p = root / path
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(text, encoding='utf-8')
+from testsupport import write
 
 
 def run(files: dict[str, str], exemptions: tuple = ()) -> list[str]:
@@ -23,7 +17,7 @@ def run(files: dict[str, str], exemptions: tuple = ()) -> list[str]:
     check_boundary.EXEMPTIONS = exemptions
     try:
         with tempfile.TemporaryDirectory() as d:
-            tree(Path(d), files)
+            write(Path(d), files)
             return check(Path(d))
     finally:
         check_boundary.EXEMPTIONS = original
@@ -32,7 +26,7 @@ def run(files: dict[str, str], exemptions: tuple = ()) -> list[str]:
 class EmptyScanTest(unittest.TestCase):
     def scans(self, files: dict[str, str]) -> list[str]:
         with tempfile.TemporaryDirectory() as d:
-            tree(Path(d), files)
+            write(Path(d), files)
             return empty_scans(Path(d))
 
     def test_all_three_directories_with_code_pass(self) -> None:
@@ -265,7 +259,7 @@ class PluginImportTest(unittest.TestCase):
         check_boundary.PLUGIN_ALLOWLIST = allow
         try:
             with tempfile.TemporaryDirectory() as d:
-                tree(Path(d), files)
+                write(Path(d), files)
                 return check_plugin_imports(Path(d))
         finally:
             check_boundary.PLUGIN_ALLOWLIST = original

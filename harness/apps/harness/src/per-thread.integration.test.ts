@@ -80,7 +80,7 @@ import {
   PROTOCOL_VERSION,
   takeFrames,
 } from './supervisor-protocol.js';
-import { signalPid } from './test-pids.fixture.js';
+import { signalPid } from '@nexus/core/src/test-pids.fixture.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
 const temps = useTempDirs();

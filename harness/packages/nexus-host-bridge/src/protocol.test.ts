@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
+import { PairFrameReader } from './pair-protocol.js';
 import {
   FrameReader,
   HOST_ERROR_CODES,
@@ -172,11 +173,14 @@ describe('encodeClientMessage 只送宿主解得開的', () => {
   });
 });
 
-describe('FrameReader', () => {
+describe.each([
+  ['FrameReader', FrameReader],
+  ['PairFrameReader', PairFrameReader],
+])('%s', (_name, Reader) => {
   it('一框拆成好幾段送來也湊得齊，一段裡有兩框也都切得出來', () => {
     const one = frame(Buffer.from('{"a":1}'));
     const two = frame(Buffer.from('{"b":2}'));
-    const reader = new FrameReader();
+    const reader = new Reader();
     expect(reader.push(one.subarray(0, 3))).toEqual([]);
     expect(reader.push(Buffer.concat([one.subarray(3), two])).map(String)).toEqual([
       '{"a":1}',

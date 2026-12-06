@@ -37,7 +37,7 @@ import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { historyFrames } from './conversation-history.js';
 import { ScriptedChatModel } from './scripted-model.js';
-import { humanChannelPlugin, shippedPlugins } from './fixtures.js';
+import { humanChannelPlugin, shippedPlugins, until, isRootDone } from './fixtures.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
 import { DEFAULT_TOOL_TEXT_MAX_BYTES } from './settings/tool-text.js';
@@ -86,20 +86,6 @@ const ASK = {
   args: { questions: [{ id: 'day', question: '哪一天？' }] },
 };
 
-const isRootDone = (frame: Event): boolean =>
-  frame.method === 'lifecycle' &&
-  frame.params.namespace.length === 0 &&
-  (frame.params.data as { graph_name?: unknown }).graph_name === 'root' &&
-  ['completed', 'failed'].includes(String((frame.params.data as { event?: unknown }).event));
-
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
-
 /** root 的卡，`名字:狀態`。 */
 function rootCards(state: ConversationState): string[] {
   return state.entries
@@ -143,7 +129,7 @@ async function stopForInput(
   })();
 
   await pump.submit({ kind: 'message', text: '動手' });
-  await until(() => frames.some(isRootDone));
+  await until(() => frames.some(isRootDone), 5000);
   await pump.whenIdle();
 
   const history = historyFrames(pump.sessionLog.events, DEFAULT_TOOL_TEXT_MAX_BYTES, {

@@ -5,8 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { ThreadList } from '@/features/threads/list';
 import { SidebarProvider } from '@/components/ui/sidebar';
-import type { ThreadDirectory } from '@/features/threads/use-directory';
-import type { ThreadManagement } from '@/features/threads/management';
+import { fakeDirectory, fakeManagement } from '@/test/thread-fixtures';
 
 /**
  * 下面兩件事任一件發生，會話一多，串流每一格都要重畫整張清單：每一列各掛一份選單與確認框、外層重畫時列跟著重畫。
@@ -43,31 +42,8 @@ const ITEMS: ThreadSummary[] = Array.from({ length: COUNT }, (_, index) => ({
   blank: false,
   title: `會話 ${index}`,
 }));
-const DIRECTORY: ThreadDirectory = {
-  listing: { kind: 'ok', result: { items: ITEMS, unreadable: 0 } },
-  statusOf: () => undefined,
-  blankOf: (item) => item.blank,
-  refresh: () => undefined,
-  placeholders: [],
-  addPlaceholder: () => undefined,
-  pushedSets: {},
-  loadMore: () => undefined,
-  loadingMore: false,
-  ensureRows: () => undefined,
-  findTitles: () => Promise.resolve(undefined),
-  removals: 0,
-};
-const settled = async () => undefined;
-const MANAGEMENT: ThreadManagement = {
-  pinnedIds: [],
-  archivedIds: new Set(),
-  titles: new Map(),
-  onPin: settled,
-  onUnpin: settled,
-  onArchive: settled,
-  onUnarchive: settled,
-  onRename: settled,
-};
+const DIRECTORY = fakeDirectory(ITEMS);
+const MANAGEMENT = fakeManagement();
 
 let rerenderParent: () => void = () => undefined;
 

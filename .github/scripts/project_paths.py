@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import subprocess
 from collections.abc import Callable
+from pathlib import Path
 
 HARNESS_DIR = 'harness'
 WEB_DIR = 'web'
@@ -8,6 +10,11 @@ WEB_DIR = 'web'
 LEGACY_SOURCE_ROOTS = ('apps', 'packages', 'native', 'vendor', 'scripts')
 OTHER_ROOTS = ('docs', 'licenses', '.github', '.agents', '.claude', 'references')
 SOURCE_SUFFIXES = ('.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.rs')
+
+
+def tracked(root: Path) -> list[str]:
+    out = subprocess.run(['git', 'ls-files', '-z'], cwd=root, capture_output=True, check=True).stdout
+    return [p for p in out.decode('utf-8').split('\0') if p]
 
 
 def canonical(path: str) -> str:

@@ -17,6 +17,7 @@ import type { SidebarLayout } from '@/shared/right-sidebar/layout';
 import { Script } from '@/test/conversation-frames';
 import { memoryStorage, WithRightSidebar } from '@/test/right-sidebar';
 import { call, digest, turn, view, withTrajectory } from '@/test/trajectory-fixtures';
+import { stubNarrowScreen } from '@/test/narrow-screen';
 
 const scrolled: Element[] = [];
 
@@ -247,16 +248,7 @@ const settle = () =>
 
 describe('窄螢幕抽屜：關掉後焦點交回按下去的那顆（#1034）', () => {
   beforeEach(() => {
-    vi.stubGlobal(
-      'matchMedia',
-      (query: string) =>
-        ({
-          matches: true,
-          media: query,
-          addEventListener: () => {},
-          removeEventListener: () => {},
-        }) as unknown as MediaQueryList,
-    );
+    stubNarrowScreen();
   });
 
   it.each([

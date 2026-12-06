@@ -20,7 +20,7 @@ import { HARNESS_HOME_ENV } from './harness-home.js';
 import { toAgentInvocation } from './messages.js';
 import { loadDefaultPlugins } from './plugin-config.js';
 import type { ScriptedChatModel } from './scripted-model.js';
-import { signalPid } from './test-pids.fixture.js';
+import { signalPid } from '@nexus/core/src/test-pids.fixture.js';
 import { seedHomePatch } from './plugin-journal.fixture.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';

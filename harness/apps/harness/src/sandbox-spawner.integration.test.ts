@@ -24,7 +24,7 @@ import type { SandboxMode } from './contained-backend.js';
 import { resolveRgPath } from './rg-path.js';
 import { ripgrepReadRoots } from './ripgrep-sandbox.js';
 import { SpawnerSupervisor } from './sandbox-spawner-client.js';
-import { signalPid } from './test-pids.fixture.js';
+import { signalPid } from '@nexus/core/src/test-pids.fixture.js';
 import { directToolLauncher } from './tool-process.js';
 import type { ToolLauncher, ToolRequest } from './tool-process.js';
 

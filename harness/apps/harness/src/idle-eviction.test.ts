@@ -45,7 +45,7 @@ import {
 } from './idle-eviction.fixture.js';
 import type { Rig } from './idle-eviction.fixture.js';
 import { PNG_7X5 } from './image-fixtures.js';
-import { signalPid, pidsOf } from './test-pids.fixture.js';
+import { signalPid, pidsOf } from '@nexus/core/src/test-pids.fixture.js';
 
 let handlers: Rig[] = [];
 function track(r: Rig): Rig {

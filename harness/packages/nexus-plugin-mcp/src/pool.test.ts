@@ -5,7 +5,6 @@
  * 退避的逐毫秒判準在 [`supervisor.test.ts`](../../nexus-mcp-pool/src/supervisor.test.ts)；serve 上的行程數在 harness 的 `mcp-shared-connection.test.ts`。
  */
 
-import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,6 +12,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CHANNEL_SERVICE, createHostServicesPlugin } from '@nexus/core';
 import { loadPlugins, mcpEntry } from './load-with-adapter.js';
+import { pidsOf } from '@nexus/core/src/test-pids.fixture.js';
+import { killAll, waitFor } from './test-processes.fixture.js';
 import type { PluginRegistry, PreToolDecision, PreToolListener } from '@nexus/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { RELEASE_NOTE } from './fixture-tools.js';
@@ -31,39 +32,6 @@ const cleanup: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   for (const step of cleanup.splice(0).reverse()) await step();
 });
-
-/** 命令列含記號的行程；不經 shell（同 `reconnect.test.ts`）。 */
-function pidsOf(marker: string): number[] {
-  try {
-    return execFileSync('pgrep', ['-f', '--', marker])
-      .toString()
-      .split('\n')
-      .filter(Boolean)
-      .map(Number);
-  } catch {
-    return [];
-  }
-}
-
-const killAll = (pids: number[]) => {
-  for (const pid of pids) {
-    if (!(Number.isInteger(pid) && pid > 1))
-      throw new RangeError(`不是可以送訊號的 pid：${String(pid)}`);
-    try {
-      process.kill(pid, 'SIGKILL');
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
-    }
-  }
-};
-
-async function waitFor(check: () => Promise<boolean> | boolean, ms = 10_000): Promise<void> {
-  const start = Date.now();
-  while (!(await check())) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-}
 
 /** 一份池，測試結束時關；`logged` 是池的日誌（serve 給伺服器日誌），`errors` 是 dsh 寫成 error 級的那幾句。 */
 function pool(extra: Pick<McpConnectionPoolOptions, 'firstAcquireWaitMs'> = {}): {

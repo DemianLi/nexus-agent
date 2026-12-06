@@ -103,29 +103,9 @@ import {
   PolicyNoticeLedger,
 } from './policy-notice.js';
 
-export {
-  applyPermissionEvent,
-  createPermissionsUnit,
-  EMPTY_KNOBS,
-  foldPermissionKnobs,
-} from './fold.js';
-export {
-  ASSUMED_APPROVAL,
-  ASSUMED_SANDBOX,
-  CUSTOM_PRESET,
-  DEFAULT_PRESETS,
-  derivePreset,
-  permissionPresetsConfigSchema,
-  specOf,
-} from './presets.js';
-export { assertPresetConfig, buildCatalog, narrowingOf, startPresets } from './start.js';
-export type {
-  PermissionKnobs,
-  PermissionPresetsConfig,
-  PermissionPresetsOptions,
-  PresetSpec,
-  PresetTable,
-} from './presets.js';
+export { DEFAULT_PRESETS } from './presets.js';
+export { buildCatalog, narrowingOf, startPresets } from './start.js';
+export type { PresetTable } from './presets.js';
 
 export type PermissionFsHandle = Pick<FsLookupService, 'forThread' | 'hasContainment'>;
 export type PermissionCommandsHandle = Pick<CommandRegistry, 'register'>;

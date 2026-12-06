@@ -28,7 +28,7 @@ import { mcpRows } from './mcp-rows.fixture.js';
 import { shippedPlugins, wireHandlerOver, wireClientOver } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { WireHandler } from './wire-handler.js';
-import { pidsOf } from './test-pids.fixture.js';
+import { pidsOf } from '@nexus/core/src/test-pids.fixture.js';
 
 const SERVER = fileURLToPath(
   new URL('../../../packages/nexus-plugin-mcp/src/modern-stdio-server.ts', import.meta.url),

@@ -23,6 +23,7 @@ import { axeViolations } from '@/test/axe';
 import { Script } from '@/test/conversation-frames';
 import { memoryStorage, WithRightSidebar } from '@/test/right-sidebar';
 import { RightSidebarToggle } from '@/app/right-sidebar/right-sidebar';
+import { stubNarrowScreen } from '@/test/narrow-screen';
 
 beforeEach(() => {
   vi.stubGlobal('localStorage', memoryStorage());
@@ -315,16 +316,7 @@ describe('觀測分頁：在對話裡定位', () => {
   });
 
   it('1024 以下：先收掉抽屜，再把焦點交給對話裡那一則', async () => {
-    vi.stubGlobal(
-      'matchMedia',
-      (query: string) =>
-        ({
-          matches: true,
-          media: query,
-          addEventListener: () => {},
-          removeEventListener: () => {},
-        }) as unknown as MediaQueryList,
-    );
+    stubNarrowScreen();
     const item = transcriptItem('tool-c1');
     mount(conversation());
     await act(async () => {});
@@ -367,16 +359,7 @@ describe('觀測分頁：無障礙', () => {
     unmount();
     cleanup();
 
-    vi.stubGlobal(
-      'matchMedia',
-      (query: string) =>
-        ({
-          matches: true,
-          media: query,
-          addEventListener: () => {},
-          removeEventListener: () => {},
-        }) as unknown as MediaQueryList,
-    );
+    stubNarrowScreen();
     document.documentElement.classList.add('dark');
     mount(conversation());
     await act(async () => {});
