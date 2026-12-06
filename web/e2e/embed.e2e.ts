@@ -354,7 +354,10 @@ describe('Vue 頁面裡的 <nexus-chat>', () => {
         figures.nth(index).boundingBox(),
         figures.nth(index).getByTestId('figure-image').boundingBox(),
       ]);
-      expect(Math.abs(img!.width - (card!.width - 24))).toBeLessThanOrEqual(1);
+      expect(img!.width).toBeLessThanOrEqual(card!.width + 1);
+      expect(Math.abs(img!.x + img!.width / 2 - (card!.x + card!.width / 2))).toBeLessThanOrEqual(
+        1,
+      );
     }
     await shot(page, 'figure-embed-inline');
     await figures.nth(0).getByRole('button', { name: '「月趨勢」的選項' }).click();

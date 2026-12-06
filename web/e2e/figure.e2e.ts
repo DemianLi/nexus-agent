@@ -85,11 +85,21 @@ describe('回答裡的圖', () => {
       );
     }
     for (const index of [0, 1]) {
-      const [card, image] = await Promise.all([
+      const image = figures.nth(index).getByTestId('figure-image');
+      const [card, box, natural, background] = await Promise.all([
         figures.nth(index).boundingBox(),
-        figures.nth(index).getByTestId('figure-image').boundingBox(),
+        image.boundingBox(),
+        image.evaluate((node: HTMLImageElement) => node.width),
+        figures.nth(index).evaluate((node) => getComputedStyle(node).backgroundColor),
       ]);
-      expect(Math.abs(image!.width - (card!.width - 24))).toBeLessThanOrEqual(1);
+      expect(Math.abs(box!.width - natural)).toBeLessThanOrEqual(1);
+      expect(Math.abs(box!.x + box!.width / 2 - (card!.x + card!.width / 2))).toBeLessThanOrEqual(
+        1,
+      );
+      expect(background).toBe('rgba(0, 0, 0, 0)');
+      expect(await image.evaluate((node) => getComputedStyle(node).backgroundColor)).toBe(
+        'rgba(0, 0, 0, 0)',
+      );
     }
     expect(await page.locator('svg[role="img"][aria-label="月趨勢"]').count()).toBe(0);
     expect(await page.getByText('present', { exact: true }).count()).toBe(0);
@@ -130,6 +140,7 @@ describe('回答裡的圖', () => {
 
   test('點圖開原尺寸對話框', async () => {
     const page = await open();
+    await page.setViewportSize({ width: 420, height: 900 });
     const figure = page.getByTestId('figure').first();
     await figure.waitFor({ timeout: 30_000 });
     await figure.getByRole('button', { name: '看原圖：月趨勢' }).click();

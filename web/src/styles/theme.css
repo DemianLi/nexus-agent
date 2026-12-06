@@ -16,6 +16,9 @@
   --beam-glow: color-mix(in oklab, var(--brand), transparent 40%);
   --beam-glow-size: 28px;
   --beam-pulse-min: 0.55;
+
+  /* 回答裡的圖（#3302）：圖是透明底、墨色字，亮色直接畫在對話底色上，暗色才墊一塊淺色底。 */
+  --figure-paper: transparent;
 }
 
 .dark {
@@ -23,6 +26,7 @@
   --beam-glow: color-mix(in oklab, var(--brand), transparent 70%);
   --beam-glow-size: 24px;
   --beam-pulse-min: 0.3;
+  --figure-paper: oklch(0.97 0 0);
 }
 
 [data-glass='opaque'] {

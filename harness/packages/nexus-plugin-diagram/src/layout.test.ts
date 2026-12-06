@@ -181,3 +181,11 @@ describe.each(REJECTED_SAMPLES)('畫不出來的輸入要拒收並講原因：$n
     if (!result.ok) expect(result.message).toContain(sample.reason);
   });
 });
+
+describe('圖是透明底：不畫紙色底矩形（下載時才補白底）', () => {
+  it.each(SAMPLES.map((s) => [s.name, s] as const))('%s', (_name, sample) => {
+    const result = drawDiagram(sample.type, sample.title, sample.data);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.svg).not.toContain('data-role="background"');
+  });
+});

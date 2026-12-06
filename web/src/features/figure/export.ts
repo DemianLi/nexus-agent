@@ -1,8 +1,8 @@
 /**
  * 把圖匯出成檔案或圖片（#3302）：全在瀏覽器裡做，伺服器不裝瀏覽器或 Playwright。
  *
- * - **svg**：原字串，不經轉換。
- * - **png／jpg**：把 SVG 當 `<img>` 載入、畫進 canvas、`toBlob`。jpg 沒有透明，先鋪一層底色。解析度是顯示的 {@link EXPORT_SCALE} 倍。
+ * - **svg**：補一塊白底（圖在對話裡是透明的）。
+ * - **png／jpg**：把 SVG 當 `<img>` 載入、畫進 canvas、`toBlob`。png 與 jpg 一律先鋪白底。解析度是顯示的 {@link EXPORT_SCALE} 倍。
  * - **複製為圖片**：寫 `image/png` 進剪貼簿。`navigator.clipboard.write` 只在安全來源有（`https`、`localhost`）；
  *   內網用 `http://主機:埠` 連進來沒有，沒有退路（`execCommand` 寫不了圖片），回 `'unavailable'` 由呼叫端講清楚，並指到下載。
  */
@@ -17,8 +17,17 @@ export const EXPORT_SCALE = 2;
 /** 單邊像素上限：瀏覽器的 canvas 太大會靜靜給空白。 */
 export const MAX_CANVAS_SIDE = 8192;
 
-/** jpg 補的底色。 */
-export const JPG_BACKGROUND = 'white';
+/** 匯出與複製補的底色：圖在對話裡是透明底，離開對話的圖（檔案、剪貼簿）一律白底。 */
+export const EXPORT_BACKGROUND = 'white';
+
+/** 在 SVG 最底下補一塊白底；原字串不動，只在開頭標籤與 `<title>` 之後插一個矩形。 */
+export function withBackground(svg: string): string {
+  return svg.replace(
+    /(<svg\b[^>]*>)(<title>.*?<\/title>)?/s,
+    (_, open: string, title: string | undefined) =>
+      `${open}${title ?? ''}<rect x="0" y="0" width="100%" height="100%" fill="${EXPORT_BACKGROUND}"/>`,
+  );
+}
 
 /** 倍率：不讓任何一邊超過 {@link MAX_CANVAS_SIDE}。 */
 export function exportScale(width: number, height: number): number {
@@ -46,7 +55,8 @@ function canvasBlob(canvas: HTMLCanvasElement, type: string, quality?: number): 
 
 /** 轉成指定格式的檔案內容。 */
 export async function figureBlob(svg: string, format: ExportFormat): Promise<Blob> {
-  if (format === 'svg') return new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+  if (format === 'svg')
+    return new Blob([withBackground(svg)], { type: 'image/svg+xml;charset=utf-8' });
   const size = svgSize(svg);
   if (size === undefined) throw new Error('讀不到圖的尺寸');
   const scale = exportScale(size.width, size.height);
@@ -55,10 +65,8 @@ export async function figureBlob(svg: string, format: ExportFormat): Promise<Blo
   canvas.height = Math.max(1, Math.round(size.height * scale));
   const context = canvas.getContext('2d');
   if (context === null) throw new Error('這個瀏覽器不能畫圖');
-  if (format === 'jpg') {
-    context.fillStyle = JPG_BACKGROUND;
-    context.fillRect(0, 0, canvas.width, canvas.height);
-  }
+  context.fillStyle = EXPORT_BACKGROUND;
+  context.fillRect(0, 0, canvas.width, canvas.height);
   const image = await loadImage(svgDataUrl(svg));
   context.drawImage(image, 0, 0, canvas.width, canvas.height);
   return format === 'png'

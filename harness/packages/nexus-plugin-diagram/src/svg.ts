@@ -113,7 +113,6 @@ export function frame(
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(width)} ${n(height)}" width="${n(width)}" height="${n(height)}" ` +
     `font-family="${esc(THEME.fontFamily)}" role="img" aria-label="${esc(title)}">` +
     el('title', {}, esc(title)) +
-    el('rect', { x: 0, y: 0, width, height, fill: THEME.paper, 'data-role': 'background' }) +
     head +
     body +
     foot +

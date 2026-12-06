@@ -5,6 +5,8 @@ import { CONTENT_TOP, el, frame, n, text, titleWidth } from './svg.js';
 import { THEME } from './theme.js';
 import { textWidth, wrapText } from './text.js';
 
+const HOLE = 44;
+
 export const pieSchema = z.object({
   items: z
     .array(z.object({ label: z.string().min(1), value: z.number().positive() }))
@@ -42,11 +44,14 @@ export function renderPie(title: string, data: PieData): string {
     const sweep = (item.value / total) * Math.PI * 2;
     const color = THEME.series[i % THEME.series.length]!;
     if (data.items.length === 1) {
-      parts.push(el('circle', { cx, cy, r, fill: color, 'data-role': 'slice' }));
+      const ring = `M${n(cx - r)} ${n(cy)} A${r} ${r} 0 1 1 ${n(cx + r)} ${n(cy)} A${r} ${r} 0 1 1 ${n(cx - r)} ${n(cy)} Z M${n(cx - HOLE)} ${n(cy)} A${HOLE} ${HOLE} 0 1 0 ${n(cx + HOLE)} ${n(cy)} A${HOLE} ${HOLE} 0 1 0 ${n(cx - HOLE)} ${n(cy)} Z`;
+      parts.push(el('path', { d: ring, fill: color, 'data-role': 'slice' }));
     } else {
       const a1 = angle + sweep;
       const large = sweep > Math.PI ? 1 : 0;
-      const d = `M${n(cx)} ${n(cy)} L${n(cx + r * Math.cos(angle))} ${n(cy + r * Math.sin(angle))} A${r} ${r} 0 ${large} 1 ${n(cx + r * Math.cos(a1))} ${n(cy + r * Math.sin(a1))} Z`;
+      const at = (radius: number, theta: number): string =>
+        `${n(cx + radius * Math.cos(theta))} ${n(cy + radius * Math.sin(theta))}`;
+      const d = `M${at(HOLE, angle)} L${at(r, angle)} A${r} ${r} 0 ${large} 1 ${at(r, a1)} L${at(HOLE, a1)} A${HOLE} ${HOLE} 0 ${large} 0 ${at(HOLE, angle)} Z`;
       parts.push(
         el('path', {
           d,
@@ -59,7 +64,6 @@ export function renderPie(title: string, data: PieData): string {
     }
     angle += sweep;
   });
-  parts.push(el('circle', { cx, cy, r: 44, fill: THEME.paper, 'data-role': 'hole' }));
   let y = CONTENT_TOP + 14;
   data.items.forEach((_, i) => {
     const row = rows[i]!;
