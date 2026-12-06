@@ -554,6 +554,20 @@ jobs:
           NEXUS_SUPERVISOR_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-supervisor
           NEXUS_COMPOSITION_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-composition
           NEXUS_COMPOSITION_HOOKS_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/debug/nexus-composition
+      - name: TEMP-3734 重現迴圈（合併前拿掉）
+        if: always()
+        shell: bash
+        run: |
+          fail=0
+          for i in $(seq 20); do
+            pnpm --filter @nexus/harness --fail-if-no-match exec vitest run src/kernel-tree-commit.integration > "$RUNNER_TEMP/loop-$i.txt" 2>&1 || fail=$((fail+1))
+            grep -E 'Tests ' "$RUNNER_TEMP/loop-$i.txt" || true
+          done
+          echo "TEMP-3734 失敗 $fail / 20"
+          [ "$fail" -eq 0 ]
+        env:
+          NO_COLOR: '1'
+          NEXUS_COMPOSITION_BIN: ${{ github.workspace }}/harness/native/sandbox-spawner/target/${{ env.SPAWNER_TARGET }}/release/nexus-composition
       # 「批次窗口裡那一句搜得到」用 per-thread 再跑一次（#2689）：靠前台搜之前請對話行程排空。只跑這一支，同檔其餘測的是前台搜尋本身，與行程模型無關。
       # 沒設 NEXUS_E2E_PROCESS_MODEL 時照 single 跑、照樣綠，所以 env 要釘；`-t` 篩不到任何一支時 vitest 照樣 exit 0，test_ci_workflow.py 釘住這個名字還在。
       - name: per-thread 跑內容搜尋

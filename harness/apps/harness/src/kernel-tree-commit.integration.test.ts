@@ -91,7 +91,13 @@ describe.skipIf(BIN === undefined)(
         socketPath: one.pairSocket,
         startupDeadlineMs: 20_000,
         register: { tools: [], hooks: [] },
-        methods: kernel.methods(),
+        methods: {
+          ...kernel.methods(),
+          begin: (async (payload: never) => {
+            await new Promise((r) => setTimeout(r, 300));
+            return kernel.methods().begin(payload);
+          }) as never,
+        },
       });
       holder.client = client;
       const leaf: Joined = { root, client, events, calls };
