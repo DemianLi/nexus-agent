@@ -1,5 +1,6 @@
 //! 組合行程連宿主的那一條：帶 `--host-socket` 才有。連上之後送 `hello`（版本與監督行程交的 token），宿主回 `hello` 才算連上；
-//! 之後這一條上沒有呼叫（`mcp.*` 的 handle 歸 #2699 的後續 PR）。
+//! 連上之後這一條上可以發呼叫（[`HostLink::call`]、[`HostLink::cancel`]），宿主的塊與結果由 [`HostLink::take_events`] 交出去（`mcp_port.rs` 用它代葉子發 `mcp/client`）。
+//! 連線斷了，還在跑的呼叫一併作廢，交一筆 [`HostEvent::Down`]；重連之後不自動重發，由擁有的一方決定。
 //!
 //! 宿主不在、拒絕這條連線（`rejected`）、送來解不開的框、斷線，都只記一行，然後退避重連，**不結束行程**：宿主不在模型請求的資料路徑上，
 //! 組合行程照常服務前台與葉子。退避同對話行程：第一次等 [`BACKOFF_START`]，之後每次加倍，最長 [`BACKOFF_MAX`]；收到宿主的 `hello` 之後回到起點。
@@ -9,10 +10,13 @@ use std::os::fd::{FromRawFd, OwnedFd};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use std::collections::HashSet;
+
 use crate::host_protocol::{
-    decode_host_message, encode_client_message, hello, HostMessage, HOST_PROTOCOL_VERSION,
-    MAX_FRAME,
+    decode_host_message, encode_client_message, hello, CallError, ClientMessage, HostMessage, Side,
+    HOST_PROTOCOL_VERSION, MAX_FRAME,
 };
+use crate::json::Value;
 use nexus_sandbox_spawner::supervisor::process::Chan;
 use nexus_sandbox_spawner::sys::pollfd;
 
@@ -22,6 +26,38 @@ pub const BACKOFF_START: Duration = Duration::from_millis(200);
 pub const BACKOFF_MAX: Duration = Duration::from_secs(5);
 /// 送了 `hello` 之後等宿主回 `hello` 最久多久；過了當作這條連線壞了，斷掉重連。
 pub const HELLO_WAIT: Duration = Duration::from_secs(5);
+
+/// 同時最多幾個還沒收到 `result` 的呼叫：宿主一條連線最多 64 個，再多它回 `busy`。
+pub const MAX_IN_FLIGHT: usize = 64;
+/// 排著沒寫出去的到了這麼多位元組，[`HostLink::call`] 回 [`HostSendError::Paused`]。
+pub const SEND_PAUSE: usize = 256 * 1024;
+
+/// 連宿主這條線上發生的事，由 [`HostLink::take_events`] 交出去。
+#[derive(Debug, Clone, PartialEq)]
+pub enum HostEvent {
+    /// 自己發的那一次，串流來的一塊。
+    Chunk { id: u64, payload: Value },
+    /// 自己發的那一次結束了。
+    Result {
+        id: u64,
+        outcome: Result<Value, CallError>,
+    },
+    /// 連上過的線斷了：在這之前沒收到 `result` 的呼叫全部作廢，不會再有它們的塊或結果。
+    Down,
+}
+
+/// 現在發不出去的原因；都不動連線。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostSendError {
+    /// 現在沒有連著宿主。
+    Down,
+    /// 已經有 [`MAX_IN_FLIGHT`] 個呼叫在跑。
+    Busy,
+    /// 排著沒寫出去的到了 [`SEND_PAUSE`]：等一下再試。
+    Paused,
+    /// 編出來超過一框。
+    TooLarge,
+}
 
 enum State {
     /// 沒有連線：`at` 之後再連。
@@ -40,6 +76,12 @@ pub struct HostLink {
     backoff: Duration,
     /// 連上過幾次（含重連）：測試與日誌看得到。
     ups: u32,
+    next_id: u64,
+    /// 發出去、還沒收到 `result` 的呼叫。
+    in_flight: HashSet<u64>,
+    events: Vec<HostEvent>,
+    /// 擁有的一方消化不了了：先不讀宿主送來的，宿主那邊的寫入會被核心擋住，一路擋回 server。
+    read_paused: bool,
 }
 
 impl HostLink {
@@ -50,7 +92,72 @@ impl HostLink {
             state: State::Idle { at: Instant::now() },
             backoff: BACKOFF_START,
             ups: 0,
+            next_id: 1,
+            in_flight: HashSet::new(),
+            events: Vec::new(),
+            read_paused: false,
         }
+    }
+
+    /// 在連著的宿主上發一個呼叫，回這一次的 `id`。結果之後由 [`HostLink::take_events`] 交出去。
+    pub fn call(
+        &mut self,
+        service: &str,
+        method: &str,
+        payload: Value,
+    ) -> Result<u64, HostSendError> {
+        let State::Up { chan } = &mut self.state else {
+            return Err(HostSendError::Down);
+        };
+        if self.in_flight.len() >= MAX_IN_FLIGHT {
+            return Err(HostSendError::Busy);
+        }
+        if chan.queued() >= SEND_PAUSE {
+            return Err(HostSendError::Paused);
+        }
+        let id = self.next_id;
+        let bytes = encode_client_message(&ClientMessage::Call {
+            side: Side::Client,
+            id,
+            service: service.to_string(),
+            method: method.to_string(),
+            payload,
+        });
+        if bytes.len() > MAX_FRAME {
+            return Err(HostSendError::TooLarge);
+        }
+        self.next_id += 1;
+        chan.send(&bytes);
+        self.in_flight.insert(id);
+        Ok(id)
+    }
+
+    /// 自己發的那一次不要了。宿主照樣回它的 `result`（`cancelled` 或已經做完的結果）；已經結束或斷線作廢的不送。
+    pub fn cancel(&mut self, id: u64) {
+        if !self.in_flight.contains(&id) {
+            return;
+        }
+        if let State::Up { chan } = &mut self.state {
+            chan.send(&encode_client_message(&ClientMessage::Cancel {
+                side: Side::Client,
+                id,
+            }));
+        }
+    }
+
+    /// 上一次叫之後累積的事。
+    pub fn take_events(&mut self) -> Vec<HostEvent> {
+        std::mem::take(&mut self.events)
+    }
+
+    /// 擁有的一方消化不了時設 `true`：不讀宿主送來的，也不 poll 讀端；消化得了再設回 `false`。
+    pub fn set_read_paused(&mut self, paused: bool) {
+        self.read_paused = paused;
+    }
+
+    /// 還在跑的呼叫數。
+    pub fn in_flight(&self) -> usize {
+        self.in_flight.len()
     }
 
     /// 收到監督行程的 token：從這一刻起連宿主。token 是十六進位的 ASCII；不是 UTF-8 的不連，記一行。
@@ -89,7 +196,7 @@ impl HostLink {
             State::Idle { .. } => return,
         };
         let (read, write) = chan.poll_fds();
-        if let Some(fd) = read {
+        if let Some(fd) = read.filter(|_| !(self.read_paused && self.is_up())) {
             fds.push(pollfd(fd, libc::POLLIN));
         }
         if let Some(fd) = write {
@@ -118,10 +225,14 @@ impl HostLink {
             }
             State::Up { chan } => {
                 chan.flush();
-                match Self::read(chan) {
-                    Read::Frames(frames) => Next::Up(frames),
-                    Read::Broken(why) => Next::Drop(why),
-                    Read::Quiet => Next::Nothing,
+                if self.read_paused {
+                    Next::Nothing
+                } else {
+                    match Self::read(chan) {
+                        Read::Frames(frames) => Next::Up(frames),
+                        Read::Broken(why) => Next::Drop(why),
+                        Read::Quiet => Next::Nothing,
+                    }
                 }
             }
         };
@@ -205,6 +316,21 @@ impl HostLink {
                     self.drop_link(format!("宿主拒絕這條連線：{reason}"), now);
                     return;
                 }
+                Ok(HostMessage::Chunk {
+                    side: Side::Client,
+                    id,
+                    payload,
+                    ..
+                }) if self.in_flight.contains(&id) => {
+                    self.events.push(HostEvent::Chunk { id, payload });
+                }
+                Ok(HostMessage::Result {
+                    side: Side::Client,
+                    id,
+                    outcome,
+                }) if self.in_flight.remove(&id) => {
+                    self.events.push(HostEvent::Result { id, outcome });
+                }
                 Ok(_) => {}
                 Err(err) => {
                     self.drop_link(format!("宿主送來解不開的訊息：{}", err.0), now);
@@ -218,6 +344,8 @@ impl HostLink {
     fn drop_link(&mut self, why: String, now: Instant) {
         if self.is_up() {
             self.backoff = BACKOFF_START;
+            self.in_flight.clear();
+            self.events.push(HostEvent::Down);
         }
         self.retry_later(why, now);
     }
@@ -388,6 +516,96 @@ mod tests {
         );
         drop(listener);
         assert!(connect_nonblocking(&dir.join("absent.sock")).is_err());
+    }
+
+    fn up(tag: &str) -> (HostLink, UnixStream) {
+        let dir = dir(tag);
+        let listener = UnixListener::bind(dir.join("h.sock")).unwrap();
+        let mut link = HostLink::new(dir.join("h.sock"));
+        link.set_token(b"abc123", Instant::now());
+        link.step(Instant::now());
+        let (mut host, _) = listener.accept().unwrap();
+        read_hello(&mut host);
+        host.write_all(&frame_of(&encode_host_message(&HostMessage::Hello {
+            version: HOST_PROTOCOL_VERSION,
+        })))
+        .unwrap();
+        pump(&mut link, HostLink::is_up);
+        (link, host)
+    }
+
+    #[test]
+    fn a_call_needs_the_link_up_and_its_chunks_and_result_come_back_as_events() {
+        let dir = dir("call-before");
+        let mut link = HostLink::new(dir.join("h.sock"));
+        assert_eq!(
+            link.call("mcp/client", "open", serde_json::json!({})),
+            Err(HostSendError::Down)
+        );
+        let (mut link, mut host) = up("call");
+        let id = link
+            .call("mcp/client", "open", serde_json::json!({ "name": "a" }))
+            .unwrap();
+        assert!(matches!(
+            read_hello(&mut host),
+            ClientMessage::Call { id: got, .. } if got == id
+        ));
+        for message in [
+            HostMessage::Chunk {
+                side: Side::Client,
+                id,
+                seq: 0,
+                payload: serde_json::json!("piece"),
+            },
+            HostMessage::Result {
+                side: Side::Client,
+                id,
+                outcome: Ok(serde_json::json!(null)),
+            },
+        ] {
+            host.write_all(&frame_of(&encode_host_message(&message)))
+                .unwrap();
+        }
+        let mut events = Vec::new();
+        let end = Instant::now() + Duration::from_secs(10);
+        while events.len() < 2 {
+            assert!(Instant::now() < end, "等不到");
+            link.step(Instant::now());
+            events.extend(link.take_events());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(
+            events[0],
+            HostEvent::Chunk {
+                id,
+                payload: serde_json::json!("piece")
+            }
+        );
+        assert!(matches!(&events[1], HostEvent::Result { id: got, outcome: Ok(_) } if *got == id));
+        assert_eq!(link.in_flight(), 0);
+    }
+
+    #[test]
+    fn a_dropped_link_loses_the_calls_in_flight_and_says_so_once() {
+        let (mut link, host) = up("down");
+        link.call("mcp/client", "open", serde_json::json!({}))
+            .unwrap();
+        assert_eq!(link.in_flight(), 1);
+        drop(host);
+        let mut events = Vec::new();
+        let end = Instant::now() + Duration::from_secs(10);
+        while !events.contains(&HostEvent::Down) {
+            assert!(Instant::now() < end, "等不到");
+            link.step(Instant::now());
+            events.extend(link.take_events());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(link.in_flight(), 0);
+        assert_eq!(events.iter().filter(|e| **e == HostEvent::Down).count(), 1);
+        assert_eq!(
+            link.call("mcp/client", "open", serde_json::json!({})),
+            Err(HostSendError::Down)
+        );
     }
 
     #[test]
