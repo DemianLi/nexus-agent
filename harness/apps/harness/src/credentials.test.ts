@@ -393,7 +393,7 @@ describe('解析順序（serve，掛受管檔）：受管檔 > 啟動環境 > �
   });
 });
 
-describe('一次性入口（CLI、eval、spike，不掛受管檔）：啟動環境 > 目前資料夾 .env > home .env（#1540）', () => {
+describe('一次性入口（CLI、eval，不掛受管檔）：啟動環境 > 目前資料夾 .env > home .env（#1540）', () => {
   const oneShot = (inherited: NodeJS.ProcessEnv = {}) =>
     service(inherited, () => undefined, false).credentials;
 

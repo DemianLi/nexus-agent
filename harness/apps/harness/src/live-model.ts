@@ -110,7 +110,7 @@ export const DEFAULT_LIVE_BASE_URL = 'https://integrate.api.nvidia.com/v1';
  * **候選集合綁在帳號上，也綁在時間上**：`GET /models` 列得出來不代表叫得動，同一把 key 幾輪盤點成員就換過。
  *
  * 這是**預設**的 id：`cli:live` / `serve:live` 走 `live-model` 那一列（出貨值與它相同），
- * `spike:live` 直接吃 schema 預設，eval 的尺寸比較則把各道階梯的 id 逐一傳進 {@link createLiveModel}。
+ * eval 直接吃 schema 預設，尺寸比較則把各道階梯的 id 逐一傳進 {@link createLiveModel}。
  *
  * **換它之前**：新的那顆要先量過吃得下 {@link DEFAULT_LIVE_MAX_OUTPUT_TOKENS}，
  * 兩個是綁著的（`settings/live-model.ts` 的檔頭）。
@@ -1577,7 +1577,7 @@ function credentialRejection(
  *
  * @param config - 連線值與型錄（`settings/live-model.ts`）。**必填，沒有預設參數**：
  *   一個預設參數會讓「呼叫端忘了傳」跟「設定就是這個」長得一模一樣。產品路徑（CLI、serve）
- *   傳起動期從清單解出來的那一份；eval 與 spike 手上沒有清單，在自己的入口用 schema 預設，
+ *   傳起動期從清單解出來的那一份；eval 手上沒有清單，在自己的入口用 schema 預設，
  *   eval 只換 `modelId`（見 [`eval/tiers.ts`](./eval/tiers.ts)）——**除了模型 id，取樣設定、
  *   逾時、金鑰來源完全相同**，否則比的不是模型是設定。
  * @param purpose - 這一顆拿來做什麼，見 {@link LiveModelPurpose}。一般的對話請求不帶。
@@ -1600,7 +1600,7 @@ export function createLiveModel(
     readonly attachments?: AttachmentSource;
     /**
      * 全機的模型請求並行閘（`request-gate.ts`）：給了就建帶閘的子類，
-     * 每一次模型呼叫先取名額、結束時還。**只有 serve 給**（一次性 CLI、REPL、eval、spike 不建閘）；全機只有一份，每個建模型的地方
+     * 每一次模型呼叫先取名額、結束時還。**只有 serve 給**（一次性 CLI、REPL、eval 不建閘）；全機只有一份，每個建模型的地方
      * （對話、換模型、背景子代理、標題）都要交同一份，不然那一處的請求不受管。
      */
     readonly requestGate?: RequestGate;
@@ -2186,7 +2186,7 @@ function keyFailureForSdk(error: unknown): unknown {
 }
 
 /**
- * 缺 key 的失敗訊息：指名缺哪一個、去哪裡放。分兩種講法：serve 掛受管檔且它最優先；一次性入口（CLI、eval、spike）不讀受管檔，
+ * 缺 key 的失敗訊息：指名缺哪一個、去哪裡放。分兩種講法：serve 掛受管檔且它最優先；一次性入口（CLI、eval）不讀受管檔，
  * 訊息明說，免得人把 key 只放受管檔、跑 `cli:live` 卻找不到原因。
  */
 function missingKeyMessage(store: boolean, name: string): string {
@@ -2234,7 +2234,7 @@ export interface LiveLaunch {
  * **這不是 fallback。** 每一層都是明說過的來源（順序見 `credentials.ts`）；缺的變數留給
  * {@link createLiveModel} 當場失敗並指名缺哪一個。
  *
- * @param options - `store` **必填**：serve 傳 `true`，受管檔最優先；CLI、eval、spike 傳 `false`，
+ * @param options - `store` **必填**：serve 傳 `true`，受管檔最優先；CLI、eval 傳 `false`，
  *   完全不碰受管檔（不 `stat`、不讀、不檢查，壞檔也不擋），順序是啟動環境 > 目前資料夾 `.env` > harness home `.env`。
  *   `cwd` 是「專案」那一層 `.env` 所在（省略即 `process.cwd()`）；`env` 只用來解 harness home（省略即 `process.env`）。
  *   兩層 `.env` 的值仍寫進 `process.env`；受管檔的值不會。

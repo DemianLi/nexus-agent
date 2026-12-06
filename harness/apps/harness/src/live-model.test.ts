@@ -69,7 +69,7 @@ describe('真實供應商的 key 處理', () => {
     expect(model.clientConfig.baseURL).toBe(DEFAULT_LIVE_BASE_URL);
   });
 
-  it('schema 預設組出來的是預設的那個 id —— spike:live 走這條', () => {
+  it('schema 預設組出來的是預設的那個 id', () => {
     process.env[LIVE_API_KEY_ENV] = 'nvapi-test-value-not-a-real-key';
     expect(createLiveModel(DEFAULTS).model).toBe(DEFAULT_LIVE_MODEL_ID);
   });

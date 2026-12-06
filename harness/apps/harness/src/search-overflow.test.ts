@@ -224,7 +224,7 @@ describe('搜尋結果超過筆數上限時自存全文（#735）', { timeout: 3
   });
 
   describe('存不下照樣成功', () => {
-    it('沒有暫存（eval、spike 那種組裝）：行內前段加一句沒存到，不是錯誤', async () => {
+    it('沒有暫存（eval 那種組裝）：行內前段加一句沒存到，不是錯誤', async () => {
       const { backend } = await workspace(51);
       const { results } = await run([GREP], { backend });
       const text = textOf(results[0]);
