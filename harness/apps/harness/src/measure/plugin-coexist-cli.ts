@@ -1,5 +1,5 @@
 /**
- * 量同一個 plugin 的兩個版本並存（見 `plugin-coexist.ts`）。不進 CI 的只有人手直接跑；`plugin-coexist.test.ts` 在 tsx 子行程裡跑 `verify`。
+ * 量同一個 plugin 的兩個版本並存（見 `plugin-coexist.ts`）。`plugin-coexist.test.ts` 在 tsx 子行程裡跑 `verify`。
  *
  * ```bash
  * # 並存、各被不同 thread 使用、舊版不再被呼叫（四種組合）

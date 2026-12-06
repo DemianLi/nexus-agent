@@ -504,7 +504,7 @@ demian 2026-11-30 先定「由設計量完容量與記憶體之後再選」，�
 
 ## 16. A10 原型（做了什麼、量到什麼、定案或改方向）
 
-位置：原型已從版控移除（demian 2026-12-06 決定，#3735），最後一版在 `52785d5bf` 的 `docs/design/a10-prototype/`，用 `git show 52785d5bf:docs/design/a10-prototype/src/lib.rs` 取回。它是獨立 crate（自己的 `[workspace]`，不相依任何套件，不進出貨）；是設計證據，不是實作。下面的結果表是當時 `cargo run --release` 的輸出，現在不能在 repo 裡重跑。
+位置：原型不在版控裡，最後一版在 `52785d5bf` 的 `docs/design/a10-prototype/`，用 `git show 52785d5bf:docs/design/a10-prototype/src/lib.rs` 取回。它是獨立 crate（自己的 `[workspace]`，不相依任何套件，不進出貨）；是設計證據，不是實作。下面的結果表是當時 `cargo run --release` 的輸出，現在不能在 repo 裡重跑。
 
 **做了什麼**：一個確定性模擬（單一種子決定整個執行，通道抽成佇列，故障由種子注入）。模型裡有一台 Rust 收斂迴圈、8 列有依賴的插件、一個帶世代號的葉子。迴圈下指令（apply、dispose，帶世代號與序號），葉子回報（Applied、Disposed）；隨機事件包含期望樹被改、葉子被殺、葉子被重起、指令與回報被延遲重排、回報被重複送。重起時做一次原子撤除（所有指向舊世代的綁定一起移除）並給新世代號；同一個 fiber 在進行中崩潰累計 3 次就被隔離。
 
