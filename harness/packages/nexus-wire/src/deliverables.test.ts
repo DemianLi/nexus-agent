@@ -12,7 +12,7 @@ import {
   isDeliverableMethod,
 } from './deliverables.js';
 import type { DeliverablesPresentedPayload } from './deliverables.js';
-import { INBOX } from './inbox.js';
+import { completed, frame, reply, running, said } from './event-frames.fixture.js';
 import { commandPath, isRpcMethod } from './protocol.js';
 import type { Event } from './protocol.js';
 
@@ -21,40 +21,6 @@ import type { Event } from './protocol.js';
  * `@nexus/harness` 的 `present-tool.test.ts`：即時與歷史各折出同一格。這裡驗那條路徑製造不出來的：認不得的
  * 名字與形狀、同一個 `callId` 重複、輪尾與狀態不受影響、往前翻頁接得上。
  */
-
-const ROOT = ['model_request:1'];
-
-let seq = 0;
-function frame(method: string, namespace: readonly string[], data: unknown): Event {
-  const current = seq++;
-  return {
-    type: 'event',
-    seq: current,
-    event_id: `t:${current}`,
-    method,
-    params: { namespace, timestamp: 0, data },
-  } as Event;
-}
-
-const running = () => frame('lifecycle', [], { event: 'running', graph_name: 'root' });
-
-/** 人說一句話：線上是 `inbox` 帶 `claimed` 的那一顆，接著才是 root 的 `running`。 */
-const said = (text: string): Event =>
-  frame('custom', [], { name: INBOX, payload: { items: [], claimed: { id: `q-${seq}`, text } } });
-const completed = () => frame('lifecycle', [], { event: 'completed', graph_name: 'root' });
-
-function reply(id: string, text: string): Event[] {
-  return [
-    frame('messages', ROOT, { event: 'message-start', id: `run-${id}`, run_id: id }),
-    frame('messages', ROOT, {
-      event: 'content-block-delta',
-      index: 0,
-      delta: { type: 'text-delta', text },
-      run_id: id,
-    }),
-    frame('messages', ROOT, { event: 'message-finish', reason: 'stop', run_id: id }),
-  ];
-}
 
 function tool(callId: string): Event[] {
   const namespace = [`tools:${callId}`];

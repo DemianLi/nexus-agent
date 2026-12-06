@@ -24,6 +24,7 @@ import os
 import re
 import sys
 import unicodedata
+from collections.abc import Iterator
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -94,18 +95,10 @@ def _unquote(line: str) -> str:
     return line
 
 
-def document_anchors(source: str) -> set[str]:
-    """一份 Markdown 讓連結指得到的錨點：每個 ATX 標題的 slug（重複的照 GitHub 加 -1、-2）與 `<a id>`。
-
-    標題要去掉引言符號之後縮排 0–3 格（CommonMark 4.2），fence 與 HTML 註解裡的不算。
-    """
-    match = FRONTMATTER.match(source)
-    body = source[match.end():] if match else source
-    anchors: set[str] = set()
-    occurrences: dict[str, int] = {}
+def _prose_lines(source: str) -> Iterator[tuple[int, str, str]]:
     fence: str | None = None
     comment = False
-    for line in body.splitlines():
+    for number, line in enumerate(source.splitlines(), start=1):
         if comment:
             comment = '-->' not in line
             continue
@@ -122,6 +115,19 @@ def document_anchors(source: str) -> set[str]:
         if bare.startswith('<!--'):
             comment = '-->' not in bare[4:]
             continue
+        yield number, line, quoted
+
+
+def document_anchors(source: str) -> set[str]:
+    """一份 Markdown 讓連結指得到的錨點：每個 ATX 標題的 slug（重複的照 GitHub 加 -1、-2）與 `<a id>`。
+
+    標題要去掉引言符號之後縮排 0–3 格（CommonMark 4.2），fence 與 HTML 註解裡的不算。
+    """
+    match = FRONTMATTER.match(source)
+    body = source[match.end():] if match else source
+    anchors: set[str] = set()
+    occurrences: dict[str, int] = {}
+    for _, line, quoted in _prose_lines(body):
         for anchor in re.findall(r'<a id="([^"]+)"', INLINE_CODE.sub('', line)):
             anchors.add(anchor)
         heading = ATX_HEADING.match(quoted)
@@ -142,24 +148,7 @@ def document_anchors(source: str) -> set[str]:
 def link_targets(source: str) -> list[tuple[int, str]]:
     """一份 Markdown 裡連結、圖片與定義的目標與行號；fence、HTML 註解與行內程式碼裡的不算。"""
     targets: list[tuple[int, str]] = []
-    fence: str | None = None
-    comment = False
-    for number, line in enumerate(source.splitlines(), start=1):
-        if comment:
-            comment = '-->' not in line
-            continue
-        bare = _unquote(line).lstrip()
-        if fence is not None:
-            if re.match(rf'^{re.escape(fence[0])}{{{len(fence)},}}\s*$', bare):
-                fence = None
-            continue
-        opened = re.match(r'^(`{3,}|~{3,})', bare)
-        if opened:
-            fence = opened.group(1)
-            continue
-        if bare.startswith('<!--'):
-            comment = '-->' not in bare[4:]
-            continue
+    for number, line, _ in _prose_lines(source):
         text = INLINE_CODE.sub('', line)
         targets.extend((number, url) for url in INLINE_LINK.findall(text))
         definition = LINK_DEFINITION.match(_unquote(text))

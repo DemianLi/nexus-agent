@@ -5,8 +5,7 @@
  * 記錄器排著的工作落定，看日誌上 `workspace/changes` 落在哪裡。期望值是搬進 fold 之前的行為，逐筆寫死的字面值。
  */
 
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { shapeEvents, TURN_SHAPES } from '@nexus/core/src/turn-shapes.fixture.js';
@@ -19,21 +18,11 @@ import {
   WORKSPACE_ROOT_SERVICE,
 } from '@nexus/core';
 import type { PipelineExecution } from '@nexus/core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { directGitStarter, GIT_STARTER_SERVICE, workspaceChangesConfigSchema } from './index.js';
 import { createWorkspaceChanges } from '../test/workspace-changes-shell.test.helper.js';
-
-const cleanup: string[] = [];
-afterEach(async () => {
-  for (const path of cleanup.splice(0)) await rm(path, { recursive: true, force: true });
-});
-
-async function directory(prefix: string): Promise<string> {
-  const path = await mkdtemp(join(tmpdir(), prefix));
-  cleanup.push(path);
-  return path;
-}
+import { tempDirectory as directory } from '../test/temp-directory.test.helper.js';
 
 async function mount(seed: (log: SessionLog) => void = () => undefined) {
   const root = await directory('nexus-wc-shape-root-');

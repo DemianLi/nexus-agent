@@ -9,7 +9,7 @@ from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from project_paths import canonical  # noqa: E402
+from project_paths import canonical, tracked  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 BASELINE_DIR = '.github/ratchets'
@@ -190,11 +190,6 @@ def write_baseline(root: Path, actual: Counts) -> list[str]:
             path.unlink()
             changed.append(f'{BASELINE_DIR}/{path.name}（已刪）')
     return changed
-
-
-def tracked(root: Path) -> list[str]:
-    out = subprocess.run(['git', 'ls-files', '-z'], cwd=root, capture_output=True, check=True).stdout
-    return [p for p in out.decode('utf-8').split('\0') if p]
 
 
 def git(root: Path, *args: str) -> subprocess.CompletedProcess[bytes]:

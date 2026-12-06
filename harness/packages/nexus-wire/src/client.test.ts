@@ -631,25 +631,45 @@ describe('瀏覽器端的 client', () => {
   });
 });
 
+function recording(result: Record<string, unknown>) {
+  const seen: { url: string; method?: string; type: string | null; signal?: AbortSignal }[] = [];
+  const client = createWireClient({
+    baseUrl: 'http://agent.test/',
+    fetch: async (input, init) => {
+      seen.push({
+        url: String(input),
+        method: init?.method,
+        type: new Headers(init?.headers).get('content-type'),
+        signal: init?.signal ?? undefined,
+      });
+      return Response.json(successResponse(0, result));
+    },
+  });
+  return { seen, client };
+}
+
+it.each([
+  ['fileReferences', '建不起來'],
+  ['sessionReferences', '讀不了'],
+] as const)('%s：「不提供」與協定層的拒絕是兩種形狀', async (method, message) => {
+  const reply = (body: unknown) =>
+    createWireClient({ baseUrl: 'http://agent.test', fetch: async () => Response.json(body) });
+  expect(await reply(successResponse(0, { available: false }))[method]('t', '')).toEqual({
+    kind: 'ok',
+    result: { available: false },
+  });
+  expect(await reply(errorResponse(null, 'unknown_error', message))[method]('t', '')).toEqual({
+    kind: 'rejected',
+    code: 'unknown_error',
+    message,
+  });
+});
+
 describe('列檔（#651）', () => {
   it('GET 路徑掛在 thread 底下，query 原文帶上，帶 JSON header 與呼叫者的 signal', async () => {
-    const seen: { url: string; method?: string; type: string | null; signal?: AbortSignal }[] = [];
-    const client = createWireClient({
-      baseUrl: 'http://agent.test/',
-      fetch: async (input, init) => {
-        seen.push({
-          url: String(input),
-          method: init?.method,
-          type: new Headers(init?.headers).get('content-type'),
-          signal: init?.signal ?? undefined,
-        });
-        return Response.json(
-          successResponse(0, {
-            available: true,
-            candidates: [{ path: '/a b/c.ts', kind: 'file' }],
-          }),
-        );
-      },
+    const { seen, client } = recording({
+      available: true,
+      candidates: [{ path: '/a b/c.ts', kind: 'file' }],
     });
     const controller = new AbortController();
     const outcome = await client.fileReferences('t 1', '/a b/c', controller.signal);
@@ -665,18 +685,6 @@ describe('列檔（#651）', () => {
       kind: 'ok',
       result: { available: true, candidates: [{ path: '/a b/c.ts', kind: 'file' }] },
     });
-  });
-
-  it('「不提供」與協定層的拒絕是兩種形狀', async () => {
-    const reply = (body: unknown) =>
-      createWireClient({ baseUrl: 'http://agent.test', fetch: async () => Response.json(body) });
-    expect(await reply(successResponse(0, { available: false })).fileReferences('t', '')).toEqual({
-      kind: 'ok',
-      result: { available: false },
-    });
-    expect(
-      await reply(errorResponse(null, 'unknown_error', '建不起來')).fileReferences('t', ''),
-    ).toEqual({ kind: 'rejected', code: 'unknown_error', message: '建不起來' });
   });
 });
 
@@ -694,32 +702,18 @@ describe('列會話候選（#713）', () => {
   };
 
   it('GET 路徑掛在 thread 底下，query 原文帶上，帶 JSON header 與呼叫者的 signal', async () => {
-    const seen: { url: string; method?: string; type: string | null; signal?: AbortSignal }[] = [];
-    const client = createWireClient({
-      baseUrl: 'http://agent.test/',
-      fetch: async (input, init) => {
-        seen.push({
-          url: String(input),
-          method: init?.method,
-          type: new Headers(init?.headers).get('content-type'),
-          signal: init?.signal ?? undefined,
-        });
-        return Response.json(
-          successResponse(0, {
-            available: true,
-            candidates: [
-              candidate,
-              {
-                ...candidate,
-                sessionId: 'n',
-                cwd: undefined,
-                parentSessionId: undefined,
-                parentLabel: undefined,
-              },
-            ],
-          }),
-        );
-      },
+    const { seen, client } = recording({
+      available: true,
+      candidates: [
+        candidate,
+        {
+          ...candidate,
+          sessionId: 'n',
+          cwd: undefined,
+          parentSessionId: undefined,
+          parentLabel: undefined,
+        },
+      ],
     });
     const controller = new AbortController();
     const outcome = await client.sessionReferences('t 1', '標 題', controller.signal);
@@ -737,20 +731,6 @@ describe('列會話候選（#713）', () => {
     // 選填的欄位沒有就是沒有這個鍵，不是 undefined。
     expect(Object.keys(outcome.result.candidates[1] ?? {})).not.toContain('cwd');
     expect(Object.keys(outcome.result.candidates[1] ?? {})).not.toContain('parentSessionId');
-  });
-
-  it('「不提供」與協定層的拒絕是兩種形狀', async () => {
-    const reply = (body: unknown) =>
-      createWireClient({ baseUrl: 'http://agent.test', fetch: async () => Response.json(body) });
-    expect(
-      await reply(successResponse(0, { available: false })).sessionReferences('t', ''),
-    ).toEqual({
-      kind: 'ok',
-      result: { available: false },
-    });
-    expect(
-      await reply(errorResponse(null, 'unknown_error', '讀不了')).sessionReferences('t', ''),
-    ).toEqual({ kind: 'rejected', code: 'unknown_error', message: '讀不了' });
   });
 
   it.each([

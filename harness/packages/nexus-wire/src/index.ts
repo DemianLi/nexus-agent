@@ -10,48 +10,26 @@
  */
 
 export type {
-  Channel,
   Command,
-  CommandResponse,
-  ErrorCode,
-  ErrorResponse,
   Event,
   EventStreamRequest,
-  FeedbackCommand,
   FeedbackDeleteCommand,
   FeedbackDeleteResult,
-  FeedbackListCommand,
   FeedbackListResult,
   FeedbackMethod,
   FeedbackPutCommand,
   FeedbackPutResult,
   FeedbackRecordCommand,
-  FeedbackRecordResult,
-  FeedbackTargetNotFound,
-  FeedbackVersionConflict,
-  InputRespondOne,
   QueueSteerAction,
   QueueUpdateAction,
-  QueueUpdateCommand,
   RpcMethod,
-  RunCancelCommand,
-  SubagentInterruptCommand,
-  SubagentSendCommand,
-  RunStartCommand,
   PageContext,
   RunStartMode,
-  RunStartParams,
-  SlashCommand,
   SlashDescriptor,
-  SlashInputDescriptor,
-  SlashListCommand,
   SlashListResult,
   SlashMethod,
   SkillEntry,
-  SkillListCommand,
   SkillListResult,
-  SkillMethod,
-  SlashRunCommand,
   SlashRunResult,
   ThreadFeedFrame,
   ThreadHistoryQuery,
@@ -60,17 +38,12 @@ export type {
   ThreadHistoryResult,
   ThreadListResponse,
   ThreadListResult,
-  ThreadInputRequestedFrame,
   ThreadSearchItem,
-  ThreadSearchRequest,
   ThreadSearchResponse,
   ThreadSearchResult,
-  ThreadInputWithdrawnFrame,
-  ThreadAddedFrame,
   ThreadArchivedFrame,
   ThreadPinnedFrame,
   ThreadRemovedFrame,
-  ThreadStatusFrame,
   ThreadSummary,
   UplinkMethod,
   WireChannel,
@@ -78,19 +51,14 @@ export type {
   WireFeedbackItem,
   WireFeedbackRating,
   WireErrorCode,
-  WireErrorResponse,
 } from './protocol.js';
 export type {
-  BinaryAttachmentRef,
   DeliverableBytes,
-  DeliverableCommand,
   DeliverableFilePage,
   DeliverableFileStat,
   DeliverableMethod,
-  DeliverableReadBytesCommand,
   DeliverableReadBytesParams,
   DeliverableReadBytesResult,
-  DeliverableReadCommand,
   DeliverableReadError,
   DeliverableReadParams,
   DeliverableReadResult,
@@ -99,8 +67,6 @@ export type {
   WirePresentedFile,
 } from './deliverables.js';
 export {
-  DELIVERABLE_METHODS,
-  DELIVERABLE_READ_BYTES_METHOD,
   DELIVERABLE_READ_METHOD,
   DELIVERABLES_PRESENTED,
   decodeBinaryResult,
@@ -111,10 +77,8 @@ export {
 export type { CustomFrameData, CustomFrameName, CustomFramePayloads } from './custom-frame.js';
 export type {
   AttachmentReadResponse,
-  AttachmentReadResult,
   ImageMediaType,
   PromptAttachment,
-  UploadReceipt,
   WireAttachmentRef,
   UploadResponse,
 } from './attachments.js';
@@ -128,80 +92,39 @@ export {
   MAX_MESSAGE_IMAGE_BYTES,
   MODEL_DOES_NOT_SUPPORT_IMAGES,
   UPLOAD_NAME_PARAM,
-  attachmentPath,
   uploadPath,
 } from './attachments.js';
 export type {
   ModelCatalog,
-  ModelCatalogCommand,
   ModelCatalogModel,
   ModelCatalogResult,
-  ModelCommand,
   ModelMethod,
-  ModelReasoning,
-  ModelReasoningEffort,
-  ModelSelectCommand,
   ModelSelection,
   ModelSelectionState,
   ModelSelectResult,
   ModelUnavailable,
 } from './model-selection.js';
-export { isModelMethod, MODEL_METHODS, MODEL_SELECTION_PROJECTION_KEY } from './model-selection.js';
+export { isModelMethod, MODEL_SELECTION_PROJECTION_KEY } from './model-selection.js';
 export type {
-  ThreadArchiveCommand,
   ThreadActivityKind,
-  ThreadArchiveError,
-  ThreadArchiveResult,
-  ThreadDeleteCommand,
-  ThreadDeleteError,
-  ThreadDeleteResult,
-  ThreadRestoreCommand,
-  ThreadRestoreError,
-  ThreadRestoreResult,
   DeletedThread,
-  DeletedThreadsResult,
-  ThreadForkCommand,
-  ThreadForkError,
   ThreadForkResult,
-  ThreadListSets,
-  ThreadManagementCommand,
   ThreadManagementMethod,
-  ThreadNotFound,
-  ThreadPinCommand,
-  ThreadPinError,
-  ThreadPinResult,
-  ThreadRenameCommand,
-  ThreadRenameError,
   ThreadRenameResult,
-  ThreadUnarchiveCommand,
-  ThreadUnarchiveResult,
-  ThreadUnpinCommand,
-  ThreadUnpinResult,
 } from './thread-management.js';
-export {
-  isThreadManagementMethod,
-  THREAD_ACTIVITY_KINDS,
-  THREAD_MANAGEMENT_METHODS,
-} from './thread-management.js';
-export type {
-  SubagentKind,
-  SubagentListCommand,
-  SubagentListResult,
-  SubagentMention,
-} from './subagent-list.js';
+export { isThreadManagementMethod, THREAD_MANAGEMENT_METHODS } from './thread-management.js';
+export type { SubagentKind, SubagentListResult, SubagentMention } from './subagent-list.js';
 export {
   isSubagentListMethod,
   isSubagentMention,
   mentionField,
   SUBAGENT_LIST_METHOD,
 } from './subagent-list.js';
-export type { MessageDiscardPayload } from './message-discard.js';
 export { AUTH_FAILURE_CODE, AUTH_FAILURE_MESSAGE, turnFailureText } from './turn-failure.js';
 export { LLM_RETRY, LLM_RETRY_STARTED } from './llm-retry.js';
-export type { LlmRetryPayload, LlmRetryStartedPayload, WireLlmRetry } from './llm-retry.js';
+export type { WireLlmRetry } from './llm-retry.js';
 export { MESSAGE_DISCARD } from './message-discard.js';
-export { asReplyDigest, replyDigest } from './reply-digest.js';
-export type { ReplyDigest } from './reply-digest.js';
+export { replyDigest } from './reply-digest.js';
 export {
   HOST_TOOL_INTERRUPT_KIND,
   HOST_TOOL_LIMITS,
@@ -219,24 +142,15 @@ export type {
 } from './host-tools.js';
 export type {
   PermissionCatalog,
-  PermissionCatalogCommand,
   PermissionCatalogResult,
-  PermissionCommand,
-  PermissionMethod,
   PermissionSelection,
   PresetOption,
 } from './permission-presets.js';
 export {
   CUSTOM_PRESET,
   isPermissionMethod,
-  PERMISSION_METHODS,
   PERMISSIONS_PROJECTION_KEY,
 } from './permission-presets.js';
-export type {
-  DeliverableClient,
-  DeliverableClientOptions,
-  DeliverableOutcome,
-} from './deliverable-client.js';
 export { createDeliverableClient } from './deliverable-client.js';
 export type {
   WorkspaceChangedFile,
@@ -254,17 +168,10 @@ export {
   isChangesSummary,
   WORKSPACE_CHANGES,
 } from './workspace-changes.js';
-export type {
-  FileReferenceCandidate,
-  FileReferenceListResponse,
-  FileReferenceListResult,
-} from './file-references.js';
+export type { FileReferenceCandidate, FileReferenceListResponse } from './file-references.js';
 export { fileReferencesPath } from './file-references.js';
 export type {
-  ParsedSessionReferenceText,
   SessionReferenceCandidate,
-  SessionReferenceErrorCode,
-  SessionReferenceInput,
   SessionReferenceListResponse,
   SessionReferenceListResult,
 } from './session-references.js';
@@ -275,14 +182,11 @@ export {
   formatSessionReferenceMention,
   MAX_SESSION_REFERENCES,
   parseSessionReferenceText,
-  SESSION_REFERENCE_SCHEME,
   SessionReferenceError,
   sessionReferencesPath,
 } from './session-references.js';
 export type {
   ModelUsagePayload,
-  WireContextBreakdown,
-  WireContextMessageParts,
   WireContextMeasure,
   WireContextPressure,
   WireSummaryThreshold,
@@ -290,29 +194,21 @@ export type {
 export { CONTEXT_MEASURE, MODEL_USAGE } from './context-pressure.js';
 export type { CompactionPayload } from './compaction.js';
 export type {
-  GoalMethod,
-  GoalPauseCommand,
   GoalPauseResult,
-  GoalPauseState,
-  GoalActivationPayload,
   GoalPayload,
   WireGoal,
   WireGoalActivation,
-  WireGoalBlockedReason,
   WireGoalPhase,
-  WireGoalRef,
 } from './goal.js';
 export type { PlanModePayload } from './plan-mode.js';
-export type { ProjectionPayload, WireProjection } from './projection.js';
+export type { WireProjection } from './projection.js';
 export type { TodosPayload, WireTodoItem } from './todos.js';
 export type {
   AgentMessagePayload,
   InboxPayload,
   SettleNoticePayload,
   WireClaimedInput,
-  WireClaimedSource,
   WireQueuedInput,
-  WireQueuedInputSource,
   WireSessionReference,
   WireSettleReason,
 } from './inbox.js';
@@ -328,16 +224,9 @@ export type { TitlePayload } from './title.js';
 export { SUBAGENT_STATUS } from './subagent-status.js';
 export { SUBAGENT_CATALOG } from './subagent-catalog.js';
 export type { SubagentCatalogPayload } from './subagent-catalog.js';
-export type { SubagentRunStatus, SubagentStatusPayload } from './subagent-status.js';
+export type { SubagentStatusPayload } from './subagent-status.js';
 export { COMPACTION } from './compaction.js';
-export {
-  GOAL,
-  GOAL_ACTIVATION,
-  GOAL_METHODS,
-  GOAL_PAUSE_METHOD,
-  GOAL_PHASES,
-  isGoalMethod,
-} from './goal.js';
+export { GOAL, GOAL_ACTIVATION, isGoalMethod } from './goal.js';
 export { PLAN_MODE } from './plan-mode.js';
 export { PROJECTION, PROJECTION_KEY_PATTERN } from './projection.js';
 export { TITLE } from './title.js';
@@ -354,7 +243,6 @@ export {
   tokenUsageOf,
 } from './session-totals.js';
 export {
-  FEEDBACK_METHODS,
   HISTORY_PAGE_MAX_BYTES,
   HISTORY_PAGE_MESSAGES,
   historyPath,
@@ -368,10 +256,8 @@ export {
   REQUEST_ID_MAX_LENGTH,
   RPC_PARAM_KEYS,
   RPC_PARAMS_NOT_IMPLEMENTED,
-  RUN_CANCEL_METHOD,
   RUN_START_MODES,
   SKILL_METHODS,
-  SLASH_METHODS,
   STEER_UNAVAILABLE,
   SUBAGENT_AT_CAPACITY,
   SUBAGENT_CLOSED,
@@ -399,10 +285,8 @@ export {
   THREADS_PATH,
   DELETED_THREADS_PATH,
   EMBED_PATH_PREFIX,
-  UPLINK_METHODS,
   WIRE_CHANNELS,
   channelOfMethod,
-  assertWireEvent,
   commandPath,
   errorResponse,
   eventId,
@@ -411,9 +295,7 @@ export {
   isSkillMethod,
   isSlashMethod,
   isThreadFeedFrame,
-  isUplinkMethod,
   isWireChannel,
-  isWireEvent,
   streamPath,
   successResponse,
   unknownParamKeys,
@@ -441,11 +323,9 @@ export type {
   PendingInput,
   PendingQuestion,
   QuestionOrigin,
-  PlanReviewIntent,
   QuestionItem,
   ToolEntry,
   TurnStopCause,
-  WorkspaceChangesEntry,
 } from './conversation.js';
 export {
   APPROVAL_PENDING_KIND,
@@ -476,9 +356,7 @@ export type {
   CommandOutcome,
   FeedbackOutcome,
   FileReferenceListOutcome,
-  OpenEventsOptions,
   SessionReferenceListOutcome,
-  SkillListOutcome,
   SlashListOutcome,
   SlashRunOutcome,
   ThreadHistoryOutcome,
@@ -486,23 +364,12 @@ export type {
   ThreadListOutcome,
   ThreadSearchOutcome,
   UploadOutcome,
-  UploadProgress,
-  UploadProgressEvent,
-  UploadXhr,
   UplinkResult,
   WireClient,
-  WireClientOptions,
 } from './client.js';
 export { createWireClient } from './client.js';
-export {
-  MUX_FALLBACK_MS,
-  WIRE_MUX_PATH,
-  createMuxFetch,
-  isMuxRoute,
-  parseMuxClientMessage,
-  parseMuxServerMessage,
-} from './mux.js';
-export type { MuxClientMessage, MuxFetchOptions, MuxServerMessage, MuxSocket } from './mux.js';
+export { WIRE_MUX_PATH, createMuxFetch, isMuxRoute, parseMuxClientMessage } from './mux.js';
+export type { MuxClientMessage, MuxServerMessage, MuxSocket } from './mux.js';
 export { UplinkTransportError } from './uplink-error.js';
 export { WireRejectedError } from './rejected-error.js';
 export { WireProtocolError } from './protocol-error.js';
@@ -515,12 +382,10 @@ export type {
   TrajectoryApprovalOutcome,
   TrajectoryDecision,
   TrajectoryDigest,
-  TrajectoryElided,
   TrajectoryEnd,
   TrajectoryInput,
   TrajectoryReply,
   TrajectoryRetry,
-  TrajectorySubagentLink,
   TrajectoryTool,
   TrajectoryTurn,
   TrajectoryTurnDetail,
@@ -566,10 +431,8 @@ export {
 export type { ThreadListQuery } from './thread-list-query.js';
 export {
   THREAD_LIST_IDS_MAX,
-  THREAD_LIST_PAGE_MAX,
   pageThreadList,
   parseThreadListQuery,
-  threadListSearch,
   threadTitleMatches,
 } from './thread-list-query.js';
 export {

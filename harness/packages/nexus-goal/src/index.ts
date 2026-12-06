@@ -61,7 +61,6 @@ export {
   decodeGoalChange,
   emptyGoalFoldState,
   foldGoal,
-  goalChangeRef,
 } from './fold.js';
 export { renderGoalRoundPrompt } from './prompt.js';
 

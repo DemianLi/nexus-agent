@@ -7,14 +7,20 @@
  * 由對方回 `chunk` 與 `result`；`side` 是發起那一次的一方（`'l'` 葉子、`'m'` 組合行程），一次呼叫的識別是 `(side, id)`。
  *
  * 這裡只管一框的形狀：誰能送哪一種、哪些 `id` 還在跑，由連線那一層判。Rust 那一側的 JSON 是 `serde_json`：`\u` 跳脫的代理對要成對、
- * 數字要是有限值、巢狀最多 {@link MAX_DEPTH} 層，對方解不開就判違反協定；另有些值 `JSON.stringify` 會悄悄改掉或丟掉（非有限的數字、`undefined`、`Date`、`Map`…）。
+ * 數字要是有限值、巢狀最多 `protocol.ts` 的 `MAX_DEPTH` 層，對方解不開就判違反協定；另有些值 `JSON.stringify` 會悄悄改掉或丟掉（非有限的數字、`undefined`、`Date`、`Map`…）。
  * 所以 {@link encodePairMessage} 送出前一律先核，
  * {@link decodePairMessage} 收的也照同一組規則。`JSON.parse` 分不出 `1` 與 `1.0`，寫成小數或指數的整數（`1.0`、`1e2`）`id`、`seq`、`version` 這裡收、Rust 不收；`-0` 兩邊都不收。
  *
  * @module
  */
 
-import { HOST_ERROR_CODES, MAX_DEPTH, type HostErrorCode, type Json } from './protocol.js';
+import {
+  HOST_ERROR_CODES,
+  LengthPrefixedReader,
+  checkJson,
+  type HostErrorCode,
+  type Json,
+} from './protocol.js';
 
 /** 橋的協定版本，跟 `pair_protocol.rs` 的 `PAIR_PROTOCOL_VERSION` 相同；跟宿主連線、監督行程控制通道的版本各自獨立。 */
 export const PAIR_PROTOCOL_VERSION = 1;
@@ -114,33 +120,6 @@ export class PairProtocolError extends Error {
 /** 編出來的一框超過 {@link PAIR_MAX_FRAME}：值本身合規則，只是太大。 */
 export class PairFrameTooLargeError extends PairProtocolError {
   override readonly name = 'PairFrameTooLargeError';
-}
-
-const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
-
-/** 只收有限的數字、成對的代理對、純物件與陣列；`depth` 是它外面已經有幾層。 */
-function checkJson(value: unknown, depth: number): void {
-  if (value === null || typeof value === 'boolean') return;
-  if (typeof value === 'number') {
-    if (!Number.isFinite(value)) throw new PairProtocolError('數字只收有限值');
-    return;
-  }
-  if (typeof value === 'string') {
-    if (LONE_SURROGATE.test(value)) throw new PairProtocolError('字串有落單的代理對');
-    return;
-  }
-  if (typeof value !== 'object') throw new PairProtocolError(`不能過橋的值：${typeof value}`);
-  if (depth >= MAX_DEPTH) throw new PairProtocolError('巢狀太深');
-  if (Array.isArray(value)) {
-    for (const item of value) checkJson(item, depth + 1);
-    return;
-  }
-  const proto: unknown = Object.getPrototypeOf(value);
-  if (proto !== Object.prototype && proto !== null) throw new PairProtocolError('只收純物件');
-  for (const [key, item] of Object.entries(value)) {
-    if (LONE_SURROGATE.test(key)) throw new PairProtocolError('鍵有落單的代理對');
-    checkJson(item, depth + 1);
-  }
 }
 
 function asString(value: unknown): string {
@@ -299,7 +278,7 @@ export function encodePairMessage(message: PairMessage): Buffer {
       value = { type: 'cancel', side: asSide(message.side), id: asCount(message.id, 'id') };
       break;
   }
-  checkJson(value, 0);
+  checkJson(value, 0, PairProtocolError);
   const bytes = Buffer.from(JSON.stringify(value), 'utf8');
   if (bytes.length > PAIR_MAX_FRAME) {
     throw new PairFrameTooLargeError(
@@ -320,7 +299,7 @@ export function decodePairMessage(payload: Buffer): PairMessage {
   } catch {
     throw new PairProtocolError('不是 JSON');
   }
-  checkJson(value, 0);
+  checkJson(value, 0, PairProtocolError);
   if (!isRecord(value)) throw new PairProtocolError('不是物件');
   switch (value.type) {
     case 'hello':
@@ -376,22 +355,9 @@ export function decodePairMessage(payload: Buffer): PairMessage {
   }
 }
 
-/** 邊讀邊切框：每次 `push` 回這次湊齊的框，不完整的留著等下一次。長度欄位超過 {@link PAIR_MAX_FRAME} 就丟 {@link PairProtocolError}。 */
-export class PairFrameReader {
-  #pending: Buffer = Buffer.alloc(0);
-
-  push(chunk: Buffer): Buffer[] {
-    this.#pending = this.#pending.length === 0 ? chunk : Buffer.concat([this.#pending, chunk]);
-    const frames: Buffer[] = [];
-    while (this.#pending.length >= 4) {
-      const length = this.#pending.readUInt32LE(0);
-      if (length > PAIR_MAX_FRAME) {
-        throw new PairProtocolError(`框長 ${String(length)} 超過上限 ${String(PAIR_MAX_FRAME)}`);
-      }
-      if (this.#pending.length < 4 + length) break;
-      frames.push(this.#pending.subarray(4, 4 + length));
-      this.#pending = this.#pending.subarray(4 + length);
-    }
-    return frames;
+/** 上限 {@link PAIR_MAX_FRAME}，超過丟 {@link PairProtocolError}。 */
+export class PairFrameReader extends LengthPrefixedReader {
+  constructor() {
+    super(PAIR_MAX_FRAME, PairProtocolError);
   }
 }

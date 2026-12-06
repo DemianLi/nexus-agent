@@ -30,7 +30,7 @@ import {
 import { createRequire } from 'node:module';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
-import { ROOT } from '../workspace-packages.js';
+import { ROOT, parseYaml } from '../workspace-packages.js';
 import { spawnerProblems } from './spawner.js';
 
 /** 一條違規：哪個路徑、為什麼。 */
@@ -150,8 +150,7 @@ export function pruneThirdPartyMaps(root: string): number {
  */
 export function removeSelfLink(root: string): boolean {
   const link = join(root, 'node_modules/.pnpm/node_modules/@nexus/harness');
-  if (!existsSync(link) && !isLinkPath(link)) return false;
-  if (!lstatSync(link).isSymbolicLink()) return false;
+  if (!isLinkPath(link)) return false;
   rmSync(link);
   return true;
 }
@@ -373,13 +372,6 @@ export function collectPayloadViolations(
   return violations;
 }
 
-/** `yaml` 是 harness/apps/harness 的相依，不在根 `node_modules`：從 harness 的位置解。 */
-const parseYaml = (
-  createRequire(join(ROOT, 'harness/apps/harness/package.json'))('yaml') as {
-    parse: (text: string) => unknown;
-  }
-).parse;
-
 /**
  * 出貨清單要載入的列，其 `name:` 取出來。
  *
@@ -537,9 +529,4 @@ export function walkInstalledGraph(root: string): { missing: string[]; visited: 
     }
   }
   return { missing, visited: visited.size };
-}
-
-/** 供 CLI 與測試判斷：`lstat` 是否為符號連結。 */
-export function isSymlink(path: string): boolean {
-  return lstatSync(path).isSymbolicLink();
 }

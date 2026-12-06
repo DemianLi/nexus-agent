@@ -13,20 +13,9 @@ import {
   reduceAll,
   reduceConversation,
 } from './conversation.js';
+import { dataFrame as frame } from './event-frames.fixture.js';
 import { AGENT_MESSAGE, INBOX, SETTLE_NOTICE } from './inbox.js';
 import type { Event } from './protocol.js';
-
-let seq = 0;
-function frame(method: string, data: unknown, namespace: readonly string[] = []): Event {
-  const current = seq++;
-  return {
-    type: 'event',
-    seq: current,
-    event_id: `i:${current}`,
-    method,
-    params: { namespace, timestamp: 0, data },
-  } as Event;
-}
 
 const inboxFrame = (payload: unknown): Event => frame('custom', { name: INBOX, payload });
 

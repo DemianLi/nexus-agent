@@ -25,7 +25,13 @@ import { createWireClient } from '@nexus/wire';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { createNexusAgent } from './agent-factory.js';
-import { emptyCommandPoint, loopbackRequest, noSessions, TEST_BROWSER_AUTH } from './fixtures.js';
+import {
+  emptyCommandPoint,
+  loopbackRequest,
+  noSessions,
+  TEST_BROWSER_AUTH,
+  until,
+} from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
@@ -113,13 +119,7 @@ async function assemble(turns: readonly ScriptedTurn[], plugins: readonly Plugin
   };
 }
 
-async function until(predicate: () => boolean, ms = 3000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
+const poll = (p: () => boolean, ms = 3000) => until(p, ms);
 
 const typesOf = (events: readonly SessionEvent[]) => events.map((event) => event.type);
 // `message`（#305）是內容，這裡只比判別那幾格，逐 key 照舊。
@@ -154,7 +154,7 @@ describe('有一輪在跑', () => {
     );
     try {
       const turn = run.pump.submit({ kind: 'message', text: '寫檔' });
-      await until(() => probe.started === 1);
+      await poll(() => probe.started === 1);
       expect(run.pump.cancel()).toBe('run');
       // **中止不是失敗**：submit 照常 resolve。
       await turn;
@@ -169,7 +169,7 @@ describe('有一輪在跑', () => {
       // 位置排錯（排進紀錄器裡面）的話，這裡是兩顆 `model/start`。
       expect(typesOf(events).filter((type) => type === 'model/start')).toHaveLength(1);
       expect(run.model.prompts).toHaveLength(1);
-      await until(() => run.frames.some(isStoppedFrame));
+      await poll(() => run.frames.some(isStoppedFrame));
 
       // 下一句照常。
       await run.pump.submit({ kind: 'message', text: '還在嗎' });
@@ -197,7 +197,7 @@ describe('有一輪在跑', () => {
     );
     try {
       const turn = run.pump.submit({ kind: 'message', text: '派出去' });
-      await until(() => probe.started === 1);
+      await poll(() => probe.started === 1);
       run.pump.cancel();
       await turn;
       expect(probe.settled).toBe(1);
@@ -244,7 +244,7 @@ describe('有一輪在跑', () => {
     try {
       const first = run.pump.submit({ kind: 'message', text: '寫檔' });
       void run.pump.submit({ kind: 'message', text: '第二句' });
-      await until(() => probe.started === 1);
+      await poll(() => probe.started === 1);
       run.pump.cancel();
       await first;
       await run.pump.whenIdle();
@@ -317,7 +317,7 @@ describe('沒有一輪在跑', () => {
       expect((tail[2]?.data as { callId: string }).callId).toBe(
         (call?.data as { callId: string }).callId,
       );
-      await until(() => run.frames.some(isStoppedFrame));
+      await poll(() => run.frames.some(isStoppedFrame));
 
       // 下一句：模型看到的是`TOOL_ABORTED_BEFORE_DISPATCH_TEXT`，不是基座補的「another message came in」。
       await run.pump.submit({ kind: 'message', text: '算了' });

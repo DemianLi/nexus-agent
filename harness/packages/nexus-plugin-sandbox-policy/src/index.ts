@@ -83,7 +83,7 @@ import {
   SANDBOX_POLICY_SERVICE,
   SHARED_WORKSPACE_SERVICE,
 } from '@nexus/fs';
-import type { FsContainment, SandboxModeService, SandboxPolicyService } from '@nexus/fs';
+import type { SandboxModeService, SandboxPolicyService } from '@nexus/fs';
 import { APPROVAL_POLICY_SERVICE } from '@nexus/permission-presets';
 import type { SandboxMode } from '@nexus/permission-presets';
 import {
@@ -189,7 +189,6 @@ function policyBody(mode: SandboxMode, contained: boolean): string {
 export const UNCONTAINED_POLICY_MODE: SandboxMode = 'workspace-write';
 
 export { CONTAINED_FILESYSTEM, FS_CONTAINMENT_SERVICE, SANDBOX_POLICY_SERVICE };
-export type { FsContainment, SandboxPolicyService };
 
 /**
  * 把一格模式講成一段話：系統提示詞的一段，fold 接在 `plugins.rest` 的區頭（#2414）。每次模型呼叫現算。
@@ -374,7 +373,6 @@ export const plugin = definePluginV2({
 export const apply = plugin.apply;
 
 export { SandboxModeController } from './sandbox-mode.js';
-export type { DelegationCeiling } from '@nexus/fs';
 
 /**
  * 升級那一半對外講的每一句話。
@@ -396,4 +394,3 @@ export {
   sharedReadOnlyRefusal,
   unaskedRefusal,
 } from './sandbox-escalation.js';
-export type { UnaskedReason } from './sandbox-escalation.js';
