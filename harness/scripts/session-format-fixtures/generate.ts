@@ -521,6 +521,11 @@ function lifecycles(events: readonly SessionEvent[]): unknown[] {
   });
 }
 
+/** `triggers` 的一筆：今天的讀方算出來的，`computedBy` 固定 `today`。 */
+function today(edge: number, session: string, fields: object): object {
+  return { edge, session, computedBy: 'today', ...fields };
+}
+
 /** 觸發寫完之後，今天的讀方對它的輸出。 */
 function triggerExpectations(triggers: readonly Trigger[], directory: string): unknown[] {
   return triggers.flatMap((trigger): unknown[] => {
@@ -528,10 +533,7 @@ function triggerExpectations(triggers: readonly Trigger[], directory: string): u
       case 'turn-feedback':
       case 'turn-feedback-tail':
         return [
-          {
-            edge: 10,
-            session: 'cli',
-            computedBy: 'today',
+          today(10, 'cli', {
             feedback: currentMessageFeedback(readEvents(directory, 'cli')).map((entry) => ({
               turn: entry.turn,
               ...('messageId' in entry.item
@@ -539,17 +541,10 @@ function triggerExpectations(triggers: readonly Trigger[], directory: string): u
                 : { target: 'turn' }),
               rating: entry.item.rating,
             })),
-          },
+          }),
         ];
       case 'summary-missing':
-        return [
-          {
-            edge: 9,
-            session: 'compacted',
-            computedBy: 'today',
-            replay: todayReplay(readEvents(directory, 'compacted')),
-          },
-        ];
+        return [today(9, 'compacted', { replay: todayReplay(readEvents(directory, 'compacted')) })];
       case 'open-turn':
         return ['crashed', 'crashed-resumed'].map((session) => {
           const events = readEvents(directory, session);
@@ -589,83 +584,53 @@ function triggerExpectations(triggers: readonly Trigger[], directory: string): u
           resumeWithWorkspace = (error as Error).name;
         }
         return [
-          {
-            edge: 13,
-            session: 'cli',
-            computedBy: 'today',
+          today(13, 'cli', {
             workspaceRootRecorded: header.workspaceRoot !== undefined,
             resumeWithWorkspace,
-          },
+          }),
         ];
       }
       case 'two-file-layout':
-        return [
-          {
-            edge: 52,
-            session: 'cli',
-            computedBy: 'today',
-            replay: todayReplay(readEvents(directory, 'cli')),
-          },
-        ];
+        return [today(52, 'cli', { replay: todayReplay(readEvents(directory, 'cli')) })];
       case 'client-time-zone':
         return [
-          {
-            edge: 49,
-            session: 'client-time-zone',
-            computedBy: 'today',
+          today(49, 'client-time-zone', {
             browserTimeZone: deriveBrowserTimeZoneContext(
               readEvents(directory, 'client-time-zone'),
             ),
-          },
+          }),
         ];
       case 'image-offload':
         return [
-          {
-            edge: 43,
-            session: 'image-offload',
-            computedBy: 'today',
+          today(43, 'image-offload', {
             imageOffloadCalls: imageOffloadCalls(readEvents(directory, 'image-offload')),
-          },
+          }),
         ];
       case 'embed-profile':
         return [
-          {
-            edge: 53,
-            session: 'embed-profile',
-            computedBy: 'today',
+          today(53, 'embed-profile', {
             profile: readRawHeader<StoredSessionHeader>(directory, 'embed-profile').profile,
             pageContexts: humanPageContexts(readEvents(directory, 'embed-profile')),
-          },
+          }),
         ];
       case 'request-snapshot-shape':
         return [
-          {
-            edge: 55,
-            session: 'cli',
-            computedBy: 'today',
-            snapshotCalls: requestSnapshotCalls(readEvents(directory, 'cli')),
-          },
+          today(55, 'cli', { snapshotCalls: requestSnapshotCalls(readEvents(directory, 'cli')) }),
         ];
       case 'retry-attempt':
         return [
-          {
-            edge: 55,
-            session: 'retry-attempt',
-            computedBy: 'today',
+          today(55, 'retry-attempt', {
             attemptCalls: attemptCalls(readEvents(directory, 'retry-attempt')),
-          },
+          }),
         ];
       case 'mention':
         return [
-          {
-            edge: 56,
-            session: 'mention',
-            computedBy: 'today',
+          today(56, 'mention', {
             // 55 自己的 `replayConversation` 推出的每一則人話內容（觸發寫的），就是當初送給模型的位元組。
             ownHumanContents: JSON.parse(
               readFileSync(join(directory, 'mention.own-human.json'), 'utf8'),
             ) as unknown,
-          },
+          }),
         ];
       case 'subagent-header': {
         const session = 'dispatched/fixture-run';
@@ -675,26 +640,20 @@ function triggerExpectations(triggers: readonly Trigger[], directory: string): u
         if (base === undefined) throw new Error(`run 目錄裡沒有 ${session}。`);
         const header = readRawHeader<StoredSessionHeader>(directory, base);
         return [
-          {
-            edge: 51,
-            session,
-            computedBy: 'today',
+          today(51, session, {
             parentSession: header.parentSession,
             originRecorded: header.origin !== undefined,
             subagent: isSubagentSessionHeader(header),
-          },
+          }),
         ];
       }
       case 'approval-policy-missing': {
         const events = readEvents(directory, 'cli');
         return [
-          {
-            edge: 34,
-            session: 'cli',
-            computedBy: 'today',
+          today(34, 'cli', {
             approvalPolicyRecorded: recordedApprovalPolicy(events) !== undefined,
             approvalPolicyOnResume: approvalPolicyOnResume(events),
-          },
+          }),
         ];
       }
     }
