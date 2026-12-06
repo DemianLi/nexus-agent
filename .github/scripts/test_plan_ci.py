@@ -70,6 +70,18 @@ class PlanShapesTest(unittest.TestCase):
 
 
 class LightShapesTest(unittest.TestCase):
+    def test_real_tree_scope_lands_in_the_real_directories(self) -> None:
+        names, dirs = plan_ci.project_names(), plan_ci.project_dirs()
+        self.assertEqual(dirs['apps/web'], 'web')
+        self.assertEqual(dirs['packages/nexus-core'], 'harness/packages/nexus-core')
+        changed = ['harness/packages/nexus-core/src/agent-assembly.test.ts', 'web/src/app/App.test.tsx']
+        scope = plan_ci.light(changed, names, lambda p: (plan_ci.ROOT / p).is_file(), None, dirs)
+        for key in ('lint', 'tests'):
+            with self.subTest(key=key):
+                self.assertLessEqual({'harness/packages/nexus-core', 'web'}, set(scope[key]))
+                for directory in scope[key]:
+                    self.assertTrue((plan_ci.ROOT / directory / 'package.json').is_file(), directory)
+
     def test_typecheck_all_filters_match_both_shapes(self) -> None:
         with tempfile.TemporaryDirectory() as out:
             plan_ci.write_light({'typecheck': 'all', 'format': [], 'lint': {}, 'tests': {}}, Path(out))
