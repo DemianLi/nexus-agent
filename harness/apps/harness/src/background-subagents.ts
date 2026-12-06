@@ -1,8 +1,8 @@
 /**
- * 背景子代理的**拉起載體**（[#829](https://github.com/DemianLi/nexus-agent/issues/829)，地圖 [#737](https://github.com/DemianLi/nexus-agent/issues/737) 的第 4 張）。
+ * 背景子代理的**拉起載體**。
  *
  * 子代理活在 `task` 那一次呼叫**以外**：每收到一句話就在它自己的對話編號上多跑一輪。這一輪由誰拉起，
- * 決定了它繼承什麼——[#738](https://github.com/DemianLi/nexus-agent/issues/738) 實測過兩種寫法：
+ * 決定了它繼承什麼——實測過兩種寫法：
  *
  * - **在工具本體裡直接排 `graph.invoke`**：LangGraph 用 AsyncLocalStorage 把呼叫端的 config 隱式繼承進去，
  *   root 的中止訊號、兩段的 `checkpoint_ns` 都跟進來。後果是 root 按停止時背景那一輪被靜靜截掉（promise 照樣成功），
@@ -14,28 +14,28 @@
  *
  * ## 每一輪做的事
  *
- * 1. 在這個子代理**自己的日誌**（同一張會話註冊表，`{kind:'subagent', runId}`，#823）寫 `turn/start`。
+ * 1. 在這個子代理**自己的日誌**（同一張會話註冊表，`{kind:'subagent', runId}`）寫 `turn/start`。
  * 2. `configurable` **只給明確的鍵**：`thread_id`（日誌 id，`<root>/<runId>`，全域唯一）、
- *    {@link BACKGROUND_SESSION_CONFIG_KEY}，與這一輪的插話收件匣（`STEP_INBOX_CONFIG_KEY`，#858，見下）。**不帶 root 的中止訊號**——root 停止不連帶停掉已派出去的
- *    背景子代理，要個別停（卡 6 的 `interrupt_agent`）。
- * 3. 整輪包在注入的 `enter` 裡跑。產品接線時傳這條 thread 沙箱模式的 `delegateFromLog`（#827）：沙箱那一格從子代理
+ *    {@link BACKGROUND_SESSION_CONFIG_KEY}，與這一輪的插話收件匣（`STEP_INBOX_CONFIG_KEY`，見下）。**不帶 root 的中止訊號**——root 停止不連帶停掉已派出去的
+ *    背景子代理，要個別停（`interrupt_agent`）。
+ * 3. 整輪包在注入的 `enter` 裡跑。產品接線時傳這條 thread 沙箱模式的 `delegateFromLog`：沙箱那一格從子代理
  *    自己的日誌讀回，不是叫醒那刻 root 的現況。
- * 4. 走 v3 串流，並把投影裡沒人讀的 promise 標成已處理（`markProjectionsHandled`，#346）——裸走的話，工具本體拋錯會讓
+ * 4. 走 v3 串流，並把投影裡沒人讀的 promise 標成已處理（`markProjectionsHandled`）——裸走的話，工具本體拋錯會讓
  *    行程以未處理的 rejection 結束（探針的子行程對照組）。
  * 5. 收尾寫 `turn/end`；拋錯寫 `turn/failed`，錯誤在這裡收掉，不往外漏。
- * 6. **結算之前先落盤**（#1565）：把這個子代理自己的日誌排空，最後的回覆與 `turn/end` 才不會還在
+ * 6. **結算之前先落盤**：把這個子代理自己的日誌排空，最後的回覆與 `turn/end` 才不會還在
  *    寫回窗口裡就先通知了主對話。排空失敗只講一聲，結算照發。
  *
  * 每個子代理**各自串行**（一次一輪，後到的排隊）、彼此並行。
  *
- * ## 插話（#858）
+ * ## 插話
  *
  * 一輪正在跑的時候 {@link BackgroundSubagentHost.send} 不另開一輪：話排進這一輪的收件匣，圖裡的 step-inbox middleware
  * （`createStepInboxMiddleware('background')`，由 `compileSubagentGraph` 掛）在**下一次叫模型之前**領走，落這個子代理自己
  * 日誌的 `user/message`；模型說完了、圖要收尾時再問最後一次，沒有才關窗。窗關了、這一輪被中止了，就排成下一輪。
  * 沒領走的（被中止、出錯）退回成排著的輪次，不丟。形狀同 pump 為 root 那一輪交的 `StepInbox`。
  *
- * ## 結算通知（#840）
+ * ## 結算通知
  *
  * 一個子代理沒有輪次在跑、排著的也空了，就是**結算**：對主對話送一則通知（{@link BackgroundSubagentHostOptions.onSettled}，
  * 內容見 {@link BackgroundSettlement}），時機在讓出所有權（交出 `outcome`）之前。被 `interrupt` 而暫停、還排著輪次的不算結算。
@@ -43,8 +43,8 @@
  *
  * ## 輸出上限
  *
- * 撞到輸出上限時，中介層在背景圖上照樣丟工具呼叫（它在子代理的那一疊裡），但**不在 `MaxTokensCarrier` 記一筆**
- * （[#858](https://github.com/DemianLi/nexus-agent/issues/858)）：載體是一次性的 `task` 由父圖那一側取走的，背景位址沒有人取。
+ * 撞到輸出上限時，中介層在背景圖上照樣丟工具呼叫（它在子代理的那一疊裡），但**不在 `MaxTokensCarrier` 記一筆**：
+ * 載體是一次性的 `task` 由父圖那一側取走的，背景位址沒有人取。
  * 結算摘要的 `max-tokens` 不靠它，讀的是子代理自己日誌上回覆的 `finish_reason`。
  *
  * @module
@@ -107,7 +107,7 @@ export const DEFAULT_MAX_ACTIVE_BACKGROUND_SUBAGENTS = 8;
 export type BackgroundStopReason = SubagentSettleReason;
 
 /**
- * 一個背景子代理結算了（[#840](https://github.com/DemianLi/nexus-agent/issues/840)）：沒有輪次在跑、排著的也空了。
+ * 一個背景子代理結算了：沒有輪次在跑、排著的也空了。
  * 給主對話的通知。
  */
 export interface BackgroundSettlement {
@@ -117,19 +117,19 @@ export interface BackgroundSettlement {
   readonly sessionId: string;
   /** 一行摘要，說它怎麼收的。 */
   readonly summary: string;
-  /** 怎麼收的（[#884](https://github.com/DemianLi/nexus-agent/issues/884)）：`summary` 的來源，畫面認這個、不解析英文句。 */
+  /** 怎麼收的：`summary` 的來源，畫面認這個、不解析英文句。 */
   readonly reason: BackgroundStopReason;
-  /** `reason` 是 `aborted` 時為什麼停（[#1847](https://github.com/DemianLi/nexus-agent/issues/1847)），同這一輪 `turn/end` 記的。 */
+  /** `reason` 是 `aborted` 時為什麼停，同這一輪 `turn/end` 記的。 */
   readonly cause?: TurnAbortCause;
   /**
    * 送進主對話模型的整段字：摘要，加上它最後一則回覆的非空文字，沒有就是 `It left no closing message.`；收尾前剛傳過結果上來
-   * 就換成省略的那一句（#2032，見 {@link settlementText}）。
+   * 就換成省略的那一句（見 {@link settlementText}）。
    */
   readonly text: string;
 }
 
 /**
- * 在背景子代理的第一句任務後面接上回報指引（[#849](https://github.com/DemianLi/nexus-agent/issues/849)）。
+ * 在背景子代理的第一句任務後面接上回報指引。
  *
  * @param prompt - 第一輪的人話。
  * @param parentId - 直接 parent（主對話）的會話 id。
@@ -146,7 +146,7 @@ export function withReturnGuidance(prompt: string, parentId: string): string {
   );
 }
 
-/** 背景子代理用 `send_message` 寫給主對話的一則話（[#849](https://github.com/DemianLi/nexus-agent/issues/849)）。 */
+/** 背景子代理用 `send_message` 寫給主對話的一則話。 */
 export interface BackgroundAgentMessage {
   /** 寄件的背景子代理的編號。 */
   readonly runId: string;
@@ -162,31 +162,31 @@ export interface BackgroundAgentMessage {
  */
 export interface BackgroundParentPort {
   /**
-   * 背景子代理的一輪失敗、`turn/failed` 寫進**它自己的日誌**之後叫一次（[#1536](https://github.com/DemianLi/nexus-agent/issues/1536)）。
+   * 背景子代理的一輪失敗、`turn/failed` 寫進**它自己的日誌**之後叫一次。
    * 只有編號與失敗碼，不含訊息本文。拋錯只講一聲（`warn`），不影響輪次。
    */
   readonly onTurnFailed?: (failure: BackgroundTurnFailure) => void;
   /** 寫伺服器日誌。沒接就講不出來，見 {@link BackgroundSubagentHostOptions.warn}。 */
   readonly warn?: (message: string) => void;
-  /** 背景子代理結算了（#840）。 */
+  /** 背景子代理結算了。 */
   readonly onSettled?: (settlement: BackgroundSettlement) => void;
-  /** 背景子代理寫來一則話（#849）。 */
+  /** 背景子代理寫來一則話。 */
   readonly onMessage?: (message: BackgroundAgentMessage) => void;
-  /** 背景子代理的現況變了（#867）：整份，不是差量。 */
+  /** 背景子代理的現況變了：整份，不是差量。 */
   readonly onStatus?: (items: readonly BackgroundSubagentStatus[]) => void;
   /**
-   * 主對話的 thread 現在是不是封存了（#633）。**每一輪的每一次模型呼叫之前都問**：是就不呼叫模型，這一輪以 `turn/end {reason:{kind:'blocked'}}` 收、結算原因是 `refusal`。
+   * 主對話的 thread 現在是不是封存了。**每一輪的每一次模型呼叫之前都問**：是就不呼叫模型，這一輪以 `turn/end {reason:{kind:'blocked'}}` 收、結算原因是 `refusal`。
    * 沒給就從不擋。
    */
   readonly isArchived?: () => boolean;
   /**
-   * 一輪的時鐘（[#1624](https://github.com/DemianLi/nexus-agent/issues/1624) 的 Q-B4 (a)，跟主對話用同一列的值）：背景子代理的每一輪
+   * 一輪的時鐘（跟主對話用同一列的值）：背景子代理的每一輪
    * 從它自己的 `turn/start` 起算，到點照 {@link BackgroundSubagentHost.interrupt} 的路停下，原因 `hook`。沒給就不限。
    */
   readonly turnClock?: TurnClock;
 }
 
-/** 背景子代理一輪失敗的對照資料（#1536）：`seq` 是它**自己日誌**裡那一筆 `turn/failed`。 */
+/** 背景子代理一輪失敗的對照資料：`seq` 是它**自己日誌**裡那一筆 `turn/failed`。 */
 export interface BackgroundTurnFailure {
   /** 子代理的 run id。 */
   readonly runId: string;
@@ -198,7 +198,7 @@ export interface BackgroundTurnFailure {
   readonly requestId?: string;
 }
 
-/** 一個背景子代理此刻的狀態（#867），見 {@link BackgroundSubagentHost.statuses}。 */
+/** 一個背景子代理此刻的狀態，見 {@link BackgroundSubagentHost.statuses}。 */
 export interface BackgroundSubagentStatus {
   readonly runId: string;
   readonly status: 'running' | 'idle';
@@ -206,7 +206,7 @@ export interface BackgroundSubagentStatus {
 
 /**
  * 一行摘要。`refusal`（`declined the task`）是
- * pre-step 拒絕丟掉已領走的輸入：我們的生產者是封存的會話把背景子代理的輪擋下（[#633](https://github.com/DemianLi/nexus-agent/issues/633)）。
+ * pre-step 拒絕丟掉已領走的輸入：我們的生產者是封存的會話把背景子代理的輪擋下。
  */
 export function settlementSummary(runId: string, reason: BackgroundStopReason): string {
   const subject = `Background subagent ${runId}`;
@@ -225,7 +225,7 @@ export function settlementSummary(runId: string, reason: BackgroundStopReason): 
 }
 
 /**
- * 撞到規格的 `maxTurns` 收掉的那一輪的結算摘要。結算原因是 `completed`（`SubagentSettleReason` 沒有 `max-turns`，加上它見 #2644）；
+ * 撞到規格的 `maxTurns` 收掉的那一輪的結算摘要。結算原因是 `completed`（`SubagentSettleReason` 沒有 `max-turns`）；
  * 只有這一句不說 finished。
  */
 export function maxTurnsSettlementSummary(runId: string): string {
@@ -236,7 +236,7 @@ export function maxTurnsSettlementSummary(runId: string): string {
  * 結算通知的整段字。
  *
  * `omitClosing`：子代理收尾前剛用 `send_message` 把結果傳上來（{@link sentJustBeforeFinishing}），結尾文字換成省略的那一句，
- * 同一段結果不進主對話兩次（[#2032](https://github.com/DemianLi/nexus-agent/issues/2032)）。
+ * 同一段結果不進主對話兩次。
  */
 export function settlementText(summary: string, closing: string, omitClosing = false): string {
   if (omitClosing) {
@@ -251,12 +251,12 @@ export function settlementText(summary: string, closing: string, omitClosing = f
 interface Epoch {
   /** 這一段第一顆 `turn/start` 的 `seq`。 */
   readonly start: number;
-  /** 這一段裡最後一次成功傳給 parent 時，子代理日誌最後一筆的 `seq`（#2032），見 {@link sentJustBeforeFinishing}。 */
+  /** 這一段裡最後一次成功傳給 parent 時，子代理日誌最後一筆的 `seq`，見 {@link sentJustBeforeFinishing}。 */
   sentToParentAt?: number;
 }
 
 /**
- * 子代理最後一次成功傳給 parent 之後**沒有再做事、也沒有再收到話**（#2032）。
+ * 子代理最後一次成功傳給 parent 之後**沒有再做事、也沒有再收到話**。
  *
  * `sentAt` 是送達那一刻日誌最後一筆的 `seq`。之後出現 `tool/call`（又叫了工具）、`user/message`（收件匣領走的插話，或
  * plugin 注入的訊息）或 `turn/start`（插話排成下一輪）就不算：結尾文字可能講了傳上來的那則沒講的事。`send_message` 在屏障上
@@ -314,7 +314,7 @@ export interface BackgroundSubagentListing {
   readonly label: string;
   readonly status: 'running' | 'inactive';
   /**
-   * 補充說明（#1271）：重啟之前派出的、叫不醒的（舊版寫的日誌、檔不在了……）會在這裡寫原因；叫得醒的與這個行程派的都沒有。
+   * 補充說明：重啟之前派出的、叫不醒的（舊版寫的日誌、檔不在了……）會在這裡寫原因；叫得醒的與這個行程派的都沒有。
    * 叫不醒的仍然列出來，免得它像是被吞掉了。
    */
   readonly note?: string;
@@ -325,8 +325,7 @@ export interface BackgroundSubagentHostOptions {
   readonly sessions: SessionRegistry;
   /**
    * 按子代理名編圖（帶存檔點，見 `AgentHandle.compileSubagent`）。**每個 `(名字, 模型, 推理等級)` 只編一次**。`choice` 是
-   * 型錄 id 加選填的推理等級（[#876](https://github.com/DemianLi/nexus-agent/issues/876)、
-   * [#877](https://github.com/DemianLi/nexus-agent/issues/877)）：省略就是沿用 root 的；給了就用依它建出的實例。
+   * 型錄 id 加選填的推理等級：省略就是沿用 root 的；給了就用依它建出的實例。
    */
   readonly compile: (subagent: string, choice?: ModelChoice) => BackgroundAgent;
   /**
@@ -345,18 +344,18 @@ export interface BackgroundSubagentHostOptions {
    */
   readonly maxActive?: number;
   /**
-   * 背景子代理結算時通知主對話（#840）：**同步呼叫、在該子代理讓出所有權之前**（呼叫端等到的 `outcome` 在這之後才 resolve），
+   * 背景子代理結算時通知主對話：**同步呼叫、在該子代理讓出所有權之前**（呼叫端等到的 `outcome` 在這之後才 resolve），
    * 對每一個拿到過編號的子代理無條件送一則。沒給就沒有人被通知（cli 的 REPL 一行一輪，沒有可以叫醒的一輪）。
    * 它拋錯只講一聲（`warn`），不影響輪次。
    */
   readonly onSettled?: (settlement: BackgroundSettlement) => void;
   /**
-   * 背景子代理寫話給主對話的出口（#849）。**沒給就寄不出去**：`sendToParent` 拋（沒有持久的 parent 信箱，
+   * 背景子代理寫話給主對話的出口。**沒給就寄不出去**：`sendToParent` 拋（沒有持久的 parent 信箱，
    * 找不到活著的 parent 就拒絕，不收下做不到的事）。同步呼叫；它拋錯就是這一則沒送到，原樣往上拋給呼叫的工具。
    */
   readonly onMessage?: (message: BackgroundAgentMessage) => void;
   /**
-   * 現況變了的出口（[#867](https://github.com/DemianLi/nexus-agent/issues/867)）：**整份**（每個認得的編號各一項），
+   * 現況變了的出口：**整份**（每個認得的編號各一項），
    * 接上的當下先叫一次（可以是空的），之後內容真的變了才叫（連續兩次相同不重送）。從輪次的邊界叫，不是從呼叫端的環境，所以同 `onSettled` 綁在建構那一刻的環境。
    * 它拋錯只講一聲（`warn`），不影響輪次。
    */
@@ -368,7 +367,7 @@ export interface BackgroundSubagentHostOptions {
   /** {@link BackgroundParentPort.turnClock}。 */
   readonly turnClock?: TurnClock;
   /**
-   * 冷復活的存放處（[#1271](https://github.com/DemianLi/nexus-agent/issues/1271)）。**給了**：建構時從 root 日誌上的 `subagent/catalog`
+   * 冷復活的存放處。**給了**：建構時從 root 日誌上的 `subagent/catalog`
    * 找出重啟之前派出的 continuable 子代理，唯讀冷讀它們的身分；叫得醒的列為 `idle`，收到話（{@link BackgroundSubagentHost.resume}）
    * 才接回來。**沒給**＝不認得重啟之前的子代理（cli 的 REPL、沒落盤的 server）。
    */
@@ -394,9 +393,9 @@ export class BackgroundSubagentError extends Error {
 }
 
 /**
- * {@link BackgroundSubagentHost.start} 被 host 拒絕時，`subagent` 那一顆 `tool/result` 記的碼（[#1046](https://github.com/DemianLi/nexus-agent/issues/1046)）。
+ * {@link BackgroundSubagentHost.start} 被 host 拒絕時，`subagent` 那一顆 `tool/result` 記的碼。
  *
- * **`closed` 在 `subagent` 工具這條路上今天沒有生產者**：收線先同步把 delegation 的 host 清掉、才關 host
+ * **`closed` 在 `subagent` 工具這條路上沒有生產者**：收線先同步把 delegation 的 host 清掉、才關 host
  * （`background-delegation.ts` 的 `attach`），而 `wrapToolCall` 從讀 host 到 `start` 之間沒有 await，所以關了之後模型收到的是
  * 「還沒接上會話」那句。照樣翻，是為了兩種拒絕走同一條路。`not-found` 不會從 `start` 出來（全新的編號），回 `undefined`。
  *
@@ -416,33 +415,33 @@ export function backgroundRefusalInfo(error: BackgroundSubagentError): ToolError
 }
 
 /**
- * 主對話**以外**的人（wire 上的人）對單一背景子代理的控制面（[#865](https://github.com/DemianLi/nexus-agent/issues/865)）。
+ * 主對話**以外**的人（wire 上的人）對單一背景子代理的控制面。
  * 同一個 host 的兩個動作，不另外存狀態。
  */
 export interface BackgroundSubagentControl {
   /**
-   * {@link BackgroundSubagentHost.resume} 之後 {@link BackgroundSubagentHost.sendFromUser}：冷的先接回來（#1271）。接受或拋
+   * {@link BackgroundSubagentHost.resume} 之後 {@link BackgroundSubagentHost.sendFromUser}：冷的先接回來。接受或拋
    * {@link BackgroundSubagentError}，不等那一輪跑完。
    */
   readonly sendFromUser: (runId: string, text: string, clientTimeZone?: string) => Promise<void>;
   /** {@link BackgroundSubagentHost.interrupt}。 */
   readonly interrupt: (runId: string) => boolean;
-  /** {@link BackgroundSubagentHost.hasRunning}（封存要問「還有沒有背景子代理在跑」，#633）。 */
+  /** {@link BackgroundSubagentHost.hasRunning}（封存要問「還有沒有背景子代理在跑」）。 */
   readonly hasRunning: () => boolean;
-  /** {@link BackgroundSubagentHost.interruptAll}（封存帶 `stopActivity` 時全停，#633）。 */
+  /** {@link BackgroundSubagentHost.interruptAll}（封存帶 `stopActivity` 時全停）。 */
   readonly interruptAll: () => number;
-  /** {@link BackgroundSubagentHost.quiescent}（閒置逐出要問「撤掉這條 thread 會不會丟掉在記憶體裡的工作」，#1484）。 */
+  /** {@link BackgroundSubagentHost.quiescent}（閒置逐出要問「撤掉這條 thread 會不會丟掉在記憶體裡的工作」）。 */
   readonly quiescent: () => boolean;
-  /** {@link BackgroundSubagentHost.whenChildrenSettled}（目標續行要等背景子代理停下來再排下一輪，#1575）。 */
+  /** {@link BackgroundSubagentHost.whenChildrenSettled}（目標續行要等背景子代理停下來再排下一輪）。 */
   readonly whenChildrenSettled: (signal?: AbortSignal) => Promise<boolean>;
 }
 
 /**
  * `attachSession` 回的收線函式。**上面掛著 `background`**：這份組裝有背景派出（且接上了 host）時，wire 對單一背景子代理
- * 傳話、單獨停的控制面（[#865](https://github.com/DemianLi/nexus-agent/issues/865)）；沒有就缺席，wire 回
+ * 傳話、單獨停的控制面；沒有就缺席，wire 回
  * `subagent_not_found`。掛在收線函式上是為了不動 cli 與其他呼叫端的簽名。
  *
- * **有背景 host 時回一個 promise，要等它兌現**（[#1482](https://github.com/DemianLi/nexus-agent/issues/1482)）：收線先中止並等背景 host 收完
+ * **有背景 host 時回一個 promise，要等它兌現**：收線先中止並等背景 host 收完
  * （含被中止那一輪寫完 `turn/end`、結算通知落進日誌），才撤會話與 fs 的登記、退訂、收 runner。沒有背景 host 就是同步收完、回 `undefined`。
  */
 export type SessionDetach = (() => void | Promise<void>) & {
@@ -463,7 +462,7 @@ interface Job {
   readonly outcome: Promise<BackgroundRoundOutcome>;
 }
 
-/** 插進跑著的一輪、還沒被下一步領走的一句話（#858）。 */
+/** 插進跑著的一輪、還沒被下一步領走的一句話。 */
 interface Steer {
   /** 成為 `HumanMessage` 的 id：日誌、checkpoint、推回模型的是同一則。 */
   readonly id: string;
@@ -471,7 +470,7 @@ interface Steer {
   readonly text: string;
   /** agent 寫的才有（寄件人的會話 id）；**沒有就是人說的**（`sendFromUser`），日誌來源是 `user`、不加前綴。 */
   readonly senderSessionId?: string;
-  /** 人說的才有（#1734）：使用者的時區，邊界上已驗證並正規化；記在這句話的日誌來源上。 */
+  /** 人說的才有：使用者的時區，邊界上已驗證並正規化；記在這句話的日誌來源上。 */
   readonly clientTimeZone?: string;
 }
 
@@ -484,12 +483,12 @@ interface RunningRound {
   readonly outcome: Promise<BackgroundRoundOutcome>;
   readonly steers: Steer[];
   closed: boolean;
-  /** 封存閘門擋下過這一輪的模型呼叫（#633）：這一輪以 `blocked` 收、結算原因是 `refusal`。 */
+  /** 封存閘門擋下過這一輪的模型呼叫：這一輪以 `blocked` 收、結算原因是 `refusal`。 */
   blocked: boolean;
   /** 撞到規格的 `maxTurns` 收掉的（native agent 經 `RUN_STOP_CONFIG_KEY` 告知）：這一輪以 `max-turns` 收。 */
   maxTurns: boolean;
   /**
-   * 這一輪為什麼被中止（#1624）；`undefined` 是父代理那一側（`interrupt`、`interruptAll`、`close`）。理由同 `ThreadPump` 的
+   * 這一輪為什麼被中止；`undefined` 是父代理那一側（`interrupt`、`interruptAll`、`close`）。理由同 `ThreadPump` 的
    * `CurrentRun.cause`：不放進 `controller.abort(reason)`。
    */
   cause?: TurnAbortCause;
@@ -511,8 +510,7 @@ function turnOf(body: {
 }
 
 /**
- * 一個背景子代理被指定的模型（[#876](https://github.com/DemianLi/nexus-agent/issues/876)、
- * [#877](https://github.com/DemianLi/nexus-agent/issues/877)）：型錄 id，加選填的推理等級。
+ * 一個背景子代理被指定的模型：型錄 id，加選填的推理等級。
  */
 export interface ModelChoice {
   /** 型錄 id。 */
@@ -548,7 +546,7 @@ export class BackgroundSubagentHost {
   readonly #turnClock: TurnClock | undefined;
   readonly #cold: ColdChildStore | undefined;
   /**
-   * 重啟之前派出的 continuable 子代理（#1271）：編號 → 唯讀冷讀的結果。叫醒（{@link BackgroundSubagentHost.resume}）之後從這裡搬進
+   * 重啟之前派出的 continuable 子代理：編號 → 唯讀冷讀的結果。叫醒（{@link BackgroundSubagentHost.resume}）之後從這裡搬進
    * `#known`。只有 `resumable` 的列進 {@link BackgroundSubagentHost.statuses}；叫不醒的只在 {@link BackgroundSubagentHost.list} 露面。
    */
   readonly #coldChildren = new Map<string, ColdInspection>();
@@ -566,18 +564,18 @@ export class BackgroundSubagentHost {
   readonly #graphs = new Map<string, BackgroundAgent>();
   /** 已知的背景子代理：編號 → 子代理名。同一個編號不能換名字。 */
   readonly #known = new Map<string, string>();
-  /** 編號 → 它被指定的模型與推理等級（#876、#877）；沒指定的不在裡面。同一個編號不能換，之後每一輪都沿用。 */
+  /** 編號 → 它被指定的模型與推理等級；沒指定的不在裡面。同一個編號不能換，之後每一輪都沿用。 */
   readonly #choices = new Map<string, ModelChoice>();
   readonly #queue: Job[] = [];
   readonly #busy = new Set<string>();
-  /** 正在跑的那一輪（每輪一個，跑完就丟）：中止控制器（`interrupt` 只舉這一個）與這一輪的插話收件匣（#858）。 */
+  /** 正在跑的那一輪（每輪一個，跑完就丟）：中止控制器（`interrupt` 只舉這一個）與這一輪的插話收件匣。 */
   readonly #running = new Map<string, RunningRound>();
   /**
    * 被中斷之後暫停的：它排著的輪次不丟、也不開跑，等下一次 `submit` 才恢復。
    */
   readonly #paused = new Set<string>();
   /**
-   * 這個子代理這一次結算的一段（#1565）。結算（確定沒有輪次排著）時刪掉，被中斷而暫停的不刪（那一段還沒收）。
+   * 這個子代理這一次結算的一段。結算（確定沒有輪次排著）時刪掉，被中斷而暫停的不刪（那一段還沒收）。
    * 撤回（{@link BackgroundSubagentHost.#retract}）、關閉時丟掉的輪次與 `close()` 也清。
    */
   readonly #epochs = new Map<string, Epoch>();
@@ -592,7 +590,7 @@ export class BackgroundSubagentHost {
     this.#enter = options.enter ?? ((_log, run) => run());
     this.#warn = options.warn;
     // **出口綁在建構這一刻的非同步環境**：`onMessage` 是從子代理的工具呼叫裡被叫的，而出口會排程主對話的一輪——
-    // 不綁的話那一輪繼承子代理的 LangGraph／日誌路由環境，主對話的回覆就記到子代理的日誌名下（#849 的 live 實跑抓到）。
+    // 不綁的話那一輪繼承子代理的 LangGraph／日誌路由環境，主對話的回覆就記到子代理的日誌名下（live 實跑抓到過）。
     // `onSettled` 本來就從迴圈的環境叫，一起綁只是讓兩個出口的規矩一致。
     this.#isArchived = options.isArchived;
     this.#onTurnFailed = options.onTurnFailed;
@@ -611,7 +609,7 @@ export class BackgroundSubagentHost {
     this.#cold = options.cold;
     // 迴圈在**這裡**起：它的環境就是建構這一刻的環境。
     this.#loop = this.#run();
-    // 接上的當下就送一份現況，**即使是空的**：沒收過＝不知道，收過而沒有這個編號＝收線，web 靠這個分開兩者（#867）。
+    // 接上的當下就送一份現況，**即使是空的**：沒收過＝不知道，收過而沒有這個編號＝收線，web 靠這個分開兩者。
     // 有重啟之前的子代理要冷讀時**等讀完再送**：先送空的會讓叫得醒的那些被畫成收線，下一份才翻回來。
     const pending = this.#scanCold();
     if (pending === undefined) {
@@ -633,7 +631,7 @@ export class BackgroundSubagentHost {
     if (cold === undefined) return undefined;
     const parentId = this.rootSessionId;
     const prefix = `${parentId}/`;
-    // 只看自己派的（切點之後，#1579）。父會話派的另有 `<父 thread>/` 前綴、下面那道也濾得掉，兩道是同一件事。
+    // 只看自己派的（切點之後）。父會話派的另有 `<父 thread>/` 前綴、下面那道也濾得掉，兩道是同一件事。
     const root = this.#sessions.root;
     const targets = subagentLinks(root.events, root.inheritedEventCount)
       .filter((link) => link.mode === 'continuable' && link.childId.startsWith(prefix))
@@ -661,7 +659,7 @@ export class BackgroundSubagentHost {
   /**
    * 給一個背景子代理多一句話（第一句就是它的誕生）。
    *
-   * @param input.runId - 背景子代理的編號（穩定的，#823）。
+   * @param input.runId - 背景子代理的編號（穩定的）。
    * @param input.subagent - 它是哪一種子代理（規格名）。同一個編號必須一直是同一種。
    * @param input.text - 這一輪的人話。
    * @returns 這一輪的下場。**不會 reject**；host 已關閉時是 `{ ok: false }`。
@@ -721,15 +719,15 @@ export class BackgroundSubagentHost {
   }
 
   /**
-   * 父代理給一個背景子代理追加指示（[#839](https://github.com/DemianLi/nexus-agent/issues/839)）。**同步接受或拒絕**，接受之後那一輪獨立跑。
+   * 父代理給一個背景子代理追加指示。**同步接受或拒絕**，接受之後那一輪獨立跑。
    *
    * - 只有這個主對話派出去的編號（host 就是這個主對話的）；不認得的編號拋，訊息說明原因。
    * - 模型看到的文字加前綴 `Agent <寄件人> sent a message: `；日誌那一輪的 `turn/start` 是
    *   `agent-message`（記寄件人，**不授予權限、也不是人話**），不是 `message`。
-   * - 對方閒著：開新的一輪。對方正在跑：**插進當下那一輪，下一步領走**（[#858](https://github.com/DemianLi/nexus-agent/issues/858)），回的是那一輪的下場。**那一輪被中止了、或圖收尾時窗已經關了**
+   * - 對方閒著：開新的一輪。對方正在跑：**插進當下那一輪，下一步領走**，回的是那一輪的下場。**那一輪被中止了、或圖收尾時窗已經關了**
    *   就排成它的下一輪（同 pump 的 `#acceptsSteer`）。
-   * - 對方是被中斷後暫停的：這一則喚醒它，排在前面的輪次照舊先跑（#838）。
-   * - 對方已結算而名額滿了：拒絕（同 `submit`，#836）。
+   * - 對方是被中斷後暫停的：這一則喚醒它，排在前面的輪次照舊先跑。
+   * - 對方已結算而名額滿了：拒絕（同 `submit`）。
    *
    * @returns 接受之後那一輪的下場（不會 reject）。
    * @throws host 已關閉；沒有這個編號；名額滿了。
@@ -747,13 +745,13 @@ export class BackgroundSubagentHost {
   }
 
   /**
-   * 人（wire 上的 `subagent.send`）對單一背景子代理說一句話（[#865](https://github.com/DemianLi/nexus-agent/issues/865)）。**投遞規矩同 {@link send}**（跑著且窗開著：下一步領走；
+   * 人（wire 上的 `subagent.send`）對單一背景子代理說一句話。**投遞規矩同 {@link send}**（跑著且窗開著：下一步領走；
    * 否則排成下一輪；已結算而名額滿了拒絕），差別在**身分**：
    *
    * - 模型看到的是**原文**，沒有 `Agent … sent a message: ` 前綴——那是人說的，不是 agent 轉的；
    * - 日誌那一輪的 `turn/start` 是 `message`、插進跑著的那一輪的 `user/message` 來源是 `user`。
    *
-   * 授權不在這裡：host 只認得自己 root 派出去的編號（直接 parent 的鄰接是結構保證），誰能呼叫由 wire 那層的會話認證（#424）管。
+   * 授權不在這裡：host 只認得自己 root 派出去的編號（直接 parent 的鄰接是結構保證），誰能呼叫由 wire 那層的會話認證管。
    *
    * @returns 接受之後那一輪的下場（不會 reject）。
    * @throws {BackgroundSubagentError} host 已關閉；沒有這個編號；名額滿了。
@@ -761,7 +759,7 @@ export class BackgroundSubagentHost {
   sendFromUser(input: {
     readonly runId: string;
     readonly text: string;
-    /** 使用者的時區（#1734），邊界上已驗證並正規化；記在這句話的日誌來源上。 */
+    /** 使用者的時區，邊界上已驗證並正規化；記在這句話的日誌來源上。 */
     readonly clientTimeZone?: string;
   }): Promise<BackgroundRoundOutcome> {
     return this.#deliver(input.runId, {
@@ -839,7 +837,7 @@ export class BackgroundSubagentHost {
   }
 
   /**
-   * 背景子代理給自己的直接 parent 寫一則話（[#849](https://github.com/DemianLi/nexus-agent/issues/849)）。**同步接受或拒絕**。
+   * 背景子代理給自己的直接 parent 寫一則話。**同步接受或拒絕**。
    *
    * - 寄件人必須是這個 host 認得的背景子代理；收件人只能是它的**直接 parent**，也就是這個 host 的 root。
    *   別的編號（兄弟、自己、不存在的）一律拒絕。
@@ -888,8 +886,8 @@ export class BackgroundSubagentHost {
    *
    * @param input.subagent - 子代理名（規格名）。
    * @param input.text - 第一輪的人話。
-   * @param input.choice - 這個子代理用哪一顆模型與推理等級，省略＝沿用 root 的；之後每一輪都是它（#876、#877）。
-   * @param input.callId - 派它的那一顆 `tool/call`（root 那一份上的）。給了就在 root 記一顆 `subagent/catalog`（#1023），
+   * @param input.choice - 這個子代理用哪一顆模型與推理等級，省略＝沿用 root 的；之後每一輪都是它。
+   * @param input.callId - 派它的那一顆 `tool/call`（root 那一份上的）。給了就在 root 記一顆 `subagent/catalog`，
    *   **在接受第一句話之後**：先准入、再寫目錄、最後回 id。
    * @returns 編號（`bg-` 加隨機，不是計數器：root 續接之後不能撞上舊日誌）與第一輪的下場。
    * @throws host 已關閉；存活的背景子代理已達並存上限；編不出這個子代理的圖。
@@ -913,7 +911,7 @@ export class BackgroundSubagentHost {
     while (this.#known.has(runId));
     const child = this.#sessions.open({ kind: 'subagent', runId });
     const childId = child.sessionId;
-    // 身分記在子代理自己的日誌（#1271）：重啟之後只靠這一顆加 header 的 `parentSession` 重建。**記不進去就派出失敗**——
+    // 身分記在子代理自己的日誌：重啟之後只靠這一顆加 header 的 `parentSession` 重建。**記不進去就派出失敗**——
     // 派出成功卻默默不能續接，比派出失敗難查得多。
     appendSubagentDescriptor(child, {
       subagent: input.subagent,
@@ -956,7 +954,7 @@ export class BackgroundSubagentHost {
   }
 
   /**
-   * 只停這個背景子代理**當下那一輪**（[#838](https://github.com/DemianLi/nexus-agent/issues/838)）。同步、不等停穩就回。
+   * 只停這個背景子代理**當下那一輪**。同步、不等停穩就回。
    *
    * - 舉的是那一輪自己的控制器，經 `TURN_CANCEL_CONFIG_KEY` 走合作式中止（等落定中的工具、不開新的、模型請求切斷）；
    *   **不是 root 的訊號**，root 按停止照舊不連帶它。
@@ -976,7 +974,7 @@ export class BackgroundSubagentHost {
   }
 
   /**
-   * 一輪的時鐘到點（#1624）：同 {@link interrupt}，只多記原因。只認它自己那一輪；那一輪已經收尾或已經被中止，就什麼都不做（先到的原因算數）。
+   * 一輪的時鐘到點：同 {@link interrupt}，只多記原因。只認它自己那一輪；那一輪已經收尾或已經被中止，就什麼都不做（先到的原因算數）。
    */
   #expire(runId: string, round: RunningRound): void {
     if (this.#running.get(runId) !== round || round.controller.signal.aborted) return;
@@ -987,18 +985,17 @@ export class BackgroundSubagentHost {
   }
 
   /**
-   * 現在有沒有背景子代理在跑（或排著而沒被中斷暫停）：{@link statuses} 裡有沒有 `running`。給封存問「還有沒有工作」
-   * （[#633](https://github.com/DemianLi/nexus-agent/issues/633)）。
+   * 現在有沒有背景子代理在跑（或排著而沒被中斷暫停）：{@link statuses} 裡有沒有 `running`。給封存問「還有沒有工作」。
    */
   hasRunning(): boolean {
     return this.statuses().some((item) => item.status === 'running');
   }
 
   /**
-   * 等到沒有背景子代理在推進（[#1575](https://github.com/DemianLi/nexus-agent/issues/1575) N0372）。目標續行排下一輪之前問它：子代理還在跑時續行輪只會空轉。
+   * 等到沒有背景子代理在推進。目標續行排下一輪之前問它：子代理還在跑時續行輪只會空轉。
    *
    * **「在推進」的定義：等著的是正在動的，閒著停放的不等**：
-   * - {@link hasRunning} 為真：有一輪在跑，或排著而沒被中斷暫停。**一輪跑完到結算通知發出之間（含結算前的最後一次排空，#1565）
+   * - {@link hasRunning} 為真：有一輪在跑，或排著而沒被中斷暫停。**一輪跑完到結算通知發出之間（含結算前的最後一次排空）
    *   子代理還在 `#busy`**，算在推進。
    * - 叫醒中的（{@link resume} 正在重建冷子代理）：要等。
    * - **不等**：被 {@link interrupt}／{@link interruptAll} 暫停而排著輪次的（閒著停放）。
@@ -1037,7 +1034,7 @@ export class BackgroundSubagentHost {
   }
 
   /**
-   * 記憶體裡**沒有任何在途的工作**（[#1484](https://github.com/DemianLi/nexus-agent/issues/1484)，閒置逐出的判準）。
+   * 記憶體裡**沒有任何在途的工作**（閒置逐出的判準）。
    *
    * 比 {@link hasRunning} 嚴：`hasRunning` 不算被中斷暫停的排著的輪次（那是給「停止」鈕用的，暫停的不算在跑），但那些輪次
    * 只存在這個行程的記憶體裡，撤掉 thread 它們就沒了——所以這裡一律算「不閒」。叫醒中的（{@link resume} 正在重建）同理，
@@ -1054,7 +1051,7 @@ export class BackgroundSubagentHost {
   }
 
   /**
-   * 全部停下（[#633](https://github.com/DemianLi/nexus-agent/issues/633)，封存帶 `stopActivity`）。**同 {@link interrupt}，同步、不等停穩**：跑著的每一輪舉起合作式中止，排著的輪次一併暫停到
+   * 全部停下（封存帶 `stopActivity`）。**同 {@link interrupt}，同步、不等停穩**：跑著的每一輪舉起合作式中止，排著的輪次一併暫停到
    * 下一次 `submit`——只舉中止不夠，被中止那一輪的收尾會讓下一個排著的輪次接著跑。
    *
    * @returns 動到幾個子代理（跑著的與排著的合計）。
@@ -1071,13 +1068,13 @@ export class BackgroundSubagentHost {
   }
 
   /**
-   * 每個認得的背景子代理此刻的狀態，依派出的先後（[#867](https://github.com/DemianLi/nexus-agent/issues/867)）。
+   * 每個認得的背景子代理此刻的狀態，依派出的先後。
    *
    * `running`＝有一輪正在跑，或排著一輪**且沒被中斷暫停**；其餘是 `idle`。跟 {@link list} 的 `running` 不同：後者
    * 只看有沒有輪次，被中斷後暫停的排著的輪次也算；這裡是給「停止這一輪」鈕與輸入框用的，暫停的不算在跑。
    */
   statuses(): readonly BackgroundSubagentStatus[] {
-    // 重啟之前派出的、叫得醒的排在前面（它們比這個行程派的早）；叫不醒的不列，web 把缺席當收線，`subagent.send` 回找不到（#1271）。
+    // 重啟之前派出的、叫得醒的排在前面（它們比這個行程派的早）；叫不醒的不列，web 把缺席當收線，`subagent.send` 回找不到。
     const cold = [...this.#coldChildren]
       .filter(([, inspection]) => inspection.kind === 'resumable')
       .map(([runId]) => ({ runId, status: 'idle' as const }));
@@ -1111,14 +1108,14 @@ export class BackgroundSubagentHost {
   }
 
   /**
-   * 目錄：這個主對話派出去的每一個背景子代理，依派出的先後。給 `list_agents`（#837）。
+   * 目錄：這個主對話派出去的每一個背景子代理，依派出的先後。給 `list_agents`。
    *
    * `running`＝有輪次排著或正在跑；
    * 其餘是 `inactive`。`label` 是子代理的種類名。
    */
   list(): readonly BackgroundSubagentListing[] {
     const active = this.#activeRunIds();
-    // 重啟之前派出的列在前面。叫不醒的也列（附原因），免得它像是被吞掉了；它們一律不在跑（#1271）。
+    // 重啟之前派出的列在前面。叫不醒的也列（附原因），免得它像是被吞掉了；它們一律不在跑。
     const cold = [...this.#coldChildren].map(([runId, inspection]): BackgroundSubagentListing => {
       const waking = this.#waking.has(runId);
       return inspection.kind === 'resumable'
@@ -1138,13 +1135,13 @@ export class BackgroundSubagentHost {
     return [...cold, ...warm];
   }
 
-  /** 存活的背景子代理：有輪次排著或正在跑的編號，加上正在叫醒的（名額在重建之前佔，#1271）。 */
+  /** 存活的背景子代理：有輪次排著或正在跑的編號，加上正在叫醒的（名額在重建之前佔）。 */
   #activeRunIds(): Set<string> {
     return new Set([...this.#queue.map((job) => job.runId), ...this.#busy, ...this.#waking.keys()]);
   }
 
   /**
-   * 讓一個重啟之前派出的背景子代理**常駐**（[#1271](https://github.com/DemianLi/nexus-agent/issues/1271)），之後 {@link send}／{@link sendFromUser}
+   * 讓一個重啟之前派出的背景子代理**常駐**，之後 {@link send}／{@link sendFromUser}
    * 才收得到話。只有送話才把冷的接回來，列出（{@link list}、{@link statuses}）與 {@link interrupt} 都不復活。
    *
    * 已經常駐的（這個行程派的、或叫醒過的）立刻回。步驟與順序：
@@ -1266,14 +1263,14 @@ export class BackgroundSubagentHost {
   /**
    * 不再收新的輪，**中止**進行中的（走合作式中止，同 `interrupt`），排著的不再跑，然後等它們收完、結束迴圈。
    *
-   * 中止是[#841](https://github.com/DemianLi/nexus-agent/issues/841)補的：背景續行變成 serve 的出廠預設之後，
+   * 中止的理由：背景續行是 serve 的出廠預設，
    * 關 thread（伺服器停止）不能等一個還在燒模型的子代理自己想完；等它收完的話，一個跑很久的子代理會讓整台 server
    * 停不下來。被中止的那一輪照常寫 `turn/end`（reason aborted）、照常結算通知（主對話已收線時只落進佇列，不喚醒）。
    */
   async close(): Promise<void> {
     this.#closed = true;
     for (const job of this.#queue) this.#paused.add(job.runId);
-    // `#busy` 比 `#running` 長：一輪跑完到 `.then` 之間還有結算前的排空（#1565），這段空檔子代理已不在 `#running`，
+    // `#busy` 比 `#running` 長：一輪跑完到 `.then` 之間還有結算前的排空，這段空檔子代理已不在 `#running`，
     // 沒領走的插話會在 `.then` 退回成排著的輪次；沒暫停的話關閉之後照樣開跑一整輪。
     for (const runId of this.#busy) this.#paused.add(runId);
     for (const [runId, round] of this.#running) {
@@ -1343,7 +1340,7 @@ export class BackgroundSubagentHost {
   }
 
   #agentFor(subagent: string, choice?: ModelChoice): BackgroundAgent {
-    // 鍵含模型與推理等級：同名的子代理、不同的選擇是兩張圖，互不污染（#876、#877）。
+    // 鍵含模型與推理等級：同名的子代理、不同的選擇是兩張圖，互不污染。
     const key = choice === undefined ? subagent : `${subagent}\0${choiceKey(choice)}`;
     const cached = this.#graphs.get(key);
     if (cached !== undefined) return cached;
@@ -1395,8 +1392,8 @@ export class BackgroundSubagentHost {
       log = this.#sessions.open({ kind: 'subagent', runId: job.runId });
       const started = log.append('turn/start', job.turn);
       if (!this.#epochs.has(job.runId)) this.#epochs.set(job.runId, { start: started.seq });
-      // 一輪的時鐘（#1624 的 Q-B4 (a)）：從這一輪的 `turn/start` 起算，到點照 `interrupt` 的路停下（排著的輪次暫停到下一次
-      // `submit`，同主對話的 Q-B3 (a)），原因記 `hook`。收尾在 `finally` 清掉。
+      // 一輪的時鐘：從這一輪的 `turn/start` 起算，到點照 `interrupt` 的路停下（排著的輪次暫停到下一次
+      // `submit`，同主對話），原因記 `hook`。收尾在 `finally` 清掉。
       const opened = log;
       stopClock = startTurnClock(
         this.#turnClock,
@@ -1409,7 +1406,7 @@ export class BackgroundSubagentHost {
           );
         },
       );
-      // **輪頭先問，話不進圖**（#633，同 `ThreadPump.#runOnce` 的輪頭檢查）：子代理那一層被閘門擋下時不拋、回合成的空訊息讓圖正常收尾，
+      // **輪頭先問，話不進圖**（同 `ThreadPump.#runOnce` 的輪頭檢查）：子代理那一層被閘門擋下時不拋、回合成的空訊息讓圖正常收尾，
       // 存檔點一定會存，所以這一句話交進圖就留在它的對話裡。封存的會話一開輪就擋，這一句連圖都不進。
       if (this.#isArchived?.() === true) running.blocked = true;
       else await this.#enter(log, () => this.#drive(log!, job, running));
@@ -1463,7 +1460,7 @@ export class BackgroundSubagentHost {
       // 從表裡拿掉，窗就跟著沒了：之後到的話是排下一輪，不是掛在一個已經沒人領的收件匣上。
       this.#running.delete(job.runId);
     }
-    // **結算之前先落盤**（#1565）：通知主對話之前，這個子代理自己的最後一則回覆與 `turn/end` 要已經排空，否則強制結束落在 10ms
+    // **結算之前先落盤**：通知主對話之前，這個子代理自己的最後一則回覆與 `turn/end` 要已經排空，否則強制結束落在 10ms
     // 寫回窗口裡時，主對話記著「收尾訊息是 X」、子代理日誌卻沒有 X。放在 `#round` 裡、不放進 `.then`：`.then` 保持同步，
     // 「先讓出位子、再交下場」不被拆開。這裡 await 的時候 `#running` 已經拿掉、`#busy` 還在：期間到的話排成下一輪，`.then`
     // 的佇列檢查在 flush 之後才讀，所以這次不發結算。
@@ -1492,7 +1489,7 @@ export class BackgroundSubagentHost {
   }
 
   /**
-   * 把這個子代理自己的日誌排空（單份：`SessionRegistry.flush(log)`，#1511 沒動這一支，失敗照舊往外拋，所以在這裡接住）。
+   * 把這個子代理自己的日誌排空（單份：`SessionRegistry.flush(log)`，失敗往外拋，所以在這裡接住）。
    * 失敗只講一聲；結算照發。
    */
   async #flushFinal(runId: string, log: SessionLog): Promise<void> {
@@ -1520,7 +1517,7 @@ export class BackgroundSubagentHost {
     this.#warnQuietly(() => `[背景子代理] ${runId} 的結算通知沒送到主對話：${message}`);
   }
 
-  /** `turn/failed` 寫進這個子代理的日誌之後通知外面（#1536）。拋錯只講一聲，不影響輪次，也不當成「寫不進 turn/failed」。 */
+  /** `turn/failed` 寫進這個子代理的日誌之後通知外面。拋錯只講一聲，不影響輪次，也不當成「寫不進 turn/failed」。 */
   #notifyTurnFailed(job: Job, sessionId: string, failed: SessionEvent<'turn/failed'>): void {
     if (this.#onTurnFailed === undefined) return;
     const failure = failed.data.error;
@@ -1554,7 +1551,7 @@ export class BackgroundSubagentHost {
   }
 
   /**
-   * 交進圖裡的插話收件匣（#858），形狀同 pump 為 root 那一輪交的：**領走本身是同步的**（呼叫的那一刻整條拿掉），領走時落這個
+   * 交進圖裡的插話收件匣，形狀同 pump 為 root 那一輪交的：**領走本身是同步的**（呼叫的那一刻整條拿掉），領走時落這個
    * 子代理**自己日誌**的 `user/message`（來源 `agent-message`，不授予權限、不是人話），回的訊息原封不動併進 state。
    * 中止之後不領——留著的由 {@link BackgroundSubagentHost.#requeueSteers} 退回成排著的輪次。`finish` 沒有東西可領就關窗。
    */
@@ -1598,12 +1595,12 @@ export class BackgroundSubagentHost {
     this.#agentFor(job.subagent, job.choice).discardSuspended({
       configurable: { thread_id: log.sessionId },
     });
-    // 背景子代理背後沒有人：MCP server 反問（#1098）一律回絕，讓它的工具照常收尾，而不是停在一顆沒人會答的中斷上。
+    // 背景子代理背後沒有人：MCP server 反問一律回絕，讓它的工具照常收尾，而不是停在一顆沒人會答的中斷上。
     // 上限防的是一支一直反問的工具；超過就照原樣收（langgraph 的中斷留在存檔點；native 的留在記憶體，下一輪開頭收回）。
     for (let answered = 0; ; answered += 1) {
       const run = await this.#agentFor(job.subagent, job.choice).streamEvents(input as never, {
         version: 'v3',
-        // 存檔點只在這一輪結束時存一份（#1106），理由見 `pruned-memory-saver.ts`。
+        // 存檔點只在這一輪結束時存一份，理由見 `pruned-memory-saver.ts`。
         durability: RUN_DURABILITY,
         // **只給明確的鍵**：不靠隱式繼承，也不帶 root 的中止訊號（見檔頭）。中止訊號是這一輪自己的
         // （`interrupt` 舉的那個），走合作式的 `TURN_CANCEL_CONFIG_KEY`，不交給 LangGraph 的 `signal`
@@ -1626,7 +1623,7 @@ export class BackgroundSubagentHost {
           }),
         },
       });
-      // 在第一顆封包之前：投影裡的 promise 一建立就可能被 reject（#346）。
+      // 在第一顆封包之前：投影裡的 promise 一建立就可能被 reject。
       markProjectionsHandled(run);
       const asks = new Map<string, McpElicitation>();
       for await (const event of run) {

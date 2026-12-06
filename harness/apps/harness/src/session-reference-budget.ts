@@ -1,5 +1,5 @@
 /**
- * 引用別的會話時，每條來源最多留幾個位元組（[#1573](https://github.com/DemianLi/nexus-agent/issues/1573) N0862）。
+ * 引用別的會話時，每條來源最多留幾個位元組。
  *
  * 這是純函式：**窗口由呼叫端取**（`wire-handler.ts` 組在 `new ThreadPump` 那一處，問這條 thread 的選擇控制器下一步走哪一顆，
  * 再查型錄），這裡不碰日誌、不碰型錄。
@@ -41,7 +41,6 @@ export interface ReferenceBudgetInput {
 /**
  * 每條來源序列化後最多幾個位元組。
  *
- * @param input - 見 {@link ReferenceBudgetInput}。
  * @returns 位元組數，至少 {@link DEFAULT_MAX_REFERENCE_BYTES}（除非 `maxReferenceBytes` 明講更小）。
  */
 export function referenceBudgetBytes(input: ReferenceBudgetInput): number {

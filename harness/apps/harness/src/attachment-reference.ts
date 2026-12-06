@@ -1,7 +1,6 @@
 /**
- * 「這條 thread 的日誌引用過這份附件嗎」：兩條路由的授權依據——網頁讀圖（[#733](https://github.com/DemianLi/nexus-agent/issues/733)，
- * {@link referencedImage}）與模型讀附件（[#1773](https://github.com/DemianLi/nexus-agent/issues/1773)，{@link referencedFilePaths}，
- * 路由在 `attachment-route.ts`）。兩條都從同一份事件對照表（{@link referencedAttachments}）出發，新增一種帶附件的事件只改一處。
+ * 「這條 thread 的日誌引用過這份附件嗎」：兩條路由的授權依據——網頁讀圖（{@link referencedImage}）與模型讀附件
+ * （{@link referencedFilePaths}，路由在 `attachment-route.ts`）。兩條都從同一份事件對照表（{@link referencedAttachments}）出發，新增一種帶附件的事件只改一處。
  *
  * 附件儲存是整個
  * `NEXUS_AGENT_HOME` 共用、內容定址的，知道 `attachmentId` 不該就換得到位元組——要這條 thread 自己的日誌說過它。
@@ -14,7 +13,7 @@
  * | `user/message` | `message.data.content` 的 `nexus-image` 區塊（輪中插話被領走） |
  * | `tool/result`、`assistant/message` | 同上（模型訊息裡的圖片區塊；今天沒有生產者，先認得，免得之後有人加了讀圖卻畫不出來） |
  *
- * 檔案區塊（`nexus-file`）與檔案參照走同樣的位置，#1773 起一併認得。
+ * 檔案區塊（`nexus-file`）與檔案參照走同樣的位置。
  *
  * `compaction/summary` 不掃：摘要輸入把圖退成文字佔位（`summarization.ts`），
  * 摘要裡不會有參照。
@@ -40,13 +39,12 @@ function* attachmentsInContent(content: unknown): Generator<ReferencedAttachment
 }
 
 /**
- * 一串附件參照（日誌上的 `AttachmentRef`）裡的每一份。**只看 `type` 與 `attachmentId`，不驗整個形狀**（讀圖路由從 #733 起就是這個鬆度）；
+ * 一串附件參照（日誌上的 `AttachmentRef`）裡的每一份。**只看 `type` 與 `attachmentId`，不驗整個形狀**；
  * 回的參照不含 `type`。
  */
 function* attachmentsInRefs(refs: unknown): Generator<ReferencedAttachment> {
   if (!Array.isArray(refs)) return;
   for (const entry of refs as readonly unknown[]) {
-    // `null`、`undefined`、字串、數字都不是參照：略過，不拋（#1782；#733 起讀圖路由用 `ref?.['type']`，對 `undefined` 也是略過）。
     if (entry === null || typeof entry !== 'object') continue;
     const candidate = entry as Record<string, unknown>;
     if (typeof candidate['attachmentId'] !== 'string') continue;
@@ -83,7 +81,7 @@ function* attachmentsInEvent(event: SessionEvent): Generator<ReferencedAttachmen
  * 日誌裡每一處附件參照（檔案與圖），依出現順序，不去重。
  *
  * **這是「這條 thread 引用過什麼」的唯一一份事件對照表**：讀圖路由（{@link referencedImage}）與模型讀附件的路由
- * （{@link referencedFilePaths}，#1773）都從這裡出發，新增一種帶附件的事件只改這一處。
+ * （{@link referencedFilePaths}）都從這裡出發，新增一種帶附件的事件只改這一處。
  *
  * @param events - 這條 thread 的 root 日誌。
  */

@@ -10,8 +10,7 @@
  *
  * **但「兩個」是裸組裝的格數，預設組裝不是它。** 每多一個帶 `beforeModel` 的 middleware，
  * 每一輪就多一個 super-step——`beforeModel` 在 LangGraph 裡是圖裡的一個節點
- * （`langchain@1.5.10`，`dist/agents/ReactAgent.js:126-134`），而
- * [#147](https://github.com/DemianLi/nexus-agent/issues/147) 打底的提醒器就是一個。
+ * （`langchain@1.5.10`，`dist/agents/ReactAgent.js:126-134`），而預設組裝打底的提醒器就是一個。
  *
  * 通式是 **`模型輪數 = floor((recursionLimit - 1) / 每輪格數)`**，2026-09-03 逐格實測：
  *

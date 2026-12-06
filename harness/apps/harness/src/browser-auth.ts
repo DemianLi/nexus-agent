@@ -1,11 +1,9 @@
 /**
- * 瀏覽器會話認證：行程啟動 token 換一顆簽章、綁 authority 的 cookie
- * （[#424](https://github.com/DemianLi/nexus-agent/issues/424)）。
+ * 瀏覽器會話認證：行程啟動 token 換一顆簽章、綁 authority 的 cookie。
  *
  * **防的是同一台機器上的其他使用者與行程**，跟 `request-trust.ts` 那道 Host／Origin 圍欄防的
  * DNS rebinding 是兩件事：圍欄不建立身分，curl 帶一個 loopback 的 Host 就過得去；過了圍欄之後，
- * wire 的每一條路由都能以 serve 擁有者的身分操作 agent。部署主機是多人共用的（demian 2026-09-19），
- * 所以 #387 登記的重開條件已經觸發。
+ * wire 的每一條路由都能以 serve 擁有者的身分操作 agent。部署主機是多人共用的。
  *
  * 判準：
  *
@@ -20,13 +18,10 @@
  *   authority 要相同；`issuedAt <= now < expiresAt`，而且期間不超過這一版的上限。
  * - **換完 303 到乾淨的 `./`**，帶 `cache-control: no-store` 與 `referrer-policy: no-referrer`；
  *   舊的 token 配上有效的 cookie 也只轉回乾淨的 `./`；其他一律同一種最小的 401。轉址寫相對的：放在反向代理的子路徑
- *   底下（#2369）時 serve 看不到前綴，瀏覽器對著 `/nexus/?token=…` 解析才回得到 `/nexus/`。
+ *   底下時 serve 看不到前綴，瀏覽器對著 `/nexus/?token=…` 解析才回得到 `/nexus/`。
  *
  * ## 偏離（照 docs/plugin-contract.md〈偏離〉 的偏離規則登記）
  *
- * - ~~**有效期寫死 30 天，不能設定。**~~ **這一條沒了**
- *   （[#529](https://github.com/DemianLi/nexus-agent/issues/529)）：有效期現在由
- *   `#settings/browser-session` 那一列講，預設是 30。
  * - **不自動開瀏覽器。** 在多人主機上，負責開瀏覽器的子行程會把網址放在命令列參數裡，別的
  *   使用者用 `ps` 就看得到 token。
  * - **token 跟著這個物件，不跟著「根 context」。** 沒有熱重載，一次 `runServe` 建一個，行程內重啟 serve（測試）等於換一個 token。
@@ -80,7 +75,7 @@ export function requestAuthority(headers: Headers): string | undefined {
 }
 
 /**
- * 常數時間比兩個 token（長度不同直接 false）。`ops-endpoints.ts` 的指標 bearer 比對共用這一支（[#1535](https://github.com/DemianLi/nexus-agent/issues/1535)），
+ * 常數時間比兩個 token（長度不同直接 false）。`ops-endpoints.ts` 的指標 bearer 比對共用這一支，
  * 兩個出口不各寫一份。
  */
 export function tokenMatches(actual: string, expected: string): boolean {
@@ -189,8 +184,7 @@ export class BrowserAuth {
   /**
    * @param secret - 32 bytes 的簽章密鑰。
    * @param maxAgeDays - cookie 的絕對有效期（天）。**產品路徑上由 `serve-run.ts` 明著傳**，值來自
-   *   `#settings/browser-session` 那一列；省略是給手搭的測試用的，拿到的是同一個 schema 的預設值
-   *   （[#529](https://github.com/DemianLi/nexus-agent/issues/529)）。
+   *   `#settings/browser-session` 那一列；省略是給手搭的測試用的，拿到的是同一個 schema 的預設值。
    * @throws 有效期換算成毫秒後超出安全整數範圍。
    */
   constructor(
@@ -225,7 +219,6 @@ export class BrowserAuth {
   /**
    * 認證一個 index 請求（`/` 或 `/index.html`）。
    *
-   * @param request - 那個請求。
    * @returns `undefined` 表示呼叫端可以給 index；否則是要原樣回給瀏覽器的回應（換 cookie 的 303，
    *   或同一種最小的 401）。
    */

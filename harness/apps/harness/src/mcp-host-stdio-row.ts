@@ -1,5 +1,5 @@
 /**
- * 一台 stdio MCP server 交給宿主（`harness/native/sandbox-spawner/host`，#2570 D2b-2）的那一段 `connection`。
+ * 一台 stdio MCP server 交給宿主（`harness/native/sandbox-spawner/host`）的那一段 `connection`。
  *
  * 宿主不算政策、不疊自己的環境，原樣照這裡的成品起子行程（`env_clear` 之後只放 `env`）：
  *
@@ -57,7 +57,6 @@ export interface McpHostStdioConnection {
 }
 
 /**
- * @param input - 見 {@link McpHostStdioInput}。
  * @returns 宿主收的 `connection`。
  * @throws `command` 不是絕對路徑、`credentialEnv` 的名字不在 `env` 裡、`env` 的值不是那把憑證修剪過的值，或憑證值不合 {@link assertUsableMcpCredential}（`InvalidCredentialError`，訊息不含值）。
  */

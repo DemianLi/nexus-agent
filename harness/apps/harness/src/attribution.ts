@@ -1,11 +1,11 @@
 /**
- * 送到模型端點的每個請求自報家門：`User-Agent` 是 `nexus-agent/<版號> (+<repo 網址>)`（#1562）。
+ * 送到模型端點的每個請求自報家門：`User-Agent` 是 `nexus-agent/<版號> (+<repo 網址>)`。
  *
  * 身分是 `{ product, version, url }` 三格，渲染成
  * `product/version (+url)`（RFC 9110 §10.1.5 的產品加註解寫法）。**只放公開的產品事實**：不含秘密、本機路徑、session id、
  * 提示文字或逐使用者的識別，也不隨請求改變——所以這一份是模組層的常數，`userAgent()` 只讀這三格。
  *
- * 版號取自 `harness/apps/harness/package.json`（{@link HARNESS_VERSION}，#1502 的同一份讀法，不手抄）。manifest 今天是 `0.0.0`，發版時 `release:bump` 寫進去，所以出貨的產物送的是發版的版號。
+ * 版號取自 `harness/apps/harness/package.json`（{@link HARNESS_VERSION}，不手抄）。manifest 今天是 `0.0.0`，發版時 `release:bump` 寫進去，所以出貨的產物送的是發版的版號。
  *
  * 白標（部署傳自己的身分）**不做**，等真有部署要用再加。
  *
@@ -33,9 +33,6 @@ export const APP_IDENTITY: AppIdentity = {
 
 /**
  * 標準的 `User-Agent` 值：`product/version (+url)`。
- *
- * @param identity - 要渲染的身分，預設是 {@link APP_IDENTITY}。
- * @returns 可直接送的標頭值。
  */
 export function userAgent(identity: AppIdentity = APP_IDENTITY): string {
   return `${identity.product}/${identity.version} (+${identity.url})`;

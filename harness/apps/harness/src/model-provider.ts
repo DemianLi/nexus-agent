@@ -1,9 +1,5 @@
 /**
- * **模型提供者由清單上的列選**（[#670](https://github.com/DemianLi/nexus-agent/issues/670)）。
- *
- * 以前 `createCliModel` 在一個 `if` 裡二選一：沒帶 `--live` 是寫死的 `CLI_SCRIPT`，帶了是 `live-model`
- * 那一列的連線值。想在產品組裝上跑一條自訂的工具回合只能自己起一台 OpenAI 相容的假端點，或手抄一份組裝根——
- * 而手抄的組裝跟產品組裝之間沒有任何東西保證同形。
+ * **模型提供者由清單上的列選**。
  *
  * 形狀：模型的選擇是一列（`agent-default-model`），
  * 提供者各是一列；測試用 patch `insert` 一列腳本提供者、把選擇列指過去。
@@ -12,22 +8,22 @@
  *
  * 我們的組裝點在 `loadPlugins` **之前**就要有
  * 模型：`createNexusAgent` 一開頭用它比對 harness profile、算系統提示詞裡的型號標籤。這是我們自己的載入順序，
- * 不是 deepagents 的限制——可以搬，但那是另一張卡的範圍；這張退到最接近的載體：**提供者是只講設定的列**
- * （同 `live-model`，#529），多一格 {@link ModelProviderPlugin.createModel}，由選擇列指到它時
+ * 不是 deepagents 的限制。所以**提供者是只講設定的列**
+ * （同 `live-model`），多一格 {@link ModelProviderPlugin.createModel}，由選擇列指到它時
  * 用驗過的 config 建出模型。
  *
  * ## `--live` 仍是進 live 的唯一閘門
  *
  * 帶了 `--live` 時走 `live-model`，**不看選擇列**。這是啟動順序推出來的：`runCli` 與 `runServe` 在載入清單**之前**
- * 就依 `--live` 讀 `.env`、裝代理（#730、#746），選擇列若能把人帶進 live，就會在沒走過那一段的情況下拿不到 key。
- * 選擇列只在沒帶 `--live` 時，於 in-process 的提供者之間選。「改啟動順序，讓清單決定 live」是另一個決定。
+ * 就依 `--live` 讀 `.env`、裝代理，選擇列若能把人帶進 live，就會在沒走過那一段的情況下拿不到 key。
+ * 選擇列只在沒帶 `--live` 時，於 in-process 的提供者之間選。
  *
  * ## 出貨的 `cli-script` 是清單上的一列
-
-出貨的預設提供者是 `cordis.yml` 上 id 為 `cli-script` 的那一列腳本提供者（`#settings/scripted-model`），腳本就是它的 config：
-`--dump-config` 看得到假模型，組裝讀的和印出來的是同一份資料，不再有一份只存在程式碼裡的腳本。選擇列的預設值
-{@link SHIPPED_PROVIDER} 指它。拿 patch 把那一列關掉或刪掉、選擇列卻沒改，就是載入期的明確錯誤，不會悄悄退回別的腳本。
-**標題那一顆不從這裡拿**：標題只在帶 `--live` 時掛（#658），假模型的腳本是一格一格吃的，多出來的標題呼叫會吃掉主回覆的那一格。
+ *
+ * 出貨的預設提供者是 `cordis.yml` 上 id 為 `cli-script` 的那一列腳本提供者（`#settings/scripted-model`），腳本就是它的 config：
+ * `--dump-config` 看得到假模型，組裝讀的和印出來的是同一份資料。選擇列的預設值
+ * {@link SHIPPED_PROVIDER} 指它。拿 patch 把那一列關掉或刪掉、選擇列卻沒改，就是載入期的明確錯誤，不會悄悄退回別的腳本。
+ * **標題那一顆不從這裡拿**：標題只在帶 `--live` 時掛，假模型的腳本是一格一格吃的，多出來的標題呼叫會吃掉主回覆的那一格。
  *
  * @module
  */

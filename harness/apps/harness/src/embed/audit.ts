@@ -1,7 +1,6 @@
 /**
- * 嵌入換票的稽核紀錄（[#2370](https://github.com/DemianLi/nexus-agent/issues/2370)）：`<home>/embed-audit.jsonl`，一行一筆，只增不改。
- * 除了換票與兌換，也記嵌入版下行的開、關、切（`event: 'stream'`）與嵌入身分碰到不是自己的 thread 被拒（`event: 'access'`），
- * 見 [#2489](https://github.com/DemianLi/nexus-agent/issues/2489)、`wire-handler.ts`。
+ * 嵌入換票的稽核紀錄：`<home>/embed-audit.jsonl`，一行一筆，只增不改。
+ * 除了換票與兌換，也記嵌入版下行的開、關、切（`event: 'stream'`）與嵌入身分碰到不是自己的 thread 被拒（`event: 'access'`），見 `wire-handler.ts`。
  *
  * - **寫法**：整行 append、`datasync` 之後才算寫好；一次只寫一行（排隊）。只有前台行程寫，同一個 home 只有一台 serve（home 鎖；拿不到 flock 的平台例外，
  *   見 `home-lock.ts`），所以不另拿跨行程鎖。檔 `0600`；已存在的檔權限過寬就拒絕啟動。
@@ -80,7 +79,7 @@ export interface EmbedAuditIdentity {
   readonly sessionIdSha256: string;
 }
 
-/** 一條嵌入版 thread 下行的開、關、切（[#2489](https://github.com/DemianLi/nexus-agent/issues/2489)，#1827 D239 Q2）。 */
+/** 一條嵌入版 thread 下行的開、關、切。 */
 export type StreamRecord = EmbedAuditIdentity & {
   readonly threadId: string;
   /** 每條下行一個隨機值：`closed`、`cut` 靠它配回同一條的 `opened`（同一人可以對同一條 thread 開好幾條）。 */
@@ -105,7 +104,7 @@ export type StreamRecord = EmbedAuditIdentity & {
 /** 稽核裡記的路由種類：嵌入版打得到的那幾種（`embed/profile.ts` 的 `EMBED_ROUTE_KINDS`）。 */
 export type EmbedAccessRoute = 'stream' | 'history' | 'attachment' | 'command';
 
-/** 嵌入身分碰到不是自己的 thread 被拒（#2489，#1827 D239 Q3）。 */
+/** 嵌入身分碰到不是自己的 thread 被拒。 */
 export interface AccessRecord extends EmbedAuditIdentity {
   readonly outcome: 'refused';
   readonly threadId: string;
@@ -136,7 +135,6 @@ export interface EmbedAudit {
   close(): Promise<void>;
 }
 
-/** {@link openEmbedAudit} 的選項。 */
 export interface EmbedAuditOptions {
   /** 現在幾點；測試換掉。 */
   readonly now?: () => number;

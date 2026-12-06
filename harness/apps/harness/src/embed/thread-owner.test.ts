@@ -1,5 +1,5 @@
 /**
- * 嵌入版 thread 的擁有者（[#2370](https://github.com/DemianLi/nexus-agent/issues/2370)）的兩道檢查，各自量：進路由之前看
+ * 嵌入版 thread 的擁有者的兩道檢查，各自量：進路由之前看
  * 記憶體裡或冷讀 header 的擁有者（`embedRequestRefusal`），與建好之後再核一次（`threadOrError`）。
  *
  * 走產品的線那幾條在 `embed/serve-owner.test.ts`；第二道只在並行建同一個新 id 時才走得到，serve 排不出那個順序，所以這一檔用

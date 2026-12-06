@@ -1,5 +1,5 @@
 /**
- * 會話累計的**宿主註冊端**（[#3356](https://github.com/DemianLi/nexus-agent/issues/3356)）：token 總帳與會話統計兩個投影單元
+ * 會話累計的**宿主註冊端**：token 總帳與會話統計兩個投影單元
  * （`@nexus/core` 的 `tokenUsageUnit`、`sessionStatsUnit`），由宿主在每次組裝時註冊進投影註冊表，經 `projection` frame 上線。
  * 線上的形狀、版本閘門與初值的讀法在 `@nexus/wire` 的 `session-totals.ts`。
  *

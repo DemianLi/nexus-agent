@@ -1,5 +1,5 @@
 /**
- * 由 serve 服務 `web` 建置好的 `dist`（[#424](https://github.com/DemianLi/nexus-agent/issues/424)）。
+ * 由 serve 服務 `web` 建置好的 `dist`。
  *
  * **規則**：
  *
@@ -40,7 +40,6 @@ const MIME: Readonly<Record<string, string>> = {
 const STATIC_MISS_CODES: ReadonlySet<string | undefined> = new Set(['ENOENT', 'EISDIR', 'ENOTDIR']);
 
 export interface WebStaticOptions {
-  /** `dist` 的目錄。 */
   readonly distRoot: string;
   /** 只用到 index 那一格的認證。 */
   readonly auth: Pick<BrowserAuth, 'authorizeIndex'>;
@@ -51,8 +50,6 @@ function isStaticMiss(error: unknown): boolean {
 }
 
 /**
- * 建一個服務 `dist` 的 handler。
- *
  * @param options - `dist` 的位置與 index 的認證。
  * @returns `(Request) => Response`。解不開的網址與「找不到」以外的讀檔失敗會拋，交給 `wire-server.ts`。
  */

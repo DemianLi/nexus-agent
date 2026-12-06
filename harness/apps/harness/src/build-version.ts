@@ -1,25 +1,22 @@
 /**
  * 這份程式碼是哪一版：`git rev-parse HEAD` 與工作樹乾不乾淨。
  *
- * eval 結果檔（[#1000](https://github.com/DemianLi/nexus-agent/issues/1000)，`eval/result-file.ts`）先有這一份；會話日誌的
- * header 也要記同一件事（[#1025](https://github.com/DemianLi/nexus-agent/issues/1025)），所以搬到這裡共用，**取法只有一份**。
+ * eval 結果檔（`eval/result-file.ts`）與會話日誌的 header 共用這一份，**取法只有一份**。
  *
  * git 是在**這個檔所在的目錄**問的，不是使用者的 cwd：要的是跑著的這份程式碼的版本，不是使用者工作區的。打包出來的產物
- * 帶戳記（{@link resolveBuildVersion}，#1502），**戳記優先、不問 git**；沒有戳記、又在一棵沒有 `.git` 的樹裡跑
+ * 帶戳記（{@link resolveBuildVersion}），**戳記優先、不問 git**；沒有戳記、又在一棵沒有 `.git` 的樹裡跑
  * （CI 的淺層 checkout 被拿掉 `.git`），才拿不到，記 `null`。
  *
- * ## 子行程的環境與逾時（[#1620](https://github.com/DemianLi/nexus-agent/issues/1620)）
+ * ## 子行程的環境與逾時
  *
  * - **清洗過的環境**：
  *   用 `@nexus/core` 的 `scrubbedParentEnv()`，再疊上跟 git 快照同一組 git 變數（`harness/packages/nexus-plugin-workspace-changes/src/git.ts`
- *   的 `GitRunner.run`）。`launch-env` 從 `.env` 寫進行程環境的 key 不再交給 git；`GIT_OPTIONAL_LOCKS=0` 讓 `git status` 不去刷新
+ *   的 `GitRunner.run`）。`launch-env` 從 `.env` 寫進行程環境的 key 不交給 git；`GIT_OPTIONAL_LOCKS=0` 讓 `git status` 不去刷新
  *   程式碼 checkout 的 index。
  * - **逾時 {@link GIT_PROBE_TIMEOUT_MS}、到時 SIGKILL**：這是同步呼叫，git 卡住時整個 serve 的事件迴圈跟著卡住，所以不能用 git
  *   快照那種 30 秒；同步呼叫也沒有「先 TERM、寬限之後再 KILL」那一步，忽略 SIGTERM 的子行程會讓呼叫等到它自己結束，所以直接
  *   SIGKILL。逾時跟其他失敗一樣記 `null`。**只殺直接子行程**：git 自己留下的孫行程（使用者在程式碼 checkout 設了 `core.fsmonitor`
  *   這類設定時）不會被殺，跟 git 快照登記的是同一格窄。
- * - **這裡管的只是「沒有戳記才問 git」那條退路**：
- *   打包出來的產物帶戳記（{@link resolveBuildVersion}，#1502）；原始碼樹沒有戳記，才在執行期問 git。
  *
  * @module
  */
@@ -83,13 +80,13 @@ export function readGitProvenance(probe: GitProbe = defaultGitProbe): BuildVersi
 }
 
 /**
- * 打包時寫進產物的建置戳記（#1502 刀 2）：`harness/apps/harness/build-stamp.json`，內容 `{ "commit": "<sha>", "dirty": false }`。
+ * 打包時寫進產物的建置戳記：`harness/apps/harness/build-stamp.json`，內容 `{ "commit": "<sha>", "dirty": false }`。
  * 相對這個檔所在的位置找，`src/` 與編出來的 `lib/` 同一深度，兩邊相同。原始碼樹裡沒有這個檔。
  */
 const BUILD_STAMP_PATH = fileURLToPath(new URL('../build-stamp.json', import.meta.url));
 
 /**
- * 這個模組是不是跑在打包出來的安裝樹裡（[#1671](https://github.com/DemianLi/nexus-agent/issues/1671)）。
+ * 這個模組是不是跑在打包出來的安裝樹裡。
  *
  * 判準是**產物根有 `build-stamp.json`**：戳記只由 `harness/scripts/release/pack.ts` 寫進產物，原始碼樹裡沒有這個檔（上面那段），
  * 所以它在就是安裝樹、不在就是原始碼樹。不用路徑形狀猜（`lib/` 對 `src/`、有沒有 `node_modules`、`current` 連結解成什麼），
@@ -133,7 +130,7 @@ export interface BuildVersionSources {
  * 建置版本：**戳記優先，沒有才問 git，都拿不到才記 `null`。**
  *
  * 戳記只存在於打包出來的產物，所以它在就代表這份程式碼是那次打包來的；順序反過來的話，安裝目錄剛好放在別的 git repo
- * 底下時，會記成那個 repo 的 HEAD，而不是這份程式碼的 commit。原始碼樹沒有戳記，照舊問 git。
+ * 底下時，會記成那個 repo 的 HEAD，而不是這份程式碼的 commit。原始碼樹沒有戳記，才問 git。
  *
  * @param sources - 戳記路徑與 git 探針，省略即真的檔案與真的 git。
  * @returns 同 {@link readGitProvenance}。

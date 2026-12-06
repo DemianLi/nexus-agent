@@ -1,5 +1,5 @@
 /**
- * 指標端點的 bearer token 檔（[#1535](https://github.com/DemianLi/nexus-agent/issues/1535)，Q1 (a)）：打開 `/metrics` 時 serve 讀這個檔，
+ * 指標端點的 bearer token 檔：打開 `/metrics` 時 serve 讀這個檔，
  * 沒有就建一個。
  *
  * 規矩照 `browser-session-secret.ts`，**只有格式不同**；讀寫在 `bearer-token-file.ts`，嵌入方的服務憑證共用。

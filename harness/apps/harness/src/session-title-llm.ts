@@ -1,10 +1,10 @@
 /**
- * LLM 標題：模型依第一則合格的人話產生的會話標題（[#650](https://github.com/DemianLi/nexus-agent/issues/650)）。
+ * LLM 標題：模型依第一則合格的人話產生的會話標題。
  *
  * ## 什麼時候跑
  *
  * 只在**這一則是第一則合格的人話、而且還沒有任何標題**時排一次（「沒有父會話」那一格不另寫：分叉的日誌從整份數起，
- * 繼承來的前綴裡已經有人話，`count === 1` 本來就不成立，[#1579](https://github.com/DemianLi/nexus-agent/issues/1579)）。其餘都不排：第二句、
+ * 繼承來的前綴裡已經有人話，`count === 1` 本來就不成立）。其餘都不排：第二句、
  * 續接回來的舊會話（前面已經有人話）、分叉（同上）、子代理（只訂 root）。
  *
  * **排了不等於開跑**：要等那一顆 `turn/start` 之後的第一次模型呼叫（`model/start`）出現才開始，所以主回覆的請求
@@ -13,7 +13,7 @@
  * **觸發點用 `model/start`，不是 `request/header`。** `request/header` 變了才記，同一條 thread 的第二輪以後通常沒有它，等它的話第一句之後的標題就排不上；路由也不必從
  * 日誌讀——一個組裝只有一條連線，建構時就知道。
  *
- * `model/start` 等到第一個要它的地方才寫（[#2416](https://github.com/DemianLi/nexus-agent/issues/2416)，`model-call-scope.ts` 檔頭），
+ * `model/start` 等到第一個要它的地方才寫（`model-call-scope.ts` 檔頭），
  * 觸發點跟著它：通常是請求快照記完、排空與送出之前那一刻（`request-snapshot.ts`）；範圍裡有寫入點先要識別時是那一刻（第 2 條）；
  * 都沒有就在起訖紀錄器收尾時（第 3 條）；動態模型在範圍一開就寫。
  *
@@ -21,7 +21,7 @@
  *
  * 開跑前先確保退回標題已落地，送出前先記一顆 `session/title-llm-request`（真的送出去的系統提示、訊息、輸出上限），成功後追加一顆
  * `session/title {source: {kind:'provider'}}`，由既有的推送與列表讀到（latest-wins）。**兩顆都寫在一輪之外**，
- * 不開一輪、不進模型。失敗只講一聲，退回標題留著，不重試（見 #1573）。
+ * 不開一輪、不進模型。失敗只講一聲，退回標題留著，不重試。
  *
  * **寫入延到微任務**：訂閱者的回呼裡不能再 `append`（`SessionLog` 的重入防護）。
  *
@@ -29,7 +29,7 @@
  *
  * `model/start` 的訂閱者跑在主模型呼叫的呼叫堆疊上，也就在 LangChain 的 AsyncLocalStorage 裡——那裡帶著這一輪的
  * callbacks。直接在那裡叫標題模型的話，它會繼承這一輪的設定：被當成串流呼叫、事件漏進這條 thread 的 `messages`
- * 頻道（畫面上多一則回覆），而且回來的東西照串流解。實測過（serve 的產品路徑，#650）。所以標題呼叫綁在
+ * 頻道（畫面上多一則回覆），而且回來的東西照串流解。實測過（serve 的產品路徑）。所以標題呼叫綁在
  * **接上的那一刻**的 context 上跑（`AsyncResource.bind`），那一刻不在任何一輪裡。
  *
  * ## 用量不計進會話統計
@@ -69,10 +69,10 @@ import type { ThreadTitleLlmConfig } from './settings/thread-title-llm.js';
 export type TitleModel = Pick<BaseChatModel, 'invoke'>;
 
 /**
- * 讓標題那一次模型呼叫吃重試政策（[#1427](https://github.com/DemianLi/nexus-agent/issues/1427)）：SDK 層不重試了，標題不在模型呼叫
+ * 讓標題那一次模型呼叫吃重試政策：SDK 層不重試，標題不在模型呼叫
  * 圖裡、沒有 middleware 可掛，所以包在 `invoke` 上，走 `@nexus/core` 的 {@link retryModelCall}（同一個迴圈、同一份政策）。
  *
- * **不記日誌**（#712）：標題不是這一輪對話的步，記進去會冒充成對話在重試；退避也聽呼叫端傳進來的 `signal`
+ * **不記日誌**：標題不是這一輪對話的步，記進去會冒充成對話在重試；退避也聽呼叫端傳進來的 `signal`
  * （整段時限 `timeoutMs` 與使用者改名的中止都在裡面），所以最壞也不會超過 `timeoutMs`。
  */
 function withRetryPolicy(model: TitleModel, policy: StreamRetryOptions): TitleModel {
@@ -101,7 +101,7 @@ export interface TitleLlmLimits extends ThreadTitleLimits {
 }
 
 /**
- * 系統提示（五行，#1573）。
+ * 系統提示（五行）。
  *
  * @param config - 兩個目標值寫進最後一行。
  */
@@ -130,7 +130,7 @@ export function frameTitleMessages(messages: readonly TitleSourceMessage[]): str
 const EMPHASIS_WRAPPER = /^(?<marker>\*{1,3})(?<inner>\S(?:.*\S)?)\k<marker>$/u;
 
 /**
- * 從模型輸出取標題：第一個非空行，並剝掉包住整行的星號強調（#1573）。
+ * 從模型輸出取標題：第一個非空行，並剝掉包住整行的星號強調。
  *
  * 不聽「只回一行」的模型會把標題放第一行、說明接在後面。整行都是 `*` 強調的，就算模型是字面上要星號也會被剝；
  * 內層還有同一個記號的（`**甲** 與 **乙**`）不剝，強調留在一行之內。
@@ -173,7 +173,7 @@ export interface GenerateThreadTitleRequest {
  * 3. 整段時限（`timeoutMs`）與呼叫端的中止一起生效；回來之後**再查一次**，時限過了的成功不收。
  * 4. 只收 `finish_reason: stop`、沒有工具呼叫、正規化後非空的文字。
  *
- * **`stop` 那一條是承重的**：關推理的參數一旦失效，推理會以 `length` 收尾、整段出現在正文裡（#650 量到的）。
+ * **`stop` 那一條是承重的**：關推理的參數一旦失效，推理會以 `length` 收尾、整段出現在正文裡。
  * 擋住「We need to…」被寫成標題的只有它。
  *
  * @returns 正規化後的標題與它用到的那幾則的 `seq`。
@@ -236,15 +236,15 @@ export interface SessionTitleLlmOptions {
   readonly config: ThreadTitleLlmConfig;
   readonly limits: TitleLlmLimits;
   /**
-   * {@link model} 這一顆送出去的推理強度，原樣記進 `session/title-llm-request`（#1573）。省略＝不記這一格。
+   * {@link model} 這一顆送出去的推理強度，原樣記進 `session/title-llm-request`。省略＝不記這一格。
    * 只是紀錄：請求本身怎麼關推理由 {@link model} 自己決定（`live-model` 的 `purpose: 'session-title'`），這裡不改送出的東西。
    */
   readonly reasoningEffort?: string;
-  /** 重試政策（#1427）：省略或 `maxRetries` 為 0 就只打一次。產品路徑給 `live-model` 那一列的 `retryPolicy`。 */
+  /** 重試政策：省略或 `maxRetries` 為 0 就只打一次。產品路徑給 `live-model` 那一列的 `retryPolicy`。 */
   readonly retry?: StreamRetryOptions;
   /**
-   * 標題沒有自己的覆寫時，**沿用觸發它的那次主請求走的模型**（[#723](https://github.com/DemianLi/nexus-agent/issues/723)，
-   * PM 2026-10-08 決策：標題沒給覆寫就沿用主請求的路由）。拿 `model/start` 記的路由，換出這一次用的模型與記進
+   * 標題沒有自己的覆寫時，**沿用觸發它的那次主請求走的模型**。
+   * 拿 `model/start` 記的路由，換出這一次用的模型與記進
    * `session/title` 的身分；回 `undefined` ＝ 用上面預設的那一組（路由認不出、或不在型錄裡）。
    * 省略就一律用 {@link model}／{@link route}（沒有每會話選擇的組裝、或標題另外指定了模型）。
    */
@@ -272,7 +272,7 @@ export type AttachSessionTitleLlm = (
 ) => SessionTitleDetach;
 
 /**
- * 拆掉函式，**上面掛著 `busy`**（[#1484](https://github.com/DemianLi/nexus-agent/issues/1484)）：這一刻有沒有一次產生已排上或在飛。
+ * 拆掉函式，**上面掛著 `busy`**：這一刻有沒有一次產生已排上或在飛。
  * 閒置逐出問它——標題在任何一輪之外寫日誌，撤 thread 時還在飛的那一次會被中止、結果丟掉，所以還在飛就不算閒。
  * 缺席＝沒有這個讀數（手搭的測試替身），逐出端當作不忙。
  */
@@ -288,7 +288,7 @@ export function createSessionTitleLlm(options: SessionTitleLlmOptions): AttachSe
     let closed = false;
     let pending: TitleSourceMessage | undefined;
     const controller = new AbortController();
-    // 正在跑的那一次自己的中止柄：使用者改名時只撤它（#633），拆掉時由上面的 `controller` 統一撤。
+    // 正在跑的那一次自己的中止柄：使用者改名時只撤它，拆掉時由上面的 `controller` 統一撤。
     let active: AbortController | undefined;
     let running: Promise<void> | undefined;
     // 排上了還沒收尾的產生次數（含微任務延遲的那一拍），給 `busy` 讀。
@@ -335,7 +335,7 @@ export function createSessionTitleLlm(options: SessionTitleLlmOptions): AttachSe
           signal: AbortSignal.any([controller.signal, own.signal]),
         });
         if (closed) return;
-        // 使用者在模型回來之前改了名：釘住的標題不被蓋過（#633）。
+        // 使用者在模型回來之前改了名：釘住的標題不被蓋過。
         if (titlePinnedByUser(log.events)) return;
         log.append('session/title', {
           title: result.title,

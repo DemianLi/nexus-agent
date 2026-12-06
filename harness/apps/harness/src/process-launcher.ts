@@ -1,5 +1,5 @@
 /**
- * serve 的啟動器（[#2341](https://github.com/DemianLi/nexus-agent/issues/2341)，設計 https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/supervisor-1947-design-2026-11-03.md §3-2、§八）：
+ * serve 的啟動器：
  * `per-thread` 時把這個行程 `process.execve` 換成監督行程 `nexus-supervisor`，由它起前台（`front-process.ts`）與每條 thread 的
  * 對話行程（`conversation-process.ts`）。`single` 時什麼都不做，`serve-run.ts` 照單行程起 server。
  *
@@ -297,7 +297,7 @@ export interface SupervisorLaunchInput {
   readonly idleMs?: number;
   /** 傳給 `--start-timeout-ms`：對話行程（成對的是組合行程）從起到回 `ready` 的上限（毫秒，`0` 不判）；省略用監督行程的預設。 */
   readonly startTimeoutMs?: number;
-  /** 組合行程執行檔的路徑；給了就帶 `--composition`，省略時命令列與沒有這個欄位時逐字相同。 */
+  /** 組合行程執行檔的路徑；給了就帶 `--composition`，省略就不帶。 */
   readonly composition?: string;
   /**
    * 組合行程的期望樹檔（{@link KERNEL_TREE_FILE}，宿主提供的服務）。`--composition-arg --tree` 要 {@link SupervisorLaunchInput.composition} 也有給才帶；
@@ -471,7 +471,7 @@ export function resolveProcessModel(context: LaunchContext): {
  * 解宿主代理用的啟動環境，跟 `serve-run.ts` 為模型請求裝代理時看的是同一份：帶 `--live` 才讀兩層 `.env`（目前資料夾、home），沒帶只有行程環境。
  *
  * - **不動行程環境**：`target` 傳複本。`loadLaunchEnv` 會把 `.env` 的值寫進 `target`，寫進真的 `context.env` 就會經 `execve`
- *   帶給監督行程與它起的每個子行程，那是行為變更。
+ *   帶給監督行程與它起的每個子行程。
  * - **不印警告**：`.env` 讀不了的訊息由前台載入同一份 `.env` 時印一次；啟動器再印就是兩次。
  * - **壞的 `.env` 在這裡就丟**（任何一層設了只有啟動環境能設的名字）：換成監督行程之後前台會丟同一個錯、起不來、被一直重起，
  *   在啟動器丟，錯誤直接出現在啟動的終端機上。

@@ -1,5 +1,5 @@
 /**
- * 嵌入 cookie 與兌換（[#2370](https://github.com/DemianLi/nexus-agent/issues/2370)）：cookie 跟獨立頁面那顆不能互換、兌換的每一種結果。
+ * 嵌入 cookie 與兌換：cookie 跟獨立頁面那顆不能互換、兌換的每一種結果。
  * 接線（路由、`admit` 的放行範圍）在 `embed/serve-login.test.ts`。
  */
 

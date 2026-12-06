@@ -1,6 +1,5 @@
 /**
- * 會話標題的退回規則：第一則人打的字截出來的那個（[#647](https://github.com/DemianLi/nexus-agent/issues/647)，
- * 規則本身來自 [#302](https://github.com/DemianLi/nexus-agent/issues/302)）。
+ * 會話標題的退回規則：第一則人打的字截出來的那個。
  *
  * 第一則合格的人話進來之後，這條會話還沒有標題的話，從**第一則**合格的人話推一個，記成一顆只進日誌的 `session/title`
  * （`source: fallback`）。讀的人拿最後一顆（latest-wins）。
@@ -13,14 +12,13 @@
  *
  * 人打的字＝`turn/start` 的 `kind: 'message'`；`goal` 那一種是機器排的，不算。清完是空的那則也不算：第一則**合格的**才是第一則。
  *
- * **兩個上限都是必填參數，沒有預設值**。值由清單上 `#settings/thread-title` 那一列講
- * （[#531](https://github.com/DemianLi/nexus-agent/pull/531)），兩個入口在起動期解一次、往下傳進來。
+ * **兩個上限都是必填參數，沒有預設值**。值由清單上 `#settings/thread-title` 那一列講，兩個入口在起動期解一次、往下傳進來。
  *
  * ## 誰寫、什麼時候寫
  *
  * web 的 pump 與 CLI 的 `runTurn`，**在自己寫下 `turn/start {kind:'message'}` 的那一段裡接著寫**
- * （{@link ensureFallbackTitle}）。pump 那條是「領走開跑」的那一刻，不是送出的那一刻：送出佇列（#637）之後這兩個時刻
- * 分開了。
+ * （{@link ensureFallbackTitle}）。pump 那條是「領走開跑」的那一刻，不是送出的那一刻：有送出佇列，這兩個時刻
+ * 不同。
  *
  * **寫不進去只講一聲，那一輪照跑**。叫的人各自包一層：寫在那一輪自己的 try 裡面，
  * 拋出來的東西就算漏接也不會留下一顆沒有結尾的 `turn/start`。
@@ -104,7 +102,7 @@ export function fallbackThreadTitle(input: string, limits: ThreadTitleLimits): s
 }
 
 /**
- * 任何來源的標題正規化：清掉控制字元、空白收成一格、截到 `maxBytes` 個 UTF-8 位元組。跟 {@link fallbackThreadTitle} 差在沒有詞數上限——模型產生的標題（#650）走這一支。
+ * 任何來源的標題正規化：清掉控制字元、空白收成一格、截到 `maxBytes` 個 UTF-8 位元組。跟 {@link fallbackThreadTitle} 差在沒有詞數上限——模型產生的標題走這一支。
  *
  * @returns 標題；清完或截完是空的就是空字串。
  * @throws `maxBytes` 不是正整數。
@@ -120,7 +118,7 @@ export class ThreadTitleInvalidError extends Error {
 }
 
 /**
- * 這份日誌的標題被使用者釘住了嗎：最後一顆 `session/title` 的來源是 `user`（[#633](https://github.com/DemianLi/nexus-agent/issues/633)）。
+ * 這份日誌的標題被使用者釘住了嗎：最後一顆 `session/title` 的來源是 `user`。
  * 釘住的標題不會再被自動產生的蓋過——模型標題寫入前問這一句。
  */
 export function titlePinnedByUser(events: readonly SessionEvent[]): boolean {
@@ -209,12 +207,11 @@ export function ensureFallbackTitle(log: SessionLog, limits: ThreadTitleLimits):
 declare module '@nexus/core' {
   interface SessionEventMap {
     /**
-     * 這條會話現在叫什麼（[#647](https://github.com/DemianLi/nexus-agent/issues/647)）。**latest-wins**：讀的人拿最後
-     * 一顆。
+     * 這條會話現在叫什麼。**latest-wins**：讀的人拿最後一顆。
      *
      * - `messageSeqs` 是推出這個標題用到的那幾則人話（`user` 來源是空的），指到
      *   `turn/start {kind:'message'}`——人打的字在我們的日誌上只在那裡。
-     * - `source` 見 {@link SessionTitleSource}。`user`（改名，會釘住）是 #633 加的。
+     * - `source` 見 {@link SessionTitleSource}。`user` 是改名，會釘住。
      */
     'session/title': {
       readonly title: string;
@@ -222,7 +219,7 @@ declare module '@nexus/core' {
       readonly source: SessionTitleSource;
     };
     /**
-     * 一次標題模型呼叫**送出之前**記下它送了什麼（[#650](https://github.com/DemianLi/nexus-agent/issues/650)）。
+     * 一次標題模型呼叫**送出之前**記下它送了什麼。
      *
      * 系統提示、訊息、輸出上限都是**真的送出去的那一份**，路由是那一次解析出來的。模型後來失敗了，這一顆照樣留著。
      * `messageSeqs` 同 `session/title`，指到 `turn/start {kind:'message'}`。
@@ -235,7 +232,7 @@ declare module '@nexus/core' {
       readonly messages: readonly SessionTitleLlmMessage[];
       readonly maxTokens: number;
       /**
-       * 這一次請求的推理強度（[#1573](https://github.com/DemianLi/nexus-agent/issues/1573)，有 effort 才多記這一格）。目前只會是 `'off'`：標題那一顆的型錄條目宣告了 `off`。沒宣告就**沒有這個 key**。只進日誌的資訊欄位，不影響送出的請求。
+       * 這一次請求的推理強度（有 effort 才多記這一格）。目前只會是 `'off'`：標題那一顆的型錄條目宣告了 `off`。沒宣告就**沒有這個 key**。只進日誌的資訊欄位，不影響送出的請求。
        */
       readonly reasoningEffort?: string;
     };

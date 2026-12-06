@@ -1,5 +1,5 @@
 /**
- * serve 改聽 Unix socket、只讓反向代理連進來（[#2369](https://github.com/DemianLi/nexus-agent/issues/2369)，`--unix-socket`／`--socket-group`）。
+ * serve 改聽 Unix socket、只讓反向代理連進來（`--unix-socket`／`--socket-group`）。
  *
  * 主機多人共用，綁 loopback 的 port 誰都連得到；改聽 socket 之後，**誰連得進來由 socket 所在目錄的權限決定**：
  * 目錄是 serve 的使用者自己的、群組是代理那個群組、權限恰好 0750 或 0710（other 一律 0），所以只有 serve 自己與代理群組的成員走得到 socket。

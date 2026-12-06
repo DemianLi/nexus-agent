@@ -1,9 +1,9 @@
 /**
- * 嵌入版設定檔（[#2367](https://github.com/DemianLi/nexus-agent/issues/2367)），走產品的線：真的 `runServe`、模型換成腳本，嵌入連線打
+ * 嵌入版設定檔，走產品的線：真的 `runServe`、模型換成腳本，嵌入連線打
  * `/embed/threads/…`，跟獨立頁面同一台 serve。
  *
  * 每一條拒絕各一條測試，拿掉就紅；設定檔綁在 thread 上那兩條（嵌入連線不准接手、從獨立頁打開仍照嵌入版組）也量重啟之後。
- * MCP 工具照那一列的 `approval`（#1622；#1827 D171）的那一條在最後，接 [`mcp-fixture-server.ts`](./mcp-fixture-server.ts)。
+ * MCP 工具照那一列的 `approval` 的那一條在最後，接 [`mcp-fixture-server.ts`](./mcp-fixture-server.ts)。
  */
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -290,7 +290,7 @@ describe('設定檔綁在 thread 上', () => {
   }, 60_000);
 
   /**
-   * header 讀不了（#2385）：嵌入連線拿到的碼跟獨立頁面打開同一條時一樣，不是 `thread_not_embedded`：那個碼斷定這條不是從嵌入的對話框開的，header 讀不了時不知道是不是。
+   * header 讀不了：嵌入連線拿到的碼跟獨立頁面打開同一條時一樣，不是 `thread_not_embedded`：那個碼斷定這條不是從嵌入的對話框開的，header 讀不了時不知道是不是。
    * 嵌入連線先打：這時那條沒載入，走的是冷讀 header 那一道；獨立頁面那一次建不起來，不留在記憶體裡。
    */
   async function refusedAlike(damage: (logs: string) => Promise<void>): Promise<{
@@ -339,7 +339,7 @@ describe('設定檔綁在 thread 上', () => {
     });
     expect(standalone).toMatchObject({ error: 'unknown_error' });
     expect(embedded).toEqual(standalone);
-    // 嵌入連線那一次就被擋在第一道、沒走到建 thread：路徑要由冷讀那一道記下，管理者才找得到原始檔（#1559 N0646）。
+    // 嵌入連線那一次就被擋在第一道、沒走到建 thread：路徑要由冷讀那一道記下，管理者才找得到原始檔。
     expect(embeddedLog.some((line) => line.includes(future) && line.includes('f1'))).toBe(true);
   }, 60_000);
 

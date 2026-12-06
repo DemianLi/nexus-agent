@@ -47,17 +47,17 @@ import type { ModelEntry } from './model-catalog.js';
 import type { LiveModelConfig } from './settings/live-model.js';
 
 /**
- * Phase 0 的真實供應商接線（issue #31）。
+ * 真實供應商接線。
  *
  * 走 NVIDIA 的 OpenAI 相容端點：JS 這邊沒有 NVIDIA 專用的 LangChain 整合
  * （`@langchain/nvidia-ai-endpoints` 只有 Python 版），所以走 Chat Completions，由 `BaseChatOpenAI`（`base-chat-openai.ts`）
  * 直接呼叫 `openai` SDK 指過去。這裡驗的是接線 —— tool call 的參數回得來、streaming 的事件形狀對得上 ——
- * 不是模型品質；供應商比較在 Phase 2 與 Phase 5（見開發計劃第 7 節決策點 2）。
+ * 不是模型品質。
  *
  * ## 這個檔裡的 `DEFAULT_LIVE_*` 都只是**預設值**
  *
- * 連線值與模型型錄由清單上 `live-model` 那一列講（[#545](https://github.com/DemianLi/nexus-agent/issues/545)，
- * `settings/live-model.ts`），這裡的常數是那一列的 schema 預設。**測量與理由留在各常數的檔頭**——
+ * 連線值與模型型錄由清單上 `live-model` 那一列講（`settings/live-model.ts`），這裡的常數是那一列的 schema 預設。
+ * **測量與理由留在各常數的檔頭**——
  * 部署要改其中一個之前，該讀的就是那一段。
  */
 export const DEFAULT_LIVE_BASE_URL = 'https://integrate.api.nvidia.com/v1';
@@ -67,10 +67,9 @@ export const DEFAULT_LIVE_BASE_URL = 'https://integrate.api.nvidia.com/v1';
  *
  * ## 這顆是指定的，不是盤點選出來的
  *
- * 由 [#1974](https://github.com/DemianLi/nexus-agent/issues/1974)（#1827 D126）指定，不走盤點與決選：
- * `nvidia/nemotron-3-super-120b-a12b` 已下架，這把 key 回 `404 Not found for account`。
+ * 不走盤點與決選：`nvidia/nemotron-3-super-120b-a12b` 已下架，這把 key 回 `404 Not found for account`。
  *
- * 它在 2026-09-04 的決選（[#165](https://github.com/DemianLi/nexus-agent/issues/165)，七題 × 3 次）裡是這一行：
+ * 它在 2026-09-04 的決選（七題 × 3 次）裡是這一行：
  *
  * | | 難題 arg | 七題 arg | 多叫 | token | 秒 | 評到分 |
  * | --- | --- | --- | --- | --- | --- | --- |
@@ -124,20 +123,18 @@ export const LIVE_API_KEY_ENV = 'NVIDIA_API_KEY';
 /**
  * 「連線到第一則事件」的逾時上限（SDK 的 `timeout`）。
  *
- * **這不是調校，是止血。** 這個端點的失敗模式是**永遠不回來**（[#57](https://github.com/DemianLi/nexus-agent/issues/57)），
+ * **這不是調校，是止血。** 這個端點的失敗模式是**永遠不回來**，
  * 而尺寸比較是一連串請求 —— 沒有上限的話，中間掛住一次換來的是整輪比較沒有結果，
  * 而不是「那一格失敗」。
  *
- * **為什麼是 180 秒，不是原本的 90 秒**（[#1251](https://github.com/DemianLi/nexus-agent/issues/1251)）：
- * 原本一個旋鈕同時管「到第一則事件」與「段與段之間」，90 秒是照後者量的（最慢的成功回應 43 秒，掛住的兩個在
- * 90 秒仍是零位元組）。但視覺模型吐第一則事件前會先吃圖：`meta/llama-3.2-90b-vision-instruct` 實測首事件
- * 133 秒，被 90 秒砍掉。兩段的性質不同——首事件前的等待含排隊與預處理（吃圖），本來就長；吐字之後的停頓才是
- * 「掛住」的訊號——所以拆開，各自有各自的值。
+ * **為什麼是 180 秒**：視覺模型吐第一則事件前會先吃圖，`meta/llama-3.2-90b-vision-instruct` 實測首事件 133 秒。
+ * 兩段的性質不同——首事件前的等待含排隊與預處理（吃圖），本來就長；吐字之後的停頓才是「掛住」的訊號——
+ * 所以兩段各自有各自的值。
  *
  * **範圍**：連線到第一則事件，由 SDK 的計時器管；逾時算 `TIMEOUT`，由 `@nexus/core` 的 `stream-retry.ts` 整次重打
- * （[#1427](https://github.com/DemianLi/nexus-agent/issues/1427)，政策在 `settings/live-model.ts` 的 `retryPolicy`）。
+ * （政策在 `settings/live-model.ts` 的 `retryPolicy`）。
  * 第一則事件**之後**每一段的閒置歸 {@link DEFAULT_LIVE_STREAM_IDLE_TIMEOUT_MS} 與 {@link withStreamIdleTimeout}，
- * 逾時同樣整次重打（[#520](https://github.com/DemianLi/nexus-agent/issues/520)），兩段共用同一份預算。
+ * 逾時同樣整次重打，兩段共用同一份預算。
  *
  * **最壞情況是它乘上重試次數**：開了線卻不吐位元組，每一次都等滿，180 秒 × (6 + 1) = 1260 秒，再加上
  * 退避的約 25.5 秒（`settings/live-model.ts` 的偏離二）。
@@ -147,7 +144,7 @@ export const DEFAULT_LIVE_TIMEOUT_MS = 180_000;
 /**
  * 串流的閒置逾時：第一則事件之後，兩段位元組之間最多等多久（毫秒）。
  *
- * 值沿用原本單一旋鈕的 90 秒（demian 拍板，#521），所以沒碰過 `timeoutMs` 的設定在這一側行為不變。
+ * 90 秒照段間停頓量：最慢的成功回應 43 秒，掛住的請求到 90 秒仍是零位元組。
  */
 export const DEFAULT_LIVE_STREAM_IDLE_TIMEOUT_MS = 90_000;
 
@@ -156,7 +153,7 @@ export const DEFAULT_LIVE_STREAM_IDLE_TIMEOUT_MS = 90_000;
  *
  * **消費端只認碼，不解析訊息**。這支 `isRetryableRateLimit` 是消費端：協定上的
  * `status === 429`，以及 `@langchain/core` 正規化後掛上的 `name`。兩個都認，因為
- * 包裝層數是別人家的實作細節。現在只剩 eval（`eval/compare.ts`）在用，判定照舊。
+ * 包裝層數是別人家的實作細節。只有 eval（`eval/compare.ts`）在用。
  */
 export function isRetryableRateLimit(error: unknown): boolean {
   let current: unknown = error;
@@ -184,18 +181,18 @@ export function isRetryableRateLimit(error: unknown): boolean {
  *
  * **它是正數，而那是 {@link isDerivedContextOverflow} 唯一的前提。** 抽成常數不是為了
  * 好改，是為了讓那個前提在型別旁邊看得見：改成會產生負值或零的東西，那個判別式當場失效。
- * 可以設定之後（#545），守住這個前提的是 `live-model` 那一列 schema 的下限 1。
+ * 守住這個前提的是 `live-model` 那一列 schema 的下限 1。
  */
 export const DEFAULT_LIVE_MAX_OUTPUT_TOKENS = 16_384;
 
 /**
- * 預設那顆模型在型錄裡的那一筆（[#729](https://github.com/DemianLi/nexus-agent/issues/729)）：出廠型錄只放這一筆。要加一筆先過入場量測：吃得下 {@link DEFAULT_LIVE_MAX_OUTPUT_TOKENS}，窗口不小於量過最小那顆的
+ * 預設那顆模型在型錄裡的那一筆：出廠型錄只放這一筆。要加一筆先過入場量測：吃得下 {@link DEFAULT_LIVE_MAX_OUTPUT_TOKENS}，窗口不小於量過最小那顆的
  * 131,007。
  *
  * - `contextWindow`：見 {@link DEFAULT_LIVE_MODEL_ID} 的「窗口是量到的」，記的是量過的**下限**。
  * - `maxTokens`：{@link DEFAULT_LIVE_MAX_OUTPUT_TOKENS}，這顆每一次請求送出去的 `max_tokens`。
  * - `input`：只有文字。這顆收不收圖沒有量過，不宣告收圖。
- * - `reasoningEfforts` 與 `compat`：關推理的寫法，從原本的 `thinkingOffBody` 搬進來（#650）。**只宣告 `off` 與 `default`
+ * - `reasoningEfforts` 與 `compat`：關推理的寫法。**只宣告 `off` 與 `default`
  *   兩級**：這顆開著推理時有沒有分級沒在實際端點量過，`default` 是「不送任何東西、用模型自己的預設」，沒有線上的寫法要送。
  *   `enable_thinking` 那一格寫成 `thinking.enabled` 的佔位符，`off` 那一級把它解成 `false`。寫法的出處見下面
  *   「關推理的寫法是量出來的」。
@@ -273,12 +270,12 @@ const DERIVED_VALUE = /\(parameter=max_tokens,\s*value=(-?\d+)\)|got\s+(-?\d+)/;
  * 預設那一條路：eval 把 `openai/gpt-oss-20b` 逐一傳進 {@link createLiveModel}，而那一顆
  * **131,007 就滿了**，滿了就是這個 body。**換一顆預設就換一個窗口**，而這個判別式跟預設是誰無關。
  *
- * **現況（#1437 M2，2026-10-14）：`nvidia/nemotron-3-super-120b-a12b` 超過窗口時，端點回的是另一種 body，不是這一種。** 對它送約 157 萬 token 的請求，端點回 `400`，信封是
+ * **`nvidia/nemotron-3-super-120b-a12b` 超過窗口時（2026-10-14 量），端點回的是另一種 body，不是這一種。** 對它送約 157 萬 token 的請求，端點回 `400`，信封是
  * `This model's maximum context length is 1000000 tokens. However, your messages resulted in 1579695 tokens…`，
  * 沒有 `param`、也沒有導出的負 `max_tokens`——所以**這個判別式對它一個都不中**；它命中的是
  * adapter 自己的四個溢出字串之一（`maximum context length`），被包成 `ContextOverflowError`，
  * 分類成 `CONTEXT_WINDOW_EXCEEDED`（`turn-failed` 的碼，狀態 `400`）。上面「逼不出來」的 700,045 token 是更早的
- * 量測，端點的上限實際是 100 萬。只補這一段現況，判別式不動。
+ * 量測，端點的上限實際是 100 萬。
  *
  * ## 偏離登記一：分類該歸 adapter，我們退到最靠近它的地方
  *
@@ -288,7 +285,7 @@ const DERIVED_VALUE = /\(parameter=max_tokens,\s*value=(-?\d+)\)|got\s+(-?\d+)/;
  *
  * ## 偏離登記二：這裡**解析了訊息**，用來取一個數字
  *
- * 這個檔產生碼的那一層，結構化欄位優先、額度與超窗另比措辭（見 {@link classifyTurnFailure}，#1557）。
+ * 這個檔產生碼的那一層，結構化欄位優先、額度與超窗另比措辭（見 {@link classifyTurnFailure}）。
  * 這裡讀訊息是另一回事：理由是**結構化欄位不夠分**：body 只給得出 `param: "max_tokens"`，那個導出來的數字**只
  * 存在於訊息裡**。而少了它，一顆「輸出上限比我們送的 16384 小」的模型會被誤判成上下文
  * 溢出——那是一次壓縮救不回來的東西，壓幾次都一樣。
@@ -301,7 +298,7 @@ const DERIVED_VALUE = /\(parameter=max_tokens,\s*value=(-?\d+)\)|got\s+(-?\d+)/;
  * 實測：短提示詞 ＋ `max_tokens: -46771`（一個真正的 client bug）回的 body 與真的溢出
  * **逐位元組相同**——單看 body 是**不可分辨**的。分得開的是請求那一側：
  * {@link createLiveModel} 建的 client **恆定送一個正數的 `maxOutputTokens`**（預設
- * {@link DEFAULT_LIVE_MAX_OUTPUT_TOKENS}，可設定之後由 schema 的下限 1 保證仍是正數），
+ * {@link DEFAULT_LIVE_MAX_OUTPUT_TOKENS}，由 schema 的下限 1 保證是正數），
  * 所以從這個 client 收到的負值只可能是伺服器自己算出來的。
  *
  * **前提由工廠保證，判別式就掛在工廠上**——這也是它不放進 `@nexus/core` 的理由：那裡沒有
@@ -330,7 +327,7 @@ export function isDerivedContextOverflow(error: unknown): boolean {
           : undefined);
       const matched = typeof message === 'string' ? DERIVED_VALUE.exec(message) : null;
       const raw = matched?.[1] ?? matched?.[2];
-      // 取不到數字時**不猜**：寧可漏判（維持今天的行為），不要把別的 400 誤判成溢出。
+      // 取不到數字時**不猜**：寧可漏判，不要把別的 400 誤判成溢出。
       if (raw !== undefined && Number(raw) < 0) return true;
     }
 
@@ -343,8 +340,8 @@ export function isDerivedContextOverflow(error: unknown): boolean {
  * 這個錯誤是不是「我們自己要中止的」：不是供應商的失敗，不回報、不重試。
  *
  * 認名字與碼，不解析訊息內容的語意：`AbortError`、`Cancel…`／`AbortError…` 開頭的訊息（axios／langchain 的取消訊息）、
- * `ECONNABORTED`。這是基座 `defaultFailedAttemptHandler` 的同一批判準，原本寫在已退役的 `retryDecision` 裡；**重試與否改由
- * 碼決定之後（#1437），它是唯一不是「看狀態」的一條規則**，所以獨立出來。
+ * `ECONNABORTED`。這是基座 `defaultFailedAttemptHandler` 的同一批判準；**重試與否由碼決定，它是唯一不是「看狀態」的
+ * 一條規則**，所以獨立出來。
  */
 function isAbortLike(error: unknown): boolean {
   if (error instanceof Error) {
@@ -358,11 +355,11 @@ function isAbortLike(error: unknown): boolean {
 }
 
 /**
- * 「讀串流時連線斷了」的錯誤物件記號（#1437）。
+ * 「讀串流時連線斷了」的錯誤物件記號。
  *
- * undici 在串流中段被切斷時拋 `TypeError: terminated`，沒有狀態、名字也不是 `APIConnectionError`——今天的
- * `classifyTurnFailure` 只能把它記成 `UNKNOWN`，而同一顆錯在 `llm/retry` 上記的是 `TRANSPORT`。{@link withStreamIdleTimeout}
- * 在 `reader.read()` 失敗（非逾時、非中止）時把它標在這裡，分類器認這個記號：**同一顆錯誤物件，兩邊同一個碼**。
+ * undici 在串流中段被切斷時拋 `TypeError: terminated`，沒有狀態、名字也不是 `APIConnectionError`，
+ * 單看錯誤物件只能記成 `UNKNOWN`。{@link withStreamIdleTimeout} 在 `reader.read()` 失敗（非逾時、非中止）時把它標在這裡，
+ * 分類器認這個記號，記成 `TRANSPORT`。
  *
  * 用 `WeakSet` 而不是往錯誤上塞欄位：那顆錯是 undici 的、可能被凍結，也不該被我們的記號改變它的形狀。
  */
@@ -371,7 +368,7 @@ const connectionFailures = new WeakSet<object>();
 /**
  * 供應商請求編號的標頭名，依這個順序取第一個有的。
  * 第一則事件就是錯誤信封時，{@link withInbandStreamErrors} 合成的 Response 要把這幾個標頭（加 `retry-after`）搬過去，用的也是這一份名單，
- * 不另寫一份（#1536）。
+ * 不另寫一份。
  */
 export const PROVIDER_REQUEST_ID_HEADERS = [
   'request-id',
@@ -380,7 +377,7 @@ export const PROVIDER_REQUEST_ID_HEADERS = [
 ] as const;
 
 /**
- * 從標頭取供應商請求編號（#1536）：依 {@link PROVIDER_REQUEST_ID_HEADERS} 的順序，**第一個有這個標頭的就是它**；
+ * 從標頭取供應商請求編號：依 {@link PROVIDER_REQUEST_ID_HEADERS} 的順序，**第一個有這個標頭的就是它**；
  * 空字串整格不帶，**不往下一個退**。
  * `Headers` 與純物件兩種形狀都認，同 {@link retryAfterMsOf}。
  */
@@ -399,14 +396,14 @@ export function requestIdOfHeaders(headers: unknown): string | undefined {
 }
 
 /**
- * 串流中段才斷的錯誤物件 → 那條回應的供應商請求編號（#1536）。回應標頭在 fetch 回來時就拿到了，但串流中段拋的錯
+ * 串流中段才斷的錯誤物件 → 那條回應的供應商請求編號。回應標頭在 fetch 回來時就拿到了，但串流中段拋的錯
  * （undici 的 `terminated`、我們自己的完成檢查）身上沒有標頭，分類器沿錯誤鏈找不到；在標 {@link connectionFailures} 的同一刻標在這裡。
  * 理由同 {@link connectionFailures}：用 `WeakMap`，不往別人的錯誤物件上塞欄位。
  */
 const failureRequestIds = new WeakMap<object, string>();
 
 /**
- * HTTP 狀態 → 失敗碼。**整個專案唯一的一張表**（#1437）：分類器、第一則事件的錯誤信封、第一則事件之後的信封監看用同一張，
+ * HTTP 狀態 → 失敗碼。**整個專案唯一的一張表**：分類器、第一則事件的錯誤信封、第一則事件之後的信封監看用同一張，
  * 所以同一個狀態不論從哪條路進來都是同一個碼。表如下：
  *
  * | 狀態 | 碼 |
@@ -420,7 +417,7 @@ const failureRequestIds = new WeakMap<object, string>();
  *
  * **不在這張表裡的規則**：`insufficient_quota` 與配額的名字（429 也可能是 `QUOTA`）、上下文溢出（400 也可能是
  * `CONTEXT_WINDOW_EXCEEDED`）——它們要看狀態以外的東西，由 {@link classifyTurnFailure} 排在這張表前面。串流內信封的字樣與 `type`
- * 另有一支梯子（{@link classifyInbandError}，#1805），它的結果翻回這張表認得的狀態。
+ * 另有一支梯子（{@link classifyInbandError}），它的結果翻回這張表認得的狀態。
  *
  * @param status - HTTP 狀態。
  * @returns 失敗碼。
@@ -442,7 +439,7 @@ function* causeLinks(error: unknown): Generator<object> {
     if (typeof current !== 'object' || current === null || seen.has(current)) return;
     seen.add(current);
     yield current;
-    // `cause` 的存取子拋錯就停在這一環（#1557）：前面的環已經交出去了，這一環以後的當作沒有。
+    // `cause` 的存取子拋錯就停在這一環：前面的環已經交出去了，這一環以後的當作沒有。
     try {
       current = (current as { cause?: unknown }).cause;
     } catch {
@@ -452,8 +449,8 @@ function* causeLinks(error: unknown): Generator<object> {
 }
 
 /**
- * 讀一環上的一個欄位；存取子拋錯就當作沒有這一格（#1557）。分類器跑在 `catch` 裡，哪一環的 getter 壞了，只有那一環的那幾格
- * 落空，其餘照讀——同 `errorChain` 逐節點塌掉的做法。**不改成只讀自有資料屬性**：我們認的名字有的掛在原型上
+ * 讀一環上的一個欄位；存取子拋錯就當作沒有這一格。分類器跑在 `catch` 裡，哪一環的 getter 壞了，只有那一環的那幾格
+ * 落空，其餘照讀——同 `errorChain` 逐節點塌掉的做法。**不只讀自有資料屬性**：我們認的名字有的掛在原型上
  * （`AbortSignal.timeout` 丟的 `DOMException` 的 `name`、`constructor.name`），只讀自有屬性會把它們漏掉。
  */
 function readField(link: object, key: string): unknown {
@@ -476,10 +473,10 @@ function guarded<T>(read: () => T, fallback: T): T {
 /**
  * 拆掉基座包的 `MiddlewareError`（每一層都抄底下那一層的 `message`），回最底下那一顆。
  *
- * 拆掉的 `MiddlewareError` 本身可能帶著「模型呼叫」的記號（#1763）：`wrapModelCall` 的 catch 拿到的就是基座包過的那一層
+ * 拆掉的 `MiddlewareError` 本身可能帶著「模型呼叫」的記號：`wrapModelCall` 的 catch 拿到的就是基座包過的那一層
  * （`turn-cancel.ts` 標的可能是它，不是底下的供應商錯），拆掉就丟了記號，「只看結構」的模型呼叫規則（串流中段的
  * in-band `APIError`、`ECONNRESET`…）在真的一輪裡一條都不會觸發，落到 `UNKNOWN`——所以記號一併回傳。
- * 有層數上限，`cause` 讀不出來就停在那一層（#1557）。
+ * 有層數上限，`cause` 讀不出來就停在那一層。
  */
 function unwrapMiddlewareError(error: unknown): { root: unknown; wrappedModelCall: boolean } {
   let root = error;
@@ -546,7 +543,7 @@ function firstEventError(buffered: string, ended: boolean): Record<string, unkno
   try {
     parsed = JSON.parse(data);
   } catch {
-    // 解不開就**不猜**：當成內容放行，維持今天的行為。
+    // 解不開就**不猜**：當成內容放行。
     return undefined;
   }
   if (typeof parsed !== 'object' || parsed === null) return undefined;
@@ -556,11 +553,11 @@ function firstEventError(buffered: string, ended: boolean): Record<string, unkno
 }
 
 /**
- * 那個錯誤信封要當成哪個 HTTP 狀態碼。梯子本體在 `inband-error.ts` 的 {@link classifyInbandError}（#1805）。
+ * 那個錯誤信封要當成哪個 HTTP 狀態碼。梯子本體在 `inband-error.ts` 的 {@link classifyInbandError}。
  *
  * 只收 400–599 的數字碼：Response 的建構子不讓 204／304 帶 body，而一個「錯誤」本來也不該是 2xx。
  *
- * **三處共用這一支**（#1437）：第一則事件是信封時，這裡決定翻出來的 HTTP 回應的狀態；第一則事件之後的信封
+ * **三處共用這一支**：第一則事件是信封時，這裡決定翻出來的 HTTP 回應的狀態；第一則事件之後的信封
  * （{@link createInbandWatcher}）與 SDK 在串流中段拋的、沒有 `status` 的 `APIError`（{@link classifyTurnFailure}）讀同一支，
  * 所以同一個信封不論在串流的哪一格出現都是同一個碼；上下文超窗那一碼，第一則事件那條例外（見 {@link classifyInbandError}）。
  */
@@ -573,7 +570,7 @@ function inbandStatus(envelope: Record<string, unknown>): number {
  *
  * ## 病在哪裡
  *
- * NVIDIA 的串流端點會這樣回（[#516](https://github.com/DemianLi/nexus-agent/issues/516)）：
+ * NVIDIA 的串流端點會這樣回：
  *
  * ```
  * data: {"error":{"message":"Service temporarily overloaded","type":"service_unavailable","code":503}}
@@ -583,8 +580,7 @@ function inbandStatus(envelope: Record<string, unknown>): number {
  * SDK 的呼叫包裝器（`AsyncCaller` → `p-retry`）包的是**建立串流的那一次呼叫**。那次拿到 `200`，
  * 當場判定成功；錯誤是稍後消費串流時才冒出來的，**那時候已經在它的射程之外**。
  * 結果是分類與重試政策對這一類失敗**從來沒有被問到** ——
- * 不是判錯，是沒被呼叫到。（#1427 之後 `maxRetries` 恆為 0、重試只在 `retryModelCall` 一層，
- * 但分類與回報仍走這個 `onFailedAttempt`，所以「落進它的迴圈」仍是下面這個做法的目標。）
+ * 不是判錯，是沒被呼叫到。（`maxRetries` 恆為 0、重試只在 `retryModelCall` 一層，分類與回報走這個 `onFailedAttempt`。）
  *
  * ## 做法：翻譯投遞方式，不是新增政策
  *
@@ -600,7 +596,7 @@ function inbandStatus(envelope: Record<string, unknown>): number {
  *
  * ## 整次重打在哪一層
  *
- * **#1427 之後重打只有 core 那一層**：這一層對第一則事件之前的失敗是翻成 HTTP 錯誤，經 `AsyncCaller` 的 `onFailedAttempt`
+ * **重打只有 core 那一層**：這一層對第一則事件之前的失敗是翻成 HTTP 錯誤，經 `AsyncCaller` 的 `onFailedAttempt`
  * 分類並**回報**（SDK 層 `maxRetries` 為 0，不自己重打）；第一則事件之後的失敗由 {@link createInbandWatcher} 回報。兩種都由 core
  * 那一顆（`retryModelCall`）決定重不重打，**共用同一份預算**，不存在兩邊相乘的問題。
  *
@@ -614,8 +610,8 @@ function inbandStatus(envelope: Record<string, unknown>): number {
  * - 吐了內容之後中段才出錯（第 2 則以後的事件是 error）。
  * - 串流中途斷掉（`ERR_INCOMPLETE_CHUNKED_ENCODING`）。
  *
- * 這兩類在這一層的行為不變：錯誤照原樣往下交、`BaseChatOpenAI` 只打一次（`live-model.test.ts` 的 `mid503`／`truncated`）。
- * 它們的整次重打在**更上面一層**（#520，見上），端到端的測試在 `stream-retry.test.ts`。吐了內容之後**停住**
+ * 這兩類在這一層錯誤照原樣往下交、`BaseChatOpenAI` 只打一次（`live-model.test.ts` 的 `mid503`／`truncated`）。
+ * 它們的整次重打在**更上面一層**（見上），端到端的測試在 `stream-retry.test.ts`。吐了內容之後**停住**
  * （不是斷掉）由外層的 {@link withStreamIdleTimeout} 接成逾時，同樣歸那一層重打。
  *
  * **掛住的連線也不歸這一層管，而那是量出來的不是推的。** 嗅探迴圈在 fetch 裡面 await
@@ -626,7 +622,7 @@ function inbandStatus(envelope: Record<string, unknown>): number {
  * ## 這**不**保證 live 跑得完
  *
  * 它保證的只有「政策會被問到」。問到之後救不救得回來，取決於上游是不是間歇的 ——
- * #516 的第四則留言對真端點量到串流內 503 重試 **7/7** 在 `+2s` 內恢復，
+ * 對真端點量到串流內 503 重試 **7/7** 在 `+2s` 內恢復，
  * 但 **n=7**，而且沒有量到上游真的壞窗裡的行為。
  *
  * @param baseFetch - 底層的 fetch。預設全域那個；測試用它換掉。
@@ -674,7 +670,7 @@ export function withInbandStreamErrors(baseFetch: typeof fetch = fetch): typeof 
       return new Response(JSON.stringify(envelope), { status: inbandStatus(envelope), headers });
     }
 
-    // 第一則事件之後的串流內錯誤：只監看、不改位元組（#520）。嗅探到上限還沒收尾的病態串流不監看。
+    // 第一則事件之後的串流內錯誤：只監看、不改位元組。嗅探到上限還沒收尾的病態串流不監看。
     const firstBoundary = SSE_EVENT_BOUNDARY.exec(buffered);
     const watch =
       ended || firstBoundary === null
@@ -715,15 +711,15 @@ export function withInbandStreamErrors(baseFetch: typeof fetch = fetch): typeof 
 }
 
 /**
- * 監看**第一則事件之後**的串流內錯誤，發現了就回報給重試那一層（[#520](https://github.com/DemianLi/nexus-agent/issues/520)）。
+ * 監看**第一則事件之後**的串流內錯誤，發現了就回報給重試那一層。
  *
- * **只看、不改**：位元組原樣往下交，SDK 照今天的方式自己解析、自己拋 `APIError`；這裡只是在旁邊多解一份，認出錯誤信封就
+ * **只看、不改**：位元組原樣往下交，SDK 自己解析、自己拋 `APIError`；這裡只是在旁邊多解一份，認出錯誤信封就
  * `report` 一次（失敗的種類由 {@link classifyTurnFailure} 依信封的狀態碼與欄位分類，跟第一則事件那條、`turn/failed` 同一支分類器；重打與否由
  * 重試那一層依碼決定）。
  * 不能像第一則事件那樣翻成 HTTP 錯誤回應——內容已經往下送了，回應早就回出去了。
  *
  * 解不開的、不是錯誤信封的事件一律當內容放行。單一事件超過 {@link INBAND_WATCH_MAX_CHARS} 個字元就放棄監看（正常事件
- * 只有幾百字元，那是病態串流；放棄的代價只是這一次的串流內錯誤不重試，回到 #520 之前的行為）。
+ * 只有幾百字元，那是病態串流；放棄的代價只是這一次的串流內錯誤不重試）。
  *
  * @param report - 這一次嘗試的回報函式。
  * @param rest - 第一則事件之後、嗅探時已經多讀進來的字元。
@@ -746,7 +742,7 @@ function createInbandWatcher(
       if (event.includes('"error"')) {
         const envelope = firstEventError(event, true);
         if (envelope !== undefined) {
-          // 同一支梯子（#1437、#1805）：與 `turn/failed` 那一格讀同一個 {@link classifyInbandError}，碼直接取它的結果。
+          // 同一支梯子：與 `turn/failed` 那一格讀同一個 {@link classifyInbandError}，碼直接取它的結果。
           const failure = classifyInbandError(envelope.error as Record<string, unknown>);
           report({
             code: failure.code,
@@ -786,7 +782,7 @@ export class StreamIdleTimeoutError extends Error {
 }
 
 /**
- * 串流的閒置逾時：**第一則事件之後**，每等一段位元組就重新計時（[#521](https://github.com/DemianLi/nexus-agent/issues/521)）。
+ * 串流的閒置逾時：**第一則事件之後**，每等一段位元組就重新計時。
  *
  * ## 為什麼要這一層：SDK 的 `timeout` 管不到串流的中段
  *
@@ -800,19 +796,17 @@ export class StreamIdleTimeoutError extends Error {
  * ## 一個閒置逾時，每段重新計時
  *
  * 每次讀都重新計時，時間到就是 `TIMEOUT`。值是 live-model 列自己的 `streamIdleTimeoutMs`
- * （預設 {@link DEFAULT_LIVE_STREAM_IDLE_TIMEOUT_MS} 90 秒，demian 拍板）；「到第一則事件」另有
- * `timeoutMs`（#1251 拆開）。
+ * （預設 {@link DEFAULT_LIVE_STREAM_IDLE_TIMEOUT_MS} 90 秒）；「到第一則事件」另有 `timeoutMs`。
  *
  * **只在有人讀的時候計時**：`pull` 才計時，下游讀得慢不算上游閒置。
  *
  * ## 偏離登記
  *
- * 1. **中段逾時由 core 的 `stream-retry.ts` 整次重打**（#520；#521 時是「不重試」，因為當時沒有載體宣告「已經送到畫面上的字
- *    作廢」）。這裡拋
+ * 1. **中段逾時由 core 的 `stream-retry.ts` 整次重打**。這裡拋
  *    {@link StreamIdleTimeoutError} 的同時向重試那一顆回報 `TIMEOUT`，跟串流中途斷掉（`TRANSPORT`）走同一條路。重打的預算
- *    與第一則事件之前的失敗**共用同一份 `retryPolicy`**（#1427，出廠 6 次，見 `settings/live-model.ts`
+ *    與第一則事件之前的失敗**共用同一份 `retryPolicy`**（出廠 6 次，見 `settings/live-model.ts`
  *    的偏離二）。**第一則事件之前的逾時由 SDK 的 `timeout` 計時器產生**，同樣經 `onFailedAttempt` 回報、進同一份預算。
- * 2. **事件級，不是 chunk 級**（#1538 起；之前是位元組級）。
+ * 2. **事件級，不是 chunk 級**。
  *    這一層疊在 {@link withStreamCompletionCheck} **外面**，只看得到它放行的位元組，而它只交**完整的 SSE 事件**：
  *    - 寫到一半、一個位元組一個位元組滴的事件**不算進度**，閒置逾時照走（位元組級時這種滴灌會一直把計時器撥回去）；
  *    - 只有註解行的 keep-alive（`: ping`）是完整事件，照樣放行、照樣重新計時——供應商只送 keep-alive 不送內容時，這一層**還是擋不到**；
@@ -836,7 +830,7 @@ export function withStreamIdleTimeout(
 
     // 當場鎖住 reader，理由同 withInbandStreamErrors。
     const report = streamFailureReporter();
-    // 串流中段才斷：回應標頭裡的請求編號此刻就在手上（#1536），回報時帶上。
+    // 串流中段才斷：回應標頭裡的請求編號此刻就在手上，回報時帶上。
     const requestId = requestIdOfHeaders(response.headers);
     const requestIdField = requestId === undefined ? {} : { requestId };
     const reader = response.body.getReader();
@@ -848,7 +842,7 @@ export function withStreamIdleTimeout(
             timer = setTimeout(() => reject(new StreamIdleTimeoutError(timeoutMs)), timeoutMs);
           });
           try {
-            // **回報只針對「讀上游」這一步**（#520）：SDK 收手之後我們這一側再 `enqueue`／`close` 會撞上「Controller is already
+            // **回報只針對「讀上游」這一步**：SDK 收手之後我們這一側再 `enqueue`／`close` 會撞上「Controller is already
             // closed」，那是下游已經不要了，不是上游斷了——算進去會把一個本來不該重打的失敗標成可重打。
             let next: Awaited<ReturnType<typeof reader.read>>;
             try {
@@ -858,10 +852,10 @@ export function withStreamIdleTimeout(
                 report({ code: 'TIMEOUT', ...requestIdField });
               } else if (!isAbortLike(error) && !(error instanceof UnknownFinishReasonError)) {
                 // 使用者中止的 AbortError 不回報——那是我們自己要的，不重打。
-                // 陌生的 finish_reason 也不回報（#1538，Q1 (a)）：那是回應本身的問題不是連線的，落到 `UNKNOWN`、不重打。
-                // **讀上游這一步失敗，定義上就是連線層的事**（#1437）：undici 的 `terminated`、`ERR_INCOMPLETE_CHUNKED_ENCODING`。
+                // 陌生的 finish_reason 也不回報：那是回應本身的問題不是連線的，落到 `UNKNOWN`、不重打。
+                // **讀上游這一步失敗，定義上就是連線層的事**：undici 的 `terminated`、`ERR_INCOMPLETE_CHUNKED_ENCODING`。
                 // 標在這顆錯上，分類器認記號，`turn/failed` 才與這裡同一個 `TRANSPORT`；解不開的回應（SDK 讀完才解析出錯）
-                // 不經過這一步，所以不會被當成連線問題重打（Q2 (a)）。
+                // 不經過這一步，所以不會被當成連線問題重打。
                 if (typeof error === 'object' && error !== null) {
                   connectionFailures.add(error);
                   if (requestId !== undefined) failureRequestIds.set(error, requestId);
@@ -873,7 +867,7 @@ export function withStreamIdleTimeout(
             if (next.done) controller.close();
             else controller.enqueue(next.value);
           } catch (error: unknown) {
-            // 逾時要把底下那條連線放掉；錯誤本身一律原樣往下交，失敗分類同今天。
+            // 逾時要把底下那條連線放掉；錯誤本身一律原樣往下交。
             if (error instanceof StreamIdleTimeoutError) void reader.cancel(error).catch(() => {});
             controller.error(error);
           } finally {
@@ -885,7 +879,7 @@ export function withStreamIdleTimeout(
         cancel(reason) {
           return reader.cancel(reason);
         },
-        // **水位 0：有人讀才 pull，不預讀**（#1538）。預讀會讓內側（{@link withStreamCompletionCheck}）延後丟的錯在 SDK 處理完上一則事件之前就先發生，
+        // **水位 0：有人讀才 pull，不預讀**。預讀會讓內側（{@link withStreamCompletionCheck}）延後丟的錯在 SDK 處理完上一則事件之前就先發生，
         // 搶在 SDK 自己的解析錯誤前面被回報成 `TRANSPORT`。
       },
       { highWaterMark: 0 },
@@ -899,7 +893,7 @@ export function withStreamIdleTimeout(
 }
 
 /**
- * 模型的回應串流在**收到結束原因（`finish_reason`）之前**就結束了（[#1538](https://github.com/DemianLi/nexus-agent/issues/1538)）。
+ * 模型的回應串流在**收到結束原因（`finish_reason`）之前**就結束了。
  *
  * 兩種結束法：`via: 'done'` 是看到 `data: [DONE]` 卻從沒出現過 `finish_reason`；`via: 'eof'` 是上游乾淨關線（連 `[DONE]` 都沒有）。
  * 都是中間的代理或閘道把回應切在一半、卻乾乾淨淨地收尾，使用者端會看到一段被截斷、卻顯示成正常結束的答案。
@@ -921,7 +915,7 @@ export class StreamEndedWithoutFinishError extends Error {
 }
 
 /**
- * 供應商回了 nexus 不認得的 `finish_reason`（[#1538](https://github.com/DemianLi/nexus-agent/issues/1538)，Q1 (a)）。
+ * 供應商回了 nexus 不認得的 `finish_reason`。
  *
  * `@langchain/core` 的 `mapFinishReason` 把不認得的字串一律改成 `stop`，一段被供應商中止的回覆（`insufficient_system_resource` 之類）
  * 就會被當成「講完了」。這裡在 `fetch` 層讀得到原字串，當成失敗：不回報任何碼，分類器落到 `UNKNOWN`、不重打，訊息指名原字串。
@@ -948,12 +942,12 @@ const KNOWN_FINISH_REASONS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * 串流完成檢查（[#1538](https://github.com/DemianLi/nexus-agent/issues/1538)）：每一條 SSE 串流都要有一則帶 `finish_reason` 的事件，
+ * 串流完成檢查：每一條 SSE 串流都要有一則帶 `finish_reason` 的事件，
  * 沒有就是被切斷，照斷線處理。
  *
  * ## 病在哪裡
  *
- * 讀上游失敗（undici 的 `terminated`）今天會被 {@link withStreamIdleTimeout} 標成斷線、回報 `TRANSPORT`。可是反向代理在 chunk 邊界
+ * 讀上游失敗（undici 的 `terminated`）會被 {@link withStreamIdleTimeout} 標成斷線、回報 `TRANSPORT`。可是反向代理在 chunk 邊界
  * 乾淨收掉 upstream 時，body 是正常 EOF：沒有任何一層會講話——openai SDK 的迭代器沒收到 `[DONE]` 也正常 `return`，
  * `@langchain/core` 最後一律送 `message-finish`。答案停在一半，這一輪卻以 `turn/end` 收尾、日誌記成功。
  *
@@ -967,7 +961,7 @@ const KNOWN_FINISH_REASONS: ReadonlySet<string> = new Set([
  * 1. 看到 `[DONE]`、之前沒有 finish → {@link StreamEndedWithoutFinishError}（`via: 'done'`）。**只在 EOF 判斷抓不到這一種**：openai 的迭代器
  *    看到 `[DONE]` 就收手，不再讀到 EOF。
  * 2. 上游 EOF、之前沒有 finish → {@link StreamEndedWithoutFinishError}（`via: 'eof'`）。
- *    這兩種都標進 {@link connectionFailures} 並回報 `TRANSPORT`，照 #1427 的政策整次重打。
+ *    這兩種都標進 {@link connectionFailures} 並回報 `TRANSPORT`，照 `retryPolicy` 整次重打。
  * 3. 出現了不認得的 finish（{@link KNOWN_FINISH_REASONS} 之外）→ {@link UnknownFinishReasonError}。不回報碼，落到 `UNKNOWN`、不重打。
  *
  * **不觸發的情況**：非 2xx、非 SSE、沒有 body；看過錯誤信封（中段的錯誤交給信封那一條，不改判）；下游已經取消（SDK 收手之後）；
@@ -1152,14 +1146,13 @@ interface WireAssistant {
 }
 
 /**
- * 把請求裡**沒有內容**的助手訊息換掉
- * （[#592](https://github.com/DemianLi/nexus-agent/issues/592)）：有工具呼叫、內容是空陣列的送
+ * 把請求裡**沒有內容**的助手訊息換掉：有工具呼叫、內容是空陣列的送
  * `content: null`；沒有工具呼叫、內容是空的（任何形狀）整則不送。
  *
- * 後者的第二個來源是撞到輸出上限（[#433](https://github.com/DemianLi/nexus-agent/issues/433)）：那一則的工具
+ * 後者的第二個來源是撞到輸出上限：那一則的工具
  * 呼叫被清掉，只剩推理或什麼都沒有。CLI 那條送的是 `""`、web 那條是空陣列或 `null`，所以這一種不分形狀。
  *
- * 兩種各用 `@nexus/core` 的一支判準：有工具呼叫的只認陣列（{@link isBlankContentArray}；字串 `""` 與 `null` 配工具呼叫 #592 量過的模型都收，
+ * 兩種各用 `@nexus/core` 的一支判準：有工具呼叫的只認陣列（{@link isBlankContentArray}；字串 `""` 與 `null` 配工具呼叫量過的模型都收，
  * 不動），沒有的不分形狀（{@link isBlankContent}，從日誌推歷史時丟掉空助手訊息也用這一支）。空白都算空。
  *
  * @param messages - 請求 body 的 `messages`。
@@ -1188,9 +1181,8 @@ export function normalizeEmptyAssistantContent(messages: readonly unknown[]): re
 }
 
 /**
- * 送出前把**沒有內容**的助手訊息換掉——gpt-oss-20b 收到 `content: []`＋`tool_calls` 會回 400
- * （[#592](https://github.com/DemianLi/nexus-agent/issues/592)）；沒有工具呼叫、什麼都沒有的那則
- * 整則不送（[#433](https://github.com/DemianLi/nexus-agent/issues/433) 放寬到每一種形狀）。
+ * 送出前把**沒有內容**的助手訊息換掉——gpt-oss-20b 收到 `content: []`＋`tool_calls` 會回 400；
+ * 沒有工具呼叫、什麼都沒有的那則整則不送，不分形狀。
  *
  * ## 誰會送出 `[]`
  *
@@ -1200,11 +1192,11 @@ export function normalizeEmptyAssistantContent(messages: readonly unknown[]): re
  *
  * 1. deepagents 的 `truncateArgs`（`deepagents@1.13.1`）重建舊訊息時丟了 `response_metadata`，
  *    推理＋工具呼叫的那則送成 `[]`＋`tool_calls`。**這個會壞。**
- * 2. 按停止時只收到推理的那則（#561），送成 `[]`、沒有工具呼叫。
+ * 2. 按停止時只收到推理的那則，送成 `[]`、沒有工具呼叫。
  *
  * ## 誰會送出空字串或 `null`、又沒有工具呼叫
  *
- * 撞到輸出上限的那則（#433）：`@nexus/core` 的 `max-tokens.ts` 清掉它的呼叫之後，只寫了參數、沒吐字的
+ * 撞到輸出上限的那則：`@nexus/core` 的 `max-tokens.ts` 清掉它的呼叫之後，只寫了參數、沒吐字的
  * 那種什麼都不剩——CLI 那條送 `""`，web 那條送空陣列或 `null`。**不分形狀整則不送**。這也收掉了別的
  * 來源的同一種形狀（例如只有推理的最終回覆），不分來源：沒有內容也沒有呼叫的就不是一則。
  *
@@ -1231,7 +1223,7 @@ export function normalizeEmptyAssistantContent(messages: readonly unknown[]): re
  *    （見 `base-chat-openai.ts` 模組說明），所以放在送出前的 body（同
  *    {@link withInbandStreamErrors} 退到 `fetch` 的理由）。
  * 2. **只換空的那種**（有工具呼叫的只換空陣列，沒有的不分形狀）。pi-ai 還把非空的文字接成一條字串送（它的註解說陣列會讓 NVIDIA NIM 上的
- *    DeepSeek V3.2 照抄區塊結構）。那會改掉每一則有字的助手訊息的送法，兩個模型都要重量，不在這張。
+ *    DeepSeek V3.2 照抄區塊結構）。那會改掉每一則有字的助手訊息的送法，兩個模型都要重量，這裡不做。
  *
  * @param baseFetch - 底層的 fetch。預設全域那個；測試用它換掉。
  * @returns 一個 fetch：`/chat/completions` 的 POST、body 是 JSON 字串時換掉空的助手內容，其餘原樣。
@@ -1254,12 +1246,12 @@ function isEmptyToolContent(content: unknown): boolean {
 export const EMPTY_TOOL_RESULT_TEXT = '(no output)';
 
 /**
- * 把請求裡**沒有內容**的工具訊息的 `content` 換成 {@link EMPTY_TOOL_RESULT_TEXT}（[#1562](https://github.com/DemianLi/nexus-agent/issues/1562)）。
+ * 把請求裡**沒有內容**的工具訊息的 `content` 換成 {@link EMPTY_TOOL_RESULT_TEXT}。
  *
  * 空的意思見 {@link isEmptyToolContent}：`null`／缺席、`''`，或陣列全是文字區塊而串起來是 `''`。**只換「沒有內容」的那種**：
  * 有字的結果、**只有空白的**（`'  '`、`[{ type: 'text', text: ' ' }]`；空白字串不算空，照原樣送）、
  * 陣列裡有任何一段不是文字（帶圖等）、其他角色的訊息一律不碰。`tool_call_id` 與其他欄位原樣。**不沿用 {@link isBlankContent}**：
- * 那是助手訊息 #592 量過的判準（空白算空），工具訊息另寫一支。
+ * 那是助手訊息量過的判準（空白算空），工具訊息另寫一支。
  *
  * ## 誰會送出空的工具結果
  *
@@ -1269,7 +1261,7 @@ export const EMPTY_TOOL_RESULT_TEXT = '(no output)';
  * ## 偏離登記
  *
  * **改在 `fetch` 這一層，不在序列化那一步**：`toCompletionsMessages` 維持照搬
- * （見 `base-chat-openai.ts` 模組說明），所以放在送出前的 body，跟 {@link normalizeEmptyAssistantContent}（#592）同一處。
+ * （見 `base-chat-openai.ts` 模組說明），所以放在送出前的 body，跟 {@link normalizeEmptyAssistantContent} 同一處。
  *
  * @param messages - 請求 body 的 `messages`。
  * @returns 換過的訊息串；沒有任何空的工具訊息時是**原本那個陣列**。
@@ -1333,14 +1325,13 @@ function rewriteChatMessages(
 }
 
 /**
- * 去掉助手訊息的 `name`（[#1392](https://github.com/DemianLi/nexus-agent/issues/1392)，決議見
- * https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/log-derived-history-vs-wire-2026-10-08.md 最後一則補記）。
+ * 去掉助手訊息的 `name`。
  *
  * 欄位的來源不是我們的碼：LangChain 的 `AgentNode`（`langchain@1.5.10` 的 `dist/agents/nodes/AgentNode.js:97-98`）
  * 把回來的 `AIMessage` 的 `name` 設成 `options.name ?? "model"`。非串流回的是完整訊息所以帶，串流路徑不帶
- * （同一份日誌，兩條路徑送出的訊息不同，#1159 量過 80 次）。日誌不記它、`replayConversation` 不產生它，所以它是「到了模型請求、不在日誌裡」的東西；兩條路徑統一成都不送。
+ * （同一份日誌，兩條路徑送出的訊息不同，量過 80 次）。日誌不記它、`replayConversation` 不產生它，所以它是「到了模型請求、不在日誌裡」的東西；兩條路徑統一成都不送。
  *
- * 只動 `role: "assistant"` 的 `name`：工具訊息等其他角色的 `name` 不是這張卡的事。
+ * 只動 `role: "assistant"` 的 `name`，工具訊息等其他角色的 `name` 不動。
  *
  * ## 偏離登記
  *
@@ -1374,15 +1365,14 @@ export function withoutAssistantName(baseFetch: typeof fetch = fetch): typeof fe
 }
 
 /**
- * 出貨的「送出前換 body」那一組：換掉空的助手內容（#592）、補上空的工具結果（#1562）、再去掉助手訊息的 `name`（#1392）。
+ * 出貨的「送出前換 body」那一組：換掉空的助手內容、補上空的工具結果、再去掉助手訊息的 `name`。
  *
- * **`createLiveModel` 與測試夾具共用這一個函式**（[#1398](https://github.com/DemianLi/nexus-agent/issues/1398)）：
+ * **`createLiveModel` 與測試夾具共用這一個函式**：
  * 夾具自己組的模型（`log-derived-history.fixture.ts` 的 `model()`）要量的是出貨時線上的形狀，兩邊各疊一次的話，
  * 產品哪天多掛一格 body 改寫、夾具不會跟著變，S 系列量到的就悄悄不是出貨的樣子。要加新的一格改寫就加在這裡。
  *
  * 順序：`withoutAssistantName` 在外、`withEmptyAssistantContent`、`withEmptyToolContent` 依序在內——外層的請求先被去掉 `name`，
- * 再交給內層換空內容；三格改的是不同的訊息或欄位（助手的 `name`、助手的 `content`、工具訊息的 `content`），順序不影響結果，
- * 這裡照 #1392 之後 `createLiveModel` 原本的疊法，新的一格放在最內層。
+ * 再交給內層換空內容；三格改的是不同的訊息或欄位（助手的 `name`、助手的 `content`、工具訊息的 `content`），順序不影響結果。
  *
  * @param baseFetch - 底層的 fetch。預設全域那個；`createLiveModel` 傳進最貼近底層的用量回報那一層，測試用它換掉。
  */
@@ -1391,7 +1381,7 @@ export function withShippedRequestBody(baseFetch: typeof fetch = fetch): typeof 
 }
 
 /**
- * 每個送往模型端點的請求都把 `User-Agent` 設成 {@link userAgent}（[#1562](https://github.com/DemianLi/nexus-agent/issues/1562)）：
+ * 每個送往模型端點的請求都把 `User-Agent` 設成 {@link userAgent}：
  * `nexus-agent/<版號> (+https://github.com/DemianLi/nexus-agent)`。閘道那一側的管理者看得出流量來自哪個產品、哪一版。
  * 不換的話是 `openai` SDK 自己的 `OpenAI/JS <版號>`。
  *
@@ -1402,7 +1392,7 @@ export function withShippedRequestBody(baseFetch: typeof fetch = fetch): typeof 
  *
  * **在 `fetch` 這一層設，不放 `configuration.defaultHeaders`**：SDK 依序疊預設的 `User-Agent`（`openai@7.5.0` `client.js:801`）、
  * `defaultHeaders`（`:812`）、每次請求的 `options.headers`（`:814`），`defaultHeaders` 會被後者蓋過；在 fetch 層設，三者帶的 UA 都換掉。
- * 跟空助手內容（#592）、助手 `name`（#1392）與空工具結果（#1562）在同一處。
+ * 跟空助手內容、助手 `name` 與空工具結果在同一處。
  *
  * 放在 fetch 疊的**最外層**：每一個交給底層的請求都帶，不管內層怎麼改 body 或包回應。
  *
@@ -1424,7 +1414,7 @@ const USAGE_TAP_MAX_LINE_CHARS = 1_000_000;
 
 /**
  * 從一行 SSE 資料讀供應商的用量（OpenAI 相容：`usage.prompt_tokens`／`completion_tokens`／`total_tokens`，快取細節在
- * `prompt_tokens_details.cached_tokens`／`cache_write_tokens`，#724）。
+ * `prompt_tokens_details.cached_tokens`／`cache_write_tokens`）。
  * 不是 `data:` 行、沒有 `"usage"`、JSON 壞掉、`usage` 為 `null` 或缺欄一律 `undefined`——**不補 0**。
  * 快取細節缺欄或 `null` 就不放那個 key（沒報），不補 0；`prompt_tokens` 含這兩桶，減法在 `validateUsage`。
  */
@@ -1459,8 +1449,8 @@ function usageOfSseLine(line: string): AttemptUsage | undefined {
 }
 
 /**
- * 把串流裡供應商報的用量回報給這次模型呼叫（`@nexus/core` 的 `beginAttemptReport`，
- * [#1022](https://github.com/DemianLi/nexus-agent/issues/1022)）：呼叫沒有正常回來時，用量記錄器靠它記下那次燒掉的 token。
+ * 把串流裡供應商報的用量回報給這次模型呼叫（`@nexus/core` 的 `beginAttemptReport`）：
+ * 呼叫沒有正常回來時，用量記錄器靠它記下那次燒掉的 token。
  *
  * ## 為什麼在 `fetch` 層
  *
@@ -1534,12 +1524,12 @@ export function withStreamUsageReport(baseFetch: typeof fetch = fetch): typeof f
 /**
  * 一次模型呼叫的用途；一般的對話請求不帶。
  *
- * - `session-title`：標題（#650）。帶上型錄條目的關推理寫法（`thinkingOffBody`），僅限條目宣告了 `off` 的，見 `settings/live-model.ts` 偏離四。
+ * - `session-title`：標題。帶上型錄條目的關推理寫法（`thinkingOffBody`），僅限條目宣告了 `off` 的，見 `settings/live-model.ts` 偏離四。
  */
 export type LiveModelPurpose = 'session-title';
 
 /**
- * 這一列型錄條目要量的圖片額度（#1270）：宣告了 `imageBudget`、而且不是宣告純文字（收圖或沒宣告輸入）才有；純文字模型的圖在投影裡就是文字佔位，不佔額度，不量。
+ * 這一列型錄條目要量的圖片額度：宣告了 `imageBudget`、而且不是宣告純文字（收圖或沒宣告輸入）才有；純文字模型的圖在投影裡就是文字佔位，不佔額度，不量。
  * 超額時上層先省略（`createImageOffloadMiddleware`），上層挑不到可省略的才由 adapter 拋 `IMAGE_OFFLOAD_REQUIRED`、上層接住。額度跟著 adapter 走，
  * 換模型就是換一顆 adapter、換一份額度。
  */
@@ -1585,7 +1575,7 @@ function credentialRejection(
  * key **每次請求前才向憑證服務取**（`credentials.ts`），缺少時直接失敗，沒有預設值也不 fallback
  * （[docs/standards.md](../../../../docs/standards.md) 的秘密處理規則）。
  *
- * @param config - 連線值與型錄（`settings/live-model.ts`）。**必填，沒有預設參數**（#545）：
+ * @param config - 連線值與型錄（`settings/live-model.ts`）。**必填，沒有預設參數**：
  *   一個預設參數會讓「呼叫端忘了傳」跟「設定就是這個」長得一模一樣。產品路徑（CLI、serve）
  *   傳起動期從清單解出來的那一份；eval 與 spike 手上沒有清單，在自己的入口用 schema 預設，
  *   eval 只換 `modelId`（見 [`eval/tiers.ts`](./eval/tiers.ts)）——**除了模型 id，取樣設定、
@@ -1599,17 +1589,17 @@ export function createLiveModel(
   overrides: {
     readonly maxOutputTokens?: number;
     /**
-     * 關掉這顆的推理（[#877](https://github.com/DemianLi/nexus-agent/issues/877)，背景子代理被指定 `off` 那一級）：疊上型錄條目的
+     * 關掉這顆的推理（背景子代理被指定 `off` 那一級）：疊上型錄條目的
      * `thinkingOffBody`，同標題那一顆的做法。條目沒宣告 `off` 或沒有 chat template 參數時什麼都不加。
      */
     readonly thinkingOff?: boolean;
     /**
-     * 附件儲存（[#732](https://github.com/DemianLi/nexus-agent/issues/732)）：給了就建會在送出請求前把附件參照換成模型看得懂的
+     * 附件儲存：給了就建會在送出請求前把附件參照換成模型看得懂的
      * 東西的子類（`attachment-chat-openai.ts`）。對話那條路（root，與可以換成的別顆）給；標題與背景子代理的模型不會看到附件參照。
      */
     readonly attachments?: AttachmentSource;
     /**
-     * 全機的模型請求並行閘（[#1505](https://github.com/DemianLi/nexus-agent/issues/1505)，`request-gate.ts`）：給了就建帶閘的子類，
+     * 全機的模型請求並行閘（`request-gate.ts`）：給了就建帶閘的子類，
      * 每一次模型呼叫先取名額、結束時還。**只有 serve 給**（一次性 CLI、REPL、eval、spike 不建閘）；全機只有一份，每個建模型的地方
      * （對話、換模型、背景子代理、標題）都要交同一份，不然那一處的請求不受管。
      */
@@ -1622,10 +1612,10 @@ export function createLiveModel(
 
   const fields: GuardedChatOpenAIFields = {
     model: config.modelId,
-    // `fetch` 疊三層（再加最內層貼著底層 fetch 的串流用量回報，#1022，只旁讀不改位元組；與 #1538 夾在中間外層的完成檢查；
-    // 與最外面一層的 `User-Agent`，#1562，只改請求標頭）：最內層是
-    // 送出前換 body 的三格（{@link withShippedRequestBody}，夾具共用）——#592（換掉空的助手內容）、#1562（補上空的工具結果）與 #1392
-    // （拿掉助手訊息的 `name`），中間是 #516（串流內回報的錯誤翻成 HTTP 錯誤回應，才進得了重試射程），外層是 #521（第一則事件之後的閒置逾時）。
+    // `fetch` 疊三層（再加最內層貼著底層 fetch 的串流用量回報，只旁讀不改位元組；夾在中間外層的完成檢查；
+    // 與最外面一層的 `User-Agent`，只改請求標頭）：最內層是
+    // 送出前換 body 的三格（{@link withShippedRequestBody}，夾具共用）——換掉空的助手內容、補上空的工具結果與拿掉助手訊息的 `name`，
+    // 中間把串流內回報的錯誤翻成 HTTP 錯誤回應（才進得了重試射程），外層是第一則事件之後的閒置逾時。
     // 外層收到的是中間那層嗅完第一則事件的那份回應。
     configuration: {
       baseURL: config.baseUrl,
@@ -1641,7 +1631,7 @@ export function createLiveModel(
       fetch: withAttribution(
         withStreamIdleTimeout(
           config.streamIdleTimeoutMs,
-          // 完成檢查夾在閒置逾時與串流內錯誤之間（#1538）；型錄條目宣告 `supportsFinishReason: false`（端點不送 finish_reason）就不掛。
+          // 完成檢查夾在閒置逾時與串流內錯誤之間；型錄條目宣告 `supportsFinishReason: false`（端點不送 finish_reason）就不掛。
           (entry.compat?.supportsFinishReason === false
             ? (fetcher: typeof fetch) => fetcher
             : withStreamCompletionCheck)(
@@ -1655,21 +1645,21 @@ export function createLiveModel(
     // 這顆的輸出上限跟著型錄條目走；覆寫是明著傳的（標題那一顆用它自己那一列的上限）。
     maxTokens: overrides.maxOutputTokens ?? entry.maxTokens,
     timeout: config.timeoutMs,
-    // **SDK 層不重試**（#1427）。
+    // **SDK 層不重試**。
     // 重試只有 `@nexus/core` 的 `stream-retry.ts` 那一層，首事件之前與之後共用一份預算；留著 SDK 的 6 次就是兩層相乘
-    // （#1341 的 G4：打到端點 9 次、日誌只有 2 顆）。`onFailedAttempt` 仍然會在每次失敗時被叫（含沒有重試的這一次）——
+    // （量過：打到端點 9 次、日誌只有 2 顆）。`onFailedAttempt` 仍然會在每次失敗時被叫（含沒有重試的這一次）——
     // 分類（下架、溢出、不可重試）與把「這一次值得重打」報給重試那一層，都靠它。
     maxRetries: 0,
     onFailedAttempt: classifyAndReportFailedAttempt,
     translateFailure: credentialRejection(credentials, config),
     // 用途專屬的請求內容，見 {@link LiveModelPurpose}。**要在建構時給**：`bindTools`／`withConfig` 建新實例時只沿用建構欄位，
-    // 建好之後才改的 `modelKwargs` 帶不過去（#650）。
+    // 建好之後才改的 `modelKwargs` 帶不過去。
     ...((purpose === 'session-title' || overrides.thinkingOff === true) &&
       Object.keys(thinkingOffBody(entry)).length > 0 && {
         modelKwargs: thinkingOffBody(entry),
       }),
   };
-  // 帶了附件儲存的才用會投影附件的子類（#732）：沒有儲存就不會有附件參照進得了請求，也就不需要它。
+  // 帶了附件儲存的才用會投影附件的子類：沒有儲存就不會有附件參照進得了請求，也就不需要它。
   const attachments = overrides.attachments;
   const requestGate = overrides.requestGate;
   const instance =
@@ -1683,7 +1673,7 @@ export function createLiveModel(
       : requestGate !== undefined
         ? new GatedChatOpenAI(fields, requestGate)
         : new GuardedChatOpenAI(fields);
-  // 對話那一顆（含子代理）貼路由標籤（#723）：`model/start.route`、換模型通知與系統提示詞的 `{{model}}` 讀它。標題等別的用途不貼——
+  // 對話那一顆（含子代理）貼路由標籤：`model/start.route`、換模型通知與系統提示詞的 `{{model}}` 讀它。標題等別的用途不貼——
   // 它們不是對話的請求，不該冒充「最近一次請求走的路由」。
   return purpose === undefined
     ? tagModelRoute(instance, {
@@ -1698,11 +1688,8 @@ export function createLiveModel(
  *
  * ## 為什麼要專門認它：它要的是那句話，不只是一個碼
  *
- * 一顆下架的模型，碼本身（`HTTP_410`，#1437 之後由 {@link failureCodeOfStatus} 記，不在可重試集裡所以不重打）已經夠分類；
+ * 一顆下架的模型，碼本身（`HTTP_410`，由 {@link failureCodeOfStatus} 記，不在可重試集裡所以不重打）已經夠分類；
  * 專門認它是為了**把供應商那句帶日期的話搬到人眼前**，並換一個說得出「去哪裡換模型」的訊息。
- * （#1437 之前的版本它還有一個職責：`410` 不在基座那份不重試清單裡，所以曾被重試滿政策的 `maxRetries` 次——
- * **實測 2026-09-04（當時是 SDK 層 6 次、退避 1–32 秒）：`openai/gpt-oss-120b` 的 410 花了 106.7 秒才浮出來**。
- * 現在重試只看碼，這個職責退場了。）
  *
  * ## 這裡不讀訊息內容
  *
@@ -1749,7 +1736,7 @@ export function modelGoneMessage(error: unknown): string | undefined {
  * ——寫成 closure 的話，不打真端點就驗不到。`live-model.test.ts` 拿一個 loopback
  * 假端點把整條走一遍（零憑證、零外部連線）。
  *
- * **重試只看碼**（[#1437](https://github.com/DemianLi/nexus-agent/issues/1437)）：中止之外，這裡把錯誤交給
+ * **重試只看碼**：中止之外，這裡把錯誤交給
  * {@link classifyTurnFailure}，碼不在預設可重試集（`DEFAULT_STREAM_RETRYABLE_CODES`）裡就拋出去讓 SDK 別再打。
  * 產品路徑上 SDK 層的 `maxRetries` 是 0，真正決定重打的是 `@nexus/core` 的 `retryModelCall`，它讀的也是
  * 同一個碼（見 {@link classifyAndReportFailedAttempt}）；這裡的閘門只讓**直接把它掛在 `BaseChatOpenAI` 上**的呼叫
@@ -1769,7 +1756,7 @@ export function classifyFailedAttempt(error: unknown): void {
   if (gone !== undefined) throw new Error(gone, { cause: error });
   if (isDerivedContextOverflow(error)) throw ContextOverflowError.fromError(error as Error);
   if (isAbortLike(error)) throw error;
-  // 供應商用基座認不得的說法回「超出上下文」（#1557，`Input is too long for this model` 之類）：分類器依字樣記成
+  // 供應商用基座認不得的說法回「超出上下文」（`Input is too long for this model` 之類）：分類器依字樣記成
   // `CONTEXT_WINDOW_EXCEEDED`，這裡也拋 branded 的錯誤，基座的摘要恢復才認得。碼先於字樣（`AUTH`、`QUOTA`、`RATE_LIMIT` 排在超窗前面），而且鏈上本來就有 `ContextOverflowError` 的不重包。
   if (hasContextOverflowWording(error)) throw ContextOverflowError.fromError(error as Error);
   if (DEFAULT_STREAM_RETRYABLE_CODES.includes(classifyTurnFailure(error).code)) return;
@@ -1790,8 +1777,7 @@ function hasContextOverflowWording(error: unknown): boolean {
 /**
  * 這一環是不是「請求逾時」。**認的是名字，而且要認 SDK 真的丟的那個**：openai SDK 的逾時是 `TimeoutError`
  * （`name`，訊息 `Request timed out.`，沒有 `status`），不是它型別宣告裡的 `APIConnectionTimeoutError`——
- * 後一個名字從來沒出現過，原本只認它，逾時就被記成 `TRANSPORT`（#434 量到）。`StreamIdleTimeoutError` 是我們自己
- * 在第一則事件之後的閒置逾時（#521）。
+ * 後一個名字量過從來沒出現過。`StreamIdleTimeoutError` 是我們自己在第一則事件之後的閒置逾時。
  */
 function isTimeoutLink(link: object): boolean {
   const name = readField(link, 'name');
@@ -1826,7 +1812,7 @@ function isInbandApiError(link: object): boolean {
  * | `ENETUNREACH`、`EHOSTUNREACH` | 沒有字面對應：網路／主機不可達；歸 `TRANSPORT` |
  * | `ERR_INCOMPLETE_CHUNKED_ENCODING` | 沒有字面對應：chunked 回應在結尾前被切斷；pi-ai 對應的是 `terminated`／`premature close`（`:63-65`）那一類，歸 `TRANSPORT` |
  *
- * **不在表裡的就不是連線問題**：`UND_ERR_INVALID_ARG`、`UND_ERR_NOT_SUPPORTED` 這類是我們自己的程式錯誤，照 Q2 (a)
+ * **不在表裡的就不是連線問題**：`UND_ERR_INVALID_ARG`、`UND_ERR_NOT_SUPPORTED` 這類是我們自己的程式錯誤，
  * 記 `UNKNOWN`、不重打——不用 `UND_ERR_` 前綴一網打盡。`ECONNABORTED` 也不在：那是 {@link isAbortLike} 的中止。
  */
 const NETWORK_ERROR_CODES: ReadonlySet<string> = new Set([
@@ -1850,7 +1836,7 @@ const NETWORK_ERROR_CODES: ReadonlySet<string> = new Set([
  * | --- | --- |
  * | `UND_ERR_HEADERS_TIMEOUT`、`UND_ERR_BODY_TIMEOUT` | undici 等標頭／等 body 逾時；訊息含 `Timeout`，有字面對應 |
  * | `UND_ERR_CONNECT_TIMEOUT` | undici 連線逾時；訊息 `Connect Timeout Error`，有字面對應 |
- * | `ETIMEDOUT` | Node 的 TCP 逾時；訊息 `connect ETIMEDOUT` 沒有被 `\btimed out\b` 的字界吃到，沒有字面對應，依 PM 審查（#1448）歸 `TIMEOUT` |
+ * | `ETIMEDOUT` | Node 的 TCP 逾時；訊息 `connect ETIMEDOUT` 沒有被 `\btimed out\b` 的字界吃到，沒有字面對應，歸 `TIMEOUT` |
  */
 const TIMEOUT_ERROR_CODES: ReadonlySet<string> = new Set([
   'UND_ERR_HEADERS_TIMEOUT',
@@ -1877,9 +1863,9 @@ function isConnectionLink(link: object, modelCall: boolean): boolean {
   return modelCall && typeof code === 'string' && NETWORK_ERROR_CODES.has(code);
 }
 
-/** 這一輪因為巢狀太深而失敗的碼（#1668），見 {@link classifyTurnFailure}「巢狀太深」。不在預設可重試集：同一份歷史重打一樣深。 */
+/** 這一輪因為巢狀太深而失敗的碼，見 {@link classifyTurnFailure}「巢狀太深」。不在預設可重試集：同一份歷史重打一樣深。 */
 export const NESTING_TOO_DEEP_CODE = 'NESTING_TOO_DEEP';
-/** 主機空間用完（[#2195](https://github.com/DemianLi/nexus-agent/issues/2195)）：錯誤鏈上有 `ENOSPC`／`EDQUOT` 的 errno。 */
+/** 主機空間用完：錯誤鏈上有 `ENOSPC`／`EDQUOT` 的 errno。 */
 export const STORAGE_FULL_CODE = 'STORAGE_FULL';
 /** {@link STORAGE_FULL_CODE} 給使用者的那句。不講哪一區：多人共用主機不帶路徑，管理者看日誌與指標。 */
 const STORAGE_FULL_MESSAGE = '主機的儲存空間滿了，這一輪沒做完，請聯絡管理員。';
@@ -1894,8 +1880,6 @@ export function fixedFailureMessage(code: string): string | undefined {
  * 碼是固定句的那幾種的話，回給伺服器日誌的原文（拆掉 `MiddlewareError` 的整條原因鏈）；其餘回 `undefined`。
  *
  * @param failure - {@link turnFailureOf} 的結果。
- * @param error - 這一輪拋出來的錯。
- * @returns 要記的原文。
  */
 export function failureOriginalText(
   failure: { readonly error: LlmFailure },
@@ -1906,15 +1890,13 @@ export function failureOriginalText(
 }
 
 /**
- * 把「這一輪為什麼失敗」描述成日誌裡的 {@link LlmFailure}（[#434](https://github.com/DemianLi/nexus-agent/issues/434)），
- * 給 `turn/failed.error`**，也給 `llm/retry.failure`**（[#1437](https://github.com/DemianLi/nexus-agent/issues/1437)）。
+ * 把「這一輪為什麼失敗」描述成日誌裡的 {@link LlmFailure}，
+ * 給 `turn/failed.error`**，也給 `llm/retry.failure`**。
  *
  * ## 一支分類器，不分投遞方式
  *
- * #1437 之前有兩支：`classifyLlmFailure`（`llm/retry` 用，只有 `RATE_LIMIT`／`SERVER`／`TIMEOUT`／`TRANSPORT` 四個碼，
- * 任何狀態都記 `SERVER`）與這一支。**同一顆錯在兩處的碼不同**（串流中段的信封、斷流：`llm/retry` 記 `SERVER`／
- * `TRANSPORT`，`turn/failed` 記 `UNKNOWN`），而且 408／422／425 這類被當成 `SERVER` 重打。現在只有這一支：
- * 分類、`llm/retry` 的回報、串流內信封的監看、`turn/failed` 全走它，重打與否由重試那一層**只看碼**。順序如下：
+ * 分類、`llm/retry` 的回報、串流內信封的監看、`turn/failed` 全走這一支，同一顆錯在每一處都是同一個碼；
+ * 重打與否由重試那一層**只看碼**。順序如下：
  *
  * | 條件（結構化欄位優先；額度與超窗再比措辭，只在模型呼叫的錯誤鏈上，見表後） | `code` | 預設重打 |
  * | --- | --- | --- |
@@ -1925,11 +1907,11 @@ export function failureOriginalText(
  * | 400、413 | `INVALID_REQUEST` | 否 |
  * | ≥ 500 | `SERVER` | 是 |
  * | 其他有狀態的（404、408、410、418、422、425…） | `HTTP_<狀態>` | 否 |
- * | 模型呼叫拋的、串流中段的錯誤信封（SDK 拋的沒有 `status` 的 `APIError`）：照梯子（`inband-error.ts`，#1805）——信封的數字碼（400–599）、`error.type`、字串 `error.code` 與訊息字樣，依 `AUTH`、`QUOTA`、`RATE_LIMIT`、`CONTEXT_WINDOW_EXCEEDED`、`INVALID_REQUEST`、`SERVER` 的順序，每階是「或」；全對不上又沒有數字碼 | 照梯子的碼；全對不上 `SERVER` | 照該碼（`SERVER` 是） |
+ * | 模型呼叫拋的、串流中段的錯誤信封（SDK 拋的沒有 `status` 的 `APIError`）：照梯子（`inband-error.ts`）——信封的數字碼（400–599）、`error.type`、字串 `error.code` 與訊息字樣，依 `AUTH`、`QUOTA`、`RATE_LIMIT`、`CONTEXT_WINDOW_EXCEEDED`、`INVALID_REQUEST`、`SERVER` 的順序，每階是「或」；全對不上又沒有數字碼 | 照梯子的碼；全對不上 `SERVER` | 照該碼（`SERVER` 是） |
  * | 沒有狀態、逾時那幾個名字（{@link isTimeoutLink}），或模型呼叫的錯誤鏈上有 {@link TIMEOUT_ERROR_CODES} 的碼 | `TIMEOUT` | 是 |
- * | 本機排隊等不到名額（`request-gate.ts` 拋的 `LocalCapacityError`，沒有送請求，#1505） | `LOCAL_CAPACITY` | 否 |
- * | 巢狀太深：任何一環的 `code` 是日誌那一關的 `session_event_depth_exceeded`（`@nexus/core` 的 `SessionEventDepthError`）或存檔點的 `checkpoint_depth_exceeded`（`checkpoint-serde.ts` 的 `CheckpointDepthError`）（#1668） | {@link NESTING_TOO_DEEP_CODE} | 否 |
- * | 空間用完：任何一環的 `code` 是 `ENOSPC`／`EDQUOT` 而且 `errno` 是數字（#2195） | {@link STORAGE_FULL_CODE} | 否 |
+ * | 本機排隊等不到名額（`request-gate.ts` 拋的 `LocalCapacityError`，沒有送請求） | `LOCAL_CAPACITY` | 否 |
+ * | 巢狀太深：任何一環的 `code` 是日誌那一關的 `session_event_depth_exceeded`（`@nexus/core` 的 `SessionEventDepthError`）或存檔點的 `checkpoint_depth_exceeded`（`checkpoint-serde.ts` 的 `CheckpointDepthError`） | {@link NESTING_TOO_DEEP_CODE} | 否 |
+ * | 空間用完：任何一環的 `code` 是 `ENOSPC`／`EDQUOT` 而且 `errno` 是數字 | {@link STORAGE_FULL_CODE} | 否 |
  * | 空回覆（{@link createEmptyResponseMiddleware} 拋的 `EmptyResponseError`） | `EMPTY_RESPONSE` | 是 |
  * | 沒有狀態、連線層的（`APIConnectionError`、模型呼叫的錯誤鏈上有 {@link NETWORK_ERROR_CODES} 的碼、讀串流時被切斷，見 {@link connectionFailures}） | `TRANSPORT` | 是 |
  * | **其餘——不是供應商的錯，或解不開的回應** | `UNKNOWN` | 否 |
@@ -1938,13 +1920,13 @@ export function failureOriginalText(
  *
  * 我們的 `turn/failed` 還有不是模型的來源——工具 middleware 拋的、遞迴上限、
  * `#withdraw` 的狀態查詢——它們沒有供應商的任何痕跡，就是 `UNKNOWN`。**不要把它們套進 `TRANSPORT`**：「沒有狀態」
- * 不等於「網路問題」，這是 #1437 之前那支把整類程式錯誤標成網路問題的原因（Q2 (a)：解不開的回應也是 `UNKNOWN`）。
+ * 不等於「網路問題」。解不開的回應也是 `UNKNOWN`。
  *
- * ## 巢狀太深（[#1668](https://github.com/DemianLi/nexus-agent/issues/1668)）
+ * ## 巢狀太深
  *
  * **認碼，不認 `RangeError`。** `Maximum call stack size exceeded` 可能來自任何無窮遞迴（工具、插件自己的 bug），從錯誤本身分不出
  * 是不是深度造成的，誤分比留 `UNKNOWN` 糟。深的東西在走到會遞迴的那一段之前就被量過、拋帶碼的錯（`@nexus/core` 的
- * `toLoggedMessage`、`SessionLog.append`，存檔點的 `DepthCheckedSerializer`），所以這一類一律有碼可認；`RangeError` 照舊是 `UNKNOWN`。
+ * `toLoggedMessage`、`SessionLog.append`，存檔點的 `DepthCheckedSerializer`），所以這一類一律有碼可認；`RangeError` 是 `UNKNOWN`。
  *
  * **理由 1（基座）**：我們的上限是基座帶來的（LangGraph 的存檔點、LangChain 遞迴的
  * `toDict()`、OTLP 匯出），撞上限的那一輪要讓人認得出原因，就補這一個碼。
@@ -1955,19 +1937,19 @@ export function failureOriginalText(
  * 供應商的錯在最底下。{@link causeLinks} 只展 10 層，所以直接丟進來**一個狀態都讀不到**。先沿 `cause` 拆到不是
  * `MiddlewareError` 為止，同 `turn-cancel.ts` 的 `isTurnCancelled`。
  *
- * **拆的時候要留住模型呼叫的記號**（#1763）：「模型呼叫的失敗」的記號（`model-call-failure.ts`）是標在 `wrapModelCall` 的 catch 拿到的
+ * **拆的時候要留住模型呼叫的記號**：「模型呼叫的失敗」的記號（`model-call-failure.ts`）是標在 `wrapModelCall` 的 catch 拿到的
  * 那一個錯上，而那一個錯常常就是基座包的某一層 `MiddlewareError`，不是底下的供應商錯。拆掉就丟，串流中段才送錯誤信封的那一輪在
  * `llm/retry` 是 `SERVER`／503（那條走 `onFailedAttempt`，錯誤沒被包），在 `turn/failed` 卻是 `UNKNOWN`。拆的過程中任何一層有記號，
  * 就視為模型呼叫的錯。
  *
- * **記號只標在最靠近模型的那一層**（#1778，`turn-cancel.ts` 的 `createTurnCancelModelSignal`，我們這串中介層最內側的一格），
+ * **記號只標在最靠近模型的那一層**（`turn-cancel.ts` 的 `createTurnCancelModelSignal`，我們這串中介層最內側的一格），
  * 不標在 `emptyResponse` 那一層：`emptyResponse` 在所有插件的 `wrapModelCall` 外面，插件自己拋的錯（沒有任何模型呼叫的痕跡）會
  * 一路經過它的 catch 被標成「模型呼叫的失敗」，再被上面的「拆了留記號」原樣保住，只看結構的規則（`ECONNREFUSED` 之類的
  * `cause`）就把插件的錯記成 `TRANSPORT`。最內層那一格在插件的外圍之內，插件拋的錯到不了它。上面「拆了留記號」仍要留：最內層
  * 那一格之外還有 deepagents 自己的幾個中介層會再包一層，記號落在被包的那一層。不經 `createAgent` 的呼叫（標題、摘要、評測）
- * 沒有這串中介層，照舊靠 `onFailedAttempt`（{@link classifyFailedAttempt}）標。
+ * 沒有這串中介層，靠 `onFailedAttempt`（{@link classifyFailedAttempt}）標。
  *
- * `message` 是呼叫端照舊寫進 `turn/failed.message` 的那句（最外層的 `error.message`），不是底下那個：兩處同一句，
+ * `message` 是呼叫端寫進 `turn/failed.message` 的那句（最外層的 `error.message`），不是底下那個：兩處同一句，
  * 讀的人不用猜哪個才是人話。`STORAGE_FULL`、`AUTH` 例外：換成固定句，原文可能帶主機路徑或部分金鑰，見 {@link fixedFailureMessage}。
  *
  * @param error - 這一輪拋出來的東西，可能已經被包過很多層。
@@ -2008,7 +1990,7 @@ export function classifyTurnFailure(error: unknown, fromModelCall = false): LlmF
     ) {
       status = found;
     }
-    // 供應商請求編號（#1536）：回應的標頭在錯誤鏈上某一環的 `headers`，或串流中段才斷時標在 {@link failureRequestIds}。
+    // 供應商請求編號：回應的標頭在錯誤鏈上某一環的 `headers`，或串流中段才斷時標在 {@link failureRequestIds}。
     // 沿鏈找到第一個帶有非空編號的環就停（錯誤鏈由外往內走，最外層帶標頭的那一環先贏）。
     if (!requestIdSearched) {
       const tagged = failureRequestIds.get(link);
@@ -2025,7 +2007,7 @@ export function classifyTurnFailure(error: unknown, fromModelCall = false): LlmF
     if (code === 'insufficient_quota' || type === 'insufficient_quota') quota = true;
     if (name === 'RateLimitQuotaExhaustedError' || name === 'InsufficientQuotaError') quota = true;
     if (guarded(() => ContextOverflowError.isInstance(link), false)) overflow = true;
-    // 額度與超窗的字樣（#1557）：**只套在模型呼叫的錯誤鏈上**——工具 middleware 拋的錯誤文字裡出現
+    // 額度與超窗的字樣：**只套在模型呼叫的錯誤鏈上**——工具 middleware 拋的錯誤文字裡出現
     // 「out of credits」不是模型供應商說的話。結構化欄位優先（上面幾行與下面的狀態），字樣補結構化認不出來的說法。
     if (modelCall) {
       const detail = wordingDetailOf(link);
@@ -2091,7 +2073,7 @@ export function classifyTurnFailure(error: unknown, fromModelCall = false): LlmF
 const UNRENDERABLE_VALUE = '<unrenderable value>';
 
 /**
- * 寫 `turn/failed` 用的失敗：`message` 與 `error`（{@link LlmFailure}）兩處**同一句**（[#1557](https://github.com/DemianLi/nexus-agent/issues/1557)）。
+ * 寫 `turn/failed` 用的失敗：`message` 與 `error`（{@link LlmFailure}）兩處**同一句**。
  * 四個寫入點（`thread-pump.ts` 兩處、`background-subagents.ts`、`cli.ts`）都用它，所以全程不會因為拋出來的東西怪（`toString` 會拋、
  * `status` 是 `NaN`）而讓記失敗那一步自己拋錯。
  *
@@ -2138,15 +2120,15 @@ export function retryAfterMsOf(error: unknown): number | undefined {
 }
 
 /**
- * `AsyncCaller` 的 `onFailedAttempt`（#1427、#1437）：先分類，再把「這一次失敗是哪一種」報給重試那一層
+ * `AsyncCaller` 的 `onFailedAttempt`：先分類，再把「這一次失敗是哪一種」報給重試那一層
  * （`@nexus/core` 的 `noteStreamFailure`，`stream-retry.ts` 在外面讀它）。
  *
- * **回報的是碼，不是判斷**：重打與否由那一層依 `retryableCodes` 決定，這裡不替它下結論（#1437：碼決定重試）。
+ * **回報的是碼，不是判斷**：重打與否由那一層依 `retryableCodes` 決定，這裡不替它下結論。
  * 所以不重打的失敗（`HTTP_422`、`AUTH`…）也照樣回報——`retryableCodes` 若被使用者加上 `HTTP_422`，政策就是要重打，
  * 這裡不該先把它關掉。中止是例外：那是我們自己要的，不回報。
  *
  * **分類先做**（{@link classifyFailedAttempt}）：要放棄的在那裡拋；這裡取拋出來的那顆（下架的人話、溢出的 branded 錯誤）
- * 的碼回報，再原樣往外拋。SDK 層的 `maxRetries` 是 0，這裡正常返回的失敗會直接以原錯誤落到外層，**不再由 `p-retry` 排退避**。
+ * 的碼回報，再原樣往外拋。SDK 層的 `maxRetries` 是 0，這裡正常返回的失敗會直接以原錯誤落到外層，**不由 `p-retry` 排退避**。
  *
  * 範圍外（沒有包重試的呼叫）回報是空操作，行為同 SDK 重試關掉之後的樣子：打一次、失敗就失敗。
  */
@@ -2173,13 +2155,13 @@ function classifyAndReportFailedAttempt(error: unknown): void {
 }
 
 /**
- * 解析並收下這一把金鑰：沒有就拋缺 key，有但不合格（空白、標頭放不下的字元）就拋 {@link InvalidCredentialError}，合格的回修過頭尾的值
- * （#1541）。建構時與每次請求前各走一次：建構時讓 `--live` 起不來的原因在起動當場就講，
+ * 解析並收下這一把金鑰：沒有就拋缺 key，有但不合格（空白、標頭放不下的字元）就拋 {@link InvalidCredentialError}，合格的回修過頭尾的值。
+ * 建構時與每次請求前各走一次：建構時讓 `--live` 起不來的原因在起動當場就講，
  * 請求時負責受管檔在兩個請求之間被改壞的情況。**只有空白的值不往下一層退**：資訊來自最高優先的那一層，退下去會讓人以為
  * 受管檔生效了，其實用的是別處的金鑰（`resolve` 回第一個有值的層，空白字串算有值）。
  *
  * @param credentials - 這次啟動的憑證服務。
- * @param name - 金鑰的名字：`live-model` 那一列的 `apiKeyEnv`（#1604），錯誤訊息講的也是它。
+ * @param name - 金鑰的名字：`live-model` 那一列的 `apiKeyEnv`，錯誤訊息講的也是它。
  */
 function resolveUsableKey(credentials: CredentialService, name: string): string {
   const hit = credentials.resolve(name);
@@ -2188,14 +2170,14 @@ function resolveUsableKey(credentials: CredentialService, name: string): string 
 }
 
 /**
- * 請求時取金鑰的錯，換成 openai 不會再包一層的形狀（[#1656](https://github.com/DemianLi/nexus-agent/issues/1656)）。
+ * 請求時取金鑰的錯，換成 openai 不會再包一層的形狀。
  *
  * openai 在每次請求前呼叫 `apiKey` 函式（`openai@7.5.0` 的 `client.js:316-338` `_callApiKey`），函式拋的錯只要不是它自己的 `OpenAIError`，
  * 就包成 `OpenAIError("Failed to get token from 'apiKey' function: <原訊息>", { cause: 原錯 })`；是 `OpenAIError` 就原樣放行（`:327`）。
  * 所以這裡把我們的錯（缺 key 的 `Error`、{@link InvalidCredentialError}）放進一個 `OpenAIError`，**訊息逐字用我們的**、`cause` 仍是原錯：
  * 送到線上的紅字是我們那句中文，`classifyTurnFailure` 沿 `cause` 鏈認出的碼也不變。
  *
- * `openai` SDK 的 `apiKey` 只收靜態字串或函式：先取再給字串，就失去 #1541 要的「每次請求前才解析」（`model` 建好就固定了）；
+ * `openai` SDK 的 `apiKey` 只收靜態字串或函式：先取再給字串，就失去「每次請求前才解析」（`model` 建好就固定了）；
  * 在每個請求前另外預取一次再讓函式取第二次，兩次之間檔案又被改，錯還是會被包上前綴。所以取金鑰仍在函式裡，但錯的形狀由我們定。
  * `OpenAIError` 跟 `BaseChatOpenAI` 用的是同一個 `openai`（harness 直接依賴、釘 7.5.0），`instanceof` 對得上。
  */
@@ -2204,7 +2186,7 @@ function keyFailureForSdk(error: unknown): unknown {
 }
 
 /**
- * 缺 key 的失敗訊息：指名缺哪一個、去哪裡放。分兩種講法（#1540）：serve 掛受管檔且它最優先；一次性入口（CLI、eval、spike）不讀受管檔，
+ * 缺 key 的失敗訊息：指名缺哪一個、去哪裡放。分兩種講法：serve 掛受管檔且它最優先；一次性入口（CLI、eval、spike）不讀受管檔，
  * 訊息明說，免得人把 key 只放受管檔、跑 `cli:live` 卻找不到原因。
  */
 function missingKeyMessage(store: boolean, name: string): string {
@@ -2223,18 +2205,18 @@ export interface LiveLaunch {
   /** 這次啟動的憑證服務：模型從它取 key，每次請求前解析。 */
   readonly credentials: CredentialService;
   /**
-   * 「這一把 key 來自哪一層」那一行（#1540）：只有名字與來源，不含值；一次性入口會寫明「此入口不讀受管檔」。
+   * 「這一把 key 來自哪一層」那一行：只有名字與來源，不含值；一次性入口會寫明「此入口不讀受管檔」。
    * 啟動當下還沒有任何一層有值時是 `undefined`（缺 key 由 `createLiveModel` 當場失敗）。呼叫端各自印到自己的日誌。
    *
-   * **是函式、不是字串**（#1604）：名字是 `live-model` 那一列的 `apiKeyEnv`，要等讀完設定才知道，而 {@link loadLiveLaunchEnv} 跑在讀設定之前。
-   * 呼叫端讀完設定之後再呼叫它、傳 `config.apiKeyEnv`，所以那一行出現在日誌裡的位置比以前往後挪（仍在任何模型建構與請求之前）。
+   * **是函式、不是字串**：名字是 `live-model` 那一列的 `apiKeyEnv`，要等讀完設定才知道，而 {@link loadLiveLaunchEnv} 跑在讀設定之前。
+   * 呼叫端讀完設定之後再呼叫它、傳 `config.apiKeyEnv`，所以那一行在讀完設定之後才印（仍在任何模型建構與請求之前）。
    */
   readonly keySourceOf: (name: string) => string | undefined;
   /**
-   * 舊位置搬家檢查（#730）：**設定要的那把 key**（`apiKeyEnv`）每一層都找不到、而舊位置（程式碼資料夾根目錄）的 `.env` 還在時，
+   * 舊位置搬家檢查：**設定要的那把 key**（`apiKeyEnv`）每一層都找不到、而舊位置（程式碼資料夾根目錄）的 `.env` 還在時，
    * 失敗並指名搬去哪裡；找得到、或沒有舊檔就什麼都不做（缺值由 `createLiveModel` 當場講缺哪一個）。
    *
-   * **以名字為參數、由呼叫端讀完設定之後呼叫**（#1604，PM 更正卡面第 3 步）：檢查的觸發條件是「設定要的那把找不到」，不是「舊檔裡放了什麼」。
+   * **以名字為參數、由呼叫端讀完設定之後呼叫**：檢查的觸發條件是「設定要的那把找不到」，不是「舊檔裡放了什麼」。
    * 若在讀設定之前寫死出廠名字，`apiKeyEnv: GATEWAY_KEY`、受管檔有 `GATEWAY_KEY`、沒有 `NVIDIA_API_KEY`、而原始碼樹根目錄有一份沒被讀到的
    * `.env`（cwd 不在根目錄時就是這樣）會被誤擋，但設定要的那把明明找得到。
    *
@@ -2247,12 +2229,12 @@ export interface LiveLaunch {
 /**
  * 真模型路徑的啟動：載入兩層 `.env`（{@link loadLaunchEnv}）、建憑證服務；`store` 時並**完整檢查受管檔**
  * （權限或格式不對就起不來）。key 都找不到、而舊位置（程式碼資料夾根目錄）的 `.env` 還在時，
- * 失敗、指名搬去哪裡——**那一步由呼叫端讀完設定之後做**（{@link LiveLaunch.assertKeyLocated}，名字是 `apiKeyEnv`，#1604）。
+ * 失敗、指名搬去哪裡——**那一步由呼叫端讀完設定之後做**（{@link LiveLaunch.assertKeyLocated}，名字是 `apiKeyEnv`）。
  *
  * **這不是 fallback。** 每一層都是明說過的來源（順序見 `credentials.ts`）；缺的變數留給
  * {@link createLiveModel} 當場失敗並指名缺哪一個。
  *
- * @param options - `store` **必填**（#1540，分兩邊）：serve 傳 `true`，受管檔最優先；CLI、eval、spike 傳 `false`，
+ * @param options - `store` **必填**：serve 傳 `true`，受管檔最優先；CLI、eval、spike 傳 `false`，
  *   完全不碰受管檔（不 `stat`、不讀、不檢查，壞檔也不擋），順序是啟動環境 > 目前資料夾 `.env` > harness home `.env`。
  *   `cwd` 是「專案」那一層 `.env` 所在（省略即 `process.cwd()`）；`env` 只用來解 harness home（省略即 `process.env`）。
  *   兩層 `.env` 的值仍寫進 `process.env`；受管檔的值不會。

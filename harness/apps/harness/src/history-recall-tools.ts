@@ -1,5 +1,5 @@
 /**
- * `history_read`、`history_search`：讓模型從會話日誌讀回被摘要遮掉的原文（[#2777](https://github.com/DemianLi/nexus-agent/issues/2777)）。
+ * `history_read`、`history_search`：讓模型從會話日誌讀回被摘要遮掉的原文。
  *
  * - 讀的是**這次呼叫自己的那份日誌**（`registry.sessions.forCall`）：子代理讀到的是它自己被摘掉的那幾段。
  * - 唯讀，不掛核准；嵌入版靠 `embed/profile.ts` 的 `EMBED_READ_ONLY_TOOLS` 免核准。結果是一般的工具結果，落在訊息串尾端。
@@ -98,7 +98,6 @@ function build<Args extends object>(
 
 /**
  * @param lookup - 這次呼叫的會話查找，呼叫當下才問。
- * @returns `history_read`。
  */
 export function createHistoryReadTool(lookup: (exec: ToolExec) => SessionLookup): NexusTool {
   return build(
@@ -113,7 +112,6 @@ export function createHistoryReadTool(lookup: (exec: ToolExec) => SessionLookup)
 
 /**
  * @param lookup - 這次呼叫的會話查找，呼叫當下才問。
- * @returns `history_search`。
  */
 export function createHistorySearchTool(lookup: (exec: ToolExec) => SessionLookup): NexusTool {
   return build(

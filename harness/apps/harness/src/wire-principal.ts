@@ -1,5 +1,5 @@
 /**
- * wire 請求是誰發的（[#2370](https://github.com/DemianLi/nexus-agent/issues/2370)）。身分只由 serve 驗過簽章的 cookie、
+ * wire 請求是誰發的。身分只由 serve 驗過簽章的 cookie、
  * 或對話行程的 socket 決定；請求不能自報身分，本文與其他標頭都沒有指定身分的欄位。
  *
  * - `owner`：serve 的擁有者。獨立頁面的會話 cookie（`browser-auth.ts`）與對話行程的 socket（`peer-socket-auth.ts`）都是它，

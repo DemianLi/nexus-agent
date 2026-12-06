@@ -1,7 +1,7 @@
 /**
- * harness 測試的分片與排序看上一輪的耗時（[#2093](https://github.com/DemianLi/nexus-agent/issues/2093)）。
+ * harness 測試的分片與排序看上一輪的耗時。
  *
- * vitest 的 `--shard` 照檔名雜湊切、不看耗時，兩片不均（量測見 #2093）；它自己排序時會看結果快取（`results.json`），但 CI 每次都是乾淨的，
+ * vitest 的 `--shard` 照檔名雜湊切、不看耗時，兩片不均；它自己排序時會看結果快取（`results.json`），但 CI 每次都是乾淨的，
  * 沒有快取就退回看檔案大小。這裡讀 {@link DURATIONS_DIR_ENV} 指到的目錄裡的 `results.json`（vitest 自己寫的格式，合併後那一輪各片存一份，
  * 見 `.github/workflows/ci.yml` 的 test-harness），用來：
  *
