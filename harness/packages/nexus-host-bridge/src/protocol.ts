@@ -91,28 +91,29 @@ export class HostProtocolError extends Error {
 
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
-/** 核 `payload`：只收有限的數字、成對的代理對、純物件與陣列，`depth` 是它外面已經有幾層。 */
-function checkJson(value: unknown, depth: number): void {
+type ProtocolErrorClass = new (message: string) => Error;
+
+export function checkJson(value: unknown, outerDepth: number, Fail: ProtocolErrorClass): void {
   if (value === null || typeof value === 'boolean') return;
   if (typeof value === 'number') {
-    if (!Number.isFinite(value)) throw new HostProtocolError('數字只收有限值');
+    if (!Number.isFinite(value)) throw new Fail('數字只收有限值');
     return;
   }
   if (typeof value === 'string') {
-    if (LONE_SURROGATE.test(value)) throw new HostProtocolError('字串有落單的代理對');
+    if (LONE_SURROGATE.test(value)) throw new Fail('字串有落單的代理對');
     return;
   }
-  if (typeof value !== 'object') throw new HostProtocolError(`不能過橋的值：${typeof value}`);
-  if (depth >= MAX_DEPTH) throw new HostProtocolError('巢狀太深');
+  if (typeof value !== 'object') throw new Fail(`不能過橋的值：${typeof value}`);
+  if (outerDepth >= MAX_DEPTH) throw new Fail('巢狀太深');
   if (Array.isArray(value)) {
-    for (const item of value) checkJson(item, depth + 1);
+    for (const item of value) checkJson(item, outerDepth + 1, Fail);
     return;
   }
   const proto: unknown = Object.getPrototypeOf(value);
-  if (proto !== Object.prototype && proto !== null) throw new HostProtocolError('只收純物件');
+  if (proto !== Object.prototype && proto !== null) throw new Fail('只收純物件');
   for (const [key, item] of Object.entries(value)) {
-    if (LONE_SURROGATE.test(key)) throw new HostProtocolError('鍵有落單的代理對');
-    checkJson(item, depth + 1);
+    if (LONE_SURROGATE.test(key)) throw new Fail('鍵有落單的代理對');
+    checkJson(item, outerDepth + 1, Fail);
   }
 }
 
@@ -147,7 +148,7 @@ export function encodeClientMessage(message: ClientMessage): Buffer {
       checkId(message.id);
       checkString(message.service, 'service');
       checkString(message.method, 'method');
-      checkJson(message.payload, 1);
+      checkJson(message.payload, 1, HostProtocolError);
       text = JSON.stringify({
         type: 'call',
         side: message.side,
@@ -288,21 +289,38 @@ export function decodeHostMessage(payload: Buffer): HostMessage {
   }
 }
 
-/** 邊讀邊切框：每次 `push` 回這次湊齊的框，不完整的留著等下一次。長度欄位超過 {@link MAX_FRAME} 就丟 {@link HostProtocolError}。 */
-export class FrameReader {
+/** 邊讀邊切框：每次 `push` 回這次湊齊的框，不完整的留著等下一次。長度欄位超過上限就丟 `Fail`。 */
+export class LengthPrefixedReader {
   #pending: Buffer = Buffer.alloc(0);
+
+  readonly #maxFrame: number;
+  readonly #Fail: ProtocolErrorClass;
+
+  constructor(maxFrame: number, Fail: ProtocolErrorClass) {
+    this.#maxFrame = maxFrame;
+    this.#Fail = Fail;
+  }
 
   push(chunk: Buffer): Buffer[] {
     this.#pending = this.#pending.length === 0 ? chunk : Buffer.concat([this.#pending, chunk]);
     const frames: Buffer[] = [];
     while (this.#pending.length >= 4) {
       const length = this.#pending.readUInt32LE(0);
-      if (length > MAX_FRAME)
-        throw new HostProtocolError(`框長 ${String(length)} 超過上限 ${String(MAX_FRAME)}`);
+      if (length > this.#maxFrame) {
+        const Fail = this.#Fail;
+        throw new Fail(`框長 ${String(length)} 超過上限 ${String(this.#maxFrame)}`);
+      }
       if (this.#pending.length < 4 + length) break;
       frames.push(this.#pending.subarray(4, 4 + length));
       this.#pending = this.#pending.subarray(4 + length);
     }
     return frames;
+  }
+}
+
+/** 上限 {@link MAX_FRAME}，超過丟 {@link HostProtocolError}。 */
+export class FrameReader extends LengthPrefixedReader {
+  constructor() {
+    super(MAX_FRAME, HostProtocolError);
   }
 }

@@ -1,22 +1,13 @@
-import { mkdtemp, readdir, rm, symlink, writeFile, mkdir } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readdir, symlink, writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { captureFile, copyMetaOf, mutationPath, sameCapture } from './capture.js';
 import { canonicalPath, displayPathOf, durablePathOf } from './paths.js';
+import { tempDirectory } from '../test/temp-directory.test.helper.js';
 
-const cleanup: string[] = [];
-afterEach(async () => {
-  for (const path of cleanup.splice(0)) await rm(path, { recursive: true, force: true });
-});
-
-async function directory(): Promise<string> {
-  const path = await mkdtemp(join(tmpdir(), 'nexus-wc-capture-'));
-  cleanup.push(path);
-  return path;
-}
+const directory = () => tempDirectory('nexus-wc-capture-');
 
 describe('mutationPath：哪些呼叫要先擷取', () => {
   it('基座的三顆檔案工具，參數齊了才算', () => {
