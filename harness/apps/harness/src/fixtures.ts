@@ -899,7 +899,6 @@ export function textOf(message: ToolMessage | undefined): string {
     .join('');
 }
 
-/** 登記案例建的資源，案例結束時照登記的相反順序一個一個關；寫在同層刪暫存目錄的 `afterEach` 之後。 */
 export function useCleanup() {
   const pending: (() => unknown)[] = [];
   afterEach(async () => {
