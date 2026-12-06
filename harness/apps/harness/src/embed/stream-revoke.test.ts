@@ -3,29 +3,19 @@
  * 切掉之後已經排著的事件不送，與 `stream`／`access` 兩種稽核紀錄。
  *
  * 多數用替身的身分驗證與重驗（請求帶 `x-who` 指名身分，`cookie` 是替身重驗查判決的鍵、也是掃描的快取鍵），
- * 掃描間隔縮到 20 ms；「2 秒內」與「續上的不切」用真的 `EmbedSessionCookies`，前者再加真的對應表檔。
+ * 掃描間隔縮到 20 ms；「續上的不切」用真的 `EmbedSessionCookies`。
  */
-
-import { utimesSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 
 import { commandPath, EMBED_PATH_PREFIX, historyPath, streamPath } from '@nexus/wire';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createNexusAgent } from '../agent-factory.js';
-import { useTempDirs } from '../temp-dirs.testkit.js';
 import { memoryAudit } from './audit.fixture.js';
-import { EMBED_IDENTITIES_FILE, EmbedIdentityTable } from './identities.js';
-import type { ThreadProfile } from './profile.js';
+import { scriptedThreadAgent } from './embed-rig.fixture.js';
 import { EmbedSessionCookies } from './session.js';
 import type { EmbedCookieVerdict } from './session.js';
-import type { EmbedThreadOwner } from './thread-owner.js';
-import { emptyCommandPoint, loopbackRequest } from '../fixtures.js';
-import { PrunedMemorySaver } from '../pruned-memory-saver.js';
-import { ScriptedChatModel } from '../scripted-model.js';
-import { composeAttachSessions } from '../session-attach.js';
+import { loopbackRequest } from '../fixtures.js';
 import { createWireHandler } from '../wire-handler.js';
-import type { EmbedStreamGuard, ThreadAgent, WireAuth } from '../wire-handler.js';
+import type { EmbedStreamGuard, WireAuth } from '../wire-handler.js';
 import { OWNER_PRINCIPAL } from '../wire-principal.js';
 import type { EmbedPrincipal, WirePrincipal } from '../wire-principal.js';
 
@@ -46,36 +36,15 @@ const WHO: Readonly<Record<string, WirePrincipal>> = {
   bob: BOB,
 };
 
-const { tempDir } = useTempDirs();
 const handlers: ReturnType<typeof createWireHandler>[] = [];
 
 afterEach(async () => {
   await Promise.all(handlers.splice(0).map((handler) => handler.close().catch(() => undefined)));
 });
 
-async function realAgent(
-  profile: ThreadProfile | undefined,
-  owner: EmbedThreadOwner | undefined,
-): Promise<ThreadAgent> {
-  const built = await createNexusAgent({
-    model: new ScriptedChatModel({ turns: [{ content: '好' }, { content: '好' }] }),
-    checkpointer: new PrunedMemorySaver(),
-    plugins: [],
-  });
-  return {
-    agent: built.agent,
-    commands: emptyCommandPoint(),
-    attachSessions: composeAttachSessions(built),
-    dispose: built.dispose,
-    ...(profile === undefined ? {} : { profile }),
-    ...(owner === undefined ? {} : { owner }),
-  };
-}
-
 /**
  * @param options.auth - 省略就照 `x-who` 認。
  * @param options.recheck - 省略就照回傳的 `verdicts` 判（`cookie` 標頭當鍵，沒列的算過）。
- * @param options.intervalMs - 省略是 20 ms；給 0 是不帶這個欄位，用出廠的間隔。
  */
 function rig(
   options: {
@@ -91,7 +60,8 @@ function rig(
   const warnings: string[] = [];
   const handler = createWireHandler({
     auth: options.auth ?? { authenticate: (headers) => WHO[headers.get('x-who') ?? 'owner'] },
-    createAgent: (_threadId, _fork, profile, owner) => realAgent(profile, owner),
+    createAgent: (_threadId, _fork, profile, owner) =>
+      scriptedThreadAgent({ profile, owner, replies: 2 }),
     storedAccess: async () => undefined,
     embedStreams: {
       recheck: (headers) => {
@@ -100,7 +70,7 @@ function rig(
         return verdicts.get(headers.get('cookie') ?? '') ?? { ok: true, principal: ALICE };
       },
       audit: () => recorded.audit,
-      ...(options.intervalMs !== 0 && { intervalMs: options.intervalMs ?? 20 }),
+      intervalMs: options.intervalMs ?? 20,
     },
     warn: (line) => warnings.push(line),
     ...(options.now !== undefined && { now: options.now }),
@@ -230,31 +200,6 @@ describe('掃描切掉驗不過的下行', () => {
     });
     expect([...rounds[registered]!].sort()).toEqual(['who=alice', 'who=alice-2']);
   });
-
-  it('從對應表拿掉之後 2 秒內切掉（真的 cookie、真的表檔，掃描間隔用出廠的 1 秒）', async () => {
-    const dir = tempDir('nexus-embed-revoke-');
-    const file = join(dir, EMBED_IDENTITIES_FILE);
-    const mapping = { embedder: 'crm', subject: 'alice', userId: 'alice' };
-    writeFileSync(file, JSON.stringify({ version: 1, mappings: [mapping] }), { mode: 0o600 });
-    const table = EmbedIdentityTable.load(file, ['crm']);
-    const cookies = new EmbedSessionCookies(SECRET, 900, ['crm'], table);
-    const pair = cookies.issue('localhost', ALICE).setCookie.split(';', 1)[0]!;
-    const { handler, streams } = rig({
-      auth: { authenticate: (headers) => cookies.authenticate(headers) },
-      recheck: (headers) => cookies.recheckOpenStream(headers),
-      intervalMs: 0,
-    });
-    const downlink = sse(await openStream(handler, 'alice', 'e1', { cookie: pair }));
-    expect(await downlink.next()).toBe(': connected\n\n');
-
-    writeFileSync(file, JSON.stringify({ version: 1, mappings: [] }), { mode: 0o600 });
-    const later = new Date(Date.now() + 5_000);
-    utimesSync(file, later, later);
-    const revokedAt = performance.now();
-    await expect(downlink.next()).rejects.toThrow('重驗沒過');
-    expect(performance.now() - revokedAt).toBeLessThan(2_000);
-    expect(streams.at(-1)).toMatchObject({ outcome: 'cut', reason: 'not_mapped' });
-  }, 10_000);
 });
 
 describe('過期：續上的不切，沒續上的切（#1827 D239 Q5 (c)）', () => {

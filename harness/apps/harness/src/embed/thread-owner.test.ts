@@ -9,16 +9,11 @@
 import { EMBED_PATH_PREFIX, historyPath, THREAD_NOT_OWNED } from '@nexus/wire';
 import { describe, expect, it } from 'vitest';
 
-import { createNexusAgent } from '../agent-factory.js';
+import { readHistory, scriptedThreadAgent } from './embed-rig.fixture.js';
 import type { ThreadProfile } from './profile.js';
 import { mayOpenEmbedThread } from './thread-owner.js';
 import type { EmbedThreadOwner } from './thread-owner.js';
-import { emptyCommandPoint, loopbackRequest } from '../fixtures.js';
-import { PrunedMemorySaver } from '../pruned-memory-saver.js';
-import { ScriptedChatModel } from '../scripted-model.js';
-import { composeAttachSessions } from '../session-attach.js';
 import { createWireHandler } from '../wire-handler.js';
-import type { ThreadAgent } from '../wire-handler.js';
 import { OWNER_PRINCIPAL } from '../wire-principal.js';
 import type { EmbedPrincipal, WirePrincipal } from '../wire-principal.js';
 
@@ -45,25 +40,6 @@ const WHO: Readonly<Record<string, WirePrincipal>> = {
   'alice-erp': ALICE_FROM_ERP,
 };
 
-async function realAgent(
-  profile: ThreadProfile | undefined,
-  owner: EmbedThreadOwner | undefined,
-): Promise<ThreadAgent> {
-  const built = await createNexusAgent({
-    model: new ScriptedChatModel({ turns: [{ content: '好' }] }),
-    checkpointer: new PrunedMemorySaver(),
-    plugins: [],
-  });
-  return {
-    agent: built.agent,
-    commands: emptyCommandPoint(),
-    attachSessions: composeAttachSessions(built),
-    dispose: built.dispose,
-    ...(profile === undefined ? {} : { profile }),
-    ...(owner === undefined ? {} : { owner }),
-  };
-}
-
 type Stored = { readonly profile: ThreadProfile; readonly owner?: EmbedThreadOwner } | undefined;
 
 /**
@@ -81,28 +57,19 @@ function rig(stored: (threadId: string) => Promise<Stored>): {
       const onDisk = await stored(threadId).catch(() => undefined);
       const owner = onDisk === undefined ? requestedOwner : onDisk.owner;
       built.push({ threadId, ...(owner !== undefined && { owner }) });
-      return realAgent(onDisk?.profile ?? profile, owner);
+      return scriptedThreadAgent({ profile: onDisk?.profile ?? profile, owner });
     },
     storedAccess: stored,
   });
   return { handler, built };
 }
 
-/** 讀歷史：會經 `threadOrError`，不必跑模型。 */
-async function history(
+const history = (
   handler: ReturnType<typeof createWireHandler>,
   who: string,
   thread: string,
   prefix = EMBED_PATH_PREFIX,
-): Promise<{ readonly type: string; readonly error?: string }> {
-  const response = await handler.handle(
-    loopbackRequest(`${BASE}${prefix}${historyPath(thread)}`, {
-      method: 'GET',
-      headers: { 'content-type': 'application/json', 'x-who': who },
-    }),
-  );
-  return (await response.json()) as { readonly type: string; readonly error?: string };
-}
+) => readHistory(handler, `${BASE}${prefix}${historyPath(thread)}`, { 'x-who': who });
 
 const notOwned = { type: 'error', error: THREAD_NOT_OWNED };
 

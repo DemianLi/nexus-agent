@@ -24,7 +24,6 @@ import {
 } from './persistence-schema.js';
 import {
   canonicalizeSchema,
-  isArbitraryJsonSchema,
   schemaDigest,
   type PersistenceSchemaInventory,
 } from './persistence-schema-model.js';
@@ -392,7 +391,21 @@ interface SessionEventMap {
       'type Arbitrary = null | boolean | number | string | Arbitrary[] | {[key: string]: Arbitrary}; export interface Payload {json: Arbitrary; opaque: unknown; unsafe: any}',
     );
     const model = extractPersistenceSchema(root);
-    expect(model.types.some((item) => isArbitraryJsonSchema(item.schema))).toBe(true);
+    const arbitraryDigest = schemaDigest(
+      canonicalizeSchema(
+        [
+          { kind: 'union', types: [1, 2, 3, 4, 5, 6] },
+          { kind: 'primitive', type: 'null' },
+          { kind: 'primitive', type: 'boolean' },
+          { kind: 'primitive', type: 'number' },
+          { kind: 'primitive', type: 'string' },
+          { kind: 'array', element: 0 },
+          { kind: 'object', properties: [], indices: [{ key: 4, value: 0 }] },
+        ],
+        0,
+      ),
+    );
+    expect(model.types.some((item) => schemaDigest(item.schema) === arbitraryDigest)).toBe(true);
     expect(
       model.types
         .filter((item) => item.schema.nodes[0]?.kind === 'opaque')
@@ -410,7 +423,7 @@ interface SessionEventMap {
     );
     const changed = extractPersistenceSchema(root);
     expect(event(changed)).not.toBe(event(model));
-    expect(changed.types.some((item) => isArbitraryJsonSchema(item.schema))).toBe(false);
+    expect(changed.types.some((item) => schemaDigest(item.schema) === arbitraryDigest)).toBe(false);
   });
 
   it('可達的宣告檔有錯就拒絕，不管設定裡的 skipLibCheck', () => {

@@ -31,7 +31,6 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useTempDirs } from '../temp-dirs.testkit.js';
-import { embedApprovalReason } from './profile.js';
 import { exchangeServeToken, fetchWithCookie } from '../fixtures.js';
 import { ScriptedChatModel } from '../scripted-model.js';
 import type { ScriptedTurn } from '../scripted-model.js';
@@ -256,7 +255,7 @@ describe('嵌入版沒標唯讀的工具要核准（#2365 第 10 點）', () => 
     expect(approval?.actions).toEqual([
       expect.objectContaining({
         name: 'write_file',
-        description: embedApprovalReason('write_file'),
+        description: '嵌入的對話框裡，工具 write_file 沒標唯讀，要先讓人看過',
       }),
     ]);
     const standalone = await say(full, 'f1', 2);
@@ -486,7 +485,7 @@ describe('畫面情境（#2365 第 7、8 點）', () => {
     expect(state.pendings.find(isApprovalPending)?.actions).toEqual([
       expect.objectContaining({
         name: 'write_file',
-        description: embedApprovalReason('write_file'),
+        description: '嵌入的對話框裡，工具 write_file 沒標唯讀，要先讓人看過',
       }),
     ]);
     expect(bound.at(-1)).not.toContain('task');
