@@ -65,7 +65,7 @@ pub const EXIT_CONFIG: i32 = nexus_sandbox_spawner::supervisor_protocol::HOST_EX
 /// 結束前把 `config-broken` 寫給監督行程最多等這麼久；寫不完照樣結束，監督行程看結束碼一樣知道。
 const CONFIG_BROKEN_WRITE_LIMIT: Duration = Duration::from_millis(500);
 
-const USAGE: &str = "nexus-host [--plugins <檔>] --socket <路徑>";
+const USAGE: &str = "nexus-host [--plugins <檔>] [--mcp-composition-only] --socket <路徑>";
 
 macro_rules! say {
     ($($arg:tt)*) => { errln!("nexus-host: {}", format_args!($($arg)*)) };
@@ -130,6 +130,8 @@ struct Host {
     synced: bool,
     /// 表還沒到齊、已經有連線等滿 [`HELLO_TIMEOUT`] 被斷，而且記過 log：每個宿主行程只記一次。
     unsynced_drop_logged: bool,
+    /// 只收組合行程的服務（空是不分角色）。
+    composition_only: &'static [&'static str],
     kernel: Kernel,
 }
 
@@ -143,14 +145,18 @@ fn open_spare() -> Option<OwnedFd> {
 struct Args {
     socket: PathBuf,
     plugins: Option<PathBuf>,
+    /// `mcp/client` 只收組合行程（[`calls::COMPOSITION_ONLY`]）；沒帶就不分角色（出貨預設）。
+    mcp_composition_only: bool,
 }
 
 fn parse(args: Vec<OsString>) -> Result<Args, String> {
     let mut args = args.into_iter();
     let mut socket = None;
     let mut plugins = None;
+    let mut mcp_composition_only = false;
     while let Some(arg) = args.next() {
         match arg.to_str() {
+            Some("--mcp-composition-only") => mcp_composition_only = true,
             Some("--socket") => {
                 socket = Some(PathBuf::from(args.next().ok_or("--socket 要一個路徑")?))
             }
@@ -163,6 +169,7 @@ fn parse(args: Vec<OsString>) -> Result<Args, String> {
     Ok(Args {
         socket: socket.ok_or("少了 --socket")?,
         plugins,
+        mcp_composition_only,
     })
 }
 
@@ -195,7 +202,11 @@ fn log_kernel_event(event: &KernelEvent) {
 /// 跑宿主，回結束碼：0 是 `ready` 之後 stdin 讀到 EOF 或讀不下去（監督行程要它收，或控制通道送來超長的框）；1 是 `hello` 之前 stdin 就 EOF，或綁不了 socket；2 是參數不對；
 /// 3 是監督行程的第一框不是這一版的 `hello`，或解不開；4 是 `--plugins` 的檔案讀不了或解析不過（[`EXIT_CONFIG`]）。
 pub fn run(args: Vec<OsString>) -> i32 {
-    let Args { socket, plugins } = match parse(args) {
+    let Args {
+        socket,
+        plugins,
+        mcp_composition_only,
+    } = match parse(args) {
         Ok(args) => args,
         Err(err) => {
             say!("{err}\n用法：{USAGE}");
@@ -248,6 +259,11 @@ pub fn run(args: Vec<OsString>) -> i32 {
         out_of_fds: false,
         synced: false,
         unsynced_drop_logged: false,
+        composition_only: if mcp_composition_only {
+            calls::COMPOSITION_ONLY
+        } else {
+            &[]
+        },
         kernel,
     };
     host.step_kernel();

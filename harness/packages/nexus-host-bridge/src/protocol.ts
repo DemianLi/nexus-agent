@@ -39,6 +39,7 @@ export const HOST_ERROR_CODES = [
   'cancelled',
   'too_large',
   'service_error',
+  'denied',
 ] as const;
 
 export type HostErrorCode = (typeof HOST_ERROR_CODES)[number];

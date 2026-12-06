@@ -73,6 +73,19 @@ impl HostProc {
         HostProc::spawn_with(socket, command)
     }
 
+    /// 同 [`HostProc::start_with_plugins`]，另外多帶 `extra` 的參數。
+    pub fn start_with_plugins_and(socket: &Path, plugins: &Path, extra: &[&str]) -> HostProc {
+        let mut command = Command::new(host());
+        command
+            .arg("--plugins")
+            .arg(plugins)
+            .args(extra)
+            .stderr(std::fs::File::create(stderr_path(socket)).unwrap());
+        let mut host = HostProc::spawn_with(socket, command);
+        host.handshake();
+        host
+    }
+
     /// 同 [`HostProc::start`]，但宿主讀不到任何連線的 pid（A⁰，`NEXUS_HOST_TEST_NO_PEER_PID`，只在 `test-hooks` 的建置裡認）：
     /// 開關是整個宿主行程的，它的每一條連線都是 A⁰。
     pub fn start_without_peer_pid(socket: &Path) -> HostProc {

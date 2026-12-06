@@ -45,11 +45,13 @@ pub enum ErrorCode {
     /// 這一塊或結果編出來超過一框。
     TooLarge,
     ServiceError,
+    /// 這個角色不准叫這個服務（宿主帶 `--mcp-composition-only` 時，`mcp/client` 只收組合行程）：連線沒斷，跟服務自己回的錯分得開。
+    Denied,
 }
 
 impl ErrorCode {
     /// 全部的錯誤碼；順序跟向量檔的 `errorCodes` 相同（兩邊的測試逐項比）。
-    pub const ALL: [ErrorCode; 7] = [
+    pub const ALL: [ErrorCode; 8] = [
         ErrorCode::UnknownService,
         ErrorCode::UnknownMethod,
         ErrorCode::BadPayload,
@@ -57,6 +59,7 @@ impl ErrorCode {
         ErrorCode::Cancelled,
         ErrorCode::TooLarge,
         ErrorCode::ServiceError,
+        ErrorCode::Denied,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -68,6 +71,7 @@ impl ErrorCode {
             ErrorCode::Cancelled => "cancelled",
             ErrorCode::TooLarge => "too_large",
             ErrorCode::ServiceError => "service_error",
+            ErrorCode::Denied => "denied",
         }
     }
 

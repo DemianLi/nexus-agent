@@ -3601,6 +3601,36 @@ fn a_composition_is_on_the_host_identity_table_and_revoked_before_it_is_reaped()
     );
 }
 
+/// 帶 `--composition` 時宿主的 argv 多一個 `--mcp-composition-only`（宿主的 `mcp/client` 只收組合行程）；不帶（出貨預設）就沒有。
+#[test]
+fn the_host_is_told_mcp_is_composition_only_exactly_when_the_supervisor_runs_pairs() {
+    let mut h = Harness::start(Options {
+        host: fake_host(&[]),
+        ..paired()
+    });
+    h.up("a");
+    assert!(
+        wait_until(|| host_log(&h).iter().any(|l| l == "mcp-composition-only")),
+        "{:?}",
+        host_log(&h)
+    );
+    let mut plain = Harness::start(Options {
+        host: fake_host(&[]),
+        ..Options::default()
+    });
+    plain.up("a");
+    assert!(
+        wait_until(|| host_log(&plain).iter().any(|l| l.starts_with("grant "))),
+        "{:?}",
+        host_log(&plain)
+    );
+    assert!(
+        !host_log(&plain).iter().any(|l| l == "mcp-composition-only"),
+        "{:?}",
+        host_log(&plain)
+    );
+}
+
 /// 起一對：`up` 的 socket 是組合行程的，經它連得到葉子、回得來；`bind` 是經橋到葉子的。
 #[test]
 fn a_pair_is_up_on_the_composition_socket_and_reaches_the_leaf() {
