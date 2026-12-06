@@ -11,6 +11,7 @@ mod common;
 mod tls_common;
 
 use common::host::{example, unregistered, violation, HostProc, GRANTED};
+use common::{me, temp_dir};
 use nexus_host::host_protocol::{
     decode_host_message, encode_client_message, hello, HostMessage, HOST_PROTOCOL_VERSION,
     MAX_FRAME,
@@ -31,21 +32,9 @@ fn spawner() -> std::path::PathBuf {
 const TOKEN: &str = "00112233445566778899aabbccddeeff";
 const OTHER: &str = "ffeeddccbbaa99887766554433221100";
 
-fn temp_dir(tag: &str) -> PathBuf {
-    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    let dir = std::env::temp_dir().join(format!("nhost-{tag}-{}-{n}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
-
-fn me() -> u32 {
-    std::process::id()
-}
-
 /// 在新的暫存目錄起一個握過手的宿主，回它的 socket 路徑。
 fn started(tag: &str) -> (PathBuf, HostProc) {
-    let socket = temp_dir(tag).join("host.sock");
+    let socket = temp_dir("nhost", tag).join("host.sock");
     let host = HostProc::start(&socket);
     (socket, host)
 }
@@ -141,7 +130,7 @@ fn running_out_of_fds_closes_queued_connections_instead_of_spinning() {
 }
 
 fn out_of_fds_at(limit: u64) {
-    let dir = temp_dir("emfile");
+    let dir = temp_dir("nhost", "emfile");
     let socket = dir.join("host.sock");
     let mut host = HostProc::start_with_open_file_limit(&socket, limit);
     let mut streams: Vec<UnixStream> = (0..8)
@@ -215,7 +204,7 @@ fn silent_for(stream: &mut UnixStream, wait: Duration) -> bool {
 /// 身分表到齊（`Synced`）之前宿主不讀連線：`hello` 先到也不回，也不報；表（`grant`）來了還是不回；`Synced` 到了才照一般的規則驗：表上有這個 pid，接受。
 #[test]
 fn a_hello_is_not_answered_until_the_table_is_synced() {
-    let dir = temp_dir("synced");
+    let dir = temp_dir("nhost", "synced");
     let socket = dir.join("host.sock");
     let mut host = HostProc::spawn(&socket);
     host.ready_without_table();
@@ -236,7 +225,7 @@ fn a_hello_is_not_answered_until_the_table_is_synced() {
 /// 空表也要等 `Synced`：到了之後，表上沒有的 pid 才回「沒有登記」、報 `unregistered`。
 #[test]
 fn an_empty_table_is_also_waited_for_and_then_rejects() {
-    let dir = temp_dir("synced-empty");
+    let dir = temp_dir("nhost", "synced-empty");
     let socket = dir.join("host.sock");
     let mut host = HostProc::spawn(&socket);
     host.ready_without_table();
@@ -257,7 +246,7 @@ fn an_empty_table_is_also_waited_for_and_then_rejects() {
 /// 表一直不來：宿主不自己放行、不報，等了 `HELLO_TIMEOUT` 的連線被斷，斷之前沒回任何框。
 #[test]
 fn a_connection_waiting_for_a_table_that_never_comes_is_dropped_silently() {
-    let dir = temp_dir("synced-never");
+    let dir = temp_dir("nhost", "synced-never");
     let socket = dir.join("host.sock");
     let mut host = HostProc::spawn(&socket);
     host.ready_without_table();
@@ -283,7 +272,7 @@ fn handshake_then_eof_removes_the_socket_and_exits_0() {
 #[test]
 fn a_wrong_supervisor_hello_exits_3_before_binding() {
     for version in [PROTOCOL_VERSION + 1, PROTOCOL_VERSION - 1] {
-        let dir = temp_dir("ver");
+        let dir = temp_dir("nhost", "ver");
         let socket = dir.join("host.sock");
         let mut host = HostProc::spawn(&socket);
         assert_eq!(
@@ -541,7 +530,7 @@ fn a_connection_still_in_the_backlog_at_a_revoke_is_not_verified_against_a_later
 #[test]
 fn the_host_raises_its_open_file_soft_limit_to_the_hard_limit() {
     use std::os::unix::process::CommandExt;
-    let dir = temp_dir("nofile");
+    let dir = temp_dir("nhost", "nofile");
     let mut cmd = Command::new(common::host::host());
     cmd.arg("--socket")
         .arg(dir.join("host.sock"))
@@ -618,7 +607,7 @@ mod peer_pid_unreadable {
 
     /// 測試行程登記在表上、token 對：讀得到 pid 的話 `hello` 會被放行。
     fn started(tag: &str) -> (PathBuf, HostProc) {
-        let dir = temp_dir(tag);
+        let dir = temp_dir("nhost", tag);
         let socket = dir.join("host.sock");
         let mut host = HostProc::start_without_peer_pid(&socket);
         host.grant(me(), TOKEN, Role::Conversation, "a");
@@ -935,7 +924,7 @@ mod plugins {
     use nexus_host::host::EXIT_CONFIG;
 
     fn host_with(tag: &str, list: Option<&str>) -> (PathBuf, PathBuf) {
-        let dir = temp_dir(tag);
+        let dir = temp_dir("nhost", tag);
         let plugins = dir.join("host-plugins.json");
         if let Some(list) = list {
             std::fs::write(&plugins, list).unwrap();
@@ -1062,7 +1051,7 @@ mod calls {
 
     /// 掛著 `test-echo` 的宿主，測試行程已經登記。
     fn host(tag: &str) -> (HostProc, PathBuf) {
-        let dir = temp_dir(tag);
+        let dir = temp_dir("nhost", tag);
         let plugins = dir.join("host-plugins.json");
         std::fs::write(&plugins, r#"[{"name":"test-echo"}]"#).unwrap();
         let socket = dir.join("host.sock");
@@ -1514,7 +1503,7 @@ mod calls {
 
         /// 掛著 `mcp` 的宿主，插件的設定是 `config`。
         fn host_with(tag: &str, config: Value) -> (HostProc, PathBuf) {
-            let dir = temp_dir(tag);
+            let dir = temp_dir("nhost", tag);
             let plugins = dir.join("host-plugins.json");
             let list = serde_json::json!([{ "name": "mcp", "config": config }]);
             std::fs::write(&plugins, list.to_string()).unwrap();
@@ -2107,7 +2096,7 @@ done
 
         /// open 一列 [`STDIO_SERVER`]、叫一次工具，確認結果來自它，而且它是 `host` 的子行程。
         fn assert_stdio_works(host: &HostProc, stream: &mut UnixStream, tag: &str) {
-            let pid_file = temp_dir(tag).join("server.pid");
+            let pid_file = temp_dir("nhost", tag).join("server.pid");
             let listed = open_with(stream, 20, &stdio_server(&pid_file));
             assert_eq!(listed["warning"], Value::Null, "{listed}");
             assert_eq!(listed["tools"][0]["name"], "echo", "{listed}");
@@ -2162,7 +2151,7 @@ done
         #[cfg(target_os = "linux")]
         #[test]
         fn 根憑證檔不能用_宿主照常起來_啟動時印一行警告_stdio_照常_https_指名檔案() {
-            let roots = temp_dir("mcp-bad-roots-file").join("broken.pem");
+            let roots = temp_dir("nhost", "mcp-bad-roots-file").join("broken.pem");
             std::fs::write(
                 &roots,
                 "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n",

@@ -6,6 +6,9 @@
 
 #![cfg(target_os = "linux")]
 
+mod common;
+
+use common::temp_dir;
 use nexus_sandbox_spawner::protocol::{frame, take_frame};
 use nexus_sandbox_spawner::supervisor::sweep;
 use nexus_sandbox_spawner::supervisor_protocol::{
@@ -28,14 +31,6 @@ fn example(name: &str) -> PathBuf {
         .unwrap()
         .join("examples")
         .join(name)
-}
-
-fn temp_dir(tag: &str) -> PathBuf {
-    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    let dir = std::env::temp_dir().join(format!("nsup-{tag}-{}-{n}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn wait_until(mut done: impl FnMut() -> bool) -> bool {
@@ -140,7 +135,7 @@ struct Harness {
 
 impl Harness {
     fn start(options: Options) -> Harness {
-        let dir = temp_dir("h");
+        let dir = temp_dir("nsup", "h");
         let listener = UnixListener::bind(dir.join("front.sock")).unwrap();
         listener.set_nonblocking(true).unwrap();
         let mut cmd = Command::new(SUPERVISOR);
@@ -899,7 +894,7 @@ fn closed_conversation_stdout_does_not_spin() {
 
 #[test]
 fn unusable_audit_path_refuses_to_start() {
-    let dir = temp_dir("bad");
+    let dir = temp_dir("nsup", "bad");
     let status = Command::new(SUPERVISOR)
         .args([
             "--run-dir",
@@ -988,7 +983,7 @@ fn supervisor_with_audit(dir: &Path, audit: &Path) -> Child {
 #[test]
 fn audit_file_must_be_own_private_regular_file() {
     use std::os::unix::fs::PermissionsExt;
-    let dir = temp_dir("audit");
+    let dir = temp_dir("nsup", "audit");
     let readable = dir.join("readable.jsonl");
     std::fs::write(&readable, "").unwrap();
     std::fs::set_permissions(&readable, std::fs::Permissions::from_mode(0o644)).unwrap();
@@ -1409,7 +1404,7 @@ fn a_stalled_one_is_killed_on_time_without_the_supervisor_judging_itself_stopped
 
 /// 整棵樹凍過上限，而監督行程停下來的那一刻不在 poll 裡：停在 `hook` 指的位置（`test-hooks`，見 `src/supervisor/mod.rs` 的 `test_stop`）。
 fn freeze_with_the_supervisor_stopped_at(hook: &'static str) {
-    let marker = temp_dir("stop").join("now");
+    let marker = temp_dir("nsup", "stop").join("now");
     let mut h = Harness::start(Options {
         extra: vec!["--stall-ms", "2000", "--rss-poll-ms", "60000"],
         env: vec![(hook, marker.clone())],
@@ -2813,7 +2808,7 @@ fn a_host_with_the_wrong_version_stops_everything_with_3() {
 /// 設定錯每次重起都一樣：真的宿主讀到壞掉的 `--plugins` 回 4，監督行程不重起、不算失敗，整台以 5 停機。
 #[test]
 fn a_host_with_a_broken_plugin_list_stops_everything_with_5_without_restarting_it() {
-    let list = temp_dir("plugins").join("host-plugins.json");
+    let list = temp_dir("nsup", "plugins").join("host-plugins.json");
     std::fs::write(&list, r#"[{"name":"沒有這支"}]"#).unwrap();
     let mut h = Harness::start(Options {
         host: Some((
@@ -2842,7 +2837,7 @@ fn a_host_with_a_broken_plugin_list_stops_everything_with_5_without_restarting_i
 
 /// 起一台帶 `--plugins` 的真宿主，先用好的清單讓它 `ready`、起一條對話連上它，再把清單換成壞的、殺掉宿主。
 fn break_the_list_after_ready(start_failures: &'static str) -> (Harness, PathBuf, PathBuf, i32) {
-    let list = temp_dir("plugins").join("host-plugins.json");
+    let list = temp_dir("nsup", "plugins").join("host-plugins.json");
     std::fs::write(&list, r#"[{"name":"test-echo"}]"#).unwrap();
     let mut h = Harness::start(Options {
         host: Some((
@@ -3009,7 +3004,7 @@ fn a_restarted_host_with_an_empty_table_is_still_synced() {
 /// `ready` 之後死了只退避重起，不算進整台退出的計數（上限 1 也不會停機）；新的宿主拿到整張表，之後的身分照常增減。
 #[test]
 fn a_host_that_dies_after_ready_restarts_with_the_whole_table_and_never_stops_everything() {
-    let marker = temp_dir("marker").join("crashed");
+    let marker = temp_dir("nsup", "marker").join("crashed");
     let mut h = Harness::start(Options {
         host: fake_host(&["--crash-once", marker.to_str().unwrap()]),
         extra: vec!["--host-start-failures", "1"],
@@ -3132,7 +3127,7 @@ fn a_host_that_cannot_take_a_revoke_is_killed_once_per_reap_and_restarts() {
 /// 或撤銷之前就連上的連線（pid 被重用、上一個行程留下的，或重用得比宿主讀 pipe 快、新行程先連上的）。不隔離、不寫稽核，下一個宿主照樣拿到它；運作 log 記一行警告，只帶 pid 與宿主的連線編號。
 #[test]
 fn an_unregistered_report_for_a_live_conversation_neither_quarantines_nor_audits() {
-    let marker = temp_dir("marker").join("unregistered");
+    let marker = temp_dir("nsup", "marker").join("unregistered");
     let mut h = Harness::start(Options {
         host: fake_host(&["--unregistered-once", marker.to_str().unwrap()]),
         ..Options::default()
@@ -4481,7 +4476,7 @@ fn stdio_host_wrapped(
     wrap: Wrap,
 ) -> (Option<(PathBuf, Vec<String>)>, PathBuf, PathBuf) {
     // 先轉成真實路徑：`--exec` 的 Landlock 規則吃真實路徑。
-    let dir = std::fs::canonicalize(temp_dir("sh")).unwrap();
+    let dir = std::fs::canonicalize(temp_dir("nsup", "sh")).unwrap();
     let script = server_script(&dir);
     let grandchild_file = dir.join("grandchild.pid");
     let mut args: Vec<String> = flags.iter().map(|f| f.to_string()).collect();
@@ -4660,7 +4655,7 @@ impl Drop for SessionLeader {
 /// 真的 `/proc`、真的 `pidfd`：session 裡有一個主執行緒已結束、執行緒還在的成員，掃要送到它、收得掉它，不當成殭屍濾掉。
 #[test]
 fn zu5_a_member_whose_main_thread_exited_is_swept_in_a_real_session() {
-    let file = temp_dir("zu5").join("member.pid");
+    let file = temp_dir("nsup", "zu5").join("member.pid");
     let leader = SessionLeader(
         Command::new(example("leader_exits"))
             .arg("leader")
