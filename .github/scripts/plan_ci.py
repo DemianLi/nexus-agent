@@ -321,11 +321,10 @@ def web_design_guards(root: Path = ROOT) -> list[str]:
 
 def project_dirs(root: Path = ROOT) -> dict[str, str]:
     found: dict[str, str] = {}
-    for prefix in ('', f'{HARNESS_DIR}/'):
-        for kind in ('packages', 'apps'):
-            for manifest in sorted(root.glob(f'{prefix}{kind}/*/package.json')):
-                real = manifest.parent.relative_to(root).as_posix()
-                found.setdefault(canonical(real), real)
+    for kind in ('packages', 'apps'):
+        for manifest in sorted(root.glob(f'{HARNESS_DIR}/{kind}/*/package.json')):
+            real = manifest.parent.relative_to(root).as_posix()
+            found.setdefault(canonical(real), real)
     if (root / WEB_DIR / 'package.json').is_file():
         found.setdefault('apps/web', WEB_DIR)
     return found
