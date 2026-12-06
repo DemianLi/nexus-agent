@@ -212,6 +212,24 @@ export const ROW_RULES: readonly RowRule[] = [
     startupFailure: 'always',
   },
   {
+    id: 'account-policy',
+    specifier: '#settings/account-policy',
+    pluginName: 'account-policy',
+    reload: 'startup-read',
+    protectedReason:
+      '這一列不裝任何東西，只講帳號密碼的規則（最短長度、歷史、鎖定、符記時效、閒置停用、雜湊成本）。關掉它不會讓規則消失——`startupSetting` 把關掉的那一列當成沒有那一列，值於是回到 schema 的預設——只會讓這份設定讀起來像關掉了密碼規則。',
+    startupFailure: 'always',
+  },
+  {
+    id: 'account-session',
+    specifier: '#settings/account-session',
+    pluginName: 'account-session',
+    reload: 'startup-read',
+    protectedReason:
+      '這一列不裝任何東西，只講帳號登入的閒置逾時、登入最長時間與登入端點的速率限制。關掉它不會讓登入不再過期或不再限速——`startupSetting` 把關掉的那一列當成沒有那一列，值於是回到 schema 的預設——只會讓這份設定讀起來像關掉了什麼。',
+    startupFailure: 'always',
+  },
+  {
     id: 'deliverable-files',
     specifier: '#settings/deliverable-files',
     pluginName: 'deliverable-files',

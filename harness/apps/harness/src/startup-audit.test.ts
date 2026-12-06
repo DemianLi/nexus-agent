@@ -79,8 +79,10 @@ const BAD_BROWSER_SESSION = '- id: browser-session\n  config:\n    maxAgeDays: 0
 const BAD_TODO = "- id: todo\n  config:\n    allowParallelInProgress: '不是布林'\n";
 
 describe('必掛的列掉了：兩個入口都起不來', () => {
-  it('名單上是 browser-session、system-prompt、background-subagents、permission-presets、goal-round-cap、turn-timeout 與 session-reference，而且比的是條目 id', () => {
+  it('名單上是 account-policy、account-session、browser-session、system-prompt、background-subagents、permission-presets、goal-round-cap、turn-timeout 與 session-reference，而且比的是條目 id', () => {
     expect([...REQUIRED_ENTRY_IDS].sort()).toEqual([
+      'account-policy',
+      'account-session',
       'background-subagents',
       'browser-session',
       'goal-round-cap',

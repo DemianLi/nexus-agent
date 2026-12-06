@@ -518,6 +518,30 @@
   config:
     maxAgeDays: 30
 
+# 帳號密碼登入的會話與帳號規則。**這兩列只講設定，值在起動期解一次、改了要重啟。**
+# - `account-policy`（`src/settings/account-policy.ts`）：密碼最短長度、不可與最近幾次相同、連續失敗幾次鎖幾分鐘、符記時效、閒置幾天停用、scrypt 成本。
+# - `account-session`（`src/settings/account-session.ts`）：登入的閒置逾時（分）、登入最長時間（小時）、登入端點每個時間窗最多幾次嘗試。
+# **兩列都是必掛的**：設定寫壞了整個起不來，同 `browser-session`。
+- id: account-policy
+  name: '#settings/account-policy'
+  config:
+    minPasswordLength: 12
+    passwordHistoryDepth: 3
+    passwordMaxAgeDays: null
+    lockoutThreshold: 5
+    lockoutMinutes: 15
+    resetTokenTtlHours: 24
+    idleDisableDays: 90
+    scryptCost: 16384
+
+- id: account-session
+  name: '#settings/account-session'
+  config:
+    idleTimeoutMinutes: 30
+    maxSessionHours: 12
+    loginAttemptsPerWindow: 60
+    loginWindowSeconds: 60
+
 # 交付檔的三個上限（#452／#457）：2 MiB、32 MiB、5000 行。
 #
 # **`maxLines` 是雙用的**：沒給 `limit` 查詢參數時用它當預設，給了就不准超過它。所以改這一格會同時動到兩個行為。

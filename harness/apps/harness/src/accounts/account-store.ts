@@ -14,6 +14,7 @@
  */
 
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { statSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
@@ -38,15 +39,25 @@ export interface AccountStoreOptions {
   readonly now?: () => number;
 }
 
+/**
+ * 這一次嘗試讓鎖定狀態變了：`lockedNow` 是這一次失敗把帳號鎖起來；`unlocked` 是這一次清掉了一個鎖
+ * （`expired` 是時間到了、之後第一次被碰到；`token` 是重設符記登入解開還在生效的鎖）。稽核據此記鎖定與解鎖。
+ */
+export interface LockTransition {
+  readonly lockedNow?: true;
+  readonly unlocked?: 'expired' | 'token';
+}
+
 /** 登入與符記登入的結果。 */
 export type AuthResult =
-  | {
+  | ({
       readonly kind: 'ok';
       readonly id: string;
       readonly role: AccountRole;
       readonly mustChangePassword: boolean;
-    }
-  | { readonly kind: 'rejected'; readonly reason: 'invalid_credentials' | 'disabled' }
+    } & LockTransition)
+  | ({ readonly kind: 'rejected'; readonly reason: 'invalid_credentials' } & LockTransition)
+  | { readonly kind: 'rejected'; readonly reason: 'disabled' }
   | { readonly kind: 'rejected'; readonly reason: 'locked'; readonly lockedUntil: number };
 
 export type CreateResult =
@@ -56,6 +67,16 @@ export type CreateResult =
 export type SetPasswordResult =
   | { readonly ok: true }
   | { readonly ok: false; readonly reason: 'unknown_account' | PasswordRejection };
+
+function fileSignature(file: string): string {
+  try {
+    const stats = statSync(file);
+    return `${String(stats.mtimeMs)}:${String(stats.size)}:${String(stats.ino)}`;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | null)?.code === 'ENOENT') return '';
+    throw error;
+  }
+}
 
 function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
@@ -72,6 +93,7 @@ export class AccountStore {
   readonly #policy: AccountPolicyConfig;
   readonly #now: () => number;
   #book: ReadonlyMap<string, Account>;
+  #signature: string;
   #queue: Promise<unknown> = Promise.resolve();
   #decoy: Promise<string> | undefined;
 
@@ -82,6 +104,7 @@ export class AccountStore {
   ) {
     this.#file = file;
     this.#book = book;
+    this.#signature = fileSignature(file);
     this.#policy = options.policy;
     this.#now = options.now ?? Date.now;
   }
@@ -145,6 +168,7 @@ export class AccountStore {
       if (account.lockedUntil !== null && now < account.lockedUntil) {
         return { kind: 'rejected', reason: 'locked', lockedUntil: account.lockedUntil };
       }
+      const expired: LockTransition = account.lockedUntil !== null ? { unlocked: 'expired' } : {};
       const current = account.passwordHashes[0] as string;
       if (!(await verifyPassword(password, current))) {
         const attempts = account.failedAttempts + 1;
@@ -154,7 +178,12 @@ export class AccountStore {
           failedAttempts: locking ? 0 : attempts,
           lockedUntil: locking ? now + this.#policy.lockoutMinutes * MINUTE_MS : null,
         });
-        return { kind: 'rejected', reason: 'invalid_credentials' };
+        return {
+          kind: 'rejected',
+          reason: 'invalid_credentials',
+          ...expired,
+          ...(locking && { lockedNow: true as const }),
+        };
       }
       await this.#commit({ ...account, failedAttempts: 0, lockedUntil: null, lastLoginAt: now });
       return {
@@ -162,6 +191,7 @@ export class AccountStore {
         id: account.id,
         role: account.role,
         mustChangePassword: account.mustChangePassword || this.#passwordExpired(account, now),
+        ...expired,
       };
     });
   }
@@ -198,6 +228,10 @@ export class AccountStore {
         return { kind: 'rejected', reason: 'invalid_credentials' };
       }
       if (this.#disabled(account, now)) return { kind: 'rejected', reason: 'disabled' };
+      const unlocked: LockTransition =
+        account.lockedUntil !== null
+          ? { unlocked: now < account.lockedUntil ? 'token' : 'expired' }
+          : {};
       await this.#commit({
         ...account,
         resetToken: null,
@@ -206,7 +240,13 @@ export class AccountStore {
         lockedUntil: null,
         lastLoginAt: now,
       });
-      return { kind: 'ok', id: account.id, role: account.role, mustChangePassword: true };
+      return {
+        kind: 'ok',
+        id: account.id,
+        role: account.role,
+        mustChangePassword: true,
+        ...unlocked,
+      };
     });
   }
 
@@ -255,15 +295,28 @@ export class AccountStore {
   }
 
   async #commit(account: Account): Promise<void> {
+    this.#refresh();
     const next = new Map(this.#book);
     next.set(account.id, account);
     await mkdir(dirname(this.#file), { recursive: true, mode: PRIVATE_DIR_MODE });
     await writeAtomic(this.#file, serializeAccountFile(next));
     this.#book = next;
+    this.#signature = fileSignature(this.#file);
+  }
+
+  #refresh(): void {
+    const current = fileSignature(this.#file);
+    if (current === this.#signature) return;
+    this.#book = loadAccountFile(this.#file);
+    this.#signature = current;
   }
 
   #exclusive<T>(task: () => Promise<T>): Promise<T> {
-    const run = this.#queue.then(task, task);
+    const guarded = (): Promise<T> => {
+      this.#refresh();
+      return task();
+    };
+    const run = this.#queue.then(guarded, guarded);
     this.#queue = run.catch(() => undefined);
     return run;
   }

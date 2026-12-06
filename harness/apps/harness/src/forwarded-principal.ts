@@ -12,7 +12,9 @@
  * @module
  */
 
-import type { EmbedPrincipal, WirePrincipal } from './wire-principal.js';
+import { ACCOUNT_ROLES } from './accounts/account-file.js';
+import type { AccountRole } from './accounts/account-file.js';
+import type { AccountPrincipal, EmbedPrincipal, WirePrincipal } from './wire-principal.js';
 import { OWNER_PRINCIPAL } from './wire-principal.js';
 
 /** 前台放身分的內部標頭。 */
@@ -33,10 +35,20 @@ export function forwardedFromClosingFront(headers: Headers): boolean {
 }
 
 const EMBED_FIELDS = ['embedder', 'subject', 'userId', 'sessionIdSha256'] as const;
+const ACCOUNT_FIELDS = ['accountId', 'role', 'loginId'] as const;
 
-/** 前台要加的標頭：嵌入身分帶一份，主機擁有者不帶。 */
+/** 前台要加的標頭：嵌入身分與帳號身分帶一份，主機擁有者不帶。 */
 export function principalHeaders(principal: WirePrincipal): Record<string, string> {
   if (principal.kind === 'owner') return {};
+  if (principal.kind === 'account') {
+    const account: AccountPrincipal = {
+      kind: 'account',
+      accountId: principal.accountId,
+      role: principal.role,
+      loginId: principal.loginId,
+    };
+    return { [PRINCIPAL_HEADER]: encodeURIComponent(JSON.stringify(account)) };
+  }
   const value: EmbedPrincipal = {
     kind: 'embed',
     embedder: principal.embedder,
@@ -61,6 +73,7 @@ export function forwardedPrincipal(headers: Headers): WirePrincipal | undefined 
   }
   if (typeof parsed !== 'object' || parsed === null) return undefined;
   const record = parsed as Record<string, unknown>;
+  if (record.kind === 'account') return parseAccountPrincipal(record);
   if (record.kind !== 'embed') return undefined;
   if (Object.keys(record).length !== EMBED_FIELDS.length + 1) return undefined;
   for (const field of EMBED_FIELDS) {
@@ -72,5 +85,19 @@ export function forwardedPrincipal(headers: Headers): WirePrincipal | undefined 
     subject: record.subject as string,
     userId: record.userId as string,
     sessionIdSha256: record.sessionIdSha256 as string,
+  };
+}
+
+function parseAccountPrincipal(record: Record<string, unknown>): AccountPrincipal | undefined {
+  if (Object.keys(record).length !== ACCOUNT_FIELDS.length + 1) return undefined;
+  for (const field of ACCOUNT_FIELDS) {
+    if (typeof record[field] !== 'string' || record[field] === '') return undefined;
+  }
+  if (!(ACCOUNT_ROLES as readonly string[]).includes(record.role as string)) return undefined;
+  return {
+    kind: 'account',
+    accountId: record.accountId as string,
+    role: record.role as AccountRole,
+    loginId: record.loginId as string,
   };
 }
