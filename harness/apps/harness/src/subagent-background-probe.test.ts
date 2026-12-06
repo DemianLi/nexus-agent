@@ -73,7 +73,7 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import { shippedPlugins } from './fixtures.js';
+import { shippedPlugins, until } from './fixtures.js';
 
 /** 出貨清單上的 sandbox-policy 那一列：橋接列要經 `loadPluginConfig` 綁定才組得起來（沒綁的外殼一組裝就拋）。 */
 const shippedSandboxPolicy = (await shippedPlugins()).find(
@@ -133,14 +133,6 @@ const names = (stack: readonly { name: string }[]) => stack.map((entry) => entry
 
 /** 未處理的 rejection 在 microtask 排空之後才報，等一拍再數。 */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 60));
-
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
 
 /** 一顆手動開的閘門。 */
 function gate() {
@@ -954,7 +946,7 @@ describe('背景那一輪由 root 的工具拉起（第 1、4、5 項的實況�
   async function rootTurn(run: Scenario, text: string, launched: number) {
     await run.pump.submit({ kind: 'message', text });
     await run.pump.whenIdle();
-    await until(() => run.bg.done.length >= launched);
+    await until(() => run.bg.done.length >= launched, 5000);
     return run.bg.done[launched - 1];
   }
 
@@ -1167,7 +1159,7 @@ describe('背景那一輪由 root 的工具拉起（第 1、4、5 項的實況�
           run.bg.after = run.bg.root.opened;
           const submitted = run.pump.submit({ kind: 'message', text: '派' });
           await run.bg.root.opened;
-          await until(() => run.bg.done.length >= 1);
+          await until(() => run.bg.done.length >= 1, 5000);
           const outcome = await run.bg.done[0];
           await settle();
           run.bg.rootRelease.open();

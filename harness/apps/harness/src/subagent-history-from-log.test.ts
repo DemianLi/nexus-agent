@@ -24,6 +24,7 @@ import { createHookStepMiddleware } from '@nexus/core';
 import type { HistorySource, PluginEntry } from '@nexus/core';
 import type { Event } from '@nexus/wire';
 import { describe, expect, it } from 'vitest';
+import { until } from './fixtures.js';
 import { isSummaryCallPrompt } from './summary-call.fixture.js';
 import { z } from 'zod';
 
@@ -89,14 +90,6 @@ const isRootDone = (frame: Event): boolean =>
   (frame.params.data as { graph_name?: unknown }).graph_name === 'root' &&
   ['completed', 'failed'].includes(String((frame.params.data as { event?: unknown }).event));
 
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
-
 /** 比型別、內容、tool_calls、tool_call_id；id、時間戳與其他 kwargs 不比。 */
 function project(message: BaseMessage): unknown {
   return {
@@ -150,7 +143,7 @@ async function run(
   })();
   try {
     await pump.submit({ kind: 'message', text: '委派' });
-    await until(() => frames.some(isRootDone));
+    await until(() => frames.some(isRootDone), 5000);
     await pump.whenIdle();
     const subagents = pump.sessions.list().filter((entry) => entry.address.kind === 'subagent');
     return {

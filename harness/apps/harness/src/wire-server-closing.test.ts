@@ -33,19 +33,13 @@ import type { PromptAttachment } from '@nexus/wire';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { AttachmentStore, attachmentsRootOf } from './attachment-store.js';
-import { loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
+import { loopbackRequest, TEST_BROWSER_AUTH, until } from './fixtures.js';
 import { PNG_7X5 } from './image-fixtures.js';
 import { createWireHandler } from './wire-handler.js';
 import type { IdleSweepingWireHandler } from './wire-handler.js';
 import { fakePumpAgent } from './fake-agent.fixture.js';
 
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
+const poll = (p: () => boolean, ms = 5000) => until(p, ms);
 
 function gate() {
   let open!: () => void;
@@ -202,7 +196,7 @@ describe('per-thread：前台停准入之後轉來的請求（frontClosing）', 
     const thread = 'front-closing-hot';
     const first = await r.client.runStart(thread, '窗前', { requestId: 'req-1' });
     expect(first).toMatchObject({ type: 'success' });
-    await until(() => r.upstream() === 1);
+    await poll(() => r.upstream() === 1);
 
     r.via.frontClosing = true;
     const again = await r.client.runStart(thread, '窗前', { requestId: 'req-1' });
@@ -239,7 +233,7 @@ describe('窗內：run.start 回 server_closing', () => {
     const r = rig();
     const thread = 'closing-hot';
     expect(await r.client.runStart(thread, '窗前')).toMatchObject({ type: 'success' });
-    await until(() => r.upstream() === 1);
+    await poll(() => r.upstream() === 1);
 
     r.handler.stopAdmission();
     const refused = await r.client.runStart(thread, '窗內', { requestId: 'req-window' });
@@ -268,7 +262,7 @@ describe('窗內：run.start 回 server_closing', () => {
     const thread = 'closing-dedupe';
     const first = await r.client.runStart(thread, '窗前', { requestId: 'req-1' });
     expect(first).toMatchObject({ type: 'success' });
-    await until(() => r.upstream() === 1);
+    await poll(() => r.upstream() === 1);
 
     r.handler.stopAdmission();
     const again = await r.client.runStart(thread, '窗前', { requestId: 'req-1' });
@@ -286,7 +280,7 @@ describe('窗內：run.start 回 server_closing', () => {
     const thread = 'closing-admit';
     // 先開 thread（熱的），第一次檢查會過。
     expect(await r.client.runStart(thread, '窗前')).toMatchObject({ type: 'success' });
-    await until(() => r.upstream() === 1);
+    await poll(() => r.upstream() === 1);
 
     const release = gate();
     store.hold = release.opened;
@@ -295,7 +289,7 @@ describe('窗內：run.start 回 server_closing', () => {
       requestId: 'req-image',
     });
     // 請求卡在 `saveImages`（准入的 await）裡；這時時間窗開始。
-    await until(() => store.held === 1);
+    await poll(() => store.held === 1);
     r.handler.stopAdmission();
     release.open();
     expect(await pending).toMatchObject(CLOSING);
@@ -310,7 +304,7 @@ describe('窗內：被拒的那一句不吞收據', () => {
     const r = rig();
     const thread = 'closing-receipt';
     expect(await r.client.runStart(thread, '窗前')).toMatchObject({ type: 'success' });
-    await until(() => r.upstream() === 1);
+    await poll(() => r.upstream() === 1);
     const uploaded = await r.client.uploadFile(thread, new TextEncoder().encode('內容'), 'a.txt');
     if (uploaded.kind !== 'ok') throw new Error('上傳沒成功');
     const file: PromptAttachment = { type: 'file', receiptId: uploaded.receipt.receiptId };
@@ -319,7 +313,7 @@ describe('窗內：被拒的那一句不吞收據', () => {
     const release = gate();
     store.hold = release.opened;
     const pending = r.client.runStart(thread, '附檔附圖', { attachments: [file, IMAGE] });
-    await until(() => store.held === 1);
+    await poll(() => store.held === 1);
     r.handler.stopAdmission();
     release.open();
     expect(await pending).toMatchObject(CLOSING);
@@ -336,7 +330,7 @@ describe('窗內：subagent.send 與 slash.run', () => {
     const r = rig({ buildHold: build.opened, storedKnown: true });
     // 記憶體裡沒有、磁碟上有的 thread：`subagent.send` 要先建 agent（卡在 `createAgent`）。
     const pending = r.client.subagentSend('closing-subagent-build', 'bg-1', '建到一半的話');
-    await until(() => r.created() === 1);
+    await poll(() => r.created() === 1);
     r.handler.stopAdmission();
     build.open();
     expect(await pending).toMatchObject(CLOSING);
@@ -347,7 +341,7 @@ describe('窗內：subagent.send 與 slash.run', () => {
     const r = rig();
     const thread = 'closing-subagent';
     expect(await r.client.runStart(thread, '開 thread')).toMatchObject({ type: 'success' });
-    await until(() => r.upstream() === 1);
+    await poll(() => r.upstream() === 1);
     // 對照組：窗前投遞得進去。
     expect(await r.client.subagentSend(thread, 'bg-1', '窗前的話')).toMatchObject({
       type: 'success',
@@ -370,7 +364,7 @@ describe('窗內：subagent.send 與 slash.run', () => {
     const thread = 'closing-slash';
     // 窗前：steer 命令開得了一輪。
     expect(await r.client.slashRun(thread, '/steer')).toMatchObject({ kind: 'success' });
-    await until(() => r.upstream() === 1);
+    await poll(() => r.upstream() === 1);
 
     r.handler.stopAdmission();
     const refused = await r.client.slashRun(thread, '/steer');
@@ -433,13 +427,13 @@ describe('窗內：只擋新一輪', () => {
     // 對照組：stopAdmission 之前，run.start 照常成功。
     const thread = 'closing-cancel';
     expect(await client.runStart(thread, '跑著')).toMatchObject({ type: 'success' });
-    await until(() => ran === 1);
+    await poll(() => ran === 1);
 
     handler.stopAdmission();
     expect(await client.runCancel(thread)).toMatchObject({ type: 'success' });
     // **閘門不在這裡開**：那一輪只能靠 `run.cancel` 收（拿掉 `pump.cancel()` 它就永遠不收、這裡逾時）；收完才放閘讓假串流收尾。
     try {
-      await until(() => (log?.() ?? []).some((event) => event.type === 'turn/end'));
+      await poll(() => (log?.() ?? []).some((event) => event.type === 'turn/end'));
     } finally {
       hold.open();
     }
@@ -450,7 +444,7 @@ describe('窗內：只擋新一輪', () => {
   it('沒有人呼叫 stopAdmission：一切照舊（對照組）', async () => {
     const r = rig();
     expect(await r.client.runStart('closing-control', '嗨')).toMatchObject({ type: 'success' });
-    await until(() => r.upstream() === 1);
+    await poll(() => r.upstream() === 1);
     expect(await r.client.slashRun('closing-control', '/plain')).toMatchObject({
       kind: 'success',
     });

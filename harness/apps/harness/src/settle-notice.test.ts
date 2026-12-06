@@ -29,6 +29,7 @@ import {
 import { describe, expect, it } from 'vitest';
 
 import { historyPage } from './conversation-history.js';
+import { until } from './fixtures.js';
 import { childForkSeed } from './thread-fork.js';
 import { ThreadPump } from './thread-pump.js';
 import type { PumpAgent } from './thread-pump.js';
@@ -48,13 +49,7 @@ const COMPLETED = {
   params: { namespace: [], timestamp: 0, data: { event: 'completed', graph_name: 'root' } },
 };
 
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
+const poll = (p: () => boolean, ms = 5000) => until(p, ms);
 
 function gate() {
   let open!: () => void;
@@ -264,7 +259,7 @@ describe('主對話正跑著', () => {
     const run = open(agent, { stepInbox: true });
     try {
       const first = run.pump.submit({ kind: 'message', text: 'A' });
-      await until(() => inputs.length === 1);
+      await poll(() => inputs.length === 1);
       run.pump.notifySettled(NOTICE);
       expect(run.pump.nextStep.map((item) => item.source.kind)).toEqual(['subagent-settled']);
       expect(run.pump.inbox).toEqual([]);
@@ -305,7 +300,7 @@ describe('主對話正跑著', () => {
     try {
       // 用通知自己開的一輪（不是人開的）：跑著的時候再來一則通知走插話。
       run.pump.notifySettled({ ...NOTICE, senderSessionId: 'settle-root/bg-1' });
-      await until(() => inputs.length === 1);
+      await poll(() => inputs.length === 1);
       run.pump.notifySettled({ ...NOTICE, senderSessionId: 'settle-root/bg-2' });
       hold.open();
       await run.pump.whenIdle();
@@ -324,7 +319,7 @@ describe('主對話正跑著', () => {
     try {
       const mention = `@[別條](${encodeSessionReferenceUri('other-thread')})`;
       const first = run.pump.submit({ kind: 'message', text: 'A' });
-      await until(() => inputs.length === 1);
+      await poll(() => inputs.length === 1);
       run.pump.notifySettled({ ...NOTICE, text: `${NOTICE.text}\n${mention}` });
       hold.open();
       await first;
@@ -343,7 +338,7 @@ describe('主對話正跑著', () => {
     const run = open(agent, { stepInbox: false });
     try {
       const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await until(() => inputs.length === 1);
+      await poll(() => inputs.length === 1);
       void run.pump.submit({ kind: 'message', text: 'B', id: 'b' }).catch(() => undefined);
       run.pump.notifySettled(NOTICE);
       expect(run.pump.nextStep).toEqual([]);
@@ -368,7 +363,7 @@ describe('不喚醒', () => {
     const run = open(agent);
     try {
       const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await until(() => inputs.length === 1);
+      await poll(() => inputs.length === 1);
       void run.pump.submit({ kind: 'message', text: 'B', id: 'b' }).catch(() => undefined);
       expect(run.pump.cancel()).toBe('run');
       await first;
@@ -392,7 +387,7 @@ describe('不喚醒', () => {
     const run = open(agent);
     try {
       const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await until(() => inputs.length === 1);
+      await poll(() => inputs.length === 1);
       expect(run.pump.cancel()).toBe('run');
       await first;
       await run.pump.whenIdle();
@@ -513,7 +508,7 @@ describe('通知長成畫面上的一格，即時與歷史一致（#851）', () 
     const run = open(agent, { stepInbox: true });
     try {
       const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await until(() => inputs.length === 1);
+      await poll(() => inputs.length === 1);
       run.pump.notifySettled(NOTICE);
       hold.open();
       await first;
@@ -555,7 +550,7 @@ describe('通知帶上怎麼收的，即時、排隊中與歷史一致（#884）
     const run = open(agent, { stepInbox: true });
     try {
       const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await until(() => inputs.length === 1);
+      await poll(() => inputs.length === 1);
       run.pump.notifySettled({ ...NOTICE, reason });
       hold.open();
       await first;
@@ -575,9 +570,9 @@ describe('通知帶上怎麼收的，即時、排隊中與歷史一致（#884）
     const run = open(agent, { stepInbox: false });
     try {
       const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await until(() => inputs.length === 1);
+      await poll(() => inputs.length === 1);
       run.pump.notifySettled({ ...NOTICE, reason: 'aborted' });
-      await until(() => reduceAll(emptyConversation(), run.frames).inbox.length > 0);
+      await poll(() => reduceAll(emptyConversation(), run.frames).inbox.length > 0);
       const queued = reduceAll(emptyConversation(), run.frames).inbox;
       expect(queued.map((item) => item.source)).toEqual([
         { kind: 'subagent-settled', reason: 'aborted' },
@@ -620,7 +615,7 @@ describe('通知帶上怎麼收的，即時、排隊中與歷史一致（#884）
     const run = open(agent, { stepInbox: true });
     try {
       const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await until(() => inputs.length === 1);
+      await poll(() => inputs.length === 1);
       run.pump.notifySettled({ ...NOTICE, reason: 'aborted', cause: { kind: 'parent' } });
       hold.open();
       await first;
@@ -644,9 +639,9 @@ describe('通知帶上怎麼收的，即時、排隊中與歷史一致（#884）
     const run = open(agent, { stepInbox: false });
     try {
       const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await until(() => inputs.length === 1);
+      await poll(() => inputs.length === 1);
       run.pump.notifySettled({ ...NOTICE, reason: 'aborted', cause: TIMED_OUT });
-      await until(() => reduceAll(emptyConversation(), run.frames).inbox.length > 0);
+      await poll(() => reduceAll(emptyConversation(), run.frames).inbox.length > 0);
       const expected = [{ kind: 'subagent-settled', reason: 'aborted', cause: TIMED_OUT }];
       expect(reduceAll(emptyConversation(), run.frames).inbox.map((i) => i.source)).toEqual(
         expected,
@@ -810,7 +805,7 @@ describe('子代理寄來的話長成畫面上的一格，即時與歷史一致�
     const run = open(agent, { stepInbox: true });
     try {
       const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await until(() => inputs.length === 1);
+      await poll(() => inputs.length === 1);
       run.pump.receiveAgentMessage({ text: FULL, senderSessionId: SENDER });
       hold.open();
       await first;
@@ -829,9 +824,9 @@ describe('子代理寄來的話長成畫面上的一格，即時與歷史一致�
     const run = open(agent, { stepInbox: true });
     try {
       const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await until(() => inputs.length === 1);
+      await poll(() => inputs.length === 1);
       run.pump.receiveAgentMessage({ text: FULL, senderSessionId: SENDER });
-      await until(() => inboxPushes(run.frames).some((push) => (push.nextStep ?? []).length > 0));
+      await poll(() => inboxPushes(run.frames).some((push) => (push.nextStep ?? []).length > 0));
       const queued = inboxPushes(run.frames).find((push) => (push.nextStep ?? []).length > 0);
       expect(queued?.nextStep?.[0]).toMatchObject({
         text: WORDS,

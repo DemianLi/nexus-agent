@@ -35,18 +35,12 @@ import { openJsonlSessionStore } from './jsonl-session-store.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import { inboxPushes } from './fixtures.js';
+import { inboxPushes, until } from './fixtures.js';
 
 const MENTION: SubagentMentionRef = { kind: 'subagent', name: 'reviewer' };
 const OTHER: SubagentMentionRef = { kind: 'subagent', name: 'writer' };
 
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
+const poll = (p: () => boolean, ms = 5000) => until(p, ms);
 
 function gate() {
   let open!: () => void;
@@ -180,7 +174,7 @@ describe('開場那句與輪中插話都帶點名', () => {
     expect(humanContents(replay.messages)).toEqual(humanContents(state.values.messages));
 
     // 推送：排隊的與被領走的都帶 mention。
-    await until(() => inboxPushes(run.frames).some((p) => p.claimedNextStep !== undefined));
+    await poll(() => inboxPushes(run.frames).some((p) => p.claimedNextStep !== undefined));
     const pushes = inboxPushes(run.frames);
     expect(pushes.find((p) => p.claimed !== undefined)?.claimed?.mention).toEqual(MENTION);
     expect(
@@ -230,10 +224,10 @@ describe('排著的一件', () => {
       await hold.opened;
     });
     const first = run.pump.submit({ kind: 'message', text: '第一句', id: 'm1' });
-    await until(() => run.pump.sessionLog.events.some((e) => e.type === 'model/start'));
+    await poll(() => run.pump.sessionLog.events.some((e) => e.type === 'model/start'));
     // 第一輪停在工具裡：這一句只能排隊。
     void run.pump.submit({ kind: 'message', text: '舊文字', id: 'm2', mention: MENTION });
-    await until(() =>
+    await poll(() =>
       run.pump.sessionLog.events.some(
         (e) => e.type === 'inbox/spliced' && e.data.inserted.some((item) => item.id === 'm2'),
       ),
@@ -274,11 +268,11 @@ describe('落盤再讀回', () => {
       await hold.opened;
     });
     const first = run.pump.submit({ kind: 'message', text: '第一句', id: 'm1', mention: MENTION });
-    await until(() => run.pump.sessionLog.events.some((e) => e.type === 'model/start'));
+    await poll(() => run.pump.sessionLog.events.some((e) => e.type === 'model/start'));
     // 第一輪停在工具裡：這一句排隊，另一句插話。
     void run.pump.submit({ kind: 'message', text: '排著', id: 'm2', mention: OTHER });
     void run.pump.submit({ kind: 'message', text: '插話', id: 's1', steer: true, mention: OTHER });
-    await until(() =>
+    await poll(() =>
       run.pump.sessionLog.events.some(
         (e) => e.type === 'inbox/spliced' && e.data.inserted.some((item) => item.id === 's1'),
       ),

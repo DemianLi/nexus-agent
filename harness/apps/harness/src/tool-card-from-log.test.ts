@@ -32,6 +32,7 @@ import { z } from 'zod';
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { historyFrames } from './conversation-history.js';
+import { until } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
@@ -41,13 +42,7 @@ import { fakePumpAgent } from './fake-agent.fixture.js';
 
 type ToolEntry = Extract<ConversationState['entries'][number], { kind: 'tool' }>;
 
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
+const poll = (p: () => boolean, ms = 5000) => until(p, ms);
 
 const isRootDone = (frame: Event): boolean =>
   frame.method === 'lifecycle' &&
@@ -143,7 +138,7 @@ describe('產品路徑：本體沒被呼叫到的呼叫，web 上有一張卡', 
       async say(text: string): Promise<void> {
         const done = frames.filter(isRootDone).length;
         await pump.submit({ kind: 'message', text });
-        await until(() => frames.filter(isRootDone).length > done);
+        await poll(() => frames.filter(isRootDone).length > done);
       },
       close: async () => {
         line.abort();
@@ -210,7 +205,7 @@ describe('產品路徑：本體沒被呼叫到的呼叫，web 上有一張卡', 
 
       expect(run.pump.cancel()).toBe('withdrawn');
       await run.pump.whenIdle();
-      await until(() => run.frames.some(isStoppedFrame));
+      await poll(() => run.frames.some(isStoppedFrame));
       expect(baseToolFrames(run.frames)).toEqual([]);
       // 是 pump 照它寫的 `tool/result` 收的，不是折疊器在停止時兜底收的——紅字分得出來。
       expect(toolEntries(run.frames)).toMatchObject([
@@ -285,7 +280,7 @@ describe('產品路徑：本體沒被呼叫到的呼叫，web 上有一張卡', 
         interruptId: run.pump.pendings[0]!.interruptId,
         response: { decisions: [{ type: 'reject' }] },
       });
-      await until(() => run.frames.filter(isRootDone).length > done);
+      await poll(() => run.frames.filter(isRootDone).length > done);
       expect(run.pump.awaitingInput).toBe(false);
       const cards = toolEntries(run.frames);
       const danger = cards.find((card) => card.name === 'danger');
@@ -347,7 +342,7 @@ describe('送達的先後：判定比基座那顆 `tool-started` 先到', () => 
       }
       if (base === 'early') {
         // 讓 pump 先把基座那顆轉發出去，判定才落。
-        await until(() => frames.filter((next) => next.method === 'tools').length >= 2);
+        await poll(() => frames.filter((next) => next.method === 'tools').length >= 2);
         record();
       }
       yield frame('lifecycle', [], { event: 'completed', graph_name: 'root' });
@@ -364,7 +359,7 @@ describe('送達的先後：判定比基座那顆 `tool-started` 先到', () => 
         frames.push(next);
     })();
     await pump.submit({ kind: 'message', text: '寫' });
-    await until(() => frames.some(isRootDone));
+    await poll(() => frames.some(isRootDone));
     line.abort();
     await draining;
     return frames;
@@ -498,7 +493,7 @@ describe('結果文字：即時與重播同一串（#439）', () => {
         frames.push(next);
     })();
     await pump.submit({ kind: 'message', text: '回聲' });
-    await until(() => frames.some(isRootDone));
+    await poll(() => frames.some(isRootDone));
     line.abort();
     await draining;
     return { frames, events: pump.sessionLog.events };
@@ -648,7 +643,7 @@ describe('meta：即時與重播同一份（#617）', () => {
         frames.push(next);
     })();
     await pump.submit({ kind: 'message', text: '讀' });
-    await until(() => frames.some(isRootDone));
+    await poll(() => frames.some(isRootDone));
     line.abort();
     await draining;
     return { frames, events: pump.sessionLog.events };
@@ -838,7 +833,7 @@ describe('產品路徑：讀檔 meta 的上限是文字的兩倍（#630）', () 
     })();
     try {
       await pump.submit({ kind: 'message', text: '讀兩個檔' });
-      await until(() => frames.some(isRootDone));
+      await poll(() => frames.some(isRootDone));
 
       // 日誌記的是全份：先確定兩份各落在要問的那一段。
       const logged = pump.sessionLog.events
@@ -939,7 +934,7 @@ describe('產品路徑：外溢層開著，卡上是日誌裡那則預覽，一�
     })();
     try {
       await pump.submit({ kind: 'message', text: '去拿一坨。' });
-      await until(() => frames.some(isRootDone));
+      await poll(() => frames.some(isRootDone));
       const results = pump.sessionLog.events.filter((event) => event.type === 'tool/result');
       expect(results).toHaveLength(1);
       const content = (results[0]!.data as { message?: { data: { content: unknown } } }).message

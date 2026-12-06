@@ -24,7 +24,7 @@ import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
-import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
+import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH, until } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import type { GoalDriverPort } from './goal-driver.js';
@@ -37,13 +37,7 @@ import { createGoalPlugin, goalCoreOf } from './goal.fixture.js';
 import { GOALS_SERVICE } from '@nexus/goal';
 import { fakePumpAgent } from './fake-agent.fixture.js';
 
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
+const poll = (p: () => boolean, ms = 5000) => until(p, ms);
 
 /** 日誌上每一顆 `turn/end` 的收尾種類（沒帶 reason ＝ `done`）。 */
 function endKinds(log: SessionLog): string[] {
@@ -455,7 +449,7 @@ describe('真組裝：還在跑的拒絕、stopActivity、封存之後不再發�
   it('一輪在跑、沒帶 stopActivity：thread_active＋activity:[turn]，什麼都沒封存；帶了就封存、並停掉這一輪', async () => {
     const rigged = await assemble([gateCall('g1'), { content: '不會走到。' }]);
     await rigged.client.runStart('t1', '開始');
-    await until(() => rigged.entered.gate === 1);
+    await poll(() => rigged.entered.gate === 1);
 
     expect(await rigged.client.threadArchive('t1')).toEqual({
       kind: 'ok',
@@ -479,16 +473,16 @@ describe('真組裝：還在跑的拒絕、stopActivity、封存之後不再發�
       [gateCall('w-gate'), { content: '不會走到。' }],
     );
     await rigged.client.runStart('t1', '委派');
-    await until(
+    await poll(
       () =>
         rigged
           .sessions()
           ?.list()
           .some((entry) => entry.address.kind === 'subagent') ?? false,
     );
-    await until(() => rigged.entered.gate === 1);
+    await poll(() => rigged.entered.gate === 1);
     // 等根這一輪收尾（只剩子代理還在跑）。
-    await until(() => rigged.rootModel.prompts.length >= 2);
+    await poll(() => rigged.rootModel.prompts.length >= 2);
     await settle(100);
 
     expect(await rigged.client.threadArchive('t1')).toEqual({
@@ -505,13 +499,13 @@ describe('真組裝：還在跑的拒絕、stopActivity、封存之後不再發�
       .list()
       .find((entry) => entry.address.kind === 'subagent')!;
     rigged.release();
-    await until(() => child.log.events.some((event) => event.type === 'turn/end'));
+    await poll(() => child.log.events.some((event) => event.type === 'turn/end'));
     expect(child.log.events.find((event) => event.type === 'turn/end')!.data).toEqual({
       reason: { kind: 'aborted', cause: { kind: 'parent' } },
     });
     expect(rigged.workerModel.prompts).toHaveLength(1);
     // 子代理收尾會通知主對話（結算喚醒）：喚醒開出來的那一輪被閘門擋下（blocked），根模型仍只被叫過兩次。
-    await until(() => endKinds(rigged.sessions().root).includes('blocked'));
+    await poll(() => endKinds(rigged.sessions().root).includes('blocked'));
     expect(rigged.rootModel.prompts).toHaveLength(2);
   }, 20000);
 
@@ -525,13 +519,13 @@ describe('真組裝：還在跑的拒絕、stopActivity、封存之後不再發�
       [{ content: '第一輪做完。' }, { content: '第二輪做完。' }],
     );
     await rigged.client.runStart('t1', '委派');
-    await until(() => rigged.workerModel.prompts.length === 1);
+    await poll(() => rigged.workerModel.prompts.length === 1);
     const child = rigged
       .sessions()
       .list()
       .find((entry) => entry.address.kind === 'subagent')!;
     const runId = (child.address as { runId: string }).runId;
-    await until(() => endKinds(child.log).length === 1);
+    await poll(() => endKinds(child.log).length === 1);
     await settle(100);
 
     await rigged.threadOrganization.archive('t1', {
@@ -540,13 +534,13 @@ describe('真組裝：還在跑的拒絕、stopActivity、封存之後不再發�
       stop: () => Promise.resolve(),
     });
     rigged.background().sendFromUser(runId, '封存之後的話');
-    await until(() => endKinds(child.log).length === 2);
+    await poll(() => endKinds(child.log).length === 2);
     expect(endKinds(child.log)).toEqual(['done', 'blocked']);
     expect(rigged.workerModel.prompts).toHaveLength(1);
 
     await rigged.threadOrganization.unarchive('t1');
     rigged.background().sendFromUser(runId, '恢復之後的話');
-    await until(() => rigged.workerModel.prompts.length === 2);
+    await poll(() => rigged.workerModel.prompts.length === 2);
     const seen = (rigged.workerModel.prompts[1] ?? []).map((message) => message.text).join('\n');
     expect(seen).toContain('恢復之後的話');
     expect(seen).not.toContain('封存之後的話');
@@ -558,8 +552,8 @@ describe('真組裝：還在跑的拒絕、stopActivity、封存之後不再發�
       [gateCall('w-gate'), { content: '不該被讀到。' }],
     );
     await rigged.client.runStart('t1', '委派');
-    await until(() => rigged.entered.gate === 1);
-    await until(() => rigged.rootModel.prompts.length >= 2);
+    await poll(() => rigged.entered.gate === 1);
+    await poll(() => rigged.rootModel.prompts.length >= 2);
     const child = rigged
       .sessions()
       .list()
@@ -571,12 +565,12 @@ describe('真組裝：還在跑的拒絕、stopActivity、封存之後不再發�
       stop: () => Promise.resolve(),
     });
     rigged.release();
-    await until(() => endKinds(child.log).length === 1);
+    await poll(() => endKinds(child.log).length === 1);
     expect(endKinds(child.log)).toEqual(['blocked']);
     expect(child.log.events.some((event) => event.type === 'turn/failed')).toBe(false);
     expect(rigged.workerModel.prompts).toHaveLength(1);
     // 結算通知照送，原因是 refusal；根這邊喚醒的那一輪同樣被擋下。
-    await until(() => endKinds(rigged.sessions().root).includes('blocked'));
+    await poll(() => endKinds(rigged.sessions().root).includes('blocked'));
     expect(rigged.rootModel.prompts).toHaveLength(2);
     const settled = rigged
       .sessions()
@@ -591,12 +585,12 @@ describe('真組裝：還在跑的拒絕、stopActivity、封存之後不再發�
   it('閒著的 thread 直接封存；封存之後送話：開一輪以 blocked 收、模型一次都不再被叫；取消封存之後恢復', async () => {
     const rigged = await assemble([{ content: '第一輪。' }, { content: '恢復了。' }]);
     await rigged.client.runStart('t1', '第一句');
-    await until(() => rigged.rootModel.prompts.length === 1);
+    await poll(() => rigged.rootModel.prompts.length === 1);
     await settle(100);
 
     expect(await rigged.client.threadArchive('t1')).toMatchObject({ result: { ok: true } });
     await rigged.client.runStart('t1', '封存之後的話');
-    await until(() => endKinds(rigged.sessions().root).includes('blocked'));
+    await poll(() => endKinds(rigged.sessions().root).includes('blocked'));
     expect(rigged.rootModel.prompts).toHaveLength(1);
     expect(
       rigged
@@ -607,7 +601,7 @@ describe('真組裝：還在跑的拒絕、stopActivity、封存之後不再發�
 
     expect(await rigged.client.threadUnarchive('t1')).toMatchObject({ result: { ok: true } });
     await rigged.client.runStart('t1', '恢復之後的話');
-    await until(() => rigged.rootModel.prompts.length === 2);
+    await poll(() => rigged.rootModel.prompts.length === 2);
     const lastPrompt = (rigged.rootModel.prompts[1] ?? [])
       .map((message) => message.text)
       .join('\n');
@@ -621,8 +615,8 @@ describe('真組裝：還在跑的拒絕、stopActivity、封存之後不再發�
       [gateCall('w-gate'), { content: '做完。' }],
     );
     await rigged.client.runStart('t1', '委派');
-    await until(() => rigged.entered.gate === 1);
-    await until(() => rigged.rootModel.prompts.length >= 2);
+    await poll(() => rigged.entered.gate === 1);
+    await poll(() => rigged.rootModel.prompts.length >= 2);
     const child = rigged
       .sessions()
       .list()
@@ -639,11 +633,11 @@ describe('真組裝：還在跑的拒絕、stopActivity、封存之後不再發�
   it('目標續行：封存期間輪被擋下，目標轉 blocked；取消封存不會自己續行（要 /goal resume）', async () => {
     const rigged = await assemble([{ content: '續行一輪。' }], undefined, { withGoal: true });
     await rigged.client.slashList('t1'); // 建出 thread
-    await until(() => rigged.sessions() !== undefined);
+    await poll(() => rigged.sessions() !== undefined);
     expect(await rigged.client.threadArchive('t1')).toMatchObject({ result: { ok: true } });
     const root = rigged.sessions().root;
     rigged.goals!.serviceFor(root)?.create({ objective: '把 CI 修綠', maxGoalRounds: 50 });
-    await until(() => endKinds(root).includes('blocked'));
+    await poll(() => endKinds(root).includes('blocked'));
     expect(rigged.rootModel.prompts).toHaveLength(0);
     // 預算給大：目標若沒被擋下轉成 blocked，這裡會看到不只一顆空輪（沒有空轉）。
     expect(root.events.filter((event) => event.type === 'turn/start')).toHaveLength(1);
@@ -655,7 +649,7 @@ describe('真組裝：還在跑的拒絕、stopActivity、封存之後不再發�
     // 還封存著就 `/goal resume`：驅動器排一顆續行，輪頭又被擋下，目標再轉 blocked（prompt-rejected）——不空轉、不叫模型。
     const view = rigged.goals!.serviceFor(root)!.get()!;
     rigged.goals!.serviceFor(root)!.resume({ id: view.id, revision: view.revision });
-    await until(() => endKinds(root).filter((kind) => kind === 'blocked').length === 2);
+    await poll(() => endKinds(root).filter((kind) => kind === 'blocked').length === 2);
     await settle(150);
     expect(root.events.filter((event) => event.type === 'turn/start')).toHaveLength(2);
     expect(rigged.rootModel.prompts).toHaveLength(0);

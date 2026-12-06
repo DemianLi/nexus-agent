@@ -25,6 +25,7 @@ import { createHookStepMiddleware, REPEAT_REMINDER_MARKER } from '@nexus/core';
 import type { HistorySource, PluginEntry } from '@nexus/core';
 import type { Event } from '@nexus/wire';
 import { describe, expect, it } from 'vitest';
+import { until } from './fixtures.js';
 import { isSummaryCallPrompt } from './summary-call.fixture.js';
 import { z } from 'zod';
 
@@ -87,14 +88,6 @@ const isRootDone = (frame: Event): boolean =>
   frame.params.namespace.length === 0 &&
   (frame.params.data as { graph_name?: unknown }).graph_name === 'root' &&
   ['completed', 'failed'].includes(String((frame.params.data as { event?: unknown }).event));
-
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
 
 const isReminder = (message: BaseMessage): boolean =>
   HumanMessage.isInstance(message) && message.additional_kwargs[REPEAT_REMINDER_MARKER] != null;
@@ -172,7 +165,7 @@ async function run(
   })();
   try {
     await pump.submit({ kind: 'message', text: '委派' });
-    await until(() => frames.some(isRootDone));
+    await until(() => frames.some(isRootDone), 5000);
     await pump.whenIdle();
     const subagents = pump.sessions.list().filter((entry) => entry.address.kind === 'subagent');
     return {

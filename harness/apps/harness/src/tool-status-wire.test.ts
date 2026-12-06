@@ -29,6 +29,7 @@ import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
+import { until } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
@@ -44,13 +45,7 @@ const WEB_ABORTED_BEFORE_DISPATCH_CODE = 'ABORTED_BEFORE_DISPATCH';
 
 type ToolEntry = Extract<ConversationState['entries'][number], { kind: 'tool' }>;
 
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
+const poll = (p: () => boolean, ms = 5000) => until(p, ms);
 
 /** root 那顆收尾的 `lifecycle`：這一輪的 frame 都已經進了下行。 */
 const isRootDone = (frame: Event): boolean =>
@@ -110,7 +105,7 @@ describe('產品路徑：handler 之後被改成錯誤的結果，web 畫成失�
       async say(text: string): Promise<void> {
         const done = frames.filter(isRootDone).length;
         await pump.submit({ kind: 'message', text });
-        await until(() => frames.filter(isRootDone).length > done);
+        await poll(() => frames.filter(isRootDone).length > done);
       },
       close: async () => {
         line.abort();
@@ -229,11 +224,11 @@ describe('產品路徑：handler 之後被改成錯誤的結果，web 畫成失�
     );
     try {
       const turn = run.pump.submit({ kind: 'message', text: '寫' });
-      await until(() => started === 1);
+      await poll(() => started === 1);
       expect(run.pump.cancel()).toBe('run');
       release();
       await turn;
-      await until(() => run.frames.some(isRootDone));
+      await poll(() => run.frames.some(isRootDone));
       const [entry] = toolEntries(run.frames);
       expect(entry).toMatchObject({
         name: 'slow_write',
@@ -295,11 +290,11 @@ describe('產品路徑：handler 之後被改成錯誤的結果，web 畫成失�
     );
     try {
       const turn = run.pump.submit({ kind: 'message', text: '寫' });
-      await until(() => started === 1);
+      await poll(() => started === 1);
       expect(run.pump.cancel()).toBe('run');
       release();
       await turn;
-      await until(() => run.frames.some(isRootDone));
+      await poll(() => run.frames.some(isRootDone));
       expect(queuedRan).toBe(false);
       expect(toolEntries(run.frames).find((entry) => entry.name === 'queued_ping')).toMatchObject({
         status: 'failed',
@@ -455,7 +450,7 @@ describe('送達的兩種先後：判定比 frame 先到、比 frame 晚到，�
     })();
     beforeRun?.(pump);
     await pump.submit({ kind: 'message', text: '寫' });
-    await until(() => frames.some(isRootDone));
+    await poll(() => frames.some(isRootDone));
     line.abort();
     await draining;
     return frames;

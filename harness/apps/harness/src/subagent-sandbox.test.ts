@@ -49,6 +49,7 @@ import {
   shippedPluginsWithFullAccess,
   withScriptedModel,
   withoutTimeContext,
+  until,
 } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedToolCall, ScriptedTurn } from './scripted-model.js';
@@ -149,14 +150,6 @@ const isRootDone = (frame: Event): boolean =>
   (frame.params.data as { graph_name?: unknown }).graph_name === 'root' &&
   ['completed', 'failed'].includes(String((frame.params.data as { event?: unknown }).event));
 
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
-
 async function exists(path: string): Promise<boolean> {
   try {
     await readFile(path);
@@ -248,7 +241,7 @@ describe('子代理的沙箱模式', () => {
       for await (const frame of stream) frames.push(frame);
     })();
     await pump.submit({ kind: 'message', text: '委派' });
-    await until(() => frames.some(isRootDone));
+    await until(() => frames.some(isRootDone), 5000);
     await pump.whenIdle();
 
     const logOf = (kind: 'root' | 'subagent') =>

@@ -10,17 +10,10 @@ import type { Event } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { fakePumpAgent } from './fake-agent.fixture.js';
+import { until } from './fixtures.js';
 import { ThreadPump } from './thread-pump.js';
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
-
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
 
 const COUNTER: ProjectionUnit<number, { calls: number }> = {
   key: 'edge-probe',
@@ -82,7 +75,7 @@ async function runningTurn() {
     },
   });
   pump.submit({ kind: 'message', text: '嗨', id: 'item-1' }).catch(() => undefined);
-  await until(() => pump.sessionLog.events.some((event) => event.type === 'turn/start'));
+  await until(() => pump.sessionLog.events.some((event) => event.type === 'turn/start'), 5000);
   const probes = () =>
     frames.filter((frame) => JSON.stringify(frame).includes('edge-probe')).length;
   return { pump, probes };
@@ -95,7 +88,7 @@ describe('輪收尾時投影合併視窗的 flush', () => {
     await settle();
     expect(run.probes()).toBe(0);
     run.pump.sessions.root.append('turn/end', {});
-    await until(() => run.probes() === 1);
+    await until(() => run.probes() === 1, 5000);
   });
 
   it('turn/failed 不 flush：待送的值還在視窗裡', async () => {

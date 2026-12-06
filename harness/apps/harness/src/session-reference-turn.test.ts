@@ -35,7 +35,13 @@ import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
 import { historyPage } from './conversation-history.js';
-import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH, inboxPushes } from './fixtures.js';
+import {
+  emptyCommandPoint,
+  loopbackRequest,
+  TEST_BROWSER_AUTH,
+  inboxPushes,
+  until,
+} from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
@@ -44,13 +50,7 @@ import type { SessionReferenceReader } from './session-reference.js';
 import { createWireHandler } from './wire-handler.js';
 import { composeAttachSessions } from './session-attach.js';
 
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
+const poll = (p: () => boolean, ms = 5000) => until(p, ms);
 
 function gate() {
   let open!: () => void;
@@ -324,7 +324,7 @@ describe('一輪開頭的那一句 @ 了別的會話', () => {
     const run = await assemble([{ content: '好' }], fakeReader({ a: A }));
     await run.pump.submit({ kind: 'message', text: `看 ${mention('a', '甲')}`, id: 'm1' });
     await run.pump.whenIdle();
-    await until(() => inboxPushes(run.frames).some((push) => push.claimed !== undefined));
+    await poll(() => inboxPushes(run.frames).some((push) => push.claimed !== undefined));
     const claimed = inboxPushes(run.frames).find((push) => push.claimed !== undefined)!.claimed;
     expect(claimed).toEqual({
       id: 'm1',
@@ -396,7 +396,7 @@ describe('輪中插的話 @ 了別的會話', () => {
     const second = run.model.prompts[1]!;
     expect(humanTexts(second)[1]).toBe('改看 @甲');
     expect(second.at(-1)!.id).toBe('s1:session-reference');
-    await until(() => inboxPushes(run.frames).some((push) => push.claimedNextStep !== undefined));
+    await poll(() => inboxPushes(run.frames).some((push) => push.claimedNextStep !== undefined));
     expect(
       inboxPushes(run.frames).find((push) => push.claimedNextStep !== undefined)!.claimedNextStep,
     ).toEqual([{ id: 's1', text: '改看 @甲', references: [{ sessionId: 'a', label: '甲' }] }]);
@@ -414,7 +414,7 @@ describe('輪中插的話 @ 了別的會話', () => {
       },
     });
     const done = run.pump.submit({ kind: 'message', text: '開始', id: 'm1' });
-    await until(() => reader.reads.length === 1);
+    await poll(() => reader.reads.length === 1);
     await run.pump.submit(steer('後來的一句', 's2'));
     expect(run.pump.nextStep.map((item) => item.id)).toEqual(['s2']);
     held.open();
@@ -457,7 +457,7 @@ describe('準備失敗與取消', () => {
     reader.hold(held.opened);
     const run = await assemble([{ content: '不會被叫到' }], reader);
     const done = run.pump.submit({ kind: 'message', text: `看 ${mention('a', '甲')}`, id: 'm1' });
-    await until(() => reader.reads.length === 1);
+    await poll(() => reader.reads.length === 1);
     run.pump.cancel();
     await done;
     await run.pump.whenIdle();
@@ -574,14 +574,14 @@ describe('wire：收下那句話的時候就驗，壞的不進佇列', () => {
     expect(rejected).toMatchObject({ type: 'error', error: 'invalid_argument' });
     expect(String(rejected.message)).toContain('SESSION_REFERENCE_INVALID_CONFIG');
     expect(await start('一般的一句')).toMatchObject({ type: 'success' });
-    await until(() => log().some((event) => event.type === 'turn/end'));
+    await poll(() => log().some((event) => event.type === 'turn/end'));
   });
 
   it('合法的引用收下、開輪，模型讀到快照；queue.update 的 edit 同樣先驗', async () => {
     const reader = fakeReader({ a: A });
     const { start, raw, model, log } = await wire(reader);
     expect(await start(`看 ${mention('a', '甲')}`)).toMatchObject({ type: 'success' });
-    await until(() => log().some((event) => event.type === 'turn/end'));
+    await poll(() => log().some((event) => event.type === 'turn/end'));
     expect(model.prompts[0]!.some((message) => message.id?.endsWith(':session-reference'))).toBe(
       true,
     );
@@ -664,7 +664,7 @@ describe('wire：截斷掉的全文存進工具結果暫存，模型照位址讀
       }),
     );
     expect(await response.json()).toMatchObject({ type: 'success' });
-    await until(() => (logOf?.() ?? []).some((event) => event.type === 'turn/end'));
+    await poll(() => (logOf?.() ?? []).some((event) => event.type === 'turn/end'));
 
     expect(saved?.locator).toMatch(
       /^\/large_tool_results\/[0-9a-f]{12}-session-reference-1\.txt$/u,

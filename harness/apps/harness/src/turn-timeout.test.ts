@@ -33,7 +33,13 @@ import { listenHttp, sseChunk } from './fake-openai.testkit.js';
 import { DEFAULT_TOOL_TEXT_MAX_BYTES } from './settings/tool-text.js';
 import { BackgroundSubagentHost } from './background-subagents.js';
 import type { BackgroundSettlement } from './background-subagents.js';
-import { emptyCommandPoint, loopbackRequest, serveClient, TEST_BROWSER_AUTH } from './fixtures.js';
+import {
+  emptyCommandPoint,
+  loopbackRequest,
+  serveClient,
+  TEST_BROWSER_AUTH,
+  until,
+} from './fixtures.js';
 import type { GoalDriverPort } from './goal-driver.js';
 import { createGoalPlugin, goalCoreOf } from './goal.fixture.js';
 import { createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
@@ -175,13 +181,7 @@ async function assemble(
   };
 }
 
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
+const poll = (p: () => boolean, ms = 5000) => until(p, ms);
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const typesOf = (events: readonly SessionEvent[]) => events.map((event) => event.type);
@@ -254,7 +254,7 @@ describe('root 那一輪到點（真 pump）', () => {
       // 再等一下：真的沒有人接著叫模型。
       await sleep(300);
       expect(run.model.prompts).toHaveLength(promptsAtExpiry!);
-      await until(() => stoppedCause(run.frames) !== undefined);
+      await poll(() => stoppedCause(run.frames) !== undefined);
       expect(stoppedCause(run.frames)).toEqual(HOOK);
     } finally {
       await run.close();
@@ -271,7 +271,7 @@ describe('root 那一輪到點（真 pump）', () => {
     });
     try {
       const turn = run.pump.submit({ kind: 'message', text: '講長一點' });
-      await until(() =>
+      await poll(() =>
         run.frames.some(
           (frame) =>
             frame.method === 'messages' &&
@@ -304,7 +304,7 @@ describe('root 那一輪到點（真 pump）', () => {
     ]);
     try {
       const turn = run.pump.submit({ kind: 'message', text: '查' });
-      await until(() => probe.started === 1);
+      await poll(() => probe.started === 1);
       timers.fire(TIMEOUT_MS);
       await turn;
       // 沒有丟下它：本體跑完了。
@@ -333,7 +333,7 @@ describe('root 那一輪到點（真 pump）', () => {
     ]);
     try {
       const turn = run.pump.submit({ kind: 'message', text: '查' });
-      await until(() => probe.started === 1);
+      await poll(() => probe.started === 1);
       timers.fire(TIMEOUT_MS);
       // 到點之後排的是寬限那一顆。
       expect(timers.delays()).toEqual([GRACE_MS]);
@@ -364,7 +364,7 @@ describe('root 那一輪到點（真 pump）', () => {
       // 拿掉清計時器的那一行，這裡是 [1000]。
       expect(timers.delays()).toEqual([]);
       const second = run.pump.submit({ kind: 'message', text: '二' });
-      await until(() => run.pump.running);
+      await poll(() => run.pump.running);
       expect(timers.delays()).toEqual([TIMEOUT_MS]);
       await second;
       expect(timers.delays()).toEqual([]);
@@ -382,12 +382,12 @@ describe('root 那一輪到點（真 pump）', () => {
     ]);
     try {
       const turn = run.pump.submit({ kind: 'message', text: '查' });
-      await until(() => probe.started === 1);
+      await poll(() => probe.started === 1);
       expect(run.pump.cancel()).toBe('run');
       timers.fire(TIMEOUT_MS);
       await turn;
       expect(run.root().at(-1)).toMatchObject({ type: 'turn/end', data: STOPPED_END });
-      await until(() => stoppedCause(run.frames) !== undefined);
+      await poll(() => stoppedCause(run.frames) !== undefined);
       expect(stoppedCause(run.frames)).toEqual({ kind: 'user' });
     } finally {
       await run.close();
@@ -402,7 +402,7 @@ describe('root 那一輪到點（真 pump）', () => {
     const { run, probe, release } = await heldToolTurn(undefined);
     try {
       const first = run.pump.submit({ kind: 'message', text: 'A' });
-      await until(() => probe.started === 1);
+      await poll(() => probe.started === 1);
       expect(run.pump.cancel()).toBe('run');
       void run.pump.submit({ kind: 'message', text: 'B' });
       expect(run.pump.cancel()).toBe('run');
@@ -427,13 +427,13 @@ describe('root 那一輪到點（真 pump）', () => {
     const { run, probe, release } = await heldToolTurn(clock);
     try {
       const first = run.pump.submit({ kind: 'message', text: 'A' });
-      await until(() => probe.started === 1);
+      await poll(() => probe.started === 1);
       expect(run.pump.cancel()).toBe('run');
       void run.pump.submit({ kind: 'message', text: 'B' });
       timers.fire(TIMEOUT_MS);
       release();
       await first;
-      await until(() => ends(run.root()).length === 2);
+      await poll(() => ends(run.root()).length === 2);
       await run.pump.whenIdle();
       expect(ends(run.root())).toEqual([STOPPED_END, {}]);
       expect(run.pump.inbox).toEqual([]);
@@ -479,7 +479,7 @@ describe('root 那一輪到點（真 pump）', () => {
       await run.pump.submit({ kind: 'message', text: '問' });
       expect(typesOf(run.root())).not.toContain('turn/failed');
       expect(ends(run.root())).toEqual([TIMED_OUT_END]);
-      await until(() => stoppedCause(run.frames) !== undefined);
+      await poll(() => stoppedCause(run.frames) !== undefined);
       expect(stoppedCause(run.frames)).toEqual(HOOK);
     } finally {
       await run.close();
@@ -497,7 +497,7 @@ describe('root 那一輪到點（真 pump）', () => {
     try {
       const first = run.pump.submit({ kind: 'message', text: '查' });
       void run.pump.submit({ kind: 'message', text: '第二句' });
-      await until(() => probe.started === 1);
+      await poll(() => probe.started === 1);
       timers.fire(TIMEOUT_MS);
       await first;
       await run.pump.whenIdle();
@@ -550,7 +550,7 @@ describe('root 那一輪到點（真 pump）', () => {
       expect(run.pump.cancel()).toBe('withdrawn');
       await run.pump.whenIdle();
       expect(ends(run.root()).at(-1)).toEqual(STOPPED_END);
-      await until(() => stoppedCause(run.frames) !== undefined);
+      await poll(() => stoppedCause(run.frames) !== undefined);
       expect(stoppedCause(run.frames)).toEqual({ kind: 'user' });
     } finally {
       await run.close();
@@ -566,7 +566,7 @@ describe('root 那一輪到點（真 pump）', () => {
     let seed: readonly SessionEvent[];
     try {
       const turn = first.pump.submit({ kind: 'message', text: '查' });
-      await until(() => probe.started === 1);
+      await poll(() => probe.started === 1);
       timers.fire(TIMEOUT_MS);
       await turn;
       seed = [...first.root()];
@@ -649,7 +649,7 @@ describe('退避中到點（驗收 3，真的 HTTP）', () => {
     const detach = built.attachSession(pump.sessions);
     try {
       const turn = pump.submit({ kind: 'message', text: '嗨' });
-      await until(() => typesOf(pump.sessionLog.events).includes('llm/retry'));
+      await poll(() => typesOf(pump.sessionLog.events).includes('llm/retry'));
       const firedAt = Date.now();
       timers.fire(TIMEOUT_MS);
       await turn;
@@ -735,7 +735,7 @@ describe('串流中到點（驗收 2，真的 ChatOpenAI 與重試政策）', ()
     const detach = built.attachSession(pump.sessions);
     try {
       const turn = pump.submit({ kind: 'message', text: '講' });
-      await until(() => sent >= 3);
+      await poll(() => sent >= 3);
       timers.fire(TIMEOUT_MS);
       await turn;
       const events = pump.sessionLog.events;
@@ -807,7 +807,7 @@ describe('目標（驗收 8）', () => {
     try {
       const service = goals.serviceFor(pump.sessionLog);
       service?.create({ objective: '把 CI 修綠', maxGoalRounds: 5 });
-      await until(() => pump.running);
+      await poll(() => pump.running);
       timers.fire(TIMEOUT_MS);
       for (let round = 0; round < 20; round += 1) {
         await pump.whenIdle();
@@ -1029,9 +1029,9 @@ describe('背景子代理（Q-B4 (a)）', () => {
       );
       const childLog = () =>
         sessions.list().find((entry) => entry.address.kind === 'subagent')?.log;
-      await until(() => childLog() !== undefined && timers.delays().includes(TIMEOUT_MS));
+      await poll(() => childLog() !== undefined && timers.delays().includes(TIMEOUT_MS));
       timers.fire(TIMEOUT_MS);
-      await until(() => ends(childLog()!.events).length === 1);
+      await poll(() => ends(childLog()!.events).length === 1);
       expect(ends(childLog()!.events)).toEqual([TIMED_OUT_END]);
     } finally {
       await detach();

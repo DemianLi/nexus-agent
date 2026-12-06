@@ -26,7 +26,7 @@ import { z } from 'zod';
 
 import { PrunedMemorySaver } from './pruned-memory-saver.js';
 import { createNexusAgent } from './agent-factory.js';
-import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
+import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH, until } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
@@ -105,13 +105,7 @@ function turnMarks(events: readonly SessionEvent[]): string[] {
   });
 }
 
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
+const poll = (p: () => boolean, ms = 5000) => until(p, ms);
 
 /**
  * 等一個自己沒有上限的 await，卡住時說出卡在哪一步（[#775](https://github.com/DemianLi/nexus-agent/issues/775)）。
@@ -153,7 +147,7 @@ async function assemble(turns: readonly ScriptedTurn[] = SCRIPT) {
     /** 送第一句、在慢工具跑著時送第二句，等第一輪停在核准點。 */
     async stopWithQueued(): Promise<{ readonly second: Promise<void> }> {
       const first = pump.submit({ kind: 'message', text: '第一句' });
-      await until(() => probe.slowStarted === 1);
+      await poll(() => probe.slowStarted === 1);
       const second = pump.submit({ kind: 'message', text: '第二句' });
       await first;
       // 包在物件裡：`async` 回傳的 promise 會被攤平，那就變成連第二句一起等。
@@ -346,7 +340,7 @@ describe('真的組裝：排著的第二句撞上第一輪的核准點', () => {
     const run = await assemble();
     try {
       const first = run.pump.submit({ kind: 'message', text: '第一句' });
-      await until(() => run.probe.slowStarted === 1);
+      await poll(() => run.probe.slowStarted === 1);
       const second = run.pump.submit({ kind: 'message', text: '第二句' });
       // 收線的這一刻中斷還沒掛上，第二句還排得到。
       expect(run.pump.awaitingInput).toBe(false);
@@ -412,7 +406,7 @@ describe('送達的先後：假的 agent 排', () => {
     try {
       const first = pump.submit({ kind: 'message', text: '第一句' });
       const second = pump.submit({ kind: 'message', text: '第二句' });
-      await until(() => pump.awaitingInput);
+      await poll(() => pump.awaitingInput);
       // 第一輪還沒收尾，答覆就到了——它排在第二句後面。
       const answer = pump.submit(approve('i1'));
       tail.open();
@@ -444,11 +438,11 @@ describe('送達的先後：假的 agent 排', () => {
         pump.submit({ kind: 'message', text: 'B' }),
         pump.submit({ kind: 'message', text: 'C' }),
       ];
-      await until(() => pump.running);
+      await poll(() => pump.running);
       expect(turnMarks(pump.sessionLog.events)).toEqual(['start:message:A', 'end']);
 
       const answer = pump.submit(approve('i1'));
-      await until(() => turnMarks(pump.sessionLog.events).includes('start:resume'));
+      await poll(() => turnMarks(pump.sessionLog.events).includes('start:resume'));
       // 答覆那一輪跑著：已經沒有掛著的中斷，上行收得下這一句。
       expect(pump.awaitingInput).toBe(false);
       const late = pump.submit({ kind: 'message', text: 'D' });
@@ -519,13 +513,13 @@ describe('wire：跑著時收下的一句，等 input.respond 那一輪收掉才
     let failed = false;
     try {
       await within('runStart 第一句', client.runStart(thread, '第一句'));
-      await until(() => probe.slowStarted === 1);
+      await poll(() => probe.slowStarted === 1);
       // 跑著：收件照收。
       await within('runStart 第二句', client.runStart(thread, '第二句'));
-      await until(() => frames.some((frame) => frame.method === 'input.requested'));
+      await poll(() => frames.some((frame) => frame.method === 'input.requested'));
       const requested = frames.find((frame) => frame.method === 'input.requested');
       const interruptId = (requested!.params.data as { interrupt_id: string }).interrupt_id;
-      await until(() => turnMarks(log!.events).length === 2);
+      await poll(() => turnMarks(log!.events).length === 2);
       expect(turnMarks(log!.events)).toEqual(['start:message:第一句', 'end']);
 
       await within(
@@ -536,7 +530,7 @@ describe('wire：跑著時收下的一句，等 input.respond 那一輪收掉才
           response: { decisions: [{ type: 'approve' }] },
         }),
       );
-      await until(() => turnMarks(log!.events).length === 6);
+      await poll(() => turnMarks(log!.events).length === 6);
       expect(turnMarks(log!.events)).toEqual([
         'start:message:第一句',
         'end',
