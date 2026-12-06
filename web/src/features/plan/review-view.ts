@@ -28,6 +28,7 @@ import type { QuestionItem, ToolEntry } from '@nexus/wire';
 
 import { EXIT_PLAN_MODE } from '@/shared/connection/plan-document';
 import { endedWithoutAnswer } from '@/features/question';
+import { storage } from '@/shared/lib/safe-storage';
 
 /** 沒帶工具呼叫 id 的審核用的計劃 id 開頭（`features/plan/review.tsx` 的 `planIdOf`）：這種 id 不在日誌裡。 */
 export const REVIEW_PLAN_ID_PREFIX = 'review:';
@@ -136,14 +137,6 @@ export function planOutcomeOf(entry: ToolEntry): PlanOutcome | undefined {
 export const AUTO_OPENED_KEY = 'nexus.plan-review.v1.auto-opened';
 /** 記幾份。一份一個工具呼叫 id；只留最近的，免得無限長。 */
 export const MAX_AUTO_OPENED = 200;
-
-function storage(): Storage | undefined {
-  try {
-    return typeof localStorage === 'undefined' ? undefined : localStorage;
-  } catch {
-    return undefined;
-  }
-}
 
 function readAutoOpened(): string[] {
   try {

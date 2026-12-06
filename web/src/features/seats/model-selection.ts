@@ -104,15 +104,6 @@ export function effortOf(model: ModelCatalogModel, selection: ModelSelection): s
   return reasoning.defaultEffort;
 }
 
-/** 座位上寫的字：模型名，加上強度名（有的話）。 */
-export function seatText(catalog: ModelCatalog, selection: ModelSelection): string {
-  const model = findModel(catalog, selection.modelId);
-  if (model === undefined) return selection.modelId;
-  const effort = effortOf(model, selection);
-  const effortName = reasoningOf(model)?.efforts.find((item) => item.id === effort)?.name;
-  return effortName === undefined ? model.name : `${model.name} · ${effortName}`;
-}
-
 /** 選一顆新模型時帶的強度：沿用目前的強度（新模型也宣告了它才算），否則不帶，讓伺服器套預設。 */
 export function selectionForModel(
   model: ModelCatalogModel,

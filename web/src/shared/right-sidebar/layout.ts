@@ -23,6 +23,7 @@
  */
 
 import type { SidebarTab, TabRegistry } from '@/shared/right-sidebar/tab';
+import { storage } from '@/shared/lib/safe-storage';
 
 export interface SidebarLayout {
   readonly open: boolean;
@@ -63,15 +64,6 @@ export const RECENT_KEY = 'nexus.right-sidebar.v1.recent';
 export const WIDTH_KEY = 'nexus.right-sidebar.v1.width';
 /** 記幾條會話的版面（決定的預設）。 */
 export const MAX_REMEMBERED_THREADS = 50;
-
-/** 同 `remembered-thread.ts`：光讀這個全域就可能拋。 */
-function storage(): Storage | undefined {
-  try {
-    return typeof localStorage === 'undefined' ? undefined : localStorage;
-  } catch {
-    return undefined;
-  }
-}
 
 function readJson(key: string): unknown {
   try {

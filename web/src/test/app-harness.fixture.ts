@@ -12,6 +12,8 @@ import { CLEAR_SEARCH_LABEL } from '@/features/threads/list';
 import { ABORTED_BEFORE_DISPATCH_CODE } from '@/features/question/view';
 import { fakeDownlink } from '@/test/downlink';
 import { UNWIRED_WIRE_CONTRACT } from '@/test/wire-contract';
+import { frame, setSeq } from '@/test/frame';
+import { memoryStorage } from '@/test/memory-storage';
 
 /**
  * 等換手層面板出現或收掉的上限（#1643）。面板要等 150ms 的換手計時器跑完才換上或拿掉，機器負載一高，渲染加上
@@ -27,26 +29,6 @@ export function threadRows(list: HTMLElement): HTMLElement[] {
   return within(list)
     .queryAllByRole('button')
     .filter((button) => button.getAttribute('aria-label') !== CLEAR_SEARCH_LABEL);
-}
-
-/**
- * 一份活在記憶體裡的 `Storage`。
- *
- * Node 25 自帶的全域 `localStorage` 蓋住 jsdom 那一份的問題，已由 `vitest.shared.ts` 統一關掉（`--no-webstorage`，
- * #1602）；這份 stub 留著是為了每條測試之間隔離，上一條寫進去的不會留到下一條。
- */
-export function memoryStorage(): Storage {
-  const entries = new Map<string, string>();
-  return {
-    get length() {
-      return entries.size;
-    },
-    clear: () => entries.clear(),
-    getItem: (key) => entries.get(key) ?? null,
-    key: (index) => [...entries.keys()][index] ?? null,
-    removeItem: (key) => void entries.delete(key),
-    setItem: (key, value) => void entries.set(key, String(value)),
-  };
 }
 
 /** 測試檔的 `vi.mock` 讀這個開關（#733）：預設關著，測附件的測試才打開，每條測試後歸零。 */
@@ -84,23 +66,16 @@ export const UNWIRED_SESSION_REFERENCES: Pick<WireClient, 'sessionReferences'> =
   sessionReferences: async () => ({ kind: 'rejected', message: '這一檔沒有接列會話' }),
 };
 
-let seq = 0;
+export { frame, memoryStorage, setSeq };
 
-/** 下一幀的序號從 `value` 起算。`seq` 不隨測試重置，要固定序號的測試自己設。 */
-export function setSeq(value: number): void {
-  seq = value;
-}
-
-/** 造一幀，序號取模組的 `seq` 再加一，`event_id` 跟著序號。 */
-export function frame(method: string, namespace: readonly string[], data: unknown): Event {
-  const current = seq++;
-  return {
-    type: 'event',
-    seq: current,
-    event_id: `t:${current}`,
-    method,
-    params: { namespace, timestamp: 0, data },
-  } as Event;
+export function heldSlashList(commands: readonly SlashDescriptor[]) {
+  const held: { slashList: WireClient['slashList']; arrive?: () => void } = {
+    slashList: () =>
+      new Promise((resolve) => {
+        held.arrive = () => resolve({ kind: 'ok', commands });
+      }),
+  };
+  return held;
 }
 
 export function textFrames(id: string, namespace: readonly string[], body: string): Event[] {
