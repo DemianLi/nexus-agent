@@ -382,7 +382,7 @@ describe('畫面上看不到它', () => {
   }, 20000);
 
   /**
-   *  擋它的護欄（`thread-pump.ts` 的 `#injectedMessages`）擋的是「圖裡注進來的
+   * 護欄（`thread-pump.ts` 的 `#injectedMessages`）擋的是「圖裡注進來的
    * human 訊息」整類，不是工作區指令一種——重複提醒走 `beforeModel` 注入，2026-09-18 實測
    * 在這條線上一樣會變成一顆使用者泡泡。這一條把它一起釘住，免得哪天護欄窄化成只認基線。
    */

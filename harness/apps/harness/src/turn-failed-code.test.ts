@@ -183,7 +183,7 @@ describe('turn/failed 帶分類碼（假端點＋真的 pump）', () => {
     expect(data.error).toMatchObject({ code, ...(status !== undefined && { status }) });
     // 沒有狀態的那一類不該憑空多一格 `status`。
     if (status === undefined) expect(data.error).not.toHaveProperty('status');
-    // 訊息兩處是同一句：`error.message` 不是另一個版本。
+    // `turn/failed.message` 與 `error.message` 是同一句，不是另一個版本。
     expect(data.error?.message).toBe(data.message);
   });
 

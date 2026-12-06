@@ -653,8 +653,7 @@ describe('CLI 的核准政策', () => {
 });
 
 /**
- * `--workspace` 換掉的是 **default backend**——組裝點自己的東西，plugin 不得提供
- * 。
+ * `--workspace` 換掉的是 **default backend**——組裝點自己的東西，plugin 不得提供。
  *
  * 這裡只驗接線：旗標真的把 backend 換成了真實磁碟的那一個。圍堵本身的行為在
  * [`contained-backend.test.ts`](./contained-backend.test.ts)，從 CLI 再測一次只是把同一件事

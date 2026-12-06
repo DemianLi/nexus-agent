@@ -36,7 +36,7 @@ vi.mock('@nexus/core', async (importOriginal) => {
 /**
  * **自有組裝點對上基座的 `createDeepAgent`：逐位元組比對。**
  *
- * 換掉 `createDeepAgent` 的風險不是「跑不起來」，是「組出來的東西跟今天不完全一樣，
+ * 換掉 `createDeepAgent` 的風險不是「跑不起來」，是「組出來的東西跟既有組裝不完全一樣，
  * 而沒有人看得出來」——系統提示少一段、工具多一個、middleware 換了順序，模型都不會報錯。所以這裡拿
  * **基座本身當參照答案**：同一份 fold 產物（從產品路徑 `createNexusAgent` 截下來）分別交給
  * `createDeepAgent` 與自有的 `assembleAgent`，各跑一輪**含一次 `task` 委派**的腳本，比對：

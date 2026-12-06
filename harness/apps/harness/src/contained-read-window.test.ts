@@ -355,7 +355,7 @@ describe('驗收 6b：副檔名不是文字的純文字檔，讀過就改得了�
     expect(await readFile(join(root, 'e-cjk.png'), 'utf8')).toBe('新的內容 hello\n');
   });
 
-  // 突變：把 `contentText` 的 `ignoreBOM: true` 改成 false，這條紅。BOM 是版本比對承重的一條：
+  // `contained-backend.ts` 的 `decodeWhole`（`ignoreBOM: true`）若改成 false，BOM 就被丟掉。BOM 是版本比對承重的一條：
   // `read_file` 回報的版本是對「BOM 留著」的文字算的，寫入側解碼若丟掉 BOM，長度差 1，讀完 edit 就被擋。
   it('BOM＋CRLF 的 .png：read_file 之後 edit_file 成功（BOM 留著才對得上版本）', async () => {
     await writeFile(join(root, 'e-bom.png'), Buffer.from('\uFEFFfirst\r\nsecond\r\n', 'utf8'));

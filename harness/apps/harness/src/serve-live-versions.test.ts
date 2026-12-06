@@ -119,7 +119,7 @@ describe('活著的設定版本（#1442）', () => {
       current: true,
       threads: ['t1', 't2'],
     });
-    // feedback同一類：樹上的列、掛上、next-thread。
+    // feedback 同一類：樹上的列、掛上、next-thread。
     expect(rowOf(first, 'feedback').live?.[0]).toMatchObject({
       current: true,
       threads: ['t1', 't2'],

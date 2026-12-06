@@ -2,7 +2,7 @@
  * 「從日誌推回的歷史」對「實際送給模型的請求」的比對，**子代理、核准、中止、插話、重啟**這幾類場景。
  *
  * 量法與判定見 `log-derived-history.fixture.ts` 檔頭；對照文件是 https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/log-derived-history-vs-wire-2026-10-08.md §二「第二輪」，
- * 這裡跑那一輪的場景（SA、SS、ST、SR、SC 系列）。**沒有已知差異清單**：這幾類都應該逐位元組相同，
+ * 這裡跑的場景是 SA、SS、ST、SR、SC 系列。**沒有已知差異清單**：這幾類都應該逐位元組相同，
  * 哪一格不同就是退步（或新發現），要開卡，不是往清單裡加。
  *
  * 全走 serve 的串流路徑（`runServeDriver`，出貨清單、真的落盤、一個日誌目錄裡 root 與各子代理各一份）。主呼叫分不出是 root 還是子代理的：

@@ -449,8 +449,7 @@ describe('同台：模型帶進 state 的深參數（#1658）', () => {
 
   // 再深一點，輪不到日誌那一關：記回覆時 LangChain 的 `toDict()`（`escapeIfNeeded`，遞迴）先爆 `Maximum call stack size exceeded`，
   // 碼是 UNKNOWN（實測：macOS、Node 25.9.0，6000 層前後開始爆；邊界看堆疊大小，不是常數，同一台在 vitest 裡 6000 層有時
-  // 爆、有時走到日誌那一關）。所以這一格取 20000 層，遠過那條邊界，拿掉預先量測就一定回到 UNKNOWN。`toLoggedMessage`
-  // 交給它之前先量，拋同一種帶碼的錯。參數由 `mixedJson` 迭代組好再交給假端點：原生 `JSON.stringify` 在 CI 上約 4100 層就爆。
+  // 爆、有時走到日誌那一關）。所以這一格取 20000 層，遠過那條邊界，拿掉預先量測就一定回到 UNKNOWN。`toLoggedMessage` 在交給 `toDict()` 之前先量，拋同一種帶碼的錯。參數由 `mixedJson` 迭代組好再交給假端點：原生 `JSON.stringify` 在 CI 上約 4100 層就爆。
   it('參數 20000 層（以前在 toDict 遞迴爆掉）：那一輪失敗在記回覆前，碼是 NESTING_TOO_DEEP，不重打，下一輪照常', async () => {
     const { upstream, start, logFile } = await rig({}, perTest, { deep: mixedJson(20_000) });
     const server = await start();

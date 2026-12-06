@@ -392,7 +392,7 @@ describe('B／C／D：串流（首事件之前與之後）', () => {
     const { log, error } = await run();
 
     expect(hits).toBe(RETRYING);
-    // C：那顆 APIError 沒有 status，turn/failed 仍與 llm/retry 同是 SERVER。
+    // C：那顆 APIError 沒有 status，turn/failed 與 llm/retry 同是 SERVER。
     expect(classifyTurnFailure(error).code).toBe('SERVER');
     expect(retryRows(log).map((row) => row.code)).toEqual(['SERVER', 'SERVER']);
   }, 30_000);

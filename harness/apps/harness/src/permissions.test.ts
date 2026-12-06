@@ -11,7 +11,7 @@
  *    只是 state 裡的一個 map，擋住它證明不了什麼）。
  * 2. **subagent 裡執行的操作同樣被擋**——「全域 deny 主動併進每個 subagent」的行為證據。
  *
- * 第 2 點要補一句：**整組替換只發生在 subagent 自帶了 `permissions` 的時候**。
+ * 第 2 點的前提：**整組替換只發生在 subagent 自帶了 `permissions` 的時候**。
  * 基座解析的是 `input.permissions ?? permissions`（`createDeepAgent` 內，1.13.1 實測），所以
  * 什麼都沒帶的 subagent 本來就會沿用 root 那份，fold 併不併都一樣。全域 deny 併入真正在防的是
  * **自帶設定**的那一種——`??` 的左邊一有值，root 那份就整組不見了。這組測試因此刻意用一個

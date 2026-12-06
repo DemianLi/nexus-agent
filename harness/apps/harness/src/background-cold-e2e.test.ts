@@ -37,7 +37,7 @@ afterEach(teardownWorld);
 
 describe('重啟之後送話叫醒背景子代理', () => {
   /**
-   * native 明寫一遍：沒有 checkpointer，叫醒的子代理只能從日誌灌回。`seedThread` 只收快取是空的 thread（不是空的就拋），
+   * native 底下沒有 checkpointer，叫醒的子代理只能從日誌灌回。`seedThread` 只收快取是空的 thread（不是空的就拋），
    * 所以「叫醒時呼叫了它、沒拋」就是「快取是空的、對話只從日誌來」；prompt 以重啟之前那一份為前綴，證明灌回的就是那一份。
    */
   it.each(['langgraph', 'native'] as const)(

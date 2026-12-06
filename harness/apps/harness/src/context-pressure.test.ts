@@ -369,7 +369,7 @@ describe('生摘要的那次模型呼叫不上線（#584）', () => {
     // 摘要之後那一輪真正的回話照常即時上線。
     expect(aiTexts(frames)).toEqual(['第一輪回話', '第二輪回話']);
     expect(aiTexts(historyPage(root).events)).toEqual(aiTexts(frames));
-    // **擋的是生摘要那次呼叫的輸出被當成回話串出去**。摘要全文會以壓縮標記的酬載上線（那是故意的），
+    // **這一格擋的是生摘要那次呼叫的輸出被當成回話串出去**。摘要全文會以壓縮標記的酬載上線（那是故意的），
     // 所以把壓縮標記那一顆拿掉再問「摘要有沒有漏在別處」，而摘要在標記裡出現一次、兩條路相同。
     const isCompaction = (frame: Event) =>
       frame.method === 'custom' && (frame.params.data as { name?: string }).name === COMPACTION;

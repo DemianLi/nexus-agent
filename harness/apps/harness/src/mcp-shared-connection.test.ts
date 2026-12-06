@@ -286,7 +286,7 @@ describe('驗收 C、C2：執行中改那一列的設定', () => {
     });
     expect(written).toMatchObject({ outcome: 'recorded', effect: 'next-thread' });
 
-    // 先確認 設定重讀在下一條 thread 生效（打到新檔），再數子行程。
+    // 先確認設定重讀在下一條 thread 生效（打到新檔），再數子行程。
     const c = await hold(server, 'c');
     expect(await c.say()).toContain('已登記：x');
     expect(readLines(v2)).toHaveLength(1);

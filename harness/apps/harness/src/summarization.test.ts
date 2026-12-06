@@ -164,8 +164,7 @@ describe('同名取代是唯一的縫', () => {
         'nexusToolPreExecute',
         'nexusApprovalGate',
         'nexusRepeatToolReminder',
-        // 模型呼叫的起訖。它原本要排在摘要器外層，而摘要器原地取代回第三格——
-        // 這一條就是「表達不出來」的證據，見 `model-calls.ts` 的偏離那一節。
+        // 模型呼叫的起訖。摘要器原地取代回第三格，見 `model-calls.ts` 的偏離那一節。
         'nexusModelCallEvents',
         // 空回覆算失敗：起訖紀錄器內側、用量記錄器外側。
         'nexusEmptyResponse',
@@ -566,7 +565,7 @@ describe('read-only 的逃生口：摘要器的 backend 是獨立的一格', () 
  *
  * 基座只有兩組預設
  * （`computeSummarizationDefaults`）：模型的 `profile.maxInputTokens` 是數字就用比例，
- * 否則退到固定值。**我們的模型退到固定值**：沒有任何 profile 表認得 `DEFAULT_LIVE_MODEL_ID`。
+ * 否則退到固定值。**我們的模型退到固定值**：基座的 profile 表（`node_modules/.pnpm/`）裡沒有任何一張認得 `DEFAULT_LIVE_MODEL_ID`。
  *
  * 缺了那個數字之後，兩個讀它的地方各自決定怎麼退，而且退向相反：
  *

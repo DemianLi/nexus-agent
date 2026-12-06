@@ -158,8 +158,7 @@ describe('產品路徑的 placer（不給 workspaceRootOf）', () => {
 });
 
 /**
- * 沒有磁碟根的 thread：墊底是只在圖內讀得到的記憶體 FS，`/skills/` 在那上面等於「這個來源沒有檔案提供者」——回空、**不 warn**
- * 。路由到磁碟的來源（`/shared/skills/`）照常讀；給了 `--workspace` 的新 thread 有共用區，
+ * 沒有磁碟根的 thread：墊底是只在圖內讀得到的記憶體 FS，`/skills/` 在那上面等於「這個來源沒有檔案提供者」——回空、**不 warn**。路由到磁碟的來源（`/shared/skills/`）照常讀；給了 `--workspace` 的新 thread 有共用區，
  * 出廠的 `/skills/` 換成 `/shared/skills/`，不落在墊底那一格。
  */
 describe('沒有磁碟根：圖內才讀得到的來源不掃、不 warn', () => {

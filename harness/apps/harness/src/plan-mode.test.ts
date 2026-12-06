@@ -21,7 +21,7 @@
  * 3. **模式狀態活得過什麼**：同一條 thread 的下一輪、以及一次真的壓縮。跨重啟那一條在
  *    `session-resume.test.ts`。
  * 4. **核准先於模式外的拒絕**：拒絕只在 `exit_plan_mode` 的工具本體裡，所以掛全攔核准閘門時模型先看到核准的措辭
- *    （第 2 組最後一條）。跟排在閘門之前的那種拒絕的差分在 `plan-mode-refusal-differential.test.ts`。
+ *    （第 2 組最後一條）。對照見 `plan-mode-refusal-differential.test.ts`。
  * 5. **`/plan` 這條路**：人打的那一行到底有沒有讓下一輪的 prompt 變得不一樣。
  */
 

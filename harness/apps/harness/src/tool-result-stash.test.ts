@@ -276,7 +276,7 @@ describe('沒給主機目錄時，暫存放在 graph state 裡，而且是逐 th
       //
       // **代價**：乾淨的 `/call_1_0.txt` 會跟預設組裝裡模型自己的檔案撞在同一格 state 上
       // （實測：沒給 `--workspace` 時模型 `ls /` 看得到 `/call_1_0.txt`、照那個路徑讀得到）。
-      // 留著 `//` 也藏不住它（`ls /` 列出 `// (directory)`、`grep /` 命中 `//call_1_0.txt`），
+      // 若用 `//`，也藏不住它（`ls /` 列出 `// (directory)`、`grep /` 命中 `//call_1_0.txt`），
       // 只會讓暫存目錄本身壞掉。會話歷史那一格已經帶斜線、接受同一個代價。
       const mine = Object.keys(
         ((await readState('stash')).values.files ?? {}) as Record<string, unknown>,

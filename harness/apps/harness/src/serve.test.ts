@@ -358,8 +358,7 @@ describe('serve 的命令面', () => {
   });
 
   it('**沒先訂事件流就打 `/goal` 也接得上**——服務是 lazy 的，不依賴任何接線步驟', async () => {
-    // 服務在第一次被問到時
-    // 才建，建的時候就讀 `log.events` 重播，所以「先發派」與「先 `openEvents`」是同一條路。
+    // 服務在第一次被問到時才建，建的時候就讀 `log.events` 重播，所以「先發派」與「先 `openEvents`」是同一條路。
     running = await runServe({
       argv: ['--port', '0', ...OPTIONAL_ARGV],
       log: () => undefined,

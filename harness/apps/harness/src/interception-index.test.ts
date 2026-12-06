@@ -86,7 +86,7 @@ const UNMEASURED = '（未量）';
 /**
  * 「這一格現在**沒有**由任何事件佔住」——見 {@link InterceptionRow.eventOccupant}。
  *
- * **填的只有派發點真的在這一格的**：
+ * **只填派發點真的在這一格的事件**：
  * 第 6 格（`tools/execute`）與第 7 格（`tools/post-execute`）。**第 4 格（`tools/pre-execute`）是「尚無」**——事件宣告了、
  * 也有生產者，但這一格的佔用者是核准（`approval.ts`），它在自己的 middleware 與 `approvals` 註冊點上、沒有搬，
  * 填了就是說核准已經在匯流排上。其餘各格沒有生產者，一律「尚無」。

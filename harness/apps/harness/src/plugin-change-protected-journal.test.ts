@@ -1,5 +1,5 @@
 /**
- * 變更紀錄裡留著一筆舊的 `disable`，而那一列後來改成關不掉。
+ * 變更紀錄裡留著一筆舊的 `disable`，而那一列現在關不掉。
  *
  * `thread-capacity` 在舊版關得掉（文件寫「`disabled: true` 就是不限」），所以部署方可能已經用 `plugin disable thread-capacity`
  * 關過它，那一筆在 `plugin-journal.jsonl` 裡。升級之後這一列在保護名單上：

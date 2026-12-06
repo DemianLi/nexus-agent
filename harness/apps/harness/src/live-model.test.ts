@@ -313,7 +313,7 @@ describe('上游還不認得這個 body（絆索）', () => {
 /**
  * **整條鏈走一遍：供應商回那個 400 → 我們手上拿到的是 `ContextOverflowError`。**
  *
- * 這一格量的是`AsyncCaller` 到底會不會為一個不可重試的 400 叫
+ * 這一格量的是 `AsyncCaller` 到底會不會為一個不可重試的 400 叫
  * `onFailedAttempt`。讀原始碼說會（`async_caller.js:195`，`p-retry` 每次失敗都叫，預設的
  * handler 正是靠「在裡面拋」來實作不重試），但讀到不等於量到。
  *
@@ -813,7 +813,7 @@ describe('串流內回報的錯誤（#516）', () => {
    *
    * **實測說不是**：兩側的請求數相同，而且**都**是 `retries + 1`。SDK 的逾時本來就是掛在
    * 整個請求上（`APIConnectionTimeoutError` 的 `name` 不是 `AbortError`、沒有 status，
-   * 所以 `TIMEOUT` 本來就在可重試碼裡）。**這個乘法不是這一層帶來的。**
+   * 所以 `TIMEOUT` 本來就在可重試碼裡）。**乘法與這一層無關。**
    *
    * 這條的價值就是把那件事釘住：哪天兩側分岔了，那才是這一層動到了掛住的連線。
    *
@@ -886,7 +886,7 @@ describe('createLiveModel 真的掛上了那一層（#516）', () => {
  *
  * | 格 | 接上之後 | 釘住的是 |
  * | --- | --- | --- |
- * | 吐一段就停（`midstall`） | 拋 {@link StreamIdleTimeoutError}、打 1 次 | 缺口補上了（這一層不重打，整次重打在 `stream-retry`） |
+ * | 吐一段就停（`midstall`） | 拋 {@link StreamIdleTimeoutError}、打 1 次 | 中段停住不會一直等（這一層不重打，整次重打在 `stream-retry`） |
  * | 同一格不接（對照組） | 掛到外面的時限 | 缺口是真的，不是這一組量錯 |
  * | 段與段隔 200ms、總長超過逾時（`slowdrip`） | 完整讀完 | 是**閒置**逾時，不是整條串流一個總時限 |
  * | 開了線不吐位元組（`stalled`） | 兩側請求數相同 | 第一則事件之前照舊歸 SDK 管、照舊重試 |
@@ -1622,7 +1622,7 @@ describe('fillEmptyToolContent：空的工具結果補上 (no output)（#1562）
  * 形狀。這裡釘住「這一組裡有哪三格」：少了任何一格，下面那條就紅（三格各自的細節在上面三個 describe）。
  *
  * 突變（實測）：函式裡拿掉 `withEmptyAssistantContent` → 紅（空內容還是 `[]`）；拿掉 `withoutAssistantName` → 紅（`name` 還在）。
- * 拿掉 `withEmptyToolContent` → 紅（空的工具結果還是空的）。
+ * 突變：拿掉 `withEmptyToolContent` → 紅（空的工具結果還是空的）。
  */
 describe('夾具與出貨共用的 body 改寫（#1398）', () => {
   const call = { id: 'call-1', type: 'function', function: { name: 'echo', arguments: '{}' } };
