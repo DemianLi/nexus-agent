@@ -107,11 +107,22 @@ function flowData(next: () => number) {
       const shape = shapes[Math.floor(next() * shapes.length)];
       return { id, label: name(next, 12), ...(shape ? { shape } : {}) };
     }),
-    edges: Array.from({ length: count - 1 + Math.floor(next() * 5) }, (_, i) => ({
-      from: ids[i < count - 1 ? i : Math.floor(next() * count)]!,
-      to: ids[i < count - 1 ? i + 1 : Math.floor(next() * count)]!,
-      ...(next() < 0.6 ? { label: name(next, 8) } : {}),
-    })),
+    edges: Array.from({ length: count - 1 + Math.floor(next() * 5) }, (_, i) => {
+      const from = ids[i < count - 1 ? i : Math.floor(next() * count)]!;
+      const to =
+        i < count - 1 ? ids[i + 1]! : next() < 0.2 ? from : ids[Math.floor(next() * count)]!;
+      return { from, to, ...(next() < 0.6 ? { label: name(next, 14) } : {}) };
+    }),
+  };
+}
+
+function chainData(next: () => number) {
+  const count = 2 + Math.floor(next() * 5);
+  const ids = Array.from({ length: count }, (_, i) => `n${i}`);
+  return {
+    ...(next() < 0.3 ? { direction: 'right' } : {}),
+    nodes: ids.map((id) => ({ id, label: name(next, 6) })),
+    edges: ids.slice(1).map((to, i) => ({ from: ids[i]!, to, label: name(next, 8 + 6) })),
   };
 }
 
@@ -119,18 +130,31 @@ describe('隨機結構：sequence 與 flow 的角色、訊息、節點、連線�
   it.each([
     ['sequence', sequenceData, 11],
     ['flow', flowData, 13],
+    ['flow', chainData, 17],
   ] as const)('%s：固定種子 300 筆', (type, make, seed) => {
     const next = rng(seed);
     const bad: string[] = [];
     let drawn = 0;
+    let rejected = 0;
     for (let i = 0; i < 300; i += 1) {
-      const result = drawDiagram(type, `隨機 ${i}`, make(next));
+      const data = make(next);
+      const result = drawDiagram(type, `隨機 ${i}`, data);
+      const selfLoop =
+        type === 'flow' &&
+        (data as { edges: { from: string; to: string }[] }).edges.some((e) => e.from === e.to);
+      if (selfLoop) {
+        expect(result.ok).toBe(false);
+        if (!result.ok) expect(result.message).toContain('不能相同');
+        rejected += 1;
+        continue;
+      }
       if (!result.ok) continue;
       drawn += 1;
       const problems = checkLayout(result.svg);
       if (problems.length > 0) bad.push(`#${i} ${JSON.stringify(problems[0])}`);
     }
-    expect(drawn).toBeGreaterThan(200);
+    expect(drawn).toBeGreaterThan(100);
+    if (make === flowData) expect(rejected).toBeGreaterThan(0);
     if (bad.length) throw new Error(bad.join(' | '));
     expect(bad).toEqual([]);
   });

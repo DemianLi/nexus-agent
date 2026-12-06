@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { checkLayout } from './check.js';
 import { DIAGRAM_TYPES, drawDiagram } from './draw.js';
-import { SAMPLES } from './samples.fixture.js';
+import { REJECTED_SAMPLES, SAMPLES } from './samples.fixture.js';
 
 const ALLOWED_TAGS = new Set([
   'svg',
@@ -60,6 +60,7 @@ const ALLOWED_ATTRS = new Set([
   'data-id',
   'data-from',
   'data-to',
+  'data-edge',
 ]);
 
 /** 只認一份白名單：標籤名與屬性名都在名單內，所以沒有 script、image、href、on* 事件，也沒有外部網址。 */
@@ -170,5 +171,13 @@ describe('資料不對時的拒絕', () => {
       .map((n, i) => ({ from: `n${i}`, to: n.id, label: '長長的線上標籤'.repeat(3) }));
     const result = drawDiagram('flow', 't', { nodes, edges });
     expect(result.ok ? result.svg.length : 0).toBeLessThan(262_144);
+  });
+});
+
+describe.each(REJECTED_SAMPLES)('畫不出來的輸入要拒收並講原因：$name', (sample) => {
+  it('回 ok:false，原因進訊息，不產出圖', () => {
+    const result = drawDiagram(sample.type, '拒收', sample.data);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.message).toContain(sample.reason);
   });
 });

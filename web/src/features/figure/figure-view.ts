@@ -65,6 +65,7 @@ const ALLOWED_ATTRS: ReadonlySet<string> = new Set([
   'data-id',
   'data-from',
   'data-to',
+  'data-edge',
 ]);
 
 /** 一個標籤只認這一種寫法：屬性一律 ` name="值"`（雙引號、前面一個空白、值裡沒有 `<`、`>`）。單引號、沒引號或別的寫法整張不顯示。 */

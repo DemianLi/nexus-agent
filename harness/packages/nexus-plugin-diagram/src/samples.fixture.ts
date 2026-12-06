@@ -32,6 +32,24 @@ export const SAMPLES: readonly {
     },
   },
   {
+    name: 'flow 相鄰層的直線邊配 8 字以上的標籤（標籤貼著自己的線）',
+    type: 'flow',
+    title: '公文核定流程',
+    data: {
+      nodes: [
+        { id: 'a', label: '民眾送件' },
+        { id: 'b', label: '承辦審查' },
+        { id: 'c', label: '結案' },
+        { id: 'd', label: '通知補件' },
+      ],
+      edges: [
+        { from: 'a', to: 'b', label: '資料不齊全須補件後再送' },
+        { from: 'b', to: 'c', label: '核准並寄發公文書' },
+        { from: 'b', to: 'd', label: '退回承辦單位重新審查' },
+      ],
+    },
+  },
+  {
     name: 'flow 由左到右的架構圖',
     type: 'flow',
     title: 'System architecture 系統架構',
@@ -242,5 +260,31 @@ export const SAMPLES: readonly {
         { name: '實作與測試', start: '2026-05-01', end: '2026-09-30' },
       ],
     },
+  },
+];
+
+/** 畫不出來、要拒收並講原因的輸入（不是丟掉不畫卻回成功）。 */
+export const REJECTED_SAMPLES: readonly {
+  readonly name: string;
+  readonly type: DiagramType;
+  readonly data: unknown;
+  readonly reason: string;
+}[] = [
+  {
+    name: 'flow 自我迴圈',
+    type: 'flow',
+    data: {
+      nodes: [
+        { id: 'a', label: '送審' },
+        { id: 'b', label: '審查' },
+        { id: 'c', label: '核定' },
+      ],
+      edges: [
+        { from: 'a', to: 'b' },
+        { from: 'b', to: 'b', label: '補件後重審' },
+        { from: 'b', to: 'c', label: '通過' },
+      ],
+    },
+    reason: '不能相同',
   },
 ];

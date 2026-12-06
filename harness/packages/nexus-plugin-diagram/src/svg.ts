@@ -46,6 +46,8 @@ export interface TextOptions {
   readonly fill?: string;
   readonly anchor?: 'start' | 'middle' | 'end';
   readonly lineHeight?: number;
+  /** 邊標籤：這段文字屬於第幾條邊，給版面檢查量它離自己的邊多遠。 */
+  readonly edge?: number;
 }
 
 /**
@@ -70,6 +72,8 @@ export function text(
       'font-size': size,
       'font-weight': options.weight === 'bold' ? 700 : undefined,
       fill: options.fill ?? THEME.ink,
+      'data-role': options.edge === undefined ? undefined : 'edge-label',
+      'data-edge': options.edge,
       'text-anchor':
         options.anchor === 'middle' ? 'middle' : options.anchor === 'end' ? 'end' : undefined,
     },

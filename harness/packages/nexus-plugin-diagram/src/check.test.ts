@@ -55,4 +55,12 @@ describe('版面檢查的每一條規則，各有紅例與綠例', () => {
     );
     expect(rules(svg(text(195, 50, 14, '很長的一段字', ' text-anchor="end"')))).toEqual([]);
   });
+
+  it('邊的標籤離自己的邊太遠：紅（在畫布另一頭），綠（貼著邊）', () => {
+    const edge = `<path d="M20 10 L20 90" data-role="edge" data-edge="0"/>`;
+    const label = (x: number): string =>
+      `<text x="${x}" y="50" font-size="12" data-role="edge-label" data-edge="0"><tspan x="${x}" dy="0">標籤</tspan></text>`;
+    expect(rules(svg(edge + label(150)))).toContain('label-far-from-edge');
+    expect(rules(svg(edge + label(26)))).toEqual([]);
+  });
 });

@@ -59,8 +59,9 @@ interface Link {
 
 const LABEL_GAP = 5;
 const LABEL_STEP = 6;
-const LABEL_REACH = [0, 14, 32, 56] as const;
-const LABEL_WRAPS = [90, 56, 30] as const;
+const LABEL_PAD = 3;
+const LABEL_REACH = [0, 14, 30, 46] as const;
+const LABEL_WRAPS = [90, 150, 56, 30] as const;
 
 function validate(data: FlowData): string | undefined {
   const ids = new Set<string>();
@@ -69,6 +70,8 @@ function validate(data: FlowData): string | undefined {
     ids.add(node.id);
   }
   for (const edge of data.edges) {
+    if (edge.from === edge.to)
+      return `edge 的 from 和 to 不能相同（${edge.from} 連到自己，畫不出來）：要表達重做或重試，請改連到另一個節點，或把說明寫進節點文字`;
     if (!ids.has(edge.from)) return `edge 的 from 不是任何 node 的 id：${edge.from}`;
     if (!ids.has(edge.to)) return `edge 的 to 不是任何 node 的 id：${edge.to}`;
   }
@@ -89,16 +92,33 @@ interface Box {
 
 const hits = (a: Box, b: Box): boolean => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
 
+const GAP_EXTRAS = [0, 24, 48, 96] as const;
+
+/** 標籤找不到不壓到別的東西的位置時，把層距加大再排一次，直到都放得下或加到上限。 */
 export function renderFlow(title: string, data: FlowData): string {
   const problem = validate(data);
   if (problem !== undefined) throw new Error(problem);
+  let last = { svg: '', crowded: false };
+  for (const extra of GAP_EXTRAS) {
+    last = layoutFlow(title, data, extra);
+    if (!last.crowded) break;
+  }
+  return last.svg;
+}
+
+function layoutFlow(
+  title: string,
+  data: FlowData,
+  extra: number,
+): { readonly svg: string; readonly crowded: boolean } {
+  let crowded = false;
+  const laneStep = LANE_STEP + extra / 3;
   const horizontal = data.direction === 'right';
 
   const outCount = new Map<string, number>();
   const inCount = new Map<string, number>();
   const outLabelWidth = new Map<string, number>();
   for (const edge of data.edges) {
-    if (edge.from === edge.to) continue;
     outCount.set(edge.from, (outCount.get(edge.from) ?? 0) + 1);
     inCount.set(edge.to, (inCount.get(edge.to) ?? 0) + 1);
     const labelWidth =
@@ -141,7 +161,7 @@ export function renderFlow(title: string, data: FlowData): string {
   const links: Link[] = [];
   const outgoing = new Map<string, string[]>();
   for (const node of data.nodes) outgoing.set(node.id, []);
-  for (const edge of data.edges) if (edge.from !== edge.to) outgoing.get(edge.from)!.push(edge.to);
+  for (const edge of data.edges) outgoing.get(edge.from)!.push(edge.to);
 
   const state = new Map<string, 0 | 1 | 2>();
   const back = new Set<string>();
@@ -158,7 +178,6 @@ export function renderFlow(title: string, data: FlowData): string {
 
   const edgesForLayering: { from: string; to: string }[] = [];
   for (const edge of data.edges) {
-    if (edge.from === edge.to) continue;
     const reversed = back.has(`${edge.from}\u0000${edge.to}`);
     links.push({
       from: reversed ? edge.to : edge.from,
@@ -278,7 +297,7 @@ export function renderFlow(title: string, data: FlowData): string {
     cursor += size;
     if (layer < layerCount - 1) {
       const lanes = lanesPerGap[layer] ?? 0;
-      const gap = STUB + 16 + LANE_STEP * lanes + (horizontal ? 24 : 0);
+      const gap = STUB + 16 + laneStep * lanes + (horizontal ? 24 : 0) + extra;
       gapStart[layer] = cursor;
       gapSize[layer] = gap;
       cursor += gap;
@@ -384,7 +403,7 @@ export function renderFlow(title: string, data: FlowData): string {
     const laneMain = (gap: number): number => {
       const list = lanesAt.get(gap)!;
       const index = list.indexOf(link);
-      return gapStart[gap]! + STUB + index * LANE_STEP;
+      return gapStart[gap]! + STUB + index * laneStep;
     };
     let currentCross = startCross;
     for (let i = 0; i + 1 < link.chain.length; i += 1) {
@@ -406,6 +425,13 @@ export function renderFlow(title: string, data: FlowData): string {
     for (const p of pts) {
       const last = compact[compact.length - 1];
       if (last !== undefined && last[0] === p[0] && last[1] === p[1]) continue;
+      const before = compact[compact.length - 2];
+      if (
+        last !== undefined &&
+        before !== undefined &&
+        ((before[0] === last[0] && last[0] === p[0]) || (before[1] === last[1] && last[1] === p[1]))
+      )
+        compact.pop();
       compact.push(p);
     }
     const d = compact
@@ -424,6 +450,7 @@ export function renderFlow(title: string, data: FlowData): string {
         'marker-end': link.reversed ? undefined : 'url(#arrow)',
         'marker-start': link.reversed ? 'url(#arrow)' : undefined,
         'data-role': 'edge',
+        'data-edge': paths.length,
         'data-from': a.key,
         'data-to': b.key,
       }),
@@ -503,14 +530,20 @@ export function renderFlow(title: string, data: FlowData): string {
     }
   }
   const placedLabels: Box[] = [];
-  for (const { link, pts } of paths) {
+  for (const [edgeIndex, { link, pts }] of paths.entries()) {
     if (link.label === undefined || link.label.length === 0) continue;
+    const pad = (box: Box): Box => ({
+      x0: box.x0 - LABEL_PAD,
+      y0: box.y0 - LABEL_PAD,
+      x1: box.x1 + LABEL_PAD,
+      y1: box.y1 + LABEL_PAD,
+    });
     const free = (box: Box): boolean =>
       box.x0 >= THEME.margin / 2 &&
       box.y0 >= originY &&
-      !nodeBoxes.some((node) => hits(box, node)) &&
-      !segments.some((segment) => hits(box, segment.box)) &&
-      !placedLabels.some((other) => hits(box, other));
+      !nodeBoxes.some((node) => hits(pad(box), node)) &&
+      !segments.some((segment) => hits(pad(box), segment.box)) &&
+      !placedLabels.some((other) => hits(pad(box), other));
     const candidatesFor = (lines: readonly string[], reach = 0): Box[] => {
       const gap = LABEL_GAP + reach;
       const w = maxLineWidth(lines, THEME.smallSize);
@@ -551,18 +584,18 @@ export function renderFlow(title: string, data: FlowData): string {
       }
     }
     if (chosen === undefined) {
-      const w = maxLineWidth(lines, THEME.smallSize);
-      const h = textHeight(lines.length, THEME.smallSize);
-      const edgeRight = Math.max(
-        ...segments.map((segment) => segment.box.x1),
-        ...nodeBoxes.map((node) => node.x1),
-      );
-      const start = Math.max(originY, pts[0]![1]);
-      for (let y = start; chosen === undefined; y += LABEL_STEP) {
-        const box = { x0: edgeRight + 10, y0: y, x1: edgeRight + 10 + w, y1: y + h };
-        if (!placedLabels.some((other) => hits(box, other))) chosen = box;
+      crowded = true;
+      const onlyNodes = (box: Box): boolean =>
+        !nodeBoxes.some((node) => hits(box, node)) && !placedLabels.some((o) => hits(box, o));
+      for (const attempt of [onlyNodes, () => true]) {
+        for (const reach of LABEL_REACH) {
+          chosen = candidatesFor(lines, reach).find(attempt);
+          if (chosen !== undefined) break;
+        }
+        if (chosen !== undefined) break;
       }
     }
+    if (chosen === undefined) continue;
     placedLabels.push(chosen);
     labelRight = Math.max(labelRight, chosen.x1);
     labelBottom = Math.max(labelBottom, chosen.y1);
@@ -570,6 +603,7 @@ export function renderFlow(title: string, data: FlowData): string {
       text(lines, chosen.x0, chosen.y0 + THEME.smallSize, {
         size: THEME.smallSize,
         fill: THEME.muted,
+        edge: edgeIndex,
       }),
     );
   }
@@ -591,10 +625,11 @@ export function renderFlow(title: string, data: FlowData): string {
       el('path', { d: 'M0 1 L9 5 L0 9 z', fill: THEME.line }),
     ),
   );
-  return frame(
+  const svg = frame(
     title,
     Math.max(width, labelRight + THEME.margin),
     Math.max(height, labelBottom + THEME.margin),
     defs + edgeSvg.join('') + nodeSvg.join('') + labelSvg.join(''),
   );
+  return { svg, crowded };
 }

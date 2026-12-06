@@ -11,7 +11,8 @@ export interface LayoutViolation {
     | 'text-outside-box'
     | 'text-outside-canvas'
     | 'line-through-text'
-    | 'text-overlap';
+    | 'text-overlap'
+    | 'label-far-from-edge';
   readonly detail: string;
 }
 
@@ -25,9 +26,12 @@ interface Box {
 interface TextBox extends Box {
   readonly content: string;
   readonly size: number;
+  readonly edge?: number;
 }
 
 const MIN_FONT = 11;
+/** 邊標籤的框離自己那條邊最遠能多遠（px）；超過讀圖的人就看不出它在說哪條線。 */
+const MAX_LABEL_DISTANCE = 56;
 const WIDE = /[ᄀ-ᇿ⺀-鿿가-퟿豈-﫿＀-￯]/;
 
 function estimate(line: string, size: number): number {
@@ -73,7 +77,10 @@ function parseTexts(svg: string): TextBox[] {
       x1 = Math.max(x1, left + w);
     }
     if (lines.length === 0) continue;
+    const edgeAttr =
+      attr(attrs, 'data-role') === 'edge-label' ? attr(attrs, 'data-edge') : undefined;
     out.push({
+      ...(edgeAttr === undefined ? {} : { edge: Number(edgeAttr) }),
       x0,
       x1,
       y0: y - size * 0.85,
@@ -114,8 +121,8 @@ function parseShapeBox(source: string): Box | undefined {
 
 type Segment = readonly [number, number, number, number];
 
-function parseSegments(svg: string): { segs: Segment[]; role: string }[] {
-  const out: { segs: Segment[]; role: string }[] = [];
+function parseSegments(svg: string): { segs: Segment[]; role: string; edge?: number }[] {
+  const out: { segs: Segment[]; role: string; edge?: number }[] = [];
   for (const match of svg.matchAll(/<line\b([^>]*)\/>/g)) {
     const role = attr(match[1]!, 'data-role') ?? 'line';
     if (role === 'grid') continue;
@@ -143,7 +150,8 @@ function parseSegments(svg: string): { segs: Segment[]; role: string }[] {
         segs.push([prev[0], prev[1], point[0], point[1]]);
       prev = point;
     }
-    out.push({ role, segs });
+    const edge = attr(match[1]!, 'data-edge');
+    out.push({ role, segs, ...(edge === undefined ? {} : { edge: Number(edge) }) });
   }
   return out;
 }
@@ -162,6 +170,21 @@ function segmentHitsBox(seg: Segment, box: Box): boolean {
     if (x >= box.x0 && x <= box.x1 && y >= box.y0 && y <= box.y1) return true;
   }
   return false;
+}
+
+function distanceToSegment(seg: Segment, box: Box): number {
+  const [x0, y0, x1, y1] = seg;
+  let best = Infinity;
+  const steps = 48;
+  for (let i = 0; i <= steps; i += 1) {
+    const t = i / steps;
+    const x = x0 + (x1 - x0) * t;
+    const y = y0 + (y1 - y0) * t;
+    const dx = Math.max(box.x0 - x, 0, x - box.x1);
+    const dy = Math.max(box.y0 - y, 0, y - box.y1);
+    best = Math.min(best, Math.hypot(dx, dy));
+  }
+  return best;
 }
 
 const overlaps = (a: Box, b: Box): boolean =>
@@ -196,6 +219,18 @@ export function checkLayout(svg: string): LayoutViolation[] {
       if (line.segs.some((seg) => segmentHitsBox(seg, t))) {
         violations.push({ rule: 'line-through-text', detail: `${line.role} 穿過「${t.content}」` });
       }
+    }
+  }
+  for (const t of texts) {
+    if (t.edge === undefined) continue;
+    const own = lines.find((line) => line.role === 'edge' && line.edge === t.edge);
+    if (own === undefined) continue;
+    const distance = Math.min(...own.segs.map((seg) => distanceToSegment(seg, t)));
+    if (distance > MAX_LABEL_DISTANCE) {
+      violations.push({
+        rule: 'label-far-from-edge',
+        detail: `邊的標籤「${t.content}」離自己的邊 ${Math.round(distance)}px，讀圖的人看不出它說哪一條`,
+      });
     }
   }
   for (let i = 0; i < texts.length; i += 1) {
