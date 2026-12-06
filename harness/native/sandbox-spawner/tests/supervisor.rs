@@ -117,6 +117,14 @@ impl Default for Options {
     }
 }
 
+/// 其餘照預設、只多給監督行程參數的 [`Harness`]。
+fn harness_with(extra: Vec<&'static str>) -> Harness {
+    Harness::start(Options {
+        extra,
+        ..Options::default()
+    })
+}
+
 struct Harness {
     child: Child,
     listener: UnixListener,
@@ -1000,10 +1008,7 @@ fn supervisor_stderr(h: &Harness) -> String {
 /// 邊界：4000 警告、4001 與預設不警告；警告的那個照常起得來。
 #[test]
 fn a_small_stall_ms_warns_at_startup_and_still_starts() {
-    let mut small = Harness::start(Options {
-        extra: vec!["--stall-ms", "4000"],
-        ..Options::default()
-    });
+    let mut small = harness_with(vec!["--stall-ms", "4000"]);
     assert!(
         supervisor_stderr(&small).contains("--stall-ms 4000 "),
         "{}",
@@ -1018,10 +1023,7 @@ fn a_small_stall_ms_warns_at_startup_and_still_starts() {
         "{}",
         supervisor_stderr(&plain)
     );
-    let mut large = Harness::start(Options {
-        extra: vec!["--stall-ms", "4001"],
-        ..Options::default()
-    });
+    let mut large = harness_with(vec!["--stall-ms", "4001"]);
     large.up("w,large-stall");
     assert!(!supervisor_stderr(&large).contains("--stall-ms"));
     kill(plain.pid(), libc::SIGTERM);
@@ -1065,10 +1067,7 @@ fn heap_message_still_in_the_pipe_at_exit_is_read() {
 
 #[test]
 fn rss_over_the_limit_is_memory_and_spares_the_others() {
-    let mut h = Harness::start(Options {
-        extra: vec!["--rss-limit-mb", "64", "--rss-poll-ms", "50"],
-        ..Options::default()
-    });
+    let mut h = harness_with(vec!["--rss-limit-mb", "64", "--rss-poll-ms", "50"]);
     let small = h.up("small");
     assert_eq!(h.down("big,alloc:200"), DeathCause::Memory);
     let line = h.audit_line("\"thread\":\"big,alloc:200\"");
@@ -1153,19 +1152,16 @@ fn audit_number(line: &str, key: &str) -> u64 {
 #[test]
 fn reports_stopping_after_bind_is_stalled() {
     // RSS 輪詢放到一分鐘：只有 stall 的期限會叫醒 poll。兩段寬限各 5 s：走拆除梯度的話 down 要 10 s 後才到。
-    let mut h = Harness::start(Options {
-        extra: vec![
-            "--stall-ms",
-            "300",
-            "--rss-poll-ms",
-            "60000",
-            "--eof-grace-ms",
-            "5000",
-            "--term-grace-ms",
-            "5000",
-        ],
-        ..Options::default()
-    });
+    let mut h = harness_with(vec![
+        "--stall-ms",
+        "300",
+        "--rss-poll-ms",
+        "60000",
+        "--eof-grace-ms",
+        "5000",
+        "--term-grace-ms",
+        "5000",
+    ]);
     h.up("x,ignore-term,hang");
     let silent_since = Instant::now();
     assert_eq!(h.down_of("x,ignore-term,hang"), DeathCause::Stalled);
@@ -1181,10 +1177,7 @@ fn reports_stopping_after_bind_is_stalled() {
 
 #[test]
 fn a_silence_shorter_than_the_limit_is_not_stalled() {
-    let mut h = Harness::start(Options {
-        extra: vec!["--stall-ms", "1500"],
-        ..Options::default()
-    });
+    let mut h = harness_with(vec!["--stall-ms", "1500"]);
     let socket = h.up("q,silent:600");
     // 沉默過去之後還是同一個行程。
     assert!(wait_until(|| log(&socket).len() >= 2));
@@ -1221,10 +1214,7 @@ fn throttle(stop_ms: &'static str) -> Vec<&'static str> {
 
 #[test]
 fn a_silent_spinning_leader_is_held_until_it_speaks_again() {
-    let mut h = Harness::start(Options {
-        extra: throttle("75"),
-        ..Options::default()
-    });
+    let mut h = harness_with(throttle("75"));
     let socket = h.up("s,spin:2000");
     let pid = logged_pid(&socket, "pid");
     assert!(
@@ -1245,10 +1235,7 @@ fn a_silent_spinning_leader_is_held_until_it_speaks_again() {
 #[test]
 fn a_silent_sleeping_leader_is_not_held() {
     // execSync 那類：事件迴圈睡著等，不吃 CPU。
-    let mut h = Harness::start(Options {
-        extra: throttle("75"),
-        ..Options::default()
-    });
+    let mut h = harness_with(throttle("75"));
     let socket = h.up("q,silent:1500");
     let pid = logged_pid(&socket, "pid");
     let until = Instant::now() + Duration::from_millis(1_500);
@@ -1268,10 +1255,7 @@ fn while_held_stalled_only_counts_the_time_it_was_let_run() {
     // 沉默 300 ms 起壓、只放四分之一：要放它跑滿 1 s 才判 stalled，牆鐘約 300 + 700 × 4 ≈ 3.1 s。不壓的話 1 s 就殺。
     let mut extra = throttle("75");
     extra.extend(["--stall-ms", "1000"]);
-    let mut h = Harness::start(Options {
-        extra,
-        ..Options::default()
-    });
+    let mut h = harness_with(extra);
     h.up("x,spin:0");
     let silent_since = Instant::now();
     assert_eq!(h.down_of("x,spin:0"), DeathCause::Stalled);
@@ -1285,10 +1269,7 @@ fn while_held_stalled_only_counts_the_time_it_was_let_run() {
 #[test]
 fn sigkilled_supervisor_while_holding_leaves_nothing_stopped() {
     // 停的那段拉到一分鐘：送 SIGKILL 時 leader 一定是停住的。
-    let mut h = Harness::start(Options {
-        extra: throttle("60000"),
-        ..Options::default()
-    });
+    let mut h = harness_with(throttle("60000"));
     let socket = h.up("o,grandchild,spin:0");
     let (pid, grandchild) = (
         logged_pid(&socket, "pid"),
@@ -1327,10 +1308,7 @@ fn teardown_lets_a_held_leader_run_first() {
 #[test]
 fn drain_lets_a_held_leader_run_first() {
     // 開頭的 `idle:0` 讓 release 當場送 `drain`；空轉的它不會回答，但不能停在那裡。
-    let mut h = Harness::start(Options {
-        extra: throttle("60000"),
-        ..Options::default()
-    });
+    let mut h = harness_with(throttle("60000"));
     let socket = h.up_read_only("d,idle:0,spin:0");
     let pid = logged_pid(&socket, "pid");
     assert!(wait_until(|| state(pid) == Some('T')));
@@ -1376,10 +1354,7 @@ fn a_whole_tree_frozen_past_the_limit_is_not_stalled() {
     // RSS 輪詢放到一分鐘：計時器只剩 stall 的期限與它的四分之一。
     // stall 取 2 秒：監督行程醒來把沉默歸零之後，到 a 恢復並送出第一次心跳之前，這段延遲要短於 stall。
     // 它含測試執行緒送出 SIGCONT 與 a 被排到的時間，忙的機器上可以到幾百毫秒。
-    let mut h = Harness::start(Options {
-        extra: vec!["--stall-ms", "2000", "--rss-poll-ms", "60000"],
-        ..Options::default()
-    });
+    let mut h = harness_with(vec!["--stall-ms", "2000", "--rss-poll-ms", "60000"]);
     let socket = h.up("a");
     let a = logged_pid(&socket, "pid");
     kill(h.pid(), libc::SIGSTOP);
@@ -1405,10 +1380,7 @@ fn a_whole_tree_frozen_past_the_limit_is_not_stalled() {
 /// 監督行程沒停住過時，卡死的照樣在 stall 到期後不久被殺，而且不會把自己判成停住過（判了就會把沉默歸零，卡死的要多等）。
 #[test]
 fn a_stalled_one_is_killed_on_time_without_the_supervisor_judging_itself_stopped() {
-    let mut h = Harness::start(Options {
-        extra: vec!["--stall-ms", "2000", "--rss-poll-ms", "60000"],
-        ..Options::default()
-    });
+    let mut h = harness_with(vec!["--stall-ms", "2000", "--rss-poll-ms", "60000"]);
     h.up("x,hang");
     let silent_since = Instant::now();
     assert_eq!(h.down_of("x,hang"), DeathCause::Stalled);
@@ -1521,10 +1493,7 @@ fn saw_drain(socket: &Path) -> bool {
 
 #[test]
 fn full_with_nothing_idle_answers_capacity() {
-    let mut h = Harness::start(Options {
-        extra: vec!["--capacity", "1"],
-        ..Options::default()
-    });
+    let mut h = harness_with(vec!["--capacity", "1"]);
     let a = h.up("a");
     h.ensure("b");
     assert_eq!(h.event(), capacity("b", 1, 1));
@@ -1537,10 +1506,7 @@ fn full_with_nothing_idle_answers_capacity() {
 
 #[test]
 fn full_evicts_the_longest_idle_and_then_starts_the_waiting_thread() {
-    let mut h = Harness::start(Options {
-        extra: vec!["--capacity", "2"],
-        ..Options::default()
-    });
+    let mut h = harness_with(vec!["--capacity", "2"]);
     let old = h.up("old,idle:5000");
     let new = h.up("new,idle:1000");
     h.ensure("c");
@@ -1558,10 +1524,7 @@ fn full_evicts_the_longest_idle_and_then_starts_the_waiting_thread() {
 
 #[test]
 fn the_one_idle_longest_goes_first_not_the_one_started_first() {
-    let mut h = Harness::start(Options {
-        extra: vec!["--capacity", "2"],
-        ..Options::default()
-    });
+    let mut h = harness_with(vec!["--capacity", "2"]);
     let early = h.up("early,wait-go,idle:0");
     let late = h.up("late,idle:0");
     assert!(wait_until(|| log(&late).contains(&"idle".to_string())));
@@ -1576,10 +1539,7 @@ fn the_one_idle_longest_goes_first_not_the_one_started_first() {
 
 #[test]
 fn read_only_is_evicted_before_a_longer_idle_run() {
-    let mut h = Harness::start(Options {
-        extra: vec!["--capacity", "2"],
-        ..Options::default()
-    });
+    let mut h = harness_with(vec!["--capacity", "2"]);
     let run = h.up("run,idle:60000");
     h.up_read_only("ro,idle:10");
     h.ensure("c");
@@ -1589,10 +1549,7 @@ fn read_only_is_evicted_before_a_longer_idle_run() {
 
 #[test]
 fn ensure_hitting_an_idle_conversation_moves_it_to_the_back_of_the_queue() {
-    let mut h = Harness::start(Options {
-        extra: vec!["--capacity", "2"],
-        ..Options::default()
-    });
+    let mut h = harness_with(vec!["--capacity", "2"]);
     h.up("a,idle:5000");
     h.up("b,idle:1000");
     // 剛被要過的 a 不再是閒置最久的。
@@ -1603,10 +1560,7 @@ fn ensure_hitting_an_idle_conversation_moves_it_to_the_back_of_the_queue() {
 
 #[test]
 fn busy_answer_to_drain_keeps_it_and_answers_capacity() {
-    let mut h = Harness::start(Options {
-        extra: vec!["--capacity", "1"],
-        ..Options::default()
-    });
+    let mut h = harness_with(vec!["--capacity", "1"]);
     let a = h.up("a,idle:1000,busy-on-drain");
     h.ensure("b");
     assert_eq!(h.event(), capacity("b", 1, 1));
@@ -1616,10 +1570,7 @@ fn busy_answer_to_drain_keeps_it_and_answers_capacity() {
 
 #[test]
 fn unanswered_drain_times_out_as_not_idle() {
-    let mut h = Harness::start(Options {
-        extra: vec!["--capacity", "1", "--drain-timeout-ms", "300"],
-        ..Options::default()
-    });
+    let mut h = harness_with(vec!["--capacity", "1", "--drain-timeout-ms", "300"]);
     let a = h.up("a,idle:1000,ignore-drain");
     h.ensure("b");
     assert_eq!(h.event(), capacity("b", 1, 1));
@@ -1634,10 +1585,7 @@ fn unanswered_drain_times_out_as_not_idle() {
 
 #[test]
 fn ensure_while_waiting_for_the_drain_answer_gets_up_when_it_stays() {
-    let mut h = Harness::start(Options {
-        extra: vec!["--capacity", "1", "--drain-timeout-ms", "500"],
-        ..Options::default()
-    });
+    let mut h = harness_with(vec!["--capacity", "1", "--drain-timeout-ms", "500"]);
     let a = h.up("a,idle:1000,ignore-drain");
     h.ensure("b");
     assert!(saw_drain(&a));
@@ -1656,10 +1604,7 @@ fn ensure_while_waiting_for_the_drain_answer_gets_up_when_it_stays() {
 
 #[test]
 fn idle_past_the_limit_is_evicted() {
-    let mut h = Harness::start(Options {
-        extra: vec!["--idle-ms", "300"],
-        ..Options::default()
-    });
+    let mut h = harness_with(vec!["--idle-ms", "300"]);
     let socket = h.up("a,idle:0");
     assert_eq!(h.down_of("a,idle:0"), DeathCause::Evicted);
     assert!(drain_then_eof(&socket), "{:?}", log(&socket));
@@ -1667,10 +1612,7 @@ fn idle_past_the_limit_is_evicted() {
 
 #[test]
 fn read_only_uses_the_short_idle_limit_until_it_runs_a_turn() {
-    let mut h = Harness::start(Options {
-        extra: vec!["--idle-ms", "0", "--read-only-idle-ms", "400"],
-        ..Options::default()
-    });
+    let mut h = harness_with(vec!["--idle-ms", "0", "--read-only-idle-ms", "400"]);
     let run = h.up("run,idle:0");
     let turned = h.up_read_only("turned,turn,idle:0");
     let asked = h.up_read_only("asked,idle:0");
@@ -1702,10 +1644,7 @@ fn release_drains_now_if_idle_or_once_it_becomes_idle() {
 
 #[test]
 fn release_leaves_one_turned_into_a_run_to_the_idle_limit() {
-    let mut h = Harness::start(Options {
-        extra: vec!["--idle-ms", "1500"],
-        ..Options::default()
-    });
+    let mut h = harness_with(vec!["--idle-ms", "1500"]);
     let turned = h.up_read_only("turned,turn,idle:0");
     // release 走前台的 fd、`turn(begin)` 走對話行程的管線，兩邊沒有先後保證：等它送完後面的 `idle`，再留一點時間讓監督行程讀到。沒讀到就送 release，走的是記著再作廢那條，
     // 這支就不再釘住「轉成一般的不理」。
@@ -1738,10 +1677,7 @@ fn release_before_a_turn_is_dropped_once_it_turns_into_a_run() {
 
 #[test]
 fn warm_pool_is_ready_before_ensure_and_refilled() {
-    let mut h = Harness::start(Options {
-        extra: vec!["--warm", "1", "--stall-ms", "300"],
-        ..Options::default()
-    });
+    let mut h = harness_with(vec!["--warm", "1", "--stall-ms", "300"]);
     let first = h.dir.join("run/c1.sock");
     assert!(wait_until(|| log(&first).len() == 1), "預熱的行程沒起來");
     // 預熱池裡的還沒綁、不送心跳，超過 stall 也不能被殺。
@@ -1755,10 +1691,7 @@ fn warm_pool_is_ready_before_ensure_and_refilled() {
 
 #[test]
 fn warm_pool_counts_against_capacity() {
-    let mut h = Harness::start(Options {
-        extra: vec!["--warm", "1", "--capacity", "2"],
-        ..Options::default()
-    });
+    let mut h = harness_with(vec!["--warm", "1", "--capacity", "2"]);
     assert!(wait_until(|| log(&h.dir.join("run/c1.sock")).len() == 1));
     h.up("a");
     assert!(wait_until(|| log(&h.dir.join("run/c2.sock")).len() == 1));
@@ -1939,10 +1872,7 @@ fn a_failing_pair_is_turned_away_within_the_window() {
 /// 一條 thread 在窗裡，別條 thread 照常起、照常 `up`。
 #[test]
 fn a_thread_in_the_window_does_not_hold_back_the_others() {
-    let mut h = Harness::start(Options {
-        extra: vec!["--front-restart-ms", "1500"],
-        ..Options::default()
-    });
+    let mut h = harness_with(vec!["--front-restart-ms", "1500"]);
     for _ in 0..2 {
         h.ensure("x,exit:3");
         assert_eq!(h.down_of("x,exit:3"), DeathCause::Crash);
@@ -1961,10 +1891,7 @@ fn a_thread_in_the_window_does_not_hold_back_the_others() {
 
 #[test]
 fn stats_counts_live_warm_rss_and_deaths() {
-    let mut h = Harness::start(Options {
-        extra: vec!["--warm", "1", "--stats-ms", "200"],
-        ..Options::default()
-    });
+    let mut h = harness_with(vec!["--warm", "1", "--stats-ms", "200"]);
     h.ensure("a");
     h.ensure("x,exit:3");
     let deadline = Instant::now() + WAIT;
@@ -1987,10 +1914,7 @@ fn stats_counts_live_warm_rss_and_deaths() {
 
 #[test]
 fn pending_threads_are_answered_with_shutdown() {
-    let mut h = Harness::start(Options {
-        extra: vec!["--capacity", "1", "--drain-timeout-ms", "60000"],
-        ..Options::default()
-    });
+    let mut h = harness_with(vec!["--capacity", "1", "--drain-timeout-ms", "60000"]);
     let a = h.up("a,idle:1000,ignore-drain");
     h.ensure("b");
     assert!(saw_drain(&a));
@@ -2014,10 +1938,7 @@ fn pending_threads_are_answered_with_shutdown() {
 
 #[test]
 fn ensure_while_waiting_for_the_drain_answer_is_answered_when_it_drains() {
-    let mut h = Harness::start(Options {
-        extra: vec!["--capacity", "1"],
-        ..Options::default()
-    });
+    let mut h = harness_with(vec!["--capacity", "1"]);
     let a = h.up("a,idle:1000,slow-drain:300");
     h.ensure("b");
     assert!(saw_drain(&a), "{:?} {}", log(&a), supervisor_stderr(&h));
@@ -2048,10 +1969,7 @@ fn ensure_while_waiting_for_the_drain_answer_and_another_ends(
     answer: &str,
 ) -> (Harness, PathBuf, String) {
     let thread = format!("a,idle:1000,slow-drain:800{answer}");
-    let mut h = Harness::start(Options {
-        extra: vec!["--capacity", "2"],
-        ..Options::default()
-    });
+    let mut h = harness_with(vec!["--capacity", "2"]);
     let a = h.up_read_only(&thread);
     let b = h.up("b,wait-go,exit:3");
     h.release(&thread);
@@ -2093,10 +2011,7 @@ fn a_thread_waiting_for_its_drain_answer_gets_a_new_one_only_after_it_is_down() 
 #[test]
 fn ensure_run_while_waiting_for_the_drain_answer_opens_the_new_one_as_a_run() {
     // 只讀的照時限送 `drain`，一般的不照時間送：新行程有沒有被送 `drain`，就看出它是哪種開啟。
-    let mut h = Harness::start(Options {
-        extra: vec!["--idle-ms", "0", "--read-only-idle-ms", "300"],
-        ..Options::default()
-    });
+    let mut h = harness_with(vec!["--idle-ms", "0", "--read-only-idle-ms", "300"]);
     let thread = "a,idle:0,slow-drain:800";
     let old = h.up_read_only(thread);
     assert!(saw_drain(&old));
@@ -2190,10 +2105,7 @@ fn ensure_while_it_is_stopping_is_answered_capacity_when_the_slot_went_to_anothe
 
 #[test]
 fn release_while_waiting_for_the_drain_answer_is_kept_after_busy() {
-    let mut h = Harness::start(Options {
-        extra: vec!["--capacity", "1"],
-        ..Options::default()
-    });
+    let mut h = harness_with(vec!["--capacity", "1"]);
     let thread = "a,idle:1000,slow-drain:500,busy-then-idle";
     let a = h.up_read_only(thread);
     h.ensure("b");
@@ -2206,10 +2118,7 @@ fn release_while_waiting_for_the_drain_answer_is_kept_after_busy() {
 
 #[test]
 fn a_thread_waiting_for_its_drain_answer_is_not_answered_capacity() {
-    let mut h = Harness::start(Options {
-        extra: vec!["--capacity", "2"],
-        ..Options::default()
-    });
+    let mut h = harness_with(vec!["--capacity", "2"]);
     let thread = "a,idle:1000,slow-drain:800,busy-on-drain";
     let a = h.up(thread);
     h.up("x");
@@ -2235,10 +2144,7 @@ fn a_thread_waiting_for_its_drain_answer_is_not_answered_capacity() {
 
 #[test]
 fn shutdown_answers_a_thread_waiting_for_its_drain_answer_once() {
-    let mut h = Harness::start(Options {
-        extra: vec!["--capacity", "2", "--drain-timeout-ms", "60000"],
-        ..Options::default()
-    });
+    let mut h = harness_with(vec!["--capacity", "2", "--drain-timeout-ms", "60000"]);
     let thread = "a,idle:1000,ignore-drain";
     let a = h.up(thread);
     let x = h.up("x");
