@@ -1,22 +1,3 @@
-/**
- * 帳號登入會話：一次登入一筆，住在前台行程的記憶體裡；cookie 只帶帳號 id 與這次登入的 id。
- *
- * - **會話表**：鍵是登入 id（16 bytes 隨機），值是 `{ accountId, issuedAt, lastSeen, mustChangePassword }`。閒置逾時、登入最長時間、登出作廢、
- *   改密碼時作廢同一個帳號的其他登入，都只有這張表一個擁有者。**serve 重開，所有人要重登**（可逆的預設；cookie 簽章的密鑰還在，但表是空的，
- *   cookie 對不到任何登入）。
- * - **cookie**：`a1.<body>.<HMAC-SHA256>`，body 是 `{ version, kind: 'account', authority, accountId, loginId, issuedAt, expiresAt }`。
- *   屬性照 `browser-auth.ts` 的 token cookie：`HttpOnly`、`SameSite=Strict`、`Path=/`、host-only、authority 綁進簽章；名字是另一個前綴，
- *   跟 token 換到的 cookie、嵌入 cookie 並存。
- * - **簽章分域**：簽章用瀏覽器會話那一把密鑰衍生出的帳號專用子鑰（同 `embed/session.ts`），版本標籤也不同（`a1`，token cookie 是 `v1`）。
- *   客戶端可以把任何 cookie 的值放到任何名字底下，所以兩邊都不能互相驗過：帳號 cookie 放在 token cookie 的名字下，標籤與簽章都對不上，驗不過，
- *   不會變成擁有者。
- * - **每次驗都回頭問帳號簿**：帳號不在了、被停用、或是閒置停用，這次登入立刻失效；角色取帳號簿現在的值。
- * - **必須改密碼的登入**：{@link LoginSessions.resolve} 照樣認得它（改密碼與登出要靠它認人），
- *   但 {@link LoginSessions.authenticate} 不給身分，所以其他路由一律當作沒登入。
- *
- * @module
- */
-
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 
 import {
@@ -37,16 +18,13 @@ const COOKIE_PAYLOAD_VERSION = 1;
 const KEY_LABEL = 'nexus-account-session-cookie-v1';
 const LOGIN_ID_BYTES = 16;
 const LOGIN_ID_PATTERN = /^[A-Za-z0-9_-]{22}$/u;
-/** 一台 serve 同時開著的登入上限：擋住有人重複登入把記憶體撐大。 */
 export const MAX_OPEN_LOGINS = 10_000;
 
-/** 設定值（`settings/account-session.ts`）換成毫秒。 */
 export interface LoginSessionLimits {
   readonly idleTimeoutMinutes: number;
   readonly maxSessionHours: number;
 }
 
-/** 會話要回頭問的帳號簿（`AccountStore` 的子集）。 */
 export interface AccountLookup {
   get(id: string): Account | undefined;
   isDisabled(id: string): boolean;
@@ -70,7 +48,6 @@ interface CookiePayload {
   readonly expiresAt: number;
 }
 
-/** 驗過的一次登入。 */
 export interface ResolvedLogin {
   readonly accountId: string;
   readonly role: AccountRole;
@@ -92,9 +69,6 @@ export class LoginSessions {
 
   /**
    * @param secret - 瀏覽器會話密鑰（32 bytes，`browser-session-secret.ts`）；這裡只用它衍生的子鑰。
-   * @param limits - 閒置逾時與登入最長時間。
-   * @param accounts - 帳號簿。
-   * @param now - 現在幾點；測試換成假時鐘。
    */
   constructor(
     secret: Buffer,
@@ -113,16 +87,11 @@ export class LoginSessions {
     return createHmac('sha256', this.#key).update(body).digest();
   }
 
-  /** 現在開著的登入數。 */
   get size(): number {
     return this.#logins.size;
   }
 
   /**
-   * 開一次登入。
-   *
-   * @param authority - 請求的 `Host`（`requestAuthority`）。
-   * @param secure - 這個 listener 走 TLS 就加 `Secure`。
    * @returns `Set-Cookie` 的值與這次登入的 id；表滿了回 `undefined`。
    */
   issue(
@@ -160,7 +129,6 @@ export class LoginSessions {
     };
   }
 
-  /** 讓瀏覽器丟掉 cookie 的 `Set-Cookie`（登出用）。 */
   clearCookie(authority: string, secure: boolean): string {
     return `${cookieName(authority)}=; Max-Age=0; Path=/; Expires=${new Date(0).toUTCString()}; HttpOnly; SameSite=Strict${secure ? '; Secure' : ''}`;
   }
@@ -216,7 +184,6 @@ export class LoginSessions {
     };
   }
 
-  /** 作廢一次登入（登出）。 */
   revoke(loginId: string): void {
     this.#logins.delete(loginId);
   }
@@ -258,7 +225,6 @@ export class LoginSessions {
     return decoded as unknown as CookiePayload;
   }
 
-  /** 順手清掉過期與閒置過頭的登入：表裡只有還活著的。 */
   #sweep(now: number): void {
     for (const [loginId, login] of this.#logins) {
       if (now >= login.issuedAt + this.#maxAgeMs || now - login.lastSeen >= this.#idleMs) {

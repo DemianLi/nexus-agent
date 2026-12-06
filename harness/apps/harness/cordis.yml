@@ -521,7 +521,6 @@
 # 帳號密碼登入的會話與帳號規則。**這兩列只講設定，值在起動期解一次、改了要重啟。**
 # - `account-policy`（`src/settings/account-policy.ts`）：密碼最短長度、不可與最近幾次相同、連續失敗幾次鎖幾分鐘、符記時效、閒置幾天停用、scrypt 成本。
 # - `account-session`（`src/settings/account-session.ts`）：登入的閒置逾時（分）、登入最長時間（小時）、登入端點每個時間窗最多幾次嘗試。
-# 數值是可逆的預設，待 operator 核。patch 是整份替換 `config`，沒寫的格回到預設值。
 # **兩列都是必掛的**：設定寫壞了整個起不來，同 `browser-session`。
 - id: account-policy
   name: '#settings/account-policy'

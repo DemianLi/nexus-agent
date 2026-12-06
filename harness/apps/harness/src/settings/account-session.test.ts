@@ -1,7 +1,3 @@
-/**
- * 帳號登入會話設定：預設值與嚴格欄位。
- */
-
 import { describe, expect, it } from 'vitest';
 
 import { accountSessionConfigSchema, accountSessionPlugin } from './account-session.js';

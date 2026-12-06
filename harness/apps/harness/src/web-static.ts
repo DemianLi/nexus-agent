@@ -7,7 +7,7 @@
  * - 解出來的路徑跑出 `dist` 回 403；
  * - `/` 與 `/index.html` 先過 `BrowserAuth.authorizeIndex`——換 token、驗 cookie，都在讀 index 之前；
  * - `/login` 是登入頁，沒登入也給（讀 `dist/login.html`；沒有就 404，頁面本身是 web 那一側的事）；
- * - 其他檔案公開（登入頁的資源也在裡面；這是 `develop` 一直以來的樣子，帳號登入沒有放寬它），依副檔名給 content-type；不存在、是目錄、路徑中間不是目錄回 404。
+ * - 其他檔案公開，依副檔名給 content-type；不存在、是目錄、路徑中間不是目錄回 404。
  *
  * **dist 存不存在在請求當下才判**：沒 build 的時候 serve 照樣起得來，index 回 404。
  *
@@ -21,7 +21,6 @@ import type { BrowserAuth } from './browser-auth.js';
 
 const HTML_MIME = 'text/html; charset=utf-8';
 
-/** 沒登入也給的登入頁：網址與它在 `dist` 底下的檔名。 */
 const LOGIN_PAGE_PATH = '/login';
 const LOGIN_PAGE_FILE = 'login.html';
 

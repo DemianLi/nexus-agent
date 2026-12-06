@@ -1,24 +1,3 @@
-/**
- * 帳號密碼登入的四條端點，全部 `POST`、本文 JSON：
- *
- * | 路徑 | 本文 | 做什麼 |
- * | --- | --- | --- |
- * | `/auth/login` | `{ id, password }` | 帳號密碼換登入 cookie |
- * | `/auth/token-login` | `{ id, token }` | 管理員發的重設符記換登入 cookie；進來的登入處在「必須改密碼」 |
- * | `/auth/password` | `{ password }` | 用**登入 cookie 認出來的帳號**設新密碼；不收本文裡的帳號 id |
- * | `/auth/logout` | `{}` | 讓這次登入作廢，丟掉 cookie |
- *
- * 這四條是沒登入也打得到的全部（連同登入頁的靜態檔，見 `web-static.ts`）；其他路由沒登入一律 401。
- *
- * - **信任圍欄在最前面**（`request-trust.ts`），跟 wire 同一道；不像探針排在圍欄前。
- * - **登入失敗只有一種回應**：密碼錯、帳號不存在、帳號停用、鎖定中，狀態碼、標頭、本文一字不差（`401 unauthorized`）。真正的原因只進稽核。
- *   速率限制擋下來的是另一種（`429`）：它跟帳號無關，只說「現在不收」。
- * - **稽核先寫、cookie 後發**：寫不進稽核就 500、不發 cookie，登入作廢（`account-audit.ts`）。
- * - **稽核與回應都不帶密碼、符記、cookie 值**；本文不對時回的只有原因代號，不回聲本文。
- *
- * @module
- */
-
 import { json, plain, readJsonObject } from '../embed/http.js';
 import { requestAuthority } from '../browser-auth.js';
 import { isTrustedWireRequest } from '../request-trust.js';
@@ -39,7 +18,6 @@ const AUTH_PATHS: ReadonlySet<string> = new Set([
   LOGOUT_PATH,
 ]);
 
-/** 這個路徑是不是帳號登入的端點（`serve-run.ts` 的 `routeBySurface` 用它分流）。 */
 export function isAccountAuthPath(pathname: string): boolean {
   return AUTH_PATHS.has(pathname);
 }
@@ -55,13 +33,10 @@ export interface AccountRoutesOptions {
   readonly trustedHosts?: readonly string[];
   readonly bindHost?: string;
   readonly scheme?: 'http:' | 'https:';
-  /** 稽核寫不進去時的去處（伺服器日誌）。 */
   readonly warn?: (line: string) => void;
 }
 
-/** 帳號登入端點的處理器。 */
 export interface AccountRoutes {
-  /** 只會收到 {@link isAccountAuthPath} 的請求。 */
   handle(request: Request): Promise<Response>;
 }
 
@@ -73,7 +48,6 @@ function isField(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= MAX_FIELD_LENGTH;
 }
 
-/** 只收剛好這幾個字串欄位。 */
 async function readFields<const K extends string>(
   request: Request,
   keys: readonly K[],
@@ -96,7 +70,6 @@ export function createAccountRoutes(options: AccountRoutesOptions): AccountRoute
   const warn = options.warn ?? (() => undefined);
   const secure = options.scheme === 'https:';
 
-  /** 寫稽核；寫不進去回 `false`（呼叫端照 500）。 */
   async function write(record: AccountAuditRecord): Promise<boolean> {
     try {
       await audit.record(record);
@@ -113,7 +86,7 @@ export function createAccountRoutes(options: AccountRoutesOptions): AccountRoute
       if (decision.firstRejection) {
         await write({ event: 'login', outcome: 'failure', method, reason: 'rate_limited' });
       }
-      return plain(429, 'too many attempts', { 'retry-after': '60' });
+      return plain(429, 'too many attempts', { 'retry-after': String(limiter.windowSeconds) });
     }
     const secretKey = method === 'password' ? 'password' : 'token';
     const fields = await readFields(request, ['id', secretKey] as const);

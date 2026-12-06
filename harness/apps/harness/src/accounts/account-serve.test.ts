@@ -1,10 +1,3 @@
-/**
- * 帳號密碼登入**從 `runServe` 起量**：命令列子指令建第一個帳號 → 起 serve → 帳號登入 → 打 wire → 登出，
- * 加上沒登入時放行的範圍與 token 並存。單一行程與 per-thread（`NEXUS_E2E_PROCESS_MODEL`）兩種都量。
- *
- * **零憑證、零外部連線**：模型是腳本。
- */
-
 import { chmodSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 

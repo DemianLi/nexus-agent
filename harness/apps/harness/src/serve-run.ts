@@ -779,10 +779,6 @@ function resolveWebDist(): string {
   return join(dirname(require.resolve('@nexus/web/package.json')), 'dist');
 }
 
-/**
- * 前台的 {@link WireAuth}：獨立頁面的會話 cookie 是擁有者，先驗；
- * 沒有才驗嵌入 cookie。兩顆都帶時以擁有者為準。
- */
 function frontAuth(
   browser: BrowserAuth,
   accounts: LoginSessions,
@@ -796,10 +792,6 @@ function frontAuth(
   };
 }
 
-/**
- * 網頁 index 的認證：啟動 token 與它換到的 cookie 照 `BrowserAuth.authorizeIndex`；那邊不放行、網址也沒帶 `?token=` 時，
- * 帳號登入的 cookie（不是「必須改密碼」的那種）也放行。帶了 `?token=` 的請求只看 token，不讓帳號 cookie 蓋過它。
- */
 function indexAuth(
   browser: BrowserAuth,
   accounts: LoginSessions,

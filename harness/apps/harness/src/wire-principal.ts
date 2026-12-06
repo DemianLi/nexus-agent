@@ -33,14 +33,10 @@ export interface EmbedPrincipal {
   readonly sessionIdSha256: string;
 }
 
-/** 帳號密碼登入換到的會話。 */
 export interface AccountPrincipal {
   readonly kind: 'account';
-  /** 帳號 id。 */
   readonly accountId: string;
-  /** 帳號簿上現在的角色。 */
   readonly role: AccountRole;
-  /** 這一次登入的 id。 */
   readonly loginId: string;
 }
 
@@ -54,5 +50,6 @@ export const OWNER_PRINCIPAL: OwnerPrincipal = Object.freeze({ kind: 'owner' });
  * @param pathname - 請求的 pathname（不帶 query）。
  */
 export function principalMayReach(principal: WirePrincipal, pathname: string): boolean {
-  return principal.kind !== 'embed' || withoutEmbedPrefix(pathname) !== undefined;
+  if (principal.kind === 'owner' || principal.kind === 'account') return true;
+  return withoutEmbedPrefix(pathname) !== undefined;
 }

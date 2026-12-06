@@ -307,8 +307,6 @@ describe('一次性模式', () => {
       'ops-endpoints',
       'embed-login',
       'browser-session',
-      // **`account-policy`、`account-session` 跟 `browser-session` 同類**：不裝功能、只講帳號密碼的規則與登入會話的逾時與限速，
-      // 起動期讀一次，消費者在 serve 那一側；兩列都必掛（寫壞了整個起不來）。
       'account-policy',
       'account-session',
       'deliverable-files',

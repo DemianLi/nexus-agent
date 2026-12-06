@@ -1,8 +1,5 @@
 /**
- * 登入端點的速率限制：全站一個滑動時間窗，窗內最多 `max` 次嘗試，超過就拒。
- *
  * 全站一個桶、不分來源：走 unix socket 或反向代理時看不到可靠的來源位址；單一帳號的連續失敗另有鎖定（`account-store.ts`）。
- * 被拒的嘗試**不計入**窗（否則一個持續打的人會讓窗永遠不開）。
  *
  * @module
  */
@@ -26,7 +23,10 @@ export class LoginRateLimit {
     this.#now = now;
   }
 
-  /** 收一次嘗試。 */
+  get windowSeconds(): number {
+    return this.#windowMs / 1000;
+  }
+
   take(): RateLimitDecision {
     const at = this.#now();
     const from = at - this.#windowMs;

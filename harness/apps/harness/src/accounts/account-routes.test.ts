@@ -1,8 +1,3 @@
-/**
- * 帳號密碼登入的端點：登入、符記登入、改密碼、登出，加上速率限制與稽核。
- * 用真的帳號簿、真的稽核檔、假時鐘。
- */
-
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -137,7 +132,6 @@ describe('POST /auth/login', () => {
     await rig.store.create({ id: 'gone', role: 'user', password: PASSWORD });
     const wrongPassword = await snapshot(await login(rig, 'alice', 'not-the-password'));
     const unknown = await snapshot(await login(rig, 'nobody', PASSWORD));
-    // 鎖定：連續失敗到門檻。
     for (let attempt = 0; attempt < 5; attempt += 1) await login(rig, 'gone', 'wrong-password-1');
     const locked = await snapshot(await login(rig, 'gone', PASSWORD));
     expect(wrongPassword).toMatchObject({ status: 401, body: 'unauthorized' });

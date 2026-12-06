@@ -1,7 +1,3 @@
-/**
- * 建帳號的命令列入口：用法錯、規則拒收、密碼只從終端或標準輸入讀、輸出不印密碼。
- */
-
 import { spawn } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';

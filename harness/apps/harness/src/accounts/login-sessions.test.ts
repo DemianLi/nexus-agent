@@ -1,7 +1,3 @@
-/**
- * 帳號登入會話：閒置、最長時間、登出、簽章分域、帳號被停用。時間都用假時鐘。
- */
-
 import { describe, expect, it } from 'vitest';
 
 import { BrowserAuth } from '../browser-auth.js';
@@ -185,9 +181,7 @@ describe('LoginSessions', () => {
     const ownerCookie = (exchanged?.headers.get('set-cookie') ?? '').split(';', 1)[0] as string;
     const ownerName = ownerCookie.split('=', 1)[0] as string;
     const ownerValue = ownerCookie.slice(ownerCookie.indexOf('=') + 1);
-    // 帳號 cookie 的值放在 token cookie 的名字下：擁有者那邊驗不過。
     expect(browser.authenticate(headers(`${ownerName}=${accountValue}`))).toBeUndefined();
-    // 擁有者 cookie 的值放在帳號 cookie 的名字下：帳號這邊驗不過。
     const accountName = accountCookie.split('=', 1)[0] as string;
     expect(sessions.resolve(headers(`${accountName}=${ownerValue}`))).toBeUndefined();
   });

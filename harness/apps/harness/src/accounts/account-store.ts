@@ -68,7 +68,6 @@ export type SetPasswordResult =
   | { readonly ok: true }
   | { readonly ok: false; readonly reason: 'unknown_account' | PasswordRejection };
 
-/** 帳號檔的 mtime、大小與 inode；檔不在是空字串。別的行程（命令列）改過檔，簽名就變。 */
 function fileSignature(file: string): string {
   try {
     const stats = statSync(file);
@@ -296,6 +295,7 @@ export class AccountStore {
   }
 
   async #commit(account: Account): Promise<void> {
+    this.#refresh();
     const next = new Map(this.#book);
     next.set(account.id, account);
     await mkdir(dirname(this.#file), { recursive: true, mode: PRIVATE_DIR_MODE });
@@ -304,11 +304,6 @@ export class AccountStore {
     this.#signature = fileSignature(this.#file);
   }
 
-  /**
-   * 帳號檔被別的行程改過（`account-cli.ts` 在 serve 開著時建帳號）就先讀回來再做：變更是整檔替換，
-   * 不讀回來，下一次記一筆失敗登入就會把命令列剛建的帳號蓋掉。讀回來到寫出去之間仍有一個很窄的窗口，
-   * 兩邊都是整檔原子替換，不會寫出半份檔。
-   */
   #refresh(): void {
     const current = fileSignature(this.#file);
     if (current === this.#signature) return;
