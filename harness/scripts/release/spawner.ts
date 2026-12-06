@@ -36,70 +36,28 @@ export interface SpawnerCrate {
   readonly runtime: boolean;
 }
 
+const DUAL = 'MIT OR Apache-2.0';
+const GH = 'https://github.com/';
+
 /**
  * `Cargo.lock` 裡 spawner 用得到的每一個外部 crate（{@link spawnerLockedCrates}，宿主的不算）。`Cargo.lock` 不帶授權，所以授權與 repository 寫在這裡（取自各 crate 的 `Cargo.toml`），
  * `Cargo.lock` 多一個或少一個都由 {@link spawnerCrateProblems} 擋。`runtime` 要跟 CI 的
  * `cargo tree -e normal,no-proc-macro` 收到的一致，產物裡的授權目錄由 {@link spawnerProblems} 對。
  */
 export const SPAWNER_CRATES: readonly SpawnerCrate[] = [
-  {
-    name: 'enumflags2',
-    license: 'MIT OR Apache-2.0',
-    repo: 'https://github.com/meithecatte/enumflags2',
-    runtime: true,
-  },
-  {
-    name: 'enumflags2_derive',
-    license: 'MIT OR Apache-2.0',
-    repo: 'https://github.com/meithecatte/enumflags2',
-    runtime: false,
-  },
-  {
-    name: 'landlock',
-    license: 'MIT OR Apache-2.0',
-    repo: 'https://github.com/landlock-lsm/rust-landlock',
-    runtime: true,
-  },
-  {
-    name: 'libc',
-    license: 'MIT OR Apache-2.0',
-    repo: 'https://github.com/rust-lang/libc',
-    runtime: true,
-  },
-  {
-    name: 'proc-macro2',
-    license: 'MIT OR Apache-2.0',
-    repo: 'https://github.com/dtolnay/proc-macro2',
-    runtime: false,
-  },
-  {
-    name: 'quote',
-    license: 'MIT OR Apache-2.0',
-    repo: 'https://github.com/dtolnay/quote',
-    runtime: false,
-  },
-  {
-    name: 'syn',
-    license: 'MIT OR Apache-2.0',
-    repo: 'https://github.com/dtolnay/syn',
-    runtime: false,
-  },
-  {
-    name: 'thiserror',
-    license: 'MIT OR Apache-2.0',
-    repo: 'https://github.com/dtolnay/thiserror',
-    runtime: true,
-  },
-  {
-    name: 'thiserror-impl',
-    license: 'MIT OR Apache-2.0',
-    repo: 'https://github.com/dtolnay/thiserror',
-    runtime: false,
-  },
+  { name: 'enumflags2', license: DUAL, repo: `${GH}meithecatte/enumflags2`, runtime: true },
+  { name: 'enumflags2_derive', license: DUAL, repo: `${GH}meithecatte/enumflags2`, runtime: false },
+  { name: 'landlock', license: DUAL, repo: `${GH}landlock-lsm/rust-landlock`, runtime: true },
+  { name: 'libc', license: DUAL, repo: `${GH}rust-lang/libc`, runtime: true },
+  { name: 'proc-macro2', license: DUAL, repo: `${GH}dtolnay/proc-macro2`, runtime: false },
+  { name: 'quote', license: DUAL, repo: `${GH}dtolnay/quote`, runtime: false },
+  { name: 'syn', license: DUAL, repo: `${GH}dtolnay/syn`, runtime: false },
+  { name: 'thiserror', license: DUAL, repo: `${GH}dtolnay/thiserror`, runtime: true },
+  { name: 'thiserror-impl', license: DUAL, repo: `${GH}dtolnay/thiserror`, runtime: false },
   {
     name: 'unicode-ident',
     license: '(MIT OR Apache-2.0) AND Unicode-3.0',
-    repo: 'https://github.com/dtolnay/unicode-ident',
+    repo: `${GH}dtolnay/unicode-ident`,
     runtime: false,
   },
 ];

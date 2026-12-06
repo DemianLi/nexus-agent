@@ -170,7 +170,9 @@ import type {
   StoredSessionReadOptions,
   StoredSessionSnapshot,
 } from '@nexus/core';
-import { orIfAbsent, syncDirectory } from './atomic-file.js';
+import { isMissing, orIfAbsent, syncDirectory } from './atomic-file.js';
+import { errorMessage } from './error-message.js';
+import { isRecord } from './is-record.js';
 import { mib } from './memory-gauge.js';
 import { acquireSessionLease } from './session-lease.js';
 import type { LeaseUnavailable, SessionWriteLease, TryLock } from './session-lease.js';
@@ -1091,15 +1093,6 @@ async function settleTombstone(
   await syncDirectory(directory);
 }
 
-/** `readFile` 撞到的是「沒有這個檔」。 */
-function isNotFound(error: unknown): boolean {
-  return (error as { code?: unknown } | null)?.code === 'ENOENT';
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 /** {@link parseHeader} 的選項。 */
 export interface ParseHeaderOptions {
   /** 呼叫方知道是哪一份時給（續接、唯讀打開）：header 記的 id 要一樣。列的時候不知道，不給。 */
@@ -1227,11 +1220,7 @@ export function parseHeader(text: string, options: ParseHeaderOptions = {}): Par
     try {
       assertStoredHeaderFields(value);
     } catch (error: unknown) {
-      throw new SessionCorruptionError(
-        id,
-        error instanceof Error ? error.message : String(error),
-        options.location,
-      );
+      throw new SessionCorruptionError(id, errorMessage(error), options.location);
     }
   }
   const header = {
@@ -1384,7 +1373,7 @@ export function parseJsonlSessionBody(
       try {
         assertSessionEventEnvelope(value, `第 ${lineNumber} 行`, { checkSeq: false });
       } catch (error: unknown) {
-        problem = error instanceof Error ? error.message : String(error);
+        problem = errorMessage(error);
       }
     } else if (problem === undefined && !eventLike) {
       problem = `第 ${lineNumber} 行不是一筆會話事件`;
@@ -1564,7 +1553,7 @@ async function readBodySnapshot(
   try {
     return await readStableSnapshot(logPath, fs);
   } catch (error: unknown) {
-    if (!isNotFound(error)) throw error;
+    if (!isMissing(error)) throw error;
     if (vanished !== undefined) throw vanished();
     return { bytes: Buffer.alloc(0), identity: MISSING_REVISION };
   }
@@ -1577,7 +1566,7 @@ function generationVanished(id: string): () => SessionNotFoundError {
 
 /** 日誌本文現在有幾個位元組（位元組額度要的，#2115）。不在就是 0；世代檔不在由之後的 {@link readBodySnapshot} 報錯。 */
 async function logBytesOf(logPath: string, fs: StableReadFileSystem): Promise<number> {
-  return orIfAbsent(async () => Number((await fs.stat(logPath)).size), isNotFound, 0);
+  return orIfAbsent(async () => Number((await fs.stat(logPath)).size), isMissing, 0);
 }
 
 /** {@link readSessionEntry} 的選項。 */
@@ -1802,7 +1791,7 @@ async function locateSession(
   try {
     legacyText = (await fs.readFile(twoFile.headerPath)).toString('utf8');
   } catch (error: unknown) {
-    if (!isNotFound(error)) throw error;
+    if (!isMissing(error)) throw error;
   }
   const tombstone = legacyText === undefined ? undefined : tombstoneOf(legacyText);
   const name = sessionDirectoryName(id);
@@ -1865,7 +1854,7 @@ async function migrationMatches(legacyLogPath: string, migratedFrom: unknown): P
   try {
     size = (await stat(legacyLogPath)).size;
   } catch (error: unknown) {
-    if (!isNotFound(error)) throw error;
+    if (!isMissing(error)) throw error;
   }
   if (size !== source.bytes) return false;
   return (await prefixDigest(legacyLogPath, source.acceptedBytes)) === source.sha256;
@@ -1903,7 +1892,7 @@ function orphanTombstone(id: string, tombstonePath: string): SessionCorruptionEr
  * 世代檔的 header 行（{@link readFirstLine}）。檔不在、空檔、第一行還沒換行都是 `undefined`：當成不在，不算讀不懂。
  */
 async function headerLineOf(logPath: string, signal?: AbortSignal): Promise<Buffer | undefined> {
-  return orIfAbsent(() => readFirstLine(logPath, signal), isNotFound, undefined);
+  return orIfAbsent(() => readFirstLine(logPath, signal), isMissing, undefined);
 }
 
 /**
@@ -1946,7 +1935,7 @@ async function readSite(
   if (site.layout === 'two-file') {
     const text = await orIfAbsent(
       async () => (await fs.readFile(site.headerPath)).toString('utf8'),
-      isNotFound,
+      isMissing,
       undefined,
     );
     if (text === undefined) return undefined;
@@ -2098,7 +2087,7 @@ async function fileRevision(
   path: string,
   fs: StableReadFileSystem = defaultStableReadFs,
 ): Promise<string> {
-  const stats = await orIfAbsent(() => fs.stat(path), isNotFound, undefined);
+  const stats = await orIfAbsent(() => fs.stat(path), isMissing, undefined);
   return stats === undefined ? MISSING_REVISION : identityOf(stats);
 }
 
@@ -2178,7 +2167,7 @@ async function listStoredSessions(
   signal?.throwIfAborted();
   const entries = await orIfAbsent(
     () => readdir(directory, { withFileTypes: true }),
-    isNotFound,
+    isMissing,
     undefined,
   );
   if (entries === undefined) return { sessions: [], unreadable: 0 };
@@ -2271,7 +2260,7 @@ async function otherLayoutEntry(
     const legacy = twoFileSite(directory, safeBaseName(id));
     const text = await orIfAbsent(
       async () => (await fs.readFile(legacy.headerPath)).toString('utf8'),
-      isNotFound,
+      isMissing,
       undefined,
     );
     if (text === undefined) return undefined;
@@ -2856,10 +2845,7 @@ function materializeCreateHeader(header: StoredSessionHeader): StoredSessionHead
   try {
     snapshot = snapshotJsonValue(header, 'session header');
   } catch (error: unknown) {
-    throw new TypeError(
-      `session header 不是無損的 JSON：${error instanceof Error ? error.message : String(error)}`,
-      { cause: error },
-    );
+    throw new TypeError(`session header 不是無損的 JSON：${errorMessage(error)}`, { cause: error });
   }
   const { version } = snapshot as { version?: unknown };
   if (version !== SESSION_LOG_FORMAT_VERSION) {
@@ -2886,7 +2872,7 @@ function existsOnDisk(directory: string, id: string): boolean {
       statSync(join(directory, name));
       return true;
     } catch (error: unknown) {
-      if (!isNotFound(error)) throw error;
+      if (!isMissing(error)) throw error;
     }
   }
   return hasGenerationSync(join(directory, sessionDirectoryName(id)));
@@ -2899,7 +2885,7 @@ function jsonlStoreAt(directory: string, options: JsonlSessionStoreOptions): Jso
   try {
     readdirSync(directory);
   } catch (error: unknown) {
-    if (!isNotFound(error)) throw error;
+    if (!isMissing(error)) throw error;
   }
   const listConcurrency = options.listConcurrency ?? DEFAULT_LIST_CONCURRENCY;
   if (!Number.isSafeInteger(listConcurrency) || listConcurrency < 1) {
@@ -2994,7 +2980,7 @@ export async function listSessionStoreDirectories(
 ): Promise<readonly SessionStoreDirectory[]> {
   const entries = await orIfAbsent(
     () => readdir(rootDir, { withFileTypes: true }),
-    isNotFound,
+    isMissing,
     undefined,
   );
   if (entries === undefined) return [];

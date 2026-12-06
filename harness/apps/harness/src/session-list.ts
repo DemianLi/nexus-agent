@@ -71,6 +71,7 @@ import type {
 } from '@nexus/core';
 import type { ThreadSummary } from '@nexus/wire';
 
+import { isRecord } from './is-record.js';
 import { assertThreadTitleLimits, threadTitleOf } from './session-title.js';
 import type { ThreadTitleLimits } from './session-title.js';
 
@@ -82,10 +83,6 @@ export interface StoredThreadList {
   readonly items: readonly StoredThreadSummary[];
   /** header 讀不懂或版本比這一版新而沒列的份數。 */
   readonly unreadable: number;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /**

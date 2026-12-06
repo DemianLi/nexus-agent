@@ -1,4 +1,4 @@
-//! 綁定圖與擁有者檢查（#3402）：一條測試釘一條語意。
+//! 綁定圖與擁有者檢查：一條測試釘一條語意。
 
 #[path = "common/kernel_support.rs"]
 #[allow(dead_code)]

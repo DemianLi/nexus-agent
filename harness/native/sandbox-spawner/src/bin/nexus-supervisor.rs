@@ -1,4 +1,4 @@
-//! 監督行程（#1947）的執行檔，只在 Linux 上跑。行為見 [`nexus_sandbox_spawner::supervisor`]。
+//! 監督行程的執行檔，只在 Linux 上跑。行為見 [`nexus_sandbox_spawner::supervisor`]。
 
 fn main() {
     std::process::exit(nexus_sandbox_spawner::supervisor::run(

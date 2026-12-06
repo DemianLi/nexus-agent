@@ -145,6 +145,7 @@ import {
   DOWNLINK_MAX_DEPTH,
   boundFrame,
 } from './bounded-event-queue.js';
+import { errorMessage } from './error-message.js';
 import { RootGoal } from './goal-wire.js';
 import { imageOffloadData } from './image-offload-wire.js';
 import {
@@ -1492,7 +1493,7 @@ export class ThreadPump {
     this.#childFold = createProjectionFold(this.#childUnits, {
       onFailure: (key, error) =>
         this.#warn?.(
-          `[投影] thread ${threadId} 的子代理投影 "${key}" 折疊失敗，已停用：${error instanceof Error ? error.message : String(error)}`,
+          `[投影] thread ${threadId} 的子代理投影 "${key}" 折疊失敗，已停用：${errorMessage(error)}`,
         ),
     });
     this.#childSeeds = projectionChildSeeds ?? new Map();
@@ -1504,7 +1505,7 @@ export class ThreadPump {
       // 每個單元在一份折疊器裡最多回報一次：拋錯的投影只停用自己，產品路徑不受影響（#1026）。
       onFailure: (key, error) =>
         this.#warn?.(
-          `[投影] thread ${threadId} 的投影 "${key}" 折疊失敗，已停用：${error instanceof Error ? error.message : String(error)}`,
+          `[投影] thread ${threadId} 的投影 "${key}" 折疊失敗，已停用：${errorMessage(error)}`,
         ),
     });
     this.#stepInboxMounted = stepInbox;
@@ -1797,7 +1798,7 @@ export class ThreadPump {
       subscriber.done = true;
       subscriber.queue.clear();
       this.#warn?.(
-        `[下行] thread ${this.#threadId} 開線時補送的事件無法序列化，已斷開這一條：${errorText(error)}`,
+        `[下行] thread ${this.#threadId} 開線時補送的事件無法序列化，已斷開這一條：${errorMessage(error)}`,
       );
     }
     this.#subscribers.add(subscriber);
@@ -2200,9 +2201,7 @@ export class ThreadPump {
       try {
         driver?.disarm();
       } catch (error: unknown) {
-        driver?.warn(
-          `停止之後停用續行失敗：${error instanceof Error ? error.message : String(error)}`,
-        );
+        driver?.warn(`停止之後停用續行失敗：${errorMessage(error)}`);
       }
       return 'drive';
     }
@@ -2396,7 +2395,7 @@ export class ThreadPump {
         if (round === undefined || this.#closed || this.running) return;
         this.#reserveGoalRound(driver, round);
       } catch (error: unknown) {
-        driver.warn(`排下一輪時出事：${error instanceof Error ? error.message : String(error)}`);
+        driver.warn(`排下一輪時出事：${errorMessage(error)}`);
       } finally {
         this.#goalDrives -= 1;
       }
@@ -2433,7 +2432,7 @@ export class ThreadPump {
         inserted: [item],
       });
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorMessage(error);
       driver.warn(`續行第 ${String(round.round)} 輪排不進送出佇列：${message}`);
       try {
         driver.block(
@@ -2502,9 +2501,7 @@ export class ThreadPump {
         { code: 'prompt-rejected', message: 'Goal round was rejected before entering its step.' },
       );
     } catch (error: unknown) {
-      this.#driver.warn(
-        `擋下目標失敗（續行那一輪被準入閘門擋下）：${error instanceof Error ? error.message : String(error)}`,
-      );
+      this.#driver.warn(`擋下目標失敗（續行那一輪被準入閘門擋下）：${errorMessage(error)}`);
     }
   }
 
@@ -2543,9 +2540,7 @@ export class ThreadPump {
       this.#pausingInternally = true;
       driver.pause({ id: goal.id, revision: goal.revision });
     } catch (error: unknown) {
-      driver.warn(
-        `刪掉續行預約之後暫停目標失敗：${error instanceof Error ? error.message : String(error)}`,
-      );
+      driver.warn(`刪掉續行預約之後暫停目標失敗：${errorMessage(error)}`);
     } finally {
       this.#pausingInternally = false;
     }
@@ -2625,9 +2620,7 @@ export class ThreadPump {
         try {
           this.#driver?.disarm();
         } catch (error: unknown) {
-          this.#driver?.warn(
-            `停用續行失敗：${error instanceof Error ? error.message : String(error)}`,
-          );
+          this.#driver?.warn(`停用續行失敗：${errorMessage(error)}`);
         }
       }
       return;
@@ -2700,7 +2693,7 @@ export class ThreadPump {
       return this.referencedText(text);
     } catch (error: unknown) {
       this.#warn?.(
-        `[引用] thread ${this.#threadId} 的引用沒有展開，照原文送：${error instanceof Error ? error.message : String(error)}`,
+        `[引用] thread ${this.#threadId} 的引用沒有展開，照原文送：${errorMessage(error)}`,
       );
       return { text, references: [] };
     }
@@ -4074,13 +4067,9 @@ export class ThreadPump {
       closed += 1;
     }
     this.#warn?.(
-      `[下行] thread ${this.#threadId} 有一顆 ${event.method} 事件無法序列化，已斷開 ${String(closed)} 條下行：${errorText(error)}`,
+      `[下行] thread ${this.#threadId} 有一顆 ${event.method} 事件無法序列化，已斷開 ${String(closed)} 條下行：${errorMessage(error)}`,
     );
   }
-}
-
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /** 這條下行訂了這顆 frame 的 channel 沒有。即時廣播與補送共用這一個，兩邊的過濾才不會分岔。 */

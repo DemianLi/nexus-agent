@@ -1,5 +1,4 @@
 //! 監督行程整合測試用的小宿主：照控制通道的協定握手（同 `examples/fake_host.rs`），再用**真的** `nexus_host::mcp::stdio::spawn` 起一個 MCP server 行程。
-//! 為 #2920 存在：測「宿主死了、被殺或自己結束，監督行程把宿主那個 session 裡的行程收掉」要真的 `stdio.rs` 起法，宿主本體還沒接上 MCP 橋（PR-E）。
 //! 編在 `nexus-host` 這個 package（要用 `nexus_host::mcp`），由 spawner 的 `tests/supervisor.rs` 從共用的 target 目錄起。只在 Linux 跑。
 //!
 //! ```text

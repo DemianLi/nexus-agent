@@ -1,5 +1,5 @@
 /**
- * **用真模型錄快照夾具**（[#1556](https://github.com/DemianLi/nexus-agent/issues/1556) C077）：真 `runServe --live`，`live-model` 的 `baseUrl`
+ * **用真模型錄快照夾具**：真 `runServe --live`，`live-model` 的 `baseUrl`
  * 換成計數代理（`smoke/counting-proxy.ts`，在出口數、超過上限的不轉出去）。不進測試：要真金鑰，手動跑。
  *
  * ```

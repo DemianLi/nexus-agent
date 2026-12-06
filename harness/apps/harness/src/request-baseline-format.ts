@@ -64,7 +64,6 @@ function commonPrefix(left: readonly string[], right: readonly string[]): number
  *
  * @param bodies - 請求 body，照收到的順序。
  * @param table - 共用的工具表，會被補上新出現的工具表。
- * @returns 壓縮後的一串。
  */
 export function encodeEndpoint(
   bodies: readonly unknown[],
@@ -102,8 +101,6 @@ export function encodeEndpoint(
 /**
  * 還原一個端點收到的一串請求。
  *
- * @param encoded - {@link encodeEndpoint} 的輸出。
- * @param table - 共用的工具表。
  * @returns 與當初錄到的逐位元組相同的 body。
  * @throws 工具表缺鍵，或 `base` 指到後面的請求。
  */

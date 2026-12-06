@@ -1,5 +1,5 @@
 /**
- * 自己起 ripgrep：`--no-config`、輸出上限、取消、錯誤分類（[#1532](https://github.com/DemianLi/nexus-agent/issues/1532)）。
+ * 自己起 ripgrep：`--no-config`、輸出上限、取消、錯誤分類。
  *
  * 基座 `FilesystemBackend.grep` 起 `rg` 的做法（`deepagents@1.13.1`，`dist/src-C9o7b5C6.js:935-984`）有四個洞：沒有
  * `--no-config`，所以管理者 shell 裡的 `~/.ripgreprc` 或專案 `.env` 帶進來的 `RIPGREP_CONFIG_PATH` 能悄悄濾掉結果、
@@ -12,12 +12,12 @@
  * - 取消：呼叫端的 signal 與 {@link SEARCH_TIMEOUT_MS} 的逾時合成一個，觸發時先 `SIGTERM`，{@link KILL_GRACE_MS} 後還在就
  *   `SIGKILL`，回 `SEARCH_ABORTED`。
  * - 結束碼：0 有結果、1 零結果，其餘依 stderr 分 `SEARCH_INVALID_PATTERN`（regex／glob 解析錯誤）與 `SEARCH_FAILED`；被訊號殺也是 `SEARCH_FAILED`。**沒有退路**：這一層不改走別的搜尋法。
- *   **唯一的例外是偏離 1（#1704）**：呼叫端給了 `tolerateUnreadable`、結束碼 2、而 stderr 每一行都是「起點底下讀不到」時，
+ *   **唯一的例外是偏離 1**：呼叫端給了 `tolerateUnreadable`、結束碼 2、而 stderr 每一行都是「起點底下讀不到」時，
  *   照樣交出 stdout。
  * - 子行程環境是 `scrubbedParentEnv()`：名字像憑證的與
  *   harness 自己的變數不交給 rg。
  *
- * ## 偏離（[#1704](https://github.com/DemianLi/nexus-agent/issues/1704)，理由 2：多人共用主機）
+ * ## 偏離（理由 2：多人共用主機）
  *
  * 1. **有些路徑讀不到不讓整次搜尋失敗。**
  *    多人共用一台主機時，工作區裡只要有一個 0600、屬於別人的檔，或一個 0700 的目錄，rg 就回 2，stdout 其實已經有
@@ -32,7 +32,7 @@
  *    regex／glob 解析錯誤、路徑不存在（`IO error for operation on`）、`Permission denied` 後面還接了別的字（例如
  *    `rg: ./x: Permission denied (os error 13): No such file or directory (os error 2)`，檔名剛好長得像一條「讀不到」、
  *    搜到一半被刪掉時 rg 印的就是這個形狀）、stderr 被截尾（看不到被截掉的那段，不能保證裡面沒有別種錯誤）。
- *    字樣在 macOS（rg 15.1.0 與內附 15.0.0）與 Linux（內附 15.0.0）實測過，見 PR 內文。
+ *    字樣在 macOS（rg 15.1.0 與內附 15.0.0）與 Linux（內附 15.0.0）實測過。
  *
  *    **stderr 是行內通道，檔名可以偽造行**（`docs/postmortem/0004-landlock-partial-notice-misclassified-child-failures.md`
  *    同樣明寫「stderr remains an in-band attribution channel」）：檔名含換行時，一個讀不到的檔會印出不只一行，所以
@@ -47,7 +47,7 @@
  * ## 執行檔
  *
  * **呼叫端給執行檔的絕對路徑**（`rg-path.ts` 解出的內附 rg），這裡不查 `PATH`、也沒有預設值。產物裡的 rg 不見了就是
- * `SEARCH_FAILED`，沒有退路（#1502 刀 4 拿掉了 #1532 偏離 1 的 `ENOENT` 退路）。`cwd` 進不去也是 `SEARCH_FAILED`，文案不同（#1945）。
+ * `SEARCH_FAILED`，沒有退路。`cwd` 進不去也是 `SEARCH_FAILED`，文案不同。
  *
  * @module
  */
@@ -82,7 +82,7 @@ export const STDERR_MAX_BYTES = 64 * 1024;
 const FAILURE_REASONS: Record<ToolLaunchFailure, string> = {
   'launch-failed': 'ripgrep launch failed',
   'not-found': 'bundled ripgrep not found',
-  // 兩條起法同一句（#1945）：起點讀不到不是 rg 壞了，也不是沙箱不可用。
+  // 兩條起法同一句：起點讀不到不是 rg 壞了，也不是沙箱不可用。
   'start-dir': 'the search directory is not accessible',
   'sandbox-unavailable':
     'SANDBOX_UNAVAILABLE: the tool sandbox is not available, refusing to run it unconfined',
@@ -93,7 +93,7 @@ const launchFailure = (tool: RipgrepTool, reason: ToolLaunchFailure): string =>
 /** 收掉 rg 時 `SIGTERM` 之後等多久升級到 `SIGKILL`（毫秒）。 */
 export const KILL_GRACE_MS = 3_000;
 
-/** 錯誤訊息裡說的是哪一顆工具：`grep` 與 `glob` 共用同一支 runner（[#1605](https://github.com/DemianLi/nexus-agent/issues/1605)）。 */
+/** 錯誤訊息裡說的是哪一顆工具：`grep` 與 `glob` 共用同一支 runner。 */
 export type RipgrepTool = 'grep' | 'glob';
 
 /** 這一次執行的結果。 */
@@ -103,12 +103,12 @@ export type RipgrepOutcome =
       readonly stdout: string;
       /** rg 結束碼是 1。結束碼 2 的部分失敗（{@link unreadable} 大於 0）不是零結果，這裡永遠是 `false`，由呼叫端解析 stdout。 */
       readonly noMatches: boolean;
-      /** 讀不到的 stderr 行數（偏離 1，#1704；檔名含換行時可被灌高，見檔頭）；沒有就是 0。 */
+      /** 讀不到的 stderr 行數（偏離 1；檔名含換行時可被灌高，見檔頭）；沒有就是 0。 */
       readonly unreadable: number;
     }
   | { readonly kind: 'error'; readonly code: SearchErrorCode; readonly message: string };
 
-/** 放行「有些路徑讀不到」的條件（偏離 1，#1704）。起點要一起給：讀不到的路徑等於起點時不放行，所以放行與起點不能分開。 */
+/** 放行「有些路徑讀不到」的條件（偏離 1）。起點要一起給：讀不到的路徑等於起點時不放行，所以放行與起點不能分開。 */
 export interface TolerateUnreadable {
   /** 這一次 rg 的搜尋起點，**原樣就是 argv 裡 `--` 後面的那幾個**（`.`、`./sub`）：rg 的 stderr 照我們給的引數印路徑。 */
   readonly searchRoots: readonly string[];
@@ -124,9 +124,9 @@ export interface RipgrepRunOptions {
   /** 這一次的沙箱模式；預設 `read-only`。rg 不寫檔，`workspace-write` 也照 `read-only` 起。 */
   readonly mode?: SandboxMode | undefined;
   /**
-   * 結束碼 2、stderr 全是「讀不到」（而且讀不到的不是搜尋起點）時照樣交出 stdout（偏離 1，#1704）。
+   * 結束碼 2、stderr 全是「讀不到」（而且讀不到的不是搜尋起點）時照樣交出 stdout（偏離 1）。
    * 只有呼叫端確定「子樹讀不到不是秘密、少搜幾個檔可以接受」才給（工作區的 `grep`／`glob`）；附件路由不給
-   * （#1822：同一個目錄裡沒引用的別名檔屬於別的 thread，連「有幾個」都不交給模型）。
+   * （同一個目錄裡沒引用的別名檔屬於別的 thread，連「有幾個」都不交給模型）。
    */
   readonly tolerateUnreadable?: TolerateUnreadable | undefined;
   /** 錯誤訊息裡的工具名；預設 `grep`。 */
@@ -168,7 +168,7 @@ function stderrExcerpt(text: string, truncated: boolean): string {
  * - `rg: <路徑>: IO error for operation on <路徑>: Permission denied (os error 13)`：`glob` 的 `--files --sort=modified`
  *   碰到讀不到的**目錄**時用這一種（rg 為了排序先 `stat` 每條路徑）；兩個路徑一定相同，用反向參照釘住。
  *
- * 實測（#1704）：macOS rg 15.1.0、內附 rg 15.0.0（darwin-arm64、linux-arm64、linux-x64）兩種形狀一致。
+ * 實測：macOS rg 15.1.0、內附 rg 15.0.0（darwin-arm64、linux-arm64、linux-x64）兩種形狀一致。
  * `(os error 13)` 是 `EACCES` 的數字，不依賴 locale（Rust 不呼叫 `setlocale`，訊息固定是 C locale 的英文）。
  * 路徑是貪婪比到最後一個 `: Permission denied (os error 13)`，所以檔名裡有冒號也取得到完整路徑。
  */
@@ -403,7 +403,7 @@ export function runRipgrep(options: RipgrepRunOptions): Promise<RipgrepOutcome> 
       let unreadable = 0;
       if (exitCode !== 0 && exitCode !== 1) {
         const stderrText = stderrTail.toString('utf8');
-        // 偏離 1（#1704）：只有結束碼 2、而 stderr 全是「讀不到」才放行；其餘的非 0／1 判錯。
+        // 偏離 1：只有結束碼 2、而 stderr 全是「讀不到」才放行；其餘的非 0／1 判錯。
         const skipped =
           exitCode === 2 && options.tolerateUnreadable !== undefined
             ? unreadableCount(stderrText, stderrTruncated, options.tolerateUnreadable.searchRoots)

@@ -25,7 +25,7 @@ export function isRecordingBaseline(): boolean {
 /**
  * 開一組新的收集，回傳給假端點往裡推 body 的那個陣列。沒在錄時回 `undefined`。
  *
- * @returns 假端點每收到一份請求就 `push` 一次；或 `undefined`。
+ * @returns 假端點每收到一份請求就往裡 `push` 一次。
  */
 export function openEndpointCollection(): unknown[] | undefined {
   if (!isRecordingBaseline()) return undefined;
@@ -39,7 +39,6 @@ export function openEndpointCollection(): unknown[] | undefined {
  *
  * @param text - 原字串。
  * @param ids - 編號對照表；整個案例共用同一張，同一個編號換成同一個記號。
- * @returns 正規化後的字串。
  */
 export function normalizeText(text: string, ids: Map<string, string> = new Map()): string {
   return text

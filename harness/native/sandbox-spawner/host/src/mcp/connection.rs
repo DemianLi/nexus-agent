@@ -60,7 +60,6 @@ pub struct Caller {
     pub modern: bool,
 }
 
-/// 一代列出的東西。
 #[derive(Clone)]
 pub struct Listed {
     pub tools: Vec<Tool>,

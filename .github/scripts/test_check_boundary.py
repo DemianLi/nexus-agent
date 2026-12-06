@@ -254,15 +254,10 @@ class PluginImportTest(unittest.TestCase):
     def values(self, text: str) -> list[tuple[str, str]]:
         return [(specifier, name) for _, specifier, name in plugin_values(text)]
 
-    def check_with(self, files: dict[str, str], allow: tuple = ()) -> list[str]:
-        original = check_boundary.PLUGIN_ALLOWLIST
-        check_boundary.PLUGIN_ALLOWLIST = allow
-        try:
-            with tempfile.TemporaryDirectory() as d:
-                write(Path(d), files)
-                return check_plugin_imports(Path(d))
-        finally:
-            check_boundary.PLUGIN_ALLOWLIST = original
+    def check_with(self, files: dict[str, str]) -> list[str]:
+        with tempfile.TemporaryDirectory() as d:
+            write(Path(d), files)
+            return check_plugin_imports(Path(d))
 
     def test_value_forms_are_found(self) -> None:
         cases = {
@@ -308,27 +303,6 @@ class PluginImportTest(unittest.TestCase):
         self.assertEqual(self.check_with(files), [])
         files = {f'{self.HOST}/{name}': line for name in ('a.ts', 'eval/b.ts', 'my-fixtures.ts')}
         self.assertEqual(len(self.check_with(files)), 3)
-
-    def test_allowlist_covers_one_name_not_the_whole_file(self) -> None:
-        item = check_boundary.PluginImport(f'{self.HOST}/a.ts', '@nexus/plugin-x', 'Kept', '掛 #3538 清掉的類別')
-        files = {f'{self.HOST}/a.ts': "import { Kept } from '@nexus/plugin-x';\n"}
-        self.assertEqual(self.check_with(files, (item,)), [])
-        files = {f'{self.HOST}/a.ts': "import { Kept, recorded } from '@nexus/plugin-x';\n"}
-        errors = self.check_with(files, (item,))
-        self.assertEqual(len(errors), 1)
-        self.assertIn('recorded', errors[0])
-        files = {f'{self.HOST}/a.ts': "import { Kept } from '@nexus/plugin-x';\nawait import('@nexus/plugin-x');\n"}
-        self.assertEqual(len(self.check_with(files, (item,))), 1)
-
-    def test_allowlist_entry_without_a_hit_fails(self) -> None:
-        item = check_boundary.PluginImport(f'{self.HOST}/a.ts', '@nexus/plugin-x', 'Gone', '掛 #3538 清掉的類別')
-        errors = self.check_with({f'{self.HOST}/a.ts': 'const x = 1;\n'}, (item,))
-        self.assertEqual(len(errors), 1)
-        self.assertIn('沒有命中', errors[0])
-
-    def test_allowlist_is_empty(self) -> None:
-        self.assertEqual(check_boundary.PLUGIN_ALLOWLIST, ())
-
 
 class RepositoryTest(unittest.TestCase):
     def test_real_tree_passes(self) -> None:

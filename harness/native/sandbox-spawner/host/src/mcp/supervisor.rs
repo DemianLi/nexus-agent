@@ -209,9 +209,7 @@ pub trait Hooks {
     fn down(&mut self, gen: &Self::Generation) -> impl Future<Output = ()>;
     /// 收掉這一代，回來時它已經真的關了。監督者自己套 [`GENERATION_CLOSE_TIMEOUT`]。
     fn close(&mut self, gen: Self::Generation) -> impl Future<Output = ()>;
-    /// 記一句一般的訊息。
     fn report(&mut self, message: &str);
-    /// 記一句錯誤級的訊息。
     fn error(&mut self, message: &str);
     /// 排定了這一次中斷的第 `attempt` 次重試。
     fn retrying(&mut self, _attempt: u64) {}

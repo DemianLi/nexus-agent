@@ -1,5 +1,5 @@
 /**
- * 內附 ripgrep 的路徑（[#1502](https://github.com/DemianLi/nexus-agent/issues/1502) 刀 4）。
+ * 內附 ripgrep 的路徑。
  *
  * **延遲解析、記住結果**，
  * 解析在第一次搜尋時才發生，所以內附的 rg 缺了或壞了只讓那一次搜尋以 `SEARCH_FAILED` 失敗，不讓組裝失敗。
@@ -8,9 +8,8 @@
  *
  * ## 沒有退路
  *
- * - #1532 的偏離 1（`ENOENT` 時退回基座的 `literalSearch`）在這一張拿掉——
- *   那條退路的前提是「我們和基座 spawn 的是同一支 `PATH` 上的 rg」，把解析出的絕對路徑直接交給 runner 之後，這個前提不成立
- *   （路徑 `ENOENT` 時，`PATH` 上另一支 rg 會被基座以沒有 `--no-config` 的方式起來），所以退路必須同批拿掉。
+ * - 解析出的絕對路徑直接交給 runner，所以 `ENOENT` 時不能退回基座的 `literalSearch`：基座起的是 `PATH` 上的 rg，
+ *   而且沒有帶 `--no-config`。
  *
  * @module
  */
@@ -60,7 +59,7 @@ export async function ripgrepStatus(
 }
 
 /**
- * 啟動時印的一行（刀 4）：這次搜尋走哪一支 rg。內附的缺了或壞了不讓組裝失敗，只講出來，
+ * 啟動時印的一行：這次搜尋走哪一支 rg。內附的缺了或壞了不讓組裝失敗，只講出來，
  * 並說清楚後果——每一次 `grep` 都會以 `SEARCH_FAILED` 失敗，**沒有退路**。
  *
  * @param status - {@link ripgrepStatus} 的結果。
