@@ -131,6 +131,17 @@ export async function loadOrCreateHomeSecret(home: string, role: HomeSecretRole)
 }
 
 /**
+ * 讀 home 底下的一把密鑰，**不建**：給寫不到 home 根目錄的呼叫端（核心級寫限制底下的對話行程），建檔歸前台。
+ *
+ * @param home - harness home。
+ * @returns 密鑰；檔案不在回 `undefined`。
+ * @throws 權限過寬、內容認不得、密鑰不合格。
+ */
+export function loadHomeSecret(home: string, role: HomeSecretRole): Promise<Buffer | undefined> {
+  return readSecretFile(join(home, role.file), role);
+}
+
+/**
  * 讀 home 底下的簽章密鑰，沒有就建一把。
  *
  * @param home - harness home（`harness-home.ts` 解析出來的絕對路徑）。不存在就以 `0700` 建。

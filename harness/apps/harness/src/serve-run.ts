@@ -128,6 +128,7 @@ import {
   createSessionHeaderMetadataResolver,
   hmacHashOf,
   loadConfigHashKey,
+  readConfigHashKey,
 } from './session-header-metadata.js';
 import { installFailLoud } from './fail-loud.js';
 import type { FailLoudProcess } from './fail-loud.js';
@@ -156,6 +157,11 @@ import {
 } from './front-wire.js';
 import type { FrontForwarder } from './front-forward.js';
 import type { FrontFeed } from './front-feed.js';
+import {
+  PluginFailureOutbox,
+  wireFrontPluginFailures,
+  type FrontPluginFailures,
+} from './front-plugin-failures.js';
 import { TurnFailureOutbox, type FrontTurnFailures } from './front-turn-failures.js';
 import type { FrontPluginBindings } from './front-plugins.js';
 import type { SupervisorClient } from './supervisor-client.js';
@@ -695,6 +701,8 @@ export interface FrontProcessMode {
   readonly plugins: FrontPluginBindings;
   /** 對話行程推來的回合失敗（`/metrics` 的 `nexus_turn_failures_total`）；指標關著就不接。 */
   readonly turnFailures: FrontTurnFailures;
+  /** 對話行程推來的「掛不上的列」與「插件自己停用」，前台代記進變更紀錄（`front-plugin-failures.ts`）；無條件開。 */
+  readonly pluginFailures: FrontPluginFailures;
   /** 監督行程帶 `--approval-ledger` 起組合行程（`process-launcher.ts` 的 `takeFrontArgv`）。 */
   readonly recordApprovals: boolean;
 }
@@ -1010,16 +1018,27 @@ async function startUnderHomeLock(
   let running: RunningServe;
   let failureRecorder: FailureRecorder | undefined;
   try {
-    failureRecorder = createFailureRecorder({
-      path: join(resolveHarnessHome(env), PLUGIN_JOURNAL_FILE_NAME),
-      effective: hostActor(env).effective,
-      log: (line) => {
-        serverLog.serve.info(line);
-      },
-      warn: (line) => {
-        serverLog.serve.warn(line);
-      },
-    });
+    // **對話行程不寫變更紀錄**（home 根目錄不是它的寫根）：記的事交給前台代記（`front-plugin-failures.ts`）。
+    const pluginFailureOutbox =
+      options.conversation === undefined
+        ? undefined
+        : new PluginFailureOutbox({
+            warn: (line) => {
+              serverLog.serve.warn(line);
+            },
+          });
+    failureRecorder =
+      pluginFailureOutbox ??
+      createFailureRecorder({
+        path: join(resolveHarnessHome(env), PLUGIN_JOURNAL_FILE_NAME),
+        effective: hostActor(env).effective,
+        log: (line) => {
+          serverLog.serve.info(line);
+        },
+        warn: (line) => {
+          serverLog.serve.warn(line);
+        },
+      });
     running = await startServer(
       options,
       invocation,
@@ -1028,6 +1047,7 @@ async function startUnderHomeLock(
       root,
       mcpPool,
       failureRecorder,
+      pluginFailureOutbox,
     );
   } catch (error) {
     serverLog.mountDefault();
@@ -1066,6 +1086,7 @@ async function startServer(
   root: AssemblyRoot,
   mcpPool: McpConnectionPool,
   failureRecorder: FailureRecorder,
+  pluginFailureOutbox: PluginFailureOutbox | undefined,
 ): Promise<RunningServe> {
   // 這裡已經握著 home 鎖：這個時間以前的暫存都來自已經結束的行程。
   const serveStartedAtMs = Date.now();
@@ -1106,7 +1127,8 @@ async function startServer(
   //
   // **清單的第二層是變更紀錄**：讀清單之前先確保紀錄在。建檔那一步在鎖裡做，serve 與 CLI 同時第一次啟動只會建一次
   // （`plugin-config.ts` 的 `prepareJournal`）。
-  await prepareJournal({ env });
+  // 建檔歸前台：對話行程寫不到 home 根目錄，紀錄檔不在就是沒有這一層（讀端本來就這樣處理）。
+  if (options.conversation === undefined) await prepareJournal({ env });
   // **插件自己停用了自己也記一筆**：Loader 自我停用那一格的呼叫點發的事件，由樹轉進來；只記不折，閃動由樹的記憶止住。
   root.tree.onSelfDisable = (event) => failureRecorder.noteSelfDisabled(event);
   const loaded = await loadDefaultPlugins(
@@ -1356,7 +1378,7 @@ async function startServer(
   const liveVersionKey =
     sessionLogDir === undefined
       ? undefined
-      : await loadConfigHashKey({
+      : await (options.conversation === undefined ? loadConfigHashKey : readConfigHashKey)({
           env,
           ...(invocation.workspace !== undefined && { workspace: invocation.workspace }),
           cwd,
@@ -1400,6 +1422,9 @@ async function startServer(
   options.front?.plugins.bindWith((threadId, bindings) =>
     threadPluginList.bindElsewhere(threadId, bindings),
   );
+  if (options.front !== undefined) {
+    wireFrontPluginFailures(options.front.pluginFailures, threadPluginList, failureRecorder, warn);
+  }
   // 啟動那一份先寫下去（檔在 server 起來之前就在），摘要留到下面啟動那幾行印完再記，不插在網址前面。
   const startupSnapshot = threadPluginList.snapshot();
   const startupSnapshotWritten =
@@ -1630,6 +1655,7 @@ async function startServer(
       ? undefined
       : await createSessionHeaderMetadataResolver({
           env,
+          ...(options.conversation !== undefined && { readOnlyKey: true }),
           ...(invocation.workspace !== undefined && { workspace: invocation.workspace }),
           cwd,
           warn: (message) => {
@@ -1815,6 +1841,12 @@ async function startServer(
       boundThread: options.conversation.boundThread,
       liveBindings: (threadId: string) => threadPluginList.liveBindings(threadId),
       ...(turnFailureOutbox !== undefined && { turnFailures: () => turnFailureOutbox.stream() }),
+      ...(pluginFailureOutbox !== undefined && {
+        pluginFailures: {
+          stream: () => pluginFailureOutbox.stream(),
+          ackBody: (body: unknown) => pluginFailureOutbox.ackBody(body),
+        },
+      }),
       onTurn: options.conversation.onTurn,
     }),
     // 哪些事走它見 `WireHandlerOptions.warn`。

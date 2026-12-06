@@ -108,3 +108,14 @@ describe('重讀交給記錄器的 newlyDropped', () => {
     expect(second).toMatchObject({ stage: 'config', newlyDropped: false });
   });
 });
+
+describe('knownRows（前台認對話行程回報的列）', () => {
+  it('列出清單上每一列的 id 與模組名；沒見過的 id 不在裡面', async () => {
+    const { reading } = await reader();
+    const list = await reading.read();
+    const known = await reading.knownRows();
+    const todo = list.loaded.rows.get(dropOf(list, 'todo').entry);
+    expect(known.get('todo')).toBe(todo?.module);
+    expect(known.has('never-seen')).toBe(false);
+  });
+});
