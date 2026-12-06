@@ -32,7 +32,8 @@ export const MAX_IDENTITY_TABLE_BYTES = 1024 * 1024;
 
 const TABLE_VERSION = 1;
 const MAX_SUBJECT_LENGTH = 256;
-const USER_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/u;
+/** 使用者代號的格式；帳號 id 用同一份（`../accounts/account-file.ts`）。 */
+export const USER_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/u;
 const TABLE_LABEL = '嵌入身分對應表';
 
 type Lookup = ReadonlyMap<string, ReadonlyMap<string, string>>;
