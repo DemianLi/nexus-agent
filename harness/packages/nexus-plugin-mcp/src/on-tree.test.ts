@@ -5,6 +5,14 @@
 import type { ToolThread } from '@nexus/tools';
 import { describe, expect, it } from 'vitest';
 
+import {
+  MCP_CREDENTIALS_SERVICE,
+  MCP_GUARD_SERVICE,
+  MCP_HOST_ROW_SERVICE,
+  MCP_POOL_SERVICE,
+  MCP_SANDBOX_SERVICE,
+} from '@nexus/tools';
+
 import { RESOURCE_TOOL_NAMES } from './hub.js';
 import { apply, manifest, mcpConfigSchema, mountServer } from './index.js';
 
@@ -130,8 +138,77 @@ describe('apply（行程級）', () => {
     expect(registered).toBe(0);
   });
 
-  it('manifest 是 v2，只取 tools', () => {
+  it('manifest 是 v2，取 tools 與五個 provider: host 的選配介面', () => {
     expect(manifest.contract).toBe('v2');
-    expect(manifest.consumes.map((consume) => consume.token)).toEqual(['tools']);
+    expect(manifest.consumes.map((consume) => consume.token)).toEqual([
+      'tools',
+      'mcp:pool',
+      'mcpHostRow',
+      'mcp:credentials',
+      'mcpSandbox',
+      'mcpGuard',
+    ]);
+    for (const consume of manifest.consumes.slice(1)) {
+      expect(consume).toMatchObject({ optional: true, provider: 'host' });
+    }
+    expect(manifest.consumes[0]?.provider).toBeUndefined();
+  });
+});
+
+const HOST_INTERFACES = [
+  MCP_POOL_SERVICE,
+  MCP_HOST_ROW_SERVICE,
+  MCP_CREDENTIALS_SERVICE,
+  MCP_SANDBOX_SERVICE,
+  MCP_GUARD_SERVICE,
+] as const;
+
+describe('mountServer：五個宿主介面經 handle 取（#3624）', () => {
+  it('五個介面都向 handle 要，一次都沒碰 thread.services', async () => {
+    const t = fakeThread();
+    const asked: string[] = [];
+    const touched: string[] = [];
+    (t.thread.services as { get(name: string): unknown }).get = (name) => {
+      touched.push(name);
+      return undefined;
+    };
+    const hosts = Object.fromEntries(
+      HOST_INTERFACES.map((name) => [
+        name,
+        {
+          forThread: (thread: object) => {
+            expect(thread).toBe(t.thread);
+            asked.push(name);
+            return Promise.resolve(undefined);
+          },
+        },
+      ]),
+    );
+    await mountServer(t.thread, unreachableConfig('srv'), hosts);
+    expect(asked.sort()).toEqual([...HOST_INTERFACES].sort());
+    for (const name of HOST_INTERFACES) expect(touched).not.toContain(name);
+    await t.dispose();
+  });
+
+  it.each(HOST_INTERFACES)(
+    '%s 缺席：那一列照常掛上（連不上收成警告），行為同介面不存在',
+    async (name) => {
+      const t = fakeThread();
+      const hosts = { [name]: { forThread: () => Promise.resolve(undefined) } };
+      await mountServer(t.thread, unreachableConfig('srv'), hosts);
+      const baseline = fakeThread();
+      await mountServer(baseline.thread, unreachableConfig('srv'), {});
+      expect(t.tools).toEqual(baseline.tools);
+      await baseline.dispose();
+      expect(t.warnings.join('\n')).toContain('srv');
+      await t.dispose();
+    },
+  );
+
+  it('manifest 沒宣告 provider: host 就沒有 handle：apply 傳進來的 handles 少了它，mountServer 把它當缺席', async () => {
+    const t = fakeThread();
+    await mountServer(t.thread, unreachableConfig('srv'), {});
+    expect(t.warnings.join('\n')).toContain('srv');
+    await t.dispose();
   });
 });

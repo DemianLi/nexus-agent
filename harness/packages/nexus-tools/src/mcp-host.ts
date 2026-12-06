@@ -30,3 +30,13 @@ export const MCP_SANDBOX_SERVICE = 'mcpSandbox';
 
 /** 宿主給的 host 服務：沒宣告 `sandbox` 的 stdio 也包一層，宿主行程被硬殺時子行程跟著走。包不了回 `undefined`，照舊直接起。 */
 export const MCP_GUARD_SERVICE = 'mcpGuard';
+
+/**
+ * mcp 那一列從宿主取介面的 handle（manifest 的 `consumes`，`provider: host`）：值是逐條 thread 的，所以 handle 本身只是問法，
+ * 取用時才帶這條 thread。宿主這條 thread 沒有提供那個介面是 `undefined`（缺席，行為同介面不存在）。
+ *
+ * 取用要先宣告：沒宣告 `provider: host` 的列沒有這個 handle；組合模式下取用還要過內核的授權（沒宣告回 `Denied` 並進稽核）。
+ */
+export interface HostInterfaceHandle<T> {
+  forThread(thread: object): Promise<T | undefined>;
+}

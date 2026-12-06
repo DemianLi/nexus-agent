@@ -57,6 +57,20 @@ function sharedOf(registry: Registry, module: object): object {
   return shared;
 }
 
+const hostInterfaces = new WeakMap<object, Registry>();
+
+/**
+ * 宿主給這條 thread 的介面（mcp 的池、宿主列、憑證、沙箱包裝、守衛包裝），經 `consumes`（`provider: host`）宣告的 handle 取，
+ * 不經 {@link ToolThread.services}：`thread.services` 只給 `tools.threadSource()` 宣告的名字，這幾個不在其中。
+ *
+ * @param thread - `runThreadSources` 交給來源的那一條 thread。
+ * @param name - 介面名。
+ * @returns 那個介面；這條 thread 沒有提供它、或這不是宿主交出去的 thread 是 `undefined`。
+ */
+export function hostInterfaceOf(thread: object, name: string): unknown {
+  return hostInterfaces.get(thread)?.services.get(name);
+}
+
 /**
  * 依序叫這一列的每個來源。全部 resolve 之後，它們登記的 `onDispose` 才照登記順序交給 `registry.lifecycle`，這條 thread 收掉時反序跑；
  * 交得早的話，後面的來源 reject 時那一列的 rollback 會把它們撤掉，資源就沒人收。
@@ -180,6 +194,7 @@ export async function runThreadSources(
       shared: sharedOf(registry, owner.module),
     };
     try {
+      hostInterfaces.set(thread, registry);
       await threadSource(thread);
     } catch (error) {
       open = false;

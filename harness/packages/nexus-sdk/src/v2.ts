@@ -27,6 +27,8 @@ export interface HandleDecl<N extends string = string, H = unknown, O extends bo
   readonly token: N;
   readonly range: string;
   readonly optional?: O;
+  /** `host`：由宿主提供的介面（見 {@link Consume.provider}）。 */
+  readonly provider?: 'host';
   readonly [phantom]?: H;
 }
 
@@ -49,12 +51,14 @@ export interface ProvideDecl<N extends string = string, S = unknown> extends Pro
 export function defineHandle<H>(): <const N extends string, const O extends boolean = false>(
   token: N,
   range: string,
-  options?: { readonly optional?: O },
+  options?: { readonly optional?: O; readonly provider?: 'host' },
 ) => HandleDecl<N, H, O> {
-  return (token, range, options) =>
-    options?.optional === undefined
-      ? { token, range }
-      : { token, range, optional: options.optional };
+  return (token, range, options) => ({
+    token,
+    range,
+    ...(options?.optional !== undefined && { optional: options.optional }),
+    ...(options?.provider !== undefined && { provider: options.provider }),
+  });
 }
 
 /** 宣告一個提供出去的服務。 */
