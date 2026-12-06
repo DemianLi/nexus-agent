@@ -8,20 +8,16 @@
 
 from __future__ import annotations
 
-import subprocess
 import sys
 from pathlib import Path
+
+from project_paths import tracked
 
 ROOT = Path(__file__).resolve().parents[2]
 AGENT_NAMES = frozenset({'AGENTS.md', 'CLAUDE.md', 'CLAUDE.local.md', '.agents', '.claude'})
 LEGACY_ROOTS = ('apps', 'packages', 'native', 'vendor', 'scripts')
 FIXTURES = 'fixtures'
 SCRATCH_ROOT = '.docs'
-
-
-def tracked(root: Path) -> list[str]:
-    out = subprocess.run(['git', 'ls-files', '-z'], cwd=root, capture_output=True, check=True).stdout
-    return [p for p in out.decode('utf-8').split('\0') if p]
 
 
 def violations(paths: list[str]) -> list[str]:
