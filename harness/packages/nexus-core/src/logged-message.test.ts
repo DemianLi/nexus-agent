@@ -329,7 +329,7 @@ describe('toLoggedMessage 自己取欄位（#1660）', () => {
     expect(back.tool_calls?.[0]?.args).toEqual(args);
   });
   /**
-   * PM 的兩個條件：形狀像 LangChain 序列化物件的參數，讀回來還是普通物件，不能被還原成訊息之類的實例；
+   * 兩個條件：形狀像 LangChain 序列化物件的參數，讀回來還是普通物件，不能被還原成訊息之類的實例；
    * 舊日誌裡已經被包過 `__lc_escaped__` 的資料，讀回行為不能變（照基座原樣讀），再記一次也不會多包一層。
    */
   const SHAPED = {

@@ -278,9 +278,6 @@ export interface FoldOptions {
    * 沒有它的話，`toolOrder: ['write_file', ...]` 會被誤判成「沒人註冊」，而那幾個恰好是
    * 最該排在前面的。所有權留在 harness——它是唯一呼叫 `createDeepAgent` 的地方，知道
    * 自己開了哪些工具。
-   *
-   * **消費者從兩個減成一個了。** 核准過去也吃這份宇宙（`interrupts.require('delete', ...)`
-   * 要驗名字存在），現在閘門拿的是執行當下的那一次呼叫，沒有名字要對齊。
    */
   baseToolNames?: readonly string[];
   /**
@@ -316,8 +313,7 @@ export interface FoldOptions {
    * 摘要的門檻與去向。給物件就逐格淺合併到 {@link DEFAULT_SUMMARIZATION} 上。
    *
    * **省略時不一定是預設值**：那時改由部署設定層的 `@nexus/core/summarization` 條目決定，
-   * 四態的順序見 {@link summarizationDisposition}。
-   * 那一列標成
+   * 四態的順序見 {@link summarizationDisposition}。那一列標成
    * `disabled: true` 的效果跟這裡傳 `false` 一樣——**都是一顆同名空殼，不是「沒有」**。
    * 手搭 plugin 清單、沒有經過設定檔的組裝拿到的還是內建預設。
    *
@@ -346,8 +342,7 @@ export interface FoldOptions {
    *
    * **省略時不一定是預設值**：那時改由部署設定層的 `@nexus/core/tool-result-pruner` 條目
    * 決定，四態的順序見 {@link toolResultPruningDisposition}。
-   * 手搭 plugin 清單、
-   * 沒有經過設定檔的組裝拿到的還是內建預設。
+   * 手搭 plugin 清單、沒有經過設定檔的組裝拿到的還是內建預設。
    *
    * **它只在摘要開著時有作用**：pruner 的唯一消費者是 compaction，摘要
    * 不掛就沒人叫它。所以 {@link FoldOptions.summarization} 是 `false` 時這一格不發生作用，
@@ -361,8 +356,7 @@ export interface FoldOptions {
    *
    * **省略時不一定是預設值**：那時改由部署設定層的 `@nexus/core/repeat-reminder` 條目決定，
    * 四態的順序見 {@link repeatReminderDisposition}。
-   * 手搭 plugin 清單、
-   * 沒有經過設定檔的組裝拿到的還是內建預設。
+   * 手搭 plugin 清單、沒有經過設定檔的組裝拿到的還是內建預設。
    *
    * `false` 之後**真的沒有**——基座沒有這種 middleware，`recursionLimit` 是唯一會讓
    * 打轉停下來的東西，而它不分辨在進展還是在打轉。
@@ -378,8 +372,7 @@ export interface FoldOptions {
    * 「先讀後改」策略：沒讀過的檔不准改。省略即開著，`false` 是明著關掉。
    *
    * **省略時還有第二條關法**：部署設定層把 `@nexus/core/observation-policy` 那一列標成
-   * `disabled: true`。這一顆
-   * **沒有設定**，所以它只有三態而不是四態，理由見
+   * `disabled: true`。這一顆**沒有設定**，所以它只有三態而不是四態，理由見
    * {@link ./observation.ts | observationPolicyPlugin}。
    *
    * **預設開著**：「先讀後改」是寫入的安全預設，要關就得明著選。關掉的意思是「這個組裝接受盲改」——例如一個
@@ -433,8 +426,7 @@ export interface FoldOptions {
    * 每一次模型呼叫的 token 帳目要不要記進會話日誌。省略即開著，`false` 是明著關掉。
    *
    * **省略時還有第二條關法**：部署設定層把 `@nexus/core/model-usage` 那一列標成
-   * `disabled: true`。這一顆
-   * **沒有設定**，所以它只有三態而不是四態，理由見
+   * `disabled: true`。這一顆**沒有設定**，所以它只有三態而不是四態，理由見
    * {@link ./model-usage.ts | modelUsagePlugin}。
    *
    * **關掉它不會讓任何東西失敗，所以它的代價要自己讀出來**：不見的是落盤日誌裡那本
@@ -481,7 +473,7 @@ export interface FoldOptions {
    * 模型呼叫失敗的整次重打政策（[#520](https://github.com/DemianLi/nexus-agent/issues/520)、
    * [#1427](https://github.com/DemianLi/nexus-agent/issues/1427)：首事件之前與之後共用）。省略或 `maxRetries` 為 0 就不掛這一顆。
    * 由組裝點按 `live-model` 的 `retryPolicy` 給；root、每個子代理的模型呼叫與摘要器生摘要的那一次都吃它。見
-   * {@link ./stream-retry.ts}。欄位名保留 `streamRetry` 是歷史，語意已是整條重試政策。
+   * {@link ./stream-retry.ts}。
    */
   streamRetry?: StreamRetryOptions;
 
@@ -834,7 +826,7 @@ export function foldRegistry(
             }),
       ),
     },
-    // 圖片額度與 `image/offload`緊貼換模型之後、摘要器外面：摘要器的門檻估算、起訖紀錄與請求快照看到的都是省略過的請求。
+    // 圖片額度與 `image/offload` 緊貼換模型之後、摘要器外面：摘要器的門檻估算、起訖紀錄與請求快照看到的都是省略過的請求。
     // 「摘要器外面」同上：由 `mergeMiddlewareStack` 搬到預設疊前面，不靠這張表。
     // 這一顆先把日誌上已經下的決定標在請求上，再拿 adapter 掛的額度先量，超額就在 `model/start` 之前下新的決定；adapter 沒掛額度或這裡挑不到的，由 adapter 拋、下面 `imageOffloadRecovery` 接住。
     // 只折進 root：圖由人送出、住在 root 的日誌上。沒給 `modelLimits`（沒有型錄，也就沒有誰宣告得了圖片額度）就整顆不掛，請求與以前逐位元組相同；沒有圖的請求原樣通過、不讀日誌。
@@ -904,7 +896,7 @@ export function foldRegistry(
           : createSubagentToolFilterMiddleware(hiddenBaseTools),
       ),
     ),
-    // `tools/pre-execute`緊貼閘門外側：`prepend: true` 的 plugin 今天就在閘門外側，派發點放內側，被拒的呼叫會變成
+    // `tools/pre-execute` 緊貼閘門外側：`prepend: true` 的 plugin 今天就在閘門外側，派發點放內側，被拒的呼叫會變成
     // 「先跳核准卡、再被拒」。拒絕在問人之前（`tools/pre-execute` 的監聽者先於核准）。核准本身沒有搬上去。
     // 有基座工具被遮時，子代理拿另一份（遮罩在外層 core 段）：被遮的呼叫碰不到插件的 `tools/pre-execute` 監聽者、閘門與工具本體；
     // `tools/result` 仍收到那則拒絕。
@@ -946,7 +938,7 @@ export function foldRegistry(
     ),
     // 以 `last` 掛的：在其餘每一顆會往 system prompt 附加文字的內側（連子代理自帶的也在它外側），所以它附加的是段的最後；記憶在基座最內層，還接在它之後。
     { name: 'plugins.last', root: same(plugins.last), subagent: same(subagentPlugins.last) },
-    // `tools/post-execute`在讀到哪與 `tools/execute` 外側、在每一個 plugin
+    // `tools/post-execute` 在讀到哪與 `tools/execute` 外側、在每一個 plugin
     // middleware 內側：plugin 與圍堵看到的是替換過的那則。共用區的前綴是它內層的 core 監聽者。
     shared('toolPostExecute', toolPostExecute),
     // 讀檔結果最後補上讀到哪：在 `tools/execute` 外側，看到的是失敗已經標成錯誤的結果，只補成功的；
@@ -957,7 +949,7 @@ export function foldRegistry(
     // 解不開的參數：`wrapToolCall` 在核准與每個 plugin 的內側（參數在執行時才驗），改寫在其餘 `wrapModelCall`
     // 的內側（外面看到的都是改寫過的那則）。root 與子代理同一顆。見 {@link ./invalid-tool-args.ts}。
     shared('invalidToolArgs', invalidToolArgs),
-    // `tools/execute`環繞工具本體，排在解不開參數那顆的內側（樁回的錯誤它看得到）。輸出校驗與撞到輸出上限的
+    // `tools/execute` 環繞工具本體，排在解不開參數那顆的內側（樁回的錯誤它看得到）。輸出校驗與撞到輸出上限的
     // `task` 替換是它內層的 core 監聽者。
     perAgent('toolExecute', toolExecute),
     // 撞到輸出上限的模型那一半：清工具呼叫排在修補的內側（被切斷的那顆不會先被修成 `{}` 參數），外面每一顆看到的都是清過的；
@@ -1374,12 +1366,10 @@ export function createBackgroundApprovalPolicyPrompt(): AgentMiddleware {
  *
  * **圍堵是第 0 格，而那是約束不是偏好。** `wrapToolCall` 是層層相包的，陣列越前面越外層，
  * 而圍堵的射程要涵蓋內層**每一個** middleware——包含以 `prepend` 掛進來的那些，也包含
- * 核准閘門自己。漏在它外面的任何一層一拋，就是整場 run 死掉，而那正是這整件事要修的
- * 東西。它由 fold 自己建，
+ * 核准閘門自己。漏在它外面的任何一層一拋，就是整場 run 死掉。它由 fold 自己建，
  * 不經過 registry，所以沒有「這次清單裡有沒有」這回事。
  *
- * **核准閘門排在 `prepend` 之後、其餘之前，而那個位置有唯一正確答案。** 外面那一層是 fold 自己打底的圍堵，
- * 不是某個 plugin 掛的，因此論證**更強**：
+ * **核准閘門排在 `prepend` 之後、其餘之前，而那個位置有唯一正確答案。** 外面那一層是 fold 自己打底的圍堵：
  *
  * - **不能排在最前**。最外層是圍堵，閘門自己的 bug 也要在它裡面。把閘門推到它外面，
  *   閘門一拋就整場 run 死掉。實測中斷穿得過圍堵的 `isGraphBubbleUp` 分支，所以待在
@@ -1446,10 +1436,8 @@ function toolNameRestoreFor(tools: readonly StructuredTool[]): AgentMiddleware |
 /**
  * 槽位表的一列：一個位置，以及 root 與子代理各自從這個位置拿什麼。
  *
- * **這張表取代了兩份手寫的清單**：以前 root 是 `foldMiddleware` 的 16 個位置參數加一個陣列，子代理是
- * `foldSubAgents` 的 20 欄 context 加另一個陣列，對齊只靠每一格的「同 root」註解。漏接子代理沒有任何東西會紅：
- * 漏核准閘門「默默地讓 subagent 失去核准」，漏用量記錄器「沒有人會紅」。現在新增一顆只寫一列，子代理那一疊自動
- * 跟上；要漏掉就得在那一列明寫 {@link NONE}。
+ * 新增一顆只寫一列，子代理那一疊自動跟上；要漏掉就得在那一列明寫 {@link NONE}。漏接子代理沒有任何東西會紅：
+ * 漏核准閘門會默默地讓 subagent 失去核准，漏用量記錄器沒有人會紅。
  *
  * **為什麼是一張表**：deepagents 1.13.1 沒有「子代理繼承 root middleware」的通道——
  * `SubAgentBase.middleware` 的說明是 “Additional middleware to append after default_middleware”
@@ -1651,13 +1639,12 @@ function foldRepeatReminder(
  * 4. 以上都沒有                              → 內建預設（維持今天的行為）
  * ```
  *
- * **第 1 與第 2 的先後是拍板過的**：
+ * **第 1 贏過第 2**：
  * `FoldOptions` 是低層嵌入方與測試走的程式路徑（[#455](https://github.com/DemianLi/nexus-agent/issues/455)
- * 的分工），最靠近呼叫端的那一句話應該贏。**今天沒有人踩到這個先後**：量過，載出貨
- * `cordis.yml` 的六個測試檔裡，傳這幾個 option 的是零個，而產品程式碼一處都沒有在傳。
+ * 的分工），最靠近呼叫端的那一句話應該贏。
  *
- * **第 3 與第 4 分得開才是這一整張卡的關鍵。** 兩者在 `services.get()` 眼中一模一樣
- * （都是 `undefined`），而正確答案相反：把第 4 態也當成關掉的話，188 個手搭清單的
+ * **第 3 與第 4 必須分得開。** 兩者在 `services.get()` 眼中一模一樣
+ * （都是 `undefined`），而正確答案相反：把第 4 態也當成關掉的話，手搭清單的
  * `createNexusAgent` 呼叫點會**靜靜**少掉這一顆；把第 3 態當成預設的話，設定檔裡的
  * `disabled: true` 就只是一行沒有作用的字。分野的載體是
  * {@link ./registry.ts | DisabledEntryView}。
@@ -1730,7 +1717,7 @@ function foldSummarizer(registry: PluginRegistry, options: FoldOptions): () => A
     );
   // **一次組裝一本，root 與子代理共用**：放在工廠外面，每呼叫一次工廠才不會各建一本、把借錨切碎。
   const book = options.tokenAnchorBook ?? new TokenAnchorBook();
-  // 生摘要跟最近一次已送出的請求那顆；沒有模型選擇的組裝沒有這一格，摘要打到 `request.model`，與以前相同。
+  // 生摘要跟最近一次已送出的請求那顆；沒有模型選擇的組裝沒有這一格，摘要打到 `request.model`。
   const summaryModel =
     options.modelSelection === undefined
       ? undefined

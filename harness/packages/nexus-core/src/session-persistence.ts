@@ -301,8 +301,7 @@ export class SessionPersistenceCoordinator {
  *   （{@link ./session-checkpoint-policy.ts | sessionCheckpointPlugin}）。
  * @returns `flush()` 把每一份都排空（響亮）；`flushPending()` 只對有事件還沒過耐久屏障的那幾份做 `flush()`（響亮，#2689），其餘（含沒寫過事件的）連後端的 flush 都不叫；`dispose()` 退訂、退掉排空者並收掉每一份（響亮）；`abandon()` 同 `dispose()`
  *   但不做最後一次排空，只關把手（還沒發佈的分叉子 thread 組裝失敗時用，#1580）；`rootHeader()` 是 root 那一份檔的 header：
- *   新建的是這裡交給 `store.create` 的那一份，續接的是 `resumedRoot.header`；root 還沒接上、或續接沒給 header 時是 `undefined`
- *   。
+ *   新建的是這裡交給 `store.create` 的那一份，續接的是 `resumedRoot.header`；root 還沒接上、或續接沒給 header 時是 `undefined`。
  */
 export function attachSessionPersistence(
   sessions: SessionRegistry,

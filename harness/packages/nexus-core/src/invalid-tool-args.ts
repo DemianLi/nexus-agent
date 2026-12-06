@@ -3,10 +3,10 @@
  * （[#269](https://github.com/DemianLi/nexus-agent/issues/269) 拍板，
  * [#281](https://github.com/DemianLi/nexus-agent/issues/281) 落地）。
  *
- * ## 修之前發生什麼
+ * ## 不攔的話會怎樣
  *
  * 供應商轉接器解不開參數時不拋，把那一顆放進 `invalid_tool_calls`（`@langchain/openai@1.5.10`
- * `dist/converters/completions.js:155`），而 ToolNode 只派發 `tool_calls`——那一顆**從沒派發**：
+ * `dist/converters/completions.js:155`），而 ToolNode 只派發 `tool_calls`——那一顆**不會被派發**：
  * 模型收不到回饋、日誌沒有 `tool/call`，當輪就收工。下一輪兩條產品路徑各壞一種：
  *
  * - CLI（非串流 `_generate`）：`tool_calls` 是空的，轉換器改用 `additional_kwargs.tool_calls`

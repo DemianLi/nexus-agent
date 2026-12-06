@@ -60,8 +60,7 @@ export interface SessionRelationshipChecker {
  * - **例外：end-seed 落下時輪還開著，輪與待結狀態帶過去，不清。** 帶過去的那一輪由補結的
  *   `turn/end`（或 `turn/failed`）收掉，或由下一顆 `turn/start` 接手——那是新行程自己的一輪，待結狀態在那時清掉。見 fold 的 `carried`。
  * - **核准稽核**（`approval/asked`、`approval/decided`）要落在開著的輪內，只在出現過 `turn/start` 的日誌上判，見 fold 的 `start`。
- * - **模型呼叫**：`model/end` 前面要有開著的 `model/start`；事件上的 `modelCall` 要是前面某顆 `model/start` 的 `seq`
- *   。
+ * - **模型呼叫**：`model/end` 前面要有開著的 `model/start`；事件上的 `modelCall` 要是前面某顆 `model/start` 的 `seq`。
  * - **工具**：`tool/result` 要配到一顆還沒配到的 `tool/call`，「還沒開始」的合成結果（`TOOL_NOT_STARTED`）沒有 `tool/call`，明文放行。
  * - **重試**：同一個 `retryId` 的 `llm/retry` 從 1 連號；`llm/retry-started` 要配到前面一顆同 `retryId`、同 `retry` 的 `llm/retry`，
  *   同一對只能開跑一次。
@@ -72,8 +71,8 @@ export interface SessionRelationshipChecker {
  *   呼叫之外的，這一輪收工之前要等到一顆 `model/start`，等不到就是寫丟了它那次呼叫。**被 `interrupted` 收掉的輪不檢第二條**：
  *   行程死在快照落盤之後、`model/start` 落盤之前（兩顆同一批排空，批寫到一半就斷），續接補結的就是那一輪（`interrupted-turn.ts`）。輪內那條同核准稽核，只在出現過
  *   `turn/start` 的日誌上判：子代理的日誌沒有 `turn/*`，第二條在那裡也就沒有收工點可檢。
- * - **作廢的嘗試**（`assistant/attempt`）要落在開著的輪內；帶 `modelCall` 的，那次呼叫要以 `error` 或 `aborted` 收尾，**兩種位置都收**
- *   ：失敗收尾**之後**（`langgraph` 下 pump 在圖外收通知才寫），或那次呼叫的起訖**之內**、失敗收尾之前
+ * - **作廢的嘗試**（`assistant/attempt`）要落在開著的輪內；帶 `modelCall` 的，那次呼叫要以 `error` 或 `aborted` 收尾，**兩種位置都收**：
+ *   失敗收尾**之後**（`langgraph` 下 pump 在圖外收通知才寫），或那次呼叫的起訖**之內**、失敗收尾之前
  *   （native 下由模型呼叫的起訖紀錄器寫）。落在起訖之內的，那次呼叫之後必須以 `error` 或 `aborted` 收尾；正常收尾是違規，已經正常收尾了
  *   才來的也是；呼叫一直沒收尾（行程死在中途）不報，理由同 `openModelCalls`。檢查器分不出 native 寫在哪個位置，那由
  *   `harness/apps/harness/src/attempt-native-write.test.ts` 釘。跟下一次嘗試的 `model/start` 誰先誰後不檢：`langgraph` 下 pump 在圖外
@@ -95,7 +94,7 @@ export function createSessionRelationshipChecker(): SessionRelationshipChecker {
    * 不重設）。補結要對得上那一輪，所以輪、待結的呼叫、開著的模型呼叫都得跨過這顆 end-seed 留著；帶過來這件事只管一件事——後面緊接著的
    * `turn/start` 是新行程自己的一輪，不是違規。
    *
-   * 這份日誌出現過 `turn/start`看 fold 的 `start`。**跨 `session/end-seed` 不重設**：
+   * 這份日誌出現過 `turn/start` 沒有，看 fold 的 `start`。**跨 `session/end-seed` 不重設**：
    * 續接時舊事件會重播、讀盤掃整份，都看得到上一個行程的輪。
    *
    * 前景子代理叫的工具走政策路徑時，稽核寫進子代理自己那份日誌（`registry.sessions.forCall` 挑的是呼叫者的日誌），而那份日誌從來沒有

@@ -68,7 +68,7 @@ export interface NexusPlugin<TConfig = void> {
    * 照 dsh 原樣交給 `apply`、不驗（見 {@link parseEntryConfig}）；產品路徑上啟動時印一句警告。
    *
    * 每一層 object 都要 `z.strictObject`——未知欄位讓載入失敗是登記過的偏離，見檔頭。
-   * 預設值寫在 schema 裡，不寫在 `apply` 裡：`--dump-config`要印得出實際生效的值。
+   * 預設值寫在 schema 裡，不寫在 `apply` 裡：`--dump-config` 要印得出實際生效的值。
    */
   readonly Config?: z.ZodType<TConfig, unknown>;
   /**

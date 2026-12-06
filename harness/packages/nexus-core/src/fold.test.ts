@@ -86,9 +86,8 @@ function stubAnswer(result: unknown): { text: string; status: unknown; error: un
 /**
  * 跑一份清單再折，測試裡唯一的入口——fold 的輸入永遠是載入完的 registry。
  *
- * **預設把摘要器關掉。** fold 現在會替 root 與每個 subagent 打底一份我們配的摘要器，
- * 而它需要一個
- * default backend。這個檔裡絕大多數測試量的是別的規則、不給 backend，所以在入口統一
+ * **預設把摘要器關掉。** fold 會替 root 與每個 subagent 打底一份我們配的摘要器，
+ * 而它需要一個 default backend。這個檔裡絕大多數測試量的是別的規則、不給 backend，所以在入口統一
  * 宣告「這些測試不關心摘要」比逐條塞一個假 backend 誠實。摘要那一組自己明著打開。
  * 關掉之後 stack 裡仍有一顆同名空殼，所以順序斷言照樣列著
  * `SUMMARIZATION_MIDDLEWARE_NAME`。
@@ -97,8 +96,7 @@ function stubAnswer(result: unknown): { text: string; status: unknown; error: un
  * 而這個檔絕大多數測試不給。它自己那一組明著打開。
  *
  * **提醒器也一併關掉，理由不同。** 它不需要任何東西就建得起來，
- * 所以關它不是為了讓
- * 測試跑得起來，而是為了讓**順序斷言只列它真的在量的那幾根**——不然這個檔裡每一條
+ * 所以關它不是為了讓測試跑得起來，而是為了讓**順序斷言只列它真的在量的那幾根**——不然這個檔裡每一條
  * middleware 順序測試都要多背一個跟它無關的名字。提醒那一組自己明著打開。
  */
 async function fold(plugins: PluginEntry[], options: FoldOptions = {}) {

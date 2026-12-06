@@ -178,9 +178,7 @@ export function readToolOutcome(result: unknown, callId: string): ToolOutcome {
 /**
  * 從 handler 回來的東西讀出模型收到的那則 ToolMessage。同 {@link readToolOutcome} 認兩個形狀。
  *
- * 它進日誌的 `tool/result.message`。
- * 在那之前日誌不帶內容，web 工具卡的紅字另外靠一張發佈期間才讀得到的側表；內容進了事件，
- * 側表跟著收掉——那句話與事件裡的是同一則訊息的同一個 `text`。
+ * 它進日誌的 `tool/result.message`，web 工具卡的紅字與它是同一則訊息的同一個 `text`。
  *
  * @param result - `handler(request)` 回來的值。
  * @returns 那則 ToolMessage；找不到就 `undefined`。

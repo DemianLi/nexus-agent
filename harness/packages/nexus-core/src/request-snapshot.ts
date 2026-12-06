@@ -40,7 +40,7 @@
  * native 而且 history-source=log 的 root，`historyFromLog` 在推導之前就用同一支綁定預覽參數、記快照、寫 `model/start`（{@link preRecordRequestSnapshot}）；
  * 模型被叫的那一刻 callback 只把實際要送的再抽一次與預先記的比，對不上這次請求不送。其餘路徑照下面寫的在 callback 記。
  *
- * 「記到的就是送出的」是這張卡的承重句。請求在 middleware 洋蔥裡一路被改寫，而**我們的 `wrapModelCall` 不是洋蔥最內層**：
+ * **記到的就是送出的。** 請求在 middleware 洋蔥裡一路被改寫，而**我們的 `wrapModelCall` 不是洋蔥最內層**：
  * deepagents 把它自己的幾顆放在我們交出去那串的**後面**（`createDeepAgent` 的 `mergeMiddlewareStack`，
  * `deepagents@1.13.1`）——`memory`（把記憶檔內容附加到系統提示詞）、prompt cache、工具排除（`createToolExclusionMiddleware`，
  * 最後才 push）。排在我們最內層的 middleware 看到的請求，還要再被它們改一輪。

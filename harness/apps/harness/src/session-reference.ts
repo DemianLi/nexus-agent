@@ -24,7 +24,7 @@
  *    ——快照會把被壓掉的內容帶進另一條會話，不能亂猜。投影時在副本後面接上補結（{@link closedForProjection}）：活會話還沒回覆也投影得出人打的字。
  *    `capturedThroughSeq` 取傳入 `events` 的最後一顆：活的是記憶體最後一顆，冷讀的是補結那一顆。
  * 5. **預算用的路由在「收下領走的那一刻」取，不在這一步組裝完之後**（#1573 N0862）：
- *    我們領走發生在 step-inbox 的 `beforeModel`，它在 middleware 順序裡是**第一顆**（`harness/packages/nexus-core/src/fold.ts:665` 的註解），而這一步的路由由後面的
+ *    我們領走發生在 step-inbox 的 `beforeModel`，它在 middleware 順序裡是**第一顆**（`harness/packages/nexus-core/src/fold.ts:799` 的註解），而這一步的路由由後面的
  *    重複提醒／換模型通知那顆 `beforeModel` 的 `assembleStep()` 才定，所以領走的當下**這一步的路由還沒定**。
  *    領走時問選擇控制器的 `next()`（使用者最後選的 → 最近一次請求走的 → 部署預設，純讀日誌），整批共用
  *    一次。**不叫 `assembleStep()`／`takeStepRoute()`**：前者會寫快照，`beforeModel` 被跳過的下一步會吃到舊路由。差別只在「領走之後、

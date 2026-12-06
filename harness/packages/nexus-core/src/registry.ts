@@ -23,8 +23,7 @@
  * 它確實是 `PluginRegistry` 的一個欄位，而那個數字有絆索在數（`registry-channel-count.test.ts`）。
  *
  * **遙測後端與回饋規則不在這份清單上**，它們是 `services` 上的兩個名字：
- * 兩者本來各有一個「一個
- * registry 只收一個」的註冊點，而那正是 `services.provide()` 一次解決的事。
+ * 兩者都是「一個 registry 只收一個」，那正是 `services.provide()` 的形狀。
  */
 
 import type { StructuredTool } from '@langchain/core/tools';
@@ -247,9 +246,8 @@ export interface CapabilityRegistrationPoint {
  * 沒補進來的名字仍然放得進去、取得出來，只是型別退到 `unknown`——`services` 的每個方法
  * 都有寬的那條多載。這與 dsh 一致：它的 `ctx.provide(name: string, value?: any)` 也留著。
  *
- * **下面兩格直接寫在這裡，不走宣告合併**，因為擁有這兩個型別的套件就是 core 自己。
- * 規則沒有變——補格子的還是
- * 型別的擁有者，只是這一次擁有者不必從外面 `declare module` 進來。dsh 的位置也在這裡：
+ * **下面兩格直接寫在這裡，不走宣告合併**，因為擁有這兩個型別的套件就是 core 自己：補格子的
+ * 仍是型別的擁有者，只是不必從外面 `declare module` 進來。dsh 的位置也在這裡：
  * `sessionTelemetry` 那一格宣告在基底套件 `dsh-session-telemetry`，不在 OTel 後端裡
  * （`references/deepseek-harness/packages/session/session-telemetry/src/index.ts:19-21`）。
  */
@@ -1013,7 +1011,7 @@ export interface DisabledEntryView {
  * **插件只能掛，不能派發。** 派發面（`emit`／`serial`／`waterfall`）在 {@link InternalPluginRegistry.dispatch}，由宿主的
  * 組裝點持有：dsh 的每個事件有一個固定的生產者（迴圈、工具管線…），讓任何插件都能派發別人的事件，終結性就取決於誰先派。
  *
- * **事件表是 `events.ts` 的 `Events` interface，各處用 declaration merging 擴充**：S0 是空的，S1a落了工具四事件（`tool-pipeline.ts`）；每個事件跟它的第一個生產者同一張 PR 落地。
+ * **事件表是 `events.ts` 的 `Events` interface，各處用 declaration merging 擴充**：每個事件跟它的第一個生產者同一張 PR 落地。
  * 撤銷走 `effect`：插件 `apply` 之後拋錯，載入器的回滾會把它掛的監聽者一起撤掉；`dispose()` 之後整張表清空。
  */
 export interface EventRegistrationPoint {

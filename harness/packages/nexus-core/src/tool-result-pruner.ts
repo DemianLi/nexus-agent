@@ -28,11 +28,10 @@
  * 工具自己被排除，`execute` 不排除）。它掛在**工具那一格**，比摘要器早得多。
  *
  * > **這把剪刀真正的射程是「8,192 到 80,000 字元」這一段。** 上面那截基座已經搬去檔案
- * > 系統了——而那件事的形狀其實是 dsh 的 `spill/`
- * > ，不是 pruner 的。
+ * > 系統了——而那件事的形狀其實是 dsh 的 `spill/`，不是 pruner 的。
  * > 下面那截本來就在預算內。
  *
- * > **2026-09-30 補**：外溢層（`spill-policy.ts`）開著時，
+ * > **外溢層開著時上界更低**：外溢層（`spill-policy.ts`）開著時，
  * > 上界從 80,000 字元往下拉到它的 `maxInlineTokens`（出貨 12,500 token，約 5 萬字元）——超過的結果先被換成預覽加路徑，
  * > 輪不到這把剪刀。外溢層關掉才回到下面說的 80,000 字元。
 
@@ -338,8 +337,7 @@ export interface PruneRequest {
  * **記不進去，新剪的不生效**：`record` 回 `false` 就照記過的剪法送出，
  * 不套用這次新剪的；記過的照樣套用。
  *
- * @param underPressure - 這次請求到了壓縮門檻沒有。收的是整份請求：`tokens` 門檻要估 system 與工具定義那一截
- *   。
+ * @param underPressure - 這次請求到了壓縮門檻沒有。收的是整份請求：`tokens` 門檻要估 system 與工具定義那一截。
  * @param config - 預算，來自 {@link resolveToolResultPruneConfig}。
  * @param log - 日誌接口；省略即不記、每次重算。
  * @returns 同名、同狀態、外面多一層前處理的 middleware。

@@ -37,8 +37,7 @@
  *
  * 事件表是下面的 {@link Events} interface，**本體永遠是空的**，成員全靠 declaration merging 長出來——`declare module
  * '@nexus/core' { interface Events { 'my/event'(…): void } }`（核心自己用 `declare module './events.js'`）。沒有生產者的事件
- * 宣告出來就是沒人送的死事件，所以**每個事件跟它的第一個生產者同一張 PR 落地**：S0 時表是空的，S1a
- * 落了工具四事件（`tool-pipeline.ts`）。**每個成員必須有 JSDoc，
+ * 宣告出來就是沒人送的死事件，所以**每個事件跟它的第一個生產者同一張 PR 落地**。**每個成員必須有 JSDoc，
  * 並標 `@mode emit | serial | waterfall`**，由 `event-table.test.ts` 掃整棵樹檢查（照 dsh 的規矩），並檢查每個事件在產品碼裡都有人派發。
  *
  * ## 第四種派發：`observe`（隔離的 emit）

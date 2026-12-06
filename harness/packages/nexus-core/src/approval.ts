@@ -185,7 +185,7 @@ export const CHANNEL_SERVICE = 'channel';
  * （這條有人在、那條是 `policy-never`），`apply` 當下抓的那個值就只對一條。所以改成**呼叫當下依這次呼叫的 thread 取**
  * （dsh：身分隨呼叫明確傳進來，`exec.agent`）：消費者拿 {@link callThreadId} 問這支函式。
  *
- * **可選，缺席就退回 {@link CHANNEL_SERVICE}**：產品路徑今天一條 thread 一份組裝，只提供 `channel`，行為與以前相同。
+ * **可選，缺席就退回 {@link CHANNEL_SERVICE}**：產品路徑今天一條 thread 一份組裝，只提供 `channel`。
  * 回 `undefined` 也退回 `channel`（這支函式不認得那條 thread）。
  *
  * **宿主的義務：同一份組裝服務多條 thread 時，`channel` 是每一條 thread 都會拿到的預設。** 所以 `channel` 只能放
@@ -444,7 +444,7 @@ function auditDecision(
  *   `interrupt()` 回來之後整顆 middleware 從頭重跑，在 `interrupt()` 前寫會是兩筆。中斷酬載多帶 `callId`，
  *   asked 才配得上 `tool/call`。
  * - **不必問人就確定的由這裡寫**（{@link auditDecision}）：政策關掉 → `rejected`，沒有管道 → `unavailable`，
- *   背景子代理的閘門管道固定 `policy-never`走前者、native 前景子代理那一層走後者，寫進子代理自己的日誌。native 人核准之後
+ *   背景子代理的閘門管道固定 `policy-never`，走前者；native 前景子代理那一層走後者，寫進子代理自己的日誌。native 人核准之後
  *   補判、政策已切到 `never` 時也由這裡寫一對 `rejected`，人其實問過了，pump 那一對照答覆記；人拒絕或答覆看不懂時不補判，這裡不寫。
  *   `langgraph` 接回時整段重跑，政策是 `never` 就寫，不看人答什麼。
  * - **listener 直接回 `deny` 不寫**：沒有問任何人，dsh 也不寫（只有 `ask` 才進核准服務）。
@@ -611,8 +611,8 @@ export const APPROVAL_GATE_PLUGIN_NAME = 'approval-gate';
  *    那條——**警告一行、然後跳過**。量過（2026-09-22）：`exit 0`、stderr 剛好一行、
  *    `--dump-config` 的輸出跟完全沒帶那份 patch **逐字相同**。核准其實照樣開著（
  *    {@link ./fold.ts | foldApprovalGate} 無條件建閘門），失敗的方向是安全的那一邊，
- *    但**讀起來像成功關掉了**。這個部署是完全內網、多人共用主機
- *    ，那個誤會的代價由別人付。
+ *    但**讀起來像成功關掉了**。這個部署是完全內網、多人共用主機，
+ *    那個誤會的代價由別人付。
  *    id 存在之後，同一條 patch 會在載入期當場拋。
  * 2. **讓核准在 `--dump-config` 裡看得見。** 同一次量測的另一半：那份 dump 從頭到尾
  *    沒有任何一列跟核准有關，所以一個想確認「這台機器上核准是開的嗎」的維運者，

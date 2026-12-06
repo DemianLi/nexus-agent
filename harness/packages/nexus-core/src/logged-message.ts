@@ -37,7 +37,7 @@
  * 收到的那份欄位（`lc_kwargs`）：**建訊息的人明著傳了 `undefined` 的欄位，就照樣列成 key**。
  * 實測 `new ToolMessage({ ..., artifact: undefined })` 的 `data` 帶著 `artifact` 與 `metadata` 兩個
  * `undefined`，而基座搬移大結果時就是這樣建的（`artifact: msg.artifact`）。拋的話那一顆整筆不算，
- * 而當時寫它的人都把 `append` 的例外吞掉（記不進去不能扳倒模型呼叫；回覆這一則則改成拋，這一步失敗），結果是日誌上**安靜地少一則**：
+ * 寫入點若吞掉 `append` 的例外，日誌上就**安靜地少一則**：
  * 從日誌推模型歷史的讀方分不出那是「沒記成」還是「那次沒有回覆」。所以在這裡先壓成 JSON——
  * `undefined` 的 key 消失、形狀照舊，那一條會安靜失敗的路從源頭就不存在。jsonl 落盤時本來就是這樣
  * 序列化的，這一步只是讓記憶體裡那一份與磁碟上那一份提早長成同一個樣子。
@@ -140,8 +140,7 @@ function storedMessageOf(message: BaseMessage): { type: string; data: Record<str
 /**
  * 把一則訊息轉成日誌收得下的形狀。
  *
- * **太深的先拒**：下面那一次 `JSON.stringify`（改寫前還有基座 `toDict()` 一路的
- * `escapeIfNeeded`，`@langchain/core@1.2.9` 的 `load/validation.js`）是遞迴的，交錯巢狀幾千層就
+ * **太深的先拒**：下面那一次 `JSON.stringify` 是遞迴的，交錯巢狀幾千層就
  * `Maximum call stack size exceeded`——輪不到 `SessionLog.append` 那一關的層數檢查，回合失敗只剩一顆認不出來的 `RangeError`。
  * 實測（macOS、Node 25.9.0、真的 `serve`）同台模型回 6000 層前後的工具參數就是這樣，邊界隨堆疊大小變。所以先迭代量訊息本身，
  * 超過 {@link PRECHECK_DEPTH} 就拋跟日誌那一關同一種 {@link SessionEventDepthError}。
@@ -177,7 +176,6 @@ export function toLoggedMessage(message: BaseMessage): LoggedMessage {
  * **拷法用日誌自己那支迭代快照（{@link snapshotJsonValue}），不用 `structuredClone`**：V8 的 `structuredClone` 是遞迴的，
  * 物件與陣列交錯兩千層上下就 `RangeError`，而日誌收得下更深的。續接時每一則訊息都經過這裡，
  * 一則推不回來，整條 thread 就建不起來。
- *
  */
 export function fromLoggedMessage(logged: LoggedMessage): BaseMessage {
   // LangChain 的 StoredMessageData.content 宣告是 string，但我們落盤的是 string | ContentBlock[]。

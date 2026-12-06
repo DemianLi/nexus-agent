@@ -1,9 +1,7 @@
 /**
  * 圍堵自己的邏輯——直接餵它一個假的 `handler`，看它把什麼交回來。
  *
- * 這一份跟著實作從 `@nexus/plugin-validation` 搬過來。
- * **它掛在哪、順序排第幾**
- * 由 [`fold.test.ts`](./fold.test.ts) 釘；**掛進真的 agent 之後行為對不對**在
+ * **它掛在哪、順序排第幾**由 [`fold.test.ts`](./fold.test.ts) 釘；**掛進真的 agent 之後行為對不對**在
  * `harness/apps/harness/src/validation.test.ts`，那一層才碰得到基座那條「工具拋錯就整場死」的路。
  */
 
