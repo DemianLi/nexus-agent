@@ -27,6 +27,8 @@
 //! 2. `begin` 握手成功（[`PortEvent::Handshaken`]）才第一次把列掛進內核（[`crate::kernel::Booting::load`]）：apply 的時限從握手之後才開始算。
 //!    第一次填樹用 `load` 不用 `commit`：`commit` 對依賴不在的新列判整次提交失敗、把那一列收掉，列就不會「停在等待」。
 //!    填完立刻 [`crate::kernel::Booting::start`]：之後內核的型別沒有 `load`，清單的變更只經 `commit`。
+//!    葉子的 `tree` 可能比 `begin` 的回覆先到（`register` 之後橋上就能送，不等握手）：先留著（一次一則，再來的回 `busy`），第一次填樹之後馬上處理；
+//!    握手被拒或橋斷了就丟掉，連線都沒了，沒有東西可回。
 //! 3. 每一輪 [`KernelHost::run`]：內核推進、把排著的指令送上橋、處理「殺葉子」的請求。組合行程沒有殺行程的手：請求當作斷橋
 //!    （[`crate::pair::Pair::set_leaf`] 把現在的連線斷掉），葉子偵測到橋斷了自己結束，監督行程再補一個新的。
 
@@ -333,6 +335,8 @@ pub struct KernelHost {
     begun: bool,
     tree_call: Option<u64>,
     reply: Option<(u64, Result<Value, CallError>)>,
+    /// 握手還沒完成就到的 `tree`：橋上的呼叫與 `begin` 的回覆各走各的，葉子一登記好就能送，不等 `begin` 回完。留著，第一次填樹之後再處理。
+    early_tree: Option<(u64, Value)>,
 }
 
 fn field<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
@@ -424,6 +428,7 @@ impl KernelHost {
             begun: false,
             tree_call: None,
             reply: None,
+            early_tree: None,
         })
     }
 
@@ -461,6 +466,7 @@ impl KernelHost {
                 self.begun = false;
                 self.tree_call = None;
                 self.reply = None;
+                self.early_tree = None;
                 Some(event.clone())
             }
             other => Some(other.clone()),
@@ -472,6 +478,9 @@ impl KernelHost {
                     say!("葉子握手成功（世代 {era}）");
                     if !std::mem::replace(&mut self.loaded, true) {
                         self.first_fill();
+                        if let Some((id, payload)) = self.early_tree.take() {
+                            self.on_tree(pair, id, &payload);
+                        }
                     }
                 }
                 PortEvent::Refused { why } => {
@@ -518,8 +527,12 @@ impl KernelHost {
         let refuse = |pair: &mut Pair, code: ErrorCode, message: String| {
             let _ = pair.finish(id, Err(CallError { code, message }));
         };
-        if self.tree_call.is_some() || self.reply.is_some() {
+        if self.tree_call.is_some() || self.reply.is_some() || self.early_tree.is_some() {
             refuse(pair, ErrorCode::Busy, "上一則 tree 還沒回".to_string());
+            return;
+        }
+        if matches!(self.core, Core::Booting(_)) && !self.loaded {
+            self.early_tree = Some((id, payload.clone()));
             return;
         }
         if !matches!(self.core, Core::Running(_)) {
