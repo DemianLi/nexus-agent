@@ -73,10 +73,7 @@ export function markToolError<T extends object>(message: T, info: ToolErrorInfo)
 }
 
 /**
- * 讀一則訊息被標上的碼。
- *
  * @param message - 任何東西；不是被標過的物件就回 `undefined`。
- * @returns 標上的碼，或 `undefined`。
  */
 export function toolErrorOf(message: unknown): ToolErrorInfo | undefined {
   return typeof message === 'object' && message !== null ? marked.get(message) : undefined;

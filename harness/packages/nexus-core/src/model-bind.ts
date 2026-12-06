@@ -95,7 +95,6 @@ interface TracingModel {
  *
  * 動態模型與非 LangChain 物件（沒有那幾支）回 `undefined`；不報參數的 `BaseChatModel`（如 `ScriptedChatModel`）回空參數，跟 callback 那邊一樣。
  *
- * @param bound - {@link bindRequestModel} 的結果。
  * @returns 預覽；問不出來是 `undefined`。
  */
 export function previewCallParams(bound: unknown): PreviewedCallParams | undefined {

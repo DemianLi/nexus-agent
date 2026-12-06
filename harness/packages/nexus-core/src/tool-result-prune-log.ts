@@ -103,7 +103,6 @@ export function recordPruneInto(recorded: Map<string, RecordedPrune>, event: Ses
  * 一則工具結果換上記過的剪法之後的內容。
  *
  * @param toolCallId - 那則結果的 `tool_call_id`。
- * @param recorded - {@link recordedPrunesOf} 的結果。
  * @returns 剪過的內容（拷過的一份）；沒記過、或文字量對不上就是 `undefined`。
  */
 export function prunedContent(
@@ -124,7 +123,6 @@ export function prunedContent(
  * 把一則訊息換上記過的剪法。
  *
  * @param message - 任何一則訊息；不是工具結果的原樣回。
- * @param recorded - {@link recordedPrunesOf} 的結果。
  * @returns 只換了 `content` 的新一則（其餘欄位原樣）；沒記過、或文字量對不上就是**傳進來的那一則**。
  */
 export function pruneLoggedMessage(message: NexusMessage, recorded: RecordedPrunes): NexusMessage {
@@ -136,7 +134,6 @@ export function pruneLoggedMessage(message: NexusMessage, recorded: RecordedPrun
 /**
  * 把一串訊息裡每一則記過的工具結果換上剪過的內容。
  *
- * @param recorded - {@link recordedPrunesOf} 的結果。
  * @returns 一則都沒換時是**原本那個陣列**；否則長度與順序與輸入相同的新陣列。
  */
 export function pruneLoggedMessages(

@@ -10,8 +10,7 @@
  *
  * 照 dsh 的 `usage-projection.ts:21-25`：未快取輸入、輸出、快取讀、快取寫，**互不重疊**；{@link TokenUsageTotals.inputTokens} 就是未快取那一桶，
  * 完整的輸入由讀的人三桶相加（dsh 的 `StatsPills` 也是自己加）。`model/usage` 的 `inputTokens` 從格式 36 起就是未快取的那一格
- * （見 `model-usage.ts` 的 `ModelUsage`），所以這裡直接加。**2026-10-09 起 `inputTokens` 的語義換成 dsh 的**（#724 收尾，web 已改讀
- * 四桶）：以前它是三桶相加的完整 prompt，現在是未快取；要完整 prompt 的人自己把三桶相加。
+ * （見 `model-usage.ts` 的 `ModelUsage`），所以這裡直接加。`inputTokens` 是未快取的那一桶（同 dsh）；要完整 prompt 的人自己把三桶相加。
  *
  * - **快取兩桶缺席是「沒記」，不是 0**：只要日誌上有一顆報了那一桶，總帳才帶那一格（那一顆報的是 0 也算有報）。舊日誌與供應商不報
  *   快取細節的呼叫沒有它——算命中率的人要把「沒記」與「0」分開，**混著的會話分母裡有不知道快取多少的呼叫**，命中率只是下限。

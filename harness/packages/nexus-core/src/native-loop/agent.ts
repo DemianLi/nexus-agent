@@ -518,7 +518,6 @@ export class NativeAgent implements LoopAgent {
   readonly #channels: StateChannels;
 
   /**
-   * @param params - 模型、提示詞、工具、middleware。
    * @param threads - thread 的 state；`withConfig` 出來的那一份共用同一張表。
    * @param defaults - `withConfig` 給的上限。
    * @param parked - 停在等待點的 run；`withConfig` 出來的那一份共用同一張表。

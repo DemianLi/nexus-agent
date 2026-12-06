@@ -14,7 +14,7 @@
  * 基座縮短時整則重建：`new AIMessage({ content, tool_calls, additional_kwargs })`，丟掉 `id`、`name`、`response_metadata`、`usage_metadata`
  * （`harness/apps/harness/src/live-model.ts` 那段 `[]` 註解提到的那件事——`response_metadata.output_version` 沒了，`@langchain/openai` 走另一條轉換，
  * 沒有文字的推理＋工具呼叫那則送成 `[]`）。**這裡不學**：保留原訊息的其他欄位、只換 `tool_calls[i].args`（v1 訊息裡同 id 的 `tool_call` content block 一併換，
- * 不然同一則訊息裡有兩份對不上的參數），所以這張卡不讓那個丟失惡化，
+ * 不然同一則訊息裡有兩份對不上的參數），所以不讓那個丟失惡化，
  * 而且換過的訊息之後基座看到參數已經短了，不會再因為共用的 `modified` 旗標把後面的鄰居也整則重建。
  * 代價：同一則訊息第一次（基座重建）與之後（這裡換）在 `@langchain/openai` 那一層走不同的路，空內容那一格是 `[]` 對 `null`；
  * 產品的 `fetch` 層（`withEmptyAssistantContent`）把前者換成後者，所以兩者在 wire 上逐位元組相同。
@@ -93,7 +93,6 @@ export function recordArgTruncationsInto(
  * 一則助手訊息的工具呼叫與內容換上記過的縮短之後的樣子。
  *
  * @param calls - 那則訊息的工具呼叫（建構子補過的那一份）。
- * @param recorded - {@link recordedArgTruncationsOf} 的結果。
  * @returns 有換的時候是新的 `tool_calls` 與 `content`（只換 `tool_calls[i].args` 與同 id 的 `tool_call` 區塊）；一個參數都沒對上就是 `undefined`。
  */
 export function truncatedCalls(
@@ -134,7 +133,6 @@ export function truncatedCalls(
  * 把一則訊息裡每個記過的參數換上縮短後的字串。
  *
  * @param message - 任何一則訊息；不是助手訊息、或沒有一個參數對得上的原樣回。
- * @param recorded - {@link recordedArgTruncationsOf} 的結果。
  * @returns 有換的時候是只換了 `tool_calls[i].args`（與同 id 的 `tool_call` 區塊）的新一則，其餘欄位原樣；否則是傳進來的那一則。
  */
 export function truncateLoggedMessage(
@@ -159,7 +157,6 @@ export function truncateLoggedMessage(
 /**
  * 把一串訊息裡每個記過的參數換上縮短後的字串。
  *
- * @param recorded - {@link recordedArgTruncationsOf} 的結果。
  * @returns 一則都沒換時是**原本那個陣列**；否則長度與順序與輸入相同的新陣列。
  */
 export function truncateLoggedMessages(
