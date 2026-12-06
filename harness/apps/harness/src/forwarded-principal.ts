@@ -6,7 +6,7 @@
  *
  * - 前台轉送前一律刪掉客戶端帶來的同名標頭（`front-forward.ts`），只放自己驗出來的那一份；主機擁有者不帶這個標頭。
  * - 只有對話行程的 socket（`peer-socket-auth.ts`，目錄 0700）讀這個標頭。前台的入口（TCP 與 `--unix-socket`，single 與
- *   per-thread 都一樣）走 `browser-auth.ts`／嵌入 cookie，從不讀它。
+ *   per-thread 都一樣）走帳號登入（`accounts/login-sessions.ts`）或嵌入 cookie，從不讀它。
  * - 解不開、欄位不齊或多出欄位就當沒認證（401），不退回主機擁有者。
  *
  * @module

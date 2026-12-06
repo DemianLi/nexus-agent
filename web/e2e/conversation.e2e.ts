@@ -31,7 +31,7 @@ afterEach(async () => {
 });
 
 /**
- * 起一台 serve、開它的登入網址，送出一句話。
+ * 起一台 serve、登入，送出一句話。
  *
  * @param watch - 開網址之前掛上的監聽：載入頁面就可能開下行，晚掛會漏掉前面的 frame。
  */
@@ -43,6 +43,7 @@ async function sendFirstMessage(
   serve = await startE2eServe(turns, SUBMIT_RECORD_ROW);
   const page = await browser.newPage();
   watch?.(page);
+  await serve.signIn(page);
   await page.goto(serve.url);
   await send(page, text);
   return page;
@@ -248,6 +249,7 @@ describe('核准卡的四種收法（#2358）', () => {
 
     const after = '重啟之後接著回。';
     const url = await serve!.restart([{ content: after }]);
+    await serve!.signIn(page, url);
     await page.goto(url);
     const row = page.getByTestId('thread-title-text').getByText(ASK, { exact: true });
     await expect.poll(() => row.count(), { timeout: 30_000 }).toBe(1);

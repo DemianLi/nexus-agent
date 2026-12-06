@@ -29,6 +29,29 @@ export interface AgentClientOptions {
    * 換過一代的不叫也不拋，照樣交回回應。
    */
   readonly onUnauthorized?: () => void;
+  /**
+   * 獨立頁面的登入失效了：client 的請求（上行與兩條下行）回 401 時呼叫，叫完照樣把回應交回去，**不改變任何錯誤的型別**：
+   * 下行的 401 仍是一般的錯誤，呼叫端照斷線退避重開，重新登入之後自己接回來。請求發出之後才呼叫
+   * {@link AgentConnection.renewStreams} 的（換過一代），回來的 401 不叫：那是重新登入之前的請求。
+   */
+  readonly onSignedOut?: () => void;
+}
+
+/**
+ * 回應是 401、而且發出之後沒換過代，才叫 `onSignedOut`。`epoch` 讀當下的代數；回應原樣交回。
+ */
+function signedOutWatch(
+  fetch: typeof globalThis.fetch,
+  onSignedOut: (() => void) | undefined,
+  epoch: () => number,
+): typeof globalThis.fetch {
+  if (onSignedOut === undefined) return fetch;
+  return async (input, init) => {
+    const sentAt = epoch();
+    const response = await fetch(input, init);
+    if (response.status === 401 && sentAt === epoch()) onSignedOut();
+    return response;
+  };
 }
 
 function watched(
@@ -109,7 +132,8 @@ export interface AgentConnection {
    * - `closeOpen: false`（同一個人續期，#2484）：舊 socket 上已開的下行照常收，等它們自己結束（斷線、serve 收線、呼叫端收掉）才關舊的 socket；
    *   serve 在升級與每開一條串流時驗 cookie（用升級當下那顆），不因 cookie 過期切掉已開的串流。
    *
-   * 已經退回 SSE 的下行不經 socket，兩種都不動它（SSE 每個請求帶當下的 cookie，下次重開就是新的）。注入了 `fetch` 時沒有 socket，什麼都不做。
+   * 已經退回 SSE 的下行不經 socket，兩種都不動它（SSE 每個請求帶當下的 cookie，下次重開就是新的）。注入了 `fetch` 時沒有 socket，只換代：
+   * 之前發出的請求回 401 不叫 {@link AgentClientOptions.onSignedOut}。獨立頁面重新登入之後也呼叫它（`closeOpen: true`，可能換了人）。
    */
   renewStreams(options: { readonly closeOpen: boolean }): void;
 }
@@ -215,15 +239,22 @@ export function createAgentConnection(options: AgentClientOptions = {}): AgentCo
   const baseUrl = `${mount}${options.routePrefix ?? ''}`;
   const fetch = options.fetch ?? clockedFetch();
   const onUnauthorized = options.onUnauthorized;
+  // `renewStreams` 每叫一次加一：`onSignedOut` 拿它分辨請求是不是在重新登入之前發出的。
+  let epoch = 0;
+  const signedOut = (inner: typeof globalThis.fetch) =>
+    signedOutWatch(inner, options.onSignedOut, () => epoch);
   if (options.fetch !== undefined) {
+    const streamFetch = signedOut(fetch);
     return {
       client: createWireClient({
         baseUrl,
-        fetch: watched(fetch, onUnauthorized),
+        fetch: signedOut(watched(fetch, onUnauthorized)),
         streamFetch: async (input, init) =>
-          unauthorizedStream(await fetch(input, init), onUnauthorized),
+          unauthorizedStream(await streamFetch(input, init), onUnauthorized),
       }),
-      renewStreams: () => {},
+      renewStreams: () => {
+        epoch += 1;
+      },
     };
   }
   const generation = () =>
@@ -237,18 +268,20 @@ export function createAgentConnection(options: AgentClientOptions = {}): AgentCo
       }),
     );
   let current = generation();
+  const streamFetch = signedOut((input, init) => current.stream(input, init));
   return {
     client: createWireClient({
       baseUrl,
-      fetch: watched(fetch, onUnauthorized),
+      fetch: signedOut(watched(fetch, onUnauthorized)),
       // 回來時已經換過一代的 401 不叫：呼叫端照斷線重開，重開走新的一代，那裡還是 401 才叫。
       streamFetch: async (input, init) => {
         const opened = current;
-        const response = await opened.stream(input, init);
+        const response = await streamFetch(input, init);
         return opened === current ? unauthorizedStream(response, onUnauthorized) : response;
       },
     }),
     renewStreams({ closeOpen }) {
+      epoch += 1;
       const old = current;
       current = generation();
       old.retire(closeOpen);

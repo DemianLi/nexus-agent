@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { runAccountCli } from '../account-cli.js';
-import { bodyLog, exchangeServeToken } from '../fixtures.js';
+import { bodyLog } from '../fixtures.js';
 import { HARNESS_HOME_ENV } from '../harness-home.js';
 import { startServeUnderTest } from '../serve-under-test.fixture.js';
 import type { ServeUnderTest } from '../serve-under-test.fixture.js';
@@ -134,15 +134,18 @@ describe('空的 home：命令列建第一個開發者管理員，然後用它�
 });
 
 describe('沒登入時放行的範圍', () => {
-  it('其他路由一律 401：wire、index、ops 以外的端點；登入端點與登入頁打得到', async () => {
+  it('wire 一律 401、index 轉到登入頁；登入端點與登入頁打得到', async () => {
     const where = layout();
     const server = await start(where);
+    for (const path of ['/', '/index.html']) {
+      const response = await fetch(`${server.url}${path}`, { redirect: 'manual' });
+      expect({ path, status: response.status }).toEqual({ path, status: 303 });
+      expect(response.headers.get('location')).toBe('./login');
+    }
     for (const [method, path] of [
       ['GET', '/threads'],
       ['GET', '/threads/t1/history'],
       ['POST', '/threads/t1/commands/state.get'],
-      ['GET', '/'],
-      ['GET', '/index.html'],
     ] as const) {
       const response = await fetch(`${server.url}${path}`, {
         method,
@@ -185,14 +188,22 @@ describe('壞掉的登入本文', () => {
   });
 });
 
-describe('啟動 token 並存', () => {
-  it('token 照舊換得到 cookie、打得到 wire；serve 的輸出不印任何帳號憑證', async () => {
+describe('啟動輸出', () => {
+  it('第一行只有網址、沒有 token；帳號簿空著時講得出怎麼建帳號，有帳號就不講；不印任何帳號憑證', async () => {
+    const empty = layout();
+    const emptyLines: string[] = [];
+    const first = await start(empty, emptyLines);
+    expect(emptyLines[0]?.replace(/\/$/u, '')).toBe(`nexus-agent 在 ${first.url}`);
+    expect(emptyLines.join('\n')).not.toMatch(/[?&]token=/u);
+    expect(emptyLines.some((line) => line.includes('還沒有任何帳號'))).toBe(true);
+    await running?.close();
+    running = undefined;
+
     const where = layout();
     await addAccount(where, 'admin', 'developer-admin');
     const lines: string[] = [];
     const server = await start(where, lines);
-    const tokenCookie = await exchangeServeToken(server.authenticatedUrl);
-    expect((await threads(server, tokenCookie)).status).toBe(200);
+    expect(lines.some((line) => line.includes('還沒有任何帳號'))).toBe(false);
     const login = await post(server, '/auth/login', { id: 'admin', password: PASSWORD });
     expect((await threads(server, cookieOf(login))).status).toBe(200);
     expect(lines.join('\n')).not.toContain(PASSWORD);

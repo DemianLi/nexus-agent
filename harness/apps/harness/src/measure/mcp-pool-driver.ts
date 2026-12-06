@@ -35,6 +35,7 @@ import {
 import { performance } from 'node:perf_hooks';
 import { createWireClient } from '@nexus/wire';
 import type { WireClient } from '@nexus/wire';
+import { loginToServe } from '../fixtures.js';
 import { startHttpPoolFixture } from './mcp-pool-http-fixture.js';
 import type { HttpPoolCounters, HttpPoolFixture } from './mcp-pool-http-fixture.js';
 
@@ -563,7 +564,7 @@ async function startArm(arm: Arm, round: number): Promise<ArmProc> {
   });
   const logf = `${OUT}/logs/${TAG}-${arm}-${round}.log`;
   const onText = (s: string): void => {
-    appendFileSync(logf, s.replace(/token=\S*/gu, 'token=***'));
+    appendFileSync(logf, s);
   };
   const url = await new Promise<string>((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -573,10 +574,10 @@ async function startArm(arm: Arm, round: number): Promise<ArmProc> {
     const onData = (d: Buffer): void => {
       const s = d.toString();
       onText(s);
-      const m = /http:\/\/\S*token=\S*/u.exec(s);
-      if (m) {
+      const m = /nexus-agent 在 (http:\/\/[^\s/]+)\//u.exec(s);
+      if (m?.[1] !== undefined) {
         clearTimeout(timer);
-        resolve(m[0]);
+        resolve(m[1]);
       }
     };
     proc.stdout?.on('data', onData);
@@ -597,10 +598,9 @@ async function startArm(arm: Arm, round: number): Promise<ArmProc> {
     ...cpuBetween(emptyScan, scanArm(pid, arm)),
     census: census(scanArm(pid, arm, true)),
   };
-  const response = await fetch(url, { redirect: 'manual' });
-  const cookie = (response.headers.get('set-cookie') ?? '').split(';', 1)[0] ?? '';
+  const cookie = await loginToServe({ url, home });
   const client = createWireClient({
-    baseUrl: new URL(url).origin,
+    baseUrl: url,
     fetch: (input, init) => {
       const headers = new Headers(init?.headers);
       headers.set('cookie', cookie);

@@ -23,7 +23,7 @@ import { createDeliverableClient } from '@nexus/wire';
 import type { DeliverableReadResult, DeliverablesEntry } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { exchangeServeToken, fetchWithCookie, foldTurn, serveClient } from './fixtures.js';
+import { loginToServe, fetchWithCookie, foldTurn, serveClient } from './fixtures.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
@@ -82,7 +82,7 @@ ${deliverableFilesPatch}`,
   // 前提：腳本真的被用上了——模型叫了 `present`，線上有交付卡。換不掉提供者的話這裡就沒有。
   if (presented === undefined) throw new Error('這一輪沒有交付卡：腳本提供者沒有被選上');
 
-  const cookie = await exchangeServeToken(running.authenticatedUrl);
+  const cookie = await loginToServe(running);
   const read = await createDeliverableClient({
     baseUrl: running.url,
     fetch: fetchWithCookie(cookie),

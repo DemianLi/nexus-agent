@@ -284,7 +284,7 @@ describe('一次性模式', () => {
       // **底下這些列跟上面的 core 設定同類——不裝功能、只講設定——但擁有者住在 `harness/apps/harness`**。
       // 它們內部又分兩層，分界是消費點跑的時刻。
       //
-      // **多數列跑在任何 agent 出生之前**（serve 的冷讀清單與內容搜尋、`BrowserAuth` 的建構子、
+      // **多數列跑在任何 agent 出生之前**（serve 的冷讀清單與內容搜尋、
       // `createWireHandler` 閉包裡的交付方法與工具文字那兩條、交給組裝的那顆 model），那一刻
       // 註冊表還不存在，所以 `apply` 是空的，值由 `settings/startup.ts` 的 `startupSetting` 在
       // 起動期解一次。CLI 這條路只讀其中少數幾列，其餘的消費者都在 serve 那一側，它們出現在

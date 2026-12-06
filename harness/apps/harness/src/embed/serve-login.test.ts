@@ -19,7 +19,7 @@ import { EMBED_IDENTITIES_FILE } from './identities.js';
 import { EMBED_EXCHANGE_PATH } from './login.js';
 import { EMBED_SESSION_PATH } from './session.js';
 import { principalHeaders } from '../forwarded-principal.js';
-import { bodyLog, exchangeServeToken } from '../fixtures.js';
+import { bodyLog, loginToServe } from '../fixtures.js';
 import { HARNESS_HOME_ENV } from '../harness-home.js';
 import { PROCESS_MODEL_UNDER_TEST, startServeUnderTest } from '../serve-under-test.fixture.js';
 import type { ServeUnderTest } from '../serve-under-test.fixture.js';
@@ -180,7 +180,7 @@ describe('有嵌入方', () => {
   it('獨立頁面的會話 cookie 換不到票', async () => {
     const where = layout(CRM_ROW);
     const server = await start(where);
-    const cookie = await exchangeServeToken(server.authenticatedUrl);
+    const cookie = await loginToServe(server);
     expect((await post(server, { cookie })).status).toBe(401);
   });
 
@@ -283,8 +283,9 @@ describe('兌換成嵌入 cookie（POST /embed/session）', () => {
     expect(await upgrade(server, '/embed/threads/mux', cookie)).toBe(101);
 
     expect((await get(server, '/threads', cookie)).status).toBe(401);
-    expect((await get(server, '/', cookie)).status).toBe(401);
-    expect((await get(server, '/index.html', cookie)).status).toBe(401);
+    // 沒有帳號登入：index 只是被轉到登入頁，嵌入 cookie 不算登入。
+    expect((await get(server, '/', cookie)).status).toBe(303);
+    expect((await get(server, '/index.html', cookie)).status).toBe(303);
     expect(await upgrade(server, '/threads/mux', cookie)).toBe(401);
   });
 
@@ -441,7 +442,7 @@ describe('兌換成嵌入 cookie（POST /embed/session）', () => {
   it('獨立頁面的 cookie 照舊：獨立頁面與嵌入路由都打得到', async () => {
     const where = layout(CRM_ROW);
     const server = await start(where);
-    const cookie = await exchangeServeToken(server.authenticatedUrl);
+    const cookie = await loginToServe(server);
     expect((await get(server, '/threads', cookie)).status).not.toBe(401);
     expect((await get(server, EMBED_HISTORY, cookie)).status).not.toBe(401);
   });

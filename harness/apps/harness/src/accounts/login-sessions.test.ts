@@ -1,6 +1,7 @@
+import { createHmac } from 'node:crypto';
+
 import { describe, expect, it } from 'vitest';
 
-import { BrowserAuth } from '../browser-auth.js';
 import type { Account } from './account-file.js';
 import { HOUR, MINUTE, fakeClock } from './account.fixture.js';
 import { LoginSessions } from './login-sessions.js';
@@ -168,21 +169,12 @@ describe('LoginSessions', () => {
     ).toBeUndefined();
   });
 
-  it('簽章分域：帳號 cookie 放到 token cookie 的名字下，不會變成擁有者；反過來也不行', () => {
-    // 真實時間當起點：擁有者那邊用的是 `Date.now()`，起點離現在太遠它會因為過期而驗不過，那就不是分域在擋。
-    const { sessions, headers, login } = rig([account('alice')], Date.now());
-    const browser = new BrowserAuth(SECRET);
-    const accountCookie = login().cookie;
-    const accountValue = accountCookie.slice(accountCookie.indexOf('=') + 1);
-    const launch = new URL(browser.authenticatedUrl(`http://${HOST}`));
-    const exchanged = browser.authorizeIndex(
-      new Request(`http://${HOST}/${launch.search}`, { headers: { host: HOST } }),
-    );
-    const ownerCookie = (exchanged?.headers.get('set-cookie') ?? '').split(';', 1)[0] as string;
-    const ownerName = ownerCookie.split('=', 1)[0] as string;
-    const ownerValue = ownerCookie.slice(ownerCookie.indexOf('=') + 1);
-    expect(browser.authenticate(headers(`${ownerName}=${accountValue}`))).toBeUndefined();
-    const accountName = accountCookie.split('=', 1)[0] as string;
-    expect(sessions.resolve(headers(`${accountName}=${ownerValue}`))).toBeUndefined();
+  it('簽章分域：同一份 body 直接用瀏覽器會話密鑰（不是帳號子鑰）簽，驗不過', () => {
+    const { sessions, headers, login } = rig();
+    const { cookie } = login();
+    const name = cookie.split('=', 1)[0] as string;
+    const [tag, body] = cookie.slice(name.length + 1).split('.') as [string, string, string];
+    const rawSigned = createHmac('sha256', SECRET).update(body).digest('base64url');
+    expect(sessions.resolve(headers(`${name}=${tag}.${body}.${rawSigned}`))).toBeUndefined();
   });
 });

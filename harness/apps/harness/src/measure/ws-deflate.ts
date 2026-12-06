@@ -23,10 +23,12 @@ import { WIRE_MUX_PATH, createMuxFetch, createWireClient } from '@nexus/wire';
 import type { MuxSocket, WireClient } from '@nexus/wire';
 import WebSocket from 'ws';
 
+import { loginToServe } from '../fixtures.js';
+
 const run = promisify(execFile);
 
 const SRC = fileURLToPath(new URL('..', import.meta.url));
-const AUTHENTICATED_URL = /http:\/\/127\.0\.0\.1:\d+\/\?token=\S+/;
+const LISTENING_URL = /nexus-agent 在 (http:\/\/127\.0\.0\.1:\d+)\//;
 
 export function sampleReply(chars: number): string {
   const unit =
@@ -84,10 +86,10 @@ export async function startMeasuredServe(options: {
     const timer = setTimeout(() => reject(new Error(`serve 起不來：\n${output}`)), 90_000);
     const read = (chunk: Buffer): void => {
       output += chunk.toString();
-      const found = AUTHENTICATED_URL.exec(output);
-      if (found !== null) {
+      const found = LISTENING_URL.exec(output);
+      if (found?.[1] !== undefined) {
         clearTimeout(timer);
-        resolve(found[0]);
+        resolve(found[1]);
       }
     };
     child.stdout?.on('data', read);
@@ -96,8 +98,9 @@ export async function startMeasuredServe(options: {
       reject(new Error(`serve 先結束了（${String(code)}）：\n${output}`)),
     );
   });
-  const login = await fetch(url, { redirect: 'manual' });
-  const cookie = login.headers.get('set-cookie')?.split(';')[0];
+  const cookie = await loginToServe({ url, home: join(dir, 'harness-home') }).catch(
+    () => undefined,
+  );
   const close = async (): Promise<void> => {
     if (child.exitCode === null && child.signalCode === null) {
       const done = new Promise((resolve) => child.once('exit', resolve));
@@ -110,7 +113,7 @@ export async function startMeasuredServe(options: {
     await close();
     throw new Error(`serve 沒給 cookie 或 patch 沒套上：\n${output}`);
   }
-  return { child, origin: new URL(url).origin, cookie, close };
+  return { child, origin: url, cookie, close };
 }
 
 export interface ServeUsage {

@@ -54,7 +54,7 @@ function fakeRunning(options: { fail?: Error } = {}) {
   const warned: string[] = [];
   const running = {
     url: 'http://127.0.0.1:0',
-    authenticatedUrl: 'http://127.0.0.1:0/?token=x',
+    home: '/nonexistent-home',
     close: async () => {
       state.closes += 1;
       await gate;

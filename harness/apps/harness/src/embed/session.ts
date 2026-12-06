@@ -2,7 +2,7 @@
  * 嵌入專用的會話：`<nexus-chat>` 拿嵌入方換到的
  * 登入票（`embed/login.ts`）打 `POST /embed/session`，換一顆**只放行 `/embed/` 底下路徑**的簽章 cookie。
  *
- * - **跟獨立頁面那顆 cookie 不能互換**：名字不同（`nexus-embed-` 對 `nexus-auth-`），版本前綴不同（`e1.` 對 `v1.`），
+ * - **跟獨立頁面那顆 cookie 不能互換**：名字不同（`nexus-embed-` 對 `nexus-acct-`），版本前綴不同（`e1.` 對 `v1.`），
  *   簽章用的是從瀏覽器會話密鑰衍生出來的另一把子鑰。把一顆的值放到另一顆的名字底下，簽章就對不上。
  *   wire 路由的放行範圍由 `wire-handler.ts` 的 `admit` 判（`wire-principal.ts` 的 `principalMayReach`）。
  * - **cookie 的內容**：`{ version, authority, issuedAt, expiresAt, embedder, subject, userId, sessionIdSha256 }`，

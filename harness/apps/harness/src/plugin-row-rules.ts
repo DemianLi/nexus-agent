@@ -208,7 +208,7 @@ export const ROW_RULES: readonly RowRule[] = [
     pluginName: 'browser-session',
     reload: 'startup-read',
     protectedReason:
-      '這一列不裝任何東西，只講瀏覽器 cookie 的絕對有效期。關掉它不會讓 cookie 不再過期——過期由 `BrowserAuth` 無條件做——只會讓這份設定讀起來像關掉了什麼。',
+      '這一列不裝任何東西，而且目前沒有消費者（帳號登入的有效期看 `account-session` 那一列）。關掉它不會改變任何行為，只會讓這份設定讀起來像關掉了什麼。',
     startupFailure: 'always',
   },
   {

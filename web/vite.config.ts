@@ -1,3 +1,5 @@
+import { fileURLToPath } from 'node:url';
+
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
@@ -45,4 +47,13 @@ export default defineConfig({
     fontLicenses(),
   ],
   resolve: { alias: RESOLVE_ALIAS },
+  // 兩頁：對話（`index.html`）與登入（`login.html`），建成 `dist/` 同一層，資源都照上面的 `base` 寫成相對的。
+  build: {
+    rollupOptions: {
+      input: {
+        index: fileURLToPath(new URL('./index.html', import.meta.url)),
+        login: fileURLToPath(new URL('./login.html', import.meta.url)),
+      },
+    },
+  },
 });

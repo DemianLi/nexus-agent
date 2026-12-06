@@ -3,7 +3,7 @@
  * ——`serve.ts` 是子行程，`process-model` 那一列換成 per-thread，監督行程（`NEXUS_SUPERVISOR_BIN`）起前台與每條
  * thread 的對話行程，測試從前台的 port 打。
  *
- * per-thread 底下只有 {@link RunningServe} 的 `url`、`authenticatedUrl`、`close`；伺服器日誌照行交給 `log`。
+ * per-thread 底下只有 {@link RunningServe} 的 `url`、`home`、`close`；伺服器日誌照行交給 `log`。
  * 行程內的接縫（`createAgent`、`workspaceRootOf` 等 {@link RunServeOptions} 的測試鉤子）跨不了行程，給了就拋。
  */
 
@@ -21,6 +21,7 @@ import type { ConversationEntry, WireClient } from '@nexus/wire';
 import { expect, onTestFailed, onTestFinished } from 'vitest';
 
 import { foldTurn, serveClient } from './fixtures.js';
+import { resolveHarnessHome } from './harness-home.js';
 import { openJsonlSessionStore } from './jsonl-session-store.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe, RunServeOptions } from './serve-run.js';
@@ -33,15 +34,14 @@ export const PROCESS_MODEL_UNDER_TEST: 'single' | 'per-thread' =
 export const FIXTURE_PATCH_DIR_PREFIX = 'nexus-serve-under-test-';
 
 const SERVE = fileURLToPath(new URL('./serve.ts', import.meta.url));
-const AUTHENTICATED_URL = /http:\/\/127\.0\.0\.1:\d+\/\?token=\S+/u;
+const LISTENING_URL = /nexus-agent 在 (http:\/\/127\.0\.0\.1:\d+)\//u;
 /** 起動披露裡「探針：」那一行（`serve-run.ts` 的起動披露；它之後到 `runServe` 回傳之間沒有 await）。 */
 const STARTUP_DISCLOSED = /(^| serve )探針：/u;
 /** 跨得了行程的選項；其餘的是行程內的接縫。 */
 const PORTABLE = new Set(['argv', 'cwd', 'log', 'env']);
 
 /** per-thread 底下拿得到的那幾樣。 */
-export type ServeUnderTest = Pick<RunningServe, 'url' | 'authenticatedUrl' | 'close'> &
-  Partial<RunningServe>;
+export type ServeUnderTest = Pick<RunningServe, 'url' | 'home' | 'close'> & Partial<RunningServe>;
 
 async function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -98,7 +98,7 @@ async function startPerThread(options: RunServeOptions): Promise<ServeUnderTest 
   let pending = '';
   let all = '';
   const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
-  const authenticatedUrl = await new Promise<string | undefined>((resolve, reject) => {
+  const listeningUrl = await new Promise<string | undefined>((resolve, reject) => {
     const timer = setTimeout(() => {
       reject(new Error(`60 秒內沒起好：\n${all}`));
     }, 60_000);
@@ -113,7 +113,7 @@ async function startPerThread(options: RunServeOptions): Promise<ServeUnderTest 
       pending = lines.pop() ?? '';
       for (const line of lines) {
         log(line);
-        found ??= AUTHENTICATED_URL.exec(line)?.[0];
+        found ??= LISTENING_URL.exec(line)?.[1];
         if (found !== undefined && STARTUP_DISCLOSED.test(line)) disclosed = true;
       }
       // 網址印在起動披露之前；`runServe` 是披露印完才回。等網址之後的「探針：」那一行（它之後到回傳都是同步印的），
@@ -135,14 +135,14 @@ async function startPerThread(options: RunServeOptions): Promise<ServeUnderTest 
       else reject(new Error(`serve 起不來（exit ${String(code)}）：\n${all}`));
     });
   });
-  if (authenticatedUrl === undefined) {
+  if (listeningUrl === undefined) {
     await rm(dir, { recursive: true, force: true });
     return undefined;
   }
   let closing: Promise<void> | undefined;
   return {
-    url: new URL(authenticatedUrl).origin,
-    authenticatedUrl,
+    url: listeningUrl,
+    home: resolveHarnessHome({ HOME: process.env.HOME, ...options.env }),
     close: () =>
       (closing ??= (async () => {
         if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');

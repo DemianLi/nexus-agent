@@ -887,7 +887,7 @@ describe('verify-packed-install 的環境與收尾（#1657 審查第 4、5 項�
       [
         "import { writeFileSync } from 'node:fs';",
         `writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));`,
-        "console.log('nexus-agent 在 http://127.0.0.1:1/login?token=x');",
+        "console.log('nexus-agent 在 http://127.0.0.1:1/');",
         "console.log('plugin：fake');",
         "process.on('SIGTERM', () => process.exit(0));",
         'setInterval(() => {}, 1000);',

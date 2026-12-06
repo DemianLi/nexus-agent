@@ -7,7 +7,7 @@ import { createHmac } from 'node:crypto';
 
 import { describe, expect, it } from 'vitest';
 
-import { BrowserAuth } from '../browser-auth.js';
+import { issueTestCookie, testLoginSessions } from '../fixtures.js';
 import { memoryAudit } from './audit.fixture.js';
 import type { EmbedIdentityResolver } from './login.js';
 import { EmbedTicketStore } from './login.js';
@@ -149,22 +149,17 @@ describe('EmbedSessionCookies', () => {
     );
   });
 
-  it('同一把密鑰：嵌入 cookie 的值放到獨立頁面的名字底下不是擁有者，反過來也不是嵌入身分', () => {
-    const browser = new BrowserAuth(SECRET);
+  it('同一把密鑰：嵌入 cookie 的值放到帳號登入的名字底下不算登入，反過來也不是嵌入身分', () => {
+    const browser = testLoginSessions(SECRET);
     const cookies = new EmbedSessionCookies(SECRET, 900, ['crm'], ALL_MAPPED);
     const embedPair = cookiePair(cookies.issue(AUTHORITY, IDENTITY).setCookie);
-    const minted = browser.authorizeIndex(
-      new Request(browser.authenticatedUrl(`http://${AUTHORITY}/`), {
-        headers: { host: AUTHORITY },
-      }),
-    );
-    const ownerPair = cookiePair(minted!.headers.get('set-cookie')!);
+    const ownerPair = issueTestCookie(browser, AUTHORITY);
     const embedName = embedPair.split('=')[0]!;
     const embedValue = embedPair.slice(embedName.length + 1);
     const ownerName = ownerPair.split('=')[0]!;
     const ownerValue = ownerPair.slice(ownerName.length + 1);
 
-    expect(browser.authenticate(headersWith(ownerPair))).toEqual({ kind: 'owner' });
+    expect(browser.authenticate(headersWith(ownerPair))?.kind).toBe('account');
     expect(browser.authenticate(headersWith(embedPair))).toBeUndefined();
     expect(browser.authenticate(headersWith(`${ownerName}=${embedValue}`))).toBeUndefined();
     expect(cookies.authenticate(headersWith(ownerPair))).toBeUndefined();

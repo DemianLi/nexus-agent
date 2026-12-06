@@ -36,7 +36,7 @@ import { fileURLToPath } from 'node:url';
 import { createDeliverableClient, THREAD_ROOT_MISMATCH } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { bodyLog, exchangeServeToken, fetchWithCookie, foldTurn, serveClient } from './fixtures.js';
+import { bodyLog, loginToServe, fetchWithCookie, foldTurn, serveClient } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { scriptedPatchText } from './scripted-serve.js';
 import type { ScriptedTurn } from './scripted-model.js';
@@ -875,7 +875,7 @@ describe('交付與重啟', () => {
     running = undefined;
 
     const server = await start(fx, [{ content: '好。' }]);
-    const cookie = await exchangeServeToken(server.authenticatedUrl);
+    const cookie = await loginToServe(server);
     const withCookie = fetchWithCookie(cookie);
     // 拿歷史就把 thread 建起來了，路由才問得到錨。
     const page = await (await serveClient(server)).threadHistory('a');
