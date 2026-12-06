@@ -76,6 +76,31 @@ describe('葉子的登記隨列撤（#3622）', () => {
       (tree) => tree.adoptKernelMemorySource('a', '/MEMORY.md'),
       (tree) => tree.kernelMemorySources('a').length,
     ],
+    [
+      'tools.gate',
+      (tree) => tree.adoptKernelGate('a', { listener: NOOP } as never),
+      (tree) => tree.kernelGates('a'),
+    ],
+    [
+      'tools.onResult',
+      (tree) => tree.adoptKernelResult('a', NOOP as never),
+      (tree) => tree.kernelResultListeners('a'),
+    ],
+    [
+      'tools.threadSource',
+      (tree) => tree.adoptKernelThreadSource('a', NOOP as never),
+      (tree) => tree.kernelThreadSources('a'),
+    ],
+    [
+      '提供的服務',
+      (tree) => tree.adoptKernelService('a', 'thing', '1.0.0', {}),
+      (tree) => tree.kernelServices('a').length,
+    ],
+    [
+      '事件訂閱',
+      (tree) => tree.adoptKernelListener('a', 'tools/result' as never, NOOP as never),
+      (tree) => tree.kernelSubscriptions('a').length,
+    ],
   ];
 
   it.each(cases)('%s：收回之後那一列名下沒有登記', (_name, adopt, count) => {
