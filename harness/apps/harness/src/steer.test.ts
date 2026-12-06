@@ -41,6 +41,8 @@ import {
   withoutTimeContext,
   TEST_BROWSER_AUTH,
   inboxPushes,
+  until,
+  gate,
 } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
@@ -50,19 +52,7 @@ import { createWireHandler } from './wire-handler.js';
 import type { WireHandler } from './wire-handler.js';
 import { fakePumpAgent } from './fake-agent.fixture.js';
 
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
-
-function gate() {
-  let open!: () => void;
-  const opened = new Promise<void>((resolve) => (open = resolve));
-  return { open, opened };
-}
+const poll = (p: () => boolean, ms = 5000) => until(p, ms);
 
 const steer = (text: string, id: string): PumpInput => ({ kind: 'message', text, id, steer: true });
 
@@ -400,7 +390,7 @@ describe('真的組裝：跑著的這一輪收插話', () => {
     try {
       await run.pump.submit({ kind: 'message', text: '開始', id: 'm1' });
       await run.pump.whenIdle();
-      await until(() => inboxPushes(run.frames).length === 4);
+      await poll(() => inboxPushes(run.frames).length === 4);
       const pushes = inboxPushes(run.frames);
       expect(pushes.slice(2)).toEqual([
         { items: [], nextStep: [{ id: 's1', text: '改用 X', source: { kind: 'user' } }] },
@@ -700,7 +690,7 @@ describe('假 agent：收尾那一刻與重啟', () => {
     );
     try {
       const first = pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await until(() => seen.length === 2);
+      await poll(() => seen.length === 2);
       void pump.submit({ kind: 'message', text: 'B', id: 'b' });
       void pump.submit(steer('收尾時插的', 's1'));
       expect(pump.nextStep).toEqual([]);
@@ -777,7 +767,7 @@ describe('假 agent：收尾那一刻與重啟', () => {
     );
     try {
       const first = pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await until(() => pump.running);
+      await poll(() => pump.running);
       // 停住的那一件在 `close()` 時被拒絕：這條不驗它。
       pump.submit({ kind: 'message', text: 'B', id: 'b' }).catch(() => undefined);
       pump.cancel();
@@ -865,7 +855,7 @@ describe('wire', () => {
     const { client, raw, log } = wire(agent);
     const thread = 'steer-wire';
     await client.runStart(thread, '開始');
-    await until(() => log().some((event) => event.type === 'turn/start'));
+    await poll(() => log().some((event) => event.type === 'turn/start'));
 
     const steered = await client.runStart(thread, '插的', { mode: 'steer' });
     expect(steered.type).toBe('success');
@@ -884,7 +874,7 @@ describe('wire', () => {
     });
 
     hold.open();
-    await until(() => log().some((event) => event.type === 'turn/end'));
+    await poll(() => log().some((event) => event.type === 'turn/end'));
     expect(seen).toEqual([['插的', '排著的'], []]);
     const stepInserted = log().flatMap((event) =>
       event.type === 'inbox/spliced' && event.data.target === 'next-step'

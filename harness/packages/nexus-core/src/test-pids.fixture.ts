@@ -86,6 +86,10 @@ export function signalPid(pid: number, signal: NodeJS.Signals): boolean {
   }
 }
 
+/**
+ * **不經 shell**：`sh -c "pgrep … || true"` 在 Linux 的 dash 上不會 exec，shell 自己的命令列也含記號，
+ * 會多數到一個。`pgrep` 沒有任何命中時以 1 結束。
+ */
 export function pidsOf(marker: string): number[] {
   try {
     return execFileSync('pgrep', ['-f', '--', marker])

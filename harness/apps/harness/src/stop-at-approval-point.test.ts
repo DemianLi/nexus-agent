@@ -19,6 +19,7 @@ import type { Event } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { createNexusAgent } from './agent-factory.js';
+import { until } from './fixtures.js';
 import { PrunedMemorySaver } from './pruned-memory-saver.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { TURN_TIMEOUT_REASON } from './settings/turn-timeout.js';
@@ -171,15 +172,6 @@ async function stoppedAfterSettled(loop: Loop): Promise<unknown[]> {
   return normalized(run.log());
 }
 
-/** 下行是另一條 async 鏈在抽，`whenIdle` 回來時還不一定抽到最後一顆。 */
-async function until(predicate: () => boolean, ms = 3000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
-
 const isAbortedRootEnd = (frame: Event): boolean =>
   frame.method === 'lifecycle' &&
   frame.params.namespace.length === 0 &&
@@ -196,7 +188,7 @@ async function expectWithdrawn(
     type: 'input-withdrawn',
     interruptId: (raised?.data as { interruptId: string }).interruptId,
   });
-  await until(() => run.frames.some(isAbortedRootEnd));
+  await until(() => run.frames.some(isAbortedRootEnd), 3000);
   const last = run.frames
     .filter((frame) => frame.method === 'lifecycle' && frame.params.namespace.length === 0)
     .at(-1);

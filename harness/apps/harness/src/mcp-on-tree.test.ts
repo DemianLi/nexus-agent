@@ -33,7 +33,7 @@ import { processLaunchEnv } from './launch-env.js';
 import { toAgentInvocation } from './messages.js';
 import { loadDefaultPlugins } from './plugin-config.js';
 import { ScriptedChatModel } from './scripted-model.js';
-import { signalPid } from './test-pids.fixture.js';
+import { signalPid } from '@nexus/core/src/test-pids.fixture.js';
 
 const BASELINE = new URL('./mcp-on-tree.baseline.json', import.meta.url);
 const SERVER = 'srv';

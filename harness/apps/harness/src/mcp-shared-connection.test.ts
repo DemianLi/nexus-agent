@@ -27,7 +27,7 @@ import type { ScriptedTurn } from './scripted-model.js';
 import { scriptedPatchText } from './scripted-serve.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
-import { signalPid, pidsOf } from './test-pids.fixture.js';
+import { signalPid, pidsOf } from '@nexus/core/src/test-pids.fixture.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 import { listenHttp } from './fake-openai.testkit.js';
 

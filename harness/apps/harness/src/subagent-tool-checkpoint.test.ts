@@ -22,21 +22,13 @@ import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
-import { memoryStore } from './fixtures.js';
+import { memoryStore, until } from './fixtures.js';
 
 let dir: string;
 const { tempDir } = useTempDirs();
 beforeEach(() => {
   dir = tempDir('nexus-sub-checkpoint-');
 });
-
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
 
 async function assemble(background: boolean) {
   const { store, written } = memoryStore();
@@ -127,7 +119,7 @@ describe('子代理的工具動手之前，子代理那一份已經在後端', (
       const run = await assemble(background);
       try {
         await run.say();
-        await until(() => run.seen.length === 1);
+        await until(() => run.seen.length === 1, 5000);
         const logs = Object.values(run.seen[0]!);
         expect(logs).toHaveLength(1);
         expect(logs[0]).toContain('tool/call');
