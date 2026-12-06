@@ -164,6 +164,10 @@ describe('BrowserAuth', () => {
     expect(auth.isAuthenticated(headers(AUTHORITY, `${name}=${value.slice(0, -1)}x`))).toBe(false);
     expect(auth.isAuthenticated(headers(AUTHORITY, `${name}=%`))).toBe(false);
     expect(auth.isAuthenticated(headers(AUTHORITY, signedBodyCookie(name, 'a')))).toBe(false);
+    const notJson = Buffer.from('{').toString('base64url');
+    expect(auth.isAuthenticated(headers(AUTHORITY, signedBodyCookie(name, notJson)))).toBe(false);
+    const wrongTag = value.replace(/^v1\./u, 'v2.');
+    expect(auth.isAuthenticated(headers(AUTHORITY, `${name}=${wrongTag}`))).toBe(false);
     expect(auth.isAuthenticated(headers(undefined, cookie))).toBe(false);
     expect(auth.isAuthenticated(headers('bad host', cookie))).toBe(false);
     expect(auth.isAuthenticated(headers(AUTHORITY))).toBe(false);

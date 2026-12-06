@@ -21,16 +21,17 @@
  * @module
  */
 
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 
 import { EMBED_PATH_PREFIX } from '@nexus/wire';
 
 import {
   cookieValue,
-  decodeBase64Url,
+  decodeSignedCookie,
   encodeBase64Url,
   requestAuthority,
 } from '../browser-auth.js';
+import { isRecord } from '../is-record.js';
 import type { EmbedAudit } from './audit.js';
 import { json, plain, readJsonObject } from './http.js';
 import type { EmbedIdentityResolver, EmbedTicketStore } from './login.js';
@@ -288,49 +289,21 @@ export class EmbedSessionCookies {
   }
 
   #decode(value: string): EmbedCookiePayload | undefined {
-    const parts = value.split('.');
-    const [tag, body, encodedSignature] = parts;
+    const decoded = decodeSignedCookie(value, COOKIE_VERSION_TAG, (body) => this.#sign(body));
+    if (!isRecord(decoded)) return undefined;
     if (
-      parts.length !== 3 ||
-      tag !== COOKIE_VERSION_TAG ||
-      body === undefined ||
-      encodedSignature === undefined
+      decoded.version !== COOKIE_PAYLOAD_VERSION ||
+      typeof decoded.authority !== 'string' ||
+      !Number.isSafeInteger(decoded.issuedAt) ||
+      !Number.isSafeInteger(decoded.expiresAt) ||
+      !isNonEmptyString(decoded.embedder) ||
+      !isNonEmptyString(decoded.subject) ||
+      !isNonEmptyString(decoded.userId) ||
+      !isNonEmptyString(decoded.sessionIdSha256)
     ) {
       return undefined;
     }
-    const actual = decodeBase64Url(encodedSignature);
-    const expected = this.#sign(body);
-    if (
-      actual === undefined ||
-      actual.byteLength !== expected.byteLength ||
-      !timingSafeEqual(actual, expected)
-    ) {
-      return undefined;
-    }
-    let decoded: unknown;
-    try {
-      const bytes = decodeBase64Url(body);
-      if (bytes === undefined) return undefined;
-      decoded = JSON.parse(bytes.toString('utf8'));
-    } catch {
-      // 簽章對但 body 不是 JSON：只可能是同一把子鑰簽出來的怪東西，當作沒認證。
-      return undefined;
-    }
-    if (typeof decoded !== 'object' || decoded === null || Array.isArray(decoded)) return undefined;
-    const record = decoded as Record<string, unknown>;
-    if (
-      record.version !== COOKIE_PAYLOAD_VERSION ||
-      typeof record.authority !== 'string' ||
-      !Number.isSafeInteger(record.issuedAt) ||
-      !Number.isSafeInteger(record.expiresAt) ||
-      !isNonEmptyString(record.embedder) ||
-      !isNonEmptyString(record.subject) ||
-      !isNonEmptyString(record.userId) ||
-      !isNonEmptyString(record.sessionIdSha256)
-    ) {
-      return undefined;
-    }
-    return record as unknown as EmbedCookiePayload;
+    return decoded as unknown as EmbedCookiePayload;
   }
 }
 
