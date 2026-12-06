@@ -33,10 +33,10 @@ export type EndingReason = 'stopped' | 'timed-out' | 'max-tokens' | 'blocked' | 
 
 export const ENDING_LABEL: Readonly<Record<EndingReason, string>> = {
   stopped: '已停止',
-  /** 一輪的時鐘到點停下（#1631）：不是誰按了停止，也不是失敗，不畫紅。 */
+  /** 一輪的時鐘到點停下：不是誰按了停止，也不是失敗，不畫紅。 */
   'timed-out': '超過時間上限，已停止',
   'max-tokens': '輸出上限',
-  /** 封存的會話收到話：這一輪開了又立刻收尾，沒有送給模型（#633）。不是失敗，不畫紅。 */
+  /** 封存的會話收到話：這一輪開了又立刻收尾，沒有送給模型。不是失敗，不畫紅。 */
   blocked: '已擋下（會話已封存）',
   failed: '失敗',
 };
@@ -113,7 +113,7 @@ export type TraceRow =
       readonly model?: string;
       readonly inputTokens?: number;
       readonly outputTokens?: number;
-      /** 快取分桶（#724）；缺席＝沒記，投影沒給這幾格（舊 server）整組缺席。 */
+      /** 快取分桶；缺席＝沒記，投影沒給這幾格（舊 server）整組缺席。 */
       readonly uncachedInputTokens?: number;
       readonly cacheReadTokens?: number;
       readonly cacheWriteTokens?: number;
@@ -189,7 +189,7 @@ export interface TurnHead {
   readonly inputTokens: number;
   readonly outputTokens: number;
   /**
-   * 快取分桶的加總（#724），規則同 `TrajectoryDigest`：缺席＝沒記。**併續接時兩段都有才相加**，只一段有的數字當成總數，
+   * 快取分桶的加總，規則同 `TrajectoryDigest`：缺席＝沒記。**併續接時兩段都有才相加**，只一段有的數字當成總數，
    * 命中率的分母會是錯的。
    */
   readonly uncachedInputTokens?: number;

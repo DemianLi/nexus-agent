@@ -1,4 +1,4 @@
-/* 由 tokengen/generate.mjs 產生，不要手改。只放要覆寫 solid-glass 的 token，亮暗成對（#1512）。 */
+/* 由 tokengen/generate.mjs 產生，不要手改。只放要覆寫 solid-glass 的 token，亮暗成對。 */
 
 :root {
   --brand: oklch(0.467 0.098 165);

@@ -8,7 +8,7 @@ import { defineSingletonTab } from '@/shared/right-sidebar/tab';
 import { TraceBody } from './panel';
 import type { TrajectoryPuller } from './trajectory-pull';
 
-/** 觀測分頁：逐輪的模型呼叫與工具（#1033）。「看這一輪」的請求只有它收（#1034）。 */
+/** 觀測分頁：逐輪的模型呼叫與工具。「看這一輪」的請求只有它收。 */
 export const TRACE_TAB = defineSingletonTab({
   kind: 'trace',
   title: '觀測',

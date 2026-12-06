@@ -31,7 +31,7 @@ const toastSpy = vi.hoisted(() => {
 vi.mock('sonner', () => ({ toast: toastSpy }));
 
 /**
- * 送出佇列（#645）。清單由 harness 推（`ConversationState.inbox`），這裡手餵；改、刪的回條由 `onUpdate` 決定，
+ * 送出佇列。清單由 harness 推（`ConversationState.inbox`），這裡手餵；改、刪的回條由 `onUpdate` 決定，
  * 清單的新樣子照伺服器那樣另外推進來——不拿回條改畫面。
  */
 

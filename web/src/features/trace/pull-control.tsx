@@ -9,7 +9,7 @@ import { useSettledLabel } from '@/shared/lib/use-focus-handoff';
 import { cn } from '@/lib/utils';
 import type { PullStatus } from '@/features/trace/trajectory-pull';
 
-/** 按需拉那一輪的細節（#1083）。 */
+/** 按需拉那一輪的細節。 */
 export const TRACE_PULL_LABEL = '載入這一輪的細節';
 export const TRACE_PULL_RETRY_LABEL = '重試';
 export const TRACE_PULL_LOADING_TEXT = '正在載入這一輪的細節…';
@@ -22,10 +22,10 @@ const LOADING_CLASS =
   'text-muted-foreground h-auto gap-2 border-0 px-2 font-normal whitespace-normal data-[disabled]:pointer-events-none';
 
 /**
- * 一列摘要、或只有摘要的組：載入那一輪的細節（#1690 T6）。待命與失敗是 outline 鈕帶圖示（`reloadLabel` 例外，見該 prop），失敗的原因接在鈕後面、掛在鈕的
+ * 一列摘要、或只有摘要的組：載入那一輪的細節。待命與失敗是 outline 鈕帶圖示（`reloadLabel` 例外，見該 prop），失敗的原因接在鈕後面、掛在鈕的
  * `aria-describedby`；進行中同一顆鈕的圖示換成 SG `DotLoader`、字變灰。按下去是唯讀拉取，「重試」是重新載入，都不重跑模型，也不自動重試。
  *
- * 讀取中鈕不卸載（#2009）：`disabled`＋`focusableWhenDisabled`（`aria-disabled`），焦點留在鈕上、再按不會再拉一次，字維持
+ * 讀取中鈕不卸載：`disabled`＋`focusableWhenDisabled`（`aria-disabled`），焦點留在鈕上、再按不會再拉一次，字維持
  * 讀取開始前那一句（`useSettledLabel`），不覆寫名稱，報讀名稱就是看得見的字。`onArm`：鈕被聚焦時交給呼叫端，拉完時焦點交接用（`shared/lib/use-focus-handoff.ts`）。
  */
 export function PullControl({

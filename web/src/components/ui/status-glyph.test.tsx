@@ -10,7 +10,7 @@ afterEach(() => {
 });
 
 /**
- * SG 的 StatusGlyph（#1684）。vendor 檔套了 strict-index 的 patch（第 71 條，拿掉時 `pnpm typecheck` 紅），
+ * SG 的 StatusGlyph。vendor 檔套了 strict-index 的 patch（第 71 條，拿掉時 `pnpm typecheck` 紅），
  * nexus 層在畫不出來的環境回 `null`（第 73 條）。動畫本身（平常在動、減少動態停在起始姿勢、換 activity）在 `guard/` 用真 Chrome 量。
  */
 

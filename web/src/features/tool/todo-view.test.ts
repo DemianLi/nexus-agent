@@ -7,17 +7,17 @@ import type { TodoStatus } from '@/features/tool/todo-view';
 
 import { catalogToolNames } from '@/test/tool-catalog';
 
-/** `todo_write` 的參數怎麼讀（#575）。形狀照 dsh `tool-todo`：`{ todos: [{ content, status }] }`。 */
+/** `todo_write` 的參數怎麼讀。形狀照 dsh `tool-todo`：`{ todos: [{ content, status }] }`。 */
 
 describe('跟工具目錄對得上', () => {
-  // 目錄是模型實際收到的工具（#442）：那一側改名時這裡紅，而不是卡片默默退回參數原文。
+  // 目錄是模型實際收到的工具：那一側改名時這裡紅，而不是卡片默默退回參數原文。
   it('工具名在目錄裡', () => {
     expect(catalogToolNames()).toContain(TODO_WRITE);
   });
 });
 
 /**
- * web 自己宣告的狀態聯集與 wire 的兩個方向都要相等（#666）。wire 沒有執行期清單，所以在型別層比；`tsc -b` 檢查測試檔，
+ * web 自己宣告的狀態聯集與 wire 的兩個方向都要相等。wire 沒有執行期清單，所以在型別層比；`tsc -b` 檢查測試檔，
  * vitest 本身不會因為型別紅。單向可指派只擋得住 wire 多一格（面板把 `WireTodoItem[]` 餵給 `todoSummary`），
  * 擋不住 wire 少一格而 web 留著一個沒人會產生的狀態，所以要 `Equal`。core 那一邊由 harness 的 `todo-status-wire.test.ts` 釘住。
  */

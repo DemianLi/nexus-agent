@@ -8,7 +8,7 @@ const ICON = { system: Monitor, light: Sun, dark: Moon };
 
 /**
  * header 右上的亮暗切換：一顆鈕循環三態，圖示顯示**目前**這一態（§6）。
- * 不做下拉選單：為三個選項多一層選單、多一套焦點管理不划算（#391）。切換不做動效。
+ * 不做下拉選單：為三個選項多一層選單、多一套焦點管理不划算。切換不做動效。
  */
 export function ThemeToggle({ className }: { readonly className?: string }) {
   const [preference, cycle] = useThemePreference();

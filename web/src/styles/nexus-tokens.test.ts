@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 
 /**
- * tokens.generated、theme、motion、index 四個檔裡 nexus 獨有的自訂屬性（#1689 驗收）：只准這些，每一個寫明理由。多一個或少一個都紅。
+ * tokens.generated、theme、motion、index 四個檔裡 nexus 獨有的自訂屬性：只准這些，每一個寫明理由。多一個或少一個都紅。
  * `shiki.css` 的 `--shiki-*` 是 shiki 的主題介面，不在此列。
  */
 const NEXUS_ONLY: Readonly<Record<string, string>> = {

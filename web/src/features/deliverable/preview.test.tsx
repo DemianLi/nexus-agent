@@ -202,7 +202,7 @@ describe('交付檔預覽', () => {
 
   it('讀壞了才給重試，按了會再打一次', async () => {
     let broken = true;
-    // 形狀不對（version 是空字串）是可重試的 error；載體層擋下暫時是 invalid（#747），不給重試。
+    // 形狀不對（version 是空字串）是可重試的 error；載體層擋下暫時是 invalid，不給重試。
     const { doFetch } = mount(() => pageReply(broken ? { ...PAGE, version: '' } : PAGE));
     open();
     expect(await screen.findByText('沒辦法讀取這個檔')).toBeTruthy();

@@ -93,12 +93,12 @@ export interface QueueDockProps {
 
 /**
  * 輸入框上方的送出佇列（[#645](https://github.com/DemianLi/nexus-agent/issues/645)）：人送出、還沒開跑的那幾句。
- * 資料是 harness 的投影 `ConversationState.inbox`（#637），所以別的分頁或 CLI 排的也在這裡，重新整理後照樣回來。
+ * 資料是 harness 的投影 `ConversationState.inbox`，所以別的分頁或 CLI 排的也在這裡，重新整理後照樣回來。
  * 行為照 dsh `QueueDock`（`packages/client/ui-conversation/src/client/queue/QueueDock.tsx`，`477b4f4`），外觀照我們的。
  *
- * - **位置**：待辦面板下面、換手區外面（Q7）。停在核准點時輸入框被面板換掉，佇列照樣看得到、改得到。
+ * - **位置**：待辦面板下面、換手區外面。停在核准點時輸入框被面板換掉，佇列照樣看得到、改得到。
  * - **空的不畫**；一件直接畫；兩件以上預設收合，表頭寫件數，清單自己捲。有一列在編輯或送出中時強制展開。
- * - **停住**（Q6）：表頭多一行 {@link QUEUE_PARKED_TEXT}，判斷在 {@link isQueueParked}。
+ * - **停住**：表頭多一行 {@link QUEUE_PARKED_TEXT}，判斷在 {@link isQueueParked}。
  * - **每一列**：攤成一行的預覽，加上編輯、刪除與插話（dsh 的 `queue.steer`，[#710](https://github.com/DemianLi/nexus-agent/issues/710)）。
  *   插話鈕只在這一輪跑著時按得動（`features/queue/steer-queue.ts`）；按下去那一則離開佇列，改畫在對話尾端（`features/queue/steer-view.ts`）。
  *   **排著的插話不在這裡**：它不等這一輪收掉。
@@ -145,7 +145,7 @@ export function QueueDock({ items, status, connected, onUpdate, onFocusFallback 
     if (!row.hasAttribute('data-leaving')) return;
     const id = row.getAttribute('data-queue-item');
     const index = rows.findIndex((candidate) => candidate.item.id === id);
-    // 背景子代理結算通知與來信那一列沒有鈕（#851、#861），焦點交不過去。
+    // 背景子代理結算通知與來信那一列沒有鈕，焦點交不過去。
     const takesFocus = (candidate: QueueRow) =>
       !candidate.leaving && !isQueuedByAgent(candidate.item);
     const after = rows.slice(index + 1).find(takesFocus);
@@ -224,7 +224,7 @@ export function QueueDock({ items, status, connected, onUpdate, onFocusFallback 
 
   const renderRow = (row: QueueRow) => {
     const { item, leaving } = row;
-    // 背景子代理的結算通知與來信（#851、#861）：不是人排的，文字是給模型的英文。只讀：改它會改掉給模型的話，刪它
+    // 背景子代理的結算通知與來信：不是人排的，文字是給模型的英文。只讀：改它會改掉給模型的話，刪它
     // 模型就永遠不知道；它在主對話閒下來時自己開跑並離開佇列。
     const agentText = queuedAgentText(item);
     if (agentText !== undefined) {
@@ -248,11 +248,11 @@ export function QueueDock({ items, status, connected, onUpdate, onFocusFallback 
     const isEditing = editing?.id === item.id && !leaving;
     // 排著的仍是原文：引用換成 `@標題` 再畫，編輯框才拿原文。
     const shown = mentionDisplayText(item.text);
-    // 只有附件、沒有字的那一句：預覽寫附件的名字，不留一列空白（#732）。
+    // 只有附件、沒有字的那一句：預覽寫附件的名字，不留一列空白。
     const attachmentCount = item.attachments?.length ?? 0;
     const attachmentNames = attachmentsPreview(item.attachments);
     const preview = queuePreview(shown.trim() === '' ? attachmentNames : shown);
-    // 目標續行的預約（#638）：文字是給模型的提示詞，畫面寫「目標續行」；編輯、刪除都會暫停目標，講在那一列上；沒有插話鈕。
+    // 目標續行的預約：文字是給模型的提示詞，畫面寫「目標續行」；編輯、刪除都會暫停目標，講在那一列上；沒有插話鈕。
     const goal = isGoalContinuation(item);
     // 不認得的來源（#1247，新版 harness 加的種類）：不是人說的，也不知道能不能插話，通用標籤、不照抄文字、沒有插話鈕。
     const generic = isUnrecognizedSource(item);

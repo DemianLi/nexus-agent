@@ -18,7 +18,7 @@ import { ABORTED_BEFORE_DISPATCH_CODE } from '@/features/question/view';
 import { Transcript } from '@/features/transcript/transcript';
 import { axeViolations } from '@/test/axe';
 
-/** 工具卡（#406）。四格狀態怎麼從日誌定出來在 `@nexus/wire` 與 harness 的測試裡；這裡只驗畫出來的。 */
+/** 工具卡。四格狀態怎麼從日誌定出來在 `@nexus/wire` 與 harness 的測試裡；這裡只驗畫出來的。 */
 
 afterEach(cleanup);
 
@@ -642,7 +642,7 @@ describe('工具卡的結果與 diff', () => {
       const trigger = screen.getByRole('button', { name: /寫入檔案/ });
       expect(trigger.textContent).toContain('+12');
       expect(trigger.textContent).toContain('−0');
-      // 名稱裡行數只唸一次（#1685）：看得見的「+12 −0」是 aria-hidden，唸的是 sr-only 那一段。
+      // 名稱裡行數只唸一次：看得見的「+12 −0」是 aria-hidden，唸的是 sr-only 那一段。
       const named = screen.getByRole('button', {
         name: (name) => /寫入檔案/.test(name) && name.match(/新增 12 行，刪除 0 行/g)?.length === 1,
       });

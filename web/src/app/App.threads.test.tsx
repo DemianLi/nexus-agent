@@ -66,7 +66,7 @@ import {
 } from '@/test/app-harness.fixture';
 import { submitPrompt } from '@/test/submit-prompt';
 
-// `serverSupportsAttachments` 的真實作回 true（#733）；這裡接到 `attachmentGate`，預設關著。這一檔沒有測試打開它。
+// `serverSupportsAttachments` 的真實作回 true；這裡接到 `attachmentGate`，預設關著。這一檔沒有測試打開它。
 vi.mock('@/features/attachments/attachments', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/features/attachments/attachments')>()),
   serverSupportsAttachments: () => attachmentGate.on,
@@ -133,7 +133,7 @@ describe('記住這條 thread', () => {
    * serve 還開著，重新整理之後接回一條那一輪還沒收尾的 thread。停在核准點的話，伺服器從
    * [#728](https://github.com/DemianLi/nexus-agent/issues/728) 起會在下行接上時補送那一顆，面板回來、送出框跟著鎖
    * （見下一組）。這一條的假 client 什麼都不補、歷史也是空的，送出框就沒鎖——驗的是那一輪沒收尾時送出去的話：
-   * #637 之前伺服器把它擋回來；現在照收、排著等那一輪收尾（#645），所以它出現在送出佇列裡，刪得掉。
+   * #637 之前伺服器把它擋回來；現在照收、排著等那一輪收尾，所以它出現在送出佇列裡，刪得掉。
    */
   it('接回一條還沒收尾的 thread：送出去的話排進佇列，看得到也刪得掉', async () => {
     setSeq(0);
@@ -961,7 +961,7 @@ describe('以前的會話', () => {
       choose('刪除');
       const dialog = await screen.findByRole('alertdialog');
       fireEvent.click(within(dialog).getByRole('button', { name: '刪除' }));
-      // 沒在這條講過話也要走：這條已經不在了。清單上還有一條空白的，拿它來用（#313）。
+      // 沒在這條講過話也要走：這條已經不在了。清單上還有一條空白的，拿它來用。
       await waitFor(() => expect(stored()).toBe('空白那條'));
       expect(server.calls).toContain('delete 目標那條');
       const deleted = await screen.findByTestId('thread-deleted');
@@ -1793,7 +1793,7 @@ describe('@ 引用別的會話', () => {
       }),
     };
     render(<App client={running} />);
-    // 側欄有會話時，搜尋框旁邊常駐一格 status（#1290）：狀態列限在 main 裡找。
+    // 側欄有會話時，搜尋框旁邊常駐一格 status：狀態列限在 main 裡找。
     await waitFor(() =>
       expect(within(screen.getByRole('main')).getByRole('status').textContent).toContain('執行中'),
     );
@@ -1991,7 +1991,7 @@ describe('新對話重用空白會話', () => {
 
   it('送出斜線命令之後按：它不起一輪，留在原地（#1600）', async () => {
     setSeq(0);
-    // 開頭的字在命令清單上才是命令（#1929）；列上之後打 `/` 會開選單。
+    // 開頭的字在命令清單上才是命令；列上之後打 `/` 會開選單。
     stubCmdkLayout();
     const fake = fakeClient([], { commands: [{ name: 'whatever', description: '隨便' }] });
     const { client, state } = gated(fake, LISTED);
@@ -2151,7 +2151,7 @@ describe('用量環（#528；#1591 換成 SG 的 ContextRing）', () => {
     const meter = await screen.findByRole('button', { name: '對話用量：約 75%，點開看明細' });
     expect(meter.closest('[data-slot="composer-footer-end"]')).not.toBeNull();
     expect(meter.closest('[data-slot="composer"]')).toBeNull();
-    // 這一輪在跑，送出的說明換成兩種送法（#710），只給報讀：掛在輸入框的描述上（#1591）。
+    // 這一輪在跑，送出的說明換成兩種送法，只給報讀：掛在輸入框的描述上。
     const describedBy = screen.getByLabelText('要說的話').getAttribute('aria-describedby') ?? '';
     expect(document.getElementById(describedBy)?.textContent).toMatch(
       /^Enter 排隊・(⌘|Ctrl\+)Enter 插話$/,
@@ -2242,7 +2242,7 @@ describe('會話標題（#655）', () => {
       fake.downlink.lifecycleFrame('running'),
       fake.downlink.lifecycleFrame('completed'),
     ]);
-    // 側欄有會話時，搜尋框旁邊常駐一格 status（#1290）：狀態列限在 main 裡找。
+    // 側欄有會話時，搜尋框旁邊常駐一格 status：狀態列限在 main 裡找。
     await waitFor(() =>
       expect(within(screen.getByRole('main')).getByRole('status').textContent).toContain('就緒'),
     );
@@ -2502,7 +2502,7 @@ describe('背景子代理的輸入框接線（#869）', () => {
 
   /**
    * 第一次開線吐完委派卡與狀態快照就收掉（一般的斷線），之後每次重開都拋 `reopen()` 給的錯。畫面留著那張委派卡（重連失敗不清畫面），
-   * 展開它，讀子代理面板的灰字（#1876）。
+   * 展開它，讀子代理面板的灰字。
    */
   async function panelAfterReopenFails(reopen: () => Error): Promise<HTMLInputElement> {
     setSeq(0);

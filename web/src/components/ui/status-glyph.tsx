@@ -1,5 +1,5 @@
 /**
- * nexus 層（#1684）：轉出 vendor 的 solid-glass 版（`vendor/solid-glass/components/ui/status-glyph.tsx`），外觀照 SG（#1468 Q8）。
+ * nexus 層：轉出 vendor 的 solid-glass 版（`vendor/solid-glass/components/ui/status-glyph.tsx`），外觀照 SG。
  * 它是 `turn-status.tsx` 的依賴（vendor 那份 import `@/components/ui/status-glyph`，解析到這一層），所以一起 vendor 進來。
  * 本地修改登記在 `vendor/solid-glass/README.md` 的「本地修改」：
  *

@@ -43,7 +43,7 @@ import {
 
 beforeEach(() => {
   vi.stubGlobal('localStorage', memoryStorage());
-  // jsdom 沒有 `scrollIntoView`：拉完交焦點前會先捲過去（#2009），不補就丟錯。
+  // jsdom 沒有 `scrollIntoView`：拉完交焦點前會先捲過去，不補就丟錯。
   Element.prototype.scrollIntoView = () => {};
 });
 
@@ -224,7 +224,7 @@ describe('觀測分頁：子代理自己的呼叫結構', () => {
     const calls = within(block).getAllByTestId('trace-subagent-call');
     expect(calls).toHaveLength(2);
     expect(within(block).getByTestId('trace-subagent-turn').textContent).toContain('交付的任務');
-    // 原因走失敗碼的一句話（#1449），原碼留在 `data-failure-code` 與 `title`。
+    // 原因走失敗碼的一句話，原碼留在 `data-failure-code` 與 `title`。
     const retry = within(calls[0]!).getByTestId('trace-subagent-retry');
     expect(retry.textContent).toContain('重試 1/3 · 被限流 · HTTP 429 · 等了');
     const code = retry.querySelector('[data-failure-code]')!;

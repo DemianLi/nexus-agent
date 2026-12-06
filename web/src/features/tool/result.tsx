@@ -42,7 +42,7 @@ import type { ReadCard, ReadLine, SearchCard, SearchRow } from '@/features/tool/
 import { clipMiddle, omittedLabel, type ToolOutput } from '@/shared/lib/tool-output';
 
 /**
- * 一列的文字，超過 {@link CARD_LINE_MAX_CHARS} 字元時取頭尾各半、中間一句講沒畫多少字（#961）。
+ * 一列的文字，超過 {@link CARD_LINE_MAX_CHARS} 字元時取頭尾各半、中間一句講沒畫多少字。
  * 只動畫面，不動 `meta` 與參數。
  */
 function ClippedText({ text }: { text: string }) {

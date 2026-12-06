@@ -10,7 +10,7 @@ import {
   sessionRows,
 } from '@/shared/lib/session-mention';
 
-/** `@` 引用別的會話（#713）在畫面上的規則。編碼與候選的形狀是 `@nexus/wire` 的，這裡驗畫面怎麼用它。 */
+/** `@` 引用別的會話在畫面上的規則。編碼與候選的形狀是 `@nexus/wire` 的，這裡驗畫面怎麼用它。 */
 
 function candidate(
   sessionId: string,

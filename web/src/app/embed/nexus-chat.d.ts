@@ -1,4 +1,4 @@
-// `<nexus-chat>` 給宿主頁用的型別（#2366）。serve 跟 `embed.js` 一起供應這一份（`/nexus-chat.d.ts`），宿主頁的專案把它放進
+// `<nexus-chat>` 給宿主頁用的型別。serve 跟 `embed.js` 一起供應這一份（`/nexus-chat.d.ts`），宿主頁的專案把它放進
 // `tsconfig` 的 `include` 就有元素的型別。接入說明見 `docs/embed-chat.md`。這裡也是 web 自己的型別：
 // `nexus-chat-element.tsx` 的實作 `implements` 這個介面，形狀對不上 typecheck 就不過。
 
@@ -7,7 +7,7 @@ interface NexusChatContext {
   readonly label: string;
 }
 
-/** 宿主頁宣告的一支工具（#2374）。只收這三格。 */
+/** 宿主頁宣告的一支工具。只收這三格。 */
 interface NexusHostTool {
   /** 合 `^[a-z][a-z0-9_]{0,31}$`，同一份裡不重名。模型看到的是 `page__` 加上它。 */
   readonly name: string;
@@ -48,7 +48,7 @@ interface NexusSignInError extends Error {
 }
 
 /**
- * `nexus-ticket-needed` 事件的 `detail`（#2370）：該換一張新票，交回 `signIn`。事件發在元素上、不 bubble；兩次 `signIn` 成功之間只發一次。
+ * `nexus-ticket-needed` 事件的 `detail`：該換一張新票，交回 `signIn`。事件發在元素上、不 bubble；兩次 `signIn` 成功之間只發一次。
  */
 interface NexusTicketNeededDetail {
   /**
@@ -66,7 +66,7 @@ interface NexusChatElementEventMap extends HTMLElementEventMap {
 }
 
 /**
- * 版面屬性（#3568），寫在元素上，名字與意圖是承諾的、實際尺寸可以隨版本微調。寫錯的值不套用、console 講一聲。
+ * 版面屬性，寫在元素上，名字與意圖是承諾的、實際尺寸可以隨版本微調。寫錯的值不套用、console 講一聲。
  *
  * - `density`：`comfortable`（預設）或 `compact`（留白與底部固定區的間距較小）；
  * - `hide`：空白分隔，`new-thread`（「新對話」鈕；伺服器拒絕打開這一條時照樣畫，單純連不上不算）、`context`（情境標籤，情境照樣送）、`feedback`（讚踩鈕）；
@@ -82,14 +82,14 @@ interface NexusChatElement extends HTMLElement {
   get context(): NexusChatContext | null;
   set context(value: NexusChatContext | string | null | undefined);
   /**
-   * 宿主頁工具（#2374）：每一句送出時附上當下的這份，至多 8 支、整份序列化後至多 16 KiB。`null` 或空陣列清掉。超過上限或形狀不對的
+   * 宿主頁工具：每一句送出時附上當下的這份，至多 8 支、整份序列化後至多 16 KiB。`null` 或空陣列清掉。超過上限或形狀不對的
    * 不收、console 講一聲，原本的不動。模型叫到時元素發 `nexus-host-tool`；沒在期限內交回就當失敗（預設 30 秒，營運者在 serve 的
    * `host-tools` 設定 `timeoutMs`）。升級之前就設好的也收得到。
    */
   get hostTools(): readonly NexusHostTool[] | null;
   set hostTools(value: readonly NexusHostTool[] | null | undefined);
   /**
-   * 換票登入（#2370）：拿宿主系統後端換來的一次性登入票兌換嵌入 cookie。成功時回 cookie 的到期時間（系統時間的毫秒時間戳），
+   * 換票登入：拿宿主系統後端換來的一次性登入票兌換嵌入 cookie。成功時回 cookie 的到期時間（系統時間的毫秒時間戳），
    * 對話改接這位使用者這一次登入最新開的那一條，沒有就開新的；同一個人續期（serve 認得是同一個嵌入方＋使用者代號）就留在畫面上這一條。
    * 失敗時 reject {@link NexusSignInError}，畫面不動。
    * 元素放進頁面之前或之後呼叫都可以；要走換票就在放進頁面之前呼叫，否則放進去的那一刻會先照主機擁有者的方式接上一條。

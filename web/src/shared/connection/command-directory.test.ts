@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { CommandDirectory } from '@/shared/connection/command-directory';
 
 /**
- * 一條 thread 的命令清單（#1929），照 dsh `CommandDirectory` 的生命週期：重連丟掉重抓、失敗清空、送出時 strong-wait。
+ * 一條 thread 的命令清單，照 dsh `CommandDirectory` 的生命週期：重連丟掉重抓、失敗清空、送出時 strong-wait。
  * hook 怎麼接驗在 `shared/connection/use-conversation-commands.test.tsx`。
  */
 

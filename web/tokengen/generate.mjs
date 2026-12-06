@@ -5,13 +5,13 @@
  * 用法：`pnpm --filter @nexus/web tokens:gen`。改色就改這裡（或 `sg-input.mjs`）的輸入，重跑，把兩個產物一起 commit；
  * 建置不跑這支，CI 由 `src/styles/tokens-contrast.test.ts` 與 `src/styles/tokens-generated.test.ts` 重算。
  *
- * #1512（#1468 Q10）起，外觀照 solid-glass（SG），這支只產出**要覆寫 SG 的 token**，SG 沒改的值不重複寫：
+ * #1512起，外觀照 solid-glass（SG），這支只產出**要覆寫 SG 的 token**，SG 沒改的值不重複寫：
  * 1. **SG 不達標的顏色**：以 SG 的值為起點、Q5 的下限當約束，只動不達標的，只動到剛好達標（PM 定的讀法）。
  *    解法照 demian 選的 B 案（#1512，2026-10-17）：色相照 SG，彩度先夾進 sRGB 邊界，再以 0.001 為步長往對比變大的方向
  *    解明度，停在第一個達標的值。夾進 sRGB 是為了「畫的就是量的」：對比在 sRGB 上算，超出 sRGB 的顏色在 P3 螢幕上畫出來
  *    跟量到的不一樣。對比都疊到最差的那一疊底上算（SG 底色＋每個漸層停點；卡片是半透明的面再疊上去），同 gate。
  * 2. **SG 表面的亮暗鑑別度**：亮暗差 ≤ 0.05，只疊在 `--background` 上量；不達標時只調亮色、暗色不動（PM 定）。
- * 3. **stage**：面是 SG 的 `--hover-faint`（#1689），不產出值。自檢它疊在卡片上的鑑別度不低於原型的 stage；畫在 stage 上的顏色，
+ * 3. **stage**：面是 SG 的 `--hover-faint`，不產出值。自檢它疊在卡片上的鑑別度不低於原型的 stage；畫在 stage 上的顏色，
  *    對它疊在每一疊頁面、每一疊卡片上的那幾面解。
  * 4. `--ring`／`--sidebar-ring`＝字色（Q5：焦點外框用文字色）。
  *
@@ -170,7 +170,7 @@ for (const name of ['card', 'sidebar'])
     SG_REDUCED_TRANSPARENCY.dark[name],
   );
 
-// ── 2. stage：SG 的 --hover-faint 疊在頁面與卡片上（#1689） ──
+// ── 2. stage：SG 的 --hover-faint 疊在頁面與卡片上 ──
 
 /** stage 的面：hover-faint 疊在每一疊頁面上，也疊在每一疊頁面上的卡片上。 */
 const stageFaces = (theme) =>
@@ -194,7 +194,7 @@ for (const theme of THEMES) {
 /** 每個顏色的約束：對頁面（每一疊）、對卡片（每一疊）、對 stage。沒寫的那一面不約束。 */
 const RULES = {
   brand: { page: T.text, card: T.text, stage: T.text },
-  // `tints`：自己的淡色底上的字，淡色底疊在每一疊頁面與卡片上（#1523）：平常那一格與按鈕 hover 那一格，見 `destructive-tint.mjs`。
+  // `tints`：自己的淡色底上的字，淡色底疊在每一疊頁面與卡片上：平常那一格與按鈕 hover 那一格，見 `destructive-tint.mjs`。
   destructive: {
     page: T.status,
     card: T.text,
@@ -291,7 +291,7 @@ const reducedBlock =
     ? ''
     : `\n/* reduced-transparency：上面覆寫了的照樣重寫（不然無條件的值會蓋掉不透明值），亮暗鑑別度不夠的照 1b 解過。 */\n` +
       `${SG_REDUCED_TRANSPARENCY.condition} {\n${block(':root', pick('light'), '  ')}${block('.dark', pick('dark'), '  ')}}\n`;
-// `data-glass="opaque"`（#1468 Q7）：SG 在那裡只拿掉 blur（`solid-glass.css` 的 [data-glass="opaque"] 那條），面還是半透明的；
+// `data-glass="opaque"`：SG 在那裡只拿掉 blur（`solid-glass.css` 的 [data-glass="opaque"] 那條），面還是半透明的；
 // 照 reduced-transparency 那條路換成同一組不透明值（1b）。暗色要高一階 specificity，不然 `.dark` 的值會蓋回來或吃到亮色。
 const opaqueBlock =
   `\n/* data-glass="opaque"：面換成不透明，跟 reduced-transparency 同一組值（#1468 Q7；本地修改，見 vendor/solid-glass/README.md）。 */\n` +

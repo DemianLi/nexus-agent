@@ -124,7 +124,7 @@ export interface LayoutOps {
   openTab(layout: SidebarLayout, tab: SidebarTab): SidebarLayout;
   /**
    * 關掉一個分頁。關掉的是選中的那個時，選它右邊那個，沒有就左邊那個。**面板不跟著收**：最後一個關掉之後面板
-   * 顯示空狀態（驗收），收不收由人決定。
+   * 顯示空狀態，收不收由人決定。
    */
   closeTab(layout: SidebarLayout, key: string): SidebarLayout;
   selectTab(layout: SidebarLayout, key: string): SidebarLayout;

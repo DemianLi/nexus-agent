@@ -1,5 +1,5 @@
 /**
- * 產生器的 SG 輸入表（#1512，#1468 Q10）：`src/vendor/solid-glass/solid-glass.css` 裡產生器會讀到的值，照抄。
+ * 產生器的 SG 輸入表：`src/vendor/solid-glass/solid-glass.css` 裡產生器會讀到的值，照抄。
  * `src/styles/sg-input.test.ts` 用 `readCascade` 直接讀 vendor 檔逐值比對，SG 升版改了值、這裡沒跟上就紅。
  *
  * 只列產生器用得到的：底色與漸層停點（量對比要疊）、字色、面（量鑑別度、stage 的 hover-faint）、要約束的顏色。

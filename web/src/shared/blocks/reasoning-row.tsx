@@ -13,7 +13,7 @@ export function ReasoningIndicator() {
  * 一則回覆的推理（[#527](https://github.com/DemianLi/nexus-agent/issues/527)），畫在泡泡上方、跟工具卡分開
  * （同 dsh 的 `ReasoningRow`）。**預設收合**：推理是旁白不是回覆，展開會把工具卡擠出畫面。
  *
- * 轉接層（#1683，地圖 #1497 第 ④ 步）：畫成 SG 的 `Reasoning`（原生 `<details>`／`<summary>`），外觀照 SG（#1468 Q8）。
+ * 轉接層（#1683，地圖 #1497 第 ④ 步）：畫成 SG 的 `Reasoning`（原生 `<details>`／`<summary>`），外觀照 SG。
  *
  * - 內文用正文的 `MarkdownText`（patch `0020` 讓 SG 收節點）。SG 的內文框是 `whitespace-pre-wrap`、會往下繼承，把 markdown 的軟換行
  *   變成硬換行，所以包一層 `whitespace-normal` 擋掉。內文照 SG 一直掛載，收著時也在 DOM 裡（#1683 PM 決定題 1；成本由驗收 E 量）。

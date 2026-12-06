@@ -1,7 +1,7 @@
 /**
  * 輸入框（規格 §4.2 列 26、27，#407）：SG 的 `Composer`（`ui/composer.tsx`，#1591），打 `/` 跳 `command` 選單。
  *
- * **SG 的 `Composer` 從外面接**（#1468 Q16）：它的按鍵（IME → 開頭退格 → Enter 送出）寫死在 textarea 上，所以選單的鍵、
+ * **SG 的 `Composer` 從外面接**：它的按鍵（IME → 開頭退格 → Enter 送出）寫死在 textarea 上，所以選單的鍵、
  * Cmd/Ctrl＋Enter 在外層用 `onKeyDownCapture` 先攔，攔到就 `stopPropagation`，SG 收不到；Enter 送出與 Shift＋Enter 換行
  * 交給 SG（`canSubmit` 給 `canSend`）。貼上與游標從外層收（React 的 `paste`／`select` 會冒泡）。
  *
@@ -11,7 +11,7 @@
  * **選單的行為照 dsh**（觸發、排序、選了之後做什麼，見 `features/composer/slash-trigger.ts`）：焦點一直留在輸入框，
  * 方向鍵換選項，Enter／Tab 選，Esc 與 Shift＋Tab 收起，收起後同一個片段不再自己跳出來。
  * 選單沒開時 Enter 送出、Shift＋Enter 換行；打注音、拼音時的 Enter 是選字，不送出。Cmd/Ctrl＋Enter 也送出，
- * 但標成加速的手勢，跑著時由呼叫端送成插話（#710）；草稿空白時它改成「把排著的全部改成插話」（`onSteerQueue`）。
+ * 但標成加速的手勢，跑著時由呼叫端送成插話；草稿空白時它改成「把排著的全部改成插話」（`onSteerQueue`）。
  *
  * **打 `@` 跳檔案選單**（#653，規則見 `shared/lib/file-mention.ts` 與 `features/composer/mention-menu.ts`）：跟 `/` 共用這一個浮層與
  * 同一套鍵盤，**先判 `@` 再判 `/`**。候選是非同步的：查詢一變就取消上一次，還沒回來時留著舊的列、那些列選不到，
@@ -131,11 +131,11 @@ export function Composer({
   readonly canSend: boolean;
   /**
    * 送出現在這份草稿（`canSend` 為真時才會叫）。`gesture` 是 Enter（送出鈕同它）還是 Cmd/Ctrl+Enter，要排隊還是
-   * 插話由呼叫端照 `features/composer/submit-mode.ts` 判（#710）。
+   * 插話由呼叫端照 `features/composer/submit-mode.ts` 判。
    */
   readonly onSubmit: (gesture: SubmitGesture) => void;
   /**
-   * 送出的說明：只給報讀，掛在輸入框的 `aria-describedby`（畫面上不寫，#1591 Q3）。跑著時呼叫端換成兩種送法各一句（#710）。
+   * 送出的說明：只給報讀，掛在輸入框的 `aria-describedby`（畫面上不寫，#1591 Q3）。跑著時呼叫端換成兩種送法各一句。
    */
   readonly sendHint?: SendHint;
   /**
@@ -145,7 +145,7 @@ export function Composer({
   readonly onSteerQueue?: () => void;
   readonly commands: readonly SlashDescriptor[];
   /**
-   * `/` 選單的技能組（#1929）：排在命令後面，選了在草稿落成字面的 `/名字 `、跟著那句話送給模型。**沒給就沒有**這一組。
+   * `/` 選單的技能組：排在命令後面，選了在草稿落成字面的 `/名字 `、跟著那句話送給模型。**沒給就沒有**這一組。
    */
   readonly skills?: readonly SkillEntry[];
   /** 從選單直接執行一行命令；現在不能執行就回 false，那一行改留在草稿裡。 */
@@ -163,13 +163,13 @@ export function Composer({
    * 呼叫端接，這裡只管放哪。**沒給就沒有**。
    */
   readonly footerEnd?: ReactNode;
-  /** `@` 的候選（#653）；要穩定，每換一次就重查一次。沒給就沒有 `@` 選單。 */
+  /** `@` 的候選；要穩定，每換一次就重查一次。沒給就沒有 `@` 選單。 */
   readonly fileReferences?: (
     query: string,
     signal: AbortSignal,
   ) => Promise<FileReferenceListOutcome>;
   /**
-   * `@` 的會話與子代理候選（#713）；同樣要穩定。沒給就只有檔案那一段。打 `@/` 或 `@"` 開頭時不問（那是檔案的路徑），
+   * `@` 的會話與子代理候選；同樣要穩定。沒給就只有檔案那一段。打 `@/` 或 `@"` 開頭時不問（那是檔案的路徑），
    * 其餘情況跟檔案一起問，每打一個字兩邊都取消上一次。
    */
   readonly sessionReferences?: (
@@ -177,7 +177,7 @@ export function Composer({
     signal: AbortSignal,
   ) => Promise<SessionReferenceListOutcome>;
   /**
-   * 草稿附件（#733）：輸入框底下的一排、底列的加入鈕、貼上、整頁拖放。**沒給就沒有這個功能**——四個入口一起沒有，
+   * 草稿附件：輸入框底下的一排、底列的加入鈕、貼上、整頁拖放。**沒給就沒有這個功能**——四個入口一起沒有，
    * 不是只藏按鈕（只藏按鈕的話，貼一張圖會變成一顆永遠送不出的晶片）。伺服器不收附件時呼叫端不要給。
    */
   readonly attachments?: ComposerAttachments;
@@ -499,7 +499,7 @@ export function Composer({
 
   const running = stoppable && !stopDisabled;
   // 跑著時按鈕送出的是 Enter 的送法（排隊）。名稱只在這一下真的會送出一句普通訊息時說出送法（dsh 的 `primaryLabel`）：
-  // 命令照舊叫「送出」。是不是命令照送出路由認（#1929）：技能的 `/deploy 今天` 是一句話。
+  // 命令照舊叫「送出」。是不是命令照送出路由認：技能的 `/deploy 今天` 是一句話。
   const sendLabel =
     running && canSend && !namesCommand(commands, draft)
       ? resolveSubmitMode('running', 'enter') === 'steer'
@@ -516,8 +516,8 @@ export function Composer({
         open={menuOpen}
         onOpenChange={(next, details) => {
           // 點輸入框本身（含「＋」與標記）不算點外面。底列在輸入框外面（SG 的 `ComposerFooter`），點底列的 Pick、用量環就是
-          // 點外面，選單收起，不會跟它們的浮層疊在一起（#528）。Base UI 沒有 Radix 的 `onInteractOutside`，在這裡看 `reason`
-          // 取消（#1583）。
+          // 點外面，選單收起，不會跟它們的浮層疊在一起。Base UI 沒有 Radix 的 `onInteractOutside`，在這裡看 `reason`
+          // 取消。
           if (!next && details.reason === 'outside-press') {
             const target = details.event.target;
             if (target instanceof Element && anchorRef.current?.contains(target)) {
@@ -733,7 +733,7 @@ function SlashItem({
 }
 
 /**
- * `/` 選單的列（#1929）：命令一組、技能一組。**有技能時才畫段標題**，只有命令時跟原來一樣（同 `@` 選單只有檔案時不畫）。
+ * `/` 選單的列：命令一組、技能一組。**有技能時才畫段標題**，只有命令時跟原來一樣（同 `@` 選單只有檔案時不畫）。
  */
 function SlashList({
   candidates,
@@ -767,7 +767,7 @@ const SECTION_HEADINGS = {
 } as const;
 
 /**
- * `@` 選單的列（#653、#713）：檔案寫名字加父目錄，資料夾右邊一個「Tab」提示與箭頭（按 Tab 往下鑽）；會話寫標題，
+ * `@` 選單的列：檔案寫名字加父目錄，資料夾右邊一個「Tab」提示與箭頭（按 Tab 往下鑽）；會話寫標題，
  * 別的專案後面加目錄名；子代理寫它屬於哪條會話。分段照檔案、會話、子代理，**只有檔案時不畫段標題**（跟原來一樣）。
  * 一列都還沒有時畫兩行骨架。高度上限 400px（dsh 的 `MenuView`）。
  */

@@ -25,7 +25,7 @@ import { TICKET_NEEDED_EVENT } from './ticket-needed';
 import type { NexusTicketNeededDetail } from './ticket-needed';
 
 /**
- * `<nexus-chat>`（#2366）：元素的生命週期與屬性。整份檔共用一次 `customElements.define`（jsdom 的登記表是全域的），
+ * `<nexus-chat>`：元素的生命週期與屬性。整份檔共用一次 `customElements.define`（jsdom 的登記表是全域的），
  * 第一條測試刻意在 define 之前建元素，驗升級前就設好的 property。真瀏覽器裡的樣式、字型與焦點在 `e2e/embed.e2e.ts`。
  */
 

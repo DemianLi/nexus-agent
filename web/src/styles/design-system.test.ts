@@ -23,16 +23,16 @@ import { readCascade } from './css-cascade';
  * 3. **圓角只走階梯**（`rounded-sm`…`rounded-4xl`、`rounded-full`）：不寫 `rounded-[20px]` 這種數字。
  * 4. **不硬寫顏色字面值**：`#fff`、`rgb(…)`、沒有 `var(…)` 的 `oklch(…)`／`color-mix(…)`。從 token 推出來的（`oklch(from var(--primary) …)`）可以。
  * 5. **卡片與內層 stage 用 `Surface`，不手寫配方**：同一個字串裡有 `bg-(--hover-faint)`＋`shadow-[inset_0_0_0_1px_var(--border)]`、`bg-card`＋`rounded-3xl`（沒有 `border`），或 `bg-card`＋`border`＋`rounded-3xl`，就是又手寫了一份（#1141 第 3 刀）。
- * 6. **展開箭頭用 `Chevron`**（#1279）：同一個字串裡有 `transition-transform`＋`rotate-*`，或跟著展開轉的 `rotate-*`（Base UI 的 `data-panel-open`，
+ * 6. **展開箭頭用 `Chevron`**：同一個字串裡有 `transition-transform`＋`rotate-*`，或跟著展開轉的 `rotate-*`（Base UI 的 `data-panel-open`，
  *    #1638；`data-state=open` 的寫法也照擋），就是又手寫了一顆。
- * 7. **可展開列用 `RowTrigger`**（#1279）：同一個字串裡有 `hover:bg-muted`＋`w-full`＋`text-left`＋`min-h-11`，就是又手寫了一列。
+ * 7. **可展開列用 `RowTrigger`**：同一個字串裡有 `hover:bg-muted`＋`w-full`＋`text-left`＋`min-h-11`，就是又手寫了一列。
  *    少了 `min-h-11` 的不算：工具結果的收合鈕（`tool/result.tsx` 的 `FoldToggle`）是一行字高的鈕，不是整列。
- * 8. **不寫 `focus-visible:ring-*`**（#1279）：`solid-glass.overrides.css` 在 layer 外把 ring 清掉、改畫全域 outline，所以元件裡的 ring 畫不出來；
+ * 8. **不寫 `focus-visible:ring-*`**：`solid-glass.overrides.css` 在 layer 外把 ring 清掉、改畫全域 outline，所以元件裡的 ring 畫不出來；
  *    再配上 `outline-none` 就是**完全看不到焦點**（#1279 之前有六處）。要改外框位置用 `focus-visible:-outline-offset-2` 之類，不要換成 ring。
  *    vendor 上游原樣的 ring 由 `solid-glass.overrides.css` 統一處理（不在掃描範圍）；`ui/`（nexus 層）也照擋。
- * 9. **對話泡泡用 `ChatBubble`**（#1280）：同一個字串裡有 `rounded-3xl`＋`px-4`＋`py-2.5`，就是又手寫了一個泡泡。
- * 10. **程式碼小框用 `MonoBlock`**（#1280）：同一個字串裡有 `bg-muted`＋`rounded-lg`＋`p-2`＋`font-mono`，就是又手寫了一塊。
- * 11. **`ui/` 以外不寫原生 `<textarea`**（#1280）：用 `ui/textarea` 的 `Textarea`（邊框、焦點、手機字級都在那裡）。
+ * 9. **對話泡泡用 `ChatBubble`**：同一個字串裡有 `rounded-3xl`＋`px-4`＋`py-2.5`，就是又手寫了一個泡泡。
+ * 10. **程式碼小框用 `MonoBlock`**：同一個字串裡有 `bg-muted`＋`rounded-lg`＋`p-2`＋`font-mono`，就是又手寫了一塊。
+ * 11. **`ui/` 以外不寫原生 `<textarea`**：用 `ui/textarea` 的 `Textarea`（邊框、焦點、手機字級都在那裡）。
  *     輸入框裡的是 `InputGroupTextarea`，也在 `ui/`。這條掃 JSX，不是字串字面值。
  * 12. **時長只用 {@link DURATION_STEP} 列的 `duration-*` 級距**（#1280；#1827 D21 照 SG）：Tailwind 本身接受任意整數，這裡收窄；
  *     不寫 `duration-[200ms]`、`duration-(--x)`、`duration-137` 與 `animation-duration-*`。這條連 `ui/` 一起管。
@@ -51,7 +51,7 @@ import { readCascade } from './css-cascade';
  *     連 vendor 一起掃。
  *
  * 第 2 條的任意值字級（`text-[12.5px]`）、第 3 條的數字圓角（`rounded-[2px]`）也連 vendor 一起掃、釘在 {@link VENDOR_PINNED}
- * （#2761）；vendor 的 `text-sm`／`text-xs` 是 SG 原樣，不在這裡管。
+ *；vendor 的 `text-sm`／`text-xs` 是 SG 原樣，不在這裡管。
  *
  * **例外只能列在 {@link ALLOWED}**，每一條寫明理由；列了卻再也沒有命中的條目會報錯，所以例外只會變少、不會悄悄留著。
  * 沒量的：寬高的任意值（`max-h-[300px]` 是版面值，不是系統值）、`styles/*.css`（那裡就是 token 層）。
@@ -395,7 +395,7 @@ describe('判準', () => {
   const rules = (text: string) => rulesBroken(text).map((b) => `${b.rule}:${b.what}`);
 
   test('`rounded-row` 有定義，且是卡片圓角 3xl 減內距 p-1（4）：讓列與卡片同心', () => {
-    // 3xl 是 SG 的 `calc(var(--radius) * 2.2)`（#1512），在元素上才解得出來；比的是算式：row 就是 3xl 的算式再減 4px。
+    // 3xl 是 SG 的 `calc(var(--radius) * 2.2)`，在元素上才解得出來；比的是算式：row 就是 3xl 的算式再減 4px。
     const cascade = readCascade();
     const threeXl = /^calc\((.+)\)$/.exec(cascade.value(['@theme'], '--radius-3xl') ?? '')?.[1];
     expect(threeXl).toBe('var(--radius) * 2.2');
@@ -481,7 +481,7 @@ describe('判準', () => {
     expect(rules('[&[data-state=open]>svg]:rotate-90')).toEqual([
       '箭頭:[&[data-state=open]>svg]:rotate-90',
     ]);
-    // Base UI 的 Trigger 開著時掛 `data-panel-open`（#1638）：跟著它轉的照樣擋。
+    // Base UI 的 Trigger 開著時掛 `data-panel-open`：跟著它轉的照樣擋。
     expect(rules('group-data-panel-open:rotate-180')).toEqual([
       '箭頭:group-data-panel-open:rotate-180',
     ]);

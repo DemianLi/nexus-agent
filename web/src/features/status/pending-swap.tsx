@@ -49,7 +49,7 @@ export function PendingSwap({
   readonly renderPanel: (pending: PendingInput) => ReactNode;
   /** 名稱那一列最右邊的按鈕（提問面板的 ❌）。 */
   readonly renderActions?: (pending: PendingInput) => ReactNode;
-  /** 這顆中斷是哪個前景子代理在問（#328）；名稱列與狀態列都要講，兩個子代理平行時才分得開。 */
+  /** 這顆中斷是哪個前景子代理在問；名稱列與狀態列都要講，兩個子代理平行時才分得開。 */
   readonly askerOf?: (pending: PendingInput) => string | undefined;
 }) {
   const pending = pendings[0];

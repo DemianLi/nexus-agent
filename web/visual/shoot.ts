@@ -1,5 +1,5 @@
 /**
- * 視覺回歸的拍照（#2766）：把 `guard/` 測試頁的總覽與每個子頁，亮暗各拍一張。
+ * 視覺回歸的拍照：把 `guard/` 測試頁的總覽與每個子頁，亮暗各拍一張。
  *
  * 用法：`node visual/shoot.ts <web 目錄> <輸出目錄>`。`<web 目錄>` 要先 build 好出貨的 `dist/` 與 `guard/dist/`。
  * 伺服器與子頁清單都讀 `<web 目錄>` 自己的（`guard/server.ts`、`guard/main.tsx`），所以同一支腳本可以拍另一個 commit 的工作樹。
