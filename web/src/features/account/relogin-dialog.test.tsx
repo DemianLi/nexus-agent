@@ -68,6 +68,47 @@ describe('重新登入框', () => {
     expect(draft.value).toBe('打到一半');
   });
 
+  it('打開時聚焦的鈕收起時已停用（按送出鈕觸發）：焦點改給 fallbackFocus，不掉到 BODY', async () => {
+    const { fetch } = fakeServe({
+      'auth/login': () => Response.json({ mustChangePassword: false }),
+    });
+    function SendHost() {
+      const [open, setOpen] = useState(false);
+      const [sent, setSent] = useState(false);
+      return (
+        <>
+          <textarea aria-label="草稿" defaultValue="" />
+          <button
+            type="button"
+            disabled={sent}
+            onClick={() => {
+              setSent(true);
+              setOpen(true);
+            }}
+          >
+            送出
+          </button>
+          <ReloginDialog
+            open={open}
+            fetch={fetch}
+            onSignedIn={() => setOpen(false)}
+            fallbackFocus={() => document.querySelector<HTMLElement>('textarea')}
+          />
+        </>
+      );
+    }
+    render(<SendHost />);
+    const send = screen.getByRole('button', { name: '送出' });
+    send.focus();
+    fireEvent.click(send);
+    await screen.findByRole('dialog');
+    type(ACCOUNT_COPY.id, 'alice');
+    type(ACCOUNT_COPY.password, 'pw');
+    fireEvent.click(screen.getByRole('button', { name: ACCOUNT_COPY.submitLogin }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('草稿')));
+  });
+
   it('登入失敗：框留著，說同一句', async () => {
     const { fetch } = fakeServe({ 'auth/login': () => new Response('', { status: 401 }) });
     render(<Host fetch={fetch} />);

@@ -709,7 +709,7 @@ export interface FrontProcessMode {
  * - 不起內容搜尋（跨 thread，歸前台）。不印網址。
  * - handler 只認 {@link boundThread} 那一條、不自己逐出（什麼時候收由監督行程決定），一輪的邊緣交給 {@link onTurn}。
  *
- * 登入只在前台：對話行程不建 `BrowserAuth`、不讀瀏覽器會話密鑰，驗證用 {@link auth}，信任來自 socket 所在目錄的權限。
+ * 登入只在前台：對話行程不建 `LoginSessions`、不讀瀏覽器會話密鑰，驗證用 {@link auth}，信任來自 socket 所在目錄的權限。
  */
 export interface ConversationProcessMode {
   readonly socketPath: string;

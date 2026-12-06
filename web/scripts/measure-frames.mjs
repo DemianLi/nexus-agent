@@ -46,7 +46,7 @@
  * **不碰真的 key**：模型是腳本裡的假端點（OpenAI 相容、SSE 串流，只聽 127.0.0.1），serve 用 `--patch` 指過去；
  * serve 的 cwd 是沒有 `.env` 的 `harness/apps/harness`；子行程環境裡的 `NVIDIA_API_KEY` **覆寫成假 key** `nvapi-fake-loopback-only`，
  * 原本環境裡的值不會傳過去（外層照樣用 `env -u NVIDIA_API_KEY` 跑）。
- * home 與工作區都是新建的暫存目錄，跑完刪掉。輸出不印 serve 的網址（帶 token）。
+ * home 與工作區都是新建的暫存目錄，跑完刪掉。輸出不印 serve 的網址與測試帳號的密碼。
  *
  * 自檢（不過就不算數、直接失敗）：GPU 合成真的關了（CDP `SystemInfo.getInfo` 的 `gpu_compositing`），
  * CPU 真的降速了（同一段計算量，降速後要慢 3 倍以上）。

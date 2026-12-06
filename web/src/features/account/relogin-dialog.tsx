@@ -25,10 +25,13 @@ const HINT = { login: ACCOUNT_COPY.reloginHint, password: ACCOUNT_COPY.passwordH
 export function ReloginDialog({
   open,
   onSignedIn,
+  fallbackFocus,
   fetch,
 }: {
   readonly open: boolean;
   readonly onSignedIn: () => void;
+  /** 打開那一刻聚焦的元素收起時已經不在、或停用了（按送出鈕觸發的話，鈕在送出中是停用的）：焦點改給這個元素，通常是輸入框。 */
+  readonly fallbackFocus?: () => HTMLElement | null;
   readonly fetch?: Fetch;
 }) {
   const returnFocus = useRef<Element | null>(null);
@@ -45,6 +48,11 @@ export function ReloginDialog({
           const target = returnFocus.current;
           if (target instanceof HTMLElement && target.isConnected) {
             target.focus();
+            if (document.activeElement === target) return false;
+          }
+          const fallback = fallbackFocus?.();
+          if (fallback !== null && fallback !== undefined) {
+            fallback.focus();
             return false;
           }
           return true;

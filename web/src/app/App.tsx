@@ -1,6 +1,6 @@
 import { sessionStatsOf, tokenUsageOf } from '@nexus/wire';
 import type { SlashDescriptor, WireClient } from '@nexus/wire';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { toast } from 'sonner';
 
 import {
@@ -151,6 +151,8 @@ export function App({
   }, [choice.threadId]);
   // 登入失效（任何請求回 401）：蓋上重新登入框，底下的畫面不卸載。同一輪好幾個請求一起 401 也只是同一格設成 true，框只有一個。
   const [signedOut, setSignedOut] = useState(false);
+  // 登入失效的當下就要讀得到（送出失敗的回報在 401 之後才來，那時重新渲染不一定到了）：框已經在講了，不再跳一則 toast。
+  const signedOutNow = useRef(false);
   // 重新登入成功過幾次：對話那一層看到它變了就立刻重連，不等退避（框開著的時候退避一路升到上限）。
   const [signIns, setSignIns] = useState(0);
   // 一個 App 一個 client：清單與對話走同一條線。放在這裡而不是 hook 裡，是因為清單不屬於任何一條 thread。
@@ -158,7 +160,12 @@ export function App({
   const connection = useMemo<AgentConnection>(
     () =>
       client === undefined
-        ? connect({ onSignedOut: () => setSignedOut(true) })
+        ? connect({
+            onSignedOut: () => {
+              signedOutNow.current = true;
+              setSignedOut(true);
+            },
+          })
         : { client, renewStreams: () => undefined },
     [client, connect],
   );
@@ -166,6 +173,7 @@ export function App({
   // 可能換了人：舊 socket 帶的是舊的 cookie，當場關掉，下行重開時走新的一條。
   const signedIn = useCallback(() => {
     connection.renewStreams({ closeOpen: true });
+    signedOutNow.current = false;
     setSignedOut(false);
     setSignIns((count) => count + 1);
   }, [connection]);
@@ -350,6 +358,7 @@ export function App({
           : {})}
         onNewConversation={newConversation}
         signIns={signIns}
+        signedOutNow={signedOutNow}
         onSwitch={(threadId) => {
           navigation.current += 1;
           setChoice({ threadId, origin: 'listed' });
@@ -357,7 +366,11 @@ export function App({
       />
       {/* 核准面板沒有出路時的「停止這一輪」（#408）講一聲。主題跟著切換鈕走。 */}
       <Toaster theme={theme} position="top-center" />
-      <ReloginDialog open={signedOut} onSignedIn={signedIn} />
+      <ReloginDialog
+        open={signedOut}
+        onSignedIn={signedIn}
+        fallbackFocus={() => document.querySelector<HTMLElement>('main textarea')}
+      />
     </SidebarProvider>
   );
 }
@@ -373,6 +386,7 @@ function ConversationView({
   onFork,
   onNewConversation,
   signIns,
+  signedOutNow,
   onSwitch,
 }: {
   readonly client: WireClient;
@@ -388,6 +402,8 @@ function ConversationView({
   readonly onNewConversation: (engaged: boolean) => void;
   /** 重新登入成功過幾次：變了就立刻重連（斷著的話）。 */
   readonly signIns: number;
+  /** 登入已失效、重新登入框開著：送出失敗的 toast 不跳，框已經講了。 */
+  readonly signedOutNow: RefObject<boolean>;
   readonly onSwitch: (threadId: string) => void;
 }) {
   // 回饋要 `connections` 與狀態列，核心要「開回饋對話框」：兩邊互相要，靠 ref 接，不讓兩個檔互相 import。
@@ -596,7 +612,9 @@ function ConversationView({
     allowed: canSendLine,
     enabled: !archived,
     mode: (gesture) => resolveSubmitMode(conversation.state.status, gesture),
-    report: reportToast,
+    report: (outcome) => {
+      if (!signedOutNow.current) reportToast(outcome);
+    },
     intercept: runModelLine,
     commands: {
       adjudicate: conversation.adjudicate,

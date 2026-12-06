@@ -29,7 +29,7 @@
 | `workspace-write`（預設） | `workspace-write` | `ask`                   |
 
 **出廠不給全開**（[#1621](https://github.com/DemianLi/nexus-agent/issues/1621)）：dsh 出廠還有第三組 `danger-full-access`
-（檔案政策 `danger-full-access`、核准 `never`，要人點頭的事一律直接回絕）。serve 多人共用一台主機，同一把 token 底下的每個人都切得到，
+（檔案政策 `danger-full-access`、核准 `never`，要人點頭的事一律直接回絕）。serve 多人共用一台主機，登入這台 serve 的每個人都切得到，
 所以出廠拿掉（偏離 dsh，理由 2）；CLI 用同一份表，也跟著少（理由 1：出貨層只有一份表，表達不出「serve 少一組、CLI 照舊」）。
 部署方要全開就自己加回（見下面「設定」那條），加回之後的行為跟以前一樣，下面各條講到全開的地方都是指加回之後。
 已經切到全開的舊會話，續接時**自動收回**：日誌記的檔案政策比表裡每一組都寬，就切到預設組（`defaultPreset`，沒設就是表裡檔案政策最寬的那一組，
@@ -496,8 +496,8 @@ connection:
   - `AllowStreamLocalForwarding no`：Unix socket 轉發由它管，預設是開的。不要靠 `PermitOpen` 順便擋：OpenSSH 9.2 實測 `PermitOpen` 會一起擋，其他版本沒有量；
   - `PermitTTY no`、`ForceCommand /usr/sbin/nologin`：不給 shell、不給指令。`PermitTTY` 只管配不配 pty，擋不住 `ssh <主機> <指令>`；只把帳號的 shell 設成 nologin、不設 `ForceCommand`，擋得住指令，擋不住 `Subsystem sftp internal-sftp`（sftp 不經 shell），所以兩個都要設；
   - `X11Forwarding no`、`AllowAgentForwarding no`、`PermitTunnel no`：關掉其他轉發。
-- serve 的輸出只讓管理者讀得到：啟動印的網址帶 token，會進 journal（〈用 systemd 常駐〉）；別把輸出轉存到別人讀得到的檔。
-- 帶 token 的網址由管理者交給該用的人。今天一個 serve 行程一顆 token，所有人共用同一顆；換成個人帳號登入是 [#1428](https://github.com/DemianLi/nexus-agent/issues/1428) 的事。
+- serve 的輸出只讓管理者讀得到：啟動輸出不印任何憑證，但會有路徑與錯誤訊息，會進 journal（〈用 systemd 常駐〉）；別把輸出轉存到別人讀得到的檔。
+- 帳號由管理者用 `account add` 建好，再把帳號與初始密碼交給該用的人（〈[帳號密碼登入](#帳號密碼登入)〉）；每個人各自一個帳號，不共用憑證。
 - 閒著的死線要靠 sshd 收：`ClientAliveInterval`、`ClientAliveCountMax`（〈瀏覽器會話的安全約束〉）。
 
 **為什麼**
@@ -527,7 +527,7 @@ echo ls | sftp <收窄過的帳號>@<主機>                # 失敗
 **為什麼**
 
 - 三組權限組合是政策，不是隔離。
-- serve 多人共用，同一把 token 底下的每個人都切得到；加回去之後，每一個人都可以把自己的對話切成全開。
+- serve 多人共用，登入這台 serve 的每個人都切得到；加回去之後，每一個人都可以把自己的對話切成全開。
 
 **怎麼確認**
 
@@ -1607,8 +1607,8 @@ CLI 不歸這一節：它走 `Printer` 到標準錯誤，是互動介面。
 
 - **`levels` 的值是等級名稱**（`error`／`warn`／`info`／`debug`），不是數字：dsh 的 Cordis 是自己的 fork，順序是 error 0、info 1、warn 2、debug 3；
   我們 vendor 的上游是 error 0、warn 1、info 2、debug 3，同一個數字在兩邊意思不同。名稱寫錯（例如 `warning`）那一列掉了，啟動時有一段警告指名它，門檻回到出廠的 info。
-- 出廠 `levels: { default: info }`，印出來的行數和沒有這一列時一樣（行首多了時間與等級前綴）。門檻設成 `warn` 之後 **info 的披露不印——包括那一行帶 token 的網址**；
-  靠那一行登入的部署請把 `default` 留在 `info`。
+- 出廠 `levels: { default: info }`，印出來的行數和沒有這一列時一樣（行首多了時間與等級前綴）。門檻設成 `warn` 之後 **info 的披露不印——包括那一行網址**；
+  從日誌找網址的部署請把 `default` 留在 `info`。
 - `colors`（出廠 `false`）只對文字格式有意義；JSON 一律不上色。`maxLength`（省略＝10240）對每一行截斷、行尾接 `...`，**JSON 的 `msg` 也一樣**。
 
 ### JSON 格式（`format: json`）
@@ -1625,8 +1625,7 @@ CLI 不歸這一節：它走 `Printer` 到標準錯誤，是互動介面。
 
 欄位名取 OTel Logs 資料模型的慣用語意，但**不引入 OTel SDK、不送出去**：只寫標準輸出，和文字格式同一個出口。
 
-- **帶 token 的網址那一行（`nexus-agent 在 …`）在 JSON 模式照樣印**（`info` 等級，在 `msg` 裡）：它今天就進標準輸出、systemd 底下就進 journald，換格式不改變暴露面。
-  **日誌平台要當成含秘密的資料處理**；根本解是 #1428 的身分，不是藏這一行。
+- **網址那一行（`nexus-agent 在 …`）在 JSON 模式照樣印**（`info` 等級，在 `msg` 裡）：它不帶任何憑證，換格式不改變暴露面。
 - 致命的啟動失敗與收尾失敗（`serve-run.ts` 的 `serveMain`）仍以純文字寫標準錯誤，不看格式與門檻：根可能已經收掉，沒有 logger 可用。
 - 不做轉送（syslog、OTLP、HTTP 推送）、不寫檔、不輪替：交給 systemd／journald 或 logrotate。
 
@@ -2144,8 +2143,7 @@ WantedBy=multi-user.target
   裡面不能有代理變數（有就拒絕啟動），代理照樣寫在 home 的那一份。
 - **預設只監聽 `127.0.0.1`。** 連法是 SSH 轉 port（見〈瀏覽器會話的安全約束〉；只為了連 serve 而開的 SSH 帳號怎麼收窄，見〈[多人共用主機的部署清單](#多人共用主機的部署清單)〉第 6 條）、
   改聽 Unix socket、經反向代理連進來（〈[放在反向代理後面](#放在反向代理後面)〉），或用 `--host` 綁一個內網位址並自己走 TLS（〈[直接綁內網位址（`--host` 加 TLS）](#直接綁內網位址--host-加-tls)〉）。
-- **啟動印的網址帶登入 token，會進 journal。** 讀得到 journal 的人（`systemd-journal`、`adm` 群組、root）就拿得到：
-  `journalctl -u nexus-agent -n 20` 找「nexus-agent 在 http://…」那一行。token 每次重啟都換新。
+- **啟動印的網址不帶憑證。** `journalctl -u nexus-agent -n 20` 找「nexus-agent 在 http://…」那一行拿網址；登入要有帳號（〈[帳號密碼登入](#帳號密碼登入)〉），serve 重啟後所有人要重新登入。
 - **一個 home 只能起一個 serve**（`<home>/serve.lock`，[#1503](https://github.com/DemianLi/nexus-agent/issues/1503)）：
   第二個單元共用同一個 `NEXUS_AGENT_HOME` 會起不來，被 `StartLimitBurst` 擋下；要兩套就各給一個 home 與 port。
 - **刻意沒加的**：`ProtectSystem=`、`PrivateTmp=` 這類 systemd 沙箱指令。agent 的檔案圍堵由 `serve --sandbox` 做（見〈檔案圍堵〉），

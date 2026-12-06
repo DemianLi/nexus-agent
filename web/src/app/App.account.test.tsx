@@ -68,6 +68,8 @@ describe('對話中途登入失效', () => {
     const dialog = await screen.findByRole('dialog', { name: ACCOUNT_COPY.reloginTitle });
     await waitFor(() => expect(input.value).toBe('打到一半的一句話'));
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    // 框已經講了登入失效：送出失敗不再多跳一則「被載體層擋下」的 toast。
+    expect(document.querySelector('[data-sonner-toast]')).toBeNull();
     expect(await axeViolations(dialog)).toEqual([]);
 
     fireEvent.change(within(dialog).getByLabelText(ACCOUNT_COPY.id), {
