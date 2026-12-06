@@ -495,6 +495,17 @@ export async function verifyPackedInstall(
     if (top === undefined) return ['tarball 解開是空的'];
     const root = join(extract, top);
     const env = cleanEnv(home);
+    const runNode = (
+      args: string[],
+      overrides: { cwd?: string; env?: NodeJS.ProcessEnv; timeout?: number } = {},
+    ) =>
+      spawnSync(process.execPath, args, {
+        cwd: work,
+        env,
+        timeout: 60_000,
+        ...overrides,
+        encoding: 'utf8',
+      });
 
     // 2. 靜態檢查（對解開後的樹再來一次，不是只信打包當下）。
     for (const violation of collectPayloadViolations(root, { nativeSuffix: platform })) {
@@ -519,23 +530,13 @@ export async function verifyPackedInstall(
     problems.push(...stampProblems(stamp, options));
 
     // 3. --version
-    const version = spawnSync(process.execPath, [join(root, 'lib/serve.js'), '--version'], {
-      cwd: work,
-      env,
-      encoding: 'utf8',
-      timeout: 60_000,
-    });
+    const version = runNode([join(root, 'lib/serve.js'), '--version']);
     problems.push(...versionProblems(version, manifest.version));
 
     // 4. 打包裡的 spawner 鎖得住。spawner 只在 Linux 出貨。
     if (process.platform === 'linux') {
       const lockProbe = spawnerLockProbe(join(root, SPAWNER_PATH), join(scratch, 'probe.lock'));
-      const lockRun = spawnSync(process.execPath, ['--input-type=module', '--eval', lockProbe], {
-        cwd: root,
-        env,
-        encoding: 'utf8',
-        timeout: 60_000,
-      });
+      const lockRun = runNode(['--input-type=module', '--eval', lockProbe], { cwd: root });
       problems.push(...spawnerLockProblems(lockRun));
     }
 
@@ -547,21 +548,14 @@ export async function verifyPackedInstall(
       "import { spawnSync } from 'node:child_process';\n" +
       "const run = spawnSync(rgPath, ['--version'], { encoding: 'utf8' });\n" +
       'process.stdout.write(run.status === 0 ? run.stdout : `FAIL ${run.error?.message ?? run.status}`);';
-    const bundledRg = spawnSync(process.execPath, ['--input-type=module', '--eval', rgProbe], {
+    const bundledRg = runNode(['--input-type=module', '--eval', rgProbe], {
       cwd: root,
       env: { ...env, PATH: emptyBin },
-      encoding: 'utf8',
-      timeout: 60_000,
     });
     problems.push(...bundledRgProblems(bundledRg));
 
     // 4d. sharp：從產物根解析，原生的 sharp 與 libvips 都要載得起來（import 就會載 .so；真的轉一次，才確認建圖、色彩轉換、縮放與 JPEG 編碼都能跑）。
-    const sharpRun = spawnSync(process.execPath, ['--input-type=module', '--eval', SHARP_PROBE], {
-      cwd: root,
-      env,
-      encoding: 'utf8',
-      timeout: 60_000,
-    });
+    const sharpRun = runNode(['--input-type=module', '--eval', SHARP_PROBE], { cwd: root });
     problems.push(...sharpProblems(sharpRun));
 
     // 4e. 沙箱 spawner（只有 Linux 的產物帶）：起產物裡那一支、等 Ready，再經它起一次主機的 git。
@@ -622,16 +616,9 @@ export async function verifyPackedInstall(
 
     // 5. 會話 header 的 build.commit 等於戳記。
     const logs = join(scratch, 'sessions');
-    const cli = spawnSync(
-      process.execPath,
-      [join(root, 'lib/cli.js'), '--session-log', logs, 'hi'],
-      {
-        cwd: work,
-        env,
-        encoding: 'utf8',
-        timeout: 120_000,
-      },
-    );
+    const cli = runNode([join(root, 'lib/cli.js'), '--session-log', logs, 'hi'], {
+      timeout: 120_000,
+    });
     const cliProblems = cliRunProblems(cli);
     problems.push(...cliProblems);
     if (cliProblems.length === 0) {
@@ -650,14 +637,7 @@ export async function verifyPackedInstall(
     // spawner 只在 Linux 出貨，其他平台拿不到 home 鎖，第二台擋不下來。
     const whileServing = (): string[] =>
       process.platform === 'linux'
-        ? secondServeProblems(
-            spawnSync(process.execPath, [join(root, 'lib/serve.js'), '--port', '0'], {
-              cwd: work,
-              env,
-              encoding: 'utf8',
-              timeout: 60_000,
-            }),
-          )
+        ? secondServeProblems(runNode([join(root, 'lib/serve.js'), '--port', '0']))
         : [];
     problems.push(...(await smokeInstalledServe(root, work, env, scratch, {}, whileServing)));
 

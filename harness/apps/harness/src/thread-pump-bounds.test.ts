@@ -12,15 +12,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { ThreadPump } from './thread-pump.js';
 import { fakePumpAgent } from './fake-agent.fixture.js';
-import { chain } from './fixtures.js';
+import { chain, until } from './fixtures.js';
 
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
+const poll = (p: () => boolean, ms = 5000) => until(p, ms);
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -122,7 +116,7 @@ async function running(maxBytes: number) {
   pump.submit({ kind: 'message', text: '嗨', id: 'item-1' }).catch((error: unknown) => {
     outcome.rejected = error;
   });
-  await until(() => pump.sessionLog.events.some((event) => event.type === 'turn/start'));
+  await poll(() => pump.sessionLog.events.some((event) => event.type === 'turn/start'));
   return {
     pump,
     warned,
@@ -132,7 +126,7 @@ async function running(maxBytes: number) {
     async send(frame: ReturnType<typeof raw>) {
       const before = observer.frames.length;
       fed.feed(frame);
-      await until(() => observer.frames.length > before);
+      await poll(() => observer.frames.length > before);
     },
     /** 餵一顆、不等：給觀察線收不到的那幾顆。 */
     feed: fed.feed,
@@ -198,7 +192,7 @@ describe('每條 thread 下行的位元組上限', () => {
     // 補送本身完整：換一條立刻抽的，baseline 到手。
     const again = join(run.pump, CHANNELS);
     open.push(again);
-    await until(() => again.frames.length >= 1);
+    await poll(() => again.frames.length >= 1);
     expect(JSON.stringify(again.frames)).toContain(BIG);
   });
 
@@ -227,7 +221,7 @@ describe('序列化拋錯（補充 (i)）', () => {
 
     // BigInt 進不了 JSON.stringify。觀察線也訂了 messages，所以它跟 messagesLine 都會被收掉。
     run.feed(text('r1', 'boom', { big: 10n }));
-    await until(() => run.pump.subscriberCount === 1);
+    await poll(() => run.pump.subscriberCount === 1);
     expect(run.warned).toHaveLength(1);
     expect(run.warned[0]).toContain('無法序列化');
     expect(run.warned[0]).toContain('2 條');
@@ -236,7 +230,7 @@ describe('序列化拋錯（補充 (i)）', () => {
 
     // 沒訂 messages 的線還活著、收得到之後的事件。
     run.feed(STATUS);
-    await until(() => lifecycleLine.frames.length >= 1);
+    await poll(() => lifecycleLine.frames.length >= 1);
     expect(run.pump.subscriberCount).toBe(1);
 
     // 之後新接上的 messages 線照常收到之後的 frame。
@@ -244,7 +238,7 @@ describe('序列化拋錯（補充 (i)）', () => {
     open.push(later);
     await settle();
     run.feed(text('r1', '之後的字'));
-    await until(() => later.frames.some((frame) => JSON.stringify(frame).includes('之後的字')));
+    await poll(() => later.frames.some((frame) => JSON.stringify(frame).includes('之後的字')));
     expect(run.outcome.rejected).toBeUndefined();
   });
 
@@ -274,7 +268,7 @@ describe('序列化拋錯（補充 (i)）', () => {
         '__interrupt__',
       ),
     );
-    await until(() => run.pump.pendings.length > 0);
+    await poll(() => run.pump.pendings.length > 0);
 
     const line = run.pump.subscribe(['input']);
     expect(await line.next()).toEqual({ done: true, value: undefined });
@@ -296,7 +290,7 @@ describe('巢狀太深的事件（偏離 D，#1560 N1384）', () => {
     expect(run.pump.subscriberCount).toBe(2);
 
     run.feed(text('r1', '深', { deep: chain(20_000) }));
-    await until(() =>
+    await poll(() =>
       line.frames.some((frame) => JSON.stringify(frame).includes('[truncated: depth]')),
     );
     expect(run.pump.subscriberCount).toBe(2);
@@ -308,7 +302,7 @@ describe('巢狀太深的事件（偏離 D，#1560 N1384）', () => {
     expect(run.outcome.rejected).toBeUndefined();
 
     run.feed(text('r1', '之後的字'));
-    await until(() => line.frames.some((frame) => JSON.stringify(frame).includes('之後的字')));
+    await poll(() => line.frames.some((frame) => JSON.stringify(frame).includes('之後的字')));
   });
 
   // 開線補送走另一條路（`subscribe` 裡的 `seed`），不經 `#broadcast`：不截的話，重連之後每一次開線都會再爆一次。
@@ -329,7 +323,7 @@ describe('巢狀太深的事件（偏離 D，#1560 N1384）', () => {
         '__interrupt__',
       ),
     );
-    await until(() => run.pump.pendings.length > 0);
+    await poll(() => run.pump.pendings.length > 0);
 
     const line = run.pump.subscribe(['input']);
     const first = await line.next();
