@@ -12,7 +12,7 @@
 | 對照表 | [`docs/design/cordis-rutis-comparison.md`](cordis-rutis-comparison.md)（以下「表」，列號 A1–A16、B1–B19、C1–C21，引用以「demian 拍板」欄為準） |
 | 內核語意文件 | [`docs/kernel-semantics.md`](../kernel-semantics.md)（第 6 題） |
 | ADR | [`docs/adr/0008-conversation-container-in-rust.md`](../adr/0008-conversation-container-in-rust.md) |
-| A10 原型 | [`docs/design/a10-prototype/`](a10-prototype/)（第 16 節） |
+| A10 原型 | 已從版控移除，最後一版在 `52785d5bf` 的 `docs/design/a10-prototype/`（第 16 節） |
 
 **翻寫界線**照 #3024〈規則〉：只對齊演算法與語意，不照搬函式切分、內部命名、控制流、註解、錯誤字串與測試；rutis 跟 nexus 同語言，一段程式碼都不搬。Cordis 與 rutis 只以 `references/<名>:行` 加上面的 SHA 引，或直接引表的列號（列上已有出處）。**不改 `docs/ownership/` 底下的檔**（它的出處清單 `provenance.json` 已由 #3393 合進去），只在〈內核語意文件〉連過去。
 
@@ -504,7 +504,7 @@ demian 2026-11-30 先定「由設計量完容量與記憶體之後再選」，�
 
 ## 16. A10 原型（做了什麼、量到什麼、定案或改方向）
 
-位置：[`docs/design/a10-prototype/`](a10-prototype/)（獨立 crate，自己的 `[workspace]`，不相依任何套件，不進出貨，不在 harness 的 Rust workspace 裡）。放在 PR 裡是為了讓 verifier 與 demian 能重跑；它是設計證據，不是實作。可逆預設：若 demian 不要它進版控，刪這個目錄與本節的結果表即可，結論文字不受影響。
+位置：原型已從版控移除（demian 2026-12-06 決定，#3735），最後一版在 `52785d5bf` 的 `docs/design/a10-prototype/`，用 `git show 52785d5bf:docs/design/a10-prototype/src/lib.rs` 取回。它是獨立 crate（自己的 `[workspace]`，不相依任何套件，不進出貨）；是設計證據，不是實作。下面的結果表是當時 `cargo run --release` 的輸出，現在不能在 repo 裡重跑。
 
 **做了什麼**：一個確定性模擬（單一種子決定整個執行，通道抽成佇列，故障由種子注入）。模型裡有一台 Rust 收斂迴圈、8 列有依賴的插件、一個帶世代號的葉子。迴圈下指令（apply、dispose，帶世代號與序號），葉子回報（Applied、Disposed）；隨機事件包含期望樹被改、葉子被殺、葉子被重起、指令與回報被延遲重排、回報被重複送。重起時做一次原子撤除（所有指向舊世代的綁定一起移除）並給新世代號；同一個 fiber 在進行中崩潰累計 3 次就被隔離。
 
