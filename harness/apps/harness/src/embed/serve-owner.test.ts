@@ -5,7 +5,6 @@
 
 import { createHash } from 'node:crypto';
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { ConversationState, Event, WireClient } from '@nexus/wire';
@@ -20,9 +19,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { useTempDirs } from '../temp-dirs.testkit.js';
 import { sessionIdDigest } from './audit.js';
+import { redeemEmbedCookie } from './embed-redeem.fixture.js';
 import { EMBED_IDENTITIES_FILE } from './identities.js';
-import { EMBED_EXCHANGE_PATH } from './login.js';
-import { EMBED_SESSION_PATH } from './session.js';
 import { exchangeServeToken, fetchWithCookie } from '../fixtures.js';
 import { HARNESS_HOME_ENV } from '../harness-home.js';
 import { startScriptedServe } from '../scripted-serve.js';
@@ -92,23 +90,11 @@ async function embedLogin(
   sessionId: string,
 ): Promise<{ readonly client: WireClient; readonly redeemed: Record<string, unknown> }> {
   const origin = server.running.url;
-  const credential = (
-    await readFile(join(where.home, `embed-credential-${embedder}`), 'utf8')
-  ).trim();
-  const exchanged = await fetch(`${origin}${EMBED_EXCHANGE_PATH}`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${credential}` },
-    body: JSON.stringify({ subject, sessionId }),
+  const { cookie, redeemed } = await redeemEmbedCookie(origin, where.home, {
+    embedder,
+    subject,
+    sessionId,
   });
-  expect(exchanged.status).toBe(200);
-  const { ticket } = (await exchanged.json()) as { ticket: string };
-  const redeemed = await fetch(`${origin}${EMBED_SESSION_PATH}`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ ticket }),
-  });
-  expect(redeemed.status).toBe(200);
-  const cookie = redeemed.headers.get('set-cookie')!.split(';', 1)[0]!;
   return {
     client: createWireClient({
       baseUrl: `${origin}${EMBED_PATH_PREFIX}`,

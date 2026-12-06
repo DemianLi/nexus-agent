@@ -14,6 +14,7 @@ import WebSocket from 'ws';
 
 import { useTempDirs } from '../temp-dirs.testkit.js';
 import { EMBED_AUDIT_FILE } from './audit.js';
+import { embedAuditLines, redeemEmbedCookie } from './embed-redeem.fixture.js';
 import { EMBED_IDENTITIES_FILE } from './identities.js';
 import { EMBED_EXCHANGE_PATH } from './login.js';
 import { EMBED_SESSION_PATH } from './session.js';
@@ -88,18 +89,11 @@ function post(
   });
 }
 
-async function auditLines(home: string): Promise<Record<string, unknown>[]> {
-  return (await readFile(join(home, EMBED_AUDIT_FILE), 'utf8'))
-    .split('\n')
-    .filter((line) => line !== '')
-    .map((line) => JSON.parse(line) as Record<string, unknown>);
-}
-
 /** 等到稽核檔裡有 `count` 筆 `stream`：`cut` 那一筆不等寫好就切線，讀到線結束時它可能還沒落盤。 */
 async function streamLines(home: string, count: number): Promise<Record<string, unknown>[]> {
   return vi.waitFor(
     async () => {
-      const streams = (await auditLines(home)).filter((line) => line.event === 'stream');
+      const streams = (await embedAuditLines(home)).filter((line) => line.event === 'stream');
       expect(streams).toHaveLength(count);
       return streams;
     },
@@ -148,7 +142,7 @@ describe('有嵌入方', () => {
 
     await running!.close();
     running = undefined;
-    const written = await auditLines(where.home);
+    const written = await embedAuditLines(where.home);
     expect(written.map((line) => line.outcome)).toEqual([
       'unauthenticated',
       'issued',
@@ -244,16 +238,8 @@ describe('有嵌入方', () => {
 
 describe('兌換成嵌入 cookie（POST /embed/session）', () => {
   async function embedCookie(server: ServeUnderTest, home: string): Promise<string> {
-    const credential = (await readFile(join(home, 'embed-credential-crm'), 'utf8')).trim();
-    const exchanged = await post(server, { authorization: `Bearer ${credential}` });
-    const { ticket } = (await exchanged.json()) as { ticket: string };
-    const redeemed = await fetch(`${server.url}${EMBED_SESSION_PATH}`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ ticket }),
-    });
-    expect(redeemed.status).toBe(200);
-    return redeemed.headers.get('set-cookie')!.split(';', 1)[0]!;
+    const login = { embedder: 'crm', subject: 'alice', sessionId: 's-1' };
+    return (await redeemEmbedCookie(server.url, home, login)).cookie;
   }
 
   function get(server: ServeUnderTest, path: string, cookie?: string): Promise<Response> {
@@ -362,7 +348,7 @@ describe('兌換成嵌入 cookie（POST /embed/session）', () => {
     running = undefined;
     await reader.read().catch(() => undefined);
 
-    const streams = (await auditLines(where.home)).filter((line) => line.event === 'stream');
+    const streams = (await embedAuditLines(where.home)).filter((line) => line.event === 'stream');
     expect(streams).toEqual([
       expect.objectContaining({ outcome: 'opened', threadId: 'e-shutdown' }),
       expect.objectContaining({ outcome: 'closed', threadId: 'e-shutdown', by: 'server' }),
@@ -446,7 +432,7 @@ describe('兌換成嵌入 cookie（POST /embed/session）', () => {
       await server.close();
       running = undefined;
 
-      const streams = (await auditLines(where.home)).filter((line) => line.event === 'stream');
+      const streams = (await embedAuditLines(where.home)).filter((line) => line.event === 'stream');
       expect(streams).toEqual([
         expect.objectContaining({ outcome: 'opened', threadId: 'e-mux-shutdown' }),
         expect.objectContaining({ outcome: 'closed', threadId: 'e-mux-shutdown', by: 'client' }),
@@ -472,9 +458,9 @@ describe('兌換成嵌入 cookie（POST /embed/session）', () => {
 
     await running!.close();
     running = undefined;
-    expect((await auditLines(where.home)).filter((line) => line.event === 'redeem')).toHaveLength(
-      2,
-    );
+    expect(
+      (await embedAuditLines(where.home)).filter((line) => line.event === 'redeem'),
+    ).toHaveLength(2);
   });
 
   it('沒有嵌入方：沒有兌換的路由', async () => {
