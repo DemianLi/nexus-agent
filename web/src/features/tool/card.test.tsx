@@ -511,7 +511,7 @@ describe('工具卡的結果與 diff', () => {
     },
   );
 
-  it.each(['run_javascript', 'task', 'mcp__github__create_issue'])('%s 參數、結果都畫', (name) => {
+  it.each(['task', 'mcp__github__create_issue'])('%s 參數、結果都畫', (name) => {
     render(
       <ToolCard entry={tool({ name, input: '{"code":"1+1","description":"算"}', text: '2' })} />,
     );

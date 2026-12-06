@@ -12,7 +12,7 @@ import type { ReadCard, SearchCard } from '@/features/tool/result-card';
 import type { ToolDiffView } from '@/shared/lib/tool-diff';
 
 /** 工具卡的呈現類別。 */
-export type ToolVariant = 'search' | 'read' | 'bash' | 'write' | 'edit' | 'code' | 'others';
+export type ToolVariant = 'search' | 'read' | 'bash' | 'write' | 'edit' | 'others';
 
 /** 這一類專屬的結果檢視；沒有就走通用的結果文字。`kind` 決定 `card.tsx` 用哪個元件畫（diff 交給 SG 的 `step.patch`）。 */
 export type ToolResultView =
