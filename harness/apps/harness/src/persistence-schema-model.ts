@@ -372,31 +372,6 @@ export function schemaDigest(schema: CanonicalSchema): string {
   return createHash('sha256').update(DIGEST_DOMAIN).update(JSON.stringify(schema)).digest('hex');
 }
 
-/**
- * 不看型別名，純看結構認出「任意 JSON 值」這個遞迴型別。
- *
- * @param schema - 標準化過的型別。
- * @returns 這個型別是否允許任意 JSON 值。
- */
-export function isArbitraryJsonSchema(schema: CanonicalSchema): boolean {
-  return schemaDigest(schema) === JSON_VALUE_DIGEST;
-}
-
-const JSON_VALUE_DIGEST = schemaDigest(
-  canonicalizeSchema(
-    [
-      { kind: 'union', types: [1, 2, 3, 4, 5, 6] },
-      { kind: 'primitive', type: 'null' },
-      { kind: 'primitive', type: 'boolean' },
-      { kind: 'primitive', type: 'number' },
-      { kind: 'primitive', type: 'string' },
-      { kind: 'array', element: 0 },
-      { kind: 'object', properties: [], indices: [{ key: 4, value: 0 }] },
-    ],
-    0,
-  ),
-);
-
 function compare(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
