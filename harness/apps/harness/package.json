@@ -76,6 +76,7 @@
     "@nexus/cordis-plugin-loader": "workspace:*",
     "@nexus/cordis-plugin-logger-console": "workspace:*",
     "@nexus/core": "workspace:*",
+    "@nexus/core-settings": "workspace:*",
     "@nexus/deque": "workspace:*",
     "@nexus/feedback": "workspace:*",
     "@nexus/fs": "workspace:*",

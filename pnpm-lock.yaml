@@ -89,6 +89,9 @@ importers:
       '@nexus/core':
         specifier: workspace:*
         version: link:../../packages/nexus-core
+      '@nexus/core-settings':
+        specifier: workspace:*
+        version: link:../../packages/nexus-core-settings
       '@nexus/deque':
         specifier: workspace:*
         version: link:../../packages/nexus-deque
