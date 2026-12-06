@@ -41,7 +41,7 @@ import { shippedPlugins, withScriptedModel } from './fixtures.js';
 import { toAgentInvocation } from './messages.js';
 import { ripgrepStatus } from './rg-path.js';
 import { runRipgrep } from './ripgrep-runner.js';
-import { isAlive, readPidFile } from './test-pids.fixture.js';
+import { isAlive, readPidFile } from '@nexus/core/src/test-pids.fixture.js';
 
 // 包一層讓個別測試能換掉解析結果（abort 接線、解析不到）；預設原樣呼叫真的。
 vi.mock('./rg-path.js', async (importOriginal) => {

@@ -50,7 +50,7 @@ import {
 } from '../../../scripts/release/spawner-probe.js';
 import { generationLogFilename, SESSION_LOCK_FILENAME, sessionDirectoryName } from '@nexus/core';
 
-import { isAlive, readPidFile, signalPid } from './test-pids.fixture.js';
+import { isAlive, readPidFile, signalPid } from '@nexus/core/src/test-pids.fixture.js';
 
 const ok = { status: 0, stdout: '', stderr: '' };
 

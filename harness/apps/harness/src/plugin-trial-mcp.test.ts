@@ -22,7 +22,7 @@ import { HARNESS_HOME_ENV } from './harness-home.js';
 import { defaultSources } from './plugin-config.js';
 import { seedHomePatch } from './plugin-journal.fixture.js';
 import { trialMount } from './plugin-trial.js';
-import { signalPid, pidsOf } from './test-pids.fixture.js';
+import { signalPid, pidsOf } from '@nexus/core/src/test-pids.fixture.js';
 
 const MODERN_SERVER = fileURLToPath(
   new URL('../../../packages/nexus-plugin-mcp/src/modern-stdio-server.ts', import.meta.url),
