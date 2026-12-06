@@ -25,7 +25,7 @@ import { createNexusAgent } from './agent-factory.js';
 import { runCli } from './cli.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { listenHttp } from './fake-openai.testkit.js';
-import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
+import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH, until } from './fixtures.js';
 import { ambientCredentials } from './credentials.js';
 import type { CredentialService } from './credentials.js';
 import {
@@ -103,14 +103,6 @@ const workerPlugin = (model: unknown): PluginEntry => ({
     },
   },
 });
-
-async function until(predicate: () => boolean, ms = 8000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-}
 
 /** 真的組裝跑一輪到 `done` 成立，回即時下行、冷讀歷史（含背景子代理各自的）與伺服器日誌。 */
 async function runThroughWire(

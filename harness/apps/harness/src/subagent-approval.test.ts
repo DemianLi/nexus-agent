@@ -17,6 +17,7 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
+import { until, isRootDone } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
@@ -58,14 +59,6 @@ const delegate: ScriptedTurn = {
 };
 const askDanger: ScriptedTurn = { content: '動手。', toolCalls: [{ name: 'danger', args: {} }] };
 
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
-
 async function open(turns: readonly ScriptedTurn[]) {
   ran.length = 0;
   const model = new ScriptedChatModel({ turns });
@@ -93,7 +86,7 @@ async function open(turns: readonly ScriptedTurn[]) {
     rootEvents: (type: string) => pump.sessions.root.events.filter((event) => event.type === type),
     async say(text: string) {
       await pump.submit({ kind: 'message', text });
-      await until(() => pump.awaitingInput || frames.some(isRootDone));
+      await until(() => pump.awaitingInput || frames.some(isRootDone), 5000);
       await pump.whenIdle();
     },
     async answer(type: 'approve' | 'reject') {
@@ -112,12 +105,6 @@ async function open(turns: readonly ScriptedTurn[]) {
     },
   };
 }
-
-const isRootDone = (frame: Event): boolean =>
-  frame.method === 'lifecycle' &&
-  frame.params.namespace.length === 0 &&
-  (frame.params.data as { graph_name?: unknown }).graph_name === 'root' &&
-  ['completed', 'failed'].includes(String((frame.params.data as { event?: unknown }).event));
 
 describe('前景子代理要核准：卡片送到使用者面前，標明是哪個子代理', () => {
   it('下行只收到一顆 `input.requested`，帶子代理的 namespace（root 層那次露面被吞掉）；待答也記著它', async () => {

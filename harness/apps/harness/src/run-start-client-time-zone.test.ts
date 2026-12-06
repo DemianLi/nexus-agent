@@ -19,20 +19,14 @@ import { foldTimeContext } from '@nexus/plugin-time-context';
 import { createWireClient } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
+import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH, until } from './fixtures.js';
 import { ThreadPump } from './thread-pump.js';
 import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import type { WireHandler } from './wire-handler.js';
 import { fakePumpAgent } from './fake-agent.fixture.js';
 
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
+const poll = (p: () => boolean, ms = 5000) => until(p, ms);
 
 const COMPLETED = {
   type: 'event',
@@ -111,7 +105,7 @@ describe('wire：run.start 帶 client_time_zone', () => {
     const { client, log } = wire();
     const result = await client.runStart('tz-valid', '嗨', { clientTimeZone: 'Asia/Taipei' });
     expect(result.type).toBe('success');
-    await until(() => turnStarts(log()).length === 1);
+    await poll(() => turnStarts(log()).length === 1);
     expect(turnStarts(log())[0]?.data).toMatchObject({
       kind: 'message',
       text: '嗨',
@@ -123,16 +117,16 @@ describe('wire：run.start 帶 client_time_zone', () => {
   it('UTC 也是有效的', async () => {
     const { client, log } = wire();
     expect((await client.runStart('tz-utc', '嗨', { clientTimeZone: 'UTC' })).type).toBe('success');
-    await until(() => turnStarts(log()).length === 1);
+    await poll(() => turnStarts(log()).length === 1);
     expect(turnStarts(log())[0]?.data).toMatchObject({ clientTimeZone: 'UTC' });
   });
 
   it('別名會正規化：記下的是 Intl 的正規名，同一個時區兩種寫法記同一個值', async () => {
     const { client, log } = wire();
     await client.runStart('tz-alias', '一', { clientTimeZone: 'Asia/Calcutta' });
-    await until(() => turnStarts(log()).length === 1);
+    await poll(() => turnStarts(log()).length === 1);
     await client.runStart('tz-alias', '二', { clientTimeZone: 'Asia/Kolkata' });
-    await until(() => turnStarts(log()).length === 2);
+    await poll(() => turnStarts(log()).length === 2);
     const zones = turnStarts(log()).map(
       (event) => (event.data as { clientTimeZone?: string }).clientTimeZone,
     );
@@ -143,7 +137,7 @@ describe('wire：run.start 帶 client_time_zone', () => {
   it('沒帶：日誌與以前位元組相同，turn/start 與 source 都沒有多出來的 key', async () => {
     const { client, log } = wire();
     await client.runStart('tz-omitted', '嗨');
-    await until(() => turnStarts(log()).length === 1);
+    await poll(() => turnStarts(log()).length === 1);
     expect(turnStarts(log())[0]?.data).toStrictEqual({ kind: 'message', text: '嗨' });
     expect(insertedSources(log())).toStrictEqual([{ kind: 'user' }]);
   });
@@ -172,7 +166,7 @@ describe('wire：run.start 帶 client_time_zone', () => {
   it('時區壞了先於重送判斷：同一個 request_id 帶壞時區也是 invalid_argument，不被當成重送', async () => {
     const { client, log } = wire();
     await client.runStart('tz-resend', '嗨', { requestId: 'req-1' });
-    await until(() => turnStarts(log()).length === 1);
+    await poll(() => turnStarts(log()).length === 1);
     const again = await client.runStart('tz-resend', '嗨', {
       requestId: 'req-1',
       clientTimeZone: 'Nowhere',

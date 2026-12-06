@@ -27,7 +27,14 @@ import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
 import { historyPage } from './conversation-history.js';
-import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH, inboxPushes } from './fixtures.js';
+import {
+  emptyCommandPoint,
+  loopbackRequest,
+  TEST_BROWSER_AUTH,
+  inboxPushes,
+  until,
+  gate,
+} from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { GoalDriverPort } from './goal-driver.js';
 import { ThreadPump } from './thread-pump.js';
@@ -37,13 +44,7 @@ import type { WireHandler } from './wire-handler.js';
 import type { GoalView } from '@nexus/goal';
 import { fakePumpAgent, interruptFrame } from './fake-agent.fixture.js';
 
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
+const poll = (p: () => boolean, ms = 5000) => until(p, ms);
 
 /** 日誌上一輪一輪的邊界與佇列的變動，照順序。 */
 function marks(events: readonly SessionEvent[]): string[] {
@@ -98,12 +99,6 @@ function replyStart(runId: string) {
 /** 送出之後沒人等的那幾件：收線時還排著的話它們會 reject，接住它們（產品路徑上的呼叫端也都接）。 */
 function queued(submitted: Promise<void>): void {
   submitted.catch(() => undefined);
-}
-
-function gate() {
-  let open!: () => void;
-  const opened = new Promise<void>((resolve) => (open = resolve));
-  return { open, opened };
 }
 
 interface Step {
@@ -214,7 +209,7 @@ describe('送出與領走', () => {
     const run = open(scriptedAgent([{ hold: hold.opened }]));
     try {
       const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await until(() => run.pump.inbox.length === 0 && run.marks().includes('start:message:A'));
+      await poll(() => run.pump.inbox.length === 0 && run.marks().includes('start:message:A'));
       const second = run.pump.submit({ kind: 'message', text: 'B', id: 'b' });
       const third = run.pump.submit({ kind: 'message', text: 'C', id: 'c' });
       expect(run.pump.inbox.map((item) => item.id)).toEqual(['b', 'c']);
@@ -292,7 +287,7 @@ describe('改與刪', () => {
     const run = open(scriptedAgent([{ hold: hold.opened }]));
     try {
       const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await until(() => run.marks().includes('start:message:A'));
+      await poll(() => run.marks().includes('start:message:A'));
       const second = run.pump.submit({ kind: 'message', text: 'B', id: 'b' });
       const third = run.pump.submit({ kind: 'message', text: 'C', id: 'c' });
 
@@ -332,7 +327,7 @@ describe('改與刪', () => {
     const run = open(scriptedAgent([{ hold: hold.opened }]));
     try {
       const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await until(() => run.marks().includes('start:message:A'));
+      await poll(() => run.marks().includes('start:message:A'));
       const second = run.pump.submit({ kind: 'message', text: 'B', id: 'b' });
       const third = run.pump.submit({ kind: 'message', text: 'C', id: 'c' });
 
@@ -345,7 +340,7 @@ describe('改與刪', () => {
         outcome: 'canceled',
       });
       // 下行是非同步抽的：等它把刪之後那一顆送到。
-      await until(() => inboxPushes(run.frames).length === 5);
+      await poll(() => inboxPushes(run.frames).length === 5);
       expect(inboxPushes(run.frames).at(-1)).toEqual({
         items: [{ id: 'c', text: 'C', source: { kind: 'user' } }],
         nextStep: [],
@@ -367,7 +362,7 @@ describe('改與刪', () => {
     const run = open(scriptedAgent([{ hold: hold.opened }]));
     try {
       const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await until(() => run.marks().includes('start:message:A'));
+      await poll(() => run.marks().includes('start:message:A'));
       const second = run.pump.submit({ kind: 'message', text: 'B', id: 'b' });
       expect(run.pump.updateQueue('b', { kind: 'remove' })).toBe('updated');
       const before = run.pump.sessionLog.length;
@@ -391,7 +386,7 @@ describe('按停止之後：排著的停住，下一次送出才喚醒', () => {
     const run = open(scriptedAgent([{ hold: hold.opened, abortable: true }]));
     try {
       const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await until(() => run.marks().includes('start:message:A'));
+      await poll(() => run.marks().includes('start:message:A'));
       queued(run.pump.submit({ kind: 'message', text: 'B', id: 'b' }));
       queued(run.pump.submit({ kind: 'message', text: 'C', id: 'c' }));
 
@@ -441,7 +436,7 @@ describe('按停止之後：排著的停住，下一次送出才喚醒', () => {
     const run = open(scriptedAgent([{ hold: hold.opened, abortable: true }]));
     try {
       const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await until(() => run.marks().includes('start:message:A'));
+      await poll(() => run.marks().includes('start:message:A'));
       const round = run.pump.submit({
         kind: 'goal',
         text: '續行',
@@ -495,9 +490,9 @@ describe('按停止之後：排著的停住，下一次送出才喚醒', () => {
     try {
       expect(run.pump.inbox.map((queuedItem) => queuedItem.id)).toEqual(['b', 'g']);
       queued(run.pump.submit({ kind: 'message', text: 'A', id: 'a' }));
-      await until(() => run.marks().includes('start:message:B'));
+      await poll(() => run.marks().includes('start:message:B'));
       expect(run.pump.cancel()).toBe('run');
-      await until(() => !run.pump.running);
+      await poll(() => !run.pump.running);
 
       const cancels = splices(run.pump.sessionLog.events).filter(
         (splice) => splice.outcome === 'canceled',
@@ -574,7 +569,7 @@ describe('按停止之後：排著的停住，下一次送出才喚醒', () => {
     const pump = new ThreadPump(agent, 'queue-root', port, seed.events);
     try {
       queued(pump.submit({ kind: 'message', text: 'A', id: 'a' }));
-      await until(() => marks(pump.sessionLog.events).includes('start:message:B'));
+      await poll(() => marks(pump.sessionLog.events).includes('start:message:B'));
 
       // B 跑著、A 還排在後面：刪掉預約，目標此刻不動。
       expect(pump.updateQueue('g', { kind: 'remove' })).toBe('updated');
@@ -582,13 +577,13 @@ describe('按停止之後：排著的停住，下一次送出才喚醒', () => {
       expect(goal.phase).toBe('active');
 
       holdB.open();
-      await until(() => marks(pump.sessionLog.events).includes('start:message:A'));
+      await poll(() => marks(pump.sessionLog.events).includes('start:message:A'));
       // A 還在跑，一樣不暫停。
       expect(paused).toEqual([]);
 
       holdA.open();
       await pump.whenIdle();
-      await until(() => paused.length > 0);
+      await poll(() => paused.length > 0);
       // 暫停帶的是預約當時的修訂。
       expect(paused).toEqual([1]);
       expect(goal.phase).toBe('paused');
@@ -602,7 +597,7 @@ describe('按停止之後：排著的停住，下一次送出才喚醒', () => {
     const run = open(scriptedAgent([{ hold: hold.opened, abortable: true }]));
     try {
       const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await until(() => run.marks().includes('start:message:A'));
+      await poll(() => run.marks().includes('start:message:A'));
       queued(run.pump.submit({ kind: 'message', text: 'B', id: 'b' }));
       queued(run.pump.submit({ kind: 'message', text: 'C', id: 'c' }));
       run.pump.cancel();
@@ -630,7 +625,7 @@ describe('按停止之後：排著的停住，下一次送出才喚醒', () => {
     const run = open(scriptedAgent([{ hold: hold.opened }]));
     try {
       const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await until(() => run.marks().includes('start:message:A'));
+      await poll(() => run.marks().includes('start:message:A'));
       queued(run.pump.submit({ kind: 'message', text: 'B', id: 'b' }));
       expect(run.pump.cancel()).toBe('run');
       // 那一輪還在跑（假 agent 不看訊號，等門）：這時送的一句就是「下一次送出」。
@@ -654,7 +649,7 @@ describe('按停止之後：排著的停住，下一次送出才喚醒', () => {
     const run = open(scriptedAgent([{ interrupt: 'i1', hold: hold.opened }]));
     try {
       const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await until(() => run.pump.awaitingInput);
+      await poll(() => run.pump.awaitingInput);
       queued(run.pump.submit({ kind: 'message', text: 'B', id: 'b' }));
       // 那一輪還在跑（還沒收尾），按停止中止的是它；它照常停在核准點、不落 aborted，收完之後才收回。
       expect(run.pump.cancel()).toBe('run');
@@ -730,7 +725,7 @@ describe('按停止之後：排著的停住，下一次送出才喚醒', () => {
     const run = open(scriptedAgent([{ hold: hold.opened, abortable: true }]));
     try {
       const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await until(() => run.marks().includes('start:message:A'));
+      await poll(() => run.marks().includes('start:message:A'));
       const second = run.pump.submit({ kind: 'message', text: 'B', id: 'b' });
       run.pump.cancel();
       await first;
@@ -816,7 +811,7 @@ describe('歷史帶的是目前的清單', () => {
     const run = open(scriptedAgent([{ hold: hold.opened }]));
     try {
       const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await until(() => run.marks().includes('start:message:A'));
+      await poll(() => run.marks().includes('start:message:A'));
       queued(run.pump.submit({ kind: 'message', text: 'B', id: 'b' }));
       queued(run.pump.submit({ kind: 'message', text: 'C', id: 'c' }));
       run.pump.cancel();
@@ -996,9 +991,9 @@ describe('wire', () => {
     const first = await client.runStart(thread, '第一句');
     expect(first.type).toBe('success');
     const firstId = (first as { result: { run_id: string } }).result.run_id;
-    await until(() => log().some((event) => event.type === 'interrupt/raised'));
+    await poll(() => log().some((event) => event.type === 'interrupt/raised'));
     hold.open();
-    await until(() => log().some((event) => event.type === 'turn/end'));
+    await poll(() => log().some((event) => event.type === 'turn/end'));
 
     // 停在核准點時送出：收下、排著（#637 的 Q4）。
     const second = await client.runStart(thread, '第二句');
@@ -1012,7 +1007,7 @@ describe('wire', () => {
     const { client, rawQueueUpdate, log } = wire(scriptedAgent([{ interrupt: 'i1' }]));
     const thread = 'queue-update';
     await client.runStart(thread, '第一句');
-    await until(() => log().some((event) => event.type === 'turn/end'));
+    await poll(() => log().some((event) => event.type === 'turn/end'));
     const queued = await client.runStart(thread, '第二句');
     const id = (queued as { result: { run_id: string } }).result.run_id;
 
@@ -1063,10 +1058,10 @@ describe('wire', () => {
     const { client, log } = wire(scriptedAgent([{ hold: hold.opened, abortable: true }]));
     const thread = 'queue-cancel';
     await client.runStart(thread, 'A');
-    await until(() => log().some((event) => event.type === 'turn/start'));
+    await poll(() => log().some((event) => event.type === 'turn/start'));
     await client.runStart(thread, 'B');
     await client.runCancel(thread);
-    await until(() => log().some((event) => event.type === 'turn/end'));
+    await poll(() => log().some((event) => event.type === 'turn/end'));
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(marks(log())).toEqual([
       'insert:A',

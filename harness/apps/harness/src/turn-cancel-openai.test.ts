@@ -34,6 +34,7 @@ import type { Event } from '@nexus/wire';
 import { emptyConversation, reduceConversation } from '@nexus/wire';
 import { describe, expect, it, vi } from 'vitest';
 import { createNexusAgent } from './agent-factory.js';
+import { until } from './fixtures.js';
 import { ThreadPump } from './thread-pump.js';
 
 const FULL = '甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉';
@@ -82,14 +83,6 @@ async function slowOpenAi() {
   };
 }
 
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-}
-
 /** root 那一層、已經上了線的文字片段，照順序接起來——就是瀏覽器畫出來的那些字。 */
 function rootTextOnWire(frames: readonly Event[]): string {
   return frames
@@ -126,7 +119,7 @@ describe('真的 ChatOpenAI 串到一半按停止', () => {
     })();
     try {
       const turn = pump.submit({ kind: 'message', text: '說一串' });
-      await until(() => rootTextOnWire(frames).length >= 3);
+      await until(() => rootTextOnWire(frames).length >= 3, 5000);
       expect(pump.cancel()).toBe('run');
       await turn;
 
@@ -258,7 +251,7 @@ describe('真的 ChatOpenAI 串到一半按停止', () => {
     })();
     try {
       const turn = pump.submit({ kind: 'message', text: '說一串' });
-      await until(() => rootTextOnWire(frames).length >= 3);
+      await until(() => rootTextOnWire(frames).length >= 3, 5000);
       expect(pump.cancel()).toBe('run');
       await turn;
 

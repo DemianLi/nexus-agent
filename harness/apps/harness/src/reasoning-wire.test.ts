@@ -24,6 +24,7 @@ import { z } from 'zod';
 import { createNexusAgent } from './agent-factory.js';
 import { historyFrames } from './conversation-history.js';
 import { listenHttp, sseChunk } from './fake-openai.testkit.js';
+import { until, isRootDone } from './fixtures.js';
 import { DEFAULT_TOOL_TEXT_MAX_BYTES } from './settings/tool-text.js';
 import { ThreadPump } from './thread-pump.js';
 
@@ -89,20 +90,6 @@ const NOOP: PluginEntry = {
   },
 };
 
-const isRootDone = (frame: Event): boolean =>
-  frame.method === 'lifecycle' &&
-  frame.params.namespace.length === 0 &&
-  (frame.params.data as { graph_name?: unknown }).graph_name === 'root' &&
-  ['completed', 'failed'].includes(String((frame.params.data as { event?: unknown }).event));
-
-async function until(predicate: () => boolean, ms = 10000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-}
-
 /** 畫面上看得到的那幾格。entry 的 key 兩條路本來就不同（`run_id` 對 `history-<seq>`），不比。 */
 function aiView(frames: readonly Event[]) {
   return frames
@@ -139,7 +126,7 @@ describe('推理在即時與重新整理之後都看得到', () => {
     })();
     try {
       await pump.submit({ kind: 'message', text: '想一想再做' });
-      await until(() => frames.some(isRootDone));
+      await until(() => frames.some(isRootDone), 10_000);
       expect(upstream.requests()).toBe(2);
 
       // 前提：推理真的落了盤，而且落在 content 區塊裡。少了這一句，兩邊都沒有推理也會相等。
