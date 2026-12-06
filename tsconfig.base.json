@@ -66,7 +66,6 @@
       ],
       "@nexus/plugin-plan-mode": ["./harness/packages/nexus-plugin-plan-mode/src/index.ts"],
       "@nexus/plugin-present": ["./harness/packages/nexus-plugin-present/src/index.ts"],
-      "@nexus/plugin-quickjs": ["./harness/packages/nexus-plugin-quickjs/src/index.ts"],
       "@nexus/plugin-repeat-reminder": [
         "./harness/packages/nexus-plugin-repeat-reminder/src/index.ts"
       ],

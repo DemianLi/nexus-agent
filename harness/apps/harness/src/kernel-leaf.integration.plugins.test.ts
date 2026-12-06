@@ -19,7 +19,6 @@ import { AGENT_INSTRUCTIONS_MIDDLEWARE_NAME } from '@nexus/plugin-agent-instruct
 import { ASK_USER_QUESTION_TOOL_NAME, DELEGATED_CALLER_MESSAGE } from '@nexus/plugin-ask-user';
 import { publicToolName } from '@nexus/plugin-mcp';
 import { PRESENT_TOOL_NAME } from '@nexus/plugin-present';
-import { RUN_JAVASCRIPT_TOOL_NAME } from '@nexus/plugin-quickjs';
 import { DEFAULT_SKILLS_SOURCE } from '@nexus/plugin-skills';
 import { SUBMIT_RECORD_TOOL_NAME } from '@nexus/plugin-submit-record';
 import { SKILL_INVOCATION_LISTENER_NAME } from '@nexus/plugin-skills/invocation';
@@ -356,27 +355,6 @@ const ROSTER: readonly RosterEntry[] = [
       );
       expect(card?.text, 'present 的結果').toBe(`Presented ${WORKSPACE_FILE}`);
       expect(await logText()).toContain(`"files":[{"path":"${WORKSPACE_FILE}"}]`);
-    },
-  },
-  {
-    id: 'quickjs',
-    tool: RUN_JAVASCRIPT_TOOL_NAME,
-    listRow: "- insert:\n    - id: quickjs\n      name: '@nexus/plugin-quickjs'\n",
-    turns: [
-      {
-        content: '算一下',
-        toolCalls: [{ name: RUN_JAVASCRIPT_TOOL_NAME, args: { code: '6 * 7' } }],
-      },
-      { content: '完成' },
-    ],
-    async call({ say }) {
-      const { state } = await say('六乘七');
-      const card = state.entries.find(
-        (entry): entry is ToolEntry =>
-          entry.kind === 'tool' && entry.name === RUN_JAVASCRIPT_TOOL_NAME,
-      );
-      expect(card?.status).toBe('done');
-      expect(card?.text).toContain('42');
     },
   },
   {

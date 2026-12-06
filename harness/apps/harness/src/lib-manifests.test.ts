@@ -116,9 +116,6 @@ describe('相依形狀的規則擋得住', () => {
 
   it('指名禁用的相依：任何一區都擋，runtime 不碰 core 的套件只准放 dev', () => {
     for (const banned of ['dependencies', 'peerDependencies', 'devDependencies']) {
-      expect(problems('@nexus/plugin-quickjs', { [banned]: { '@langchain/core': '1' } })).toMatch(
-        /不能相依 @langchain\/core/,
-      );
       expect(problems('@nexus/plugin-echo', { [banned]: { '@nexus/harness': '1' } })).toMatch(
         /不能相依 @nexus\/harness/,
       );

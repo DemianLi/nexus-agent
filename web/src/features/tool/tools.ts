@@ -10,7 +10,6 @@
  * 工具名清單：
  *
  * - 基座（deepagents 1.13）：`ls`、`read_file`、`write_file`、`edit_file`、`delete`、`glob`、`grep`、`execute`、`task`。
- * - `@nexus/plugin-quickjs`：`run_javascript`。
  * - 委派子代理的 `subagent`（預設關，開了之後模型視野裡取代 `task`）：同 `task`。
  * - 背景子代理的三顆管理工具 `list_agents`、`interrupt_agent`、`send_message`（名字照 dsh，#737）：純文字結果，只有標題，不做專屬卡。
  * - 子代理選模型的 `list_subagent_models`（有政策才有，#877）：同上，純文字、只有標題。
@@ -59,7 +58,7 @@ export interface ToolRow {
   readonly summary?: (args: Readonly<Record<string, unknown>>) => string | undefined;
 }
 
-const { read, search, bash, write, edit, code, others } = ADAPTERS;
+const { read, search, bash, write, edit, others } = ADAPTERS;
 
 function copySummary(args: Readonly<Record<string, unknown>>): string | undefined {
   const { source_path: from, destination_path: to } = args;
@@ -80,10 +79,6 @@ export const TOOLS: Readonly<Record<string, ToolRow & { readonly phrase: ToolPhr
   write_file: { adapter: write, phrase: phrase('寫入', '寫入檔案', (n) => `寫入了 ${n} 個檔案`) },
   edit_file: { adapter: edit, phrase: phrase('編輯', '編輯檔案', (n) => `編輯了 ${n} 個檔案`) },
   execute: { adapter: bash, phrase: phrase('執行', '執行指令', (n) => `執行了 ${n} 個指令`) },
-  run_javascript: {
-    adapter: code,
-    phrase: phrase('執行', '執行程式', (n) => `執行了 ${n} 段程式`),
-  },
   diagram: {
     adapter: others,
     title: '畫圖',

@@ -531,6 +531,14 @@ describe('疊加', () => {
     expect(said[0]).toContain('docs/upgrade-guide/v0.6.3/invariant-companions-removed/guide.md');
   });
 
+  it('指到拿掉的 quickjs 列：警告指到它的升級指南', () => {
+    const said: string[] = [];
+    const out = applyEntryPatches(base, [{ id: 'quickjs', disabled: true }], (m) => said.push(m));
+    expect(out).toEqual(base);
+    expect(said).toEqual([expect.stringContaining('`quickjs` 這一列已移除')]);
+    expect(said[0]).toContain('docs/upgrade-guide/v0.6.3/quickjs-plugin-removed/guide.md');
+  });
+
   it('name 是斷言不是選擇器：對不上就跳過，原列一個字都不動', () => {
     const said: string[] = [];
     const out = applyEntryPatches(
@@ -694,6 +702,17 @@ describe('insert 進來的模組宣告的 @nexus 範圍不滿足：import 之前
     const { plugins, dropped } = await loadWith(root, './team.mjs');
     expect(plugins).toEqual([]);
     expect(dropped[0]?.message).toContain('卻沒有具名匯出 apply');
+  });
+
+  it('掛了已拿掉的 @nexus/plugin-quickjs：那一列掉了，訊息指到它的升級指南', async () => {
+    const root = privateDirectory();
+    const { plugins, dropped } = await loadWith(root, '@nexus/plugin-quickjs');
+    expect(plugins).toEqual([]);
+    expect(dropped).toHaveLength(1);
+    expect(dropped[0]).toMatchObject({ id: 'team', stage: 'module' });
+    expect(dropped[0]?.message).toContain(
+      'docs/upgrade-guide/v0.6.3/quickjs-plugin-removed/guide.md',
+    );
   });
 
   it('不滿足：那一列掉了、其餘照樣載，訊息指名 套件@版本、範圍與執行中的版本，模組主體一行都沒跑', async () => {

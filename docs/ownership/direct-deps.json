@@ -33,7 +33,6 @@
     "@nexus/plugin-permission-presets",
     "@nexus/plugin-plan-mode",
     "@nexus/plugin-present",
-    "@nexus/plugin-quickjs",
     "@nexus/plugin-repeat-reminder",
     "@nexus/plugin-sandbox-policy",
     "@nexus/plugin-skills",
@@ -593,10 +592,6 @@
           "section": "peerDependencies"
         },
         {
-          "manifest": "harness/packages/nexus-plugin-quickjs/package.json",
-          "section": "peerDependencies"
-        },
-        {
           "manifest": "harness/packages/nexus-plugin-sandbox-policy/package.json",
           "section": "peerDependencies"
         },
@@ -1084,10 +1079,6 @@
           "section": "devDependencies"
         },
         {
-          "manifest": "harness/packages/nexus-plugin-quickjs/package.json",
-          "section": "devDependencies"
-        },
-        {
           "manifest": "harness/packages/nexus-plugin-repeat-reminder/package.json",
           "section": "devDependencies"
         },
@@ -1511,10 +1502,6 @@
           "section": "devDependencies"
         },
         {
-          "manifest": "harness/packages/nexus-plugin-quickjs/package.json",
-          "section": "devDependencies"
-        },
-        {
           "manifest": "harness/packages/nexus-plugin-repeat-reminder/package.json",
           "section": "devDependencies"
         },
@@ -1770,25 +1757,6 @@
     },
     {
       "ecosystem": "npm",
-      "name": "quickjs-emscripten",
-      "kind": "external",
-      "ships": true,
-      "uses": [
-        {
-          "manifest": "harness/packages/nexus-plugin-quickjs/package.json",
-          "section": "dependencies"
-        }
-      ],
-      "version": "0.32.0",
-      "license": "MIT",
-      "repository": "https://github.com/justjake/quickjs-emscripten",
-      "owner": "justjake",
-      "owner_source": "安裝版 package.json 的 repository 欄位",
-      "author": "Jake Teton-Landis",
-      "status": "查到"
-    },
-    {
-      "ecosystem": "npm",
       "name": "semver",
       "kind": "external",
       "ships": true,
@@ -1972,10 +1940,6 @@
         },
         {
           "manifest": "harness/packages/nexus-plugin-present/package.json",
-          "section": "devDependencies"
-        },
-        {
-          "manifest": "harness/packages/nexus-plugin-quickjs/package.json",
           "section": "devDependencies"
         },
         {
@@ -2252,10 +2216,6 @@
           "section": "devDependencies"
         },
         {
-          "manifest": "harness/packages/nexus-plugin-quickjs/package.json",
-          "section": "devDependencies"
-        },
-        {
           "manifest": "harness/packages/nexus-plugin-repeat-reminder/package.json",
           "section": "devDependencies"
         },
@@ -2494,10 +2454,6 @@
         },
         {
           "manifest": "harness/packages/nexus-plugin-present/package.json",
-          "section": "dependencies"
-        },
-        {
-          "manifest": "harness/packages/nexus-plugin-quickjs/package.json",
           "section": "dependencies"
         },
         {

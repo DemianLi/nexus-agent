@@ -46,11 +46,10 @@ pnpm workspace，Node 要 22.19 以上的 22.x，或 24 以上（23 已 EOL，�
 | 畫圖 | 模型給資料與類型，程式排版成 SVG，直接顯示在回答裡 | `nexus-plugin-diagram` |
 | 評分與回饋 | `/feedback` | `nexus-plugin-feedback` |
 
-**要自己疊一層 patch 才掛**：MCP、QuickJS 直譯器、記憶、OpenTelemetry 遙測。
+**要自己疊一層 patch 才掛**：MCP、記憶、OpenTelemetry 遙測。
 
 **在清單裡但出廠停用**，patch 寫 `disabled: false` 才掛：長期目標（`/goal`，`nexus-plugin-goal`）、`submit_record`（寫 CSV，帶核准閘門）、`echo`（接線檢查）。每個套件的
-`src/index.ts` 檔頭寫著它自己的完整規格；QuickJS 與 dsh 的偏離寫在它的
-[README](harness/packages/nexus-plugin-quickjs/README.md)。人打的斜線命令不經過模型，由進入點解析發派。
+`src/index.ts` 檔頭寫著它自己的完整規格。人打的斜線命令不經過模型，由進入點解析發派。
 
 ## 跑起來
 

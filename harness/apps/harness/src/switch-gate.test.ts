@@ -33,7 +33,7 @@ import { repositoryRoot } from './repository-root.js';
 const ROOT = repositoryRoot();
 
 /** 這個 repo 現在有的插件套件數。**寫死**：拿掃描的結果自己比自己驗不出東西。 */
-const EXPECTED_PLUGIN_PACKAGES = 27;
+const EXPECTED_PLUGIN_PACKAGES = 26;
 const EXPECTED_V2 = [
   '@nexus/plugin-agent-instructions',
   '@nexus/plugin-ask-user',
@@ -48,7 +48,6 @@ const EXPECTED_V2 = [
   '@nexus/plugin-permission-presets',
   '@nexus/plugin-plan-mode',
   '@nexus/plugin-present',
-  '@nexus/plugin-quickjs',
   '@nexus/plugin-repeat-reminder',
   '@nexus/plugin-sandbox-policy',
   '@nexus/plugin-skills',

@@ -62,7 +62,7 @@ export async function probeRealPlugin(
   config?: Record<string, unknown>,
   hostServices: Record<string, unknown> = {},
 ): Promise<RealProbeResult> {
-  // 副本放在**套件自己的目錄底下**：它的相依（`diff`、`quickjs-emscripten`、MCP adapter⋯）住在套件自己的
+  // 副本放在**套件自己的目錄底下**：它的相依（`diff`、MCP adapter⋯）住在套件自己的
   // `node_modules`，放到別處裸 specifier 就找不到——這本身就是「新版要連同自己的 node_modules 一起裝」的證據。
   const root = await mkdtemp(join(REPO, 'packages', `nexus-plugin-${pkg}`, '.coexist-real-'));
   const failed = (detail: string): RealProbeResult => ({
