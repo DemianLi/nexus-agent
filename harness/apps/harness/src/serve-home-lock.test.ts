@@ -193,19 +193,15 @@ describe('同一個 home 起兩台 serve', () => {
     expect(tree(dir)).toEqual(settled);
   }, 60000);
 
-  it('第二台被拒之前，連變更紀錄的遷移都沒做（鎖排在 prepareJournal 之前）', async () => {
+  it('第二台被拒之前，連變更紀錄都沒建（鎖排在 prepareJournal 之前）', async () => {
     const { dir, env } = newHome();
     await start(env);
-    // 模擬「第二台一上來就會遷移」的狀態：沒有紀錄、舊的 patch 檔在。沒擋住的第二台會把它遷進紀錄、舊檔改名。
+    // 沒有紀錄檔的狀態：沒擋住的第二台會在 prepareJournal 建一個空的。
     const journal = join(dir, PLUGIN_JOURNAL_FILE_NAME);
     rmSync(journal, { force: true });
-    const legacy = join(dir, 'cordis.patch.yml');
-    writeFileSync(legacy, '- id: todo\n  disabled: true\n');
-    chmodSync(legacy, 0o600);
 
     await expect(start(env)).rejects.toThrow(HomeInUseError);
 
-    expect(existsSync(legacy)).toBe(true);
     expect(existsSync(journal)).toBe(false);
   });
 

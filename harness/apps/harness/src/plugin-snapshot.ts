@@ -3,7 +3,7 @@
  *
  * ## 回答什麼
  *
- * `--dump-config` 只印磁碟上疊出來的那一份。改了 home 層的 `cordis.patch.yml`，新對話吃得到組裝期的設定，但
+ * `--dump-config` 只印磁碟上疊出來的那一份。用 `plugin` 寫入口改了變更紀錄，新對話吃得到組裝期的設定，但
  * 起動期讀一次的那幾列要重啟。管理員看不出「現在跑著的是哪一份」，也看不出哪些已儲存、還沒生效。這份快照逐列回答：
  *
  * | `sync` | 意思 |
@@ -30,10 +30,9 @@
  *
  * 「已儲存」就是這一刻 `loadDefaultPlugins` 疊出來的那一份，而它的第二層是變更紀錄折出來的（`plugin-journal.ts`），
  * 所以寫入口追加一筆之後，下一次重讀的快照自然反映它，不另算一套。另外多兩樣、**同樣不帶設定值**；**兩樣都在沒東西可講
- * 的時候整個不出現**（紀錄是空的或不在、沒有舊檔、沒有 `--patch`）：
+ * 的時候整個不出現**（紀錄是空的或不在、沒有 `--patch`）：
  *
- * - `layers.journal`：紀錄檔路徑、幾筆、最後序號；舊的 `cordis.patch.yml` 在不在（`ignoredLegacyPatch`：紀錄在了、這個檔
- *   看到了但沒讀）；`pendingMigration`：紀錄檔還不在、舊檔仍被讀，下一次啟動才遷。
+ * - `layers.journal`：紀錄檔路徑、幾筆、最後序號。
  * - `layers.overlays` 與每列的 `unaudited: true`：**`--patch` 是一條不經過紀錄的路**，它蓋到的列標出來，稽核看得到
  *   「這幾列的值有一部分不是紀錄說了算」。
  *
@@ -305,16 +304,11 @@ function liveOf(
   }));
 }
 
-/** 各層報告裡有東西可講才回它，否則 `undefined`：紀錄是空的（或不在）、沒有舊檔、沒有 `--patch` 就是「沒有」。 */
+/** 各層報告裡有東西可講才回它，否則 `undefined`：紀錄是空的（或不在）、沒有 `--patch` 就是「沒有」。 */
 function reportable(layers: LayerReport | undefined): LayerReport | undefined {
   if (layers === undefined) return undefined;
   const journal = layers.journal;
-  const quiet =
-    layers.overlays.length === 0 &&
-    (journal === undefined ||
-      (journal.records === 0 &&
-        !journal.pendingMigration &&
-        journal.ignoredLegacyPatch === undefined));
+  const quiet = layers.overlays.length === 0 && (journal === undefined || journal.records === 0);
   return quiet ? undefined : layers;
 }
 
