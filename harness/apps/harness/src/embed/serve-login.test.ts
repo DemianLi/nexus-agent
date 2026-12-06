@@ -5,14 +5,14 @@
  * **零憑證、零外部連線**：模型是腳本。
  */
 
-import { chmodSync, mkdirSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 
-import { useTempDirs } from '../temp-dirs.testkit.js';
+import { touchLater, useTempDirs } from '../temp-dirs.testkit.js';
 import { EMBED_AUDIT_FILE } from './audit.js';
 import { embedAuditLines, redeemEmbedCookie } from './embed-redeem.fixture.js';
 import { EMBED_IDENTITIES_FILE } from './identities.js';
@@ -325,8 +325,7 @@ describe('兌換成嵌入 cookie（POST /embed/session）', () => {
 
     const table = join(where.home, EMBED_IDENTITIES_FILE);
     writeFileSync(table, JSON.stringify({ version: 1, mappings: [] }), { mode: 0o600 });
-    const later = new Date(Date.now() + 5_000);
-    utimesSync(table, later, later);
+    touchLater(table, 5);
     const revokedAt = performance.now();
     // 實測：經 HTTP 時對方讀到的是本體結束，不是錯誤（handler 那一層的串流是 errored）。
     expect(await reader.read()).toEqual({ done: true, value: undefined });
@@ -393,8 +392,7 @@ describe('兌換成嵌入 cookie（POST /embed/session）', () => {
 
     const table = join(where.home, EMBED_IDENTITIES_FILE);
     writeFileSync(table, JSON.stringify({ version: 1, mappings: [] }), { mode: 0o600 });
-    const later = new Date(Date.now() + 5_000);
-    utimesSync(table, later, later);
+    touchLater(table, 5);
     const revokedAt = performance.now();
     await vi.waitFor(
       () => {

@@ -314,7 +314,7 @@ export function retainReferencedSession(
   | { data: ReferencedSessionData; fullData: ReferencedSessionData; stats: ReferenceRetentionStats }
   | undefined {
   const original = projectSessionConversation(events);
-  let retained: ProjectedItem[] = original.map((item) => ({ ...item }));
+  const retained: ProjectedItem[] = original.map((item) => ({ ...item }));
   const capturedThroughSeq = events.at(-1)?.seq ?? null;
   const data = (): ReferencedSessionData => ({
     sessionId: header.id,
@@ -373,8 +373,6 @@ export function retainReferencedSession(
     sizes[longestIndex] = itemBytes(retained[longestIndex]!);
     total += sizes[longestIndex]!;
   }
-  retained = [...retained];
-
   const compacted = original.some((item) => item.checkpoint);
   const omittedBytes =
     retained.reduce((sum, item) => sum + item.omittedBytes, 0) + droppedOmittedBytes;

@@ -57,6 +57,7 @@ import {
   productFilesUnder,
 } from './known-event-types-catalog.js';
 import {
+  compareCodeUnits,
   canonicalizeSchema,
   persistenceSchemaSnapshot,
   schemaChildren,
@@ -132,7 +133,7 @@ export function extractPersistenceSchema(root: string): PersistenceSchemaInvento
   if (scan.violations.length > 0) {
     throw new PersistenceSchemaError(`persistence schema: ${scan.violations.join('\n')}`);
   }
-  const events = [...scan.events].sort((left, right) => compare(left.name, right.name));
+  const events = [...scan.events].sort((left, right) => compareCodeUnits(left.name, right.name));
   if (events.length === 0) {
     throw new PersistenceSchemaError('persistence schema: no Session events were discovered');
   }
@@ -508,7 +509,7 @@ class SchemaExtractor {
     const properties: SchemaProperty[] = [];
     for (const property of this.checker
       .getPropertiesOfType(type)
-      .sort((left, right) => compare(left.name, right.name))) {
+      .sort((left, right) => compareCodeUnits(left.name, right.name))) {
       if (property.getName().startsWith('__@')) {
         this.fail(type, site, 'symbol-keyed data is not a JSON field');
       }
@@ -651,12 +652,12 @@ class SchemaExtractor {
       formatVersion: 1,
       roots,
       types: [...types]
-        .sort(([left], [right]) => compare(left, right))
+        .sort(([left], [right]) => compareCodeUnits(left, right))
         .map(([digest, item]) => ({
           digest,
           schema: item.schema,
-          names: [...item.names].sort(compare),
-          sources: [...item.sources].sort(compare),
+          names: [...item.names].sort(compareCodeUnits),
+          sources: [...item.sources].sort(compareCodeUnits),
         })),
     };
   }
@@ -719,10 +720,6 @@ function stringLiterals(type: ts.Type, name: string): Set<string> {
 
 function diagnosticText(diagnostic: ts.Diagnostic): string {
   return `persistence schema: TypeScript TS${String(diagnostic.code)}: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')}`;
-}
-
-function compare(left: string, right: string): number {
-  return left < right ? -1 : left > right ? 1 : 0;
 }
 
 function slash(path: string): string {

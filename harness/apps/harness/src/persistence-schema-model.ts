@@ -193,7 +193,7 @@ function mapNode(node: SchemaNode, ref: (id: number) => number): SchemaNode {
       return {
         kind: 'object',
         properties: [...node.properties]
-          .sort((left, right) => compare(left.name, right.name))
+          .sort((left, right) => compareCodeUnits(left.name, right.name))
           .map((property) => ({
             name: property.name,
             type: ref(property.type),
@@ -225,7 +225,7 @@ function partition(nodes: readonly SchemaNode[]): number[] {
     const signatures = nodes.map((node, index) =>
       JSON.stringify([colors[index], mapNode(node, (id) => colors[id] as number)]),
     );
-    const ordered = [...new Set(signatures)].sort(compare);
+    const ordered = [...new Set(signatures)].sort(compareCodeUnits);
     const ids = new Map(ordered.map((value, index) => [value, index]));
     const next = signatures.map((value) => ids.get(value) as number);
     const unchanged = new Set(next).size === new Set(colors).size;
@@ -372,7 +372,7 @@ export function schemaDigest(schema: CanonicalSchema): string {
   return createHash('sha256').update(DIGEST_DOMAIN).update(JSON.stringify(schema)).digest('hex');
 }
 
-function compare(left: string, right: string): number {
+export function compareCodeUnits(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
