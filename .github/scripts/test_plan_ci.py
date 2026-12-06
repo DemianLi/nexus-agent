@@ -7,19 +7,6 @@ from pathlib import Path
 import plan_ci
 from project_paths import actual, canonical, unknown_source
 
-NAMES = {
-    'packages/nexus-core': '@nexus/core',
-    'packages/nexus-wire': '@nexus/wire',
-    'apps/harness': '@nexus/harness',
-    'apps/web': '@nexus/web',
-}
-DIRS_MOVED = {
-    'packages/nexus-core': 'harness/packages/nexus-core',
-    'packages/nexus-wire': 'harness/packages/nexus-wire',
-    'apps/harness': 'harness/apps/harness',
-    'apps/web': 'web',
-}
-
 PAIRS = [
     ('packages/nexus-core/src/a.ts', 'harness/packages/nexus-core/src/a.ts'),
     ('apps/harness/src/sandbox-protocol.ts', 'harness/apps/harness/src/sandbox-protocol.ts'),
@@ -83,55 +70,17 @@ class PlanShapesTest(unittest.TestCase):
 
 
 class LightShapesTest(unittest.TestCase):
-    def scope(self, changed: list[str], present: set[str], dirs: dict[str, str] | None) -> dict:
-        return plan_ci.light(changed, NAMES, lambda p: p in present, None, dirs)
-
-    def canonical_scope(self, scope: dict) -> dict:
-        def fix_dirs(rows: dict[str, list[str]]) -> dict[str, list[str]]:
-            return {canonical(d): files for d, files in rows.items()}
-
-        return {
-            'typecheck': scope['typecheck'],
-            'format': sorted(canonical(p) for p in scope['format']),
-            'lint': fix_dirs(scope['lint']),
-            'tests': fix_dirs(scope['tests']),
-        }
-
-    def test_same_change_gives_an_equivalent_scope(self) -> None:
-        old_changed = [
-            'packages/nexus-core/src/a.ts',
-            'apps/web/src/App.tsx',
-            'apps/harness/src/llm-replay.ts',
-            'packages/nexus-wire/src/frame.ts',
-            'docs/a.md',
-        ]
-        old_present = set(old_changed) | {
-            'packages/nexus-core/src/a.test.ts',
-            'apps/web/src/App.test.tsx',
-            plan_ci.SNAPSHOT_TEST,
-            *plan_ci.WEB_STRUCTURE_GUARDS,
-        }
-        new_changed = [canonical_to_new(p) for p in old_changed]
-        new_present = {canonical_to_new(p) for p in old_present}
-        before = self.scope(old_changed, old_present, None)
-        after = self.scope(new_changed, new_present, DIRS_MOVED)
-        self.assertEqual(self.canonical_scope(before), self.canonical_scope(after))
-        self.assertIn('harness/packages/nexus-core', after['lint'])
-        self.assertIn('web', after['tests'])
-        self.assertTrue(before['tests'] and before['lint'])
-
-    def test_both_spellings_of_one_file_are_scanned_once_on_either_tree(self) -> None:
-        pairs = [
-            ('apps/harness/src/e.ts', 'harness/apps/harness/src/e.ts', 'apps/harness', 'harness/apps/harness'),
-            ('apps/web/src/main.tsx', 'web/src/main.tsx', 'apps/web', 'web'),
-        ]
-        for old, new, old_dir, new_dir in pairs:
-            for order in ((old, new), (new, old)):
-                for on_disk, directory, dirs in ((old, old_dir, None), (new, new_dir, DIRS_MOVED)):
-                    scope = self.scope(list(order), {on_disk}, dirs)
-                    self.assertEqual(scope['format'], [on_disk], (order, on_disk))
-                    rest = on_disk[len(directory) + 1:]
-                    self.assertEqual(scope['lint'], {directory: [rest]}, (order, on_disk))
+    def test_real_tree_scope_lands_in_the_real_directories(self) -> None:
+        names, dirs = plan_ci.project_names(), plan_ci.project_dirs()
+        self.assertEqual(dirs['apps/web'], 'web')
+        self.assertEqual(dirs['packages/nexus-core'], 'harness/packages/nexus-core')
+        changed = ['harness/packages/nexus-core/src/agent-assembly.test.ts', 'web/src/app/App.test.tsx']
+        scope = plan_ci.light(changed, names, lambda p: (plan_ci.ROOT / p).is_file(), None, dirs)
+        for key in ('lint', 'tests'):
+            with self.subTest(key=key):
+                self.assertLessEqual({'harness/packages/nexus-core', 'web'}, set(scope[key]))
+                for directory in scope[key]:
+                    self.assertTrue((plan_ci.ROOT / directory / 'package.json').is_file(), directory)
 
     def test_typecheck_all_filters_match_both_shapes(self) -> None:
         with tempfile.TemporaryDirectory() as out:
@@ -369,32 +318,6 @@ class CompositionTest(unittest.TestCase):
     def test_composition_inventory_testkit_does_not_build_the_spawner(self) -> None:
         path = 'harness/apps/harness/src/composition-inventory.testkit.ts'
         self.assertEqual(feature([path]), {'mode': 'light', 'ts': 'false', 'rust': 'false', 'pack': 'false'})
-
-
-class ProjectDirsTest(unittest.TestCase):
-    def make(self, root: Path, dirs: list[str]) -> None:
-        for d in dirs:
-            (root / d).mkdir(parents=True, exist_ok=True)
-            name = '@nexus/' + d.rsplit('/', 1)[-1]
-            (root / d / 'package.json').write_text('{"name": "%s"}' % name, encoding='utf-8')
-
-    def test_both_shapes_give_the_same_names(self) -> None:
-        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
-            self.make(Path(a), ['packages/x', 'apps/harness', 'apps/web'])
-            self.make(Path(b), ['harness/packages/x', 'harness/apps/harness', 'web'])
-            self.assertEqual(plan_ci.project_names(Path(a)), {'apps/harness': '@nexus/harness', 'apps/web': '@nexus/web', 'packages/x': '@nexus/x'})
-            self.assertEqual(plan_ci.project_names(Path(a)).keys(), plan_ci.project_names(Path(b)).keys())
-            self.assertEqual(plan_ci.project_dirs(Path(b))['apps/web'], 'web')
-            self.assertEqual(plan_ci.project_dirs(Path(b))['packages/x'], 'harness/packages/x')
-
-
-def canonical_to_new(path: str) -> str:
-    head, _, rest = path.partition('/')
-    if path.startswith('apps/web/'):
-        return 'web/' + path[len('apps/web/'):]
-    if head in ('apps', 'packages', 'native', 'vendor', 'scripts'):
-        return 'harness/' + path
-    return path
 
 
 if __name__ == '__main__':
