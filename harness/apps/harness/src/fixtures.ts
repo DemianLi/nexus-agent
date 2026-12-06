@@ -227,11 +227,19 @@ export async function shippedPluginsWithConfig(
   config: object,
   options: { readonly serve?: boolean } = {},
 ): Promise<readonly PluginEntry[]> {
+  return shippedPluginsWithConfigs([{ id: rowId, config }], options);
+}
+
+/** 同 {@link shippedPluginsWithConfig}，一次換好幾列的 `config`（每列整份替換）。 */
+export async function shippedPluginsWithConfigs(
+  rows: readonly { readonly id: string; readonly config: object }[],
+  options: { readonly serve?: boolean } = {},
+): Promise<readonly PluginEntry[]> {
   const dir = await mkdtemp(join(tmpdir(), 'nexus-patch-config-'));
   try {
     const patch = join(dir, 'row.patch.yml');
     // JSON 是合法的 YAML：不必在這裡再寫一份序列化。
-    await writeFile(patch, JSON.stringify([{ id: rowId, config }]));
+    await writeFile(patch, JSON.stringify(rows));
     const { plugins, dropped } = await loadPluginConfig({
       ...(options.serve === true && { shippedLayers: [serveShippedConfigPath()] }),
       overlays: [patch],

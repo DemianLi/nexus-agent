@@ -36,7 +36,7 @@
  *    自己的 `wrapModelCall` 裡直接 `request.model.invoke`（{@link ./summarization.ts}），不經過
  *    這一顆。緊接著的那次主呼叫仍會先排空，摘要寫下的事件在那時一起落地。
  * 3. **載體是 `@nexus/core` 的子路徑**，不是獨立套件；建構與排位由 fold 決定，這個條目只負責
- *    「在場、可以被 disabled」，同 {@link ./model-usage.ts | modelUsagePlugin}。
+ *    「在場、可以被 disabled」，同 `@nexus/plugin-model-usage`。
  *
  * ## 副作用：工具卡多半收到兩顆 `tool-finished`
  *
@@ -154,7 +154,7 @@ export function createSessionCheckpointMiddleware(sessions: CheckpointSessions):
 /**
  * 耐久檢查點的**設定條目**。
  *
- * **一顆服務都不註冊，`apply` 是空的**，形狀同 {@link ./model-usage.ts | modelUsagePlugin}：
+ * **一顆服務都不註冊，`apply` 是空的**，形狀同 `@nexus/plugin-model-usage`：
  * 沒有設定，而且組裝點也沒有旗標，所以只有兩態——條目被明著關掉、或照預設掛著。這一列
  * 因此**沒有 `config`**：寫了也沒有作用（`parseEntryConfig` 照 dsh 原樣交下去、不驗，產品路徑上啟動時印警告）。
  *

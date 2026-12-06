@@ -7,13 +7,8 @@
   "exports": {
     ".": "./lib/index.js",
     "./approval-gate": "./lib/approval.js",
-    "./model-usage": "./lib/model-usage.js",
-    "./observation-policy": "./lib/observation.js",
-    "./repeat-reminder": "./lib/repeat-reminder.js",
     "./session-checkpoint-policy": "./lib/session-checkpoint-policy.js",
     "./session-persistence": "./lib/session-persistence.js",
-    "./summarization": "./lib/summarization.js",
-    "./tool-result-pruner": "./lib/tool-result-pruner.js",
     "./src/*": "./src/*",
     "./package.json": "./package.json"
   },

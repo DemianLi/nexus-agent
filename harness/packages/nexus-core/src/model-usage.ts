@@ -87,7 +87,6 @@ import {
   withModelCall,
   type AttemptUsage,
 } from './model-call-scope.js';
-import type { NexusPlugin } from './plugin.js';
 import type { SessionLookup } from './registry.js';
 import type { ModelCallOutcome } from './session-log.js';
 import { isSyntheticStopReply, modelCallAborted } from './turn-cancel.js';
@@ -335,45 +334,3 @@ export function createModelUsageRecorder(sessions: {
  * 一個指著別的東西的詞。
  */
 export const MODEL_USAGE_PLUGIN_NAME = 'model-usage';
-
-/**
- * 用量記錄器的**設定條目**。
- *
- * **它一顆服務都不註冊，`apply` 是空的**，形狀同
- * {@link ./observation.ts | observationPolicyPlugin}：這一顆**沒有設定**——
- * {@link createModelUsageRecorder} 只收一個 `sessions` 通道，沒有任何數字或開關可以調。
- * 所以它只有三態而不是四態，「條目在場」與「這次組裝沒有經過部署設定層」的正確答案都是
- * 「照預設開著」。要分的只有**有沒有被明著關掉**，而那件事 `disabledEntries` 已經記著了。
- *
- * **因此這一列沒有 `config`**：沒有 Config schema，寫了也沒有作用——`parseEntryConfig` 照 dsh 原樣交給 `apply`、
- * 不驗，產品路徑上啟動時印一句警告（見 {@link ./plugin.ts | parseEntryConfig}）。
- *
- * **關掉它之後不見的是日誌裡的 `model/usage`**——檔頭第一段講的那本帳——**連帶 web 用量表
- * 的「目前大小」那一行**：pump 與歷史路由把 root 最新那一筆的 `inputTokens` 送上線。
- * 那是**讀最新一筆**，不是加總；
- * 環與比例讀的是摘要器的 `context/measure`，不受這一顆影響。**加總它的仍然沒有**，而關掉它
- * 沒有任何東西會紅——那正是這個代價非寫下來不可的理由。數過（2026-09-22，#528 之後再對過）：
- *
- * - `harness/apps/harness/src/eval/runner.ts` 的用量是它**自己從 `usage_metadata` 加的**，而且
- *   那條路連 `attachSession` 都不接（它的檔頭寫明「這條路沒有消費者」，還配了
- *   `session-absence.test.ts` 當絆索）。**評估那邊的數字跟這一顆無關。**
- * - `harness/apps/harness/src/eval/session-scan.ts` 只把它列在「這一版認得的事件種類」裡，不算它。
- * - `deriveSessionStats` 的 `steps` 數的是 `model/start`／`model/end`，不是這一顆。
- *
- * 所以不見的是落盤日誌裡那本逐次呼叫的帳與用量表的那一行。這件事也寫在 `docs/operations.md` 的表上，
- * 因為從這個條目本身看不出來。
- *
- * **偏離登記**同 {@link ./repeat-reminder.ts | repeatReminderPlugin}：載體是
- * `@nexus/core` 的子路徑而不是獨立套件；而這一顆更前面還有一條**檔頭本來就登記過**的
- * 偏離（dsh 沒有獨立的用量事件，它掛在 `assistant/message` 上）。條目這一層不新增偏離，
- * 建構與排位仍由 fold 決定——位置是承重的，見 {@link ./fold.ts | foldMiddleware} 講
- * 「用量記錄器排在其餘 plugin middleware 之前」那一段。
- */
-export const modelUsagePlugin: NexusPlugin = {
-  name: MODEL_USAGE_PLUGIN_NAME,
-  apply() {
-    // 空的，而且是承重的空：見上面的檔頭。這一顆唯一的作用是「在場、可以被 disabled」。
-  },
-};
-
-export default modelUsagePlugin;
