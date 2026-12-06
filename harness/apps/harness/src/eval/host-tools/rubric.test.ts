@@ -1,5 +1,5 @@
 /**
- * 宿主頁工具量測的判準（[#2398](https://github.com/DemianLi/nexus-agent/issues/2398)）：四類各自的 `ok`／`wrong`／`miss` 與外露，用手寫的呼叫釘住。
+ * 宿主頁工具量測的判準：四類各自的 `ok`／`wrong`／`miss` 與外露，用手寫的呼叫釘住。
  */
 
 import { describe, expect, it } from 'vitest';

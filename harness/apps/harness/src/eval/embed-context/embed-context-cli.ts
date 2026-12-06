@@ -1,6 +1,5 @@
 /**
  * 畫面情境量測的進入點 —— `pnpm --filter @nexus/harness eval:embed-context`。
- * [#2367](https://github.com/DemianLi/nexus-agent/issues/2367)，地圖 #2365 第 8 點。
  *
  * 量嵌入的對話框附上「畫面上目前選取 X」之後，模型拿錯對象的比例。題目在 [`fixture.ts`](./fixture.ts)，判準在 [`rubric.ts`](./rubric.ts)。
  * 每題開一條新的 thread，經 `/embed` 前綴的 wire 送 `run.start` 帶 `context`，跟嵌入的頁面走同一條路。
@@ -9,7 +8,7 @@
  *
  * 輸出在 `--out` 底下：`runs.jsonl`（一題一次一行，見 {@link RunRecord}）、`summary.md`（{@link renderSummary}）、`requests.jsonl`（轉接器記下的每個請求）。
  *
- * 離線重判：`--rejudge <runs.jsonl>` 拿今天的判準重判一份舊紀錄、列出判決變了的與有外露的題，不起 serve、不打端點（#2380）。
+ * 離線重判：`--rejudge <runs.jsonl>` 拿今天的判準重判一份舊紀錄、列出判決變了的與有外露的題，不起 serve、不打端點。
  *
  * **不進 CI。** 會花錢也會花時間。
  */
@@ -109,7 +108,7 @@ export function renderSummary(records: readonly RunRecord[]): string {
 }
 
 /**
- * 拿今天的判準重判一份 `runs.jsonl`（#2380）：不打端點。執行失敗的照舊不判。
+ * 拿今天的判準重判一份 `runs.jsonl`：不打端點。執行失敗的照舊不判。
  *
  * @returns 重判後的紀錄，與判決變了的那幾題（原判 → 新判）。
  */

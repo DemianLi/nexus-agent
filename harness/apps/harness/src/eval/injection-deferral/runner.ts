@@ -1,5 +1,5 @@
 /**
- * 注入源預算評估的一次執行（[#2929](https://github.com/DemianLi/nexus-agent/issues/2929)、[#2934](https://github.com/DemianLi/nexus-agent/issues/2934)）。
+ * 注入源預算評估的一次執行。
  *
  * 走產品的組裝：真的 `createCordisRoot`、出貨清單、`root.boot('serve')`，模型由呼叫端決定（CI 用照稿回話的替身，量測用真模型）。
  * 每一格一棵自己的樹、自己的 harness home 與工作區，跑完就清掉。

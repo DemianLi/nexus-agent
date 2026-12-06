@@ -1,12 +1,9 @@
 /**
  * 選型調查的進入點 —— `pnpm --filter @nexus/harness eval:survey`。
- * [#85](https://github.com/DemianLi/nexus-agent/issues/85)。
  *
- * **跟 `eval:compare` 是兩支，因為問的不是同一件事。** compare 問「同家族內只有尺寸在變
- * 時分數怎麼動」，報表按階梯分段、每段印參數量；這一支問「這把 key 上叫得動的模型，同題
- * 表現如何」，報表是一張平坦的表、**一格參數量都不印**（清單本身就沒有那兩欄，見
- * [`survey.ts`](./survey.ts)）。合成一支的話，那條「不是在比尺寸」的界線遲早會被某次
- * 順手的重構抹掉。
+ * **跟 `eval:compare` 是兩支，因為問的不是同一件事。** compare 跑量過的那份清單（`tiers.ts` 的 `MEASURED_MODELS`）；
+ * 這一支問「這把 key 上叫得動的模型，同題表現如何」，報表是一張平坦的表、**一格參數量都不印**（清單本身就沒有那兩欄，見
+ * [`survey.ts`](./survey.ts)）。合成一支的話，兩份清單的分界遲早會被某次順手的重構抹掉。
  *
  * **不進 CI。** 需要 `NVIDIA_API_KEY`，會花錢也會花時間 —— 十六個候選 × 整份題組 × 三次取樣
  * 是 240 次執行。**開跑前先用 `--models` 加 `--cases` 冒煙**：整輪的上限我們沒有，
@@ -59,8 +56,8 @@ const lost: LostRuns = { budget: 0, throttled: 0 };
  * 一欄數字。**樣本數永遠跟著印。**
  *
  * 這不是排版偏好。`1.00` 出自 21 次與出自 1 次是兩個不同的東西，而排在同一欄裡它們
- * 長得一模一樣 —— 2026-08-28 就是這樣把 `gpt-oss-120b` 讀成滿分的（它 21 次失敗、
- * 活下來的都是簡單題）。**分數最高而樣本最少的那一列是紅旗**，所以 `n` 不給省。
+ * 長得一模一樣 —— 失敗多、只活下簡單題的模型會因此被讀成滿分。
+ * **分數最高而樣本最少的那一列是紅旗**，所以 `n` 不給省。
  */
 function formatSpread(spread: Spread | undefined): string {
   if (spread === undefined) return '—';
@@ -180,7 +177,7 @@ async function main(argv: readonly string[]): Promise<void> {
   console.log('\n───── 逐次執行 ─────');
 
   const reports = await compareTiers<SurveyModel>(models, {
-    // **只換模型 id**（#545）：其餘四格是 schema 預設，不跟任何一台部署的設定走——量的是出貨
+    // **只換模型 id**：其餘四格是 schema 預設，不跟任何一台部署的設定走——量的是出貨
     // 那一組設定底下的模型。見 `settings/live-model.ts` 的「eval 不跟這一列走」。
     createModel: (modelId) =>
       createLiveModel(liveModelConfigForModel(modelId), undefined, credentials),

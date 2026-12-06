@@ -1,15 +1,14 @@
 /**
  * 交接保真度評估的進入點 —— `pnpm --filter @nexus/harness eval:summary-fidelity`。
- * [#2774](https://github.com/DemianLi/nexus-agent/issues/2774)。
  *
  * 問的是「事實活不活得過摘要」：路徑、數值、被更正的決定、未完成的待辦埋在一段長對話裡，強制摘要之後逐題問，
  * 每個變體印一個得分。題庫與做法見 [`dataset.ts`](./dataset.ts) 與 [`runner.ts`](./runner.ts)。
  *
  * **不進 CI。** 需要 `NVIDIA_API_KEY`，會打真模型。每個變體是「段數 × 2 + 題數」個請求（每段的摘要兩次：索引條目、現況），
  * `--count` 只印不跑；不含傳輸重試、索引條目不成立或現況超過上限時多叫的那一次，也不含摘要後仍到門檻時摘要器的那一次重摘。
- * `--recall`（[#2777](https://github.com/DemianLi/nexus-agent/issues/2777)）帶著 `history_read`／`history_search` 答題：每題 1 到
+ * `--recall` 帶著 `history_read`／`history_search` 答題：每題 1 到
  * `FIDELITY_RECALL_MAX_REQUESTS` 個請求，看模型叫不叫工具，`--count` 印的是下限與上限。
- * `--paired`（[#2908](https://github.com/DemianLi/nexus-agent/issues/2908)，要配 `--recall`）每題另外不帶工具問一次，同一份摘要上比有沒有工具的差別。
+ * `--paired`（要配 `--recall`）每題另外不帶工具問一次，同一份摘要上比有沒有工具的差別。
  * 摘要與答題用同一顆模型（出貨預設那顆）；摘要器是出貨的那一顆，prompt、切點、重試都沒有另外寫。
  *
  * **這裡不設 `LANGSMITH_TRACING`，也不要在跑它的 shell 裡設。** 題庫的對話、摘要與答案會跟著 trace 出境。

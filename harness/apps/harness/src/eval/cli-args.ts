@@ -1,10 +1,9 @@
 /**
  * 兩個 eval 進入點共用的命令列解析。
  *
- * **抽出來的理由有兩個，第二個才是重點。** 第一是 `eval:compare` 與 `eval:survey` 要吃
- * 同一組旗標，同一份規則寫兩遍遲早會分歧。第二是**這些函式原本測不到** ——
- * `compare-cli.ts` 結尾有一行 top-level `await main(...)`，`import` 它就會當場開始跑一輪
- * 真的比較，所以裡面的解析邏輯從第一天就沒有單測。搬到這個沒有副作用的模組之後才測得了。
+ * **單獨成一個模組有兩個理由，第二個才是重點。** 第一是 `eval:compare` 與 `eval:survey` 要吃
+ * 同一組旗標，同一份規則寫兩遍遲早會分歧。第二是**放在 `compare-cli.ts` 裡就測不了** ——
+ * 它結尾有一行 top-level `await main(...)`，`import` 它就會當場開始跑一輪真的比較。這個模組沒有副作用。
  */
 
 import { BENCHMARK, type BenchmarkCase } from './dataset.js';
@@ -14,7 +13,7 @@ import type { ModelUnderTest } from './model-under-test.js';
  * `--cases` 解析。
  *
  * **認不得的 id 一律當場拋，不默默略過。** 打錯一個字就跑了個比預期少的子集，
- * 而報表上完全看不出來少了哪一題 —— 那與 #79 那個 `status === 'idle'` 是同一型的假綠。
+ * 而報表上完全看不出來少了哪一題 —— 那是同一型的假綠。
  */
 export function parseCases(argv: readonly string[]): readonly BenchmarkCase[] {
   const at = argv.indexOf('--cases');

@@ -4,10 +4,7 @@
  * 這裡不連外 —— 端點上叫不叫得動是**盤點**的事（方法見 `tiers.ts` 檔頭），
  * 綁進 CI 就變成一條需要憑證、而且會因為對方改權限而紅掉的測試。
  *
- * **2026-09-05：這個檔案原本有六條守著兩道尺寸階梯的斷言，跟著階梯一起刪了（#167）。**
- * 沒有留空陣列繼續跑那六個 `for` 迴圈 —— 那會是六條永遠綠的測試。其中三條是承重的
- * （至少兩階／同家族前綴／至少一階在 30B 以下），已經翻面寫成重建的驗收條件，
- * 放在 `tiers.ts` 的檔頭。下面第一條就是在擋這個坑的下一次。
+ * 尺寸階梯的重建驗收條件寫在 `tiers.ts` 檔頭。清單被清空時 `for` 迴圈會全部通過，下面第一條擋的就是這個。
  */
 
 import { describe, expect, it } from 'vitest';
@@ -15,15 +12,15 @@ import { MEASURED_MODELS, SCORER_CONTROL, type MeasuredModel } from './tiers.js'
 
 describe('MEASURED_MODELS', () => {
   it('不是空的 —— 空清單會讓底下每一條斷言都變成永遠綠', () => {
-    // 收掉階梯的時候差一點就踩到：資料刪光、`for (const x of [])` 全部通過。
+    // 資料刪光時 `for (const x of [])` 全部通過。
     // 這條在資料被清空的那一刻紅，而預設模型那條絆索（live-model.test.ts）也才有東西可比。
     expect(MEASURED_MODELS.length).toBeGreaterThan(0);
   });
 
   it('每個項目只有四個鍵 —— 尺寸欄位在這裡是型別錯誤', () => {
-    // 這條是絆索，接的是階梯收掉之前那條「同一道階梯上是同一個家族」。這份清單跨四個家族，
+    // 這條是絆索。這份清單跨四個家族，
     // 有人加上 `totalBillions` 的那一刻，報表就多出一條讀不成尺寸效應的線。
-    // 同樣的規矩在 `survey.test.ts` 也有一條（#85 第 3 條）。
+    // 同樣的規矩在 `survey.test.ts` 也有一條。
     for (const model of MEASURED_MODELS) {
       expect(Object.keys(model).sort()).toEqual(['label', 'measuredOn', 'modelId', 'note']);
     }

@@ -1,10 +1,10 @@
 /**
  * 離線掃會話日誌：逐份報出步數、最長的重複呼叫串、工具錯誤依種類各幾次，標出疑似打轉的那幾份。
- * [#268](https://github.com/DemianLi/nexus-agent/issues/268)。進入點是 `sessions-cli.ts` 的 `scan`。
+ * 進入點是 `sessions-cli.ts` 的 `scan`。
  *
  * ## 為什麼是一支讀檔的腳本
  *
- * 地圖 #263 開圖時拍板：算錯誤與重複這類評估只做在產品路徑外。所以這裡不是投影、不是 middleware，
+ * 算錯誤與重複這類評估只做在產品路徑外。所以這裡不是投影、不是 middleware，
  * 是一個讀本機 jsonl 的純函式加一支印報表的進入點。這個檔沒有副作用，進入點只接線——
  * 同 `cli-args.ts` 的理由：帶 top-level `await main()` 的檔 import 不得。
  *
@@ -19,7 +19,7 @@
  *
  * 提醒器從 `state.messages` 推鏈；日誌上沒有訊息，只有事件。逐條對：
  *
- * - **人講話清零 → 只有 `turn/start` 的 `message` 清零**（#662）。續行輪次的頭在提醒器那側帶 `goal` 來源、
+ * - **人講話清零 → 只有 `turn/start` 的 `message` 清零**。續行輪次的頭在提醒器那側帶 `goal` 來源、
  *   結算通知帶 `subagent-settled`、背景子代理的訊息帶 `agent-message`，都不是人講話，不清零。判準直接問
  *   `turnStartSource`（圖上那則訊息的來源就是它造的），兩邊不會各自漂。輪中插的話（`user/message` 的 `user` 來源）
  *   是人講話，清零。
@@ -29,7 +29,7 @@
  *   （重開之後回答舊中斷拿到 `no_such_interrupt`，`serve-history.test.ts` 釘著）；CLI 只寫那兩種頭；續接回來的
  *   goal driver 在這個行程的第一輪之前判成 `no-turn`、不排續行（`goal-driver.ts` 的 `turnClosed`）。提醒器那側，
  *   同一個位置是一則素的 `HumanMessage`，它也清零——**不論那次續接有沒有把對話灌回去**
- *   （[#306](https://github.com/DemianLi/nexus-agent/issues/306) 的 `conversation-restore.ts`），兩邊都在這裡斷。
+ *   （`conversation-restore.ts`），兩邊都在這裡斷。
  *   所以 end-seed 這一格照舊清零，而它只在寫不出來的形狀上有作用（接縫之後沒有頭就有呼叫）；留著是防兩個行程的
  *   日誌拼出一條實際上沒有人看過的長串。
  * - **前景 subagent 那份沒有 `turn/start`**，一份就是一次委派，鏈跨整份（背景的每一輪各有 `turn/start`，見 `background-subagents.ts`）。
@@ -69,7 +69,7 @@
  * **另一件版本也帶不出來**：續接過的檔，header 在第一次續寫時被蓋成當時的版本，而續接之前那一段
  * 是舊版寫的。那一段的缺欄會被讀成 0。
  *
- * header 上的建置版本、插件清單、設定雜湊與模型型錄 id（30 起，#1025）因此**不照版本判**，照那一格在不在：沒有就印「—」。
+ * header 上的建置版本、插件清單、設定雜湊與模型型錄 id（30 起）因此**不照版本判**，照那一格在不在：沒有就印「—」。
  * 規則在 `session-header-metadata.ts`。
  *
  * @module
@@ -104,8 +104,8 @@ import type {
   SessionEvent,
   SubagentLink,
 } from '@nexus/core';
-// 讀的事件種類（`feedback/*`）由擁有者套件宣告；這一行讓編譯單位看得到那個套件補的鍵，不靠測試檔順手 import（#679）。
-// `todo/write` 不在這裡：它的事件擴充住在 core 的 `session-log.ts`（#1463 Q2 (a)）。
+// 讀的事件種類（`feedback/*`）由擁有者套件宣告；這一行讓編譯單位看得到那個套件補的鍵，不靠測試檔順手 import。
+// `todo/write` 不在這裡：它的事件擴充住在 core 的 `session-log.ts`。
 import type {} from '@nexus/plugin-feedback';
 import { bodyFirstLine, parseJsonlSessionBody, readSessionEntry } from '../jsonl-session-store.js';
 import type { SessionEntry } from '../jsonl-session-store.js';
@@ -126,10 +126,10 @@ const MODEL_CALLS_SINCE = 6;
 export const CANCEL_SINCE = 7;
 /** 評分與 `/feedback` 從這一版開始記。見 `session-store.ts` 的版本 8。 */
 export const FEEDBACK_SINCE = 8;
-/** 子代理目錄（`subagent/catalog`）從這一版開始記。見 `session-store.ts` 的版本 31（#1023）。 */
+/** 子代理目錄（`subagent/catalog`）從這一版開始記。見 `session-store.ts` 的版本 31。 */
 export const SUBAGENT_CATALOG_SINCE = 31;
 /**
- * 新增純資訊性種類不再升格式版本的起點。見 `session-store.ts` 的版本 32（#507）：從這一版起，版本號相同的日誌裡也可能
+ * 新增純資訊性種類不再升格式版本的起點。見 `session-store.ts` 的版本 32：從這一版起，版本號相同的日誌裡也可能
  * 出現這一版不認得的種類（更新的版本寫的、標了 `ignorable`）。
  */
 const IGNORABLE_VOCABULARY_SINCE = 32;
@@ -140,10 +140,10 @@ export interface SessionLogHeader {
   /** 磁碟上那份 header 寫的格式版本（`parseHeader` 的 `storedFormatVersion`），各個 `…_SINCE` 門檻比的是它。 */
   readonly version: number;
   readonly parentSession?: string;
-  /** header 的那兩格（#1579），判「是不是子代理」用（core 的 `isSubagentSessionHeader`）。 */
+  /** header 的那兩格，判「是不是子代理」用（core 的 `isSubagentSessionHeader`）。 */
   readonly origin?: 'subagent';
   readonly isSeeded?: true;
-  /** 建置版本、插件清單、設定雜湊、模型型錄 id（#1025），只留形狀對得上的那幾格；沒有就是沒記。 */
+  /** 建置版本、插件清單、設定雜湊、模型型錄 id，只留形狀對得上的那幾格；沒有就是沒記。 */
   readonly metadata?: SessionHeaderMetadataView;
 }
 
@@ -168,7 +168,7 @@ export interface SessionScan {
   readonly file: string;
   readonly sessionId: string;
   readonly parentSession?: string;
-  /** 子代理的（core 的 `isSubagentSessionHeader`，#1579）。帶 `parentSession` 卻不是子代理的是分叉。 */
+  /** 子代理的（core 的 `isSubagentSessionHeader`）。帶 `parentSession` 卻不是子代理的是分叉。 */
   readonly subagent?: true;
   readonly version: number;
   /** 模型呼叫次數（`deriveSessionStats` 的 `steps`）。 */
@@ -182,19 +182,19 @@ export interface SessionScan {
   /** 最長那段到了打轉門檻。工具事件沒記時是 `null`。 */
   readonly looping: boolean | null;
   /**
-   * 被人中止的輪數（`turn/end` 帶 `reason.kind: 'aborted'`，[#276](https://github.com/DemianLi/nexus-agent/issues/276)）。
+   * 被人中止的輪數（`turn/end` 帶 `reason.kind: 'aborted'`）。
    * v7 之前是 `null`：那時候沒有中止這條路，不是「一輪都沒中止」。
    */
   readonly aborted: number | null;
   /**
    * 被點踩的輪數：每一輪取最後的狀態，**被收回的不算、讚不數**
-   * （[#278](https://github.com/DemianLi/nexus-agent/issues/278)）。v8 之前是 `null`：那時候沒有評分這條路。
+   * v8 之前是 `null`：那時候沒有評分這條路。
    */
   readonly negativeTurns: number | null;
   /** `/feedback` 記下的評語則數。v8 之前是 `null`。 */
   readonly feedbackRecords: number | null;
   /**
-   * 這一份派出的子會話，一顆 `subagent/catalog` 一筆（[#1023](https://github.com/DemianLi/nexus-agent/issues/1023)）。
+   * 這一份派出的子會話，一顆 `subagent/catalog` 一筆。
    * v31 之前是 `null`：那時候不記，**不是沒派過**。子會話那一頭找回派它的呼叫，靠的是它 header 的 `parentSession`
    * 指到的那一份的這一格（{@link formatScanReport}）。
    */
@@ -202,10 +202,10 @@ export interface SessionScan {
   readonly summaryEntries: SummaryEntryTally;
   /** 認不得而略過的事件顆數。 */
   readonly unknownEvents: number;
-  /** {@link unknownEvents} 之中標了 `ignorable` 的顆數（#507）：寫方自己說略過它不影響重建。 */
+  /** {@link unknownEvents} 之中標了 `ignorable` 的顆數：寫方自己說略過它不影響重建。 */
   readonly unknownIgnorableEvents: number;
   /**
-   * header 上的建置中繼資料（#1025）。**判準是那一格在不在，不是 {@link version}**：續接會把舊檔的版本蓋成新的而不回填。
+   * header 上的建置中繼資料。**判準是那一格在不在，不是 {@link version}**：續接會把舊檔的版本蓋成新的而不回填。
    * 沒有就是一格都沒記，報表印「—」。
    */
   readonly headerMetadata?: SessionHeaderMetadataView;
@@ -243,13 +243,12 @@ export function parseArguments(serialized: string): unknown {
 }
 
 /**
- * 輪 → 那一輪目前的評分。折疊是 `@nexus/core` 的 `currentMessageFeedback`，格式 10 前後兩種都讀
- * （[#382](https://github.com/DemianLi/nexus-agent/issues/382)）。
+ * 輪 → 那一輪目前的評分。折疊是 `@nexus/core` 的 `currentMessageFeedback`，格式 10 前後兩種都讀。
  *
  * **一輪有好幾則回覆被評時點踩優先**，其次取後評的：按鈕只放在每一輪最後一則，但線上指得到任何一則
  * 回覆，而這裡要回答的是「這一輪有沒有被點踩」。
  *
- * 分叉繼承來的前綴裡的評分不算（#1579），同產品的評分插件：那是父會話的，掃父那一份時才算。
+ * 分叉繼承來的前綴裡的評分不算，同產品的評分插件：那是父會話的，掃父那一份時才算。
  *
  * @param events - root 那一份日誌的全部事件。
  * @returns 輪（起頭那顆 `turn/start` 的 `seq`）→ 那一筆。
@@ -293,7 +292,7 @@ export function scanSessionLog(
   let toolCalls = 0;
   let aborted = 0;
   let feedbackRecords = 0;
-  // 分叉繼承來的前綴（#1579）：評語同評分，是來源 thread 的，不算這一份的。
+  // 分叉繼承來的前綴：評語同評分，是來源 thread 的，不算這一份的。
   const inherited = inheritedEventCount(log.events);
   let chain: (RepeatRun & { readonly key: string }) | undefined;
   let longest: RepeatRun | null = null;
@@ -365,7 +364,7 @@ export function scanSessionLog(
         ? [...ratingsByTurn(known).values()].filter((item) => item.rating === 'negative').length
         : null,
     feedbackRecords: version >= FEEDBACK_SINCE ? feedbackRecords : null,
-    // 分叉繼承來的目錄是父會話派的（#1579），同產品的子代理目錄。
+    // 分叉繼承來的目錄是父會話派的，同產品的子代理目錄。
     subagents:
       version >= SUBAGENT_CATALOG_SINCE
         ? subagentLinks(known, inheritedEventCount(log.events))
@@ -387,7 +386,7 @@ function headerOf({ header, storedFormatVersion }: SessionEntry): SessionLogHead
   const metadata = readSessionHeaderMetadata(header);
   return {
     id: header.id,
-    // 版本門檻看磁碟上那份寫的版號；`header.version` 已轉譯成這一版（#1856）。
+    // 版本門檻看磁碟上那份寫的版號；`header.version` 已轉譯成這一版。
     version: storedFormatVersion,
     ...(header.parentSession !== undefined && { parentSession: header.parentSession }),
     ...(header.origin !== undefined && { origin: header.origin }),
@@ -401,12 +400,12 @@ function headerOf({ header, storedFormatVersion }: SessionEntry): SessionLogHead
  * 從幾個根目錄往下找每一份日誌讀進來。**唯讀**：不拿租約、不截尾巴、不改 header。
  *
  * 認檔名、讀 header 與日誌本文都走 JSONL 後端那一支（`jsonl-session-store.ts` 的 `readSessionEntry`，本文是穩定快照讀），
- * 所以 CLI 的 run 目錄與 serve 的 `<根>/<projectKey>/` 都掃得到，給會話根就一次全掃。兩種佈局都認（#1594 ②）：舊兩檔的
+ * 所以 CLI 的 run 目錄與 serve 的 `<根>/<projectKey>/` 都掃得到，給會話根就一次全掃。兩種佈局都認：舊兩檔的
  * header 檔，與裡面有正規世代檔的會話目錄（挑最高世代；同一層有對應 `<base>.header.json` 的 `session.jsonl`、
  * `session.v<N>.jsonl` 是舊兩檔的日誌，不算世代檔）；讀不出一份會話的目錄（沒有世代檔，或最高世代是空檔、第一行還沒
  * 換行）才往下走。不走 `SessionStore.list`：
- * 它不讀比這一版新的，也不說讀不懂的原因（[#665](https://github.com/DemianLi/nexus-agent/issues/665)）。
- * 舊路徑的墓碑（#1594 ③）由它的會話目錄代表，跳過；會話目錄不見了的墓碑算讀不懂。
+ * 它不讀比這一版新的，也不說讀不懂的原因。
+ * 舊路徑的墓碑由它的會話目錄代表，跳過；會話目錄不見了的墓碑算讀不懂。
  * 只有 header 沒有日誌的是「還沒寫第一筆就當了」，讀成零顆事件；header 在讀目錄與讀檔之間不見了的，與單檔佈局挑定的世代檔
  * 在讀本文之前不見了的，跳過。
  *
@@ -467,8 +466,8 @@ export async function readSessionLogs(roots: readonly string[]): Promise<{
         logs.push({
           file,
           header,
-          // 掃描照格式版本表態、認不得的略過並報數，不守「不認得的必需種類就拒讀」（#507）：那是產品路徑的讀方才要守的。
-          // 信封照 header 的版本分流（#1549）：不是 newer 的照驗、壞的記成讀不了，同 header 那一側；newer 的不驗。
+          // 掃描照格式版本表態、認不得的略過並報數，不守「不認得的必需種類就拒讀」：那是產品路徑的讀方才要守的。
+          // 信封照 header 的版本分流：不是 newer 的照驗、壞的記成讀不了，同 header 那一側；newer 的不驗。
           events: parseJsonlSessionBody(header.id, body, {
             acceptUnknownEvents: true,
             newerFormat: classifyStoredFormatVersion(header.version) === 'newer',

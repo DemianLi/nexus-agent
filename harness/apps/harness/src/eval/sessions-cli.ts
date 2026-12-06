@@ -1,12 +1,11 @@
 /**
  * 離線讀會話日誌的進入點——`pnpm --filter @nexus/harness eval:sessions <scan|draft> <目錄...>`。
- * 地圖 [#263](https://github.com/DemianLi/nexus-agent/issues/263) 的那支「一支腳本兩個子命令」。
+ * 一支腳本、兩個子命令。
  *
  * - `scan`：規則與報表在 [`session-scan.ts`](./session-scan.ts)。
  * - `draft`：規則與草稿在 [`session-draft.ts`](./session-draft.ts)
- *   （[#280](https://github.com/DemianLi/nexus-agent/issues/280)）。
  *
- * 這裡只接線。**零憑證、不連線、不寫檔**——草稿也只印終端（#280 拍板）。
+ * 這裡只接線。**零憑證、不連線、不寫檔**——草稿也只印終端。
  */
 
 import { DEFAULT_REPEAT_REMINDER } from '@nexus/core';
