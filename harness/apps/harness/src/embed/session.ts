@@ -313,9 +313,7 @@ export interface EmbedSessionOptions {
   readonly identity: EmbedIdentityResolver;
   readonly audit: EmbedAudit;
   readonly trustedHosts?: readonly string[];
-  /** `--host` 綁的 IP 字面值，Host 等於它也放行（`request-trust.ts` 的 `isBindAddressAuthority`）。 */
   readonly bindHost?: string;
-  /** 這條 listener 的 scheme（走 TLS 是 `https:`）：Host 的預設 port 照它正規化。省略是 `http:`。 */
   readonly scheme?: 'http:' | 'https:';
   /** 稽核寫不進去時的去處（伺服器日誌）。 */
   readonly warn?: (line: string) => void;

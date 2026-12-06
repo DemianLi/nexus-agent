@@ -211,11 +211,9 @@ function seconds(nanoseconds: number): string {
 export interface OpsEndpointsOptions {
   /** 收尾開始了沒（`handler.close()` 已經叫了，或 serve 的 `close()` 已經開始）。 */
   isClosing(): boolean;
-  /** 指名的非 loopback authority（`--trusted-host`），同 wire 的圍欄。省略就只認 loopback。 */
+  /** 指名的非 loopback authority（`--trusted-host`），同 wire 的圍欄。省略就只認 loopback 與綁定的 IP。 */
   readonly trustedHosts?: readonly string[];
-  /** `--host` 綁的 IP 字面值，Host 等於它也放行（`request-trust.ts` 的 `isBindAddressAuthority`）。 */
   readonly bindHost?: string;
-  /** 這條 listener 的 scheme（走 TLS 是 `https:`）：Host 的預設 port 照它正規化。省略是 `http:`。 */
   readonly scheme?: 'http:' | 'https:';
   /** `false`：`/livez`、`/readyz` 回 404。預設 `true`。 */
   readonly probes?: boolean;

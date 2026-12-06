@@ -119,13 +119,11 @@ function integerFlag(text: string): number | undefined {
 
 type NodeMiddleware = (req: IncomingMessage, res: ServerResponse, next: () => void) => void;
 
-/** TLS 的憑證與私鑰檔，見 {@link StartWireServerOptions.tls}。 */
 export interface WireTls {
   readonly certFile: string;
   readonly keyFile: string;
 }
 
-/** 讀一個 PEM 檔；讀不到或空白就丟點名欄位與絕對路徑的錯。 */
 async function readTlsFile(field: 'certFile' | 'keyFile', path: string): Promise<Buffer> {
   let content: Buffer;
   try {
@@ -187,8 +185,8 @@ export interface StartWireServerOptions {
   readonly host?: string;
   /**
    * 這條 listener 走 TLS（`--tls-cert`／`--tls-key`）：兩個 PEM 檔的路徑，在綁 port 之前讀一次。**材料有問題就拒絕，不退回明文**：
-   * 讀不到、空檔（`node:tls` 會靜靜收下空檔，綁出一個永遠握不了手的 listener）、組不成一對可用的憑證與私鑰，都讓
-   * {@link startWireServer} reject，錯誤點名欄位與絕對路徑。給了就不看 {@link socketPath}（兩個不能一起給）。
+   * 讀不到、空檔、組不成一對可用的憑證與私鑰，都讓 {@link startWireServer} reject，錯誤點名欄位與絕對路徑。
+   * 不能與 {@link socketPath} 一起給。
    * 給 handler 的 origin 與 {@link WireServer.url} 都是 `https://`。
    */
   readonly tls?: WireTls;
@@ -473,7 +471,6 @@ export async function startWireServer(options: StartWireServerOptions): Promise<
   }
   const tls = options.tls;
   const scheme = tls === undefined ? 'http:' : 'https:';
-  // **綁 port 之前讀一次**：材料有問題就在這裡 reject，沒有任何 listener 被建出來。
   const tlsMaterial =
     tls === undefined
       ? undefined

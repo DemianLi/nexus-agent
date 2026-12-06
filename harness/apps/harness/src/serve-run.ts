@@ -270,12 +270,9 @@ export const DEFAULT_PORT = 8787;
 export interface ServeInvocation {
   readonly live: boolean;
   readonly port: number;
-  /**
-   * 綁這個本機位址（`--host`）：一個具體的 IP 字面值；省略就綁 `127.0.0.1`。wildcard 在解析時就拒，不是 loopback 的一定有 {@link tls}。
-   * 綁定的 IP 在任何 port 都放行為 Host（`request-trust.ts` 的 `isBindAddressAuthority`）。
-   */
+  /** 綁這個本機位址（`--host`）：一個具體的 IP 字面值；省略就綁 `127.0.0.1`。 */
   readonly host?: string;
-  /** serve 自己的 listener 走 TLS（`--tls-cert`／`--tls-key`，一定成對）：路徑照使用者寫的、相對 cwd 的在啟動時才解析。 */
+  /** serve 自己的 listener 走 TLS（`--tls-cert`／`--tls-key`）：路徑照使用者寫的、相對 cwd 的在啟動時才解析。 */
   readonly tls?: { readonly certFile: string; readonly keyFile: string };
   /**
    * 指名的非 loopback authority（`--trusted-host`，可給多次）：放在反向代理後面時，瀏覽器帶的 Host 是代理對外的名字，
@@ -401,16 +398,6 @@ function parsePublicUrl(raw: string): string {
   return url.href;
 }
 
-/**
- * `--host`、`--tls-cert`、`--tls-key`：都是 usage error，在任何檔案寫入與綁 port 之前失敗。
- *
- * - `--host` 只收具體的 IP 字面值；wildcard 拒（綁每一張網卡等於把 agent 的遠端執行開給整個網路）。
- * - cert 與 key 成對才收。
- * - `--host` 不是 loopback 又沒有 TLS 也拒（多人共用的內網上明文等於把帳號密碼送上網路，不只印警告）。
- * - 都不能配 `--unix-socket`（那條路徑的代理才是對外的一端）。
- *
- * 檔案能不能讀不在這裡判：那是 `wire-server.ts` 綁 port 之前讀的，錯誤點名欄位與路徑。
- */
 function parseListenerFlags(
   values: {
     readonly host?: string | undefined;
@@ -453,7 +440,7 @@ function parseListenerFlags(
   }
   if (kind === 'network' && tls === undefined) {
     throw new Error(
-      `--host ${host} 不是 loopback 位址，要配 --tls-cert 與 --tls-key：多人共用的內網上走明文，登入的密碼與會話就送上網路。經反向代理終止 TLS 的部署不用 --host，照舊綁 loopback 或聽 socket。\n\n${USAGE}`,
+      `--host ${host} 不是 loopback 位址，要配 --tls-cert 與 --tls-key：多人共用的內網上走明文，登入的 token 與會話 cookie 就送上網路。經反向代理終止 TLS 的部署不用 --host，照舊綁 loopback 或聽 socket。\n\n${USAGE}`,
     );
   }
   return tls === undefined ? { host } : { host, tls };

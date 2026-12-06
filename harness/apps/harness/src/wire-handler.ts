@@ -626,9 +626,7 @@ export interface WireHandlerOptions {
    * 指名的非 loopback authority（`--trusted-host`），交給 `request-trust.ts` 的圍欄。省略就只認 loopback。
    */
   readonly trustedHosts?: readonly string[];
-  /** `--host` 綁的 IP 字面值，Host 等於它也放行（`request-trust.ts` 的 `isBindAddressAuthority`）。 */
   readonly bindHost?: string;
-  /** 這條 listener 的 scheme（走 TLS 是 `https:`）：Host 的預設 port 照它正規化。省略是 `http:`。 */
   readonly scheme?: 'http:' | 'https:';
   /**
    * 交付檔的三個上限，來自 plugin 清單上 `#settings/deliverable-files` 那一列。

@@ -1,10 +1,3 @@
-/**
- * `serve --host` 與 `--tls-cert`／`--tls-key`：TLS 材料有問題就起不來（而且不留明文 listener）、cookie 的 `Secure`、
- * 握手中的連線收得掉、旗標在綁 port 與寫檔之前就拒絕、綁定的 IP 過圍欄、真的 serve 行程帶旗標起成 HTTPS。
- *
- * 憑證不進版控：`beforeAll` 用 openssl 在暫存目錄產一張自簽的，找不到 openssl 就讓整檔失敗（不跳過）。
- */
-
 import { execFileSync, spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

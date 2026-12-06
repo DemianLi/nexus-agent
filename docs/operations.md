@@ -1306,7 +1306,7 @@ serve --host 10.0.0.7 --port 8787 \
 - **憑證有問題就起不來，也不會退回明文**：讀不到、是空檔（只有空白也算）、PEM 壞掉、憑證與私鑰不成對，serve 在綁 port 之前就結束，錯誤訊息點名欄位（`certFile`／`keyFile`）與絕對路徑。旗標本身的錯（wildcard、不成對、非 loopback 不帶 TLS）更早，連 home 底下都還沒寫任何檔。
 - **憑證由客戶的內網 CA 簽發，nexus 不產生、不續期**（沒有 ACME、不做 mTLS、不從 HTTP 跳轉到 HTTPS）。換憑證要重啟 serve。憑證的 SAN 要含使用者網址列上打的那個 IP 或名字，否則瀏覽器會擋。
 - 登入網址照常印在啟動輸出：`https://<IP>:<port>/?token=…`。換到的 cookie 帶 `Secure`（只有這條 listener 自己走 TLS 才帶；經代理終止 TLS 的部署由代理加，見〈[放在反向代理後面](#放在反向代理後面)〉）。
-- **信任圍欄**：`Host` 等於綁定的那個 IP（任何 port）放行；其他非 loopback 的名字照舊 403，要用名字連就另外給 `--trusted-host`。`Origin` 與跨站兩道照判，探針與指標走同一道圍欄（〈[探針與指標](#探針與指標)〉）。
+- **信任圍欄**：`Host` 等於綁定的那個 IP（任何 port）放行；其他非 loopback 的名字 403，要用名字連就另外給 `--trusted-host`。`Origin` 與跨站兩道照判，探針與指標走同一道圍欄（〈[探針與指標](#探針與指標)〉）。
 - 不能配 `--unix-socket`：那條路徑只讓同主機的反向代理連進來，TLS 歸代理。
 
 **怎麼確認**
@@ -1704,7 +1704,7 @@ token **不要放進命令列**（`-H "Authorization: Bearer …"` 的字串會�
 - **計數是行程內的**，serve 重啟歸零（Prometheus 的 `rate()` 認得 counter 重置）。
 - **不做的**：推送（OTel metrics、StatsD、remote write）、逐 thread 或逐使用者的指標（thread id 進標籤基數無上限，而且在共用主機上等於公開別人的活動）、逐請求延遲直方圖（SSE 長連線會把直方圖撐歪）、web 的管理畫面（等 [#1428](https://github.com/DemianLi/nexus-agent/issues/1428) 的管理員身分）。
 - **偏離 dsh（登記，理由 2：產品需求超出 dsh）**：dsh（`687f282e`）沒有探針端點，也沒有指標出口（唯一相關的是 OTel 的 `selfObsMeterProvider` 被刻意排除）。判準取公開的慣例（Kubernetes 的 `livez`／`readyz`、Prometheus 文字格式），逐點見 `harness/apps/harness/src/ops-endpoints.ts` 的檔頭。這一列沒有新增任何出境路徑。
-- **開了 `--host`（[#1547](https://github.com/DemianLi/nexus-agent/issues/1547)），探針從網路上打得到。** 照上面已定的規則不另加限制：探針免登入、本文只有狀態字，`/metrics` 預設關、開了要 bearer token。經反向代理時探針本來就對外可見（〈[放在反向代理後面](#放在反向代理後面)〉）。不想讓網路上的人看到探針，就不要開 `--host`，改走代理再在代理擋掉。
+- **開了 `--host`（[#1547](https://github.com/DemianLi/nexus-agent/issues/1547)），探針從網路上打得到。** 探針免登入、本文只有狀態字，`/metrics` 預設關、開了要 bearer token。經反向代理時探針本來就對外可見（〈[放在反向代理後面](#放在反向代理後面)〉）。不想讓網路上的人看到探針，就不要開 `--host`，改走代理再在代理擋掉。
 
 ## 壓縮 HTTP 回應（gzip）
 
