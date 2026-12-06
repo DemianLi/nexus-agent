@@ -5,13 +5,13 @@
  * 每台子行程帶一個獨一無二的記號參數，用 `pgrep -f` 只數自己的（同 `reconnect.test.ts`）。
  */
 
-import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import type { Client } from '@modelcontextprotocol/client';
 import type { PluginRegistry } from '@nexus/core';
 import { createHostServicesPlugin, TURN_CANCEL_CONFIG_KEY } from '@nexus/core';
 import { loadPlugins, mcpEntry } from './load-with-adapter.js';
+import { pidsOf } from '@nexus/core/src/test-pids.fixture.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { connectGeneration, generationOf, isRequestTimeout, probeLiveness } from '@nexus/mcp-pool';
 import type { Generation, SdkClient } from '@nexus/mcp-pool';
@@ -33,18 +33,6 @@ const cleanup: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   for (const step of cleanup.splice(0).reverse()) await step();
 });
-
-function pidsOf(marker: string): number[] {
-  try {
-    return execFileSync('pgrep', ['-f', '--', marker])
-      .toString()
-      .split('\n')
-      .filter(Boolean)
-      .map(Number);
-  } catch {
-    return [];
-  }
-}
 
 async function waitFor(check: () => boolean, ms = 15_000): Promise<void> {
   const start = Date.now();

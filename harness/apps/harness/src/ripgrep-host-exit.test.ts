@@ -19,7 +19,7 @@ import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { useTempDirs } from './temp-dirs.testkit.js';
-import { isAlive, readPidFile, signalPid } from './test-pids.fixture.js';
+import { isAlive, readPidFile, signalPid } from '@nexus/core/src/test-pids.fixture.js';
 
 const run = promisify(execFile);
 const BACKEND_SOURCE = fileURLToPath(new URL('./contained-backend.ts', import.meta.url));

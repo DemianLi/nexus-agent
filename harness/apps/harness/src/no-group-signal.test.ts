@@ -21,7 +21,7 @@ import {
   parsePid,
   readPidFile,
   signalPid,
-} from './test-pids.fixture.js';
+} from '@nexus/core/src/test-pids.fixture.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
 const temps = useTempDirs();

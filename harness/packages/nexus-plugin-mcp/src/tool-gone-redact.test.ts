@@ -3,7 +3,6 @@
  * 工具名若含憑證值要遮掉（[#2669](https://github.com/DemianLi/nexus-agent/issues/2669)）。真的殺 stdio 子行程、真的重連。
  */
 
-import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,24 +12,12 @@ import { createHostServicesPlugin } from '@nexus/core';
 import { expect, it } from 'vitest';
 import { MCP_CREDENTIALS_SERVICE } from './index.js';
 import { loadPlugins, mcpEntry } from './load-with-adapter.js';
+import { pidsOf } from '@nexus/core/src/test-pids.fixture.js';
 
 const FIXTURE_SERVER = fileURLToPath(new URL('./fixture-server.ts', import.meta.url));
 const SECRET = 'FAKE-credential-0123456789';
 const EXTRA = `extra_${SECRET}`;
 const FAST = { initialDelayMs: 40, maxDelayMs: 160, maxAttempts: 5 } as const;
-
-/** 只數命令列含這個記號的行程（不經 shell）。 */
-function pidsOf(marker: string): number[] {
-  try {
-    return execFileSync('pgrep', ['-f', '--', marker])
-      .toString()
-      .split('\n')
-      .filter(Boolean)
-      .map(Number);
-  } catch {
-    return [];
-  }
-}
 
 it('重連後工具不見了：no longer offered 的訊息遮掉工具名裡的憑證值', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'nexus-gone-'));

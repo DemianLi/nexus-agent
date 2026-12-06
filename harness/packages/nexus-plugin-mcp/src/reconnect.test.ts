@@ -7,7 +7,6 @@
  * 每台子行程帶一個獨一無二的記號參數，用 `pgrep -f` 只數自己的，所以同時跑的別的測試檔不會互相干擾。
  */
 
-import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -17,6 +16,8 @@ import { fileURLToPath } from 'node:url';
 import { CHANNEL_SERVICE, createHostServicesPlugin, HUMAN_INPUT_CONFIG_KEY } from '@nexus/core';
 import type { PluginEntry, PluginRegistry } from '@nexus/core';
 import { loadPlugins, mcpEntry } from './load-with-adapter.js';
+import { pidsOf } from '@nexus/core/src/test-pids.fixture.js';
+import { killAll, waitFor } from './test-processes.fixture.js';
 import { describe, expect, it } from 'vitest';
 import type { McpPluginOptions } from './index.js';
 import { RELEASE_NOTE } from './fixture-tools.js';
@@ -27,22 +28,6 @@ const FIXTURE_SERVER = fileURLToPath(new URL('./fixture-server.ts', import.meta.
 const MODERN_SERVER = fileURLToPath(new URL('./modern-stdio-server.ts', import.meta.url));
 const FAST = { initialDelayMs: 40, maxDelayMs: 160, maxAttempts: 5 } as const;
 const TOOL = 'mcp__srv__fetch_release_note';
-
-/**
- * 命令列含記號的行程。**不經 shell**：`sh -c "pgrep … || true"` 在 Linux 的 dash 上不會 exec，shell 自己的命令列也含記號，
- * 會多數到一個（CI 上實際發生過）。`pgrep` 沒有任何命中時以 1 結束。
- */
-function pidsOf(marker: string): number[] {
-  try {
-    return execFileSync('pgrep', ['-f', '--', marker])
-      .toString()
-      .split('\n')
-      .filter(Boolean)
-      .map(Number);
-  } catch {
-    return [];
-  }
-}
 
 /** 一台帶獨一無二記號的假 server；`pids()` 只數它自己的子行程。 */
 function server(
@@ -67,14 +52,6 @@ function server(
   };
 }
 
-async function waitFor(check: () => Promise<boolean> | boolean, ms = 10_000): Promise<void> {
-  const start = Date.now();
-  while (!(await check())) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-}
-
 /** 到目前為止這個 registry 的 logger 收到的話（只取訊息，不看是誰說的）。 */
 const loggedBy = (registry: PluginRegistry): string[] =>
   registry.logger.warnings().map(({ message }) => message);
@@ -94,23 +71,6 @@ function definitions(registry: PluginRegistry): string {
     }),
   );
 }
-
-/**
- * 對這些行程各送一次 SIGKILL。pid 不是大於 1 的整數就丟錯、不送：`process.kill(0, …)` 殺整個行程群組（含 vitest 主行程與外層 shell），
- * 而 `Number('')` 就是 0（#1712；`harness/apps/harness/src/test-pids.fixture.ts` 是同一份）。
- */
-const killAll = (pids: number[]) => {
-  for (const pid of pids) {
-    if (!(Number.isInteger(pid) && pid > 1))
-      throw new RangeError(`不是可以送訊號的 pid：${String(pid)}`);
-    try {
-      process.kill(pid, 'SIGKILL');
-    } catch (error) {
-      // 已經不在了（ESRCH）以外的錯不吞。
-      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
-    }
-  }
-};
 
 describe('殺掉 stdio 子行程', () => {
   it('舊工具物件在重連之後又叫得動，定義逐位元組不變，資源工具也恢復；進度寫進日誌', async () => {
