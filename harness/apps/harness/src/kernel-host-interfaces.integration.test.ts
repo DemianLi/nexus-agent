@@ -1,5 +1,5 @@
 /**
- * #3624：mcp 的五個宿主介面經 `consumes`（`provider: host`）取。真的組合行程加真的葉子：
+ * mcp 的五個宿主介面經 `consumes`（`provider: host`）取。真的組合行程加真的葉子：
  * 宣告了的列取得到（取之前過內核授權），沒宣告的列五個介面各被拒（`denied:`），內核稽核（`AccessDenied`）各有一筆。
  */
 
@@ -65,7 +65,7 @@ async function join(composition: Composition): Promise<Joined> {
 }
 
 describe.skipIf(BIN === undefined)(
-  'mcp 的宿主介面：provider: host 與內核授權（#3624）',
+  'mcp 的宿主介面：provider: host 與內核授權',
   { timeout: 60_000 },
   () => {
     const compositions: Composition[] = [];

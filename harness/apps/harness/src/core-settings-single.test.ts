@@ -1,5 +1,5 @@
 /**
- * #3415：五列 `@nexus/plugin-*` 在單機模式（單一行程的樹）下，`--patch` 的 `config` 與 `disabled` 照舊起作用：
+ * 五列 `@nexus/plugin-*` 在單機模式（單一行程的樹）下，`--patch` 的 `config` 與 `disabled` 照舊起作用：
  * 設定走「插件提供、宿主取」的服務進 `registry.services`，停用的列進 `registry.disabledEntries`（鍵是 manifest.id，沒變）。
  */
 
@@ -38,7 +38,7 @@ async function load(patch: string) {
   }
 }
 
-describe('單機模式：五列 plugin 的 patch 與 disabled（#3415）', () => {
+describe('單機模式：五列 plugin 的 patch 與 disabled', () => {
   it('config：三顆有設定的列，patch 寫的值到得了 registry.services', async () => {
     const { registry, dispose } = await load(
       [

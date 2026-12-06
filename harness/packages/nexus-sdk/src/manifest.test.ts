@@ -144,7 +144,7 @@ describe('effectiveReload：取兩邊較嚴的那個', () => {
   });
 });
 
-describe('consumes 的 provider 欄（#3624）', () => {
+describe('consumes 的 provider 欄', () => {
   const withConsume = (consume: Loose): Loose => ({
     ...widgetManifest(),
     consumes: [consume],

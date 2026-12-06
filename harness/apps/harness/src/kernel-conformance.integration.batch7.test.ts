@@ -34,7 +34,7 @@ const TARGETS = [
 const noHandles = () => ({ handles: {}, residue: () => 0 });
 
 describe.skipIf(BIN === undefined)(
-  '批 7 的新一致性套件：真的內核加真的葉子（#3415）',
+  '批 7 的新一致性套件：真的內核加真的葉子',
   GUARD,
   () => {
     for (const target of TARGETS) {

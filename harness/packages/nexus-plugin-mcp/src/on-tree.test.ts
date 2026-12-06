@@ -163,7 +163,7 @@ const HOST_INTERFACES = [
   MCP_GUARD_SERVICE,
 ] as const;
 
-describe('mountServer：五個宿主介面經 handle 取（#3624）', () => {
+describe('mountServer：五個宿主介面經 handle 取', () => {
   it('五個介面都向 handle 要，一次都沒碰 thread.services', async () => {
     const t = fakeThread();
     const asked: string[] = [];

@@ -18,7 +18,7 @@ const FIVE = [
   MCP_GUARD_SERVICE,
 ];
 
-describe('mcp 的五個宿主介面不再經 thread.services（#3624）', () => {
+describe('mcp 的五個宿主介面不再經 thread.services', () => {
   it('授權表上 mcp 那一列沒有這五個，一個都讀不到', () => {
     const granted = DEFAULT_THREAD_SERVICE_GRANTS.get('@nexus/plugin-mcp') ?? [];
     for (const name of FIVE) expect(granted).not.toContain(name);
