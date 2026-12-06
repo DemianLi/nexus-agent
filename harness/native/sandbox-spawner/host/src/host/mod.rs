@@ -94,6 +94,8 @@ struct Conn {
     revoked: bool,
     /// 要斷了：這一輪結束時清掉。輪中途不刪，索引才不會錯位。
     dead: bool,
+    /// 這條連線被 `denied` 的次數。稽核與 log 只在第 1、2、4、8… 次寫一行（[`calls::report_denial`]）：連線一斷它就跟著沒了，表不會長。
+    denied: u32,
     /// 還在跑的呼叫，以客戶端給的 `id` 為鍵。
     calls: HashMap<u64, calls::Call>,
     /// 讀進來、還沒處理的框。寫出去的排到 [`calls::OUTBOX_PAUSE`] 時停在這裡，對方讀走之後再接著處理。
@@ -174,7 +176,9 @@ fn parse(args: Vec<OsString>) -> Result<Args, String> {
 }
 
 /// 照 `--plugins` 建樹；沒帶或檔案不存在是空樹。
-fn build_kernel(path: Option<&std::path::Path>) -> Result<Kernel, String> {
+///
+/// `names_only`（宿主帶 `--mcp-composition-only`）時，`mcp` 那一列的 `config` 補上 `namesOnly: true`，插件只收名字：這個開關只有監督行程的旗標一個來源，清單檔寫什麼都蓋掉。
+fn build_kernel(path: Option<&std::path::Path>, names_only: bool) -> Result<Kernel, String> {
     let mut kernel = Booting::new(Limits::default(), Instant::now());
     kernel.set_log(|line| say!("{line}"));
     let Some(path) = path else {
@@ -182,12 +186,32 @@ fn build_kernel(path: Option<&std::path::Path>) -> Result<Kernel, String> {
     };
     match plugins::load(path, plugins::specs())? {
         plugins::Loaded::Missing => say!("{} 不存在，不掛插件", path.display()),
-        plugins::Loaded::Rows(rows) => {
+        plugins::Loaded::Rows(mut rows) => {
+            if names_only {
+                for row in &mut rows {
+                    names_only_for(row);
+                }
+            }
             let root = kernel.root();
             kernel.load(root, &rows).map_err(|err| err.to_string())?;
         }
     }
     Ok(kernel.start())
+}
+
+fn names_only_for(row: &mut crate::kernel::Row) {
+    let crate::kernel::Row::Plugin { spec, config, .. } = row else {
+        return;
+    };
+    if spec.name != crate::mcp::service::PLUGIN {
+        return;
+    }
+    let mut fields = match std::mem::take(config) {
+        crate::json::Value::Object(fields) => fields,
+        _ => crate::json::Map::new(),
+    };
+    fields.insert("namesOnly".into(), true.into());
+    *config = crate::json::Value::Object(fields);
 }
 
 fn log_kernel_event(event: &KernelEvent) {
@@ -228,7 +252,7 @@ pub fn run(args: Vec<OsString>) -> i32 {
     if let Err(code) = await_hello(&mut control) {
         return code;
     }
-    let kernel = match build_kernel(plugins.as_deref()) {
+    let kernel = match build_kernel(plugins.as_deref(), mcp_composition_only) {
         Ok(kernel) => kernel,
         Err(err) => {
             say!("插件清單壞了：{err}");
@@ -568,6 +592,7 @@ impl Host {
                         generation: 0,
                         revoked: false,
                         dead: false,
+                        denied: 0,
                         calls: HashMap::new(),
                         backlog: VecDeque::new(),
                     });

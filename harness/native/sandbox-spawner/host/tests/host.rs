@@ -1637,12 +1637,20 @@ mod calls {
                 .count()
         }
 
-        /// 掛著 `mcp`、帶 `--mcp-composition-only` 的宿主，表上本測試行程的角色是 `role`。
+        /// 掛著 `mcp`、帶 `--mcp-composition-only` 的宿主，表上本測試行程的角色是 `role`。`servers` 是 `fake` 這一列的範本，指到 `port`。
         fn composition_only_host(tag: &str, role: Role) -> (HostProc, PathBuf) {
+            composition_only_host_with(tag, role, json!({}))
+        }
+
+        /// 同 [`composition_only_host`]，`extra` 的欄位併進插件的設定（`servers`、`credentials`）。
+        fn composition_only_host_with(tag: &str, role: Role, extra: Value) -> (HostProc, PathBuf) {
             let dir = temp_dir("nhost", tag);
             let plugins = dir.join("host-plugins.json");
-            let list =
-                serde_json::json!([{ "name": "mcp", "config": { "roots": fixture("ca-a.pem") } }]);
+            let mut config = json!({ "roots": fixture("ca-a.pem") });
+            for (key, value) in extra.as_object().expect("物件") {
+                config[key] = value.clone();
+            }
+            let list = serde_json::json!([{ "name": "mcp", "config": config }]);
             std::fs::write(&plugins, list.to_string()).unwrap();
             let socket = dir.join("host.sock");
             let mut host =
@@ -1651,25 +1659,29 @@ mod calls {
             (host, socket)
         }
 
-        #[test]
-        fn 帶_mcp_composition_only_時組合行程放行() {
-            let fake = fake(&["a"]);
-            let (_host, socket) = composition_only_host("mcp-roles-comp", Role::Composition);
-            let mut stream = connect(&socket);
-            assert_eq!(open(&mut stream, 1, fake.port)["tools"][0]["name"], "a");
-            call_to(
-                &mut stream,
-                3,
-                SERVICE,
-                "call",
-                r#"{"open":99,"method":"tools/call","params":"{}"}"#,
-            );
-            let (_, outcome) = read_pieces(&mut stream, 3, |_| false);
-            assert_eq!(
-                outcome.expect("要收尾").expect_err("沒有綁定").code,
-                ErrorCode::BadPayload,
-                "server 那一側的錯跟 denied 分得開"
-            );
+        /// 一台指到 `port` 的 http server 的範本，授權 header 引用憑證 `FAKE_TOKEN`。
+        fn named_row(port: u16) -> Value {
+            json!({ "server": {
+                "serverName": "fake",
+                "connection": {
+                    "transport": "http",
+                    "url": format!("https://localhost:{port}/mcp"),
+                    "headers": { "Authorization": { "credential": "FAKE_TOKEN", "prefix": "Bearer " } },
+                },
+            } })
+        }
+
+        fn open_name(name: &str) -> String {
+            json!({ "name": name }).to_string()
+        }
+
+        /// 受管憑證檔（權限 0600）。
+        fn credentials_file(tag: &str, body: &str) -> PathBuf {
+            use std::os::unix::fs::PermissionsExt;
+            let path = temp_dir("ncred", tag).join(".credentials.yaml");
+            std::fs::write(&path, body).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+            path
         }
 
         #[test]
@@ -1706,6 +1718,151 @@ mod calls {
                     other => panic!("要 denied，收到 {other:?}"),
                 }
             }
+        }
+
+        #[test]
+        fn 帶_mcp_composition_only_時_open_只收名字_整列_server_被拒() {
+            let fake = fake(&["a"]);
+            let (_host, socket) = composition_only_host_with(
+                "mcp-names-only",
+                Role::Composition,
+                json!({ "servers": { "fake": named_row(fake.port) } }),
+            );
+            let mut stream = connect(&socket);
+            let refused = open_refused(&mut stream, 1, &server(fake.port));
+            assert_eq!(refused.code, ErrorCode::BadPayload, "{refused:?}");
+            assert!(
+                refused.message.contains("只收 server 的名字"),
+                "{refused:?}"
+            );
+            assert!(
+                fake.log.lock().unwrap().is_empty(),
+                "被拒的 open 不該連到 server"
+            );
+        }
+
+        #[test]
+        fn open_的名字不認得_或那一列不能用_回的錯分得開_也不連線() {
+            let fake = fake(&["a"]);
+            let mut wrapped = named_row(fake.port);
+            wrapped["wrap"] = json!("sandbox");
+            let (_host, socket) = composition_only_host_with(
+                "mcp-names-unavailable",
+                Role::Composition,
+                json!({ "servers": { "fake": named_row(fake.port), "boxed": wrapped } }),
+            );
+            let mut stream = connect(&socket);
+            let unknown = open_refused(&mut stream, 1, &open_name("nope"));
+            assert_eq!(unknown.code, ErrorCode::BadPayload, "{unknown:?}");
+            assert!(unknown.message.contains("nope"), "{unknown:?}");
+            let boxed = open_refused(&mut stream, 2, &open_name("boxed"));
+            assert_eq!(boxed.code, ErrorCode::ServiceError, "{boxed:?}");
+            assert!(boxed.message.contains("sandbox"), "{boxed:?}");
+            let both = open_refused(
+                &mut stream,
+                3,
+                &json!({ "name": "fake", "server": {} }).to_string(),
+            );
+            assert_eq!(both.code, ErrorCode::BadPayload, "{both:?}");
+            assert!(fake.log.lock().unwrap().is_empty(), "這三次都不該連線");
+        }
+
+        #[test]
+        fn 憑證由宿主從受管檔讀_沒有的名字以憑證名報錯_改了檔下一次_open_就用新的() {
+            let fake = fake(&["a"]);
+            let creds = credentials_file("cred", "version: 1\nrefs:\n  OTHER: other-0123456789\n");
+            let (_host, socket) = composition_only_host_with(
+                "mcp-names-credentials",
+                Role::Composition,
+                json!({ "servers": { "fake": named_row(fake.port) }, "credentials": creds }),
+            );
+            let mut stream = connect(&socket);
+            let missing = open_refused(&mut stream, 1, &open_name("fake"));
+            assert_eq!(missing.code, ErrorCode::ServiceError, "{missing:?}");
+            assert!(missing.message.contains("FAKE_TOKEN"), "{missing:?}");
+            assert!(!missing.message.contains("other-0123456789"), "{missing:?}");
+
+            std::fs::write(
+                &creds,
+                "version: 1\nrefs:\n  FAKE_TOKEN: \"  token-0123456789  \"\n",
+            )
+            .unwrap();
+            assert_eq!(
+                open_with(&mut stream, 2, &open_name("fake"))["tools"][0]["name"],
+                "a"
+            );
+            let log = fake.log.lock().unwrap();
+            let authorization: Vec<_> = log
+                .iter()
+                .filter_map(|r| r.header("authorization"))
+                .collect();
+            assert!(!authorization.is_empty(), "沒送授權 header");
+            assert!(
+                authorization
+                    .iter()
+                    .all(|a| *a == "Bearer token-0123456789"),
+                "{authorization:?}"
+            );
+        }
+
+        #[test]
+        fn 沒帶_mcp_composition_only_時_整列_server_與名字兩條路都通() {
+            let fake = fake(&["a"]);
+            let creds = credentials_file(
+                "both",
+                "version: 1\nrefs:\n  FAKE_TOKEN: token-0123456789\n",
+            );
+            let dir = temp_dir("nhost", "mcp-names-default");
+            let plugins = dir.join("host-plugins.json");
+            let config = json!({
+                "roots": fixture("ca-a.pem"),
+                "servers": { "fake": named_row(fake.port) },
+                "credentials": creds,
+            });
+            std::fs::write(
+                &plugins,
+                json!([{ "name": "mcp", "config": config }]).to_string(),
+            )
+            .unwrap();
+            let socket = dir.join("host.sock");
+            let mut host = HostProc::start_with_plugins(&socket, &plugins);
+            host.grant(me(), TOKEN, Role::Conversation, "a");
+            let mut stream = connect(&socket);
+            assert_eq!(open(&mut stream, 1, fake.port)["tools"][0]["name"], "a");
+            assert_eq!(
+                open_with(&mut stream, 2, &open_name("fake"))["tools"][0]["name"],
+                "a"
+            );
+        }
+
+        #[test]
+        fn 同一條連線反覆被拒_稽核只寫第_1_2_4_8_16_次_每次都照樣回_denied() {
+            let fake = fake(&["a"]);
+            let (mut host, socket) = composition_only_host("mcp-denied-cap", Role::Conversation);
+            let mut stream = connect(&socket);
+            for id in 1..=20 {
+                let refused = open_refused(&mut stream, id, &server(fake.port));
+                assert_eq!(refused.code, ErrorCode::Denied, "第 {id} 次：{refused:?}");
+            }
+            std::thread::sleep(Duration::from_millis(300));
+            let reports = host.reports_so_far();
+            assert_eq!(
+                reports.len(),
+                5,
+                "20 次只該有第 1、2、4、8、16 次的回報：{reports:?}"
+            );
+            assert!(reports
+                .iter()
+                .all(|r| matches!(r, HostReport::Denied { .. })));
+            let mut second = connect(&socket);
+            let again = open_refused(&mut second, 1, &server(fake.port));
+            assert_eq!(again.code, ErrorCode::Denied);
+            std::thread::sleep(Duration::from_millis(300));
+            assert_eq!(
+                host.reports_so_far().len(),
+                1,
+                "新的一條連線從 1 重算，第一次照報"
+            );
         }
 
         #[test]

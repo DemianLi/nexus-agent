@@ -21,13 +21,20 @@ per-thread 的前台與對話行程啟動時的試組都不連線（`mcp-trial-h
 
 ## 插件與服務
 
-`--plugins` 的一列 `{ "name": "mcp", "config": { "roots": <PEM 檔路徑>, "proxy"?: <代理政策> } }`。apply 時讀根憑證、建 HTTP 客戶端、
+`--plugins` 的一列 `{ "name": "mcp", "config": { "roots": <PEM 檔路徑>, "proxy"?: <代理政策>, "servers"?: <名字表>, "credentials"?: <受管憑證檔路徑> } }`。apply 時讀根憑證、建 HTTP 客戶端、
 起橋；expose 服務 `mcp/client`，兩個方法都是串流：
 
 | 方法 | payload | 塊 | 收尾 |
 | --- | --- | --- | --- |
-| `open` | `{ server: <下面〈設定〉的一列>, elicitation?: bool }` | 清單文件 `{"tools":[...],"instructions":"...","warning":...,"hidden":bool}` 切成的字串塊，再一塊 `{"ready":{"chunks":n,"bytes":b}}`；之後工具要藏或放回來時送 `{"state":{"hidden":bool}}`，還沒送出去的只留最新的值 | 不收尾：一直掛著當綁定，取消或斷線時放掉 |
+| `open` | `{ server: <下面〈設定〉的一列> 或 name: <servers 表裡的名字>, elicitation?: bool }`（兩個只能給一個） | 清單文件 `{"tools":[...],"instructions":"...","warning":...,"hidden":bool}` 切成的字串塊，再一塊 `{"ready":{"chunks":n,"bytes":b}}`；之後工具要藏或放回來時送 `{"state":{"hidden":bool}}`，還沒送出去的只留最新的值 | 不收尾：一直掛著當綁定，取消或斷線時放掉 |
 | `call` | `{ open: <同一條連線上 open 的呼叫編號>, method, params: <JSON 文字> }` | server 回的結果切成的字串塊 | `{"chunks":n,"bytes":b}` |
+
+**只收名字（`servers` 表，#2699）**：`open{ name }` 由宿主查 `servers` 表，組合行程送不進任意的 command、網址或憑證。表是 `名字 → { server: <範本>, wrap?: "sandbox" | "guard" }`，名字照 `serverName` 的規則。
+
+- 範本是〈設定〉那一列的成品形狀，只差憑證：`connection.headers.<名字>` 與 `connection.env.<名字>` 的值可以寫成 `{ credential: <名字>, prefix?: <前綴> }`（`prefix` 只有 header 有）。範本不收 `credentialHeaders`／`credentialEnv`：哪幾個是憑證由這個引用決定，不由送的人說。
+- 憑證在 `open` 當下才代入，值只取自 `credentials` 指的受管憑證檔（`credentials::Store`，同 serve 讀的那份格式與權限規則），**不讀環境變數**：TS 那邊憑證還能來自啟動環境與 `.env`，走名字的路徑上沒寫進受管檔的憑證，`open` 回指名那把憑證的錯，不悄悄換個來源。換憑證或改檔，下一次 `open` 就生效。代入後修頭尾空白、照 `redact::check_value` 檢查，成品交給**同一個** `Server::parse`：遮蔽器收哪些秘密、形狀檢查與池的鍵只有那一處。
+- 標了 `wrap` 的列（宣告了沙箱或守衛包裝）與範本形狀不對的列，在表裡是不能用：建表時印一行警告，插件照常起來；`open` 回 `service_error`，訊息指名那一列與原因，不連線。包裝還在對話行程那邊，搬進宿主歸 #2699 的下一步。名字不在表裡回 `bad_payload`。
+- 宿主帶 `--mcp-composition-only` 時，宿主在 `mcp` 那一列的設定補上 `namesOnly: true`（只有這個旗標一個來源，清單檔寫什麼都蓋掉）：整列 `server` 一律回 `bad_payload`。不帶（出貨預設）時兩條路都通，表是空的也行。
 
 **這一格是 JSON 文字**：`params`、清單文件、結果都是 JSON 序列化成的字串，不是宿主框裡的巢狀值。宿主的框有巢狀層數與大小上限，
 MCP 的酬載不受它們限，所以過橋時一律是文字，拼回之後由對話行程自己解。
