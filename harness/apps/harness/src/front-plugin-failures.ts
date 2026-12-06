@@ -1,5 +1,5 @@
 /**
- * per-thread 的「掛不上的列」與「插件自己停用」回前台：對話行程不寫變更紀錄（home 根目錄不是它的寫根），
+ * per-thread 的「掛不上的列」與「插件自己停用」回前台：對話行程不寫變更紀錄，
  * 發現了就推給前台，前台自己的 `plugin-failure-recorder` 記。
  *
  * - **對話行程這一側**（{@link PluginFailureOutbox}）：頂替 {@link FailureRecorder}。每一筆帶這個行程的 `boot` 與遞增的 `seq`，
@@ -10,10 +10,6 @@
  * - **等回條**：{@link PluginFailureOutbox.flush} 在前台接著的時候等留著的都有回條，上限 {@link PLUGIN_FAILURE_ACK_WAIT_MS}；
  *   逾時只記一行日誌、不 reject。**前台沒接著就不等**：綁定時那一次組裝（續接已有的 thread）發生在送 `bound` 之前，前台這時還沒有
  *   `up`、不可能回條；那一筆留著，接上之後補送。
- * - **無條件開**：不像 `turn-failures`，不看指標開不開。
- * - **信任界線**：葉子送來的只當線索。收到之後交給的 handler 要自己對前台那份清單核，見 `serve-run.ts`。
- * - **漏的**：行程在推出去之前就死掉的那一筆（留著的只活在那個行程的記憶體）。前台收到 `down` 時另外重讀一次清單補記
- *   （{@link FrontPluginFailures.downWith}）。
  * - **原因原文**可能引到設定值：只走 0700 目錄裡的 socket，不進日誌。
  *
  * @module
@@ -25,14 +21,15 @@ import { decodeSseData } from '@nexus/wire';
 
 import { RECONNECT_MS, refusedResponse } from './front-forward.js';
 import type { FrontForwarder } from './front-forward.js';
+import { FAILURE_RECORD_WAIT_MS } from './plugin-failure-recorder.js';
 import type { FailedRow, FailureRecorder, SelfDisabledRow } from './plugin-failure-recorder.js';
 import type { FailureDiscovery } from './plugin-journal.js';
 import type { DeathCause } from './supervisor-protocol.js';
 import type { ThreadPluginReader } from './thread-plugin-list.js';
 import { internalThreadPath } from './wire-handler.js';
 
-/** 對話行程等前台回條的上限，同今天等鎖的上限（`plugin-failure-recorder.ts` 的 `FAILURE_RECORD_WAIT_MS`）。 */
-export const PLUGIN_FAILURE_ACK_WAIT_MS = 2000;
+/** 對話行程等前台回條的上限。 */
+export const PLUGIN_FAILURE_ACK_WAIT_MS = FAILURE_RECORD_WAIT_MS;
 
 /** 留著等回條的上限：前台一直不接時不讓記憶體無限長。滿了丟最舊的。 */
 export const PLUGIN_FAILURE_MAX_PENDING = 256;
@@ -49,7 +46,6 @@ const MAX_SELF_DISABLED_KEYS = 1024;
 const STAGES = ['module', 'config', 'apply', 'requires'] as const;
 const DISCOVERIES = ['startup', 'reread', 'thread-assembly'] as const;
 
-/** 線上的一框。 */
 export type PluginFailureFrame =
   | {
       readonly boot: string;
@@ -109,9 +105,7 @@ export interface PluginFailureOutboxOptions {
   readonly warn: (line: string) => void;
 }
 
-/** 對話行程這一側：頂替 {@link FailureRecorder}，把紀錄交給前台。 */
 export class PluginFailureOutbox implements FailureRecorder {
-  /** 這個行程的身分：前台去重的鍵的前半。 */
   readonly boot = randomUUID();
   readonly #waitMs: number;
   readonly #maxPending: number;
@@ -271,7 +265,6 @@ export interface FrontPluginFailuresOptions {
   readonly warn?: (message: string) => void;
 }
 
-/** 前台這一側：跟著監督行程的 `up`／`down`，每個對話行程接一條線。沒接上 handler 之前不開線。 */
 export class FrontPluginFailures {
   readonly #forwarder: FrontForwarder;
   readonly #warn: (message: string) => void;
@@ -293,10 +286,7 @@ export class FrontPluginFailures {
     for (const [threadId, socket] of this.#sockets) this.#open(threadId, socket);
   }
 
-  /**
-   * 對話行程結束了，通知這一支（不分死因都叫；要不要做事由它判）。對話行程走了、留著的只活在它的記憶體，
-   * 那一筆送不出來：前台在這裡重讀清單補記。
-   */
+  /** 對話行程結束了，通知這一支（不分死因都叫；要不要做事由它判）。 */
   downWith(onDown: (threadId: string, cause: DeathCause) => void): void {
     this.#onDown = onDown;
   }

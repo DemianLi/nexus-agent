@@ -115,7 +115,7 @@ export interface ResolveSessionHeaderMetadataOptions {
   readonly workspace?: string;
   readonly cwd: string;
   /**
-   * 鍵歸前台建，這個呼叫端（對話行程）只讀、不建：home 根目錄不是它的寫根。鍵檔還不在就每 {@link KEY_POLL_MS} 看一次、
+   * 鍵歸前台建，這個呼叫端（對話行程）只讀、不建。鍵檔還不在就每 {@link KEY_POLL_MS} 看一次、
    * 最多等 {@link KEY_WAIT_MS}（前台起動時才建，預熱的對話行程可能比它先起來）；等不到就當讀不到。
    */
   readonly readOnlyKey?: boolean;

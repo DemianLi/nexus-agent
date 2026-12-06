@@ -158,7 +158,7 @@ export interface ThreadPluginReader {
   read(): Promise<ThreadPluginList>;
   /**
    * 前台自己清單上的列（列 id → 模組名）：啟動那一份、最近一次重讀、與現在重讀一次的聯集，掉了的列也算。
-   * 認對話行程回報的列用（`front-plugin-failures.ts` 的 `wireFrontPluginFailures`）；重讀不動快照、不記紀錄、不講警告。
+   * 認對話行程回報的列用（`front-plugin-failures.ts` 的 `wireFrontPluginFailures`）；重讀不動快照、不講警告。
    */
   knownRows(): Promise<ReadonlyMap<string, string>>;
   /**

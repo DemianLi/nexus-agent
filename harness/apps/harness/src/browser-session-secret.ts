@@ -131,7 +131,7 @@ export async function loadOrCreateHomeSecret(home: string, role: HomeSecretRole)
 }
 
 /**
- * 讀 home 底下的一把密鑰，**不建**：給寫不到 home 根目錄的呼叫端（核心級寫限制底下的對話行程），建檔歸前台。
+ * 讀 home 底下的一把密鑰，**不建**。
  *
  * @param home - harness home。
  * @returns 密鑰；檔案不在回 `undefined`。

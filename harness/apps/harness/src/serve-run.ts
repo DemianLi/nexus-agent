@@ -1018,7 +1018,6 @@ async function startUnderHomeLock(
   let running: RunningServe;
   let failureRecorder: FailureRecorder | undefined;
   try {
-    // **對話行程不寫變更紀錄**（home 根目錄不是它的寫根）：記的事交給前台代記（`front-plugin-failures.ts`）。
     const pluginFailureOutbox =
       options.conversation === undefined
         ? undefined
@@ -1126,8 +1125,7 @@ async function startServer(
   // **serve 多疊一層專屬的出貨清單**（`cordis.serve.yml`）：每一輪改了哪些檔那一列只在這裡。
   //
   // **清單的第二層是變更紀錄**：讀清單之前先確保紀錄在。建檔那一步在鎖裡做，serve 與 CLI 同時第一次啟動只會建一次
-  // （`plugin-config.ts` 的 `prepareJournal`）。
-  // 建檔歸前台：對話行程寫不到 home 根目錄，紀錄檔不在就是沒有這一層（讀端本來就這樣處理）。
+  // （`plugin-config.ts` 的 `prepareJournal`）；對話行程不建，由前台建。
   if (options.conversation === undefined) await prepareJournal({ env });
   // **插件自己停用了自己也記一筆**：Loader 自我停用那一格的呼叫點發的事件，由樹轉進來；只記不折，閃動由樹的記憶止住。
   root.tree.onSelfDisable = (event) => failureRecorder.noteSelfDisabled(event);

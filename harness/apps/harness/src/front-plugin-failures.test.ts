@@ -27,7 +27,6 @@ const ROW = {
   message: '載不進來',
 } as const;
 
-/** 假的對話行程：`plugin-failures` 接真的 {@link PluginFailureOutbox}；`failAcks` 個回條回 500。 */
 async function conversation(
   threadId: string,
   options: { waitMs?: number; maxPending?: number } = {},
