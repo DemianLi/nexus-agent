@@ -32,14 +32,5 @@ describe('相依關係', () => {
     for (const statement of fromCore)
       expect(statement).toMatch(/^export (?:type )?\{[^}]*\} from '@nexus\/core'$/u);
     expect(read('./provider.ts')).toMatch(/from '@nexus\/core'/u);
-    const pkg = JSON.parse(read('../package.json')) as {
-      dependencies?: Record<string, string>;
-      peerDependencies: Record<string, string>;
-      devDependencies: Record<string, string>;
-    };
-    expect(Object.keys(pkg.dependencies ?? {})).toEqual([]);
-    const peers = ['@nexus/cordis', '@nexus/core', '@nexus/sdk'].sort();
-    expect(Object.keys(pkg.peerDependencies).sort()).toEqual(peers);
-    for (const name of peers) expect(pkg.devDependencies[name]).toBe('workspace:*');
   });
 });

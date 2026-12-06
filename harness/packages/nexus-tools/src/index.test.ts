@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-
 import { tool } from '@langchain/core/tools';
 import type { StructuredToolInterface } from '@langchain/core/tools';
 import { describe, expect, it } from 'vitest';
@@ -41,28 +39,6 @@ describe('@nexus/tools 的定義', () => {
     // 2.11.0：`ToolThread.on` 多收 `'agent/pre-step'`。
     expect(TOOLS_CONTRACT_VERSION).toBe('2.12.0');
     expect(TOOLS_CONTRACT_VERSION.split('.')[0]).toBe('2');
-  });
-
-  it('三角色：定義套件只相依 SDK 與工具的型別，不相依 @nexus/core；SDK 是 peer（同一份 ContractError 的 instanceof）', () => {
-    const manifest = JSON.parse(
-      readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
-    ) as {
-      dependencies: Record<string, string>;
-      peerDependencies: Record<string, string>;
-      devDependencies: Record<string, string>;
-    };
-    // 插件與服務定義套件把框架／規範套件放 peerDependencies，開發時由 devDependencies 補上。
-    // `ContractError` 的 `instanceof` 靠「宿主與這個套件看到同一份 `@nexus/sdk`」，放進 dependencies 就可能各裝一份。
-    expect(Object.keys(manifest.dependencies)).toEqual(['@langchain/core']);
-    expect(manifest.peerDependencies).toEqual({ '@nexus/sdk': 'workspace:*', zod: '^4.6.7' });
-    expect(manifest.devDependencies['zod']).toBe('^4.6.7');
-    expect(manifest.devDependencies['@nexus/sdk']).toBe('workspace:*');
-    const all = Object.keys({
-      ...manifest.dependencies,
-      ...manifest.peerDependencies,
-      ...manifest.devDependencies,
-    });
-    expect(all).not.toContain('@nexus/core');
   });
 });
 

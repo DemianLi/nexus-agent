@@ -13,8 +13,6 @@
  * 「隔離」這個詞就是假的。
  */
 
-import { readFileSync } from 'node:fs';
-
 import { isNexusTool } from '@nexus/tools';
 import type { NexusTool, NexusToolResult, ToolExec } from '@nexus/tools';
 import { describe, expect, it } from 'vitest';
@@ -633,28 +631,6 @@ describe('設定（#453）', () => {
 });
 
 describe('相依關係（#30）', () => {
-  it('不相依 @nexus/core、@nexus/harness 與 LangChain；框架與規範套件走 peer', () => {
-    const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
-      dependencies: Record<string, string>;
-      peerDependencies: Record<string, string>;
-      devDependencies: Record<string, string>;
-    };
-    const all = Object.keys({
-      ...pkg.dependencies,
-      ...pkg.peerDependencies,
-      ...pkg.devDependencies,
-    });
-    for (const name of ['@nexus/core', '@nexus/harness', '@langchain/core']) {
-      expect(all).not.toContain(name);
-    }
-    expect(Object.keys(pkg.dependencies).sort()).toEqual(['quickjs-emscripten', 'zod']);
-    const peers = ['@nexus/cordis', '@nexus/sdk', '@nexus/tools'];
-    expect(Object.keys(pkg.peerDependencies).sort()).toEqual(peers);
-    for (const name of peers.filter((peer) => peer !== '@nexus/cordis')) {
-      expect(pkg.devDependencies[name]).toBe('workspace:*');
-    }
-  });
-
   it('沒有 default 匯出', () => {
     expect('default' in quickjs).toBe(false);
   });

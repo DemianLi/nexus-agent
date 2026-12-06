@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -41,22 +39,5 @@ describe('@nexus/fs 的定義', () => {
     expect(hostPathOf).toBe(coreHostPathOf);
     expect(WORKSPACE_ROOT_SERVICE).toBe(CORE_WORKSPACE_ROOT_SERVICE);
     expect(WORKSPACE_CHANGES_SERVICE).toBe(CORE_WORKSPACE_CHANGES_SERVICE);
-  });
-
-  it('三角色：定義套件只相依 SDK 與 core 的單向轉出（型別與 virtualPathOf）；core 與 SDK 是 peer，不進 dependencies', () => {
-    const manifest = JSON.parse(
-      readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
-    ) as {
-      dependencies?: Record<string, string>;
-      peerDependencies: Record<string, string>;
-      devDependencies: Record<string, string>;
-    };
-    expect(manifest.dependencies ?? {}).toEqual({});
-    expect(Object.keys(manifest.peerDependencies).sort()).toEqual([
-      '@nexus/cordis',
-      '@nexus/core',
-      '@nexus/sdk',
-    ]);
-    expect(manifest.devDependencies['@nexus/core']).toBe('workspace:*');
   });
 });

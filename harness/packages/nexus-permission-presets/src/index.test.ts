@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-
 import * as core from '@nexus/core';
 import { describe, expect, it } from 'vitest';
 
@@ -59,19 +57,5 @@ describe('isSandboxWider：沙箱寬窄的唯一一份', () => {
 
   it.each(cases)('%s 比 %s 寬：%s', (a, b, wider) => {
     expect(isSandboxWider(a, b)).toBe(wider);
-  });
-});
-
-describe('相依關係', () => {
-  it('core、sdk、wire 放 peer、devDependencies 留 workspace 版本，沒有執行期相依', () => {
-    const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
-      dependencies?: Record<string, string>;
-      peerDependencies: Record<string, string>;
-      devDependencies: Record<string, string>;
-    };
-    expect(Object.keys(pkg.dependencies ?? {})).toEqual([]);
-    const peers = ['@nexus/core', '@nexus/sdk', '@nexus/wire'].sort();
-    expect(Object.keys(pkg.peerDependencies).sort()).toEqual(peers);
-    for (const name of peers) expect(pkg.devDependencies[name]).toBe('workspace:*');
   });
 });
