@@ -60,54 +60,22 @@
 import { isDeepStrictEqual } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
-import type { StructuredToolInterface } from '@langchain/core/tools';
 import type { ApprovalChannel } from '@nexus/approval-channel';
-import type { CommandEntry } from '@nexus/commands/provider';
-import {
-  assertLoadableMemoryPath,
-  checkpointSession,
-  concludeTurn,
-  SESSION_TELEMETRY_SERVICE,
-  WORKSPACE_CHANGES_SERVICE,
-} from '@nexus/core';
-import type {
-  CommandDefinition,
-  EventName,
-  EventRegistrationPoint,
-  Events,
-  FsService,
-  ProjectionUnit,
-  SessionLog,
-  SessionLookup,
-  SessionStore,
-} from '@nexus/core';
+import { concludeTurn } from '@nexus/core';
+import type { EventName, Events, FsService, SessionLookup, SessionStore } from '@nexus/core';
 import { Context } from '@nexus/cordis';
 import type { Message } from '@nexus/cordis';
 import Include from '@nexus/cordis-plugin-include';
 import Loader from '@nexus/cordis-plugin-loader';
 import type { EntryOptions } from '@nexus/cordis-plugin-loader';
-import type { ProjectionEntry } from '@nexus/projections/provider';
-import { feedbackToken } from '@nexus/feedback';
-import { goalsToken } from '@nexus/goal';
-import { SANDBOX_MODE_SERVICE_RANGE, sandboxModeToken } from '@nexus/fs';
-import { permissionPresetsToken } from '@nexus/permission-presets';
-import { ContractError, FIBER_STATE, missingServices } from '@nexus/sdk';
-import { defineToken } from '@nexus/sdk';
-import type { Contract, Manifest, ServiceToken } from '@nexus/sdk';
 import type { FsLookup } from '@nexus/fs';
+import { ContractError, FIBER_STATE, missingServices } from '@nexus/sdk';
+import type { ServiceToken } from '@nexus/sdk';
 import { systemPromptToken } from '@nexus/system-prompt';
 import type { SystemPrompt, SystemPromptAssembly } from '@nexus/system-prompt';
-import type { SkillSourceEntry } from '@nexus/skills/provider';
-import type { ToolGate, ToolGateEntry } from '@nexus/tools/provider';
-import type { ToolRegisterOptions } from '@nexus/tools';
-import type { ToolEntry } from '@nexus/tools/provider';
-import semver from 'semver';
 
-import { langChainToolOf } from '@nexus/tool-adapter';
-import { declarationSignature, normalizedConfig } from './plugin-row-state.js';
-import { KERNEL_DURABLE_HOST_SERVICES, kernelRowOf } from './kernel-tree.js';
-import type { KernelHostService, KernelRow } from './kernel-tree.js';
 import { BUILTIN_ROW_IDS } from './builtin-rows.js';
+import type { BuiltinRowId } from './builtin-rows.js';
 import {
   createAgentLoopProvider,
   createApprovalChannelProvider,
@@ -119,41 +87,46 @@ import {
   createSkillSourcesProvider,
   createToolsProvider,
 } from './cordis-registries.js';
-import type {
-  AgentLoopProviderHandle,
-  CommandsProviderHandle,
-  ProjectionsProviderHandle,
-  SessionLookupProviderHandle,
-  ToolsProviderHandle,
-} from './cordis-registries.js';
-import type { BuiltinRowId } from './builtin-rows.js';
-import type {
-  HostService,
-  RowContributions,
-  SubscriptionContribution,
-} from './plugin-contributions.js';
-import { ThreadSessions } from './thread-sessions.js';
-import { installV2Adapter } from './v2-adapter.js';
-import type { V2EventHost } from './v2-adapter.js';
+import { asTreeModule } from './cordis-system-prompt.js';
 import {
   assertInterceptGranted,
   DEFAULT_EVENT_INTERCEPT_GRANTS,
 } from './event-intercept-grants.js';
 import type { EventInterceptGrants } from './event-intercept-grants.js';
+import type {
+  HostService,
+  RowContributions,
+  SubscriptionContribution,
+} from './plugin-contributions.js';
+import {
+  activeVerdict,
+  assertNoJsExpr,
+  checkpointThread,
+  HOST_SERVICES,
+  hostRangeProblem,
+  INCLUDE_ROW_ID,
+  KernelSubscription,
+  PluginTreeError,
+  snapshotOfVerdicts,
+  SYSTEM_PROMPT_SERVICE_RANGE,
+  treeId,
+} from './plugin-host.js';
+import type {
+  FunctionPluginHost,
+  FunctionPluginModule,
+  HostRegistries,
+  RowVerdict,
+  SelfDisableEvent,
+  TreeInput,
+  TreeRowInput,
+  TreeSnapshot,
+} from './plugin-host.js';
+import { declarationSignature, normalizedConfig } from './plugin-row-state.js';
 import { DEFAULT_THREAD_SERVICE_GRANTS, deniedThreadServices } from './thread-service-grants.js';
-import { tightenOnlyGate } from './tighten-only-gate.js';
-import { DEFAULT_TOOL_GATE_GRANTS } from './tool-gate-grants.js';
-import type { ToolGateGrants } from './tool-gate-grants.js';
 import type { ThreadServiceGrants } from './thread-service-grants.js';
-
-declare const authorized: unique symbol;
-
-function gateOf(entry: ToolGateEntry): ToolGate {
-  return entry.ruleSet === undefined ? { listener: entry.listener } : { ruleSet: entry.ruleSet };
-}
-
-/** 查過授權、改成只能更嚴的閘門；只有 {@link PluginTree.authorizeKernelGate} 造得出來。 */
-export type AuthorizedGate = ToolGate & { readonly [authorized]: true };
+import { ThreadSessions } from './thread-sessions.js';
+import { installV2Adapter } from './v2-adapter.js';
+import type { V2EventHost } from './v2-adapter.js';
 
 /** 工具登記處那一列的 id。 */
 export const TOOLS_ROW_ID = 'tools' satisfies BuiltinRowId;
@@ -185,234 +158,6 @@ export const PRE_STEP_ROW_ID = 'pre-step' satisfies BuiltinRowId;
 /** 落盤確認那一列的 id（#1606）。 */
 export const SESSION_DURABILITY_ROW_ID = 'session-durability';
 
-/** Include 那一列的 id。 */
-export const INCLUDE_ROW_ID = 'include';
-
-/**
- * 宿主從樹上讀的服務的契約範圍（#1456 Q2 (a)）：**插件提供、宿主消費**的那一類。
- *
- * 前面的接縫都是插件消費宿主的服務，範圍寫在插件的 `inject` 裡，由 Cordis 在消費者 fiber 注入時檢查
- * （`ContractService` 的 `[Service.check]`）。這一類反過來，宿主從 root 讀，**沒有 fiber，那道檢查不會發生**——所以宿主自己
- * 在取的那一處比：範圍寫在這裡，取定義套件契約版本的主版號。不合就判**提供者那一列**掉（`stage: 'requires'`），
- * 訊息的消費者寫「宿主」，指名提供者與兩個版本。
- */
-export const FEEDBACK_SERVICE_RANGE = '^2.0.0';
-
-/**
- * `goals` 服務的契約範圍（#1486 Q3 (a)）：跟 {@link FEEDBACK_SERVICE_RANGE} 同一類——插件提供、宿主消費，折進這條 thread 的
- * `registry.services`。**它不是 #1477 條件 2 那一類**（活的 `systemPrompt` 不准折進去，因為它的段會跨 thread 越疊越多）：`goals` 的狀態是
- * 逐份 root 日誌（`WeakMap<SessionLog, GoalService>`），折進每條 thread 的是同一份服務、問的是各自的日誌；相容層的插件拿得到它，
- * 拿任何日誌去問都只是建出（或取到）那份日誌自己的一份，不會互相疊加。契約寫明只收 root 日誌。
- * `^1.1.0`：宿主從 `1.1.0` 起訂 `onActivationChanged`（續行授權送上下行，#1575 N0376）。
- */
-export const GOALS_SERVICE_RANGE = '^1.1.0';
-
-/**
- * `permissionPresets` 服務的契約範圍（#1491 Q3 (a)）：跟 {@link FEEDBACK_SERVICE_RANGE} 同一類——插件提供、宿主消費，折進這條 thread 的
- * `registry.services`。宿主組一條 thread 時叫它的 `start`（純函式：不碰日誌也不碰控制器）拿起始值與這條 thread 的目錄。
- */
-export const PERMISSION_PRESETS_SERVICE_RANGE = '^1.2.0';
-
-export const SESSION_TELEMETRY_SERVICE_RANGE = '^1.0.0';
-
-const sessionTelemetryToken: ServiceToken<unknown> = defineToken<unknown>(
-  SESSION_TELEMETRY_SERVICE,
-  '1.0.0',
-);
-
-const WORKSPACE_CHANGES_SERVICE_RANGE = '^1.0.0';
-
-const workspaceChangesToken: ServiceToken<unknown> = defineToken<unknown>(
-  WORKSPACE_CHANGES_SERVICE,
-  '1.0.0',
-);
-
-/** 宿主取的每一個服務：token 與範圍。加一個「插件提供、宿主消費」的服務就在這裡多一格。 */
-const HOST_SERVICES: readonly { readonly token: ServiceToken<unknown>; readonly range: string }[] =
-  [
-    { token: feedbackToken as ServiceToken<unknown>, range: FEEDBACK_SERVICE_RANGE },
-    { token: goalsToken as ServiceToken<unknown>, range: GOALS_SERVICE_RANGE },
-    {
-      token: permissionPresetsToken as ServiceToken<unknown>,
-      range: PERMISSION_PRESETS_SERVICE_RANGE,
-    },
-    { token: sessionTelemetryToken, range: SESSION_TELEMETRY_SERVICE_RANGE },
-    { token: sandboxModeToken as ServiceToken<unknown>, range: SANDBOX_MODE_SERVICE_RANGE },
-    { token: workspaceChangesToken, range: WORKSPACE_CHANGES_SERVICE_RANGE },
-  ];
-
-/**
- * `systemPrompt` 服務的契約範圍（#1477）。它**不在 {@link HOST_SERVICES} 裡**：那一類的值是活的 proxy、整個折進這條 thread 的
- * `registry.services`（`registerFolded` 自動 `provide`）；`systemPrompt` 不准這樣——相容層的插件拿到行程級的活服務就能呼叫 `section()`，
- * 段會跨 thread 越疊越多。宿主改在 {@link PluginTree} 的臨界區裡 `assemble()` 一次，只留**資料**（快照）。
- */
-export const SYSTEM_PROMPT_SERVICE_RANGE = '^1.0.0';
-
-interface AdoptedService {
-  readonly source: string;
-  readonly name: string;
-  readonly version: string;
-  readonly value: object;
-}
-
-class KernelSubscription<K extends EventName> implements SubscriptionContribution {
-  readonly #attached = new Set<() => void>();
-  #released = false;
-
-  constructor(
-    readonly source: string,
-    readonly name: K,
-    private readonly listener: Events[K],
-  ) {}
-
-  attach(events: EventRegistrationPoint): () => void {
-    if (this.#released) return () => undefined;
-    const undo = events.on(this.name, this.listener);
-    this.#attached.add(undo);
-    return () => {
-      this.#attached.delete(undo);
-      undo();
-    };
-  }
-
-  release(): void {
-    this.#released = true;
-    for (const undo of this.#attached) undo();
-    this.#attached.clear();
-  }
-}
-
-/**
- * 從樹上讀一個服務的歸屬與契約版本。**`strict` 預設**：只認 ACTIVE 的提供者，列掉了或卸載了就是 `undefined`。
- * 讀不出字串型的 `provider` 與 `contractVersion` 的不是契約服務，不認。
- */
-function readHostService(
-  root: Context,
-  token: ServiceToken<unknown>,
-  adopted: readonly AdoptedService[],
-): { value: unknown; provider: string; version: string } | undefined {
-  const kernel = adopted.find((service) => service.name === token.name);
-  if (kernel !== undefined) {
-    return { value: kernel.value, provider: kernel.source, version: kernel.version };
-  }
-  const value = root.get(token.name) as
-    { readonly provider?: unknown; readonly contractVersion?: unknown } | undefined;
-  if (value === undefined || value === null) return undefined;
-  const { provider, contractVersion } = value;
-  if (typeof provider !== 'string' || typeof contractVersion !== 'string') return undefined;
-  return { value, provider, version: contractVersion };
-}
-
-/** 契約版本不在宿主要的範圍裡時的訊息；沒有問題回 `undefined`。 */
-function hostRangeProblem(
-  token: ServiceToken<unknown>,
-  range: string,
-  provider: string,
-  version: string,
-): string | undefined {
-  if (semver.satisfies(version, range)) return undefined;
-  return `宿主要的服務 ${token.name} 是 ${range}，${provider} 提供的是 ${version}`;
-}
-
-/** Include 底下每一列 id 的前綴（上游 Include 的命名空間規則）。 */
-const NAMESPACE = `${INCLUDE_ROW_ID}:`;
-
-/** 一顆函式插件模組：有 `manifest` 具名匯出。 */
-export interface FunctionPluginModule {
-  readonly name?: unknown;
-  readonly manifest: unknown;
-  readonly [key: string]: unknown;
-}
-
-/**
- * 這個模組是不是樹上的函式插件。
- *
- * **這是唯一的判別式**：`resolveEntryModule` 用它決定一列走橋接還是走 `NexusPlugin`，Include 的允許名單
- * （`only`）是從走橋接的那幾列算出來的，所以兩邊不會漂移。判別看的是「有沒有 `manifest` 具名匯出」，不看 default：
- * 函式插件不能有 default（一致性套件的 `export-form` 格），所以有 `manifest` 又有 default 的模組是寫壞的函式插件，
- * 該報的是 manifest／匯出形式的錯，不是把它當 `NexusPlugin` 悄悄掛上。
- *
- * @param namespace - `import()` 回來的模組命名空間。
- */
-export function isFunctionPluginModule(namespace: unknown): namespace is FunctionPluginModule {
-  if (typeof namespace !== 'object' || namespace === null) return false;
-  return (namespace as { manifest?: unknown }).manifest !== undefined;
-}
-
-/** 一列要上樹的：相容層解析後的 id、模組名、最終宣告。 */
-export interface TreeRowInput {
-  /** 相容層解析後的列 id（補過號）。樹上那一列是 `include:<id>`。 */
-  readonly id: string;
-  /** 模組 specifier，即那一列的 `name`；Include 的允許名單比它。 */
-  readonly module: string;
-  /** 相容層疊完之後這一列是停用的（含設定驗不過被標成停用）。 */
-  readonly disabled: boolean;
-  /** 相容層疊完之後這一列的 `config`（原始的，沒驗過）。 */
-  readonly config: unknown;
-  /**
-   * 這一列的 manifest 宣告提供的服務名（`provides[].token`）。宿主據此知道「這一列**應該**提供 `systemPrompt`」：它 `active` 卻取不到
-   * 服務，是這一列掉了（#1477 PM 更正 3），不是「沒有服務所以不掛」。
-   */
-  readonly provides: readonly string[];
-  /**
-   * 這一列插件的契約（遷移期的暫時欄位，設計 9.3）。省略當 `v1-cordis`。**組合模式下**（{@link PluginTree.hostKernel}）`v2` 的列不進 Loader，
-   * 改經 {@link KernelSink} 送進內核；**一般模式**（single）沒有內核，`v2` 的列判成 `dropped`。
-   */
-  readonly contract?: Contract;
-  /** `v2` 的列要給內核的 manifest（依賴從它的 `consumes` 來）。`contract` 是 `v2` 時要有。 */
-  readonly manifest?: Manifest;
-  /** `v2` 的列的模組命名空間（`import()` 回來的那一份，相容層載入時已經驗過）：葉子照清單從這裡取入口，不另外 `import()`。 */
-  readonly leafModule?: unknown;
-}
-
-/**
- * 組合行程那一側的出口：把這一份清單上 `v2` 的列整份交進內核的 `commit`，提交完成（切換成功）才回；被拒或沒能穩定就拋，
- * 訊息是內核的原因。提交是整棵原子的：一列沒起來，同一次裡的每一列都退回。
- */
-export interface KernelSink {
-  /** `host` 是這一次清單上才有的宿主服務（{@link KERNEL_DURABLE_HOST_SERVICES}），跟列一起是整份期望：沒帶到的撤掉。 */
-  commit(rows: readonly KernelRow[], host: readonly KernelHostService[]): Promise<void>;
-}
-
-/** 交給樹的一份輸入。 */
-export interface TreeInput {
-  /** 出貨 `cordis.yml` 的絕對路徑；Include 讀它。 */
-  readonly shipped: string;
-  /** 推給 Include 的 patch，已過濾、已補 id、已補 `config: {}`。 */
-  readonly patches: readonly Record<string, unknown>[];
-  /** 這一份清單上走橋接的每一列。 */
-  readonly rows: readonly TreeRowInput[];
-  /**
-   * 這一份清單掛著落盤（`session-persistence` 那一列啟用著；#1606）。**樹在推給 Include 之前**據它掛上或拿掉
-   * `session-durability` 那一列：feedback 這種要它的列在同一次收斂裡就判定好，不會先判成等不到服務。省略即沒掛。
-   */
-  readonly durable?: boolean;
-}
-
-/** 一列在樹上的結果。 */
-export type RowVerdict =
-  | ({ readonly kind: 'active' } & RowContributions)
-  | { readonly kind: 'off' }
-  | {
-      readonly kind: 'dropped';
-      /** 對到 `startup-audit.ts` 的 stage：FAILED／缺席是 `apply`，PENDING（缺服務、契約不相容）是 `requires`。 */
-      readonly stage: 'apply' | 'requires';
-      readonly message: string;
-    };
-
-/** 一次同步之後每一列的結果。 */
-export interface TreeSnapshot {
-  verdict(id: string): RowVerdict;
-}
-
-/** 推不上樹：Include 起不來，或清單裡有樹不收的東西。整份的錯，不是某一列的。 */
-export class PluginTreeError extends Error {
-  constructor(message: string, options?: { cause?: unknown }) {
-    super(message, options);
-    this.name = 'PluginTreeError';
-  }
-}
-
 /**
  * 樹上裸 specifier（`@nexus/plugin-echo`）的解析：錨在這個檔所在的專案（`harness/apps/harness`），跟 Loader 預設的輔助檔
  * 錨在 `cordis.yml` 所在目錄是同一個專案。**給了它 Loader 就不在安裝樹裡寫 `.cordis/{.gitignore,resolve.mjs}`**
@@ -421,53 +166,20 @@ export class PluginTreeError extends Error {
  */
 const resolveBareSpecifier = (specifier: string): string => import.meta.resolve(specifier);
 
-const treeId = (id: string): string => `${NAMESPACE}${id}`;
-
 /**
- * 樹上帶 `__jsExpr` 的物件會被 Loader 的 `interpolate` 當 JavaScript `eval` 掉（`harness/vendor/loader/src/config/utils.ts`），
- * 而設定來自變更紀錄與 `--patch`：寫入口的使用者、部署端都不該有「經設定檔執行任意程式」的路。
- *
- * 三個地方各擋一次：相容層讀清單時掃走橋接那幾列的最終 `config`（寫入前驗證走同一條，所以寫入口當場擋下、
- * 不會把會讓之後每次啟動都失敗的東西寫進紀錄）；推上樹之前再把整份 patch 掃一遍，是「演算法對不上」時的後盾；
- * 第三道在 vendor 的 Include：它讀完出貨檔、疊完 patch、交給 Loader 之前，掃那份真正會被 eval 的樹（`harness/vendor/README.md`
- * 本地修改第 11 條，#1461）。rc.11 起 Loader 連 `disabled` 都會 eval，而出貨檔那一列不經 patch，前兩道看不到它。
- *
- * @param value - 要掃的東西（設定或 patch）。
- * @param where - 訊息裡怎麼稱呼它的位置。
- * @returns 第一個帶 `__jsExpr` 的位置；沒有就是 `undefined`。
+ * 從樹上讀一個服務的歸屬與契約版本。**`strict` 預設**：只認 ACTIVE 的提供者，列掉了或卸載了就是 `undefined`。
+ * 讀不出字串型的 `provider` 與 `contractVersion` 的不是契約服務，不認。
  */
-export function findJsExpr(value: unknown, where: string): string | undefined {
-  if (typeof value !== 'object' || value === null) return undefined;
-  if (Array.isArray(value)) {
-    for (const [index, item] of value.entries()) {
-      const found = findJsExpr(item, `${where}[${String(index)}]`);
-      if (found !== undefined) return found;
-    }
-    return undefined;
-  }
-  for (const [key, item] of Object.entries(value)) {
-    if (key === '__jsExpr') return where;
-    const found = findJsExpr(item, `${where}.${key}`);
-    if (found !== undefined) return found;
-  }
-  return undefined;
-}
-
-/** {@link findJsExpr} 找到了就拋。 */
-function assertNoJsExpr(value: unknown, where: string): void {
-  const found = findJsExpr(value, where);
-  if (found === undefined) return;
-  throw new PluginTreeError(
-    `${found} 帶了 \`__jsExpr\`：樹上的設定不接受表達式（Loader 會把它 eval 掉）。拒絕這一份清單。`,
-  );
-}
-
-/** 一列插件自己停用了自己（#1424）：Loader 在自我停用那一格的呼叫點發的，經 {@link PluginTree.onSelfDisable} 交給宿主。 */
-export interface SelfDisableEvent {
-  /** 相容層解析後的列 id（不帶樹上的 `include:` 前綴）。 */
-  readonly id: string;
-  /** 模組 specifier，即那一列的 `name`。 */
-  readonly module: string;
+function readHostService(
+  root: Context,
+  token: ServiceToken<unknown>,
+): { value: unknown; provider: string; version: string } | undefined {
+  const value = root.get(token.name) as
+    { readonly provider?: unknown; readonly contractVersion?: unknown } | undefined;
+  if (value === undefined || value === null) return undefined;
+  const { provider, contractVersion } = value;
+  if (typeof provider !== 'string' || typeof contractVersion !== 'string') return undefined;
+  return { value, provider, version: contractVersion };
 }
 
 /** {@link PluginTree} 的建構選項。 */
@@ -486,19 +198,15 @@ export interface PluginTreeOptions {
   readonly contained?: boolean;
   /** `tools.threadSource` 的授權表（#2533）。不給就是出廠那一份（{@link DEFAULT_THREAD_SERVICE_GRANTS}）。 */
   readonly threadServiceGrants?: ThreadServiceGrants;
-  /** 組合模式下拿得到工具閘門的模組（#3465）。不給就是出廠那一份（{@link DEFAULT_TOOL_GATE_GRANTS}）。 */
-  readonly toolGateGrants?: ToolGateGrants;
   /** 拿得到攔截事件訂閱的模組。不給就是出廠那一份（{@link DEFAULT_EVENT_INTERCEPT_GRANTS}）。 */
   readonly eventInterceptGrants?: EventInterceptGrants;
 }
 
 /** 一棵 Cordis 樹加上它的工具登記處與 Include。 */
-export class PluginTree {
+export class PluginTree implements FunctionPluginHost {
   readonly #channel: ApprovalChannel | undefined;
-  #builtRoot?: Context;
   #context?: Promise<Context>;
   #threadServiceGrants: ThreadServiceGrants = DEFAULT_THREAD_SERVICE_GRANTS;
-  #toolGateGrants: ToolGateGrants = DEFAULT_TOOL_GATE_GRANTS;
   #eventInterceptGrants: EventInterceptGrants = DEFAULT_EVENT_INTERCEPT_GRANTS;
   /** 樹上的列 id → 模組 specifier，每次 {@link sync} 依清單換一份：`tools.threadSource` 據它查授權表。 */
   #modules = new Map<string, string>();
@@ -519,25 +227,17 @@ export class PluginTree {
   #fsLookup: ReturnType<typeof createFsLookupProvider>;
   /** 落盤的那一個 store（#1606）：入口建好之後交進來（{@link bindDurableStore}），落盤確認在被呼叫當下才讀它。 */
   #durableStore: Pick<SessionStore, 'open'> | undefined;
-  #kernelMode = false;
-  #bridgeLater = false;
-  #kernelSink: KernelSink | undefined;
-  readonly #kernelMemorySources: { readonly source: string; readonly path: string }[] = [];
-  readonly #kernelApplied = new Map<string, Set<number>>();
-  readonly #kernelFailed = new Map<string, string>();
-  readonly #kernelRejected = new Map<string, string>();
-  #kernelCommitted = false;
   /** `session-durability` 那一列的類別：做法閉包住這棵樹的註冊表登記與 {@link #durableStore}。 */
-  readonly #durability = createSessionDurabilityProvider((log) => this.#checkpoint(log));
+  readonly #durability = createSessionDurabilityProvider((log) =>
+    checkpointThread(this.#threadSessions, this.#durableStore, log),
+  );
   readonly #contained: boolean;
   /** 串行化 {@link run}。 */
   #chain: Promise<unknown> = Promise.resolve();
   #epoch = 0;
   /** 契約不相容的錯誤，以消費者那一列的 id 為鍵：Cordis 把它交給提供者的 logger，要對回消費者得自己收。 */
   readonly #contractErrors = new Map<string, ContractError>();
-  readonly #kernelModules = new Map<string, unknown>();
-  readonly #kernelServices: AdoptedService[] = [];
-  readonly #kernelSubscriptions = new Set<KernelSubscription<EventName>>();
+  readonly #subscriptions = new Set<KernelSubscription<EventName>>();
   #disposed = false;
   /**
    * **自我停用過的列**（#1424，Q1 (b)）：鍵是樹上的列 id，值是它**停用當時**宣告的簽章。宣告沒變就一直算停著（不推
@@ -563,7 +263,6 @@ export class PluginTree {
     if (options.threadServiceGrants !== undefined) {
       this.#threadServiceGrants = options.threadServiceGrants;
     }
-    if (options.toolGateGrants !== undefined) this.#toolGateGrants = options.toolGateGrants;
     if (options.eventInterceptGrants !== undefined) {
       this.#eventInterceptGrants = options.eventInterceptGrants;
     }
@@ -584,169 +283,12 @@ export class PluginTree {
     this.#durableStore = store;
   }
 
-  /**
-   * 落盤確認的做法：依 root 會話 id **精確**找回那條 thread 的註冊表（{@link ThreadSessions.sessionsForThread}），核對交進來的
-   * 就是它的 root，再交給 core 的 `checkpointSession`（排空、讀回、比對）。
-   *
-   * 我們的註冊表每條 thread 一份，所以多一步「從日誌找回註冊表」，用的是 `session-lookup` 那一列同一張登記表。
-   */
-  async #checkpoint(log: SessionLog): Promise<void> {
-    const sessions = this.#threadSessions.sessionsForThread(log.sessionId);
-    if (sessions?.root !== log) {
-      throw new Error(
-        `會話 "${log.sessionId}" 不是這個行程裡一條活著的 thread 的 root，不是耐久的`,
-      );
-    }
-    const store = this.#durableStore;
-    if (store === undefined) {
-      throw new Error(`會話 "${log.sessionId}" 沒有落盤的 store，不是耐久的`);
-    }
-    await checkpointSession(sessions, store, log);
-  }
-
-  /**
-   * 開組合模式（#3027；對話行程帶 `--kernel`）：清單上 `contract: 'v2'` 的列不交給 Loader，改經 {@link bindKernelSink} 交的那個出口
-   * 送進內核的 `commit`；起來與否由葉子薄層回報（{@link markKernelRow}）。要在第一次 {@link sync} 之前呼叫。
-   */
-  hostKernel(options: { readonly bridgeLater?: boolean } = {}): void {
-    this.#kernelMode = true;
-    this.#bridgeLater = options.bridgeLater === true;
-  }
-
-  /** 這棵樹開著組合模式（{@link hostKernel}）。 */
   get composition(): boolean {
-    return this.#kernelMode;
+    return false;
   }
 
-  /**
-   * 交進把 `v2` 列送到內核的出口（組合行程那條橋的 `tree`）。橋在樹之後才建好，所以晚於 {@link hostKernel}；第一次要用它
-   * 的 {@link sync} 在橋 `attach` 之後。
-   */
-  bindKernelSink(sink: KernelSink): void {
-    this.#kernelSink = sink;
-  }
-
-  /**
-   * 橋講好之後才接（`hostKernel({ bridgeLater: true })`）而現在還沒接上：這時讀清單，`v2` 的列不推進內核、也不判掉（啟動期的那一次
-   * 與試組）；它們登記的東西與提供的服務一樣都沒有。掛不掛得上由接上橋之後的每一次讀清單與逐條 thread 的組裝判。
-   */
   get awaitingKernel(): boolean {
-    return this.#bridgeLater && this.#kernelSink === undefined;
-  }
-
-  /**
-   * 替核心掛上的那一列登記一個工具。
-   *
-   * @returns 收回這一筆的函式。
-   */
-  adoptKernelTool(
-    rowId: string,
-    tool: Parameters<ToolsProviderHandle['adopt']>[1],
-    options?: Parameters<ToolsProviderHandle['adopt']>[2],
-  ): () => void {
-    if (!this.#kernelMode) throw new Error(`${rowId} 不是核心掛的列：這棵樹沒開組合模式`);
-    return this.#provider.adopt(treeId(rowId), tool, options);
-  }
-
-  /**
-   * 替核心掛上的那一列登記一個逐條 thread 的工具來源：服務授權照那一列的模組查 `thread-service-grants.ts`。交給來源的 `ToolThread`
-   * 就是相容層那一份，只有 `gate`、`gateRules` 跟 {@link authorizeKernelGate} 走同一道：查授權、只能更嚴。
-   *
-   * @returns 收回這一筆的函式。
-   */
-  adoptKernelThreadSource(
-    rowId: string,
-    threadSource: Parameters<ToolsProviderHandle['adoptThreadSource']>[1],
-    options?: Parameters<ToolsProviderHandle['adoptThreadSource']>[2],
-  ): () => void {
-    if (!this.#kernelMode) throw new Error(`${rowId} 不是核心掛的列：這棵樹沒開組合模式`);
-    return this.#provider.adoptThreadSource(
-      treeId(rowId),
-      (thread) =>
-        threadSource({
-          ...thread,
-          gate: (listener) => thread.gate(this.authorizeKernelGate(rowId, { listener }).listener!),
-          gateRules: (ruleSet) =>
-            thread.gateRules!(this.authorizeKernelGate(rowId, { ruleSet }).ruleSet!),
-        }),
-      options,
-    );
-  }
-
-  authorizeKernelGate(rowId: string, gate: ToolGate): AuthorizedGate {
-    if (!this.#kernelMode) throw new Error(`${rowId} 不是核心掛的列：這棵樹沒開組合模式`);
-    const module = this.#modules.get(treeId(rowId));
-    if (module === undefined || !this.#toolGateGrants.has(module)) {
-      throw new Error(`${rowId} 沒有授權拿工具閘門，gate 回 Denied`);
-    }
-    return (
-      gate.ruleSet === undefined
-        ? { listener: tightenOnlyGate(rowId, gate.listener) }
-        : { ruleSet: { ...structuredClone(gate.ruleSet), tightenOnly: true } }
-    ) as AuthorizedGate;
-  }
-
-  adoptKernelGate(rowId: string, gate: AuthorizedGate): () => void {
-    return this.#provider.adoptGate(treeId(rowId), gate);
-  }
-
-  kernelGates(rowId: string): number {
-    return this.#provider.gates().filter((entry) => entry.source === treeId(rowId)).length;
-  }
-
-  kernelThreadSources(rowId: string): number {
-    return this.#provider.threadSources().filter((entry) => entry.source === treeId(rowId)).length;
-  }
-
-  /**
-   * 替核心掛上的那一列交出它提供的一個服務：宿主取的服務照 {@link readHostService} 讀得到，其他名字照樣折進每條 thread 的
-   * `registry.services`。歸屬是那一列。
-   *
-   * @returns 收回這一筆的函式。
-   */
-  adoptKernelService(rowId: string, name: string, version: string, value: object): () => void {
-    if (!this.#kernelMode) throw new Error(`${rowId} 不是核心掛的列：這棵樹沒開組合模式`);
-    const entry: AdoptedService = { source: treeId(rowId), name, version, value };
-    this.#kernelServices.push(entry);
-    return () => {
-      const index = this.#kernelServices.indexOf(entry);
-      if (index >= 0) this.#kernelServices.splice(index, 1);
-    };
-  }
-
-  /** 核心掛上的那一列交進樹、還沒收回的服務名（診斷與測試用）。 */
-  kernelServices(rowId: string): readonly string[] {
-    return this.#kernelServices
-      .filter((entry) => entry.source === treeId(rowId))
-      .map((entry) => entry.name);
-  }
-
-  /**
-   * 替核心掛上的那一列登記一位 `tools/result` 觀察者：歸屬是那一列，宿主折 thread 時才把它折進那一條 thread 的 `registry.events`。
-   *
-   * @returns 收回這一筆的函式。
-   */
-  adoptKernelResult(
-    rowId: string,
-    listener: Parameters<ToolsProviderHandle['adoptResult']>[1],
-  ): () => void {
-    if (!this.#kernelMode) throw new Error(`${rowId} 不是核心掛的列：這棵樹沒開組合模式`);
-    return this.#provider.adoptResult(treeId(rowId), listener);
-  }
-
-  /**
-   * 組合模式下核心掛的列訂事件之前叫：攔截事件另外查授權。
-   *
-   * @throws {Error} 沒授權。
-   */
-  authorizeKernelListener(rowId: string, name: string): void {
-    if (!this.#kernelMode) throw new Error(`${rowId} 不是核心掛的列：這棵樹沒開組合模式`);
-    assertInterceptGranted(
-      this.#eventInterceptGrants,
-      rowId,
-      this.#modules.get(treeId(rowId)),
-      name,
-    );
+    return false;
   }
 
   #listen(ctx: Context, name: string, listener: unknown): () => void {
@@ -757,185 +299,15 @@ export class PluginTree {
       name as EventName,
       listener as Events[EventName],
     );
-    this.#kernelSubscriptions.add(subscription);
+    this.#subscriptions.add(subscription);
     return () => {
-      this.#kernelSubscriptions.delete(subscription);
+      this.#subscriptions.delete(subscription);
       subscription.release();
     };
-  }
-
-  /**
-   * 替核心掛上的那一列訂閱一個事件：歸屬是那一列，宿主折 thread 時掛進那一條 thread 的匯流排。收回時**已經開著的 thread 也撤掉**。
-   *
-   * @returns 收回這一筆的函式。
-   */
-  adoptKernelListener<K extends EventName>(
-    rowId: string,
-    name: K,
-    listener: Events[K],
-  ): () => void {
-    if (!this.#kernelMode) throw new Error(`${rowId} 不是核心掛的列：這棵樹沒開組合模式`);
-    const subscription = new KernelSubscription<EventName>(
-      treeId(rowId),
-      name,
-      listener as Events[EventName],
-    );
-    this.#kernelSubscriptions.add(subscription);
-    return () => {
-      this.#kernelSubscriptions.delete(subscription);
-      subscription.release();
-    };
-  }
-
-  kernelSubscriptions(rowId: string): readonly string[] {
-    return this.#subscriptionsOf(treeId(rowId)).map((subscription) => subscription.name);
   }
 
   #subscriptionsOf(source: string): readonly KernelSubscription<EventName>[] {
-    return [...this.#kernelSubscriptions].filter((subscription) => subscription.source === source);
-  }
-
-  /** 替核心掛上的那一列登記一個投影單元：歸屬是那一列。 @returns 收回這一筆的函式。 */
-  adoptKernelProjection(
-    rowId: string,
-    unit: Parameters<ProjectionsProviderHandle['adopt']>[1],
-  ): () => void {
-    if (!this.#kernelMode) throw new Error(`${rowId} 不是核心掛的列：這棵樹沒開組合模式`);
-    return this.#projections.adopt(treeId(rowId), unit);
-  }
-
-  /** 替核心掛上的那一列登記一條技能來源：歸屬是那一列。 @returns 收回這一筆的函式。 */
-  adoptKernelSkillSource(rowId: string, path: string): () => void {
-    if (!this.#kernelMode) throw new Error(`${rowId} 不是核心掛的列：這棵樹沒開組合模式`);
-    return this.#skillSources.adopt(treeId(rowId), path);
-  }
-
-  /** 替核心掛上的那一列登記一條 `memory` 來源：歸屬是那一列，路徑格式在這裡就驗。 @returns 收回這一筆的函式。 */
-  adoptKernelMemorySource(rowId: string, path: string): () => void {
-    if (!this.#kernelMode) throw new Error(`${rowId} 不是核心掛的列：這棵樹沒開組合模式`);
-    const entry = { source: treeId(rowId), path };
-    assertLoadableMemoryPath(path, { id: entry.source, name: rowId });
-    this.onKernelMemorySource?.(path);
-    this.#kernelMemorySources.push(entry);
-    return () => {
-      const index = this.#kernelMemorySources.indexOf(entry);
-      if (index >= 0) this.#kernelMemorySources.splice(index, 1);
-    };
-  }
-
-  /** 核心掛上的那一列現在登記著的 `memory` 來源（診斷與測試用）。 */
-  kernelMemorySources(rowId: string): readonly string[] {
-    return this.#memorySourcesOf(treeId(rowId));
-  }
-
-  #memorySourcesOf(source: string): readonly string[] {
-    return this.#kernelMemorySources
-      .filter((entry) => entry.source === source)
-      .map((entry) => entry.path);
-  }
-
-  /** 替核心掛上的那一列登記一個命令：歸屬是那一列。 @returns 收回這一筆的函式。 */
-  adoptKernelCommand(
-    rowId: string,
-    definition: Parameters<CommandsProviderHandle['adopt']>[1],
-  ): () => void {
-    if (!this.#kernelMode) throw new Error(`${rowId} 不是核心掛的列：這棵樹沒開組合模式`);
-    return this.#commands.adopt(treeId(rowId), definition);
-  }
-
-  /** 核心掛上的那一列現在登記著的投影 key、技能來源路徑與命令名（診斷與測試用）。 */
-  kernelRegistrations(rowId: string): {
-    readonly projections: readonly string[];
-    readonly skillSources: readonly string[];
-    readonly commands: readonly string[];
-  } {
-    const source = treeId(rowId);
-    return {
-      projections: this.#projections
-        .entries()
-        .filter((entry) => entry.sources.includes(source))
-        .map((entry) => entry.unit.key),
-      skillSources: this.#skillSources
-        .entries()
-        .filter((entry) => entry.source === source)
-        .map((entry) => entry.path),
-      commands: this.#commands
-        .entries()
-        .filter((entry) => entry.source === source)
-        .map((entry) => entry.definition.name),
-    };
-  }
-
-  /** 這一份清單上 `v2` 的列（沒停用的）的模組命名空間；不在清單上的 id 回 `undefined`，葉子不載入。 */
-  kernelModuleOf(rowId: string): unknown {
-    return this.#kernelModules.get(rowId);
-  }
-
-  /**
-   * 替核心掛上的那一列登記一位 `agent/pre-step` listener：歸屬是那一列，宿主折 thread 時才把它建成 middleware。
-   *
-   * @returns 收回這一筆的函式。
-   */
-  adoptKernelPreStep(
-    rowId: string,
-    name: string,
-    listener: Parameters<AgentLoopProviderHandle['adopt']>[2],
-  ): () => void {
-    if (!this.#kernelMode) throw new Error(`${rowId} 不是核心掛的列：這棵樹沒開組合模式`);
-    return this.#preSteps.adopt(treeId(rowId), name, listener);
-  }
-
-  /**
-   * 替核心掛上的那一列登記一位會話參與者：歸屬是那一列，宿主折 thread 時才把它折進那一條 thread 的 `registry.sessions.join`。
-   *
-   * @returns 收回這一筆的函式。
-   */
-  adoptKernelParticipant(
-    rowId: string,
-    participant: Parameters<SessionLookupProviderHandle['adopt']>[1],
-  ): () => void {
-    if (!this.#kernelMode) throw new Error(`${rowId} 不是核心掛的列：這棵樹沒開組合模式`);
-    return this.#sessionLookup.adopt(treeId(rowId), participant);
-  }
-
-  /** 核心掛上的那一列現在登記著的 `agent/pre-step` listener 名（診斷與測試用）。 */
-  kernelPreSteps(rowId: string): readonly string[] {
-    return this.#preSteps
-      .preSteps()
-      .filter((entry) => entry.source === treeId(rowId))
-      .map((entry) => entry.name);
-  }
-
-  /** 核心掛上的那一列現在登記著的 `tools/result` 觀察者數（診斷與測試用）。 */
-  kernelResultListeners(rowId: string): number {
-    return this.#provider.resultListeners().filter((entry) => entry.source === treeId(rowId))
-      .length;
-  }
-
-  /** 核心掛上的那一列現在登記著的工具名（診斷與測試用）。 */
-  kernelTools(rowId: string): readonly string[] {
-    return this.#provider
-      .entries()
-      .filter((entry) => entry.source === treeId(rowId))
-      .map((entry) => entry.tool.name);
-  }
-
-  /**
-   * 核心掛上的那一列（`row` 是內核給的 key）起來了或收掉了。同一個插件在換設定的期間有兩個 key，所以算「還有沒有 key 起著」，
-   * 不是最後一次的翻轉。
-   */
-  markKernelRow(rowId: string, row: number, applied: boolean): void {
-    const keys = this.#kernelApplied.get(rowId) ?? new Set<number>();
-    if (applied) {
-      keys.add(row);
-      this.#kernelFailed.delete(rowId);
-    } else keys.delete(row);
-    this.#kernelApplied.set(rowId, keys);
-  }
-
-  /** 葉子報這一列 `apply` 失敗：訊息留著，這一列沒有任何 key 起著時，下一次推樹它掉在 `apply`。 */
-  failKernelRow(rowId: string, message: string): void {
-    this.#kernelFailed.set(rowId, message);
+    return [...this.#subscriptions].filter((subscription) => subscription.source === source);
   }
 
   /** 這棵樹上 `fs` 那一列交出去的「有沒有圍堵」（建樹時交進來的那一份）。給測試與審計對照用。 */
@@ -1005,22 +377,7 @@ export class PluginTree {
       await this.#create(root, { id, name: `cordis:${id}` });
     }
     await root.loader.await();
-    this.#builtRoot = root;
     return root;
-  }
-
-  /**
-   * 內核的宿主服務在這棵樹上的實例，給組合模式下葉子的 handle 工廠用
-   * （[#3027](https://github.com/DemianLi/nexus-agent/issues/3027)）：這些服務的提供者是樹的骨架列，不是 `v2` 的插件。
-   *
-   * @throws {Error} 樹還沒建好，或樹上沒有這個服務。
-   */
-  hostService(name: string): unknown {
-    const root = this.#builtRoot;
-    if (root === undefined) throw new Error(`宿主服務 ${name} 要等樹建好才取得`);
-    const service: unknown = root.get(name);
-    if (service === undefined) throw new Error(`樹上沒有宿主服務 ${name}`);
-    return service;
   }
 
   #noteSelfDisable(
@@ -1080,8 +437,7 @@ export class PluginTree {
   async sync(input: TreeInput): Promise<TreeSnapshot> {
     const root = await this.context();
     assertNoJsExpr(input.patches, 'patch');
-    const loaded = input.rows.filter((row) => !this.#isKernelRow(row));
-    const only = [...new Set(loaded.map((row) => row.module))];
+    const only = [...new Set(input.rows.map((row) => row.module))];
     this.#modules = new Map(input.rows.map((row) => [treeId(row.id), row.module]));
     this.#forgetSettled(input);
     const forced = this.#needsRetry(root, input);
@@ -1089,7 +445,7 @@ export class PluginTree {
     // 自我停用過、宣告沒變的列：由宿主替它推一條 `disabled`（#1424）。Include 每次重疊（改了樹上別列的設定、整列重建）都把
     // 每一列的 options 整份換掉，不推的話那一列會被蓋回啟用、重掛一次；推了，不論怎麼重疊它都維持停用。宣告一改記憶就
     // 忘掉（`#needsRetry`），這一條也跟著不推，那一列重試。
-    const held = loaded
+    const held = input.rows
       .filter((row) => !row.disabled && this.#stillSelfDisabled(treeId(row.id), row))
       .map((row) => ({ id: row.id, disabled: true }));
     const config = {
@@ -1135,59 +491,7 @@ export class PluginTree {
       const message = await this.#failureOf(root, INCLUDE_ROW_ID);
       throw new PluginTreeError(`Include 那一列沒有起來，清單推不上樹：${message}`);
     }
-    await this.#commitKernel(
-      input.rows.filter((row) => this.#isKernelRow(row)),
-      input.durable === true ? KERNEL_DURABLE_HOST_SERVICES : [],
-    );
     return this.#snapshot(root, input.rows);
-  }
-
-  #isKernelRow(row: TreeRowInput): boolean {
-    return this.#kernelMode && row.contract === 'v2';
-  }
-
-  async #commitKernel(
-    rows: readonly TreeRowInput[],
-    host: readonly KernelHostService[],
-  ): Promise<void> {
-    this.#kernelRejected.clear();
-    this.#kernelModules.clear();
-    for (const row of rows) {
-      if (!row.disabled && row.leafModule !== undefined) {
-        this.#kernelModules.set(row.id, row.leafModule);
-      }
-    }
-    const live: { row: TreeRowInput; manifest: Manifest }[] = [];
-    for (const row of rows) {
-      if (row.disabled) continue;
-      if (row.manifest === undefined) {
-        this.#kernelRejected.set(row.id, `${row.id} 是 v2 的列卻沒有帶 manifest`);
-      } else if (row.manifest.id !== row.id) {
-        this.#kernelRejected.set(
-          row.id,
-          `v2 的列 id 要等於插件 id（${row.manifest.id}），這一列的 id 是 ${row.id}`,
-        );
-      } else live.push({ row, manifest: row.manifest });
-    }
-    if (live.length === 0 && !this.#kernelCommitted) return;
-    const sink = this.#kernelSink;
-    if (this.awaitingKernel) return;
-    const reject = (message: string): void => {
-      for (const { row } of live) this.#kernelRejected.set(row.id, message);
-    };
-    if (sink === undefined) {
-      reject('組合行程的出口還沒接上，v2 的列推不進內核');
-      return;
-    }
-    try {
-      await sink.commit(
-        live.map(({ row, manifest }) => kernelRowOf(manifest, row.config)),
-        live.length === 0 ? [] : host,
-      );
-      this.#kernelCommitted = true;
-    } catch (error) {
-      reject(error instanceof Error ? error.message : String(error));
-    }
   }
 
   /**
@@ -1289,273 +593,27 @@ export class PluginTree {
   }
 
   async #snapshot(root: Context, rows: readonly TreeRowInput[]): Promise<TreeSnapshot> {
-    const entries = this.#provider.entries();
     const verdicts = new Map<string, RowVerdict>();
-    for (const row of rows) verdicts.set(row.id, await this.#verdictOf(root, row, entries));
-    // 宿主取的服務先分：契約版本不合的那一列在這裡判掉，後面三個 `#assign*` 只看 `active` 的列，掉了的不會被當成登記者。
-    this.#assignServices(root, rows, verdicts);
-    await this.#assignSystemPrompt(root, rows, verdicts);
-    this.#assignProjections(rows, verdicts, this.#projections.entries());
-    this.#assignSkillSources(rows, verdicts, this.#skillSources.entries());
-    this.#assignCommands(rows, verdicts, this.#commands.entries());
+    for (const row of rows) verdicts.set(row.id, await this.#verdictOf(root, row));
+    return snapshotOfVerdicts(rows, verdicts, this.#registries, {
+      read: (token) => readHostService(root, token),
+      adopted: [],
+    });
+  }
+
+  get #registries(): HostRegistries {
     return {
-      verdict: (id) =>
-        verdicts.get(id) ?? {
-          kind: 'dropped',
-          stage: 'apply',
-          message: `樹上沒有 ${id} 這一列的結果（它不在這一次推給樹的清單裡）`,
-        },
+      tools: this.#provider,
+      projections: this.#projections,
+      skillSources: this.#skillSources,
+      commands: this.#commands,
+      preSteps: this.#preSteps,
+      sessionLookup: this.#sessionLookup,
     };
   }
 
-  /**
-   * 把共用的投影單元分給列（#1421）：每個 key 只給**這一份清單上起來了的**第一個登記者。
-   *
-   * 提供者那一層引用計數共用：同 key 同 `stateVersion` 的兩列都起來，登記處只有一份。這條 thread 的登記處每個 key 只收
-   * 一份（重複拒絕照舊），所以折進去的人只能有一個——取「登記順序上第一個、在這份清單上是 `active` 的列」，而不是提供者
-   * 記的第一個：登記者在提供者那裡還在、在清單上卻掉了（設定與樹上對不上）時，單元不能跟著它一起丟掉，要換下一個。
-   */
-  #assignProjections(
-    rows: readonly TreeRowInput[],
-    verdicts: Map<string, RowVerdict>,
-    entries: readonly ProjectionEntry[],
-  ): void {
-    const owned = new Map<string, ProjectionUnit[]>();
-    const rowIdOf = new Map(rows.map((row) => [treeId(row.id), row.id]));
-    for (const entry of entries) {
-      // 登記順序上第一個、在這份清單上是 `active` 的登記者。
-      const owner = entry.sources
-        .map((source) => rowIdOf.get(source))
-        .find((id) => id !== undefined && verdicts.get(id)?.kind === 'active');
-      if (owner === undefined) continue;
-      const units = owned.get(owner) ?? [];
-      units.push(entry.unit);
-      owned.set(owner, units);
-    }
-    for (const row of rows) {
-      const verdict = verdicts.get(row.id);
-      if (verdict?.kind !== 'active') continue;
-      verdicts.set(row.id, { ...verdict, projections: owned.get(row.id) ?? [] });
-    }
-  }
-
-  /**
-   * 把技能來源路徑分給列（#1446）：登記者是哪一列就交給哪一列，**照登記順序**。
-   *
-   * 不共用，所以不像 {@link #assignProjections} 要挑「第一個起來的」：提供者已經讓同一個目錄只有一個登記者。登記者不是
-   * `active` 的列（掉了、停用）它的登記已經隨那一列撤掉，這裡再用 verdict 擋一次，是「提供者還沒撤、清單上已經判掉」
-   * 的那一小段不外漏。
-   */
-  #assignSkillSources(
-    rows: readonly TreeRowInput[],
-    verdicts: Map<string, RowVerdict>,
-    entries: readonly SkillSourceEntry[],
-  ): void {
-    const owned = new Map<string, string[]>();
-    const rowIdOf = new Map(rows.map((row) => [treeId(row.id), row.id]));
-    for (const entry of entries) {
-      const owner = rowIdOf.get(entry.source);
-      if (owner === undefined || verdicts.get(owner)?.kind !== 'active') continue;
-      const paths = owned.get(owner) ?? [];
-      paths.push(entry.path);
-      owned.set(owner, paths);
-    }
-    for (const row of rows) {
-      const verdict = verdicts.get(row.id);
-      if (verdict?.kind !== 'active') continue;
-      verdicts.set(row.id, { ...verdict, skillSources: owned.get(row.id) ?? [] });
-    }
-  }
-
-  /**
-   * 把宿主取的服務分給列（#1456）：提供者（`.provider`）是哪一列就交給哪一列，**只交給 `active` 的那一列**。
-   *
-   * 讀的是 root 上當下的值：`root.get` 預設 strict，列沒起來（PENDING、FAILED）或已卸載的提供者讀不到。歸屬對不到這一份清單上
-   * 任何一列的（別的東西提供的同名服務）不認。契約版本不在宿主要的範圍裡（{@link FEEDBACK_SERVICE_RANGE}）就判提供者那一列
-   * 掉在 `requires`——Cordis 的 `check` 只在消費者 fiber 注入時跑，宿主從 root 讀沒有那道檢查（#1456 Q2 (a)）。
-   */
-  #assignServices(
-    root: Context,
-    rows: readonly TreeRowInput[],
-    verdicts: Map<string, RowVerdict>,
-  ): void {
-    const rowIdOf = new Map(rows.map((row) => [treeId(row.id), row.id]));
-    const owned = new Map<string, HostService[]>();
-    for (const { token, range } of HOST_SERVICES) {
-      const found = readHostService(root, token, this.#kernelServices);
-      if (found === undefined) continue;
-      const owner = rowIdOf.get(found.provider);
-      if (owner === undefined || verdicts.get(owner)?.kind !== 'active') continue;
-      const problem = hostRangeProblem(token, range, found.provider, found.version);
-      if (problem !== undefined) {
-        verdicts.set(owner, { kind: 'dropped', stage: 'requires', message: problem });
-        owned.delete(owner);
-        continue;
-      }
-      const services = owned.get(owner) ?? [];
-      services.push({ name: token.name, value: found.value });
-      owned.set(owner, services);
-    }
-    const deliveredElsewhere = new Set([
-      ...HOST_SERVICES.map(({ token }) => token.name),
-      systemPromptToken.name,
-    ]);
-    for (const { source, name, value } of this.#kernelServices) {
-      const owner = rowIdOf.get(source);
-      if (deliveredElsewhere.has(name) || owner === undefined) continue;
-      owned.set(owner, [...(owned.get(owner) ?? []), { name, value }]);
-    }
-    for (const row of rows) {
-      const verdict = verdicts.get(row.id);
-      if (verdict?.kind !== 'active') continue;
-      verdicts.set(row.id, { ...verdict, services: owned.get(row.id) ?? [] });
-    }
-  }
-
-  /**
-   * 取 `systemPrompt` 服務的快照，交給提供它的那一列（#1477）。**在 `run` 的臨界區裡取**（`#snapshot` 本來就在臨界區裡）：臨界區只包
-   * 「讀清單、sync、取快照」，不包組裝，如果等到 `registerFolded` 才問，中間可能已經被別條 thread 的重讀插隊，拿到的是新的 persona，甚至是空段。
-   *
-   * - 只看 manifest 宣告提供 `systemPrompt` 的、`active` 的列。
-   * - **宣告了卻取不到**（讀不出字串型的 `provider`／`contractVersion`、歸屬不是這一列、`assemble()` 拋）：判成 `dropped`，寫明原因，
-   *   讓必掛稽核接住——不然這一列 `active`、稽核也過，宿主卻看到「沒有服務」就不掛，一條沒有 persona 的 thread 靜靜組起來。
-   * - 契約版本不在 {@link SYSTEM_PROMPT_SERVICE_RANGE} 裡：判在 `requires`（同 {@link #assignServices} 的做法）。
-   * - 取到的是 `assemble()` 回的資料（各段原文、變數名）；活的服務物件不往下傳。
-   */
-  async #assignSystemPrompt(
-    root: Context,
-    rows: readonly TreeRowInput[],
-    verdicts: Map<string, RowVerdict>,
-  ): Promise<void> {
-    const found = readHostService(
-      root,
-      systemPromptToken as ServiceToken<unknown>,
-      this.#kernelServices,
-    );
-    for (const row of rows) {
-      if (!row.provides.includes(systemPromptToken.name)) continue;
-      const verdict = verdicts.get(row.id);
-      if (verdict?.kind !== 'active') continue;
-      const id = treeId(row.id);
-      if (found === undefined || found.provider !== id) {
-        verdicts.set(row.id, {
-          kind: 'dropped',
-          stage: 'apply',
-          message:
-            `${id} 的 manifest 宣告提供 ${systemPromptToken.name}，樹上卻取不到它的服務` +
-            (found === undefined
-              ? '（讀不到，或讀到的不是契約服務）'
-              : `（歸屬是 ${found.provider}）`),
-        });
-        continue;
-      }
-      const problem = hostRangeProblem(
-        systemPromptToken as ServiceToken<unknown>,
-        SYSTEM_PROMPT_SERVICE_RANGE,
-        found.provider,
-        found.version,
-      );
-      if (problem !== undefined) {
-        verdicts.set(row.id, { kind: 'dropped', stage: 'requires', message: problem });
-        continue;
-      }
-      try {
-        const assembly = await (found.value as SystemPrompt).assemble();
-        verdicts.set(row.id, { ...verdict, systemPrompt: assembly });
-      } catch (error) {
-        verdicts.set(row.id, {
-          kind: 'dropped',
-          stage: 'apply',
-          message: `${id} 的 ${systemPromptToken.name} 服務取不了快照：${error instanceof Error ? error.message : String(error)}`,
-        });
-      }
-    }
-  }
-
-  /**
-   * 把命令定義分給列（#1456）：登記者是哪一列就交給哪一列，**照登記順序**。
-   *
-   * 不共用，所以不像 {@link #assignProjections} 要挑「第一個起來的」：提供者已經讓同一個名字只有一個登記者。登記者不是
-   * `active` 的列（掉了、停用，包括 {@link #assignServices} 剛判掉的）它的登記已經隨那一列撤掉，這裡再用 verdict 擋一次，是
-   * 「提供者還沒撤、清單上已經判掉」的那一小段不外漏。
-   */
-  #assignCommands(
-    rows: readonly TreeRowInput[],
-    verdicts: Map<string, RowVerdict>,
-    entries: readonly CommandEntry[],
-  ): void {
-    const owned = new Map<string, CommandDefinition[]>();
-    const rowIdOf = new Map(rows.map((row) => [treeId(row.id), row.id]));
-    for (const entry of entries) {
-      const owner = rowIdOf.get(entry.source);
-      if (owner === undefined || verdicts.get(owner)?.kind !== 'active') continue;
-      const definitions = owned.get(owner) ?? [];
-      definitions.push(entry.definition);
-      owned.set(owner, definitions);
-    }
-    for (const row of rows) {
-      const verdict = verdicts.get(row.id);
-      if (verdict?.kind !== 'active') continue;
-      verdicts.set(row.id, { ...verdict, commands: owned.get(row.id) ?? [] });
-    }
-  }
-
-  #activeVerdict(id: string, entries: readonly ToolEntry[]): RowVerdict {
-    return {
-      kind: 'active',
-      tools: entries.filter((item) => item.source === id).map((item) => langChainToolOf(item.tool)),
-      toolOptions: toolOptionsOf(entries.filter((item) => item.source === id)),
-      gates: this.#provider
-        .gates()
-        .filter((item) => item.source === id)
-        .map(gateOf),
-      resultListeners: this.#provider
-        .resultListeners()
-        .filter((item) => item.source === id)
-        .map((item) => item.listener),
-      subscriptions: this.#subscriptionsOf(id),
-      preSteps: this.#preSteps
-        .preSteps()
-        .filter((item) => item.source === id)
-        .map(({ name, listener }) => ({ name, listener })),
-      participants: this.#sessionLookup
-        .participants()
-        .filter((item) => item.source === id)
-        .map((item) => item.participant),
-      // 投影單元由 `#assignProjections` 在所有列的結果都有了之後再分：共用的 key 只能給一列。
-      projections: [],
-      // 技能來源路徑由 `#assignSkillSources` 在所有列的結果都有了之後再分。
-      skillSources: [],
-      memorySources: this.#memorySourcesOf(id),
-      // 命令定義與宿主取的服務也一樣（`#assignCommands`、`#assignServices`）。
-      commands: [],
-      services: [],
-      // 系統提示詞的快照由 `#assignSystemPrompt` 取（要 await 服務的 `assemble()`，且要在所有列的結果都有了之後）。
-      systemPrompt: undefined,
-      threadSources: this.#provider
-        .threadSources()
-        .filter((item) => item.source === id)
-        .map(({ threadSource, services }) => ({ threadSource, services })),
-    };
-  }
-
-  async #verdictOf(
-    root: Context,
-    row: TreeRowInput,
-    entries: readonly ToolEntry[],
-  ): Promise<RowVerdict> {
+  async #verdictOf(root: Context, row: TreeRowInput): Promise<RowVerdict> {
     const id = treeId(row.id);
-    if (this.#isKernelRow(row)) {
-      if (row.disabled) return { kind: 'off' };
-      const rejected = this.#kernelRejected.get(row.id);
-      if (rejected !== undefined) return { kind: 'dropped', stage: 'apply', message: rejected };
-      if (!this.awaitingKernel && (this.#kernelApplied.get(row.id)?.size ?? 0) === 0) {
-        const failure = this.#kernelFailed.get(row.id);
-        if (failure === undefined) return { kind: 'off' };
-        return { kind: 'dropped', stage: 'apply', message: failure };
-      }
-      return this.#activeVerdict(id, entries);
-    }
     if (row.disabled) {
       // 關掉的列不再等契約：留著舊的錯，之後重新啟用時會把別的原因講成它。
       this.#contractErrors.delete(id);
@@ -1599,7 +657,7 @@ export class PluginTree {
       // 起來了：之前記的契約錯誤作廢（只有仍在等服務的列才用得到它）；自我停用的記憶也作廢。
       this.#contractErrors.delete(id);
       this.#selfDisabled.delete(id);
-      return this.#activeVerdict(id, entries);
+      return activeVerdict(id, this.#registries, this.#subscriptionsOf(id), []);
     }
     if (fiber.state === FIBER_STATE.FAILED) {
       return { kind: 'dropped', stage: 'apply', message: await this.#failureOf(root, id) };
@@ -1629,24 +687,9 @@ export class PluginTree {
     this.#disposed = true;
     const pending = this.#context;
     this.#context = undefined;
-    this.#builtRoot = undefined;
     const root = await pending?.catch(() => undefined);
     await root?.fiber.dispose();
   }
-}
-
-/**
- * 一組工具登記裡帶了選項的那些：工具實例 → 選項。沒帶選項的不進表（`Map` 只是索引，不是清單）。
- * 鍵是 {@link langChainToolOf} 轉出的實例；同一個 `NexusTool` 每次轉出同一個，所以和 `tools` 清單裡的物件對得上。
- */
-function toolOptionsOf(
-  entries: readonly ToolEntry[],
-): ReadonlyMap<StructuredToolInterface, ToolRegisterOptions> {
-  const options = new Map<StructuredToolInterface, ToolRegisterOptions>();
-  for (const entry of entries) {
-    if (entry.options !== undefined) options.set(langChainToolOf(entry.tool), entry.options);
-  }
-  return options;
 }
 
 /** {@link mountDetached} 的輸入。 */
@@ -1775,7 +818,7 @@ export async function mountDetached(mount: DetachedMount): Promise<RowContributi
       [FS_ROW_ID]: fsLookup.Provider,
       [PRE_STEP_ROW_ID]: preSteps.Provider,
     } satisfies Record<BuiltinRowId, unknown>;
-    Object.assign(root.loader.builtins, builtinRows, { plugin: mount.module });
+    Object.assign(root.loader.builtins, builtinRows, { plugin: asTreeModule(mount.module) });
     const create = (options: EntryOptions) =>
       root.loader.create(options as Omit<EntryOptions, 'id'>);
     for (const id of BUILTIN_ROW_IDS) {
@@ -1789,11 +832,11 @@ export async function mountDetached(mount: DetachedMount): Promise<RowContributi
     await root.loader.await();
     const fiber = root.loader.resolve(mount.id).fiber?.ctx.fiber;
     if (fiber?.state === FIBER_STATE.ACTIVE) {
-      // 宿主取的服務：歸屬是這一列、契約版本在範圍裡；不合就拋，同樹上那一條（`#assignServices`）。這一份列掛在用完即丟的根上，
+      // 宿主取的服務：歸屬是這一列、契約版本在範圍裡；不合就拋，同樹上那一條（`plugin-host.ts` 的 `assignServices`）。這一份列掛在用完即丟的根上，
       // 之後根被卸載，取到的值仍能呼叫。
       const services: HostService[] = [];
       for (const { token, range } of HOST_SERVICES) {
-        const found = readHostService(root, token, []);
+        const found = readHostService(root, token);
         if (found === undefined || found.provider !== mount.id) continue;
         const problem = hostRangeProblem(token, range, found.provider, found.version);
         if (problem !== undefined) throw new Error(problem);
@@ -1802,7 +845,7 @@ export async function mountDetached(mount: DetachedMount): Promise<RowContributi
       // 系統提示詞的快照：**在 `finally` 卸載這棵用完即丟的根之前取**（卸載後三段已撤）。宣告了提供卻取不到就拋，同樹上的 `dropped`。
       let systemPrompt: SystemPromptAssembly | undefined;
       if (mount.provides?.includes(systemPromptToken.name) === true) {
-        const found = readHostService(root, systemPromptToken as ServiceToken<unknown>, []);
+        const found = readHostService(root, systemPromptToken as ServiceToken<unknown>);
         if (found === undefined || found.provider !== mount.id) {
           throw new Error(
             `${mount.id} 的 manifest 宣告提供 ${systemPromptToken.name}，掛上之後卻取不到它的服務`,
@@ -1817,27 +860,19 @@ export async function mountDetached(mount: DetachedMount): Promise<RowContributi
         if (problem !== undefined) throw new Error(problem);
         systemPrompt = await (found.value as SystemPrompt).assemble();
       }
-      const owned = provider.entries().filter((entry) => entry.source === mount.id);
+      const registries: HostRegistries = {
+        tools: provider,
+        projections,
+        skillSources,
+        commands,
+        preSteps,
+        sessionLookup,
+      };
+      const verdict = activeVerdict(mount.id, registries, [...subscriptions], []);
+      if (verdict.kind !== 'active') throw new Error(`${mount.id} 沒有起來`);
+      const { kind: _kind, ...registered } = verdict;
       const contributions: RowContributions = {
-        tools: owned.map((entry) => langChainToolOf(entry.tool)),
-        toolOptions: toolOptionsOf(owned),
-        gates: provider
-          .gates()
-          .filter((entry) => entry.source === mount.id)
-          .map(gateOf),
-        resultListeners: provider
-          .resultListeners()
-          .filter((entry) => entry.source === mount.id)
-          .map((entry) => entry.listener),
-        subscriptions: [...subscriptions],
-        preSteps: preSteps
-          .preSteps()
-          .filter((entry) => entry.source === mount.id)
-          .map(({ name, listener }) => ({ name, listener })),
-        participants: sessionLookup
-          .participants()
-          .filter((entry) => entry.source === mount.id)
-          .map((entry) => entry.participant),
+        ...registered,
         projections: projections
           .entries()
           .filter((entry) => entry.sources.includes(mount.id))
@@ -1846,17 +881,12 @@ export async function mountDetached(mount: DetachedMount): Promise<RowContributi
           .entries()
           .filter((entry) => entry.source === mount.id)
           .map((entry) => entry.path),
-        memorySources: [],
         commands: commands
           .entries()
           .filter((entry) => entry.source === mount.id)
           .map((entry) => entry.definition),
         services,
         systemPrompt,
-        threadSources: provider
-          .threadSources()
-          .filter((entry) => entry.source === mount.id)
-          .map(({ threadSource, services: declared }) => ({ threadSource, services: declared })),
       };
       return contributions;
     }

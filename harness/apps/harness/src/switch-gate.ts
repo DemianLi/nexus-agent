@@ -32,10 +32,10 @@ import { parse as parseYaml } from 'yaml';
 import { greenManifestSpecifiers } from './conformance-coverage.js';
 import { CONFIG_FORM_GAPS } from './kernel-conformance-config-form.js';
 import { asTreeModule, isTreeModule } from './cordis-system-prompt.js';
-import { isFunctionPluginModule } from './plugin-tree.js';
+import { isFunctionPluginModule } from './plugin-host.js';
 import { ROW_RULES } from './plugin-row-rules.js';
 import type { RowRule } from './plugin-row-rules.js';
-import { isV2Module } from './v2-adapter.js';
+import { isV2Module } from './v2-module.js';
 
 const PLUGIN_DIR_PREFIX = 'nexus-plugin-';
 
@@ -307,8 +307,8 @@ function conformanceViolations(root: string, pkg: PluginPackage, namespace: unkn
   if (has) return [];
   return [
     files.length === 0
-      ? '沒有任何測試檔：要有一條測試呼叫從 `@nexus/sdk` 來的 `checkConformance`'
-      : `${files.length} 個測試檔裡沒有一條呼叫從 \`@nexus/sdk\` import 的 \`checkConformance\`` +
+      ? '沒有任何測試檔：要有一條測試呼叫從 `@nexus/sdk/conformance` 來的 `checkConformance`'
+      : `${files.length} 個測試檔裡沒有一條呼叫從 \`@nexus/sdk/conformance\` import 的 \`checkConformance\`` +
         `（${files.map((file) => relative(packageDir, file)).join('、')}）`,
   ];
 }

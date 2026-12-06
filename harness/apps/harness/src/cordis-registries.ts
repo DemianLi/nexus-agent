@@ -22,7 +22,7 @@ import { FsLookupSource } from '@nexus/fs/provider';
 import { projectionsToken } from '@nexus/projections';
 import type { ProjectionRegistry } from '@nexus/projections';
 import { ProjectionRegistrations } from '@nexus/projections/provider';
-import { ContractService } from '@nexus/sdk';
+import { ContractService } from '@nexus/sdk/contract';
 import { sessionDurabilityToken, sessionLookupToken } from '@nexus/session';
 import type {
   SessionDurabilityService,

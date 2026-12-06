@@ -1,7 +1,7 @@
 /**
  * 組合行程的期望樹：
  * serve 帶 `--composition` 時，啟動器把「宿主提供哪些服務」寫成檔、用 `--composition-arg --tree <檔>` 交給組合行程；
- * 清單上 `contract: 'v2'` 的列則由對話行程在每次讀清單時經橋送 `tree` 給組合行程（`plugin-tree.ts` 的 `#commitKernel`）。
+ * 清單上 `contract: 'v2'` 的列則由對話行程在每次讀清單時經橋送 `tree` 給組合行程（`leaf-tree.ts` 的 `#commitKernel`）。
  *
  * 內核的 `Spec::from_manifest` 只收它認得的欄位，所以這裡把 manifest 轉成那個形狀，**不另寫第二份**。
  *
@@ -49,13 +49,13 @@ export const KERNEL_HOST_SERVICES: readonly KernelHostService[] = [
 ].map(hostServiceOf);
 
 /**
- * 只在清單掛著落盤時提供的服務：樹上的 `session-durability` 那一列有無跟著清單走，所以不寫進期望樹檔，由 `tree` 每次帶上。
+ * 只在清單掛著落盤時提供的服務：`sessionDurability` 有沒有跟著清單走，所以不寫進期望樹檔，由 `tree` 每次帶上。
  */
 export const KERNEL_DURABLE_HOST_SERVICES: readonly KernelHostService[] = [
   sessionDurabilityToken,
 ].map(hostServiceOf);
 
-/** 提供者在 serve 這一側樹的骨架列上的宿主服務：葉子的 handle 工廠從樹上取，不經 `tools` 那條登記路。 */
+/** 物件由對話行程持有的宿主服務：葉子的 handle 工廠向 `LeafTree.hostService` 取，不經 `tools` 那條登記路。 */
 export const TREE_HOST_SERVICE_NAMES: readonly string[] = [
   agentLoopToken.name,
   fsToken.name,
