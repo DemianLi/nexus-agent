@@ -12,6 +12,8 @@
  * 按鈕。只有允許／不允許，沒有 ❌、沒有停止、不可收起、Esc 不做事（§8）——停在核准點想結束就按不允許，讓模型
  * 接著回話（#376 第 10、11 條：#265 Q7「停在核准點按停止收回」因此在畫面上沒有入口，demian 知情後選的）。
  *
+ * `pending.actions` 是酬載 `actionRequests` 的整批、不保證只有一筆；決定是一個，套到整批上（`use-conversation.ts` 的 `respond`）。
+ *
  * 按鈕只有 `pending.allowedDecisions` 裡的那些，而那份清單是**逐筆交集**（見
  * `@nexus/wire` 的 `intersectDecisions`）：基座對不在某一筆清單裡的決定是當場拋，
  * 一顆多出來的按鈕按下去是整場 run 死。
