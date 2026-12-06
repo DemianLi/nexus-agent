@@ -14,8 +14,6 @@
  * （#269 實測的那句）——所以「下一輪沒有壞死」是伺服器那一側判的，不是我們自己說的。
  */
 
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { tool } from '@langchain/core/tools';
 import { Command, MemorySaver } from '@langchain/langgraph';
 import { ChatOpenAI, convertMessagesToCompletionsMessageParams } from '@langchain/openai';
@@ -36,6 +34,7 @@ import { toAgentInvocation } from './messages.js';
 import { ThreadPump } from './thread-pump.js';
 import { watchSessionRelationships } from './session-relationships.testkit.js';
 import { contentTextOf as textOf } from './fixtures.js';
+import { fakeEndpoint } from './log-derived-history.fixture.js';
 
 /** 連 JSON 都不是：值沒有引號。 */
 const BROKEN = '{"text": 嗨}';
@@ -79,96 +78,37 @@ function isJsonObjectString(raw: string): boolean {
  * 各走一種。**歷史裡任何一顆工具參數不是 JSON 物件字串就回 400**，措辭照 #269 量到的 NVIDIA。
  */
 async function fakeOpenAi(replies: readonly Reply[]) {
-  const requests: Recorded[] = [];
-  const server = createServer((req, res) => {
-    let body = '';
-    req.on('data', (chunk: Buffer) => (body += chunk.toString()));
-    req.on('end', () => {
-      const parsed = JSON.parse(body) as { stream?: boolean; messages?: WireMessage[] };
-      const messages = parsed.messages ?? [];
-      requests.push({ stream: parsed.stream === true, messages });
-      const broken = messages.findIndex((message) =>
-        (message.tool_calls ?? []).some((call) => !isJsonObjectString(call.function.arguments)),
-      );
-      if (broken >= 0) {
-        res.writeHead(400, { 'content-type': 'application/json' });
-        res.end(
-          JSON.stringify({
-            error: {
-              message: `\`messages[${broken}].tool_calls[0].function.arguments\` must be a valid JSON object string`,
-            },
-          }),
-        );
-        return;
-      }
+  const upstream = await fakeEndpoint((index, body) => {
+    const broken = (body.messages as WireMessage[]).findIndex((message) =>
+      (message.tool_calls ?? []).some((call) => !isJsonObjectString(call.function.arguments)),
+    );
+    if (broken >= 0) {
+      const message = `\`messages[${broken}].tool_calls[0].function.arguments\` must be a valid JSON object string`;
+      return { status: 400, error: { message } };
+    }
+    const reply = replies[index];
+    if (reply === undefined)
+      return { status: 500, error: { message: `腳本只有 ${replies.length} 次` } };
+    const call = reply.toolCall;
+    return {
+      content: reply.text ?? '',
+      ...(call !== undefined && {
+        tools: [{ id: call.id, name: call.name, args: null, argsJson: call.arguments }],
+      }),
       // **每次回覆的 id 要不同**：同一個 id 的兩則 AI 訊息會被 reducer 當成同一則取代掉，
       // 下一輪的歷史就少了那顆呼叫（實測）。
-      const completionId = `chatcmpl-${requests.length}`;
-      const reply = replies[requests.length - 1];
-      if (reply === undefined) {
-        res.writeHead(500, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ error: { message: `腳本只有 ${replies.length} 次` } }));
-        return;
-      }
-      const call = reply.toolCall;
-      const wireCall =
-        call === undefined
-          ? undefined
-          : {
-              id: call.id,
-              type: 'function',
-              function: { name: call.name, arguments: call.arguments },
-            };
-      if (parsed.stream !== true) {
-        res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(
-          JSON.stringify({
-            id: completionId,
-            object: 'chat.completion',
-            created: 0,
-            model: 'fake',
-            choices: [
-              {
-                index: 0,
-                message:
-                  wireCall === undefined
-                    ? { role: 'assistant', content: reply.text ?? '' }
-                    : { role: 'assistant', content: null, tool_calls: [wireCall] },
-                finish_reason: wireCall === undefined ? 'stop' : 'tool_calls',
-              },
-            ],
-            usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-          }),
-        );
-        return;
-      }
-      const chunk = (delta: Record<string, unknown>, finish: string | null = null) =>
-        `data: ${JSON.stringify({
-          id: completionId,
-          object: 'chat.completion.chunk',
-          created: 0,
-          model: 'fake',
-          choices: [{ index: 0, delta, finish_reason: finish }],
-        })}\n\n`;
-      res.writeHead(200, { 'content-type': 'text/event-stream' });
-      if (wireCall === undefined) {
-        res.write(chunk({ role: 'assistant', content: reply.text ?? '' }));
-        res.write(chunk({}, 'stop'));
-      } else {
-        res.write(
-          chunk({ role: 'assistant', content: null, tool_calls: [{ index: 0, ...wireCall }] }),
-        );
-        res.write(chunk({}, 'tool_calls'));
-      }
-      res.end('data: [DONE]\n\n');
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-  const { port } = server.address() as AddressInfo;
+      id: `chatcmpl-${index + 1}`,
+    };
+  }, false);
   return {
-    baseURL: `http://127.0.0.1:${port}/v1`,
-    requests,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+    baseURL: upstream.baseURL,
+    get requests(): Recorded[] {
+      return upstream.bodies.map((body) => ({
+        stream: body.stream === true,
+        messages: body.messages as WireMessage[],
+      }));
+    },
+    close: upstream.close,
   };
 }
 

@@ -1,13 +1,10 @@
 /**
- * 技能來源登記處的**提供者**（三角色紀律的提供者那一角，決議 §3-4 第 16 條；#1446）。
- *
- * 跟定義（`./index.ts`）分在兩個入口：消費者只 import `@nexus/skills`，永遠不 import 這裡。理由同
- * `@nexus/tools/provider`：它的測試要被每一顆消費者的一致性套件重用（`checkConformance` 的 `providers`）。
+ * 技能來源登記處的**邏輯**（三角色紀律的提供者那一角，決議 §3-4 第 16 條；#1446）。
  *
  * ## 行程級、一列；只收路徑，不掃描
  *
  * 一棵樹只掛一列提供者。每顆消費者經 `ctx.skillSources.addSource(path)` 登記，登記是 effect，消費者那一列卸載時登記處自己撤掉。
- * **宿主**（`harness/apps/harness`）經 {@link SkillSourcesProviderHandle.entries} 讀每一條路徑連同登記它的那一列的 id，把來源是那一列的
+ * **宿主**（`harness/apps/harness`）經 {@link SkillSourceRegistrations.entries} 讀每一條路徑連同登記它的那一列的 id，把來源是那一列的
  * 路徑折進每條 thread 的 `registry.skills.addSource`（照那一列登記的順序，`sources` 依序即優先序）；那一面不在
  * {@link SkillSourceRegistry} 的契約裡，消費者看不到。
  *
@@ -27,12 +24,7 @@
  * @module
  */
 
-import type { Context } from '@nexus/cordis';
 import { assertLoadableSkillsPath } from '@nexus/core';
-import { ContractService } from '@nexus/sdk';
-
-import { skillSourcesToken } from './index.js';
-import type { SkillSourceRegistry } from './index.js';
 
 /** 一條路徑的登記。 */
 export interface SkillSourceEntry {
@@ -42,71 +34,44 @@ export interface SkillSourceEntry {
   readonly source: string;
 }
 
-/** {@link createSkillSourcesProvider} 的回傳：交給 Loader 當內建插件的類別，與讀登記內容的那一面。 */
-export interface SkillSourcesProviderHandle {
-  /** 掛進 Loader 的 `builtins` 的那個服務類別。每次 {@link createSkillSourcesProvider} 的狀態都是新的。 */
-  readonly Provider: new (ctx: Context) => SkillSourceRegistry;
-  /**
-   * 不經 Cordis 的 `ctx.skillSources.addSource` 登記一條：`source` 由呼叫端指名（Cordis 路上是登記者那一列的 id），
-   * 驗證與重名規則同 `addSource`。回收回這一筆的函式。
-   */
-  adopt(source: string, path: string): () => void;
-  /** 目前每一條路徑的登記，依登記順序；快照。 */
-  entries(): readonly SkillSourceEntry[];
-  /** 登記筆數：一致性套件的 `residue` 用它。 */
-  registrations(): number;
-}
-
-/** 造一個提供者。登記處的狀態活在回傳的 handle 裡，不在模組層級。 */
-export function createSkillSourcesProvider(): SkillSourcesProviderHandle {
+/** 登記處本體：狀態活在實例裡。方法是自己的屬性，解構出去照樣能呼叫。 */
+export class SkillSourceRegistrations {
   /** key 是正規化後的路徑（`/skills/` 與 `/skills` 同一把）；`Map` 保住登記順序。 */
-  const slots = new Map<string, SkillSourceEntry>();
+  readonly #slots = new Map<string, SkillSourceEntry>();
 
-  const validate = (source: string, path: string, name: string): string =>
-    assertLoadableSkillsPath(path, { id: source, name });
-
-  function insert(source: string, path: string, normalized: string): () => void {
-    const existing = slots.get(normalized);
-    if (existing !== undefined) {
-      throw new Error(
-        `skill 來源 "${path}" 與 ${existing.source} 登記的 "${existing.path}" 是同一個目錄：` +
-          `同一個目錄只收一次（後登記的 ${source} 拒絕），兩列指到同一處只會讓同名 skill 自己覆蓋自己`,
-      );
-    }
-    const slot: SkillSourceEntry = { path, source };
-    slots.set(normalized, slot);
+  /**
+   * 現在就驗路徑（不合當場拋），回傳的函式才寫進登記處；同一個目錄在寫的時候拋。
+   *
+   * @param source - 登記者那一列的 id。
+   * @param path - 登記時寫的原文。
+   * @param name - 錯誤訊息裡的插件名。
+   */
+  readonly prepare = (source: string, path: string, name = source): (() => () => void) => {
+    const normalized = assertLoadableSkillsPath(path, { id: source, name });
     return () => {
-      // 只撤自己那一筆：同一個目錄被別的登記者拿走之後，這支 disposer 什麼也不動。
-      if (slots.get(normalized) === slot) slots.delete(normalized);
+      const existing = this.#slots.get(normalized);
+      if (existing !== undefined) {
+        throw new Error(
+          `skill 來源 "${path}" 與 ${existing.source} 登記的 "${existing.path}" 是同一個目錄：` +
+            `同一個目錄只收一次（後登記的 ${source} 拒絕），兩列指到同一處只會讓同名 skill 自己覆蓋自己`,
+        );
+      }
+      const slot: SkillSourceEntry = { path, source };
+      this.#slots.set(normalized, slot);
+      return () => {
+        if (this.#slots.get(normalized) === slot) this.#slots.delete(normalized);
+      };
     };
-  }
-
-  class SkillSourcesRegistryService
-    extends ContractService<SkillSourceRegistry>
-    implements SkillSourceRegistry
-  {
-    constructor(ctx: Context) {
-      super(ctx, skillSourcesToken);
-    }
-
-    addSource(path: string): () => void {
-      // `this.ctx` 追蹤到呼叫者（消費者）：登記者那一列的 id 取自它。
-      const caller = this.ctx.fiber;
-      const source = caller.entry?.id ?? caller.runtime?.name ?? '(未知)';
-      const name = caller.runtime?.name ?? source;
-      const normalized = validate(source, path, name);
-      return this.ctx.effect(() => insert(source, path, normalized), 'skillSources.addSource()');
-    }
-
-    sources(): readonly string[] {
-      return [...slots.values()].map((slot) => slot.path);
-    }
-  }
-
-  return {
-    Provider: SkillSourcesRegistryService,
-    adopt: (source, path) => insert(source, path, validate(source, path, source)),
-    entries: () => [...slots.values()],
-    registrations: () => slots.size,
   };
+
+  /** 驗路徑並登記一條。回收回這一筆的函式。 */
+  readonly adopt = (source: string, path: string): (() => void) => this.prepare(source, path)();
+
+  readonly sources = (): readonly string[] => [...this.#slots.values()].map((slot) => slot.path);
+
+  /** 目前每一條路徑的登記，依登記順序；快照。 */
+  readonly entries = (): readonly SkillSourceEntry[] => [...this.#slots.values()];
+
+  /** 登記筆數：一致性套件的 `residue` 用它。 */
+  readonly registrations = (): number => this.#slots.size;
 }

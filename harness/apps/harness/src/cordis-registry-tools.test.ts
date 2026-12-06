@@ -7,8 +7,9 @@ import { injectOf, need, service } from '@nexus/sdk';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
-import { isNexusTool, toolsToken } from './index.js';
-import { createToolsProvider } from './provider.js';
+import { isNexusTool, toolsToken } from '@nexus/tools';
+import type { ToolRegistry } from '@nexus/tools';
+import { createToolsProvider } from './cordis-registries.js';
 
 const make = (name: string): StructuredToolInterface =>
   tool(({ message }) => message, {
@@ -51,6 +52,18 @@ const gatingConsumer = {
     tools.gate((exec, next) =>
       exec.name === config.tool ? { kind: 'ask', reason: '要人看過' } : next(),
     );
+  },
+};
+
+const ruleSetConsumer = {
+  name: 'tools-rule-set-consumer',
+  inject: injectOf(need(toolsToken, '^2.0.0')),
+  apply(ctx: Context) {
+    const tools = service(ctx, toolsToken);
+    if (tools.gateRules === undefined) throw new Error('提供者沒有 gateRules');
+    const ruleSet = { rules: [], tightenOnly: true };
+    tools.gateRules(ruleSet);
+    ruleSet.tightenOnly = false;
   },
 };
 
@@ -136,6 +149,7 @@ async function boot(options: Parameters<typeof createToolsProvider>[0] = {}) {
     consumer,
     optioned: optionedConsumer,
     gating: gatingConsumer,
+    'rule-set': ruleSetConsumer,
     results: resultConsumer,
     concluding: concludingConsumer,
     nexus: nexusConsumer,
@@ -160,6 +174,22 @@ describe('工具登記處的提供者', () => {
       ['a1', 'row-a'],
       ['a2', 'row-a'],
       ['b1', 'row-b'],
+    ]);
+  });
+
+  it('不是清單列的登記者：記插件名；連插件名也沒有（根）記「(未知)」', async () => {
+    const { provider } = await boot();
+    await root!.plugin({
+      name: 'bare-plugin',
+      inject: injectOf(need(toolsToken, '^2.0.0')),
+      apply: (ctx: Context) => {
+        service(ctx, toolsToken).register(make('from_plugin'));
+      },
+    });
+    (root!.get(toolsToken.name) as ToolRegistry).register(make('from_root'));
+    expect(provider.entries().map(({ tool: t, source }) => [t.name, source])).toEqual([
+      ['from_plugin', 'bare-plugin'],
+      ['from_root', '(未知)'],
     ]);
   });
 
@@ -228,6 +258,16 @@ describe('工具登記處的提供者', () => {
     await loader.await();
     await loader.resolve('gate-a').fiber?.ctx.fiber.dispose();
     expect(provider.gates().map((entry) => entry.source)).toEqual(['gate-b']);
+  });
+
+  it('資料形式閘門：收的是登記當下的那一份，登記者那一列卸載就撤掉', async () => {
+    const { provider, loader, create } = await boot();
+    await create({ id: 'rules-a', name: 'cordis:rule-set' });
+    await create({ id: 'rules-b', name: 'cordis:rule-set' });
+    await loader.await();
+    expect(provider.gates().map((entry) => entry.ruleSet?.tightenOnly)).toEqual([true, true]);
+    await loader.resolve('rules-a').fiber?.ctx.fiber.dispose();
+    expect(provider.gates().map((entry) => entry.source)).toEqual(['rules-b']);
   });
 
   it('tools/result 觀察者：登記記下登記者那一列的 id，依登記順序；listener 是原函式，每次呼叫都收到 exec 與結果', async () => {

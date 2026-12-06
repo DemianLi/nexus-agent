@@ -6,11 +6,10 @@
  */
 
 import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { loadDefaultPlugins } from './plugin-config.js';
@@ -21,19 +20,15 @@ import type { PluginSnapshot, SnapshotSource } from './plugin-snapshot.js';
 import { createThreadPluginList } from './thread-plugin-list.js';
 import { declarationSignature } from './plugin-row-state.js';
 import { hmacHashOf } from './session-header-metadata.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
+const temps = useTempDirs();
+
 const AT = new Date('2026-10-15T00:00:00.000Z');
 const KEY = Buffer.from('k'.repeat(32));
 
-afterEach(() => {
-  for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
-});
-
 async function load(patch?: string): Promise<LoadedPluginConfig> {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-live-versions-'));
-  temporary.push(dir);
-  chmodSync(dir, 0o700);
+  const dir = temps.tempDir('nexus-live-versions-', { mode: 0o700 });
   if (patch !== undefined) {
     const file = join(dir, 'cordis.patch.yml');
     writeFileSync(file, patch);
@@ -341,9 +336,7 @@ describe('ThreadPluginReader.bindThread', () => {
   }
 
   function home(): { env: NodeJS.ProcessEnv; patch(body: string): void } {
-    const dir = mkdtempSync(join(tmpdir(), 'nexus-live-bind-'));
-    temporary.push(dir);
-    chmodSync(dir, 0o700);
+    const dir = temps.tempDir('nexus-live-bind-', { mode: 0o700 });
     return {
       env: { [HARNESS_HOME_ENV]: dir },
       patch(body) {

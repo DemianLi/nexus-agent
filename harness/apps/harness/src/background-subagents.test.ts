@@ -10,9 +10,6 @@
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { AIMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
 import { tool } from '@langchain/core/tools';
@@ -54,6 +51,9 @@ import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
 import { fakeBackgroundAgent } from './fake-agent.fixture.js';
 import { gate } from './fixtures.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const OVERLOADED = 'Service temporarily overloaded';
 
@@ -1334,10 +1334,7 @@ describe('載體本身（假 agent）', () => {
 describe('產品組裝上的背景子代理', () => {
   let dir: string;
   beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), 'nexus-bg-host-'));
-  });
-  afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
+    dir = temps.tempDir('nexus-bg-host-');
   });
 
   const call = (name: string, args: Record<string, unknown>): ScriptedTurn => ({

@@ -7,9 +7,9 @@ import { Context } from '@nexus/cordis';
 import Loader from '@nexus/cordis-plugin-loader';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { sessionLookupToken } from './index.js';
-import type { SessionInstaller, SessionLookupService } from './index.js';
-import { createSessionLookupProvider } from './provider.js';
+import { sessionLookupToken } from '@nexus/session';
+import type { SessionInstaller, SessionLookupService } from '@nexus/session';
+import { createSessionLookupProvider } from './cordis-registries.js';
 
 const opened: Context[] = [];
 afterEach(async () => {
@@ -29,6 +29,15 @@ async function mount() {
 }
 
 const noop: SessionInstaller = () => undefined;
+
+describe('sessionLookup.forCall', () => {
+  it('提供者那一列卸載之後，先前抓住的服務仍可呼叫', async () => {
+    const { root, service } = await mount();
+    await root.loader.resolve('session-lookup').fiber?.ctx.fiber.dispose();
+    expect(root.get(sessionLookupToken.name, false)).toBeUndefined();
+    expect(service.forCall(undefined)).toEqual({ kind: 'not-attached' });
+  });
+});
 
 describe('sessionLookup.join', () => {
   it('登記一位：participants() 看得到，註冊筆數 +1；撤銷函式把它撤掉', async () => {

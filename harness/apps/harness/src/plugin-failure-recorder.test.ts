@@ -6,29 +6,21 @@
  * `serve-plugin-failed-record.test.ts`。
  */
 
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { createFailureRecorder } from './plugin-failure-recorder.js';
 import type { FailedRow } from './plugin-failure-recorder.js';
 import { journalPathOf, readJournalText, seedHomePatch } from './plugin-journal.fixture.js';
 import { readJournal } from './plugin-journal.js';
 import type { JournalRecord } from './plugin-journal.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
-
-afterEach(() => {
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
+const temps = useTempDirs();
 
 function home(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-failure-recorder-'));
-  chmodSync(dir, 0o700);
-  temporary.push(dir);
-  return dir;
+  return temps.tempDir('nexus-failure-recorder-', { mode: 0o700 });
 }
 
 function row(id: string, module = `@nexus/plugin-${id}`, message = `${id} 掛上時失敗`): FailedRow {

@@ -17,7 +17,6 @@
  * **零憑證、零外部連線**：模型是腳本，儲存放 `/var/tmp`。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { BaseMessage } from '@langchain/core/messages';
 import { MemorySaver } from '@langchain/langgraph';
@@ -28,7 +27,7 @@ import {
   subagentLinks,
 } from '@nexus/core';
 import type { PluginEntry } from '@nexus/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
 import { AttachmentStore, attachmentsRootOf } from './attachment-store.js';
@@ -38,6 +37,9 @@ import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
 import { until } from './fixtures.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const ROOT = 'attachment-root';
 const SECRET_F = 'KOHAKU-F-7731';
@@ -49,13 +51,9 @@ let store: AttachmentStore;
 let logDirectory: string | undefined;
 
 beforeEach(async () => {
-  dir = await mkdtemp(join('/var/tmp', 'nexus-attachment-subagent-'));
+  dir = temps.tempDir('nexus-attachment-subagent-', { base: '/var/tmp' });
   store = new AttachmentStore(attachmentsRootOf(dir));
   logDirectory = undefined;
-});
-
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
 });
 
 function openLogs() {

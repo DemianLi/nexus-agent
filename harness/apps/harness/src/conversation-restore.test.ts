@@ -10,7 +10,7 @@
  */
 
 import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
-import { appendFile, mkdtemp, readdir, rm } from 'node:fs/promises';
+import { appendFile, mkdtemp, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -44,6 +44,9 @@ import type { RunningServe } from './serve-run.js';
 import { foldTurn, serveClient } from './fixtures.js';
 import { sessionEventsOf } from './session-files.fixture.js';
 import { relationshipViolations } from './session-relationships.testkit.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const FIXTURE = fileURLToPath(new URL('./conversation-restore.patch.yml', import.meta.url));
 
@@ -87,12 +90,8 @@ describe('CLI 的 --resume', () => {
   let logs: string;
 
   beforeEach(async () => {
-    logs = await mkdtemp(join(tmpdir(), 'nexus-restore-logs-'));
+    logs = temps.tempDir('nexus-restore-logs-');
     seenRequests.length = 0;
-  });
-
-  afterEach(async () => {
-    await rm(logs, { recursive: true, force: true });
   });
 
   async function cli(argv: readonly string[], lines: string): Promise<string> {

@@ -19,9 +19,7 @@
  * **零憑證、零外部連線**：loopback 上的假端點，key 是假的。
  */
 
-import { createServer } from 'node:http';
-import type { IncomingMessage, Server, ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { MiddlewareError } from 'langchain';
 import { ContextOverflowError } from '@langchain/core/errors';
@@ -39,6 +37,7 @@ import {
   withStreamIdleTimeout,
 } from './live-model.js';
 import { liveModelConfigSchema, streamRetryOptionsOf } from './settings/live-model.js';
+import { listenHttp } from './fake-openai.testkit.js';
 
 /** 重打兩次：可重試的列請求數是 3，不可重試的是 1。 */
 const RETRIES = 2;
@@ -54,7 +53,7 @@ type Cell =
   | { readonly kind: 'bad-json' }
   | { readonly kind: 'silent' };
 
-let server: Server;
+let server: Awaited<ReturnType<typeof listenHttp>>;
 let baseUrl: string;
 let hits = 0;
 let cell: Cell = { kind: 'http', status: 500, body: {} };
@@ -139,16 +138,14 @@ beforeEach(async () => {
   hits = 0;
   savedKey = process.env[LIVE_API_KEY_ENV];
   process.env[LIVE_API_KEY_ENV] = 'fake-key-for-loopback';
-  server = createServer(respond);
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-  baseUrl = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/v1`;
+  server = await listenHttp(respond);
+  baseUrl = server.baseUrl;
 });
 
 afterEach(async () => {
   if (savedKey === undefined) delete process.env[LIVE_API_KEY_ENV];
   else process.env[LIVE_API_KEY_ENV] = savedKey;
-  server.closeAllConnections();
-  await new Promise<void>((done) => server.close(() => done()));
+  await server.close({ closeAllConnections: true });
 });
 
 /** 把一次串流呼叫放進重試迴圈跑完，回日誌與最後那顆錯誤。 */
@@ -527,10 +524,9 @@ describe('B／C／D：串流（首事件之前與之後）', () => {
 
   it('連線被拒（APIConnectionError）→ TRANSPORT，重打', async () => {
     // 先拿一個確定沒人聽的埠。
-    const probe = createServer();
-    await new Promise<void>((done) => probe.listen(0, '127.0.0.1', done));
-    const dead = `http://127.0.0.1:${String((probe.address() as AddressInfo).port)}/v1`;
-    await new Promise<void>((done) => probe.close(() => done()));
+    const probe = await listenHttp();
+    const dead = probe.baseUrl;
+    await probe.close();
 
     const { log, error } = await run({ url: dead });
 

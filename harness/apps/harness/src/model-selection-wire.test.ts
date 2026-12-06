@@ -9,8 +9,6 @@
  * **零憑證、零外部連線。**
  */
 
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -28,78 +26,38 @@ import { foldTurn, serveClient, follow } from './fixtures.js';
 import { DEFAULT_LIVE_MODEL_ENTRY, LIVE_API_KEY_ENV } from './live-model.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
+import { fakeEndpoint } from './log-derived-history.fixture.js';
 
 const A = 'model-a';
 const B = 'model-b';
 
 /** 回一句「好」的假端點，記下每次請求的 `model`。 */
-async function fakeEndpoint() {
+async function scriptedEndpoint() {
   const models: string[] = [];
   /** 標題請求（system 以 `Create a concise title` 開頭）走的模型，與主請求分開記。 */
   const titleModels: string[] = [];
   const mainModels: string[] = [];
   /** 每次主請求的 `messages`，序列化成字串，查換模型通知用。 */
   const mainMessages: string[] = [];
-  const server = createServer((req, res) => {
-    let raw = '';
-    req.on('data', (chunk: Buffer) => (raw += chunk.toString()));
-    req.on('end', () => {
-      const body = JSON.parse(raw) as {
-        model: string;
-        stream?: boolean;
-        messages?: { role: string; content: unknown }[];
-      };
-      models.push(body.model);
-      const first = body.messages?.[0];
-      const isTitle =
-        first?.role === 'system' &&
-        typeof first.content === 'string' &&
-        first.content.startsWith('Create a concise title');
-      (isTitle ? titleModels : mainModels).push(body.model);
-      if (!isTitle) mainMessages.push(JSON.stringify(body.messages));
-      const id = `chatcmpl-${models.length}`;
-      if (body.stream !== true) {
-        res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(
-          JSON.stringify({
-            id,
-            object: 'chat.completion',
-            created: 0,
-            model: 'fake',
-            choices: [
-              { index: 0, message: { role: 'assistant', content: '好。' }, finish_reason: 'stop' },
-            ],
-            usage: { prompt_tokens: 5, completion_tokens: 1, total_tokens: 6 },
-          }),
-        );
-        return;
-      }
-      const chunk = (delta: Record<string, unknown>, finish: string | null = null) =>
-        `data: ${JSON.stringify({
-          id,
-          object: 'chat.completion.chunk',
-          created: 0,
-          model: 'fake',
-          choices: [{ index: 0, delta, finish_reason: finish }],
-        })}\n\n`;
-      res.writeHead(200, { 'content-type': 'text/event-stream' });
-      res.write(chunk({ role: 'assistant', content: '好。' }));
-      res.write(chunk({}, 'stop'));
-      res.end('data: [DONE]\n\n');
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-  const { port } = server.address() as AddressInfo;
+  const upstream = await fakeEndpoint((_index, body) => {
+    const model = String(body.model);
+    models.push(model);
+    const first = body.messages?.[0];
+    const isTitle =
+      first?.role === 'system' &&
+      typeof first.content === 'string' &&
+      first.content.startsWith('Create a concise title');
+    (isTitle ? titleModels : mainModels).push(model);
+    if (!isTitle) mainMessages.push(JSON.stringify(body.messages));
+    return { content: '好。', usage: { prompt_tokens: 5, completion_tokens: 1, total_tokens: 6 } };
+  }, false);
   return {
-    baseUrl: `http://127.0.0.1:${port}/v1`,
+    baseUrl: upstream.baseURL,
     models,
     titleModels,
     mainModels,
     mainMessages,
-    close: async () => {
-      server.closeAllConnections();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
-    },
+    close: () => upstream.close({ closeAllConnections: true }),
   };
 }
 
@@ -134,7 +92,7 @@ async function writePatch(
 }
 
 let running: RunningServe | undefined;
-let endpoint: Awaited<ReturnType<typeof fakeEndpoint>> | undefined;
+let endpoint: Awaited<ReturnType<typeof scriptedEndpoint>> | undefined;
 let savedKey: string | undefined;
 
 beforeEach(() => {
@@ -196,7 +154,7 @@ const catalogOf = async (client: WireClient, threadId: string) => {
 
 describe('model.catalog', () => {
   it('回型錄（依宣告順序）、部署預設，以及還沒送過請求時的選擇 null', async () => {
-    endpoint = await fakeEndpoint();
+    endpoint = await scriptedEndpoint();
     const root = await mkdtemp(join(tmpdir(), 'nexus-model-root-'));
     const client = await serveClient(await start(root, await writePatch(endpoint.baseUrl)));
     const { catalog, selection } = await catalogOf(client, 't');
@@ -217,7 +175,7 @@ describe('model.catalog', () => {
 
 describe('model.select', () => {
   it('選上：即時多一顆投影 frame，歷史與 model.catalog 長出同一份；選不上：選擇不變、不多 frame', async () => {
-    endpoint = await fakeEndpoint();
+    endpoint = await scriptedEndpoint();
     const root = await mkdtemp(join(tmpdir(), 'nexus-model-root-'));
     const client = await serveClient(await start(root, await writePatch(endpoint.baseUrl)));
     const live = await follow(client, 't');
@@ -250,7 +208,7 @@ describe('model.select', () => {
   }, 60_000);
 
   it('參數不對（modelId 不是字串、reasoningEffort 不是字串）回 invalid_argument，不記', async () => {
-    endpoint = await fakeEndpoint();
+    endpoint = await scriptedEndpoint();
     const root = await mkdtemp(join(tmpdir(), 'nexus-model-root-'));
     const client = await serveClient(await start(root, await writePatch(endpoint.baseUrl)));
     for (const bad of [{ modelId: 7 }, { modelId: A, reasoningEffort: 3 }, { modelId: '' }]) {
@@ -265,7 +223,7 @@ describe('model.select', () => {
 
 describe('標題沒有自己的覆寫：沿用主請求走的模型（#723）', () => {
   async function titleModelsAfterTurn(select: string | undefined): Promise<string[]> {
-    endpoint = await fakeEndpoint();
+    endpoint = await scriptedEndpoint();
     const root = await mkdtemp(join(tmpdir(), 'nexus-model-root-'));
     const client = await serveClient(await start(root, await writePatch(endpoint.baseUrl)));
     const events = await client.openEvents('t');
@@ -289,7 +247,7 @@ describe('標題沒有自己的覆寫：沿用主請求走的模型（#723）', 
 
 describe('選了之後下一輪走那一顆', () => {
   it('請求的 model 是選的；冷 thread（server 重開）選擇還在', async () => {
-    endpoint = await fakeEndpoint();
+    endpoint = await scriptedEndpoint();
     const root = await mkdtemp(join(tmpdir(), 'nexus-model-root-'));
     const patch = await writePatch(endpoint.baseUrl);
     const first = await start(root, patch);
@@ -327,7 +285,7 @@ describe('記著的模型不在型錄上：退回部署預設', () => {
   }
 
   it('沒選過：下一句走部署預設、附一則通知；之後就是部署預設，不再附', async () => {
-    endpoint = await fakeEndpoint();
+    endpoint = await scriptedEndpoint();
     const root = await mkdtemp(join(tmpdir(), 'nexus-model-root-'));
     const before = await writePatch(endpoint.baseUrl, { modelId: OLD, ids: [OLD, A] });
     const after = await writePatch(endpoint.baseUrl, { modelId: A, ids: [A] });
@@ -350,7 +308,7 @@ describe('記著的模型不在型錄上：退回部署預設', () => {
   }, 60_000);
 
   it('手動選過：照樣退回，選擇留在日誌；那顆回到型錄就走回它', async () => {
-    endpoint = await fakeEndpoint();
+    endpoint = await scriptedEndpoint();
     const root = await mkdtemp(join(tmpdir(), 'nexus-model-root-'));
     const full = await writePatch(endpoint.baseUrl);
     const shrunk = await writePatch(endpoint.baseUrl, { modelId: A, ids: [A] });

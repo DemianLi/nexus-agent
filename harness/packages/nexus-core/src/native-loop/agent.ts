@@ -51,6 +51,7 @@ import {
   type ThreadConfig,
 } from '../loop-agent.js';
 import type { SessionEvent } from '../session-log.js';
+import { callThreadId } from '../session-address.js';
 import type { EventDispatcher } from '../events.js';
 import { HUMAN_INPUT_CONFIG_KEY, HumanInputWithdrawn, NO_HUMAN_INPUT } from '../human-input.js';
 import { TURN_CANCEL_CONFIG_KEY, turnCancelSignalOf } from '../turn-cancel.js';
@@ -772,7 +773,7 @@ export class NativeAgent implements LoopAgent {
     config: RunnableConfig & { readonly version?: string },
   ): Promise<AsyncIterable<NativeProtocolEvent>> {
     if (isCommand(input)) return this.#resume(input, config);
-    const threadId = optionalThreadIdOf(config);
+    const threadId = callThreadId(config);
     if (threadId !== undefined && this.#parked.has(threadId)) {
       throw new Error(
         `native agent loop：thread "${threadId}" 還停在等人回答，先接回或收回（discardSuspended）再開下一次 run`,
@@ -903,7 +904,7 @@ export class NativeAgent implements LoopAgent {
     // 呼叫前就已中止：輸入不寫、拋 signal 的 reason，同 LangGraph 拿到已中止的 signal 時。
     if (config.signal?.aborted === true) throw abortReason(config.signal);
     // 沒給 thread 的一輪從空的 state 跑、跑完不留，同 LangGraph 沒有存檔點時。
-    const threadId = optionalThreadIdOf(config);
+    const threadId = callThreadId(config);
     const subagent = this.#params.subagent === true;
     const state = threadId === undefined || subagent ? emptyState() : this.#stateOf(threadId);
     const parentNs = subagent ? parentNamespaceOf(config) : undefined;
@@ -1405,11 +1406,6 @@ function parentNamespaceOf(config: RunnableConfig): string | undefined {
   return typeof ns === 'string' && ns !== '' ? ns : undefined;
 }
 
-function optionalThreadIdOf(config: RunnableConfig): string | undefined {
-  const threadId = config.configurable?.['thread_id'];
-  return typeof threadId === 'string' && threadId !== '' ? threadId : undefined;
-}
-
 /** 最後一則帶工具呼叫的回覆裡還沒有結果的那幾顆呼叫。 */
 function pendingCallIds(messages: readonly BaseMessage[]): Set<string> {
   const last = messages.findLastIndex(
@@ -1428,7 +1424,7 @@ function pendingCallIds(messages: readonly BaseMessage[]): Set<string> {
 }
 
 function threadIdOf(config: RunnableConfig): string {
-  const threadId = optionalThreadIdOf(config);
+  const threadId = callThreadId(config);
   if (threadId === undefined) throw new Error('native agent loop 需要 configurable.thread_id');
   return threadId;
 }

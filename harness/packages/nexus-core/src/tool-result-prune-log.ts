@@ -17,7 +17,7 @@
  */
 
 import { readingEvent } from './event-read-error.js';
-import { nexusContent } from './nexus-message.js';
+import { nexusContent, replaceEach } from './nexus-message.js';
 import type { ContentBlock, MessageContent, NexusMessage } from './nexus-message.js';
 import { snapshotJsonValue } from './session-log.js';
 import type { SessionEvent } from './session-log.js';
@@ -149,11 +149,5 @@ export function pruneLoggedMessages(
   recorded: RecordedPrunes,
 ): readonly NexusMessage[] {
   if (recorded.size === 0) return messages;
-  let changed = false;
-  const next = messages.map((message) => {
-    const replaced = pruneLoggedMessage(message, recorded);
-    if (replaced !== message) changed = true;
-    return replaced;
-  });
-  return changed ? next : messages;
+  return replaceEach(messages, (message) => pruneLoggedMessage(message, recorded));
 }

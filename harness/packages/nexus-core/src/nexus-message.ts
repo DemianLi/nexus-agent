@@ -171,3 +171,24 @@ export function nexusContent(message: NexusMessage): MessageContent {
   }
   return (data.content ?? []) as MessageContent;
 }
+
+export function plainText(content: string | readonly unknown[]): string | undefined {
+  if (typeof content === 'string') return content;
+  const parts: string[] = [];
+  for (const block of content) {
+    const typed = block as { readonly type?: unknown; readonly text?: unknown };
+    if (typed.type !== 'text' || typeof typed.text !== 'string') return undefined;
+    parts.push(typed.text);
+  }
+  return parts.join('\n');
+}
+
+export function replaceEach<T>(items: readonly T[], replace: (item: T) => T): readonly T[] {
+  let changed = false;
+  const next = items.map((item) => {
+    const replaced = replace(item);
+    if (replaced !== item) changed = true;
+    return replaced;
+  });
+  return changed ? next : items;
+}

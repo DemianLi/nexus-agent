@@ -17,6 +17,7 @@ import { closerErrorOf, deriveConversation } from './conversation-replay.js';
 import type { DeriveOptions, UnreplayableReason } from './conversation-replay.js';
 import { readLoggedMessage } from './logged-message.js';
 import { isMachineSource, messageSourceOf, turnStartMessage } from './message-source.js';
+import { replaceEach } from './nexus-message.js';
 import type { MessageContent, NexusMessage, NexusToolCall } from './nexus-message.js';
 import type { SessionEvent, SessionEventMap } from './session-log.js';
 import { truncatedCalls } from './tool-arg-truncation-log.js';
@@ -122,13 +123,7 @@ export function applyRecordedPrunes(
   recorded: RecordedPrunes,
 ): readonly BaseMessage[] {
   if (recorded.size === 0) return messages;
-  let changed = false;
-  const next = messages.map((message) => {
-    const replaced = applyRecordedPrune(message, recorded);
-    if (replaced !== message) changed = true;
-    return replaced;
-  });
-  return changed ? next : messages;
+  return replaceEach(messages, (message) => applyRecordedPrune(message, recorded));
 }
 
 /** 一則訊息的工具呼叫；不是助手訊息、或沒有工具呼叫就是 `undefined`。 */
@@ -176,13 +171,7 @@ export function applyRecordedArgTruncations(
   recorded: RecordedArgTruncations,
 ): readonly BaseMessage[] {
   if (recorded.size === 0) return messages;
-  let changed = false;
-  const next = messages.map((message) => {
-    const replaced = applyRecordedArgTruncation(message, recorded);
-    if (replaced !== message) changed = true;
-    return replaced;
-  });
-  return changed ? next : messages;
+  return replaceEach(messages, (message) => applyRecordedArgTruncation(message, recorded));
 }
 
 /**

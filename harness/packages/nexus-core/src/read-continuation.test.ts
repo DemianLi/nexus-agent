@@ -8,6 +8,7 @@ import { ToolMessage } from '@langchain/core/messages';
 import { tool } from '@langchain/core/tools';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { wrapperOf, type Wrapper } from './hooks.fixture.js';
 import {
   continuationFooter,
   createReadContinuationMiddleware,
@@ -19,19 +20,20 @@ import {
   recordReadExtent,
 } from './read-continuation.js';
 
-type Wrapper = (
-  request: unknown,
-  handler: (request: unknown) => Promise<unknown>,
-) => Promise<unknown>;
-
-function wrapperOf(middleware: unknown): Wrapper {
-  const wrap = (middleware as { wrapToolCall?: Wrapper }).wrapToolCall;
-  if (wrap === undefined) throw new Error('這個 middleware 沒有 wrapToolCall');
-  return wrap;
-}
-
 function requestFor(name: string, args: Record<string, unknown> = {}): unknown {
   return { toolCall: { name, args, id: 'call-1' }, state: {}, runtime: {} };
+}
+
+const readWrapper = (middleware: unknown) =>
+  wrapperOf(middleware) as (...call: Parameters<Wrapper>) => Promise<ToolMessage>;
+
+async function argsSeen(wrap: Wrapper, name: string, args: Record<string, unknown>) {
+  let seen: unknown;
+  await wrap(requestFor(name, args), async (request) => {
+    seen = (request as { toolCall: { args: unknown } }).toolCall.args;
+    return new ToolMessage({ content: 'ok', tool_call_id: 'call-1', name });
+  });
+  return seen;
 }
 
 /**
@@ -94,16 +96,16 @@ function textOf(message: ToolMessage): string {
 }
 
 describe('讀檔結果最後補上讀到哪', () => {
-  const wrap = wrapperOf(createReadContinuationMiddleware());
+  const wrap = readWrapper(createReadContinuationMiddleware());
 
   it('沒讀完：寫出總行數與下一頁的 offset，內容跟不包時一字不差', async () => {
     const plain = new SliceBackend({ '/f': numbered(250) });
     const wrapped = new SliceBackend({ '/f': numbered(250) });
     const expected = textOf(await baseReadFile(plain)());
-    const result = (await wrap(
+    const result = await wrap(
       requestFor('read_file'),
       baseReadFile(recordReadExtent(wrapped) as SliceBackend),
-    )) as ToolMessage;
+    );
     expect(textOf(result)).toBe(
       `${expected}\n\n(Showing lines 1-100 of 250. Use offset=100 to continue.)`,
     );
@@ -113,50 +115,44 @@ describe('讀檔結果最後補上讀到哪', () => {
 
   it('照提示給的 offset 讀下一頁，第一行剛好接上上一頁的最後一行', async () => {
     const backend = recordReadExtent(new SliceBackend({ '/f': numbered(250) })) as SliceBackend;
-    const first = (await wrap(requestFor('read_file'), baseReadFile(backend))) as ToolMessage;
+    const first = await wrap(requestFor('read_file'), baseReadFile(backend));
     const next = Number(/offset=(\d+)/.exec(textOf(first))?.[1]);
-    const second = (await wrap(
-      requestFor('read_file'),
-      baseReadFile(backend, next),
-    )) as ToolMessage;
+    const second = await wrap(requestFor('read_file'), baseReadFile(backend, next));
     expect(textOf(first)).toContain('   100\tline 100\n\n');
     expect(textOf(second).split('\n')[0]).toBe('   101\tline 101');
   });
 
   it('讀到檔尾：寫檔尾與總行數，結尾的換行不算一行', async () => {
     const backend = recordReadExtent(new SliceBackend({ '/f': numbered(250) })) as SliceBackend;
-    const result = (await wrap(requestFor('read_file'), baseReadFile(backend, 200))) as ToolMessage;
+    const result = await wrap(requestFor('read_file'), baseReadFile(backend, 200));
     expect(textOf(result)).toMatch(/ {3}250\tline 250\n\n\(End of file - total 250 lines\)$/);
   });
 
   it('剛好讀完一整頁、後面沒有了：是檔尾，不叫它翻頁', async () => {
     const backend = recordReadExtent(new SliceBackend({ '/f': numbered(100) })) as SliceBackend;
-    const result = (await wrap(requestFor('read_file'), baseReadFile(backend))) as ToolMessage;
+    const result = await wrap(requestFor('read_file'), baseReadFile(backend));
     expect(textOf(result)).toMatch(/\(End of file - total 100 lines\)$/);
   });
 
   it('結尾沒有換行的檔，最後一行照樣算', async () => {
     const backend = recordReadExtent(new SliceBackend({ '/f': 'a\nb\nc' })) as SliceBackend;
-    const result = (await wrap(
-      requestFor('read_file'),
-      baseReadFile(backend, 0, 2),
-    )) as ToolMessage;
+    const result = await wrap(requestFor('read_file'), baseReadFile(backend, 0, 2));
     expect(textOf(result)).toMatch(/\(Showing lines 1-2 of 3\. Use offset=2 to continue\.\)$/);
   });
 
   it('讀失敗：原樣交出，不補', async () => {
     const backend = recordReadExtent(new SliceBackend({})) as SliceBackend;
-    const result = (await wrap(requestFor('read_file'), baseReadFile(backend))) as ToolMessage;
+    const result = await wrap(requestFor('read_file'), baseReadFile(backend));
     expect(textOf(result)).toBe("Error: File '/f' not found");
   });
 
   it('別的工具：不補，backend 的參數也不動', async () => {
     const inner = new SliceBackend({ '/f': numbered(250) });
     const backend = recordReadExtent(inner) as SliceBackend;
-    const result = (await wrap(requestFor('grep'), async () => {
+    const result = await wrap(requestFor('grep'), async () => {
       await backend.read('/f', 0, 10);
       return new ToolMessage({ content: 'ok', tool_call_id: 'call-1', name: 'grep' });
-    })) as ToolMessage;
+    });
     expect(result.content).toBe('ok');
     expect(inner.calls).toEqual([['/f', 0, 10]]);
   });
@@ -170,7 +166,7 @@ describe('讀檔結果最後補上讀到哪', () => {
 
   it('其餘的欄位原樣帶過去，只換內容', async () => {
     const backend = recordReadExtent(new SliceBackend({ '/f': numbered(3) })) as SliceBackend;
-    const result = (await wrap(requestFor('read_file'), async () => {
+    const result = await wrap(requestFor('read_file'), async () => {
       const base = await baseReadFile(backend)();
       return new ToolMessage({
         content: base.content,
@@ -179,7 +175,7 @@ describe('讀檔結果最後補上讀到哪', () => {
         id: 'msg-1',
         additional_kwargs: { mark: 1 },
       });
-    })) as ToolMessage;
+    });
     expect(result.id).toBe('msg-1');
     expect(result.additional_kwargs).toEqual({ mark: 1 });
     expect(result.tool_call_id).toBe('call-1');
@@ -227,26 +223,18 @@ function wide(n: number, bytes: number): string {
 }
 
 describe('一頁多大', () => {
-  const wrap = wrapperOf(createReadContinuationMiddleware());
+  const wrap = readWrapper(createReadContinuationMiddleware());
 
   it('沒給 limit：填 2000；給了 null 也是', async () => {
     for (const args of [{}, { limit: null }]) {
-      let seen: unknown;
-      await wrap(requestFor('read_file', args), async (request) => {
-        seen = (request as { toolCall: { args: unknown } }).toolCall.args;
-        return new ToolMessage({ content: 'ok', tool_call_id: 'call-1', name: 'read_file' });
-      });
+      const seen = await argsSeen(wrap, 'read_file', args);
       expect(seen).toMatchObject({ limit: READ_LIMIT });
     }
   });
 
   it('給了就照給的；剛好 2000 也放行', async () => {
     for (const limit of [50, READ_LIMIT]) {
-      let seen: unknown;
-      await wrap(requestFor('read_file', { limit }), async (request) => {
-        seen = (request as { toolCall: { args: unknown } }).toolCall.args;
-        return new ToolMessage({ content: 'ok', tool_call_id: 'call-1', name: 'read_file' });
-      });
+      const seen = await argsSeen(wrap, 'read_file', { limit });
       expect(seen).toEqual({ limit });
     }
   });
@@ -265,17 +253,13 @@ describe('一頁多大', () => {
   });
 
   it('別的工具的 limit 不管', async () => {
-    let seen: unknown;
-    await wrap(requestFor('grep', { limit: 99999 }), async (request) => {
-      seen = (request as { toolCall: { args: unknown } }).toolCall.args;
-      return new ToolMessage({ content: 'ok', tool_call_id: 'call-1', name: 'grep' });
-    });
+    const seen = await argsSeen(wrap, 'grep', { limit: 99999 });
     expect(seen).toEqual({ limit: 99999 });
   });
 
   it('沒給 limit 時一次讀到 2000 行', async () => {
     const backend = recordReadExtent(new SliceBackend({ '/f': numbered(2500) })) as SliceBackend;
-    const result = (await wrap(requestFor('read_file'), argsReadFile(backend))) as ToolMessage;
+    const result = await wrap(requestFor('read_file'), argsReadFile(backend));
     expect(textOf(result)).toMatch(
       /\(Showing lines 1-2000 of 2500\. Use offset=2000 to continue\.\)$/,
     );
@@ -285,7 +269,7 @@ describe('一頁多大', () => {
     // 每行 999 位元組（333 字元）：1 行 999，n 行 999 + (n-1) × 1000。51 行 = 50,999 ≤ 51,200，52 行超過。
     // 按字元數算的話 52 行才 17,367，會整份給出去。
     const backend = recordReadExtent(new SliceBackend({ '/f': wide(100, 999) })) as SliceBackend;
-    const result = (await wrap(requestFor('read_file'), argsReadFile(backend))) as ToolMessage;
+    const result = await wrap(requestFor('read_file'), argsReadFile(backend));
     const text = textOf(result);
     expect(text).toMatch(
       /\n\n\(Output capped\. Showing lines 1-51\. Use offset=51 to continue\.\)$/,
@@ -299,7 +283,7 @@ describe('一頁多大', () => {
     const half = READ_MAX_BYTES / 2;
     const exact = `${'a'.repeat(half)}\n${'b'.repeat(half - 1)}\nc\n`;
     const backend = recordReadExtent(new SliceBackend({ '/f': exact })) as SliceBackend;
-    const result = (await wrap(requestFor('read_file'), argsReadFile(backend))) as ToolMessage;
+    const result = await wrap(requestFor('read_file'), argsReadFile(backend));
     expect(textOf(result)).toMatch(
       /\(Output capped\. Showing lines 1-2\. Use offset=2 to continue\.\)$/,
     );
@@ -307,21 +291,18 @@ describe('一頁多大', () => {
     const fits = recordReadExtent(
       new SliceBackend({ '/f': exact.replace('\nc\n', '\n') }),
     ) as SliceBackend;
-    const whole = (await wrap(requestFor('read_file'), argsReadFile(fits))) as ToolMessage;
+    const whole = await wrap(requestFor('read_file'), argsReadFile(fits));
     expect(textOf(whole)).toMatch(/\(End of file - total 2 lines\)$/);
   });
 
   it('第一行自己就超過上限：照樣給那一行（偏離二），下一頁從第二行接', async () => {
     const big = `${'x'.repeat(READ_MAX_BYTES + 10)}\nsecond\n`;
     const backend = recordReadExtent(new SliceBackend({ '/f': big })) as SliceBackend;
-    const first = (await wrap(requestFor('read_file'), argsReadFile(backend))) as ToolMessage;
+    const first = await wrap(requestFor('read_file'), argsReadFile(backend));
     expect(textOf(first)).toMatch(
       /\(Output capped\. Showing lines 1-1\. Use offset=1 to continue\.\)$/,
     );
-    const next = (await wrap(
-      requestFor('read_file', { offset: 1 }),
-      argsReadFile(backend),
-    )) as ToolMessage;
+    const next = await wrap(requestFor('read_file', { offset: 1 }), argsReadFile(backend));
     expect(textOf(next).split('\n')[0]).toBe('     2\tsecond');
   });
 
@@ -330,10 +311,7 @@ describe('一頁多大', () => {
     const seen: number[] = [];
     let offset = 0;
     for (let page = 0; page < 10; page++) {
-      const result = (await wrap(
-        requestFor('read_file', { offset }),
-        argsReadFile(backend),
-      )) as ToolMessage;
+      const result = await wrap(requestFor('read_file', { offset }), argsReadFile(backend));
       const text = textOf(result);
       for (const match of text.matchAll(/^ *(\d+)\t/gm)) seen.push(Number(match[1]));
       const next = /offset=(\d+)/.exec(text);
@@ -422,7 +400,7 @@ describe('模型看到的 read_file', () => {
 });
 
 describe('backend 自己建頁的旁路（#1530）', () => {
-  const wrap = wrapperOf(createReadContinuationMiddleware());
+  const wrap = readWrapper(createReadContinuationMiddleware());
 
   /** 領走請求、自己建頁（取 `limit` 行，固定檔案共 10 行）、回報範圍的 backend。 */
   class WindowBackend {
@@ -467,14 +445,14 @@ describe('backend 自己建頁的旁路（#1530）', () => {
 
   it('回報了就不再切：backend 回什麼交什麼，結尾的提示照回報的範圍', async () => {
     const backend = recordReadExtent(new WindowBackend()) as WindowBackend;
-    const result = (await wrap(requestFor('read_file'), async () => {
+    const result = await wrap(requestFor('read_file'), async () => {
       const out = await backend.read('/f', 0, 4);
       return new ToolMessage({
         content: [{ type: 'text', text: out.content ?? '' }],
         tool_call_id: 'call-1',
         name: 'read_file',
       });
-    })) as ToolMessage;
+    });
     expect(textOf(result)).toBe(
       'row 1\nrow 2\nrow 3\nrow 4\n\n(Showing lines 1-4 of 10. Use offset=4 to continue.)',
     );
@@ -504,14 +482,14 @@ describe('backend 自己建頁的旁路（#1530）', () => {
       }
     }
     const backend = recordReadExtent(new LazyBackend()) as LazyBackend;
-    const result = (await wrap(requestFor('read_file'), async () => {
+    const result = await wrap(requestFor('read_file'), async () => {
       const out = await backend.read('/f', 0, 100);
       return new ToolMessage({
         content: [{ type: 'text', text: out.content }],
         tool_call_id: 'call-1',
         name: 'read_file',
       });
-    })) as ToolMessage;
+    });
     expect(textOf(result)).toMatch(/\(End of file - total 3 lines\)$/);
   });
 });
@@ -523,14 +501,14 @@ describe('上限來自 tool-fs 設定（#1605）', () => {
     readMaxBytes: 200,
     readStreamMinSize: 4096,
   };
-  const wrap = wrapperOf(createReadContinuationMiddleware(limits));
+  const wrap = readWrapper(createReadContinuationMiddleware(limits));
 
   it('沒給 limit：填設定的行數，30 行的檔只回 10 行並帶續讀提示（退回常數就是 30 行）', async () => {
     const backend = recordReadExtent(
       new SliceBackend({ '/f': numbered(30) }),
       limits,
     ) as SliceBackend;
-    const result = (await wrap(requestFor('read_file'), argsReadFile(backend))) as ToolMessage;
+    const result = await wrap(requestFor('read_file'), argsReadFile(backend));
     const text = textOf(result);
     expect(text).toMatch(/\(Showing lines 1-10 of 30\. Use offset=10 to continue\.\)$/);
     expect(text).toContain('    10\t');
@@ -558,7 +536,7 @@ describe('上限來自 tool-fs 設定（#1605）', () => {
       new SliceBackend({ '/f': wide(9, 99) }),
       limits,
     ) as SliceBackend;
-    const result = (await wrap(requestFor('read_file'), argsReadFile(backend))) as ToolMessage;
+    const result = await wrap(requestFor('read_file'), argsReadFile(backend));
     expect(textOf(result)).toMatch(
       /\(Output capped\. Showing lines 1-2\. Use offset=2 to continue\.\)$/,
     );
