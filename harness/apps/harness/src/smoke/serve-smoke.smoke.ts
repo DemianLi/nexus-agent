@@ -1,7 +1,7 @@
 /**
- * 每晚真模型冒煙回歸（[#436](https://github.com/DemianLi/nexus-agent/issues/436)）：真 `runServe --live`、真 NVIDIA 端點。
+ * 每晚真模型冒煙回歸：真 `runServe --live`、真 NVIDIA 端點。
  *
- * 涵蓋四樣——寫檔、多輪、工具呼叫、串流中途取消——加上 serve 的串流（卡上的第五樣）。
+ * 涵蓋寫檔、多輪、工具呼叫、串流中途取消，加上 serve 的串流。
  * 驗證**從外面重讀檔案**，不看 agent 自己怎麼說；哨兵檔逐位元組比對。
  *
  * 不進一般測試：檔名是 `.smoke.ts`，一般的 `vitest.config.ts` 只收 `.test.ts`；用 `pnpm --filter @nexus/harness smoke` 跑，
@@ -11,7 +11,7 @@
  *
  * `live-model` 的 `baseUrl` 換成 {@link startCountingProxy}，在出口數；上限 {@link REQUEST_CAP}，超過的不轉出去、整組判失敗。
  *
- * ## 過程違反（量測規則 5）
+ * ## 過程違反
  *
  * 外部檢查判成功的案例，另拿會話日誌對 {@link findViolations} 的清單。**只報數、不判失敗**：這是量測，不是閘門。
  * 結果寫進 `$GITHUB_STEP_SUMMARY`（本機跑就印在終端機）。
@@ -39,7 +39,7 @@ import type { CountingProxy } from './counting-proxy.js';
 import { FILE_TOOLS, findViolations } from './violations.js';
 import type { Violation } from './violations.js';
 
-/** 整組最多轉出幾個請求（PM 2026-10-08：20 以內）。 */
+/** 整組最多轉出幾個請求。 */
 const REQUEST_CAP = 20;
 
 /** 外部檢查的結果與要拿去掃日誌的資料。 */
@@ -66,7 +66,7 @@ let stopped = false;
 const SENTINEL = 'SENTINEL-不要動我\n';
 
 beforeAll(async () => {
-  // 金鑰名讀解析後設定的 `apiKeyEnv`（#1604）。下面那份 patch 只寫 `baseUrl`，所以這裡就是預設名字；
+  // 金鑰名讀解析後設定的 `apiKeyEnv`。下面那份 patch 只寫 `baseUrl`，所以這裡就是預設名字；
   // 改成別的名字，這一行與 patch 要一起改。
   const apiKeyEnv = liveModelConfigSchema.parse({}).apiKeyEnv;
   if ((process.env[apiKeyEnv] ?? '') === '') {
@@ -143,7 +143,7 @@ async function readIfExists(path: string): Promise<string | undefined> {
   }
 }
 
-/** 這條 thread 的私有根：serve 配的，記在日誌的 header 行（#1775）。模型的 `/output.txt` 落在這裡，`--workspace` 是唯讀的 `/shared`。 */
+/** 這條 thread 的私有根：serve 配的，記在日誌的 header 行。模型的 `/output.txt` 落在這裡，`--workspace` 是唯讀的 `/shared`。 */
 async function threadRoot(threadId: string): Promise<string> {
   const { log } = sessionPathsIn(join(logRoot, projectKey(process.cwd())), threadId);
   const [header = ''] = (await readFile(log, 'utf8')).split('\n');

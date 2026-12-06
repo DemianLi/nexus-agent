@@ -1,5 +1,5 @@
 /**
- * **重放不讀金鑰、不建真模型**（[#1556](https://github.com/DemianLi/nexus-agent/issues/1556) C077）：每個場景在重放的 serve 上跑完，
+ * **重放不讀金鑰、不建真模型**：每個場景在重放的 serve 上跑完，
  * 讀 `.env` 的 `loadLiveLaunchEnv` 與建真模型的 `createLiveModel` 都是 0 次。兩支都包一層計次、照原樣執行，所以重放的 serve
  * 一旦帶上 `--live`（換回真模型那一列），這裡就紅。真模型沒建，就沒有任何東西連得到上游：CI 那一輪沒有 key 照樣綠。
  *

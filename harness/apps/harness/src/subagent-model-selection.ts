@@ -1,6 +1,5 @@
 /**
- * 模型逐次替子代理挑模型的**解析與探索**（[#877](https://github.com/DemianLi/nexus-agent/issues/877)，卡
- * [#709](https://github.com/DemianLi/nexus-agent/issues/709)）：純函式，不碰工具、不碰 host。
+ * 模型逐次替子代理挑模型的**解析與探索**：純函式，不碰工具、不碰 host。
  *
  * 規則：
  *
@@ -25,7 +24,7 @@ import type { ModelEntry } from './model-catalog.js';
 
 /** 這個會話的選模型設定：授權清單、root 的模型、型錄。 */
 export interface ModelSelectionConfig {
-  /** 授權清單（型錄 id），來自日誌上記著的政策（#875）。 */
+  /** 授權清單（型錄 id），來自日誌上記著的政策。 */
   readonly allowedModels: readonly string[];
   /** 部署預設那顆（型錄 id）：沒有 {@link DelegationBaseline} 時基線就是它；解出來等於它又沒有額外推理設定，等於沿用預設實例。 */
   readonly rootModelId: string;
@@ -40,13 +39,13 @@ export interface ModelSelectionRequest {
 }
 
 /**
- * 一次委派的**基線**（[#328](https://github.com/DemianLi/nexus-agent/issues/328) 第 3 項）：沒有模型自己的要求時這個子代理會走哪條路由。
+ * 一次委派的**基線**：沒有模型自己的要求時這個子代理會走哪條路由。
  *
  * 合併**越後面越近**：
  * 父代理當下的選擇 → 定義釘的（`pin`）→ 模型這次要求的（`request`）。
  */
 export interface DelegationBaseline {
-  /** 父代理**此刻**的路由（#723 的選擇，沒選過是最近一次請求走的，再沒有是部署預設）。 */
+  /** 父代理**此刻**的路由（選過就是選的那個，沒選過是最近一次請求走的，再沒有是部署預設）。 */
   readonly parent: { readonly model: string; readonly effort?: string };
   /** 部署預設的模型 id：解出來就是它、又沒有額外推理設定時，等於沿用預設實例，不另建。 */
   readonly defaultModelId: string;
@@ -130,7 +129,7 @@ function allowedList(config: ModelSelectionConfig): string {
 export function resolveModelSelection(
   config: ModelSelectionConfig,
   request: ModelSelectionRequest,
-  /** 省略＝沒有定義釘的、父代理就是部署預設（#877 當時的形狀）。 */
+  /** 省略＝沒有定義釘的、父代理就是部署預設。 */
   baseline: DelegationBaseline = {
     parent: { model: config.rootModelId },
     defaultModelId: config.rootModelId,
@@ -207,7 +206,7 @@ export function resolveModelSelection(
 export function describeSubagentModels(
   config: ModelSelectionConfig,
   request: { readonly model?: string },
-  /** 主對話**此刻**用的模型（#723 的選擇）；省略＝部署預設。清單裡標的就是它。 */
+  /** 主對話**此刻**用的模型；省略＝部署預設。清單裡標的就是它。 */
   currentModelId: string = config.rootModelId,
 ): string {
   if (request.model === undefined) {

@@ -1,14 +1,14 @@
 /**
- * `systemPrompt` 服務的**宿主端**（[#1477](https://github.com/DemianLi/nexus-agent/issues/1477) Q1 (a)、Q2 (a)、Q4）：把快照渲染成一顆
+ * `systemPrompt` 服務的**宿主端**：把快照渲染成一顆
  * 掛在模型呼叫上的 middleware，與組裝點交給它的 `model`／`cwd` 預設值。
  *
  * 服務由 `system-prompt` 那一列提供，契約在 `@nexus/system-prompt`。宿主在組 thread 的臨界區裡
  * `assemble()` 一次取快照（`plugin-tree.ts` 的 `#assignSystemPrompt`；無樹的路徑在 `mountDetached` 卸載之前取），之後**每次模型呼叫只代入
  * 變數、不再碰服務**。這裡不 import 服務、不 import 插件的實作，只吃快照這份資料。
  *
- * ## 渲染：逐字照今天的 `applyParts`（golden C）
+ * ## 渲染
  *
- * 位元組敏感的細節都保留：
+ * 位元組敏感的細節：
  *
  * - 前段只在有內容時加；`systemMessage` 的內容是字串就 `` `${head}\n\n${原文}` ``，是區塊陣列就在最前面加一塊 `` `${head}\n\n` ``；
  * - 後段用 `SystemMessage.concat` 接 `` `\n\n${tail}` ``；
@@ -21,12 +21,12 @@
  * 條件是**代入之後頭尾都是空的**，不是「有沒有服務」：服務在、`includeHarnessIdentity: false`、前後綴都空時也不掛，否則沒有
  * `systemMessage` 的請求會讓 `systemPrompt` 從 `undefined` 變成 `''`，middleware 清單也會多一顆。
  *
- * ## `model` 跟著那一步實際用的模型走（#723）
+ * ## `model` 跟著那一步實際用的模型走
  *
  * `taggedRouteOf(request.model)?.model` 取模型實例上明著貼過的路由標籤（組裝點建的模型實例都有）；沒貼標籤的（測試替身、子代理自帶的
- * 模型）維持組裝時定的那份。同一個 id 只算一次。這就是今天 `byModel` 的語意。
+ * 模型）維持組裝時定的那份。同一個 id 只算一次。
  *
- * ## 預設值怎麼交：宿主內部的路，不是 `NexusServices` 擴充（PM 條件 4）
+ * ## 預設值怎麼交：宿主內部的路，不是 `NexusServices` 擴充
  *
  * `registerFolded` 拿到的只有這條 thread 的 registry，而 `model` 的預設（組裝的模型 id）與 `cwd`（`/`）只在 `createNexusAgent` 的選項裡。
  * 做法是組裝點在清單最前面放一個條目 {@link systemPromptDefaultsEntry}，它的 `apply` 把值記在一個以 registry 為鍵的 `WeakMap`
@@ -157,7 +157,7 @@ function assertWithinBudget({ head, tail }: SystemPromptParts): void {
  * @param assembly - 組 thread 時取的快照（各段原文與已登記的變數名）。
  * @param defaults - 這次組裝的 `model`／`cwd`。
  * @returns middleware；**代入之後頭尾都是空的就回 `undefined`**（不掛）。
- * @throws {SystemPromptBudgetError} 以組裝時的 `model` 代入之後，前段或後段超過預算表的上限（[#2777](https://github.com/DemianLi/nexus-agent/issues/2777)）。
+ * @throws {SystemPromptBudgetError} 以組裝時的 `model` 代入之後，前段或後段超過預算表的上限。
  *   換模型後重新代入的那一份不再檢查：差的只有模型 id 的長度。
  * @throws {SystemPromptTemplateError} 某一段引用了沒有值的變數（掛載當下已驗過名字，這裡只會是別的插件登記的段出了問題）。
  */
@@ -174,7 +174,7 @@ export function createSystemPromptMiddleware(
   );
   if (parts.head.length === 0 && parts.tail.length === 0) return undefined;
   assertWithinBudget(parts);
-  // `{{model}}` 跟著這一步實際用的模型走（#723）：只認明著貼過路由標籤的實例；沒貼標籤的維持組裝時定的那份。同一個 id 只算一次。
+  // `{{model}}` 跟著這一步實際用的模型走：只認明著貼過路由標籤的實例；沒貼標籤的維持組裝時定的那份。同一個 id 只算一次。
   const byModel = new Map<string, SystemPromptParts>();
   const partsFor = (model: unknown): SystemPromptParts => {
     const id = taggedRouteOf(model)?.model;

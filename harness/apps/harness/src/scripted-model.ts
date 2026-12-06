@@ -19,11 +19,11 @@ import { passAroundOnce, takeAround, withoutAround } from './base-chat-openai.js
 export interface ScriptedModelState {
   turn: number;
   boundToolNames: readonly string[];
-  /** `bindTools` 收到的工具物件本身（#442：工具目錄要讀模型實際拿到的名稱、描述與 schema）。省略就是還沒綁過。 */
+  /** `bindTools` 收到的工具物件本身（工具目錄要讀模型實際拿到的名稱、描述與 schema）。省略就是還沒綁過。 */
   boundTools?: readonly unknown[];
   lastPrompt: readonly BaseMessage[];
   prompts: (readonly BaseMessage[])[];
-  /** 被圖片額度擋下的嘗試次數（#1270）。省略＝沒擋過。 */
+  /** 被圖片額度擋下的嘗試次數。省略＝沒擋過。 */
   rejectedImageRequests?: number;
 }
 
@@ -49,7 +49,7 @@ export interface ScriptedUsage {
   readonly inputTokens: number;
   readonly outputTokens: number;
   /**
-   * 快取讀（#724）：翻成 `input_token_details.cache_read`。**省略就不放 key**，跟真模型沒報快取細節時一樣；
+   * 快取讀：翻成 `input_token_details.cache_read`。**省略就不放 key**，跟真模型沒報快取細節時一樣；
    * `undefined` 的形狀由 `cacheDetailsUndefined` 另造。
    */
   readonly cacheReadTokens?: number;
@@ -76,8 +76,7 @@ export interface ScriptedTurn {
    */
   readonly error?: string;
   /**
-   * 給了就**每吐一個字**等這麼多毫秒：回覆串流到一半的那一段，測試可以停在裡面
-   * （[#953](https://github.com/DemianLi/nexus-agent/issues/953)）。是資料，所以腳本設定（`settings/scripted-model.ts`）也收。
+   * 給了就**每吐一個字**等這麼多毫秒：回覆串流到一半的那一段，測試可以停在裡面。是資料，所以腳本設定（`settings/scripted-model.ts`）也收。
    * 只對串流那條路有作用——web 與產品路徑走的是它。
    */
   readonly tokenDelayMs?: number;
@@ -120,7 +119,7 @@ interface ScriptedChatModelOptions extends BaseChatModelParams {
   /** bindTools 產生的副本要與本體共用這份狀態，否則每次綁定都會從第一輪重來。 */
   readonly shared?: ScriptedModelState;
   /**
-   * 圖片額度（#1270）：跟真 adapter 一樣，**請求進來先量，超額就拋 `IMAGE_OFFLOAD_REQUIRED`**——拋在記 prompt 與取腳本之前，
+   * 圖片額度：跟真 adapter 一樣，**請求進來先量，超額就拋 `IMAGE_OFFLOAD_REQUIRED`**——拋在記 prompt 與取腳本之前，
    * 所以被拒的嘗試不佔一輪腳本、不進 `prompts`，只進 {@link ScriptedChatModel.rejectedImageRequests}。
    */
   readonly imageBudget?: ImageBudget;
@@ -129,10 +128,9 @@ interface ScriptedChatModelOptions extends BaseChatModelParams {
 /**
  * 照腳本回答的假模型。
  *
- * Phase 0 spike 沒有可用的模型 API key，所以用它把 agent 迴圈跑起來：
+ * 用它把 agent 迴圈跑起來，不需要模型 API key：
  * 迴圈的形狀、工具呼叫的接線、虛擬檔案的寫入、streaming 的事件序列
  * 都是真的，只有「模型決定要呼叫哪個工具」這一步是寫死的。
- * 真實供應商接線另外驗，見 PR 內文。
  */
 export class ScriptedChatModel extends BaseChatModel {
   private readonly turns: readonly ScriptedTurn[];

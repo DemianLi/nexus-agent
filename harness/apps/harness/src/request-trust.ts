@@ -1,11 +1,11 @@
 /**
- * 線上每一個請求的瀏覽器信任圍欄（[#387](https://github.com/DemianLi/nexus-agent/issues/387)）。
+ * 線上每一個請求的瀏覽器信任圍欄。
  *
  * **擋的是 DNS rebinding。** 攻擊頁把自己的網域重新解析到 `127.0.0.1` 之後，瀏覽器認為是同源：
  * preflight 不發、`content-type: application/json` 照帶、回應也讀得到。所以 `wire-handler.ts`
  * 檔頭那道「只收 JSON、逼出一個不回答的 preflight」擋得住跨站，擋不住這條；只綁 loopback
- * 也不是防護，rebinding 打的正是只綁 loopback 的服務。2026-09-18 實測過：真的 `serve` 收到
- * `Host: evil.example:18787` 照樣回 200（探針與結果在 #387 的 triage 留言）。
+ * 也不是防護，rebinding 打的正是只綁 loopback 的服務。沒有這道圍欄時，真的 `serve` 收到
+ * `Host: evil.example:18787` 照樣回 200（實測）。
  *
  * 三道，依序：
  *
@@ -17,7 +17,7 @@
  *    `https://x` 與 `Host: x:443` 才對得上；只有 http(s) 的 Origin 算數，字面 `null`（sandboxed iframe、`file:` 頁面）與其他
  *    scheme 都不信；沒帶就放行——第 1 道已經綁住了。
  *
- * **非 loopback 的 authority 要指名**（`--trusted-host`，#2369）：放在反向代理後面時，瀏覽器帶的 Host 是代理對外的名字。
+ * **非 loopback 的 authority 要指名**（`--trusted-host`）：放在反向代理後面時，瀏覽器帶的 Host 是代理對外的名字。
  * 條目在啟動時過 {@link assertTrustedAuthority}；帶 port 的只認那個 port，不帶 port 的認任何 port。指名只放行 Host，
  * 後面兩道照樣判，身分也照樣要過瀏覽器會話。
  *
@@ -26,13 +26,12 @@
  *
  * ## 偏離（照 docs/plugin-contract.md〈偏離〉 的偏離規則登記）
  *
- * - **沒有 TLS**（[#1547](https://github.com/DemianLi/nexus-agent/issues/1547) 的 Q1 (a)）。`serve` 只走 HTTP、只綁 loopback；
+ * - **沒有 TLS**。`serve` 只走 HTTP、只綁 loopback；
  *   加密由前面的 SSH 隧道或終止 TLS 的反向代理負責。`serve` 若加上 `--host`，要一起處理 `wire-server.ts` 寫死的兩處
  *   `http://`（給 handler 的 origin 與印出來的網址），以及 `browser-auth.ts` 檔頭不設 `Secure` 的那一條。
  *
- * **圍欄不建立身分**：過了這一道還要過瀏覽器會話（`browser-auth.ts`，#424），防的是同機其他
- * 使用者或行程直接打 API，跟 rebinding 是不同的威脅。原本登記在這裡的「沒有瀏覽器會話認證」
- * 偏離，重開條件（在多使用者的機器上跑）2026-09-19 觸發，已由 #424 補上。
+ * **圍欄不建立身分**：過了這一道還要過瀏覽器會話（`browser-auth.ts`），防的是同機其他
+ * 使用者或行程直接打 API，跟 rebinding 是不同的威脅。
  */
 
 type HttpScheme = 'http:' | 'https:';

@@ -1,7 +1,7 @@
 /**
- * 在出口數請求的本機轉送代理（[#436](https://github.com/DemianLi/nexus-agent/issues/436)）。
+ * 在出口數請求的本機轉送代理。
  *
- * 冒煙回歸每次執行的請求數有上限（PM 2026-10-08：20 以內，超過判失敗）。**要在出口數，不能從日誌推**：`model/start` 數不到標題模型的呼叫
+ * 冒煙回歸每次執行的請求數有上限（超過判失敗）。**要在出口數，不能從日誌推**：`model/start` 數不到標題模型的呼叫
  * （`session-title-llm.ts` 檔頭：那次呼叫不經 middleware），也數不到失敗後的重試。把 `live-model` 的 `baseUrl` 換成這個代理，
  * 每個 POST 進來先記一筆；**超過上限的那一個不轉出去**，直接回 429，在花錢之前就停。
  *
@@ -72,12 +72,7 @@ async function readBody(request: IncomingMessage): Promise<Buffer> {
   return Buffer.concat(chunks);
 }
 
-/**
- * 起一個計數代理。
- *
- * @param options - 上游與上限。
- * @returns 代理；用完要 `close()`。
- */
+/** @returns 代理；用完要 `close()`。 */
 export async function startCountingProxy(options: CountingProxyOptions): Promise<CountingProxy> {
   const upstream = new URL(options.upstream);
   const prefix = upstream.pathname.replace(/\/$/u, '');

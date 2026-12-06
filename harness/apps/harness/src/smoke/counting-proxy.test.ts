@@ -1,4 +1,4 @@
-/** 計數代理（#436）：數得準、超過上限的不轉出去、串流原樣通過、不記標頭。 */
+/** 計數代理：數得準、超過上限的不轉出去、串流原樣通過、不記標頭。 */
 
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
