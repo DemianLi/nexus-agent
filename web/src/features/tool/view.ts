@@ -26,7 +26,6 @@ export function classifyTool(name: string): ToolVariant {
   return rowOf(name).adapter.variant;
 }
 
-
 /** 工具卡的標題（規則見 `tools.ts` 的 `titleOf`）。 */
 export function toolTitle(name: string): string {
   return titleOf(name);
