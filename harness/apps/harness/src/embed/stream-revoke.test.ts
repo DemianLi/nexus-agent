@@ -12,20 +12,15 @@ import { join } from 'node:path';
 import { commandPath, EMBED_PATH_PREFIX, historyPath, streamPath } from '@nexus/wire';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createNexusAgent } from '../agent-factory.js';
 import { useTempDirs } from '../temp-dirs.testkit.js';
 import { memoryAudit } from './audit.fixture.js';
+import { scriptedThreadAgent } from './embed-rig.fixture.js';
 import { EMBED_IDENTITIES_FILE, EmbedIdentityTable } from './identities.js';
-import type { ThreadProfile } from './profile.js';
 import { EmbedSessionCookies } from './session.js';
 import type { EmbedCookieVerdict } from './session.js';
-import type { EmbedThreadOwner } from './thread-owner.js';
-import { emptyCommandPoint, loopbackRequest } from '../fixtures.js';
-import { PrunedMemorySaver } from '../pruned-memory-saver.js';
-import { ScriptedChatModel } from '../scripted-model.js';
-import { composeAttachSessions } from '../session-attach.js';
+import { loopbackRequest } from '../fixtures.js';
 import { createWireHandler } from '../wire-handler.js';
-import type { EmbedStreamGuard, ThreadAgent, WireAuth } from '../wire-handler.js';
+import type { EmbedStreamGuard, WireAuth } from '../wire-handler.js';
 import { OWNER_PRINCIPAL } from '../wire-principal.js';
 import type { EmbedPrincipal, WirePrincipal } from '../wire-principal.js';
 
@@ -53,25 +48,6 @@ afterEach(async () => {
   await Promise.all(handlers.splice(0).map((handler) => handler.close().catch(() => undefined)));
 });
 
-async function realAgent(
-  profile: ThreadProfile | undefined,
-  owner: EmbedThreadOwner | undefined,
-): Promise<ThreadAgent> {
-  const built = await createNexusAgent({
-    model: new ScriptedChatModel({ turns: [{ content: '好' }, { content: '好' }] }),
-    checkpointer: new PrunedMemorySaver(),
-    plugins: [],
-  });
-  return {
-    agent: built.agent,
-    commands: emptyCommandPoint(),
-    attachSessions: composeAttachSessions(built),
-    dispose: built.dispose,
-    ...(profile === undefined ? {} : { profile }),
-    ...(owner === undefined ? {} : { owner }),
-  };
-}
-
 /**
  * @param options.auth - 省略就照 `x-who` 認。
  * @param options.recheck - 省略就照回傳的 `verdicts` 判（`cookie` 標頭當鍵，沒列的算過）。
@@ -91,7 +67,8 @@ function rig(
   const warnings: string[] = [];
   const handler = createWireHandler({
     auth: options.auth ?? { authenticate: (headers) => WHO[headers.get('x-who') ?? 'owner'] },
-    createAgent: (_threadId, _fork, profile, owner) => realAgent(profile, owner),
+    createAgent: (_threadId, _fork, profile, owner) =>
+      scriptedThreadAgent({ profile, owner, replies: 2 }),
     storedAccess: async () => undefined,
     embedStreams: {
       recheck: (headers) => {
