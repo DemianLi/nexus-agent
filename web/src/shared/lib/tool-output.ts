@@ -141,7 +141,7 @@ export function clipMiddle(
 }
 
 /** 頭那段留到哪裡（不含）：不剖開代理對。 */
-function capHeadEnd(text: string, limit: number): number {
+export function capHeadEnd(text: string, limit: number): number {
   if (text.length <= limit) return text.length;
   return isHighSurrogate(text.charCodeAt(limit - 1)) ? limit - 1 : limit;
 }

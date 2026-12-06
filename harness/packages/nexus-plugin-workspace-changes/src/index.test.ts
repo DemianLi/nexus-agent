@@ -11,12 +11,10 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   mkdir,
-  mkdtemp,
   readdir,
   readFile,
   realpath,
   rename,
-  rm,
   stat,
   symlink,
   unlink,
@@ -25,7 +23,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   createHostServicesPlugin,
@@ -65,6 +63,7 @@ import type {
   WorkspaceChangesReader,
 } from './index.js';
 import { createWorkspaceChanges } from '../test/workspace-changes-shell.test.helper.js';
+import { tempDirectory as directory } from '../test/temp-directory.test.helper.js';
 
 /**
  * 把一個條目掛上一個 registry，回它提供的服務。
@@ -92,17 +91,6 @@ function applyWorkspaceChangesTo(
   entry.plugin.apply(registry, workspaceChangesConfigSchema.parse(entry.config));
   exit();
   return registry.services.use(WORKSPACE_CHANGES_SERVICE);
-}
-
-const cleanup: string[] = [];
-afterEach(async () => {
-  for (const path of cleanup.splice(0)) await rm(path, { recursive: true, force: true });
-});
-
-async function directory(prefix: string): Promise<string> {
-  const path = await mkdtemp(join(tmpdir(), prefix));
-  cleanup.push(path);
-  return path;
 }
 
 /** 這份測試的 thread id：root 日誌的 `sessionId`，呼叫與收尾帶它，監聽者才找得到記錄器。 */

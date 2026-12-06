@@ -1,5 +1,5 @@
 import { sessionStatsOf, tokenUsageOf } from '@nexus/wire';
-import type { ConversationEntry, SlashDescriptor, WireClient } from '@nexus/wire';
+import type { SlashDescriptor, WireClient } from '@nexus/wire';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
@@ -47,17 +47,13 @@ import {
   parseModelLine,
   permissionLocked,
 } from '@/features/seats';
-import {
-  ConversationBody,
-  Entry as TranscriptEntry,
-  formatLastActivity,
-  useFreshItems,
-} from '@/features/transcript';
+import { ConversationBody, formatLastActivity, useFreshItems } from '@/features/transcript';
 import type { ReplayEnd } from '@/features/transcript';
 import { ConversationFeedbackDialog, useFeedback } from '@/features/feedback';
 import { FEEDBACK_COMMAND_LINE } from '@/shared/connection/command-line';
 import { ConversationStatus, PendingSwap } from '@/features/status';
 import { renderPendingActions, renderPendingPanel } from '@/app/pending-panels';
+import { renderSubagentEntry } from '@/app/subagent-entry';
 import { GoalBar } from '@/features/goal';
 import { PlanChip, usePlanLibrary } from '@/features/plan';
 import {
@@ -118,8 +114,6 @@ const MODEL_SLASH: SlashDescriptor = {
   description: '切換模型與推理強度（從下一步生效）。',
 };
 
-const NO_NAMES: ReadonlyMap<string, string> = new Map();
-
 /** 送出沒成時用 toast 講：沒送出去是錯誤、不確定有沒有送到是警告、取消上傳只是一則訊息。 */
 function reportToast(report: SubmitReport | undefined): void {
   if (report === undefined) return;
@@ -127,11 +121,6 @@ function reportToast(report: SubmitReport | undefined): void {
   if (report.kind === 'cancelled') toast(reportTitle(report), options);
   else if (report.kind === 'uncertain') toast.warning(reportTitle(report), options);
   else toast.error(reportTitle(report), options);
-}
-
-/** 背景子代理自己的對話裡一則項目的畫法：同主對話（`Transcript` 的 `Entry`），不給評分。 */
-function renderSubagentEntry(entry: ConversationEntry) {
-  return <TranscriptEntry entry={entry} subagentNames={NO_NAMES} />;
 }
 
 /**

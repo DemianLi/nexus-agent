@@ -89,14 +89,10 @@ import {
 } from './tools.js';
 import type { GoalToolLookup } from './tools.js';
 
-export type { GoalCommand } from './command.js';
 export {
-  commandHint,
-  executeGoalCommand,
   GOAL_ATTACHMENTS_ONLY_MESSAGE,
   GOAL_ATTACHMENTS_TEXT,
   GOAL_CLEARED_MESSAGE,
-  GOAL_COMMAND_DESCRIPTION,
   GOAL_COMMAND_HINT,
   GOAL_COMMAND_NAME,
   GOAL_INVALID_EDIT_MESSAGE,
@@ -104,56 +100,25 @@ export {
   GOAL_NOTHING_TO_CLEAR_MESSAGE,
   GOAL_REJECTED_MESSAGE,
   GOAL_RUN_WHILE_BUSY,
-  GOAL_USAGE,
-  goalAlreadyMessage,
   goalMissingMessage,
   parseGoalCommand,
-  phaseLabel,
-  renderGoal,
 } from './command.js';
 
-export type {
-  GoalToolLookup,
-  GoalToolPolicy,
-  GoalToolValue,
-  GoalToolWiring,
-  GoalUpdateAction,
-} from './tools.js';
 export {
   createGoalTools,
-  DEFAULT_BLOCKED_AFTER_CONSECUTIVE_ROUNDS,
-  GOAL_TOOL_COMPLETION_AUTHORITY_MESSAGE,
-  goalToolBlockTooSoonMessage,
-  resolveGoalToolPolicy,
   GOAL_CREATE_TOOL_NAME,
   GOAL_GET_TOOL_NAME,
-  GOAL_MODEL_REPORTED_CODE,
   GOAL_TOOL_AUTHORITY_MESSAGE,
-  GOAL_TOOL_INVALID_REF_MESSAGE,
-  GOAL_TOOL_NOT_ATTACHED_MESSAGE,
   GOAL_TOOL_NOT_ROOT_MESSAGE,
-  GOAL_TOOL_REASON_MISPLACED_MESSAGE,
-  GOAL_TOOL_REASON_REQUIRED_MESSAGE,
-  GOAL_TOOL_REPLACEMENT_MISPLACED_MESSAGE,
-  GOAL_TOOL_UNKNOWN_CALLER_MESSAGE,
   GOAL_UPDATE_TOOL_NAME,
   GOAL_WRAPUP_MARKER,
-  goalToolAmbiguousMessage,
-  goalToolValue,
 } from './tools.js';
 
-export type { GoalToolAuthority } from './authority.js';
-export { completionAuthority, hasDirectHumanTurn, isMatchingGoalRound } from './authority.js';
+export { hasDirectHumanTurn } from './authority.js';
 
 export { renderWrapupContext } from './wrapup.js';
 
-export type {
-  CreateGoalRequest,
-  EditGoalRequest,
-  GoalErrorCode,
-  GoalServiceOptions,
-} from './service.js';
-export { assertGoalServiceOptions, GoalError, GoalService } from './service.js';
+export { GoalError, GoalService } from './service.js';
 
 /**
  * 這個 plugin 的設定，**純資料**。

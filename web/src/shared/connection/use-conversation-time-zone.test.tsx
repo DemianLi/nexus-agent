@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { useConversation } from '@/shared/connection/use-conversation';
 import { CLIENT_TIME_ZONE_UNAVAILABLE } from '@/shared/connection/client-time-zone';
+import { idleClient } from '@/test/idle-client';
 
 /**
  * `send` 帶上瀏覽器時區（[#1630](https://github.com/DemianLi/nexus-agent/issues/1630)，照 dsh 的 `resolvedClientTimeZone`）：
@@ -38,16 +39,7 @@ function setup() {
       params: { namespace: [], timestamp: 0, data: { event: 'completed', graph_name: 'root' } },
     } as Event,
   ];
-  const client = {
-    openEvents: async () =>
-      (async function* stream() {
-        yield* events;
-        await new Promise<void>(() => {});
-      })(),
-    threadHistory: async () => ({
-      kind: 'ok',
-      result: { events: [], firstSeq: 0, throughSeq: 0, hasMore: false, legacy: false },
-    }),
+  const client = idleClient(events, {
     // 開頭的字在清單上才是命令（#1929）。
     slashList: async () => ({ kind: 'ok', commands: [{ name: 'help', description: '說明' }] }),
     slashRun: async (...args: unknown[]) => {
@@ -58,7 +50,7 @@ function setup() {
       started.push({ text, options });
       return { type: 'success', id: 1, result: { run_id: `run-${started.length}` } };
     },
-  } as unknown as WireClient;
+  });
   return { client, started, slashed };
 }
 

@@ -12,7 +12,6 @@
  * @see [#89](https://github.com/DemianLi/nexus-agent/issues/89)
  */
 
-import type { Event } from '@nexus/wire';
 import { createWireClient } from '@nexus/wire';
 import { buildForkSeed, SessionLog, SessionRegistry } from '@nexus/core';
 import { SESSION_TELEMETRY_SERVICE } from '@nexus/core';
@@ -35,6 +34,7 @@ import {
   loopbackRequest,
   shippedPlugins,
   withoutTimeContext,
+  drainUntilRootCompleted,
 } from './fixtures.js';
 import { createFeedbackPlugin } from './feedback.fixture.js';
 import { createTelemetryOtelPlugin } from './telemetry-otel.fixture.js';
@@ -101,25 +101,6 @@ function ratableReply(log: SessionLog): string {
 
 function ledgerOf(sink: Collected): SessionTelemetryRecord[] {
   return sink.records.filter((record) => record.channel === 'ledger');
-}
-
-/**
- * 抽下行抽到 root 走完一輪為止。
- *
- * **刻意用 `next()` 而不是 `for await` ＋ `break`**：`break` 會替你呼叫
- * `iterator.return()` 把整條下行關掉。
- */
-async function drainUntilRootCompleted(
-  events: AsyncGenerator<Event, void, undefined>,
-): Promise<void> {
-  for (;;) {
-    const next = await events.next();
-    if (next.done === true) return;
-    const frame = next.value;
-    if (frame.method !== 'lifecycle') continue;
-    const data = frame.params.data as { event?: string; graph_name?: string };
-    if (data.event === 'completed' && data.graph_name === 'root') return;
-  }
 }
 
 // 跑輪的 CLI 案例明給 `state`：`log` 下一定要接日誌，而接上會寫一顆 approval/policy，這一檔逐筆比對的 ledger 只量遙測的鏡像。

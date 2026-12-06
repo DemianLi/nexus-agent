@@ -64,6 +64,7 @@ import {
   textFrames,
   threadRows,
 } from '@/test/app-harness.fixture';
+import { submitPrompt } from '@/test/submit-prompt';
 
 // `serverSupportsAttachments` 的真實作回 true（#733）；這裡接到 `attachmentGate`，預設關著。這一檔沒有測試打開它。
 vi.mock('@/features/attachments/attachments', async (importOriginal) => ({
@@ -115,8 +116,7 @@ describe('記住這條 thread', () => {
     render(<App client={client} />);
     await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
     expect(opened).toEqual(['上一條']);
-    fireEvent.change(screen.getByLabelText('要說的話'), { target: { value: '記一筆。' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('記一筆。');
     await waitFor(() => expect(screen.getByText('記一筆。')).toBeTruthy());
 
     fireEvent.click(screen.getByRole('button', { name: '新對話' }));
@@ -151,8 +151,7 @@ describe('記住這條 thread', () => {
     };
     render(<App client={client} />);
     await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
-    fireEvent.change(screen.getByLabelText('要說的話'), { target: { value: '一句話' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('一句話');
 
     const dock = await screen.findByTestId('queue-dock');
     expect(within(dock).getByText('一句話')).toBeTruthy();
@@ -473,8 +472,7 @@ describe('非安全環境（#1548）', () => {
     ]);
     render(<App client={client} />);
     await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
-    fireEvent.change(screen.getByLabelText('要說的話'), { target: { value: '記一筆。' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('記一筆。');
     await waitFor(() => expect(screen.getByText('記一筆。')).toBeTruthy());
 
     // `fakeClient` 預設讀不到清單（`UNWIRED_THREAD_LIST`），所以沒有可重用的空白會話，走「開新的」那一支。
@@ -1040,8 +1038,7 @@ describe('以前的會話', () => {
         'aria-label',
       ),
     ).toBe('以上是之前的對話');
-    fireEvent.change(screen.getByLabelText('要說的話'), { target: { value: '記一筆。' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('記一筆。');
     await waitFor(() => expect(screen.getByText('記一筆。')).toBeTruthy());
 
     const list = await openList();
@@ -1837,8 +1834,7 @@ describe('@ 引用別的會話', () => {
     render(<App client={refused} />);
     const box = await screen.findByLabelText<HTMLTextAreaElement>('要說的話');
     const text = `看 ${mine.mention} ${other.mention}`;
-    fireEvent.change(box, { target: { value: text } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt(text);
     expect(await screen.findByText(/SESSION_REFERENCE_TOO_MANY/u)).toBeTruthy();
     await waitFor(() => expect(box.value).toBe(text));
   });
@@ -1894,8 +1890,7 @@ describe('新對話重用空白會話', () => {
 
   async function sayOnce(): Promise<void> {
     await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
-    fireEvent.change(screen.getByLabelText('要說的話'), { target: { value: '記一筆。' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('記一筆。');
     await waitFor(() => expect(screen.getByText('記一筆。')).toBeTruthy());
   }
 
@@ -1953,8 +1948,7 @@ describe('新對話重用空白會話', () => {
   /** 送出一句、不等它畫出來：`runStart` 可能還掛著。 */
   async function sendWithoutWaiting(text: string): Promise<void> {
     await waitFor(() => expect(screen.getByPlaceholderText('說點什麼…')).toBeTruthy());
-    fireEvent.change(screen.getByLabelText('要說的話'), { target: { value: text } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt(text);
   }
 
   it('送出了、伺服器的回音還沒到就按：照樣換過去，不必按第二次（#1600）', async () => {
@@ -2231,8 +2225,7 @@ describe('會話標題（#655）', () => {
       ).toBeTruthy(),
     );
 
-    fireEvent.change(screen.getByLabelText('要說的話'), { target: { value: '幫我修登入' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('幫我修登入');
     await waitFor(() => expect(screen.getByText('幫我修登入')).toBeTruthy());
     fake.downlink.push(fake.opened[0]!, [fake.downlink.titleFrame('幫我修登入')]);
 
@@ -2296,8 +2289,7 @@ describe('會話標題（#655）', () => {
     await waitFor(() =>
       expect(within(list).getByRole('button', { name: /別條的標題/ })).toBeTruthy(),
     );
-    fireEvent.change(screen.getByLabelText('要說的話'), { target: { value: '幫我修登入' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('幫我修登入');
     await waitFor(() => expect(screen.getByText('幫我修登入')).toBeTruthy());
     fake.downlink.push(fake.opened[0]!, [fake.downlink.titleFrame('幫我修登入')]);
     await waitFor(() => expect(heading().textContent).toBe('幫我修登入'));
@@ -2340,8 +2332,7 @@ describe('會話標題（#655）', () => {
       expect(within(list).getByRole('button', { name: /別條的標題/ })).toBeTruthy(),
     );
     const before = calls;
-    fireEvent.change(screen.getByLabelText('要說的話'), { target: { value: '幫我修登入' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('幫我修登入');
     await waitFor(() => expect(screen.getByText('幫我修登入')).toBeTruthy());
     fake.downlink.push(fake.opened[0]!, [fake.downlink.titleFrame('幫我修登入')]);
     await waitFor(() => expect(heading().textContent).toBe('幫我修登入'));
@@ -2397,8 +2388,7 @@ describe('會話標題（#655）', () => {
     );
     const before = calls;
 
-    fireEvent.change(screen.getByLabelText('要說的話'), { target: { value: '幫我修登入' } });
-    fireEvent.click(screen.getByRole('button', { name: '送出' }));
+    submitPrompt('幫我修登入');
     await waitFor(() => expect(screen.getByText('幫我修登入')).toBeTruthy());
     fake.downlink.push(fake.opened[0]!, [fake.downlink.titleFrame('幫我修登入')]);
     await waitFor(() => expect(heading().textContent).toBe('幫我修登入'));

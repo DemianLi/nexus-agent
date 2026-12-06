@@ -7,13 +7,17 @@
  */
 
 import type { SessionEvent, SessionRegistry } from '@nexus/core';
-import type { Event } from '@nexus/wire';
 import { createWireClient } from '@nexus/wire';
 import { describe, expect, it } from 'vitest';
 
 import { createCliAgent } from './assembly-root.js';
 import { runTurn } from './cli.js';
-import { TEST_BROWSER_AUTH, loopbackRequest, shippedPlugins } from './fixtures.js';
+import {
+  TEST_BROWSER_AUTH,
+  loopbackRequest,
+  shippedPlugins,
+  drainUntilRootCompleted,
+} from './fixtures.js';
 import { createWireHandler } from './wire-handler.js';
 import { relationshipViolations } from './session-relationships.testkit.js';
 
@@ -24,25 +28,6 @@ const silent = { log: () => undefined, error: () => undefined };
 
 const turnEdges = (events: readonly SessionEvent[]): string[] =>
   events.map((event) => event.type).filter((type) => type === 'turn/start' || type === 'turn/end');
-
-/**
- * 抽下行抽到 root 走完一輪為止。
- *
- * **刻意用 `next()` 而不是 `for await` ＋ `break`**：`break` 會替你呼叫
- * `iterator.return()` 把整條下行關掉。
- */
-async function drainUntilRootCompleted(
-  events: AsyncGenerator<Event, void, undefined>,
-): Promise<void> {
-  for (;;) {
-    const next = await events.next();
-    if (next.done === true) return;
-    const frame = next.value;
-    if (frame.method !== 'lifecycle') continue;
-    const data = frame.params.data as { event?: string; graph_name?: string };
-    if (data.event === 'completed' && data.graph_name === 'root') return;
-  }
-}
 
 describe('寫方寫出的日誌合乎事件之間的關係', () => {
   it('CLI 那條路', async () => {

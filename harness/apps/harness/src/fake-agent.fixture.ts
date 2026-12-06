@@ -46,3 +46,17 @@ export function fakeBackgroundAgent(members: Partial<BackgroundAgent> = {}): Bac
     discardSuspended: () => undefined,
   });
 }
+
+export function interruptFrame(id: string) {
+  return {
+    type: 'event',
+    seq: 0,
+    method: 'updates',
+    params: {
+      namespace: [],
+      timestamp: 0,
+      node: '__interrupt__',
+      data: { values: [{ id, value: { actionRequests: [{ name: 'danger', args: {} }] } }] },
+    },
+  };
+}

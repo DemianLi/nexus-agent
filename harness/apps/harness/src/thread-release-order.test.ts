@@ -18,13 +18,7 @@ import { HumanMessage } from '@langchain/core/messages';
 import { tool } from '@langchain/core/tools';
 import { MemorySaver } from '@langchain/langgraph';
 import { attachSessionPersistence, MAX_PERSISTENCE_WINDOW_MS, SessionRegistry } from '@nexus/core';
-import type {
-  FsService,
-  PluginEntry,
-  SessionEvent,
-  SessionStore,
-  StoredSession,
-} from '@nexus/core';
+import type { FsService, PluginEntry } from '@nexus/core';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
@@ -33,36 +27,13 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 import { ThreadSessions } from './thread-sessions.js';
+import { memoryStore } from './fixtures.js';
 
 let dir: string;
 const { tempDir } = useTempDirs();
 beforeEach(() => {
   dir = tempDir('nexus-release-order-');
 });
-
-/** 後端的替身：記下每份日誌寫進來的事件（key 是日誌 id）。 */
-function memoryStore() {
-  const written = new Map<string, SessionEvent[]>();
-  const never = () => Promise.reject(new Error('協調器不該讀'));
-  const store: SessionStore = {
-    list: never,
-    open: never,
-    resume: never,
-    create(header): StoredSession {
-      const events: SessionEvent[] = [];
-      written.set(header.id, events);
-      return {
-        append: (batch) => {
-          events.push(...batch);
-          return Promise.resolve();
-        },
-        flush: () => Promise.resolve(),
-        close: () => Promise.resolve(),
-      };
-    },
-  };
-  return { store, written };
-}
 
 /** 一份會記下每條 thread 登記進來的 fs 把手的 `ThreadSessions`：測試要比對「挑到的是不是 A 自己的那一個」。 */
 class RecordingThreadSessions extends ThreadSessions {

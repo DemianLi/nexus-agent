@@ -28,6 +28,7 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
+import { textOf } from './fixtures.js';
 
 interface Call {
   readonly name: string;
@@ -37,15 +38,6 @@ interface Call {
 /** `n` 行的檔，第 i 行（1 起算）是 `line i`，結尾有換行。 */
 function numbered(n: number): string {
   return `${Array.from({ length: n }, (_, i) => `line ${i + 1}`).join('\n')}\n`;
-}
-
-/** 工具訊息的文字：基座回的是文字塊陣列。 */
-function textOf(message: ToolMessage | undefined): string {
-  const content = message?.content;
-  if (typeof content === 'string') return content;
-  return (content ?? [])
-    .map((block) => ((block as { text?: unknown }).text as string | undefined) ?? '')
-    .join('');
 }
 
 describe('讀檔結果最後補上讀到哪', () => {

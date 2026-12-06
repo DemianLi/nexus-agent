@@ -12,11 +12,12 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { foldTurn, serveClient } from './fixtures.js';
+import { serveClient } from './fixtures.js';
 import { projectKey } from './jsonl-session-store.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import { sessionEventsOf } from './session-files.fixture.js';
+import { driveTurn } from './serve-under-test.fixture.js';
 
 let running: RunningServe | undefined;
 
@@ -38,14 +39,6 @@ async function start(root: string): Promise<RunningServe> {
 async function stop(server: RunningServe): Promise<void> {
   await server.close();
   running = undefined;
-}
-
-async function driveTurn(server: RunningServe, threadId: string, prompt: string): Promise<void> {
-  const client = await serveClient(server);
-  const events = await client.openEvents(threadId);
-  await client.runStart(threadId, prompt);
-  await foldTurn(events);
-  await events.return?.(undefined);
 }
 
 async function titlesOnDisk(root: string, threadId: string): Promise<string[]> {

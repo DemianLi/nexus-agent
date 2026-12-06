@@ -73,13 +73,11 @@ import { GitRunner, resolveGitExecutable } from './git.js';
 import type { GitStarter } from './git.js';
 import { TurnRecorder } from './recorder.js';
 
-export { copyMetaOf, mutationPath } from './capture.js';
-export type { CopyMeta } from './capture.js';
-export { directGitStarter, GitRunner, resolveGitExecutable } from './git.js';
+export { mutationPath } from './capture.js';
+export { directGitStarter } from './git.js';
 export { GIT_STARTER_SERVICE, WORKSPACE_CHANGES_SERVICE };
-export type { GitOutcome, GitProcess, GitStart, GitStarter, GitStartFailure } from './git.js';
+export type { GitOutcome, GitStarter, GitStartFailure } from './git.js';
 export { TurnRecorder } from './recorder.js';
-export type { RecorderEnvironment } from './recorder.js';
 
 /** {@link WorkspaceChanges} 的契約版本。 */
 export const WORKSPACE_CHANGES_CONTRACT_VERSION = '1.0.0';
