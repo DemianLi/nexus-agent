@@ -3,14 +3,14 @@
  * `@deepseek-ai/dsh-workspace-changes`（`packages/deliverables/workspace-changes`，`ddefc45`）。
  *
  * 工作區在 git repo 裡時，輪開始與收尾各拍一次工作樹快照，兩棵樹比出這一輪改了什麼——連檔案工具以外的改動
- * （使用者自己改的、`submit_record` 寫的、MCP 工具在外面改的）都在（[#461](https://github.com/DemianLi/nexus-agent/issues/461)）。
+ * （使用者自己改的、`submit_record` 寫的、MCP 工具在外面改的）都在。
  * 檔案工具（`write_file`、`edit_file`、`delete`、`copy_file`）改一個檔之前，另外把那個檔整份複製一份，每一輪每個路徑只複製
  * 第一次、收尾時再複製一次，快照蓋不到的路徑（被忽略的、repo 外的）用這兩份比；不在 repo 裡、或沒有 git 時，
  * 只有這兩份。有改的話，root 日誌寫一顆 `workspace/changes`，摘要與逐檔比較留在記錄器裡，經
  * {@link WorkspaceChanges} 服務到會話結束。模型看不到任何東西：這一條只寫日誌，web 讀。
  *
  * `copy_file` 成功時，`tool/result` 的 `meta` 帶來源、位元組數與 sha256，列出目的地時一起帶上（`copiedFrom`，#2289）。
- * 子代理的 `copy_file` 寫在子代理自己的日誌，從那裡讀，同樣帶上（#2311）。
+ * 子代理的 `copy_file` 寫在子代理自己的日誌，從那裡讀，同樣帶上。
  *
  * ## 掛法：出貨清單的 serve 專屬層，一列（新契約 `v2`）；不合格由工作區根缺席表達
  *

@@ -86,14 +86,6 @@ describe('single 模式', () => {
     expect(JSON.stringify(loaded.dropped)).toContain('沒有授權訂攔截事件 tools/pre-execute');
   });
 
-  it('沒開組合模式的樹不替核心掛的列授權', async () => {
-    const root = createCordisRoot();
-    cleanup.push(() => root.dispose());
-    expect(() => root.tree.authorizeKernelListener('workspace-changes', 'tools/execute')).toThrow(
-      '沒開組合模式',
-    );
-  });
-
   it('訂閱撤兩次只撤掉自己那一筆', async () => {
     const module = {
       manifest: { ...workspaceChanges.manifest, consumes: [], provides: [] },

@@ -6,7 +6,7 @@ import { TodoPanel } from '@/features/tool/todo-panel';
 import { axeViolations } from '@/test/axe';
 
 /**
- * 輸入框上方的待辦清單（#575）。清單怎麼從日誌投影出來、什麼時候回到 `null`，驗在 `@nexus/wire` 與 harness 的
+ * 輸入框上方的待辦清單。清單怎麼從日誌投影出來、什麼時候回到 `null`，驗在 `@nexus/wire` 與 harness 的
  * `todos-wire.test.ts`；這裡只驗畫出來的。
  */
 
@@ -27,7 +27,7 @@ describe('待辦清單面板（#575）', () => {
   it('沒有清單（null）或清單是空的（[]）都不畫', () => {
     const { rerender } = render(<TodoPanel todos={null} status="idle" />);
     expect(screen.queryByTestId('todo-panel')).toBeNull();
-    // 模型寫了一份空清單時是 `[]`，不是 `null`（#580）。
+    // 模型寫了一份空清單時是 `[]`，不是 `null`。
     rerender(<TodoPanel todos={[]} status="running" />);
     expect(screen.queryByTestId('todo-panel')).toBeNull();
   });

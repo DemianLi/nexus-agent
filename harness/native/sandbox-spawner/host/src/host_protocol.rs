@@ -145,12 +145,13 @@ fn object(payload: &[u8]) -> Result<(String, Map<String, Value>), DecodeError> {
     Ok((kind, fields))
 }
 
-/// 照 `keys` 的順序取欄位：每一個都要有，也不能多出別的。
-fn fields<'a, const N: usize>(
+/// 照 `keys` 的順序取欄位：每一個都要有，連同 `extra` 個別的鍵之外不能再多。
+pub(crate) fn fields<'a, const N: usize>(
     fields: &'a Map<String, Value>,
     keys: [&str; N],
+    extra: usize,
 ) -> Result<[&'a Value; N], DecodeError> {
-    if fields.len() != N + 1 {
+    if fields.len() != N + extra {
         return Err(DecodeError("欄位不對"));
     }
     let mut out = [&Value::Null; N];
@@ -167,14 +168,14 @@ fn version(value: &Value) -> Result<u32, DecodeError> {
         .ok_or(DecodeError("版本不是 u32"))
 }
 
-fn string(value: &Value) -> Result<String, DecodeError> {
+pub(crate) fn string(value: &Value) -> Result<String, DecodeError> {
     value
         .as_str()
         .map(str::to_string)
         .ok_or(DecodeError("要是字串"))
 }
 
-fn id(value: &Value) -> Result<u64, DecodeError> {
+pub(crate) fn id(value: &Value) -> Result<u64, DecodeError> {
     value
         .as_u64()
         .filter(|&n| n <= MAX_ID)
@@ -215,7 +216,7 @@ pub fn decode_client_message(payload: &[u8]) -> Result<ClientMessage, DecodeErro
     let (kind, all) = object(payload)?;
     match kind.as_str() {
         "hello" => {
-            let [v, token] = fields(&all, ["version", "token"])?;
+            let [v, token] = fields(&all, ["version", "token"], 1)?;
             Ok(ClientMessage::Hello {
                 version: version(v)?,
                 token: string(token)?,
@@ -223,7 +224,7 @@ pub fn decode_client_message(payload: &[u8]) -> Result<ClientMessage, DecodeErro
         }
         "call" => {
             let [s, i, service, method, payload] =
-                fields(&all, ["side", "id", "service", "method", "payload"])?;
+                fields(&all, ["side", "id", "service", "method", "payload"], 1)?;
             Ok(ClientMessage::Call {
                 side: side(s)?,
                 id: id(i)?,
@@ -233,7 +234,7 @@ pub fn decode_client_message(payload: &[u8]) -> Result<ClientMessage, DecodeErro
             })
         }
         "cancel" => {
-            let [s, i] = fields(&all, ["side", "id"])?;
+            let [s, i] = fields(&all, ["side", "id"], 1)?;
             Ok(ClientMessage::Cancel {
                 side: side(s)?,
                 id: id(i)?,
@@ -279,19 +280,19 @@ pub fn decode_host_message(payload: &[u8]) -> Result<HostMessage, DecodeError> {
     let (kind, all) = object(payload)?;
     match kind.as_str() {
         "hello" => {
-            let [v] = fields(&all, ["version"])?;
+            let [v] = fields(&all, ["version"], 1)?;
             Ok(HostMessage::Hello {
                 version: version(v)?,
             })
         }
         "rejected" => {
-            let [reason] = fields(&all, ["reason"])?;
+            let [reason] = fields(&all, ["reason"], 1)?;
             Ok(HostMessage::Rejected {
                 reason: string(reason)?,
             })
         }
         "chunk" => {
-            let [s, i, n, payload] = fields(&all, ["side", "id", "seq", "payload"])?;
+            let [s, i, n, payload] = fields(&all, ["side", "id", "seq", "payload"], 1)?;
             Ok(HostMessage::Chunk {
                 side: side(s)?,
                 id: id(i)?,
@@ -302,7 +303,7 @@ pub fn decode_host_message(payload: &[u8]) -> Result<HostMessage, DecodeError> {
         "result" => {
             let has_ok = all.iter().any(|(key, _)| key == "ok");
             let last = if has_ok { "ok" } else { "error" };
-            let [s, i, value] = fields(&all, ["side", "id", last])?;
+            let [s, i, value] = fields(&all, ["side", "id", last], 1)?;
             let outcome = if has_ok {
                 Ok(value.clone())
             } else {
@@ -315,7 +316,7 @@ pub fn decode_host_message(payload: &[u8]) -> Result<HostMessage, DecodeError> {
             })
         }
         "event" => {
-            let [service, topic, payload] = fields(&all, ["service", "topic", "payload"])?;
+            let [service, topic, payload] = fields(&all, ["service", "topic", "payload"], 1)?;
             Ok(HostMessage::Event {
                 service: string(service)?,
                 topic: string(topic)?,
@@ -405,6 +406,7 @@ pub fn hello(token: &str) -> ClientMessage {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_vectors::{group, text, unhex};
     use nexus_sandbox_spawner::protocol::take_frame_within;
     use nexus_sandbox_spawner::supervisor::process::INBOX_FRAMES;
 
@@ -412,26 +414,6 @@ mod tests {
 
     fn vectors() -> Value {
         json::parse(VECTORS.as_bytes()).unwrap()
-    }
-
-    fn group<'a>(all: &'a Value, name: &str) -> &'a [Value] {
-        all.get(name)
-            .and_then(Value::as_array)
-            .unwrap_or_else(|| panic!("向量檔少了 {name}"))
-    }
-
-    fn text<'a>(entry: &'a Value, key: &str) -> &'a str {
-        entry
-            .get(key)
-            .and_then(Value::as_str)
-            .unwrap_or_else(|| panic!("{entry:?} 少了 {key}"))
-    }
-
-    fn unhex(hex: &str) -> Vec<u8> {
-        (0..hex.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
-            .collect()
     }
 
     fn client_value(message: &ClientMessage) -> Value {

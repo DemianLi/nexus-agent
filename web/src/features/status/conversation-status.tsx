@@ -3,7 +3,7 @@ import type { Conversation, ConversationLink } from '@/shared/connection/use-con
 
 /**
  * 對話的狀態列：把 `Conversation` 接到 `StatusLine`，獨立頁面與嵌入版共用。呼叫端把它放在 `PendingSwap` 正上方、換手區外面
- * （#3035）。
+ *。
  */
 export function ConversationStatus({
   conversation,

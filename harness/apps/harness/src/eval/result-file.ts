@@ -1,11 +1,10 @@
 /**
  * 評估結果檔 —— `eval:compare` 與 `eval:survey` 跑完留下的東西。
- * [#1000](https://github.com/DemianLi/nexus-agent/issues/1000)。
  *
  * ## 為什麼要有它
  *
- * 之前結果只印在終端。事後重算不了，也分不出兩次跑的是不是同一份題庫、同一個評分程式：
- * 題庫從三題變七題之後，同名的「參數正確性」前後指的是不同題組，只能靠人記。這個檔把
+ * 結果只印在終端的話事後重算不了，也分不出兩次跑的是不是同一份題庫、同一個評分程式：
+ * 題庫一變，同名的「參數正確性」前後指的是不同題組，只能靠人記。這個檔把
  * 「這個數字是在什麼條件下量的」跟數字一起存下來（藍圖規則 4：固定並記錄設定，自己重算）。
  *
  * ## 形狀：JSON Lines，逐筆 append
@@ -32,7 +31,7 @@
  * ## 什麼不會進檔案
  *
  * 沒有環境變數、沒有憑證、沒有 base URL。失敗的錯誤訊息會先過 {@link redactMessage}：
- * 對外代理（#746）的 URL 可能帶帳密，錯誤訊息會把它夾帶出來。
+ * 對外代理的 URL 可能帶帳密，錯誤訊息會把它夾帶出來。
  *
  * 預設目錄 {@link defaultResultDir} 在 `.gitignore` 裡；結果檔不進版控。
  */
@@ -69,7 +68,7 @@ export type EvalTool = 'eval:compare' | 'eval:survey';
 
 /**
  * 跑的時候 repo 是什麼狀態。拿不到（不在 git 底下、沒有 git）就是 `null`，不猜。取法在 `../build-version.ts`，
- * 會話日誌的 header 也用那一份（#1025）。
+ * 會話日誌的 header 也用那一份。
  */
 export type EvalProvenance = BuildVersion;
 
@@ -194,7 +193,6 @@ export function describeSettings(input: DescribeSettingsInput): EvalRunSettings 
   };
 }
 
-// 這一輪跑在哪個 commit、工作樹乾不乾淨：取法搬到 `../build-version.ts`（#1025），會話日誌的 header 用同一份。
 export { readGitProvenance, type GitProbe } from '../build-version.js';
 
 // ───────────────────────── 失敗訊息的遮罩 ─────────────────────────

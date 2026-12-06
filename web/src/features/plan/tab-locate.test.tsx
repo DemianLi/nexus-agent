@@ -24,7 +24,7 @@ import { Script } from '@/test/conversation-frames';
 import { memoryStorage, WithRightSidebar } from '@/test/right-sidebar';
 
 /**
- * 計劃分頁指到的那一份不在載入的對話裡（#1798）：另外往前讀歷史找它（`findPlan`），找到先顯示
+ * 計劃分頁指到的那一份不在載入的對話裡：另外往前讀歷史找它（`findPlan`），找到先顯示
  * 全文，按鈕 `loadThrough(那一頁的 firstSeq)` 再定位到對話裡那張計劃卡。這裡驗畫面，`findPlan` 用替身；掃描本身（一頁接一頁、
  * 固定切點、換代、中止、不動條目）驗在 `shared/connection/use-conversation-history-window.test.tsx`。
  */
@@ -237,7 +237,7 @@ describe('計劃分頁：計劃不在載入的對話裡（#1798）', () => {
     expect(screen.getByTestId('plan-tab-still-missing').textContent).toBe(
       PLAN_TAB_STILL_MISSING_TEXT,
     );
-    // 焦點交給說明那一句（讀屏唸得到），不另開 live region（#1290）。
+    // 焦點交給說明那一句（讀屏唸得到），不另開 live region。
     expect(document.activeElement).toBe(screen.getByTestId('plan-tab-still-missing'));
     expect(screen.getByTestId('plan-preview').textContent).toContain('先把文案改成中文');
     expect(locateButton()).not.toBeNull();

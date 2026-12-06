@@ -36,7 +36,7 @@ export class Script {
     return this.frame('lifecycle', { event: 'completed', graph_name: 'root' });
   }
 
-  /** 按了停止收尾（`aborted` 由 pump 補）；`cause` 是 pump 補在旁邊的原因（#1624），省略就是舊 server 沒帶。 */
+  /** 按了停止收尾（`aborted` 由 pump 補）；`cause` 是 pump 補在旁邊的原因，省略就是舊 server 沒帶。 */
   stopped(cause?: unknown): Event {
     return this.frame('lifecycle', {
       event: 'failed',
@@ -212,7 +212,7 @@ export class Script {
     );
   }
 
-  /** 等宿主頁執行的一支宿主頁工具（#2374）。 */
+  /** 等宿主頁執行的一支宿主頁工具。 */
   hostTool(interruptId: string, name: string, args: Record<string, unknown>): Event {
     return this.frame(
       'input.requested',
@@ -226,7 +226,7 @@ export class Script {
     return this.frame('custom', { name, payload });
   }
 
-  /** `projection` frame：一個插件投影的整份值（#1026）。 */
+  /** `projection` frame：一個插件投影的整份值。 */
   projection(key: string, version: number, view: unknown, failed?: true): Event {
     return this.custom(PROJECTION, {
       key,

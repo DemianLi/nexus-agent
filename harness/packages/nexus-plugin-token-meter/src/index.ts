@@ -1,6 +1,5 @@
 /**
- * `@nexus/plugin-token-meter`——把會話日誌折成**逐輪、逐會話的用量**，經 #1026 的投影通道送到 web 的觀測分頁
- * （[#1028](https://github.com/DemianLi/nexus-agent/issues/1028)，地圖 [#1015](https://github.com/DemianLi/nexus-agent/issues/1015)）。
+ * `@nexus/plugin-token-meter`——把會話日誌折成**逐輪、逐會話的用量**，經 #1026 的投影通道送到 web 的觀測分頁。
  *
  * 它註冊一個投影單元，**什麼都不寫進日誌、不碰模型、不進圖**，也**不另造總帳**：root 的 token 總帳（`token-usage` 投影）與會話統計
  * （`session-stats` 投影，宿主註冊）照舊，這個單元在它們之上補逐輪與子代理，並由測試釘住兩邊對得上。折疊與口徑見 {@link ./fold.ts}，線上的形狀與每個欄位的口徑見
@@ -8,7 +7,7 @@
  *
  * ## 形狀
  *
- * - **沒有設定**：`Config` 是空的 `strictObject`。過去這一列寫了 `config` 只會在啟動時被當成「寫了沒作用」警告；現在寫了
+ * - **沒有設定**：`Config` 是空的 `strictObject`。
  *   未知欄位會讓這一列在 `config` 那一步掉了（登記的偏離，理由同 `echo`：未知欄位讓載入失敗）。
  *
  * 舊的 `NexusPlugin` 外殼（`createTokenMeterPlugin`）不在這裡：它是測試夾具，住在 `harness/apps/harness` 的
@@ -43,7 +42,7 @@ export const manifest = defineManifestV2({
   provides: [],
   consumes: [projections],
   config: Config,
-  // 換程式碼要重啟行程；沒有設定可改，所以 config 那一格只是照規範填（#1405、決議 §3-2 第 6 條）。
+  // 換程式碼要重啟行程；沒有設定可改，所以 config 那一格只是照規範填（決議 §3-2 第 6 條）。
   reload: { code: 'restart', config: 'next-thread' },
   capabilities: [],
 });

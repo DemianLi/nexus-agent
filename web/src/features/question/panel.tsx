@@ -12,7 +12,7 @@
  *   填的字（primitive 同一題只留一個作答），多選並存。沒有選項的題目只有這一列。
  * - **沒有「放棄整組」**：❌＝停止這一輪，是寫明的例外（§4.3），按鈕在換手層的名稱列上。
  * - **題目帶 `detail` 就在題目下面畫成 markdown**（同 dsh `QuestionComposer`）。認得 `intent` 的計劃審核換成
- *   `review.tsx` 的面板（#654），到不了這裡；認不出來的（`planReviewOf` 有一條不成立）照一般提問畫、照一般提問答，
+ *   `review.tsx` 的面板，到不了這裡；認不出來的（`planReviewOf` 有一條不成立）照一般提問畫、照一般提問答，
  *   全文仍然畫在這裡。
  *
  * **單選自動跳只認指標選取**（§8、WCAG 3.2.2）：滑鼠、觸控、VoiceOver 點兩下選了才跳，先停 200 讓勾選看得到；
@@ -72,12 +72,12 @@ const AUTO_ADVANCE_MS = 200;
 
 /**
  * 釘在捲動區底部那一列的底要不透明，捲過去的題目才不會從底下透出來（stage 的 `--hover-faint` 是半透明的）。畫成面板的那一疊：
- * hover-faint 疊卡片、疊頁面底色（#1689）。
+ * hover-faint 疊卡片、疊頁面底色。
  */
 const STICKY_STAGE =
   'bg-background bg-[image:linear-gradient(var(--hover-faint),var(--hover-faint)),linear-gradient(var(--card),var(--card))]';
 
-/** 「第 2 題，共 3 題」：進度條的 `aria-valuetext` 與 legend 前的 sr-only 題號同一句（§8）；看得到的是格子（#3035）。 */
+/** 「第 2 題，共 3 題」：進度條的 `aria-valuetext` 與 legend 前的 sr-only 題號同一句（§8）；看得到的是格子。 */
 export function questionPosition(index: number, total: number): string {
   return `第 ${index + 1} 題，共 ${total} 題`;
 }
@@ -232,7 +232,7 @@ export function QuestionPanel({
                 </QuestionnaireDescription>
               )}
               {question.detail !== undefined && question.detail.trim() !== '' && (
-                // 認不出來的計劃審核（#652）也走到這裡：全文不能丟。
+                // 認不出來的計劃審核也走到這裡：全文不能丟。
                 <div
                   data-slot="question-detail"
                   className="text-body border-border rounded-lg border px-3 py-2"
@@ -317,7 +317,7 @@ export function QuestionPanel({
 }
 
 /**
- * 選項的標籤：模型加的「（推薦）」字尾畫成小標（#1306）。小標只是畫面，對輔助技術仍唸原字尾——`value` 也還是整個標籤，
+ * 選項的標籤：模型加的「（推薦）」字尾畫成小標。小標只是畫面，對輔助技術仍唸原字尾——`value` 也還是整個標籤，
  * 送出的答案跟以前一字不差。
  */
 function ChoiceLabel({ label }: { label: string }) {
@@ -381,7 +381,7 @@ function originLabel(origin: NonNullable<PendingQuestion['origin']>): string {
   return `MCP 伺服器「${origin.server}」的工具「${origin.tool}」在問你`;
 }
 
-/** 這組問題是哪台 MCP server 的哪支工具在問（#1098）：最上面，題目之前。 */
+/** 這組問題是哪台 MCP server 的哪支工具在問：最上面，題目之前。 */
 function OriginBlock({ origin }: { origin: NonNullable<PendingQuestion['origin']> }) {
   return (
     <div

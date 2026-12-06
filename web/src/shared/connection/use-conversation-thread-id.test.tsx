@@ -6,7 +6,7 @@ import { useConversation } from '@/shared/connection/use-conversation';
 import { stubInsecureCrypto, UUID_V4 } from '@/test/insecure-crypto';
 import { idleClient } from '@/test/idle-client';
 
-/** 沒給 `threadId` 時這一次載入自己開一條（#1548）：非安全環境的頁面上也要開得出來。 */
+/** 沒給 `threadId` 時這一次載入自己開一條：非安全環境的頁面上也要開得出來。 */
 
 afterEach(() => {
   cleanup();

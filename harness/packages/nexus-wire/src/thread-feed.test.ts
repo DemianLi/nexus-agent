@@ -7,7 +7,7 @@ import type { Event, ThreadFeedFrame } from './protocol.js';
 import { decodeSseData, encodeSseData } from './sse.js';
 
 /**
- * 全部 thread 共用的那條下行的 client 那一半（#632）。server 那一半在 `@nexus/harness` 的 `thread-feed.test.ts`。
+ * 全部 thread 共用的那條下行的 client 那一半。server 那一半在 `@nexus/harness` 的 `thread-feed.test.ts`。
  */
 
 const REQUEST = {
@@ -71,7 +71,7 @@ describe('全域下行的 frame', () => {
       { type: 'input-requested', threadId: 't', event: { ...REQUEST, method: 'lifecycle' } },
       { type: 'input-requested', threadId: 't' },
       { type: 'input-withdrawn', threadId: 't' },
-      // 信封不合格的 `input-requested` 丟掉（#1555）：折疊器在 `useReducer` 裡讀它的 `params`，壞的進去整個 App 白掉。
+      // 信封不合格的 `input-requested` 丟掉：折疊器在 `useReducer` 裡讀它的 `params`，壞的進去整個 App 白掉。
       {
         type: 'input-requested',
         threadId: 't',

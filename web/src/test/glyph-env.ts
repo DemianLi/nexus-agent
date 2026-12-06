@@ -3,7 +3,7 @@ import { vi } from 'vitest';
 import { type Activity, STATUS_FIGURES } from '@/components/ui/status-glyph';
 
 /**
- * 讓 jsdom 畫得出 SG 的 `StatusGlyph`（#1684）：它的 effect 要 `window.matchMedia` 與 `IntersectionObserver`，jsdom 兩個都沒有，
+ * 讓 jsdom 畫得出 SG 的 `StatusGlyph`：它的 effect 要 `window.matchMedia` 與 `IntersectionObserver`，jsdom 兩個都沒有，
  * nexus 層因此不畫（`components/ui/status-glyph.tsx`）。要量真 glyph 的測試呼叫這一支，`vi.unstubAllGlobals()` 收掉。
  *
  * - `matchMedia` 一律回「減少動態」：glyph 不排 rAF、直接畫每個圖形的起始姿勢，測試讀得到確定的 `cx`／`cy`／`r`／`opacity`。

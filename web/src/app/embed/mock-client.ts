@@ -1,5 +1,5 @@
 /**
- * `<nexus-chat>` 的瀏覽器內模擬模式（#3175）：不接 serve，照宿主頁給的劇本推 frame。給宿主頁的前端在沒有 harness 時開發宿主頁工具的串接。
+ * `<nexus-chat>` 的瀏覽器內模擬模式：不接 serve，照宿主頁給的劇本推 frame。給宿主頁的前端在沒有 harness 時開發宿主頁工具的串接。
  *
  * 劇本放在 `globalThis.nexusChatMock`（形狀見 `nexus-chat.d.ts` 的 `NexusChatMock`），每送出一句話才讀一次，中途改了下一句生效。
  * 每一步是一段回覆，或叫一支宿主頁工具：預設先出核准卡（同 serve 的出廠設定），核准後元素發 `nexus-host-tool`，宿主頁交回的結果

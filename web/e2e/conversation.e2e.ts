@@ -1,5 +1,5 @@
 /**
- * 真瀏覽器跑一整段對話（#1602）：真的 serve（模型換成腳本，見 `serve.ts`）、serve 供應的出貨網頁、本機 Chrome。
+ * 真瀏覽器跑一整段對話：真的 serve（模型換成腳本，見 `serve.ts`）、serve 供應的出貨網頁、本機 Chrome。
  * 斷言 ARIA 的角色與名稱，不綁 class 或元件實作。跑法見 `package.json` 的 `test:e2e`（要先 build）。
  * 核准卡的四種收法（核准、拒絕、停止、停在卡上重啟 serve，#2358）在 langgraph＋single、native＋single、langgraph＋per-thread
  * 三種組合下都跑（CI 的三個 e2e job）。設 `NEXUS_E2E_SHOTS=<目錄>` 時，這四種存截圖，檔名前綴是 `NEXUS_E2E_AGENT_LOOP`（沒設是 `langgraph`）。

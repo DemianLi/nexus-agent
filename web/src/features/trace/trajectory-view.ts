@@ -151,7 +151,7 @@ export function tokenParts(facts: TokenFacts): TokenParts {
   // 沒報用量（呼叫沒有 `usage`）時 `inputTokens` 缺席；報了就一定有，未快取那一格只是它的選填明細。
   if (facts.inputTokens === undefined)
     return { input: ABSENT, output: tokenText(facts.outputTokens) };
-  // 四桶互不重疊，**不讀 `inputTokens`**（#724）：它之後改成只算未快取，畫面的數字不能跟著動。
+  // 四桶互不重疊，**不讀 `inputTokens`**：它之後改成只算未快取，畫面的數字不能跟著動。
   const buckets = usageBuckets({
     inputTokens: facts.inputTokens ?? 0,
     outputTokens: facts.outputTokens ?? 0,
@@ -209,16 +209,16 @@ export const TURN_END_LABEL: Readonly<Record<TrajectoryEnd, string>> = {
  * 失敗的那一輪是哪一類失敗（`TrajectoryDigest.failureCode`，#434／#1115／#1121）。詞彙與 `llm/retry` 的碼同一份；
  * 少了一個鍵就是畫面上多一個看不懂的英文碼，所以每一個都有一句話。`HTTP_<n>` 帶狀態碼，另走 {@link failureCodeText}。
  *
- * `LOCAL_CAPACITY` 是本機的碼（#1505）：全機的模型請求名額滿了、排隊等太久，請求根本沒送出去，不重試。那句話要講清楚是
- * 這台主機在排隊、不是供應商的錯，而且稍後再送一次就可能過（#1632）。正在排隊的即時狀態下行沒有事件，畫面上沒有。
+ * `LOCAL_CAPACITY` 是本機的碼：全機的模型請求名額滿了、排隊等太久，請求根本沒送出去，不重試。那句話要講清楚是
+ * 這台主機在排隊、不是供應商的錯，而且稍後再送一次就可能過。正在排隊的即時狀態下行沒有事件，畫面上沒有。
  *
- * `INVALID_CREDENTIAL` 也是本機的碼（#1541）：這台主機設定的金鑰修掉頭尾空白後是空的、或含有 HTTP 標頭放不下的字元，請求根本沒送出去，
- * 不重試。那句話要講清楚是本機的金鑰格式、不是供應商拒絕（那是 `AUTH`），而且重送沒用、要管理者修（#1652）。
+ * `INVALID_CREDENTIAL` 也是本機的碼：這台主機設定的金鑰修掉頭尾空白後是空的、或含有 HTTP 標頭放不下的字元，請求根本沒送出去，
+ * 不重試。那句話要講清楚是本機的金鑰格式、不是供應商拒絕（那是 `AUTH`），而且重送沒用、要管理者修。
  *
- * `NESTING_TOO_DEEP` 也是本機的碼（#1668）：這一輪裡有一則訊息巢狀太深，日誌或存檔點寫不下，這一輪停在那裡，不重試
- * （同一份內容重打一樣深）。那句話講是訊息的形狀，不提層數與上限（#1753）。
+ * `NESTING_TOO_DEEP` 也是本機的碼：這一輪裡有一則訊息巢狀太深，日誌或存檔點寫不下，這一輪停在那裡，不重試
+ * （同一份內容重打一樣深）。那句話講是訊息的形狀，不提層數與上限。
  *
- * `STORAGE_FULL` 也是本機的碼（#2195）：主機的儲存空間滿了，這一輪停在那裡。那句話同 server 給使用者的固定句，不講哪一區（#2242）。
+ * `STORAGE_FULL` 也是本機的碼：主機的儲存空間滿了，這一輪停在那裡。那句話同 server 給使用者的固定句，不講哪一區。
  */
 export const FAILURE_CODE_LABEL: Readonly<Record<string, string>> = {
   AUTH: '驗證失敗',
@@ -289,7 +289,7 @@ const GOAL_PHASE_LABEL: Readonly<Record<string, string>> = {
 };
 
 /**
- * 一個決策點寫成一行。**只讀結構化欄位**，不顯示寫給模型的原文（#1018 Q3）。
+ * 一個決策點寫成一行。**只讀結構化欄位**，不顯示寫給模型的原文。
  * 壓縮不在這裡：對話裡有那一則壓縮標記，畫面上已經有一列。
  */
 export function signalText(decision: Exclude<TrajectoryDecision, { kind: 'compaction' }>): string {
@@ -370,7 +370,7 @@ export function approvalCodeText(code: string): string | undefined {
   return Object.hasOwn(APPROVAL_CODE_LABEL, code) ? APPROVAL_CODE_LABEL[code] : undefined;
 }
 
-/** 工具自己失敗的碼裡，營運者要看懂的那幾個（#2242）。 */
+/** 工具自己失敗的碼裡，營運者要看懂的那幾個。 */
 export const TOOL_CODE_LABEL: Readonly<Record<string, string>> = {
   FS_NO_SPACE: '主機的儲存空間滿了',
 };

@@ -505,7 +505,6 @@ describe('資源邊界——只有設定的那麼強', () => {
     expect(error.message).toContain('stack overflow');
   });
 
-  // #1841
   it('預設上限下的無窮遞迴：VM 的 stack overflow，不是 host 的堆疊先用完', async () => {
     for (const code of [
       '(function f() { return f(); })()',

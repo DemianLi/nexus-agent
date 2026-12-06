@@ -2,7 +2,7 @@ import type { CompactionEntry } from '@nexus/wire';
 
 /**
  * 壓縮標記要的幾個判斷（[#944](https://github.com/DemianLi/nexus-agent/issues/944)）。資料是 `ConversationEntry`
- * 的 `kind: 'compaction'`（#896）：前 N 則原始訊息已被換成摘要。
+ * 的 `kind: 'compaction'`：前 N 則原始訊息已被換成摘要。
  *
  * @module
  */

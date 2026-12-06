@@ -82,7 +82,7 @@ function wire() {
     requests.push(`${url.pathname}?${url.searchParams.toString()}`);
     const seq = Number(url.searchParams.get('seq'));
     if (url.pathname.endsWith('/summary')) return new Response(JSON.stringify(summaryOf(seq)));
-    // 交付檔讀取走命令通道（#747）：POST 到 `/threads/:id/commands/deliverable.read`。
+    // 交付檔讀取走命令通道：POST 到 `/threads/:id/commands/deliverable.read`。
     if (url.pathname.includes('/commands/deliverable.')) {
       const { id } = JSON.parse(String(init?.body)) as { id: number };
       return pageReply({

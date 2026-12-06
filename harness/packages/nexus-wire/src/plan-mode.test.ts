@@ -1,5 +1,5 @@
 /**
- * 計劃模式的 `custom` frame 怎麼折（[#895](https://github.com/DemianLi/nexus-agent/issues/895)）。
+ * 計劃模式的 `custom` frame 怎麼折。
  *
  * 兩條路產出同一種 frame 的那一半在 `harness/apps/harness/src/plan-mode-wire.test.ts`；這裡只管折疊器：整份換掉、
  * 形狀不對整顆不收、往前翻頁不動它。

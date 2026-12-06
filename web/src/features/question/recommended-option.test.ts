@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { RECOMMENDED_SUFFIX, splitRecommended } from '@/features/question/recommended-option';
 import { catalogToolText } from '@/test/tool-catalog';
 
-/** 「（推薦）」字尾（#1306）。 */
+/** 「（推薦）」字尾。 */
 
 describe('splitRecommended', () => {
   it('拆掉全形、半形的字尾與前面的空白', () => {

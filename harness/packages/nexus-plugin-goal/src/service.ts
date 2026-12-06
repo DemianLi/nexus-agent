@@ -19,9 +19,7 @@
  * 3. **狀態不走投影註冊表。** dsh 的 `applyGoalProjection` 跑在 `sessionProjections`
  *    裡，帶 `stateVersion` 與 `wire.view`；我們沒有投影子系統，折疊持在這個物件的私有
  *    欄位上，由建構子**同步地**讀 `log.events` 重播、再 `log.subscribe` 接後續推進
- *    （#1486 起：以前是 `sessions` 通道的 `observe()`，接上日誌就建；現在是第一次被問到才建，見 `index.ts`）。
  *    重播與訂閱之間不漏、不重：`SessionLog.append` 先凍住監聽清單、再 push、再同步發布。
- *    折得出的答案與以前相同：接上一份有內容的日誌重播一遍，一路看著它長大折出同一個結果。
  *
  * ## 折疊壞掉要扣住，不能靠拋
  *
@@ -331,9 +329,7 @@ export class GoalService implements GoalServiceContract {
         'GOAL_INVALID_TRANSITION',
       );
     }
-    // 輪次預算這一條在續行排程器落地之後**兩側都走得到**：一個燒完預算的目標要先被
-    // 調高上限才 resume 得了。折疊那側是同一條（`fold.ts` 的 `validateSnapshotTransition`）
-    // ——折疊擋的是手寫進日誌的，這裡擋的是呼叫進來的，兩份都要在。
+    // 輪次預算兩側都要擋：一個燒完預算的目標要先被調高上限才 resume 得了。折疊那側是同一條（`fold.ts` 的 `validateSnapshotTransition`），擋手寫進日誌的；這裡擋呼叫進來的。
     if (this.#state.roundsStarted >= current.maxGoalRounds) {
       throw new GoalError(
         `目標 "${current.id}" 已經用完 ${current.maxGoalRounds} 個輪次；要續行先調高 maxGoalRounds`,

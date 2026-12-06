@@ -16,7 +16,7 @@ import type { SendHint, SubmitGesture } from '@/features/composer/submit-mode';
 import { axeViolations } from '@/test/axe';
 import { stubCmdkLayout } from '@/test/cmdk';
 
-/** 輸入框與 `/` 選單（#407）。 */
+/** 輸入框與 `/` 選單。 */
 
 beforeEach(stubCmdkLayout);
 afterEach(cleanup);
@@ -200,7 +200,7 @@ describe('送出', () => {
     expect(onSubmit).toHaveBeenCalledWith('', 'accelerated');
   });
 
-  // 畫面上不寫（#1591 Q3），只掛在輸入框的描述上，報讀還聽得到。
+  // 畫面上不寫，只掛在輸入框的描述上，報讀還聽得到。
   it('送出的說明只給報讀：預設「Enter 送出」是輸入框的描述，呼叫端可以換掉', () => {
     const description = () => {
       const id = screen.getByRole('textbox', { name: '要說的話' }).getAttribute('aria-describedby');
@@ -571,7 +571,7 @@ describe('`/` 選單', () => {
 });
 
 /**
- * `@` 引用（#653）。規則逐條驗在 `shared/lib/file-mention.test.ts` 與 `features/composer/mention-menu.test.ts`；這裡驗接上輸入框之後：
+ * `@` 引用。規則逐條驗在 `shared/lib/file-mention.test.ts` 與 `features/composer/mention-menu.test.ts`；這裡驗接上輸入框之後：
  * 什麼時候去查、鍵盤歸誰、草稿變成什麼。候選由測試決定什麼時候回來。
  */
 describe('@ 引用', () => {
@@ -772,7 +772,7 @@ describe('@ 引用', () => {
 });
 
 /**
- * `@` 引用別的會話（#713）。狀態怎麼併、列怎麼排逐條驗在 `features/composer/mention-menu.test.ts`、`shared/lib/session-mention.test.ts`；
+ * `@` 引用別的會話。狀態怎麼併、列怎麼排逐條驗在 `features/composer/mention-menu.test.ts`、`shared/lib/session-mention.test.ts`；
  * 這裡驗接上輸入框之後：什麼時候問會話、分三段畫出來、選了之後草稿變成什麼。
  */
 describe('@ 引用別的會話', () => {

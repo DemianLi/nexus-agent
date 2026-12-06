@@ -143,7 +143,7 @@ export function turnTokenProof(turn: TokenMeterTurn): keyof typeof TOKEN_PROOF_T
 export function spanRows(span: TokenMeterSpan, turn?: TokenMeterTurn): readonly FieldRow[] {
   const proof = turn === undefined ? undefined : turnTokenProof(turn);
   const lower = proof === undefined ? span.unknownSteps > 0 : proof === 'lower';
-  // 四桶互不重疊，**不讀 `inputTokens`**（#724）：它之後會改成只算未快取，畫面的數字不能跟著動。投影沒給未快取那一格
+  // 四桶互不重疊，**不讀 `inputTokens`**：它之後會改成只算未快取，畫面的數字不能跟著動。投影沒給未快取那一格
   // （舊 server）就退回 `inputTokens`（完整 prompt，含快取），跟以前一樣。
   const buckets = usageBuckets(span);
   const hitRate = cacheHitRate(buckets);

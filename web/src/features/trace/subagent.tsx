@@ -1,6 +1,6 @@
 /**
  * 派出子代理的那顆工具底下的「子代理的呼叫結構」（#1015 的驗收缺口）：推送的最新一輪直接畫，更早的輪與前景子代理
- * 展開時才向伺服器拉。一輪的呼叫收成 SG `StepGroup` 的一行計數，打開是 `StepList`，跟主對話的工具步驟同一套（#1690 T7）。
+ * 展開時才向伺服器拉。一輪的呼叫收成 SG `StepGroup` 的一行計數，打開是 `StepList`，跟主對話的工具步驟同一套。
  */
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
@@ -161,7 +161,7 @@ function SubagentTurn({ turn }: { turn: SubagentTurnView }) {
     <section className="mb-2" data-testid="trace-subagent-turn" data-seq={turn.seq}>
       <p
         className="text-muted-foreground flex flex-wrap gap-x-3 gap-y-0.5 px-2 text-tip outline-none"
-        // 按「載入這一輪的細節」拉回來之後焦點交到這裡（#2009）；平常不在 Tab 順序裡。不用 `data-reveal-target`：
+        // 按「載入這一輪的細節」拉回來之後焦點交到這裡；平常不在 Tab 順序裡。不用 `data-reveal-target`：
         // 「看這一輪」在主對話那一組裡找它，子代理的輪巢在組內，沒有標題的組會找到這一列。
         data-subagent-turn-head=""
         tabIndex={-1}
@@ -215,7 +215,7 @@ export function SubagentCalls({
 
   const shownTurn = (turn: SubagentTurnView) => (parentCutByClock ? cutByParentClock(turn) : turn);
 
-  // 拉完（#2009）：焦點在鈕上、鈕收掉了，就落在拉回來的第一輪的標題；這一區沒有輪就落在「重新載入」。
+  // 拉完：焦點在鈕上、鈕收掉了，就落在拉回來的第一輪的標題；這一區沒有輪就落在「重新載入」。
   const handoff = useFocusHandoff<number>();
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {

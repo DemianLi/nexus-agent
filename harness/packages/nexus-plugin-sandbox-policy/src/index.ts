@@ -20,9 +20,7 @@
  *    「Do not refuse a required modification from this policy alone: try an available tool
  *    normally and follow any denial and escalation guidance it returns.」少了這句，模型會
  *    把政策當成「這件事做不到」，於是連試都不試——**那是把一道圍堵變成一個能力謊報**。
- *    **後半句「and escalation guidance」曾經刻意沒抄**：那時我們一句升級指引都沒發，抄了
- *    就是指向一個不存在的東西。升級那一刀（`sandbox-escalation.ts`）落地之後補回來了——
- *    指引騎在拒絕上，這句話叫模型照著做。**模式名不進這一句**，升到哪幾格是工具 schema
+ *    **後半句「and escalation guidance」也抄**：指引騎在拒絕上（`sandbox-escalation.ts`），這句話叫模型照著做。**模式名不進這一句**，升到哪幾格是工具 schema
  *    的 enum 的事，照 dsh 的分工。
  * 3. **`workspace-write` 那一句要指名可寫根。** 「在工作區之內」對模型不是一個位址。
  *
@@ -54,8 +52,7 @@
  * `harness/apps/harness/cordis.yml` 的一列（`sandbox-policy`），掛不掛不再由組裝點的條件判，**分支搬進這個 plugin**，照 dsh：
  *
  * - **政策段落無條件貢獻**（dsh `packages/sandbox/sandbox-policy/src/index.ts:141-150`，`477b4f4`），措辭刻意不宣稱掛了哪些能力
- *   （同檔 `:41`）。**所以我們那句話改成不宣稱圍堵**——以前說「改不動任何檔案」「工作區根之下的變更直接放行」，是把「有一道 fence
- *   在擋」當前提；現在每一句都限定在「受檔案沙箱管的可用操作」（dsh 的措辭），有沒有圍堵都為真。
+ *   （同檔 `:41`）。**所以我們那句話不宣稱圍堵**：每一句都限定在「受檔案沙箱管的可用操作」（dsh 的措辭），有沒有圍堵都為真。
  * - **看「有沒有圍堵」的是消費端，而且各自反應不同**（dsh `packages/fs/tool-fs/src/sandbox.ts:7` 稱之為 capability fact，
  *   `ctx.fs.sandboxMode`）。我們對應的事實是組裝點經 host 服務交的 {@link FS_CONTAINMENT_SERVICE}：**不拿 `sandboxPolicy`
  *   服務在不在當訊號**。有圍堵：控制器、可寫根、`WORKSPACE_CAPABILITY`、`sandbox/mode`、升級
@@ -115,7 +112,6 @@ const DELEGATION_TOOL_NAME = 'task';
  * （`packages/sandbox/sandbox-policy/src/index.ts` 的 `renderPolicyContext`，`5badb15`）。
  *
  * 這個限定是句子「不宣稱圍堵」的來源：沒有圍堵的組裝上，沒有任何操作受沙箱管，句子照樣為真，
- * 不會暗示根外被擋著。以前的措辭（「改不動任何檔案」「直接放行」）把一道 fence 當前提，沒有圍堵時是謊。
  *
  * **登記：可寫根用工具的位址空間指名（`/`），不給主機路徑**，理由見模組註解的登記。**沒有圍堵時不帶根**
  * （沒有一個「可寫根」可指名；也不能叫模型別傳主機路徑，那是 `virtualMode` 圍堵才有的位址規則）。

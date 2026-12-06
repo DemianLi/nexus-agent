@@ -1,5 +1,5 @@
 /**
- * 「新舊並存」的功能面成立——[#1139](https://github.com/DemianLi/nexus-agent/issues/1139)。後台不停機更新的設計假設
+ * 「新舊並存」的功能面成立。後台不停機更新的設計假設
  * 靠它：同一個 plugin 的兩個版本放在不同目錄，走出貨載入器 `resolveEntryModule` 與 `loadPlugins`，能各被一個 thread 使用。
  *
  * **在 `tsx` 的子行程裡跑，不在 vitest 裡跑。** 產品是 `tsx src/serve.ts` 起來的，模組載入歸 Node 加 tsx；vitest 有自己的

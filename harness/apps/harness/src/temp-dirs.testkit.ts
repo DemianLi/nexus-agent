@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, rmSync } from 'node:fs';
+import { chmodSync, mkdtempSync, rmSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -31,4 +31,10 @@ export function useTempDirs() {
     },
     dirCount: (): number => made,
   };
+}
+
+/** 把檔的 mtime 撥到現在之後 `seconds` 秒，讓下一次 stat 看得出變了（同一毫秒內改兩次時 mtime 可能一樣）。 */
+export function touchLater(file: string, seconds: number): void {
+  const at = new Date(Date.now() + seconds * 1000);
+  utimesSync(file, at, at);
 }

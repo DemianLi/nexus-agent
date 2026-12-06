@@ -15,7 +15,7 @@
  *   `src/index.css` 用 `@source not` 排除，這裡量產物確認真的排除了。
  * - dark variant 包含 `.dark` 本身（#1468 Q8 保留的機制）：solid-glass 的 `@custom-variant dark (&:is(.dark *))` 只認子孫，
  *   `<html class="dark">` 上的元素吃不到 `dark:`；`src/styles/solid-glass.overrides.css` 排在它後面重新定義成 `&:is(.dark, .dark *)`。產物裡只能有後者。
- * - 自動捲動不改內容寬度（#1363）：選擇器帶 `[data-autoscrolling]` 的規則不准宣告會動到捲軸佔位的屬性。
+ * - 自動捲動不改內容寬度：選擇器帶 `[data-autoscrolling]` 的規則不准宣告會動到捲軸佔位的屬性。
  *   `scrollbar-width: none` 會連 `scrollbar-gutter: stable` 留的位置一起拿掉，窄欄時折行變、高度變、又觸發貼底捲動。
  */
 
@@ -261,7 +261,7 @@ for (const [name, fade, forbidden] of [
       failures.push(`第 3 條：reduced-motion 的 ${name} 不是只有透明度：${v}`);
 }
 
-// 第 3 條的延伸（#1687）：進出場照 SG 的機制，時長讀元件自己的 `duration-*`（tw-animate 的 `--tw-duration`）。
+// 第 3 條的延伸：進出場照 SG 的機制，時長讀元件自己的 `duration-*`（tw-animate 的 `--tw-duration`）。
 // - utility 要寫成 `animation: var(--animate-in)`：`@theme` 改成 inline 或整段刪掉時，utility 直接展開數值，上面換掉的變數就沒人讀。
 // - 值要宣告在 `*` 上：只宣告在 `:root` 的話 `var(--tw-duration)` 在 `:root` 就解掉，元素讀不到自己的 `duration-100`。
 // - reduced-motion 的覆寫也要寫到 `*` 上，只寫 `:root:root` 會被 `*` 那條在每個元素上蓋回去。
@@ -379,7 +379,7 @@ if (slides.length > 0)
       failures.push(`第 3 條：reduced-motion 下 ${surface} 的 transition 時長沒有壓到 150ms 以下`);
   }
 
-// `var()` 指到沒宣告的時長、位移、縮放、模糊、曲線變數時 CSS 不報錯，動效會無聲變樣（#1687 驗收 D1）。
+// `var()` 指到沒宣告的時長、位移、縮放、模糊、曲線變數時 CSS 不報錯，動效會無聲變樣。
 const declared = new Set(
   rules.flatMap((r) => [...declarations(r.body).keys()].filter((k) => k.startsWith('--'))),
 );
@@ -394,7 +394,7 @@ for (const rule of rules)
     for (const [name] of value.matchAll(/\bmotion-[a-z-]+\b/g))
       if (!keyframes.has(name)) failures.push(`${rule.selector} 引用了不存在的 @keyframes ${name}`);
 
-// 自動捲動不改內容寬度（#1363）
+// 自動捲動不改內容寬度
 const GUTTER_PROPERTIES =
   /^(scrollbar-width|scrollbar-gutter|overflow|overflow-y|overflow-x|padding|padding-inline|padding-right|padding-left|width)$/;
 for (const rule of rules) {

@@ -1,7 +1,7 @@
 /**
- * `@nexus/subprocess`：插件自己起子行程時要用的兩支宿主函式（[#2544](https://github.com/DemianLi/nexus-agent/issues/2544)）。
+ * `@nexus/subprocess`：插件自己起子行程時要用的兩支宿主函式。
  *
- * 遷出的插件不能 import `@nexus/core`（外部插件只相依 SDK 與服務定義套件，#1420 的 lint 擋它），但起子行程時要跟宿主
+ * 遷出的插件不能 import `@nexus/core`（外部插件只相依 SDK 與服務定義套件， 的 lint 擋它），但起子行程時要跟宿主
  * 用同一套規則：
  *
  * - `scrubbedParentEnv`：子行程的基底環境。不分大小寫地拿掉名字像憑證的與 `NEXUS_*` 變數；省略參數、讀 `process.env` 時，

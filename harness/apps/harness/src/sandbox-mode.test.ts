@@ -25,7 +25,7 @@ import { createCliAgent } from './assembly-root.js';
 import { toAgentInvocation } from './messages.js';
 import { PERMISSION_COMMAND_NAME } from '@nexus/permission-presets';
 import type { ScriptedChatModel } from './scripted-model.js';
-import { shippedPlugins, withScriptedModel, flatten } from './fixtures.js';
+import { shippedPlugins, withScriptedModel, flatten, useCleanup } from './fixtures.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
 const shipped = await shippedPlugins();
@@ -45,6 +45,7 @@ describe('一次切換搬得動兩個消費者', () => {
   let root: string;
 
   const { tempDir } = useTempDirs();
+  const { defer } = useCleanup();
   beforeEach(() => {
     root = tempDir('nexus-sandbox-switch-');
   });
@@ -73,33 +74,30 @@ describe('一次切換搬得動兩個消費者', () => {
     const detach = built.attachSession(built.sessions);
     const config = { configurable: { thread_id: 'sandbox-switch' } };
 
-    try {
-      const before = await built.agent.invoke(toAgentInvocation('寫一個檔。'), config);
-      const wrote = before.messages.find((message) => message.getType() === 'tool');
-      // **反例先跑**：切之前這一模一樣的呼叫是過的。少了它，一個永遠擋的實作也全綠。
-      expect(wrote?.text).not.toContain('唯讀');
-      expect(systemPrompt(model)).toContain('Current file policy: workspace-write');
+    defer(() => built.dispose());
+    defer(() => void detach());
+    const before = await built.agent.invoke(toAgentInvocation('寫一個檔。'), config);
+    const wrote = before.messages.find((message) => message.getType() === 'tool');
+    // **反例先跑**：切之前這一模一樣的呼叫是過的。少了它，一個永遠擋的實作也全綠。
+    expect(wrote?.text).not.toContain('唯讀');
+    expect(systemPrompt(model)).toContain('Current file policy: workspace-write');
 
-      const switched = await built.commands.find(PERMISSION_COMMAND_NAME)?.handler({
-        commandId: 'switch',
-        rawInput: ' read-only',
-        signal: new AbortController().signal,
-        sessionLog: built.sessionLog,
-        attachments: [],
-        steer: noSteer,
-      });
-      expect(switched?.text).toContain('從 workspace-write 換成 read-only');
+    const switched = await built.commands.find(PERMISSION_COMMAND_NAME)?.handler({
+      commandId: 'switch',
+      rawInput: ' read-only',
+      signal: new AbortController().signal,
+      sessionLog: built.sessionLog,
+      attachments: [],
+      steer: noSteer,
+    });
+    expect(switched?.text).toContain('從 workspace-write 換成 read-only');
 
-      const after = await built.agent.invoke(toAgentInvocation('再寫一個檔。'), config);
-      const denied = after.messages.filter((message) => message.getType() === 'tool').at(-1);
-      expect(denied?.text).toContain('這個 backend 是唯讀的');
-      // 同一次切換，另一個消費者。
-      expect(systemPrompt(model)).toContain('Current file policy: read-only');
-      expect(systemPrompt(model)).not.toContain('Current file policy: workspace-write');
-    } finally {
-      detach();
-      await built.dispose();
-    }
+    const after = await built.agent.invoke(toAgentInvocation('再寫一個檔。'), config);
+    const denied = after.messages.filter((message) => message.getType() === 'tool').at(-1);
+    expect(denied?.text).toContain('這個 backend 是唯讀的');
+    // 同一次切換，另一個消費者。
+    expect(systemPrompt(model)).toContain('Current file policy: read-only');
+    expect(systemPrompt(model)).not.toContain('Current file policy: workspace-write');
   });
 });
 
@@ -107,6 +105,7 @@ describe('組裝起來之後', () => {
   let root: string;
 
   const { tempDir } = useTempDirs();
+  const { defer } = useCleanup();
   beforeEach(() => {
     root = tempDir('nexus-sandbox-assembly-');
   });
@@ -118,25 +117,20 @@ describe('組裝起來之後', () => {
       root,
     );
     const detach = attachSession(sessions);
-    try {
-      expect(commands.find(PERMISSION_COMMAND_NAME)).toBeDefined();
-      // `/sandbox` 在 #437 拿掉了：切換的唯一入口是 `/permission`。
-      expect(commands.find('sandbox')).toBeUndefined();
-      expect(
-        sessionLog.events
-          .filter((event) => event.type === 'sandbox/mode')
-          .map((event) => event.data),
-      ).toEqual([{ mode: 'read-only' }]);
-      // 新會話把起始組合釘進日誌：`--sandbox read-only` 配核准 `ask` 就是 `read-only` 那一組。
-      expect(
-        sessionLog.events
-          .filter((event) => event.type === 'permission/preset')
-          .map((event) => event.data),
-      ).toEqual([{ preset: 'read-only' }]);
-    } finally {
-      detach();
-      await dispose();
-    }
+    defer(dispose);
+    defer(() => void detach());
+    expect(commands.find(PERMISSION_COMMAND_NAME)).toBeDefined();
+    // `/sandbox` 在 #437 拿掉了：切換的唯一入口是 `/permission`。
+    expect(commands.find('sandbox')).toBeUndefined();
+    expect(
+      sessionLog.events.filter((event) => event.type === 'sandbox/mode').map((event) => event.data),
+    ).toEqual([{ mode: 'read-only' }]);
+    // 新會話把起始組合釘進日誌：`--sandbox read-only` 配核准 `ask` 就是 `read-only` 那一組。
+    expect(
+      sessionLog.events
+        .filter((event) => event.type === 'permission/preset')
+        .map((event) => event.data),
+    ).toEqual([{ preset: 'read-only' }]);
   });
 
   it('**沒有 --workspace 就沒有 `/permission`，日誌上也一顆都沒有**', async () => {
@@ -146,51 +140,43 @@ describe('組裝起來之後', () => {
       root,
     );
     const detach = attachSession(sessions);
-    try {
-      // 那種組裝一格圍堵都沒有。一個報告「目前是 workspace-write」的命令說的謊跟那句
-      // 提示一模一樣，而且它還讓人以為自己切了什麼東西。
-      expect(commands.find(PERMISSION_COMMAND_NAME)).toBeUndefined();
-      expect(sessionLog.events.filter((event) => event.type === 'sandbox/mode')).toHaveLength(0);
-      expect(sessionLog.events.filter((event) => event.type === 'permission/preset')).toHaveLength(
-        0,
-      );
-    } finally {
-      detach();
-      await dispose();
-    }
+    defer(dispose);
+    defer(() => void detach());
+    // 那種組裝一格圍堵都沒有。一個報告「目前是 workspace-write」的命令說的謊跟那句
+    // 提示一模一樣，而且它還讓人以為自己切了什麼東西。
+    expect(commands.find(PERMISSION_COMMAND_NAME)).toBeUndefined();
+    expect(sessionLog.events.filter((event) => event.type === 'sandbox/mode')).toHaveLength(0);
+    expect(sessionLog.events.filter((event) => event.type === 'permission/preset')).toHaveLength(0);
   });
 
   it('兩次組裝是兩格，一邊切不動另一邊——`serve` 一條 thread 一次組裝', async () => {
     const first = await createCliAgent({ live: false, workspace: root }, shipped, root);
     const second = await createCliAgent({ live: false, workspace: root }, shipped, root);
-    try {
-      // **活的 signal**，不是一個已經 abort 的。發派面在中止時根本不呼叫 handler
-      // （`@nexus/commands/executor` 的 `execute` 在進 handler 之前就 `throw abortError`），
-      // 所以餵一個 abort 過的進來會讓這條測試記下一件產品路徑上不成立的事。
-      const signal = new AbortController().signal;
-      const command = first.commands.find(PERMISSION_COMMAND_NAME);
-      await command?.handler({
-        commandId: 'c1',
-        rawInput: ' read-only',
-        signal,
-        sessionLog: first.sessionLog,
-        attachments: [],
-        steer: noSteer,
-      });
+    defer(() => second.dispose());
+    defer(() => first.dispose());
+    // **活的 signal**，不是一個已經 abort 的。發派面在中止時根本不呼叫 handler
+    // （`@nexus/commands/executor` 的 `execute` 在進 handler 之前就 `throw abortError`），
+    // 所以餵一個 abort 過的進來會讓這條測試記下一件產品路徑上不成立的事。
+    const signal = new AbortController().signal;
+    const command = first.commands.find(PERMISSION_COMMAND_NAME);
+    await command?.handler({
+      commandId: 'c1',
+      rawInput: ' read-only',
+      signal,
+      sessionLog: first.sessionLog,
+      attachments: [],
+      steer: noSteer,
+    });
 
-      const still = await second.commands.find(PERMISSION_COMMAND_NAME)?.handler({
-        commandId: 'c2',
-        rawInput: '',
-        signal,
-        sessionLog: second.sessionLog,
-        attachments: [],
-        steer: noSteer,
-      });
+    const still = await second.commands.find(PERMISSION_COMMAND_NAME)?.handler({
+      commandId: 'c2',
+      rawInput: '',
+      signal,
+      sessionLog: second.sessionLog,
+      attachments: [],
+      steer: noSteer,
+    });
 
-      expect(still?.text).toContain('目前的權限組合：workspace-write');
-    } finally {
-      await first.dispose();
-      await second.dispose();
-    }
+    expect(still?.text).toContain('目前的權限組合：workspace-write');
   });
 });

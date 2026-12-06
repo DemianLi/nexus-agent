@@ -1,5 +1,5 @@
 // @vitest-environment node
-/** 瀏覽器護欄（#1512）：問答與附件、tool-steps 與工具卡、推理列、核准與換手。量具在 `harness.ts`。 */
+/** 瀏覽器護欄：問答與附件、tool-steps 與工具卡、推理列、核准與換手。量具在 `harness.ts`。 */
 import { type Page } from 'playwright-core';
 import { describe, expect, test } from 'vitest';
 
@@ -322,7 +322,7 @@ describe.each(MODE_THEMES)('瀏覽器量產品的工具卡（#1682 PR B）：%s�
     const count = (name: string) => texts.filter((t) => t.name === name).length;
     // 量具自檢：單獨的卡 8 張、段裡 2 張、群組 1 列；Badge 10 顆；結果框（段裡展開那張的參數與結果、完成那張的參數與結果、
     // 失敗那張的參數與錯誤、撞到上限那張的參數）7 個，其中錯誤框 1 個；背景子代理的「跑著」1 個、撞到上限那段紅字說明 1 段
-    // （#1682 審查：它直接疊在頁面底色上）。原始工具名只在標題不是工具專屬的卡上（#3049），結果框只有錯誤框畫標題（patch `0028`）。
+    // （#1682 審查：它直接疊在頁面底色上）。原始工具名只在標題不是工具專屬的卡上，結果框只有錯誤框畫標題（patch `0028`）。
     const names = [
       'card-label-page',
       'card-label-panel',

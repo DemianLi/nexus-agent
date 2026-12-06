@@ -7,6 +7,7 @@
 
 use nexus_sandbox_spawner::landlock;
 use nexus_sandbox_spawner::protocol::FailKind;
+use nexus_sandbox_spawner::sys::errno;
 use std::ffi::CString;
 use std::sync::atomic::{AtomicI32, Ordering};
 
@@ -59,10 +60,6 @@ fn on_panic(info: &std::panic::PanicHookInfo<'_>) {
             &detail,
         )
     }
-}
-
-fn errno() -> i32 {
-    std::io::Error::last_os_error().raw_os_error().unwrap_or(0)
 }
 
 unsafe fn fail(fd: libc::c_int, kind: FailKind, err: i32, detail: &str) -> ! {

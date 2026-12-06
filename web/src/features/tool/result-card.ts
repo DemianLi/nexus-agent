@@ -17,7 +17,7 @@
  * 卡片以 `meta` 為準，不跟文字對。dsh 截斷時還有一個看完整結果的出口（`recovery`），我們沒有存完整結果的地方，不做。
  *
  * **`ls` 沿用 glob 的路徑卡**（[#948](https://github.com/DemianLi/nexus-agent/issues/948)）：dsh 沒有 `ls` 這顆工具，
- * harness 給它的 `meta` 就是 glob 的 `{ shape: 'paths', paths, truncated, total }`（#1038）。沒有這份 `meta`、web 只能把
+ * harness 給它的 `meta` 就是 glob 的 `{ shape: 'paths', paths, truncated, total }`。沒有這份 `meta`、web 只能把
  * 給模型看的英文復原句（指向點不開的 `/large_tool_results/…`）原文畫出來；有了它，超過上限時標頭寫「顯示 X／共 N 個路徑」。
  * `ls` 沒有 `pattern`，只認選填的 `path`。
  *

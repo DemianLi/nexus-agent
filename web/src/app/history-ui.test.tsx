@@ -151,13 +151,13 @@ function fakeClient(
   const downlink = fakeDownlink();
   const client: WireClient = {
     ...UNWIRED_WIRE_CONTRACT,
-    // 列檔（#651）沒有接。
+    // 列檔沒有接。
     fileReferences: rejected,
-    // 列會話候選（#713）沒有接。
+    // 列會話候選沒有接。
     sessionReferences: rejected,
-    // 全部會話共用的下行（#632）沒有接：開不起來也不失敗。
+    // 全部會話共用的下行沒有接：開不起來也不失敗。
     openThreadFeed: () => new Promise<never>(() => undefined),
-    // 按內容搜尋（#631）也沒有接：開不起來也不失敗。
+    // 按內容搜尋也沒有接：開不起來也不失敗。
     searchThreads: () => new Promise<never>(() => undefined),
     openEvents: async (threadId) => {
       const stream = downlink.open(threadId, []);
@@ -167,7 +167,7 @@ function fakeClient(
         yield* stream;
       })();
     },
-    // 收下就照伺服器的順序推「排著」與「領走」，人的話由後者畫（#645）。
+    // 收下就照伺服器的順序推「排著」與「領走」，人的話由後者畫。
     runStart: async (threadId, text) => {
       sent.push(text);
       return { type: 'success', id: 1, result: { run_id: downlink.accept(threadId, text) } };
@@ -214,7 +214,7 @@ describe('畫面照日誌重播', () => {
     const lines = transcript();
     expect(lines[0]).toBe('記住暗號是藍鯨');
     expect(lines[1]).toBe('回聲了 1 次');
-    // 回覆底下的讚踩列旁多了「這一輪的過程」（#1031），所以是「開頭是」而不是「整句是」。
+    // 回覆底下的讚踩列旁多了「這一輪的過程」，所以是「開頭是」而不是「整句是」。
     expect(lines[2]).toMatch(/^記住了。/);
     expect(lines.at(-1)).toContain('即時的回覆');
   });

@@ -8,7 +8,7 @@ import { SLOW_CONNECT_MS } from '@/shared/connection/reconnect';
 import { defineNexusChat, ELEMENT_NAME } from './nexus-chat-element';
 
 /**
- * 嵌入版的 `/livez` 探測打 `embed.js` 所在的目錄，不打宿主頁的（#2426）：宿主頁的伺服器回 404 也算「回來了」，探測就失準。
+ * 嵌入版的 `/livez` 探測打 `embed.js` 所在的目錄，不打宿主頁的：宿主頁的伺服器回 404 也算「回來了」，探測就失準。
  * 獨立一份檔：`customElements.define` 一份檔只能一次。
  */
 

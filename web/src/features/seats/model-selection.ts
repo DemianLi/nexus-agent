@@ -64,7 +64,7 @@ export function effectiveSelection(
 
 /**
  * 伺服器記著的選擇：同一串候選人裡第一個非空的，**不過濾型錄**；都沒有才是部署預設。座位判斷「選的跟現在一樣」拿這一份比：
- * 選過的模型下架後 {@link effectiveSelection} 退到部署預設，伺服器記的還是那顆，拿顯示的比會把「選部署預設」當成沒變（#2288）。
+ * 選過的模型下架後 {@link effectiveSelection} 退到部署預設，伺服器記的還是那顆，拿顯示的比會把「選部署預設」當成沒變。
  */
 export function recordedSelection(
   catalog: ModelCatalog,

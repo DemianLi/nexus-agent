@@ -1,5 +1,5 @@
 /**
- * 軌跡投影（[#1027](https://github.com/DemianLi/nexus-agent/issues/1027)）在線上的形狀：`@nexus/plugin-trajectory`
+ * 軌跡投影在線上的形狀：`@nexus/plugin-trajectory`
  * 折出來、由 {@link ./projection.ts | `projection` frame} 整份送到 web 的兩個值。
  *
  * 型別住在這裡而不是插件裡，因為讀它的是 `web`，而 web 只依賴 `@nexus/wire`——插件是 harness 側的套件，
@@ -37,13 +37,12 @@ export const TRAJECTORY_PROJECTION = 'trajectory';
 export const REQUEST_SNAPSHOTS_PROJECTION = 'request-snapshots';
 
 /** `trajectory` 的 `stateVersion`：折疊語意或 view 形狀一變就升。 */
-// 8：決策點含 `skill-invocation`（#2062）。
 export const TRAJECTORY_VERSION = 8;
 /** `request-snapshots` 的 `stateVersion`。 */
 export const REQUEST_SNAPSHOTS_VERSION = 1;
 
 /**
- * 推送的投影裡帶逐呼叫結構的實體輪數：**只有最新那一輪**（[#1083](https://github.com/DemianLi/nexus-agent/issues/1083)）。
+ * 推送的投影裡帶逐呼叫結構的實體輪數：**只有最新那一輪**。
  *
  * 它是給**進行中的輪**即時更新用的——畫面不必為了看它在做什麼而一直重拉。其餘的輪（含更早的實體輪、前景子代理的 `run` 輪）
  * 只推摘要，細節走 `GET /threads/:id/trajectory/turn` 按需拉。dsh 的投影連這一輪都不帶（細節一律走事件頁），
@@ -73,7 +72,7 @@ export const REQUEST_SYSTEM_MAX_CHARS = 64 * 1024;
 
 /**
  * 一輪是怎麼開始的。同 `turn/start` 的 `kind`，外加 `run`：一份**整份都沒有 `turn/start`** 的日誌（前景子代理，它的日誌從第一次
- * 模型呼叫就開始、沒有輪的邊界）從第一次模型呼叫算一輪，標 `run`（#1070）。它沒有 `turn/end`，所以不會有 `end`——那一份有沒有
+ * 模型呼叫就開始、沒有輪的邊界）從第一次模型呼叫算一輪，標 `run`。它沒有 `turn/end`，所以不會有 `end`——那一份有沒有
  * 跑完，看 root 軌跡上 `subagent/catalog` 的連結。
  */
 export type TrajectoryTurnKind =
@@ -108,7 +107,7 @@ export interface TrajectorySubagentLink {
   /** 子會話 id（`<root>/<runId>`）。 */
   readonly childId: string;
   /**
-   * 子代理的 `runId`，就是 `childId` 最後一段：這個子代理自己那份軌跡在 `subagentProjections[runId]`（#1070）。直接給出來，
+   * 子代理的 `runId`，就是 `childId` 最後一段：這個子代理自己那份軌跡在 `subagentProjections[runId]`。直接給出來，
    * 讀的人不必知道 `childId` 的拼法。
    */
   readonly runId: string;
@@ -148,7 +147,7 @@ export interface TrajectoryReply {
   readonly toolCalls: number;
 }
 
-/** 一次模型呼叫。識別是它的 `model/start` 的位置（#1021）。 */
+/** 一次模型呼叫。識別是它的 `model/start` 的位置。 */
 export interface TrajectoryCall {
   /** 識別，也就是 `model/start` 的 `seq`。 */
   readonly id: number;
@@ -170,7 +169,7 @@ export interface TrajectoryCall {
   readonly usage?: {
     /**
      * **未快取的輸入**（[#724](https://github.com/DemianLi/nexus-agent/issues/724)，照 dsh 的四桶互不重疊）；
-     * 完整的 prompt 是它加 {@link cacheReadTokens} 加 {@link cacheWriteTokens}。**v6 以前這一格是完整的 prompt**，版本升到 7。
+     * 完整的 prompt 是它加 {@link cacheReadTokens} 加 {@link cacheWriteTokens}。
      */
     readonly inputTokens: number;
     readonly outputTokens: number;
@@ -319,12 +318,12 @@ export interface TrajectoryDigest {
   readonly toolCount: number;
   readonly toolErrors: number;
   /**
-   * 這一輪派出幾個子代理（工具帶 `subagent` 連結的數目，含被摺掉的），讓骨架就能畫「N 個子代理」而不必展開
-   * （[#1083](https://github.com/DemianLi/nexus-agent/issues/1083)）。**被摺掉的那幾個，連結與否只記到摺掉當下**，同 `toolErrors`。
+   * 這一輪派出幾個子代理（工具帶 `subagent` 連結的數目，含被摺掉的），讓骨架就能畫「N 個子代理」而不必展開。
+   * **被摺掉的那幾個，連結與否只記到摺掉當下**，同 `toolErrors`。
    */
   readonly subagentCount: number;
   readonly retryCount: number;
-  /** 未快取的輸入加總（含被摺掉的呼叫），口徑同呼叫的 `usage.inputTokens`（#724）；完整的 prompt 要加快取讀寫。 */
+  /** 未快取的輸入加總（含被摺掉的呼叫），口徑同呼叫的 `usage.inputTokens`；完整的 prompt 要加快取讀寫。 */
   readonly inputTokens: number;
   readonly outputTokens: number;
   /**
@@ -397,7 +396,7 @@ export interface RequestSnapshotsView {
 }
 
 /**
- * 按需拉一個邏輯輪的錨點（[#1083](https://github.com/DemianLi/nexus-agent/issues/1083)），`seq` 與 `messageId` 二擇一。
+ * 按需拉一個邏輯輪的錨點，`seq` 與 `messageId` 二擇一。
  * `runId` 可選：給了就在那個子代理自己的日誌裡找（沒給 `seq`／`messageId` 時回它的第一個邏輯輪）。
  */
 export interface TrajectoryTurnQuery {

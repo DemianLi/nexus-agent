@@ -4,13 +4,8 @@
  * **不進 CI。** 它需要 `NVIDIA_API_KEY` 而且會花錢跟花時間（五個模型 × 整份題組，跑滿是
  * 半小時級）。CI 那半是 [`eval.test.ts`](./eval.test.ts)：同一份資料、同一組評分器、零憑證。
  *
- * **2026-09-05：它原本叫「尺寸比較」、按階梯分段印，而階梯收掉了**
- * （[#167](https://github.com/DemianLi/nexus-agent/issues/167)，理由見
- * [`tiers.ts`](./tiers.ts) 檔頭）。現在它跑 {@link MEASURED_MODELS} —— 走完整基準任務
- * 量過的那份清單 —— 一段印完。[#165](https://github.com/DemianLi/nexus-agent/issues/165)
- * 選預設模型時要的正是這件事，而當時 repo 裡沒有這條路，只能在外面拿一份臨時清單跑。
- * **這份清單跨四個家族，所以照參數量排出來的任何一條線都讀不成尺寸效應**；尺寸那條線
- * 在 2026-08-28 就結案了（「沒有效應」，三輪確認）。
+ * 它跑 {@link MEASURED_MODELS}（走完整基準任務量過的那份清單）、一段印完；**這份清單跨四個家族，
+ * 所以照參數量排出來的任何一條線都讀不成尺寸效應**。
  *
  * **成本是題數 × 模型數 × 取樣數的乘積**，所以 `--cases` 與 `--models` 都在 —— 只想看
  * 某幾題或某幾個模型時不必把整份重跑一遍。單次執行另外有兩道上限（迴圈輪數與時鐘，
@@ -75,7 +70,7 @@ async function runAll(
   floor: readonly TierSummary[],
 ): Promise<void> {
   const reports = await compareTiers(models, {
-    // **只換模型 id**（#545）：其餘四格是 schema 預設，不跟任何一台部署的設定走——量的是出貨
+    // **只換模型 id**：其餘四格是 schema 預設，不跟任何一台部署的設定走——量的是出貨
     // 那一組設定底下的模型。見 `settings/live-model.ts` 的「eval 不跟這一列走」。
     createModel: (modelId) =>
       createLiveModel(liveModelConfigForModel(modelId), undefined, credentials),

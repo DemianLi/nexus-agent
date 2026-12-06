@@ -1,7 +1,7 @@
 /**
  * 路徑的分類與顯示形式。照 dsh `workspace-changes/src/paths.ts`（`ddefc45`）逐條移植，export 跟它一對一。
  * 我們的檔案工具收的是以工作區為根的虛擬路徑，先對到磁碟上的那一步不在這裡：它是 `@nexus/fs` 的
- * `hostPathOf`，跟 present、交付讀檔路由共用同一份（[#693](https://github.com/DemianLi/nexus-agent/issues/693)）。
+ * `hostPathOf`，跟 present、交付讀檔路由共用同一份。
  *
  * @module
  */

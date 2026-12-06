@@ -10,7 +10,6 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   canonicalizeSchema,
-  isArbitraryJsonSchema,
   persistenceSchemaSnapshot,
   schemaDigest,
   type PersistenceSchemaInventory,
@@ -198,7 +197,7 @@ describe('標準化的持久化型別圖', () => {
     expect(schemaDigest(canonicalizeSchema(rest, 0))).not.toBe(digest);
   });
 
-  it('純看結構認出任意 JSON 值，並保留它的定義', () => {
+  it('任意 JSON 值這個遞迴型別保留它的定義，少一支就是另一個指紋', () => {
     const json: SchemaNode[] = [
       { kind: 'union', types: [1, 2, 3, 4, 5, 6] },
       { kind: 'primitive', type: 'null' },
@@ -209,10 +208,9 @@ describe('標準化的持久化型別圖', () => {
       { kind: 'object', properties: [], indices: [{ key: 4, value: 0 }] },
     ];
     const schema = canonicalizeSchema(json, 0);
-    expect(isArbitraryJsonSchema(schema)).toBe(true);
     expect(schema.nodes.some((node) => node.kind === 'array' && node.element === 0)).toBe(true);
     json[0] = { kind: 'union', types: [1, 2, 3, 4, 5] };
-    expect(isArbitraryJsonSchema(canonicalizeSchema(json, 0))).toBe(false);
+    expect(schemaDigest(canonicalizeSchema(json, 0))).not.toBe(schemaDigest(schema));
   });
 
   it('拒絕不存在的參照與沒有實體的聯集環', () => {

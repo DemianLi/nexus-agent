@@ -18,7 +18,7 @@ import {
 import type { WireClaimedInput } from '@nexus/wire';
 
 /**
- * 假 client 的下行：開線時先吐一批事先備好的 frame，之後還能再推（#645）。
+ * 假 client 的下行：開線時先吐一批事先備好的 frame，之後還能再推。
  *
  * **送出不再自己畫人的話**：伺服器收下 `run.start` 之後才推兩顆 `inbox`——先是「排著一件」，閒著時緊接著「領走」
  * 帶 `claimed`，人的泡泡由後面那顆畫（`thread-pump.ts` 的順序，見 `@nexus/wire` 的 `inbox.ts`）。只記下送了什麼、
@@ -98,7 +98,7 @@ export function fakeDownlink() {
 
   /**
    * 一顆 `custom` frame。名字與酬載走 wire 的 `CustomFramePayloads` 表（`CustomFrameData` 的來源）：寫不在表上的名字、
-   * 或形狀跟那一格不合的酬載，編不過——測試備的 frame 不會飄離線上真有的形狀（#685）。
+   * 或形狀跟那一格不合的酬載，編不過——測試備的 frame 不會飄離線上真有的形狀。
    */
   function customFrame<K extends CustomFrameName>(name: K, payload: CustomFramePayloads[K]): Event {
     return pushedFrame('custom', name, { name, payload });
@@ -113,7 +113,7 @@ export function fakeDownlink() {
     return customFrame(INBOX, payload);
   }
 
-  /** 會話標題（#649）：伺服器在第一句人話開跑時推一顆，模型產生標題（#650）後再推一顆，後到的取代先到的。 */
+  /** 會話標題：伺服器在第一句人話開跑時推一顆，模型產生標題後再推一顆，後到的取代先到的。 */
   function titleFrame(title: string): Event {
     return customFrame(TITLE, { title });
   }
@@ -140,7 +140,7 @@ export function fakeDownlink() {
     return id;
   }
 
-  /** 排程器放一件目標續行的預約（#638）：`source.kind` 是 `goal`，排在隊尾，不是人說的。回給呼叫端的是項目 id。 */
+  /** 排程器放一件目標續行的預約：`source.kind` 是 `goal`，排在隊尾，不是人說的。回給呼叫端的是項目 id。 */
   function acceptGoal(threadId: string, text: string): string {
     runs += 1;
     const id = `goal-${runs}`;
@@ -205,14 +205,14 @@ export function fakeDownlink() {
       return { type: 'error', id: 4, error: QUEUE_ITEM_NOT_FOUND, message: '這一件已經不在隊裡' };
     }
     const { action } = params;
-    // 把排著的一件改成插話（#710）：這一輪還收（預設收；`closeSteer` 關掉）就從 `next-turn` 拿掉、接到 `next-step` 尾巴，
+    // 把排著的一件改成插話：這一輪還收（預設收；`closeSteer` 關掉）就從 `next-turn` 拿掉、接到 `next-step` 尾巴，
     // 不收回 `steer_unavailable`，那一件照舊排著。照 harness 的 `queue.update`。
     if (action.kind === 'steer') {
       if (closedSteer.has(threadId)) {
         return { type: 'error', id: 4, error: STEER_UNAVAILABLE, message: '這一輪不收插話了' };
       }
       const moved = queue.find((item) => item.id === params.item_id)!;
-      // 目標續行的預約不能改成插話（#638）：照 harness 回 `steer_unavailable`。
+      // 目標續行的預約不能改成插話：照 harness 回 `steer_unavailable`。
       if (moved.source.kind === 'goal') {
         return { type: 'error', id: 4, error: STEER_UNAVAILABLE, message: '目標續行不能改成插話' };
       }

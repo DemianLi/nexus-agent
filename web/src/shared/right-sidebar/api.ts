@@ -3,7 +3,7 @@
  * （`PanelBodyProps`）、「顯示某一輪」的請求（`TurnReveal`）。全是型別，沒有執行期內容。
  *
  * 放在 `shared/right-sidebar/` 而不是 `app/right-sidebar/`：側欄是樞紐，面板與卡片都要用這幾個型別，型別若住在側欄元件裡，
- * 它們就得 import 回側欄（#1127）。
+ * 它們就得 import 回側欄。
  */
 
 import type { ConversationStore } from '@/shared/connection/conversation-store';
@@ -20,7 +20,7 @@ export type PanelKind = 'trace' | 'cost';
  */
 export interface RightSidebarSources {
   /**
-   * 對話狀態的可訂閱 store（#1033），觀測分頁讀它。**放的是 store 不是 `ConversationState`**：`sources` 一變身分，
+   * 對話狀態的可訂閱 store，觀測分頁讀它。**放的是 store 不是 `ConversationState`**：`sources` 一變身分，
    * `RightSidebarPanel` 的 `memo` 就擋不住（見該元件的註解）。沒給就是沒有對話可看（觀測分頁畫空狀態）。
    */
   readonly conversation?: ConversationStore | undefined;
@@ -37,7 +37,7 @@ export interface RightSidebarApi {
   /** 沒有讀檔的 store 時是 `undefined`：交付卡就不畫預覽鈕。 */
   readonly openDeliverable: ((file: LocatedFile) => void) | undefined;
   /**
-   * 人按「查看全文」（#654）：打開那份計劃的分頁、焦點進分頁。`from` 是按下去的那顆鈕，停靠時收起鈕把焦點交回它
+   * 人按「查看全文」：打開那份計劃的分頁、焦點進分頁。`from` 是按下去的那顆鈕，停靠時收起鈕把焦點交回它
    * （覆蓋那一種由 Sheet 自己還）。
    */
   openPlan(id: string, from?: HTMLElement | null): void;

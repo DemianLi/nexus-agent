@@ -3,12 +3,12 @@
  * 接進 serve 的部分在 `embed/serve-login.test.ts`。
  */
 
-import { chmodSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { useTempDirs } from '../temp-dirs.testkit.js';
+import { touchLater, useTempDirs } from '../temp-dirs.testkit.js';
 import {
   EMBED_IDENTITIES_FILE,
   EmbedIdentityTable,
@@ -31,12 +31,6 @@ function tableFile(content: unknown, mode = 0o600): string {
 function write(file: string, content: unknown, mode = 0o600): void {
   writeFileSync(file, typeof content === 'string' ? content : JSON.stringify(content), { mode });
   chmodSync(file, mode);
-}
-
-/** 讓下一次 stat 看得出檔變了（同一毫秒內改兩次時 mtime 可能一樣）。 */
-function touchLater(file: string, seconds: number): void {
-  const at = new Date(Date.now() + seconds * 1000);
-  utimesSync(file, at, at);
 }
 
 const TABLE = {

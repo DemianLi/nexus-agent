@@ -1,9 +1,12 @@
 //! 插件樹內核（`kernel`）的語意，一條測試釘一條。
 
-use std::cell::RefCell;
+#[path = "common/kernel_support.rs"]
+#[allow(dead_code)]
+mod support;
+
 use std::time::{Duration, Instant};
 
-use nexus_host::json::{self, Value};
+use nexus_host::json::Value;
 use nexus_host::kernel::config::{self, Fields};
 use nexus_host::kernel::{
     Applied, Booting, CommitError, ConfigError, Cx, Effect, Event, FiberId, Health, Inject, Kernel,
@@ -11,23 +14,7 @@ use nexus_host::kernel::{
     Spec, State, Step, Tree, Version,
 };
 
-thread_local! {
-    static LOG: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-}
-
-fn log(line: String) {
-    LOG.with(|l| l.borrow_mut().push(line));
-}
-
-fn take_log() -> Vec<String> {
-    LOG.with(|l| std::mem::take(&mut *l.borrow_mut()))
-}
-
-struct Counter(i64);
-impl Service for Counter {
-    const NAME: &'static str = "counter";
-}
-
+use support::{cfg, find, kernel, log, row, settle, take_log, Counter};
 /// 名稱跟 `Counter` 一樣、型別不同。
 struct NotCounter;
 impl Service for NotCounter {
@@ -168,49 +155,11 @@ static REQUIRED_CONSUMER: Spec = {
     Spec::fixed("required-consumer", INJECT, true, build_probe)
 };
 
-fn cfg(text: &str) -> Value {
-    json::parse(text.as_bytes()).expect("測試設定要是合法 JSON")
-}
-
-fn kernel() -> (Booting, Instant) {
-    let t0 = Instant::now();
-    let mut k = Booting::new(Limits::default(), t0);
-    k.set_log(|line| log(format!("log:{line}")));
-    (k, t0)
-}
-
-/// 跑到樹穩定為止（不前進時間）。
-fn settle(k: &mut Kernel, now: Instant) {
-    for _ in 0..50 {
-        k.run(now);
-        if k.is_settled() {
-            return;
-        }
-    }
-    panic!("50 次 run 之內沒有穩定");
-}
-
-fn row(spec: &Spec, config: &str) -> Row {
-    Row::Plugin {
-        spec: std::sync::Arc::new(spec.clone()),
-        config: cfg(config),
-        disabled: false,
-    }
-}
-
 fn boot(k: &mut Booting, t0: Instant, rows: &[Row]) {
     k.load(k.root(), rows).unwrap();
     settle(k, t0);
     take_log();
     k.drain_events();
-}
-
-fn find(k: &Kernel, name: &str) -> FiberId {
-    k.report()
-        .into_iter()
-        .find(|r| r.name == name)
-        .unwrap_or_else(|| panic!("樹上沒有 {name}"))
-        .id
 }
 
 fn commit(k: &mut Kernel, t0: Instant, rows: Vec<Row>) -> Vec<KernelEvent> {
@@ -404,11 +353,11 @@ fn effects_of_one_fiber_are_disposed_in_reverse_order() {
     impl Plugin for Two {
         fn apply(&mut self, cx: &mut Cx<'_>) -> Result<Applied, PluginError> {
             cx.on_dispose("first", |_| {
-                log("first".into());
+                log("first");
                 Ok(())
             })?;
             cx.on_dispose("second", |_| {
-                log("second".into());
+                log("second");
                 Ok(())
             })?;
             Ok(Applied::Done)
@@ -732,31 +681,15 @@ fn self_disabled_is_reported_apart_from_failed_and_off() {
 fn check_required_lists_every_required_row_that_is_not_active() {
     let (mut k, t0) = kernel();
     let rows = vec![
-        Row::Plugin {
-            spec: std::sync::Arc::new(REQUIRED.clone()),
-            config: cfg(r#"{"tag":"ok"}"#),
-            disabled: false,
-        },
+        row(&REQUIRED, r#"{"tag":"ok"}"#),
         Row::Plugin {
             spec: std::sync::Arc::new(REQUIRED.clone()),
             config: cfg(r#"{"tag":"off"}"#),
             disabled: true,
         },
-        Row::Plugin {
-            spec: std::sync::Arc::new(REQUIRED.clone()),
-            config: cfg(r#"{"tag":"t","typo":1}"#),
-            disabled: false,
-        },
-        Row::Plugin {
-            spec: std::sync::Arc::new(REQUIRED_CONSUMER.clone()),
-            config: cfg(r#"{"tag":"wait"}"#),
-            disabled: false,
-        },
-        Row::Plugin {
-            spec: std::sync::Arc::new(PROVIDER.clone()),
-            config: cfg(r#"{"tag":"optional","fail":"x"}"#),
-            disabled: false,
-        },
+        row(&REQUIRED, r#"{"tag":"t","typo":1}"#),
+        row(&REQUIRED_CONSUMER, r#"{"tag":"wait"}"#),
+        row(&PROVIDER, r#"{"tag":"optional","fail":"x"}"#),
     ];
     k.load(k.root(), &rows).unwrap();
     settle(&mut k, t0);
@@ -778,31 +711,11 @@ fn check_required_lists_every_required_row_that_is_not_active() {
 fn a_row_with_a_bad_config_is_skipped_and_the_others_are_mounted() {
     let (mut k, t0) = kernel();
     let rows = vec![
-        Row::Plugin {
-            spec: std::sync::Arc::new(PROVIDER.clone()),
-            config: cfg(r#"{"tag":"a","unknown":1}"#),
-            disabled: false,
-        },
-        Row::Plugin {
-            spec: std::sync::Arc::new(PROVIDER.clone()),
-            config: cfg(r#"{"tag":{"__jsExpr":"x"}}"#),
-            disabled: false,
-        },
-        Row::Plugin {
-            spec: std::sync::Arc::new(PROVIDER.clone()),
-            config: cfg(r#"{"tag":"b","provide":"one"}"#),
-            disabled: false,
-        },
-        Row::Plugin {
-            spec: std::sync::Arc::new(BAD_RANGE.clone()),
-            config: cfg(r#"{"tag":"r"}"#),
-            disabled: false,
-        },
-        Row::Plugin {
-            spec: std::sync::Arc::new(PROVIDER.clone()),
-            config: cfg(r#"{"tag":"good"}"#),
-            disabled: false,
-        },
+        row(&PROVIDER, r#"{"tag":"a","unknown":1}"#),
+        row(&PROVIDER, r#"{"tag":{"__jsExpr":"x"}}"#),
+        row(&PROVIDER, r#"{"tag":"b","provide":"one"}"#),
+        row(&BAD_RANGE, r#"{"tag":"r"}"#),
+        row(&PROVIDER, r#"{"tag":"good"}"#),
     ];
     k.load(k.root(), &rows).unwrap();
     settle(&mut k, t0);
@@ -836,31 +749,19 @@ fn a_disabled_group_mounts_nothing_below_it() {
             name: "on",
             disabled: false,
             owner: None,
-            rows: vec![Row::Plugin {
-                spec: std::sync::Arc::new(PROVIDER.clone()),
-                config: cfg(r#"{"tag":"in-on"}"#),
-                disabled: false,
-            }],
+            rows: vec![row(&PROVIDER, r#"{"tag":"in-on"}"#)],
         },
         Row::Group {
             name: "off",
             disabled: true,
             owner: None,
             rows: vec![
-                Row::Plugin {
-                    spec: std::sync::Arc::new(PROVIDER.clone()),
-                    config: cfg(r#"{"tag":"in-off"}"#),
-                    disabled: false,
-                },
+                row(&PROVIDER, r#"{"tag":"in-off"}"#),
                 Row::Group {
                     name: "nested",
                     disabled: false,
                     owner: None,
-                    rows: vec![Row::Plugin {
-                        spec: std::sync::Arc::new(REQUIRED.clone()),
-                        config: cfg(r#"{"tag":"deep"}"#),
-                        disabled: false,
-                    }],
+                    rows: vec![row(&REQUIRED, r#"{"tag":"deep"}"#)],
                 },
             ],
         },
@@ -885,20 +786,12 @@ fn group_rows(disabled: bool) -> Vec<Row> {
         disabled,
         owner: None,
         rows: vec![
-            Row::Plugin {
-                spec: std::sync::Arc::new(PROVIDER.clone()),
-                config: cfg(r#"{"tag":"first"}"#),
-                disabled: false,
-            },
+            row(&PROVIDER, r#"{"tag":"first"}"#),
             Row::Group {
                 name: "nested",
                 disabled: false,
                 owner: None,
-                rows: vec![Row::Plugin {
-                    spec: std::sync::Arc::new(REQUIRED.clone()),
-                    config: cfg(r#"{"tag":"second"}"#),
-                    disabled: false,
-                }],
+                rows: vec![row(&REQUIRED, r#"{"tag":"second"}"#)],
             },
         ],
     }]
@@ -1124,11 +1017,11 @@ fn timers_fire_on_time_and_are_cancelled_with_their_fiber() {
     impl Plugin for Ticker {
         fn apply(&mut self, cx: &mut Cx<'_>) -> Result<Applied, PluginError> {
             cx.timeout("once", Duration::from_secs(1), |_| {
-                log("once".into());
+                log("once");
                 Ok(())
             })?;
             cx.interval("tick", Duration::from_secs(2), |_| {
-                log("tick".into());
+                log("tick");
                 Ok(())
             })?;
             cx.timeout("bad", Duration::from_secs(1), |_| Err("timer broke".into()))?;
@@ -1324,11 +1217,7 @@ fn a_rejected_row_is_reported_once_after_its_parent_is_applied_again() {
     struct Loader;
     impl Plugin for Loader {
         fn apply(&mut self, cx: &mut Cx<'_>) -> Result<Applied, PluginError> {
-            cx.load(&[Row::Plugin {
-                spec: std::sync::Arc::new(REQUIRED.clone()),
-                config: cfg(r#"{"tag":"t","typo":1}"#),
-                disabled: false,
-            }])?;
+            cx.load(&[row(&REQUIRED, r#"{"tag":"t","typo":1}"#)])?;
             Ok(Applied::Done)
         }
     }
@@ -1396,7 +1285,7 @@ fn durations_that_overflow_are_clamped_and_a_zero_interval_is_refused() {
         fn apply(&mut self, cx: &mut Cx<'_>) -> Result<Applied, PluginError> {
             cx.timeout("once", Duration::MAX, |_| Ok(()))?;
             cx.interval("every", Duration::MAX, |_| {
-                log("far:tick".into());
+                log("far:tick");
                 Ok(())
             })?;
             log(format!(

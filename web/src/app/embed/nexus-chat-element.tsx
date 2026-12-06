@@ -72,15 +72,15 @@ export interface NexusChatStyles {
 export interface DefineOptions {
   readonly styles: NexusChatStyles;
   /**
-   * 注入用；省略就是打 `scriptUrl` 所在目錄底下 `/embed` 的 client（#2382、#2426）。每個元素一個。注入的 client 換票之後不換 socket，
-   * 請求被 401 擋下時要自己呼叫 `onUnauthorized`；下行的 401 還要拋 `StreamUnauthorizedError`，否則照一般斷線重試（#2490）。
+   * 注入用；省略就是打 `scriptUrl` 所在目錄底下 `/embed` 的 client。每個元素一個。注入的 client 換票之後不換 socket，
+   * 請求被 401 擋下時要自己呼叫 `onUnauthorized`；下行的 401 還要拋 `StreamUnauthorizedError`，否則照一般斷線重試。
    */
   readonly createClient?: (hooks: { readonly onUnauthorized: () => void }) => WireClient;
   /** 注入用：`signIn` 兌換登入票打的 `fetch`。省略是全域的（包一層記下 serve 的時鐘）。 */
   readonly fetch?: typeof globalThis.fetch;
   /**
    * 從哪個網址算 agent 的位置（client、`/livez` 探測、交付物下載都用它）；省略是這支模組自己的網址，建置後就是 `embed.js`。
-   * 元件跑在宿主頁上，`document.baseURI` 是宿主頁的，不能拿來用（#2426）。測試裡的模組網址是 `file:`，要另外給。
+   * 元件跑在宿主頁上，`document.baseURI` 是宿主頁的，不能拿來用。測試裡的模組網址是 `file:`，要另外給。
    */
   readonly scriptUrl?: string;
 }

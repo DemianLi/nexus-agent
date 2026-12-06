@@ -51,6 +51,7 @@ import {
   withoutTimeContext,
   until,
   isRootDone,
+  useCleanup,
 } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedToolCall, ScriptedTurn } from './scripted-model.js';
@@ -158,6 +159,7 @@ describe('子代理的沙箱模式', () => {
   let root: string;
 
   const { tempDir } = useTempDirs();
+  const { defer } = useCleanup();
   beforeEach(() => {
     root = tempDir('nexus-subagent-sandbox-');
   });
@@ -286,35 +288,27 @@ describe('子代理的沙箱模式', () => {
       { content: '子代理收工。' },
       { content: '根收工。' },
     ]);
-    try {
-      const systemOf = (prompt: readonly BaseMessage[]) =>
-        prompt.find((message) => message.getType() === 'system')?.text ?? '';
-      const subagentPrompts = run.model.prompts.filter(isSubagentPrompt);
-      const rootPrompts = run.model.prompts.filter((prompt) => !isSubagentPrompt(prompt));
-      expect(subagentPrompts).toHaveLength(2);
-      for (const prompt of subagentPrompts) {
-        expect(systemOf(prompt)).toContain(sandboxPolicySentence('read-only'));
-      }
-      expect(systemOf(rootPrompts.at(-1) ?? [])).toContain(
-        sandboxPolicySentence('workspace-write'),
-      );
-    } finally {
-      await run.close();
+    defer(() => run.close());
+    const systemOf = (prompt: readonly BaseMessage[]) =>
+      prompt.find((message) => message.getType() === 'system')?.text ?? '';
+    const subagentPrompts = run.model.prompts.filter(isSubagentPrompt);
+    const rootPrompts = run.model.prompts.filter((prompt) => !isSubagentPrompt(prompt));
+    expect(subagentPrompts).toHaveLength(2);
+    for (const prompt of subagentPrompts) {
+      expect(systemOf(prompt)).toContain(sandboxPolicySentence('read-only'));
     }
+    expect(systemOf(rootPrompts.at(-1) ?? [])).toContain(sandboxPolicySentence('workspace-write'));
   });
 
   it('沒給 `--workspace` 的組裝，子代理請求照樣帶那一句不宣稱圍堵的政策句（#669）', async () => {
     const run = await runUnfenced([delegate, { content: '子代理收工。' }, { content: '根收工。' }]);
-    try {
-      const subagentPrompts = run.model.prompts.filter(isSubagentPrompt);
-      expect(subagentPrompts).toHaveLength(1);
-      const system =
-        subagentPrompts[0]?.find((message) => message.getType() === 'system')?.text ?? '';
-      expect(system).toContain('Current file policy: workspace-write');
-      expect(system).not.toContain('圍堵');
-    } finally {
-      await run.close();
-    }
+    defer(() => run.close());
+    const subagentPrompts = run.model.prompts.filter(isSubagentPrompt);
+    expect(subagentPrompts).toHaveLength(1);
+    const system =
+      subagentPrompts[0]?.find((message) => message.getType() === 'system')?.text ?? '';
+    expect(system).toContain('Current file policy: workspace-write');
+    expect(system).not.toContain('圍堵');
   });
 
   it('委派之後 root 放寬：子代理照委派那一格擋，root 自己的下一顆照新那一格放行', async () => {
@@ -326,27 +320,22 @@ describe('子代理的沙箱模式', () => {
       write('/c.txt', '三'),
       { content: '根收工。' },
     ]);
-    try {
-      const [flipped, denied] = subagentToolTexts(run.model);
-      // 前提：切換真的在子代理寫之前發生了。
-      expect(flipped).toBe('切到 workspace-write');
-      expect(denied).toContain('這個 backend 是唯讀的');
-      expect(denied).toContain('mode: read-only');
-      expect(await exists(join(root, 'a.txt'))).toBe(false);
-      // 反例：同一格在 root 那側是新的那一格——快照沒有漏出 `task` 之外。
-      expect(run.controller.current).toBe('workspace-write');
-      expect(await readFile(join(root, 'c.txt'), 'utf8')).toBe('三');
+    defer(() => run.close());
+    const [flipped, denied] = subagentToolTexts(run.model);
+    // 前提：切換真的在子代理寫之前發生了。
+    expect(flipped).toBe('切到 workspace-write');
+    expect(denied).toContain('這個 backend 是唯讀的');
+    expect(denied).toContain('mode: read-only');
+    expect(await exists(join(root, 'a.txt'))).toBe(false);
+    // 反例：同一格在 root 那側是新的那一格——快照沒有漏出 `task` 之外。
+    expect(run.controller.current).toBe('workspace-write');
+    expect(await readFile(join(root, 'c.txt'), 'utf8')).toBe('三');
 
-      // 日誌：子代理一顆、帶來源、是委派那一格；root 的是起始值加一次切換，委派沒有多寫。
-      expect(run.sandboxEvents('subagent')).toEqual([
-        [{ mode: 'read-only', source: 'delegation' }],
-      ]);
-      expect(run.sandboxEvents('root')).toEqual([
-        [{ mode: 'read-only' }, { mode: 'workspace-write' }],
-      ]);
-    } finally {
-      await run.close();
-    }
+    // 日誌：子代理一顆、帶來源、是委派那一格；root 的是起始值加一次切換，委派沒有多寫。
+    expect(run.sandboxEvents('subagent')).toEqual([[{ mode: 'read-only', source: 'delegation' }]]);
+    expect(run.sandboxEvents('root')).toEqual([
+      [{ mode: 'read-only' }, { mode: 'workspace-write' }],
+    ]);
   }, 20000);
 
   it('委派之後 root 收緊：子代理照委派那一格照樣寫得進去（root 之後的切換不屬於它）', async () => {
@@ -357,18 +346,15 @@ describe('子代理的沙箱模式', () => {
       { content: '子代理收工。' },
       { content: '根收工。' },
     ]);
-    try {
-      const [flipped, wrote] = subagentToolTexts(run.model);
-      expect(flipped).toBe('切到 read-only');
-      expect(wrote).not.toContain('[containment]');
-      expect(await readFile(join(root, 'a.txt'), 'utf8')).toBe('一');
-      expect(run.controller.current).toBe('read-only');
-      expect(run.sandboxEvents('subagent')).toEqual([
-        [{ mode: 'workspace-write', source: 'delegation' }],
-      ]);
-    } finally {
-      await run.close();
-    }
+    defer(() => run.close());
+    const [flipped, wrote] = subagentToolTexts(run.model);
+    expect(flipped).toBe('切到 read-only');
+    expect(wrote).not.toContain('[containment]');
+    expect(await readFile(join(root, 'a.txt'), 'utf8')).toBe('一');
+    expect(run.controller.current).toBe('read-only');
+    expect(run.sandboxEvents('subagent')).toEqual([
+      [{ mode: 'workspace-write', source: 'delegation' }],
+    ]);
   }, 20000);
 
   /**
@@ -396,12 +382,9 @@ describe('子代理的沙箱模式', () => {
         { content: '根收工。' },
       ]),
     );
-    try {
-      expect(fenced.presetEvents('subagent')).toEqual([[]]);
-      expect(fenced.presetEvents('root')).toEqual([[{ preset: 'workspace-write' }]]);
-    } finally {
-      await fenced.close();
-    }
+    defer(() => fenced.close());
+    expect(fenced.presetEvents('subagent')).toEqual([[]]);
+    expect(fenced.presetEvents('root')).toEqual([[{ preset: 'workspace-write' }]]);
   }, 20000);
 
   /**
@@ -417,32 +400,26 @@ describe('子代理的沙箱模式', () => {
         { content: '根收工。' },
       ]),
     );
-    try {
-      const children = run.pump.sessions.list().filter((s) => s.address.kind === 'subagent');
-      expect(children).toHaveLength(1);
-      const types = children[0]!.log.events.map((event) => event.type);
-      const input = types.indexOf('user/message');
-      const mode = types.indexOf('sandbox/mode');
-      const preset = types.indexOf('permission/preset');
-      // 前提：三顆都在，而且那句話只有一則。
-      expect([mode, preset, input].every((at) => at >= 0)).toBe(true);
-      expect(types.filter((type) => type === 'user/message')).toHaveLength(1);
-      expect(mode).toBeLessThan(input);
-      expect(preset).toBeLessThan(input);
-    } finally {
-      await run.close();
-    }
+    defer(() => run.close());
+    const children = run.pump.sessions.list().filter((s) => s.address.kind === 'subagent');
+    expect(children).toHaveLength(1);
+    const types = children[0]!.log.events.map((event) => event.type);
+    const input = types.indexOf('user/message');
+    const mode = types.indexOf('sandbox/mode');
+    const preset = types.indexOf('permission/preset');
+    // 前提：三顆都在，而且那句話只有一則。
+    expect([mode, preset, input].every((at) => at >= 0)).toBe(true);
+    expect(types.filter((type) => type === 'user/message')).toHaveLength(1);
+    expect(mode).toBeLessThan(input);
+    expect(preset).toBeLessThan(input);
   }, 20000);
 
   it('沒給 --workspace 的組裝：子代理的日誌一顆 `sandbox/mode` 都沒有', async () => {
     const run = await runUnfenced([delegate, { content: '子代理收工。' }, { content: '根收工。' }]);
-    try {
-      // 前提：子代理的日誌真的開了。
-      expect(run.sandboxEvents('subagent')).toHaveLength(1);
-      expect(run.sandboxEvents('subagent')).toEqual([[]]);
-    } finally {
-      await run.close();
-    }
+    defer(() => run.close());
+    // 前提：子代理的日誌真的開了。
+    expect(run.sandboxEvents('subagent')).toHaveLength(1);
+    expect(run.sandboxEvents('subagent')).toEqual([[]]);
   }, 20000);
 
   it('子代理叫升級：「加寬」照委派那一格判，拿到的是不加寬的拒絕，不是 policy-never 那句', async () => {
@@ -454,13 +431,10 @@ describe('子代理的沙箱模式', () => {
       { content: '子代理收工。' },
       { content: '根收工。' },
     ]);
-    try {
-      const [, refused] = subagentToolTexts(run.model);
-      expect(refused).toBe(`Error: ${nonWideningRefusal('workspace-write', 'danger-full-access')}`);
-      expect(refused).not.toContain('沒有人被問到');
-    } finally {
-      await run.close();
-    }
+    defer(() => run.close());
+    const [, refused] = subagentToolTexts(run.model);
+    expect(refused).toBe(`Error: ${nonWideningRefusal('workspace-write', 'danger-full-access')}`);
+    expect(refused).not.toContain('沒有人被問到');
   }, 20000);
 
   /**
@@ -475,16 +449,13 @@ describe('子代理的沙箱模式', () => {
       { content: '子代理收工。' },
       { content: '根收工。' },
     ]);
-    try {
-      expect(run.pump.awaitingInput).toBe(false);
-      expect(run.pump.pendings).toHaveLength(0);
-      expect(run.controller.peekGrant()).toBeUndefined();
-      const [refused] = subagentToolTexts(run.model);
-      expect(refused).toBe(`Error: ${unaskedRefusal('delegated', 'workspace-write')}`);
-      expect(refused).toContain('沒有人被問到');
-    } finally {
-      await run.close();
-    }
+    defer(() => run.close());
+    expect(run.pump.awaitingInput).toBe(false);
+    expect(run.pump.pendings).toHaveLength(0);
+    expect(run.controller.peekGrant()).toBeUndefined();
+    const [refused] = subagentToolTexts(run.model);
+    expect(refused).toBe(`Error: ${unaskedRefusal('delegated', 'workspace-write')}`);
+    expect(refused).toContain('沒有人被問到');
   }, 20000);
 
   it('root 手上一顆沒用掉的 grant：子代理同檔同操作認領不到，root 之後照樣認領得到', async () => {
@@ -498,22 +469,19 @@ describe('子代理的沙箱模式', () => {
       { content: '根收工。' },
     ]);
     const config = { configurable: { thread_id: 'root-grant' } };
-    try {
-      const paused = await agent.invoke(toAgentInvocation('寫 a.txt。'), config);
-      expect(rootToolTexts(paused)[0]).toContain('這個 backend 是唯讀的');
-      const after = await agent.invoke(APPROVE, config);
+    defer(dispose);
+    const paused = await agent.invoke(toAgentInvocation('寫 a.txt。'), config);
+    expect(rootToolTexts(paused)[0]).toContain('這個 backend 是唯讀的');
+    const after = await agent.invoke(APPROVE, config);
 
-      const [childWrite] = subagentToolTexts(model);
-      expect(childWrite).toContain('這個 backend 是唯讀的');
-      const texts = rootToolTexts(after);
-      expect(texts[1]).toContain('核准了');
-      // 最後一顆是 root 的重試。
-      expect(texts.at(-1)).not.toContain('[containment]');
-      expect(await readFile(join(root, 'a.txt'), 'utf8')).toBe('一');
-      expect(controller.peekGrant()).toBeUndefined();
-    } finally {
-      await dispose();
-    }
+    const [childWrite] = subagentToolTexts(model);
+    expect(childWrite).toContain('這個 backend 是唯讀的');
+    const texts = rootToolTexts(after);
+    expect(texts[1]).toContain('核准了');
+    // 最後一顆是 root 的重試。
+    expect(texts.at(-1)).not.toContain('[containment]');
+    expect(await readFile(join(root, 'a.txt'), 'utf8')).toBe('一');
+    expect(controller.peekGrant()).toBeUndefined();
   }, 20000);
 
   it('root 被擋 → 子代理被擋 → root 升級：grant 綁的是 root 那一次，root 的重試過得去', async () => {
@@ -527,17 +495,14 @@ describe('子代理的沙箱模式', () => {
       { content: '根收工。' },
     ]);
     const config = { configurable: { thread_id: 'root-denial' } };
-    try {
-      await agent.invoke(toAgentInvocation('寫 a.txt。'), config);
-      // 前提：子代理那一顆真的被 fence 擋下來了——不然它本來就不會記 denial。
-      expect(subagentToolTexts(model)[0]).toContain('這個 backend 是唯讀的');
+    defer(dispose);
+    await agent.invoke(toAgentInvocation('寫 a.txt。'), config);
+    // 前提：子代理那一顆真的被 fence 擋下來了——不然它本來就不會記 denial。
+    expect(subagentToolTexts(model)[0]).toContain('這個 backend 是唯讀的');
 
-      const after = await agent.invoke(APPROVE, config);
-      expect(rootToolTexts(after).at(-1)).not.toContain('[containment]');
-      expect(await readFile(join(root, 'a.txt'), 'utf8')).toBe('一');
-      expect(await exists(join(root, 'b.txt'))).toBe(false);
-    } finally {
-      await dispose();
-    }
+    const after = await agent.invoke(APPROVE, config);
+    expect(rootToolTexts(after).at(-1)).not.toContain('[containment]');
+    expect(await readFile(join(root, 'a.txt'), 'utf8')).toBe('一');
+    expect(await exists(join(root, 'b.txt'))).toBe(false);
   }, 20000);
 });

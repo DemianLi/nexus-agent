@@ -14,7 +14,7 @@
  * - **資料走可訂閱的 store**（`sources.conversation`），而且**只在看得見時訂閱**（`useVisibleSnapshot`）：分頁藏起來時
  *   不卸載（保住捲動位置與展開狀態），但串流的逐字片段不會讓它重算。
  * - **細節是展開的**：思考與壓縮本身就是一列可展開的元件（`ReasoningRow`、`CompactionRow`），直接當列用，不再包一層；
- *   工具列展開時才掛 `ToolCard`（沿用它的全部畫法，收著的列不付它的錢）。思考那列是 SG 的 `Reasoning`（#1683）：點的地方
+ *   工具列展開時才掛 `ToolCard`（沿用它的全部畫法，收著的列不付它的錢）。思考那列是 SG 的 `Reasoning`：點的地方
  *   只有字那麼寬、不撐滿整列，1024 以上是一行字高，1024 以下由覆寫檔第 63 條補到 44px。
  * - **375／768 單欄**：細節在列下面展開，不並排；觸控目標 44px（`min-h-11`）。串流中新增的列不做進場動效（spec §7）。
  * - **檔案分工**：這個檔只留時間線（「看這一輪」的定位與按需拉）與分頁入口；畫面的零件各在自己的檔——`lines.tsx`（列的基本件）、
@@ -85,11 +85,11 @@ const Timeline = memo(function Timeline({
 }: {
   state: ConversationState;
   locate: PanelBodyProps['locate'];
-  /** 往前載到某一輪（#1601）；沒給就是內文沒載入的呼叫不畫定位鈕。 */
+  /** 往前載到某一輪；沒給就是內文沒載入的呼叫不畫定位鈕。 */
   loadThrough: ((seq: number) => Promise<void>) | undefined;
   reveal: TurnReveal | undefined;
   onRevealed: (nonce: number) => void;
-  /** 按需拉細節（#1083）；沒給就只有推送的那幾輪。 */
+  /** 按需拉細節；沒給就只有推送的那幾輪。 */
   puller: TrajectoryPuller | undefined;
   pull: PullSnapshot | undefined;
 }) {
@@ -104,7 +104,7 @@ const Timeline = memo(function Timeline({
   const [shown, setShown] = useState(TURN_PAGE);
   const [revealedSeq, setRevealedSeq] = useState<number | undefined>(undefined);
   const [readyTurn, setReadyTurn] = useState<number | undefined>(undefined);
-  // 「看這一輪」落在只有摘要的輪、或回覆歸不進軌跡時，先把那一輪的細節拉回來再定位（#1083）：`loading` 期間不下結論，
+  // 「看這一輪」落在只有摘要的輪、或回覆歸不進軌跡時，先把那一輪的細節拉回來再定位：`loading` 期間不下結論，
   // `settled` 之後照拉不到的老辦法講；失敗的原因記在這裡，給標示用。
   const [pullNote, setPullNote] = useState<
     | {
@@ -164,7 +164,7 @@ const Timeline = memo(function Timeline({
       );
     });
   }, [reveal, puller, pullAnchor, pullNote]);
-  // 「看這一輪」（#1034）：第一段只動狀態——展開到那一組那一頁、或交給摘要區塊自己展開；第二段在畫出來之後才找元素、捲過去、
+  // 「看這一輪」：第一段只動狀態——展開到那一組那一頁、或交給摘要區塊自己展開；第二段在畫出來之後才找元素、捲過去、
   // 把焦點放在標題。`readyTurn` 讓兩段落在同一個 commit。1024 以下兩個分頁在同一個抽屜裡，不收抽屜。
   useEffect(() => {
     if (reveal === undefined) return;
@@ -238,7 +238,7 @@ const Timeline = memo(function Timeline({
     },
     [locate],
   );
-  // 目標還沒載入（#1601）：先往前載到那一輪，**載完、畫出來之後**才定位。`await` 回來時對話區還沒重畫，當場找格子找不到，
+  // 目標還沒載入：先往前載到那一輪，**載完、畫出來之後**才定位。`await` 回來時對話區還沒重畫，當場找格子找不到，
   // 所以只記下要找哪一列，等模型重算過、那一列有了 `target` 再交給下面的 effect。同時只記一筆，後按的取代先按的。
   const [pending, setPending] = useState<
     { readonly key: string; readonly settled: boolean } | undefined
@@ -281,7 +281,7 @@ const Timeline = memo(function Timeline({
     }
     finishLocate(pending.key, target);
   }, [pending, model, finishLocate]);
-  // 「載入這一輪的細節」拉完（#2009）：焦點在鈕上、鈕跟著摘要收掉，就落在那一輪的標題（同「看這一輪」）。拉回來的輪排在較前面
+  // 「載入這一輪的細節」拉完：焦點在鈕上、鈕跟著摘要收掉，就落在那一輪的標題（同「看這一輪」）。拉回來的輪排在較前面
   // （從摘要列拉的在最前面），可能在「顯示更早的輪」後面：先展開到那一組，畫出來之後再交。
   const handoff = useFocusHandoff<number>();
   const onPull = useMemo(

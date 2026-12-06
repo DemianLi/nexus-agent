@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { turnActivity } from '@/features/status/turn-activity';
 
 /**
- * 狀態列執行中那一列的 glyph 畫哪一種（#1684 驗收 B）：判的順序照 `turn-activity.ts` 檔頭（PM 2026-10-19 接受）。
+ * 狀態列執行中那一列的 glyph 畫哪一種：判的順序照 `turn-activity.ts` 檔頭（PM 2026-10-19 接受）。
  * 每一條對到一行規則，拿掉那一行就紅（PR 內文有突變表）。
  */
 

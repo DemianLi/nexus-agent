@@ -11,11 +11,14 @@ import type { PluginEntry } from '@nexus/core';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
+import { useCleanup } from './fixtures.js';
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { toolFsPlugin } from './settings/tool-fs.js';
+
+const { defer } = useCleanup();
 
 const toolFs = (config: Record<string, unknown>): PluginEntry => ({
   plugin: toolFsPlugin as never,
@@ -62,36 +65,30 @@ describe('背景子代理的工具清單', () => {
   it('背景子代理：`compileSubagent` 編出來的圖，模型綁到的工具沒有 write_file／edit_file／delete', async () => {
     const built = await assemble([toolFs({ write: false, edit: false })]);
     const model = new RecordingModel({ turns: [{ content: '好。' }] });
-    try {
-      const graph = built.compileSubagent('worker', new MemorySaver(), model) as unknown as {
-        invoke: (input: unknown, config?: unknown) => Promise<unknown>;
-      };
-      await graph.invoke(toAgentInvocation('做。'), { configurable: { thread_id: 'bg' } });
+    defer(() => built.dispose());
+    const graph = built.compileSubagent('worker', new MemorySaver(), model) as unknown as {
+      invoke: (input: unknown, config?: unknown) => Promise<unknown>;
+    };
+    await graph.invoke(toAgentInvocation('做。'), { configurable: { thread_id: 'bg' } });
 
-      expect(model.bindings.length).toBeGreaterThanOrEqual(1);
-      for (const names of model.bindings) {
-        for (const closed of ['write_file', 'edit_file', 'delete']) {
-          expect(names, closed).not.toContain(closed);
-        }
-        for (const kept of ['ls', 'read_file', 'glob', 'grep']) expect(names, kept).toContain(kept);
+    expect(model.bindings.length).toBeGreaterThanOrEqual(1);
+    for (const names of model.bindings) {
+      for (const closed of ['write_file', 'edit_file', 'delete']) {
+        expect(names, closed).not.toContain(closed);
       }
-    } finally {
-      await built.dispose();
+      for (const kept of ['ls', 'read_file', 'glob', 'grep']) expect(names, kept).toContain(kept);
     }
   });
 
   it('對照：沒有 tool-fs 這一列時，背景子代理的圖看得到 write_file', async () => {
     const built = await assemble([]);
     const model = new RecordingModel({ turns: [{ content: '好。' }] });
-    try {
-      const graph = built.compileSubagent('worker', new MemorySaver(), model) as unknown as {
-        invoke: (input: unknown, config?: unknown) => Promise<unknown>;
-      };
-      await graph.invoke(toAgentInvocation('做。'), { configurable: { thread_id: 'bg' } });
+    defer(() => built.dispose());
+    const graph = built.compileSubagent('worker', new MemorySaver(), model) as unknown as {
+      invoke: (input: unknown, config?: unknown) => Promise<unknown>;
+    };
+    await graph.invoke(toAgentInvocation('做。'), { configurable: { thread_id: 'bg' } });
 
-      expect(model.bindings.flat()).toContain('write_file');
-    } finally {
-      await built.dispose();
-    }
+    expect(model.bindings.flat()).toContain('write_file');
   });
 });

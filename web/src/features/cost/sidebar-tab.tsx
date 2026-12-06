@@ -8,7 +8,7 @@ import { defineSingletonTab } from '@/shared/right-sidebar/tab';
 import { CostBody } from './panel';
 import type { SubagentUsageLoader } from './subagent-usage';
 
-/** 成本分頁：用量與子代理分列（#1032）。 */
+/** 成本分頁：用量與子代理分列。 */
 export const COST_TAB = defineSingletonTab({
   kind: 'cost',
   title: '成本',

@@ -135,12 +135,12 @@ describe('觀測分頁：結構化模式', () => {
     await act(async () => {});
     const rows = screen.getAllByTestId('trace-row');
     const toolRow = rows.find((row) => row.getAttribute('data-kind') === 'tool')!;
-    // 時刻收在展開區（#1690 T3）：先打開那一列。
+    // 時刻收在展開區：先打開那一列。
     fireEvent.click(within(toolRow).getAllByRole('button')[0]!);
     expect(toolRow.textContent).toContain(`${clockText(1_700_000_100_000)} · 1.2 秒`);
     const retry = rows.find((row) => row.getAttribute('data-kind') === 'retry')!;
     expect(retry.textContent).toContain('重試 1/3');
-    // 原因走失敗碼的一句話（#1449），原碼留在 `data-failure-code` 與 `title`。
+    // 原因走失敗碼的一句話，原碼留在 `data-failure-code` 與 `title`。
     expect(retry.textContent).toContain('被限流 · HTTP 429');
     expect(retry.textContent).not.toContain('RATE_LIMIT');
     const code = retry.querySelector('[data-failure-code]')!;

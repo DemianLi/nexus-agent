@@ -29,7 +29,7 @@ import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
-import { until, isRootDone } from './fixtures.js';
+import { until, isRootDone, useCleanup } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
@@ -66,6 +66,7 @@ describe('產品路徑：handler 之後被改成錯誤的結果，web 畫成失�
   let root: string;
 
   const { tempDir } = useTempDirs();
+  const { defer, track } = useCleanup();
   beforeEach(() => {
     root = tempDir('nexus-tool-status-');
   });
@@ -110,49 +111,45 @@ describe('產品路徑：handler 之後被改成錯誤的結果，web 畫成失�
   }
 
   it('read-only 下 fence 擋下的 `write_file`：失敗、紅字是拒絕原文、輸出沒被清掉', async () => {
-    const run = await assemble(
-      [
-        {
-          content: '',
-          toolCalls: [{ name: 'write_file', args: { file_path: '/a.txt', content: '一' } }],
-        },
-        { content: '收工。' },
-      ],
-      { mode: 'read-only' },
+    const run = track(
+      await assemble(
+        [
+          {
+            content: '',
+            toolCalls: [{ name: 'write_file', args: { file_path: '/a.txt', content: '一' } }],
+          },
+          { content: '收工。' },
+        ],
+        { mode: 'read-only' },
+      ),
     );
-    try {
-      await run.say('寫檔');
-      const [entry] = toolEntries(run.frames);
-      expect(entry).toMatchObject({ name: 'write_file', status: 'failed' });
-      expect(entry?.error).toMatch(/^Error: \[containment\] .*這個 backend 是唯讀的/);
-      // 結果文字跟紅字是同一串：失敗那一側 #439 之後也走 `text`。
-      expect(entry?.text).toBe(entry?.error);
-      expect(await readdir(root)).toEqual([]);
-    } finally {
-      await run.close();
-    }
+    await run.say('寫檔');
+    const [entry] = toolEntries(run.frames);
+    expect(entry).toMatchObject({ name: 'write_file', status: 'failed' });
+    expect(entry?.error).toMatch(/^Error: \[containment\] .*這個 backend 是唯讀的/);
+    // 結果文字跟紅字是同一串：失敗那一側 #439 之後也走 `text`。
+    expect(entry?.text).toBe(entry?.error);
+    expect(await readdir(root)).toEqual([]);
   }, 20000);
 
   it('對照：workspace-write 下同一顆寫得進去，照舊是完成', async () => {
-    const run = await assemble(
-      [
-        {
-          content: '',
-          toolCalls: [{ name: 'write_file', args: { file_path: '/a.txt', content: '一' } }],
-        },
-        { content: '收工。' },
-      ],
-      { mode: 'workspace-write' },
+    const run = track(
+      await assemble(
+        [
+          {
+            content: '',
+            toolCalls: [{ name: 'write_file', args: { file_path: '/a.txt', content: '一' } }],
+          },
+          { content: '收工。' },
+        ],
+        { mode: 'workspace-write' },
+      ),
     );
-    try {
-      await run.say('寫檔');
-      const [entry] = toolEntries(run.frames);
-      expect(entry).toMatchObject({ name: 'write_file', status: 'done' });
-      expect(entry?.error).toBeUndefined();
-      expect(await readdir(root)).toEqual(['a.txt']);
-    } finally {
-      await run.close();
-    }
+    await run.say('寫檔');
+    const [entry] = toolEntries(run.frames);
+    expect(entry).toMatchObject({ name: 'write_file', status: 'done' });
+    expect(entry?.error).toBeUndefined();
+    expect(await readdir(root)).toEqual(['a.txt']);
   }, 20000);
 
   it('輸出不合宣告的 schema：失敗、紅字是校驗器那一句', async () => {
@@ -171,18 +168,16 @@ describe('產品路徑：handler 之後被改成錯誤的結果，web 畫成失�
         },
       },
     };
-    const run = await assemble(
-      [{ content: '', toolCalls: [{ name: 'counter', args: {} }] }, { content: '收工。' }],
-      { plugins: [shaped] },
+    const run = track(
+      await assemble(
+        [{ content: '', toolCalls: [{ name: 'counter', args: {} }] }, { content: '收工。' }],
+        { plugins: [shaped] },
+      ),
     );
-    try {
-      await run.say('數');
-      const [entry] = toolEntries(run.frames);
-      expect(entry).toMatchObject({ name: 'counter', status: 'failed' });
-      expect(entry?.error).toMatch(/^Error: 工具 counter 的輸出不合它宣告的 schema：/);
-    } finally {
-      await run.close();
-    }
+    await run.say('數');
+    const [entry] = toolEntries(run.frames);
+    expect(entry).toMatchObject({ name: 'counter', status: 'failed' });
+    expect(entry?.error).toMatch(/^Error: 工具 counter 的輸出不合它宣告的 schema：/);
   }, 20000);
 
   it('工具跑到一半按停止、本體成功落定：失敗、紅字是 ABORTED 那一句', async () => {
@@ -215,24 +210,21 @@ describe('產品路徑：handler 之後被改成錯誤的結果，web 畫成失�
       ],
       { plugins: [slow] },
     );
-    try {
-      const turn = run.pump.submit({ kind: 'message', text: '寫' });
-      await poll(() => started === 1);
-      expect(run.pump.cancel()).toBe('run');
-      release();
-      await turn;
-      await poll(() => run.frames.some(isRootDone));
-      const [entry] = toolEntries(run.frames);
-      expect(entry).toMatchObject({
-        name: 'slow_write',
-        status: 'failed',
-        error: TOOL_ABORTED_TEXT,
-        errorCode: WEB_TOOL_ABORTED_CODE,
-      });
-    } finally {
-      release();
-      await run.close();
-    }
+    defer(() => run.close());
+    defer(() => void release());
+    const turn = run.pump.submit({ kind: 'message', text: '寫' });
+    await poll(() => started === 1);
+    expect(run.pump.cancel()).toBe('run');
+    release();
+    await turn;
+    await poll(() => run.frames.some(isRootDone));
+    const [entry] = toolEntries(run.frames);
+    expect(entry).toMatchObject({
+      name: 'slow_write',
+      status: 'failed',
+      error: TOOL_ABORTED_TEXT,
+      errorCode: WEB_TOOL_ABORTED_CODE,
+    });
   }, 20000);
 
   it('排在後面的工具沒開跑就按停止：碼是 web 手寫的 ABORTED_BEFORE_DISPATCH', async () => {
@@ -281,22 +273,19 @@ describe('產品路徑：handler 之後被改成錯誤的結果，web 畫成失�
       ],
       { plugins: [tools] },
     );
-    try {
-      const turn = run.pump.submit({ kind: 'message', text: '寫' });
-      await poll(() => started === 1);
-      expect(run.pump.cancel()).toBe('run');
-      release();
-      await turn;
-      await poll(() => run.frames.some(isRootDone));
-      expect(queuedRan).toBe(false);
-      expect(toolEntries(run.frames).find((entry) => entry.name === 'queued_ping')).toMatchObject({
-        status: 'failed',
-        errorCode: WEB_ABORTED_BEFORE_DISPATCH_CODE,
-      });
-    } finally {
-      release();
-      await run.close();
-    }
+    defer(() => run.close());
+    defer(() => void release());
+    const turn = run.pump.submit({ kind: 'message', text: '寫' });
+    await poll(() => started === 1);
+    expect(run.pump.cancel()).toBe('run');
+    release();
+    await turn;
+    await poll(() => run.frames.some(isRootDone));
+    expect(queuedRan).toBe(false);
+    expect(toolEntries(run.frames).find((entry) => entry.name === 'queued_ping')).toMatchObject({
+      status: 'failed',
+      errorCode: WEB_ABORTED_BEFORE_DISPATCH_CODE,
+    });
   }, 20000);
 
   it('本體成功、內層 middleware 在它之後拋錯：失敗、紅字是圍堵那一句', async () => {
@@ -321,21 +310,19 @@ describe('產品路徑：handler 之後被改成錯誤的結果，web 畫成失�
         },
       },
     };
-    const run = await assemble(
-      [{ content: '', toolCalls: [{ name: 'fragile', args: {} }] }, { content: '收工。' }],
-      { plugins: [fragile] },
+    const run = track(
+      await assemble(
+        [{ content: '', toolCalls: [{ name: 'fragile', args: {} }] }, { content: '收工。' }],
+        { plugins: [fragile] },
+      ),
     );
-    try {
-      await run.say('做');
-      const [entry] = toolEntries(run.frames);
-      expect(entry).toMatchObject({
-        name: 'fragile',
-        status: 'failed',
-        error: 'Error: 工具 fragile 執行失敗：之後炸了',
-      });
-    } finally {
-      await run.close();
-    }
+    await run.say('做');
+    const [entry] = toolEntries(run.frames);
+    expect(entry).toMatchObject({
+      name: 'fragile',
+      status: 'failed',
+      error: 'Error: 工具 fragile 執行失敗：之後炸了',
+    });
   }, 20000);
 
   it('子代理裡被 fence 擋下的 `write_file` 也畫成失敗——子代理的日誌也在訂閱範圍裡', async () => {
@@ -347,35 +334,33 @@ describe('產品路徑：handler 之後被改成錯誤的結果，web 畫成失�
         },
       },
     };
-    const run = await assemble(
-      [
-        {
-          content: '委派。',
-          toolCalls: [{ name: 'task', args: { description: '寫檔', subagent_type: 'worker' } }],
-        },
-        {
-          content: '',
-          toolCalls: [{ name: 'write_file', args: { file_path: '/a.txt', content: '一' } }],
-        },
-        { content: '子代理收工。' },
-        { content: '根收工。' },
-        { content: '根再收一次。' },
-      ],
-      { plugins: [worker], mode: 'read-only' },
+    const run = track(
+      await assemble(
+        [
+          {
+            content: '委派。',
+            toolCalls: [{ name: 'task', args: { description: '寫檔', subagent_type: 'worker' } }],
+          },
+          {
+            content: '',
+            toolCalls: [{ name: 'write_file', args: { file_path: '/a.txt', content: '一' } }],
+          },
+          { content: '子代理收工。' },
+          { content: '根收工。' },
+          { content: '根再收一次。' },
+        ],
+        { plugins: [worker], mode: 'read-only' },
+      ),
     );
-    try {
-      await run.say('交給子代理');
-      const write = toolEntries(run.frames).find((entry) => entry.name === 'write_file');
-      expect(write).toMatchObject({ status: 'failed' });
-      expect(write?.error).toMatch(/^Error: \[containment\] .*這個 backend 是唯讀的/);
-      // 它真的在子代理那一層：前提沒發生的話，這條會在 root 那顆上假綠。
-      expect(write?.attribution).not.toBeUndefined();
-      expect(
-        run.pump.sessions.list().filter((session) => session.address.kind === 'subagent'),
-      ).toHaveLength(1);
-    } finally {
-      await run.close();
-    }
+    await run.say('交給子代理');
+    const write = toolEntries(run.frames).find((entry) => entry.name === 'write_file');
+    expect(write).toMatchObject({ status: 'failed' });
+    expect(write?.error).toMatch(/^Error: \[containment\] .*這個 backend 是唯讀的/);
+    // 它真的在子代理那一層：前提沒發生的話，這條會在 root 那顆上假綠。
+    expect(write?.attribution).not.toBeUndefined();
+    expect(
+      run.pump.sessions.list().filter((session) => session.address.kind === 'subagent'),
+    ).toHaveLength(1);
   }, 20000);
 });
 

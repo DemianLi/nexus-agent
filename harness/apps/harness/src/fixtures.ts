@@ -49,6 +49,7 @@ import type { ToolThreadSource } from '@nexus/tools';
 import { StateBackend } from 'deepagents';
 import type { FileData } from 'deepagents';
 import { parse, stringify } from 'yaml';
+import { afterEach } from 'vitest';
 import { z } from 'zod';
 import { BrowserAuth } from './browser-auth.js';
 import { loadPluginConfig, serveShippedConfigPath } from './plugin-config.js';
@@ -896,4 +897,31 @@ export function textOf(message: ToolMessage | undefined): string {
   return (content ?? [])
     .map((block) => ((block as { text?: unknown }).text as string | undefined) ?? '')
     .join('');
+}
+
+export function useCleanup() {
+  const pending: (() => unknown)[] = [];
+  afterEach(async () => {
+    const errors: unknown[] = [];
+    for (const close of pending.splice(0).reverse()) {
+      try {
+        await close();
+      } catch (error) {
+        errors.push(error);
+      }
+    }
+    if (errors.length === 1) throw errors[0];
+    if (errors.length > 1) throw new AggregateError(errors, '收尾失敗');
+  }, 60_000);
+
+  const defer = (close: () => unknown): void => {
+    pending.push(close);
+  };
+  return {
+    defer,
+    track<T extends { dispose(): unknown } | { close(): unknown }>(resource: T): T {
+      defer(() => ('dispose' in resource ? resource.dispose() : resource.close()));
+      return resource;
+    },
+  };
 }

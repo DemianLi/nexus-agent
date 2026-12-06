@@ -10,7 +10,7 @@
  *
  * `/名字` 叫用由**一顆** listener 負責，技能的提供者可以有很多顆。`@nexus/plugin-skills` 的主入口是提供者那一半：
  * 每一列登記自己的來源，清單上可以有好幾列（`harness/apps/harness/src/skills-on-tree.test.ts` 的 F、G）。叫用是「整個行程一份」，所以單獨一列，
- * 不管有幾列 skills 都只有一位 listener，位置也由這一列決定（PM 裁決 issuecomment-6359103754 (a)；Q3 (a) 的「listener 在 plugin-skills」照舊）。
+ * 不管有幾列 skills 都只有一位 listener，位置也由這一列決定。
  *
  * - **手勢**：`SKILL_GESTURE`：前後是空白或行首行尾，所以 `/usr/bin`、`5/8`、`/deploy/x` 都不算；依第一次出現的
  *   順序去重。只看 text 區塊。
@@ -20,7 +20,7 @@
  *   造不出手勢。**沒有排除到的**：今天以後新增、卻沒帶來源也沒帶上面兩種記號的機器訊息會被當成人話——新的生產者要帶來源（#662）。
  * - **叫不出來就是一般文字**：名字找不到、或 `user-invocable: false`，不注入、不報錯。
  * - **掃描不完整就一份都不注入**：來源目錄列不出來、或讀 `SKILL.md` 遇到「不存在」以外的錯誤，這一步全叫不出來。所有來源是
- *   **一次**掃描，所以哪一處不完整都不注入、記一行 warn（PM 裁決 issuecomment-6358917124 第 1 題）。
+ *   **一次**掃描，所以哪一處不完整都不注入、記一行 warn。
  * - **落點**：由出貨清單的列序決定。`cordis.yml` 上這一列排在 `agent-instructions` 與 `time-context` 之間，所以同一次 invoke 裡依序是
  *   人話、AGENTS.md 基線、技能說明、讀數。
  * - **掃哪裡**：這次呼叫那條 thread 的 backend 與技能來源，都從同一格 fs 把手讀（`fs.forCall(invocation)`）：backend 就是組裝交給 skills
@@ -29,7 +29,7 @@
  *
  * ## 認哪些話、注入幾次
  *
- * 1. **只在 root 認**（Q1 (a)，issuecomment-6235541455）。子代理的第一句是父模型寫的 `task` 描述，日誌記成
+ * 1. **只在 root 認**。子代理的第一句是父模型寫的 `task` 描述，日誌記成
  *    `user`、圖上那則沒有來源，沒有來源就算人：子代理也認的話父模型在 `task` 描述裡寫 `/deploy`，就叫得出只給人叫的技能。`session-log.ts` 也寫明
  *    「讀 `user` 當有人在場的人，要先確定讀的是 root」。位址取自 `fs.forCall` 交回的 `address`。
  * 2. **每次 invoke 看一次「最後一則模型回覆之後」的人話**（同 `@nexus/agent-loop` 偏離 2、3）。listener 每次 invoke 跑一次、拿到的是模型看得到的整串，所以只看最後一則

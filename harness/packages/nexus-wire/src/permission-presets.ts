@@ -1,5 +1,5 @@
 /**
- * 具名權限組合上線的形狀（[#437](https://github.com/DemianLi/nexus-agent/issues/437)）。
+ * 具名權限組合上線的形狀。
  *
  * **這一份只是契約**：型別、method 名字、client 方法。server 端還沒實作，`permission.catalog`
  * 一律回 `not_supported`，`permissions` 這個投影也還不會送；web 據前者把選單藏起來。

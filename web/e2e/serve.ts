@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /**
- * e2e 用的 serve（#1602）：子行程起真的 `harness/apps/harness/src/serve.ts`，模型換成腳本提供者，網頁是 serve 自己供應的
+ * e2e 用的 serve：子行程起真的 `harness/apps/harness/src/serve.ts`，模型換成腳本提供者，網頁是 serve 自己供應的
  * 出貨 `dist/`（跟產品同源，cookie 照登入網址換）。
  *
  * - **子行程，不 import harness**：`@nexus/harness` 依賴 `@nexus/web`，反過來就成環；同行程起 serve 也要搬 harness 那一整套
@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
  *   讀不到任何 `.env`，key 進不來。模型是行程內的腳本，不打模型端點。
  * - **行程模型**：跑 e2e 的環境設了 `NEXUS_E2E_PROCESS_MODEL=per-thread` 就用 per-thread 起（#2341，只在 Linux
  *   起得來），監督行程的路徑由 `NEXUS_SUPERVISOR_BIN` 給。
- * - **agent loop**：設了 `NEXUS_E2E_AGENT_LOOP` 就照它帶 `--agent-loop`（#2358），沒設是 serve 的預設 `langgraph`。
+ * - **agent loop**：設了 `NEXUS_E2E_AGENT_LOOP` 就照它帶 `--agent-loop`，沒設是 serve 的預設 `langgraph`。
  * - 這幾個變數都在這一端讀，不傳進子行程，見 {@link e2eServeInvocation}。
  */
 

@@ -52,7 +52,7 @@ import { cn } from '@/lib/utils';
 
 export { BLANK_THREAD_LABEL, UNTITLED_THREAD_LABEL } from '@/features/threads/title';
 
-/** 搜尋框裡 × 的名稱（#1307）。 */
+/** 搜尋框裡 × 的名稱。 */
 export const CLEAR_SEARCH_LABEL = '清除搜尋';
 
 /**
@@ -61,7 +61,7 @@ export const CLEAR_SEARCH_LABEL = '清除搜尋';
  * （伺服器那側的規則，見 `features/threads/title.ts`）。
  *
  * **每次打開都重讀**：清單會變（別的分頁剛講過話、剛開了一條），而讀一次是冷的——server 那側一條 agent 都不為它建。
- * 清單本身由 `App` 的 `useThreadDirectory` 持有（#632），這裡掛上時請它重抓；收起來再打開之前，畫的是上一份。
+ * 清單本身由 `App` 的 `useThreadDirectory` 持有，這裡掛上時請它重抓；收起來再打開之前，畫的是上一份。
  *
  * **空白會話只列目前這一條**（[#313](https://github.com/DemianLi/nexus-agent/issues/313)），照 dsh 側欄的
  * `sessionVisible`（`packages/client/ui-workspace/src/client/tree.ts`）：別條空白的不是「以前的會話」，是開了沒講話
@@ -75,7 +75,7 @@ export const CLEAR_SEARCH_LABEL = '清除搜尋';
  *
  * **狀態**（[#632](https://github.com/DemianLi/nexus-agent/issues/632)）：即時的，照全域下行翻，規則在
  * `features/threads/status.ts`。等人回答（核准、提問、計劃審核）＞ 在跑 ＞ 跑完沒看，一列只畫最前面那一種：左邊一條該狀態顏色的
- * 色條，等人回答的三種標題加粗（#1696）。狀態字只給報讀器（sr-only），畫面上靠色條（#3038 第 2 項）。
+ * 色條，等人回答的三種標題加粗。狀態字只給報讀器（sr-only），畫面上靠色條（#3038 第 2 項）。
  *
  * **時間只寫分組講不完的部分**（#3038 第 3 項）：今天、昨天只寫時刻，過去 7 天加星期，更早只寫日期；已釘選與已封存不分時間組，寫完整的日期時刻。
  *
@@ -145,7 +145,7 @@ export function ThreadList({
   readonly onPick: (threadId: string) => void;
   /** 按內容搜（`WireClient.searchThreads`）；沒給就只比標題。 */
   readonly search?: (query: string, signal: AbortSignal) => Promise<ThreadSearchOutcome>;
-  /** 釘選、封存、改名（#633）；沒給就沒有那些。 */
+  /** 釘選、封存、改名；沒給就沒有那些。 */
   readonly management?: ThreadManagement;
 }) {
   const {
@@ -172,7 +172,7 @@ export function ThreadList({
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [archivedOpen, setArchivedOpen] = useState(false);
   const [deletedOpen, setDeletedOpen] = useState(false);
-  // 打開「已封存」：封存的那幾條照 id 補齊，不只畫載到的那幾頁裡的（#725）。
+  // 打開「已封存」：封存的那幾條照 id 補齊，不只畫載到的那幾頁裡的。
   const archivedIds = management?.archivedIds;
   useEffect(() => {
     if (archivedOpen && archivedIds !== undefined && archivedIds.size > 0)
@@ -216,7 +216,7 @@ export function ThreadList({
       controller.abort();
     };
   }, [searching, needle, search]);
-  // 還有沒載的頁（#725）：標題也問 server，沒載到的那幾頁一樣比得到。等的方式同內容搜尋。
+  // 還有沒載的頁：標題也問 server，沒載到的那幾頁一樣比得到。等的方式同內容搜尋。
   const [titleAnswer, setTitleAnswer] = useState<{
     readonly query: string;
     readonly items: readonly ThreadSummary[];
@@ -525,7 +525,7 @@ function ThreadGroupList({
   readonly row: (item: ThreadSummary, bucket?: ThreadBucket) => ReactNode;
   readonly archivedOpen: boolean;
   readonly onArchivedOpenChange: (open: boolean) => void;
-  /** server 上還有沒載的（#725）：時間組最後多一顆「載入更多」。 */
+  /** server 上還有沒載的：時間組最後多一顆「載入更多」。 */
   readonly more?: { readonly loading: boolean; readonly onLoad: () => void };
 }) {
   const { blank, groups } = groupThreads(sections.rest, Date.now(), isBlank);
@@ -756,7 +756,7 @@ const BAR_CLASS: Record<Exclude<RowStatus, undefined>, string> = {
 };
 
 /**
- * 一列上的管理（#633）：有它才畫「⋯」與改名輸入。每一欄都是原始值或身分穩定的參照（`handle` 與回呼），`ThreadRow` 的 `memo` 才擋得住。
+ * 一列上的管理：有它才畫「⋯」與改名輸入。每一欄都是原始值或身分穩定的參照（`handle` 與回呼），`ThreadRow` 的 `memo` 才擋得住。
  */
 interface RowManagement {
   readonly handle: RowMenuHandle;
@@ -806,7 +806,7 @@ const ThreadRow = memo(function ThreadRow({
   }
   const text = status === undefined ? undefined : ROW_STATUS_TEXT[status];
   return (
-    // 分叉來的那一條記著來源（#1581）：畫面上不講（同 dsh），只留在屬性上。
+    // 分叉來的那一條記著來源：畫面上不講（同 dsh），只留在屬性上。
     <SidebarMenuItem data-parent-thread-id={item.parentThreadId}>
       {/* 觸控目標 44px，1024 以上回到 36（§9）。 */}
       <SidebarMenuButton

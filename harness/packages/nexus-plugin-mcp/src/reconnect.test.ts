@@ -1,5 +1,5 @@
 /**
- * 掛上之後連線掉了會恢復嗎（[#1099](https://github.com/DemianLi/nexus-agent/issues/1099)）：**真的殺 stdio 子行程**。
+ * 掛上之後連線掉了會恢復嗎：**真的殺 stdio 子行程**。
  *
  * 退避與預算的逐毫秒判準在 `@nexus/mcp-pool` 的 `supervisor.test.ts`（假計時器）；這裡量接線——已註冊的舊工具物件
  * 在重連之後又叫得動、定義逐位元組不變、關閉之後不再起新子行程、放棄之後工具對模型隱藏。零外部連線、不需要任何 key。
@@ -230,7 +230,7 @@ describe('殺掉 stdio 子行程', () => {
   /**
    * **重連也查指引上限**（[#1824](https://github.com/DemianLi/nexus-agent/issues/1824)），照 dsh（`mcp-client/src/connection.ts:318-322`）：
    * 每次嘗試都查，超過就算這次失敗。首連帶著沒超過的指引連上；改寫指引檔之後殺掉子行程，重連拿到的指引超過上限。
-   * 那些嘗試的子行程在 `tools/list` 之後才失敗，當場收掉（[#1835](https://github.com/DemianLi/nexus-agent/issues/1835)）：放棄之後、
+   * 那些嘗試的子行程在 `tools/list` 之後才失敗，當場收掉：放棄之後、
    * dispose 之前就一個都不剩。
    */
   it('重連拿到超過上限的指引：每次嘗試都算失敗、日誌寫明上限，用完次數就放棄', async () => {
@@ -272,7 +272,7 @@ describe('殺掉 stdio 子行程', () => {
 });
 
 /**
- * **收尾有期限**（[#1543](https://github.com/DemianLi/nexus-agent/issues/1543)）：重連卡在一台不回 initialize 的 server 上時，
+ * **收尾有期限**：重連卡在一台不回 initialize 的 server 上時，
  * 關閉不被它拖住。沒有期限的話，同樣的布置要等 SDK 的請求逾時（實測約 120 秒）：dispose 先等進行中的握手。
  */
 describe('握手卡住時關閉', () => {
@@ -321,7 +321,7 @@ describe('握手卡住時關閉', () => {
 });
 
 /**
- * **重連前的關閉屏障**（#1543）：server 包在會起孫行程的 wrapper 裡（例如 `npx`），孫行程握著 stdout 時，SDK stdio 的 `close()`
+ * **重連前的關閉屏障**：server 包在會起孫行程的 wrapper 裡（例如 `npx`），孫行程握著 stdout 時，SDK stdio 的 `close()`
  * 等 2 秒就回（送了訊號、不等 close 事件），子行程的 close 事件要等孫行程放手才來（實測：`close()` 2002 ms 回來，`onclose` 8 秒內
  * 沒來；沒有孫行程時兩者都是 6 ms）。這時起第二代，兩代 server 會同時活著，所以要停下來。
  */
@@ -374,7 +374,7 @@ describe('重連前的關閉屏障', () => {
 });
 
 /**
- * 在行程內等人回答的 loop（native，[#2358](https://github.com/DemianLi/nexus-agent/issues/2358)）不從頭重跑工具：反問的下一輪接著送。
+ * 在行程內等人回答的 loop（native，）不從頭重跑工具：反問的下一輪接著送。
  * 等的期間連線掉了、重連上了，下一輪要送到當下那一代，不是問人之前那一代。
  */
 describe('等人回答的期間重連', () => {

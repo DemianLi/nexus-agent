@@ -1,5 +1,5 @@
 /**
- * 軌跡投影的折疊：把一份會話日誌（root 或子代理的，#1070）一輪一組折成 {@link TrajectoryView}（[#1027](https://github.com/DemianLi/nexus-agent/issues/1027)）。
+ * 軌跡投影的折疊：把一份會話日誌（root 或子代理的，#1070）一輪一組折成 {@link TrajectoryView}。
  *
  * **全部從日誌折，不回寫日誌、不碰產品路徑。** `apply` 是純的、同步的，不相干的事件回**同一個參照**（通道靠這個省掉下游工作）；
  * 每顆事件只複製它碰到的那一輪與那一次呼叫，成本不隨會話長度長（長度被窗口封頂，見 `@nexus/wire` 的 `trajectory.ts`）。
@@ -1280,7 +1280,7 @@ function seqOfMessage(events: readonly SessionEvent[], messageId: string): numbe
 }
 
 /**
- * **按需拉一個邏輯輪**（[#1083](https://github.com/DemianLi/nexus-agent/issues/1083)）：把整份日誌餵進同一個 {@link applyTrajectory}，
+ * **按需拉一個邏輯輪**：把整份日誌餵進同一個 {@link applyTrajectory}，
  * 目標邏輯輪（它的實體輪們：開頭那顆 `logical` 輪加上它的 resume 輪）釘住不裁，其餘照預設只留最新一輪。
  *
  * **為什麼重放整份而不只切那一段**：折疊狀態有跨輪的承載（`system`／`header`／`model` 的位置、callId 的歸屬表、第幾輪），

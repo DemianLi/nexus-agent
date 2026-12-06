@@ -3,7 +3,7 @@ import { Paperclip } from 'lucide-react';
 import { Surface } from '@/shared/blocks/surface';
 
 /**
- * 檔案拖進視窗時蓋滿整頁的提示（#733）。**不收指標事件**（`pointer-events-none`）：放開檔案的是 `window` 上的 `drop`，
+ * 檔案拖進視窗時蓋滿整頁的提示。**不收指標事件**（`pointer-events-none`）：放開檔案的是 `window` 上的 `drop`，
  * 提示層自己不能攔。只在 `useFileDrop` 回報正在拖檔案時畫。
  */
 export function DropOverlay() {

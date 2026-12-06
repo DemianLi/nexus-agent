@@ -8,7 +8,7 @@ import { ApprovalCard } from '@/features/approval/card';
 import { PendingSwap } from '@/features/status/pending-swap';
 import { axeViolations } from '@/test/axe';
 
-/** 換手層（#408）：面板換掉輸入框、一次一個、焦點只在會丟掉時才搬。 */
+/** 換手層：面板換掉輸入框、一次一個、焦點只在會丟掉時才搬。 */
 
 afterEach(() => {
   cleanup();
@@ -89,7 +89,7 @@ describe('換手層', () => {
     view.rerender(<Harness pendings={[approval('edit_file', 'int-1'), question('q-1')]} />);
     const first = await screen.findByRole('region', { name: '等待核准：edit_file（1／2）' });
     expect(screen.queryByText('提問')).toBeNull();
-    // 看得到的名稱列是縮寫，工具名是 code 標籤；全句在 `aria-label`（#3035）。
+    // 看得到的名稱列是縮寫，工具名是 code 標籤；全句在 `aria-label`。
     const head = within(first).getByTestId('pending-head');
     expect(head.textContent).toBe('等待核准 edit_file（1／2）');
     expect(head.querySelector('code')?.textContent).toBe('edit_file');

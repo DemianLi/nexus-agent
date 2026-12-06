@@ -8,7 +8,7 @@ import { createKernelLeaf } from './kernel-leaf-host.js';
 import type { AnyLeafPlugin, KernelLeaf, LeafReportBody } from './kernel-leaf.js';
 import { kernelManifestOf, kernelTreeDocument } from './kernel-tree.js';
 import { manifest as echoManifest } from '@nexus/plugin-echo';
-import { PluginTree } from './plugin-tree.js';
+import { LeafTree } from './leaf-tree.js';
 
 interface LeafOptions {
   readonly plugins?: Readonly<Record<string, AnyLeafPlugin>>;
@@ -16,7 +16,7 @@ interface LeafOptions {
 }
 
 class Leaf {
-  readonly tree = new PluginTree();
+  readonly tree = new LeafTree();
   readonly held: LeafReportBody[] = [];
   readonly sent: LeafReportBody[] = [];
   readonly logs: string[] = [];
@@ -30,7 +30,6 @@ class Leaf {
 
   static async join(socketPath: string, options: LeafOptions = {}): Promise<Leaf> {
     const leaf = new Leaf(options.hold === true);
-    leaf.tree.hostKernel();
     leaf.kernel = createKernelLeaf(
       leaf.tree,
       async (body) => {

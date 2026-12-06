@@ -1,5 +1,5 @@
 /**
- * 輸入框底下那一排草稿附件（#733）：圖畫縮圖、其他檔案畫檔案卡（圖示、檔名、`副檔名 · 大小`），每個都有移除鈕。
+ * 輸入框底下那一排草稿附件：圖畫縮圖、其他檔案畫檔案卡（圖示、檔名、`副檔名 · 大小`），每個都有移除鈕。
  *
  * 一排**在列內橫向捲動**：附件再多也不撐開頁面（375 寬量過），所以外層一定要 `min-w-0`。移除鈕滑鼠移上去、鍵盤聚焦才出現；
  * 沒有滑鼠的裝置（`hover: none`）一直看得到，不然手機上移不掉。點圖的縮圖開原圖（dialog），焦點會還給縮圖。
@@ -27,7 +27,7 @@ import { uploadView } from '@/features/attachments/upload-state';
 import type { UploadStates, UploadView } from '@/features/attachments/upload-state';
 
 /**
- * 上傳中的進度條（#733）。`percent` 沒有（瀏覽器不知道總量）就畫不確定長度：整條淡色，不猜百分比。**不加循環動畫**：
+ * 上傳中的進度條。`percent` 沒有（瀏覽器不知道總量）就畫不確定長度：整條淡色，不猜百分比。**不加循環動畫**：
  * 動效只能從 `styles/motion.css` 的清單裡挑，清單外的 infinite 動畫過不了 `check-built-css`；
  * 「還在動」由標題的 `shimmer`（vendor `attachment` 的 uploading 狀態用 shadcn 的 `shimmer` utility，reduced-motion 停止規則寫在
  * utility 裡；亮色的亮面由覆寫檔換成次要字色，README 本地修改第 48 條）表達。
@@ -61,7 +61,7 @@ export function AttachmentRail({
 }: {
   readonly items: readonly DraftAttachment[];
   readonly onRemove: (id: string) => void;
-  /** 每張卡的上傳狀態（#733）；沒有紀錄的卡照常畫。 */
+  /** 每張卡的上傳狀態；沒有紀錄的卡照常畫。 */
   readonly uploads?: UploadStates | undefined;
   readonly onCancelUpload?: (() => void) | undefined;
 }) {

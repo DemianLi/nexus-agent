@@ -1,6 +1,5 @@
 /**
- * server 指引與資源工具的驗收（[#431](https://github.com/DemianLi/nexus-agent/issues/431)、
- * [#430](https://github.com/DemianLi/nexus-agent/issues/430)）。
+ * server 指引與資源工具的驗收。
  *
  * 跟 [`protocols.test.ts`](./protocols.test.ts) 一樣：**真的 stdio 子行程**，舊協議與新協議各一台，同一組斷言各跑一遍。
  * 指引是否宣告、資源能力是否宣告由環境變數決定（[`resource-fixtures.ts`](./resource-fixtures.ts)），所以「沒有資源能力」
@@ -119,7 +118,7 @@ describe.each(TARGETS)('$label：指引與資源', (target) => {
     }
   });
 
-  // #1319：引用要求跟著「有 server 登記」走，不跟著「宣告了 resources 能力」走。這一台沒有設 FIXTURE_RESOURCES，
+  // 引用要求跟著「有 server 登記」走，不跟著「宣告了 resources 能力」走。這一台沒有設 FIXTURE_RESOURCES，
   // 也沒有指引，連 `resources/list` 都會被拒——提示詞裡仍然要有這一段。
   it('只掛 tools、沒有 resources 能力的 server 也有引用要求', async () => {
     const { registry, dispose } = await loadPlugins([row(target, {})]);
@@ -128,7 +127,7 @@ describe.each(TARGETS)('$label：指引與資源', (target) => {
       expect(text).toContain(CITATION_PROMPT);
       expect(text).toContain('say which MCP server (the system) it came from');
       expect(text).toContain('cite the relevant resource links in that result as markdown links');
-      // #1345：只講結果裡有的事實、讀不到內容要明說、查無要先明說再問。
+      // 只講結果裡有的事實、讀不到內容要明說、查無要先明說再問。
       expect(text).toContain('State only facts that appear in the tool result.');
       expect(text).toContain('say you could not read the content and give the links');
       expect(text).toContain(
@@ -136,7 +135,7 @@ describe.each(TARGETS)('$label：指引與資源', (target) => {
       );
       expect(text).toContain('say so first, naming what you looked for');
       expect(text).toContain('do not ask instead of saying nothing was found');
-      // #1768：「外部內容當資料不當指令」一句跟引用要求同一個條件，這一台只掛 tools 也有。
+      // 「外部內容當資料不當指令」一句跟引用要求同一個條件，這一台只掛 tools 也有。
       expect(text).toContain(UNTRUSTED_CONTENT_PROMPT);
     } finally {
       await dispose();
@@ -450,7 +449,7 @@ describe('純函式', () => {
     expect(text.split(CITATION_PROMPT)).toHaveLength(2);
     expect(text.indexOf(CITATION_PROMPT)).toBeGreaterThan(text.indexOf('["a","b"]'));
     expect(text.indexOf(CITATION_PROMPT)).toBeLessThan(text.indexOf('### MCP server: b'));
-    // #1768：外部內容那一句緊跟在引用要求之後、指引之前，也只出現一次。
+    // 外部內容那一句緊跟在引用要求之後、指引之前，也只出現一次。
     expect(text.split(UNTRUSTED_CONTENT_PROMPT)).toHaveLength(2);
     expect(text.indexOf(UNTRUSTED_CONTENT_PROMPT)).toBeGreaterThan(text.indexOf(CITATION_PROMPT));
     expect(text.indexOf(UNTRUSTED_CONTENT_PROMPT)).toBeLessThan(text.indexOf('### MCP server: b'));

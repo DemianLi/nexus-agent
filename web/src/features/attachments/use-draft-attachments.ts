@@ -1,5 +1,5 @@
 /**
- * 草稿附件的狀態（#733）：加、移、清空，圖的 object URL 在移除、清空、卸載時 revoke。
+ * 草稿附件的狀態：加、移、清空，圖的 object URL 在移除、清空、卸載時 revoke。
  *
  * 草稿跟輸入框的文字一樣由呼叫端持有（見 `features/composer/composer.tsx` 檔頭），所以這顆 hook 掛在 App，不在 Composer 裡。
  */

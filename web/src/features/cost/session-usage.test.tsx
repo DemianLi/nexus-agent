@@ -6,7 +6,7 @@ import { axeViolations } from '@/test/axe';
 import { WithRightSidebar, memoryStorage } from '@/test/right-sidebar';
 
 /**
- * 頂列那顆「這條對話的用量」（#574）。什麼時候畫、字怎麼寫驗在 `shared/lib/usage-view.test.ts`；這裡只驗畫出來的。
+ * 頂列那顆「這條對話的用量」。什麼時候畫、字怎麼寫驗在 `shared/lib/usage-view.test.ts`；這裡只驗畫出來的。
  */
 
 beforeEach(() => vi.stubGlobal('localStorage', memoryStorage()));

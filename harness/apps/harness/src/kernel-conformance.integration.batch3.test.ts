@@ -14,8 +14,8 @@ import { manifest as telemetryManifest, plugin as telemetry } from '@nexus/plugi
 import { leafShapeOf } from '@nexus/sdk/v2';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { createCordisRoot } from './cordis-root.js';
-import type { CordisRoot } from './cordis-root.js';
+import { createLeafRoot } from './leaf-root.js';
+import type { LeafRoot } from './leaf-root.js';
 import { foldTurn } from './fixtures.js';
 import { BIN, Composition, until } from './kernel-composition-testkit.js';
 import { checkKernelConformance } from './kernel-conformance.js';
@@ -163,7 +163,7 @@ const opened: Paired[] = [];
 
 interface Booted {
   readonly composition: Composition;
-  readonly root: CordisRoot;
+  readonly root: LeafRoot;
   readonly client: PairClient;
   readonly logs: string[];
 }
@@ -306,8 +306,7 @@ async function boot(): Promise<
   Booted & { list(rows: string): ReturnType<typeof loadPluginConfig> }
 > {
   const composition = await Composition.start(kernelTreeDocument());
-  const root = createCordisRoot();
-  root.tree.hostKernel();
+  const root = createLeafRoot();
   const logs: string[] = [];
   const holder: { client?: PairClient } = {};
   const kernel = createKernelLeaf(

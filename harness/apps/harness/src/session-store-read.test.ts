@@ -23,6 +23,7 @@ import {
 } from '@nexus/core';
 import type { SessionEvent, StoredSessionHeader } from '@nexus/core';
 
+import { useCleanup } from './fixtures.js';
 import {
   createJsonlSessionStore,
   legacyTwoFilePathsIn,
@@ -41,6 +42,7 @@ import { useTempDirs } from './temp-dirs.testkit.js';
 let dir: string;
 
 const { tempDir } = useTempDirs();
+const { defer } = useCleanup();
 beforeEach(() => {
   dir = tempDir('nexus-store-read-');
 });
@@ -194,14 +196,11 @@ describe('list', () => {
     await written('held', 2);
     await appendFile(logOf('held'), '{"半行');
     const holder = await openJsonlSessionStore({ directory: dir }).resume('held');
-    try {
-      const before = await snapshot();
-      const { sessions } = await openJsonlSessionStore({ directory: dir }).list();
-      expect(sessions.map(({ header: h }) => h.id)).toEqual(['held']);
-      expect(await snapshot()).toEqual(before);
-    } finally {
-      await holder.stored.close();
-    }
+    defer(() => holder.stored.close());
+    const before = await snapshot();
+    const { sessions } = await openJsonlSessionStore({ directory: dir }).list();
+    expect(sessions.map(({ header: h }) => h.id)).toEqual(['held']);
+    expect(await snapshot()).toEqual(before);
   });
 });
 
@@ -210,14 +209,11 @@ describe("open(id, 'read')", () => {
     await written('held', 2);
     await appendFile(logOf('held'), '{"type":"turn/end","seq":');
     const holder = await openJsonlSessionStore({ directory: dir }).resume('held');
-    try {
-      const before = await snapshot();
-      const reader = await openJsonlSessionStore({ directory: dir }).open('held', 'read');
-      expect((await reader.read()).map((e) => e.seq)).toEqual([0, 1]);
-      expect(await snapshot()).toEqual(before);
-    } finally {
-      await holder.stored.close();
-    }
+    defer(() => holder.stored.close());
+    const before = await snapshot();
+    const reader = await openJsonlSessionStore({ directory: dir }).open('held', 'read');
+    expect((await reader.read()).map((e) => e.seq)).toEqual([0, 1]);
+    expect(await snapshot()).toEqual(before);
   });
 
   it('比這一版舊的舊兩檔：不遷移、不寫墓碑、不截尾巴，交出的 header 轉譯成這一版', async () => {

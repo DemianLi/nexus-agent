@@ -155,7 +155,7 @@ describe('沙箱升級（#1292）', () => {
   it('沒有描述（較舊的 server）：照一般核准卡畫，不在 web 拼字', () => {
     card(pending({ sandbox_permissions: 'workspace-write' }, ESCALATE));
     expect(screen.queryByTestId('approval-escalation')).toBeNull();
-    // 工具名由面板名稱列講（#3035），卡裡只有參數。
+    // 工具名由面板名稱列講，卡裡只有參數。
     expect(screen.queryByText(ESCALATE)).toBeNull();
     expect(screen.getByText(/"sandbox_permissions": "workspace-write"/)).toBeTruthy();
   });

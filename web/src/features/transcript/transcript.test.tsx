@@ -59,7 +59,7 @@ const say = (id: string, text: string) => delta(id, { type: 'text-delta', text }
 const bubbleIn = (entry: HTMLElement) => entry.querySelector('[data-slot=bubble]');
 const rowIn = (entry: HTMLElement) => within(entry).queryByTestId('reasoning-row');
 /**
- * 推理列是原生 `<details>`／`<summary>`（#1683），jsdom 認不出 summary 的角色：直接找元素。真實的角色與 expanded 由 guard 讀
+ * 推理列是原生 `<details>`／`<summary>`，jsdom 認不出 summary 的角色：直接找元素。真實的角色與 expanded 由 guard 讀
  * Chromium 的 AX 樹。
  */
 const summaryIn = (scope: HTMLElement) =>

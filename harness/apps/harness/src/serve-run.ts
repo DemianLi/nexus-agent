@@ -66,10 +66,12 @@ import {
   describePermissionNarrowing,
 } from './assembly-root.js';
 import type { WorkspaceRootOf } from './assembly-root.js';
-import { createCordisRoot, entryApprovalChannel } from './cordis-root.js';
-import type { CordisRoot, NexusAssembly } from './cordis-root.js';
+import { entryApprovalChannel } from './assembly-host.js';
+import type { AssemblyRoot } from './assembly-host.js';
+import type { NexusAssembly } from './cordis-root.js';
+import { createLeafRoot } from './leaf-root.js';
+import { LeafTree } from './leaf-tree.js';
 import { createServerLog } from './server-log.js';
-import { bridgeTreeLog } from './server-log-tree.js';
 import { createSkillCatalog } from './skill-catalog-wire.js';
 import type { ServerLog } from './server-log.js';
 import { turnFailedFields, turnFailedMessage } from './turn-failed-log.js';
@@ -208,7 +210,6 @@ import { resolveToolResultStashRoot, toolResultStashPlugin } from './settings/to
 import { toolTextPlugin } from './settings/tool-text.js';
 import { launchToolResultStashSweep } from './tool-result-stash-sweep.js';
 import { launchOrphanStagingSweeper } from './orphan-staging-sweep.js';
-import { cordisShutdownOwner } from './shutdown-owner.js';
 import { projectionFlushPlugin } from './settings/projection-flush.js';
 import { threadTitlePlugin } from './settings/thread-title.js';
 import { threadTitleLlmPlugin } from './settings/thread-title-llm.js';
@@ -689,7 +690,7 @@ export interface RunningServe {
   /** 對話行程模式（{@link RunServeOptions.conversation}）才有：控制面要問的那支 handler。 */
   readonly conversationHandler?: ControlledHandler;
   /** 對話行程模式帶了 {@link ConversationProcessMode.kernel} 才有：葉子薄層把那幾列掛進去的那棵樹。 */
-  readonly kernelTree?: CordisRoot['tree'];
+  readonly kernelTree?: LeafTree;
 }
 
 /**
@@ -852,24 +853,27 @@ export async function runServe(options: RunServeOptions): Promise<RunningServe |
     options.conversation === undefined
       ? await acquireHomeLock(resolveHarnessHome(env), options.homeLock)
       : { unavailable: '對話行程不拿 home 鎖' };
-  // **Cordis 根由這裡持有**（#1401）；它的 logger 是伺服器日誌的出口（#1534），所以**在第一行日誌之前**就要在：
-  // 樹的 context 是第一次叫才建（`plugin-tree.ts` 的 `context()`），這裡先叫。exporter 要讀完清單才知道設定，
-  // 晚掛上時先回放緩衝，所以排在它前面的幾行（home 鎖、代理、變更紀錄遷移）一樣印得出來；起不來的路徑掛出廠設定（`mountDefault`）。
+  // **根由這裡持有**（#1401）。Cordis 根的 logger 是伺服器日誌的出口（#1534），所以 `attachLog` **在第一行日誌之前**呼叫：
+  // exporter 要讀完清單才知道設定，晚掛上時先回放緩衝，所以排在它前面的幾行（home 鎖、代理、變更紀錄遷移）一樣印得出來；
+  // 起不來的路徑掛出廠設定（`mountDefault`）。
   // 預設答題管道由入口給（#1458 Q1 (c)）：serve 有人在（web 收得到問題），組裝時也不傳 `approvals`——同一個決定。
   // 「有沒有圍堵」也由入口給（#1491 Q4 (a)、#1774）：跟每條 thread 組裝時算的是同一支 `resolveWorkspaceRoot`、同一個 cwd，整台一份。可寫根不在這裡：逐條 thread。
-  let root: CordisRoot | undefined;
+  let root: AssemblyRoot | undefined;
   let serverLog: ServerLog | undefined;
   let started: RunningServe;
   try {
     // 行程級只留「有沒有圍堵」（#1774）：可寫根是逐條 thread 的，每條 thread 組裝時才依 thread 取。
     const contained = resolveWorkspaceRoot(invocation.workspace, cwd) !== undefined;
-    root = createCordisRoot({
+    const rootOptions = {
       channel: entryApprovalChannel(undefined),
       ...(contained && { contained }),
-    });
-    if (options.conversation?.kernel === true) root.tree.hostKernel({ bridgeLater: true });
+    };
+    root =
+      options.conversation?.kernel === true
+        ? createLeafRoot({ ...rootOptions, bridgeLater: true })
+        : (await import('./cordis-root.js')).createCordisRoot(rootOptions);
     serverLog = createServerLog(log);
-    bridgeTreeLog(await root.tree.context(), serverLog);
+    await root.attachLog(serverLog);
     if ('unavailable' in homeLock && options.conversation === undefined) {
       serverLog.serve.warn(
         `[home 鎖] 這個平台拿不到 home 鎖，不擋第二個 serve：${homeLock.unavailable}`,
@@ -911,7 +915,7 @@ async function startUnderHomeLock(
   env: Readonly<Record<string, string | undefined>>,
   cwd: string,
   serverLog: ServerLog,
-  root: CordisRoot,
+  root: AssemblyRoot,
 ): Promise<RunningServe> {
   // **真模型路徑的啟動環境：兩層 `.env`**（#730），排在讀清單與建密鑰之前：壞的 `.env` 與舊位置搬家訊息在
   // server 還沒起來的時候就講。沒帶 `--live` 不讀任何 `.env`。
@@ -991,7 +995,7 @@ async function startServer(
   invocation: ServeInvocation,
   liveLaunch: LiveLaunch | undefined,
   serverLogOut: ServerLog,
-  root: CordisRoot,
+  root: AssemblyRoot,
   mcpPool: McpConnectionPool,
   failureRecorder: FailureRecorder,
 ): Promise<RunningServe> {
@@ -1100,10 +1104,7 @@ async function startServer(
   // 歸根所有，server 不等它就開始服務；卸載根（`close()` 與起不來的那幾條路）時等它收斂。
   const stashConfig = startupSetting(plugins, toolResultStashPlugin);
   const stashRoot = resolveToolResultStashRoot(stashConfig, env);
-  const shutdownOwner =
-    options.conversation?.kernel === true
-      ? root.shutdown
-      : cordisShutdownOwner(await root.tree.context());
+  const shutdownOwner = await root.shutdownOwner();
   if (options.conversation === undefined) {
     launchToolResultStashSweep(shutdownOwner, stashRoot, stashConfig.cleanupPeriodDays, warn);
   }
@@ -2525,7 +2526,7 @@ async function startServer(
     warn,
     historyShadow,
     ...(options.conversation !== undefined && { conversationHandler: handler }),
-    ...(options.conversation?.kernel === true && root !== undefined && { kernelTree: root.tree }),
+    ...(root.tree instanceof LeafTree && { kernelTree: root.tree }),
     stopAdmission: () => {
       closing = true;
       servedHandler.stopAdmission();

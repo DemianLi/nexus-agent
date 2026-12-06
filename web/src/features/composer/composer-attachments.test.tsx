@@ -8,7 +8,7 @@ import { useDraftAttachments } from '@/features/attachments/use-draft-attachment
 import { axeViolations } from '@/test/axe';
 import { stubCmdkLayout } from '@/test/cmdk';
 
-/** 輸入框的草稿附件（#733）：四個入口（加入鈕、貼上、整頁拖放、附件列）都只在給了 `attachments` 時才有。 */
+/** 輸入框的草稿附件：四個入口（加入鈕、貼上、整頁拖放、附件列）都只在給了 `attachments` 時才有。 */
 
 beforeEach(() => {
   stubCmdkLayout();

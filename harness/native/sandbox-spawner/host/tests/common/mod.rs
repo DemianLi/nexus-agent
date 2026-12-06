@@ -1,5 +1,3 @@
-//! 整合測試共用的本機 HTTPS 伺服器、純 HTTP 伺服器與 CONNECT 代理。只用 std 與 rustls（ring），不需要別的相依；憑證是 `tests/fixtures/tls/` 的夾具。每支測試只用到其中一部分。
-
 #![allow(dead_code)]
 
 pub mod fake_mcp;
@@ -10,6 +8,12 @@ use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::{Duration, Instant};
+
+use nexus_host::mcp::bridge::{Bridge, Outcome};
+use nexus_host::proxy::ProxyPolicy;
+use nexus_host::tls::{client_config, http_client};
+use nexus_sandbox_spawner::sys::pollfd;
 
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
@@ -35,6 +39,28 @@ fn server_config() -> Arc<ServerConfig> {
             .with_single_cert(certs, key)
             .expect("伺服器憑證");
     Arc::new(config)
+}
+
+pub fn client() -> reqwest::Client {
+    let config = client_config(&fixture("ca-a.pem")).expect("根");
+    http_client(config, &ProxyPolicy::direct()).expect("客戶端")
+}
+
+/// 等喚醒 fd 可讀、取走結果，直到 `want` 挑中一則；其餘的（日誌等）丟掉。
+pub fn wait_for(bridge: &Bridge, want: impl Fn(&Outcome) -> bool) -> Outcome {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        for outcome in bridge.take() {
+            if want(&outcome) {
+                return outcome;
+            }
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        assert!(!left.is_zero(), "等不到結果");
+        let mut fd = pollfd(bridge.wake_fd(), libc::POLLIN);
+        // SAFETY: 指向這個 frame 上一個活著的 pollfd，nfds 是 1。
+        unsafe { libc::poll(&mut fd, 1, left.as_millis() as libc::c_int) };
+    }
 }
 
 /// 一個 HTTP 請求：請求行、標頭（名字小寫）與主體。

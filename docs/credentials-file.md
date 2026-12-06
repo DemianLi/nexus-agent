@@ -264,7 +264,7 @@ nexus 不寫這份檔：沒有設定頁，由管理者手動編輯。`harness/ap
 | serve | `true`，受管檔最優先 | `serve-run.ts:890`、`:975-979` |
 | plugin 試組 | `true` | `plugin-trial.ts:104-108` |
 | CLI | `false` | `cli.ts:977`、`:1214` |
-| eval | `false` | `eval/compare-cli.ts:156`、`eval/survey-cli.ts:171` |
+| eval | `false` | `eval/live-launch.ts:8` |
 | spike | `false` | `spike/cli.ts:24` |
 
 - `store: false` 時完全不碰這份檔：不 `stat`、不讀、不檢查，壞掉的檔也不擋（`:525`、`:542`）。

@@ -27,10 +27,12 @@ import type {
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { createNexusAgent } from './agent-factory.js';
-import { humanChannelPlugin } from './fixtures.js';
+import { humanChannelPlugin, useCleanup } from './fixtures.js';
 import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
+
+const { defer } = useCleanup();
 
 const ROOT_ID = 'tool-pipeline-root';
 
@@ -181,26 +183,23 @@ describe('有人聽但只是放行 ＝ 沒人聽', () => {
   it('五種結果（成功、拋錯、schema 違規、參數不合、未知工具）：日誌逐位元組相同', async () => {
     const bare = await assemble(FIVE, [toolsPlugin]);
     const listened = await assemble(FIVE, [toolsPlugin, passThroughPlugin]);
-    try {
-      await bare.agent.invoke(toAgentInvocation('跑。'), bare.config);
-      await listened.agent.invoke(toAgentInvocation('跑。'), listened.config);
-      const expected = resultDigest(bare.root());
-      // 先確認這一組真的有料：五顆、有成功有失敗、有碼。
-      expect(expected).toHaveLength(5);
-      expect(expected).toContainEqual(
-        expect.objectContaining({
-          name: 'nope',
-          error: { name: 'ToolNotFoundError', code: 'UNKNOWN_TOOL' },
-        }),
-      );
-      expect(expected).toContainEqual(
-        expect.objectContaining({ name: 'echo', isError: false, text: '回聲：嗨' }),
-      );
-      expect(resultDigest(listened.root())).toEqual(expected);
-    } finally {
-      await bare.close();
-      await listened.close();
-    }
+    defer(() => listened.close());
+    defer(() => bare.close());
+    await bare.agent.invoke(toAgentInvocation('跑。'), bare.config);
+    await listened.agent.invoke(toAgentInvocation('跑。'), listened.config);
+    const expected = resultDigest(bare.root());
+    // 先確認這一組真的有料：五顆、有成功有失敗、有碼。
+    expect(expected).toHaveLength(5);
+    expect(expected).toContainEqual(
+      expect.objectContaining({
+        name: 'nope',
+        error: { name: 'ToolNotFoundError', code: 'UNKNOWN_TOOL' },
+      }),
+    );
+    expect(expected).toContainEqual(
+      expect.objectContaining({ name: 'echo', isError: false, text: '回聲：嗨' }),
+    );
+    expect(resultDigest(listened.root())).toEqual(expected);
   });
 });
 
@@ -223,16 +222,13 @@ describe('拒絕在問人之前', () => {
       [{ content: '動手。', toolCalls: [{ name: 'danger', args: {} }] }, ...done],
       [toolsPlugin, gatePlugin, deny],
     );
-    try {
-      const out = await run.agent.invoke(toAgentInvocation('跑。'), run.config);
-      expect((out as { __interrupt__?: unknown }).__interrupt__).toBeUndefined();
-      expect(dangerRuns.count).toBe(0);
-      expect(resultDigest(run.root())).toEqual([
-        { name: 'danger', isError: true, text: 'Error: 這裡不准動手' },
-      ]);
-    } finally {
-      await run.close();
-    }
+    defer(() => run.close());
+    const out = await run.agent.invoke(toAgentInvocation('跑。'), run.config);
+    expect((out as { __interrupt__?: unknown }).__interrupt__).toBeUndefined();
+    expect(dangerRuns.count).toBe(0);
+    expect(resultDigest(run.root())).toEqual([
+      { name: 'danger', isError: true, text: 'Error: 這裡不准動手' },
+    ]);
   });
 
   it('對照：沒有人拒絕時，同一顆 `danger` 照舊停在核准卡（核准沒被動到）', async () => {
@@ -240,12 +236,9 @@ describe('拒絕在問人之前', () => {
       [{ content: '動手。', toolCalls: [{ name: 'danger', args: {} }] }, ...done],
       [toolsPlugin, gatePlugin, passThroughPlugin],
     );
-    try {
-      const out = await run.agent.invoke(toAgentInvocation('跑。'), run.config);
-      expect((out as { __interrupt__?: unknown }).__interrupt__).toBeDefined();
-    } finally {
-      await run.close();
-    }
+    defer(() => run.close());
+    const out = await run.agent.invoke(toAgentInvocation('跑。'), run.config);
+    expect((out as { __interrupt__?: unknown }).__interrupt__).toBeDefined();
   });
 });
 
@@ -274,16 +267,13 @@ describe('呼叫者身分與 tools/result', () => {
       ],
       [toolsPlugin, workerPlugin, observer],
     );
-    try {
-      await run.agent.invoke(toAgentInvocation('跑。'), run.config);
-      const byName = new Map(seen.map((each) => [each.exec.name, each]));
-      expect(byName.get('task')?.exec.agent).toEqual({ kind: 'root' });
-      const echo = byName.get('echo');
-      expect(echo?.exec.agent?.kind).toBe('subagent');
-      expect(echo?.result).toMatchObject({ kind: 'message', content: '回聲：子', isError: false });
-    } finally {
-      await run.close();
-    }
+    defer(() => run.close());
+    await run.agent.invoke(toAgentInvocation('跑。'), run.config);
+    const byName = new Map(seen.map((each) => [each.exec.name, each]));
+    expect(byName.get('task')?.exec.agent).toEqual({ kind: 'root' });
+    const echo = byName.get('echo');
+    expect(echo?.exec.agent?.kind).toBe('subagent');
+    expect(echo?.result).toMatchObject({ kind: 'message', content: '回聲：子', isError: false });
   });
 
   it('`tools/result` 的監聽者拋錯：結果與日誌不變，其他監聽者照跑', async () => {

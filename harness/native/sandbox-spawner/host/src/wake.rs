@@ -106,13 +106,10 @@ impl Waker {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nexus_sandbox_spawner::sys::pollfd;
 
     fn readable(fd: RawFd) -> bool {
-        let mut p = libc::pollfd {
-            fd,
-            events: libc::POLLIN,
-            revents: 0,
-        };
+        let mut p = pollfd(fd, libc::POLLIN);
         // SAFETY: 一個 pollfd，不等。
         unsafe { libc::poll(&mut p, 1, 0) == 1 }
     }

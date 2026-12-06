@@ -1,6 +1,6 @@
 /**
  * `@nexus/plugin-permission-presets`——把「沙箱模式」與「核准政策」兩顆旋鈕捆成使用者看得懂的具名組合，並且是切換它們的**唯一入口**
- * `/permission`（[#437](https://github.com/DemianLi/nexus-agent/issues/437)）。
+ * `/permission`。
  *
  * ## 照 dsh 的什麼
  *
@@ -8,7 +8,7 @@
  *
  * - **它只管「選哪一組」。** 切換時先記 `permission/preset`（使用者的意圖），再只寫**真的不同**的那顆旋鈕的事件；淨變化為零什麼都不寫。
  *   **狀態以日誌為準**（#1491 Q1 (a)，dsh 同）：現在的旋鈕從 root 日誌折出來，切換就是對 root 日誌 append；兩顆控制器跟著 root 日誌走
- *   （#1494），閘門與 fence 照舊逐次讀各自的控制器，不讀這一組的快照。
+ * 閘門與 fence 照舊逐次讀各自的控制器，不讀這一組的快照。
  * - **現在是哪一組是推導出來的**（{@link derivePreset}）：實際值對上哪一組就是哪一組，對不上是 `custom`；日誌上最後一顆 `permission/preset`
  *   只在兩組捆著同樣的值時分勝負。
  * - **`permissions` 投影只推現在的值**（`{ currentValue }`），目錄（`permission.catalog`）dsh 整台共用，我們逐條 thread 回（偏離 7）。
@@ -148,8 +148,7 @@ function knobsText(table: PresetTable, name: string): string {
  * 子代理日誌上**這一次接上時**才寫下的委派沙箱那一格。
  *
  * 往回找最後一顆 `sandbox/mode { source: 'delegation' }`，**找到 `session/end-seed` 就停**：那一顆之前的事件是上一個行程寫的（背景子代理冷復活時
- * seed 進來的舊事件，#1491 R2）。以前的程式讀 `sandbox.delegatedMode`（ALS）：復活不在委派裡，所以是 `undefined`、不寫組名；這裡照樣——
- * 這一次接上時 sandbox-policy 的參與者只在委派當下（ALS 有值）才寫那一顆，復活時不寫，所以 end-seed 之後沒有，回 `undefined`。
+ * seed 進來的舊事件）。這一次接上時 sandbox-policy 的參與者只在委派當下（ALS 有值）才寫那一顆，復活時不寫，所以 end-seed 之後沒有，回 `undefined`。
  */
 function delegatedSandboxOf(events: readonly SessionEvent[]): SandboxMode | undefined {
   for (let at = events.length - 1; at >= 0; at -= 1) {

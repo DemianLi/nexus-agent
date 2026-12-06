@@ -26,7 +26,14 @@ import { z } from 'zod';
 
 import { PrunedMemorySaver } from './pruned-memory-saver.js';
 import { createNexusAgent } from './agent-factory.js';
-import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH, until, gate } from './fixtures.js';
+import {
+  emptyCommandPoint,
+  loopbackRequest,
+  TEST_BROWSER_AUTH,
+  until,
+  gate,
+  useCleanup,
+} from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
@@ -35,6 +42,8 @@ import { createWireHandler } from './wire-handler.js';
 import type { WireHandler } from './wire-handler.js';
 import { composeAttachSessions } from './session-attach.js';
 import { fakePumpAgent, interruptFrame } from './fake-agent.fixture.js';
+
+const { defer, track } = useCleanup();
 
 /** 工具跑到哪裡了——「跑沒跑」的答案在這裡，不在回傳的措辭上。 */
 interface Probe {
@@ -167,192 +176,172 @@ function promptText(model: ScriptedChatModel, call: number): string {
 
 describe('真的組裝：排著的第二句撞上第一輪的核准點', () => {
   it('核准：第二句停住，核准後 danger 真的跑、第一輪收尾，第二句才開一輪', async () => {
-    const run = await assemble();
-    try {
-      const { second } = await run.stopWithQueued();
+    const run = track(await assemble());
+    const { second } = await run.stopWithQueued();
 
-      // 停住：核准卡照常出現，第二句沒有開跑，但算「還在飛」。
-      expect(run.pump.awaitingInput).toBe(true);
-      expect(run.pump.running).toBe(true);
-      expect(run.marks()).toEqual(['start:message:第一句', 'end']);
-      expect(run.model.prompts).toHaveLength(2);
-      expect(run.probe.danger).toBe(0);
+    // 停住：核准卡照常出現，第二句沒有開跑，但算「還在飛」。
+    expect(run.pump.awaitingInput).toBe(true);
+    expect(run.pump.running).toBe(true);
+    expect(run.marks()).toEqual(['start:message:第一句', 'end']);
+    expect(run.model.prompts).toHaveLength(2);
+    expect(run.probe.danger).toBe(0);
 
-      const [pending] = run.pump.pendings;
-      await run.pump.submit({
-        kind: 'resume',
-        interruptId: pending!.interruptId,
-        response: { decisions: [{ type: 'approve' }] },
-      });
-      await second;
-      await run.pump.whenIdle();
+    const [pending] = run.pump.pendings;
+    await run.pump.submit({
+      kind: 'resume',
+      interruptId: pending!.interruptId,
+      response: { decisions: [{ type: 'approve' }] },
+    });
+    await second;
+    await run.pump.whenIdle();
 
-      expect(run.probe.danger).toBe(1);
-      expect(run.marks()).toEqual([
-        'start:message:第一句',
-        'end',
-        'start:resume',
-        'end',
-        'start:message:第二句',
-        'end',
-      ]);
-      // 第二句那一輪（第 4 次模型呼叫）讀到的是 danger 的真結果，不是基座補的那句。
-      const seen = promptText(run.model, 3);
-      expect(seen).toContain('第二句');
-      expect(seen).toContain(DANGER_DONE);
-      expect(seen).not.toContain(ANOTHER_MESSAGE);
-      expect(run.pump.awaitingInput).toBe(false);
-      expect(run.pump.running).toBe(false);
-    } finally {
-      await run.close();
-    }
+    expect(run.probe.danger).toBe(1);
+    expect(run.marks()).toEqual([
+      'start:message:第一句',
+      'end',
+      'start:resume',
+      'end',
+      'start:message:第二句',
+      'end',
+    ]);
+    // 第二句那一輪（第 4 次模型呼叫）讀到的是 danger 的真結果，不是基座補的那句。
+    const seen = promptText(run.model, 3);
+    expect(seen).toContain('第二句');
+    expect(seen).toContain(DANGER_DONE);
+    expect(seen).not.toContain(ANOTHER_MESSAGE);
+    expect(run.pump.awaitingInput).toBe(false);
+    expect(run.pump.running).toBe(false);
   }, 20000);
 
   it('拒絕：第二句在那一輪收掉之後才跑，danger 沒跑', async () => {
-    const run = await assemble();
-    try {
-      const { second } = await run.stopWithQueued();
-      const [pending] = run.pump.pendings;
-      await run.pump.submit({
-        kind: 'resume',
-        interruptId: pending!.interruptId,
-        response: { decisions: [{ type: 'reject' }] },
-      });
-      await second;
-      await run.pump.whenIdle();
+    const run = track(await assemble());
+    const { second } = await run.stopWithQueued();
+    const [pending] = run.pump.pendings;
+    await run.pump.submit({
+      kind: 'resume',
+      interruptId: pending!.interruptId,
+      response: { decisions: [{ type: 'reject' }] },
+    });
+    await second;
+    await run.pump.whenIdle();
 
-      expect(run.probe.danger).toBe(0);
-      expect(run.marks()).toEqual([
-        'start:message:第一句',
-        'end',
-        'start:resume',
-        'end',
-        'start:message:第二句',
-        'end',
-      ]);
-      const seen = promptText(run.model, 3);
-      expect(seen).toContain('第二句');
-      expect(seen).not.toContain(ANOTHER_MESSAGE);
-      expect(run.pump.awaitingInput).toBe(false);
-    } finally {
-      await run.close();
-    }
+    expect(run.probe.danger).toBe(0);
+    expect(run.marks()).toEqual([
+      'start:message:第一句',
+      'end',
+      'start:resume',
+      'end',
+      'start:message:第二句',
+      'end',
+    ]);
+    const seen = promptText(run.model, 3);
+    expect(seen).toContain('第二句');
+    expect(seen).not.toContain(ANOTHER_MESSAGE);
+    expect(run.pump.awaitingInput).toBe(false);
   }, 20000);
 
   it('收回（按停止）：第二句停住（#637 的 Q2）；下一次送出才跑，模型讀到的是收回的原句', async () => {
-    const run = await assemble([
-      SCRIPT[0]!,
-      SCRIPT[1]!,
-      { content: '第二句的回覆。' },
-      { content: '第三句的回覆。' },
-      { content: '備用。' },
+    const run = track(
+      await assemble([
+        SCRIPT[0]!,
+        SCRIPT[1]!,
+        { content: '第二句的回覆。' },
+        { content: '第三句的回覆。' },
+        { content: '備用。' },
+      ]),
+    );
+    const { second } = await run.stopWithQueued();
+    expect(run.pump.cancel()).toBe('withdrawn');
+    await run.pump.whenIdle();
+
+    expect(run.probe.danger).toBe(0);
+    expect(run.marks()).toEqual(['start:message:第一句', 'end', 'start:resume', 'end']);
+    expect(run.pump.running).toBe(false);
+    expect(run.pump.awaitingInput).toBe(false);
+
+    const third = run.pump.submit({ kind: 'message', text: '第三句' });
+    await Promise.all([second, third]);
+    await run.pump.whenIdle();
+    expect(run.marks()).toEqual([
+      'start:message:第一句',
+      'end',
+      'start:resume',
+      'end',
+      'start:message:第二句',
+      'end',
+      'start:message:第三句',
+      'end',
     ]);
-    try {
-      const { second } = await run.stopWithQueued();
-      expect(run.pump.cancel()).toBe('withdrawn');
-      await run.pump.whenIdle();
-
-      expect(run.probe.danger).toBe(0);
-      expect(run.marks()).toEqual(['start:message:第一句', 'end', 'start:resume', 'end']);
-      expect(run.pump.running).toBe(false);
-      expect(run.pump.awaitingInput).toBe(false);
-
-      const third = run.pump.submit({ kind: 'message', text: '第三句' });
-      await Promise.all([second, third]);
-      await run.pump.whenIdle();
-      expect(run.marks()).toEqual([
-        'start:message:第一句',
-        'end',
-        'start:resume',
-        'end',
-        'start:message:第二句',
-        'end',
-        'start:message:第三句',
-        'end',
-      ]);
-      const seen = promptText(run.model, 2);
-      expect(seen).toContain('第二句');
-      expect(seen).toContain(TOOL_ABORTED_BEFORE_DISPATCH_TEXT);
-      expect(seen).not.toContain(ANOTHER_MESSAGE);
-    } finally {
-      await run.close();
-    }
+    const seen = promptText(run.model, 2);
+    expect(seen).toContain('第二句');
+    expect(seen).toContain(TOOL_ABORTED_BEFORE_DISPATCH_TEXT);
+    expect(seen).not.toContain(ANOTHER_MESSAGE);
   }, 20000);
 
   it('同一輪兩顆中斷只答一顆：第二句仍然停住，兩顆都答完才跑', async () => {
-    const run = await assemble([
-      SCRIPT[0]!,
-      {
-        content: '兩個危險的。',
-        toolCalls: [
-          { name: 'danger', args: {} },
-          { name: 'danger_two', args: {} },
-        ],
-      },
-      { content: '第一輪收尾。' },
-      { content: '第二句的回覆。' },
-      { content: '備用。' },
-    ]);
-    try {
-      const { second } = await run.stopWithQueued();
-      expect(run.pump.pendings).toHaveLength(2);
-      const [one, two] = run.pump.pendings;
+    const run = track(
+      await assemble([
+        SCRIPT[0]!,
+        {
+          content: '兩個危險的。',
+          toolCalls: [
+            { name: 'danger', args: {} },
+            { name: 'danger_two', args: {} },
+          ],
+        },
+        { content: '第一輪收尾。' },
+        { content: '第二句的回覆。' },
+        { content: '備用。' },
+      ]),
+    );
+    const { second } = await run.stopWithQueued();
+    expect(run.pump.pendings).toHaveLength(2);
+    const [one, two] = run.pump.pendings;
 
-      await run.pump.submit({
-        kind: 'resume',
-        interruptId: one!.interruptId,
-        response: { decisions: [{ type: 'approve' }] },
-      });
-      await run.pump.whenIdle();
-      expect(run.pump.awaitingInput).toBe(true);
-      expect(run.pump.running).toBe(true);
-      expect(run.marks().filter((mark) => mark === 'start:message:第二句')).toEqual([]);
+    await run.pump.submit({
+      kind: 'resume',
+      interruptId: one!.interruptId,
+      response: { decisions: [{ type: 'approve' }] },
+    });
+    await run.pump.whenIdle();
+    expect(run.pump.awaitingInput).toBe(true);
+    expect(run.pump.running).toBe(true);
+    expect(run.marks().filter((mark) => mark === 'start:message:第二句')).toEqual([]);
 
-      await run.pump.submit({
-        kind: 'resume',
-        interruptId: two!.interruptId,
-        response: { decisions: [{ type: 'approve' }] },
-      });
-      await second;
-      await run.pump.whenIdle();
-      expect(run.probe.danger).toBe(2);
-      expect(run.marks().slice(-2)).toEqual(['start:message:第二句', 'end']);
-      expect(run.pump.awaitingInput).toBe(false);
-    } finally {
-      await run.close();
-    }
+    await run.pump.submit({
+      kind: 'resume',
+      interruptId: two!.interruptId,
+      response: { decisions: [{ type: 'approve' }] },
+    });
+    await second;
+    await run.pump.whenIdle();
+    expect(run.probe.danger).toBe(2);
+    expect(run.marks().slice(-2)).toEqual(['start:message:第二句', 'end']);
+    expect(run.pump.awaitingInput).toBe(false);
   }, 20000);
 
   it('停住時收線：排著的那句有結果、不再算在飛，也不會變成沒人接的 rejection', async () => {
-    const run = await assemble();
-    try {
-      const { second } = await run.stopWithQueued();
-      run.pump.close();
-      await expect(second).rejects.toThrow('這條 thread 已經收掉了');
-      expect(run.pump.running).toBe(false);
-      await run.pump.whenIdle();
-      expect(run.marks()).toEqual(['start:message:第一句', 'end']);
-    } finally {
-      await run.close();
-    }
+    const run = track(await assemble());
+    const { second } = await run.stopWithQueued();
+    run.pump.close();
+    await expect(second).rejects.toThrow('這條 thread 已經收掉了');
+    expect(run.pump.running).toBe(false);
+    await run.pump.whenIdle();
+    expect(run.marks()).toEqual(['start:message:第一句', 'end']);
   }, 20000);
   it('收線時還沒停住、之後才撞上核准點：排著的那句照樣收掉', async () => {
-    const run = await assemble();
-    try {
-      const first = run.pump.submit({ kind: 'message', text: '第一句' });
-      await poll(() => run.probe.slowStarted === 1);
-      const second = run.pump.submit({ kind: 'message', text: '第二句' });
-      // 收線的這一刻中斷還沒掛上，第二句還排得到。
-      expect(run.pump.awaitingInput).toBe(false);
-      run.pump.close();
-      await first;
-      expect(run.pump.awaitingInput).toBe(true);
-      await expect(second).rejects.toThrow('這條 thread 已經收掉了');
-      expect(run.pump.running).toBe(false);
-      expect(run.marks()).toEqual(['start:message:第一句', 'end']);
-    } finally {
-      await run.close();
-    }
+    const run = track(await assemble());
+    const first = run.pump.submit({ kind: 'message', text: '第一句' });
+    await poll(() => run.probe.slowStarted === 1);
+    const second = run.pump.submit({ kind: 'message', text: '第二句' });
+    // 收線的這一刻中斷還沒掛上，第二句還排得到。
+    expect(run.pump.awaitingInput).toBe(false);
+    run.pump.close();
+    await first;
+    expect(run.pump.awaitingInput).toBe(true);
+    await expect(second).rejects.toThrow('這條 thread 已經收掉了');
+    expect(run.pump.running).toBe(false);
+    expect(run.marks()).toEqual(['start:message:第一句', 'end']);
   }, 20000);
 });
 
@@ -396,26 +385,23 @@ describe('送達的先後：假的 agent 排', () => {
   it('第一輪還在收尾時就答了：答覆排在第二句後面，照樣先跑', async () => {
     const tail = gate();
     const pump = new ThreadPump(scriptedAgent([{ interrupt: 'i1', hold: tail.opened }]), 'race');
-    try {
-      const first = pump.submit({ kind: 'message', text: '第一句' });
-      const second = pump.submit({ kind: 'message', text: '第二句' });
-      await poll(() => pump.awaitingInput);
-      // 第一輪還沒收尾，答覆就到了——它排在第二句後面。
-      const answer = pump.submit(approve('i1'));
-      tail.open();
-      await Promise.all([first, second, answer]);
-      await pump.whenIdle();
-      expect(turnMarks(pump.sessionLog.events)).toEqual([
-        'start:message:第一句',
-        'end',
-        'start:resume',
-        'end',
-        'start:message:第二句',
-        'end',
-      ]);
-    } finally {
-      pump.close();
-    }
+    defer(() => void pump.close());
+    const first = pump.submit({ kind: 'message', text: '第一句' });
+    const second = pump.submit({ kind: 'message', text: '第二句' });
+    await poll(() => pump.awaitingInput);
+    // 第一輪還沒收尾，答覆就到了——它排在第二句後面。
+    const answer = pump.submit(approve('i1'));
+    tail.open();
+    await Promise.all([first, second, answer]);
+    await pump.whenIdle();
+    expect(turnMarks(pump.sessionLog.events)).toEqual([
+      'start:message:第一句',
+      'end',
+      'start:resume',
+      'end',
+      'start:message:第二句',
+      'end',
+    ]);
   });
 
   it('停住的照 FIFO：答覆那一輪跑著時又送的一句，排在停住的那幾句後面', async () => {
@@ -424,36 +410,31 @@ describe('送達的先後：假的 agent 排', () => {
       scriptedAgent([{ interrupt: 'i1' }, { hold: resumeHold.opened }]),
       'fifo',
     );
-    try {
-      await pump.submit({ kind: 'message', text: 'A' });
-      // 停在核准點時送的 B、C：上行照收（#637 的 Q4），pump 停住它們等答完。
-      const parked = [
-        pump.submit({ kind: 'message', text: 'B' }),
-        pump.submit({ kind: 'message', text: 'C' }),
-      ];
-      await poll(() => pump.running);
-      expect(turnMarks(pump.sessionLog.events)).toEqual(['start:message:A', 'end']);
+    defer(() => void pump.close());
+    await pump.submit({ kind: 'message', text: 'A' });
+    // 停在核准點時送的 B、C：上行照收（#637 的 Q4），pump 停住它們等答完。
+    const parked = [
+      pump.submit({ kind: 'message', text: 'B' }),
+      pump.submit({ kind: 'message', text: 'C' }),
+    ];
+    await poll(() => pump.running);
+    expect(turnMarks(pump.sessionLog.events)).toEqual(['start:message:A', 'end']);
 
-      const answer = pump.submit(approve('i1'));
-      await poll(() => turnMarks(pump.sessionLog.events).includes('start:resume'));
-      // 答覆那一輪跑著：已經沒有掛著的中斷，上行收得下這一句。
-      expect(pump.awaitingInput).toBe(false);
-      const late = pump.submit({ kind: 'message', text: 'D' });
-      resumeHold.open();
-      await Promise.all([answer, late, ...parked]);
-      await pump.whenIdle();
-      expect(turnMarks(pump.sessionLog.events).filter((mark) => mark.startsWith('start:'))).toEqual(
-        [
-          'start:message:A',
-          'start:resume',
-          'start:message:B',
-          'start:message:C',
-          'start:message:D',
-        ],
-      );
-    } finally {
-      pump.close();
-    }
+    const answer = pump.submit(approve('i1'));
+    await poll(() => turnMarks(pump.sessionLog.events).includes('start:resume'));
+    // 答覆那一輪跑著：已經沒有掛著的中斷，上行收得下這一句。
+    expect(pump.awaitingInput).toBe(false);
+    const late = pump.submit({ kind: 'message', text: 'D' });
+    resumeHold.open();
+    await Promise.all([answer, late, ...parked]);
+    await pump.whenIdle();
+    expect(turnMarks(pump.sessionLog.events).filter((mark) => mark.startsWith('start:'))).toEqual([
+      'start:message:A',
+      'start:resume',
+      'start:message:B',
+      'start:message:C',
+      'start:message:D',
+    ]);
   });
 });
 
