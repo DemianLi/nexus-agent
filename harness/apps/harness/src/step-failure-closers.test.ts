@@ -1,5 +1,5 @@
 /**
- * 一輪失敗時，當場替沒配到結果的工具呼叫補錯誤結果（[#2029](https://github.com/DemianLi/nexus-agent/issues/2029)）。
+ * 一輪失敗時，當場替沒配到結果的工具呼叫補錯誤結果。
  *
  * 真的 `createNexusAgent`＋真的 `ThreadPump`，掛上 core 的跨筆關係檢查。失敗用遞迴上限造：上限 4 剛好撞在模型那一步之後、
  * 工具那一步之前，日誌上有一則帶兩顆呼叫的 `assistant/message`，兩顆都還沒記 `tool/call`（量過：上限 3 撞在模型呼叫之前，5、6 撞在工具跑完之後）。

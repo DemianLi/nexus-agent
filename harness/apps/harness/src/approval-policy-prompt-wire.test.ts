@@ -1,5 +1,5 @@
 /**
- * **模型讀得到這個 session 的核准政策**——[#1986](https://github.com/DemianLi/nexus-agent/issues/1986) 的驗收。
+ * **模型讀得到這個 session 的核准政策**。
  *
  * 句子由閘門用的同一組事實推（`@nexus/core` 的 `approvalPolicySentence`），這裡量的是組裝出來的結果：
  *

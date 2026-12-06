@@ -1,5 +1,5 @@
 /**
- * 只在測試用的 `v2` 插件（[#3462](https://github.com/DemianLi/nexus-agent/issues/3462)）：`sessionDurability` 是選配依賴，
+ * 只在測試用的 `v2` 插件：`sessionDurability` 是選配依賴，
  * 每次掛上記下拿到沒有。
  *
  * @module

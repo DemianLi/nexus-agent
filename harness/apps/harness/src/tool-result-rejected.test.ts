@@ -1,5 +1,5 @@
 /**
- * **工具結果記不進日誌：這一步失敗，卡收成 failed＋`TOOL_OUTCOME_UNKNOWN`**（[#1665](https://github.com/DemianLi/nexus-agent/issues/1665)）。
+ * **工具結果記不進日誌：這一步失敗，卡收成 failed＋`TOOL_OUTCOME_UNKNOWN`**。
  *
  * `containment.test.ts` 證的是 middleware 那一層會補一顆合成的錯誤結果再拋原錯。這一份走完整條：腳本模型 →
  * `createNexusAgent`（圍堵記工具事件）→ `ThreadPump`（日誌、工具卡）→ `@nexus/wire` 的折疊器，證那個錯真的讓這一輪失敗，

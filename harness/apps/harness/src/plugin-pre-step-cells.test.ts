@@ -1,5 +1,5 @@
 /**
- * 四位 pre-step listener 的 `beforeAgent`（#2416）：宿主替每位建的那一顆登記了一步（`@nexus/core` 的 `createHookStepMiddleware`），
+ * 四位 pre-step listener 的 `beforeAgent`：宿主替每位建的那一顆登記了一步（`@nexus/core` 的 `createHookStepMiddleware`），
  * `native` 下 root、前景與背景子代理都由 native 在原位直接呼叫那一步、不經那顆的 hook；`langgraph` 全部經 hook。
  *
  * 計數掛在登記上：宿主經 `@nexus/core` 造的每一顆（core 自己造的不經這個 mock），登記的那一步包一個計數，那顆的 hook 再包一層 `AsyncLocalStorage`，經 hook 進來的叫用落在

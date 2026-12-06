@@ -1,6 +1,5 @@
 /**
- * 續接遷移時舊 header 換成墓碑（[#1594](https://github.com/DemianLi/nexus-agent/issues/1594) ③）、日誌本文走穩定快照讀
- * （[#1509](https://github.com/DemianLi/nexus-agent/issues/1509)）。
+ * 續接遷移時舊 header 換成墓碑、日誌本文走穩定快照讀。
  *
  * 舊路徑的 header 從不就地覆寫：已經是墓碑就整步不碰；舊兩檔遷成世代檔時，新世代落定（`link`＋會話目錄 `fsync`）之後才把舊
  * header 換成墓碑，換法是暫存檔＋`fsync`＋`rename`＋目錄 `fsync`，然後才交把手、開世代檔續寫。換到一半失敗，舊 header 原樣，
@@ -31,7 +30,7 @@ interface Injection {
   directorySyncEio: string | undefined;
   /** `directorySyncEio` 等到第一次 `rename` 之後才生效。 */
   directorySyncAfterRename: boolean;
-  /** 舊實作的路徑：就地 `writeFile(<header>)` 先寫一半再拋 ENOSPC。新實作不會走到，掛著是為了讓改回就地覆寫時 header 真的變壞。 */
+  /** 就地 `writeFile(<header>)` 先寫一半再拋 ENOSPC。正常路徑不會走到，掛著是為了讓改成就地覆寫時 header 真的變壞。 */
   partialHeaderWrite: boolean;
   /** `rename` 拋這個碼（`times` 次後恢復）；`Infinity` 是永遠。 */
   renameFails: { code: string; times: number } | undefined;

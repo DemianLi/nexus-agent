@@ -1,12 +1,12 @@
 /**
- * **子代理個別設定走完產品路徑**——[#328](https://github.com/DemianLi/nexus-agent/issues/328) 第 3 項的驗收。規則本身的單元測試在
+ * **子代理個別設定走完產品路徑**。規則本身的單元測試在
  * `subagent-model-selection.test.ts`（路由合併）、`subagent-definition.test.ts`（註冊驗證）與 core 的 `model-selection.test.ts`。
  *
  * 組裝走 `createCliAgent({ live: true })`，模型是真的 `ChatOpenAI`，對手方是本機的假 Chat Completions 端點，量到的是**真的會送上線的
  * 請求本體**：每一次請求打到哪顆模型、是 root 還是子代理打的（用子代理自己的 system prompt 分辨）。
  *
  * 要回答的幾件事：
- * - 沒設定的子代理沿用會話**此刻**的選擇——會話換了模型之後派前景子代理，請求打到新模型（PM 2026-10-09 C）。
+ * - 沒設定的子代理沿用會話**此刻**的選擇——會話換了模型之後派前景子代理，請求打到新模型。
  * - 定義釘的 `model` 勝過會話的選擇；`maxTurns` 真的擋下第 n+1 次叫模型。
  * - 背景子代理在**委派那一刻**定了模型，之後使用者換模型不影響已經派出去的。
  *
@@ -38,7 +38,6 @@ interface Seen {
   readonly nth: number;
   /** 這次請求訊息串裡最後一則工具結果的文字（沒有是 `undefined`）。 */
   readonly toolResult?: string;
-  /** 整個請求本體。 */
   readonly body: string;
 }
 

@@ -1,5 +1,5 @@
 /**
- * #2352 的六顆 `NexusTool` 插件經 `langChainToolOf` 轉出來之後，送上線的工具定義、驗證與拒絕的結果，
+ * 六顆 `NexusTool` 插件經 `langChainToolOf` 轉出來之後，送上線的工具定義、驗證與拒絕的結果，
  * 與 `nexus-tool-migration.baseline.json` 逐字相同。
  *
  * 對照組在 `develop` `76db1d8e`（這幾顆還是 LangChain 工具時）以 `K3B_RECORD=1` 錄的，當時轉接器在 `./nexus-tool-adapter.js`。

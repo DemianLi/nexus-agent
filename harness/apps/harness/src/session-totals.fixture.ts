@@ -1,5 +1,5 @@
 /**
- * 會話累計（[#3356](https://github.com/DemianLi/nexus-agent/issues/3356)）的測試用組裝：手搭 `createNexusAgent`、直接建
+ * 會話累計的測試用組裝：手搭 `createNexusAgent`、直接建
  * `ThreadPump` 與直接呼叫 `historyPage` 的測試不走 `assembly-root.ts`，要自己帶上宿主註冊的兩個單元（`session-totals-host.ts`）。
  *
  * **不能出現在任何產品路徑上**，同 `token-meter.fixture.ts`。

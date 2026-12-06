@@ -1,5 +1,5 @@
 /**
- * 對話行程的控制面（[#2338](https://github.com/DemianLi/nexus-agent/issues/2338)）：假的 handler、PassThrough 當 stdin／stdout，
+ * 對話行程的控制面：假的 handler、PassThrough 當 stdin／stdout，
  * 監督行程那一側用 `supervisor-protocol.ts` 的編解碼。接真 handler 的閒置條件在 `conversation-idle.test.ts`。
  */
 

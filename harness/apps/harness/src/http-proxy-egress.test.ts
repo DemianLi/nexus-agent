@@ -1,5 +1,5 @@
 /**
- * 對外代理走真的入口（[#746](https://github.com/DemianLi/nexus-agent/issues/746)）。
+ * 對外代理走真的入口。
  *
  * 政策與安裝本身的單元測試在 `@nexus/core` 的 `http-proxy/`；這裡量的是**產品路徑**：`runCli`、`runServe` 真的把
  * 代理裝上去，模型的請求真的到得了假代理。全部零憑證、零外部連線：目標是 `.invalid` 主機（永遠解析不到，

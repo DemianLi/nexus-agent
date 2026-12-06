@@ -1,5 +1,5 @@
 /**
- * 插件照抄的預算（[#2777](https://github.com/DemianLi/nexus-agent/issues/2777)）跟 `@nexus/core` 的預算表釘成相等：插件不能 import core，
+ * 插件照抄的預算跟 `@nexus/core` 的預算表釘成相等：插件不能 import core，
  * 預設值、鍵名與算法各抄了一份，這裡是唯一同時看得到兩邊的地方。改了表沒改插件（或反過來）在這裡紅。
  */
 

@@ -3,23 +3,21 @@
  *
  * `hitl-wire.test.ts` 也走真的線，但它用 `interruptOn` 建 agent——那條路中斷發生在
  * `afterModel`，**一顆中斷帶著整批 `actionRequests`**，正好是這裡要釘的東西的反面。
- * [#112](https://github.com/DemianLi/nexus-agent/issues/112) 之後的產品路徑是
+ * 產品路徑是
  * `approvals.gate` 折成 `wrapToolCall` 上的 pre-execute waterfall，**逐次呼叫各自
  * `interrupt()`**，所以同一輪兩個 gated 工具＝兩顆中斷。這一份用產品路徑建 agent。
  *
- * `interrupt.test.ts:227,251` 釘的是基座那一層（裸 resume 值＝一個決定套到兩顆上，
- * 核准與拒絕兩個方向都是）。**這一份釘的是折疊器與上行那一層**，也就是
- * [#232](https://github.com/DemianLi/nexus-agent/issues/232) 的病灶所在。
+ * `interrupt.test.ts` 的「兩個都要核准」與「一顆拒絕蓋住」兩條釘的是基座那一層（裸 resume 值＝一個決定套到兩顆上，
+ * 核准與拒絕兩個方向都是）。**這一份釘的是折疊器與上行那一層**。
  *
- * **這兩條原本釘的是壞掉的行為，現在是反過來的驗收句**（[#233](https://github.com/DemianLi/nexus-agent/pull/233)
- * 先立、這張卡落地時翻面）。原本：`reduceInputRequested` 整個換掉 `pending`，第二顆蓋掉
- * 第一顆，畫面只有一張卡；按一次核准，沒出現在卡片上的那顆也跑了。現在：`pendings`
- * 逐 `interruptId` 並存，上行逐 id 認領，**只答第一顆就只有第一顆跑**。
+ * 要擋的錯法：`reduceInputRequested` 整個換掉 `pending`，第二顆蓋掉第一顆，畫面只有一張卡；
+ * 按一次核准，沒出現在卡片上的那顆也跑了。對的行為：`pendings` 逐 `interruptId` 並存，
+ * 上行逐 id 認領，**只答第一顆就只有第一顆跑**。
  *
  * **承重的是 resume 的鍵長什麼樣。** `Command({ resume })` 在基座有兩條路——鍵全是
  * 32 個小寫 hex（`isXXH3`）走逐 task 派送，否則整個值廣播給每一顆待決 task
- * （`@langchain/langgraph@1.4.12` 的 `pregel/io.js:48`）。送裸值就是廣播，那正是舊
- * 缺陷的機制本身。所以第二條那句「只有 alpha 跑了」是唯一分得出真修好與假修好的斷言：
+ * （`@langchain/langgraph@1.4.12` 的 `pregel/io.js:48`）。送裸值就是廣播，一個決定套到
+ * 每一顆。所以第二條那句「只有 alpha 跑了」是唯一分得出真修好與假修好的斷言：
  * 「兩顆都答完之後兩個都跑了」在廣播底下**照樣綠**。
  *
  * **最容易假綠的地方是「什麼都沒發生」**：模型沒呼叫工具、閘門沒觸發、線沒接上，
@@ -71,7 +69,7 @@ function spyPlugin(names: readonly string[]): PluginEntry {
                 name,
                 description: `間諜工具 ${name}`,
                 schema: z.object({}),
-                // 宣告可重疊（#711 第 2 步）：這份測試要的是同一輪兩顆中斷同時掛出來；沒宣告的工具是獨佔，一次只問一顆。
+                // 宣告可重疊：這份測試要的是同一輪兩顆中斷同時掛出來；沒宣告的工具是獨佔，一次只問一顆。
                 metadata: { [CONCURRENCY_SAFE_METADATA_KEY]: true },
               },
             ),
@@ -161,7 +159,7 @@ describe('同一輪兩顆核准中斷，走真的線', () => {
       ),
     ).toEqual([1, 1]);
 
-    // **這裡曾經只剩 `['beta']`**：`reduceInputRequested` 整個換掉 `pending`，第二顆
+    // **錯的實作在這裡只剩 `['beta']`**：`reduceInputRequested` 整個換掉 `pending`，第二顆
     // 蓋掉第一顆，`alpha` 從頭到尾不會出現在任何一張卡片上。
     expect(approvalToolNames(session.state.pendings)).toEqual(['alpha', 'beta']);
     // 兩顆各自帶各自的 `interruptId`——那是逐 task 派送的鑰匙，混在一起就沒得派。
@@ -181,7 +179,7 @@ describe('同一輪兩顆核准中斷，走真的線', () => {
     expect(first.actions.map((action) => action.name)).toEqual(['alpha']);
 
     // **答第一顆，不是最後一顆。** 答最後一顆的話，廣播底下也會看到 `beta` 跑掉，
-    // 這一條就分不出真修好與假修好——舊行為正是「答哪一顆都兩顆一起跑」。
+    // 這一條就分不出真修好與假修好——廣播底下正是「答哪一顆都兩顆一起跑」。
     await session.client.inputRespond('f2', {
       namespace: [...first.namespace],
       interrupt_id: first.interruptId,
@@ -195,7 +193,7 @@ describe('同一輪兩顆核准中斷，走真的線', () => {
     // vitest 逾時才紅，而逾時說不出「兩個工具都跑了」。
     await pullUntil(session, (s) => interruptFrames(s).length >= 3 || settled(2)(s.state));
 
-    // **這就是整刀的驗收句**：`beta` 沒有被同一個決定套到。
+    // **驗收句**：`beta` 沒有被同一個決定套到。
     expect(ran).toEqual(['alpha']);
     // 而且它**帶著原本那顆 id** 回來——所以折疊器那邊的覆寫是冪等的，不會長出第二張卡。
     expect(session.state.pendings.map((p) => p.interruptId)).toEqual([second.interruptId]);

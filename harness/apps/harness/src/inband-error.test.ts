@@ -1,5 +1,5 @@
 /**
- * 串流內錯誤信封的分類梯子（#1805）。每一階是「狀態條件或
+ * 串流內錯誤信封的分類梯子。每一階是「狀態條件或
  * `type`／字樣條件」，順序 `AUTH`、`QUOTA`、`RATE_LIMIT`、`CONTEXT_WINDOW_EXCEEDED`、`INVALID_REQUEST`、`SERVER`。
  */
 
@@ -60,7 +60,7 @@ describe('classifyInbandError：數字碼（400–599）當成 status', () => {
   });
 
   it('梯子的順序：先到的階贏（每一階是「或」）', () => {
-    // 數字碼 503（SERVER 階）＋ type 是 AUTH 階 → AUTH；今天以前記 SERVER。
+    // 數字碼 503（SERVER 階）＋ type 是 AUTH 階 → AUTH。
     expect(classifyInbandError({ code: 503, type: 'authentication_error' })).toMatchObject({
       code: 'AUTH',
       status: 401,

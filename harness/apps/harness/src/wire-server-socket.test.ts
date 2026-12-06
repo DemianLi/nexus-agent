@@ -1,5 +1,5 @@
 /**
- * 聽 Unix socket（[#2338](https://github.com/DemianLi/nexus-agent/issues/2338)）：對話行程不綁 port，前台經 socket 連進來。
+ * 聽 Unix socket：對話行程不綁 port，前台經 socket 連進來。
  */
 
 import { mkdtemp, rm } from 'node:fs/promises';

@@ -1,5 +1,5 @@
 /**
- * 搜尋結果的筆數上限（[#735](https://github.com/DemianLi/nexus-agent/issues/735)）的驗收：真的組裝、真的基座工具、
+ * 搜尋結果的筆數上限的驗收：真的組裝、真的基座工具、
  * 真的檔案系統，量模型拿到什麼、照定位 `read_file` 讀不讀得回行內沒有的那一筆、搜尋卡記下什麼。
  *
  * **判準是「行內沒有的那一筆讀不讀得回來」**，不只是「訊息長什麼樣」：只看訊息分不出「存了而且讀得回」與「寫了定位但檔不在」。
@@ -264,7 +264,7 @@ describe('搜尋結果超過筆數上限時自存全文（#735）', { timeout: 3
     expect(glob.paths).toHaveLength(100);
     expect(glob.truncated).toBe(true);
     expect(glob.total).toBe(101);
-    // `ls` 沿用 `glob` 的形狀與上限（#948）：卡片看到的是行內那一頁，不是給模型的那句英文。
+    // `ls` 沿用 `glob` 的形狀與上限：卡片看到的是行內那一頁，不是給模型的那句英文。
     const ls = metas[2] as Extract<SearchResultMeta, { shape: 'paths' }>;
     expect(ls.shape).toBe('paths');
     expect(ls.paths).toHaveLength(100);

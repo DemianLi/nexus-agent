@@ -112,7 +112,7 @@ describe('parseCliArgs', () => {
 });
 
 /**
- * [#362](https://github.com/DemianLi/nexus-agent/issues/362)：撞到迴圈上限要跟其他失敗分得開。
+ * 撞到迴圈上限要跟其他失敗分得開。
  *
  * 判準只認型別化的 `lc_error_code`——同一句散文、沒有那個碼的錯誤仍然是 1。
  */
@@ -207,44 +207,34 @@ describe('一次性模式', () => {
   });
 
   it('預設清單是十四顆功能 ＋ 八列 core 設定 ＋ 二十四列 harness 設定', async () => {
-    // **這條是絆索，所以它翻面而不是變寬。** 原本是 `toEqual(['echo'])`——一條在守
-    // 「不替誰決定該裝什麼」的線。[#120](https://github.com/DemianLi/nexus-agent/issues/120)
-    // 讓計劃模式進來，理由寫在 `harness/apps/harness/cordis.yml` 的註解上（命令沒進預設清單就等於
-    // 不存在）。**改成 `toHaveLength` 會把這條線整個放掉**，所以名字仍然逐個寫死：
-    // 下一個想塞東西進來的人還是得先改這一行，並且說得出理由。
+    // **這條是絆索**：名字逐個寫死，不改成 `toHaveLength`——想塞東西進預設清單的人得先改這一行，並且說得出理由
+    // （命令沒進預設清單就等於不存在，理由寫在 `harness/apps/harness/cordis.yml` 的註解上）。
     //
-    // **`goal` 這一條翻面了。** 上一張 PR 這裡寫的是 `not.toContain('goal')`，理由是
-    // 「域在 `/goal` 落地之前沒有任何人打得到的入口」。`/goal` 落地了，理由就沒了——
-    // 而翻面之後這一行守的是同一件事的另一半：域進來的**位置**。它排在計劃模式之後，
-    // 因為啟動時印的 `plugin：` 那一行按清單順序走。
+    // **位置也釘**：`goal` 排在計劃模式之後，因為啟動時印的 `plugin：` 那一行按清單順序走。
     //
-    // **`todo` 這一條進來的理由與前兩個不同，所以它值得在這裡多一句**：它是三者裡唯一
-    // 真的多一顆面向模型的工具的（每次請求多一份 schema 與描述），而它進得來是因為
-    // **它沒有別的入口**——人打不到它，命令也叫不動它。見
-    // [#132](https://github.com/DemianLi/nexus-agent/issues/132)。
+    // **`todo` 多一顆面向模型的工具**（每次請求多一份 schema 與描述），它進得來是因為
+    // **它沒有別的入口**——人打不到它，命令也叫不動它。
     //
-    // **`feedback` 進來的理由是驗收句本身**：零 plugin 設定的 serve 與 CLI 都要評得到
-    // （[#278](https://github.com/DemianLi/nexus-agent/issues/278)）。它不多一顆面向模型的工具，
+    // **`feedback` 進來的理由是驗收句本身**：零 plugin 設定的 serve 與 CLI 都要評得到。它不多一顆面向模型的工具，
     // 只多一個命令與一條 wire 用的規則。
     // **`agent-instructions` 進來的理由是它不進來就等於不存在**：`AGENTS.md` 是使用者放在工作區
     // 裡、期待 agent 會讀的東西，而讀它的東西不在出貨清單上的話，產品路徑上的 CLI 與 serve
-    // 一個字都看不到（[#388](https://github.com/DemianLi/nexus-agent/issues/388)）。它不多一顆面向
-    // 模型的工具，多的是每個 agent 開頭的一則訊息，而且**沒有工作區時它什麼都不加**。
+    // 一個字都看不到。它不多一顆面向模型的工具，多的是每個 agent 開頭的一則訊息，而且**沒有工作區時它什麼都不加**。
     //
-    // **`present` 進來的理由是交付卡片讀的事件只有它寫得出來**（[#441](https://github.com/DemianLi/nexus-agent/issues/441)）。
+    // **`present` 進來的理由是交付卡片讀的事件只有它寫得出來**。
     // 它多一顆面向模型的工具；沒有工作區時工具照樣在、叫了回 `present requires a workspace`。
     const names = shipped.map((entry) => entry.plugin.name);
     expect(names).toEqual([
       'echo',
       'agent-instructions',
-      // **`skill-invocation` 進來的理由是人要叫得出只給人叫的技能**（[#1574](https://github.com/DemianLi/nexus-agent/issues/1574)）：
+      // **`skill-invocation` 進來的理由是人要叫得出只給人叫的技能**：
       // 同一個 `agent/pre-step` 接縫，root 的人話裡有 `/名字` 才注入那份技能的正文；不多工具、不多命令。排在 `time-context` 前面。
       'skill-invocation',
-      // **`time-context` 進來的理由是模型沒有時鐘**（[#1625](https://github.com/DemianLi/nexus-agent/issues/1625)）：
+      // **`time-context` 進來的理由是模型沒有時鐘**：
       // 與 `agent-instructions` 同一個 `agent/pre-step` 接縫，每次 agent 呼叫開頭（同一條 thread 10 分鐘內不重複）追加一則
       // 持久的使用者訊息；不多工具、不多命令、不進系統提示詞。CLI 也掛。
       'time-context',
-      // **`skills` 進來的理由是它本來就在，只是沒有人掛**（[#440](https://github.com/DemianLi/nexus-agent/issues/440)）：
+      // **`skills` 進來的理由是它本來就在，只是沒有人掛**：
       // 工作區的 `skills/<name>/SKILL.md` 不進清單就永遠看不到。沒有 skill 的時候一個字都不加（組裝點包了一層，
       // 見 `harness/packages/nexus-core/src/skills-middleware.ts`），多的只是啟動時掃一次 `/skills/`。
       'skills',
@@ -253,27 +243,24 @@ describe('一次性模式', () => {
       'todo',
       'feedback',
       'present',
-      // **`ask-user` 與 `submit-record` 進來的理由是它們本來就在產品路徑上，只是藏在程式碼裡**
-      // （[#669](https://github.com/DemianLi/nexus-agent/issues/669)）：`--dump-config` 印不出來、patch 關不掉。
-      // 它們各多一顆面向模型的工具（`ask_user_question`、`submit_record`），後者帶一道核准閘門。兩個入口照舊都有。
+      // **`ask-user` 與 `submit-record` 進來的理由是它們本來就在產品路徑上，只是藏在程式碼裡**：
+      // `--dump-config` 印不出來、patch 關不掉。
+      // 它們各多一顆面向模型的工具（`ask_user_question`、`submit_record`），後者帶一道核准閘門。兩個入口都有。
       'ask-user',
       'submit-record',
-      // **`trajectory` 進來的理由是 web 的觀測分頁讀它**（[#1027](https://github.com/DemianLi/nexus-agent/issues/1027)）：
-      // 不多工具、不改 prompt、不寫日誌，模型那一側零差別；多的是兩個從日誌折出來的投影（#1026 的通道）。
+      // **`trajectory` 進來的理由是 web 的觀測分頁讀它**：
+      // 不多工具、不改 prompt、不寫日誌，模型那一側零差別；多的是兩個從日誌折出來的投影。
       'trajectory',
-      // **`token-meter` 進來的理由同 `trajectory`**（[#1028](https://github.com/DemianLi/nexus-agent/issues/1028)）：web 的觀測分頁讀它的逐輪與子代理用量；
+      // **`token-meter` 進來的理由同 `trajectory`**：web 的觀測分頁讀它的逐輪與子代理用量；
       // 不多工具、不改 prompt、不寫日誌，多的是一個從日誌折出來的投影（root 與每個子代理各一份）。
       'token-meter',
-      // **`system-prompt` 進來的理由是模型該知道自己是誰**（[#720](https://github.com/DemianLi/nexus-agent/issues/720)）：
+      // **`system-prompt` 進來的理由是模型該知道自己是誰**：
       // 出貨值把「命令列助手」那句寫死在程式碼裡的身分，換成部署方寫得動的一列。它不多一顆工具、不多一個命令，
       // 多的是系統提示詞前後各一段；沒有這一列，模型只剩組裝點那一句指引。
       'system-prompt',
-      // **底下這八顆不是第八到第十五個例外**，它們跟上面七個不同類：不多一顆工具、不多一
-      // 個命令、不改 prompt。它們只把 core 那幾顆 middleware 的設定從程式碼搬到部署設定裡
-      // （[#456](https://github.com/DemianLi/nexus-agent/issues/456)），middleware 本身
-      // 一直都在。它們在這份清單上的作用是**讓 `disabled: true` 指得著**。
-      // `session-checkpoint-policy` 是後來的（#599），它的 middleware 跟著條目一起進來，但同樣是
-      // fold 建、fold 排位，條目只負責「關得掉」。
+      // **底下這幾列 core 設定跟上面的功能不同類**：不多一顆工具、不多一個命令、不改 prompt。它們把 core 那幾顆
+      // middleware 的設定放在部署設定裡，在這份清單上的作用是**讓 `disabled: true` 指得著**。
+      // `session-checkpoint-policy` 的 middleware 跟著條目一起進來，但同樣是 fold 建、fold 排位，條目只負責「關得掉」。
       //
       // `observation-policy`、`model-usage` 與 `session-checkpoint-policy` 還少一格：它們連設定都沒有，`apply` 是空的，
       // 所以在這裡的作用**只剩**那一件。
@@ -288,34 +275,31 @@ describe('一次性模式', () => {
       'model-usage',
       'session-checkpoint-policy',
       'approval-gate',
-      // **`session-persistence` 跟上面七顆同段不同層**（#529）：擁有者一樣是 `@nexus/core`，
+      // **`session-persistence` 跟上面七顆同段不同層**：擁有者一樣是 `@nexus/core`，
       // 但它的消費點是 `cli.ts` 與 `serve-run.ts` 裡呼叫 `attachSessionPersistence` 的那兩行，
       // 跑在組裝回來之後——那裡一格註冊表都沒有，所以它的 `apply` 是空的、值走
       // `startupSetting`。它跟 `approval-gate` 一樣關不掉，理由卻是相反的那一種：關掉它
       // 不會有任何行為改變，只會讓讀設定的人以為自己改了落盤的節奏。
       'session-persistence',
-      // **這八顆跟上面那七顆同類——不裝功能、只講設定——但擁有者住在 `harness/apps/harness`**
-      // （[#529](https://github.com/DemianLi/nexus-agent/issues/529)）。它們內部又分兩層，
-      // 分界是消費點跑的時刻。
+      // **底下這些列跟上面的 core 設定同類——不裝功能、只講設定——但擁有者住在 `harness/apps/harness`**。
+      // 它們內部又分兩層，分界是消費點跑的時刻。
       //
-      // **前七列跑在任何 agent 出生之前**（serve 的冷讀清單與內容搜尋、`BrowserAuth` 的建構子、
+      // **多數列跑在任何 agent 出生之前**（serve 的冷讀清單與內容搜尋、`BrowserAuth` 的建構子、
       // `createWireHandler` 閉包裡的交付方法與工具文字那兩條、交給組裝的那顆 model），那一刻
       // 註冊表還不存在，所以 `apply` 是空的，值由 `settings/startup.ts` 的 `startupSetting` 在
-      // 起動期解一次。**CLI 這條路讀其中三列**：`thread-title`（寫退回標題，#647）、`thread-title-llm`
-      // 與 `live-model`（建 model 用，#650、#545）——其餘四列的消費者都在 serve 那一側，它們出現在
-      // 這份清單上是因為清單只有一份（#454）。
+      // 起動期解一次。CLI 這條路只讀其中少數幾列，其餘的消費者都在 serve 那一側，它們出現在
+      // 這份清單上是因為清單只有一份。
       //
       // **`recursion-limit` 相反，它正是 CLI 在讀的那一個**：消費點是 `agent-factory.ts`，跑在
       // `loadPlugins` 之後，註冊表就在手上，所以它跟上面 core 那三列完全同形——`apply` 把驗過的
       // 值提供成服務，組裝點去讀。三態（旗標 > 條目 > 內建預設）釘在 `agent-factory.test.ts`。
       //
-      // **哪幾列在 `PROTECTED_ENTRY_NAMES` 上以那張表為準**（`thread-capacity` 自 #1619 出廠開著起也在上面），這裡不寫顆數；理由分兩種，而且現在是逐列
-      // 寫在 `PROTECTED_ENTRY_REASONS` 這張表上的（訊息不再共用一段講核准閘門的文字）。
-      // `thread-title-llm` 關得掉：關掉就真的沒有模型產生的標題。`thread-search` 同理（#631）。
+      // **哪幾列在 `PROTECTED_ENTRY_NAMES` 上以那張表為準**，這裡不寫顆數；理由逐列寫在 `PROTECTED_ENTRY_REASONS` 這張表上。
+      // `thread-title-llm` 關得掉：關掉就真的沒有模型產生的標題。`thread-search` 同理。
       'thread-title',
       'thread-title-llm',
       'thread-search',
-      // **`session-reference` 是跨會話引用的四個上限**（[#1573](https://github.com/DemianLi/nexus-agent/issues/1573) N0862）：消費者是 serve 的候選與每條 thread 的 pump，
+      // **`session-reference` 是跨會話引用的四個上限**：消費者是 serve 的候選與每條 thread 的 pump，
       // 起動期讀一次；CLI 沒有引用。寫壞整個起不來、也關不掉（理由見 `settings/session-reference.ts`）。
       'session-reference',
       'thread-capacity',
@@ -337,23 +321,23 @@ describe('一次性模式', () => {
       'default-model',
       'scripted-model',
       'recursion-limit',
-      // **`turn-timeout` 是一輪的時鐘上限**（[#1624](https://github.com/DemianLi/nexus-agent/issues/1624)）：消費者是 serve 的 pump 與背景子代理，
-      // 起動期讀一次；CLI 一次性路徑不套（Q-B4 (a)）。關得掉，關掉就是不限。
+      // **`turn-timeout` 是一輪的時鐘上限**：消費者是 serve 的 pump 與背景子代理，
+      // 起動期讀一次；CLI 一次性路徑不套。關得掉，關掉就是不限。
       'turn-timeout',
-      // **`goal-round-cap` 是操作者給續行輪數的上限**（[#1623](https://github.com/DemianLi/nexus-agent/issues/1623)）：消費者是 harness 的
+      // **`goal-round-cap` 是操作者給續行輪數的上限**：消費者是 harness 的
       // 續行排程器，起動期讀一次；續行沒開（CLI 預設）時它安靜地不起作用。關得掉，關掉就只剩目標自己的 `max_goal_rounds`。
       'goal-round-cap',
-      // **`thread-deletion-store` 是已刪除存放區的路徑與寬限天數**（[#2957](https://github.com/DemianLi/nexus-agent/issues/2957)）：消費者是 serve 的
+      // **`thread-deletion-store` 是已刪除存放區的路徑與寬限天數**：消費者是 serve 的
       // 起動期（啟動恢復與路徑變動警告），起動期讀一次；改了要重啟。
       'thread-deletion-store',
       'agent-loop',
-      // **`history-source` 講模型歷史從哪裡來**（[#2355](https://github.com/DemianLi/nexus-agent/issues/2355)）：消費點在組裝期，出廠 `state` 什麼都不掛。
+      // **`history-source` 講模型歷史從哪裡來**：消費點在組裝期，出廠 `state` 什麼都不掛。
       'history-source',
-      // **`sandbox-policy` 進來的理由是它本來就在產品路徑上，只是藏在組裝點的條件裡**
-      // （[#669](https://github.com/DemianLi/nexus-agent/issues/669) 第 3 步）：`--dump-config` 印不出來、patch 關不掉。
+      // **`sandbox-policy` 進來的理由是它本來就在產品路徑上，只是藏在組裝點的條件裡**：
+      // `--dump-config` 印不出來、patch 關不掉。
       // 不論有沒有 `--workspace` 都掛：有圍堵時註冊升級與 `sandbox/mode`，沒有圍堵時只講一句不宣稱圍堵的政策。
       'sandbox-policy',
-      // 權限組合（#437）：`/permission` 是切沙箱與核准的唯一入口，沒有圍堵時什麼都不註冊。
+      // 權限組合：`/permission` 是切沙箱與核准的唯一入口，沒有圍堵時什麼都不註冊。
       'permission-presets',
     ]);
   });
@@ -408,12 +392,11 @@ describe('banner 的 tracing 披露', () => {
  * 一輪真的停下來的時候，畫面上說得出來。
  *
  * 中斷在 `updates` 串流裡是 `{ __interrupt__: [...] }`——值是陣列，不是 `{ messages }`，
- * 所以 `runTurn` 印訊息的那個迴圈碰到它一個字都印不出來。**這一輪於是與正常收工長得
- * 一模一樣**，而工具其實沒跑。這一條守的就是那個相同不再回來。
+ * 所以 `runTurn` 印訊息的那個迴圈碰到它一個字都印不出來。**這一輪就會與正常收工長得
+ * 一模一樣**，而工具其實沒跑。
  *
- * **底下這條刻意自己 `createNexusAgent`，繞過 `createCliAgent`——而那正是它現在不能被
- * 讀成「CLI 還是會停」的原因。** [#113](https://github.com/DemianLi/nexus-agent/issues/113)
- * 之後 CLI 這個入口關掉了核准（見底下的 `CLI 的核准政策`），核准閘門不會再發中斷。
+ * **底下這條刻意自己 `createNexusAgent`，繞過 `createCliAgent`，所以它不能被讀成「CLI 還是會停」。**
+ * CLI 這個入口關掉了核准（見底下的 `CLI 的核准政策`），核准閘門不會發中斷。
  * 這條測的是 `printInterrupt` 這段程式碼本身還活著：閘門不是唯一 `interrupt()` 得了的
  * 東西，plugin 自己掛的 middleware 也做得到，而那時這一段是唯一分得出「停了」與「收工」
  * 的東西。**綠的意思是那段話還印得出來，不是「CLI 這個入口還會停」。**
@@ -443,7 +426,7 @@ describe('停在核准點的那一輪', () => {
                   schema: z.object({}),
                 }),
               );
-              // 理由由 listener 自己給，CLI 印的就是它。**兩位 listener 不再把理由串起來**
+              // 理由由 listener 自己給，CLI 印的就是它。**兩位 listener 的理由不串起來**
               // ——waterfall 是第一個回非 allow 的人說了算，後面那位根本沒被問到。
               registry.approvals.gate((exec, next) =>
                 exec.name === 'danger'
@@ -512,8 +495,8 @@ describe('runTurn 照 loop 拒收太大的人話（#2415）', () => {
 });
 
 /**
- * CLI 收人話的每個入口照 loop 拒收太大的人話（#1827 D234）：REPL 打的那一句、REPL 的 `/plan <message>`、一次性的 prompt。
- * native 下拒收、日誌不開那一輪；langgraph 照收（基座的 `beforeAgent` 照舊搬檔）。
+ * CLI 收人話的每個入口照 loop 拒收太大的人話：REPL 打的那一句、REPL 的 `/plan <message>`、一次性的 prompt。
+ * native 下拒收、日誌不開那一輪；langgraph 照收（基座的 `beforeAgent` 搬檔）。
  */
 describe('CLI 收人話的入口照 loop 拒收', () => {
   const tooLarge = 'x'.repeat(HUMAN_MESSAGE_LIMIT_CHARS + 1);
@@ -583,7 +566,7 @@ describe('CLI 收人話的入口照 loop 拒收', () => {
 /**
  * CLI 這個入口沒有人在，所以它不停。
  *
- * [#113](https://github.com/DemianLi/nexus-agent/issues/113) 拍板 (a)：預設關掉、不加旗標。
+ * 預設關掉、不加旗標。
  * **這一組要證的是「接上了」，不是「閘門會拒絕」**——閘門本身的行為在
  * [`interrupt.test.ts`](./interrupt.test.ts) 與 `@nexus/core` 的 `approval.test.ts` 驗過，
  * 這裡問的是 `runCli` 這條路真的把政策傳了下去。
@@ -597,7 +580,7 @@ describe('CLI 的核准政策', () => {
   it('標了核准的清單也跑得完一整輪——被擋的沒跑，理由是「沒有人被問到」', async () => {
     const { printer, stdout } = recorder();
     await runCli({
-      // **fixture 是從 `docs/operations.md` 讀進來的**（#490），跟 `serve.test.ts` 同一份：
+      // **fixture 是從 `docs/operations.md` 讀進來的**，跟 `serve.test.ts` 同一份：
       // `echo` 與 `write_file` 都標了要核准，而假模型的腳本兩個都會叫。
       argv: ['--patch', documentedFixture(), '動手'],
       ...silentIo(),
@@ -670,8 +653,7 @@ describe('CLI 的核准政策', () => {
 });
 
 /**
- * `--workspace` 換掉的是 **default backend**——組裝點自己的東西，plugin 不得提供
- * （[#28](https://github.com/DemianLi/nexus-agent/issues/28) 決議 3）。
+ * `--workspace` 換掉的是 **default backend**——組裝點自己的東西，plugin 不得提供。
  *
  * 這裡只驗接線：旗標真的把 backend 換成了真實磁碟的那一個。圍堵本身的行為在
  * [`contained-backend.test.ts`](./contained-backend.test.ts)，從 CLI 再測一次只是把同一件事
@@ -710,8 +692,8 @@ describe('--workspace 換成真實磁碟', () => {
 /**
  * 收拾與原本的錯誤，誰優先。
  *
- * 這一段守的是一個真的踩過的坑：`runCli` 原本把 `await dispose()` 放在 `finally` 裡，
- * 而 `finally` 裡的 `await` 一拋錯就會把 `try` 裡那個錯誤整個蓋掉——使用者看到「關機
+ * 這一段守的是：`runCli` 不能把 `await dispose()` 放在 `finally` 裡，
+ * 因為 `finally` 裡的 `await` 一拋錯就會把 `try` 裡那個錯誤整個蓋掉——使用者看到「關機
  * 清理失敗」，真正壞掉的那件事無聲消失。
  *
  * 讓那一輪拋錯的方法是給一個會拋的 printer。這不是在模擬某個真實故障，而是**這一段唯一
@@ -813,7 +795,7 @@ describe('REPL', () => {
   });
 
   /**
-   * **非同步輸出不能弄亂輸入行**（[#1099](https://github.com/DemianLi/nexus-agent/issues/1099)）：組裝之後外掛執行期交出的話
+   * **非同步輸出不能弄亂輸入行**：組裝之後外掛執行期交出的話
    * （MCP 掉線重連的進度）隨時會來，包括人正在提示字元後面打字的時候。停在提示字元且輸出是 TTY 時，`redraw` 要先清掉這一行、
    * 印訊息、再把提示字元連同已經打的字畫回來；其餘情況（不是 TTY、沒在等輸入）照原樣直接印。
    */
@@ -972,7 +954,7 @@ describe('CLI 行程', () => {
   }
 
   /**
-   * 撞上去的那一列是 `insert` 進來的可少掛列（#751）：它 `apply` 拋錯只讓它自己掉，行程照樣跑完。錯誤沒有被
+   * 撞上去的那一列是 `insert` 進來的可少掛列：它 `apply` 拋錯只讓它自己掉，行程照樣跑完。錯誤沒有被
    * 吞掉——它從 registry 一路傳到行程的 stderr，那段警告指名撞的是哪兩個 plugin。
    */
   it('兩個 plugin 撞同一個工具名：後來的那一列掉了、退出碼是 0，stderr 的警告指名是誰撞了什麼', async () => {
@@ -985,9 +967,9 @@ describe('CLI 行程', () => {
     // **不能只 `toContain(FIRST_PLUGIN_NAME)`**：出貨清單上那顆 echo plugin 的名字，跟它
     // 註冊的那個工具名是同一個字串（`ECHO_TOOL_NAME === 'echo'`），而衝突訊息本來就會講
     // 「已經有名為 echo 的工具」——那半句自己就滿足了斷言，於是「有指名先註冊的是誰」
-    // 變成恆真。裸組裝的年代那兩個名字不一樣，所以以前看不出來；換成疊在出貨清單上之後
-    // 才重合。實測過：把 `duplicateToolError` 裡的 `formatOrigin(existing)` 換成一句不指名
-    // 的話，舊的兩條 `toContain` 照樣綠，底下這一條會紅。
+    // 變成恆真。
+    // 實測過：把 `duplicateToolError` 裡的 `formatOrigin(existing)` 換成一句不指名
+    // 的話，只用 `toContain` 照樣綠，底下這一條會紅。
     expect(stderr).toMatch(
       new RegExp(
         `${FIRST_PLUGIN_NAME} \\(${FIRST_PLUGIN_NAME}\\) 註冊過[\\s\\S]*` +
@@ -999,7 +981,7 @@ describe('CLI 行程', () => {
 
   /**
    * **起不來的那一次退出碼是 1，不是 2**：組裝失敗不是撞到迴圈上限，兩者要分得開。用必掛的 `browser-session` 寫壞測，
-   * 它掉了整個起不來（#751）。
+   * 它掉了整個起不來。
    */
   it('必掛的列寫壞了：起不來、退出碼是 1，stderr 指名那一列', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'nexus-cli-required-'));
@@ -1018,7 +1000,7 @@ describe('CLI 行程', () => {
   }, 90_000);
 
   /**
-   * 退出碼只存在於行程上，所以分岔要在這裡釘一次（#362）。對照組是同一句話、不帶旗標：
+   * 退出碼只存在於行程上，所以分岔要在這裡釘一次。對照組是同一句話、不帶旗標：
    * 預設腳本兩次工具呼叫就講完，跑得完就是 0——所以 2 來自旗標，不是腳本本身出事。
    */
   it('一次性模式撞到 --recursion-limit 時退出碼是 2；不帶旗標跑得完是 0', async () => {
@@ -1078,7 +1060,7 @@ describe('--patch 與工作區（#2162）', () => {
 
 /**
  * CLI 單機跑一輪（推理、文字、一顆好的與一顆參數壞掉的工具呼叫，接著收尾的文字）的會話日誌與請求本文，native 與 `langgraph`
- * 各一份，釘成夾具逐位元組比（#2361）。請求本文比對前先拿掉 `stream` 與 `stream_options`。假端點照請求的 `stream` 回一整包 JSON 或 SSE，兩種回的是
+ * 各一份，釘成夾具逐位元組比。請求本文比對前先拿掉 `stream` 與 `stream_options`。假端點照請求的 `stream` 回一整包 JSON 或 SSE，兩種回的是
  * 同一份內容，所以夾具之間的差異只來自 CLI 送的是哪一種請求。只正規化每次跑都會變的格（見 `normalizedLog`）。
  */
 describe('CLI 單機的會話日誌（夾具）', () => {
@@ -1160,7 +1142,7 @@ describe('CLI 單機的會話日誌（夾具）', () => {
 /**
  * 字串 content、推理在 `additional_kwargs`、`response_metadata` 帶 `tokenUsage` 與原始 `usage` 的 native 日誌
  * （`session.native.before-stream.jsonl`）續接得回來：送出的請求跟續接一份 v1 形狀的日誌相比，只差在 assistant 的文字是字串還是
- * text 區塊（#2361）。
+ * text 區塊。
  */
 describe('CLI 單機 native 續接改動前形狀的日誌', () => {
   const BEFORE = fileURLToPath(
@@ -1341,7 +1323,7 @@ function normalizedLog(text: string, paths: readonly string[]): string {
 }
 
 /**
- * CLI 單機 native（打串流請求）的計時與用量（#2361）：到第一則事件的 `timeoutMs` 加上閒置的 `streamIdleTimeoutMs`，沒有總上限；
+ * CLI 單機 native（打串流請求）的計時與用量：到第一則事件的 `timeoutMs` 加上閒置的 `streamIdleTimeoutMs`，沒有總上限；
  * 吐過用量才失敗的那一次多記一筆帶 `outcome` 的 `model/usage`。
  */
 describe('CLI 單機 native 的串流計時與用量', () => {

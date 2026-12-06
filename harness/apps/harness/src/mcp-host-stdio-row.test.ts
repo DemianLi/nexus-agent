@@ -1,4 +1,4 @@
-/** 交給宿主的 stdio `connection`（#2570 D2b-2）：環境怎麼合、哪些名字標成憑證、憑證值怎麼檢查。 */
+/** 交給宿主的 stdio `connection`：環境怎麼合、哪些名字標成憑證、憑證值怎麼檢查。 */
 
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

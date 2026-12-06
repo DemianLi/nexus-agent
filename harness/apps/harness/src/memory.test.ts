@@ -1,5 +1,5 @@
 /**
- * 記憶層的**行為**驗收（Phase 3 `feat/memory-plugin`）。
+ * 記憶層的**行為**驗收。
  *
  * 每一條看的都是**送進模型的那份 system prompt**——記憶這個擴充點沒有工具、沒有回傳值、
  * 沒有事件，它唯一的產物就是 prompt 裡多出來的一段。斷言 registry 裡有幾筆來源證明不了
@@ -80,13 +80,11 @@ describe('記憶進到 system prompt', () => {
    * `backend.read`——backend 方法、不是工具。所以一條蓋到記憶檔的 deny 規則**擋不住它**：
    * 檔案內容照樣被注入 system prompt。
    *
-   * 這跟 [#66](https://github.com/DemianLi/nexus-agent/issues/66) 記的 `uploadFiles`
-   * 是同一件事的第三次現身：**規則表管工具，管不到 backend 方法**。差別在失敗方向——
+   * 這跟 `uploadFiles` 的 offload 是同一件事：**規則表管工具，管不到 backend 方法**。差別在失敗方向——
    * offload 那邊是「該寫的沒寫成」，這邊是「該擋的沒擋住」，而後者是把檔案內容送進模型
    * 的 context，比前者嚴重。
    *
-   * 這條同時推翻了開發計劃原本的說法（「一條蓋到記憶檔的 deny 規則 = agent 安靜地沒有
-   * 記憶」）。真正會造成「安靜地沒有記憶」的是**路徑寫錯**，而那個現在被
+   * 會造成「安靜地沒有記憶」的是**路徑寫錯**，那個由
    * `@nexus/core` 的 `assertLoadableMemoryPath` 擋在註冊期。
    */
   it('deny 規則擋不住記憶載入——規則表管工具，管不到 backend 方法', async () => {
@@ -157,8 +155,7 @@ describe('記憶進到 system prompt', () => {
  * general-purpose subagent 也一樣拿不到：它由 `foldRegistry` 註冊成一般的 subagent，走
  * `normalizeSubagentSpec`（`isForkable` 為 false）。
  *
- * 也就是「subagent 也有記憶」在 1.13.1 上沒有任何公開介面做得到。這是基座的邊界，
- * 跟 `feat/summarization-tuning` 記的「root 換掉不影響 subagent」是同一種邊界。
+ * 也就是「subagent 也有記憶」在 1.13.1 上沒有任何公開介面做得到。這是基座的邊界。
  */
 describe('subagent 的記憶邊界', () => {
   it('root 那幾輪有 <agent_memory>，subagent 那輪沒有', async () => {
@@ -254,7 +251,7 @@ describe.each(['langgraph', 'native'] as const)('記憶的快取邊界（%s）',
 /**
  * **「記憶留不留得住」是 backend 的問題，不是 checkpointer 的。**
  *
- * 這一組是狀態儲存三軸決策的可執行證據（開發計劃第 7 節決策 4）。memory middleware
+ * 這一組是狀態儲存三軸決策的可執行證據。memory middleware
  * 唯讀、不註冊任何工具，寫回去唯一的路是模型自己呼叫 `write_file` / `edit_file`
  * ——那條路的終點是 backend。所以換掉 checkpointer 改變不了任何事，換掉 backend 才會。
  *

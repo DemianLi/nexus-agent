@@ -3,9 +3,8 @@
  *
  * 為什麼要有這一份，而不是靠 `@nexus/plugin-ask-user` 的單元測試：那一份把 `interrupt()`
  * 換成了替身，證得了「我們交給它什麼」，證不了**這顆中斷在線上活得下來**——
- * 判別式要穿過 pump、`input.requested` 的 payload、折疊器三層，而
- * [#232](https://github.com/DemianLi/nexus-agent/issues/232) 那次的教訓正是「三層之間掉東西
- * 不會有人報錯」。
+ * 判別式要穿過 pump、`input.requested` 的 payload、折疊器三層，而三層之間掉東西
+ * 不會有人報錯。
  *
  * **這裡也是判別式那兩個字串唯一對得起來的地方**：`@nexus/wire` 不相依 `@nexus/core`
  * （它要在瀏覽器裡跑），所以 `question` 這個值在兩邊各寫了一份。
@@ -80,7 +79,7 @@ async function open(threadId: string): Promise<Session> {
   });
   // **日誌要接在 pump 自己那一份註冊表上**：handler 建完 pump 才把它交過來（`wire-handler.ts`），
   // 另外建一份的話圍堵寫的是別人，pump 一顆 `tool/result` 都收不到——工具卡的終態就退回只看基座的
-  // frame，#439 的結果文字也不會出現。產品路徑（`serve-run.ts`）走的就是這一條。
+  // frame，卡上的結果文字也不會出現。產品路徑（`serve-run.ts`）走的就是這一條。
   let sessions: SessionRegistry | undefined;
   const handler = wireHandlerOver(built, { onSessions: (registry) => (sessions = registry) });
   const client = wireClientOver(handler, BASE_URL);
@@ -103,15 +102,14 @@ async function open(threadId: string): Promise<Session> {
 /**
  * 模型**實際收到的那則 ToolMessage**（`status` 與 `content`）。
  *
- * **這裡讀的是模型那一側，`ToolEntry.status` 讀的是畫面那一側。** 兩邊今天說的是同一件事
- * （[#239](https://github.com/DemianLi/nexus-agent/issues/239) 第 1 項之後 pump 會把
+ * **這裡讀的是模型那一側，`ToolEntry.status` 讀的是畫面那一側。** 兩邊說的是同一件事
+ * （pump 會把
  * `kwargs.status === 'error'` 分類成 `failed`），但**它們的來源不同**：這一份是圍堵記進會話
  * 日誌的那一則，那一格是折疊器的狀態機。所以兩邊各驗各的——只驗其中一邊，另一邊靜靜地
  * 分岔不會有人知道。
  *
- * **從日誌讀，不從工具卡讀**：[#439](https://github.com/DemianLi/nexus-agent/issues/439)
- * 之後那顆序列化的 ToolMessage 不再上線（卡上只剩抽好的文字），而模型那一側的原樣一直都在
- * 日誌裡。
+ * **從日誌讀，不從工具卡讀**：序列化的 ToolMessage 不上線（卡上只剩抽好的文字），
+ * 模型那一側的原樣在日誌裡。
  */
 function toolMessageOf(session: Session): { status?: string; content?: string } {
   const results = session.log().filter((event) => event.type === 'tool/result');
@@ -128,8 +126,7 @@ function toolMessageOf(session: Session): { status?: string; content?: string } 
  * 這一次呼叫**最後**的樣子。
  *
  * **同一個 `callId` 只該有一個條目。** 線上會來兩顆 `tool-started`（中斷一次、resume 之後
- * 重跑一次），折疊器把第二顆當成同一次呼叫的續行——那是
- * [#239](https://github.com/DemianLi/nexus-agent/issues/239) 第 3 項的一半。這個 helper
+ * 重跑一次），折疊器把第二顆當成同一次呼叫的續行。這個 helper
  * 保留「取最後一個」的寫法，因為它**不該**是承重的那條；真正釘住只有一個的是下面那條驗收。
  */
 function lastToolEntry(
@@ -194,13 +191,13 @@ describe('ask_user_question 走真的線', () => {
         { id: 'day', selected: ['週二'] },
       ],
     });
-    // **畫面那一側拿到同一段字**（#439）：卡上的結果文字就是模型收到的那一則的內容，
+    // **畫面那一側拿到同一段字**：卡上的結果文字就是模型收到的那一則的內容，
     // web 的提問卡靠它逐題配答案。少了這一格，重新整理之後答案就不見了。
     expect(lastToolEntry(session).text).toBe(message.content);
     // 沒有殘留——答完了就不該還掛著一張卡。
     expect(session.state.pendings).toEqual([]);
 
-    // **重新整理之後還在**（#439 存在的理由）：同一份日誌重播出來的卡，狀態是完成、文字是
+    // **重新整理之後還在**：同一份日誌重播出來的卡，狀態是完成、文字是
     // 同一串，web 的提問卡靠它逐題配答案。這條路上這顆呼叫的 `tool/call` 有**兩顆**（中斷一次、
     // resume 重跑一次），所以它同時也釘住重播那側把它們折成同一張卡。
     const replayed = historyFrames(session.log(), DEFAULT_TOOL_TEXT_MAX_BYTES)
@@ -314,7 +311,7 @@ describe('掛著與收尾各自說對了什麼', () => {
 });
 
 /**
- * **停在提問時按停止：線上帶的碼就是畫面要比的那個值**（[#667](https://github.com/DemianLi/nexus-agent/issues/667)）。
+ * **停在提問時按停止：線上帶的碼就是畫面要比的那個值**。
  *
  * 畫面判「這張提問卡是停在提問時被停止的」比碼不比字。所以這一條**用字面值斷言**：pump
  * 對提問改送別的碼（例如換成「已開始的中止」）時，這裡會紅，而不是讓畫面靜靜比不到。工具是真的

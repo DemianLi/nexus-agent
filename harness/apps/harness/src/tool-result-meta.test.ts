@@ -1,6 +1,5 @@
 /**
- * **工具結果的結構化 `meta`**——[#617](https://github.com/DemianLi/nexus-agent/issues/617) 的驗收 1、2、4，
- * 量的是真的組裝、真的基座工具跑完之後，會話日誌那顆 `tool/result` 記下什麼、模型拿到什麼。
+ * **工具結果的結構化 `meta`**：量的是真的組裝、真的基座工具跑完之後，會話日誌那顆 `tool/result` 記下什麼、模型拿到什麼。
  *
  * 兩條 backend 都走：`--workspace` 的 `ContainedFilesystemBackend`（落磁碟，`edit` 不回 `filesUpdate`），
  * 與沒給時的 `StateBackend`（`edit` 的改後全文要從同一步的 state 讀回來）。
@@ -135,7 +134,7 @@ describe('工具結果帶結構化 meta', () => {
       expect(first.offset).toBe(1);
       expect(first.totalLines).toBe(250);
       expect(first.lang).toBe('ts');
-      // 沒給 `limit`：一頁 2000 行（#602），250 行一次讀完。
+      // 沒給 `limit`：一頁 2000 行，250 行一次讀完。
       expect(first.lines).toHaveLength(250);
       expect(first.lines.map((line) => line.number)).toEqual(
         Array.from({ length: 250 }, (_, i) => i + 1),
@@ -193,8 +192,7 @@ describe('工具結果帶結構化 meta', () => {
     expect(meta.shape).toBe('matches');
     expect(meta.truncated).toBe(false);
     expect(meta.total).toBe(3);
-    // 檔案照路徑排序，跟模型看到的文字同序。b 先寫、a 後寫，列檔順序照檔案系統而定；
-    // 不照交出來的順序排的那一版在 Linux CI 上紅過（#619 之後），這裡把兩份的順序都釘死。
+    // 檔案照路徑排序，跟模型看到的文字同序。b 先寫、a 後寫，列檔順序照檔案系統而定，所以這裡把兩份的順序都釘死。
     const text = textOf(messages[0]);
     const order = meta.files.map((file) => file.path);
     expect(order).toEqual(['/a.txt', '/b.txt']);

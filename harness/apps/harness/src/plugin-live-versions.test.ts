@@ -1,5 +1,5 @@
 /**
- * 「活著的設定版本 → thread」那張表的單元測試（[#1442](https://github.com/DemianLi/nexus-agent/issues/1442)）。
+ * 「活著的設定版本 → thread」那張表的單元測試。
  *
  * 清單不手搭：同 `plugin-snapshot.test.ts`，兩份清單都是 `loadDefaultPlugins` 真的讀出來的。產品路徑（serve 開兩條 thread、
  * 改設定、讀快照檔）在 `serve-live-versions.test.ts`。

@@ -12,7 +12,7 @@ import {
 import { ROOT } from '../../../scripts/workspace-packages.js';
 
 /**
- * 型別檢查的 project references（#2096）。references 少一條，composite 的下游把上游原始碼拉進來而報 TS6307，沒人引用的
+ * 型別檢查的 project references。references 少一條，composite 的下游把上游原始碼拉進來而報 TS6307，沒人引用的
  * 照樣綠、只是多查一份；漏掉一個套件，CI 少查它卻照樣綠。
  * 期望值直接讀 `package.json`，不經產生器借用的 `workspacePackages()`。
  */

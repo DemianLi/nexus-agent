@@ -1,6 +1,5 @@
 /**
- * 會話日誌每批追加都寫滿並 fsync，失敗時截回寫前大小——
- * [#1506](https://github.com/DemianLi/nexus-agent/issues/1506) 的驗收 A 到 G2。
+ * 會話日誌每批追加都寫滿並 fsync，失敗時截回寫前大小（下面 A 到 H 各一組）。
  *
  * **每一條都用真的 JSONL 後端寫到臨時目錄**，只在「開日誌檔」那一下（`openLog`，只給測試換；世代檔的暫存檔也經它開）包住把手，
  * 讓寫到一半拋錯、短寫、sync 拋錯、截回拋錯、落盤與關檔拋錯這幾條真的磁碟上量不到的路走得到。
@@ -191,7 +190,7 @@ describe('A 寫到一半拋錯：整批不在，重送後讀得回來', () => {
 
     fault.writeThrowsAfter = 17;
     await expect(stored.append(batch(0))).rejects.toThrow('ENOSPC');
-    // 第一批同時是第一次實體化：整個撤掉，不是截成空檔（#1580 刀 2a 審查 B1，見下面 H）。
+    // 第一批同時是第一次實體化：整個撤掉，不是截成空檔（見下面 H）。
     expect(await filesOf('a')).toEqual([]);
 
     await stored.append(batch(0));
@@ -491,7 +490,7 @@ describe('G2 close 的兩個錯都留', () => {
 });
 
 describe('H 第一批就寫不進去：撤掉這次實體化（#1580 刀 2a 審查 B1）', () => {
-  // 第一批與發佈是同一次 `link`，寫失敗時正式路徑上什麼都沒有。改動之前這裡會留下 header＋0 位元組的日誌＋鎖檔。
+  // 第一批與發佈是同一次 `link`，寫失敗時正式路徑上什麼都沒有。
 
   it('寫一半拋 ENOSPC：header、日誌、鎖檔都不在；列表看不到；關掉之後同一個 id 建得回來', async () => {
     const fault = newFault();

@@ -1,13 +1,12 @@
 /**
- * **摘要器的 token 估算不含已省略的圖**——[#1376](https://github.com/DemianLi/nexus-agent/issues/1376)
- * （[#1375](https://github.com/DemianLi/nexus-agent/pull/1375) 的附帶觀察，#1378 搬順序之後的驗證）。
+ * **摘要器的 token 估算不含已省略的圖**
  *
- * ## 疑點
+ * ## 守的是什麼
  *
- * 摘要器與基座同名、被原地換進基座 core 段，原本一定排在 `imageOffload`（#1270）外面：它估算門檻時看到的是**還沒標上省略**
+ * 摘要器若排在 `imageOffload` 外面，它估算門檻時看到的是**還沒標上省略**
  * 的請求，而 `token-estimate.ts` 的 `imageCount` 只對標了 `offloaded` 的圖不算，所以已省略的圖每張照算 `IMAGE_TOKENS`
- * （3,166）。後果是有被省略的圖的會話摘要比該觸發的時候更早觸發。#1378 把 `IMAGE_OFFLOAD_MIDDLEWARE_NAME` 搬到預設疊前面
- * （`agent-assembly.ts` 的 `OUTSIDE_DEFAULTS`），疑點預期不成立。
+ * （3,166），有被省略的圖的會話摘要會比該觸發的時候更早觸發。`IMAGE_OFFLOAD_MIDDLEWARE_NAME` 排在預設疊前面
+ * （`agent-assembly.ts` 的 `OUTSIDE_DEFAULTS`），所以不會。
  *
  * ## 量法
  *
@@ -16,13 +15,12 @@
  * - A：沒有額度——兩張圖都留著，第三輪請求帶兩張圖；
  * - B：額度一張——第二張圖進來時最舊的那張被省略（日誌上有 `image/offload`），第三輪請求帶一張留著、一張標了省略的圖。
  *
- * 預算層寫在日誌上的 `context/measure.approxTokens`（`summarization.ts:2194` 那一格）就是摘要器對第三輪請求估到的 token。
- * 兩次的訊息、系統提示與工具都一樣，所以 **A − B 必須正好是一張圖：`IMAGE_TOKENS` 加它送出時前面那一行把手**
- * （[#1566](https://github.com/DemianLi/nexus-agent/issues/1566)）：被省略的那張兩樣都不算。摘要器若在 `imageOffload` 外面（修之前），
+ * 預算層寫在日誌上的 `context/measure.approxTokens`（`summarization.ts` 寫的那一格）就是摘要器對第三輪請求估到的 token。
+ * 兩次的訊息、系統提示與工具都一樣，所以 **A − B 必須正好是一張圖：`IMAGE_TOKENS` 加它送出時前面那一行把手**：被省略的那張兩樣都不算。摘要器若在 `imageOffload` 外面，
  * B 的估算看到的是還沒標省略的請求，兩者相等，差是 0。
  *
  * 不拿「摘要器內側探針看到的請求」當對照：探針在摘要器內側，系統提示被更內層的 middleware 補過，絕對值對不上
- * （實測差 110 token，與圖無關）；拿差值才與那一段無關。剪刀的壓力判斷（`summarization.ts:866`）與預算層在同一個最外層，
+ * （實測差 110 token，與圖無關）；拿差值才與那一段無關。剪刀的壓力判斷（`summarization.ts`）與預算層在同一個最外層，
  * 拿到的是同一份進來的 `request`，所以不另量。
  *
  * **零憑證、零外部連線**，模型是腳本。

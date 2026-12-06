@@ -1,6 +1,5 @@
 /**
- * **產品路徑：失敗的那一輪，`turn/failed.error.code` 讀得出為什麼**
- * （[#434](https://github.com/DemianLi/nexus-agent/issues/434)）。
+ * **產品路徑：失敗的那一輪，`turn/failed.error.code` 讀得出為什麼**。
  *
  * 做法同 `stream-idle-timeout.test.ts`：假的 OpenAI 端點、真的 `createLiveModel`、真的 `createNexusAgent`、
  * 真的 `ThreadPump`，讀 pump 那份日誌上的 `turn/failed`。**不直接丟錯誤物件給 `classifyTurnFailure`**：
@@ -184,7 +183,7 @@ describe('turn/failed 帶分類碼（假端點＋真的 pump）', () => {
     expect(data.error).toMatchObject({ code, ...(status !== undefined && { status }) });
     // 沒有狀態的那一類不該憑空多一格 `status`。
     if (status === undefined) expect(data.error).not.toHaveProperty('status');
-    // 訊息兩處是同一句：`turn/failed.message` 照舊，`error.message` 不是另一個版本。
+    // `turn/failed.message` 與 `error.message` 是同一句，不是另一個版本。
     expect(data.error?.message).toBe(data.message);
   });
 
@@ -201,7 +200,7 @@ describe('turn/failed 帶分類碼（假端點＋真的 pump）', () => {
     expect(data.error).toEqual({ message: data.message, code: 'UNKNOWN' });
   });
 
-  // #1668：深度造成的失敗有自己的碼，靠的是拋錯的人帶碼；`RangeError` 本身一律不認。這一格是真的遞迴爆掉，不是手造的物件。
+  // 深度造成的失敗有自己的碼，靠的是拋錯的人帶碼；`RangeError` 本身一律不認。這一格是真的遞迴爆掉，不是手造的物件。
   it('跟深度無關的 RangeError（模型那一格自己無窮遞迴）是 UNKNOWN，不是 NESTING_TOO_DEEP', async () => {
     const data = await failedTurn(new RecursingModel({ turns: [] }));
     expect(data.message).toBe('Maximum call stack size exceeded');

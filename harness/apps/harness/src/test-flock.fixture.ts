@@ -1,5 +1,5 @@
 /**
- * 測試用的拿鎖（#2253）：系統的 `perl` 繼承 fd 之後呼叫 `flock(2)`，是真的 kernel 鎖，結束碼同 spawner 的 `--flock`。
+ * 測試用的拿鎖：系統的 `perl` 繼承 fd 之後呼叫 `flock(2)`，是真的 kernel 鎖，結束碼同 spawner 的 `--flock`。
  * 一般測試不編 Rust，Mac 上也沒有 spawner。真的 spawner 在 `kernel-file-lock.integration.test.ts`。
  *
  * @module

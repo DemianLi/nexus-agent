@@ -1,5 +1,5 @@
 /**
- * **用量表的資料**——[#528](https://github.com/DemianLi/nexus-agent/issues/528) 的 harness 那一半。
+ * **用量表的資料**（harness 這一側）。
  *
  * 兩件事，各一組：
  *
@@ -50,7 +50,7 @@ type Reply =
  * 本機的 OpenAI 相容端點。串流與非串流都接（摘要那一次模型呼叫不一定串流）。**每一次的 `prompt_tokens` 都不同**
  * （`1000 + 第幾次`），所以上線的是哪一次呼叫的用量，一眼分得出來。
  *
- * `sized` 換成**跟 body 大小成正比**的數（一個字元一個，中文大約就是這個密度）：門檻比的是錨在實數上的估算（#588），實數跟內容
+ * `sized` 換成**跟 body 大小成正比**的數（一個字元一個，中文大約就是這個密度）：門檻比的是錨在實數上的估算，實數跟內容
  * 無關的話，第二次呼叫會錨在一個比第一次的純估算還小的數上，夾擠的前提不成立。
  *
  * @param script - 第幾次請求回什麼；超出的一律回「ok」。
@@ -194,7 +194,7 @@ describe('分子跟摘要判準同源：門檻夾擠', () => {
     ]);
     const { approxTokens: A, messageCount: M } = measured[1]!;
     expect(M).toBe(3);
-    // #1021：每筆量測指回它量的那一次呼叫——量測寫在 `model/end` 之後，位置歸不對。走產品組裝（摘要器在起訖紀錄器外層）。
+    // 每筆量測指回它量的那一次呼叫——量測寫在 `model/end` 之後，位置歸不對。走產品組裝（摘要器在起訖紀錄器外層）。
     const index = indexModelCalls(baseline.root);
     expect(index.calls).toHaveLength(2);
     expect(index.calls.map((each) => each.measures.length)).toEqual([1, 1]);
@@ -277,7 +277,7 @@ describe('即時與重新整理拿到同一份，只算 root', () => {
     expect(eventsOf(subagents, 'model/usage').map((usage) => usage.inputTokens)).toEqual([1001]);
     expect(eventsOf(subagents, 'context/measure')).toHaveLength(1);
     expect(eventsOf(root, 'model/usage').map((usage) => usage.inputTokens)).toEqual([1000, 1002]);
-    // 線上的量測沒有 `modelCall`（識別是日誌內的事，畫面不需要），也沒有 `sources`（#2777：只記在日誌，不上線）；其餘幾格與日誌逐一相等。
+    // 線上的量測沒有 `modelCall`（識別是日誌內的事，畫面不需要），也沒有 `sources`（只記在日誌，不上線）；其餘幾格與日誌逐一相等。
     const rootMeasures = eventsOf(root, 'context/measure').map(
       ({ modelCall: _modelCall, sources: _sources, ...wire }) => wire,
     );
@@ -287,13 +287,13 @@ describe('即時與重新整理拿到同一份，只算 root', () => {
       true,
     ]);
     expect(rootMeasures).toHaveLength(2);
-    // 前提：出廠門檻帶 `messages` 那道，所以日誌上每筆都有 `messagesCompactable`（#1443）——下面的「逐一相等」才問得到
+    // 前提：出廠門檻帶 `messages` 那道，所以日誌上每筆都有 `messagesCompactable`——下面的「逐一相等」才問得到
     // 逐欄手抄的 `contextMeasureData` 有沒有把它帶上線。
     expect(rootMeasures.map((each) => typeof each.messagesCompactable)).toEqual([
       'boolean',
       'boolean',
     ]);
-    // 前提：每一筆都帶 `breakdown`（#1571 N1193）與它的 `messageParts`（#2774），每一格是非負整數——「逐一相等」才問得到手抄的
+    // 前提：每一筆都帶 `breakdown` 與它的 `messageParts`，每一格是非負整數——「逐一相等」才問得到手抄的
     // `contextMeasureData` 有沒有把它們帶上線。
     for (const each of rootMeasures) {
       expect(each.breakdown?.messageParts).toBeDefined();
@@ -369,7 +369,7 @@ describe('生摘要的那次模型呼叫不上線（#584）', () => {
     // 摘要之後那一輪真正的回話照常即時上線。
     expect(aiTexts(frames)).toEqual(['第一輪回話', '第二輪回話']);
     expect(aiTexts(historyPage(root).events)).toEqual(aiTexts(frames));
-    // **#584 擋的是生摘要那次呼叫的輸出被當成回話串出去**。#896 之後摘要全文會以壓縮標記的酬載上線（那是故意的），
+    // **這一格擋的是生摘要那次呼叫的輸出被當成回話串出去**。摘要全文會以壓縮標記的酬載上線（那是故意的），
     // 所以把壓縮標記那一顆拿掉再問「摘要有沒有漏在別處」，而摘要在標記裡出現一次、兩條路相同。
     const isCompaction = (frame: Event) =>
       frame.method === 'custom' && (frame.params.data as { name?: string }).name === COMPACTION;
@@ -405,7 +405,7 @@ describe('會話總帳不含生摘要的那一次（#574）', () => {
     expect(inputs).toHaveLength(2);
     expect(inputs).not.toContain(1000 + summaryAt);
     expect(inputs).not.toContain(1000 + summaryAt + 1);
-    // 摘要那兩次報的用量不進總帳，但加總存在 `compaction/summary.usage`（#1022）：假端點報的 prompt 是 `1000 + 第幾次`、
+    // 摘要那兩次報的用量不進總帳，但加總存在 `compaction/summary.usage`：假端點報的 prompt 是 `1000 + 第幾次`、
     // completion 恆為 1，兩次加總後的數字能對上是哪幾次請求。
     expect(eventsOf(run.root, 'compaction/summary')[0]!.usage).toEqual({
       inputTokens: 1000 + summaryAt + (1000 + summaryAt + 1),

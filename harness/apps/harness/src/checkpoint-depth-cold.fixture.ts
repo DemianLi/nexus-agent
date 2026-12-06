@@ -1,5 +1,5 @@
 /**
- * `checkpoint-depth-cold.test.ts` 起的子行程（[#1761](https://github.com/DemianLi/nexus-agent/issues/1761)）：**每一格各自一個新行程**。
+ * `checkpoint-depth-cold.test.ts` 起的子行程：**每一格各自一個新行程**。
  *
  * 為什麼要子行程：續接深歷史爆堆疊的邊界看冷熱（見 `checkpoint-serde.ts` 的 `checkpointDepth`）。vitest 的行程跑過很多格之後函式都暖了，
  * 同一個預設 stack 撐得更深，3000、5000 層在那裡是綠的；真正的 serve 重啟之後第一個續接是冷的。所以這支腳本**一個新行程只做一件事**，
@@ -122,7 +122,7 @@ async function say(server: RunningServe, thread: string, prompt: string) {
   const client = await serveClient(server);
   const events = await client.openEvents(thread);
   await client.runStart(thread, prompt);
-  // 順手記下客戶端收到的 frame 裡有沒有深度截斷的佔位（#1845 審查：沒記的話，把截斷拿掉在 macOS 上整組仍全綠）。
+  // 順手記下客戶端收到的 frame 裡有沒有深度截斷的佔位（沒記的話，把截斷拿掉在 macOS 上整組仍全綠）。
   let sawTruncation = false;
   const tapped: AsyncIterator<Event> = {
     next: async () => {
@@ -189,7 +189,7 @@ async function write(dir: string, level: number): Promise<void> {
   const where = layoutAt(dir, upstream.baseURL);
   const server = await start(where);
   // 下行有沒有斷要如實報，不能讓它扳倒腳本：深參數的 `messages` 事件在下行 `JSON.stringify` 時會不會爆堆疊看平台
-  //（Linux 上 5000 層會，serve 記 `[下行] … 無法序列化，已斷開`，歸 #1560；macOS 上不會）。這一格要量的是日誌那一關。
+  //（Linux 上 5000 層會，serve 記 `[下行] … 無法序列化，已斷開`；macOS 上不會）。這一格要量的是日誌那一關。
   let downlink: 'finished' | 'broken' = 'finished';
   let seen: { status: string; error: string | undefined; sawTruncation: boolean } | undefined;
   try {

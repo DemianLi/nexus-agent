@@ -1,5 +1,5 @@
 /**
- * `thread.rename`（[#633](https://github.com/DemianLi/nexus-agent/issues/633) 第二張）：wire 這一層。
+ * `thread.rename`：wire 這一層。
  *
  * 標題正規化、追加成這條會話日誌上的一顆 `session/title`（`source: user`，釘住），
  * 回受理後的標題與事件的 `seq`；正規化完是空的 → `title_invalid`；不存在 → `thread_not_found`。

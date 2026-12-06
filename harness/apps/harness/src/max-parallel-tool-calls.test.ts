@@ -1,5 +1,5 @@
 /**
- * 每步平行工具呼叫上限（[#711](https://github.com/DemianLi/nexus-agent/issues/711) 第 1 步）的驗收：一律走
+ * 每步平行工具呼叫上限的驗收：一律走
  * `createNexusAgent` 的產品路徑，量同一步吐出很多顆工具呼叫時同時在跑的最大顆數。
  *
  * **判準是在途數量的最大值「等於」上限**，不是「不超過」：全串行的實作也不超過，分不出來。
@@ -48,7 +48,7 @@ function probe() {
       name: 'probe',
       description: '睡一下。',
       schema: z.object({ i: z.number() }),
-      // 宣告可重疊（#711 第 2 步）：沒宣告的工具是獨佔，一步裡會串行，量不到上限。
+      // 宣告可重疊：沒宣告的工具是獨佔，一步裡會串行，量不到上限。
       metadata: { [CONCURRENCY_SAFE_METADATA_KEY]: true },
     },
   );

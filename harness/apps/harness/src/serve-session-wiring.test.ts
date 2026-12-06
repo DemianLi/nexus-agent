@@ -1,6 +1,5 @@
 /**
- * **serve 的每條 thread 真的接上了參與者與遙測**——[#668](https://github.com/DemianLi/nexus-agent/issues/668)
- * 的突變驗收。
+ * **serve 的每條 thread 真的接上了參與者與遙測**
  *
  * `AttachSessions` 是一個必填的口；這個檔守**行為**那一半：走 `runServe`，插一顆探針，跑一輪，看探針的回音真的出來。
  *

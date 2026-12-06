@@ -1,16 +1,16 @@
 /**
- * 會話日誌 header 的建置中繼資料（[#1025](https://github.com/DemianLi/nexus-agent/issues/1025)）。
+ * 會話日誌 header 的建置中繼資料。
  *
- * 卡上四條驗收各有一組：
+ * 四件事各有一組：
  *
  * 1. **設定裡放一個長得像金鑰的值，header 與雜湊都不洩漏它**——量的是寫上磁碟的 header 原文（交付物），不是投影函式的
  *    回傳值；雜湊另外驗「不是無鍵的 sha256」與「換一把鍵就換一個值」。
  * 2. **續接後 header 的建置版本仍是最初那個**——把磁碟上的 header 換成一個這台機器不可能算出來的版本，續接之後讀原文。
- *    CLI 的 `--resume` 與 serve 重開後的續接各一條（後者 #1049 補上：serve 的續接是另一條路）。
+ *    CLI 的 `--resume` 與 serve 重開後的續接各一條（serve 的續接是另一條路）。
  * 3. **`--dump-config` 與 header 的插件清單一致**——同一組 env 與 `--patch` 跑一次 `--dump-config`，YAML 讀回來投影後逐字比。
  * 4. **舊版 header 讀得出來，缺的欄位標「—」**——讀的一側（離線掃描）的投影與報表。
  *
- * 另有一組量「home 落在 `--workspace` 底下就不用鍵」：單元一條，CLI 與 serve 兩個入口各一條（#1049，量入口真的把
+ * 另有一組量「home 落在 `--workspace` 底下就不用鍵」：單元一條，CLI 與 serve 兩個入口各一條（量入口真的把
  * `--workspace` 傳下去了）。
  *
  * **不靠跑測試的機器有沒有 `.git`**：產品路徑上的那兩條只驗建置版本那一格的形狀（字串或 `null`），值的取法與「取不到」的
@@ -113,7 +113,7 @@ async function readKey(home: string): Promise<Buffer> {
 
 /**
  * 跑一次 `--dump-config`，印出來的 YAML 讀回成條目清單。**要跟被量的入口同一個**：serve 多疊一層專屬出貨清單
- * （`cordis.serve.yml`，#669），header 記的是各入口自己啟動會掛的那份。
+ * （`cordis.serve.yml`），header 記的是各入口自己啟動會掛的那份。
  */
 async function dumpEntries(
   home: string,
@@ -293,7 +293,7 @@ describe('寫的一側：投影與雜湊', () => {
 
 describe('讀的一側：舊版讀得出來，缺的標「—」', () => {
   it('29 以前的 header 一格都沒有：投影是空的，報表四格都是「—」', () => {
-    // 讀回來的 header 版號已轉譯成這一版（#1856），缺的格照舊缺：判準是那一格在不在，不是版號。
+    // 讀回來的 header 版號已轉譯成這一版，缺的格照樣缺：判準是那一格在不在，不是版號。
     const old: StoredSessionHeader = {
       version: SESSION_LOG_FORMAT_VERSION,
       id: 'cli',
@@ -459,7 +459,7 @@ describe('CLI：寫上磁碟的 header', () => {
   });
 
   /**
-   * **header 記的是宣告值，不是實際掛上的樣子**（#1049 缺口 4，選了寫明而不是加一格）：啟動時才掉的列（這裡是設定驗不過）
+   * **header 記的是宣告值，不是實際掛上的樣子**：啟動時才掉的列（這裡是設定驗不過）
    * 照宣告的樣子留著，跟 `--dump-config` 一致；「這一列實際沒掛」只在啟動警告裡。哪天 header 改成記實際值，這條會紅——
    * 那時要連 `docs/operations.md` 的說法與格式版本一起改。
    */
@@ -497,7 +497,7 @@ describe('CLI：寫上磁碟的 header', () => {
 
   /**
    * 上面那條單元測試直接把 `workspace` 交給 {@link resolveSessionHeaderMetadata}；這一條量的是**入口真的把 `--workspace`
-   * 傳下去了**（#1049 缺口 1）。入口漏傳的話守衛形同不在：鍵檔照樣建進工作區，模型讀得到也改得動它。
+   * 傳下去了**。入口漏傳的話守衛形同不在：鍵檔照樣建進工作區，模型讀得到也改得動它。
    */
   it('home 在 `--workspace` 底下：header 照寫但沒有雜湊、工作區裡沒有鍵檔，stderr 講一聲', async () => {
     const workspace = privateDir('nexus-hdr-ws-');
@@ -595,7 +595,7 @@ describe('serve：寫上磁碟的 header', () => {
   }, 60_000);
 
   /**
-   * **serve 的續接走另一條路**（#1049 缺口 2）：不是 `--resume`，是重開之後第一次碰到那條 thread 時 `createAgent` 裡的
+   * **serve 的續接走另一條路**：不是 `--resume`，是重開之後第一次碰到那條 thread 時 `createAgent` 裡的
    * `resumeThread`，再把 `resumedRoot` 交給落盤。所以要真的關掉一台、用同一個 home 與日誌根**另起一台**，不能拿同一個
    * 實例假裝續接——同一個實例的那條 thread 還在記憶體裡，根本不會走 `resumeThread`。
    */
@@ -661,7 +661,7 @@ describe('serve：寫上磁碟的 header', () => {
   }, 60_000);
 
   /**
-   * serve 上 home 落在 `--workspace` 底下就起不來（#1620，排在 home 鎖之前），所以「header 照寫、只少雜湊」那一格在 serve 上
+   * serve 上 home 落在 `--workspace` 底下就起不來（排在 home 鎖之前），所以「header 照寫、只少雜湊」那一格在 serve 上
    * 到不了，只剩 CLI 到得了（上面那條）。這裡量的是更早的那一道：連鍵檔都沒機會建。
    */
   it('home 在 `--workspace` 底下：serve 起不來，工作區裡沒有鍵檔', async () => {

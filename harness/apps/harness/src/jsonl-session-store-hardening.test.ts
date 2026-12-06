@@ -1,12 +1,12 @@
 /**
- * 會話持久層的幾件補強（[#1559](https://github.com/DemianLi/nexus-agent/issues/1559)），每一段對到卡上一項：
+ * 會話持久層的幾件補強：
  *
- * - N0622 建立驗證：`create` 當下驗 header、當下報撞名（pending、磁碟上的 header 或日誌），實體化撞上的 `EEXIST` 換型別。
- * - N0644 關閉之後再用，拋 `SessionHandleClosedError`，訊息原文不變。
- * - N0646 這一版讀不懂的日誌，錯誤帶 `location`（日誌的絕對路徑），訊息不帶。
- * - N0633 建構時就檢查根能不能讀。
- * - N0625 冷讀解析快取：看過立刻續接只解析一次。
- * - N0627 同一個後端的列舉共用一個上限，加起來最多同時讀 3 份；依輸入順序報第一個失敗。
+ * - 建立驗證：`create` 當下驗 header、當下報撞名（pending、磁碟上的 header 或日誌），實體化撞上的 `EEXIST` 換型別。
+ * - 關閉之後再用，拋 `SessionHandleClosedError`，訊息原文不變。
+ * - 這一版讀不懂的日誌，錯誤帶 `location`（日誌的絕對路徑），訊息不帶。
+ * - 建構時就檢查根能不能讀。
+ * - 冷讀解析快取：看過立刻續接只解析一次。
+ * - 同一個後端的列舉共用一個上限，加起來最多同時讀 3 份；依輸入順序報第一個失敗。
  *
  * 讀檔次數與同時在跑的數目，用 `JsonlSessionStoreOptions.fs`（只給測試換）量。
  */
@@ -376,7 +376,7 @@ describe('N0625 冷讀解析快取', () => {
     const store = openJsonlSessionStore({ directory });
     await seed(store, 'broken');
     const { log } = sessionPathsIn(directory, 'broken');
-    // 壞行之後還有收尾事件：已收尾的輪中間壞了，是壞檔（#1508）。
+    // 壞行之後還有收尾事件：已收尾的輪中間壞了，是壞檔。
     await appendFile(
       log,
       `not json\n${JSON.stringify({ type: 'turn/end', seq: 2, time: 3, data: {} })}\n`,

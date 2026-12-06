@@ -1,5 +1,5 @@
 /**
- * 對話行程 socket 上的驗證（[#2338](https://github.com/DemianLi/nexus-agent/issues/2338)）：目錄權限與擁有者，以及「只有對話行程的入口建它」。
+ * 對話行程 socket 上的驗證：目錄權限與擁有者，以及「只有對話行程的入口建它」。
  */
 
 import { statSync } from 'node:fs';

@@ -1,13 +1,13 @@
 /**
- * 產品路徑上的 `GET /threads/:id/session-references`——[#713](https://github.com/DemianLi/nexus-agent/issues/713)。
+ * 產品路徑上的 `GET /threads/:id/session-references`。
  *
  * 候選排得對不對在 [`session-reference-candidates.test.ts`](./session-reference-candidates.test.ts)；這一檔問的是只有產品路徑上量得到的：
  *
  * 1. **列候選一條 agent 都不建**，連提問的那條 thread 也不建。量具是一顆只記次數的見證 plugin（`assembly-witness.fixture.ts`）。
  * 2. **跨專案**：會話根底下別格的會話列得出來，標同工作區與否。
  * 3. **沒落盤就是「不提供」**，不是空清單。
- * 4. **同一行程裡活著的 thread 被引用時讀記憶體**（#1940）。
- * 5. **快照記的是被引用那份磁碟上的版號**（#1856）：header 讀回來轉譯成這一版，`capturedFormatVersion` 仍記原版號。
+ * 4. **同一行程裡活著的 thread 被引用時讀記憶體**。
+ * 5. **快照記的是被引用那份磁碟上的版號**：header 讀回來轉譯成這一版，`capturedFormatVersion` 仍記原版號。
  */
 
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -196,7 +196,7 @@ describe('GET /threads/:id/session-references', () => {
     const snapshot = beta.find(
       (event) => event.type === 'user/message' && event.data.source.kind === 'session-reference',
     ) as SessionEvent<'user/message'>;
-    // per-thread：取快照的是 beta 的對話行程，讀不到 alpha 那個行程的記憶體，只讀得到盤上那份（#2341）。
+    // per-thread：取快照的是 beta 的對話行程，讀不到 alpha 那個行程的記憶體，只讀得到盤上那份。
     expect(JSON.stringify(snapshot.data.message)).toContain(
       PROCESS_MODEL_UNDER_TEST === 'per-thread' ? '盤上被改過的話' : '記憶體裡的蘋果派',
     );
@@ -248,7 +248,7 @@ describe('GET /threads/:id/session-references', () => {
 
   it('被引用的會話塞不進預算：截掉的全文存進工具結果暫存，快照裡帶 saved 與位址（#1553，出貨組裝、真的落盤）', async () => {
     const root = await mkdtemp(join(tmpdir(), 'nexus-serve-refs-spill-'));
-    // 遠超過預算（今天 64 KiB），又在人話的上限之內（native 下過了就拒收，#2415）；中間的記號對齊 64 碼點分段，在逐字稿裡自成一行。
+    // 遠超過預算（今天 64 KiB），又在人話的上限之內（native 下過了就拒收）；中間的記號對齊 64 碼點分段，在逐字稿裡自成一行。
     const middle = 'MIDDLE-OF-THE-REFERENCED-SESSION'.padEnd(64, '-');
     const first = await start(root);
     await driveTurn(first, 'alpha', `${'a'.repeat(64 * 1500)}${middle}${'b'.repeat(64 * 1500)}`);
@@ -295,7 +295,7 @@ describe('GET /threads/:id/session-references', () => {
 });
 
 /**
- * 候選上限走設定（[#1573](https://github.com/DemianLi/nexus-agent/issues/1573) N0862 驗收 E）：`session-reference` 那一列的 `candidateLimit` 經
+ * 候選上限走設定：`session-reference` 那一列的 `candidateLimit` 經
  * `startupSetting` 讀出來，`serve-run.ts` 建 `SessionReferenceCandidates` 時給 `limit`。`session-reference-candidates.test.ts` 直接傳 `limit`，
  * 那種測法拿掉 `serve-run.ts` 傳 `limit` 的那一行也照樣綠；這一條走 `runServe`。
  */

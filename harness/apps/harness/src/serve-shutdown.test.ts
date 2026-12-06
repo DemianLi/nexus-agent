@@ -1,5 +1,5 @@
 /**
- * `serve` 收到 SIGINT 時的收尾（[#599](https://github.com/DemianLi/nexus-agent/issues/599)），對著**另起的
+ * `serve` 收到 SIGINT 時的收尾，對著**另起的
  * 一個行程**量：退出碼與訊號只存在於行程上，同 `cli.test.ts` 的「CLI 行程」那一組（也同它的偏離：
  * 沒有建構產物，用 tsx 跑原始碼入口）。
  *
@@ -55,7 +55,7 @@ async function startServe(
   root: string,
   extra: { readonly args?: readonly string[]; readonly env?: Record<string, string> } = {},
 ): Promise<ServeProcess> {
-  // 繼承的 env 帶著 `test-home.setup.ts` 設好的暫存 home；當場確認，不信任它（#424）。
+  // 繼承的 env 帶著 `test-home.setup.ts` 設好的暫存 home；當場確認，不信任它。
   const home = process.env[HARNESS_HOME_ENV];
   expect(home).toBeDefined();
   expect(home).not.toBe(join(homedir(), '.nexus-agent'));
@@ -117,14 +117,14 @@ describe('serve 收到 SIGINT', () => {
     const root = await mkdtemp(join(tmpdir(), 'nexus-serve-shutdown-'));
     const server = await startServe(root);
     await say(await serveClient(server), 'alpha', '把這句話回聲一次。');
-    // 就緒的那一刻立刻送，同 #599 的重現：這時候整輪多半還沒被窗口寫下去。
+    // 就緒的那一刻立刻送：這時候整輪多半還沒被窗口寫下去。
     server.process.kill('SIGINT');
 
     expect(await server.exited).toEqual({ code: 130, signal: null });
     const events = await threadLog(root, 'alpha');
     expect(events.map((event) => event.seq)).toEqual(events.map((_, index) => index));
-    // 人送出的話先進送出佇列（#637）：第一顆是送進來的那一顆，緊接著開跑。
-    // 在它前面是接上日誌時釘進去的核准政策起始值（#437）。
+    // 人送出的話先進送出佇列：第一顆是送進來的那一顆，緊接著開跑。
+    // 在它前面是接上日誌時釘進去的核准政策起始值。
     expect(events.slice(0, 3).map((event) => event.type)).toEqual([
       'approval/policy',
       'inbox/spliced',
@@ -157,7 +157,7 @@ describe('serve 收到 SIGINT', () => {
 
     expect(await server.exited).toEqual({ code: 130, signal: null });
     // 第二次可能早於排空、也可能晚於，兩種順序下這一句都要成立：那句話在模型被叫之前就被
-    // 檢查點寫下去了。沒有檢查點時這裡會偶發地連檔案都沒有（#599 實測 4 次 1 次）。送出佇列（#637）之後
+    // 檢查點寫下去了。沒有檢查點時這裡會偶發地連檔案都沒有（實測 4 次 1 次）。有送出佇列，
     // 它在送進來的當下就落在第一顆 `inbox/spliced` 裡，比開跑的 `turn/start` 還早；就算只來得及寫下這一顆，
     // 重開之後它也停在佇列裡，不會丟。
     const events = await threadLog(root, 'beta');

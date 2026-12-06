@@ -1,5 +1,5 @@
 /**
- * **點名子代理走完 wire**（[#328](https://github.com/DemianLi/nexus-agent/issues/328) 第 2 項）：`subagent.list` 與 `run.start` 的 `mention`。
+ * **點名子代理走完 wire**：`subagent.list` 與 `run.start` 的 `mention`。
  *
  * 真的 `createWireHandler`＋真的 wire client＋真的 `createNexusAgent`＋`ThreadPump`。量的是：
  *

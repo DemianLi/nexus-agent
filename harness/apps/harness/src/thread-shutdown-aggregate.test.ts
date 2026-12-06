@@ -1,9 +1,8 @@
 /**
- * serve 關機時 thread 的收尾：**每條 thread 都收完、每一步各自接住，最後把錯聚合起來報出來**
- * （[#1511](https://github.com/DemianLi/nexus-agent/issues/1511) 驗收 6）。
+ * serve 關機時 thread 的收尾：**每條 thread 都收完、每一步各自接住，最後把錯聚合起來報出來**。
  *
  * 真的 wire handler、真的最小 agent（腳本模型）；`attachPersistence`、`attachSessions` 與 agent 的 `dispose` 用可以失敗的替身。
- * 以前 `close()` 對每條 thread 做 `dispose().catch(() => undefined)`，而 `dispose` 又是「第一步拋錯就停」：
+ * 要防的是 `close()` 對每條 thread 吞掉 `dispose()` 的錯，加上 `dispose` 第一步拋錯就停：
  *
  * - 落盤收尾拋錯時 `threadAgent.dispose()`（MCP 子行程在它底下）不跑、錯誤被吞，`close()` 照樣 resolve——關機時最後一次落盤失敗一行都不會印。
  * - 前一步（例如會話接線）拋錯時落盤整步跳過，視窗裡還沒寫的事件靜靜丟失。

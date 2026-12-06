@@ -1,5 +1,5 @@
 /**
- * 會話日誌的位元組額度（[#2115](https://github.com/DemianLi/nexus-agent/issues/2115)）：一本帳、兩種持有時間、出廠容量怎麼算，
+ * 會話日誌的位元組額度：一本帳、兩種持有時間、出廠容量怎麼算，
  * 以及 JSONL 存放處怎麼用它（開著的日誌長過額度時講一行、續接佔到把手關掉、唯讀讀完就還、拒收的連 `readFile` 都不做）。
  */
 
@@ -162,7 +162,7 @@ describe('出廠容量', () => {
       heapUsedBytes: 105 * MiB,
     });
     expect(oneGig).toBe(Math.floor((612 * MiB) / HEAP_BYTES_PER_LOG_BYTE));
-    // 小行形狀（#2205）：1g 上 91 MiB 實測 heap 爆掉，額度還要壓在活得下來的 64.5 MiB 下面。
+    // 小行形狀：1g 上 91 MiB 實測 heap 爆掉，額度還要壓在活得下來的 64.5 MiB 下面。
     expect(oneGig).toBeGreaterThan(50 * MiB);
     expect(oneGig).toBeLessThan(64.5 * MiB);
 

@@ -1,9 +1,8 @@
 /**
- * 宿主端的 `nexusSystemPrompt` middleware（[#1477](https://github.com/DemianLi/nexus-agent/issues/1477)）：快照怎麼渲染成對模型請求的改寫。
+ * 宿主端的 `nexusSystemPrompt` middleware：快照怎麼渲染成對模型請求的改寫。
  *
- * 這一組是從 `@nexus/plugin-system-prompt` 的 `index.test.ts` **搬來**的——遷移之前 middleware 是插件自己掛的，那一份測試跟著
- * 渲染搬到宿主；插件那邊只剩「登記了哪些段、驗不驗得過」。斷言逐條照舊（`last`、固定名字、前置後附、區塊陣列、`systemPrompt` 字串、
- * 全空不掛），多出來的是 `{{model}}` 跟著路由標籤走（原本在 `system-prompt-persona.test.ts` 的整機測試裡，這裡補單元層）與「預設值沒交就拋」。
+ * 驗的是：`last`、固定名字、前置後附、區塊陣列、`systemPrompt` 字串、全空不掛、`{{model}}` 跟著路由標籤走、
+ * 預設值沒交就拋。插件那邊（`@nexus/plugin-system-prompt` 的 `index.test.ts`）只驗登記了哪些段、驗不驗得過。
  *
  * 走得起一個 agent 的那些（CLI 與 serve 的產品組裝送出的文字、後綴排最後、子代理也帶）在 `system-prompt-persona.test.ts`，
  * 經樹的接線在 `system-prompt-on-tree.test.ts`。

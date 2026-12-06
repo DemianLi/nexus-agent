@@ -1,6 +1,5 @@
 /**
- * **產品路徑：串流第一則事件之後才出錯，整次重打，失敗那次作廢**
- * （[#520](https://github.com/DemianLi/nexus-agent/issues/520)）。
+ * **產品路徑：串流第一則事件之後才出錯，整次重打，失敗那次作廢**。
  *
  * 一條測試走完整條：假的 SSE 端點 → `createLiveModel`（真的 fetch 包裝層）→ `createNexusAgent` 的重試 middleware →
  * `ThreadPump`（日誌、`message-discard`）→ `@nexus/wire` 的折疊器。只證其中一段的話，另一段接不接得上沒人知道。
@@ -44,7 +43,7 @@ type Act =
   | 'cut'
   /** 吐兩個字之後停住。 */
   | 'stall'
-  /** 第一則事件就是 503 的錯誤（第一則事件之前；#1427 起與中段共用同一份預算）。 */
+  /** 第一則事件就是 503 的錯誤（第一則事件之前；與中段共用同一份預算）。 */
   | 'first503'
   /** 同 `mid503`，但錯誤事件之前供應商先報了用量（100 輸入、10 輸出）。 */
   | 'mid503usage'
@@ -52,11 +51,11 @@ type Act =
   | 'okusage'
   /** 一口氣吐 {@link DENSE} 個字片段、緊接著送 503 的錯誤事件（順序測試用：失敗那次有一大串片段排在佇列裡）。 */
   | 'dense503'
-  /** 叫一顆工具，參數吐到一半（`{"text": "嗨`），沒有 `finish_reason`，緊接著送 `[DONE]`（#1538 驗收 6：中間的代理在 chunk 邊界乾淨收尾）。 */
+  /** 叫一顆工具，參數吐到一半（`{"text": "嗨`），沒有 `finish_reason`，緊接著送 `[DONE]`（中間的代理在 chunk 邊界乾淨收尾）。 */
   | 'toolHalf'
   /** 同 `toolHalf`，但連 `[DONE]` 都沒有，上游直接乾淨關線。 */
   | 'toolHalfEof'
-  /** 叫 `task` 委派給 `general-purpose` 子代理（#2504：子代理那幾次請求接在後面的劇本裡）。 */
+  /** 叫 `task` 委派給 `general-purpose` 子代理（子代理那幾次請求接在後面的劇本裡）。 */
   | 'taskcall';
 
 /** `toolHalf` 的工具參數：串到一半就斷了的 JSON。 */
@@ -355,7 +354,6 @@ function shownReplies(frames: readonly Event[]): AiEntry[] {
   return state.entries.filter((entry): entry is AiEntry => entry.kind === 'ai');
 }
 
-/** 某個名字的 `custom` frame。 */
 const customNamed = (frames: readonly Event[], name: string): Event[] =>
   frames.filter(
     (frame) =>
@@ -385,7 +383,7 @@ describe('串流第一則事件之後才出錯（#520）', () => {
   });
 
   /**
-   * #1665 的登記偏離（理由 1）：`assistant/attempt` 記不進去，這一輪照常重打、照常成功，不拋；大聲講，帶事件種類與原錯。
+   * `assistant/attempt` 記不進去，這一輪照常重打、照常成功，不拋；大聲講，帶事件種類與原錯。
    * 拋出去停不住圖（`thread-pump.ts` 的 `#discardOpenReply` 註解有 langgraph 的出處），這一顆不進模型歷史，吞掉不分岔。
    * 作廢那半段是字串，日誌那一關拒不了，用 spy 造拒收。
    */
@@ -436,7 +434,7 @@ describe('串流第一則事件之後才出錯（#520）', () => {
       // 作廢的是第一次呼叫：指回第一顆 model/start。
       const firstStart = run.events.find((event) => event.type === 'model/start')!;
       expect((attempt.data as SessionEventMap['assistant/attempt']).modelCall).toBe(firstStart.seq);
-      // 格式 55 起不可略過（#2416）：讀不懂它的讀方要拒讀，不能當作沒這一顆。
+      // 格式 55 起不可略過：讀不懂它的讀方要拒讀，不能當作沒這一顆。
       expect(attempt.ignorable).toBeUndefined();
       const messages = run.events.filter((event) => event.type === 'assistant/message');
       expect(messages).toHaveLength(1);
@@ -621,7 +619,7 @@ describe('串流第一則事件之後才出錯（#520）', () => {
     expect(run.events.filter((event) => event.type === 'turn/failed')).toHaveLength(1);
     expect(run.events.filter((event) => event.type === 'assistant/attempt')).toHaveLength(2);
     expect(run.events.filter((event) => event.type === 'model/start')).toHaveLength(3);
-    // 最後一次吐的那半段沒有人作廢它，維持今天的行為（畫面上留著斷尾的回覆，輪次標失敗）。
+    // 最後一次吐的那半段沒有人作廢它：畫面上留著斷尾的回覆，輪次標失敗。
     expect(shownReplies(run.frames).map((entry) => entry.text)).toEqual(['甲乙']);
   }, 30_000);
 
@@ -682,7 +680,7 @@ describe('串流第一則事件之後才出錯（#520）', () => {
   }, 30_000);
 
   /**
-   * #1427：首事件之前與之後共用一份預算、沒有第二層。SDK 層 `maxRetries: 0`，所以打到端點的請求數就是
+   * 首事件之前與之後共用一份預算、沒有第二層。SDK 層 `maxRetries: 0`，所以打到端點的請求數就是
    * 重試迴圈的嘗試數，不會乘出 (1+SDK)×(1+串流)。
    */
   it('第一則事件就是錯誤的：吃同一份預算，退避期間畫面有倒數，沒有東西可擦', async () => {
@@ -701,12 +699,12 @@ describe('串流第一則事件之後才出錯（#520）', () => {
     expect(shownReplies(run.frames).map((entry) => entry.text)).toEqual(['丙丁']);
     expect(customNamed(run.frames, LLM_RETRY)).toHaveLength(1);
     expect(customNamed(run.frames, LLM_RETRY_STARTED)).toHaveLength(1);
-    // 沒有講到一半的回覆就沒有東西可擦：不送 `message-discard`（#1427，web 不會收到「擦掉沒有的東西」）。
+    // 沒有講到一半的回覆就沒有東西可擦：不送 `message-discard`（web 不會收到「擦掉沒有的東西」）。
     expect(customNamed(run.frames, MESSAGE_DISCARD)).toHaveLength(0);
   }, 30_000);
 
   /**
-   * #1427：token-meter 按嘗試記帳。同一份日誌裡有首事件之前的失敗（供應商沒報用量）、串流中段的失敗（報了）與最後成功的一次；
+   * token-meter 按嘗試記帳。同一份日誌裡有首事件之前的失敗（供應商沒報用量）、串流中段的失敗（報了）與最後成功的一次；
    * 每次嘗試各是一對起訖，用量只算有報的，總帳是它們的和，沒有重複也沒有漏。
    */
   it('混合失敗的日誌：每次嘗試各一對起訖，用量只算供應商報了的那幾次，總帳是它們的和', async () => {
@@ -733,7 +731,7 @@ describe('串流第一則事件之後才出錯（#520）', () => {
       [starts[2]!.seq, 120, 20, undefined],
     ]);
     expect(deriveTokenUsage(run.events)).toMatchObject({ inputTokens: 220, outputTokens: 30 });
-    // token-meter 的投影（#1421）：同一份日誌折一次。用量與 core 的總帳一致；退避落在兩次嘗試之間，
+    // token-meter 的投影：同一份日誌折一次。用量與 core 的總帳一致；退避落在兩次嘗試之間，
     // 不屬於任何一對起訖，所以 `modelMs`（三次嘗試的牆鐘）一毫秒都沒被扣，`retryWaitMs` 是實際等的總和。
     const meter = viewTokenMeter(
       run.events.reduce((state, event) => applyTokenMeter(state, event), initialTokenMeter()),
@@ -767,8 +765,8 @@ describe('串流第一則事件之後才出錯（#520）', () => {
   }, 30_000);
 
   /**
-   * #1427 B（P5 情境）：端點每一次都在第一則事件失敗。**打到端點的請求數 = 重試迴圈的嘗試數 = N+1**，
-   * `llm/retry` 的顆數 = 實際重打的次數。以前 SDK 層（6 次）與串流層（2 次）各算各的，同一個情境會打出遠多於 N+1 次。
+   * 端點每一次都在第一則事件失敗。**打到端點的請求數 = 重試迴圈的嘗試數 = N+1**，
+   * `llm/retry` 的顆數 = 實際重打的次數。
    */
   it('端點每次都在第一則事件失敗：請求數不超過 N+1，llm/retry 的顆數等於實際重打的次數', async () => {
     const run = await runTurn(
@@ -798,9 +796,8 @@ describe('串流第一則事件之後才出錯（#520）', () => {
   }, 30_000);
 
   /**
-   * #1538 驗收 6：工具呼叫的參數吐到一半、串流卻乾乾淨淨收尾（沒有 `finish_reason`）。以前這會被轉接器收成 `invalid_tool_call`，
-   * 工具層回 `INVALID_ARGS`，模型被告知「你給的參數不對」，實際上是上游把回應切了。現在這一輪整個作廢、照 `TRANSPORT` 重打，
-   * 工具本體一次都沒被叫、日誌上沒有任何 `tool/call`／`tool/result`。`[DONE]` 與乾淨關線各走一次。
+   * 工具呼叫的參數吐到一半、串流卻乾乾淨淨收尾（沒有 `finish_reason`）：是上游把回應切了，不是參數不對。這一輪整個作廢、
+   * 照 `TRANSPORT` 重打，工具本體一次都沒被叫、日誌上沒有任何 `tool/call`／`tool/result`。`[DONE]` 與乾淨關線各走一次。
    */
   it.each([
     ['送出 [DONE]', 'toolHalf'],

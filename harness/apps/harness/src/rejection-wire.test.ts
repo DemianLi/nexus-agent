@@ -1,14 +1,13 @@
 /**
  * 核准被拒之後，**線上**留下什麼。
  *
- * **基座一顆 `tools` frame 都不發**（2026-09-09 量的，[#239](https://github.com/DemianLi/nexus-agent/issues/239)
- * 收尾時順帶）：產品路徑的 tools node 有跑，但 `harness/packages/nexus-core/src/approval.ts` 的 `wrapToolCall`
+ * **基座一顆 `tools` frame 都不發**：產品路徑的 tools node 有跑，但 `harness/packages/nexus-core/src/approval.ts` 的 `wrapToolCall`
  * 在 `handler(request)` **之前**就 `interrupt()`／回 `denial()`，工具本體從沒被呼叫，基座發生命週期事件
  * 的那一段就沒進去。這跟 `hitl-wire.test.ts` 那條基座機制（`interruptOn`、tools node 從沒跑）結論相同、
  * 成因不同；跟 `ask_user_question` 的中斷也不同——那顆的 `interrupt()` 在工具本體裡，`tool-started`
  * 早就發過了（`tool-frame-classify.test.ts`、`ask-user-wire.test.ts`）。**三條路的證據不能互相引用。**
  *
- * **卡從會話日誌來**（[#297](https://github.com/DemianLi/nexus-agent/issues/297)）：圍堵在閘門之前記
+ * **卡從會話日誌來**：圍堵在閘門之前記
  * `tool/call`、閘門回來之後記 `tool/result`，pump 照這兩顆開卡、收卡。所以這份組裝要跟 serve
  * 一樣接上 `attachSession`——沒接的話圍堵不記日誌，「零張卡」會在一個根本不是產品路徑的組裝上綠。
  *
@@ -227,9 +226,9 @@ describe('核准的兩個方向在下行上長什麼樣', () => {
 
     // **這一條承重。** 少了它，一個把基座 `tools` frame 整個丟掉的 pump 也會讓上一條綠。
     //
-    // 前兩顆是基座的。**第三顆若有，是 pump 補發的同 id 更正**（`#noteVerdict`，#296）：日誌的判定
+    // 前兩顆是基座的。**第三顆若有，是 pump 補發的同 id 更正**（`#noteVerdict`）：日誌的判定
     // 晚於基座那顆 `tool-finished` 到 pump 時，原樣帶回它的 namespace 再發一次。兩種先後 pump 都處理；
-    // #599 的檢查點在工具本體之前多一層 `async`，圍堵記 `tool/result` 晚了幾個 microtask，產品路徑上
+    // 檢查點在工具本體之前多一層 `async`，圍堵記 `tool/result` 晚了幾個 microtask，產品路徑上
     // root 的工具呼叫多半落在「判定晚到」那一邊（普通一輪兩次 echo 實測兩顆都是），這份組裝也是。
     // 丟掉基座 frame 的 pump 連更正都不會發，所以這一條照樣擋得住。
     const base = toolEvents(session, 'base');

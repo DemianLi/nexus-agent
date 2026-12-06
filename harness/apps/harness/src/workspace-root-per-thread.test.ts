@@ -1,8 +1,8 @@
 /**
- * **可寫根是逐條 thread 取得的**（[#1774](https://github.com/DemianLi/nexus-agent/issues/1774)）：真的 `runServe`、真的 HTTP、出貨的組裝，
+ * **可寫根是逐條 thread 取得的**：真的 `runServe`、真的 HTTP、出貨的組裝，
  * 「thread → 可寫根」那一支換成 A 回 X、B 回 Y（兩個都跟 `--workspace` 的根 D 不同）。
  *
- * **為什麼從 `runServe` 起量**（#1427）：手搭 `createAgent` 的測試自己把根傳進組裝，拿掉 `serve-run.ts` 那一行接線也不會紅。這一檔每一格都從產品入口讀出來：
+ * **為什麼從 `runServe` 起量**：手搭 `createAgent` 的測試自己把根傳進組裝，拿掉 `serve-run.ts` 那一行接線也不會紅。這一檔每一格都從產品入口讀出來：
  *
  * | 格 | 怎麼讀 |
  * | --- | --- |
@@ -12,7 +12,7 @@
  * | 寫進 header 的 `workspaceRoot` | 讀落盤的 header JSON |
  * | host 服務 `workspaceRoot`（`FsService.workspaceRoot()`） | `/permission` 不帶引數報的可寫根 |
  *
- * 突變（各自單獨做，結果記在 PR）：
+ * 突變（各自單獨做）：
  *
  * 1. `assembly-root.ts` 讀根那一行改回 `resolveWorkspaceRoot(invocation.workspace, cwd)`（不用入口交來的）→ 上面每一格 B 都變成 D，紅。
  * 2. `serve-run.ts` 的 `createAgent` 不把 `workspaceRoot` 傳進 `assembly.create` → 同上。
@@ -118,7 +118,7 @@ async function runScript(server: RunningServe, thread: string): Promise<Delivera
   return presented;
 }
 
-/** 經 `session-files.fixture.ts` 讀這條 thread 的 header（#1868）。 */
+/** 經 `session-files.fixture.ts` 讀這條 thread 的 header。 */
 async function headerOf(home: string, thread: string): Promise<{ workspaceRoot?: string }> {
   return (await sessionHeaderOf(home, thread)).header;
 }

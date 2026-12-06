@@ -1,6 +1,5 @@
 /**
- * **這條對話累計燒了多少，即時看得到、重新整理之後也一樣、行程重開之後接得上**——
- * [#574](https://github.com/DemianLi/nexus-agent/issues/574) 的 harness 那一半。
+ * **這條對話累計燒了多少，即時看得到、重新整理之後也一樣、行程重開之後接得上**。
  *
  * 真的圖、真的 pump，模型是腳本、每一次呼叫報一組用量。總帳與統計是宿主註冊的兩個投影單元
  * （`session-totals-host.ts`，key `token-usage`、`session-stats`），經 `projection` frame 上線。每一個檢查點都比四條路：

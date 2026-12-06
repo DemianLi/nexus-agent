@@ -1,5 +1,5 @@
 /**
- * home 鎖本身（[#1503](https://github.com/DemianLi/nexus-agent/issues/1503)）：真的 kernel flock（拿鎖的是系統 perl）——同一個
+ * home 鎖本身：真的 kernel flock（拿鎖的是系統 perl）——同一個
  * 行程對同一個鎖檔開兩次，flock 一樣互斥，兩個把手就是兩個行程的縮影。產品路徑的接線在 `serve-home-lock.test.ts`。
  */
 

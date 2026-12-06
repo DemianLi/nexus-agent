@@ -1,6 +1,5 @@
 /**
- * native 迴圈、歷史從日誌推（出廠預設的組合）時，生摘要那一段排在 `model/start` 之前
- * （[#2813](https://github.com/DemianLi/nexus-agent/issues/2813)）。
+ * native 迴圈、歷史從日誌推（出廠預設的組合）時，生摘要那一段排在 `model/start` 之前。
  *
  * token-meter 的殘差會扣掉生摘要的耗時（`summaryMs`）。生摘要若落在某一對 `model/start`／`model/end` 中間，同一段牆鐘會被
  * `modelMs` 與 `summaryMs` 各扣一次。這個組合下 `historyFromLog` 會預先寫 `model/start`，所以另外釘一條：

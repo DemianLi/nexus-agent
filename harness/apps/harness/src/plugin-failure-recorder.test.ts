@@ -1,5 +1,5 @@
 /**
- * serve 記 `failed` 的那一支（[#1414](https://github.com/DemianLi/nexus-agent/issues/1414)）：不建檔、去重鍵、
+ * serve 記 `failed` 的那一支：不建檔、去重鍵、
  * 一筆 patch 讓好幾列掛不上、跨行程只記一次、等鎖上限、不 reject。
  *
  * 量具是 `plugin-failure-recorder.ts` 本身，不起 serve：serve 那一側（三個發現點、必掛的列起不來之前先寫）在

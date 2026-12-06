@@ -1,5 +1,5 @@
 /**
- * 內附 ripgrep 的路徑與啟動那一行（[#1502](https://github.com/DemianLi/nexus-agent/issues/1502) 刀 4）。
+ * 內附 ripgrep 的路徑與啟動那一行。
  *
  * 內附的 rg 缺了壞了不讓組裝失敗，只在啟動時講出來（`formatRipgrepDisclosure`）；搜尋時才以 `SEARCH_FAILED` 失敗。
  * 這一份釘狀態判斷與那一行字，`contained-backend-ripgrep.test.ts` 釘搜尋端的失敗。

@@ -1,5 +1,5 @@
 /**
- * HTTP MCP server 交給宿主的那一列（`hostHttpConnection`，#2570 D2b）。共用樣本 `credentials-vectors.json` 的 `httpRow`：
+ * HTTP MCP server 交給宿主的那一列（`hostHttpConnection`）。共用樣本 `credentials-vectors.json` 的 `httpRow`：
  * Rust 的 `host/tests/mcp_stdio.rs` 把同一份 `ts.row` 交給 `Server::parse`，再比兩邊對同一批 `echoes` 遮出來的字（`expect` 同一個）。
  * 樣本守的是「清單與切法一致」，不是兩個實作完全等價：網址 query 的短值、成功結果與錯誤出口的差別，樣本裡的 `echoes` 都標了 `scope`。
  */

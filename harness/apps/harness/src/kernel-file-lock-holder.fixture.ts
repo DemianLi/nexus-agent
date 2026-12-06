@@ -1,4 +1,4 @@
-// 握著鎖不放的行程（#2253）：`node --import tsx <這個檔> <spawner> <鎖檔>`。只用 spawner 對 fd 3 拿鎖，印 held 就等著被殺。
+// 握著鎖不放的行程：`node --import tsx <這個檔> <spawner> <鎖檔>`。只用 spawner 對 fd 3 拿鎖，印 held 就等著被殺。
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { open } from 'node:fs/promises';

@@ -1,9 +1,8 @@
 /**
- * 「從日誌推回的歷史」對「實際送給模型的請求」的比對，**子代理、核准、中止、插話、重啟**這幾類場景
- * （[#1343](https://github.com/DemianLi/nexus-agent/issues/1343)，地圖 [#1339](https://github.com/DemianLi/nexus-agent/issues/1339) 的 Fog）。
+ * 「從日誌推回的歷史」對「實際送給模型的請求」的比對，**子代理、核准、中止、插話、重啟**這幾類場景。
  *
  * 量法與判定見 `log-derived-history.fixture.ts` 檔頭；對照文件是 https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/log-derived-history-vs-wire-2026-10-08.md §二「第二輪」，
- * 這裡把那一輪的場景（SA、SS、ST、SR、SC 系列）從一次性探針搬進版控。**沒有已知差異清單**：#1190、#1207 修完之後這幾類都應該逐位元組相同，
+ * 這裡跑的場景是 SA、SS、ST、SR、SC 系列。**沒有已知差異清單**：這幾類都應該逐位元組相同，
  * 哪一格不同就是退步（或新發現），要開卡，不是往清單裡加。
  *
  * 全走 serve 的串流路徑（`runServeDriver`，出貨清單、真的落盤、一個日誌目錄裡 root 與各子代理各一份）。主呼叫分不出是 root 還是子代理的：
@@ -105,7 +104,7 @@ async function expectAllSame(
   expected: Readonly<Record<string, number>>,
   compareOptions: Parameters<typeof compareToLog>[2] = {},
 ): Promise<void> {
-  // 影子比對（#2355）只掛在 root：root 的每一次主呼叫各比一次，沒有一次落在 `other`。`log` 時沒有比對。
+  // 影子比對只掛在 root：root 的每一次主呼叫各比一次，沒有一次落在 `other`。`log` 時沒有比對。
   if (run.shadow !== undefined) {
     expect(run.shadow.other, `${name}：影子比對落在 other 的次數`).toBe(0);
     expect(
@@ -197,7 +196,7 @@ async function answerApprovals(
 }
 
 /**
- * driver 最久等背景的後續呼叫多久（[#2695](https://github.com/DemianLi/nexus-agent/issues/2695)）。到期不拋：照現況往下，
+ * driver 最久等背景的後續呼叫多久。到期不拋：照現況往下，
  * 讓斷言用次數講哪裡不對。取 20 秒，小於整支的 90 秒逾時，又給慢 runner 留足餘裕：正常負載下這些場景的後續呼叫在 5 秒內到齊，
  * CI 上慢的那一輪整片約是平常的 1.8 倍。
  */
@@ -282,7 +281,7 @@ describe('背景與前景子代理', () => {
       FOREGROUND_PATCH,
     );
     await expectAllSame('SS2', run, { ROOT: 3, 'CHILD-F': 2 });
-    // #1207：前景子日誌出生時先寫一顆輸入（`user/message`），不靠父日誌補。
+    // 前景子日誌出生時先寫一顆輸入（`user/message`），不靠父日誌補。
     const child = childLogsOf(run)[0]!;
     expect(child.events.some((e) => e.type === 'user/message')).toBe(true);
   }, 90_000);
@@ -435,7 +434,7 @@ describe('背景與前景子代理', () => {
           for (const body of ctx.bodies) if (bgIdIn(body) !== 'bg-unknown') id = bgIdIn(body);
         }
         expect(id, '背景子代理的編號').not.toBe('bg-unknown');
-        // 等子代理的第一次請求真的到了假端點再按停：固定睡 300ms 在慢的 runner 上賭不贏，按停會落在請求到達之前（#2673，那一種見 SS7b）。
+        // 等子代理的第一次請求真的到了假端點再按停：固定睡 300ms 在慢的 runner 上賭不贏，按停會落在請求到達之前（那一種見 SS7b）。
         expect(
           await waitForMainCalls(ctx.bodies, { 'CHILD-I': 1 }, markerOf, 10_000),
           '子代理第一次請求到了假端點',
@@ -469,7 +468,7 @@ describe('背景與前景子代理', () => {
   }, 90_000);
 
   it('SS7b 按停落在請求到達假端點之前：日誌有一對被中止的起訖、假端點少一筆，比對只放行這一種（#2673）', async () => {
-    // 窗口：`model/start` 已落盤（或在失敗路徑補寫，`model-calls.ts`、#1702），請求還沒被假端點記下就被中止。慢的 runner 上 SS7 偶發撞到；
+    // 窗口：`model/start` 已落盤（或在失敗路徑補寫，`model-calls.ts`），請求還沒被假端點記下就被中止。慢的 runner 上 SS7 偶發撞到；
     // 這裡用 `hold` 扣住子代理第一次請求直到它斷線，每次都落在這個窗口。
     let held = false;
     const run = await runServeDriver(
@@ -746,7 +745,7 @@ describe('中止與插話', () => {
   }, 90_000);
 
   /**
-   * 第一次模型呼叫就被按停：按停那一刻日誌裡一則回覆都沒有；推導照樣推得出、不整份拒推成 `reply-missing`，使用者的話留著（#1190）。
+   * 第一次模型呼叫就被按停：按停那一刻日誌裡一則回覆都沒有；推導照樣推得出、不整份拒推成 `reply-missing`，使用者的話留著。
    * 每次 `runServeDriver` 呼叫各要一份（見 `mainOnly`）：共用時之後的呼叫拿不到 `k === 0` 的延遲，按停落在回覆之後，測試照樣綠。
    */
   const firstCallStopped = () =>

@@ -1,5 +1,5 @@
 /**
- * 掛了全機並行閘的 `ChatOpenAI` 子類（[#1505](https://github.com/DemianLi/nexus-agent/issues/1505)）。對手方是本機假端點：
+ * 掛了全機並行閘的 `ChatOpenAI` 子類。對手方是本機假端點：
  * 它把每個請求握住不放，記「同時有幾條連線」，測試決定什麼時候放哪一個。
  *
  * 基座有三條出請求的路（`invoke`→`_generate`、`stream`→`_streamResponseChunks`、v3 的 `_streamChatModelEvents`），加上
@@ -226,7 +226,7 @@ describe('三條出請求的路都過閘', () => {
 });
 
 describe('名額一定還回來', () => {
-  // 假端點握著第二段不放：`break` 要能在它到之前回來，而且連線要真的關掉（#1546）。Node 24 上少了 `stream()` 那層中止，`break` 會卡到下一段到。
+  // 假端點握著第二段不放：`break` 要能在它到之前回來，而且連線要真的關掉。Node 24 上少了 `stream()` 那層中止，`break` 會卡到下一段到。
   it('串流的消費者讀一段就 break：請求中止、連線關掉、名額還回來', async () => {
     const gate = new RequestGate({ maxConcurrent: 1, maxWaitMs: 5_000 });
     const iterable = await model(gate).stream(ask());

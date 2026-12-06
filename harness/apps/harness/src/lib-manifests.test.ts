@@ -7,7 +7,7 @@ import {
 import type { Manifest, WorkspacePackage } from '../../../scripts/workspace-packages.js';
 
 /**
- * 每個套件的 manifest 都指 `lib/`（#1502 刀 1）。這份規則掛在 gate（`verify-lib-manifests`）；這裡對著真的 repo 量一次，
+ * 每個套件的 manifest 都指 `lib/`。這份規則掛在 gate（`verify-lib-manifests`）；這裡對著真的 repo 量一次，
  * 再用手造的 manifest 證明每一條會紅——規則在真 repo 上全綠，不代表它擋得住退回 `src/` 的那一刻。
  */
 

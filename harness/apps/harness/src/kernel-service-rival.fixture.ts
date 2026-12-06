@@ -1,5 +1,5 @@
 /**
- * 只在測試用的 `v2` 插件（[#3463](https://github.com/DemianLi/nexus-agent/issues/3463)）：跟 `service-provider` 提供同名的
+ * 只在測試用的 `v2` 插件：跟 `service-provider` 提供同名的
  * `kernelGreeter`，測同名只收一個。
  *
  * @module

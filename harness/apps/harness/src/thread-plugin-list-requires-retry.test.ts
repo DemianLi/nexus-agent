@@ -1,6 +1,5 @@
 /**
- * 試組掉在 `requires` 的列，紀錄有新的被接受改動時重試一次
- * （[#1426](https://github.com/DemianLi/nexus-agent/issues/1426)）：量 `createThreadPluginList` 的記憶本身，不經 serve。
+ * 試組掉在 `requires` 的列，紀錄有新的被接受改動時重試一次：量 `createThreadPluginList` 的記憶本身，不經 serve。
  * 端到端的版本在 `serve-requires-retry.test.ts`。
  *
  * 量具：啟動那一份用真的 `loadDefaultPlugins`（空的家目錄），把其中一列（`todo`）說成「試組掉了」，掉在哪一步由各條測試自己給。

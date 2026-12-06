@@ -30,12 +30,12 @@ import { MEASURED_MODELS } from './eval/tiers.js';
 import { liveModelConfigForModel, liveModelConfigSchema } from './settings/live-model.js';
 import { listenHttp } from './fake-openai.testkit.js';
 
-/** schema 預設的那一組（#545）。`createLiveModel` 沒有預設參數，要建預設那顆就明著傳這個。 */
+/** schema 預設的那一組。`createLiveModel` 沒有預設參數，要建預設那顆就明著傳這個。 */
 const DEFAULTS = liveModelConfigSchema.parse({});
 
 /**
- * 這組測試不打真實 API，也不需要任何 key —— CI 不放模型 secret（issue #31）。
- * 驗的是 issue #31 第 4 項驗收裡「型別檢查攔不到」的那一半：缺 key 要當場失敗。
+ * 這組測試不打真實 API，也不需要任何 key —— CI 不放模型 secret。
+ * 驗的是「型別檢查攔不到」的那一半：缺 key 要當場失敗。
  */
 describe('真實供應商的 key 處理', () => {
   const original = process.env[LIVE_API_KEY_ENV];
@@ -87,14 +87,8 @@ describe('真實供應商的 key 處理', () => {
   });
 
   it('預設的那個 id 必須是我們真的量過的模型', () => {
-    // **這條擋的是「憑感覺換預設」。** 上一個預設（`deepseek-v4-pro-0813`）從來不是被選出來的，
-    // 它是 #57 那個不回應的模型的替代品，唯一判準是「回得出 tool_calls」——一次都沒有被
-    // 基準任務量過。現在的這個是 84 次執行的決選比出來的，這條斷言讓那件事在程式碼裡也成立：
+    // **這條擋的是「憑感覺換預設」。** 預設是 84 次執行的決選比出來的，這條斷言讓那件事在程式碼裡也成立：
     // 換成一個沒進過 `MEASURED_MODELS` 的 id，這裡當場紅。
-    //
-    // **2026-09-05 換過載體。** 原本比的是 `ALL_MODELS_UNDER_TEST`（兩道尺寸階梯加判準對照），
-    // 而階梯在 #167 收掉了。階梯一直只是這條斷言順手的載體 —— 它要的是「量過的模型」，
-    // 那正是 `MEASURED_MODELS`。載體換了，擋的東西一個字都沒變。
     expect(MEASURED_MODELS.map((model) => model.modelId)).toContain(DEFAULT_LIVE_MODEL_ID);
   });
 
@@ -111,7 +105,7 @@ describe('真實供應商的 key 處理', () => {
    *
    * `maxRetries` 與 `onFailedAttempt` 都不是 `ChatOpenAI` 的公開屬性 —— 它們被拿去建
    * `AsyncCaller`。傳錯名字、或哪天基座換了收法，`createLiveModel` 一樣建得起來、
-   * 型別一樣是綠的，而 #1427 的前提（SDK 層不重試，重試只在 `retryModelCall` 一層）會**靜默地沒有成立**：
+   * 型別一樣是綠的，而前提（SDK 層不重試，重試只在 `retryModelCall` 一層）會**靜默地沒有成立**：
    * 兩層一起重試是乘法。所以這裡直接問那個 caller。
    */
   it('SDK 層不重試，onFailedAttempt 裝的是我們那支 —— 不是只寫在建構參數裡', () => {
@@ -134,7 +128,7 @@ describe('真實供應商的 key 處理', () => {
 });
 
 /**
- * 重試決策（#1437：只看碼）。
+ * 重試決策（只看碼）。
  *
  * **這一組是行為表，不是實作細節。** 它釘住的是 `onFailedAttempt` 取代掉基座預設之後，
  * 重試與否是不是只由 {@link classifyTurnFailure} 的碼決定——碼在預設可重試集（`RATE_LIMIT`／`SERVER`／`TIMEOUT`／
@@ -272,7 +266,7 @@ describe('把導出來的負 max_tokens 認成上下文溢出', () => {
     expect(isDerivedContextOverflow(null)).toBe(false);
   });
 
-  /** 取不到那個數字時**不猜**——寧可漏判維持今天的行為，也不要把別的 400 誤判成溢出。 */
+  /** 取不到那個數字時**不猜**——寧可漏判，也不要把別的 400 誤判成溢出。 */
   it('訊息裡沒有數字就不猜', () => {
     expect(
       isDerivedContextOverflow(
@@ -319,7 +313,7 @@ describe('上游還不認得這個 body（絆索）', () => {
 /**
  * **整條鏈走一遍：供應商回那個 400 → 我們手上拿到的是 `ContextOverflowError`。**
  *
- * 這一格量的是**唯一還沒量過的一環**：`AsyncCaller` 到底會不會為一個不可重試的 400 叫
+ * 這一格量的是 `AsyncCaller` 到底會不會為一個不可重試的 400 叫
  * `onFailedAttempt`。讀原始碼說會（`async_caller.js:195`，`p-retry` 每次失敗都叫，預設的
  * handler 正是靠「在裡面拋」來實作不重試），但讀到不等於量到。
  *
@@ -406,7 +400,7 @@ describe('模型下架（410）', () => {
 
     expect(message).toContain('2026-09-03T08:00:00Z');
     expect(message).toContain('openai/gpt-oss-120b');
-    // 指到**設定**，不是常數（#545）：部署換模型要改的是那一列，不是原始碼。
+    // 指到**設定**，不是常數：部署換模型要改的是那一列，不是原始碼。
     expect(message).toContain('`live-model` 那一列的 `modelId`');
   });
 
@@ -422,7 +416,7 @@ describe('模型下架（410）', () => {
     );
 
     expect(message).toContain('410');
-    // 指到**設定**，不是常數（#545）：部署換模型要改的是那一列，不是原始碼。
+    // 指到**設定**，不是常數：部署換模型要改的是那一列，不是原始碼。
     expect(message).toContain('`live-model` 那一列的 `modelId`');
   });
 
@@ -439,8 +433,7 @@ describe('模型下架（410）', () => {
   });
 
   /**
-   * **410 不重試靠的是碼，不是 `modelGoneMessage`**（#1437）：`HTTP_410` 不在可重試集裡。
-   * 原先 `retryDecision` 對它說「重試」（基座那份清單沒有 410，曾經一次等 106.7 秒），這條釘住那件事已經結束。
+   * **410 不重試靠的是碼，不是 `modelGoneMessage`**：`HTTP_410` 不在可重試集裡。
    */
   it('410 的碼是 HTTP_410，不在預設可重試集裡', () => {
     expect(classifyTurnFailure(goneError())).toMatchObject({ code: 'HTTP_410', status: 410 });
@@ -534,13 +527,12 @@ describe('假端點回那個 410，我們只打一次就放棄', () => {
 });
 
 /**
- * 用 `200 OK` 開線、再把錯誤當成一則事件送進 body 的失敗
- * （[#516](https://github.com/DemianLi/nexus-agent/issues/516)）。
+ * 用 `200 OK` 開線、再把錯誤當成一則事件送進 body 的失敗。
  *
  * ## 這一段釘的是「政策有沒有被問到」，不是「政策判得對不對」
  *
  * 上面那些測試釘得住 `classifyFailedAttempt` 的判斷力（400 不重試、410 不重試）。**它們釘不住
- * 重試政策有沒有被呼叫到** —— 而 #516 正是後者：端點回 `200`，重試包裝器當場判定成功，
+ * 重試政策有沒有被呼叫到** —— 而這一類失敗正是後者：端點回 `200`，重試包裝器當場判定成功，
  * 錯誤稍後才從串流裡冒出來，那時已經在射程外。政策整條靜默地沒有作用，
  * 而每一條既有測試照樣是綠的。
  *
@@ -549,7 +541,7 @@ describe('假端點回那個 410，我們只打一次就放棄', () => {
  * | 假端點送什麼 | 期望 | 它擋住什麼回歸 |
  * | --- | --- | --- |
  * | HTTP 500 | `RETRIES + 1` | 重試政策整條失效（對照組） |
- * | `200` ＋第一則事件是 503 | `RETRIES + 1` | **#516 本身**（修好前是 1） |
+ * | `200` ＋第一則事件是 503 | `RETRIES + 1` | 串流內的錯誤沒交給重試政策 |
  * | `200` ＋第一則事件是 400 | 1 | 修法把政策變成「一律重試」 |
  * | 正常多 chunk ＋ tool call | 1，且 chunk 與參數逐格相同 | 修法弄壞快樂路徑 |
  *
@@ -606,7 +598,7 @@ describe('串流內回報的錯誤（#516）', () => {
       response.writeHead(200, { 'content-type': 'text/event-stream' });
       const send = (text: string): void => void response.write(text);
 
-      // 開了線就不吐任何位元組 —— #57 那個「永遠不回來」的失敗模式。
+      // 開了線就不吐任何位元組 ——「永遠不回來」的失敗模式。
       if (cell === 'stalled') return;
 
       if (cell === 'head503' || cell === 'head400') {
@@ -670,7 +662,7 @@ describe('串流內回報的錯誤（#516）', () => {
 
   /**
    * `createLiveModel` 那組設定，只換掉 baseURL 與重試次數。
-   * @param wrapped - 掛不掛 #516 那一層。不掛的那一格是**今天的行為**（對照組）。
+   * @param wrapped - 掛不掛串流內錯誤那一層。不掛的那一格是對照組。
    */
   function modelAgainstStream(wrapped: boolean, timeoutMs?: number, retries = RETRIES): ChatOpenAI {
     return new ChatOpenAI({
@@ -738,7 +730,6 @@ describe('串流內回報的錯誤（#516）', () => {
     expect(after.requests).toBe(RETRIES + 1);
   }, 30_000);
 
-  /** **這一條就是 #516。** 修好前這裡是 1。 */
   it('第一則事件是 503：接上之後重試滿次數，沒接就只打一次', async () => {
     const before = await runCell('head503', false);
     expect(before.outcome).toBe('threw');
@@ -788,7 +779,7 @@ describe('串流內回報的錯誤（#516）', () => {
    * ## 明確未涵蓋，而且這兩條就是那個宣告
    *
    * 這一層（翻成 HTTP 錯誤、交 `onFailedAttempt` 回報）涵蓋的是**第一則 SSE 事件**。中段才出錯的串流在這一層仍然只打一次 ——
-   * 它的整次重打在更上面的 `stream-retry`（#520，端到端的測試在 `stream-retry.test.ts`），這裡的 `ChatOpenAI` 直接
+   * 它的整次重打在更上面的 `stream-retry`（端到端的測試在 `stream-retry.test.ts`），這裡的 `ChatOpenAI` 直接
    * 呼叫不經過那一顆（偏離登記見 {@link withInbandStreamErrors} 的檔頭）。
    *
    * **`mid503` 與 `midslow` 必須給出相同的結果**，那是「邊界是事件、不是位元組」的判準：
@@ -813,7 +804,7 @@ describe('串流內回報的錯誤（#516）', () => {
   });
 
   /**
-   * **開了線卻不吐位元組**（#57 那個「永遠不回來」的失敗模式）**：這一層沒有動到它。**
+   * **開了線卻不吐位元組**（「永遠不回來」的失敗模式）**：這一層沒有動到它。**
    *
    * 這條是為了一個**看起來很合理但實測不成立**的顧慮而存在的。嗅探迴圈是在 fetch
    * **裡面** await `read()` 的，所以掛住的連線會變成從 `configuration.fetch` 逃出去的
@@ -822,8 +813,7 @@ describe('串流內回報的錯誤（#516）', () => {
    *
    * **實測說不是**：兩側的請求數相同，而且**都**是 `retries + 1`。SDK 的逾時本來就是掛在
    * 整個請求上（`APIConnectionTimeoutError` 的 `name` 不是 `AbortError`、沒有 status，
-   * 所以 `TIMEOUT` 本來就在可重試碼裡）。**這個乘法在這一刀之前就存在**，不是
-   * 這一層帶來的。
+   * 所以 `TIMEOUT` 本來就在可重試碼裡）。**乘法與這一層無關。**
    *
    * 這條的價值就是把那件事釘住：哪天兩側分岔了，那才是這一層動到了掛住的連線。
    *
@@ -839,14 +829,14 @@ describe('串流內回報的錯誤（#516）', () => {
     expect(wrapped.requests).toBe(2);
   }, 30_000);
 
-  /** 串流中途斷掉（#516 的 Q3）：同樣落在第一則事件之外，同樣不涵蓋。 */
+  /** 串流中途斷掉：同樣落在第一則事件之外，同樣不涵蓋。 */
   it('串流中途斷掉：不涵蓋，只打一次', async () => {
     const run = await runCell('truncated', true);
 
     expect(run.outcome).toBe('threw');
     expect(run.requests).toBe(1);
     // **前提**：沒收到內容就代表這一格量的是「連線失敗」而不是「中途斷」 —— 那是完全
-    // 不同的東西（而且會被重試）。第一次寫這條時正是踩在這裡。
+    // 不同的東西（而且會被重試）。
     expect(run.chunks).toBeGreaterThan(0);
   });
 });
@@ -889,14 +879,14 @@ describe('createLiveModel 真的掛上了那一層（#516）', () => {
 });
 
 /**
- * **串流吐了內容之後停住**（[#521](https://github.com/DemianLi/nexus-agent/issues/521)）。
+ * **串流吐了內容之後停住**。
  *
- * SDK 的 `timeout` 在 `fetch` 回來時就清掉，所以第一則事件之後什麼都不管；修之前 serve 上那一輪會
+ * SDK 的 `timeout` 在 `fetch` 回來時就清掉，所以第一則事件之後什麼都不管；沒有這一層，serve 上那一輪會
  * 一直等到有人按停止。這一組釘住 {@link withStreamIdleTimeout} 的五件事：
  *
  * | 格 | 接上之後 | 釘住的是 |
  * | --- | --- | --- |
- * | 吐一段就停（`midstall`） | 拋 {@link StreamIdleTimeoutError}、打 1 次 | 缺口補上了（這一層不重打，整次重打在 `stream-retry`，#520） |
+ * | 吐一段就停（`midstall`） | 拋 {@link StreamIdleTimeoutError}、打 1 次 | 中段停住不會一直等（這一層不重打，整次重打在 `stream-retry`） |
  * | 同一格不接（對照組） | 掛到外面的時限 | 缺口是真的，不是這一組量錯 |
  * | 段與段隔 200ms、總長超過逾時（`slowdrip`） | 完整讀完 | 是**閒置**逾時，不是整條串流一個總時限 |
  * | 開了線不吐位元組（`stalled`） | 兩側請求數相同 | 第一則事件之前照舊歸 SDK 管、照舊重試 |
@@ -960,7 +950,7 @@ describe('串流閒置逾時（#521）', () => {
     await server.close({ closeAllConnections: true });
   });
 
-  /** `createLiveModel` 那兩層 fetch 的疊法；`watched` 為假時只剩 #516 那層（今天的行為）。 */
+  /** `createLiveModel` 那兩層 fetch 的疊法；`watched` 為假時只剩串流內錯誤那層。 */
   function model(watched: boolean, retries = 0): ChatOpenAI {
     const inner = withInbandStreamErrors();
     return new ChatOpenAI({
@@ -1021,7 +1011,7 @@ describe('串流閒置逾時（#521）', () => {
 
     expect(after.outcome).toBe('threw');
     expect(after.error).toBeInstanceOf(StreamIdleTimeoutError);
-    // **前提**：收到過內容，才是「中段停住」而不是「連線失敗」（同 #516 `truncated` 那條）。
+    // **前提**：收到過內容，才是「中段停住」而不是「連線失敗」（同 `truncated` 那條）。
     expect(after.text).toBe('交付');
     expect(after.requests).toBe(1);
     expect(after.elapsedMs).toBeLessThan(2_000);
@@ -1168,7 +1158,7 @@ describe('閒置計時器的收尾（#521）', () => {
   });
 });
 
-/** 工廠建出來的 client 真的帶著閒置計時，而且用的是設定裡的 `streamIdleTimeoutMs`（#1251 從 `timeoutMs` 拆出來）。 */
+/** 工廠建出來的 client 真的帶著閒置計時，而且用的是設定裡的 `streamIdleTimeoutMs`。 */
 describe('createLiveModel 真的掛上了閒置逾時（#521）', () => {
   const original = process.env[LIVE_API_KEY_ENV];
   const originalFetch = globalThis.fetch;
@@ -1626,13 +1616,13 @@ describe('fillEmptyToolContent：空的工具結果補上 (no output)（#1562）
 });
 
 /**
- * **夾具與出貨共用的那一組 body 改寫**（[#1398](https://github.com/DemianLi/nexus-agent/issues/1398)）。
+ * **夾具與出貨共用的那一組 body 改寫**。
  *
  * `createLiveModel` 與 `log-derived-history.fixture.ts` 的 `model()` 都用 `withShippedRequestBody`，所以夾具量到的是出貨時線上的
  * 形狀。這裡釘住「這一組裡有哪三格」：少了任何一格，下面那條就紅（三格各自的細節在上面三個 describe）。
  *
- * 突變（#1398 實測）：函式裡拿掉 `withEmptyAssistantContent` → 紅（空內容還是 `[]`）；拿掉 `withoutAssistantName` → 紅（`name` 還在）。
- * #1562 加的第三格：拿掉 `withEmptyToolContent` → 紅（空的工具結果還是空的）。
+ * 突變（實測）：函式裡拿掉 `withEmptyAssistantContent` → 紅（空內容還是 `[]`）；拿掉 `withoutAssistantName` → 紅（`name` 還在）。
+ * 突變：拿掉 `withEmptyToolContent` → 紅（空的工具結果還是空的）。
  */
 describe('夾具與出貨共用的 body 改寫（#1398）', () => {
   const call = { id: 'call-1', type: 'function', function: { name: 'echo', arguments: '{}' } };

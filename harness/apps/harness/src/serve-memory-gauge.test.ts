@@ -1,5 +1,5 @@
 /**
- * 記憶體量具走完**serve 的組裝**（[#1490](https://github.com/DemianLi/nexus-agent/issues/1490) 驗收 B、C）。
+ * 記憶體量具走完**serve 的組裝**。
  *
  * `memory-gauge.test.ts` 直接呼叫 `startMemoryGauge`，量的是量具本身；那種測法拿掉 `serve-run.ts` 把設定交給量具的那一行也照樣綠。
  * 這一檔從 `runServe` 起——出貨清單加一份把 `memory-gauge` 打開的 patch——量「設定列 → `startupSetting` → `startMemoryGauge` → serve 日誌」

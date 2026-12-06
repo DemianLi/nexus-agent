@@ -1,6 +1,5 @@
 /**
- * **模型真的收到的 `read_file` 說明講 2000 行、`limit` 不必填**——[#602](https://github.com/DemianLi/nexus-agent/issues/602)
- * 的驗收，量在 HTTP 那一層。
+ * **模型真的收到的 `read_file` 說明講 2000 行、`limit` 不必填**，量在 HTTP 那一層。
  *
  * 說明是在模型呼叫時換掉的（`@nexus/core` 的 `read-continuation.ts`，偏離一）：換出來的是一份 OpenAI 形狀的
  * 定義，不是工具。它能不能過 langchain 的工具驗證、`bindTools` 收不收、序列化進請求本體長什麼樣，

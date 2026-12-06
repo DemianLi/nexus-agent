@@ -1,5 +1,5 @@
 /**
- * **插件宣告的會話投影，即時與重新整理之後長出同一份**——[#1026](https://github.com/DemianLi/nexus-agent/issues/1026) 的驗收。
+ * **插件宣告的會話投影，即時與重新整理之後長出同一份**。
  *
  * 走產品組裝：真的 `runServe`、真的 handler、真的 client，玩具插件（`projection-toy.fixture.ts`）用 `--patch` 插進出貨清單。
  * 玩具投影的 key 不在 `thread-pump.ts`、`conversation-history.ts`、`conversation.ts` 的任何一處——它能長進 web 的

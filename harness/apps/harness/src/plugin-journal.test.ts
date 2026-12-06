@@ -1,9 +1,8 @@
 /**
- * 變更紀錄本身（[#1412](https://github.com/DemianLi/nexus-agent/issues/1412)）：格式、折疊、追加、鎖、壞掉的行。
+ * 變更紀錄本身：格式、折疊、追加、鎖、壞掉的行。
  *
- * 驗收表的 F（並發）、G（壞掉的行）在這裡；遷移在 `plugin-journal-migration.test.ts`，寫入口在 `plugin-change.test.ts`。
- * [#1414](https://github.com/DemianLi/nexus-agent/issues/1414) 的兩種只記不折的筆（`rejected`、`failed`）：驗收 H
- * 與「歸因到哪一筆」的判定。
+ * 並發與壞掉的行在這裡；遷移在 `plugin-journal-migration.test.ts`，寫入口在 `plugin-change.test.ts`。
+ * 兩種只記不折的筆（`rejected`、`failed`）與「歸因到哪一筆」的判定也在這裡。
  */
 
 import { execFile } from 'node:child_process';
@@ -436,7 +435,7 @@ describe('rejected、failed：只記不折（#1414 驗收 H）', () => {
     expect(() => parseJournal(Buffer.from(point(1, record(1, REJECTED))), 'j')).toThrow(
       /不是被接受的改動/u,
     );
-    // self-disabled 也不是被接受的改動（#1424）：failed 不能把責任歸到它身上。
+    // self-disabled 也不是被接受的改動：failed 不能把責任歸到它身上。
     const selfDisabled = record(1, { op: 'self-disabled', id: 'todo', name: '@nexus/plugin-todo' });
     expect(() =>
       parseJournal(Buffer.from(point(1, { ...selfDisabled, actor: SERVE })), 'j'),

@@ -1,5 +1,5 @@
 /**
- * 引用別的會話的輪次行為（[#713](https://github.com/DemianLi/nexus-agent/issues/713) 的準備那一半）：一句話 `@` 了別的會話，
+ * 引用別的會話的輪次行為：一句話 `@` 了別的會話，
  * 領走的那一刻把它凍成一則快照，附在那句話後面送進模型。
  *
  * 真的組裝（`createNexusAgent({ stepInbox: true })`＋`ScriptedChatModel`）加一條 pump，讀端換成記憶體裡的替身。問的是：

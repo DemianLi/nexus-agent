@@ -1,5 +1,5 @@
 /**
- * **軌跡按需拉一個邏輯輪**——[#1083](https://github.com/DemianLi/nexus-agent/issues/1083) 第一刀（通道）的驗收。
+ * **軌跡按需拉一個邏輯輪**。
  *
  * 真的 `createNexusAgent`＋`createWireHandler`＋JSONL 落盤＋`createWireClient`，掛 `@nexus/plugin-trajectory`，前景與背景子代理各跑一輪。量：
  *
@@ -122,7 +122,7 @@ describe.each(CASES)('$label：按需拉軌跡', (entry) => {
       return outcome.result;
     };
 
-    // 1. 拉到的 = 推送的。推送的投影只有骨架（#1083）：最新一個實體輪帶完整結構，其餘是摘要。
+    // 1. 拉到的 = 推送的。推送的投影只有骨架：最新一個實體輪帶完整結構，其餘是摘要。
     //    最新那一輪：拉到的與推送的逐欄相同；更早的：拉到的與摘要的骨架欄位相同。
     const latest = root.turns.at(-1)!;
     const pulledLatest = await pull(client, { seq: latest.seq });

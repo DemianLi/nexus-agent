@@ -1,10 +1,10 @@
 /**
- * 測試找會話檔的輔助（[#1868](https://github.com/DemianLi/nexus-agent/issues/1868)）：「這份會話在哪、它的事件、它的 header」
+ * 測試找會話檔的輔助：「這份會話在哪、它的事件、它的 header」
  * 一律從這裡拿，不在測試裡自己拼檔名。佈局換掉時改這一檔，不改幾十個測試。找、讀、改 header（{@link rewriteSessionHeader}）兩種
- * 佈局都認（舊兩檔、每會話目錄裡的世代檔）；寫方從 #1594 ③ 起只寫世代檔，舊兩檔只剩手寫的遷移來源。
+ * 佈局都認（舊兩檔、每會話目錄裡的世代檔）；寫方只寫世代檔，舊兩檔只剩手寫的遷移來源。
  *
  * 檔名經 `@nexus/core` 的 `session-filename.ts`（`sessionPathsIn`、`legacyTwoFilePathsIn` 也是轉呼叫它），讀一份經後端的讀取接縫
- * {@link readSessionEntry} 與 {@link readSessionEntryById}（#1857）。這一檔在 `session-files-single-owner.test.ts` 的掃描範圍內，不寫字面量。
+ * {@link readSessionEntry} 與 {@link readSessionEntryById}。這一檔在 `session-files-single-owner.test.ts` 的掃描範圍內，不寫字面量。
  *
  * **不在這裡的**：刻意手寫舊兩檔來驗舊格式與遷移的測試、量原始位元組的（截尾、補壞行、canary、sha1）、改版號的
  * ——那些要的就是檔本身，直接拿 `sessionPathsIn(...)`、`legacyTwoFilePathsIn(...)` 的路徑。
@@ -30,7 +30,7 @@ import {
 import type { SessionEntry } from './jsonl-session-store.js';
 
 /**
- * 舊兩檔佈局的最後一版：**手寫舊兩檔的 header 用它，不用 `SESSION_LOG_FORMAT_VERSION`**（#1594 ③）。
+ * 舊兩檔佈局的最後一版：**手寫舊兩檔的 header 用它，不用 `SESSION_LOG_FORMAT_VERSION`**。
  * 版本 52 起舊路徑上的 header 是墓碑：寫這一版的版號，讀方會當成墓碑，旁邊沒有會話目錄就報壞檔。釘成字面量，不從
  * `FIRST_GENERATION_FORMAT_VERSION` 推：v0.5.19 以前寫出來的就是這些版號，之後升版它也不跟著變。
  */
@@ -39,7 +39,6 @@ export const LEGACY_TWO_FILE_FORMAT_VERSION = 51;
 /** 一份會話：它在哪個目錄、它的 header 與日誌路徑（單檔佈局兩格相同）、經接縫讀出的 header。 */
 export interface SessionOnDisk {
   readonly directory: string;
-  /** header 記的 id。 */
   readonly id: string;
   /** 舊兩檔是 `<base>.header.json`；單檔佈局的 header 在世代檔第一行，這一格就是世代檔（同 {@link logPath}）。 */
   readonly headerPath: string;
@@ -186,7 +185,7 @@ export async function sessionEvents(session: SessionOnDisk): Promise<SessionEven
 
 /**
  * **寫完、關了檔之後**才讀的事件：最後一行只寫了一半就拋錯。關檔之後還留著半行就是撕裂的尾巴，不是還在寫；
- * 靜靜丟掉的話，壞尾巴的紅燈就不見了（#1880 審查）。還在寫、要等尾巴寫完的輪詢讀方，用 {@link sessionEvents} 看 `complete`。
+ * 靜靜丟掉的話，壞尾巴的紅燈就不見了。還在寫、要等尾巴寫完的輪詢讀方，用 {@link sessionEvents} 看 `complete`。
  */
 export async function closedSessionEvents(session: SessionOnDisk): Promise<SessionEvent[]> {
   const { events, complete } = await sessionEvents(session);
@@ -227,7 +226,7 @@ function jsonObject(text: string): Record<string, unknown> | undefined {
  * 舊兩檔的 `<base>.header.json`。
  *
  * - **不准改 `version`**：改版號的測試量的是磁碟上那個數字，留在 `sessionPathsIn(...)`／`legacyTwoFilePathsIn(...)` 的路徑直接寫，
- *   佈局換掉時 tsc 會逐處點名（#1868）。回的字串解得開 JSON 也照樣比。
+ *   佈局換掉時 tsc 會逐處點名。回的字串解得開 JSON 也照樣比。
  * - 回的字串不是 JSON 物件（解不開，或是 `null`、陣列、數字）就是要寫一份壞的 header，原樣寫入。
  *
  * **原文本身就不是 JSON 物件就拋錯**：這支只改好的 header，`edit` 拿到的一定是物件。寫壞之後要還原，用它回傳的函式，不要再呼叫

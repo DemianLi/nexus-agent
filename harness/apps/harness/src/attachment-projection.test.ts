@@ -1,5 +1,5 @@
 /**
- * 組請求的投影直接看換完的 `content`（[#1566](https://github.com/DemianLi/nexus-agent/issues/1566) N0038）。
+ * 組請求的投影直接看換完的 `content`。
  *
  * `attachment-chat-openai.test.ts` 與 wire 那幾條看的是送上線的 HTTP body，中間隔著 `@langchain/openai` 的請求轉換：它會把
  * 內容區塊用 `flatMap` 攤平一層，所以投影就算回了巢狀陣列，線上照樣是平的。這裡不經轉換，巢狀、少一塊、順序錯都看得到。

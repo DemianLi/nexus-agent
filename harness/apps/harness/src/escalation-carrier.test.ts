@@ -6,8 +6,8 @@
  *
  * 升級的兩個欄位（`sandbox_permissions` ＋ `justification`）攤進 `write_file`／`edit_file` 的 schema、
  * 編排成「**同一顆呼叫重試一次**」，我們做不到。
- * **卡上原本寫的理由是錯的**：它說擋住的是 `createDeepAgent()` 開頭那條
- * `TOOL_NAME_COLLISION`。那條擋的是**名字**。真正擋住「把欄位攤進 `write_file`」的是
+ * 擋住它的不是 `createDeepAgent()` 開頭那條
+ * `TOOL_NAME_COLLISION`（那條擋的是**名字**）。真正擋住「把欄位攤進 `write_file`」的是
  * langchain 自己的一條執行期檢查，在 `wrapModelCall` 的回程上（`langchain@1.5.10`，
  * `src/agents/nodes/AgentNode.ts:556-609`；dist 不附 src，從
  * `dist/agents/nodes/AgentNode.cjs.map` 的 `sourcesContent` 讀出來的）：
@@ -63,7 +63,6 @@ import { useTempDirs } from './temp-dirs.testkit.js';
 
 const temps = useTempDirs();
 
-/** 這一顆升級工具只是**形狀**——#238 還沒定要不要真的長出它。 */
 // **用正式的那個名字**：絆索量的是「加一顆沒見過的工具會被放行」，而正式的升級工具就是
 // 靠那一半活著的。兩邊各寫一次字串的話，改名那天絆索會繼續量一顆已經不存在的工具。
 const ESCALATION_TOOL_NAME = SANDBOX_ESCALATION_TOOL_NAME;

@@ -1,16 +1,12 @@
 /**
- * **摘要器看到的 `request.model` 是這一步選中的那顆**——
- * [#1369](https://github.com/DemianLi/nexus-agent/issues/1369)（#1354 複現的 F1，盤點
- * [#1340](https://github.com/DemianLi/nexus-agent/issues/1340)）。
+ * **摘要器看到的 `request.model` 是這一步選中的那顆**。
  *
- * ## 缺陷與修法
+ * ## 順序
  *
  * 摘要器與基座同名 `SummarizationMiddleware`，被 `mergeMiddlewareStack` 原地換進預設疊第三格；換模型
- * （`nexusModelSelection`）與圖片省略是新名字，以前一律排在預設疊**後面**。LangChain 先列者最外層，所以摘要器
- * 在它們外面：門檻按換模型之前那顆算、由那顆生摘要，估算看到的圖還沒標省略。
- *
- * 修法在合併這一步：`mergeMiddlewareStack` 把換模型、子代理跟隨與圖片省略搬到預設疊**前面**
- * （`agent-assembly.ts` 的 `OUTSIDE_DEFAULTS`）。同名取代那條縫與摘要器的位置都沒動。
+ * （`nexusModelSelection`）、子代理跟隨與圖片省略是新名字，`mergeMiddlewareStack` 把它們放在預設疊**前面**
+ * （`agent-assembly.ts` 的 `OUTSIDE_DEFAULTS`）。LangChain 先列者最外層，所以它們在摘要器外面；排在後面的話，
+ * 門檻按換模型之前那顆算、由那顆生摘要，估算看到的圖還沒標省略。
  *
  * ## 這個檔案量什麼
  *
@@ -18,22 +14,22 @@
  * 2. **門檻**：摘要器問 `modelLimits` 的是選中那顆（與內層看到的同一顆）。
  * 3. **生摘要**：摘要那次模型呼叫打到選中那顆，預設那顆一次都沒收到。
  * 4. **後果**：選到小窗口的模型之後，摘要的 token 門檻夾在它的窗口之下，與「把它直接當預設」的對照組一樣。
- * 5. **子代理**：`task` 委派出去的子代理，摘要器問的也是選中那顆（跟隨的那顆也搬到前面）。
- * 6. **換模型那一步誰生摘要**（#1377）：對話已經在大窗口模型上長到比小窗口還大，**那一步**才換——摘要由最近一次已送出的請求
+ * 5. **子代理**：`task` 委派出去的子代理，摘要器問的也是選中那顆（跟隨的那顆也在前面）。
+ * 6. **換模型那一步誰生摘要**：對話已經在大窗口模型上長到比小窗口還大，**那一步**才換——摘要由最近一次已送出的請求
  *    那顆（大的）生，小的那顆收到的請求在夾窗之下。門檻跟選中那顆、生摘要跟 `latest`。
  *
  * ## 換模型那一步的時序
  *
  * 洋蔥上換模型在摘要器外面，這一步選中的那顆摘要器當場就拿得到，門檻**在這一步**就跟它夾窗，不必等一次失敗。
- * 選這樣做是因為 #723 的驗收是「換模型之後窗口跟著換」；門檻只讀 `ModelSelectionController.state().lastUsed`
- * （最近一次已送出的請求）的話，換到小窗口的那一步必定先撞一次失敗。**生摘要則用最近一次已送出的請求那顆**（#1377），
+ * 選這樣做是因為要「換模型之後窗口跟著換」；門檻只讀 `ModelSelectionController.state().lastUsed`
+ * （最近一次已送出的請求）的話，換到小窗口的那一步必定先撞一次失敗。**生摘要則用最近一次已送出的請求那顆**，
  * 所以換模型那一步由還裝得下歷史的大的那顆生。
  *
  * ## 範圍
  *
  * - **「請求量是窗口的幾倍」是我們自己的估算器（`estimateAnchoredTokens`）量的**，假模型不擋窗口，真端點會怎樣
- *   沒有量（真模型實跑被上游 429 擋著，見 #1343）。
- * - 圖片省略的搬移只量了**順序**（第 1 條），沒有量估算差多少；既有的 image-offload 與 summarization 測試全綠。
+ *   沒有量（真模型實跑被上游 429 擋著）。
+ * - 圖片省略的位置只量了**順序**（第 1 條），沒有量估算差多少。
  *
  * **零憑證、零外部連線。**
  */
@@ -123,7 +119,7 @@ beforeEach(() => {
 });
 
 async function observe(options: RunOptions): Promise<Observation> {
-  // 與產品組裝一樣給實例貼上路由標籤：`model/start.route` 讀它，生摘要的「最近一次已送出的請求那顆」（#1377）靠它。
+  // 與產品組裝一樣給實例貼上路由標籤：`model/start.route` 讀它，生摘要的「最近一次已送出的請求那顆」靠它。
   const defaultModel = tagModelRoute(new ScriptedChatModel({ turns: script() }), {
     model: 'default',
   });
@@ -258,14 +254,14 @@ describe('摘要器看到的是這一步選中的模型（#1369）', () => {
 
   it('後果：選到小窗口之後，請求夾在它的窗口之下，與同一串輸入把它直接當預設一樣', async () => {
     // 十輪、每輪六千字：以出廠的 100000 門檻，摘要器還不到動手的時候；
-    // 以 SMALL 的夾窗（`windowThreshold`），早就過了。修之前選擇路徑一次都沒摘要，請求長到 60,273（窗口的 1.8 倍）。
+    // 以 SMALL 的夾窗（`windowThreshold`），早就過了。換模型排在摘要器內側時選擇路徑一次都沒摘要，請求長到 60,273（窗口的 1.8 倍）。
     const input = { rounds: 10, payloadChars: 6_000 } as const;
     const ceiling = windowThreshold(SMALL_LIMITS);
 
     const selected = await observe({ ...input, viaSelection: true });
     const control = await observe({ ...input, viaSelection: false });
 
-    // 對照組：小的當預設，夾窗生效（#723 對預設那顆一直是有效的）。
+    // 對照組：小的當預設，夾窗生效。
     expect(summaryCallsOf(control.smallModel)).toBeGreaterThan(0);
     expect(largestRequestOf(control.smallModel)).toBeLessThan(ceiling);
 
@@ -295,7 +291,7 @@ describe('摘要器看到的是這一步選中的模型（#1369）', () => {
     // 三次模型呼叫（root、子代理、root）都走在選中那顆上；預設那顆沒有被叫過。
     expect(run.innerSaw).toEqual(['SMALL', 'SMALL', 'SMALL']);
     expect(run.defaultModel.prompts).toHaveLength(0);
-    // 摘要器每次呼叫問三次（剪刀的壓力判斷、預算層與保留量，#1374）。子代理那一次也在裡面。
+    // 摘要器每次呼叫問三次（剪刀的壓力判斷、預算層與保留量）。子代理那一次也在裡面。
     expect(run.limitsAskedAbout).toHaveLength(9);
     expect(new Set(run.limitsAskedAbout)).toEqual(new Set(['SMALL']));
   });
@@ -315,7 +311,7 @@ describe('摘要器看到的是這一步選中的模型（#1369）', () => {
           toolCalls: [
             {
               name: 'task',
-              // 描述墊長：框好的摘要要比被取代那段小才會提交（#1396），「去做。」連框架都比不過。
+              // 描述墊長：框好的摘要要比被取代那段小才會提交，「去做。」連框架都比不過。
               args: {
                 description: `去做。${'內容'.repeat(100)}`,
                 subagent_type: 'general-purpose',
@@ -352,11 +348,11 @@ describe('摘要器看到的是這一步選中的模型（#1369）', () => {
   });
 
   /**
-   * **換模型那一步誰生摘要**（[#1377](https://github.com/DemianLi/nexus-agent/issues/1377)，PM 決定 (b)）：對話在大窗口模型上長到
-   * 比小窗口還大，那一步才換過去。門檻在這一步就跟選中那顆夾窗（#1369），所以摘要器這一步動手；但**生摘要**
+   * **換模型那一步誰生摘要**：對話在大窗口模型上長到
+   * 比小窗口還大，那一步才換過去。門檻在這一步就跟選中那顆夾窗，所以摘要器這一步動手；但**生摘要**
    * 用最近一次已送出的請求那顆（大的、裝得下整段歷史），小的那顆收到的是摘要之後的請求，在夾窗之下。
    *
-   * 修之前（#1369 的實測）：摘要請求送進選中的小的那顆，72,314 token，是它窗口的 2.2 倍。
+   * 量測：摘要請求要是送進選中的小的那顆，72,314 token，是它窗口的 2.2 倍。
    *
    * 代價：這一步的摘要由不是接手的那顆生，
    * 下一步起由選中那顆接手。

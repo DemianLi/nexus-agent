@@ -1,5 +1,5 @@
 /**
- * 刪除會話的當機探針（[#2957](https://github.com/DemianLi/nexus-agent/issues/2957)）：`thread-deletion-crash.test.ts` 用子行程跑它。
+ * 刪除會話的當機探針：`thread-deletion-crash.test.ts` 用子行程跑它。
  *
  *   node --import tsx src/thread-deletion-crash.fixture.ts
  *

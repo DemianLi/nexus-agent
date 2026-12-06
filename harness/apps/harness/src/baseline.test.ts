@@ -8,11 +8,10 @@ import { fakeTool } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 
 /**
- * 升版防護：斷言 deepagents 擴充點的「形狀事實」（issue #27 查到的那幾條）。
+ * 升版防護：斷言 deepagents 擴充點的「形狀事實」。
  *
  * 這些不是在測第三方的功能好不好，是在測「基座還是不是我們以為的那個形狀」。
  * 型別檢查擋不住執行期的參數改名與預設值翻轉，這組測試會在升版時當場爆。
- * 範圍與斷言清單的正式收斂在 issue #32。
  */
 describe('deepagents 1.13.x 基座形狀', () => {
   it('backend 是單數，且 StateBackend 下註冊的內建工具是這七個加 task', async () => {
@@ -25,7 +24,7 @@ describe('deepagents 1.13.x 基座形狀', () => {
     await agent.invoke({ messages: [new HumanMessage('嗨。')] });
 
     // 比集合不比順序：這裡要抓的是「工具集合變了」，不是註冊順序變了。
-    // 順序另有自己的問題（#28 已定案要自建顯式呈現順序），不該讓它在這裡造成 flake。
+    // 順序不該在這裡造成 flake。
     expect([...model.boundToolNames].sort()).toEqual(
       [
         'ls',
@@ -73,10 +72,8 @@ describe('deepagents 1.13.x 基座形狀', () => {
   /**
    * **這是「工具拋錯就整場 run 死掉」那條的基座半邊。**
    *
-   * 它以前住在 `validation.test.ts` 的第一條，當那個檔案裡「沒掛 plugin」還等於「沒有
-   * 圍堵」的時候。[#159](https://github.com/DemianLi/nexus-agent/issues/159) 把圍堵搬進
-   * fold 打底之後，我們自己的組裝**再也造不出那個對照組**——所以基座那一半搬到這裡，
-   * 這個檔案本來就是唯一直接叫 `createDeepAgent` 的地方。
+   * 我們自己的組裝在 fold 打底就掛了圍堵，**造不出那個對照組**——所以基座那一半放在這裡，
+   * 這個檔案是唯一直接叫 `createDeepAgent` 的地方。
    *
    * **刪掉它等於把唯一一條指著這個缺口的線拿走**：哪天基座自己改回把工具的錯翻成回饋，
    * 這一條會紅，而那正是「我們還需不需要圍堵」該重問的時刻。

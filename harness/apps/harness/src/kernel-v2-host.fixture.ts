@@ -1,5 +1,5 @@
 /**
- * 取宿主服務的 v2 測試插件（[#3027](https://github.com/DemianLi/nexus-agent/issues/3027)）：manifest 要 `agentLoop`、`fs`、`approvalChannel`、`sessionLookup` 四個 handle，
+ * 取宿主服務的 v2 測試插件：manifest 要 `agentLoop`、`fs`、`approvalChannel`、`sessionLookup` 四個 handle，
  * 這四個的提供者是宿主（組合行程的 `host` 表、serve 這一側樹的骨架列），不是 v2 的列。`apply` 把拿到的 handle 記進 {@link seen}。
  *
  * @module

@@ -1,11 +1,11 @@
 /**
- * `grep` 自己起 rg（[#1532](https://github.com/DemianLi/nexus-agent/issues/1532)）：`--no-config`、輸出上限、取消與逾時、
+ * `grep` 自己起 rg：`--no-config`、輸出上限、取消與逾時、
  * 失敗不換結果、內附 rg 找不到也沒有退路、根不存在不是 rg 的錯，以及掛進真的組裝之後這些都還在。
  *
  * 基座的做法有四個洞，每一條都對著其中一個：`RIPGREP_CONFIG_PATH` 能讓 rg 執行任意程式或濾掉結果；stdout 不設上限；
  * 按停止沒用；失敗改走結果不同的 `literalSearch`。`contained-backend-grep.test.ts` 管 glob 的錨點，這一份管子行程。
  *
- * **用的是內附 rg**（[#1502](https://github.com/DemianLi/nexus-agent/issues/1502) 刀 4，`rg-path.ts`），不是 `PATH` 上的：
+ * **用的是內附 rg**（`rg-path.ts`），不是 `PATH` 上的：
  * 每一條 `beforeEach` 先確認內附的在，不在就紅，不跳過——跳過會讓這份防線在壞掉的產物上靜靜消失。
  */
 
@@ -92,7 +92,7 @@ async function script(name: string, body: string): Promise<string> {
   return file;
 }
 
-/** 行程還活著嗎（`kill 0` 對已回收的行程丟 `ESRCH`）。pid 不合法時丟錯（#1712）。 */
+/** 行程還活著嗎（`kill 0` 對已回收的行程丟 `ESRCH`）。pid 不合法時丟錯。 */
 const alive = isAlive;
 
 /** 寫一份 `RIPGREP_CONFIG_PATH` 指向的設定檔並設進行程環境。 */
@@ -640,8 +640,6 @@ describe('掛進真的組裝之後', () => {
       error: { name: 'SearchError', code: SEARCH_FAILED },
     });
   }, 60_000);
-
-  // ---- #1605 ----
 
   it('glob 在內附 rg 解析不到：錯誤、碼是 SEARCH_FAILED、字句指名 glob，沒有改走基座的 glob', async () => {
     vi.mocked(resolveRgPath).mockRejectedValue(new Error('Cannot find module @vscode/ripgrep-x'));

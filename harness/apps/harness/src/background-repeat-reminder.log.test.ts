@@ -1,5 +1,5 @@
 /**
- * 背景子代理的提醒鏈在 `history-source=log` 下讀它自己的日誌（[#2751](https://github.com/DemianLi/nexus-agent/issues/2751)），
+ * 背景子代理的提醒鏈在 `history-source=log` 下讀它自己的日誌，
  * **真的派背景子代理、兩種 loop 各跑一次**。前景的對應測試在 `subagent-repeat-reminder.log.test.ts`；背景的形狀不同：
  * 子日誌從 `turn/start` 開始、一個子代理可以有好幾輪（人再對它說話會開新的一輪）。
  *

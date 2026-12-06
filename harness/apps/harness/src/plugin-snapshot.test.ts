@@ -1,5 +1,5 @@
 /**
- * 「已儲存 vs 執行中」對照的單元測試（[#1406](https://github.com/DemianLi/nexus-agent/issues/1406)）。
+ * 「已儲存 vs 執行中」對照的單元測試。
  *
  * 清單不手搭：兩份都是 `loadDefaultPlugins` 真的讀出來的（一份是啟動那一刻，一份是改了 home 層 patch 之後），這樣
  * 量到的是產品路徑上的 `entries`／`ids`／`rows`，不是一份跟實際長得不一樣的假清單。
@@ -257,7 +257,7 @@ describe('buildPluginSnapshot', () => {
       '',
     ].join('\n');
     const loaded = await load(patch);
-    // 數的是列 id，不是 `rows.size`：橋接列在 `rows` 裡有原件與綁定樹之後的兩個鍵（#1421 起有兩顆），大小會跟著它們變。
+    // 數的是列 id，不是 `rows.size`：橋接列在 `rows` 裡有原件與綁定樹之後的兩個鍵，大小會跟著它們變。
     const rowIds = new Set([...loaded.rows.values()].map((row) => row.id));
     expect(rowIds.has('ghost')).toBe(false);
     expect(rowIds.has('ghost-off')).toBe(false);

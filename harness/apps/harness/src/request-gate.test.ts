@@ -1,6 +1,6 @@
 /**
- * 全機的模型請求並行閘（[#1505](https://github.com/DemianLi/nexus-agent/issues/1505)）本體：計數、FIFO、聽中止訊號、排隊逾時。
- * 這一層沒有網路也沒有模型，用假計時器量時間。每條都有一個突變能讓它紅（見 `scripts` 以外的 PR 內文突變表）。
+ * 全機的模型請求並行閘本體：計數、FIFO、聽中止訊號、排隊逾時。
+ * 這一層沒有網路也沒有模型，用假計時器量時間。
  */
 
 import { DEFAULT_STREAM_RETRYABLE_CODES } from '@nexus/core';

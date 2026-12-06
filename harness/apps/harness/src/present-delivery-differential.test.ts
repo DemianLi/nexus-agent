@@ -1,11 +1,6 @@
 /**
- * **差分測試**（[#1286](https://github.com/DemianLi/nexus-agent/issues/1286)）：`present` 的交付寫入從「訂閱自己那份日誌、
- * 等同 `callId` 的 `tool/result`」搬到 `tools/result` 的一位監聽者。**三種事件各自的內容逐筆相同，只有次序從
- * `call → result → presented` 變成 `call → presented → result`。**
- *
- * 這個檔在 `0eee059e` 先立在搬之前的實作上跑綠（舊次序）；搬完之後**只翻了「預期次序」那幾格**（每一組 `presented` 與同
- * `callId` 的 `result` 對調），案例、夾具、比對的欄位一字未動。期望值是寫死的字面值，不從實作裡算。前四顆 commit 是
- * 討論會議 session 的方案 A（保留舊次序）；A 改 B 的決議見 #1286 的 PM 留言。
+ * **`present` 的交付寫入由 `tools/result` 的一位監聽者負責**：三種事件的次序是 `call → presented → result`。
+ * 期望值是寫死的字面值，不從實作裡算。
  *
  * 比的是整份日誌上跟工具呼叫有關的那幾種事件（`tool/call`、`tool/result`、`deliverables/presented`）的**次序**與
  * 各自的 `callId`／判定／檔案，而不只是「有沒有交付」——平行呼叫之間的相對次序是它最可能走樣的地方。
@@ -51,7 +46,7 @@ const WORKER: PluginEntry = {
 };
 
 /**
- * 背景子代理：自己編一張圖、由圖外的迴圈拉起來（#738），要確認它的工具呼叫也走得到 `tools/result` 的派發。
+ * 背景子代理：自己編一張圖、由圖外的迴圈拉起來，要確認它的工具呼叫也走得到 `tools/result` 的派發。
  * 它自己的模型腳本：叫一次 `present`，再收工。
  */
 const BACKGROUND_WORKER: PluginEntry = {
@@ -287,7 +282,7 @@ describe('present 交付寫入：日誌逐筆相同', () => {
 });
 
 /**
- * 平行叫的兩次，日誌上仍是一次接一次：`present` 沒宣告 `concurrencySafe`，工具屏障（`tool-barrier.ts`，#711）把它當獨佔——
+ * 平行叫的兩次，日誌上仍是一次接一次：`present` 沒宣告 `concurrencySafe`，工具屏障（`tool-barrier.ts`）把它當獨佔——
  * 前面的落定它才開始、它落定後面的才開始，**跟別的工具、跟自己都一樣**，與 `maxParallelToolCalls` 設多少無關。所以同一個
  * agent 裡兩次 `present` 的 microtask 不可能交錯；這一格量的是「次序不變」，不是交錯。
  */

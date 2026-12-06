@@ -1,6 +1,5 @@
 /**
- * **subagent 的那份日誌，兩個消費者一個都不能少**——
- * [#137](https://github.com/DemianLi/nexus-agent/issues/137) 的第四條驗收。
+ * **subagent 的那份日誌，兩個消費者一個都不能少**。
  *
  * 一份日誌今天被兩樣東西訂閱：`sessions` 參與者 runner、遙測協調器。
  *
@@ -136,7 +135,7 @@ describe('subagent 的日誌與兩個消費者', () => {
         .map((record) => record.attributes['session.id']),
     ).toContain(subagentId);
 
-    // 兩個都同時看得到 root 那份——新結構不是把 root 換成 subagent，是兩份都有。
+    // 兩個都同時看得到 root 那份——不是把 root 換成 subagent，是兩份都有。
     expect(seen.participants).toContain(`${ROOT_ID}/turn/failed`);
   });
 });
@@ -227,16 +226,16 @@ describe('輪的擁有者是進入點，不是工具', () => {
    * `turn/failed` 落在那份日誌上，就是「關了一個沒有開著的輪」，讀盤的 turn 配對會拒開。
    *
    * **報得對，不要去鬆綁它。** 鬆綁的代價是 root 那側真正的配對錯誤跟著看不見。要往
-   * subagent 的日誌寫東西的工具，該用**自己域的事件種類**（[#132](https://github.com/DemianLi/nexus-agent/issues/132)
-   * 的 `todo/write` 會是第一顆），檢查對不認得的種類是放行的（`default` 分支）。
+   * subagent 的日誌寫東西的工具，該用**自己域的事件種類**（例如 `todo/write`），
+   * 檢查對不認得的種類是放行的（`default` 分支）。
    *
    * 也不要靠「開會話的時候補一顆 `turn/start`」來擺平——那是合成一顆沒有人發過的事件，
    * 而日誌的價值來自它記的是量到的東西。
    */
   it('工具往 subagent 的日誌寫 turn 事件，跨筆關係檢查會報——而那是對的', async () => {
-    // seq 0 是子代理收到的那句話（`user/message`，出生就記，#1159），seq 1、5 是叫出這次工具的那次模型呼叫的起訖（#266），
-    // 夾著它的請求快照（seq 2、3，#1020）與回覆（seq 4，#305），seq 6 是摘要器在起訖外層記的量測（#528），seq 7 是工具呼叫
-    // 自己的 `tool/call`（#264），工具在 handler 裡寫的那顆落在它後面。**只報這一條**：
+    // seq 0 是子代理收到的那句話（`user/message`，出生就記），seq 1、5 是叫出這次工具的那次模型呼叫的起訖，
+    // 夾著它的請求快照（seq 2、3）與回覆（seq 4），seq 6 是摘要器在起訖外層記的量測，seq 7 是工具呼叫
+    // 自己的 `tool/call`，工具在 handler 裡寫的那顆落在它後面。**只報這一條**：
     // 模型起訖與工具事件的配對在這份沒有輪的日誌上一句話都不說。
     expect(await violationsFrom(boundaryPlugin(true), WRITE_TURN)).toEqual([
       'turn/failed（seq 8）關了一個沒有開著的輪',
@@ -247,13 +246,10 @@ describe('輪的擁有者是進入點，不是工具', () => {
 /**
  * **`@nexus/plugin-goal` 只認 root 那一份，而這一條是 subagent 那一份沒有自己的 goal 服務的絆索。**
  *
- * 遷上樹之前這裡守的是 `index.ts` 的 `if (subject.address.kind !== 'root') return;`：參與者每一份會話各裝一次，沒有那行 `if`，
- * 每次委派就多長出一個 `GoalService`，`/goal` 從第二次委派開始一律回「接了不只一份」。#1486 之後服務是 lazy 的、`serviceFor`
- * 只收 root 日誌，那行 `if` 與「接了不只一份」的判斷一起拿掉了；剩下要釘的是結果——委派過之後 `/goal` 照樣答得出來，而
- * subagent 那一份日誌上沒有服務（`existingFor` 不建，所以這一問不會把它弄出來）。
+ * 參與者每一份會話各裝一次；goal 服務是 lazy 的、`serviceFor` 只收 root 日誌。要釘的是結果——委派過之後
+ * `/goal` 照樣答得出來，而 subagent 那一份日誌上沒有服務（`existingFor` 不建，所以這一問不會把它弄出來）。
  *
- * 而「只管 root」不是為了繞過那件事：**它就是 goal 的政策**：目標是
- * 人交代的，subagent 沒有人可以交代。
+ * 「只管 root」**就是 goal 的政策**：目標是人交代的，subagent 沒有人可以交代。
  */
 describe('goal 的參與者只掛在 root 上', () => {
   it('委派過之後 `/goal` 照樣答得出來，不是「接了不只一份」', async () => {

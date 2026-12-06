@@ -1,6 +1,5 @@
 /**
- * `history-source=log` 時，這次呼叫對不上任何一份日誌：第一個守衛就拋，模型一次都沒被叫
- * （[#2842](https://github.com/DemianLi/nexus-agent/issues/2842)）。
+ * `history-source=log` 時，這次呼叫對不上任何一份日誌：第一個守衛就拋，模型一次都沒被叫。
  *
  * 寫入側在 `kind !== 'ok'` 時靜靜跳過是 `state` 模式的設計；`log` 模式下它們能成立，靠的是模型呼叫那一層的守衛
  * （`@nexus/core` 的 `history-shadow.ts`，`createHistoryFromLogMiddleware`）先拋。這裡把這個順序釘住：真的 `createNexusAgent`＋`ThreadPump`，

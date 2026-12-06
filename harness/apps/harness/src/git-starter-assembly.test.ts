@@ -1,5 +1,5 @@
 /**
- * 產品組裝有接上 git 的 starter 與 MCP 的沙箱包裝（#1946）：沒接的話 workspace-changes 當成沒有 git，宣告了 sandbox 的 MCP server 全部連不上。
+ * 產品組裝有接上 git 的 starter 與 MCP 的沙箱包裝：沒接的話 workspace-changes 當成沒有 git，宣告了 sandbox 的 MCP server 全部連不上。
  */
 
 import { mkdtemp, rm } from 'node:fs/promises';

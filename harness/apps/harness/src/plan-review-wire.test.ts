@@ -1,12 +1,12 @@
 /**
- * 計劃審核**走真的線**（[#652](https://github.com/DemianLi/nexus-agent/issues/652)）：`exit_plan_mode` 發提問中斷 →
+ * 計劃審核**走真的線**：`exit_plan_mode` 發提問中斷 →
  * pump → `input.requested` → 折疊器 → 上行 → 工具拿到答案。
  *
  * `plan-mode.test.ts` 直接呼叫 `agent.invoke` 量得到工具的結局；量不到的是這三件：
  *
  * 1. **`detail` 與 `intent` 在線上活得下來**：酬載要穿過 pump 與折疊器，三層之間掉欄位不會有人報錯。
  * 2. **重新整理之後帶得到**：計劃卡從重播出來的那顆呼叫的參數畫、結果從它的結果文字讀。掛著的面板由 pump 在
- *    下行接上時補送（[#728](https://github.com/DemianLi/nexus-agent/issues/728)），`detail` 與 `intent` 跟著回來。
+ *    下行接上時補送，`detail` 與 `intent` 跟著回來。
  * 3. **停止這一輪**：掛著的呼叫由 pump 收回，工具本體不會再跑，中止保留它自己那句。
  */
 
@@ -77,7 +77,7 @@ async function open(
   const built = await createNexusAgent({
     model,
     checkpointer: new PrunedMemorySaver(),
-    // 有人在答：組裝點沒提供答題管道時 `exit_plan_mode` 不發中斷（#2353），產品路徑由 `createCliAgent`／serve 自己算一份。
+    // 有人在答：組裝點沒提供答題管道時 `exit_plan_mode` 不發中斷，產品路徑由 `createCliAgent`／serve 自己算一份。
     plugins: [humanChannelPlugin(), testPlanModePlugin({ startActive: true })],
     ...(options.stepInbox === true && { stepInbox: true }),
   });
@@ -193,7 +193,7 @@ describe('計劃審核在線上', () => {
 
     expect(exitResultText(session)).toBe(PLAN_APPROVED_MESSAGE);
     expect(recordedPlanMode(session.log())).toBe(false);
-    // **計劃模式的指示（#895）跟著關掉**：這一顆 `plan/mode` 是模型那條路寫的，不是 `/plan`；即時與重新整理都是關。
+    // **計劃模式的指示跟著關掉**：這一顆 `plan/mode` 是模型那條路寫的，不是 `/plan`；即時與重新整理都是關。
     expect(session.state.planMode).toEqual({ active: false });
     expect(
       historyPage(session.log()).events.reduce(reduceConversation, emptyConversation()).planMode,
@@ -215,7 +215,7 @@ describe('計劃審核在線上', () => {
   });
 
   /**
-   * **關掉這一題 → 成功結果，這一輪在這一批工具之後收**（#1607）：工具卡 `done`、字是新的那一句、不帶
+   * **關掉這一題 → 成功結果，這一輪在這一批工具之後收**：工具卡 `done`、字是新的那一句、不帶
    * `Error:`；模型只被叫了一次；收尾是正常收尾（`turn/end` 不帶理由）而不是中止，web 才不會把它畫成「停止」。
    */
   it('關掉這一題：成功結果、只叫一次模型、正常收尾（turn/end 不帶理由），模式留著', async () => {
@@ -231,12 +231,12 @@ describe('計劃審核在線上', () => {
 
     expect(exitResultText(session)).toBe(PLAN_REVIEW_DISMISSED_MESSAGE);
     expect(exitResultIsError(session)).toBe(false);
-    // 驗收 4：只叫了一次模型（以前關掉審核之後還會再叫一次，讀到「停在這裡」才停）。
+    // 只叫了一次模型。
     expect(session.model.prompts).toHaveLength(1);
     // 這一輪沒有被中止：收尾那顆不帶理由，同一般跑完的一輪。
     expect(resumedTurnEnd(session)?.data).toEqual({});
     expect(recordedPlanMode(session.log()) ?? true).toBe(true);
-    // 驗收 7：線上的那張工具卡是 `done`、字逐字等於那一句。
+    // 線上的那張工具卡是 `done`、字逐字等於那一句。
     const card = session.state.entries.find(
       (entry) => entry.kind === 'tool' && entry.name === EXIT_PLAN_MODE_TOOL_NAME,
     );
@@ -247,7 +247,7 @@ describe('計劃審核在線上', () => {
   });
 
   /**
-   * **掛著插話載體（serve 的組裝）時同樣收尾**（#1607）：收尾走 returnDirect 的 exitNode，step-inbox 自己的 `afterAgent` 照跑，
+   * **掛著插話載體（serve 的組裝）時同樣收尾**：收尾走 returnDirect 的 exitNode，step-inbox 自己的 `afterAgent` 照跑，
    * 領走插話並關窗（`next-step` 還有插話就不收，見 `plan-mode.test.ts`）。真的 pump 與真的 `StepInbox`：一次模型呼叫、`turn/end` 不帶理由、
    * 卡是 `done`——窗關了之後 pump 寫 `turn/end` 不出錯。
    */
@@ -309,7 +309,7 @@ describe('計劃審核在線上', () => {
     const session = await open('review-stop');
     await pendingReview(session);
 
-    // 卡一上線就按，停止可能落在那一輪還沒收尾的時候；那一輪收完之後一樣收回（#2592），不用等它停穩。
+    // 卡一上線就按，停止可能落在那一輪還沒收尾的時候；那一輪收完之後一樣收回，不用等它停穩。
     await session.client.runCancel(session.threadId);
     await pullUntil(session, turnEnded);
 
@@ -322,8 +322,7 @@ describe('計劃審核在線上', () => {
   });
 
   /**
-   * **停在計劃審核時按停止：碼跨線**（[#667](https://github.com/DemianLi/nexus-agent/issues/667) 的 `ask_user_question` 那條，
-   * 計劃審核同一條路）。計劃卡的「停止」chip 比的是 `tool-finished` 的 `code`，不是文字，所以這一條**用字面值斷言**：
+   * **停在計劃審核時按停止：碼跨線**（計劃審核跟 `ask_user_question` 走同一條路）。計劃卡的「停止」chip 比的是 `tool-finished` 的 `code`，不是文字，所以這一條**用字面值斷言**：
    * pump 對掛著的 `exit_plan_mode` 改送別的碼時，這裡會紅，而不是讓畫面靜靜比不到。即時與重新整理（歷史重播）
    * 兩顆 `tool-finished` 都要帶同一個碼，卡上的 `errorCode` 也是它。
    */

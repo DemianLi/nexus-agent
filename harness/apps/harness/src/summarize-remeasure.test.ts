@@ -1,5 +1,5 @@
 /**
- * **摘要之後重新量測，仍超過門檻就再摘要**（[#2028](https://github.com/DemianLi/nexus-agent/issues/2028)）的驗收，走整棵樹。
+ * **摘要之後重新量測，仍超過門檻就再摘要**，走整棵樹。
  *
  * 對話的形狀刻意讓「保留的尾巴」本身就超過門檻：第 1 輪的回話很大，第 2 輪的使用者句很短。保留量（`retainTokens` 12）從最新往前
  * 累加，跨過的那則也留，所以第一次摘要留下的是 `[大回話, 短句]`，摘要完仍超過；換 retain 0 只留最新那則，第二次摘要之後就低於門檻。
@@ -24,7 +24,7 @@ import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { toAgentInvocation } from './messages.js';
 
-/** 第 1 輪的使用者句：要比摘要大，第一次摘要（只取代它一則）才提交得了（#1396）。 */
+/** 第 1 輪的使用者句：要比摘要大，第一次摘要（只取代它一則）才提交得了。 */
 const FIRST = `第一句 ${'alpha '.repeat(600)}`;
 /** 撐爆門檻的那一則。 */
 const BIG = `大段 ${'bravo '.repeat(8000)}`;

@@ -1,4 +1,4 @@
-/** MCP 那一列引用的憑證，值長什麼樣才代入（#2667）。接線（真的起 server）在 `mcp-credentials-wire.test.ts`。 */
+/** MCP 那一列引用的憑證，值長什麼樣才代入。接線（真的起 server）在 `mcp-credentials-wire.test.ts`。 */
 
 import { describe, expect, it } from 'vitest';
 

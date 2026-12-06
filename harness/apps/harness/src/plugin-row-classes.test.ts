@@ -1,5 +1,5 @@
 /**
- * 分類表的守衛（[#1406](https://github.com/DemianLi/nexus-agent/issues/1406)）。
+ * 分類表的守衛。
  */
 
 import { readFileSync } from 'node:fs';
