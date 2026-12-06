@@ -1,6 +1,5 @@
 /**
- * 工具結果的結構化 `meta`：讀檔讀到哪幾行、搜尋命中什麼、改檔改了哪幾段
- * （[#617](https://github.com/DemianLi/nexus-agent/issues/617)）。
+ * 工具結果的結構化 `meta`：讀檔讀到哪幾行、搜尋命中什麼、改檔改了哪幾段。
  *
  * ## 照 dsh 的哪些
  *
@@ -41,7 +40,7 @@
  * ## 上限不在這裡
  *
  * 會話日誌存圍堵看到的那一則，**上限在上線那一刻才截**（`harness/apps/harness` 的 `tool-result-text.ts`），同工具
- * 文字。外溢層（#719）開著時，超過 `maxInlineTokens` 的結果日誌裡只剩預覽加路徑，上限照舊只是最後一道；
+ * 文字。外溢層開著時，超過 `maxInlineTokens` 的結果日誌裡只剩預覽加路徑，上限照舊只是最後一道；
  * 外溢層關著或存不下時，日誌裡是截斷之前的完整一份。**讀檔、搜尋、改檔那份 meta 不受影響**——它在 backend 層抓，
  * 不從工具輸出的文字解析。
  *
@@ -119,9 +118,6 @@ const currentSlot = new AsyncLocalStorage<ToolMetaSlot>();
 /**
  * 在一次工具呼叫的槽裡跑 `fn`，回它的結果與產生者寫進來的 meta。**只給圍堵用。**
  *
- * @param toolName - 這次呼叫的工具名。
- * @param args - 這次呼叫的參數。
- * @param fn - 往內層走的那一步。
  */
 export async function runInToolMetaSlot<T>(
   toolName: string,
@@ -154,7 +150,6 @@ export function concludeTurn(toolName: string): void {
 /**
  * 產生者在這次呼叫的槽裡放 meta。不在那顆工具的槽裡、或已經放過，就什麼都不做。
  *
- * @param toolName - 產生者負責的工具。
  * @param meta - 要放的東西（必須是無損 JSON，進日誌時驗）。
  */
 export function putToolResultMeta(toolName: string, meta: unknown): void {
@@ -181,8 +176,6 @@ export const DIFF_CONTEXT = 3;
  * `477b4f4`）：純新增的 `oldText` 是 `null`，patch 才有的「沒有結尾換行」記號不進內容。
  *
  * @param path - 蓋在每一段上的路徑（模型給的 `file_path`）。
- * @param before - 改之前的全文。
- * @param after - 改之後的全文。
  * @returns 依檔案順序的每一段；兩邊相同就是空陣列。
  */
 export function computeHunkDiffs(path: string, before: string, after: string): FileDiff[] {
@@ -280,7 +273,6 @@ export interface RecordToolResultMetaOptions {
  *
  * @param backend - fold 折出來的那個。
  * @param options - 見 {@link RecordToolResultMetaOptions}。
- * @returns 交給外面幾層的那一份。
  */
 export function recordToolResultMeta<T extends object>(
   backend: T,
@@ -392,7 +384,7 @@ function withPathsMeta(tool: 'glob' | 'ls', method: (...args: unknown[]) => unkn
     const paths = result.files.flatMap((info) =>
       typeof info.path === 'string' ? [info.path] : [],
     );
-    // 同 grep：`total` 是交出來的筆數，走檔被截時 `truncated` 講得出來、數字講不出來。被筆數上限截過的（#735）
+    // 同 grep：`total` 是交出來的筆數，走檔被截時 `truncated` 講得出來、數字講不出來。被筆數上限截過的
     // 例外：截之前的數掛在旁邊，同 dsh 的 `seen`。
     const seen = searchSeenOf(result);
     const meta: SearchResultMeta = {

@@ -1,5 +1,5 @@
 /**
- * 真的 serve、真的 HTTP：瀏覽器會話認證在產品路徑上（#424）。
+ * 真的 serve、真的 HTTP：瀏覽器會話認證在產品路徑上。
  *
  * 在暫存的 home 上用同一個 port 兩次啟動，
  * 證明偽造 `Host: localhost` 仍然沒有認證、用交換來的 cookie 打得到 API、token 每個行程換一個、
@@ -309,7 +309,7 @@ describe('serve 的瀏覽器會話', () => {
         `GET /%E0%A4%A HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: close\r\n\r\n`,
       );
       expect(status(badEscape)).toBe('HTTP/1.1 400 Bad Request');
-      // 畸形的百分比編碼照樣印得出方法與路徑（#1536：用切的、不解析）。
+      // 畸形的百分比編碼照樣印得出方法與路徑（用切的、不解析）。
       expect(lines.some((line) => line.startsWith('[請求] GET /%E0%A4%A 處理失敗，回 400'))).toBe(
         true,
       );

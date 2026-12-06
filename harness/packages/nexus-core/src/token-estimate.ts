@@ -7,8 +7,8 @@
  *
  * ```
  * E(req) = Σ o200k(每則訊息的文字 ＋ 工具呼叫名與參數 ＋ 工具定義 JSON) ＋ 4 × 則數（system 也算一則）
- *          超過 4 萬字元的一段只抽樣、不全量編（#952），其餘逐位精確；以內容為鍵備忘，換了訊息物件也不重編
- *          型錄宣告逐位切詞數字的模型再加 Σ (L − ⌈L÷3⌉)，L ＝ 每一串連續 ASCII 數字（≥ 2 位）的長度（#1102）
+ *          超過 4 萬字元的一段只抽樣、不全量編，其餘逐位精確；以內容為鍵備忘，換了訊息物件也不重編
+ *          型錄宣告逐位切詞數字的模型再加 Σ (L − ⌈L÷3⌉)，L ＝ 每一串連續 ASCII 數字（≥ 2 位）的長度
  * T(m)   = AI 訊息 m 身上 `usage_metadata.input_tokens`——產出它的那次請求的實數
  *
  * 有錨（這串訊息裡最後一則帶實數的 AI 訊息 a）：
@@ -35,7 +35,7 @@
  * **比例只用內容那一截算**：兩個實數相減、兩個估算相減，system 與工具定義那一截抵掉。用整份 prompt 的比例會把
  * 套版開銷一起放大——#586 量到 `gpt-oss-20b` 因此從 0.6% 被拉到 17%。
  *
- * ## 逐位切詞的數字（[#1102](https://github.com/DemianLi/nexus-agent/issues/1102)）
+ * ## 逐位切詞的數字
  *
  * o200k 把數字切成最多三位一組；`nemotron-3-super-120b-a12b` 是**一位一個 token**。數字為主的內容因此少估到一半：
  * 錄下產品 body 送真端點量到的 真實 ÷ o200k——中文 1.10、程式碼 1.09、JSON 日誌 1.43、表格 1.53、十六進位 1.55、
@@ -53,12 +53,12 @@
  * 最差一筆 +9.3%。`gpt-oss-20b`（沒宣告）同一組情境全部在 ±0.5% 以內，跟修之前一樣。**留下的**：模型自己的固定
  * 開銷（例如只有一則短訊息的第一次，估 77 實 299），這個絕對差 200 多個 token、跟內容無關，#588 驗收時就在。
  *
- * ## 編碼器（[#1107](https://github.com/DemianLi/nexus-agent/issues/1107)）
+ * ## 編碼器
  *
  * o200k 的實作是 `gpt-tokenizer`（純 JS、零相依、MIT），不是 `js-tiktoken`。換的理由是速度，而且 token 數**逐位相同**
  * （`token-estimate.test.ts` 的「編碼器對照」用 js-tiktoken 當對照組重算過各種素材）：同一台機器上，一次全新的 10 萬字元
  * 隨機漢字（最壞的素材）js-tiktoken 4.4 秒、gpt-tokenizer 0.13 秒；一般中文散文差約兩個數量級。載入也輕：載入後常駐堆
- * +17 MB（js-tiktoken +72 MB）、載入含初始化 76 ms（222 ms）。它內部合併結果的 LRU 是關掉的（#2241）。
+ * +17 MB（js-tiktoken +72 MB）、載入含初始化 76 ms（222 ms）。它內部合併結果的 LRU 是關掉的。
  * **這一換讓 `estimateTextTokens`（外溢層的精確數）同樣變快，數字不變。**
  * 抽樣（{@link sampledTokens}）與它的誤差界線**沒有動**；編碼器夠快之後還要不要抽樣是另一個問題。
  *
@@ -85,7 +85,7 @@
  * 3. **載體與跨 thread 借錨**：dsh 的量測是 ctx 上的服務，狀態逐 session 存（`WeakMap<Session, …>`），沒有跨 session
  *    學的東西。我們多了「借別條 thread 的第一次」與 c̄（上面兩格的理由），所以帳要跨 thread 共用。共用的是**一個進入點
  *    建的 {@link TokenAnchorBook} 實例**（`runServe` 一本給所有 thread），由組裝點一路注入到摘要器——對應 dsh 的 ctx
- *    注入，而不是模組全域（[#702](https://github.com/DemianLi/nexus-agent/issues/702)）。理由同 #588：目標是每一次 ≤10%，
+ *    注入，而不是模組全域。理由同 #588：目標是每一次 ≤10%，
  *    第一次沒有錨就只能借。
  *
  * 4. **逐位切詞的數字**（#1102）：dsh 的估算器是固定密度、沒有 tokenizer 的概念，所以也沒有這一格；它的做法（每 4 個
@@ -112,7 +112,7 @@ import { convertToOpenAITool } from '@langchain/core/utils/function_calling';
 import o200k_base from 'gpt-tokenizer/encoding/o200k_base';
 
 // 關掉合併快取：高熵長文（base64）有快取比沒有慢 10 倍以上，還多佔 100 MiB 以上 RSS；
-// 真實文字不快取也比較快（#2241）。快取只存結果，token 數不變。編碼器是全行程單例，這裡只設這一次。
+// 真實文字不快取也比較快。快取只存結果，token 數不變。編碼器是全行程單例，這裡只設這一次。
 o200k_base.setMergeCacheSize(0);
 
 /** 每則訊息的角色框架開銷。#586 的評估用同一個值。 */
@@ -125,7 +125,7 @@ const MIN_RATIO_SPAN = 500;
 const MAX_SENT_ENTRIES = 20_000;
 
 /**
- * 沒有空白的一段（以及一整段空白）超過這麼長就切開來編。**這是防崩潰與防卡死的承重件，不是微調**（#1107 換編碼器時重量）。
+ * 沒有空白的一段（以及一整段空白）超過這麼長就切開來編。**這是防崩潰與防卡死的承重件，不是微調**。
  *
  * gpt-tokenizer 對一個 regex 片段做 BPE 合併，片段很長時有幾種壞法（各量過，Node 25.9，不切的情況）：四萬個 `X` 連在一起
  * 0.6 秒；十八萬字元的空白與換行 11 秒；十五萬個隨機漢字（中間沒有空白）**四十三秒之後拋 `RangeError: Maximum call stack
@@ -134,7 +134,7 @@ const MAX_SENT_ENTRIES = 20_000;
  * 前一個編碼器（js-tiktoken）是另一種壞法（平方級，四萬個 `X` 要一分多鐘），所以 128 這個數字是那時量的；換編碼器後沒有
  * 理由動它，**而且換了之後每一個素材的 token 數與前一個編碼器逐位相同**（`token-estimate.test.ts` 的對照測試）。
  *
- * **連續空白同理**（#719 量到）：外溢層在工具呼叫的路徑上量長結果，不能被一則怪輸出卡住。
+ * **連續空白同理**：外溢層在工具呼叫的路徑上量長結果，不能被一則怪輸出卡住。
  */
 const MAX_RUN = 128;
 const LONG_RUN = new RegExp(`\\S{${MAX_RUN + 1},}|\\s{${MAX_RUN + 1},}`, 'g');
@@ -183,7 +183,7 @@ const SAMPLE_WINDOW_CHARS = 1_000;
 /**
  * 以文字內容為鍵的備忘（**exact** 與 **sampled** 兩種各記各的）。
  *
- * **為什麼要有它**（[#952](https://github.com/DemianLi/nexus-agent/issues/952)）：下面的 `perMessage`／`perTool` 以物件
+ * **為什麼要有它**：下面的 `perMessage`／`perTool` 以物件
  * 為鍵，而物件跨輪不穩——存檔點（`MemorySaver`）每次讀回來都反序列化出新的訊息物件，量過：同一則訊息第二輪就不是同一個
  * 物件。於是歷史裡每一則都在**每一輪**重編一次，而當時的編碼器 js-tiktoken 在中文上約 7 µs／字元（二十七萬字元 1.8 秒；#1107 換成 gpt-tokenizer 之後慢兩個數量級，見檔頭「編碼器」），長中文
  * 歷史的每輪開頭就同步卡住好幾秒，serve 此時處理不了任何請求。文字是不可變的，以內容的 sha1 為鍵，換了物件、換了 thread
@@ -283,7 +283,7 @@ const perTool = new WeakMap<object, Counted>();
 
 /**
  * o200k 的數字規則是「最多三位一組」，所以連續 L 位的數字是 ceil(L/3) 個 token；逐位切詞的模型是 L 個。多出來的
- * 就是 L − ceil(L/3)，對全文每一段連續數字加總（[#1102](https://github.com/DemianLi/nexus-agent/issues/1102)）。
+ * 就是 L − ceil(L/3)，對全文每一段連續數字加總。
  *
  * 只認 ASCII 數字：量測用的素材（CSV、JSON、表格、hex）全是它，全形數字等沒量過就不猜。**掃全文，不抽樣**：
  * 一個正規表達式線性掃過去比編碼便宜三個數量級（八十萬字元約幾毫秒）。
@@ -325,8 +325,8 @@ function contentText(content: unknown): string {
     else if (block !== null && typeof block === 'object') {
       const { type, text: blockText } = block as { type?: unknown; text?: unknown };
       if (typeof type === 'string' && UNSENT_BLOCKS.has(type)) continue;
-      // 附件（#732）：檔案算**投影之後**那一行（組請求時就是換成這一行字，用的是同一個函式）；圖的像素由 {@link imageCount} 另算，
-      // 這裡只算送出時圖前面那一行把手（#1566，同一個函式）。被省略的圖沒有把手。
+      // 附件：檔案算**投影之後**那一行（組請求時就是換成這一行字，用的是同一個函式）；圖的像素由 {@link imageCount} 另算，
+      // 這裡只算送出時圖前面那一行把手。被省略的圖沒有把手。
       if (isFileBlock(block)) {
         text += fileHandleText(block.attachment, fileModelPath(block.attachment));
         continue;
@@ -342,10 +342,9 @@ function contentText(content: unknown): string {
 }
 
 /**
- * 一段文字的 E（不錨、不含訊息框架）。給外溢層（#719）量「這一則結果佔多少預算」用，與 {@link estimateRequestTokens}
+ * 一段文字的 E（不錨、不含訊息框架）。給外溢層量「這一則結果佔多少預算」用，與 {@link estimateRequestTokens}
  * 是同一把尺——單段文字的入口只有這一個，#715 算圖時也走它。
  *
- * @param text - 要估的文字。
  * @returns o200k 算出來的 token 數。
  */
 export function estimateTextTokens(text: string): number {
@@ -353,7 +352,7 @@ export function estimateTextTokens(text: string): number {
 }
 
 /**
- * 內容裡有幾張圖。每張算 {@link IMAGE_TOKENS}，跟位元組數與像素數都無關。**被省略的不算**（#1270）：組請求時它們是一行佔位字，
+ * 內容裡有幾張圖。每張算 {@link IMAGE_TOKENS}，跟位元組數與像素數都無關。**被省略的不算**：組請求時它們是一行佔位字，
  * 佔位字那一行的 token 不計（比 3,166 小兩個數量級）。送出的圖前面那一行把手照卡算進文字（`contentText`，#1566）：它跟著每一張送出的圖，
  * 張數一多累積得起來；佔位字則是換掉那張圖，那張本來就不算。
  */
@@ -387,8 +386,6 @@ function messageTokens(message: BaseMessage): Counted {
  * 給「這一串裡誰占多大」用（摘要保留量選尾巴，[#1374](https://github.com/DemianLi/nexus-agent/issues/1374)），
  * 不是請求的總量：總量要走 {@link estimateAnchoredTokens}，那把才有錨。逐位切詞的模型多出來的那一截不算進來。
  *
- * @param message - 要估的訊息。
- * @returns token 數。
  */
 export function estimateMessageTokens(message: BaseMessage): number {
   return messageTokens(message).tokens;
@@ -398,13 +395,12 @@ export function estimateMessageTokens(message: BaseMessage): number {
 const WARM_SLICE_MS = 20;
 
 /**
- * 把一串訊息先編進備忘，時間片用完就在下一則之前讓出事件迴圈（[#2202](https://github.com/DemianLi/nexus-agent/issues/2202)）。
+ * 把一串訊息先編進備忘，時間片用完就在下一則之前讓出事件迴圈。
  *
  * 估算全是同步的：重開的長對話第一步一次冷編整段歷史，事件迴圈卡到編完，`/livez` 與別條 thread 都跟著停。這裡在同步
  * 估算之前把訊息走過一次，結果進 `perMessage`，之後估同一個物件只是查表；內容相同、物件換了的只付雜湊與掃數字。這裡不改
  * 任何數字。換了字串的訊息（被剪過、截過）、system 與工具定義不在這裡編，同步估算碰到時照舊冷編。
  *
- * @param messages - 接下來要估的訊息。
  * @param cancelled - 只在讓出回來時問；回 `true` 就不編剩下的。
  * @returns `false` 表示讓出回來時被取消，剩下的沒編、已編的留在備忘；`true` 表示全部走完，過程中沒讓出就不曾問過 `cancelled`。
  * @throws 編碼或序列化訊息內容時拋的錯原樣往外，已編的留在備忘。
@@ -468,7 +464,7 @@ export interface RequestParts {
 }
 
 /**
- * 一份請求的 E（不錨），拆成 system／工具／訊息三格（[#1571](https://github.com/DemianLi/nexus-agent/issues/1571) N1193）。
+ * 一份請求的 E（不錨），拆成 system／工具／訊息三格。
  *
  * **{@link estimateRequestTokens} 就是這三格相加**，所以兩支永遠一致：加 `singleDigits` 時逐位切詞多出來的那一截算在它所屬的那一格，
  * 不是另外一格。
@@ -507,11 +503,9 @@ export function estimateRequestParts(
 }
 
 /**
- * 一串訊息的 E（不錨）照類別分組加總（[#2774](https://github.com/DemianLi/nexus-agent/issues/2774)）。每則訊息的數與
+ * 一串訊息的 E（不錨）照類別分組加總。每則訊息的數與
  * {@link estimateRequestParts} 的 `messages` 那一格用的是同一份，所以各組相加就等於那一格。
  *
- * @param messages - 要估的訊息。
- * @param groupOf - 一則訊息歸哪一組。
  * @param options - `singleDigits`：同 {@link estimateRequestTokens}。
  * @returns 出現過的組各自的 token 數；沒有訊息落進去的組不在裡面。
  */
@@ -535,7 +529,7 @@ export function estimateMessageGroups<K extends string>(
  * 一份請求的 E（不錨）。
  *
  * @param request - 要估的請求；`messages` 可以只給一段前綴。
- * @param options - `singleDigits`：這顆模型把數字逐位切成一個 token 一位（[#1102](https://github.com/DemianLi/nexus-agent/issues/1102)），
+ * @param options - `singleDigits`：這顆模型把數字逐位切成一個 token 一位，
  *   連續數字按位數計，不按 o200k 的三位一組。省略就是 o200k 原樣。
  * @returns token 數：o200k 算出來的，加上 `singleDigits` 時逐位切詞多出來的那一截。三格拆開的樣子見 {@link estimateRequestParts}。
  */
@@ -567,7 +561,7 @@ function reportedInput(
 }
 
 /**
- * 換過模型的 thread 不能錨在舊模型的實數上：同一份 body 兩顆模型差約 27%（#586）。**兩邊有一邊不知道就放行**——
+ * 換過模型的 thread 不能錨在舊模型的實數上：同一份 body 兩顆模型差約 27%。**兩邊有一邊不知道就放行**——
  * 認不出名字的組裝（測試替身、沒報 `model_name` 的供應商）不該因此永遠失去錨。
  */
 function sameModel(reported: string | undefined, current: string | undefined): boolean {
@@ -621,7 +615,7 @@ export interface TokenEstimate {
  * 錨定估算要的那本帳：每一則 AI 訊息是從多大（E）的請求生出來的、每一組「模型＋工具」的第一次，與每個模型最近
  * 一次學到的內容比例。
  *
- * **一本帳由進入點建、注入到每個要用它的組裝**（[#702](https://github.com/DemianLi/nexus-agent/issues/702)），
+ * **一本帳由進入點建、注入到每個要用它的組裝**，
  * 不是模組全域：serve 一條 thread 建一個 agent，借錨要跨 thread 才借得到，所以 `runServe` 建一本傳給所有 thread；
  * CLI 一個行程一個組裝，省略即各建一本。測試與 eval 每題各 `new` 一本就彼此隔離，不必伸手清全域。
  * 鍵是 AI 訊息的 id，跨 agent 共用不會撞。
@@ -665,8 +659,6 @@ export class TokenAnchorBook {
    * （同一組只記第一個）。
    *
    * @param response - 下一層回來的東西；不是帶 id 的 AI 訊息就不記。
-   * @param sent - 送出去的那份請求。
-   * @param estimated - 那份請求的 E。
    * @param basis - 那份請求是怎麼估的；不是 `anchor` 就代表它是一條 thread 的第一次。
    */
   record(

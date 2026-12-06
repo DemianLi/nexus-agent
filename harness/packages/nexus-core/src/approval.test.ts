@@ -1,7 +1,6 @@
 /**
  * 核准閘門：waterfall 的語義，與**四個拒絕理由分不分得開**。
  *
- * 對應 [#111](https://github.com/DemianLi/nexus-agent/issues/111) 的驗收。
  * 這一份只驗純函式那一半（`runApprovalGate`）與 middleware 在**不需要真的問人**時的
  * 行為；「停下來問、恢復之後接得回去」需要真的跑一次 graph，那些在
  * `harness/apps/harness/src/interrupt.test.ts`——那裡才有 checkpointer 與模型。

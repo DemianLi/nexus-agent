@@ -1,10 +1,10 @@
 /**
- * 讀方認得每會話目錄的單檔佈局（[#2122](https://github.com/DemianLi/nexus-agent/issues/2122)）：
+ * 讀方認得每會話目錄的單檔佈局：
  * `<目錄>/<sessionDirectoryName(id)>/session.v<N>.jsonl`，header 在第一行，同一個目錄裡挑最高世代。要哪一版、哪種壞法的世代檔
- * 都造得出來，所以單檔佈局的會話在這裡手寫（{@link writeGeneration}）；舊兩檔也手寫（{@link writeTwoFile}，寫方從 #1594 ③ 起
+ * 都造得出來，所以單檔佈局的會話在這裡手寫（{@link writeGeneration}）；舊兩檔也手寫（{@link writeTwoFile}，寫方
  * 只寫世代檔）。檔名都經 `@nexus/core` 產生。寫方本身（墓碑、遷移）見 `session-generation-writer.test.ts`。
  *
- * 蓋的是卡上的驗收：等價、每種新狀態的歸類、挑最高世代、撞名、冷讀快取換世代、`.header.json` 結尾的目錄、位元組額度量的檔，
+ * 蓋的是：等價、每種新狀態的歸類、挑最高世代、撞名、冷讀快取換世代、`.header.json` 結尾的目錄、位元組額度量的檔，
  * 以及：單檔撕裂尾巴從 header 行之後截、續接不建出舊兩檔、只有「不在」那幾種錯算不在、目錄名截短與空 id 的 `~`、挑定的世代檔
  * 在讀本文之前不見了、列表讀第一行時看 `signal`。
  */
@@ -227,7 +227,7 @@ describe('新出現的狀態各歸一類', () => {
       await errorOf(store().resume('both')),
     ]) {
       expect(error).toBeInstanceOf(SessionCorruptionError);
-      // 訊息不帶路徑：路徑只放 location（#1558 Q1 (a)）。
+      // 訊息不帶路徑：路徑只放 location。
       expect((error as SessionCorruptionError).location).toEqual({
         kind: 'jsonl',
         path: generation,

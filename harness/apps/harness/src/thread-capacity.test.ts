@@ -1,10 +1,10 @@
 /**
- * serve 行程裡的 thread 數上限（[#1476](https://github.com/DemianLi/nexus-agent/issues/1476)，保險絲第 2 級）：
+ * serve 行程裡的 thread 數上限（保險絲第 2 級）：
  * `threadFor` 在 `threads.get` 沒命中之後、`createAgent` 之前比 `threads.size`。
  *
  * 這一檔用**真的 wire handler＋真的最小 agent**（`createNexusAgent`＋腳本模型），`createAgent` 換成可控的閘門，
- * 問的是計數的語意（驗收 A–E）：數 `threads.size` 含建構中、建失敗釋放、同 id 並行只佔一個、拒收不呼叫 `createAgent`。
- * 從 serve 組裝起的接線在 `serve-thread-capacity.test.ts`（驗收 F）。
+ * 問的是計數的語意：數 `threads.size` 含建構中、建失敗釋放、同 id 並行只佔一個、拒收不呼叫 `createAgent`。
+ * 從 serve 組裝起的接線在 `serve-thread-capacity.test.ts`。
  *
  * thread 數上限的來由見 `settings/thread-capacity.ts` 的檔頭。
  */

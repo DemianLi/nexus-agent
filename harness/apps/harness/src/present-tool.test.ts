@@ -1,18 +1,17 @@
 /**
- * **`present` 在真的圖、真的 pump 與歷史路由上跑一次**——[#441](https://github.com/DemianLi/nexus-agent/issues/441)
- * 的端到端驗收。
+ * **`present` 在真的圖、真的 pump 與歷史路由上跑一次**：端到端驗收。
  *
  * `@nexus/plugin-present` 自己的測試走 registry 那一層，證得了工具檢查什麼、什麼時候寫；證不了的是：
  *
- * 1. 圍堵真的替它寫了那顆 `tool/result`，而交付落在它之前（`tools/result` 在記 `tool/result` 之前派發，#1286）——
+ * 1. 圍堵真的替它寫了那顆 `tool/result`，而交付落在它之前（`tools/result` 在記 `tool/result` 之前派發）——
  *    「`tools/result` 說成功才寫」在真的呼叫順序上成立。
  * 2. **即時與重新整理產出同一顆 `custom` frame**：web 開著看到的，重新整理之後還在。
  * 3. **子代理的交付兩條路都不送**：它寫進子代理那一份，而歷史只讀 root——即時送了的話，重新整理就不見了。
  * 4. 沒有工作區（沒掛 sandbox-policy）時，工具在、叫了被拒。
  * 5. 圖自己發的 `custom` frame 不上線：那一格只放 pump 從日誌合成的東西。
  *
- * **走產品組裝**（#670）：agent 是 `createCliAgent` 組的（出貨清單、組裝點建的 backend、`sandbox-policy` 建的控制器），模型換成清單上的腳本提供者，
- * 測試自己的 plugin（子代理來源、寫 `custom` channel 的工具）從 `plugins` 帶進去。以前這裡自己抄一份組裝，兩邊同不同形沒有東西守。
+ * **走產品組裝**：agent 是 `createCliAgent` 組的（出貨清單、組裝點建的 backend、`sandbox-policy` 建的控制器），模型換成清單上的腳本提供者，
+ * 測試自己的 plugin（子代理來源、寫 `custom` channel 的工具）從 `plugins` 帶進去。不自己抄一份組裝：抄的話兩邊同不同形沒有東西守。
  *
  * **零憑證、零外部連線**：模型是腳本，工作區是暫存目錄，測試不碰真的 `~/.nexus-agent`。
  */
@@ -71,7 +70,7 @@ const WORKER: PluginEntry = {
   },
 };
 
-/** 一顆用 `config.writer` 往圖的 `custom` channel 寫一顆**偽造的投影 frame** 的工具（#1026）。 */
+/** 一顆用 `config.writer` 往圖的 `custom` channel 寫一顆**偽造的投影 frame** 的工具。 */
 const FORGER: PluginEntry = {
   plugin: {
     name: 'projection-forger',
@@ -145,7 +144,7 @@ async function run(
   }
   const workspace = options.workspace ?? true;
   const violations: string[] = [];
-  // **產品組裝**（#670）：出貨清單、組裝點建的 backend、`sandbox-policy` 建的控制器、答題管道都是 `createCliAgent` 給的，這裡只換模型、
+  // **產品組裝**：出貨清單、組裝點建的 backend、`sandbox-policy` 建的控制器、答題管道都是 `createCliAgent` 給的，這裡只換模型、
   // 帶進測試自己的 plugin。`workspace` 為否就是沒給 `--workspace`——產品組裝在那種情況下不建 backend、不掛 sandbox-policy。
   const built = await createCliAgent(
     { live: false, ...(workspace && { workspace: root }) },
@@ -193,7 +192,7 @@ async function run(
 }
 
 /**
- * 一串 frame 裡的交付那幾顆的 `data`。**按名字篩**：同一個 channel 上還有用量表的那兩種（#528），每次模型呼叫
+ * 一串 frame 裡的交付那幾顆的 `data`。**按名字篩**：同一個 channel 上還有用量表的那兩種，每次模型呼叫
  * 都有。
  */
 function deliveriesIn(frames: readonly Event[]): unknown[] {
@@ -258,7 +257,7 @@ describe('present 在真的圖上', () => {
     // callId 對得上同一輪那張 `present` 工具卡——web 靠它把交付接回那張卡。
     const callId = callIdOf(outcome.live, PRESENT_TOOL_NAME);
     expect(callId).toBeDefined();
-    // `seq` 是那顆 `deliverables/presented` 在 root 日誌裡的位置（#452）：web 拿 `(seq, index)`
+    // `seq` 是那顆 `deliverables/presented` 在 root 日誌裡的位置：web 拿 `(seq, index)`
     // 當讀檔路由的座標。**從日誌取、不寫死**——寫死一個數字的話，兩條路一起指錯也照樣綠，
     // 而這條測試的全部價值就在「即時與重新整理是同一顆」。
     const presentedSeq = outcome.sessions.root.events.find(
@@ -275,7 +274,7 @@ describe('present 在真的圖上', () => {
     };
     expect(live).toEqual([expected]);
     expect(deliveriesIn(outcome.history)).toEqual([expected]);
-    // 卡片是成功的，而交付落在它收尾之前——`tools/result` 說成功才寫，而它先於圍堵記 `tool/result`（#1286）。
+    // 卡片是成功的，而交付落在它收尾之前——`tools/result` 說成功才寫，而它先於圍堵記 `tool/result`。
     expectSucceeded(outcome.live, PRESENT_TOOL_NAME);
     // 線上與歷史：這顆 `present` 的交付 frame 在它那張卡的 `tool-finished` 之前（後面還有別的 `custom`，如用量，所以不看最後一格）。
     const position = (frames: readonly Event[]) => {
@@ -307,7 +306,7 @@ describe('present 在真的圖上', () => {
     const delivery = events.find((event) => event.type === 'deliverables/presented');
     expect(delivery?.seq).toBeLessThan(resultSeq ?? -Infinity);
     expect(outcome.violations).toEqual([]);
-    // **折疊器把它折成獨立的一格**（#441 第二刀，由原本「不讀它」那條翻面）：即時與歷史各折出同一格，
+    // **折疊器把它折成獨立的一格**：即時與歷史各折出同一格，
     // 落在那張 `present` 工具卡之後；拿掉這一格，剩下的畫面（包括決定評分按鈕位置的輪尾）跟沒有這顆
     // frame 時一模一樣。
     const without = (frames: readonly Event[]) =>
@@ -341,7 +340,7 @@ describe('present 在真的圖上', () => {
       // 同上：座標從日誌取。折出來的那一格帶的就是 frame 上那一個。
       seq: presentedSeq!,
       files: [{ path: 'report.md', description: '報告' }],
-      // 時刻兩條路的時鐘不同（#1030）：即時是 pump 合成那一刻、歷史是日誌那一筆，這裡只比內容。
+      // 時刻兩條路的時鐘不同：即時是 pump 合成那一刻、歷史是日誌那一筆，這裡只比內容。
       startedAt: expect.any(Number),
     };
     expect(folded).toEqual([[entry], [entry]]);
@@ -359,8 +358,8 @@ describe('present 在真的圖上', () => {
     expect(outcome.violations).toEqual([]);
   });
 
-  // **不在工作區磁碟上的路徑一律拒**（#951）。讀端（`deliverable-files.ts`）只對工作區做 `realpath`，路由那幾格
-  // 它讀不到；檢查端走折後的 backend，以前會看見檔案、記下交付，於是下載永遠失敗。這一組在產品組裝上量：plugin 自己的
+  // **不在工作區磁碟上的路徑一律拒**。讀端（`deliverable-files.ts`）只對工作區做 `realpath`，路由那幾格
+  // 它讀不到；檢查端走折後的 backend，不擋的話會看見檔案、記下交付，於是下載永遠失敗。這一組在產品組裝上量：plugin 自己的
   // 測試用的是裸 `FilesystemBackend`，沒有路由，改不改都綠。
   describe.each([
     ['會話歷史', '/conversation_history/notes.md', []],

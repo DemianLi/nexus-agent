@@ -1,5 +1,5 @@
 /**
- * 工具結果外溢層（[#719](https://github.com/DemianLi/nexus-agent/issues/719)）。
+ * 工具結果外溢層。
  *
  * **判準是模型面與日誌上的東西，不是內部呼叫**：模型收到的那一則有多大、暗號在不在、全文照定位讀不讀得回、日誌記的是
  * 哪一則。組裝一律是真的 `createNexusAgent` 加真的主機目錄（`tool-result-stash.ts`），不用會失敗的替身。
@@ -89,7 +89,6 @@ interface Run {
   readonly root: string;
 }
 
-/** 拿一坨。 */
 async function run(
   payload: string,
   options: {

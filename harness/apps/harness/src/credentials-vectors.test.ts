@@ -1,5 +1,5 @@
 /**
- * 受管憑證檔的共用樣本（#2666）：TS 用 `parseCredentialsDocument` 跑 `harness/native/sandbox-spawner/credentials-vectors.json`，
+ * 受管憑證檔的共用樣本：TS 用 `parseCredentialsDocument` 跑 `harness/native/sandbox-spawner/credentials-vectors.json`，
  * Rust 端若自己解析，跑同一份。契約見 `docs/credentials-file.md`。
  */
 
@@ -41,7 +41,7 @@ interface ModeVector {
   readonly accept: boolean;
 }
 
-/** MCP 憑證值的檢查（#2570）；Rust 的 `host/tests/mcp_redact.rs` 跑同一份。 */
+/** MCP 憑證值的檢查；Rust 的 `host/tests/mcp_redact.rs` 跑同一份。 */
 interface McpValueVector {
   readonly name: string;
   readonly use: 'env' | 'header';
@@ -52,7 +52,7 @@ interface McpValueVector {
   readonly secret?: string;
 }
 
-/** MCP 憑證值的遮蔽。TS 的遮蔽器在 #2669，到那時才跑這一組；現在只釘格式，Rust 宿主已經跑它。 */
+/** MCP 憑證值的遮蔽。TS 這邊只釘格式，Rust 宿主跑這一組。 */
 interface RedactVector {
   readonly name: string;
   readonly values: readonly string[];

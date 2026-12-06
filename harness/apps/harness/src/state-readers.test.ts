@@ -1,9 +1,8 @@
 /**
- * **讀 LangGraph state 的地方只許白名單**（[#2348](https://github.com/DemianLi/nexus-agent/issues/2348)，
- * #2336 的 K0，設計 https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/agent-loop-off-langchain-design-2026-11-03.md §四 W6）。
+ * **讀 LangGraph state 的地方只許白名單**。
  *
- * #2336 把 agent loop 搬出 LangGraph 之後就沒有 state，模型看到的那一串從日誌推出來；今天讀 state 的每一處
- * 都要在 #2355、#2357、#2360 改讀推導或 `tool/call.arguments`。這條把清單釘成數得出來的：照下面三種寫法
+ * agent loop 搬出 LangGraph 之後就沒有 state，模型看到的那一串從日誌推出來；讀 state 的每一處
+ * 都要改讀推導或 `tool/call.arguments`。這條把清單釘成數得出來的：照下面三種寫法
  * 新增一個讀者就紅，改掉一個也紅（回來把白名單減掉）。
  *
  * 算讀者的三種寫法：
@@ -253,22 +252,22 @@ describe('量具自檢：每一種寫法都抓得到，沒讀的不算', () => {
 const ALLOWED: Readonly<Record<string, number>> = {
   'harness/apps/harness/src/pre-step-middleware.ts › createPreStepMiddleware 掛鉤的 state 參數': 1,
   'harness/packages/nexus-core/src/langgraph-agent.ts › LangGraphLoopAgent getState()': 3,
-  // 照基座把 state 交給 `resolveBackend`，給工廠 backend 用；自己不讀（#2415 W3）。兩個 loop 都經過這一格。TODO(#2363)：隨相容層拿掉。
+  // 照基座把 state 交給 `resolveBackend`，給工廠 backend 用；自己不讀。兩個 loop 都經過這一格。TODO(#2363)：隨相容層拿掉。
   'harness/packages/nexus-core/src/filesystem-tool-admission.ts › filesystemToolListStep request.state': 1,
   // native loop 的相容層照 `createAgent` 把 state 交給 `wrapToolCall` 的那一處，自己不讀。TODO(#2363)：隨相容層拿掉。
-  // 轉交基座的記憶中介層；基座在這裡拿 state 讀的是 `memoryContents`，不讀訊息（設計 §四 W9）。渲染讀宿主的那一份，不讀 state。
+  // 轉交基座的記憶中介層；基座在這裡拿 state 讀的是 `memoryContents`，不讀訊息。渲染讀宿主的那一份，不讀 state。
   'harness/packages/nexus-core/src/memory-middleware.ts › createMemoryMiddleware 掛鉤的 state 參數': 1,
   'harness/packages/nexus-core/src/native-loop/tool-node.ts › runTool request.state': 1,
   'harness/packages/nexus-core/src/patch-tool-calls.ts › createPatchToolCallsMiddleware 掛鉤的 state 參數': 1,
   'harness/packages/nexus-core/src/repeat-reminder.ts › createRepeatReminder 掛鉤的 state 參數': 1,
-  // 轉交基座的 skills 中介層；基座在這裡拿 state 讀的是 `skillsMetadata`，不讀訊息（設計 §四 W9）。
+  // 轉交基座的 skills 中介層；基座在這裡拿 state 讀的是 `skillsMetadata`，不讀訊息。
   'harness/packages/nexus-core/src/skills-middleware.ts › createSkillsMiddlewareQuietWhenEmpty 掛鉤的 state 參數': 1,
-  // 同 `filesystemToolListStep`：照基座把 state 交給 `resolveBackend` 寫歷史檔（生摘要、溢出重摘共用這一處），給工廠 backend 用；自己不讀（#2416）。
+  // 同 `filesystemToolListStep`：照基座把 state 交給 `resolveBackend` 寫歷史檔（生摘要、溢出重摘共用這一處），給工廠 backend 用；自己不讀。
   'harness/packages/nexus-core/src/summarizer-engine.ts › createSummarizerEngine request.state': 1,
-  // 環繞工具呼叫的一步拿到的 `state`，自己不讀；只有解不開參數與核准閘門兩步轉給 `toolCallOwner`（#2355）。
+  // 環繞工具呼叫的一步拿到的 `state`，自己不讀；只有解不開參數與核准閘門兩步轉給 `toolCallOwner`。
   'harness/packages/nexus-core/src/tool-call-step.ts › toolCallSiteOf request.state': 1,
   // 屏障、`returnDirect` 的收尾、解不開參數的原字串三處共用；`history-source=log` 的 root 讀日誌，native loop 讀它交下來的那則，
-  // 只有 `langgraph` 讀這裡（#2355）。TODO(#2363)：隨 `langgraph` 拿掉。
+  // 只有 `langgraph` 讀這裡。TODO(#2363)：隨 `langgraph` 拿掉。
   'harness/packages/nexus-core/src/tool-call-owner.ts › toolCallOwner request.state': 1,
   // 同 `filesystemToolListStep`：照基座交給 `resolveBackend`，結果是 `ToolMessage` 與 `Command` 的兩支各一處。
   'harness/packages/nexus-core/src/tool-result-eviction.ts › toolResultEvictionWrap request.state': 2,

@@ -1,6 +1,5 @@
 /**
- * 一則訊息在會話日誌裡長什麼樣：LangChain 自己的 `StoredMessage`，再壓成純 JSON
- * （[#305](https://github.com/DemianLi/nexus-agent/issues/305)）。
+ * 一則訊息在會話日誌裡長什麼樣：LangChain 自己的 `StoredMessage`，再壓成純 JSON。
  *
  * ## 為什麼是這個形狀，不是 dsh 的 `Message`
  *
@@ -17,7 +16,7 @@
  * `mapStoredMessagesToChatMessages`（`@langchain/core@1.2.9` 的 `messages/utils`）。**退到那一組的形狀，
  * 紀律照抄**：記下來的東西推得回同一則訊息。偏離登記在 #305 的 PR。
  *
- * ## 寫出去這一半為什麼不走基座的 `toDict()`（[#1660](https://github.com/DemianLi/nexus-agent/issues/1660)）
+ * ## 寫出去這一半為什麼不走基座的 `toDict()`
  *
  * `toDict()` 是 `{ type, data: toJSON().kwargs }`，而 `toJSON` 對每個欄位值呼叫 `escapeIfNeeded`
  * （`@langchain/core@1.2.9` 的 `load/validation.js`）：物件逐鍵 `result[key] = …` 拷到一個 `{}`。
@@ -38,7 +37,7 @@
  * 收到的那份欄位（`lc_kwargs`）：**建訊息的人明著傳了 `undefined` 的欄位，就照樣列成 key**。
  * 實測 `new ToolMessage({ ..., artifact: undefined })` 的 `data` 帶著 `artifact` 與 `metadata` 兩個
  * `undefined`，而基座搬移大結果時就是這樣建的（`artifact: msg.artifact`）。拋的話那一顆整筆不算，
- * 而當時寫它的人都把 `append` 的例外吞掉（記不進去不能扳倒模型呼叫；#1665 起回覆這一則改成拋，這一步失敗），結果是日誌上**安靜地少一則**：
+ * 寫入點若吞掉 `append` 的例外，日誌上就**安靜地少一則**：
  * 從日誌推模型歷史的讀方分不出那是「沒記成」還是「那次沒有回覆」。所以在這裡先壓成 JSON——
  * `undefined` 的 key 消失、形狀照舊，那一條會安靜失敗的路從源頭就不存在。jsonl 落盤時本來就是這樣
  * 序列化的，這一步只是讓記憶體裡那一份與磁碟上那一份提早長成同一個樣子。
@@ -116,7 +115,7 @@ function mergedAliases(message: BaseMessage): Record<string, string | undefined>
 
 /**
  * 取一則訊息的欄位，形狀同基座的 `toDict()`（`{ type, data }`，`data` 是 `toJSON().kwargs`），但**欄位值原樣帶過來**：
- * 不拷、不跑 `escapeIfNeeded`（#1660，理由見檔頭）。鍵集與取值規則照 `Serializable.toJSON`：
+ * 不拷、不跑 `escapeIfNeeded`。鍵集與取值規則照 `Serializable.toJSON`：
  * 建構子收到的欄位（`lc_kwargs`）逐一取，物件上有同名屬性的取物件上的（建構子會補 `tool_calls` 這類），
  * 鍵名過 {@link mergedAliases}（沿原型鏈合併，同基座）再轉 snake_case。`@langchain/core@1.2.9` 的訊息類別沒有
  * `lc_attributes`、`lc_secrets`，那兩段不需要；基座哪天給訊息加了，對照測試的鍵集比對會先紅。
@@ -141,8 +140,7 @@ function storedMessageOf(message: BaseMessage): { type: string; data: Record<str
 /**
  * 把一則訊息轉成日誌收得下的形狀。
  *
- * **太深的先拒**（[#1668](https://github.com/DemianLi/nexus-agent/issues/1668)）：下面那一次 `JSON.stringify`（改寫前還有基座 `toDict()` 一路的
- * `escapeIfNeeded`，`@langchain/core@1.2.9` 的 `load/validation.js`）是遞迴的，交錯巢狀幾千層就
+ * **太深的先拒**：下面那一次 `JSON.stringify` 是遞迴的，交錯巢狀幾千層就
  * `Maximum call stack size exceeded`——輪不到 `SessionLog.append` 那一關的層數檢查，回合失敗只剩一顆認不出來的 `RangeError`。
  * 實測（macOS、Node 25.9.0、真的 `serve`）同台模型回 6000 層前後的工具參數就是這樣，邊界隨堆疊大小變。所以先迭代量訊息本身，
  * 超過 {@link PRECHECK_DEPTH} 就拋跟日誌那一關同一種 {@link SessionEventDepthError}。
@@ -155,7 +153,6 @@ function storedMessageOf(message: BaseMessage): { type: string; data: Record<str
  * **與 dsh 的偏離（理由 1）**：dsh 的訊息走自己的迭代快照，沒有這一步。我們記的是 LangChain 的 `BaseMessage`，轉成純 JSON 要經
  * 遞迴的 `JSON.stringify`，退到在交給它之前先量。
  *
- * @param message - 模型看到的那一則。
  * @returns 純 JSON 的 `StoredMessage`。
  * @throws {SessionEventDepthError} 訊息本身巢狀超過 {@link PRECHECK_DEPTH} 層。
  */
@@ -177,11 +174,8 @@ export function toLoggedMessage(message: BaseMessage): LoggedMessage {
  * 讀日誌的人拿到的一律是凍過的，所以這一步不是防禦，是每一次都會走到的路。
  *
  * **拷法用日誌自己那支迭代快照（{@link snapshotJsonValue}），不用 `structuredClone`**：V8 的 `structuredClone` 是遞迴的，
- * 物件與陣列交錯兩千層上下就 `RangeError`，而日誌收得下更深的（#1526）。續接時每一則訊息都經過這裡，
+ * 物件與陣列交錯兩千層上下就 `RangeError`，而日誌收得下更深的。續接時每一則訊息都經過這裡，
  * 一則推不回來，整條 thread 就建不起來。
- *
- * @param logged - 日誌裡記的那一則。
- * @returns 同一則訊息。
  */
 export function fromLoggedMessage(logged: LoggedMessage): BaseMessage {
   // LangChain 的 StoredMessageData.content 宣告是 string，但我們落盤的是 string | ContentBlock[]。
@@ -200,7 +194,6 @@ export function fromLoggedMessage(logged: LoggedMessage): BaseMessage {
  * **給讀完就丟的讀方**（拿 `tool_calls`、判斷推不推得回來），以及**確定 `logged` 整顆深凍過**的讀方：下游就地改巢狀欄位時，
  * 凍過的值當場拋錯；沒凍過的會靜靜改到日誌那一份。其餘結果會留下來、交給 graph state 或模型的，一律用 {@link fromLoggedMessage}；呼叫端已經持有私有拷貝的例外（`langchain-message-adapter.ts` 的 `toBaseMessage`：推導端交出的已經深拷過，或整張深凍過）。
  *
- * @param logged - 日誌裡記的那一則。
  * @returns 同一則訊息，巢狀的值與 `logged` 共用。
  */
 export function readLoggedMessage(logged: LoggedMessage): BaseMessage {
@@ -219,7 +212,6 @@ export function readLoggedMessage(logged: LoggedMessage): BaseMessage {
  * `additional_kwargs.tool_calls` 的參數字串（舊格式）。解析出來的值可能比整顆事件還深，從事件的層數推不出它的上限。
  * 推回時建的一律是 `AIMessage`（`mapStoredMessagesToChatMessages`），`tool_call_chunks` 不會被解析。
  *
- * @param logged - 日誌裡記的那一則。
  */
 export function parsesLoggedToolCalls(logged: LoggedMessage): boolean {
   const data = logged.data as unknown as Record<string, unknown>;
@@ -238,7 +230,6 @@ export function parsesLoggedToolCalls(logged: LoggedMessage): boolean {
  * - 其他（undefined、null、一般物件） → 空陣列。
  *
  * @param content - 日誌訊息的 `data.content`。
- * @returns 區塊陣列。
  */
 export function loggedContentBlocks(content: unknown): readonly ContentBlock[] {
   if (typeof content === 'string') {
@@ -253,7 +244,6 @@ export function loggedContentBlocks(content: unknown): readonly ContentBlock[] {
 /**
  * 一顆 `assistant/message` 記的訊息 id；沒記的是 `undefined`。
  *
- * @param message - 日誌裡的訊息。
  * @returns 訊息的 id（如果有且非空）。
  */
 export function loggedMessageId(message: LoggedMessage): string | undefined {

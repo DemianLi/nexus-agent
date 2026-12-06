@@ -1,5 +1,5 @@
 /**
- * 「這一輪在這一批工具之後收」（`concludeTurn`）怎麼落到基座的路由上（[#1607](https://github.com/DemianLi/nexus-agent/issues/1607)）。
+ * 「這一輪在這一批工具之後收」（`concludeTurn`）怎麼落到基座的路由上。
  *
  * ## dsh 的形狀
  *

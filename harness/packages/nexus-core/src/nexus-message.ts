@@ -1,5 +1,5 @@
 /**
- * nexus 自己的訊息型別（[#2350](https://github.com/DemianLi/nexus-agent/issues/2350)）：與會話日誌落盤的那一則同形（`{ type, data }`），
+ * nexus 自己的訊息型別：與會話日誌落盤的那一則同形（`{ type, data }`），
  * 從日誌推模型歷史的那一側（`conversation-replay.ts`、`model-history.ts`）只用它，不碰 LangChain 的訊息類別。
  * 交給 LangGraph 的那一側由 `langchain-message-adapter.ts` 的 `toBaseMessage` 轉成 `BaseMessage`。
  *

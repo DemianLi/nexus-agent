@@ -1,32 +1,12 @@
 /**
  * `PluginRegistry` 有幾條通道，以及**樹上哪幾處散文逐字寫著那個數字**。
  *
- * 圖是 [#190](https://github.com/DemianLi/nexus-agent/issues/190)，這一份是它的候選 6
- * （[#195](https://github.com/DemianLi/nexus-agent/issues/195)）。卡上的射程本來只有「兩處
- * 十五改成十四」，開卡時量到的事把它放寬成這條絆索。
- *
- * ## 那兩處不是過期，是從沒對過
- *
- * `harness/apps/harness/src/goal-driver.ts` 與 `harness/packages/nexus-plugin-goal/src/index.ts` 都寫著
- * 「`PluginRegistry` N 條通道沒有一條排得出一輪」，兩處由**同一顆 commit** 生出
- * （`c4fe696`，[#181](https://github.com/DemianLi/nexus-agent/pull/181)，2026-09-05）。當年寫的
- * 是十五，而在它的父節點上數 `PluginRegistry` 就已經是 14 個欄位——第十四條 `sessions`
- * 早四天就在了（[#138](https://github.com/DemianLi/nexus-agent/pull/138)）。**寫下去的那一刻
- * 它就是錯的。** 而且那句話自己打自己：它引著 `registry.ts:559-572`，那是 **14 行**。
- * （兩處的數字現在由下面的斷言看著。`services` 落地之後是 16，
- * [#459](https://github.com/DemianLi/nexus-agent/issues/459)。）
- *
- * **這個數字漂過兩次。** 第一次記在 https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/plugin-architecture-gap-survey.md 那張表上
- * （`registry.ts` 檔頭與計劃書當時寫著「一條」／「四條」，跟那份筆記同一張 PR 改正）。兩次
- * 之間沒有任何東西在數它——這就是這個檔案存在的理由。**為什麼會多數一條沒查，也不猜。**
- *
  * ## 光釘住數字不夠，所以散文的期望值是**算出來的**
  *
- * 一條 `expect(欄位數).toBe(14)` 今天當然綠，而且它擋的是型別、不是散文——第十五條通道落地
- * 那天它會紅，但沒有任何東西告訴你還有哪幾行要跟著改。所以下面那組斷言**不寫死中文字**：
- * 每一處散文的期望字串都由 {@link TOTAL_CHANNELS} 經 {@link cn} 算出來。把常數改成 15 而不
- * 掃散文，散文那幾條當場紅——**數字與散文之間那條機械連結就是這個檔案的產物**，數字本身只是
- * 順帶釘住的。
+ * 一條 `expect(欄位數).toBe(N)` 擋的是型別、不是散文——多一條通道那天它會紅，但沒有任何東西
+ * 告訴你還有哪幾行要跟著改。所以下面那組斷言**不寫死中文字**：每一處散文的期望字串都由
+ * {@link TOTAL_CHANNELS} 經 {@link cn} 算出來。把常數加一而不掃散文，散文那幾條當場紅——
+ * **數字與散文之間那條機械連結就是這個檔案的產物**，數字本身只是順帶釘住的。
  *
  * ## 型別那一層由編譯器守，不由正則守
  *
@@ -70,22 +50,21 @@ const CHANNELS = {
   approvals: true,
   skills: true,
   memory: true,
-  // 系統提示詞的中段（[#2414](https://github.com/DemianLi/nexus-agent/issues/2414)）：fold 折成 `middleware` 裡的轉接格。
+  // 系統提示詞的中段：fold 折成 `middleware` 裡的轉接格。
   prompt: true,
   // 九條不折進任何參數的正交通道（其中最後一條 `disabledEntries` 是唯讀視圖）。
   lifecycle: true,
   telemetry: true,
   commands: true,
   sessions: true,
-  // 插件宣告的會話投影（[#1026](https://github.com/DemianLi/nexus-agent/issues/1026)）：產物不進圖，pump 與歷史路由讀它。
+  // 插件宣告的會話投影：產物不進圖，pump 與歷史路由讀它。
   projections: true,
-  // 事件匯流排上掛監聽者的出口（[#1217](https://github.com/DemianLi/nexus-agent/issues/1217)）：派發面在 `InternalPluginRegistry.dispatch`，不在這份欄位集合裡。
+  // 事件匯流排上掛監聽者的出口：派發面在 `InternalPluginRegistry.dispatch`，不在這份欄位集合裡。
   events: true,
   services: true,
-  // 外掛在 `apply` 裡交出警告的出口（[#751](https://github.com/DemianLi/nexus-agent/issues/751)）。
+  // 外掛在 `apply` 裡交出警告的出口。
   logger: true,
-  // 最後這一條是唯讀視圖，不是註冊點——沒有人往它註冊東西
-  // （[#456](https://github.com/DemianLi/nexus-agent/issues/456)）。它照樣要進這份窮舉表，
+  // 最後這一條是唯讀視圖，不是註冊點——沒有人往它註冊東西。它照樣要進這份窮舉表，
   // 因為 `satisfies` 比的是 `PluginRegistry` 的欄位集合，而它確實是一個欄位。
   disabledEntries: true,
 } satisfies Record<keyof PluginRegistry, true>;
@@ -102,7 +81,7 @@ const DIGITS = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '
 /**
  * 把數字寫成散文裡的樣子。
  *
- * 只認得 0–29（#1217 讓通道數走到十九，差一的那一邊是二十，所以認得的範圍跟著放寬），因為通道數走不到那之外還不改這個檔案的話，這條絆索的前提早就變了。
+ * 只認得 0–29：通道數走到那之外還不改這個檔案的話，這條絆索的前提早就變了。
  * **超出範圍拋，不回一個對不上的字串**——靜靜地讓每一條斷言都紅，會把人指向散文而不是這裡。
  */
 function cn(value: number): string {
@@ -124,10 +103,9 @@ interface ProseSite {
   /**
    * 這個檔案裡**不准**出現的字串：同一句話寫成差一的樣子。
    *
-   * **這一欄擋的是掃了一半。** 光有 `phrases`，一個檔案裡同一個數字出現五次而只改了
-   * 第一次，斷言照樣綠——`registry.ts` 的「九個註冊點」正是五行（`:4` / `:17` / `:479` /
-   * `:516` / `:635`，其中 `:479` 一行兩次）。改了頭沒改身體時，舊的那個字還在，這一欄
-   * 當場紅。只涵蓋差一，那是通道增刪唯一實際會發生的幅度。
+   * **這一欄擋的是掃了一半。** 光有 `phrases`，一個檔案裡同一個數字出現好幾次而只改了
+   * 第一次，斷言照樣綠。改了頭沒改身體時，舊的那個字還在，這一欄當場紅。只涵蓋差一，
+   * 那是通道增刪唯一實際會發生的幅度。
    */
   readonly forbidden: readonly string[];
 }
@@ -139,7 +117,7 @@ function offByOne(value: number, suffix: string): readonly string[] {
 
 const PROSE_SITES: readonly ProseSite[] = [
   {
-    // 定義處。九與五的拆法本身也寫在這裡，所以兩個數字都釘。
+    // 定義處。折進與正交的拆法本身也寫在這裡，所以兩個數字都釘。
     path: 'harness/packages/nexus-core/src/registry.ts',
     phrases: [`${cn(FOLDED_CHANNELS)}個註冊點`, `外加${cn(ORTHOGONAL_CHANNELS)}條`],
     forbidden: [
@@ -149,19 +127,19 @@ const PROSE_SITES: readonly ProseSite[] = [
     ],
   },
   {
-    // #181 的載體偏離：「沒有一條排得出一輪」。當年的「十五」是在這裡被寫下去的。
+    // 「`PluginRegistry` N 條通道沒有一條排得出一輪」那句。
     path: 'harness/apps/harness/src/goal-driver.ts',
     phrases: [`${cn(TOTAL_CHANNELS)}條通道`],
     forbidden: offByOne(TOTAL_CHANNELS, '條通道'),
   },
   {
-    // 同一筆偏離的另一半，同一顆 commit。
+    // 同一句話的另一處。
     path: 'harness/packages/nexus-plugin-goal/src/index.ts',
     phrases: [`${cn(TOTAL_CHANNELS)}條通道`],
     forbidden: offByOne(TOTAL_CHANNELS, '條通道'),
   },
   {
-    // #193 的索引：「最直覺的家是 `PluginRegistry` 的十五個欄位，那是錯的軸」。
+    // 攔截索引裡「`PluginRegistry` 的 N 個欄位」那句。
     path: 'harness/apps/harness/src/interception-index.test.ts',
     phrases: [`${cn(TOTAL_CHANNELS)}個欄位`],
     forbidden: offByOne(TOTAL_CHANNELS, '個欄位'),

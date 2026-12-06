@@ -1,5 +1,5 @@
 /**
- * `beforeAgent`、`beforeModel`、`afterAgent` 的一步（[#2416](https://github.com/DemianLi/nexus-agent/issues/2416)）：不帶 LangChain 型別的形狀。
+ * `beforeAgent`、`beforeModel`、`afterAgent` 的一步：不帶 LangChain 型別的形狀。
  * 一步照 LangChain hook 的位置收這一次的 state 與 runtime，回要寫回 state 的那幾格（可帶 `jumpTo`），或 `undefined` 不寫。
  * 第一個參數是 state：`harness/apps/harness/src/state-readers.test.ts` 照它數讀 state 的地方；`{ step, canJumpTo }` 的 `step` 直接寫成函式時也數，
  * 寫成別處的函式名數不到。

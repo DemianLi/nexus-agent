@@ -1,6 +1,5 @@
 /**
- * serve 組一條 thread 時，在 `attachSessions` **之後**、`ready.set` **之前**失敗，已經接上的東西要收掉
- * （[#1467](https://github.com/DemianLi/nexus-agent/issues/1467)，#1463 備註第 2 點）。
+ * serve 組一條 thread 時，在 `attachSessions` **之後**、`ready.set` **之前**失敗，已經接上的東西要收掉。
  *
  * 手搭 `ThreadAgent`：每一樣接上去的東西（會話接線、落盤、標題、列檔索引）都記一筆「現在還活著」，
  * 然後讓 `attachSessions` 之後的某一步拋。收乾淨的證據是活著的集合回到空，而不是「收尾函式被叫過」。

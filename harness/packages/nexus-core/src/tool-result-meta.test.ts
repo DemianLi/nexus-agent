@@ -1,5 +1,5 @@
 /**
- * `tool-result-meta.ts` 自己的邏輯（[#617](https://github.com/DemianLi/nexus-agent/issues/617)）：hunk 的算法、槽的
+ * `tool-result-meta.ts` 自己的邏輯：hunk 的算法、槽的
  * 規則、圍堵怎麼把槽裡的東西寫進 `tool/result`。
  *
  * 掛進真的組裝、真的基座工具跑完之後日誌上長什麼樣，由 `harness/apps/harness/src/tool-result-meta.test.ts` 量。

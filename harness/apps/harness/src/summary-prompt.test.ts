@@ -1,5 +1,5 @@
 /**
- * 摘要的提示詞（[#432](https://github.com/DemianLi/nexus-agent/issues/432)）的驗收：量的是**生摘要那次呼叫真的送進模型的輸入**。
+ * 摘要的提示詞的驗收：量的是**生摘要那次呼叫真的送進模型的輸入**。
  *
  * 不拿 `SUMMARY_PROMPT` 常數本身比對——常數對、但沒傳到基座，或傳到了 root 卻沒到子代理，常數照樣綠。
  * 這裡的探針是假模型的 `prompts`：摘要那次呼叫只有一則 `HumanMessage`，內含 `{conversation}` 已被換掉的整份模板。
@@ -111,7 +111,7 @@ describe('摘要提示詞在產品路徑上', () => {
     });
     try {
       for (let index = 0; index < 10; index += 1) {
-        // 使用者句墊長：框好的摘要要比被取代那段小才會提交（#1396）；回話不墊，摘要文字就是那顆短回覆。
+        // 使用者句墊長：框好的摘要要比被取代那段小才會提交；回話不墊，摘要文字就是那顆短回覆。
         await agent.invoke(toAgentInvocation(`第 ${index} 句。${'內容'.repeat(60)}`), {
           configurable: { thread_id: 'sp-twice' },
         });

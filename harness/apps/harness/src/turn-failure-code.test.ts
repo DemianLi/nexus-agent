@@ -1,5 +1,5 @@
 /**
- * 一輪失敗的錯誤碼（[#1844](https://github.com/DemianLi/nexus-agent/issues/1844)）與 `AUTH` 的原文只留伺服器日誌：
+ * 一輪失敗的錯誤碼與 `AUTH` 的原文只留伺服器日誌：
  * 真的 401 端點，訊息裡放一段假金鑰，走真的 `createLiveModel`＋`createNexusAgent`＋wire handler，
  * 即時下行與冷讀歷史拿到同一個碼。**零憑證、零外部連線**。
  */

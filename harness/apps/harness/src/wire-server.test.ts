@@ -30,7 +30,7 @@ import type { WireServer } from './wire-server.js';
  * 其餘的協定行為都在 `wire.test.ts` 裡用 `(Request) => Response` 驗完了，不需要 socket；
  * 這一條驗的是**只有真的 socket 才驗得到的那一段**：`node:http` 的 stream 翻成 fetch
  * 型別、SSE 的 chunk 真的一顆一顆推出去而不是積到最後才吐。不需要任何憑證或外部服務
- * ——loopback 上自己開一個 port 就夠（[#31](https://github.com/DemianLi/nexus-agent/issues/31)）。
+ * ——loopback 上自己開一個 port 就夠。
  */
 
 let running: WireServer | undefined;
@@ -123,7 +123,7 @@ describe('接上真的 socket', () => {
       }),
     });
     running = await startWireServer({ handler });
-    // 這裡刻意包的是全域的 fetch——走的是真的 HTTP，只多帶一顆會話 cookie（#424）。
+    // 這裡刻意包的是全域的 fetch——走的是真的 HTTP，只多帶一顆會話 cookie。
     const client = createWireClient({
       baseUrl: running.url,
       fetch: fetchWithCookie(testSessionCookie(new URL(running.url).host)),
@@ -330,7 +330,7 @@ describe('最後一道防線', () => {
 });
 
 /**
- * 選用的 gzip 壓縮（[#1570](https://github.com/DemianLi/nexus-agent/issues/1570)）。
+ * 選用的 gzip 壓縮。
  *
  * 用 `node:http` 的原始請求讀回應：`fetch` 會自己解壓，`content-encoding` 與位元組都被它吃掉，量不到「線上到底送了什麼」。
  */

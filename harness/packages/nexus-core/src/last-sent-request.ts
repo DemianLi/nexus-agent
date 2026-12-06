@@ -1,6 +1,5 @@
 /**
- * 每一份會話日誌「最近一次送出的模型請求」的系統訊息與呼叫選項，留在記憶體裡
- * （[#2775](https://github.com/DemianLi/nexus-agent/issues/2775)）。
+ * 每一份會話日誌「最近一次送出的模型請求」的系統訊息與呼叫選項，留在記憶體裡。
  *
  * 生摘要的那一次呼叫要重播上一次主請求（系統訊息、工具、原訊息在前，摘要指令在最後），才吃得到供應商的前綴快取。
  * 訊息從日誌推得回來；系統訊息與工具要等洋蔥走完、模型被叫的那一刻才定案，而日誌上的 `request/system` 只有文字、
@@ -57,7 +56,6 @@ function isRedactedTool(tool: unknown): boolean {
  * 記下這份日誌剛送出的請求。交給 callback 的東西不保證是送出的那一份時（系統訊息帶非文字區塊、工具被遮蔽），
  * 連舊的一起清掉：寧可沒有，不留一份對不上的。
  *
- * @param log - 這次呼叫寫進的日誌。
  * @param messages - `handleChatModelStart` 收到的訊息串（一批一條）。
  * @param options - `extraParams.options`。
  */
@@ -84,7 +82,6 @@ export function noteSentRequest(
 }
 
 /**
- * @param log - 會話日誌。
  * @returns 這份日誌最近一次送出的請求；這個行程裡還沒送過，或上一次的留不得，是 `undefined`。只有經過請求快照記錄器的
  *   呼叫會更新這一份。
  */

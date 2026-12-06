@@ -1,5 +1,5 @@
 /**
- * **帶附件的訊息在 pump 裡的走法**（[#732](https://github.com/DemianLi/nexus-agent/issues/732) 第二刀）：開場那句、輪中插話、
+ * **帶附件的訊息在 pump 裡的走法**：開場那句、輪中插話、
  * 排隊後改文字、重放與歷史。真的 `createNexusAgent`＋`ThreadPump`，模型是腳本（`ScriptedChatModel`）——這一檔量的是
  * **參照怎麼在佇列、日誌、state 裡走**，請求轉換那一層由 `attachment-wire.test.ts` 量。
  *

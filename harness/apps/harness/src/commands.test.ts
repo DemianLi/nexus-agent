@@ -3,8 +3,6 @@
  *
  * 這裡驗的是接線 —— 一行 `/name` 到底走了哪條路。三條路都要有人守：跑 handler、掉回模型、
  * 收工。少了「掉回模型」那一條，一個把所有斜線行都吞掉的實作照樣會綠。
- *
- * 對應 [#118](https://github.com/DemianLi/nexus-agent/issues/118)。
  */
 
 import { PassThrough } from 'node:stream';

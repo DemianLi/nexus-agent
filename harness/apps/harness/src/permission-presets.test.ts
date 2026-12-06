@@ -1,5 +1,5 @@
 /**
- * 權限組合（[#437](https://github.com/DemianLi/nexus-agent/issues/437)）在**產品組裝**上的驗收：起始值怎麼來、
+ * 權限組合在**產品組裝**上的驗收：起始值怎麼來、
  * `/permission` 切得動兩顆旋鈕並留下痕跡、續接不被重新套預設、該起不來的時候起不來、wire 的目錄送得出去。
  *
  * 元件本身的行為（組合表、推導、折疊）在 `@nexus/plugin-permission-presets` 的測試裡；這一份只問「接在產品上之後」：
@@ -33,7 +33,7 @@ import { ScriptedChatModel } from './scripted-model.js';
 import { createWireHandler } from './wire-handler.js';
 
 const shipped = await shippedPlugins();
-/** 部署方用 patch 加回全開那一組之後的清單（#1621：出廠表只有兩組）。 */
+/** 部署方用 patch 加回全開那一組之後的清單（出廠表只有兩組）。 */
 const withFullAccess = await shippedPluginsWithFullAccess();
 
 const noSteer = (): void => undefined;
@@ -70,7 +70,7 @@ function currentPreset(
     .currentValue;
 }
 
-/** 把出貨清單上 `permission-presets` 那一列的設定換掉（走 patch；樹上的列直接蓋條目的 config 不會生效，#1491）。 */
+/** 把出貨清單上 `permission-presets` 那一列的設定換掉（走 patch；樹上的列直接蓋條目的 config 不會生效）。 */
 function withPresetsConfig(config: object) {
   return shippedPluginsWithConfig('permission-presets', config);
 }
@@ -80,8 +80,8 @@ describe('新會話的起始組合由 --sandbox 推', () => {
     [undefined, 'ask', 'workspace-write'],
     ['workspace-write', 'ask', 'workspace-write'],
     ['read-only', 'ask', 'read-only'],
-    // **行為改變**：以前 `--sandbox danger-full-access` 只放寬檔案、核准照舊會問；現在連核准也是 `never`。
-    // 出廠表沒有這一組（#1621），這一格量的是部署方加回之後。
+    // `--sandbox danger-full-access` 連核准也是 `never`，不只放寬檔案。
+    // 出廠表沒有這一組，這一格量的是部署方加回之後。
     ['danger-full-access', 'never', 'danger-full-access'],
   ] as const)(
     '--sandbox %s → 核准 %s、組合 %s，三顆事件都釘進日誌',
@@ -226,7 +226,7 @@ describe('續接不重新套預設（但比表裡每一組都寬的沙箱會被�
     );
     const detach = built.attachSession(built.sessions);
     try {
-      // 全開沙箱配 `ask` 對不上任何一組，而且比表裡每一組都寬（#1621 第 2 步）：續接收回預設組，
+      // 全開沙箱配 `ask` 對不上任何一組，而且比表裡每一組都寬：續接收回預設組，
       // 核准照 `ask` 起算、沒被推成 `never`——所以只多 `permission/preset` 與 `sandbox/mode` 兩顆，核准不重寫。
       expect(currentPreset(built.projections, built.sessionLog.events)).toBe('workspace-write');
       expect(dataOf(built.sessionLog.events, 'approval/policy')).toEqual([{ policy: 'ask' }]);

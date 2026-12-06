@@ -1,5 +1,5 @@
 /**
- * serve 的伺服器日誌：等級、格式、命令輸出、起不來時的回放（[#1534](https://github.com/DemianLi/nexus-agent/issues/1534)）。
+ * serve 的伺服器日誌：等級、格式、命令輸出、起不來時的回放。
  *
  * 前三組跑 `runServe`（`log` 收一行一行），最後一組另起一個 serve 行程、讀真正的標準輸出——接線有沒有接上，只有行程邊界上看得到
  * （同 `serve-shutdown.test.ts` 的 `startServe`）。exporter 本身的行為（門檻、換算、JSON、回放）釘在 `server-log.test.ts`。

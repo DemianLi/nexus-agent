@@ -1,5 +1,5 @@
 /**
- * 由 serve 服務 `dist`（#424）。
+ * 由 serve 服務 `dist`。
  */
 
 import { chmod, mkdir, mkdtemp, writeFile } from 'node:fs/promises';

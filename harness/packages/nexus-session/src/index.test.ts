@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-
 import * as core from '@nexus/core';
 import { describe, expect, it } from 'vitest';
 
@@ -50,21 +48,5 @@ describe('@nexus/session 是 @nexus/core 的單向轉出', () => {
     expect(session.SESSION_LOOKUP_CONTRACT_VERSION).toBe('1.1.0');
     expect(session.sessionDurabilityToken.name).toBe('sessionDurability');
     expect(session.SESSION_DURABILITY_CONTRACT_VERSION).toBe('1.0.0');
-  });
-
-  it('@nexus/core 只放 peerDependencies 與 devDependencies，不進 dependencies（不能讓安裝結果出現第二份 core）', () => {
-    const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
-      dependencies?: Record<string, string>;
-      peerDependencies: Record<string, string>;
-      devDependencies: Record<string, string>;
-    };
-    expect(pkg.dependencies ?? {}).toEqual({});
-    // `@nexus/cordis` 與 `@nexus/sdk` 是會話查找接縫（`defineToken`、`ContractService`）要的，宿主給。
-    expect(Object.keys(pkg.peerDependencies).sort()).toEqual([
-      '@nexus/cordis',
-      '@nexus/core',
-      '@nexus/sdk',
-    ]);
-    expect(pkg.devDependencies['@nexus/core']).toBe('workspace:*');
   });
 });

@@ -1,6 +1,5 @@
 /**
- * **壓縮發生過這件事，在會話日誌裡留得下來**——[#143](https://github.com/DemianLi/nexus-agent/issues/143)
- * 的驗收，量的是真的跑一場會摘要的對話之後日誌裡有什麼。
+ * **壓縮發生過這件事，在會話日誌裡留得下來**：量的是真的跑一場會摘要的對話之後日誌裡有什麼。
  *
  * 事件的欄位語義在 `harness/packages/nexus-core/src/session-log.ts`，判別式的邊界在
  * `harness/packages/nexus-core/src/summarization.test.ts`。這裡只問**接起來之後有沒有到**。
@@ -149,7 +148,7 @@ async function run(
 }
 
 /**
- * 使用者每一句後面的墊料（#1396）：框好的摘要要比被取代那段小才會提交。腳本裡摘要與回話用的是同一個 `BODY`，
+ * 使用者每一句後面的墊料：框好的摘要要比被取代那段小才會提交。腳本裡摘要與回話用的是同一個 `BODY`，
  * 第一次摘要被取代的只有「一句短話＋一則 BODY」，框好的摘要（BODY ＋ 框架）會比它大、被擋下；墊長使用者句之後
  * 第一次摘要就提交，「至少一次」才是在量日誌，不是量第二次以後。
  */
@@ -172,7 +171,7 @@ function chatter(count = 40): ScriptedTurn[] {
 
 describe('壓縮發生時，日誌裡留得下來', () => {
   /**
-   * **卡上的驗收句。** 設定是等比縮小的：`tokens: 3_000` 配預設的保留量（`retainRatio` 0.16，夾在門檻的 0.2 倍以內），結構上
+   * 設定是等比縮小的：`tokens: 3_000` 配預設的保留量（`retainRatio` 0.16，夾在門檻的 0.2 倍以內），結構上
    * 等同預設的 `tokens: 100_000` 配一般大小的訊息（同 `summarization.test.ts` 的鋸齒那條）。
    *
    * 這裡不斷言筆數，因為摘要跑幾次取決於腳本被吃掉幾輪——**「至少一次」才是這條測得準的
@@ -194,7 +193,7 @@ describe('壓縮發生時，日誌裡留得下來', () => {
    * messagesBefore` 在第二次摘要之後成立——圖的狀態只會長不會縮，有效串卻短得多。
    */
   it('切點落在長度之內，讀得出「換掉了多前面的多少」', async () => {
-    // **保留量要小**，這一格才分得出來：保留量大時切點落得很前面（#1374 之前預設留 20 則，實測切點只有 1 或 3），
+    // **保留量要小**，這一格才分得出來：保留量大時切點落得很前面（留 20 則時實測切點只有 1 或 3），
     // 而切點是 1 的時候有效串跟原始串**一樣長**（`[摘要, ...slice(1)]`），量錯了也看不出來。
     // 實測過：保留量大時，量成有效串的突變是全綠的。
     const { root } = await run(chatter(120), {
@@ -273,9 +272,8 @@ describe('壓縮發生時，日誌裡留得下來', () => {
   });
 
   /**
-   * **摘要本文進日誌**（[#305](https://github.com/DemianLi/nexus-agent/issues/305)）——這一條以前是
-   * 反過來的絆索（「摘要本文不准進日誌」），理由是那時日誌不記訊息內容。推模型歷史的一側要拿它換掉
-   * 被壓掉的那一段，所以翻面：它要在，而且就是摘要器換上去的那一則（`lc_source: 'summarization'`
+   * **摘要本文進日誌**：推模型歷史的一側要拿它換掉被壓掉的那一段，
+   * 所以它要在，而且就是摘要器換上去的那一則（`lc_source: 'summarization'`
    * 的 HumanMessage，套用切點時放在最前面的那一則）。
    *
    * 釘的仍然是**欄位集合**：多一格、少一格都紅。
@@ -296,7 +294,7 @@ describe('壓縮發生時，日誌裡留得下來', () => {
         'messagesBefore',
         'summary',
       ]);
-      // 生摘要那次呼叫的牆鐘（#2774）：非負整數。
+      // 生摘要那次呼叫的牆鐘：非負整數。
       expect(Number.isInteger(record.durationMs) && record.durationMs! >= 0).toBe(true);
       const summary = fromLoggedMessage(record.summary!);
       expect(summary.getType()).toBe('human');
@@ -309,8 +307,8 @@ describe('壓縮發生時，日誌裡留得下來', () => {
 /**
  * **射程：subagent 那側寫得進去。**
  *
- * `foldSummarizer`（`harness/packages/nexus-core/src/fold.ts:1630`）逐個 agent 建一份摘要器，
- * subagent 那份就在 subagent 自己的圖裡跑（`summarization.ts:1602` 的 `withCompactionLog`），摘要當場拿到，再用 `checkpoint_ns` 問這次屬於哪一份日誌。
+ * `foldSummarizer`（`harness/packages/nexus-core/src/fold.ts`）逐個 agent 建一份摘要器，
+ * subagent 那份就在 subagent 自己的圖裡跑（`summarization.ts` 的 `withCompactionLog`），摘要當場拿到，再用 `checkpoint_ns` 問這次屬於哪一份日誌。
  * 不經過 root 的 state，所以不受基座 `task` 的 `EXCLUDED_STATE_KEYS` 擋（它擋的是 root 的快照讀得到什麼）。
  *
  * 兩半各有一條會紅的斷言，理由不同：漏了 `foldSubAgents` 那一注 → subagent 那份是空的；
@@ -363,7 +361,7 @@ describe('subagent 那側', () => {
 });
 
 /**
- * **摘要記不進去，這次摘要不生效**（[#1702](https://github.com/DemianLi/nexus-agent/issues/1702)）：記 warn、這一輪照原樣繼續。真的跑一整場：只讓 `compaction/summary` 寫不進去，
+ * **摘要記不進去，這次摘要不生效**：記 warn、這一輪照原樣繼續。真的跑一整場：只讓 `compaction/summary` 寫不進去，
  * 其餘照真的寫——門檻每次都到、每次都摘不成，整場照樣跑完，模型一次都沒收到摘要。
  *
  * 記不進去卻讓摘要照樣生效的話，日誌與模型看到的就分家了。
@@ -410,7 +408,7 @@ describe('日誌寫不進去的時候', () => {
 });
 
 /**
- * **摘要事件排在用到它的 `model/start` 之前**（#1301，format 45）。基座的摘要器只在模型呼叫**回來之後**才交出事件，所以這裡是在呼叫之前
+ * **摘要事件排在用到它的 `model/start` 之前**（format 45）。基座的摘要器只在模型呼叫**回來之後**才交出事件，所以這裡是在呼叫之前
  * 從它交給下一層的請求推出來的——下面兩條拿真的摘要器核對，推出來的和它事後交出的是同一份。
  */
 describe('摘要事件的位置與內容（#1301）', () => {
@@ -443,7 +441,7 @@ describe('摘要事件的位置與內容（#1301）', () => {
   });
 
   /**
-   * **差分：記下的最後一筆 ＝ 最後一次模型呼叫實際看到的。** 切點在組裝的切點表，不在 graph state（#2416），所以拿模型收到的
+   * **差分：記下的最後一筆 ＝ 最後一次模型呼叫實際看到的。** 切點在組裝的切點表，不在 graph state，所以拿模型收到的
    * prompt 對：摘要文字相同；摘要之後那幾則逐則比 id，就是 `state.messages` 從記下的切點起的那幾則。
    * `messagesBefore` 是我們自己的座標，另由 `conversation-replay` 的 `compaction-misaligned` 檢查。
    */
@@ -471,7 +469,7 @@ describe('摘要事件的位置與內容（#1301）', () => {
   });
 
   /**
-   * **摘要之後模型那一輪失敗：事件已經記下，下一次呼叫從那一筆接著，不從原始的串重摘**（[#1390](https://github.com/DemianLi/nexus-agent/issues/1390)）。
+   * **摘要之後模型那一輪失敗：事件已經記下，下一次呼叫從那一筆接著，不從原始的串重摘**。
    *
    * 失敗那輪模型沒回來。切點若只在呼叫回來後才落，下一次呼叫會從沒摘要過的串再摘一次，日誌緊接著第二筆、同一段原文被摘兩次；
    * 切點在日誌寫進去的同一刻落在切點表，下一次呼叫直接拿那份摘要送出去，沒有第二次摘要。後面照常門檻到了再摘（切點接著第一筆往後走，由「單調」那條管）。

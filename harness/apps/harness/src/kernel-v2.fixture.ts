@@ -1,5 +1,5 @@
 /**
- * 第二顆新契約（`contract: 'v2'`）的測試插件（[#3027](https://github.com/DemianLi/nexus-agent/issues/3027)）：不是 echo，所以「v2 的列不進 Loader」
+ * 第二顆新契約（`contract: 'v2'`）的測試插件：不是 echo，所以「v2 的列不進 Loader」
  * 的測試不會被 echo 的舊外殼蓋過去；組合模式的清單、熱換、被拒的測試都用它。
  *
  * 同一個檔既是清單上的模組（`manifest` 與 `apply` 具名匯出，`plugin-config.ts` 從這裡載），也是葉子薄層認得的那一顆（{@link leafPlugin}）。

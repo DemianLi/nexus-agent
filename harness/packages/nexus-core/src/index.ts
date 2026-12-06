@@ -504,7 +504,7 @@ export {
 export type { FileVersionLookup, FileVersionSource } from './observation.js';
 
 // 檔案錯誤與讀到哪各是一對：監聽者或 middleware 開 ALS 槽、backend 的 Proxy 寫入，只掛一半會靜默失效。
-// 兩對都只由 `foldRegistry` 組起來，主入口不公開半邊（#698）；core 以外要用時公開成對的單一入口。
+// 兩對都只由 `foldRegistry` 組起來，主入口不公開半邊；core 以外要用時公開成對的單一入口。
 export {
   currentToolCallSignal,
   FS_AMBIGUOUS_EDIT,

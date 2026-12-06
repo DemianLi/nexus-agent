@@ -1,6 +1,6 @@
 /**
- * **模型回覆撞到輸出上限：這一步收掉、這一輪記成截斷**——[#433](https://github.com/DemianLi/nexus-agent/issues/433)
- * 的驗收。規則本身在 `harness/packages/nexus-core/src/max-tokens.test.ts`。
+ * **模型回覆撞到輸出上限：這一步收掉、這一輪記成截斷**。
+ * 規則本身在 `harness/packages/nexus-core/src/max-tokens.test.ts`。
  *
  * ## 為什麼一定要真的 `ChatOpenAI`
  *
@@ -247,7 +247,7 @@ describe('CLI（非串流）', () => {
     }
   });
 
-  /** 對照組：同一個形狀、`finish_reason` 正常，走的是 #281 那條——拿到 INVALID_ARGS、同一輪再叫一次。 */
+  /** 對照組：同一個形狀、`finish_reason` 正常，走的是壞參數那條——拿到 INVALID_ARGS、同一輪再叫一次。 */
   it('對照：finish_reason 不是 length 就照舊當成壞參數，這一輪繼續', async () => {
     const run = await assembleCli(
       [{ calls: [{ id: 'call_cut', name: 'echo', arguments: CUT_ARGS }] }, { text: '參數壞了。' }],

@@ -1,6 +1,6 @@
 /**
- * serve 把掛不上的列記進變更紀錄（[#1414](https://github.com/DemianLi/nexus-agent/issues/1414)）：量的是產品路徑
- * （`runServe` 加真的 wire client），驗收表 C–G。
+ * serve 把掛不上的列記進變更紀錄：量的是產品路徑
+ * （`runServe` 加真的 wire client）。
  *
  * 量具同 `serve-thread-reread.test.ts`：一顆插進清單的假插件，`apply` 裡設定沒有 `ok: true` 就拋；它在紀錄裡有一筆
  * 遷移來的 `insert`，所以「那一列在紀錄裡有被接受的改動」成立。記錄器自己的規則（去重鍵、等鎖、不建檔）在
@@ -68,7 +68,7 @@ function home(failUnlessOk = true): Home {
 }
 
 /**
- * 繞過寫入口，直接在紀錄裡追加一筆改 probe 設定的 `config-set`。寫入口會試掛、拒收讓 probe 在 `apply` 掉的修改（#2073）；
+ * 繞過寫入口，直接在紀錄裡追加一筆改 probe 設定的 `config-set`。寫入口會試掛、拒收讓 probe 在 `apply` 掉的修改；
  * 這裡量的是寫入口看不到的那一類（例如只在 serve 環境裡掉的列）到了 serve 怎麼處置，所以不經過它。
  */
 async function setProbe(
@@ -152,7 +152,7 @@ describe('紀錄裡改的設定讓那一列 apply 掛不上（驗收 C、D）', 
     running = undefined;
     expect(failedOf(h.dir)).toHaveLength(1);
 
-    // 驗收 D：再改一次那一列，又掛不上。
+    // 再改一次那一列，又掛不上。
     server = await start(h.env, lines);
     const second = await setProbe(h, { ok: false }, { ok: false, n: 2 });
     expect(second).toBe(4);
@@ -202,7 +202,7 @@ describe('只被出貨設定或 --patch 影響的列（驗收 E）', () => {
     running = undefined;
     expect(readFileSync(journalPathOf(h.dir)).equals(before)).toBe(true);
     expect(failedOf(h.dir)).toEqual([]);
-    // 日誌照今天：試組那一段指名它。
+    // 日誌裡試組那一段指名它。
     expect(lines.join('\n')).toContain('probe-overlay');
     expect(lines.filter((line) => line.includes('[變更紀錄]'))).toEqual([]);
   }, 60000);
@@ -304,7 +304,7 @@ describe('組裝時才掉的必掛列（apply 那一步，驗收 F）', () => {
     const bad = await h.raw(BAD_PREFIX);
     expect(await say(server, 'a')).toContain('原因記在 serve 的日誌');
     const logged = lines.join('\n');
-    // `system-prompt` 是樹上的列（#1477）：壞掉的設定在讀清單時被必掛稽核接住（`StartupError`），外層是「起不來」、不是「組裝失敗」，
+    // `system-prompt` 是樹上的列：壞掉的設定在讀清單時被必掛稽核接住（`StartupError`），外層是「起不來」、不是「組裝失敗」，
     // 與同檔 browser-session 的那一條同一個形狀；內層 `SystemPromptTemplateError` 的文字逐字保留（同一列、同一格、同一個變數名）。
     expect(logged).toMatch(/起不來/u);
     expect(logged).not.toMatch(/組裝失敗/u);
@@ -352,11 +352,11 @@ describe('寫不進去不擋 thread（驗收 G）', () => {
 });
 
 /**
- * 依賴的列被關掉、掉在 `requires`（[#1423](https://github.com/DemianLi/nexus-agent/issues/1423) 驗收 A–E）。
+ * 依賴的列被關掉、掉在 `requires`。
  *
  * 量具：B（`dep-b`）提供一個能力、在紀錄裡有自己的一筆遷移 `insert`，所以寫入口關得掉它；A（`dep-a`）靠 `--patch`
- * 覆蓋層插進來、需要那個能力。**A 自己在紀錄裡沒有任何一筆**——這正是 #1414 的規則一接不上的那一類。
- * A 的 `apply` 在環境變數 `DEP_A_APPLY_FAIL` 是 `1` 時拋，給驗收 E 造「掉在 apply」。
+ * 覆蓋層插進來、需要那個能力。**A 自己在紀錄裡沒有任何一筆**——這正是「那一列在紀錄裡有被接受的改動」那條規則接不上的那一類。
+ * A 的 `apply` 在環境變數 `DEP_A_APPLY_FAIL` 是 `1` 時拋，造「掉在 apply」。
  */
 describe('依賴的列被關掉、掉在 requires（#1423）', () => {
   const CAPABILITY = 'dep-cap';
@@ -400,7 +400,7 @@ describe('依賴的列被關掉、掉在 requires（#1423）', () => {
     expect(await say(server, 'warm')).toBeUndefined();
     expect(failedOf(h.dir)).toEqual([]);
 
-    // A：關掉 B（seq 2）。下一條 thread 組裝時 A 掉在 requires，記一筆 failed（seq 3）。
+    // 關掉 B（seq 2）。下一條 thread 組裝時 A 掉在 requires，記一筆 failed（seq 3）。
     expect(await h.change({ op: 'disable', id: 'dep-b' })).toBe(2);
     expect(await say(server, 'a')).toBeUndefined();
     await waitFor(() => failedOf(h.dir).length === 1, '第一筆 failed（A 掉在 requires）');
@@ -413,14 +413,14 @@ describe('依賴的列被關掉、掉在 requires（#1423）', () => {
       actor: { kind: 'serve' },
     });
 
-    // B：再開幾條 thread（A 每條都重試、每條都再掉一次），不再多記。
+    // 再開幾條 thread（A 每條都重試、每條都再掉一次），不再多記。
     for (let index = 0; index < 3; index += 1) {
       expect(await say(server, `more-${String(index)}`)).toBeUndefined();
     }
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(failedOf(h.dir)).toHaveLength(1);
 
-    // C：打開 B（seq 4），A 掛回來；再關掉 B（seq 5），A 再掉，再記一筆，歸因到新的 seq。
+    // 打開 B（seq 4），A 掛回來；再關掉 B（seq 5），A 再掉，再記一筆，歸因到新的 seq。
     expect(await h.change({ op: 'enable', id: 'dep-b' })).toBe(4);
     expect(await say(server, 'back')).toBeUndefined();
     await new Promise((resolve) => setTimeout(resolve, 300));
@@ -447,7 +447,7 @@ describe('依賴的列被關掉、掉在 requires（#1423）', () => {
     expect(await say(server, 'b')).toBeUndefined();
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(failedOf(h.dir)).toEqual([]);
-    // 日誌照今天：啟動試組那一段有講 A 掉了。
+    // 日誌裡啟動試組那一段有講 A 掉了。
     expect(lines.join('\n')).toContain('dep-a');
   }, 120000);
 
@@ -456,7 +456,7 @@ describe('依賴的列被關掉、掉在 requires（#1423）', () => {
     const lines: string[] = [];
     const server = await start(h.env, lines, ['--patch', h.overlay]);
     expect(await say(server, 'warm')).toBeUndefined();
-    // 紀錄裡有一筆別的被接受的改動：要是 stage 不限 requires，新規則就會歸因到它。
+    // 紀錄裡有一筆別的被接受的改動：要是 stage 不限 requires，依賴那條規則就會歸因到它。
     expect(await h.change({ op: 'disable', id: 'skills' })).toBe(2);
     const previous = process.env['DEP_A_APPLY_FAIL'];
     process.env['DEP_A_APPLY_FAIL'] = '1';
@@ -475,8 +475,8 @@ describe('依賴的列被關掉、掉在 requires（#1423）', () => {
 });
 
 /**
- * `permission-presets` 的起始組合是組裝點在 `createNexusAgent` 之後向那一列要的（[#1491](https://github.com/DemianLi/nexus-agent/issues/1491)
- * Q3），錯誤包成以那一列為不能少掛條目的 `AssemblyDropError`：serve 記「這一列掉了」只認這個型別，換成普通 `Error` 就一筆都不記。
+ * `permission-presets` 的起始組合是組裝點在 `createNexusAgent` 之後向那一列要的，
+ * 錯誤包成以那一列為不能少掛條目的 `AssemblyDropError`：serve 記「這一列掉了」只認這個型別，換成普通 `Error` 就一筆都不記。
  */
 describe('權限組合的起始值與 --sandbox 矛盾（#1491）', () => {
   const CONTRADICTION: JournalBody = {
@@ -488,7 +488,7 @@ describe('權限組合的起始值與 --sandbox 矛盾（#1491）', () => {
   };
 
   function workspaceArgs(): string[] {
-    // 工作區要在 home 外面（#1620 拒絕重疊）。
+    // 工作區要在 home 外面（重疊會被拒）。
     const workspace = tempDir('nexus-serve-failed-ws-');
     return ['--workspace', workspace, '--sandbox', 'workspace-write'];
   }

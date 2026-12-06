@@ -1,12 +1,11 @@
 /**
- * 背景子代理的遞迴上限（[#858](https://github.com/DemianLi/nexus-agent/issues/858) 的量測順帶量到的）。
+ * 背景子代理的遞迴上限。
  *
  * 背景圖是 `compileSubagentGraph` 用 `createAgent` 直接編的：沒有 `createDeepAgent` 最後那層 `withConfig({ recursionLimit })`，
- * 也沒有一次性子代理從 `task` 那次呼叫繼承來的 root 上限，於是落在 LangGraph 的預設 25。量到的：這個預設下連續 8 次
- * 工具呼叫就 `GraphRecursionError`（develop 上就是，掛上插話載體之後 5 次就撞）。serve 出廠就是背景續行之後，
- * 每個做點事的背景子代理都會 `turn/failed`。
+ * 也沒有一次性子代理從 `task` 那次呼叫繼承來的 root 上限；不另外帶就落在 LangGraph 的預設 25，連續 8 次
+ * 工具呼叫就 `GraphRecursionError`（量過）。
  *
- * 修法是 `compileSubagent` 給圖帶 root 同一個上限（旗標 > 設定列 > 預設）。這裡兩條量它：
+ * 所以 `compileSubagent` 給圖帶 root 同一個上限（旗標 > 設定列 > 預設）。這裡兩條量它：
  * 預設值下 12 次工具呼叫跑得完（25 的時候不行）、呼叫端明著傳的上限真的到得了背景圖（用一個既不是 25 也不是預設 100 的值）。
  */
 

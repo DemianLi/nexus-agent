@@ -1,5 +1,5 @@
 /**
- * 產品選哪一支 launcher（#1946 Q1 的接線紅燈）。測試設施換掉了 `productToolLauncher`，所以這裡驗選法本身，再驗 backend 真的走它。
+ * 產品選哪一支 launcher。測試設施換掉了 `productToolLauncher`，所以這裡驗選法本身，再驗 backend 真的走它。
  */
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';

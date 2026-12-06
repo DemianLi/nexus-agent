@@ -1,8 +1,8 @@
 /**
- * 已出貨格式的夾具，用今天的讀取路徑讀（[#1529](https://github.com/DemianLi/nexus-agent/issues/1529) 第一刀，驗收 B、C、D）。
+ * 已出貨格式的夾具，用今天的讀取路徑讀。
  *
  * 夾具在 `fixtures/session-format/<名>/`，每份**由那一版出貨的寫入器實際寫出**（產生器在
- * `harness/scripts/session-format-fixtures/generate.ts`，PR 內文貼了每個 tag 的產生指令與 rev 核對），旁邊的 `expected.json`
+ * `harness/scripts/session-format-fixtures/generate.ts`），旁邊的 `expected.json`
  * 記事件數、`type` 序列、推回模型的角色序列（逐格標明是哪一版的讀方算的），以及觸發讀方相容分支的那幾條的輸出。
  *
  * 每份複製到暫存目錄再讀：續接會把舊兩檔遷成這一版的世代檔、舊 header 換成墓碑，夾具本身不能被動到。
@@ -245,7 +245,7 @@ describe.each(names)('夾具 %s', (name) => {
     const listing = await openJsonlSessionStore({ directory: await copied(name) }).list();
     expect(listing.unreadable).toBe(0);
     expect(listing.sessions.map((session) => session.header.id).sort()).toEqual(ids);
-    // 列出來的 header 轉譯成這一版，原版號另交（#1856）。
+    // 列出來的 header 轉譯成這一版，原版號另交。
     for (const session of listing.sessions) {
       expect(session.header.version).toBe(SESSION_LOG_FORMAT_VERSION);
       expect(session.storedFormatVersion).toBe(expected.sessions[session.header.id]!.headerVersion);
@@ -255,7 +255,7 @@ describe.each(names)('夾具 %s', (name) => {
   it.each(ids)('唯讀打開 %s：事件、版本與推回模型的歷史等於 expected.json', async (id) => {
     const session = expected.sessions[id]!;
     const opened = await openJsonlSessionStore({ directory: await copied(name) }).open(id, 'read');
-    // header 轉譯成這一版，磁碟上那個版號另交（#1856）。
+    // header 轉譯成這一版，磁碟上那個版號另交。
     expect(opened.header.version).toBe(SESSION_LOG_FORMAT_VERSION);
     expect(opened.storedFormatVersion).toBe(session.headerVersion);
     const events = await opened.read();
@@ -424,8 +424,8 @@ describe.each(names)('夾具 %s', (name) => {
             rating: entry.item.rating,
           })),
         ).toEqual(trigger.feedback);
-        // 驗收 H（#1606）：同一份舊日誌經插件的 `list`（讀之前先過 schema）照樣讀得出來——回放驗證不能把出貨過的舊格式當成壞掉。
-        // 對不到回覆的舊評分不回（#1850），所以只比對得到回覆的。
+        // 同一份舊日誌經插件的 `list`（讀之前先過 schema）照樣讀得出來——回放驗證不能把出貨過的舊格式當成壞掉。
+        // 對不到回覆的舊評分不回，所以只比對得到回覆的。
         const listed = await createFeedbackService(
           { maxNoteBytes: 8192 },
           () => MEMORY_DURABILITY,
@@ -449,7 +449,7 @@ describe.each(names)('夾具 %s', (name) => {
         expect(lifecycles(resumed.events)).toEqual(trigger.lifecyclesAfterResume);
       }
       if (trigger.typesAfterResume !== undefined) {
-        // 今天的續接在舊寫入器留下的 end-seed 後面補結（輪已由新一輪收掉的不補），再唯讀打開一次：讀盤的關係驗證要讀得過（#1597）。
+        // 今天的續接在舊寫入器留下的 end-seed 後面補結（輪已由新一輪收掉的不補），再唯讀打開一次：讀盤的關係驗證要讀得過。
         const store = openJsonlSessionStore({ directory: await copied(name, `${name}-reread`) });
         const resumed = await resumeClosingInterruptedTurn(store, trigger.session);
         await resumed.stored.close();
@@ -484,7 +484,7 @@ describe.each(names)('夾具 %s', (name) => {
         expect(humanPageContexts(events)).toEqual(trigger.pageContexts);
       }
       if (trigger.ownHumanContents !== undefined) {
-        // 點名提示照日誌上的 `mention.tool` 組字，缺席照 `task` 的字：今天重放出來的人話要跟 55 自己重放出來的（＝55 送給模型的）逐位元組相同（#2649）。
+        // 點名提示照日誌上的 `mention.tool` 組字，缺席照 `task` 的字：今天重放出來的人話要跟 55 自己重放出來的（＝55 送給模型的）逐位元組相同。
         const replay = replayConversation(events);
         if (replay.kind !== 'replayed') throw new Error(`推不回對話歷史：${replay.reason}`);
         expect(
@@ -506,7 +506,7 @@ describe.each(names)('夾具 %s', (name) => {
       if (trigger.imageOffloadCalls !== undefined) {
         const calls = imageOffloadCalls(events);
         expect(calls).toEqual(trigger.imageOffloadCalls);
-        // 決定記在 `model/start` 之後的那次（#2354；帶這一欄的觸發只產出這一種位置）：只有那一次推導與送出不同，下一次起每次都一樣。
+        // 決定記在 `model/start` 之後的那次（帶這一欄的觸發只產出這一種位置）：只有那一次推導與送出不同，下一次起每次都一樣。
         const starts = events.filter((event) => event.type === 'model/start');
         const offload = events.find((event) => event.type === 'image/offload')!;
         const late = starts.filter((start) => start.seq < offload.seq).length - 1;
@@ -793,7 +793,7 @@ describe('33→34 的讀方分支只有一份（#1797）', () => {
     '%s 續接的核准政策呼叫 approvalPolicyOnResume，不自己讀日誌',
     (path) => {
       const source = readFileSync(join(REPO, path), 'utf8');
-      // serve 的續接與分叉（#1580）共用一份 `history`，所以引數名不固定，只看它交的是日誌的事件。
+      // serve 的續接與分叉共用一份 `history`，所以引數名不固定，只看它交的是日誌的事件。
       expect(source).toMatch(/approvalPolicyOnResume\((?:resumed|history)\.events\)/u);
       expect(source).not.toContain('recordedApprovalPolicy');
     },

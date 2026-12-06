@@ -1,5 +1,5 @@
 /**
- * `--dump-default-config`（[#740](https://github.com/DemianLi/nexus-agent/issues/740)）：只印出貨那一層，**真的不讀**
+ * `--dump-default-config`：只印出貨那一層，**真的不讀**
  * home 覆寫檔與 `--patch`。
  *
  * 這個旗標存在的理由是「覆寫檔壞了，`--dump-config` 連自己都印不出來」，所以核心判準是壞檔的對照組：
@@ -128,7 +128,7 @@ describe('覆寫檔壞了：--dump-config 印不出來，--dump-default-config �
 
     // **回 undefined 才代表沒起 server**：有起來的話它回的是 `{ url, close }`。
     expect(result).toBeUndefined();
-    // serve 的出貨層多一個專屬檔（#669），所以對的是帶 serve 層的那份。
+    // serve 的出貨層多一個專屬檔，所以對的是帶 serve 層的那份。
     expect(printed.join('\n')).toBe(
       renderConfigDump({ shippedLayers: [serveShippedConfigPath()] }).trimEnd(),
     );
@@ -136,7 +136,7 @@ describe('覆寫檔壞了：--dump-config 印不出來，--dump-default-config �
 });
 
 /**
- * **dump 分入口**（[#669](https://github.com/DemianLi/nexus-agent/issues/669) 第 4 步）：每一輪改了哪些檔那一列在 serve 專屬的出貨層，
+ * **dump 分入口**：每一輪改了哪些檔那一列在 serve 專屬的出貨層，
  * 所以 `serve --dump-config` 印得到、`cli --dump-config` 印不到——dump 印的要是「這個入口啟動會掛的樹」。
  * 三個旗標（`--dump-config`、`--dump-default-config`、`--dump-config-schema`）兩個入口各一條。
  */

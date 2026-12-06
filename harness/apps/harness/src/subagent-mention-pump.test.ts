@@ -1,9 +1,9 @@
 /**
- * **點名子代理的一句話在 pump 裡的走法**（[#328](https://github.com/DemianLi/nexus-agent/issues/328) 第 2 項）：開場那句、輪中插話、
+ * **點名子代理的一句話在 pump 裡的走法**：開場那句、輪中插話、
  * 排隊後改文字、重放與歷史。真的 `createNexusAgent`＋`ThreadPump`，模型是腳本（`ScriptedChatModel`）。
  *
  * 量的是**點名怎麼在佇列、日誌、state、推送、歷史裡走**，以及模型到底讀到什麼：使用者那句話之後接一個提示區塊；
- * 沒點名的訊息跟以前逐位元組相同（回歸絆索）。接線與驗證（名字、形狀）在 `subagent-mention-wire.test.ts`。
+ * 沒點名的訊息內容仍是純字串、不帶 mention（回歸絆索）。接線與驗證（名字、形狀）在 `subagent-mention-wire.test.ts`。
  *
  * **零憑證、零外部連線**。
  */

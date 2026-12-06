@@ -1,6 +1,5 @@
 /**
- * 一顆**在收尾時回報 home 鎖還握不握著**的 plugin（[#1503](https://github.com/DemianLi/nexus-agent/issues/1503)：
- * 放鎖是 `close()` 的最後一步，排在 thread、插件、根都收完之後）。
+ * 一顆**在收尾時回報 home 鎖還握不握著**的 plugin（放鎖是 `close()` 的最後一步，排在 thread、插件、根都收完之後）。
  *
  *   runServe({ argv: ['--patch', 'src/home-lock-probe.patch.yml', …] })
  *

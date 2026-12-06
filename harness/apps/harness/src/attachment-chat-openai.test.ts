@@ -1,5 +1,5 @@
 /**
- * 會投影附件的 `ChatOpenAI` 子類（[#732](https://github.com/DemianLi/nexus-agent/issues/732)）：基座有三條出請求的路
+ * 會投影附件的 `ChatOpenAI` 子類：基座有三條出請求的路
  * （`invoke`→`_generate`、串流→`_streamResponseChunks`、v3 串流→`_streamChatModelEvents`），加上 `withConfig`／`bindTools` 會
  * 重建實例——**每一條都得過投影**，漏一條就是附件區塊原樣進請求轉換。對手方是本機假端點，看的是線上的 body。
  *
@@ -138,7 +138,7 @@ describe('三條出請求的路都過投影', () => {
     await model('accepts').invoke([message()]);
     expect(bodies.at(-1)!.stream).not.toBe(true);
     expect(userBlocks().map((b) => b.type)).toEqual(['text', 'text', 'image_url', 'text']);
-    // 圖前面一行把手（#1566），再來才是圖。
+    // 圖前面一行把手，再來才是圖。
     expect(userBlocks()[1]!.text).toBe(
       `Image sha256:${'d'.repeat(64)}; request preview 7x5px. It may be resized or re-encoded; source dimensions, format, and byte size may differ.`,
     );

@@ -1,5 +1,5 @@
 /**
- * 子代理的工具允許／拒絕清單（[#707](https://github.com/DemianLi/nexus-agent/issues/707)）的產品路徑：
+ * 子代理的工具允許／拒絕清單的產品路徑：
  * 真的組裝（`createNexusAgent({ subagentToolFilter })`）、真的基座檔案工具（`ContainedFilesystemBackend`）、
  * 真的前景 `task` 與背景 `subagent`。**子代理有自己的假模型**，`boundToolNames` 是它當次請求真正綁到的工具名。
  *

@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { StreamCutError, sseResponse } from './sse-response.js';
 
 /**
- * `pull` 裡 `encode` 拋錯（[#1560](https://github.com/DemianLi/nexus-agent/issues/1560) N1384）：以前 `pull` reject、串流進入 errored，
- * `cancel()` 不會被叫，產生器停在 `yield`、`finally` 不跑。用一個會拋的假 `encode` 直接測這一層。
+ * `pull` 裡 `encode` 拋錯：`pull` 若 reject、串流進入 errored，`cancel()` 不會被叫，產生器會停在 `yield`、`finally` 不跑。
+ * 用一個會拋的假 `encode` 直接測這一層。
  */
 
 /** 產生器：吐 `items`，記下被拉了幾顆、`finally` 有沒有跑。 */

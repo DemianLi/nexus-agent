@@ -1,11 +1,11 @@
 /**
- * 子代理的會話不是 thread：拒絕把它當成一條 thread 打開、驅動或中止（[#1544](https://github.com/DemianLi/nexus-agent/issues/1544)）。
+ * 子代理的會話不是 thread：拒絕把它當成一條 thread 打開、驅動或中止。
  *
  * 從 `runServe` 起——真的 serve、真的 JSONL 存放處、真的 wire client；**子代理的日誌是腳本模型真的派出一個背景子代理產生的**
- * （header 有 `cwd`、`plugins`、`parentSession`……整份真貨），不是手寫的：手寫 header 少了 `cwd` 的話，develop 的 serve 會先在
- * `assertSameCwd` 被擋下，測到的就不是歸屬核對（PM 審查 #1706 抓到的）。
+ * （header 有 `cwd`、`plugins`、`parentSession`……整份真貨），不是手寫的：手寫 header 少了 `cwd` 的話，serve 會先在
+ * `assertSameCwd` 被擋下，測到的就不是歸屬核對。
  *
- * 探針（卡上情境 B）是把子代理 id 當 thread_id 送一句話：以前整條通、回 success、子代理日誌被續寫。這一檔釘的是：
+ * 探針是把子代理 id 當 thread_id 送一句話。這一檔釘的是：
  * **碰日誌之前就拒絕、日誌一個位元組都不動**，而且 `run.cancel` 也一樣。
  *
  * **零憑證、零外部連線**：模型是腳本。
@@ -107,7 +107,7 @@ async function dispatchRealSubagent(): Promise<RealSubagent> {
   await foldTurn(events);
   await events.return?.(undefined);
 
-  // 子代理那一份的 id 是 `alpha/<runId>`，背景派的 runId 以 `bg-` 起頭；經 `session-files.fixture.ts` 找（#1868）。
+  // 子代理那一份的 id 是 `alpha/<runId>`，背景派的 runId 以 `bg-` 起頭；經 `session-files.fixture.ts` 找。
   let found = undefined as SessionOnDisk | undefined;
   await until(async () => {
     found = (await sessionsUnder(root)).find((session) => session.id.startsWith('alpha/bg-'));
@@ -136,7 +136,7 @@ const digest = async (subagent: RealSubagent) => ({
 });
 
 /**
- * 讓子代理的日誌停在「當掉的一輪」（`turn/start` 沒有收尾）。續接會先把補結寫回檔上（#721），所以「先 resume 再拒」會讓本文 sha1 變掉——
+ * 讓子代理的日誌停在「當掉的一輪」（`turn/start` 沒有收尾）。續接會先把補結寫回檔上，所以「先 resume 再拒」會讓本文 sha1 變掉——
  * 這是「碰日誌之前就拒絕」唯一量得到的地方。
  */
 async function leaveInterruptedTurn(subagent: RealSubagent): Promise<void> {
@@ -179,7 +179,7 @@ describe('子代理的會話不是 thread（#1544 驗收 1、2）', () => {
       type: 'error',
       error: THREAD_IS_SUBAGENT,
     });
-    // run.cancel 不經 `threadFor`，另外閘。以前對任何 id 都回 `accepted: true`。
+    // run.cancel 不經 `threadFor`，另外閘。
     expect(await client.runCancel(subagent.sessionId)).toMatchObject({
       type: 'error',
       error: THREAD_IS_SUBAGENT,
@@ -194,7 +194,7 @@ describe('子代理的會話不是 thread（#1544 驗收 1、2）', () => {
     );
     await probe.stored.close();
 
-    // 子代理自己的路照常：父對話載入之後，`subagent.send` 回受理（卡上最後一條）。
+    // 子代理自己的路照常：父對話載入之後，`subagent.send` 回受理。
     const parentEvents = await client.openEvents('alpha');
     expect(await client.subagentSend('alpha', subagent.runId, '叫醒你')).toMatchObject({
       type: 'success',

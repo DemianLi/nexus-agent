@@ -1,12 +1,10 @@
 /**
- * **壓縮過這件事，即時看得到，重新整理之後也一樣**——[#896](https://github.com/DemianLi/nexus-agent/issues/896)
- * 的 harness 那一半。
+ * **壓縮過這件事，即時看得到，重新整理之後也一樣**（harness 這一側）。
  *
  * 真的圖、真的 pump、真的摘要器（`createNexusAgent` 的 `summarization`），模型是腳本；門檻調小讓它在幾輪內壓縮。
  * 每個檢查點都比兩條路：即時的 frame 與歷史路由各折一次，壓縮那一格要相等。規則：
  *
- * 1. root 日誌每記一顆 `compaction/summary` 就長一格，位置在用到它的那次呼叫的回覆**之前**（日誌就是這個順序，格式 45；
- *    以前在回覆之後，#1301）。
+ * 1. root 日誌每記一顆 `compaction/summary` 就長一格，位置在用到它的那次呼叫的回覆**之前**（日誌就是這個順序，格式 45）。
  * 2. `cutoff` 是日誌的 `cutoffIndex`；`saved` 看 `filePath` 是不是 `null`。
  * 3. 摘要全文已拿掉面向模型的外框，套工具結果文字的位元組上限。
  * 4. 子代理自己的壓縮不進來。
@@ -112,7 +110,7 @@ const compactionsOf = (frames: readonly Event[]): CompactionEntry[] =>
   entriesOf(frames).filter((entry): entry is CompactionEntry => entry.kind === 'compaction');
 const kindsOf = (frames: readonly Event[]) => entriesOf(frames).map((entry) => entry.kind);
 /**
- * 拿掉時刻再比：兩條路的時鐘不同（#1030），即時是 pump 合成那一刻、歷史是日誌那一筆，同一格可以差一毫秒。
+ * 拿掉時刻再比：兩條路的時鐘不同，即時是 pump 合成那一刻、歷史是日誌那一筆，同一格可以差一毫秒。
  * 時刻本身由 `wire-entry-timestamps.test.ts` 量。
  */
 const untimed = (entries: readonly CompactionEntry[]) =>

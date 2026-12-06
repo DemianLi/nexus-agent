@@ -1,5 +1,5 @@
 /**
- * rg 的讀根（#1946）。清單是不是夠，由 `sandbox-spawner.integration.test.ts` 對著 rg 的輸出驗。
+ * rg 的讀根。清單是不是夠，由 `sandbox-spawner.integration.test.ts` 對著 rg 的輸出驗。
  */
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';

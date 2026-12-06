@@ -1,5 +1,5 @@
 /**
- * quickjs 的**舊外殼**：`NexusPlugin` 形狀，給還在相容層底下、手搭 `PluginEntry` 清單的測試用（#2353）。
+ * quickjs 的**舊外殼**：`NexusPlugin` 形狀，給還在相容層底下、手搭 `PluginEntry` 清單的測試用。
  *
  * quickjs 本身已經是樹上的函式插件（`harness/packages/nexus-plugin-quickjs`，沒有一行 `@nexus/core`）。這個外殼**包的是同一個
  * `createRunJavascriptTool`**（經宿主的轉接器轉成 LangChain 工具），所以工具的定義只有一個出處。
@@ -35,7 +35,6 @@ export const quickJsPlugin: NexusPlugin<QuickJsConfig> = {
  * 建一個 quickjs 條目。薄薄一層：設定不在這裡驗，驗在載入的時候。
  *
  * @param options - 三條資源上限，形狀見 `quickJsConfigSchema`。
- * @returns 可以放進組裝點清單的條目。
  */
 export function createQuickJsPlugin(options: QuickJsPluginOptions = {}): PluginEntry {
   return { plugin: quickJsPlugin, config: options };

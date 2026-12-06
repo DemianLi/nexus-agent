@@ -1,5 +1,5 @@
 /**
- * 產品路徑上的 `POST /threads/search`——[#631](https://github.com/DemianLi/nexus-agent/issues/631)。
+ * 產品路徑上的 `POST /threads/search`。
  *
  * 搜得對不對在 [`thread-search.test.ts`](./thread-search.test.ts)；這一檔問的是只有產品路徑上量得到的：
  *
@@ -7,7 +7,7 @@
  * 2. **出廠的清單一次都不載入 `node:sqlite`**：Node 22 載入它會在 stderr 印一行實驗功能的警告。**判準是模組有沒有載入，不是 stderr
  *    有沒有那一行**：Node 24 以後不印，本機跑的是哪一版就量不到那一行。所以另起一個行程，退出時自己講載入過沒有。
  * 3. 線上的閘門：`content-type`、方法、body。
- * 4. **活的 thread 讀記憶體**（[#1599](https://github.com/DemianLi/nexus-agent/issues/1599)）：落盤窗口拉長，批次窗口裡的那一句搜得到；新建、
+ * 4. **活的 thread 讀記憶體**：落盤窗口拉長，批次窗口裡的那一句搜得到；新建、
  *    分叉、重啟後續接的 root 拿來比的 header 都是真的寫進檔的那一份；還沒實體化的 thread 不進索引，搜尋也不替它建檔。
  */
 
@@ -315,7 +315,7 @@ async function hits(client: WireClient, query: string): Promise<string[]> {
 
 /**
  * 搜到之後的第二道。single：活的那一條讀記憶體，盤上的 header 一改就要被拒（記憶體那份 header 真的拿去比了）。
- * per-thread：前台手上沒有活的 thread，搜之前請對話行程排空、再冷讀（#2689），沒有記憶體那份 header 可比；改驗排空真的發生了：
+ * per-thread：前台手上沒有活的 thread，搜之前請對話行程排空、再冷讀，沒有記憶體那份 header 可比；改驗排空真的發生了：
  * 搜之前盤上沒有的那一句，搜過之後在盤上。
  */
 async function liveSourceProven(

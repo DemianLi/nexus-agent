@@ -1,5 +1,5 @@
 /**
- * 背景子代理做完，主對話被叫醒（[#840](https://github.com/DemianLi/nexus-agent/issues/840)）：**走產品的線**——
+ * 背景子代理做完，主對話被叫醒：**走產品的線**——
  * 真的組裝、真的 `createWireHandler`（結算通知的接線就在它 `attachSession` 那一行）、假模型。
  *
  * 要釘的：root 已經收尾、閒著；背景子代理之後才做完；root 因此多開一輪，模型讀到的是結算通知，
@@ -191,7 +191,7 @@ describe('背景子代理做完，閒著的主對話被叫醒', () => {
       );
       expect(start.text).toBe(`${start.summary}\n\nIts closing message:\n做完，結論是 X`);
       expect(start.senderSessionId).toMatch(/^settle-thread\/bg-[0-9a-f]{12}$/);
-      // 怎麼收的走過整條線（host → wire-handler → pump → 日誌 → 畫面），不靠解析英文句（#884）。
+      // 怎麼收的走過整條線（host → wire-handler → pump → 日誌 → 畫面），不靠解析英文句。
       expect(start.reason).toBe('completed');
       const notices = r.state().entries.filter((entry) => entry.kind === 'notice');
       expect(notices.map((entry) => entry.reason)).toEqual(['completed']);
@@ -275,8 +275,7 @@ describe('背景子代理半路寫話給主對話（#849）', () => {
       expect(humans.map((entry) => entry.text)).toEqual(['幫我查']);
 
       // **被叫醒的那一輪是 root 自己的**：模型的回覆記在 root 的日誌，不是寄件的子代理的。這一輪是在子代理的
-      // 工具呼叫裡被排程的，會繼承它的非同步環境——繼承下來的話，日誌路由會把 root 的回覆記到子代理名下
-      // （live 實跑抓到的：子代理日誌裡出現了給使用者的話）。
+      // 工具呼叫裡被排程的，會繼承它的非同步環境——繼承下來的話，日誌路由會把 root 的回覆記到子代理名下。
       const said = (events: readonly SessionEvent[]) =>
         events.flatMap((event) =>
           event.type === 'assistant/message' ? [JSON.stringify(event.data.message)] : [],

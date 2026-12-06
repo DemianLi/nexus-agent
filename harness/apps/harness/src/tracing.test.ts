@@ -1,12 +1,10 @@
 /**
  * tracing 的**行為**驗收。
  *
- * 計劃原本寫的是「LangSmith tracing 接線」。動工前一驗，那是不存在的工作——
  * `CallbackManager.configure` 讀到環境變數就自己 `new LangChainTracer()`
- * （`@langchain/core@1.2.9`，`dist/callbacks/manager.js:523-541`），我們一行都不用寫。
- * 而且原本判斷「CI 沒憑證所以驗不了」也是錯的：**要的不是憑證，是一個會收東西的端點**。
- * 這一份就起一個 `127.0.0.1` 的 http server 當那個端點，配一把假 key，
- * 於是驗收句從「LangSmith 能看到完整 trace」翻成**完整到什麼程度**。
+ * （`@langchain/core@1.2.9`，`dist/callbacks/manager.js:523-541`），接線不用我們寫。
+ * 驗它**要的不是憑證，是一個會收東西的端點**：這一份起一個 `127.0.0.1` 的 http server 當那個端點，
+ * 配一把假 key，量的是 trace **完整到什麼程度**。
  *
  * 三條實測，一條披露的單元測試：
  *

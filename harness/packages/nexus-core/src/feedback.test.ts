@@ -1,5 +1,5 @@
 /**
- * 評分歸到哪一輪（#682）：`resume` 不開新的邏輯輪，所以跨過 `resume` 的回覆仍屬於它前面那一輪。
+ * 評分歸到哪一輪：`resume` 不開新的邏輯輪，所以跨過 `resume` 的回覆仍屬於它前面那一輪。
  *
  * 這條規則由 {@link isLogicalTurnStart} 定。折疊 `currentMessageFeedback` 沒有別的直接測試，
  * 起草工具的測試只走舊式的 `item.turn`；少了這一條，把 `resume` 當成新輪的人不會讓任何測試變紅，

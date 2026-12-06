@@ -1,12 +1,10 @@
 /**
- * 模型實際綁到的工具清單裡沒有 `execute`，走**產品組裝**（[#666](https://github.com/DemianLi/nexus-agent/issues/666)）。
+ * 模型實際綁到的工具清單裡沒有 `execute`，走**產品組裝**。
  *
  * 產品組裝是 `createCliAgent`（serve 每條 thread 也走它）。backend 在那裡選：有 `--workspace` 是
  * `ContainedFilesystemBackend`，沒有就交給 `agent-factory` 墊 `TextOnlyStateBackend`。`execute` 只有在 backend
  * 實作了 `SandboxBackendProtocol` 時才會被基座綁上，所以這兩條組裝裡它都不該出現。
  *
- * 原本唯一的斷言在 `workspace-changes.test.ts`，backend 是測試自己手建的——`cli.ts` 改建別的 backend，
- * 它照樣綠。web 的 `tool-view.test.ts` 也曾為此掃整個 harness 原始碼，那是把 harness 的組裝事實放在別人家。
  * 樣板同 `sandbox-escalation.test.ts` 的「產品路徑」那條。
  */
 

@@ -1,5 +1,5 @@
 /**
- * 上傳走真的 socket（[#732](https://github.com/DemianLi/nexus-agent/issues/732) 第二張）：Node 轉接層對上傳路由**串流**、
+ * 上傳走真的 socket：Node 轉接層對上傳路由**串流**、
  * 對先收完整份的 JSON 路由套本文上限。
  *
  * 這一支量的是只有真的 socket 才量得到的東西：位元組是不是真的一路流進儲存、行程記憶體跟不跟著檔案大小漲、

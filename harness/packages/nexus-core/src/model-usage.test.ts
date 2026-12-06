@@ -90,7 +90,7 @@ describe('readModelUsage', () => {
 });
 
 /**
- * 快取桶（[#724](https://github.com/DemianLi/nexus-agent/issues/724)）：LangChain 的 `input_tokens` 是完整的 prompt，
+ * 快取桶：LangChain 的 `input_tokens` 是完整的 prompt，
  * 快取讀寫在 `input_token_details`；我們記的 `inputTokens` 是扣掉兩桶之後的未快取那一格。
  */
 describe('readModelUsage：快取桶', () => {
@@ -296,7 +296,7 @@ describe('身分從執行期的 configurable 推', () => {
 });
 
 /**
- * **沒有正常回來的呼叫也要進帳**（[#1022](https://github.com/DemianLi/nexus-agent/issues/1022)）。
+ * **沒有正常回來的呼叫也要進帳**。
  *
  * adapter 在請求開跑時拿回報函式、串流裡看到用量就回報；記錄器在呼叫拋錯（或子代理被中止回合成收尾）時讀它。
  * 這一組量的是規則：什麼時候記、記成什麼、「不知道」跟 0 分不分得開。

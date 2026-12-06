@@ -1,12 +1,11 @@
 /**
- * `docs/operations.md`〈用 systemd 常駐〉那份單元檔範本（[#1502](https://github.com/DemianLi/nexus-agent/issues/1502) 刀 5）的紅燈。
+ * `docs/operations.md`〈用 systemd 常駐〉那份單元檔範本的紅燈。
  *
  * 範本是文件裡的一段文字，沒人跑它就沒人知道它跟程式碼脫鉤了。這裡把它讀出來，釘住六件會靜靜壞掉的事：
  * `TimeoutStopSec` 要比 serve 自己的收尾上限與 per-thread 監督行程的最壞停機都大、`KillMode` 是 `mixed`、
  * `ExecStart` 直接 exec node 且旗標是 serve 真的收的、
- * home 與工作區不重疊（#1620 會讓 serve 起不來）、key 不寫進單元檔、
- * `MemoryMax` 與 node 的 `--max-old-space-size` 成對（#1767：改了一個沒改另一個，上限就不是量過的那個比例）。
- * 真的交給 systemd 跑的證據在 PR 內文，不在這裡。
+ * home 與工作區不重疊（重疊會讓 serve 起不來）、key 不寫進單元檔、
+ * `MemoryMax` 與 node 的 `--max-old-space-size` 成對（改了一個沒改另一個，上限就不是量過的那個比例）。
  */
 
 import { readFileSync } from 'node:fs';
@@ -76,7 +75,7 @@ function one(unit: Unit, section: string, key: string): string {
 const unitText = extractUnitText(readFileSync(operationsDoc, 'utf8'));
 const unit = parseUnit(unitText);
 const execStart = one(unit, 'Service', 'ExecStart').split(/\s+/u);
-// node 後面、入口 .js 之前的是 node 自己的旗標（#1767：--max-old-space-size）；入口之後才是 serve 的旗標。
+// node 後面、入口 .js 之前的是 node 自己的旗標（例如 --max-old-space-size）；入口之後才是 serve 的旗標。
 const entryIndex = execStart.findIndex((arg, i) => i > 0 && !arg.startsWith('-'));
 const nodeFlags = execStart.slice(1, entryIndex);
 const serveArgs = execStart.slice(entryIndex + 1);
@@ -128,7 +127,7 @@ describe('operations.md 的 systemd 單元檔範本', () => {
     expect(one(unit, 'Service', 'Environment')).toBe(`NEXUS_AGENT_HOME=${home}`);
     expect(one(unit, 'Service', 'WorkingDirectory')).toBe(home);
     const workspace = parseServeArgs(serveArgs).workspace ?? '';
-    // #1620：工作區與 home 任一方向重疊，serve 當場起不來。
+    // 工作區與 home 任一方向重疊，serve 當場起不來。
     const down = relative(workspace, home);
     const up = relative(home, workspace);
     const overlaps = (rel: string): boolean =>

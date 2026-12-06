@@ -58,7 +58,7 @@ export interface ToolRequest {
   readonly tool: unknown;
   /**
    * 這一批的助手訊息（`toolCall` 在它的 `tool_calls` 裡）。`toolCallOwner` 讀這一格，不倒著找 `state`；`history-source=log`
-   * 的 root 例外，讀日誌（#2355）。
+   * 的 root 例外，讀日誌。
    */
   readonly owner: AIMessage;
   readonly state: LoopState;
@@ -75,7 +75,6 @@ export interface InvokableTool {
 
 /**
  * hook 與 wrap* 拿到的 runtime，取自這個節點的 config。
- * @param task - 這個節點的環境。
  * @param context - `runtime.context`：hook 是凍結的空物件，wrap* 是 `undefined`，同 langchain。
  * @returns 凍結的 runtime。
  */

@@ -1,6 +1,5 @@
 /**
- * 寫租約被別的寫入者握著時，續接那條 thread 回專用碼 `thread_writer_held`，不是 `unknown_error`
- * （[#2031](https://github.com/DemianLi/nexus-agent/issues/2031)）。
+ * 寫租約被別的寫入者握著時，續接那條 thread 回專用碼 `thread_writer_held`，不是 `unknown_error`。
  *
  * 從 `runServe` 起：真的 serve、真的 JSONL 存放處、真的 wire client。握著租約的是測試行程自己開的另一個寫入把手
  * （`openJsonlSessionStore(...).resume`），`flock` 以開檔為單位，同一個行程第二次開也搶不到，等於另一個行程握著。

@@ -47,7 +47,6 @@ pub(super) fn spec() -> &'static Spec {
     })
 }
 
-/// 這一版寫得出來的格式版本。
 pub fn format_version() -> u64 {
     spec().format_version as u64
 }

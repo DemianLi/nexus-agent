@@ -1,5 +1,5 @@
 /**
- * **輪事件的字面值只許白名單**（#3368，#3344〈已定的〉第 7 條）。
+ * **輪事件的字面值只許白名單**。
  *
  * 「輪何時開、何時收、為什麼收」由 `@nexus/core` 的 `turn-fold.ts` 回答。`harness/` 底下的非測試檔（`*.test.ts`、`*.fixture.ts` 以外）
  * 只要出現 `'turn/start'`、`'turn/end'`、`'turn/failed'`、`'session/end-seed'` 這四個字串字面值，就要列在下面，並寫明身分。

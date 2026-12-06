@@ -7,9 +7,7 @@
  * 型別錯誤，只會靜靜地少掉一整條路的遙測。
  *
  * **零憑證、零外部連線**：後端是測試自己的假貨，模型是 `ScriptedChatModel`
- * （[#31](https://github.com/DemianLi/nexus-agent/issues/31)：CI 沒有模型秘密）。
- *
- * @see [#89](https://github.com/DemianLi/nexus-agent/issues/89)
+ * （CI 沒有模型秘密）。
  */
 
 import { createWireClient } from '@nexus/wire';
@@ -45,7 +43,7 @@ const { defer } = useCleanup();
 
 const shipped = withoutTimeContext(await shippedPlugins());
 /**
- * 出貨清單，但 feedback 換成不碰磁碟的外殼（#1606）：這幾條沒有樹也沒有落盤，出貨那一列的評分會回「存不住」；這裡驗的是遙測怎麼送，
+ * 出貨清單，但 feedback 換成不碰磁碟的外殼：這幾條沒有樹也沒有落盤，出貨那一列的評分會回「存不住」；這裡驗的是遙測怎麼送，
  * 不是落盤，所以評分的落盤確認直接放行。
  */
 const shippedWithMemoryFeedback = [
@@ -123,7 +121,7 @@ describe('遙測接線：CLI 那條路', () => {
       await dispose();
     }
 
-    // 第一句跑完多一顆退回標題（#647），跟別的事件一樣鏡像出去。
+    // 第一句跑完多一顆退回標題，跟別的事件一樣鏡像出去。
     expect(ledgerOf(sink).map((record) => record.attributes['event.type'])).toEqual([
       'turn/start',
       'session/title',
@@ -223,8 +221,8 @@ describe('遙測接線：CLI 那條路', () => {
   });
 });
 
-/** 一輪的開頭：人送出的話先進送出佇列（#637），領走之後第一句寫退回標題（#647）。 */
-// 最前面一顆是接上日誌時釘進去的核准政策起始值（#437）。
+/** 一輪的開頭：人送出的話先進送出佇列，領走之後第一句寫退回標題。 */
+// 最前面一顆是接上日誌時釘進去的核准政策起始值。
 const TURN_HEAD = [
   'approval/policy',
   'inbox/spliced',
@@ -277,12 +275,12 @@ describe('遙測接線：web 那條路', () => {
     await drainUntilRootCompleted(events);
     await handler.close();
 
-    // **這一條就是 (A) 出局的證據還在成立**：號跟著 thread 走，不是跟著行程走。
+    // 號跟著 thread 走，不是跟著行程走。
     const ids = ledgerOf(sink).map((record) => record.attributes['session.id']);
     expect(ids).toHaveLength(TURN_HEAD.length + MODEL_AND_TOOL_ROUNDS.length + 1);
     expect(new Set(ids)).toEqual(new Set(['web-telemetry']));
-    // 人送出的話先進送出佇列（#637）：一輪前面送進來一顆、`turn/start` 之後領走一顆。第一句領走之後寫退回標題（#647）。
-    // 中間是模型與工具那幾輪：**參與者接上了才有**，serve 一律接（#668），所以這條路上的帳本是完整的那一份。
+    // 人送出的話先進送出佇列：一輪前面送進來一顆、`turn/start` 之後領走一顆。第一句領走之後寫退回標題。
+    // 中間是模型與工具那幾輪：**參與者接上了才有**，serve 一律接，所以這條路上的帳本是完整的那一份。
     expect(ledgerOf(sink).map((record) => record.attributes['event.type'])).toEqual([
       ...TURN_HEAD,
       ...MODEL_AND_TOOL_ROUNDS,
@@ -488,7 +486,7 @@ describe('遙測接線：feedback-only 只在人送出回饋時補送（#279）'
   });
 
   it('走真的 OTel 後端：回饋的文字與評分備註原樣進 collector', async () => {
-    // #278 留下的那件：當時是讀碼得出、沒實跑。這裡對著假 collector 真打一次。
+    // 對著假 collector 真打一次。
     const collector = await mockCollector();
     // 明給 `state` 的理由同上面「CLI 那條路」：接上日誌會多寫 approval/policy。
     const { agent, dispose, sessions, sessionLog, attachTelemetry, feedback } =

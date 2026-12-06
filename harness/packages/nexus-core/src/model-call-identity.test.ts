@@ -1,5 +1,5 @@
 /**
- * 寫方：一次模型呼叫的識別怎麼傳到每個寫入點（[#1021](https://github.com/DemianLi/nexus-agent/issues/1021)）。
+ * 寫方：一次模型呼叫的識別怎麼傳到每個寫入點。
  * 用真的重試、起訖紀錄器與用量紀錄器串成一條洋蔥，不是各自單獨叫。
  *
  * #1427 之後重試只有 `stream-retry.ts` 那一層，在起訖外面：每次嘗試各是一對 `model/start`／`model/end`，`llm/retry` 指向失敗
@@ -119,7 +119,7 @@ describe('起訖、用量、重試、回覆都帶同一個識別', () => {
       }),
     ).rejects.toThrow('炸了');
     const end = log.events.find((event) => event.type === 'model/end')!;
-    // 拋錯收的呼叫還帶沒有正常回來的方式（#1022）。
+    // 拋錯收的呼叫還帶沒有正常回來的方式。
     expect(end.data).toEqual({ modelCall: 0, outcome: 'error' });
     expect(log.events.filter((event) => event.type === 'model/start')).toHaveLength(1);
   });
@@ -200,7 +200,7 @@ describe('captureModelCall：外層拿回裡面那次的識別', () => {
 });
 
 /**
- * 格式 55（[#2416](https://github.com/DemianLi/nexus-agent/issues/2416)）：模型是 Runnable，起訖紀錄器一進來不寫 `model/start`，
+ * 格式 55：模型是 Runnable，起訖紀錄器一進來不寫 `model/start`，
  * 由請求快照的 callback 在送出前寫。上面那組的 request 沒有 `model`，走的是「範圍一開就寫」，碰不到延後寫。
  */
 describe('格式 55：model/start 延後寫，識別照樣傳到每個寫入點', () => {

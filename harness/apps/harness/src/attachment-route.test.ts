@@ -1,5 +1,5 @@
 /**
- * 模型讀附件的路由只露出**這條 thread 的日誌引用過的檔案**（[#1773](https://github.com/DemianLi/nexus-agent/issues/1773)）。
+ * 模型讀附件的路由只露出**這條 thread 的日誌引用過的檔案**。
  *
  * 前半是 backend 層：真的 `AttachmentStore`（檔案真的存在 `files/` 底下），scope 是可變的事件陣列，逐個動作（`read`、`readRaw`、
  * `downloadFiles`、`ls`、`glob`、`grep`）量「看得到／看不到」，以及「看不到」跟「不存在」逐字一樣。後半是產品路徑：真的
@@ -14,7 +14,7 @@
  * 5. `referencedFilePaths` 不比檔名（只用雜湊找同目錄的所有別名）→ 「檔名別名各自一條」紅。
  * 6. `agent-factory.ts` 的 `attachmentScope.bind(sessions.root)` 拿掉 → 產品路徑「A 的子代理讀得到」紅（綁不上就什麼都不露出）。
  * 7. `readRaw`、`downloadFiles` 的可見判斷各自拿掉 → 對應的「跟不存在逐字一樣」紅。
- * 8. `ThreadScopedAttachmentBackend[COPY_SOURCE]` 的可見判斷拿掉（#2289）→ 「複製的來源」那兩條紅。
+ * 8. `ThreadScopedAttachmentBackend[COPY_SOURCE]` 的可見判斷拿掉 → 「複製的來源」那兩條紅。
  *
  * **零憑證、零外部連線**：模型是腳本，儲存放 `/var/tmp`。
  */

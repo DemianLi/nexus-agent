@@ -1,5 +1,5 @@
 /**
- * harness 的兩格在 native 的工具鏈上（#2416）：host-tools、background-delegation
+ * harness 的兩格在 native 的工具鏈上：host-tools、background-delegation
  * 都登記了工具步驟（`@nexus/core` 的 `withToolCallStep`），root 與前景子代理由 native 直接呼叫那一步、不經那顆的 `wrapToolCall`。
  * `langgraph` 兩邊都經 `wrapToolCall`。
  *

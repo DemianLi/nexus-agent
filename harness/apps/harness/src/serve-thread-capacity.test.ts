@@ -1,11 +1,11 @@
 /**
- * thread 數上限走完**serve 的組裝**（[#1476](https://github.com/DemianLi/nexus-agent/issues/1476)，驗收 F）。
+ * thread 數上限走完**serve 的組裝**。
  *
  * `thread-capacity.test.ts` 直接把 `maxThreads` 傳給 wire handler，量的是計數語意；那種測法拿掉 `serve-run.ts` 把設定交給
  * handler 的那一行也照樣綠。這一檔從 `runServe` 起——出貨清單加一份把 `thread-capacity` 設成 1 的 patch——
  * 量「設定列 → `startupSetting` → `createWireHandler` → `threadFor`」整條線，並看起動日誌印出上限。
  *
- * 後半是出廠打開（[#1619](https://github.com/DemianLi/nexus-agent/issues/1619)）的驗收 A、B、C、D：出廠值、只寫一格不丟另一格、
+ * 後半是出廠打開的驗收 A、B、C、D：出廠值、只寫一格不丟另一格、
  * `idleEvictAfterMs: 0` 不逐出、這一列關不掉。E（沒落盤）在 `serve-idle-eviction.test.ts`。
  *
  * **零憑證、零外部連線**：模型是腳本。
@@ -74,7 +74,7 @@ describe('thread 數上限，從 serve 組裝起（#1476 驗收 F）', () => {
     const first = await client.openEvents('t1');
     await first.return?.(undefined);
 
-    // A：滿了。server 回 200 ＋ error 封包，client 丟型別錯誤，碼進得來；message 同 #1476 的斷言（`/上限/u`）。
+    // A：滿了。server 回 200 ＋ error 封包，client 丟型別錯誤，碼進得來；message 同上面那條的斷言（`/上限/u`）。
     const refused: unknown = await client.openEvents('t2').then(
       () => undefined,
       (caught: unknown) => caught,
@@ -213,11 +213,11 @@ describe('出廠打開（#1619）', () => {
   });
 
   /**
-   * **壞設定照既有的規則掉列**（#751）：設定驗不過的列標成沒掛、啟動警告指名它，其餘照樣起來。這一列不在必掛名單上，
+   * **壞設定照既有的規則掉列**：設定驗不過的列標成沒掛、啟動警告指名它，其餘照樣起來。這一列不在必掛名單上，
    * 掉了之後 `startupSetting` 回到 schema 預設——所以 0 換不到「不限」，保險絲照樣是出廠那一組。
    */
   /**
-   * 壞設定回到預設、不拒絕啟動（PM 2026-10-18 定案）。三件事都要斷言：警告有印、生效的上限是 500、`thread_at_capacity` 真的在第 501 條觸發
+   * 壞設定回到預設、不拒絕啟動。三件事都要斷言：警告有印、生效的上限是 500、`thread_at_capacity` 真的在第 501 條觸發
    * ——只看日誌那一行的話，「印的是 500、handler 拿到的卻不是」照樣綠。
    */
   it('D maxThreads: 0 被 schema 擋下（沒有「不限」）：這一列掉了、警告指名它，第 501 條照樣被拒', async () => {

@@ -1,4 +1,4 @@
-//! 組合行程的執行檔（[`nexus_host::composition`]，#2583）：測試行程自己當監督行程（子行程的 stdin／stdout）、當葉子（連橋，
+//! 組合行程的執行檔（[`nexus_host::composition`]）：測試行程自己當監督行程（子行程的 stdin／stdout）、當葉子（連橋，
 //! 所以 `leaf{pid}` 給的是測試行程的 pid；另外 listen 資料 socket）、當前台（連 `--socket`）。
 //!
 //! 「沒有發生」不靠等一段時間來證：用同一條通道上排在後面、一定會發生的事當見證（之後的回報、行程結束、一次來回）。
@@ -27,7 +27,6 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-/// 沒有任何回報。
 const NONE: [ConversationReport; 0] = [];
 
 impl Rig {

@@ -1,5 +1,5 @@
 /**
- * **失敗與中止的模型呼叫也進帳**——[#1022](https://github.com/DemianLi/nexus-agent/issues/1022) 的驗收，量的是產品那條路：
+ * **失敗與中止的模型呼叫也進帳**，量的是產品那條路：
  * 真的 `createLiveModel`（串流、疊著 SSE 用量嗅探）接本機的假端點，經 `ThreadPump` 跑一輪，再讀 root 日誌、
  * 即時 frame 與歷史頁。
  *
@@ -42,7 +42,7 @@ type Ending =
   | 'break-after-usage'
   /** 同上，但前面每一顆片段都帶 `"usage": null`——真的 OpenAI 相容端點開了 `include_usage` 之後就是這樣。 */
   | 'break-after-usage-null-chunks'
-  /** 同 `break-after-usage`，但用量帶快取細節（`prompt_tokens_details`，#724）。 */
+  /** 同 `break-after-usage`，但用量帶快取細節（`prompt_tokens_details`）。 */
   | 'break-after-usage-cached'
   /** 正文之後斷線，供應商還沒報用量。 */
   | 'break-before-usage'

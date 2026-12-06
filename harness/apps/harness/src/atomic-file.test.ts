@@ -1,5 +1,5 @@
 /**
- * home 底下狀態檔的原子寫入（[#1527](https://github.com/DemianLi/nexus-agent/issues/1527)）：`atomic-file.ts` 的三支，
+ * home 底下狀態檔的原子寫入：`atomic-file.ts` 的三支，
  * 與四個呼叫點（釘選與封存、插件快照、變更紀錄初建、home 密鑰）都經過它們。
  *
  * 照 `jsonl-session-store-materialize.test.ts` 的做法：包一層 `node:fs/promises`，把手也包起來，記下檔案系統呼叫的順序、
@@ -384,7 +384,7 @@ describe.runIf(POSIX)('E 四個呼叫點都經過原子寫入', () => {
 
 /**
  * 紀錄已經 rename 進位、只有目錄 fsync 失敗：`prepareJournal` 的警告不能再說「紀錄檔還不在、照舊讀舊檔」——讀端每次讀時
- * 才看紀錄檔在不在，這一次照的是紀錄（PM 2026-10-18，#1527 issuecomment-6236792757）。
+ * 才看紀錄檔在不在，這一次照的是紀錄。
  */
 describe.runIf(POSIX)('prepareJournal：紀錄已建好、目錄 fsync 失敗時的警告', () => {
   async function journalHome(): Promise<{ dir: string; env: NodeJS.ProcessEnv }> {

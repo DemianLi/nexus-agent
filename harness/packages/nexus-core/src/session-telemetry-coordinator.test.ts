@@ -534,7 +534,7 @@ describe('請求快照不進遙測（#1020）', () => {
 });
 
 /**
- * 物件與陣列交錯的巢狀（#1526）。深度取 3000：`structuredClone` 在 CI（Node 22.23.3 Linux x64）約 1500–2100 層就
+ * 物件與陣列交錯的巢狀。深度取 3000：`structuredClone` 在 CI（Node 22.23.3 Linux x64）約 1500–2100 層就
  * `RangeError`；Node 22 的原生 `JSON.stringify` 連沒凍過的也是遞迴的，CI 上約 4100 層就拋，再深連改寫後也過不了。
  */
 function deepMixed(depth: number): unknown {
@@ -545,7 +545,7 @@ function deepMixed(depth: number): unknown {
 
 describe('深巢狀的事件照樣交得出去（#1526）', () => {
   it('tool/result 的 meta 是 3000 層交錯巢狀：那一筆記錄交出去、body 原樣，沒有被扣住', () => {
-    // 寫入那一關有深度上限（#1661），3000 層只會出現在上限之前寫下、續接回來的舊日誌裡；live 建構當下會補送它。
+    // 寫入那一關有深度上限，3000 層只會出現在上限之前寫下、續接回來的舊日誌裡；live 建構當下會補送它。
     const meta = deepMixed(3_000);
     const log = resumedLog('thread-a', [['tool/result', { callId: 'c1', isError: false, meta }]]);
     const warnings: string[] = [];

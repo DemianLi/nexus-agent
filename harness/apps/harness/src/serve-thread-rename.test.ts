@@ -1,5 +1,5 @@
 /**
- * 產品路徑上的改名（[#633](https://github.com/DemianLi/nexus-agent/issues/633) 第二張）：真 `runServe`、真落盤。
+ * 產品路徑上的改名：真 `runServe`、真落盤。
  *
  * 回應形狀在 [`thread-rename-wire.test.ts`](./thread-rename-wire.test.ts)；這一檔問的是只有產品路徑上量得到的：
  *

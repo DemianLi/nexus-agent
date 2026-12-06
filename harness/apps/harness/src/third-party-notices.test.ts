@@ -1,5 +1,5 @@
 /**
- * 第三方元件清單（`harness/scripts/gen-third-party-notices.ts`，[#1545](https://github.com/DemianLi/nexus-agent/issues/1545)）的
+ * 第三方元件清單（`harness/scripts/gen-third-party-notices.ts`）的
  * 新鮮度與規則紅燈：新鮮度放在測試裡，不另開 job。
  *
  * 新鮮度那格真的跑一次網頁的 vite build（`write: false`）。

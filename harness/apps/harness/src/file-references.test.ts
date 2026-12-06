@@ -1,5 +1,5 @@
 /**
- * `@` 引用的列檔（#651）。前半是索引與搜尋，後半是位址翻譯。
+ * `@` 引用的列檔。前半是索引與搜尋，後半是位址翻譯。
  */
 
 import { chmod, mkdir, mkdtemp, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises';

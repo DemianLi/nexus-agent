@@ -160,7 +160,7 @@ describe('三條關係', () => {
 });
 
 /**
- * 工具事件的 `callId` 配對（[#264](https://github.com/DemianLi/nexus-agent/issues/264)）。合法序列
+ * 工具事件的 `callId` 配對。合法序列
  * 照圍堵實際發的順序寫：呼叫在前、結果在後；被中斷的那次 resume 之後以同一個 `callId` 再記一顆。
  */
 describe('tool/call ↔ tool/result 配對', () => {
@@ -288,8 +288,7 @@ describe('model/start ↔ model/end', () => {
 });
 
 /**
- * 續接：**seed 結尾那一輪開著，是上一個行程跑到一半，不是這個行程的違規**
- * （[#251](https://github.com/DemianLi/nexus-agent/issues/251) 的門 A）。
+ * 續接：**seed 結尾那一輪開著，是上一個行程跑到一半，不是這個行程的違規**。
  */
 describe('在 `session/end-seed` 重設', () => {
   it('上一個行程當在輪中，續接之後的第一顆 `turn/start` 不吵', () => {

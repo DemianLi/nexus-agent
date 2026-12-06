@@ -86,19 +86,17 @@ function stubAnswer(result: unknown): { text: string; status: unknown; error: un
 /**
  * 跑一份清單再折，測試裡唯一的入口——fold 的輸入永遠是載入完的 registry。
  *
- * **預設把摘要器關掉。** fold 現在會替 root 與每個 subagent 打底一份我們配的摘要器
- * （[#142](https://github.com/DemianLi/nexus-agent/issues/142)），而它需要一個
- * default backend。這個檔裡絕大多數測試量的是別的規則、不給 backend，所以在入口統一
+ * **預設把摘要器關掉。** fold 會替 root 與每個 subagent 打底一份我們配的摘要器，
+ * 而它需要一個 default backend。這個檔裡絕大多數測試量的是別的規則、不給 backend，所以在入口統一
  * 宣告「這些測試不關心摘要」比逐條塞一個假 backend 誠實。摘要那一組自己明著打開。
- * 關掉之後 stack 裡仍有一顆同名空殼（#446），所以順序斷言照樣列著
+ * 關掉之後 stack 裡仍有一顆同名空殼，所以順序斷言照樣列著
  * `SUMMARIZATION_MIDDLEWARE_NAME`。
  *
  * **「先讀後改」策略也預設關掉，理由跟摘要器同一條**：它需要一個折出來的 backend，
  * 而這個檔絕大多數測試不給。它自己那一組明著打開。
  *
- * **提醒器也一併關掉，理由不同。** 它不需要任何東西就建得起來
- * （[#147](https://github.com/DemianLi/nexus-agent/issues/147)），所以關它不是為了讓
- * 測試跑得起來，而是為了讓**順序斷言只列它真的在量的那幾根**——不然這個檔裡每一條
+ * **提醒器也一併關掉，理由不同。** 它不需要任何東西就建得起來，
+ * 所以關它不是為了讓測試跑得起來，而是為了讓**順序斷言只列它真的在量的那幾根**——不然這個檔裡每一條
  * middleware 順序測試都要多背一個跟它無關的名字。提醒那一組自己明著打開。
  */
 async function fold(plugins: PluginEntry[], options: FoldOptions = {}) {
@@ -333,7 +331,7 @@ describe('middleware 註冊點', () => {
   });
 
   /**
-   * **每個子代理也拿到，同 root 的分區、同一個實例**（[#327](https://github.com/DemianLi/nexus-agent/issues/327)）。
+   * **每個子代理也拿到，同 root 的分區、同一個實例**。
    * 照 dsh：子代理併入父代理同一份組合，同樣的 plugin 物件。
    *
    * 名字全列：只驗「在不在」的話，`prepend` 的排到閘門內側也會綠——而它排在閘門外側是承重的（計劃模式要在
@@ -387,7 +385,7 @@ describe('middleware 註冊點', () => {
   });
 
   /**
-   * **例外：名字撞上摘要器的那一顆只到 root**（#327）。它是一份實例，認不出身分的呼叫用實例自己的會話名，
+   * **例外：名字撞上摘要器的那一顆只到 root**。它是一份實例，認不出身分的呼叫用實例自己的會話名，
    * 攤過去會蓋掉 fold 替子代理各建的那份，root 與子代理的那種呼叫混進同一個檔。行為面的證據在 `harness/apps/harness/src/summarization.test.ts`
    * 的「註冊點只蓋到 root」。
    */
@@ -419,7 +417,7 @@ describe('圍堵打底', () => {
    */
   it('**清單全空也有圍堵，而且在第 0 格**', async () => {
     const params = await fold([]);
-    // 屏障（#711 第 2 步）在圍堵外面一格，是唯一排在它前面的：等待中的呼叫通過屏障前不能被圍堵記一顆 `tool/call`。
+    // 屏障在圍堵外面一格，是唯一排在它前面的：等待中的呼叫通過屏障前不能被圍堵記一顆 `tool/call`。
     expect(middlewareNames(params).slice(0, 2)).toEqual([
       TOOL_BARRIER_MIDDLEWARE_NAME,
       CONTAINMENT_MIDDLEWARE_NAME,
@@ -431,7 +429,7 @@ describe('圍堵打底', () => {
       fakePlugin('b', (r) => void r.middleware.use(fakeMiddleware('b'), { prepend: true })),
     ]);
     expect(middlewareNames(params).indexOf(CONTAINMENT_MIDDLEWARE_NAME)).toBe(1);
-    // 中止外層那顆緊貼圍堵（#276），所以 prepend 的那一顆落在第 3 格，仍在圍堵裡面。
+    // 中止外層那顆緊貼圍堵，所以 prepend 的那一顆落在第 3 格，仍在圍堵裡面。
     expect(middlewareNames(params).indexOf(TURN_CANCEL_MIDDLEWARE_NAME)).toBe(2);
     expect(middlewareNames(params).indexOf('b')).toBe(3);
   });
@@ -550,7 +548,7 @@ describe('「先讀後改」策略打底', () => {
       'a',
       APPROVAL_POLICY_PROMPT_MIDDLEWARE_NAME,
       TOOL_POST_EXECUTE_MIDDLEWARE_NAME,
-      // 有 backend 就有：讀檔結果最後補上讀到哪（#594）。
+      // 有 backend 就有：讀檔結果最後補上讀到哪。
       READ_CONTINUATION_MIDDLEWARE_NAME,
       INVALID_TOOL_ARGS_MIDDLEWARE_NAME,
       TOOL_EXECUTE_MIDDLEWARE_NAME,
@@ -1429,7 +1427,7 @@ describe('組裝點自有的那五樣', () => {
  *
  * 這個檔的入口 helper 預設 `summarization: false`（其餘測試都不關心摘要，而打底需要一個
  * default backend），所以**這一組要自己明著打開**——不然 fold 產出的摘要器在 core 這側
- * 一條測試都沒有。`false` 本身折出什麼也在這一組量（#446）。
+ * 一條測試都沒有。`false` 本身折出什麼也在這一組量。
  */
 describe('搜尋工具的說明（workspaceSearch，#1605）', () => {
   const searchNames = (params: { middleware: unknown[] }) =>
@@ -1599,7 +1597,7 @@ describe('摘要器打底', () => {
   });
 
   /**
-   * **`false` 是真的關掉，射程涵蓋三種 agent**（[#446](https://github.com/DemianLi/nexus-agent/issues/446)）。
+   * **`false` 是真的關掉，射程涵蓋三種 agent**。
    *
    * 不給的話基座會補回它自己那顆，所以要的是「每一處都有一顆同名、只有 `wrapModelCall` 的」。
    * 只看 root 的話，「空殼沒發給子代理」這個錯寫法照樣綠——行為上也量不出來，基座那顆的
@@ -1678,7 +1676,7 @@ describe('摘要器打底', () => {
  * 設定，而 `state` 本來就逐 thread、逐 agent 各一份。
  *
  * 二、**`false` 之後 stack 裡留下的東西不同**。摘要那格的 `false` 留一顆同名空殼，因為
- * 不留的話基座會補回它自己那顆（#446）；這格的 `false` 是**什麼都不留**——基座沒有這種
+ * 不留的話基座會補回它自己那顆；這格的 `false` 是**什麼都不留**——基座沒有這種
  * middleware。
  */
 describe('提醒器打底', () => {
@@ -1803,7 +1801,7 @@ describe('提醒器打底', () => {
 });
 
 /**
- * 提醒器的設定**從部署設定的條目來**（[#456](https://github.com/DemianLi/nexus-agent/issues/456)）。
+ * 提醒器的設定**從部署設定的條目來**。
  *
  * 這一組釘的是 {@link repeatReminderDisposition} 那四態，而**第 3 與第 4 態分得開才是整張
  * 卡的關鍵**：兩者在 `services.get()` 眼中一模一樣（都是 `undefined`），正確答案卻相反。
@@ -1892,7 +1890,7 @@ describe('提醒器的設定從條目來', () => {
 });
 
 /**
- * `useWithBackend`：要 backend 才建得出來的 plugin middleware（[#388](https://github.com/DemianLi/nexus-agent/issues/388)）。
+ * `useWithBackend`：要 backend 才建得出來的 plugin middleware。
  *
  * plugin 的 `apply` 看不到折出來的 backend，所以這一種的建構點在 fold。三件事在這裡釘住：
  * 拿到的是**折完的**那一個、root 與子代理拿到**同一份實例**、**沒有 backend 時工廠一次都不呼叫**。
@@ -1968,7 +1966,7 @@ describe('useWithBackend', () => {
 });
 
 /**
- * `fs` 服務：工具拿 backend 的那一格（[#694](https://github.com/DemianLi/nexus-agent/issues/694)）。
+ * `fs` 服務：工具拿 backend 的那一格。
  *
  * 組裝點在 `apply` 裡先提供一格，fold 折完填進去。要釘的是**填的是折出來的那一個**：產品組裝今天零個
  * `backend.mount()`，折出來的就是兜底那個，所以填成兜底那個的突變在 harness 那側一條都不會紅，只有這裡的
@@ -2020,7 +2018,7 @@ describe('fs 服務', () => {
     expect(marker(fs.backend())).toBe('own');
   });
 
-  // 工作區事實與 plugin 掛的路由前綴（#1469）：在 fold 填 backend 的同一處算，消費者只從這一格把手讀。
+  // 工作區事實與 plugin 掛的路由前綴：在 fold 填 backend 的同一處算，消費者只從這一格把手讀。
   it('hasWorkspace：fold 之前是 false；有能力的組裝 fold 之後是 true；沒有能力是 false（逐條組裝各自的）', async () => {
     const withWorkspace = createFsService();
     const without = createFsService();
@@ -2034,7 +2032,7 @@ describe('fs 服務', () => {
     expect(without.hasWorkspace()).toBe(false);
   });
 
-  // 可寫根逐條 thread（#1774）：跟 hasWorkspace 同一處算，值是這一次組裝的 host 服務 `workspaceRoot`。
+  // 可寫根逐條 thread：跟 hasWorkspace 同一處算，值是這一次組裝的 host 服務 `workspaceRoot`。
   it('workspaceRoot()：fold 之前是 undefined；每次組裝讀自己的 host 服務（A 是 /x、B 是 /y）；沒有圍堵是 undefined', async () => {
     const a = createFsService();
     const b = createFsService();
@@ -2048,7 +2046,7 @@ describe('fs 服務', () => {
     expect(none.workspaceRoot()).toBeUndefined();
   });
 
-  // 唯讀共用區前綴（#1775）：跟 workspaceRoot 同一處算，值是這一次組裝的 host 服務 `sharedWorkspace`；與有沒有圍堵無關。
+  // 唯讀共用區前綴：跟 workspaceRoot 同一處算，值是這一次組裝的 host 服務 `sharedWorkspace`；與有沒有圍堵無關。
   it('sharedWorkspacePrefix()：fold 之前是 undefined；每次組裝讀自己的 host 服務；沒提供是 undefined；沒有根也照樣有', async () => {
     const withShared = createFsService();
     const withoutShared = createFsService();
@@ -2285,7 +2283,7 @@ describe('用量記錄器的條目', () => {
   });
 });
 
-/** 耐久檢查點（#599）：兩態，同用量記錄器少了組裝點旗標那一態。 */
+/** 耐久檢查點：兩態，同用量記錄器少了組裝點旗標那一態。 */
 describe('耐久檢查點打底', () => {
   /** 同用量記錄器那組：一個宣告的 subagent，外加基座自己補的 general-purpose。 */
   async function foldBare(plugins: PluginEntry[]) {
@@ -2496,7 +2494,7 @@ describe('摘要的設定從條目來', () => {
   });
 
   /**
-   * 舊設定裡還寫著 `keep` 的，載入就要有看得懂的錯誤（#1374）：schema 若只是 strictObject 的「不認得的欄位」，
+   * 舊設定裡還寫著 `keep` 的，載入就要有看得懂的錯誤：schema 若只是 strictObject 的「不認得的欄位」，
    * 讀的人看不出要改成什麼；靜靜忽略則更糟——以為保留量還是自己設的那個。
    */
   it('條目裡還寫著舊的 keep：載入期就失敗，訊息說得出要改成 retainRatio 或 retainTokens', async () => {
@@ -2606,7 +2604,7 @@ describe('同名的一開一關：開著的那一列不被關掉', () => {
 });
 
 /**
- * **root 與每個子代理的 middleware 疊對齊**（#664 的通用斷言）。
+ * **root 與每個子代理的 middleware 疊對齊**。
  *
  * 新增一顆 core middleware 時，只補 root 那一份、子代理漏掉，上面那十三條全名單**不會紅**：
  * 子代理那六條比的是 `foldSubAgents` 的實際輸出對手寫的期望值，兩邊都沒動，照樣綠。
@@ -2638,7 +2636,7 @@ describe('root 與每個子代理的 middleware 疊對齊', () => {
   ]);
   /**
    * 同名但是另一顆，子代理之間共用一顆：`tools/pre-execute` 的生產者，子代理那一份的外層 core 段帶工具過濾。
-   * 前景子代理的核准閘門跟 root 同一顆（#328 第 1 項）；背景圖的 `policy-never` 那顆在編圖時換上，不在 fold 的產物裡。
+   * 前景子代理的核准閘門跟 root 同一顆；背景圖的 `policy-never` 那顆在編圖時換上，不在 fold 的產物裡。
    */
   const OTHER_INSTANCE = new Set<string>([TOOL_PRE_EXECUTE_MIDDLEWARE_NAME]);
 

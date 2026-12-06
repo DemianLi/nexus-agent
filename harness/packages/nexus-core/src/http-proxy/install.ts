@@ -1,5 +1,5 @@
 /**
- * 代理的安裝：傳輸這一半（[#746](https://github.com/DemianLi/nexus-agent/issues/746)）。它擁有 undici 的全域派送器，
+ * 代理的安裝：傳輸這一半。它擁有 undici 的全域派送器，
  * 以及「哪份政策正在生效」的行程層紀錄。
  *
  * 照 dsh 的 `packages/util/http-proxy/src/install.ts`（`477b4f4`）。**不是外掛**：一個行程只有一個答案，

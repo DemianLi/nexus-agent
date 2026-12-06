@@ -1,5 +1,5 @@
 /**
- * 檔案工具描述的換法（[#1563](https://github.com/DemianLi/nexus-agent/issues/1563)、[#3515](https://github.com/DemianLi/nexus-agent/issues/3515)）。
+ * 檔案工具描述的換法。
  * 掛進整個 agent、模型實際收到什麼，在 `harness/apps/harness/src/observation.test.ts`、`read-limits-openai.test.ts` 與 `assembly-parity.test.ts`。
  */
 

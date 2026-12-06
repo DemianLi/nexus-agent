@@ -5,13 +5,12 @@
  * pnpm --filter @nexus/harness run cli --patch src/cli-session-participant.patch.yml "回聲一下"
  * ```
  *
- * **它是一顆 plugin，不是一份清單**（[#455](https://github.com/DemianLi/nexus-agent/issues/455)）：
- * 旁邊那份 patch 檔把它 `insert` 到出貨清單上。echo 本來就在出貨清單裡，所以這裡不再自己
- * 列一份。
+ * **它是一顆 plugin，不是一份清單**：
+ * 旁邊那份 patch 檔把它 `insert` 到出貨清單上。echo 本來就在出貨清單裡，所以這裡不另列一份。
  *
  * **它證的是 CLI 那條路真的接了 `sessions` 通道**，而不是「goal 域算得對」（那件事在
  * `@nexus/plugin-goal` 自己的測試裡）。`createCliAgent` 那一層只證明 `attachSession`
- * 轉得下去，證不了 `runCli` 真的呼叫它——[#126](https://github.com/DemianLi/nexus-agent/issues/126)。
+ * 轉得下去，證不了 `runCli` 真的呼叫它。
  *
  * 觀測點是 `subject.notify`：宿主把那句話原樣印在啟動訊息裡。它印得出目標的敘述，就代表參與者
  * 裝上了、寫得動那份日誌、而且寫完當場讀得回來。

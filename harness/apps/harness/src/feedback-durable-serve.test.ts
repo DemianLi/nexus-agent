@@ -1,5 +1,5 @@
 /**
- * 評分要等落盤（[#1606](https://github.com/DemianLi/nexus-agent/issues/1606)）的 serve 那一半：驗收 D、E。真的 `runServe`（腳本模型）、
+ * 評分要等落盤的 serve 那一半：驗收 D、E。真的 `runServe`（腳本模型）、
  * 真的 wire client，指名用的是折疊器折出來的 `AiEntry.messageId`。樹那一側的 A、B、C 在 `feedback-durability.test.ts`。
  *
  * - **E（落盤開著）**：put 回 ok，list 讀得到。入口沒把 store 交給樹（`bindDurableStore`）或樹上沒掛 `session-durability` 那一列時，

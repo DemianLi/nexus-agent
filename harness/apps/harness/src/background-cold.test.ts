@@ -1,5 +1,5 @@
 /**
- * 背景子代理的冷復活（[#1271](https://github.com/DemianLi/nexus-agent/issues/1271)）：載體這一層。
+ * 背景子代理的冷復活：載體這一層。
  *
  * 用**記憶體裡的假存放處**（`ColdChildStore`）把「重啟之前派出的」湊出來：root 日誌上有 `subagent/catalog`，子日誌上有
  * `subagent/descriptor`。這一檔問的是 host 怎麼用存放處——什麼時候讀、什麼時候接、名額在哪裡佔、失敗時租約放不放。
@@ -321,7 +321,7 @@ describe('叫醒：送話才接回來', () => {
     await m.host.control.sendFromUser('bg-1', '丙');
     await m.host.idle();
     expect(m.calls.resume).toEqual([`${ROOT}/bg-1`]);
-    // 三句話都投遞了；先後是載體既有的排程規矩（沒領走的插話退回時排在前面），不是這一張的事，所以不比順序。
+    // 三句話都投遞了；先後是載體的排程規矩（沒領走的插話退回時排在前面），這裡不比順序。
     expect([...m.worker.seen].sort()).toEqual(['丙', '乙', '甲']);
     await m.host.close();
   });

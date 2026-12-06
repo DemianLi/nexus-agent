@@ -1,10 +1,10 @@
 /**
- * **收尾時間窗內，會開新一輪的命令回 `server_closing`**——[#1787](https://github.com/DemianLi/nexus-agent/issues/1787) 第 3 點。
+ * **收尾時間窗內，會開新一輪的命令回 `server_closing`**。
  *
  * 真的 `createWireHandler`＋wire client＋假 agent（數「上游被打幾次」＝假 agent 的 `streamEvents` 被叫幾次）。時間窗在 `serve-run.ts` 的
  * `close()` 開始時由 `handler.stopAdmission()` 打開，這一檔直接叫它；`serve-run.ts` 那條線在 `serve-ops-endpoints.test.ts`。
  *
- * 突變（各自單獨做，做完還原，結果記在 PR）：
+ * 突變（各自單獨做）：
  *
  * 1. `run.start` 熱 thread 的 `if (admissionStopped) return serverClosing(…)` 拿掉 → 「已開的 thread」「去重排在拒絕之前」紅。
  * 2. 冷 thread 的那道（`!threads.has(threadId)`）移到 `threadOrError` 之後 → 「冷 thread」紅（`createAgent` 計數 1）。

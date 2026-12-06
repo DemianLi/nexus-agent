@@ -1,5 +1,5 @@
 /**
- * 記憶體量具（[#1490](https://github.com/DemianLi/nexus-agent/issues/1490)）的單元測試：三個來源各自讀、讀不到明說、
+ * 記憶體量具的單元測試：三個來源各自讀、讀不到明說、
  * 一行日誌的形狀、計時器的行為。接線（serve 真的起量具）在 `serve-memory-gauge.test.ts`。
  */
 
@@ -489,7 +489,7 @@ describe('計時器', () => {
     gauge.stop();
   });
 
-  /** `onReading` 回的警告：有給 `warn` 就走 `warn`（讀數行仍走 `log`）；沒給就退回 `log`，行不變（#1534）。 */
+  /** `onReading` 回的警告：有給 `warn` 就走 `warn`（讀數行仍走 `log`）；沒給就退回 `log`，行不變。 */
   it('onReading 的警告：給了 warn 走 warn、讀數走 log；沒給就一起走 log', async () => {
     vi.useFakeTimers();
     const split = { info: [] as string[], warn: [] as string[] };

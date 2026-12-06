@@ -1,5 +1,5 @@
 /**
- * 切回以前的 thread，畫面照日誌重播（[#306](https://github.com/DemianLi/nexus-agent/issues/306) 的畫面那一刀），
+ * 切回以前的 thread，畫面照日誌重播，
  * 對著真的 server 走一次產品路徑：開下行 → 拿歷史 → 折 → 再說一句。
  *
  * **判準是折出來的畫面**，而最要緊的那一條是「之後的即時回覆畫得出來」：歷史帶了耐久 seq 的話，傳輸 seq 從 0 起的
@@ -164,7 +164,7 @@ describe('切回以前的 thread，畫面照日誌重播', () => {
           expect.objectContaining({ method: 'custom' }),
         ],
         firstSeq: 0,
-        // 日誌上只有接上時釘進去的核准政策起始值（`approval/policy`，#437）一顆，它不產生任何畫面上的 frame。
+        // 日誌上只有接上時釘進去的核准政策起始值（`approval/policy`）一顆，它不產生任何畫面上的 frame。
         throughSeq: 0,
         hasMore: false,
         legacy: false,
@@ -206,7 +206,7 @@ describe('停在核准點的 thread', () => {
   }
 
   /**
-   * 停在閘門上的名字也只有 pump 知道（#317）：handler 沒交進來的話，這張卡會是「等你回答」。
+   * 停在閘門上的名字也只有 pump 知道：handler 沒交進來的話，這張卡會是「等你回答」。
    */
   it('同一個行程裡切回去：那張卡跟即時一樣是「執行中」，畫面停在忙著', async () => {
     const server = await start(['--patch', OPTIONAL_ROWS_PATCH, '--patch', APPROVAL]);
@@ -335,7 +335,7 @@ describe('GET /threads/:id/history 的載體與協定層', () => {
 });
 
 /**
- * **軟上限撐破時 server 真的講得出話**（[#479](https://github.com/DemianLi/nexus-agent/issues/479)）。
+ * **軟上限撐破時 server 真的講得出話**。
  *
  * `historyPage` 那一層的判斷由 `conversation-history.test.ts` 釘著；這裡釘的是**接線**：route 有沒有
  * 把回呼接到 `createWireHandler` 的 `warn` 上。兩條線任何一條斷掉，那件事就完全看不見——回應照樣 200、
@@ -343,11 +343,10 @@ describe('GET /threads/:id/history 的載體與協定層', () => {
  */
 describe('一頁撐破位元組上限時，server 講一聲', () => {
   /**
-   * 幾則工具結果才撐得破一頁。170 × 50000 = 8.5 MB > 8 MB。seed 只帶文字、不帶 `meta`；文字自
-   * [#736](https://github.com/DemianLi/nexus-agent/issues/736) 起原樣上線，所以撐不撐得破只看 seed 自己的長度。
+   * 幾則工具結果才撐得破一頁。170 × 50000 = 8.5 MB > 8 MB。seed 只帶文字、不帶 `meta`；文字原樣
+   * 上線，所以撐不撐得破只看 seed 自己的長度。
    */
   const OVERSIZED_CALLS = 170;
-  /** 每則結果的位元組數。 */
   const OVERSIZED_BODY_BYTES = 50_000;
 
   function oversizedSeed(): SessionEvent[] {
@@ -397,10 +396,7 @@ describe('一頁撐破位元組上限時，server 講一聲', () => {
   });
 
   /**
-   * **這條的前提是 seed 夠大。**
-   *
-   * #538 到 #736 之間，每則文字在傳輸上截到 `tool-text` 那一格，這條前提因此綁著那一格的預設值。#736 拿掉
-   * 傳輸截斷之後，文字原樣上線，前提只剩 seed 自己的長度——**哪天有人把 seed 改小到不再超標，這裡當場紅**，
+   * **這條的前提是 seed 夠大。** 哪天有人把 seed 改小到不再超標，這裡當場紅，
    * 而不是讓下面那條變成一條什麼都沒測的綠燈。
    */
   it('前提：170 則各 50000 位元組的結果確實撐得破一頁', () => {
@@ -412,15 +408,14 @@ describe('一頁撐破位元組上限時，server 講一聲', () => {
   });
 
   /**
-   * **`createWireHandler` 真的把那一格轉給重播那條**（[#538](https://github.com/DemianLi/nexus-agent/issues/538)）。
+   * **`createWireHandler` 真的把那一格轉給重播那條**。
    *
    * `tool-card-from-log.test.ts` 那條驗的是 `ThreadPump` 與 `historyFrames` 收得到上限，但它
    * **直接建 pump**——handler 忘了把設定往下傳的話，那一條照樣綠。這一條走的是真的 route，
    * 所以釘的是 `createWireHandler` 裡那兩個轉發點。
    *
-   * 兩臂：同一份 seed、同一條 route，只差 handler 收到的那一格。**量的是 `meta`**：結果文字自
-   * [#736](https://github.com/DemianLi/nexus-agent/issues/736) 起不歸這一格管（兩臂都原樣），這一格今天在重播那條上
-   * 管的是 `meta`（與壓縮摘要）。
+   * 兩臂：同一份 seed、同一條 route，只差 handler 收到的那一格。**量的是 `meta`**：結果文字不歸這一格管
+   * （兩臂都原樣），這一格在重播那條上管的是 `meta`（與壓縮摘要）。
    */
   it('handler 收到的上限真的走到重播那條路上', async () => {
     const long = 'x'.repeat(2_000);
@@ -460,9 +455,7 @@ describe('一頁撐破位元組上限時，server 講一聲', () => {
           }),
         );
         expect(response.status).toBe(200);
-        // **判準不挑 frame 的內部欄位**：整頁序列化之後那段文字在不在。第一版挑了
-        // `params.data.text`，猜錯欄位名、當場紅；換成這個之後，frame 的形狀哪天變了，
-        // 這一條仍然問得出同一件事。
+        // **判準不挑 frame 的內部欄位**：整頁序列化之後那段文字在不在，frame 的形狀變了也問得出同一件事。
         return JSON.stringify((await response.json()) as unknown);
       } finally {
         await handler.close();
@@ -476,7 +469,7 @@ describe('一頁撐破位元組上限時，server 講一聲', () => {
     const capped = await textFor({ maxBytes: 300 });
     expect(capped).not.toContain(longPath);
     expect(capped).toContain('/keep');
-    // 文字兩臂都原樣（#736）。
+    // 文字兩臂都原樣。
     expect(bare).toContain(long);
     expect(capped).toContain(long);
   });

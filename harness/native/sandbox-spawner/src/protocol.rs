@@ -23,7 +23,6 @@ pub struct Spawn {
     pub mode: Mode,
     /// 第 i 位元是 1：fd i 接 Node 連進來的那條連線；是 0：接 `/dev/null`。
     pub pipes: u8,
-    /// 子行程的工作目錄。
     pub cwd: Vec<u8>,
     /// 讀得到（含執行）的根。spawner 不帶固定清單，由 Node 決定。
     pub readable: Vec<Vec<u8>>,
@@ -50,7 +49,7 @@ pub enum Request {
 pub enum FailKind {
     /// Landlock 不能用（none，而要求不是 `FullAccess`）、設不上，或授權的路徑打不開（不默默縮小授權）：`SANDBOX_UNAVAILABLE`。
     SandboxUnavailable = 1,
-    /// 工作目錄不存在或進不去。跟沙箱無關，要另外說（#1945）。
+    /// 工作目錄不存在或進不去。跟沙箱無關，要另外說。
     StartDir = 2,
     /// execve 失敗，`errno` 帶原因（找不到、沒有執行權限、格式不對……）。
     Exec = 3,

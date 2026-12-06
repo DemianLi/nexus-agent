@@ -1,6 +1,5 @@
 /**
- * 摘要訊息的本文：凍結的索引條目在前、一份可變的現況在後
- * （[#2776](https://github.com/DemianLi/nexus-agent/issues/2776)）。
+ * 摘要訊息的本文：凍結的索引條目在前、一份可變的現況在後。
  *
  * ```
  * <index>
@@ -104,7 +103,6 @@ const POINTER_ONLY = /^\[#\d+ messages \d+-\d+\]$/;
 
 /**
  * @param text - 摘要本文（不含前言與 `<summary>` 包法）。
- * @returns 索引與現況。
  */
 export function parseSummaryHead(text: string): SummaryHead {
   const split = text.indexOf(INDEX_TO_STATE);
@@ -123,9 +121,6 @@ export function parseSummaryHead(text: string): SummaryHead {
 
 /**
  * @param previousIndexText - 上一份的 `<index>` 內文，原樣抄。
- * @param entry - 這次的新條目。
- * @param state - 新的現況。
- * @returns 摘要本文。
  */
 export function composeSummaryHead(
   previousIndexText: string,
@@ -140,7 +135,6 @@ export function composeSummaryHead(
 }
 
 /**
- * @param entry - 條目。
  * @returns 條目在 `<index>` 裡的文字：指標一行，接模型寫的那幾格。
  */
 export function renderSummaryEntry(entry: SummaryEntry): string {
@@ -164,7 +158,6 @@ const hasStructuralTag = (text: string): boolean =>
  * 把模型對 {@link SUMMARY_ENTRY_INSTRUCTION} 的回覆讀成條目。認不得的行、超過上限、帶會破壞頭一則切分的標籤（`<index>`、`<state>`、`<summary>` 與它們的結束標籤）都算不成立，
  * **不截斷**：截斷的錨點是錯的錨點。「- 」行要在 `Anchors`／`Supersedes` 之前，這兩種行各至多一行。
  *
- * @param text - 模型的回覆。
  * @param earlierEntries - 已經有幾筆條目；`Supersedes` 後面不是 `#數字`、或序號超出範圍時丟掉那一行，其餘照留。
  * @returns 條目內文；不成立回 `undefined`。
  */

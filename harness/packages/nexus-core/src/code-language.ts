@@ -1,5 +1,5 @@
 /**
- * 讀檔 meta 的 `lang`：由副檔名推語法上色的提示（[#617](https://github.com/DemianLi/nexus-agent/issues/617) 決定 3）。
+ * 讀檔 meta 的 `lang`：由副檔名推語法上色的提示。
  *
  * **逐字照抄 dsh 的 `@deepseek-ai/dsh-util-code-language`**（`packages/util/code-language/src/index.ts`，`477b4f4`），
  * 只留讀檔要用的 `readLangHintForPath` 與它讀的四張表；web 的預覽用的 `languageForPath`、

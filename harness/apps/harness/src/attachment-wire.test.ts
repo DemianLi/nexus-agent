@@ -1,5 +1,5 @@
 /**
- * **帶附件的訊息走完產品路徑**（[#732](https://github.com/DemianLi/nexus-agent/issues/732) 第二刀：接線）。
+ * **帶附件的訊息走完產品路徑**。
  *
  * 真的 `createWireHandler`＋真的 wire client＋真的 `createNexusAgent`（`ThreadPump`、檢查點）＋**真的 `ChatOpenAI`**
  * （`createLiveModel`，對手方是本機的假 Chat Completions 端點）。`ScriptedChatModel` 驗不到這一層：它不經過請求轉換，
@@ -318,7 +318,7 @@ describe('內嵌的圖', () => {
       const user = requests[0]!.messages.find((m) => m.role === 'user')!;
       const blocks = user.content as { type: string; text?: string; image_url?: { url: string } }[];
       expect(blocks.map((b) => b.type)).toEqual(['text', 'image_url', 'text']);
-      // 圖前面一行把手（#1566）：名字與存下來的 attachmentId、寬高從位元組認的。
+      // 圖前面一行把手：名字與存下來的 attachmentId、寬高從位元組認的。
       const digest = createHash('sha256').update(Buffer.from(PNG_7X5, 'base64')).digest('hex');
       expect(blocks[0]!.text).toBe(
         `Image "s.png" (sha256:${digest}); request preview 7x5px. It may be resized or re-encoded; source dimensions, format, and byte size may differ.`,

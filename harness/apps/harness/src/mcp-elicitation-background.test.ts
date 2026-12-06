@@ -1,8 +1,8 @@
 /**
- * 背景子代理被 MCP server 反問（[#1098](https://github.com/DemianLi/nexus-agent/issues/1098)）：背後沒有人，一律回絕。
+ * 背景子代理被 MCP server 反問：背後沒有人，一律回絕。
  *
- * 走產品的線：真的組裝、真的 `createWireHandler`、新協議 stdio server、假模型。背景子代理的串流以前只抽乾、不看中斷——
- * 反問會讓它停在一顆沒人會答的中斷上；現在它收到 `decline`，工具照常回傳，子代理繼續做完、主對話被叫醒。
+ * 走產品的線：真的組裝、真的 `createWireHandler`、新協議 stdio server、假模型。背景子代理收到 `decline`，工具照常回傳，
+ * 子代理繼續做完、主對話被叫醒，不會停在一顆沒人會答的中斷上。
  */
 
 import { fileURLToPath } from 'node:url';
@@ -75,7 +75,7 @@ it('背景子代理的工具被反問：系統回絕、工具照常回傳、子�
       worker,
       ...(await mcpRows({
         serverName: 'srv',
-        // 量的不是核准：這台的工具都不問（#1622 起沒寫 approval 就整台都問）。
+        // 量的不是核准：這台的工具都不問（沒寫 approval 就整台都問）。
         approval: { default: 'allow' },
         connection: stdioConnection(SERVER),
       })),

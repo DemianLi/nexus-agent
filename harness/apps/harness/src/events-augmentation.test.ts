@@ -1,9 +1,9 @@
 /**
- * 跨套件擴充事件表（[#1217](https://github.com/DemianLi/nexus-agent/issues/1217)，S0）：插件只相依 `@nexus/core`，用
+ * 跨套件擴充事件表：插件只相依 `@nexus/core`，用
  * `declare module '@nexus/core' { interface Events { … } }` 加自己的事件，宿主 import 到那個檔案就能 `on`、`waterfall`。
  *
- * **這條的價值在 `typecheck`，不在 vitest 的綠。** 草稿 §4-2 寫「在 pnpm 隔離下可不可行沒驗過」；2026-10-09 實測可行
- * （core、插件套件、harness 三處 `tsc` 都過；名字打錯、參數型別錯會紅；沒 import 增補檔則宿主紅），這個檔案把它釘成正式測試：
+ * **這條的價值在 `typecheck`，不在 vitest 的綠。** 在 pnpm 隔離下跨套件擴充可行
+ * （core、插件套件、harness 三處 `tsc` 都過；名字打錯、參數型別錯會紅；沒 import 增補檔則宿主紅）：
  * 下面每一個 `@ts-expect-error` 在被擋的那一刻必須真的出錯，否則 `typecheck` 本身就紅（未使用的 expect-error）。
  *
  * 這裡的宣告用 `test/` 前綴，且在 `*.test.ts` 裡，所以不算事件表的一部分（`event-table-scan.ts` 只掃產品碼）。

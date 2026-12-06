@@ -1,5 +1,5 @@
 /**
- * 宣告 `children: true` 的投影單元，也折子代理自己的日誌（[#1028](https://github.com/DemianLi/nexus-agent/issues/1028) 的通道）。
+ * 宣告 `children: true` 的投影單元，也折子代理自己的日誌。
  *
  * **全走產品組裝**：`createNexusAgent`＋腳本模型＋`createWireHandler`＋JSONL 落盤。兩顆單元都數 `tool/call`：
  * `child-calls` 宣告 `children`，`root-calls` 沒宣告——對照出「預設只折 root」。

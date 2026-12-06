@@ -1,5 +1,5 @@
 /**
- * **引用別的會話的預算，從 wire 進來走完 pump**（[#1573](https://github.com/DemianLi/nexus-agent/issues/1573) N0862 驗收 A、B、F 與接線紅燈）。
+ * **引用別的會話的預算，從 wire 進來走完 pump**。
  *
  * `session-reference-budget.test.ts` 量的是公式與 `nextContextWindow`；那種測法拿掉 `wire-handler.ts` 在 `new ThreadPump` 那一處交出
  * `referencePolicy` 的那一行也照樣綠（機制測試自己傳選項，不經組裝）。這一檔用真的 `createWireHandler`＋真的 wire client＋真的

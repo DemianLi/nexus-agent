@@ -89,7 +89,6 @@ export function gateRuleSetOf(listener: PreToolListener): ToolGateRuleSet | unde
  * 把一位規則閘門變成核准 waterfall 上的一位 listener，跟函式閘門排在同一條鏈上。
  *
  * @param set - 這一位的規則；在這裡驗形狀並複製一份。
- * @param ownerOf - 工具名查得到的登記插件名。
  * @throws {TypeError} 規則的形狀不對。
  */
 export function gateRulesListener(

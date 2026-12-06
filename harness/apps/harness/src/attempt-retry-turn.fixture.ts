@@ -92,7 +92,6 @@ export interface RetryTurnOptions {
   readonly streamRetry?: StreamRetryOptions;
 }
 
-/** 重試預算：兩次、退避 20ms。 */
 export const RETRY_BUDGET = { maxRetries: 2, initialDelayMs: 20 } as const;
 
 /** 跑一輪，交回日誌（root 與子代理）、線上 frame、`submit` 拋出的東西與端點被打的次數。 */

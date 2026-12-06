@@ -1,9 +1,8 @@
 /**
- * 工作區指令進不進得了模型——[#388](https://github.com/DemianLi/nexus-agent/issues/388) 的驗收。
+ * 工作區指令進不進得了模型。
  *
- * **每一條都用出貨清單，一個 plugin 都不自己傳。** 這是這張卡存在的原因：`memory.test.ts`
- * 綠著，是因為每一條都自己把 plugin 傳進去，而產品路徑上（走出貨清單的 CLI 與 serve）那顆
- * 根本沒掛。判準是零設定的組裝看到什麼，不是「掛上去之後會怎樣」。
+ * **每一條都用出貨清單，一個 plugin 都不自己傳。** 判準是零設定的組裝（走出貨清單的 CLI 與 serve）
+ * 看到什麼，不是「掛上去之後會怎樣」。
  *
  * **零憑證、零外部連線**：模型是 `ScriptedChatModel`。
  */
@@ -93,7 +92,7 @@ interface RunOptions {
   };
   /** 送幾句話。預設一句。 */
   readonly submits?: readonly string[];
-  /** 留著出貨的 `time-context` 那一列（#1625）。預設關掉，這一檔問的是工作區指令；只有「畫面上看不到」那組要它在。 */
+  /** 留著出貨的 `time-context` 那一列。預設關掉，這一檔問的是工作區指令；只有「畫面上看不到」那組要它在。 */
   readonly timeContext?: boolean;
   /**
    * 加在出貨清單**後面**的 plugin。
@@ -221,7 +220,7 @@ describe('產品路徑上的出貨清單就看得到工作區指令', () => {
     try {
       const first = found.prompts[0] ?? [];
       expect(baselines(first)).toHaveLength(0);
-      // 翻面寫的那一半：`@nexus/plugin-memory` 不在預設清單上，所以那段寫入指示一個字都不該出現。
+      // `@nexus/plugin-memory` 不在預設清單上，所以那段寫入指示一個字都不該出現。
       expect(systemText(first)).not.toContain('<memory_guidelines>');
       expect(systemText(first)).not.toContain('memory_guidelines');
     } finally {
@@ -359,7 +358,7 @@ describe('畫面上看不到它', () => {
   }, 20000);
 
   /**
-   * 時間讀數（#1625）同一個道理：它是給模型看的，不是誰講的話，同樣經 `agent/pre-step` 注進來、日誌記成 `source.plugin` 的 `user/message`。
+   * 時間讀數同一個道理：它是給模型看的，不是誰講的話，同樣經 `agent/pre-step` 注進來、日誌記成 `source.plugin` 的 `user/message`。
    * 沒有工作區也要有（讀數不依賴 AGENTS.md）。
    */
   it('時間讀數即時 frame 也一個字都沒有', async () => {
@@ -383,8 +382,8 @@ describe('畫面上看不到它', () => {
   }, 20000);
 
   /**
-   * **同一個病，更早就在了。** 擋它的護欄（`thread-pump.ts` 的 `#injectedMessages`）擋的是「圖裡注進來的
-   * human 訊息」整類，不是工作區指令一種——重複提醒（#147／#305）走 `beforeModel` 注入，2026-09-18 實測
+   * 護欄（`thread-pump.ts` 的 `#injectedMessages`）擋的是「圖裡注進來的
+   * human 訊息」整類，不是工作區指令一種——重複提醒走 `beforeModel` 注入，2026-09-18 實測
    * 在這條線上一樣會變成一顆使用者泡泡。這一條把它一起釘住，免得哪天護欄窄化成只認基線。
    */
   it('重複提醒也一樣不上線——護欄擋的是整類，不是這一顆 plugin', async () => {
@@ -423,9 +422,9 @@ function isSummary(message: BaseMessage): boolean {
 }
 
 /**
- * **摘要之後（[#397](https://github.com/DemianLi/nexus-agent/issues/397)）。** 摘要器不改寫
- * `state.messages`，只在組裝的切點表記一個切點（#2416），每次模型呼叫現組 `[summary, ...messages.slice(cutoffIndex)]`。所以舊基線還在 state 裡、模型卻看不到；v0.4.30 的去重看
- * `state.messages`，說「有」，於是整條 thread 再也補不回來（實測：第二句話 14 次呼叫全是 0 則）。
+ * **摘要之後。** 摘要器不改寫
+ * `state.messages`，只在組裝的切點表記一個切點，每次模型呼叫現組 `[summary, ...messages.slice(cutoffIndex)]`。所以舊基線還在 state 裡、模型卻看不到；去重若看
+ * `state.messages`，會說「有」，於是整條 thread 再也補不回來。
  *
  * 一場跑三句話，每一句都跑到迴圈上限，摘要每一句都發生好幾次。**要三句**：第二句補回來的那一則，第二句自己
  * 就會再被切掉；第三句要再補一次——判準若寫成一次性的旗標或只看第一次的切點，只有第三句會紅。
@@ -484,7 +483,7 @@ describe('摘要之後下一句話把基線補回來', () => {
    * **切點是 `state.messages` 的索引**：判準拿切點表上的切點去切 state 的訊息串，所以模型在摘要之後看到的，必須就是
    * state 從日誌上記下的切點起的那一串。最後一次 agent 呼叫的 prompt 逐則比 id。
    *
-   * 宿主與摘要器拿同一張切點表（#2416）由上面那條負責：宿主要是拿到空的表，舊基線還在 state 裡，就不會補。
+   * 宿主與摘要器拿同一張切點表由上面那條負責：宿主要是拿到空的表，舊基線還在 state 裡，就不會補。
    */
   it('切點是 state.messages 的索引：摘要之後看到的是 state 從記下的切點起的那一串', () => {
     const last = found.prompts.filter(isAgentCall).at(-1) ?? [];
@@ -680,10 +679,10 @@ describe('背景子代理摘要之後，下一輪把基線補回來', () => {
 
 /**
  * **摘要沒有把私有鍵推上輸出通道。** `summarization.test.ts` 那條「回傳值只有 `files` 與 `messages`」量的組裝沒有這顆
- * plugin；這一條在出貨清單＋`--workspace`、而且摘要真的發生過的組裝上再量一次。切點在組裝的切點表（#2416），
+ * plugin；這一條在出貨清單＋`--workspace`、而且摘要真的發生過的組裝上再量一次。切點在組裝的切點表，
  * graph state 上也不該有摘要的私有欄位。
  *
- * **`skillsMetadata` 是例外，而且只有它**（[#440](https://github.com/DemianLi/nexus-agent/issues/440)）：出貨清單掛了
+ * **`skillsMetadata` 是例外，而且只有它**：出貨清單掛了
  * skills 之後，基座的 skills 狀態 channel 是公開的、帶預設值 `[]`，掛了就出現在回傳值裡（沒有 skill 時是空陣列，
  * 不影響 system prompt）。要量的是**私有鍵**（`_summarization` 開頭的）沒有外洩，所以其餘一律不准多。
  */

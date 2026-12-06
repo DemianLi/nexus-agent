@@ -1,5 +1,5 @@
 /**
- * serve 的收尾序列：一步失敗，其餘照跑，全部跑完才拋（[#1511](https://github.com/DemianLi/nexus-agent/issues/1511) 驗收 7）。
+ * serve 的收尾序列：一步失敗，其餘照跑，全部跑完才拋。
  *
  * `runServe` 沒有能讓 `handler.close()` 拒絕的接縫，所以這份測試把 `createWireHandler` 與 `createFailureRecorder` 換成**透傳的包裝**：
  * 其餘一律是真的（真的 `runServe`、真的 server），只在 `close()` 上動手腳——包一層讓它拒絕，並記下 `failureRecorder.flush()` 有沒有被叫到。

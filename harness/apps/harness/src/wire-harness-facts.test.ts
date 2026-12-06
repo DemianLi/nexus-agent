@@ -1,5 +1,5 @@
 /**
- * `@nexus/wire` 的 `harness-facts.ts` 跟它的來源釘在一起（[#3147](https://github.com/DemianLi/nexus-agent/issues/3147)）。
+ * `@nexus/wire` 的 `harness-facts.ts` 跟它的來源釘在一起。
  *
  * web 的測試跟 wire 的值比，這一份讓 wire 的值跟來源比。來源改了字，這裡先紅，不會變成 web 靜靜對著舊值綠。
  */

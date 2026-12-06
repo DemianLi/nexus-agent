@@ -1,11 +1,11 @@
 /**
- * 「停了但什麼都沒有」的回覆算一次失敗，交給重試那一層重打（[#1437](https://github.com/DemianLi/nexus-agent/issues/1437)）。
+ * 「停了但什麼都沒有」的回覆算一次失敗，交給重試那一層重打。
  *
  * ## dsh 怎麼做，這裡哪一格對得上
  *
  * dsh 的 `EMPTY_RESPONSE` 在 adapter 那一層產生：一次回應以 stop 收尾、卻沒有任何 content 區塊，就當成
  * `{ code: 'EMPTY_RESPONSE' }` 的失敗，它在預設可重試碼裡（`llm/src/retry-policy.ts:18`），所以一整次重打、
- * 預算用盡才讓這一步失敗。我們的重試迴圈在 {@link ./stream-retry.ts}，**碼決定重不重打**（#1437），所以這裡只要做
+ * 預算用盡才讓這一步失敗。我們的重試迴圈在 {@link ./stream-retry.ts}，**碼決定重不重打**，所以這裡只要做
  * 一件事：看見「stop 但沒有 content」就回報 `EMPTY_RESPONSE` 並拋。
  *
  * ## 為什麼是一顆 middleware，而且排在這個位置
@@ -91,7 +91,6 @@ function blockCarriesContent(block: unknown): boolean {
 /**
  * 這則回覆是不是「stop 但什麼都沒有」。
  *
- * @param message - 模型呼叫回來的那則。
  * @returns 全部條件成立（見檔頭）才是真。
  */
 export function isEmptyStopReply(message: AIMessage): boolean {
@@ -122,7 +121,7 @@ export function createEmptyResponseMiddleware(): AgentMiddleware {
   return withModelCallStep(
     async (rawRequest, handler) => {
       const request = rawRequest as { readonly model?: unknown };
-      // **這裡不標「模型呼叫的失敗」**（#1778）：這一層在 plugin 的 `wrapModelCall` 外面，`catch` 收到的包含插件自己拋的錯。
+      // **這裡不標「模型呼叫的失敗」**：這一層在 plugin 的 `wrapModelCall` 外面，`catch` 收到的包含插件自己拋的錯。
       // 記號由最內層那一顆打，見 {@link ./model-call-failure.ts}。
       const response = await handler(request);
       if (

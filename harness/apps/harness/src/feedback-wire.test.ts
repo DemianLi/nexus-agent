@@ -1,6 +1,5 @@
 /**
- * 評分與評語那一條線（[#278](https://github.com/DemianLi/nexus-agent/issues/278)、
- * [#382](https://github.com/DemianLi/nexus-agent/issues/382)）：真的組裝（core 的核准閘門、
+ * 評分與評語那一條線：真的組裝（core 的核准閘門、
  * `@nexus/plugin-feedback`）、真的 handler、真的 pump、真的折疊器。
  *
  * **指名用的一律是折疊器折出來的 `AiEntry.messageId`**——跟瀏覽器拿到的是同一個值。自己從日誌抄一個
@@ -318,7 +317,7 @@ describe('評一則回覆', () => {
     // 停在核准點不是收尾。
     expect(paused?.turnTail).toBeUndefined();
 
-    // 停在核准點時照樣評得到（#267 的 Q10）：線上指得到任何一則回覆。
+    // 停在核准點時照樣評得到：線上指得到任何一則回覆。
     const early = await wired.client.feedbackPut('t', {
       messageId: messageIdOf(paused),
       rating: 'negative',
@@ -340,7 +339,7 @@ describe('評一則回覆', () => {
       ['做完了。', true],
     ]);
 
-    // 重播出來的同一條 thread：收尾放在同一則上（#382 的 (a)：以前重播會在停下來之前那則也長一個）。
+    // 重播出來的同一條 thread：收尾放在同一則上。
     const replayed = aiEntries(await reloaded(wired.client, 't'), 'root');
     expect(replayed.map((entry) => [entry.text, entry.turnTail, entry.messageId])).toEqual(
       live.map((entry) => [entry.text, entry.turnTail, entry.messageId]),
@@ -488,7 +487,7 @@ describe('查不到的目標', () => {
     await until(session, settled(3));
     const [sub] = aiEntries(session.state, 'subagent');
     expect(sub?.text).toBe('子代理做完了。');
-    // 重播出來人那一則的 key（`history-<seq>`）：它也是 `turn/start` 的 seq，以前的輪判法會收下它。
+    // 重播出來人那一則的 key（`history-<seq>`）：它也是 `turn/start` 的 seq。
     const human = (await reloaded(wired.client, 't')).entries.find(
       (entry) => entry.kind === 'human',
     );

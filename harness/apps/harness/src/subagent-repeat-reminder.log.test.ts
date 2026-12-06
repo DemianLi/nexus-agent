@@ -1,6 +1,5 @@
 /**
- * 子代理的提醒鏈在 `history-source=log` 下讀它自己的日誌沒套摘要的那一串
- * （[#2751](https://github.com/DemianLi/nexus-agent/issues/2751)，[#2362](https://github.com/DemianLi/nexus-agent/issues/2362)），
+ * 子代理的提醒鏈在 `history-source=log` 下讀它自己的日誌沒套摘要的那一串，
  * **真的派前景子代理、兩種 loop 各跑一次**。
  *
  * - 逐字相同：子代理反覆叫同一顆工具，`state` 與 `log` 下子代理每一輪 prompt（含提醒）逐字相同；提醒記進**它自己的**子日誌。
@@ -101,7 +100,7 @@ function project(message: BaseMessage): unknown {
 }
 
 interface Run {
-  /** 每一輪模型收到的 prompt；生摘要的那幾次不算，形狀本來就不同（#2775）。 */
+  /** 每一輪模型收到的 prompt；生摘要的那幾次不算，形狀本來就不同。 */
   readonly prompts: readonly (readonly unknown[])[];
   /** 生摘要的呼叫次數。 */
   readonly summaryCalls: number;
@@ -297,7 +296,7 @@ describe.each(['langgraph', 'native'] as const)('子代理的提醒鏈讀它自�
   });
 
   /**
-   * spawn input 寫不進去（#1665）：子代理那一步失敗，root 收到原錯；寫入恢復之後再派可以成功。
+   * spawn input 寫不進去：子代理那一步失敗，root 收到原錯；寫入恢復之後再派可以成功。
    *
    * 重試是 root 的模型做的：它看到失敗的工具結果，自己再派一個（腳本第二個 `task`）；程式碼層沒有重試。
    * 失敗那一個子代理的日誌留在註冊表裡、沒有事件；它的等著寫登記以那份日誌為鍵，不擋新的子代理（新的有自己的日誌與登記）。

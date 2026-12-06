@@ -1,6 +1,5 @@
 /**
- * **關掉用量記錄器之後，日誌裡真的沒有 `model/usage`**——
- * [#456](https://github.com/DemianLi/nexus-agent/issues/456) 第四刀的行為判準。
+ * **關掉用量記錄器之後，日誌裡真的沒有 `model/usage`**。
  *
  * ## 為什麼這條非在 harness 這一層不可
  *
@@ -35,7 +34,7 @@ function usagesOf(events: readonly SessionEvent[]): ModelUsage[] {
   return events
     .filter((event) => event.type === 'model/usage')
     .map((event) => {
-      // 只取三個數字：`modelCall`（#1021）由 `model-usage.test.ts` 與 core 的 `model-call-identity.test.ts` 釘。
+      // 只取三個數字：`modelCall` 由 `model-usage.test.ts` 與 core 的 `model-call-identity.test.ts` 釘。
       const { inputTokens, outputTokens, totalTokens } = event.data as ModelUsage;
       return { inputTokens, outputTokens, totalTokens };
     });

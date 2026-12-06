@@ -1,10 +1,10 @@
-//! stdio MCP server 的行程與 transport（#2570 D2b-2）：`std::process` 起行程，stdin、stdout 交給 tokio 的非阻塞管線（底下是 `AsyncFd`），
+//! stdio MCP server 的行程與 transport：`std::process` 起行程，stdin、stdout 交給 tokio 的非阻塞管線（底下是 `AsyncFd`），
 //! 讀寫兩端交給 rmcp 的 `AsyncRwTransport`。不加相依、不加 feature：`tokio` 的 `net` 與 rmcp 的 `transport-async-rw` 現成就有。
 //!
 //! - 環境：`env_clear` 之後只放 [`Stdio::env`]（TS 算好的整份），宿主自己的環境一個都不繼承。
 //! - stderr 丟掉（`/dev/null`）：宿主沒有辦法把子行程印的字裡的秘密換掉，也沒有地方好放。
 //! - 行程群組：子行程自成一組（pgid 是它的 pid），**留在宿主的 session 裡**，不自己開 session。收線的訊號送整組，所以 server 啟動的子孫（`npx` 底下的 `node`）跟著收；查不到領頭狀態時只殺領頭，不對 pgid 送訊號。子孫自己再 `setsid` 或換組的收不到。
-//!   不自成 session 的原因：宿主死了（崩潰、被殺）時沒有人替它跑這裡的收線，監督行程把宿主放成自己 session 的 session 長，宿主結束時掃同一個 session 把底下的行程都收掉；子行程自己開了 session 就不在那裡面了（#2920）。
+//!   不自成 session 的原因：宿主死了（崩潰、被殺）時沒有人替它跑這裡的收線，監督行程把宿主放成自己 session 的 session 長，宿主結束時掃同一個 session 把底下的行程都收掉；子行程自己開了 session 就不在那裡面了。
 //!   子行程不是 session 長，也就不會因為開終端裝置而取得控制終端。
 //! - 收線：transport 關了（stdin 跟著關）之後，領頭 [`STDIN_GRACE`] 內自己結束就收；沒有就對整組 SIGTERM，再等領頭最多 [`TERM_GRACE`]，之後對整組 SIGKILL（領頭已結束也送，收掉剩下的子孫），最後一定把領頭 `wait` 掉（SIGKILL 後最多等 [`KILL_WAIT`]，等不到就放手、由阻塞執行緒自己 `wait` 完）。
 //!   兩段等待都只看領頭：領頭一結束，組裡剩下的子孫沒有收尾的機會，立刻 SIGKILL。子孫只收到訊號，不等它們結束，也不是宿主的子行程。三段加起來是 [`REAP_BUDGET`]，編譯期斷言小於監督者的 `GENERATION_CLOSE_TIMEOUT`。領頭不留殭屍。連線的 future 被丟下（握手或列工具中途停掉）時，[`ChildGuard`] 的 drop 對整組 SIGKILL 並在另一條執行緒 `wait`。
@@ -34,7 +34,6 @@ pub const KILL_WAIT: Duration = Duration::from_millis(500);
 pub const REAP_BUDGET: Duration = Duration::from_millis(
     (STDIN_GRACE.as_millis() + TERM_GRACE.as_millis() + KILL_WAIT.as_millis()) as u64,
 );
-/// 等子行程結束時輪詢的間隔。
 const POLL: Duration = Duration::from_millis(20);
 
 // 梯度要跑得完才輪得到監督者的 [`GENERATION_CLOSE_TIMEOUT`]；超過它，監督者會把這一代判成「沒收乾淨」而停止重連。
@@ -95,7 +94,7 @@ pub fn spawn(spec: &Stdio) -> io::Result<Spawned> {
         .stderr(Pipe::null());
     // 自成一組（pgid＝pid），session 不動：收線的訊號送整組，server 的子孫一起收。
     // 不開 session：宿主死掉時監督行程靠「同一個 session」掃出這些行程（見檔頭）。
-    // 被 spawner 的 `--exec` 包起來的 server：spawner 是組長但不是 session 長，`setsid` 回 `EPERM`，它在沒有控制終端時留在這個 session 裡跑（#2920）。
+    // 被 spawner 的 `--exec` 包起來的 server：spawner 是組長但不是 session 長，`setsid` 回 `EPERM`，它在沒有控制終端時留在這個 session 裡跑。
     command.process_group(0);
     let parent = std::process::id() as libc::pid_t;
     // SAFETY：`die_with_parent` 在 fork 之後的子行程裡跑，只做系統呼叫，不配置記憶體。
@@ -192,7 +191,6 @@ fn kill_group(pgid: u32, sig: libc::c_int) {
     unsafe { libc::kill(-pgid, sig) };
 }
 
-/// 領頭的狀態。
 enum Leader {
     /// 領頭已經結束，還沒被 `wait`（殭屍）。
     Exited,

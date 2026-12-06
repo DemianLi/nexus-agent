@@ -1,6 +1,5 @@
 /**
- * 續接時日誌記的可寫根這台 serve 接不上，回專用碼 `thread_root_mismatch`，訊息不帶主機路徑
- * （[#2222](https://github.com/DemianLi/nexus-agent/issues/2222)）。
+ * 續接時日誌記的可寫根這台 serve 接不上，回專用碼 `thread_root_mismatch`，訊息不帶主機路徑。
  *
  * 從 `runServe` 起：兩台真的 serve、真的 JSONL 存放處、真的 wire client，共用 `--session-log`，home 或可寫根不同（可寫根走 `workspaceRootOf` 接縫）。
  *

@@ -1,8 +1,7 @@
 /**
- * CLI 的 `--resume`：會話 resume 的門 A 真的開了——
- * [#251](https://github.com/DemianLi/nexus-agent/issues/251) 的端到端驗收。
+ * CLI 的 `--resume`：會話 resume 的門 A 真的開了，端到端驗收。
  *
- * 形狀（seed 是一個建構選項、`SessionStore` 多了 `resume`）在 `session-resume-doors.test.ts`
+ * 形狀（seed 是一個建構選項、`SessionStore` 的 `resume`）在 `session-resume-doors.test.ts`
  * 與 `sandbox-mode.test.ts`；`session/end-seed` 的重設在各自的測試裡。這一檔只問
  * **兩次真的 `runCli`**：上一次留下什麼、這一次接回來什麼、檔案被寫成什麼樣。
  *
@@ -90,8 +89,7 @@ async function cli(argv: readonly string[], lines = '/exit\n', cwd?: string) {
   return { stdout: stdout(), stderr: stderr() };
 }
 
-/** 讀一份 jsonl 日誌。 */
-/** run 目錄裡 root（`cli`）那一份的事件，經 `session-files.fixture.ts`（#1868）。 */
+/** run 目錄裡 root（`cli`）那一份的事件，經 `session-files.fixture.ts`。 */
 function readLog(runDir: string): Promise<SessionEvent[]> {
   return sessionEventsOf(runDir, 'cli');
 }
@@ -112,8 +110,6 @@ async function splitGeneration(runDir: string): Promise<{ headerLine: string; bo
  * 把 run 目錄裡 `cli` 那一份換成舊兩檔（v0.5.19 以前寫的樣子），給驗續接遷移的用：header 是世代檔的 header 行拿掉 `type`、
  * 版號換成 `version`，日誌是世代檔第二行起的原樣本文。會話目錄刪掉：留著的話兩種佈局並存，讀方拒讀。舊路徑的墓碑被這份
  * header 蓋掉。
- *
- * @returns 寫進舊路徑的 header。
  */
 async function toLegacyTwoFile(runDir: string, version: number): Promise<Record<string, unknown>> {
   const { headerLine, body } = await splitGeneration(runDir);
@@ -145,15 +141,14 @@ let workspace: string;
 let logs: string;
 
 /**
- * **熱身：第一次 `runCli` 的一次性成本不能算在第一條測試頭上**
- * （[#1382](https://github.com/DemianLi/nexus-agent/issues/1382)）。
+ * **熱身：第一次 `runCli` 的一次性成本不能算在第一條測試頭上**。
  *
  * 這個檔每條測試都是真的 `runCli`——整份出廠 plugin 清單（約 144 次動態 `import()`）與 agent 都從頭建。
  * 那些 import 與初始化只在**這個檔的第一次呼叫**付一次，之後都在模組快取裡：本機實測第一次約 220ms、之後約 20ms
  * （第一條測試含兩次 `runCli`，約 505ms，其餘每條 30–70ms）。冷成本因此全落在檔案裡的第一條，
  * 而那一條跟別條一樣只有預設的 5 秒。
  *
- * CI 吃緊時（#1380 第一次跑：這一份 shard import 就花 134s）冷成本放大到超過 5 秒，第一條逾時，
+ * CI 吃緊時（量過一次：這一份 shard import 就花 134s）冷成本放大到超過 5 秒，第一條逾時，
  * 其餘 34 條合計只花約 5.4 秒、一條沒掛。所以**把冷成本搬到這裡、給它一個明講的逾時**，每條測試都只量熱路徑，
  * 不放寬全域逾時、也不替某一條單獨加時間——加時間只是把一個一次性的成本繼續算在不相干的測試上。
  *
@@ -238,7 +233,7 @@ describe('計劃模式跟著回來', () => {
     );
     expect(once.stdout).toContain(PLAN_ALREADY_ACTIVE_MESSAGE);
     // **接回來的是一個 CLI 收不了核准的狀態**：計劃交不出去，唯一的出路是人打 `/plan off`。
-    // 以前這個狀態跨不過重啟，現在跨得過，所以要在一開始就講，不是等模型被拒了才知道。
+    // 這個狀態跨得過重啟，所以要在一開始就講，不是等模型被拒了才知道。
     expect(once.stdout).toContain(RESUMED_PLAN_MODE_NOTICE);
     const lines = once.stdout.split('\n');
     const noticeAt = lines.indexOf(RESUMED_PLAN_MODE_NOTICE);
@@ -340,7 +335,7 @@ describe('接第二次', () => {
     const twice = await readLog(runDir);
 
     expect(twice).toEqual(once);
-    // 尾巴是 end-seed 加上續接寫的 `session/resumed`（#1138）；第二次內容相同不疊，所以兩次一模一樣。
+    // 尾巴是 end-seed 加上續接寫的 `session/resumed`；第二次內容相同不疊，所以兩次一模一樣。
     expect(twice.slice(-2).map((event) => event.type)).toEqual([
       'session/end-seed',
       'session/resumed',
@@ -374,7 +369,7 @@ describe('尾巴', () => {
     expect(relationshipViolations(await readLog(runDir))).toEqual([]);
     const after = await readLog(runDir);
     expect(after.map((event) => event.seq)).toEqual(after.map((_, index) => index));
-    // 當掉那一輪的收尾補在 end-seed 前面（#721）；命令沒落定那一顆不屬於這張卡，沒有補。
+    // 當掉那一輪的收尾補在 end-seed 前面；命令沒落定那一顆沒有補。
     expect(after[next + 2]).toMatchObject({
       type: 'turn/end',
       seq: next + 2,
@@ -384,7 +379,7 @@ describe('尾巴', () => {
   });
 
   /**
-   * 當掉那一輪的收尾寫回檔上（[#721](https://github.com/DemianLi/nexus-agent/issues/721)）：一次工具呼叫記了
+   * 當掉那一輪的收尾寫回檔上：一次工具呼叫記了
    * `tool/call`、沒有結果，續接之後檔上依序是原有事件、補的 `tool/result`、`turn/end {interrupted}`、
    * `session/end-seed`；跨筆關係沒有違規；再接一次不重補。拿掉寫回那一步，這一條會紅。
    */
@@ -446,7 +441,7 @@ describe('尾巴', () => {
     ].map((event, index) => ({ ...event, seq: next + index, time: 1 }));
 
   /**
-   * 三種殘局一次補齊（[#721](https://github.com/DemianLi/nexus-agent/issues/721)）：記過 `tool/call` 的「結果不明」、
+   * 三種殘局一次補齊：記過 `tool/call` 的「結果不明」、
    * 回覆裡要了卻沒記到 `tool/call` 的「還沒開始」、沒結尾的 `model/start`。順序是結果、`model/end`、`turn/end`，都在 `end-seed` 前面；
    * 跨筆關係沒有違規（「還沒開始」的結果沒有前面的 `tool/call`，明文放行）；再接一次不重補。
    */
@@ -528,7 +523,7 @@ describe('尾巴', () => {
 });
 
 /**
- * 日誌裡的模式名認不得（[#699](https://github.com/DemianLi/nexus-agent/issues/699)）。
+ * 日誌裡的模式名認不得。
  *
  * 讀回時不擋——jsonl store 不看酬載，`recordedSandboxMode` 原樣交出去——所以接得回來，也沒有人回報那個值。
  */
@@ -557,7 +552,7 @@ describe('認不得的沙箱模式', () => {
 });
 
 describe('讀不了的時候在什麼都還沒起來之前就講', () => {
-  // #1508：壞行之後**有收尾**才是壞檔（落在已收尾的輪中間）；沒有收尾的壞行是當機的尾巴，續接時丟掉。
+  // 壞行之後**有收尾**才是壞檔（落在已收尾的輪中間）；沒有收尾的壞行是當機的尾巴，續接時丟掉。
   // 這兩條的日誌只有命令、沒有輪，所以壞行之後補一顆完整的 `turn/end` 才站得住「壞檔」。
   const CLOSER = `${JSON.stringify({ type: 'turn/end', seq: 999, time: 1, data: { reason: { kind: 'done' } } })}\n`;
 
@@ -594,7 +589,7 @@ describe('讀不了的時候在什麼都還沒起來之前就講', () => {
     await expect(cli(['--resume', runDir])).rejects.toThrow(/檔案沒有壞，是比這一版新/);
   });
 
-  // #1559 N0646：錯誤訊息本身不帶路徑，CLI 的終端機是本機使用者自己的，所以另印一行。
+  // 錯誤訊息本身不帶路徑，CLI 的終端機是本機使用者自己的，所以另印一行。
   it('版本比這一版新：終端機印出原始日誌在哪裡', async () => {
     const runDir = await firstRun();
     const log = await plantNewerGeneration(runDir);
@@ -711,7 +706,7 @@ describe('屬於哪個目錄', () => {
 });
 
 /**
- * 跑在哪個工作區底下（[#504](https://github.com/DemianLi/nexus-agent/issues/504)）。
+ * 跑在哪個工作區底下。
  *
  * **`cwd` 那一格分不出這件事**：`--workspace` 照 cwd 解析，所以下面每一條都站在**同一個
  * `process.cwd()`**——上面那個 describe 的守衛全程放行，紅起來的只可能是這一道。
@@ -759,7 +754,7 @@ describe('屬於哪個工作區', () => {
   });
 
   /**
-   * **跟 `cwd` 那一格相反的那一條，而且它是這張卡最容易被做錯的地方。** 照抄
+   * **跟 `cwd` 那一格相反的那一條，也是最容易做錯的地方。** 照抄
    * `assertSameCwd` 的「沒記也拒」會讓格式 13 出貨那天，每一份跑在工作區底下的舊日誌
    * 永久接不回來。
    */

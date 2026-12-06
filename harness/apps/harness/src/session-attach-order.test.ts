@@ -1,6 +1,6 @@
 /**
- * `composeAttachSessions` 收的順序：參與者那一步可能是非同步的（有背景 host 時要等它收完，
- * [#1482](https://github.com/DemianLi/nexus-agent/issues/1482)），遙測要等它**收完**才退，而且它拋錯也不能讓遙測漏收。
+ * `composeAttachSessions` 收的順序：參與者那一步可能是非同步的（有背景 host 時要等它收完），
+ * 遙測要等它**收完**才退，而且它拋錯也不能讓遙測漏收。
  *
  * 兩個口都是手搭的替身，各記一筆「收完」的時刻；真的背景 host 收尾丟事件的量法在 `thread-release-order.test.ts`。
  */

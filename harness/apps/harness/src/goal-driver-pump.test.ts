@@ -66,18 +66,13 @@ function portFor(
   };
 }
 
-/**
- * 掛 goal 域，回一個接好會話的 pump ＋ 那個 port ＋ 模型收到過的每一批訊息。
- *
- * **`driver` 給 `undefined` 就是沒掛旗標**——那條路一輪都不該自己排。
- */
 /** 一顆要人核准的工具，用來把一輪停在核准點。 */
 function noteTool() {
   return tool(({ text }: { text: string }) => `已記下：${text}`, {
     name: 'take_note',
     description: '把一段文字記下來。',
     schema: z.object({ text: z.string().describe('要記下的內容') }),
-    // 宣告可重疊（#711 第 2 步）：「同一輪兩顆中斷」那條要兩顆同時掛出來；沒宣告的工具是獨佔，一次只問一顆。
+    // 宣告可重疊：「同一輪兩顆中斷」那條要兩顆同時掛出來；沒宣告的工具是獨佔，一次只問一顆。
     metadata: { [CONCURRENCY_SAFE_METADATA_KEY]: true },
   });
 }
@@ -105,7 +100,7 @@ async function build(options: {
   readonly portOverrides?: Partial<GoalDriverPort>;
   /** 上一個行程留下的 root 日誌（重啟折回佇列用）。 */
   readonly rootSeed?: readonly SessionEvent[];
-  /** 封存的閘門（#633）；省略＝從不封存。 */
+  /** 封存的閘門；省略＝從不封存。 */
   readonly isArchived?: () => boolean;
 }): Promise<{
   pump: ThreadPump;
@@ -283,7 +278,7 @@ describe('掛了旗標', () => {
     // **記號要跟著到模型那一側**：`@nexus/core` 的重複工具提醒靠它分辨「這不是人插的
     // 話」，而那個判斷讀的就是 `state.messages` 裡的這一則。
     expect(wrapup?.additional_kwargs[GOAL_WRAPUP_MARKER]).toEqual({ action: 'complete' });
-    // **日誌上也有它**（#305）：模型讀得到的，推模型歷史的一側就得讀得到。它緊接在 `update_goal`
+    // **日誌上也有它**：模型讀得到的，推模型歷史的一側就得讀得到。它緊接在 `update_goal`
     // 那顆結果後面，同它在對話裡的位置；文字與記號就是模型讀到的那一則。
     const events = pump.sessionLog.events;
     const at = events.findIndex((event) => event.type === 'user/message');
@@ -314,7 +309,7 @@ describe('掛了旗標', () => {
   });
 
   /**
-   * **模型調高自己的上限，操作者那條照樣夾住**（[#1623](https://github.com/DemianLi/nexus-agent/issues/1623) 驗收 4）。上限放在 port 上，
+   * **模型調高自己的上限，操作者那條照樣夾住**。上限放在 port 上，
    * 由 pump 交給決定函式；拿掉 `thread-pump.ts` 交它的那一個參數，這一條會跑滿 1000 輪的腳本、記不到 `round-cap`。
    *
    * 調高放在人說話的那一輪裡：`edit` 要有人直接打的那一輪才授權（`@nexus/plugin-goal` 的 `authorityFor`），續行輪裡模型改不動，
@@ -371,7 +366,7 @@ describe('掛了旗標', () => {
   });
 
   /**
-   * **續行輪次拋錯或被人按停之後，人再講一句話，續行不會接回來**（#660，違反 #265 Q8 的字面）。
+   * **續行輪次拋錯或被人按停之後，人再講一句話，續行不會接回來**。
    *
    * 兩條各自走到 `ThreadPump` 的收尾：跑壞的那一輪也會問排程器，看到日誌上的 `turn/failed` 或
    * `turn/end` 帶 aborted 就收回授權；人接著講的那一句正常收工，那時最後一輪已經不是跑壞的了，
@@ -442,10 +437,10 @@ describe('掛了旗標', () => {
   });
 
   /**
-   * **`/goal` 建立或 resume 之後立刻排第 1 輪，不必等人再講一句話**（[#661](https://github.com/DemianLi/nexus-agent/issues/661)）。
+   * **`/goal` 建立或 resume 之後立刻排第 1 輪，不必等人再講一句話**。
    *
    * 斜線命令走 `wire-handler` 的執行器、不經過 pump，所以這裡直接呼叫命令背後的那個服務（`/goal` 就是它）：
-   * 一輪人話都沒有，pump 靠 root 日誌上的 `goal/change` 知道目標變了。以前這條只有「一件工作收尾」一個觸發點，
+   * 一輪人話都沒有，pump 靠 root 日誌上的 `goal/change` 知道目標變了。只靠「一件工作收尾」觸發的話，
    * 這一條會停在 `['…']` 空的那裡。
    */
   it('建立目標之後不送任何話，第 1 輪續行自己開始', async () => {
@@ -490,7 +485,7 @@ describe('掛了旗標', () => {
    * **兩次目標變更挨在一起、`flush()` 又慢，也只排一輪。** 兩個「問排程器」可能同時在 `flush()` 的 await 裡，各自
    * 看到「該排第 1 輪」；擋住第二次的是排出去之後的那道 `this.running` 檢查。
    *
-   * ⚠️ 這一條**沒有一個專門的守衛可以突變**（拿掉 `#driveGoalRound` 上多加的「同時只一個在問」旗標，它照綠），
+   * ⚠️ 這一條**沒有一個專門的守衛可以突變**（拿掉 `#driveGoalRound` 上的「同時只一個在問」旗標，它照綠），
    * 它釘的是結果：連續兩顆 `goal/change` 不會排出兩輪。
    */
   it('目標連改兩次、flush 很慢：只排一輪', async () => {
@@ -514,7 +509,7 @@ describe('掛了旗標', () => {
   });
 
   /**
-   * **排程在 `flush()` 裡飛的那一段，`running` 是假的**，但這條 thread 不閒（[#1484](https://github.com/DemianLi/nexus-agent/issues/1484)，
+   * **排程在 `flush()` 裡飛的那一段，`running` 是假的**，但這條 thread 不閒（
    * 閒置逐出的判準）：撤掉它的話，排程器醒來會往一個已收線的 pump 預約。`goalRoundInFlight` 就是為這一段單獨給的讀數。
    */
   it('排程在 flush 裡飛的時候：running 為假、goalRoundInFlight 為真，排完回到假', async () => {
@@ -554,7 +549,7 @@ describe('掛了旗標', () => {
   });
 
   /**
-   * **續行輪次的頭不清零重複工具提醒的計數**（[#662](https://github.com/DemianLi/nexus-agent/issues/662)）。
+   * **續行輪次的頭不清零重複工具提醒的計數**。
    *
    * 兩個續行輪裡模型各把同一個呼叫重複兩次（共四次，中間隔著一個續行輪的頭）：第三次起計數一路累積，所以
    * 第 2 輪的第 1 次呼叫是總第 3 次，下一次模型呼叫的 prompt 要帶提醒。頭被當成人講話而清零的話，這裡只有
@@ -626,7 +621,7 @@ describe('掛了旗標', () => {
   });
 
   /**
-   * **這一條是這張卡最深的那個驗收句**，而它只有走一次真的核准恢復才證得出來。
+   * **這一條**只有走一次真的核准恢復才證得出來。
    *
    * 續行輪次停在核准點 → 人按批准 → 模型在恢復後那一段呼叫 `create_goal`。
    * `hasDirectHumanTurn` 往回追鏈時**穿過 `resume`**、然後撞上 `kind: 'goal'` 停住 ——
@@ -676,16 +671,14 @@ describe('掛了旗標', () => {
   });
 
   /**
-   * **這一刀新開的相依，所以要有絆索**：續行的守衛是日誌上的
+   * **這是一個相依，所以要有絆索**：續行的守衛是日誌上的
    * `hasUnansweredInterrupt`（「目前這一輪裡有沒有 `interrupt/raised`」），不是
-   * `pump.awaitingInput`。同一輪多顆中斷之前，答一次就一顆不剩，這兩個判準永遠同進同出；
-   * [#232](https://github.com/DemianLi/nexus-agent/issues/232) 之後不是了——**只答一顆時
+   * `pump.awaitingInput`。同一輪可以有多顆中斷，**只答一顆時
    * 還有別的掛著**，而守衛看得到它，靠的是那顆沒被答到的中斷會在 resume 那一輪
    * **再度發一顆 `interrupt/raised`**（實測）。
    *
    * 那個相依一旦鬆掉，排程器會在人還沒答完的時候排一輪 goal 進去，而 `submit()` 對
    * `goal` 是 `clear()`——掛著的中斷被抹掉，那顆工具既沒跑也沒被拒，日誌上看不出來。
-   * 那正是本檔頭第 5 條記的那種靜默失敗換一個入口。
    */
   it('**同一輪兩顆中斷、只答一顆時，排程器不排下一輪**', async () => {
     const turns: readonly ScriptedTurn[] = [
@@ -988,7 +981,7 @@ describe('續行預約去重（#reserveGoalRound，#1575 紅燈 6 的單獨一�
   /**
    * 佇列上已經有一件 `goal` 預約、而 `running` 為假——只有「重啟折回來、停住不自己跑」的預約是這個形狀（排進去的預約一進佇列
    * `running` 就為真，排在它後面的問會被 `this.running` 先擋掉）。這時再來一次「該排第 1 輪」不能多排一份。
-   * 上面 N0372 的紅燈 6 釘的是「兩道一起」；這一條釘去重那一道**單獨**。
+   * 這一條單獨釘去重那一道。
    */
   it('佇列上已有停住的 goal 預約：目標一建立，排程器不再多預約一份', async () => {
     const seed = new SessionLogClass('seed-root');
@@ -1222,7 +1215,7 @@ describe('封存的會話（#633）', () => {
 });
 
 /**
- * 目標續行要等背景子代理（[#1575](https://github.com/DemianLi/nexus-agent/issues/1575) N0372）：**真 pump、真背景 host、腳本模型**。
+ * 目標續行要等背景子代理：**真 pump、真背景 host、腳本模型**。
  *
  * 不等的話：某一輪派出背景子代理就結束，下一個續行輪馬上排上，模型看一眼就收工，`roundsStarted` 一路加到 `round-limit`。
  * 派出背景子代理用一顆夾具工具（`spawn_bg`）做，它呼叫 host 的 `start`，跟產品裡 `subagent` 工具的落點是同一個。

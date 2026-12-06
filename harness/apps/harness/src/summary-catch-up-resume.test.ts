@@ -1,5 +1,5 @@
 /**
- * 續接之後，摘要補追不撿上一個生命週期的切點（[#2434](https://github.com/DemianLi/nexus-agent/issues/2434)）。
+ * 續接之後，摘要補追不撿上一個生命週期的切點。
  *
  * 續接灌回 graph state 的是「摘要＋切點之後」，新的座標從那一串算起（`conversation-restore.ts` 檔頭）；續接的日誌是
  * 「舊事件＋`session/end-seed`」。舊座標的切點套進新座標的話，摘要之後緊接的那幾則會從請求裡消失。切點記在組裝的切點表

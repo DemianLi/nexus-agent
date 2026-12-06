@@ -1,5 +1,5 @@
 /**
- * `spawnerFlock` 把 spawner 的結局分成哪幾種（#2253）。helper 是假的 shell 腳本，任何平台都跑得；真的 kernel 鎖
+ * `spawnerFlock` 把 spawner 的結局分成哪幾種。helper 是假的 shell 腳本，任何平台都跑得；真的 kernel 鎖
  * 在 `home-lock.test.ts` 與 `session-lease.test.ts`。
  */
 

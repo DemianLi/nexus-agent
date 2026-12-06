@@ -25,7 +25,6 @@ describe('virtualPathOf', () => {
 });
 
 describe('hostPathOf', () => {
-  // 從 `@nexus/plugin-workspace-changes` 的 `capture.test.ts` 搬來（#693），原封不動。
   it('虛擬路徑對到工作區底下：開頭有沒有 `/` 一樣，`..` 夾回根之內', () => {
     expect(hostPathOf('/w', '/a/b.md')).toBe('/w/a/b.md');
     expect(hostPathOf('/w', 'a/b.md')).toBe('/w/a/b.md');

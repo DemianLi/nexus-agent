@@ -54,7 +54,7 @@ export interface ProjectionUnit<S = unknown, V = unknown> {
   /** 狀態→送給 web 的值。純 JSON。 */
   view(state: S): V;
   /**
-   * `true` ＝ 這個單元**也對每個子代理自己的日誌各折一份**（[#1028](https://github.com/DemianLi/nexus-agent/issues/1028)）。
+   * `true` ＝ 這個單元**也對每個子代理自己的日誌各折一份**。
    * 照 dsh：投影的格子按 session 分（`registration.cells.get(session)`，`session-projection/src/index.ts`），子會話與
    * root 各折各的、互不相見；一份日誌一份折疊，所以**單元的 `apply` 不必知道它在折誰**。省略 ＝ 只折 root（預設）：
    * 子代理的事件整個不會送到這個單元，所以既有的 root 單元（`trajectory`…）不受影響。
@@ -63,7 +63,7 @@ export interface ProjectionUnit<S = unknown, V = unknown> {
    */
   readonly children?: true;
   /**
-   * **按需細節**（[#1083](https://github.com/DemianLi/nexus-agent/issues/1083)）：單元的 view 只推有界的骨架，某一塊的細節由客戶端
+   * **按需細節**：單元的 view 只推有界的骨架，某一塊的細節由客戶端
    * 帶著錨點來要，這裡**從日誌重新折出來**——事件是來源，投影不存細節（dsh 的形狀：投影只推小而有界的整份值，細節走 seq 錨點
    * 按需分頁，`loadThrough(seq)`）。省略＝這個單元沒有按需細節。
    *
@@ -110,7 +110,6 @@ export interface ProjectionValue {
  * 驗一個單元的中繼資料與形狀。註冊時呼叫。
  *
  * @throws key 不合 {@link PROJECTION_KEY_PATTERN}、`stateVersion` 不是非負整數、或四個函式有缺。
- * @returns 凍過的單元（同一組函式）。
  */
 export function normalizeProjectionUnit<S, V>(unit: ProjectionUnit<S, V>): ProjectionUnit<S, V> {
   if (typeof unit.key !== 'string' || !PROJECTION_KEY_PATTERN.test(unit.key)) {

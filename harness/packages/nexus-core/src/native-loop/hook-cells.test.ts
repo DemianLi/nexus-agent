@@ -1,5 +1,5 @@
 /**
- * native 的 `beforeAgent`／`beforeModel`／`afterAgent`（#2416）：登記了一步的 hook（`hook-step.ts` 的 `createHookStepMiddleware`），
+ * native 的 `beforeAgent`／`beforeModel`／`afterAgent`：登記了一步的 hook（`hook-step.ts` 的 `createHookStepMiddleware`），
  * root 與前景子代理都由 native 在原位直接呼叫那一步、不經那顆的 hook。
  *
  * 計數掛在登記上：每一顆經 `createHookStepMiddleware` 造的，登記的那一步包一個計數，那顆的 hook 再包一層 `AsyncLocalStorage`。

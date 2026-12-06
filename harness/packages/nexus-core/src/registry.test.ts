@@ -109,7 +109,7 @@ describe('tools 註冊點', () => {
   });
 
   /**
-   * 物件形式（#324）也是 root-only。三處判斷（矛盾檢查、記進表、`isRootOnly`）只要有一處還在比 `=== true`，
+   * 物件形式也是 root-only。三處判斷（矛盾檢查、記進表、`isRootOnly`）只要有一處還在比 `=== true`，
    * 這一條或下面那條配 scope 的就紅——不紅的話問答那顆會原件照進子代理，照樣停下來等人。
    */
   it('rootOnly 給物件也是 root-only，拒絕句與碼問得出來；只給 true 的問不到', () => {
@@ -174,7 +174,7 @@ describe('tools 註冊點', () => {
     expect(registry.tools.isRootOnly('goal')).toBe(false);
   });
 
-  /** 相容層的插件也能登記 `@nexus/tools` 的 `NexusTool`（#2353）：註冊當下經組裝點交的轉接器轉，表裡放轉出來的那一顆。 */
+  /** 相容層的插件也能登記 `@nexus/tools` 的 `NexusTool`：註冊當下經組裝點交的轉接器轉，表裡放轉出來的那一顆。 */
   describe('NexusTool', () => {
     const nexusTool = {
       name: 'probe',
@@ -701,7 +701,7 @@ describe('telemetry 註冊點', () => {
 });
 
 /**
- * 這一組是**翻面的絆索**（[#477](https://github.com/DemianLi/nexus-agent/issues/477)）。
+ * 這一組是**翻面的絆索**。
  *
  * 遙測後端與回饋規則本來各有一個「一個 registry 只收一個」的註冊點，上面那些斷言原本釘著
  * `telemetry.use()` / `feedback.use()`。搬到 `services` 之後**那幾條保證一條都不能少**，

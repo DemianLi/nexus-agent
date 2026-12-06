@@ -1,5 +1,5 @@
 /**
- * `background-subagents` 那一列的 `toolFilter` 真的接到組裝點（[#707](https://github.com/DemianLi/nexus-agent/issues/707)）：
+ * `background-subagents` 那一列的 `toolFilter` 真的接到組裝點：
  * 攔在 `createNexusAgent` 上看 `createCliAgent` 交給它的 `subagentToolFilter`。
  *
  * 兩條產品路徑都要量：`serve` 與 `runCli`（這一格與背景續行無關，REPL 與一次性模式也要遮）。

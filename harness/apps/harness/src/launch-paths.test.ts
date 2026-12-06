@@ -1,5 +1,5 @@
 /**
- * `--patch` 落在工作區的檢查（#2162），以及 key 來源與 home 跟 `--workspace` 重疊的檢查（[#1620](https://github.com/DemianLi/nexus-agent/issues/1620)），
+ * `--patch` 落在工作區的檢查，以及 key 來源與 home 跟 `--workspace` 重疊的檢查，
  * 與它用的分隔符感知判斷。serve 那一端的端到端在 `serve-launch-paths.test.ts`。
  */
 
@@ -208,7 +208,7 @@ describe('assertLaunchPathsOutsideWorkspace', () => {
   });
 
   /**
-   * #1671：安裝樹的 `lib` 往上三層是系統目錄，那裡的 `.env` 不是舊位置。工作區選在那個目錄之上，
+   * 安裝樹的 `lib` 往上三層是系統目錄，那裡的 `.env` 不是舊位置。工作區選在那個目錄之上，
    * 裝著戳記的樹不該因為它被拒絕；同一份檔放在原始碼樹的形狀裡仍然被點名。
    */
   it('安裝樹：往上三層的 .env 在工作區裡，也不當舊位置點名', async () => {

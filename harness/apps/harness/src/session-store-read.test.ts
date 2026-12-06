@@ -1,6 +1,6 @@
 /**
- * JSONL 後端的唯讀那兩條：`list` 與 `open(id, 'read')`（[#665](https://github.com/DemianLi/nexus-agent/issues/665)），
- * 以及給產品路徑外的讀方用的接縫（`readSessionEntry`、`sessionPathsIn`，#1857）、header 解析與會話根的格子列舉。
+ * JSONL 後端的唯讀那兩條：`list` 與 `open(id, 'read')`，
+ * 以及給產品路徑外的讀方用的接縫（`readSessionEntry`、`sessionPathsIn`）、header 解析與會話根的格子列舉。
  * 契約見 `@nexus/core` 的 `session-store.ts`；檔名本身的單元測試在 `@nexus/core` 的 `session-filename.test.ts`。
  *
  * 會話都經後端寫；要壞掉、版本太新、舊兩檔佈局的才手寫。
@@ -225,7 +225,7 @@ describe("open(id, 'read')", () => {
     );
     const before = await snapshot();
     const reader = await openJsonlSessionStore({ directory: dir }).open('old', 'read');
-    // 磁碟上的 header 不動（下面的 snapshot 比對）；交出來的 header 轉譯成這一版，原版號在 storedFormatVersion（#1856）。
+    // 磁碟上的 header 不動（下面的 snapshot 比對）；交出來的 header 轉譯成這一版，原版號在 storedFormatVersion。
     expect(reader.header.version).toBe(SESSION_LOG_FORMAT_VERSION);
     expect(reader.storedFormatVersion).toBe(LEGACY_TWO_FILE_FORMAT_VERSION);
     expect((await reader.read()).map((e) => e.seq)).toEqual([0, 1]);
@@ -256,7 +256,7 @@ describe("open(id, 'read')", () => {
       ].join('\n'),
     );
     const reader = await openJsonlSessionStore({ directory: dir }).open('torn', 'read');
-    // #1508：壞行與它之後沒收尾的行是當機留下的尾巴，recoverable 丟掉；撕裂的 turn/end 沒有換行，不算收尾。
+    // 壞行與它之後沒收尾的行是當機留下的尾巴，recoverable 丟掉；撕裂的 turn/end 沒有換行，不算收尾。
     expect((await reader.read()).map((e) => e.seq)).toEqual([0]);
     expect((await reader.read({ salvage: true })).map((e) => e.seq)).toEqual([0, 3]);
   });
@@ -337,7 +337,7 @@ describe('readSessionEntry：讀一份會話的接縫（#1857 C）', () => {
         paths.push(path);
         return statResults.shift()!;
       },
-      // 舊兩檔的 header 也經同一個 fs 讀（#1559 的 revision 要對到同一份讀法），讀真檔；日誌本文才換成假的。
+      // 舊兩檔的 header 也經同一個 fs 讀（revision 要對到同一份讀法），讀真檔；日誌本文才換成假的。
       readFile: async (path) =>
         path === logOf('a') ? Buffer.from(reads.shift()!) : readFile(path),
     };
@@ -464,7 +464,7 @@ function futureEvent(seq: number, extra: Record<string, unknown> = {}): string {
 }
 
 /**
- * 不認得的種類：沒標可忽略就整份拒絕，標了就原樣放行（[#507](https://github.com/DemianLi/nexus-agent/issues/507)）。
+ * 不認得的種類：沒標可忽略就整份拒絕，標了就原樣放行。
  * 守衛在**讀方**（解析本文那一步），所以唯讀打開、續接、離線掃描三條各有一個斷言。
  */
 describe('不認得的事件種類', () => {
@@ -545,7 +545,7 @@ describe('不認得的事件種類', () => {
         recovery: 'strict',
       }),
     ).toThrow(SessionCorruptionError);
-    // 不先報不認得的話，recoverable 會把新版行程寫的事件當成壞尾，靜靜丟掉（#1508）。
+    // 不先報不認得的話，recoverable 會把新版行程寫的事件當成壞尾，靜靜丟掉。
     const reader = await openJsonlSessionStore({ directory: dir }).open('both', 'read');
     await expect(reader.read()).rejects.toBeInstanceOf(SessionEventUnsupportedError);
   });

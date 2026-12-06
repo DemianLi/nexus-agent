@@ -1,5 +1,5 @@
 /**
- * **插件用 `backend.mount()` 掛 `/shared/`（唯讀共用區的前綴）不能遮住唯讀路由**（#1775 第 3 項：前綴不能撞到插件掛的前綴）。
+ * **插件用 `backend.mount()` 掛 `/shared/`（唯讀共用區的前綴）不能遮住唯讀路由**。
  *
  * `fold.ts` 的 `foldBackend` 把插件的路由包在組裝點那層 composite 的**外面**，而 `backends.insert` 的撞名檢查只比插件之間；
  * 所以不擋的話，插件掛 `/shared/` 會先被外層路由接住，模型寫 `/shared/x` 落在插件的 backend 裡，唯讀那條形同虛設。
@@ -80,8 +80,6 @@ describe('插件掛的路由跟唯讀共用區重疊', () => {
     expect(await readdir(priv)).toEqual([]);
   }, 30000);
 
-  // 以前的行為（實測，2026-10-21）：插件的路由包在組裝點那層 composite 外面，掛 `/shared/` 的插件先接住請求，
-  // `write_file /shared/probe.md` 回「Successfully wrote」、寫進插件自己的 backend——唯讀路由形同虛設。現在 fold 當場拋。
   it.each([
     ['相同', '/shared/'],
     ['更深一層', '/shared/sub/'],

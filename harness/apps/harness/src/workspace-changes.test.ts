@@ -1,6 +1,5 @@
 /**
- * **每一輪的改動紀錄在真的圖、真的 pump、歷史路由與兩條 `changes` 路由上跑一次**——
- * [#443](https://github.com/DemianLi/nexus-agent/issues/443) 的端到端驗收。
+ * **每一輪的改動紀錄在真的圖、真的 pump、歷史路由與兩條 `changes` 路由上跑一次**。
  *
  * `@nexus/plugin-workspace-changes` 自己的測試走 registry 那一層，證得了時序（核准點、中止、下一輪已開）；
  * 證不了的是：
@@ -11,10 +10,10 @@
  * 4. 子代理用檔案工具改的檔算進 root 那一輪。
  * 5. 暫存目錄是 `0700`，thread 收掉時整個刪掉。
  * 6. 組裝點只在 serve、有 `--workspace` 時掛。
- * 7. 工作區是 git repo 時，檔案工具以外的改動也在摘要裡（[#461](https://github.com/DemianLi/nexus-agent/issues/461)）。
+ * 7. 工作區是 git repo 時，檔案工具以外的改動也在摘要裡。
  * 8. 被核准閘門拒絕、被子代理工具過濾擋下的呼叫不擷取；插話跳回模型時不算一輪停了，真的停時只記一次。
  *
- * **走產品組裝**（#670）：agent 是 `createCliAgent`（`workspaceChanges: true`、`--workspace`、`--sandbox`）組的，改動紀錄那顆 plugin、
+ * **走產品組裝**：agent 是 `createCliAgent`（`workspaceChanges: true`、`--workspace`、`--sandbox`）組的，改動紀錄那顆 plugin、
  * backend 是組裝點建的、沙箱控制器是 `sandbox-policy` 建的，模型換成清單上的腳本提供者。暫存根產品組裝不給（預設 `os.tmpdir()`），
  * 所以這裡把 `TMPDIR` 指到測試自己的目錄，量「暫存目錄是 0700、收掉時刪掉」。
  *
@@ -62,7 +61,7 @@ import { useTempDirs } from './temp-dirs.testkit.js';
 import { createWireHandler } from './wire-handler.js';
 import { watchSessionRelationships } from './session-relationships.testkit.js';
 
-// 「每一輪改了哪些檔」那一列在 serve 專屬層（`cordis.serve.yml`，#669 第 4 步）：這支測試的產品組裝是 serve 的那一份，
+// 「每一輪改了哪些檔」那一列在 serve 專屬層（`cordis.serve.yml`）：這支測試的產品組裝是 serve 的那一份，
 // CLI 的（`shippedPlugins`）只在「組裝點」那幾條拿來對照。
 const shipped = await shippedServePlugins();
 const cliShipped = await shippedPlugins();
@@ -610,10 +609,9 @@ describe('組裝點', () => {
   });
 
   /**
-   * **兩次組裝各拿各的一份**（[#459](https://github.com/DemianLi/nexus-agent/issues/459)）。
+   * **兩次組裝各拿各的一份**。
    *
-   * 從前工廠回的那一份帶著閉包狀態，所以「一份只能掛一次組裝」要用一顆 `applied` 旗標擋。
-   * 現在狀態住在 `apply` 裡，而 `serve-run.ts` 每條 thread 各跑一次 `createCliAgent`——
+   * 狀態住在 `apply` 裡，而 `serve-run.ts` 每條 thread 各跑一次 `createCliAgent`——
    * 這一條釘的是「`createCliAgent` 交出來的是這一次組裝提供的那一份」。服務名寫錯、或
    * `provide` 整個拿掉，這裡就是 `undefined`。
    */
@@ -670,7 +668,7 @@ describe('工作區外', () => {
 
   it('danger-full-access：列出來，`path` 是主機絕對路徑，diff 帶內容', async () => {
     // 比較會把工作區外的檔的全文送到瀏覽器；必須把這類內容留在主機上的部署要把
-    // 這項功能從組裝拿掉。瀏覽器那端是通過會話認證（#424）的同一個人，讀得到的也是 harness 行程本來就讀得到的。
+    // 這項功能從組裝拿掉。瀏覽器那端是通過會話認證的同一個人，讀得到的也是 harness 行程本來就讀得到的。
     const outside = await outsideDirectory();
     const outcome = track(
       await run(THROUGH_LINK, FILES, {

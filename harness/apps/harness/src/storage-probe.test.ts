@@ -1,5 +1,5 @@
 /**
- * 儲存探針的判準與護欄（[#2195](https://github.com/DemianLi/nexus-agent/issues/2195)）：
+ * 儲存探針的判準與護欄：
  * 假陽性、單飛、時間窗、卡住不算滿。
  */
 

@@ -1,5 +1,5 @@
 /**
- * `ThreadSessions` 的 fs 那一面（[#1466](https://github.com/DemianLi/nexus-agent/issues/1466)）：一筆登記同時帶這條 thread 的
+ * `ThreadSessions` 的 fs 那一面：一筆登記同時帶這條 thread 的
  * 會話註冊表與 fs 把手，**一起登記、一起取代、一起撤**，挑法與會話查找是同一支（core 的 `pickBoundForCall`）。
  *
  * 接進組裝與三個入口、磁碟與 fence 上的量法在 `submit-record-on-tree.test.ts`。

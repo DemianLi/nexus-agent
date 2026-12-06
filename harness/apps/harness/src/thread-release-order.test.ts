@@ -1,17 +1,16 @@
 /**
- * thread 收尾的順序：背景 host 收完，才撤會話與 fs 的登記、再收落盤
- * （[#1482](https://github.com/DemianLi/nexus-agent/issues/1482)，Part of #1385「行程級查找只剩一張登記時不看 `thread_id`」）。
+ * thread 收尾的順序：背景 host 收完，才撤會話與 fs 的登記、再收落盤。
  *
  * **走產品組裝**——真的 `createNexusAgent`（背景 host、`attachSession`）、真的持久化協調器（窗口開到上限，所以後端看到東西只可能是收尾
  * 的排空）、真的 `ThreadSessions`（行程級查找，兩條 thread 共用一份）；後端是記憶體替身，模型是腳本。**零憑證、零外部連線。**
  *
- * 場景（驗收 A）：兩條 thread A、B 同時活著；A 有一個背景子代理正在跑一個工具，工具卡在閘門上。收 A 的時候中止那一輪、放開閘門，
+ * 場景：兩條 thread A、B 同時活著；A 有一個背景子代理正在跑一個工具，工具卡在閘門上。收 A 的時候中止那一輪、放開閘門，
  * 工具在中止之後去問行程級的會話查找與 fs 查找。收尾的順序照 `wire-handler.ts` 的 `release`：會話接線 → 落盤 → agent。
  *
- * - **安全那半**：工具問到的必須是 A 自己（會話日誌與 fs 都是），不能是 B。舊順序先撤 A 的登記、才等背景 host，那一刻行程裡只剩 B
+ * - **安全那半**：工具問到的必須是 A 自己（會話日誌與 fs 都是），不能是 B。先撤 A 的登記、才等背景 host 的話，那一刻行程裡只剩 B
  *   一筆，單筆又不看 `thread_id`，所以挑到 B——寫進別條 thread 的日誌，fs 還是安全邊界。
  * - **資料那半**：被中止的那一輪的 `turn/end`（aborted）與結算通知，要在落盤收掉**之前**寫進 A 的日誌，所以後端那份看得到。
- *   舊順序落盤先退訂，這些事件只留在記憶體裡。
+ *   落盤先退訂的話，這些事件只留在記憶體裡。
  */
 
 import { HumanMessage } from '@langchain/core/messages';
@@ -147,7 +146,7 @@ async function assemble() {
   return { a, b, entered, gate, probes, written, lookup };
 }
 
-/** 場景（驗收 A）：跑到工具卡在閘門上，照 `wire-handler.ts` 的 `release` 收 A，收的同時放開閘門。回測試要看的東西。 */
+/** 場景：跑到工具卡在閘門上，照 `wire-handler.ts` 的 `release` 收 A，收的同時放開閘門。回測試要看的東西。 */
 async function releaseWhileToolRunning() {
   const { a, b, entered, gate, probes, written } = await assemble();
   try {

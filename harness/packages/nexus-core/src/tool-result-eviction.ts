@@ -1,5 +1,5 @@
 /**
- * 過大的工具結果搬到 `/large_tool_results/`、模型那一格換成頭尾預覽（[#2415](https://github.com/DemianLi/nexus-agent/issues/2415) W3）。
+ * 過大的工具結果搬到 `/large_tool_results/`、模型那一格換成頭尾預覽。
  *
  * 規則與字串逐字照基座 `FilesystemMiddleware` 的 `wrapToolCall`（`deepagents@1.13.1`，`dist/langsmith-zm0ILQsV.js` 的 `processToolMessage`、
  * `createContentPreview`、`formatContentWithLineNumbers`、`TOO_LARGE_TOOL_MSG`、`TOOLS_EXCLUDED_FROM_EVICTION`），基座沒有匯出它們。
@@ -165,7 +165,6 @@ export function toolResultEvictionPath(
  * @param text - {@link stringifyToolContent} 攤出來的全文。
  * @param toolCallId - 這則訊息的 `tool_call_id`。
  * @param filePath - {@link toolResultEvictionPath} 給的路徑。
- * @returns 換上的內容。
  */
 export function evictedToolResultText(text: string, toolCallId: string, filePath: string): string {
   return TOO_LARGE_TOOL_MSG.replace('{tool_call_id}', toolCallId)
@@ -300,7 +299,6 @@ export function toolResultEvictionWrap(
  * `configurable` 與 `signal`：`resolveBackend` 只在 backend 是工廠時才讀 runtime，組裝點交的是實例。
  *
  * @param backend - 同 {@link toolResultEvictionWrap}。
- * @returns 那一步。
  */
 export function toolResultEvictionStep(backend: unknown): ToolCallStep {
   const wrap = toolResultEvictionWrap(backend);

@@ -1,5 +1,5 @@
 /**
- * **送出佇列放在 server 上**——[#637](https://github.com/DemianLi/nexus-agent/issues/637) 的驗收。
+ * **送出佇列放在 server 上**。
  *
  * 人送出的話一律先進佇列，每一次變動在日誌上
  * 落一顆 `inbox/spliced`，一輪開始時領一件。按停止之後排著的停住，下一次送出才喚醒；重啟之後從日誌折回來、停住。
@@ -403,7 +403,7 @@ describe('按停止之後：排著的停住，下一次送出才喚醒', () => {
   });
 
   /**
-   * 直接對 `submit` 送 `goal` 輸入：這是不經佇列件（沒有 `itemId`）的那一條路；續行走佇列的預約（#638）另有一條，
+   * 直接對 `submit` 送 `goal` 輸入：這是不經佇列件（沒有 `itemId`）的那一條路；續行走佇列的預約另有一條，
    * 見下一則。
    */
   it('排著的續行那一輪在停止落定時丟掉，不停住：喚醒之後不跑一份過期的輪次', async () => {
@@ -435,7 +435,7 @@ describe('按停止之後：排著的停住，下一次送出才喚醒', () => {
     ]);
   });
 
-  /** 續行預約是佇列裡的一件（#638）：和 `submit` 直送的那種不同，停止落定時要連它的 `inbox/spliced` 一起撤回。 */
+  /** 續行預約是佇列裡的一件：和 `submit` 直送的那種不同，停止落定時要連它的 `inbox/spliced` 一起撤回。 */
   it('佇列上排著的續行預約在停止落定時撤回（canceled），不暫停、不停住：喚醒之後不跑它', async () => {
     const hold = gate();
     const seed = new SessionLog('queue-root');
@@ -920,7 +920,7 @@ describe('wire', () => {
     hold.open();
     await poll(() => log().some((event) => event.type === 'turn/end'));
 
-    // 停在核准點時送出：收下、排著（#637 的 Q4）。
+    // 停在核准點時送出：收下、排著。
     const second = await client.runStart(thread, '第二句');
     expect(second.type).toBe('success');
     const secondId = (second as { result: { run_id: string } }).result.run_id;
@@ -942,7 +942,7 @@ describe('wire', () => {
     expect(
       await client.queueUpdate(thread, { item_id: id, action: { kind: 'edit', text: '  ' } }),
     ).toMatchObject({ type: 'error', error: 'invalid_argument' });
-    // 插話（#710）的正面行為在 `steer.test.ts`。這一個組裝沒說它掛了插話的載體（`ThreadAgent.stepInbox`），所以停在
+    // 插話的正面行為在 `steer.test.ts`。這一個組裝沒說它掛了插話的載體（`ThreadAgent.stepInbox`），所以停在
     // 核准點也不收：放進 `next-step` 的話永遠沒人領。
     expect(await rawQueueUpdate(thread, { item_id: id, action: { kind: 'steer' } })).toMatchObject({
       type: 'error',

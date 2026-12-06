@@ -1,5 +1,5 @@
 /**
- * CLI 的 `--resume` 也照 `thread-capacity` 的 `sessionLogBudgetMiB` 收日誌（[#2115](https://github.com/DemianLi/nexus-agent/issues/2115)）：
+ * CLI 的 `--resume` 也照 `thread-capacity` 的 `sessionLogBudgetMiB` 收日誌：
  * 拒收訊息叫人調的那個設定，CLI 讀得到。
  *
  * 判準只看 `stat` 的大小，所以把日誌尾巴灌到 1 MiB 以上就夠：額度 1 MiB 時在讀之前拒收；不寫那一格時照記憶體自動算

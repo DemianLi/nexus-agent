@@ -1,5 +1,5 @@
 /**
- * feedback 的**舊外殼**：`NexusPlugin` 形狀，給還在相容層底下的測試用（[#1456](https://github.com/DemianLi/nexus-agent/issues/1456)）。
+ * feedback 的**舊外殼**：`NexusPlugin` 形狀，給還在相容層底下的測試用。
  *
  * feedback 本身已經是樹上的函式插件（`harness/packages/nexus-plugin-feedback`，沒有一行 `@nexus/core`）。手搭 `PluginEntry` 清單、直接
  * `createNexusAgent` 的測試要一顆「提供評分服務、登記 `/feedback`」的 `NexusPlugin`，就走這個外殼——**規則、設定的形狀、命令的
@@ -24,7 +24,7 @@ import type { FeedbackConfig, FeedbackPluginOptions } from '@nexus/plugin-feedba
 import type { SessionDurabilityService } from '@nexus/session';
 
 /**
- * 一份**直接放行**的落盤確認：不排空、不讀回。給只驗評分規則與 wire 形狀、不驗落盤的測試用；落盤本身的驗收（#1606 A–E）走真的
+ * 一份**直接放行**的落盤確認：不排空、不讀回。給只驗評分規則與 wire 形狀、不驗落盤的測試用；落盤本身的驗收走真的
  * store 與樹上那一列，不用這個。
  */
 export const MEMORY_DURABILITY: SessionDurabilityService = {
@@ -68,7 +68,6 @@ export const feedbackPlugin: NexusPlugin<FeedbackConfig> = feedbackPluginWith(ME
 /**
  * 建一個 feedback 條目，可以放進組裝點清單。
  *
- * @param options - 設定。
  * @param durability - 見 {@link feedbackPluginWith}；省略即 {@link MEMORY_DURABILITY}。
  */
 export function createFeedbackPlugin(

@@ -1,6 +1,5 @@
 /**
- * 把一個被拋出的值連同它的 `cause` 鏈與 `AggregateError` 成員一起轉成一行字
- * （[#1511](https://github.com/DemianLi/nexus-agent/issues/1511)）。
+ * 把一個被拋出的值連同它的 `cause` 鏈與 `AggregateError` 成員一起轉成一行字。
  *
  * 照 dsh 的 `errorChain`（`packages/llm/llm/src/error.ts:117`，`1517a4db`）：給**診斷用的訊息**（通知、日誌、關機時印的那一行）用，
  * 不拿來解析——要路由請看錯誤碼。為什麼需要：serve 關機、閒置逐出的 `report`、CLI 印錯用的都只有 `error.message`，
@@ -17,7 +16,6 @@
  * 任何一個節點的存取子拋錯都只讓那個節點變成 `<unrenderable value>`，整條鏈不會因此拋出（這支函式餵的是日誌與通知）。
  *
  * @param value - catch 到的值（`unknown`）。
- * @returns 一行診斷文字。
  */
 export function errorChain(value: unknown): string {
   // 只記目前遞迴路徑（離開時移除），所以只有真的環才會被標出來。

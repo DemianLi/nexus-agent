@@ -1,5 +1,5 @@
 /**
- * harness 的兩格在 native 的模型那一串上（#2416）：host-tools、background-delegation 都登記了工具清單那一步（`@nexus/core` 的
+ * harness 的兩格在 native 的模型那一串上：host-tools、background-delegation 都登記了工具清單那一步（`@nexus/core` 的
  * `withToolListStep`），root 與前景子代理由 native 直接呼叫那一步、不經那顆的 `wrapModelCall`。`langgraph` 兩邊都經 `wrapModelCall`。
  *
  * 計數掛在登記上：從 `@nexus/core` 登記的每一顆，那一步與那顆的 `wrapModelCall` 各包一個計數。走 `createCliAgent` 的真組裝，跑一輪

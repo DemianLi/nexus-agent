@@ -1,5 +1,5 @@
 /**
- * 點名提示區塊（[#328](https://github.com/DemianLi/nexus-agent/issues/328) 第 2 項）：造得出來、讀得回去，使用者自己打的字不會被誤認。
+ * 點名提示區塊：造得出來、讀得回去，使用者自己打的字不會被誤認。
  */
 
 import { describe, expect, it } from 'vitest';
@@ -52,7 +52,7 @@ describe('userContent 的點名', () => {
 });
 
 /**
- * 提示照 root 手上的委派工具組字（[#2649](https://github.com/DemianLi/nexus-agent/issues/2649)）：日誌記 `mention.tool`，live 與重放照它組；
+ * 提示照 root 手上的委派工具組字：日誌記 `mention.tool`，live 與重放照它組；
  * 這一格出現以前的日誌重放出來的字，與當初送給模型的逐位元組相同。
  */
 describe('提示裡的委派工具', () => {

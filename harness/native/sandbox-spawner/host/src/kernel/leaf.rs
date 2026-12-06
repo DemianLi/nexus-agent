@@ -76,7 +76,6 @@ pub enum Verb {
     Dispose,
 }
 
-/// 內核給葉子的指令。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Command {
     pub verb: Verb,

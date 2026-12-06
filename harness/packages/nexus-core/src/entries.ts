@@ -35,9 +35,6 @@ export class NamedEntries<V> {
 
   /**
    * 插入一個在本表內唯一的名字。
-   * @param name - 表內唯一的名字。
-   * @param value - 借用的值。
-   * @param origin - 註冊者。
    * @returns 只撤銷這一筆的冪等 undo。
    */
   insert(name: string, value: V, origin: PluginOrigin): () => void {
@@ -56,7 +53,6 @@ export class NamedEntries<V> {
 
   /**
    * 讀一個名字。
-   * @param name - 要解析的名字。
    * @returns 該筆，或名字不存在時的 `undefined`。
    */
   get(name: string): NamedEntry<V> | undefined {
@@ -65,7 +61,6 @@ export class NamedEntries<V> {
 
   /**
    * 依插入順序走訪。
-   * @returns 名字與該筆的原生迭代器。
    */
   entries(): IterableIterator<[string, NamedEntry<V>]> {
     return this.data.entries();
@@ -89,8 +84,6 @@ export class CapabilitySet {
 
   /**
    * 宣告一個能力。重複宣告（含同一個 plugin 重複宣告）不報錯。
-   * @param name - 能力名。
-   * @param origin - 宣告者。
    * @returns 只撤銷這一次宣告的冪等 undo。
    */
   provide(name: string, origin: PluginOrigin): () => void {
@@ -109,7 +102,6 @@ export class CapabilitySet {
 
   /**
    * 這個能力有沒有人提供。
-   * @param name - 能力名。
    * @returns 是否至少有一個提供者。
    */
   has(name: string): boolean {
@@ -118,7 +110,6 @@ export class CapabilitySet {
 
   /**
    * 查一個能力的提供者。
-   * @param name - 能力名。
    * @returns 依宣告順序的提供者，沒人提供時為空陣列。
    */
   providers(name: string): readonly PluginOrigin[] {
@@ -146,8 +137,6 @@ export class AnonymousEntries<V> {
 
   /**
    * 追加一筆。不比對、不去重——匿名表沒有「同名」這回事。
-   * @param value - 借用的值。
-   * @param origin - 註冊者。
    * @returns 只撤銷這一次追加的冪等 undo。
    */
   append(value: V, origin: PluginOrigin): () => void {
@@ -163,7 +152,6 @@ export class AnonymousEntries<V> {
 
   /**
    * 依追加順序走訪。
-   * @returns 每一筆的值與註冊者。
    */
   entries(): IterableIterator<NamedEntry<V>> {
     return this.data.values();

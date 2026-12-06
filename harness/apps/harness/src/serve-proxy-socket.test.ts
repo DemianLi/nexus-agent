@@ -1,5 +1,5 @@
 /**
- * 真的 serve 聽 `--unix-socket`（#2369）：代理會走的每一個面都經 socket 通——登入、網頁、探針、wire、WebSocket；
+ * 真的 serve 聽 `--unix-socket`：代理會走的每一個面都經 socket 通——登入、網頁、探針、wire、WebSocket；
  * 目錄權限不合就起不來，而且一個檔都沒寫；上一次被砍掉留下的 socket 檔不擋重啟。
  */
 

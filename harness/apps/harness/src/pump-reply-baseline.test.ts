@@ -1,5 +1,5 @@
 /**
- * **模型回覆講到一半時才接上的下行，要補到進行中那則**——[#953](https://github.com/DemianLi/nexus-agent/issues/953) 第二刀。
+ * **模型回覆講到一半時才接上的下行，要補到進行中那則**。
  *
  * 進行中那一次嘗試已吐出的前綴在連上時一次交出，之後的即時片段接在後面。我們的下行與歷史是兩個請求
  * （web 先開下行、再拿歷史），所以多了兩件事，這裡逐個釘：
@@ -71,7 +71,7 @@ function fedAgent() {
   let ended = false;
   const agent = fakePumpAgent({
     streamEvents: async (_input: unknown, config: { configurable: Record<string, unknown> }) => {
-      // 按了停止：像被切斷的模型請求那樣拋，pump 認的是中止訊號已經觸發（#276）。
+      // 按了停止：像被切斷的模型請求那樣拋，pump 認的是中止訊號已經觸發。
       const signal = Object.values(config.configurable).find(
         (value): value is AbortSignal => value instanceof AbortSignal,
       );

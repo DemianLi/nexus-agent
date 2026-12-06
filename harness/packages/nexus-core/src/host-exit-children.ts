@@ -1,5 +1,5 @@
 /**
- * 行程結束時要同步強殺的子行程（[#1542](https://github.com/DemianLi/nexus-agent/issues/1542)）：**每個自己起子行程的地方
+ * 行程結束時要同步強殺的子行程：**每個自己起子行程的地方
  * 共用這一份登記表**。照 dsh `subprocess-local` 的 host-exit 終止（`packages/subprocess/subprocess-local/src/index.ts:90-120`，
  * `687f282e`）。
  *
@@ -27,7 +27,7 @@
  * 能被強殺的子行程：`ChildProcess` 用到的兩個成員。
  *
  * `pid` 是**送訊號前要看的**：spawn 失敗（`'error'` 還沒送到）的 `ChildProcess` 沒有 pid，這時 `kill()` 送出去的是 `kill(0, sig)`，
- * 也就是整個行程群組，serve 自己也在裡面（[#1742](https://github.com/DemianLi/nexus-agent/issues/1742)）。
+ * 也就是整個行程群組，serve 自己也在裡面。
  */
 export interface HostExitChild {
   readonly pid?: number | undefined;
@@ -54,7 +54,6 @@ export function terminateHostExitChildren(): void {
  * 登記一個子行程：行程結束時還在登記表上的，會被同步送 SIGKILL。子行程自己結束（`close`、`error`）時要拿掉。
  *
  * @param child - 剛 spawn 出來的子行程。
- * @returns 拿掉這一筆；冪等。
  */
 export function trackHostExitChild(child: HostExitChild): () => void {
   if (children.size === 0) process.prependListener('exit', terminateHostExitChildren);

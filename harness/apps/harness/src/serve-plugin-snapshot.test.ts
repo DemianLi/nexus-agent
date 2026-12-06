@@ -1,6 +1,6 @@
 /**
- * serve 的「已儲存 vs 執行中」對照快照（[#1406](https://github.com/DemianLi/nexus-agent/issues/1406)）：量的是產品路徑
- * （`runServe` 加真的 wire client），在兩條對話之間改 home 層（#1412 起是變更紀錄），讀 home 底下那份 JSON 檔。
+ * serve 的「已儲存 vs 執行中」對照快照：量的是產品路徑
+ * （`runServe` 加真的 wire client），在兩條對話之間改 home 層（變更紀錄），讀 home 底下那份 JSON 檔。
  *
  * 判準是「檔裡的列對得上 `--dump-config`」：同一個函式、同一個 home 層、同一組 `--patch`，列數與 id 一個都不能差。
  */
@@ -120,8 +120,8 @@ describe('serve 的對照快照檔（#1406）', () => {
     expect(byId.get('thread-title')?.sync).toBe('restart');
     expect(byId.get('todo')?.sync).toBe('next-thread');
     expect(byId.get('todo')?.saved).toEqual({ state: 'disabled' });
-    // 第二個 echo 登記的工具名跟出貨的那一列撞名：echo 是樹上的函式插件之後，這一列在讀清單那一步就被樹判掉
-    // （`saved` 是 dropped），不再等到組裝那一刻才掉（#1416）。它仍是「新插進來、下一條對話才會看到」的列。
+    // 第二個 echo 登記的工具名跟出貨的那一列撞名：這一列在讀清單那一步就被樹判掉
+    // （`saved` 是 dropped）。它仍是「新插進來、下一條對話才會看到」的列。
     expect(byId.get('extra-echo')).toMatchObject({
       running: { state: 'absent' },
       saved: { state: 'dropped' },

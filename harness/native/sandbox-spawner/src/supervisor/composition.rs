@@ -1,9 +1,9 @@
-//! 一對（#2583）：組合行程 [`Composition`] 與它的葉子（[`Conversation`]，`pair` 指回組合行程）。這裡是只有成對時才走得到的部分：
+//! 一對：組合行程 [`Composition`] 與它的葉子（[`Conversation`]，`pair` 指回組合行程）。這裡是只有成對時才走得到的部分：
 //! 起一對、補葉子、送 `bind`、葉子與組合行程各自收完屍之後整對怎麼辦。成對與不成對共用的（`ensure`、名額、停機）留在上一層。
 
 use super::*;
 
-/// 一對裡的組合行程（#2583）。葉子是 [`Conversation`]，`pair` 指回這裡；一對佔一個名額，從這個行程起到兩個行程都收完
+/// 一對裡的組合行程。葉子是 [`Conversation`]，`pair` 指回這裡；一對佔一個名額，從這個行程起到兩個行程都收完
 /// （這個行程先收完時由葉子佔著，見 [`Supervisor::live`]）。
 pub(super) struct Composition {
     pub(super) proc: Proc,
@@ -12,7 +12,6 @@ pub(super) struct Composition {
     pub(super) thread: Option<Vec<u8>>,
     /// 葉子還沒起時先記著開啟方式，起葉子時交給它。
     pub(super) read_only: bool,
-    /// 前台連的 socket。
     pub(super) socket: PathBuf,
     /// 走到哪只經 [`Supervisor::enter`] 換：葉子的 `phase` 在那裡跟著走。[`Self::restart_start`] 只改等 `ready` 的起算時間，不換狀態。
     state: PairState,
@@ -243,7 +242,7 @@ impl Supervisor {
             .map(|suffix| self.args.run_dir.join(format!("c{serial}.{suffix}")))
     }
 
-    /// 起一對（#2583）：先起組合行程，等它的 `hello` 才起葉子（[`Self::start_leaf`]）；它送 `ready`（葉子在橋上登記完）才算預熱好。
+    /// 起一對：先起組合行程，等它的 `hello` 才起葉子（[`Self::start_leaf`]）；它送 `ready`（葉子在橋上登記完）才算預熱好。
     pub(super) fn start_pair(&mut self, thread: Option<Vec<u8>>, open: OpenMode) {
         let Some(program) = self.args.composition.clone() else {
             return;
@@ -264,7 +263,7 @@ impl Supervisor {
         match process::spawn(&program, &args, false) {
             Ok((pid, chan, _)) => {
                 let mut proc = Proc::new(pid, chan);
-                // 組合行程還不連宿主，身分表上沒有它那一筆：token 是空的。
+                // 組合行程不連宿主，身分表上沒有它那一筆：token 是空的。
                 let hello = ConversationCommand::Hello {
                     version: PROTOCOL_VERSION,
                     token: Vec::new(),
@@ -588,10 +587,10 @@ impl Supervisor {
         }
     }
 
-    /// 等 `ready` 等過了 `--start-timeout-ms` 的一對（#2801）：當場殺掉組合行程的群組，死因 `stalled`；葉子等它收完屍連帶收
+    /// 等 `ready` 等過了 `--start-timeout-ms` 的一對：當場殺掉組合行程的群組，死因 `stalled`；葉子等它收完屍連帶收
     /// （[`Self::on_composition_exit`]），`down` 也在那裡回。組合行程沒 `hello`、葉子沒在橋上登記、組合行程沒替它送 `ready`，從外面分不出來，
     /// 都是這一條。跟 [`Self::check_stalls`] 一樣不走拆除梯度，判之前先讀一次它的控制通道。停機中不判：停機有自己的梯度。
-    /// 不成對的對話行程（含預熱池裡的，#2852）同一個期限，殺的是它自己的群組、死因 `stalled`，沒有組合行程也沒有葉子。
+    /// 不成對的對話行程（含預熱池裡的）同一個期限，殺的是它自己的群組、死因 `stalled`，沒有組合行程也沒有葉子。
     pub(super) fn check_starts(&mut self, now: Instant) {
         let Some(limit) = self.args.start_timeout else {
             return;

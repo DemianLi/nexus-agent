@@ -1,9 +1,9 @@
 /**
- * 兩條進入點（CLI、serve）真的跑一輪，寫出來的日誌合乎事件之間的關係（[#3537](https://github.com/DemianLi/nexus-agent/issues/3537)）。
+ * 兩條進入點（CLI、serve）真的跑一輪，寫出來的日誌合乎事件之間的關係。
  *
  * 沒有執行期檢查：寫方寫壞只有到下次讀盤（`session-log-validation.ts`）才會拒開，所以在這裡就擋。
  *
- * **零憑證、零外部連線**：模型是 `ScriptedChatModel`（[#31](https://github.com/DemianLi/nexus-agent/issues/31)）。
+ * **零憑證、零外部連線**：模型是 `ScriptedChatModel`。
  */
 
 import type { SessionEvent, SessionRegistry } from '@nexus/core';

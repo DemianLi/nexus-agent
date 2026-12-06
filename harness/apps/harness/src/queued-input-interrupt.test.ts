@@ -1,8 +1,7 @@
 /**
- * **排著的話等核准答完才跑**——[#629](https://github.com/DemianLi/nexus-agent/issues/629) 的驗收。
+ * **排著的話等核准答完才跑**。
  *
- * 第一輪還在跑的時候送出第二句，第一輪接著停在核准點。修之前第二句輪到就照開一輪：那顆中斷被基座靜靜
- * 丟掉（`danger` 沒跑也沒被拒，模型看到 `another message came in`），thread 還卡在「停在核准點」。
+ * 第一輪還在跑的時候送出第二句，第一輪接著停在核准點。
  *
  * 三層：
  *
@@ -11,7 +10,7 @@
  * - **假的 agent**：只有它排得出兩種先後——第一輪還在收尾時答覆就送進來（排在第二句後面），以及答覆
  *   那一輪跑著時又送一句（要排在停住的那幾句後面）。
  * - **wire**：跑著時 `run.start` 收件、停在核准點後再 `input.respond`。停在核准點時送的那句在
- *   `send-queue.test.ts`（#637 起上行照收）。
+ *   `send-queue.test.ts`。
  *
  * **零憑證、零外部連線**：模型是 `ScriptedChatModel`。
  */
@@ -80,7 +79,7 @@ function toolsPlugin(probe: Probe): PluginEntry {
                 name,
                 description: '要核准。',
                 schema: z.object({}),
-                // 宣告可重疊（#711 第 2 步）：這份測試要的是同一輪兩顆中斷同時掛出來；沒宣告的工具是獨佔，一次只問一顆。
+                // 宣告可重疊：這份測試要的是同一輪兩顆中斷同時掛出來；沒宣告的工具是獨佔，一次只問一顆。
                 metadata: { [CONCURRENCY_SAFE_METADATA_KEY]: true },
               },
             ),
@@ -117,7 +116,7 @@ function turnMarks(events: readonly SessionEvent[]): string[] {
 const poll = (p: () => boolean, ms = 5000) => until(p, ms);
 
 /**
- * 等一個自己沒有上限的 await，卡住時說出卡在哪一步（[#775](https://github.com/DemianLi/nexus-agent/issues/775)）。
+ * 等一個自己沒有上限的 await，卡住時說出卡在哪一步。
  *
  * 這個檔的 wire 測試在 CI 出現過一次「整個測試 20 秒匿名逾時」，本機加壓（Node 20、限 2 個 worker、CPU 全滿，整個套件
  * 連跑六次，另單檔十二次）重現不出來。`until` 自己有 5 秒上限、失敗會指名；沒有上限的是下面這幾個直接 await 的呼叫

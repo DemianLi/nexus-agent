@@ -8,7 +8,7 @@
  * ## 載體與跟 dsh 對不上的幾格
  *
  * 宿主（`harness/apps/harness/src/session-totals-host.ts`）把這個單元註冊進投影註冊表，經 `projection` frame 上線。離線掃描
- * （[#268](https://github.com/DemianLi/nexus-agent/issues/268) 的步數欄）經 {@link deriveSessionStats}。
+ * 經 {@link deriveSessionStats}。
  *
  * - **步是模型呼叫，不是 dsh 的步。** 邊界是 `model/start`／`model/end`（見
  *   {@link ./model-calls.ts}），只包模型那一段、工具落在外面。**顆數對得上**——一步恰好一次

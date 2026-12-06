@@ -61,9 +61,9 @@ export interface StreamEventsConfigurable {
   readonly thread_id: string;
   /** 這一輪的中止訊號。**不交給 LangGraph 的 `signal`**，理由見 `turn-cancel.ts`。 */
   readonly [TURN_CANCEL_CONFIG_KEY]?: AbortSignal;
-  /** 插話的領取口（#710）。圖裡沒掛那顆 middleware 就沒人讀，見 `step-inbox.ts`。 */
+  /** 插話的領取口。圖裡沒掛那顆 middleware 就沒人讀，見 `step-inbox.ts`。 */
   readonly [STEP_INBOX_CONFIG_KEY]?: StepInbox;
-  /** 準入閘門（#633）：每次模型呼叫之前問，回 `true` 就擋下。只有接了整理檔的組裝才放。 */
+  /** 準入閘門：每次模型呼叫之前問，回 `true` 就擋下。只有接了整理檔的組裝才放。 */
   readonly [ARCHIVE_GATE_CONFIG_KEY]?: () => boolean;
   readonly [key: string]: unknown;
 }
