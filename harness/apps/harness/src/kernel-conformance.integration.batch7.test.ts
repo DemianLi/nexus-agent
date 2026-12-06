@@ -33,36 +33,32 @@ const TARGETS = [
 
 const noHandles = () => ({ handles: {}, residue: () => 0 });
 
-describe.skipIf(BIN === undefined)(
-  '批 7 的新一致性套件：真的內核加真的葉子',
-  GUARD,
-  () => {
-    for (const target of TARGETS) {
-      it(`${target.row}（contract: v2）十格全綠，而且真的跑了`, async () => {
-        const result = await checkKernelConformance({
-          row: target.row,
-          manifest: target.manifest,
-          plugin: leafShapeOf(target.plugin as never),
-          config: {},
-          bindings: noHandles,
-        });
-        expect(result.failures).toEqual([]);
-        expect(result.ran).toBe(true);
+describe.skipIf(BIN === undefined)('批 7 的新一致性套件：真的內核加真的葉子', GUARD, () => {
+  for (const target of TARGETS) {
+    it(`${target.row}（contract: v2）十格全綠，而且真的跑了`, async () => {
+      const result = await checkKernelConformance({
+        row: target.row,
+        manifest: target.manifest,
+        plugin: leafShapeOf(target.plugin as never),
+        config: {},
+        bindings: noHandles,
       });
-    }
-
-    describe('突變（卡的〈判斷表〉）', () => {
-      it('repeat-reminder 的 manifest 宣告提供設定服務、apply 卻不回傳它 → 紅', async () => {
-        const result = await checkKernelConformance({
-          row: 'repeat-reminder',
-          manifest: repeatReminderManifest,
-          plugin: { ...leafShapeOf(repeatReminder as never), apply: () => ({}) } as never,
-          config: {},
-          bindings: noHandles,
-        });
-        expect(result.ran).toBe(true);
-        expect(result.failures.length).toBeGreaterThan(0);
-      });
+      expect(result.failures).toEqual([]);
+      expect(result.ran).toBe(true);
     });
-  },
-);
+  }
+
+  describe('突變（卡的〈判斷表〉）', () => {
+    it('repeat-reminder 的 manifest 宣告提供設定服務、apply 卻不回傳它 → 紅', async () => {
+      const result = await checkKernelConformance({
+        row: 'repeat-reminder',
+        manifest: repeatReminderManifest,
+        plugin: { ...leafShapeOf(repeatReminder as never), apply: () => ({}) } as never,
+        config: {},
+        bindings: noHandles,
+      });
+      expect(result.ran).toBe(true);
+      expect(result.failures.length).toBeGreaterThan(0);
+    });
+  });
+});
