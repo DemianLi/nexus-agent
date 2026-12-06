@@ -1,5 +1,5 @@
 /**
- * 持久化型別變更的確認紀錄與驗證器（[#1856](https://github.com/DemianLi/nexus-agent/issues/1856) ⓪b-2）。
+ * 持久化型別變更的確認紀錄與驗證器。
  *
  * 從原始碼抽出的型別圖
  * （{@link ./persistence-schema.ts}）跟 `docs/persistence-changes/` 的紀錄歷史末端比，對不上又沒有紀錄就拋
@@ -12,15 +12,13 @@
  *
  * - **紀錄只寫中文一份**（本 repo 的文件只有中文）。一筆是
  *   一份中文 `.md` 加 `schema.json`，說明輸入（`--prose`）也只有一種語言。
- * - **沒有訊息來源的相容政策**（過渡，登記在 `persistence-schema.ts` 檔頭，撤除條件
- *   [#1883](https://github.com/DemianLi/nexus-agent/issues/1883)）：清單只有 `formatVersion` 1，所以
+ * - **沒有訊息來源的相容政策**（過渡，登記在 `persistence-schema.ts` 檔頭）：清單只有 `formatVersion` 1，所以
  *   compatibility 欄位、比對時的來源分組與 `formatVersion` 2 都沒有；`source-policy-changed`、`attribution-kind-added` 兩種分類也就沒有。
- * - 不在這張卡的範圍、所以沒有的：定稿檢查點 `finalized/vN.json`、歷史格式的快照解析
+ * - 沒有的：定稿檢查點 `finalized/vN.json`、歷史格式的快照解析
  *   （`parseHistoricalPersistenceSnapshot`，只給 `persistence-review`／`persistence-formats` 用）、人讀的目錄文件
- *   `persistence-catalog.md`（[#1886](https://github.com/DemianLi/nexus-agent/issues/1886)）。
- * - 基線必備的根不含 `JsonlHeaderLine`：這個根在 #1594 ③（格式 52）才加進來，紀錄歷史的基線比它早。
- * - 生成物缺漏或過期時，訊息指向 `gen-persistence-schema`：
- *   這裡沒有 catalog（同上，#1886）。
+ *   `persistence-catalog.md`。
+ * - 基線必備的根不含 `JsonlHeaderLine`：紀錄歷史的基線比這個根（格式 52）早。
+ * - 生成物缺漏或過期時，訊息指向 `gen-persistence-schema`：這裡沒有 catalog。
  *
  * @module
  */

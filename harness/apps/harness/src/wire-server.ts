@@ -6,11 +6,11 @@
  * 不必綁 port；這一層只負責把 `node:http` 的 stream 翻成 fetch 的那組型別，
  * 它自己的正確性靠一次真的 loopback 往返來釘。
  *
- * ## 下行的背壓、心跳與死線淘汰（[#1504](https://github.com/DemianLi/nexus-agent/issues/1504)）
+ * ## 下行的背壓、心跳與死線淘汰
  *
  * - **寫入等 drain**：`write` 回 `false` 且連線還沒毀，就等 `'drain'` 或 `'close'` 其中一個。沒有它，對方不收時
  *   Node 照樣把每一顆 frame 收進寫入緩衝，緩衝沒有上限。斷線之後把 body 讀完但不寫。
- *   **一個回應只掛一組常駐的 listener**，每次卡住只換喚醒的函式（[#1903](https://github.com/DemianLi/nexus-agent/issues/1903)）：
+ *   **一個回應只掛一組常駐的 listener**，每次卡住只換喚醒的函式：
  *   `compression` 1.8.2 在 listener 的方法裡只改寫 `res.on`：壓縮時 `'drain'` 掛到 gzip 串流上，`off`／`removeListener` 與
  *   `once` 的自我移除卻對 res 做，拆不掉。若每次卡住都掛一組新的，它們會在 gzip 串流上一路累積，超過 10 個就印
  *   `MaxListenersExceededWarning`。
@@ -29,13 +29,13 @@
  * 另外兩條偏離（偏離 B：事件下行加位元組上限；偏離 C：超限或死線只斷線、不送終止 frame）登記在
  * [`bounded-event-queue.ts`](./bounded-event-queue.ts)；C 在這裡的落點是 `destroy()` 前只記一行 warn、不寫任何 frame。
  *
- * ## 選用的 gzip 壓縮（[#1570](https://github.com/DemianLi/nexus-agent/issues/1570)）
+ * ## 選用的 gzip 壓縮
  *
  * 預設**不壓**，`compression` 選項給了才在 `handle` 外面包一層 `compression` 套件的中介層。
  * 排除條件：有 `content-range` 不壓、`text/event-stream` 不壓（壓縮緩衝會把逐顆 frame 積著，等於關掉 SSE 的即時性）、
  * `multipart/form-data` 一律壓、其餘走 `compression.filter`；先用 `Negotiator` 在 `gzip`／`identity` 之間協商，再把結果改寫進
  * `accept-encoding`。**最後一道防線留在 `next` 裡面**：壓縮層不吃 `handle` 的 rejection。
- * 設定走 `serve` 的旗標而不是 `cordis.yml` 的列：listener 的設定（port）本來就是旗標，#1547 的 host 與 TLS 也走旗標。
+ * 設定走 `serve` 的旗標而不是 `cordis.yml` 的列：listener 的設定（port）本來就是旗標，host 與 TLS 也走旗標。
  */
 
 import { createServer } from 'node:http';
@@ -51,7 +51,7 @@ import { wireRequestBodyMode } from './wire-handler.js';
 import { MAX_TIMER_DELAY_MS } from '@nexus/timeout';
 
 /**
- * 先收完整份的路由（JSON 路由）的本文上限：300 MiB。**串流路由（今天只有上傳）不受這個上限管**——儲存配額歸路由管，目前沒有配額。見 `docs/operations.md`。
+ * 先收完整份的路由（JSON 路由）的本文上限：300 MiB。**串流路由（上傳）不受這個上限管**——儲存配額歸路由管，目前沒有配額。見 `docs/operations.md`。
  */
 export const DEFAULT_MAX_REQUEST_BODY_BYTES = 300 * 1024 * 1024;
 
@@ -70,7 +70,7 @@ export const DEFAULT_COMPRESSION_LEVEL = 1;
 /** 已知長度小於這個位元組數就不壓；長度未知的串流可以壓。 */
 export const DEFAULT_COMPRESSION_THRESHOLD_BYTES = 1024;
 
-/** gzip 壓縮設定（[#1570](https://github.com/DemianLi/nexus-agent/issues/1570)）。不給 `compression` 選項就不壓。 */
+/** gzip 壓縮設定。不給 `compression` 選項就不壓。 */
 export interface WireCompression {
   /** zlib 等級，0 到 9 的整數。 */
   readonly level: number;
@@ -160,7 +160,7 @@ export interface StartWireServerOptions {
   readonly port?: number;
   readonly host?: string;
   /**
-   * 改聽這個 Unix socket，不綁 port（[#2338](https://github.com/DemianLi/nexus-agent/issues/2338)，對話行程用）；給了就不看 {@link port} 與 {@link host}。
+   * 改聽這個 Unix socket，不綁 port（對話行程用）；給了就不看 {@link port} 與 {@link host}。
    * 請求的 origin 固定是 `http://localhost`：socket 沒有 port，`Request` 拼不出 `host:port`。誰連得到這個路徑，由它所在目錄的權限決定。
    */
   readonly socketPath?: string;
@@ -168,13 +168,13 @@ export interface StartWireServerOptions {
   readonly maxRequestBodyBytes?: number;
   /**
    * 一個請求處理失敗時往哪裡講（見 {@link startWireServer} 的最後一道防線）。預設 `console.warn`。
-   * 第二個參數是那個請求的方法與 pathname（[#1536](https://github.com/DemianLi/nexus-agent/issues/1536)），管理者要從使用者回報的時間找到是哪一個請求。
+   * 第二個參數是那個請求的方法與 pathname，管理者要從使用者回報的時間找到是哪一個請求。
    * **`path` 只有 pathname，不帶 query**：`/?token=…` 的權杖在 query 裡，進日誌就洩了。
    */
   readonly warn?: (error: Error, request: WarnedRequest) => void;
   /**
    * 下行心跳間隔（毫秒），SSE 與 WebSocket 共用，預設 {@link DEFAULT_SSE_HEARTBEAT_INTERVAL_MS}。SSE 是緩衝卡著、連 {@link MAX_MISSED_HEARTBEATS} 個間隔
-   * 沒有任何排出去的進展，就斷那一條線（#1504）；WebSocket 見 [`wire-mux.ts`](./wire-mux.ts)。
+   * 沒有任何排出去的進展，就斷那一條線；WebSocket 見 [`wire-mux.ts`](./wire-mux.ts)。
    */
   readonly heartbeatIntervalMs?: number;
   /**
@@ -183,17 +183,17 @@ export interface StartWireServerOptions {
    */
   readonly warnDisconnect?: (message: string) => void;
   /**
-   * 每個請求回應時叫一次（[#1535](https://github.com/DemianLi/nexus-agent/issues/1535)，請求計數用）：`path` 是 pathname（不含 query），`status` 是回的狀態碼。
+   * 每個請求回應時叫一次（請求計數用）：`path` 是 pathname（不含 query），`status` 是回的狀態碼。
    * **早退的 413 與最後一道防線回的 400 也算**，所以計數反映的是實際送出的碼。SSE 長連線在回應開始時算一次，WebSocket 升級與其上每條邏輯串流各算一次（拒開與失敗記 404／429／400，線上送的是 error 訊息）。拋了也不影響回應。
    */
   readonly onResponse?: (info: { readonly path: string; readonly status: number }) => void;
   /**
-   * 選用的 gzip 壓縮（[#1570](https://github.com/DemianLi/nexus-agent/issues/1570)）。**不給就不壓**。
+   * 選用的 gzip 壓縮。**不給就不壓**。
    * 給了之後，歷史頁、列表的 JSON 與網頁 bundle 在瀏覽器支援時壓縮再送；SSE 下行與帶 `content-range` 的回應照原樣送。見檔頭。
    */
   readonly compression?: WireCompression;
   /**
-   * 接 WebSocket 升級的 handler（[#2262](https://github.com/DemianLi/nexus-agent/issues/2262)，見 [`wire-mux.ts`](./wire-mux.ts)）。**不給就不接升級**。
+   * 接 WebSocket 升級的 handler（見 [`wire-mux.ts`](./wire-mux.ts)）。**不給就不接升級**。
    * 跟 {@link handler} 分開：`handler` 在 `serve` 是加上網頁與營運端點的那一層，升級只進 wire。
    */
   readonly mux?: WireMuxHandler;
@@ -467,7 +467,7 @@ export async function startWireServer(options: StartWireServerOptions): Promise<
     // **這個 Request 要活到連線關掉。** `new Request(base, { signal })` 把來源 signal 的中止轉給自己的 signal，
     // 照 undici 的實作是一條弱參照（`WeakRef`），Request 被回收之後那條線就斷了。而 handler 常常只留 `request.signal`、
     // 不留 Request（`handleList(request.signal)`；下行的 `openFeed`／`openStream` 回完串流之後更是什麼都不抓），
-    // 一次完整的垃圾回收落在「handler 回來」與「客戶端斷線」之間，之後客戶端斷線 handler 的 signal 就永遠不會中止（#983）。
+    // 一次完整的垃圾回收落在「handler 回來」與「客戶端斷線」之間，之後客戶端斷線 handler 的 signal 就永遠不會中止。
     // 實測（`measure/subscriber-leak.ts`，每 25 毫秒強制一次完整回收）：修前真的 `stream`、`feed` 放棄 400 次漏 396–400 條
     // 訂閱，修後 0；不強制回收時只在行程跑了一陣子之後才偶爾漏。所以由 `close` 的回呼抓著它，關線時才放手。
     let live: Request | undefined;
@@ -516,7 +516,7 @@ export async function startWireServer(options: StartWireServerOptions): Promise<
   };
   // **最後一道防線**：一個請求的失敗只收在那個
   // 請求上——記一筆、回 400，已經送出標頭的就斷線。沒有這一層，`handle` 的 rejection 沒人接，Node 會讓
-  // 整個行程退出：同機任何人送一個畸形的請求就能把 serve 打掉（#424 審查時實測過）。
+  // 整個行程退出：同機任何人送一個畸形的請求就能把 serve 打掉。
   const gzip =
     options.compression === undefined ? undefined : createGzipMiddleware(options.compression);
   const server: Server = createServer((incoming, outgoing) => {
@@ -584,7 +584,7 @@ export async function startWireServer(options: StartWireServerOptions): Promise<
   return {
     url: originOf(),
     close: async () => {
-      // 計時器先清（#1504）：之後 `closeAllConnections` 觸發的 'close' 都不會再碰到它。
+      // 計時器先清：之後 `closeAllConnections` 觸發的 'close' 都不會再碰到它。
       heartbeat.close();
       // 已升級的 socket 不歸 `closeAllConnections` 管。
       await mux?.close();

@@ -1,6 +1,5 @@
 /**
- * 嵌入方的身分對應表（[#2370](https://github.com/DemianLi/nexus-agent/issues/2370)，#1827 D231）：管理者寫的
- * 「嵌入方＋對方帳號 → nexus 使用者代號」，不在表上就拒。
+ * 嵌入方的身分對應表：管理者寫的「嵌入方＋對方帳號 → nexus 使用者代號」，不在表上就拒。
  *
  * - **檔**：`<home>/embed-identities.json`，固定路徑、`0600`，serve 不替管理者建。表是憑證層級的東西，不放進插件設定，連路徑也不放。
  * - **形狀**：`{ "version": 1, "mappings": [{ "embedder", "subject", "userId" }] }`，不認得的欄位一律拒。

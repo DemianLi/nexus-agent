@@ -1,5 +1,5 @@
 /**
- * MCP stdio server 怎麼起：沒宣告 `sandbox` 的見 {@link createMcpGuardWrapper}；宣告了的（[#1946](https://github.com/DemianLi/nexus-agent/issues/1946)）：command 換成
+ * MCP stdio server 怎麼起：沒宣告 `sandbox` 的見 {@link createMcpGuardWrapper}；宣告了的：command 換成
  * spawner 的 `--exec`，它上好沙箱再 exec。不走常駐那一支：`connection.ts` 開的是 SDK 的 `StdioClientTransport`，只收 command 與 args。
  *
  * 讀根是系統執行期的目錄與檔、`command`、`cwd` 與宣告的 `readable`，寫根是宣告的 `writable`。宣告的路徑、`command`、`cwd` 都不能包住
@@ -160,7 +160,7 @@ async function execsDirectly(path: string): Promise<boolean> {
 }
 
 /**
- * 沒宣告沙箱的 stdio server 也包 spawner 的 `--guard`（[#2197](https://github.com/DemianLi/nexus-agent/issues/2197)）：不上沙箱，
+ * 沒宣告沙箱的 stdio server 也包 spawner 的 `--guard`：不上沙箱，
  * serve 被硬殺時跟著走。`PR_SET_PDEATHSIG` 綁的是起它的執行緒，stdio transport 在主執行緒上 spawn。
  *
  * command 原樣交給 `execvp`，PATH 與 argv[0] 跟直接起一樣。找不到程式時不包，讓直接起報找不到程式的錯。
@@ -168,7 +168,7 @@ async function execsDirectly(path: string): Promise<boolean> {
  * 直接起會退回。其他格式（binfmt_misc 之類）只是少一層保護，不會起不來。
  *
  * @param host - 主機事實，每次包裝才讀。
- * @returns 包裝函式；不是 Linux、找不到 spawner、找不到 command、command 開頭看不出是 ELF 或 `#!`（含讀不到檔頭）時回 `undefined`，呼叫端照舊直接起。
+ * @returns 包裝函式；不是 Linux、找不到 spawner、找不到 command、command 開頭看不出是 ELF 或 `#!`（含讀不到檔頭）時回 `undefined`，呼叫端直接起。
  */
 export function createMcpGuardWrapper(
   host: () => Pick<McpSandboxHost, 'platform' | 'binary'> = productHost,
@@ -184,9 +184,6 @@ export function createMcpGuardWrapper(
 
 /**
  * 這台主機包不了 `--guard` 時，serve 起動講的那一句；包得了回 `undefined`。
- *
- * @param host - 主機事實。
- * @returns 要講的話。
  */
 export function mcpGuardNotice(
   host: Pick<McpSandboxHost, 'platform' | 'binary'> = productHost(),

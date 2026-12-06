@@ -1,5 +1,5 @@
 /**
- * 工作區檔案的原子取代與逐目標鎖（[#1531](https://github.com/DemianLi/nexus-agent/issues/1531)）。
+ * 工作區檔案的原子取代與逐目標鎖。
  *
  * 基座 `FilesystemBackend` 的 `write`／`edit` 都是就地覆寫：`open(O_WRONLY|O_TRUNC)` 在開檔那一刻就把原檔清成
  * 0 位元組，新內容是之後才寫的。寫到一半被 `kill -9`、斷電、磁碟寫滿，使用者打開的是被截成一半的檔；兩個平行的
@@ -14,7 +14,7 @@
  *   讀、判斷、寫在同一把鎖裡，平行的 `edit` 才不會丟修改。**每條 thread 一個 backend 實例，多人共用的 serve 好幾條 thread 會指向同一個工作區，
  *   所以鎖放在模組層。**
  *
- * ## 登記的限制（#1531）
+ * ## 登記的限制
  *
  * 1. **基座表達不出來：`write_file` 不走 `createIfAbsent` 的 hard link 發佈。** 那個意圖要從「先讀後改」的政策傳到寫入這一層，
  *    基座的 `write(filePath, content)` 沒有參數可以帶它（`harness/packages/nexus-core/src/observation.ts` 的偏離一已登記同一個
@@ -22,7 +22,7 @@
  *    直接帶 {@link AtomicWriteOptions.createIfAbsent}。
  * 2. **產品只部署 POSIX：不做 Windows 那一支（DACL、`ReplaceFile`）。**
  *
- * 新檔權限是暫存檔的 `0600`（#1531 Q1 (a)）；取代既有檔時補回原檔的 mode，所以 `0640` 仍是 `0640`。
+ * 新檔權限是暫存檔的 `0600`；取代既有檔時補回原檔的 mode，所以 `0640` 仍是 `0640`。
  * 擁有者則是 serve 行程的使用者（`rename` 換了 inode），原檔若屬於別的使用者就不再保留。
  *
  * @module
@@ -69,10 +69,7 @@ export interface AtomicWriteOptions {
 
 /** `createIfAbsent` 發佈時目的地已經存在。 */
 export class DestinationExistsError extends Error {
-  /**
-   * @param absolutePath - 目的地。
-   * @param options - 底層 `link` 的錯。
-   */
+  /** @param options - 底層 `link` 的錯。 */
   constructor(absolutePath: string, options?: ErrorOptions) {
     super(`${absolutePath} already exists`, options);
     this.name = 'DestinationExistsError';
@@ -102,8 +99,6 @@ async function removeStagingDirOrThrow(
  * @param absolutePath - 目的地；缺的父目錄會建。
  * @param content - 要寫的整份內容；字串以 UTF-8 寫，位元組與串流原樣寫。
  * @param mode - 既有目的地的 POSIX mode（補回去）；新檔給 `undefined`，留暫存檔的 `0600`。
- * @param internals - 測試接縫。
- * @param options - 發佈方式，見 {@link AtomicWriteOptions}。
  * @throws 原錯誤；`createIfAbsent` 撞上既有目的地時是 {@link DestinationExistsError}；暫存目錄也清不掉時訊息帶兩個原因。
  */
 export async function writeFileAtomic(
@@ -207,7 +202,7 @@ export async function withTargetLock<T>(key: string, operation: () => Promise<T>
   }
 }
 
-/** 暫時留著給測試確認鎖表會清乾淨（沒有未完成的操作時是空的）。 */
+/** 給測試確認鎖表會清乾淨（沒有未完成的操作時是空的）。 */
 export function lockCountForTest(): number {
   return locks.size;
 }

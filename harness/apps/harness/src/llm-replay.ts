@@ -1,5 +1,5 @@
 /**
- * **重放模型**（[#1556](https://github.com/DemianLi/nexus-agent/issues/1556) C077）：照一份錄好的會話日誌，每一次模型呼叫吐回當時那一則
+ * **重放模型**：照一份錄好的會話日誌，每一次模型呼叫吐回當時那一則
  * `assistant/message`，in-process，不連外、不讀金鑰。
  *
  * - **腳本從日誌推**：每一則 `assistant/message` 是一次呼叫，依日誌順序。夾具同時是重放的輸入與預期的落盤結果。

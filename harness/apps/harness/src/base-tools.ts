@@ -12,10 +12,8 @@
  * `StateBackend` 下基座實際註冊了哪些工具，但它比的是自己寫死的另一份名單、不讀這一份，所以基座改了名字會紅，
  * 這份抄錯了不會（`agent-factory.test.ts` 的行為測試以字面值打到其中幾個名字，那幾個抄錯會紅）。
  *
- * **這兩個常數與模型無關，現在基座那側也是了。** 基座的 `createDeepAgent()` 會依 `model` 解出一份
- * harness profile，那份 profile 加得了工具也拿得掉工具——「基座這次帶哪些名字」因此曾經是
- * 模型的函式（[#140](https://github.com/DemianLi/nexus-agent/issues/140)）。自有組裝點
- * （`@nexus/core` 的 `assembleAgent`）不套 profile，名單只由檔案工具與 `task` 那兩顆 middleware 決定。
+ * **這兩個常數與模型無關。** 基座的 `createDeepAgent()` 會依 `model` 解出一份加減工具的 harness profile，
+ * 自有組裝點（`@nexus/core` 的 `assembleAgent`）不套 profile，名單只由檔案工具與 `task` 那兩顆 middleware 決定。
  */
 
 /**
@@ -23,7 +21,7 @@
  *
  * `execute` 列在裡面但**不一定會出現**：基座只在 backend 支援命令執行時才註冊它
  * （`StateBackend` 沒有 shell，所以現在看不到）。宇宙照樣要收——「這一次不可見」與
- * 「這個名字不存在」是兩件事，Phase 2 的 sandbox backend 會讓它變成真的。
+ * 「這個名字不存在」是兩件事。
  */
 const FILESYSTEM_TOOL_NAMES = [
   'ls',
@@ -56,11 +54,8 @@ const ASYNC_TASK_TOOL_NAMES = [
  * `registry.subagents.register()` 收的是 `SubAgent`，型別上就進不來——所以在目前的組裝
  * 裡那五個名字**永遠不會有對應的工具**。把它們放進宇宙的下場是 `toolOrder` 列了一個
  * 排不到任何東西的名字而不報錯。哪天真的支援 async subagent，這裡跟著補——**而且子代理的沙箱
- * 快照要重判**：它靠 ALS 包住 `task` 那一次呼叫（`harness/packages/nexus-plugin-sandbox-policy/src/index.ts`，[#326](https://github.com/DemianLi/nexus-agent/issues/326)），
+ * 快照要重判**：它靠 ALS 包住 `task` 那一次呼叫（`harness/packages/nexus-plugin-sandbox-policy/src/index.ts`），
  * async 那組立刻回傳、子代理跑在那次呼叫之外，快照帶不過去。
- *
- * （這份宇宙過去還餵給核准的名字檢查，那條隨機制一起走了——見
- * [#111](https://github.com/DemianLi/nexus-agent/issues/111)。）
  *
  * `execute` 反過來要收：它現在也看不見（`StateBackend` 沒有 shell），但只要換一個支援
  * 命令執行的 backend 它就在，而換 backend 是組裝點的一個參數而已。
@@ -80,7 +75,7 @@ export const BASE_TOOL_NAMES: readonly string[] = [
  * **它比 {@link BASE_TOOL_NAMES} 多了 async 那五個，而且那不是疏漏。** 基座那段檢查是
  * **無條件**跑的——不管這次組裝有沒有 async subagent，名字一律保留。這正是這兩個常數
  * 必須分開的地方：「這個名字會不會指到一個真的工具」是條件式的（async 五個現在不會，
- * 所以不進宇宙，否則核准標記會標在空氣上），「這個名字准不准用」是無條件的（少收了就
+ * 所以不進宇宙，否則 `toolOrder` 會列一個排不到東西的名字），「這個名字准不准用」是無條件的（少收了就
  * 會有 plugin 順利通過我們的檢查、再撞上基座那個沒有 plugin 姓名的錯誤訊息）。
  */
 export const RESERVED_BASE_TOOL_NAMES: ReadonlySet<string> = new Set([

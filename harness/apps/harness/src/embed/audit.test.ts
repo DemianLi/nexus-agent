@@ -1,5 +1,5 @@
 /**
- * 嵌入換票的稽核紀錄（[#2370](https://github.com/DemianLi/nexus-agent/issues/2370)）：一行一筆、`0600`、權限過寬拒開、憑證錯的請求按時間窗合併。
+ * 嵌入換票的稽核紀錄：一行一筆、`0600`、權限過寬拒開、憑證錯的請求按時間窗合併。
  */
 
 import { chmodSync, readFileSync, statSync, writeFileSync } from 'node:fs';

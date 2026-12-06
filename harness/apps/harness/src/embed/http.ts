@@ -1,11 +1,10 @@
 /**
- * 換票（`embed/login.ts`）與兌換（`embed/session.ts`）共用的回應與本文讀法（[#2370](https://github.com/DemianLi/nexus-agent/issues/2370)）。
+ * 換票（`embed/login.ts`）與兌換（`embed/session.ts`）共用的回應與本文讀法。
  * 回應一律帶 `cache-control: no-store`。
  *
  * @module
  */
 
-/** JSON 回應。 */
 export function json(status: number, body: unknown, extra: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -17,7 +16,6 @@ export function json(status: number, body: unknown, extra: Record<string, string
   });
 }
 
-/** 純文字回應。 */
 export function plain(status: number, text: string, extra: Record<string, string> = {}): Response {
   return new Response(text, {
     status,

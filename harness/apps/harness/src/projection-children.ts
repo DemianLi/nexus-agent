@@ -1,5 +1,5 @@
 /**
- * 子代理自己的日誌怎麼進插件投影（[#1028](https://github.com/DemianLi/nexus-agent/issues/1028)，通道見 #1026）。
+ * 子代理自己的日誌怎麼進插件投影。
  *
  * ## 形狀：一份日誌一份折疊
  *
@@ -15,7 +15,7 @@
  * ## seed 從哪來
  *
  * 重啟之後 root 的 seed 在 `rootSeed` 裡，子代理的不在（註冊表只認 root 的 seed）。名單從 root 的 `subagent/catalog`
- * 來（#1023），每一顆指一份子會話，用唯讀冷讀（`readSubagentSession`，前景與背景都讀得到）讀回來。**只有註冊了需要子代理的單元
+ * 來，每一顆指一份子會話，用唯讀冷讀（`readSubagentSession`，前景與背景都讀得到）讀回來。**只有註冊了需要子代理的單元
  * 才讀檔**。已知缺口：catalog 寫進去之前就死掉的子代理，名單裡沒有它，也就讀不到。
  *
  * @module

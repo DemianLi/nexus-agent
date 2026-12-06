@@ -1,5 +1,5 @@
 /**
- * 嵌入換票**從 `runServe` 起量**（[#2370](https://github.com/DemianLi/nexus-agent/issues/2370)）：設定列 → `startupSetting` → 憑證檔 →
+ * 嵌入換票**從 `runServe` 起量**：設定列 → `startupSetting` → 憑證檔 →
  * 稽核檔 → `routeBySurface` → 啟動披露 → 收尾。處理器本身在 `embed/login.test.ts`。
  *
  * **零憑證、零外部連線**：模型是腳本。

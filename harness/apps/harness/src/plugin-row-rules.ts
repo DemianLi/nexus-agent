@@ -1,5 +1,5 @@
 /**
- * 出貨清單每一列受什麼規則管，以列 id 為鍵（[#3349](https://github.com/DemianLi/nexus-agent/issues/3349)）。
+ * 出貨清單每一列受什麼規則管，以列 id 為鍵。
  * 鍵有三種：列 id、清單上的 `name:`（`specifier`）、插件物件的 `name`（`pluginName`）；`agent-default-model`、`cli-script`
  * 兩列的 specifier 與插件名不同。表上沒有的列（使用者自己插進來的）：能不能關看 specifier，是不是起動期讀看插件名，
  * 其餘當 `next-thread`，不在必掛名單上。

@@ -1,5 +1,5 @@
 /**
- * 下行訂閱者的**位元組有界佇列**（[#1504](https://github.com/DemianLi/nexus-agent/issues/1504)，Q2 (a)）。`ThreadPump`
+ * 下行訂閱者的**位元組有界佇列**。`ThreadPump`
  * （每條 thread 的下行）與 `ThreadFeed`（全域下行）共用這一份，不寫兩份。
  *
  * ## 形狀與容器
@@ -15,11 +15,11 @@
  * ## 偏離 C：超限、死線或序列化失敗時只斷線，不送終止 frame（理由 1：基座表達不出來）
  *
  * 我們的 SSE 協定沒有中途錯誤 frame 的位置，只有開線那一下的
- * 200＋error 封包（#1481）。web 遇到下行結束本來就走重連並重抓歷史（`web/src/hooks/use-conversation.ts` 的 `lose(undefined)`）。
+ * 200＋error 封包。web 遇到下行結束本來就走重連並重抓歷史（`web/src/hooks/use-conversation.ts` 的 `lose(undefined)`）。
  * 退到：serve 記一行 warn，斷線。**這一條擴及序列化失敗**（算位元組的 `JSON.stringify` 拋錯，見 {@link frameBytes}）：那顆事件對所有
  * 該收的訂閱者都送不出去，收線並記一行 warn，錯誤不回到產生事件的路徑。
  *
- * ## 偏離 D：下行副本的巢狀深度截斷（理由 2：產品需求，#1560 N1384）
+ * ## 偏離 D：下行副本的巢狀深度截斷（理由 2：產品需求）
  *
  * 下行的 `JSON.stringify` 是遞迴的：模型給出幾千層巢狀的工具參數時，那顆 `messages` 事件在 Linux 的預設 stack 上約 5000 層就
  * `Maximum call stack size exceeded`（macOS 不會；實測 Linux Node 22.23.3，5000 層斷線、2000 層無事）。上面偏離 C 的處理是斷線，
@@ -33,14 +33,14 @@
  *   差在「什麼算容器」。`nestingExceeds` 量的是 `BaseMessage`，那是 class 實例，欄位一路是 `lc_kwargs`、物件，所以**任何 `typeof` 是 `object`
  *   的都算一層**。這裡量的是**要被 `JSON.stringify` 的 frame**：`Date`、帶 `toJSON` 的物件序列化成純量，不增加遞迴深度，也不能被複製
  *   （複製會丟掉原型與 `toJSON`），所以只有陣列與純物件（原型是 `Object.prototype` 或 `null`）算容器、才下探，其餘原樣留著。兩邊的謂詞
- *   不同，共用 `exceedsDepth` 就得給 `nexus-core` 加一個帶謂詞的匯出，而 `logged-message.ts` 是日誌那一條線的檔案，不在這張動。
+ *   不同，共用 `exceedsDepth` 就得給 `nexus-core` 加一個帶謂詞的匯出。
  *   門檻關係如上。
  * - **輸出深度的上界**：frame 是樹（模型回的 JSON 解析出來的東西沒有共用）時，副本深度 ≤ {@link DOWNLINK_MAX_DEPTH}。有共用的子物件
  *   （DAG；`BaseMessage` 的 `lc_kwargs` 與欄位指到同一份就是）時，{@link truncateDepth} 讓同一個來源物件只複製一份、各處共用，那一份是依
  *   **第一次遇到**的深度截的，從較淺處再指到它時副本會比 {@link DOWNLINK_MAX_DEPTH} 深；上界是**原物件的深度**（副本是原圖的子圖，
  *   指標要嘛照搬、要嘛換成佔位）。這時若 `JSON.stringify` 仍爆堆疊，照偏離 C 斷線，不比沒有這一層更糟。要嚴格的上界得放棄共用副本
- *   （`JSON.stringify` 本來就會把共用的子物件各寫一遍，輸出大小也就跟著指數成長），這張不做。
- * - **撤除條件**（只有這兩條，PR 內文同）：① 下行改成迭代序列化、不再遞迴（那時不必截斷，門檻也就不再需要）；② 事件裡的工具參數改成原始字串、
+ *   （`JSON.stringify` 本來就會把共用的子物件各寫一遍，輸出大小也就跟著指數成長），所以副本保留共用。
+ * - **撤除條件**（只有這兩條）：① 下行改成迭代序列化、不再遞迴（那時不必截斷，門檻也就不再需要）；② 事件裡的工具參數改成原始字串、
  *   不再以 parse 後的巢狀物件進事件流。日誌的深度上限動了**不算**：這裡的 1200 只是借用它來保證「截斷不改變哪些訊息記得進去」，
  *   上限拿掉、截斷仍然擋著下行那一顆的堆疊爆掉。
  *
@@ -78,7 +78,6 @@ export interface BoundedFrame<T> {
   readonly frame: T;
   /** {@link frameBytes} 對 {@link BoundedFrame.frame} 算出來的。 */
   readonly bytes: number;
-  /** 有沒有截過。 */
   readonly truncated: boolean;
 }
 

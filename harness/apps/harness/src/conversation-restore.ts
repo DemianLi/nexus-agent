@@ -1,9 +1,9 @@
 /**
- * 續接時把對話灌回模型（[#306](https://github.com/DemianLi/nexus-agent/issues/306)）。
+ * 續接時把對話灌回模型。
  *
  * 日誌是對話的真相，模型歷史由日誌推出來（推的規則在 `@nexus/core` 的
- * {@link replayConversation}），**不是把 checkpointer 落盤**——所以門 B 照舊不開
- * （`session-resume-doors.test.ts` 的 `THE_ONLY_SAVER`）。#251 反對門 B 的理由是兩份耐久來源的寫入順序會
+ * {@link replayConversation}），**不是把 checkpointer 落盤**——所以門 B 不開
+ * （`session-resume-doors.test.ts` 的 `THE_ONLY_SAVER`）。門 B 的問題是兩份耐久來源的寫入順序會
  * 分岔；這條路只有一份耐久來源，graph state 是從它推的。
  *
  * ## 時刻
@@ -22,12 +22,12 @@
  * ## 回不來的
  *
  * 虛擬檔案系統（沒給 `--workspace` 時的檔案）、
- * 摘要器的會話歷史檔（[#348](https://github.com/DemianLi/nexus-agent/issues/348)：灌回去的摘要仍寫著
- * 「完整歷史存在某某路徑」，那時讀不到）與停在核准點還沒答的那張卡都在 graph state 裡，而那一軸（`stateSchema`＋checkpointer，
- * [#155](https://github.com/DemianLi/nexus-agent/issues/155)）日誌上沒有它們。沒答的那張卡推回來是一則補上的
+ * 摘要器的會話歷史檔（灌回去的摘要仍寫著
+ * 「完整歷史存在某某路徑」，那時讀不到）與停在核准點還沒答的那張卡都在 graph state 裡，而那一軸（`stateSchema`＋checkpointer）
+ * 日誌上沒有它們。沒答的那張卡推回來是一則補上的
  * 錯誤結果，見 `conversation-replay.ts`。
  *
- * **工具結果暫存回得來**（[#734](https://github.com/DemianLi/nexus-agent/issues/734)）：它存在主機的私有目錄、
+ * **工具結果暫存回得來**：它存在主機的私有目錄、
  * 按會話分目錄（`tool-result-stash.ts`），不在 graph state 裡，所以這一條路灌回去的預覽指的路徑讀得到。
  */
 
@@ -65,11 +65,11 @@ export type RestorableAgent = Pick<LoopAgent, 'seedThread'>;
 //
 // 日誌記的是工具的輸出（`session-log.ts` 的 `tool/result`），模型看到的是組裝點那一格（core 的 `toolResultEvictionWrap`）
 // 換過的那則：超過 80,000 字元的，換成一句「存在這個路徑、用 read_file 自己讀」加上頭尾預覽。推回去的要是模型看到的
-// 那則，所以照同一條規則重算；規則在 core 的 `tool-result-eviction.ts`（[#2415](https://github.com/DemianLi/nexus-agent/issues/2415)）。
+// 那則，所以照同一條規則重算；規則在 core 的 `tool-result-eviction.ts`。
 // `conversation-restore.test.ts` 比的是重算出來的與組裝點實際換上的那則；與基座逐字相同，由 core 的
 // `tool-result-eviction.test.ts` 對著真的基座比。
 //
-// 預覽裡指的路徑**續接之後讀得到**（#734）：暫存在主機的私有目錄、按會話分目錄
+// 預覽裡指的路徑**續接之後讀得到**：暫存在主機的私有目錄、按會話分目錄
 // （`tool-result-stash.ts`），續接用同一個 run 目錄當鑰匙，找得到原來那個檔。重算的仍然是模型當時看到的字。
 
 /**
@@ -166,14 +166,14 @@ function depthBounded(event: SessionEvent): boolean {
 }
 
 /**
- * 從日誌推出對話、灌回這條 thread 的 graph state。推不出來就不灌（#306 拍板 2），模型從空的開始。
+ * 從日誌推出對話、灌回這條 thread 的 graph state。推不出來就不灌，模型從空的開始。
  *
  * @param agent - 剛建好、還沒跑過任何一輪的 agent。
  * @param threadId - 這條 thread 的 id。
  * @param events - 續接讀回來的 root 日誌。
  * @returns 推的結果，給入口披露用。
- * @throws `seedThread` 拋錯——見檔頭「寫不進去就讓這條 thread 起不來」。存檔點太深（{@link CheckpointDepthError}，
- *   [#1658](https://github.com/DemianLi/nexus-agent/issues/1658)）時換成一顆帶 `seq` 的：最深的那一則出自日誌哪一顆事件。
+ * @throws `seedThread` 拋錯——見檔頭「寫不進去就讓這條 thread 起不來」。存檔點太深（{@link CheckpointDepthError}）
+ *   時換成一顆帶 `seq` 的：最深的那一則出自日誌哪一顆事件。
  *   native 沒有存檔點，灌回之前用同一把尺量一次（`messageCheckpointDepth`），兩個 loop 拒同一份日誌：太深的訊息灌進去，下一輪會在呼叫堆疊上爆，
  *   回的是認不得的錯。
  *   那一則不截斷、不改寫，要人看過再決定怎麼辦：上限之前寫下的舊日誌、或舊格式 `additional_kwargs.tool_calls`

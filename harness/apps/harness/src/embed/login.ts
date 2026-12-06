@@ -1,12 +1,12 @@
 /**
- * 嵌入方換票（[#2370](https://github.com/DemianLi/nexus-agent/issues/2370)，地圖 #2365 第 4 點）：對方的後端用服務憑證打
+ * 嵌入方換票：對方的後端用服務憑證打
  * `POST /embed/exchange`，替一位使用者換一張短效、只能用一次的登入票；元件拿票打 `POST /embed/session` 換嵌入專用的會話（`embed/session.ts`）。
  *
  * - **只在前台行程**：登入只在前台（`serve-run.ts` 的 `ServeListening`），對話行程不掛這條路由。
  * - **圍欄**：先過 `isTrustedWireRequest`（Host 不是 loopback 也不是 `--trusted-host` 指名的、`Sec-Fetch-Site: cross-site`、Origin 跟 Host 不同源，一律 403），同 wire 與指標。
  * - **服務憑證**：`Authorization: Bearer <憑證>`。拿請求帶的值與**每一個**嵌入方的憑證各比一次，比的是兩邊的 sha256（定長），
  *   不提早結束。缺標頭時拿一個空字串照樣比完。所以 401 的本文與耗時看不出缺憑證、憑證錯，或是哪一個嵌入方；請求本文裡也沒有嵌入方 id。
- * - **身分**：`{ subject }` 交給 {@link EmbedIdentityResolver}。產品用管理者寫的對應表（`embed/identities.ts`，#1827 D231），
+ * - **身分**：`{ subject }` 交給 {@link EmbedIdentityResolver}。產品用管理者寫的對應表（`embed/identities.ts`），
  *   不在表上就拒。換到票的人只打得開自己開的嵌入版 thread（`embed/thread-owner.ts`）。
  * - **票**：32 位元組亂數，只放在記憶體（{@link EmbedTicketStore}）；重啟就作廢。過期的與用過的都刪掉，同時在手的票有上限。
  * - **稽核**：過了服務憑證的每一次都記（`embed/audit.ts`），記好才回應，寫不進去就 500、不發票。憑證錯的只計數合併、不等落盤；
@@ -78,7 +78,6 @@ export interface EmbedGrant {
   readonly expiresAt: number;
 }
 
-/** {@link EmbedTicketStore.redeem} 的結果。 */
 export type TicketRedemption =
   | { readonly kind: 'redeemed'; readonly grant: EmbedGrant }
   /** 查到了但已過期；這張票也一併刪掉。 */
@@ -137,8 +136,6 @@ export class EmbedTicketStore {
   }
 
   /**
-   * 發一張票。
-   *
    * @returns 票與到期時間（系統時間的毫秒時間戳）；在手的票滿了回 `undefined`。
    */
   issue(
@@ -215,7 +212,6 @@ async function parseExchangeBody(
   return { ok: true, subject, sessionId: record.sessionId };
 }
 
-/** {@link createEmbedLogin} 的選項。 */
 export interface EmbedLoginOptions {
   readonly embedders: readonly EmbedderCredential[];
   readonly identity: EmbedIdentityResolver;
@@ -232,7 +228,6 @@ export interface EmbedLogin {
   handle(request: Request): Promise<Response>;
 }
 
-/** 組換票的處理器，見檔頭。 */
 export function createEmbedLogin(options: EmbedLoginOptions): EmbedLogin {
   const embedders = options.embedders.map((embedder) => ({
     id: embedder.id,

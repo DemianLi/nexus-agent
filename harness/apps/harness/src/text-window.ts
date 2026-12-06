@@ -1,5 +1,5 @@
 /**
- * 逐 chunk 掃一份文字，建出一頁（[#1530](https://github.com/DemianLi/nexus-agent/issues/1530)）：選到的行、總行數、有沒有被位元組
+ * 逐 chunk 掃一份文字，建出一頁：選到的行、總行數、有沒有被位元組
  * 上限截掉，全程只留下那一頁，不論檔案多大。
  *
  * 規則：
@@ -10,9 +10,8 @@
  *   每行（截斷後、含後綴）的 UTF-8 位元組，非第一行再加一個換行。
  * - chunk 的邊界沒有意義：換行可以在任何地方。
  *
- * **行尾的 `\r` 去掉**（{@link WindowParams.stripCarriageReturn}，`read_file` 裡才開，
- * [#1563](https://github.com/DemianLi/nexus-agent/issues/1563) N0335）：`edit` 現在對行尾做正規化（`contained-backend.ts`），模型照讀到的內容寫
- * `old_string` 就對得上，不必再為了它保留 `\r`。判行長在去掉之後（`maxLineLength` 個字元的 CRLF 行不會被標截斷，#1776）。不在 `read_file` 裡的
+ * **行尾的 `\r` 去掉**（{@link WindowParams.stripCarriageReturn}，`read_file` 裡才開）：`edit` 對行尾做正規化（`contained-backend.ts`），
+ * 模型照讀到的內容寫 `old_string` 就對得上，不必為了它保留 `\r`。判行長在去掉之後（`maxLineLength` 個字元的 CRLF 行不會被標截斷）。不在 `read_file` 裡的
  * 呼叫（摘要器、`agent-instructions` 的 `discover`、直接呼叫）維持基座的切片語意，`\r` 原樣。**開頭的 BOM 仍保留**（`utf8-stream.ts`）。
  *
  * 另外多回三樣基座的 `read` 語意要的東西：換行的個數（`Line offset N exceeds file length (M lines)` 的 M 是
@@ -67,7 +66,6 @@ const NON_BLANK = /\S/u;
  * 掃一份文字，建出一頁。
  *
  * @param chunks - 解碼過的文字片段，依檔案順序；片段的邊界沒有意義。
- * @param params - 要建的頁。
  * @param options.signal - 中止就丟 {@link ScanAborted}。
  */
 export async function scanWindow(
@@ -111,7 +109,7 @@ export async function scanWindow(
   const endLine = (): void => {
     totalLines += 1;
     if (collecting) {
-      // 去 `\r` 在判長度之前（#1776）：CRLF 檔裡剛好 `maxLineLength` 個字元的行不該被標截斷。
+      // 去 `\r` 在判長度之前：CRLF 檔裡剛好 `maxLineLength` 個字元的行不該被標截斷。
       // 緩衝丟過字元的一行一定超長，那時緩衝尾巴是不是 `\r` 不作數。不去 `\r` 的呼叫（基座切片語意）判長度時仍不算它。
       const crlf = buffer.endsWith('\r');
       const line = stripCarriageReturn && crlf && !lineDropped ? buffer.slice(0, -1) : buffer;

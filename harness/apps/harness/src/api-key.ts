@@ -1,5 +1,5 @@
 /**
- * 一把供應商金鑰長什麼樣才算能用（[#1541](https://github.com/DemianLi/nexus-agent/issues/1541)）。
+ * 一把供應商金鑰長什麼樣才算能用。
  *
  * **為什麼要在送出之前擋。** 金鑰會被放進 HTTP 標頭。標頭放不下的字元（全形字元、零寬空白、中間的換行）在 `fetch` 建標頭時才拋
  * `TypeError`，分類器落到 `UNKNOWN`；更糟的是中間有換行時，那句 `TypeError` 的訊息裡就是整把金鑰，接著寫進 `turn/failed`、會話日誌與網頁。
@@ -20,10 +20,8 @@ export const INVALID_CREDENTIAL_CODE = 'INVALID_CREDENTIAL';
  */
 const LEGAL_API_KEY = /^[\x21-\x7E]+$/u;
 
-/** 為什麼一把金鑰不能用。 */
 export type ApiKeyRejection = 'empty' | 'illegalCharacters';
 
-/** 對一把金鑰的判決。 */
 export type ApiKeyCheck =
   | { readonly ok: true; readonly value: string }
   | { readonly ok: false; readonly reason: ApiKeyRejection };

@@ -1,5 +1,5 @@
 /**
- * 嵌入版 thread 的擁有者（[#2370](https://github.com/DemianLi/nexus-agent/issues/2370)），走產品的線：真的 `runServe`、模型換成腳本，
+ * 嵌入版 thread 的擁有者，走產品的線：真的 `runServe`、模型換成腳本，
  * 嵌入身分走真的換票、兌換、嵌入 cookie。兩道檢查的拆開量測在 `embed/thread-owner.test.ts`。
  */
 

@@ -3,7 +3,7 @@
  *
  * 正面路徑要兩個 plugin：一個是 `harness/packages/nexus-plugin-echo`（真的 workspace package，
  * 零 harness import、零 `@nexus/core` import——那是「契約沒有偷偷要求你伸手進組裝點內部」的證據；
- * #1416 PR 2 起它是樹上的函式插件，經 `echo.fixture.ts` 的外殼或橋接列進清單），另一個就是
+ * 它是樹上的函式插件，經 `echo.fixture.ts` 的外殼或橋接列進清單），另一個就是
  * 這裡的 fixture。兩邊都要呼叫得到，才算證明了「一份清單 fold 出來的 agent 真的把各
  * plugin 的工具都接上了」。
  */
@@ -73,18 +73,16 @@ import { systemPromptDefaultsEntry } from './system-prompt-middleware.js';
  * 出貨那份清單，載一次就快取。
  *
  * **測試要的是產品真的組出來的那一份**，所以這裡讀的是 `harness/apps/harness/cordis.yml`，不是
- * 另一份寫死在測試裡的清單——[#490](https://github.com/DemianLi/nexus-agent/issues/490) 的
- * 教訓：一份「跟產品一樣」的副本守的是副本相等，不是產品是對的。
+ * 另一份寫死在測試裡的清單：一份「跟產品一樣」的副本守的是副本相等，不是產品是對的。
  *
  * **只讀出貨那一層，不疊使用者的 patch**：測試要的是「出廠是什麼樣」，而不是跑測試的這台
  * 機器上那個人的偏好。`loadPluginConfig` 不給 `userPatch` 就不讀 home——這比傳一個暫存目錄
  * 更直接，因為連「有沒有讀到」這件事都不必假設。
  *
- * **快取是安全的**：[#453](https://github.com/DemianLi/nexus-agent/issues/453) 之後每個 plugin
- * 都是模組層級的常數（設定是條目上的資料，不在閉包裡），所以兩次組裝共用同一顆 plugin 物件
- * 跟以前共用 `DEFAULT_PLUGINS` 那份模組常數（#454 之前）是同一回事。
+ * **快取是安全的**：每個 plugin 都是模組層級的常數（設定是條目上的資料，不在閉包裡），
+ * 所以兩次組裝共用同一顆 plugin 物件不會互相影響。
  *
- * **出貨清單一列都不該掉**（#751 之後載入是逐列掉的）：掉了一列的話，測試會安靜地拿到一份少了東西的清單，
+ * **出貨清單一列都不該掉**（載入是逐列掉的）：掉了一列的話，測試會安靜地拿到一份少了東西的清單，
  * 所以這裡照樣拋，而不是交出殘缺的那一份。
  *
  * @returns 出貨清單，跟產品路徑上零設定時組出來的那一份相同。
@@ -109,7 +107,7 @@ async function loadShipped(
 }
 
 /**
- * 出貨清單拿掉 `time-context` 那一列（[#1625](https://github.com/DemianLi/nexus-agent/issues/1625)）。
+ * 出貨清單拿掉 `time-context` 那一列。
  *
  * 那一列每次 agent 呼叫開頭追加一則帶**牆鐘時間**的使用者訊息，所以：數訊息／數事件／數輪數的測試多一格，
  * 「兩次跑出來逐位元組相同」的測試（重啟對照、相容層對照）因為兩次取樣的秒數不同而不再相同。這些測試問的是別的事，
@@ -129,7 +127,7 @@ export function withoutTimeContext(plugins: readonly PluginEntry[]): readonly Pl
 export const TIME_CONTEXT_OFF_PATCH_ROWS = '- id: time-context\n  disabled: true\n';
 
 /**
- * **serve 的**出貨清單：出貨那一層加上 serve 專屬層（`cordis.serve.yml`，#669 第 4 步），跟 `serve` 零設定時組出來的那一份相同。
+ * **serve 的**出貨清單：出貨那一層加上 serve 專屬層（`cordis.serve.yml`），跟 `serve` 零設定時組出來的那一份相同。
  * 要測「serve 才有的列」（每一輪的改動紀錄）用這一份；CLI 的測試用 {@link shippedPlugins}。同樣只讀出貨層、不疊 patch，同樣一列都不能掉。
  *
  * @returns serve 的出貨清單。
@@ -141,7 +139,7 @@ export function shippedServePlugins(): Promise<readonly PluginEntry[]> {
 }
 
 /**
- * 部署方把全開那一組加回權限表的 patch（[#1621](https://github.com/DemianLi/nexus-agent/issues/1621)）：出廠表只有
+ * 部署方把全開那一組加回權限表的 patch：出廠表只有
  * `read-only` 與 `workspace-write`，要量「加回之後跟今天一樣」的測試疊這一份。serve 的測試直接 `--patch` 它。
  */
 export const FULL_ACCESS_PATCH = fileURLToPath(
@@ -214,7 +212,7 @@ export function shippedPluginsWithOptionalRows(
 /**
  * 出貨清單上某一列的設定換成 `config`（整份替換）：跟部署方用 `--patch` 改那一列之後組出來的相同。
  *
- * **走真的 patch 載入路徑，不手改條目**（#1491）：樹上的函式插件那一列是橋接列，直接 `{ ...entry, config }` 蓋掉條目的設定
+ * **走真的 patch 載入路徑，不手改條目**：樹上的函式插件那一列是橋接列，直接 `{ ...entry, config }` 蓋掉條目的設定
  * 不會生效（樹上那一列的設定來自載入器，不是條目物件），所以要換設定一律走 patch。patch 檔寫在暫存目錄，載完就刪。
  *
  * @param rowId - 要換設定的列 id。
@@ -246,10 +244,10 @@ export async function shippedPluginsWithConfig(
 }
 
 /**
- * 出貨清單上那一列假模型（id `cli-script`，腳本是它的 config，#670）。
+ * 出貨清單上那一列假模型（id `cli-script`，腳本是它的 config）。
  *
  * **給自己寫清單的測試**：直接餵 `createCliAgent` 一份手寫的條目（不是出貨清單）時，清單上沒有任何模型來源，
- * `agent-default-model` 的預設值指的那一列不存在，組裝當場拋——以前這裡會悄悄退回程式碼裡的腳本，現在沒有那條退路。
+ * `agent-default-model` 的預設值指的那一列不存在，組裝當場拋。
  * 要假模型就把這一列放進自己的清單，拿到的就是產品出貨的那份腳本。
  *
  * @returns 出貨的 `cli-script` 條目。
@@ -265,7 +263,7 @@ export async function shippedModelRow(): Promise<PluginEntry> {
  * 在出貨清單上**換一顆腳本模型**：插一列腳本提供者（`#settings/scripted-model`，腳本當 config）、把
  * `agent-default-model` 指過去——跟 `serve-scripted-provider.test.ts` 那份 patch 的形狀一樣，只是這裡直接改條目、不經檔案。
  *
- * **給「要在產品組裝（`createCliAgent`）上跑一條自訂工具回合」的測試**（[#670](https://github.com/DemianLi/nexus-agent/issues/670)）：
+ * **給「要在產品組裝（`createCliAgent`）上跑一條自訂工具回合」的測試**：
  * 組裝是真的，只換模型。要讀模型實例（`boundToolNames`、`prompts`）就用 `createCliAgent` 回傳的 `model`。
  * 腳本是資料（`ScriptedTurn` 的 `content`／`toolCalls`／`usage`／`error`）；要共用 `shared` 狀態的案例留在手搭的組裝上。
  *
@@ -290,7 +288,7 @@ export function withScriptedModel(
 }
 
 /**
- * 「有人在答」的答題管道，給掛了 `ask-user` 的測試用（[#669](https://github.com/DemianLi/nexus-agent/issues/669)）。
+ * 「有人在答」的答題管道，給掛了 `ask-user` 的測試用。
  * 工具沒有人提供 `channel` 時在呼叫當下拒絕，所以要實際問問題的測試得明著交一份，放在 `ask-user` 前面（它載入時就讀）。
  * 經 `createCliAgent` 的測試不需要：那條路徑自己算一份交出去。
  */
@@ -298,7 +296,7 @@ export const humanChannelPlugin = (): PluginEntry =>
   createHostServicesPlugin({ channel: { kind: 'human' } }, 'test-human-channel');
 
 /**
- * 給**直接呼叫 `loadPlugins`** 的測試：出貨清單的 `system-prompt` 那一列折進 thread 時要讀這次組裝的 `model`／`cwd`（#720、#1477），
+ * 給**直接呼叫 `loadPlugins`** 的測試：出貨清單的 `system-prompt` 那一列折進 thread 時要讀這次組裝的 `model`／`cwd`，
  * 產品路徑上由 `createNexusAgent` 交；直接載清單的測試沒有經過它，自己補一份，放最前面，跟產品路徑同一個位置。
  * 經 `createNexusAgent` 或 `createCliAgent` 的測試不需要這個——那兩個入口自己交，再交一份後者蓋掉前者。
  *
@@ -313,6 +311,12 @@ export function withSystemPromptVariables(plugins: readonly PluginEntry[]): Plug
 }
 
 /**
+ * 「這條 thread 什麼都不接」：手搭 `ThreadAgent` 的測試用，它的 agent 是腳本或替身，與會話消費者無關。
+ * **要量遙測或參與者的測試不該用它**，用 `createCliAgent` 回傳的 `attachSessions`（`ThreadAgent` 上這一格必填）。
+ */
+export const noSessions: AttachSessions = () => ({ detach: async () => {} });
+
+/**
  * 一個真的、但沒有人註冊過任何命令的命令註冊點。
  *
  * `ThreadAgent.commands` 是必填的（理由見它自己的說明），所以只驗線的測試也得給一個。
@@ -321,19 +325,12 @@ export function withSystemPromptVariables(plugins: readonly PluginEntry[]): Plug
  *
  * @returns 一個空的註冊點，只露出這條線用得到的兩支。
  */
-/**
- * 「這條 thread 什麼都不接」：手搭 `ThreadAgent` 的測試用，它的 agent 是腳本或替身，與會話消費者無關。
- * **要量遙測或參與者的測試不該用它**，用 `createCliAgent` 回傳的 `attachSessions`
- * （[#668](https://github.com/DemianLi/nexus-agent/issues/668)：`ThreadAgent` 上這一格必填，漏接不再是靜默的）。
- */
-export const noSessions: AttachSessions = () => ({ detach: async () => {} });
-
 export function emptyCommandPoint(): Pick<CommandRegistrationPoint, 'find' | 'list'> {
   return createRegistry().commands;
 }
 
 /**
- * 測試用的瀏覽器會話密鑰與認證（#424）。
+ * 測試用的瀏覽器會話密鑰與認證。
  *
  * **換的是密鑰，不是那道檢查**：`createWireHandler` 的 `auth` 是必填的，測試把這一個交進去，
  * 請求再帶一顆用同一把密鑰換來的 cookie。產品路徑上的密鑰來自 harness home 的檔（`serve-run.ts`）。
@@ -366,14 +363,14 @@ export function testSessionCookie(authority = 'localhost'): string {
 /**
  * 把 handler 當 fetch 用時的請求：補上一個 loopback 的 `Host` 與一顆有效的會話 cookie。
  *
- * handler 在任何路徑判斷之前先過瀏覽器信任圍欄（`request-trust.ts`，#387），再驗會話（#424）；而
+ * handler 在任何路徑判斷之前先過瀏覽器信任圍欄（`request-trust.ts`），再驗會話；而
  * `new Request(url)` 不會替你帶 `Host`——真的 HTTP/1.1 請求一定有，所以圍欄缺 Host 就拒、不退回去讀 URL。
  * 測試的 base URL（`http://wire.test` 之類）跟 Host 無關，保留原樣。呼叫端自己帶了 `cookie` 就不蓋。
  *
  * **帶了 `signal` 的話，這個請求要活到那個 signal 中止為止**：`new Request(url, { signal })` 的 `request.signal` 是
  * 一個「跟隨」原 signal 的衍生 signal，而 Node 只用弱參考把它掛在原 signal 上——沒人抓著那個 Request 的時候，一次完整
- * GC 會把它回收，之後原 signal 中止，衍生的那個永遠不會跟著中止（同 [#990](https://github.com/DemianLi/nexus-agent/issues/990)
- * 在 handler 那一側修的那一條）。測試把 `AbortController` 交給 client、而 client 的 `fetch` 是 `handler.handle(loopbackRequest(…))`
+ * GC 會把它回收，之後原 signal 中止，衍生的那個永遠不會跟著中止。
+ * 測試把 `AbortController` 交給 client、而 client 的 `fetch` 是 `handler.handle(loopbackRequest(…))`
  * 時，handler 那頭等 `request.signal` 中止來收線，收不到就卡到測試逾時（`token-meter-wire.test.ts` 的 `await draining` 量過：
  * 修之前四次跑掉三次，每次卡 30 秒；留住請求之後連跑都過）。真的 HTTP 請求不會遇到，Node 的伺服器自己抓著它。
  *
@@ -421,7 +418,7 @@ export function fetchWithCookie(cookie: string): typeof globalThis.fetch {
 }
 
 /**
- * 一台真的 serve 的 wire client：先走產品路徑上的 token 交換，之後每個請求都帶那顆 cookie（#424）。
+ * 一台真的 serve 的 wire client：先走產品路徑上的 token 交換，之後每個請求都帶那顆 cookie。
  *
  * cookie 綁的是那台 server 的 authority（含 port），所以重開在別的 port 上要重新換一顆——
  * 對新的那台再叫一次這個函式就是。
@@ -556,10 +553,8 @@ export function createToolPlugin(name: string, scope?: string): PluginEntry {
 /**
  * 從 `pendings` 取第 n 顆，並斷言它是**核准**請求。
  *
- * `pendings` 現在裝得下兩種中斷（[#231](https://github.com/DemianLi/nexus-agent/issues/231)），
- * 而以前那種 `pendings[0]?.actions` 的寫法在型別上已經不成立。**窄化寫成會拋的斷言而不是
- * `?.`**：「拿到的是問答那一顆」與「一顆都沒有」在 `?.` 之下都是 `undefined`，
- * 而那會讓一條測錯東西的測試綠著。
+ * `pendings` 裝得下兩種中斷。**窄化寫成會拋的斷言而不是 `?.`**：「拿到的是問答那一顆」與
+ * 「一顆都沒有」在 `?.` 之下都是 `undefined`，而那會讓一條測錯東西的測試綠著。
  */
 export function approvalAt(pendings: readonly PendingInput[], index = 0): PendingApproval {
   const pending = pendings[index];
@@ -579,8 +574,7 @@ export function approvalToolNames(pendings: readonly PendingInput[]): string[] {
 /**
  * 讀一次 `invoke` 結果裡的虛擬檔案系統（`StateBackend` 寫進圖狀態的 `files`）。
  *
- * 以前 agent 的型別帶著基座的狀態形狀，`result.files` 直接讀得到；自有組裝點之後 middleware 疊是動態的
- * 陣列，型別推不出 `files` 這一欄，所以測試經這個函式讀——**執行期行為沒變**，只是不靠型別推導。
+ * middleware 疊是動態的陣列，型別推不出 `files` 這一欄，所以測試經這個函式讀。
  *
  * @param result - `agent.invoke()` 的結果。
  * @returns 路徑對檔案資料；沒有就是空物件。
@@ -610,7 +604,7 @@ export function levelsOf(raw: readonly string[], prefix: string): (string | unde
 }
 
 /**
- * 測試用的計劃指引。**plan-mode 套件沒有預設值**（#1607：部署必給），出貨的那一句寫在 `cordis.yml` 的 `plan-mode` 那一列；
+ * 測試用的計劃指引。**plan-mode 套件沒有預設值**（部署必給），出貨的那一句寫在 `cordis.yml` 的 `plan-mode` 那一列；
  * 手搭組裝的測試不依賴那一句，只要有一句可以認得。要驗出貨那一句的測試改讀出貨清單（`plan-mode.test.ts` 的 `SHIPPED_GUIDANCE`）。
  */
 export const TEST_PLAN_GUIDANCE =

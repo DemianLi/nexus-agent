@@ -1,6 +1,5 @@
 /**
- * 側欄的釘選與封存：存在 harness home 底下的一個專用檔
- * （[#633](https://github.com/DemianLi/nexus-agent/issues/633)，第一張：釘選＋封存）。
+ * 側欄的釘選與封存：存在 harness home 底下的一個專用檔。
  *
  * ## 規則
  *
@@ -15,8 +14,8 @@
  * - 讀之前先確認只有擁有者讀得到（`owner-only.ts`）。
  * - **開檔在啟動時**（`serve-run.ts`），壞檔就讓 serve 起不來，而不是第一個釘選請求才失敗——跟瀏覽器密鑰那一把一樣。
  *
- * **不建通用 storage domain**：這是 demian 在 [#1576](https://github.com/DemianLi/nexus-agent/issues/1576) 的拍板（2026-10-17），
- * 不是 docs/plugin-contract.md〈偏離〉 偏離規則的理由 1 或 2。通用 storage domain 會做的事（單一寫入鏈、先落盤再換記憶體、
+ * **不建通用 storage domain**：這是專案的決定，不是 docs/plugin-contract.md〈偏離〉 偏離規則的理由 1 或 2。
+ * 通用 storage domain 會做的事（單一寫入鏈、先落盤再換記憶體、
  * 鏈上讀改寫、open 驗證）本檔都手寫了；home 底下被讀回來的狀態檔裡，形狀是 domain 的 global／kv 的只有這一個消費者，
  * 建一層抽象沒有第二個使用者。重開條件（任一成立）：出現第二個 kv／global 形狀的耐久狀態（排程、投影快取、workspace registry）；
  * 要把釘選／封存的變更推給同一個使用者的其他分頁。
@@ -24,7 +23,7 @@
  * ## 單一寫入者
  *
  * 記憶體裡的集合是真相，檔案是它的耐久副本：兩個 serve 行程共用同一個 home 時，後寫的會蓋掉先寫的（各自的記憶體互不知道）。
- * **「單一寫入者」由 home 鎖保證**（`home-lock.ts`，#1503）：`serve` 啟動時對 `<home>/serve.lock` 拿 kernel 鎖握到行程結束，
+ * **「單一寫入者」由 home 鎖保證**（`home-lock.ts`）：`serve` 啟動時對 `<home>/serve.lock` 拿 kernel 鎖握到行程結束，
  * 第二個 serve 在碰這份檔之前就起不來；這裡自己不做跨行程的鎖。多人共用主機時各人用各自的 home（`harness-home.ts`），集合本來就按 home 分。
  *
  * @module
@@ -170,7 +169,7 @@ export class ThreadOrganization {
   }
 
   /**
-   * 只讀、跟著檔案走的一份（[#2341](https://github.com/DemianLi/nexus-agent/issues/2341)，per-thread 的對話行程用）：寫的是前台，
+   * 只讀、跟著檔案走的一份（per-thread 的對話行程用）：寫的是前台，
    * 這裡每次讀集合都先 `stat` 一次，檔變了才重讀，所以封存閘門在前台寫完之後的下一次問就生效，預熱池裡早就起好的行程也一樣。
    * 變更一律拋。檔案後來壞了（格式、權限）留著上一份、講一聲，不讓閘門跟著失效。
    *

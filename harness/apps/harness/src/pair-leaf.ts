@@ -1,5 +1,5 @@
 /**
- * 一對裡的葉子這一側（[#2769](https://github.com/DemianLi/nexus-agent/issues/2769)）：`--pair-socket` 給了，對話行程就連組合行程的橋、
+ * 一對裡的葉子這一側：`--pair-socket` 給了，對話行程就連組合行程的橋、
  * 登記空的 `tools` 與 `hooks`，並替它做 `attach`，綁 thread 走 {@link ConversationControl.bind}，與 stdio 的 `bind` 同一條路。
  * 沒給 `--pair-socket` 就不呼叫這裡的任何東西。
  *
@@ -60,7 +60,7 @@ export interface PairLeafOptions {
   readonly exit: (code: number) => void | Promise<void>;
   readonly log: (line: string) => void;
   /**
-   * 有給就是核心掛列的葉子（#3444）：橋上多收 `begin`、`apply`、`dispose` 三個 method（{@link KernelLeaf.methods}），
+   * 有給就是核心掛列的葉子：橋上多收 `begin`、`apply`、`dispose` 三個 method（{@link KernelLeaf.methods}），
    * 回報經 `report` 送上橋。
    */
   readonly kernel?: (

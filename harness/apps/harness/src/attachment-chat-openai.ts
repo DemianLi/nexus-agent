@@ -1,9 +1,9 @@
 /**
- * 會在送出請求之前投影附件的 `BaseChatOpenAI`（[#732](https://github.com/DemianLi/nexus-agent/issues/732)）。
+ * 會在送出請求之前投影附件的 `BaseChatOpenAI`。
  *
  * ## 為什麼是子類，而且覆寫三個方法
  *
- * （三個方法本身覆寫在基底 `GatedChatOpenAI`：全機的模型請求並行閘 #1505 也掛在同三個方法上，這個子類只提供「送出前做什麼」。）
+ * （三個方法本身覆寫在基底 `GatedChatOpenAI`：全機的模型請求並行閘也掛在同三個方法上，這個子類只提供「送出前做什麼」。）
  *
  * LangChain 的 `handleChatModelStart` 在 `_generate`／`_streamChatModelEvents`／`_streamResponseChunks` 之前跑，所以 callback
  * 與我們自己的日誌、軌跡看到的是**參照**；請求轉換（`toCompletionsMessages`）在它們裡面，這時換掉區塊，base64 就只存在於
@@ -16,7 +16,7 @@
  * `BaseChatOpenAI.withConfig` 是 `new BaseChatOpenAI(this.fields)`（`bindTools` 也走它），會把子類丟掉、換回沒有投影的本尊。
  * 覆寫成重建同一個子類，並接上同一份投影。
  *
- * ## 圖片額度的檢查也在這裡（[#1270](https://github.com/DemianLi/nexus-agent/issues/1270)）
+ * ## 圖片額度的檢查也在這裡
  *
  * **adapter 只量、不決定**。請求轉換之前先量 `imageBudget`，留著的圖超過這顆模型的額度時拋 `IMAGE_OFFLOAD_REQUIRED`（帶還要省略幾張），
  * 這時**還沒讀附件位元組、沒有任何東西送出去**。接住、下決定、再送一次是上層的事（`@nexus/core` 的 `createImageOffloadRecoveryMiddleware`）。

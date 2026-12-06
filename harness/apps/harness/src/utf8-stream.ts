@@ -1,7 +1,7 @@
 /**
  * 把位元組串流解碼成 UTF-8 文字，**碰到不是 UTF-8 的位元組就停**。
  *
- * 兩個呼叫端共用這一份（[#1530](https://github.com/DemianLi/nexus-agent/issues/1530)）：網頁預覽的 `deliverable-files.ts`，
+ * 兩個呼叫端共用這一份：網頁預覽的 `deliverable-files.ts`，
  * 與讀檔工具走的 `contained-backend.ts`。差別只有 `ignoreBOM`——預覽沿用 `TextDecoder` 預設（吃掉開頭的 BOM），讀檔保留它
  * （理由見 `contained-backend.ts` 檔頭的偏離 2）。
  *
@@ -31,7 +31,6 @@ export interface Utf8StreamOptions {
  * 呼叫端提早收手時（`for await` 的 `return`），來源串流跟著關掉，其餘部分不讀。
  *
  * @param source - 位元組片段，例如 `createReadStream` 或 `FileHandle.createReadStream` 的結果。
- * @param options - 見 {@link Utf8StreamOptions}。
  * @throws {NotUtf8} 讀到的位元組不是 UTF-8。
  */
 export async function* streamUtf8(
