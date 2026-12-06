@@ -34,10 +34,9 @@
  * @module
  */
 
-import { DIAGRAM_TOOL_NAME } from '@nexus/plugin-diagram';
 import type { LoggedMessage, SearchResultMeta } from '@nexus/core';
 import { loggedContentBlocks, snapshotJsonValue } from '@nexus/core';
-import { FIGURE_MAX_BYTES } from '@nexus/wire';
+import { DIAGRAM_TOOL_NAME, FIGURE_MAX_BYTES } from '@nexus/wire';
 import type { ToolFigure } from '@nexus/wire';
 
 /** 中間被截掉那一段的說明。長度只隨位數變，所以預留時用上界算。 */

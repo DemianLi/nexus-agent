@@ -253,6 +253,9 @@ export interface AiEntry {
   readonly mismatch?: { readonly expected: ReplyDigest; readonly actual: ReplyDigest };
 }
 
+/** 畫圖工具的名字。圖只認這個工具的結果；插件那一側有同名常數，`diagram-tool.test.ts` 核對兩邊一致。 */
+export const DIAGRAM_TOOL_NAME = 'diagram';
+
 /** 一張圖的 SVG 位元組上限：超過就不送，改帶 {@link ToolFigure.withheld}。工具那一側有自己的同值上限，兩邊各守各的。 */
 export const FIGURE_MAX_BYTES = 262_144;
 

@@ -9,10 +9,10 @@
  * 走產品組裝（`createCliAgent`＋出貨清單），模型是腳本，零憑證、零外部連線。
  */
 
-import { DIAGRAM_TOOL_NAME } from '@nexus/plugin-diagram';
+import { DIAGRAM_TOOL_NAME as PLUGIN_DIAGRAM_TOOL_NAME } from '@nexus/plugin-diagram';
 import type { SessionRegistry } from '@nexus/core';
 import type { Event, ToolEntry } from '@nexus/wire';
-import { FIGURE_MAX_BYTES, emptyConversation, reduceAll } from '@nexus/wire';
+import { DIAGRAM_TOOL_NAME, FIGURE_MAX_BYTES, emptyConversation, reduceAll } from '@nexus/wire';
 import { describe, expect, it } from 'vitest';
 
 import { createCliAgent } from './assembly-root.js';
@@ -159,6 +159,12 @@ describe('diagram 在真的圖上', () => {
       expect(card.figure).toBeUndefined();
       expect(card.error).toContain('labels');
     }
+  });
+});
+
+describe('畫圖工具的名字', () => {
+  it('wire 與插件兩邊一致', () => {
+    expect(DIAGRAM_TOOL_NAME).toBe(PLUGIN_DIAGRAM_TOOL_NAME);
   });
 });
 
