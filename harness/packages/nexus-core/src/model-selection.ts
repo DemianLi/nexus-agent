@@ -351,8 +351,6 @@ interface SummaryModelRequest {
  * 就是它自己，不跟使用者後來換的。**讀不到日誌、或日誌上還沒有請求，就用這個 agent 換模型之前那顆，不拿 root 的紀錄去猜**
  * （dsh 的 `latest ?? agentTarget`；與 `unknown-caller`「不猜成 root」同一條）。
  *
- * 這是對 PM 寫的 `ModelSelectionController.state().lastUsed` 的**解讀**：root 兩者相同，子代理不同（`state()` 只讀 root 的日誌）。
- *
  * ## 實例從哪來
  *
  * - 路由與這個 agent 換模型之前那顆（{@link routedFromOf}）同一條：就用那一個實例（背景圖委派時給的、預設那顆都走這裡，

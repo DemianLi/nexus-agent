@@ -39,8 +39,6 @@ export type GoalId = Branded<'GoalId'>;
  *
  * **不驗內容**：這一層只負責標記，「非空字串」那條規則歸嚴格解碼器
  * （`@nexus/plugin-goal` 的 `decodeGoalChange`）——驗在兩個地方就會有兩份規則。
- *
- * @returns 同一串字，帶著編譯期的標記。
  */
 export function goalId(raw: string): GoalId {
   return brandString<GoalId>(raw);

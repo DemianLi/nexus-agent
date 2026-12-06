@@ -2,7 +2,7 @@
  * `pickBoundForCall`：「先挑出那一筆登記、各取所需」。
  *
  * 會話日誌（`pickSessionForCall`）與 fs 把手（宿主的 `fsForCall`）共用它，所以「多條 thread 同時活著時依 `thread_id` 認出主人」
- * 的語意只在這裡寫一次。#1418／#1463 的斷言在 `session-lookup-by-thread.test.ts`，這一檔不改它們，只量新拆出來的這一層：
+ * 的語意只在這裡寫一次。這一檔只量這一層（thread 認主人的斷言在 `session-lookup-by-thread.test.ts`）：
  * 挑出來的是**原物**（不是複本）、不碰日誌、與 `pickSessionForCall` 對同樣的輸入給同樣的判別。
  */
 
