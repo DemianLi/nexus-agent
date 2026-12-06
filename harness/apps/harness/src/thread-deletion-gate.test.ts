@@ -10,6 +10,7 @@ import { join } from 'node:path';
 
 import { SESSION_LOG_FORMAT_VERSION } from '@nexus/core';
 import type { ColdStoredSession, SessionEvent } from '@nexus/core';
+import type { ThreadSearchResult } from '@nexus/wire';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { openJsonlSessionStore, projectKey, sessionPathsIn } from './jsonl-session-store.js';
@@ -251,6 +252,30 @@ describe('列表與搜尋藏起刪除中與已刪除的會話', () => {
     );
     const response = await r.handler.handle(
       loopbackRequest(`${BASE}/threads`, { method: 'GET', headers: JSON_HEADERS }),
+    );
+    const body = (await response.json()) as { result: { items: { threadId: string }[] } };
+    expect(body.result.items.map((item) => item.threadId)).toEqual(['t-live']);
+  });
+
+  it('POST /threads/search 不回刪除中與已刪除的那幾條', async () => {
+    const r = track(
+      rig({
+        searchThreads: async () =>
+          ({
+            items: [{ threadId: 't-live' }, { threadId: 't-gone' }],
+          }) as unknown as ThreadSearchResult,
+        deletionGate: {
+          hiddenReason: async () => undefined,
+          hiddenIds: async () => new Set(['t-gone']),
+        },
+      }),
+    );
+    const response = await r.handler.handle(
+      loopbackRequest(`${BASE}/threads/search`, {
+        method: 'POST',
+        headers: JSON_HEADERS,
+        body: '{"query":"x"}',
+      }),
     );
     const body = (await response.json()) as { result: { items: { threadId: string }[] } };
     expect(body.result.items.map((item) => item.threadId)).toEqual(['t-live']);
