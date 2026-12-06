@@ -1,5 +1,5 @@
 /**
- * 兩個 loop 在停下來問人時要一樣的三件事（[#2358](https://github.com/DemianLi/nexus-agent/issues/2358)）：
+ * 兩個 loop 在停下來問人時要一樣的三件事：
  *
  * - **併發名額**：一顆在問人時讓出名額，排在上限後面的呼叫照樣起跑。`langgraph` 是那顆中斷了就收掉；`native` 是 `ask` 期間把名額還回去。
  *   上限 1 時 LangGraph 會把第一顆之後的呼叫丟掉（`harness/apps/harness/src/settings/agent-loop.ts` 檔頭偏離 0），所以量上限 2、一批三顆。

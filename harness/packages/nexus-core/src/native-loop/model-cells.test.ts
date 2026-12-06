@@ -1,5 +1,5 @@
 /**
- * native 的模型那一串（#2416）：登記了工具清單那一步的格（`tool-list-step.ts` 的 `withToolListStep`），root 與前景子代理都由 native 直接呼叫那一步、
+ * native 的模型那一串：登記了工具清單那一步的格（`tool-list-step.ts` 的 `withToolListStep`），root 與前景子代理都由 native 直接呼叫那一步、
  * 不經那顆的 `wrapModelCall`。
  *
  * 基座的檔案工具、子代理兩顆是組裝時才建的，所以計數掛在登記上：每一次登記，那一步與那顆的 `wrapModelCall` 各包一個計數。

@@ -1,5 +1,5 @@
 /**
- * 使用者在一句話裡點名派哪一個子代理（[#328](https://github.com/DemianLi/nexus-agent/issues/328) 第 2 項）。
+ * 使用者在一句話裡點名派哪一個子代理。
  *
  * ## 與 dsh 的關係：dsh 沒有，為什麼做
  *
@@ -27,7 +27,7 @@ export interface SubagentMentionRef {
   /** 註冊的子代理名字，就是委派工具的 `subagent_type`。 */
   readonly name: string;
   /**
-   * 收下這句話時 root 手上的委派工具，提示照它組字（[#2649](https://github.com/DemianLi/nexus-agent/issues/2649)）。
+   * 收下這句話時 root 手上的委派工具，提示照它組字。
    * 記在日誌上，重放才組得出同一段字；格式 56 起才有。缺席（56 以前的日誌、沒給委派工具的組裝、從 `task` 的提示字讀回）照 `task` 的字組。
    */
   readonly tool?: DelegationToolName;

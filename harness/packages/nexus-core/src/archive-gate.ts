@@ -1,5 +1,5 @@
 /**
- * 封存的會話不跑模型步驟：準入閘門（[#633](https://github.com/DemianLi/nexus-agent/issues/633)）。
+ * 封存的會話不跑模型步驟：準入閘門。
  *
  * ## dsh 怎麼做
  *

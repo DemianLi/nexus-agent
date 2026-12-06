@@ -336,7 +336,7 @@ describe('recordRequestSnapshot：變了才記', () => {
     const before = new SessionLog('s');
     const shallow = request('甲');
     recordRequestSnapshot(before, shallow);
-    // 寫入那一關有深度上限（#1661），3000 層只會出現在上限之前寫下的舊日誌裡：把記下的 header 換成深的再續接。
+    // 寫入那一關有深度上限，3000 層只會出現在上限之前寫下的舊日誌裡：把記下的 header 換成深的再續接。
     const seed = before.events.map((event) =>
       event.type === 'request/header'
         ? {

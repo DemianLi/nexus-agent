@@ -1,5 +1,5 @@
 /**
- * 續接時把「當掉那一輪」的收尾**寫回日誌**（[#721](https://github.com/DemianLi/nexus-agent/issues/721)）。
+ * 續接時把「當掉那一輪」的收尾**寫回日誌**。
  *
  * ## 缺的是什麼
  *
@@ -197,7 +197,7 @@ export interface ColdStoredSession {
 }
 
 /**
- * 冷讀一份已存的會話（[#1598](https://github.com/DemianLi/nexus-agent/issues/1598)）：唯讀打開、讀整份、在記憶體接上
+ * 冷讀一份已存的會話：唯讀打開、讀整份、在記憶體接上
  * {@link interruptedTurnClosers}，讓寫的那一方死在一輪中間的日誌也折得成收好尾的樣子。**不拿租約、不寫回**——要寫回走
  * {@link resumeClosingInterruptedTurn}。讀失敗原樣拋，由呼叫端分類。
  *
@@ -206,7 +206,6 @@ export interface ColdStoredSession {
  * 補結的 `seq` 接在最後一顆真事件後面，所以拿 `events.at(-1).seq` 當「讀到哪裡」的，記的是補結的那一顆。
  *
  * @param store - 存放處；只用它的唯讀打開。
- * @param id - 要讀的會話 id。
  * @param options - 原樣轉交 `read`。
  * @returns header、磁碟上的格式版本，與補平後的事件。
  * @throws `store.open` 或 `read` 拋的，原樣。
@@ -231,8 +230,6 @@ export async function readColdSession(
  *
  * **冪等**：補結寫下之後那一輪是收掉的，同一份檔再續接一次算不出補結。寫回失敗就放掉把手再拋，不留租約。
  *
- * @param store - 存放處。
- * @param id - 要續接的會話 id。
  * @returns 同 {@link SessionStore.resume}，`events` 多了補結。`resume` 交的是可共用的陣列（{@link shareStoredEvents}）時，
  *   交回的也是，補結原地凍住。
  * @throws `store.resume` 拋的，或補結寫不進去。

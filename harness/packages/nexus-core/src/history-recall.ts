@@ -1,5 +1,5 @@
 /**
- * 從會話日誌讀回被摘要遮掉的原文（[#2777](https://github.com/DemianLi/nexus-agent/issues/2777)）。
+ * 從會話日誌讀回被摘要遮掉的原文。
  *
  * 每一顆 `compaction/summary` 遮掉一段訊息。這個檔把日誌推回那幾段、渲染成逐字稿，給 `history_read`（分頁讀一段）與
  * `history_search`（在所有段落裡做字面比對）用。

@@ -1,5 +1,5 @@
 /**
- * 工具結果剪刀的決定在日誌裡（[#1302](https://github.com/DemianLi/nexus-agent/issues/1302)）：
+ * 工具結果剪刀的決定在日誌裡：
  * 純函式（讀、換）與剪刀的「先換記過的、再剪新的、新剪的當場記」。
  *
  * 剪刀接真的註冊表與會話日誌的那一頭在 `harness/apps/harness/src/prune-log.test.ts`。這裡用手造的接口，只問剪刀自己的行為。
@@ -317,7 +317,7 @@ describe('剪刀：先換記過的、再剪新的、新剪的當場記', () => {
 });
 
 /**
- * 物件與陣列交錯的巢狀（#1526）。深度取 3000：`structuredClone` 在 CI（Node 22.23.3 Linux x64）約 1500–2100 層就
+ * 物件與陣列交錯的巢狀。深度取 3000：`structuredClone` 在 CI（Node 22.23.3 Linux x64）約 1500–2100 層就
  * `RangeError`；Node 22 的原生 `JSON.stringify` 連沒凍過的也是遞迴的，CI 上約 4100 層就拋，再深連改寫後也過不了。
  */
 function deepMixed(depth: number): unknown {
@@ -334,7 +334,7 @@ describe('記過的剪法帶深巢狀區塊（#1526）', () => {
       name: 'mcp',
     });
     const content = [{ type: 'text', text: '頭…尾', extra: deepMixed(3_000) }];
-    // 寫入那一關有深度上限（#1661），3000 層只會出現在上限之前寫下、續接回來的舊日誌裡。
+    // 寫入那一關有深度上限，3000 層只會出現在上限之前寫下、續接回來的舊日誌裡。
     const log = resumedLog('s', [
       [
         'compaction/prune',

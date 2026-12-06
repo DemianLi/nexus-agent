@@ -1,5 +1,5 @@
 /**
- * 代理的安裝：真的 `fetch` 到不到假代理（[#746](https://github.com/DemianLi/nexus-agent/issues/746)）。
+ * 代理的安裝：真的 `fetch` 到不到假代理。
  * 移植自 dsh 的 `packages/util/http-proxy/tests/install.spec.ts` 與 `matcher-parity.spec.ts`（`477b4f4`）。
  *
  * **只驗「有呼叫設定函式」不算**：每一條都讓內建的全域 `fetch` 打出去，看假代理有沒有收到。

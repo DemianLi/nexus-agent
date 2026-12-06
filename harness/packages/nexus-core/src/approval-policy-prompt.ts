@@ -1,5 +1,5 @@
 /**
- * 把這張圖**目前的核准政策**講成一句話，每次模型呼叫接到系統訊息尾端（[#1986](https://github.com/DemianLi/nexus-agent/issues/1986)）。
+ * 把這張圖**目前的核准政策**講成一句話，每次模型呼叫接到系統訊息尾端。
  *
  * 句子由閘門用的同一組事實推出：這張圖的 {@link ApprovalChannel} 加上這一刻的核准政策（{@link approvalPolicySentence}）。
  * 只看政策旋鈕不夠：CLI 與背景子代理的管道是 `policy-never`，旋鈕照樣是 `ask`，閘門卻一律回絕。
@@ -24,7 +24,7 @@ export const APPROVAL_POLICY_PROMPT_MIDDLEWARE_NAME = 'nexusApprovalPolicyPrompt
 export const APPROVAL_POLICY_NEVER_SENTENCE =
   'Actions that need approval are rejected automatically; do not request sandbox escalation (do not set `sandbox_permissions`).';
 
-/** 背景子代理（管道是 `policy-never`，`reason: 'background-subagent'`）講的那句：回絕的原因是沒有人可以問，不是設定（#2649）。 */
+/** 背景子代理（管道是 `policy-never`，`reason: 'background-subagent'`）講的那句：回絕的原因是沒有人可以問，不是設定。 */
 export const APPROVAL_POLICY_BACKGROUND_SENTENCE =
   'You are a background subagent with no one to ask: actions that need approval are rejected automatically; do not request sandbox escalation (`sandbox_permissions`).';
 
@@ -38,8 +38,6 @@ export const APPROVAL_POLICY_ASK_SENTENCE =
  * 結論跟閘門一致：管道是 `policy-never` 時不看政策，講回絕那句（背景子代理講 {@link APPROVAL_POLICY_BACKGROUND_SENTENCE}）；`human` 看政策。`no-channel` 的閘門不看政策、一律以沒有管道
  * 回絕，句子則照政策講。
  *
- * @param channel - 這張圖的核准管道。
- * @param policy - 這一刻的核准政策。
  * @returns {@link APPROVAL_POLICY_BACKGROUND_SENTENCE}、{@link APPROVAL_POLICY_NEVER_SENTENCE} 或 {@link APPROVAL_POLICY_ASK_SENTENCE}。
  */
 export function approvalPolicySentence(
@@ -57,7 +55,6 @@ export function approvalPolicySentence(
  * 核准政策句這一段：每次模型呼叫照 {@link approvalPolicySentence} 現算。
  *
  * @param channel - 這張圖的核准管道，組裝時就定了。
- * @param policy - 每次模型呼叫問一次。
  */
 export function approvalPolicySection(
   channel: ApprovalChannel,
@@ -75,7 +72,6 @@ export function approvalPolicySection(
  * 接 {@link approvalPolicySection} 的那一格。
  *
  * @param channel - 這張圖的核准管道，組裝時就定了。
- * @param policy - 每次模型呼叫問一次。
  * @returns 可以放進 middleware 陣列的實例。
  */
 export function createApprovalPolicyPromptMiddleware(

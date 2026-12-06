@@ -1,5 +1,5 @@
 /**
- * `skill-catalog.ts` 的值表、掃描與 backend 視圖（[#1574](https://github.com/DemianLi/nexus-agent/issues/1574) 刀 1）。
+ * `skill-catalog.ts` 的值表、掃描與 backend 視圖。
  *
  * 值表與拋錯形狀逐條對 dsh `skill-filesystem/src/index.ts:1007-1044`（`687f282e`）。視圖量的是基座實際看到的 `ls`，
  * 以及包過與沒包的 skills 中介層交出的 system prompt（含掃描不完整的那幾種）；產品路徑（樹、子代理）在 harness 的 `skills.test.ts`。

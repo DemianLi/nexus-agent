@@ -1,6 +1,5 @@
 /**
- * 分叉的切點：把 web 指名的那則 root 回覆（`messageId`）換算成同一輪收尾那顆 `turn/end` 的 `seq`
- * （[#1580](https://github.com/DemianLi/nexus-agent/issues/1580) 刀 2）。
+ * 分叉的切點：把 web 指名的那則 root 回覆（`messageId`）換算成同一輪收尾那顆 `turn/end` 的 `seq`。
  *
  * dsh 的 web 入口送的就是那一輪 `turn/end` 的 seq（`ui-chat/src/client/conversation-nodes/turn-tail.ts:93-96`，`687f282e`），
  * server 只看那顆在不在（`session-controller/src/commands.ts:251-260`）。我們的 wire 不帶耐久 seq（`@nexus/wire` 的

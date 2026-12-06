@@ -1,6 +1,5 @@
 /**
- * 插話的載體：跑著的那一輪每次叫模型之前，領走收件匣的 `next-step`，送進模型
- * （[#710](https://github.com/DemianLi/nexus-agent/issues/710)）。
+ * 插話的載體：跑著的那一輪每次叫模型之前，領走收件匣的 `next-step`，送進模型。
  *
  * ## dsh 怎麼做
  *
@@ -36,9 +35,9 @@
  * handle。插話是給 root 那一輪的，子代理領走的話 root 的模型永遠看不到，所以兩個掛點在子代理裡什麼都不做。這一顆也
  * 只折進 root 的 middleware 陣列，這條判斷是保險。
  *
- * ## 背景子代理有自己的一份（[#858](https://github.com/DemianLi/nexus-agent/issues/858)）
+ * ## 背景子代理有自己的一份
  *
- * 背景續行的子代理（#737）是最上層的圖，靠顯式的身分鍵認人。`compileSubagentGraph` 替它掛 `createStepInboxMiddleware('background')`，
+ * 背景續行的子代理是最上層的圖，靠顯式的身分鍵認人。`compileSubagentGraph` 替它掛 `createStepInboxMiddleware('background')`，
  * host（`harness/apps/harness/src/background-subagents.ts`）替每個正在跑的子代理持有一份 handle，經同一把 {@link STEP_INBOX_CONFIG_KEY}
  * 交進它的 `configurable`。`send_message` 給跑著的子代理就在它的下一步領走，同 dsh 的「a working agent receives it at its next step」。
  * 一次性子代理的圖裡沒有這顆，所以 `configurable` 被原樣展開也領不到。
@@ -72,7 +71,7 @@ export interface StepInbox {
   /**
    * 領走整條 `next-step`。空的就回空陣列，日誌不動。
    *
-   * **回 Promise**（[#713](https://github.com/DemianLi/nexus-agent/issues/713)）：插話裡 `@` 了別的會話的話，要先讀那條會話、
+   * **回 Promise**：插話裡 `@` 了別的會話的話，要先讀那條會話、
    * 凍成快照才寫進日誌，那一步是非同步的。**領走本身仍然是同步的**——實作在呼叫的那一刻就把整條 `next-step` 從收件匣拿掉，
    * await 的只有準備與落日誌，所以領走與領走之後到的插話之間的界線沒有變。
    */
@@ -106,7 +105,7 @@ export type StepInboxScope = 'root' | 'background';
  * 這一次呼叫該讀哪一個 handle。
  *
  * - `root`：root 那一層的；子代理（含背景子代理）、沒放都是 `undefined`。
- * - `background`：**只認帶背景身分鍵的呼叫**（[#858](https://github.com/DemianLi/nexus-agent/issues/858)）。背景圖是最上層的圖，
+ * - `background`：**只認帶背景身分鍵的呼叫**。背景圖是最上層的圖，
  *   身分不靠 `checkpoint_ns`（見 `session-address.ts`），所以這裡直接看那把鍵；沒有鍵（root、測試手搭）就什麼都不做。
  */
 function inboxOf(scope: StepInboxScope, runtime: unknown): StepInbox | undefined {

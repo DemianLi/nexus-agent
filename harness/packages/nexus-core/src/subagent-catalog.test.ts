@@ -1,5 +1,5 @@
 /**
- * 子代理目錄的讀法（#1023）：從一顆 `subagent/catalog` 往回找派它的那顆 `tool/call` 與那一輪。
+ * 子代理目錄的讀法：從一顆 `subagent/catalog` 往回找派它的那顆 `tool/call` 與那一輪。
  */
 
 import { describe, expect, it } from 'vitest';

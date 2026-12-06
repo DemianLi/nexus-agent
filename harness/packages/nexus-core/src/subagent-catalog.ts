@@ -56,7 +56,7 @@ export interface SubagentCatalogData {
 }
 
 /**
- * 在父那一份記一顆 `subagent/catalog`。**記不進去就往外拋，派出失敗**（[#1702](https://github.com/DemianLi/nexus-agent/issues/1702)），
+ * 在父那一份記一顆 `subagent/catalog`。**記不進去就往外拋，派出失敗**，
  * 照 dsh：目錄是直接子代理的持久權威，`appendCatalog` 不吞（`packages/subagent/subagent/src/catalog.ts:144`）；continuable
  * 寫不進去時撤掉剛准入的 activation 再重拋（`manager.ts:1401-1416`），錯一路回到派它的那次工具呼叫成錯誤結果
  * （`packages/core/tools/src/index.ts:1594-1595`）。少一顆目錄的子代理只剩 header 的 `parentSession` 指得回去，派出成功卻在
@@ -64,7 +64,6 @@ export interface SubagentCatalogData {
  * `harness/apps/harness/src/background-subagents.ts` 的 `start`。
  *
  * @param parent - 派它的那一份（今天一律是 root：子代理不再派子代理）。
- * @param data - 那一顆的載荷。
  * @throws `append` 拋的錯，原樣。
  */
 export function appendSubagentCatalog(parent: SessionLog, data: SubagentCatalogData): void {
@@ -92,9 +91,7 @@ export interface SubagentLink extends SubagentCatalogData {
  * `subagentCatalog` 投影（`packages/subagent/subagent/src/catalog.ts:121-126`，`event.seq < inheritedEventCount` 就略過，`687f282e`）。
  * 往回找派它的呼叫照樣看整份（自己區段的目錄指的呼叫不會在前綴裡，但讀法不必知道這件事）。
  *
- * @param events - 父那一份日誌的全部事件。
  * @param inheritedEventCount - 切點（`SessionLog.inheritedEventCount`）；之前的目錄略過。省略即 0。
- * @returns 每一顆的連結。
  */
 export function subagentLinks(
   events: readonly SessionEvent[],
@@ -130,7 +127,6 @@ export function subagentLinks(
 /**
  * 從子會話這一頭找回派它的地方：拿子日誌 header 的 `parentSession` 打開父日誌，再交給這裡。
  *
- * @param parentEvents - 父那一份日誌的全部事件。
  * @param childId - 子會話的 id（它的 header `id`）。
  * @returns 那一顆連結；父日誌上沒有這個子代理的目錄（舊日誌、或派出那一刻沒記成）就是 `undefined`。
  */

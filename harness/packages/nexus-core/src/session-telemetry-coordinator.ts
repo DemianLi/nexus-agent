@@ -95,7 +95,7 @@ export class SessionTelemetryCoordinator {
     // 起點照 dsh `captureSession`（`coordinator.ts:150-155`）：分叉來的從繼承標記那一顆起——前綴是來源會話的，
     // 標記是子會話自己的。dsh 對續接回來的會話另外從讀回的前綴之後起（`firstLiveSeq`）；這裡續接照舊從頭重送，
     // 收端靠 `(session.id, event.seq)` 去重，所以續接一份分叉來的日誌是從標記起重送它自己的那一段。這是既有差異，
-    // 沒有登記過（[#1958](https://github.com/DemianLi/nexus-agent/issues/1958)）。
+    // 沒有登記過。
     const start = this.#log.inheritedEventCount;
     this.#cursor = options.includeHistory === true || start === 0 ? -1 : start - 1;
     if (this.#capture === 'live') {
@@ -179,13 +179,13 @@ export class SessionTelemetryCoordinator {
       // （sloppy 模式無聲失效、strict 模式拋錯然後被記成「規則扣住了記錄」），明天多
       // 一種沒凍過的 body 就是真的共享可變交接。append 當下驗過純 JSON，所以這裡拷得動——
       // 拷法用日誌自己那支迭代快照，不用 `structuredClone`：後者是遞迴的，日誌收得下的深巢狀它兩千層上下就
-      // `RangeError`，那一筆就被扣住（#1526）。
+      // `RangeError`，那一筆就被扣住。
       body: snapshotJsonValue(event.data, `遙測 ${event.type} 的 data`),
     });
     this.#deliver(record);
     this.#cursor = event.seq;
     // turn 的終結事件兼任 dsh 的 `session/flush`：語意一樣（turn 邊界），來源不同
-    // （日誌事件本身，因為當時我們沒有事件匯流排可以另發一條；#1217 之後匯流排在了，事件表上也有了工具四事件（#1248），但沒有 turn 邊界的事件——那是 S3——這裡照舊）。
+    // （日誌事件本身，因為當時我們沒有事件匯流排可以另發一條；#1217 之後匯流排在了，事件表上也有了工具四事件，但沒有 turn 邊界的事件——那是 S3——這裡照舊）。
     //
     // **自己一格圍堵**：這一筆已經交出去、游標也推進了，flush 只是提示。跟捕獲共用同
     // 一格的話，一個會拋的 `flush()` 會讓 warn 說「捕獲步驟失敗」——而那筆其實成功了，

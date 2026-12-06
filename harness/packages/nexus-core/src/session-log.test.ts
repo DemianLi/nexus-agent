@@ -348,7 +348,7 @@ describe('當前這一段物理輪次', () => {
 });
 
 /**
- * 日誌尾巴上有沒有一輪還開著（[#953](https://github.com/DemianLi/nexus-agent/issues/953)）：畫面那一側拿它分「回覆還沒落盤」與「回覆沒有存」。
+ * 日誌尾巴上有沒有一輪還開著：畫面那一側拿它分「回覆還沒落盤」與「回覆沒有存」。
  * 每一格都配一個對照，免得「永遠回 -1」或「永遠回最後一顆 turn/start」也會綠。
  */
 describe('openTurnStart', () => {
@@ -396,8 +396,7 @@ describe('openTurnStart', () => {
 });
 
 /**
- * 續接回來的日誌：**「當前這一段」不往 `session/end-seed` 之前找**
- * （[#251](https://github.com/DemianLi/nexus-agent/issues/251) 的門 A）。
+ * 續接回來的日誌：**「當前這一段」不往 `session/end-seed` 之前找**。
  *
  * 那顆之前的輪屬於上一個行程——開著沒收，是當掉還是被關掉，這裡分不出來也不必分。
  */
@@ -463,7 +462,7 @@ describe('isLogicalTurnStart（#682）', () => {
 });
 
 /**
- * 格式版本 32 時詞彙裡的每一種（[#507](https://github.com/DemianLi/nexus-agent/issues/507)）。**只增不減，這份清單也只增不減**：
+ * 格式版本 32 時詞彙裡的每一種。**只增不減，這份清單也只增不減**：
  * 缺席＝必需，所以任何一版寫過的種類，之後每一版都必須認得，否則那份舊日誌從此讀不回來。要退役一種，它留在
  * `SessionEventMap` 裡、只是不再寫；這裡要拿掉某一行的人，等於宣布「那一類舊日誌從此不能讀」。
  */
@@ -714,7 +713,7 @@ describe('JSON 快照的規則（#1526）', () => {
       let value: unknown = 'leaf';
       for (let level = 0; level < 20_000; level++)
         value = shape === 'object' ? { next: value } : [value];
-      // 經 seed 進來：寫入那一關有深度上限（#1661），續接回來的舊日誌沒有。
+      // 經 seed 進來：寫入那一關有深度上限，續接回來的舊日誌沒有。
       const event = new SessionLog('t1', {
         seed: [
           {
@@ -800,7 +799,7 @@ describe('寫入那一關的深度上限（#1661）', () => {
         },
       ],
     });
-    // 走訪數層數，不用 `JSON.stringify`：凍過的深陣列直接序列化會 `RangeError`（#1526）。
+    // 走訪數層數，不用 `JSON.stringify`：凍過的深陣列直接序列化會 `RangeError`。
     let node: unknown = (log.events[0]!.data as { meta: unknown }).meta;
     let depth = 0;
     while (Array.isArray(node)) {
@@ -829,7 +828,7 @@ describe('寫入那一關的深度上限（#1661）', () => {
 
     it('多一層就拒，路徑指到那一顆', () => {
       const batch = [rawEvent(0, 'x'), rawEvent(1, nested(SESSION_EVENT_MAX_DEPTH, 'object'))];
-      // 太深是帶碼的子類別（#1668），仍是 TypeError。
+      // 太深是帶碼的子類別，仍是 TypeError。
       expect(() => materializeAppendBatch(batch)).toThrow(
         new SessionEventDepthError(
           `會話事件的 寫入批次[1].data.meta${'.next'.repeat(5)}…（省略 ${SESSION_EVENT_MAX_DEPTH + 2 - 8} 段） ` +

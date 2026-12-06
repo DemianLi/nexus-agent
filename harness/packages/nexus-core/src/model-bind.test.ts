@@ -1,5 +1,5 @@
 /**
- * 綁定只有一份，預覽問得出就問、問不出就當不報參數（[#2361](https://github.com/DemianLi/nexus-agent/issues/2361)）。
+ * 綁定只有一份，預覽問得出就問、問不出就當不報參數。
  */
 
 import { readFileSync } from 'node:fs';

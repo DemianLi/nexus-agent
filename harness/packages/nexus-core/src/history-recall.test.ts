@@ -1,5 +1,5 @@
 /**
- * 從日誌讀回被摘掉的原文（[#2777](https://github.com/DemianLi/nexus-agent/issues/2777)）。日誌照生產者寫的順序手排。
+ * 從日誌讀回被摘掉的原文。日誌照生產者寫的順序手排。
  */
 
 import { AIMessage, HumanMessage, ToolMessage } from '@langchain/core/messages';

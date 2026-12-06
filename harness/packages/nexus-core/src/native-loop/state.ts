@@ -1,5 +1,5 @@
 /**
- * native loop 的 thread state：每個 `thread_id` 一份放在記憶體，取代 LangGraph 的存檔點（[#2356](https://github.com/DemianLi/nexus-agent/issues/2356)）。
+ * native loop 的 thread state：每個 `thread_id` 一份放在記憶體，取代 LangGraph 的存檔點。
  *
  * 鍵與合併規則從 middleware 的 `stateSchema` 收：`messages` 走 LangGraph 的 `messagesStateReducer`（同 id 取代、`RemoveMessage`），
  * `StateSchema` 裡的 `ReducedValue`（`files`、`skillsMetadata`）用它自己的 reducer，其餘後寫的贏。預設值照 langchain
@@ -97,7 +97,6 @@ export class StateChannels {
   /**
    * 一次 run 的輸入裡呼叫端寫得進的那幾格：不以 `_` 開頭的鍵，同 `createAgent` 的 input schema 不收私有鍵。沒有 `stateSchema`
    * 宣告的鍵由 {@link StateChannels.apply} 丟掉。
-   * @param input - 呼叫端給的輸入。
    */
   inputOf(input: Readonly<Record<string, unknown>>): Record<string, unknown> {
     return Object.fromEntries(Object.entries(input).filter(([key]) => !key.startsWith('_')));
@@ -107,7 +106,6 @@ export class StateChannels {
    * 把一份寫入套進 state，原地改。`undefined` 的格不寫（同 LangGraph：沒寫就是沒更新），`jumpTo` 與沒有 `stateSchema`
    * 宣告的鍵不進 state（同 LangGraph：沒有那個 channel，寫了也丟掉）。
    * @param state - 目前的 state。
-   * @param update - 一份寫入。
    */
   apply(state: LoopState, update: Readonly<Record<string, unknown>>): void {
     for (const [key, value] of Object.entries(update)) {

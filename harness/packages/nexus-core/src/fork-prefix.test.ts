@@ -1,5 +1,5 @@
 /**
- * 分叉前綴（[#1579](https://github.com/DemianLi/nexus-agent/issues/1579)）：切點、`buildForkSeed`、`SessionLog` 的
+ * 分叉前綴：切點、`buildForkSeed`、`SessionLog` 的
  * `ownEvents`／`isOwnSeq`、子代理判準，以及從日誌折「我擁有的狀態」的兩支（子代理目錄、評分）。
  */
 

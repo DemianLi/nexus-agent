@@ -1,5 +1,5 @@
 /**
- * 從日誌推回模型歷史的規則（[#306](https://github.com/DemianLi/nexus-agent/issues/306)）。
+ * 從日誌推回模型歷史的規則。
  *
  * 日誌照生產者真的寫的順序手排：寫的一側各自的測試證它們寫得出這些事件，這裡只問推的規則。
  * 「推出來的串跟 graph state 一則對一則」這件事對真的組裝量過（併發工具、壓縮），量的結果就是下面
@@ -180,7 +180,7 @@ describe('哪幾種事件進模型（#681）', () => {
 
   it('守衛對只記日誌的種類為假，對進模型的為真', () => {
     const log = new SessionLog('replay');
-    // `model/usage` 留在 core、不會被搬走（#679 第 4 步），拿它當「不進模型」的代表。
+    // `model/usage` 留在 core、不會被搬走，拿它當「不進模型」的代表。
     log.append('model/usage', { inputTokens: 1, outputTokens: 1, totalTokens: 2 });
     log.append('turn/start', { kind: 'message', text: '嗨' });
     expect(log.events.map((event) => isModelVisibleEvent(event))).toEqual([false, true]);
@@ -1172,7 +1172,7 @@ describe('推不出來', () => {
     const log = new SessionLog('replay');
     log.append('turn/start', { kind: 'message', text: '跑' });
     const start = log.append('model/start', {});
-    // `resumeClosingInterruptedTurn` 補寫的收尾（#721）。
+    // `resumeClosingInterruptedTurn` 補寫的收尾。
     log.append('model/end', { outcome: 'error', modelCall: start.seq });
     log.append('turn/end', { reason: { kind: 'interrupted' } });
     log.append('session/end-seed', {});

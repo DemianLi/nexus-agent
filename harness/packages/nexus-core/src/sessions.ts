@@ -9,7 +9,7 @@
  * **所有** session（`ctx.sessions.list()` ＋ `session/created`），投影帶 `stateVersion`
  * 與 `wire.view`，由註冊表負責重放與 checkpoint。
  *
- * **前半補上了**（#137）：{@link ./session-registry.ts | SessionRegistry} 就是那個服務，
+ * **前半補上了**：{@link ./session-registry.ts | SessionRegistry} 就是那個服務，
  * 一次組裝一張，`observe()` 就是那兩行。installer 仍然**每一份會話各跑一次**。
  *
  * **後半還沒有**：投影仍然自己持在 closure 裡，沒有 `stateVersion`、沒有 `wire.view`、
@@ -61,10 +61,10 @@ export interface SessionSubject {
   /** 這一次要參與的日誌。**寫得動**。 */
   readonly log: SessionLog;
   /**
-   * 這條 thread 的 root 日誌，**唯讀**（[#1491](https://github.com/DemianLi/nexus-agent/issues/1491) Q2-1）。
+   * 這條 thread 的 root 日誌，**唯讀**。
    *
    * 子代理的參與者有時要看父代理當下的狀態（例如 `@nexus/plugin-permission-presets` 要知道父代理的核准政策才推得出組合名）；
-   * 子代理自己的 `address` 只帶 `runId`，查不到 root 日誌。**所有參與者都不能經由它寫 root**：型別是 {@link SessionLogView}。「誰寫 root 日誌，誰就移得動 fence 與閘門」（#1494）這句話靠它成立——
+   * 子代理自己的 `address` 只帶 `runId`，查不到 root 日誌。**所有參與者都不能經由它寫 root**：型別是 {@link SessionLogView}。「誰寫 root 日誌，誰就移得動 fence 與閘門」這句話靠它成立——
    * 交出一份可寫的 root 日誌，等於每一位相容層參與者都能移動兩顆控制器。
    *
    * 參與者本身就是 root 時，它就是 {@link log} 的唯讀視圖。**必填**：生產碼只有一處建構點（`agent-factory.ts`）。
@@ -90,7 +90,6 @@ export interface SessionSubject {
    * 的會話補一顆初始狀態）必須看得到自己剛寫的那一筆——不然它讀回來的是一份還沒推進
    * 的折疊，而那份折疊會回「什麼都沒有」。
    *
-   * @param listener - 每一筆事件叫一次。
    */
   observe(listener: (event: SessionEvent) => void): void;
 }

@@ -11,20 +11,19 @@
  * {@link TelemetryRegistrationPoint} 回答「送出去之前怎麼洗」，
  * {@link CommandRegistrationPoint} 回答「人打得出哪些斜線命令」，
  * {@link SessionRegistrationPoint} 回答「誰拿得到這個會話的日誌」，
- * {@link ProjectionRegistrationPoint} 回答「web 看得到哪些從日誌折出來的狀態」（[#1026](https://github.com/DemianLi/nexus-agent/issues/1026)），
- * {@link EventRegistrationPoint} 回答「誰在匯流排的哪個事件上掛了監聽者」（[#1217](https://github.com/DemianLi/nexus-agent/issues/1217)），
- * {@link ServiceRegistrationPoint} 回答「這次組裝的協作者從哪裡拿」（[#459](https://github.com/DemianLi/nexus-agent/issues/459)），
- * {@link PluginLogger} 回答「掛上的時候有什麼要跟人講」（[#751](https://github.com/DemianLi/nexus-agent/issues/751)）。
+ * {@link ProjectionRegistrationPoint} 回答「web 看得到哪些從日誌折出來的狀態」，
+ * {@link EventRegistrationPoint} 回答「誰在匯流排的哪個事件上掛了監聽者」，
+ * {@link ServiceRegistrationPoint} 回答「這次組裝的協作者從哪裡拿」，
+ * {@link PluginLogger} 回答「掛上的時候有什麼要跟人講」。
  * 十個註冊點回答的是「這個 agent 由什麼組成」，與上面那九條正交。
  *
  * **第九條是唯一一條沒有人往裡面註冊東西的**：{@link DisabledEntryView | disabledEntries}
- * 回答「產生這個 registry 的那份清單說了什麼」，是唯讀視圖而不是註冊點
- * （[#456](https://github.com/DemianLi/nexus-agent/issues/456)）。它進得了這份清單是因為
+ * 回答「產生這個 registry 的那份清單說了什麼」，是唯讀視圖而不是註冊點。
+ * 它進得了這份清單是因為
  * 它確實是 `PluginRegistry` 的一個欄位，而那個數字有絆索在數（`registry-channel-count.test.ts`）。
  *
- * **遙測後端與回饋規則不在這份清單上**，它們是 `services` 上的兩個名字
- * （[#477](https://github.com/DemianLi/nexus-agent/issues/477)）：兩者本來各有一個「一個
- * registry 只收一個」的註冊點，而那正是 `services.provide()` 一次解決的事。
+ * **遙測後端與回饋規則不在這份清單上**，它們是 `services` 上的兩個名字：
+ * 兩者都是「一個 registry 只收一個」，那正是 `services.provide()` 的形狀。
  */
 
 import type { StructuredTool } from '@langchain/core/tools';
@@ -122,16 +121,14 @@ interface Layer {
 export interface ToolRegistrationPoint {
   /**
    * 註冊一個工具。
-   * @param tool - 工具實例，名字取自它的 `name`。也收 `@nexus/tools` 的 `NexusTool`（#2353）：註冊的當下經組裝點交的
+   * @param tool - 工具實例，名字取自它的 `name`。也收 `@nexus/tools` 的 `NexusTool`：註冊的當下經組裝點交的
    *   {@link CreateRegistryOptions.adaptTool} 轉成 LangChain 的工具，表裡放的是轉出來的那一個。
-   * @param options - 註冊到哪一層。
    * @returns 只撤銷這一次註冊的冪等 undo。
    * @throws 收到 `NexusTool`、組裝點卻沒交 `adaptTool`。
    */
   register(tool: StructuredTool | NexusTool, options?: RegisterOptions): () => void;
   /**
    * 從某一層看一個工具名解析到誰。就近原則：該層自己註冊的遮蔽掉全域的同名工具。
-   * @param name - 工具名。
    * @param scope - 觀看的層，省略即全域視角。
    * @returns 該層解析到的那筆，或都沒有時的 `undefined`。
    */
@@ -146,7 +143,6 @@ export interface ToolRegistrationPoint {
    * 某一層**自己**註冊的那些工具，不含全域打底。刻意與 {@link effective} 分開：
    * 問「這一層自己貢獻了什麼」的呼叫端不該默默收到全域的東西（dsh 的
    * `ScopedLayers.peek()` 同樣理由，明文 chain-blind）。
-   * @param scope - 那一層。
    * @returns 該層自己的插入順序表，沒有那一層時是空表。
    */
   own(scope: ScopeKey): Map<string, NamedEntry<StructuredTool>>;
@@ -155,13 +151,11 @@ export interface ToolRegistrationPoint {
    *
    * **比對的是工具實例而不是名字**，同 {@link ./entries.ts | NamedEntries} 的 undo：
    * 撤銷過的註冊不能把旗標留給後來占用同名的別人。
-   * @param name - 工具名。
    * @returns 全域解析得到、而且那一筆就是宣告 `rootOnly` 的那一個實例時為真。
    */
   isRootOnly(name: string): boolean;
   /**
    * 全域那一份裡，這個名字的 root-only 註冊自己帶的拒絕句與碼。查法同 {@link isRootOnly}。
-   * @param name - 工具名。
    * @returns 註冊時給的那一份；不是 root-only、或只給了 `true` 時是 `undefined`。
    */
   rootOnlyRefusalOf(name: string): RootOnlyRefusal | undefined;
@@ -216,7 +210,6 @@ export interface SubAgentRegistrationPoint {
   get(name: string): NamedEntry<NexusSubAgent> | undefined;
   /**
    * 依註冊順序走訪。
-   * @returns 名字與該筆。
    */
   entries(): IterableIterator<[string, NamedEntry<NexusSubAgent>]>;
 }
@@ -225,19 +218,16 @@ export interface SubAgentRegistrationPoint {
 export interface CapabilityRegistrationPoint {
   /**
    * 宣告本 plugin 提供某個能力。
-   * @param name - 能力名。
    * @returns 只撤銷這一次宣告的冪等 undo。
    */
   provide(name: string): () => void;
   /**
    * 這個能力有沒有人提供。
-   * @param name - 能力名。
    * @returns 是否至少有一個提供者。
    */
   has(name: string): boolean;
   /**
    * 查提供者，用於 `requires` 缺件時指名，以及「能力 → 提供者」對照表。
-   * @param name - 能力名。
    * @returns 依宣告順序的提供者。
    */
   providers(name: string): readonly PluginOrigin[];
@@ -256,9 +246,8 @@ export interface CapabilityRegistrationPoint {
  * 沒補進來的名字仍然放得進去、取得出來，只是型別退到 `unknown`——`services` 的每個方法
  * 都有寬的那條多載。這與 dsh 一致：它的 `ctx.provide(name: string, value?: any)` 也留著。
  *
- * **下面兩格直接寫在這裡，不走宣告合併**，因為擁有這兩個型別的套件就是 core 自己
- * （[#477](https://github.com/DemianLi/nexus-agent/issues/477)）。規則沒有變——補格子的還是
- * 型別的擁有者，只是這一次擁有者不必從外面 `declare module` 進來。dsh 的位置也在這裡：
+ * **下面兩格直接寫在這裡，不走宣告合併**，因為擁有這兩個型別的套件就是 core 自己：補格子的
+ * 仍是型別的擁有者，只是不必從外面 `declare module` 進來。dsh 的位置也在這裡：
  * `sessionTelemetry` 那一格宣告在基底套件 `dsh-session-telemetry`，不在 OTel 後端裡
  * （`references/deepseek-harness/packages/session/session-telemetry/src/index.ts:19-21`）。
  */
@@ -275,8 +264,8 @@ export interface NexusServices {
    */
   messageFeedback: FeedbackService;
   /**
-   * 重複工具呼叫提醒器的設定，由 `@nexus/core/repeat-reminder` 這個條目提供
-   * （[#456](https://github.com/DemianLi/nexus-agent/issues/456)）。名字見
+   * 重複工具呼叫提醒器的設定，由 `@nexus/core/repeat-reminder` 這個條目提供。
+   * 名字見
    * {@link ./repeat-reminder.ts | REPEAT_REMINDER_SERVICE}。
    *
    * **沒人提供不等於「關掉」**：那兩種成因的正確答案相反，分野見
@@ -284,8 +273,8 @@ export interface NexusServices {
    */
   repeatReminder: RepeatReminderSettings;
   /**
-   * 工具結果剪刀的預算，由 `@nexus/core/tool-result-pruner` 這個條目提供
-   * （[#456](https://github.com/DemianLi/nexus-agent/issues/456)）。名字見
+   * 工具結果剪刀的預算，由 `@nexus/core/tool-result-pruner` 這個條目提供。
+   * 名字見
    * {@link ./tool-result-pruner.ts | TOOL_RESULT_PRUNE_SERVICE}。
    *
    * **沒人提供不等於「不剪」**：那兩種成因的正確答案相反，分野見
@@ -296,8 +285,8 @@ export interface NexusServices {
    */
   toolResultPruning: ToolResultPruneConfig;
   /**
-   * 摘要的門檻與去向，由 `@nexus/core/summarization` 這個條目提供
-   * （[#456](https://github.com/DemianLi/nexus-agent/issues/456)）。名字見
+   * 摘要的門檻與去向，由 `@nexus/core/summarization` 這個條目提供。
+   * 名字見
    * {@link ./summarization.ts | SUMMARIZATION_SERVICE}。
    *
    * **沒人提供不等於「關掉」**——而且這一顆的「關掉」不是「沒有」，是一顆同名空殼
@@ -312,7 +301,7 @@ export interface NexusServices {
    */
   channel: ApprovalChannel;
   /**
-   * `channel` 的逐條 thread 版（#1418）。名字見 {@link ./approval.ts | CHANNEL_FOR_THREAD_SERVICE}。**可選**：沒人提供就
+   * `channel` 的逐條 thread 版。名字見 {@link ./approval.ts | CHANNEL_FOR_THREAD_SERVICE}。**可選**：沒人提供就
    * 退回 `channel`。消費者在**呼叫當下**問它，不在 `apply` 當下抓，一份 registry 才能服務好幾條 thread。
    */
   channelForThread: ChannelForThread;
@@ -324,7 +313,7 @@ export interface NexusServices {
    */
   approvalPolicy: ApprovalPolicyController;
   /**
-   * 工具實際讀寫的那一個 backend（[#694](https://github.com/DemianLi/nexus-agent/issues/694)）。名字見
+   * 工具實際讀寫的那一個 backend。名字見
    * {@link ./fs-service.ts | FS_SERVICE}。值是一格 fold 之後才填的把手，**被叫時才讀**；理由見那個模組的偏離登記。
    */
   fs: FsService;
@@ -335,7 +324,7 @@ export interface NexusServices {
    */
   workspaceRoot: string;
   /**
-   * 唯讀共用參考區在模型位址空間裡的前綴（#1775）。名字見 {@link ./sandbox.ts | SHARED_WORKSPACE_SERVICE}。
+   * 唯讀共用參考區在模型位址空間裡的前綴。名字見 {@link ./sandbox.ts | SHARED_WORKSPACE_SERVICE}。
    *
    * **這條 thread 沒有共用區就沒人提供**：`--workspace` 沒給、或這條是舊 thread（可寫根本來就是共用區）。
    */
@@ -368,7 +357,7 @@ export type KnownServiceName = keyof NexusServices & string;
  * cordis 的 `inject` 是反應式的——缺件時 fiber 停在 INACTIVE，等到有人提供才啟動
  * （`harness/vendor/cordis/src/fiber.ts:611-622` 的 `_refresh`）。我們的載入是**一趟到底**的
  * 命令式折疊，deepagents / LangGraph 沒有 context 樹與 fiber 狀態機可以表達那件事，
- * 所以退到最接近的實作：**不等**。這句話對兩個讀法的意思不一樣（[#687](https://github.com/DemianLi/nexus-agent/issues/687)）：
+ * 所以退到最接近的實作：**不等**。這句話對兩個讀法的意思不一樣：
  *
  * - **`use` 缺件當場拋**，排錯序也一樣（提供者排在後面，讀的那一刻它還不在）。
  * - **`get` 缺件回 `undefined`**，排錯序也一樣——它分不出「沒人提供」與「提供者還沒載到」。所以軟讀的人
@@ -385,7 +374,6 @@ export type KnownServiceName = keyof NexusServices & string;
 export interface ServiceRegistrationPoint {
   /**
    * 提供一個服務。
-   * @param name - 服務名，**全域唯一**。
    * @param value - 服務物件。借用的，不複製。
    * @returns 只撤銷這一次提供的冪等 undo。
    * @throws 這個名字已經有人提供了——訊息指名前一個提供者。
@@ -394,8 +382,6 @@ export interface ServiceRegistrationPoint {
   provide(name: string, value: unknown): () => void;
   /**
    * 取一個**必須在**的服務。硬相依，對應 dsh 的 `inject`。
-   * @param name - 服務名。
-   * @returns 服務物件。
    * @throws 沒有人提供這個名字——訊息指名缺哪一個，在 `apply` 裡時連帶指名是誰要的。
    */
   use<K extends KnownServiceName>(name: K): NexusServices[K];
@@ -404,14 +390,12 @@ export interface ServiceRegistrationPoint {
    * 取一個**可以不在**的服務。軟相依，對應 dsh 的 `ctx.get('sandboxPolicy')`
    * （`references/deepseek-harness/packages/shell/tool-bash/src/index.ts:215-217`，SHA `477b4f4`）。
    * 缺件與排錯序都回 `undefined`；「需要卻缺」要由呼叫的人自己拋，同上面那段偏離登記。
-   * @param name - 服務名。
    * @returns 服務物件，或沒人提供時的 `undefined`。
    */
   get<K extends KnownServiceName>(name: K): NexusServices[K] | undefined;
   get<T = unknown>(name: string): T | undefined;
   /**
    * 誰提供了這個服務。缺件診斷與 `requires` 的存在性檢查靠它。
-   * @param name - 服務名。
    * @returns 提供者，或沒人提供時的 `undefined`。
    */
   provider(name: string): PluginOrigin | undefined;
@@ -430,7 +414,7 @@ export interface BackendRegistrationPoint {
    *   `CompositeBackend.getBackendAndKey()` 直接對前綴做 `startsWith` 與
    *   `slice(0, -1)`，少了尾斜線它會切錯路徑。同時也讓「同一個掛載點」只有一種
    *   寫法，重複偵測才是可靠的。
-   *   **不得與組裝點自己的路由重疊**（#1775）：`/shared`（唯讀共用區）、`/attachments`、`/conversation_history`、
+   *   **不得與組裝點自己的路由重疊**：`/shared`（唯讀共用區）、`/attachments`、`/conversation_history`、
    *   `/large_tool_results`——相同、更深、更上層（含根 `/`）的前綴，fold 當場拋（`FoldOptions.reservedBackendPrefixes`，
    *   訊息點名外掛與前綴）。外掛的路由包在組裝點預設路由的外面，重疊會遮住那一條（例如讓唯讀共用區變可寫）。
    *   CLI 與 serve 一樣生效；沒給 `reservedBackendPrefixes` 的呼叫端（單元測試）不受限。
@@ -474,7 +458,7 @@ export interface MiddlewarePlacement {
   /** 把它排到其他 plugin 的 middleware 之前。 */
   readonly prepend?: boolean;
   /**
-   * 把它排到其他 plugin 的 middleware 之後，**含子代理自己帶的那些**（[#720](https://github.com/DemianLi/nexus-agent/issues/720)）。
+   * 把它排到其他 plugin 的 middleware 之後，**含子代理自己帶的那些**。
    *
    * 給「要最後一個往 system prompt 附加文字」的 middleware 用：洋蔥的外層先附加、內層後附加，所以想排在最後一段，
    * 就要在所有會附加文字的 middleware 的內側。dsh 用名字加序號排提示詞的段落（`deployment:persona-suffix` 永遠最後，
@@ -504,7 +488,7 @@ export interface MiddlewareRegistrationPoint {
    */
   use(middleware: AgentMiddleware, options?: MiddlewarePlacement): () => void;
   /**
-   * 追加一個**要 backend 才建得出來**的 middleware（[#388](https://github.com/DemianLi/nexus-agent/issues/388)）。
+   * 追加一個**要 backend 才建得出來**的 middleware。
    *
    * plugin 的 `apply` 看不到那個 backend：`backend.mount()` 掛的是路由分支，兜底的那個是組裝點
    * 自己的一格，而且要等 {@link foldRegistry} 把兩者折起來才算得出來（`fold.ts` 的 `foldBackend`）。
@@ -561,11 +545,9 @@ export interface PermissionRegistrationPoint {
 /**
  * `approvals` 註冊點：一條 pre-execute waterfall。
  *
- * **這取代了 `interrupts.require(toolName, ...)`。** 舊的是宣告式的——註冊一份工具名
- * 清單，執行時由基座拿 `toolCall.name` 查表，查不到就 auto-approve，所以一個打錯字的
- * 閘門會靜靜地什麼都不擋。新的是 listener 拿活的那一次呼叫自己判斷，**名字不是宣告
- * 出來的，那個 bug class 不存在**。形狀與決議見 {@link ./approval.ts} 與
- * [#111](https://github.com/DemianLi/nexus-agent/issues/111)。
+ * **名字不是宣告出來的**：listener 拿活的那一次呼叫自己判斷，不靠一份工具名清單讓基座拿
+ * `toolCall.name` 查表（查不到會 auto-approve，打錯字的閘門就靜靜地什麼都不擋），那個 bug class 不存在。
+ * 形狀見 {@link ./approval.ts}。
  *
  * 順帶不見的兩件（都是機制換掉的直接後果，不是這裡另外修的）：
  *
@@ -588,7 +570,7 @@ export interface ApprovalRegistrationPoint {
    */
   gate(listener: PreToolListener): () => void;
   /**
-   * 掛一位宣告式的規則閘門（#2572）。跟 {@link ApprovalRegistrationPoint.gate} 掛的排在同一條鏈上、照掛的順序。
+   * 掛一位宣告式的規則閘門。跟 {@link ApprovalRegistrationPoint.gate} 掛的排在同一條鏈上、照掛的順序。
    *
    * @param set - 規則，掛的時候複製一份。
    * @returns 只撤銷這一次掛載的冪等 undo。
@@ -641,7 +623,7 @@ export interface MemorySourceRegistrationPoint {
 }
 
 /**
- * `prompt` 註冊點：這條 thread 的系統提示詞**中段**（[#2414](https://github.com/DemianLi/nexus-agent/issues/2414)）。
+ * `prompt` 註冊點：這條 thread 的系統提示詞**中段**。
  *
  * 頭尾兩段（身分句、前後綴）由樹上的 `system-prompt` 那一列提供；先讀後改、委派聲明、核准政策句是組裝點自己的。這三種都不經這裡。
  * 這裡只收插件的段（`PLUGIN_SECTION_ORDERS`），由 fold 在 `SECTION_SLOT_ORDERS` 對應的那一格接上（`prompt-sections.ts`），所以 `order`
@@ -712,7 +694,6 @@ export interface PluginWarning {
 export interface PluginWarningExporter {
   /**
    * 收一則警告。
-   * @param warning - 是誰交的與說了什麼。
    */
   export(warning: PluginWarning): void;
 }
@@ -761,12 +742,10 @@ export interface PluginLogger {
    * `ctx.logger.exporter()`；之前的用 {@link PluginLogger.warnings} 讀。接收端拋的錯被吞掉，不影響講話的那一方。
    * 印在哪由登記的一方（CLI 與 serve）決定。
    * @param exporter - 每則警告呼叫一次 `export`。
-   * @returns 取消登記。
    */
   exporter(exporter: PluginWarningExporter): () => void;
   /**
    * 目前交出的警告，依順序。
-   * @returns 每一則連同是誰交的。
    */
   warnings(): readonly PluginWarning[];
 }
@@ -774,7 +753,7 @@ export interface PluginLogger {
 /**
  * `telemetry` 通道：**送出去之前**的脫敏規則。
  *
- * **後端本身不在這裡**（[#477](https://github.com/DemianLi/nexus-agent/issues/477)）：它走
+ * **後端本身不在這裡**：它走
  * {@link ServiceRegistrationPoint}，名字是 {@link ./session-telemetry.ts | SESSION_TELEMETRY_SERVICE}。
  * 分成兩個通道不是我們的口味，**是 dsh 自己的形狀**——它把後端掛在 `interface Context`
  * （`ctx.sessionTelemetry`），把脫敏掛在 `interface Events` 的 waterfall
@@ -792,15 +771,6 @@ export interface PluginLogger {
  * LangGraph JS 三者都不提供可掛任意具名事件的 waterfall。退到最接近的：`redact` 用依序
  * 折疊取代 waterfall。折疊丟掉的是「不呼叫 `next()` 就截斷底下所有規則」那個能力，**刻意
  * 丟的**——理由見 {@link ./session-telemetry.ts | SessionTelemetryRedactRule}。
- *
- * **2026-10-09 起，「我們沒有事件匯流排」這個前提不成立了**（[#1217](https://github.com/DemianLi/nexus-agent/issues/1217)，
- * [#190](https://github.com/DemianLi/nexus-agent/issues/190) 的推翻）：匯流排存在（事件表上有工具四事件，#1248，但沒有遙測的），這個偏離照舊以折疊
- * 實作。要不要把它搬成 `session-telemetry/record` 的 waterfall 事件是後續的事，而且搬了也不該把「截斷底下的規則」找回來——
- * 那一條刻意丟的理由跟匯流排有沒有無關。
- *
- * （後端那一半原本也在這裡，配一張只收一個的具名表，登記的理由是「我們沒有 service
- * 註冊」。[#459](https://github.com/DemianLi/nexus-agent/issues/459) 落地之後那個前提沒了，
- * 所以那條偏離連同它的載體一起收掉。）
  */
 export interface TelemetryRegistrationPoint {
   /**
@@ -871,7 +841,6 @@ export interface ProjectionRegistrationPoint {
   register<S, V>(unit: ProjectionUnit<S, V>): () => void;
   /**
    * 目前註冊的單元，**依註冊順序**。pump 與歷史路由讀它。
-   * @returns 凍過的單元。
    */
   list(): readonly ProjectionUnit[];
 }
@@ -916,7 +885,6 @@ export interface SessionRegistrationPoint {
    * 後兩種都會被讀成第一種，然後沒有人去看真正的原因。
    *
    * @param config - 工具 handler 的第二個參數。
-   * @returns 判別得出來的四種結果之一。
    */
   forCall(config: unknown): SessionLookup;
   /**
@@ -932,7 +900,7 @@ export interface SessionRegistrationPoint {
    */
   flush(log: SessionLog): Promise<void>;
   /**
-   * **登記「這次呼叫可能派出子代理」**（[#1023](https://github.com/DemianLi/nexus-agent/issues/1023)）：登記期間，綁上來的
+   * **登記「這次呼叫可能派出子代理」**：登記期間，綁上來的
    * 註冊表若開出 `runId` 正是這一格的子會話日誌，就在 `link.parent` 記一顆 `subagent/catalog`（見 {@link ./subagent-catalog.ts}）。
    *
    * 寫的時刻是**子日誌出生**那一刻，不是登記那一刻：只發布成功的事實，同 dsh 的目錄。從頭到尾沒寫過日誌的子代理（派不出去的）
@@ -943,7 +911,6 @@ export interface SessionRegistrationPoint {
    *
    * @param runId - 這次呼叫派出的子代理會帶著的 `runId`。
    * @param link - 寫在哪一份（`forCall` 交給這次呼叫的那一份）、配哪一顆 `tool/call`。
-   * @returns 退掉這次登記。冪等。
    */
   expectSpawn(runId: string, link: SpawnLink): () => void;
   /**
@@ -955,7 +922,6 @@ export interface SessionRegistrationPoint {
    * **多了或少了都由呼叫當場說出來**，不在接線的時候拋。這裡拋的話，倒下的是一個
    * HTTP 請求，而真正的問題（`forCall` 挑不出來）根本還沒發生。
    *
-   * @param sessions - 要綁的註冊表。
    * @returns 只解綁這一次的冪等函式。
    */
   bind(sessions: SessionRegistry): () => void;
@@ -994,7 +960,7 @@ export type SessionLookup =
    * 這次組裝綁著不只一張註冊表，而且挑不出是哪一張。
    *
    * 一次組裝配多條 thread 時會走到（每條 thread 一張）。`checkpoint_ns` 分得出 root 與每一次 spawn，
-   * **但分不出 thread**——分 thread 的是呼叫設定的 `thread_id`（#1418）：它對得上**恰好一張**
+   * **但分不出 thread**——分 thread 的是呼叫設定的 `thread_id`：它對得上**恰好一張**
    * （那一張的某份日誌 id 就是這個 `thread_id`）就解到那一張。這個格子只剩「真挑不出」的三種：呼叫沒帶
    * `thread_id`、沒有任何一張認得它、不只一張認得它。挑一張猜的話，一條 thread 的工具會寫進另一條
    * thread 的日誌，那是這條路上最貴的那種靜默錯，所以寧可明說。
@@ -1045,7 +1011,7 @@ export interface DisabledEntryView {
  * **插件只能掛，不能派發。** 派發面（`emit`／`serial`／`waterfall`）在 {@link InternalPluginRegistry.dispatch}，由宿主的
  * 組裝點持有：dsh 的每個事件有一個固定的生產者（迴圈、工具管線…），讓任何插件都能派發別人的事件，終結性就取決於誰先派。
  *
- * **事件表是 `events.ts` 的 `Events` interface，各處用 declaration merging 擴充**：S0 是空的，S1a（[#1248](https://github.com/DemianLi/nexus-agent/issues/1248)）落了工具四事件（`tool-pipeline.ts`）；每個事件跟它的第一個生產者同一張 PR 落地。
+ * **事件表是 `events.ts` 的 `Events` interface，各處用 declaration merging 擴充**：每個事件跟它的第一個生產者同一張 PR 落地。
  * 撤銷走 `effect`：插件 `apply` 之後拋錯，載入器的回滾會把它掛的監聽者一起撤掉；`dispose()` 之後整張表清空。
  */
 export interface EventRegistrationPoint {
@@ -1053,7 +1019,6 @@ export interface EventRegistrationPoint {
    * 掛一位監聽者。依掛上的順序跑；`prepend` 排到同一事件現有監聽者的前面。
    *
    * @param name - 事件名，必須是事件表裡的成員。
-   * @param listener - 監聽者，簽名由事件表決定。
    * @param options - `prepend`。
    * @returns 只撤這一筆的冪等 undo。
    */
@@ -1061,8 +1026,6 @@ export interface EventRegistrationPoint {
   /**
    * 掛一位只響一次的監聽者：第一次被呼叫時先撤掉自己。
    *
-   * @param name - 事件名。
-   * @param listener - 監聽者。
    * @param options - `prepend`。
    * @returns 只撤這一筆的冪等 undo。
    */
@@ -1112,14 +1075,12 @@ export interface InternalPluginRegistry extends PluginRegistry {
   readonly dispatch: EventDispatcher;
   /**
    * 把游標指向某個 plugin，回傳把它放掉的函式。
-   * @param origin - 接下來的註冊要記在誰頭上。
-   * @returns 清掉游標的函式。
    */
   enter(origin: PluginOrigin): () => void;
   /**
    * 逆序撤掉某一位註冊者經註冊點拿到的每一個 undo，跑過就清空（冪等）。
    *
-   * **撤銷由註冊點自己記下**，載入器不替它們鏡像（#677）：每個回傳 undo 的註冊方法都走
+   * **撤銷由註冊點自己記下**，載入器不替它們鏡像：每個回傳 undo 的註冊方法都走
    * 內部的 `effect`，undo 在那裡推進該註冊者的堆疊，所以新增註冊方法不必回頭改
    * {@link ./load.ts | loadPlugins}。這是 dsh `ctx.effect` 的對應物——撤銷歸屬掛在註冊者
    * 身上，只是載體由「context 一收掉就回收」換成「註冊者自己的堆疊、出錯時逆序排掉」
@@ -1134,7 +1095,7 @@ export interface InternalPluginRegistry extends PluginRegistry {
   /**
    * 記下一個**開著、而且 `apply` 成功了**的條目，跟 {@link markDisabled} 同一層、plugin 碰不到。
    *
-   * 為什麼要記開著的那一半（#678）：停用視圖的鍵是 `NexusPlugin.name`，而 name 不唯一。只記被關的那一半，
+   * 為什麼要記開著的那一半：停用視圖的鍵是 `NexusPlugin.name`，而 name 不唯一。只記被關的那一半，
    * 一列被關掉的同名條目就能讓**開著的那一列**失效。照 dsh 的逐條目語意，「關掉」是「樹上沒有開著的那一列」。
    *
    * **只能在 {@link enter} 之內呼叫、`apply` 成功之後才記**：撤銷跟著註冊者的堆疊走（{@link rollback}），
@@ -1212,12 +1173,12 @@ function assertMaxTurns(subagent: NexusSubAgent): void {
 /** {@link createRegistry} 的選項。 */
 export interface CreateRegistryOptions {
   /**
-   * 註冊 subagent 的當下驗它的定義（[#328](https://github.com/DemianLi/nexus-agent/issues/328) 第 3 項）：認不得的 `model` 與 `reasoningEffort`
+   * 註冊 subagent 的當下驗它的定義：認不得的 `model` 與 `reasoningEffort`
    * 在 `register()` 裡就拋，而不是等到委派才炸。registry 自己沒有型錄，所以由組裝點傳進來。拋出的錯誤照註冊點的規矩指名註冊者。
    */
   readonly validateSubagent?: (subagent: NexusSubAgent) => void;
   /**
-   * 把 `tools.register()` 收到的 `NexusTool` 轉成 LangChain 的工具（#2353）。轉接器（`@nexus/tool-adapter`）相依 core，core 叫不到它，
+   * 把 `tools.register()` 收到的 `NexusTool` 轉成 LangChain 的工具。轉接器（`@nexus/tool-adapter`）相依 core，core 叫不到它，
    * 所以由組裝點傳進來。表裡放的是這次轉出來的那一個，撤銷註冊、`rootOnly` 與 `outputSchema` 都以它為鍵。
    */
   readonly adaptTool?: (tool: NexusTool) => StructuredTool;
@@ -1263,8 +1224,7 @@ export interface PickBoundOptions {
  *
  * - 一筆都沒有：`not-attached`。
  * - 只有一筆：**預設不看 `thread_id`**，與逐條 thread 之前逐位元組相同（手搭的測試呼叫沒有它，相容層的 `registry.sessions.forCall` 也是這個預設）。
- *   行程級的查找（宿主的 `ThreadSessions`）傳 {@link PickBoundOptions.verifySingle}：這時**帶了 `thread_id` 而那一筆不擁有它**就回 `ambiguous`
- *   （[#1482](https://github.com/DemianLi/nexus-agent/issues/1482)）——行程裡別條 thread 剛好只剩這一筆，不代表這次呼叫屬於它（一條 thread
+ *   行程級的查找（宿主的 `ThreadSessions`）傳 {@link PickBoundOptions.verifySingle}：這時**帶了 `thread_id` 而那一筆不擁有它**就回 `ambiguous`——行程裡別條 thread 剛好只剩這一筆，不代表這次呼叫屬於它（一條 thread
  *   收尾途中還在跑的工具、`thread_id` 認得出主人的呼叫都會碰到）。**沒帶 `thread_id` 的呼叫照舊挑那一筆**：它認不出主人，也就沒有東西可核對。
  * - 多筆：依 {@link callThreadId} 挑「有一份日誌的 id 等於它」的恰好一筆；沒帶 `thread_id`、沒有任何一筆認得、不只一筆認得，
  *   一律 `ambiguous`——寧可明說也不猜（猜錯是一條 thread 的工具寫進另一條 thread 的日誌，靜默的）。
@@ -1276,7 +1236,6 @@ export interface PickBoundOptions {
  * @param sessionsOf - 這一筆登記帶的那條 thread 的會話註冊表。
  * @param config - 工具 handler 的第二個參數。
  * @param options - 只剩一筆時要不要核對 `thread_id`，見 {@link PickBoundOptions}。
- * @returns 判別得出來的四種結果之一。
  */
 export function pickBoundForCall<T>(
   bound: Iterable<T>,
@@ -1317,7 +1276,6 @@ export function pickBoundForCall<T>(
  * @param bound - 這一次查找看得見的註冊表。**只迭代一次**，所以 `Set`、`Map.values()` 都可以。
  * @param config - 工具 handler 的第二個參數。
  * @param options - 見 {@link PickBoundOptions}；傳給 {@link pickBoundForCall}。
- * @returns 判別得出來的四種結果之一。
  */
 export function pickSessionForCall(
   bound: Iterable<SessionRegistry>,
@@ -1329,17 +1287,17 @@ export function pickSessionForCall(
   // `open` 而不是 `get`：subagent 的日誌在第一次有人要寫的時候才出生，理由見
   // `SessionRegistry` 的偏離第 1 條。訂閱者在這一行之內就裝好了。
   const log = picked.bound.open(picked.address);
-  // 父那一份的目錄與子代理收到的那句話在這裡寫：每一位訂閱者（持久化在內）都接好了。寫不進去從這裡拋（#1665、#1702）。
+  // 父那一份的目錄與子代理收到的那句話在這裡寫：每一位訂閱者（持久化在內）都接好了。寫不進去從這裡拋。
   writePendingCatalog(log);
   writePendingSpawnInput(log);
   return { kind: 'ok', address: picked.address, log };
 }
 
 /**
- * 前景子代理出生時等著寫的那句話（[#1159](https://github.com/DemianLi/nexus-agent/issues/1159)），子日誌 → 訊息。
+ * 前景子代理出生時等著寫的那句話，子日誌 → 訊息。
  * `bind` 的訂閱者在子日誌出生那一刻登記，{@link pickSessionForCall} 在 `open` 回來之後寫。
  *
- * **不在訂閱者裡寫**（[#1665](https://github.com/DemianLi/nexus-agent/issues/1665)）：這一句進模型歷史，寫不進去要拋。而訂閱者跑在
+ * **不在訂閱者裡寫**：這一句進模型歷史，寫不進去要拋。而訂閱者跑在
  * `SessionRegistry.open` 的通知迴圈裡，拋錯會跳過排在後面的訂閱者——持久化接在 `bind` 之後（serve 的 `wire-handler.ts`、CLI 同序），
  * 跳過它，這份子日誌之後寫的每一顆都靜靜不落盤，而同一個位址再 `open` 也不會重新通知。挪到 `open` 回來之後，同 dsh：子代理的第一句
  * 由它自己的迴圈在第一步寫（`packages/core/agent-loop/src/agent.ts:426-436`，`687f282e`），排在所有 `session/created` 監聽者之後；
@@ -1356,7 +1314,7 @@ export function pickSessionForCall(
 const pendingSpawnInputs = new WeakMap<SessionLog, LoggedMessage>();
 
 /**
- * 前景子代理出生時等著寫進**父那一份**的 `subagent/catalog`（[#1023](https://github.com/DemianLi/nexus-agent/issues/1023)），子日誌 → 那一顆。
+ * 前景子代理出生時等著寫進**父那一份**的 `subagent/catalog`，子日誌 → 那一顆。
  * `bind` 的訂閱者在子日誌出生那一刻登記，{@link pickSessionForCall} 在 `open` 回來之後寫。
  *
  * **寫不進去就讓派出失敗**（[#1702](https://github.com/DemianLi/nexus-agent/issues/1702)），照 dsh：目錄是直接子代理的持久權威，
@@ -1367,7 +1325,7 @@ const pendingSpawnInputs = new WeakMap<SessionLog, LoggedMessage>();
  * （`manager.ts:1405-1413`），派出的工具呼叫失敗。我們的子日誌是惰性出生的（`SessionRegistry` 偏離第 1 條），deepagents 的 `task`
  * 在派出前沒有掛點；在出生通知的訂閱者裡拋，又會跳過排在後面的訂閱者（持久化在內，理由同 {@link pendingSpawnInputs}）。所以從
  * 子代理第一次查找拋出去，經 `task` 回到父代理成一次失敗的委派（工具錯誤，`packages/core/tools/src/index.ts:1594-1595`）。
- * **回頭點**：底座換成 Cordis、子日誌改成在派出那一刻出生之後（#1385），改回在派出點寫，寫不進去撤掉 activation。
+ * **回頭點**：底座換成 Cordis、子日誌改成在派出那一刻出生之後，改回在派出點寫，寫不進去撤掉 activation。
  *
  * **寫成功才清掉**，理由同 {@link pendingSpawnInputs}。以子日誌為鍵、弱引用。
  */
@@ -1759,7 +1717,7 @@ export function createRegistry(options: CreateRegistryOptions = {}): InternalPlu
     join: (installer) =>
       effect('sessions.join()', (origin) => sessionInstallers.append(installer, origin)),
     installers: () => [...sessionInstallers.entries()],
-    // 挑法住在 `pickSessionForCall`，與樹上的會話查找服務是同一支實作（#1463）。
+    // 挑法住在 `pickSessionForCall`，與樹上的會話查找服務是同一支實作。
     forCall: (config) => pickSessionForCall(boundSessions, config),
     async flush(log) {
       await Promise.all([...boundSessions].map((sessions) => sessions.flush(log)));
@@ -1773,7 +1731,7 @@ export function createRegistry(options: CreateRegistryOptions = {}): InternalPlu
     },
     bind(sessions) {
       boundSessions.add(sessions);
-      // 子日誌出生的那一刻寫目錄（#1023）。`observe` 先掃一遍已經在的：root 與這次綁上來之前就開的，都不在登記表上。
+      // 子日誌出生的那一刻寫目錄。`observe` 先掃一遍已經在的：root 與這次綁上來之前就開的，都不在登記表上。
       const unobserve = sessions.observe(({ address, log }) => {
         if (address.kind !== 'subagent') return;
         const link = expectedSpawns.get(address.runId);
@@ -1783,7 +1741,7 @@ export function createRegistry(options: CreateRegistryOptions = {}): InternalPlu
         }
         expectedSpawns.delete(address.runId);
         // 前景子代理的輸入：基座的 `task` 把 `description` 原樣當子圖的第一則 `HumanMessage`，日誌上卻沒有任何一顆事件
-        // 記它，從日誌推這個子代理的歷史就缺了開頭那一句（#1159）。**這裡只登記，不寫**：寫在 `open` 回來之後
+        // 記它，從日誌推這個子代理的歷史就缺了開頭那一句。**這裡只登記，不寫**：寫在 `open` 回來之後
         // （{@link pickSessionForCall}），理由見 {@link pendingSpawnInputs}。
         if (link.input !== undefined) pendingSpawnInputs.set(log, link.input);
         // 目錄同樣只登記、在 `open` 回來之後寫（#1702，見 {@link pendingCatalogs}）。
@@ -1972,7 +1930,6 @@ export function createRegistry(options: CreateRegistryOptions = {}): InternalPlu
  * 三種路段照樣擋下，但改成拋錯而不是靜默濾掉**。靜默濾掉在 dsh 那邊無害（濾完還有其他
  * 候選、還有走查），在這裡則等於把唯一的來源刪掉，正好製造出這道檢查要防的那種靜默。
  *
- * @param path - 註冊進來的來源路徑。
  * @param origin - 註冊者，錯誤訊息要指名是誰寫的。
  * @throws 路徑以 `~` 開頭、不是絕對路徑、或含 `.` / `..` / 空的路段。
  */
@@ -2023,7 +1980,6 @@ export function assertLoadableMemoryPath(path: string, origin: PluginOrigin): vo
  * 把 rank 語意能保留的唯一一格（順序即優先序）寫進 plugin 文件，並在註冊期擋掉
  * dsh 的 `RESERVED_PATH_SEGMENTS`（`''` / `'.'` / `'..'`）那一組路段。
  *
- * @param path - 註冊進來的來源路徑。
  * @param origin - 註冊者，錯誤訊息要指名是誰寫的。
  * @returns 去掉結尾斜線的路徑，給重複檢查當 key 用——`/skills/` 與 `/skills` 是同一個
  *   目錄，載兩次只會讓同名 skill 自己覆蓋自己，那正是重複檢查要擋的事。

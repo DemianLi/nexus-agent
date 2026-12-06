@@ -1,5 +1,5 @@
 /**
- * 會話日誌事件之間的關係檢查（[#1597](https://github.com/DemianLi/nexus-agent/issues/1597)）。
+ * 會話日誌事件之間的關係檢查。
  *
  * turn、模型呼叫、工具、送出佇列的規則與訊息由 `session-log-relationships.test.ts` 釘；這裡釘的是這支檢查自己的契約：
  * 違規以回傳值交出、不拋，形狀不對的 `data` 不漏出 `TypeError`，與重試的兩條規則。

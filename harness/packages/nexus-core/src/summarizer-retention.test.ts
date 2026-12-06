@@ -299,7 +299,7 @@ const ROOT_CALL = { configurable: { thread_id: 't', checkpoint_ns: 'model_reques
 const limitsOf = (model: unknown) =>
   LIMITS_BY_NAME[(model as { name?: string } | undefined)?.name ?? ''];
 
-/** 只留 `tokens` 那道門檻：這一節量的是 token 保留量，則數封頂（#2659）會把這裡的上百則小訊息封成 12 則，另有一節。 */
+/** 只留 `tokens` 那道門檻：這一節量的是 token 保留量，則數封頂會把這裡的上百則小訊息封成 12 則，另有一節。 */
 const TOKENS_ONLY = [{ type: 'tokens', value: 100_000 }] as const;
 
 describe('接對：N 決定了送出去的串', () => {
@@ -377,7 +377,7 @@ describe('接對：N 決定了送出去的串', () => {
   it('疊上只有一顆：回傳的 middleware 名字是基座那個，沒有 stateSchema', async () => {
     const out = await run({ modelName: 'small', messages: conversation(4) });
     expect(out.middleware.name).toBe(SUMMARIZATION_MIDDLEWARE_NAME);
-    // 切點在組裝的切點表上（#2416），圖上沒有摘要的私有欄位。
+    // 切點在組裝的切點表上，圖上沒有摘要的私有欄位。
     expect(out.middleware.stateSchema).toBeUndefined();
   });
 });

@@ -1,5 +1,5 @@
 /**
- * 核准政策這顆**切得動**的旋鈕（[#437](https://github.com/DemianLi/nexus-agent/issues/437)）：這個會話遇到要人點頭的事，
+ * 核准政策這顆**切得動**的旋鈕：這個會話遇到要人點頭的事，
  * 是去問人（`ask`），還是一律回絕（`never`）。
  *
  * ## 它和 {@link ApprovalChannel} 是兩個問題
@@ -24,7 +24,7 @@
  * 2. **淨變化為零不寫事件。**
  * 3. **接上日誌的當下把起始值釘進去**，同沙箱那一顆：不釘的話，一份沒有人切過的日誌答不出政策是哪一格。
  *
- * ## 跟著 root 日誌走（[#1494](https://github.com/DemianLi/nexus-agent/issues/1494)）
+ * ## 跟著 root 日誌走
  *
  * {@link ApprovalPolicyController.attach} 接上日誌之後**也訂閱它**：root 日誌上出現不帶 `source` 的 `approval/policy`，控制器的格子就跟著那一顆。
  * 寫入口有兩種：宿主在組 thread 時靜默 {@link ApprovalPolicyController.switchTo} 起始值（`assembly-root.ts`，據 `permissionPresets.start` 的回傳），這時還沒有日誌接著；`/permission`（#1491 起在樹上的 `@nexus/plugin-permission-presets`，`index.ts` 的 `handler`）**不再碰控制器，直接往 root 日誌 `append` `approval/policy`**，控制器靠上面這條訂閱跟著。
@@ -35,7 +35,7 @@
  *
  * - **日誌與格子兩個來源，用訂閱收成一個（理由 1：基座表達不出來）。** dsh 沒有這顆控制器，核准閘門每次從日誌最後一顆 `approval/policy` 讀
  *   （`user-approval/src/index.ts:237-245`），日誌天生是唯一來源。我們的閘門與升級工具讀的是控制器（見上面第 1 點），所以讓格子跟著日誌走。
- *   **移除條件**：控制器改成以日誌投影為準的行程級服務（[#2554](https://github.com/DemianLi/nexus-agent/issues/2554)），閘門可以直接讀投影，訂閱連同控制器的格子一起拿掉。
+ *   **移除條件**：控制器改成以日誌投影為準的行程級服務，閘門可以直接讀投影，訂閱連同控制器的格子一起拿掉。
  * - **控制器實體歸組裝點，不歸 plugin。** dsh 的 `user-approval` 服務自己擁有政策與它的 setter；https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/development-plan.md 把
  *   「核准政策的 session 開關」留給組裝點，所以組裝點建控制器、經 {@link APPROVAL_POLICY_SERVICE} 交出去，plugin 只能讀與切。
  * - **子代理不讀這一顆。** 照 dsh 委派時把子代理的核准政策釘成 `never`（`child-agent.ts:254`），我們早已為子代理另建一顆管道固定
@@ -96,7 +96,6 @@ export function recordedApprovalPolicy(
  * 這是版本邊目錄 33→34 登記的讀方分支（`session-format.ts`）。
  *
  * @param events - 讀回來的 root 日誌。
- * @returns 續接起算的核准政策。
  */
 export function approvalPolicyOnResume(events: readonly SessionEvent[]): ApprovalPolicyValue {
   return recordedApprovalPolicy(events) ?? 'ask';
@@ -178,7 +177,6 @@ export class ApprovalPolicyController {
   /**
    * 切到某一格。**淨變化為零時什麼都不做**，照 dsh。
    *
-   * @param next - 目標那一格。
    * @returns 這次切換的結局；`unchanged` 代表日誌上一顆都沒加。
    */
   switchTo(next: ApprovalPolicyValue): ApprovalPolicySwitchOutcome {

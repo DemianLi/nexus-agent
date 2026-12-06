@@ -1,5 +1,5 @@
 /**
- * 對外 HTTP 代理的政策解析：純函式、不碰傳輸（[#746](https://github.com/DemianLi/nexus-agent/issues/746)）。
+ * 對外 HTTP 代理的政策解析：純函式、不碰傳輸。
  * 把啟動環境解成一份 {@link ProxyPolicy}，並回答某個網址走哪個代理。
  *
  * 逐條照 dsh 的 `packages/util/http-proxy/src/policy.ts`（`477b4f4`）。**這個檔不 import `undici`**，
@@ -16,7 +16,6 @@ export interface EnvLookup {
   /**
    * 解析一個變數名。
    *
-   * @param name - 變數名。
    * @returns 勝出的那一筆；沒有任何一層給值就是 `undefined`。
    */
   get(name: string): { readonly value: string } | undefined;
@@ -83,8 +82,6 @@ export interface ProxyResolution {
  * 依 undici 的優先序讀一個名字：小寫在前、大寫墊底，**空白值當沒設**。空白要緊：undici 自己的 `??` 鏈
  * 會讓空的小寫名蓋住有值的大寫名。
  *
- * @param env - 要讀的啟動環境。
- * @param lower - 小寫變數名。
  * @returns 修剪過的值與提供它的名字；兩個都沒設就是 `undefined`。
  */
 function readEnv(env: EnvLookup, lower: string): { value: string; name: string } | undefined {
@@ -109,7 +106,6 @@ const ABSENT: ProxyCandidate = { kind: 'absent' };
 /**
  * 驗一個候選代理網址。
  *
- * @param candidate - 原始值與診斷要點名的來源。
  * @param diagnostics - 被拒時追加進去的收集器。
  * @returns 候選的可用性，分得出「被拒」與「沒填」。
  */
@@ -149,7 +145,6 @@ function acceptProxyUrl(
 /**
  * 代理網址是不是這裡收得下的：解析得了、協定是 `http:` 或 `https:`。跟 {@link acceptProxyUrl} 同一條判準，只是不出診斷。
  *
- * @param value - 環境變數裡的代理網址。
  * @returns 收得下就是 `true`。
  */
 export function isSupportedProxyUrl(value: string): boolean {
@@ -177,8 +172,6 @@ function resolveScheme(
 /**
  * 把 {@link LOOPBACK_NO_PROXY} 併進放行清單，保留呼叫端的項目與順序。整份清單是 `*` 就已經全放行，原樣回傳。
  *
- * @param noProxy - 環境給的放行清單。
- * @returns 有效的放行清單。
  */
 function withLoopback(noProxy: string | undefined): string {
   const entries = (noProxy ?? '')
@@ -194,8 +187,6 @@ function withLoopback(noProxy: string | undefined): string {
  * 把一個放行項目拆成主機與（可有的）埠。裸的 IPv6 位址有好幾個冒號、沒有埠，所以只有「單一冒號」的項目才拆；
  * 有中括號的從括號後面取埠。拆錯就是 undici 把 `::1` 讀成主機 `:`、埠 `1` 的原因。
  *
- * @param entry - 一個已修剪的放行項目。
- * @returns 主機與埠。
  */
 function splitHostPort(entry: string): { host: string; port?: string } {
   if (entry.startsWith('[')) {
@@ -246,8 +237,6 @@ export function isLoopbackHost(hostname: string): boolean {
  * `api.example.com`；開頭的 `.` 或 `*.` 視為同一件事；項目可以帶 `:埠`；`*` 放行全部。
  * **不比對 CIDR**：作業系統的放行清單常有 `10.0.0.0/8`，要改寫成網域尾巴。
  *
- * @param noProxy - 有效的放行清單。
- * @param url - 請求網址。
  * @returns 必須繞過代理就是 `true`。
  */
 export function bypassesProxy(noProxy: string, url: URL): boolean {
@@ -308,8 +297,6 @@ export function resolveProxyPolicy(env: EnvLookup): ProxyResolution {
  * 裝上去的派送器與其他要先知道「這個請求走不走代理」的呼叫端都問這一個答案，所以一個網址不會被一邊釘住位址、
  * 另一邊又走隧道。
  *
- * @param policy - 生效中的政策。
- * @param url - 請求網址。
  * @returns 要走隧道的代理網址；直連就是 `undefined`。
  */
 export function proxyForUrl(policy: ProxyPolicy, url: URL): string | undefined {

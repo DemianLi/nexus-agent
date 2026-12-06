@@ -104,7 +104,6 @@ export interface LoadOptions {
  * @param plugins - 待載入的條目清單，順序有意義。
  * @param registry - 要載入進去的 registry，省略即開一個新的。
  * @param options - 省略即預設模式。
- * @returns 載入結果。
  */
 export async function loadPlugins(
   plugins: readonly PluginEntry[],
@@ -124,8 +123,8 @@ export async function loadPlugins(
     // ——即時重載的路徑，而我們**沒有** `update()`，設定只在組裝時讀一次。
     if (disabled) {
       // **跳過之前留一個痕跡。** 少了這一行，「這一顆沒有提供服務」的兩種成因——被關掉、
-      // 與這次組裝根本沒有經過部署設定層——在折疊那側長得一模一樣，而正確答案相反
-      // （[#456](https://github.com/DemianLi/nexus-agent/issues/456)）。理由見
+      // 與這次組裝根本沒有經過部署設定層——在折疊那側長得一模一樣，而正確答案相反。
+      // 理由見
       // {@link ./registry.ts | DisabledEntryView}。
       registry.markDisabled(plugin.name);
       continue;
@@ -135,7 +134,7 @@ export async function loadPlugins(
       // `config` 是 `resolveEntries` 驗過的那一份（沒有 `Config` 的 plugin 是條目上原樣的那一份）。
       await plugin.apply(registry, config);
       options.afterApply?.(registry, origin);
-      // **`apply` 成功之後才記開著**：拋錯時這一列不能留下「開著」的痕跡（#678）。
+      // **`apply` 成功之後才記開著**：拋錯時這一列不能留下「開著」的痕跡。
       registry.markEnabled(plugin.name);
     } catch (error) {
       registry.rollback(origin);
@@ -197,7 +196,7 @@ async function loadPerEntry(
     try {
       await plugin.apply(registry, config);
       options.afterApply?.(registry, origin);
-      // 同預設模式：成功之後才記。因 `requires` 連鎖掉的那一列由 `rollback` 一併撤掉這一筆（#678）。
+      // 同預設模式：成功之後才記。因 `requires` 連鎖掉的那一列由 `rollback` 一併撤掉這一筆。
       registry.markEnabled(plugin.name);
       mounted.push({ entry: { plugin, origin, disabled, config } });
     } catch (error) {
@@ -277,7 +276,7 @@ async function runOwn(disposers: readonly Disposer[]): Promise<string> {
 }
 
 /**
- * 載入成功的那一份交給呼叫端的 `dispose`：{@link disposeAll}，跑完（不論有沒有失敗）再清空事件的監聽者（#1217）。
+ * 載入成功的那一份交給呼叫端的 `dispose`：{@link disposeAll}，跑完（不論有沒有失敗）再清空事件的監聽者。
  *
  * **清空只在這裡，不在 {@link disposeAll} 裡**：載入失敗的路徑也呼叫 {@link disposeAll}，而那條路徑刻意「註冊內容留著、活資源
  * 不留」（診斷要有東西可看）。監聽者是註冊內容，不是活資源——失敗時留著，成功載入的 handle 關掉時才一起收。清理都跑過了才清，
@@ -328,7 +327,7 @@ async function disposeAll(registry: InternalPluginRegistry): Promise<void> {
  * 只能是之後：`requires` 明文不排序，清單裡靠前的 plugin 需要的能力可以由靠後的
  * plugin 提供。
  *
- * **能力與服務兩邊都查**（[#459](https://github.com/DemianLi/nexus-agent/issues/459)）。
+ * **能力與服務兩邊都查**。
  * 服務名**不寫進 `capabilities`**：寫進去的話，一句與任何服務都無關的
  * `capabilities.provide('sandboxPolicy')` 就能滿足 `requires: ['sandboxPolicy']`，
  * 而那條 `requires` 要的是真的有東西可以 `use()`。兩個集合的碰撞政策也不同

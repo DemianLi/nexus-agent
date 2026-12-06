@@ -112,7 +112,7 @@ describe('三個狀態', () => {
     expect(result.status).toBe('error');
     expectRefusal(result, 'FS_NOT_OBSERVED', OBSERVED_EDIT_TOOL);
     expect(String(result.content)).toContain('/a.md');
-    // 碼也標在訊息外面，會話日誌的 `tool/result` 讀得到（#264）。
+    // 碼也標在訊息外面，會話日誌的 `tool/result` 讀得到。
     expect(toolErrorOf(result)).toEqual({ name: 'FsError', code: 'FS_NOT_OBSERVED' });
     expect(calls).toEqual([]);
   });

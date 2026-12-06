@@ -1,5 +1,5 @@
 /**
- * 圖上 `HumanMessage` 的來源（[#662](https://github.com/DemianLi/nexus-agent/issues/662)）。
+ * 圖上 `HumanMessage` 的來源。
  *
  * 提醒器怎麼用它在 `repeat-reminder.test.ts`；這裡管來源本身：每一種 `turn/start` 對到哪個 kind、
  * 即時與重放造出同一則、缺席的方向。

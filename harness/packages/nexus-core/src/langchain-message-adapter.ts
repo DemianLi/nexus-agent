@@ -1,5 +1,5 @@
 /**
- * nexus 自己的訊息（{@link NexusMessage}）與 LangChain `BaseMessage` 之間的轉接（[#2350](https://github.com/DemianLi/nexus-agent/issues/2350)）。
+ * nexus 自己的訊息（{@link NexusMessage}）與 LangChain `BaseMessage` 之間的轉接。
  *
  * 從日誌推模型歷史的那一側（`conversation-replay.ts`、`model-history.ts`）只用 nexus 的訊息；還在 LangGraph 上的讀者（續接灌回 graph state、
  * 會話內容搜尋、請求端的剪刀與摘要器）要的是 `BaseMessage`，由這裡轉。轉法只有一種：{@link toBaseMessage}，`data` 原樣交給建構子。
@@ -182,7 +182,6 @@ export function applyRecordedArgTruncations(
  * 日誌要證明的是「模型看到的那一份」，不是基座的規則。
  *
  * @param before - 交給基座之前的串（已套過記過的縮短）。
- * @param sent - 基座交下去的串。
  * @returns 新縮短的呼叫，照 `sent` 的順序；沒有就是空陣列。
  */
 export function newlyTruncatedArgs(
@@ -216,7 +215,7 @@ export function newlyTruncatedArgs(
 }
 
 /**
- * 把基座這次新縮短的那幾則換回交給基座之前的原訊息（[#1702](https://github.com/DemianLi/nexus-agent/issues/1702)）：
+ * 把基座這次新縮短的那幾則換回交給基座之前的原訊息：
  * `compaction/truncate-args` 記不進去時，這次的縮短不生效，模型看到的要跟日誌一致。
  *
  * **整則換回，不逐個參數改回**：基座縮短時整則重建訊息（見 `tool-arg-truncation-log.ts` 的檔頭），換回 `before` 裡那一則，`id` 與其餘欄位也一起回來。
@@ -224,8 +223,6 @@ export function newlyTruncatedArgs(
  * 日誌上記過、交給基座之前就換上去的那些縮短在 `before` 裡本來就是短的，所以照樣生效。
  *
  * @param before - 交給基座之前的串（已套過記過的縮短）。
- * @param sent - 基座交下去的串。
- * @param calls - {@link newlyTruncatedArgs} 的結果。
  * @returns 沒有要換的時候是 `sent` 本身；否則長度與順序與 `sent` 相同的新陣列。
  */
 export function restoreNewlyTruncatedArgs(

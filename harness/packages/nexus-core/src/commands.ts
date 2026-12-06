@@ -17,14 +17,9 @@
  * **registry 從不自己拿附件做事**：怎麼讓模型看到（`/goal` 是送一句帶附件的話，{@link CommandInvocation.steer} 的第二個參數）、
  * 這個文法收不收，全是 handler 的決定，收不下就回 `error`。
  *
- * **dsh 的 `agent`（「收到命令的那個 agent」）在我們這裡對應 {@link CommandInvocation.sessionLog}**
- * （[#688](https://github.com/DemianLi/nexus-agent/issues/688)）。這一格的理由換過兩次：原本寫的是
- * 「我們一次 `createNexusAgent` 一個 registry，『作用在誰身上』沒有指涉對象」；
- * [#126](https://github.com/DemianLi/nexus-agent/issues/126) 之後指涉對象存在了——`/goal`
- * 變更的是會話日誌上的耐久狀態，所以它不是 agent **而是會話日誌**，當時以為 handler 靠 `apply`
- * 的閉包找得到它（前提是「一份 registry 只接一份日誌」）。**那是形狀偏好，不是表達不出來**：執行器
- * 本來就持有那份日誌（`command/run` 寫的就是它），而前提在 #137 之後只剩靠每個 plugin 自己過濾 root
- * 才成立。所以照 dsh 讓執行器把它交給 handler，每個需要日誌的命令不必再各自追一遍。
+ * **dsh 的 `agent`（「收到命令的那個 agent」）在我們這裡對應 {@link CommandInvocation.sessionLog}**。
+ * 執行器本來就持有那份日誌（`command/run` 寫的就是它）。靠 `apply` 的閉包找日誌，前提是「一份 registry 只接一份日誌」，
+ * 那只有每個 plugin 自己過濾 root 才成立。所以照 dsh 讓執行器把它交給 handler，每個需要日誌的命令不必再各自追一遍。
  *
  * @see [#118](https://github.com/DemianLi/nexus-agent/issues/118)
  */
@@ -86,8 +81,8 @@ export interface CommandInvocation {
    * （`packages/core/agent-loop/tests/agent.spec.ts` 的「steer() while idle becomes a woken prompt turn」）。
    * **我們的命令只跑在兩輪之間**（`serve` 的發派面在跑著、停在核准點時拒收；REPL 一行一輪），
    * 所以這裡的 steer 永遠是閒著的那一種——也就是「命令結束後開一輪」。命令沒有 agent 把手，
-   * 這一格是宿主替它保管的那一半。**唯一的例外是命令用 {@link CommandDefinition.runWhileBusy} 宣告過的那幾種呼叫**
-   * （#1516）：它們可以在一輪跑著時執行，這時宿主讓 `steer` 直接拋錯——在一輪中間「命令結束後開一輪」不成立。
+   * 這一格是宿主替它保管的那一半。**唯一的例外是命令用 {@link CommandDefinition.runWhileBusy} 宣告過的那幾種呼叫**：
+   * 它們可以在一輪跑著時執行，這時宿主讓 `steer` 直接拋錯——在一輪中間「命令結束後開一輪」不成立。
    *
    * - **時刻**：宿主等 `command/done` 寫完才動，所以日誌上 `command/run` → `command/done` 的配對
    *   完整結束之後才有 `turn/start`。`CommandResult` 與 `command/done` 都不因此多任何一格。
@@ -102,7 +97,7 @@ export interface CommandInvocation {
    */
   readonly steer: (text: string, attachments?: readonly AttachmentRef[]) => void;
   /**
-   * 命令**即將做出會讓宿主自己開一輪的動作**時，先問宿主收不收（#1787）。`steer` 只管「命令送一句話」那一條路；
+   * 命令**即將做出會讓宿主自己開一輪的動作**時，先問宿主收不收。`steer` 只管「命令送一句話」那一條路；
    * 還有一條不經過它：命令改了域的狀態，宿主的排程器看見變更就自己開一輪（`/goal <目標>`、`/goal resume` 把目標變成進行中，
    * 排程器接著起第一輪）。宿主不收（伺服器收尾中）就**拋例外**，從這裡冒出去。
    *
@@ -127,7 +122,7 @@ export interface CommandDefinition {
    */
   readonly recordInput?: boolean;
   /**
-   * **這幾種呼叫在一輪跑著、或停在核准點時也可以執行**（[#1516](https://github.com/DemianLi/nexus-agent/issues/1516)）。
+   * **這幾種呼叫在一輪跑著、或停在核准點時也可以執行**。
    * 每一格是命令名後面那段輸入的**完整字面值**（頭尾空白不計，其餘逐字比對、區分大小寫），例如 `/goal` 宣告 `['pause']`，
    * 就只放行 `/goal pause`，不放行 `/goal pause 1`、`/goal Pause`，也不放行 `/goal edit …`。沒給＝這個命令任何呼叫都
    * 只能在兩輪之間執行（今天所有命令的樣子）。
@@ -151,7 +146,6 @@ export interface CommandDefinition {
    * 命令要讓模型看到一句話時，呼叫 `invocation.steer`：那句話是普通的人話，不是命令。
    *
    * @param invocation - 這一次執行的原文、配對 id 與取消訊號。
-   * @returns 直接呈現給人的結果。
    */
   readonly handler: (invocation: CommandInvocation) => CommandResult | Promise<CommandResult>;
 }
@@ -171,7 +165,6 @@ export interface CommandDescriptor {
  * 照 dsh 的 `normalizeDefinition`：驗完凍起來，descriptor 是另一顆凍過的物件——
  * 交出去的清單改不動，也帶不出 handler。
  *
- * @param definition - 未經檢查的註冊。
  * @returns 凍過的定義與它對應的 descriptor。
  * @throws 名字不合 {@link COMMAND_NAME_PATTERN}、描述不是非空字串、handler 不是
  *   函式、或 `input.hint` 不是非空字串。

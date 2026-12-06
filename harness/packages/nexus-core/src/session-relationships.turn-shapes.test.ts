@@ -1,5 +1,5 @@
 /**
- * 關係檢查器與補結對輪形狀夾具表的行為（#3368）：每個形狀裡每一輪起頭後記一顆請求快照、一顆 `model/start` 與 `tool/call c<n>`，
+ * 關係檢查器與補結對輪形狀夾具表的行為：每個形狀裡每一輪起頭後記一顆請求快照、一顆 `model/start` 與 `tool/call c<n>`，
  * 整段之後補每一顆 `tool/result`、一顆 `approval/asked`、一顆 `interrupt/raised`。期望值是搬進 fold 之前的行為，逐筆寫死的字面值。
  */
 

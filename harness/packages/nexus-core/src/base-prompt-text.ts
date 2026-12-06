@@ -1,12 +1,12 @@
 /**
- * skills 與記憶這兩段的文字（[#2414](https://github.com/DemianLi/nexus-agent/issues/2414)）。
+ * skills 與記憶這兩段的文字。
  *
  * 記憶那一段的模板與格式化、skills 清單與來源目錄的格式化逐字照 `deepagents@1.13.1`（`dist/langsmith-zm0ILQsV.js` 的
  * `formatSkillsLocations`、`formatSkillsList`、`formatSkillAnnotations`、`MEMORY_SYSTEM_PROMPT`、`formatMemoryContents`）：
  * 基座不匯出它們。`base-prompt-text.test.ts` 拿基座自己的 middleware 渲染同一份資料比，基座升版改了措辭會紅。
  *
- * 放得下時兩個 `…Within` 跟不設上限的那一段逐位元組相同；放不下時加的指標行是這裡自己的文字
- * （[#2777](https://github.com/DemianLi/nexus-agent/issues/2777)），基座沒有。
+ * 放得下時兩個 `…Within` 跟不設上限的那一段逐位元組相同；放不下時加的指標行是這裡自己的文字，
+ * 基座沒有。
  *
  * @module
  */
@@ -156,7 +156,7 @@ export interface BudgetedSection {
 const bytesOf = (text: string): number => Buffer.byteLength(text, 'utf8');
 
 /**
- * skills 那一段，整段不超過 `budget`（[#2777](https://github.com/DemianLi/nexus-agent/issues/2777)）：放不下時從清單尾端
+ * skills 那一段，整段不超過 `budget`：放不下時從清單尾端
  * 往前留（清單照每個名字第一次出現的先後排，後登記的來源才有的技能在尾端），留不下的條目整條不列，清單最後補一行說有幾條沒列、怎麼找。段的固定文字不縮：
  * 一條都留不下時仍是固定文字加那一行，可能超過 `budget`。
  *
@@ -238,11 +238,10 @@ export function renderMemorySection(
 }
 
 /**
- * 記憶那一段，整段不超過 `budget`（[#2777](https://github.com/DemianLi/nexus-agent/issues/2777)）：照登記的先後一份一份放，
+ * 記憶那一段，整段不超過 `budget`：照登記的先後一份一份放，
  * 放了會超過的那一份整份不放，原地留一行說它多大、用什麼讀；後面較小的照樣試。段的固定文字不縮：一份都放不下時仍是固定文字
  * 加各份的那一行，可能超過 `budget`。
  *
- * @param contents - 來源路徑 → 內容。
  * @param sources - 來源路徑，照登記的先後。
  * @param budget - 整段的上限，UTF-8 位元組。
  */
