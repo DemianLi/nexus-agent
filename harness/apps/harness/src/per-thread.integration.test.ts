@@ -489,7 +489,7 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：監督行程、前台與
     expect(childrenRunning(supervisor, 'conversation-process')).toEqual(conversations);
   }, 180_000);
 
-  it('前台被殺時有一輪在跑：舊的 cookie 照樣列得出來、全域下行重開得了，新前台從對話行程接回在跑與跑完', async () => {
+  it('前台被殺時有一輪在跑：重新登入之後，全域下行重開得了，新前台從對話行程接回在跑與跑完', async () => {
     const reply = `慢慢串的回覆${'，還在串'.repeat(10)}。`;
     let finishReply = (): void => {};
     const held = new Promise<void>((resolve) => (finishReply = resolve));
@@ -510,16 +510,15 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：監督行程、前台與
 
     const [front] = childrenRunning(supervisor, 'front-process');
     signalPid(front!, 'SIGKILL');
-    await running.loginUrl(2);
-
-    // 網頁手上的是重啟之前那顆 cookie：瀏覽器重連時不會重新登入。
+    // 登入的狀態住在前台的記憶體：新前台不認重啟之前那顆 cookie，網頁要重新登入（對話行程與那一輪照跑）。
+    const reconnected = await clientOf(await running.loginUrl(2));
     const runningInList = async (): Promise<boolean | undefined> => {
-      const outcome = await client.listThreads();
+      const outcome = await reconnected.listThreads();
       if (outcome.kind !== 'ok') return undefined;
       return outcome.result.items.find(({ threadId }) => threadId === 'thread-r')?.running;
     };
     const feedLine = new AbortController();
-    const feed = await client.openThreadFeed(feedLine.signal);
+    const feed = await reconnected.openThreadFeed(feedLine.signal);
     const statuses: boolean[] = [];
     void (async () => {
       for await (const frame of feed) {
@@ -532,7 +531,7 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：監督行程、前台與
     await expect.poll(() => statuses.at(-1), { timeout: 30_000 }).toBe(false);
     await expect.poll(runningInList, { timeout: 20_000 }).toBe(false);
 
-    const history = await client.threadHistory('thread-r');
+    const history = await reconnected.threadHistory('thread-r');
     expect(history.kind).toBe('ok');
     expect(JSON.stringify(history)).toContain('還在串');
     downlink.abort();
