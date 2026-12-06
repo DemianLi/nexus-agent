@@ -1,5 +1,5 @@
 /**
- * **錄製／重放快照**（[#1556](https://github.com/DemianLi/nexus-agent/issues/1556) C077）：一個場景用真模型錄一次，之後在真的 `runServe` 上把錄到的回覆
+ * **錄製／重放快照**：一個場景用真模型錄一次，之後在真的 `runServe` 上把錄到的回覆
  * 照位置吐回去，落盤日誌正規化之後要跟錄的那份逐筆相同。
  *
  * - **夾具同時是輸入與預期**：腳本從夾具的 `assistant/message` 推（`llm-replay.ts`），比對的也是同一份夾具。
@@ -7,13 +7,13 @@
  * - **正規化在比對時做**：時間歸零，隨機的識別碼依首次出現換成記號，
  *   主機路徑換成 `/{{cwd}}`／`{{src}}`。錄的時候只換路徑（夾具進版控，不放主機路徑），時間與識別碼照錄。
  *
- * 錄製見 `record.ts`，不打端點的寫回見 `refresh.ts`，重放見 `snapshot.test.ts`。**web 那條（[#1602](https://github.com/DemianLi/nexus-agent/issues/1602)）的入口是
+ * 錄製見 `record.ts`，不打端點的寫回見 `refresh.ts`，重放見 `snapshot.test.ts`。**web 那條的入口是
  * {@link startReplayServe}**：給一份夾具目錄，起一台吐那份回覆的 serve。
  *
  * ## 界限
  *
  * - **一個場景只留一份夾具**：目錄裡是當下格式的世代檔，不為每個格式版本各留一份。讀舊格式由會話格式夾具
- *   （`fixtures/session-format/`，#1529）守；版本邊目錄全是加性的，比對時拿掉 header 的版本即可。
+ *   （`fixtures/session-format/`）守；版本邊目錄全是加性的，比對時拿掉 header 的版本即可。
  * - **不比對請求、不釘請求標頭**：`request/header` 換成記號（{@link normalizeSnapshotLog}）。
  * - **子代理的日誌不比**：重放一條 thread 只綁 root 的腳本（見 `llm-replay.ts`）。
  *
@@ -50,7 +50,7 @@ export const SCENARIOS_DIR = fileURLToPath(new URL('./scenarios/', import.meta.u
 /** `harness/apps/harness/src`：patch 裡 `insert` 的夾具外掛用絕對路徑指，落盤的外掛名就帶著它。 */
 export const HARNESS_SRC_DIR = resolve(fileURLToPath(new URL('..', import.meta.url)));
 
-/** 一步。今天只有說一句話；核准在 {@link ScenarioInput.approvals}。 */
+/** 一步：說一句話。核准在 {@link ScenarioInput.approvals}。 */
 export interface ScenarioStep {
   readonly op: 'prompt';
   readonly text: string;
@@ -88,11 +88,7 @@ export interface SnapshotLog {
   readonly events: readonly SessionEvent[];
 }
 
-/**
- * 讀一個場景目錄。
- *
- * @param name - 目錄名（在 {@link SCENARIOS_DIR} 底下）。
- */
+/** 讀一個場景目錄（`name` 是 {@link SCENARIOS_DIR} 底下的目錄名）。 */
 export async function loadScenario(name: string): Promise<Scenario> {
   const dir = join(SCENARIOS_DIR, name);
   const input = JSON.parse(await readFile(join(dir, 'input.json'), 'utf8')) as ScenarioInput;
@@ -163,12 +159,7 @@ export function replayPatchText(
 ${SNAPSHOT_COMMON_ROWS}${scenarioRows}`;
 }
 
-/**
- * 讀一份會話（夾具或剛跑完的），走正式讀方，日誌本文用 `strict`：夾具壞了要大聲講。
- *
- * @param directory - 會話所在目錄。
- * @param threadId - 會話 id。
- */
+/** 讀一份會話（夾具或剛跑完的），走正式讀方，日誌本文用 `strict`：夾具壞了要大聲講。 */
 export async function readSnapshotLog(directory: string, threadId: string): Promise<SnapshotLog> {
   const entry = await readSessionEntryById(directory, threadId);
   if (entry === undefined) throw new Error(`${directory} 裡沒有會話 ${threadId}`);
@@ -191,7 +182,7 @@ export interface ReplayServe {
 }
 
 /**
- * **起一台重放的 serve**（#1602 的入口）：真的 `runServe`，模型換成照夾具吐回覆的重放提供者，不帶 `--live`、不讀金鑰。
+ * **起一台重放的 serve**：真的 `runServe`，模型換成照夾具吐回覆的重放提供者，不帶 `--live`、不讀金鑰。
  * home 是一個暫存目錄，不讀跑測試那台機器的使用者設定。
  *
  * @param scenario - 場景（{@link loadScenario}）；夾具是目錄裡那份會話。

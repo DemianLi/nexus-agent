@@ -1,5 +1,5 @@
 /**
- * **切換門檻的 gate**（[#3383](https://github.com/DemianLi/nexus-agent/issues/3383) 第 1 項；判斷表是設計
+ * **切換門檻的 gate**（判斷表是設計
  * `docs/design/plugin-contract-and-kernel.md` 14.2）。
  *
  * ## 格
@@ -407,7 +407,7 @@ export async function loadRowNamespaces(
 }
 
 /**
- * 不是函式插件的列各自的去處，照 `docs/design/base-scope-and-row-destinations.md` 6.2（#3382）。
+ * 不是函式插件的列各自的去處，照 `docs/design/base-scope-and-row-destinations.md` 6.2。
  * `base-setting`：併進底座設定，過。`plugin`：要變成 `v2` 插件；`removed`：要拿掉。後兩種還以舊形式留在清單上就是不過。
  * 表上沒有的列是「沒定去處」。
  */

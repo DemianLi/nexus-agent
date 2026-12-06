@@ -1,17 +1,17 @@
 /**
- * 續接一份已存會話之前，兩個入口（CLI 的 `--resume`、serve 碰到一條以前寫過的 thread）
+ * 續接一份已存會話之前，兩個入口（CLI 的 `--resume`、serve 碰到一條有存檔的 thread）
  * 共用的檢查。
  *
  * 兩條，而且**它們對「沒記」的處置相反**，所以是兩個函式不是一個：
  *
  * - {@link assertSameCwd}：**它屬於哪個目錄**。沒記也拒——不猜。
- * - {@link assertSameWorkspaceRoot}：**它跑在哪個工作區根底下**（[#504](https://github.com/DemianLi/nexus-agent/issues/504)）。
- *   **沒記就放行**——13 以前的日誌每一份都沒有那一格，那是常態不是異常。
+ * - {@link assertSameWorkspaceRoot}：**它跑在哪個工作區根底下**。
+ *   **沒記就放行**——格式 13 以前的日誌每一份都沒有那一格，那是常態不是異常。
  *
  * 揉成一個入口會把這個不對稱藏起來，所以刻意不揉。兩個入口（CLI 的 `--resume`、serve）
  * **兩條都要叫，而且目錄那條先**：目錄不對的話，日誌裡記的是哪一格都不該拿來判。
  *
- * 沙箱模式要配 `--workspace` 那條沒有搬過來——CLI 那句話引著 `--resume` 與 USAGE，serve
+ * 沙箱模式要配 `--workspace` 那條不在這裡——CLI 那句話引著 `--resume` 與 USAGE，serve
  * 兩個都沒有，各寫各的比較誠實。
  *
  * @module
@@ -23,13 +23,12 @@ import type { StoredSessionHeader } from '@nexus/core';
  * 續接的那份會話屬於另一個目錄。
  *
  * 會話**按目錄歸屬**：header 的 `cwd` 是建立當下的事實，採用一份已存會話之前先比，
- * 對不上就拒；**沒記 `cwd` 的也拒**，不猜。這是 [#251](https://github.com/DemianLi/nexus-agent/issues/251)
- * 「組合一致」那一件的全部：我們沒有 preset，每個旗標每次都是明著的請求，
+ * 對不上就拒；**沒記 `cwd` 的也拒**，不猜。「組合一致」只比這一件：我們沒有 preset，每個旗標每次都是明著的請求，
  * 所以只比得到 `cwd` 這一格。
  *
  * 還有一個後果：`--workspace`、`--patch` 都照 cwd 解析，換了目錄接回來，同一串
  * 旗標指到的就不是同一個地方。**反過來不成立**——同一個目錄底下換一個 `--workspace`，這一格
- * 一模一樣，那一半由 {@link assertSameWorkspaceRoot} 擋（[#504](https://github.com/DemianLi/nexus-agent/issues/504)）。serve 那條另有一個理由：會話根按目錄分（`projectKey`），而
+ * 一模一樣，那一半由 {@link assertSameWorkspaceRoot} 擋。serve 那條另有一個理由：會話根按目錄分（`projectKey`），而
  * 那個目錄名是有損的，兩個不同的目錄可能落在同一格——header 的 `cwd` 是唯一分得開的東西。
  */
 export class ResumeCwdConflictError extends Error {
@@ -75,7 +74,7 @@ export function assertSameCwd(
 }
 
 /**
- * 續接的那份會話跑在另一個工作區根底下（[#504](https://github.com/DemianLi/nexus-agent/issues/504)）。
+ * 續接的那份會話跑在另一個工作區根底下。
  *
  * **`cwd` 那一格分不出這件事**：`--workspace` 照 cwd 解析（`cli.ts` 的 `resolveWorkspaceRoot`），
  * 所以「同一個目錄、不同的 `--workspace`」在 {@link assertSameCwd} 底下是通的，而那一次接回來，
@@ -90,7 +89,7 @@ export class ResumeWorkspaceConflictError extends Error {
    * @param sessionId - 要續接的那份會話。
    * @param requestedRoot - 這一次 `--workspace` 解析出來的根。
    * @param existingRoot - header 記的那個。
-   * @param remedy - 訊息最後那句出路；省略就是「用 --workspace <header 的根> 再接」。serve 的私有根（#1775）另有出路，由它自己講。
+   * @param remedy - 訊息最後那句出路；省略就是「用 --workspace <header 的根> 再接」。serve 的私有根另有出路，由它自己講。
    * @param otherHome - header 的根名字是私有根的形狀、卻不在目前基底底下（多半是換過 home）；wire 的訊息不帶路徑，靠這一格講對出路。
    */
   constructor(
@@ -114,7 +113,7 @@ export class ResumeWorkspaceConflictError extends Error {
  *
  * | header 的 `workspaceRoot` | 這一次 | 處置 |
  * | --- | --- | --- |
- * | 沒記 | 有無皆可 | **放行**——13 以前的日誌每一份都沒有這一格，那是常態 |
+ * | 沒記 | 有無皆可 | **放行**——格式 13 以前的日誌每一份都沒有這一格，那是常態 |
  * | 有記 | 這次沒給 `--workspace` | **放行**（理由見下） |
  * | 有記 | 跟這次不同 | **拒**，訊息指名兩個根 |
  * | 有記 | 跟這次相同 | 放行 |
@@ -126,13 +125,12 @@ export class ResumeWorkspaceConflictError extends Error {
  * `locateAt` 在 `state.workspaceRoot === undefined` 時回 `no-anchor`，而
  * `no-anchor` 對到 404。讀不到檔，就沒有讀錯檔這回事。
  *
- * **[#519](https://github.com/DemianLi/nexus-agent/issues/519) 放寬了那條路由，但沒有碰這個理由。**
- * 放寬的是「線以下那些在 header 記著根時錨得住」；「這一次沒給 `--workspace` 就一律拒」那一道
- * 原封不動，連 header 記著根的時候也照拒。那條測試在 `deliverable-files.test.ts`，指名了這一列。
+ * **header 記著根而這一次沒給 `--workspace` 時，交付那兩支讀檔方法照樣拒。** 那條測試在 `deliverable-files.test.ts`，
+ * 指名了上表第二列。
  *
  * **不 `realpath`，直接 `!==`**——同旁邊的 {@link assertSameCwd}。兩道守衛同形才不會有一天
  * 一邊認得符號連結、另一邊不認得。經過符號連結到達同一個目錄會被誤拒，那是保守的方向，
- * 跟 #452「沒錨就拒，不猜」同一個態度。
+ * 跟「沒錨就拒，不猜」同一個態度。
  *
  * **header 那一格沒有經過驗證，而這裡不承重。** `jsonl-session-store.ts` 的 `parseHeader` 是
  * 直接 cast（`cwd` 今天也一樣沒驗），所以磁碟上那一格可能是 `42`、`null` 或空字串。下面三行

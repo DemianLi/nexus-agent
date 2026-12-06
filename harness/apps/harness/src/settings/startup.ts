@@ -1,18 +1,17 @@
 /**
- * 起動期讀一顆**只講設定的條目**（[#529](https://github.com/DemianLi/nexus-agent/issues/529)）。
+ * 起動期讀一顆**只講設定的條目**。
  *
  * ## 為什麼不是走服務
  *
- * #456 那幾列的消費者是 `foldRegistry`，它手上有註冊表，所以設定走「`apply` 提供一顆服務、
- * fold 去讀」。**這一層沒有那個選項**：至少有一個消費者（`serve-run.ts` 的冷讀清單、`BrowserAuth` 的建構子）
- * 跑在任何 agent 出生之前，那一刻註冊表還不存在。
+ * 另一種做法是「`apply` 提供一顆服務、fold 去讀」（`foldRegistry` 手上有註冊表）。**這一層沒有那個選項**：
+ * 至少有一個消費者（`serve-run.ts` 的冷讀清單、`BrowserAuth` 的建構子）跑在任何 agent 出生之前，那一刻註冊表還不存在。
  *
  * 能做到的是「**起動期解一次、往下傳一份**」——形狀上仍是「值從一個地方來」，機制上不是
- * cordis 服務。這條偏離登記在 #529 上，射程就是這個函式的呼叫者。
+ * cordis 服務。這條偏離的射程就是這個函式的呼叫者。
  *
  * **值仍然是驗過的**：`parseEntryConfig` 是 `@nexus/core` 匯出的純函式，跟組裝期用的是同一支，
  * 失敗訊息跟組裝期同一種。產品路徑上走不到那個失敗：設定驗不過的那一列在讀完清單時就掉了、標成
- * `disabled: true`（[#751](https://github.com/DemianLi/nexus-agent/issues/751)，`plugin-config.ts` 的
+ * `disabled: true`（`plugin-config.ts` 的
  * `loadPluginConfig`），而這兩支都把它當成沒有那一列。
  *
  * ## 沒有那一列的時候
@@ -33,14 +32,13 @@ import type { NexusPlugin, PluginEntry } from '@nexus/core';
  * `./settings/…`（原始碼）兩個 specifier 進來，今天解析到同一個 URL、因此是同一顆物件——但那是
  * 一個會隨打包方式改變的巧合，不是契約。名字是契約。
  *
- * **關掉的那一列當成沒有那一列**，掉了的列也一樣（#751：它在清單上標成 `disabled: true`）。只講設定的那幾列大多在 `PROTECTED_ENTRY_NAMES` 上，關了會在
+ * **關掉的那一列當成沒有那一列**，掉了的列也一樣（它在清單上標成 `disabled: true`）。只講設定的那幾列大多在 `PROTECTED_ENTRY_NAMES` 上，關了會在
  * 載入期拋，所以對它們走不到；留著是因為判斷「關掉＝沒講」比「關掉＝undefined 然後炸在別處」
  * 好讀。**也正因為這樣，它不能拿來判「那一列掛了沒」**——關掉與預設在這裡長得一模一樣。
- * 關得掉的那一列（落盤，#612）要另外問 {@link startupEntryMounted}。
+ * 關得掉的那一列（落盤）要另外問 {@link startupEntryMounted}。
  *
  * @param plugins - 這一次解析好的條目清單。
  * @param plugin - 要讀誰的設定。
- * @returns 驗過的設定；清單上沒有那一列就是 schema 的預設值。
  * @throws {TypeError} 那一列的 `config` 不合法，訊息與組裝期同一種。
  */
 export function startupSetting<T>(plugins: readonly PluginEntry[], plugin: NexusPlugin<T>): T {
@@ -56,7 +54,7 @@ export function startupSetting<T>(plugins: readonly PluginEntry[], plugin: Nexus
 
 /**
  * 某一顆起動期的 plugin 這一次**有沒有掛**：清單上有它、而且沒寫 `disabled: true`。設定驗不過而掉了的列
- * 在清單上也標成 `disabled: true`（#751），所以算沒掛——`session-persistence` 寫壞了就是只在記憶體裡，不會一邊
+ * 在清單上也標成 `disabled: true`，所以算沒掛——`session-persistence` 寫壞了就是只在記憶體裡，不會一邊
  * 當成有掛、一邊拿到預設值。
  *
  * **沒有那一列就是沒掛。** 不掛就沒有持久化服務，消費端各自 `ctx.get('sessionPersistence')` 拿到 `undefined`。
@@ -64,11 +62,7 @@ export function startupSetting<T>(plugins: readonly PluginEntry[], plugin: Nexus
  * 只發生在手搭清單的呼叫端——那裡算沒掛，不另發明一個「沒講就開」。
  *
  * **跟 {@link startupSetting} 分開是承重的**：那一支把關掉的列當成沒有、回 schema 預設，
- * 拿它判開關會讀成「永遠開著」——正是 #612 要擋的那個誤會。
- *
- * @param plugins - 這一次解析好的條目清單。
- * @param plugin - 要問的是誰。
- * @returns 掛了就是 `true`。
+ * 拿它判開關會讀成「永遠開著」。
  */
 export function startupEntryMounted(
   plugins: readonly PluginEntry[],

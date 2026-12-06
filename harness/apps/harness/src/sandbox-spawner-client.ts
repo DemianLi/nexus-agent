@@ -1,5 +1,5 @@
 /**
- * 常駐沙箱 spawner 的 client 與過渡版監控（[#1946](https://github.com/DemianLi/nexus-agent/issues/1946)）。一個行程一個
+ * 常駐沙箱 spawner 的 client 與監控。一個行程一個
  * spawner，工具子行程都由它起。協定在 `sandbox-protocol.ts`。
  *
  * 一代（{@link startGeneration}）是一支 spawner 行程：還在跑的工具全綁在它身上，它結束時一起以 `sandbox-unavailable` 收場。
@@ -293,7 +293,7 @@ export interface SpawnerSupervisorOptions {
   readonly start?: typeof startGeneration;
 }
 
-/** 過渡版監控，活在 serve 裡；第 3 段搬進主機級的樹（#1948）。 */
+/** 活在 serve 裡的監控。 */
 export class SpawnerSupervisor {
   readonly #binary: string;
   readonly #log: (line: string) => void;

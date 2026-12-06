@@ -1,5 +1,5 @@
 /**
- * `skill.list` 的那一份清單（[#1574](https://github.com/DemianLi/nexus-agent/issues/1574) N0929）：這條對話用 `/名字` 叫得出哪些技能。
+ * `skill.list` 的那一份清單：這條對話用 `/名字` 叫得出哪些技能。
  *
  * 清單的形狀：
  *
@@ -17,8 +17,8 @@
  *   就交給那條路由；不在任何路由底下就落在墊底那一格，墊底只有在這條 thread 有可寫根（`FsService.workspaceRoot()`）時才在磁碟上。
  * - **掃描不完整，一份都不列**：整組來源是一次掃描，讀失敗就回空陣列、記一行 warn。
  *
- * 來源讀這條 thread 的 fs 把手（`FsService.skillSources()`，[#1919](https://github.com/DemianLi/nexus-agent/issues/1919)）：fold 折進這條 thread、
- * 模型清單用的那一份，有共用區的 thread（#1775 的新 thread）已換成共用區底下的來源（#1928）。`/名字` 讀的也是這一份，所以模型看得到的、
+ * 來源讀這條 thread 的 fs 把手（`FsService.skillSources()`）：fold 折進這條 thread、
+ * 模型清單用的那一份，有共用區的 thread 已換成共用區底下的來源。`/名字` 讀的也是這一份，所以模型看得到的、
  * 人叫得出的、這份清單列的是同一組。
  *
  * ## 回傳的形狀

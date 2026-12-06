@@ -1,5 +1,5 @@
 /**
- * 收尾的擁有者（[#3027](https://github.com/DemianLi/nexus-agent/issues/3027)）：背景清掃這類「起了之後要在收尾時等它收斂」的東西登記在一個
+ * 收尾的擁有者：背景清掃這類「起了之後要在收尾時等它收斂」的東西登記在一個
  * {@link ShutdownOwner} 上：single 模式用 {@link cordisShutdownOwner}，組合模式不經 Cordis，用宿主自己的 {@link HostShutdown}。
  *
  * @module

@@ -1,5 +1,5 @@
 /**
- * **重放模型提供者**（[#1556](https://github.com/DemianLi/nexus-agent/issues/1556) C077）：把一份錄好的模型呼叫腳本當成一個可以被
+ * **重放模型提供者**：把一份錄好的模型呼叫腳本當成一個可以被
  * `agent-default-model` 選到的提供者，形狀同 `scripted-model.ts`；in-process，不起 HTTP 假端點。不在出貨清單上；snapshot 場景用 patch `insert` 這一列、
  * 再把選擇列指過去（`snapshot/harness.ts`）。
  *
