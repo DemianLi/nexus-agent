@@ -24,6 +24,7 @@ import type { RunningServe } from './serve-run.js';
 import { DEFAULT_HISTORY_SOURCE, HISTORY_SOURCE_ROW_DEFAULT } from './settings/history-source.js';
 import { assemblyDropsOf, startupWarning } from './startup-audit.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
+import { convertLegacyTwoFilesToGenerations } from './session-files.fixture.js';
 
 const temps = useTempDirs();
 
@@ -180,6 +181,7 @@ const REPLAYABLE_CLI = [
 async function resumeFixtureDefault(name: string): Promise<string> {
   const dir = join(scratch, `${name}-default`);
   await cp(join(FIXTURES, name), dir, { recursive: true });
+  await convertLegacyTwoFilesToGenerations(dir);
   const lines: string[] = [];
   const input = new PassThrough();
   input.end('還在嗎\n/exit\n');
@@ -197,6 +199,7 @@ async function resumeFixtureDefault(name: string): Promise<string> {
 async function resumeFixture(name: string, source: 'log' | 'state'): Promise<string> {
   const dir = join(scratch, name);
   await cp(join(FIXTURES, name), dir, { recursive: true });
+  await convertLegacyTwoFilesToGenerations(dir);
   const lines: string[] = [];
   const input = new PassThrough();
   input.end('還在嗎\n/exit\n');

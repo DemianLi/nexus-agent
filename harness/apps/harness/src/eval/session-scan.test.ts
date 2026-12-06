@@ -29,12 +29,13 @@ import { createEchoPlugin, ECHO_TOOL_NAME } from '../echo.fixture.js';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { createNexusAgent } from '../agent-factory.js';
+import { createJsonlSessionStore, sessionPathsIn } from '../jsonl-session-store.js';
 import {
-  createJsonlSessionStore,
-  legacyTwoFilePathsIn,
-  sessionPathsIn,
-} from '../jsonl-session-store.js';
-import { LEGACY_TWO_FILE_FORMAT_VERSION, sessionOf } from '../session-files.fixture.js';
+  LEGACY_TWO_FILE_FORMAT_VERSION,
+  sessionOf,
+  writeGenerationFile,
+  writeLegacyTwoFile,
+} from '../session-files.fixture.js';
 import { LoopingChatModel } from '../looping-model.js';
 import type { LoopingChatModelOptions } from '../looping-model.js';
 import { ScriptedChatModel } from '../scripted-model.js';
@@ -412,15 +413,14 @@ describe('照格式版本表態', () => {
 
   it('掃描不守「不認得的必需種類就拒讀」：整份照掃、略過並報數，不進「讀不懂的」', async () => {
     const root = await mkdtemp(join(tmpdir(), 'nexus-scan-unknown-'));
-    await writeFile(
-      join(root, 's.header.json'),
-      JSON.stringify({ version: LEGACY_TWO_FILE_FORMAT_VERSION, id: 's', createdAt: 0 }),
-    );
-    await writeFile(
-      join(root, 's.jsonl'),
+    await writeGenerationFile(
+      root,
+      's',
+      LEGACY_TWO_FILE_FORMAT_VERSION,
       `${events([turn('message'), ['future/thing', {}]])
         .map((event) => JSON.stringify(event))
         .join('\n')}\n`,
+      { createdAt: 0 },
     );
     const { logs, unreadable } = await readSessionLogs([root]);
     expect(unreadable).toEqual([]);
@@ -640,17 +640,18 @@ describe('讀磁碟：唯讀，壞一份不擋其餘', () => {
       join(root, sessionDirectoryName('future'), generationLogFilename(newer.version)),
       `${JSON.stringify({ type: 'session', ...newer })}\n${JSON.stringify(events([turn('message')])[0])}\n`,
     );
-    await writeFile(
-      join(root, 'no-date.header.json'),
-      JSON.stringify({ version: 1, id: 'no-date' }),
-    );
+    await writeGenerationFile(root, 'no-date', LEGACY_TWO_FILE_FORMAT_VERSION, '', {
+      createdAt: undefined,
+    });
+    await writeLegacyTwoFile(root, 'two-file');
 
     const { logs, unreadable } = await readSessionLogs([root]);
     expect(logs.map((log) => [log.header.id, log.header.version])).toEqual([
       ['future', SESSION_LOG_FORMAT_VERSION + 1],
     ]);
-    expect(unreadable.map((item) => item.reason)).toEqual([
+    expect(unreadable.map((item) => item.reason).sort()).toEqual([
       expect.stringContaining('header 沒有 createdAt'),
+      expect.stringContaining('舊兩檔'),
     ]);
   });
 
@@ -662,15 +663,13 @@ describe('讀磁碟：唯讀，壞一份不擋其餘', () => {
       ['turn/end', { reason: { kind: 'aborted', cause: { kind: 'user' } } }],
     ];
     const directory = await writeSession(root, 'old', entries);
-    // 改成第 6 版寫的樣子：有工具事件與模型起訖，還沒有中止與評分。第 6 版是舊兩檔：header 行去掉 `type` 寫進
-    // `<base>.header.json`、事件寫進 `<base>.jsonl`，會話目錄拿掉。
+    // 改成第 6 版寫的樣子：有工具事件與模型起訖，還沒有中止與評分。header 行的版號換成 6、檔名換成第 6 版的，本文原樣；
+    // 這一版的世代檔拿掉（留著的話挑中的是最高世代）。
     const written = sessionPathsIn(directory, 'old');
     const [headerLine, ...rest] = (await readFile(written.log, 'utf8')).split('\n');
     const { type: _type, ...onDisk } = JSON.parse(headerLine!) as Record<string, unknown>;
-    await rm(written.sessionDirectory, { recursive: true });
-    const legacy = legacyTwoFilePathsIn(directory, 'old');
-    await writeFile(legacy.header, JSON.stringify({ ...onDisk, version: 6 }));
-    await writeFile(legacy.log, rest.join('\n'));
+    await rm(written.log);
+    await writeGenerationFile(directory, 'old', 6, rest.join('\n'), { ...onDisk, version: 6 });
 
     const { logs } = await readSessionLogs([root]);
     expect(logs.map((log) => [log.header.id, log.header.version])).toEqual([['old', 6]]);
