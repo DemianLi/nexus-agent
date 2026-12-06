@@ -6,7 +6,7 @@
  * 產品路徑在 `serve-thread-search.test.ts`。
  */
 
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -18,26 +18,25 @@ import { describe, expect, it } from 'vitest';
 import { loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
 import { realAgent } from './thread-agent.fixture.js';
 import { openJsonlSessionStore } from './jsonl-session-store.js';
-import { LEGACY_TWO_FILE_FORMAT_VERSION } from './session-files.fixture.js';
+import { LEGACY_TWO_FILE_FORMAT_VERSION, writeGenerationFile } from './session-files.fixture.js';
 import { ThreadSearch } from './thread-search.js';
 import { createWireHandler } from './wire-handler.js';
 
 const BASE = 'http://live-threads.test';
 const CWD = '/專案/甲';
 
-/** 照 JSONL 後端的舊兩檔（讀方照讀的 v0.5.19 以前的佈局）寫一份只有一輪的日誌。 */
+/** 寫一份舊版本世代檔，只有一輪的日誌。 */
 async function writeThread(directory: string, id: string, said: string): Promise<void> {
   const log = new SessionLog(id);
   log.append('turn/start', { kind: 'message', text: said });
   log.append('assistant/message', { message: toLoggedMessage(new AIMessage('好')) });
   log.append('turn/end', {});
-  await writeFile(
-    join(directory, `${id}.header.json`),
-    JSON.stringify({ version: LEGACY_TWO_FILE_FORMAT_VERSION, id, createdAt: 1_000, cwd: CWD }),
-  );
-  await writeFile(
-    join(directory, `${id}.jsonl`),
+  await writeGenerationFile(
+    directory,
+    id,
+    LEGACY_TWO_FILE_FORMAT_VERSION,
     log.events.map((event) => `${JSON.stringify(event)}\n`).join(''),
+    { createdAt: 1_000, cwd: CWD },
   );
 }
 

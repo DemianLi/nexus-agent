@@ -22,7 +22,7 @@
 import { createHash } from 'node:crypto';
 import type { Server } from 'node:http';
 import { chmodSync, existsSync, readdirSync, statSync, writeFileSync } from 'node:fs';
-import { readFile, rm, writeFile } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 
@@ -35,12 +35,16 @@ import { runCli } from './cli.js';
 import { listenHttp, sseChunk } from './fake-openai.testkit.js';
 import { foldTurn, serveClient } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
-import { legacyTwoFilePathsIn, projectKey, sessionPathsIn } from './jsonl-session-store.js';
+import { projectKey, sessionPathsIn } from './jsonl-session-store.js';
 import { DEFAULT_LIVE_MODEL_ID, LIVE_API_KEY_ENV } from './live-model.js';
 import type { ConfigEntry } from './plugin-config.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
-import { LEGACY_TWO_FILE_FORMAT_VERSION, sessionHeaderOf } from './session-files.fixture.js';
+import {
+  LEGACY_TWO_FILE_FORMAT_VERSION,
+  sessionHeaderOf,
+  writeGenerationFile,
+} from './session-files.fixture.js';
 import {
   CONFIG_HASH_KEY_FILE,
   CONFIG_HASH_PREFIX,
@@ -167,26 +171,17 @@ async function headerTextsOf(
 }
 
 /**
- * 把一份會話換成舊兩檔（v0.5.19 以前寫的樣子）：舊路徑寫 `header`，日誌是世代檔第二行起的原樣本文；會話目錄刪掉（留著的話
- * 兩種佈局並存，讀方拒讀）。續接時遷成這一版的世代，新的 header 行記下這份日誌的位元組數與雜湊（`migratedFrom`）。
- *
- * @returns 續接遷過去之後，新世代 header 行該記的 `migratedFrom`。
+ * 把一份會話換成舊版本寫的世代檔：header 行換成 `header`（版號用它的 `version`），檔名換成那一版的，本文原樣；這一版的世代檔
+ * 拿掉（留著的話挑中的是最高世代，就不是舊版本了）。續接時遷成這一版的世代。
  */
-async function toLegacyTwoFile(
+async function toOlderGeneration(
   directory: string,
   id: string,
-  header: Record<string, unknown>,
-): Promise<{ bytes: number; acceptedBytes: number; sha256: string }> {
+  header: Record<string, unknown> & { readonly version: number },
+): Promise<void> {
   const { body } = await generationOf(directory, id);
-  const legacy = legacyTwoFilePathsIn(directory, id);
-  await writeFile(legacy.header, JSON.stringify(header));
-  await writeFile(legacy.log, body);
-  await rm(sessionPathsIn(directory, id).sessionDirectory, { recursive: true });
-  return {
-    bytes: body.byteLength,
-    acceptedBytes: body.byteLength,
-    sha256: createHash('sha256').update(body).digest('hex'),
-  };
+  await rm(sessionPathsIn(directory, id).log);
+  await writeGenerationFile(directory, id, header.version, body.toString('utf8'), header);
 }
 
 /** 建置版本那一格的形狀：產品路徑上的值取決於跑測試的機器，只驗形狀。 */
@@ -434,7 +429,7 @@ describe('CLI：寫上磁碟的 header', () => {
     expectBuildShape(written);
     expect(written['configHash']).toMatch(/^hmac-sha256:/u);
 
-    // 換成這個行程不可能算出來的值，假裝是更早一版的程式寫的舊兩檔：續接遷成這一版的世代時要是重算了，就會蓋掉它們。
+    // 換成這個行程不可能算出來的值，假裝是更早一版的程式寫的世代檔：續接遷成這一版的世代時要是重算了，就會蓋掉它們。
     const original = {
       ...written,
       version: LEGACY_TWO_FILE_FORMAT_VERSION,
@@ -442,7 +437,7 @@ describe('CLI：寫上磁碟的 header', () => {
       plugins: [{ name: '@nexus/最初那一列', id: 'first', disabled: false }],
       configHash: 'hmac-sha256:feedfacefeedface',
     };
-    const migratedFrom = await toLegacyTwoFile(runDir, 'cli', original);
+    await toOlderGeneration(runDir, 'cli', original);
 
     await cliRun(home, logs, ['--resume', runDir]);
 
@@ -454,7 +449,6 @@ describe('CLI：寫上磁碟的 header', () => {
       type: 'session',
       ...original,
       version: SESSION_LOG_FORMAT_VERSION,
-      migratedFrom,
     });
   });
 
@@ -631,7 +625,7 @@ describe('serve：寫上磁碟的 header', () => {
     expect(written['configHash']).toMatch(/^hmac-sha256:/u);
     expect(written['modelEntryId']).toBe(DEFAULT_LIVE_MODEL_ID);
 
-    // 換成這個行程算不出來的值、換成舊兩檔：第二台遷成這一版的世代時要是重算並寫回，就會蓋掉它們。
+    // 換成這個行程算不出來的值、換成舊版本的世代檔：第二台遷成這一版的世代時要是重算並寫回，就會蓋掉它們。
     const original = {
       ...written,
       version: LEGACY_TWO_FILE_FORMAT_VERSION,
@@ -640,7 +634,7 @@ describe('serve：寫上磁碟的 header', () => {
       configHash: 'hmac-sha256:feedfacefeedface',
       modelEntryId: 'harness/vendor/最初那一筆',
     };
-    const migratedFrom = await toLegacyTwoFile(directory, 'alpha', original);
+    await toOlderGeneration(directory, 'alpha', original);
 
     const lines: string[] = [];
     await sayOnFreshServer(lines);
@@ -656,7 +650,6 @@ describe('serve：寫上磁碟的 header', () => {
       type: 'session',
       ...original,
       version: SESSION_LOG_FORMAT_VERSION,
-      migratedFrom,
     });
   }, 60_000);
 

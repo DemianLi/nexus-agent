@@ -10,10 +10,12 @@
  */
 
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
+  generationLogFilename,
   resumeClosingInterruptedTurn,
   SESSION_LOG_FORMAT_VERSION,
   SessionCorruptionError,
@@ -22,13 +24,12 @@ import {
 import type { StoredSessionHeader } from '@nexus/core';
 
 import {
-  legacyTwoFilePathsIn,
   openJsonlSessionStore,
   parseJsonlSessionBody,
   sessionPathsIn,
 } from './jsonl-session-store.js';
 import type { LogFileHandle, OpenLogFile } from './jsonl-session-store.js';
-import { LEGACY_TWO_FILE_FORMAT_VERSION } from './session-files.fixture.js';
+import { LEGACY_TWO_FILE_FORMAT_VERSION, writeGenerationFile } from './session-files.fixture.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
 const temps = useTempDirs();
@@ -65,7 +66,7 @@ function bytesOf(parts: readonly (string | Buffer)[]): Buffer {
 
 /**
  * 手寫一份這一版的世代檔，樣子同寫方建的：會話目錄裡的世代檔是 {@link HEADER_LINE} 加上 `parts`，舊路徑放墓碑。
- * 續接截尾巴截的是這一種；舊兩檔續接時遷移，不截（見 {@link plantLegacy}）。
+ * 續接截尾巴截的是這一種；舊版本的世代檔續接時遷移，不截（見 {@link plantOlder}）。
  */
 async function plant(...parts: (string | Buffer)[]): Promise<void> {
   const paths = sessionPathsIn(dir, ID);
@@ -79,18 +80,26 @@ function logBytes(): Promise<Buffer> {
   return readFile(sessionPathsIn(dir, ID).log);
 }
 
-/** 手寫一份舊兩檔（版本 {@link LEGACY_TWO_FILE_FORMAT_VERSION}）：只讀、只拒的測試用，讀方照讀，續接先遷移。 */
-async function plantLegacy(...parts: (string | Buffer)[]): Promise<void> {
-  const paths = legacyTwoFilePathsIn(dir, ID);
-  await writeFile(
-    paths.header,
-    JSON.stringify({ ...header(), version: LEGACY_TWO_FILE_FORMAT_VERSION }),
+/**
+ * 手寫一份舊版本（{@link LEGACY_TWO_FILE_FORMAT_VERSION}）的世代檔：header 行之後是 `parts`。讀方照讀，續接先遷成這一版的世代檔。
+ */
+async function plantOlder(...parts: (string | Buffer)[]): Promise<void> {
+  await writeGenerationFile(
+    dir,
+    ID,
+    LEGACY_TWO_FILE_FORMAT_VERSION,
+    bytesOf(parts).toString('utf8'),
+    { cwd: '/tmp' },
   );
-  await writeFile(paths.log, bytesOf(parts));
 }
 
-function legacyLogBytes(): Promise<Buffer> {
-  return readFile(legacyTwoFilePathsIn(dir, ID).log);
+function olderLogBytes(): Promise<Buffer> {
+  return readFile(
+    join(
+      sessionPathsIn(dir, ID).sessionDirectory,
+      generationLogFilename(LEGACY_TWO_FILE_FORMAT_VERSION),
+    ),
+  );
 }
 
 function store(extra: { openLog?: OpenLogFile } = {}) {
@@ -182,19 +191,19 @@ describe('壞尾可復原', () => {
   });
 });
 
-/** 兩種佈局：世代檔的第 1 行是 header 行，行號比舊兩檔多 1。 */
+/** 兩種世代檔：這一版的、舊版本的；第 1 行都是 header 行。 */
 const LAYOUTS = [
-  { name: '世代檔', put: plant, bytes: logBytes, offset: 1 },
-  { name: '舊兩檔', put: plantLegacy, bytes: legacyLogBytes, offset: 0 },
+  { name: '世代檔', put: plant, bytes: logBytes },
+  { name: '舊版本的世代檔', put: plantOlder, bytes: olderLogBytes },
 ];
 
-describe.each(LAYOUTS)('壞行之後有收尾，$name：拒絕', ({ put, bytes, offset }) => {
+describe.each(LAYOUTS)('壞行之後有收尾，$name：拒絕', ({ put, bytes }) => {
   it.each(['turn/end', 'turn/failed'])(
     '壞行之後接完整的 %s：resume 與預設 read 都拋，檔案原樣',
     async (closer) => {
       await put(OPEN_TURN, BAD_LINE, line(4, closer));
       const before = await bytes();
-      const message = new RegExp(`第 ${4 + offset} 行不是 JSON`, 'u');
+      const message = /第 5 行不是 JSON/u;
 
       await expect(store().resume(ID)).rejects.toBeInstanceOf(SessionCorruptionError);
       await expect(store().resume(ID)).rejects.toThrow(message);
@@ -211,9 +220,7 @@ describe.each(LAYOUTS)('壞行之後有收尾，$name：拒絕', ({ put, bytes, 
     async (closer) => {
       await put(OPEN_TURN, line(9, closer));
       const before = await bytes();
-      await expect(store().resume(ID)).rejects.toThrow(
-        new RegExp(`第 ${4 + offset} 行的 seq 是 9，應該是 3`, 'u'),
-      );
+      await expect(store().resume(ID)).rejects.toThrow(/第 5 行的 seq 是 9，應該是 3/u);
       const reader = await store().open(ID, 'read');
       await expect(reader.read()).rejects.toBeInstanceOf(SessionCorruptionError);
       expect((await bytes()).equals(before)).toBe(true);

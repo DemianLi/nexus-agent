@@ -17,6 +17,7 @@ import type { DerivedConversation, ModelHistoryOptions } from '@nexus/core';
 
 import { toolResultAsSeen } from './conversation-restore.js';
 import { openJsonlSessionStore } from './jsonl-session-store.js';
+import { convertLegacyTwoFilesToGenerations } from './session-files.fixture.js';
 
 const FIXTURES = fileURLToPath(new URL('./fixtures/session-format/', import.meta.url));
 const names = readdirSync(FIXTURES, { withFileTypes: true })
@@ -66,6 +67,7 @@ describe.each(names)('夾具 %s', (name) => {
   it.each(idsOf(name))('%s：每個前綴，增量與整份重算逐則相同', async (id) => {
     const directory = join(scratch, name);
     await cp(join(FIXTURES, name), directory, { recursive: true });
+    await convertLegacyTwoFilesToGenerations(directory);
     const events = await (await openJsonlSessionStore({ directory }).open(id, 'read')).read();
     const strides = {
       逐顆: events.map((_, k) => k).concat(events.length),

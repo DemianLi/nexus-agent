@@ -49,11 +49,7 @@ import {
   sessionHeaderOf,
   sessionsUnder,
 } from './session-files.fixture.js';
-import {
-  legacyTwoFilePathsIn,
-  openJsonlSessionStore,
-  sessionPathsIn,
-} from './jsonl-session-store.js';
+import { openJsonlSessionStore, sessionPathsIn } from './jsonl-session-store.js';
 import { relationshipViolations } from './session-relationships.testkit.js';
 import { PERMISSION_COMMAND_NAME } from '@nexus/permission-presets';
 
@@ -107,18 +103,24 @@ async function splitGeneration(runDir: string): Promise<{ headerLine: string; bo
 }
 
 /**
- * 把 run 目錄裡 `cli` 那一份換成舊兩檔（v0.5.19 以前寫的樣子），給驗續接遷移的用：header 是世代檔的 header 行拿掉 `type`、
- * 版號換成 `version`，日誌是世代檔第二行起的原樣本文。會話目錄刪掉：留著的話兩種佈局並存，讀方拒讀。舊路徑的墓碑被這份
- * header 蓋掉。
+ * 把 run 目錄裡 `cli` 那一份換成舊版本寫的世代檔，給驗續接遷移的用：header 行的版號換成 `version`、檔名換成那一版的，
+ * 本文原樣；這一版的世代檔拿掉（留著的話挑中的是最高世代，就不是舊版本了）。
+ *
+ * @returns 換過去的 header 行內容拿掉 `type`：續接遷完之後，新世代的 header 該跟它一樣，只有版號是這一版。
  */
-async function toLegacyTwoFile(runDir: string, version: number): Promise<Record<string, unknown>> {
+async function toOlderGeneration(
+  runDir: string,
+  version: number,
+): Promise<Record<string, unknown>> {
   const { headerLine, body } = await splitGeneration(runDir);
   const { type: _type, ...fields } = JSON.parse(headerLine) as Record<string, unknown>;
   const header = { ...fields, version };
-  const legacy = legacyTwoFilePathsIn(runDir, 'cli');
-  await writeFile(legacy.header, JSON.stringify(header));
-  await writeFile(legacy.log, body);
-  await rm(sessionPathsIn(runDir, 'cli').sessionDirectory, { recursive: true });
+  const sessionDirectory = sessionPathsIn(runDir, 'cli').sessionDirectory;
+  await rm(logOf(runDir));
+  await writeFile(
+    join(sessionDirectory, generationLogFilename(version)),
+    `${JSON.stringify({ type: 'session', ...header })}\n${body}`,
+  );
   return header;
 }
 
@@ -277,8 +279,8 @@ describe('往原檔續寫', () => {
   it('seq 從上一次的長度接下去，中間只有一顆 `session/end-seed`，header 升到這一版', async () => {
     const runDir = await firstRun();
     const before = await readLog(runDir);
-    // 讓這一份看起來是上一版寫的舊兩檔：續接要把它遷成這一版的世代（續寫進去的是這一版的詞彙）。
-    const header = await toLegacyTwoFile(runDir, LEGACY_TWO_FILE_FORMAT_VERSION);
+    // 讓這一份看起來是上一版寫的世代檔：續接要把它遷成這一版的世代（續寫進去的是這一版的詞彙）。
+    const header = await toOlderGeneration(runDir, LEGACY_TWO_FILE_FORMAT_VERSION);
 
     await cli(['--workspace', workspace, '--resume', runDir]);
 
