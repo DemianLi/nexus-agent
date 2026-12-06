@@ -30,7 +30,7 @@ function series(next: () => number, type: 'bar' | 'line') {
     series: Array.from({ length: k }, (_, i) => ({
       name: `S${i + 1}`,
       values: Array.from({ length: count }, () => {
-        const v = Math.round(next() * 100 * (negative ? 1 : 1) - (negative ? 40 : 0));
+        const v = Math.round(next() * 100 - (negative ? 40 : 0));
         return type === 'line' && next() < 0.1 ? null : v;
       }),
     })),
@@ -79,4 +79,59 @@ describe('其餘類型：樣本的文字換成隨機長短，版面檢查要全�
       expect(bad).toEqual([]);
     },
   );
+});
+
+function sequenceData(next: () => number) {
+  const actors = Array.from(
+    { length: 2 + Math.floor(next() * 5) },
+    (_, i) => `${name(next, 4)}${i}`,
+  );
+  const pick = () => actors[Math.floor(next() * actors.length)]!;
+  return {
+    actors,
+    messages: Array.from({ length: 1 + Math.floor(next() * 12) }, () => {
+      const from = pick();
+      const to = next() < 0.35 ? from : pick();
+      return { from, to, text: name(next, 20) };
+    }),
+  };
+}
+
+function flowData(next: () => number) {
+  const count = 2 + Math.floor(next() * 9);
+  const ids = Array.from({ length: count }, (_, i) => `n${i}`);
+  const shapes = ['terminal', 'decision', undefined, undefined];
+  return {
+    ...(next() < 0.4 ? { direction: 'right' } : {}),
+    nodes: ids.map((id) => {
+      const shape = shapes[Math.floor(next() * shapes.length)];
+      return { id, label: name(next, 12), ...(shape ? { shape } : {}) };
+    }),
+    edges: Array.from({ length: count - 1 + Math.floor(next() * 5) }, (_, i) => ({
+      from: ids[i < count - 1 ? i : Math.floor(next() * count)]!,
+      to: ids[i < count - 1 ? i + 1 : Math.floor(next() * count)]!,
+      ...(next() < 0.6 ? { label: name(next, 8) } : {}),
+    })),
+  };
+}
+
+describe('隨機結構：sequence 與 flow 的角色、訊息、節點、連線都變動', () => {
+  it.each([
+    ['sequence', sequenceData, 11],
+    ['flow', flowData, 13],
+  ] as const)('%s：固定種子 300 筆', (type, make, seed) => {
+    const next = rng(seed);
+    const bad: string[] = [];
+    let drawn = 0;
+    for (let i = 0; i < 300; i += 1) {
+      const result = drawDiagram(type, `隨機 ${i}`, make(next));
+      if (!result.ok) continue;
+      drawn += 1;
+      const problems = checkLayout(result.svg);
+      if (problems.length > 0) bad.push(`#${i} ${JSON.stringify(problems[0])}`);
+    }
+    expect(drawn).toBeGreaterThan(200);
+    if (bad.length) throw new Error(bad.join(' | '));
+    expect(bad).toEqual([]);
+  });
 });

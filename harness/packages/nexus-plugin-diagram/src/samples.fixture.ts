@@ -218,6 +218,20 @@ export const SAMPLES: readonly {
     },
   },
   {
+    name: 'sequence 中間角色的長自我呼叫（下一條生命線不穿過標籤）',
+    type: 'sequence',
+    title: '申請文件準備',
+    data: {
+      actors: ['承辦人', '民眾', '櫃台'],
+      messages: [
+        { from: '承辦人', to: '民眾', text: '通知補件' },
+        { from: '民眾', to: '民眾', text: '準備申請文件與身分證明' },
+        { from: '民眾', to: '櫃台', text: '送件' },
+        { from: '承辦人', to: '承辦人', text: '登錄案件並確認應備文件是否齊全' },
+      ],
+    },
+  },
+  {
     name: 'gantt 研究計畫',
     type: 'gantt',
     title: '研究計畫甘特圖',

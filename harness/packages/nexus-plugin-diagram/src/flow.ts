@@ -59,6 +59,7 @@ interface Link {
 
 const LABEL_GAP = 5;
 const LABEL_STEP = 6;
+const LABEL_REACH = [0, 14, 32, 56] as const;
 const LABEL_WRAPS = [90, 56, 30] as const;
 
 function validate(data: FlowData): string | undefined {
@@ -358,6 +359,7 @@ export function renderFlow(title: string, data: FlowData): string {
   const edgeSvg: string[] = [];
   const labelSvg: string[] = [];
   let labelRight = 0;
+  let labelBottom = 0;
   const paths: PlacedPath[] = [];
   const ordered = [...links].sort(
     (a, b) =>
@@ -507,9 +509,10 @@ export function renderFlow(title: string, data: FlowData): string {
       box.x0 >= THEME.margin / 2 &&
       box.y0 >= originY &&
       !nodeBoxes.some((node) => hits(box, node)) &&
-      !segments.some((segment) => segment.link !== link && hits(box, segment.box)) &&
+      !segments.some((segment) => hits(box, segment.box)) &&
       !placedLabels.some((other) => hits(box, other));
-    const candidatesFor = (lines: readonly string[]): Box[] => {
+    const candidatesFor = (lines: readonly string[], reach = 0): Box[] => {
+      const gap = LABEL_GAP + reach;
       const w = maxLineWidth(lines, THEME.smallSize);
       const h = textHeight(lines.length, THEME.smallSize);
       const out: Box[] = [];
@@ -520,15 +523,15 @@ export function renderFlow(title: string, data: FlowData): string {
           const lo = Math.min(y0, y1);
           const hi = Math.max(y0, y1);
           for (let y = lo + 4; y + h <= hi - 4 + LABEL_STEP; y += LABEL_STEP) {
-            out.push({ x0: x0 + LABEL_GAP, y0: y, x1: x0 + LABEL_GAP + w, y1: y + h });
-            out.push({ x0: x0 - LABEL_GAP - w, y0: y, x1: x0 - LABEL_GAP, y1: y + h });
+            out.push({ x0: x0 + gap, y0: y, x1: x0 + gap + w, y1: y + h });
+            out.push({ x0: x0 - gap - w, y0: y, x1: x0 - gap, y1: y + h });
           }
         } else {
           const lo = Math.min(x0, x1);
           const hi = Math.max(x0, x1);
           for (let x = lo + 4; x + w <= hi - 4 + LABEL_STEP; x += LABEL_STEP) {
-            out.push({ x0: x, y0: y0 - LABEL_GAP - h, x1: x + w, y1: y0 - LABEL_GAP });
-            out.push({ x0: x, y0: y0 + LABEL_GAP, x1: x + w, y1: y0 + LABEL_GAP + h });
+            out.push({ x0: x, y0: y0 - gap - h, x1: x + w, y1: y0 - gap });
+            out.push({ x0: x, y0: y0 + gap, x1: x + w, y1: y0 + gap + h });
           }
         }
       }
@@ -536,19 +539,33 @@ export function renderFlow(title: string, data: FlowData): string {
     };
     let lines = wrapText(link.label, THEME.smallSize, LABEL_WRAPS[0]);
     let chosen: Box | undefined;
-    for (const wrap of LABEL_WRAPS) {
-      const attempt = wrapText(link.label, THEME.smallSize, wrap);
-      const found = candidatesFor(attempt).find(free);
-      if (found !== undefined) {
-        lines = attempt;
-        chosen = found;
-        break;
+    search: for (const reach of LABEL_REACH) {
+      for (const wrap of LABEL_WRAPS) {
+        const attempt = wrapText(link.label, THEME.smallSize, wrap);
+        const found = candidatesFor(attempt, reach).find(free);
+        if (found !== undefined) {
+          lines = attempt;
+          chosen = found;
+          break search;
+        }
       }
     }
-    chosen ??= candidatesFor(lines)[0];
-    if (chosen === undefined) continue;
+    if (chosen === undefined) {
+      const w = maxLineWidth(lines, THEME.smallSize);
+      const h = textHeight(lines.length, THEME.smallSize);
+      const edgeRight = Math.max(
+        ...segments.map((segment) => segment.box.x1),
+        ...nodeBoxes.map((node) => node.x1),
+      );
+      const start = Math.max(originY, pts[0]![1]);
+      for (let y = start; chosen === undefined; y += LABEL_STEP) {
+        const box = { x0: edgeRight + 10, y0: y, x1: edgeRight + 10 + w, y1: y + h };
+        if (!placedLabels.some((other) => hits(box, other))) chosen = box;
+      }
+    }
     placedLabels.push(chosen);
     labelRight = Math.max(labelRight, chosen.x1);
+    labelBottom = Math.max(labelBottom, chosen.y1);
     labelSvg.push(
       text(lines, chosen.x0, chosen.y0 + THEME.smallSize, {
         size: THEME.smallSize,
@@ -577,7 +594,7 @@ export function renderFlow(title: string, data: FlowData): string {
   return frame(
     title,
     Math.max(width, labelRight + THEME.margin),
-    height,
+    Math.max(height, labelBottom + THEME.margin),
     defs + edgeSvg.join('') + nodeSvg.join('') + labelSvg.join(''),
   );
 }

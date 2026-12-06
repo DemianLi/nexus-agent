@@ -34,7 +34,13 @@ export function renderSequence(title: string, data: SequenceData): string {
   data.messages.forEach((m, mi) => {
     const a = index.get(m.from)!;
     const b = index.get(m.to)!;
-    if (a === b) return;
+    if (a === b) {
+      if (a < count - 1) {
+        const room = 40 + maxLineWidth(msgLines[mi]!, THEME.smallSize + 1) + 12;
+        gaps[a] = Math.max(gaps[a]!, room);
+      }
+      return;
+    }
     const lo = Math.min(a, b);
     const hi = Math.max(a, b);
     const need = maxLineWidth(msgLines[mi]!, THEME.smallSize + 1) + 36;

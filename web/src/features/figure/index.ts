@@ -1,6 +1,5 @@
 export { FigureCard } from './card';
 export {
-  DIAGRAM,
   displayOf,
   figureFileName,
   figureOf,

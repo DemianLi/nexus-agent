@@ -7,10 +7,7 @@
  */
 
 import type { ConversationEntry, ToolEntry, ToolFigure } from '@nexus/wire';
-import { FIGURE_MAX_BYTES } from '@nexus/wire';
-
-/** 畫圖工具的名字，同 `@nexus/plugin-diagram` 的 `DIAGRAM_TOOL_NAME`。 */
-export const DIAGRAM = 'diagram';
+import { DIAGRAM_TOOL_NAME, FIGURE_MAX_BYTES } from '@nexus/wire';
 
 const ALLOWED_TAGS: ReadonlySet<string> = new Set([
   'svg',
@@ -143,7 +140,7 @@ export function figureOf(entry: ConversationEntry): ToolFigure | undefined {
 }
 
 export function toolFigure(entry: ToolEntry): ToolFigure | undefined {
-  return entry.status === 'done' && entry.name === DIAGRAM ? entry.figure : undefined;
+  return entry.status === 'done' && entry.name === DIAGRAM_TOOL_NAME ? entry.figure : undefined;
 }
 
 /** 複製或匯出整段對話時，圖換成的一行文字：不嵌入圖檔。 */
