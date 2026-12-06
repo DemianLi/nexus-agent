@@ -169,6 +169,7 @@ describe('登入與失敗鎖定', () => {
       expect(await store.authenticate('alice', 'wrong-password-1')).toEqual({
         kind: 'rejected',
         reason: 'invalid_credentials',
+        ...(attempt === 5 && { lockedNow: true }),
       });
     }
     const lockedAt = clock.now();
@@ -424,5 +425,49 @@ describe('每個數值都從設定讀：改設定的值，結果跟著變', () =
   it('scryptCost：新雜湊用設定的 cost', async () => {
     const { store } = await withAlice({ scryptCost: 2048 });
     expect(store.get('alice')?.passwordHashes[0]?.split('$')[1]).toBe('2048');
+  });
+});
+
+describe('鎖定與解鎖的轉換（稽核據此記一筆）', () => {
+  it('第 5 次失敗帶 lockedNow；鎖到期之後第一次被碰到帶 unlocked: expired', async () => {
+    const { store, clock } = await withAlice();
+    for (let attempt = 1; attempt <= 4; attempt += 1) {
+      expect(await store.authenticate('alice', 'wrong-password-1')).not.toHaveProperty('lockedNow');
+    }
+    expect(await store.authenticate('alice', 'wrong-password-1')).toHaveProperty('lockedNow', true);
+    expect(await store.authenticate('alice', PASSWORD)).not.toHaveProperty('lockedNow');
+    clock.advance(15 * MINUTE);
+    expect(await store.authenticate('alice', PASSWORD)).toMatchObject({
+      kind: 'ok',
+      unlocked: 'expired',
+    });
+    expect(await store.authenticate('alice', PASSWORD)).not.toHaveProperty('unlocked');
+  });
+
+  it('重設符記解開還在生效的鎖，帶 unlocked: token', async () => {
+    const { store } = await withAlice();
+    for (let attempt = 1; attempt <= 5; attempt += 1) {
+      await store.authenticate('alice', 'wrong-password-1');
+    }
+    const token = (await store.issueResetToken('alice')) as string;
+    expect(await store.redeemResetToken('alice', token)).toMatchObject({
+      kind: 'ok',
+      unlocked: 'token',
+    });
+  });
+});
+
+describe('別的行程改了帳號檔', () => {
+  it('serve 開著時命令列建的帳號，下一次動帳號簿不會被蓋掉', async () => {
+    const { store, open } = await withAlice();
+    const other = open();
+    expect(await other.create({ id: 'bob', role: 'user', password: 'bob-password-0001' })).toEqual({
+      ok: true,
+    });
+    expect(store.get('bob')).toBeUndefined();
+    await store.authenticate('alice', 'wrong-password-1');
+    expect(store.get('bob')?.role).toBe('user');
+    expect(open().get('bob')?.role).toBe('user');
+    expect(await store.authenticate('bob', 'bob-password-0001')).toMatchObject({ kind: 'ok' });
   });
 });

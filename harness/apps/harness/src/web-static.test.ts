@@ -11,6 +11,7 @@ import { createWebStaticHandler } from './web-static.js';
 
 const AUTHORITY = 'localhost:8787';
 const INDEX = '<!doctype html><title>nexus</title>';
+const LOGIN = '<!doctype html><title>login</title>';
 
 let dist: string;
 let auth: BrowserAuth;
@@ -35,6 +36,7 @@ beforeAll(async () => {
   await writeFile(join(dist, 'assets', 'app.css'), 'body{}');
   await writeFile(join(dist, 'assets', 'fonts', 'inter.woff2'), 'font');
   await writeFile(join(dist, 'assets', 'data.bin'), 'bin');
+  await writeFile(join(dist, 'login.html'), LOGIN);
   await writeFile(join(dist, '..', 'secret.txt'), 'outside');
 
   auth = new BrowserAuth(Buffer.alloc(32, 8));
@@ -45,6 +47,15 @@ beforeAll(async () => {
 });
 
 describe('createWebStaticHandler', () => {
+  it('/login 沒登入也給（讀 dist/login.html）；沒有那個檔就 404', async () => {
+    const served = await handle(get('/login'));
+    expect(served.status).toBe(200);
+    expect(served.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    expect(await served.text()).toBe(LOGIN);
+    const missing = createWebStaticHandler({ distRoot: join(dist, 'assets'), auth });
+    expect((await missing(get('/login'))).status).toBe(404);
+  });
+
   it('index 要會話：沒有是 401，有就給 index.html', async () => {
     for (const path of ['/', '/index.html']) {
       const denied = await handle(get(path));

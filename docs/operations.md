@@ -938,6 +938,60 @@ serve 沒重開過的話面板會回來、答了接著跑；重開過就是上�
 任何一個分頁再送出的請求（送訊息、列清單）都要排隊等一條連線空出來，看起來就是按了沒反應；再開一個分頁的話，
 連載入網頁本身都要排隊，會卡在載入畫面。關掉多的分頁就好。
 
+## 帳號密碼登入
+
+[#3751](https://github.com/DemianLi/nexus-agent/issues/3751)，地圖 [#1428](https://github.com/DemianLi/nexus-agent/issues/1428) 第一段的 B。
+serve 除了啟動 token 之外，多了帳號密碼登入。**兩條並存**：token 照舊換得到 cookie（上一節），帳號登入另外換一顆自己的 cookie；
+token 的退場與 `?token=` 的清理是後面的卡。帳號簿與規則見 `harness/apps/harness/src/accounts/`，登入端點見 `harness/apps/harness/src/accounts/account-routes.ts`。
+
+**建第一個帳號（開發者管理員）**用命令列，在 serve 起來之前或之後都行：
+
+```bash
+pnpm --filter @nexus/harness account add --id admin --role developer-admin
+```
+
+- 發佈包裡同一支叫 `nexus-account`。`--role` 是 `user`、`buyer-admin`、`developer-admin`；`--id` 是小寫英數開頭、只含小寫英數與 `. _ -`、最長 64 字。
+- **密碼只從終端或標準輸入讀**：標準輸入是終端時提示兩次、不回顯。標準輸入不是終端時（管線、測試、冒煙），整個標準輸入就是密碼，只去掉結尾的一個換行。**命令參數不收密碼**
+  （共用主機上別人用 `ps` 看得到）。輸出、稽核與 serve 的日誌都不印密碼。
+- 它直接寫 `$NEXUS_AGENT_HOME/accounts.json`（`0600`）：**信任靠 home 的檔案權限，誰擁有 home，誰就能建**，任何角色都建得出來。
+  serve 開著時建也行：serve 與命令列在每次寫檔之前都會把被改過的檔讀回來合併。**但沒有跨行程的鎖**：讀回來到寫完（一次 tmp 寫入加 rename）之間
+  兩邊同時寫的話，後寫的一方會蓋掉另一方的那一筆（帳號、失敗計數與鎖定、改過的密碼、用掉的符記）。窗口很短，不是 scrypt 那麼長；
+  所以盡量在沒人登入時建，serve 開著時建的帳號，建完先登入一次確認，登不進去就再建一次。
+- 帳號規則（最短長度、鎖定等）讀有效的清單（`account-policy` 那一列）；改過規則的話，帶跟 serve 同一組 `--patch`。
+- serve 的輸出不印任何帳號憑證。
+
+**登入端點**（全部 `POST`、本文 JSON，過信任圍欄，同 wire）：
+
+| 路徑                | 本文               | 做什麼                                                        |
+| ------------------- | ------------------ | ------------------------------------------------------------- |
+| `/auth/login`       | `{ id, password }` | 帳號密碼換登入 cookie                                         |
+| `/auth/token-login` | `{ id, token }`    | 管理員發的重設符記換登入 cookie；進來的登入處在「必須改密碼」 |
+| `/auth/password`    | `{ password }`     | 用登入 cookie 認出來的帳號設新密碼；不收本文裡的帳號 id       |
+| `/auth/logout`      | `{}`               | 這次登入作廢、丟掉 cookie                                     |
+
+這一版還沒有發重設符記的入口（命令列只有 `add`，也沒有發符記的端點），所以 `/auth/token-login` 目前拿不到可用的符記。
+
+沒登入也打得到的：這四條、登入頁（`/login`，讀 `web/dist/login.html`）、`dist` 底下 index 以外的靜態檔（本來就公開，登入頁的資源在裡面），
+以及本來就不靠瀏覽器會話的探針（`/livez`、`/readyz`，見〈探針與指標〉）與嵌入方的換票端點（設了 `embed-login` 才有，驗的是嵌入方自己的憑證或票）。
+要登入的：wire（`/threads…`）沒登入回 401；index 沒登入也回 401，帳號 cookie 或 token cookie 都算，但網址帶 `?token=` 時只看 token，
+「必須改密碼」的登入也不算；`/metrics` 照舊只認它的 bearer token。
+
+- **失敗只有一種回應**：密碼錯、帳號不存在、帳號停用、鎖定中，都是同一個最小的 `401 unauthorized`。真正的原因只進稽核。
+  連續失敗與鎖定照 `account-policy`（預設 5 次鎖 15 分鐘）。
+- **必須改密碼**（符記登入，或密碼超過 `passwordMaxAgeDays`）：這次登入除了改密碼與登出，其他路由一律被拒。改完密碼，這個帳號的其他登入全部作廢。
+- **cookie**：`HttpOnly`、`SameSite=Strict`、host-only、authority 綁進簽章，走 TLS 才加 `Secure`；簽章用瀏覽器會話密鑰衍生出的帳號專用子鑰，
+  token cookie 與帳號 cookie 彼此驗不過。登入的狀態住在 serve 的記憶體：**serve 重啟，所有人要重登**。
+- **逾時**（`account-session` 那一列，起動期讀一次、改了要重啟）：閒置 30 分鐘失效，登入滿 12 小時失效（不管有沒有活動），登出立刻失效；
+  帳號在 serve 手上的帳號簿裡被停用（含閒置超過 `idleDisableDays`）或不在了，下一個請求就失效；這一版沒有停用或刪帳號的入口，
+  手改 `accounts.json` 要等 serve 下一次動帳號簿把檔讀回來才算。數值是可逆的預設，待核。
+- **速率限制**：登入與符記登入端點全站共用一個桶，預設每 60 秒最多 60 次嘗試，超過回 `429`。不分來源位址（走 unix socket 或反向代理時看不到可靠的來源位址）；單一帳號另有鎖定。
+- **稽核**：`$NEXUS_AGENT_HOME/account-audit.jsonl`（`0600`，只增不改，寫好才回應），記登入成功、登入失敗（帶原因）、登出、鎖定、解鎖、改密碼。
+  不記密碼、符記、cookie 值；登入失敗只在帳號真的存在時記帳號 id（打錯欄位把密碼打進帳號欄是常見的事）。寫不進稽核，登入回 500、不發 cookie。
+  速率限制擋住的那一段只記第一次。這一版不帶雜湊鏈（第二段補）。
+- **過渡期的權限**：帳號身分在對話類路由上的權限**跟擁有者一樣，看得到全部對話**；角色分路由與每人只看自己的對話是後面的卡。
+  在那之前 `develop` 不進 `main`、不發版（見 #1827〈發版限制〉）。
+- 對話行程（per-thread）經 socket 進來的請求仍是內部身分，沒有身分標頭就是擁有者，不是任何一種使用者角色；前台把帳號身分放在內部標頭往下傳。
+
 ## 嵌入方換票登入
 
 [#2370](https://github.com/DemianLi/nexus-agent/issues/2370)，地圖 [#2365](https://github.com/DemianLi/nexus-agent/issues/2365) 第 4 點。
@@ -2126,6 +2180,8 @@ home 是 `NEXUS_AGENT_HOME`，沒設就是 `~/.nexus-agent`（systemd 的設法�
 | `.credentials.yaml` | 受管憑證（API key） | **秘密** |
 | `.env` | 代理設定等環境變數 | **秘密**（可能有 key） |
 | `browser-session.json` | 瀏覽器登入的簽章密鑰 | **秘密** |
+| `accounts.json` | 帳號簿（帳號、角色、密碼雜湊、鎖定狀態；〈帳號密碼登入〉） | **秘密**（含密碼雜湊）；`nexus-account add` 建，serve 登入時也寫 |
+| `account-audit.jsonl` | 帳號登入的稽核紀錄 | 只追加；serve 起來就有（前台） |
 | `config-hash-key.json` | 會話日誌 header 設定雜湊的鍵 | **秘密** |
 | `metrics-token` | 指標的 bearer token | **秘密**；打開指標才有，`tokenFile` 有設就在那個位置、不在 home |
 | `embed-credential-<id>` | 嵌入方 `<id>` 換票用的服務憑證 | **秘密**；`embed-login` 列了嵌入方才有，`credentialFile` 有設就在那個位置、不在 home |
@@ -2152,6 +2208,8 @@ serve 啟動時會讀 home 底下幾份狀態檔（[#1507](https://github.com/De
 | `plugin-journal.jsonl` | 啟動，之後每條新 thread 重讀一次 | **起不來**：中間某行壞了、欄位多或少、`seq` 跳號、`failed` 指錯筆、權限過寬；訊息指名第幾行。最後一行沒寫完會略過。**不讓略過壞行**：略過會把被停用的插件重新掛上、也漏掉稽核紀錄。跑著的時候壞了，只有重讀清單的那條新 thread 建不起來 | 〈後台改清單〉的「紀錄壞了怎麼救」三步 |
 | 舊的 `cordis.patch.yml` | 紀錄檔還不在時，當待遷移的那一層讀；紀錄檔已經在就不讀，只警告 | **起不來**：YAML 壞、形狀不合（不是 patch 清單）、權限不合 | 修好 YAML 或權限再啟動；它的內容會在第一次啟動時遷進紀錄檔 |
 | `browser-session.json`（秘密） | 啟動 | **起不來**：版本不對、JSON 壞、密鑰不是 32 bytes 的 base64url、權限過寬 | 要重設：刪掉它再重啟，**所有瀏覽器會話一起失效** |
+| `accounts.json`（秘密） | 啟動，在綁 port 之前；檔不在是空的帳號簿（第一次寫入才建）。之後被別的行程（`nexus-account`）改過，serve 下一次動帳號簿之前重讀 | **起不來，不覆寫**：JSON 壞、版本不對、欄位多或少、id 重複或不合格、雜湊字串不合格、權限讓別人讀得到、不是一般檔案、超過 16 MiB、讀不了；訊息指名檔與第幾筆、不印 id 與雜湊。跑著的時候重讀到壞檔：那一次請求失敗，不覆寫 | 備份後修好那一筆；要重設：刪掉它再重啟，**所有帳號都沒了**，要用 `nexus-account add` 重建第一個 |
+| `account-audit.jsonl` | 前台啟動時打開（只追加，不讀內容）；沒有就建（`0600`） | **起不來**：權限讓別人讀得到（訊息指名檔案）、打不開。跑著的時候寫不進去：那一次登入回 500、不發 cookie | 修好權限或磁碟；不要刪，它是稽核紀錄 |
 | `thread-organization.json` | 會話落盤開著才開它（沒落盤就不開）；開的時候沒有這個檔，就是兩個空集合 | **起不來**：版本不對、JSON 壞、欄位型別不對、集合裡有重複、釘選與封存重疊、權限過寬 | 要重設：刪掉它再重啟，**釘選與封存全部清空** |
 | `metrics-token`（秘密） | 打開指標時，在綁 port 之前讀；沒有就建（目錄 `0700`、檔 `0600`）。`tokenFile` 有設就是那個檔 | **起不來，不覆寫**：權限讓別人讀得到、內容不是 43 字元的 base64url | 要重設：刪掉它再重啟，**監控那一側要換新的 token**（見〈探針與指標〉） |
 | `embed-credential-<id>`（秘密） | `embed-login` 列了嵌入方時，在綁 port 之前讀；沒有就建（目錄 `0700`、檔 `0600`）。`credentialFile` 有設就是那個檔 | **起不來，不覆寫**：權限讓別人讀得到、內容不是 43 字元的 base64url；訊息指名檔案 | 要重設：刪掉它再重啟，**嵌入方的後端要換新的憑證**（見〈嵌入方換票登入〉） |

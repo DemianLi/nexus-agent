@@ -426,6 +426,8 @@ const BASE_SETTINGS = [
   'ops-endpoints',
   'embed-login',
   'browser-session',
+  'account-policy',
+  'account-session',
   'deliverable-files',
   'tool-text',
   'projection-flush',
