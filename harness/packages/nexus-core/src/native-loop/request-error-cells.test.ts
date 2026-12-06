@@ -1,5 +1,5 @@
 /**
- * native 模型那一串接住失敗、再往內交一次的兩格（#2416）：串流重打（`nexusStreamRetry`）與圖片省略的接住端
+ * native 模型那一串接住失敗、再往內交一次的兩格：串流重打（`nexusStreamRetry`）與圖片省略的接住端
  * （`nexusImageOffloadRecovery`）。兩格都登記成一步（`model-call-step.ts` 的 `withModelCallStep`），root 與前景子代理都由 native 在模型那一串
  * 原位直接呼叫。摘要器裝不下時換保留量重走也在它那一步
  * 裡面，次數由 `summarizer-cell.test.ts` 數。

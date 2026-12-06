@@ -21,7 +21,7 @@
  * todo、計劃模式、root-only 樁那些「這次呼叫沒有生效」的拒絕，見 {@link toolRefusal}）自己產一則
  * `status: 'error'` 的 ToolMessage，
  * 那則訊息原樣一路回到圍堵。不是自己產的有兩處：fence 擋下非檔案工具（`submit_record`）時，碼補在
- * 工具自己回的那則上（#316）；基座回的「沒有這顆工具」由最內層補上 `UNKNOWN_TOOL`
+ * 工具自己回的那則上；基座回的「沒有這顆工具」由最內層補上 `UNKNOWN_TOOL`
  * （`invalid-tool-args.ts`，#1024）。碼**不能寫進訊息本身**：`additional_kwargs` 在轉成供應商格式時
  * 會被讀回去（`@langchain/openai` 的 `converters/completions.js:472`），寫進去就是改了模型的
  * 輸入。所以碼掛在一張以訊息為鍵的 `WeakMap` 上，對應 dsh `ToolExecutionResult.error.info`
@@ -62,10 +62,9 @@ const marked = new WeakMap<object, ToolErrorInfo>();
  * 替一則錯誤結果標上碼。**只標自己產的那則，或自己握有成因的那則**——原樣轉交、不知道為什麼
  * 失敗的別人的訊息不要標。後者今天有兩處：fence 擋下非檔案工具時由 `fs-tool-errors.ts` 補碼，
  * 成因是 fence 自己的回報；基座回「沒有這顆工具」時由 `invalid-tool-args.ts` 補 `UNKNOWN_TOOL`，
- * 成因是那次呼叫交到基座時還沒有工具（#1024）。
+ * 成因是那次呼叫交到基座時還沒有工具。
  *
  * @param message - 要回給上一層的那則 ToolMessage。
- * @param info - 它是哪一種失敗。
  * @returns 同一則訊息，方便直接 `return`。
  */
 export function markToolError<T extends object>(message: T, info: ToolErrorInfo): T {
@@ -90,7 +89,6 @@ export function toolErrorOf(message: unknown): ToolErrorInfo | undefined {
  * 以 `ToolCall` 形式呼叫時才有**——產品路徑上的 tool node 一律走那一條。
  *
  * @param config - 工具收到的第二個參數，形狀不保證。
- * @returns 那個 id。
  */
 export function toolCallIdOf(config: unknown): string | undefined {
   if (typeof config !== 'object' || config === null) return undefined;
@@ -125,11 +123,11 @@ function errorResult(content: string, options: ErrorResultOptions): ToolMessage 
 /**
  * 一則「這次呼叫沒有生效」的工具結果：`status: 'error'`，模型看到的是 `Error: <reason>`。
  *
- * **這是我們的 `toolErrorResult`**（[#318](https://github.com/DemianLi/nexus-agent/issues/318)）。
+ * **這是我們的 `toolErrorResult`**。
  * dsh 有兩條政策：拋出來的、與 harness 自己寫的「這次沒生效」帶 `Error: `（工具本體拋錯、核准被拒
  * `:1479-1487`、超時、中止）；作者自己寫的回饋原樣（post-execute `block` `:1738-1745`、`repair.ts`）
- * ——後者走 {@link toolFeedback}。拒絕在 dsh 一律是拋，由註冊表接住渲染；我們回訊息而不拋
- * （[#271](https://github.com/DemianLi/nexus-agent/issues/271)），所以渲染落在造訊息的這一處，
+ * ——後者走 {@link toolFeedback}。拒絕在 dsh 一律是拋，由註冊表接住渲染；我們回訊息而不拋，
+ * 所以渲染落在造訊息的這一處，
  * 圍堵接住拋錯的那條也走這裡。**前綴要進文字**：Chat Completions 的轉換器只送
  * `{ role, tool_call_id, content }`（`@langchain/openai@1.5.10` `converters/completions.js:475-479`），
  * `status` 到不了模型。
@@ -152,7 +150,6 @@ export function toolRefusal(reason: string, options: ErrorResultOptions): ToolMe
  *
  * 欄位由 `tool-error-codes.ts` 的 `errorResultFields` 建；推模型歷史時補的那兩句（`conversation-replay.ts` 的 `closer`）直接用那支，不經這裡。
  *
- * @param content - 模型看到的那一句，逐字。
  * @param options - 同 {@link toolRefusal}。
  * @returns 標好碼（如果有）的那則訊息。
  */
@@ -173,7 +170,6 @@ export type ToolOutcome =
  *
  * @param result - `handler(request)` 回來的值。
  * @param callId - 這次呼叫的 id，用來在 `Command` 裡認出屬於它的那則。
- * @returns 這次呼叫的結果。
  */
 export function readToolOutcome(result: unknown, callId: string): ToolOutcome {
   const message = ToolMessage.isInstance(result) ? result : commandToolMessage(result, callId);
@@ -185,12 +181,11 @@ export function readToolOutcome(result: unknown, callId: string): ToolOutcome {
 /**
  * 從 handler 回來的東西讀出模型收到的那則 ToolMessage。同 {@link readToolOutcome} 認兩個形狀。
  *
- * 它進日誌的 `tool/result.message`（[#305](https://github.com/DemianLi/nexus-agent/issues/305)）。
- * 在那之前日誌不帶內容（#264），web 工具卡的紅字另外靠一張發佈期間才讀得到的側表；內容進了事件，
+ * 它進日誌的 `tool/result.message`。
+ * 在那之前日誌不帶內容，web 工具卡的紅字另外靠一張發佈期間才讀得到的側表；內容進了事件，
  * 側表跟著收掉——那句話與事件裡的是同一則訊息的同一個 `text`。
  *
  * @param result - `handler(request)` 回來的值。
- * @param callId - 這次呼叫的 id。
  * @returns 那則 ToolMessage；找不到就 `undefined`。
  */
 export function readToolResultMessage(result: unknown, callId: string): ToolMessage | undefined {
@@ -201,7 +196,7 @@ export function readToolResultMessage(result: unknown, callId: string): ToolMess
  * 工具回的 `Command` 裡、跟著結果一起塞進對話的 HumanMessage——外掛注入的那些，照它們在
  * `update.messages` 裡的順序。今天只有 goal 的收尾（`@nexus/plugin-goal` 的 `wrapupCommand`）。
  *
- * 圍堵把它們記成 `user/message`（[#305](https://github.com/DemianLi/nexus-agent/issues/305)）：模型看得到，
+ * 圍堵把它們記成 `user/message`：模型看得到，
  * 推模型歷史的一側就得讀得到。**只認 HumanMessage**：`Command` 裡別種的訊息今天沒有生產者，而
  * `user/message` 這個名字只裝得下 user-role 的那種。
  *

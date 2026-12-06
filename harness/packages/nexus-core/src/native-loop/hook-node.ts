@@ -40,10 +40,7 @@ function writtenKeys(update: Record<string, unknown>): Record<string, unknown> {
  * 跑一顆 hook（`beforeAgent`、`beforeModel`、`afterAgent`）。照 `nodes/middleware.js`：hook 讀到的 state 只有 `messages` 與
  * 這一顆 `stateSchema` 的鍵（{@link hookStateKeys}）；回傳值是 null／undefined 就不套回傳值（`__pregel_send` 的寫入照樣套）；
  * 跳轉目標要在 `canJumpTo` 裡。
- * @param middleware - 那一顆。
  * @param kind - 哪一種 hook。
- * @param task - 這個節點的環境。
- * @param channels - 合併規則。
  * @returns 跳轉目標與 updates。
  */
 export async function runHook(

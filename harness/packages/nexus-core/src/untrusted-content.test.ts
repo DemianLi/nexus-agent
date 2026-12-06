@@ -1,5 +1,5 @@
 /**
- * 「外部內容，當資料不當指令」的字句釘成字面量（[#1768](https://github.com/DemianLi/nexus-agent/issues/1768)）。
+ * 「外部內容，當資料不當指令」的字句釘成字面量。
  *
  * 其他測試都引用常數本身——常數被改成空字串，它們照樣綠。這一檔把字句逐字寫死，對照的是 dsh（`687f282e`）：
  * 前綴是 `trust.ts:7` 的 `EXTERNAL_WEB_CONTENT_NOTICE` 把 `web` 換成 `MCP`，規則子句是 `REFERENCE_WARNING` 的後半。

@@ -9,7 +9,6 @@ import { ToolMessage } from '@langchain/core/messages';
 
 /**
  * 找不到工具時的 `ToolMessage`，文字與狀態逐字同 langchain `ToolNode` 的 `getInvalidToolError`。
- * @param call - 叫錯的那一顆。
  * @param available - 註冊了的工具名，照註冊順序。
  * @returns 帶 `status: 'error'` 的結果。
  */

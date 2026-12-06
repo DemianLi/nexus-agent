@@ -1,5 +1,5 @@
 /**
- * native loop 的四個 agent 事件（[#2356](https://github.com/DemianLi/nexus-agent/issues/2356)）：`agent/pre-step`、`agent/request-error`、
+ * native loop 的四個 agent 事件：`agent/pre-step`、`agent/request-error`、
  * `agent/turn-stopping`、`llm/stream`。生產者是 `agent.ts`，在 `--agent-loop=native` 下派發；`agent/turn-stopping` 與 `agent/pre-step` 在
  * `langgraph` 下另由 `turn-stopping.ts`、`pre-step-adapter.ts` 的轉接格派。監聽者有 `agent/turn-stopping`（`@nexus/plugin-workspace-changes`）
  * 與 `agent/pre-step`（`@nexus/plugin-plan-mode`，經 `ToolThread.on`）；`@nexus/agent-loop` 同名的 pre-step listener 經宿主建成
@@ -87,7 +87,6 @@ declare module '../events.js' {
      * 一次模型呼叫失敗之後（經過整串 `wrapModelCall`，含 stream-retry 自己的重試）：回 `{ kind: 'retry' }` 再打一次，
      * `next()` 交給下一位；最內層回 `undefined`，失敗收掉這一輪。
      * @param payload - thread、步數、中止訊號，加上這次的錯。
-     * @param next - 往內一位。
      * @mode waterfall
      */
     'agent/request-error'(

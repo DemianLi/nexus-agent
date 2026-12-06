@@ -1,5 +1,5 @@
 /**
- * native agent loop（[#2356](https://github.com/DemianLi/nexus-agent/issues/2356)）：不經 LangGraph 的 Pregel，自己跑 turn／step。
+ * native agent loop：不經 LangGraph 的 Pregel，自己跑 turn／step。
  *
  * 節點照 langchain `createAgent` 的順序排，每一格直接呼叫 middleware 上登記的那一步（`hook-node.ts`、`model-node.ts`、
  * `tool-node.ts`）；沒登記、也不在 `native-noop-cells.ts` 清單上的格，建構時就拋。日誌、圍堵、重試由那幾步寫與做，
@@ -193,7 +193,6 @@ class Permits {
   #closed = false;
 
   /**
-   * @param index - 那顆呼叫在這一批的索引。
    * @returns 拿到名額是 `true`；這一批已經 {@link Permits.close} 是 `false`。
    */
   acquire(index: number): Promise<boolean> {
@@ -221,7 +220,6 @@ class Permits {
   }
 
   /**
-   * @param index - 那顆呼叫的索引。
    * @returns 交給 `RunSuspension.slot` 的名額。
    */
   of(index: number): CallPermit {
@@ -284,8 +282,6 @@ function runBounded(
 
 /**
  * 沒登記一步、也不在 `NATIVE_NOOP_CELLS`（`native-noop-cells.ts`） 上的那一格：native 只呼叫登記了的一步，建構時就拋，不在跑到時才發現。
- * @param middleware - 那一顆。
- * @param part - 那一格。
  */
 function unregisteredCell(middleware: LoopMiddleware, part: string): Error {
   return new Error(
@@ -377,9 +373,7 @@ class RunLink {
 
   /**
    * 接回。
-   * @param answers - 中斷 id → 答覆。
    * @param config - 接回這一段的 config。
-   * @returns 這一段的串流。
    * @throws {Error} 一顆都沒答，或有一顆 id 不在還沒答的提問裡；這時什麼都還沒動。
    */
   resume(
@@ -669,7 +663,6 @@ export class NativeAgent implements LoopAgent {
    * 續接時把日誌推出來的對話放進一條**還沒有快取**的 thread（重啟、冷復活、閒置逐出之後新建的 agent），之後由
    * {@link appendLoggedMessages} 跟著日誌往前推。
    * @param config - 帶 `configurable.thread_id`。
-   * @param messages - 從日誌推出來的對話。
    * @throws 這條 thread 已經有快取：日誌以外的東西不能覆蓋它；`guard` 拒收。
    */
   async seedThread(
@@ -690,7 +683,6 @@ export class NativeAgent implements LoopAgent {
    * 補的結果、被停止那則回覆的半段。
    * 工具結果只收快取裡最後一則帶呼叫的回覆**還懸著**的那幾顆；那一步還沒進快取就失敗的話，那幾則沒有對應的呼叫，接上去是孤兒。
    * @param config - 帶 `configurable.thread_id`。
-   * @param messages - 已經寫進日誌的那幾則。
    */
   async appendLoggedMessages(
     config: ThreadConfig,
@@ -1313,8 +1305,8 @@ export class NativeAgent implements LoopAgent {
 
   /**
    * 前景子代理自己的 `writer`：前景子代理沒有自己的出口（出口只有經 `streamEvents` 跑的那一層有），事件走 root 那條，但帶叫起它的那顆 `task` 呼叫的命名空間。
-   * 不給的話子代理繼承 root 的 `writer`，`custom` 的命名空間是 `[]`，消費端把子代理的通知當成 root 的
-   * （[#2504](https://github.com/DemianLi/nexus-agent/issues/2504)）。巢狀的子代理各自蓋一層，命名空間逐層變深。
+   * 不給的話子代理繼承 root 的 `writer`，`custom` 的命名空間是 `[]`，消費端把子代理的通知當成 root 的。
+   * 巢狀的子代理各自蓋一層，命名空間逐層變深。
    * 找不到出口（root 不是經 `streamEvents` 跑）或命名空間（不在圖裡被叫）就沿用繼承來的。
    */
   #subagentWriter(config: RunnableConfig): { writer: (chunk: unknown) => void } | undefined {

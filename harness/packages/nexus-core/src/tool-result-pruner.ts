@@ -29,10 +29,10 @@
  *
  * > **這把剪刀真正的射程是「8,192 到 80,000 字元」這一段。** 上面那截基座已經搬去檔案
  * > 系統了——而那件事的形狀其實是 dsh 的 `spill/`
- * > （[#151](https://github.com/DemianLi/nexus-agent/issues/151)），不是 pruner 的。
+ * > ，不是 pruner 的。
  * > 下面那截本來就在預算內。
  *
- * > **2026-09-30 補（[#719](https://github.com/DemianLi/nexus-agent/issues/719)）**：外溢層（`spill-policy.ts`）開著時，
+ * > **2026-09-30 補**：外溢層（`spill-policy.ts`）開著時，
  * > 上界從 80,000 字元往下拉到它的 `maxInlineTokens`（出貨 12,500 token，約 5 萬字元）——超過的結果先被換成預覽加路徑，
  * > 輪不到這把剪刀。外溢層關掉才回到下面說的 80,000 字元。
 
@@ -62,7 +62,7 @@
  *
  * ## 兩筆偏離登記（docs/plugin-contract.md〈偏離〉 的規則）
 
-**一、剪的是請求，不是 session 的訊息節點；但決定落盤了（[#1302](https://github.com/DemianLi/nexus-agent/issues/1302)，日誌格式 46）。**
+**一、剪的是請求，不是 session 的訊息節點；但決定落盤了。**
 dsh 先 append 一顆 `compaction/prune` 影子價格事件，緊接著 append 一顆替換用的 `tool/result`（`surfaceOp: replace`、`sourceEventSeqs`），
 替換永久有效。我們**沒有 surface 那一軸**（沒有 `surfaceOp`，替換不能掛在事件上），也**沒有可注入的 token meter**（影子價格記不出來）。
 退到最接近的實作：**一顆 `compaction/prune` 事件自己帶替換的內容**（`results: [{ callId, originalChars, content }]`，見 `session-log.ts`）；
@@ -85,7 +85,7 @@ dsh 先 append 一顆 `compaction/prune` 影子價格事件，緊接著 append �
  *
  * 兩個後果要明講：
  *
- * - **它有自己的開關，但只在摘要開著時有作用**（[#446](https://github.com/DemianLi/nexus-agent/issues/446)）。
+ * - **它有自己的開關，但只在摘要開著時有作用**。
  *   dsh 的 pruner 是一個 Service，唯一的消費者是 `compaction-basic`（`ctx.get('toolResultPruner')`
  *   選擇性地讀，拿不到就不剪）：修剪可以單獨不掛，摘要照跑；摘要不掛，修剪就沒人叫。
  *   我們的兩格對應同一張表——`FoldOptions.toolResultPruning: false` 是摘要外面不包剪刀，
@@ -142,8 +142,6 @@ export const DEFAULT_TOOL_RESULT_PRUNE: ToolResultPruneConfig = {
  * 只要 `headChars ＋ 標記 ＋ tailChars ≤ thresholdChars` 成立，剪出來的東西就不可能還在
  * 門檻之上，剪刀本身不必再防一次。
  *
- * @param config - 要驗的預算。
- * @returns 原樣回傳，方便串接。
  * @throws 任何一格不是非負整數、`thresholdChars` 不是正整數，或頭尾加標記塞不進門檻。
  */
 export function assertToolResultPruneConfig(config: ToolResultPruneConfig): ToolResultPruneConfig {
@@ -176,8 +174,6 @@ function assertNonNegativeInteger(name: string, value: number): void {
  * 不同的文字區塊裡，標記只插一次（插在第一個與被剪區間相交的區塊上）。這正是 dsh
  * `pruneContent` 的做法，理由是文字被切成幾塊是傳輸的細節，不該影響剪出來的形狀。
  *
- * @param content - 原內容。
- * @param config - 預算。
  * @returns 剪過的內容；**沒超過門檻時回 `null`**（呼叫端據此判斷「一字不動」）。
  */
 export function pruneToolResultContent(
@@ -239,7 +235,6 @@ export interface ToolResultPruneResult {
  * **只換 `content`，其餘欄位（`tool_call_id`、`name`、`status`、`artifact`……）原樣帶過**
  * ——這是 dsh 那句「替换保留工具呼叫、步骤、错误与元数据，只有文本变」的對應。
  *
- * @param messages - 原訊息串。
  * @param config - 預算，預設 {@link DEFAULT_TOOL_RESULT_PRUNE}。
  * @returns 剪過的訊息串與帳目。一則都沒剪時 `messages` 就是**原本那個陣列**。
  */
@@ -281,14 +276,14 @@ export function resolveToolResultPruneConfig(
 }
 
 /**
- * 剪刀跟會話日誌的接口（[#1302](https://github.com/DemianLi/nexus-agent/issues/1302)）：讀出日誌上記過的剪法，記下新剪的。
+ * 剪刀跟會話日誌的接口：讀出日誌上記過的剪法，記下新剪的。
  * 組裝在 {@link ./summarization.ts} 的 `createSummarizer`（那裡有會話註冊表與「這次請求真正送出去的是哪一段」）。
  */
 export interface ToolResultPruneLog {
   /**
    * 這次請求所屬那份日誌上記過的剪法；**找不到日誌**（沒接註冊表、認不出呼叫者）是 `undefined`，剪刀退回每次重算。
    * **查找本身拋了**（`forCall` 內 `pickSessionForCall` 補寫 `subagent/catalog` 等登記寫不進去，見 `registry.ts` 的 `writePendingCatalog`）不吞，
-   * 原錯往外拋、這一步失敗（#1665、#2779）：不知道日誌上有什麼，剪也好不剪也好都會讓模型看到的與日誌分家。
+   * 原錯往外拋、這一步失敗：不知道日誌上有什麼，剪也好不剪也好都會讓模型看到的與日誌分家。
    */
   recorded(request: PruneRequest): RecordedPrunes | undefined;
   /**
@@ -337,15 +332,14 @@ export interface PruneRequest {
  * **行為上與以前的差別只有一處**：以前壓力退了之後原文會回來（剪刀每次從原文重算、壓力不到就不碰），現在不會。
  * 沒有日誌（`log` 省略、或找不到那份日誌）時退回以前的每次重算。
  *
- * **查找拋了，這一步失敗**（#2779）：`recorded`／`record` 的查找錯誤不吞，往外拋。查找錯誤不退回「每次重算」——那條路不經 `record`，
+ * **查找拋了，這一步失敗**：`recorded`／`record` 的查找錯誤不吞，往外拋。查找錯誤不退回「每次重算」——那條路不經 `record`，
  * 會變成「模型看到剪過的、日誌沒有」。
  *
- * **記不進去，新剪的不生效**（[#1702](https://github.com/DemianLi/nexus-agent/issues/1702)）：`record` 回 `false` 就照記過的剪法送出，
+ * **記不進去，新剪的不生效**：`record` 回 `false` 就照記過的剪法送出，
  * 不套用這次新剪的；記過的照樣套用。
  *
- * @param base - 基座那顆摘要器。
  * @param underPressure - 這次請求到了壓縮門檻沒有。收的是整份請求：`tokens` 門檻要估 system 與工具定義那一截
- *   （[#588](https://github.com/DemianLi/nexus-agent/issues/588)）。
+ *   。
  * @param config - 預算，來自 {@link resolveToolResultPruneConfig}。
  * @param log - 日誌接口；省略即不記、每次重算。
  * @returns 同名、同狀態、外面多一層前處理的 middleware。
@@ -412,7 +406,7 @@ export const TOOL_RESULT_PRUNE_SERVICE = 'toolResultPruning';
  *
  * **承重的常數**：{@link ./fold.ts | foldRegistry} 拿它去問
  * {@link ./registry.ts | DisabledEntryView}。刻意不是條目的 `id`——id 是使用者的 patch
- * 改得動的字串（[#456](https://github.com/DemianLi/nexus-agent/issues/456)）。
+ * 改得動的字串。
  */
 export const TOOL_RESULT_PRUNER_PLUGIN_NAME = 'tool-result-pruner';
 
@@ -442,7 +436,7 @@ export const toolResultPrunerConfigSchema = z.strictObject({
 export type ToolResultPrunerConfig = z.infer<typeof toolResultPrunerConfigSchema>;
 
 /**
- * 工具結果剪刀的**設定條目**（[#456](https://github.com/DemianLi/nexus-agent/issues/456)）。
+ * 工具結果剪刀的**設定條目**。
  *
  * 它只做一件事：把驗過的預算提供成 {@link TOOL_RESULT_PRUNE_SERVICE} 服務。
  * **剪刀不在這裡包**——它由 {@link ./fold.ts | foldRegistry} 包在摘要器外面，而且只在摘要

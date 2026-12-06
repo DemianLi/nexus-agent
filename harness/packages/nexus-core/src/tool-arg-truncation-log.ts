@@ -1,6 +1,5 @@
 /**
- * 舊工具呼叫參數被縮短這件事在會話日誌裡的樣子，與把它們換上去的純函式
- * （[#1303](https://github.com/DemianLi/nexus-agent/issues/1303)，日誌格式 47）。
+ * 舊工具呼叫參數被縮短這件事在會話日誌裡的樣子，與把它們換上去的純函式。
  *
  * 縮短是基座（`deepagents@1.13.1`）摘要器的 `truncateArgs` 做的：每次請求前，在 `keep` 之前的助手訊息裡，`write_file`／`edit_file` 的字串參數
  * 超過 `maxLength` 的換成「開頭 20 個字＋標記」。它只改請求，不寫日誌，所以從日誌推不回模型實際看到的那一份。我們不擁有那段程式碼，
@@ -94,7 +93,6 @@ export function recordArgTruncationsInto(
  * 一則助手訊息的工具呼叫與內容換上記過的縮短之後的樣子。
  *
  * @param calls - 那則訊息的工具呼叫（建構子補過的那一份）。
- * @param content - 那則訊息的內容（同上）。
  * @param recorded - {@link recordedArgTruncationsOf} 的結果。
  * @returns 有換的時候是新的 `tool_calls` 與 `content`（只換 `tool_calls[i].args` 與同 id 的 `tool_call` 區塊）；一個參數都沒對上就是 `undefined`。
  */
@@ -161,7 +159,6 @@ export function truncateLoggedMessage(
 /**
  * 把一串訊息裡每個記過的參數換上縮短後的字串。
  *
- * @param messages - 原訊息串。
  * @param recorded - {@link recordedArgTruncationsOf} 的結果。
  * @returns 一則都沒換時是**原本那個陣列**；否則長度與順序與輸入相同的新陣列。
  */

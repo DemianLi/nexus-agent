@@ -1,5 +1,5 @@
 /**
- * 代理政策的解析與比對（[#746](https://github.com/DemianLi/nexus-agent/issues/746)）。
+ * 代理政策的解析與比對。
  * 移植自 dsh 的 `packages/util/http-proxy/tests/policy.spec.ts`（`477b4f4`），訊息換成中文。
  */
 

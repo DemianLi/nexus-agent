@@ -1,5 +1,5 @@
 /**
- * native 模型那一串只記錄、不改請求的七格（#2416）：中止閘門與檢查點的模型那一半、起訖、空回覆、用量、請求快照、綁中止訊號。
+ * native 模型那一串只記錄、不改請求的七格：中止閘門與檢查點的模型那一半、起訖、空回覆、用量、請求快照、綁中止訊號。
  * 每一格登記成一步（`model-call-step.ts` 的 `withModelCallStep`），root 與前景子代理都由 native 在模型那一串原位直接呼叫。
  *
  * 計數做法同 `summarizer-cell.test.ts`：登記的那一步包一個計數；native 直接呼叫的那一支（`wrapModelCallFromStep`）包一層

@@ -18,8 +18,6 @@ export class HarnessError extends Error {
   readonly code: string;
 
   /**
-   * @param message - 給人讀的訊息。
-   * @param code - 分類碼。
    * @param options - 標準的 `ErrorOptions`（`cause`）。
    */
   constructor(message: string, code: string, options?: ErrorOptions) {
@@ -73,7 +71,7 @@ export const TOOL_NOT_STARTED = 'TOOL_NOT_STARTED';
  * 「拒絕帶原因碼」——這是產品要求，不是 dsh 的做法（#1029 卡上說 dsh 的拒絕帶 `error{name,code,reason}`，那是讀錯：
  * dsh 的核准拒絕結果沒有這一格）。載體是 dsh `PreToolDecision` 的 `deny.info?: ToolErrorInfo`
  * （「structured error identity」，dsh 自己沒用在核准上）：槽是 dsh 的，填法是我們的，所以不是新機制。
- * `approval/policy` 事件（#437）記政策的值（`ask`／`never`）；日誌上 `approval/decided` 的 `rejected` 分不出人拒與政策拒，要看這些碼。
+ * `approval/policy` 事件記政策的值（`ask`／`never`）；日誌上 `approval/decided` 的 `rejected` 分不出人拒與政策拒，要看這些碼。
  *
  * - {@link APPROVAL_REJECTED_BY_USER}：有人看過並按了拒絕。
  * - {@link APPROVAL_POLICY_NEVER}：設定不讓問人而拒絕，生產者都在核准閘門（`approval.ts`）。三種情況共用這個碼：
@@ -84,7 +82,7 @@ export const TOOL_NOT_STARTED = 'TOOL_NOT_STARTED';
  *   「沒有人被問到」只適用於前兩種。`langgraph` 接回時整段重跑，等人期間政策切到 `never` 回的仍是第二種那句，看 message 分不出人
  *   被問過。
  * - {@link APPROVAL_NO_CHANNEL}：沒有可用的核准管道（沒有 checkpointer），沒有人被問到。
- * - {@link APPROVAL_INVALID_REPLY}：問了人，但收到的回覆不是 `approve` 也不是 `reject`（[#2027](https://github.com/DemianLi/nexus-agent/issues/2027)），
+ * - {@link APPROVAL_INVALID_REPLY}：問了人，但收到的回覆不是 `approve` 也不是 `reject`，
  *   沒有拿到有效的決定，照拒絕處理。稽核上的結局是 `unavailable`。
  * - {@link TOOL_DENIED_BY_LISTENER}：某位 pre-execute listener 直接回了 `deny`（沒有問人）。哪一位看 `tool/result.message`。
  */

@@ -1,5 +1,5 @@
 /**
- * native 的摘要器那一格（#2416）：整串登記成一個環繞步（`model-call-step.ts` 的 `withModelCallStep`），root 與前景子代理都由 native 在模型那一串
+ * native 的摘要器那一格：整串登記成一個環繞步（`model-call-step.ts` 的 `withModelCallStep`），root 與前景子代理都由 native 在模型那一串
  * 原位直接呼叫那一步、不經那顆的 `wrapModelCall`。
  * 摘要關掉時同一格是空殼（`createRecordedProjectionShell`），有 `sessions` 時一樣登記。
  *

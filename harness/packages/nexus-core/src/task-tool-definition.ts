@@ -1,5 +1,5 @@
 /**
- * 基座 `task` 在模型那一側的定義，由 core 逐字造出來（[#2415](https://github.com/DemianLi/nexus-agent/issues/2415)）。
+ * 基座 `task` 在模型那一側的定義，由 core 逐字造出來。
  *
  * 字串與 schema 照基座 `createTaskTool`（`deepagents@1.13.1`，`dist/langsmith-zm0ILQsV.js` 的 `getTaskToolDescription` 與
  * `createTaskTool` 的 `schema`）。組裝點（`subAgentMiddleware`）不收 `taskDescription`、自己設 `generalPurposeAgent: false`，
@@ -47,7 +47,6 @@ function taskDescription(subagentDescriptions: readonly string[]): string {
  * （`ToolAdmission` 的放行、harness 背景委派找 `task`）才認得出它是 `task`；不可列舉，序列化進請求本體時不多一格。
  *
  * @param subagents - 交給基座的子代理清單，照先後。
- * @returns 那一份定義。
  */
 export function taskToolDefinition(subagents: readonly TaskSubagent[]): object {
   const definition = {
@@ -83,7 +82,6 @@ export function taskToolDefinition(subagents: readonly TaskSubagent[]): object {
  * 把清單上的 `task` 換成 {@link taskToolDefinition}。定義只算一次，每次都交同一個物件。
  *
  * @param subagents - 交給基座的子代理清單，照先後。
- * @returns 這一格的覆寫。
  */
 export function taskToolOverride(subagents: readonly TaskSubagent[]): ToolOverride {
   const definition = taskToolDefinition(subagents);
