@@ -64,7 +64,7 @@ export interface FsService {
    *
    * 就是這次組裝的 host 服務 `workspaceRoot`（組裝點只在有圍堵時提供，`sandbox.ts` 的 `WORKSPACE_ROOT_SERVICE`），在 fold 填 backend 的同一處
    * 讀進來，跟 {@link hasWorkspace} 同一次算、同一條 thread。**逐條 thread**：每條 thread 的根由組裝點依「thread → 根」那支函式取得，
-   * 這個把手是這次組裝的那一格，不會出現「這條 thread 的 backend 配上別條的根」。以前它是 `@nexus/fs` 查找服務上行程級的一格（1.2.0）。
+   * 這個把手是這次組裝的那一格，不會出現「這條 thread 的 backend 配上別條的根」。
    * @returns 這次組裝的可寫根；還沒 fold 或這次組裝沒有圍堵是 `undefined`。
    */
   workspaceRoot(): string | undefined;
