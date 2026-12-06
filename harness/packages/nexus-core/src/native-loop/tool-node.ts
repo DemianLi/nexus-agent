@@ -26,8 +26,6 @@ import {
 /**
  * 跑一顆工具呼叫，經過整串 `wrapToolCall`。照 `ToolNode.js` 的 `runTool`：工具與 middleware 的錯往外拋（圍堵在最外層接），
  * 參數解析失敗翻成給模型的 `ToolMessage`；工具找不到回錯誤的 `ToolMessage`。
- * @param call - 這顆呼叫。
- * @param tools - 靜態註冊的工具。
  * @param middleware - 由外到內的那幾格，每一格直接呼叫它登記的那一步。見 `agent.ts` 的 `#toolCells`。
  * @param task - 這顆工具的環境（`tools:<id>`）。
  * @param owner - 這一批的助手訊息（`call` 在它的 `tool_calls` 裡），放進請求的 `owner`。
@@ -159,7 +157,6 @@ export async function runTool(
  * 工具自己宣告的時限（`defaultConfig.timeout`），等人時停表：這顆呼叫在 `ask`、`idle` 上等（含等完排隊取回名額）的期間不算，接回後只給
  * 剩下的預算，同 LangGraph 接回時從頭重跑、問之前那段要再跑一次之後剩下的。到點以 `TimeoutError` 舉起，同 `AbortSignal.timeout`，圍堵照
  * 同一個名字認逾時（`containment.ts` 的 `isToolTimeout`）。
- * @param budgetMs - 宣告的毫秒數。
  * @param clock - 這顆呼叫的等人時間；讀不到就不停表。
  * @returns 到點舉起的訊號，與收掉計時器的 `dispose`。
  */

@@ -1,5 +1,5 @@
 /**
- * native loop 一次 run 的等人狀態（[#2358](https://github.com/DemianLi/nexus-agent/issues/2358)）：發給每顆工具呼叫的
+ * native loop 一次 run 的等人狀態：發給每顆工具呼叫的
  * {@link HumanInput}，以及「什麼時候算停在等待點」。
  *
  * **停在等待點**的定義：同一批起跑了的呼叫裡，沒有一顆在自己往前跑（都在 `ask`，或在 `idle` 等），而且至少一顆在 `ask`。
@@ -87,7 +87,6 @@ export interface Delegation {
  * 從服務開一層委派：不是 {@link RunSuspension} 發的服務（例如 `NO_HUMAN_INPUT`）回 `undefined`。
  * 每叫一次開新的一層，開的時候算子代理本身在跑；那一層只在歸零與離開零時告訴叫起它的那顆呼叫。同一顆呼叫底下不能有兩層同時在
  * {@link Delegation.away} 裡：兩層都歸零會把那顆呼叫多扣一次。
- * @param service - 工具呼叫拿到的等人服務。
  * @returns 新開的一層；沒有就是 `undefined`。
  */
 export function delegationOf(service: unknown): Delegation | undefined {
@@ -168,7 +167,6 @@ export class RunSuspension {
 
   /**
    * 一顆呼叫的位子：發給它的服務，加上起跑與收完。
-   * @param callId - 那顆呼叫的 id。
    * @param namespace - 那顆呼叫的命名空間。
    * @param halt - 這一批的中止訊號（一顆失敗時舉起，含呼叫端中止讓節點被拒絕）。舉起之後這顆還沒落定的 `ask`、`idle` 以它的 `reason` 拒絕，之後的也當場
    *   拒絕：這一批不會再停在等待點，不論那顆呼叫自己理不理這個訊號。
@@ -351,7 +349,6 @@ export class RunSuspension {
 
   /**
    * 驗答覆收不收得下，不動任何狀態。
-   * @param answers - 中斷 id → 答覆。
    * @throws {Error} 一顆都沒答，或有一顆 id 不在還沒答的提問裡。
    */
   check(answers: Readonly<Record<string, unknown>>): void {
@@ -365,7 +362,6 @@ export class RunSuspension {
 
   /**
    * 送回答覆：每一顆照 id 解開，這次 run 接著跑。沒答到的照舊掛著，同一批又都停住時帶著原 id 再交一次。
-   * @param answers - 中斷 id → 答覆。
    * @throws {Error} 同 {@link RunSuspension.check}；拋的時候什麼都還沒動。
    */
   resume(answers: Readonly<Record<string, unknown>>): void {

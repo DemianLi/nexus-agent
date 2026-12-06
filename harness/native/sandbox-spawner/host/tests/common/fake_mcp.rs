@@ -13,7 +13,6 @@ use serde_json::{json, Value};
 
 use super::{Handler, Request, Response};
 
-/// 這台假 server 怎麼回。
 #[derive(Clone, Default)]
 pub struct FakeMcp {
     /// 講新協定（`server/discover`）。
@@ -52,7 +51,6 @@ impl Sessions {
         self.reject_all.store(true, Ordering::SeqCst);
     }
 
-    /// 已經發了幾個 session。
     pub fn issued(&self) -> u64 {
         self.issued.load(Ordering::SeqCst)
     }

@@ -19,6 +19,8 @@ import {
   validateSessionEventData,
 } from '@nexus/core';
 import type { SessionEvent, StoredSessionHeader } from '@nexus/core';
+import { errorMessage } from './error-message.js';
+import { isRecord } from './is-record.js';
 
 /**
  * 這一版寫得出來的 header 鍵（`@nexus/core` 的 `StoredSessionHeader`）：必填的與允許的精確鍵白名單。
@@ -52,10 +54,6 @@ const OPTIONAL_STRING_KEYS = [
   'configHash',
   'modelEntryId',
 ] as const;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 /** 非負的安全整數。 */
 function isCount(value: unknown): value is number {
@@ -332,7 +330,7 @@ export function assertStoredEventData(id: string, events: readonly SessionEvent[
     try {
       validateSessionEventData(event, `第 ${event.seq + 1} 行的 ${event.type}`);
     } catch (error: unknown) {
-      throw new SessionCorruptionError(id, error instanceof Error ? error.message : String(error));
+      throw new SessionCorruptionError(id, errorMessage(error));
     }
   }
 }

@@ -1,5 +1,5 @@
 /**
- * 模型歷史從日誌推（[#2355](https://github.com/DemianLi/nexus-agent/issues/2355)）：每次模型呼叫，拿從日誌推出來的歷史跟這次真的要送的
+ * 模型歷史從日誌推：每次模型呼叫，拿從日誌推出來的歷史跟這次真的要送的
  * `request.messages` 比（`shadow`），或拿它換掉 `request.messages`（`log`）。
  *
  * - `shadow` 只比、不換：請求原樣交下去，結果交給 {@link HistoryShadowSink}，不寫進會話日誌。比對本身出錯也只記一筆，不往外拋。
@@ -102,7 +102,6 @@ export interface HistoryShadowTally extends HistoryShadowSink {
  * 建一份計數。
  *
  * @param onDifference - 不是 `match` 的那幾次另外交給它（serve 接伺服器日誌、CLI 接標準錯誤）；它拋的錯吞掉。
- * @returns 計數。
  */
 export function createHistoryShadowTally(
   onDifference?: (outcome: HistoryShadowOutcome) => void,
@@ -152,8 +151,6 @@ const isEmptyToolContent = (content: unknown): boolean =>
 /**
  * 一則訊息送上線的樣子，序列化成字串；整則不送時是 `undefined`。見檔頭〈比的是送上線的樣子〉。
  *
- * @param message - 一則訊息。
- * @returns 序列化的投影。
  */
 export function wireProjection(message: BaseMessage): string | undefined {
   const role = message.getType();
@@ -240,8 +237,6 @@ function closerOnly(request: string, derived: string): boolean {
 /**
  * 比兩串投影。
  *
- * @param request - 請求那邊。
- * @param derived - 推導那邊。
  * @returns `match`、`patch-closer` 或 `other`（帶第一處差異）。
  */
 export function compareProjections(
@@ -313,9 +308,7 @@ function projectDerived(messages: readonly NexusMessage[]): string[] {
  * 比一次：這次要送的那一串對上日誌推出來的。
  *
  * @param messages - `request.messages`。
- * @param log - 這次呼叫的那一份日誌。
  * @param cache - 這份日誌的增量推導，選項要是「送出去的樣子」（三個 `apply*` 都開）。
- * @returns 比對結果。
  */
 export function compareHistoryWithLog(
   messages: readonly BaseMessage[],
@@ -347,7 +340,6 @@ export interface HistoryShadowOptions {
  * 一份日誌一份增量推導，按日誌物件認；日誌只往後長，所以每次只推新的那幾顆；`model/start` 之後有 `image/offload` 的那次交進去的不是前綴，整份重推。
  *
  * @param deps - 找日誌的通道與 {@link HistoryShadowOptions}。
- * @returns middleware。
  */
 export function createHistoryShadowMiddleware(
   deps: HistoryShadowOptions & { readonly sessions: { forCall(config: unknown): SessionLookup } },
@@ -414,7 +406,6 @@ const sentMessages = new WeakMap<NexusMessage, BaseMessage>();
 /**
  * 這次模型呼叫要送的歷史，從日誌推。切法同 {@link compareHistoryWithLog}：`model/start` 之後的 `image/offload` 算進去，重送時不會再送一次圖。
  *
- * @param log - 這次呼叫的那一份日誌。
  * @param cache - 這份日誌「送出去的樣子」的增量推導。
  * @param subagent - 這份日誌是子代理的：只決定推不出來時錯誤訊息的寫法（講「這個子代理」與它的出路，不提 CLI 旗標與另開對話）。
  * @returns 要送的訊息：陣列每次是新的，訊息物件跨呼叫共用，呼叫端不能就地改。
@@ -510,7 +501,6 @@ export interface HistoryFromLogOptions {
  * 給了 `preRecord` 時，推導之前先寫請求快照與 `model/start`。找不到日誌、推不出來、預先記失敗都拋，這次呼叫失敗。
  *
  * @param deps - 找日誌的通道與 {@link HistoryFromLogOptions}。
- * @returns middleware。
  */
 export function createHistoryFromLogMiddleware(
   deps: HistoryFromLogOptions & {

@@ -20,12 +20,10 @@ export const recordFinding = tool(({ topic, detail }) => `已記錄「${topic}�
 });
 
 /**
- * Phase 0 要跑通的那一條路：呼叫自訂工具 → 寫虛擬檔案 → 回覆。
+ * spike 的腳本：呼叫自訂工具 → 寫虛擬檔案 → 回覆。
  *
  * **兩個工具在同一輪，而且那一輪沒有文字內容**——這是照真模型的實際行為寫的，不是
- * 假模型的表達限制（[#51](https://github.com/DemianLi/nexus-agent/issues/51)）。
- * [PR #50](https://github.com/DemianLi/nexus-agent/pull/50) 第一次用真實供應商跑這條路
- * 時的輸出是：
+ * 假模型的表達限制。真實供應商跑這條路的一次輸出是：
  *
  * ```
  * [model_request/model] (呼叫工具)
@@ -34,15 +32,11 @@ export const recordFinding = tool(({ topic, detail }) => `已記錄「${topic}�
  * [model_request/model] 已完成 Phase 0 的驗證，流程如下：……
  * ```
  *
- * 原本的腳本寫成三輪、每輪一個工具，於是 `streamMode: 'updates'` 的**輪數與每輪的
- * 工具數都跟真模型對不上**。假模型是 repo 裡唯一能在 CI 跑完整 agent 迴圈的東西
- * （[#31](https://github.com/DemianLi/nexus-agent/issues/31)：CI 不放模型 secret），
- * 靠它建立的每一條端到端驗收，證明力都取決於它有多忠實。
+ * 輪數與每輪的工具數要跟真模型對得上（`streamMode: 'updates'` 看得到）。假模型是 repo 裡唯一能在 CI 跑完整 agent 迴圈的東西
+ * （CI 不放模型 secret），靠它建立的每一條端到端驗收，證明力都取決於它有多忠實。
  *
- * **這份腳本對齊的是一個模型的一次記錄。** 那次執行沒辦法重跑複驗——接線用的模型
- * 目前在端點上不回應（[#57](https://github.com/DemianLi/nexus-agent/issues/57)）。
- * 下一次分歧由 [#32](https://github.com/DemianLi/nexus-agent/issues/32) 的升版檢查
- * 清單接住，不是由這份腳本本身。
+ * **這份腳本對齊的是一個模型的一次記錄。** 下一次分歧由升版檢查清單
+ * （[#32](https://github.com/DemianLi/nexus-agent/issues/32)）接住，不是由這份腳本本身。
  */
 export const SPIKE_SCRIPT: readonly ScriptedTurn[] = [
   {
@@ -90,9 +84,8 @@ const spikePlugin: PluginEntry = {
 /**
  * 兩條路徑共用的組裝。
  *
- * **走 `createNexusAgent`，不自己呼叫 `createDeepAgent`**：Phase 0 當時它是自己組的，
- * Phase 1 有了組裝點之後留著第二條組裝路徑只會讓 `--live` 驗的東西跟真的會出貨的東西
- * 分岔。default backend 由組裝點補（`StateBackend`），與原本的組裝一致。
+ * **走 `createNexusAgent`，不自己呼叫 `createDeepAgent`**：留著第二條組裝路徑只會讓 `--live` 驗的東西跟真的會出貨的東西
+ * 分岔。default backend 由組裝點補（`StateBackend`）。
  */
 async function buildAgent(model: BaseChatModel, streamRetry?: StreamRetryOptions) {
   // 只取 `agent`、丟掉 `dispose`：這份清單只有 `spikePlugin`，它不開任何活資源。要收
@@ -101,7 +94,7 @@ async function buildAgent(model: BaseChatModel, streamRetry?: StreamRetryOptions
     model,
     systemPrompt: SYSTEM_PROMPT,
     plugins: [spikePlugin],
-    // 真模型的重試政策（#1427）：SDK 層不重試了，沒有它第一次限流就失敗。假模型不給。
+    // 真模型的重試政策：SDK 層不重試，沒有它第一次限流就失敗。假模型不給。
     ...(streamRetry !== undefined && { streamRetry }),
   });
   return agent;
@@ -111,7 +104,7 @@ async function buildAgent(model: BaseChatModel, streamRetry?: StreamRetryOptions
  * 最小可跑的 deep agent，用寫死腳本的假模型。
  *
  * 驗的是基座的組裝與接線，不是模型品質。假模型不是鷹架而是**長期測試基座**
- * （issue #31）—— CI 不放模型 secret，所以這是唯一能在 CI 上跑完整 agent 迴圈的路徑。
+ * （CI 不放模型 secret），所以這是唯一能在 CI 上跑完整 agent 迴圈的路徑。
  */
 export async function createSpikeAgent(options: SpikeAgentOptions = {}) {
   const model = new ScriptedChatModel({ turns: options.script ?? SPIKE_SCRIPT });
@@ -119,12 +112,12 @@ export async function createSpikeAgent(options: SpikeAgentOptions = {}) {
 }
 
 /**
- * 同一個 agent，換成真實供應商的 model（issue #31 的一次性人工驗證用）。
+ * 同一個 agent，換成真實供應商的 model（手動驗證用）。
  *
  * **不進 CI** —— 它需要 API key 而且會花錢。缺少 key 時 `createLiveModel` 直接失敗。
  */
 export async function createLiveSpikeAgent(credentials?: CredentialService) {
-  // 手上沒有條目清單，吃 schema 預設（#545）。
+  // 手上沒有條目清單，吃 schema 預設。
   const config = liveModelConfigSchema.parse({});
   const model = createLiveModel(config, undefined, credentials);
   return { agent: await buildAgent(model, streamRetryOptionsOf(config.retryPolicy)), model };

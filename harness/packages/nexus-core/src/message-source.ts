@@ -1,11 +1,10 @@
 /**
- * 圖裡的 `HumanMessage` 是誰造的——**生產者自己宣告，讀的一端只認「人」**
- * （[#662](https://github.com/DemianLi/nexus-agent/issues/662)）。
+ * 圖裡的 `HumanMessage` 是誰造的——**生產者自己宣告，讀的一端只認「人」**。
  *
  * ## 為什麼要有這一格
  *
  * 重複工具提醒要在「人講話」時把鏈清零，而續行輪次的頭、結算通知、外掛塞進來的基線，在圖上全是素的
- * `HumanMessage`。以前的判準是 core 裡寫死的記號白名單，不在名單上的一律當成人：續行輪次每到頭就清零，
+ * `HumanMessage`。若用 core 裡寫死的記號白名單、不在名單上的一律當成人：續行輪次每到頭就清零，
  * 模型在每個續行輪裡把同一個失敗呼叫重複兩次，提醒永遠不會到；以後哪個插件在一輪中間注入一則
  * `HumanMessage`，鏈會被悄悄清零，而且沒有測試會紅。
  *
@@ -101,10 +100,10 @@ export function turnStartSource(data: SessionEventMap['turn/start']): MessageSou
  * 存進圖與日誌的是**參照**（{@link attachmentBlock}）；變成模型看得到的字或圖是組請求時的事（`harness/apps/harness` 的
  * `attachment-projection.ts`）。
  *
- * **點名**（[#328](https://github.com/DemianLi/nexus-agent/issues/328) 第 2 項）不是參照，是一個固定的文字區塊，接在文字之後（`subagent-mention.ts`）；
- * 沒有點名的訊息跟以前逐位元組相同。
+ * **點名**不是參照，是一個固定的文字區塊，接在文字之後（`subagent-mention.ts`）；
+ * 沒有點名的訊息逐位元組不變。
  *
- * **畫面情境**（[#2367](https://github.com/DemianLi/nexus-agent/issues/2367)，嵌入的對話框附的）同點名，是接在點名之後的固定文字區塊（`page-context.ts`）。
+ * **畫面情境**同點名，是接在點名之後的固定文字區塊（`page-context.ts`）。
  */
 export function userContent(
   text: string,
@@ -117,7 +116,7 @@ export function userContent(
   return [
     ...(hasAttachments ? attachments.map(attachmentBlock) : []),
     ...(text === '' ? [] : [{ type: 'text' as const, text }]),
-    // 點名（#328 第 2 項）：接在使用者那句話**之後**，見 `subagent-mention.ts`。
+    // 點名：接在使用者那句話**之後**，見 `subagent-mention.ts`。
     ...(mention === undefined ? [] : [mentionHintBlock(mention)]),
     ...(context === undefined ? [] : [pageContextBlock(context)]),
   ];

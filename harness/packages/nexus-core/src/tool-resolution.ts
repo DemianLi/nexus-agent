@@ -1,5 +1,5 @@
 /**
- * 這一步模型看得到哪些工具、看到的定義長什麼樣（[#2415](https://github.com/DemianLi/nexus-agent/issues/2415)）。
+ * 這一步模型看得到哪些工具、看到的定義長什麼樣。
  *
  * 三種決定，都不帶 LangChain 型別（agent loop 脫離 LangChain，[#2336](https://github.com/DemianLi/nexus-agent/issues/2336)）：
  *
@@ -17,7 +17,6 @@
 /** 放不放行某個工具名。 */
 export interface ToolAdmission {
   /**
-   * @param name - 工具名。
    * @returns 放行是 `true`。
    */
   admits(name: string): boolean;
@@ -27,7 +26,6 @@ export interface ToolAdmission {
 export interface ToolOverride {
   /**
    * @param tool - 清單上的那一筆：工具實例，或前一層換過的定義。
-   * @param name - 它的名字。
    * @returns 換上的定義；不換是 `undefined`。
    */
   override(tool: object, name: string): object | undefined;
@@ -52,9 +50,6 @@ export function toolNameOf(tool: unknown): string | undefined {
 /**
  * 拿掉不放行的。認不出名字的那一筆留著。
  *
- * @param tools - 這一格收到的清單。
- * @param admission - 這一格的決定。
- * @returns 新的清單。
  */
 export function admittedTools(
   tools: readonly unknown[],
@@ -69,8 +64,6 @@ export function admittedTools(
 /**
  * 換上覆寫的定義。一筆都不換時回原本那份清單。
  *
- * @param tools - 這一格收到的清單。
- * @param override - 這一格的覆寫。
  * @returns 換過的清單，或原本那份。
  */
 export function overriddenTools(
@@ -93,8 +86,6 @@ export function overriddenTools(
 /**
  * 在尾端接上要加的。一筆都不加時回原本那份清單。
  *
- * @param tools - 這一格收到的清單。
- * @param addition - 這一格要加的。
  * @returns 接過的清單，或原本那份。
  */
 export function addedTools(tools: readonly unknown[], addition: ToolAddition): readonly unknown[] {
@@ -105,8 +96,6 @@ export function addedTools(tools: readonly unknown[], addition: ToolAddition): r
 /**
  * 清單上那一筆頂替的工具：{@link overriddenTools} 換上的定義回它換掉的那顆（換過幾層都回最初那顆），其餘原樣。
  *
- * @param tool - 清單上的那一筆。
- * @returns 執行要找的那顆。
  */
 export function originalToolOf(tool: unknown): unknown {
   return typeof tool === 'object' && tool !== null ? (origins.get(tool) ?? tool) : tool;
@@ -115,7 +104,6 @@ export function originalToolOf(tool: unknown): unknown {
 /**
  * 清單上那一筆給模型看的描述：工具的 `description`，或 OpenAI 形狀定義的 `function.description`。
  *
- * @param tool - 清單上的那一筆。
  * @returns 描述；兩處都不是字串是 `undefined`。
  */
 export function toolDescriptionOf(tool: unknown): string | undefined {

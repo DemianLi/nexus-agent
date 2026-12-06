@@ -1,5 +1,5 @@
 /**
- * 看 serve 寫資料的地方滿了沒（[#2195](https://github.com/DemianLi/nexus-agent/issues/2195)）：給 `/readyz` 與指標用。
+ * 看 serve 寫資料的地方滿了沒：給 `/readyz` 與指標用。
  *
  * `fs.statfs` 走 libuv 的執行緒池，逾時取消不了底層呼叫。卡住的網路磁碟若每次探針都疊一顆，會吃滿
  * 執行緒池、拖垮全部檔案 I/O，所以**舊的一輪還沒回來就不發新的**，探針多快 I/O 都不會跟著變多。
@@ -34,12 +34,7 @@ const CHECK_INTERVAL_MS = 5_000;
 /** 探針最多等這麼久，等不到就用上一次的狀態。 */
 const CHECK_TIMEOUT_MS = 1_000;
 
-/**
- * 這個檔案系統滿了沒。
- *
- * @param stat - `statfs` 的結果。
- * @returns 區塊或 inode 回報了總數而且用完。
- */
+/** 區塊或 inode 回報了總數而且用完就算滿。 */
 export function isStorageFull({ blocks, bavail, files, ffree }: StatfsResult): boolean {
   return (blocks > 0 && bavail === 0) || (files > 0 && ffree === 0);
 }

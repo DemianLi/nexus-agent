@@ -1,5 +1,5 @@
 /**
- * 會話投影的折疊器與註冊點（[#1026](https://github.com/DemianLi/nexus-agent/issues/1026)）。
+ * 會話投影的折疊器與註冊點。
  *
  * 釘四件事：即時與歷史是**同一個**折疊（結構性，不是巧合一致）、seed 不發變更、單元拋錯只停用自己、
  * `stateVersion` 與 key 的註冊規則。
@@ -175,7 +175,7 @@ describe('折疊器：單元拋錯只停用自己', () => {
     // 照 PM 的判定，原生 `JSON.stringify` 這一處不改：驗的是失敗大聲、只壞那一件。
     let deep: unknown = 'leaf';
     for (let level = 0; level < 5_000; level++) deep = level % 2 ? { next: deep } : [deep];
-    // 寫入那一關有深度上限（#1661），5000 層只會出現在上限之前寫下、續接回來的舊日誌裡。
+    // 寫入那一關有深度上限，5000 層只會出現在上限之前寫下、續接回來的舊日誌裡。
     const log = resumedLog('proj', [
       ['turn/start', { kind: 'message', text: '嗨' }],
       ['tool/result', { callId: 'c1', isError: false, meta: { deep } }],

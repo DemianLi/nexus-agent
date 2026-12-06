@@ -107,7 +107,7 @@ pub fn main() {
                 std::ptr::null_mut::<libc::c_void>(),
                 0usize,
             )),
-            // glibc 起執行緒先試 clone3，拿到 ENOSYS 退回 clone（S1 第 6 條）。
+            // glibc 起執行緒先試 clone3，拿到 ENOSYS 退回 clone。
             "thread" => report(std::thread::spawn(|| 7).join().map(|v| v - 7).unwrap_or(-1) as i64),
             // 任意一條 syscall，參數全給 -1：過濾器擋下來是 EPERM；放過去由核心回 EBADF、EINVAL、EFAULT 之類。
             "syscall" => {

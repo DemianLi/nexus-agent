@@ -1,4 +1,4 @@
-//! 主機級插件樹的內核（#2569）：fiber 樹、服務、事件、時限、設定。宿主與每條對話的 Rust 組合行程共用。
+//! 主機級插件樹的內核：fiber 樹、服務、事件、時限、設定。宿主與每條對話的 Rust 組合行程共用。
 //!
 //! # 怎麼推進
 //!
@@ -117,7 +117,6 @@ impl From<KernelError> for PluginError {
     }
 }
 
-/// 內核的 API 回的錯。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KernelError {
     /// 讀了 `inject` 沒宣告的服務。
@@ -1153,7 +1152,6 @@ impl Kernel {
         out
     }
 
-    /// 這個 fiber 的主體。
     pub fn subject(&self, id: FiberId) -> Option<Subject> {
         self.fiber(id).map(|f| f.subject.clone())
     }

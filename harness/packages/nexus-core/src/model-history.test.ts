@@ -1,5 +1,5 @@
 /**
- * 增量推導對整份重算逐位元組相同（[#2349](https://github.com/DemianLi/nexus-agent/issues/2349)）。
+ * 增量推導對整份重算逐位元組相同。
  *
  * 每一份日誌都**逐個前綴**比：同一個 {@link ModelHistoryCache} 依序吃 `events[0..k]`，每一步跟
  * `deriveConversation(events[0..k])` 比。只比最後一份的話，中途推錯、後來剛好被重建蓋掉的快取也會綠。

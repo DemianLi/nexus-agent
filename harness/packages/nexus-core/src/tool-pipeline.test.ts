@@ -1,5 +1,5 @@
 /**
- * 工具事件的生產者（[#1248](https://github.com/DemianLi/nexus-agent/issues/1248)，S1a）：直接餵假的 `handler`，看三顆
+ * 工具事件的生產者：直接餵假的 `handler`，看三顆
  * middleware 與圍堵的 `tools/result` 把什麼交回來、派發了什麼。
  *
  * **最重的一條是「沒人聽就跟不存在一樣」**：每顆生產者在沒有監聽者、或監聽者放行時，交回的是 handler 原本回的**同一個物件**

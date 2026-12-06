@@ -1,5 +1,5 @@
 /**
- * 從日誌推模型歷史的增量快取（[#2349](https://github.com/DemianLi/nexus-agent/issues/2349)）。
+ * 從日誌推模型歷史的增量快取。
  *
  * 每次模型呼叫都從日誌推一次歷史時，整份重算（{@link deriveConversation}）的成本跟日誌長度成正比。這裡把推過的留著：
  * 同一份日誌只往後長，新的事件接著餵進 {@link ReplayFold}，推出來的那一串只往後接。事件怎麼變成訊息只有 `ReplayFold` 一份；

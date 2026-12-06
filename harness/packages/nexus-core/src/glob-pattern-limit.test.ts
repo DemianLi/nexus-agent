@@ -213,7 +213,6 @@ interface ChildRun {
  *
  * @param rootDir - `FilesystemBackend` 的根。
  * @param pattern - 送進 `glob` 的 pattern。
- * @returns 結束碼、訊號與輸出。
  */
 function runChild(rootDir: string, pattern: string): Promise<ChildRun> {
   const moduleUrl = new URL('./glob-pattern-limit.ts', import.meta.url).href;

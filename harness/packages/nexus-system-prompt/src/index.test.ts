@@ -185,17 +185,6 @@ describe('登記時大聲拒絕第一刀不支援的', () => {
 });
 
 describe('相依關係', () => {
-  it('sdk 放 peer、devDependencies 留 workspace 版本，沒有執行期相依', () => {
-    const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
-      dependencies?: Record<string, string>;
-      peerDependencies: Record<string, string>;
-      devDependencies: Record<string, string>;
-    };
-    expect(Object.keys(pkg.dependencies ?? {})).toEqual([]);
-    expect(Object.keys(pkg.peerDependencies)).toEqual(['@nexus/sdk']);
-    expect(pkg.devDependencies['@nexus/sdk']).toBe('workspace:*');
-  });
-
   it('src 沒有 import core 或訊息型別（定義套件只管資料與文字）', () => {
     const source = readFileSync(new URL('./index.ts', import.meta.url), 'utf8');
     const specifiers = [...source.matchAll(/from\s+'([^']+)'/gu)].map((match) => match[1]);

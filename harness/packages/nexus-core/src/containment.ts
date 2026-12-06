@@ -20,19 +20,15 @@
  * **调用失败但不终止当前轮次**」（`docs/subsystems/tools.zh.md:404`）。
  * 做成一個掛不掛隨人的 plugin 才是偏離。
  *
- * 這一版之前它確實住在 `@nexus/plugin-validation`，而那個 plugin **不在任何一份正式
- * 清單裡**——也就是說產品路徑上的每一個工具，今天拋錯都會殺掉整場 run
- * （[#159](https://github.com/DemianLi/nexus-agent/issues/159)）。搬到 fold 打底之後，
+ * 它由 fold 打底、不靠清單上的 plugin：產品路徑上的每一個工具拋錯都不會殺掉整場 run，
  * 「有沒有圍堵」不再是清單怎麼寫的事。plugin 那側的公開名字保留成 re-export。
  *
  * **一條命脈是 `isGraphBubbleUp`。** LangGraph 的中斷（`interrupt()`）是用拋例外實作的，
  * 一個不分辨的 `try/catch` 會把 HITL 的暫停整個吃掉——實測 `__interrupt__` 消失、
- * 換成一則假的 error ToolMessage，核准點就這樣無聲地不見了。那正好是
- * [#71](https://github.com/DemianLi/nexus-agent/pull/71) 釘住的那些行為。搬家之後圍堵
- * 第一次包住 root 與**每個 subagent** 的核准路徑，所以那條命脈在新位置重量過一次
- * （`harness/apps/harness/src/interrupt.test.ts`、`validation.test.ts`）。
+ * 換成一則假的 error ToolMessage，核准點就這樣無聲地不見了。圍堵包住 root 與**每個 subagent**
+ * 的核准路徑，那條命脈由 `harness/apps/harness/src/interrupt.test.ts`、`validation.test.ts` 守著。
  *
- * ## 超時被單獨認出來（[#162](https://github.com/DemianLi/nexus-agent/issues/162)）
+ * ## 超時被單獨認出來
  *
  * 一則「執行失敗：The operation was aborted due to timeout」跟一則「執行失敗：連不上」
  * 對模型是同一種東西。dsh 不是這樣：它把超時做成一個帶碼的結果，訊息說得出等了多久
@@ -50,9 +46,7 @@
  * **`TOOL_TIMEOUT` 這個碼有在發，目的地是會話日誌。** dsh 把用途寫在原始碼裡：讓 retry／
  * sandbox plugin 與 replay 路由用，那三個用途我們今天仍然沒有。這個碼去的是另一個地方：
  * {@link classifyThrownToolError} 標出來的碼，經 `settle` 寫進會話日誌那顆 `tool/result`
- * 的 `error`（[#270](https://github.com/DemianLi/nexus-agent/pull/270) 起）。**2026-09-19
- * 更正**：這一段原本寫「刻意不發」，那是 [#176](https://github.com/DemianLi/nexus-agent/pull/176)
- * 當時的事實，#270 之後就過期了。
+ * 的 `error`。
  *
  * **`tool()` 的「放生」也不修，明著登記。** abort 當下它 reject 外層 promise、把 `func`
  * 留在背景跑完（`@langchain/core` `dist/tools/index.js:290-301`；#148 實測預算 120ms、
@@ -60,7 +54,7 @@
  * 差在**載體不在紀律**：`AbortSignal` 沒有 quiescence 這個原語，要模擬得自己接一層靜止
  * 追蹤。不模擬。
  *
- * ## 工具事件也在這一層記（[#264](https://github.com/DemianLi/nexus-agent/issues/264)）
+ * ## 工具事件也在這一層記
  *
  * `tool/call` 在進任何一層之前記，`tool/result` 在落定之後記。**只有這一層兩樣都看得到**：
  * 內層拋出來的原始錯誤（超時、取消、參數不合）只在這裡的 `catch` 裡還是錯誤，出了這一層
@@ -73,7 +67,7 @@
  * `prepare` 之前記），所以被閘門擋掉的呼叫一樣有一對。形狀與偏離見 `session-log.ts` 的
  * `SessionEventMap`。
  *
- * **`tool/result` 帶模型收到的那則訊息**（[#305](https://github.com/DemianLi/nexus-agent/issues/305)）：
+ * **`tool/result` 帶模型收到的那則訊息**：
  * 內層每一層換過的都在這裡看得到，所以它就是回給外層的那一則。**外層只剩基座那幾顆**，其中
  * `FilesystemMiddleware` 會把過大的結果換成預覽，這一層看不到——那條偏離寫在 `tool/result` 那裡。
  */
@@ -122,9 +116,6 @@ export const CONTAINMENT_MIDDLEWARE_NAME = 'nexusToolFailureContainment';
  * 那個外洩形狀掉頭往內指。參數本來就在同一輪的 AI 訊息裡，模型看得到，複誦一次
  * 只是多一份、不是多一個資訊。
  *
- * @param toolName - 失敗的那顆工具。
- * @param error - 它拋出來的東西。
- * @returns 給模型看的那一句。
  */
 export function formatToolFailure(toolName: string, error: unknown): string {
   let root = error;
@@ -195,9 +186,8 @@ const TIMER_EARLY_FIRE_TOLERANCE_MS = 1;
 /**
  * 工具等太久時給模型的那句話。
  *
- * **主詞是「等了多久」，不是「預算是多少」，而那是量出來的選擇。** 卡片
- * （[#162](https://github.com/DemianLi/nexus-agent/issues/162)）的驗收句要求文字裡有預算
- * 數字；探針量到那個數字**可以是錯的**：一顆宣告 5000ms 的工具，在呼叫端另外給了 120ms
+ * **主詞是「等了多久」，不是「預算是多少」，而那是量出來的選擇。** 探針量到預算
+ * 數字**可以是錯的**：一顆宣告 5000ms 的工具，在呼叫端另外給了 120ms
  * 預算時，`catch` 一樣收到 `TimeoutError`，而 `defaultConfig.timeout` 讀出來仍是 5000
  * ——先響的是 120 那顆。**實際等了多久則永遠是真的**，不管是誰的計時器先響。
  *
@@ -214,7 +204,6 @@ const TIMER_EARLY_FIRE_TOLERANCE_MS = 1;
  * @param toolName - 超時的那顆工具。
  * @param elapsedMs - 從進入這一層到拋出來之間過了多久。
  * @param budgetMs - 這顆工具自己宣告的預算，沒宣告就是 `undefined`。
- * @returns 給模型看的那一句。
  */
 export function formatToolTimeout(toolName: string, elapsedMs: number, budgetMs?: number): string {
   const overBudget =
@@ -228,7 +217,6 @@ export function formatToolTimeout(toolName: string, elapsedMs: number, budgetMs?
  * 這次呼叫的工具名，判法見 {@link toolNameOfCall}。
  *
  * @param request - 這次呼叫的請求形狀（`wrappedRequestOf`），或 `wrapToolCall` 收到的請求。
- * @returns 工具名。
  */
 export function resolveToolName(request: {
   readonly tool?: { readonly name?: unknown };
@@ -273,7 +261,7 @@ export function classifyThrownToolError(error: unknown): ToolErrorInfo | undefin
 export interface ToolEventSessions {
   forCall(config: unknown): SessionLookup;
   /**
-   * 登記這次呼叫可能派出子代理，見 `SessionRegistrationPoint.expectSpawn`（#1023）。**選填**：只給 `forCall` 的替身照舊
+   * 登記這次呼叫可能派出子代理，見 `SessionRegistrationPoint.expectSpawn`。**選填**：只給 `forCall` 的替身照舊
    * 記工具事件，只是不寫子代理目錄。產品組裝傳的是 `registry.sessions`，一定有。
    */
   expectSpawn?(runId: string, link: SpawnLink): () => void;
@@ -299,7 +287,7 @@ type SettleToolCall = (
 /** {@link recordToolCall} 交回來的兩件事。 */
 interface RecordedToolCall {
   readonly settle: SettleToolCall;
-  /** 退掉「可能派出子代理」的登記（#1023）與接回時補記的登記。呼叫落定之後一定要叫，拋錯與中斷也是。 */
+  /** 退掉「可能派出子代理」的登記與接回時補記的登記。呼叫落定之後一定要叫，拋錯與中斷也是。 */
   readonly release: () => void;
 }
 
@@ -307,9 +295,6 @@ interface RecordedToolCall {
  * `tool/result` 被拒之後補的那一顆：最小的錯誤結果，形狀同續接時補的（`interrupted-turn.ts`）與 dsh `repair.ts` 那顆。
  * 這顆也寫不進去，兩個錯一起拋（同 dsh `agent.ts:353`）；寫進去了就交回，由呼叫的人拋原錯。
  *
- * @param log - 這次呼叫的日誌。
- * @param callId - 配對的呼叫。
- * @param name - 工具名（給補的那則訊息）。
  * @param rejected - 原本那顆被拒時拋的錯。
  */
 function recordUnknownOutcome(
@@ -340,14 +325,14 @@ function recordUnknownOutcome(
  * **這次不記的時候回 `undefined`，而且是整對不記**：沒接會話、認不出屬於哪一份
  * （`forCall` 不是 `ok`）、或沒有 `callId`（配不起來）。只寫得進結果那一半的話，日誌上會有一顆找不到呼叫的結果。
  *
- * **記下了就順手登記「這次呼叫可能派出子代理」**（#1023）：鑰匙是這次呼叫自己的命名空間（`spawnedSubagentRunId`），
+ * **記下了就順手登記「這次呼叫可能派出子代理」**：鑰匙是這次呼叫自己的命名空間（`spawnedSubagentRunId`），
  * 子代理那一側算出來的 `runId` 就是它，所以不必認工具名——不是 `task` 的呼叫不會有子日誌以它出生，登記到退掉為止都用不到。
  * 只在 `tool/call` 記成之後登記：目錄一定落在它配對的那顆呼叫後面。
  *
  * **跟著結果塞進對話的訊息接在 `tool/result` 後面各記一顆 `user/message`**，同它們在對話裡的位置
  * （見 `session-log.ts`）。結果那顆沒寫成就一顆都不記：沒有結果的注入在推歷史時接不到任何地方。
  *
- * ## 記不進去，這一步失敗（[#1665](https://github.com/DemianLi/nexus-agent/issues/1665)）
+ * ## 記不進去，這一步失敗
  *
  * 這三種都進模型歷史，照 dsh 不吞（`packages/core/agent-loop/src/tool-calls.ts:156`、`:168`，`687f282e`）。會讓它們拋的是
  * 日誌那一關拒收（#1526 的有損值、#1661 的深度上限）：
@@ -455,7 +440,7 @@ function recordToolCall(
  * **中斷不是落定。** 核准閘門的 `interrupt()` 從這裡往外拋，那次呼叫只留下一顆 `tool/call`；
  * resume 之後它以同一個 `callId` 再進來一次，再記一對。見 `session-log.ts` 的 `tool/call`。
  *
- * ## 順便派發 `tools/result`（[#1248](https://github.com/DemianLi/nexus-agent/issues/1248)）
+ * ## 順便派發 `tools/result`
  *
  * 給了 `events` 就在**記 `tool/result` 之前**派發 `tools/result`（同 dsh：`notifyResult` 先於迴圈的 `appendToolResult`）。
  * 成功回來的、內層回的錯誤訊息、這一層接住拋錯翻出來的訊息，都走同一個出口；不管有沒有接會話、記不記得進去都派發。
@@ -482,11 +467,11 @@ export function createContainmentMiddleware(
     const waited = waitedSince({ configurable: request.runtime?.configurable });
     // 解不開的那幾顆讓 `tool/call.arguments` 記原字串（記號在那則 AI 訊息上，`invalid-tool-args.ts`）。
     const raw = rawArgumentsOf(request, sessions);
-    // `tool/call` 寫不進去從這裡拋，本體不跑（#1665）。
+    // `tool/call` 寫不進去從這裡拋，本體不跑。
     const recorded = recordToolCall(sessions, request, raw);
     const settle = recorded?.settle;
     try {
-      // **只有本體那一段在接錯的 try 裡**：`settle` 寫日誌拋的錯（#1665）要走出這一層，不能被翻成錯誤訊息。
+      // **只有本體那一段在接錯的 try 裡**：`settle` 寫日誌拋的錯要走出這一層，不能被翻成錯誤訊息。
       let ran;
       try {
         // 槽在這一層開：產生者（backend 那層的 Proxy、讀檔的 middleware）都在內層，
@@ -537,7 +522,7 @@ export function createContainmentMiddleware(
       // 日誌記的是上面那一則（帶 `name`）；交給基座的這一則，`returnDirect` 工具沒標記就拿掉 `name`（見 `turn-conclusion.ts`）。
       return settleTurnConclusion(request, result, concluded, sessions);
     } finally {
-      // 子代理出生在 `next()` 裡；落定之後（拋錯、中斷也是）就不會再有以這次呼叫出生的，退掉登記（#1023）。
+      // 子代理出生在 `next()` 裡；落定之後（拋錯、中斷也是）就不會再有以這次呼叫出生的，退掉登記。
       recorded?.release();
     }
   });

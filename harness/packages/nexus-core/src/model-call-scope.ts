@@ -1,6 +1,5 @@
 /**
- * **一次模型呼叫的識別，以及怎麼把它傳到每一個寫入點**
- * （[#1021](https://github.com/DemianLi/nexus-agent/issues/1021)）。
+ * **一次模型呼叫的識別，以及怎麼把它傳到每一個寫入點**。
  *
  * ## 識別就是 `model/start` 的 `seq`
  *
@@ -31,7 +30,7 @@
  * `seq` 是某一份日誌裡的號碼，拿到別份日誌上只會指到不相干的事件。root 與子代理各有日誌，一個寫入點若解析出別份，
  * 寧可不附也不附錯。
  *
- * ## `model/start` 等到第一個要它的地方才寫（[#2416](https://github.com/DemianLi/nexus-agent/issues/2416)）
+ * ## `model/start` 等到第一個要它的地方才寫
  *
  * 請求快照（`request/system`、`request/header`）要排在 `model/start` 之前，而快照要等模型被叫的那一刻才拿得到
  * （{@link ./request-snapshot.ts}）。所以起訖紀錄器一進來只開範圍（{@link openModelCall}），`model/start` 由下面三者中最先到的寫：
@@ -102,7 +101,7 @@ interface CallScope {
   readonly log: SessionLog;
   /** 這次呼叫的 `model/start` 的 `seq`；`undefined` ＝ 還沒寫。 */
   modelCall: number | undefined;
-  /** 最近那次請求的用量格（#1022）。`undefined` ＝ 還沒有請求開跑。 */
+  /** 最近那次請求的用量格。`undefined` ＝ 還沒有請求開跑。 */
   attempt: AttemptCell | undefined;
   /** 最近那次請求已吐出的回覆片段。`undefined` ＝ 殼沒有開過。 */
   partial: PartialCell | undefined;
@@ -168,7 +167,6 @@ function handleOf(scope: CallScope): ModelCallHandle {
 /**
  * 開一次模型呼叫的範圍，`model/start` 先不寫，見檔頭。外層放的格子在這一刻抓住。
  *
- * @param log - 這次呼叫寫進的日誌。
  * @param writeStart - 寫 `model/start`、交回 `seq`。
  */
 export function openModelCall(log: SessionLog, writeStart: () => number): OpenedModelCall {
@@ -233,7 +231,7 @@ export function noteModelCallReplied(log: SessionLog, modelCall: number): void {
 
 /**
  * adapter 在**每次請求開跑**時呼叫（`fetch` 層，每次請求開跑的那一刻），換來一個回報函式：請求的串流裡
- * 看到供應商的用量就用它回報（[#1022](https://github.com/DemianLi/nexus-agent/issues/1022)）。
+ * 看到供應商的用量就用它回報。
  *
  * ## 為什麼是 adapter 回報，不是記錄器自己讀
  *

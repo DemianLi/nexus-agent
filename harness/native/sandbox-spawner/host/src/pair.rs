@@ -1,4 +1,4 @@
-//! 橋在組合行程那一端（#2583）：收連線、驗葉子的身分、記兩個方向還在跑的呼叫、背壓、收線。協定見 [`crate::pair_protocol`]。
+//! 橋在組合行程那一端：收連線、驗葉子的身分、記兩個方向還在跑的呼叫、背壓、收線。協定見 [`crate::pair_protocol`]。
 //!
 //! 不自己跑事件迴圈：擁有它的一方把 [`Pair::poll_fds`] 放進 poll、照 [`Pair::deadline`] 設時限，醒來就叫 [`Pair::step`] 拿上一次 `step` 之後累積的事
 //! （[`PairEvent`]）。時間由呼叫的一方傳進來。[`Pair::set_leaf`] 與送出的幾個方法造成的事（斷線、收下等著的連線）也是下一次 `step` 才交出來，
@@ -47,7 +47,6 @@ const MAX_CLOSING: usize = MAX_PENDING;
 /// 自己發的呼叫沒有成功的原因。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Failure {
-    /// 葉子回了錯。
     Error(CallError),
     /// 還沒回連線就斷了。
     PeerGone,
@@ -359,12 +358,10 @@ impl Pair {
         self.conn.as_ref().is_some_and(Conn::paused)
     }
 
-    /// 排著沒寫出去的位元組數。
     pub fn queued(&self) -> usize {
         self.conn.as_ref().map_or(0, |conn| conn.chan.queued())
     }
 
-    /// 要 poll 的 fd。
     pub fn poll_fds(&self, fds: &mut Vec<libc::pollfd>) {
         if self.accept_after.is_none() {
             fds.push(pollfd(self.listener.as_raw_fd(), libc::POLLIN));

@@ -1,5 +1,5 @@
 /**
- * 插話的載體（[#710](https://github.com/DemianLi/nexus-agent/issues/710)）：兩個掛點各自的判斷。真組裝上「下一次模型呼叫看得到、
+ * 插話的載體：兩個掛點各自的判斷。真組裝上「下一次模型呼叫看得到、
  * 同一輪再叫一次模型」的驗收在 `harness/apps/harness/src/steer.test.ts`。
  */
 
@@ -23,7 +23,7 @@ function inbox(pending: string[]) {
   const calls = { claim: 0, finish: 0, closed: false };
   const take = () => pending.splice(0).map((text) => new HumanMessage(text));
   const handle: StepInbox = {
-    // 領走與關窗都在呼叫的那一刻同步做完，回的 Promise 只是交付（#713）。
+    // 領走與關窗都在呼叫的那一刻同步做完，回的 Promise 只是交付。
     claim: () => {
       calls.claim += 1;
       return Promise.resolve(take());

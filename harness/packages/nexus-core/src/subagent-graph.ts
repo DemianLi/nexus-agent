@@ -3,11 +3,11 @@
  *
  * ## 為什麼要有這個出口
  *
- * 背景續行的子代理要能在 `task` 那一次呼叫之外一輪一輪地跑（[#737](https://github.com/DemianLi/nexus-agent/issues/737)），
+ * 背景續行的子代理要能在 `task` 那一次呼叫之外一輪一輪地跑，
  * 基座表達不出來：`createTaskTool` 把編好的圖關在閉包裡，`createSubAgent` 沒有 checkpointer 參數
  * （`deepagents@1.13.1`，`dist/langsmith-zm0ILQsV.js:3399-3413`），而把編好的 `runnable` 交給基座又拿不到 fold 注進規格的那一整疊
  * ——基座對帶 `runnable` 的規格只取 `runnable`（同檔 `:3448-3449`），runnable 要在 plugin 的 `apply` 裡編好，那時 fold 的
- * middleware 還不存在（[#738](https://github.com/DemianLi/nexus-agent/issues/738) 第 1 項，實測）。所以退到最接近的：
+ * middleware 還不存在。所以退到最接近的：
  * **一次性照舊走基座的 `task`，背景另外用同一份規格自己呼叫 `createAgent`**。
  *
  * ## 自編路徑不會自動有的東西，要在這裡補
@@ -17,10 +17,10 @@
  * 按名字併進去。自編路徑不經那一步，所以：
  *
  * - **檔案系統那顆一定要帶 `permissions`**（基座傳的是 `input.permissions ?? permissions`）。漏傳的話全域的 `deny('/secret/**')`
- *   在背景圖上消失，`/secret/b.txt` 寫得進去（#738 第 2 項，實測）。
+ *   在背景圖上消失，`/secret/b.txt` 寫得進去。
  * - **摘要器被 fold 打底的那顆同名換掉**，不會兩顆並存。
- * - 大結果外溢（[#719](https://github.com/DemianLi/nexus-agent/issues/719)）是檔案系統那顆帶的，所以補了它就有。
- * - **插話載體**（[#858](https://github.com/DemianLi/nexus-agent/issues/858)）：`createStepInboxMiddleware('background')`，讓 `send_message`
+ * - 大結果外溢是檔案系統那顆帶的，所以補了它就有。
+ * - **插話載體**：`createStepInboxMiddleware('background')`，讓 `send_message`
  *   給正在跑的子代理在下一步領走。基座的一次性子代理沒有這顆（root 的載體不折進子代理）；它不加工具也不動系統提示，
  *   所以不影響上面那條漂移絆索。
  *
@@ -82,23 +82,23 @@ export interface SubagentGraphOptions {
   /** 存檔點。`langgraph` 下**沒有它就沒有「第二輪看得到第一輪」**——這個出口存在的理由，缺了編圖時拋。`native` 下不用（見 {@link loop}）。 */
   readonly checkpointer?: NonNullable<AgentCheckpointer>;
   /**
-   * 這張圖改用的模型（[#876](https://github.com/DemianLi/nexus-agent/issues/876)），**勝過規格自己帶的與組裝點的**。
+   * 這張圖改用的模型，**勝過規格自己帶的與組裝點的**。
    * 省略＝同今天（規格的，沒有就用組裝點的）。呼叫端每張圖各給各的實例：重試與逾時的包裝是每個實例一份，共用會讓兩張圖悄悄混在一起。
    */
   readonly model?: SubAgent['model'];
   /**
-   * 這張圖要不要跟隨會話選擇（[#328](https://github.com/DemianLi/nexus-agent/issues/328) 第 3 項）。省略＝只有沒指定 {@link model} 時才跟。
+   * 這張圖要不要跟隨會話選擇。省略＝只有沒指定 {@link model} 時才跟。
    * 給 `false`＝一律不跟：背景子代理的模型在委派那一刻就定了（路由由呼叫端算好，經 {@link model} 或沿用預設實例傳進來），之後使用者
    * 換模型不影響已經派出去的——照 dsh，子代理建立時取父代理當下的選擇、之後固定。
    */
   readonly follow?: boolean;
   /**
-   * 這張圖的核准閘門（[#328](https://github.com/DemianLi/nexus-agent/issues/328) 第 1 項）：換掉規格裡同名的那一顆（fold 放進去的是前景用的，
+   * 這張圖的核准閘門：換掉規格裡同名的那一顆（fold 放進去的是前景用的，
    * 跟 root 同一顆、會把中斷冒到人面前）。背景子代理背後沒有人，呼叫端傳 {@link ./fold.ts | createBackgroundApprovalGate}。**省略＝規格自己的那顆**。
    */
   readonly approvalGate?: AgentMiddleware;
   /**
-   * 這張圖的核准政策句（[#1986](https://github.com/DemianLi/nexus-agent/issues/1986)）：同上，換掉規格裡同名的那一顆。句子要跟
+   * 這張圖的核准政策句：同上，換掉規格裡同名的那一顆。句子要跟
    * {@link approvalGate} 用同一組事實推，所以背景子代理也要換：呼叫端傳管道固定 `policy-never` 的那一顆。**省略＝規格自己的那顆**。
    */
   readonly approvalPolicyPrompt?: AgentMiddleware;
@@ -121,7 +121,6 @@ export interface SubagentGraphOptions {
  *
  * @param defaults - 基座替子代理補的那疊預設。
  * @param custom - 規格自己帶的（fold 打底的整疊都在裡面）。
- * @returns 合併後的疊。
  */
 export function mergeMiddlewareByName(
   defaults: readonly AgentMiddleware[],
@@ -134,7 +133,6 @@ export function mergeMiddlewareByName(
  * 把一個子代理規格編成一張圖：`langgraph` 帶存檔點，`native` 是 native agent。
  *
  * @param params - fold 交出的參數（用到規格清單、模型、backend、全域 deny 規則）。
- * @param name - 子代理名。
  * @param options - `langgraph` 的存檔點、loop，以及選填的模型覆寫。
  * @returns 一張圖；用 `configurable.thread_id` 分輪，同一個 thread id 的下一輪看得到上一輪（`native` 下要同一個實例）。
  * @throws 沒有這個子代理；規格是編好的 `runnable`、帶 `interruptOn`／`responseFormat`；缺工具、模型或 backend；`langgraph` 下沒給 checkpointer。
@@ -172,7 +170,7 @@ export function compileSubagentGraph(
     throw new Error(`子代理 "${name}" 沒有 backend，檔案系統 middleware 建不起來`);
 
   // 預設疊與一次性子代理共用同一個函式（`subagentDefaultMiddleware`）：檔案系統那顆帶的 `permissions`
-  // 是 `spec.permissions ?? 全域`，漏傳的話全域的 deny 在背景圖上消失（#738 第 2 項，實測）。
+  // 是 `spec.permissions ?? 全域`，漏傳的話全域的 deny 在背景圖上消失。
   const defaults = [
     ...subagentDefaultMiddleware(declarative, {
       backend,
@@ -186,7 +184,7 @@ export function compileSubagentGraph(
       }),
       ...(params.contextWindowOf !== undefined && { contextWindowOf: params.contextWindowOf }),
     }),
-    // 背景版插話載體（#858）：host 經 `configurable` 交 handle 進來才有作用，沒交就什麼都不做。
+    // 背景版插話載體：host 經 `configurable` 交 handle 進來才有作用，沒交就什麼都不做。
     createStepInboxMiddleware('background'),
   ];
 

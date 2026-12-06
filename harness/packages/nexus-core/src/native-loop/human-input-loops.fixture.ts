@@ -29,8 +29,6 @@ export interface LoopEvent {
 /**
  * 問人：讀得到服務就 await 它，否則 LangGraph 的 `interrupt()`。
  * @param config - 工具拿到的 config。
- * @param value - 問題的酬載。
- * @returns 答覆。
  */
 export async function askHuman(config: unknown, value: unknown): Promise<unknown> {
   const service = humanInputOf(config);
@@ -49,10 +47,7 @@ export interface LoopRun {
 
 /**
  * @param loop - 哪一種 loop。
- * @param tools - 註冊的工具。
- * @param model - 模型回應。
  * @param config - 另外帶進每次 `streamEvents` 的 config（例：`maxConcurrency`）。
- * @returns 跑法。
  */
 export async function loopRun(
   loop: Loop,
@@ -105,7 +100,7 @@ interface Projections {
 
 /**
  * 工具一發 `tool-error`，`langgraph` 那條的投影就 reject 那顆的 `output`，沒人讀就成了未處理的 rejection。標成已處理，同
- * `harness/apps/harness/src/thread-pump.ts` 的 `markProjectionsHandled`（[#346](https://github.com/DemianLi/nexus-agent/issues/346)）。
+ * `harness/apps/harness/src/thread-pump.ts` 的 `markProjectionsHandled`。
  * @param run - `streamEvents` 交出的 run。
  */
 function markToolCallsHandled(run: Projections): void {
@@ -117,7 +112,6 @@ function markToolCallsHandled(run: Projections): void {
 }
 
 /**
- * @param events - 一段事件。
  * @returns 這一段交出的中斷 id（root 那一層），照出現的先後、去重。
  */
 export function interruptIds(events: readonly LoopEvent[]): string[] {

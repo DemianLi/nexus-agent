@@ -21,7 +21,7 @@
  * - `configurable` 抄進 metadata 的只有固定幾個鍵（`@langchain/langgraph@1.4.12` 的
  *   `propagateConfigurableToMetadata`），一個 `AbortSignal` 不會外漏進 checkpoint。
  * - deepagents 叫子代理時把 `configurable` 原樣展開（`task` 工具的 `subagentConfig`），所以**中止往下
- *   傳是免費的**：子代理那張圖的同兩顆 middleware 讀到的是同一個訊號（#265 的 Q10）。
+ *   傳是免費的**：子代理那張圖的同兩顆 middleware 讀到的是同一個訊號。
  *
  * ## 為什麼是兩顆
  *
@@ -58,7 +58,7 @@
  *   `harness/apps/harness` 的 pump 事後寫回對話。
  *
  * **工具本體讀得到這一輪的訊號**：從它拿到的 config 用 {@link turnCancelSignalOf} 讀。讀了、把它交給自己的 I/O 的工具，按停止
- * 就提早結束——今天是 `@nexus/plugin-mcp` 的工具呼叫與資源讀取，server 收到 `notifications/cancelled`（#1985）。**沒讀的工具
+ * 就提早結束——今天是 `@nexus/plugin-mcp` 的工具呼叫與資源讀取，server 收到 `notifications/cancelled`。**沒讀的工具
  * 照舊跑到完，副作用照樣發生**，這裡只是等它落定。訊號只能這樣讀、不能放進交給工具的 config 的 `signal`：`@langchain/core`
  * 物件 schema 的 `tool()` 拿那個 `signal` 跟本體競速，舉起來就當場 reject、把本體丟在背景，後果同上面「載體退到哪裡」。
  * 工具自己往下交給 I/O 時可以放進 `signal`（例：`@nexus/plugin-mcp` 的 `withTurnSignal`）。
@@ -118,8 +118,7 @@ export const TOOL_ABORTED_BEFORE_DISPATCH_TEXT =
   TOOL_ERROR_PREFIX + TOOL_ABORTED_BEFORE_DISPATCH_REASON;
 
 /**
- * 被中止時模型講到一半的那一則回覆，在 `additional_kwargs` 上的記號，值是 `true`
- * （[#265](https://github.com/DemianLi/nexus-agent/issues/265) 的 Q11）。
+ * 被中止時模型講到一半的那一則回覆，在 `additional_kwargs` 上的記號，值是 `true`。
  *
  * 寫它的是 `harness/apps/harness` 的 pump（見檔頭「兩處偏離」第二條）。有了它，那一則在對話狀態裡分得出
  * 「被打斷」與「講完了」——dsh 那側是 `assistant/message` 的 `interrupted: true`。
@@ -252,7 +251,6 @@ function signalOfRequest(request: unknown): AbortSignal | undefined {
 /**
  * 這次工具呼叫的中止訊號是不是已經舉起來了。
  *
- * @param call - 這次工具呼叫。
  * @returns 已中止就是 `true`；這一輪沒有人放訊號也是 `false`。
  */
 export function toolCallAborted(call: Pick<ToolCallSite, 'configurable'>): boolean {
@@ -260,8 +258,7 @@ export function toolCallAborted(call: Pick<ToolCallSite, 'configurable'>): boole
 }
 
 /**
- * 這次模型呼叫所屬的那一輪，中止訊號是不是已經舉起來了——給起訖與用量的紀錄器判斷「沒有正常回來」是被切斷還是拋錯
- * （[#1022](https://github.com/DemianLi/nexus-agent/issues/1022)）。
+ * 這次模型呼叫所屬的那一輪，中止訊號是不是已經舉起來了——給起訖與用量的紀錄器判斷「沒有正常回來」是被切斷還是拋錯。
  *
  * 判準是訊號，不是錯誤長什麼樣：被切斷的那次拋什麼要看供應商與抽法（見 {@link createTurnCancelModelSignal}）。
  *
@@ -276,7 +273,6 @@ export function modelCallAborted(request: unknown): boolean {
  * 子代理被中止時 {@link stopHere} 回的那則空訊息：帶中斷記號、沒有字、沒有呼叫。它不是模型的回覆，是合成來讓子代理的圖
  * 收尾的——起訖與用量的紀錄器都要認得它，把那次呼叫記成被中止，而不是正常回覆。
  *
- * @param message - 模型呼叫回來的東西。
  * @returns 是不是那則合成的收尾。
  */
 export function isSyntheticStopReply(message: AIMessage): boolean {
@@ -293,7 +289,6 @@ export function isSyntheticStopReply(message: AIMessage): boolean {
  * 外層的 guard 用它。耐久檢查點排空之後再問一次中止時回的那則經 `tools/execute` 造出來，跟它逐位元組相同
  * （{@link ./session-checkpoint-policy.ts}）。
  *
- * @param call - 這次工具呼叫。
  * @returns 標成錯誤、帶 `AbortError` 碼的那則工具結果。
  */
 export function abortedBeforeDispatch(call: Pick<ToolCallSite, 'callId' | 'name'>): ToolMessage {
@@ -324,7 +319,7 @@ export const turnCancelToolStep: ToolCallStep = async (call, next) => {
     result = await next();
   } catch (error) {
     // 保險：子代理那一層照說不拋（見 `stopHere`），但被中止的原因若還是從工具裡冒出來，
-    // 那是一次被中止的呼叫，不是工具壞了（#265 的 Q10）。其餘照拋，讓圍堵照它的規則分類。
+    // 那是一次被中止的呼叫，不是工具壞了。其餘照拋，讓圍堵照它的規則分類。
     if (signal.aborted && isTurnCancelled(error)) {
       return aborted(TOOL_ABORTED_REASON, TOOL_ABORTED);
     }
@@ -344,15 +339,13 @@ export const turnCancelToolStep: ToolCallStep = async (call, next) => {
  * 外層那顆的模型那一半：已中止或會話已封存就不往內交，中止先判。root 拋 {@link TurnCancelledError}／{@link TurnBlockedError}，
  * 子代理回一則空的 AI 訊息（見 {@link stopHere}、`blockHere`）。
  *
- * @param request - 這次模型請求。
- * @param next - 往內一層。
  * @returns 內層的結果，或子代理那則空訊息。
  */
 const turnCancelModelStep: ModelCallStep = async (request, next) => {
   // 中止之後的下一次模型呼叫就是「這一步之後」：擋在這裡，圖停在剛落定的那批工具結果後面，
   // 對話狀態一致（AI 帶 tool_calls、每一顆都配到結果）。
   if (signalOfRequest(request)?.aborted) return stopHere(request);
-  // 準入閘門（#633，封存的會話）：中止先判，蓋過閘門——那一輪是被中止，不是被擋下。
+  // 準入閘門：中止先判，蓋過閘門——那一輪是被中止，不是被擋下。
   if (archiveGateOf({ configurable: requestConfigurable(request) })?.() === true) {
     return blockHere(request);
   }
@@ -406,13 +399,11 @@ export function createTurnCancelModelSignal(): AgentMiddleware {
  * 內層那顆的那一步：綁中止訊號，往內拋的錯一律先記成模型呼叫的失敗再拋。被切斷時 root 拋 {@link TurnCancelledError}
  * （cause 是原錯），子代理回一則空的 AI 訊息。一步內仍包 LangChain 的 `RunnableBinding`，TODO([#2363](https://github.com/DemianLi/nexus-agent/issues/2363))。
  *
- * @param request - 這次模型請求。
- * @param nextHandler - 往內一層。
  * @returns 內層的結果，或子代理那則空訊息。
  */
 const turnCancelModelSignalStep: ModelCallStep = async (rawRequest, nextHandler) => {
   const request = rawRequest as { readonly model?: unknown };
-  // **第二個職責（#1778）：handler 拋出來的錯一定是模型呼叫的錯，在這裡記下來**，失敗分類器才敢套「只看結構」的連線規則。
+  // **第二個職責：handler 拋出來的錯一定是模型呼叫的錯，在這裡記下來**，失敗分類器才敢套「只看結構」的連線規則。
   // 這一顆是我們交出去那串的最內層，所有 plugin 的 `wrapModelCall` 都在它外面，插件自己拋的錯（MCP 連不上…）經過不了這一行、不會被標。
   // 標在 handler 一拋出來的當下，下面「被切斷」的判斷與兩條早退都看得到同一顆已標過的錯。見 {@link ./model-call-failure.ts}。
   const handler: typeof nextHandler = async (next) => {

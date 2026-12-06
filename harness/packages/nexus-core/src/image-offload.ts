@@ -1,5 +1,5 @@
 /**
- * 圖片額度與 `image/offload`（[#1270](https://github.com/DemianLi/nexus-agent/issues/1270)，#732 第 8 項）。
+ * 圖片額度與 `image/offload`。
  *
  * 看圖模型一次請求收得下的圖有限（`meta/llama-3.2-90b-vision-instruct` 的窗口只有 32,768 token，一張圖約 3,166 token）。圖一多，請求就超過
  * 端點收得下的量而失敗，而沒有任何東西會把舊圖讓出位子。這一支照 dsh 補上：**超額時記一筆 `image/offload`，把最舊的幾張換成佔位字，之後每一次
@@ -104,7 +104,6 @@ export function imageOriginOf(message: BaseMessage): number | undefined {
 /**
  * 替含圖片區塊的訊息蓋上來源記號。**就地改**：呼叫端剛建出這則訊息、還沒有別人拿著它。沒有圖片區塊時什麼都不做，所以沒有圖的訊息與以前逐位元組相同。
  *
- * @returns 同一則訊息，方便串著用。
  */
 export function stampImageOrigin<M extends BaseMessage>(message: M, seq: number): M {
   if (!hasImageBlock(message)) return message;

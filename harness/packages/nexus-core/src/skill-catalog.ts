@@ -1,5 +1,5 @@
 /**
- * 技能的調用策略與掃描（[#1574](https://github.com/DemianLi/nexus-agent/issues/1574) 刀 1）。
+ * 技能的調用策略與掃描。
  *
  * ## 為什麼要自己解析
  *
@@ -367,10 +367,10 @@ export interface SkillSourcesPlacement {
 }
 
 /**
- * 這條 thread 實際要掃的技能來源（[#1928](https://github.com/DemianLi/nexus-agent/issues/1928)）。
+ * 這條 thread 實際要掃的技能來源。
  *
- * 來源寫的是工作區裡的路徑（出廠 `/skills/`）。新 thread 有私有可寫根，工作區退成掛在共用區前綴底下的唯讀區
- * （[#1775](https://github.com/DemianLi/nexus-agent/issues/1775)），所以有共用區時，不在任何路由底下的來源一律接到共用區前綴底下：
+ * 來源寫的是工作區裡的路徑（出廠 `/skills/`）。新 thread 有私有可寫根，工作區退成掛在共用區前綴底下的唯讀區，
+ * 所以有共用區時，不在任何路由底下的來源一律接到共用區前綴底下：
  * 讀部署方放的技能，**不讀私有根**——模型寫進私有根的技能，不會變成人用 `/名字` 叫得出、也不會蓋掉部署方同名的那一份。
  * 已經在路由底下的（部署方明寫的 `/shared/skills/`、plugin 掛的路由）原樣留著。沒有共用區的 thread（舊 thread、CLI）原樣回。
  *
@@ -397,7 +397,7 @@ export function threadSkillSources(
 }
 
 /**
- * 一則訊息是不是人講的話——`/名字` 叫用只掃這種（[#1574](https://github.com/DemianLi/nexus-agent/issues/1574)）。
+ * 一則訊息是不是人講的話——`/名字` 叫用只掃這種。
  *
  * dsh 只掃 `source.kind === 'user'`（`tool-skill/src/index.ts:420-423`，`687f282e`），因為它每個生產者都帶來源。nexus 照
  * `message-source.ts` 的「缺席就是人」：圖上一輪開頭那句人話沒有來源，所以不能照搬「只認 `user`」，改成**排除**機器造的：
@@ -409,7 +409,6 @@ export function threadSkillSources(
  *
  * 不是 `HumanMessage` 一律 `false`。
  *
- * @param message - 要判的那一則。
  * @returns 是人講的話就 `true`。
  */
 export function isHumanSpeech(message: BaseMessage): boolean {
@@ -425,7 +424,6 @@ export function isHumanSpeech(message: BaseMessage): boolean {
  * 基底是 `SKILL.md` 所在的目錄（dsh 的 `resourceBase: { kind: 'directory', path: locator.directory }`，
  * `skill-filesystem/src/index.ts:220`）。
  *
- * @param skill - 掃到的那一份。
  * @returns 給模型看的整段 `<skill_content>`。
  */
 export function renderSkillInvocation(
@@ -474,7 +472,6 @@ function escapeText(value: string): string {
  * @param backend - 交給基座的那一個，實例或工廠都可以。
  * @param sources - 同交給基座的 `sources`。
  * @param onScan - 每次掃描完叫一次，`complete` 是這次掃描完不完整。
- * @returns 交給基座的工廠。
  */
 export function modelVisibleSkillsBackend(
   backend: AnyBackendProtocol | BackendFactory,

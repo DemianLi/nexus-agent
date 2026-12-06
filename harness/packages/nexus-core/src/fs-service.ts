@@ -1,5 +1,5 @@
 /**
- * `fs` 服務：**工具拿到工具實際讀寫的那一個 backend** 的地方（[#694](https://github.com/DemianLi/nexus-agent/issues/694)）。
+ * `fs` 服務：**工具拿到工具實際讀寫的那一個 backend** 的地方。
  *
  * dsh 只有一個 `fs` 服務（`packages/fs/fs/src/index.ts:89` 的 `super(ctx, 'fs')`，SHA `477b4f4`），
  * 檔案工具、`present` 與 `agent-instructions` 注入的都是同一個（`packages/fs/tool-fs/src/index.ts:22`、
@@ -13,8 +13,7 @@
  *
  * **為什麼表達不出來**：plugin 在 `apply` 裡看不到折後的
  * backend，它要等 `foldRegistry` 把路由與兜底那個折起來才算得出來；而 `services.provide()` 只能在 `apply`
- * 裡呼叫（`registry.ts` 的 `requireOrigin`）。（`@nexus/plugin-agent-instructions` 當年為同一件事退到
- * `useWithBackend`，#1474 起改成呼叫當下問這個服務，那條偏離已撤。）
+ * 裡呼叫（`registry.ts` 的 `requireOrigin`）。
  *
  * **退到什麼**：組裝點在 `apply` 裡先提供一格（{@link createFsService}），fold 折完把折出來的那一個填進去
  * （{@link settleFsService}）。消費者**在工具被叫時才讀** {@link FsService.backend}，所以排在提供者前面
@@ -41,7 +40,7 @@ export interface FsService {
    * 組裝點在 fold **之前**包上去、**不在工作區磁碟上**的路由前綴（會話歷史、工具結果暫存）。
    *
    * 為什麼組裝點要明著交出來：折出來的 backend 是巢狀的 `CompositeBackend`，最外層只露得出 plugin 掛的那幾格，
-   * 裡面那兩層的前綴在 private 欄位裡（[#951](https://github.com/DemianLi/nexus-agent/issues/951)）。
+   * 裡面那兩層的前綴在 private 欄位裡。
    *
    * **plugin 自己用 `backend.mount()` 掛的路由也在這裡**（[#1469](https://github.com/DemianLi/nexus-agent/issues/1469)，`@nexus/fs`
    * 1.1.0 起）：fold 填 backend 的同一處（{@link settleFsService}）把 `registry.backend.mounts()` 的前綴併進來，所以消費者
@@ -65,7 +64,7 @@ export interface FsService {
    *
    * 就是這次組裝的 host 服務 `workspaceRoot`（組裝點只在有圍堵時提供，`sandbox.ts` 的 `WORKSPACE_ROOT_SERVICE`），在 fold 填 backend 的同一處
    * 讀進來，跟 {@link hasWorkspace} 同一次算、同一條 thread。**逐條 thread**：每條 thread 的根由組裝點依「thread → 根」那支函式取得，
-   * 這個把手是這次組裝的那一格，不會出現「這條 thread 的 backend 配上別條的根」。以前它是 `@nexus/fs` 查找服務上行程級的一格（1.2.0）。
+   * 這個把手是這次組裝的那一格，不會出現「這條 thread 的 backend 配上別條的根」。
    * @returns 這次組裝的可寫根；還沒 fold 或這次組裝沒有圍堵是 `undefined`。
    */
   workspaceRoot(): string | undefined;
@@ -89,7 +88,7 @@ export interface FsService {
   skillSources(): readonly string[];
 }
 
-/** {@link settleFsService} 在 fold 當下算好、一起填進把手的事實（#1469）。 */
+/** {@link settleFsService} 在 fold 當下算好、一起填進把手的事實。 */
 export interface FsFacts {
   /** 這次組裝有沒有工作區（`registry.capabilities.has(WORKSPACE_CAPABILITY)`）。 */
   readonly hasWorkspace: boolean;
@@ -99,7 +98,7 @@ export interface FsFacts {
   readonly workspaceRoot: string | undefined;
   /** 這條 thread 的唯讀共用區前綴（host 服務 `sharedWorkspace`，#1775）；沒有是 `undefined`。 */
   readonly sharedWorkspacePrefix: string | undefined;
-  /** 折進這次組裝的技能來源（`registry.skills.sources()`），還沒換到共用區底下；換由把手在填值時做（#1919）。 */
+  /** 折進這次組裝的技能來源（`registry.skills.sources()`），還沒換到共用區底下；換由把手在填值時做。 */
   readonly skillSources: readonly string[];
 }
 
@@ -158,7 +157,7 @@ export function createFsService(options: FsServiceOptions = {}): FsService {
  * 不是 {@link createFsService} 建的那一種（測試直接交一個物件、或根本沒人提供）就不碰：那個值是誰提供的，
  * 就由誰說了算。
  *
- * **這是「這次組裝有沒有工作區」、「可寫根是哪個」與「plugin 掛了哪些路由」唯一被算的地方**（#1469、#1774）：fold 把它們一起交進來，
+ * **這是「這次組裝有沒有工作區」、「可寫根是哪個」與「plugin 掛了哪些路由」唯一被算的地方**：fold 把它們一起交進來，
  * 消費者之後只從把手讀，不在別處再算一次。
  *
  * @param service - `registry.services.get(FS_SERVICE)` 拿到的東西。

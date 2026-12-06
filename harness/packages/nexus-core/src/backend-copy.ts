@@ -62,7 +62,6 @@ export interface CopyCapable {
  *
  * @param backend - 要叫的 backend：最外層的 composite，或 composite 換回的子 backend 原物件。
  * @param path - 這個 backend 座標系的來源路徑。
- * @param request - 原路徑。
  */
 export async function copySourceOf(
   backend: unknown,
@@ -82,8 +81,6 @@ export async function copySourceOf(
  *
  * @param backend - 要叫的 backend：最外層的 composite，或 composite 換回的子 backend 原物件。
  * @param path - 這個 backend 座標系的目的地路徑。
- * @param source - 開好的來源。
- * @param request - 原路徑。
  */
 export async function copyIntoOf(
   backend: unknown,
@@ -107,8 +104,6 @@ export async function copyIntoOf(
  * `onCloseError` 自己同步拋錯：那個錯會取代結果往外拋。
  *
  * @param backend - 工具實際讀寫的那個 backend（組好的最外層）。
- * @param from - 模型給的來源路徑。
- * @param to - 模型給的目的地路徑。
  * @param onCloseError - 關掉來源時拋的錯交給它記錄，必填：這個錯不進結果，也不能靜靜丟掉。同步呼叫、不等它回的 Promise：
  *   它同步拋的錯會蓋掉結果往外拋，回傳被拒的 Promise 會變成 unhandled rejection，所以它自己不該拋。
  * @returns 目的地那一半的結果，`path` 是最外層座標；來源那一半失敗時是它的錯誤。

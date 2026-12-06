@@ -1,5 +1,5 @@
 /**
- * 交給 `createFilesystemMiddleware` 的選項（[#1605](https://github.com/DemianLi/nexus-agent/issues/1605) 驗收 14）：
+ * 交給 `createFilesystemMiddleware` 的選項：
  * 全開時**沒有 `tools` 這個鍵**，即使把全集傳進去也不行。
  *
  * 傳全集建出的工具與不傳相同，`assembly-parity` 與模型看到的工具清單都看不出差別，只有選項物件看得到。
@@ -88,7 +88,7 @@ describe('組裝點的 createFilesystemMiddleware 呼叫', () => {
       ...source.matchAll(/(?<![\w.]|function )filesystemMiddleware\(\s*(\S+)/gu),
     ].map((match) => match[1]);
 
-    // 基座那一顆的 `wrapToolCall` 換成 core 的、`wrapModelCall` 由 core 包住（#2415 W3），所以直接建的只有包裝裡那一處。
+    // 基座那一顆的 `wrapToolCall` 換成 core 的、`wrapModelCall` 由 core 包住，所以直接建的只有包裝裡那一處。
     expect(direct).toEqual(['options);']);
     expect(wrapped).toHaveLength(2);
     for (const argument of wrapped) expect(argument).toMatch(/^filesystemMiddlewareOptions\(/u);

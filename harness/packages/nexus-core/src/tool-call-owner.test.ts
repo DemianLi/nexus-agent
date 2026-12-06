@@ -1,5 +1,5 @@
 /**
- * {@link toolCallOwner}（[#2355](https://github.com/DemianLi/nexus-agent/issues/2355)）：`log` 的 root 讀日誌，請求帶著 loop 交下來的
+ * {@link toolCallOwner}：`log` 的 root 讀日誌，請求帶著 loop 交下來的
  * 那則就讀它，其餘（`langgraph`）讀 state。state、日誌與交下來的那則刻意做成不一樣，看得出讀的是哪一份；一樣的話這幾條永遠是綠的。
  */
 

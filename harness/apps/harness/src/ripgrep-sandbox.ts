@@ -1,5 +1,5 @@
 /**
- * rg 在沙箱裡能讀什麼（[#1946](https://github.com/DemianLi/nexus-agent/issues/1946)）：只給工作區、rg 本身，與 rg 會讀的
+ * rg 在沙箱裡能讀什麼：只給工作區、rg 本身，與 rg 會讀的
  * 忽略規則，逐檔列出。清單本身不列 serve 的 home 與整個 `$HOME`；工作區落在裡面時另論。
  *
  * 內附的 rg 是靜態連結，不用系統函式庫的目錄。忽略規則漏了不會報錯：rg 讀不到就當沒有，被忽略的檔悄悄進結果，所以這份清單要對著
@@ -84,8 +84,6 @@ async function globalIgnoreFiles(env: NodeJS.ProcessEnv): Promise<readonly strin
 /**
  * 這一次 rg 的讀根。
  *
- * @param cwd - 工作目錄。
- * @param executable - rg 的路徑。
  * @param env - 給 rg 的環境：rg 用它找全域設定。
  */
 export async function ripgrepReadRoots(

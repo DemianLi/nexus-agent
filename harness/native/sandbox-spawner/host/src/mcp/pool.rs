@@ -313,7 +313,6 @@ impl<G: Generation> Shared<G> {
         format!("{}: {why}", self.label)
     }
 
-    /// 監督者這一刻的狀態。
     pub fn state(&self) -> State {
         self.state.borrow().clone()
     }
@@ -413,7 +412,6 @@ impl<G: Generation> Drop for Shared<G> {
     }
 }
 
-/// 一次取用拿到的東西。
 pub struct Acquired<G: Generation> {
     pub shared: Arc<Shared<G>>,
     /// 第一次連線失敗或等到期限還沒落定時的錯誤；第一次連線成功才是 `None`。

@@ -30,11 +30,11 @@ pub const DEFAULT_THROTTLE: Duration = Duration::from_millis(2_000);
 pub const DEFAULT_THROTTLE_RUN: Duration = Duration::from_millis(25);
 /// 壓住時每一輪停它多久。
 pub const DEFAULT_THROTTLE_STOP: Duration = Duration::from_millis(75);
-/// 預熱池的大小（設計 §7-4）。
+/// 預熱池的大小。
 pub const DEFAULT_WARM: u32 = 1;
-/// 一般對話行程閒置多久就逐出（設計 §7-2）。
+/// 一般對話行程閒置多久就逐出。
 pub const DEFAULT_IDLE: Duration = Duration::from_millis(2 * 60 * 60 * 1000);
-/// 只讀開啟的對話行程閒置多久就逐出（設計 §7-3）。
+/// 只讀開啟的對話行程閒置多久就逐出。
 pub const DEFAULT_READ_ONLY_IDLE: Duration = Duration::from_millis(5 * 60 * 1000);
 /// 送出 `drain` 之後等回答多久。
 pub const DEFAULT_DRAIN_TIMEOUT: Duration = Duration::from_millis(5_000);
@@ -74,7 +74,7 @@ pub const DEFAULT_HOST_STABLE: Duration = Duration::from_millis(60_000);
 /// 宿主起了這麼久還沒 `ready`，當它起不來：殺掉，算一次 `ready` 之前的失敗。
 pub const DEFAULT_HOST_READY_TIMEOUT: Duration = Duration::from_millis(30_000);
 
-/// 宿主（#2569）：第三種子行程，整台一個。argv 是 `<程式> <--host-arg>... --socket <--run-dir>/host.sock`。
+/// 宿主：第三種子行程，整台一個。argv 是 `<程式> <--host-arg>... --socket <--run-dir>/host.sock`。
 #[derive(Debug, PartialEq, Eq)]
 pub struct HostArgs {
     pub program: OsString,
@@ -297,7 +297,7 @@ fn count(flag: &str, value: OsString) -> Result<u32, String> {
 const STALL_WARN_AT_OR_BELOW: Duration = Duration::from_millis(4000);
 
 /// 啟動時要不要對 `--stall-ms` 警告：值不是 0（`None` 是不判）又不超過 4000 就警告，回要印的那一行。
-/// 對話行程與組合行程的心跳間隔寫死 1 秒、監督行程不知道，值小於約 1 秒時行程一綁定就被判 `stalled`（[#2876](https://github.com/DemianLi/nexus-agent/issues/2876)）。
+/// 對話行程與組合行程的心跳間隔寫死 1 秒、監督行程不知道，值小於約 1 秒時行程一綁定就被判 `stalled`。
 /// 只警告不擋：整合測試用小值配 50 毫秒心跳的假對話行程，是合理的用法。文字照 README 寫，不比已知的多。
 pub fn stall_warning(stall: Option<Duration>) -> Option<String> {
     let stall = stall.filter(|stall| *stall <= STALL_WARN_AT_OR_BELOW)?;

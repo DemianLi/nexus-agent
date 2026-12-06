@@ -1,5 +1,5 @@
 /**
- * 等人回答的服務（[#2358](https://github.com/DemianLi/nexus-agent/issues/2358)）：工具呼叫裡要停下來問人的地方，await 這裡的
+ * 等人回答的服務：工具呼叫裡要停下來問人的地方，await 這裡的
  * {@link HumanInput.ask}，答覆就是它的回傳值。
  *
  * 由 agent loop 放在節點 config 的 `configurable` 上（{@link HUMAN_INPUT_CONFIG_KEY}），用 {@link humanInputOf} 讀。native loop 在每顆呼叫上都放：
@@ -36,8 +36,6 @@ export interface HumanInput {
   /**
    * 等一件要人答了才會動的事（例：排在一顆正在問人的呼叫後面，`tool-barrier.ts`）。等的期間這顆呼叫不算在跑，同一批其餘的都停著時
    * 照樣交出中斷。
-   * @param waiting - 要等的那件事。
-   * @returns 它的值。
    * @throws `waiting` 拒絕的那個錯。都在 `idle`、沒有一顆在問人時，run 以判成的錯失敗，這裡以 {@link HumanInputWithdrawn} 拒絕。
    *   收回時先讓它跟著別顆的拒絕落定，下一個 `setImmediate` 還沒落定的以 {@link HumanInputWithdrawn} 拒絕；收回之後再等也當場拒絕。
    *   以 {@link HumanInputWithdrawn} 拒絕時要原樣往外拋，不要接住，理由同 {@link HumanInput.ask}。這一批中止時（同
@@ -48,8 +46,6 @@ export interface HumanInput {
    * 這顆呼叫停在 {@link HumanInput.ask} 上、這次 run 被接回時叫 `listener`：這一顆答到了沒都叫（沒答到的照舊掛著），同 LangGraph
    * 接回時把同一批還沒收完的呼叫都從頭重進一次。同一次接回裡，每一顆的 `listener` 都叫完才交回任何答覆，同步叫。給記日誌的那一層在
    * 接回那一輪補記用。`listener` 拋錯時，這顆的 `ask` 以同一個錯拒絕。
-   * @param listener - 每接回一次叫一次。
-   * @returns 取消登記。
    */
   onResumed(listener: () => void): () => void;
 }
@@ -93,8 +89,6 @@ export interface WaitClock {
   readonly waitedMs: number;
   /**
    * 開始等（`true`）與等完、拿回名額（`false`）時叫。
-   * @param listener - 收狀態。
-   * @returns 取消登記。
    */
   onWaiting(listener: (waiting: boolean) => void): () => void;
 }
@@ -146,7 +140,6 @@ export class HumanInputWithdrawn extends GraphInterrupt {
 }
 
 /**
- * @param error - 任何值。
  * @returns 是 {@link HumanInputWithdrawn} 就是 `true`。
  */
 export function isHumanInputWithdrawn(error: unknown): error is HumanInputWithdrawn {

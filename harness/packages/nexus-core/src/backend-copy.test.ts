@@ -1,5 +1,5 @@
 /**
- * 照位元組複製穿過組好的 backend（[#2289](https://github.com/DemianLi/nexus-agent/issues/2289)）。組法照產品的三層：
+ * 照位元組複製穿過組好的 backend。組法照產品的三層：
  * 最內層是工作區加暫存、附件、共用參考區（`agent-factory.ts` 的 `withToolResultStash`），中間是會話歷史（`withConversationHistory`），
  * 最外層是插件的掛載點（`fold.ts` 的 `foldBackend`）。會話歷史在產品裡是記憶體 backend，暫存是主機私有目錄（`StashRoute`）；兩者今天都沒有複製兩半，
  * 這裡用基座的 `StateBackend` 代。附件與共用參考區在產品裡唯讀，那一條拒絕歸子 backend 的 fence，不在這裡驗。

@@ -1,6 +1,6 @@
 /**
- * subagent 定義的註冊驗證（[#328](https://github.com/DemianLi/nexus-agent/issues/328) 第 3 項）：`NexusSubAgent` 的 `model` 與 `reasoningEffort`
- * 在 `registry.subagents.register()` 的當下對型錄驗證，認不得就拋，而不是等到委派才炸（PM 2026-10-09）。
+ * subagent 定義的註冊驗證：`NexusSubAgent` 的 `model` 與 `reasoningEffort`
+ * 在 `registry.subagents.register()` 的當下對型錄驗證，認不得就拋，而不是等到委派才炸。
  *
  * 型錄只有組裝點有（registry 自己沒有），所以這裡造出驗證函式交給 `createNexusAgent({ validateSubagent })`。沒連真實供應商的組裝
  * （腳本模型、評估）沒有型錄：字串 `model` 與 `reasoningEffort` 一律拒絕，因為沒有東西能把它們解成模型實例。

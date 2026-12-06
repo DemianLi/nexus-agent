@@ -1,5 +1,5 @@
 /**
- * 80k 搬移那一格對著真的基座逐字比（[#2415](https://github.com/DemianLi/nexus-agent/issues/2415) W3）：同一個請求、同一個
+ * 80k 搬移那一格對著真的基座逐字比：同一個請求、同一個
  * handler 結果，各交給基座 `FilesystemMiddleware` 的 `wrapToolCall` 與 {@link toolResultEvictionWrap}，比換出來的那則與寫進
  * backend 的路徑和位元組。升級基座時字變了就紅在這裡。
  */

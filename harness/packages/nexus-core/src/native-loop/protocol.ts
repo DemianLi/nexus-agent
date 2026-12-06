@@ -1,5 +1,5 @@
 /**
- * native loop 吐給 pump 的 v3 事件（[#2356](https://github.com/DemianLi/nexus-agent/issues/2356)）：形狀同 `@langchain/langgraph`
+ * native loop 吐給 pump 的 v3 事件：形狀同 `@langchain/langgraph`
  * `streamEvents({ version: 'v3' })` 的 `ProtocolEvent`，只產 pump 與 wire 讀的那幾種（`lifecycle`、`messages`、`tools`、`custom`：root 的，以及前景子代理經 `writer` 寫、帶子層命名空間的）；
  * 停下來問人時的 `updates` 的 `__interrupt__` 不由 callback 產，由 `agent.ts` 在等待點經 {@link ProtocolEmitter.emit} 交出。
  * TODO(#2363)：拿掉 LangChain 時換成自己的線上協定。
@@ -42,15 +42,12 @@ export class ProtocolEmitter {
   readonly #open = new Map<string, string[]>();
 
   /**
-   * @param sink - 收事件的一方。
    */
   constructor(private readonly sink: ProtocolSink) {}
 
   /**
    * 發一顆事件。
-   * @param method - 頻道。
    * @param namespace - 圖的命名空間；root 是 `[]`。
-   * @param data - 內容。
    * @param node - 節點名（`messages` 才帶）。
    */
   emit(method: string, namespace: string[], data: unknown, node?: string): void {
@@ -109,7 +106,6 @@ export class ProtocolEmitter {
 
   /**
    * `getConfig().writer` 寫的東西，包法同 LangGraph（沒有 `name` 鍵就包成 `{ payload }`）。
-   * @param payload - 寫進來的值。
    * @param namespace - 寫的人所在的圖；root 是 `[]`，前景子代理是叫起它的那顆 `task` 呼叫的命名空間，
    *   消費端（pump）靠它分得出是不是 root 寫的。
    */
@@ -204,7 +200,6 @@ export class NativeStreamHandler extends BaseCallbackHandler {
   readonly #subgraphNodes = new Map<string, string[]>();
 
   /**
-   * @param emitter - 這次 run 的事件出口。
    */
   constructor(private readonly emitter: ProtocolEmitter) {
     super();
@@ -239,7 +234,6 @@ export class NativeStreamHandler extends BaseCallbackHandler {
   /**
    * core 逐顆交來的串流事件，原樣轉發；`message-start` 缺 id 時補 `run-<runId>`。
    * @param event - core 的串流事件。
-   * @param runId - 這次模型呼叫。
    */
   override handleChatModelStreamEvent(event: ChatModelStreamEvent, runId: string): void {
     if (!this.#runs.has(runId)) return;

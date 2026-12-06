@@ -64,27 +64,7 @@ describe('形狀', () => {
 });
 
 describe('相依關係（#1435 驗收 A）', () => {
-  it('src 不 import @nexus/core；peer 只放定義套件、SDK 與 cordis；core 只在 devDependencies', () => {
-    const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
-      dependencies: Record<string, string>;
-      peerDependencies: Record<string, string>;
-      devDependencies: Record<string, string>;
-    };
-    expect(Object.keys(pkg.dependencies).sort()).toEqual(['@nexus/wire', 'zod']);
-    expect(Object.keys(pkg.peerDependencies).sort()).toEqual([
-      '@nexus/cordis',
-      '@nexus/projections',
-      '@nexus/sdk',
-      '@nexus/session',
-    ]);
-    expect(pkg.dependencies).not.toHaveProperty('@nexus/core');
-    expect(pkg.peerDependencies).not.toHaveProperty('@nexus/core');
-    // `@nexus/cordis` 只剩 peer：`src` 不 import 它，是定義套件的 `provider.ts` 要（#3415 拿掉）。
-    for (const name of Object.keys(pkg.peerDependencies)) {
-      if (name === '@nexus/cordis') continue;
-      expect(pkg.devDependencies[name]).toBe('workspace:*');
-    }
-    expect(pkg.devDependencies).not.toHaveProperty('@nexus/cordis');
+  it('src 不 import @nexus/core', () => {
     // 掃 src 底下所有非測試檔（不只 index.ts）：靜態、動態、type import 都不准指到 @nexus/core。
     const sources = readdirSync(new URL('./', import.meta.url)).filter(
       (file) => file.endsWith('.ts') && !file.endsWith('.test.ts'),

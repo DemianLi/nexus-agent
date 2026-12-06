@@ -1,5 +1,5 @@
 /**
- * 模型請求綁上工具與設定的那一步，與「綁完之後這次呼叫會送出什麼參數」的預覽（[#2361](https://github.com/DemianLi/nexus-agent/issues/2361)）。
+ * 模型請求綁上工具與設定的那一步，與「綁完之後這次呼叫會送出什麼參數」的預覽。
  *
  * **綁定只有一份**：native 的 `callModel` 真的送出前綁（{@link bindRequestModel}），請求快照在推導之前預先算也綁同一支，
  * 兩邊不會各自漂移。綁定照 `langchain` 的 `_simpleBindTools`：裸模型直接綁，`RunnableBinding` 綁裡面那顆再把外層的 config／kwargs 包回去。
@@ -25,9 +25,7 @@ function canBindTools(model: unknown): model is BindsTools {
  * 同 langchain 的 `_simpleBindTools`。
  *
  * @param model - 模型，裸的或一層 `RunnableBinding`。
- * @param tools - 這次呼叫的工具。
  * @param options - 綁進去的選項（`modelSettings` 加 `tool_choice`）。
- * @returns 綁好的模型。
  * @throws {Error} 模型沒有 `bindTools`。
  */
 export function bindTools(
@@ -67,8 +65,6 @@ export interface BindableRequest {
 /**
  * 照請求綁工具與設定：`callModel` 送出與快照預覽共用的那一支。
  *
- * @param request - 這次模型請求。
- * @returns 綁好的模型。
  */
 export function bindRequestModel(request: BindableRequest): unknown {
   return bindTools(request.model, request.tools, {
@@ -99,7 +95,6 @@ interface TracingModel {
  *
  * 動態模型與非 LangChain 物件（沒有那幾支）回 `undefined`；不報參數的 `BaseChatModel`（如 `ScriptedChatModel`）回空參數，跟 callback 那邊一樣。
  *
- * @param bound - {@link bindRequestModel} 的結果。
  * @returns 預覽；問不出來是 `undefined`。
  */
 export function previewCallParams(bound: unknown): PreviewedCallParams | undefined {

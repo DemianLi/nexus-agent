@@ -39,6 +39,7 @@ import type {
 import { outsideWorkspace } from './assembly-root.js';
 import { loadOrCreateHomeSecret, type HomeSecretRole } from './browser-session-secret.js';
 import { processBuildVersion } from './build-version.js';
+import { errorMessage } from './error-message.js';
 import { resolveHarnessHome } from './harness-home.js';
 import type { ConfigEntry } from './plugin-config.js';
 import { stableStringify } from './stable-stringify.js';
@@ -159,9 +160,7 @@ export async function createSessionHeaderMetadataResolver(
   try {
     key = await loadConfigHashKey(options);
   } catch (error) {
-    options.warn(
-      `會話日誌的 header 這一次不記設定雜湊：${error instanceof Error ? error.message : String(error)}`,
-    );
+    options.warn(`會話日誌的 header 這一次不記設定雜湊：${errorMessage(error)}`);
     return (entries) => ({ build, plugins: pluginRowsOf(entries) });
   }
   return (entries) => ({

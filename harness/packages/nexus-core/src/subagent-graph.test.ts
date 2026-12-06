@@ -1,5 +1,5 @@
 /**
- * `compileSubagentGraph`（[#825](https://github.com/DemianLi/nexus-agent/issues/825)）：規格 → 帶存檔點的圖。
+ * `compileSubagentGraph`：規格 → 帶存檔點的圖。
  *
  * 走得起 fold 的整疊（圍堵、核准、外溢、全域 deny、跟基座 `task` 那條路的漂移比對）在 `@nexus/harness` 的
  * `subagent-graph.test.ts` 與探針；這裡只驗出口自己的邊界：找不到就拋、不處理的欄位就拋、併法、存檔點。

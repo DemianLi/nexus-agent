@@ -3,10 +3,10 @@
  * （[#269](https://github.com/DemianLi/nexus-agent/issues/269) 拍板，
  * [#281](https://github.com/DemianLi/nexus-agent/issues/281) 落地）。
  *
- * ## 修之前發生什麼（#269 實測）
+ * ## 不攔的話會怎樣
  *
  * 供應商轉接器解不開參數時不拋，把那一顆放進 `invalid_tool_calls`（`@langchain/openai@1.5.10`
- * `dist/converters/completions.js:155`），而 ToolNode 只派發 `tool_calls`——那一顆**從沒派發**：
+ * `dist/converters/completions.js:155`），而 ToolNode 只派發 `tool_calls`——那一顆**不會被派發**：
  * 模型收不到回饋、日誌沒有 `tool/call`，當輪就收工。下一輪兩條產品路徑各壞一種：
  *
  * - CLI（非串流 `_generate`）：`tool_calls` 是空的，轉換器改用 `additional_kwargs.tool_calls`
@@ -49,20 +49,20 @@
  *
  * 排在 `turnCancelModelSignal` 之前（那一顆只有 `wrapModelCall`，而且只綁訊號）。核准閘門與 plugin
  * 的 middleware 都在它外面，對到 dsh「先 `tools/pre-execute`，執行時才驗參數」；而改寫排在其餘
- * `wrapModelCall` 的內側，外面每一顆看到的都是改寫過的那則。**模型那一側比它更內側、會動回覆裡工具呼叫的只有 {@link ./max-tokens.ts}**
- * （[#433](https://github.com/DemianLi/nexus-agent/issues/433)）：撞到輸出上限的那則先被清掉所有呼叫，
+ * `wrapModelCall` 的內側，外面每一顆看到的都是改寫過的那則。**模型那一側比它更內側、會動回覆裡工具呼叫的只有 {@link ./max-tokens.ts}**：
+ * 撞到輸出上限的那則先被清掉所有呼叫，
  * 被切斷的那一顆到不了這裡，不會被當成參數不合格。外面那些看到的參數是 `{}`——
  * dsh 那側它們看到的是原字串，兩者都沒有任何欄位，觀測政策這類按路徑判斷的因此原樣放行。
  * 時刻是 `tools/execute`，佔用者的索引見 `harness/apps/harness/src/interception-index.test.ts`。
  *
- * ## 未知工具在這一層認（[#1024](https://github.com/DemianLi/nexus-agent/issues/1024)）
+ * ## 未知工具在這一層認
  *
  * 交到這一層時 `request.tool` 還是 `undefined` 的呼叫，基座按名字也查不到（`ToolNode.js:209-221`），
  * 它回的錯誤結果在這裡標上 `UNKNOWN_TOOL`，碼經 `tool-events.ts` 的載體走到圍堵記進日誌。dsh 那側
  * `ToolNotFoundError` 是在派發那一步、查註冊表落空時拋的（`packages/core/tools/src/index.ts:1578-1579`，
  * `5badb15`），註解明寫未知工具走派發階段（`:1400-1406`）。所以外層 policy 自己回的拒絕不可能是 `UNKNOWN_TOOL`。
  *
- * **之前是圍堵在第 0 格看 `request.tool === undefined` 猜的，猜錯過**：`subagent` 是
+ * **不靠第 0 格看 `request.tool === undefined` 猜**：`subagent` 是
  * `harness/apps/harness/src/background-delegation.ts` 在 `wrapModelCall` 加給模型的，ToolNode 的工具表裡沒有它，
  * 第 0 格看到的 `request.tool` 永遠是 `undefined`；它在外層回的每一則沒碼的拒絕（例如前景不能指定
  * `reasoning_effort`）都被記成 `UNKNOWN_TOOL`，離線掃描因此說模型叫了不存在的工具。這一層在每一顆
@@ -76,7 +76,7 @@
  *
  * 1. **回送用 `{}`**，照 dsh 多供應商的 pi-ai 轉接器（`packages/llm/llm-pi-ai/src/replay.ts:43-54`），
  *    不照 DeepSeek 轉接器原樣回送（`packages/llm/llm-deepseek/src/serialize.ts:214`）：我們的供應商
- *    收到原字串回 400（#269 實測）。原字串記在同一則 AI 訊息的 `additional_kwargs` 上（見下一節），
+ *    收到原字串回 400。原字串記在同一則 AI 訊息的 `additional_kwargs` 上（見下一節），
  *    日誌的 `tool/call.arguments` 也有一份。
  * 2. **核准卡的原字串放在中斷酬載的 `args` 裡**；dsh 的核准請求只帶 `callId`，連到已顯示的工具卡
  *    （`packages/interaction/user-approval/src/index.ts:101-102`）。我們的酬載照抄基座 HITL 的形狀，
@@ -151,13 +151,12 @@ const INVALID_ARGS_ERROR: ToolErrorInfo = { name: 'ToolArgsError', code: INVALID
 const UNKNOWN_TOOL_ERROR: ToolErrorInfo = { name: 'ToolNotFoundError', code: UNKNOWN_TOOL };
 
 /**
- * 交到基座手上時還沒有工具的那次呼叫，回來的錯誤結果標上 `UNKNOWN_TOOL`（[#1024](https://github.com/DemianLi/nexus-agent/issues/1024)）。
+ * 交到基座手上時還沒有工具的那次呼叫，回來的錯誤結果標上 `UNKNOWN_TOOL`。
  *
  * 那則是基座自己回的「沒有這顆工具」（`langchain@1.5.10` `ToolNode.js:209-221`：`request.tool` 與按名字查都落空）。
  * **只標沒碼的錯誤**：成功的、已經有碼的原樣不動；`Command` 也不動——基座這條路只回 ToolMessage。
  *
  * @param result - `handler(request)` 回來的值。
- * @returns 同一個值。
  */
 function markUnknownTool<T>(result: T): T {
   if (
@@ -243,7 +242,6 @@ function invalidCallsOf(message: AIMessage): InvalidCall[] {
  * `output_version: 'v1'`，建構子會替新的 `tool_calls` 自己補上 `tool_call` block
  * （`@langchain/core@1.2.9` `dist/messages/ai.js:64-72`）。
  *
- * @param message - 模型這一輪的回覆。
  * @returns 改寫過的那則，或原樣的同一則。
  */
 export function repairInvalidToolCalls(message: AIMessage): AIMessage {
@@ -295,7 +293,6 @@ function refusingStub(name: string): unknown {
  * 工具那一半：沒有這顆工具的，結果標成 `UNKNOWN_TOOL`；參數解不開的，工具本體換成回 {@link INVALID_ARGUMENTS_REFUSAL} 的樁再往內交。
  *
  * @param sessions - 那條 thread 的 `registry.sessions`，見 {@link rawArgumentsOf}。
- * @returns 環繞工具呼叫的一步。
  */
 export function invalidToolArgsToolStep(sessions?: {
   forCall(config: unknown): SessionLookup;

@@ -1,5 +1,5 @@
 /**
- * 系統提示詞的**中段**接在洋蔥的哪一格（[#2414](https://github.com/DemianLi/nexus-agent/issues/2414)）。
+ * 系統提示詞的**中段**接在洋蔥的哪一格。
  *
  * 中段是插件與組裝點交的文字（計劃模式指引、沙箱政策、核准政策句…）。頭尾兩段（身分句、前後綴）是 `@nexus/system-prompt`
  * 的契約、由樹上的 `system-prompt` 那一列提供；中段的形狀與值在這裡，`@nexus/core` 的 runtime 不經那個契約套件（它掛著 `@nexus/sdk`）。
@@ -86,7 +86,6 @@ export interface MiddleSection {
 /**
  * 檢查一段的形狀：登記時就拋，不留到渲染才發現。`order` 接不接得上由登記的那一方再檢查。
  *
- * @param section - 要登記的段。
  * @throws 不是物件、`name` 空、`order` 不是有限的數字、帶了 `complete`／`interpolate`、`text` 不是字串或函式、`separator` 不是字串。
  */
 export function assertMiddleSection(section: unknown): asserts section is MiddleSection {
@@ -116,8 +115,6 @@ export function assertMiddleSection(section: unknown): asserts section is Middle
 /**
  * 中段這一次要接的那一塊：分隔字加上文字。函式這次回 `''` 的就不接。
  *
- * @param section - 一個中段。
- * @param context - 這一次呼叫在那一格看到的。
  * @returns 要接上的一塊；`undefined` 是這一次不接。
  */
 export function renderMiddleSection(
@@ -156,7 +153,6 @@ export const PLUGIN_SECTION_ORDERS: readonly number[] = [
  * 從一串段裡挑出落在某一格的，照 `order`、同值照原本的先後。
  *
  * @param sections - 依登記順序的段。
- * @param orders - 這一格接的值。
  */
 export function sectionsIn(
   sections: readonly MiddleSection[],
@@ -186,7 +182,6 @@ interface SectionRequest {
 /**
  * 這一次呼叫在這一格看到的。
  *
- * @param request - 模型請求。
  */
 export function sectionContextOf(request: SectionRequest): SectionContext {
   // middleware 拿不到 handler 形狀的 config，只有 `runtime.configurable`；包回一層就是 `forCall` 要的那份。
@@ -204,7 +199,6 @@ export function sectionContextOf(request: SectionRequest): SectionContext {
 /**
  * 這幾段在這一次模型呼叫要接上的那幾塊，每段一塊、照順序；回 `''` 的段不接。
  *
- * @param request - 模型請求。
  * @param sections - 這一格的段，已照順序。
  */
 function sectionPieces(
@@ -232,7 +226,6 @@ function sectionCell(sections: readonly MiddleSection[]): SystemPromptCell {
  * 沒有 `systemMessage` 的請求在兩個 loop 上都不會出現（`langchain` 的 `AgentNode` 與 native 的模型節點（`native-loop/model-node.ts`）都先建好一則），這裡當它是空的
  * 一則接。
  *
- * @param request - 模型請求。
  * @param sections - 這一格的段，已照順序。
  */
 export function applySections<Request extends SectionRequest>(
@@ -248,7 +241,6 @@ export function applySections<Request extends SectionRequest>(
  * @param name - middleware 的名字。背景子代理的圖照名字換掉核准政策句與委派聲明那兩格（`subagent-graph.ts`），所以那兩格的名字是
  *   `APPROVAL_POLICY_PROMPT_MIDDLEWARE_NAME`、`SUBAGENT_DELEGATION_MIDDLEWARE_NAME`。
  * @param sections - 這一格的段，已照順序（{@link sectionsIn}）。
- * @returns middleware。
  */
 export function createSectionSlotMiddleware(
   name: string,

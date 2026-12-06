@@ -1,4 +1,4 @@
-//! `nexus_host::mcp::redact`：MCP 憑證值的檢查與遮蔽（#2570）。
+//! `nexus_host::mcp::redact`：MCP 憑證值的檢查與遮蔽。
 //! 先跑共用樣本 `credentials-vectors.json` 的 `mcpValue` 與 `redact`（TS 的 `credentials-vectors.test.ts` 跑同一份 `mcpValue`），
 //! 再經真的橋證明成功結果、工具清單與錯誤都從單一出口遮掉。規則見 `docs/credentials-file.md`〈MCP 憑證值的遮蔽〉。
 

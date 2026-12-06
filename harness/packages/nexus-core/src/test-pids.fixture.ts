@@ -1,5 +1,5 @@
 /**
- * 測試裡「讀出一個 pid、再對它送訊號」的唯一入口（[#1712](https://github.com/DemianLi/nexus-agent/issues/1712)）。
+ * 測試裡「讀出一個 pid、再對它送訊號」的唯一入口。
  *
  * **為什麼要有**：`process.kill(0, 'SIGKILL')` 殺的是**整個行程群組**，包括 vitest 主行程、全部 worker、和外層的 shell。
  * 而 `Number('')` 是 `0`——pid 檔剛被建出來、還沒寫進內容（`writeFileSync` 與 shell 的 `echo $$ > 檔` 都是先 `open` 截斷、
@@ -73,7 +73,6 @@ export function isAlive(pid: number): boolean {
 
 /**
  * 對單一行程送訊號。pid 不合法丟錯、**不送**；行程已經不在（`ESRCH`）回 `false`。
- * @returns 訊號送出去了。
  */
 export function signalPid(pid: number, signal: NodeJS.Signals): boolean {
   assertSignalablePid(pid);

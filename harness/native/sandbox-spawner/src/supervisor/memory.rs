@@ -82,8 +82,7 @@ fn read_oom_kill(path: &Path) -> Option<u64> {
     parse_oom_kill(&std::fs::read_to_string(path).ok()?)
 }
 
-/// 容量公式（設計 §7-1）的常數，單位 MiB：每條對話行程的峰值（R6，#1947 issuecomment-6373481570）、
-/// 監督行程（p2t，#1947 issuecomment-6370306989）、前台（估的；#2337 量到最小的轉送前台 68–69 MB）。
+/// 容量公式的常數，單位 MiB：每條對話行程的峰值、監督行程、前台（估的；量到最小的轉送前台 68–69 MB）。
 const PER_CONVERSATION_MIB: u64 = 209;
 const SUPERVISOR_MIB: u64 = 19;
 const FRONT_MIB: u64 = 150;

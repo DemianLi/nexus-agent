@@ -30,6 +30,7 @@ import { join } from 'node:path';
 
 import { isMissing, orIfAbsent, publishNewFile } from './atomic-file.js';
 import { encodeBase64Url } from './browser-auth.js';
+import { isRecord } from './is-record.js';
 import { assertOwnerOnlyMode, PRIVATE_DIR_MODE } from './owner-only.js';
 
 /** 密鑰檔在 harness home 底下的名字。 */
@@ -46,10 +47,6 @@ function canonicalSecret(value: unknown): Buffer | undefined {
   const decoded = Buffer.from(value, 'base64url');
   if (decoded.byteLength !== SECRET_BYTES || encodeBase64Url(decoded) !== value) return undefined;
   return decoded;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /**

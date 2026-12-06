@@ -1,5 +1,5 @@
 /**
- * native 的系統提示那幾格（#2416）：登記了一步的（`system-prompt-step.ts` 的 `withSystemPromptStep`），root 與前景子代理都由 native 在模型那一串
+ * native 的系統提示那幾格：登記了一步的（`system-prompt-step.ts` 的 `withSystemPromptStep`），root 與前景子代理都由 native 在模型那一串
  * 原位直接呼叫那一步、不經那顆的 `wrapModelCall`。
  *
  * 計數掛在登記上，做法同 `hook-cells.test.ts`：登記的那一步包一個計數，交給那顆的 `wrapModelCall` 再包一層 `AsyncLocalStorage`。

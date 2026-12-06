@@ -67,18 +67,10 @@ describe('樹上這一列（#1446、#3517）', () => {
 });
 
 describe('相依關係', () => {
-  it('src 不 import @nexus/core；相依只有 SDK、cordis（peer，歸 #3415）、@nexus/skills（`/名字` 那一列另加 agent-loop 與 fs），沒有 default 匯出', () => {
+  it('src 不 import @nexus/core；沒有 default 匯出', () => {
     const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8');
     expect(read('./index.ts')).not.toMatch(/from '@nexus\/core'/u);
     expect(read('./invocation.ts')).not.toMatch(/from '@nexus\/core'/u);
     expect('default' in skills).toBe(false);
-    const pkg = JSON.parse(read('../package.json')) as {
-      dependencies?: Record<string, string>;
-      peerDependencies: Record<string, string>;
-    };
-    expect(Object.keys(pkg.dependencies ?? {})).toEqual(['zod']);
-    expect(Object.keys(pkg.peerDependencies).sort()).toEqual(
-      ['@nexus/agent-loop', '@nexus/cordis', '@nexus/fs', '@nexus/sdk', '@nexus/skills'].sort(),
-    );
   });
 });

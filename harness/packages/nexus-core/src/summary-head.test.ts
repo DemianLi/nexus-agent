@@ -1,5 +1,5 @@
 /**
- * 摘要本文的純函式（[#2776](https://github.com/DemianLi/nexus-agent/issues/2776)）：拆開、組合、條目讀寫與指標。
+ * 摘要本文的純函式：拆開、組合、條目讀寫與指標。
  */
 
 import { describe, expect, it } from 'vitest';

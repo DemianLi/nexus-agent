@@ -72,12 +72,11 @@ export interface SummarizerEngineOptions {
    */
   readonly originalsRecallable?: (request: SessionRequest) => boolean;
   /**
-   * 生摘要的呼叫（索引條目那次與現況那次）改送什麼（[#2775](https://github.com/DemianLi/nexus-agent/issues/2775)）。回 `undefined`，
+   * 生摘要的呼叫（索引條目那次與現況那次）改送什麼。回 `undefined`，
    * 或沒給這一格，就送一則 user 訊息：現況那次照 `summaryPrompt` 的模板，條目那次是要摘的那一段接 `SUMMARY_ENTRY_INSTRUCTION`。
    *
    * @param request - 這次的 `wrapModelCall` 請求。
    * @param messagesToSummarize - 要摘的那一段，有效訊息串的開頭。
-   * @param total - 有效訊息串的則數。
    * @param instruction - 最後一則 user 訊息的指令；省略是現況那一次的指令。
    * @returns 整份請求，或 `undefined`。
    */
@@ -119,7 +118,7 @@ const SUMMARY_PREAMBLE_TAIL =
   ' should you need to refer back to it for details.\n\nA condensed summary follows:\n\n<summary>\n';
 const SUMMARY_CLOSE = '\n</summary>';
 // 原文讀得回來時（`originalsRecallable`）前言裡的那一句。寫成指示而不只描述工具：只描述工具時，模型在摘要裡找不到答案就答不知道，
-// 不去讀（量測：#2777）。代價：前言每多一個 token，「摘要要比被取代的原文小」（#1396）就多擋下一些短的摘要；句子只寫指示需要的部分。
+// 不去讀（量測：#2777）。代價：前言每多一個 token，「摘要要比被取代的原文小」就多擋下一些短的摘要；句子只寫指示需要的部分。
 const SUMMARY_RECALL_HINT = `The summary leaves details out; the originals stay in the session log. When a detail from earlier is missing here, do not guess or say you do not know: call ${HISTORY_SEARCH_TOOL_NAME} with a literal string, or ${HISTORY_READ_TOOL_NAME} with an <index> entry number, then answer from the result.`;
 // `SUMMARY_RECALL_HINT` 以前用過的字面值。`summaryPointsToRecall` 認字面值，已寫進日誌的摘要靠這些句子在 wire 上維持 `saved`：
 // 改 `SUMMARY_RECALL_HINT` 的字時，把舊句加進來，不刪。
@@ -139,7 +138,6 @@ export class SummaryStateTooLongError extends Error {
 }
 
 /**
- * @param message - 摘要訊息。
  * @returns 去掉前言與 `<summary>` 包法之後的本文；認不出包法就回整份文字。
  */
 export function summaryBodyOf(message: BaseMessage): string {
@@ -158,7 +156,6 @@ export function summaryBodyOfText(text: string): string {
 }
 
 /**
- * @param text - 摘要訊息的全文。
  * @returns 前言是不是指向讀回工具的那一種：被摘掉的原文在會話日誌裡讀得回來。`SUMMARY_RECALL_HINTS_BEFORE` 裡的句子也認。
  */
 export function summaryPointsToRecall(text: string): boolean {
@@ -189,11 +186,10 @@ function isContextOverflow(error: unknown): boolean {
  * 建一顆摘要器引擎。回傳的 middleware 名字是 `SummarizationMiddleware`，只有 `wrapModelCall`。
  *
  * - 有效訊息串不空而 `request.model` 缺席就拋錯：摘要模型取自請求。
- * - 歷史檔寫不進去記兩條 warn、照樣摘要，摘要文字不帶歷史檔那句，外層讀成 `null`（#66）。
+ * - 歷史檔寫不進去記兩條 warn、照樣摘要，摘要文字不帶歷史檔那句，外層讀成 `null`。
  * - 溢出重摘時放大的 token 估算倍率留在這顆實例裡，之後的請求沿用。
  *
  * @param options - 門檻、保留量、參數截斷、歷史檔前綴、backend、提示詞。
- * @returns 摘要器引擎。
  */
 export function createSummarizerEngine(options: SummarizerEngineOptions): AgentMiddleware {
   const {
@@ -506,7 +502,7 @@ export function createSummarizerEngine(options: SummarizerEngineOptions): AgentM
   }
 
   /**
-   * 索引條目那一次呼叫（#2776）：回覆讀不成條目就再叫一次，還是不成、或那次回覆被拒收，退成只有指標的條目。
+   * 索引條目那一次呼叫：回覆讀不成條目就再叫一次，還是不成、或那次回覆被拒收，退成只有指標的條目。
    * 中止與其他錯誤照拋。
    */
   async function createEntryDraft(

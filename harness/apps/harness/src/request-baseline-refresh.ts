@@ -1,11 +1,11 @@
 /**
- * **錄請求基準檔**（#2362）：同一批測試共跑四次，把「線上實際送給模型的請求」存成進版控的檔。
+ * **錄請求基準檔**：同一批測試共跑四次，把「線上實際送給模型的請求」存成進版控的檔。
  *
  * - 各跑兩次 `shadow`（線上送的是 state 那條）與 `log`（線上送的是日誌推出來的）：兩次 `log`、或兩次 `shadow` 不同，都標 `unstable`。
  * - 逐案比對 `shadow` 與 `log`：相同標 `identical`；不同的（`summary-shape` 除外）必須在 `known-differences.json` 登記原因（存檔裡記成 `note`，狀態 `known-difference`），
  *   沒登記、或只有一邊錄到，就整個失敗，不寫任何檔——不明的差異不能悄悄進黃金檔。只在 `log` 那一輪才跑的案例（測試自己 state 與 log 並排並斷言相同）標
  *   `self-compared`，只比兩次 `log`。不穩的案例只記狀態、不存內容（併發時請求到達的先後會變）。
- * - 不同、而且去掉生摘要的那幾次請求之後逐位元組相同：標 `summary-shape`（log 的摘要請求是重播、state 是模板，#2826）。
+ * - 不同、而且去掉生摘要的那幾次請求之後逐位元組相同：標 `summary-shape`（log 的摘要請求是重播、state 是模板）。
  * - 存的是 `log` 那一側，格式見 `request-baseline-format.ts`。
  *
  * 手動跑，不進測試：
@@ -36,7 +36,7 @@ import type { EncodedCase, ToolsTable } from './request-baseline-format.js';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const HARNESS = join(HERE, '..');
 
-/** 預設錄的測試檔：現在靠 state 對 log 並排、或 shadow 持續比對的那些（走假端點、看得到線上 body 的）。 */
+/** 預設錄的測試檔：靠 state 對 log 並排、或 shadow 持續比對的那些（走假端點、看得到線上 body 的）。 */
 const BASELINE_TEST_FILES: readonly string[] = [
   'src/log-derived-history.test.ts',
   'src/log-derived-history.agents.test.ts',
@@ -88,7 +88,7 @@ interface WireBody {
   readonly messages?: readonly { readonly content?: unknown }[];
 }
 
-/** 生摘要的那一次請求：log 是重播（最後一則是摘要指令），state 是模板（#2826）。 */
+/** 生摘要的那一次請求：log 是重播（最後一則是摘要指令），state 是模板。 */
 function isSummaryRequest(body: unknown): boolean {
   const content = (body as WireBody).messages?.at(-1)?.content;
   return (
@@ -98,7 +98,7 @@ function isSummaryRequest(body: unknown): boolean {
   );
 }
 
-/** 去掉摘要請求之後是否逐位元組相同：摘要請求的形狀本來就不同（#2826），其餘不該不同。 */
+/** 去掉摘要請求之後是否逐位元組相同：摘要請求的形狀本來就不同，其餘不該不同。 */
 function sameExceptSummaryRequests(left: RawCase, right: RawCase): boolean {
   const strip = (value: RawCase) =>
     JSON.stringify(

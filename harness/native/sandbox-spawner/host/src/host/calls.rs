@@ -24,14 +24,12 @@ use crate::host_protocol::{
 use crate::json::Value;
 use crate::kernel::{CallKey, Fault, MethodKind, Progress};
 
-/// 一條連線同時最多幾個呼叫。
 pub const MAX_CALLS: usize = 64;
 /// 一條連線排著沒寫出去的位元組到了這麼多，先不讀它、不 poll 它的呼叫；一步推的塊加起來也不能超過這麼多。
 pub const OUTBOX_PAUSE: usize = 4 * MAX_FRAME;
 /// 一條連線排著沒寫出去的位元組到了這麼多，再有事件要推給它就斷掉它。
 pub const OUTBOX_LIMIT: usize = 2 * OUTBOX_PAUSE;
 
-/// 一次還在跑的呼叫。
 pub(super) struct Call {
     service: String,
     /// 開始時那個服務實體的 uid：換了實體就不再叫它。

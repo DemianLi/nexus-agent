@@ -1,5 +1,5 @@
 /**
- * 一次模型呼叫走的**路由**：哪一顆模型、帶什麼推理強度（[#723](https://github.com/DemianLi/nexus-agent/issues/723)）。
+ * 一次模型呼叫走的**路由**：哪一顆模型、帶什麼推理強度。
  *
  * 照 dsh `ModelSelection`（`packages/core/agent/src/model-selection.ts:21-28`，`5badb15`）的 `{ provider, model, reasoningEffort? }`，
  * **去掉 `provider`**：我們整個部署只有一個端點，路由就是型錄 id（理由同 `harness/apps/harness/src/subagent-model-selection.ts` 的偏離一）。
@@ -27,8 +27,6 @@ const TAGS = new WeakMap<object, ModelRoute>();
 /**
  * 在模型實例上貼它的路由標籤。同一個實例貼第二次就覆蓋。
  *
- * @param model - 模型實例。
- * @param route - 這個實例走的路由。
  * @returns 同一個實例，方便串在建構式後面。
  */
 export function tagModelRoute<T extends object>(model: T, route: ModelRoute): T {

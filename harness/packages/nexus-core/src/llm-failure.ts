@@ -1,6 +1,5 @@
 /**
- * 一次模型失敗的紀錄怎麼組：欄位驗證、凍結，以及拋出來的怪值怎麼變成一句話
- * （[#1557](https://github.com/DemianLi/nexus-agent/issues/1557)）。
+ * 一次模型失敗的紀錄怎麼組：欄位驗證、凍結，以及拋出來的怪值怎麼變成一句話。
  *
  * 照 dsh 的 `LlmError` 建構期驗證（`packages/llm/llm/src/index.ts:80-131`，`687f282e`）與 `thrownMessage`
  * （`packages/llm/llm/src/adapter-failure.ts:30-38`）。這一層跑在 `catch` 裡——記失敗的那一步自己不能拋，否則

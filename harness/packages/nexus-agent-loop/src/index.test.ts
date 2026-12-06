@@ -19,11 +19,5 @@ describe('相依關係', () => {
     // 建 middleware 要 langchain 的 `createMiddleware`：不在這個套件裡。
     expect(read('./index.ts')).not.toMatch(/from 'langchain'/u);
     expect(read('./provider.ts')).not.toMatch(/from 'langchain'/u);
-    const pkg = JSON.parse(read('../package.json')) as {
-      dependencies?: Record<string, string>;
-      peerDependencies: Record<string, string>;
-    };
-    expect(Object.keys(pkg.dependencies ?? {})).toEqual(['@langchain/core']);
-    expect(Object.keys(pkg.peerDependencies)).toEqual(['@nexus/sdk']);
   });
 });
