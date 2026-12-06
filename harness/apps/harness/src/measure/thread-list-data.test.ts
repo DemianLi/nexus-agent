@@ -1,5 +1,5 @@
 /**
- * `thread-list-cli.ts` 造的假日誌，列表讀得懂（#2959）：事件種類不在已知清單裡時，每份都算成讀不懂，那支腳本每格作廢。
+ * `thread-list-cli.ts` 造的假日誌，列表讀得懂：事件種類不在已知清單裡時，每份都算成讀不懂，那支腳本每格作廢。
  */
 
 import { describe, expect, it } from 'vitest';

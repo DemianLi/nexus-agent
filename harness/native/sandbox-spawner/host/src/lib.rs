@@ -19,5 +19,7 @@ pub mod pair_protocol;
 mod peer;
 pub mod proxy;
 pub mod session_log;
+#[cfg(test)]
+mod test_vectors;
 pub mod tls;
 pub mod wake;

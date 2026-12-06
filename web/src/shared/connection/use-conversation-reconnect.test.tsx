@@ -49,7 +49,7 @@ import { StreamHaltedError } from '@/shared/connection/stream-halted';
 import { scriptedClient, tick } from '@/test/scripted-client';
 
 /**
- * 斷線與重接（#593）。退避公式本身驗在 `shared/connection/reconnect.test.ts`；這裡驗 hook 真的在斷線時翻回沒連上、照退避排
+ * 斷線與重接。退避公式本身驗在 `shared/connection/reconnect.test.ts`；這裡驗 hook 真的在斷線時翻回沒連上、照退避排
  * 重試、接回時整份重建——少了最後一步，serve 重開後 seq 從 0 重算的 frame 會全被折疊器當成重複丟掉。
  */
 
@@ -318,7 +318,7 @@ describe('useConversation 開線等了一下還沒好（#2343）', () => {
   });
 });
 
-/** serve 拒收下行時 `openEvents` 拋的型別錯誤（#1481）：message 用 serve 的原文，測試要看它沒上畫面。 */
+/** serve 拒收下行時 `openEvents` 拋的型別錯誤：message 用 serve 的原文，測試要看它沒上畫面。 */
 function rejected(code: string, serverMessage: string) {
   const body = JSON.stringify({ type: 'error', id: null, error: code, message: serverMessage });
   return new WireRejectedError(code, serverMessage, `下行被拒：${body}`);

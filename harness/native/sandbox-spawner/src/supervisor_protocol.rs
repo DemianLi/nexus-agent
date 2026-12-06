@@ -682,17 +682,7 @@ mod tests {
         let start = VECTORS.find(&format!("\"{group}\"")).unwrap();
         let section = &VECTORS[start..];
         let section = &section[..section.find(']').unwrap_or(section.len())];
-        section
-            .split("\"hex\": \"")
-            .skip(1)
-            .map(|rest| {
-                let hex = &rest[..rest.find('"').unwrap()];
-                (0..hex.len())
-                    .step_by(2)
-                    .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
-                    .collect()
-            })
-            .collect()
+        crate::protocol::hex_values(section)
     }
 
     const T: &[u8] = b"0c4f1c8e-thread";

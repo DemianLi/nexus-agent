@@ -9,7 +9,7 @@ import {
   sanitizeSearchQuery,
 } from '@/features/threads/search';
 
-/** 側欄按內容搜（#760），合併照 dsh `deriveSearchResults`、查詢照 `sanitizeSearchQuery`。 */
+/** 側欄按內容搜，合併照 dsh `deriveSearchResults`、查詢照 `sanitizeSearchQuery`。 */
 
 function thread(threadId: string, extra: Partial<ThreadSummary> = {}): ThreadSummary {
   return { threadId, updatedAt: 0, running: false, blank: false, title: threadId, ...extra };

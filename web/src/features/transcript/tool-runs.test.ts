@@ -17,7 +17,7 @@ import {
 import { Script } from '@/test/conversation-frames';
 
 /**
- * 分組規則（#1309）。條目都是折真的 frame 出來的（`Script` → `reduceAll`），不手寫。
+ * 分組規則。條目都是折真的 frame 出來的（`Script` → `reduceAll`），不手寫。
  * 簽名：`think`（只有思考的一步）、`say`（有字的回覆）、`<工具>:<狀態>`；收起來的一段寫成 `[...]`。
  */
 function sig(item: GroupedItem): string {

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { obscures } from '@/features/transcript/use-scroll-button-clearance';
 
-/** 浮鈕壓不壓得到（#1295）。接線（標記、捲動、焦點）在 `features/tool/subagent-control.test.tsx`。 */
+/** 浮鈕壓不壓得到。接線（標記、捲動、焦點）在 `features/tool/subagent-control.test.tsx`。 */
 
 const box = (left: number, top: number, width: number, height: number) => ({
   left,

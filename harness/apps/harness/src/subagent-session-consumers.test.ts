@@ -19,10 +19,12 @@ import { createNexusAgent } from './agent-factory.js';
 
 import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
-import { shippedPlugins, withoutTimeContext } from './fixtures.js';
+import { shippedPlugins, withoutTimeContext, useCleanup } from './fixtures.js';
 import { createGoalPlugin, goalCoreOf } from './goal.fixture.js';
 import { watchSessionRelationships } from './session-relationships.testkit.js';
 import { GOALS_SERVICE } from '@nexus/goal';
+
+const { defer } = useCleanup();
 
 const shipped = withoutTimeContext(await shippedPlugins());
 
@@ -262,31 +264,28 @@ describe('goal 的參與者只掛在 root 上', () => {
     });
     const sessions = new SessionRegistry('goal-root');
     const detach = attachSession(sessions);
-    try {
-      await agent.invoke(toAgentInvocation('跑。'), { configurable: { thread_id: 'goal-root' } });
-      // 子代理那一份真的開出來了，這一條才問得出東西。
-      expect(sessions.list()).toHaveLength(2);
-      // 服務只長在 root 那一份上：lazy 之後 subagent 那一份沒人問就不建（#1486），而 `serviceFor` 本來就只收 root。
-      const goalCore = goalCoreOf(services.use(GOALS_SERVICE));
-      const rootLog = sessions.list().find((entry) => entry.address.kind === 'root')!.log;
-      const subagentLog = sessions.list().find((entry) => entry.address.kind !== 'root')!.log;
-      expect(goalCore.existingFor(subagentLog)).toBeUndefined();
+    defer(dispose);
+    defer(() => void detach());
+    await agent.invoke(toAgentInvocation('跑。'), { configurable: { thread_id: 'goal-root' } });
+    // 子代理那一份真的開出來了，這一條才問得出東西。
+    expect(sessions.list()).toHaveLength(2);
+    // 服務只長在 root 那一份上：lazy 之後 subagent 那一份沒人問就不建（#1486），而 `serviceFor` 本來就只收 root。
+    const goalCore = goalCoreOf(services.use(GOALS_SERVICE));
+    const rootLog = sessions.list().find((entry) => entry.address.kind === 'root')!.log;
+    const subagentLog = sessions.list().find((entry) => entry.address.kind !== 'root')!.log;
+    expect(goalCore.existingFor(subagentLog)).toBeUndefined();
 
-      const definition = commands.find(GOAL_COMMAND_NAME);
-      const answer = await definition?.handler({
-        commandId: 'cmd-1',
-        rawInput: '',
-        signal: new AbortController().signal,
-        // 執行器手上的是 root 那一份。
-        sessionLog: rootLog,
-        attachments: [],
-        steer: () => undefined,
-      });
-      expect(answer?.text).toBe(GOAL_NONE_MESSAGE);
-      expect(goalCore.existingFor(subagentLog)).toBeUndefined();
-    } finally {
-      detach();
-      await dispose();
-    }
+    const definition = commands.find(GOAL_COMMAND_NAME);
+    const answer = await definition?.handler({
+      commandId: 'cmd-1',
+      rawInput: '',
+      signal: new AbortController().signal,
+      // 執行器手上的是 root 那一份。
+      sessionLog: rootLog,
+      attachments: [],
+      steer: () => undefined,
+    });
+    expect(answer?.text).toBe(GOAL_NONE_MESSAGE);
+    expect(goalCore.existingFor(subagentLog)).toBeUndefined();
   });
 });

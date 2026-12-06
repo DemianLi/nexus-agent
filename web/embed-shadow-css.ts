@@ -1,7 +1,7 @@
 import type { Plugin } from 'vite';
 
 /**
- * 嵌入版 `<nexus-chat>`（#2366）的樣式放進 Shadow DOM 之前要改寫的幾處，在 embed 的建置時做（`vite.embed.config.ts`），
+ * 嵌入版 `<nexus-chat>`的樣式放進 Shadow DOM 之前要改寫的幾處，在 embed 的建置時做（`vite.embed.config.ts`），
  * 執行期不碰 CSS 字串。
  *
  * - `@font-face` 與 `@property` 拿出來放 document 層：shadow root 裡的這兩種規則 Chrome 不認（字型載不到、`--tw-*` 沒有

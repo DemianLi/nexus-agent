@@ -1,93 +1,34 @@
 #![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
 
+#[path = "common/composition_rig.rs"]
+#[allow(dead_code)]
+mod rig;
+
 use nexus_host::composition::leaf_exec::{
     encode_report, METHOD_APPLY, METHOD_BEGIN, METHOD_DISPOSE, METHOD_REPORT, METHOD_TREE,
 };
 use nexus_host::json::Value;
 use nexus_host::kernel::leaf::{Outcome, Report};
-use nexus_host::pair_protocol::{
-    decode, encode, CallRef, PairMessage, Side, MAX_FRAME, PAIR_PROTOCOL_VERSION, RETRY_BACKOFF_MIN,
-};
-use nexus_sandbox_spawner::protocol::{frame, take_frame, take_frame_within};
+use nexus_host::pair_protocol::{decode, CallRef, PairMessage, Side, MAX_FRAME};
+use nexus_sandbox_spawner::protocol::take_frame_within;
 use nexus_sandbox_spawner::supervisor_protocol::{
-    decode_conversation_report, encode_conversation_command, ConversationCommand,
-    ConversationReport, PROTOCOL_VERSION,
+    ConversationCommand, ConversationReport, PROTOCOL_VERSION,
 };
+use rig::{me, Leaf, Rig, GUARD};
 use serde_json::json;
-use std::io::{ErrorKind, Read, Write};
-use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::PathBuf;
-use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc::{channel, Receiver};
+use std::io::{ErrorKind, Read};
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
-
-const GUARD: Duration = Duration::from_secs(30);
-
-fn me() -> u32 {
-    std::process::id()
-}
-
-struct Rig {
-    child: Child,
-    stdin: Option<ChildStdin>,
-    reports: Receiver<ConversationReport>,
-    dir: PathBuf,
-    _leaf_listener: UnixListener,
-}
 
 impl Rig {
     fn start(tag: &str, tree: Option<Value>) -> Rig {
-        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let dir = std::env::temp_dir().join(format!("nkern-{tag}-{}-{n}", me()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let leaf_listener = UnixListener::bind(dir.join("leaf.sock")).unwrap();
-        let mut command = Command::new(env!("CARGO_BIN_EXE_nexus-composition"));
-        command
-            .arg("--socket")
-            .arg(dir.join("front.sock"))
-            .arg("--pair-socket")
-            .arg(dir.join("pair.sock"))
-            .arg("--leaf-socket")
-            .arg(dir.join("leaf.sock"));
-        if let Some(tree) = tree {
-            let path = dir.join("tree.json");
-            std::fs::write(&path, tree.to_string()).unwrap();
-            command.arg("--tree").arg(path);
-        }
-        let mut child = command
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let stdin = child.stdin.take();
-        let mut stdout = child.stdout.take().unwrap();
-        let (tx, reports) = channel();
-        std::thread::spawn(move || {
-            let mut buf = Vec::new();
-            let mut chunk = [0u8; 4096];
-            loop {
-                while let Some(payload) = take_frame(&mut buf).unwrap() {
-                    if tx
-                        .send(decode_conversation_report(&payload).unwrap())
-                        .is_err()
-                    {
-                        return;
-                    }
-                }
-                match stdout.read(&mut chunk) {
-                    Ok(0) | Err(_) => return,
-                    Ok(n) => buf.extend_from_slice(&chunk[..n]),
-                }
+        let mut rig = Rig::launch("nkern", tag, "front.sock", |dir, command| {
+            if let Some(tree) = tree {
+                let path = dir.join("tree.json");
+                std::fs::write(&path, tree.to_string()).unwrap();
+                command.arg("--tree").arg(path);
             }
         });
-        let mut rig = Rig {
-            child,
-            stdin,
-            reports,
-            dir,
-            _leaf_listener: leaf_listener,
-        };
         rig.command(&ConversationCommand::Hello {
             version: PROTOCOL_VERSION,
             token: b"token".to_vec(),
@@ -95,29 +36,6 @@ impl Rig {
         assert!(matches!(rig.next(), ConversationReport::Hello { .. }));
         rig.command(&ConversationCommand::Leaf { pid: me() });
         rig
-    }
-
-    fn command(&mut self, command: &ConversationCommand) {
-        let stdin = self.stdin.as_mut().unwrap();
-        stdin
-            .write_all(&frame(&encode_conversation_command(command)))
-            .unwrap();
-        stdin.flush().unwrap();
-    }
-
-    fn next(&mut self) -> ConversationReport {
-        self.reports
-            .recv_timeout(GUARD)
-            .expect("等不到組合行程的下一則回報")
-    }
-
-    fn next_but_heartbeats(&mut self) -> ConversationReport {
-        loop {
-            let report = self.next();
-            if report != ConversationReport::Heartbeat {
-                return report;
-            }
-        }
     }
 
     fn arrived(&mut self) -> Vec<ConversationReport> {
@@ -130,60 +48,11 @@ impl Rig {
     fn close_stdin(&mut self) {
         self.stdin = None;
     }
-
-    fn exit(&mut self) -> Option<i32> {
-        let until = Instant::now() + GUARD;
-        loop {
-            if let Some(status) = self.child.try_wait().unwrap() {
-                return status.code();
-            }
-            assert!(Instant::now() < until, "組合行程一直不結束");
-            std::thread::sleep(Duration::from_millis(5));
-        }
-    }
-}
-
-impl Drop for Rig {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-        let _ = std::fs::remove_dir_all(&self.dir);
-    }
-}
-
-struct Leaf {
-    stream: UnixStream,
-    buf: Vec<u8>,
-    next_call: u64,
 }
 
 impl Leaf {
     fn join(rig: &Rig) -> Leaf {
-        let until = Instant::now() + GUARD;
-        loop {
-            let stream = UnixStream::connect(rig.dir.join("pair.sock")).unwrap();
-            stream.set_read_timeout(Some(GUARD)).unwrap();
-            let mut leaf = Leaf {
-                stream,
-                buf: Vec::new(),
-                next_call: 1,
-            };
-            leaf.send(&PairMessage::Hello {
-                version: PAIR_PROTOCOL_VERSION,
-            });
-            match leaf.read() {
-                Some(PairMessage::Hello { .. }) => return leaf,
-                Some(PairMessage::Rejected { .. }) => {
-                    assert!(Instant::now() < until, "橋一直要葉子稍後再試");
-                    std::thread::sleep(RETRY_BACKOFF_MIN);
-                }
-                other => panic!("橋沒收葉子：{other:?}"),
-            }
-        }
-    }
-
-    fn send(&mut self, message: &PairMessage) {
-        self.stream.write_all(&frame(&encode(message))).unwrap();
+        Leaf::join_with(rig, rig::Accept::Anything)
     }
 
     fn register(&mut self) {
@@ -191,21 +60,6 @@ impl Leaf {
             tools: Vec::new(),
             hooks: Vec::new(),
         });
-    }
-
-    fn read(&mut self) -> Option<PairMessage> {
-        let mut chunk = [0u8; 4096];
-        loop {
-            if let Some(payload) = take_frame_within(&mut self.buf, MAX_FRAME).unwrap() {
-                return Some(decode(&payload).unwrap());
-            }
-            match self.stream.read(&mut chunk) {
-                Ok(0) => return None,
-                Ok(n) => self.buf.extend_from_slice(&chunk[..n]),
-                Err(err) if err.kind() == ErrorKind::ConnectionReset => return None,
-                Err(err) => panic!("讀橋失敗：{err}"),
-            }
-        }
     }
 
     fn call(&mut self, method: &str) -> (CallRef, Value) {

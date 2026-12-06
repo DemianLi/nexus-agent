@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { pendingHead, pendingLabel } from '@/features/status/pending-label';
 
-/** 面板的 `aria-label` 與狀態列唸的是同一句（§8）；看得到的名稱列是它的縮寫（#3035）。 */
+/** 面板的 `aria-label` 與狀態列唸的是同一句（§8）；看得到的名稱列是它的縮寫。 */
 
 const question = (intent?: { kind: 'plan-review'; approve: string }): PendingInput =>
   ({

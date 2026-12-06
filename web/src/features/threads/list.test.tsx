@@ -68,7 +68,7 @@ function renderList(search?: ReturnType<typeof searcher>['search']) {
 const box = () => screen.getByRole('searchbox', { name: '搜尋以前的會話' }) as HTMLInputElement;
 const type = (value: string) => fireEvent.change(box(), { target: { value } });
 const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms));
-/** 會話列的字。搜尋框的 ×（#1307）也是按鈕，不是列。 */
+/** 會話列的字。搜尋框的 ×也是按鈕，不是列。 */
 const rows = () =>
   screen
     .queryAllByRole('button')
@@ -270,7 +270,7 @@ describe('退回只比標題', () => {
     expect(box().placeholder).toBe('搜尋標題');
     const live = screen.getByRole('status');
     type('沒這個字');
-    // 沒回過「有」：不畫骨架，「搜不到」照 #610 馬上講——填進早就掛著的那一格（#1290）。
+    // 沒回過「有」：不畫骨架，「搜不到」照 #610 馬上講——填進早就掛著的那一格。
     expect(skeleton()).toBeNull();
     expect(screen.getByRole('status')).toBe(live);
     expect(live.textContent).toBe('沒有符合「沒這個字」的會話');
@@ -331,7 +331,7 @@ describe('釘選、封存、改名（#633）', () => {
 
   /**
    * Base UI 的 Trigger 是原生 button，鍵盤 Enter 打開靠瀏覽器把 Enter 轉成 click——jsdom 不做這一步，所以這裡直接點。
-   * 鍵盤打開與在選項上按 Enter 由 `guard/` 用真的 Chrome 量（#1583 驗收 D）。
+   * 鍵盤打開與在選項上按 Enter 由 `guard/` 用真的 Chrome 量。
    */
   const openMenu = (title: string) => {
     fireEvent.click(screen.getByRole('button', { name: `「${title}」的選項` }));

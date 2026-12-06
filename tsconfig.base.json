@@ -91,6 +91,8 @@
       "@nexus/projections": ["./harness/packages/nexus-projections/src/index.ts"],
       "@nexus/projections/provider": ["./harness/packages/nexus-projections/src/provider.ts"],
       "@nexus/sdk": ["./harness/packages/nexus-sdk/src/index.ts"],
+      "@nexus/sdk/conformance": ["./harness/packages/nexus-sdk/src/conformance.ts"],
+      "@nexus/sdk/contract": ["./harness/packages/nexus-sdk/src/contract.ts"],
       "@nexus/sdk/lint": ["./harness/packages/nexus-sdk/src/lint.ts"],
       "@nexus/sdk/v2": ["./harness/packages/nexus-sdk/src/v2.ts"],
       "@nexus/session": ["./harness/packages/nexus-session/src/index.ts"],

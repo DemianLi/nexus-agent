@@ -156,7 +156,7 @@ export function SentAttachments({
   omitted,
 }: {
   readonly attachments: readonly WireAttachmentRef[] | undefined;
-  /** `HumanEntry.omittedAttachments`（#1270）。排著、還沒被領走的那幾句還沒進過模型，不會有。 */
+  /** `HumanEntry.omittedAttachments`。排著、還沒被領走的那幾句還沒進過模型，不會有。 */
   readonly omitted?: readonly number[];
 }) {
   const views = sentAttachmentViews(attachments, omitted);

@@ -18,12 +18,12 @@ import { MAX_TOKENS_NOTICE } from '@/features/tool/max-tokens-view';
 import { PLAN_REVIEW_DISMISSED_TEXT } from '@/features/plan/review-view';
 import { SETTLED_NOTICE_TIMED_OUT_TEXT } from '@/features/queue/view';
 import { Script } from '@/test/conversation-frames';
-import { ENDING_LABEL, TRACE_TARGET_MISSING_TEXT, traceTurns } from '@/features/trace/view';
+import { ENDING_LABEL, TRACE_TARGET_MISSING_TEXT, traceModel } from '@/features/trace/view';
 import type { TraceRow } from '@/features/trace/view';
 
 const kinds = (rows: readonly TraceRow[]) => rows.map((row) => row.kind);
 const only = (state: ConversationState) => {
-  const turns = traceTurns(state);
+  const turns = traceModel(state).turns;
   expect(turns).toHaveLength(1);
   return turns[0]!.rows;
 };
@@ -55,7 +55,7 @@ function richTurn() {
   ]);
 }
 
-describe('traceTurns：一輪一組、依序一列', () => {
+describe('traceModel 的輪：一輪一組、依序一列', () => {
   it('真實形狀的一輪：每種條目各有一列，順序就是對話裡的順序', () => {
     const rows = only(richTurn());
     expect(kinds(rows)).toEqual([
@@ -124,7 +124,7 @@ describe('切輪', () => {
       ...script.ai('b', { text: '收到通知' }),
       script.completed(),
     ]);
-    const turns = traceTurns(state);
+    const turns = traceModel(state).turns;
     expect(turns.map((turn) => kinds(turn.rows))).toEqual([
       ['input', 'reply'],
       ['notice', 'reply'],
@@ -143,7 +143,7 @@ describe('切輪', () => {
       ...script.ai('b', { text: '繼續下一步' }),
       script.completed(),
     ]);
-    const turns = traceTurns(state);
+    const turns = traceModel(state).turns;
     expect(turns).toHaveLength(1);
     expect(kinds(turns[0]!.rows)).toEqual(['input', 'reply', 'reply']);
   });
@@ -158,7 +158,7 @@ describe('切輪', () => {
       ...script.human('history-9', '後面的人話'),
       script.completed(),
     ]);
-    const turns = traceTurns(state);
+    const turns = traceModel(state).turns;
     expect(turns.map((turn) => kinds(turn.rows))).toEqual([['reply'], ['input']]);
   });
 
@@ -174,15 +174,15 @@ describe('切輪', () => {
       ...script.human('history-1', '早的'),
       script.completed(),
     ]);
-    const before = traceTurns(latest);
-    const after = traceTurns(prependEntries(latest, older));
+    const before = traceModel(latest).turns;
+    const after = traceModel(prependEntries(latest, older)).turns;
     expect(after.map((turn) => turn.key)).toEqual(['history-1', ...before.map((turn) => turn.key)]);
   });
 });
 
 describe('決定只存本地', () => {
   it('重新整理之後（同樣的 frame 重放、沒有 appendDecision）決定列不見了，工具卡的失敗還在', () => {
-    // 同一串 frame：核准點上人按了拒絕，被拒的那顆在日誌裡是一張失敗的卡（#297）。
+    // 同一串 frame：核准點上人按了拒絕，被拒的那顆在日誌裡是一張失敗的卡。
     const build = (withDecision: boolean) => {
       const script = new Script();
       const asked = reduceAll(emptyConversation(), [
@@ -280,7 +280,7 @@ describe('收尾', () => {
         cause: { kind: 'hook', reason: 'turn-timeout' },
       }),
     ]);
-    const rows = traceTurns(state).flatMap((turn) => turn.rows);
+    const rows = traceModel(state).turns.flatMap((turn) => turn.rows);
     const notice = rows.find((row) => row.kind === 'notice');
     expect(notice?.kind === 'notice' ? notice.summary : undefined).toBe(
       SETTLED_NOTICE_TIMED_OUT_TEXT,
@@ -405,7 +405,7 @@ describe('收尾', () => {
       script.frame('error', { message: '模型壞了' }),
       script.frame('lifecycle', { event: 'failed', graph_name: 'root' }),
     ]);
-    const turns = traceTurns(failed);
+    const turns = traceModel(failed).turns;
     expect(failed.status).toBe('failed');
     expect(turns).toHaveLength(2);
     expect(kinds(turns[0]!.rows)).toEqual(['input']);
@@ -482,6 +482,6 @@ describe('畫面上的字', () => {
   });
 
   it('沒有任何條目就沒有任何輪', () => {
-    expect(traceTurns(emptyConversation())).toEqual([]);
+    expect(traceModel(emptyConversation()).turns).toEqual([]);
   });
 });

@@ -14,7 +14,7 @@ import {
 } from '@/test/deliverable-commands';
 
 /**
- * 超過頁上限的行、中長的行太多（#555）。
+ * 超過頁上限的行、中長的行太多。
  *
  * 假 server 照兩支命令的規則回應（`harness/apps/harness/src/deliverable-files.ts`、`deliverable-window.ts`）：
  * 文字頁一頁超過 `maxBytes` 是 `deliverable/too-large`（**拒絕不是截斷**）、`limit` 超過 `maxLines` 是協定錯誤

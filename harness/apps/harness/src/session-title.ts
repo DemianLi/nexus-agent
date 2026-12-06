@@ -40,6 +40,8 @@ import type {
   SessionTitleLlmMessage,
 } from '@nexus/core';
 
+import { utf8Head } from './utf8-truncate.js';
+
 /** 標題的兩個上限。見檔頭「規則」。 */
 export interface ThreadTitleLimits {
   /** 取前幾個以空白分開的詞。 */
@@ -89,19 +91,6 @@ function cleanTitleText(input: string): string {
     .trim();
 }
 
-function truncateUtf8(input: string, maxBytes: number): string {
-  if (Buffer.byteLength(input, 'utf8') <= maxBytes) return input;
-  let used = 0;
-  let output = '';
-  for (const character of input) {
-    const bytes = Buffer.byteLength(character, 'utf8');
-    if (used + bytes > maxBytes) break;
-    output += character;
-    used += bytes;
-  }
-  return output;
-}
-
 /**
  * 一則人打的字變成標題。
  *
@@ -111,7 +100,7 @@ function truncateUtf8(input: string, maxBytes: number): string {
 export function fallbackThreadTitle(input: string, limits: ThreadTitleLimits): string {
   assertThreadTitleLimits(limits);
   const words = cleanTitleText(input).split(' ').filter(Boolean).slice(0, limits.maxWords);
-  return truncateUtf8(words.join(' '), limits.maxBytes).trimEnd();
+  return utf8Head(words.join(' '), limits.maxBytes).trimEnd();
 }
 
 /**
@@ -122,7 +111,7 @@ export function fallbackThreadTitle(input: string, limits: ThreadTitleLimits): s
  */
 export function normalizeThreadTitle(input: string, maxBytes: number): string {
   assertPositiveInteger('maxBytes', maxBytes);
-  return truncateUtf8(cleanTitleText(input), maxBytes).trimEnd();
+  return utf8Head(cleanTitleText(input), maxBytes).trimEnd();
 }
 
 /** 使用者的標題正規化完是空的：唯一一個怪輸入的改名失敗。 */

@@ -46,6 +46,7 @@ use nexus_sandbox_spawner::supervisor::process::Chan;
 use nexus_sandbox_spawner::supervisor_protocol::{
     decode_host_command, encode_host_report, HostCommand, HostReport, Role, PROTOCOL_VERSION,
 };
+use nexus_sandbox_spawner::sys::pollfd;
 use std::collections::{HashMap, VecDeque};
 use std::ffi::OsString;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
@@ -278,14 +279,6 @@ fn poll(fds: &mut [libc::pollfd], timeout: Option<Duration>) {
     let n = libc::nfds_t::try_from(fds.len()).unwrap_or(libc::nfds_t::MAX);
     // SAFETY：fds 是一段 pollfd。
     unsafe { libc::poll(fds.as_mut_ptr(), n, ms) };
-}
-
-fn pollfd(fd: libc::c_int, events: libc::c_short) -> libc::pollfd {
-    libc::pollfd {
-        fd,
-        events,
-        revents: 0,
-    }
 }
 
 /// 連線那一端的 pid，能不能當身分照 [`judge_peer`]。`test-hooks` 的建置裡設了 `NEXUS_HOST_TEST_NO_PEER_PID` 就一律讀不到（A⁰）。

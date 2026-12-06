@@ -127,7 +127,7 @@ describe('背景子代理的結算通知排在插話那一條（#851）', () => 
         ],
       }),
     );
-    // 折疊器長出 `notice`（#851）：id 跟排著時那一行的 key 是同一個，畫面可以同一格換成正式的。
+    // 折疊器長出 `notice`：id 跟排著時那一行的 key 是同一個，畫面可以同一格換成正式的。
     expect(claimed.entries).toEqual([
       { kind: 'notice', id: 'inbox:settled-a', source: 'subagent-settled', inboxId: 'settled-a' },
     ]);

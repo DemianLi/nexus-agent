@@ -6,43 +6,28 @@
 
 #![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
 
+#[path = "common/composition_rig.rs"]
+#[allow(dead_code)]
+mod rig;
+
 use nexus_host::composition::forward::MAX_LINKS;
 use nexus_host::composition::{EXIT_ATTACH, EXIT_PROTOCOL, HEARTBEAT};
 use nexus_host::host_protocol::{CallError, ErrorCode};
 use nexus_host::json::Value;
-use nexus_host::pair_protocol::{
-    decode, encode, CallRef, PairMessage, RejectCode, Side, MAX_FRAME, METHOD_ATTACH,
-    PAIR_PROTOCOL_VERSION, RETRY_BACKOFF_MIN,
-};
-use nexus_sandbox_spawner::protocol::{frame, take_frame, take_frame_within};
+use nexus_host::pair_protocol::{CallRef, PairMessage, Side, METHOD_ATTACH};
+use nexus_sandbox_spawner::protocol::frame;
 use nexus_sandbox_spawner::supervisor_protocol::{
-    decode_conversation_report, encode_conversation_command, ConversationCommand,
-    ConversationReport, PROTOCOL_VERSION,
+    ConversationCommand, ConversationReport, PROTOCOL_VERSION,
 };
+use nexus_sandbox_spawner::sys::pollfd;
+use rig::{me, Leaf, Rig, GUARD};
 use std::io::{ErrorKind, Read, Write};
 use std::net::Shutdown;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
-use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc::{channel, Receiver};
 use std::time::{Duration, Instant};
 
-/// 等一件一定會發生的事最多等這麼久。正常幾毫秒就到；到了這個時限就是壞了，測試紅。
-const GUARD: Duration = Duration::from_secs(30);
-
 const NONE: [ConversationReport; 0] = [];
-
-fn me() -> u32 {
-    std::process::id()
-}
-
-struct Rig {
-    child: Child,
-    stdin: Option<ChildStdin>,
-    reports: Receiver<ConversationReport>,
-    dir: PathBuf,
-    leaf_listener: Option<UnixListener>,
-}
 
 impl Rig {
     /// 起組合行程，什麼都還沒送。
@@ -56,61 +41,18 @@ impl Rig {
     }
 
     fn spawn(tag: &str, front: &str, session_log: bool, ledger: bool) -> Rig {
-        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let dir = std::env::temp_dir().join(format!("ncomp-{tag}-{}-{n}", me()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let leaf_listener = UnixListener::bind(dir.join("leaf.sock")).unwrap();
-        let mut command = Command::new(env!("CARGO_BIN_EXE_nexus-composition"));
-        if session_log {
-            let stderr = std::fs::File::create(dir.join("stderr.log")).unwrap();
-            command
-                .arg("--session-log-root")
-                .arg(dir.join("logs"))
-                .stderr(stderr);
-        }
-        if ledger {
-            command.arg("--approval-ledger");
-        }
-        let mut child = command
-            .arg("--socket")
-            .arg(dir.join(front))
-            .arg("--pair-socket")
-            .arg(dir.join("pair.sock"))
-            .arg("--leaf-socket")
-            .arg(dir.join("leaf.sock"))
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let stdin = child.stdin.take();
-        let mut stdout = child.stdout.take().unwrap();
-        let (tx, reports) = channel();
-        std::thread::spawn(move || {
-            let mut buf = Vec::new();
-            let mut chunk = [0u8; 4096];
-            loop {
-                while let Some(payload) = take_frame(&mut buf).unwrap() {
-                    if tx
-                        .send(decode_conversation_report(&payload).unwrap())
-                        .is_err()
-                    {
-                        return;
-                    }
-                }
-                match stdout.read(&mut chunk) {
-                    Ok(0) | Err(_) => return,
-                    Ok(n) => buf.extend_from_slice(&chunk[..n]),
-                }
+        Rig::launch("ncomp", tag, front, |dir, command| {
+            if session_log {
+                let stderr = std::fs::File::create(dir.join("stderr.log")).unwrap();
+                command
+                    .arg("--session-log-root")
+                    .arg(dir.join("logs"))
+                    .stderr(stderr);
             }
-        });
-        Rig {
-            child,
-            stdin,
-            reports,
-            dir,
-            leaf_listener: Some(leaf_listener),
-        }
+            if ledger {
+                command.arg("--approval-ledger");
+            }
+        })
     }
 
     /// 兩邊的 `hello` 都過了。
@@ -142,33 +84,6 @@ impl Rig {
         (rig, leaf)
     }
 
-    fn write(&mut self, bytes: &[u8]) {
-        let stdin = self.stdin.as_mut().unwrap();
-        stdin.write_all(bytes).unwrap();
-        stdin.flush().unwrap();
-    }
-
-    fn command(&mut self, command: &ConversationCommand) {
-        self.write(&frame(&encode_conversation_command(command)));
-    }
-
-    fn next(&mut self) -> ConversationReport {
-        self.reports
-            .recv_timeout(GUARD)
-            .expect("等不到組合行程的下一則回報")
-    }
-
-    fn next_but_heartbeats(&mut self) -> ConversationReport {
-        let deadline = Instant::now() + GUARD;
-        loop {
-            let report = self.next();
-            if report != ConversationReport::Heartbeat {
-                return report;
-            }
-            assert!(Instant::now() < deadline, "只等到心跳，等不到別的回報");
-        }
-    }
-
     /// 現在已經到的回報，不等。
     fn arrived(&mut self) -> Vec<ConversationReport> {
         self.reports.try_iter().collect()
@@ -185,18 +100,6 @@ impl Rig {
                     panic!("組合行程的 stdout 一直不關")
                 }
             }
-        }
-    }
-
-    /// 等它結束，回結束碼。
-    fn exit(&mut self) -> Option<i32> {
-        let until = Instant::now() + GUARD;
-        loop {
-            if let Some(status) = self.child.try_wait().unwrap() {
-                return status.code();
-            }
-            assert!(Instant::now() < until, "組合行程一直不結束");
-            std::thread::sleep(Duration::from_millis(5));
         }
     }
 
@@ -256,51 +159,9 @@ impl Rig {
     }
 }
 
-impl Drop for Rig {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-        let _ = std::fs::remove_dir_all(&self.dir);
-    }
-}
-
-struct Leaf {
-    stream: UnixStream,
-    buf: Vec<u8>,
-}
-
 impl Leaf {
-    /// 連上、送 `hello`、讀到組合行程的 `hello`。被要求稍後再試就照協定的下限等了再連。
     fn join(rig: &Rig) -> Leaf {
-        let until = Instant::now() + GUARD;
-        loop {
-            let stream = UnixStream::connect(rig.dir.join("pair.sock")).unwrap();
-            stream.set_read_timeout(Some(GUARD)).unwrap();
-            let mut leaf = Leaf {
-                stream,
-                buf: Vec::new(),
-            };
-            leaf.send(&PairMessage::Hello {
-                version: PAIR_PROTOCOL_VERSION,
-            });
-            match leaf.read() {
-                Some(PairMessage::Hello {
-                    version: PAIR_PROTOCOL_VERSION,
-                }) => return leaf,
-                Some(PairMessage::Rejected {
-                    code: RejectCode::RetryLater,
-                    ..
-                }) => {
-                    assert!(Instant::now() < until, "橋一直要葉子稍後再試");
-                    std::thread::sleep(RETRY_BACKOFF_MIN);
-                }
-                other => panic!("橋沒收葉子：{other:?}"),
-            }
-        }
-    }
-
-    fn send(&mut self, message: &PairMessage) {
-        self.stream.write_all(&frame(&encode(message))).unwrap();
+        Leaf::join_with(rig, rig::Accept::SameVersionOrRetryLater)
     }
 
     fn register(&mut self) {
@@ -308,22 +169,6 @@ impl Leaf {
             tools: vec!["tool".into()],
             hooks: Vec::new(),
         });
-    }
-
-    /// 下一框；連線關了是 `None`。
-    fn read(&mut self) -> Option<PairMessage> {
-        let mut chunk = [0u8; 4096];
-        loop {
-            if let Some(payload) = take_frame_within(&mut self.buf, MAX_FRAME).unwrap() {
-                return Some(decode(&payload).unwrap());
-            }
-            match self.stream.read(&mut chunk) {
-                Ok(0) => return None,
-                Ok(n) => self.buf.extend_from_slice(&chunk[..n]),
-                Err(err) if err.kind() == ErrorKind::ConnectionReset => return None,
-                Err(err) => panic!("讀橋失敗：{err}"),
-            }
-        }
     }
 
     /// 下一框要是這條 thread 的 `attach`，回它的識別。
@@ -737,11 +582,7 @@ fn a_reader_that_stops_holds_the_writer_back() {
         match (&front).write(&big[written..]) {
             Ok(n) => written += n,
             Err(err) if err.kind() == ErrorKind::WouldBlock => {
-                let mut pfd = libc::pollfd {
-                    fd: std::os::fd::AsRawFd::as_raw_fd(&front),
-                    events: libc::POLLOUT,
-                    revents: 0,
-                };
+                let mut pfd = pollfd(std::os::fd::AsRawFd::as_raw_fd(&front), libc::POLLOUT);
                 // SAFETY：一個 pollfd。
                 if unsafe { libc::poll(&mut pfd, 1, 2_000) } == 0 {
                     break;
@@ -822,11 +663,7 @@ fn a_response_from_a_leaf_that_never_read_the_request_arrives_whole() {
     front.write_all(b"request").unwrap();
     // 葉子這一端可讀就表示請求已經轉到。故意不讀：帶著沒讀的資料關，Linux 讓對端收到 `ECONNRESET`（`POLLERR`），
     // 不只是 `POLLHUP`。
-    let mut pfd = libc::pollfd {
-        fd: std::os::fd::AsRawFd::as_raw_fd(&behind),
-        events: libc::POLLIN,
-        revents: 0,
-    };
+    let mut pfd = pollfd(std::os::fd::AsRawFd::as_raw_fd(&behind), libc::POLLIN);
     // SAFETY：一個 pollfd。
     let ready = unsafe { libc::poll(&mut pfd, 1, GUARD.as_millis() as libc::c_int) };
     assert_eq!(ready, 1, "請求一直沒轉到葉子");

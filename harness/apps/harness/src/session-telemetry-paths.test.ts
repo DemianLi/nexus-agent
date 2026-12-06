@@ -35,10 +35,13 @@ import {
   shippedPlugins,
   withoutTimeContext,
   drainUntilRootCompleted,
+  useCleanup,
 } from './fixtures.js';
 import { createFeedbackPlugin } from './feedback.fixture.js';
 import { createTelemetryOtelPlugin } from './telemetry-otel.fixture.js';
 import { createWireHandler } from './wire-handler.js';
+
+const { defer } = useCleanup();
 
 const shipped = withoutTimeContext(await shippedPlugins());
 /**
@@ -150,13 +153,10 @@ describe('遙測接線：CLI 那條路', () => {
       { live: false },
       shipped,
     );
-    try {
-      expect(attachTelemetry(sessions)).toBeUndefined();
-      // 披露那一層讀的就是這個：`undefined` 才是「未配置」。
-      expect(telemetrySharing).toBeUndefined();
-    } finally {
-      await dispose();
-    }
+    defer(dispose);
+    expect(attachTelemetry(sessions)).toBeUndefined();
+    // 披露那一層讀的就是這個：`undefined` 才是「未配置」。
+    expect(telemetrySharing).toBeUndefined();
   });
 
   it('掛了後端時，披露讀得到那個後端說的策略', async () => {
@@ -164,11 +164,8 @@ describe('遙測接線：CLI 那條路', () => {
       ...shipped,
       telemetryPlugin(collectingSink()),
     ]);
-    try {
-      expect(telemetrySharing).toBe('full');
-    } finally {
-      await dispose();
-    }
+    defer(dispose);
+    expect(telemetrySharing).toBe('full');
   });
 
   it('脫敏規則真的作用在送出去的那份上，日誌本身不被改寫', async () => {
@@ -337,13 +334,10 @@ describe('遙測接線：分叉來的 thread（#1580）', () => {
       ...shipped,
       telemetryPlugin(sink),
     ]);
-    try {
-      attachTelemetry(sessions);
-      expect(ledgerOf(sink).map((record) => record.attributes['event.seq'])).toEqual([3]);
-      expect(ledgerOf(sink)[0]!.attributes['session.seed_length']).toBe(3);
-    } finally {
-      await dispose();
-    }
+    defer(dispose);
+    attachTelemetry(sessions);
+    expect(ledgerOf(sink).map((record) => record.attributes['event.seq'])).toEqual([3]);
+    expect(ledgerOf(sink)[0]!.attributes['session.seed_length']).toBe(3);
   });
 
   it('feedback-only：人送出回饋時補送整份，連繼承來的前綴（出廠的 includeHistory）', async () => {
@@ -353,20 +347,17 @@ describe('遙測接線：分叉來的 thread（#1580）', () => {
       ...shipped,
       telemetryPlugin(sink),
     ]);
-    try {
-      attachTelemetry(sessions);
-      expect(sink.records).toHaveLength(0);
-      sessions.root.append('feedback/record', { text: '子會話的回饋' });
-      expect(ledgerOf(sink).map((record) => record.attributes['event.type'])).toEqual([
-        'turn/start',
-        'feedback/record',
-        'turn/end',
-        'session/end-seed',
-        'feedback/record',
-      ]);
-    } finally {
-      await dispose();
-    }
+    defer(dispose);
+    attachTelemetry(sessions);
+    expect(sink.records).toHaveLength(0);
+    sessions.root.append('feedback/record', { text: '子會話的回饋' });
+    expect(ledgerOf(sink).map((record) => record.attributes['event.type'])).toEqual([
+      'turn/start',
+      'feedback/record',
+      'turn/end',
+      'session/end-seed',
+      'feedback/record',
+    ]);
   });
 });
 
@@ -426,22 +417,19 @@ describe('遙測接線：feedback-only 只在人送出回饋時補送（#279）'
       ...shipped,
       telemetryPlugin(sink),
     ]);
-    try {
-      attachTelemetry(sessions);
-      // 上一個行程的那顆不是這一次按的——重播到它就等於接上的當下把整份歷史送出去。
-      expect(sink.records).toHaveLength(0);
+    defer(dispose);
+    attachTelemetry(sessions);
+    // 上一個行程的那顆不是這一次按的——重播到它就等於接上的當下把整份歷史送出去。
+    expect(sink.records).toHaveLength(0);
 
-      sessions.root.append('feedback/record', { text: '這一次' });
-      expect(ledgerOf(sink).map((record) => record.attributes['event.type'])).toEqual([
-        'turn/start',
-        'turn/end',
-        'feedback/record',
-        'session/end-seed',
-        'feedback/record',
-      ]);
-    } finally {
-      await dispose();
-    }
+    sessions.root.append('feedback/record', { text: '這一次' });
+    expect(ledgerOf(sink).map((record) => record.attributes['event.type'])).toEqual([
+      'turn/start',
+      'turn/end',
+      'feedback/record',
+      'session/end-seed',
+      'feedback/record',
+    ]);
   });
 
   it('策略是關閉時，收到回饋講一聲不會送出去；別的事件不講', async () => {

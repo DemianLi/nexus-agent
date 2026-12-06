@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { shownCount, showMore } from '@/features/threads/show-more';
 
-/** 側欄每組先畫幾條（#2960）。列用位置代表：`mustShow` 收的是第幾條（從 1 數）要一定看得到。 */
+/** 側欄每組先畫幾條。列用位置代表：`mustShow` 收的是第幾條（從 1 數）要一定看得到。 */
 
 const items = (count: number) => Array.from({ length: count }, (_, index) => index + 1);
 const none = () => false;

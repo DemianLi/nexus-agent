@@ -6,7 +6,7 @@ import type { DraftAttachment } from '@/features/attachments/attachments';
 import type { UploadStates } from '@/features/attachments/upload-state';
 import { axeViolations } from '@/test/axe';
 
-/** 附件卡的上傳進度與取消（#733）。 */
+/** 附件卡的上傳進度與取消。 */
 
 beforeEach(() => {
   URL.createObjectURL = vi.fn(() => 'blob:preview');

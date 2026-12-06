@@ -18,7 +18,7 @@ import type { PluginEntry } from '@nexus/core';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createCliAgent } from './assembly-root.js';
-import { shippedPlugins, withScriptedModel } from './fixtures.js';
+import { shippedPlugins, withScriptedModel, useCleanup } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
@@ -64,6 +64,7 @@ const worker: PluginEntry = {
 
 let workspace: string;
 const { tempDir } = useTempDirs();
+const { defer } = useCleanup();
 beforeEach(() => {
   workspace = tempDir('nexus-recorder-cells-');
 });
@@ -156,33 +157,30 @@ describe('出貨組裝上登記成環繞步的格', () => {
     );
     const sessions = new core.SessionRegistry('root-1');
     const detach = built.attachSession(sessions);
-    try {
-      const agent = built.agent as unknown as {
-        middleware: readonly { name: string }[];
-        withConfig(config: object): typeof built.agent;
-      };
-      const registered = agent.middleware.filter((m) => core.modelCallStepOf(m) !== undefined);
-      const entered: string[] = [];
-      // 每顆登記的那一步換成先記一筆再照原樣做的一步；`withConfig` 造的新 agent 重讀登記，native 直接呼叫的就是換過的。
-      for (const m of registered) {
-        const step = core.modelCallStepOf(m)!;
-        core.withModelCallStep(
-          (request, next) => {
-            entered.push(m.name);
-            return step(request, next);
-          },
-          (wrapModelCall) => Object.assign(m, { wrapModelCall }),
-        );
-      }
-      await agent
-        .withConfig({})
-        .invoke({ messages: [new HumanMessage('動手')] }, { configurable: { thread_id: 'order' } });
-      expect(entered).toEqual(registered.map((m) => m.name));
-      expect(entered).toEqual(expect.arrayContaining(['nexusTurnCancel', 'nexusToolNameRestore']));
-    } finally {
-      detach();
-      await built.dispose();
+    defer(() => built.dispose());
+    defer(() => void detach());
+    const agent = built.agent as unknown as {
+      middleware: readonly { name: string }[];
+      withConfig(config: object): typeof built.agent;
+    };
+    const registered = agent.middleware.filter((m) => core.modelCallStepOf(m) !== undefined);
+    const entered: string[] = [];
+    // 每顆登記的那一步換成先記一筆再照原樣做的一步；`withConfig` 造的新 agent 重讀登記，native 直接呼叫的就是換過的。
+    for (const m of registered) {
+      const step = core.modelCallStepOf(m)!;
+      core.withModelCallStep(
+        (request, next) => {
+          entered.push(m.name);
+          return step(request, next);
+        },
+        (wrapModelCall) => Object.assign(m, { wrapModelCall }),
+      );
     }
+    await agent
+      .withConfig({})
+      .invoke({ messages: [new HumanMessage('動手')] }, { configurable: { thread_id: 'order' } });
+    expect(entered).toEqual(registered.map((m) => m.name));
+    expect(entered).toEqual(expect.arrayContaining(['nexusTurnCancel', 'nexusToolNameRestore']));
   });
 
   it('兩個 loop 的 root 日誌，每一筆帶 modelCall 的事件指到同一次 model/start', async () => {

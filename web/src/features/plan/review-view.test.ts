@@ -26,7 +26,7 @@ import {
 import { ABORTED_BEFORE_DISPATCH_CODE } from '@/features/question/view';
 import { memoryStorage } from '@/test/right-sidebar';
 
-/** 計劃審核（#654）的規則：認得審核、標題與摘要、從工具卡讀結果、自動打開過哪幾份。 */
+/** 計劃審核的規則：認得審核、標題與摘要、從工具卡讀結果、自動打開過哪幾份。 */
 
 const review = (patch: Partial<QuestionItem> = {}): QuestionItem => ({
   id: 'plan-review',

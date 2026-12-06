@@ -37,7 +37,8 @@ import { createNexusAgent } from './agent-factory.js';
 import { createCliAgent } from './assembly-root.js';
 import { toCompletionsTool } from './base-chat-openai.js';
 import { shippedPluginsWithOptionalRows, withSystemPromptVariables } from './fixtures.js';
-import { isFunctionPluginModule } from './plugin-tree.js';
+import { isHostMountModule } from './host-mount.js';
+import { isFunctionPluginModule } from './plugin-host.js';
 import { DEFAULT_LIVE_MODEL_ID } from './live-model.js';
 import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
@@ -237,12 +238,12 @@ export function pluginPackageDirs(packagesRoot: string): readonly string[] {
     .sort();
 }
 
-async function packageFacts(packagesRoot: string, dir: string): Promise<PackageFacts> {
+export async function packageFacts(packagesRoot: string, dir: string): Promise<PackageFacts> {
   const name = (
     JSON.parse(readFileSync(join(packagesRoot, dir, 'package.json'), 'utf8')) as { name: string }
   ).name;
   const mod = (await import(name)) as { default?: unknown; name?: unknown; apply?: unknown };
-  if (isFunctionPluginModule(mod) && typeof mod.apply === 'function') {
+  if (isFunctionPluginModule(mod) && (typeof mod.apply === 'function' || isHostMountModule(mod))) {
     const named = typeof mod.name === 'string' && mod.name !== '' ? mod.name : undefined;
     return { dir, pluginName: named ?? String((mod.manifest as { id?: unknown }).id) };
   }

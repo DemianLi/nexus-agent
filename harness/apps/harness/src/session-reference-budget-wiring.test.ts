@@ -22,7 +22,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createNexusAgent } from './agent-factory.js';
 import { ambientCredentials } from './credentials.js';
 import { listenHttp, sseChunk } from './fake-openai.testkit.js';
-import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
+import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH, useCleanup } from './fixtures.js';
 import { createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
 import { createModelSelectionHost, createModelSelectionPlugin } from './model-selection-host.js';
 import { composeAttachSessions } from './session-attach.js';
@@ -76,6 +76,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await upstream.close();
 });
+const { defer } = useCleanup();
 
 function liveConfig(modelId: 'small' | 'big') {
   return liveModelConfigSchema.parse({
@@ -203,74 +204,59 @@ async function ask(connection: ReturnType<typeof connect>, turns: number): Promi
 describe('預算跟著這條 thread 下一步會走的模型（驗收 A、接線紅燈）', () => {
   it('預設那顆窗口小：200 KB 的來源被截到 64 KiB；`model.select` 換成大的那顆之後，下一次引用完整，標記不在', async () => {
     const connection = connect({ modelId: 'small' });
-    try {
-      await ask(connection, 1);
-      expect(requests[0]!.model).toBe('small');
-      expect(lastSnapshot(0)).toMatch(TRUNCATED);
-      expect(lastSnapshot(0)).not.toContain('結尾');
+    defer(() => connection.handler.close());
+    await ask(connection, 1);
+    expect(requests[0]!.model).toBe('small');
+    expect(lastSnapshot(0)).toMatch(TRUNCATED);
+    expect(lastSnapshot(0)).not.toContain('結尾');
 
-      const selected = await connection.client.selectModel(THREAD, { modelId: 'big' });
-      expect(selected).toMatchObject({ kind: 'ok', result: { ok: true } });
+    const selected = await connection.client.selectModel(THREAD, { modelId: 'big' });
+    expect(selected).toMatchObject({ kind: 'ok', result: { ok: true } });
 
-      await ask(connection, 2);
-      expect(requests.at(-1)!.model).toBe('big');
-      const snapshot = lastSnapshot(requests.length - 1);
-      expect(snapshot).not.toMatch(TRUNCATED);
-      expect(snapshot).toContain('結尾');
-    } finally {
-      await connection.handler.close();
-    }
+    await ask(connection, 2);
+    expect(requests.at(-1)!.model).toBe('big');
+    const snapshot = lastSnapshot(requests.length - 1);
+    expect(snapshot).not.toMatch(TRUNCATED);
+    expect(snapshot).toContain('結尾');
   });
 
   it('換回小的那顆：又被截，證明跟著選擇走，不是記住第一次的值', async () => {
     const connection = connect({ modelId: 'big' });
-    try {
-      await ask(connection, 1);
-      expect(lastSnapshot(0)).not.toMatch(TRUNCATED);
+    defer(() => connection.handler.close());
+    await ask(connection, 1);
+    expect(lastSnapshot(0)).not.toMatch(TRUNCATED);
 
-      await connection.client.selectModel(THREAD, { modelId: 'small' });
-      await ask(connection, 2);
-      expect(requests.at(-1)!.model).toBe('small');
-      expect(lastSnapshot(requests.length - 1)).toMatch(TRUNCATED);
-    } finally {
-      await connection.handler.close();
-    }
+    await connection.client.selectModel(THREAD, { modelId: 'small' });
+    await ask(connection, 2);
+    expect(requests.at(-1)!.model).toBe('small');
+    expect(lastSnapshot(requests.length - 1)).toMatch(TRUNCATED);
   });
 });
 
 describe('取不到窗口與明講位元組（驗收 B、F）', () => {
   it('B：沒有選擇控制器（腳本模型、沒帶 --live）：照 64 KiB 截，證明退路還在', async () => {
     const connection = connect({ modelId: 'big', withoutSelection: true });
-    try {
-      await ask(connection, 1);
-      expect(lastSnapshot(0)).toMatch(TRUNCATED);
-      // 沒有被截的話會是 200 KB 以上；截了的快照遠小於此，不會比 64 KiB 的預算大。
-      expect(Buffer.byteLength(lastSnapshot(0))).toBeLessThan(DEFAULT_MAX_REFERENCE_BYTES);
-    } finally {
-      await connection.handler.close();
-    }
+    defer(() => connection.handler.close());
+    await ask(connection, 1);
+    expect(lastSnapshot(0)).toMatch(TRUNCATED);
+    // 沒有被截的話會是 200 KB 以上；截了的快照遠小於此，不會比 64 KiB 的預算大。
+    expect(Buffer.byteLength(lastSnapshot(0))).toBeLessThan(DEFAULT_MAX_REFERENCE_BYTES);
   });
 
   it('F：給了 maxReferenceBytes 就壓過模型相對預算：大的那顆也被截', async () => {
     const connection = connect({ modelId: 'big', settings: { maxReferenceBytes: 1_000 } });
-    try {
-      await ask(connection, 1);
-      expect(lastSnapshot(0)).toMatch(TRUNCATED);
-      expect(Buffer.byteLength(lastSnapshot(0))).toBeLessThan(DEFAULT_MAX_REFERENCE_BYTES);
-    } finally {
-      await connection.handler.close();
-    }
+    defer(() => connection.handler.close());
+    await ask(connection, 1);
+    expect(lastSnapshot(0)).toMatch(TRUNCATED);
+    expect(Buffer.byteLength(lastSnapshot(0))).toBeLessThan(DEFAULT_MAX_REFERENCE_BYTES);
   });
 
   it('F 反方向：maxReferenceBytes 比窗口算出來的大，小窗口那顆也完整', async () => {
     const connection = connect({ modelId: 'small', settings: { maxReferenceBytes: 300_000 } });
-    try {
-      await ask(connection, 1);
-      expect(lastSnapshot(0)).not.toMatch(TRUNCATED);
-      expect(lastSnapshot(0)).toContain('結尾');
-    } finally {
-      await connection.handler.close();
-    }
+    defer(() => connection.handler.close());
+    await ask(connection, 1);
+    expect(lastSnapshot(0)).not.toMatch(TRUNCATED);
+    expect(lastSnapshot(0)).toContain('結尾');
   });
 
   it('比例 0.2：大的那顆的預算是 560,036，同一份 200 KB 照樣完整——比例真的進了公式', async () => {
@@ -278,22 +264,16 @@ describe('取不到窗口與明講位元組（驗收 B、F）', () => {
       modelId: 'big',
       settings: { referenceContextFraction: 0.2 },
     });
-    try {
-      await ask(connection, 1);
-      expect(lastSnapshot(0)).not.toMatch(TRUNCATED);
-    } finally {
-      await connection.handler.close();
-    }
+    defer(() => connection.handler.close());
+    await ask(connection, 1);
+    expect(lastSnapshot(0)).not.toMatch(TRUNCATED);
   });
 
   it('比例 0：自動預算墊到 64 KiB 下限，大的那顆也被截', async () => {
     const connection = connect({ modelId: 'big', settings: { referenceContextFraction: 0 } });
-    try {
-      await ask(connection, 1);
-      expect(lastSnapshot(0)).toMatch(TRUNCATED);
-    } finally {
-      await connection.handler.close();
-    }
+    defer(() => connection.handler.close());
+    await ask(connection, 1);
+    expect(lastSnapshot(0)).toMatch(TRUNCATED);
   });
 });
 
@@ -304,18 +284,15 @@ describe('型錄沒有那一顆（選過、後來被拿掉）', () => {
    */
   it('窗口與請求都走部署預設，這一輪成功', async () => {
     const connection = connect({ modelId: 'small' });
-    try {
-      // 先開 thread、讓控制器接上日誌。
-      expect(await connection.client.modelCatalog(THREAD)).toMatchObject({ kind: 'ok' });
-      connection.host.controller.select({ model: 'ghost' });
-      expect(connection.host.nextContextWindow()).toBe(100_000);
+    defer(() => connection.handler.close());
+    // 先開 thread、讓控制器接上日誌。
+    expect(await connection.client.modelCatalog(THREAD)).toMatchObject({ kind: 'ok' });
+    connection.host.controller.select({ model: 'ghost' });
+    expect(connection.host.nextContextWindow()).toBe(100_000);
 
-      await ask(connection, 1);
-      expect(connection.events().some((e) => e.type === 'turn/failed')).toBe(false);
-      expect(requests.map((request) => request.model)).toEqual(['small']);
-    } finally {
-      await connection.handler.close();
-    }
+    await ask(connection, 1);
+    expect(connection.events().some((e) => e.type === 'turn/failed')).toBe(false);
+    expect(requests.map((request) => request.model)).toEqual(['small']);
   });
 });
 
@@ -325,37 +302,28 @@ describe('一則訊息最多引用幾條（驗收 C）', () => {
 
   it('maxReferences: 2：引用三條，收下那句話的時候就回 invalid_argument，帶 SESSION_REFERENCE_TOO_MANY，什麼都不進日誌', async () => {
     const connection = connect({ modelId: 'big', settings: { maxReferences: 2 } });
-    try {
-      const refused = await connection.client.runStart(THREAD, `看 ${mentions('a', 'b', 'c')}`);
-      expect(refused).toMatchObject({ type: 'error', error: 'invalid_argument' });
-      expect(String(refused.type === 'error' ? refused.message : '')).toContain(
-        'SESSION_REFERENCE_TOO_MANY',
-      );
-      expect(requests).toHaveLength(0);
-      // 兩條照收。
-      expect(await connection.client.runStart(THREAD, `看 ${mentions('a', 'b')}`)).toMatchObject({
-        type: 'success',
-      });
-      await settled(connection.events, 1);
-    } finally {
-      await connection.handler.close();
-    }
+    defer(() => connection.handler.close());
+    const refused = await connection.client.runStart(THREAD, `看 ${mentions('a', 'b', 'c')}`);
+    expect(refused).toMatchObject({ type: 'error', error: 'invalid_argument' });
+    expect(String(refused.type === 'error' ? refused.message : '')).toContain(
+      'SESSION_REFERENCE_TOO_MANY',
+    );
+    expect(requests).toHaveLength(0);
+    // 兩條照收。
+    expect(await connection.client.runStart(THREAD, `看 ${mentions('a', 'b')}`)).toMatchObject({
+      type: 'success',
+    });
+    await settled(connection.events, 1);
   });
 
   it('預設 3 條：三條收、四條拒（上限不能調過 3，schema 擋）', async () => {
     const connection = connect({ modelId: 'big' });
-    try {
-      const refused = await connection.client.runStart(
-        THREAD,
-        `看 ${mentions('a', 'b', 'c', 'd')}`,
-      );
-      expect(refused).toMatchObject({ type: 'error', error: 'invalid_argument' });
-      expect(
-        await connection.client.runStart(THREAD, `看 ${mentions('a', 'b', 'c')}`),
-      ).toMatchObject({ type: 'success' });
-      await settled(connection.events, 1);
-    } finally {
-      await connection.handler.close();
-    }
+    defer(() => connection.handler.close());
+    const refused = await connection.client.runStart(THREAD, `看 ${mentions('a', 'b', 'c', 'd')}`);
+    expect(refused).toMatchObject({ type: 'error', error: 'invalid_argument' });
+    expect(await connection.client.runStart(THREAD, `看 ${mentions('a', 'b', 'c')}`)).toMatchObject(
+      { type: 'success' },
+    );
+    await settled(connection.events, 1);
   });
 });

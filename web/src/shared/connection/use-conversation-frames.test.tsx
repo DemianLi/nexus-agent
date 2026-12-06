@@ -6,7 +6,7 @@ import { useConversation } from '@/shared/connection/use-conversation';
 import { frame } from '@/test/frame';
 
 /**
- * 串流片段按幀交給 React（#527 Q8）。排程本身驗在 `frame-publisher.test.ts`；這裡驗 hook 真的把每顆事件的
+ * 串流片段按幀交給 React。排程本身驗在 `frame-publisher.test.ts`；這裡驗 hook 真的把每顆事件的
  * 分類交給它——少了這一步，所有片段照舊逐顆發布，排程器的測試照樣全綠。
  */
 

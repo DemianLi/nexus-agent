@@ -1,5 +1,5 @@
 /*
- * `@` 選單的狀態（#653、#713）。候選是非同步的，照 dsh 的 `menuReduce`（`ui-input-trigger/src/core/menu.ts`，`477b4f4`）
+ * `@` 選單的狀態。候選是非同步的，照 dsh 的 `menuReduce`（`ui-input-trigger/src/core/menu.ts`，`477b4f4`）
  * 收成一個純 reducer。**來源有兩個**：檔案與資料夾、會話與子代理（#713 Q4：同一個選單分三段，順序是檔案、會話、子代理）。
  *
  * - **每一次查詢一個號**（`generation`）。回來的結果號不對就丟掉：打得快時只畫最後一次的。
@@ -29,7 +29,7 @@ export type MentionRow = AgentMentionRow | FileMentionRow | SessionMentionRow;
  */
 export type MentionSource = 'file' | 'session' | 'agent';
 
-/** 選單分段的順序：委派給（#328，有開才有）、檔案、會話、子代理（#713 Q4）。 */
+/** 選單分段的順序：委派給（#328，有開才有）、檔案、會話、子代理。 */
 export const MENTION_SECTIONS = ['agent', 'file', 'session', 'subagent'] as const;
 
 /** 一列的身分：cmdk 的 `value`、選中時跟著走都用它。三種來源不會撞（檔案路徑、會話 id 各有前綴）。 */

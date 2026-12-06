@@ -1,5 +1,5 @@
 /**
- * 浮層（對話框、popover、tooltip）掛在哪裡（#2366）。Base UI 的 Portal 預設掛到 `document.body`；嵌入版的 `<nexus-chat>`
+ * 浮層（對話框、popover、tooltip）掛在哪裡。Base UI 的 Portal 預設掛到 `document.body`；嵌入版的 `<nexus-chat>`
  * 在 Shadow DOM 裡，掛到 body 就出了 shadow root、吃不到樣式，所以它在這裡提供 shadow root 裡的一個節點。獨立頁面不提供，
  * 照舊掛到 body。
  *

@@ -72,13 +72,13 @@ function fakeClient(
   const slashed: string[] = [];
   const client: WireClient = {
     ...UNWIRED_WIRE_CONTRACT,
-    // 列檔（#651）沒有接。
+    // 列檔沒有接。
     fileReferences: async () => ({ kind: 'rejected', message: '這一檔沒有接列檔' }),
-    // 列會話候選（#713）沒有接。
+    // 列會話候選沒有接。
     sessionReferences: async () => ({ kind: 'rejected', message: '這一檔沒有接列會話' }),
-    // 全部會話共用的下行（#632）沒有接：開不起來也不失敗。
+    // 全部會話共用的下行沒有接：開不起來也不失敗。
     openThreadFeed: () => new Promise<never>(() => undefined),
-    // 按內容搜尋（#631）也沒有接：開不起來也不失敗。
+    // 按內容搜尋也沒有接：開不起來也不失敗。
     searchThreads: () => new Promise<never>(() => undefined),
     openEvents: async () =>
       (async function* stream() {
@@ -97,7 +97,7 @@ function fakeClient(
       code: 'not_supported',
       message: '這一檔沒有接軌跡細節',
     }),
-    // 真的伺服器上 `/feedback` 是回饋插件登記的命令，宣告了 `input`；開頭的字在清單上才走 `slash.run`（#1929）。
+    // 真的伺服器上 `/feedback` 是回饋插件登記的命令，宣告了 `input`；開頭的字在清單上才走 `slash.run`。
     slashList: async () => ({
       kind: 'ok',
       commands: [{ name: 'feedback', description: '回饋', input: { hint: '<內容>' } }],
@@ -343,7 +343,7 @@ describe('讀回評分（list，#382）', () => {
     await waitFor(() =>
       expect(within(entryOf('收工了。')).getByText(FEEDBACK_COPY.load)).toBeTruthy(),
     );
-    // 不是 live region（#1290）：掛在兩顆鈕的描述上，焦點到鈕上時唸。
+    // 不是 live region：掛在兩顆鈕的描述上，焦點到鈕上時唸。
     const failed = within(entryOf('收工了。')).getByText(FEEDBACK_COPY.load);
     expect(failed.closest('[role=status]')).toBeNull();
     for (const name of [FEEDBACK_COPY.like, FEEDBACK_COPY.dislike]) {
@@ -358,7 +358,7 @@ describe('讀回評分（list，#382）', () => {
 });
 
 describe('伺服器不收評分（not_supported，#1849）', () => {
-  // `/feedback` 列在命令清單上，打它會開選單（#1929）。
+  // `/feedback` 列在命令清單上，打它會開選單。
   beforeEach(stubCmdkLayout);
   const buttons = () =>
     [FEEDBACK_COPY.like, FEEDBACK_COPY.dislike].map((name) =>
@@ -434,7 +434,7 @@ describe('伺服器不收評分（not_supported，#1849）', () => {
 });
 
 describe('/feedback', () => {
-  // 同上：`/feedback` 列在命令清單上（#1929）。
+  // 同上：`/feedback` 列在命令清單上。
   beforeEach(stubCmdkLayout);
   it('只打 /feedback 開同一個框、不走 slash.run；空著送也記一則', async () => {
     setSeq(0);

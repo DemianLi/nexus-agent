@@ -96,7 +96,7 @@ function toolMeta(row: Extract<TraceRow, { kind: 'tool' }>) {
   );
 }
 
-/** 工具列的時刻與耗時：收進展開區（#1690 T3）。 */
+/** 工具列的時刻與耗時：收進展開區。 */
 function toolTime(row: Extract<TraceRow, { kind: 'tool' }>) {
   if (row.time === undefined) return undefined;
   return (
@@ -257,7 +257,7 @@ export const TraceRowView = memo(
           )}
         </div>
         {missing && (
-          // 只畫給看得見的人；讀屏由面板那一格 live region 唸同一句（#1290）。
+          // 只畫給看得見的人；讀屏由面板那一格 live region 唸同一句。
           <p className="text-muted-foreground px-2 pb-2 text-tip" data-testid="trace-missing">
             {TRACE_TARGET_MISSING_TEXT}
           </p>

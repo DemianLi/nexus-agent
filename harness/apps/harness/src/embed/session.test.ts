@@ -73,6 +73,13 @@ describe('EmbedSessionCookies', () => {
     expect(
       cookies.authenticate(headersWith(`${name}=${tag}.${forged}.${signature}`)),
     ).toBeUndefined();
+    const cookieKey = createHmac('sha256', SECRET).update('nexus-embed-session-v1').digest();
+    const notJson = Buffer.from('{').toString('base64url');
+    const notJsonSignature = createHmac('sha256', cookieKey).update(notJson).digest('base64url');
+    expect(
+      cookies.authenticate(headersWith(`${name}=${tag}.${notJson}.${notJsonSignature}`)),
+    ).toBeUndefined();
+    expect(cookies.authenticate(headersWith(`${name}=e2.${body}.${signature}`))).toBeUndefined();
     expect(
       new EmbedSessionCookies(
         Buffer.alloc(32, 8),

@@ -27,31 +27,13 @@ import { Context, Service } from '@nexus/cordis';
 import type {} from '@nexus/cordis-plugin-loader';
 import semver from 'semver';
 
+import { ContractError } from './contract-error.js';
 import type { ServiceToken } from './token.js';
 
 /** 消費者對一個契約服務宣告的東西。 */
 export interface ContractIntercept {
   /** semver 範圍，例如 `^1.0.0`。沒宣告就不檢查。 */
   range?: string;
-}
-
-/** 契約不相容：指名消費者與提供者那兩列、服務、兩邊的版本與範圍。 */
-export class ContractError extends Error {
-  constructor(
-    /** 消費者那一列的 id。 */
-    readonly consumer: string,
-    /** 提供者那一列的 id。 */
-    readonly provider: string,
-    /** 服務名（token 名）。 */
-    readonly service: string,
-    /** 提供者的契約版本。 */
-    readonly provided: string,
-    /** 消費者要的範圍。 */
-    readonly range: string,
-  ) {
-    super(`插件 ${consumer} 要的服務 ${service} 是 ${range}，${provider} 提供的是 ${provided}`);
-    this.name = 'ContractError';
-  }
 }
 
 /**

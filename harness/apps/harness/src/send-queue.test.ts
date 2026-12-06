@@ -34,6 +34,7 @@ import {
   inboxPushes,
   until,
   gate,
+  useCleanup,
 } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { GoalDriverPort } from './goal-driver.js';
@@ -43,6 +44,8 @@ import { createWireHandler } from './wire-handler.js';
 import type { WireHandler } from './wire-handler.js';
 import type { GoalView } from '@nexus/goal';
 import { fakePumpAgent, interruptFrame } from './fake-agent.fixture.js';
+
+const { defer, track } = useCleanup();
 
 const poll = (p: () => boolean, ms = 5000) => until(p, ms);
 
@@ -174,257 +177,229 @@ const approve = (interruptId: string) =>
 
 describe('送出與領走', () => {
   it('閒著時送一句也走佇列：先插入、開跑時領走，推送兩顆，帶 claimed 的那顆早於那一輪的任何 frame', async () => {
-    const run = open(scriptedAgent());
-    try {
-      await run.pump.submit({ kind: 'message', text: '嗨', id: 'item-1' });
-      await run.pump.whenIdle();
+    const run = track(open(scriptedAgent()));
+    await run.pump.submit({ kind: 'message', text: '嗨', id: 'item-1' });
+    await run.pump.whenIdle();
 
-      expect(run.marks()).toEqual(['insert:嗨', 'start:message:嗨', 'claim', 'end']);
-      expect(splices(run.pump.sessionLog.events)).toEqual([
-        {
-          target: 'next-turn',
-          start: 0,
-          inserted: [{ id: 'item-1', text: '嗨', source: { kind: 'user' } }],
-        },
-        { target: 'next-turn', start: 0, removedCount: 1, inserted: [] },
-      ]);
-      expect(inboxPushes(run.frames)).toEqual([
-        { items: [{ id: 'item-1', text: '嗨', source: { kind: 'user' } }], nextStep: [] },
-        { items: [], nextStep: [], claimed: { id: 'item-1', text: '嗨' } },
-      ]);
-      const claimedAt = run.frames.findIndex(
-        (frame) => frame.method === 'custom' && inboxPushes([frame])[0]?.claimed !== undefined,
-      );
-      const replyAt = run.frames.findIndex((frame) => frame.method === 'messages');
-      expect(claimedAt).toBeGreaterThanOrEqual(0);
-      expect(claimedAt).toBeLessThan(replyAt);
-      expect(run.pump.inbox).toEqual([]);
-    } finally {
-      await run.close();
-    }
+    expect(run.marks()).toEqual(['insert:嗨', 'start:message:嗨', 'claim', 'end']);
+    expect(splices(run.pump.sessionLog.events)).toEqual([
+      {
+        target: 'next-turn',
+        start: 0,
+        inserted: [{ id: 'item-1', text: '嗨', source: { kind: 'user' } }],
+      },
+      { target: 'next-turn', start: 0, removedCount: 1, inserted: [] },
+    ]);
+    expect(inboxPushes(run.frames)).toEqual([
+      { items: [{ id: 'item-1', text: '嗨', source: { kind: 'user' } }], nextStep: [] },
+      { items: [], nextStep: [], claimed: { id: 'item-1', text: '嗨' } },
+    ]);
+    const claimedAt = run.frames.findIndex(
+      (frame) => frame.method === 'custom' && inboxPushes([frame])[0]?.claimed !== undefined,
+    );
+    const replyAt = run.frames.findIndex((frame) => frame.method === 'messages');
+    expect(claimedAt).toBeGreaterThanOrEqual(0);
+    expect(claimedAt).toBeLessThan(replyAt);
+    expect(run.pump.inbox).toEqual([]);
   });
 
   it('跑著時送兩句：各插一顆、依序各開一輪，開跑時各領一顆，清單推成空的', async () => {
     const hold = gate();
-    const run = open(scriptedAgent([{ hold: hold.opened }]));
-    try {
-      const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await poll(() => run.pump.inbox.length === 0 && run.marks().includes('start:message:A'));
-      const second = run.pump.submit({ kind: 'message', text: 'B', id: 'b' });
-      const third = run.pump.submit({ kind: 'message', text: 'C', id: 'c' });
-      expect(run.pump.inbox.map((item) => item.id)).toEqual(['b', 'c']);
-      hold.open();
-      await Promise.all([first, second, third]);
-      await run.pump.whenIdle();
+    const run = track(open(scriptedAgent([{ hold: hold.opened }])));
+    const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
+    await poll(() => run.pump.inbox.length === 0 && run.marks().includes('start:message:A'));
+    const second = run.pump.submit({ kind: 'message', text: 'B', id: 'b' });
+    const third = run.pump.submit({ kind: 'message', text: 'C', id: 'c' });
+    expect(run.pump.inbox.map((item) => item.id)).toEqual(['b', 'c']);
+    hold.open();
+    await Promise.all([first, second, third]);
+    await run.pump.whenIdle();
 
-      expect(run.marks()).toEqual([
-        'insert:A',
-        'start:message:A',
-        'claim',
-        'insert:B',
-        'insert:C',
-        'end',
-        'start:message:B',
-        'claim',
-        'end',
-        'start:message:C',
-        'claim',
-        'end',
-      ]);
-      const pushes = inboxPushes(run.frames);
-      expect(pushes.map((push) => push.items.map((item) => item.id))).toEqual([
-        ['a'],
-        [],
-        ['b'],
-        ['b', 'c'],
-        ['c'],
-        [],
-      ]);
-      expect(pushes.map((push) => push.claimed?.id)).toEqual([
-        undefined,
-        'a',
-        undefined,
-        undefined,
-        'b',
-        'c',
-      ]);
+    expect(run.marks()).toEqual([
+      'insert:A',
+      'start:message:A',
+      'claim',
+      'insert:B',
+      'insert:C',
+      'end',
+      'start:message:B',
+      'claim',
+      'end',
+      'start:message:C',
+      'claim',
+      'end',
+    ]);
+    const pushes = inboxPushes(run.frames);
+    expect(pushes.map((push) => push.items.map((item) => item.id))).toEqual([
+      ['a'],
+      [],
+      ['b'],
+      ['b', 'c'],
+      ['c'],
+      [],
+    ]);
+    expect(pushes.map((push) => push.claimed?.id)).toEqual([
+      undefined,
+      'a',
+      undefined,
+      undefined,
+      'b',
+      'c',
+    ]);
 
-      // web 的折疊器拿真的線折：每一件開跑時各畫一則人的話，照開跑的先後，清單最後是空的。
-      const folded = reduceAll(emptyConversation(), run.frames);
-      expect(
-        folded.entries.filter((entry) => entry.kind === 'human').map(({ id, text }) => [id, text]),
-      ).toEqual([
-        ['inbox:a', 'A'],
-        ['inbox:b', 'B'],
-        ['inbox:c', 'C'],
-      ]);
-      expect(folded.inbox).toEqual([]);
-    } finally {
-      await run.close();
-    }
+    // web 的折疊器拿真的線折：每一件開跑時各畫一則人的話，照開跑的先後，清單最後是空的。
+    const folded = reduceAll(emptyConversation(), run.frames);
+    expect(
+      folded.entries.filter((entry) => entry.kind === 'human').map(({ id, text }) => [id, text]),
+    ).toEqual([
+      ['inbox:a', 'A'],
+      ['inbox:b', 'B'],
+      ['inbox:c', 'C'],
+    ]);
+    expect(folded.inbox).toEqual([]);
   });
 
   it('沒給 id 的也有 id：每一件各自一個', async () => {
     const hold = gate();
-    const run = open(scriptedAgent([{ hold: hold.opened }]));
-    try {
-      const first = run.pump.submit({ kind: 'message', text: 'A' });
-      const second = run.pump.submit({ kind: 'message', text: 'B' });
-      const ids = run.pump.inbox.map((item) => item.id);
-      expect(ids).toHaveLength(2);
-      expect(new Set(ids).size).toBe(2);
-      hold.open();
-      await Promise.all([first, second]);
-    } finally {
-      await run.close();
-    }
+    const run = track(open(scriptedAgent([{ hold: hold.opened }])));
+    const first = run.pump.submit({ kind: 'message', text: 'A' });
+    const second = run.pump.submit({ kind: 'message', text: 'B' });
+    const ids = run.pump.inbox.map((item) => item.id);
+    expect(ids).toHaveLength(2);
+    expect(new Set(ids).size).toBe(2);
+    hold.open();
+    await Promise.all([first, second]);
   });
 });
 
 describe('改與刪', () => {
   it('改：id 與位置不變，開跑時用的是改過的文字', async () => {
     const hold = gate();
-    const run = open(scriptedAgent([{ hold: hold.opened }]));
-    try {
-      const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await poll(() => run.marks().includes('start:message:A'));
-      const second = run.pump.submit({ kind: 'message', text: 'B', id: 'b' });
-      const third = run.pump.submit({ kind: 'message', text: 'C', id: 'c' });
+    const run = track(open(scriptedAgent([{ hold: hold.opened }])));
+    const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
+    await poll(() => run.marks().includes('start:message:A'));
+    const second = run.pump.submit({ kind: 'message', text: 'B', id: 'b' });
+    const third = run.pump.submit({ kind: 'message', text: 'C', id: 'c' });
 
-      expect(run.pump.updateQueue('b', { kind: 'edit', text: 'B 改過' })).toBe('updated');
-      expect(run.pump.inbox.map((item) => [item.id, item.text])).toEqual([
-        ['b', 'B 改過'],
-        ['c', 'C'],
-      ]);
-      expect(splices(run.pump.sessionLog.events).at(-1)).toEqual({
-        target: 'next-turn',
-        start: 0,
-        removedCount: 1,
-        inserted: [{ id: 'b', text: 'B 改過', source: { kind: 'user' } }],
-        outcome: 'canceled',
-      });
-      hold.open();
-      await Promise.all([first, second, third]);
-      await run.pump.whenIdle();
+    expect(run.pump.updateQueue('b', { kind: 'edit', text: 'B 改過' })).toBe('updated');
+    expect(run.pump.inbox.map((item) => [item.id, item.text])).toEqual([
+      ['b', 'B 改過'],
+      ['c', 'C'],
+    ]);
+    expect(splices(run.pump.sessionLog.events).at(-1)).toEqual({
+      target: 'next-turn',
+      start: 0,
+      removedCount: 1,
+      inserted: [{ id: 'b', text: 'B 改過', source: { kind: 'user' } }],
+      outcome: 'canceled',
+    });
+    hold.open();
+    await Promise.all([first, second, third]);
+    await run.pump.whenIdle();
 
-      expect(run.marks().filter((mark) => mark.startsWith('start:'))).toEqual([
-        'start:message:A',
-        'start:message:B 改過',
-        'start:message:C',
-      ]);
-      // 開跑那一顆推送帶的是改過的文字：畫面據它畫人的泡泡。
-      expect(inboxPushes(run.frames).find((push) => push.claimed?.id === 'b')?.claimed).toEqual({
-        id: 'b',
-        text: 'B 改過',
-      });
-    } finally {
-      await run.close();
-    }
+    expect(run.marks().filter((mark) => mark.startsWith('start:'))).toEqual([
+      'start:message:A',
+      'start:message:B 改過',
+      'start:message:C',
+    ]);
+    // 開跑那一顆推送帶的是改過的文字：畫面據它畫人的泡泡。
+    expect(inboxPushes(run.frames).find((push) => push.claimed?.id === 'b')?.claimed).toEqual({
+      id: 'b',
+      text: 'B 改過',
+    });
   });
 
   it('刪：它不會跑，送出它的 promise 照樣有結果', async () => {
     const hold = gate();
-    const run = open(scriptedAgent([{ hold: hold.opened }]));
-    try {
-      const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await poll(() => run.marks().includes('start:message:A'));
-      const second = run.pump.submit({ kind: 'message', text: 'B', id: 'b' });
-      const third = run.pump.submit({ kind: 'message', text: 'C', id: 'c' });
+    const run = track(open(scriptedAgent([{ hold: hold.opened }])));
+    const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
+    await poll(() => run.marks().includes('start:message:A'));
+    const second = run.pump.submit({ kind: 'message', text: 'B', id: 'b' });
+    const third = run.pump.submit({ kind: 'message', text: 'C', id: 'c' });
 
-      expect(run.pump.updateQueue('b', { kind: 'remove' })).toBe('updated');
-      expect(splices(run.pump.sessionLog.events).at(-1)).toEqual({
-        target: 'next-turn',
-        start: 0,
-        removedCount: 1,
-        inserted: [],
-        outcome: 'canceled',
-      });
-      // 下行是非同步抽的：等它把刪之後那一顆送到。
-      await poll(() => inboxPushes(run.frames).length === 5);
-      expect(inboxPushes(run.frames).at(-1)).toEqual({
-        items: [{ id: 'c', text: 'C', source: { kind: 'user' } }],
-        nextStep: [],
-      });
-      hold.open();
-      await Promise.all([first, second, third]);
-      await run.pump.whenIdle();
-      expect(run.marks().filter((mark) => mark.startsWith('start:'))).toEqual([
-        'start:message:A',
-        'start:message:C',
-      ]);
-    } finally {
-      await run.close();
-    }
+    expect(run.pump.updateQueue('b', { kind: 'remove' })).toBe('updated');
+    expect(splices(run.pump.sessionLog.events).at(-1)).toEqual({
+      target: 'next-turn',
+      start: 0,
+      removedCount: 1,
+      inserted: [],
+      outcome: 'canceled',
+    });
+    // 下行是非同步抽的：等它把刪之後那一顆送到。
+    await poll(() => inboxPushes(run.frames).length === 5);
+    expect(inboxPushes(run.frames).at(-1)).toEqual({
+      items: [{ id: 'c', text: 'C', source: { kind: 'user' } }],
+      nextStep: [],
+    });
+    hold.open();
+    await Promise.all([first, second, third]);
+    await run.pump.whenIdle();
+    expect(run.marks().filter((mark) => mark.startsWith('start:'))).toEqual([
+      'start:message:A',
+      'start:message:C',
+    ]);
   });
 
   it('已經開跑、已經刪掉、從沒有過的：都回 not-found，日誌不動', async () => {
     const hold = gate();
-    const run = open(scriptedAgent([{ hold: hold.opened }]));
-    try {
-      const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await poll(() => run.marks().includes('start:message:A'));
-      const second = run.pump.submit({ kind: 'message', text: 'B', id: 'b' });
-      expect(run.pump.updateQueue('b', { kind: 'remove' })).toBe('updated');
-      const before = run.pump.sessionLog.length;
+    const run = track(open(scriptedAgent([{ hold: hold.opened }])));
+    const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
+    await poll(() => run.marks().includes('start:message:A'));
+    const second = run.pump.submit({ kind: 'message', text: 'B', id: 'b' });
+    expect(run.pump.updateQueue('b', { kind: 'remove' })).toBe('updated');
+    const before = run.pump.sessionLog.length;
 
-      expect(run.pump.updateQueue('a', { kind: 'edit', text: '改開跑的' })).toBe('not-found');
-      expect(run.pump.updateQueue('a', { kind: 'remove' })).toBe('not-found');
-      expect(run.pump.updateQueue('b', { kind: 'remove' })).toBe('not-found');
-      expect(run.pump.updateQueue('nope', { kind: 'remove' })).toBe('not-found');
-      expect(run.pump.sessionLog.length).toBe(before);
-      hold.open();
-      await Promise.all([first, second]);
-    } finally {
-      await run.close();
-    }
+    expect(run.pump.updateQueue('a', { kind: 'edit', text: '改開跑的' })).toBe('not-found');
+    expect(run.pump.updateQueue('a', { kind: 'remove' })).toBe('not-found');
+    expect(run.pump.updateQueue('b', { kind: 'remove' })).toBe('not-found');
+    expect(run.pump.updateQueue('nope', { kind: 'remove' })).toBe('not-found');
+    expect(run.pump.sessionLog.length).toBe(before);
+    hold.open();
+    await Promise.all([first, second]);
   });
 });
 
 describe('按停止之後：排著的停住，下一次送出才喚醒', () => {
   it('跑著時按停止：兩件停住、running 是 false；再送一句，三件照 FIFO 跑完', async () => {
     const hold = gate();
-    const run = open(scriptedAgent([{ hold: hold.opened, abortable: true }]));
-    try {
-      const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await poll(() => run.marks().includes('start:message:A'));
-      queued(run.pump.submit({ kind: 'message', text: 'B', id: 'b' }));
-      queued(run.pump.submit({ kind: 'message', text: 'C', id: 'c' }));
+    const run = track(open(scriptedAgent([{ hold: hold.opened, abortable: true }])));
+    const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
+    await poll(() => run.marks().includes('start:message:A'));
+    queued(run.pump.submit({ kind: 'message', text: 'B', id: 'b' }));
+    queued(run.pump.submit({ kind: 'message', text: 'C', id: 'c' }));
 
-      expect(run.pump.cancel()).toBe('run');
-      await first;
-      await run.pump.whenIdle();
+    expect(run.pump.cancel()).toBe('run');
+    await first;
+    await run.pump.whenIdle();
 
-      expect(run.marks()).toEqual([
-        'insert:A',
-        'start:message:A',
-        'claim',
-        'insert:B',
-        'insert:C',
-        'end:aborted',
-      ]);
-      expect(run.pump.running).toBe(false);
-      expect(run.pump.awaitingInput).toBe(false);
-      expect(run.pump.inbox.map((item) => item.id)).toEqual(['b', 'c']);
+    expect(run.marks()).toEqual([
+      'insert:A',
+      'start:message:A',
+      'claim',
+      'insert:B',
+      'insert:C',
+      'end:aborted',
+    ]);
+    expect(run.pump.running).toBe(false);
+    expect(run.pump.awaitingInput).toBe(false);
+    expect(run.pump.inbox.map((item) => item.id)).toEqual(['b', 'c']);
 
-      await run.pump.submit({ kind: 'message', text: 'D', id: 'd' });
-      await run.pump.whenIdle();
-      expect(
-        run.marks().filter((mark) => mark.startsWith('start:') || mark.startsWith('end')),
-      ).toEqual([
-        'start:message:A',
-        'end:aborted',
-        'start:message:B',
-        'end',
-        'start:message:C',
-        'end',
-        'start:message:D',
-        'end',
-      ]);
-      expect(run.pump.inbox).toEqual([]);
-      expect(run.pump.running).toBe(false);
-    } finally {
-      await run.close();
-    }
+    await run.pump.submit({ kind: 'message', text: 'D', id: 'd' });
+    await run.pump.whenIdle();
+    expect(
+      run.marks().filter((mark) => mark.startsWith('start:') || mark.startsWith('end')),
+    ).toEqual([
+      'start:message:A',
+      'end:aborted',
+      'start:message:B',
+      'end',
+      'start:message:C',
+      'end',
+      'start:message:D',
+      'end',
+    ]);
+    expect(run.pump.inbox).toEqual([]);
+    expect(run.pump.running).toBe(false);
   });
 
   /**
@@ -433,35 +408,31 @@ describe('按停止之後：排著的停住，下一次送出才喚醒', () => {
    */
   it('排著的續行那一輪在停止落定時丟掉，不停住：喚醒之後不跑一份過期的輪次', async () => {
     const hold = gate();
-    const run = open(scriptedAgent([{ hold: hold.opened, abortable: true }]));
-    try {
-      const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await poll(() => run.marks().includes('start:message:A'));
-      const round = run.pump.submit({
-        kind: 'goal',
-        text: '續行',
-        goalId: goalId('goal-1'),
-        revision: 1,
-        round: 1,
-      });
-      queued(run.pump.submit({ kind: 'message', text: 'B', id: 'b' }));
+    const run = track(open(scriptedAgent([{ hold: hold.opened, abortable: true }])));
+    const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
+    await poll(() => run.marks().includes('start:message:A'));
+    const round = run.pump.submit({
+      kind: 'goal',
+      text: '續行',
+      goalId: goalId('goal-1'),
+      revision: 1,
+      round: 1,
+    });
+    queued(run.pump.submit({ kind: 'message', text: 'B', id: 'b' }));
 
-      expect(run.pump.cancel()).toBe('run');
-      await first;
-      // 送出它的 promise 就此有結果，不是掛到下一次送出。
-      await round;
-      expect(run.pump.running).toBe(false);
+    expect(run.pump.cancel()).toBe('run');
+    await first;
+    // 送出它的 promise 就此有結果，不是掛到下一次送出。
+    await round;
+    expect(run.pump.running).toBe(false);
 
-      await run.pump.submit({ kind: 'message', text: 'C', id: 'c' });
-      await run.pump.whenIdle();
-      expect(run.marks().filter((mark) => mark.startsWith('start:'))).toEqual([
-        'start:message:A',
-        'start:message:B',
-        'start:message:C',
-      ]);
-    } finally {
-      await run.close();
-    }
+    await run.pump.submit({ kind: 'message', text: 'C', id: 'c' });
+    await run.pump.whenIdle();
+    expect(run.marks().filter((mark) => mark.startsWith('start:'))).toEqual([
+      'start:message:A',
+      'start:message:B',
+      'start:message:C',
+    ]);
   });
 
   /** 續行預約是佇列裡的一件（#638）：和 `submit` 直送的那種不同，停止落定時要連它的 `inbox/spliced` 一起撤回。 */
@@ -486,30 +457,26 @@ describe('按停止之後：排著的停住，下一次送出才喚醒', () => {
       ],
     });
     // 折回來的件是停住的：送一句喚醒，B 先跑（卡在 hold），它跑著時按停止。
-    const run = open(scriptedAgent([{ hold: hold.opened, abortable: true }]), seed.events);
-    try {
-      expect(run.pump.inbox.map((queuedItem) => queuedItem.id)).toEqual(['b', 'g']);
-      queued(run.pump.submit({ kind: 'message', text: 'A', id: 'a' }));
-      await poll(() => run.marks().includes('start:message:B'));
-      expect(run.pump.cancel()).toBe('run');
-      await poll(() => !run.pump.running);
+    const run = track(open(scriptedAgent([{ hold: hold.opened, abortable: true }]), seed.events));
+    expect(run.pump.inbox.map((queuedItem) => queuedItem.id)).toEqual(['b', 'g']);
+    queued(run.pump.submit({ kind: 'message', text: 'A', id: 'a' }));
+    await poll(() => run.marks().includes('start:message:B'));
+    expect(run.pump.cancel()).toBe('run');
+    await poll(() => !run.pump.running);
 
-      const cancels = splices(run.pump.sessionLog.events).filter(
-        (splice) => splice.outcome === 'canceled',
-      );
-      expect(cancels).toHaveLength(1);
-      expect(run.pump.inbox.map((queuedItem) => queuedItem.id)).toEqual(['a']);
+    const cancels = splices(run.pump.sessionLog.events).filter(
+      (splice) => splice.outcome === 'canceled',
+    );
+    expect(cancels).toHaveLength(1);
+    expect(run.pump.inbox.map((queuedItem) => queuedItem.id)).toEqual(['a']);
 
-      await run.pump.submit({ kind: 'message', text: 'C', id: 'c' });
-      await run.pump.whenIdle();
-      expect(run.marks().filter((mark) => mark.startsWith('start:'))).toEqual([
-        'start:message:B',
-        'start:message:A',
-        'start:message:C',
-      ]);
-    } finally {
-      await run.close();
-    }
+    await run.pump.submit({ kind: 'message', text: 'C', id: 'c' });
+    await run.pump.whenIdle();
+    expect(run.marks().filter((mark) => mark.startsWith('start:'))).toEqual([
+      'start:message:B',
+      'start:message:A',
+      'start:message:C',
+    ]);
   });
 
   /**
@@ -567,177 +534,154 @@ describe('按停止之後：排著的停住，下一次送出才喚醒', () => {
     };
     const agent = scriptedAgent([{ hold: holdB.opened }, { hold: holdA.opened }]);
     const pump = new ThreadPump(agent, 'queue-root', port, seed.events);
-    try {
-      queued(pump.submit({ kind: 'message', text: 'A', id: 'a' }));
-      await poll(() => marks(pump.sessionLog.events).includes('start:message:B'));
+    defer(() => void pump.close());
+    queued(pump.submit({ kind: 'message', text: 'A', id: 'a' }));
+    await poll(() => marks(pump.sessionLog.events).includes('start:message:B'));
 
-      // B 跑著、A 還排在後面：刪掉預約，目標此刻不動。
-      expect(pump.updateQueue('g', { kind: 'remove' })).toBe('updated');
-      expect(paused).toEqual([]);
-      expect(goal.phase).toBe('active');
+    // B 跑著、A 還排在後面：刪掉預約，目標此刻不動。
+    expect(pump.updateQueue('g', { kind: 'remove' })).toBe('updated');
+    expect(paused).toEqual([]);
+    expect(goal.phase).toBe('active');
 
-      holdB.open();
-      await poll(() => marks(pump.sessionLog.events).includes('start:message:A'));
-      // A 還在跑，一樣不暫停。
-      expect(paused).toEqual([]);
+    holdB.open();
+    await poll(() => marks(pump.sessionLog.events).includes('start:message:A'));
+    // A 還在跑，一樣不暫停。
+    expect(paused).toEqual([]);
 
-      holdA.open();
-      await pump.whenIdle();
-      await poll(() => paused.length > 0);
-      // 暫停帶的是預約當時的修訂。
-      expect(paused).toEqual([1]);
-      expect(goal.phase).toBe('paused');
-    } finally {
-      pump.close();
-    }
+    holdA.open();
+    await pump.whenIdle();
+    await poll(() => paused.length > 0);
+    // 暫停帶的是預約當時的修訂。
+    expect(paused).toEqual([1]);
+    expect(goal.phase).toBe('paused');
   });
 
   it('停住時改與刪照收：改過的照改過的跑，刪掉的不跑', async () => {
     const hold = gate();
-    const run = open(scriptedAgent([{ hold: hold.opened, abortable: true }]));
-    try {
-      const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await poll(() => run.marks().includes('start:message:A'));
-      queued(run.pump.submit({ kind: 'message', text: 'B', id: 'b' }));
-      queued(run.pump.submit({ kind: 'message', text: 'C', id: 'c' }));
-      run.pump.cancel();
-      await first;
-      await run.pump.whenIdle();
+    const run = track(open(scriptedAgent([{ hold: hold.opened, abortable: true }])));
+    const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
+    await poll(() => run.marks().includes('start:message:A'));
+    queued(run.pump.submit({ kind: 'message', text: 'B', id: 'b' }));
+    queued(run.pump.submit({ kind: 'message', text: 'C', id: 'c' }));
+    run.pump.cancel();
+    await first;
+    await run.pump.whenIdle();
 
-      expect(run.pump.updateQueue('b', { kind: 'edit', text: 'B2' })).toBe('updated');
-      expect(run.pump.updateQueue('c', { kind: 'remove' })).toBe('updated');
-      expect(run.pump.running).toBe(false);
+    expect(run.pump.updateQueue('b', { kind: 'edit', text: 'B2' })).toBe('updated');
+    expect(run.pump.updateQueue('c', { kind: 'remove' })).toBe('updated');
+    expect(run.pump.running).toBe(false);
 
-      await run.pump.submit({ kind: 'message', text: 'D', id: 'd' });
-      await run.pump.whenIdle();
-      expect(run.marks().filter((mark) => mark.startsWith('start:'))).toEqual([
-        'start:message:A',
-        'start:message:B2',
-        'start:message:D',
-      ]);
-    } finally {
-      await run.close();
-    }
+    await run.pump.submit({ kind: 'message', text: 'D', id: 'd' });
+    await run.pump.whenIdle();
+    expect(run.marks().filter((mark) => mark.startsWith('start:'))).toEqual([
+      'start:message:A',
+      'start:message:B2',
+      'start:message:D',
+    ]);
   });
 
   it('按了停止、那一輪還沒收尾就又送一句：那一句喚醒排著的，全部照 FIFO 跑', async () => {
     const hold = gate();
-    const run = open(scriptedAgent([{ hold: hold.opened }]));
-    try {
-      const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await poll(() => run.marks().includes('start:message:A'));
-      queued(run.pump.submit({ kind: 'message', text: 'B', id: 'b' }));
-      expect(run.pump.cancel()).toBe('run');
-      // 那一輪還在跑（假 agent 不看訊號，等門）：這時送的一句就是「下一次送出」。
-      const late = run.pump.submit({ kind: 'message', text: 'C', id: 'c' });
-      hold.open();
-      await first;
-      await late;
-      await run.pump.whenIdle();
-      expect(run.marks().filter((mark) => mark.startsWith('start:'))).toEqual([
-        'start:message:A',
-        'start:message:B',
-        'start:message:C',
-      ]);
-    } finally {
-      await run.close();
-    }
+    const run = track(open(scriptedAgent([{ hold: hold.opened }])));
+    const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
+    await poll(() => run.marks().includes('start:message:A'));
+    queued(run.pump.submit({ kind: 'message', text: 'B', id: 'b' }));
+    expect(run.pump.cancel()).toBe('run');
+    // 那一輪還在跑（假 agent 不看訊號，等門）：這時送的一句就是「下一次送出」。
+    const late = run.pump.submit({ kind: 'message', text: 'C', id: 'c' });
+    hold.open();
+    await first;
+    await late;
+    await run.pump.whenIdle();
+    expect(run.marks().filter((mark) => mark.startsWith('start:'))).toEqual([
+      'start:message:A',
+      'start:message:B',
+      'start:message:C',
+    ]);
   });
 
   it('停止撞上核准點：那一輪照常停在核准點，收完之後收回，排著的停住（#2592）', async () => {
     const hold = gate();
-    const run = open(scriptedAgent([{ interrupt: 'i1', hold: hold.opened }]));
-    try {
-      const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await poll(() => run.pump.awaitingInput);
-      queued(run.pump.submit({ kind: 'message', text: 'B', id: 'b' }));
-      // 那一輪還在跑（還沒收尾），按停止中止的是它；它照常停在核准點、不落 aborted，收完之後才收回。
-      expect(run.pump.cancel()).toBe('run');
-      hold.open();
-      await first;
-      await run.pump.whenIdle();
-      expect(run.marks()).toEqual([
-        'insert:A',
-        'start:message:A',
-        'claim',
-        'insert:B',
-        'end',
-        'start:resume',
-        'end:aborted',
-      ]);
-      // 同停在核准點時按停止（#637 的 Q2）：排著的停住，不算在飛。
-      expect(run.pump.awaitingInput).toBe(false);
-      expect(run.pump.running).toBe(false);
-      expect(run.pump.inbox.map((item) => item.id)).toEqual(['b']);
+    const run = track(open(scriptedAgent([{ interrupt: 'i1', hold: hold.opened }])));
+    const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
+    await poll(() => run.pump.awaitingInput);
+    queued(run.pump.submit({ kind: 'message', text: 'B', id: 'b' }));
+    // 那一輪還在跑（還沒收尾），按停止中止的是它；它照常停在核准點、不落 aborted，收完之後才收回。
+    expect(run.pump.cancel()).toBe('run');
+    hold.open();
+    await first;
+    await run.pump.whenIdle();
+    expect(run.marks()).toEqual([
+      'insert:A',
+      'start:message:A',
+      'claim',
+      'insert:B',
+      'end',
+      'start:resume',
+      'end:aborted',
+    ]);
+    // 同停在核准點時按停止（#637 的 Q2）：排著的停住，不算在飛。
+    expect(run.pump.awaitingInput).toBe(false);
+    expect(run.pump.running).toBe(false);
+    expect(run.pump.inbox.map((item) => item.id)).toEqual(['b']);
 
-      await run.pump.submit({ kind: 'message', text: 'C', id: 'c' });
-      await run.pump.whenIdle();
-      expect(run.marks().filter((mark) => mark.startsWith('start:'))).toEqual([
-        'start:message:A',
-        'start:resume',
-        'start:message:B',
-        'start:message:C',
-      ]);
-    } finally {
-      await run.close();
-    }
+    await run.pump.submit({ kind: 'message', text: 'C', id: 'c' });
+    await run.pump.whenIdle();
+    expect(run.marks().filter((mark) => mark.startsWith('start:'))).toEqual([
+      'start:message:A',
+      'start:resume',
+      'start:message:B',
+      'start:message:C',
+    ]);
   });
 
   it('停在核准點時按停止（收回）：收回那一輪收掉，排著的停住；再送一句才照 FIFO 跑', async () => {
-    const run = open(scriptedAgent([{ interrupt: 'i1' }]));
-    try {
-      await run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      expect(run.pump.awaitingInput).toBe(true);
-      // 停在核准點時也收（#637 的 Q4）：排著、停住等核准。
-      queued(run.pump.submit({ kind: 'message', text: 'B', id: 'b' }));
-      expect(run.pump.running).toBe(true);
+    const run = track(open(scriptedAgent([{ interrupt: 'i1' }])));
+    await run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
+    expect(run.pump.awaitingInput).toBe(true);
+    // 停在核准點時也收（#637 的 Q4）：排著、停住等核准。
+    queued(run.pump.submit({ kind: 'message', text: 'B', id: 'b' }));
+    expect(run.pump.running).toBe(true);
 
-      expect(run.pump.cancel()).toBe('withdrawn');
-      await run.pump.whenIdle();
-      expect(run.marks()).toEqual([
-        'insert:A',
-        'start:message:A',
-        'claim',
-        'end',
-        'insert:B',
-        'start:resume',
-        'end:aborted',
-      ]);
-      expect(run.pump.running).toBe(false);
-      expect(run.pump.awaitingInput).toBe(false);
-      expect(run.pump.inbox.map((item) => item.id)).toEqual(['b']);
+    expect(run.pump.cancel()).toBe('withdrawn');
+    await run.pump.whenIdle();
+    expect(run.marks()).toEqual([
+      'insert:A',
+      'start:message:A',
+      'claim',
+      'end',
+      'insert:B',
+      'start:resume',
+      'end:aborted',
+    ]);
+    expect(run.pump.running).toBe(false);
+    expect(run.pump.awaitingInput).toBe(false);
+    expect(run.pump.inbox.map((item) => item.id)).toEqual(['b']);
 
-      await run.pump.submit({ kind: 'message', text: 'C', id: 'c' });
-      await run.pump.whenIdle();
-      expect(run.marks().filter((mark) => mark.startsWith('start:'))).toEqual([
-        'start:message:A',
-        'start:resume',
-        'start:message:B',
-        'start:message:C',
-      ]);
-    } finally {
-      await run.close();
-    }
+    await run.pump.submit({ kind: 'message', text: 'C', id: 'c' });
+    await run.pump.whenIdle();
+    expect(run.marks().filter((mark) => mark.startsWith('start:'))).toEqual([
+      'start:message:A',
+      'start:resume',
+      'start:message:B',
+      'start:message:C',
+    ]);
   });
 
   it('停住時收線：送出它們的 promise reject，不再算在飛', async () => {
     const hold = gate();
-    const run = open(scriptedAgent([{ hold: hold.opened, abortable: true }]));
-    try {
-      const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await poll(() => run.marks().includes('start:message:A'));
-      const second = run.pump.submit({ kind: 'message', text: 'B', id: 'b' });
-      run.pump.cancel();
-      await first;
-      await run.pump.whenIdle();
-      run.pump.close();
-      await expect(second).rejects.toThrow('這條 thread 已經收掉了');
-      expect(run.pump.running).toBe(false);
-      // 收線不動日誌：佇列是耐久的，重啟之後接回來。
-      expect(run.pump.inbox.map((item) => item.id)).toEqual(['b']);
-    } finally {
-      await run.close();
-    }
+    const run = track(open(scriptedAgent([{ hold: hold.opened, abortable: true }])));
+    const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
+    await poll(() => run.marks().includes('start:message:A'));
+    const second = run.pump.submit({ kind: 'message', text: 'B', id: 'b' });
+    run.pump.cancel();
+    await first;
+    await run.pump.whenIdle();
+    run.pump.close();
+    await expect(second).rejects.toThrow('這條 thread 已經收掉了');
+    expect(run.pump.running).toBe(false);
+    // 收線不動日誌：佇列是耐久的，重啟之後接回來。
+    expect(run.pump.inbox.map((item) => item.id)).toEqual(['b']);
   });
 });
 
@@ -755,28 +699,24 @@ function seedWithQueued(): readonly SessionEvent[] {
 
 describe('重啟：佇列從日誌折回來、停住', () => {
   it('接回來的兩件列得出、不自己開跑；送一句之後三件照 FIFO 跑', async () => {
-    const run = open(scriptedAgent(), seedWithQueued());
-    try {
-      expect(run.pump.inbox.map((item) => item.id)).toEqual(['b', 'c']);
-      expect(run.pump.running).toBe(false);
-      await run.pump.whenIdle();
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      expect(run.marks().filter((mark) => mark.startsWith('start:'))).toEqual(['start:message:X']);
-      // 接回來那一刻不推：那一段的值由歷史送，同會話累計。
-      expect(inboxPushes(run.frames)).toEqual([]);
+    const run = track(open(scriptedAgent(), seedWithQueued()));
+    expect(run.pump.inbox.map((item) => item.id)).toEqual(['b', 'c']);
+    expect(run.pump.running).toBe(false);
+    await run.pump.whenIdle();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(run.marks().filter((mark) => mark.startsWith('start:'))).toEqual(['start:message:X']);
+    // 接回來那一刻不推：那一段的值由歷史送，同會話累計。
+    expect(inboxPushes(run.frames)).toEqual([]);
 
-      await run.pump.submit({ kind: 'message', text: 'D', id: 'd' });
-      await run.pump.whenIdle();
-      expect(run.marks().filter((mark) => mark.startsWith('start:'))).toEqual([
-        'start:message:X',
-        'start:message:B',
-        'start:message:C',
-        'start:message:D',
-      ]);
-      expect(run.pump.inbox).toEqual([]);
-    } finally {
-      await run.close();
-    }
+    await run.pump.submit({ kind: 'message', text: 'D', id: 'd' });
+    await run.pump.whenIdle();
+    expect(run.marks().filter((mark) => mark.startsWith('start:'))).toEqual([
+      'start:message:X',
+      'start:message:B',
+      'start:message:C',
+      'start:message:D',
+    ]);
+    expect(run.pump.inbox).toEqual([]);
   });
 
   it('接回來、還停著就收線：不會變成沒人接的 rejection', async () => {
@@ -788,48 +728,40 @@ describe('重啟：佇列從日誌折回來、停住', () => {
   });
 
   it('接回來的佇列改得動：改過的照改過的跑', async () => {
-    const run = open(scriptedAgent(), seedWithQueued());
-    try {
-      expect(run.pump.updateQueue('c', { kind: 'edit', text: 'C2' })).toBe('updated');
-      expect(run.pump.updateQueue('b', { kind: 'remove' })).toBe('updated');
-      await run.pump.submit({ kind: 'message', text: 'D', id: 'd' });
-      await run.pump.whenIdle();
-      expect(run.marks().filter((mark) => mark.startsWith('start:'))).toEqual([
-        'start:message:X',
-        'start:message:C2',
-        'start:message:D',
-      ]);
-    } finally {
-      await run.close();
-    }
+    const run = track(open(scriptedAgent(), seedWithQueued()));
+    expect(run.pump.updateQueue('c', { kind: 'edit', text: 'C2' })).toBe('updated');
+    expect(run.pump.updateQueue('b', { kind: 'remove' })).toBe('updated');
+    await run.pump.submit({ kind: 'message', text: 'D', id: 'd' });
+    await run.pump.whenIdle();
+    expect(run.marks().filter((mark) => mark.startsWith('start:'))).toEqual([
+      'start:message:X',
+      'start:message:C2',
+      'start:message:D',
+    ]);
   });
 });
 
 describe('歷史帶的是目前的清單', () => {
   it('跟即時推的最後一顆一樣（不帶 claimed）', async () => {
     const hold = gate();
-    const run = open(scriptedAgent([{ hold: hold.opened }]));
-    try {
-      const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await poll(() => run.marks().includes('start:message:A'));
-      queued(run.pump.submit({ kind: 'message', text: 'B', id: 'b' }));
-      queued(run.pump.submit({ kind: 'message', text: 'C', id: 'c' }));
-      run.pump.cancel();
-      hold.open();
-      await first;
-      await run.pump.whenIdle();
-      const page = historyPage(run.pump.sessionLog.events);
-      const pushed = inboxPushes(page.events);
-      expect(pushed).toEqual([{ items: inboxPushes(run.frames).at(-1)!.items, nextStep: [] }]);
-      expect(pushed[0]!.items.map((item) => item.id)).toEqual(['b', 'c']);
+    const run = track(open(scriptedAgent([{ hold: hold.opened }])));
+    const first = run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
+    await poll(() => run.marks().includes('start:message:A'));
+    queued(run.pump.submit({ kind: 'message', text: 'B', id: 'b' }));
+    queued(run.pump.submit({ kind: 'message', text: 'C', id: 'c' }));
+    run.pump.cancel();
+    hold.open();
+    await first;
+    await run.pump.whenIdle();
+    const page = historyPage(run.pump.sessionLog.events);
+    const pushed = inboxPushes(page.events);
+    expect(pushed).toEqual([{ items: inboxPushes(run.frames).at(-1)!.items, nextStep: [] }]);
+    expect(pushed[0]!.items.map((item) => item.id)).toEqual(['b', 'c']);
 
-      // 折起來：清單是停住的那兩件；人的話由重播的那一輪畫，不會多出一則 `inbox:` 的。
-      const folded = reduceAll(emptyConversation(), page.events);
-      expect(folded.inbox.map((item) => item.id)).toEqual(['b', 'c']);
-      expect(folded.entries.some((entry) => entry.id.startsWith('inbox:'))).toBe(false);
-    } finally {
-      await run.close();
-    }
+    // 折起來：清單是停住的那兩件；人的話由重播的那一輪畫，不會多出一則 `inbox:` 的。
+    const folded = reduceAll(emptyConversation(), page.events);
+    expect(folded.inbox.map((item) => item.id)).toEqual(['b', 'c']);
+    expect(folded.entries.some((entry) => entry.id.startsWith('inbox:'))).toBe(false);
   });
 
   it('在最新一頁之外插進來的，最新一頁照樣帶得出', () => {
@@ -851,21 +783,17 @@ describe('歷史帶的是目前的清單', () => {
   });
 
   it('清空了也送（空的），一顆變動都沒有就不送', async () => {
-    const run = open(scriptedAgent());
-    try {
-      await run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await run.pump.whenIdle();
-      expect(inboxPushes(historyPage(run.pump.sessionLog.events).events)).toEqual([
-        { items: [], nextStep: [] },
-      ]);
+    const run = track(open(scriptedAgent()));
+    await run.pump.submit({ kind: 'message', text: 'A', id: 'a' });
+    await run.pump.whenIdle();
+    expect(inboxPushes(historyPage(run.pump.sessionLog.events).events)).toEqual([
+      { items: [], nextStep: [] },
+    ]);
 
-      const bare = new SessionLog('bare');
-      bare.append('turn/start', { kind: 'message', text: '舊日誌' });
-      bare.append('turn/end', {});
-      expect(inboxPushes(historyPage(bare.events).events)).toEqual([]);
-    } finally {
-      await run.close();
-    }
+    const bare = new SessionLog('bare');
+    bare.append('turn/start', { kind: 'message', text: '舊日誌' });
+    bare.append('turn/end', {});
+    expect(inboxPushes(historyPage(bare.events).events)).toEqual([]);
   });
 });
 
@@ -908,39 +836,36 @@ describe('真的組裝：停在核准點時送出的那句', () => {
     });
     const pump = new ThreadPump(built.agent, 'queue-real');
     const detach = built.attachSession(pump.sessions);
-    try {
-      await pump.submit({ kind: 'message', text: '第一句' });
-      expect(pump.awaitingInput).toBe(true);
-      const second = pump.submit({ kind: 'message', text: '第二句' });
-      expect(pump.running).toBe(true);
-      await pump.whenIdle();
-      expect(model.prompts).toHaveLength(1);
+    defer(() => built.dispose());
+    defer(() => void detach());
+    defer(() => void pump.close());
+    await pump.submit({ kind: 'message', text: '第一句' });
+    expect(pump.awaitingInput).toBe(true);
+    const second = pump.submit({ kind: 'message', text: '第二句' });
+    expect(pump.running).toBe(true);
+    await pump.whenIdle();
+    expect(model.prompts).toHaveLength(1);
 
-      const [pending] = pump.pendings;
-      await pump.submit(approve(pending!.interruptId));
-      await second;
-      await pump.whenIdle();
-      expect(probe.danger).toBe(1);
-      expect(marks(pump.sessionLog.events)).toEqual([
-        'insert:第一句',
-        'start:message:第一句',
-        'claim',
-        'end',
-        'insert:第二句',
-        'start:resume',
-        'end',
-        'start:message:第二句',
-        'claim',
-        'end',
-      ]);
-      const seen = (model.prompts[2] ?? []).map((message) => message.text).join('\n');
-      expect(seen).toContain('危險的事做完了');
-      expect(seen).not.toContain('another message came in');
-    } finally {
-      pump.close();
-      detach();
-      await built.dispose();
-    }
+    const [pending] = pump.pendings;
+    await pump.submit(approve(pending!.interruptId));
+    await second;
+    await pump.whenIdle();
+    expect(probe.danger).toBe(1);
+    expect(marks(pump.sessionLog.events)).toEqual([
+      'insert:第一句',
+      'start:message:第一句',
+      'claim',
+      'end',
+      'insert:第二句',
+      'start:resume',
+      'end',
+      'start:message:第二句',
+      'claim',
+      'end',
+    ]);
+    const seen = (model.prompts[2] ?? []).map((message) => message.text).join('\n');
+    expect(seen).toContain('危險的事做完了');
+    expect(seen).not.toContain('another message came in');
   }, 20000);
 });
 

@@ -27,12 +27,15 @@ import { tool } from 'langchain';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
+import { useCleanup } from './fixtures.js';
 import { createNexusAgent } from './agent-factory.js';
 import { classifyFailedAttempt, classifyTurnFailure, turnFailureOf } from './live-model.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
 import type { PumpAgent } from './thread-pump.js';
 import { fakePumpAgent } from './fake-agent.fixture.js';
+
+const { defer } = useCleanup();
 
 /** 一顆 `toString` 會拋錯的值。 */
 const hostile = (): object => ({
@@ -418,26 +421,21 @@ describe('收回那一步（#withdraw）失敗：同一支記法', () => {
     });
     const pump = new ThreadPump(agent, 'turn-failure-withdraw');
     const detach = built.attachSession(pump.sessions);
-    try {
-      await pump.submit({ kind: 'message', text: '做危險的事' });
-      expect(pump.awaitingInput).toBe(true);
-      broken = true;
-      expect(pump.cancel()).toBe('withdrawn');
-      await pump.whenIdle().catch(() => undefined);
-      const failed = [...pump.sessions.root.events]
-        .filter((event) => event.type === 'turn/failed')
-        .map(
-          (event) => event.data as { message: string; error: { code: string; message: string } },
-        );
-      expect(failed).toHaveLength(1);
-      expect(failed[0]!.message).toBe(LLM_FAILURE_FALLBACK_MESSAGE);
-      expect(failed[0]!.error).toMatchObject({
-        code: 'UNKNOWN',
-        message: LLM_FAILURE_FALLBACK_MESSAGE,
-      });
-    } finally {
-      detach();
-      await built.dispose();
-    }
+    defer(() => built.dispose());
+    defer(() => void detach());
+    await pump.submit({ kind: 'message', text: '做危險的事' });
+    expect(pump.awaitingInput).toBe(true);
+    broken = true;
+    expect(pump.cancel()).toBe('withdrawn');
+    await pump.whenIdle().catch(() => undefined);
+    const failed = [...pump.sessions.root.events]
+      .filter((event) => event.type === 'turn/failed')
+      .map((event) => event.data as { message: string; error: { code: string; message: string } });
+    expect(failed).toHaveLength(1);
+    expect(failed[0]!.message).toBe(LLM_FAILURE_FALLBACK_MESSAGE);
+    expect(failed[0]!.error).toMatchObject({
+      code: 'UNKNOWN',
+      message: LLM_FAILURE_FALLBACK_MESSAGE,
+    });
   }, 30_000);
 });

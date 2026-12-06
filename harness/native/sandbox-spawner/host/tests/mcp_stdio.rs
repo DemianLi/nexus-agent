@@ -10,13 +10,10 @@ mod spawner_common;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use common::fixture;
 use nexus_host::mcp::bridge::{Bridge, Command, Outcome, CLOSE_WAIT};
 use nexus_host::mcp::config::{Connection, Server, AUTHORIZATION_HEADERS};
 use nexus_host::mcp::redact::Redactor;
 use nexus_host::mcp::stdio::{self, REAP_BUDGET, STDIN_GRACE, TERM_GRACE};
-use nexus_host::proxy::ProxyPolicy;
-use nexus_host::tls::{client_config, http_client};
 use serde_json::{json, Value};
 
 const SECRET: &str = "FAKE-secret-value-0001";
@@ -197,32 +194,8 @@ fn 池的鍵_同一份成品同一把_換了憑證換一把() {
 }
 
 mod bridge {
+    use super::common::{client, wait_for};
     use super::*;
-
-    fn client() -> reqwest::Client {
-        let config = client_config(&fixture("ca-a.pem")).expect("根");
-        http_client(config, &ProxyPolicy::direct()).expect("客戶端")
-    }
-
-    fn wait_for(bridge: &Bridge, want: impl Fn(&Outcome) -> bool) -> Outcome {
-        let deadline = Instant::now() + Duration::from_secs(20);
-        loop {
-            for outcome in bridge.take() {
-                if want(&outcome) {
-                    return outcome;
-                }
-            }
-            let left = deadline.saturating_duration_since(Instant::now());
-            assert!(!left.is_zero(), "等不到結果");
-            let mut fd = libc::pollfd {
-                fd: bridge.wake_fd(),
-                events: libc::POLLIN,
-                revents: 0,
-            };
-            // SAFETY: 指向這個 frame 上一個活著的 pollfd，nfds 是 1。
-            unsafe { libc::poll(&mut fd, 1, left.as_millis() as libc::c_int) };
-        }
-    }
 
     fn open(bridge: &Bridge, config: &Value) -> Result<nexus_host::mcp::bridge::Opened, String> {
         bridge.send(Command::Open {

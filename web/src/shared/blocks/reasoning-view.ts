@@ -1,6 +1,6 @@
 /**
  * 推理列要的幾個判斷（[#527](https://github.com/DemianLi/nexus-agent/issues/527)）。資料由 `@nexus/wire` 的
- * `AiEntry.reasoning` 帶來，即時與重新整理後同形狀（#562）；這裡只決定畫什麼。
+ * `AiEntry.reasoning` 帶來，即時與重新整理後同形狀；這裡只決定畫什麼。
  *
  * @module
  */

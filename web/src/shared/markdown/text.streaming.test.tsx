@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 import { MarkdownText } from '@/shared/markdown/text';
 
-/** 元件那一層真的走增量：串流中每個 delta 解析的是尾段，不是全文（#405）。 */
+/** 元件那一層真的走增量：串流中每個 delta 解析的是尾段，不是全文。 */
 
 const parsed = vi.hoisted(() => ({ chars: 0 }));
 

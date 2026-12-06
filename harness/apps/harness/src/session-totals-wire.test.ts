@@ -35,7 +35,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
 import { createCliAgent } from './assembly-root.js';
-import { shippedPlugins } from './fixtures.js';
+import { shippedPlugins, useCleanup } from './fixtures.js';
 import type { ThreadPump } from './thread-pump.js';
 import { historyPage } from './conversation-history.js';
 import type { ScriptedTurn } from './scripted-model.js';
@@ -47,6 +47,8 @@ import {
   pumpWithProjections,
   totalsOf,
 } from './session-totals.fixture.js';
+
+const { track } = useCleanup();
 
 const WORKER: PluginEntry = {
   plugin: {
@@ -178,34 +180,30 @@ describe('會話累計在即時、重新整理、重開之後都一樣', () => {
     }
 
     // 重開：同一份 root 日誌當 seed，新的行程、新的 pump。
-    const second = await open(SECOND_RUN, seed);
-    try {
-      await settle();
-      // 建起來當下不送：seed 那一段的值由歷史的最後一頁送。
-      expect(totalsFrames(second.frames)).toEqual([]);
-      expect(refreshed(second.pump)[0]?.tokenUsage).toEqual({
-        inputTokens: 3400,
-        uncachedInputTokens: 3400,
-        outputTokens: 90,
-      });
+    const second = track(await open(SECOND_RUN, seed));
+    await settle();
+    // 建起來當下不送：seed 那一段的值由歷史的最後一頁送。
+    expect(totalsFrames(second.frames)).toEqual([]);
+    expect(refreshed(second.pump)[0]?.tokenUsage).toEqual({
+      inputTokens: 3400,
+      uncachedInputTokens: 3400,
+      outputTokens: 90,
+    });
 
-      await second.pump.submit({ kind: 'message', text: '還在嗎' });
-      await settle();
-      const expected = {
-        tokenUsage: {
-          inputTokens: 3400 + 1500,
-          uncachedInputTokens: 3400 + 1500,
-          outputTokens: 90 + 50,
-        },
-        sessionStats: deriveSessionStats(second.pump.sessionLog.events),
-      };
-      expect(expected.sessionStats).toMatchObject({ turns: 3, steps: 4 });
-      // 即時送出去的最後一顆就是 seed 加新的——只折這個行程那幾顆的話，這裡是 1500／50。
-      expect(totalsOf(second.frames)).toEqual(expected);
-      expect(refreshed(second.pump)).toEqual([expected, expected, expected]);
-    } finally {
-      await second.close();
-    }
+    await second.pump.submit({ kind: 'message', text: '還在嗎' });
+    await settle();
+    const expected = {
+      tokenUsage: {
+        inputTokens: 3400 + 1500,
+        uncachedInputTokens: 3400 + 1500,
+        outputTokens: 90 + 50,
+      },
+      sessionStats: deriveSessionStats(second.pump.sessionLog.events),
+    };
+    expect(expected.sessionStats).toMatchObject({ turns: 3, steps: 4 });
+    // 即時送出去的最後一顆就是 seed 加新的——只折這個行程那幾顆的話，這裡是 1500／50。
+    expect(totalsOf(second.frames)).toEqual(expected);
+    expect(refreshed(second.pump)).toEqual([expected, expected, expected]);
   }, 30000);
 });
 
@@ -226,14 +224,10 @@ describe('宿主註冊，不看模型、不在出貨清單上', () => {
   it('真組裝（腳本模型、沒帶 --live）的投影註冊表有這兩個單元，出貨清單沒有 session-totals', async () => {
     const shipped = await shippedPlugins();
     expect(shipped.map((entry) => entry.plugin.name)).not.toContain('session-totals');
-    const built = await createCliAgent({ live: false }, shipped);
-    try {
-      const keys = built.projections.list().map((unit) => unit.key);
-      expect(keys).toEqual(
-        expect.arrayContaining([USAGE_LEDGER_PROJECTION, STATS_LEDGER_PROJECTION]),
-      );
-    } finally {
-      await built.dispose();
-    }
+    const built = track(await createCliAgent({ live: false }, shipped));
+    const keys = built.projections.list().map((unit) => unit.key);
+    expect(keys).toEqual(
+      expect.arrayContaining([USAGE_LEDGER_PROJECTION, STATS_LEDGER_PROJECTION]),
+    );
   });
 });

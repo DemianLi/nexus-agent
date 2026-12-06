@@ -6,7 +6,7 @@
  * - **每次送出當下取**，不快取：人換了時區（出差、改系統設定）下一句就跟著換。
  * - **拿不到就拋**，不是不帶：dsh 在 RPC 之前呼叫它，拋了那一次送出就失敗。呼叫端（`shared/connection/use-conversation.ts` 的 `send`）
  *   把它當成這一句的退回訊息，請求根本沒出門，不標 uncertain。
- * - **不在這裡驗證或正規化**：伺服器用 `canonicalClientTimeZone` 驗，別名收成正規名、不合法回 `invalid_argument`（#1629）。
+ * - **不在這裡驗證或正規化**：伺服器用 `canonicalClientTimeZone` 驗，別名收成正規名、不合法回 `invalid_argument`。
  *
  * 斜線命令（`slash.run`）不帶：dsh 的 `commands.execute` 不帶時區（`client/sessions/session.ts:388`）。
  *

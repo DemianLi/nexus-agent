@@ -211,7 +211,7 @@ describe('StatusLine 的連線那幾句（#593）', () => {
   });
 });
 
-/** 時間到停下和人按停止分開講（#1631）：讀收尾帶的原因，折疊走真的 `reduceAll`。 */
+/** 時間到停下和人按停止分開講：讀收尾帶的原因，折疊走真的 `reduceAll`。 */
 describe('StatusLine 停下的原因（#1631）', () => {
   const stoppedWith = (cause?: unknown) => {
     const script = new Script();
@@ -231,7 +231,7 @@ describe('StatusLine 停下的原因（#1631）', () => {
     render(<StatusLine state={stoppedWith(cause)} connected />);
     const status = screen.getByRole('status');
     expect(status.textContent).toBe(text);
-    // 不是失敗（#276）：不用紅字。
+    // 不是失敗：不用紅字。
     expect(status.className).not.toContain('text-destructive');
   });
 

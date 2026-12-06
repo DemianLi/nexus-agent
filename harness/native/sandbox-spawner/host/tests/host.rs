@@ -11,6 +11,7 @@ mod common;
 mod tls_common;
 
 use common::host::{example, unregistered, violation, HostProc, GRANTED};
+use common::{me, temp_dir};
 use nexus_host::host_protocol::{
     decode_host_message, encode_client_message, hello, HostMessage, HOST_PROTOCOL_VERSION,
     MAX_FRAME,
@@ -31,16 +32,18 @@ fn spawner() -> std::path::PathBuf {
 const TOKEN: &str = "00112233445566778899aabbccddeeff";
 const OTHER: &str = "ffeeddccbbaa99887766554433221100";
 
-fn temp_dir(tag: &str) -> PathBuf {
-    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    let dir = std::env::temp_dir().join(format!("nhost-{tag}-{}-{n}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
+fn started(tag: &str) -> (PathBuf, HostProc) {
+    let socket = temp_dir("nhost", tag).join("host.sock");
+    let host = HostProc::start(&socket);
+    (socket, host)
 }
 
-fn me() -> u32 {
-    std::process::id()
+fn connect(socket: &Path) -> UnixStream {
+    let stream = UnixStream::connect(socket).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    stream
 }
 
 /// 測試行程自己連上、送這些位元組，回宿主的回答；宿主沒回答就斷了回 `None`。
@@ -125,7 +128,7 @@ fn running_out_of_fds_closes_queued_connections_instead_of_spinning() {
 }
 
 fn out_of_fds_at(limit: u64) {
-    let dir = temp_dir("emfile");
+    let dir = temp_dir("nhost", "emfile");
     let socket = dir.join("host.sock");
     let mut host = HostProc::start_with_open_file_limit(&socket, limit);
     let mut streams: Vec<UnixStream> = (0..8)
@@ -171,9 +174,7 @@ fn out_of_fds_at(limit: u64) {
 /// 違規帶回那條連線所屬那一筆的序號：送過 `hello` 的是驗它時那一筆的，表上那個 pid 之後換了一筆也一樣；還沒送的是表上現在那一筆的。
 #[test]
 fn a_violation_carries_the_generation_of_the_grant_it_belongs_to() {
-    let dir = temp_dir("gen");
-    let socket = dir.join("host.sock");
-    let mut host = HostProc::start(&socket);
+    let (socket, mut host) = started("gen");
     host.grant_as(me(), 41, TOKEN, Role::Conversation, "a");
     let (mut stream, reply) = exchange(&socket, &hello_frame(TOKEN));
     assert_eq!(reply, accepted());
@@ -201,7 +202,7 @@ fn silent_for(stream: &mut UnixStream, wait: Duration) -> bool {
 /// 身分表到齊（`Synced`）之前宿主不讀連線：`hello` 先到也不回，也不報；表（`grant`）來了還是不回；`Synced` 到了才照一般的規則驗：表上有這個 pid，接受。
 #[test]
 fn a_hello_is_not_answered_until_the_table_is_synced() {
-    let dir = temp_dir("synced");
+    let dir = temp_dir("nhost", "synced");
     let socket = dir.join("host.sock");
     let mut host = HostProc::spawn(&socket);
     host.ready_without_table();
@@ -222,7 +223,7 @@ fn a_hello_is_not_answered_until_the_table_is_synced() {
 /// 空表也要等 `Synced`：到了之後，表上沒有的 pid 才回「沒有登記」、報 `unregistered`。
 #[test]
 fn an_empty_table_is_also_waited_for_and_then_rejects() {
-    let dir = temp_dir("synced-empty");
+    let dir = temp_dir("nhost", "synced-empty");
     let socket = dir.join("host.sock");
     let mut host = HostProc::spawn(&socket);
     host.ready_without_table();
@@ -243,7 +244,7 @@ fn an_empty_table_is_also_waited_for_and_then_rejects() {
 /// 表一直不來：宿主不自己放行、不報，等了 `HELLO_TIMEOUT` 的連線被斷，斷之前沒回任何框。
 #[test]
 fn a_connection_waiting_for_a_table_that_never_comes_is_dropped_silently() {
-    let dir = temp_dir("synced-never");
+    let dir = temp_dir("nhost", "synced-never");
     let socket = dir.join("host.sock");
     let mut host = HostProc::spawn(&socket);
     host.ready_without_table();
@@ -260,9 +261,7 @@ fn a_connection_waiting_for_a_table_that_never_comes_is_dropped_silently() {
 
 #[test]
 fn handshake_then_eof_removes_the_socket_and_exits_0() {
-    let dir = temp_dir("eof");
-    let socket = dir.join("host.sock");
-    let mut host = HostProc::start(&socket);
+    let (socket, mut host) = started("eof");
     host.close_stdin();
     assert!(host.wait().success());
     assert!(!socket.exists());
@@ -271,7 +270,7 @@ fn handshake_then_eof_removes_the_socket_and_exits_0() {
 #[test]
 fn a_wrong_supervisor_hello_exits_3_before_binding() {
     for version in [PROTOCOL_VERSION + 1, PROTOCOL_VERSION - 1] {
-        let dir = temp_dir("ver");
+        let dir = temp_dir("nhost", "ver");
         let socket = dir.join("host.sock");
         let mut host = HostProc::spawn(&socket);
         assert_eq!(
@@ -288,9 +287,7 @@ fn a_wrong_supervisor_hello_exits_3_before_binding() {
 
 #[test]
 fn a_granted_pid_with_its_token_gets_hello_and_a_second_hello_is_a_violation() {
-    let dir = temp_dir("ok");
-    let socket = dir.join("host.sock");
-    let mut host = HostProc::start(&socket);
+    let (socket, mut host) = started("ok");
     host.grant(me(), TOKEN, Role::Conversation, "a");
     let (mut stream, reply) = exchange(&socket, &hello_frame(TOKEN));
     assert_eq!(reply, accepted());
@@ -311,9 +308,7 @@ fn a_granted_pid_with_its_token_gets_hello_and_a_second_hello_is_a_violation() {
 
 #[test]
 fn a_wrong_token_or_version_quarantines_the_pid_and_drops_its_other_connections() {
-    let dir = temp_dir("token");
-    let socket = dir.join("host.sock");
-    let mut host = HostProc::start(&socket);
+    let (socket, mut host) = started("token");
     host.grant(me(), TOKEN, Role::Front, "");
     let (mut first, reply) = exchange(&socket, &hello_frame(TOKEN));
     assert_eq!(reply, accepted());
@@ -346,9 +341,7 @@ fn a_wrong_token_or_version_quarantines_the_pid_and_drops_its_other_connections(
 #[test]
 fn every_invalid_vector_is_rejected_and_the_host_keeps_serving() {
     let vectors = json::parse(include_bytes!("../../host-vectors.json")).unwrap();
-    let dir = temp_dir("invalid");
-    let socket = dir.join("host.sock");
-    let mut host = HostProc::start(&socket);
+    let (socket, mut host) = started("invalid");
     let unhex = |hex: &str| -> Vec<u8> {
         (0..hex.len())
             .step_by(2)
@@ -410,9 +403,7 @@ fn every_invalid_vector_is_rejected_and_the_host_keeps_serving() {
 /// 監督行程收屍之前就把撤銷寫進 pipe；之後才來的連線，不論宿主那時正在做什麼，都要被拒。
 #[test]
 fn a_hello_after_a_revoke_is_always_rejected() {
-    let dir = temp_dir("revoke");
-    let socket = dir.join("host.sock");
-    let mut host = HostProc::start(&socket);
+    let (socket, mut host) = started("revoke");
     for round in 0..200 {
         host.grant(me(), TOKEN, Role::Conversation, "a");
         let (mut live, reply) = exchange(&socket, &hello_frame(TOKEN));
@@ -435,15 +426,10 @@ fn a_hello_after_a_revoke_is_always_rejected() {
 /// 撤銷只斷已經驗過身分的連線；連上了、還沒送 `hello` 的，等它送來時一律回 `rejected`，不是不吭聲地斷掉。
 #[test]
 fn a_revoke_leaves_connections_that_have_not_said_hello_to_be_rejected() {
-    let dir = temp_dir("pending");
-    let socket = dir.join("host.sock");
-    let mut host = HostProc::start(&socket);
+    let (socket, mut host) = started("pending");
     for round in 0..50 {
         host.grant(me(), TOKEN, Role::Conversation, "a");
-        let mut pending = UnixStream::connect(&socket).unwrap();
-        pending
-            .set_read_timeout(Some(Duration::from_secs(10)))
-            .unwrap();
+        let mut pending = connect(&socket);
         // 後連的這條拿到回答時，先連的那條已經 accept 了（backlog 先進先出）：這裡測的是撤銷時已經 accept 的；
         // 還在 backlog 的見 `a_connection_still_in_the_backlog_at_a_revoke_is_not_verified_against_a_later_grant`。
         let (mut live, reply) = exchange(&socket, &hello_frame(TOKEN));
@@ -464,15 +450,10 @@ fn a_revoke_leaves_connections_that_have_not_said_hello_to_be_rejected() {
 /// 不照新的那一筆驗，免得舊行程留下的連線冒充新行程，或送錯 token 害新行程被隔離。
 #[test]
 fn a_connection_from_before_a_revoke_is_not_verified_against_a_later_grant() {
-    let dir = temp_dir("reuse");
-    let socket = dir.join("host.sock");
-    let mut host = HostProc::start(&socket);
+    let (socket, mut host) = started("reuse");
     for round in 0..50 {
         host.grant(me(), TOKEN, Role::Conversation, "a");
-        let mut pending = UnixStream::connect(&socket).unwrap();
-        pending
-            .set_read_timeout(Some(Duration::from_secs(10)))
-            .unwrap();
+        let mut pending = connect(&socket);
         // 後連的這條拿到回答時，先連的那條已經 accept 了（backlog 先進先出）：這裡測的是撤銷時已經 accept 的；
         // 還在 backlog 的見 `a_connection_still_in_the_backlog_at_a_revoke_is_not_verified_against_a_later_grant`。
         let (mut live, reply) = exchange(&socket, &hello_frame(TOKEN));
@@ -494,15 +475,10 @@ fn a_connection_from_before_a_revoke_is_not_verified_against_a_later_grant() {
 /// 免得舊行程留下的連線害新行程被隔離。
 #[test]
 fn a_bad_frame_on_a_revoked_connection_leaves_a_later_grant_alone() {
-    let dir = temp_dir("revoked-garbage");
-    let socket = dir.join("host.sock");
-    let mut host = HostProc::start(&socket);
+    let (socket, mut host) = started("revoked-garbage");
     for round in 0..50 {
         host.grant(me(), TOKEN, Role::Conversation, "a");
-        let mut pending = UnixStream::connect(&socket).unwrap();
-        pending
-            .set_read_timeout(Some(Duration::from_secs(10)))
-            .unwrap();
+        let mut pending = connect(&socket);
         let (mut live, reply) = exchange(&socket, &hello_frame(TOKEN));
         assert_eq!(reply, accepted(), "第 {round} 輪");
         host.command(&HostCommand::Revoke { pid: me() });
@@ -526,9 +502,7 @@ fn a_bad_frame_on_a_revoked_connection_leaves_a_later_grant_alone() {
 #[test]
 fn a_connection_still_in_the_backlog_at_a_revoke_is_not_verified_against_a_later_grant() {
     raise_fd_limit();
-    let dir = temp_dir("backlog");
-    let socket = dir.join("host.sock");
-    let mut host = HostProc::start(&socket);
+    let (socket, mut host) = started("backlog");
     host.grant(me(), TOKEN, Role::Conversation, "a");
     let mut full: Vec<UnixStream> = (0..nexus_host::host::MAX_CONNECTIONS)
         .map(|n| {
@@ -538,10 +512,7 @@ fn a_connection_still_in_the_backlog_at_a_revoke_is_not_verified_against_a_later
         })
         .collect();
     // 宿主滿了不 accept：這條停在 backlog。
-    let mut queued = UnixStream::connect(&socket).unwrap();
-    queued
-        .set_read_timeout(Some(Duration::from_secs(10)))
-        .unwrap();
+    let mut queued = connect(&socket);
     host.command(&HostCommand::Revoke { pid: me() });
     host.grant(me(), OTHER, Role::Conversation, "b");
     for stream in &mut full {
@@ -557,7 +528,7 @@ fn a_connection_still_in_the_backlog_at_a_revoke_is_not_verified_against_a_later
 #[test]
 fn the_host_raises_its_open_file_soft_limit_to_the_hard_limit() {
     use std::os::unix::process::CommandExt;
-    let dir = temp_dir("nofile");
+    let dir = temp_dir("nhost", "nofile");
     let mut cmd = Command::new(common::host::host());
     cmd.arg("--socket")
         .arg(dir.join("host.sock"))
@@ -608,9 +579,7 @@ fn raise_fd_limit() {
 /// `unregistered` 帶宿主替每條連線編的號，依 accept 的順序遞增，監督行程的警告與宿主自己的 log 才對得起來。
 #[test]
 fn unregistered_reports_number_each_connection() {
-    let dir = temp_dir("conn-id");
-    let socket = dir.join("host.sock");
-    let mut host = HostProc::start(&socket);
+    let (socket, mut host) = started("conn-id");
     let mut ids = Vec::new();
     for _ in 0..3 {
         assert_eq!(
@@ -636,7 +605,7 @@ mod peer_pid_unreadable {
 
     /// 測試行程登記在表上、token 對：讀得到 pid 的話 `hello` 會被放行。
     fn started(tag: &str) -> (PathBuf, HostProc) {
-        let dir = temp_dir(tag);
+        let dir = temp_dir("nhost", tag);
         let socket = dir.join("host.sock");
         let mut host = HostProc::start_without_peer_pid(&socket);
         host.grant(me(), TOKEN, Role::Conversation, "a");
@@ -689,10 +658,7 @@ mod peer_pid_unreadable {
     #[test]
     fn a_connection_that_closes_reports_nothing() {
         let (socket, mut host) = started("a0-eof");
-        let mut stream = UnixStream::connect(&socket).unwrap();
-        stream
-            .set_read_timeout(Some(Duration::from_secs(10)))
-            .unwrap();
+        let mut stream = connect(&socket);
         stream.write_all(&hello_frame(TOKEN)).unwrap();
         assert_eq!(read_message(&mut stream), rejected("沒有登記"));
         assert_eq!(unregistered(host.report()), Some((0, "沒有登記".into())));
@@ -707,13 +673,8 @@ mod peer_pid_unreadable {
 /// 連上之後才到的登記也算：驗 `hello` 之前先讀乾淨控制通道。
 #[test]
 fn a_regrant_replaces_the_token_and_keeps_verified_connections() {
-    let dir = temp_dir("regrant");
-    let socket = dir.join("host.sock");
-    let mut host = HostProc::start(&socket);
-    let mut early = UnixStream::connect(&socket).unwrap();
-    early
-        .set_read_timeout(Some(Duration::from_secs(10)))
-        .unwrap();
+    let (socket, mut host) = started("regrant");
+    let mut early = connect(&socket);
     // 後連的拿到回答時，先連的 `early` 已經 accept 了：登記到的時候它是 pid 不在表上的連線，不是還在 backlog。
     assert_eq!(
         exchange(&socket, &hello_frame(TOKEN)).1,
@@ -723,10 +684,7 @@ fn a_regrant_replaces_the_token_and_keeps_verified_connections() {
     host.grant(me(), TOKEN, Role::Conversation, "");
     let (mut verified, reply) = exchange(&socket, &hello_frame(TOKEN));
     assert_eq!(reply, accepted());
-    let mut pending = UnixStream::connect(&socket).unwrap();
-    pending
-        .set_read_timeout(Some(Duration::from_secs(10)))
-        .unwrap();
+    let mut pending = connect(&socket);
     assert_eq!(exchange(&socket, &hello_frame(TOKEN)).1, accepted());
     host.grant(me(), OTHER, Role::Conversation, "a");
     early.write_all(&hello_frame(OTHER)).unwrap();
@@ -755,13 +713,8 @@ fn a_regrant_replaces_the_token_and_keeps_verified_connections() {
 /// pid 不在表上、還沒送 `hello` 的連線，撤銷時也記成撤過：之後同一個號碼登記了，它也不照那一筆驗。
 #[test]
 fn a_connection_from_a_pid_not_on_the_table_is_also_marked_by_a_revoke() {
-    let dir = temp_dir("unknown-revoked");
-    let socket = dir.join("host.sock");
-    let mut host = HostProc::start(&socket);
-    let mut pending = UnixStream::connect(&socket).unwrap();
-    pending
-        .set_read_timeout(Some(Duration::from_secs(10)))
-        .unwrap();
+    let (socket, mut host) = started("unknown-revoked");
+    let mut pending = connect(&socket);
     assert_eq!(
         exchange(&socket, &hello_frame(TOKEN)).1,
         rejected("沒有登記")
@@ -782,13 +735,8 @@ fn a_connection_from_a_pid_not_on_the_table_is_also_marked_by_a_revoke() {
 /// pid 不在表上、也沒被撤過的連線送壞框，是違規：報 `violation`，不是 `unregistered`（只有 `hello` 才問表）。
 #[test]
 fn a_bad_frame_from_a_pid_that_is_not_on_the_table_is_a_violation() {
-    let dir = temp_dir("unknown-garbage");
-    let socket = dir.join("host.sock");
-    let mut host = HostProc::start(&socket);
-    let mut pending = UnixStream::connect(&socket).unwrap();
-    pending
-        .set_read_timeout(Some(Duration::from_secs(10)))
-        .unwrap();
+    let (socket, mut host) = started("unknown-garbage");
+    let mut pending = connect(&socket);
     // 這條拿到回答時，先連的 `pending` 已經 accept 了：宿主自己撤 pid 不收 backlog，還在 backlog 的不會記成撤過。
     let (mut stream, reply) = exchange(&socket, &frame(&[0xff]));
     let Some(HostMessage::Rejected { reason }) = reply else {
@@ -806,9 +754,7 @@ fn a_bad_frame_from_a_pid_that_is_not_on_the_table_is_a_violation() {
 /// 驗過身分之後送壞框：違規，那個 pid 撤掉，之後再連回 `沒有登記`。
 #[test]
 fn a_bad_frame_after_hello_quarantines_the_pid() {
-    let dir = temp_dir("verified-garbage");
-    let socket = dir.join("host.sock");
-    let mut host = HostProc::start(&socket);
+    let (socket, mut host) = started("verified-garbage");
     host.grant(me(), TOKEN, Role::Conversation, "a");
     let (mut stream, reply) = exchange(&socket, &hello_frame(TOKEN));
     assert_eq!(reply, accepted());
@@ -828,9 +774,7 @@ fn a_bad_frame_after_hello_quarantines_the_pid() {
 /// 連線自己斷（pid 不在表上的、還沒送 `hello` 的、驗過身分的、撤過的）：什麼都不報，表上那一筆不動。撤兩次跟撤一次一樣。
 #[test]
 fn a_connection_that_closes_reports_nothing_and_leaves_the_grant() {
-    let dir = temp_dir("eof");
-    let socket = dir.join("host.sock");
-    let mut host = HostProc::start(&socket);
+    let (socket, mut host) = started("eof");
     drop(UnixStream::connect(&socket).unwrap());
     // 宿主讀到上一條的 EOF 不會晚於驗這一條的 `hello`：上一條斷的時候 pid 確實不在表上。
     assert_eq!(
@@ -849,10 +793,7 @@ fn a_connection_that_closes_reports_nothing_and_leaves_the_grant() {
         "表上那一筆還在"
     );
     let revoked = UnixStream::connect(&socket).unwrap();
-    let mut twice = UnixStream::connect(&socket).unwrap();
-    twice
-        .set_read_timeout(Some(Duration::from_secs(10)))
-        .unwrap();
+    let mut twice = connect(&socket);
     assert_eq!(exchange(&socket, &hello_frame(TOKEN)).1, accepted());
     host.command(&HostCommand::Revoke { pid: me() });
     host.command(&HostCommand::Revoke { pid: me() });
@@ -878,9 +819,7 @@ fn a_connection_that_closes_reports_nothing_and_leaves_the_grant() {
 /// 驗過的連線再送一次 `hello`，版本與 token 都錯也是「重複的 hello」。
 #[test]
 fn a_hello_is_judged_by_the_connection_state_before_its_version_or_token() {
-    let dir = temp_dir("hello-order");
-    let socket = dir.join("host.sock");
-    let mut host = HostProc::start(&socket);
+    let (socket, mut host) = started("hello-order");
     assert_eq!(
         exchange(&socket, &newer_hello_frame(OTHER)).1,
         rejected("沒有登記"),
@@ -891,10 +830,7 @@ fn a_hello_is_judged_by_the_connection_state_before_its_version_or_token() {
     host.grant(me(), TOKEN, Role::Conversation, "a");
     let (mut verified, reply) = exchange(&socket, &hello_frame(TOKEN));
     assert_eq!(reply, accepted());
-    let mut pending = UnixStream::connect(&socket).unwrap();
-    pending
-        .set_read_timeout(Some(Duration::from_secs(10)))
-        .unwrap();
+    let mut pending = connect(&socket);
     // 這條拿到回答時，先連的 `pending` 已經 accept 了：宿主自己撤 pid 不收 backlog，還在 backlog 的不會記成撤過。
     assert_eq!(exchange(&socket, &hello_frame(TOKEN)).1, accepted());
     verified.write_all(&newer_hello_frame(OTHER)).unwrap();
@@ -924,9 +860,7 @@ fn a_hello_is_judged_by_the_connection_state_before_its_version_or_token() {
 #[cfg(target_os = "linux")]
 #[test]
 fn an_unsandboxed_mcp_server_with_a_stolen_token_is_rejected() {
-    let dir = temp_dir("guard");
-    let socket = dir.join("host.sock");
-    let mut host = HostProc::start(&socket);
+    let (socket, mut host) = started("guard");
     let mut legit = Command::new(example("host_client"))
         .arg("--wait-stdin")
         .arg(&socket)
@@ -968,9 +902,7 @@ fn an_unsandboxed_mcp_server_with_a_stolen_token_is_rejected() {
 
 #[test]
 fn a_client_that_never_says_hello_is_dropped() {
-    let dir = temp_dir("silent");
-    let socket = dir.join("host.sock");
-    let mut host = HostProc::start(&socket);
+    let (socket, mut host) = started("silent");
     let mut stream = UnixStream::connect(&socket).unwrap();
     stream
         .set_read_timeout(Some(nexus_host::host::HELLO_TIMEOUT * 3))
@@ -990,7 +922,7 @@ mod plugins {
     use nexus_host::host::EXIT_CONFIG;
 
     fn host_with(tag: &str, list: Option<&str>) -> (PathBuf, PathBuf) {
-        let dir = temp_dir(tag);
+        let dir = temp_dir("nhost", tag);
         let plugins = dir.join("host-plugins.json");
         if let Some(list) = list {
             std::fs::write(&plugins, list).unwrap();
@@ -1095,9 +1027,7 @@ mod plugins {
 /// 控制通道的版本是 3：客戶端送 3 進來，宿主判版本不對（報 violation），不當成這一版。
 #[test]
 fn a_hello_with_the_control_channel_version_is_a_version_mismatch() {
-    let dir = temp_dir("old-version");
-    let socket = dir.join("host.sock");
-    let mut host = HostProc::start(&socket);
+    let (socket, mut host) = started("old-version");
     host.grant(me(), TOKEN, Role::Conversation, "a");
     let old = frame(&encode_client_message(
         &nexus_host::host_protocol::ClientMessage::Hello {
@@ -1119,7 +1049,7 @@ mod calls {
 
     /// 掛著 `test-echo` 的宿主，測試行程已經登記。
     fn host(tag: &str) -> (HostProc, PathBuf) {
-        let dir = temp_dir(tag);
+        let dir = temp_dir("nhost", tag);
         let plugins = dir.join("host-plugins.json");
         std::fs::write(&plugins, r#"[{"name":"test-echo"}]"#).unwrap();
         let socket = dir.join("host.sock");
@@ -1471,9 +1401,7 @@ mod calls {
 
     #[test]
     fn an_empty_tree_answers_unknown_service() {
-        let dir = temp_dir("call-empty");
-        let socket = dir.join("host.sock");
-        let mut host = HostProc::start(&socket);
+        let (socket, mut host) = started("call-empty");
         host.grant(me(), TOKEN, Role::Conversation, "a");
         let mut stream = connect(&socket);
         call(&mut stream, 1, "echo", "null");
@@ -1573,7 +1501,7 @@ mod calls {
 
         /// 掛著 `mcp` 的宿主，插件的設定是 `config`。
         fn host_with(tag: &str, config: Value) -> (HostProc, PathBuf) {
-            let dir = temp_dir(tag);
+            let dir = temp_dir("nhost", tag);
             let plugins = dir.join("host-plugins.json");
             let list = serde_json::json!([{ "name": "mcp", "config": config }]);
             std::fs::write(&plugins, list.to_string()).unwrap();
@@ -2164,7 +2092,7 @@ done
 
         /// open 一列 [`STDIO_SERVER`]、叫一次工具，確認結果來自它，而且它是 `host` 的子行程。
         fn assert_stdio_works(host: &HostProc, stream: &mut UnixStream, tag: &str) {
-            let pid_file = temp_dir(tag).join("server.pid");
+            let pid_file = temp_dir("nhost", tag).join("server.pid");
             let listed = open_with(stream, 20, &stdio_server(&pid_file));
             assert_eq!(listed["warning"], Value::Null, "{listed}");
             assert_eq!(listed["tools"][0]["name"], "echo", "{listed}");
@@ -2219,7 +2147,7 @@ done
         #[cfg(target_os = "linux")]
         #[test]
         fn 根憑證檔不能用_宿主照常起來_啟動時印一行警告_stdio_照常_https_指名檔案() {
-            let roots = temp_dir("mcp-bad-roots-file").join("broken.pem");
+            let roots = temp_dir("nhost", "mcp-bad-roots-file").join("broken.pem");
             std::fs::write(
                 &roots,
                 "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n",

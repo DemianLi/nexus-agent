@@ -24,9 +24,9 @@ export interface AgentClientOptions {
   /**
    * client 的請求（上行與兩條下行）回 401 時呼叫。上行的回應照樣交給呼叫端，下行的見最後一句。WebSocket 下行只交出 mux 換過一條 socket、或改走 SSE 之後的結果
    * （`mux.ts` 的 `createMuxFetch`），舊 socket 帶著換票前 cookie 的那個 401 不會叫到這裡；開線之後、回應回來之前呼叫過
-   * {@link AgentConnection.renewStreams} 的下行，401 也不叫：呼叫端照斷線重開，重開走新的 socket，那裡再 401 才叫（#2484）。
-   * 嵌入版用它通知宿主頁換票（#2370）。給了它，下行的 401 在叫過它之後拋 {@link StreamUnauthorizedError}，不交回應；
-   * 換過一代的不叫也不拋，照樣交回回應（#2490）。
+   * {@link AgentConnection.renewStreams} 的下行，401 也不叫：呼叫端照斷線重開，重開走新的 socket，那裡再 401 才叫。
+   * 嵌入版用它通知宿主頁換票。給了它，下行的 401 在叫過它之後拋 {@link StreamUnauthorizedError}，不交回應；
+   * 換過一代的不叫也不拋，照樣交回回應。
    */
   readonly onUnauthorized?: () => void;
 }
@@ -56,7 +56,7 @@ async function unauthorizedStream(
 
 /**
  * agent 的位置：設定了 `VITE_AGENT_BASE_URL` 就用它，沒設就是 `from` 所在目錄的路徑，結尾不帶 `/`。
- * 掛在反向代理的子路徑底下時，這個目錄就是前綴（`/nexus/` 算出 `/nexus`），掛在根路徑是空字串（#2426）。
+ * 掛在反向代理的子路徑底下時，這個目錄就是前綴（`/nexus/` 算出 `/nexus`），掛在根路徑是空字串。
  *
  * @param from - 從哪個網址算。獨立頁面是 `document.baseURI`；嵌入元件跑在宿主頁上，要傳 `embed.js` 自己的網址。
  */
@@ -75,7 +75,7 @@ export function agentMuxUrl(baseUrl: string, pageUrl: string): string {
 
 /**
  * WebSocket 下行：每條串流的 `path` 是 serve 看到的路徑。反向代理只剝得掉升級網址上的前綴，剝不到 socket 裡的訊息，
- * 所以送進 socket 之前先剝掉 `mount` 的路徑；退回 SSE 時是一般請求，前綴接回去（#2426）。`mount` 在根路徑時原樣不包。
+ * 所以送進 socket 之前先剝掉 `mount` 的路徑；退回 SSE 時是一般請求，前綴接回去。`mount` 在根路徑時原樣不包。
  */
 export function mountedMuxFetch(
   mount: string,

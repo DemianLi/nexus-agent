@@ -20,8 +20,9 @@ import { emptyConversation, reduceConversation, uniformDecisions } from '@nexus/
 import type { ConversationState, Event, ToolEntry } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { createCordisRoot } from './cordis-root.js';
-import type { CordisRoot, NexusAssembly } from './cordis-root.js';
+import { createLeafRoot } from './leaf-root.js';
+import type { NexusAssembly } from './cordis-root.js';
+import type { LeafRoot } from './leaf-root.js';
 import { shippedPlugins, withScriptedModel } from './fixtures.js';
 import { BIN, Composition, until } from './kernel-composition-testkit.js';
 import { checkKernelConformance } from './kernel-conformance.js';
@@ -113,7 +114,7 @@ const opened: Paired[] = [];
 
 interface Booted {
   readonly composition: Composition;
-  readonly root: CordisRoot;
+  readonly root: LeafRoot;
   readonly client: PairClient;
   readonly logs: string[];
   list(rows: boolean): ReturnType<typeof loadPluginConfig>;
@@ -209,8 +210,7 @@ describe.skipIf(BIN === undefined)(
 
 async function boot(): Promise<Booted> {
   const composition = await Composition.start(kernelTreeDocument());
-  const root = createCordisRoot({ contained: true });
-  root.tree.hostKernel();
+  const root = createLeafRoot({ contained: true });
   const logs: string[] = [];
   const holder: { client?: PairClient } = {};
   const kernel = createKernelLeaf(
@@ -271,8 +271,7 @@ async function assembled(
   );
   const sessions = new SessionRegistry(threadId);
   const attachment = built.attachSessions(sessions);
-  const tree = await one.root.tree.context();
-  const looked = (tree.get('fs') as FsLookupService).forCall({
+  const looked = (one.root.tree.hostService('fs') as FsLookupService).forCall({
     configurable: { thread_id: threadId, checkpoint_ns: 'tools:a' },
   });
   const hasWorkspace = looked.kind === 'ok' ? looked.fs.hasWorkspace() : looked.kind;

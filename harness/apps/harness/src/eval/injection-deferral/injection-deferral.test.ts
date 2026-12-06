@@ -1,5 +1,5 @@
 /**
- * 注入源預算評估的題目與執行器（[#2929](https://github.com/DemianLi/nexus-agent/issues/2929)），用照稿回話的替身模型跑產品的組裝。
+ * 注入源預算評估的題目與執行器，用照稿回話的替身模型跑產品的組裝。
  * 真模型那一輪不進 CI，由 `injection-deferral-cli.ts` 跑。
  */
 

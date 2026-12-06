@@ -5,7 +5,7 @@ import { describe, expect, test } from 'vitest';
 import { GLYPH_RADIUS } from '@/test/glyph-env';
 
 /**
- * 寫在覆寫檔的本地修改（加上第 49 條的 patch）還在，以及它們、測試輔助與 guard 頁錨定的 vendor 原文沒變（#404）。
+ * 寫在覆寫檔的本地修改（加上第 49 條的 patch）還在，以及它們、測試輔助與 guard 頁錨定的 vendor 原文沒變。
  * 這些地方改回去時**畫面不會報錯**，所以同步 vendor 或手滑改回原文時在這裡紅。
  */
 
@@ -206,7 +206,7 @@ describe('基礎元件的本地修改還在', () => {
     expect(code(read('./message-scroller.tsx'))).not.toMatch(width);
   });
 
-  // SG 版 import `next-themes` 的 `useTheme`；第 49 條（`patches/0010-sonner-theme-prop.patch`）把它換成 `theme` prop（#1680）。
+  // SG 版 import `next-themes` 的 `useTheme`；第 49 條（`patches/0010-sonner-theme-prop.patch`）把它換成 `theme` prop。
   test('sonner 不靠 next-themes（主題由呼叫端給，§6）', () => {
     expect(code(read('./sonner.tsx'))).not.toMatch(/next-themes/);
     expect(code(read('../../vendor/solid-glass/components/ui/sonner.tsx'))).not.toMatch(
@@ -282,7 +282,7 @@ describe('基礎元件的本地修改還在', () => {
     });
   });
 
-  // 狀態列靠 vendor 原文的三件事（#1684）：glyph 是裝飾（狀態列的字已經講了，§8:284），label 帶 SG 的 shimmer，glyph 的半徑與畫法。
+  // 狀態列靠 vendor 原文的三件事：glyph 是裝飾（狀態列的字已經講了，§8:284），label 帶 SG 的 shimmer，glyph 的半徑與畫法。
   // vendor 升版改了任一件，這裡紅：第一件會讓報讀器多唸、非文字對比的豁免不成立，第二件會讓 guard 的 shimmer 那條量錯對象，
   // 第三件會讓測試輔助（`src/test/glyph-env.ts`）與 guard 頁算出來的起始姿勢跟 vendor 畫的對不上。
   describe('turn-status 與 status-glyph 的 vendor 原文（#1684）', () => {

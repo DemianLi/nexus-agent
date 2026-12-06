@@ -1,3 +1,7 @@
+#[path = "common/kernel_support.rs"]
+#[allow(dead_code)]
+mod support;
+
 #[path = "common/leaf_sim.rs"]
 #[allow(dead_code)]
 mod leaf_sim;
@@ -8,13 +12,15 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use leaf_sim::Rng;
-use nexus_host::json::{self, Value};
+use nexus_host::json::Value;
 use nexus_host::kernel::config::Fields;
 use nexus_host::kernel::{
     Applied, Booting, Build, ConfigError, Consumer, Cx, Denial, Event, FiberId, Health, Kernel,
     KernelError, KernelEvent, Limits, Plugin, PluginError, Policy, Row, Rule, Scope, Service, Spec,
     State, Subject, Tree,
 };
+
+use support::{cfg, find, settle};
 
 thread_local! {
     static RESULTS: RefCell<Vec<Result<(), KernelError>>> = const { RefCell::new(Vec::new()) };
@@ -137,10 +143,6 @@ impl Plugin for Actor {
     }
 }
 
-fn cfg(text: &str) -> Value {
-    json::parse(text.as_bytes()).expect("測試設定要是合法 JSON")
-}
-
 fn plug(tag: &str, inject: bool, extra: &str) -> Row {
     let comma = if extra.is_empty() { "" } else { "," };
     Row::Plugin {
@@ -179,16 +181,6 @@ fn rule(name: &str, scope: Scope) -> Rule {
     }
 }
 
-fn settle(k: &mut Kernel, now: Instant) {
-    for _ in 0..50 {
-        k.run(now);
-        if k.is_settled() {
-            return;
-        }
-    }
-    panic!("50 次 run 之內沒有穩定");
-}
-
 fn boot(policy: Option<Vec<Rule>>, rows: &[Row]) -> (Kernel, Instant) {
     let t0 = Instant::now();
     let mut k = Booting::new(Limits::default(), t0);
@@ -201,14 +193,6 @@ fn boot(policy: Option<Vec<Rule>>, rows: &[Row]) -> (Kernel, Instant) {
     let mut k = k.start();
     settle(&mut k, t0);
     (k, t0)
-}
-
-fn find(k: &Kernel, name: &str) -> FiberId {
-    k.report()
-        .into_iter()
-        .find(|r| r.name == name)
-        .unwrap_or_else(|| panic!("樹上沒有 {name}"))
-        .id
 }
 
 fn health(k: &Kernel, name: &str) -> Health {

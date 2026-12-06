@@ -1,0 +1,613 @@
+import { AgentLoopRegistry } from '@nexus/agent-loop/provider';
+import type { ApprovalChannel } from '@nexus/approval-channel';
+import { ApprovalChannelHolder } from '@nexus/approval-channel/provider';
+import { CommandRegistrations } from '@nexus/commands/provider';
+import { assertLoadableMemoryPath, concludeTurn } from '@nexus/core';
+import type { EventName, Events, SessionStore } from '@nexus/core';
+import { FsLookupSource } from '@nexus/fs/provider';
+import type * as SystemPromptPlugin from '@nexus/plugin-system-prompt';
+import { ProjectionRegistrations } from '@nexus/projections/provider';
+import type { ServiceToken } from '@nexus/sdk';
+import { sessionDurabilityToken } from '@nexus/session';
+import type { SessionLog } from '@nexus/session';
+import { SessionRegistrations } from '@nexus/session/provider';
+import { SkillSourceRegistrations } from '@nexus/skills/provider';
+import { SYSTEM_PROMPT_VARIABLE_NAMES, systemPromptToken } from '@nexus/system-prompt';
+import type { ToolGate } from '@nexus/tools/provider';
+import { ToolRegistrations } from '@nexus/tools/provider';
+
+import {
+  assertInterceptGranted,
+  DEFAULT_EVENT_INTERCEPT_GRANTS,
+} from './event-intercept-grants.js';
+import type { EventInterceptGrants } from './event-intercept-grants.js';
+import { isHostMountModule } from './host-mount.js';
+import { KERNEL_DURABLE_HOST_SERVICES, kernelRowOf } from './kernel-tree.js';
+import type { KernelHostService, KernelRow } from './kernel-tree.js';
+import {
+  activeVerdict,
+  assertNoJsExpr,
+  checkKernelRow,
+  checkpointThread,
+  KernelSubscription,
+  snapshotOfVerdicts,
+  treeId,
+} from './plugin-host.js';
+import type {
+  AdoptedService,
+  FunctionPluginHost,
+  HostRegistries,
+  RowVerdict,
+  SelfDisableEvent,
+  TreeInput,
+  TreeRowInput,
+  TreeSnapshot,
+} from './plugin-host.js';
+import { normalizedConfig } from './plugin-row-state.js';
+import type { Manifest } from '@nexus/sdk';
+import { DEFAULT_THREAD_SERVICE_GRANTS, deniedThreadServices } from './thread-service-grants.js';
+import type { ThreadServiceGrants } from './thread-service-grants.js';
+import { ThreadSessions } from './thread-sessions.js';
+import { tightenOnlyGate } from './tighten-only-gate.js';
+import { DEFAULT_TOOL_GATE_GRANTS } from './tool-gate-grants.js';
+import type { ToolGateGrants } from './tool-gate-grants.js';
+
+declare const authorized: unique symbol;
+
+export type AuthorizedGate = ToolGate & { readonly [authorized]: true };
+
+/**
+ * 組合行程那一側的出口：把這一份清單上 `v2` 的列整份交進內核的 `commit`，提交完成（切換成功）才回；被拒或沒能穩定就拋，
+ * 訊息是內核的原因。提交是整棵原子的：一列沒起來，同一次裡的每一列都退回。
+ */
+export interface KernelSink {
+  /** `host` 是這一次清單上才有的宿主服務（{@link KERNEL_DURABLE_HOST_SERVICES}），跟列一起是整份期望：沒帶到的撤掉。 */
+  commit(rows: readonly KernelRow[], host: readonly KernelHostService[]): Promise<void>;
+}
+
+export interface LeafTreeOptions {
+  readonly channel?: ApprovalChannel;
+  readonly contained?: boolean;
+  readonly threadServiceGrants?: ThreadServiceGrants;
+  readonly toolGateGrants?: ToolGateGrants;
+  readonly eventInterceptGrants?: EventInterceptGrants;
+  readonly bridgeLater?: boolean;
+}
+
+export class LeafTree implements FunctionPluginHost {
+  readonly composition = true;
+  readonly #channel: ApprovalChannel | undefined;
+  readonly #contained: boolean;
+  readonly #bridgeLater: boolean;
+  readonly #threadServiceGrants: ThreadServiceGrants;
+  readonly #toolGateGrants: ToolGateGrants;
+  readonly #eventInterceptGrants: EventInterceptGrants;
+  #modules = new Map<string, string>();
+  readonly #provider = new ToolRegistrations({
+    concludeTurn,
+    authorizeThreadServices: (source, services) =>
+      deniedThreadServices(this.#threadServiceGrants, this.#modules.get(source), services),
+  });
+  readonly #projections = new ProjectionRegistrations();
+  readonly #skillSources = new SkillSourceRegistrations();
+  readonly #preSteps = new AgentLoopRegistry();
+  readonly #commands = new CommandRegistrations();
+  readonly #approvalChannel: ApprovalChannelHolder;
+  readonly #threadSessions = new ThreadSessions();
+  readonly #sessionLookup = new SessionRegistrations((config) =>
+    this.#threadSessions.forCall(config),
+  );
+  readonly #fsLookup: FsLookupSource;
+  #durableStore: Pick<SessionStore, 'open'> | undefined;
+  #durable = false;
+  #kernelSink: KernelSink | undefined;
+  readonly #kernelMemorySources: { readonly source: string; readonly path: string }[] = [];
+  readonly #kernelApplied = new Map<string, Set<number>>();
+  readonly #kernelFailed = new Map<string, string>();
+  readonly #kernelRejected = new Map<string, string>();
+  #kernelCommitted = false;
+  readonly #kernelModules = new Map<string, unknown>();
+  readonly #kernelServices: AdoptedService[] = [];
+  readonly #subscriptions = new Set<KernelSubscription<EventName>>();
+  #chain: Promise<unknown> = Promise.resolve();
+  onSelfDisable?: (event: SelfDisableEvent) => void;
+  onKernelMemorySource?: (path: string) => void;
+
+  constructor(options: LeafTreeOptions = {}) {
+    this.#channel = options.channel;
+    this.#contained = options.contained === true;
+    this.#bridgeLater = options.bridgeLater === true;
+    this.#threadServiceGrants = options.threadServiceGrants ?? DEFAULT_THREAD_SERVICE_GRANTS;
+    this.#toolGateGrants = options.toolGateGrants ?? DEFAULT_TOOL_GATE_GRANTS;
+    this.#eventInterceptGrants = options.eventInterceptGrants ?? DEFAULT_EVENT_INTERCEPT_GRANTS;
+    this.#approvalChannel = new ApprovalChannelHolder(options.channel);
+    this.#fsLookup = new FsLookupSource(
+      (config) => this.#threadSessions.fsForCall(config),
+      (threadId) => this.#threadSessions.fsForThread(threadId),
+      this.#contained,
+    );
+  }
+
+  bindDurableStore(store: Pick<SessionStore, 'open'>): void {
+    this.#durableStore = store;
+  }
+
+  /**
+   * 交進把 `v2` 列送到內核的出口（組合行程那條橋的 `tree`）。橋在樹之後才建好，所以晚於建樹；第一次要用它
+   * 的 {@link sync} 在橋 `attach` 之後。
+   */
+  bindKernelSink(sink: KernelSink): void {
+    this.#kernelSink = sink;
+  }
+
+  /**
+   * 橋講好之後才接（建樹時 `bridgeLater: true`）而現在還沒接上：這時讀清單，`v2` 的列不推進內核、也不判掉（啟動期的那一次
+   * 與試組）；它們登記的東西與提供的服務一樣都沒有。掛不掛得上由接上橋之後的每一次讀清單與逐條 thread 的組裝判。
+   */
+  get awaitingKernel(): boolean {
+    return this.#bridgeLater && this.#kernelSink === undefined;
+  }
+
+  /**
+   * 替核心掛上的那一列登記一個工具。
+   *
+   * @returns 收回這一筆的函式。
+   */
+  adoptKernelTool(
+    rowId: string,
+    tool: Parameters<ToolRegistrations['adopt']>[1],
+    options?: Parameters<ToolRegistrations['adopt']>[2],
+  ): () => void {
+    return this.#provider.adopt(treeId(rowId), tool, options);
+  }
+
+  /**
+   * 替核心掛上的那一列登記一個逐條 thread 的工具來源：服務授權照那一列的模組查 `thread-service-grants.ts`。交給來源的 `ToolThread`
+   * 就是相容層那一份，只有 `gate`、`gateRules` 跟 {@link authorizeKernelGate} 走同一道：查授權、只能更嚴。
+   *
+   * @returns 收回這一筆的函式。
+   */
+  adoptKernelThreadSource(
+    rowId: string,
+    threadSource: Parameters<ToolRegistrations['adoptThreadSource']>[1],
+    options?: Parameters<ToolRegistrations['adoptThreadSource']>[2],
+  ): () => void {
+    return this.#provider.adoptThreadSource(
+      treeId(rowId),
+      (thread) =>
+        threadSource({
+          ...thread,
+          gate: (listener) => thread.gate(this.authorizeKernelGate(rowId, { listener }).listener!),
+          gateRules: (ruleSet) =>
+            thread.gateRules!(this.authorizeKernelGate(rowId, { ruleSet }).ruleSet!),
+        }),
+      options,
+    );
+  }
+
+  authorizeKernelGate(rowId: string, gate: ToolGate): AuthorizedGate {
+    const module = this.#modules.get(treeId(rowId));
+    if (module === undefined || !this.#toolGateGrants.has(module)) {
+      throw new Error(`${rowId} 沒有授權拿工具閘門，gate 回 Denied`);
+    }
+    return (
+      gate.ruleSet === undefined
+        ? { listener: tightenOnlyGate(rowId, gate.listener) }
+        : { ruleSet: { ...structuredClone(gate.ruleSet), tightenOnly: true } }
+    ) as AuthorizedGate;
+  }
+
+  adoptKernelGate(rowId: string, gate: AuthorizedGate): () => void {
+    return this.#provider.adoptGate(treeId(rowId), gate);
+  }
+
+  kernelGates(rowId: string): number {
+    return this.#provider.gates().filter((entry) => entry.source === treeId(rowId)).length;
+  }
+
+  kernelThreadSources(rowId: string): number {
+    return this.#provider.threadSources().filter((entry) => entry.source === treeId(rowId)).length;
+  }
+
+  /**
+   * 替核心掛上的那一列交出它提供的一個服務：宿主取的服務由 {@link sync} 交給 `assignServices` 讀，其他名字照樣折進每條 thread 的
+   * `registry.services`。歸屬是那一列。
+   *
+   * @returns 收回這一筆的函式。
+   */
+  adoptKernelService(rowId: string, name: string, version: string, value: object): () => void {
+    const entry: AdoptedService = { source: treeId(rowId), name, version, value };
+    this.#kernelServices.push(entry);
+    return () => {
+      const index = this.#kernelServices.indexOf(entry);
+      if (index >= 0) this.#kernelServices.splice(index, 1);
+    };
+  }
+
+  /** 核心掛上的那一列交進樹、還沒收回的服務名（診斷與測試用）。 */
+  kernelServices(rowId: string): readonly string[] {
+    return this.#kernelServices
+      .filter((entry) => entry.source === treeId(rowId))
+      .map((entry) => entry.name);
+  }
+
+  /**
+   * 替核心掛上的那一列登記一位 `tools/result` 觀察者：歸屬是那一列，宿主折 thread 時才把它折進那一條 thread 的 `registry.events`。
+   *
+   * @returns 收回這一筆的函式。
+   */
+  adoptKernelResult(
+    rowId: string,
+    listener: Parameters<ToolRegistrations['adoptResult']>[1],
+  ): () => void {
+    return this.#provider.adoptResult(treeId(rowId), listener);
+  }
+
+  /**
+   * 組合模式下核心掛的列訂事件之前叫：攔截事件另外查授權。
+   *
+   * @throws {Error} 沒授權。
+   */
+  authorizeKernelListener(rowId: string, name: string): void {
+    assertInterceptGranted(
+      this.#eventInterceptGrants,
+      rowId,
+      this.#modules.get(treeId(rowId)),
+      name,
+    );
+  }
+
+  /**
+   * 替核心掛上的那一列訂閱一個事件：歸屬是那一列，宿主折 thread 時掛進那一條 thread 的匯流排。收回時**已經開著的 thread 也撤掉**。
+   *
+   * @returns 收回這一筆的函式。
+   */
+  adoptKernelListener<K extends EventName>(
+    rowId: string,
+    name: K,
+    listener: Events[K],
+  ): () => void {
+    const subscription = new KernelSubscription<EventName>(
+      treeId(rowId),
+      name,
+      listener as Events[EventName],
+    );
+    this.#subscriptions.add(subscription);
+    return () => {
+      this.#subscriptions.delete(subscription);
+      subscription.release();
+    };
+  }
+
+  kernelSubscriptions(rowId: string): readonly string[] {
+    return this.#subscriptionsOf(treeId(rowId)).map((subscription) => subscription.name);
+  }
+
+  #subscriptionsOf(source: string): readonly KernelSubscription<EventName>[] {
+    return [...this.#subscriptions].filter((subscription) => subscription.source === source);
+  }
+
+  /** 替核心掛上的那一列登記一個投影單元：歸屬是那一列。 @returns 收回這一筆的函式。 */
+  adoptKernelProjection(
+    rowId: string,
+    unit: Parameters<ProjectionRegistrations['adopt']>[1],
+  ): () => void {
+    return this.#projections.adopt(treeId(rowId), unit);
+  }
+
+  /** 替核心掛上的那一列登記一條技能來源：歸屬是那一列。 @returns 收回這一筆的函式。 */
+  adoptKernelSkillSource(rowId: string, path: string): () => void {
+    return this.#skillSources.adopt(treeId(rowId), path);
+  }
+
+  /** 替核心掛上的那一列登記一條 `memory` 來源：歸屬是那一列，路徑格式在這裡就驗。 @returns 收回這一筆的函式。 */
+  adoptKernelMemorySource(rowId: string, path: string): () => void {
+    const entry = { source: treeId(rowId), path };
+    assertLoadableMemoryPath(path, { id: entry.source, name: rowId });
+    this.onKernelMemorySource?.(path);
+    this.#kernelMemorySources.push(entry);
+    return () => {
+      const index = this.#kernelMemorySources.indexOf(entry);
+      if (index >= 0) this.#kernelMemorySources.splice(index, 1);
+    };
+  }
+
+  /** 核心掛上的那一列現在登記著的 `memory` 來源（診斷與測試用）。 */
+  kernelMemorySources(rowId: string): readonly string[] {
+    return this.#memorySourcesOf(treeId(rowId));
+  }
+
+  #memorySourcesOf(source: string): readonly string[] {
+    return this.#kernelMemorySources
+      .filter((entry) => entry.source === source)
+      .map((entry) => entry.path);
+  }
+
+  /** 替核心掛上的那一列登記一個命令：歸屬是那一列。 @returns 收回這一筆的函式。 */
+  adoptKernelCommand(
+    rowId: string,
+    definition: Parameters<CommandRegistrations['adopt']>[1],
+  ): () => void {
+    return this.#commands.adopt(treeId(rowId), definition);
+  }
+
+  /** 核心掛上的那一列現在登記著的投影 key、技能來源路徑與命令名（診斷與測試用）。 */
+  kernelRegistrations(rowId: string): {
+    readonly projections: readonly string[];
+    readonly skillSources: readonly string[];
+    readonly commands: readonly string[];
+  } {
+    const source = treeId(rowId);
+    return {
+      projections: this.#projections
+        .entries()
+        .filter((entry) => entry.sources.includes(source))
+        .map((entry) => entry.unit.key),
+      skillSources: this.#skillSources
+        .entries()
+        .filter((entry) => entry.source === source)
+        .map((entry) => entry.path),
+      commands: this.#commands
+        .entries()
+        .filter((entry) => entry.source === source)
+        .map((entry) => entry.definition.name),
+    };
+  }
+
+  /** 這一份清單上 `v2` 的列（沒停用的）的模組命名空間；不在清單上的 id 回 `undefined`，葉子不載入。 */
+  kernelModuleOf(rowId: string): unknown {
+    return this.#kernelModules.get(rowId);
+  }
+
+  /**
+   * 替核心掛上的那一列登記一位 `agent/pre-step` listener：歸屬是那一列，宿主折 thread 時才把它建成 middleware。
+   *
+   * @returns 收回這一筆的函式。
+   */
+  adoptKernelPreStep(
+    rowId: string,
+    name: string,
+    listener: Parameters<AgentLoopRegistry['adopt']>[2],
+  ): () => void {
+    return this.#preSteps.adopt(treeId(rowId), name, listener);
+  }
+
+  /**
+   * 替核心掛上的那一列登記一位會話參與者：歸屬是那一列，宿主折 thread 時才把它折進那一條 thread 的 `registry.sessions.join`。
+   *
+   * @returns 收回這一筆的函式。
+   */
+  adoptKernelParticipant(
+    rowId: string,
+    participant: Parameters<SessionRegistrations['adopt']>[1],
+  ): () => void {
+    return this.#sessionLookup.adopt(treeId(rowId), participant);
+  }
+
+  /** 核心掛上的那一列現在登記著的 `agent/pre-step` listener 名（診斷與測試用）。 */
+  kernelPreSteps(rowId: string): readonly string[] {
+    return this.#preSteps
+      .preSteps()
+      .filter((entry) => entry.source === treeId(rowId))
+      .map((entry) => entry.name);
+  }
+
+  /** 核心掛上的那一列現在登記著的 `tools/result` 觀察者數（診斷與測試用）。 */
+  kernelResultListeners(rowId: string): number {
+    return this.#provider.resultListeners().filter((entry) => entry.source === treeId(rowId))
+      .length;
+  }
+
+  /** 核心掛上的那一列現在登記著的工具名（診斷與測試用）。 */
+  kernelTools(rowId: string): readonly string[] {
+    return this.#provider
+      .entries()
+      .filter((entry) => entry.source === treeId(rowId))
+      .map((entry) => entry.tool.name);
+  }
+
+  /**
+   * 核心掛上的那一列（`row` 是內核給的 key）起來了或收掉了。同一個插件在換設定的期間有兩個 key，所以算「還有沒有 key 起著」，
+   * 不是最後一次的翻轉。
+   */
+  markKernelRow(rowId: string, row: number, applied: boolean): void {
+    const keys = this.#kernelApplied.get(rowId) ?? new Set<number>();
+    if (applied) {
+      keys.add(row);
+      this.#kernelFailed.delete(rowId);
+    } else keys.delete(row);
+    this.#kernelApplied.set(rowId, keys);
+  }
+
+  /** 葉子報這一列 `apply` 失敗：訊息留著，這一列沒有任何 key 起著時，下一次推樹它掉在 `apply`。 */
+  failKernelRow(rowId: string, message: string): void {
+    this.#kernelFailed.set(rowId, message);
+  }
+
+  get contained(): boolean {
+    return this.#contained;
+  }
+
+  get channel(): ApprovalChannel | undefined {
+    return this.#channel;
+  }
+
+  get threadSessions(): ThreadSessions {
+    return this.#threadSessions;
+  }
+
+  /**
+   * 內核的宿主服務的實例，給葉子的 handle 工廠用：只列插件讀得到的那幾個方法；逐列登記的方法由工廠各自改接 `adoptKernel*`。
+   *
+   * @throws {Error} 沒有這個宿主服務（`sessionDurability` 只在清單掛著落盤時有）。
+   */
+  hostService(name: string): unknown {
+    const service = this.#hostServices()[name];
+    if (service === undefined) throw new Error(`樹上沒有宿主服務 ${name}`);
+    return service;
+  }
+
+  #hostServices(): Record<string, object | undefined> {
+    return {
+      agentLoop: {},
+      approvalChannel: { current: this.#approvalChannel.current },
+      commands: { find: this.#commands.find, list: this.#commands.list },
+      fs: {
+        forCall: this.#fsLookup.forCall,
+        forThread: this.#fsLookup.forThread,
+        hasContainment: this.#fsLookup.hasContainment,
+      },
+      projections: { list: this.#projections.list },
+      sessionLookup: { forCall: this.#sessionLookup.forCall },
+      skillSources: { sources: this.#skillSources.sources },
+      [sessionDurabilityToken.name]: this.#durable
+        ? {
+            checkpoint: (log: SessionLog) =>
+              checkpointThread(this.#threadSessions, this.#durableStore, log),
+          }
+        : undefined,
+    };
+  }
+
+  run<T>(work: () => Promise<T>): Promise<T> {
+    const next = this.#chain.then(work, work);
+    this.#chain = next.catch(() => undefined);
+    return next;
+  }
+
+  async sync(input: TreeInput): Promise<TreeSnapshot> {
+    assertNoJsExpr(input.patches, 'patch');
+    for (const row of input.rows) assertNoJsExpr(row.config, `${row.id} 的 config`);
+    this.#modules = new Map(input.rows.map((row) => [treeId(row.id), row.module]));
+    this.#durable = input.durable === true;
+    await this.#commitKernel(
+      input.rows.filter((row) => row.contract === 'v2'),
+      this.#durable ? KERNEL_DURABLE_HOST_SERVICES : [],
+    );
+    const verdicts = new Map<string, RowVerdict>();
+    const prompts: AdoptedService[] = [];
+    for (const row of input.rows) {
+      verdicts.set(
+        row.id,
+        row.contract === 'v2' ? this.#kernelVerdict(row) : this.#hostVerdict(row, prompts),
+      );
+    }
+    const adopted = [...this.#kernelServices, ...prompts];
+    return snapshotOfVerdicts(input.rows, verdicts, this.#registries, {
+      read: (token: ServiceToken<unknown>) => {
+        const found = adopted.find((service) => service.name === token.name);
+        return found === undefined
+          ? undefined
+          : { value: found.value, provider: found.source, version: found.version };
+      },
+      adopted: this.#kernelServices,
+    });
+  }
+
+  get #registries(): HostRegistries {
+    return {
+      tools: this.#provider,
+      projections: this.#projections,
+      skillSources: this.#skillSources,
+      commands: this.#commands,
+      preSteps: this.#preSteps,
+      sessionLookup: this.#sessionLookup,
+    };
+  }
+
+  #active(id: string): RowVerdict {
+    return activeVerdict(
+      id,
+      this.#registries,
+      this.#subscriptionsOf(id),
+      this.#memorySourcesOf(id),
+    );
+  }
+
+  #kernelVerdict(row: TreeRowInput): RowVerdict {
+    if (row.disabled) return { kind: 'off' };
+    const rejected = this.#kernelRejected.get(row.id);
+    if (rejected !== undefined) return { kind: 'dropped', stage: 'apply', message: rejected };
+    if (!this.awaitingKernel && (this.#kernelApplied.get(row.id)?.size ?? 0) === 0) {
+      const failure = this.#kernelFailed.get(row.id);
+      if (failure === undefined) return { kind: 'off' };
+      return { kind: 'dropped', stage: 'apply', message: failure };
+    }
+    return this.#active(treeId(row.id));
+  }
+
+  #hostVerdict(row: TreeRowInput, prompts: AdoptedService[]): RowVerdict {
+    if (row.disabled) return { kind: 'off' };
+    const id = treeId(row.id);
+    const dropped = (message: string): RowVerdict => ({ kind: 'dropped', stage: 'apply', message });
+    if (!isHostMountModule(row.leafModule)) {
+      return dropped(
+        `${row.id} 不是 v2 的插件：組合模式的葉子沒有 Cordis 樹，掛不了舊契約的函式插件`,
+      );
+    }
+    if (prompts.length > 0) return dropped(`服務 ${systemPromptToken.name} 已經有人提供`);
+    const definition = row.leafModule as unknown as typeof SystemPromptPlugin;
+    try {
+      const config = definition.Config.parse(normalizedConfig(row.config));
+      definition.assertTemplatesValid(config, SYSTEM_PROMPT_VARIABLE_NAMES);
+      const registrations = new definition.SystemPromptRegistrations();
+      for (const variable of SYSTEM_PROMPT_VARIABLE_NAMES) {
+        registrations.prepareVariable(variable)();
+      }
+      for (const section of definition.systemPromptSectionsOf(config)) {
+        registrations.prepareSection(section)();
+      }
+      prompts.push({
+        source: id,
+        name: systemPromptToken.name,
+        version: systemPromptToken.version,
+        value: { assemble: async () => registrations.assemble() },
+      });
+    } catch (error) {
+      return dropped(error instanceof Error ? error.message : String(error));
+    }
+    return this.#active(id);
+  }
+
+  async #commitKernel(
+    rows: readonly TreeRowInput[],
+    host: readonly KernelHostService[],
+  ): Promise<void> {
+    this.#kernelRejected.clear();
+    this.#kernelModules.clear();
+    for (const row of rows) {
+      if (!row.disabled && row.leafModule !== undefined) {
+        this.#kernelModules.set(row.id, row.leafModule);
+      }
+    }
+    const live: { row: TreeRowInput; manifest: Manifest }[] = [];
+    for (const row of rows) {
+      if (row.disabled) continue;
+      const checked = checkKernelRow(row);
+      if ('rejected' in checked) this.#kernelRejected.set(row.id, checked.rejected);
+      else live.push({ row, manifest: checked.manifest });
+    }
+    if (live.length === 0 && !this.#kernelCommitted) return;
+    const sink = this.#kernelSink;
+    if (this.awaitingKernel) return;
+    const reject = (message: string): void => {
+      for (const { row } of live) this.#kernelRejected.set(row.id, message);
+    };
+    if (sink === undefined) {
+      reject('組合行程的出口還沒接上，v2 的列推不進內核');
+      return;
+    }
+    try {
+      await sink.commit(
+        live.map(({ row, manifest }) => kernelRowOf(manifest, row.config)),
+        live.length === 0 ? [] : host,
+      );
+      this.#kernelCommitted = true;
+    } catch (error) {
+      reject(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  /** 沒有要卸的樹：內核的列由葉子薄層收。 */
+  async dispose(): Promise<void> {}
+}

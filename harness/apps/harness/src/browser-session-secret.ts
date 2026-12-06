@@ -28,7 +28,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { publishNewFile } from './atomic-file.js';
+import { isMissing, orIfAbsent, publishNewFile } from './atomic-file.js';
 import { encodeBase64Url } from './browser-auth.js';
 import { assertOwnerOnlyMode, PRIVATE_DIR_MODE } from './owner-only.js';
 
@@ -50,10 +50,6 @@ function canonicalSecret(value: unknown): Buffer | undefined {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function isMissing(error: unknown): boolean {
-  return (error as NodeJS.ErrnoException | null)?.code === 'ENOENT';
 }
 
 /**
@@ -84,13 +80,8 @@ const BROWSER_SESSION_SECRET_ROLE: HomeSecretRole = {
  * @throws 權限過寬、內容認不得、密鑰不合格——三種都不覆寫，由人決定怎麼處理。
  */
 async function readSecretFile(file: string, role: HomeSecretRole): Promise<Buffer | undefined> {
-  let mode: number;
-  try {
-    mode = (await stat(file)).mode;
-  } catch (error) {
-    if (isMissing(error)) return undefined;
-    throw error;
-  }
+  const mode = await orIfAbsent(async () => (await stat(file)).mode, isMissing, undefined);
+  if (mode === undefined) return undefined;
   assertOwnerOnlyMode(role.label, file, mode);
   const text = await readFile(file, 'utf8');
   let parsed: unknown;

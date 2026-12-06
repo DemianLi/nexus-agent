@@ -38,7 +38,7 @@ export interface Sentence {
 /**
  * 一個新的請求編號：UUID v4 的字串形狀，36 個字元，遠低於 `REQUEST_ID_MAX_LENGTH`。
  *
- * 走 {@link randomUuid}，不用 `crypto.randomUUID`：後者在非安全環境（內網用 IP 開的 `http://` 頁面）是 `undefined`（#1548）。
+ * 走 {@link randomUuid}，不用 `crypto.randomUUID`：後者在非安全環境（內網用 IP 開的 `http://` 頁面）是 `undefined`。
  */
 export function newRequestId(): string {
   return randomUuid();

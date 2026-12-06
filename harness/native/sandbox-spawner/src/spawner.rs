@@ -40,6 +40,7 @@ mod child;
 use nexus_sandbox_spawner::landlock;
 use nexus_sandbox_spawner::protocol::{self, Event, FailKind, Mode, Request, Spawn};
 use nexus_sandbox_spawner::seccomp;
+use nexus_sandbox_spawner::sys::{errno, pollfd};
 use std::collections::HashMap;
 use std::ffi::{CString, OsString};
 use std::os::unix::ffi::OsStrExt;
@@ -47,10 +48,6 @@ use std::time::{Duration, Instant};
 
 /// 要求到了之後，最多等多久它要的 stdio 連線到齊；連線的標頭也是這個期限。
 const STDIO_WAIT: Duration = Duration::from_secs(5);
-
-fn errno() -> i32 {
-    std::io::Error::last_os_error().raw_os_error().unwrap_or(0)
-}
 
 fn write_all(fd: libc::c_int, mut bytes: &[u8]) -> bool {
     while !bytes.is_empty() {
@@ -984,43 +981,19 @@ pub fn main() {
         }
         // 前兩格固定是 stdin 與 signalfd，第三格是監聽 socket；之後依序是連線、狀態 pipe、pidfd。
         let mut fds = vec![
-            libc::pollfd {
-                fd: 0,
-                events: libc::POLLIN,
-                revents: 0,
-            },
-            libc::pollfd {
-                fd: sigfd,
-                events: libc::POLLIN,
-                revents: 0,
-            },
-            libc::pollfd {
-                fd: lfd,
-                events: libc::POLLIN,
-                revents: 0,
-            },
+            pollfd(0, libc::POLLIN),
+            pollfd(sigfd, libc::POLLIN),
+            pollfd(lfd, libc::POLLIN),
         ];
         let conns: Vec<libc::c_int> = s.conns.iter().map(|c| c.fd).collect();
-        fds.extend(conns.iter().map(|&fd| libc::pollfd {
-            fd,
-            events: libc::POLLIN,
-            revents: 0,
-        }));
+        fds.extend(conns.iter().map(|&fd| pollfd(fd, libc::POLLIN)));
         let mut owners: Vec<(u32, bool)> = Vec::new();
         for (&id, child) in &s.children {
             if child.status >= 0 {
-                fds.push(libc::pollfd {
-                    fd: child.status,
-                    events: libc::POLLIN,
-                    revents: 0,
-                });
+                fds.push(pollfd(child.status, libc::POLLIN));
                 owners.push((id, true));
             }
-            fds.push(libc::pollfd {
-                fd: child.pidfd,
-                events: libc::POLLIN,
-                revents: 0,
-            });
+            fds.push(pollfd(child.pidfd, libc::POLLIN));
             owners.push((id, false));
         }
         let timeout = s

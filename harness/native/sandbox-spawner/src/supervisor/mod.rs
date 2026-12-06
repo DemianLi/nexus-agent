@@ -100,6 +100,7 @@ use crate::supervisor_protocol::{
     ConversationReport, DeathCause, FrontEvent, FrontRequest, HostCommand, HostReport, OpenMode,
     Role, TurnPhase, DEATH_CAUSES, HOST_EXIT_CONFIG, PROTOCOL_VERSION,
 };
+use crate::sys::pollfd;
 use audit::{Audit, Exit, Record};
 use composition::Composition;
 #[cfg(test)]
@@ -694,28 +695,16 @@ impl Supervisor {
                 }
             }
 
-            let mut fds = vec![libc::pollfd {
-                fd: self.sigfd,
-                events: libc::POLLIN,
-                revents: 0,
-            }];
+            let mut fds = vec![pollfd(self.sigfd, libc::POLLIN)];
             let mut slots = vec![Slot::Signal];
             let mut watch = |chan: &Chan, read_slot: Slot, write_slot: Slot| {
                 let (read, write) = chan.poll_fds();
                 if let Some(fd) = read {
-                    fds.push(libc::pollfd {
-                        fd,
-                        events: libc::POLLIN,
-                        revents: 0,
-                    });
+                    fds.push(pollfd(fd, libc::POLLIN));
                     slots.push(read_slot);
                 }
                 if let Some(fd) = write {
-                    fds.push(libc::pollfd {
-                        fd,
-                        events: libc::POLLOUT,
-                        revents: 0,
-                    });
+                    fds.push(pollfd(fd, libc::POLLOUT));
                     slots.push(write_slot);
                 }
             };
@@ -761,11 +750,7 @@ impl Supervisor {
             }
             for conversation in &self.conversations {
                 if let Some(fd) = conversation.stderr.as_ref().and_then(StderrTap::poll_fd) {
-                    fds.push(libc::pollfd {
-                        fd,
-                        events: libc::POLLIN,
-                        revents: 0,
-                    });
+                    fds.push(pollfd(fd, libc::POLLIN));
                     slots.push(Slot::ConversationStderr {
                         pid: conversation.proc.pid,
                     });
@@ -2860,31 +2845,36 @@ mod tests {
         );
     }
 
+    fn assembled(run_dir: &str, conversation: &str, flags: &[&str], audit: &Path) -> Supervisor {
+        let argv: Vec<OsString> = [
+            "--run-dir",
+            run_dir,
+            "--audit",
+            "a",
+            "--front",
+            "/bin/true",
+            "--conversation",
+            conversation,
+        ]
+        .iter()
+        .chain(flags)
+        .map(OsString::from)
+        .collect();
+        Supervisor::assemble(
+            args::parse(&argv).unwrap(),
+            Audit::open(audit).unwrap(),
+            -1,
+            4,
+        )
+    }
+
     /// 已隔離的 P1 收屍之後，P2 重用同一個 pid；這時才讀到的序號 0（宿主在 P1 收屍之前回報的）記 `unknown`，P2 不隔離：
     /// 「已隔離」是 P1 那一筆自己的狀態，跟著它收掉，P2 不繼承。
     #[test]
     fn a_zero_generation_read_after_the_pid_is_reused_does_not_inherit_the_quarantine() {
         let dir = temp("reuse");
         let audit = dir.join("audit.jsonl");
-        let argv: Vec<OsString> = [
-            "--run-dir",
-            "r",
-            "--audit",
-            "a",
-            "--front",
-            "/bin/true",
-            "--conversation",
-            "/bin/true",
-        ]
-        .iter()
-        .map(OsString::from)
-        .collect();
-        let mut supervisor = Supervisor::assemble(
-            args::parse(&argv).unwrap(),
-            Audit::open(&audit).unwrap(),
-            -1,
-            4,
-        );
+        let mut supervisor = assembled("r", "/bin/true", &[], &audit);
         supervisor.conversations.push(conversation(4242, 1, false));
         supervisor.on_violation(4242, Some(1), "測試違規".as_bytes());
         assert!(supervisor.conversations[0].quarantined);
@@ -2917,29 +2907,9 @@ mod tests {
         let audit = dir.join("audit.jsonl");
         let events = dir.join("memory.events");
         std::fs::write(&events, "oom_kill 0\n").unwrap();
-        let argv: Vec<OsString> = [
-            "--run-dir",
-            dir.join("run").to_str().unwrap(),
-            "--audit",
-            "a",
-            "--front",
-            "/bin/true",
-            "--conversation",
-            "/bin/true",
-            "--composition",
-            "/bin/true",
-            "--warm",
-            "0",
-        ]
-        .iter()
-        .map(OsString::from)
-        .collect();
-        let mut supervisor = Supervisor::assemble(
-            args::parse(&argv).unwrap(),
-            Audit::open(&audit).unwrap(),
-            -1,
-            4,
-        );
+        let flags = ["--composition", "/bin/true", "--warm", "0"];
+        let run = dir.join("run");
+        let mut supervisor = assembled(run.to_str().unwrap(), "/bin/true", &flags, &audit);
         supervisor.oom = OomCounter::at(Some(events.clone()));
         let (read, write) = std::os::unix::net::UnixStream::pair().unwrap();
         let thread = (state != PairState::Ready).then(|| b"t".to_vec());
@@ -3397,13 +3367,7 @@ mod tests {
         supervisor.conversations[0].proc.kill_now();
         front_events(&mut supervisor);
         supervisor.on_exit(LEAF, KILLED);
-        assert_eq!(
-            front_events(&mut supervisor),
-            [FrontEvent::Down {
-                thread_id: b"t".to_vec(),
-                cause: DeathCause::Memory,
-            }]
-        );
+        only_down(&mut supervisor, b"t", DeathCause::Memory);
         assert!(supervisor.conversations.is_empty());
         supervisor.ensure(b"t".to_vec(), OpenMode::Run);
         assert_eq!(
@@ -3433,13 +3397,7 @@ mod tests {
         assert_eq!(front_events(&mut supervisor), []);
         assert!(supervisor.pending.is_empty());
         supervisor.on_exit(COMPOSITION, KILLED);
-        assert_eq!(
-            front_events(&mut supervisor),
-            [FrontEvent::Down {
-                thread_id: b"t".to_vec(),
-                cause: DeathCause::Stalled,
-            }]
-        );
+        only_down(&mut supervisor, b"t", DeathCause::Stalled);
     }
 
     /// 組合行程沒在收時照舊：葉子回 `busy`，排著的那條 thread 回 `up`。
@@ -3504,13 +3462,7 @@ mod tests {
         assert!(supervisor.conversations[0].cause.is_none());
         assert!(supervisor.conversations[0].proc.stop.is_none());
         supervisor.on_exit(COMPOSITION, KILLED);
-        assert_eq!(
-            front_events(&mut supervisor),
-            [FrontEvent::Down {
-                thread_id: b"t".to_vec(),
-                cause: DeathCause::Stalled,
-            }]
-        );
+        only_down(&mut supervisor, b"t", DeathCause::Stalled);
         supervisor.on_exit(LEAF, KILLED);
         assert_eq!(front_events(&mut supervisor), []);
     }
@@ -3861,27 +3813,9 @@ mod tests {
         let audit = dir.join("audit.jsonl");
         let events = dir.join("memory.events");
         std::fs::write(&events, "oom_kill 0\n").unwrap();
-        let argv: Vec<OsString> = [
-            "--run-dir",
-            dir.join("run").to_str().unwrap(),
-            "--audit",
-            "a",
-            "--front",
-            "/bin/true",
-            "--conversation",
-            "/bin/true",
-            "--warm",
-            "0",
-        ]
-        .iter()
-        .map(OsString::from)
-        .collect();
-        let mut supervisor = Supervisor::assemble(
-            args::parse(&argv).unwrap(),
-            Audit::open(&audit).unwrap(),
-            -1,
-            4,
-        );
+        let run = dir.join("run");
+        let mut supervisor =
+            assembled(run.to_str().unwrap(), "/bin/true", &["--warm", "0"], &audit);
         supervisor.oom = OomCounter::at(Some(events));
         let mut starter = conversation(LEAF, 1, false);
         starter.phase = Phase::Starting;
@@ -4031,31 +3965,18 @@ mod tests {
         extra: &[&str],
     ) -> (Supervisor, PathBuf) {
         let dir = temp(tag);
-        let mut argv: Vec<OsString> = [
-            "--run-dir",
-            dir.join("run").to_str().unwrap(),
-            "--audit",
-            "a",
-            "--front",
-            "/bin/true",
-            "--conversation",
-            "/nonexistent/conversation",
-            "--warm",
-            "0",
-        ]
-        .iter()
-        .map(OsString::from)
-        .collect();
+        let mut flags = vec!["--warm", "0"];
         if paired {
-            argv.extend(["--composition", "/nonexistent/composition"].map(OsString::from));
+            flags.extend(["--composition", "/nonexistent/composition"]);
         }
-        argv.extend(extra.iter().map(OsString::from));
+        flags.extend(extra);
         let audit = dir.join("audit.jsonl");
-        let supervisor = Supervisor::assemble(
-            args::parse(&argv).unwrap(),
-            Audit::open(&audit).unwrap(),
-            -1,
-            4,
+        let run = dir.join("run");
+        let supervisor = assembled(
+            run.to_str().unwrap(),
+            "/nonexistent/conversation",
+            &flags,
+            &audit,
         );
         (supervisor, audit)
     }
@@ -4436,10 +4357,7 @@ mod tests {
         front_events(&mut supervisor);
         supervisor.on_exit(COMPOSITION, KILLED);
         assert_eq!(entry(&supervisor, b"t").failures, 1);
-        assert_eq!(
-            front_events(&mut supervisor),
-            [down(b"t", DeathCause::Stalled)]
-        );
+        only_down(&mut supervisor, b"t", DeathCause::Stalled);
         assert!(supervisor.conversations[0].peer, "葉子是被連帶收的");
         supervisor.on_exit(LEAF, KILLED);
         assert_eq!(entry(&supervisor, b"t").failures, 1, "葉子收屍不再記");
@@ -4528,6 +4446,11 @@ mod tests {
         }
     }
 
+    #[track_caller]
+    fn only_down(supervisor: &mut Supervisor, thread: &[u8], cause: DeathCause) {
+        assert_eq!(front_events(supervisor), [down(thread, cause)]);
+    }
+
     /// 起不來的監督行程接好假前台、清掉接前台那次的空回應。
     fn unspawnable_with_front(tag: &str, paired: bool) -> Supervisor {
         let mut supervisor = with_an_unspawnable(tag, paired);
@@ -4539,10 +4462,7 @@ mod tests {
     fn the_first_failure_of_a_thread_opens_no_window() {
         let mut supervisor = unspawnable_with_front("tb-first", false);
         supervisor.ensure(b"t".to_vec(), OpenMode::Run);
-        assert_eq!(
-            front_events(&mut supervisor),
-            [down(b"t", DeathCause::Crash)]
-        );
+        only_down(&mut supervisor, b"t", DeathCause::Crash);
         assert_eq!(entry(&supervisor, b"t").failures, 1);
         assert_eq!(window(&supervisor, b"t"), Duration::ZERO);
         supervisor.ensure(b"t".to_vec(), OpenMode::Run);
@@ -4561,10 +4481,7 @@ mod tests {
 
         for _ in 0..3 {
             supervisor.ensure(b"t".to_vec(), OpenMode::Run);
-            assert_eq!(
-                front_events(&mut supervisor),
-                [down(b"t", DeathCause::Crash)]
-            );
+            only_down(&mut supervisor, b"t", DeathCause::Crash);
         }
         assert_eq!(entry(&supervisor, b"t").failures, 2, "窗內沒有再去起");
         assert!(supervisor.pending.is_empty() && supervisor.conversations.is_empty());
@@ -4736,10 +4653,7 @@ mod tests {
         assert_eq!(entry(&supervisor, b"t").failures, 2);
 
         supervisor.ensure(b"t".to_vec(), OpenMode::Run);
-        assert_eq!(
-            front_events(&mut supervisor),
-            [down(b"t", DeathCause::Crash)]
-        );
+        only_down(&mut supervisor, b"t", DeathCause::Crash);
         assert!(matches!(
             supervisor.compositions[0].state(),
             PairState::Leafless { .. }
@@ -4799,10 +4713,7 @@ mod tests {
         supervisor.note_thread_failure(b"t".to_vec(), DeathCause::Memory, now);
         supervisor.note_thread_failure(b"t".to_vec(), DeathCause::Memory, now);
         supervisor.ensure(b"t".to_vec(), OpenMode::Run);
-        assert_eq!(
-            front_events(&mut supervisor),
-            [down(b"t", DeathCause::Memory)]
-        );
+        only_down(&mut supervisor, b"t", DeathCause::Memory);
     }
 
     /// 事件順序：當場殺、收屍前的 `ensure` 不回；收屍送一則 `down`；窗裡再來的 `ensure` 被閘回一則 `down`，排在收屍的那則後面。
@@ -4842,10 +4753,7 @@ mod tests {
         supervisor.note_thread_failure(b"t".to_vec(), DeathCause::Crash, now);
         supervisor.note_thread_failure(b"t".to_vec(), DeathCause::Crash, now);
         supervisor.ensure(b"t".to_vec(), OpenMode::Run);
-        assert_eq!(
-            front_events(&mut supervisor),
-            [down(b"t", DeathCause::Crash)]
-        );
+        only_down(&mut supervisor, b"t", DeathCause::Crash);
         assert!(supervisor.pending.is_empty());
         assert!(supervisor
             .conversations
@@ -4942,10 +4850,7 @@ mod tests {
         supervisor.note_thread_failure(b"t".to_vec(), DeathCause::Memory, now);
         supervisor.shutting_down = true;
         supervisor.ensure(b"t".to_vec(), OpenMode::Run);
-        assert_eq!(
-            front_events(&mut supervisor),
-            [down(b"t", DeathCause::Shutdown)]
-        );
+        only_down(&mut supervisor, b"t", DeathCause::Shutdown);
         assert!(!entry(&supervisor, b"t").noted, "閘沒有跑");
     }
 
@@ -4995,18 +4900,12 @@ mod tests {
         supervisor.conversations[0].cause = Some(DeathCause::Crash);
         supervisor.conversations[0].proc.kill_now();
         supervisor.on_exit(LEAF, KILLED);
-        assert_eq!(
-            front_events(&mut supervisor),
-            [down(b"t", DeathCause::Crash)]
-        );
+        only_down(&mut supervisor, b"t", DeathCause::Crash);
         assert!(supervisor.pending.is_empty());
         assert!(supervisor.conversations.is_empty(), "沒有替它起新的");
         assert_eq!(entry(&supervisor, b"t").failures, 2);
         supervisor.ensure(b"t".to_vec(), OpenMode::Run);
-        assert_eq!(
-            front_events(&mut supervisor),
-            [down(b"t", DeathCause::Crash)]
-        );
+        only_down(&mut supervisor, b"t", DeathCause::Crash);
     }
 
     /// 成對同一件：組合行程留在 `Leafless`，`serve_pending` 不替排著的補葉子。
@@ -5021,10 +4920,7 @@ mod tests {
         supervisor.conversations[0].cause = Some(DeathCause::Crash);
         supervisor.conversations[0].proc.kill_now();
         supervisor.on_exit(LEAF, KILLED);
-        assert_eq!(
-            front_events(&mut supervisor),
-            [down(b"t", DeathCause::Crash)]
-        );
+        only_down(&mut supervisor, b"t", DeathCause::Crash);
         assert!(supervisor.pending.is_empty());
         assert!(matches!(
             supervisor.compositions[0].state(),
@@ -5045,10 +4941,7 @@ mod tests {
         supervisor.conversations[0].cause = Some(DeathCause::Crash);
         supervisor.conversations[0].proc.kill_now();
         supervisor.on_exit(LEAF, KILLED);
-        assert_eq!(
-            front_events(&mut supervisor),
-            [down(b"t", DeathCause::Crash)]
-        );
+        only_down(&mut supervisor, b"t", DeathCause::Crash);
         assert_eq!(supervisor.conversations.len(), 1, "照起");
         assert_eq!(
             supervisor.conversations[0].thread.as_deref(),

@@ -10,7 +10,7 @@ import type { RowStatus } from '@/features/threads/status';
 import { fakeDirectory, fakeManagement } from '@/test/thread-fixtures';
 
 /**
- * 側欄每組先畫幾條（#2960）接上畫面：組尾按鈕、焦點、一定要看得到的列、搜尋與封存照同一套、釘選不設上限、重開回到起點。
+ * 側欄每組先畫幾條接上畫面：組尾按鈕、焦點、一定要看得到的列、搜尋與封存照同一套、釘選不設上限、重開回到起點。
  * 條數的規則驗在 `show-more.test.ts`；這裡的列都放在「今天」同一組，數的是組裡畫出來的列。
  */
 

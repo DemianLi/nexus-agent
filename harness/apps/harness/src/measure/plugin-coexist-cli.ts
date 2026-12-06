@@ -1,5 +1,5 @@
 /**
- * 量同一個 plugin 的兩個版本並存與記憶體累積（見 `plugin-coexist.ts`，[#1139](https://github.com/DemianLi/nexus-agent/issues/1139)）。不進 CI。
+ * 量同一個 plugin 的兩個版本並存與記憶體累積（見 `plugin-coexist.ts`）。不進 CI。
  *
  * ```bash
  * # 並存、各被不同 thread 使用、舊版不再被呼叫（四種組合）
@@ -71,7 +71,7 @@ if (command === 'verify') {
     'telemetry-otel': { mode: 'disabled' },
     'workspace-changes': { root: process.cwd() },
   };
-  // 宿主在組裝點替某顆插件提供的服務。`system-prompt` 已經遷上樹（#1477），不是 `NexusPlugin` 也不讀服務了，不在這裡。
+  // 宿主在組裝點替某顆插件提供的服務。`system-prompt` 在樹上，不是 `NexusPlugin`、也不讀服務，不在這裡。
   const hostServices: Record<string, Record<string, unknown>> = {};
   for (const pkg of process.argv.slice(3)) {
     const config = (await shippedConfig(pkg)) ?? optional[pkg];

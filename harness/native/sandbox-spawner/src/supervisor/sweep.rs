@@ -11,6 +11,7 @@
 //! 掃與殺分開：[`sweep`] 只管迴圈與上限，吃一個「列出成員」與一個「送訊號」的函式，測試可以餵假的行程清單；
 //! 真的 `/proc` 與 `pidfd` 在 [`list_members`]、[`kill_member`]；送訊號前的再核與各個系統呼叫在 [`kill_member_with`]，同樣可以換成假的。
 
+use crate::sys::errno;
 use std::fs;
 use std::io;
 use std::os::fd::OwnedFd;
@@ -351,10 +352,6 @@ fn pidfd_open(_pid: libc::pid_t) -> Result<OwnedFd, i32> {
 #[cfg(not(target_os = "linux"))]
 fn pidfd_send_kill(_pidfd: &OwnedFd) -> Result<(), i32> {
     Err(libc::ENOSYS)
-}
-
-fn errno() -> i32 {
-    io::Error::last_os_error().raw_os_error().unwrap_or(0)
 }
 
 #[cfg(test)]

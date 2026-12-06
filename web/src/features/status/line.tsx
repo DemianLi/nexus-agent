@@ -2,7 +2,7 @@
  * 這一輪跑到哪了。
  *
  * **位置在輸入框（或待決面板）的上緣**（#3035 結論 D）：連線、拒絕、失敗、`/` 指令的話都在這一格。待決由面板名稱列講、
- * 就緒不必講，這兩種只給讀屏，`min-h-lh` 照樣佔一行：換狀態時這一格高度不變，它上面的待辦、佇列與對話捲動區不跟著跳（#1684）。
+ * 就緒不必講，這兩種只給讀屏，`min-h-lh` 照樣佔一行：換狀態時這一格高度不變，它上面的待辦、佇列與對話捲動區不跟著跳。
  *
  * `awaiting-input` **不是結束**：基座在中斷時照樣發 `lifecycle completed / root`，
  * 折疊器因此不讓那顆把狀態翻回 idle。按鈕在換手層的面板上，這一行只說它在等人。
@@ -11,7 +11,7 @@
  * （`styles/live-region.test.ts` 守著）。
  *
  * **執行中那一列是 SG 的 `TurnStatus`**（[#1684](https://github.com/DemianLi/nexus-agent/issues/1684)，地圖 #1497 第 ④ 步）：glyph 加
- * `.status-shimmer` 的字，外觀照 SG（#1468 Q8）。live region 是包在外面的這一格 `<div role="status">`（vendor 的兩處
+ * `.status-shimmer` 的字，外觀照 SG。live region 是包在外面的這一格 `<div role="status">`（vendor 的兩處
  * `role="status"` 由 patch `0023` 拿掉）。字固定「執行中…」，glyph 的樣子跟著這一刻在做什麼換（`features/status/turn-activity.ts`）：
  * 字在 live region 裡，跟著換就每換一次唸一次。glyph 是 `aria-hidden` 的裝飾；reduced-motion 下 glyph 停在起始姿勢、shimmer 停住，
  * 字照樣在。SG 的經過時間、token 數、可展開的 children 都不接（包裝層 `components/ui/turn-status.tsx` 型別上擋掉）。
@@ -69,14 +69,14 @@ function RunningElapsed({ since }: { since: number | undefined }) {
 }
 
 /**
- * 連線一直等不到結果時那一句（#2250）。分頁太多是推論（見 `shared/connection/livez-probe.ts`），所以寫「可能」，
+ * 連線一直等不到結果時那一句。分頁太多是推論（見 `shared/connection/livez-probe.ts`），所以寫「可能」，
  * 並講能做什麼。
  */
 export const SLOW_CONNECT_TEXT =
   '連線比平常久。可能是這個瀏覽器開了太多 nexus-agent 分頁，關掉其他分頁試試。';
 
 /**
- * 開線等了一下還沒好、又不在重接中時的狀態字（#2343）。per-thread 行程模型下多半是伺服器在起這條對話的行程；
+ * 開線等了一下還沒好、又不在重接中時的狀態字。per-thread 行程模型下多半是伺服器在起這條對話的行程；
  * 字面不講行程，講使用者看得到的事。
  */
 export const OPENING_TEXT = '正在開啟這條對話…';
