@@ -1,5 +1,5 @@
 /**
- * 「這一顆委派呼叫派出的子代理是哪一份會話」上線的形狀（[#1023](https://github.com/DemianLi/nexus-agent/issues/1023)）。
+ * 「這一顆委派呼叫派出的子代理是哪一份會話」上線的形狀。
  *
  * 來源是 root 日誌上的 `subagent/catalog`（`@nexus/core` 的 `subagent-catalog.ts`，照 dsh 的同名事件），一顆就送一顆：
  * 載體是協定的 `custom` 事件，`data.name` 是 {@link SUBAGENT_CATALOG}，`payload` 是 {@link SubagentCatalogPayload}。折疊器把
@@ -28,7 +28,7 @@ export interface SubagentCatalogPayload {
   readonly mode: 'one-shot' | 'continuable';
 }
 
-// 名字→酬載表（#685）上屬於這個檔的格子，見 `custom-frame.ts`。
+// 名字→酬載表上屬於這個檔的格子，見 `custom-frame.ts`。
 declare module './custom-frame.js' {
   interface CustomFramePayloads {
     [SUBAGENT_CATALOG]: SubagentCatalogPayload;

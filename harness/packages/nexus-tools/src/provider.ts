@@ -1,5 +1,5 @@
 /**
- * 工具登記處的**邏輯**（三角色紀律的提供者那一角，決議 §3-4 第 16 條；#1416 PR 2）。
+ * 工具登記處的**邏輯**（三角色紀律的提供者那一角，決議 §3-4 第 16 條）。
  *
  * ## 行程級、一列
  *
@@ -22,7 +22,7 @@ import type {
   ToolThreadSourceOptions,
 } from './index.js';
 
-/** 一筆登記：工具、登記它的那一列（Cordis 的列 id；沒有列就是插件名），與登記時帶的選項（#1458）。 */
+/** 一筆登記：工具、登記它的那一列（Cordis 的列 id；沒有列就是插件名），與登記時帶的選項。 */
 export interface ToolEntry {
   readonly tool: NexusTool | StructuredToolInterface;
   readonly source: string;
@@ -30,7 +30,7 @@ export interface ToolEntry {
   readonly options?: ToolRegisterOptions;
 }
 
-/** 一位核准閘門的本體：函式（#1466），或宣告式的規則（#2572）。 */
+/** 一位核准閘門的本體：函式，或宣告式的規則。 */
 export type ToolGate =
   | { readonly listener: ToolGateListener; readonly ruleSet?: never }
   | { readonly ruleSet: ToolGateRuleSet; readonly listener?: never };
@@ -38,13 +38,13 @@ export type ToolGate =
 /** 一位核准閘門的登記：閘門與登記它的那一列。兩種閘門在同一份清單裡，照登記順序。 */
 export type ToolGateEntry = ToolGate & { readonly source: string };
 
-/** 一位 `tools/result` 觀察者的登記（#1469）：listener 與登記它的那一列。 */
+/** 一位 `tools/result` 觀察者的登記：listener 與登記它的那一列。 */
 export interface ToolResultEntry {
   readonly listener: ToolResultListener;
   readonly source: string;
 }
 
-/** 一個逐條 thread 的工具來源的登記（#2533）：來源、它宣告要讀的宿主服務，與登記它的那一列。 */
+/** 一個逐條 thread 的工具來源的登記：來源、它宣告要讀的宿主服務，與登記它的那一列。 */
 export interface ToolThreadSourceEntry {
   readonly threadSource: ToolThreadSource;
   /** 宣告要讀的宿主服務名，已經過 {@link ToolRegistrationsOptions.authorizeThreadServices}；沒宣告是空陣列。 */
@@ -54,12 +54,12 @@ export interface ToolThreadSourceEntry {
 
 export interface ToolRegistrationsOptions {
   /**
-   * `tools.concludeTurn(toolName)` 要委派給的實作（契約 `1.4.0`，#1607）：宿主傳 `@nexus/core` 的 `concludeTurn`。
+   * `tools.concludeTurn(toolName)` 要委派給的實作（契約 `1.4.0`）：宿主傳 `@nexus/core` 的 `concludeTurn`。
    * 定義套件不相依 core，所以由宿主注入；沒給就是什麼都不做。
    */
   readonly concludeTurn?: (toolName: string) => void;
   /**
-   * `tools.threadSource` 宣告的宿主服務能不能給登記的那一列（#2533）：回不授權的那幾個名字，空陣列是全部授權。宿主據自己的授權表
+   * `tools.threadSource` 宣告的宿主服務能不能給登記的那一列：回不授權的那幾個名字，空陣列是全部授權。宿主據自己的授權表
    * 判斷；沒給就是一個都不授權，宣告了任何服務的登記都拋。
    */
   readonly authorizeThreadServices?: (
@@ -138,13 +138,13 @@ export class ToolRegistrations {
   /** 目前每一筆登記，依登記順序；快照。 */
   readonly entries = (): readonly ToolEntry[] => [...this.#items];
 
-  /** 目前每一位核准閘門 listener，依登記順序；快照（#1466）。宿主把登記者是某一列的那幾位折進那一條 thread 的 `registry.approvals`。 */
+  /** 目前每一位核准閘門 listener，依登記順序；快照。宿主把登記者是某一列的那幾位折進那一條 thread 的 `registry.approvals`。 */
   readonly gates = (): readonly ToolGateEntry[] => [...this.#gates];
 
-  /** 目前每一位 `tools/result` 觀察者，依登記順序；快照（#1469）。宿主把登記者是某一列的那幾位折進那一條 thread 的 `registry.events`。 */
+  /** 目前每一位 `tools/result` 觀察者，依登記順序；快照。宿主把登記者是某一列的那幾位折進那一條 thread 的 `registry.events`。 */
   readonly resultListeners = (): readonly ToolResultEntry[] => [...this.#results];
 
-  /** 目前每一個逐條 thread 的工具來源，依登記順序；快照（#2533）。宿主在組 thread 時叫登記者是那一列的那幾個。 */
+  /** 目前每一個逐條 thread 的工具來源，依登記順序；快照。宿主在組 thread 時叫登記者是那一列的那幾個。 */
   readonly threadSources = (): readonly ToolThreadSourceEntry[] => [...this.#threadSources];
 }
 

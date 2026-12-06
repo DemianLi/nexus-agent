@@ -1,5 +1,5 @@
 /**
- * 沒有 pid 的子行程不送訊號（[#1742](https://github.com/DemianLi/nexus-agent/issues/1742)）。
+ * 沒有 pid 的子行程不送訊號。
  *
  * spawn 失敗的 `ChildProcess`，在 `'error'` 事件送到之前沒有 `pid`；這時 `child.kill(sig)` 送出去的是 `kill(0, sig)`，等於對**整個
  * 行程群組**送訊號，serve 自己也在群組裡。視窗只有同一個 tick：abort 或 `process.exit` 剛好落在這裡。照 dsh `signalTree` 的

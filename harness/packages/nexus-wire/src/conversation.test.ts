@@ -957,7 +957,6 @@ describe('核准請求', () => {
   it('**同一輪兩顆中斷並存**——第二顆不再蓋掉第一顆', () => {
     // 閘門是逐次呼叫各自 `interrupt()` 的，所以同一輪兩個 gated 工具 = 線上兩顆
     // `input.requested`（[#232](https://github.com/DemianLi/nexus-agent/issues/232)）。
-    // 這裡曾經是單一插槽，第二顆進來第一顆就不見了——畫面少一張卡。
     seq = 0;
     const state = reduceAll(emptyConversation(), [
       inputRequested(['alpha'], undefined, 'int-1'),

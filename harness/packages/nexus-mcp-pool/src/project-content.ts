@@ -1,5 +1,5 @@
 /**
- * MCP 工具結果裡的非文字塊換成文字說明——[#642](https://github.com/DemianLi/nexus-agent/issues/642)。
+ * MCP 工具結果裡的非文字塊換成文字說明——。
  *
  * `tool-call.ts` 的 `convertCallToolResult` 把 MCP 的 `image` 轉成 `image` 塊（帶 `data`／`mimeType`）、`audio` 轉成 `audio` 塊、
  * `resource_link` 轉成 `file` 塊，原樣放進 ToolMessage 的 content。模型那一側的工具訊息只收文字：NVIDIA 對
@@ -8,14 +8,14 @@
  * 收不下的圖換成 `[image unavailable: <mime>; <reason>]`，沒有附件儲存時 reason 是 `no attachment store is mounted`；音訊、
  * resource link、不認得的類型也各換成一段文字。文字塊原樣保留，順序不變。
  *
- * **resource link 寫成 `Resource link: <name> (<uri>)`**（[#1319](https://github.com/DemianLi/nexus-agent/issues/1319)）。
+ * **resource link 寫成 `Resource link: <name> (<uri>)`**。
  * 轉成 `file` 塊時，`metadata` 帶著 `{uri, name, title?}`，所以名稱與 URI 都在。缺名稱或 URI 時的退路是
  * `[resource link unavailable: the MCP block is missing its name or URI]`。
  *
  * **刻意的取捨**：
  *
  * - **結果含 resource link 時，結尾多一塊引用提示**（{@link CITE_RESOURCE_LINKS}）。我們的 web 搜尋判過不做（https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/seven-layer-inventory-2026-09-26.md），
- *   內部資料全走 MCP，而產品定位（[#949](https://github.com/DemianLi/nexus-agent/issues/949)）需要讓使用者知道答案出自
+ *   內部資料全走 MCP，而產品定位需要讓使用者知道答案出自
  *   哪裡。只有**真的帶了連結**的結果才加（沒有連結的呼叫不加，免得每次 MCP 呼叫都多一句雜訊）；措辭是「resource links」而不是
  *   「URLs」，因為 MCP 的 URI 不一定是 http。系統提示詞那一半在 `@nexus/plugin-mcp` `hub.ts` 的 `hubPromptText`。
  */

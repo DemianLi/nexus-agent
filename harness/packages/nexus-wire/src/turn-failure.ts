@@ -1,5 +1,5 @@
 /**
- * 一輪失敗上線那句話的規則（[#1844](https://github.com/DemianLi/nexus-agent/issues/1844)）。
+ * 一輪失敗上線那句話的規則。
  * 放在 wire：harness 寫 `turn/failed` 與讀舊日誌的兩端（歷史、軌跡）都要同一句。
  */
 

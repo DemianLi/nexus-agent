@@ -33,8 +33,7 @@
  * - **拿不到就響亮地拒絕，不退回自己建的預設**（[#687](https://github.com/DemianLi/nexus-agent/issues/687)）。
  *   **「拿不到」有四種**（沒有任何一條 thread 登記、呼叫認不出、多條 thread 挑不出、把手裡沒有 backend），**對模型一律同一句**
  *   {@link SUBMIT_RECORD_NO_BACKEND_MESSAGE}（#1466 Q3，逐字不變）；分開是給宿主與測試看的。
- *   缺件時不會悄悄換一個。以前退到一顆自建的 `StateBackend`：帶 `--workspace` 卻沒接上時，`write_file` 寫進磁碟、`submit_record`
- *   寫進 state，而且照樣回「已經寫進」。拒絕的時刻是**那一次呼叫**，不是載入：載體在工具被叫時才讀，
+ *   缺件時不會悄悄換一個（不退到自建的 `StateBackend`，否則 `write_file` 與 `submit_record` 會寫進兩個地方卻都回成功）。拒絕的時刻是**那一次呼叫**，不是載入：載體在工具被叫時才讀，
  *   排錯序對它不存在，剩下的只有「需要卻缺」。訊息見 {@link SUBMIT_RECORD_NO_BACKEND_MESSAGE}。
  *
  * ## 對欄名，不對欄序

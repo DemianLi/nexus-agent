@@ -1,5 +1,5 @@
 /**
- * 會話標題上線的形狀（[#647](https://github.com/DemianLi/nexus-agent/issues/647)）。
+ * 會話標題上線的形狀。
  *
  * 照 dsh 的 `title` 投影（`packages/session/session-title/src/index.ts` 的 `titleProjectionDefinition`，`477b4f4`）：
  * root 日誌上最後一顆 `session/title` 的文字，**latest-wins**；客戶端看到的值是 `string | null`，還沒有標題是 `null`。
@@ -9,7 +9,7 @@
  * - **即時**：root 日誌記下一顆 `session/title` 就送一顆。來源有兩種，一條會話各至多一顆：
  *   - **退回標題**：第一則合格的人話**開跑**的那一刻（送出佇列領走它的那一刻，不是送出的那一刻），落在那一輪的
  *     模型與工具的 frame 之前。
- *   - **模型標題**（[#650](https://github.com/DemianLi/nexus-agent/issues/650)）：同一則人話的標題請求成功之後，落在
+ *   - **模型標題**：同一則人話的標題請求成功之後，落在
  *     一輪之外，蓋過退回標題。
  * - **歷史**：只在最新一頁送一顆**目前的**標題，同送出佇列；較舊的頁不帶，免得往上捲時把新的蓋回舊的。18 以前的
  *   日誌沒有這一顆事件，server 照同一條規則當場推，推不出來就不送。
@@ -29,7 +29,7 @@ export interface TitlePayload {
   readonly title: string;
 }
 
-// 名字→酬載表（#685）上屬於這個檔的格子，見 `custom-frame.ts`。
+// 名字→酬載表上屬於這個檔的格子，見 `custom-frame.ts`。
 declare module './custom-frame.js' {
   interface CustomFramePayloads {
     [TITLE]: TitlePayload;

@@ -26,8 +26,7 @@ export type PlanCommandRequest =
  * 讀 `/plan` 後面的原文。**照 dsh**（`packages/plan/plan-mode/src/index.ts` 的 handler）：
  * 剛好是 `off`（去掉頭尾空白後）就離開，其餘都是進入，非空的部分是要送進對話的話。
  *
- * **這裡沒有「不合法的參數」了。** 以前只收空的與 `off`，其餘回 `error`，理由是安靜吞掉打錯的
- * 參數會讓 `/plan of` 看起來成功了而其實做了相反的事；收下自由訊息之後，`/plan of` 就是
+ * **這裡沒有「不合法的參數」。** 收下自由訊息之後，`/plan of` 就是
  * 「進計劃模式並把 `of` 送給模型」，同 dsh。「`/plan off` 落定時模式是關、其餘是開」由
  * `index.test.ts`〈/plan 的結果〉守。
  *

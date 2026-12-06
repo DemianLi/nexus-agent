@@ -24,7 +24,7 @@
  * - **評語（`record`、`/feedback`）不等落盤**，照 dsh `command-feedback/src/index.ts:4-7`：「eager but unflushed」，回答的是記進日誌了，
  *   不是到了磁碟。
  * - **讀到的評分事件先驗再折**（dsh `:62-73`、`:96-115`）：結構不對就拋 `FeedbackLogCorruptionError`，不折進畫面。
- *   schema 不含 `sessionId`（「沒有 sessionId」的偏離見 `@nexus/core` 的 `feedback.ts`）；格式 10 以前以輪記的那一種
+ *   schema 不含 `sessionId`（「沒有 sessionId」的偏離見 `@nexus/core` 的 `feedback.ts`）；格式 10 的輪記那一種
  *   （`turn` 取代 `messageId`）照同一套規則驗。
  * - **dsh 有、這裡不做的三條**（nexus 沒有對應的失敗，不算偏離）：
  *   - 逐會話的 promise 鏈（dsh `:300-310`）：讀、比版本、append 都在同一個同步段，await 排在 append 之後，兩個並發的 put
@@ -179,7 +179,7 @@ function isAssistantMessage(events: readonly SessionEvent[], messageId: string):
   return events.some(
     (event) =>
       event.type === 'assistant/message' &&
-      // 講到一半被停下來的那則不是評分的目標，它帶的 id 只用來對補送與歷史（#1044）。
+      // 講到一半被停下來的那則不是評分的目標，它帶的 id 只用來對補送與歷史。
       event.data.interrupted !== true &&
       loggedMessageId(event.data.message) === messageId,
   );
@@ -333,11 +333,11 @@ export const manifest = defineManifestV2({
  *
  * `/feedback` 寫的是**命令執行器交給 handler 的那一份日誌**（`CommandInvocation.sessionLog`，
  * root 那一份）：照 dsh 的 `/feedback` 直接讀 invocation 上的目標，這個 plugin 因此不必當 sessions
- * 參與者、也不必自己追「接了幾份」（[#688](https://github.com/DemianLi/nexus-agent/issues/688)）。
+ * 參與者、也不必自己追「接了幾份」。
  *
  * **每次掛載才有的狀態一律活在這裡**：設定是這一次掛載的，規則（含備註上限）建在 `apply` 裡，兩列各掛一次各算各的上限。
  *
- * **單一佔位，重名當場拋**（[#477](https://github.com/DemianLi/nexus-agent/issues/477)）：兩份規則就是兩種
+ * **單一佔位，重名當場拋**：兩份規則就是兩種
  * 「內容一樣算不算一次」的答案，後掛的那一列掉下去。
  *
  * @returns 提供成 `messageFeedback` 服務的規則。

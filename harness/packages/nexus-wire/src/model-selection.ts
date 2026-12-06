@@ -1,5 +1,5 @@
 /**
- * 每會話模型選擇上線的形狀（[#723](https://github.com/DemianLi/nexus-agent/issues/723)）。
+ * 每會話模型選擇上線的形狀。
  *
  * **這一份只是契約**：型別、method 名字、client 方法。server 端還沒實作，兩支 method 一律回 `not_supported`，
  * web 據那個碼把模型座藏起來；實作落地時這裡的形狀盡量不動（真的要改，改 wire 的 PR 帶著 web 一起改）。
@@ -19,7 +19,7 @@
  * ## 與 dsh 的偏離
  *
  * 1. **沒有 provider**：dsh 的選擇是 `{ provider, model, reasoningEffort? }`、型錄依 provider 分組。我們的型錄是設定裡的一份
- *    清單（#729），整個部署只有一個端點，所以攤平成 `models`、選擇只收 `modelId`。哪天有第二個端點，加一格選填的
+ *    清單，整個部署只有一個端點，所以攤平成 `models`、選擇只收 `modelId`。哪天有第二個端點，加一格選填的
  *    `provider` 是向後相容的。
  * 2. **method 掛在 thread 底下**（`/threads/:id/commands/:method`），型錄那一半是整台共用的、與 thread 無關，但跟其他讀取
  *    （`feedback.list` 之類）一樣帶著 thread，web 打開一條 thread 才有模型座。
@@ -33,7 +33,7 @@
  */
 
 /**
- * 選擇變更的即時推送走泛用的會話投影通道（#1026），key 是這一個、view 是 {@link ModelSelectionState}
+ * 選擇變更的即時推送走泛用的會話投影通道，key 是這一個、view 是 {@link ModelSelectionState}
  * （PM 2026-10-08 決策：照 dsh 的 `modelSelection` 投影，不另造 frame）。web 讀 `state.projections['model-selection'].view`。
  * `model.catalog` 回應裡的 `selection` 保留，當作開頁時的第一筆。
  */

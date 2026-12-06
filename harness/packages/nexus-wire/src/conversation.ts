@@ -160,7 +160,6 @@ export interface AgentMessageEntry {
   readonly kind: 'agent-message';
   /** 即時是 `inbox:<件的 id>`；歷史是 `history-<seq>`。 */
   readonly id: string;
-  /** 寄件的背景子代理的會話 id。 */
   readonly senderSessionId: string;
   /** 它的編號，對得上委派卡（`background-subagent` 的 `runId`）。 */
   readonly runId: string;
@@ -350,8 +349,7 @@ export interface ToolEntry {
  * （[#297](https://github.com/DemianLi/nexus-agent/issues/297)，`harness/apps/harness/src/rejection-wire.test.ts`）
  * ——但卡說的是「這顆沒執行、模型看到了什麼」，**不說人按了什麼**：同一張失敗的卡也可能來自
  * 規則直接擋、或沒有核准管道。我們沒有 dsh 的 `approval/asked`／`approval/decided`
- * （[#220](https://github.com/DemianLi/nexus-agent/issues/220) 認帳不做），所以決定要跟
- * 所以決定要在送出的那一刻自己寫進來，與那張卡並存——那不是裝飾，是唯一的紀錄。
+ * （[#220](https://github.com/DemianLi/nexus-agent/issues/220) 認帳不做），所以決定要在送出的那一刻自己寫進來，與那張卡並存——那不是裝飾，是唯一的紀錄。
  */
 export interface DecisionEntry {
   readonly kind: 'decision';
@@ -417,7 +415,6 @@ export interface DeliverablesEntry {
   readonly kind: 'deliverables';
   /** `deliverables:<callId>`：確定值，當 React key。同一個 `callId` 第二次出現就忽略。 */
   readonly id: string;
-  /** 那次 `present` 呼叫的 `tool_call_id`。 */
   readonly callId: string;
   /** 那顆事件在 root 日誌裡的 `seq`，配上檔案在 {@link files} 裡的位置就是讀檔路由的座標（#452）。 */
   readonly seq: number;
@@ -444,7 +441,6 @@ export interface CompactionEntry {
   readonly cutoff: number;
   /** 被壓掉的原文有沒有存成檔。 */
   readonly saved: boolean;
-  /** 摘要全文，沒有就是沒有。 */
   readonly summary?: string;
   /** 這次壓縮出現在線上的時刻，見 {@link ConversationEntry} 的「時刻」。 */
   readonly startedAt?: number;
@@ -658,8 +654,6 @@ export interface ConversationState {
    *
    * 同一輪裡兩個工具都要核准時，閘門逐次呼叫各自 `interrupt()`，線上就是兩顆
    * `input.requested`（[#232](https://github.com/DemianLi/nexus-agent/issues/232)）。
-   * 這裡曾經是單一插槽，第二顆進來會把第一顆整個蓋掉——畫面少一張卡，而那顆看不見的
-   * 中斷照樣被同一個決定套到。
    *
    * **用 `interruptId` 認人，重複的覆寫而不是追加**：答掉其中一顆之後，沒被答到的
    * 那些會**帶著原本那顆 id 再度中斷**（實測），所以同一顆會在線上出現不只一次。
@@ -929,9 +923,6 @@ export function declineResponse(): unknown {
   return { declined: true };
 }
 
-/**
- * 人拒絕了整組問題。與 {@link appendQuestionCancel} 同一條路，只是留下的紀錄不同。
- */
 export function appendQuestionDecline(
   state: ConversationState,
   interruptId: string,
@@ -955,9 +946,6 @@ export function appendQuestionDecline(
   };
 }
 
-/**
- * 人放棄了整組問題。與 {@link appendAnswers} 同一條路，只是留下的紀錄不同。
- */
 export function appendQuestionCancel(
   state: ConversationState,
   interruptId: string,
@@ -2189,9 +2177,7 @@ function subagentTypeOf(input: string | undefined): string | undefined {
  * **而且已經到了的也追溯過去**（#832）。
  *
  * 追溯不是裝飾：背景那一輪從日誌開的卡和派出去的那顆呼叫收尾誰先到，取決於 pump 怎麼排，
- * 先到的卡若永遠停在「未歸屬」，畫面就取決於一個沒人保證的順序。歷史重播的順序另有一套（背景卡
- * 在重播裡會不會出現見卡 [#737](https://github.com/DemianLi/nexus-agent/issues/737) 的第 7 張），
- * 但歸屬一樣只由這顆的 meta 決定，與到達順序無關。
+ * 先到的卡若永遠停在「未歸屬」，畫面就取決於一個沒人保證的順序。歷史重播的順序另有一套，但歸屬一樣只由這顆的 meta 決定，與到達順序無關。
  */
 function attributeBackground(state: ConversationState, data: ToolData): ConversationState {
   const entry = state.entries.find((candidate) => candidate.id === `tool-${data.tool_call_id}`);

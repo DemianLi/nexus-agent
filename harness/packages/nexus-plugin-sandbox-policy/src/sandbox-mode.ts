@@ -1,13 +1,11 @@
 /**
  * 那顆**切得動**的圍堵格子。切它的入口是 `@nexus/plugin-permission-presets` 的 `/permission`（[#437](https://github.com/DemianLi/nexus-agent/issues/437)）。
  *
- * ## 這一刀補的是什麼
+ * ## 部署方的選擇
  *
  * [#238](https://github.com/DemianLi/nexus-agent/issues/238) 第 0 項定案「照標準」，而標準
  * （dsh）的答案不是「維持現狀」，是**「這是部署方的選擇」**——那句話要成立，選擇就得真的
- * 切得動。上一刀（[#240](https://github.com/DemianLi/nexus-agent/pull/240)）讓 fence 與提示
- * 逐次去問一顆來源，但那顆來源是 closure 住 `--sandbox` 的**常數**：機制備好了，沒有人切
- * 得動。這個檔案就是那顆常數的替代品。
+ * 切得動。
  *
  * ## 照 dsh 的三條，與明著不照的一條
  *
@@ -69,8 +67,7 @@
  * 切換寫得進日誌，**CLI 的 `--resume <run 目錄>` 與 serve 碰到以前寫過的 thread 都讀得回來**：最後一顆 `sandbox/mode` 就是
  * 起始那一格（{@link recordedSandboxMode}，[#251](https://github.com/DemianLi/nexus-agent/issues/251)
  * 的門 A）。續接不收 `--sandbox`——兩個來源不管誰贏，另一個都是靜靜被丟掉；接起來之後要換
- * 就用 `/permission`，那一次會記進日誌。**驗收在 `sandbox-mode.test.ts` 最後一組**，由原本釘住
- * 「`SessionStore` 只有 `create`」的那條絆索翻面而來。
+ * 就用 `/permission`，那一次會記進日誌。**驗收在 `sandbox-mode.test.ts` 最後一組**。
  *
  * serve 那一半在 `serve-session-log.test.ts` 的「重開 server 之後接得回同一條 thread」：上一次
  * 切成 `read-only`，重開之後 `/permission` 報的還是它；日誌記著模式而這一次沒給 `--workspace` 就

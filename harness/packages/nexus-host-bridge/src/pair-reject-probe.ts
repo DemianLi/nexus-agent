@@ -1,6 +1,6 @@
 /**
  * 只給 `harness/native/sandbox-spawner/host/tests/pair_leaf.rs` 起：一條接一條連組合行程那一端，每條都會在收下時被拒，
- * `connect` 事件當下就寫 `hello`，數寫了之後還讀不讀得到 `rejected`（#2737）。直接用 `node:net`，不經 `PairClient`：
+ * `connect` 事件當下就寫 `hello`，數寫了之後還讀不讀得到 `rejected`。直接用 `node:net`，不經 `PairClient`：
  * 它先讀一輪才寫，這裡要的是不讀就寫的那個先後次序。
  *
  * 用法：`node --import tsx src/pair-reject-probe.ts <socket> <count>`。

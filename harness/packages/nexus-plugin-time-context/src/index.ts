@@ -1,5 +1,5 @@
 /**
- * `@nexus/plugin-time-context`——讓模型知道現在的日期時間（[#1625](https://github.com/DemianLi/nexus-agent/issues/1625)）。
+ * `@nexus/plugin-time-context`——讓模型知道現在的日期時間。
  * 對上 dsh 的 `@deepseek-ai/dsh-time-context`（`packages/context/time-context`，`687f282e`），web-app 的 standard、cordis、ptc 三個 preset
  * 都掛它（`packages/bundle/web-app/presets/*.patch.yml`），所以是出廠就開的。
  *
@@ -13,12 +13,12 @@
  * ```
  *
  * 讀數**只追加在請求尾端，不進 system prompt**：prompt cache 的前綴不會因此失效。
- * 第四行（[#2154](https://github.com/DemianLi/nexus-agent/issues/2154)）是因為讀數排在人話之後，小模型沒有這行時常把沒寫年份的日期算成舊年份。
+ * 第四行是因為讀數排在人話之後，小模型沒有這行時常把沒寫年份的日期算成舊年份。
  * 全部不翻成中文——這是給模型看的，跟 agent-instructions 一樣。
  *
- * ## 瀏覽器時區（第二行）：三種讀數（#1629）
+ * ## 瀏覽器時區（第二行）：三種讀數
  *
- * `run.start` 可以帶 `client_time_zone`（#1629；`subagent.send` 也帶，記在子代理自己的日誌上，#1734），伺服器驗過、正規化後記在人話的來源上：一輪開頭那句在 `turn/start`（`kind: 'message'`），輪中插話在
+ * `run.start` 可以帶 `client_time_zone`（`subagent.send` 也帶，記在子代理自己的日誌上），伺服器驗過、正規化後記在人話的來源上：一輪開頭那句在 `turn/start`（`kind: 'message'`），輪中插話在
  * `user/message` 的 `source.clientTimeZone`。{@link deriveBrowserTimeZoneContext} 從**這一輪**（最後一顆非 `resume` 的 `turn/start` 起）收這幾格，
  * 照 dsh `deriveBrowserTimeZoneContext`（`src/request-zone.ts`，`687f282e`）得出三種之一，第二行照 {@link renderBrowserTimeZoneContext} 的字樣：
  *
@@ -34,7 +34,7 @@
  * （`src/index.ts:185-225`）；我們這側經 `@nexus/agent-loop` 的 `preStep` 登記 listener（宿主以 `beforeAgent` 承載），**只佔注入那半**，
  * 只能追加、落點由基座決定。位置由列的位置決定：`cordis.yml` 上這一列排在 `agent-instructions` 與 `skill-invocation` 之後，所以同一次 invoke 裡
  * 讀數排在 AGENTS.md 基線與 `/名字` 叫用的技能說明之後，是最後一則——同 dsh 以 `{ prepend: true }` 登記、當 waterfall 的最外層
- * （`src/index.ts:225`，[#1574](https://github.com/DemianLi/nexus-agent/issues/1574) 核過）。逐欄的差與頻率量在 `harness/apps/harness/src/interception-index.test.ts` 第 2 列。
+ * （`src/index.ts:225`）。逐欄的差與頻率量在 `harness/apps/harness/src/interception-index.test.ts` 第 2 列。
  *
  * ## 偏離登記（docs/plugin-contract.md〈偏離〉 的偏離規則；dsh 以 `687f282e` 為準）
  *
@@ -108,7 +108,7 @@ export const TIME_CONTEXT_MARKER = 'nexus.timeContext';
 /** 兩次注入之間至少隔多久（毫秒）的預設值：10 分鐘，照 dsh。 */
 export const DEFAULT_REFRESH_INTERVAL_MS = 600_000;
 
-/** 讀數的第四行：沒寫年份的日期怎麼補年份（#2154）。 */
+/** 讀數的第四行：沒寫年份的日期怎麼補年份。 */
 const YEARLESS_DATE_RULE =
   'When the user gives a date without a year, infer the year from the timestamp above and choose the closest matching date.';
 
@@ -292,7 +292,7 @@ export interface TimeContextFacts {
   readonly lastTurnInjectionTime: number | null;
   /** 這一輪之前最後一則模型看得到的事件的時間，沒有是 `null`（規則見檔頭偏離 4）。 */
   readonly baselineBeforeTurn: number | null;
-  /** 這一輪的人話帶的瀏覽器時區（#1629）；沒有 `turn/start` 的日誌（同步子代理）是 `missing`。 */
+  /** 這一輪的人話帶的瀏覽器時區；沒有 `turn/start` 的日誌（同步子代理）是 `missing`。 */
   readonly browser: BrowserTimeZoneContext;
 }
 

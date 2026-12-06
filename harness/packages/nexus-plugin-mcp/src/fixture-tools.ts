@@ -22,7 +22,7 @@ export const SNAPSHOT_PNG =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
 /**
- * `cite_sources` 回的兩條 resource link（[#1319](https://github.com/DemianLi/nexus-agent/issues/1319)）：一條帶 `title`、一條不帶，
+ * `cite_sources` 回的兩條 resource link：一條帶 `title`、一條不帶，
  * URI 是 http 網址。模型能拿來標出處的，就是這兩個名字加網址。
  */
 export const CITE_LINKS = [
@@ -50,7 +50,7 @@ export const STRUCTURED_ROW = { id: 1, label: 'row', note: '結構化資料的�
 
 /** 把這一組工具掛到一台舊協議的 server 上。 */
 export function registerFixtureTools(server: McpServer): void {
-  // 卡死的兩種樣子（#2194）：`hang` 永遠不回，事件迴圈還在跑；`spin` 回完之後事件迴圈空轉，什麼都收不到。
+  // 卡死的兩種樣子：`hang` 永遠不回，事件迴圈還在跑；`spin` 回完之後事件迴圈空轉，什麼都收不到。
   if (process.env['FIXTURE_STALL_TOOLS'] === '1') {
     server.registerTool(
       'hang',
@@ -83,7 +83,7 @@ export function registerFixtureTools(server: McpServer): void {
     () => ({ content: [{ type: 'text', text: 'pong' }] }),
   );
 
-  // server 自己說「失敗了」（`isError`），不是協定層的錯。工具拿 server 的原文拋錯（有 tool_call_id 時沒有前綴，#1074）；
+  // server 自己說「失敗了」（`isError`），不是協定層的錯。工具拿 server 的原文拋錯（有 tool_call_id 時沒有前綴）；
   // 這一支讓外掛層的測試釘住「它會拋」。
   server.registerTool('fail', { description: '一定失敗，回 isError。', inputSchema: {} }, () => ({
     isError: true,
@@ -107,7 +107,7 @@ export function registerFixtureTools(server: McpServer): void {
     ({ label, value }) => ({ content: [{ type: 'text', text: JSON.stringify({ label, value }) }] }),
   );
 
-  // 文字夾著一張圖。模型那一側收不下圖（#642），這一支驗圖被換成說明、兩段文字與順序原樣。
+  // 文字夾著一張圖。模型那一側收不下圖，這一支驗圖被換成說明、兩段文字與順序原樣。
   server.registerTool(
     'snapshot',
     { description: '回一張截圖，前後各一句說明。', inputSchema: {} },
@@ -120,7 +120,7 @@ export function registerFixtureTools(server: McpServer): void {
     }),
   );
 
-  // 子行程拿到了哪些環境變數（#726）。回一份 JSON：問到的每個名字對到它的值，沒有就是 `null`——「沒有」與「空字串」
+  // 子行程拿到了哪些環境變數。回一份 JSON：問到的每個名字對到它的值，沒有就是 `null`——「沒有」與「空字串」
   // 要分得開。
   server.registerTool(
     'read_env',
@@ -140,7 +140,7 @@ export function registerFixtureTools(server: McpServer): void {
     }),
   );
 
-  // 子行程自己往外連一次（#746）。回它收到的狀態碼或錯誤——連到哪裡由測試在假代理那側量。
+  // 子行程自己往外連一次。回它收到的狀態碼或錯誤——連到哪裡由測試在假代理那側量。
   server.registerTool(
     'fetch_url',
     {
@@ -157,7 +157,7 @@ export function registerFixtureTools(server: McpServer): void {
     },
   );
 
-  // 回 `resource_link`（#1319）：內部系統查到資料時，最自然的回法是一句正文加幾條連結。
+  // 回 `resource_link`：內部系統查到資料時，最自然的回法是一句正文加幾條連結。
   server.registerTool(
     'cite_sources',
     { description: '查內部知識庫，回一句說明與兩條資料連結。', inputSchema: {} },
@@ -169,7 +169,7 @@ export function registerFixtureTools(server: McpServer): void {
     }),
   );
 
-  // 工具卡的結果文字（#2174）：只回一張圖，以及一個結果分成兩塊文字。
+  // 工具卡的結果文字：只回一張圖，以及一個結果分成兩塊文字。
   server.registerTool(
     'only_image',
     { description: '只回一張圖，沒有文字。', inputSchema: {} },
@@ -189,7 +189,7 @@ export function registerFixtureTools(server: McpServer): void {
     }),
   );
 
-  // 原始資料會不會整份進日誌與串流（#1320）。四種內容各一支，大小由參數 `kb` 決定：
+  // 原始資料會不會整份進日誌與串流。四種內容各一支，大小由參數 `kb` 決定：
   // 內嵌二進位資源、內嵌文字資源、圖片、結構化內容。
   const sizeArg = { kb: z.number().describe('內容大小（KB）') };
   server.registerTool(

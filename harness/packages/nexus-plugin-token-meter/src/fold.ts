@@ -1,8 +1,8 @@
 /**
- * 用量投影的折疊：把**一份**會話日誌折成 {@link TokenMeterView}（[#1028](https://github.com/DemianLi/nexus-agent/issues/1028)）。
+ * 用量投影的折疊：把**一份**會話日誌折成 {@link TokenMeterView}。
  *
  * **全部從日誌折，不回寫日誌、不碰產品路徑。** `apply` 是純的、同步的，不相干的事件回**同一個參照**（通道靠這個省掉下游工作）。
- * 單元宣告 `children: true`（#1073），所以 root 與每個子代理各折各的、`apply` 不知道自己在折誰：前景子代理的日誌沒有 `turn/start`，
+ * 單元宣告 `children: true`，所以 root 與每個子代理各折各的、`apply` 不知道自己在折誰：前景子代理的日誌沒有 `turn/start`，
  * 數字全落在 `outside`；背景的每一輪（派出去與每次 `subagent.send`）各有 `turn/start`／`turn/end`（`background-subagents.ts`，實測），照一般的輪折。root 的輪外事件也落在 `outside`，**逐輪加總因此總能對回會話總計**
  * （`session` ＝ `outside` ＋ 每一輪）。
  *
@@ -84,7 +84,7 @@ const NUMBERS = [
   'cacheWriteReports',
   'failedInputTokens',
   'failedOutputTokens',
-  // 失敗那份的快取兩桶（#724）：`failedUsages` 是失敗的呼叫裡報了用量的次數，兩格 `Reports` 數有幾次報了快取讀／寫——
+  // 失敗那份的快取兩桶：`failedUsages` 是失敗的呼叫裡報了用量的次數，兩格 `Reports` 數有幾次報了快取讀／寫——
   // 跟 `usages` 同規則：全報才放進 view，缺席＝沒記。
   'failedUsages',
   'failedCacheReadTokens',
@@ -759,7 +759,7 @@ export function applyTokenMeter(state: TokenMeterState, event: SessionEvent): To
         abandoned.call === null && Object.keys(abandoned.pending).length === 0
           ? abandoned
           : { ...abandoned, call: null, pending: NO_PENDING };
-      // 分叉繼承來的前綴到此為止（#1579）：之前收的子代理都是來源 thread 派的，`<這條>/<run>` 開不到，清掉。
+      // 分叉繼承來的前綴到此為止：之前收的子代理都是來源 thread 派的，`<這條>/<run>` 開不到，清掉。
       // 這裡的 init 拿不到切點，但事件照 seq 順序進來，在最後一顆 inherited 標記清掉等於只留它之後的。
       if (
         data['inherited'] !== true ||

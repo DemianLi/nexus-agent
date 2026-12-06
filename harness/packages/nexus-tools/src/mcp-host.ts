@@ -28,5 +28,5 @@ export const MCP_HOST_BRIDGE_SERVICE = 'hostBridge';
 /** 宿主給的 host 服務：把宣告了 `sandbox` 的 stdio 設定換成包過的 command 與 args。不能套就拋。 */
 export const MCP_SANDBOX_SERVICE = 'mcpSandbox';
 
-/** 宿主給的 host 服務：沒宣告 `sandbox` 的 stdio 也包一層，宿主行程被硬殺時子行程跟著走（#2197）。包不了回 `undefined`，照舊直接起。 */
+/** 宿主給的 host 服務：沒宣告 `sandbox` 的 stdio 也包一層，宿主行程被硬殺時子行程跟著走。包不了回 `undefined`，照舊直接起。 */
 export const MCP_GUARD_SERVICE = 'mcpGuard';

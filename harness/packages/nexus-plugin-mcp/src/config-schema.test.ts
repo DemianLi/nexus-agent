@@ -1,5 +1,5 @@
 /**
- * 這顆 plugin 的 `Config` 轉成 JSON Schema 之後，`serverName` 的 pattern 仍然輸出（#1560 N0043）：
+ * 這顆 plugin 的 `Config` 轉成 JSON Schema 之後，`serverName` 的 pattern 仍然輸出：
  * `SERVER_NAME_PATTERN` 是 ASCII 字元類加有界量詞，照 dsh 的可攜規則是可攜的，不能因為加了可攜檢查就被拿掉或讓整份標成不完整。
  */
 

@@ -38,7 +38,7 @@ export function encodeSseFrame(event: Event): string {
 }
 
 /**
- * 一顆全域下行的 frame 編成一段 SSE frame（#632）。沒有 `id:`：那條線不重播，也沒有號。
+ * 一顆全域下行的 frame 編成一段 SSE frame。沒有 `id:`：那條線不重播，也沒有號。
  *
  * @param event - `event:` 欄位，給 SSE 那一層與除錯看的重複資訊，同 {@link encodeSseFrame}。
  * @param data - 整顆 frame，JSON 編進 `data:`。
@@ -72,7 +72,6 @@ function isComment(line: string): boolean {
  *
  * **每一顆都先驗信封**（{@link assertWireEvent}，[#1555](https://github.com/DemianLi/nexus-agent/issues/1555)）：解不開的 JSON、缺欄位、
  * `seq` 不是安全非負整數，都拋 {@link WireProtocolError}（`field` 指名哪個欄位），而且**這時就把底層的 reader 取消**，連線不掛著。
- * 以前直接 `as Event`，壞的進了折疊器才炸成 `TypeError`，`"seq": "7"` 這種則是靜靜壞掉去重。
  *
  * @param body - 下行回應的 body。
  * @returns 一顆一顆的 `Event`。
@@ -85,7 +84,7 @@ export function decodeSseStream(
 }
 
 /**
- * 同 {@link decodeSseStream}，但 `data` 只解成 JSON、不假設是 `Event`——給全域下行用（#632），那條線的 frame 由
+ * 同 {@link decodeSseStream}，但 `data` 只解成 JSON、不假設是 `Event`——給全域下行用，那條線的 frame 由
  * 呼叫端驗。**body 一樣在呼叫的當下就鎖住**，理由同上。
  *
  * @param body - 下行回應的 body。

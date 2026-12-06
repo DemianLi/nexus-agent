@@ -1,6 +1,5 @@
 /**
- * `@nexus/system-prompt`：**系統提示詞**這個接縫的定義套件（決議 §3-4 第 16 條，定義、提供者、消費者三個角色；
- * [#1477](https://github.com/DemianLi/nexus-agent/issues/1477) Q1 (a)、Q1-1 (a)，Part of #1385）。
+ * `@nexus/system-prompt`：**系統提示詞**這個接縫的定義套件（決議 §3-4 第 16 條，定義、提供者、消費者三個角色）。
  *
  * `systemPrompt` 服務：其他插件經 `section()` 登記一段
  * 文字、經 `variable()` 登記一個可以在文字裡用 `{{名字}}` 引用的變數，宿主 `assemble()` 之後渲染。第一個提供者與消費者都是
@@ -9,7 +8,7 @@
  * | 角色 | 是誰 | 依賴什麼 |
  * | --- | --- | --- |
  * | 定義 | 這個套件：token、介面、契約版本、`SECTION_ORDERS`、嚴格插值與前後段的組法 | 只有 `@nexus/sdk`，**不 import `@nexus/core`**，也不碰訊息型別 |
- * | 提供者 | `@nexus/plugin-system-prompt` 那一列：`apply` 裡 `new` 一個 `ContractService`（同 #1456 的 `feedback`） | 這個套件、`@nexus/sdk`、`@nexus/cordis`、`zod` |
+ * | 提供者 | `@nexus/plugin-system-prompt` 那一列：`apply` 裡 `new` 一個 `ContractService`（同 的 `feedback`） | 這個套件、`@nexus/sdk`、`@nexus/cordis`、`zod` |
  * | 消費者 | 宿主（`harness/apps/harness`）：組 thread 時取一次快照，之後每次模型呼叫只代入變數、渲染成請求；以及日後要加段的插件 | 這個套件 |
  *
  * ## 快照是資料（決議 §3-2 第 6 條）
@@ -30,10 +29,10 @@
  * | 3 | 沒有 `context()`、`tools()`、`suppressRuntimeContext()`、`system-prompt/assemble` waterfall | 沒有消費者；第一個需要的遷移卡再加 |
  * | 4 | 組 thread 時 `assemble` 一次取快照，之後只代入變數 | 決議 §3-2 第 6 條：插件更新只給新對話；列卸載會撤段 |
  * | 5 | section 的 `text` 只收字串；傳進來的物件帶 `complete` 或 `interpolate` 就在登記時拋 | 快照要完整；沒有消費者 |
- * | 6 | `model`、`cwd` 由 `system-prompt` 那一列登記；`variable(name)` **只登記名字**，值由宿主每次模型呼叫交 | #1477 Q2 (a) 與 PM 更正 2：`model` 要跟著那一步實際用的模型走（#723），組 thread 時求值就定死了 |
+ * | 6 | `model`、`cwd` 由 `system-prompt` 那一列登記；`variable(name)` **只登記名字**，值由宿主每次模型呼叫交 | #1477 Q2 (a) 與 PM 更正 2：`model` 要跟著那一步實際用的模型走，組 thread 時求值就定死了 |
  * | 7 | Config 只有身分句開關、前綴、後綴、核心開關與兩個名字、領域包、組織設定 | 管執行期上下文與工具段的設定還沒有消費者 |
  * | 8 | 有 `cwd` 變數 | 部署者的前後綴可以引用；出貨值不引用。見 `@nexus/plugin-system-prompt` 檔頭 |
- * | 9 | **掛載當下**驗語法與名字（寫壞起不來，#720），渲染照 `interpolateStrict`，訊息是中文 | #1446 Q1 (a)：遷移卡不改行為，#720 由 demian 拍板 |
+ * | 9 | **掛載當下**驗語法與名字（寫壞起不來），渲染照 `interpolateStrict`，訊息是中文 | #1446 Q1 (a)：遷移卡不改行為，#720 由 demian 拍板 |
  * | 10 | section 的 order 只收 ≤ `DEPLOYMENT_PERSONA_PREFIX` 或 ≥ `DEPLOYMENT_PERSONA_SUFFIX`，中間的登記時拋 | 帶 `complete`／`interpolate` 的中間段與由服務組裝的中間段，渲染規則留給第一個用到它的遷移卡；插件經 `thread.section()` 交、不經這個服務的 `PLAN_POLICY` 與 `PLUGIN_POLICY` 中段不算 |
  *
  * **撤除條件**：第 1、4、6、9 列各有各的卡（中間段、逐步 `assemble`、渲染時才拋）；撤除時先重審這張表。
@@ -52,7 +51,7 @@ import { defineToken } from '@nexus/sdk';
 export const SYSTEM_PROMPT_CONTRACT_VERSION = '1.2.0';
 
 /**
- * 段的排序值。只放有消費者從這裡取、或已開卡的遷移要取的格（`PLAN_POLICY`：[#2551](https://github.com/DemianLi/nexus-agent/issues/2551)），
+ * 段的排序值。只放有消費者從這裡取、或已開卡的遷移要取的格（`PLAN_POLICY`：），
  * 其餘的值等第一個要取它的遷移卡再加。
  *
  * 頭尾三格由 `system-prompt` 那一列登記。`PLUGIN_POLICY`（契約 `1.1.0` 起）與 `PLAN_POLICY`（`1.2.0` 起）是開給插件經
@@ -76,7 +75,7 @@ export const SECTION_ORDERS = {
 } as const;
 
 /**
- * 前後綴可以引用的變數的名字，依登記順序（錯誤訊息裡「可用的變數」就是這個順序）。提供者（`system-prompt` 那一列）登記它們（#1477 Q2 (a)），
+ * 前後綴可以引用的變數的名字，依登記順序（錯誤訊息裡「可用的變數」就是這個順序）。提供者（`system-prompt` 那一列）登記它們
  * 宿主每次模型呼叫交值。
  *
  * - `model`：這一次呼叫實際用的模型 id。
@@ -99,7 +98,7 @@ export const SYSTEM_PROMPT_SECTION_NAMES = {
 
 /**
  * 段的名字 → 設定裡的欄位名：宿主渲染時某一段的插值壞了，錯誤訊息要指名是哪一格設定（`personaPrefix`／`personaSuffix`）。
- * 放在定義套件，宿主就不必 import 提供者的套件（三角色紀律，同 #1421 Q2 (a)、#1456 Q4 (a)）。
+ * 放在定義套件，宿主就不必 import 提供者的套件（三角色紀律，同）。
  */
 export const SYSTEM_PROMPT_SECTION_FIELDS: Readonly<Record<string, string>> = {
   [SYSTEM_PROMPT_SECTION_NAMES.prefix]: 'personaPrefix',
@@ -268,7 +267,7 @@ export function composeSystemPromptParts(
 }
 
 /**
- * 檢查一段能不能登記；不合就拋。提供者的 `section()` 與測試共用，**第一刀不支援的一律在登記時大聲拒絕**（#1477 PM 條件 9）。
+ * 檢查一段能不能登記；不合就拋。提供者的 `section()` 與測試共用，**第一刀不支援的一律在登記時大聲拒絕**（PM 條件 9）。
  *
  * @param section - 要登記的段（來自別的插件，形狀不可信）。
  * @throws 見 {@link SystemPrompt.section}。

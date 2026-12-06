@@ -199,7 +199,7 @@ describe('present 套一次、服務兩條 thread', () => {
 });
 
 /**
- * thread 被閒置逐出又重建（[#1484](https://github.com/DemianLi/nexus-agent/issues/1484)）：呼叫在結果出來之前被打斷時，等結果的那一筆會留在
+ * thread 被閒置逐出又重建：呼叫在結果出來之前被打斷時，等結果的那一筆會留在
  * `apply` 閉包的表裡。插件不知道 thread 何時被撤——日誌是弱引用：撤掉之後日誌不可達，這一筆就沒有東西可寫。
  */
 describe('thread 被撤掉又重建，等結果的殘留', () => {

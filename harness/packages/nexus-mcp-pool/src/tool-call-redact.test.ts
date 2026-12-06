@@ -1,5 +1,5 @@
 /**
- * 錯誤路徑的遮蔽（[#2669](https://github.com/DemianLi/nexus-agent/issues/2669)）：`toolCallOf`、`connectGeneration`、`openClient`
+ * 錯誤路徑的遮蔽：`toolCallOf`、`connectGeneration`、`openClient`
  * 各自把憑證值從拋出去的錯誤裡遮掉；沒有憑證的連線原樣。
  *
  * 逾時那一條是回歸釘：遮過的 `cause` 必須保留 `code`／`name`，連線層（`isRequestTimeout`）靠它們認逾時、才會探活。

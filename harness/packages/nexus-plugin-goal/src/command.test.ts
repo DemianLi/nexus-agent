@@ -97,7 +97,7 @@ function mount(
         rawInput,
         attachments,
         signal: new AbortController().signal,
-        // 執行器手上的那一份（#688）：接了日誌就是第一份，一份都沒接時交一份沒人接的。
+        // 執行器手上的那一份：接了日誌就是第一份，一份都沒接時交一份沒人接的。
         sessionLog: opened[0] ?? new SessionLog('unattached'),
         steer: (text, steerAttachments) => {
           steers.push({
@@ -185,7 +185,7 @@ describe('註冊', () => {
         name: GOAL_COMMAND_NAME,
         description: expect.any(String) as unknown as string,
         input: { hint: GOAL_COMMAND_HINT, attachments: true },
-        // 忙的時候放行的呼叫（#1516）：只有 `pause`。
+        // 忙的時候放行的呼叫：只有 `pause`。
         runWhileBusy: ['pause'],
       },
     ]);

@@ -1,5 +1,5 @@
 /**
- * 插件投影的 `custom` frame 怎麼折（[#1026](https://github.com/DemianLi/nexus-agent/issues/1026)）：
+ * 插件投影的 `custom` frame 怎麼折：
  * 整份取代、依 key 分格、形狀不對整顆不收、往前翻頁不動它。
  */
 

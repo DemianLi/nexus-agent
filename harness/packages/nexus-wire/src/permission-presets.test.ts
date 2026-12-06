@@ -1,5 +1,5 @@
 /**
- * 權限組合走泛用投影通道（[#437](https://github.com/DemianLi/nexus-agent/issues/437)）：不另開 `custom` frame 與折疊欄位，
+ * 權限組合走泛用投影通道：不另開 `custom` frame 與折疊欄位，
  * 值落在 `ConversationState.projections.permissions`。
  */
 

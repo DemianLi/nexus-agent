@@ -11,11 +11,6 @@
  * 照 dsh 的 `{type:'projection', sessionId, key, value, seq}`（`packages/api/session-controller/src/types.ts:570-581`，
  * `5badb15`）：值整份取代。往前翻頁不動它（它是「現在」的事）。
  *
- * ## 對 #1018 Q1 A 的讀法
- *
- * 卡文是「每種投影一個有名字的 `custom` frame」。這裡讀成「每種投影有自己的 `key`，共用同一種 frame 與同一個槽」：
- * 名字進 `CUSTOM_REDUCERS` 的鍵就是逐種分支，與「不必改 `conversation.ts`」的驗收衝突。
- *
  * ## `version` 與 `failed`
  *
  * `version` 是單元宣告的 `stateVersion`（折疊語意＋view 形狀的版本）：web 的渲染器按 `(key, version)` 選，不認得的版本不渲染。
@@ -58,7 +53,7 @@ export interface WireProjection {
   readonly failed?: true;
 }
 
-// 名字→酬載表（#685）上屬於這個檔的格子，見 `custom-frame.ts`。
+// 名字→酬載表上屬於這個檔的格子，見 `custom-frame.ts`。
 declare module './custom-frame.js' {
   interface CustomFramePayloads {
     [PROJECTION]: ProjectionPayload;

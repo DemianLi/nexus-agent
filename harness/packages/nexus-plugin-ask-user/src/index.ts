@@ -28,7 +28,7 @@
  * （`channel.kind === 'human'` 在那邊也不代表有人真的看得到卡片），這一刀把它原樣繼承，
  * 沒有把它擴大，也沒有只為問答這條路補一半。
  *
- * ## 子代理不問人（[#324](https://github.com/DemianLi/nexus-agent/issues/324)）
+ * ## 子代理不問人
  *
  * 子代理叫這個工具一律被拒，碼是 `DELEGATED_CALLER`（{@link DELEGATED_CALLER_ERROR}）。載體是
  * `rootOnly`：fold 把每個子代理那一份換成拒絕樁，句與碼由這裡帶。所以上面那個判準只管 root。
@@ -42,7 +42,7 @@
  * - `approvalChannel`（`@nexus/approval-channel`，契約 `^1.0.0`）：行程級的預設答題管道。**在 `apply` 當下抓進閉包**，
  *   呼叫當下才問它的 `current()`：抓住的那份在列卸載之後仍可呼叫，所以「這一列停用之後，開著的 thread 照樣問得到」。
  *
- * **不查 `channelForThread`**（#1458）：管道在一個行程裡是常數（入口有沒有人在、有沒有 checkpointer），
+ * **不查 `channelForThread`**：管道在一個行程裡是常數（入口有沒有人在、有沒有 checkpointer），
  * 逐條 thread 的查詢一定落空。等出現真的逐條不同的答題者時，提供者與查詢一起加上
  * （`docs/plugin-contract.md` 的偏離表）。
  *
@@ -106,7 +106,7 @@ const askSchema = z.object({
 });
 
 /**
- * 成功那一條的輸出 schema，註冊時帶（[#252](https://github.com/DemianLi/nexus-agent/issues/252)）。
+ * 成功那一條的輸出 schema，註冊時帶。
  * 四條錯誤出口都是 `status: 'error'`，校驗器不驗。
  */
 export const ASK_USER_OUTPUT_SCHEMA = z.object({
@@ -131,7 +131,6 @@ export const CANCELLED_MESSAGE = `人放棄了這一組問題，沒有任何一�
 
 /**
  * 人放棄整組時那則錯誤的碼，給會話日誌的 `tool/result` 讀
- * （[#264](https://github.com/DemianLi/nexus-agent/issues/264)）。
  *
  * **其餘三個錯誤出口不標**：沒有人可以回答、空清單、看不懂的回覆。
  */
@@ -173,7 +172,7 @@ export function noAnswererMessage(channel: ApprovalChannel): string {
  * **工具本體只有這一份**：樹上的列（{@link apply}）與還在相容層組裝的測試（`harness/apps/harness/src/ask-user.fixture.ts`）都從這裡
  * 取。它們之間唯一不同的是「這次呼叫的答題者怎麼來」，所以那一格是參數。
  *
- * **fail-closed 排在最前面**（#669）：沒有人在的時候連中斷都不該發出去，因為 `no-channel` 底下 `interrupt()` 是當場拋，
+ * **fail-closed 排在最前面**：沒有人在的時候連中斷都不該發出去，因為 `no-channel` 底下 `interrupt()` 是當場拋，
  * 而那個錯訊說不出原因。
  *
  * @param channelOf - 這次呼叫的答題者；`undefined` 是沒有人提供（回 {@link NO_CHANNEL_MESSAGE}，**不退成「有人在」**）。
@@ -192,15 +191,15 @@ export function createAskUserTool(
       // 看起來一樣，在執行期不一樣：這個工具的四條錯誤出口有一條發生在 **resume
       // 之後**（人放棄整組），而那一輪的例外會從 LangGraph 的 stream mux 逸出成
       // unhandled rejection——實測整場 run 死掉，而不是模型收到一則錯誤。
-      // 宿主把 `ok: false` 轉成 `toolRefusal`，與核准閘門的 `denial()` 同形，`Error: ` 前綴也由它加（#318）。
-      // **沒人提供就是沒有答題者，不是「有人在」**（#669）：缺席時若退成 `{ kind: 'human' }`，一份不掛 host-services 的
+      // 宿主把 `ok: false` 轉成 `toolRefusal`，與核准閘門的 `denial()` 同形，`Error: ` 前綴也由它加。
+      // **沒人提供就是沒有答題者，不是「有人在」**：缺席時若退成 `{ kind: 'human' }`，一份不掛 host-services 的
       // 組裝會拿到一顆以為有人在答的工具，問了就停在一個沒人接的中斷上。
       const channel = channelOf(exec);
       if (channel === undefined) return refusal(NO_CHANNEL_MESSAGE);
       if (channel.kind !== 'human') return refusal(noAnswererMessage(channel));
       if (questions.length === 0) return refusal(EMPTY_QUESTIONS_MESSAGE);
 
-      // `exec.interrupt` 在 `langgraph` 下用拋例外傳播，只接住「這裡沒有人可以回答」（#2358），其餘原樣往外拋；`langgraph` 恢復時
+      // `exec.interrupt` 在 `langgraph` 下用拋例外傳播，只接住「這裡沒有人可以回答」，其餘原樣往外拋；`langgraph` 恢復時
       // 本體重跑，上面幾格只讀不寫。
       const payload: QuestionInterruptPayload = {
         kind: QUESTION_INTERRUPT_KIND,
@@ -249,8 +248,8 @@ export function createAskUserTool(
 /**
  * 登記時帶的選項（#1458 Q3 (a)）：樹上的列與相容層外殼用同一份。
  *
- * - `outputSchema`：成功那一條的輸出形狀（#252）。
- * - `rootOnly`：**子代理不停下來問人**（#324）：fold 把每個子代理那一份換成拒絕樁，句與碼由這裡帶。
+ * - `outputSchema`：成功那一條的輸出形狀。
+ * - `rootOnly`：**子代理不停下來問人**：fold 把每個子代理那一份換成拒絕樁，句與碼由這裡帶。
  */
 export const ASK_USER_REGISTER_OPTIONS: ToolRegisterOptions = {
   outputSchema: ASK_USER_OUTPUT_SCHEMA,
