@@ -12,8 +12,9 @@
  * - **換到的 cookie**：值是 `v1.<body>.<HMAC-SHA256>`，body 是 `{ version, authority, issuedAt, expiresAt }`；
  *   名字是前綴加上 `sha256(authority)`——cookie 不分 port，所以同一台機器不同 port 上的 serve 各有
  *   各的名字、不會互相蓋掉；屬性 `Max-Age`、`Path=/`、`Expires`、`HttpOnly`、`SameSite=Strict`，
- *   不設 `Domain`（host-only）。只有 serve 自己的 listener 走 TLS 才設 `Secure`：serve 只走 HTTP，所以不設；前面的代理
- *   終止 TLS 時也一樣，`--public-url` 與轉送標頭都不算。
+ *   不設 `Domain`（host-only）。只有 serve 自己的 listener 走 TLS（`--tls-cert`／`--tls-key`）才設 `Secure`，看的是收到那個請求的 listener 的 protocol
+ *   （`request.url` 的 scheme，`wire-server.ts` 依 listener 拼的）；前面的代理終止 TLS、serve 聽 socket 或明文時不設，`--public-url` 與轉送標頭都不算，
+ *   `Secure` 由代理加（`docs/operations.md`）。
  * - **驗證**：authority 取 `Host` 正規化；只讀名字剛好相符的那一顆；簽章用 `timingSafeEqual` 比；
  *   authority 要相同；`issuedAt <= now < expiresAt`，而且期間不超過這一版的上限。
  * - **換完 303 到乾淨的 `./`**，帶 `cache-control: no-store` 與 `referrer-policy: no-referrer`；
@@ -106,8 +107,9 @@ function sessionCookie(
   value: string,
   expiresAt: number,
   maxAgeSeconds: number,
+  secure: boolean,
 ): string {
-  return `${name}=${value}; Max-Age=${String(maxAgeSeconds)}; Path=/; Expires=${new Date(expiresAt).toUTCString()}; HttpOnly; SameSite=Strict`;
+  return `${name}=${value}; Max-Age=${String(maxAgeSeconds)}; Path=/; Expires=${new Date(expiresAt).toUTCString()}; HttpOnly; SameSite=Strict${secure ? '; Secure' : ''}`;
 }
 
 function signature(secret: Buffer, body: string): Buffer {
@@ -246,6 +248,7 @@ export class BrowserAuth {
             value,
             expiresAt,
             Math.floor(this.maxAgeMilliseconds / 1000),
+            url.protocol === 'https:',
           ),
         );
       }
