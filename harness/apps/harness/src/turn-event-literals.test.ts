@@ -93,11 +93,6 @@ const ALLOWED: Readonly<Record<string, Entry>> = {
     literals: ['turn/start'],
     why: '讀 `turn/start` 的內容',
   },
-  'apps/harness/src/measure/thread-list-data.ts': {
-    identity: 'WRITER',
-    literals: ['turn/start', 'turn/end'],
-    why: '量測用的合成日誌，寫出輪事件',
-  },
   'apps/harness/src/session-list.ts': {
     identity: 'CONTENT',
     literals: ['turn/start'],

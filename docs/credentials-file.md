@@ -265,13 +265,12 @@ nexus 不寫這份檔：沒有設定頁，由管理者手動編輯。`harness/ap
 | plugin 試組 | `true` | `plugin-trial.ts:103-107` |
 | CLI | `false` | `cli.ts:967`、`:1204` |
 | eval | `false` | `eval/live-launch.ts:8` |
-| spike | `false` | `spike/cli.ts:24` |
 
 - `store: false` 時完全不碰這份檔：不 `stat`、不讀、不檢查，壞掉的檔也不擋（`:525`、`:542`）。
 - serve 帶 `--live` 時起動就完整檢查一次（`live-model.ts:2367-2368`，`loadLiveLaunchEnv` 建好服務就 `check()`），壞了起不來。沒帶 `--live` 時起動不檢查，
   MCP 那一列引用憑證、連線時才讀；從沒讀成功過就壞了，只讓引用它的那幾列連不上（`serve-run.ts:965-974`）。
 
-測試：`credentials.test.ts`「一次性入口（CLI、eval、spike，不掛受管檔）……」那組；`mcp-credentials-wire.test.ts` 的 runCli、runServe 兩組。
+測試：`credentials.test.ts`「一次性入口（CLI、eval，不掛受管檔）……」那組；`mcp-credentials-wire.test.ts` 的 runCli、runServe 兩組。
 
 ## 之後的檢查
 
@@ -295,7 +294,7 @@ nexus 不寫這份檔：沒有設定頁，由管理者手動編輯。`harness/ap
 
 - **兩邊的找值順序照 dsh。** serve 對應 dsh 的 Web profile，受管檔最優先，理由同 `:1-20`：使用者明確存進受管檔的 key 要一致生效。
   dsh 的決策紀錄 `.agents/notes/implemented/architecture/2026-10-09-stored-credential-precedence.md`（在 dsh repo 裡）否決了「受管值蓋掉環境值時警告」（第 38 行），nexus 照採。
-  一次性入口（CLI、eval、spike）對應 headless profile，不掛受管檔，理由同 dsh 的 `2026-10-12-headless-environment-auth.md`（同一個目錄）。
+  一次性入口（CLI、eval）對應 headless profile，不掛受管檔，理由同 dsh 的 `2026-10-12-headless-environment-auth.md`（同一個目錄）。
   沒有儲存值時退回啟動環境，同 dsh `packages/credentials/credentials-local/README.md:80`；`ambientCredentials` 是沒掛受管檔時只看環境的那一份服務。
   受管檔擋不住以同一個使用者身分跑的 agent，dsh 的 README 也明說了（`README.md:12`）。起動時印的那一行來源（`describeKeySource`）對應 dsh `describe` 回報的 `source`。
 - **名字的形狀**同 dsh `packages/credentials/credentials/src/index.ts:19` 的 `REF_PATTERN`。

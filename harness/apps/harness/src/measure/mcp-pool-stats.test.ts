@@ -1,15 +1,8 @@
 /**
  * 統計工具要跟 Python 逐位相同。期望值都是 Python 3.12 實際印出來的（`random.Random`、`statistics.median`、f-string、`repr`）。
- *
- * `mcp-pool-agg-1947.expected.txt` 是 #1947 的 `agg.py` 吃 {@link synthetic1947Runs} 印出來的報告。改了合成數據就要重產：
- * 把 `synthetic1947Runs()` 的每個 `[tag, results]` 寫成 `<目錄>/<tag>.json`（`{"results": [...]}`），
- * 再跑 `python3.12 -I agg.py <目錄> > mcp-pool-agg-1947.expected.txt`。`agg.py` 在 #1947 的本機證據目錄，不進 repo。
  */
 
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { report1947 } from './mcp-pool-agg-1947.js';
-import { synthetic1947Runs } from './mcp-pool-agg-1947.fixture.js';
 import {
   PyCounter,
   PyRandom,
@@ -93,17 +86,12 @@ describe('pyRepr', () => {
   });
 });
 
-describe('#1947 的彙總改寫成 TS，輸出跟 agg.py 逐字相同', () => {
+describe('統計窗', () => {
   it('窗是暖機之後的第 1–10、11–20、21–40 輪', () => {
     expect(WINDOWS).toEqual([
       [1, 10],
       [11, 20],
       [21, 40],
     ]);
-  });
-
-  it('合成數據的報告跟 agg.py 印的一樣', () => {
-    const want = readFileSync(new URL('./mcp-pool-agg-1947.expected.txt', import.meta.url), 'utf8');
-    expect(report1947(synthetic1947Runs())).toBe(want);
   });
 });

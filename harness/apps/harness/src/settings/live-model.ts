@@ -34,7 +34,7 @@
  * **重試只有 `@nexus/core` 的 `retryModelCall` 這一層**：SDK 的 `AsyncCaller` `maxRetries` 恆為 0（`live-model.ts`
  * 的 `onFailedAttempt` 只做分類與回報）。以前兩層各算各的（SDK 6 次＋串流中段 2 次），同一個情境最壞 (1+6)×(1+2) 次請求、
  * 第 4 次起 `llm/retry` 還被吞掉（https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/wrapmodelcall-bridge-gaps-2026-10-11.md G4）。現在首事件之前與之後共用這一份預算，
- * 打到端點的請求數就是 `maxRetries + 1`，`llm/retry` 的顆數就是實際重打的次數。標題、摘要器生摘要、eval、spike 也吃同一份
+ * 打到端點的請求數就是 `maxRetries + 1`，`llm/retry` 的顆數就是實際重打的次數。標題、摘要器生摘要、eval 也吃同一份
  * （`retryModelCall` 直接呼叫，沒有日誌就不寫 `llm/retry`）。
  *
  * **出廠值**（demian 2026-10-14 拍板，不是偏離）：`maxRetries` 6、`initialDelayMs` 500、`maxDelayMs` 10000、
@@ -125,7 +125,7 @@
  * - **形狀**同受管檔 `refs` 的鍵：環境變數形狀（`CREDENTIAL_NAME_PATTERN`），空字串、含空白、含 `=` 都拒收。
  * - **舊位置（程式碼資料夾根目錄）`.env` 的搬家檢查跟著這個名字走**：`loadLiveLaunchEnv` 跑在讀設定之前，所以它不自己判斷，
  *   交出 `assertKeyLocated(name)`，由 serve／CLI 讀完這一列之後用 `apiKeyEnv` 呼叫（「設定要的那把」找不到、舊位置的檔又在，才擋）；
- *   `eval`／`spike` 不讀這一列，傳預設名字。只有一條路由，所以一列一把金鑰。
+ *   `eval` 不讀這一列，傳預設名字。只有一條路由，所以一列一把金鑰。
  *
  * ## 偏離四：標題要關推理，由 `createLiveModel` 依用途帶型錄條目的寫法
  *
@@ -152,7 +152,7 @@
  * - **預設不限**（`maxConcurrentRequests` 不寫就不建閘，行為與沒有這兩格一樣；照 #1476 `maxThreads` 的先例，demian 2026-10-16 拍板）：
  *   供應商的配額因端點而異，給數字沒有依據；預設打開會讓既有部署某天突然開始排隊。
  * - **`maxWaitMs`**（預設 60 秒，沒有量測依據，可改）只在設了上限時有意義：它是加上 180 秒首事件逾時之後，使用者最壞還等得下去的量級。
- * - **只有 serve 建閘**；一次性 CLI、REPL、eval、spike 不建。**改了要重啟 serve**（起動期讀一次，不在 `apply` 裡）。
+ * - **只有 serve 建閘**；一次性 CLI、REPL、eval 不建。**改了要重啟 serve**（起動期讀一次，不在 `apply` 裡）。
  * - 只限同時在跑幾個，不限每分鐘速率（Q3 (a)）；只做全機一桶，每人的那一桶等身分上線（#1428／#1429）另開卡（Q2 (a)）。
  *
  * ## 這一列關不掉
@@ -162,7 +162,7 @@
  *
  * ## eval 不跟這一列走
  *
- * `eval/*` 與 `spike/*` 手上沒有條目清單，它們在自己的入口用 schema 預設（eval 只換 `modelId`）。
+ * `eval/*` 手上沒有條目清單，它們在自己的入口用 schema 預設（eval 只換 `modelId`）。
  * 那是刻意的：它們量的是出貨預設那一組設定底下的模型，不是某一台部署的設定。
  *
  * @module
@@ -448,7 +448,7 @@ export function streamRetryOptionsOf(policy: LiveModelConfig['retryPolicy']): St
 }
 
 /**
- * eval 與 spike 用的設定：出廠那一組，只換模型 id（`eval/*` 逐階傳各道階梯的 id，見 `eval/tiers.ts`）。
+ * eval 用的設定：出廠那一組，只換模型 id（`eval/*` 逐階傳各道階梯的 id，見 `eval/tiers.ts`）。
  *
  * 那些 id 多半不在出廠型錄裡，所以型錄裡沒有的就**合成一筆**：輸出上限沿用出廠那一筆（比較的是模型、不是設定），
  * 窗口取量過最小那顆的下限 131,007。這一筆只給 eval 用，產品路徑不走這裡。

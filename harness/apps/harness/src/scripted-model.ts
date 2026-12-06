@@ -150,7 +150,7 @@ export class ScriptedChatModel extends BaseChatModel {
     return this.imageBudget;
   }
 
-  /** bindTools 收到什麼，spike 用它斷言基座真的把工具交給了模型。 */
+  /** bindTools 收到什麼，測試用它斷言基座真的把工具交給了模型。 */
   get boundToolNames(): readonly string[] {
     return this.shared.boundToolNames;
   }

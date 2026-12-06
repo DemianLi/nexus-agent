@@ -6,8 +6,7 @@
  *   pnpm --filter @nexus/harness run cli                        # REPL
  *   pnpm --filter @nexus/harness run cli:live "..."             # 換成真實供應商
  *
- * 它與 [`spike/cli.ts`](./spike/cli.ts) 的分工：spike 那支綁死 Phase 0 的驗證腳本，
- * 這支收任意一句話、任意一份 plugin 清單。兩支都走 `createNexusAgent`——組裝點只有一個。
+ * 它收任意一句話、任意一份 plugin 清單，走 `createNexusAgent`——組裝點只有一個。
  *
  * **三件事刻意留給錯誤自己說話**：plugin 清單起不來（必掛的列、組裝點自己加的外掛掉了；清單上可少掛的列
  * 重名、`requires` 缺件、`apply` 拋錯只讓那一列掉、印一段警告）、fold 的前置條件不成立、基座擋下這份組裝，

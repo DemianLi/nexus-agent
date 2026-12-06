@@ -472,12 +472,6 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
     run: 'fails',
   },
   {
-    file: 'src/spike/spike-agent.test.ts',
-    test: "Phase 0 spike：最小 deep agent > streamMode: 'messages' 收得到逐 token 的 chunk",
-    kind: 'langgraphInternals',
-    run: 'fails',
-  },
-  {
     file: 'src/subagent-delegation-claim.test.ts',
     test: '前景子代理的委派聲明跟閘門一致（#2056） > serve 路徑、政策 never：政策拒，聲明講自動拒絕',
     kind: 'noHumanInput',
