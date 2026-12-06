@@ -681,31 +681,15 @@ fn self_disabled_is_reported_apart_from_failed_and_off() {
 fn check_required_lists_every_required_row_that_is_not_active() {
     let (mut k, t0) = kernel();
     let rows = vec![
-        Row::Plugin {
-            spec: std::sync::Arc::new(REQUIRED.clone()),
-            config: cfg(r#"{"tag":"ok"}"#),
-            disabled: false,
-        },
+        row(&REQUIRED, r#"{"tag":"ok"}"#),
         Row::Plugin {
             spec: std::sync::Arc::new(REQUIRED.clone()),
             config: cfg(r#"{"tag":"off"}"#),
             disabled: true,
         },
-        Row::Plugin {
-            spec: std::sync::Arc::new(REQUIRED.clone()),
-            config: cfg(r#"{"tag":"t","typo":1}"#),
-            disabled: false,
-        },
-        Row::Plugin {
-            spec: std::sync::Arc::new(REQUIRED_CONSUMER.clone()),
-            config: cfg(r#"{"tag":"wait"}"#),
-            disabled: false,
-        },
-        Row::Plugin {
-            spec: std::sync::Arc::new(PROVIDER.clone()),
-            config: cfg(r#"{"tag":"optional","fail":"x"}"#),
-            disabled: false,
-        },
+        row(&REQUIRED, r#"{"tag":"t","typo":1}"#),
+        row(&REQUIRED_CONSUMER, r#"{"tag":"wait"}"#),
+        row(&PROVIDER, r#"{"tag":"optional","fail":"x"}"#),
     ];
     k.load(k.root(), &rows).unwrap();
     settle(&mut k, t0);
@@ -727,31 +711,11 @@ fn check_required_lists_every_required_row_that_is_not_active() {
 fn a_row_with_a_bad_config_is_skipped_and_the_others_are_mounted() {
     let (mut k, t0) = kernel();
     let rows = vec![
-        Row::Plugin {
-            spec: std::sync::Arc::new(PROVIDER.clone()),
-            config: cfg(r#"{"tag":"a","unknown":1}"#),
-            disabled: false,
-        },
-        Row::Plugin {
-            spec: std::sync::Arc::new(PROVIDER.clone()),
-            config: cfg(r#"{"tag":{"__jsExpr":"x"}}"#),
-            disabled: false,
-        },
-        Row::Plugin {
-            spec: std::sync::Arc::new(PROVIDER.clone()),
-            config: cfg(r#"{"tag":"b","provide":"one"}"#),
-            disabled: false,
-        },
-        Row::Plugin {
-            spec: std::sync::Arc::new(BAD_RANGE.clone()),
-            config: cfg(r#"{"tag":"r"}"#),
-            disabled: false,
-        },
-        Row::Plugin {
-            spec: std::sync::Arc::new(PROVIDER.clone()),
-            config: cfg(r#"{"tag":"good"}"#),
-            disabled: false,
-        },
+        row(&PROVIDER, r#"{"tag":"a","unknown":1}"#),
+        row(&PROVIDER, r#"{"tag":{"__jsExpr":"x"}}"#),
+        row(&PROVIDER, r#"{"tag":"b","provide":"one"}"#),
+        row(&BAD_RANGE, r#"{"tag":"r"}"#),
+        row(&PROVIDER, r#"{"tag":"good"}"#),
     ];
     k.load(k.root(), &rows).unwrap();
     settle(&mut k, t0);
@@ -785,31 +749,19 @@ fn a_disabled_group_mounts_nothing_below_it() {
             name: "on",
             disabled: false,
             owner: None,
-            rows: vec![Row::Plugin {
-                spec: std::sync::Arc::new(PROVIDER.clone()),
-                config: cfg(r#"{"tag":"in-on"}"#),
-                disabled: false,
-            }],
+            rows: vec![row(&PROVIDER, r#"{"tag":"in-on"}"#)],
         },
         Row::Group {
             name: "off",
             disabled: true,
             owner: None,
             rows: vec![
-                Row::Plugin {
-                    spec: std::sync::Arc::new(PROVIDER.clone()),
-                    config: cfg(r#"{"tag":"in-off"}"#),
-                    disabled: false,
-                },
+                row(&PROVIDER, r#"{"tag":"in-off"}"#),
                 Row::Group {
                     name: "nested",
                     disabled: false,
                     owner: None,
-                    rows: vec![Row::Plugin {
-                        spec: std::sync::Arc::new(REQUIRED.clone()),
-                        config: cfg(r#"{"tag":"deep"}"#),
-                        disabled: false,
-                    }],
+                    rows: vec![row(&REQUIRED, r#"{"tag":"deep"}"#)],
                 },
             ],
         },
@@ -834,20 +786,12 @@ fn group_rows(disabled: bool) -> Vec<Row> {
         disabled,
         owner: None,
         rows: vec![
-            Row::Plugin {
-                spec: std::sync::Arc::new(PROVIDER.clone()),
-                config: cfg(r#"{"tag":"first"}"#),
-                disabled: false,
-            },
+            row(&PROVIDER, r#"{"tag":"first"}"#),
             Row::Group {
                 name: "nested",
                 disabled: false,
                 owner: None,
-                rows: vec![Row::Plugin {
-                    spec: std::sync::Arc::new(REQUIRED.clone()),
-                    config: cfg(r#"{"tag":"second"}"#),
-                    disabled: false,
-                }],
+                rows: vec![row(&REQUIRED, r#"{"tag":"second"}"#)],
             },
         ],
     }]
@@ -1273,11 +1217,7 @@ fn a_rejected_row_is_reported_once_after_its_parent_is_applied_again() {
     struct Loader;
     impl Plugin for Loader {
         fn apply(&mut self, cx: &mut Cx<'_>) -> Result<Applied, PluginError> {
-            cx.load(&[Row::Plugin {
-                spec: std::sync::Arc::new(REQUIRED.clone()),
-                config: cfg(r#"{"tag":"t","typo":1}"#),
-                disabled: false,
-            }])?;
+            cx.load(&[row(&REQUIRED, r#"{"tag":"t","typo":1}"#)])?;
             Ok(Applied::Done)
         }
     }
