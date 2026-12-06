@@ -1,6 +1,5 @@
 /**
- * 模型請求失敗的整次重打：**首事件之前與之後共用同一份預算**
- * （[#520](https://github.com/DemianLi/nexus-agent/issues/520)、[#1427](https://github.com/DemianLi/nexus-agent/issues/1427)）。
+ * 模型請求失敗的整次重打：**首事件之前與之後共用同一份預算**。
  *
  * ## 管什麼、不管什麼
  *
@@ -12,7 +11,7 @@
  * - **整次回應之後**：模型說停了（stop）卻什麼都沒有的空回覆（`EMPTY_RESPONSE`，{@link ./empty-response.ts}，#1437）——
  *   它由圖裡的一顆 middleware 回報並拋，走同一份預算。
  *
- * **重打只看回報的碼**（#1437）：碼在 {@link StreamRetryOptions.retryableCodes} 裡才重打。回報的人只說「這是哪一種失敗」，
+ * **重打只看回報的碼**：碼在 {@link StreamRetryOptions.retryableCodes} 裡才重打。回報的人只說「這是哪一種失敗」，
  * 不替政策下判斷。
  *
  * 沒有回報的失敗一律原樣往外拋。重試只此一層，所以預算不會相乘（#1341 的 G4：舊制下首事件前連續 503 打到端點 9 次、
@@ -97,7 +96,7 @@ export const STREAM_RETRY_MIDDLEWARE_NAME = 'nexusStreamRetry';
 export interface StreamFailure {
   /**
    * 失敗的種類，照 dsh 的碼：`TIMEOUT`（停住）、`TRANSPORT`（斷線）、`EMPTY_RESPONSE`、`RATE_LIMIT`、`SERVER`，
-   * 其餘取 HTTP 狀態（`HTTP_<n>`）或供應商碼。**重打與否只看它**（#1437）：碼在 {@link StreamRetryOptions.retryableCodes}
+   * 其餘取 HTTP 狀態（`HTTP_<n>`）或供應商碼。**重打與否只看它**：碼在 {@link StreamRetryOptions.retryableCodes}
    * 裡才重打，同 dsh 的 `retryableCodes`——沒有另一個「這次有沒有用」的旗標。
    */
   readonly code: string;
@@ -108,7 +107,7 @@ export interface StreamFailure {
    * （照 dsh 的 normal 模式）。
    */
   readonly retryAfterMs?: number;
-  /** 供應商的請求編號（回應標頭，非空字串才帶）。寫進 `llm/retry` 的 `failure.requestId`（#1536）。 */
+  /** 供應商的請求編號（回應標頭，非空字串才帶）。寫進 `llm/retry` 的 `failure.requestId`。 */
   readonly requestId?: string;
 }
 
@@ -219,9 +218,7 @@ export interface StreamRetryOptions {
  * 第 `attempt` 次重打（從 0 起算）之前要等多久：`initial × 2^attempt` 封頂在 `maxDelayMs`，乘上抖動倍數，**再夾到
  * `maxDelayMs`**（照 dsh 的 `localDelay`：抖動不能把單次等待推過上限）。
  *
- * @param options - 政策。
  * @param attempt - 已經失敗了幾次減一（第一次重打前是 0）。
- * @returns 毫秒。
  */
 export function streamRetryDelayMs(options: StreamRetryOptions, attempt: number): number {
   const maxDelayMs = options.maxDelayMs ?? DEFAULT_STREAM_RETRY_MAX_DELAY_MS;
@@ -248,7 +245,6 @@ const scopes = new AsyncLocalStorage<AttemptScope>();
 /**
  * 在一次嘗試外開一個範圍，嘗試結束就讀它。
  *
- * @param call - 這一次嘗試。
  * @returns 嘗試的結果，加上期間回報過的失敗（沒有就是 `undefined`）。
  */
 async function runInAttempt<T>(
@@ -296,7 +292,7 @@ export function noteStreamFailure(failure: StreamFailure): void {
 }
 
 /**
- * 這次嘗試失敗之後會不會整次重打。**碼決定重不重打**（#1437）：adapter 只回報「是哪一種失敗」，不替政策下判斷；
+ * 這次嘗試失敗之後會不會整次重打。**碼決定重不重打**：adapter 只回報「是哪一種失敗」，不替政策下判斷；
  * 供應商要求的等待不超過上限才照它等，超過就放棄、原錯誤往外拋。
  * 重試迴圈與起訖紀錄器（失敗分支要決定記不記 `assistant/attempt`）用同一個判斷。判定會重打之後，退避中被中止或 `llm/retry`
  * 寫不進去仍不重打，這時 `assistant/attempt` 已經在了。
@@ -359,7 +355,7 @@ function signal(payload: StreamRetrySignal): void {
 }
 
 /**
- * 記一顆重試事件；**記不進去就不重打，這次呼叫失敗**（[#1702](https://github.com/DemianLi/nexus-agent/issues/1702)）。
+ * 記一顆重試事件；**記不進去就不重打，這次呼叫失敗**。
  * 照 dsh `llm-retry/src/index.ts:188`、`:190`：兩顆都直接 `append`，沒有 catch，寫入錯從退避裡拋出去、這一輪失敗。
  * 這裡已經在失敗路徑上（那次嘗試的錯還沒交出去），所以兩個錯一起拋，原錯在前、也是 `cause`（同 `containment.ts` 的
  * `recordUnknownOutcome`、dsh `agent.ts:353`）：沿 `cause` 認錯誤種類的人看到的仍是原錯。
@@ -392,7 +388,7 @@ export interface RetryRunContext {
   readonly signal?: AbortSignal;
   /**
    * 重試記進哪一份日誌（`llm/retry`、`llm/retry-started`）。**省略就不記**：標題那一顆不是這一輪對話的步，記進去會冒充成對話在
-   * 重試（#712）；摘要器與 eval 同理沒有那一輪的日誌。
+   * 重試；摘要器與 eval 同理沒有那一輪的日誌。
    */
   readonly log?: SessionLog;
   /** 每次排定重試與重打開始時的通知（middleware 傳 `config.writer`）。省略就不送。 */
@@ -405,10 +401,7 @@ export interface RetryRunContext {
  * **這是整個重試迴圈**；`createStreamRetryMiddleware` 只是替圖裡的模型呼叫把日誌、通知與中止訊號接上去。不在圖裡的呼叫
  * （標題、摘要器、eval）直接呼叫它，吃同一份政策（#1427：沒有任何一條路徑保留 SDK 層重試）。
  *
- * @param options - 政策。
- * @param context - 日誌、通知、中止訊號。
  * @param call - 一次嘗試。**每次重打都重新呼叫它**，所以它要能重入。
- * @returns 成功那一次的結果。
  * @throws 沒回報過可重試的失敗、預算用盡、`retry-after` 超過上限、退避中被中止：原本那個錯誤，原樣。
  */
 export async function retryModelCall<T>(
@@ -489,7 +482,6 @@ export async function retryModelCall<T>(
 /**
  * 建那顆 middleware。無狀態：每次呼叫的嘗試計數與範圍都在呼叫自己的閉包裡。
  *
- * @param options - 政策。
  * @param sessions - 註冊表的 `sessions` 通道，用來問「這次呼叫該寫進哪一份日誌」。
  * @returns 可以放進 middleware 陣列的實例。
  */

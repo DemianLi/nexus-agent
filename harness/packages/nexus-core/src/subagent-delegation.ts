@@ -1,6 +1,5 @@
 /**
- * 子代理的委派聲明：每次模型呼叫時接在子代理的系統訊息後面
- * （[#324](https://github.com/DemianLi/nexus-agent/issues/324)）。
+ * 子代理的委派聲明：每次模型呼叫時接在子代理的系統訊息後面。
  *
  * ## 照 dsh
  *
@@ -11,14 +10,14 @@
  *
  * 這句話對**背景**子代理字面為真，靠的是編圖時換上的那顆核准閘門（管道固定 `policy-never`，見
  * {@link ./fold.ts} 的 `createBackgroundApprovalGate`）、換上的這顆預設聲明與問答工具的 `rootOnly`。
- * **前景**子代理的核准交給使用者（#328 第 1 項），但沒有人會被問到時這句同樣為真（[#2056](https://github.com/DemianLi/nexus-agent/issues/2056)）。fold 每次呼叫用 {@link foregroundDelegationContext} 選句，有人會被問到時放的是 {@link FOREGROUND_SUBAGENT_DELEGATION_CONTEXT}。
+ * **前景**子代理的核准交給使用者，但沒有人會被問到時這句同樣為真。fold 每次呼叫用 {@link foregroundDelegationContext} 選句，有人會被問到時放的是 {@link FOREGROUND_SUBAGENT_DELEGATION_CONTEXT}。
  *
  * ## 載體
  *
  * 我們沒有「執行期上下文」這個槽。最接近的是 `wrapModelCall`：每次呼叫都接上、不改 spec 的
  * `systemPrompt`，同 root 的沙箱政策句（`harness/packages/nexus-plugin-sandbox-policy/src/index.ts`）。**由 fold 自己建、
- * 只放進子代理的清單**，不走 plugin：plugin 的 middleware 會攤到 root 與每個子代理上
- * （[#327](https://github.com/DemianLi/nexus-agent/issues/327)），而這一句 root 不能有；fold 補的 general-purpose
+ * 只放進子代理的清單**，不走 plugin：plugin 的 middleware 會攤到 root 與每個子代理上，
+ * 而這一句 root 不能有；fold 補的 general-purpose
  * 也要有。
  *
  * **接上，不是取代**：這一句是系統提示詞的一段（{@link subagentDelegationSection}），由這一格的轉接接在 `systemMessage` 後面
@@ -46,7 +45,7 @@ export const SUBAGENT_DELEGATION_CONTEXT =
   'limitation in your reply so the delegating agent can handle it.';
 
 /**
- * 有人會被問到的前景子代理看到的那一段（[#328](https://github.com/DemianLi/nexus-agent/issues/328) 第 1 項）：主對話停著等，需要核准的操作交給使用者決定。
+ * 有人會被問到的前景子代理看到的那一段：主對話停著等，需要核准的操作交給使用者決定。
  * 沒有人會被問到時放的是 {@link SUBAGENT_DELEGATION_CONTEXT}，見 {@link foregroundDelegationContext}。「被拒了不要重試」留著——使用者拒絕與自動拒絕對子代理是同一件事。
  * 問答工具與沙箱升級在子代理裡仍然確定性回絕（各自的句子會講），這一句只管核准閘門。
  */
@@ -59,8 +58,6 @@ export const FOREGROUND_SUBAGENT_DELEGATION_CONTEXT =
 /**
  * 前景子代理這一刻該看的那一段，跟閘門同一組事實：管道不是 `human`、或政策是 `never`，都沒有人會被問到。
  *
- * @param channel - 這張圖的核准管道。
- * @param policy - 這一刻的核准政策。
  * @returns 會自動回絕時是 {@link SUBAGENT_DELEGATION_CONTEXT}，其餘是 {@link FOREGROUND_SUBAGENT_DELEGATION_CONTEXT}。
  */
 export function foregroundDelegationContext(
@@ -75,7 +72,6 @@ export function foregroundDelegationContext(
 /**
  * 委派聲明這一段。
  *
- * @param context - 每次模型呼叫取一次那一句。
  */
 export function subagentDelegationSection(context: () => string): MiddleSection {
   return {

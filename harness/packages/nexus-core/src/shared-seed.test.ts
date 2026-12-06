@@ -1,5 +1,5 @@
 /**
- * 可共用的 seed（[#2117](https://github.com/DemianLi/nexus-agent/issues/2117)）：`shareStoredEvents` 交出的陣列，`SessionLog` 驗信封
+ * 可共用的 seed：`shareStoredEvents` 交出的陣列，`SessionLog` 驗信封
  * 與 `seq`、不拷；沒標過的逐顆拷、凍。標記跟著陣列，不跟著事件：複製一份就退回拷的那條路。
  */
 

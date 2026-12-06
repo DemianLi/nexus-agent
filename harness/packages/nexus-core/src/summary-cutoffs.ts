@@ -4,10 +4,10 @@
  * ## 寫：日誌寫進去了才寫
  *
  * 切點在引擎把摘要過的請求交下去的那一刻算出來（`summarization.ts` 的 `withCompactionLog`）。有日誌時 `compaction/summary` 寫成功才算數，
- * 寫不進去這次摘要就不生效（#1702），表也不寫；沒有日誌（或這次呼叫不屬於任何一份）時，交下去就算數。表在這一步結束時落定，所以同一步
+ * 寫不進去這次摘要就不生效，表也不寫；沒有日誌（或這次呼叫不屬於任何一份）時，交下去就算數。表在這一步結束時落定，所以同一步
  * 裡溢出重摘的那一次讀的仍是這一步開始時的切點，最後落定的是最後一次。
  *
- * 跟日誌同一個時點，所以有日誌時表上的就是「這個生命週期日誌上最後一筆」；之後那次模型呼叫失敗也不會遺失（#1390）。
+ * 跟日誌同一個時點，所以有日誌時表上的就是「這個生命週期日誌上最後一筆」；之後那次模型呼叫失敗也不會遺失。
  *
  * ## 讀：這一步開始時讀一次，用請求的訊息驗過
  *
@@ -84,7 +84,6 @@ export class SummaryCutoffTable {
    *
    * @param config - `{ configurable }`。
    * @param messages - 算出這個切點的那一步，摘要器收到的 `request.messages`。
-   * @param cutoff - 切點。
    */
   record(config: unknown, messages: readonly BaseMessage[], cutoff: SummaryCutoff): void {
     const key = summaryCallKey(config);
@@ -116,7 +115,6 @@ const tables = new WeakMap<object, SummaryCutoffTable>();
 /**
  * 這次組裝的切點表。摘要器（`fold.ts`）與 `agent/pre-step`（宿主）各自拿同一張註冊表來問，拿到的是同一張表。
  *
- * @param assembly - 這次組裝的註冊表。
  * @returns 這次組裝的那一張，第一次問時建。
  */
 export function summaryCutoffsOf(assembly: object): SummaryCutoffTable {
@@ -130,7 +128,6 @@ export function summaryCutoffsOf(assembly: object): SummaryCutoffTable {
  *
  * @param messages - state 的訊息串。
  * @param cutoff - 上一次切點；沒有就原樣回。
- * @returns 模型看得到的那一串。
  */
 export function applySummaryCutoff(
   messages: readonly BaseMessage[],
@@ -148,7 +145,6 @@ export function applySummaryCutoff(
  * @param previous - 這一步開始時的上一次切點。
  * @param effectiveLength - 這一步的有效串長度（{@link applySummaryCutoff}）。
  * @param sentLength - 交下去的那份長度（摘要一則加上留下的尾巴）。
- * @returns 切點。
  */
 export function summaryCutoffIndex(
   previous: number | undefined,
@@ -187,7 +183,6 @@ export function latestSummaryCutoff(): SummaryCutoff | undefined {
 /**
  * 這一步算出一個生效的切點（`withCompactionLog` 在日誌寫進去之後、沒有日誌時在交下去時叫）。
  *
- * @param cutoff - 切點。
  */
 export function noteSummaryCutoff(cutoff: SummaryCutoff): void {
   const cell = cutoffCells.getStore();
@@ -197,8 +192,6 @@ export function noteSummaryCutoff(cutoff: SummaryCutoff): void {
 /**
  * 摘要器的最外層：這一步開始時讀表定下上一次切點（{@link previousSummaryCutoff}），這一步結束時（成功或拋錯）把這一步生效的切點落表。
  *
- * @param base - 其餘各層包好的摘要器。
- * @param table - 這次組裝的切點表。
  * @returns 同名的 middleware。
  */
 export function withSummaryCutoffs(

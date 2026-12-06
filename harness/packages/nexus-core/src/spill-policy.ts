@@ -1,5 +1,5 @@
 /**
- * 工具結果的外溢層（[#719](https://github.com/DemianLi/nexus-agent/issues/719)）：一則結果超過 token 預算，全文存到
+ * 工具結果的外溢層：一則結果超過 token 預算，全文存到
  * 宿主上，模型只收到頭尾預覽加一句「全文存在這裡、用 `read_file` 去讀」。
  *
  * ## 照 dsh 的部分（`packages/spill/spill-policy/src/index.ts`，`477b4f4`）
@@ -34,7 +34,7 @@ import type { CoreToolListener } from './tool-pipeline.js';
 import { estimateTextTokens } from './token-estimate.js';
 
 /**
- * 不外溢的工具：讀出來的東西再外溢，模型永遠讀不完。`read_file`，以及讀回被摘掉的原文的兩個工具（#2777），它們自己分頁、限筆數。
+ * 不外溢的工具：讀出來的東西再外溢，模型永遠讀不完。`read_file`，以及讀回被摘掉的原文的兩個工具，它們自己分頁、限筆數。
  */
 const EXEMPT_TOOLS: ReadonlySet<string> = new Set([
   'read_file',
@@ -124,7 +124,6 @@ const GAP = '\n\n[...]\n\n';
  * 附在預覽後面的通知，逐字照 dsh `formatSpillNotice`（`notice.ts:21-24`）。
  *
  * @param omittedBytes - 略掉的 UTF-8 位元組數。
- * @param ref - 全文的定位。
  * @returns 括號包起來的一句話，前面沒有分隔。
  */
 export function formatSpillNotice(omittedBytes: number, ref: SpillRef): string {
@@ -267,7 +266,6 @@ async function spill(
  * 外溢層：`tools/post-execute` 的 core 外層第一位。結果超過預算就存檔、換成預覽；只換內容，`status`、碼與其餘欄位由派發點沿用。
  * **沒有 closure 狀態，root 與每個子代理共用同一位**，儲存本身按會話分。
  *
- * @param options - 預算與儲存。
  * @returns 掛在 `tools/post-execute` 外層的監聽者。
  */
 export function createSpillPolicyListener(

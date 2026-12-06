@@ -25,7 +25,7 @@
  *   ? Math.floor(maxInputTokens * keep.value) : keep.value;
  * ```
  *
- * 實測（#142 的留言）：`trigger: { fraction, 0.0001 }` 六輪一次都沒觸發；
+ * 實測：`trigger: { fraction, 0.0001 }` 六輪一次都沒觸發；
  * `keep: { fraction, 0.1 }` 則是每一輪都重新摘要、一則逐字訊息都不留。**兩個都不警告、
  * 不拋。**
  *
@@ -56,7 +56,7 @@
  *   絕對值（`tokens` 那條路）。代價是那個數字**手維護**，所以配了一條絆索：
  *   模型解得出 `maxInputTokens` 的那天要紅。
  *
- * ## 摘要的提示詞（[#432](https://github.com/DemianLi/nexus-agent/issues/432)）
+ * ## 摘要的提示詞
  *
  * 基座預設的 `DEFAULT_SUMMARY_PROMPT` 只要「主話題、關鍵決策、必要背景」，沒有一個字保護使用者
  * 的原意與糾正。{@link SUMMARY_INSTRUCTION} 是八段固定結構，第一段
@@ -66,7 +66,7 @@
  *
  * ### 形狀與標籤
  *
- * - **形狀：歷史從日誌推時重播，其餘是模板**（[#2775](https://github.com/DemianLi/nexus-agent/issues/2775)）。
+ * - **形狀：歷史從日誌推時重播，其餘是模板**。
  *   重播：系統訊息與工具、原訊息到切點為止、最後一則是 {@link SUMMARY_INSTRUCTION}，所以那次摘要呼叫是上一次主請求的
  *   **前綴**，供應商的前綴快取才對得上（{@link replayedSummaryCall}，退回模板的條件也在那裡）。摘要器排在洋蔥外層，
  *   看不到這次請求最終的系統訊息與工具，拿的是上一次主請求送出那一刻留在記憶體裡的原物件
@@ -77,7 +77,7 @@
  *   `<summary>…</summary>`；讀不回來、歷史檔也沒寫成時只有「Here is a summary of the conversation to date:」一句，
  *   不包標籤。所以那條規則兩種都要認。
  *
- * ### 摘要輸出 fail-closed（[#1539](https://github.com/DemianLi/nexus-agent/issues/1539)）
+ * ### 摘要輸出 fail-closed
  *
  * 基座的 `createSummary` 只取回覆的 `.text`，不看結束原因、不看是否為空、不看有沒有圖：被截斷的半份、全空白、只有推理、
  * 夾了圖的摘要都會被換上去。我們在 {@link quietInvoke} 拿得到完整的那則 `AIMessage`，在那裡對這幾種一律拒收：
@@ -224,7 +224,7 @@ export const SUMMARY_INSTRUCTION = [
 ].join('\n');
 
 /**
- * 交給基座 `summaryPrompt` 的模板（[#432](https://github.com/DemianLi/nexus-agent/issues/432)）。
+ * 交給基座 `summaryPrompt` 的模板。
  *
  * 前面接一段 `{conversation}`，後面接 {@link SUMMARY_INSTRUCTION}，理由見檔頭「摘要的提示詞」。模板有三個約束：
  *
@@ -260,7 +260,7 @@ export interface SummarizationThreshold {
 }
 
 /**
- * 一顆模型自己的上限（[#723](https://github.com/DemianLi/nexus-agent/issues/723)）：窗口，與這顆每次請求送出去的輸出上限。
+ * 一顆模型自己的上限：窗口，與這顆每次請求送出去的輸出上限。
  * 來自型錄（`harness/apps/harness/src/model-catalog.ts`）。
  */
 export interface ModelContextLimits {
@@ -294,7 +294,7 @@ export function windowThreshold(limits: ModelContextLimits): number {
  *
  * ## 為什麼要逐步算
  *
- * 換模型之後窗口跟著換（#723），所以每次檢查都用這一步路由後那顆的窗口，門檻跟著當步的模型走。
+ * 換模型之後窗口跟著換，所以每次檢查都用這一步路由後那顆的窗口，門檻跟著當步的模型走。
  *
  * ## 怎麼夾
  *
@@ -305,7 +305,6 @@ export function windowThreshold(limits: ModelContextLimits): number {
  * - **沒有 headroom。** 再扣一段為百萬級窗口定的 headroom（例如 65,536），套在 131k 的窗口上門檻會掉到 49,087，比我們量過
  *   安全的 100,000 低一半，無謂地多摘要。輸出上限那一項（`窗口 − maxTokens`）已經守住「請求加回應不超過窗口」。
  *
- * @param trigger - 配置的門檻。
  * @param limits - 這一步用的模型的上限；不知道（沒貼型錄的模型）就原樣回。
  * @returns 沒有東西被夾時回**同一個陣列**。
  */
@@ -375,7 +374,6 @@ export function retainTokensFor(
  * 這一步的價是 {@link estimateMessageTokens}（不錨）。錨定只對整份請求有意義；選尾巴要的是「誰占多大」，相對比例夠用。
  *
  * @param messages - 摘要器看到的那一串（摘要事件套用過的）。
- * @param retainTokens - 保留量。
  * @returns 尾巴則數，`0` 只在 `messages` 是空的時候。
  */
 export function retainedTailCount(messages: readonly BaseMessage[], retainTokens: number): number {
@@ -416,7 +414,7 @@ function pairedCut(messages: readonly BaseMessage[], from: number): number {
  * 尾巴則數的封頂：最小的 `messages` 門檻的兩成（{@link RETAIN_THRESHOLD_CAP_RATIO}），至少 2；沒有 `messages` 門檻就是 `undefined`。
  *
  * 保留量照 token 算、觸發卻可以照則數算。沒有這一道，照 token 選出的尾巴可能只比則數門檻少一輪、甚至比門檻還長，摘完下一輪
- * 又觸發，之後每一輪都摘（[#2659](https://github.com/DemianLi/nexus-agent/issues/2659)）。封在兩成，摘完是一則摘要加約兩成門檻的則數
+ * 又觸發，之後每一輪都摘。封在兩成，摘完是一則摘要加約兩成門檻的則數
  * （出廠 13 則，配對時再多幾則）。觸發的是哪一道都一樣封，見 {@link DEFAULT_SUMMARIZATION}。
  *
  * **封頂至少 2 則**：門檻再小，封頂也不會把尾巴壓到 2 則以下。下限只在門檻小於 10 則時生效；這時摘完可能立刻又到門檻
@@ -435,12 +433,11 @@ function retainMessagesCap(trigger: readonly SummarizationThreshold[]): number |
  *{@link withRetainedTail}（交給基座的 `keep`）與 {@link isUnderCompactionPressure}
  * （剪刀的閘門）用的是這同一個數，兩邊才會對「這一步摘不摘得到東西」有同一個答案。
  *
- * **切點前只剩上一顆摘要，也算摘不到東西**（[#2086](https://github.com/DemianLi/nexus-agent/issues/2086)）：回整串的長度。
+ * **切點前只剩上一顆摘要，也算摘不到東西**：回整串的長度。
  * 這時摘要只會拿新摘要換舊摘要，沒有新的內容卸得掉。少了這條，切點被一則自己就撐過保留量的大訊息卡住、
  * 訊息數門檻（`messages`）每一步都成立時，每一步都會多打一次摘要模型。
  *
  * @param messages - 摘要器眼中的那一串（{@link applySummaryCutoff} 套上這一步開始時的切點）。
- * @param settings - 補滿的設定。
  * @param limits - 這一步模型的上限；不知道就是 `undefined`。
  * @returns 尾巴則數；`>= messages.length` 就是這一步摘不到東西（尾巴蓋住全部，或切點前只剩上一顆摘要），基座不摘要。
  */
@@ -504,7 +501,7 @@ export interface SummarizationSettings {
   /** 歷史落在 backend 的哪個前綴底下。 */
   readonly historyPathPrefix: string;
   /**
-   * 摘要之後重新量測仍不低於 token 門檻時，換保留 0 再摘要的次數（[#2028](https://github.com/DemianLi/nexus-agent/issues/2028)）。
+   * 摘要之後重新量測仍不低於 token 門檻時，換保留 0 再摘要的次數。
    * **只收 0 或 1**（理由見 {@link assertCompactionRetries}）；保留的尾巴已經最短時不重試。重試用完、不重試或尾巴已最短時，
    * 記一條 warn、照摘要完的那份送出。
    */
@@ -544,18 +541,18 @@ export interface SummarizationSettings {
  * 長任務會摘要一次，正常的基準任務（最長 3 次工具呼叫）碰不到它。serve 每輪四格只有 23 輪，
  * 單次 invoke 湊不到 60 則（2026-10-02 實測最多 51 則），要靠同一條 thread 後面幾輪累積才碰得到。
  *
- * **則數到了不等於會摘要**（#1374）。保留量是 token（下一節），則數到 60 時尾巴若裝得下整串（出廠是 20,000 token），
+ * **則數到了不等於會摘要**。保留量是 token（下一節），則數到 60 時尾巴若裝得下整串（出廠是 20,000 token），
  * 基座切不出東西、原樣送出。所以這一道實際的意思是「則數 ≥ 60 **而且**訊息本身超過保留量」——訊息短的對話不會在第 60 則摘要，
  * 這是刻意的（2026-10-14 發版模擬實測到 70 則、整份請求約 33k token，一次都沒摘、
  * serve 也沒有任何「摘要失敗」——每一步都是尾巴蓋住全部）。
  * 剪刀的閘門跟著這個意思走，見 {@link isUnderCompactionPressure}。
  *
- * **切得到東西時，尾巴的則數封在這一道的兩成（12 則，配對工具呼叫時可能多幾則）**
- * （[#2659](https://github.com/DemianLi/nexus-agent/issues/2659)）：照 token 選的尾巴可能只比 60 少一輪、甚至更長，摘完下一輪又觸發，
+ * **切得到東西時，尾巴的則數封在這一道的兩成（12 則，配對工具呼叫時可能多幾則）**：
+ * 照 token 選的尾巴可能只比 60 少一輪、甚至更長，摘完下一輪又觸發，
  * 之後每輪都摘。封頂之後摘完約是摘要加 12 則，一輪 8 則的對話至少隔 6 輪才再觸發（照 token 選的尾巴蓋住整串時還會更晚）。
  * `tokens` 那一道觸發時一樣封，所以那一步的尾巴可能少於 token 保留量。
  *
- * ## 保留量：`retainRatio` 0.16，依這一步的模型算 token（[#1374](https://github.com/DemianLi/nexus-agent/issues/1374)）
+ * ## 保留量：`retainRatio` 0.16，依這一步的模型算 token
  *
  * **保留量用 token，不用則數。則數不是尺**：小窗口模型（32,768）上每則 3,000 字，20 則自己就 30,342 token，
  * 比它的門檻還大——摘要完下一步又過門檻，每一步都重摘。所以保留量是 `retainTokens`／`retainRatio` 兩者擇一（互斥）：
@@ -573,7 +570,7 @@ export interface SummarizationSettings {
  * 沒型錄的模型（`limitsOf` 回 `undefined`）只剩後一項；連 token 門檻都沒有（只有 `messages` 門檻）就退回
  * {@link RETAIN_FALLBACK_MESSAGES} 則。
  *
- * **端點真的回超窗時不用這個保留量**（[#1381](https://github.com/DemianLi/nexus-agent/issues/1381)）：那時繞過保留政策、
+ * **端點真的回超窗時不用這個保留量**：那時繞過保留政策、
  * 只留工具呼叫與結果配對需要的尾巴（保留 0）；保留量只用在我們自己的門檻觸發。兩條觸發走同一顆基座，所以由
  * {@link withRetainedTail} 分開：**真超窗**（錯誤鏈上第一顆 `ContextOverflowError` 不在我們合成的 WeakSet 裡）換上 retain 0
  * 的實例、現在就摘要；**我們自己合成的預算超窗**保留量照常。
@@ -611,7 +608,6 @@ export const DEFAULT_SUMMARIZATION: SummarizationSettings = {
  * 換掉那道門檻。四格永遠都在，所以「只給 trigger」那個陷阱在這裡不成立。
  *
  * @param override - 呼叫端的覆寫。省略即整份預設。
- * @returns 補滿的設定。
  * @throws 任何一道門檻的 `type` 不是 `'messages'` / `'tokens'`，或 `value` 不是正的
  *   有限數；或 `compactionRetries` 不是 0 或 1。
  */
@@ -630,7 +626,7 @@ export function resolveSummarizationSettings(
   });
 }
 
-/** 舊的 `keep` 欄位被拿掉了（#1374）：靜靜忽略會讓人以為保留量還是自己設的那個，所以載入就拋，並說明改成什麼。 */
+/** 舊的 `keep` 欄位被拿掉了：靜靜忽略會讓人以為保留量還是自己設的那個，所以載入就拋，並說明改成什麼。 */
 const LEGACY_KEEP_MESSAGE =
   'summarization.keep 已經拿掉（#1374）：保留量改成依這一步的模型算 token，不再是固定則數。' +
   '請改用 `retainRatio`（占訊息預算的比例，出廠 0.16）或 `retainTokens`（固定 token 數），兩者擇一。';
@@ -652,7 +648,7 @@ function validateSettings(settings: SummarizationSettings): SummarizationSetting
 }
 
 /**
- * `compactionRetries` 只收 0 或 1（#2028）：重試一律從原請求換保留 0（最小的保留量）重走，{@link withRetainedTail} 只升級一次、
+ * `compactionRetries` 只收 0 或 1：重試一律從原請求換保留 0（最小的保留量）重走，{@link withRetainedTail} 只升級一次、
  * 升級之後把 `canRetainLess` 設成 false。再重試一次也是切同一段；而保留 0 那一次再要求重摘沒有人接（那裡沒有 `try`，
  * {@link withTokenBudget} 也不認它），整輪會失敗。
  */
@@ -725,25 +721,24 @@ function assertThreshold(threshold: SummarizationThreshold, where: string): void
  *
  * ## 生摘要的那次模型呼叫不上線
  *
- * 最內層還有一層 {@link withQuietSummaryCall}：摘要本身不是誰講的話，不該即時畫成一則 AI 訊息
- * （[#584](https://github.com/DemianLi/nexus-agent/issues/584)）。
+ * 最內層還有一層 {@link withQuietSummaryCall}：摘要本身不是誰講的話，不該即時畫成一則 AI 訊息。
  *
  * ## `tokens` 門檻不交給基座
  *
  * 基座只拿到 `messages` 那幾道。`tokens` 那幾道由 {@link withTokenBudget} 用錨定估算
- * （{@link ./token-estimate.ts}）比，理由與做法見那裡（[#588](https://github.com/DemianLi/nexus-agent/issues/588)）。
+ * （{@link ./token-estimate.ts}）比，理由與做法見那裡。
  * 剪刀的「壓力到了沒」也讀同一套估算。
  *
  * @param backend - 歷史寫去哪。原文讀不回來的呼叫才寫。
  * @param settings - 補滿的設定，來自 {@link resolveSummarizationSettings}。
- * @param book - 錨定估算的帳，由進入點建、注入（[#702](https://github.com/DemianLi/nexus-agent/issues/702)）：同一本帳的組裝彼此借錨。
+ * @param book - 錨定估算的帳，由進入點建、注入：同一本帳的組裝彼此借錨。
  * @param sessions - 註冊表的 `sessions` 通道，用來問「這次壓縮該記進哪一份日誌」。
  *   **省略即不記**，而那是常態不是異常：`eval/runner.ts` 與絕大多數測試的組裝都沒有
  *   會話註冊表，它們不該為此拿到一個例外。同 {@link ./model-usage.ts} 的 `not-attached`。
  * @param pruning - 包在外面的那把剪刀的預算，來自 `resolveToolResultPruneConfig`；
- *   `false` 就不剪新的（[#446](https://github.com/DemianLi/nexus-agent/issues/446)）：有 `sessions` 時仍包一層壓力永遠不到的剪刀，
- *   只把日誌上記過的剪法換上去（[#1567](https://github.com/DemianLi/nexus-agent/issues/1567)），沒有 `sessions` 就不包。
- * @param report - 摘要失敗時往哪裡講一條 warn（[#1374](https://github.com/DemianLi/nexus-agent/issues/1374)）；省略即 `console.warn`。
+ *   `false` 就不剪新的：有 `sessions` 時仍包一層壓力永遠不到的剪刀，
+ *   只把日誌上記過的剪法換上去，沒有 `sessions` 就不包。
+ * @param report - 摘要失敗時往哪裡講一條 warn；省略即 `console.warn`。
  * @param cutoffs - 這次組裝的切點表（`summary-cutoffs.ts`），`agent/pre-step` 問的也是這一張；省略就是這顆摘要器自己一張。
  * @param sentHistoryOf - 從日誌推「這次要送的歷史」（`history-shadow.ts` 的 `createSentHistoryReader`）。給了而且有 `sessions`，
  *   生摘要那一次就重播上一次主請求（{@link replayedSummaryCall}）；省略就照模板（`state`、`shadow`）。
@@ -781,7 +776,7 @@ export function createSummarizer(
     sessions === undefined
       ? undefined
       : createHistoryStaging(backend, settings.historyPathPrefix, report);
-  // 壓縮事件記不進去、這次壓縮不生效時往哪裡講（#1702）。
+  // 壓縮事件記不進去、這次壓縮不生效時往哪裡講。
   const warn = report ?? ((message: string) => console.warn(message));
   // 基座的 `keep` 在建構時就定了，每次請求換不了：保留則數 N 由 {@link withRetainedTail} 逐步算，各用一顆
   // `keep: { messages, N }` 的實例（同一個 backend、同一份 `stateSchema`）。
@@ -833,7 +828,7 @@ export function createSummarizer(
   // 失敗模式共用一個 try。順序無所謂——它們碰的不是同一樣東西。預算那層讀的是基座交下去的
   // 請求，不是進來的那份，也不碰回傳值。
   const logged = withCompactionLog(quiet, sessions);
-  // 基座的 `truncateArgs` 是它自己的事，這一層只在交給它之前換上記過的、在它交下去時記新的（#1303）。
+  // 基座的 `truncateArgs` 是它自己的事，這一層只在交給它之前換上記過的、在它交下去時記新的。
   const truncationLogged =
     sessions === undefined ? logged : withArgTruncationLog(logged, sessions, warn);
   const budgeted = withTokenBudget(
@@ -851,7 +846,7 @@ export function createSummarizer(
   // 最外層：這一步開始時讀切點表（summary-cutoffs.ts），再預熱。裡面的預熱、預算與剪刀看到的有效訊息串都從這個切點算。
   const catchUp = (middleware: AgentMiddleware): AgentMiddleware =>
     asModelCallStep(withSummaryCutoffs(withTokenWarmup(middleware), cutoffs));
-  // 剪刀關掉：不剪新的，但記過的照樣換上去（#1567 N0780）。續接灌回 state 的是原文，換上去的只有這一層。
+  // 剪刀關掉：不剪新的，但記過的照樣換上去。續接灌回 state 的是原文，換上去的只有這一層。
   if (pruning === false) {
     return catchUp(
       sessions === undefined
@@ -885,7 +880,7 @@ export function createSummarizer(
 export type SentHistoryReader = (log: SessionLog, subagent?: boolean) => BaseMessage[];
 
 /**
- * 生摘要的那一次呼叫重播上一次主請求（[#2775](https://github.com/DemianLi/nexus-agent/issues/2775)）：上一次送出的系統訊息與
+ * 生摘要的那一次呼叫重播上一次主請求：上一次送出的系統訊息與
  * 呼叫選項（工具）、日誌推出來的原訊息到切點為止，最後接一則指令（`instruction`，省略是 {@link SUMMARY_INSTRUCTION}）。這樣它是上一次主請求的前綴，
  * 供應商的前綴快取才對得上。
  *
@@ -894,7 +889,6 @@ export type SentHistoryReader = (log: SessionLog, subagent?: boolean) => BaseMes
  * 要摘的那一段裡有一則型別不同）；過程中任何一步拋錯。
  *
  * @param sessions - 註冊表的 `sessions` 通道。
- * @param sentHistoryOf - 從日誌推「要送的歷史」。
  * @returns 引擎的 `summaryCallOf`。
  */
 function replayedSummaryCall(
@@ -963,8 +957,7 @@ function withTokenWarmup(base: AgentMiddleware): AgentMiddleware {
 const NEVER_UNDER_PRESSURE = (): boolean => false;
 
 /**
- * 摘要關掉時（`summarization: false` 或那一列 `disabled: true`）發的同名空殼：**不摘要、不縮新的參數、不剪新的結果，記過的照樣換上去**
- * （[#1567](https://github.com/DemianLi/nexus-agent/issues/1567) N0780）。
+ * 摘要關掉時（`summarization: false` 或那一列 `disabled: true`）發的同名空殼：**不摘要、不縮新的參數、不剪新的結果，記過的照樣換上去**。
  *
  * 剪刀與參數截斷都包在摘要器上（{@link createSummarizer}），摘要那一列關掉時兩層跟著不在。續接灌回 graph state 的是原文
  * （`harness/apps/harness/src/conversation-restore.ts`），記過的 `compaction/prune` 與 `compaction/truncate-args` 沒人換上去，模型就拿到
@@ -1006,7 +999,7 @@ export function createRecordedProjectionShell(sessions?: {
 }
 
 /**
- * 摘要器那一格整串登記成一個環繞步（[#2416](https://github.com/DemianLi/nexus-agent/issues/2416)）：那一步就是包好的整串
+ * 摘要器那一格整串登記成一個環繞步：那一步就是包好的整串
  * `wrapModelCall`，{@link createSummarizer} 那串的 force 鏈（{@link withRetainedTail}）也在裡面；回的那顆用它造 `wrapModelCall`，
  * 其餘欄位照舊。
  *
@@ -1022,18 +1015,17 @@ function asModelCallStep(chain: AgentMiddleware): AgentMiddleware {
 }
 
 /**
- * 剪刀的日誌接口（[#1302](https://github.com/DemianLi/nexus-agent/issues/1302)）：讀出這次請求所屬那份日誌上記過的剪法，記下新剪的。
+ * 剪刀的日誌接口：讀出這次請求所屬那份日誌上記過的剪法，記下新剪的。
  *
  * **只記這次請求真正送得出去的那一段**：`request.messages` 是 graph state 的原始串，摘要之前的舊訊息還在裡面，但模型看不到
  * （{@link applySummaryCutoff}）。剪刀對整串動手，這裡只把落在有效串裡的記下來——日誌要證明的是「模型看到的那一份」，
  * 不是 state 裡每一顆大結果的剪法。
  *
- * **先記、記進去了才剪**（[#1702](https://github.com/DemianLi/nexus-agent/issues/1702)）：`append` 拋了就回 `false`、講一條 warn，
- * 剪刀這次不套用新剪的（記過的照樣套用），這一輪照原樣繼續；不會「模型看到剪過的、日誌卻沒有」。查找拋了（#2779）不吞，往外拋、這一步失敗；找不到日誌（`found.kind !== 'ok'`）才退回每次重算。
+ * **先記、記進去了才剪**：`append` 拋了就回 `false`、講一條 warn，
+ * 剪刀這次不套用新剪的（記過的照樣套用），這一輪照原樣繼續；不會「模型看到剪過的、日誌卻沒有」。查找拋了不吞，往外拋、這一步失敗；找不到日誌（`found.kind !== 'ok'`）才退回每次重算。
  *
  * @param sessions - 註冊表的 `sessions` 通道。
  * @param report - 記不進去時的 warn。
- * @returns 接口。
  */
 function pruneLogOf(
   sessions: { forCall(config: unknown): SessionLookup },
@@ -1088,7 +1080,7 @@ function pruneLogOf(
 const SUMMARY_CALL_TAG = 'nostream';
 
 /**
- * 摘要器看見的訊息裡，附件區塊換成文字（[#732](https://github.com/DemianLi/nexus-agent/issues/732)）。
+ * 摘要器看見的訊息裡，附件區塊換成文字。
  *
  * ## 病
  *
@@ -1107,7 +1099,6 @@ const SUMMARY_CALL_TAG = 'nostream';
  * 照模板生摘要時，輸入是基座 `getBufferString` 攤成的一段字串，表達不出「一則帶圖的訊息」，所以圖退到文字佔位；
  * 檔案換成一行 handle 文字。重播那條（{@link replayedSummaryCall}）的原訊息從日誌推，不經這一層的投影。
  *
- * @param base - 基座那顆摘要器。
  * @returns 同名、同狀態、摘要輸入裡附件是文字的 middleware。沒有附件時請求原樣通過。
  */
 function withAttachmentText(base: AgentMiddleware): AgentMiddleware {
@@ -1146,7 +1137,7 @@ function withAttachmentText(base: AgentMiddleware): AgentMiddleware {
 }
 
 /**
- * 生一份摘要的那幾次呼叫（索引條目、現況）報回的用量加總（[#1022](https://github.com/DemianLi/nexus-agent/issues/1022)）：外層 {@link withCompactionLog}
+ * 生一份摘要的那幾次呼叫（索引條目、現況）報回的用量加總：外層 {@link withCompactionLog}
  * 放一格，內層 {@link quietInvoke} 的替身在 `invoke` 回來時填。兩層是分開的 middleware，沒有共同的區域變數，
  * 所以用 `AsyncLocalStorage` 把格子帶進去（同 {@link ./model-call-scope.ts} 的 `captureModelCall`）。
  */
@@ -1176,7 +1167,7 @@ function sumModelUsage(a: ModelUsage, b: ModelUsage): ModelUsage {
 const summaryUsageCells = new AsyncLocalStorage<SummaryUsageCell>();
 
 /**
- * 讓生摘要的那次模型呼叫不上線（[#584](https://github.com/DemianLi/nexus-agent/issues/584)）。
+ * 讓生摘要的那次模型呼叫不上線。
  *
  * ## 病
  *
@@ -1202,13 +1193,12 @@ const summaryUsageCells = new AsyncLocalStorage<SummaryUsageCell>();
  * 「另起一條不上線的呼叫」，所以是同一次呼叫，貼一個串流層認得的標記。結果：摘要文字不進對話，只以 `compaction/summary`
  * 那一顆存在。
  *
- * ## 生摘要用哪一顆（[#1377](https://github.com/DemianLi/nexus-agent/issues/1377)）
+ * ## 生摘要用哪一顆
  *
- * **門檻跟選中那顆（[#1378](https://github.com/DemianLi/nexus-agent/issues/1378)），生摘要跟最近一次已送出的請求那顆。**
+ * **門檻跟選中那顆，生摘要跟最近一次已送出的請求那顆。**
  * 替身的 `invoke` 轉給 `summaryModelOf` 挑的那顆；其餘屬性仍讀 `request.model`（基座讀它的
  * `profile`）。`summaryModelOf` 沒給或回 `undefined`＝摘要打到 `request.model`，與沒有模型選擇的組裝一樣。
  *
- * @param base - 基座那顆摘要器。
  * @param summaryModelOf - 這次生摘要用哪一顆；省略＝`request.model`。
  * @returns 同名、同狀態、生摘要那次不上線的 middleware。
  */
@@ -1227,9 +1217,9 @@ function withQuietSummaryCall(
       // 基座自己有退路（`getChatModel()`），沒有模型可換就原樣交給它。
       /* v8 ignore next */
       if (model === undefined) return inner(request, handler);
-      // 生摘要的模型（#1377）：門檻跟 `request.model`（選中那顆），摘要跟最近一次已送出的請求那顆；沒有意見就是 `request.model`。
+      // 生摘要的模型：門檻跟 `request.model`（選中那顆），摘要跟最近一次已送出的請求那顆；沒有意見就是 `request.model`。
       const target = summaryModelOf?.(request);
-      // 生摘要的呼叫完成過幾次、已經檢查過幾次：基座生完摘要緊接著交下去的第一份請求就是要檢查的那一份（#1396）。
+      // 生摘要的呼叫完成過幾次、已經檢查過幾次：基座生完摘要緊接著交下去的第一份請求就是要檢查的那一份。
       let generated = 0;
       let checked = 0;
       const afterSummary = (request as { [AFTER_SUMMARY]?: AfterSummary })[AFTER_SUMMARY];
@@ -1240,7 +1230,7 @@ function withQuietSummaryCall(
         () => {
           generated += 1;
         },
-        // 生摘要的那一次呼叫在重試那一格外面，SDK 層又不重試了（#1427）：自己吃同一份政策。沒有日誌（同 #1341：摘要器的呼叫不是
+        // 生摘要的那一次呼叫在重試那一格外面，SDK 層又不重試了：自己吃同一份政策。沒有日誌（同 #1341：摘要器的呼叫不是
         // 模型呼叫圖裡的一步），按了停止在退避中收。
         retry === undefined || retry.maxRetries <= 0
           ? undefined
@@ -1272,7 +1262,7 @@ function withQuietSummaryCall(
 }
 
 /**
- * 摘要生出來了，但加上框架之後不比它取代的那一段小（[#1396](https://github.com/DemianLi/nexus-agent/issues/1396)）。
+ * 摘要生出來了，但加上框架之後不比它取代的那一段小。
  *
  * 型別化是為了讓測試與日後的讀者認得它，**也記進 {@link summaryCallFailures}**：外面的 {@link withTokenBudget} 靠那個認
  * 「摘要這一格壞了」，走 #1383 既有的兩條路——自己的門檻觸發就 warn、照原請求送；端點真的超窗就 warn、保留原錯誤。
@@ -1346,7 +1336,7 @@ const SUMMARY_REJECTED_MESSAGES: Readonly<Record<SummaryRejectedCode, string>> =
 };
 
 /**
- * 摘要生出來了，但不能當摘要用：被截斷、含圖、或沒有文字（[#1539](https://github.com/DemianLi/nexus-agent/issues/1539)）。
+ * 摘要生出來了，但不能當摘要用：被截斷、含圖、或沒有文字。
  *
  * 同 {@link SummaryNotSmallerError}，**記進 {@link summaryCallFailures}**，走 {@link withTokenBudget} 既有的兩條退路。
  * 訊息只講原因、不引摘要內容。
@@ -1367,7 +1357,6 @@ const IMAGE_BLOCK_TYPES: ReadonlySet<string> = new Set(['image', 'image_url']);
  * **鴨子型別**：測試替身回的是 `{ text }`，沒有 `response_metadata` 也沒有 `content`。沒有 `response_metadata` 就不判截斷；
  * 沒有 `content` 就退回讀 `.text`。
  *
- * @param result - 摘要模型回的那則訊息。
  * @returns 拒收的原因；能用就是 `undefined`。
  */
 function summaryRejection(result: unknown): SummaryRejectedCode | undefined {
@@ -1413,8 +1402,8 @@ function blockType(block: unknown): string {
 const SUPPRESS_SUMMARY = Symbol.for('nexus.summarization.suppress');
 
 /**
- * {@link withRetainedTail} 這一步的保留決定，交還給外面的 {@link withTokenBudget} 記 `messagesCompactable` 用
- * （[#1443](https://github.com/DemianLi/nexus-agent/issues/1443)）。同 {@link SUPPRESS_SUMMARY} 掛在請求物件上，由外層放一個空格子、
+ * {@link withRetainedTail} 這一步的保留決定，交還給外面的 {@link withTokenBudget} 記 `messagesCompactable` 用。
+ * 同 {@link SUPPRESS_SUMMARY} 掛在請求物件上，由外層放一個空格子、
  * 內層填。**外層不自己重算**：中間隔著 {@link withArgTruncationLog}，它把日誌上記過的參數截斷換上去之後才交下來，外層手上的那串
  * 跟選尾巴用的不是同一份。
  */
@@ -1424,15 +1413,15 @@ const RETAIN_DECISION = Symbol.for('nexus.summarization.retain-decision');
 interface RetainDecision {
   retained?: number;
   length?: number;
-  /** 這一步還能不能換更少的保留量重摘：`zero < normal` 時為 true；已升級到保留 0 之後設回 false（#2028）。 */
+  /** 這一步還能不能換更少的保留量重摘：`zero < normal` 時為 true；已升級到保留 0 之後設回 false。 */
   canRetainLess?: boolean;
 }
 
 /**
- * 摘要完、基座交下來的那一份要過的重量（[#2028](https://github.com/DemianLi/nexus-agent/issues/2028)）：外面的 {@link withTokenBudget} 放一支函式，
+ * 摘要完、基座交下來的那一份要過的重量：外面的 {@link withTokenBudget} 放一支函式，
  * 最內層的 {@link withQuietSummaryCall} 在檢查摘要有沒有變小的同一點叫它。**要在那裡叫**：那一點在 {@link withCompactionLog} 記事件之前，
  * 拋出來的話這份摘要不進日誌、不進 state；接它的是 {@link withRetainedTail}（換保留 0 重摘），同一個暫存範圍裡後寫的歷史
- * 蓋掉這一份（#1389）。
+ * 蓋掉這一份。
  */
 const AFTER_SUMMARY = Symbol.for('nexus.summarization.after-summary');
 
@@ -1440,7 +1429,7 @@ const AFTER_SUMMARY = Symbol.for('nexus.summarization.after-summary');
 type AfterSummary = (sent: Parameters<typeof estimateAnchoredTokens>[0]) => void;
 
 /**
- * 摘要完重量仍超過門檻、而且少留一點還有用（#2028）：從 {@link AFTER_SUMMARY} 那一點拋出，**故意不是** `ContextOverflowError`
+ * 摘要完重量仍超過門檻、而且少留一點還有用：從 {@link AFTER_SUMMARY} 那一點拋出，**故意不是** `ContextOverflowError`
  * 也不帶 `cause`，基座認不出它、不會拿同一個保留量重摘，錯誤冒回 {@link withRetainedTail}，由它換 retain 0 的實例重走一遍——
  * 跟端點真的超窗（{@link EndpointOverflowSignal}）同一條升級。
  */
@@ -1458,7 +1447,7 @@ const SUPPRESSED_CHAIN = -1;
 const MAX_RETAIN_CHAINS = 32;
 
 /**
- * 每次請求算出「這一步該留幾則」，轉給對應那顆基座實例（[#1374](https://github.com/DemianLi/nexus-agent/issues/1374)）。
+ * 每次請求算出「這一步該留幾則」，轉給對應那顆基座實例。
  *
  * 見 {@link DEFAULT_SUMMARIZATION} 的「保留量」一節。回傳的是**一顆** middleware：`name` 取自參考實例，
  * 所有實例共用同一個 backend，疊上只有它一顆。
@@ -1471,7 +1460,6 @@ const MAX_RETAIN_CHAINS = 32;
  * 會話名照切點表的鍵（thread 加呼叫身分）分，同型前景子代理的兩次委派各一個檔。
  *
  * @param makeChain - 建「`keep` 是 N 則」的那一顆（含它外面貼著的兩層）。
- * @param settings - 補滿的設定。
  * @param limitsOf - 這一步模型的上限；沒給（沒有型錄）就只剩門檻那一項。
  * @returns 與 `makeChain` 回傳的同名、同狀態的 middleware。
  */
@@ -1512,7 +1500,7 @@ function withRetainedTail(
       const keepMessages = suppressed ? SUPPRESSED_CHAIN : retained;
       const normal = keepMessages === SUPPRESSED_CHAIN ? keepMessages : Math.max(1, keepMessages);
       // 端點真的回超窗：繞過保留政策，retain 取 0，
-      // 只留工具呼叫與結果配對需要的尾巴（#1381）。**我們合成的預算超窗不算**：那不是端點說的，保留量照常。
+      // 只留工具呼叫與結果配對需要的尾巴。**我們合成的預算超窗不算**：那不是端點說的，保留量照常。
       // 已經是最小尾巴（`zero >= normal`）時不用換，基座自己的緊急摘要就是這個保留量。
       const zero = suppressed ? undefined : Math.max(1, retainedTailCount(view, 0));
       const escalate = zero !== undefined && zero < normal;
@@ -1552,11 +1540,10 @@ function withRetainedTail(
 const summaryCallFailures = new WeakSet<object>();
 
 /**
- * `compaction/summary` 記不進去：包成一顆「生摘要失敗」的錯（[#1702](https://github.com/DemianLi/nexus-agent/issues/1702)），
+ * `compaction/summary` 記不進去：包成一顆「生摘要失敗」的錯，
  * 由 {@link withTokenBudget} 分門檻觸發／端點超窗兩條路處理。見 {@link withCompactionLog}。
  *
  * @param error - `append` 拋的錯，放進 `cause`。
- * @returns 登記過的錯。
  */
 function summaryLogFailure(error: unknown): Error {
   const failure = new Error(
@@ -1637,8 +1624,6 @@ function isContextOverflowError(error: unknown): boolean {
  * Proxy 而拋；`invoke` 也綁在本尊上。**經替身叫的其他方法 `this` 仍是替身**——今天基座對它只讀 `profile`、只叫
  * `invoke`，交下去之前又換回本尊，所以碰不到那種呼叫。
  *
- * @param model - 本尊。
- * @returns 替身。
  */
 function quietInvoke<T extends object>(
   model: T,
@@ -1650,7 +1635,7 @@ function quietInvoke<T extends object>(
   return new Proxy(model, {
     get(target, key) {
       if (key !== 'invoke') return Reflect.get(target, key) as unknown;
-      // 生摘要的那顆可以不是本尊（#1377）：`invoke` 轉給 `generator`，其餘屬性（基座讀的 `profile`）照讀本尊。
+      // 生摘要的那顆可以不是本尊：`invoke` 轉給 `generator`，其餘屬性（基座讀的 `profile`）照讀本尊。
       const caller = generator ?? target;
       const invoke = (caller as { invoke(input: unknown, config?: unknown): unknown }).invoke;
       return async (input: unknown, config?: { tags?: readonly string[] }) => {
@@ -1673,12 +1658,12 @@ function quietInvoke<T extends object>(
                   attempt,
                 );
         } catch (error) {
-          // 記下「這個錯是生摘要那次拋的」（#1374）：基座不包它，原物件一路冒到外面，外面的 {@link withTokenBudget}
+          // 記下「這個錯是生摘要那次拋的」：基座不包它，原物件一路冒到外面，外面的 {@link withTokenBudget}
           // 靠這個分得出它與「摘要成功、之後的模型呼叫才失敗」。
           if (typeof error === 'object' && error !== null) summaryCallFailures.add(error);
           throw error;
         }
-        // 摘要輸出 fail-closed（#1539）：在重試外面檢查，拒收的不重打；
+        // 摘要輸出 fail-closed：在重試外面檢查，拒收的不重打；
         // 也在記用量之前，被拒收的那次不記。
         const rejected = summaryRejection(result);
         if (rejected !== undefined) {
@@ -1686,7 +1671,7 @@ function quietInvoke<T extends object>(
           summaryCallFailures.add(error);
           throw error;
         }
-        // 摘要的用量（#1022）：回來的那則訊息上讀，驗不過就是沒有。拋錯的那次連 `compaction/summary` 都不記，
+        // 摘要的用量：回來的那則訊息上讀，驗不過就是沒有。拋錯的那次連 `compaction/summary` 都不記，
         // 用量也就跟著沒有（見 withCompactionLog 的說明）。
         if (cell !== undefined) {
           // 一份摘要是好幾次呼叫（索引條目、現況，#2776）：用量與耗時加總，其中一次沒報用量就整份沒有。
@@ -1709,8 +1694,7 @@ function quietInvoke<T extends object>(
 }
 
 /**
- * 把「壓縮發生過」記進這次呼叫所屬的那一份會話日誌——**記在用到它的那次 `model/start` 之前**
- * （[#1301](https://github.com/DemianLi/nexus-agent/issues/1301)）。
+ * 把「壓縮發生過」記進這次呼叫所屬的那一份會話日誌——**記在用到它的那次 `model/start` 之前**。
  *
  * ## 為什麼是在「交下去」的那一刻記
  *
@@ -1724,7 +1708,7 @@ function quietInvoke<T extends object>(
  * - **`cutoffIndex`**：`上一次的切點 + 這次在有效串裡的切點 − 1`（沒有上一次就是切點本身，{@link summaryCutoffIndex}，同基座的
  *   `stateCutoffIndex`）；有效串是這一步開始時的切點（{@link previousSummaryCutoff}）套上去的那一串，這次在有效串裡的切點＝
  *   有效串長度 −（交下去的長度 − 1）。
- * - **`filePath`**：從摘要文字讀（{@link summaryFilePathOf}）。原文讀得回來時不寫歷史檔、寫歷史檔失敗時（#66），
+ * - **`filePath`**：從摘要文字讀（{@link summaryFilePathOf}）。原文讀得回來時不寫歷史檔、寫歷史檔失敗時，
  *   摘要文字都沒有那句，就是 `null`。
  * - **`messagesBefore`**：`request.messages.length`，同以前；只是那時的 graph state 還沒有這次呼叫的回覆，所以推導端的
  *   則數檢查是 `messagesBefore`，不是舊順序的 `messagesBefore + 1`（`conversation-replay.ts`），事件帶 `beforeCall: true` 標明。
@@ -1758,7 +1742,7 @@ function quietInvoke<T extends object>(
  * 基座 `task` 的 `EXCLUDED_STATE_KEYS`（`:3263`）把摘要的私有鍵擋在「傳進／傳出 subagent」兩個方向之外，
  * 擋的是 root 的快照讀得到什麼，不是這裡。
  *
- * ## 記不進去，這次摘要不生效（[#1702](https://github.com/DemianLi/nexus-agent/issues/1702)）
+ * ## 記不進去，這次摘要不生效
  *
  * 不變量是日誌與送給模型的內容一致：壓縮是一筆事件，寫不進去就等於這次壓縮沒發生；門檻觸發的失敗記 warn、這一輪照原樣繼續，
  * 端點超窗之後的失敗記 warn、保留原本的請求錯誤。摘要事件在引擎交下去的那一刻記，而摘要要生效還有三處：送出去的請求（`sent` 開頭那則摘要）、
@@ -1776,7 +1760,6 @@ function quietInvoke<T extends object>(
  *
  * `forCall` 的三種非 `ok` 不是寫入失敗（這次呼叫不屬於任何一份日誌），照舊不記、`handler` 照常被叫。
  *
- * @param base - 基座那顆摘要器。
  * @param sessions - 註冊表的 `sessions` 通道。
  * @returns 同名、同狀態、交下去之前多一層紀錄的 middleware。
  */
@@ -1830,7 +1813,7 @@ function withCompactionLog(
                     messagesBefore: (request.messages ?? []).length,
                     filePath,
                     summary: toLoggedMessage(summary),
-                    // 生這份摘要的那幾次呼叫報的用量加總（#1022）：其中一次沒報、報得對不上就不放 key。**不進 `model/usage`**。
+                    // 生這份摘要的那幾次呼叫報的用量加總：其中一次沒報、報得對不上就不放 key。**不進 `model/usage`**。
                     ...(usage === undefined ? {} : { usage }),
                     beforeCall: true,
                     ...(durationMs === undefined ? {} : { durationMs }),
@@ -1851,7 +1834,7 @@ function withCompactionLog(
 }
 
 /**
- * 舊工具呼叫參數的縮短寫進日誌（[#1303](https://github.com/DemianLi/nexus-agent/issues/1303)）。
+ * 舊工具呼叫參數的縮短寫進日誌。
  *
  * 基座每次請求前對有效串重算 `truncateArgs`，把 `keep` 之前的助手訊息裡 `write_file`／`edit_file` 的長字串參數縮成「開頭 20 字＋標記」，
  * 只改請求、不寫日誌。這一層做兩件事，**都不重寫基座的規則**：
@@ -1864,7 +1847,7 @@ function withCompactionLog(
  * 2. **基座把請求交下去的那一刻**，拿交下去的串跟交進去的串比（{@link newlyTruncatedArgs}），新縮短的記一筆 `compaction/truncate-args`。
  *    包的是傳給基座的 `handler`，理由與 {@link withCompactionLog} 同：記在那次模型呼叫之前，而且在同一次呼叫的 `compaction/summary` 之後。
  *
- * **記不進去，這次的縮短不生效**（[#1702](https://github.com/DemianLi/nexus-agent/issues/1702)）：講一條 warn，把新縮短的那幾則換回
+ * **記不進去，這次的縮短不生效**：講一條 warn，把新縮短的那幾則換回
  * 交給基座之前的原訊息再交下去（{@link restoreNewlyTruncatedArgs}），模型看到的跟日誌一致，這一輪照常繼續。
  * 基座的縮短只改請求、不進 graph state，所以換回請求就是
  * 全部。記過的縮短在交給基座之前就換上去了，照樣生效。
@@ -1973,7 +1956,6 @@ function splitMessageTokens(
  * （無條件捨去）。現況連同前言是 `summaryTokens` 減它。
  *
  * @param parts - {@link splitMessageTokens} 分好的四格。
- * @param messages - 這份請求的訊息。
  * @returns 四格加 `summaryIndexTokens`；摘要沒有索引時是 `0`。請求裡沒有摘要訊息就不加這一格。
  */
 function withSummaryIndexTokens(
@@ -2008,7 +1990,6 @@ export function isSummarizationMessage(message: BaseMessage): boolean {
  * 「The full conversation history has been saved to <路徑> should you need to refer back to it for details.」，
  * 沒寫（原文讀得回來）或寫失敗時整句沒有。**錨在開頭**，免得摘要本文裡剛好有同樣的句子。
  *
- * @param message - 基座的摘要訊息。
  * @returns 路徑；沒有那一句就是 `null`。
  */
 export function summaryFilePathOf(message: BaseMessage): string | null {
@@ -2033,9 +2014,9 @@ export function summaryFilePathOf(message: BaseMessage): string | null {
  *
  * ## `messages` 那道到了摘不摘得到：`messagesCompactable`
  *
- * 上面那句只對 `tokens` 那道成立。`messages` 那道到了，基座還要切得出東西才會摘要：保留量是 token 算的（#1374），
- * 訊息本身還沒超過保留量時尾巴蓋住整串，原樣送出（#1441）。所以每一筆多記一格 `messagesCompactable`
- * （[#1443](https://github.com/DemianLi/nexus-agent/issues/1443)）：{@link withRetainedTail} 這一步選尾巴的那一串，照保留政策要留的
+ * 上面那句只對 `tokens` 那道成立。`messages` 那道到了，基座還要切得出東西才會摘要：保留量是 token 算的，
+ * 訊息本身還沒超過保留量時尾巴蓋住整串，原樣送出。所以每一筆多記一格 `messagesCompactable`：
+ * {@link withRetainedTail} 這一步選尾巴的那一串，照保留政策要留的
  * 則數比它短就是 `true`，也就是交給基座的 `keep` 比則數小。**不看則數到了沒**，問的是「這道門檻到了的話摘不摘得到東西」；
  * `false` 只有一個意思，不會同時代表「還沒到」。沒有 `messages` 門檻就不給這一格。
  *
@@ -2054,14 +2035,14 @@ export function summaryFilePathOf(message: BaseMessage): string | null {
  * （`:3219-3229`）。所以超過預算時這裡**拋一顆合成的 `ContextOverflowError`**，由基座自己摘要——保留、切點、
  * 寫歷史全走引擎自己那套。摘要完再叫進來的那一次不拋溢出（已經拋過一次），由下一節的重量處理。
  *
- * ## 摘要完再量一次（[#2028](https://github.com/DemianLi/nexus-agent/issues/2028)）
+ * ## 摘要完再量一次
  *
  * 摘要完的請求交下來之前（{@link withQuietSummaryCall} 呼叫 {@link AFTER_SUMMARY}，比 {@link withCompactionLog} 記摘要早），用同一把量具再估一次。
  * 仍不低於門檻、還有重試次數、而且保留的尾巴還能更短時，拋 {@link RetainLessSignal}：{@link withRetainedTail} 接住，改用保留 0
  * 重摘一次（同 #1381 端點溢出的升級）。這一顆在基座的 `try` 裡拋出（`:3162-3168`），不是溢出，基座原樣往外拋、不拿它重摘。
  * 只有 `canRetainLess` 為 true 時才拋：那顆的 `handler` 被 `watched` 包住，端點超窗變成 {@link EndpointOverflowSignal}，走不到基座
  * 沒有 `try` 的再摘要（`:3178`）；其餘的實例 `canRetainLess` 都是 false，在 `:3178` 交下去時只會記 warn。
- * 白摘的第一份不進日誌也不進歷史：拋在記之前，歷史在同一個 `wrapModelCall` 裡後寫的蓋前寫的（#1389）。
+ * 白摘的第一份不進日誌也不進歷史：拋在記之前，歷史在同一個 `wrapModelCall` 裡後寫的蓋前寫的。
  * 重摘之後仍超過、沒有重試次數、或尾巴已經最短：講一條 warn，照這份送出，不退回基座的再摘要。
  *
  * **合成的超窗只在基座會接的地方拋**，其他三條路上的 `handler` 沒有 `try`，拋了就是整輪失敗：
@@ -2082,7 +2063,7 @@ export function summaryFilePathOf(message: BaseMessage): string | null {
  *    **絆索**：模型哪天解得出 `profile.maxInputTokens`，那條 `catch` 會拿合成的這顆去調 `tokenEstimationMultiplier`、
  *    也可能走 `compactToolResults`——`summarization.test.ts` 那條「解得出就要紅」的絆索也管這件事。
  * 3. **載體：一顆事件**。我們的日誌不記 system、工具定義與請求標頭，重建不出這份請求，所以是只帶量測結果的一顆，
- *    同 `model/usage`。**分母**是摘要門檻，不是模型窗口（#528）。
+ *    同 `model/usage`。**分母**是摘要門檻，不是模型窗口。
  * 4. **`messagesCompactable`**（產品需求，#1443）：「切不切得出東西」進量測事件。`messages` 門檻
  *    （{@link DEFAULT_SUMMARIZATION} 的「`messages: 60` 那道」）成立不等於切得出東西，這一格補的是它的誠實。
  * 5. **`compactionRetries` 只收 0 或 1，重試固定用保留 0**；≥2 在載入時就拒（{@link assertCompactionRetries}）。兩條理由都在
@@ -2093,8 +2074,8 @@ export function summaryFilePathOf(message: BaseMessage): string | null {
  * ## 量與記都不准拋
  *
  * 唯一刻意拋的是 {@link RetainLessSignal}，見〈摘要完再量一次〉；估不出來時 `afterSummary` 照樣不比、不拋。
- * 估不出來就不比、不記，退回基座自己的 `messages` 門檻。**`context/measure` 記不進去講一條 warn**（`report`），這次呼叫照常回來
- * （[#1702](https://github.com/DemianLi/nexus-agent/issues/1702) 歸 (C)）：它不改請求、不改 state，只是量測。
+ * 估不出來就不比、不記，退回基座自己的 `messages` 門檻。**`context/measure` 記不進去講一條 warn**（`report`），這次呼叫照常回來：
+ * 它不改請求、不改 state，只是量測。
  * **`handler` 本身拋的錯原樣往外傳**——那是基座的緊急摘要要接的。
  *
  * **記的時刻是「下一層正常回來」**：拋錯的那次不記；停止閘門（`turnCancel`）擋下的那一次照記——閘門在更內層，
@@ -2102,7 +2083,6 @@ export function summaryFilePathOf(message: BaseMessage): string | null {
  *
  * @param base - 摘要器（包過 {@link withCompactionLog} 的也行，它原樣轉交 `handler`）。
  * @param trigger - 全部門檻；比的是 `tokens` 那幾道，`messages` 那幾道用來判斷基座走哪條路。原樣記進每一筆。
- * @param book - 錨定估算的帳。
  * @param sessions - 註冊表的 `sessions` 通道。省略即不記，照樣比。
  * @param compactionRetries - 摘要後重量可以要求的重摘次數，0 或 1。
  * @returns 同名、同狀態、多一層預算的 middleware。
@@ -2123,7 +2103,7 @@ function withTokenBudget(
   return {
     ...base,
     wrapModelCall: (request, handler) => {
-      // 門檻逐步算：換模型之後窗口跟著換（#723）。沒有夾住時 `effective` 就是 `trigger` 本身。
+      // 門檻逐步算：換模型之後窗口跟著換。沒有夾住時 `effective` 就是 `trigger` 本身。
       const limits = limitsOf?.(request.model);
       const effective = effectiveTrigger(trigger, limits);
       const thresholds = effective.map(({ type, value }) => ({ type, value }));
@@ -2132,12 +2112,12 @@ function withTokenBudget(
       const view = applySummaryCutoff(request.messages ?? [], previousSummaryCutoff());
       const baseWillCatch = view.length > 0 && !byMessages.some((value) => view.length >= value);
       let thrown = false;
-      // 內層 {@link withRetainedTail} 填的保留決定，`messagesCompactable` 讀它（#1443）。
+      // 內層 {@link withRetainedTail} 填的保留決定，`messagesCompactable` 讀它。
       const decision: RetainDecision = {};
       // 端點真的回的超窗（不是我們合成的）：基座接住它、走緊急摘要；摘要若失敗，這一份是要還給呼叫端的原錯誤。
       let endpointOverflow: unknown;
       let retriesLeft = compactionRetries;
-      // 摘要完、基座交下來的那一份：重量（#2028）。仍超過就換 retain 0 再摘一次；用完、或少留也沒用，記一條 warn、照這份送。
+      // 摘要完、基座交下來的那一份：重量。仍超過就換 retain 0 再摘一次；用完、或少留也沒用，記一條 warn、照這份送。
       const afterSummary: AfterSummary = (sent) => {
         let tokens: number;
         try {
@@ -2175,8 +2155,8 @@ function withTokenBudget(
             );
           }
         }
-        // 夾住下一層，拿回它裡面那次模型呼叫的識別：量測寫在 `model/end` 之後，位置歸不對（#1021）。
-        // 同一層再開一格，收內層各注入源接上的位元組（#2777）；外層已經接上的掛在請求上，當底。
+        // 夾住下一層，拿回它裡面那次模型呼叫的識別：量測寫在 `model/end` 之後，位置歸不對。
+        // 同一層再開一格，收內層各注入源接上的位元組；外層已經接上的掛在請求上，當底。
         const {
           result: { result: response, call },
           reports: injected,
@@ -2215,16 +2195,16 @@ function withTokenBudget(
                   approxTokens: estimate.tokens,
                   messageCount: (sent.messages ?? []).length,
                   thresholds,
-                  // 不看則數到了沒，只問「到了的話摘不摘得到東西」（#1443）。沒有 `messages` 門檻就不給這一格。
+                  // 不看則數到了沒，只問「到了的話摘不摘得到東西」。沒有 `messages` 門檻就不給這一格。
                   ...(thresholds.some((threshold) => threshold.type === 'messages') &&
                     retained !== undefined &&
                     length !== undefined && { messagesCompactable: retained < length }),
-                  // 這份請求的組成（#1571）：系統與工具是 `sent` 的純估算，訊息拿環上的數扣掉這兩格，三格相加等於 `approxTokens`。
+                  // 這份請求的組成：系統與工具是 `sent` 的純估算，訊息拿環上的數扣掉這兩格，三格相加等於 `approxTokens`。
                   breakdown: {
                     systemTokens: estimate.parts.system,
                     toolsTokens: estimate.parts.tools,
                     messageTokens,
-                    // 訊息那一格再照類別拆（#2774），四格相加等於 `messageTokens`。
+                    // 訊息那一格再照類別拆，四格相加等於 `messageTokens`。
                     messageParts: withSummaryIndexTokens(
                       splitMessageTokens(
                         messageTokens,
@@ -2235,7 +2215,7 @@ function withTokenBudget(
                       sent.messages ?? [],
                     ),
                   },
-                  // 各注入源放了多少位元組（#2777）：系統提示那邊是收集格收到的（外層帶來的底加內層回報的），訊息那邊從送出的串上認。
+                  // 各注入源放了多少位元組：系統提示那邊是收集格收到的（外層帶來的底加內層回報的），訊息那邊從送出的串上認。
                   sources: measuredInjectionSources(
                     [...injected, ...messageInjectionSources(sent.messages ?? [])],
                     limits?.contextWindow,
@@ -2317,7 +2297,7 @@ function withTokenBudget(
  *
  * 「壓力沒到的對話絕不被剪」是**呼叫端**的性質：剪刀只在壓力到了才動。壓力到了的意思就是「摘要器這一輪會不會觸發」，
  * 所以這裡跟摘要判準用同一套：`messages` 門檻照抄
- * 基座的 `shouldSummarize`，`tokens` 門檻讀 {@link withTokenBudget} 那個錨定估算（[#588](https://github.com/DemianLi/nexus-agent/issues/588)）。
+ * 基座的 `shouldSummarize`，`tokens` 門檻讀 {@link withTokenBudget} 那個錨定估算。
  *
  * **估的是還沒剪的那一份**：剪刀在最外層，看到的是原串，錨上的實數是上一次**送出去**（剪過、截過）的那份。
  * 上一次剪過、這一次沒剪的話，被剪掉的那一截會出現在增量裡——所以這裡的數一定不小於摘要器那一層比的數，
@@ -2328,7 +2308,7 @@ function withTokenBudget(
  *
  * ## `messages` 門檻要「摘得到東西」才算
  *
- * 則數到了，基座才走 `performSummarization`；但保留量改成 token 之後（[#1374](https://github.com/DemianLi/nexus-agent/issues/1374)），
+ * 則數到了，基座才走 `performSummarization`；但保留量改成 token 之後，
  * 尾巴可能蓋住整串，基座算出 `cutoffIndex <= 0`、原樣送出——**這一步不會摘要**。出廠設定下，訊息本身不到 20,000 token
  * 的對話就是這樣（2026-10-14 發版模擬實測：到 70 則、整份請求約 33k token，一次都沒摘）。那時照則數判壓力，剪刀就會在
  * 一個離任何門檻都還很遠的對話上，把每一則大工具結果（包括模型剛查回來的那一則）剪掉中段，正是「壓力沒到的對話絕不被剪」
@@ -2337,10 +2317,7 @@ function withTokenBudget(
  * `tokens` 那道不加：保留量封在門檻的兩成（{@link RETAIN_THRESHOLD_CAP_RATIO}），越過門檻時尾巴通常蓋不住全部。例外是 system
  * 與工具定義自己就占掉門檻八成以上——那時摘不到東西、剪刀照剪，而剪掉的確實是讓整份請求逼近窗口的那一截，所以不擋。
  *
- * @param request - 剪刀收到的那份請求。
  * @param cutoff - 這一步的上一次切點，有效串由它算。
- * @param trigger - 我們配的那組門檻。
- * @param book - 錨定估算的帳。
  * @param retainedCount - 這一步摘要之後會留幾則，見 {@link retainedMessageCount}；收的是有效串。
  * @returns 任何一道門檻成立就 `true`。
  */
@@ -2380,7 +2357,7 @@ export const SUMMARIZATION_SERVICE = 'summarization';
  *
  * **承重的常數**：{@link ./fold.ts | foldRegistry} 拿它去問
  * {@link ./registry.ts | DisabledEntryView}。刻意不是條目的 `id`——id 是使用者的 patch
- * 改得動的字串（[#456](https://github.com/DemianLi/nexus-agent/issues/456)）。
+ * 改得動的字串。
  */
 export const SUMMARIZATION_PLUGIN_NAME = 'summarization';
 
@@ -2424,7 +2401,7 @@ export const summarizationConfigSchema = z.strictObject({
   /** 見 {@link SummarizationSettings.retainTokens}。 */
   retainTokens: z.number().optional(),
   /**
-   * **已拿掉**（#1374）。收下它只為了給一句看得懂的錯誤——`strictObject` 的「不認得的欄位」不會說要改成什麼。
+   * **已拿掉**。收下它只為了給一句看得懂的錯誤——`strictObject` 的「不認得的欄位」不會說要改成什麼。
    * 驗過之後這一格一定不在。
    */
   keep: z.unknown().optional(),
@@ -2449,7 +2426,7 @@ export const summarizationConfigSchema = z.strictObject({
 export type SummarizationConfig = z.infer<typeof summarizationConfigSchema>;
 
 /**
- * 摘要的**設定條目**（[#456](https://github.com/DemianLi/nexus-agent/issues/456)）。
+ * 摘要的**設定條目**。
  *
  * 它只做一件事：把驗過的設定提供成 {@link SUMMARIZATION_SERVICE} 服務。
  * **摘要器不在這裡建**——它由 {@link ./fold.ts | foldRegistry} 逐個 agent 各建一份

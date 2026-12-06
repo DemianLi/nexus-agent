@@ -1,5 +1,5 @@
 /**
- * 子代理的工具允許／拒絕清單（[#707](https://github.com/DemianLi/nexus-agent/issues/707)）。
+ * 子代理的工具允許／拒絕清單。
  *
  * ## 照 dsh
  *
@@ -56,7 +56,6 @@ export interface ToolFilter {
  * 照 dsh：`allow`、`deny` 都沒給（`{}`）拋錯，那幾乎一定是設定被物化成空物件的 bug；未知名字拋錯並列出已知名單。
  * 給了空陣列不拋：`allow: []` 是遮光所有繼承來的工具。
  *
- * @param filter - 要驗的過濾。
  * @param known - 名字宇宙：**只收可被遮的繼承來的**（全域註冊的工具加基座工具名）。子代理自己那一層的名字不在裡面，
  *   照 dsh（`restrictableNames` 只含 inherited）：遮不到的東西列了就是寫錯。
  * @throws {Error} 空過濾，或有名字不在宇宙裡。
@@ -104,8 +103,6 @@ export function filteredToolRefusal(name: string): string {
  *
  * 只交給子代理那一份生產者（`fold.ts`），所以不看 `exec.agent`。
  *
- * @param hidden - 要遮的工具名。
- * @returns 監聽者。
  */
 export function subagentToolFilterListener(
   hidden: ReadonlySet<string>,

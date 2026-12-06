@@ -69,9 +69,6 @@ export interface SubagentDescriptorInput {
  *
  * 記不進去**要拋**，不吞：沒有這一顆的子代理就是不能冷復活，而「派出成功卻默默不能續接」比「派出失敗」難查得多。
  *
- * @param child - 子代理那一份日誌。
- * @param input - 組成。
- * @returns 寫進去的那一顆。
  */
 export function appendSubagentDescriptor(
   child: SessionLog,
