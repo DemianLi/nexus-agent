@@ -33,6 +33,7 @@ import {
   TEST_BROWSER_AUTH,
   inboxPushes,
   until,
+  gate,
 } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { GoalDriverPort } from './goal-driver.js';
@@ -98,12 +99,6 @@ function replyStart(runId: string) {
 /** 送出之後沒人等的那幾件：收線時還排著的話它們會 reject，接住它們（產品路徑上的呼叫端也都接）。 */
 function queued(submitted: Promise<void>): void {
   submitted.catch(() => undefined);
-}
-
-function gate() {
-  let open!: () => void;
-  const opened = new Promise<void>((resolve) => (open = resolve));
-  return { open, opened };
 }
 
 interface Step {

@@ -29,7 +29,7 @@ import {
 import { describe, expect, it } from 'vitest';
 
 import { historyPage } from './conversation-history.js';
-import { until } from './fixtures.js';
+import { until, gate } from './fixtures.js';
 import { childForkSeed } from './thread-fork.js';
 import { ThreadPump } from './thread-pump.js';
 import type { PumpAgent } from './thread-pump.js';
@@ -50,12 +50,6 @@ const COMPLETED = {
 };
 
 const poll = (p: () => boolean, ms = 5000) => until(p, ms);
-
-function gate() {
-  let open!: () => void;
-  const opened = new Promise<void>((resolve) => (open = resolve));
-  return { open, opened };
-}
 
 interface Step {
   /** 領插話之前先等這道門（這一段停在「跑著、還沒到工具邊界」）。 */

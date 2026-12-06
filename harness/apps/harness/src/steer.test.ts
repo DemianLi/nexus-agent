@@ -42,6 +42,7 @@ import {
   TEST_BROWSER_AUTH,
   inboxPushes,
   until,
+  gate,
 } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
@@ -52,12 +53,6 @@ import type { WireHandler } from './wire-handler.js';
 import { fakePumpAgent } from './fake-agent.fixture.js';
 
 const poll = (p: () => boolean, ms = 5000) => until(p, ms);
-
-function gate() {
-  let open!: () => void;
-  const opened = new Promise<void>((resolve) => (open = resolve));
-  return { open, opened };
-}
 
 const steer = (text: string, id: string): PumpInput => ({ kind: 'message', text, id, steer: true });
 

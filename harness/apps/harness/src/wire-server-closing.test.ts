@@ -33,19 +33,13 @@ import type { PromptAttachment } from '@nexus/wire';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { AttachmentStore, attachmentsRootOf } from './attachment-store.js';
-import { loopbackRequest, TEST_BROWSER_AUTH, until } from './fixtures.js';
+import { loopbackRequest, TEST_BROWSER_AUTH, until, gate } from './fixtures.js';
 import { PNG_7X5 } from './image-fixtures.js';
 import { createWireHandler } from './wire-handler.js';
 import type { IdleSweepingWireHandler } from './wire-handler.js';
 import { fakePumpAgent } from './fake-agent.fixture.js';
 
 const poll = (p: () => boolean, ms = 5000) => until(p, ms);
-
-function gate() {
-  let open!: () => void;
-  const opened = new Promise<void>((resolve) => (open = resolve));
-  return { open, opened };
-}
 
 const COMPLETED = {
   type: 'event',

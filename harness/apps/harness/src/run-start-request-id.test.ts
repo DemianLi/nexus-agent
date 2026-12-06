@@ -21,7 +21,7 @@ import type { Event } from '@nexus/wire';
 import { createWireClient, REQUEST_ID_MAX_LENGTH } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH, until } from './fixtures.js';
+import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH, until, gate } from './fixtures.js';
 import { ThreadPump } from './thread-pump.js';
 import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
@@ -29,12 +29,6 @@ import type { WireHandler } from './wire-handler.js';
 import { fakePumpAgent } from './fake-agent.fixture.js';
 
 const poll = (p: () => boolean, ms = 5000) => until(p, ms);
-
-function gate() {
-  let open!: () => void;
-  const opened = new Promise<void>((resolve) => (open = resolve));
-  return { open, opened };
-}
 
 const COMPLETED = {
   type: 'event',

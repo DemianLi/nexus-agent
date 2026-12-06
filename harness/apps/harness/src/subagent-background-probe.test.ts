@@ -73,7 +73,7 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import { shippedPlugins, until } from './fixtures.js';
+import { shippedPlugins, until, gate } from './fixtures.js';
 
 /** 出貨清單上的 sandbox-policy 那一列：橋接列要經 `loadPluginConfig` 綁定才組得起來（沒綁的外殼一組裝就拋）。 */
 const shippedSandboxPolicy = (await shippedPlugins()).find(
@@ -133,13 +133,6 @@ const names = (stack: readonly { name: string }[]) => stack.map((entry) => entry
 
 /** 未處理的 rejection 在 microtask 排空之後才報，等一拍再數。 */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 60));
-
-/** 一顆手動開的閘門。 */
-function gate() {
-  let open!: () => void;
-  const opened = new Promise<void>((resolve) => (open = resolve));
-  return { open, opened };
-}
 
 const WORKER: PluginEntry = {
   plugin: {

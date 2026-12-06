@@ -41,6 +41,7 @@ import {
   TEST_BROWSER_AUTH,
   inboxPushes,
   until,
+  gate,
 } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
@@ -51,12 +52,6 @@ import { createWireHandler } from './wire-handler.js';
 import { composeAttachSessions } from './session-attach.js';
 
 const poll = (p: () => boolean, ms = 5000) => until(p, ms);
-
-function gate() {
-  let open!: () => void;
-  const opened = new Promise<void>((resolve) => (open = resolve));
-  return { open, opened };
-}
 
 const mention = (sessionId: string, label = sessionId) =>
   formatSessionReferenceMention({ sessionId, label });

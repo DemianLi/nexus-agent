@@ -35,18 +35,12 @@ import { openJsonlSessionStore } from './jsonl-session-store.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import { inboxPushes, until } from './fixtures.js';
+import { inboxPushes, until, gate } from './fixtures.js';
 
 const MENTION: SubagentMentionRef = { kind: 'subagent', name: 'reviewer' };
 const OTHER: SubagentMentionRef = { kind: 'subagent', name: 'writer' };
 
 const poll = (p: () => boolean, ms = 5000) => until(p, ms);
-
-function gate() {
-  let open!: () => void;
-  const opened = new Promise<void>((resolve) => (open = resolve));
-  return { open, opened };
-}
 
 const POKE: ScriptedTurn = { content: '', toolCalls: [{ name: 'poke', args: {} }] };
 

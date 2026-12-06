@@ -26,7 +26,7 @@ import { z } from 'zod';
 
 import { PrunedMemorySaver } from './pruned-memory-saver.js';
 import { createNexusAgent } from './agent-factory.js';
-import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH, until } from './fixtures.js';
+import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH, until, gate } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
@@ -362,13 +362,6 @@ const COMPLETED = {
   method: 'lifecycle',
   params: { namespace: [], timestamp: 0, data: { event: 'completed', graph_name: 'root' } },
 };
-
-/** 一道由測試打開的門。 */
-function gate() {
-  let open!: () => void;
-  const opened = new Promise<void>((resolve) => (open = resolve));
-  return { open, opened };
-}
 
 /**
  * 照腳本跑的假 agent：第幾次 `streamEvents` 吐什麼、要不要等一道門才收尾，都由測試排。
