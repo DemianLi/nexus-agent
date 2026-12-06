@@ -51,6 +51,7 @@ import { loadDefaultPlugins } from './plugin-config.js';
 import type { LoadedPluginConfig } from './plugin-config.js';
 import type { ScriptedChatModel, ScriptedTurn } from './scripted-model.js';
 import { DEFAULT_TOOL_TEXT_MAX_BYTES } from './settings/tool-text.js';
+import { seedHomePatch } from './plugin-journal.fixture.js';
 
 const temporary: string[] = [];
 const roots: CordisRoot[] = [];
@@ -495,7 +496,7 @@ describe('其他守衛', () => {
 
 function home(patch?: string): NodeJS.ProcessEnv {
   const dir = scratch();
-  if (patch !== undefined) writeFileSync(join(dir, 'cordis.patch.yml'), patch, { mode: 0o600 });
+  if (patch !== undefined) seedHomePatch(dir, patch);
   return { [HARNESS_HOME_ENV]: dir };
 }
 

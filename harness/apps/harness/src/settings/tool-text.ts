@@ -15,7 +15,7 @@
  * （[#719](https://github.com/DemianLi/nexus-agent/issues/719)）落地後日誌記的就是換過的預覽，#736 拿掉了傳輸上的截斷。
  * 文字的上限現在在模型面，由 `spill-policy` 那一列與讀檔自己的上限決定，見 `tool-result-text.ts` 的檔頭。
  *
- * **名字沒跟著改**：`tool-text` 與 `maxBytes` 已經寫在部署自己的 `cordis.patch.yml` 裡，改名會讓那些 patch 在載入期失敗；
+ * **名字沒跟著改**：`tool-text` 與 `maxBytes` 已經寫在部署自己的 `--patch` 檔與變更紀錄裡，改名會讓那些 patch 在載入期失敗；
  * 它管的仍是「一段會被截斷放上線的文字或結構」這一類。
  *
  * ## 層：起動期解一次，往下傳

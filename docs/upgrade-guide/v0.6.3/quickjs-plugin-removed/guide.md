@@ -13,11 +13,11 @@ description: 選配外掛 `@nexus/plugin-quickjs` 與它的 `run_javascript` 工
 - 舊會話日誌裡已經寫下的 `run_javascript` 工具呼叫與結果照舊讀得開；網頁上那幾張卡改用一般工具卡的畫法。
 - v0.5.19 那份 `quickjs-default-stack-size` 指南描述的是舊版行為，保留不動。
 
-**受影響的是：** 在 `cordis.patch.yml` 或 `--patch` 檔用 `insert` 掛了 `@nexus/plugin-quickjs` 的部署；靠模型呼叫 `run_javascript` 算東西的使用情境。
+**受影響的是：** 在 `--patch` 檔用 `insert` 掛了 `@nexus/plugin-quickjs` 的部署；靠模型呼叫 `run_javascript` 算東西的使用情境。
 
 ## 遷移
 
-1. 在 `cordis.patch.yml` 與每個 `--patch` 檔裡找 `name: '@nexus/plugin-quickjs'` 的 `insert` 列（常見 id 是 `quickjs`），整列刪掉。不刪也起得來，但每次啟動警告那一列沒有掛上；刪了 `insert` 列、卻還留著指到 id `quickjs` 的 `disabled`、`config` 覆寫，也要一起刪：警告會指到本指南，並跳過那一條。
+1. 在每個 `--patch` 檔裡找 `name: '@nexus/plugin-quickjs'` 的 `insert` 列（常見 id 是 `quickjs`），整列刪掉。不刪也起得來，但每次啟動警告那一列沒有掛上；刪了 `insert` 列、卻還留著指到 id `quickjs` 的 `disabled`、`config` 覆寫，也要一起刪：警告會指到本指南，並跳過那一條。
 2. 變更紀錄與 `plugin disable／enable／config-*` 指到列 id `quickjs` 時，回「這一列已移除」那句話，不寫紀錄；把那幾筆紀錄清掉即可。
 3. 還需要讓模型算東西的部署，沒有內建替代：可在 `--workspace` 開沙箱，由 `execute` 工具跑指令，或自己掛一個提供該能力的 MCP server。
 4. 外部插件的 `package.json` 若相依 `@nexus/plugin-quickjs`，拿掉那條相依與對 `RUN_JAVASCRIPT_TOOL_NAME` 的引用。

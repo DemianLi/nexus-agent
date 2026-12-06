@@ -41,11 +41,10 @@
  * 插件設定的變更是組 thread 時拉、只給新 thread，不推給已開的會話，歸在決議 https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/decisions-2026-10-11.md §3-2 第 6 條（插件更新只給新對話）。清單由變更紀錄導出（決議 §3-5），
  * 重讀時一起讀；列不在 Loader 的樹上，因為插件還在相容層，上樹跟著逐顆搬出相容層一起做（`cordis-root.ts` 偏離登記）。
  *
- * ## 變更紀錄那一層的兩件事要讓人看得到
+ * ## `--patch` 蓋到哪幾列要讓人看得到
  *
- * - **舊的 `cordis.patch.yml` 又出現**：紀錄檔在了，這個檔不讀、不自動再遷，警告一次（日誌＋快照 `layers.journal`）。
- * - **`--patch` 蓋到哪幾列**：它是部署端在命令列給的、不經過紀錄的路，稽核看不到，所以啟動與重讀時把它蓋到的列
- *   記進日誌（內容變了才再記）與快照（`layers.overlays`、每列 `unaudited`）。
+ * `--patch` 是部署端在命令列給的、不經過紀錄的路，稽核看不到，所以啟動與重讀時把它蓋到的列
+ * 記進日誌（內容變了才再記）與快照（`layers.overlays`、每列 `unaudited`）。
  *
  * ## 掛不上的列也進變更紀錄
  *
@@ -61,7 +60,6 @@ import type { NexusPlugin, PluginEntry } from '@nexus/core';
 
 import { failedRowsOf } from './plugin-failure-recorder.js';
 import type { FailedRow, FailureRecorder } from './plugin-failure-recorder.js';
-import { legacyPatchIgnoredMessage } from './plugin-config.js';
 import type { LoadedPluginConfig, PluginConfigWarn, StartupDrop } from './plugin-config.js';
 import {
   createLiveVersionTable,
@@ -305,14 +303,9 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
     warned.add(message);
     logWarn(`[清單] ${message}`);
   };
-  // 變更紀錄那一層的兩件事要讓人在伺服器日誌看得到：舊的 patch 檔出現了、沒讀；`--patch` 蓋到哪幾列（不經過紀錄，
-  // 稽核看不到）。啟動那一刻講一次，之後每次重讀只在內容變了才再講。
+  // `--patch` 蓋到哪幾列（不經過紀錄，稽核看不到）要讓人在伺服器日誌看得到：啟動那一刻講一次，之後每次重讀只在內容變了才再講。
   const reportedLayers = new Set<string>();
   function reportLayers(layers: LoadedPluginConfig['layers']): void {
-    const journal = layers.journal;
-    if (journal?.ignoredLegacyPatch !== undefined) {
-      warn(legacyPatchIgnoredMessage(journal.ignoredLegacyPatch, journal.path));
-    }
     for (const overlay of layers.overlays) {
       if (overlay.rows.length === 0) continue;
       const line =

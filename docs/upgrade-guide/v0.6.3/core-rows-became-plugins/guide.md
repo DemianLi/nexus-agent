@@ -18,7 +18,7 @@ description: "出貨清單上五列 `@nexus/core/*` 改成 `@nexus/plugin-*` 插
 
 **受影響的是：**
 
-- 自己的 `cordis.patch.yml` 或 `--patch` 用 `insert` 加進 `@nexus/core/<這五個>` 的，或用 `name:` 指到它們的。以列 id 覆寫 `config` 或 `disabled` 的**不受影響**。
+- 自己的 `--patch` 檔用 `insert` 加進 `@nexus/core/<這五個>` 的，或用 `name:` 指到它們的。以列 id 覆寫 `config` 或 `disabled` 的**不受影響**。
 - 自己的程式碼 `import` 了 `@nexus/core/<這五個子路徑>` 或那五個 `NexusPlugin` 物件的。
 - 讀會話日誌 header 的外部工具：header 裡這五列的 `name` 會變成新的 specifier（舊會話的 header 不改寫，照樣可以接續）。
 

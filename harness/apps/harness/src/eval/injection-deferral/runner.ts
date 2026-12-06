@@ -86,12 +86,11 @@ export async function runDeferralCase(
   const workspace = join(scratch, 'ws');
   for (const dir of [home, workspace]) mkdirSync(dir, { mode: 0o700 });
   const maxBytes = deferralMaxBytesOverride(testCase);
+  const patchFile = join(scratch, 'override.patch.yml');
   if (maxBytes !== undefined) {
-    writeFileSync(
-      join(home, 'cordis.patch.yml'),
-      `- id: agent-instructions\n  config:\n    maxBytes: ${maxBytes}\n`,
-      { mode: 0o600 },
-    );
+    writeFileSync(patchFile, `- id: agent-instructions\n  config:\n    maxBytes: ${maxBytes}\n`, {
+      mode: 0o600,
+    });
   }
   for (const [path, content] of Object.entries(deferralWorkspaceFiles(testCase))) {
     writeFileSync(join(workspace, path), content, 'utf8');
@@ -100,7 +99,11 @@ export async function runDeferralCase(
   const root = createCordisRoot({ channel: entryApprovalChannel(undefined), contained: true });
   try {
     const loaded = await loadDefaultPlugins(
-      { env: { [HARNESS_HOME_ENV]: home }, warn: () => {} },
+      {
+        env: { [HARNESS_HOME_ENV]: home },
+        ...(maxBytes !== undefined && { patches: [patchFile] }),
+        warn: () => {},
+      },
       { tree: root.tree },
     );
     const assembly = await root.boot('serve', { plugins: loaded.plugins });
