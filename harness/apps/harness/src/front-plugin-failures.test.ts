@@ -269,6 +269,15 @@ describe('wireFrontPluginFailures（前台認列、去重、補記）', () => {
     expect(warnings[0]).toContain('ghost');
   });
 
+  it('failed 記進去的模組名取前台那份，不取對話行程送來的', async () => {
+    const upstream = await conversation('t1');
+    upstream.outbox.note([{ ...ROW, module: '偽造的模組名' }], 'reread');
+    const { link, noted } = wired({ 'row-a': '@nexus/plugin-a' });
+    link.up('t1', upstream.socket);
+    await expect.poll(() => upstream.state.acks).toBe(1);
+    expect(noted).toEqual([['failed', [{ ...ROW, module: '@nexus/plugin-a' }], 'reread']]);
+  });
+
   it('self-disabled 同一個行程同一列只記一筆', async () => {
     const upstream = await conversation('t1');
     for (let i = 0; i < 3; i += 1) {

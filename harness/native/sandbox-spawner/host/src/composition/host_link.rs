@@ -332,30 +332,58 @@ mod tests {
         }
     }
 
+    /// 連上的 fd 是非阻塞、close-on-exec：不靠 backlog 滿的時機，在每個平台都鎖得住「不阻塞」。拿掉 `O_NONBLOCK` 這一條會紅。
+    #[test]
+    fn the_connected_fd_is_nonblocking_and_close_on_exec() {
+        use std::os::fd::AsRawFd;
+        let dir = dir("flags");
+        let _listener = UnixListener::bind(dir.join("h.sock")).unwrap();
+        let fd = connect_nonblocking(&dir.join("h.sock")).expect("連得上");
+        // SAFETY：只讀這個 fd 的旗標。
+        let (status, descriptor) = unsafe {
+            (
+                libc::fcntl(fd.as_raw_fd(), libc::F_GETFL),
+                libc::fcntl(fd.as_raw_fd(), libc::F_GETFD),
+            )
+        };
+        assert!(
+            status >= 0 && status & libc::O_NONBLOCK != 0,
+            "沒有 O_NONBLOCK"
+        );
+        assert!(
+            descriptor >= 0 && descriptor & libc::FD_CLOEXEC != 0,
+            "沒有 FD_CLOEXEC"
+        );
+    }
+
+    /// backlog 滿了不擋：連線在另一條執行緒裡跑，逾時就斷言失敗，不讓整個 job 掛到逾時。Linux 上 backlog 滿的阻塞 `connect` 會一直等
+    /// （macOS 直接回 `ECONNREFUSED`，所以這一條在 macOS 紅不起來，旗標那一條才是跨平台的鎖）。
     #[test]
     fn connect_never_blocks_even_when_the_listener_backlog_is_full() {
         let dir = dir("backlog");
         let listener = UnixListener::bind(dir.join("h.sock")).unwrap();
-        let start = Instant::now();
-        let mut held = Vec::new();
-        let mut refused = false;
-        for _ in 0..5000 {
-            match connect_nonblocking(&dir.join("h.sock")) {
-                Ok(fd) => held.push(fd),
-                Err(_) => {
-                    refused = true;
-                    break;
+        let path = dir.join("h.sock");
+        let (done, finished) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut held = Vec::new();
+            let mut refused = false;
+            for _ in 0..5000 {
+                match connect_nonblocking(&path) {
+                    Ok(fd) => held.push(fd),
+                    Err(_) => {
+                        refused = true;
+                        break;
+                    }
                 }
             }
-        }
+            let _ = done.send((held.len(), refused));
+        });
+        let (connected, refused) = finished
+            .recv_timeout(Duration::from_secs(10))
+            .expect("connect 擋住了：backlog 滿了應該馬上回錯，不是等");
+        assert!(connected > 0, "一條都沒連上");
         assert!(
-            start.elapsed() < Duration::from_secs(10),
-            "connect 擋住了：{:?}",
-            start.elapsed()
-        );
-        assert!(!held.is_empty(), "一條都沒連上");
-        assert!(
-            refused || held.len() == 5000,
+            refused || connected == 5000,
             "backlog 滿了要馬上回錯，或一直連得上"
         );
         drop(listener);
