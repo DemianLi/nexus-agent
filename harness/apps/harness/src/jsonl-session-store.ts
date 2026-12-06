@@ -2244,7 +2244,7 @@ async function resumeLocked(
   let legacyLease: SessionWriteLease | undefined;
   let sessionLease: SessionWriteLease | undefined;
   let reservation: SessionLogReservation | undefined;
-  /** 會話目錄是這一次建的（會話目錄不在、只有舊路徑的墓碑時）：沒發佈成就整個收回，不留半份目錄。 */
+  /** 會話目錄是這一次建的（找到會話之後、拿鎖之前目錄被刪了的競態）：沒發佈成就整個收回，不留半份目錄。 */
   let createdDirectory = false;
   let resumed: ResumedStoredSession | undefined;
   let failure: { readonly error: unknown } | undefined;
