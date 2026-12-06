@@ -78,13 +78,18 @@ describe('checkPasswordRules', () => {
     expect(await checkPasswordRules('😀'.repeat(12), [], RULES)).toBeNull();
   });
 
-  it('跟最近 3 次任一次相同就拒，第 4 次以前的不算', async () => {
+  it('跟目前這一次與前 3 次任一次相同就拒，再往前的不算', async () => {
     const hashes = await Promise.all(
-      ['first-password-1', 'second-password-2', 'third-password-3', 'fourth-password-4'].map(
-        (password) => hashPassword(password, TEST_SCRYPT_COST),
-      ),
+      [
+        'first-password-1',
+        'second-password-2',
+        'third-password-3',
+        'fourth-password-4',
+        'fifth-password-5',
+      ].map((password) => hashPassword(password, TEST_SCRYPT_COST)),
     );
-    const recent = [hashes[3], hashes[2], hashes[1], hashes[0]] as string[];
+    const recent = [hashes[4], hashes[3], hashes[2], hashes[1], hashes[0]] as string[];
+    expect(await checkPasswordRules('fifth-password-5', recent, RULES)).toBe('reused');
     expect(await checkPasswordRules('fourth-password-4', recent, RULES)).toBe('reused');
     expect(await checkPasswordRules('third-password-3', recent, RULES)).toBe('reused');
     expect(await checkPasswordRules('second-password-2', recent, RULES)).toBe('reused');
@@ -93,6 +98,7 @@ describe('checkPasswordRules', () => {
 
   it('規則值來自參數：最短長度與歷史深度一改，結果跟著變', async () => {
     const hashes = [
+      await hashPassword('third-password-3', TEST_SCRYPT_COST),
       await hashPassword('second-password-2', TEST_SCRYPT_COST),
       await hashPassword('first-password-1', TEST_SCRYPT_COST),
     ];

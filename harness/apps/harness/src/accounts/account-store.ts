@@ -1,14 +1,14 @@
 /**
- * 帳號簿：建帳號、登入、失敗鎖定、改密碼、重設符記、閒置停用。目前只有模組，沒有路由、沒有接 serve（[#3750](https://github.com/DemianLi/nexus-agent/issues/3750)）。
+ * 帳號簿：建帳號、登入、失敗鎖定、改密碼、重設符記、閒置停用。
  *
  * - **一個擁有者**：帳號簿在記憶體裡有一份，帳號檔（`account-file.ts`）是它的落盤。每次變更先在副本上做、整檔原子替換成功才換掉記憶體裡的；
  *   寫檔失敗就整筆沒發生。變更排隊執行，同一時間只有一個在改，所以併發的失敗登入不會漏數。
  * - **規則值全部來自 `policy`**（`../settings/account-policy.ts`），時間來自注入的 `now`。
- * - **登入結果不洩漏帳號在不在**：不存在的 id 與密碼錯誤是同一種拒絕，也花一次雜湊的時間。
+ * - **不存在的 id 與密碼錯誤是同一種拒絕**，也花一次雜湊的時間。鎖定與停用的帳號例外：`locked`、`disabled` 直接回，不比對密碼，所以分得出帳號在不在。
  * - **鎖定**：連續失敗到門檻就鎖 `lockoutMinutes` 分鐘，鎖著時不比對密碼、也不再累計；到期自動恢復，成功登入把計數歸零。
  * - **重設符記**：一次性、有時效、只存 sha256。用它登入會清掉鎖定與失敗計數、並讓帳號處在「必須改密碼」，直到 {@link AccountStore.setPassword}。
  * - **閒置**：最後登入（沒登入過就是建立時間）距今超過 `idleDisableDays` 天算停用，是算出來的，不寫進檔；`disabled` 旗標是另一回事。
- *   停用的帳號連重設符記也不收；目前沒有把停用的帳號喚醒的路徑。
+ *   停用的帳號連重設符記也不收。
  *
  * @module
  */
@@ -224,7 +224,7 @@ export class AccountStore {
         ...account,
         passwordHashes: [fresh, ...account.passwordHashes].slice(
           0,
-          this.#policy.passwordHistoryDepth,
+          this.#policy.passwordHistoryDepth + 1,
         ),
         passwordChangedAt: this.#now(),
         mustChangePassword: false,

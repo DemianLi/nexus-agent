@@ -103,17 +103,23 @@ describe('建帳號與密碼規則', () => {
     });
   });
 
-  it('改密碼：跟前 3 次任一次相同被拒，跟第 4 次之前的相同就通過', async () => {
+  it('改密碼：跟目前這一次與前 3 次任一次相同被拒，再往前的就通過', async () => {
     const { store } = await withAlice();
-    const [p2, p3, p4] = ['alice-password-02', 'alice-password-03', 'alice-password-04'] as const;
-    for (const next of [p2, p3])
+    const [p2, p3, p4, p5] = [
+      'alice-password-02',
+      'alice-password-03',
+      'alice-password-04',
+      'alice-password-05',
+    ] as const;
+    for (const next of [p2, p3, p4])
       expect(await store.setPassword('alice', next)).toEqual({ ok: true });
-    for (const reused of [p3, p2, PASSWORD]) {
+    for (const reused of [p4, p3, p2, PASSWORD]) {
       expect(await store.setPassword('alice', reused)).toEqual({ ok: false, reason: 'reused' });
     }
-    expect(await store.setPassword('alice', p4)).toEqual({ ok: true });
+    expect(store.get('alice')?.passwordHashes).toHaveLength(4);
+    expect(await store.setPassword('alice', p5)).toEqual({ ok: true });
+    expect(store.get('alice')?.passwordHashes).toHaveLength(4);
     expect(await store.setPassword('alice', PASSWORD)).toEqual({ ok: true });
-    expect(store.get('alice')?.passwordHashes).toHaveLength(3);
   });
 
   it('改密碼太短被拒；不存在的帳號回 unknown_account', async () => {
@@ -376,11 +382,13 @@ describe('每個數值都從設定讀：改設定的值，結果跟著變', () =
   it('passwordHistoryDepth', async () => {
     const one = await withAlice({ passwordHistoryDepth: 1 });
     await one.store.setPassword('alice', NEXT);
+    expect(await one.store.setPassword('alice', PASSWORD)).toEqual({ ok: false, reason: 'reused' });
+    await one.store.setPassword('alice', 'alice-password-03');
+    expect(one.store.get('alice')?.passwordHashes).toHaveLength(2);
     expect(await one.store.setPassword('alice', PASSWORD)).toEqual({ ok: true });
-    expect(one.store.get('alice')?.passwordHashes).toHaveLength(1);
     const five = await withAlice({ passwordHistoryDepth: 5 });
-    for (const next of ['alice-password-02', 'alice-password-03', 'alice-password-04']) {
-      await five.store.setPassword('alice', next);
+    for (const next of ['02', '03', '04', '05', '06']) {
+      await five.store.setPassword('alice', `alice-password-${next}`);
     }
     expect(await five.store.setPassword('alice', PASSWORD)).toEqual({
       ok: false,

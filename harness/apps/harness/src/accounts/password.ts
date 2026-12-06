@@ -30,7 +30,7 @@ interface ParsedHash {
 function deriveKey(password: string, salt: Buffer, cost: number, r: number, p: number) {
   return new Promise<Buffer>((resolve, reject) => {
     scrypt(
-      password.normalize('NFKC'),
+      password,
       salt,
       KEY_BYTES,
       { N: cost, r, p, maxmem: SCRYPT_MAX_MEMORY_FACTOR * cost * r },
@@ -109,7 +109,7 @@ export type PasswordRejection = 'too_short' | 'reused';
 /**
  * 檢查新密碼。長度算 Unicode 碼位，不是 UTF-16 單位。
  *
- * @param recentHashes - 最近的雜湊，新的在前、含目前這一次；只看前 `passwordHistoryDepth` 個。
+ * @param recentHashes - 最近的雜湊，新的在前、第一個是目前的密碼；只看目前這一個加前 `passwordHistoryDepth` 個。
  * @returns `null` 是通過。
  */
 export async function checkPasswordRules(
@@ -118,7 +118,7 @@ export async function checkPasswordRules(
   rules: PasswordRules,
 ): Promise<PasswordRejection | null> {
   if ([...password].length < rules.minPasswordLength) return 'too_short';
-  for (const hash of recentHashes.slice(0, rules.passwordHistoryDepth)) {
+  for (const hash of recentHashes.slice(0, rules.passwordHistoryDepth + 1)) {
     if (await verifyPassword(password, hash)) return 'reused';
   }
   return null;
