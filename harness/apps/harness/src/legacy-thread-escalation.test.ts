@@ -1,8 +1,8 @@
 /**
- * **舊 thread 對守衛擋的目標升級：不掛核准卡，直接說明不能升級**（[#2078](https://github.com/DemianLi/nexus-agent/issues/2078)）。
+ * **舊 thread 對守衛擋的目標升級：不掛核准卡，直接說明不能升級**。
  *
- * 舊 thread 的可寫根就是 `--workspace`，根目錄的指示檔、技能來源與共用區的記憶來源不論模式、不認領 grant 都寫不進去（#1960，`shared-reserved-writes.ts`）。
- * 對這些目標掛核准卡，問的是一個核准了也不會成功的問題，比照唯讀共用區（#1800，`shared-workspace-grants.test.ts`）在升級工具就拒。
+ * 舊 thread 的可寫根就是 `--workspace`，根目錄的指示檔、技能來源與共用區的記憶來源不論模式、不認領 grant 都寫不進去（`shared-reserved-writes.ts`）。
+ * 對這些目標掛核准卡，問的是一個核准了也不會成功的問題，比照唯讀共用區（`shared-workspace-grants.test.ts`）在升級工具就拒。
  *
  * 舊 thread 照組裝點的旗標造：可寫根是 `--workspace`、`rootIsShared`、沒有共用區前綴。案例都在 `read-only` 下跑，升到 `workspace-write`
  * 是加寬，沒有這道判斷的話會掛卡。

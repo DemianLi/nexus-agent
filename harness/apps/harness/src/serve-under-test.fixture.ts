@@ -1,7 +1,7 @@
 /**
  * 起一台給測試打的 serve：平常在測試行程裡（`runServe`）；設了 `NEXUS_E2E_PROCESS_MODEL=per-thread` 就照產品的樣子起
  * ——`serve.ts` 是子行程，`process-model` 那一列換成 per-thread，監督行程（`NEXUS_SUPERVISOR_BIN`）起前台與每條
- * thread 的對話行程，測試從前台的 port 打（[#2341](https://github.com/DemianLi/nexus-agent/issues/2341)）。
+ * thread 的對話行程，測試從前台的 port 打。
  *
  * per-thread 底下只有 {@link RunningServe} 的 `url`、`authenticatedUrl`、`close`；伺服器日誌照行交給 `log`。
  * 行程內的接縫（`createAgent`、`workspaceRootOf` 等 {@link RunServeOptions} 的測試鉤子）跨不了行程，給了就拋。
@@ -156,7 +156,7 @@ async function startPerThread(options: RunServeOptions): Promise<ServeUnderTest 
 /**
  * 一支 `it` 裡 fixture 看得到的幾步（起 serve、收 serve）各花了多久。
  *
- * CI 上 serve 測試偶爾貼著 5 秒逾時線紅（[#2695](https://github.com/DemianLi/nexus-agent/issues/2695)），vitest 只在測試結束時印
+ * CI 上 serve 測試偶爾貼著 5 秒逾時線紅，vitest 只在測試結束時印
  * 一行名稱與總耗時，看不出逾時當下停在哪一步。這裡只記時間，不改任何等待；`it` 失敗或逾時時才印（見
  * {@link startServeUnderTest}），平常的日誌不多一行。
  * 時間從這支 `it` 第一次呼叫 fixture 起算，所以 `it` 自己在 fixture 之外花的時間（`driveTurn`、改名、列表）不在其中。

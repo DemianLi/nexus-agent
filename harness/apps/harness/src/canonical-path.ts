@@ -1,9 +1,9 @@
 /**
  * 路徑的實際位置與「在不在底下」：檔案圍堵（`contained-backend.ts`）與啟動時的工作區重疊檢查
- * （`assembly-root.ts` 的 `assertLaunchPathsOutsideWorkspace`，[#1620](https://github.com/DemianLi/nexus-agent/issues/1620)）共用一份。
+ * （`assembly-root.ts` 的 `assertLaunchPathsOutsideWorkspace`）共用一份。
  *
  * `realpath` 用 `node:fs/promises` 那支：它是 native 的 `realpath(3)`，在不分大小寫的檔案系統上會把大小寫正規化成實際的寫法；
- * JS 版的 `realpathSync` 不會（macOS、Node v25.9.0 實測，見 #1620）。
+ * JS 版的 `realpathSync` 不會（macOS、Node v25.9.0 實測）。
  *
  * @module
  */

@@ -12,7 +12,7 @@ import { useTempDirs } from './temp-dirs.testkit.js';
 const temps = useTempDirs();
 
 /**
- * 建置戳記（#1502 刀 2 寫進產物，刀 1 先讀）：裝好的樹沒有 `.git`，會話 header 的 build 不能是 `null`。
+ * 建置戳記：裝好的樹沒有 `.git`，會話 header 的 build 不能是 `null`。
  */
 
 /** 在暫存目錄寫一個戳記檔，回路徑。 */

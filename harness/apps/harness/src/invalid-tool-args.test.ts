@@ -1,7 +1,6 @@
 /**
- * **解不開的工具參數：同一輪拿到 `INVALID_ARGS`、thread 不再壞死**——
- * [#281](https://github.com/DemianLi/nexus-agent/issues/281) 的驗收。規則本身在
- * `harness/packages/nexus-core/src/invalid-tool-args.test.ts`。
+ * **解不開的工具參數：同一輪拿到 `INVALID_ARGS`、thread 不再壞死**。
+ * 規則本身在 `harness/packages/nexus-core/src/invalid-tool-args.test.ts`。
  *
  * ## 為什麼一定要真的 `ChatOpenAI`
  *
@@ -11,7 +10,7 @@
  * 請求真的走了那一條（`stream` 旗標）。
  *
  * **零憑證**：對手方是本機的假 Chat Completions 端點，照 NVIDIA 對歷史裡解不開的參數回 400
- * （#269 實測的那句）——所以「下一輪沒有壞死」是伺服器那一側判的，不是我們自己說的。
+ * （實測的那句）——所以「下一輪沒有壞死」是伺服器那一側判的，不是我們自己說的。
  */
 
 import { tool } from '@langchain/core/tools';
@@ -75,7 +74,7 @@ function isJsonObjectString(raw: string): boolean {
 
 /**
  * 照腳本回答的 Chat Completions 端點。`stream` 為真時吐 SSE，否則吐一整份 JSON——兩條產品路徑
- * 各走一種。**歷史裡任何一顆工具參數不是 JSON 物件字串就回 400**，措辭照 #269 量到的 NVIDIA。
+ * 各走一種。**歷史裡任何一顆工具參數不是 JSON 物件字串就回 400**，措辭照實測的 NVIDIA。
  */
 async function fakeOpenAi(replies: readonly Reply[]) {
   const upstream = await fakeEndpoint((index, body) => {
@@ -175,7 +174,7 @@ function toolEvents(events: readonly SessionEvent[]): { type: string; data: unkn
     .filter((event) => event.type === 'tool/call' || event.type === 'tool/result')
     .map((event) => {
       if (event.type !== 'tool/result') return { type: event.type, data: event.data };
-      // `message`（#305）是內容，這裡只比判別那幾格；內容由 `replayOf` 從請求那一側驗。
+      // `message`是內容，這裡只比判別那幾格；內容由 `replayOf` 從請求那一側驗。
       const { message: _message, ...verdict } = event.data;
       return { type: event.type, data: verdict };
     });
@@ -255,7 +254,7 @@ describe('前提與絆索：真的轉換器產出的形狀', () => {
     ]);
     try {
       const message = await openAi(upstream.baseURL).invoke('叫一次');
-      // 前提：這就是 #269 量到的形狀，不是轉換器幫忙修好了的。
+      // 前提：這就是實測的形狀，不是轉換器幫忙修好了的。
       expect(message.tool_calls).toEqual([]);
       expect(message.invalid_tool_calls?.map((call) => call.args)).toEqual([BROKEN]);
 
@@ -347,10 +346,10 @@ describe.each([
         .filter((frame) => frame.method === 'tools')
         .map((frame) => frame.params.data as Record<string, unknown>)
         .filter((data) => data.tool_call_id === 'call_bad');
-      // 卡從日誌開（#297）：第一顆是 pump 照 `tool/call` 合成的，基座那顆晚到、折疊器照 id 取代。
+      // 卡從日誌開：第一顆是 pump 照 `tool/call` 合成的，基座那顆晚到、折疊器照 id 取代。
       // 中間可能夾一顆合成的收尾——判定比基座那顆 `tool-started` 先到 pump 時就當場收，順序不固定。
       expect(tools[0]).toMatchObject({ event: 'tool-started', tool_name: 'echo', input: raw });
-      // 兩個來源給的 `input` 都是原字串：日誌記的就是它，基座那顆由 pump 換回（#269）。
+      // 兩個來源給的 `input` 都是原字串：日誌記的就是它，基座那顆由 pump 換回。
       expect(
         tools.filter((data) => data.event === 'tool-started').map((data) => data.input),
       ).toEqual(expect.arrayContaining([raw]));
@@ -425,7 +424,7 @@ describe('要核准的工具', () => {
         });
         expect(textOf(replay.next?.content)).toBe(INVALID_ARGUMENTS_REFUSAL);
       } else {
-        // 被人拒：文字是閘門自己的那句，碼是 #1029 多給的。
+        // 被人拒：文字是閘門自己的那句，另帶碼。
         expect(result?.data).toEqual({
           callId: 'call_bad',
           isError: true,
@@ -476,8 +475,8 @@ describe('落定之後', () => {
 });
 
 /**
- * **懸著的中斷活過行程**（#701）：兩場組裝共用同一顆 `MemorySaver`，第二場什麼都沒帶過來，只靠
- * checkpoint 裡那則 AI 訊息。這是門 B（落盤的 checkpointer）打開之後會走到的路。
+ * **懸著的中斷活過行程**：兩場組裝共用同一顆 `MemorySaver`，第二場什麼都沒帶過來，只靠
+ * checkpoint 裡那則 AI 訊息。
  *
  * 工具的 schema 收得下 `{}`（參數全選填）：記號丟了的話，歷史裡的 `{}` 是一個合法呼叫，本體會真的執行，
  * 只比碼的話也看不出來——所以斷言本體零次、文字逐字是 `INVALID_ARGUMENTS_REFUSAL`。

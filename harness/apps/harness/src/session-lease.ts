@@ -19,7 +19,7 @@
  *
  * ## 退到不鎖的只有「這個平台沒有」，不是「出了錯」
  *
- * （開檔、flock、驗 inode、這三種分類的實作住在 `kernel-file-lock.ts`，home 鎖共用，#1503。）
+ * （開檔、flock、驗 inode、這三種分類的實作住在 `kernel-file-lock.ts`，home 鎖共用。）
  *
  * 失敗分三種，只有一種退：搶不到（`EAGAIN`／`EWOULDBLOCK`）是 {@link SessionAlreadyOwnedError}；
  * 不是 Linux、或找不到 spawner 是 {@link LeaseUnavailable}；
@@ -73,7 +73,7 @@ export async function acquireSessionLease(
   id: string,
   lock?: TryLock,
 ): Promise<SessionWriteLease | LeaseUnavailable> {
-  // 開檔、flock、驗 inode、最多三次、四種失敗的分類：和 home 鎖共用（`kernel-file-lock.ts`，#1503）。
+  // 開檔、flock、驗 inode、最多三次、四種失敗的分類：和 home 鎖共用（`kernel-file-lock.ts`）。
   const outcome = await lockFileExclusive(path, lock);
   if ('held' in outcome) return new SessionWriteLease(outcome.held);
   if ('contended' in outcome) throw new SessionAlreadyOwnedError(id);

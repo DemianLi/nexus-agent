@@ -1,7 +1,6 @@
 /**
- * serve 讀變更紀錄那一層（[#1412](https://github.com/DemianLi/nexus-agent/issues/1412)）：量的是產品路徑
- * （`runServe` 加真的 wire client）。驗收表 E（未稽核的覆蓋層與舊檔）、G（啟動時壞掉的行）、H（沒有紀錄時不變）、
- * I（快照的「已儲存」反映紀錄）。
+ * serve 讀變更紀錄那一層：量的是產品路徑（`runServe` 加真的 wire client）。未稽核的覆蓋層與舊檔、
+ * 啟動時壞掉的行、沒有紀錄時不變、快照的「已儲存」反映紀錄。
  */
 
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';

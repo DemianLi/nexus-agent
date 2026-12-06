@@ -44,7 +44,6 @@ export interface SessionLogClient {
   call(method: string, payload: Json): Promise<Json>;
 }
 
-/** 送一個日誌呼叫。 */
 export interface SessionLogLink {
   /** 排上橋就完成，呼叫照送出的順序到組合行程；`reply` 是它的回覆。沒送出去就拒絕。 */
   send(method: string, payload: Json): Promise<{ readonly reply: Promise<Json> }>;

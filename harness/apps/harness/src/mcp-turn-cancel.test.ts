@@ -1,5 +1,5 @@
 /**
- * **按停止之後，MCP 那支慢呼叫在 server 那一側也被取消**——[#1985](https://github.com/DemianLi/nexus-agent/issues/1985) 的驗收。
+ * **按停止之後，MCP 那支慢呼叫在 server 那一側也被取消**。
  *
  * 走真的進入點（`ThreadPump`）與真的 stdio 子行程：慢查詢被呼叫時往記號檔寫 `started`，server 收到取消時寫 `cancelled`。
  * 判準是 server 那一側的記號，不是 client 看到什麼；停止訊號沒交進 MCP 請求的話，這一輪要等慢查詢自己睡醒（{@link SLOW_QUERY_MS}）才落定。

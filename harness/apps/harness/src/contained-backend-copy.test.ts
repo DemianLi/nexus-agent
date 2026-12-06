@@ -1,5 +1,5 @@
 /**
- * `ContainedFilesystemBackend` 的複製兩半（`[COPY_SOURCE]`、`[COPY_INTO]`，經 `copyFileOf`，[#2289](https://github.com/DemianLi/nexus-agent/issues/2289)）：照位元組複製到還不存在的路徑。
+ * `ContainedFilesystemBackend` 的複製兩半（`[COPY_SOURCE]`、`[COPY_INTO]`，經 `copyFileOf`）：照位元組複製到還不存在的路徑。
  *
  * 驗內容逐位元組相同（非 UTF-8、二進位、CRLF 與結尾換行）、目的地已存在就拒且不動它（含符號連結、暫存期間才出現的）、
  * 來源與目的地各自過讀取面與寫入面的圍堵。每一條都看磁碟，不只看回傳值。

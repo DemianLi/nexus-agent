@@ -1,7 +1,5 @@
 /**
- * **第一次已經摘要過、送出去端點還是回超窗：三處的樣子**（[#1381](https://github.com/DemianLi/nexus-agent/issues/1381)
- * 量清楚的邊界；讀回那一格見 [#1389](https://github.com/DemianLi/nexus-agent/issues/1389)、
- * [#2777](https://github.com/DemianLi/nexus-agent/issues/2777)）。
+ * **第一次已經摘要過、送出去端點還是回超窗：三處的樣子**。
  *
  * 情境：訊息數門檻先到，基座用 N 則的保留量摘要一次（attempt 1），摘要之後的請求送出去，**端點回超窗**；
  * 分派器換上 retain 0 的實例，**從同一份 graph state 重新摘要**（attempt 2），再送一次。
@@ -62,7 +60,7 @@ class RecordingModel extends BaseChatModel {
 }
 
 /**
- * 墊料：框好的摘要要比被取代那段小才會提交（#1396）。被取代的那段是第 1 句，所以那一句要比摘要框架大；
+ * 墊料：框好的摘要要比被取代那段小才會提交。被取代的那段是第 1 句，所以那一句要比摘要框架大；
  * 摘要呼叫（沒有系統訊息的那種）反過來回短字串，不然摘要本身就比被取代的大。
  */
 const PAD = '內容'.repeat(80);

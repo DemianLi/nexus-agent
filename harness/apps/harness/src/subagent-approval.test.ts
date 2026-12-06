@@ -1,6 +1,5 @@
 /**
- * **前景子代理的核准交給人**——[#328](https://github.com/DemianLi/nexus-agent/issues/328) 第 1 項的驗收（翻了 [#324](https://github.com/DemianLi/nexus-agent/issues/324)
- * 的「子代理一律 `policy-never`」，僅限前景：前景時主對話本來就停著等；背景子代理背後沒有人，維持回絕，#737）。
+ * **前景子代理的核准交給人**（僅限前景：前景時主對話本來就停著等；背景子代理背後沒有人，一律回絕）。
  *
  * 產品路徑：真的 `createNexusAgent`＋真的 `ThreadPump`，量線上看得到什麼——下行收到幾顆 `input.requested`、帶誰的 namespace、
  * root 日誌記了幾筆、人按了什麼之後工具跑沒跑。核准閘門本身的規則（四個拒絕理由、waterfall）在 `harness/packages/nexus-core/src/approval.test.ts`，

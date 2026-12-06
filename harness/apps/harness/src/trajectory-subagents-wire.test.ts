@@ -1,5 +1,5 @@
 /**
- * **軌跡投影展開子代理**——[#1070](https://github.com/DemianLi/nexus-agent/issues/1070) 的驗收。
+ * **軌跡投影展開子代理**。
  *
  * 真的 `createNexusAgent`＋`createWireHandler`＋JSONL 落盤，掛 `@nexus/plugin-trajectory`；前景（`task`、`subagent` 帶
  * `run_in_background: false`）與背景子代理各跑一輪。量三件事：
@@ -43,7 +43,7 @@ const trajectoryOf = (state: ConversationState): TrajectoryView | undefined =>
   state.projections[TRAJECTORY_PROJECTION]?.view as TrajectoryView | undefined;
 const childTrajectoryOf = (state: ConversationState, runId: string): TrajectoryView | undefined =>
   state.subagentProjections[runId]?.[TRAJECTORY_PROJECTION]?.view as TrajectoryView | undefined;
-/** 推送的投影裡這一份軌跡最新的一輪：前景子代理的 `run` 輪只有摘要（#1083），背景的有完整結構。 */
+/** 推送的投影裡這一份軌跡最新的一輪：前景子代理的 `run` 輪只有摘要，背景的有完整結構。 */
 const latestOf = (view: TrajectoryView | undefined) => view?.turns.at(-1) ?? view?.digests.at(-1);
 const childSnapshotsOf = (
   state: ConversationState,
@@ -124,7 +124,7 @@ describe.each(CASES)('$label：軌跡投影', (entry) => {
     expect(live.subagentProjections).toEqual(refreshed.subagentProjections);
 
     // 2. 子代理在自己那一格：三次呼叫、兩個 noop。前景的日誌沒有 `turn/start`，開的是 `run`，沒有 `end`；背景的有。
-    // 推送的只有骨架（前景 run 輪只出摘要，#1083），逐呼叫結構按需拉，兩邊的計數必須一致。
+    // 推送的只有骨架（前景 run 輪只出摘要），逐呼叫結構按需拉，兩邊的計數必須一致。
     const child = childTrajectoryOf(live, runId)!;
     const pushed = latestOf(child)!;
     const pulledChild = await client.trajectoryTurn('t1', { runId });
@@ -158,7 +158,7 @@ describe.each(CASES)('$label：軌跡投影', (entry) => {
     // root 自己的軌跡不含子代理的呼叫（各折各的），而且派它的那顆工具帶連結指到這個 runId。
     const root = trajectoryOf(live)!;
     expect(root.turns.every((each) => each.kind !== 'run')).toBe(true);
-    // 派它的那一輪可能已經退成摘要（#1083），連結在拉到的細節裡。
+    // 派它的那一輪可能已經退成摘要，連結在拉到的細節裡。
     const firstTurn = (root.digests[0] ?? root.turns[0])!;
     const pulledRoot = await client.trajectoryTurn('t1', { seq: firstTurn.seq });
     if (pulledRoot.kind !== 'ok') throw new Error(pulledRoot.message);
@@ -177,7 +177,7 @@ describe.each(CASES)('$label：軌跡投影', (entry) => {
       expect(snapshots.header.map((snapshot) => snapshot.seq)).toContain(each.header);
     }
 
-    // 4. 重開：只剩磁碟上那一份；root 的 seed 與子日誌的冷讀經 #1073 的通道，折出同一份。
+    // 4. 重開：只剩磁碟上那一份；root 的 seed 與子日誌的冷讀折出同一份。
     opened.splice(opened.indexOf(handler), 1);
     await handler.close();
     const { logs } = await readSessionLogs([store.directory]);

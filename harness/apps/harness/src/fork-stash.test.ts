@@ -1,5 +1,5 @@
 /**
- * 分叉的子 thread 讀繼承來的外溢檔（[#1580](https://github.com/DemianLi/nexus-agent/issues/1580) 第 6 點、Q1 (a)）的單元層：
+ * 分叉的子 thread 讀繼承來的外溢檔的單元層：
  * 名單收得對不對、祖先鏈走得對不對、路由只把名單內的讀轉到祖先。產品路徑（真 `runServe`、重啟、再分叉）在
  * [`serve-fork-stash.test.ts`](./serve-fork-stash.test.ts)。
  */

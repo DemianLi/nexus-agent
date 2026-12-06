@@ -1,5 +1,5 @@
 /**
- * 產品路徑上的分叉（[#1580](https://github.com/DemianLi/nexus-agent/issues/1580) 刀 2）：真 `runServe`、真落盤、腳本模型。
+ * 產品路徑上的分叉：真 `runServe`、真落盤、腳本模型。
  *
  * 判斷順序、名額的佔與還、清佇列的 seed 在 [`thread-fork-wire.test.ts`](./thread-fork-wire.test.ts)；這一檔問的是只有產品路徑上量得到的
  * （驗收編號照卡面）：
@@ -111,7 +111,7 @@ async function until<T>(
 }
 
 /**
- * 記這一支走到哪一步，失敗（含逾時）時把每一步的耗時印到 stderr（#2458）：逾時的錯誤只說超過幾毫秒，看不出停在哪一步。
+ * 記這一支走到哪一步，失敗（含逾時）時把每一步的耗時印到 stderr：逾時的錯誤只說超過幾毫秒，看不出停在哪一步。
  *
  * @returns 進入下一步時呼叫，帶這一步的名字。
  */
@@ -213,7 +213,7 @@ describe('serve 上的 thread.fork', () => {
     expect(sourceAfter).toContain('human:來源的一句');
     expect(sourceAfter).not.toContain('human:子的一句');
 
-    // 續接之後再讀檔（#1908 審查第 1 項）：前綴與標記原封不動，新的一輪接在後面，讀盤驗證照樣過。
+    // 續接之後再讀檔：前綴與標記原封不動，新的一輪接在後面，讀盤驗證照樣過。
     await stop(second);
     const reread = await eventsOnDisk(root, childId);
     expect(reread.slice(0, boundary + 2)).toEqual(child.slice(0, boundary + 2));
@@ -272,7 +272,7 @@ describe('serve 上的 thread.fork', () => {
     });
   });
 
-  // per-thread 的名額由監督行程照記憶體算，`maxThreads` 不管用；名額滿時分叉回什麼碼在 #2342 定。
+  // per-thread 的名額由監督行程照記憶體算，`maxThreads` 不管用。
   it.skipIf(PER_THREAD)('名額滿：thread_at_capacity，磁碟上沒有多出檔（驗收 6）', async () => {
     const root = tempDir('nexus-fork-cap-');
     const serve = await start(TURNS, {

@@ -1,5 +1,5 @@
 /**
- * **空回覆算失敗、整次重打**（[#1437](https://github.com/DemianLi/nexus-agent/issues/1437)，驗收 G）。
+ * **空回覆算失敗、整次重打**。
  *
  * 走真的組裝路徑（CLI `--live`＋loopback 端點，同 `retry-policy-wiring.test.ts`），讀 `cli.jsonl`：
  *
@@ -7,7 +7,7 @@
  * | --- | --- |
  * | `finish_reason: stop`、什麼都沒有（一次，之後正常） | 重打一次，日誌有一顆 `llm/retry`（`EMPTY_RESPONSE`），這一輪成功；空的那次**沒有** `assistant/message`、`model/end` 標 `error` |
  * | 同上，每次都空 | 打滿 `1 + maxRetries` 次，`turn/failed.error.code` 是 `EMPTY_RESPONSE` |
- * | 只有推理（`reasoning_content`），沒有答案 | 不重打（Q3 (a)：這一版只處理完全空的那種） |
+ * | 只有推理（`reasoning_content`），沒有答案 | 不重打（只處理完全空的那種） |
  * | 只有工具呼叫 | 不重打 |
  * | 有文字 | 不重打 |
  *

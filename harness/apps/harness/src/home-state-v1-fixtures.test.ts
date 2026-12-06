@@ -1,6 +1,5 @@
 /**
- * harness home 底下啟動時會讀的狀態檔，**v1 磁碟格式的封存夾具**，用今天出貨的讀取函式讀回
- * （[#1507](https://github.com/DemianLi/nexus-agent/issues/1507)，C126）。
+ * harness home 底下啟動時會讀的狀態檔，**v1 磁碟格式的封存夾具**，用今天出貨的讀取函式讀回。
  *
  * ## 規則
  *

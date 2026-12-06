@@ -1,10 +1,9 @@
 /**
- * 插件清單的變更紀錄：只增不改的 JSONL，放在 harness home 底下
- * （[#1412](https://github.com/DemianLi/nexus-agent/issues/1412)，Part of #1385）。
+ * 插件清單的變更紀錄：只增不改的 JSONL，放在 harness home 底下。
  *
  * ## 它是什麼
  *
- * 決議 https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/decisions-2026-10-11.md §3-5 第 18 條：**真相來源是 append-only 的稽核變更紀錄**。後台（今天是主機端的
+ * **真相來源是 append-only 的稽核變更紀錄**。後台（主機端的
  * `plugin-cli.ts`）每一次停用、啟用、改設定先寫進這份紀錄；`plugin-config.ts` 把它折成「profile patch」那一層，
  * 疊進清單。插件與載入器都不寫回 YAML。這個模組只管紀錄本身：格式、讀、折、寫；怎麼疊進清單在 `plugin-config.ts`，
  * 怎麼驗證一筆變更在 `plugin-change.ts`。它不 import `plugin-config.ts`，兩邊不成環。
@@ -21,32 +20,32 @@
  * | `config-set` | 整份替換一列的 `config` | `{ id, name, config }` |
  * | `config-reset` | 恢復成繼承值 | 拿掉那一列的 `config` 覆蓋 |
  * | `patch` | 遷移用：原樣收一條舊 `cordis.patch.yml` 的 patch（含 `insert`、`name` 斷言），寫入口不開 | 原樣 |
- * | `rejected` | 寫入口驗不過、沒有生效的一次變更（[#1414](https://github.com/DemianLi/nexus-agent/issues/1414)）：操作者、要做的操作、列 id、原因原文；**不帶要寫入的值** | **不折**，清單不因它改變 |
- * | `failed` | serve 發現某一列掛不上，而那一列在紀錄裡有被接受的改動（#1414）：歸因的那一筆的 `seq`（`triggerSeq`，**歸因，不保證是原因**）、掉在哪一步、原因原文 | **不折** |
- * | `self-disabled` | 插件在 `apply` 裡自己 `ctx.fiber.dispose()`（Loader 處理自我停用的那一格，[#1424](https://github.com/DemianLi/nexus-agent/issues/1424)）：列 id 與模組名。**不帶原因**：插件沒有講原因的管道，要查的是那個插件自己的日誌 | **不折** |
+ * | `rejected` | 寫入口驗不過、沒有生效的一次變更：操作者、要做的操作、列 id、原因原文；**不帶要寫入的值** | **不折**，清單不因它改變 |
+ * | `failed` | serve 發現某一列掛不上，而那一列在紀錄裡有被接受的改動：歸因的那一筆的 `seq`（`triggerSeq`，**歸因，不保證是原因**）、掉在哪一步、原因原文 | **不折** |
+ * | `self-disabled` | 插件在 `apply` 裡自己 `ctx.fiber.dispose()`（Loader 處理自我停用的那一格）：列 id 與模組名。**不帶原因**：插件沒有講原因的管道，要查的是那個插件自己的日誌 | **不折** |
  *
  * `rejected`／`failed`／`self-disabled` **只記不折**：照樣佔序號、序號照樣從 1 連續，`foldJournal` 與 `journalOverrideOf` 跳過
  * 它們，所以同一份紀錄有它們與沒有它們，折出來的清單相同。它們讓「被拒絕的變更」「掛不上的列」「插件自己停用了自己」進稽核，
  * 不是讓它們有作用。**`self-disabled` 不是「有人把這一列關了」**：樹上那一列只在 serve 行程裡停著（`plugin-tree.ts`），
  * 重啟就再試一次；真的要它一直關著，要走寫入口的 `disable`。
  *
- * `before`／`after` 是**明文**（Q4，demian 2026-10-13）：這份檔取代的是 `cordis.patch.yml`，暴露面一樣，檔案 0600。
+ * `before`／`after` 是**明文**：這份檔取代的是 `cordis.patch.yml`，暴露面一樣，檔案 0600。
  *
- * ## 並發與壞掉的行（Q5）
+ * ## 並發與壞掉的行
  *
  * - **寫端**：取跨行程鎖 → 檔尾沒有換行就先截掉那半行（它從來沒回報成功，不丟任何稽核過的資料）→ 驗 → 寫滿整行 → fsync → 才回報。
- *   寫或 fsync 失敗就截回寫前大小再拋（[#1582](https://github.com/DemianLi/nexus-agent/issues/1582)）。
+ *   寫或 fsync 失敗就截回寫前大小再拋。
  * - **讀端**：不取鎖。最後一行沒有換行結尾，當成「還沒寫完的那一筆」略過。
  * - **其餘壞掉**（中間某行解析不了、序號跳號或倒退）：拋 {@link PluginJournalError}，訊息指名第幾行。
  *
  * ## 偏離登記
  *
  * 1. **設定變更存成追加檔，不是整檔取代**：稽核紀錄要只增不改、「回報成功就已落盤」，所以用追加：寫滿整行、`fsync`、
- *    失敗截回寫前大小（見 {@link appendLine}，[#1582](https://github.com/DemianLi/nexus-agent/issues/1582)）。
+ *    失敗截回寫前大小（見 {@link appendLine}）。
  *    建檔那一次的目錄 fsync 失敗時吞掉，理由見 {@link syncDirectoryBestEffort}。
  * 2. **鎖**：`wx` 建 `<file>.lock`、記 PID、持有者行程不在了就接手。**等待上限預設 30 秒**：
  *    這裡持鎖的時候要驗證一筆變更、載入模組。
- * 3. **同一個行程裡先排隊、再取檔案鎖**（[#1450](https://github.com/DemianLi/nexus-agent/issues/1450)）：
+ * 3. **同一個行程裡先排隊、再取檔案鎖**：
  *    這裡的寫入口有兩處（寫入口與 `prepareJournal`），把佇列放進 {@link withFileLock} 一處，而不是各自在呼叫端排。
  *    不排隊的時候，同一行程的 N 個寫入全靠鎖檔輪流、後面的每輪睡滿 200 毫秒，實測 25 筆要 4.4 秒，其中 4 秒是睡眠。
  *
@@ -82,7 +81,7 @@ export class PluginJournalError extends Error {
 const nonEmpty = z.string().min(1);
 
 /**
- * 誰寫的。**沒有管理員身分**（#1385 排程第 3 步才有），所以記的是主機帳號：`effective` 是行程實際的有效帳號，
+ * 誰寫的。**沒有管理員身分**，所以記的是主機帳號：`effective` 是行程實際的有效帳號，
  * 作業系統給的；`invoker` 是 sudo 之前原本登入的帳號，**從環境變數自報**，任何人都改得了，`invokerSource` 寫它是從哪個
  * 變數讀來的。它不是身分認證。管理員身分落地後，wire 路由寫進同一份紀錄，actor 換成 `{ kind: 'admin', … }`。
  */
@@ -93,7 +92,7 @@ export const actorSchema = z.discriminatedUnion('kind', [
     invoker: nonEmpty.nullable(),
     invokerSource: nonEmpty.nullable(),
   }),
-  /** serve 寫的（#1414 的 `failed`）：行程的有效帳號，作業系統給的。 */
+  /** serve 寫的（`failed`）：行程的有效帳號，作業系統給的。 */
   z.strictObject({
     kind: z.literal('serve'),
     effective: nonEmpty,
@@ -165,8 +164,8 @@ export const journalRecordSchema = z.discriminatedUnion('op', [
     patch: z.record(z.string(), z.unknown()),
   }),
   /**
-   * 寫入口拒絕的一次變更（#1414 Q1）。**不帶要寫入的設定值**：`reason` 是驗證器回的原文，可能引到值的一部分，逐字剔除
-   * 做不可靠；紀錄是 0600、前後值本來就是明文（#1412 Q4），所以原文進紀錄沒有新增暴露面。
+   * 寫入口拒絕的一次變更。**不帶要寫入的設定值**：`reason` 是驗證器回的原文，可能引到值的一部分，逐字剔除
+   * 做不可靠；紀錄是 0600、前後值本來就是明文，所以原文進紀錄沒有新增暴露面。
    *
    * `id` 與 `reason` 不用 `nonEmpty`：這一筆是「使用者要求了什麼」的記錄，id 是空字串也是一種被拒絕的要求；parse 失敗的話
    * 拒絕本身就會被一個 ZodError 吞掉。
@@ -180,7 +179,7 @@ export const journalRecordSchema = z.discriminatedUnion('op', [
     reason: z.string(),
   }),
   /**
-   * serve 發現這一列掛不上，而紀錄裡有一筆被接受的改動指到它（#1414 Q2）。
+   * serve 發現這一列掛不上，而紀錄裡有一筆被接受的改動指到它。
    *
    * **`triggerSeq` 是歸因，不是因果**：掉的那一刻，紀錄裡最後一筆碰到這一列、被接受的紀錄（含遷移的 `patch`）。它不保證
    * 是這次掛不上的原因，所以讀的人不要把責任算到那一筆的操作者頭上。例如 A 早年改過設定，後來因為 B 被停用而掉在
@@ -197,7 +196,7 @@ export const journalRecordSchema = z.discriminatedUnion('op', [
     reason: z.string(),
   }),
   /**
-   * 插件自己停用了自己（#1424，demian 2026-10-14 拍板 Q1 (b)、Q2 (a)）：Loader 處理自我停用的那一格在呼叫點發的事件，serve 寫。
+   * 插件自己停用了自己：Loader 處理自我停用的那一格在呼叫點發的事件，serve 寫。
    * **只記不折**：樹上那一列只在這個行程裡停著，清單不因它改變。去重在行程記憶裡（列 id ＋ 宣告），重啟後那一列重新掛上、
    * 又自己停用，算一次新的事件、再記一筆。actor 沿用 `serve`：寫這一筆的就是 serve，「是插件自己停的」由這個 op 承載。
    */
@@ -229,7 +228,6 @@ export interface JournalContents {
 /**
  * 解析紀錄全文。
  *
- * @param bytes - 檔案全文。
  * @param label - 訊息裡怎麼稱呼這個檔（路徑）。
  * @returns 紀錄、最後一行有沒有略過。
  * @throws {PluginJournalError} 中間某行壞了，或序號不是 1、2、3……。
@@ -291,9 +289,6 @@ export interface ReadJournalOptions {
 /**
  * 讀紀錄檔。檔案不在回 `undefined`，其餘讀不了一律拋。
  *
- * @param path - 紀錄檔的絕對路徑。
- * @param options - 權限檢查。
- * @returns 內容；檔案不在時 `undefined`。
  * @throws {PluginJournalError} 讀不了、壞掉的行、序號不連續。
  */
 export function readJournal(
@@ -376,10 +371,10 @@ export function foldJournal(records: readonly JournalBody[]): Record<string, unk
         break;
       case 'rejected':
       case 'failed':
-        // 只記不折：沒有任何改動生效過（#1414）。
+        // 只記不折：沒有任何改動生效過。
         break;
       case 'self-disabled':
-        // 同上：樹上只在行程裡停著，清單不變（#1424）。
+        // 同上：樹上只在行程裡停著，清單不變。
         break;
     }
   }
@@ -389,9 +384,6 @@ export function foldJournal(records: readonly JournalBody[]): Record<string, unk
 /**
  * 紀錄裡這一列自己的覆蓋項（不含 `insert`），沒有就 `undefined`。寫入口拿它判斷「這一筆有沒有改變任何東西」。
  *
- * @param records - 已讀進來的紀錄。
- * @param id - 列 id。
- * @param name - 那一列的模組名。
  * @returns 折疊後那一列的覆蓋項。
  */
 export function journalOverrideOf(
@@ -412,7 +404,7 @@ export function journalOverrideOf(
   };
 }
 
-// ── serve 記 `failed`：歸因到哪一筆（#1414）──────────────────────────────────────────────────
+// ── serve 記 `failed`：歸因到哪一筆──────────────────────────────────────────────────
 
 /** serve 掉了的一列：id，與那一列的模組名（沒寫 id 的 `insert` 列只能用模組名比）。 */
 export interface FailedRowIdentity {
@@ -427,12 +419,12 @@ export type FailureDiscovery = 'startup' | 'reread' | 'thread-assembly';
 export interface FailureContext {
   readonly discoveredAt: FailureDiscovery;
   /**
-   * 這一列掉在哪一步（#1423）：新規則只認 `requires`。放在場面而不是列的身分上：它是「這一次怎麼掉的」，不是「這一列是誰」。
-   * 省略就不套新規則（舊的呼叫端與測試不帶）。
+   * 這一列掉在哪一步：規則二（{@link failureTriggerOf}）只認 `requires`。放在場面而不是列的身分上：它是「這一次怎麼掉的」，不是「這一列是誰」。
+   * 省略就不套規則二。
    */
   readonly stage?: 'module' | 'config' | 'apply' | 'requires';
   /**
-   * 上一次組裝或重讀的時候這一列還掛著、這一次掉了（#1423）；上一次就已經掉了、或沒有資料，就是 `false`／`undefined`。
+   * 上一次組裝或重讀的時候這一列還掛著、這一次掉了；上一次就已經掉了、或沒有資料，就是 `false`／`undefined`。
    * 啟動那一份的結果是起點。
    */
   readonly newlyDropped?: boolean;
@@ -441,11 +433,8 @@ export interface FailureContext {
 /**
  * 這一筆是不是「被接受的」改動：生效過、折得進清單的那幾種。`rejected`（被攔下）、`failed`（掛不上）與 `self-disabled`（插件自己停用）是只記不折的筆，不是。
  *
- * **逐一列舉、不寫 `default`**：以後再加一種只記不折的 op（#1424 的 `self-disabled`），這裡不補一格就編不過；
+ * **逐一列舉、不寫 `default`**：以後再加一種只記不折的 op，這裡不補一格就編不過；
  * 寫成「不是 `rejected` 也不是 `failed`」的排除法，新 op 會被靜靜當成被接受的。
- *
- * @param record - 一筆紀錄（或還沒有序號與時間的那一筆）。
- * @returns 被接受的改動是 `true`。
  */
 export function isAcceptedRecord(record: Pick<JournalRecord, 'op'>): boolean {
   switch (record.op) {
@@ -492,18 +481,18 @@ function touchesRow(record: JournalRecord, row: FailedRowIdentity): boolean {
     case 'rejected':
     case 'failed':
     case 'self-disabled':
-      // 只記不折的筆不「碰」任何一列：它們沒有改變那一列的宣告，也不能被歸因（#1424）。
+      // 只記不折的筆不「碰」任何一列：它們沒有改變那一列的宣告，也不能被歸因。
       return false;
   }
 }
 
 /**
- * **這一列要不要記 `failed`，答案只在這一處**（PM 2026-10-13；#1423 補了第二條規則）。
+ * **這一列要不要記 `failed`，答案只在這一處**。
  *
- * **規則一（#1414 Q2）**：那一列在紀錄裡有被接受的改動才記，**歸因**到**最後一筆**碰到它的、被接受的紀錄
- * （含遷移的 `patch`）。只被出貨設定或 `--patch` 影響而掛不上的列，紀錄裡沒有任何一筆指到它，照今天只進日誌。
+ * **規則一**：那一列在紀錄裡有被接受的改動才記，**歸因**到**最後一筆**碰到它的、被接受的紀錄
+ * （含遷移的 `patch`）。只被出貨設定或 `--patch` 影響而掛不上的列，紀錄裡沒有任何一筆指到它，只進日誌。
  *
- * **規則二（#1423，demian 拍板於 #1414 issuecomment-6157679809）**：A 依賴 B、用寫入口關掉 B，A 自己在紀錄裡沒有
+ * **規則二**：A 依賴 B、用寫入口關掉 B，A 自己在紀錄裡沒有
  * 改動，掉在 `requires`。規則一回 `undefined`，這時下面四件事**同時**成立就歸因到紀錄裡**最新一筆被接受的**：
  *
  * 1. serve 跑著的期間：`discoveredAt` 是 `reread` 或 `thread-assembly`，不含 `startup`（啟動試組不套）；
@@ -515,7 +504,7 @@ function touchesRow(record: JournalRecord, row: FailedRowIdentity): boolean {
  * **這是歸因規則，不是因果**：回傳的 `seq` 不保證是這次掛不上的原因。規則一的例子：A 早年改過設定（seq 2），後來因為
  * B 被停用而 A 掉在 `requires`，歸因指到 seq 2。規則二的已知邊角：B 自己在某條 thread 因為工作區而 `apply` 失敗、
  * 連帶 A 掉在 `requires`，A 會被歸因到當時最新的那一筆紀錄，而那一筆跟這次掉落無關；這個邊角接受，不另外處理。
- * 欄位叫 `triggerSeq` 是格式只增不改、改名的成本以後只會更高（PM 2026-10-13）；讀的時候要當歸因讀。
+ * 欄位叫 `triggerSeq` 是格式只增不改、改名的成本以後只會更高；讀的時候要當歸因讀。
  *
  * @param records - 現在紀錄檔裡的全部紀錄。
  * @param row - 掉了的那一列。
@@ -656,7 +645,7 @@ async function waitForPredecessor(
 /**
  * 在持有 `<filename>.lock` 的期間執行 `operation`。
  *
- * **同一個行程裡的呼叫先排隊，輪到才去搶鎖檔**（#1450，偏離登記第 3 條）：鎖檔只剩跨行程的那一層要爭，行程內不空睡。
+ * **同一個行程裡的呼叫先排隊，輪到才去搶鎖檔**（偏離登記第 3 條）：鎖檔只剩跨行程的那一層要爭，行程內不空睡。
  * 佇列以 `resolve(filename)` 為鍵；同一個檔的不同寫法（符號連結等）不會共用佇列，但照樣被鎖檔擋住，只是慢。
  * `waitMs` 從進來的那一刻算起，排隊的時間也算在裡面。
  *
@@ -739,10 +728,9 @@ export interface AppendJournalOptions {
 }
 
 /**
- * 追加路徑上 fsync 目錄，**錯誤吞掉**。全倉只有這一處吞（#1527）：建檔走 {@link createJournalFile}，錯照拋。
+ * 追加路徑上 fsync 目錄，**錯誤吞掉**。全倉只有這一處吞：建檔走 {@link createJournalFile}，錯照拋。
  *
- * 走到這裡時這一筆已經寫進檔、fsync 過了。這時拋錯，呼叫端會以為沒寫成而重試，紀錄上就多一筆同樣的變更；
- * 「已寫入但回報失敗」怎麼處置不在 #1527。
+ * 走到這裡時這一筆已經寫進檔、fsync 過了。這時拋錯，呼叫端會以為沒寫成而重試，紀錄上就多一筆同樣的變更。
  */
 async function syncDirectoryBestEffort(directory: string): Promise<void> {
   try {
@@ -827,7 +815,7 @@ export async function appendJournalRecord(
 }
 
 /**
- * 寫滿一整行並 fsync；寫或 fsync 失敗就截回寫前大小再拋（[#1582](https://github.com/DemianLi/nexus-agent/issues/1582)）：
+ * 寫滿一整行並 fsync；寫或 fsync 失敗就截回寫前大小再拋：
  *
  * - **寫滿**：`writeFile` 迴圈寫到整行寫完。單次 `write` 短寫時不拋錯、照樣 resolve，留下半行卻回報成功，
  *   下一個寫者會把它當成「當掉的半行」截掉，一筆已回報的紀錄就沒了。
@@ -872,10 +860,9 @@ async function rollbackAppend(path: string, size: number): Promise<void> {
 }
 
 /**
- * 一次建好整份紀錄檔（遷移與建空檔用）：`atomic-file.ts` 的 `writeAtomic`（#1527）——隨機名暫存檔 `wx`、fsync、rename 進位、fsync 目錄，讀端只會看到不存在或完整的那份；任何一步失敗都不留暫存檔，
+ * 一次建好整份紀錄檔（遷移與建空檔用）：`atomic-file.ts` 的 `writeAtomic`——隨機名暫存檔 `wx`、fsync、rename 進位、fsync 目錄，讀端只會看到不存在或完整的那份；任何一步失敗都不留暫存檔，
  * **目錄 fsync 的錯照拋**。**呼叫端要在 {@link withFileLock} 裡呼叫，並確認紀錄檔不存在。**
  *
- * @param path - 紀錄檔路徑。
  * @param records - 要寫的紀錄，序號必須是 1、2、3……。
  */
 export async function createJournalFile(

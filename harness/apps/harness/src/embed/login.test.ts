@@ -1,5 +1,5 @@
 /**
- * 嵌入換票的處理器與票（[#2370](https://github.com/DemianLi/nexus-agent/issues/2370)）：服務憑證、身分、一次性票、稽核。
+ * 嵌入換票的處理器與票：服務憑證、身分、一次性票、稽核。
  * 接線（設定列、憑證檔、路由、披露）在 `embed/serve-login.test.ts`。
  */
 

@@ -1,5 +1,5 @@
 /**
- * 同一步工具呼叫的獨佔屏障（[#711](https://github.com/DemianLi/nexus-agent/issues/711) 第 2 步）的驗收：一律走
+ * 同一步工具呼叫的獨佔屏障：一律走
  * `createNexusAgent` 的產品路徑，量每顆呼叫的起訖時序。
  *
  * 零憑證、零外部連線：模型是 `ScriptedChatModel`，工具是會睡一下、把起訖記進時序表的探針。

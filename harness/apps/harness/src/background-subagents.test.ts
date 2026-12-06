@@ -1,5 +1,5 @@
 /**
- * 背景子代理的拉起載體（[#829](https://github.com/DemianLi/nexus-agent/issues/829)）。
+ * 背景子代理的拉起載體。
  *
  * 兩層：
  *
@@ -115,9 +115,9 @@ describe('載體本身（假 agent）', () => {
     expect(seen[0]?.configurable).toEqual({
       thread_id: 'root-1/bg-1',
       [BACKGROUND_SESSION_CONFIG_KEY]: 'bg-1',
-      // 這一輪自己的中止訊號（`interrupt` 舉的那個，#838），不是 root 的。
+      // 這一輪自己的中止訊號（`interrupt` 舉的那個），不是 root 的。
       [TURN_CANCEL_CONFIG_KEY]: expect.any(AbortSignal),
-      // 這一輪自己的插話收件匣（#858），不是 root 的。
+      // 這一輪自己的插話收件匣，不是 root 的。
       [STEP_INBOX_CONFIG_KEY]: { claim: expect.any(Function), finish: expect.any(Function) },
       // 這一輪撞上 `maxTurns` 時 native agent 叫它；langgraph 不讀。
       [RUN_STOP_CONFIG_KEY]: expect.any(Function),
@@ -230,7 +230,7 @@ describe('載體本身（假 agent）', () => {
         .get({ kind: 'subagent', runId })!
         .events.filter((event) => event.type === 'turn/failed')
         .map((event) => event.data);
-    // 不是供應商的錯（沒有狀態、不是連線錯）：分類碼是 `UNKNOWN`，不是 `TRANSPORT`（#434）。
+    // 不是供應商的錯（沒有狀態、不是連線錯）：分類碼是 `UNKNOWN`，不是 `TRANSPORT`。
     expect(failed('m')).toEqual([
       { message: '串流中途炸了', error: { message: '串流中途炸了', code: 'UNKNOWN' } },
     ]);
@@ -377,7 +377,7 @@ describe('載體本身（假 agent）', () => {
       compile: () => agent,
       enter: (log, run) => controller.delegateFromLog(log, run),
     });
-    // 委派那一刻由沙箱 plugin 記進子代理日誌（卡 5 接線）；這裡直接寫。
+    // 委派那一刻由沙箱 plugin 記進子代理日誌；這裡直接寫。
     sessions
       .open({ kind: 'subagent', runId: 'bg-1' })
       .append('sandbox/mode', { mode: 'read-only', source: 'delegation' });
@@ -410,7 +410,7 @@ describe('載體本身（假 agent）', () => {
   });
 
   /**
-   * #1702：目錄寫不進去就派出失敗。
+   * 目錄寫不進去就派出失敗。
    * 剛准入的那一輪撤回：不跑、不佔名額、不出現在現況裡；錯原樣往外拋，由工具本體那層翻成父代理的錯誤結果。
    */
   it('start 帶 callId、目錄寫不進去：原錯往外拋，那一輪撤回（不跑、不佔名額、不在現況）', async () => {
@@ -1281,7 +1281,7 @@ describe('載體本身（假 agent）', () => {
     });
 
     /**
-     * 閒置逐出的判準（[#1484](https://github.com/DemianLi/nexus-agent/issues/1484)）：撤 thread 會丟掉只在記憶體裡的東西，所以
+     * 閒置逐出的判準：撤 thread 會丟掉只在記憶體裡的東西，所以
      * `quiescent` 比 `hasRunning` 嚴——被中斷暫停而排著的輪次不算在跑（`hasRunning` 為假），但撤掉它們就沒了。
      */
     it('quiescent：沒有任何在途的輪次才為真；被中斷暫停而排著的也算在途', async () => {
@@ -1356,7 +1356,7 @@ describe('產品組裝上的背景子代理', () => {
     outcome?: Promise<unknown>;
   }
 
-  /** 真組裝：root 有 `spawn_bg`（在工具本體裡呼叫 host，卡 5 的形狀），worker 有幾顆探測用的工具。 */
+  /** 真組裝：root 有 `spawn_bg`（在工具本體裡呼叫 host），worker 有幾顆探測用的工具。 */
   async function assemble(
     turns: readonly ScriptedTurn[],
     makeModel: (turns: readonly ScriptedTurn[]) => ScriptedChatModel = (each) =>
@@ -1474,7 +1474,7 @@ describe('產品組裝上的背景子代理', () => {
       for (const seen of run.looked) {
         // 中止訊號是這一輪自己的，每一輪一個（下面比對兩輪不是同一個）。
         expect(seen[TURN_CANCEL_CONFIG_KEY]).toBeInstanceOf(AbortSignal);
-        // 插話收件匣是 host 替這一輪建的（#858），不是 root 的：這個組裝沒掛 root 的載體，
+        // 插話收件匣是 host 替這一輪建的，不是 root 的：這個組裝沒掛 root 的載體，
         // 所以 root 那一輪的 configurable 上沒有，背景這一輪上有。
         expect(stepInboxOf({ configurable: seen })).toBeDefined();
         expect(seen[BACKGROUND_SESSION_CONFIG_KEY]).toBe('bg-1');
@@ -1904,7 +1904,7 @@ describe('產品組裝上的背景子代理', () => {
   );
 });
 
-// ───────────────────────────── 結算通知（#840） ─────────────────────────────
+// ───────────────────────────── 結算通知 ─────────────────────────────
 
 describe('結算通知（#840）', () => {
   type Script = (
@@ -2684,7 +2684,7 @@ describe('結算通知（#840）', () => {
   });
 });
 
-// ───────────────────────────── 往上傳訊（#849） ─────────────────────────────
+// ───────────────────────────── 往上傳訊 ─────────────────────────────
 
 describe('sendToParent（#849）', () => {
   function setup(options: { readonly withPort?: boolean } = {}) {
@@ -2798,7 +2798,7 @@ describe('sendToParent（#849）', () => {
   });
 });
 
-// ───────────────────────────── 關閉（#841） ─────────────────────────────
+// ───────────────────────────── 關閉 ─────────────────────────────
 
 describe('close 中止進行中的輪（#841）', () => {
   function setup() {
@@ -2897,7 +2897,7 @@ describe('close 中止進行中的輪（#841）', () => {
     const queued = host.send({ runId, message: '第二輪' });
     await host.close();
     await outcome;
-    // 第一輪還在跑的時候送的話是插話（#858）：沒領走就被中止收尾，退回成排著的輪次，關閉了所以不開跑。
+    // 第一輪還在跑的時候送的話是插話：沒領走就被中止收尾，退回成排著的輪次，關閉了所以不開跑。
     expect(started).toEqual(['第一輪']);
     expect(await queued).toEqual({ ok: true });
   });

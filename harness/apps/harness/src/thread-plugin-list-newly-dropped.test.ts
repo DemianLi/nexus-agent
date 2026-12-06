@@ -1,5 +1,5 @@
 /**
- * 「新掉」照字面算（[#1423](https://github.com/DemianLi/nexus-agent/issues/1423) 怎麼落實第 1 點）：
+ * 「新掉」照字面算：
  * 上一次組裝或重讀還掛著、這一次掉了；起點是啟動那一份的結果。
  *
  * 這一檔量 `createThreadPluginList` 的記憶本身（不經 serve）：`noteDropped` 與 `noteAssemblyFailure`

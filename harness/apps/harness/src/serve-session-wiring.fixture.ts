@@ -1,6 +1,5 @@
 /**
- * `serve-session-wiring.test.ts` 的探針：一顆 plugin 同時當**參與者的簽到簿**與**遙測的收件匣**
- * （[#668](https://github.com/DemianLi/nexus-agent/issues/668)）。
+ * `serve-session-wiring.test.ts` 的探針：一顆 plugin 同時當**參與者的簽到簿**與**遙測的收件匣**。
  *
  * 它是一個 patch 條目載進來的（`serve-session-wiring.patch.yml`），所以走的是 `runServe` 真正的組裝，
  * 而不是手搭的 `ThreadAgent`——手搭的測試沒走 `serve-run.ts` 的閉包，少轉交任何一個接線口都量不到。
@@ -12,7 +11,6 @@
 import type { NexusPlugin, SessionTelemetryRecord, SessionTelemetryService } from '@nexus/core';
 import { SESSION_TELEMETRY_SERVICE } from '@nexus/core';
 
-/** 參與者接上過的日誌號。 */
 export const joinedSessions: string[] = [];
 
 /** 遙測收到的東西。每個測試開頭 {@link resetProbeSink}。 */

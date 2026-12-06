@@ -1,5 +1,5 @@
 /**
- * summarization 這一層的**行為**驗收（Phase 3 `feat/summarization-tuning`）。
+ * summarization 這一層的**行為**驗收。
  *
  * 這個擴充點跟 memory / skills 不一樣的地方在於：**基座上沒有「參數化」這個參數。**
  * `createSummarizationMiddleware({ backend })` 被無條件寫死進 root 與每一個 subagent 的
@@ -86,7 +86,7 @@ function tunedSummarization(backend: ContainedFilesystemBackend): PluginEntry {
  * 組裝點預設的摘要器真的摘要過、而且歷史寫成了。
  *
  * 看的是模型讀到的摘要訊息：基座只有在 offload 寫成功時才寫出「saved to <路徑>」
- * （`buildSummaryMessage` 看 `filePath`）。**#348 之後不能再數工作區裡的檔**——組裝點把
+ * （`buildSummaryMessage` 看 `filePath`）。**不能數工作區裡的檔**——組裝點把
  * `/conversation_history` 路由到 graph state，那一格不在磁碟上。自己帶 backend 的摘要器
  * （{@link tunedSummarization}）不走那條路由，仍然用 {@link historyFiles}。
  */
@@ -215,20 +215,19 @@ describe('同名取代是唯一的縫', () => {
    * `createSummarizationMiddleware({ backend })`，而 `buildSubagentMiddleware` 只併
    * `input.middleware`——root 從 `middleware` 參數傳進去的那個到不了 subagent。
    *
-   * **[#327](https://github.com/DemianLi/nexus-agent/issues/327) 之後這條是選的，不再是基座給的。** fold 把 plugin 的
+   * **這條是選的，不是基座給的。** fold 把 plugin 的
    * middleware 攤進每個子代理，**唯獨名字撞上摘要器的那一顆不攤**（`fold.ts` 的 `subagentPluginMiddleware`）：它是一份
    * 實例，認不出身分的呼叫用實例自己的會話名，攤過去會讓 root 與子代理的那種呼叫混進同一個檔。這條紅了，就是那個例外被拿掉了。
    *
-   * **這條的意思在 [#142](https://github.com/DemianLi/nexus-agent/issues/142) 之後變了一半。**
-   * 註冊點的射程沒變（仍然只到 root），但 subagent 那一輪拿的**不再是基座那個**：
-   * `foldSubAgents` 會逐個 subagent 注一份我們配的進去。所以這條現在釘的是「plugin 從
+   * 註冊點的射程只到 root，但 subagent 那一輪拿的**不是基座那個**：
+   * `foldSubAgents` 會逐個 subagent 注一份我們配的進去。所以這條釘的是「plugin 從
    * `middleware.use()` 掛的東西不會外溢到 subagent」，而 subagent 拿到什麼由
    * 〈我們配的那份打底到每個 subagent〉那一組量。兩件事分開釘，因為它們會為不同的理由壞掉。
    *
    * （`harnessProfile.excludedMiddleware` 是另一條縫，而且它對每個 subagent 都生效——
    * 但它只能**排除**不能替換，排掉等於 subagent 完全沒有摘要，長對話直接爆 context。
    * 而且它走的是全域 profile registry、綁在模型識別字串上，不是組裝點的參數。所以那不是
-   * 這個邊界的解法，詳見 PR 內文。）
+   * 這個邊界的解法。）
    */
   it('註冊點只蓋到 root，記號不會外溢到 subagent 那輪', async () => {
     const root = await mkdtemp(join(tmpdir(), 'nexus-sum-'));
@@ -274,7 +273,6 @@ describe('同名取代是唯一的縫', () => {
 /**
  * **offload 失敗是 fail-open：歷史沒寫出去，摘要照做，只留一行 warn。**
  *
- * 這是計劃「跨 Phase 的坑」那段記的那條，收在這張 PR 是因為機制全在這裡。
  * `summarizeMessages` 的第一行就是 offload，然後：
  * `if (filePath === null) console.warn('...Proceeding with summary generation.')`
  * ——沒有 throw、沒有 interrupt，對話繼續，而完整歷史沒有留下任何副本。
@@ -339,7 +337,7 @@ describe('offload 失敗是 fail-open', () => {
 /**
  * **`/conversation_history` 有第二個寫入者，而它比 summarization 那個更安靜。**
  *
- * 計劃只記了 summarization 的 offload。實際上 `createFilesystemMiddleware` 的
+ * 除了 summarization 的 offload，`createFilesystemMiddleware` 的
  * `beforeAgent` 還有一條**超大 human message 的 eviction**：最後一則 human message 超過
  * `4 * humanMessageTokenLimitBeforeEvict` 字元（預設 `5e4`，也就是 20 萬字元）時，
  * 把它寫進 `/conversation_history/<uuid>` 並在送進模型時換成一句佔位。
@@ -353,16 +351,15 @@ describe('offload 失敗是 fail-open', () => {
  * 而失敗的**方向跟直覺相反**：擋住的時候不是「原話消失」，是原話**原封不動**送進模型
  * ——20 萬字元直接灌進 context，正是 eviction 本來要避免的事。
  *
- * **[#348](https://github.com/DemianLi/nexus-agent/issues/348) 之後，下面兩條翻了面。** 組裝點把
- * `/conversation_history` 路由到 graph state（`agent-factory.ts` 的 `withConversationHistory`），
- * 這個寫入者不再碰工作區、也不再經過 fence，所以 `read-only` 底下照樣搬得走。基座的 fail-open 本身
- * 沒變——它仍然只在寫入失敗時出現，只是這個組裝不再讓它失敗。讀不讀得回來見
+ * 組裝點把 `/conversation_history` 路由到 graph state（`agent-factory.ts` 的 `withConversationHistory`），
+ * 這個寫入者不碰工作區、也不經過 fence，所以 `read-only` 底下照樣搬得走。基座的 fail-open 本身
+ * 仍在——它只在寫入失敗時出現，只是這個組裝不讓它失敗。讀不讀得回來見
  * `conversation-history-route.test.ts`。
  */
 describe('/conversation_history 的另一個寫入者', () => {
   /** 剛好越過 `4 * 5e4` 那條線。 */
   const HUGE = '長'.repeat(200001);
-  /** native 的 root 把基座搬人話的那一格換成空函式（`native-noop-cells.ts`，#1827 D234），超大的人話改在宿主的入口拒收。 */
+  /** native 的 root 把基座搬人話的那一格換成空函式（`native-noop-cells.ts`），超大的人話改在宿主的入口拒收。 */
   const native = process.env.NEXUS_TEST_AGENT_LOOP === 'native';
 
   async function evict(mode: 'workspace-write' | 'read-only'): Promise<{
@@ -401,7 +398,6 @@ describe('/conversation_history 的另一個寫入者', () => {
   it('可寫的時候：langgraph 原話搬走、不落在工作區，模型只收到一句佔位；native 不搬，原話進 context', async () => {
     const { files, sentToModel } = await evict('workspace-write');
 
-    // #348 之前是 1：原話落在 `<workspace>/conversation_history/`。
     expect(files).toEqual([]);
     if (native) {
       expect(sentToModel).toBe(HUGE);
@@ -421,7 +417,6 @@ describe('/conversation_history 的另一個寫入者', () => {
       expect(sentToModel).not.toContain('Message content too large');
       return;
     }
-    // #348 之前這裡是 `toContain(HUGE)`：寫入被 fence 擋掉，該搬走的沒搬走。
     expect(sentToModel).toContain('Message content too large');
     expect(sentToModel).not.toContain(HUGE);
   });
@@ -519,7 +514,7 @@ describe('deny 規則擋得住工具，擋不住 offload', () => {
 /**
  * **`read-only` ✕ 長對話：預設不留歷史，但有一條逃生口。**
  *
- * 決定（見開發計劃 Phase 3）：預設接受「`read-only` 就是不留歷史」。「組裝期擋下這個組合」
+ * 預設接受「`read-only` 就是不留歷史」。「組裝期擋下這個組合」
  * 這個選項**在結構上不可行** —— summarization 是被無條件加進 stack 的，所以那個組合就是
  * **每一個** `read-only` 組裝，擋掉它等於禁用這個 mode 本身，連根本不會觸發摘要的短對話
  * 也一起禁掉。
@@ -575,10 +570,9 @@ describe('read-only 的逃生口：摘要器的 backend 是獨立的一格', () 
 /**
  * **`fraction` 型別的門檻在解不出 `maxInputTokens` 的模型上會靜默壞掉，而且兩個方向相反。**
  *
- * 調研見 [#142](https://github.com/DemianLi/nexus-agent/issues/142)。基座只有兩組預設
+ * 基座只有兩組預設
  * （`computeSummarizationDefaults`）：模型的 `profile.maxInputTokens` 是數字就用比例，
- * 否則退到固定值。**我們的模型退到固定值** —— `DEFAULT_LIVE_MODEL_ID` 是 `openai/gpt-oss-120b`，
- * 而這個字串在整個 `node_modules/.pnpm/` 裡零命中，沒有任何 profile 表認得它。
+ * 否則退到固定值。**我們的模型退到固定值**：基座的 profile 表（`node_modules/.pnpm/`）裡沒有任何一張認得 `DEFAULT_LIVE_MODEL_ID`。
  *
  * 缺了那個數字之後，兩個讀它的地方各自決定怎麼退，而且退向相反：
  *
@@ -733,8 +727,8 @@ describe('subagent 自帶的 middleware 到得了那個 subagent', () => {
 /**
  * **摘要發生過這件事不在 `invoke()` 的回傳值裡，也不在 graph state 裡。**
  *
- * 切點（`cutoffIndex` / `summaryMessage` / `filePath`）記在組裝的切點表與日誌的 `compaction/summary`（#2416），
- * `filePath === null`（[#66](https://github.com/DemianLi/nexus-agent/issues/66) 那個 fail-open 的訊號）從日誌讀。
+ * 切點（`cutoffIndex` / `summaryMessage` / `filePath`）記在組裝的切點表與日誌的 `compaction/summary`，
+ * `filePath === null`（那個 fail-open 的訊號）從日誌讀。
  * 這一條釘住兩個輸出通道上都沒有摘要的私有欄位。
  */
 describe('摘要的私有欄位不上 graph', () => {
@@ -755,7 +749,7 @@ describe('摘要的私有欄位不上 graph', () => {
 
     let returned: Record<string, unknown> = {};
     try {
-      // 使用者句墊長：框好的摘要要比被取代那段小才會提交（#1396）。
+      // 使用者句墊長：框好的摘要要比被取代那段小才會提交。
       for (const line of ['第一句。', '第二句。', '第三句。', '第四句。']) {
         returned = (await agent.invoke(toAgentInvocation(`${line}${'內容'.repeat(100)}`), {
           configurable: { thread_id: 'event' },
@@ -783,14 +777,12 @@ describe('摘要的私有欄位不上 graph', () => {
 });
 
 /**
- * **正式路徑上跑的那組門檻是我們選的**——[#142](https://github.com/DemianLi/nexus-agent/issues/142)
- * 的決定 1 與決定 2。
+ * **正式路徑上跑的那組門檻是我們選的。**
  *
  * 上面每一組都是在 plugin 的 `middleware` 註冊點自己建一個摘要器；那是**測試才走的路**。
  * 這一組量的是另一件事：`createNexusAgent` 什麼都不傳的時候，root 與每個 subagent 拿到的
- * 是誰配的門檻。在這張 PR 之前答案是「基座在執行期二選一挑的」，而挑法是
- * `computeSummarizationDefaults`：模型的 `profile.maxInputTokens` 是數字就用比例，否則
- * 退到一組與模型無關的常數——**而沒有任何一側在檢查那個常數跟真實窗口的關係**。
+ * 是誰配的門檻：不是基座在執行期用 `computeSummarizationDefaults` 二選一挑的那組（模型的
+ * `profile.maxInputTokens` 是數字就用比例，否則退到一組與模型無關的常數）。
  */
 describe('正式路徑上的門檻是我們選的', () => {
   /**
@@ -857,7 +849,7 @@ describe('正式路徑上的門檻是我們選的', () => {
   });
 
   /**
-   * **保留量（#1374）：兩個互斥、值合理、舊的 `keep` 要有看得懂的錯誤。**
+   * **保留量：兩個互斥、值合理、舊的 `keep` 要有看得懂的錯誤。**
    *
    * `keep` 是靜靜忽略的話，人會以為保留量還是自己設的那個——所以載入就拋，並說明要改成哪兩個欄位。
    */
@@ -903,7 +895,7 @@ describe('正式路徑上的門檻是我們選的', () => {
    * 寫死的 `tokens: 100_000` 開始說謊（它建立在「窗口至少 128k」這個**未經實測**的假設上）。
    * 所以那不是一個該靜靜通過的變化。
    *
-   * **第三個後果**（[#588](https://github.com/DemianLi/nexus-agent/issues/588)）：`tokens` 門檻超過時我們拋一顆合成的
+   * **第三個後果**：`tokens` 門檻超過時我們拋一顆合成的
    * `ContextOverflowError` 借基座的緊急摘要。基座那條 `catch` 在解得出 `maxInputTokens` 時會拿它去調
    * `tokenEstimationMultiplier`，也可能改走 `compactToolResults`——兩件都不是我們要的。
    *
@@ -928,10 +920,9 @@ describe('正式路徑上的門檻是我們選的', () => {
 });
 
 /**
- * **打底射得到每一個 subagent**——[#142](https://github.com/DemianLi/nexus-agent/issues/142)
- * 的決定 2。
+ * **打底射得到每一個 subagent。**
  *
- * 上面那條「取代只蓋到 root」量的是 plugin 同名換掉的那一顆的射程，而它今天仍然只到 root（#327 刻意留下的例外）。
+ * 上面那條「取代只蓋到 root」量的是 plugin 同名換掉的那一顆的射程，而它只到 root（刻意留下的例外）。
  * 這一組量的是另一條路：`foldSubAgents` 逐個 subagent 把我們配的那份注進 `spec.middleware`，
  * 走的是同一套同名取代（`buildSubagentMiddleware` 呼叫的是**同一個** `mergeMiddlewareStack`）。
  *
@@ -949,7 +940,7 @@ describe('我們配的那份打底到每個 subagent', () => {
     }
   }
 
-  /** 墊料：框好的摘要要比被取代那段小才會提交（#1396），這幾句短話連框架文字都比不過。 */
+  /** 墊料：框好的摘要要比被取代那段小才會提交，這幾句短話連框架文字都比不過。 */
   const PAD = '內容'.repeat(100);
 
   /** root 叫 subagent、subagent 自己再叫一次工具——兩邊都累積得到門檻。 */
@@ -1077,10 +1068,9 @@ describe('我們配的那份打底到每個 subagent', () => {
 });
 
 /**
- * **`summarization: false` 是真的關掉**（[#446](https://github.com/DemianLi/nexus-agent/issues/446)）。
+ * **`summarization: false` 是真的關掉**。
  *
- * 這組是翻面過的絆索：它原本釘的是「關掉之後歷史回到基座寫死的前綴」，也就是退回基座
- * 那顆。現在 fold 在每一處放一顆同名空殼，基座那顆被原地取代。
+ * fold 在每一處放一顆同名空殼，基座那顆被原地取代。
  *
  * **量具要碰得到基座的兜底門檻才分得出兩者。** 基座那顆在我們的模型上走
  * `FALLBACK_TRIGGER`（170k token）與 `FALLBACK_KEEP`（6 則），兩件事都成立它才會叫模型：
@@ -1089,7 +1079,7 @@ describe('我們配的那份打底到每個 subagent', () => {
  *
  * **體積也不能放在同一則訊息上**：基座的 FilesystemMiddleware 會把超過 8 萬字元的訊息
  * （工具結果與使用者輸入都會）搬去檔案系統、換成一段預覽，摘要器根本看不到那個體積。
- * 第一版塞一則 72 萬字元的輸入，突變照樣綠，就是這樣假綠的。所以這裡用 {@link CALLS}
+ * 所以這裡用 {@link CALLS}
  * 次平行呼叫、每次回 {@link CHUNK} 字元，並當場斷言三個前提。
  *
  * 射程：root 一條、委派過去的 subagent（宣告的與 `general-purpose`）各一條——後兩條的
@@ -1184,8 +1174,7 @@ describe('關掉摘要是真的關掉', () => {
   );
 
   /**
-   * **條目 `disabled: true` 走的是同一條路，而這是卡上那句驗收的後半**
-   * （[#456](https://github.com/DemianLi/nexus-agent/issues/456)）。
+   * **條目 `disabled: true` 走的是同一條路。**
    *
    * 空殼的**形狀**在 [`fold.test.ts`](../../../packages/nexus-core/src/fold.test.ts) 釘；
    * 這裡量的是**基座那顆有沒有回來**——`assertBaseWouldSummarize` 先證明這一坨真的會讓
@@ -1274,13 +1263,13 @@ describe('關掉摘要是真的關掉', () => {
  * 對照組在 [`agent-factory.test.ts`](./agent-factory.test.ts) 的「迴圈上限」：那條明著傳
  * `summarization: false`，模型剛好少被叫一次。
  *
- * **輪數的換算在 [#147](https://github.com/DemianLi/nexus-agent/issues/147) 之後變了**：
+ * **輪數的換算**：
  * 打底的提醒器掛在 `beforeModel` 上，那在圖裡是一個節點，所以每一輪是三格而不是兩格，
  * 100 換算成 33 輪。這條照樣不傳任何參數——量的就是**真正的預設組裝**，換算跟著它走。
  */
 describe('預設門檻在跑滿的迴圈裡摘要一次', () => {
   /**
-   * 每一輪的參數（也就是 echo 回來的結果）要夠大：保留量是 token 了（#1374，`retainTokens` 的上限是門檻的兩成，
+   * 每一輪的參數（也就是 echo 回來的結果）要夠大：保留量是 token（`retainTokens` 的上限是門檻的兩成，
    * 這個組裝沒有型錄所以就是 20,000），tiny 的訊息串整串都在保留的尾巴裡，`messages: 60` 那道照樣成立、
    * 但沒有東西可摘——那是對的，不是壞掉。要摘得到，每則得夠大，六十則湊得過兩萬 token。每輪不同，免得重複提醒插手。
    */
@@ -1304,8 +1293,7 @@ describe('預設門檻在跑滿的迴圈裡摘要一次', () => {
   });
 
   /**
-   * **同一個場景、只換條目——這是第 3 態與第 4 態的判別式**
-   * （[#456](https://github.com/DemianLi/nexus-agent/issues/456)）。
+   * **同一個場景、只換條目——這是第 3 態與第 4 態的判別式。**
    *
    * 上一條證明**預設組裝在這裡真的會摘要一次**；把 `@nexus/plugin-summarization` 那一列標成
    * `disabled: true` 之後那一次就該不見。兩條共用同一個模型、同一個上限、同一個換算，
@@ -1336,8 +1324,8 @@ describe('預設門檻在跑滿的迴圈裡摘要一次', () => {
  * **保留量與門檻同一把尺（token），而且封在門檻的兩成——這條量的是那個縫平常不會裂開。**
  *
  * 病徵長這樣：摘要留下的那些，token 總量又立刻越過門檻，於是**每一輪都重摘一次**，每輪的 prompt 訊息數塌成
- * 「摘要器那次 1 則、agent 那次幾則」的平線。從前 `keep` 是 20 則而 `trigger` 是 token，兩邊不同尺，小窗口上
- * 20 則自己就比門檻大（#1374 量到 90b 上 30,342 > 26,214）；現在保留量是 token、而且 ≤ 門檻 × 0.2
+ * 「摘要器那次 1 則、agent 那次幾則」的平線。保留量與門檻若不同尺（例如保留 20 則、門檻是 token），小窗口上
+ * 20 則自己就比門檻大（90b 上量到 30,342 > 26,214）；所以保留量是 token、而且 ≤ 門檻 × 0.2
  * （`retainTokensFor`），摘要之後至少還有八成的餘裕。
  *
  * 那為什麼不用基座的 `{type:'tokens'}`？它的 token 分支從最新往前累加、**超過就切**，最新一則自己就超過時
@@ -1399,7 +1387,7 @@ describe('一般長對話不會退化成逐輪重摘', () => {
 });
 
 /**
- * **壓縮前先剪掉過大的工具結果**（[#149](https://github.com/DemianLi/nexus-agent/issues/149)）。
+ * **壓縮前先剪掉過大的工具結果**。
  *
  * 剪刀不是一顆獨立的 middleware，是**包在同名取代的那顆摘要器外面**——那不是選的、是唯一
  * 的路，理由見 [`tool-result-pruner.ts`](../../../packages/nexus-core/src/tool-result-pruner.ts)
@@ -1419,11 +1407,10 @@ describe('一般長對話不會退化成逐輪重摘', () => {
  * 被排除在外）。它掛在**工具那一格**，比摘要器早得多，所以：
  *
  * > **這把剪刀的射程是「8,192 到 80,000 字元」這一段。** 上面那截被基座搬去檔案系統了
- * > ——而那件事其實是 spill 的形狀（[#151](https://github.com/DemianLi/nexus-agent/issues/151)），
+ * > ——而那件事其實是 spill 的形狀，
  * > 不是 pruner 的。下面那截本來就在預算內。
  *
- * 這一段是量出來的、也是這組測試最容易被寫錯的地方：第一版 fixture 用 50 萬字元，結果
- * 每一格都在測基座的 eviction，一條都沒測到剪刀。
+ * 這一段是量出來的：fixture 若用 50 萬字元，每一格都在測基座的 eviction，一條都沒測到剪刀。
  *
  * **三、保留量要調到 `retainTokens: 1` 才看得到「摘要那次模型呼叫發生」。** 預設的保留量（有型錄時訊息預算的 0.16、
  * 夾在門檻的 0.2 倍內；沒型錄時 20 則）碰上一段只有幾則訊息的對話，整段都落在尾巴裡，`cutoffIndex <= 0`、直接
@@ -1433,7 +1420,7 @@ describe('壓縮前先剪掉過大的工具結果', () => {
   /**
    * 一則工具結果：超過剪刀的 8,192，但**低於基座 eviction 的 80,000**。
    *
-   * **是一般的英文句子，不是一整排 `X`**：門檻比的是 o200k 的錨定估算（#588），一般英文大約 4 個字元一個
+   * **是一般的英文句子，不是一整排 `X`**：門檻比的是 o200k 的錨定估算，一般英文大約 4 個字元一個
    * token，下面幾條的門檻都是照「4 萬字元約 1 萬 token」算的。一整排同一個字元在 o200k 裡壓得極小（4 萬個
    * `X` 只有約 2,500 個 token），壓力根本到不了。
    */
@@ -1547,7 +1534,7 @@ describe('壓縮前先剪掉過大的工具結果', () => {
    * **壓力沒到就一個字都不准碰。**
    *
    * 這一條是 `aboutToCompact` 那道閘門唯一的承重測試。少了它，「剪得對」那幾條在一個
-   * 「每次超預算就剪」的版本上照樣全綠——而那正是卡上點名的那筆偏離。
+   * 「每次超預算就剪」的版本上照樣全綠。
    */
   it('壓力沒到就不剪，即使結果已經超出預算', async () => {
     const model = bulkTurns();
@@ -1656,8 +1643,8 @@ describe('壓縮前先剪掉過大的工具結果', () => {
    * **`summarization: false` 就不剪新的。**
    *
    * 剪刀只在摘要開著時作用：摘要不掛就沒人叫它。剪刀有自己的開關
-   * （`toolResultPruning`，#446），但那是「摘要照跑、只是不先剪」；反過來沒有「只剪不摘要」。
-   * 這條釘住那個方向，免得下一個人以為關掉摘要還會剩下剪刀。日誌上記過的剪法照樣換上去（#1567），
+   * （`toolResultPruning`），但那是「摘要照跑、只是不先剪」；反過來沒有「只剪不摘要」。
+   * 這條釘住那個方向，免得下一個人以為關掉摘要還會剩下剪刀。日誌上記過的剪法照樣換上去，
    * 那一半在 `recorded-projection-on-resume.test.ts`。
    */
   it('關掉摘要就一起沒有剪刀', async () => {
@@ -1677,7 +1664,7 @@ describe('壓縮前先剪掉過大的工具結果', () => {
   });
 
   /**
-   * **剪刀可以單獨關掉**（#446）：摘要照跑，只是不先剪。壓力用 `messages: 2` 確定達標——
+   * **剪刀可以單獨關掉**：摘要照跑，只是不先剪。壓力用 `messages: 2` 確定達標——
    * 同「沒超過預算的工具結果一字不動」那條；保留量用預設值（沒有型錄，退到 20 則），所以摘要器自己不會
    * 動手，模型看到的就是剪刀留下（或沒留下）的東西。
    */
@@ -1705,7 +1692,7 @@ describe('壓縮前先剪掉過大的工具結果', () => {
   it('toolResultPruning 的覆寫會生效', async () => {
     const medium = 'M'.repeat(5_000);
     const budget = { thresholdChars: 2_000, headChars: 500, tailChars: 100 };
-    // 則數門檻要「摘得到東西」才算壓力（#1441）：保留量壓到 1，這一步真的會摘要；條目那次吃那一輪索引條目，現況那次吃備料。
+    // 則數門檻要「摘得到東西」才算壓力：保留量壓到 1，這一步真的會摘要；條目那次吃那一輪索引條目，現況那次吃備料。
     const model = bulkTurns(1, 1, true);
     const { agent, dispose } = await createNexusAgent({
       model,
@@ -1801,7 +1788,7 @@ describe('壓縮前先剪掉過大的工具結果', () => {
 
     let last: { readonly messages: readonly BaseMessage[] } = { messages: [] };
     try {
-      // 使用者句墊長：框好的摘要要比被取代那段小才會提交（#1396），「一。」連框架都比不過。
+      // 使用者句墊長：框好的摘要要比被取代那段小才會提交，「一。」連框架都比不過。
       for (const line of ['一。', '二。', '三。']) {
         last = (await agent.invoke(toAgentInvocation(`${line}${'內容'.repeat(100)}`), {
           configurable: { thread_id: 'prune' },
@@ -1825,8 +1812,8 @@ describe('壓縮前先剪掉過大的工具結果', () => {
    * 就跟著變，而**兩邊都不會拋**。這一條把那條線釘在測試裡：超過 8 萬字元的結果**不會**
    * 帶著我們的標記，它會被換成基座那句 `read_file` 指路。
    *
-   * **它守的只有「eviction 還在」這一半（#170 之後）。** 那條路現在被路由到獨立的
-   * 暫存 backend（#734 起優先存主機私有目錄），所以這一條分不出「基座還在 80,000 那條線上驅逐」與「我們的路由把它
+   * **它守的只有「eviction 還在」這一半。** 那條路被路由到獨立的
+   * 暫存 backend（優先存主機私有目錄），所以這一條分不出「基座還在 80,000 那條線上驅逐」與「我們的路由把它
    * 吸收掉了」。**路徑那一半歸 [`tool-result-stash.test.ts`](./tool-result-stash.test.ts)**，
    * 那裡有一條斷言基座指路的路徑落在我們路由的前綴底下。
    */
@@ -1849,7 +1836,7 @@ describe('壓縮前先剪掉過大的工具結果', () => {
   });
 
   /**
-   * **翻面（[#719](https://github.com/DemianLi/nexus-agent/issues/719)）：外溢層開著時，剪刀碰到的不再是原文。**
+   * **外溢層開著時，剪刀碰到的不是原文。**
    * 上面那條絆索守的是「外溢層沒開，上界是基座的 80,000 字元」；這一條守它的反面——同一則 6 萬字元（低於基座那條線）的
    * 結果，外溢層開著就先被換成預覽加路徑，剪刀（門檻 8,192 字元）之後再剪的是**那份預覽**，而尾巴那句通知
    * （1,024 字元的尾巴放得下）留下來，全文照路徑讀得回。外溢層沒開的話，同一則會被剪成頭 4,096 加尾 1,024，
@@ -1885,7 +1872,7 @@ describe('壓縮前先剪掉過大的工具結果', () => {
   });
 
   /**
-   * 剪刀的預算從部署設定的條目來（[#456](https://github.com/DemianLi/nexus-agent/issues/456)）。
+   * 剪刀的預算從部署設定的條目來。
    *
    * **判準必須是行為，不能是「stack 裡有那一顆」。** 剪刀不是獨立的一顆 middleware，它包在
    * 摘要器外面，名字還是摘要器的；而且出貨檔寫的三格**剛好等於預設值**，所以「條目提供的
@@ -1895,7 +1882,7 @@ describe('壓縮前先剪掉過大的工具結果', () => {
   describe('剪刀的預算從條目來，在正式路徑上', () => {
     it('條目給的預算真的傳到剪刀手上——頭尾長度照它的值', async () => {
       const medium = 'M'.repeat(5_000);
-      // 同上一組的覆寫那條：保留量壓到 1，則數門檻才摘得到東西、才算壓力（#1441）。
+      // 同上一組的覆寫那條：保留量壓到 1，則數門檻才摘得到東西、才算壓力。
       const model = bulkTurns(1, 1, true);
       const { agent, dispose } = await createNexusAgent({
         model,

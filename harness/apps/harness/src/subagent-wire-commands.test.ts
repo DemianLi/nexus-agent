@@ -1,5 +1,5 @@
 /**
- * 對單一背景子代理傳話與單獨停下的 wire 命令（[#865](https://github.com/DemianLi/nexus-agent/issues/865)）。
+ * 對單一背景子代理傳話與單獨停下的 wire 命令。
  *
  * 兩層：
  *
@@ -498,7 +498,7 @@ describe('真組裝：從 wire 對背景子代理傳話、單獨停', () => {
 });
 
 /**
- * 目標續行等背景子代理（#1575 N0372）的接線：`wire-handler` 把 `attachSessions` 之後才拿到的背景控制面，延後綁進
+ * 目標續行等背景子代理的接線：`wire-handler` 把 `attachSessions` 之後才拿到的背景控制面，延後綁進
  * `goalDriver` 的第三格。排程器自己的測試直接塞 port，繞過這一段——拿掉任一行接線，那些測試照樣綠。
  */
 describe('goalDriver 的等子代理口（wire 這一層，#1575）', () => {

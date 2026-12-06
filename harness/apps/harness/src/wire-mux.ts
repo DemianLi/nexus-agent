@@ -1,5 +1,5 @@
 /**
- * 一條 WebSocket 上跑多條下行（[#2262](https://github.com/DemianLi/nexus-agent/issues/2262)）：server 這一半。協定與它為什麼存在見
+ * 一條 WebSocket 上跑多條下行：server 這一半。協定與它為什麼存在見
  * `@nexus/wire` 的 `mux.ts`。
  *
  * **閘門只有一份。** 升級前的 403、401 由 `admit` 判，每開一條再由 `handle` 判一次，都是 `wire-handler.ts` 的 `admit`；
@@ -8,11 +8,11 @@
  *
  * `handle` 繞過了 `wire-server.ts` 的 listener，那一層的事這裡要自己做：
  *
- * - **Request 活到這條結束**（#983）：`request.signal` 對來源 signal 是弱參照，Request 被回收之後中止就到不了 handler。
+ * - **Request 活到這條結束**：`request.signal` 對來源 signal 是弱參照，Request 被回收之後中止就到不了 handler。
  *   所以 {@link MuxStreamState} 抓著它。
- * - **最後一道防線**（#424）：一個請求的失敗只收在那一條，一條 socket 的失敗只收在那一條 socket。
- * - **計數**（#1535）：每條邏輯串流各算一次，升級本身也算。
- * - **背壓與死線**（#1504）：送出等 `ws` 的回呼，所以一條 socket 卡住時每條都停在 `await`；額度讓慢的讀者只卡自己。
+ * - **最後一道防線**：一個請求的失敗只收在那一條，一條 socket 的失敗只收在那一條 socket。
+ * - **計數**：每條邏輯串流各算一次，升級本身也算。
+ * - **背壓與死線**：送出等 `ws` 的回呼，所以一條 socket 卡住時每條都停在 `await`；額度讓慢的讀者只卡自己。
  *   停著不讀本體，壓力就回到 `bounded-event-queue.ts`，超限只斷線。心跳用 ping／pong，漏兩拍斷線。
  *
  * @module

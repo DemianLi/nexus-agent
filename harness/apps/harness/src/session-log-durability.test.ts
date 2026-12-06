@@ -1,14 +1,12 @@
 /**
- * 會話日誌真的落到磁碟上了——[#172](https://github.com/DemianLi/nexus-agent/issues/172)
- * 的端到端驗收。
+ * 會話日誌真的落到磁碟上了：端到端驗收。
  *
  * 上游那一半（批次窗口、圍堵翻面、暫停與重試）在
  * `@nexus/core` 的 `session-persistence.test.ts`；這一檔只問**檔案**：寫沒寫、寫了什麼、
  * 寫在哪、以及**沒寫在哪**。
  *
  * 最後那一條不是湊數的。日誌寫進 `--workspace` 底下的話，模型一個 `read_file` 就讀得到
- * 整份對話史、也改得動它——那正是 [#170](https://github.com/DemianLi/nexus-agent/issues/170)
- * 立下的那條線（`fold.ts:252`：「歷史是基礎建設，不是 agent 的工作區」）的第二次應用。
+ * 整份對話史、也改得動它：歷史是基礎建設，不是 agent 的工作區。
  */
 
 import { appendFile, readdir, readFile, mkdir, stat } from 'node:fs/promises';
@@ -113,7 +111,7 @@ describe('--session-log 給了', () => {
 
     const runDir = await onlyRunDir(root);
     const { header, storedFormatVersion } = await sessionHeaderOf(runDir, 'cli');
-    // 比磁碟上的版號：經接縫讀出來的 `header.version` 永遠是這一版（#1868）。
+    // 比磁碟上的版號：經接縫讀出來的 `header.version` 永遠是這一版。
     expect(storedFormatVersion).toBe(SESSION_LOG_FORMAT_VERSION);
     expect(header.id).toBe('cli');
     expect(header.cwd).toBe(cwd);
@@ -157,7 +155,7 @@ async function modeOf(path: string): Promise<number> {
   return (await stat(path)).mode & 0o777;
 }
 
-/** 預設落盤（[#444](https://github.com/DemianLi/nexus-agent/issues/444)）。 */
+/** 預設落盤。 */
 describe('--session-log 沒給', () => {
   it('寫進 harness home 底下的 sessions，披露講得出那個位置，cwd 裡什麼都沒有', async () => {
     const home = testHarnessHome();
@@ -232,13 +230,13 @@ describe('--session-log 沒給', () => {
   });
 });
 
-/** 把落盤那一列關掉的夾具（#612）。絕對路徑：`runCli` 的 `cwd` 是暫存目錄，不是這個套件。 */
+/** 把落盤那一列關掉的夾具。絕對路徑：`runCli` 的 `cwd` 是暫存目錄，不是這個套件。 */
 const PERSISTENCE_OFF_PATCH = fileURLToPath(
   new URL('./settings/persistence-off.patch.yml', import.meta.url),
 );
 
 /**
- * 清單把落盤關掉（[#612](https://github.com/DemianLi/nexus-agent/issues/612)）。
+ * 清單把落盤關掉。
  * 不掛 `session-persistence-jsonl` 就是不落盤。
  */
 describe('清單把落盤關掉', () => {
@@ -331,10 +329,10 @@ describe('日誌不落在 agent 的工作區裡', () => {
 });
 
 /**
- * 檔名基底的單射性——[#174](https://github.com/DemianLi/nexus-agent/issues/174)。
+ * 檔名基底的單射性。
  *
  * CLI 的 session id 是我們自己造的（`cli`、`cli/<runId>`），怎麼壓平都不會撞；
- * **`serve` 的是呼叫端給的**，所以壓平不再夠用。端到端那半在
+ * **`serve` 的是呼叫端給的**，所以光壓平不夠。端到端那半在
  * [`serve-session-log.test.ts`](./serve-session-log.test.ts)，這裡守的是後端本身：
  * 兩條不同的 id 一定落成兩個檔，**長 id 也是**（那條路走的是截短加摘要，跟編碼那條
  * 不是同一段程式碼）。
@@ -361,7 +359,7 @@ describe('檔名基底是單射的', () => {
   }
 
   it('壓平後同名的 id 各自一個檔', async () => {
-    // 舊規則把三個都變成 `a_b`。`~` 與 `!` 在 URL 路徑段裡都是合法字元。
+    // 單純壓平會把三個都變成 `a_b`。`~` 與 `!` 在 URL 路徑段裡都是合法字元。
     expect(await fileNames(['a~b', 'a!b', 'a_b'])).toHaveLength(3);
   });
 
@@ -374,13 +372,13 @@ describe('檔名基底是單射的', () => {
   it('自己就帶跳脫字元的 id 不會撞上被編碼出來的那個', async () => {
     // **這是編碼那條規則的對抗案例**：`a~b` 編出來就是 `a~007Eb`，所以一個字面上
     // 帶著 `a~007Eb` 的呼叫端必須落到別的地方去——`~` 自己也被編碼就是為了
-    // 這個。編碼錯了的話，剛修好的撞名會從這條路原封不動地回來。
+    // 這個。編碼錯了的話，撞名會從這條路原封不動地回來。
     expect(await fileNames(['a~b', 'a~007Eb', 'a%7eb'])).toHaveLength(3);
   });
 
   it('只差大小寫的短 id：分大小寫的檔案系統上各自一個目錄，不分的上面後建的那一份報撞名、不覆寫', async () => {
     // macOS 與 Windows 的檔案系統預設不分大小寫，所以這一條在 Linux 上走的是第一支，
-    // 在開發機上走第二支——而開發機正是 `serve` 會被跑起來的地方。第二支：後建的那一份報撞名、不覆寫（#2132）。
+    // 在開發機上走第二支——而開發機正是 `serve` 會被跑起來的地方。第二支：後建的那一份報撞名、不覆寫。
     const probe = tempDir('nexus-case-');
     await mkdir(join(probe, 'A'));
     const caseInsensitive = await stat(join(probe, 'a')).then(
@@ -405,7 +403,7 @@ describe('檔名基底是單射的', () => {
 
 describe('後端的兩條拒絕', () => {
   /**
-   * **撞名在 `create` 當下就拒**（#1559 N0622）：第一個開著或關了都一樣，磁碟上已經有這份，`create` 同步拋
+   * **撞名在 `create` 當下就拒**：第一個開著或關了都一樣，磁碟上已經有這份，`create` 同步拋
    * `SessionAlreadyExistsError`、不交出把手，一個位元組都不寫。**接著寫要走續接**，而第一個還開著時續接被寫租約擋
    * （`session-lease.ts`）。`create` 之後才出現的同名（`link`／`wx` 那兩道）見 `jsonl-session-store-hardening.test.ts`。
    */
@@ -454,7 +452,7 @@ describe('後端的兩條拒絕', () => {
 });
 
 /**
- * `--resume` 碰到這一版不認得的事件種類（[#507](https://github.com/DemianLi/nexus-agent/issues/507)）。**整條產品路徑**：
+ * `--resume` 碰到這一版不認得的事件種類。**整條產品路徑**：
  * CLI 寫一份真的日誌、事後補一行更新的版本才會寫的種類、再 `--resume`。單元層的斷言在 `session-store-read.test.ts`。
  */
 describe('--resume 碰到不認得的事件種類', () => {
@@ -498,7 +496,7 @@ describe('--resume 碰到不認得的事件種類', () => {
     expect(events.map((event) => event.seq)).toEqual(events.map((_, index) => index));
     expect(events.length).toBeGreaterThan(seq + 1);
     // 續接蓋成這一版（沒升版的詞彙成長也一樣：header 描述的是「現在這個 runtime 讀得懂的最新號」）。
-    // 比磁碟上的版號：經接縫讀出來的 `header.version` 永遠是這一版（#1868）。
+    // 比磁碟上的版號：經接縫讀出來的 `header.version` 永遠是這一版。
     expect((await sessionHeaderOf(runDir, 'cli')).storedFormatVersion).toBe(
       SESSION_LOG_FORMAT_VERSION,
     );

@@ -1,5 +1,5 @@
 /**
- * **核准政策 `ask`／`never` 這顆旋鈕真的搬得動閘門**——[#437](https://github.com/DemianLi/nexus-agent/issues/437) 的驗收。
+ * **核准政策 `ask`／`never` 這顆旋鈕真的搬得動閘門**。
  *
  * 真的 `createNexusAgent`＋`createWireHandler`＋JSONL 落盤；旋鈕由組裝點的 `ApprovalPolicyController` 提供，
  * `approval-gate` 那一列把它接上日誌（`approvalGatePlugin`）。量：
@@ -11,7 +11,7 @@
  * 3. **拆旗標**：`never` 只管核准，`ask_user_question` 照常發中斷；「入口沒有人在」（`approvals.enabled: false`）仍讓提問拒絕。
  * 4. **日誌**：起始值與每次切換各一顆 `approval/policy`，淨變化為零不寫。
  *
- * 突變（量過，見 PR 內文）：閘門不讀來源（固定 ask）→ 1、2 紅；來源在組裝時取值 → 2 紅；提問讀政策來源 → 3 紅；
+ * 突變：閘門不讀來源（固定 ask）→ 1、2 紅；來源在組裝時取值 → 2 紅；提問讀政策來源 → 3 紅；
  * 控制器不寫事件 → 4 紅。
  */
 
@@ -249,7 +249,6 @@ describe('執行中切換，驗到第二輪', () => {
     await session.client.runStart('s1', '再來一次');
     await pullUntil(session, (s) => settled(4)(s.state));
 
-    // 第二輪：沒有再多一顆中斷，工具沒有再跑，回絕帶碼。
     expect(rootEvents(session, ['interrupt/raised'])).toHaveLength(interruptsAfterFirst);
     expect(ran).toEqual([GATED]);
     const results = rootEvents(session, ['tool/result']);
@@ -258,7 +257,6 @@ describe('執行中切換，驗到第二輪', () => {
       isError: true,
       error: { code: APPROVAL_POLICY_NEVER },
     });
-    // 日誌上：起始 ask、切換 never，各一顆，順序對。
     expect(rootEvents(session, ['approval/policy']).map((event) => event.data)).toEqual([
       { policy: 'ask' },
       { policy: 'never' },

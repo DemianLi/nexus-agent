@@ -1,7 +1,5 @@
 /**
- * 試組掉在 `requires` 的列，依賴的列回來之後不必重啟也能回來
- * （[#1426](https://github.com/DemianLi/nexus-agent/issues/1426)，驗收 A–E）：量的是產品路徑（`runServe` 加真的
- * wire client）。
+ * 試組掉在 `requires` 的列，依賴的列回來之後不必重啟也能回來：量的是產品路徑（`runServe` 加真的 wire client）。
  *
  * 量具：B（`dep-b`）提供一個能力、在紀錄裡有自己的一筆遷移 `insert`，所以寫入口關得掉也開得回；A（`dep-a`）靠
  * `--patch` 覆蓋層插進來、需要那個能力。**A 自己在紀錄裡沒有任何一筆**，所以 A 的宣告從頭到尾沒變。

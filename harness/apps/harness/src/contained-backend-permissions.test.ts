@@ -1,6 +1,5 @@
 /**
- * `ContainedFilesystemBackend.usePermissions`：經符號連結解開之後的位置，拿 `permissions` 規則再比一次
- * （[#2260](https://github.com/DemianLi/nexus-agent/issues/2260)）。
+ * `ContainedFilesystemBackend.usePermissions`：經符號連結解開之後的位置，拿 `permissions` 規則再比一次。
  *
  * 根裡有被擋的 `/secret/`，另有指向它的檔案連結與目錄連結。被擋的寫入都看磁碟：本尊的內容與連結都不動。
  */

@@ -56,8 +56,8 @@ export interface Target {
 }
 
 /**
- * #3029 點名要變成插件、但今天還是清單上的設定列的兩列（模型供應端；五顆 `@nexus/core/*` 已是 `@nexus/plugin-*`，由套件掃描涵蓋），
- * 清單依 `docs/design/base-scope-and-row-destinations.md`（#3382）。能力照樣從檔案讀。
+ * 要變成插件、但仍是清單上設定列的兩列（兩顆模型供應端；五顆 `@nexus/core/*` 已是 `@nexus/plugin-*`），
+ * 清單依 `docs/design/base-scope-and-row-destinations.md`。能力照樣從檔案讀。
  */
 export const ROW_TARGETS: Readonly<Record<string, string>> = {
   '#settings/live-model': 'harness/apps/harness/src/settings/live-model.ts',
@@ -483,7 +483,7 @@ function equivalentOf(key: string): string {
 /**
  * 這一項能力在組合模式有沒有。認不得的鍵一律算沒有。
  *
- * `thread.*` 的各項沒辦法在 `threadSource` 還不存在時量，照 #3466 的寫法判：葉子有 `tools.threadSource` 就逐項接上，
+ * `thread.*` 的各項沒辦法在 `threadSource` 還不存在時量，所以這樣判：葉子有 `tools.threadSource` 就逐項接上，
  * 唯 `gate` 與 `gateRules` 另看葉子的 `tools` 有沒有同名方法。
  */
 export function supplied(supply: Supply, key: string): boolean {

@@ -1,94 +1,67 @@
 /**
- * 攔截時刻的索引：**九個時刻裡，我們佔住的那四格分別是誰佔的、又比標準少了什麼。**
+ * 攔截時刻的索引：**九個時刻裡，我們佔住的那五格分別是誰佔的、又比標準少了什麼。**
  *
- * 圖是 [#190](https://github.com/DemianLi/nexus-agent/issues/190)，這一份是它的候選 3
- * （[#193](https://github.com/DemianLi/nexus-agent/issues/193)）。九格逐格的核對過程在
- * 那張圖上，**這裡不重複論證，只保留索引與那條防漂移的斷言**。
+ * 九格逐格的核對在攔截時刻那張圖上，**這裡不重複論證，只保留索引與那條防漂移的斷言**。
  *
  * ## 為什麼是這裡，而不是 `registry.ts` 的檔頭
  *
  * 最直覺的家是 `PluginRegistry` 的十九個欄位。**那是錯的軸**：第 2、6、7 格全擠在
  * `middleware` 一個欄位，第 3 格落在 `harness/apps/harness` 根本沒有欄位，而第 6／7 格的**位置**
  * 是 `fold.ts` 決定的、不由註冊順序決定——欄位這一軸連「排在第幾個」都表達不出來。
- * #190 記著同型的坑：grep `lifecycle` 找生命週期鉤子會落到關機 disposer 上。
+ * 同型的坑：grep `lifecycle` 找生命週期鉤子會落到關機 disposer 上。
  *
  * ## 判準：拿時刻名 grep 得不得到佔住它的人
  *
- * 開卡時量過，**五格佔住的只有一格半 grep 得到**，而 `tools/post-execute` 會把人帶到
+ * 沒有佔用者身上的 JSDoc 時，**五格佔住的只有一格半 grep 得到**（量過），而 `tools/post-execute` 會把人帶到
  * `repeat-reminder.ts`——那個檔案提到這個名字，是為了說「投遞掛在 `beforeModel`，
  * **不是** post-execute」。所以這一份的第一產物是**佔用者身上那幾行 JSDoc**，索引是閱讀面，
  * 下面那條斷言是絆索。
  *
- * **（2026-10-09 補，#1248）** 匯流排上有了 `tools/pre-execute`／`tools/execute`／`tools/post-execute`／`tools/result` 之後，
- * 這三個名字也會 grep 到 `harness/packages/nexus-core/src/tool-pipeline.ts`：那是**事件的生產者與宣告**，不是這一格的 middleware 佔用者，
- * 所以不列進 `occupants`；「現在由哪個事件佔住」另有一欄（`eventOccupant`）。
+ * 匯流排上的 `tools/pre-execute`／`tools/execute`／`tools/post-execute`／`tools/result` 這幾個名字也會 grep 到
+ * `harness/packages/nexus-core/src/tool-pipeline.ts`：那是**事件的生產者與宣告**，不是這一格的 middleware 佔用者，所以不列進 `occupants`；「現在由哪個事件佔住」另有一欄（`eventOccupant`）。
  *
  * ## 每一列三件事，不是一個判決
  *
- * #190 開圖時寫「每格收成 (a)/(b)/(c) 三選一」，兩張子卡答完發現**最有資訊量的兩格都是
- * (a) 與 (b) 同時成立**（第 2 格機制在、紀錄不在；第 7 格佔住了、位置點不到）。所以每列把
+ * 一格可以同時有權限面與紀錄面的缺口（例如第 2 格機制在、紀錄不在）。所以每列把
  * 缺口拆成 {@link InterceptionRow.permissionDelta}（權限差）與
- * {@link InterceptionRow.recordDelta}（紀錄差）——**只有一欄判決的索引寫不下那兩格**。
+ * {@link InterceptionRow.recordDelta}（紀錄差）——**只有一欄判決的索引寫不下這種格**。
  *
- * 第三欄 {@link InterceptionRow.frequencyDelta}（頻率差）是
- * [#218](https://github.com/DemianLi/nexus-agent/issues/218) 補的，來源是
- * [#215](https://github.com/DemianLi/nexus-agent/issues/215) 第 2 題量到的一件事：第 2 格的
+ * 第三欄 {@link InterceptionRow.frequencyDelta}（頻率差）記的是第 2 格量到的一件事：
  * **事件名對得上而節奏對不上**。它跟上面兩欄有一處**刻意的不對稱**——那兩欄的 `undefined`
  * ＝ 量過、對得上，頻率這一欄則是**必填**，沒量的寫 {@link UNMEASURED}。
- * **量過的只有第 2 格**：它 2026-09-12 起空了一段，2026-09-18 由 #388 的工作區指令基線重新佔住，
- * 頻率也在新佔用者身上重量過（見下面第 2 列）。其餘四列全是沒量，不是對得上。
+ * **量過的只有第 2 格**，在現在的佔用者身上量的（見下面第 2 列）。其餘四列全是沒量，不是對得上。
  *
- * ## 缺口帳：四筆，其中兩筆是同一個缺件
+ * ## 缺口帳
  *
- * 前三筆已經散在三個檔頭裡，沒有被漏掉，只是沒有被索引；第 4 筆的家是下面第 4 列自己與
- * https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/plugin-architecture-gap-survey.md §五第 7 條。**這一份只負責認帳，不決定要不要
- * 補**——「圖裡發生的事有沒有一條進日誌的路」是 #190 的候選 5，射程在那裡。
+ * 缺口各自寫在佔用者的檔頭與下面的列裡，這裡只索引。**這一份只負責認帳，不決定要不要補。**
  *
- * 1. ~~**第 7 格位置點不到**~~——**2026-09-13 由
- *    [#252](https://github.com/DemianLi/nexus-agent/issues/252) 收掉**：輸出校驗搬進 `@nexus/core`，
- *    由 fold 打底在每一個 plugin middleware 的內側，位置不再靠註冊順序。`MiddlewareRegistrationPoint`
- *    仍然只有 `prepend` 一根槓桿，但這一格已經沒有 plugin 要搶最內。
- * 2. **第 2 格終止原因記不下來**——`turn/*` 由入口點在**圖外**附加（`thread-pump.ts` 的
+ * 1. **第 2 格終止原因記不下來**——`turn/*` 由入口點在**圖外**附加（`thread-pump.ts` 的
  *    `#runOnce`、`cli.ts` 的 `runTurn`），所以 `jumpTo: 'end'` 跳掉的輪次在日誌上與正常
- *    跑完的長得一模一樣。
- * 3. ~~**第 9 格工具事件缺席**~~——**2026-09-12 由
- *    [#264](https://github.com/DemianLi/nexus-agent/issues/264) 補上**：`tool/call`／`tool/result`
- *    進了日誌，生產者是第 6 列的圍堵（圖裡的 middleware，不是入口點）。**第 9 格照舊沒有列**：
- *    我們這側讀 `tool/result` 的只有遙測協調器——它照單全收每一顆事件，不是為這一格掛的。`goal-driver.ts` 檔頭那條
- *    婉拒 #180 停損的理由跟著改寫了：量得到了，結論沒變。**（2026-10-09 補，#1248）** 匯流排上的 `tools/result`
- *    有了生產者（圍堵，在記日誌之前派發）。**（2026-10-09 補，#1286）** 它有了第一位監聽者：`@nexus/plugin-present` 的交付寫入。遙測協調器讀的仍是日誌事件，不是為這一格掛的；present 是這個事件上的**消費者**，
- *    不是缺口帳要記的東西，所以第 9 格仍不補列——要不要改成逐格填 `eventOccupant`
- *    留給事件契約草稿的後續。
- * 4. **第 4 格核准的審計事件**——每次 request 一對 `approval/asked` ＋
- *    `approval/decided`，#1029 起有（人那條由 pump 寫、不必問人的由閘門寫），逐條在第 4 列的紀錄差。
- *    這一條原本是「認帳不做」（[#220](https://github.com/DemianLi/nexus-agent/issues/220)），#1018 Q2 翻案。
- *
- * **第 2 與第 3 筆原本是同一個缺件**（圖裡發生的事沒有一條進日誌的路）。第 3 筆補上的方式是
- * **讓圖裡的 middleware 自己寫**（同 `model/usage`），不是補那條路——所以第 2 筆照舊開著：
- * `jumpTo: 'end'` 跳掉的輪次仍然只有圖外的入口點看得到結尾。第 4 筆與第 2 筆**只是同一個
- * 結構成因**（紀錄由入口點在圖外附加），**不是同一個缺件**——理由寫在第 4 列那一欄裡。
+ *    跑完的長得一模一樣。圖裡的事件由圖裡的 middleware 自己寫（同 `model/usage`、`tool/*`），
+ *    沒有一條把圖裡發生的事送進日誌的通路，所以這一筆開著。
+ * 2. **第 4 格核准的審計事件**——每次 request 一對 `approval/asked` ＋
+ *    `approval/decided`（人那條由 pump 寫、不必問人的由閘門寫），逐條在第 4 列的紀錄差；另見
+ *    https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/plugin-architecture-gap-survey.md §五第 7 條。
+ *    它與第 1 筆**只是同一個結構成因**（紀錄由入口點在圖外附加），**不是同一個缺件**——理由寫在第 4 列那一欄裡。
+ * 3. **第 9 格沒有列**：`tool/call`／`tool/result` 由第 6 列的圍堵寫進日誌（圖裡的 middleware，不是入口點），
+ *    匯流排上的 `tools/result` 也由圍堵在記日誌之前派發。讀它們的遙測協調器與 `@nexus/plugin-present` 的交付寫入是
+ *    **消費者**，不是為這一格掛的，不是缺口帳要記的東西。
  *
  * ## 沒有進索引的四格
  *
  * 第 1（`agent/session-start`）、5（`ctx.tools.guard()`）、8（`ToolDefinition.finalizeContent`）、
- * 9（`tools/result`）格沒有 middleware 佔用者（事件上的第一位監聽者見上面 #1286 的補註），所以索引裡沒有它們的列——**這一份索引的軸是「誰佔住」，
- * 空格沒有東西可指**。第 5 與第 8 格是 #190 的候選 4，第 9 格見上面的缺口帳。
+ * 9（`tools/result`）格沒有 middleware 佔用者，所以索引裡沒有它們的列——**這一份索引的軸是「誰佔住」，
+ * 空格沒有東西可指**。第 9 格見上面的缺口帳。
  *
- * **第 2 格空過一段，2026-09-18 又有佔用者了。** 它原本的佔用者是 plan-mode 的
- * `beforeAgent`——「`/plan` 選好的模式在下一次 agent 呼叫開頭交成 state update」。[#251](https://github.com/DemianLi/nexus-agent/issues/251)
- * 的第二刀把計劃模式搬進會話日誌、`/plan` 當場寫進去，那一格 pending intent 跟著收掉，
- * `beforeAgent` 就沒了；[#388](https://github.com/DemianLi/nexus-agent/issues/388) 的工作區指令
- * 基線又長出一個，**所以第 2 列是重建的，不是搬回來的**——三件事逐件重判：
+ * **第 2 列**三件事逐件判：
  *
- * - **攔截那半**（`jumpTo: 'end'`）：基座做得到（#192 實測，裸基座與我們的組裝一致，模型呼叫
+ * - **攔截那半**（`jumpTo: 'end'`）：基座做得到（實測，裸基座與我們的組裝一致，模型呼叫
  *   次數 0、無模型可見訊息），鉤子要寫成 `{ hook, canJumpTo: ['end'] }` 才裝得上 router，
- *   而產品程式碼零使用——**它從來就沒有佔用者**，新的這一個也不用它（基線只注入，不攔截）。
- *   所以它照舊不算在這一列的佔用上，只寫進權限差。
- * - **紀錄差**（終止原因記不下來）：不看佔用者，照舊是上面缺口帳的第 2 筆。
- * - **頻率差**：**2026-09-18 重量過，不是照抄** —— 見下面第 2 列。舊那一筆量的是 plan-mode 那個
- *   `beforeAgent` 的節奏；新的佔用者節奏相同（每次 agent 呼叫一次），但這次是**在新佔用者身上量的**
- *   （`agent-instructions.test.ts` 的兩輪那條、`probe` 的三組 super-step 對照）。`beforeModel` 仍然是
- *   圖裡每步一格的節點（`repeat-reminder.ts` 掛在上面），但它不是 pre-step 注入。
+ *   而產品程式碼零使用——佔用者都不用它（只注入，不攔截）。
+ *   所以它不算在這一列的佔用上，只寫進權限差。
+ * - **紀錄差**（終止原因記不下來）：不看佔用者，是上面缺口帳的第 1 筆。
+ * - **頻率差**：在現在的佔用者身上量的（`agent-instructions.test.ts` 的兩輪那條、`probe` 的三組 super-step 對照），
+ *   見下面第 2 列。`beforeModel` 仍然是圖裡每步一格的節點（`repeat-reminder.ts` 掛在上面），但它不是 pre-step 注入。
  *
  * **九格之外的縫也沒有列。** 規矩是一句話：**軸就是那九格，九格之外的東西只能掛在有關係的那一列上，不另開列。**
  */
@@ -113,21 +86,18 @@ const UNMEASURED = '（未量）';
 /**
  * 「這一格現在**沒有**由任何事件佔住」——見 {@link InterceptionRow.eventOccupant}。
  *
- * 事件匯流排在 S0 落地（[#1217](https://github.com/DemianLi/nexus-agent/issues/1217)）。**這是 [#190](https://github.com/DemianLi/nexus-agent/issues/190)
- * 偏離登記「推翻」的那一刀**：登記的前提（基礎建設表達不出事件匯流排）不再成立，這份索引從此多一個軸，逐格往下填。
- *
- * S1a（[#1248](https://github.com/DemianLi/nexus-agent/issues/1248)）落了工具四事件，**填的只有派發點真的在這一格的**：
- * 第 6 格（`tools/execute`）與第 7 格（`tools/post-execute`）。**第 4 格（`tools/pre-execute`）仍是「尚無」**——事件宣告了、
- * 也有生產者，但這一格的佔用者是核准（`approval.ts`），它還在自己的 middleware 與 `approvals` 註冊點上、沒有搬（demian 2026-10-09），
+ * **只填派發點真的在這一格的事件**：
+ * 第 6 格（`tools/execute`）與第 7 格（`tools/post-execute`）。**第 4 格（`tools/pre-execute`）是「尚無」**——事件宣告了、
+ * 也有生產者，但這一格的佔用者是核准（`approval.ts`），它在自己的 middleware 與 `approvals` 註冊點上、沒有搬，
  * 填了就是說核准已經在匯流排上。其餘各格沒有生產者，一律「尚無」。
  */
 const NO_EVENT = '（尚無）';
 
 interface InterceptionRow {
-  /** #190 那張表的格號。 */
+  /** 攔截時刻那張表的格號。 */
   readonly cell: number;
   /**
-   * **現在由哪個事件佔住這一格**（#1217 起）：事件表上的事件名，或 {@link NO_EVENT}。
+   * **現在由哪個事件佔住這一格**：事件表上的事件名，或 {@link NO_EVENT}。
    *
    * 必填，而且填的名字必須真的宣告在事件表上（見下面「事件佔用」那條斷言）——**不替沒有生產者的格子寫上一個預期的事件名**。
    * 一格可以同時有 middleware 佔用者與事件：遷移途中兩者並存（草稿 §五的絞殺式），事件那一側才是終點。
@@ -159,10 +129,7 @@ interface InterceptionRow {
   readonly frequencyDelta: string;
 }
 
-/**
- * 五條。**#190 九格核完時 (a) 是五格**，第 2 格 2026-09-12 起空了一段、2026-09-18 由 #388
- * 重新佔住（見檔頭）；沒有佔用者的四格不在這裡。
- */
+/** 五條；沒有佔用者的四格不在這裡。 */
 const INDEX: readonly InterceptionRow[] = [
   {
     cell: 2,
@@ -170,14 +137,14 @@ const INDEX: readonly InterceptionRow[] = [
     moment: 'agent/pre-step',
     permission: '讀／改這一步要送出的訊息批次，可 `jumpTo: "end"` 收掉這一輪',
     occupants: [
-      // 注入那半的**消費者**（#1474 起它遷上樹，只經 `@nexus/agent-loop` 的 `preStep` 登記 listener，自己沒有 `beforeAgent`）。
+      // 注入那半的**消費者**（只經 `@nexus/agent-loop` 的 `preStep` 登記 listener，自己沒有 `beforeAgent`）。
       'harness/packages/nexus-plugin-agent-instructions/src/index.ts',
-      // 第二位消費者（#1625）：時間讀數，同一個接縫、同一顆宿主 middleware 當載體。
+      // 第二位消費者：時間讀數，同一個接縫、同一顆宿主 middleware 當載體。
       'harness/packages/nexus-plugin-time-context/src/index.ts',
-      // 注入那半的**載體**：宿主為每一位 listener 建的那顆 `beforeAgent` middleware（#1474）。
+      // 注入那半的**載體**：宿主為每一位 listener 建的那顆 `beforeAgent` middleware。
       'harness/apps/harness/src/pre-step-middleware.ts',
-      // 邊界提交（#652）：`exit_plan_mode` 同意之後的待關在下一步請求組起來之前交出去。plan-mode 經 `thread.on('agent/pre-step')`
-      // 自己聽那一步（#2358），不是 `beforeAgent`，見下面 `PRE_STEP_OTHER_CARRIERS`。
+      // 邊界提交：`exit_plan_mode` 同意之後的待關在下一步請求組起來之前交出去。plan-mode 經 `thread.on('agent/pre-step')`
+      // 自己聽那一步，不是 `beforeAgent`，見下面 `PRE_STEP_OTHER_CARRIERS`。
       'harness/packages/nexus-plugin-plan-mode/src/index.ts',
       // 那一步在 `langgraph` 下的載體：core 在 `wrapModelCall` 頭上派 `agent/pre-step` 的轉接格（native 由迴圈自己派）。
       'harness/packages/nexus-core/src/pre-step-adapter.ts',
@@ -261,13 +228,13 @@ const INDEX: readonly InterceptionRow[] = [
       'harness/packages/nexus-core/src/invalid-tool-args.ts',
       'harness/packages/nexus-core/src/turn-cancel.ts',
       'harness/packages/nexus-core/src/output-schema.ts',
-      // 檔案工具的失敗標成錯誤（#293）：我們在 `tools/execute` 內層換狀態。
+      // 檔案工具的失敗標成錯誤：我們在 `tools/execute` 內層換狀態。
       'harness/packages/nexus-core/src/fs-tool-errors.ts',
-      // 耐久檢查點（#599）：`session-checkpoint-policy` 掛在這一格，呼叫動手之前排空（root 與子代理）。
+      // 耐久檢查點：`session-checkpoint-policy` 掛在這一格，呼叫動手之前排空（root 與子代理）。
       'harness/packages/nexus-core/src/session-checkpoint-policy.ts',
-      // 讀檔結果最後補上讀到哪（#594）：我們在 `tools/execute` 外側補。
+      // 讀檔結果最後補上讀到哪：我們在 `tools/execute` 外側補。
       'harness/packages/nexus-core/src/read-continuation.ts',
-      // 子代理撞到輸出上限（#433）：我們貼著本體換掉結果。
+      // 子代理撞到輸出上限：我們貼著本體換掉結果。
       'harness/packages/nexus-core/src/max-tokens.ts',
     ],
     permissionDelta:
@@ -302,13 +269,10 @@ const EXPECTED_SITES = 17;
 /**
  * 第 2 列的承重事實：全樹的產品程式碼裡，`beforeAgent:` 的實作**恰好就是這一列列出的那些**。
  *
- * **這條翻過兩次面。** 它原本釘的是「第 2 列的佔用者是 `beforeAgent` 形狀」（頻率差靠它
- * 撐著）；[#251](https://github.com/DemianLi/nexus-agent/issues/251) 的第二刀拿掉了那個佔用者，
- * 它翻成「一個都沒有」；[#388](https://github.com/DemianLi/nexus-agent/issues/388) 又長出一個，
- * 它翻回「恰好是這幾個」。**兩個方向都會紅**：多一個沒進索引的佔用者會紅（該重量頻率差、
+ * **兩個方向都會紅**：多一個沒進索引的佔用者會紅（該重量頻率差、
  * 重判權限差，上一個佔用者的那一筆不能照抄），少一個也會紅（第 2 列該搬出索引）。
  *
- * `beforeModel`、`wrapModelCall` 不算：它們是別的節點，第 2 格當年就判過它們不是 pre-step
+ * `beforeModel`、`wrapModelCall` 不算：它們是別的節點，第 2 格判過它們不是 pre-step
  * 注入。掃的範圍同門 B 那條（`session-resume-doors.test.ts`）：只掃產品原始碼，測試與 fixture 排除。
  *
  * **例外明著列**：第 2 列裡不是靠 `beforeAgent` 佔住的那幾個，見 {@link PRE_STEP_OTHER_CARRIERS}。
@@ -318,19 +282,19 @@ const PRE_STEP_ROOTS = ['harness/apps/harness/src', 'harness/packages'] as const
 /**
  * 第 2 列裡**載體不是 `beforeAgent`** 的佔用者，下面那條掃描不找它們。
  *
- * plan-mode 佔的是 pre-step 的**邊界提交**那半（#652）：待關在下一步之前交出去，它經 `thread.on('agent/pre-step')` 聽那一步（#2358）；
+ * plan-mode 佔的是 pre-step 的**邊界提交**那半：待關在下一步之前交出去，它經 `thread.on('agent/pre-step')` 聽那一步；
  * `langgraph` 下派那一步的是 core 的轉接格，載體是 `wrapModelCall`——那是每次模型呼叫都跑的包裹，不是注入，也不是圖節點。列在這裡而不是
  * 讓掃描放寬，是因為放寬成「`wrapModelCall` 也算」會把十幾個與 pre-step 無關的 `wrapModelCall` 一起掃進來。
  *
- * agent-instructions（#1474）是**消費者**：它經 `@nexus/agent-loop` 登記 listener、自己不碰 `beforeAgent`，載體是宿主的
+ * agent-instructions 是**消費者**：它經 `@nexus/agent-loop` 登記 listener、自己不碰 `beforeAgent`，載體是宿主的
  * `harness/apps/harness/src/pre-step-middleware.ts`（那個在掃描裡找得到，所以不在這張例外名單上）。
  */
 const PRE_STEP_OTHER_CARRIERS: readonly string[] = [
   'harness/packages/nexus-plugin-plan-mode/src/index.ts',
   'harness/packages/nexus-core/src/pre-step-adapter.ts',
-  // agent-instructions 是 `preStep` 的消費者：它登記 listener，載體是宿主的 `pre-step-middleware.ts`（#1474）。
+  // agent-instructions 是 `preStep` 的消費者：它登記 listener，載體是宿主的 `pre-step-middleware.ts`。
   'harness/packages/nexus-plugin-agent-instructions/src/index.ts',
-  // time-context（#1625）同上：第二位 `preStep` 消費者。
+  // time-context 同上：第二位 `preStep` 消費者。
   'harness/packages/nexus-plugin-time-context/src/index.ts',
 ];
 
@@ -340,13 +304,11 @@ const PRE_STEP_OTHER_CARRIERS: readonly string[] = [
  * `patch-tool-calls.ts`（補懸空的工具呼叫，接縫 6）：載體是 `beforeAgent`，卻不是 `agent/pre-step`
  * 的佔用者——它**修復歷史**（整串訊息換掉），不注入內容、不提交待辦。
  *
- * 它從基座時代就是 `beforeAgent` 載體，只是住在 `node_modules`，這一條掃描看不到；搬進我們的樹才現形。
- *
- * `skills-middleware.ts`（[#440](https://github.com/DemianLi/nexus-agent/issues/440)）：包基座的 skills middleware，
+ * `skills-middleware.ts`：包基座的 skills middleware，
  * `beforeAgent` 只是把基座那顆的「掃一次 skill 目錄」轉過去、並在掃到空的之後不再轉。它**不注入、不提交待辦**
- * （注入發生在 `wrapModelCall`，而且空的時候連那個也放行），所以不佔 pre-step。同樣是基座時代就有、搬進樹才現形。
+ * （注入發生在 `wrapModelCall`，而且空的時候連那個也放行），所以不佔 pre-step。
  *
- * `memory-middleware.ts`（[#2414](https://github.com/DemianLi/nexus-agent/issues/2414)）：包基座的記憶 middleware，`beforeAgent` 只是把基座
+ * `memory-middleware.ts`：包基座的記憶 middleware，`beforeAgent` 只是把基座
  * 那顆的「讀一次記憶檔」轉過去、記下讀到的。注入發生在 `wrapModelCall`，所以同樣不佔 pre-step。
  */
 const PRE_STEP_NOT_OCCUPANTS: readonly string[] = [
@@ -375,13 +337,11 @@ function productSources(dir: string): string[] {
 /**
  * 第 4 列紀錄差的**承重事實**，兩半：
  *
- * 1. **有**：`approval/asked`、`approval/decided` 兩顆事件種類都宣告了（#1029）。這是翻面後的樣子——原本寫的是
- *    「完全沒有任何 `approval/` 開頭的名字」，它在那兩顆落地的那天紅了，紅的地方正是要重寫的那一欄。
- * 2. **有**：`approval/policy`（#437）。翻面後的樣子——原本這一條寫「還沒有」，它在這顆落地的那天紅了，
- *    紅的地方正是要重寫的那一句。
+ * 1. **有**：`approval/asked`、`approval/decided` 兩顆事件種類都宣告了。
+ * 2. **有**：`approval/policy`。
  *
  * 掃的是種類的**寫法**（聯集的 `| 'approval/…'`，或映射／宣告合併裡的 `'approval/…':` 鍵）而不是整個檔案，
- * 所以散文裡提到事件名不會誤觸。**掃的範圍不只 `session-log.ts`**（#679）：擁有者套件可以用
+ * 所以散文裡提到事件名不會誤觸。**掃的範圍不只 `session-log.ts`**：擁有者套件可以用
  * `declare module '@nexus/core'` 把自己的事件種類補進 `SessionEventMap`（見 {@link declaredEventKeyBlocks}）。
  *
  * **它釘不住那一欄的其餘部分**：生產者在不在圖外、人那條路由誰寫，都要自己讀。這是這份索引每一條斷言共同的限制，見檔頭。

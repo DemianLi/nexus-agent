@@ -1,9 +1,7 @@
 /**
  * 線的 server 端：一個 `(Request) => Response` 的 handler。
  *
- * **不綁 port 是刻意的。** 這一整條線在測試裡跑得完
- * ——零 port、零網路、零憑證，而 CI 上沒有任何服務憑證
- * （[#31](https://github.com/DemianLi/nexus-agent/issues/31)），測試必須自足。
+ * **不綁 port 是刻意的。** 這一整條線在測試裡跑得完——零 port、零網路、零憑證，而 CI 上沒有任何服務憑證，測試必須自足。
  *
  * 錯誤分兩層：
  *
@@ -15,12 +13,11 @@
  * preflight，只收 `application/json` 等於逼出一個這個 server 從不回答的 preflight。
  *
  * **它擋得住跨站，擋不住 DNS rebinding**——被 rebinding 的頁面在瀏覽器眼裡是同源，preflight
- * 根本不發。那一條由排在它前面的 403 擋，判準見 [`request-trust.ts`](./request-trust.ts)
- * （[#387](https://github.com/DemianLi/nexus-agent/issues/387)）。
+ * 根本不發。那一條由排在它前面的 403 擋，判準見 [`request-trust.ts`](./request-trust.ts)。
  *
  * **圍欄不建立身分**：curl 帶一個 loopback 的 `Host` 就過得去。緊接在它後面的 401 才是身分——
  * 瀏覽器會話 cookie（先 403、再 401，都在路徑判斷之前），
- * 見 [`browser-auth.ts`](./browser-auth.ts)（[#424](https://github.com/DemianLi/nexus-agent/issues/424)）。
+ * 見 [`browser-auth.ts`](./browser-auth.ts)。
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -267,13 +264,13 @@ import type { ThreadDeletionErrorCode } from './thread-deletion.js';
 export interface ThreadAgent {
   readonly agent: PumpAgent;
   /**
-   * 這個 agent 的圖裡掛沒掛插話的載體（[#710](https://github.com/DemianLi/nexus-agent/issues/710)，`createNexusAgent`
+   * 這個 agent 的圖裡掛沒掛插話的載體（`createNexusAgent`
    * 回的那一格）。**省略即沒掛**：那時插話退成排隊、`queue.update` 的 `steer` 回 `steer_unavailable`，不會放進一條沒人領的
    * `next-step`。
    */
   readonly stepInbox?: boolean;
   /**
-   * 這條 thread 自己的外溢存檔服務（[#1553](https://github.com/DemianLi/nexus-agent/issues/1553) N0948，`createNexusAgent` 回的那一格），選配。
+   * 這條 thread 自己的外溢存檔服務（`createNexusAgent` 回的那一格），選配。
    * 引用別的會話被截斷時，pump 把全文存進這裡、模型拿到讀得回的位址。**省略即沒有地方存**（沒開會話日誌、手搭的組裝），
    * 說明裡寫 `storage-not-configured`；產品路徑（`serve-run.ts`）有會話日誌時一律交。
    */
@@ -282,72 +279,71 @@ export interface ThreadAgent {
    * 這個 thread 打得出哪些斜線命令。**必填**，理由同 `dispose`：忘記它的代價看不見。
    *
    * 給 `undefined` 一個預設值的話，組裝點漏傳就是一份空清單——瀏覽器那端看到的是
-   * 「這裡沒有命令」，跟「真的沒註冊任何命令」一模一樣，而且沒有任何錯誤訊息
-   * （[#123](https://github.com/DemianLi/nexus-agent/issues/123)）。
+   * 「這裡沒有命令」，跟「真的沒註冊任何命令」一模一樣，而且沒有任何錯誤訊息。
    *
    * **只讀 `find` 與 `list`**：這條線不註冊任何東西。
    */
   readonly commands: Pick<CommandRegistrationPoint, 'find' | 'list'>;
   /**
-   * 這個 thread 掛了哪些會話投影（[#1026](https://github.com/DemianLi/nexus-agent/issues/1026)），選配。**省略即沒有投影**——
+   * 這個 thread 掛了哪些會話投影，選配。**省略即沒有投影**——
    * 手搭的測試組裝不必管；產品路徑（`serve-run.ts`）一律交，由 `projection-wire.test.ts` 的端到端驗收看著。
    * **只讀 `list`**：這條線不註冊任何東西。
    */
   readonly projections?: Pick<ProjectionRegistrationPoint, 'list'>;
   /**
-   * 評分與評語的規則（[#278](https://github.com/DemianLi/nexus-agent/issues/278)），選配。
+   * 評分與評語的規則，選配。
    * 沒掛 `@nexus/plugin-feedback` 的組裝就沒有，那時四個回饋 method 回 `not_supported`。
    */
   readonly feedback?: FeedbackService;
   /**
-   * 每一輪改動檔案的摘要與比較（[#443](https://github.com/DemianLi/nexus-agent/issues/443)），選配。
+   * 每一輪改動檔案的摘要與比較，選配。
    * 沒給 `--workspace` 的組裝就沒有，那時兩條 `changes` 路由一律 404——同「這台 server 不服務這份摘要」。
    */
   readonly workspaceChanges?: WorkspaceChanges;
   /**
-   * 權限組合的目錄（[#437](https://github.com/DemianLi/nexus-agent/issues/437)），選配。沒有圍堵（沒給 `--workspace`）或
+   * 權限組合的目錄，選配。沒有圍堵（沒給 `--workspace`）或
    * `permission-presets` 那一列沒掛的組裝就沒有，那時 `permission.catalog` 回 `not_supported`、`permissions` 投影缺席。
    */
   readonly permissionPresets?: { catalog(): PermissionCatalog };
   /**
-   * 使用者可以點名派的子代理（[#328](https://github.com/DemianLi/nexus-agent/issues/328) 第 2 項），選配：`task` 實際收的那份（`createNexusAgent` 的 `subagentKinds`）。
+   * 使用者可以點名派的子代理，選配：`task` 實際收的那份（`createNexusAgent` 的 `subagentKinds`）。
    * **缺席就是這個組裝沒有清單**（手搭的組裝）：`subagent.list` 回 `not_supported`，`run.start` 帶 `mention` 也一樣。
    */
   readonly subagentKinds?: readonly SubagentKind[];
   /**
-   * root 的模型手上的委派工具（[#2649](https://github.com/DemianLi/nexus-agent/issues/2649)），選配：`run.start` 收下點名時蓋進
+   * root 的模型手上的委派工具，選配：`run.start` 收下點名時蓋進
    * `mention.tool`，提示照它組字。有 {@link subagentKinds} 卻缺席（手搭的組裝）時不蓋，提示照 `task` 的字。
    */
   readonly delegationTool?: DelegationToolName;
   /**
-   * 這條 thread 照哪一份設定檔組的（[#2367](https://github.com/DemianLi/nexus-agent/issues/2367)），選配，省略即 `full`。
+   * 這條 thread 照哪一份設定檔組的，選配，省略即 `full`。
    * `embed` 的 thread 沒有斜線命令、不能點名子代理；嵌入連線只准碰 `embed` 的 thread。
    */
   readonly profile?: ThreadProfile;
   /**
-   * 這條嵌入版 thread 的擁有者（[#2370](https://github.com/DemianLi/nexus-agent/issues/2370)），選配：落盤的照 header，新的照開它的嵌入身分。
+   * 這條嵌入版 thread 的擁有者，選配：落盤的照 header，新的照開它的嵌入身分。
    * **缺席就是沒有擁有者**：嵌入身分打不開，主機擁有者照開。
    */
   readonly owner?: EmbedThreadOwner;
   /**
-   * 這條 thread 的宿主頁工具插槽（[#2374](https://github.com/DemianLi/nexus-agent/issues/2374)，`createNexusAgent` 回的那一格），選配。
+   * 這條 thread 的宿主頁工具插槽（`createNexusAgent` 回的那一格），選配。
    * **缺席就是不收宿主頁工具**：`run.start` 帶 `host_tools` 回 `not_supported`。只有嵌入版的組裝有。
    */
   readonly hostTools?: HostToolsSlot;
   /**
-   * 這條 thread 用 `/名字` 叫得出的技能（[#1574](https://github.com/DemianLi/nexus-agent/issues/1574) N0929，`skill-catalog-wire.ts`），選配。
+   * 這條 thread 用 `/名字` 叫得出的技能（`skill-catalog-wire.ts`），選配。
    * **缺席就是這個組裝沒有技能清單**（手搭的組裝），`skill.list` 回 `not_supported`；產品路徑（`serve-run.ts`）一律交，沒掛 `skills` 那一列時
    * 由它自己回 `undefined`，同樣是 `not_supported`。
    */
   readonly skillCatalog?: SkillCatalog;
   /**
-   * 每會話模型選擇（[#723](https://github.com/DemianLi/nexus-agent/issues/723)），選配。沒帶 `--live`（假模型沒有型錄）的組裝就沒有，
+   * 每會話模型選擇，選配。沒帶 `--live`（假模型沒有型錄）的組裝就沒有，
    * 那時 `model.catalog`／`model.select` 回 `not_supported`，web 據這個碼把模型座藏起來。
    */
   readonly modelSelection?: ThreadModelSelection;
   dispose(): Promise<void>;
   /**
-   * 把這個 thread 的**每一份**會話日誌接上遙測與參與者，**必填**（[#668](https://github.com/DemianLi/nexus-agent/issues/668)）。
+   * 把這個 thread 的**每一份**會話日誌接上遙測與參與者，**必填**。
    *
    * 兩件事是一個口，答案都來自 `createCliAgent`（掛了什麼 plugin 決定有沒有遙測後端、有沒有參與者），
    * 而且**一律要接**：做成選配的話，`serve.ts` 少轉交了不報錯，後果是 web 上每條 thread 的參與者整個消失、
@@ -364,10 +360,9 @@ export interface ThreadAgent {
    * 把這個 thread 的**每一份**會話日誌接上落盤，選配。
    *
    * **這一條與上面那個口不同層**：那兩件事的答案來自 `createCliAgent`（掛了什麼 plugin
-   * 決定有沒有遙測後端、有沒有參與者），而落盤是**一台 server 一份**的答案
-   * ——開不開由清單上 `session-persistence` 那一列講（#612，`runServe` 起動期解一次），寫去哪裡
+   * 決定有沒有遙測後端、有沒有參與者），而落盤是**一台 server 一份**的答案——開不開由清單上 `session-persistence` 那一列講（`runServe` 起動期解一次），寫去哪裡
    * 由**呼叫方式**講（`serve-run.ts` 的日誌根：`--session-log`，沒給就是 harness home 底下的
-   * `sessions`，#444）。所以組裝點是 `runServe` 自己的閉包，不是 `createCliAgent` 的回傳值。
+   * `sessions`）。所以組裝點是 `runServe` 自己的閉包，不是 `createCliAgent` 的回傳值。
    *
    * **選配**：`serve` 只在清單把那一列關掉時不給；另外就是這個 handler 的其他組裝（wire 測試那些手搭的）。
    *
@@ -380,21 +375,21 @@ export interface ThreadAgent {
    *
    * @param sessions - 這個 thread 的會話註冊表。
    * @returns 收掉這次接線的方法（`dispose` 會排空並關檔；`abandon` 不排空、只關檔，給還沒發佈就組裝失敗的分叉子 thread，
-   *   #1580，沒給的照 `dispose` 收），或沒開落盤時的 `undefined`。
+   *   沒給的照 `dispose` 收），或沒開落盤時的 `undefined`。
    */
   attachPersistence?(sessions: SessionRegistry):
     | {
         flush(): Promise<void>;
-        /** 只排還沒過耐久屏障的那幾份（core `attachSessionPersistence` 的 `flushPending`，#2689）。 */
+        /** 只排還沒過耐久屏障的那幾份（core `attachSessionPersistence` 的 `flushPending`）。 */
         flushPending?(): Promise<void>;
         dispose(): Promise<void>;
         abandon?(): Promise<void>;
-        /** root 那一份檔的 header（core `attachSessionPersistence` 的 `rootHeader`，#1599）：搜尋拿它跟盤上那份比。 */
+        /** root 那一份檔的 header（core `attachSessionPersistence` 的 `rootHeader`）：搜尋拿它跟盤上那份比。 */
         rootHeader?(): StoredSessionHeader | undefined;
       }
     | undefined;
   /**
-   * 把 LLM 標題接到這條 thread 的 root 日誌上（[#650](https://github.com/DemianLi/nexus-agent/issues/650)），選配。
+   * 把 LLM 標題接到這條 thread 的 root 日誌上，選配。
    * 沒帶 `--live`、或清單把 `thread-title-llm` 那一列關掉，`createCliAgent` 就不給，那時只有退回標題。
    *
    * 它跟其他四條一樣住在組裝點：模型與設定是 `createCliAgent` 那一次組裝的，日誌是 pump 建的。
@@ -410,7 +405,7 @@ export interface ThreadAgent {
    *
    * @param log - 讀這條 thread 的 root 日誌。
    * @param flush - 排隊前的耐久檢查點。
-   * @param waitForChildren - 等背景子代理停下來（#1575）；同樣延後綁（背景 host 由 `attachSessions` 之後才拿到），沒有背景 host 時回 `false`。
+   * @param waitForChildren - 等背景子代理停下來；同樣延後綁（背景 host 由 `attachSessions` 之後才拿到），沒有背景 host 時回 `false`。
    * @returns 排程器那一側。
    */
   goalDriver?(
@@ -419,7 +414,7 @@ export interface ThreadAgent {
     waitForChildren?: (signal?: AbortSignal) => Promise<boolean>,
   ): GoalDriverPort;
   /**
-   * 人改目標的把手（`goal.pause`，[#1516](https://github.com/DemianLi/nexus-agent/issues/1516)）：讀目前的目標、暫停它。
+   * 人改目標的把手（`goal.pause`）：讀目前的目標、暫停它。
    *
    * **跟續行排程器無關**——`--no-goal-driver` 的組裝也給（只要有 goal 域）。暫停不經 `goal-round-driver`。所以 `goal.pause` 與 `/goal pause` 打到同一個服務。
    * 缺席＝這個組裝沒有 goal 域（`goal.pause` 回 `not_supported`）。
@@ -428,17 +423,15 @@ export interface ThreadAgent {
    */
   goalControl?(log: () => SessionLog): Pick<GoalDriverPort, 'goal' | 'pause'>;
   /**
-   * root 日誌的 seed：這條 thread 以前寫過、這一次從會話根接回來時，上一個行程留下的事件
-   * （[#251](https://github.com/DemianLi/nexus-agent/issues/251) 的門 A）。省略即一份新日誌。
+   * root 日誌的 seed：這條 thread 以前寫過、這一次從會話根接回來時，上一個行程留下的事件。省略即一份新日誌。
    *
    * 它交給 {@link ThreadPump}，因為註冊表是 pump 建的；落盤那一側（往原檔續寫、只寫還沒存的
    * 後綴）歸 {@link attachPersistence}，由組裝點自己記著。
    */
   readonly rootSeed?: readonly SessionEvent[];
   /**
-   * 這一次組裝的工作區根，**沒給 `--workspace` 就是 `undefined`**
-   * （[#452](https://github.com/DemianLi/nexus-agent/issues/452)）。serve 上這是**這條 thread 的可寫根**（私有根，
-   * [#1775](https://github.com/DemianLi/nexus-agent/issues/1775)；舊 thread 才是 `--workspace`），落盤關掉時是 `undefined`。
+   * 這一次組裝的工作區根，**沒給 `--workspace` 就是 `undefined`**。serve 上這是**這條 thread 的可寫根**（私有根，
+   * 舊 thread 才是 `--workspace`），落盤關掉時是 `undefined`。
    *
    * 兩支交付讀檔方法拿它當錨。**由組裝點交出來，不是這裡算的**——算它的是
    * `createCliAgent`，而呼叫端不准再寫一次 `resolve(cwd, ...)`（見 `cli.ts` 的
@@ -446,8 +439,7 @@ export interface ThreadAgent {
    */
   readonly workspaceRoot?: string;
   /**
-   * **接回來那份日誌的 header 記的工作區根**，沒續接、或那份 header 沒記那一格就是 `undefined`
-   * （[#519](https://github.com/DemianLi/nexus-agent/issues/519)）。
+   * **接回來那份日誌的 header 記的工作區根**，沒續接、或那份 header 沒記那一格就是 `undefined`。
    *
    * 它跟 {@link workspaceRoot} 是兩個來源：這一格來自磁碟上的 header，那一格來自這一次的
    * 可寫根。**兩個都有值的時候它們一定相等**——續接守衛在續接那一刻就擋下了不等的情形
@@ -462,7 +454,7 @@ export interface ThreadAgent {
 }
 
 /**
- * 分叉出來的子 thread 要從什麼長出來（[#1580](https://github.com/DemianLi/nexus-agent/issues/1580) 刀 2），交給 {@link WireHandlerOptions.createAgent}。
+ * 分叉出來的子 thread 要從什麼長出來，交給 {@link WireHandlerOptions.createAgent}。
  *
  * 交給 {@link WireHandlerOptions.createAgent} 的有兩樣：seed（`buildForkSeed` 的結果），
  * 與來源的 header（新 header 的 `cwd` 與根照抄它、`parentSession` 指向它）。**這裡不寫檔**：落盤照常延遲到第一次 flush 才實體化，
@@ -471,7 +463,7 @@ export interface ThreadAgent {
 export interface ThreadForkSeed {
   /** 來源 thread 冷讀回來的 header。 */
   readonly sourceHeader: StoredSessionHeader;
-  /** 子 thread 的 root 日誌從這一份開始：來源到切點的前綴、inherited 標記，再加清空佇列的 `inbox/spliced`（Q2 (a)）。 */
+  /** 子 thread 的 root 日誌從這一份開始：來源到切點的前綴、inherited 標記，再加清空佇列的 `inbox/spliced`。 */
   readonly seed: readonly SessionEvent[];
 }
 
@@ -482,7 +474,7 @@ export interface WireHandlerOptions {
    */
   readonly releaseIdleWaitMs?: number;
   /**
-   * 刪除會話的閘門（[#2957](https://github.com/DemianLi/nexus-agent/issues/2957)）：這條 thread 正在刪或已刪就回原因。
+   * 刪除會話的閘門：這條 thread 正在刪或已刪就回原因。
    * 組裝之前（等完收尾之後也一樣）查一次，觀察（{@link observeThread}）也查。沒給就不擋。
    */
   readonly deletionGate?: {
@@ -491,7 +483,7 @@ export interface WireHandlerOptions {
     hiddenIds?(): Promise<ReadonlySet<string>>;
   };
   /**
-   * 刪除、復原與已刪除清單的入口（[#2957](https://github.com/DemianLi/nexus-agent/issues/2957)），由 `serve-run.ts` 接到
+   * 刪除、復原與已刪除清單的入口，由 `serve-run.ts` 接到
    * `ThreadDeletions`（已綁本專案格）。失敗照 `ThreadDeletionError` 的代碼翻成協定碼。缺席＝沒接落盤，回 `not_supported`。
    * 刪除的 `actor` 是發請求的身分（`wire-principal.ts`），寫進意圖與日誌。
    */
@@ -506,9 +498,9 @@ export interface WireHandlerOptions {
   /**
    * 一個 thread 一個 agent。第一次碰到這個 thread 時呼叫。
    *
-   * @param fork - 這條是剛分叉出來的子 thread（`thread.fork`，#1580）：不讀磁碟，從這一份 seed 組裝，其餘照續接那條路。
+   * @param fork - 這條是剛分叉出來的子 thread（`thread.fork`）：不讀磁碟，從這一份 seed 組裝，其餘照續接那條路。
    * @param profile - 這條 thread 要是新的，照它組；已經落盤的照 header，分叉的照來源，不看它。
-   * @param owner - 這條 thread 要是新的（不是分叉），記它當擁有者（#2370）；已經落盤的照 header，分叉的不抄。只有嵌入身分開的新 thread 有。
+   * @param owner - 這條 thread 要是新的（不是分叉），記它當擁有者；已經落盤的照 header，分叉的不抄。只有嵌入身分開的新 thread 有。
    */
   createAgent(
     threadId: string,
@@ -517,15 +509,15 @@ export interface WireHandlerOptions {
     owner?: EmbedThreadOwner,
   ): Promise<ThreadAgent>;
   /**
-   * 落盤的 thread 是照哪一份設定檔開的（#2367）、擁有者是誰（#2370），只冷讀 header、不建 agent。磁碟上沒有它回 `undefined`；
-   * header 讀不了照拋（#2385）。嵌入連線碰一條還沒載進記憶體的 thread 時先問這一支，不為一條會被拒的 thread 組 agent。
+   * 落盤的 thread 是照哪一份設定檔開的、擁有者是誰，只冷讀 header、不建 agent。磁碟上沒有它回 `undefined`；
+   * header 讀不了照拋。嵌入連線碰一條還沒載進記憶體的 thread 時先問這一支，不為一條會被拒的 thread 組 agent。
    * **缺席就是沒有落盤**：只看記憶體裡的。
    */
   storedAccess?(
     threadId: string,
   ): Promise<{ readonly profile: ThreadProfile; readonly owner?: EmbedThreadOwner } | undefined>;
   /**
-   * 冷讀一條落盤的 thread（[#1580](https://github.com/DemianLi/nexus-agent/issues/1580) 的分叉來源；#1599 的搜尋也要用）：header 與整份事件，
+   * 冷讀一條落盤的 thread（分叉來源；搜尋也要用）：header 與整份事件，
    * 中斷的那一輪在記憶體裡補平（`readColdSession`）。**列表上看不到的回 `undefined`**（子代理的會話、別的 `cwd`，可見規則同列表），
    * 找不到也是 `undefined`；壞檔、版本太新照拋。**它不准碰 {@link createAgent}**，同 {@link listThreads}。
    *
@@ -535,21 +527,21 @@ export interface WireHandlerOptions {
   /** 分叉出來的子 thread 用什麼 id（測試接縫）。省略即 `randomUUID()`。 */
   newThreadId?(): string;
   /**
-   * 讀以前落盤的 thread（`GET /threads`，[#302](https://github.com/DemianLi/nexus-agent/issues/302)），選配。
+   * 讀以前落盤的 thread（`GET /threads`），選配。
    *
    * **缺席就是「沒有落盤」**，那時列表回 `not_supported` 而不是空清單——同 `ThreadAgent.attachPersistence`
    * 用缺席表達「沒開落盤」的規矩。答案來自呼叫方式（serve 的日誌根），所以跟落盤一樣住在組裝點；
-   * `serve` 只在清單把落盤那一列關掉時不給（#612；#444 起預設就給），另外就是手搭的組裝。
+   * `serve` 只在清單把落盤那一列關掉時不給，另外就是手搭的組裝。
    *
    * **它不准碰 {@link createAgent}**：列表是冷讀，一條 thread 都不為它啟動。`running` 那一格由這個
    * handler 從手上活著的 thread 補，不從檔案猜。
    *
-   * **`signal` 是這一個請求的**（客戶端斷線就中止，同 {@link searchThreads}；[#983](https://github.com/DemianLi/nexus-agent/issues/983)）：
+   * **`signal` 是這一個請求的**（客戶端斷線就中止，同 {@link searchThreads}）：
    * 實作要在每一份之間看它，不然一個被放棄的請求會把整份掃描做完（實測 1000 份 × 1 MB 約 2.6 秒的 CPU 白花）。
    */
   listThreads?(signal: AbortSignal): Promise<StoredThreadList>;
   /**
-   * 釘選與封存的存放處（[#633](https://github.com/DemianLi/nexus-agent/issues/633)，`thread-organization.ts`），選配。
+   * 釘選與封存的存放處（`thread-organization.ts`），選配。
    *
    * **缺席就是沒接**（沒落盤的組裝：釘選一條重啟就消失的 thread 沒有意義）：`thread.pin`／`unpin`／`archive`／`unarchive` 回
    * `not_supported`，`GET /threads` 不送那兩個集合，web 據這個碼把動作藏起來。給了就要同時給 {@link storedThreadKnown}。
@@ -562,13 +554,13 @@ export interface WireHandlerOptions {
    */
   storedThreadKnown?(threadId: string): Promise<boolean>;
   /**
-   * 這個 id 是不是落盤的**子代理會話**（core 的 `isSubagentSessionHeader`，[#1544](https://github.com/DemianLi/nexus-agent/issues/1544)、#1579）。
+   * 這個 id 是不是落盤的**子代理會話**（core 的 `isSubagentSessionHeader`）。
    * 只給 `run.cancel` 用——它不經 {@link createAgent}，所以閘不到那裡；實作是 `serve-run.ts` 冷讀 header（`open(id, 'read')`，不拿租約），
    * 沒有日誌回 `false`。省略＝沒有落盤，沒有子代理會話可言。**同 {@link listThreads}，它不准碰 {@link createAgent}。**
    */
   isSubagentSession?(threadId: string): Promise<boolean>;
   /**
-   * 讀一個背景子代理自己的落盤日誌（唯讀冷讀，[#871](https://github.com/DemianLi/nexus-agent/issues/871)）：`undefined`＝
+   * 讀一個背景子代理自己的落盤日誌（唯讀冷讀）：`undefined`＝
    * 沒有這一份。**實作要自己確認它屬於 `threadId`**（header 的 `parentSession`），不然別條 thread 的編號讀得到。缺席＝沒開落盤，
    * 路由那時只讀得到載入著的 thread 記憶體裡的日誌。**同 {@link listThreads}，它不准碰 {@link createAgent}。**
    */
@@ -577,7 +569,7 @@ export interface WireHandlerOptions {
     runId: string,
   ): Promise<readonly SessionEvent[] | undefined>;
   /**
-   * 按內容搜以前的 thread（`POST /threads/search`，[#631](https://github.com/DemianLi/nexus-agent/issues/631)），選配。實作是
+   * 按內容搜以前的 thread（`POST /threads/search`），選配。實作是
    * `thread-search.ts` 的 `ThreadSearch.search`，失敗拋 `ThreadSearchError`。
    *
    * **缺席就是清單上沒掛 `thread-search` 那一列**（`disabled: true`）：查詢合法時一律回 `not_supported`，連沒有東西可搜
@@ -586,7 +578,7 @@ export interface WireHandlerOptions {
    */
   searchThreads?(query: unknown, signal: AbortSignal): Promise<ThreadSearchResult>;
   /**
-   * `@` 引用別的會話的候選（`GET /threads/:id/session-references`，[#713](https://github.com/DemianLi/nexus-agent/issues/713)），選配。
+   * `@` 引用別的會話的候選（`GET /threads/:id/session-references`），選配。
    * 實作是 `session-reference-candidates.ts` 的 `SessionReferenceCandidates.list`。
    *
    * **缺席就是沒接落盤**：路由回 `{ available: false }`，web 整個不列會話那兩段。**同 {@link listThreads}，它不准碰 {@link createAgent}**——
@@ -600,7 +592,7 @@ export interface WireHandlerOptions {
     signal: AbortSignal,
   ): Promise<readonly SessionReferenceCandidate[]>;
   /**
-   * 精確讀一條被 `@` 的會話（[#713](https://github.com/DemianLi/nexus-agent/issues/713) 的準備那一半），選配。實作是
+   * 精確讀一條被 `@` 的會話，選配。實作是
    * `session-reference-candidates.ts` 的 `SessionReferenceCandidates.read`，交給每條 thread 的 pump。
    *
    * **缺席就是這台 server 不收引用**：帶引用的 `run.start`／`queue.update` 回 `invalid_argument`，不悄悄收下再不展開。
@@ -608,7 +600,7 @@ export interface WireHandlerOptions {
    */
   readonly sessionReferenceReader?: SessionReferenceReader;
   /**
-   * `session-reference` 那一列的值（[#1573](https://github.com/DemianLi/nexus-agent/issues/1573) N0862），選配：每則訊息最多引用幾條，
+   * `session-reference` 那一列的值，選配：每則訊息最多引用幾條，
    * 與每條來源的位元組預算（`maxReferenceBytes` 或窗口的 `referenceContextFraction`）。`candidateLimit` 不在這裡，候選上限在
    * `serve-run.ts` 建 `SessionReferenceCandidates` 時給。**省略即 schema 的預設**，同 `toolText`。
    *
@@ -617,7 +609,7 @@ export interface WireHandlerOptions {
    */
   readonly sessionReferenceSettings?: SessionReferenceConfig;
   /**
-   * 瀏覽器會話的驗證（[#424](https://github.com/DemianLi/nexus-agent/issues/424)）。
+   * 瀏覽器會話的驗證。
    *
    * **必填，沒有「不驗」的選項**：這條線上每一條路由都能以 serve 擁有者的身分操作 agent，
    * 一個可以省略的開關遲早會被產品組裝省略。測試換的是密鑰（`fixtures.ts` 的 `TEST_BROWSER_AUTH`），
@@ -625,19 +617,17 @@ export interface WireHandlerOptions {
    */
   readonly auth: WireAuth;
   /**
-   * per-thread 的對話行程：這個請求是前台停准入（{@link IdleSweepingWireHandler.stopAdmission}）之後轉來的
-   * （[#1787](https://github.com/DemianLi/nexus-agent/issues/1787)、[#2341](https://github.com/DemianLi/nexus-agent/issues/2341)）。
+   * per-thread 的對話行程：這個請求是前台停准入（{@link IdleSweepingWireHandler.stopAdmission}）之後轉來的。
    * 是的話**只這一個請求**照停准入處理：前台收尾不等於這個行程要收（前台換一個之後照常收），所以不叫 `stopAdmission`。
    * 只有對話行程的 socket 接這一項；前台與 single 不接，客戶端帶同名標頭也沒用（前台轉送前刪掉）。
    */
   readonly frontClosing?: (headers: Headers) => boolean;
   /**
-   * 指名的非 loopback authority（`--trusted-host`，#2369），交給 `request-trust.ts` 的圍欄。省略就只認 loopback。
+   * 指名的非 loopback authority（`--trusted-host`），交給 `request-trust.ts` 的圍欄。省略就只認 loopback。
    */
   readonly trustedHosts?: readonly string[];
   /**
-   * 交付檔的三個上限，來自 plugin 清單上 `#settings/deliverable-files` 那一列
-   * （[#529](https://github.com/DemianLi/nexus-agent/issues/529)）。
+   * 交付檔的三個上限，來自 plugin 清單上 `#settings/deliverable-files` 那一列。
    *
    * **選配，省略即那一列 schema 的預設值**——同 `BrowserAuth` 的有效期那一格，省略是給手搭的
    * 測試用的，拿到的跟出貨清單一模一樣。產品路徑由 `serve-run.ts` 在起動期 `startupSetting` 解出來
@@ -649,14 +639,14 @@ export interface WireHandlerOptions {
    */
   readonly deliverableLimits?: DeliverableFilesConfig;
   /**
-   * 工具結果 meta 與壓縮摘要放上線的上限（[#538](https://github.com/DemianLi/nexus-agent/issues/538)；結果文字自 #736 起不截）。
+   * 工具結果 meta 與壓縮摘要放上線的上限（結果文字不截）。
    *
    * **兩個消費點都在這個閉包底下**：即時那條走 `new ThreadPump(...)`，重播那條走
    * `historyPage(...)`。省略即 schema 的預設。
    */
   readonly toolTextLimits?: ToolTextConfig;
   /**
-   * 退回標題的兩個上限（[#647](https://github.com/DemianLi/nexus-agent/issues/647)）。消費點與 {@link toolTextLimits}
+   * 退回標題的兩個上限。消費點與 {@link toolTextLimits}
    * 一樣是這個閉包底下的兩個：即時那條（pump 寫標題），重播那條（18 以前的日誌當場推）。省略即 schema 的預設。
    */
   readonly threadTitleLimits?: ThreadTitleLimits & {
@@ -664,24 +654,23 @@ export interface WireHandlerOptions {
     readonly maxTitleBytes?: number;
   };
   /**
-   * 插件投影 frame 的合併視窗毫秒（`projection-flush` 那一列，[#1071](https://github.com/DemianLi/nexus-agent/issues/1071)）。
+   * 插件投影 frame 的合併視窗毫秒（`projection-flush` 那一列）。
    * 每條 thread 的 pump 吃同一個數字。省略即合併器的預設。
    */
   readonly projectionFlushMs?: number;
   /**
-   * 每條下行（含全域那一條）排著的位元組上限（`downlink` 那一列的 `maxQueuedBytes`，
-   * [#1504](https://github.com/DemianLi/nexus-agent/issues/1504)）。**省略即 {@link DEFAULT_DOWNLINK_MAX_BYTES}**（2 MiB）。
+   * 每條下行（含全域那一條）排著的位元組上限（`downlink` 那一列的 `maxQueuedBytes`）。**省略即 {@link DEFAULT_DOWNLINK_MAX_BYTES}**（2 MiB）。
    *
    * 超限就只斷那一條線（它自己重連、重抓歷史），其他線不受影響；經 {@link warn} 講一行，不含 thread 內容。
    */
   readonly downlinkMaxBytes?: number;
   /**
-   * 一輪的時鐘（`turn-timeout` 那一列，[#1624](https://github.com/DemianLi/nexus-agent/issues/1624)）：每條 thread 的主對話與它的背景子代理
-   * 吃同一個值，見 `turn-clock.ts`。**省略即不限**，同今天。
+   * 一輪的時鐘（`turn-timeout` 那一列）：每條 thread 的主對話與它的背景子代理
+   * 吃同一個值，見 `turn-clock.ts`。**省略即不限**。
    */
   readonly turnClock?: TurnClock;
   /**
-   * 行程裡最多同時有幾條 thread（`thread-capacity` 那一列的 `maxThreads`，[#1476](https://github.com/DemianLi/nexus-agent/issues/1476)，
+   * 行程裡最多同時有幾條 thread（`thread-capacity` 那一列的 `maxThreads`，
    * 保險絲第 2 級）。**省略就不限**，行為與沒有這個選項時逐位元組相同。
    *
    * 數的是 `threads.size`——含建構中的（promise 在 `createAgent` 之前就佔了位），建失敗刪掉就釋放。到了就拒收**新**的 thread：
@@ -698,7 +687,7 @@ export interface WireHandlerOptions {
   readonly agentLoop?: AgentLoopKind;
   /**
    * 閒置多久（毫秒）之後把一條 thread 從行程裡撤掉（`thread-capacity` 那一列的 `idleEvictAfterMs`，
-   * [#1484](https://github.com/DemianLi/nexus-agent/issues/1484)，保險絲第 1 級）。**省略就不逐出**，行為與沒有這個選項時逐位元組相同。
+   * 保險絲第 1 級）。**省略就不逐出**，行為與沒有這個選項時逐位元組相同。
    *
    * **閒置＝下面每一條同時成立**，任何一條不成立就重新計時（條件全成立才開始計、中途忙了就歸零、到期才收，
    * 沒有「容量滿了先收最舊的」）：沒有 run 在跑、沒有掛著的中斷、送出佇列與插話佇列是空的；背景子代理沒有在跑／叫醒中／被中斷
@@ -713,41 +702,41 @@ export interface WireHandlerOptions {
   /** 逐出掃描的間隔（毫秒）。省略即 `idleEvictMs` 的十分之一，夾在 1 秒到 30 秒之間。 */
   readonly idleEvictPollMs?: number;
   /**
-   * 一條 thread 撤完之後叫一次（[#1484](https://github.com/DemianLi/nexus-agent/issues/1484)）：`serve-run.ts` 用它重寫 `plugin-snapshot.json`，
+   * 一條 thread 撤完之後叫一次：`serve-run.ts` 用它重寫 `plugin-snapshot.json`，
    * 讓檔裡不再列這條 thread 握著的設定版本。**錯誤被吞掉、只記一行 {@link warn}**：它擋不住逐出，也不會讓 thread 留在撤到一半的狀態。
    */
   readonly onThreadEvicted?: (threadId: string) => void | Promise<void>;
   /**
-   * 對話行程（[#2338](https://github.com/DemianLi/nexus-agent/issues/2338)）：這個行程只放哪一條 thread，`undefined` 是還沒綁。
+   * 對話行程：這個行程只放哪一條 thread，`undefined` 是還沒綁。
    * **給了就只認這一條**：路徑帶別的 threadId 的請求在認證之後、碰任何東西之前就回 `thread_not_bound`；`threadFor` 也擋，所以分叉出來的子 thread
    * 在這裡建不起來；`thread.fork` 直接回 `not_supported`（前台經內部路由 `fork-seed`／`fork-adopt` 做，見 `front-wire.ts`）。不帶 threadId 的路（列表、搜尋、全域下行）不受影響。省略就是不限 thread（一般 serve 的情形）。
    */
   readonly boundThread?: () => string | undefined;
   /**
-   * 對話行程答前台的 `plugins`（{@link internalThreadPath}，#2341）：綁著的那條 thread 在這個行程裡綁著的列，前台拿去寫 plugin 對照快照。
+   * 對話行程答前台的 `plugins`（{@link internalThreadPath}）：綁著的那條 thread 在這個行程裡綁著的列，前台拿去寫 plugin 對照快照。
    * 沒綁或沒維護是 `undefined`（答空的）。
    */
   readonly liveBindings?: (threadId: string) => readonly LiveRowBinding[] | undefined;
   /**
-   * 對話行程答前台的 `turn-failures`（{@link internalThreadPath}，#2341）：一條 SSE，這個行程的回合失敗推給前台計數（`front-turn-failures.ts`）。
+   * 對話行程答前台的 `turn-failures`（{@link internalThreadPath}）：一條 SSE，這個行程的回合失敗推給前台計數（`front-turn-failures.ts`）。
    * 缺席答 404（指標關著）。
    */
   readonly turnFailures?: () => Response;
   /**
-   * 這台 handler 手上沒有 thread、工作在別的行程裡跑（[#2341](https://github.com/DemianLi/nexus-agent/issues/2341)，per-thread 的前台）：
+   * 這台 handler 手上沒有 thread、工作在別的行程裡跑（per-thread 的前台）：
    * 封存問「還有什麼在跑」、帶 `stopActivity` 時請它停，都問這一組，不看本地的記憶體。對話行程那一側答的是 {@link internalThreadPath}。
    */
   readonly threadActivityElsewhere?: {
     activity(threadId: string): Promise<readonly ThreadActivityKind[]>;
     stop(threadId: string): Promise<void>;
     /**
-     * 刪除時放手寫入方（[#2957](https://github.com/DemianLi/nexus-agent/issues/2957)）：請那一條的對話行程停掉、等閒置、撤出。
+     * 刪除時放手寫入方：請那一條的對話行程停掉、等閒置、撤出。
      * 沒有行程就什麼都不做（沒有寫入方）。缺席＝不是 per-thread 的前台。
      */
     release?(threadId: string): Promise<void>;
   };
   /**
-   * 全域下行用這一條，不自己建（[#2341](https://github.com/DemianLi/nexus-agent/issues/2341)，per-thread 的前台：每件都由 `front-feed.ts`
+   * 全域下行用這一條，不自己建（per-thread 的前台：每件都由 `front-feed.ts`
    * 從對話行程接進來）。帶了它，{@link downlinkMaxBytes} 就不管全域下行，上限照這一條建時給的。handler 收尾時照樣關它。
    */
   readonly threadFeed?: ThreadFeed;
@@ -756,39 +745,39 @@ export interface WireHandlerOptions {
    */
   readonly runningElsewhere?: (threadId: string) => boolean | undefined;
   /**
-   * 主對話一輪開始與結束時叫（[#2338](https://github.com/DemianLi/nexus-agent/issues/2338)）：`begin` 是 root 日誌寫下 `turn/start`，`end` 是 `turn/end` 或
+   * 主對話一輪開始與結束時叫：`begin` 是 root 日誌寫下 `turn/start`，`end` 是 `turn/end` 或
    * `turn/failed`。背景子代理的輪寫在它自己的日誌，不算。thread 建好之後才開始聽，續接時補寫的收尾可能只看到 `end`。
    */
   onTurn?(threadId: string, phase: 'begin' | 'end'): void;
   /** 現在的毫秒時間，測試給固定的。省略即 `Date.now`。 */
   readonly now?: () => number;
   /**
-   * 這台 server 講話的地方，選配（[#479](https://github.com/DemianLi/nexus-agent/issues/479)）。
+   * 這台 server 講話的地方，選配。
    *
    * **走到它的有兩類**：回應照樣成功、不講就看不見的；回應只給碼或固定訊息、細節留給管理者的。例如：
    *
    * - 一頁歷史的位元組上限是**軟的**（單獨一輪就超標時不從輪中間切，見 `conversation-history.ts` 的 `fitBytes`）。
-   * - 退回標題寫不進去（[#647](https://github.com/DemianLi/nexus-agent/issues/647)）：那一輪照跑；經 pump 的建構子傳下去。
-   * - 模型標題寫不成（[#650](https://github.com/DemianLi/nexus-agent/issues/650)）：留著退回標題，同上。
-   * - 拒收新 thread（[#1476](https://github.com/DemianLi/nexus-agent/issues/1476)，{@link maxThreads}）：回應是專用錯誤碼，但管理者要在日誌看到目前數量與上限。
-   * - 一條 thread 建不起來的原因（[#2225](https://github.com/DemianLi/nexus-agent/issues/2225)）與接不上的兩個根（[#2222](https://github.com/DemianLi/nexus-agent/issues/2222)）。
+   * - 退回標題寫不進去：那一輪照跑；經 pump 的建構子傳下去。
+   * - 模型標題寫不成：留著退回標題，同上。
+   * - 拒收新 thread（{@link maxThreads}）：回應是專用錯誤碼，但管理者要在日誌看到目前數量與上限。
+   * - 一條 thread 建不起來的原因與接不上的兩個根。
    *
    * 缺席就是不講，第二類的細節也就沒了；要斷言原因的測試自己接線。
    */
   warn?(message: string): void;
   /**
-   * 正常狀態的一行（info 等級，[#1534](https://github.com/DemianLi/nexus-agent/issues/1534)）：目前只有「閒置逐出：這條 thread 撤出記憶體」。
+   * 正常狀態的一行（info 等級）：目前只有「閒置逐出：這條 thread 撤出記憶體」。
    * 把門檻調到 warn 的主機不該為每一條正常撤掉的 thread 看到一行。缺席就退回 {@link warn}（行不變），所以沒接線的測試照舊。
    */
   info?(message: string): void;
   /**
-   * 一條 thread 的一輪失敗、`turn/failed` 寫進會話日誌之後叫一次（[#1536](https://github.com/DemianLi/nexus-agent/issues/1536)），
+   * 一條 thread 的一輪失敗、`turn/failed` 寫進會話日誌之後叫一次，
    * 含背景子代理的失敗（`threadId` 是它的主對話，`runId` 是子代理自己的）。serve 用它在伺服器日誌記一行，讓管理者從時間或 thread
    * 對回會話日誌的那一筆與供應商的請求編號。**只有編號與失敗碼，不含訊息本文。** 缺席就不講。
    */
   onTurnFailed?(report: TurnFailedReport): void;
   /**
-   * 附件儲存（`POST /threads/:id/uploads`，[#732](https://github.com/DemianLi/nexus-agent/issues/732)），選配。
+   * 附件儲存（`POST /threads/:id/uploads`），選配。
    *
    * **缺席就是這個組裝沒有附件儲存**（手搭的組裝、沒有 harness home 的測試）：上傳路徑回 `not_supported`，web 據這個碼把附件列藏起來。
    */
@@ -798,7 +787,7 @@ export interface WireHandlerOptions {
    */
   readonly maxUploadBytes?: number;
   /**
-   * 嵌入版下行的撤權與稽核（[#2489](https://github.com/DemianLi/nexus-agent/issues/2489)，#1827 D239），選配。
+   * 嵌入版下行的撤權與稽核，選配。
    *
    * 嵌入身分（`principal.kind === 'embed'`）開的 thread 下行登記起來：一支共用的計時器每 {@link EmbedStreamGuard.intervalMs} 拿每條開線時的標頭
    * 重驗一次，驗不過就切掉那一條，已經排著還沒送出的事件也不送。開線先在稽核記 `opened`、寫好才開；收掉記 `closed`、切掉記 `cut`。
@@ -808,7 +797,7 @@ export interface WireHandlerOptions {
    */
   readonly embedStreams?: EmbedStreamGuard;
   /**
-   * 對話行程（[#2341](https://github.com/DemianLi/nexus-agent/issues/2341)）：拒絕嵌入身分時在回應帶 `x-nexus-embed-refused: <原因>`，
+   * 對話行程：拒絕嵌入身分時在回應帶 `x-nexus-embed-refused: <原因>`，
    * 由前台記 `access` 稽核、轉給客戶端前刪掉（`forwarded-principal.ts`）。對話行程沒有稽核檔，{@link embedStreams} 缺席。
    */
   readonly reportEmbedRefusals?: boolean;
@@ -848,48 +837,48 @@ export interface IdleSweepingWireHandler extends WireHandler {
   admit(headers: Headers, pathname: string): Response | undefined;
   /**
    * 嵌入路由進任何路由之前的那道檢查（同 `handle` 裡的那一道）：路由在白名單上、thread 是嵌入版開的、這個身分打得開。
-   * per-thread 的前台（[#2341](https://github.com/DemianLi/nexus-agent/issues/2341)）轉送前先過這一道；對話行程收到之後照樣再核一次。
+   * per-thread 的前台轉送前先過這一道；對話行程收到之後照樣再核一次。
    *
    * @param pathname - 去掉 `/embed` 前綴之後的路徑。
    * @returns 要回的拒絕；`undefined` 是放行。
    */
   embedRefusal(pathname: string, principal: WirePrincipal): Promise<Response | undefined>;
   /**
-   * 掃一遍閒置的 thread 並撤掉（[#1484](https://github.com/DemianLi/nexus-agent/issues/1484)）：不閒的重新計時，閒夠久的撤，
+   * 掃一遍閒置的 thread 並撤掉：不閒的重新計時，閒夠久的撤，
    * 撤完才兌現。內部計時器每隔一段時間呼叫同一支；公開是為了測試用假時鐘決定性地驅動它。沒設 `idleEvictMs` 時什麼也不做。
    */
   sweepIdle(): Promise<void>;
   /**
-   * 刪除會話時讓寫入方放手（[#2957]）：停、等閒置（開著的下行不擋）、撤出，回來時寫租約已放。見 `releaseThreadWriter`。
+   * 刪除會話時讓寫入方放手：停、等閒置（開著的下行不擋）、撤出，回來時寫租約已放。見 `releaseThreadWriter`。
    */
   releaseWriter(threadId: string): Promise<void>;
   /**
-   * 行程裡現在佔著名額的 thread 數（[#1493](https://github.com/DemianLi/nexus-agent/issues/1493)）：`threads.size + closing.size`，
+   * 行程裡現在佔著名額的 thread 數：`threads.size + closing.size`，
    * 與 `threadFor` 檢查 {@link WireHandlerOptions.maxThreads} 用的同一個數——建構中的算、撤到一半的也算。只讀，給記憶體警告寫「現在幾條」用。
    */
   threadCount(): number;
-  /** 撤到一半、還佔著名額的 thread 數（[#1535](https://github.com/DemianLi/nexus-agent/issues/1535)，`/metrics` 的 `nexus_threads_closing`）。 */
+  /** 撤到一半、還佔著名額的 thread 數（`/metrics` 的 `nexus_threads_closing`）。 */
   closingCount(): number;
   /**
-   * 一條已經建好的 thread 此刻閒不閒（[#2338](https://github.com/DemianLi/nexus-agent/issues/2338)）：`idle` 照 {@link WireHandlerOptions.idleEvictMs} 列的每一條，
+   * 一條已經建好的 thread 此刻閒不閒：`idle` 照 {@link WireHandlerOptions.idleEvictMs} 列的每一條，
    * `lastActiveAt` 是最後活動時間（{@link WireHandlerOptions.now} 的時鐘）。還沒建好或正在撤回 `undefined`；{@link open} 沒先建的那條從 `open` 起算閒著。只讀，不重新計時。
    */
   idleState(
     threadId: string,
   ): { readonly idle: boolean; readonly lastActiveAt: number } | undefined;
   /**
-   * 把一條落盤的 thread 建起來（[#2338](https://github.com/DemianLi/nexus-agent/issues/2338)，對話行程收到 `bind` 時叫），建不起來就拋。
-   * 有 {@link WireHandlerOptions.storedAccess} 而磁碟上還沒有的，什麼都不做，留給第一個請求照它的路由建（[#2341](https://github.com/DemianLi/nexus-agent/issues/2341)）。
+   * 把一條落盤的 thread 建起來（對話行程收到 `bind` 時叫），建不起來就拋。
+   * 有 {@link WireHandlerOptions.storedAccess} 而磁碟上還沒有的，什麼都不做，留給第一個請求照它的路由建。
    */
   open(threadId: string): Promise<void>;
   /**
-   * 已經建好、活著的 thread（[#1599](https://github.com/DemianLi/nexus-agent/issues/1599)，內容搜尋讀它們記憶體裡的日誌）。**同步、只讀 `ready`**：
+   * 已經建好、活著的 thread（內容搜尋讀它們記憶體裡的日誌）。**同步、只讀 `ready`**：
    * 還在建的不算（不等它組裝），正在撤的也不算：`evictThread` 先 `ready.delete`、最後的排空在後面，撤的期間搜尋改走冷讀。冷讀到一半
    * 檔又被寫，由搜尋那一側提交前的第二次列表比 revision 重來。不改任何東西：不 flush、不建檔。
    */
   liveThreads(): readonly LiveThread[];
   /**
-   * 一份活著的會話現在的事件，子代理也算（[#1940](https://github.com/DemianLi/nexus-agent/issues/1940)，`@` 引用用）。活不活的判法同
+   * 一份活著的會話現在的事件，子代理也算（`@` 引用用）。活不活的判法同
    * {@link liveThreads}：還在建的、正在撤的都不算。
    *
    * @param sessionId - root 是 thread id，子代理是 `<root>/<runId>`。
@@ -897,14 +886,14 @@ export interface IdleSweepingWireHandler extends WireHandler {
    */
   liveSessionEvents(sessionId: string): readonly SessionEvent[] | undefined;
   /**
-   * `close()` 已經開始了沒（[#1535](https://github.com/DemianLi/nexus-agent/issues/1535)，`/readyz` 據此回 503）。**只讀**：叫 `close()` 的那一刻同步變 `true`，不會變回來。
+   * `close()` 已經開始了沒（`/readyz` 據此回 503）。**只讀**：叫 `close()` 的那一刻同步變 `true`，不會變回來。
    */
   isClosing(): boolean;
   /**
-   * 停止收會開新一輪的命令（[#1787](https://github.com/DemianLi/nexus-agent/issues/1787)）：`serve-run.ts` 的 `close()` 在立 `/readyz` 旗之後、
+   * 停止收會開新一輪的命令：`serve-run.ts` 的 `close()` 在立 `/readyz` 旗之後、
    * 時間窗開始之前叫一次。之後 `run.start`、`subagent.send`、以及 `slash.run` 裡會 steer 起一輪的命令回 {@link SERVER_CLOSING}
    * （HTTP 照舊 200）；`run.cancel`、`input.respond`、`queue.update`、讀取與下行照常。**不可逆、冪等**。
-   * **不處理**：前一輪落定後 pump 領排隊的下一件、目標排程器續一輪——這兩條不經過上行命令，這道門擋不到（要不要擋另開卡）。
+   * **不處理**：前一輪落定後 pump 領排隊的下一件、目標排程器續一輪——這兩條不經過上行命令，這道門擋不到。
    */
   stopAdmission(): void;
 }
@@ -929,7 +918,7 @@ async function* requestBodyChunks(
 }
 
 /**
- * 沒有專用碼的內部失敗：原因經 `warn` 進 serve 的日誌，回傳上線的固定訊息（[#2230](https://github.com/DemianLi/nexus-agent/issues/2230)，做法同 `threadOrError` 的 #2225）。
+ * 沒有專用碼的內部失敗：原因經 `warn` 進 serve 的日誌，回傳上線的固定訊息（做法同 `threadOrError`）。
  * 這些原因多半是 Node 的 fs 錯誤，帶主機路徑，所以不逐類清洗。回傳值上線，web 會接在自己的前綴後面，所以不收句號。
  */
 function withheldReason(
@@ -944,7 +933,7 @@ function withheldReason(
 }
 
 /**
- * `skill.list` 的回應（[#1574](https://github.com/DemianLi/nexus-agent/issues/1574) N0929）。組裝沒有清單、或清單說「沒有技能可列」回
+ * `skill.list` 的回應。組裝沒有清單、或清單說「沒有技能可列」回
  * `not_supported`（見 `skill-catalog-wire.ts`）；掃描本身拋了回 `unknown_error`，原因只進日誌。
  */
 async function skillListResponse(
@@ -978,7 +967,7 @@ async function skillListResponse(
 
 /**
  * 搜尋失敗怎麼上線。`disabled`：web 收到就退回只比標題。
- * 其餘四種在 harness 裡分得開（#1552 N0843），線上一律 `unknown_error`。`aborted` 沿用 `unknown_error`：nexus 的中止只來自請求自己的 signal。
+ * 其餘四種在 harness 裡分得開，線上一律 `unknown_error`。`aborted` 沿用 `unknown_error`：nexus 的中止只來自請求自己的 signal。
  */
 const SEARCH_ERROR_CODES: Record<ThreadSearchErrorKind, WireErrorCode> = {
   invalid: 'invalid_argument',
@@ -1017,7 +1006,7 @@ export function json(body: unknown, status = 200): Response {
 
 /**
  * 軌跡按需細節認的子代理編號（前景的是 `tools:<uuid>`，背景的是 `bg-<hex>`），當檔名的一段用之前先過這一關：
- * 不含路徑分隔符與點，長度有上限。**不只認背景的**——軌跡投影（#1070）連前景子代理也展開了。
+ * 不含路徑分隔符與點，長度有上限。**不只認背景的**——軌跡投影連前景子代理也展開了。
  */
 const SUBAGENT_RUN_ID = /^[A-Za-z0-9][A-Za-z0-9:_-]{0,127}$/;
 
@@ -1039,11 +1028,11 @@ function historyQueryOf(search: URLSearchParams): ThreadHistoryQuery | Response 
 }
 
 /**
- * 對話行程給前台的內部路由（[#2341](https://github.com/DemianLi/nexus-agent/issues/2341)）：`activity` 用 GET 問還有什麼在跑，`stop` 用 POST 請它停，
+ * 對話行程給前台的內部路由：`activity` 用 GET 問還有什麼在跑，`stop` 用 POST 請它停，
  * `plugins` 用 GET 問這條 thread 綁著哪幾列（{@link WireHandlerOptions.liveBindings}），
  * `turn-failures` 用 GET 接這個行程的回合失敗（{@link WireHandlerOptions.turnFailures}），
  * `fork-seed` 用 POST 交出分叉子 thread 的 seed，`fork-adopt` 用 POST 照 seed 建子 thread（`forkSeedRoute`／`forkAdoptRoute`），
- * `flush` 用 POST 請它把還沒落盤的事件寫出去（#2689，見 `flushRoute`）。
+ * `flush` 用 POST 請它把還沒落盤的事件寫出去（見 `flushRoute`）。
  */
 export function internalThreadPath(
   threadId: string,
@@ -1127,7 +1116,7 @@ export function parsePath(
 /**
  * 這個請求的本文要怎麼讀：
  * `buffered` 先收完整份、有總量上限（JSON 路由）；`streaming` 不聚合、不受那個上限管，由路由自己負責落地與取消。
- * 今天只有上傳是 `streaming`——位元組不是 JSON，不該為了它在行程裡先留一份整檔。
+ * 只有上傳是 `streaming`——位元組不是 JSON，不該為了它在行程裡先留一份整檔。
  *
  * @param method - HTTP 方法。
  * @param pathname - 請求路徑（不含 query）。
@@ -1165,7 +1154,7 @@ function changesResponse(body: unknown, status = 200): Response {
 }
 
 /**
- * 一個拒絕的理由對到命令通道上的哪個碼（[#747](https://github.com/DemianLi/nexus-agent/issues/747)）。
+ * 一個拒絕的理由對到命令通道上的哪個碼。
  *
  * **值域是 wire 的 {@link DeliverableRefusalCode}**：寫一個 wire 沒有的字串當場編不過，而 wire 的碼清單是網頁分畫面的依據。
  * `bad-request` 不在裡面：參數本身不合格算閘道層的錯，回協定錯誤 `invalid_argument`，見 {@link deliverableFailure}。
@@ -1212,17 +1201,6 @@ function requestedChannels(body: EventStreamRequest): readonly WireChannel[] | u
   return channels;
 }
 
-/**
- * 一條 thread 在這台 server 上的全部狀態。
- *
- * 命令執行器**一條 thread 一個**，跟 CLI 的「一個 REPL 一個」是同一條規則：同一份日誌上的
- * `command/run` 與 `command/done` 不交錯。
- */
-/**
- * `run.start` 的 `attachments` 逐件驗形狀（[#732](https://github.com/DemianLi/nexus-agent/issues/732)）。
- *
- * @returns 合格的陣列，或一句講哪一件不對的話。
- */
 /** {@link admitAttachmentsCore} 的結果。收下時附帶「放回收據」：命令沒成功時使用。 */
 type AdmitOutcome =
   | {
@@ -1232,6 +1210,11 @@ type AdmitOutcome =
     }
   | { readonly kind: 'rejected'; readonly code: WireErrorCode; readonly message: string };
 
+/**
+ * `run.start` 的 `attachments` 逐件驗形狀。
+ *
+ * @returns 合格的陣列，或一句講哪一件不對的話。
+ */
 function promptAttachmentsOf(raw: readonly unknown[]): readonly PromptAttachment[] | string {
   const shaped: PromptAttachment[] = [];
   for (const [index, item] of raw.entries()) {
@@ -1274,6 +1257,12 @@ function promptAttachmentsOf(raw: readonly unknown[]): readonly PromptAttachment
 type ThreadModelSelection = Pick<ModelSelectionHost, 'catalog' | 'state' | 'select'> &
   Partial<Pick<ModelSelectionHost, 'imageSupport' | 'nextContextWindow'>>;
 
+/**
+ * 一條 thread 在這台 server 上的全部狀態。
+ *
+ * 命令執行器**一條 thread 一個**，跟 CLI 的「一個 REPL 一個」是同一條規則：同一份日誌上的
+ * `command/run` 與 `command/done` 不交錯。
+ */
 interface ThreadState {
   readonly pump: ThreadPump;
   readonly commands: Pick<CommandRegistrationPoint, 'find' | 'list'>;
@@ -1294,13 +1283,12 @@ interface ThreadState {
   readonly skillCatalog: SkillCatalog | undefined;
   readonly modelSelection: ThreadModelSelection | undefined;
   /**
-   * 接回來那批事件的長度；沒續接就是 0（[#452](https://github.com/DemianLi/nexus-agent/issues/452)）。
+   * 接回來那批事件的長度；沒續接就是 0。
    *
    * **它是一條分界線**：`seq < storedCount` 的事件是上一個行程寫的，所以這個行程手上的
    * {@link workspaceRoot} 不會自動是它們的錨——准不准拿它當錨，由
    * {@link resumedWorkspaceRoot} 在不在決定
-   * （[#519](https://github.com/DemianLi/nexus-agent/issues/519)，判準與證明見
-   * `locateAt` 的檔頭）。
+   * （判準與證明見 `locateAt` 的檔頭）。
    */
   readonly storedCount: number;
   /** root 那一份檔的 header，見 {@link ThreadAgent.attachPersistence}；沒開落盤是 `undefined`。 */
@@ -1314,14 +1302,14 @@ interface ThreadState {
    */
   readonly resumedWorkspaceRoot: string | undefined;
   /**
-   * `@` 引用的列檔索引（[#651](https://github.com/DemianLi/nexus-agent/issues/651)），**沒給 `--workspace` 就是
+   * `@` 引用的列檔索引，**沒給 `--workspace` 就是
    * `undefined`**，那時列檔回「不提供」、不碰磁碟。
    *
    * **一條 thread 一份，只聽 root 日誌的 `tool/result`**：子代理寫的檔，要等父那顆
    * `task` 的 `tool/result` 落在 root 日誌上才過期。
    */
   readonly fileSearch: WorkspaceFileSearch | undefined;
-  /** 對單一背景子代理傳話、單獨停的控制面（#865）。這份組裝沒有背景派出就沒有。 */
+  /** 對單一背景子代理傳話、單獨停的控制面。這份組裝沒有背景派出就沒有。 */
   readonly background: BackgroundSubagentControl | undefined;
   /**
    * 有沒有一次 `slash.run` 還沒回來。
@@ -1333,7 +1321,7 @@ interface ThreadState {
    */
   slashInFlight: boolean;
   /**
-   * 正在收的 `run.start`，依客戶端的請求編號（`request_id`，[#1335](https://github.com/DemianLi/nexus-agent/issues/1335)）：
+   * 正在收的 `run.start`，依客戶端的請求編號（`request_id`）：
    * 值是那一件進了佇列之後的 `run_id`，沒進（被擋下）就是 `undefined`。
    *
    * **為什麼要有**：收一句話中間有 `await`（附件的收據與圖），編號要等 `pump.submit` 之後才查得到。重送若在這一段裡到達，
@@ -1341,7 +1329,7 @@ interface ThreadState {
    */
   readonly promptRequestsInFlight: Map<string, Promise<string | undefined>>;
   /**
-   * 最後一次活動的毫秒時間（[#1484](https://github.com/DemianLi/nexus-agent/issues/1484)，閒置逐出的計時起點）。
+   * 最後一次活動的毫秒時間（閒置逐出的計時起點）。
    * 請求進出、下行掛上與放掉、pump 狀態變動時更新；逐出掃描看到不閒時也更新。
    */
   lastActiveAt: number;
@@ -1349,12 +1337,11 @@ interface ThreadState {
   readonly titleBusy: () => boolean;
   /** 目標 active 且 armed（續行授權只在行程記憶體裡，撤掉就沒了）。沒接續行排程器就是假。 */
   readonly goalArmed: () => boolean;
-  /** 人改目標的把手（`goal.pause`，#1516）；沒有 goal 域的組裝是 `undefined`。不依賴續行排程器。 */
+  /** 人改目標的把手（`goal.pause`）；沒有 goal 域的組裝是 `undefined`。不依賴續行排程器。 */
   readonly goalControl: Pick<GoalDriverPort, 'goal' | 'pause'> | undefined;
   /**
    * 收尾。**每一步各自接住自己的錯、繼續收下一步**（落盤失敗不擋 agent 的 `dispose`，前一步失敗也不跳過落盤），
-   * 全部收完之後有錯才拒絕：只有一步失敗就丟那一步（`Error('<步驟>收尾失敗', { cause })`），兩步以上才是 `AggregateError`，message 嵌入 thread id 與每一步的原因鏈
-   * （[#1511](https://github.com/DemianLi/nexus-agent/issues/1511)）。
+   * 全部收完之後有錯才拒絕：只有一步失敗就丟那一步（`Error('<步驟>收尾失敗', { cause })`），兩步以上才是 `AggregateError`，message 嵌入 thread id 與每一步的原因鏈。
    */
   dispose(): Promise<void>;
   /** 閒置逐出用的收尾：同 {@link dispose} 的順序，但錯誤即時回報給 `report`、promise 不拒絕。 */
@@ -1380,7 +1367,7 @@ function optional(value: unknown, check: (candidate: unknown) => boolean): boole
 const isString = (value: unknown): value is string => typeof value === 'string';
 
 /**
- * 嵌入版下行的外層（#2489）：每交出一顆之前先看 `cut`，切了就結束，連已經從 pump 拿到、還沒交出去的那一顆也不交。
+ * 嵌入版下行的外層：每交出一顆之前先看 `cut`，切了就結束，連已經從 pump 拿到、還沒交出去的那一顆也不交。
  * 結束（交完、切掉、被放掉）時叫一次 `onEnd`；產生器從沒被拉過就被放掉時不會叫，呼叫端另外接請求的中止。
  */
 async function* untilCut<T>(
@@ -1412,7 +1399,7 @@ function auditIdentity(principal: EmbedPrincipal): EmbedAuditIdentity {
   };
 }
 
-/** 嵌入身分碰到不是自己的嵌入版 thread（#2370）：訊息不講擁有者是誰。 */
+/** 嵌入身分碰到不是自己的嵌入版 thread：訊息不講擁有者是誰。 */
 function notOwned(id: number | null, threadId: string): Response {
   return json(
     errorResponse(
@@ -1423,7 +1410,7 @@ function notOwned(id: number | null, threadId: string): Response {
   );
 }
 
-/** 嵌入連線碰到不是嵌入版開的 thread（#2367）。 */
+/** 嵌入連線碰到不是嵌入版開的 thread。 */
 function notEmbedded(id: number | null, threadId: string): Response {
   return json(
     errorResponse(
@@ -1435,7 +1422,7 @@ function notEmbedded(id: number | null, threadId: string): Response {
 }
 
 /**
- * 嵌入版的 thread（#2367，地圖 #2365 第 2 點）收到的命令：不管是哪一條連線送的，`/` 與 `@` 都沒有。
+ * 嵌入版的 thread 收到的命令：不管是哪一條連線送的，`/` 與 `@` 都沒有。
  *
  * @returns 要回的回應；`undefined` 是照常往下走。
  */
@@ -1461,7 +1448,7 @@ function embedThreadCommand(method: string, id: number, body: unknown): Response
 }
 
 /**
- * `run.start` 的 `context`（#2367）：省略＝沒有；只有嵌入版開的 thread 收，其餘回 `not_supported`。`label` 要是不全是空白的字串、
+ * `run.start` 的 `context`：省略＝沒有；只有嵌入版開的 thread 收，其餘回 `not_supported`。`label` 要是不全是空白的字串、
  * 不超過 {@link PAGE_CONTEXT_LABEL_MAX} 個字，`context` 也只准有 `label` 一格；不合就整句拒，不截：截掉的名字可能剛好指到另一台設備。
  */
 function pageContextOf(
@@ -1493,7 +1480,7 @@ function pageContextOf(
 }
 
 /**
- * `run.start` 的 `host_tools`（#2374）：省略＝這句話沒有宿主頁工具；沒有插槽的 thread（不是嵌入版）回 `not_supported`，
+ * `run.start` 的 `host_tools`：省略＝這句話沒有宿主頁工具；沒有插槽的 thread（不是嵌入版）回 `not_supported`，
  * 超過上限或形狀不合回 `invalid_argument`，不截。
  */
 function hostToolsOf(
@@ -1511,8 +1498,8 @@ function hostToolsOf(
 }
 
 /**
- * `run.start` 的 `mention`（#328 第 2 項）：省略＝沒點名；有值就要形狀合格、名字在這個組裝的子代理清單上。
- * 沒有清單的組裝（手搭的）回 `not_supported`，同 `subagent.list`。組裝給了委派工具時，收下的點名蓋上它（#2649）；
+ * `run.start` 的 `mention`：省略＝沒點名；有值就要形狀合格、名字在這個組裝的子代理清單上。
+ * 沒有清單的組裝（手搭的）回 `not_supported`，同 `subagent.list`。組裝給了委派工具時，收下的點名蓋上它；
  * 日誌記這一格，live 與重放照它組同一段提示。
  */
 function mentionOf(
@@ -1548,15 +1535,7 @@ function mentionOf(
 }
 
 /**
- * 四個回饋 method 的回應（[#278](https://github.com/DemianLi/nexus-agent/issues/278)、
- * [#382](https://github.com/DemianLi/nexus-agent/issues/382)）。
- *
- * **參數在這裡驗**：這是線的邊界，瀏覽器送什麼都可能。規則本身（備註、版本、目標是不是 root 日誌裡的一則
- * 回覆）歸 `@nexus/plugin-feedback`，這裡原樣交過去：瀏覽器指名的訊息 id 就是日誌記的那個，沒有要換的。
- * 子代理的回覆在它自己那一份日誌裡，這裡交的是 root 那一份，所以評不到。
- */
-/**
- * `model.catalog`／`model.select`（#723）。業務失敗（選不上）走成功回應的 `ok: false`，`ErrorResponse` 只給「這條線收不了」。
+ * `model.catalog`／`model.select`。業務失敗（選不上）走成功回應的 `ok: false`，`ErrorResponse` 只給「這條線收不了」。
  *
  * 型錄沒有那顆、或帶了沒宣告的強度，在記進日誌之前就拒，選擇不變。
  */
@@ -1608,7 +1587,7 @@ function goalErrorCode(error: unknown): string | undefined {
 }
 
 /**
- * `goal.pause`（[#1516](https://github.com/DemianLi/nexus-agent/issues/1516)）。契約見 `@nexus/wire` 的 `GOAL_PAUSE_METHOD`。
+ * `goal.pause`。契約見 `@nexus/wire` 的 `GOAL_PAUSE_METHOD`。
  *
  * 暫停本身是目標服務的 compare-and-set（`GOAL_STALE_REVISION`），這裡只把可預期的拒絕翻成線上的業務失敗；不認得的錯誤照拋。
  * **中止飛行中的那一輪不在這裡做**：服務一寫 `goal/change{pause}`，pump 在日誌訂閱上看見、判斷是人下的就收掉這一輪，
@@ -1672,9 +1651,9 @@ function goalResponse(
 }
 
 /**
- * 評分服務拋出來的錯怎麼回（#1606）。三種：
+ * 評分服務拋出來的錯怎麼回。三種：
  *
- * - 沒掛落盤（`FeedbackDurabilityUnavailableError`）：`not_supported`，訊息原樣（#1573 Q2 (a) 拍板那句）。
+ * - 沒掛落盤（`FeedbackDurabilityUnavailableError`）：`not_supported`，訊息原樣。
  * - 日誌裡的評分事件壞了（`FeedbackLogCorruptionError`）：`unknown_error`，「評分紀錄壞了：…」。訊息只有事件序號與欄位規則，不帶路徑，所以上線。
  * - 其餘（落盤確認被拒、寫不進去）：寫入那兩個方法回 `unknown_error`，「評分沒存成，原因記在 serve 的日誌」，同改名那一條的寫法；讀與評語不在這一類，原樣往外拋。
  */
@@ -1699,6 +1678,13 @@ function feedbackFailure(
   );
 }
 
+/**
+ * 四個回饋 method 的回應。
+ *
+ * **參數在這裡驗**：這是線的邊界，瀏覽器送什麼都可能。規則本身（備註、版本、目標是不是 root 日誌裡的一則
+ * 回覆）歸 `@nexus/plugin-feedback`，這裡原樣交過去：瀏覽器指名的訊息 id 就是日誌記的那個，沒有要換的。
+ * 子代理的回覆在它自己那一份日誌裡，這裡交的是 root 那一份，所以評不到。
+ */
 async function feedbackResponse(
   thread: ThreadState | undefined,
   id: number,
@@ -1794,7 +1780,7 @@ async function feedbackResponse(
   }
 }
 
-/** 對話行程只放 {@link WireHandlerOptions.boundThread} 那一條，這條不是（[#2338](https://github.com/DemianLi/nexus-agent/issues/2338)）。回 `thread_not_bound`。 */
+/** 對話行程只放 {@link WireHandlerOptions.boundThread} 那一條，這條不是。回 `thread_not_bound`。 */
 export class ThreadNotBoundError extends Error {
   constructor(threadId: string, bound: string | undefined) {
     super(
@@ -1807,7 +1793,7 @@ export class ThreadNotBoundError extends Error {
 }
 
 /**
- * 這條會話正在刪除或已刪除（[#2957](https://github.com/DemianLi/nexus-agent/issues/2957)）：`threadFor` 在組裝之前拋它，不建任何資源；`threadFailure` 把它回成 `thread_deleted`。
+ * 這條會話正在刪除或已刪除：`threadFor` 在組裝之前拋它，不建任何資源；`threadFailure` 把它回成 `thread_deleted`。
  * 寬限期內可以復原，那是另一條路，不是這裡的事。
  */
 export class ThreadDeletedError extends Error {
@@ -1830,7 +1816,7 @@ function sameIds(a: readonly string[], b: readonly string[]): boolean {
 }
 
 /**
- * `ThreadDeletionError` 的代碼翻成協定碼（[#2957](https://github.com/DemianLi/nexus-agent/issues/2957)）。寬限期過了與原處已有同 id 是
+ * `ThreadDeletionError` 的代碼翻成協定碼。寬限期過了與原處已有同 id 是
  * 兩碼，畫面分得出來。翻不到的（讀不動、寫不進）回 `undefined`，由呼叫端當成 `unknown_error`。
  */
 function deletionErrorCode(
@@ -1851,11 +1837,11 @@ function deletionErrorCode(
 }
 
 /**
- * 行程裡的 thread 數到了 {@link WireHandlerOptions.maxThreads}，這一條新 thread 沒建（[#1476](https://github.com/DemianLi/nexus-agent/issues/1476)）。
+ * 行程裡的 thread 數到了 {@link WireHandlerOptions.maxThreads}，這一條新 thread 沒建。
  *
  * 只有 `threadFor` 拋；上線時經 `threadFailure` 回 `thread_at_capacity`（`open` 直接叫 `threadFor`，失敗由它的呼叫端接）。
  * **message 是給管理者看的，寫出上限與下一步**：沒設閒置逐出時名額不會自己回來——要放寬就調高 `thread-capacity` 那一列的 `maxThreads`，要釋放就重啟
- * serve；設了 `idleEvictAfterMs`（[#1484](https://github.com/DemianLi/nexus-agent/issues/1484)）就等閒置的 thread 被撤掉、名額自己回來。
+ * serve；設了 `idleEvictAfterMs` 就等閒置的 thread 被撤掉、名額自己回來。
  */
 export class ThreadCapacityError extends Error {
   constructor(
@@ -1878,7 +1864,7 @@ export class ThreadCapacityError extends Error {
 }
 
 /**
- * 這個 id 是子代理的會話，不能當一條 thread 開（[#1544](https://github.com/DemianLi/nexus-agent/issues/1544)）。
+ * 這個 id 是子代理的會話，不能當一條 thread 開。
  *
  * 由 serve 的 `createAgent` 在**碰日誌之前**拋（冷讀 header，`isSubagentSessionHeader`），只有 `threadOrError` 接，回
  * `thread_is_subagent`。message 寫明原因與下一步：要對子代理說話，從它的主對話用 `subagent.send`。
@@ -1900,14 +1886,14 @@ const SERVER_CLOSING_MESSAGE =
   'serve 正在收尾，這個請求沒有處理；等它重新起來再送一次（run.start 帶同一個 request_id）。';
 
 /**
- * 上行命令的 `params` 精確檢查（N1228，[#1572](https://github.com/DemianLi/nexus-agent/issues/1572)）。回 `undefined` 表示通過。
+ * 上行命令的 `params` 精確檢查。回 `undefined` 表示通過。
  *
  * - **有給 `params` 就要是物件**：`null`、陣列、字串、數字一律 `invalid_argument`。
  *   **省略 `params` 照收**：有些命令的型別本來就沒有 `params`，缺不缺由各命令自己決定（`feedback.list` 省略今天回「缺 params」）。
  * - **多一格就拒**，訊息只指名欄位、不帶值；鍵名用 `JSON.stringify` 加引號（空字串鍵、含換行或控制字元的鍵都讀得出來）。
  * - 協定型別上合法、但這台 server 沒實作的欄位（{@link RPC_PARAMS_NOT_IMPLEMENTED}）有值回 `not_supported`，同 `attachments`、`mention`。
  *
- * **少一格不在這裡重報**：各命令今天已經會回自己的錯，訊息不變。
+ * **少一格不在這裡重報**：各命令自己回錯。
  */
 function paramsRejection(
   id: number,
@@ -1987,14 +1973,14 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
    * 已經建好的那些，同步讀得到。**給列表用**：它要知道哪幾條正在跑，但不能等一條還在建的 thread
    * ——`createAgent` 可能要起 MCP 子行程，列表不該被它拖住。還在建的就是還沒在跑。
    *
-   * **逐條刪除只有一條路：閒置逐出**（[#1484](https://github.com/DemianLi/nexus-agent/issues/1484)，`evictThread`，同步刪）。
+   * **逐條刪除只有一條路：閒置逐出**（`evictThread`，同步刪）。
    * 進得了這張表的，是 `threadFor` 已經走完、不會再失敗的 thread（失敗那條路在 `set` 之前）；其餘時候 thread 只在
    * `close()` 一起收，那裡整張清掉。再有新的逐條收 thread 的路，要跟著刪。
    */
   const ready = new Map<string, ThreadState>();
-  /** `open` 時磁碟上還沒有、所以沒先建的 thread（#2341）：從那時起算閒著（有請求在途時不算），直到第一個請求把它建起來。 */
+  /** `open` 時磁碟上還沒有、所以沒先建的 thread：從那時起算閒著（有請求在途時不算），直到第一個請求把它建起來。 */
   const unbuiltSince = new Map<string, number>();
-  /** 全部 thread 共用的那條下行（#632）。每條 pump 一建好就接上，見 `thread-feed.ts`。 */
+  /** 全部 thread 共用的那條下行。每條 pump 一建好就接上，見 `thread-feed.ts`。 */
   const feed =
     options.threadFeed ??
     new ThreadFeed({
@@ -2004,7 +1990,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       warn: (message) => options.warn?.(message),
     });
   /**
-   * 全域下行上一次推過的釘選、封存集合（#2990）：每次整理之後拿現在的跟它比，不同才推整份。起點是建 handler 時的集合，
+   * 全域下行上一次推過的釘選、封存集合：每次整理之後拿現在的跟它比，不同才推整份。起點是建 handler 時的集合，
    * web 的起點是它最近一份列表帶的那兩個。比的是當下的集合，不是那一次變更的結果，所以並行的變更不會推出舊的那份。
    */
   const announcedSets = {
@@ -2012,14 +1998,14 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     archived: [...(options.threadOrganization?.archivedThreadIds ?? [])],
   };
   /**
-   * 上傳收據（[#732](https://github.com/DemianLi/nexus-agent/issues/732)）：thread → 收據 id → 存好的檔案參照。
+   * 上傳收據：thread → 收據 id → 存好的檔案參照。
    * **收據只在收下它的那條 thread 有效**（查表以 thread 為鍵，拿別條 thread 的收據查不到），行程重開就失效——沒送出去的上傳不續命。
    * 收據是不透明的隨機 id，不是內容雜湊：知道某個檔的雜湊不等於有權把它掛進這條 thread 的訊息。
    */
   const receipts = new Map<string, Map<string, FileAttachmentRef>>();
   const now = options.now ?? Date.now;
   /**
-   * **正在撤的 thread**（[#1484](https://github.com/DemianLi/nexus-agent/issues/1484)）：thread id → 撤完（含寫租約放掉、快照重寫）才兌現的 promise。
+   * **正在撤的 thread**：thread id → 撤完（含寫租約放掉、快照重寫）才兌現的 promise。
    *
    * 撤的那一刻 `threads` 與 `ready` 的條目就同步刪掉（之後沒有人再拿到那份舊 state），但**名額與租約要等收完才還**：
    * 容量數 `threads.size + closing.size`；同一個 thread id 的新請求在 `threadFor` 裡等這個 promise，兌現之後才組新的——
@@ -2027,7 +2013,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
    */
   const closing = new Map<string, Promise<void>>();
   /**
-   * 每條 thread 此刻有幾個請求握著它（[#1484](https://github.com/DemianLi/nexus-agent/issues/1484)）。**鍵是 thread id 不是 state**：
+   * 每條 thread 此刻有幾個請求握著它。**鍵是 thread id 不是 state**：
    * `handle()` 一進來就同步 +1，早於任何 `await`、早於 `threadFor`，所以連「thread 還不在記憶體裡」的請求也算——
    * `run.start` 在 `admitAttachmentsCore` 的 `await` 前後，這條 thread 看起來什麼都沒在做，只有這個數字擋得住逐出落在那一段、
    * 讓 `start()` 往一個已收線的 pump 送話（`submit` 拒絕、被 `start()` 吞掉，那句話就不見了）。
@@ -2085,7 +2071,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   }
 
   /**
-   * 把一條閒置的 thread 撤掉（[#1484](https://github.com/DemianLi/nexus-agent/issues/1484)）。**呼叫端在同一段同步程式裡剛驗過閒置**。
+   * 把一條閒置的 thread 撤掉。**呼叫端在同一段同步程式裡剛驗過閒置**。
    *
    * 順序：同步留下「撤中」占位並刪掉 `threads`／`ready` 條目 → `pump.close()` → 收尾（`release` 的順序：下行 → 標題 → 列檔索引 →
    * 會話接線 → 落盤 → agent，每一步各自吞錯記 warn）→ 清上傳收據 → `onThreadEvicted`（重寫快照，吞錯）→ 放掉占位。
@@ -2111,7 +2097,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       try {
         state.pump.close();
         await state.evict(report('收尾'));
-        // 收據只在收下它的那條 thread 有效，撤掉就失效——同重啟（#732）。
+        // 收據只在收下它的那條 thread 有效，撤掉就失效——同重啟。
         receipts.delete(threadId);
         try {
           await options.onThreadEvicted?.(threadId);
@@ -2130,7 +2116,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   }
 
   /**
-   * 刪除會話時的寫入方放手（[#2957](https://github.com/DemianLi/nexus-agent/issues/2957)，single 模式）：停掉還在跑的一輪、等到閒置
+   * 刪除會話時的寫入方放手（single 模式）：停掉還在跑的一輪、等到閒置
    * （含背景子代理），再走閒置逐出的那一條撤出記憶體。**回來時寫租約已經放掉**：撤出的 promise 在 `release` 收完之後才兌現。
    * 開著的下行與在飛的標題不擋，撤出時一併收掉（閒置逐出照舊等它們）。
    * 不在記憶體裡就問對話行程，沒有行程就直接回；等不到閒置超過 {@link WireHandlerOptions.releaseIdleWaitMs}（預設 {@link RELEASE_IDLE_WAIT_MS}）就拋，不硬撤。
@@ -2191,7 +2177,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   }
 
   /**
-   * @param fork - 剛分叉出來的子 thread 的 seed（#1580）。id 是剛產生的，所以不會命中下面兩道；名額照算，**佔位在這個同步段**，
+   * @param fork - 剛分叉出來的子 thread 的 seed。id 是剛產生的，所以不會命中下面兩道；名額照算，**佔位在這個同步段**，
    *   查完名額到寫出任何東西之間不讓別人搶走（寫檔延到組裝之後第一次 flush）。
    */
   function threadFor(
@@ -2204,7 +2190,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     if (existing !== undefined) {
       return existing;
     }
-    // **這條正在被撤（#1484）**：等撤完再走一遍 `threadFor`——不准拿到正在關的舊 thread，也不准在舊的寫租約放掉之前組新的。
+    // **這條正在被撤**：等撤完再走一遍 `threadFor`——不准拿到正在關的舊 thread，也不准在舊的寫租約放掉之前組新的。
     // 所有等的人都掛在同一個 promise 上，兌現之後第一個走進來的組新的、其餘的在上面那道 `threads.get` 命中它，所以只重建一次。
     // **已知取捨**：撤完放掉名額到等的人重新走一遍之間，別的新 thread 可能先搶走那個名額（名額本來就滿的話），
     // 這時等的人在下面那道上限檢查拿到 `thread_at_capacity`，不保證等了就一定進得來。
@@ -2216,12 +2202,12 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       const bound = options.boundThread();
       if (bound !== threadId) return Promise.reject(new ThreadNotBoundError(threadId, bound));
     }
-    // **thread 數上限（#1476，保險絲第 2 級）。**
+    // **thread 數上限（保險絲第 2 級）。**
     // 順序是承重的：在 `threads.get` 沒命中之後（已在行程裡的不受影響，同一個新 id 的並行請求也在上面共用同一個 promise、
     // 只佔一個名額）、在 `createAgent` 與 `threads.set` 之前（拒收不建任何資源、不留任何紀錄）。數 `threads.size` 而不是
     // `ready.size`：建構中的 promise 同步就佔了位，N 條都卡在 `createAgent` 時第 N+1 條也要被拒；建失敗 `threads.delete`
     // 之後名額就回來。沒有排隊、搶占、自動關最舊的。
-    // **撤中的也佔名額**（#1484）：它的寫租約與底下的資源要等收完才還。
+    // **撤中的也佔名額**：它的寫租約與底下的資源要等收完才還。
     if (options.maxThreads !== undefined && threads.size + closing.size >= options.maxThreads) {
       const current = threads.size + closing.size;
       options.warn?.(
@@ -2232,7 +2218,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       );
     }
     const created = (async (): Promise<ThreadState> => {
-      // 刪除閘門（#2957）：等完收尾的重試也走這裡，所以收尾之後的重建在這一道再查一次，不靠呼叫端記得。
+      // 刪除閘門：等完收尾的重試也走這裡，所以收尾之後的重建在這一道再查一次，不靠呼叫端記得。
       const hidden = await options.deletionGate?.hiddenReason(threadId);
       if (hidden !== undefined) throw new ThreadDeletedError(threadId, hidden);
       const threadAgent = await (fork === undefined
@@ -2245,7 +2231,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       // 上一次**留下的租約。收 agent 也順便收掉它底下的東西（MCP 的子行程之類）。
       let detachFeed: (() => void) | undefined;
       // **組裝過程中每接上一樣就記在這裡**，成功路徑的 `state.dispose` 與失敗路徑的 `catch` 共用同一支
-      // `release`，收的順序只有一份（[#1467](https://github.com/DemianLi/nexus-agent/issues/1467)）。
+      // `release`，收的順序只有一份。
       // 沒接上的欄位還是 `undefined`，收的時候跳過。
       const attached: {
         detachTitle?: SessionTitleDetach;
@@ -2259,8 +2245,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       /**
        * 收掉已經接上的每一樣，順序：下行 → 標題 → 列檔索引 → 會話接線 → 落盤 → agent。
        *
-       * **每一步各自接住自己的錯、繼續收下一步**（[#1511](https://github.com/DemianLi/nexus-agent/issues/1511)，原本只有失敗路徑與逐出
-       * 是這樣，成功路徑的關機收尾「第一步拋錯就停」：落盤失敗時 `threadAgent.dispose()` 不跑，前一步失敗時落盤整步跳過）。
+       * **每一步各自接住自己的錯、繼續收下一步**。
        * 錯誤交給 `collect`，由各條路自己決定怎麼報：關機收成 `AggregateError` 往外拋、逐出記 warn、組裝失敗那條路吞掉
        * （原本的錯才不會被收尾的錯蓋掉）。
        *
@@ -2315,7 +2300,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
           // 沒有背景 host（沒開背景續行、CLI）就是沒有在等的；host 在 `attachSessions` 之後才有，所以也是延後綁。
           (signal) => late.background?.whenChildrenSettled(signal) ?? Promise.resolve(false),
         );
-        // 引用別的會話的上限與預算（#1573 N0862）。預算是函式：每一批領走時問這條 thread 的選擇控制器下一步走哪一顆，見
+        // 引用別的會話的上限與預算。預算是函式：每一批領走時問這條 thread 的選擇控制器下一步走哪一顆，見
         // `ModelSelectionHost.nextContextWindow`。沒有選擇控制器（腳本模型、沒帶 `--live`）或型錄沒有那一顆時取不到窗口，退回 64 KiB。
         const referenceSettings =
           options.sessionReferenceSettings ?? sessionReferenceConfigSchema.parse({});
@@ -2341,7 +2326,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
           threadAgent.stepInbox === true,
           options.sessionReferenceReader,
           threadAgent.projections?.list(),
-          // 上一個行程留下的子代理日誌（#1028）：只有註冊了要折子代理的單元、又接了落盤才讀，見 `projection-children.ts`。
+          // 上一個行程留下的子代理日誌：只有註冊了要折子代理的單元、又接了落盤才讀，見 `projection-children.ts`。
           await readProjectionChildSeeds(
             threadId,
             threadAgent.rootSeed,
@@ -2350,7 +2335,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
             options.warn,
           ),
           options.projectionFlushMs,
-          // 封存的閘門（#633）：每次問都讀記憶體裡的集合，取消封存立刻生效。
+          // 封存的閘門：每次問都讀記憶體裡的集合，取消封存立刻生效。
           options.threadOrganization === undefined
             ? undefined
             : () => options.threadOrganization!.isArchived(threadId),
@@ -2363,20 +2348,20 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
           referencePolicy,
           threadAgent.hostTools,
         );
-        // **緊接著建好就接上全域下行**（#632）：在它收下任何一件之前，狀態與中斷一顆都不漏。
+        // **緊接著建好就接上全域下行**：在它收下任何一件之前，狀態與中斷一顆都不漏。
         detachFeed = feed.attach(pump);
         late.log = pump.sessionLog;
-        // 續行授權的變化送上下行（#1575 N0376）。**先訂、再種**：訂閱不建服務；種子只讀已經建好的（thread 接上時服務可能已經在，
+        // 續行授權的變化送上下行。**先訂、再種**：訂閱不建服務；種子只讀已經建好的（thread 接上時服務可能已經在，
         // 例如測試與手搭的組裝），沒有就是 disarmed，pump 起始值已經是。
         attached.unsubscribeGoalActivation = driver?.onActivationChanged?.((change) =>
           pump.notifyGoalActivation(change),
         );
         const seededActivation = driver?.currentActivation?.();
         if (seededActivation !== undefined) pump.notifyGoalActivation(seededActivation);
-        // 遙測與參與者一個口接完（#668）；順序見 `AttachSessions`。
-        // 背景子代理結算了，通知這條 thread 的主對話（#840）：閒著就叫醒它開一輪，見 `ThreadPump.notifySettled`。
+        // 遙測與參與者一個口接完；順序見 `AttachSessions`。
+        // 背景子代理結算了，通知這條 thread 的主對話：閒著就叫醒它開一輪，見 `ThreadPump.notifySettled`。
         const attachment = (attached.attachment = threadAgent.attachSessions(pump.sessions, {
-          // 三個背景子代理的回呼都先推最後活動時間（#1484）：一輪背景工作的起落不一定經過 pump 的狀態。
+          // 三個背景子代理的回呼都先推最後活動時間：一輪背景工作的起落不一定經過 pump 的狀態。
           onSettled: (settlement) => {
             touchThread(threadId);
             pump.notifySettled({
@@ -2387,7 +2372,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
               senderSessionId: settlement.sessionId,
             });
           },
-          // 背景子代理寫來的話（#849）：同一條路，來源是 `agent-message`（agent 寫的，不是人說的）。
+          // 背景子代理寫來的話：同一條路，來源是 `agent-message`（agent 寫的，不是人說的）。
           onMessage: (message) => {
             touchThread(threadId);
             pump.receiveAgentMessage({
@@ -2395,22 +2380,22 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
               senderSessionId: message.sessionId,
             });
           },
-          // 現況變了（#867）：整份送下行，新接上的下行補送最後一份。
+          // 現況變了：整份送下行，新接上的下行補送最後一份。
           onStatus: (items) => {
             touchThread(threadId);
             pump.notifySubagentStatus(items);
           },
           ...(options.warn !== undefined && { warn: options.warn }),
-          // 背景子代理的一輪失敗也進伺服器日誌（#1536）：帶主對話的 thread id 與子代理自己的 run id。
+          // 背景子代理的一輪失敗也進伺服器日誌：帶主對話的 thread id 與子代理自己的 run id。
           ...(options.onTurnFailed !== undefined && {
             onTurnFailed: (failure: BackgroundTurnFailure) =>
               options.onTurnFailed!({ threadId, ...failure }),
           }),
-          // 背景子代理的每一步也過封存閘門（#633）。
+          // 背景子代理的每一步也過封存閘門。
           ...(options.threadOrganization !== undefined && {
             isArchived: () => options.threadOrganization!.isArchived(threadId),
           }),
-          // 背景子代理的每一輪也有時鐘（#1624 的 Q-B4 (a)），同一列的值。
+          // 背景子代理的每一輪也有時鐘，同一列的值。
           ...(options.turnClock !== undefined && { turnClock: options.turnClock }),
         }));
         // **接在最後，理由同 `cli.ts`**：上面那個口接的三件事是觀察者，落盤不改變任何人看得到什麼，
@@ -2451,16 +2436,16 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
           executor: createCommandExecutor({
             commands: threadAgent.commands,
             sessionLog: pump.sessionLog,
-            // 命令要送的話跟 `run.start` 收的話同一道驗（#713）：引用不能用、native 下太大，都讓命令在動任何東西之前失敗。
+            // 命令要送的話跟 `run.start` 收的話同一道驗：引用不能用、native 下太大，都讓命令在動任何東西之前失敗。
             acceptSteer: (text) => {
-              // 收尾中不替命令開新一輪（#1787）：在命令動任何域之前就拒收，命令落定成 `error`、什麼都沒改。`handleSlash` 認這個例外回 `server_closing`。
+              // 收尾中不替命令開新一輪：在命令動任何域之前就拒收，命令落定成 `error`、什麼都沒改。`handleSlash` 認這個例外回 `server_closing`。
               if (admissionClosed()) throw new ServerClosingError();
               const referenced = pump.referencedText(text).text;
               if (options.agentLoop !== 'native') return;
               const rejection = humanMessageRejection(referenced);
               if (rejection !== undefined) throw new Error(rejection);
             },
-            // 同一道閘，給「不 steer、但改了域之後排程器自己開一輪」的命令（`/goal <目標>`、`/goal resume`，#1787）：在寫日誌之前拒。
+            // 同一道閘，給「不 steer、但改了域之後排程器自己開一輪」的命令（`/goal <目標>`、`/goal resume`）：在寫日誌之前拒。
             acceptOpenTurn: () => {
               if (admissionClosed()) throw new ServerClosingError();
             },
@@ -2494,7 +2479,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
           goalArmed: () => {
             if (driver === undefined) return false;
             try {
-              // **不建立的讀法優先**（#1486）：逐出掃描對每條 thread 每輪問一次，用 `goal()` 會對一條從沒碰過 goal 的 thread 觸發整份日誌的重播。
+              // **不建立的讀法優先**：逐出掃描對每條 thread 每輪問一次，用 `goal()` 會對一條從沒碰過 goal 的 thread 觸發整份日誌的重播。
               // 手搭的測試替身沒有 `armed`，退回 `goal()`。
               if (driver.armed !== undefined) return driver.armed();
               const goal = driver.goal();
@@ -2520,21 +2505,21 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
           },
           evict: (report) => release((_step, error) => report(error)),
         };
-        // **pump 狀態一變就往現在推最後活動時間**（#1484）：run 起落、掛上與撤回中斷，都經 `watch` 講出來。
+        // **pump 狀態一變就往現在推最後活動時間**：run 起落、掛上與撤回中斷，都經 `watch` 講出來。
         pump.watch(() => {
           state.lastActiveAt = now();
         });
-        // **分叉的子 thread 在這裡第一次排空**（#1580）：seed 這一刻才實體化成檔。排在登記 `ready` 之前：寫不進去就走下面的 `catch` 收掉（落盤那一步關把手）、
+        // **分叉的子 thread 在這裡第一次排空**：seed 這一刻才實體化成檔。排在登記 `ready` 之前：寫不進去就走下面的 `catch` 收掉（落盤那一步關把手）、
         // 不登記。**從接上落盤到這一行之間不准有 await**：協調器一接上就開批次窗口，
         // 中間讓出去的話窗口到期會先把 seed 寫出去，下面的丟棄就救不回來。
         if (fork !== undefined) await pump.sessions.flush(pump.sessionLog);
         ready.set(threadId, state);
         return state;
       } catch (error) {
-        // 建不起來的那條不留在全域下行上：它的中斷永遠答不到。已經接上的每一樣也一併收掉（#1467）：
+        // 建不起來的那條不留在全域下行上：它的中斷永遠答不到。已經接上的每一樣也一併收掉：
         // 下一次請求用同一個 thread id 重組，舊的訂閱、背景 host、落盤不收的話會和新的並存。
         // 組裝失敗那條路：收尾的錯沒有人能處理，吞掉，原本的錯才不會被蓋掉。
-        // **還沒發佈的分叉子 thread 丟掉落盤、不排空**（#1580）：磁碟上不留這條；`dispose` 會先排空，等於把 seed 寫出去。**排在 `release` 之前、
+        // **還沒發佈的分叉子 thread 丟掉落盤、不排空**：磁碟上不留這條；`dispose` 會先排空，等於把 seed 寫出去。**排在 `release` 之前、
         // 同步呼叫**：`release` 前幾步會 await，批次窗口在那之間到期就會把 seed 寫出去。
         const persistence = attached.persistence;
         if (fork !== undefined && persistence?.abandon !== undefined) {
@@ -2560,17 +2545,17 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
    * `handle()` 不接錯，讓 `threadFor` 的 rejection 往上冒的話，`wire-server.ts` 只會回一個空的 400，
    * client 拿不到錯誤封包。這種失敗屬於協定層：
    * 請求本身沒有錯，是這條 thread 起不來（壞掉的日誌、目錄對不上……）。
-   * 協定的錯誤碼裡沒有「thread 起不來」，最近的是 `unknown_error`。**原因只經 {@link WireHandlerOptions.warn} 記下，不上線**（[#2225](https://github.com/DemianLi/nexus-agent/issues/2225)）：
+   * 協定的錯誤碼裡沒有「thread 起不來」，最近的是 `unknown_error`。**原因只經 {@link WireHandlerOptions.warn} 記下，不上線**：
    * 沒接 warn 就沒有地方記。走到這裡的錯來源數不完（Node 的 fs 錯誤、設定層訊息、帶堆疊的 `StartupError`），
    * 帶不帶主機路徑看來源，所以不逐類清洗。
-   * **例外是滿了**（{@link ThreadCapacityError}，[#1476](https://github.com/DemianLi/nexus-agent/issues/1476)）：那不是壞了，回 `thread_at_capacity`；
-   * 還有**這個 id 是子代理的會話**（{@link SubagentSessionError}，[#1544](https://github.com/DemianLi/nexus-agent/issues/1544)）：回 `thread_is_subagent`；
-   * 以及**日誌裡有一則太深、灌不回存檔點**（`checkpoint_depth_exceeded`，[#1668](https://github.com/DemianLi/nexus-agent/issues/1668)）：回 `thread_history_too_deep`，
+   * **例外是滿了**（{@link ThreadCapacityError}）：那不是壞了，回 `thread_at_capacity`；
+   * 還有**這個 id 是子代理的會話**（{@link SubagentSessionError}）：回 `thread_is_subagent`；
+   * 以及**日誌裡有一則太深、灌不回存檔點**（`checkpoint_depth_exceeded`）：回 `thread_history_too_deep`，
    * 認 `cause` 鏈上任何一環的碼（同 `classifyTurnFailure` 認碼不認訊息）；
-   * 還有**寫租約被別的寫入者握著**（{@link SessionAlreadyOwnedError}，[#2031](https://github.com/DemianLi/nexus-agent/issues/2031)）：回 `thread_writer_held`；
-   * 以及**日誌超過這個行程的額度**（{@link SessionLogTooLargeError}，[#2203](https://github.com/DemianLi/nexus-agent/issues/2203)）：單份太大回 `thread_log_too_large`，額度被佔滿回 `thread_log_busy`；
-   * 還有**日誌記的可寫根這台接不上**（{@link ResumeWorkspaceConflictError}，[#2222](https://github.com/DemianLi/nexus-agent/issues/2222)）：回 `thread_root_mismatch`，訊息不帶主機路徑；
-   * 還有**這條會話正在刪除或已刪除**（{@link ThreadDeletedError}，[#2957](https://github.com/DemianLi/nexus-agent/issues/2957)）：回 `thread_deleted`，什麼時候打得開見 `THREAD_DELETED`。
+   * 還有**寫租約被別的寫入者握著**（{@link SessionAlreadyOwnedError}）：回 `thread_writer_held`；
+   * 以及**日誌超過這個行程的額度**（{@link SessionLogTooLargeError}）：單份太大回 `thread_log_too_large`，額度被佔滿回 `thread_log_busy`；
+   * 還有**日誌記的可寫根這台接不上**（{@link ResumeWorkspaceConflictError}）：回 `thread_root_mismatch`，訊息不帶主機路徑；
+   * 還有**這條會話正在刪除或已刪除**（{@link ThreadDeletedError}）：回 `thread_deleted`，什麼時候打得開見 `THREAD_DELETED`。
    *
    * @param threadId - 哪一條。
    * @param id - 回給哪一顆上行封包；下行那條沒有，是 `null`。
@@ -2606,13 +2591,13 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   }
 
   /**
-   * {@link threadOrError} 建不起來時回的錯。嵌入連線冷讀 header 讀不了時（`embedRequestRefusal`）也走這一支，碼跟獨立頁面打開同一條時一樣
-   * （[#2385](https://github.com/DemianLi/nexus-agent/issues/2385)）。碼的對應見 {@link threadOrError}。
+   * {@link threadOrError} 建不起來時回的錯。嵌入連線冷讀 header 讀不了時（`embedRequestRefusal`）也走這一支，碼跟獨立頁面打開同一條時一樣。
+   * 碼的對應見 {@link threadOrError}。
    *
    * @param id - 回給哪一顆上行封包；下行那條、與嵌入連線的第一道（還沒解析 body）是 `null`。
    */
   function threadFailure(threadId: string, id: number | null, error: unknown): Response {
-    // 滿了不是「壞了」：專用碼、不加「建不起來」的前綴，message 自己講上限與下一步（#1476）。
+    // 滿了不是「壞了」：專用碼、不加「建不起來」的前綴，message 自己講上限與下一步。
     if (error instanceof ThreadCapacityError) {
       return json(errorResponse(id, THREAD_AT_CAPACITY, error.message));
     }
@@ -2622,11 +2607,11 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     if (error instanceof ThreadDeletedError) {
       return json(errorResponse(id, THREAD_DELETED, error.message));
     }
-    // 子代理的會話不是 thread（#1544）：專用碼、不加「建不起來」的前綴，重試沒用。
+    // 子代理的會話不是 thread：專用碼、不加「建不起來」的前綴，重試沒用。
     if (error instanceof SubagentSessionError) {
       return json(errorResponse(id, THREAD_IS_SUBAGENT, error.message));
     }
-    // 別的寫入者握著這份會話（#2031）：不是壞了，對方放掉之後再送就不會再因此被拒。專用碼、不加「建不起來」的前綴。
+    // 別的寫入者握著這份會話：不是壞了，對方放掉之後再送就不會再因此被拒。專用碼、不加「建不起來」的前綴。
     if (error instanceof SessionAlreadyOwnedError) {
       return json(
         errorResponse(
@@ -2637,7 +2622,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         ),
       );
     }
-    // 日誌超過額度不是壞了（#2203）：專用碼、不加「建不起來」的前綴，兩種的差別是等了有沒有用。
+    // 日誌超過額度不是壞了：專用碼、不加「建不起來」的前綴，兩種的差別是等了有沒有用。
     if (error instanceof SessionLogTooLargeError) {
       return json(
         errorResponse(
@@ -2647,7 +2632,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         ),
       );
     }
-    // 可寫根接不上不是壞了（#2222）：專用碼，兩個根只進 serve 的日誌，不上線。
+    // 可寫根接不上不是壞了：專用碼，兩個根只進 serve 的日誌，不上線。
     if (error instanceof ResumeWorkspaceConflictError) {
       options.warn?.(`[thread] "${threadId}" ${error.message}`);
       return json(
@@ -2661,7 +2646,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       );
     }
     const reason = errorMessage(error);
-    // 日誌太深不是暫時壞了（#1668）：專用碼，重試沒用。這條的原因上線：訊息帶「建不起來」與第幾顆事件、幾層。
+    // 日誌太深不是暫時壞了：專用碼，重試沒用。這條的原因上線：訊息帶「建不起來」與第幾顆事件、幾層。
     if (hasCode(error, CHECKPOINT_DEPTH_EXCEEDED)) {
       return json(errorResponse(id, THREAD_HISTORY_TOO_DEEP, `這條 thread 建不起來：${reason}`));
     }
@@ -2672,7 +2657,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   }
 
   /**
-   * `POST /threads/:id/uploads`（[#732](https://github.com/DemianLi/nexus-agent/issues/732)）：契約見 `@nexus/wire` 的 `attachments.ts`。
+   * `POST /threads/:id/uploads`：契約見 `@nexus/wire` 的 `attachments.ts`。
    * body 是原始位元組，**串流進附件儲存**（不聚合），回一張收據。沒開過的 thread 為它建起來（收據要綁在一條 thread 上）。
    */
   async function handleUpload(
@@ -2730,10 +2715,10 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   }
 
   /**
-   * `GET /threads/:id/attachments/:attachmentId`（[#733](https://github.com/DemianLi/nexus-agent/issues/733)）：契約見 `@nexus/wire` 的
+   * `GET /threads/:id/attachments/:attachmentId`：契約見 `@nexus/wire` 的
    * `attachmentPath`。**授權＝這條 thread 的日誌引用過它**（`referencedImage`），不是知道 id。
    * 讀記憶體裡那份 root 日誌（含還沒落盤的），**只讀已經載入的 thread**：沒載入的一律 `attachment_not_found`，不為了讀圖建 thread。
-   * 沒引用、編號不合格式、thread 不存在不細分（見 `ATTACHMENT_NOT_FOUND`）；引用了但位元組讀不回來（儲存被清掉、大小或雜湊對不上、檔頭的媒體類型或寬高跟參照對不上，#1566）是 `unknown_error`。
+   * 沒引用、編號不合格式、thread 不存在不細分（見 `ATTACHMENT_NOT_FOUND`）；引用了但位元組讀不回來（儲存被清掉、大小或雜湊對不上、檔頭的媒體類型或寬高跟參照對不上）是 `unknown_error`。
    */
   async function handleAttachment(threadId: string, attachmentId: string): Promise<Response> {
     const store = options.attachments;
@@ -2797,7 +2782,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   }
 
   /**
-   * 收下一句話帶的附件（[#732](https://github.com/DemianLi/nexus-agent/issues/732)）：**全部通過才收，一張不行整句拒收**。
+   * 收下一句話帶的附件：**全部通過才收，一張不行整句拒收**。
    *
    * 1. **收圖檢查**：這條 thread 下一個請求用的那顆宣告了輸入種類、而裡面沒有 `image` → `model_does_not_support_images`；
    *    什麼都沒宣告照收。檢查在碰收據、解 base64 之前。
@@ -2897,7 +2882,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     });
   }
 
-  /** 一條登記中的嵌入版下行（#2489）。 */
+  /** 一條登記中的嵌入版下行。 */
   interface OpenEmbedStream {
     /** 開線那個請求的標頭：mux 上是升級當下的那一份（`wire-mux.ts` 的 `logicalHeaders`）。 */
     readonly headers: Headers;
@@ -2913,7 +2898,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   let embedScan: ReturnType<typeof setInterval> | undefined;
 
   /**
-   * 開一條嵌入身分的 thread 下行（#2489）：先記 `opened`、寫好才開（寫不進去回 500、不訂閱，#1827 D239 Q4），再登記給掃描。寫好時請求已中止或 handler 已收掉：記 `closed`、回 503，不開線。
+   * 開一條嵌入身分的 thread 下行：先記 `opened`、寫好才開（寫不進去回 500、不訂閱），再登記給掃描。寫好時請求已中止或 handler 已收掉：記 `closed`、回 503，不開線。
    * 切掉時 `untilCut` 每交出一顆之前先看切了沒：pump 只認 `signal`，中止之後還是會把佇列裡排著的吐完（`thread-pump.ts` 的 `#drain`）。
    */
   async function openEmbedStream(
@@ -3001,7 +2986,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   }
 
   /**
-   * 拿每條登記中的嵌入版下行開線時的標頭重驗一次（#2489）。同一輪裡同一個 Host 加同一串 cookie 只驗一次：mux 上同一條連線的每條串流是同一份標頭。
+   * 拿每條登記中的嵌入版下行開線時的標頭重驗一次。同一輪裡同一個 Host 加同一串 cookie 只驗一次：mux 上同一條連線的每條串流是同一份標頭。
    */
   function scanEmbedStreams(guard: EmbedStreamGuard): void {
     const verdicts = new Map<string, EmbedCookieVerdict>();
@@ -3019,7 +3004,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   }
 
   /**
-   * 下行放掉（頁籤關了、中止、串流結束）的那一刻把這條 thread 的最後活動時間推到現在（#1484）：閒置計時從放掉那一刻起算，
+   * 下行放掉（頁籤關了、中止、串流結束）的那一刻把這條 thread 的最後活動時間推到現在：閒置計時從放掉那一刻起算，
    * 不是從上一次掃描看到它還掛著的時候。`pump.subscribe` 在呼叫時就同步註冊了訂閱者，這裡只管放掉。
    */
   async function* touchOnEnd<T>(
@@ -3033,7 +3018,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     }
   }
 
-  /** `GET /threads/feed`（#632）：契約見 `@nexus/wire` 的 `THREAD_FEED_PATH`。不建任何一條 thread。 */
+  /** `GET /threads/feed`：契約見 `@nexus/wire` 的 `THREAD_FEED_PATH`。不建任何一條 thread。 */
   function openFeed(signal: AbortSignal): Response {
     return sseResponse(feed.subscribe(signal), (frame) => encodeSseData(frame.type, frame), {
       where: '全域下行',
@@ -3110,7 +3095,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         ),
       );
     }
-    // **精確鍵集**（#1572）：信封過了、進任何一支命令之前，`params` 多出協定沒定義的欄位就拒（拼錯的欄位名不再被靜靜忽略）。
+    // **精確鍵集**：信封過了、進任何一支命令之前，`params` 多出協定沒定義的欄位就拒（拼錯的欄位名不會被靜靜忽略）。
     const rejected = paramsRejection(envelope.id, method, envelope);
     if (rejected !== undefined) return json(rejected);
     if (profile === 'embed' && !EMBED_COMMAND_METHODS.has(method)) {
@@ -3118,8 +3103,8 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     }
 
     if (isRunCancelMethod(method)) {
-      // 中止這一輪（#276）：**受理就回，不等停穩**，停下來的事實走下行。不查是哪個分頁送的（#265 的 Q3），也不看
-      // `slashInFlight`：斜線命令有自己的中止路，`run.cancel` 只管 agent 這一輪（Q13）。
+      // 中止這一輪：**受理就回，不等停穩**，停下來的事實走下行。不查是哪個分頁送的，也不看
+      // `slashInFlight`：斜線命令有自己的中止路，`run.cancel` 只管 agent 這一輪。
       //
       // **不經 `threadFor`**：那會替一條沒人開過的 thread 建一個 agent（連 MCP 子行程），
       // 只為了中止一件不存在的事。沒建過的就是閒著，照「閒著時中止什麼都不做」回受理。
@@ -3141,7 +3126,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       }
       return json(successResponse(envelope.id, { accepted: true }));
     }
-    // **收尾中不開新一輪**（#1787）。冷 thread 擋在 `threadFor` 之前：不為一句不會收的話組 agent、起 MCP 子行程再拆掉。熱的 thread 的
+    // **收尾中不開新一輪**。冷 thread 擋在 `threadFor` 之前：不為一句不會收的話組 agent、起 MCP 子行程再拆掉。熱的 thread 的
     // `run.start` 在下面、request_id 去重**之後**才擋（窗前收過的重送要拿回原本的 `run_id`）。`slash.run` 看不出一行會不會 steer，
     // 交給 `acceptSteer`（命令真的呼叫 `steer` 時才拒）與 `acceptOpenTurn`（命令要改的域狀態會讓排程器自己開一輪時才拒，`/goal` 的建立／續上／改進行中的目標）。
     if (admissionClosed()) {
@@ -3149,17 +3134,17 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       if (method === 'run.start' && !threads.has(threadId)) return serverClosing(envelope.id);
     }
     if (isSubagentMethod(method)) {
-      // 對單一背景子代理傳話、單獨停（#865）。
+      // 對單一背景子代理傳話、單獨停。
       //
       // - `subagent.interrupt`：**不經 `threadFor`**，同 `run.cancel`——host 是這條 thread 的 agent 的，沒建過的 thread 沒有任何
       //   常駐的背景子代理，不為了回「沒有」建一個 agent；冷的子代理 interrupt 本來就是 no-op。
-      // - `subagent.send`：**經 `threadFor`**（#1271）。重啟之後 host 的編號表在記憶體裡沒了，冷的子代理要這條 thread 的 agent
+      // - `subagent.send`：**經 `threadFor`**。重啟之後 host 的編號表在記憶體裡沒了，冷的子代理要這條 thread 的 agent
       //   建起來、host 冷讀 root 日誌上的 `subagent/catalog`，才叫得醒。磁碟上沒有這條 thread 的
       //   不建——那時就是找不到，不為它建一個 agent。
       const existing = threads.get(threadId);
       let thread = existing === undefined ? undefined : await existing.catch(() => undefined);
       if (method === SUBAGENT_SEND_METHOD && options.threadOrganization?.isArchived(threadId)) {
-        // 封存的會話不跑模型（#633）：人對背景子代理說話會開一輪，那是這條會話的後代在跑模型。
+        // 封存的會話不跑模型：人對背景子代理說話會開一輪，那是這條會話的後代在跑模型。
         return json(
           errorResponse(
             envelope.id,
@@ -3183,9 +3168,9 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       return handleDeliverableCommand(threadId, method, envelope.id, body);
     }
     if (isFeedbackMethod(method)) {
-      // 評分與評語（#278）：**不經 `threadFor`**，同 `run.cancel`——評的是這條 thread 上已經出現過
+      // 評分與評語：**不經 `threadFor`**，同 `run.cancel`——評的是這條 thread 上已經出現過
       // 的回覆，沒開過的 thread 沒有東西可評，不為了回一個 target-not-found 建一個 agent。
-      // **也不看 `slashInFlight` 與「還在跑」**：跑著、停在核准點都能評（#267 的 Q10）。
+      // **也不看 `slashInFlight` 與「還在跑」**：跑著、停在核准點都能評。
       const existing = threads.get(threadId);
       const thread = existing === undefined ? undefined : await existing.catch(() => undefined);
       return json(
@@ -3193,20 +3178,20 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       );
     }
     if (method === 'thread.rename') {
-      // 改名（#633 第二張）：要這條會話是活的，所以**經 `threadFor`**（先確認它存在，免得為一個不存在的 id 建 agent）。
+      // 改名：要這條會話是活的，所以**經 `threadFor`**（先確認它存在，免得為一個不存在的 id 建 agent）。
       return handleRename(threadId, envelope.id, body);
     }
     if (method === 'thread.fork') {
-      // 分叉（#1580）：讀來源**不經 `threadFor(來源)`**（活的讀記憶體、不在就冷讀），冷的來源不為它佔名額、不建 agent；
+      // 分叉：讀來源**不經 `threadFor(來源)`**（活的讀記憶體、不在就冷讀），冷的來源不為它佔名額、不建 agent；
       // 只有子 thread 經 `threadFor`。
       return handleFork(threadId, envelope.id, body);
     }
     if (method === 'thread.delete' || method === 'thread.restore') {
-      // 刪除與復原（#2957）：**不經 `threadFor`**，同釘選與封存——刪的是落盤的軌跡，為了刪一條把它建起來（連 MCP 子行程）是反的。
+      // 刪除與復原：**不經 `threadFor`**，同釘選與封存——刪的是落盤的軌跡，為了刪一條把它建起來（連 MCP 子行程）是反的。
       return handleDeletion(threadId, envelope.id, method, principal);
     }
     if (isThreadManagementMethod(method)) {
-      // 釘選與封存（#633 第一張）：**不經 `threadFor`**，同 `run.cancel`——整理的是一個 id 在兩個全域集合裡的位置，不是這條 thread
+      // 釘選與封存：**不經 `threadFor`**，同 `run.cancel`——整理的是一個 id 在兩個全域集合裡的位置，不是這條 thread
       // 的 agent；為了封存一條還沒開起來的 thread 把它建起來（連 MCP 子行程）是反的。
       return handleThreadOrganization(threadId, method, envelope.id, body);
     }
@@ -3217,7 +3202,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       if (refused !== undefined) return refused;
     }
     if (isSubagentListMethod(method)) {
-      // 可點名的子代理清單（#328 第 2 項，契約在 `@nexus/wire` 的 `subagent-list.ts`）：經 `threadFor`——清單是這條 thread 的組裝的事實
+      // 可點名的子代理清單（契約在 `@nexus/wire` 的 `subagent-list.ts`）：經 `threadFor`——清單是這條 thread 的組裝的事實
       // （`task` 實際收的那份），web 打開一條 thread 才畫 `@` 選單。手搭的組裝沒有清單就回 `not_supported`，web 據這個碼把入口藏起來。
       if (thread.subagentKinds === undefined) {
         return json(errorResponse(envelope.id, 'not_supported', '這個組裝沒有可點名的子代理清單'));
@@ -3232,17 +3217,17 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       );
     }
     if (isGoalMethod(method)) {
-      // 暫停目標（#1516）：經 `threadFor`（目標在這條 thread 的日誌上，冷的 thread 要先接回來）。**不看 `slashInFlight`，也不看
+      // 暫停目標：經 `threadFor`（目標在這條 thread 的日誌上，冷的 thread 要先接回來）。**不看 `slashInFlight`，也不看
       // 「還在跑／停在核准點」**：跑著時按下去正是它的用途，當場中止那一輪由 pump 在目標變更上做（見 `ThreadPump.#stopRunForHostPause`）。
       return json(goalResponse(thread.goalControl, envelope.id, body));
     }
     if (isModelMethod(method)) {
-      // 每會話模型選擇（#723）：經 `threadFor`——選擇記在這條 thread 的日誌裡，web 打開一條 thread 才畫模型座。
+      // 每會話模型選擇：經 `threadFor`——選擇記在這條 thread 的日誌裡，web 打開一條 thread 才畫模型座。
       // 沒有型錄的組裝（沒帶 `--live`）回 `not_supported`，web 據這個碼把模型座藏起來。
       return json(modelResponse(thread.modelSelection, envelope.id, method, body));
     }
     if (isPermissionMethod(method)) {
-      // 權限組合目錄（#437）：整台共用的一份，掛在這條 thread 的組裝上讀（目錄在 `permission-presets` 的 `apply` 當下定了）。
+      // 權限組合目錄：整台共用的一份，掛在這條 thread 的組裝上讀（目錄在 `permission-presets` 的 `apply` 當下定了）。
       // 經 `threadFor`：web 打開一條 thread 才畫權限選單，那條 thread 的組裝本來就要建。沒有目錄的組裝（沒圍堵、那一列沒掛）
       // 回 `not_supported`，web 據這個碼把選單藏起來。
       if (thread.permissionPresets === undefined) {
@@ -3262,7 +3247,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       );
     }
     if (isSkillMethod(method)) {
-      // `/名字` 叫得出的技能（#1574 N0929）：經 `threadFor`，同 `slash.list`——打 `/` 多半發生在第一句之前，沒開過的 thread 要為它建起來。
+      // `/名字` 叫得出的技能：經 `threadFor`，同 `slash.list`——打 `/` 多半發生在第一句之前，沒開過的 thread 要為它建起來。
       // **不看「還在跑」、核准點與 `slashInFlight`**：它只讀，沒有東西可以跟誰賽跑。
       return json(
         await skillListResponse(thread.skillCatalog, envelope.id, threadId, options.warn),
@@ -3286,7 +3271,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       if (typeof params?.assistant_id !== 'string') {
         return json(errorResponse(command.id, 'invalid_argument', 'run.start 缺 assistant_id'));
       }
-      // 客戶端的請求編號（#1335）。**排在所有會「用掉東西」的檢查之前**：重送
+      // 客戶端的請求編號。**排在所有會「用掉東西」的檢查之前**：重送
       // 帶的是同一批附件收據，收據第一次就用掉了，晚一步查的話重送會先撞上「收據已用過」，而不是被認出來。
       const rawRequestId = (params as { request_id?: unknown }).request_id;
       if (
@@ -3304,7 +3289,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         );
       }
       const requestId = rawRequestId as string | undefined;
-      // 使用者的時區（#1629）：邊界上驗證並正規化（`UTC` 或 IANA `Area/Location`，別名退回正規名），不合法回 `invalid_argument` 並指名欄位，那句話不進佇列。
+      // 使用者的時區：邊界上驗證並正規化（`UTC` 或 IANA `Area/Location`，別名退回正規名），不合法回 `invalid_argument` 並指名欄位，那句話不進佇列。
       // **排在重送認人之前**：不合法的輸入不論是不是重送都被擋下，不會因為編號收過就悄悄回原本那一件。
       const clientTimeZone = clientTimeZoneOf(
         command.id,
@@ -3324,7 +3309,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
           await pending;
         }
       }
-      // 收尾中拒收（#1787）：**排在去重之後**——窗前收過的那一筆重送已經在上面拿回原本的 `run_id`；排在 `promptRequestsInFlight.set` 之前，
+      // 收尾中拒收：**排在去重之後**——窗前收過的那一筆重送已經在上面拿回原本的 `run_id`；排在 `promptRequestsInFlight.set` 之前，
       // 拒收不留任何痕跡。不合法的輸入在上面先擋，不論收不收尾都是同一個回應。
       if (admissionClosed()) return serverClosing(command.id);
       let settleRequest: ((runId: string | undefined) => void) | undefined;
@@ -3345,13 +3330,13 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
             ),
           );
         }
-        // **停在核准點時照收**（#637 的 Q4）。
-        // 收下的這句進送出佇列，由 pump 停住，等中斷答完、那一輪收掉才跑（#629，`ThreadPump.#nextIndex`）。
-        // 附件（#732）：先驗形狀（便宜、不碰任何東西），收據與圖的收下留到最後——前面任何一道擋掉這句話時，收據不該被用掉。
+        // **停在核准點時照收**。
+        // 收下的這句進送出佇列，由 pump 停住，等中斷答完、那一輪收掉才跑（`ThreadPump.#nextIndex`）。
+        // 附件：先驗形狀（便宜、不碰任何東西），收據與圖的收下留到最後——前面任何一道擋掉這句話時，收據不該被用掉。
         const parsedAttachments = attachmentsParam(command.id, 'run.start', params);
         if (parsedAttachments instanceof Response) return parsedAttachments;
         const promptAttachments = parsedAttachments;
-        // 點名子代理（#328 第 2 項）：形狀與名字在這裡驗，**排在收下附件之前**——被擋下的話不該用掉收據。名字不在 `subagent.list` 的
+        // 點名子代理：形狀與名字在這裡驗，**排在收下附件之前**——被擋下的話不該用掉收據。名字不在 `subagent.list` 的
         // 清單上就整句拒絕（那句話不進佇列），不悄悄收下文字、丟掉點名。
         const mention = mentionOf(
           command.id,
@@ -3360,14 +3345,14 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
           (params as { mention?: unknown }).mention,
         );
         if (mention instanceof Response) return mention;
-        // 畫面情境（#2367）：只有嵌入版開的 thread 收，同樣排在收下附件之前。
+        // 畫面情境：只有嵌入版開的 thread 收，同樣排在收下附件之前。
         const context = pageContextOf(
           command.id,
           thread.profile,
           (params as { context?: unknown }).context,
         );
         if (context instanceof Response) return context;
-        // 宿主頁工具（#2374）：只有嵌入版的 thread 收，同樣排在收下附件之前。
+        // 宿主頁工具：只有嵌入版的 thread 收，同樣排在收下附件之前。
         const hostTools = hostToolsOf(
           command.id,
           thread.hostTools,
@@ -3380,16 +3365,16 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
             errorResponse(command.id, 'invalid_argument', 'run.start 的 input 沒有可用的訊息'),
           );
         }
-        // `@` 的會話要能用才收（#713）：網址壞、引用自己、超過三條、這條 thread 不收引用，都在這裡回錯，那句話不進佇列。
+        // `@` 的會話要能用才收：網址壞、引用自己、超過三條、這條 thread 不收引用，都在這裡回錯，那句話不進佇列。
         const referenceError = referenceRejection(pump, command.id, text);
         if (referenceError !== undefined) return json(referenceError);
-        // 太大的人話（#2415）：同樣排在收下附件之前。
+        // 太大的人話：同樣排在收下附件之前。
         const sizeError = sizeRejection(
           command.id,
           rootTurnContent(pump, text, { mention, context }),
         );
         if (sizeError !== undefined) return json(sizeError);
-        // 送出模式（#710）：我們加在協定 `RunStartParams` 上的一格，見 `@nexus/wire` 的 `RunStartCommand`。省略就是排隊。
+        // 送出模式：我們加在協定 `RunStartParams` 上的一格，見 `@nexus/wire` 的 `RunStartCommand`。省略就是排隊。
         const mode = (params as { mode?: unknown }).mode;
         if (mode !== undefined && !(RUN_START_MODES as readonly unknown[]).includes(mode)) {
           return json(
@@ -3405,7 +3390,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
           if (outcome.kind === 'rejected') {
             return json(errorResponse(command.id, outcome.code, outcome.message));
           }
-          // **准入的 `await` 回來之後再查一次**（#1787）：等附件的那段時間
+          // **准入的 `await` 回來之後再查一次**：等附件的那段時間
           // 收尾可能開始了。收據已經用掉，放回去，使用者稍後重送不必重傳。
           if (admissionClosed()) {
             outcome.restore();
@@ -3447,12 +3432,11 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     if (typeof params?.interrupt_id !== 'string') {
       return json(errorResponse(command.id, 'invalid_argument', 'input.respond 缺 interrupt_id'));
     }
-    // **逐 id 認領，認不得就退回。** 這一道曾經是「跟目前掛著的那顆比對」，理由沒變：
-    // 基座只認「有沒有中斷掛著」、不比對 id，實測拿掉之後一個**完全不存在**的
-    // interrupt_id 照樣把掛著的那顆核准掉，工具真的跑了。差別在同一輪多顆之後，
-    // 「不是最後那顆」不再等於「不存在」——第一顆是認得的，回答它是對的。
+    // **逐 id 認領，認不得就退回。** 基座只認「有沒有中斷掛著」、不比對 id，實測拿掉這一道之後一個**完全不存在**的
+    // interrupt_id 照樣把掛著的那顆核准掉，工具真的跑了。同一輪多顆時，「不是最後那顆」不等於「不存在」——
+    // 第一顆是認得的，回答它是對的。
     //
-    // **`no_such_interrupt` 只看收到的這一刻**（[#2358](https://github.com/DemianLi/nexus-agent/issues/2358)）：id 不在 pump 掛著的那些
+    // **`no_such_interrupt` 只看收到的這一刻**：id 不在 pump 掛著的那些
     // 裡就退，兩個 agent loop 一樣。涵蓋從來沒有過的 id、答過或已經收回的（停止、宿主頁逾時、系統代答）、行程重啟過（掛著的只在
     // 記憶體裡）、同一輪多顆而答的不是其中任何一顆。不當成答過了而靜靜回成功：答覆沒有被誰收下，畫面要知道。
     const pending = pump.pendingFor(params.interrupt_id);
@@ -3483,14 +3467,14 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       );
     }
     if (pending.hostTool === true) {
-      // 宿主頁工具（#2374）：形狀不對就在這裡退回，那顆中斷照樣掛著，宿主頁可以再回一次。超過上限的照收，由工具交回模型（設計 https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/host-page-tools-2374-design-2026-11-03.md Q3）。
+      // 宿主頁工具：形狀不對就在這裡退回，那顆中斷照樣掛著，宿主頁可以再回一次。超過上限的照收，由工具交回模型。
       const problem = hostToolResponseProblem(params.response);
       if (problem !== undefined) {
         return json(errorResponse(command.id, 'invalid_argument', problem));
       }
     }
     if (pending.elicitation !== undefined) {
-      // MCP 反問（#1098）：回覆要能翻成 adapter 的 `{ responses }`。翻不動就在這裡退回，**不是**讓 `start` 吞掉 pump 的拒絕——
+      // MCP 反問：回覆要能翻成 adapter 的 `{ responses }`。翻不動就在這裡退回，**不是**讓 `start` 吞掉 pump 的拒絕——
       // 那樣呼叫端拿到成功、卡片卻原地不動。
       try {
         answerElicitation(pending.elicitation, params.response);
@@ -3517,7 +3501,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
    * 之間」。**web 不是序列的 REPL**——命令可以在 run 飛在半空時到，也可以在 thread 停
    * 在核准點時到，還可以兩個分頁同時到。所以三道都在這裡明著擋，而不是排隊：排隊會讓
    * `/plan` 的 pending intent 跟飛行中那一輪的 `beforeAgent` 賽跑，等於把一個已經標過
-   * 的偏離再擴大一次（[#123](https://github.com/DemianLi/nexus-agent/issues/123)）。
+   * 的偏離再擴大一次。
    *
    * `slash.list` 不受這三道管：它只讀，沒有東西可以跟誰賽跑。
    */
@@ -3540,9 +3524,9 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     }
     const promptAttachments = attachmentsParam(id, 'slash.run', params);
     if (promptAttachments instanceof Response) return promptAttachments;
-    // **忙的時候放行的呼叫**（#1516）：命令用 `runWhileBusy` 宣告了這一次呼叫的完整字面值才算（`/goal pause`），依這次呼叫判斷，
+    // **忙的時候放行的呼叫**：命令用 `runWhileBusy` 宣告了這一次呼叫的完整字面值才算（`/goal pause`），依這次呼叫判斷，
     // 不是依整個命令。放行只放過下面「停在核准點」與「還在跑」兩道閘；`slashInFlight`（命令與命令之間的序列性）照擋。
-    // `/plan` 等其餘命令不宣告，所以 #123 的前提（命令一定跑在兩輪之間）對它們不變。
+    // `/plan` 等其餘命令不宣告，所以「命令一定跑在兩輪之間」這個前提對它們成立。
     const busyAllowed = runsWhileBusy(thread.commands, params.line);
     if (thread.pump.awaitingInput && !busyAllowed) {
       return json(
@@ -3570,7 +3554,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     thread.slashInFlight = true;
     try {
       // **取消訊號就是發派它的那次請求的**：瀏覽器關掉分頁，這次執行也就沒有人要了。
-      // 附件（#732）：交給執行器，**命令宣告收附件之後它才呼叫 `admit`**——不收附件的命令、不是命令的一行，都不碰收據與儲存。
+      // 附件：交給執行器，**命令宣告收附件之後它才呼叫 `admit`**——不收附件的命令、不是命令的一行，都不碰收據與儲存。
       const execution = await thread.executor.execute(
         params.line,
         signal,
@@ -3619,7 +3603,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         ),
       );
     } catch (error) {
-      // 收尾中：命令要 steer 起一輪、或要改出一個會讓排程器開一輪的狀態，被 `acceptSteer`／`acceptOpenTurn` 擋下（#1787）。線上是 wire 錯誤碼，不是 `kind: 'error'` 的命令結果——
+      // 收尾中：命令要 steer 起一輪、或要改出一個會讓排程器開一輪的狀態，被 `acceptSteer`／`acceptOpenTurn` 擋下。線上是 wire 錯誤碼，不是 `kind: 'error'` 的命令結果——
       // 日誌那側照舊落定成一對 `command/run`／`command/done`（`error`），沒有 `turn/start`，也沒有任何域被動到。
       if (error instanceof ServerClosingError) return serverClosing(id);
       // handler 自己拋的，或執行前後被中止。**日誌那側已經落定成一顆 `kind: 'error'` 的
@@ -3642,14 +3626,14 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
    * 變成 unhandled rejection。
    *
    * **射程只有 `submit` 回的這一顆。** 基座 v3 投影裡那些沒人讀的 promise（工具本體拋錯時 reject）
-   * 不經過這裡，由 `ThreadPump` 在拿到 run 物件時標掉（#346）。
+   * 不經過這裡，由 `ThreadPump` 在拿到 run 物件時標掉。
    */
   function start(pump: ThreadPump, input: Parameters<ThreadPump['submit']>[0]): string {
     void pump.submit(input).catch(() => undefined);
     return crypto.randomUUID();
   }
 
-  /** 這句話裡的引用收不收（#713）：不收就是一則 `invalid_argument`，帶 {@link SessionReferenceError} 的說法。 */
+  /** 這句話裡的引用收不收：不收就是一則 `invalid_argument`，帶 {@link SessionReferenceError} 的說法。 */
   function referenceRejection(pump: ThreadPump, id: number | null, text: string) {
     try {
       pump.referencedText(text);
@@ -3661,7 +3645,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   }
 
   /**
-   * 這句話太不太大（[#2415](https://github.com/DemianLi/nexus-agent/issues/2415)）：只在 `native` 下量，量的是進圖的那一則。
+   * 這句話太不太大：只在 `native` 下量，量的是進圖的那一則。
    * 不收就是一則 `invalid_argument`。
    *
    * @param content - root 的話（`run.start`、`queue.update` 的 edit）是 {@link rootTurnContent} 組出來的；`subagent.send` 不展開
@@ -3696,7 +3680,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   }
 
   /**
-   * `subagent.send`／`subagent.interrupt`（[#865](https://github.com/DemianLi/nexus-agent/issues/865)）。語意與錯誤碼見
+   * `subagent.send`／`subagent.interrupt`。語意與錯誤碼見
    * `SUBAGENT_SEND_METHOD`。**授權就是進得到這裡的會話認證**：host 只認得這條 thread 自己派出去的編號，所以「只能對直接
    * parent 派出去的子代理動手」是結構保證，這裡不另做一道。
    */
@@ -3722,21 +3706,21 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     if (typeof params.text !== 'string' || params.text.trim() === '') {
       return json(errorResponse(id, 'invalid_argument', `${method} 要有非空白的 text`));
     }
-    // 使用者的時區（#1734）：選填，驗證與正規化同 `run.start`（共用 `@nexus/wire` 的 `canonicalClientTimeZone`）。**排在「有沒有這個背景
+    // 使用者的時區：選填，驗證與正規化同 `run.start`（共用 `@nexus/wire` 的 `canonicalClientTimeZone`）。**排在「有沒有這個背景
     // 子代理」之前**：不合法的輸入不論編號對不對都被擋下，不讓呼叫端靠回應的差別試探編號。
     const clientTimeZone = clientTimeZoneOf(id, method, params.client_time_zone);
     if (clientTimeZone instanceof Response) return clientTimeZone;
-    // 太大的人話（#2415）：跟 `run.start` 同一道，同樣只在 `native` 下擋；也排在找編號之前。
+    // 太大的人話：跟 `run.start` 同一道，同樣只在 `native` 下擋；也排在找編號之前。
     const sizeError = sizeRejection(id, params.text);
     if (sizeError !== undefined) return json(sizeError);
     if (background === undefined) {
       return json(errorResponse(id, SUBAGENT_NOT_FOUND, `沒有編號 ${params.run_id} 的背景子代理`));
     }
     // 上面那道閘在 `threadFor` 之前，而冷的 thread 在這條路上要先建 agent（`await`）：窗可能在建的期間才開。投遞之前再查一次，
-    // 同 `run.start` 在准入 `await` 之後的第二次檢查（#1787）。
+    // 同 `run.start` 在准入 `await` 之後的第二次檢查。
     if (admissionClosed()) return serverClosing(id);
     try {
-      // 冷的先接回來再投遞（#1271）；已常駐的立刻過。
+      // 冷的先接回來再投遞；已常駐的立刻過。
       await background.sendFromUser(params.run_id, params.text, clientTimeZone);
     } catch (error) {
       if (!(error instanceof BackgroundSubagentError)) throw error;
@@ -3762,7 +3746,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   }
 
   /**
-   * 改或刪送出佇列裡排著的一件（`queue.update`，[#637](https://github.com/DemianLi/nexus-agent/issues/637)）。
+   * 改或刪送出佇列裡排著的一件（`queue.update`）。
    *
    * **經 `threadFor`**，不學 `run.cancel` 那種「沒建過就當沒有」：重啟之後停住的佇列就在一條還沒建的 thread 上——不接回來的話它改不動。**也不看
    * `slashInFlight` 與 `awaitingInput`**：跑著、停在核准點、停住時都能改能刪。
@@ -3776,7 +3760,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     const kind = params.action?.kind;
     let action: QueueAction;
     if (kind === 'steer') {
-      // 排著的那一件改成插話（#710），見 `ThreadPump.updateQueue`。
+      // 排著的那一件改成插話，見 `ThreadPump.updateQueue`。
       action = { kind: 'steer' };
     } else if (kind === 'remove') {
       action = { kind: 'remove' };
@@ -3863,7 +3847,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   }
 
   /**
-   * `thread.pin`／`unpin`／`archive`／`unarchive`（[#633](https://github.com/DemianLi/nexus-agent/issues/633)）。回應的形狀見
+   * `thread.pin`／`unpin`／`archive`／`unarchive`。回應的形狀見
    * `@nexus/wire` 的 `thread-management.ts`：業務失敗走成功回應的 `{ ok: false, error }`，`not_supported` 只給「這台 server 沒接」。
    */
   async function handleThreadOrganization(
@@ -3985,7 +3969,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   }
 
   /**
-   * `thread.rename`（[#633](https://github.com/DemianLi/nexus-agent/issues/633) 第二張）：
+   * `thread.rename`：
    * 標題正規化，追加成這條會話日誌上的一顆 `session/title`（`source: user`，**釘住**），回受理後的標題與事件的 `seq`；
    * 正規化完是空的 → `title_invalid`（成功回應裡的業務失敗，標題不變）。
    *
@@ -4012,7 +3996,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         title,
         threadTitleLimits.maxTitleBytes ?? DEFAULT_THREAD_TITLE_MAX_TITLE_BYTES,
       );
-      // 回之前排空批次窗口：會話列表讀磁碟（#725），不排空的話改名回來之後立刻列，還是舊標題。排空失敗不算改名失敗：記憶體裡已經改了，事件留著，下一次排空時重試。
+      // 回之前排空批次窗口：會話列表讀磁碟，不排空的話改名回來之後立刻列，還是舊標題。排空失敗不算改名失敗：記憶體裡已經改了，事件留著，下一次排空時重試。
       try {
         await thread.flushPending();
       } catch (error: unknown) {
@@ -4039,7 +4023,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   }
 
   /**
-   * 讀一條 thread 現在的樣子（#1580 分叉的來源；#1599 的搜尋不經這裡，它不等、不排空，見 `liveThreads`）：**活的讀記憶體，不在就冷讀**。不能一律冷讀：落盤有批次窗口，冷讀會缺尾巴。
+   * 讀一條 thread 現在的樣子（分叉的來源；搜尋不經這裡，它不等、不排空，見 `liveThreads`）：**活的讀記憶體，不在就冷讀**。不能一律冷讀：落盤有批次窗口，冷讀會缺尾巴。
    *
    * **不經 `threadFor`**：冷的來源不為它建 agent、不佔名額。還在建的等它建好再讀記憶體；正在撤的等撤完再冷讀（撤的時候會排空到磁碟）。
    * header 一律讀磁碟那一份（活的 thread 在記憶體裡沒有 header）；一份還沒實體化的活 thread（剛開、第一次 flush 之前）先排空再讀。
@@ -4060,7 +4044,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   > {
     const retiring = closing.get(threadId);
     if (retiring !== undefined) await retiring.catch(() => undefined);
-    // 等完收尾之後再查一次：刪除中或已刪的，當成沒有這條（#2957）。
+    // 等完收尾之後再查一次：刪除中或已刪的，當成沒有這條。
     if ((await options.deletionGate?.hiddenReason(threadId)) !== undefined) return undefined;
     const building = threads.get(threadId);
     const live = building === undefined ? undefined : await building.catch(() => undefined);
@@ -4075,9 +4059,9 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   }
 
   /**
-   * 分叉（`thread.fork`，#1580 刀 2）：把指名那一輪（含）之前的對話複製成一條新 thread。
+   * 分叉（`thread.fork`）：把指名那一輪（含）之前的對話複製成一條新 thread。
    *
-   * 判斷的順序（PM 裁定，issuecomment-6365749290）：
+   * 判斷的順序：
    * 1. 沒有落盤 → `not_supported`；
    * 2. 參數 → `invalid_argument`；
    * 3. 讀來源，看不到 → `thread_not_found`；
@@ -4087,7 +4071,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
    *    回傳之後重啟也還在。組裝失敗時沒有任何東西落盤；寫不進去就收掉、不登記，回 `unknown_error`。
    */
   async function handleFork(sourceId: string, id: number, body: unknown): Promise<Response> {
-    // 對話行程（#2338）只放一條 thread，不在這裡建子 thread：前台經內部路由向來源要 seed（`fork-seed`），另起一個行程交給它建（`fork-adopt`）。
+    // 對話行程只放一條 thread，不在這裡建子 thread：前台經內部路由向來源要 seed（`fork-seed`），另起一個行程交給它建（`fork-adopt`）。
     if (options.boundThread !== undefined) {
       return json(
         errorResponse(id, 'not_supported', '對話行程不在自己這裡分叉：新 thread 要另起一個行程'),
@@ -4216,7 +4200,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   }
 
   /**
-   * `thread.delete`／`thread.restore`（#2957）。**不經 `threadFor`**，同釘選與封存：刪的是落盤的軌跡，為了刪一條把它建起來是反的。
+   * `thread.delete`／`thread.restore`。**不經 `threadFor`**，同釘選與封存：刪的是落盤的軌跡，為了刪一條把它建起來是反的。
    */
   async function handleDeletion(
     threadId: string,
@@ -4324,7 +4308,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
    * `GET /threads`。**不經 `threadFor`**：一條 thread 都不為列表建（同 `run.cancel` 的理由，而且這裡更嚴——
    * 列的正是還沒開起來的那些）。讀不動整個目錄是協定層的錯，同 `threadOrError` 的分寸。
    *
-   * 查詢參數（一次一頁、只比標題、封存、指定幾條，#725）見 `@nexus/wire` 的 `thread-list-query.ts`；不帶就是整份。
+   * 查詢參數（一次一頁、只比標題、封存、指定幾條）見 `@nexus/wire` 的 `thread-list-query.ts`；不帶就是整份。
    */
   async function handleList(params: URLSearchParams, signal: AbortSignal): Promise<Response> {
     const parsed = parseThreadListQuery(params);
@@ -4365,7 +4349,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       type: 'success',
       result: {
         ...(page.nextCursor !== undefined && { nextCursor: page.nextCursor }),
-        // 釘選與封存兩個集合跟著列表走（#633）：開頁面就拿得到，不必為了畫側欄先打五支 RPC。沒接整理檔的 server 不送。
+        // 釘選與封存兩個集合跟著列表走：開頁面就拿得到，不必為了畫側欄先打五支 RPC。沒接整理檔的 server 不送。
         ...(organization !== undefined && {
           pinnedThreadIds: [...organization.pinnedThreadIds],
           archivedThreadIds: [...organization.archivedThreadIds],
@@ -4373,7 +4357,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         unreadable: stored.unreadable,
         items: page.items.map((item) => ({
           ...item,
-          // 同全域下行的狀態（#632）：停在等人回答也算在跑，兩邊是同一個判準。
+          // 同全域下行的狀態：停在等人回答也算在跑，兩邊是同一個判準。
           running:
             ready.get(item.threadId)?.pump.agentRunning ??
             options.runningElsewhere?.(item.threadId) ??
@@ -4385,7 +4369,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   }
 
   /**
-   * `POST /threads/search`（#631）。**不經 `threadFor`**，同列表。先後見 `@nexus/wire` 的 `THREAD_SEARCH_PATH`。
+   * `POST /threads/search`。**不經 `threadFor`**，同列表。先後見 `@nexus/wire` 的 `THREAD_SEARCH_PATH`。
    */
   async function handleSearch(body: unknown, signal: AbortSignal): Promise<Response> {
     const query = (body as { query?: unknown } | null)?.query;
@@ -4424,7 +4408,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   }
 
   /**
-   * `GET /threads/:id/history`（#306）。**經 `threadFor`**，跟列表相反：web 拿歷史之前已經開了下行、這條 thread 本來就建起來了。
+   * `GET /threads/:id/history`。**經 `threadFor`**，跟列表相反：web 拿歷史之前已經開了下行、這條 thread 本來就建起來了。
    *
    * **讀的是記憶體裡那份 root 日誌，不讀檔**：它含上一個行程留下的 seed（`SessionLog` 建構時接上），也含這個
    * 行程寫的、還沒落盤的那幾筆——讀檔的話那幾筆的 frame 可能早就送出去了，兩邊都沒有。順帶的：沒接
@@ -4469,7 +4453,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   }
 
   /**
-   * `GET /threads/:id/subagents/:runId/history`（[#871](https://github.com/DemianLi/nexus-agent/issues/871)）：背景子代理
+   * `GET /threads/:id/subagents/:runId/history`：背景子代理
    * 自己那份對話的一頁歷史，契約見 `subagentHistoryPath`。**對它自己的日誌套同一個 `historyPage`**，所以人說的話、模型回覆、
    * 工具卡、分頁與位元組上限都跟主對話那條一樣。
    *
@@ -4528,7 +4512,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   }
 
   /**
-   * `GET /threads/:id/trajectory/turn?seq=|messageId=[&runId=]`（[#1083](https://github.com/DemianLi/nexus-agent/issues/1083)）：
+   * `GET /threads/:id/trajectory/turn?seq=|messageId=[&runId=]`：
    * 軌跡某個邏輯輪的細節，契約見 `trajectoryTurnPath`。**這裡只負責找到日誌與單元、把錨點交下去、把結果與失敗翻成封包**；
    * 折疊本身是軌跡投影單元的 `detail`（同一個 `apply`），所以 host 不依賴軌跡插件，沒掛它就是 `not_supported`。
    *
@@ -4633,7 +4617,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   }
 
   /**
-   * `GET /threads/:id/file-references?query=`（[#651](https://github.com/DemianLi/nexus-agent/issues/651)）：`@` 後面那一段的候選。
+   * `GET /threads/:id/file-references?query=`：`@` 後面那一段的候選。
    * 契約見 `@nexus/wire` 的 `file-references.ts`，查法與圍堵見 `file-references.ts`。
    *
    * **經 `threadFor`，同 `slash.list`**：打 `@` 多半發生在第一句之前，所以沒開過的 thread 要為它建起來，而不是像
@@ -4664,7 +4648,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   }
 
   /**
-   * `GET /threads/:id/session-references?query=`（[#713](https://github.com/DemianLi/nexus-agent/issues/713)）：`@` 後面那一段的會話候選。
+   * `GET /threads/:id/session-references?query=`：`@` 後面那一段的會話候選。
    * 契約見 `@nexus/wire` 的 `session-references.ts`，查法見 `session-reference-candidates.ts`。
    *
    * **不經 `threadOrError`**：候選是冷讀，為了回一份清單把 thread 建起來是反的（同 `handleList`）。取消與失敗分開，同 `handleFileReferences`。
@@ -4688,7 +4672,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   }
 
   /**
-   * `GET /threads/:id/changes/summary?seq=`（[#443](https://github.com/DemianLi/nexus-agent/issues/443)）：400 座標不對，404 這台 server 不再服務這份摘要。
+   * `GET /threads/:id/changes/summary?seq=`：400 座標不對，404 這台 server 不再服務這份摘要。
    *
    * **錯誤協定是這個檔案的第三種寫法，刻意的**：檔頭那兩層（載體層 status、協定層 200＋封包）是我們自己的 RPC
    * 形狀，這兩條是裸 status。「這台 server 根本不記改動（沒給 `--workspace`）」與「這份摘要已經不在」
@@ -4738,34 +4722,31 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
 
   /**
    * 座標 → 一個通過所有閘門的檔。**挑錨的是這裡**，見
-   * `deliverable-files.ts` 的檔頭。命令通道（[#747](https://github.com/DemianLi/nexus-agent/issues/747)）從 `params` 讀座標。
+   * `deliverable-files.ts` 的檔頭。命令通道從 `params` 讀座標。
    *
    * **`ready` 拿不到就拒，理由是手上根本沒有那份 events**：`state.pump.sessionLog` 才是這條
    * thread 的日誌，沒有 state 就沒有日誌可查，連那個 `seq` 上有沒有交付都答不出來。
    *
-   * ## 續接線以下那些（[#519](https://github.com/DemianLi/nexus-agent/issues/519)）
+   * ## 續接線以下那些
    *
    * 一條續接回來的 thread，日誌裡混著兩群事件：**線以下**的（上一個行程寫的）與**以上**的
    * （這個行程寫的）。分界是逐事件的 `seq < storedCount`——`storedCount` 就是接回來那批的長度，
    * `SessionLog` 的 `#adoptSeed` 釘死 `event.seq === index`，所以這個比較是精確的，不是估計。
    *
-   * 線以下那些**以前一律拒**（[#452](https://github.com/DemianLi/nexus-agent/issues/452)），理由是
-   * 「上一個行程當時的工作區根無從得知」。
-   * [#504](https://github.com/DemianLi/nexus-agent/issues/504) 把那一格加進 header 之後，那句話只
-   * 對了一半：**那份日誌的 header 記著根的時候，線以下那些錨得住**，所以這裡改成逐事件問
-   * {@link ThreadState.resumedWorkspaceRoot} 在不在。
+   * 線以下那些逐事件問 {@link ThreadState.resumedWorkspaceRoot} 在不在：**那份日誌的 header 記著根的時候，
+   * 線以下那些錨得住**；沒記的話，上一個行程當時的工作區根無從得知，拒。
    *
    * ### 為什麼「header 記著根」蘊含「線以下每一顆交付都錨在它」
    *
-   * 這一步是整刀的承重句，**兩個別處的事實撐著它**，兩個都配了上游斷言：
+   * 這一步是承重句，**兩個別處的事實撐著它**，兩個都配了上游斷言：
    *
    * 1. **沒有工作區的那一段生不出交付。** `present` 在 `registry.capabilities` 沒有工作區能力、
    *    或 backend 缺席時直接拒（`harness/packages/nexus-plugin-present/src/index.ts` 的
-   *    `PRESENT_NO_WORKSPACE_MESSAGE`；#1469 起「有沒有工作區」讀 fs 把手的 `hasWorkspace()`，逐條 thread），所以一個沒給 `--workspace` 的行程續寫進這份日誌的那一段，
+   *    `PRESENT_NO_WORKSPACE_MESSAGE`；「有沒有工作區」讀 fs 把手的 `hasWorkspace()`，逐條 thread），所以一個沒給 `--workspace` 的行程續寫進這份日誌的那一段，
    *    裡面一顆 `deliverables/presented` 都不會有。**這是放寬的正確性前提**：哪天 `present` 改成
    *    「沒有工作區就錨在 cwd」，這條路就變成一次靜默錯檔。
    * 2. **有可寫根的那些段落，根一定等於 header 記的那個。** CLI 的 `assertSameWorkspaceRoot`
-   *    （`resume-guards.ts` 的四格表）與 serve 的 `createThreadPlacer`（#1775：可寫根就是 header 記的那個，不是則拋）
+   *    （`resume-guards.ts` 的四格表）與 serve 的 `createThreadPlacer`（可寫根就是 header 記的那個，不是則拋）
    *    在每一次續接當場比過，不等就拋。
    *
    * 兩條合起來：header 記著根 ⟹ 這份日誌裡每一顆 `deliverables/presented` 都是在那個根底下宣告的。
@@ -4775,9 +4756,9 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
    * ### 兩道判準，都 fail-closed
    *
    * - **是那一格在不在，不是 `version >= 13`。** 一份 12 的日誌被 13 接回來之後 header 的
-   *   `version` 會被覆寫成 13 而那一格仍然不在——照版本號判就會做出一次靜默錯檔，剛好是 #504
+   *   `version` 會被覆寫成 13 而那一格仍然不在——照版本號判就會做出一次靜默錯檔，剛好是 header 那一格
    *   存在的理由。
-   * - **記的根跟這一次的根不等也拒。** 上面第 2 條保證了走到這裡時兩者相等，所以這一道今天
+   * - **記的根跟這一次的根不等也拒。** 上面第 2 條保證了走到這裡時兩者相等，所以這一道
    *   **永遠不會響**——它是那個保證的觀察點：守衛哪天鬆掉或轉交途中被換掉，這裡當場 404，
    *   而不是靜靜讀到另一個工作區裡的同名檔。
    */
@@ -4806,7 +4787,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       };
     }
     if (seq < state.storedCount) {
-      // 線以下：那份日誌的 header 記著根，才准用今天這個根當錨。兩道判準見檔頭。
+      // 線以下：那份日誌的 header 記著根，才准用這一次的根當錨。兩道判準見檔頭。
       const recorded = state.resumedWorkspaceRoot;
       if (recorded === undefined) {
         return {
@@ -4832,7 +4813,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   }
 
   /**
-   * 命令通道上的交付檔讀取（[#747](https://github.com/DemianLi/nexus-agent/issues/747)）：`deliverable.read` 與
+   * 命令通道上的交付檔讀取：`deliverable.read` 與
    * `deliverable.readBytes`，契約與理由見 `@nexus/wire` 的 `DELIVERABLE_READ_METHOD`。
    *
    * **不經 `threadFor`**，同 `run.cancel` 與回饋：讀的是這條 thread 已經宣告過的檔，沒開過的 thread 沒有東西可讀，
@@ -4916,7 +4897,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   }
 
   /**
-   * 這個請求若指名一條 thread，就同步 +1 它的在途請求數（#1484），回「放掉」；不指名（列表、搜尋、全域下行）回 `undefined`。
+   * 這個請求若指名一條 thread，就同步 +1 它的在途請求數，回「放掉」；不指名（列表、搜尋、全域下行）回 `undefined`。
    * 放掉時同時把最後活動時間推到現在（請求結束也算活動）。
    *
    * `thread.delete` 不算：它在請求裡等這條 thread 閒置（`releaseThreadWriter`），算進去就是在等自己，逾時
@@ -4985,7 +4966,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     }
     const route = parsePath(pathname);
     if (route?.kind === 'upload') {
-      // 上傳（#732）：契約先合，實作還沒做。位元組不是 JSON，所以不走下面那道 `application/json` 閘門，換成
+      // 上傳：位元組不是 JSON，所以不走下面那道 `application/json` 閘門，換成
       // `application/octet-stream`（同樣不是 simple request，見 `@nexus/wire` 的 `attachments.ts`）。
       if (request.method !== 'POST') return new Response('not found', { status: 404 });
       if (mediaType !== 'application/octet-stream') {
@@ -5051,9 +5032,9 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   }
 
   /**
-   * 嵌入連線（#2367）在進任何路由之前：路由要在白名單上，碰的 thread 要是嵌入版開的、而且這個身分打得開（#2370）。
+   * 嵌入連線在進任何路由之前：路由要在白名單上，碰的 thread 要是嵌入版開的、而且這個身分打得開。
    * 記憶體裡的看它的設定檔與擁有者；不在記憶體裡的冷讀 header（不建 agent），磁碟上也沒有就是新的、照嵌入版開、歸這個身分（主機擁有者開的不記）；
-   * header 讀不了就拒，碼跟獨立頁面打開它時一樣（{@link threadFailure}，#2385）。建好之後 `threadOrError` 再核一次（並行建同一個新 id）。
+   * header 讀不了就拒，碼跟獨立頁面打開它時一樣（{@link threadFailure}）。建好之後 `threadOrError` 再核一次（並行建同一個新 id）。
    *
    * @returns 要回的回應；`undefined` 是放行。
    */
@@ -5086,7 +5067,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   }
 
   /**
-   * 嵌入連線碰到不是自己的、或不是嵌入版開的 thread（#2370、#2367）：回拒絕，嵌入身分的再記一筆 `access`（#2489，#1827 D239 Q3）。
+   * 嵌入連線碰到不是自己的、或不是嵌入版開的 thread：回拒絕，嵌入身分的再記一筆 `access`。
    * 主機擁有者從嵌入路由打的不記。稽核寫不進去不擋這個拒絕，講進 {@link WireHandlerOptions.warn}。
    */
   async function refuseEmbed(
@@ -5189,11 +5170,6 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   }
 
   /**
-   * 前台搜尋之前請這條 thread 排空（#2689）。只動落盤，**不經 `holdThread`、不推最後活動時間**：搜尋不是這條 thread 的活動，
-   * 不能讓監督行程因為有人在搜而晚收它。還沒建好、或已離開 `ready`（行程收尾：`close()` 先清 `ready`，最後一次排空在之後的 `dispose`）的回 204。
-   * 寫不出去回 500，前台照舊冷讀。
-   */
-  /**
    * 對話行程那一側的放手寫入方：停、等閒置、撤出，回來時寫租約已放掉。等不到閒置或撤不出去回 500，不硬撤。
    */
   async function releaseRoute(threadId: string): Promise<Response> {
@@ -5206,6 +5182,11 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     }
   }
 
+  /**
+   * 前台搜尋之前請這條 thread 排空。只動落盤，**不經 `holdThread`、不推最後活動時間**：搜尋不是這條 thread 的活動，
+   * 不能讓監督行程因為有人在搜而晚收它。還沒建好、或已離開 `ready`（行程收尾：`close()` 先清 `ready`，最後一次排空在之後的 `dispose`）的回 204。
+   * 寫不出去回 500，前台照舊冷讀。
+   */
   async function flushRoute(threadId: string): Promise<Response> {
     const state = ready.get(threadId);
     if (state === undefined) return new Response(null, { status: 204 });
@@ -5249,7 +5230,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       if (unbound !== undefined) return unbound;
       const internal = internalRoute(request, pathname, principal);
       if (internal !== undefined) return internal;
-      // **請求計數在這裡、同步 +1**（#1484）：早於讀本文的 `await`、早於 `threadFor`，連 thread 還不在記憶體裡的請求也算。
+      // **請求計數在這裡、同步 +1**：早於讀本文的 `await`、早於 `threadFor`，連 thread 還不在記憶體裡的請求也算。
       // 閒置逐出看這個數字，才不會落在 `run.start` 讀完本文、等附件、`pump.submit` 之間。
       const held = holdThread(request);
       const embedded = withoutEmbedPrefix(pathname);
@@ -5309,7 +5290,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       admissionStopped = true;
     },
     async close() {
-      // 計時器先停、之後的掃描一律不動作；已經在撤的等它撤完——撤到一半就收線的話，那條的寫租約與子行程沒人收（#1484）。
+      // 計時器先停、之後的掃描一律不動作；已經在撤的等它撤完——撤到一半就收線的話，那條的寫租約與子行程沒人收。
       closed = true;
       if (sweeper !== undefined) clearInterval(sweeper);
       if (embedScan !== undefined) clearInterval(embedScan);
@@ -5332,7 +5313,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       for (const { state } of settled) {
         state?.pump.close();
       }
-      // **每條 thread 都收完，再把失敗聚合起來拒絕**（#1511，`Promise.allSettled`）。
+      // **每條 thread 都收完，再把失敗聚合起來拒絕**（`Promise.allSettled`）。
       // message 嵌入每條 thread 的 id 與原因鏈：呼叫端只印 `error.message`。
       const results = await Promise.allSettled(settled.map(({ state }) => state?.dispose()));
       const failures: Error[] = [];

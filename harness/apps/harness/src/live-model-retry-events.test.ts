@@ -1,8 +1,8 @@
 /**
- * 模型請求的重試記進會話日誌（[#712](https://github.com/DemianLi/nexus-agent/issues/712)）。
+ * 模型請求的重試記進會話日誌。
  *
- * 沿用 #516 的 loopback 假端點（零憑證、零外部連線），把真的 `createLiveModel` 放進 `@nexus/core` 的
- * `retryModelCall`（#1427：整個專案唯一的重試迴圈，SDK 層不重試）裡跑，再讀它寫的那一份日誌：判準是**日誌裡
+ * 用 loopback 假端點（零憑證、零外部連線），把真的 `createLiveModel` 放進 `@nexus/core` 的
+ * `retryModelCall`（整個專案唯一的重試迴圈，SDK 層不重試）裡跑，再讀它寫的那一份日誌：判準是**日誌裡
  * 有幾顆、帶什麼**，同時數假端點收到幾個請求，兩個數字要對得上。
  *
  * **退避縮成幾十毫秒**（`jitterRatio: 0`）：要真的等完退避才數得到重試，出廠值 6 次是 25 秒。
@@ -52,7 +52,7 @@ beforeEach(async () => {
       response.end(JSON.stringify({ error: { message: 'Internal server error', code: 500 } }));
       return;
     }
-    // 串流內回報的錯誤（#516）：`200` 開線、第一則事件是錯誤信封。
+    // 串流內回報的錯誤：`200` 開線、第一則事件是錯誤信封。
     const code = cell === 'head503' ? 503 : 400;
     response.writeHead(200, { 'content-type': 'text/event-stream' });
     response.write(
@@ -141,7 +141,7 @@ describe('重試寫進日誌', () => {
     ]);
   }, 30_000);
 
-  /** #1021：經真的起訖紀錄器，每次嘗試各自一組 `model/start`／`model/end`，重試指回失敗的那一次（#1427：重試在紀錄器外面）。 */
+  /** 經真的起訖紀錄器，每次嘗試各自一組 `model/start`／`model/end`，重試指回失敗的那一次（重試在紀錄器外面）。 */
   it('經起訖紀錄器跑：每次嘗試各一組起訖，llm/retry 與 llm/retry-started 指回失敗那次的 model/start', async () => {
     cell = 'http500';
     const log = new SessionLog('r');
@@ -168,7 +168,7 @@ describe('重試寫進日誌', () => {
     starts(log).forEach((event, index) => {
       expect((event.data as { modelCall?: number }).modelCall).toBe(modelStarts[index]!.seq);
     });
-    // 每一次失敗都是拋錯收的：`model/end` 標 `error`（#1022）。
+    // 每一次失敗都是拋錯收的：`model/end` 標 `error`。
     for (const [index, end] of modelEnds.entries()) {
       expect(end.data).toEqual({ modelCall: modelStarts[index]!.seq, outcome: 'error' });
     }
@@ -225,7 +225,7 @@ describe('重試寫進日誌', () => {
     expect(log.events).toHaveLength(settled);
   }, 30_000);
 
-  /** #1427 D：沒帶 header 的 429 照樣重試（基座的預設 handler 會把它當「容量不足」直接放棄）。 */
+  /** 沒帶 header 的 429 照樣重試（基座的預設 handler 會把它當「容量不足」直接放棄）。 */
   it('沒有 retry-after header 的 429：照樣重試，failure 是 RATE_LIMIT', async () => {
     cell = 'http429';
     const log = new SessionLog('r');

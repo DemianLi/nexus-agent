@@ -5,7 +5,7 @@ import { type Block, bytesOf, FIXED_PROFILES, measureFixed } from './context-bud
 const TOKEN_BUDGET = 3500;
 
 /**
- * 送出內容的位元組 ÷ 模型端 token，在 `nemotron-3.5-lightning-30b-a3b` 上量的（#3515）：英文系統提示詞 4,414 B 是 990、
+ * 送出內容的位元組 ÷ 模型端 token，在 `nemotron-3.5-lightning-30b-a3b` 上量的：英文系統提示詞 4,414 B 是 990、
  * 4,295 B 是 966；瘦身後的工具 schema 10,496 B 是 3,375、8,862 B 是 2,910。取略低的值，估出來偏多。換模型或改回中文要重量。
  */
 const SYSTEM_BYTES_PER_TOKEN = 4.4;

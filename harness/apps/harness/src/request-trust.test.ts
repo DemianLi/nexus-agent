@@ -1,8 +1,8 @@
 /**
- * 瀏覽器信任圍欄的判準（#387）。
+ * 瀏覽器信任圍欄的判準。
  *
  * 線上四條路徑有沒有真的先過這道圍欄，在 `wire.test.ts`。
- * 檔尾三組（#2369）：指名的公開 authority（`trustedHosts`）、Origin 依自己的 scheme 比對、`assertTrustedAuthority`。
+ * 檔尾三組：指名的公開 authority（`trustedHosts`）、Origin 依自己的 scheme 比對、`assertTrustedAuthority`。
  */
 
 import { describe, expect, it } from 'vitest';

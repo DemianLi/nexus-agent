@@ -1,22 +1,17 @@
 /**
  * 工具失敗回饋的**行為**驗收——掛進真的 agent 之後。
  *
- * 這一份存在的理由是一件動工前才驗出來的事：**基座那側任何一個工具拋錯，整場 run
- * 直接死。** 不是「錯誤訊息不好看」，是 `invoke()` reject、沒有 ToolMessage、模型不知道
- * 發生過什麼。成因、以及那條基座行為自己的絆索，在
- * [`baseline.test.ts`](./baseline.test.ts)——**這裡不再有那個對照組，因為我們的組裝已經
- * 造不出它了**：圍堵由 `foldRegistry` 打底進 root 與每個 subagent
- * （[#159](https://github.com/DemianLi/nexus-agent/issues/159)），沒有一份清單關得掉它。
+ * **基座那側任何一個工具拋錯，整場 run 直接死**：`invoke()` reject、沒有 ToolMessage、模型不知道
+ * 發生過什麼。成因、以及那條基座行為自己的絆索，在 [`baseline.test.ts`](./baseline.test.ts)。
+ * **這裡沒有那個對照組，我們的組裝造不出它**：圍堵由 `foldRegistry` 打底進 root 與每個 subagent，
+ * 沒有一份清單關得掉它。
  *
  * **所以這個檔案裡的組裝一律不掛 `createValidationPlugin()`**——連輸出 schema 那一組也不掛：
- * 校驗器同樣由 fold 打底（[#252](https://github.com/DemianLi/nexus-agent/issues/252)），schema
- * 隨工具註冊帶。這一點是承重的：一條「掛了 plugin 然後觀察到圍堵／校驗」的測試在搬家**之前**
- * 的樹上就會過，證不到任何東西。
+ * 校驗器同樣由 fold 打底，schema 隨工具註冊帶。這一點是承重的：一條「掛了 plugin 然後觀察到圍堵／校驗」
+ * 的測試在圍堵不由 fold 打底的樹上也會過，證不到任何東西。
  *
- * 第二組是與 [#71](https://github.com/DemianLi/nexus-agent/pull/71) 的交界：圍堵是
- * `try/catch`，而 LangGraph 的中斷也是拋例外走的。不分辨的話核准點會**無聲消失**，
- * 那正好是 #71 花一整張 PR 釘住的東西。搬家之後圍堵第一次包住 root 與**每個 subagent**
- * 的核准路徑，所以那條命脈在新位置重量一次（另見
+ * 第二組是圍堵與核准中斷的交界：圍堵是 `try/catch`，而 LangGraph 的中斷也是拋例外走的。不分辨的話
+ * 核准點會**無聲消失**。圍堵包住 root 與**每個 subagent** 的核准路徑，所以在這個位置量一次（另見
  * [`interrupt.test.ts`](./interrupt.test.ts)，那份本來就不掛這個 plugin）。
  */
 
@@ -145,13 +140,10 @@ function toolMessages(messages: readonly BaseMessage[]) {
 
 describe('工具拋錯', () => {
   /**
-   * **這一條是整張卡的驗收句，而且它是一條翻過面的絆索。**
+   * 沒掛 plugin 的組裝要跑得完：圍堵由 fold 打底。
    *
-   * 同一格以前釘的是「沒掛 plugin ＝ 整場 run 死掉」。圍堵搬進 fold 打底之後
-   * （[#159](https://github.com/DemianLi/nexus-agent/issues/159)），同一個組裝要跑得完。
-   *
-   * **零 plugin 是重點不是省事**：這是唯一一格「掛 plugin 修不好」的——它在搬家之前
-   * 的樹上一定紅。基座那半邊的絆索在 [`baseline.test.ts`](./baseline.test.ts)。
+   * **零 plugin 是重點不是省事**：這是唯一一格「掛 plugin 修不好」的——圍堵不由 fold 打底
+   * 的樹上它一定紅。基座那半邊的絆索在 [`baseline.test.ts`](./baseline.test.ts)。
    */
   it('**零 plugin 的裸組裝：拋錯變成一則 error ToolMessage，那一輪繼續走完**', async () => {
     const { agent } = await createNexusAgent({
@@ -173,9 +165,8 @@ describe('工具拋錯', () => {
   });
 
   /**
-   * **第二個掛點的驗收句。** 圍堵以前是 plugin middleware，而那時 plugin middleware **一個都射不進
-   * subagent**（`SubAgentBase.middleware` 是「append after default_middleware」；#327 之後 fold 才攤過去），
-   * 所以只補 `foldMiddleware` 那一注就是漏掉半棵樹。
+   * **subagent 也要拿到圍堵。** 基座的 `SubAgentBase.middleware` 是「append after default_middleware」，
+   * 圍堵靠 fold 攤進每個 subagent；只補 `foldMiddleware` 那一注就是漏掉半棵樹。
    *
    * 判準刻意不是「run 沒 reject」——那在 subagent 沒拿到圍堵時也可能只是別的原因。
    * 這裡讀 `task` 交回來的那則 ToolMessage：裡面有 subagent **拿到回饋之後**講的那句話，
@@ -226,8 +217,7 @@ describe('圍堵與核准的交界', () => {
     const { agent } = await createNexusAgent({
       model: scripted('ask'),
       checkpointer: new MemorySaver(),
-      // **不掛 plugin。** 這一條以前是掛著測的，那驗的是舊排法；圍堵現在在 fold 的
-      // 第 0 格，這裡要驗的就是那一格上的 `isGraphBubbleUp` 還讓中斷穿得過去。
+      // **不掛 plugin。** 圍堵在 fold 的第 0 格，這裡要驗的就是那一格上的 `isGraphBubbleUp` 還讓中斷穿得過去。
       plugins: [askPlugin()],
     });
     const config = { configurable: { thread_id: 'ask-1' } };

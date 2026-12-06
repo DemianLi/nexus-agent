@@ -1,5 +1,5 @@
 /**
- * 行程層致命例外處理（[#1501](https://github.com/DemianLi/nexus-agent/issues/1501)），逐條對 `fail-loud.ts` 的 `installFailLoud`。
+ * 行程層致命例外處理，逐條對 `fail-loud.ts` 的 `installFailLoud`。
  *
  * 用假的 `proc` 與假計時器，不碰真的行程。
  */

@@ -1,10 +1,10 @@
 /**
- * 摘要器的會話歷史不落進 `--workspace` —— [#348](https://github.com/DemianLi/nexus-agent/issues/348)。
+ * 摘要器的會話歷史不落進 `--workspace`。
  *
  * `/conversation_history` 有兩個寫入者：摘要器的 offload，與檔案 middleware 把超大 human
  * message 搬走的 eviction（後者寫死路徑，不吃 `historyPathPrefix`，見
  * [`summarization.test.ts`](./summarization.test.ts) 的「另一個寫入者」那組）。兩個都經過組裝點
- * 的 default backend，所以修在同一個地方：{@link ./agent-factory.ts} 把這個前綴跟工具結果暫存一樣
+ * 的 default backend，所以同一個地方管兩個：{@link ./agent-factory.ts} 把這個前綴跟工具結果暫存一樣
  * 路由到獨立的 `StateBackend`。
  *
  * 摘要器只在查不到會話日誌的呼叫寫歷史檔：接了日誌時被摘掉的原文從日誌讀回（`history_read`／`history_search`），
@@ -55,7 +55,7 @@ function lastToolText(prompt: readonly BaseMessage[]): string {
   return typeof content === 'string' ? content : JSON.stringify(content ?? '');
 }
 
-/** 墊料：框好的摘要要比被取代那段小才會提交（#1396），一句「第一句。」連框架文字都比不過。 */
+/** 墊料：框好的摘要要比被取代那段小才會提交，一句「第一句。」連框架文字都比不過。 */
 const PAD = '內容'.repeat(60);
 
 interface Assembly {
@@ -239,7 +239,7 @@ describe.each(CELLS)('摘要器的歷史（%s，%s）', (mode, loop) => {
 });
 
 /**
- * 只有 langgraph：native 不在圖裡搬人話，太大的在收下之前就拒（#2415，`@nexus/core` 的 `human-message-admission.ts`），
+ * 只有 langgraph：native 不在圖裡搬人話，太大的在收下之前就拒（`@nexus/core` 的 `human-message-admission.ts`），
  * 那一邊在 `human-message-admission-wire.test.ts`。
  */
 describe.each(MODES)('超大 human message（%s，langgraph）', (mode) => {
@@ -268,7 +268,6 @@ describe.each(MODES)('超大 human message（%s，langgraph）', (mode) => {
       .join('');
 
     expect(await entries(target.root)).not.toContain('conversation_history');
-    // `read-only` 底下原本是寫不進去、20 萬字元原封不動進 context（fail-open 的反方向）。
     expect(sentToModel).toContain('Message content too large');
     expect(sentToModel).not.toContain(HUGE);
     // 暗號後面接著的那個字只在原話裡：找不到時的 `No matches found for pattern '<暗號>'` 不含它。

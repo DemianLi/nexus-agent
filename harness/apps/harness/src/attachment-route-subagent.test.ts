@@ -1,6 +1,6 @@
 /**
- * 附件路由與子代理：**背景子代理**與**冷復活的子代理**讀的也是 root 日誌的引用集（[#1782](https://github.com/DemianLi/nexus-agent/issues/1782)，
- * 接 #1773）。前景子代理在 `attachment-route.test.ts` 的產品路徑那一格；這個檔補另外兩條派出路徑。
+ * 附件路由與子代理：**背景子代理**與**冷復活的子代理**讀的也是 root 日誌的引用集。
+ * 前景子代理在 `attachment-route.test.ts` 的產品路徑那一格；這個檔測另外兩條派出路徑。
  *
  * **為什麼要各測一次**：三條路徑共用同一份 backend（`agent-factory.ts` 組裝時建一個 `attachmentScope`、`attachSession` 綁 root 日誌），
  * 但子代理的圖是各自編的、冷復活還要從落盤重建——哪一天有人替背景或冷復活的子代理另做一份 backend，前景的測試不會紅。
@@ -9,7 +9,7 @@
  * 讀得到 `f`、讀不到 `g`（錯誤與不存在的檔相同）。**全走產品組裝**：`createNexusAgent`＋腳本模型＋`ThreadPump`＋`attachSession`；
  * 冷復活那一格另用真的 JSONL 存放處，第二個行程用全新的 `MemorySaver` 從落盤接回 root。
  *
- * 突變（各自單獨做，做完還原，結果記在 PR）：
+ * 突變（各自單獨做，做完還原）：
  *
  * 1. `agent-factory.ts` 的 `attachmentScope.bind(sessions.root)` 拿掉 → 兩格的「讀得到 f」都紅。
  * 2. `ThreadScopedAttachmentBackend.read` 的可見判斷拿掉 → 兩格的「讀不到 g」都紅。

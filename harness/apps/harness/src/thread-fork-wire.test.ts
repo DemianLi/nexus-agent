@@ -1,5 +1,5 @@
 /**
- * `thread.fork`（[#1580](https://github.com/DemianLi/nexus-agent/issues/1580) 刀 2）：wire 這一層。
+ * `thread.fork`：wire 這一層。
  *
  * 流程：讀來源（活的讀記憶體、不在就冷讀）、換算切點、帶 seed 建子 thread、回新 id。這一檔問的是 handler 的判斷順序、
  * 名額、讀活的、清佇列；真落盤、列表、重啟在 `serve-thread-fork.test.ts`（真 `runServe`）。
@@ -177,7 +177,7 @@ function flakyStore(inner: SessionStore, failAppends: number): SessionStore {
 
 /**
  * 開檔照真的開（世代檔的暫存檔已經 `wx` 建出來），**第一個 `wx` 把手的第一次 `writeFile`**（header 行加首批）才拋 ENOSPC：
- * 「實體化了、第一批寫不進去」（#1580）。世代檔還沒 `link` 發佈，後端整個收回。
+ * 「實體化了、第一批寫不進去」。世代檔還沒 `link` 發佈，後端整個收回。
  */
 function firstLogWriteFails(): OpenLogFile {
   let left = 1;
@@ -202,8 +202,8 @@ function firstLogWriteFails(): OpenLogFile {
 }
 
 /**
- * 第一次 `open(<暫存檔>, 'wx')` 就拋 EMFILE：會話目錄與鎖檔已經建了、世代檔的暫存檔沒開成，實體化在寫入之前就失敗
- * （#1580）。之後照真的開。
+ * 第一次 `open(<暫存檔>, 'wx')` 就拋 EMFILE：會話目錄與鎖檔已經建了、世代檔的暫存檔沒開成，實體化在寫入之前就失敗。
+ * 之後照真的開。
  */
 function firstLogOpenFails(): OpenLogFile {
   let left = 1;

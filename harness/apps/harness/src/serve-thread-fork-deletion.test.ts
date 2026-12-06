@@ -1,5 +1,5 @@
 /**
- * 刪除碰到分叉（[#2957](https://github.com/DemianLi/nexus-agent/issues/2957)）：真 `runServe`、真落盤、腳本模型。
+ * 刪除碰到分叉：真 `runServe`、真落盤、腳本模型。
  *
  * 分出來的子會話是**獨立的 thread**：分叉時把來源的前綴抄進自己的檔（`isSeeded`），header 只留 `parentSession` 指回來源。
  * 刪除只搬那條會話與它的子代理，不搬分叉出去的子會話（`thread-deletion.ts` 的 `planItems`）。這一檔在產品路徑上驗兩個方向：

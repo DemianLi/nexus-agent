@@ -1,6 +1,5 @@
 /**
- * **代理模組以外，沒人自己碰 undici、也沒人替請求指定 `dispatcher`**
- * （[#746](https://github.com/DemianLi/nexus-agent/issues/746)）。
+ * **代理模組以外，沒人自己碰 undici、也沒人替請求指定 `dispatcher`**。
  *
  * Node 內建的 `fetch` 走 undici 的全域派送器，而代理就是裝在那個位置上。請求上另外指定的 `dispatcher`
  * 會蓋掉全域那一個，於是這個呼叫點不管使用者設了什麼代理都直連；自己 `new Agent(...)` 也一樣。

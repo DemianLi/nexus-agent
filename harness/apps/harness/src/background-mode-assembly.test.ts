@@ -1,7 +1,7 @@
 /**
- * 背景續行的兩種模式，走 `createCliAgent` 的真組裝（[#841](https://github.com/DemianLi/nexus-agent/issues/841)）：
+ * 背景續行的兩種模式，走 `createCliAgent` 的真組裝：
  * 模型綁到的工具是什麼。續行：`subagent`（預設背景）＋ `list_agents`／`interrupt_agent`／`send_message`，沒有基座的 `task`；
- * 一次性（不傳）：基座的 `task`，沒有那四顆——與今天逐字相同。
+ * 一次性（不傳）：基座的 `task`，沒有那四顆。
  */
 
 import { HumanMessage } from '@langchain/core/messages';

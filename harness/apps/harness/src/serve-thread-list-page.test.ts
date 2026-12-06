@@ -1,5 +1,5 @@
 /**
- * `GET /threads` 一次一部分（[#725](https://github.com/DemianLi/nexus-agent/issues/725)）：真 `runServe`、真落盤，經 wire client 帶查詢參數。
+ * `GET /threads` 一次一部分：真 `runServe`、真落盤，經 wire client 帶查詢參數。
  * 切法的細項在 `@nexus/wire` 的 `thread-list-query.test.ts`；這一檔驗 server 真的照參數切、藏起來的與封存的照規則、不合法的回協定層的錯。
  */
 

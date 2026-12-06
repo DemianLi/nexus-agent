@@ -1,5 +1,5 @@
 /**
- * `nexusSystemPrompt` 那一格（#2416）：宿主造的那一顆登記了系統提示那一步（`@nexus/core` 的 `createSystemPromptStepMiddleware`），
+ * `nexusSystemPrompt` 那一格：宿主造的那一顆登記了系統提示那一步（`@nexus/core` 的 `createSystemPromptStepMiddleware`），
  * `native` 下 root、前景與背景子代理都由 native 在模型那一串原位直接呼叫那一步、不經那顆的 `wrapModelCall`；
  * `langgraph` 全部經 `wrapModelCall`。
  *

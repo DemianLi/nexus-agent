@@ -1,5 +1,5 @@
 /**
- * **送往模型端點的請求：`User-Agent` 與空的工具結果**（[#1562](https://github.com/DemianLi/nexus-agent/issues/1562)）。
+ * **送往模型端點的請求：`User-Agent` 與空的工具結果**。
  *
  * - 每個請求的 `User-Agent` 是 `nexus-agent/<版號> (+https://github.com/DemianLi/nexus-agent)`，不是基座的 `langchainjs-openai/…`
  *   （帶著 Node 版本、作業系統與 CPU 架構）。`withAttribution` 的輸入形狀（`Request`、物件、`Headers`、陣列、大小寫）在最上面；

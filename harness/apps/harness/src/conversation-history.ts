@@ -1,6 +1,5 @@
 /**
- * 一條 thread 的歷史，照日誌轉成畫面折得動的 frame（[#306](https://github.com/DemianLi/nexus-agent/issues/306)
- * 的畫面那一刀）。線上的形狀與分頁規則見 `@nexus/wire` 的 `historyPath`。
+ * 一條 thread 的歷史，照日誌轉成畫面折得動的 frame。線上的形狀與分頁規則見 `@nexus/wire` 的 `historyPath`。
  *
  * ## 畫面照日誌事件折，不照推回模型的那一串
  *
@@ -11,40 +10,40 @@
  * | 日誌事件 | 畫面 |
  * | --- | --- |
  * | `turn/start`（`message`） | 人打的字（`message-start` `role: "human"`） |
- * | `user/message`（`source.kind: "user"`） | 輪中插的話（#710），同上 |
- * | `turn/start`（`subagent-settled`）／`user/message`（`source.kind: "subagent-settled"`） | 「這裡有一則背景子代理結算通知」（#851）：`custom` frame，`data` 同即時（{@link settleNoticeData}）；位置就是人話會出現的地方（那一輪的開頭、或輪中插進來的那一刻） |
- * | `turn/start`（`agent-message`）／`user/message`（`source.kind: "agent-message"`） | 「背景子代理寫來一則話」（#863）：`custom` frame，`data` 同 {@link agentMessageNoticeData}，`text` 已拿掉給模型看的英文前綴；位置同上 |
+ * | `user/message`（`source.kind: "user"`） | 輪中插的話，同上 |
+ * | `turn/start`（`subagent-settled`）／`user/message`（`source.kind: "subagent-settled"`） | 「這裡有一則背景子代理結算通知」：`custom` frame，`data` 同即時（{@link settleNoticeData}）；位置就是人話會出現的地方（那一輪的開頭、或輪中插進來的那一刻） |
+ * | `turn/start`（`agent-message`）／`user/message`（`source.kind: "agent-message"`） | 「背景子代理寫來一則話」：`custom` frame，`data` 同 {@link agentMessageNoticeData}，`text` 已拿掉給模型看的英文前綴；位置同上 |
  * | `turn/start`（任何一種） | `lifecycle running` |
- * | `assistant/message` | 模型的回覆，連同推理（#527）；`interrupted` 的那則不收尾，由那一輪的中止標成「已停止」 |
- * | `tool/call` ／ `tool/result` | 工具卡開、收；那則結果的文字成功失敗都帶（成功是輸出、失敗是紅字，[#439](https://github.com/DemianLi/nexus-agent/issues/439)） |
+ * | `assistant/message` | 模型的回覆，連同推理；`interrupted` 的那則不收尾，由那一輪的中止標成「已停止」 |
+ * | `tool/call` ／ `tool/result` | 工具卡開、收；那則結果的文字成功失敗都帶（成功是輸出、失敗是紅字） |
  * | `turn/end` ／ `turn/failed` | 那一輪收掉（中止、失敗、完成）；沒結果的卡照即時那條規則收成失敗 |
- * | `turn/end`（`reason.kind: "interrupted"`） | 續接時補寫的收尾（#721）：上一個行程死在這一輪中間，畫面與完成同（`completed`），不論那一輪死前有沒有 `interrupt/raised`；補的 `tool/result`（`TOOL_OUTCOME_UNKNOWN`）的卡仍畫成 `UNFINISHED_TOOL_TEXT`，與補寫之前一字不差；補的「還沒開始」（`TOOL_NOT_STARTED`，沒有 `tool/call`）沒有卡可收，不畫；舊檔形狀（補結在 end-seed 後面）的補結與收尾也不畫第二次 |
- * | `session/end-seed` | 舊檔（#721 之前）上一個行程停在一輪中間的話，那一輪在這裡收掉；新檔那一輪已由上一列收掉 |
+ * | `turn/end`（`reason.kind: "interrupted"`） | 續接時補寫的收尾：上一個行程死在這一輪中間，畫面與完成同（`completed`），不論那一輪死前有沒有 `interrupt/raised`；補的 `tool/result`（`TOOL_OUTCOME_UNKNOWN`）的卡仍畫成 `UNFINISHED_TOOL_TEXT`，與補寫之前一字不差；補的「還沒開始」（`TOOL_NOT_STARTED`，沒有 `tool/call`）沒有卡可收，不畫；舊檔形狀（補結在 end-seed 後面）的補結與收尾也不畫第二次 |
+ * | `session/end-seed` | 舊檔上一個行程停在一輪中間的話，那一輪在這裡收掉；新檔那一輪已由上一列收掉 |
  * | `deliverables/presented` | `custom` frame，`data` 同即時（{@link deliverablesData}） |
- * | `subagent/catalog` | 委派呼叫派出的子會話（#1023）：`custom` frame，**逐顆轉**，位置就是日誌上的位置（配對的 `tool/call` 之後、同一輪）；`data` 同即時（{@link subagentCatalogData}）；31 以前的日誌沒有這一顆 |
+ * | `subagent/catalog` | 委派呼叫派出的子會話：`custom` frame，**逐顆轉**，位置就是日誌上的位置（配對的 `tool/call` 之後、同一輪）；`data` 同即時（{@link subagentCatalogData}）；31 以前的日誌沒有這一顆 |
  * | `workspace/changes` | `custom` frame，`data` 同即時（{@link workspaceChangesData}）；它指到的摘要可能已經不在 |
- * | `model/usage` ／ `context/measure` | 用量表（#528）：**一頁各一顆，是到這一頁結尾為止最新的那一筆**，`data` 同即時（{@link modelUsageData}、{@link contextMeasureData}） |
+ * | `model/usage` ／ `context/measure` | 用量表：**一頁各一顆，是到這一頁結尾為止最新的那一筆**，`data` 同即時（{@link modelUsageData}、{@link contextMeasureData}） |
  *
- * | `compaction/summary` | 壓縮過這件事（#896）：`custom` frame，**逐顆轉**，位置就是日誌上的位置（格式 45 起在用到它的那次呼叫的回覆之前；44 以前的舊日誌在回覆之後）；`data` 同即時（{@link compactionData}） |
+ * | `compaction/summary` | 壓縮過這件事：`custom` frame，**逐顆轉**，位置就是日誌上的位置（格式 45 起在用到它的那次呼叫的回覆之前；44 以前的舊日誌在回覆之後）；`data` 同即時（{@link compactionData}） |
  *
- * | `plan/mode` | 計劃模式（#895）：**只在最新一頁送一顆，是到 `throughSeq` 為止目前的值**，日誌上一顆都沒有就不送；`data` 同即時（{@link planModeData}） |
+ * | `plan/mode` | 計劃模式：**只在最新一頁送一顆，是到 `throughSeq` 為止目前的值**，日誌上一顆都沒有就不送；`data` 同即時（{@link planModeData}） |
  *
- * | `goal/change` ／ `turn/start{kind:'goal'}` | 目標（#897）：**只在最新一頁送一顆，是到 `throughSeq` 為止目前的值**，一顆 `goal/change` 都沒有就不送，清掉了送 `{ goal: null }`；折壞了就不送；`data` 同即時（{@link goalData}） |
+ * | `goal/change` ／ `turn/start{kind:'goal'}` | 目標：**只在最新一頁送一顆，是到 `throughSeq` 為止目前的值**，一顆 `goal/change` 都沒有就不送，清掉了送 `{ goal: null }`；折壞了就不送；`data` 同即時（{@link goalData}） |
  *
- * | `todo/write` ／ `turn/start` | 待辦清單（#575）：**一頁一顆，是這一頁結尾時的清單**，是 `null` 就不送；`data` 同即時（{@link todosData}） |
+ * | `todo/write` ／ `turn/start` | 待辦清單：**一頁一顆，是這一頁結尾時的清單**，是 `null` 就不送；`data` 同即時（{@link todosData}） |
  *
- * | `model/usage` ／ 輪、模型、工具的起訖 | token 總帳與會話統計（#574）：宿主註冊的兩個投影單元 `token-usage`、`session-stats`（`session-totals-host.ts`），只在最新一頁帶現值 |
+ * | `model/usage` ／ 輪、模型、工具的起訖 | token 總帳與會話統計：宿主註冊的兩個投影單元 `token-usage`、`session-stats`（`session-totals-host.ts`），只在最新一頁帶現值 |
  *
- * | `inbox/spliced` | 送出佇列（#637、#710）：**只在最新一頁送一顆，是到 `throughSeq` 為止目前的兩條清單**（空的也送），窗口裡一顆變動都沒有就不送；`data` 同即時（{@link inboxData}），不帶 `claimed`／`claimedNextStep` |
+ * | `inbox/spliced` | 送出佇列：**只在最新一頁送一顆，是到 `throughSeq` 為止目前的兩條清單**（空的也送），窗口裡一顆變動都沒有就不送；`data` 同即時（{@link inboxData}），不帶 `claimed`／`claimedNextStep` |
  *
- * | `session/title` | 標題（#647）：**只在最新一頁送一顆，是到 `throughSeq` 為止目前的標題**；18 以前的日誌沒有這一顆，照同一條規則當場推，推不出來就不送；`data` 同即時（{@link titleData}） |
+ * | `session/title` | 標題：**只在最新一頁送一顆，是到 `throughSeq` 為止目前的標題**；18 以前的日誌沒有這一顆，照同一條規則當場推，推不出來就不送；`data` 同即時（{@link titleData}） |
  *
  * 用量表那兩種不是逐顆轉：web 只留最新那一筆，逐顆轉只會多出一串馬上被蓋掉的 frame。「到這一頁結尾為止」包括這一頁
  * 開頭之前的——最後一輪在第一次模型呼叫之前就失敗的話，這一頁自己沒有那兩種事件，而即時的畫面上用量表還在。見
  * {@link historyPage}。
  *
  * 其餘的（外掛注入的 `user/message`（`source.kind: "plugin"`）、模型起訖、命令、目標、回饋）即時的畫面也不畫，這裡也不畫。
- * **壓縮畫成一格標記，不取代被蓋掉的列**（#896）：標記以外即時的畫面從來沒換過，歷史跟著即時。
+ * **壓縮畫成一格標記，不取代被蓋掉的列**：標記以外即時的畫面從來沒換過，歷史跟著即時。
  *
  * ## 目標排的輪次不畫那一串字
  *
@@ -144,7 +143,7 @@ import { threadTitleConfigSchema } from './settings/thread-title.js';
 import { capToolResultMeta, capToolText, toolResultText } from './tool-result-text.js';
 import { toolTextConfigSchema } from './settings/tool-text.js';
 import type { ToolTextConfig } from './settings/tool-text.js';
-// 讀這些種類（#679 第 4 步：由各自的 owner 套件用宣告合併補進 `SessionEventMap`）；沒有執行期的引用。
+// 讀這些種類（由各自的 owner 套件用宣告合併補進 `SessionEventMap`）；沒有執行期的引用。
 import type {} from '@nexus/plugin-plan-mode';
 import type {} from '@nexus/plugin-workspace-changes';
 
@@ -158,7 +157,7 @@ const LEGACY_REASONS: ReadonlySet<UnreplayableReason> = new Set([
 /** 參數不合規時拋的錯。wire 那側據它回 `invalid_argument`，不是 `unknown_error`。 */
 export class HistoryQueryError extends Error {}
 
-/** 一則人的訊息帶的附件（[#732](https://github.com/DemianLi/nexus-agent/issues/732)）：內容裡 `nexus-file`／`nexus-image` 區塊的參照，照順序。 */
+/** 一則人的訊息帶的附件：內容裡 `nexus-file`／`nexus-image` 區塊的參照，照順序。 */
 function attachmentsOf(message: LoggedMessage | undefined): readonly AttachmentRef[] {
   if (!message) return [];
   return loggedContentBlocks(message.data.content).flatMap((block: unknown) => {
@@ -168,7 +167,7 @@ function attachmentsOf(message: LoggedMessage | undefined): readonly AttachmentR
 }
 
 /**
- * 一則人的訊息點名的子代理（[#328](https://github.com/DemianLi/nexus-agent/issues/328) 第 2 項）：內容裡那個固定的提示區塊讀回來。
+ * 一則人的訊息點名的子代理：內容裡那個固定的提示區塊讀回來。
  * 輪中插話沒有 `turn/start`，點名只留在訊息裡。
  */
 function mentionOf(message: LoggedMessage | undefined): ReturnType<typeof mentionOfHintBlock> {
@@ -182,7 +181,7 @@ function mentionOf(message: LoggedMessage | undefined): ReturnType<typeof mentio
 
 /**
  * 一則訊息的文字：區塊中的 text 接起來（推理另走 {@link reasoningOf}）。
- * **點名的提示區塊不算**（#328 第 2 項）：那是給模型看的，不是使用者打的字，泡泡上不畫。嵌入頁附的畫面情境（#2367）同理。
+ * **點名的提示區塊不算**：那是給模型看的，不是使用者打的字，泡泡上不畫。嵌入頁附的畫面情境同理。
  */
 function textOf(message: LoggedMessage | undefined): string {
   if (!message) return '';
@@ -201,7 +200,7 @@ function textOf(message: LoggedMessage | undefined): string {
 }
 
 /**
- * 一則訊息的推理（[#527](https://github.com/DemianLi/nexus-agent/issues/527)）：content 區塊裡 `reasoning`
+ * 一則訊息的推理：content 區塊裡 `reasoning`
  * 那幾塊，照順序接起來。
  *
  * **只讀 content 區塊，不讀 `additional_kwargs.reasoning_content`**：即時那條看得到的是串流翻出來的
@@ -234,7 +233,7 @@ function isMessage(event: SessionEvent): boolean {
   );
 }
 
-/** 人在一輪跑著時插的話（#710）：`user/message` 帶 user 來源。外掛塞的那一種畫面不畫。 */
+/** 人在一輪跑著時插的話：`user/message` 帶 user 來源。外掛塞的那一種畫面不畫。 */
 function isSteer(event: SessionEvent): event is SessionEvent<'user/message'> & {
   readonly data: { readonly source: { readonly kind: 'user' } };
 } {
@@ -242,7 +241,7 @@ function isSteer(event: SessionEvent): event is SessionEvent<'user/message'> & {
 }
 
 /**
- * 這一句人話 `@` 的會話（[#713](https://github.com/DemianLi/nexus-agent/issues/713)）：往後找緊跟著它的那則快照
+ * 這一句人話 `@` 的會話：往後找緊跟著它的那則快照
  * （`user/message`，`source.kind` 是 `session-reference`）。
  *
  * **快照是另一則訊息，不是這一句的一部分**：日誌上人話與快照各自一則，畫面只畫人話、快照不畫，引用的標記掛在人話上。
@@ -286,7 +285,7 @@ function pageStarts(events: readonly SessionEvent[]): readonly boolean[] {
 
 /**
  * **不帶 `seq`**。帶了的話之後的即時 frame 全被當成重複丟掉，見 `@nexus/wire` 的 `historyPath`。namespace 一律
- * 是 root：讀的是 root 那份日誌，子代理的在它自己那份（列表也不列子代理，#302 決定 3）。
+ * 是 root：讀的是 root 那份日誌，子代理的在它自己那份（列表也不列子代理）。
  */
 function frame(method: string, time: number, data: Record<string, unknown>): Event {
   return { type: 'event', method, params: { namespace: [], timestamp: time, data } } as Event;
@@ -294,16 +293,16 @@ function frame(method: string, time: number, data: Record<string, unknown>): Eve
 
 /**
  * 一顆 `custom` frame。**歷史這一側的 `custom` frame 一律從這裡長**：`data` 只收 `@nexus/wire` 那張名字→酬載表上的
- * 一格（[#685](https://github.com/DemianLi/nexus-agent/issues/685)），名字不在表上、或酬載形狀不對，當場編不過。
+ * 一格，名字不在表上、或酬載形狀不對，當場編不過。
  */
 function customFrame(time: number, data: CustomFrameData): Event {
   return frame('custom', time, data);
 }
 
 /**
- * 一筆交付在線上的 `custom` 事件 `data`。**即時（pump）與這裡共用這一個**，兩條路才產得出同一種 frame
- * （[#441](https://github.com/DemianLi/nexus-agent/issues/441)）。只收 root 那一份的：呼叫端自己篩。
- * **`seq` 是那顆事件在 root 日誌裡的位置**（[#452](https://github.com/DemianLi/nexus-agent/issues/452)）：
+ * 一筆交付在線上的 `custom` 事件 `data`。**即時（pump）與這裡共用這一個**，兩條路才產得出同一種 frame。
+ * 只收 root 那一份的：呼叫端自己篩。
+ * **`seq` 是那顆事件在 root 日誌裡的位置**：
  * 配上檔案在 `files` 裡的位置，`(seq, index)` 就是讀檔路由的座標。同 {@link workspaceChangesData}——
  * 兩條 `custom` frame 用的是同一份日誌上的同一種座標。
  *
@@ -330,12 +329,12 @@ export function deliverablesData(
 }
 
 /**
- * 「這裡有一則背景子代理結算通知」在線上的 `custom` 事件 `data`（[#851](https://github.com/DemianLi/nexus-agent/issues/851)）。
+ * 「這裡有一則背景子代理結算通知」在線上的 `custom` 事件 `data`。
  * **只有歷史用**：即時的畫面由送出佇列的 `claimed`／`claimedNextStep` 長同一種 entry（`id` 是 `inbox:<件的 id>`），
  * 歷史沒有送出佇列，所以另有這一顆，`id` 是 `history-<日誌 seq>`。
  * @param id - 那一格 entry 的 `id`。
- * @param reason - 怎麼收的（日誌上 `source`／`turn/start` 記的，#884）；舊日誌沒有就不給。
- * @param cause - 被中止時為什麼停（同一處記的，#1847）；舊日誌沒有就不給。
+ * @param reason - 怎麼收的（日誌上 `source`／`turn/start` 記的）；舊日誌沒有就不給。
+ * @param cause - 被中止時為什麼停（同一處記的）；舊日誌沒有就不給。
  * @returns `{ name, payload }`，形狀見 `@nexus/wire` 的 `SettleNoticePayload`。
  */
 export function settleNoticeData(
@@ -357,7 +356,7 @@ export function settleNoticeData(
 }
 
 /**
- * 「背景子代理寫來一則話」在線上的 `custom` 事件 `data`（[#863](https://github.com/DemianLi/nexus-agent/issues/863)）。
+ * 「背景子代理寫來一則話」在線上的 `custom` 事件 `data`。
  * **只有歷史用**，理由與 {@link settleNoticeData} 相同：即時由送出佇列的 `claimed`／`claimedNextStep` 長同一種 entry。
  *
  * @param id - 那一格 entry 的 `id`。
@@ -382,7 +381,7 @@ export function agentMessageNoticeData(
 }
 
 /**
- * 一輪的改動紀錄在線上的 `custom` 事件 `data`（[#443](https://github.com/DemianLi/nexus-agent/issues/443)）。
+ * 一輪的改動紀錄在線上的 `custom` 事件 `data`。
  * 即時與這裡共用這一個，同 {@link deliverablesData}。**`seq` 是那顆事件在 root 日誌裡的位置**，web 拿它去
  * `changes/summary` 要摘要；從日誌重播出來的那幾顆，摘要多半已經不在了（只活到會話結束），路由回 404。
  * @param seq - 那顆 `workspace/changes` 的 `seq`。
@@ -396,11 +395,11 @@ export function workspaceChangesData(seq: number): {
 }
 
 /**
- * root 一次模型呼叫報回的用量在線上的 `custom` 事件 `data`（[#528](https://github.com/DemianLi/nexus-agent/issues/528)）。
+ * root 一次模型呼叫報回的用量在線上的 `custom` 事件 `data`。
  * 即時與這裡共用，同 {@link deliverablesData}。**只送 `inputTokens`**：用量表只顯示「目前多大」；
- * 累計燒了多少另外走投影（`token-usage`，#574）。
+ * 累計燒了多少另外走投影（`token-usage`）。
  *
- * **送的是完整的 prompt**（未快取、快取讀、快取寫三桶相加，#724）：日誌上的 `inputTokens` 從格式 36 起只是未快取那一桶，直接送會讓
+ * **送的是完整的 prompt**（未快取、快取讀、快取寫三桶相加）：日誌上的 `inputTokens` 從格式 36 起只是未快取那一桶，直接送會讓
  * 「目前多大」在命中快取時縮水。舊日誌沒有快取兩格，三桶相加就是它本來的 `inputTokens`，所以畫面的數字不因升版而變。
  *
  * @param usage - 日誌裡那一顆 `model/usage` 的酬載。
@@ -414,7 +413,7 @@ export function modelUsageData(usage: SessionEventMap['model/usage']): {
 }
 
 /**
- * 摘要器量到的 root 一次模型呼叫在線上的 `custom` 事件 `data`（#528）。即時與這裡共用，同 {@link deliverablesData}。
+ * 摘要器量到的 root 一次模型呼叫在線上的 `custom` 事件 `data`。即時與這裡共用，同 {@link deliverablesData}。
  *
  * @param measure - 日誌裡那一顆 `context/measure` 的酬載。
  * @returns `{ name, payload }`，形狀見 `@nexus/wire` 的 `WireContextMeasure`。
@@ -432,13 +431,13 @@ export function contextMeasureData(measure: SessionEventMap['context/measure']):
       ...(measure.messagesCompactable !== undefined && {
         messagesCompactable: measure.messagesCompactable,
       }),
-      // 沒有就不出這一格（#1571 以前的日誌）：缺席＝沒量，不是 `0`。
+      // 沒有就不出這一格（較舊的日誌）：缺席＝沒量，不是 `0`。
       ...(measure.breakdown !== undefined && {
         breakdown: {
           systemTokens: measure.breakdown.systemTokens,
           toolsTokens: measure.breakdown.toolsTokens,
           messageTokens: measure.breakdown.messageTokens,
-          // 沒有就不出這一格（#2774 以前的日誌）：缺席＝沒拆。
+          // 沒有就不出這一格（較舊的日誌）：缺席＝沒拆。
           ...(measure.breakdown.messageParts !== undefined && {
             messageParts: {
               summaryTokens: measure.breakdown.messageParts.summaryTokens,
@@ -457,7 +456,7 @@ export function contextMeasureData(measure: SessionEventMap['context/measure']):
 }
 
 /**
- * root 的待辦清單在線上的 `custom` 事件 `data`（[#575](https://github.com/DemianLi/nexus-agent/issues/575)）：投影的
+ * root 的待辦清單在線上的 `custom` 事件 `data`：投影的
  * 整個值。即時與這裡共用，同 {@link deliverablesData}。規則見 `@nexus/wire` 的 `todos.ts`。
  *
  * @param todos - 整份清單，或 `null`（一輪剛開始）。
@@ -476,7 +475,7 @@ export function todosData(todos: SessionEventMap['todo/write']['todos'] | null):
 }
 
 /**
- * 被領走的一件。**`text` 是畫面要畫的那份**：`@` 了別的會話的話，引用網址已經換成 `@標題`（[#713](https://github.com/DemianLi/nexus-agent/issues/713)），
+ * 被領走的一件。**`text` 是畫面要畫的那份**：`@` 了別的會話的話，引用網址已經換成 `@標題`，
  * 跟寫進日誌、餵給模型的是同一份；排在佇列裡的那件（{@link QueuedInput}）仍是使用者打的原文。
  */
 export interface ClaimedInput extends QueuedInput {
@@ -484,14 +483,14 @@ export interface ClaimedInput extends QueuedInput {
   readonly references?: readonly WireSessionReference[];
 }
 
-/** 一次變動是因為領走而送的：開跑的那一件（`turn`），或送進模型的整條插話（`steps`，#710）。 */
+/** 一次變動是因為領走而送的：開跑的那一件（`turn`），或送進模型的整條插話（`steps`）。 */
 export interface InboxClaim {
   readonly turn?: ClaimedInput;
   readonly steps?: readonly ClaimedInput[];
 }
 
 /**
- * 附件參照在線上的欄位（[#732](https://github.com/DemianLi/nexus-agent/issues/732)）：沒有就整個不給這一格，有就逐件拷成
+ * 附件參照在線上的欄位：沒有就整個不給這一格，有就逐件拷成
  * 乾淨的物件（日誌折出來的值是凍過的，不把它們的參照直接送上線）。
  */
 export function attachmentsField(attachments: readonly AttachmentRef[] | undefined): {
@@ -502,8 +501,7 @@ export function attachmentsField(attachments: readonly AttachmentRef[] | undefin
 }
 
 /**
- * 送出佇列在線上的 `custom` 事件 `data`（[#637](https://github.com/DemianLi/nexus-agent/issues/637)、
- * [#710](https://github.com/DemianLi/nexus-agent/issues/710)）：兩條整份清單，領走那一次多帶 `claimed` 或 `claimedNextStep`。
+ * 送出佇列在線上的 `custom` 事件 `data`：兩條整份清單，領走那一次多帶 `claimed` 或 `claimedNextStep`。
  * 即時與這裡共用，規則見 `@nexus/wire` 的 `inbox.ts`。
  *
  * @param inbox - 兩條整份清單。
@@ -514,7 +512,7 @@ export function inboxData(
   inbox: InboxState,
   claimed?: InboxClaim,
 ): { readonly name: typeof INBOX; readonly payload: InboxPayload } {
-  // 子代理寄來的話（#863）：給模型看的英文前綴不上線，畫面拿到的是話本身。
+  // 子代理寄來的話：給模型看的英文前綴不上線，畫面拿到的是話本身。
   const shown = (text: string, source: QueuedInput['source']) =>
     source.kind === 'agent-message' ? agentMessageBody(source.senderSessionId, text) : text;
   const wire = (items: readonly QueuedInput[]) =>
@@ -572,7 +570,7 @@ export function inboxData(
 }
 
 /**
- * 會話標題在線上的 `custom` 事件 `data`（[#647](https://github.com/DemianLi/nexus-agent/issues/647)）。即時與這裡共用，
+ * 會話標題在線上的 `custom` 事件 `data`。即時與這裡共用，
  * 規則見 `@nexus/wire` 的 `title.ts`。
  *
  * @param title - 標題，不是空字串。
@@ -586,7 +584,7 @@ export function titleData(title: string): {
 }
 
 /**
- * 子代理目錄在線上的 `custom` 事件 `data`（[#1023](https://github.com/DemianLi/nexus-agent/issues/1023)）。即時與這裡共用，
+ * 子代理目錄在線上的 `custom` 事件 `data`。即時與這裡共用，
  * 規則見 `@nexus/wire` 的 `subagent-catalog.ts`。
  *
  * @param catalog - root 日誌上那一顆的載荷。
@@ -621,7 +619,7 @@ function summaryBody(text: string): string {
 }
 
 /**
- * root 壓縮過一次在線上的 `custom` 事件 `data`（[#896](https://github.com/DemianLi/nexus-agent/issues/896)）。即時與這裡
+ * root 壓縮過一次在線上的 `custom` 事件 `data`。即時與這裡
  * 共用，規則見 `@nexus/wire` 的 `compaction.ts`。
  *
  * @param event - 那顆 `compaction/summary` 連同它在日誌裡的 `seq`。
@@ -645,7 +643,7 @@ export function compactionData(
       payload: {
         seq: event.seq,
         cutoff: cutoffIndex,
-        // 前言指向讀回工具的摘要也算存了（#2777）：沒有歷史檔，原文在會話日誌裡。
+        // 前言指向讀回工具的摘要也算存了：沒有歷史檔，原文在會話日誌裡。
         saved: filePath !== null || summaryPointsToRecall(full),
         ...(text === '' ? {} : { summary: capToolText(text, maxBytes) }),
       },
@@ -654,7 +652,7 @@ export function compactionData(
 }
 
 /**
- * root 的計劃模式在線上的 `custom` 事件 `data`（[#895](https://github.com/DemianLi/nexus-agent/issues/895)）：投影的
+ * root 的計劃模式在線上的 `custom` 事件 `data`：投影的
  * 整個值。即時與這裡共用，規則見 `@nexus/wire` 的 `plan-mode.ts`。
  *
  * @param active - 日誌上那顆 `plan/mode` 的 `active`。
@@ -708,7 +706,7 @@ function latestPressureEvents(events: readonly SessionEvent[]): PressureEvent[] 
     at -= 1
   ) {
     const event = events[at]!;
-    // 沒有正常回來的呼叫（#1022）也是一筆樣本，
+    // 沒有正常回來的呼叫也是一筆樣本，
     // 與即時那一側（thread-pump 的 `model/usage` 分支）同一條。
     if (event.type === 'model/usage') usage ??= event;
     else if (event.type === 'context/measure') measure ??= event;
@@ -732,11 +730,11 @@ function lifecycle(time: number, data: Record<string, unknown>): Event {
 /**
  * 一則完整的訊息。`open` 的那則不送 `message-finish`，留給那一輪的收尾去標。
  *
- * **回覆的形狀同即時**（[#382](https://github.com/DemianLi/nexus-agent/issues/382)）：entry 的 key 放
+ * **回覆的形狀同即時**：entry 的 key 放
  * `run_id`（`history-<seq>`），`message-start` 的 `id` 放日誌記的訊息 id——畫面據它評分，同即時那則的
  * `id`。日誌沒記 id 的就不帶，那則評不了。人那一則照舊只帶 `id`：它不是評分的目標。
  *
- * **推理（[#527](https://github.com/DemianLi/nexus-agent/issues/527)）也是同即時的形狀**：一顆
+ * **推理也是同即時的形狀**：一顆
  * `reasoning-delta`，欄位叫 `reasoning`，不是 `text`。有推理才送，送在正文之前。
  */
 function message(
@@ -762,7 +760,7 @@ function message(
       ...(messageId !== undefined && { id: messageId }),
       ...(references !== undefined && references.length > 0 && { references }),
       ...attachmentsField(attachments),
-      // 被圖片額度省略的附件位置（#1270），整份日誌到 `throughSeq` 的最終狀態。
+      // 被圖片額度省略的附件位置，整份日誌到 `throughSeq` 的最終狀態。
       ...(omittedAttachments !== undefined &&
         omittedAttachments.length > 0 && { omittedAttachments }),
       ...mentionField(mention),
@@ -806,10 +804,10 @@ export interface AwaitingInput {
  * ## 停下來等人的那一輪：兩種等法畫法不同，同即時
  *
  * 即時那條只把**本體拋了問答中斷**的那顆畫成「等你回答」（`thread-pump.ts` 的 `classifyToolData`）。前景子代理的核准
- * 冒到人面前（#328 第 1 項）時 `task` 也停在這裡，同樣維持「執行中」。停在核准上的那顆一直是「執行中」：它的工具卡沒有
- * 「等人」那一格，核准的等待由接管輸入框的核准面板表示（#317）。核准有兩種來處，即時那條都不改卡：停在核准閘門上的
- * 那顆本體沒被呼叫到，卡從日誌 `tool/call` 開；`request_sandbox_escalation` 在本體裡問人
- * （[#700](https://github.com/DemianLi/nexus-agent/issues/700)），基座發的那顆帶核准中斷的 `tool-error` 由 pump 丟掉
+ * 冒到人面前時 `task` 也停在這裡，同樣維持「執行中」。停在核准上的那顆一直是「執行中」：它的工具卡沒有
+ * 「等人」那一格，核准的等待由接管輸入框的核准面板表示。核准有兩種來處，即時那條都不改卡：停在核准閘門上的
+ * 那顆本體沒被呼叫到，卡從日誌 `tool/call` 開；`request_sandbox_escalation` 在本體裡問人，
+ * 基座發的那顆帶核准中斷的 `tool-error` 由 pump 丟掉
  * （`thread-pump.ts` 的 `isApprovalSuspension`）。
  *
  * 日誌分不出問答與核准：都只留一顆沒落定的 `tool/call` 與一顆只帶 id 的 `interrupt/raised`。分得出來的是 pump 手上
@@ -820,9 +818,9 @@ export interface AwaitingInput {
  * @param events - 從一輪的開頭切下來的一段（見 {@link pageStarts}）。
  * @param awaitingInput - 有給就是這一段的最後一輪停下來等人，**而且這條 thread 現在還掛著那幾顆中斷**。那幾張卡
  *   照上面分兩種畫，都不收掉。面板（核准的按鈕、提問）不從這裡來——中斷的酬載只在發出去的那一顆 frame 上，由 pump
- *   在下行接上時補送（`ThreadPump.subscribe`，[#728](https://github.com/DemianLi/nexus-agent/issues/728)）。行程重開過的話
+ *   在下行接上時補送（`ThreadPump.subscribe`）。行程重開過的話
  *   中斷已經不在了（它在 checkpointer 裡），那幾張照即時那條規則收成失敗。
- * @param inherited - 分叉繼承來的前綴有幾顆（`inheritedEventCount`，[#1579](https://github.com/DemianLi/nexus-agent/issues/1579)），
+ * @param inherited - 分叉繼承來的前綴有幾顆（`inheritedEventCount`），
  *   由呼叫端用整份日誌算好交進來：一頁不一定含標記。前綴裡的 `subagent/catalog` 不轉成 `custom` frame（`@nexus/wire` 的 `subagent-catalog.ts`）。前綴裡的子代理是來源 thread 的，`<這條>/<run>` 開不到。省略即 0。
  */
 export function historyFrames(
@@ -833,21 +831,21 @@ export function historyFrames(
   inherited = 0,
 ): Event[] {
   const frames: Event[] = [];
-  /** 被圖片額度省略的圖（#1270）：`seq` → 圖序號。一頁從輪首切，比這一頁新的 `image/offload` 由呼叫端用整份日誌算好交進來。 */
+  /** 被圖片額度省略的圖：`seq` → 圖序號。一頁從輪首切，比這一頁新的 `image/offload` 由呼叫端用整份日誌算好交進來。 */
   const offloaded = offloadedImages ?? offloadedImagesOf(events);
   let fold = initialTurnFold();
   let interrupted = false;
   /**
    * 上一輪停在中斷上收了尾（`turn/end`），還不知道下一步是續接還是另起一輪。**先不收**：續接的話是同一輪，
-   * 即時那條上它也沒收過（停在核准點不是收尾），畫面的「一輪收尾那則」才對得上即時（#382）。
+   * 即時那條上它也沒收過（停在核准點不是收尾），畫面的「一輪收尾那則」才對得上即時。
    */
   let suspended = false;
   /** 這一輪記了 `tool/call`、還沒有 `tool/result` 的：callId → 工具名。 */
   const unsettled = new Map<string, string>();
   const last = events.at(-1);
   /**
-   * 每一次模型呼叫開始的時刻：`model/start` 的 `seq` → `time`。一則回覆的 `startedAt` 取自它所屬那一次的開始（#1048），
-   * 見 `AiEntry.startedAt`。一頁從輪首切，一輪裡的每顆 `model/start` 都在同一頁；找不到（#1021 之前的日誌沒有
+   * 每一次模型呼叫開始的時刻：`model/start` 的 `seq` → `time`。一則回覆的 `startedAt` 取自它所屬那一次的開始，
+   * 見 `AiEntry.startedAt`。一頁從輪首切，一輪裡的每顆 `model/start` 都在同一頁；找不到（較舊的日誌沒有
    * `modelCall`、或呼叫的開始不在這一段）就退回回覆落盤的時刻。
    */
   const modelStartedAt = new Map<number, number>();
@@ -855,7 +853,7 @@ export function historyFrames(
     if (event.type === 'model/start') modelStartedAt.set(event.seq, event.time);
   }
   /**
-   * 這一段結尾時的待辦清單（#575）。**從 `null` 起算不用往前補**：一頁一定從 seq 0 或一顆不是 `resume` 的
+   * 這一段結尾時的待辦清單。**從 `null` 起算不用往前補**：一頁一定從 seq 0 或一顆不是 `resume` 的
    * `turn/start` 開始（`historyPage` 在輪邊界上切），而那一顆本來就會把它清成 `null`。
    */
   let todos: {
@@ -894,7 +892,7 @@ export function historyFrames(
             ),
           );
         }
-        // 子代理寫來的話叫醒的一輪（#863）：即時由 `claimed` 長「某某說」，歷史照即時。
+        // 子代理寫來的話叫醒的一輪：即時由 `claimed` 長「某某說」，歷史照即時。
         if (event.data.kind === 'agent-message') {
           frames.push(
             customFrame(
@@ -927,7 +925,7 @@ export function historyFrames(
         }
         break;
       case 'user/message': {
-        // 輪中插進來的結算通知（#851）：即時由 `claimedNextStep` 長「通知」，歷史照即時。
+        // 輪中插進來的結算通知：即時由 `claimedNextStep` 長「通知」，歷史照即時。
         if (event.data.source.kind === 'subagent-settled') {
           frames.push(
             customFrame(
@@ -940,7 +938,7 @@ export function historyFrames(
             ),
           );
         }
-        // 輪中插進來的子代理的話（#863）：即時由 `claimedNextStep` 長「某某說」，歷史照即時。
+        // 輪中插進來的子代理的話：即時由 `claimedNextStep` 長「某某說」，歷史照即時。
         if (event.data.source.kind === 'agent-message') {
           frames.push(
             customFrame(
@@ -953,7 +951,7 @@ export function historyFrames(
             ),
           );
         }
-        // 輪中插的話（#710）：即時的畫面由 `inbox` 的 `claimedNextStep` 畫一則人的話，歷史照即時。外掛塞的不畫。
+        // 輪中插的話：即時的畫面由 `inbox` 的 `claimedNextStep` 畫一則人的話，歷史照即時。外掛塞的不畫。
         if (isSteer(event)) {
           frames.push(
             ...message(
@@ -978,8 +976,8 @@ export function historyFrames(
         const text = textOf(event.data.message);
         const reasoning = reasoningOf(event.data.message);
         // 只帶工具呼叫的那一次沒有字可畫。即時的畫面那時會長一則空的，歷史不跟著長。**只有推理的那一次
-        // 有東西可畫**（#527）：模型只想、只呼叫工具的那幾步，即時那則帶著推理，歷史也要有。**撞到輸出上限
-        // 的那一次也長**（#433），空的也長：這一輪的截斷標在最後一則 root 回覆上，即時那則就是它，歷史略過
+        // 有東西可畫**：模型只想、只呼叫工具的那幾步，即時那則帶著推理，歷史也要有。**撞到輸出上限
+        // 的那一次也長**，空的也長：這一輪的截斷標在最後一則 root 回覆上，即時那則就是它，歷史略過
         // 的話標記會落到前一步有字的那則上、或無處可標。
         if (
           text !== '' ||
@@ -1016,7 +1014,7 @@ export function historyFrames(
         );
         break;
       case 'tool/result': {
-        // 續接補寫的合成結果（#721）對不到一張開著的卡就不畫：
+        // 續接補寫的合成結果對不到一張開著的卡就不畫：
         // - 「還沒開始」：回覆裡要了、行程在記 `tool/call` 之前死掉的呼叫，前面沒有 `tool-started`，沒有卡可收；
         // - 舊檔形狀（開著的輪＋end-seed，補結接在 end-seed 後面）：那一輪與它的卡已在 end-seed 收掉，補結來得太晚。
         // 補一顆 `tool-finished` 只會對一張不存在或已收的卡說話。
@@ -1028,11 +1026,11 @@ export function historyFrames(
           break;
         }
         unsettled.delete(event.data.callId);
-        // **成功也帶文字**（#439）：抽字的規則與即時那條共用（`tool-result-text.ts`），
+        // **成功也帶文字**：抽字的規則與即時那條共用（`tool-result-text.ts`），
         // 兩邊各寫一份的話，同一張卡會「即時一個樣、重新整理另一個樣」。
         const text = toolResultText(event.data.message);
         // 格式 9 以前沒有 `message`：失敗的那張只剩錯誤碼可講，碼也沒有就交給折疊器說「未指名的錯誤」。
-        // **續接補寫的「結果不明」（#721）畫成同一句「這次呼叫沒有結果」**：補寫之前，當掉那一輪的卡在 end-seed 被
+        // **續接補寫的「結果不明」畫成同一句「這次呼叫沒有結果」**：補寫之前，當掉那一輪的卡在 end-seed 被
         // 收成失敗、帶的就是這一句，web 有兩處拿它做完全相等比對（提問卡是否「被停止」、計劃卡的 outcome）。
         // 補寫改的是日誌，不該順手改畫面——要不要讓畫面講「結果不明」是另一個決定。
         const reason =
@@ -1050,7 +1048,7 @@ export function historyFrames(
             failed: event.data.isError,
             ...(reason !== undefined ? { message: reason } : {}),
             ...(meta !== undefined ? { meta } : {}),
-            // 碼同即時那條（`ThreadPump` 的 `applyVerdict`，#667）：只有失敗的帶。上面紅字的退路照舊，
+            // 碼同即時那條（`ThreadPump` 的 `applyVerdict`）：只有失敗的帶。上面紅字的退路照舊，
             // 判斷改讀這一格。
             ...(event.data.isError && event.data.error?.code !== undefined
               ? { code: event.data.error.code }
@@ -1064,8 +1062,8 @@ export function historyFrames(
         frames.push(customFrame(event.time, deliverablesData(event.data, event.seq)));
         break;
       case 'subagent/catalog':
-        // 子代理目錄（#1023）：逐顆轉，位置就是日誌上的位置——配對的 `tool/call` 在它前面、同一輪，卡已經開了。
-        // 分叉繼承來的不轉（#1579），見 `inherited`。
+        // 子代理目錄：逐顆轉，位置就是日誌上的位置——配對的 `tool/call` 在它前面、同一輪，卡已經開了。
+        // 分叉繼承來的不轉，見 `inherited`。
         if (event.seq < inherited) break;
         frames.push(customFrame(event.time, subagentCatalogData(event.data)));
         break;
@@ -1074,7 +1072,7 @@ export function historyFrames(
         frames.push(customFrame(event.time, workspaceChangesData(event.seq)));
         break;
       case 'compaction/summary':
-        // 壓縮過這件事（#896）：位置就是日誌上的位置，在觸發它的那次呼叫的回覆之後（見 `@nexus/wire` 的 `compaction.ts`）。
+        // 壓縮過這件事：位置就是日誌上的位置，在觸發它的那次呼叫的回覆之後（見 `@nexus/wire` 的 `compaction.ts`）。
         // 只讀 root 那一份，子代理壓縮是它自己那份日誌的事。
         frames.push(customFrame(event.time, compactionData(event, toolTextMaxBytes)));
         break;
@@ -1083,16 +1081,16 @@ export function historyFrames(
         break;
       case 'turn/end':
         if (event.data.reason?.kind === 'aborted') {
-          // 原因同即時那條（#1624）：人按停止、時鐘到點分得出來。
+          // 原因同即時那條：人按停止、時鐘到點分得出來。
           close(event.time, { event: 'failed', aborted: true, cause: event.data.reason.cause });
         } else if (event.data.reason?.kind === 'max-tokens') {
-          // 撞到輸出上限（#433）：同即時那條，pump 在收尾 frame 上補 `maxTokens`。
+          // 撞到輸出上限：同即時那條，pump 在收尾 frame 上補 `maxTokens`。
           close(event.time, { event: 'completed', maxTokens: true });
         } else if (event.data.reason?.kind === 'blocked') {
-          // 被準入閘門擋下（#633，封存的會話）：一個請求都沒發，也不是失敗。同即時那條，收尾 frame 補 `blocked`。
+          // 被準入閘門擋下（封存的會話）：一個請求都沒發，也不是失敗。同即時那條，收尾 frame 補 `blocked`。
           close(event.time, { event: 'completed', blocked: true });
         } else if (event.data.reason?.kind === 'interrupted') {
-          // 續接補寫的收尾（#721）：那一輪死了，不是停在核准點等人——死前就算記過 `interrupt/raised`
+          // 續接補寫的收尾：那一輪死了，不是停在核准點等人——死前就算記過 `interrupt/raised`
           // 也不能畫成「等人回覆」。畫面與舊檔在 end-seed 收掉的那一條一致。
           // 舊檔形狀（補結接在 end-seed 後面）那一輪已在 end-seed 收掉，這顆不再收第二次。
           if (turnOpen || suspended) close(event.time, { event: 'completed' });
@@ -1114,7 +1112,7 @@ export function historyFrames(
         });
         break;
       case 'session/end-seed':
-        // 舊檔（#721 之前）：上一個行程死在一輪中間，那一輪沒有收尾，在這裡收。
+        // 舊檔：上一個行程死在一輪中間，那一輪沒有收尾，在這裡收。
         // 新檔由續接補寫的 `turn/end {interrupted}` 收，走不到這裡。
         if (turnOpen || suspended) close(event.time, { event: 'completed' });
         break;
@@ -1132,7 +1130,7 @@ export function historyFrames(
         if (awaitingInput.gatedTools.has(name)) continue;
         frames.push(frame('tools', last.time, { event: 'tool-suspended', tool_call_id: callId }));
       }
-      // 不收：那一輪在 server 上還停在那裡，畫面停在忙著，「停止」就是收回那幾顆（#265 的 Q7）。
+      // 不收：那一輪在 server 上還停在那裡，畫面停在忙著，「停止」就是收回那幾顆。
     }
   }
   // 用量表：這一段裡各自最新的那一顆，放在最後——web 只留最新那一筆，放哪裡都一樣，放最後讀起來就是「到結尾為止」。
@@ -1160,7 +1158,7 @@ function weigh(
 }
 
 /**
- * 把切點往後推到這一頁不超過 {@link HISTORY_PAGE_MAX_BYTES}（[#479](https://github.com/DemianLi/nexus-agent/issues/479)）。
+ * 把切點往後推到這一頁不超過 {@link HISTORY_PAGE_MAX_BYTES}。
  *
  * ## 只在輪邊界上推，而且**至少留一整輪**
  *
@@ -1181,8 +1179,8 @@ function weigh(
  * 每輪 10 次滿版讀）差的都是 **24 bytes，固定值、而且是高估**。高估的方向是安全的：拿它當判準只會讓頁
  * 略小，不會讓真的送出去的超過上限。
  *
- * **#528 之後那個「固定 24」不成立了，方向仍是高估**：用量表的 frame（那一段最新的兩顆，各一兩百位元組）與
- * 待辦清單的 frame（那一段結尾時的清單，不是 `null` 才有，#575）每一段各送一份，整頁只送一份，所以段數越多、
+ * **「固定 24」只在沒有用量表與待辦清單時成立，方向一律是高估**：用量表的 frame（那一段最新的兩顆，各一兩百位元組）與
+ * 待辦清單的 frame（那一段結尾時的清單，不是 `null` 才有）每一段各送一份，整頁只送一份，所以段數越多、
  * 清單越長，多估越多——清單長的時候一段可以多估到 KB 級。反方向的那兩顆用量表 frame（從切點之前補的，見
  * {@link historyPage}）不在這裡秤，由呼叫端加進撐破上限的判斷；待辦清單不用補，理由見 {@link historyFrames}。
  *
@@ -1229,7 +1227,7 @@ function fitBytes(
 }
 
 /**
- * 判舊格式時要看的那一段日誌：**還開著的那一輪不算**（[#953](https://github.com/DemianLi/nexus-agent/issues/953)）。
+ * 判舊格式時要看的那一段日誌：**還開著的那一輪不算**。
  *
  * 舊格式的判準是「叫過模型、卻沒有任何一則回覆」（`replayConversation` 的 `reply-missing`）。**正在跑的那一輪正好符合**：
  * `model/start` 已經寫了，回覆要等這次呼叫結束才落盤。新會話第一句的回覆串流中重新整理，整份日誌就只有這一輪，
@@ -1251,7 +1249,7 @@ function settledEvents(events: readonly SessionEvent[]): readonly SessionEvent[]
 /**
  * 這份 root 日誌是不是格式 9 以前寫的：{@link ThreadHistoryResult} 的 `legacy`，每一頁都是整份日誌的同一個值。
  *
- * **三種原因都是舊格式**：回覆、結果內容、摘要本文都是格式 9 才開始記的（#305），缺哪一樣都只可能出自 9 以前寫的那一段；
+ * **三種原因都是舊格式**：回覆、結果內容、摘要本文都是格式 9 才開始記的，缺哪一樣都只可能出自 9 以前寫的那一段；
  * 哪一種先被撞到看的是日誌的順序（格式 8 的一輪，沒內容的結果落在收尾之前）。只認「沒有回覆」的話，真的 v8 日誌會被判成
  * 不是舊格式。切點對不上不算：畫面上不缺東西。
  *
@@ -1301,7 +1299,7 @@ export function historyPage(
   known: HistoryKnownState = {},
 ): ThreadHistoryResult {
   // **這是這條路上唯一的退路**：呼叫端沒講就用 schema 的預設，同 `createWireHandler` 對
-  // `deliverableLimits` 的做法（#536）。底下每一層都是必填轉發，所以「忘了傳」不會變成
+  // `deliverableLimits` 的做法。底下每一層都是必填轉發，所以「忘了傳」不會變成
   // 一個安靜的預設值。
   const toolTextMaxBytes = (toolText ?? toolTextConfigSchema.parse({})).maxBytes;
   const titleLimitsOrDefault = titleLimits ?? threadTitleConfigSchema.parse({});
@@ -1325,7 +1323,7 @@ export function historyPage(
     if (counted < maxMessages) continue;
     cut = at;
     // 退到那一輪的開頭，一輪不拆兩頁。
-    // **頁不設則數的硬上限（#1555 N1372）**：一輪很長時，硬上限會把那一輪切在中間。
+    // **頁不設則數的硬上限**：一輪很長時，硬上限會把那一輪切在中間。
     // 我們的較早頁是「自己從空的折、再接在前面」（`use-conversation.ts` 的 `prependEntries`），這是已登記偏離「歷史送線上 `Event`、不送
     // 日誌事件」的後果（`@nexus/wire` `protocol.ts` 的「偏離：送的是線上的 `Event`」段）：從半輪開始的頁折不出來，所以頁不能切在一輪中間。
     // 退到位元組上限 {@link HISTORY_PAGE_MAX_BYTES}（軟的，`fitBytes`，單獨一輪超標時 `onOversize` 叫一次）。
@@ -1343,22 +1341,22 @@ export function historyPage(
   // ——那是低估的方向，正好是會讓送出去的超過上限的那一邊。
   const carried = latestPressureEvents(window.slice(0, cut));
   const lastTime = window[end - 1]?.time ?? 0;
-  // 送出佇列（#637）：**只在最新一頁**，而且是到 `throughSeq` 為止**目前的**清單，不是這一頁結尾的——佇列不會在一輪
+  // 送出佇列：**只在最新一頁**，而且是到 `throughSeq` 為止**目前的**清單，不是這一頁結尾的——佇列不會在一輪
   // 開頭清空，前幾頁插進來、還沒領走的只看本頁會漏掉。較舊的頁不帶：畫面往上捲時才抓它們，那時即時的推送早就換過
   // 清單，帶的話會把新的蓋回舊的。空的也送（即時清空時推的就是空的），一顆變動都沒有就不送。
   const inboxFrames =
     end === window.length && window.some((event) => event.type === 'inbox/spliced')
       ? [customFrame(lastTime, inboxData(foldInbox(window)))]
       : [];
-  // 標題（#647）：同送出佇列，**只在最新一頁**、是目前的那一個。它不在一輪開頭清空，較舊的頁帶的話會把新的蓋回舊的。
+  // 標題：同送出佇列，**只在最新一頁**、是目前的那一個。它不在一輪開頭清空，較舊的頁帶的話會把新的蓋回舊的。
   const title = end === window.length ? threadTitleOf(window, titleLimitsOrDefault) : undefined;
   const titleFrames = title === undefined ? [] : [customFrame(lastTime, titleData(title))];
-  // 計劃模式（#895）：同標題，**只在最新一頁**、是目前的值。它跨輪也跨頁，不像待辦清單在一輪開頭清空，
+  // 計劃模式：同標題，**只在最新一頁**、是目前的值。它跨輪也跨頁，不像待辦清單在一輪開頭清空，
   // 較舊的頁帶的話會把新的蓋回舊的。日誌上一顆都沒有就不送。
   const planActive = end === window.length ? planModeOf(window) : undefined;
   const planFrames =
     planActive === undefined ? [] : [customFrame(lastTime, planModeData(planActive))];
-  // 目標（#897）：同標題與計劃模式，**只在最新一頁**、是目前的值。清掉了送 `{ goal: null }`，一顆 `goal/change` 都沒有就
+  // 目標：同標題與計劃模式，**只在最新一頁**、是目前的值。清掉了送 `{ goal: null }`，一顆 `goal/change` 都沒有就
   // 不送；折壞了（接不上的變更）也不送——寫壞的日誌不該讓畫面畫出編出來的目標。
   const goal = new RootGoal();
   if (end === window.length) goal.seed(window);
@@ -1366,11 +1364,11 @@ export function historyPage(
     end === window.length && goal.touched && !goal.broken
       ? [customFrame(lastTime, goalData(goal.value))]
       : [];
-  // 插件投影（#1026）：同標題與計劃模式，**只在最新一頁**、是目前的值，而且**每個註冊的單元都送**（包括沒折到任何事件的、
+  // 插件投影：同標題與計劃模式，**只在最新一頁**、是目前的值，而且**每個註冊的單元都送**（包括沒折到任何事件的、
   // 空日誌的、折壞了的）——這一頁就是 baseline，web 的 `projections` 有哪些 key 由它定；即時那一側只送之後的變化。
   // 折疊器與 pump 的即時折疊是同一個（`createProjectionFold`），涵蓋整份日誌時直接用 pump 那份（`known.projections`）；
   // frame 長相只寫在 `projection-wire.ts`。
-  // 子代理自己的投影（#1028）同一頁、同一個折疊器：宣告 `children` 的單元對 `projectionChildren` 裡每個子代理各折一份，
+  // 子代理自己的投影同一頁、同一個折疊器：宣告 `children` 的單元對 `projectionChildren` 裡每個子代理各折一份，
   // 集合與即時那一側讀的是同一份（`ThreadPump.projectionChildren`）。
   const projectionFrames =
     end === window.length

@@ -1,5 +1,5 @@
 /**
- * **投影 frame 的合併走產品路徑**——[#1071](https://github.com/DemianLi/nexus-agent/issues/1071) 的驗收。
+ * **投影 frame 的合併走產品路徑**。
  *
  * 經 wire 跑一輪「多次模型呼叫、每次帶好幾個工具」的真的 agent（`createCliAgent` 的出貨清單、`createWireHandler`、wire client
  * 的下行與歷史路由），模型是腳本。量三件事：
@@ -9,7 +9,7 @@
  * 2. **最終值不變**：下行最後一顆軌跡投影＝日誌折出來的最終值＝重新整理（歷史）長出來的值，逐位元組。
  * 3. **合併發生在輪中**：輪收尾之後下行不再有待送的舊值倒過來蓋掉新值（frame 的 `turns` 單調不縮）。
  *
- * 設了 `NEXUS_COALESCE_REPORT`（一個檔案路徑）就把數字以一行 JSON 附加進去，PR 的數字從那裡來。
+ * 設了 `NEXUS_COALESCE_REPORT`（一個檔案路徑）就把數字以一行 JSON 附加進去。
  *
  * **零憑證、零外部連線**。
  */

@@ -1,5 +1,5 @@
 /**
- * 收圖與讀圖多的兩道檢查走得到產品路徑（[#1566](https://github.com/DemianLi/nexus-agent/issues/1566)）：真的 `createWireHandler`＋真的
+ * 收圖與讀圖多的兩道檢查走得到產品路徑：真的 `createWireHandler`＋真的
  * wire client＋真的 `AttachmentStore`。機制本身（`admitImages`、`AttachmentStore.readImage`）各有自己的測試；這裡釘的是**接線**：
  * 拿掉 wire 那一側對它們的呼叫，這幾條會紅。
  *

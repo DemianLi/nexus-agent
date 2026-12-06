@@ -1,5 +1,5 @@
 /**
- * `serve` 起動時檢查 `memory` 來源（[#2271](https://github.com/DemianLi/nexus-agent/issues/2271)）。
+ * `serve` 起動時檢查 `memory` 來源。
  *
  * 從 `runServe` 起量：真的 serve、出貨的組裝、`--patch` 掛上的 `memory` 插件。
  */

@@ -1,6 +1,5 @@
 /**
- * 插件與執行中的 nexus 相不相容，**在 import 之前**判
- * （[#1137](https://github.com/DemianLi/nexus-agent/issues/1137)、[#1568](https://github.com/DemianLi/nexus-agent/issues/1568)）。
+ * 插件與執行中的 nexus 相不相容，**在 import 之前**判。
  *
  * 只讀插件 manifest，用 `semver`
  * 對執行中的版本，不 import 插件程式碼。判法：
@@ -14,16 +13,16 @@
  *   `peerDependencies` 不是表、manifest 讀不了）一律拒絕——檢查不了的東西不當成檢查過了。
  *
  * **家族的劃法。** Cordis 在「跟 runtime 同版號」的家族外：它有自己的版號。
- * nexus 的 vendor 在 #1403 搬進了 `@nexus` scope，版號仍是上游的（`@nexus/cordis` 4.0.0-rc.12 之類），所以用名單把它們排出去；
+ * nexus 的 vendor 住在 `@nexus` scope，版號仍是上游的（`@nexus/cordis` 4.0.0-rc.12 之類），所以用名單把它們排出去；
  * 名單由 `plugin-compatibility.test.ts` 對照 `harness/vendor/` 底下每一份 `package.json` 的 `name` 釘住，多一個少一個都會紅。劃出來的是同一個家族。
  *
  * **判的時機與範圍：**
  *
  * - 沒有安裝流程，判在載入器（{@link ./plugin-config.ts | resolveEntryModule}）import 之前，時機是「讀設定」。
- * - **沒有豁免機制。** 第一版沒有人需要放行一個宣告不相容的插件。
+ * - **沒有豁免機制**：宣告不相容的插件一律不放行。
  * - 只檢查 `file:` 開頭的條目。出貨清單的 `name` 全是裸 specifier（`@nexus/*`），跟 core 同一棵 workspace，版本由 pnpm 一起解。
  *
- * **前提：所有成員同一個版號**（#1502 的 bump 腳本把同一個版號寫進每一份 manifest；今天開發樹裡每一份都是 `0.0.0`）。執行中的版本取
+ * **前提：所有成員同一個版號**（bump 腳本把同一個版號寫進每一份 manifest；開發樹裡每一份都是 `0.0.0`）。執行中的版本取
  * `NEXUS_CORE_VERSION`。
  *
  * @module

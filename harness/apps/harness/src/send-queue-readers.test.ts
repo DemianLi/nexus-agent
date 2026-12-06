@@ -1,8 +1,7 @@
 /**
- * **讀日誌的那幾個，在佇列事件插進來之後照舊**——[#637](https://github.com/DemianLi/nexus-agent/issues/637)
- * 「動工前要查」那一節的絆索。
+ * **讀日誌的那幾個，在佇列事件插進來之後照舊**。
  *
- * `inbox/spliced` 會出現在以前沒有東西的位置：送出時在一輪前面（閒著時也一樣）、領走時在 `turn/start` 之後、停在
+ * `inbox/spliced` 插在別的事件之間：送出時在一輪前面（閒著時也一樣）、領走時在 `turn/start` 之後、停在
  * 核准點時收下的那句在 `interrupt/raised` 之後與 `resume` 的 `turn/start` 之前。每個讀者各一條，而且驗到第二輪。
  *
  * 另外兩個讀者不在這裡：日誌的輪次配對見 `harness/packages/nexus-core/src/session-log-relationships.test.ts` 的「送出佇列」那組；

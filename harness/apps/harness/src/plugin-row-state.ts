@@ -1,7 +1,7 @@
 /**
- * 清單上一列「變沒變」的兩支判定（[#1406](https://github.com/DemianLi/nexus-agent/issues/1406)）。
+ * 清單上一列「變沒變」的兩支判定。
  *
- * 從 `thread-plugin-list.ts` 抽出來，是因為「改了、已儲存、待重啟」這句話有兩個說的人：伺服器日誌（每條 thread 重讀
+ * 「改了、已儲存、待重啟」這句話有兩個說的人：伺服器日誌（每條 thread 重讀
  * 時記一句，`reportStartupDrift`）與 home 底下的快照檔（`plugin-snapshot.ts` 逐列標 `sync`）。**兩個說的人不能各算各的**：
  * 一邊說待重啟、另一邊說沒變，管理員只會以為其中一個壞了。所以判定只在這裡一份。
  *
@@ -31,7 +31,6 @@ import { stableStringify } from './stable-stringify.js';
  * （`LoadedPluginConfig.ids`），所以用 `ids.indexOf(id)` 取同一個位置的宣告。
  *
  * @param loaded - 讀清單的結果（只用 `entries` 與 `ids`）。
- * @param id - 列 id。
  * @returns 鍵；清單上沒有那一列時宣告那一段是空的。
  */
 export function rowKey(loaded: Pick<LoadedPluginConfig, 'entries' | 'ids'>, id: string): string {
@@ -42,9 +41,6 @@ export function rowKey(loaded: Pick<LoadedPluginConfig, 'entries' | 'ids'>, id: 
 
 /**
  * `undefined` 與 `{}` 在這裡是同一件事：相容層沒寫 `config` 就是 `{}`，樹那一側為了 strictObject 補的也是 `{}`。
- *
- * @param config - 一列宣告上的 `config`。
- * @returns 沒寫就是 `{}`。
  */
 export const normalizedConfig = (config: unknown): unknown => config ?? {};
 
@@ -53,15 +49,13 @@ export const normalizedConfig = (config: unknown): unknown => config ?? {};
  * 裡面，`undefined` 與 `{}` 算同一份（{@link normalizedConfig}）。序列化用共用的 `stable-stringify.ts`，跟 {@link rowKey}
  * 同一支，所以鍵順序不影響。
  *
- * **兩個人共用這一支**（[#1442](https://github.com/DemianLi/nexus-agent/issues/1442) Q1 (a)）：樹上自我停用的記憶與去重
- * （`plugin-tree.ts`，#1424）、與「活著的設定版本 → 用到它的 thread」那張表（`plugin-live-versions.ts`）。兩邊判「同一份
+ * **兩個人共用這一支**：樹上自我停用的記憶與去重
+ * （`plugin-tree.ts`）、與「活著的設定版本 → 用到它的 thread」那張表（`plugin-live-versions.ts`）。兩邊判「同一份
  * 宣告」的尺不能各寫一把。
  *
  * **輸出含設定明文**，不要原樣往外送：進快照檔的是它的帶鍵雜湊（`session-header-metadata.ts` 的 `hmacHashOf`）。
  *
- * @param id - 列 id。
  * @param module - 模組 specifier，即那一列的 `name`。
- * @param config - 那一列的 `config`。
  * @returns 簽章字串。
  */
 export const declarationSignature = (id: string, module: string, config: unknown): string =>
@@ -90,7 +84,6 @@ export function snapshotOf(plugins: readonly PluginEntry[], plugin: NexusPlugin<
  *
  * @param running - 啟動時那一份。
  * @param next - 現在磁碟上那一份。
- * @returns 不同就是 `true`。
  */
 export function snapshotsDiffer(running: unknown, next: unknown): boolean {
   return !isDeepStrictEqual(running, next);

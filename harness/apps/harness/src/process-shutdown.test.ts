@@ -1,5 +1,5 @@
 /**
- * 收尾控制器（#599）。
+ * 收尾控制器。
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';

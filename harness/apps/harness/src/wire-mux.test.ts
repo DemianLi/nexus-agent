@@ -1,5 +1,5 @@
 /**
- * 一條 WebSocket 上的下行（#2262）：smoke 與 eval 走 SSE，走不到這條路，所以這裡用真的 socket 量。閘門用真的
+ * 一條 WebSocket 上的下行：smoke 與 eval 走 SSE，走不到這條路，所以這裡用真的 socket 量。閘門用真的
  * `createWireHandler`，其餘用替身控制回應本體的節奏。
  */
 import { adaptLangGraph } from '@nexus/core';

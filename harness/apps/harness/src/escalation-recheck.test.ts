@@ -1,5 +1,5 @@
 /**
- * 沙箱升級在人答了核准之後再判一次（[#2358](https://github.com/DemianLi/nexus-agent/issues/2358)）：人看卡片的那段時間裡格子或核准政策
+ * 沙箱升級在人答了核准之後再判一次：人看卡片的那段時間裡格子或核准政策
  * 換了，答核准也照換過的那一格回絕、不發 grant，兩個 loop 結局一樣。`langgraph` 接回時本體整個重跑、自然再判；`native` 在行程內等，
  * 由工具本體在答覆之後補判。
  *
@@ -69,7 +69,7 @@ interface Streaming {
   ): Promise<{ values: { messages?: readonly { content: unknown; getType?: () => string }[] } }>;
 }
 
-/** langchain 在 v3 run 物件上掛的每顆工具呼叫投影；`langgraph` 那條才有，沒人讀的 rejection 標成已處理（#346）。 */
+/** langchain 在 v3 run 物件上掛的每顆工具呼叫投影；`langgraph` 那條才有，沒人讀的 rejection 標成已處理。 */
 interface Projections {
   readonly toolCalls?: AsyncIterable<{ readonly output: Promise<unknown> }>;
 }

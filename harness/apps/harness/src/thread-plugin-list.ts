@@ -1,5 +1,5 @@
 /**
- * serve 每條 thread 組裝時重讀一次清單（[#1405](https://github.com/DemianLi/nexus-agent/issues/1405)）。
+ * serve 每條 thread 組裝時重讀一次清單。
  *
  * ## 換得到的與換不到的
  *
@@ -10,7 +10,7 @@
  * 起動期讀一次的列（{@link ThreadPluginListOptions.startupRead}）照舊到重啟才生效：重讀時它的值跟執行中的不同，就在伺服器
  * 日誌記一句「已儲存，待重啟」，同一個值只講一次，不讓它靜靜不生效。
  *
- * ## 掉了的列（demian 2026-10-11 拍板，#1405 Q1、Q2）
+ * ## 掉了的列
  *
  * - **必掛的列掉了，只讓這一條 thread 建不起來**：拋跟啟動那一次同一種 `StartupError`，伺服器照常，下一條再讀一次。
  *   不沿用上一份讀得起來的清單：那會讓「改壞了」靜靜不生效。
@@ -18,9 +18,8 @@
  *   記成已知，不每條 thread 重試、各印一次——同啟動那一段的性質。那一列的宣告一改，下一條 thread 就重新試它；重試又
  *   掉了，新的宣告也記成已知（{@link ThreadPluginReader.noteDropped}），讀清單時新掉的列在伺服器日誌記一次。
  *   啟動試組沒掉、某一條 thread 組裝時才掉的列不在這條規則裡，照舊只在那一條不掛。
- * - **試組掉在 `requires` 的列，紀錄有新的被接受改動時重試一次**（#1426，demian 2026-10-14 拍板 Q1 (a)）：#1405 問的是
- *   「設定修好的列要不要回來」，沒考慮「掉的原因在別的列」——A 自己什麼都沒錯、錯在它依賴的 B 不在，B 之後被打開，A 的
- *   宣告沒變，照上一條永遠不回來，要重啟 serve。所以這一階段記住的鍵多帶「當時紀錄裡最新一筆被接受的 `seq`」
+ * - **試組掉在 `requires` 的列，紀錄有新的被接受改動時重試一次**：掉的原因可能在別的列——A 自己什麼都沒錯、錯在它依賴的
+ *   B 不在，B 之後被打開，A 的宣告沒變，照上一條永遠不回來，要重啟 serve。所以這一階段記住的鍵多帶「當時紀錄裡最新一筆被接受的 `seq`」
  *   （{@link LoadedPluginConfig.acceptedSeq}）：serve 跑著時 `--patch`、出貨設定、環境變數都不變，依賴的列在不在只會因為紀錄
  *   改了而變。對得上就照上一條不重試；對不上，下一條 thread 重新組裝它一次，又掉了就用新的 `seq` 記住（只重試一次）。
  *   **只動 `requires` 這一階段**：`module`、`config`、`apply` 照上一條不變。相容層的 `requires` 檢查排在 `apply` 之後
@@ -31,7 +30,7 @@
  *
  * 讀清單交出的警告（例如 patch 指到不存在的 id）也只記一次，進伺服器日誌。
  *
- * ## 已儲存 vs 執行中的對照（[#1406](https://github.com/DemianLi/nexus-agent/issues/1406)）
+ * ## 已儲存 vs 執行中的對照
  *
  * 每次讀完清單、與啟動那一刻，這裡算一份「磁碟上現在的」對「啟動時讀進去的」逐列對照，交給 `publishSnapshot`（serve 寫成
  * home 底下的 JSON 檔，見 `plugin-snapshot.ts`）。**「已儲存，待重啟」的判定只有一處**：`plugin-row-state.ts` 的
@@ -39,16 +38,16 @@
  *
  * ## 偏離登記
  *
- * 插件設定的變更是組 thread 時拉、只給新 thread，不推給已開的會話，歸在決議 https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/decisions-2026-10-11.md §3-2 第 6 條（插件更新只給新對話）。清單由變更紀錄導出（#1412，決議 §3-5），
+ * 插件設定的變更是組 thread 時拉、只給新 thread，不推給已開的會話，歸在決議 https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/decisions-2026-10-11.md §3-2 第 6 條（插件更新只給新對話）。清單由變更紀錄導出（決議 §3-5），
  * 重讀時一起讀；列不在 Loader 的樹上，因為插件還在相容層，上樹跟著逐顆搬出相容層一起做（`cordis-root.ts` 偏離登記）。
  *
- * ## 變更紀錄那一層的兩件事要讓人看得到（#1412）
+ * ## 變更紀錄那一層的兩件事要讓人看得到
  *
  * - **舊的 `cordis.patch.yml` 又出現**：紀錄檔在了，這個檔不讀、不自動再遷，警告一次（日誌＋快照 `layers.journal`）。
  * - **`--patch` 蓋到哪幾列**：它是部署端在命令列給的、不經過紀錄的路，稽核看不到，所以啟動與重讀時把它蓋到的列
  *   記進日誌（內容變了才再記）與快照（`layers.overlays`、每列 `unaudited`）。
  *
- * ## 掛不上的列也進變更紀錄（[#1414](https://github.com/DemianLi/nexus-agent/issues/1414)）
+ * ## 掛不上的列也進變更紀錄
  *
  * 每次重讀把整份掉了的列交給記錄器（{@link ThreadPluginListOptions.recorder}），**不看上面那幾個「已知掉了」的集合**：
  * 它們的鍵是「列 id 加宣告」，紀錄的去重鍵是「列 id 加歸因到的 `seq`」；宣告改回舊值時這裡不重試、也就不會再掉，那一次的
@@ -112,7 +111,7 @@ export interface ThreadPluginListOptions {
   readonly startupReadEffect?: string;
   /** 伺服器日誌（info）。 */
   readonly log: (line: string) => void;
-  /** 要人處理的那幾句（讀清單的警告、未稽核的覆蓋層、掛不上的列）的出口（warn，#1534）；省略就走 `log`。 */
+  /** 要人處理的那幾句（讀清單的警告、未稽核的覆蓋層、掛不上的列）的出口（warn）；省略就走 `log`。 */
   readonly warn?: (line: string) => void;
   /**
    * 啟動試組掉了的列（`assemblyDropsOf(startup, trial.dropped)`），帶著掉在哪一步。省略時對照快照把它們記成 `apply`。
@@ -121,20 +120,20 @@ export interface ThreadPluginListOptions {
     readonly message?: string;
   })[];
   /**
-   * 把掉了的列記進變更紀錄（#1414）。**每次重讀都把整份掉了的列交進去**，包括被「已知掉了」壓成停用、這一條沒有重試的列：
+   * 把掉了的列記進變更紀錄。**每次重讀都把整份掉了的列交進去**，包括被「已知掉了」壓成停用、這一條沒有重試的列：
    * 「已知」的鍵是列 id 加宣告，紀錄的去重鍵是列 id 加歸因到的 `seq`，兩個不是同一把尺；改了又改回舊值的宣告不會重試、
    * 也不會再掉，那一次的 `failed` 只有靠每次都交進去才記得到。要不要記由紀錄決定（`plugin-failure-recorder.ts`）。
    */
   readonly recorder?: Pick<FailureRecorder, 'note' | 'flush'>;
   /**
-   * 每次讀完清單、啟動那一刻（{@link ThreadPluginReader.snapshot}）算出來的「已儲存 vs 執行中」對照（#1406）。
+   * 每次讀完清單、啟動那一刻（{@link ThreadPluginReader.snapshot}）算出來的「已儲存 vs 執行中」對照。
    * **不拋**：寫不出來不能讓一條 thread 建不起來，由實作自己吞掉並記日誌。省略就不算。
    */
   readonly publishSnapshot?: (snapshot: PluginSnapshot) => Promise<void> | void;
   /** 算快照用的時間，測試給固定的。省略即現在。 */
   readonly now?: () => Date;
   /**
-   * 活著的設定版本（#1442）：給了就維護「列 id → 宣告簽章 → thread」那張表，快照每列多選填的 `live`。`sign` 把簽章（含設定
+   * 活著的設定版本：給了就維護「列 id → 宣告簽章 → thread」那張表，快照每列多選填的 `live`。`sign` 把簽章（含設定
    * 明文）換成寫進檔的帶鍵雜湊；拿不到鍵就不給這一格（快照照舊，沒有 `live`）。
    */
   readonly liveVersions?: { readonly sign: (signature: string) => string };
@@ -162,7 +161,7 @@ export interface ThreadPluginReader {
   /**
    * 組裝之後交回這一條掉了的條目。啟動試組掉過的列，宣告改了重試又掉，新的宣告記成已知，之後的 thread 不再試。
    *
-   * **同時記下每一列這一次組裝的結果**（掛上或掉了，#1423）：清單上沒停用、也不在 `dropped` 裡的列就是掛上了。
+   * **同時記下每一列這一次組裝的結果**（掛上或掉了）：清單上沒停用、也不在 `dropped` 裡的列就是掛上了。
    * 「新掉」（上一次組裝或重讀還掛著、這一次掉了）要在更新之前算，所以由這裡一併回傳。
    *
    * @param list - 這一條用的那份（{@link read} 的回傳）。
@@ -171,7 +170,7 @@ export interface ThreadPluginReader {
    */
   noteDropped(list: ThreadPluginList, dropped: readonly AssemblyDropInput[]): ReadonlySet<string>;
   /**
-   * 組裝**失敗**（不能少掛的列掉了、拋之前）：算新掉的並記下它們掉了（#1423）。
+   * 組裝**失敗**（不能少掛的列掉了、拋之前）：算新掉的並記下它們掉了。
    *
    * 跟 {@link noteDropped} 分開：組裝沒走完，其餘的列掛沒掛上不知道，所以只改掉了的那幾列；也不動「已知組裝掉了」
    * 的重試記憶（重試的行為不改）。
@@ -181,14 +180,13 @@ export interface ThreadPluginReader {
    */
   noteAssemblyFailure(dropped: readonly AssemblyDropInput[]): ReadonlySet<string>;
   /**
-   * 「已儲存 vs 執行中」的對照（#1406）。啟動時呼叫不帶引數：已儲存的就是啟動那一份，每一列都是 `same`。
+   * 「已儲存 vs 執行中」的對照。啟動時呼叫不帶引數：已儲存的就是啟動那一份，每一列都是 `same`。
    *
    * @param saved - 這一刻磁碟上的那一份；省略即啟動那一份。
-   * @returns 快照。
    */
   snapshot(saved?: ThreadPluginList): PluginSnapshot;
   /**
-   * 一條 thread **組裝成功之後**綁上它實際掛上的列，並把這一刻的快照寫一次（#1442）。沒給 `liveVersions` 就什麼也不做。
+   * 一條 thread **組裝成功之後**綁上它實際掛上的列，並把這一刻的快照寫一次。沒給 `liveVersions` 就什麼也不做。
    *
    * 寫的是**最近一次讀到的那一份**當「已儲存」，不是這條 thread 自己讀到的：兩條 thread 同時組裝時，慢的那一條不該把
    * 較新的那一份蓋回去。**只綁 root thread id**——子代理沿用 root 那一份，呼叫端不要替它們呼叫。
@@ -204,7 +202,7 @@ export interface ThreadPluginReader {
     dropped: readonly AssemblyDropInput[],
   ): Promise<() => void>;
   /**
-   * 把這一刻的快照再寫一次（[#1484](https://github.com/DemianLi/nexus-agent/issues/1484)）：閒置逐出放掉一條 thread 的 live 綁定之後呼叫，
+   * 把這一刻的快照再寫一次：閒置逐出放掉一條 thread 的 live 綁定之後呼叫，
    * 讓 `plugin-snapshot.json` 不再列這條 thread。沒給 `liveVersions`（快照裡本來就沒有 `live`）或還沒讀過清單就什麼也不做。
    *
    * 「已儲存」取最近一次 {@link read} 的那份，理由同 {@link bindThread}。**不拋**：寫檔失敗由寫檔那一支記一次警告、照常往下走
@@ -212,12 +210,12 @@ export interface ThreadPluginReader {
    */
   republishSnapshot(): Promise<void>;
   /**
-   * 這條 thread 在這個行程裡綁著的那幾列（[#2341](https://github.com/DemianLi/nexus-agent/issues/2341)）：per-thread 的對話行程答前台用。
+   * 這條 thread 在這個行程裡綁著的那幾列：per-thread 的對話行程答前台用。
    * 沒給 `liveVersions` 或還沒綁是 `undefined`。
    */
   liveBindings(threadId: string): readonly LiveRowBinding[] | undefined;
   /**
-   * 綁上**別的行程**組裝的 thread（#2341）：per-thread 的前台拿對話行程回報的 {@link liveBindings}，快照照樣列它。
+   * 綁上**別的行程**組裝的 thread：per-thread 的前台拿對話行程回報的 {@link liveBindings}，快照照樣列它。
    * 沒給 `liveVersions` 就什麼也不做。
    *
    * @returns 放掉並重寫快照；呼叫第二次是空操作。
@@ -235,7 +233,6 @@ const SINGLE_STARTUP_READ_EFFECT = '這一列在啟動時讀一次，新對話�
  * 建一支每條 thread 重讀清單的讀取器。
  *
  * @param options - 啟動那一份、試組掉了的列、起動期讀的列、伺服器日誌。
- * @returns 讀取器。
  */
 export function createThreadPluginList(options: ThreadPluginListOptions): ThreadPluginReader {
   const { startup, audit, log } = options;
@@ -245,7 +242,7 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
   const known = new Set<string>();
   for (const drop of startup.dropped) known.add(rowKey(startup, drop.id));
   const knownAssembly = new Set<string>();
-  // **掉在 `requires` 的那幾格當時紀錄裡最新一筆被接受的 `seq`**（#1426）：鍵同 `knownAssembly`（列 id 加宣告），沒有那一格
+  // **掉在 `requires` 的那幾格當時紀錄裡最新一筆被接受的 `seq`**：鍵同 `knownAssembly`（列 id 加宣告），沒有那一格
   // 的就是掉在別的階段（`module`、`config`、`apply`），宣告不變就一直算沒掛。有那一格的，讀清單時紀錄裡最新被接受的
   // `seq` 跟它不同，就不標成停用、讓下一條 thread 組裝它一次。
   const requiresSeq = new Map<string, number | null>();
@@ -260,7 +257,7 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
     knownAssembly.add(key);
     if (trialDropById.get(id)?.stage === 'requires') requiresSeq.set(key, startup.acceptedSeq);
   }
-  /** 這一格在這一份清單上還算不算「已知組裝掉了」：掉在 `requires` 的，紀錄有新的被接受改動就不算（#1426）。 */
+  /** 這一格在這一份清單上還算不算「已知組裝掉了」：掉在 `requires` 的，紀錄有新的被接受改動就不算。 */
   function stillKnownAssembly(
     loaded: Pick<LoadedPluginConfig, 'acceptedSeq'>,
     key: string,
@@ -268,7 +265,7 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
     if (!knownAssembly.has(key)) return false;
     return !requiresSeq.has(key) || requiresSeq.get(key) === loaded.acceptedSeq;
   }
-  // **每一列上一次組裝或重讀的結果**（#1423）：鍵是列 id，值是掛上（`mounted`）或掉了（`dropped`）。起點是啟動那一份。
+  // **每一列上一次組裝或重讀的結果**：鍵是列 id，值是掛上（`mounted`）或掉了（`dropped`）。起點是啟動那一份。
   // 「新掉」就是這裡是 `mounted`、這一次掉了。**跟 `known` 不是同一件事**：`known` 只管日誌講不講（鍵含宣告，只增不刪），
   // 這裡要能在掛回來之後再掉一次還算新掉。重讀只會把掉了的列記成 `dropped`，不會把列記成 `mounted`：純相容層的列
   // 掛不掛得上要等組裝才知道，重讀把它當掛上的話，組裝又掉就每條 thread 都算新掉、歸因到無關的最新一筆。
@@ -293,7 +290,7 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
   }
   // 試組掉了的列掉在哪一步：只給對照快照用（`dropStage`）。鍵同 `knownAssembly`，宣告一改就是另一格。
   const assemblyStage = new Map<string, StartupDrop['stage']>();
-  // 同一格的原因原文，只給變更紀錄的 `failed` 用（#1414）。
+  // 同一格的原因原文，只給變更紀錄的 `failed` 用。
   const assemblyMessage = new Map<string, string>();
   for (const id of assemblyIds) {
     const trial = trialDropById.get(id);
@@ -308,7 +305,7 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
     warned.add(message);
     logWarn(`[清單] ${message}`);
   };
-  // 變更紀錄那一層的兩件事要讓人在伺服器日誌看得到（#1412）：舊的 patch 檔出現了、沒讀；`--patch` 蓋到哪幾列（不經過紀錄，
+  // 變更紀錄那一層的兩件事要讓人在伺服器日誌看得到：舊的 patch 檔出現了、沒讀；`--patch` 蓋到哪幾列（不經過紀錄，
   // 稽核看不到）。啟動那一刻講一次，之後每次重讀只在內容變了才再講。
   const reportedLayers = new Set<string>();
   function reportLayers(layers: LoadedPluginConfig['layers']): void {
@@ -370,7 +367,7 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
       layers: loaded.layers,
     };
   }
-  // 活著的設定版本（#1442）：表在行程記憶體裡，沒給 `liveVersions` 就不維護。
+  // 活著的設定版本：表在行程記憶體裡，沒給 `liveVersions` 就不維護。
   const liveTable = options.liveVersions === undefined ? undefined : createLiveVersionTable();
   function noteUnknownDrop(key: string, drop: StartupDrop): void {
     if (known.has(key)) return;
@@ -380,7 +377,7 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
   // 最近一次 `read()` 回的那一份：綁定之後重寫快照時當「已儲存」（見 {@link ThreadPluginReader.bindThread}）。
   let latestRead: ThreadPluginList | undefined;
   /**
-   * per-thread 的前台不組 thread、從不 `read()`：「已儲存」照這一刻磁碟上的那一份另讀。**讀清單的日誌由這裡講**（#2341）：
+   * per-thread 的前台不組 thread、從不 `read()`：「已儲存」照這一刻磁碟上的那一份另讀。**讀清單的日誌由這裡講**：
    * 對話行程不講（serve 給它的 `log`／`warn` 是空的，每個行程各講一次就是同一句 N 次），落盤開著時前台每次綁上、放掉時讀一次（落盤關掉就沒有 `liveVersions`，{@link ThreadPluginReader.bindElsewhere} 不做事，這幾句沒人講），
    * 用的是同一套去重（讀的警告、未稽核的覆蓋層、掛不上的列、待重啟），同 `single` 每建一條 thread 讀一次。
    * 讀不起來就退回最近一次讀到的（前台是啟動那一份）。
@@ -414,7 +411,7 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
       try {
         auditStartupEntries(loaded, audit);
       } catch (error) {
-        // 必掛的列掉了，這一條 thread 建不起來：先把那一筆記進紀錄，再拋（#1414；等鎖上限 2 秒）。
+        // 必掛的列掉了，這一條 thread 建不起來：先把那一筆記進紀錄，再拋（等鎖上限 2 秒）。
         if (error instanceof StartupError) {
           const fresh = noteDroppedIds(error.dropped.map((drop) => drop.id));
           options.recorder?.note(failedRowsOf(error.dropped, fresh), 'reread');
@@ -423,7 +420,7 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
         throw error;
       }
       const toRecord: FailedRow[] = [];
-      // **新掉照字面算**（#1423）：上一次組裝或重讀還掛著、這一次掉了；跟下面「日誌講不講」的 `known` 不是同一把尺。
+      // **新掉照字面算**：上一次組裝或重讀還掛著、這一次掉了；跟下面「日誌講不講」的 `known` 不是同一把尺。
       const newlyDropped = noteDroppedIds(loaded.dropped.map((drop) => drop.id));
       for (const drop of loaded.dropped) {
         toRecord.push({
@@ -502,8 +499,8 @@ export function createThreadPluginList(options: ThreadPluginListOptions): Thread
         knownAssembly.add(key);
         const stage = drop?.stage ?? assemblyStage.get(key) ?? 'apply';
         assemblyStage.set(key, stage);
-        // 掉在 `requires`：用**這一條 thread 讀到的**那個 `seq` 記住（#1426），紀錄再有新的被接受改動才又試一次；
-        // 這一次掉在別的階段，就照 #1405 Q2 只看宣告。
+        // 掉在 `requires`：用**這一條 thread 讀到的**那個 `seq` 記住，紀錄再有新的被接受改動才又試一次；
+        // 這一次掉在別的階段，就只看宣告。
         if (stage === 'requires') requiresSeq.set(key, list.loaded.acceptedSeq);
         else requiresSeq.delete(key);
         if (drop?.message !== undefined) assemblyMessage.set(key, drop.message);

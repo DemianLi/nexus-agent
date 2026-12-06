@@ -1,5 +1,5 @@
 /**
- * 背景續行的開關走過 `serve` 真的接到組裝點（[#841](https://github.com/DemianLi/nexus-agent/issues/841)）：
+ * 背景續行的開關走過 `serve` 真的接到組裝點：
  * 攔在 `createCliAgent` 上看 serve 交給它的 `backgroundSubagents`。
  *
  * 只有 serve 讀那一列——`runCli` 不讀（REPL 一行一輪，沒有可以叫醒的一輪），那一條釘在 `cli.test.ts`。
@@ -52,7 +52,7 @@ async function assembleOneThread(patches: readonly string[]): Promise<unknown> {
 
 describe('serve 讀背景續行那一列', () => {
   it('出貨預設：續行開著，上限 8', async () => {
-    // 落盤開著（出貨預設）就帶冷復活的存放處（#1271）。
+    // 落盤開著（出貨預設）就帶冷復活的存放處。
     expect(await assembleOneThread([])).toEqual({ maxActive: 8, cold: expect.any(Object) });
   });
 

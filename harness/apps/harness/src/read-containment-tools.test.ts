@@ -1,5 +1,5 @@
 /**
- * **經往外指的符號連結讀，工具層與日誌上長什麼樣**——[#1982](https://github.com/DemianLi/nexus-agent/issues/1982) 的驗收：
+ * **經往外指的符號連結讀，工具層與日誌上長什麼樣**：
  * 每一顆讀得到內容的工具都回錯誤、帶 `FS_SANDBOX_DENIED`，根外的內容不進會話日誌的任何一則事件。
  * backend 那一層的逐入口斷言在 `contained-backend.test.ts`〈讀取面的圍堵〉；這裡量的是真的組裝、真的工具、真的日誌。
  *

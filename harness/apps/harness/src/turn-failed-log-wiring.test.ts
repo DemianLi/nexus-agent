@@ -1,5 +1,5 @@
 /**
- * 一輪失敗在伺服器日誌的那一行，**從 `runServe` 起量**（[#1536](https://github.com/DemianLi/nexus-agent/issues/1536)）。
+ * 一輪失敗在伺服器日誌的那一行，**從 `runServe` 起量**。
  *
  * `provider-request-id.test.ts` 量的是請求編號進得了失敗紀錄；這一檔量的是**接線**：真的 serve、真的 wire、假端點回 502＋
  * `x-request-id`，伺服器日誌要剛好多一行 `[回合]`，帶 thread、run、失敗碼、請求編號，而且 `日誌第 N 筆` 回頭去讀會話日誌，

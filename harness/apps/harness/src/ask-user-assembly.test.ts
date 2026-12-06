@@ -1,10 +1,9 @@
 /**
- * **`ask_user_question` 讀到的答題管道，跟核准閘門是同一份**——[#670](https://github.com/DemianLi/nexus-agent/issues/670)
- * 的驗收，量在產品組裝上（`runCli`、`runServe`），模型換成清單上的腳本提供者。
+ * **`ask_user_question` 讀到的答題管道，跟核准閘門是同一份**，量在產品組裝上（`runCli`、`runServe`），
+ * 模型換成清單上的腳本提供者。
  *
  * 管道在 `assembly-root.ts` 算一次（`deriveApprovalChannel`）、交給 host-services，`ask_user_question` 與核准閘門
- * 各自從那裡讀。以前這一條只有套件單元測試以手給的管道驗過；組裝點若把管道寫死成「有人在」，核准擋得下來、
- * 問答卻還掛在那裡，沒有任何一條測試會紅。
+ * 各自從那裡讀。組裝點若把管道寫死成「有人在」，核准擋得下來、問答卻還掛在那裡；套件單元測試用的是手給的管道，看不到這件事。
  *
  * - CLI：`runCli` 傳 `HEADLESS_APPROVALS`（關掉人工核准），管道是 `policy-never`，工具**當下拒絕**、不發中斷。
  *   工具結果前面會多一段前綴（`tool-events.ts` 的 `Error: `），所以比「含」不比「等於」。

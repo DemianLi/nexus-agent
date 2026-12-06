@@ -1,10 +1,7 @@
 /**
  * 核准 waterfall 的**順序**：第二位 gate 出現時要有東西響，而且今天那個危險長什麼樣。
  *
- * 圖是 [#190](https://github.com/DemianLi/nexus-agent/issues/190)，這一份是它的候選 4
- * 掉出來的 [#199](https://github.com/DemianLi/nexus-agent/issues/199)，由
- * [#198](https://github.com/DemianLi/nexus-agent/issues/198) 判出來：**第 5 格不建
- * 一層「只能拒絕」的 guard，改成一條絆索。** 這個檔案不改任何行為。
+ * 這是一條絆索，不是一層「只能拒絕」的 guard；這個檔案不改任何行為。
  *
  * ## 危險本身
  *
@@ -13,14 +10,14 @@
  * `PreToolListener`、`registry.ts` 的 `ApprovalRegistrationPoint.gate` 兩處都寫著）。於是一位排在前面、回 `{ kind: 'allow' }` 而不呼叫
  * `next()` 的 gate，會把排在它後面的每一位整條吃掉。
  *
- * **今天不是缺陷**：出廠啟用的列沒有 gate；掛回出廠停用的列（#3515）之後**剛好一位**（下面第一層兩件都釘）——submit-record 的 `submit_record` 閘門，
- * 它對別的工具一律 `next()`、對 `submit_record` 回 `ask`，從不回 `allow`。但那是**這一位的寫法**，不是機制擋住的。沙箱升級的問人在工具本體裡
- * （[#700](https://github.com/DemianLi/nexus-agent/issues/700)），排在前面的 gate 怎麼放行都跳不過它。
+ * **今天不是缺陷**：出廠啟用的列沒有 gate；掛回出廠停用的列之後**剛好一位**（下面第一層兩件都釘）——submit-record 的 `submit_record` 閘門，
+ * 它對別的工具一律 `next()`、對 `submit_record` 回 `ask`，從不回 `allow`。但那是**這一位的寫法**，不是機制擋住的。沙箱升級的問人在工具本體裡，
+ * 排在前面的 gate 怎麼放行都跳不過它。
  *
  * ## 結局是「紀錄寫出去了」，不是「核准被跳過」
  *
  * 被吃掉的那位是 submit-record 的 `submit_record` 閘門（`harness/packages/nexus-plugin-submit-record/src/index.ts`
- * 的 `submitRecordRules`，經樹上 `tools` 服務的 `gateRules()` 登記（#2572）、折進 thread 的 `registry.approvals`，來源仍是這一列）。它被短路之後，工具**真的跑完**，那一列真的寫進工作區的檔案——**而沒有任何人
+ * 的 `submitRecordRules`，經樹上 `tools` 服務的 `gateRules()` 登記、折進 thread 的 `registry.approvals`，來源仍是這一列）。它被短路之後，工具**真的跑完**，那一列真的寫進工作區的檔案——**而沒有任何人
  * 看過它**。畫面上完全正常：沒有例外、沒有拒絕訊息、沒有中斷。這就是為什麼第二層量的是檔案最後在不在
  * （`written`），不是「閘門有沒有被呼叫」。
  *
@@ -28,16 +25,7 @@
  *
  * `approvals` 這個註冊點**只有 `append`**（`harness/packages/nexus-core/src/registry.ts` 的 `ApprovalRegistrationPoint`：只有 `gate`），
  * 沒有 `middleware.use({ prepend })` 或 `permissions` 那種槓桿。想排到前面的人只要在
- * 清單裡排前面就行，被排到後面的人沒有任何辦法。**這張卡不給 `approvals` 加 `prepend`**
- * （#199 的射程），只是把這件事釘住。
- *
- * ## 更正 #198 的一句話
- *
- * #198 的答案裡寫著：「寬鬆 gate 在前時，`interrupt` 必須還在、`planModeActive` 必須還是
- * `true`」。**那句當時跑會紅**——第二層當時量到的是 `interrupt=false planModeActive=false`。
- * 它是「**建了那一層之後**」的驗收句，而 #198 判的正是不建。正確的說法是本檔第二層那三行：
- * **釘住今天的實際值**。這是 #190 的第七次自我更正，對象是上一張卡的**答案**，不是它的判決。
- * （受害者換成 submit_record 之後，同一句對應的是 `written=true`。）
+ * 清單裡排前面就行，被排到後面的人沒有任何辦法。這裡不給 `approvals` 加 `prepend`，只是把這件事釘住。
  *
  * ## 射程：只到出貨清單
  *
@@ -81,35 +69,26 @@ const temps = useTempDirs();
  *
  * ## 釘身分不釘數量
  *
- * `toHaveLength(1)` 是 [#195](https://github.com/DemianLi/nexus-agent/issues/195) 判過的
- * 空轉絆索：註冊第二位、把 1 改成 2 就綠了，改的人什麼都不用讀。**改一份身分清單會逼人
+ * `toHaveLength(1)` 是空轉絆索：註冊第二位、把 1 改成 2 就綠了，改的人什麼都不用讀。**改一份身分清單會逼人
  * 看內容**，而下面那則失敗訊息就在那裡等他。
  *
  * ## 為什麼是有序陣列，不是名字的 `Set`
  *
  * `new Set(['plan-mode', 'plan-mode']).size` 是 1——**一位與既有那位同名的第二位 gate
- * 會從名字集合裡整個消失**（這一格寫的時候清單裡是 plan-mode）。`formatOrigin` 是 `${id} (${name})`（`plugin.ts:104`），而 `id`
- * 是逐個掛載唯一的，所以陣列版連同名的那種也擋得住；順帶還釘住了**順序**，而順序正是這張
- * 卡的整個主題。
+ * 會從名字集合裡整個消失**。`formatOrigin` 是 `${id} (${name})`（`@nexus/core` 的 `plugin.ts`），而 `id`
+ * 是逐個掛載唯一的，所以陣列版連同名的那種也擋得住；順帶還釘住了**順序**，而順序正是本檔的
+ * 整個主題。
  *
- * ## id 現在是人寫的，不是自動編的
+ * ## id 是設定檔裡人寫的
  *
- * 以前這裡寫的是 `plan-mode#0`——`DEFAULT_PLUGINS` 的條目沒寫 id，由 `resolveEntries` 補
- * `<name>#<序號>`。**[#454](https://github.com/DemianLi/nexus-agent/issues/454) 之後清單從
- * `harness/apps/harness/cordis.yml` 來，每一列都寫著看得懂的 id**，所以後來是 `plan-mode (plan-mode)`。
+ * 清單從 `harness/apps/harness/cordis.yml` 來，每一列都寫著看得懂的 id。它會變的唯一情形是有人真的去改那一行——那本來就是
+ * 該響的事。id 是外部 patch 指得著這一列的唯一辦法，改它會靜靜弄壞別人的 patch。
  *
- * ## 現在只有 submit-record
+ * ## 只有 submit-record
  *
- * [#652](https://github.com/DemianLi/nexus-agent/issues/652) 之後 plan-mode 不再掛閘門，出貨清單裡一位都沒有。
- * [#669](https://github.com/DemianLi/nexus-agent/issues/669) 把 `submit-record` 從組裝點（`assembly-root.ts`）的程式碼搬進出貨清單，
- * 它的閘門因此進了這一層的射程。**照下面 `NEW_GATE_GUIDANCE` 的出路 (c) 收下它**：先確認它對別的工具交給下一位
+ * 出貨清單裡只有 submit-record 掛閘門。**照下面 `NEW_GATE_GUIDANCE` 的出路 (c) 收下它**：它對別的工具交給下一位
  * （`harness/packages/nexus-plugin-submit-record/src/index.ts` 的 `submitRecordRules` 只對 `submit_record` 回 `ask`，其餘交給下一位），
- * 所以不會把排在它後面的人整條吃掉。沙箱升級（#700）已改在工具本體裡問人，不再有閘門。
- * 有人再往出貨清單加一位，這裡就響。
- *
- * 這一格因此比以前更穩：自動編號的 `<name>#<序號>` 本來就不承諾跨清單穩定，而設定檔裡的
- * id 是人指定的，**它會變的唯一情形是有人真的去改那一行**——那本來就是該響的事。id 是
- * 外部 patch 指得著這一列的唯一辦法，改它會靜靜弄壞別人的 patch。
+ * 所以不會把排在它後面的人整條吃掉。沙箱升級在工具本體裡問人，沒有閘門。有人再往出貨清單加一位，這裡就響。
  */
 const GATES_WITH_OPTIONAL_ROWS: readonly string[] = ['submit-record (submit-record)'];
 
@@ -133,7 +112,7 @@ describe('預設組裝裡的核准 gate', () => {
    * **這一條刻意不吃參數。**
    *
    * 寫成 `origins(plugins = 出貨清單)` 再拿別的清單去「驗」它，證明的是斷言邏輯會動，
-   * 而**不是這條絆索焊在產品那份清單上**——那就是 #195 那個空轉絆索換一件衣服。所以下面
+   * 而**不是這條絆索焊在產品那份清單上**——那就是上面那種空轉絆索換一件衣服。所以下面
    * 直接讀出貨的那一份（`harness/apps/harness/cordis.yml`），預檢的三個突變是真的去改那份檔案
    * 再還原。
    *
@@ -214,8 +193,7 @@ function submitScript(): ScriptedChatModel {
  * 第二輪根本沒被用到；permissive-first 把工具跑完，第二輪被吃掉），共用一份會讓後跑的那組拿到
  * 一個已經被吃掉輪次的腳本；共用工作區則會讓前一組寫的檔案被後一組量到。
  *
- * **backend 給 `createNexusAgent`**，同 `cli.ts`：submit-record 從 `fs` 服務拿 fold 折出來的那一個
- * （#694），「寫出去沒」才量得到磁碟上。
+ * **backend 給 `createNexusAgent`**，同 `cli.ts`：submit-record 從 `fs` 服務拿 fold 折出來的那一個，「寫出去沒」才量得到磁碟上。
  */
 async function measure(
   plugins: () => readonly PluginEntry[] | Promise<readonly PluginEntry[]>,
@@ -250,7 +228,7 @@ async function measure(
  *
  * `permissive-first` 那一行**不是期望的行為**，是 characterization——把現況釘成一句可執行的
  * 話。**不要把它「修」成你以為應該的樣子**：它綠著代表機制沒變，它紅了代表有人建了那一層、
- * 或改了 waterfall 的短路語義，**那正是回來重讀 #199 與 #198 的時刻**。
+ * 或改了 waterfall 的短路語義，**那正是回來重讀本檔檔頭的時刻**。
  *
  * 真的建了之後，**這三行反過來寫就是那件事的驗收句**（絆索要翻面不要刪）：屆時
  * `permissive-first` 該與另外兩行一模一樣。
@@ -262,7 +240,7 @@ async function measure(
  *
  * ## 第四行：一位真的會出貨的第二位 gate
  *
- * MCP 那一列（[#1622](https://github.com/DemianLi/nexus-agent/issues/1622)）不在出貨清單，部署方用 patch 插；插了就有第二位 gate。
+ * MCP 那一列不在出貨清單，部署方用 patch 插；插了就有第二位 gate。
  * 它照 (a) 寫——不是自己的工具一律 `next()`——所以排在 submit-record 前面，`submit_record` 照樣停下來等人。這一行就是那句話的
  * 實測：閘門對別的工具改回 `allow`，它會變得跟第二行一樣。
  *
@@ -272,7 +250,7 @@ async function measure(
  */
 const MCP_SERVER = fileURLToPath(new URL('./mcp-fixture-server.ts', import.meta.url));
 
-/** 一列沒寫 `approval` 的 MCP：整台都問（#1622 Q2 (a)），所以它一定掛了閘門。 */
+/** 一列沒寫 `approval` 的 MCP：整台都問，所以它一定掛了閘門。 */
 async function mcpRowPlugin(): Promise<PluginEntry> {
   return (
     await mcpRows({

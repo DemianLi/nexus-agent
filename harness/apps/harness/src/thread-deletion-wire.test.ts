@@ -1,5 +1,5 @@
 /**
- * 刪除、復原與已刪除清單的 wire 往返（[#2957](https://github.com/DemianLi/nexus-agent/issues/2957)）。
+ * 刪除、復原與已刪除清單的 wire 往返。
  *
  * 走真的 `createWireClient`：刪除 → `GET /threads` 看不到、`GET /threads/deleted` 看得到 → 復原 → `GET /threads` 又看得到。
  * 會話日誌是真的磁碟上的 jsonl，搬移與寬限期都是真的 `ThreadDeletions`；沒有 thread 組起來（沒有執行中的 agent）。

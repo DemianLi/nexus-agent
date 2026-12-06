@@ -27,7 +27,7 @@ const consumer = {
   },
 };
 
-/** 帶選項登記的消費者（#1458）：`rootOnly` 兩種形狀與 `outputSchema` 都交給登記處。 */
+/** 帶選項登記的消費者：`rootOnly` 兩種形狀與 `outputSchema` 都交給登記處。 */
 const optionedConsumer = {
   name: 'tools-optioned-consumer',
   inject: injectOf(need(toolsToken, '^2.0.0')),
@@ -42,7 +42,7 @@ const optionedConsumer = {
   },
 };
 
-/** 登記核准閘門的消費者（#1466）：名字是 `config.tool` 的呼叫回 `ask`，其餘 `next()`。 */
+/** 登記核准閘門的消費者：名字是 `config.tool` 的呼叫回 `ask`，其餘 `next()`。 */
 const gatingConsumer = {
   name: 'tools-gating-consumer',
   inject: injectOf(need(toolsToken, '^2.0.0')),
@@ -70,7 +70,7 @@ const ruleSetConsumer = {
 /** 觀察者看到的呼叫，依 `config.key` 分開記（Loader 會把列的 config 深複製，不能把陣列塞進 config 傳回來）。 */
 const seen = new Map<string, string[]>();
 
-/** 登記 `tools/result` 觀察者的消費者（#1469）：把看到的呼叫記進 {@link seen}。 */
+/** 登記 `tools/result` 觀察者的消費者：把看到的呼叫記進 {@link seen}。 */
 const resultConsumer = {
   name: 'tools-result-consumer',
   inject: injectOf(need(toolsToken, '^2.0.0')),
@@ -85,7 +85,7 @@ const resultConsumer = {
   },
 };
 
-/** 標「這一輪在這顆工具之後收」的消費者（#1607）：叫 `concludeTurn(config.tool)`；方法是選填，沒有就擲。 */
+/** 標「這一輪在這顆工具之後收」的消費者：叫 `concludeTurn(config.tool)`；方法是選填，沒有就擲。 */
 const concludingConsumer = {
   name: 'tools-concluding-consumer',
   inject: injectOf(need(toolsToken, '^2.0.0')),
@@ -96,7 +96,6 @@ const concludingConsumer = {
   },
 };
 
-/** 登記 `NexusTool` 的消費者（#2351）。 */
 const nexusConsumer = {
   name: 'tools-nexus-consumer',
   inject: injectOf(need(toolsToken, '^2.0.0')),
@@ -110,7 +109,7 @@ const nexusConsumer = {
   },
 };
 
-/** 登記逐條 thread 的工具來源的消費者（#2533）：`config.services` 給了就宣告要讀它們。 */
+/** 登記逐條 thread 的工具來源的消費者：`config.services` 給了就宣告要讀它們。 */
 const threadSourceConsumer = {
   name: 'tools-thread-source-consumer',
   inject: injectOf(need(toolsToken, '^2.5.0')),

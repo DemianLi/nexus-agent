@@ -1,5 +1,5 @@
 /**
- * 讀盤經 core 那一支關係檢查（[#1597](https://github.com/DemianLi/nexus-agent/issues/1597) 驗收 E 的 harness 那一側）：
+ * 讀盤經 core 那一支關係檢查（harness 那一側）：
  * `assertStoredRelationships` 要經 `@nexus/core` 的 `createSessionRelationshipChecker` 判，自己另寫一份狀態機就紅。
  */
 

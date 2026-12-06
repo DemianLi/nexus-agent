@@ -66,7 +66,6 @@ export interface TracingDisclosure {
  * 讀出當前設定。
  *
  * @param env - 環境變數；測試傳假的進來，正式跑傳 `process.env`。
- * @returns 這個 process 的 tracing 設定。
  */
 export function readTracingDisclosure(env: NodeJS.ProcessEnv): TracingDisclosure {
   const enabledBy = TRACING_ENV_VARS.find((name) => env[name] === 'true');
@@ -84,11 +83,7 @@ export function readTracingDisclosure(env: NodeJS.ProcessEnv): TracingDisclosure
  * 把設定寫成要印出來的幾行。
  *
  * 關著的時候只有一行，而且那一行是**肯定句**：沒掛東西就明說沒掛，不留白。
- * 留白與「關著」在畫面上分不出來，
- * 那正是 #71 的 CLI 對中斷一個字都不印的同一個毛病。
- *
- * @param disclosure - {@link readTracingDisclosure} 的結果。
- * @returns 要逐行印出去的字串。
+ * 留白與「關著」在畫面上分不出來。
  */
 export function formatTracingDisclosure(disclosure: TracingDisclosure): readonly string[] {
   if (!disclosure.enabled) {

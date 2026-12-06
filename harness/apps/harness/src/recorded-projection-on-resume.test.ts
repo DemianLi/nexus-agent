@@ -1,5 +1,5 @@
 /**
- * 解譯者那一列在續接前被關掉，日誌上記過的剪法照樣套用（[#1567](https://github.com/DemianLi/nexus-agent/issues/1567) N0780）。
+ * 解譯者那一列在續接前被關掉，日誌上記過的剪法照樣套用。
  *
  * 續接灌回 graph state 的是原文（`conversation-restore.ts` 呼叫 `replayConversation` 不帶 `applyPrunes`、`applyArgTruncations`），
  * 記過的 `compaction/prune` 與 `compaction/truncate-args` 由剪刀與摘要器每次呼叫照日誌換上去。管理員在兩台 serve 之間把
@@ -59,13 +59,11 @@ function firstBodyAfterResume(run: Run): Body {
   return body!;
 }
 
-/** 續接點之後記下的某一種事件。 */
 function afterResume(run: Run, type: SessionEvent['type']): SessionEvent[] {
   const resumedAt = run.events.find((e) => e.type === 'session/end-seed')!;
   return run.events.filter((e) => e.type === type && e.seq > resumedAt.seq);
 }
 
-/** body 裡某顆工具結果的文字。 */
 function toolResultText(body: Body, callId: string): string | undefined {
   const message = body.messages.find(
     (m) => (m as { tool_call_id?: unknown }).tool_call_id === callId,

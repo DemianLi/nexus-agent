@@ -1,5 +1,5 @@
 /**
- * 模型的 key 是**每次請求前**才從憑證服務解析的（[#730](https://github.com/DemianLi/nexus-agent/issues/730) 的 B 段）。
+ * 模型的 key 是**每次請求前**才從憑證服務解析的。
  *
  * 問的是假端點**真的收到**的 `Authorization` 標頭，不是 client 上設了什麼：假的服務就算把函式接上，
  * 只要 SDK 在 `bindTools`／`withConfig` 之後把它換成字串，這裡就會紅。
@@ -300,7 +300,7 @@ describe('請求時取金鑰失敗：訊息是我們自己的那句，不帶 SDK
 
     expect(error.message).toBe(original.message);
     expect(error.message).not.toContain(SDK_PREFIX);
-    // 缺 key 是一般的 `Error`，今天落在哪一碼，修完仍落在那一碼（以直接分類原錯為準）。
+    // 缺 key 是一般的 `Error`，落在跟直接分類原錯同一碼。
     expect(classifyTurnFailure(error).code).toBe(classifyTurnFailure(original).code);
     expect(seen).toEqual([`Bearer ${FILE_KEY}`]);
   });

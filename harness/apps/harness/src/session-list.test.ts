@@ -1,8 +1,8 @@
 /**
- * 冷讀的 thread 列表——[#302](https://github.com/DemianLi/nexus-agent/issues/302)。
+ * 冷讀的 thread 列表。
  *
  * 檔案都是手寫的，不經 serve：這一檔問的是「讀出來對不對」，產品路徑上的「列表不建 agent、不拿租約」
- * 在 `serve-session-list.test.ts`。讀都經過 JSONL 後端的 `list`／`open(id, 'read')`（#665）；最後一條換成不落檔的
+ * 在 `serve-session-list.test.ts`。讀都經過 JSONL 後端的 `list`／`open(id, 'read')`；最後一條換成不落檔的
  * 假 `SessionStore`，驗列表只靠介面。
  */
 
@@ -50,7 +50,6 @@ async function dir(): Promise<string> {
   return mkdtemp(join(tmpdir(), 'nexus-session-list-'));
 }
 
-/** 讀 `directory` 的那個後端。 */
 function store(directory: string): SessionStore {
   return openJsonlSessionStore({ directory });
 }
@@ -308,7 +307,7 @@ describe('listStoredThreads', () => {
   });
 
   /**
-   * **列表只靠 `SessionStore`**（#665）：一個不落檔的假後端也列得出 id、標題與 `blank`，`unreadable` 照後端說的轉交。
+   * **列表只靠 `SessionStore`**：一個不落檔的假後端也列得出 id、標題與 `blank`，`unreadable` 照後端說的轉交。
    * 列與讀之間被刪掉的那一份（`open` 拋 not found）不列、不算讀不懂。
    */
   it('不落檔的假後端：照樣列得出 threadId、標題與 blank', async () => {

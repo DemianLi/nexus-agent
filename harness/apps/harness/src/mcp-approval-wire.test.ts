@@ -1,5 +1,5 @@
 /**
- * MCP 那一列的核准宣告（[#1622](https://github.com/DemianLi/nexus-agent/issues/1622)），走產品的線：真的 `runServe`、模型換成腳本，
+ * MCP 那一列的核准宣告，走產品的線：真的 `runServe`、模型換成腳本，
  * patch 插一列 MCP 連 [`mcp-fixture-server.ts`](./mcp-fixture-server.ts)。
  *
  * **量的是 server 那一側有沒有收到 `tools/call`**：夾具的兩支工具每被呼叫一次就往 `FIXTURE_CALL_LOG` 附加一行 raw name。線上的

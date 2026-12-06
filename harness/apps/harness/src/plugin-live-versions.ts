@@ -1,37 +1,33 @@
 /**
- * 「活著的設定版本 → 用到它的 thread」那張表（[#1442](https://github.com/DemianLi/nexus-agent/issues/1442)，Part of #1385，
- * 版本路由的第一刀；決策卡 #1431）。
+ * 「活著的設定版本 → 用到它的 thread」那張表。
  *
  * ## 回答什麼
  *
- * 改了設定之後，進行中的舊 thread 還握著組裝當下那一份宣告，新 thread 才用新的（`docs/plugin-contract.md`，#1416 Q3 (a)）。
- * 「哪些 thread 還在用舊設定」今天看不到（#1138 缺口 1）。這張表是 serve 行程記憶體裡的一份對照：
+ * 改了設定之後，進行中的舊 thread 還握著組裝當下那一份宣告，新 thread 才用新的（`docs/plugin-contract.md`）。
+ * 這張表回答「哪些 thread 還在用舊設定」，是 serve 行程記憶體裡的一份對照：
  * **列 id → 宣告的簽章 → 綁著它的 thread id**，經快照檔（`plugin-snapshot.ts` 每列的 `live`）列給管理員。
  *
  * **交付的是「設定版本 → thread」，不是「程式碼版本 → thread」**：寫入口沒有換模組的動作，`import()` 有 ESM 快取，所以同一列
- * 在一個行程裡只會因為**宣告**（模組名加設定）改了而出現兩版。程式碼版本要等第二刀（每一版一個 entry id）；到時這張表照樣
- * 用「列 id＋版本」分得出來，格式不用再改。
+ * 在一個行程裡只會因為**宣告**（模組名加設定）改了而出現兩版。
  *
  * ## 綁什麼、什麼時候綁、什麼時候放
  *
- * - **只綁實際掛上的列**（判準同 #1423）：交給組裝的那一顆沒停用，而且不在這一次的 `dropped` 裡。所以停用的列、這條 thread
+ * - **只綁實際掛上的列**：交給組裝的那一顆沒停用，而且不在這一次的 `dropped` 裡。所以停用的列、這條 thread
  *   掉的列、樹上自我停用判成 `off` 的橋接列（交給組裝時是停用的）都不綁。
  * - **起動期讀的列不進表**（`STARTUP_READ_PLUGINS`）：它們生效的是啟動那一份，不是 thread 清單上的宣告；改了就是
  *   `sync: restart`，快照已經表達了。
  * - **組裝成功之後才綁**：`read()` 在組裝之前就寫了快照，組裝還可能失敗（`serve-run.ts`）。
- * - **thread 拆掉才放**：今天只有 serve 關機才拆（`wire-handler.ts` 的 `close()`），所以清單只增不減，直到重啟（Q4 (a)）。
+ * - **thread 拆掉才放**：今天只有 serve 關機才拆（`wire-handler.ts` 的 `close()`），所以清單只增不減，直到重啟。
  *   只看過歷史、沒跑過一輪的 thread 也算，因為它下一輪真的會用那一版。
  * - **只綁 root thread id**：子代理沿用 root 那一份清單，不另綁自己的 id。
- * - **引用計數不跨重啟**（Q1 (a)）：表只活在行程記憶體裡。
+ * - **引用計數不跨重啟**：表只活在行程記憶體裡。
  *
  * ## 偏離登記
  *
- * 1. **單位**：一版是一列的一份宣告。本專案判過不做 preset
- *    （https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/seven-layer-inventory-2026-09-26.md#L330，T-29），版本路由以列為單位（決議 §3-2 第 6 條）。
- * 2. **計數 → 清單**：記 thread id，因為要「列出受影響的 thread」（#1431 Q3 (a)）。
- * 3. **出口**：寫進快照檔，沿用 #1406 已登記的偏離（沒有管理員身分，不開
- *    wire 路由）。
- * 4. **不回收**：舊版的回收留給第二刀。今天舊版只是 thread 的閉包，沒有 fiber 可撤。
+ * 1. **單位**：一版是一列的一份宣告。本專案不做 preset，版本路由以列為單位。
+ * 2. **計數 → 清單**：記 thread id，因為要「列出受影響的 thread」。
+ * 3. **出口**：寫進快照檔，不開 wire 路由（沒有管理員身分）。
+ * 4. **不回收**：舊版只是 thread 的閉包，沒有 fiber 可撤。
  *
  * @module
  */
@@ -96,7 +92,6 @@ export function liveBindingsOf(
 /** 一列底下各版本綁著的 thread：簽章 → thread id 集合，照第一次出現的順序。 */
 export type LiveVersionRows = ReadonlyMap<string, ReadonlyMap<string, ReadonlySet<string>>>;
 
-/** 這張表。 */
 export interface LiveVersionTable {
   /**
    * 一條 thread 綁上它實際掛上的那幾列。同一個 thread id 再綁一次，先放掉上一次的。
@@ -112,11 +107,6 @@ export interface LiveVersionTable {
   bindingsOf(threadId: string): readonly LiveRowBinding[] | undefined;
 }
 
-/**
- * 建一張表。
- *
- * @returns 空表。
- */
 export function createLiveVersionTable(): LiveVersionTable {
   const rows = new Map<string, Map<string, Set<string>>>();
   const held = new Map<string, readonly LiveRowBinding[]>();

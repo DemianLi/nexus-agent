@@ -1,7 +1,7 @@
 /**
- * **thread 身分拿得到嗎**（[#1418](https://github.com/DemianLi/nexus-agent/issues/1418) Q3 的前提證明，PR 的第一個 commit）。
+ * **thread 身分拿得到嗎**。
  *
- * 這一檔只量、不改產品程式碼。證明不了就停下來回報到卡上，不換別的來源（PM 派工第 1 點）。
+ * 這一檔只量、不改產品程式碼。
  *
  * **零憑證、零外部連線**：模型是 `ScriptedChatModel`。
  */

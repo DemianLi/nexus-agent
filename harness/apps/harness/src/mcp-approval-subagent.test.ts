@@ -1,8 +1,8 @@
 /**
- * MCP 那一列的核准宣告碰上子代理（[#1622](https://github.com/DemianLi/nexus-agent/issues/1622) 的 G、H 兩格）：
+ * MCP 那一列的核准宣告碰上子代理：
  *
  * - **G 背景子代理**：背後沒有人，閘門換成管道固定 `policy-never` 的那一顆，宣告要問的工具一律回絕，碼 `APPROVAL_POLICY_NEVER`。
- * - **H 前景子代理**：照 #328 問 root 的人；核准前 server 收不到。
+ * - **H 前景子代理**：問 root 的人；核准前 server 收不到。
  *
  * 量的同樣是 **server 那一側有沒有收到 `tools/call`**（`FIXTURE_CALL_LOG`，見 [`mcp-approval-wire.test.ts`](./mcp-approval-wire.test.ts)）。
  * 0 行的反面在 H：核准之後同一支收到一次，證明這個檔的夾具寫得到記號。
@@ -41,7 +41,7 @@ function temp(prefix: string): string {
 
 const poll = (predicate: () => boolean) => until(predicate, 20_000);
 
-/** 一列沒寫 `approval` 的 MCP（#1622 Q2 (a)：整台都問），server 收到的呼叫記進回傳的檔。 */
+/** 一列沒寫 `approval` 的 MCP（整台都問），server 收到的呼叫記進回傳的檔。 */
 async function crmRow(): Promise<{ readonly row: PluginEntry; calls(): string[] }> {
   const callLog = join(temp('nexus-mcp-calls-'), 'calls.log');
   return {

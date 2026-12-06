@@ -8,14 +8,12 @@
  * **組裝跟 CLI 共用同一份**（`assembly-root.ts` 的 `createCliAgent`）：同一份預設 plugin 清單、同一個
  * `--live` 開關、同一個 `--workspace`。理由是這裡沒有新的組裝決定要做——「web 要跑
  * 哪些 plugin」與「CLI 要跑哪些 plugin」是同一個問題，而它的答案住在同一份清單上：出貨的
- * `cordis.yml`，疊上 `$NEXUS_AGENT_HOME/cordis.patch.yml` 與 `--patch`
- * （[#454](https://github.com/DemianLi/nexus-agent/issues/454)、
- * [#455](https://github.com/DemianLi/nexus-agent/issues/455)）。
+ * `cordis.yml`，疊上 `$NEXUS_AGENT_HOME/plugin-journal.jsonl` 折出來的那一層與 `--patch`。
  *
  * **一個 thread 一個 agent，關掉 server 時一起清。** `createNexusAgent` 回的
  * `dispose` 在這裡才真的有意義——這是一個長命的行程，漏了不會有任何錯誤訊息。**MCP 的連線不在這裡面**：
- * 整台 serve 一份連線池，一份設定一個 stdio 子行程，所有 thread 共用，關掉 server 時才收（#1677）。啟動時另外先組一份、驗完就收（#749），清單上哪一列壞了
- * 在開始聽之前就講，不等第一條 thread；那一次掉了的列，之後每條 thread 都直接算沒掛（#751）。
+ * 整台 serve 一份連線池，一份設定一個 stdio 子行程，所有 thread 共用，關掉 server 時才收。啟動時另外先組一份、驗完就收，清單上哪一列壞了
+ * 在開始聽之前就講，不等第一條 thread；那一次掉了的列，之後每條 thread 都直接算沒掛。
  *
  * 假模型下的限制與 CLI 的 REPL 一樣：`CLI_SCRIPT` 只有四輪，問到後面
  * `ScriptedChatModel` 會當場失敗而不是靜默重播。**那個失敗會以
@@ -272,21 +270,21 @@ export interface ServeInvocation {
   readonly live: boolean;
   readonly port: number;
   /**
-   * 指名的非 loopback authority（`--trusted-host`，可給多次，#2369）：放在反向代理後面時，瀏覽器帶的 Host 是代理對外的名字，
+   * 指名的非 loopback authority（`--trusted-host`，可給多次）：放在反向代理後面時，瀏覽器帶的 Host 是代理對外的名字，
    * 沒指名的一律 403。每條在解析時過 `request-trust.ts` 的 `assertTrustedAuthority`。
    */
   readonly trustedHosts: readonly string[];
   /**
-   * 改聽這個 Unix socket、不綁 port（`--unix-socket` 配 `--socket-group`，#2369）：只讓反向代理連進來，見 `proxy-socket.ts`。
+   * 改聽這個 Unix socket、不綁 port（`--unix-socket` 配 `--socket-group`）：只讓反向代理連進來，見 `proxy-socket.ts`。
    * 有它就一定有 {@link publicUrl}：socket 沒有瀏覽器開得到的來源，登入網址只能印公告的那一個。
    */
   readonly unixSocket?: { readonly path: string; readonly group: number };
   /**
-   * 瀏覽器實際開的網址（`--public-url`，#2369），補成 `/` 結尾：只決定啟動時印的登入網址，不放行任何 authority、不影響路由與 cookie。
+   * 瀏覽器實際開的網址（`--public-url`），補成 `/` 結尾：只決定啟動時印的登入網址，不放行任何 authority、不影響路由與 cookie。
    * 省略就印 serve 自己的來源。
    */
   readonly publicUrl?: string;
-  /** gzip 壓縮（#1570）：只在 `--compression gzip` 時有值；省略就是不壓。 */
+  /** gzip 壓縮：只在 `--compression gzip` 時有值；省略就是不壓。 */
   readonly compression?: WireCompression;
   readonly workspace?: string;
   /** 見 `assembly-root.ts` 的 `CliInvocation.sandbox`。**兩個入口共用同一個旗標名、同一份驗證、同一個預設**。 */
@@ -297,7 +295,7 @@ export interface ServeInvocation {
   readonly sessionLog?: string;
   /** 見 `assembly-root.ts` 的 `CliInvocation.agentLoop`。**兩個入口共用同一個旗標名、同一份驗證。** */
   readonly agentLoop?: AgentLoopKind;
-  /** 見 `assembly-root.ts` 的 `CliInvocation.goalDriver`。**兩個入口共用同一個旗標名；預設不同**：serve 開、CLI 關（#445）。 */
+  /** 見 `assembly-root.ts` 的 `CliInvocation.goalDriver`。**兩個入口共用同一個旗標名；預設不同**：serve 開、CLI 關。 */
   readonly goalDriver: boolean;
   /** 見 `assembly-root.ts` 的 `CliInvocation.dumpConfig`。**兩個入口印的是同一份設定**。 */
   readonly dumpConfig: boolean;
@@ -306,9 +304,9 @@ export interface ServeInvocation {
   /** 見 `assembly-root.ts` 的 `CliInvocation.dumpDefaultConfig`。**兩個入口印的是同一份出貨設定**。 */
   readonly dumpDefaultConfig: boolean;
   readonly help: boolean;
-  /** 只印版本就退出（#1502）。 */
+  /** 只印版本就退出。 */
   readonly version: boolean;
-  /** `--process-model`（#2341）：省略就照 `#settings/process-model` 那一列，那一列也沒有就是 `single`。見 `process-launcher.ts`。 */
+  /** `--process-model`：省略就照 `#settings/process-model` 那一列，那一列也沒有就是 `single`。見 `process-launcher.ts`。 */
   readonly processModel?: ProcessModel;
 }
 
@@ -560,7 +558,7 @@ export function parseServeArgs(argv: readonly string[]): ServeInvocation {
     ...(sandbox !== undefined && { sandbox }),
     ...(values['session-log'] !== undefined && { sessionLog: values['session-log'] }),
     ...(agentLoop !== undefined && { agentLoop }),
-    // **serve 預設開，CLI 預設關**（#445）：要核准的工具在 serve 上是停下來等人，CLI 的
+    // **serve 預設開，CLI 預設關**：要核准的工具在 serve 上是停下來等人，CLI 的
     // `HEADLESS_APPROVALS` 則確定性拒絕、續行只會一再撞同一個拒絕空轉。`--goal-driver` 留著
     // 當成「明講要開」，與 CLI 共用同一個旗標名；`--no-goal-driver` 關掉。
     goalDriver: values['no-goal-driver'] !== true,
@@ -584,33 +582,33 @@ export interface RunServeOptions {
    */
   readonly webDist?: string;
   /**
-   * home 鎖拿鎖的那一下，只給測試用（#1503）：測試的鎖是系統 perl，「這個平台拿不到」與 `EACCES` 兩條路走不到，
+   * home 鎖拿鎖的那一下，只給測試用：測試的鎖是系統 perl，「這個平台拿不到」與 `EACCES` 兩條路走不到，
    * 不換就是沒驗過就出貨。產品路徑不設，走 spawner（`kernel-file-lock.ts`）。
    */
   readonly homeLock?: TryLock;
   /**
-   * 記憶體量具讀外界的縫，只給測試用（#1493）：用量警告要「70% → 80% → 69%」這樣的讀數序列，不靠真的把記憶體吃到 75%。
+   * 記憶體量具讀外界的縫，只給測試用：用量警告要「70% → 80% → 69%」這樣的讀數序列，不靠真的把記憶體吃到 75%。
    * 產品路徑不設，量具讀真的 `/proc`、`/sys/fs/cgroup` 與 `process`。
    */
   readonly memoryGaugeDeps?: MemoryGaugeDeps;
   /**
-   * 「thread → 可寫根」（{@link WorkspaceRootOf}，#1774），只給測試用：A 回 X、B 回 Y，才量得出每一格都跟著 thread 走而不是行程級的同一個根。
-   * 產品路徑不設，用 `thread-roots.ts` 的 `createThreadPlacer`（#1775：新 thread 配私有根，`--workspace` 唯讀共用）。給了這一支就換成
+   * 「thread → 可寫根」（{@link WorkspaceRootOf}），只給測試用：A 回 X、B 回 Y，才量得出每一格都跟著 thread 走而不是行程級的同一個根。
+   * 產品路徑不設，用 `thread-roots.ts` 的 `createThreadPlacer`（新 thread 配私有根，`--workspace` 唯讀共用）。給了這一支就換成
    * `createFixedThreadPlacer`：沒有私有根、沒有 `/shared`，續接守衛逐字比。**有沒有圍堵仍由 `--workspace` 決定**（行程級），這一支只回根的值。
    */
   readonly workspaceRootOf?: WorkspaceRootOf;
   /**
-   * 會話日誌的位元組額度（#2115），只給測試用：換一本小的，才量得出「太大的拒收、小的照常」而不必造幾百 MiB 的日誌。
+   * 會話日誌的位元組額度，只給測試用：換一本小的，才量得出「太大的拒收、小的照常」而不必造幾百 MiB 的日誌。
    * 產品路徑不設，照 `thread-capacity` 的 `sessionLogBudgetMiB` 開一本（不寫就自動算）。serve 自己的存放處與引用候選逐格開的都記在這一本。
    */
   readonly sessionLogBudget?: SessionLogBudget;
   /**
-   * 起成對話行程（[#2338](https://github.com/DemianLi/nexus-agent/issues/2338)，`conversation-process.ts` 用）；省略就是一般的 serve（聽 port 或 `--unix-socket`、帶登入）。
+   * 起成對話行程（`conversation-process.ts` 用）；省略就是一般的 serve（聽 port 或 `--unix-socket`、帶登入）。
    * 見 {@link ConversationProcessMode}。
    */
   readonly conversation?: ConversationProcessMode;
   /**
-   * 起成 per-thread 的前台（[#2341](https://github.com/DemianLi/nexus-agent/issues/2341)，`front-process.ts` 用）：登入、網頁、營運端點跟 single 一樣，
+   * 起成 per-thread 的前台（`front-process.ts` 用）：登入、網頁、營運端點跟 single 一樣，
    * 指名一條 thread 的 wire 請求轉給那條的對話行程（`front-wire.ts`）。跟 {@link conversation} 只能給一個，兩個都給就拋。
    */
   readonly front?: FrontProcessMode;
@@ -629,7 +627,7 @@ export interface FrontProcessMode {
 }
 
 /**
- * 對話行程（[#2338](https://github.com/DemianLi/nexus-agent/issues/2338)，設計 https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/supervisor-1947-design-2026-11-03.md §3-2、§九 C1）：同一套組裝，
+ * 對話行程：同一套組裝，
  * 但一個行程只放一條 thread，前台經 Unix socket 轉送。跟 serve 不同的只有這幾處：
  *
  * - 不拿 home 鎖：同一個 home 底下有前台與許多對話行程。整台只做一次的事（清工具結果暫存、寫 `plugin-snapshot.json`）也不做，歸前台。
@@ -637,7 +635,7 @@ export interface FrontProcessMode {
  * - 不起內容搜尋（跨 thread，歸前台）。不印登入網址。
  * - handler 只認 {@link boundThread} 那一條、不自己逐出（什麼時候收由監督行程決定），一輪的邊緣交給 {@link onTurn}。
  *
- * 登入只在前台（設計 §4-2）：對話行程不建 `BrowserAuth`、不讀瀏覽器會話密鑰，驗證用 {@link auth}，信任來自 socket 所在目錄的權限。
+ * 登入只在前台：對話行程不建 `BrowserAuth`、不讀瀏覽器會話密鑰，驗證用 {@link auth}，信任來自 socket 所在目錄的權限。
  */
 export interface ConversationProcessMode {
   readonly socketPath: string;
@@ -647,7 +645,7 @@ export interface ConversationProcessMode {
   readonly onTurn: (threadId: string, phase: 'begin' | 'end') => void;
   /** 宿主服務的門面（`@nexus/host-bridge`），每條 thread 的組裝都交同一個。省略＝沒有宿主，組裝點交一律回 `host_absent` 的那一個。 */
   readonly hostBridge?: HostBridge;
-  /** 組合模式（#3027，`--kernel`）：清單上 `contract: 'v2'` 的列不交給 Loader，改經橋送進內核，樹上改由葉子薄層（`kernel-leaf.ts`）回報。 */
+  /** 組合模式（`--kernel`）：清單上 `contract: 'v2'` 的列不交給 Loader，改經橋送進內核，樹上改由葉子薄層（`kernel-leaf.ts`）回報。 */
   readonly kernel?: true;
   /** 組合模式：會話日誌的寫入經這裡交給組合行程（{@link createCompositionSessionStore}）。 */
   readonly sessionLog?: SessionLogLink;
@@ -666,13 +664,13 @@ type ServeListening =
 export interface RunningServe {
   readonly url: string;
   /**
-   * 帶著這個行程登入 token 的網址——啟動時印的就是這一個（#424）。在瀏覽器開它，換到會話 cookie。
+   * 帶著這個行程登入 token 的網址——啟動時印的就是這一個。在瀏覽器開它，換到會話 cookie。
    */
   readonly authenticatedUrl: string;
   /**
-   * 收尾。`drain: false` 跳過 `/readyz` 的時間窗（#1787）：致命例外的收尾只有 fail-loud 那 2 秒（`fail-loud.ts`），
-   * 時間窗最多也是 2 秒，兩個加起來 dispose 會被 `exit(1)` 切掉（thread 收尾與落盤正是 #1501 要保住的）；
-   * 而且那一段時間 serve 還在收新回合，跟「不讓壞掉的 serve 存活」衝突。預設（省略）照舊等時間窗，SIGTERM／SIGINT 走這條。
+   * 收尾。`drain: false` 跳過 `/readyz` 的時間窗：致命例外的收尾只有 fail-loud 那 2 秒（`fail-loud.ts`），
+   * 時間窗最多也是 2 秒，兩個加起來 dispose 會被 `exit(1)` 切掉（切掉的是 thread 收尾與落盤）；
+   * 而且那一段時間 serve 還在收新回合，跟「不讓壞掉的 serve 存活」衝突。預設（省略）等時間窗，SIGTERM／SIGINT 走這條。
    */
   close(options?: { readonly drain?: boolean }): Promise<void>;
   /**
@@ -683,7 +681,7 @@ export interface RunningServe {
   /** 伺服器日誌 `serve` logger 的 `warn`。行程層的收尾逾時那一行從這裡寫（{@link installServeProcessLifecycle}）。 */
   readonly warn: (line: string) => void;
   /**
-   * 影子比對（#2355）的計數：一台 server 一份，每條 thread 的組裝傳同一份；`#settings/history-source` 是 `shadow` 的 thread 才會數。
+   * 影子比對的計數：一台 server 一份，每條 thread 的組裝傳同一份；`#settings/history-source` 是 `shadow` 的 thread 才會數。
    * 不是 `match` 的那幾次另走伺服器日誌的 `history-shadow` logger（debug 等級）。
    */
   readonly historyShadow: HistoryShadowTally;
@@ -703,7 +701,7 @@ function resolveWebDist(): string {
 }
 
 /**
- * 前台的 {@link WireAuth}（[#2370](https://github.com/DemianLi/nexus-agent/issues/2370)）：獨立頁面的會話 cookie 是擁有者，先驗；
+ * 前台的 {@link WireAuth}：獨立頁面的會話 cookie 是擁有者，先驗；
  * 沒有才驗嵌入 cookie。兩顆都帶時以擁有者為準。
  */
 function frontAuth(browser: BrowserAuth, embed: EmbedSessionCookies | undefined): WireAuth {
@@ -713,7 +711,7 @@ function frontAuth(browser: BrowserAuth, embed: EmbedSessionCookies | undefined)
 }
 
 /**
- * 按路徑把請求分給三個面（[#424](https://github.com/DemianLi/nexus-agent/issues/424)、[#1535](https://github.com/DemianLi/nexus-agent/issues/1535)）。
+ * 按路徑把請求分給三個面。
  *
  * `/livez`、`/readyz`、`/metrics` 給探針與指標（先過信任圍欄，見 `ops-endpoints.ts`）——**排在 `/threads` 的判斷之前**；
  * `/threads` 與它底下的路徑給 wire——圍欄、會話 cookie、JSON 閘門都在那裡；其他給網頁的靜態服務。
@@ -746,9 +744,8 @@ function routeBySurface(
  * 這條 thread 以前在這個會話根寫過的話接回來；沒寫過回 `undefined`，由呼叫端開新的。
  *
  * **只有「找不到」准退到新開**（{@link SessionNotFoundError}）。壞檔（壞行之後還有收尾事件的那種；
- * 尾端沒收尾的壞行是當機的尾巴，續接時丟掉、不算壞檔，#1508）、版本太新、別的行程
- * 握著都照拋：退到新開的話 `create` 會撞上已存的檔——以前要等第一次寫才撞、在協調器的背景路徑上被收成一行 warn，
- * 那條 thread 的日誌就這樣沒了；#1559 之後 `create` 當下就拋，thread 建不起來，但拋的是「已經存在」而不是真正的原因。
+ * 尾端沒收尾的壞行是當機的尾巴，續接時丟掉、不算壞檔）、版本太新、別的行程
+ * 握著都照拋：退到新開的話 `create` 會撞上已存的檔、當下就拋，thread 建不起來，而拋的是「已經存在」不是真正的原因。
  *
  * @param store - 這個專案的會話根。
  * @param threadId - 就是 root 會話的 id。
@@ -759,7 +756,7 @@ async function resumeThread(
   threadId: string,
 ): Promise<ResumedStoredSession | undefined> {
   try {
-    // 當掉那一輪的收尾在這裡寫回檔上（#721）；交回的 events 已含補結，`storedCount` 跟著算進去。
+    // 當掉那一輪的收尾在這裡寫回檔上；交回的 events 已含補結，`storedCount` 跟著算進去。
     return await resumeClosingInterruptedTurn(store, threadId);
   } catch (error: unknown) {
     if (error instanceof SessionNotFoundError) return undefined;
@@ -768,8 +765,6 @@ async function resumeThread(
 }
 
 /**
- * 起一台 server。
- *
  * @returns 它的位址與收掉它的方法；`--help` 時回 undefined（只印用法）。
  */
 export async function runServe(options: RunServeOptions): Promise<RunningServe | undefined> {
@@ -815,7 +810,7 @@ export async function runServe(options: RunServeOptions): Promise<RunningServe |
     );
     return undefined;
   }
-  // 只印出貨那一層（#740）：同 `cli.ts`，不讀 home 覆寫檔，所以覆寫檔壞了也印得出來。
+  // 只印出貨那一層：同 `cli.ts`，不讀 home 覆寫檔，所以覆寫檔壞了也印得出來。
   if (invocation.dumpDefaultConfig) {
     log(renderShippedConfigDump({ serve: true }).trimEnd());
     return undefined;
@@ -831,7 +826,7 @@ export async function runServe(options: RunServeOptions): Promise<RunningServe |
     return undefined;
   }
 
-  // socket 目錄的權限排在 home 鎖之前驗（#2369）：不合就起不來，一個檔都沒寫。
+  // socket 目錄的權限排在 home 鎖之前驗：不合就起不來，一個檔都沒寫。
   if (invocation.unixSocket !== undefined) {
     if (options.conversation !== undefined) {
       throw new Error('對話行程不收 --unix-socket：它的 socket 由監督行程給（--socket）');
@@ -841,28 +836,28 @@ export async function runServe(options: RunServeOptions): Promise<RunningServe |
 
   const env = options.env ?? process.env;
   const cwd = options.cwd ?? process.cwd();
-  // **key 來源與 home 不能跟 `--workspace` 重疊**（#1620）：排在 home 鎖之前——拿鎖會先 `mkdir` home，排在後面的話被拒的
+  // **key 來源與 home 不能跟 `--workspace` 重疊**：排在 home 鎖之前——拿鎖會先 `mkdir` home，排在後面的話被拒的
   // 那一次已經在工作區裡建出 `home/serve.lock`；也排在讀 `.env` 之前，工作區裡那一份不先載入就拒絕。印設定那幾個分支不寫 home，不受影響。
   await assertLaunchPathsOutsideWorkspace({ workspace: invocation.workspace, cwd, env });
-  // **同一個 home 只能起一個 serve**（#1503）：排在印設定那幾個分支之後（它們不寫 home），其餘一切之前——
+  // **同一個 home 只能起一個 serve**：排在印設定那幾個分支之後（它們不寫 home），其餘一切之前——
   // 讀 `.env`、裝代理、遷移變更紀錄、清暫存、寫快照、建密鑰、讀釘選檔，這些都碰 home。第二台在這裡就被拒，
   // 一個檔都沒寫。起不來的每一條路都放鎖，正常 `close()` 在最後一步放（下面）。
-  // 平台拿不到 flock 時照常起來、講一聲（Q1 (a)，同會話寫租約）；`EACCES` 這類其餘的錯原樣往外拋。
-  // 對話行程不拿（#2338）：同一個 home 底下有前台與許多對話行程，整台只做一次的事歸前台。
+  // 平台拿不到 flock 時照常起來、講一聲（同會話寫租約）；`EACCES` 這類其餘的錯原樣往外拋。
+  // 對話行程不拿：同一個 home 底下有前台與許多對話行程，整台只做一次的事歸前台。
   const homeLock =
     options.conversation === undefined
       ? await acquireHomeLock(resolveHarnessHome(env), options.homeLock)
       : { unavailable: '對話行程不拿 home 鎖' };
-  // **根由這裡持有**（#1401）。Cordis 根的 logger 是伺服器日誌的出口（#1534），所以 `attachLog` **在第一行日誌之前**呼叫：
+  // **根由這裡持有**。Cordis 根的 logger 是伺服器日誌的出口，所以 `attachLog` **在第一行日誌之前**呼叫：
   // exporter 要讀完清單才知道設定，晚掛上時先回放緩衝，所以排在它前面的幾行（home 鎖、代理、變更紀錄遷移）一樣印得出來；
   // 起不來的路徑掛出廠設定（`mountDefault`）。
-  // 預設答題管道由入口給（#1458 Q1 (c)）：serve 有人在（web 收得到問題），組裝時也不傳 `approvals`——同一個決定。
-  // 「有沒有圍堵」也由入口給（#1491 Q4 (a)、#1774）：跟每條 thread 組裝時算的是同一支 `resolveWorkspaceRoot`、同一個 cwd，整台一份。可寫根不在這裡：逐條 thread。
+  // 預設答題管道由入口給：serve 有人在（web 收得到問題），組裝時也不傳 `approvals`——同一個決定。
+  // 「有沒有圍堵」也由入口給：跟每條 thread 組裝時算的是同一支 `resolveWorkspaceRoot`、同一個 cwd，整台一份。可寫根不在這裡：逐條 thread。
   let root: AssemblyRoot | undefined;
   let serverLog: ServerLog | undefined;
   let started: RunningServe;
   try {
-    // 行程級只留「有沒有圍堵」（#1774）：可寫根是逐條 thread 的，每條 thread 組裝時才依 thread 取。
+    // 行程級只留「有沒有圍堵」：可寫根是逐條 thread 的，每條 thread 組裝時才依 thread 取。
     const contained = resolveWorkspaceRoot(invocation.workspace, cwd) !== undefined;
     const rootOptions = {
       channel: entryApprovalChannel(undefined),
@@ -917,10 +912,10 @@ async function startUnderHomeLock(
   serverLog: ServerLog,
   root: AssemblyRoot,
 ): Promise<RunningServe> {
-  // **真模型路徑的啟動環境：兩層 `.env`**（#730），排在讀清單與建密鑰之前：壞的 `.env` 與舊位置搬家訊息在
+  // **真模型路徑的啟動環境：兩層 `.env`**，排在讀清單與建密鑰之前：壞的 `.env` 與舊位置搬家訊息在
   // server 還沒起來的時候就講。沒帶 `--live` 不讀任何 `.env`。
   const liveLaunch = invocation.live ? loadLiveLaunchEnv({ cwd, env, store: true }) : undefined;
-  // **對外代理：啟動流程的第一件事**（#746），排在載完環境之後、第一顆外掛載入之前。假模型路徑沒有 `.env`，
+  // **對外代理：啟動流程的第一件事**，排在載完環境之後、第一顆外掛載入之前。假模型路徑沒有 `.env`，
   // 用只有行程環境的那一層。server 起不來就當場還原；起來了，收尾跟著 `close()` 走。
   const disposeProxy = await installLaunchProxy(
     liveLaunch?.launchEnv ?? processLaunchEnv(),
@@ -928,7 +923,7 @@ async function startUnderHomeLock(
       serverLog.serve.warn(message);
     },
   );
-  // **MCP 連線池整台一份**（#1677）：試組與每條 thread 都從它取，一份設定一份連線。起不來與關掉時都在這裡收，排在 server 自己的
+  // **MCP 連線池整台一份**：試組與每條 thread 都從它取，一份設定一份連線。起不來與關掉時都在這裡收，排在 server 自己的
   // 收尾（thread 都撤了）之後、卸載根之前（池最後那句「關閉確認不到」要印得出來）。
   const mcpPool = new McpConnectionPool({
     log: (message) => {
@@ -938,7 +933,7 @@ async function startUnderHomeLock(
       serverLog.logger('mcp').error(message);
     },
   });
-  // **根（上面 `runServe` 建的）起不來與關掉時都在這裡卸載**（#1401），排在 server 自己的收尾之後、還原代理之前。
+  // **根（上面 `runServe` 建的）起不來與關掉時都在這裡卸載**，排在 server 自己的收尾之後、還原代理之前。
   let running: RunningServe;
   let failureRecorder: FailureRecorder | undefined;
   try {
@@ -999,10 +994,10 @@ async function startServer(
   mcpPool: McpConnectionPool,
   failureRecorder: FailureRecorder,
 ): Promise<RunningServe> {
-  // 這裡已經握著 home 鎖：這個時間以前的暫存都來自已經結束的行程（#2198）。
+  // 這裡已經握著 home 鎖：這個時間以前的暫存都來自已經結束的行程。
   const serveStartedAtMs = Date.now();
   // `goalDriver` 那個閉包的參數也叫 `log`（它是讀日誌的 getter），所以伺服器日誌的三支在這裡另取名字，不讓兩個 `log` 在同一段裡打架。
-  // **每一行伺服器日誌都帶等級**（#1534）：`log` 是狀態披露（info），`warn` 是要人處理的，`fail` 是起不來與收不了的（error）。
+  // **每一行伺服器日誌都帶等級**：`log` 是狀態披露（info），`warn` 是要人處理的，`fail` 是起不來與收不了的（error）。
   // 傳給別的函式當 `log`／`warn` 回呼時，照那個回呼講的是哪一種接哪一支。
   const log = (line: string): void => {
     serverLogOut.serve.info(line);
@@ -1014,11 +1009,11 @@ async function startServer(
     serverLogOut.serve.error(line);
   };
   const cwd = options.cwd ?? process.cwd();
-  // **瀏覽器會話的密鑰也從這一份 env 解 home**（#424）：日誌根與密鑰落在同一個 home 底下。
+  // **瀏覽器會話的密鑰也從這一份 env 解 home**：日誌根與密鑰落在同一個 home 底下。
   // 密鑰在下面讀：權限過寬、記錄壞掉，都該在 server 還沒起來的時候就講。每次啟動只讀這一次，
   // 之後在記憶體裡驗。
   const env = options.env ?? process.env;
-  // **沒帶 `--live` 也建一份憑證服務**（#1989）：MCP 設定裡的憑證引用跟模型 key 同一條規則（受管檔 > 啟動環境），只是沒有 `.env`
+  // **沒帶 `--live` 也建一份憑證服務**：MCP 設定裡的憑證引用跟模型 key 同一條規則（受管檔 > 啟動環境），只是沒有 `.env`
   // 那兩層。受管檔不在這裡檢查，引用它的列連線時才讀：從沒讀成功過就壞了，只讓引用它的那幾列連不上；讀成功過之後再壞，照憑證服務的
   // 規則續用上一份並警告。
   const credentials =
@@ -1029,19 +1024,19 @@ async function startServer(
       store: true,
     });
   credentials.onRejected(warn);
-  // **清單只有一個來源：出貨的 `cordis.yml` 加上使用者那兩層**（#454、#455），與 CLI 同一條
+  // **清單只有一個來源：出貨的 `cordis.yml` 加上使用者那兩層**，與 CLI 同一條
   // 路：同一個函式、同一個 home 層、同一組 `--patch`。
   //
-  // **它排在瀏覽器會話之前，那是承重的**（[#529](https://github.com/DemianLi/nexus-agent/issues/529)）：
+  // **它排在瀏覽器會話之前，那是承重的**：
   // cookie 的有效期由清單上 `#settings/browser-session` 那一列講，密鑰讀出來的那一刻就要有它。
-  // **serve 多疊一層專屬的出貨清單**（`cordis.serve.yml`，#669 第 4 步）：每一輪改了哪些檔那一列只在這裡。
+  // **serve 多疊一層專屬的出貨清單**（`cordis.serve.yml`）：每一輪改了哪些檔那一列只在這裡。
   //
-  // **清單的第二層是變更紀錄，不是 `cordis.patch.yml`**（#1412）：讀清單之前先確保紀錄在、必要時把舊的 patch 檔遷進去。
+  // **清單的第二層是變更紀錄，不是 `cordis.patch.yml`**：讀清單之前先確保紀錄在、必要時把舊的 patch 檔遷進去。
   // 遷移那一步在鎖裡做，serve 與 CLI 同時第一次啟動只會遷一次（`plugin-config.ts` 的 `prepareJournal`）。
   const prepared = await prepareJournal({ env });
   const preparedLine = describePrepareJournal(prepared);
   if (preparedLine !== undefined) log(preparedLine);
-  // **插件自己停用了自己也記一筆**（#1424）：Loader 自我停用那一格的呼叫點發的事件，由樹轉進來；只記不折，閃動由樹的記憶止住。
+  // **插件自己停用了自己也記一筆**：Loader 自我停用那一格的呼叫點發的事件，由樹轉進來；只記不折，閃動由樹的記憶止住。
   root.tree.onSelfDisable = (event) => failureRecorder.noteSelfDisabled(event);
   const loaded = await loadDefaultPlugins(
     {
@@ -1053,18 +1048,18 @@ async function startServer(
     },
     { tree: root.tree },
   );
-  // **伺服器日誌的 exporter 在清單讀完的這一刻掛上**（#1534）：設定來自 `#settings/logger-console` 那一列，掛上時先回放緩衝，
+  // **伺服器日誌的 exporter 在清單讀完的這一刻掛上**：設定來自 `#settings/logger-console` 那一列，掛上時先回放緩衝，
   // 排在它前面的幾行（home 鎖、代理、變更紀錄遷移）與下面「必掛的掉了」那一段的話都印得出來。
   const plugins: readonly PluginEntry[] = loaded.plugins;
   serverLogOut.mount(startupSetting(plugins, loggerConsolePlugin));
-  // **掉了哪幾列在這裡判第一次**（#751），同 CLI 那一刻：必掛的掉了就在這裡起不來——還沒建瀏覽器會話密鑰、還沒綁
+  // **掉了哪幾列在這裡判第一次**，同 CLI 那一刻：必掛的掉了就在這裡起不來——還沒建瀏覽器會話密鑰、還沒綁
   // port。可少掛的掉了先不印，等下面試組那一次補完再合成一段。掉了的列在清單上已標成沒掛，每條 thread 組裝時照樣跳過。
   const audit = { live: invocation.live };
   try {
     auditStartupEntries(loaded, audit);
   } catch (error) {
     if (error instanceof StartupError) {
-      // 啟動沒有「上一次」可比，不帶 newlyDropped（#1423：啟動試組不套新規則）。
+      // 啟動沒有「上一次」可比，不帶 newlyDropped（啟動試組不套新規則）。
       failureRecorder.note(failedRowsOf(error.dropped, undefined), 'startup');
     }
     throw error;
@@ -1072,17 +1067,17 @@ async function startServer(
   failureRecorder.note(failedRowsOf(loaded.dropped, undefined), 'startup');
   const optionalEntries = optionalEntriesOf(loaded, audit);
   // **起動期解一次、往下傳一份**：這兩顆都有消費者跑在任何 agent 出生之前（冷讀清單、`BrowserAuth`），那時
-  // 還沒有註冊表可以讀服務。標題那兩個數字也往下傳給寫標題的 pump（#647），同一份值。理由與偏離登記見
+  // 還沒有註冊表可以讀服務。標題那兩個數字也往下傳給寫標題的 pump，同一份值。理由與偏離登記見
   // `settings/startup.ts` 的檔頭。
   const browserSession = startupSetting(plugins, browserSessionPlugin);
   const threadTitle = startupSetting(plugins, threadTitlePlugin);
-  // 交付檔那三個上限（#529）。**它們是 server 的性質，不是一條 thread 的性質**——兩支交付方法
+  // 交付檔那三個上限。**它們是 server 的性質，不是一條 thread 的性質**——兩支交付方法
   // 住在 `createWireHandler` 的閉包裡，一個 server 一次，所以值在這裡解、往下傳一份。
   const deliverableLimits = startupSetting(plugins, deliverableFilesPlugin);
-  // 落盤的批次窗口（#529）。**同樣是 server 的性質**：`sessionStore` 一台伺服器一份，而窗口
+  // 落盤的批次窗口。**同樣是 server 的性質**：`sessionStore` 一台伺服器一份，而窗口
   // 講的是那一顆 store 的寫入節奏——下面每一條 thread 各自接上去的協調器都吃這同一個數字。
   const persistenceWindow = startupSetting(plugins, sessionPersistencePlugin);
-  // **落盤掛不掛也由清單講**（#612）。關掉的話
+  // **落盤掛不掛也由清單講**。關掉的話
   // 下面一個 store 都不建、日誌根也不解析，`--session-log` 跟它矛盾就當場拋——同 CLI 那一份檢查。
   const persistenceMounted = startupEntryMounted(plugins, sessionPersistencePlugin);
   assertPersistenceFlags(
@@ -1092,15 +1087,15 @@ async function startServer(
   );
   // **在開 server 之前解析**，同 `cli.ts` 那條的理由：一個指錯地方的日誌根該在什麼都還沒起來的
   // 時候就講。同一個函式，所以「日誌不能落在 `--workspace` 底下」那條檢查兩個入口共用一份，預設值
-  // （harness home 底下的 `sessions`，#444）也是同一份。
+  // （harness home 底下的 `sessions`）也是同一份。
   const sessionLogDir = persistenceMounted ? resolveSessionLogDir(invocation, cwd, env) : undefined;
-  // 工具結果 meta 與壓縮摘要放上線的上限（#538；結果文字自 #736 起不截）。**同樣是 server 的性質**：兩個消費點（即時的
+  // 工具結果 meta 與壓縮摘要放上線的上限（結果文字不截）。**同樣是 server 的性質**：兩個消費點（即時的
   // `ThreadPump`、重播的 `historyPage`）都住在 `createWireHandler` 的閉包底下，一個 server 一次。
   const toolTextLimits = startupSetting(plugins, toolTextPlugin);
-  // 插件投影 frame 的合併視窗（#1071）。同樣是 server 的性質：每條 thread 的 pump 吃同一個數字。
+  // 插件投影 frame 的合併視窗。同樣是 server 的性質：每條 thread 的 pump 吃同一個數字。
   const projectionFlush = startupSetting(plugins, projectionFlushPlugin);
-  // 過大工具結果的暫存（#734）：根與保留天數是 server 的性質，解一次；啟動時清一次超過保留期的檔，
-  // 別人改得動的根不清，失敗只記一筆不擋啟動。**清掃在背景跑**（#1553 N0952）：
+  // 過大工具結果的暫存：根與保留天數是 server 的性質，解一次；啟動時清一次超過保留期的檔，
+  // 別人改得動的根不清，失敗只記一筆不擋啟動。**清掃在背景跑**：
   // 歸根所有，server 不等它就開始服務；卸載根（`close()` 與起不來的那幾條路）時等它收斂。
   const stashConfig = startupSetting(plugins, toolResultStashPlugin);
   const stashRoot = resolveToolResultStashRoot(stashConfig, env);
@@ -1108,56 +1103,56 @@ async function startServer(
   if (options.conversation === undefined) {
     launchToolResultStashSweep(shutdownOwner, stashRoot, stashConfig.cleanupPeriodDays, warn);
   }
-  // 外溢層的預算（#719）：server 的性質，解一次；省略就是不掛。
+  // 外溢層的預算：server 的性質，解一次；省略就是不掛。
   const spillPolicy = startupSetting(plugins, spillPolicyPlugin);
-  // 背景續行子代理（#841）：server 的性質，解一次；`one-shot` 就不傳，回到基座的 `task`。
+  // 背景續行子代理：server 的性質，解一次；`one-shot` 就不傳，回到基座的 `task`。
   const backgroundSubagents = startupSetting(plugins, backgroundSubagentsPlugin);
-  // 真實供應商的五個連線值（#545）。**model 是一條 thread 一顆**（下面每次 `createCliAgent` 各建
+  // 真實供應商的五個連線值。**model 是一條 thread 一顆**（下面每次 `createCliAgent` 各建
   // 一顆），但設定是 server 的性質：解在這裡，設定寫壞的話在 server 起來之前就失敗，而不是等到
   // 第一條 thread；啟動時印的模型名也從這一份來。
   const liveModel = startupSetting(plugins, liveModelPlugin);
-  // 這一把 key 來自哪一層（#1540 Q2 (a)）：只講名字與來源、不含值；名字是 `live-model` 那一列的 `apiKeyEnv`（#1604），所以讀完設定才印。
-  // 仍排在拿到 home 鎖之後（`runServe` 先拿鎖才進 `startServer`）、任何模型建構與請求之前；日誌裡出現的順序比以前往後挪。
-  // 舊位置搬家檢查也在這裡、用同一個名字（#1604）：設定要的那把找不到、而舊位置的 `.env` 還在才失敗；在 `startServer` 裡拋，鎖與根照一般的起不來路徑收。
+  // 這一把 key 來自哪一層：只講名字與來源、不含值；名字是 `live-model` 那一列的 `apiKeyEnv`，所以讀完設定才印。
+  // 排在拿到 home 鎖之後（`runServe` 先拿鎖才進 `startServer`）、任何模型建構與請求之前。
+  // 舊位置搬家檢查也在這裡、用同一個名字：設定要的那把找不到、而舊位置的 `.env` 還在才失敗；在 `startServer` 裡拋，鎖與根照一般的起不來路徑收。
   liveLaunch?.assertKeyLocated(liveModel.apiKeyEnv);
   const keySource = liveLaunch?.keySourceOf(liveModel.apiKeyEnv);
   if (keySource !== undefined) log(keySource);
-  // 全機的模型請求並行閘（#1505）：起動期建一份，每條 thread 的組裝共用；沒設 `maxConcurrentRequests` 就沒有。
+  // 全機的模型請求並行閘：起動期建一份，每條 thread 的組裝共用；沒設 `maxConcurrentRequests` 就沒有。
   // 排隊逾時的那一行走獨立的 `warn`，不借別處的。
   const requestGate = createRequestGate(liveModel, warn);
-  // 子代理逐次選模型（#875）：server 的性質，解一次、對著型錄驗一次（起不來就在 server 起來之前）。
+  // 子代理逐次選模型：server 的性質，解一次、對著型錄驗一次（起不來就在 server 起來之前）。
   // 每個新會話在 `createAgent` 裡各自取樣，續接的會話讀日誌那一份。
   const modelSelection = startupSetting(plugins, subagentModelSelectionPlugin);
   assertAllowedModelsInCatalog(modelSelection, liveModel.models);
-  // LLM 標題那一列（#650），理由同上：標題模型一條 thread 一顆，設定是 server 的性質。沒帶 `--live` 也解——
+  // LLM 標題那一列，理由同上：標題模型一條 thread 一顆，設定是 server 的性質。沒帶 `--live` 也解——
   // 寫壞的設定不因為這一次用不到就放過，同 `live-model` 那一列。
   const threadTitleLlm = startupSetting(plugins, threadTitleLlmPlugin);
-  // 會話內容搜尋那一列（#631）。**掛沒掛與設定分開問**，同 `thread-title-llm`：`disabled: true` 是沒掛（搜尋一律回
+  // 會話內容搜尋那一列。**掛沒掛與設定分開問**，同 `thread-title-llm`：`disabled: true` 是沒掛（搜尋一律回
   // 失敗），`openAt: never` 是掛了不開（沒東西可搜時回空）。出廠是後者，見 `settings/thread-search.ts`。
   const threadSearchMounted = startupEntryMounted(plugins, threadSearchPlugin);
   const threadSearchConfig = startupSetting(plugins, threadSearchPlugin);
-  // 跨會話引用那一列（#1573 N0862）：候選上限在下面建 `SessionReferenceCandidates` 時給，引用上限與預算經 handler 交給每條 thread 的 pump。
+  // 跨會話引用那一列：候選上限在下面建 `SessionReferenceCandidates` 時給，引用上限與預算經 handler 交給每條 thread 的 pump。
   // 這一列在必掛名單上（寫壞整個起不來）也關不掉，所以 `startupSetting` 讀到的一定是清單上那一列，不會是「關掉的列回預設」。
   const sessionReference = startupSetting(plugins, sessionReferencePlugin);
-  // thread 數上限（#1476，保險絲第 2 級）。**server 的性質**：`threads` 表一台伺服器一張，檢查在 `createWireHandler` 的
-  // `threadFor` 裡，所以值在這裡解、往下傳一份。出廠開著、關不掉（#1619，`settings/thread-capacity.ts`）。
+  // thread 數上限（保險絲第 2 級）。**server 的性質**：`threads` 表一台伺服器一張，檢查在 `createWireHandler` 的
+  // `threadFor` 裡，所以值在這裡解、往下傳一份。出廠開著、關不掉（`settings/thread-capacity.ts`）。
   const threadCapacity = startupSetting(plugins, threadCapacityPlugin);
-  // 會話日誌額度（#2115）：serve 的存放處與引用候選逐格開的共用這一本。`thread-capacity` 的 `sessionLogBudgetMiB` 不寫就自動算——
+  // 會話日誌額度：serve 的存放處與引用候選逐格開的共用這一本。`thread-capacity` 的 `sessionLogBudgetMiB` 不寫就自動算——
   // 等第一次用到（最晚是下面起動披露那一行）才算，起動披露之前沒有請求讀過日誌的話，那時 RSS 是 serve 起動完的底；
   // 寫了就固定，`0` 是不限。
   const configuredLogBudgetMiB = threadCapacity.sessionLogBudgetMiB;
   const sessionLogBudget =
     options.sessionLogBudget ?? sessionLogBudgetFromSetting(configuredLogBudgetMiB);
-  // 目標續行的操作者上限（#1623）：人每授權一次最多續行幾輪。關掉那一列就只剩目標自己那條；`--no-goal-driver` 時不起作用。
+  // 目標續行的操作者上限：人每授權一次最多續行幾輪。關掉那一列就只剩目標自己那條；`--no-goal-driver` 時不起作用。
   // **掛沒掛先問**：`startupSetting` 對關掉的列回 schema 預設，不先問會把關掉讀成 20。
   const goalRoundCap: GoalRoundCap | undefined = startupEntryMounted(plugins, goalRoundCapPlugin)
     ? { limit: startupSetting(plugins, goalRoundCapPlugin).limit, source: GOAL_ROUND_CAP_SOURCE }
     : undefined;
-  // 一輪的時鐘（#1624）：主對話與背景子代理的每一輪各自起算，到點照停止鍵的路中止。關掉那一列就是不限，同 goal-round-cap 要先問掛沒掛。
+  // 一輪的時鐘：主對話與背景子代理的每一輪各自起算，到點照停止鍵的路中止。關掉那一列就是不限，同 goal-round-cap 要先問掛沒掛。
   const turnClock: TurnClock | undefined = startupEntryMounted(plugins, turnTimeoutPlugin)
     ? { timeoutMs: startupSetting(plugins, turnTimeoutPlugin).timeoutMs }
     : undefined;
-  // 已刪除存放區（#2957）：路徑與寬限天數起動期讀一次。落盤關掉就沒有會話可刪，不接。啟動先恢復意圖，再看路徑有沒有被改過。
+  // 已刪除存放區：路徑與寬限天數起動期讀一次。落盤關掉就沒有會話可刪，不接。啟動先恢復意圖，再看路徑有沒有被改過。
   const deletionStore = startupSetting(plugins, threadDeletionStorePlugin);
   const deletedDefaultRoot = join(resolveHarnessHome(env), DELETED_STORE_DIR_NAME);
   const deletedStoreRoot = deletionStore.path ?? deletedDefaultRoot;
@@ -1188,35 +1183,35 @@ async function startServer(
     }
     if (startup.warning !== undefined) warn(startup.warning);
   }
-  // 記憶體量具（#1490）：只讀只講，預設關閉（`reportIntervalMs: 0`），開了才在起動尾端起，見 `memory-gauge.ts`。
+  // 記憶體量具：只讀只講，預設關閉（`reportIntervalMs: 0`），開了才在起動尾端起，見 `memory-gauge.ts`。
   const memoryGaugeConfig = startupSetting(plugins, memoryGaugePlugin);
   const downlink = startupSetting(plugins, downlinkPlugin);
-  // 探針與指標（#1535）：探針預設開，指標預設關。路由與披露在下面，token 檔在瀏覽器密鑰之後讀。
+  // 探針與指標：探針預設開，指標預設關。路由與披露在下面，token 檔在瀏覽器密鑰之後讀。
   const opsConfig = startupSetting(plugins, opsEndpointsPlugin);
-  // 嵌入換票（#2370）：沒有嵌入方就沒有這條路由。憑證檔與稽核紀錄在瀏覽器密鑰之後讀。
+  // 嵌入換票：沒有嵌入方就沒有這條路由。憑證檔與稽核紀錄在瀏覽器密鑰之後讀。
   const embedLoginConfig = startupSetting(plugins, embedLoginPlugin);
-  // 圖片轉碼的併發上限（#2033）：一個行程一份限流器，交給下面的附件儲存。出廠 2、關不掉（`settings/attachment-images.ts`）。
+  // 圖片轉碼的併發上限：一個行程一份限流器，交給下面的附件儲存。出廠 2、關不掉（`settings/attachment-images.ts`）。
   const attachmentImages = startupSetting(plugins, attachmentImagesPlugin);
-  // 宿主頁工具的免核准名單（#2374）：只有嵌入版的 thread 用，關掉這一列是空名單、每支都問（`settings/host-tools.ts`）。
+  // 宿主頁工具的免核准名單：只有嵌入版的 thread 用，關掉這一列是空名單、每支都問（`settings/host-tools.ts`）。
   const hostToolsConfig = startupSetting(plugins, hostToolsPlugin);
-  // **先照每條 thread 那一次組一份，組完就收**（#749）。上面那幾列只驗了自己的設定；其餘每一列的設定、重名、
+  // **先照每條 thread 那一次組一份，組完就收**。上面那幾列只驗了自己的設定；其餘每一列的設定、重名、
   // `requires` 缺件、`apply` 裡的值檢查（例如 `tool-result-pruner` 的門檻），不組一次就不會發生，而 serve 的
   // agent 是每條 thread 才組的——不先組這一次，伺服器照樣起來，每個開對話的人才各撞一次，伺服器日誌一行都沒有。
   // 跟下面 `createAgent` 同一個函式、同一組參數，不帶續接，失敗的處理跟 CLI 那一刻（`assembly-root.ts` 的 `createCliAgent`）
   // 同一套：可少掛的列掉了印警告、照樣起來，其餘原樣拋（見下面「判第二次」那段）。
   //
-  // **偏離登記**：我們的 Cordis 樹（#1401）上只有相容層與入口兩列，清單上的
+  // **偏離登記**：我們的 Cordis 樹上只有相容層與入口兩列，清單上的
   // 列不在樹上：agent 一條 thread 一份（見檔頭），這個形狀在這之前就在，不是基座表達不出來。退到這裡：形狀不動，
   // 啟動時多組一次、驗完就收，代價是每一列的 `apply` 多跑一遍。
   //
   // **位置是承重的**：在讀或建瀏覽器會話密鑰與開始聽之前，起不來的那一次什麼都還沒留下。收掉失敗也拋，同 CLI
   // 那條：組得起來卻收不乾淨，可能有子行程還活著（`cli-dispose-failure.fixture.ts`）。
   //
-  // **掉了哪幾列在這裡判第二次**（#751），同 CLI 那一次組裝：清單上可少掛的列 `apply` 失敗、`requires` 缺件、撞名，
+  // **掉了哪幾列在這裡判第二次**，同 CLI 那一次組裝：清單上可少掛的列 `apply` 失敗、`requires` 缺件、撞名，
   // 只讓它掉；必掛的、組裝點自己加的外掛掉了，換成跟第一次同一種 `StartupError`。兩次合起來印一段到伺服器日誌，
   // 只印這一次，在開始聽之前。
-  // **錨定估算的帳（#702）**：一台 server 一本，下面每條 thread 的組裝都傳同一本，借錨才跨得過 thread。
-  // 型錄上宣告逐位切詞的模型（#1102）按位數估，其餘照 o200k。
+  // **錨定估算的帳**：一台 server 一本，下面每條 thread 的組裝都傳同一本，借錨才跨得過 thread。
+  // 型錄上宣告逐位切詞的模型按位數估，其餘照 o200k。
   const tokenAnchorBook = new TokenAnchorBook({
     singleDigitModels: singleDigitModelIds(liveModel.models),
   });
@@ -1224,12 +1219,12 @@ async function startServer(
   const historyShadow = createHistoryShadowTally((outcome) => {
     historyShadowLogger.debug(`${outcome.kind}：${outcome.detail ?? ''}`);
   });
-  // **組 agent 經 Cordis 樹上的相容層**（#1401）：根在試組之前才建，前面每一個錯誤的時刻與字都不變；每條 thread 用同一份服務。
+  // **組 agent 經 Cordis 樹上的相容層**：根在試組之前才建，前面每一個錯誤的時刻與字都不變；每條 thread 用同一份服務。
   const assembly = await root.boot('serve', {
     plugins,
     ...(options.cwd !== undefined && { cwd: options.cwd }),
   });
-  // `skill.list` 在每條 thread 的閉包裡讀它（#1574）：`root` 是 `let`，進閉包就失去收窄。
+  // `skill.list` 在每條 thread 的閉包裡讀它：`root` 是 `let`，進閉包就失去收窄。
   const tree = root.tree;
   const trial = await assembly
     .create(
@@ -1242,7 +1237,7 @@ async function startServer(
         threadTitleLlm,
         optionalEntries,
       },
-      // per-thread 的對話行程與前台，試組都不在這一個行程裡自己連 MCP server（#3000、#3031）；對話行程也不等還沒接上的宿主：用試組專用的門面，見 `mcp-trial-host-bridge.ts`。
+      // per-thread 的對話行程與前台，試組都不在這一個行程裡自己連 MCP server；對話行程也不等還沒接上的宿主：用試組專用的門面，見 `mcp-trial-host-bridge.ts`。
       // 前台不組 thread，連線只在對話行程向宿主 `open`。
       {
         session: {
@@ -1269,19 +1264,19 @@ async function startServer(
   )) {
     warn(line);
   }
-  // **試組掉了的列帶進每條 thread 的組裝，直接算沒掛**（卡上第 6 項）：不再重試、不再每條各印一次。
-  // 每條 thread 重讀清單（#1405）：那一列的設定一改，
+  // **試組掉了的列帶進每條 thread 的組裝，直接算沒掛**：不重試、不每條各印一次。
+  // 每條 thread 重讀清單：那一列的設定一改，
   // 下一條 thread 重新試它；沒改就照樣標成 `disabled: true`，跟讀清單那一次設定驗不過的列同一個做法。
   const trialDropped = new Set(trial.dropped.map(({ entry }) => entry));
-  // **每條 thread 組裝時重讀清單**（#1405）：同一個函式、同一組參數，新 thread 看得到 home 層改過的列與組裝期設定。
-  // 起動期讀一次的列照舊到重啟才生效，重讀時看到值變了就記「已儲存，待重啟」；這份名單就是上面 `startupSetting`／
+  // **每條 thread 組裝時重讀清單**：同一個函式、同一組參數，新 thread 看得到 home 層改過的列與組裝期設定。
+  // 起動期讀一次的列到重啟才生效，重讀時看到值變了就記「已儲存，待重啟」；這份名單就是上面 `startupSetting`／
   // `startupEntryMounted` 讀的那幾列。規則與偏離登記見 `thread-plugin-list.ts`。
   //
-  // **已儲存 vs 執行中的對照寫成 home 底下一份 JSON 檔**（#1406）：啟動時一次、之後每次重讀一次。不開 wire 路由——
+  // **已儲存 vs 執行中的對照寫成 home 底下一份 JSON 檔**：啟動時一次、之後每次重讀一次。不開 wire 路由——
   // 還沒有管理員身分，`/threads` 底下每個登入的人都看得到。檔裡不帶設定值也不帶 drop 原文，理由與偏離登記見
   // `plugin-snapshot.ts`；路徑與讀法見 `docs/operations.md`。
   const snapshotWriter = createPluginSnapshotWriter({ path: pluginSnapshotPath(env), log, warn });
-  // **活著的設定版本的版本字串用 `config-hash-key.json` 那把鍵**（#1442 Q2 (a)），跟會話日誌 header 的 `configHash` 同一把：
+  // **活著的設定版本的版本字串用 `config-hash-key.json` 那把鍵**，跟會話日誌 header 的 `configHash` 同一把：
   // 設定值不進檔，改了又改回來是同一版。**落盤關掉就不取**（同 `headerMetadataOf`：關掉落盤的啟動不該在 home 底下建鍵檔），
   // 鍵讀不到或落在工作區底下也只講一次、不帶 `live`；快照其餘照舊。
   const liveVersionKey =
@@ -1327,7 +1322,7 @@ async function startServer(
       liveVersions: { sign: (signature: string) => hmacHashOf(signature, liveVersionKey) },
     }),
   });
-  // per-thread 的前台（#2341）：thread 組在對話行程裡，綁著哪幾列由 `front-plugins.ts` 問來、綁進這張表，快照照樣列。
+  // per-thread 的前台：thread 組在對話行程裡，綁著哪幾列由 `front-plugins.ts` 問來、綁進這張表，快照照樣列。
   options.front?.plugins.bindWith((threadId, bindings) =>
     threadPluginList.bindElsewhere(threadId, bindings),
   );
@@ -1343,8 +1338,8 @@ async function startServer(
   ]);
   // 遙測的答案也在這一次定下來，印在下面啟動那幾行裡：每條 thread 掛的是同一份清單，答案每條都一樣。
   const telemetrySharing = trial.telemetrySharing;
-  // 對話行程不建（#2338）：登入只在前台，它用入口驗過目錄的那一支；也就不讀瀏覽器會話密鑰。
-  // 身分對應表（#1827 D231）：有嵌入方就要有，檔不在、權限過寬、不合規都起不來。只在前台讀：換票與嵌入 cookie 都只在前台。
+  // 對話行程不建：登入只在前台，它用入口驗過目錄的那一支；也就不讀瀏覽器會話密鑰。
+  // 身分對應表：有嵌入方就要有，檔不在、權限過寬、不合規都起不來。只在前台讀：換票與嵌入 cookie 都只在前台。
   // 換票、兌換、驗嵌入 cookie 都查它。
   const embedIdentitiesFile = join(resolveHarnessHome(env), EMBED_IDENTITIES_FILE);
   const embedIdentityTable =
@@ -1355,7 +1350,7 @@ async function startServer(
           embedLoginConfig.embedders.map(({ id }) => id),
           { warn },
         );
-  // 嵌入 cookie（#2370）只在有嵌入方時驗，只認設定裡還在的嵌入方、表上還在的對應：拿掉嵌入方重啟之後，或從表上拿掉一個人之後，
+  // 嵌入 cookie只在有嵌入方時驗，只認設定裡還在的嵌入方、表上還在的對應：拿掉嵌入方重啟之後，或從表上拿掉一個人之後，
   // 還沒到期的嵌入 cookie 也一起失效。
   let embedCookies: EmbedSessionCookies | undefined;
   const listening: ServeListening =
@@ -1378,7 +1373,7 @@ async function startServer(
       : { kind: 'conversation', mode: options.conversation };
   const auth: WireAuth =
     listening.kind === 'front' ? frontAuth(listening.auth, embedCookies) : listening.mode.auth;
-  // 指標的 bearer token（#1535）：只有打開指標才讀或建，**在開始聽之前**——權限過寬、內容認不得就讓 serve 起不來，不覆寫，同上面那把瀏覽器密鑰。
+  // 指標的 bearer token：只有打開指標才讀或建，**在開始聽之前**——權限過寬、內容認不得就讓 serve 起不來，不覆寫，同上面那把瀏覽器密鑰。
   const metricsTokenFile = join(resolveHarnessHome(env), METRICS_TOKEN_FILE);
   const metricsEnabled = opsConfig.metrics.enabled && options.conversation === undefined;
   // 對話行程不出指標，回合失敗推給前台計數（`front-turn-failures.ts`）；前台的指標關著就不留。
@@ -1389,7 +1384,7 @@ async function startServer(
   const metricsToken = metricsEnabled
     ? await loadOrCreateMetricsToken(opsConfig.metrics.tokenFile ?? metricsTokenFile)
     : undefined;
-  // 嵌入方的服務憑證與換票稽核（#2370）：只在前台、而且有嵌入方才讀，**在開始聽之前**——權限過寬、內容認不得就起不來，同指標的 token。
+  // 嵌入方的服務憑證與換票稽核：只在前台、而且有嵌入方才讀，**在開始聽之前**——權限過寬、內容認不得就起不來，同指標的 token。
   const embedCredentialFiles =
     options.conversation === undefined
       ? embedLoginConfig.embedders.map((embedder) => ({
@@ -1418,7 +1413,7 @@ async function startServer(
   let embedAudit: EmbedAudit | undefined;
   let embedRoutes: { readonly login: EmbedLogin; readonly session: EmbedSession } | undefined;
   const webDist = options.webDist ?? resolveWebDist();
-  // 釘選與封存兩個集合（#633）：home 底下一個檔，**啟動時就讀**——壞檔（版本、格式、權限）讓 serve 起不來，不覆寫，
+  // 釘選與封存兩個集合：home 底下一個檔，**啟動時就讀**——壞檔（版本、格式、權限）讓 serve 起不來，不覆寫，
   // 跟上面那把瀏覽器密鑰同一個處置。沒落盤時不開：釘選一條重啟就消失的 thread 沒有意義，見下面 `createWireHandler` 的註解。
   // 對話行程（per-thread）只讀、跟著前台寫的檔走：寫的只有前台一個，封存閘門要在前台寫完的下一次問就生效。
   const threadOrganization =
@@ -1427,8 +1422,8 @@ async function startServer(
       : options.conversation === undefined
         ? await ThreadOrganization.open(resolveHarnessHome(env))
         : await ThreadOrganization.follow(resolveHarnessHome(env), warn);
-  // 上傳的檔案存在 harness home 底下、會話日誌之外（#732）。只解析路徑，第一次上傳才建目錄。
-  // home 以上的祖先開不了、略過那一層 fsync 時，講在伺服器日誌（#1528 Q1 (b)）。
+  // 上傳的檔案存在 harness home 底下、會話日誌之外。只解析路徑，第一次上傳才建目錄。
+  // home 以上的祖先開不了、略過那一層 fsync 時，講在伺服器日誌。
   const attachmentStore = new AttachmentStore(attachmentsRootOf(resolveHarnessHome(env)), {
     warn,
     imageCompressionConcurrency: attachmentImages.imageCompressionConcurrency,
@@ -1440,10 +1435,9 @@ async function startServer(
       ? undefined
       : createCompositionApprovalJudge(openApprovalLink(), warn);
 
-  // **會話根按目錄分，一個專案一格**
-  // （[#251](https://github.com/DemianLi/nexus-agent/issues/251) 拍板的第 3 件）。一條
+  // **會話根按目錄分，一個專案一格**。一條
   // thread 一個檔落在那一格裡，檔名就是 thread id，所以重開 server 之後同一條 thread 找得
-  // 回自己那一份。CLI 那條仍然每次開一個 run 目錄：它的 root 固定叫 `cli`，放在固定的
+  // 回自己那一份。CLI 那條每次開一個 run 目錄：它的 root 固定叫 `cli`，放在固定的
   // 地方會每次都撞；serve 的 root 是 thread id，本來就全域唯一。subagent 那幾份的 id 是
   // `<thread>/<LangGraph task id>`，而 task id 由當下那顆 checkpoint 的 id 算出來
   // （`uuid5(…, checkpoint.id)`，checkpoint id 是帶時間與亂數的 `uuid6`），跨行程不會重複。
@@ -1464,7 +1458,7 @@ async function startServer(
     localSessionStore === undefined || sessionLogLink === undefined
       ? localSessionStore
       : createCompositionSessionStore(localSessionStore, sessionLogLink);
-  // 會話列表讀記憶體裡的索引（#725）。這個行程寫過的（上面那一行）、刪除與復原（`touchingIndex`）、per-thread 對話行程有動靜的
+  // 會話列表讀記憶體裡的索引。這個行程寫過的（上面那一行）、刪除與復原（`touchingIndex`）、per-thread 對話行程有動靜的
   // 與轉送過去的（下面前台的 `ThreadFeed` 與 `onForwarded`）都標起來，下一次列表先重讀；其餘靠背景重掃。
   const threadIndex =
     sessionStore === undefined
@@ -1486,9 +1480,9 @@ async function startServer(
         });
   // 對話行程（per-thread）不先建：列表由前台回，它只在真的被問到時才建。
   if (options.conversation === undefined) threadIndex?.warm();
-  // 落盤確認（#1606）讀回比對用的 store：樹上 `session-durability` 那一列在讀清單時依清單掛上，做法在被呼叫當下才讀它。
+  // 落盤確認讀回比對用的 store：樹上 `session-durability` 那一列在讀清單時依清單掛上，做法在被呼叫當下才讀它。
   if (sessionStore !== undefined) root.tree.bindDurableStore(sessionStore);
-  // **每條新 thread 的私有可寫根與唯讀共用區**（#1775）。「thread（連同它的 header）→ 放在哪裡」整台一份：新 thread 在基底底下配一個目錄，
+  // **每條新 thread 的私有可寫根與唯讀共用區**。「thread（連同它的 header）→ 放在哪裡」整台一份：新 thread 在基底底下配一個目錄，
   // 續接照 header 分類（`thread-roots.ts` 檔頭有表）。測試接縫 `workspaceRootOf` 給了就換成固定的那一支（沒有私有根，續接守衛逐字比）。
   const sharedWorkspaceRoot = resolveWorkspaceRoot(invocation.workspace, cwd);
   const threadRootsBase = resolveThreadRootsBase(env);
@@ -1510,7 +1504,7 @@ async function startServer(
     };
     await warnMemorySources(trial.memorySources);
     root.tree.onKernelMemorySource = (path) => void warnMemorySources([path]);
-    // 落盤關掉（#612）：沒有 header、不能續接、沒有會話鑰匙，新 thread 的可寫根是記憶體，`--workspace` 照樣唯讀掛成共用區（PM 裁決 (f)，偏離 2 的延伸）。
+    // 落盤關掉：沒有 header、不能續接、沒有會話鑰匙，新 thread 的可寫根是記憶體，`--workspace` 照樣唯讀掛成共用區（偏離 2 的延伸）。
     // **照實講**，不靜靜收下：`--sandbox` 在這個組合下一個位元組都影響不到（可寫根不在磁碟上，共用區固定唯讀），所以直接拒絕（同 `parseSandboxMode`
     // 沒配 `--workspace` 的理由）；其餘不適用的（`present`、`@` 列檔、改動摘要、`/permission` 的檔案政策）跟沒給 `--workspace` 一樣，在這一行講明。
     if (sessionStore === undefined) {
@@ -1537,7 +1531,7 @@ async function startServer(
               ? undefined
               : (threadId) => `${sessionStore.directory}\0${threadId}`,
         });
-  // 崩潰留在私有根的原子寫入暫存（#2198）：只有私有根這條路才有，續接時排一次背景掃描。
+  // 崩潰留在私有根的原子寫入暫存：只有私有根這條路才有，續接時排一次背景掃描。
   const orphanStaging =
     options.workspaceRootOf === undefined &&
     sharedWorkspaceRoot !== undefined &&
@@ -1548,8 +1542,8 @@ async function startServer(
           warn,
         })
       : undefined;
-  // **新建的 header 帶建置版本、插件清單與設定雜湊**（#1025）：鍵與建置版本是 server 的性質，起動期讀一次；清單與雜湊
-  // 是那條 thread 組裝時重讀的那一份（#1405），跟 `--dump-config` 同源。落盤關掉就不算。
+  // **新建的 header 帶建置版本、插件清單與設定雜湊**：鍵與建置版本是 server 的性質，起動期讀一次；清單與雜湊
+  // 是那條 thread 組裝時重讀的那一份，跟 `--dump-config` 同源。落盤關掉就不算。
   const headerMetadataOf =
     sessionStore === undefined
       ? undefined
@@ -1569,7 +1563,7 @@ async function startServer(
           cwd,
           openAt: threadSearchConfig.openAt,
           ...(sessionStore !== undefined && { store: sessionStore }),
-          // 活的 thread 讀記憶體（#1599）：表在下面建的 handler 手上，搜尋只經 handler 進來，叫到時它一定在了（同 `OpsMetrics` 那一支）。
+          // 活的 thread 讀記憶體：表在下面建的 handler 手上，搜尋只經 handler 進來，叫到時它一定在了（同 `OpsMetrics` 那一支）。
           liveThreads: () => handler.liveThreads(),
           ...(options.front !== undefined && {
             beforeList: flushLiveThreadsOverSocket(
@@ -1597,7 +1591,7 @@ async function startServer(
           liveEvents: (sessionId) => handler.liveSessionEvents(sessionId),
         });
 
-  // 閒置逐出（#1484）：沒有 `sessionStore` 就是沒落盤，撤掉的 thread 回不來，所以一律不逐出；設成 0 是管理者關掉逐出（#1619）。
+  // 閒置逐出：沒有 `sessionStore` 就是沒落盤，撤掉的 thread 回不來，所以一律不逐出；設成 0 是管理者關掉逐出。
   // 兩種都不把 T 傳下去——handler 收到 0 會把每條閒著的 thread 在下一次掃描就撤掉。
   // 下面啟動那一段會講是哪一種。
   const idleEvictMs =
@@ -1607,7 +1601,7 @@ async function startServer(
 
   /**
    * 冷讀一條會話的 header（`open(id, 'read')`：不拿租約、不寫檔）；**只吞「找不到」**（回 `undefined`），其他讀不了的原樣拋，
-   * 不吞成別的意思。子代理會話閘（#1544）的兩個入口（`createAgent` 的第一道、`run.cancel` 的檢查）與嵌入連線的 `storedAccess`（#2367、#2370）共用。
+   * 不吞成別的意思。子代理會話閘的兩個入口（`createAgent` 的第一道、`run.cancel` 的檢查）與嵌入連線的 `storedAccess` 共用。
    */
   const coldSessionHeader = async (threadId: string): Promise<StoredSessionHeader | undefined> => {
     if (sessionStore === undefined) return undefined;
@@ -1620,7 +1614,7 @@ async function startServer(
   };
 
   /**
-   * 這一版讀不懂的日誌（{@link SessionFormatUnsupportedError}）：原始檔在哪裡記進伺服器日誌，錯原樣往外拋（#1559 N0646）。
+   * 這一版讀不懂的日誌（{@link SessionFormatUnsupportedError}）：原始檔在哪裡記進伺服器日誌，錯原樣往外拋。
    * **路徑只到這裡**：錯誤訊息不帶路徑，這一行是管理者找得到原始檔的地方。
    */
   const noteRefusedLog =
@@ -1634,9 +1628,9 @@ async function startServer(
       throw error;
     };
 
-  // serve 自己的 `close()` 開始了沒：`/readyz` 在 server 關掉之前就要回 503（#1535）。
+  // serve 自己的 `close()` 開始了沒：`/readyz` 在 server 關掉之前就要回 503。
   let closing = false;
-  // 只列 serve 自己寫進去的地方（#2195）；`--session-log`、工具結果暫存根可以不在 home 底下，算在 home 這一區。
+  // 只列 serve 自己寫進去的地方；`--session-log`、工具結果暫存根可以不在 home 底下，算在 home 這一區。
   // `--workspace` 不列：對新 thread 是唯讀共用區，它滿了或在唯讀檔案系統上都不影響寫入，列了可能一直 503；舊 thread 仍寫它，撞滿時只有工具與輪次的失敗看得到。
   const storageProbe = new StorageProbe({
     areas: {
@@ -1649,7 +1643,7 @@ async function startServer(
     },
     warn,
   });
-  // 指標的計數與取樣（#1535）：只有打開才建（關著的時候不起事件圈取樣、不計數）。thread 數與上限抓取當下才現算。
+  // 指標的計數與取樣：只有打開才建（關著的時候不起事件圈取樣、不計數）。thread 數與上限抓取當下才現算。
   // per-thread 的前台手上沒有 thread：thread 數是監督行程講過還活著的對話行程（重起的前台由監督行程重送 `up` 補齊），
   // 撤到一半的前台看不到，記 0。回合失敗由對話行程推過來（`front-turn-failures.ts`）。
   const front = options.front;
@@ -1675,19 +1669,19 @@ async function startServer(
           recheck: (headers: Headers) => streamCookies.recheckOpenStream(headers),
           audit: () => embedAudit,
         };
-  // per-thread 的前台（#2341）：全域下行照下行那一列的上限建，由 `FrontFeed` 把每個對話行程的線接進來。
+  // per-thread 的前台：全域下行照下行那一列的上限建，由 `FrontFeed` 把每個對話行程的線接進來。
   const frontThreadFeed =
     options.front === undefined
       ? undefined
       : new ThreadFeed({
           maxQueuedBytes: downlink.maxQueuedBytes,
           warn,
-          // 寫日誌的是對話行程，這個行程的存放處看不到；它們講的每一件都讓列表下一次重讀那一條（#725）。
+          // 寫日誌的是對話行程，這個行程的存放處看不到；它們講的每一件都讓列表下一次重讀那一條。
           onActivity: (threadId) => threadIndex?.touch(threadId),
         });
   if (frontThreadFeed !== undefined) options.front?.feed.connect(frontThreadFeed);
   const handler = createWireHandler({
-    // 刪除會話的閘門（#2957）：刪除中或已刪的不組起來、不觀察。
+    // 刪除會話的閘門：刪除中或已刪的不組起來、不觀察。
     deletionGate:
       threadDeletions === undefined
         ? undefined
@@ -1695,16 +1689,16 @@ async function startServer(
             hiddenReason: (threadId) => threadDeletions.hiddenReason(projectKey(cwd), threadId),
             hiddenIds: () => threadDeletions.hiddenThreadIds(projectKey(cwd)),
           },
-    // 刪除、復原與已刪除清單（#2957）：綁本專案格，協定層不認得 projectKey。
+    // 刪除、復原與已刪除清單：綁本專案格，協定層不認得 projectKey。
     threadDeletion:
       threadDeletions === undefined
         ? undefined
         : touchingIndex(threadDeletionPortFor(threadDeletions, projectKey(cwd)), threadIndex),
     auth,
     trustedHosts: invocation.trustedHosts,
-    // 已開的嵌入版下行每秒重驗、記 stream／access（#2489）。稽核檔在下面的 try 裡才打開，所以用時才取。
+    // 已開的嵌入版下行每秒重驗、記 stream／access。稽核檔在下面的 try 裡才打開，所以用時才取。
     ...(embedStreamGuard !== undefined && { embedStreams: embedStreamGuard }),
-    // 附件儲存（#732）：上傳路徑存進這裡；每條 thread 的 agent 另外掛一條唯讀路由給模型讀（見下面 `attachments`）。
+    // 附件儲存：上傳路徑存進這裡；每條 thread 的 agent 另外掛一條唯讀路由給模型讀（見下面 `attachments`）。
     attachments: attachmentStore,
     deliverableLimits,
     toolTextLimits,
@@ -1714,7 +1708,7 @@ async function startServer(
     ...(turnClock !== undefined && { turnClock }),
     maxThreads: threadCapacity.maxThreads,
     ...(invocation.agentLoop !== undefined && { agentLoop: invocation.agentLoop }),
-    // 閒置逐出（#1484，保險絲第 1 級）：**只有落盤開著、而且不是 0 才傳**。沒有落盤的日誌只在記憶體裡，撤掉就沒了；啟動時
+    // 閒置逐出（保險絲第 1 級）：**只有落盤開著、而且不是 0 才傳**。沒有落盤的日誌只在記憶體裡，撤掉就沒了；啟動時
     // 印一行講是哪一種（下面「thread 上限」那一段）。撤完重寫 `plugin-snapshot.json`：放掉 live 綁定只動記憶體，檔要這裡補。
     ...(idleEvictMs === undefined || options.conversation !== undefined
       ? {}
@@ -1722,7 +1716,7 @@ async function startServer(
           idleEvictMs,
           onThreadEvicted: () => threadPluginList.republishSnapshot(),
         }),
-    // 前台（#2341）：手上沒有 thread。封存問的「還有什麼在跑」與停、全域下行、列表的在跑，都從那條的對話行程來（`front-wire.ts`、`front-feed.ts`）。
+    // 前台：手上沒有 thread。封存問的「還有什麼在跑」與停、全域下行、列表的在跑，都從那條的對話行程來（`front-wire.ts`、`front-feed.ts`）。
     ...(options.front !== undefined && {
       threadActivityElsewhere: threadActivityOverSocket(
         options.front.supervisor,
@@ -1731,7 +1725,7 @@ async function startServer(
       ...(frontThreadFeed !== undefined && { threadFeed: frontThreadFeed }),
       runningElsewhere: (threadId: string) => options.front?.feed.running(threadId),
     }),
-    // 對話行程（#2338）：只認綁著的那一條；逐出由監督行程決定，上面那格不傳。快照歸前台寫，綁著哪幾列由前台來問（#2341）。
+    // 對話行程：只認綁著的那一條；逐出由監督行程決定，上面那格不傳。快照歸前台寫，綁著哪幾列由前台來問。
     ...(options.conversation !== undefined && {
       reportEmbedRefusals: true,
       frontClosing: forwardedFromClosingFront,
@@ -1742,23 +1736,23 @@ async function startServer(
     }),
     // 哪些事走它見 `WireHandlerOptions.warn`。
     warn,
-    // 閒置逐出把一條 thread 撤出記憶體是正常狀態（#1534）：info，門檻調到 warn 的主機不為它出一行。
+    // 閒置逐出把一條 thread 撤出記憶體是正常狀態：info，門檻調到 warn 的主機不為它出一行。
     info: log,
-    // 一輪失敗（含背景子代理）在伺服器日誌記一行 warn（#1536）：thread、run、日誌第幾筆、失敗碼、供應商請求編號；不含失敗訊息本文。
+    // 一輪失敗（含背景子代理）在伺服器日誌記一行 warn：thread、run、日誌第幾筆、失敗碼、供應商請求編號；不含失敗訊息本文。
     // JSON 模式同樣的格另外成鍵。**接線紅燈從 `runServe` 起量**（`turn-failed-log-wiring.test.ts`），拿掉這一行就沒有那一行日誌。
     onTurnFailed: (report) => {
-      // 指標的回合失敗計數（#1535）：跟下面那一行日誌共用同一個回呼，不各插一行。指標關著（`opsMetrics` 缺席）就什麼都不做。
+      // 指標的回合失敗計數：跟下面那一行日誌共用同一個回呼，不各插一行。指標關著（`opsMetrics` 缺席）就什麼都不做。
       opsMetrics?.recordTurnFailure(report.code);
       turnFailureOutbox?.record(report.code);
       serverLogOut.serveWith(turnFailedFields(report)).warn(turnFailedMessage(report));
     },
-    // **冷讀那一格**（#302）：讀的是續接那條路寫進去的同一格，只列切得過去的——`cwd` 就是續接時
-    // `assertSameCwd` 比的那一個。落盤關掉（#612）就整個不給，列表那時講「列不出來」而不是「沒有」。
+    // **冷讀那一格**：讀的是續接那條路寫進去的同一格，只列切得過去的——`cwd` 就是續接時
+    // `assertSameCwd` 比的那一個。落盤關掉就整個不給，列表那時講「列不出來」而不是「沒有」。
     ...(sessionStore === undefined
       ? {}
       : {
           listThreads: (signal: AbortSignal) => threadIndex!.list(signal),
-          // 冷讀一條 thread（#1580 分叉的來源）：中斷的那一輪在記憶體補平（`readColdSession`，#1598），可見規則同列表（`isListedThread`）。
+          // 冷讀一條 thread（分叉的來源）：中斷的那一輪在記憶體補平（`readColdSession`），可見規則同列表（`isListedThread`）。
           // 只有「找不到」是 `undefined`；壞檔、版本太新照拋。
           readStoredThread: async (threadId: string) => {
             try {
@@ -1769,10 +1763,10 @@ async function startServer(
               throw error;
             }
           },
-          // 背景子代理自己的落盤日誌（#871）：唯讀冷讀，規則見 `readStoredSubagentSession`。
+          // 背景子代理自己的落盤日誌：唯讀冷讀，規則見 `readStoredSubagentSession`。
           readSubagentSession: (threadId: string, runId: string) =>
             readStoredSubagentSession(sessionStore, threadId, runId),
-          // 釘選與封存的存放處，與它的存在檢查（#633）：只讀 header 一份，不掃整個目錄；可見規則同列表（`isListedThread`），
+          // 釘選與封存的存放處，與它的存在檢查：只讀 header 一份，不掃整個目錄；可見規則同列表（`isListedThread`），
           // **能釘的一定列得出來**。只有「找不到」是 `false`；壞檔、版本太新照拋——壞掉的磁碟不是「沒有這條」。
           ...(threadOrganization !== undefined && {
             threadOrganization,
@@ -1787,27 +1781,27 @@ async function startServer(
             },
           }),
         }),
-    // `@` 引用別的會話的候選（#713）：冷讀整個會話根，跨專案。落盤關掉就不給，路由那時回 `available: false`。
+    // `@` 引用別的會話的候選：冷讀整個會話根，跨專案。落盤關掉就不給，路由那時回 `available: false`。
     ...(sessionReferenceCandidates !== undefined && {
       listSessionReferences: (threadId: string, query: string, signal: AbortSignal) =>
         sessionReferenceCandidates.list(threadId, query, signal),
-      // 被 `@` 的會話怎麼讀回來（#713）：同一份索引，pump 領走那句話時用。
+      // 被 `@` 的會話怎麼讀回來：同一份索引，pump 領走那句話時用。
       sessionReferenceReader: sessionReferenceCandidates,
     }),
-    // 每則訊息最多引用幾條、每條多大（#1573 N0862）；預算跟著每條 thread 下一步會走的模型，見 `createWireHandler`。
+    // 每則訊息最多引用幾條、每條多大；預算跟著每條 thread 下一步會走的模型，見 `createWireHandler`。
     sessionReferenceSettings: sessionReference,
-    // 按內容搜（#631）。沒掛那一列就不給，handler 那時一律回「沒掛」。
+    // 按內容搜。沒掛那一列就不給，handler 那時一律回「沒掛」。
     ...(threadSearch !== undefined && {
       searchThreads: (query: unknown, signal: AbortSignal) => threadSearch.search(query, signal),
     }),
-    // 落盤的子代理會話（#1544）：`run.cancel` 不經 `createAgent`，靠這個問。
+    // 落盤的子代理會話：`run.cancel` 不經 `createAgent`，靠這個問。
     ...(sessionStore !== undefined && {
       isSubagentSession: async (threadId: string) => {
         const header = await coldSessionHeader(threadId);
         return header !== undefined && isSubagentSessionHeader(header);
       },
     }),
-    // 嵌入連線碰到還沒載進記憶體的 thread 時問這一支（#2367、#2370）：只冷讀 header。讀不了的照拋，handler 回跟獨立頁面一樣的碼（#2385）。
+    // 嵌入連線碰到還沒載進記憶體的 thread 時問這一支：只冷讀 header。讀不了的照拋，handler 回跟獨立頁面一樣的碼。
     storedAccess: async (threadId: string) => {
       const header = await coldSessionHeader(threadId).catch(noteRefusedLog(threadId));
       if (header === undefined) return undefined;
@@ -1824,11 +1818,11 @@ async function startServer(
       requested?: ThreadProfile,
       requestedOwner?: EmbedThreadOwner,
     ) => {
-      // **子代理的會話不是 thread**（#1544；判準見 core 的 `isSubagentSessionHeader`，分叉不算，#1579）。
+      // **子代理的會話不是 thread**（判準見 core 的 `isSubagentSessionHeader`，分叉不算）。
       // **必須在 `resumeThread` 之前、而且只冷讀 header**（`open(…, 'read')`，不拿租約、不寫檔）：續接會先拿寫租約、再把當掉那一輪的
-      // 收尾寫回檔上（#721），放在它之後的話，日誌在被拒絕之前就已經被改了。「找不到」往下走（新 thread）；其他讀不了的
+      // 收尾寫回檔上，放在它之後的話，日誌在被拒絕之前就已經被改了。「找不到」往下走（新 thread）；其他讀不了的
       // （header 壞了、權限）`coldSessionHeader` 自己就拋，這條 thread 建不起來、下一次請求重試——不吞成「不是子代理」放行。
-      // 分叉出來的子 thread（#1580）id 是剛產生的，磁碟上沒有它，兩道都不必問。
+      // 分叉出來的子 threadid 是剛產生的，磁碟上沒有它，兩道都不必問。
       if (sessionStore !== undefined && fork === undefined) {
         const header = await coldSessionHeader(threadId).catch(noteRefusedLog(threadId));
         if (header !== undefined && isSubagentSessionHeader(header)) {
@@ -1842,7 +1836,7 @@ async function startServer(
         sessionStore === undefined || fork !== undefined
           ? undefined
           : await resumeThread(sessionStore, threadId).catch(noteRefusedLog(threadId));
-      // **這條 thread 從哪一份日誌長出來**：續接的是磁碟上那一份，分叉的是記憶體裡的 seed（#1580）。下面從日誌推的每一樣（目錄守衛、
+      // **這條 thread 從哪一份日誌長出來**：續接的是磁碟上那一份，分叉的是記憶體裡的 seed。下面從日誌推的每一樣（目錄守衛、
       // 可寫根、沙箱模式、核准政策、模型選擇、對話重播、交付的錨）都讀這一份，所以分叉出來的子 thread 第一次組裝與重啟後續接走同一套規則。
       // 分叉的 header 是給 placer 與守衛看的：根照抄來源（`thread-roots.ts` 那張表的「分叉的子 thread」那一列），`cwd` 也是來源的。
       // 真正落盤的 header 由落盤接線建（下面的 `rootLineage`）。
@@ -1865,7 +1859,7 @@ async function startServer(
               events: fork.seed,
             }
           : resumed;
-      // **設定檔綁在 thread 上**（#2367）：落盤過的照 header，分叉的照來源，只有新的才看這一次是誰開的。
+      // **設定檔綁在 thread 上**：落盤過的照 header，分叉的照來源，只有新的才看這一次是誰開的。
       const sourceHeader = fork !== undefined ? fork.sourceHeader : history?.header;
       const profile: ThreadProfile =
         sourceHeader !== undefined
@@ -1873,7 +1867,7 @@ async function startServer(
             ? 'embed'
             : 'full'
           : (requested ?? 'full');
-      // **擁有者也綁在 thread 上**（#2370）：落盤過的照 header；分叉的不抄（只有主機擁有者分叉得了），新的記開它的嵌入身分。
+      // **擁有者也綁在 thread 上**：落盤過的照 header；分叉的不抄（只有主機擁有者分叉得了），新的記開它的嵌入身分。
       const createdOwner =
         sourceHeader === undefined && profile === 'embed' ? requestedOwner : undefined;
       const owner =
@@ -1889,27 +1883,26 @@ async function startServer(
         await resumed?.stored.close();
       };
       // 核准政策：**這裡維持預設的「有人在」**。CLI 與 eval 關掉它是因為那兩個
-      // 入口收不了核准決定，而 web 這端真的按得下去（[#79](https://github.com/DemianLi/nexus-agent/pull/79)
-      // 的核准迴圈，`serve.test.ts` 的「核准那份清單」整條走過一遍）。關掉它會把一個
-      // 做得出來的功能關掉（[#113](https://github.com/DemianLi/nexus-agent/issues/113)）。
+      // 入口收不了核准決定，而 web 這端真的按得下去（核准迴圈，`serve.test.ts` 的「核准那份清單」
+      // 整條走過一遍）。關掉它會把一個做得出來的功能關掉。
       let built: Awaited<ReturnType<NexusAssembly['create']>>;
       let threadList: Awaited<ReturnType<typeof threadPluginList.read>>;
       // 組裝失敗時 catch 要用這一份清單換算掉了的列（`threadList` 在 catch 裡還沒有保證已賦值）。
       let assembledFrom: typeof threadList | undefined;
       try {
         // 冷讀與續接之間檔案被換掉的窄縫：接回來的那份再核一次。
-        // **撞上這道縫時，日誌在被拒絕之前已經被動過**：`resumeThread` 已拿了寫租約、把當掉那一輪的補結寫回檔上（#721）；
+        // **撞上這道縫時，日誌在被拒絕之前已經被動過**：`resumeThread` 已拿了寫租約、把當掉那一輪的補結寫回檔上；
         // 這一道只保證不往下組裝、不開出一條 thread，並由下面的 catch 放掉租約。要日誌一個位元組都不動只有第一道（冷讀）做得到。
         if (resumed !== undefined && isSubagentSessionHeader(resumed.header)) {
           throw new SubagentSessionError(threadId);
         }
-        // 讀不起來、必掛的列掉了：只有這一條建不起來，伺服器照常，下一條再讀一次（#1405 Q1）。
+        // 讀不起來、必掛的列掉了：只有這一條建不起來，伺服器照常，下一條再讀一次。
         threadList = await threadPluginList.read();
         assembledFrom = threadList;
         if (history !== undefined) assertSameCwd('serve', threadId, history.header, cwd);
-        // **這條 thread 的可寫根只在這裡取一次**（#1774、#1775）：「thread（連同 header）→ 放在哪裡」回來的值**同時**交給組裝點與下面的續接分類，兩邊不會分岔。
+        // **這條 thread 的可寫根只在這裡取一次**：「thread（連同 header）→ 放在哪裡」回來的值**同時**交給組裝點與下面的續接分類，兩邊不會分岔。
         // 新 thread 在這裡配私有根；續接照 header 分類（header 的根是這一次的 `--workspace`、沒記、或在基底底下就照用，其餘拋 `ResumeWorkspaceConflictError`），
-        // 順序與理由逐字同 CLI 的 `--resume`：目錄先認，這一道在沙箱那一道之前（#504）。
+        // 順序與理由逐字同 CLI 的 `--resume`：目錄先認，這一道在沙箱那一道之前。
         const placement = await placeThread({
           entry: 'serve',
           threadId,
@@ -1934,7 +1927,7 @@ async function startServer(
               `接回來的模式一個位元組都影響不到。`,
           );
         }
-        // 核准政策同樣從日誌來（#437），續接就給滿（日誌沒記的照 `ask`，見 `approvalPolicyOnResume`）。
+        // 核准政策同樣從日誌來，續接就給滿（日誌沒記的照 `ask`，見 `approvalPolicyOnResume`）。
         const resumedApprovalPolicy =
           history === undefined ? undefined : approvalPolicyOnResume(history.events);
         const effective = {
@@ -1942,12 +1935,12 @@ async function startServer(
           ...(resumedSandbox !== undefined && { sandbox: resumedSandbox }),
           ...(resumedApprovalPolicy !== undefined && { approvalPolicy: resumedApprovalPolicy }),
         };
-        // 子代理選模型的政策（#875）：沒有歷史的新會話從設定取樣一次，有歷史的只讀日誌那一份。
+        // 子代理選模型的政策：沒有歷史的新會話從設定取樣一次，有歷史的只讀日誌那一份。
         const modelSelectionPolicy = modelSelectionPolicyFor({
           resumedEvents: history?.events,
           setting: modelSelection,
         });
-        // 分叉來的（第一次組裝或重啟後續接都一樣）：前綴裡的預覽指著祖先目錄裡的檔，讀取沿祖先找（#1580 Q1 (a)，`fork-stash.ts`）。
+        // 分叉來的（第一次組裝或重啟後續接都一樣）：前綴裡的預覽指著祖先目錄裡的檔，讀取沿祖先找（`fork-stash.ts`）。
         const inheritedStash =
           sessionStore !== undefined && history?.header.isSeeded === true
             ? {
@@ -1968,18 +1961,18 @@ async function startServer(
         built = await assembly.create(
           {
             ...effective,
-            // 這條 thread 的可寫根（#1774）：入口**明著交**，連 `undefined`（沒有圍堵）也交——鍵在就不退回 `--workspace`（#1775）。
+            // 這條 thread 的可寫根：入口**明著交**，連 `undefined`（沒有圍堵）也交——鍵在就不退回 `--workspace`。
             workspaceRoot: threadWorkspaceRoot,
-            // 有私有可寫根時，`--workspace` 退成唯讀共用區（#1775）；舊 thread、沒有圍堵不給。
+            // 有私有可寫根時，`--workspace` 退成唯讀共用區；舊 thread、沒有圍堵不給。
             ...(placement.sharedRoot !== undefined && {
               sharedWorkspaceRoot: placement.sharedRoot,
             }),
-            // 舊 thread 的可寫根就是新 thread 讀的共用區（#1960）。
+            // 舊 thread 的可寫根就是新 thread 讀的共用區。
             ...(placement.rootIsShared === true && { rootIsShared: true }),
-            // 插話（#710）：只有 serve 有，見 `createCliAgent` 那一格。
+            // 插話：只有 serve 有，見 `createCliAgent` 那一格。
             stepInbox: true,
             ...(modelSelectionPolicy !== undefined && { modelSelectionPolicy }),
-            // 背景續行（#841）：只有 serve 有可以叫醒的一輪，見 `createCliAgent` 那一格。
+            // 背景續行：只有 serve 有可以叫醒的一輪，見 `createCliAgent` 那一格。
             ...(profile === 'embed' && {
               profile,
               hostTools: {
@@ -1991,7 +1984,7 @@ async function startServer(
               backgroundSubagents.backgroundMode === 'continuable' && {
                 backgroundSubagents: {
                   maxActive: backgroundSubagents.maxActiveSubagents,
-                  // 重啟之前派出的背景子代理，收到話才接回來（#1271）；落盤關掉（#612）就沒有東西可接。
+                  // 重啟之前派出的背景子代理，收到話才接回來；落盤關掉就沒有東西可接。
                   ...(sessionStore !== undefined && { cold: createColdChildStore(sessionStore) }),
                 },
               }),
@@ -2001,7 +1994,7 @@ async function startServer(
             threadTitle,
             threadTitleLlm,
             optionalEntries: threadList.optionalEntries,
-            // 附件（#732）：模型讀上傳檔案的唯讀路由；儲存是這台 server 一份，每條 thread 的 agent 各掛一條路由。
+            // 附件：模型讀上傳檔案的唯讀路由；儲存是這台 server 一份，每條 thread 的 agent 各掛一條路由。
             attachments: attachmentStore,
             // 會話鑰匙：這台 server 的專案日誌目錄加 thread id——重開之後同一條 thread 回到同一個目錄
             // （`resumeThread` 用的也是這兩個）。沒有會話日誌就不能續接，暫存維持記憶體。
@@ -2019,7 +2012,7 @@ async function startServer(
           },
           {
             plugins: threadList.plugins,
-            // 帳是這台 server 的，不是這條 thread 的：第二條 thread 的第一次借第一條的（#702）。
+            // 帳是這台 server 的，不是這條 thread 的：第二條 thread 的第一次借第一條的。
             session: {
               tokenAnchorBook,
               mcpPool,
@@ -2032,9 +2025,9 @@ async function startServer(
           },
         );
       } catch (error) {
-        // 這一條組裝時必掛的列掉了：這條 thread 建不起來之前，先把那一筆記進紀錄（#1414；等鎖上限 2 秒）。
+        // 這一條組裝時必掛的列掉了：這條 thread 建不起來之前，先把那一筆記進紀錄（等鎖上限 2 秒）。
         if (error instanceof AssemblyDropError && assembledFrom !== undefined) {
-          // 「新掉」同重讀那一支的判斷（#1423）：上一次組裝或重讀還掛著、這一次掉了。
+          // 「新掉」同重讀那一支的判斷：上一次組裝或重讀還掛著、這一次掉了。
           const fresh = threadPluginList.noteAssemblyFailure(error.dropped);
           failureRecorder.note(
             failedRowsOf(assemblyDropsOf(assembledFrom.loaded, error.dropped), fresh),
@@ -2050,7 +2043,7 @@ async function startServer(
         failedRowsOf(assemblyDropsOf(threadList.loaded, built.dropped), newlyDropped),
         'thread-assembly',
       );
-      // **啟動時沒掉、這一條組裝時才掉的列**（卡上第 6 項，例如跟這條 thread 的工作區有關的 `apply`）：同一套規則，
+      // **啟動時沒掉、這一條組裝時才掉的列**（例如跟這條 thread 的工作區有關的 `apply`）：同一套規則，
       // 只作用在這一條——可少掛的在這條 thread 裡不掛、伺服器日誌記一筆；不能少掛的已經在上面讓這條 thread 建不起來。
       for (const drop of assemblyDropsOf(threadList.loaded, built.dropped)) {
         warn(`[組裝] thread "${threadId}" 這一條沒掛上：${describeDrop(drop)}`);
@@ -2059,24 +2052,24 @@ async function startServer(
       for (const line of describeWarnings(threadList.loaded, built.warnings)) {
         warn(`[組裝] thread "${threadId}" 警告：${line}`);
       }
-      // 續接時日誌記的檔案政策比權限表裡每一組都寬，接上日誌時會被收回預設組（#1621）：伺服器日誌留一行，部署方看得出為什麼這條對話的權限變了。
+      // 續接時日誌記的檔案政策比權限表裡每一組都寬，接上日誌時會被收回預設組：伺服器日誌留一行，部署方看得出為什麼這條對話的權限變了。
       if (built.permissionNarrowed !== undefined) {
         warn(
           `[權限] thread "${threadId}" ${describePermissionNarrowing(built.permissionNarrowed)}`,
         );
       }
-      // 冷復活的背景子代理叫醒時，委派快照比權限表裡每一組都寬就收回預設組（#1739）：叫醒發生在組裝之後，所以是訂閱；每個子代理一個行程只留一行。
+      // 冷復活的背景子代理叫醒時，委派快照比權限表裡每一組都寬就收回預設組：叫醒發生在組裝之後，所以是訂閱；每個子代理一個行程只留一行。
       built.onDelegationNarrowed((event) => {
-        // 權限被收回：一律 warn（與上面 thread 層的 `[權限]` 同一條規則，PM 定），門檻調到 warn 的共用主機看得到。
+        // 權限被收回：一律 warn（與上面 thread 層的 `[權限]` 同一條規則），門檻調到 warn 的共用主機看得到。
         warn(`[權限] thread "${threadId}" ${describeDelegationNarrowing(event)}`);
       });
-      // 組裝之後這條 thread 的外掛執行期交出的話（例如 MCP 掉線重連的進度，#1099）同樣逐條記；組裝收掉時註冊表一起沒了。
+      // 組裝之後這條 thread 的外掛執行期交出的話（例如 MCP 掉線重連的進度）同樣逐條記；組裝收掉時註冊表一起沒了。
       built.onWarning((warning) => {
         for (const line of describeWarnings(threadList.loaded, [warning])) {
           warn(`[外掛] thread "${threadId}"：${line}`);
         }
       });
-      // **對話從日誌推回模型**（#306），同 CLI 的 `--resume`，在這條 thread 的第一輪之前。灌不進去就讓它
+      // **對話從日誌推回模型**，同 CLI 的 `--resume`，在這條 thread 的第一輪之前。灌不進去就讓它
       // 起不來（理由見 `conversation-restore.ts`）：剛建好的 agent 與續接那把租約都要收掉，下一次請求才重試得了。
       if (history !== undefined) {
         try {
@@ -2092,7 +2085,7 @@ async function startServer(
           throw error;
         }
       }
-      // **組裝與續接都成功了才綁**（#1442）：這條 thread 握著的那一份宣告，進「活著的設定版本」那張表。只綁 root thread id，
+      // **組裝與續接都成功了才綁**：這條 thread 握著的那一份宣告，進「活著的設定版本」那張表。只綁 root thread id，
       // 子代理沿用這一份清單。放掉只動記憶體（下面 `dispose`）：關機時整批拆掉，不各自寫一次快照。
       const releaseLiveVersions = await threadPluginList.bindThread(
         threadId,
@@ -2121,42 +2114,40 @@ async function startServer(
       return {
         agent,
         stepInbox,
-        // 外溢存檔服務（#1553 N0948）：引用別的會話被截斷時全文存這裡。沒開會話日誌就沒有暫存，缺席。
+        // 外溢存檔服務：引用別的會話被截斷時全文存這裡。沒開會話日誌就沒有暫存，缺席。
         ...(spillStore !== undefined && { spillStore }),
-        // 宿主頁工具的插槽（#2374）：只有嵌入版有，pump 開一輪時寫進那一輪的宣告。
+        // 宿主頁工具的插槽：只有嵌入版有，pump 開一輪時寫進那一輪的宣告。
         ...(hostTools !== undefined && { hostTools }),
-        // **`createCliAgent` 一直都回著這個註冊點，這條路以前把它丟掉了。**
-        // 撿起來就是 web 那端打得到 `/plan` 的全部
-        // （[#123](https://github.com/DemianLi/nexus-agent/issues/123)）；發派面本身在
+        // 斜線命令的註冊點：web 那端打得到 `/plan` 全靠它；發派面本身在
         // `wire-handler.ts` 的 `threadFor`，一條 thread 一個執行器。
         commands,
-        // 插件投影（#1026）：pump 即時折、歷史路由折同一份清單。
+        // 插件投影：pump 即時折、歷史路由折同一份清單。
         projections,
-        // 評分與評語（#278）：沒掛 plugin 的組裝就缺席，那時三個回饋 method 回 `not_supported`。
+        // 評分與評語：沒掛 plugin 的組裝就缺席，那時三個回饋 method 回 `not_supported`。
         ...(feedback !== undefined && { feedback }),
-        // 每一輪的改動摘要（#443）：沒給 `--workspace` 就缺席，兩條 `changes` 路由一律 404。
+        // 每一輪的改動摘要：沒給 `--workspace` 就缺席，兩條 `changes` 路由一律 404。
         ...(workspaceChanges !== undefined && { workspaceChanges }),
-        // 權限組合的目錄（#437）：沒圍堵就缺席，`permission.catalog` 回 `not_supported`。
+        // 權限組合的目錄：沒圍堵就缺席，`permission.catalog` 回 `not_supported`。
         ...(permissionPresets !== undefined && { permissionPresets }),
-        // 可點名的子代理（#328 第 2 項）：`subagent.list` 與 `run.start` 的 `mention` 驗證讀這一份。嵌入版沒有，缺席。
+        // 可點名的子代理：`subagent.list` 與 `run.start` 的 `mention` 驗證讀這一份。嵌入版沒有，缺席。
         ...(subagentKinds !== undefined && { subagentKinds }),
-        // 點名提示照 root 手上的委派工具組字（#2649）。
+        // 點名提示照 root 手上的委派工具組字。
         ...(delegationTool !== undefined && { delegationTool }),
         profile,
         ...(owner !== undefined && { owner }),
-        // `/名字` 叫得出的技能（#1574 N0929）：來源、backend 與「有沒有磁碟根」都讀這條 thread 的 fs 把手（#1919），在 `skill.list` 打進來的當下。
+        // `/名字` 叫得出的技能：來源、backend 與「有沒有磁碟根」都讀這條 thread 的 fs 把手，在 `skill.list` 打進來的當下。
         skillCatalog: createSkillCatalog({
           fs: () => tree.threadSessions.fsForThread(threadId),
           warn: (message) => warn(`[技能] thread "${threadId}" ${message}`),
         }),
-        // 每會話模型選擇（#723）：沒帶 `--live` 就缺席，`model.catalog`／`model.select` 回 `not_supported`。
+        // 每會話模型選擇：沒帶 `--live` 就缺席，`model.catalog`／`model.select` 回 `not_supported`。
         ...(threadModelSelection !== undefined && { modelSelection: threadModelSelection }),
-        // 交付讀檔方法的錨（#452）：沒給 `--workspace` 就缺席，兩支方法一律 no-anchor。
-        // **這個值由 `createCliAgent` 算、從這裡原樣轉交**，呼叫端不再寫一次 `resolve(cwd, ...)`。
+        // 交付讀檔方法的錨：沒給 `--workspace` 就缺席，兩支方法一律 no-anchor。
+        // **這個值由 `createCliAgent` 算、從這裡原樣轉交**，呼叫端不另算 `resolve(cwd, ...)`。
         ...(workspaceRoot !== undefined && { workspaceRoot }),
-        // 續接線**以下**那些交付的錨（#519）：**來自磁碟上那份 header，不是這一次的
+        // 續接線**以下**那些交付的錨：**來自磁碟上那份 header，不是這一次的
         // `--workspace`**。沒續接、或那份 header 沒記那一格（13 以前的日誌都沒有，而且續接
-        // 不回填）就整個不給，那時線以下的每一顆照舊 404——判準是那一格在不在，不是
+        // 不回填）就整個不給，那時線以下的每一顆一律 404——判準是那一格在不在，不是
         // `header.version`，理由見 `wire-handler.ts` 的 `locateAt`。
         ...(history?.header.workspaceRoot !== undefined && {
           resumedWorkspaceRoot: history.header.workspaceRoot,
@@ -2170,13 +2161,13 @@ async function startServer(
         },
         ...(history !== undefined && { rootSeed: history.events }),
         attachSessions,
-        // LLM 標題（#650）：沒帶 `--live` 或那一列關掉就缺席，只剩退回標題。
+        // LLM 標題：沒帶 `--live` 或那一列關掉就缺席，只剩退回標題。
         ...(attachTitle !== undefined && { attachTitle }),
         // **落盤的答案不在 `createCliAgent` 的回傳值裡**，它來自呼叫方式而不是 plugin
         // 清單，所以在這個閉包裡接（見 `wire-handler.ts` 的 `attachPersistence`）。
         // **旗標決定給不給，不是給一個關著的**：`goalDriver` 缺席就是「這條 thread 不
         // 自己排輪次」，同 `attachPersistence` 用缺席表達「沒開落盤」的規矩。
-        // 人改目標的把手（`goal.pause`，#1516）：**不看 `--no-goal-driver`**，暫停是 goal 服務自己的事，不經排程器。
+        // 人改目標的把手（`goal.pause`）：**不看 `--no-goal-driver`**，暫停是 goal 服務自己的事，不經排程器。
         ...(goals !== undefined && {
           goalControl: (log: () => SessionLog) => {
             const port = goalDriverPort(
@@ -2191,28 +2182,28 @@ async function startServer(
         ...(invocation.goalDriver
           ? {
               // **`goals` 是這一條 thread 自己那一次組裝的**：`createCliAgent` 每條
-              // thread 各跑一次（`:341`），所以兩條 thread 的目標從此分得開（#459）。
-              // 轉進 `waitForChildren` 的那一層是具名的 `serveGoalDriver`，有自己的測試（#1575 W4）。
+              // thread 各跑一次，所以兩條 thread 的目標分得開。
+              // 轉進 `waitForChildren` 的那一層是具名的 `serveGoalDriver`，有自己的測試。
               goalDriver: serveGoalDriver(goals, warn, goalRoundCap),
             }
           : {}),
-        // 落盤關掉（#612）就不給：日誌只在註冊表的記憶體裡，同 CLI 那一支。
+        // 落盤關掉就不給：日誌只在註冊表的記憶體裡，同 CLI 那一支。
         ...(sessionStore === undefined
           ? {}
           : {
               attachPersistence: (sessions: SessionRegistry) => {
                 const persistence = attachSessionPersistence(sessions, sessionStore, {
                   cwd,
-                  // 這條 thread 實際掛的那一份清單（#1405），不是啟動那一份。
+                  // 這條 thread 實際掛的那一份清單，不是啟動那一份。
                   ...(headerMetadataOf !== undefined && {
                     buildMetadata: headerMetadataOf(threadList.loaded.entries),
                   }),
-                  // 模型型錄 id 只進 root（#1025）；假模型不是型錄裡的一筆，不寫。
+                  // 模型型錄 id 只進 root；假模型不是型錄裡的一筆，不寫。
                   ...(invocation.live && { rootModelEntryId: liveModel.modelId }),
                   // 批次窗口：起動期解出來的那一份（`runServe` 頂上那一行），一台伺服器一個節奏。
                   // 組合模式的窗口在組合行程那一側，這裡一有事件就送。
                   windowMs: sessionLogLink === undefined ? persistenceWindow.windowMs : 0,
-                  // 錨（#504）：同 CLI，取的是這一次組裝真的用的那一個（上面從 `built`
+                  // 錨：同 CLI，取的是這一次組裝真的用的那一個（上面從 `built`
                   // destructure 出來的）。沒給 `--workspace` 就不寫那一格。
                   ...(workspaceRoot !== undefined && { workspaceRoot }),
                   // 續接：root 那一份往原檔續寫，只寫還沒存的後綴（第一筆就是 `session/end-seed`）。
@@ -2220,11 +2211,11 @@ async function startServer(
                     resumedRoot: {
                       stored: resumed.stored,
                       storedCount: SessionLogOffset(resumed.events.length),
-                      // 讀回來的 header 交給 `rootHeader()`：搜尋拿它跟盤上那份比（#1599）。
+                      // 讀回來的 header 交給 `rootHeader()`：搜尋拿它跟盤上那份比。
                       header: resumed.header,
                     },
                   }),
-                  // 分叉（#1580）：新建的 header 標來源與 `isSeeded`。seed 不另外寫：協調器沒有已存筆數，第一次 flush 把整份寫出去。
+                  // 分叉：新建的 header 標來源與 `isSeeded`。seed 不另外寫：協調器沒有已存筆數，第一次 flush 把整份寫出去。
                   ...(fork !== undefined && {
                     rootLineage: { parentSession: fork.sourceHeader.id, isSeeded: true },
                   }),
@@ -2306,7 +2297,7 @@ async function startServer(
         : createFrontWireHandler({
             local: handler,
             ...options.front,
-            // 轉送拿到回應時對話行程已經寫完（改名、分叉）：列表下一次重讀那一條（#725）。
+            // 轉送拿到回應時對話行程已經寫完（改名、分叉）：列表下一次重讀那一條。
             onForwarded: (threadId) => {
               options.front?.plugins.touched(threadId);
               threadIndex?.touch(threadId);
@@ -2333,7 +2324,7 @@ async function startServer(
         : { handler, socketPath: listening.mode.socketPath }),
       ...(invocation.compression !== undefined && { compression: invocation.compression }),
       // 一個請求處理失敗（畸形的網址、讀檔錯誤）：記進伺服器日誌、回 400，行程照跑。見 `wire-server.ts`。
-      // 方法與 pathname 一起記（#1536）：管理者才對得回是哪一個請求；pathname 不含 query，權杖不進日誌。
+      // 方法與 pathname 一起記：管理者才對得回是哪一個請求；pathname 不含 query，權杖不進日誌。
       warn: (error, request) => {
         warn(`[請求] ${request.method} ${request.path} 處理失敗，回 400：${error.message}`);
       },
@@ -2341,7 +2332,7 @@ async function startServer(
       heartbeatIntervalMs: downlink.heartbeatIntervalMs,
       muxCompression: downlink.webSocketCompression,
       warnDisconnect: warn,
-      // 請求計數（#1535）：回完每個請求算一次，面按路徑分（跟路由同一份判斷）。
+      // 請求計數：回完每個請求算一次，面按路徑分（跟路由同一份判斷）。
       ...(opsMetrics !== undefined && {
         onResponse: ({ path, status }: { path: string; status: number }) =>
           opsMetrics.recordRequest(surfaceOf(path), status),
@@ -2357,13 +2348,13 @@ async function startServer(
     }
     server = started;
   } catch (error) {
-    // 啟動失敗的收尾：先保住原本的錯（收尾的錯記進伺服器日誌，不蓋掉它），`threadSearch` 照樣收（#1511）。
+    // 啟動失敗的收尾：先保住原本的錯（收尾的錯記進伺服器日誌，不蓋掉它），`threadSearch` 照樣收。
     try {
       await handler.close();
     } catch (closeError: unknown) {
       fail(`[啟動失敗] 收尾也出錯：${errorChain(closeError)}`);
     }
-    // 等已接受的搜尋靜止才關（#1552 N0836）；它不 reject，蓋不掉原本的錯。
+    // 等已接受的搜尋靜止才關；它不 reject，蓋不掉原本的錯。
     await threadSearch?.close();
     await threadIndex?.close();
     try {
@@ -2385,10 +2376,10 @@ async function startServer(
       ? `nexus-agent 在 ${authenticatedUrl}`
       : `nexus-agent 對話行程在 ${listening.mode.socketPath}`,
   );
-  // **起動披露只由前台印**（#2341）：對話行程是同一台主機、同一份設定起的，每個行程各印一份只是把同樣的話重複 N 次。
+  // **起動披露只由前台印**：對話行程是同一台主機、同一份設定起的，每個行程各印一份只是把同樣的話重複 N 次。
   // 對話行程只講它在哪個 socket（上面那一行）。
   const disclose = options.conversation === undefined ? log : (_line: string): void => {};
-  // 印的是這一次真的用的那一個（#545），不是預設值。
+  // 印的是這一次真的用的那一個，不是預設值。
   disclose(`模型：${invocation.live ? liveModel.modelId : '假模型（ScriptedChatModel）'}`);
   disclose(
     `plugin：${
@@ -2403,14 +2394,14 @@ async function startServer(
       ? `網頁：${webDist}`
       : `網頁：${webDist}（還沒 build——先跑 pnpm build，不然開網址只會看到 404）`,
   );
-  // grep 用的是產物內附的 ripgrep（#1502 刀 4）：講出是哪一支。缺了壞了不讓啟動失敗，
+  // grep 用的是產物內附的 ripgrep：講出是哪一支。缺了壞了不讓啟動失敗，
   // 但每一次 grep 都會以 SEARCH_FAILED 失敗、沒有退路——管理者要在啟動這一行就看得到，不必等模型第一次搜尋。
   disclose(formatRipgrepDisclosure(await ripgrepStatus()));
   reportSandboxTo(disclose);
   // 同上：沒有沙箱時 grep、glob 與改動卡的 git 跑不了，別等到模型第一次用它們才知道。
   disclose(await productSandboxStatus());
-  // **披露，不是設定。** 每一條 thread 的對話都會寫上磁碟（#444 起預設就寫），寫去哪裡
-  // 不該要讀文件才知道；清單把落盤關掉（#612）時，講的是「只在記憶體裡」與是哪一列關的。
+  // **披露，不是設定。** 每一條 thread 的對話都會寫上磁碟（預設就寫），寫去哪裡
+  // 不該要讀文件才知道；清單把落盤關掉時，講的是「只在記憶體裡」與是哪一列關的。
   disclose(
     sessionStore === undefined ? SESSION_LOG_OFF_DISCLOSURE : `會話日誌：${sessionStore.directory}`,
   );
@@ -2421,21 +2412,21 @@ async function startServer(
       entry.plugin.name === 'goal' && entry.disabled !== true && !droppedEntries.has(entry),
   );
   disclose(formatGoalDriverDisclosure(invocation.goalDriver, goalRoundCap, 'serve', hasGoals));
-  // 上限講出來（#1476）：一律印數字（#1619 起出廠就有值），管理者從這一行分得出出廠值和自己改過的值。
+  // 上限講出來：一律印數字（出廠就有值），管理者從這一行分得出出廠值和自己改過的值。
   disclose(
     `thread 上限：${String(threadCapacity.maxThreads)}（到了拒收新 thread，${
       idleEvictMs === undefined ? '要重啟 serve 才釋放' : '閒置的 thread 被撤掉才釋放名額'
     }）`,
   );
-  // 轉碼併發講出來（#2033）：讀的是附件儲存手上那一份限流器，不是設定值。
+  // 轉碼併發講出來：讀的是附件儲存手上那一份限流器，不是設定值。
   disclose(`圖片轉碼併發：${String(attachmentStore.compression.concurrency)} 張（超過的排隊）`);
-  // 一輪的時鐘講出來（#1624）：出廠就有值，關掉那一列是管理者明著拿掉的，兩種都印。
+  // 一輪的時鐘講出來：出廠就有值，關掉那一列是管理者明著拿掉的，兩種都印。
   disclose(
     turnClock === undefined
       ? '一輪的時鐘：不限（turn-timeout 那一列關掉了）'
       : `一輪的時鐘：${String(turnClock.timeoutMs)} 毫秒（主對話與背景子代理的每一輪各自起算，到點照停止鍵的路中止）`,
   );
-  // 探針與指標講出來（#1535）：不印 token 本身，只印在哪個檔。
+  // 探針與指標講出來：不印 token 本身，只印在哪個檔。
   disclose(
     `探針：${opsConfig.probes.enabled ? '/livez、/readyz（免登入、只回狀態字）' : '關'}；指標：${
       metricsToken === undefined
@@ -2443,7 +2434,7 @@ async function startServer(
         : `開 /metrics（要 Authorization: Bearer，token 在 ${opsConfig.metrics.tokenFile ?? metricsTokenFile}）`
     }`,
   );
-  // 嵌入換票講出來（#2370）：不印憑證本身，只印在哪個檔。
+  // 嵌入換票講出來：不印憑證本身，只印在哪個檔。
   if (options.conversation === undefined) {
     disclose(
       embedCredentialFiles.length === 0
@@ -2457,13 +2448,13 @@ async function startServer(
           )} 秒；身分對應表 ${embedIdentitiesFile}（${String(embedIdentityTable?.size ?? 0)} 筆）`,
     );
   }
-  // 模型請求並行上限講出來（#1505）：不設就印「不限」。沒連真實供應商（假模型）時閘不會被用到，也照實講出設定值。
+  // 模型請求並行上限講出來：不設就印「不限」。沒連真實供應商（假模型）時閘不會被用到，也照實講出設定值。
   disclose(
     requestGate === undefined
       ? '模型請求並行上限：不限'
       : `模型請求並行上限：${String(requestGate.maxConcurrent)}（整台 serve 共用；名額滿了排隊，等超過 ${String(liveModel.maxWaitMs)} 毫秒以 LOCAL_CAPACITY 失敗、不重試）`,
   );
-  // 閒置逐出講出來（#1484）：一律印一行，三種之一（#1619）。設成 0 先講——那是管理者明著關的，有沒有落盤都一樣不逐出。
+  // 閒置逐出講出來：一律印一行，三種之一。設成 0 先講——那是管理者明著關的，有沒有落盤都一樣不逐出。
   // 沒落盤那一句是中性的：出廠就有 T，沒落盤的部署每次啟動都會印它，不是管理者設錯了什麼。
   disclose(
     threadCapacity.idleEvictAfterMs === 0
@@ -2475,14 +2466,13 @@ async function startServer(
   for (const line of formatTracingDisclosure(readTracingDisclosure(env))) {
     disclose(line);
   }
-  // **遙測披露印在啟動時**（#749），同 CLI 緊接在追蹤那一行後面、分兩行講（理由見 `telemetry-disclosure.ts`）。
-  // 以前印在第一條 thread 組起來時，因為那之前沒有人知道掛了什麼；上面那一次試組之後答案就在了，管理的人起
-  // serve 的那一刻就看得到，不必等第一個人開對話。
+  // **遙測披露印在啟動時**，同 CLI 緊接在追蹤那一行後面、分兩行講（理由見 `telemetry-disclosure.ts`）。
+  // 上面那一次試組之後答案就在了，管理的人起 serve 的那一刻就看得到，不必等第一個人開對話。
   for (const line of formatTelemetryDisclosure(telemetrySharing)) disclose(line);
-  // 主機沒有 spawner（#2197）照舊直接起，起動講一次：這台主機上 serve 被硬殺時，不理 stdin 的 MCP 會留下來。
+  // 主機沒有 spawner 就直接起，起動講一次：這台主機上 serve 被硬殺時，不理 stdin 的 MCP 會留下來。
   const guardNotice = mcpGuardNotice();
   if (guardNotice !== undefined && options.conversation === undefined) warn(guardNotice);
-  // 會話日誌的位元組額度講出來（#2115）：自動算的最晚在這裡算；起動披露之前沒有請求讀過日誌的話，「現在的 RSS」就是
+  // 會話日誌的位元組額度講出來：自動算的最晚在這裡算；起動披露之前沒有請求讀過日誌的話，「現在的 RSS」就是
   // serve 起動完的底。
   // 沒落盤就沒有日誌要讀，不印。
   if (sessionStore !== undefined) {
@@ -2497,10 +2487,10 @@ async function startServer(
           }）`,
     );
   }
-  // 已儲存 vs 執行中的對照（#1406）：寫成功才講，寫不進去的警告已經在上面記過。
+  // 已儲存 vs 執行中的對照：寫成功才講，寫不進去的警告已經在上面記過。
   if (startupSnapshotWritten) log(describeSnapshot(startupSnapshot, pluginSnapshotPath(env)));
 
-  // 記憶體量具（#1490）：放在所有起動披露之後，讓第一行讀數是 serve 全部起來之後的樣子。關著（預設）就一個字都不印、不建計時器。
+  // 記憶體量具：放在所有起動披露之後，讓第一行讀數是 serve 全部起來之後的樣子。關著（預設）就一個字都不印、不建計時器。
   const memoryGauge =
     memoryGaugeConfig.reportIntervalMs === 0
       ? undefined
@@ -2509,7 +2499,7 @@ async function startServer(
           log,
           warn,
           ...(options.memoryGaugeDeps === undefined ? {} : { deps: options.memoryGaugeDeps }),
-          // 用量警告（#1493，保險絲第 0 級）：跟著取樣開關走，取樣關著這一整段不建。
+          // 用量警告（保險絲第 0 級）：跟著取樣開關走，取樣關著這一整段不建。
           onReading: createMemoryPressureWatch({
             thresholdPercent: memoryGaugeConfig.warnAtPercent,
             sources: [memoryUsageSource, heapUsageSource],
@@ -2532,14 +2522,14 @@ async function startServer(
       servedHandler.stopAdmission();
     },
     close: async (options) => {
-      // `/readyz` 在 server 關掉之前就回 503（#1535）：監管程式看到 closing 就別再送新請求。
+      // `/readyz` 在 server 關掉之前就回 503：監管程式看到 closing 就別再送新請求。
       closing = true;
-      // 會開新一輪的命令從這一刻起回 `server_closing`（#1787）：立旗與時間窗之間不留縫，窗裡才不會再收新的一輪、在窗末被切斷。
+      // 會開新一輪的命令從這一刻起回 `server_closing`：立旗與時間窗之間不留縫，窗裡才不會再收新的一輪、在窗末被切斷。
       // 致命例外的收尾（`drain: false`）一樣先停准入。per-thread 的前台停的是包起來的那一支：轉送之前就擋。
       servedHandler.stopAdmission();
-      // **時間窗**（#1777）：立旗之後 listener 要再照常在聽一小段，探針才抓得到 503。`server.close()` 一開頭就 `closeAllConnections()`
+      // **時間窗**：立旗之後 listener 要再照常在聽一小段，探針才抓得到 503。`server.close()` 一開頭就 `closeAllConnections()`
       // （`wire-server.ts`），不留這一段，旗標只在同一個 macrotask 裡亮過，沒有任何請求看得到。**只有 `/readyz` 被抓過才等**：
-      // 沒有監控在看，等了也沒人聽（測試與一次性使用不付這個代價）。時間窗屬於整體 5 秒收尾上限（#599），所以設定上限 2000。
+      // 沒有監控在看，等了也沒人聽（測試與一次性使用不付這個代價）。時間窗屬於整體 5 秒收尾上限，所以設定上限 2000。
       // 致命例外的收尾（`drain: false`）不等：理由見 {@link RunningServe.close}。旗標照立，`/readyz` 照回 503。
       if (
         options?.drain !== false &&
@@ -2549,7 +2539,7 @@ async function startServer(
       ) {
         await new Promise<void>((resolve) => setTimeout(resolve, opsConfig.probes.drainMs));
       }
-      // **每一步各自接住，全部跑完才拋**（#1511）：`servedHandler.close()` 會拒絕（thread 收尾失敗），
+      // **每一步各自接住，全部跑完才拋**：`servedHandler.close()` 會拒絕（thread 收尾失敗），
       // 不能讓它擋住 `threadSearch` 與 `failureRecorder.flush()`。錯誤交給 `serveMain` 印。
       const failures: unknown[] = [];
       const attempt = async (run: () => void | Promise<void>): Promise<void> => {
@@ -2580,7 +2570,7 @@ async function startServer(
   };
 }
 
-/** 收尾逾時、強制結束之前印的那一行（#2231）。 */
+/** 收尾逾時、強制結束之前印的那一行。 */
 function shutdownTimeoutNotice(code: number): string {
   return `serve 收尾逾時（${String(PROCESS_SHUTDOWN_TIMEOUT_MS)} 毫秒）：還有沒排空的，可能有沒寫進會話日誌的（重啟後不在）；以退出碼 ${String(code)} 強制結束`;
 }
@@ -2606,12 +2596,12 @@ export interface ServeProcessLifecycle {
 }
 
 /**
- * 行程層的收尾：**訊號與致命例外共用同一份、記住自己的 dispose**（[#1501](https://github.com/DemianLi/nexus-agent/issues/1501)）。
+ * 行程層的收尾：**訊號與致命例外共用同一份、記住自己的 dispose**。
  *
- * - 訊號（`SIGTERM` 回 0、`SIGINT` 回 130）走 {@link createProcessShutdown}：5 秒上限、收尾中再來一次就當場結束（#599）。
- *   **`close()` 拒絕時兩者都回 1**（[#2196](https://github.com/DemianLi/nexus-agent/issues/2196)）：有東西沒收好（會話日誌沒落盤這類），監管程式要從退出碼看得出來。
+ * - 訊號（`SIGTERM` 回 0、`SIGINT` 回 130）走 {@link createProcessShutdown}：5 秒上限、收尾中再來一次就當場結束。
+ *   **`close()` 拒絕時兩者都回 1**：有東西沒收好（會話日誌沒落盤這類），監管程式要從退出碼看得出來。
  *   逾時與第二次訊號回訊號的碼：那兩條沒有等到 `close()` 的結果。
- *   **逾時多印一行「還有沒排空的」**到標準錯誤與伺服器日誌（[#2231](https://github.com/DemianLi/nexus-agent/issues/2231)）：碼跟正常停止一樣，
+ *   **逾時多印一行「還有沒排空的」**到標準錯誤與伺服器日誌：碼跟正常停止一樣，
  *   監控要靠這一行分出逾時結束。沒有這一行只代表沒有逾時：第二次訊號同樣沒排空，也不印，那是操作的人自己說不等了。
  * - 未處理的 rejection／未捕捉的例外走 {@link installFailLoud}：印一行帶標籤的診斷，最多等 2 秒走**同一份** dispose，
  *   然後以 1 結束。**不讓 serve 存活**：一條 thread 的半套狀態被其他人繼續用，比全部重連更糟。
@@ -2628,7 +2618,7 @@ export function installServeProcessLifecycle(proc: ServeProcess = process): Serv
   let running: RunningServe | undefined;
   let disposal: Promise<void> | undefined;
   let closeFailed = false;
-  // **誰先開始收尾誰決定要不要等 `/readyz` 時間窗**：訊號等（#1777），致命例外不等（#1787）。兩邊仍共用同一顆 promise，
+  // **誰先開始收尾誰決定要不要等 `/readyz` 時間窗**：訊號等，致命例外不等。兩邊仍共用同一顆 promise，
   // 所以訊號先到、致命隨後時，致命路徑也在同一個收尾裡（它自己的 2 秒上限仍在 `installFailLoud`）。
   const disposeWith = (drain: boolean): Promise<void> =>
     (disposal ??= (async () => {
@@ -2643,7 +2633,7 @@ export function installServeProcessLifecycle(proc: ServeProcess = process): Serv
       }
     })());
   // Ctrl-C 要走完 dispose：子行程與檔案控制代碼都掛在那裡。**第二次訊號當場結束**、
-  // 收尾有上限（#599）。所以用 `on` 不用 `once`：`once`
+  // 收尾有上限。所以用 `on` 不用 `once`：`once`
   // 用掉之後第二次落回預設動作，是同一個結果但不是政策。
   const shutdown = createProcessShutdown(
     () => disposeWith(true),
@@ -2691,7 +2681,7 @@ export function installServeProcessLifecycle(proc: ServeProcess = process): Serv
  */
 export async function serveMain(): Promise<void> {
   const argv = process.argv.slice(2);
-  // `per-thread` 在這裡換成監督行程（#2341），不會回來；排在裝收尾之前，換掉之前這個行程什麼都還沒起。
+  // `per-thread` 在這裡換成監督行程，不會回來；排在裝收尾之前，換掉之前這個行程什麼都還沒起。
   // 旗標壞了不換：交給 `runServe` 報，訊息與退出碼跟 single 一樣。
   let parsed: ServeInvocation | undefined;
   try {

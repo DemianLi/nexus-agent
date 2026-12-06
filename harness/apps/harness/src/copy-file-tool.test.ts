@@ -1,5 +1,5 @@
 /**
- * `copy_file` 的工具本體與註冊（[#2289](https://github.com/DemianLi/nexus-agent/issues/2289)）：模型看到的結果句、已存在時的指引，
+ * `copy_file` 的工具本體與註冊：模型看到的結果句、已存在時的指引，
  * 以及 `tool-fs` 的 `write: false` 連它一起關。backend 層的行為（照位元組、核對、圍堵）在 `contained-backend-copy.test.ts`。
  */
 

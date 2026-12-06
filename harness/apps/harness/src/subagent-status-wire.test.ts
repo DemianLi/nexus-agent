@@ -1,5 +1,5 @@
 /**
- * 背景子代理現況在線上的形狀（[#867](https://github.com/DemianLi/nexus-agent/issues/867)）：真的組裝、真的 wire handler，
+ * 背景子代理現況在線上的形狀：真的組裝、真的 wire handler，
  * 折進 `@nexus/wire` 的折疊器，看畫面拿到什麼。
  *
  * 要釘的四件事：跑著是 `running`、做完是 `idle`；`subagent.send` 叫醒之後又回到 `running`；**重新接上的下行在註冊當下先收到

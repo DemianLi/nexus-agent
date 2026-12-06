@@ -1,6 +1,6 @@
 /**
- * **背景子代理直接走 v3 `streamEvents` 的子行程**（[#738](https://github.com/DemianLi/nexus-agent/issues/738)
- * 第 4 項的對照組）：拿 fold 折出來的子代理規格自己編一張圖（同 `subagent-background-probe.test.ts` 的乙路），
+ * **背景子代理直接走 v3 `streamEvents` 的子行程**（對照組）：拿 fold 折出來的子代理規格自己編一張圖
+ * （同 `subagent-background-probe.test.ts` 的乙路），
  * 直接 `streamEvents(…, { version: 'v3' })`，工具本體拋錯，**不裝** `unhandledRejection` handler，也不經 `ThreadPump`。
  *
  * 由探針在子行程裡跑：直接在 vitest 裡觸發的話，會被 vitest 自己的 unhandled 偵測報成整份測試失敗。

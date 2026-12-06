@@ -1,5 +1,5 @@
 /**
- * 影子比對的兩個分開數的類別，各在一條會產生它的路徑上量（[#2355](https://github.com/DemianLi/nexus-agent/issues/2355)）；同一條路徑再跑一次
+ * 影子比對的兩個分開數的類別，各在一條會產生它的路徑上量；同一條路徑再跑一次
  * `history-source=log`，看送出去的是哪一份。`log-derived-history` 的場景一個都打不到，所以在這裡另外造：
  *
  * - `patch-closer`：一輪在工具開始前失敗，補結寫進了日誌、寫存檔點那一步失敗，下一輪由 `patchToolCallsMiddleware` 補。
@@ -156,7 +156,7 @@ describe('patch-closer', () => {
     const model = new ScriptedChatModel({ turns: [TWO_CALLS, { content: '好。' }] });
     const { pump, outcomes } = await assemble(model, {
       plugins: [PINGS],
-      // `log` 下補懸空呼叫那顆不掛 `beforeAgent`，圖上少一個節點（#2362）：同一個上限能多走一格，要減一格才仍撞在工具那一步之前。
+      // `log` 下補懸空呼叫那顆不掛 `beforeAgent`，圖上少一個節點：同一個上限能多走一格，要減一格才仍撞在工具那一步之前。
       recursionLimit: FAILS_BEFORE_TOOLS - 1,
       wrapAgent: noUpdateState,
       source: 'log',

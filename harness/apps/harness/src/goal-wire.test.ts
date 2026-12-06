@@ -1,6 +1,5 @@
 /**
- * **目標目前的樣子，即時看得到，重新整理之後也一樣**——[#897](https://github.com/DemianLi/nexus-agent/issues/897)
- * 的 harness 那一半。
+ * **目標目前的樣子，即時看得到，重新整理之後也一樣**：這裡驗 harness 那一半。
  *
  * 真的圖、真的 goal 域、真的 pump，模型是腳本。只送持久的那一半（activation 不在，理由見
  * `@nexus/wire` 的 `goal.ts`）：

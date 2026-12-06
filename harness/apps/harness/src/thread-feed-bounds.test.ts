@@ -20,7 +20,7 @@ import { createWireHandler } from './wire-handler.js';
 const { track } = useCleanup();
 
 /**
- * 全域下行每條線的位元組上限（[#1504](https://github.com/DemianLi/nexus-agent/issues/1504) 驗收 5，`ThreadFeed` 這一邊）。
+ * 全域下行每條線的位元組上限（`ThreadFeed` 這一邊）。
  * pump 用一顆只有 feed 看得到的那幾個成員的假的，活動由測試直接餵。
  */
 

@@ -1,5 +1,5 @@
 /**
- * 前台的轉送與嵌入版的兩道檢查（#2341）。對話行程換成 Unix socket 上的假 HTTP 伺服器、監督行程換成記憶體裡的控制通道，
+ * 前台的轉送與嵌入版的兩道檢查。對話行程換成 Unix socket 上的假 HTTP 伺服器、監督行程換成記憶體裡的控制通道，
  * 轉送器與 `createFrontWireHandler` 是真的：`per-thread.integration.test.ts` 在沒有監督行程執行檔的機器上跳過，這一支照樣跑。
  */
 

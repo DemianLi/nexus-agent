@@ -1,5 +1,5 @@
 /**
- * `path-permissions.ts` 照抄的比對，拿基座**真的工具層**當對照（[#2260](https://github.com/DemianLi/nexus-agent/issues/2260)）：
+ * `path-permissions.ts` 照抄的比對，拿基座**真的工具層**當對照：
  * 同一份規則、同一條路徑，`createFilesystemMiddleware({ permissions })` 的 `read_file`／`write_file`／`delete` 回的拒絕句，
  * 要跟這裡算出來的逐字相同（基座多一個 `Error: ` 開頭）；基座放行的，這裡也放行。
  *

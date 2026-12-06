@@ -1,5 +1,5 @@
 /**
- * 全機模型請求並行閘的**接線**（[#1505](https://github.com/DemianLi/nexus-agent/issues/1505)）：閘本體與掛閘的模型類別各有自己的測試
+ * 全機模型請求並行閘的**接線**：閘本體與掛閘的模型類別各有自己的測試
  * （`request-gate.test.ts`、`gated-chat-openai.test.ts`），那些測試自己把閘傳進去，**拿掉組裝那一行不會紅**。這裡從 `runServe --live` 起量，
  * 對手方是本機假端點：它記每個請求是哪顆模型、是不是標題，並照測試的意思扣住不回。
  *
@@ -207,7 +207,7 @@ async function patchFor(
       `      - ${B}`,
     );
   }
-  // 數的是端點收到的請求；`time-context`（#1625）不相干，關掉。
+  // 數的是端點收到的請求；`time-context`不相干，關掉。
   await writeFile(path, lines.join('\n') + '\n' + TIME_CONTEXT_OFF_PATCH_ROWS, 'utf8');
   return path;
 }

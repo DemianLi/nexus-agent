@@ -1,5 +1,5 @@
 /**
- * 清掉崩潰留在私有根的原子寫入暫存（[#2198](https://github.com/DemianLi/nexus-agent/issues/2198)）。
+ * 清掉崩潰留在私有根的原子寫入暫存。
  *
  * `writeFileAtomic` 的暫存目錄建在目標旁邊，正常路徑都會收掉，只有 `kill -9` 這類崩潰會留下
  * `.<basename>.<pid>.<uuid>.tmpdir`。模型列得到它，它也佔著空間。這裡在一條 thread 續接時，背景掃一次它自己的私有根。
@@ -171,7 +171,6 @@ async function sweepRoot(
  * 在 `owner` 上放出暫放區的起動清理，回傳續接時用的掃描器。
  *
  * @param owner - 擁有這些掃描的收尾擁有者（single 模式是 serve 的 Cordis 根，組合模式是宿主自己的收尾清單）。
- * @param options - 見 {@link OrphanStagingSweeperOptions}。
  */
 export function launchOrphanStagingSweeper(
   owner: ShutdownOwner,

@@ -1,5 +1,5 @@
 /**
- * `ThreadPump` 的 `onTurnFailed` 回呼（[#1536](https://github.com/DemianLi/nexus-agent/issues/1536)）：失敗輪回報一次，
+ * `ThreadPump` 的 `onTurnFailed` 回呼：失敗輪回報一次，
  * `seq` 指向會話日誌裡那筆 `turn/failed`，請求編號從錯誤上的標頭來；回呼拋錯不改變這一輪的收尾；成功的輪不回報。
  *
  * 一個直接拋錯的假 agent 就夠——分類走真的 `classifyTurnFailure`。從 `runServe` 起量的接線在

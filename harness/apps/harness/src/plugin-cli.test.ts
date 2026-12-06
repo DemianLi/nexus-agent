@@ -1,6 +1,5 @@
 /**
- * 主機端寫入口的命令列（[#1412](https://github.com/DemianLi/nexus-agent/issues/1412)）：加 4–7，驗收表 D 的非零結束；
- * [#1414](https://github.com/DemianLi/nexus-agent/issues/1414) 的驗收 A（告訴人記了哪一筆）與 B。
+ * 主機端寫入口的命令列：輸出、命令參數不收設定值、輸出不印設定值，以及驗不過時非零結束、告訴人記了哪一筆。
  */
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';

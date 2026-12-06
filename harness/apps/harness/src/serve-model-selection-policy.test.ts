@@ -1,5 +1,5 @@
 /**
- * 子代理選模型的政策走過產品路徑（[#875](https://github.com/DemianLi/nexus-agent/issues/875)）：真的 `runServe`、真的落盤，
+ * 子代理選模型的政策走過產品路徑：真的 `runServe`、真的落盤，
  * 看 root 日誌上有沒有 `subagent/model-selection-policy`。
  *
  * 要釘的：新會話在設定打開時取樣一次、而且在第一輪開始之前；續接只讀日誌，不重寫也不看現在的設定（關掉了仍在、

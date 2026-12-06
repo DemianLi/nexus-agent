@@ -20,9 +20,8 @@
  * 的規矩：秘密與外部端點不進程式碼、不留 fallback。沒設就是 `disabled` 模式，一個
  * SDK 狀態都不建。
  *
- * 它是一顆 plugin，不是一份清單（[#455](https://github.com/DemianLi/nexus-agent/issues/455)）：
- * 旁邊那份 patch 檔把它 `insert` 到出貨清單上。echo 本來就在出貨清單裡，所以這裡不再自己
- * 列一份。
+ * 它是一顆 plugin，不是一份清單：
+ * 旁邊那份 patch 檔把它 `insert` 到出貨清單上。echo 本來就在出貨清單裡，所以這裡不另列一份。
  */
 
 import type { NexusPlugin } from '@nexus/core';

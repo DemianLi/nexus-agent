@@ -1,7 +1,7 @@
 /**
- * 按內容搜尋以前的 thread（[#631](https://github.com/DemianLi/nexus-agent/issues/631)）。行為與偏離見 `thread-search.ts` 的檔頭。
+ * 按內容搜尋以前的 thread。行為與偏離見 `thread-search.ts` 的檔頭。
  *
- * 日誌由 `SessionLog` 產生、照 JSONL 後端的檔名寫下去，不經 serve，讀經過後端的 `list`／`open(id, 'read')`（#665）：
+ * 日誌由 `SessionLog` 產生、照 JSONL 後端的檔名寫下去，不經 serve，讀經過後端的 `list`／`open(id, 'read')`：
  * 這一檔問的是「讀出來搜不搜得到、排得對不對」。
  * 線上的形狀與產品路徑在 `serve-thread-search.test.ts`。
  */

@@ -1,5 +1,5 @@
 /**
- * 會話標題的退回規則與寫法（[#647](https://github.com/DemianLi/nexus-agent/issues/647)）。
+ * 會話標題的退回規則與寫法。
  *
  * 產品路徑上誰在什麼時刻寫、線上送出什麼，在 `session-title-wire.test.ts`；列表怎麼讀在 `session-list.test.ts`。
  */

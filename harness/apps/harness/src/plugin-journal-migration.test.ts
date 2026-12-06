@@ -1,6 +1,5 @@
 /**
- * 第一次啟動時把 home 的 `cordis.patch.yml` 遷進變更紀錄（[#1412](https://github.com/DemianLi/nexus-agent/issues/1412)
- * Q2、加 1、加 3、加 8，與 PM 2026-10-13 加的兩條）。驗收表 E。
+ * 第一次啟動時把 home 的 `cordis.patch.yml` 遷進變更紀錄。
  */
 
 import {
@@ -119,7 +118,7 @@ describe('第一次啟動遷移', () => {
     expect(existsSync(path)).toBe(false);
     const [renamed] = migratedFiles(dir);
     expect(renamed).toBeDefined();
-    // 加 8：舊檔裡同樣有秘密，改名時一併設成 0600。
+    // 舊檔裡同樣有秘密，改名時一併設成 0600。
     expect(statSync(join(dir, renamed ?? '')).mode & 0o777).toBe(0o600);
     expect(readFileSync(join(dir, renamed ?? ''), 'utf8')).toBe(body);
     expect(statSync(journalPathOf(dir)).mode & 0o777).toBe(0o600);

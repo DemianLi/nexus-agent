@@ -1,5 +1,5 @@
 /**
- * 受管憑證檔的 `stat` 本身失敗（`ENOENT` 以外，例如 `EACCES`）時，跟讀檔、解析失敗一樣處理（#2667）。
+ * 受管憑證檔的 `stat` 本身失敗（`ENOENT` 以外，例如 `EACCES`）時，跟讀檔、解析失敗一樣處理。
  *
  * 用 mock 造錯，不 chmod 父目錄：以 root 跑時 chmod 造不出 `EACCES`。
  */

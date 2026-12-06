@@ -1,6 +1,5 @@
 /**
- * 子代理的模型歷史在 `history-source=log` 下從它自己的日誌推（[#2751](https://github.com/DemianLi/nexus-agent/issues/2751)，
- * [#2362](https://github.com/DemianLi/nexus-agent/issues/2362)），**真的派前景子代理、兩種 loop 各跑一次**。
+ * 子代理的模型歷史在 `history-source=log` 下從它自己的日誌推，**真的派前景子代理、兩種 loop 各跑一次**。
  *
  * - 逐字相同：同一支腳本在 `state` 與 `log` 下，模型每一輪（root 與子代理）收到的 prompt 在型別、內容、tool_calls、tool_call_id 上相同。
  *   另外與基準比：基準在 `1ef6ca6c`（子代理仍讀 state 的樹）上以 `log` 實跑存下，釘住當時模型每一輪收到的 prompt 與子日誌的事件型別序。
@@ -98,7 +97,7 @@ function project(message: BaseMessage): unknown {
 }
 
 interface Run {
-  /** 每一輪模型收到的 prompt；生摘要的那幾次不算，形狀本來就不同（#2775）。 */
+  /** 每一輪模型收到的 prompt；生摘要的那幾次不算，形狀本來就不同。 */
   readonly prompts: readonly (readonly unknown[])[];
   /** 生摘要的呼叫次數。 */
   readonly summaryCalls: number;
@@ -214,7 +213,7 @@ describe.each(['langgraph', 'native'] as const)('子代理的模型歷史從日�
     expect(viaLog.prompts.length).toBe(5);
     expect(viaLog.prompts).toEqual(viaState.prompts);
     expect(viaLog.subagentEventTypes).toEqual(viaState.subagentEventTypes);
-    // spawn input 是子日誌第一句進模型的話，由 `forCall` 寫（#1159）。
+    // spawn input 是子日誌第一句進模型的話，由 `forCall` 寫。
     expect(viaLog.subagentFirstInputs[0]).toContain('幹活');
 
     const key = `${loop}`;

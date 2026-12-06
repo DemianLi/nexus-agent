@@ -1,6 +1,5 @@
 /**
- * 發版腳本（`harness/scripts/release/`，[#1502](https://github.com/DemianLi/nexus-agent/issues/1502) 刀 2＋3、
- * [#1545](https://github.com/DemianLi/nexus-agent/issues/1545) 的授權檔與 SBOM）的單元紅燈。
+ * 發版腳本（`harness/scripts/release/`，含授權檔與 SBOM）的單元紅燈。
  *
  * 規則在真的 repo 上全綠，不代表它擋得住壞掉的那一刻，所以每一條都用手造的最小產物樹跑「好的不報、壞的報」。
  * 真的 `pnpm deploy` 出來的樹由 CI 的 `packed-install` job 驗（`verify-packed-install.ts`）。
@@ -102,7 +101,7 @@ describe('版號', () => {
     ['0.2.0', '0.2.0'],
     ['0.2.0', 'v0.3.0'],
     ['0.2.0', 'big'],
-    // prerelease 降版：同一個 x.y.z 加 prerelease 比正式版小；rc.2 → rc.1 也是降版（#1657 審查第 2 項）
+    // prerelease 降版：同一個 x.y.z 加 prerelease 比正式版小；rc.2 → rc.1 也是降版
     ['0.0.0', '0.0.0-rc.1'],
     ['0.1.0-rc.2', '0.1.0-rc.1'],
     ['0.1.0-rc.1', '0.1.0-rc.1'],
@@ -257,7 +256,7 @@ describe('sha256', () => {
 });
 
 /**
- * 網頁打包的三顆字型的 OFL 全文（#1713）。刻意寫死、不引 `payload.ts` 的常數：那邊少列一份，這裡的「少一份就紅」要跟著紅。
+ * 網頁打包的三顆字型的 OFL 全文。刻意寫死、不引 `payload.ts` 的常數：那邊少列一份，這裡的「少一份就紅」要跟著紅。
  */
 const FONT_LICENSES = ['Geist-OFL.txt', 'GeistMono-OFL.txt', 'NotoSansTC-OFL.txt'];
 
@@ -307,11 +306,11 @@ function goodTree(root: string): void {
   put('node_modules/.pnpm/@nexus+cordis@file+v/node_modules/@nexus/cordis/lib/index.js', '');
   put('node_modules/.pnpm/@nexus+cordis@file+v/node_modules/@nexus/cordis/src/index.ts', '');
   put('node_modules/.pnpm/zod@4/node_modules/zod/index.js', '');
-  // 內附 ripgrep（#1502 刀 4）：本體加目標平台的平台套件，rg 要有執行權限。
+  // 內附 ripgrep：本體加目標平台的平台套件，rg 要有執行權限。
   put('node_modules/.pnpm/@vscode+ripgrep@1.18.0/node_modules/@vscode/ripgrep/lib/index.js', '');
   put(RG_BINARY, '');
   chmodSync(join(root, RG_BINARY), 0o755);
-  // 沙箱 spawner（#1946）：x64 的 static-pie，連進去的 crate、C 函式庫與標準函式庫各有授權全文。
+  // 沙箱 spawner：x64 的 static-pie，連進去的 crate、C 函式庫與標準函式庫各有授權全文。
   mkdirSync(dirname(join(root, SPAWNER_PATH)), { recursive: true });
   writeFileSync(join(root, SPAWNER_PATH), elf(62));
   chmodSync(join(root, SPAWNER_PATH), 0o755);

@@ -1,5 +1,5 @@
 /**
- * 產品路徑上的釘選與封存（[#633](https://github.com/DemianLi/nexus-agent/issues/633)）：真 `runServe`、真落盤。
+ * 產品路徑上的釘選與封存：真 `runServe`、真落盤。
  *
  * 規則與回應形狀在 [`thread-organization.test.ts`](./thread-organization.test.ts) 與
  * [`thread-organization-wire.test.ts`](./thread-organization-wire.test.ts)；這一檔問的是只有產品路徑上量得到的：

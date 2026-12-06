@@ -14,7 +14,7 @@ import { judgeBeat, MAX_MISSED_HEARTBEATS, SseHeartbeat, startWireServer } from 
 import type { WireServer } from './wire-server.js';
 
 /**
- * 下行串流的背壓、心跳與死線淘汰（[#1504](https://github.com/DemianLi/nexus-agent/issues/1504) 驗收 1–4、7）。
+ * 下行串流的背壓、心跳與死線淘汰。
  *
  * 兩層：真 loopback（`startWireServer` 加一支手搭的 SSE handler，對面是不讀的原始 socket）驗**整條路真的會停、會斷**；
  * 不起 socket 的單元驗**每一拍的裁決**（`judgeBeat`、`SseHeartbeat`），因為 loopback 上哪一拍緩衝是多少不是測試決定得了的。
@@ -200,7 +200,7 @@ describe('背壓不因打開 gzip 而退化（#1570 驗收 5）', () => {
   });
 
   /**
-   * gzip 串流上的 drain listener 拆不掉，原因見 `wire-server.ts` 檔頭與 [#1903](https://github.com/DemianLi/nexus-agent/issues/1903)。
+   * gzip 串流上的 drain listener 拆不掉，原因見 `wire-server.ts` 檔頭。
    * 每顆 frame 都比 gzip 串流的寫入緩衝大，`write()` 幾乎每次回 `false`；抓下 compression 建的那一條串流，數它卡了幾次、每次寫入時
    * 掛著幾個 drain listener。
    */
@@ -492,7 +492,7 @@ describe('SseHeartbeat（假計時器）', () => {
 
   /**
    * 持續背壓下 `writableLength` 每拍取樣都停在同一個值（一顆 frame），「緩衝縮小」不成立，進展只看得到 drain。
-   * drain 在某一拍之前剛來過，之後一個間隔沒有 drain（事件迴圈被佔住、對方晚一拍讀）：不殺，要連兩個間隔都沒有才殺（#2100）。
+   * drain 在某一拍之前剛來過，之後一個間隔沒有 drain（事件迴圈被佔住、對方晚一拍讀）：不殺，要連兩個間隔都沒有才殺。
    */
   it('drain 之後只隔一個間隔沒有進展：不殺；連兩個間隔都沒有才排淘汰', async () => {
     vi.useFakeTimers({ toFake: FAKE_TIMERS });

@@ -1,7 +1,7 @@
 /**
- * serve 的新 thread 讀得到部署方放在 `--workspace/skills/` 的技能（[#1928](https://github.com/DemianLi/nexus-agent/issues/1928)）。
+ * serve 的新 thread 讀得到部署方放在 `--workspace/skills/` 的技能。
  *
- * 新 thread 有私有可寫根，`--workspace` 退成唯讀的 `/shared`（#1775）。技能來源寫的是工作區裡的 `/skills/`，在有共用區的 thread
+ * 新 thread 有私有可寫根，`--workspace` 退成唯讀的 `/shared`。技能來源寫的是工作區裡的 `/skills/`，在有共用區的 thread
  * 上換成 `/shared/skills/`（`@nexus/core` 的 `threadSkillSources`）。三條路各一盞：模型的清單（`request/system`）、人打的 `/名字`
  * （`skill-invocation` 那一則）、`skill.list`。都走真的 `runServe` 與產品的 placer（不給 `workspaceRootOf`），模型換成腳本。
  *

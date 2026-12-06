@@ -1,5 +1,5 @@
 /**
- * `referencedImage`（[#733](https://github.com/DemianLi/nexus-agent/issues/733)）：讀圖路由的授權依據，逐種事件認得參照出現的地方。
+ * `referencedImage`：讀圖路由的授權依據，逐種事件認得參照出現的地方。
  * 端到端（真的 handler 與 client）在 `attachment-wire.test.ts` 的「讀圖路由」。
  */
 
@@ -102,7 +102,7 @@ describe('referencedImage', () => {
   });
 
   it('參照陣列裡混著 undefined、null、字串、數字：略過那幾格，不拋，其餘的照認（#1782）', () => {
-    // 記憶體裡的事件不經 JSON，陣列可以有 `undefined`（稀疏或被清掉的格）；以前只擋 `null`，`undefined['attachmentId']` 會拋。
+    // 記憶體裡的事件不經 JSON，陣列可以有 `undefined`（稀疏或被清掉的格），`null` 與 `undefined` 都要擋。
     const dirty = [undefined, null, 'x', 7, image('a')];
     for (const attachments of [dirty, [undefined], [undefined, null]]) {
       const events = [event('turn/start', { kind: 'message', text: 't', attachments })];

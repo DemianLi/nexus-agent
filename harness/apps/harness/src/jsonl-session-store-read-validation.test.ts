@@ -1,13 +1,13 @@
 /**
- * 讀盤時的驗證（[#1549](https://github.com/DemianLi/nexus-agent/issues/1549)），每一段對到卡上一項：
+ * 讀盤時的驗證：
  *
  * - 信封：逐行驗，與 core 的 seed 共用 `assertSessionEventEnvelope`；壞行照 recoverable：
  *   後面有收尾就整份拒，在尾巴就當撕裂的尾巴丟掉。離線掃描照 header 的版本分流：這一版的照驗，比這一版新的不驗。
  * - header：各格的形狀與鍵白名單，與 `create` 共用 `assertStoredHeaderFields`；排在版本判定之後；`acceptNewer`
  *   讀比這一版新的整支不跑。
- * - N0785：讀回來的每一筆跑 core 的單筆資料規則。
- * - N0603：同一個子代理的 `subagent/catalog` 只能登記一次、`childId` 要是字串。
- * - [#1597](https://github.com/DemianLi/nexus-agent/issues/1597)：事件之間的關係錯掉就拒開（core 的 `createSessionRelationshipChecker`），
+ * - 讀回來的每一筆跑 core 的單筆資料規則。
+ * - 同一個子代理的 `subagent/catalog` 只能登記一次、`childId` 要是字串。
+ * - 事件之間的關係錯掉就拒開（core 的 `createSessionRelationshipChecker`），
  *   標題的來源由 harness 驗；為舊形狀留的分支照常讀回。
  *
  * 出貨夾具照常讀回由 `session-format-fixtures.test.ts` 管（新規則跑在同一條讀取路徑上）。
@@ -191,7 +191,7 @@ describe('N0556 讀盤逐行的信封', () => {
   });
 });
 
-/** 嵌入身分開的 thread 的 header 兩格（#2370）。 */
+/** 嵌入身分開的 thread 的 header 兩格。 */
 const ORIGIN = { embedder: 'crm', loginSessionSha256: 'a'.repeat(64) };
 const OWNED = { profile: 'embed', owner: { userId: 'u' }, embedOrigin: ORIGIN };
 

@@ -1,5 +1,5 @@
 /**
- * CLI headless（`HEADLESS_APPROVALS`、`runTurn`）那條路上，每顆工具呼叫的 config 放的是什麼（[#2358](https://github.com/DemianLi/nexus-agent/issues/2358)）：
+ * CLI headless（`HEADLESS_APPROVALS`、`runTurn`）那條路上，每顆工具呼叫的 config 放的是什麼：
  * native 放「這裡沒人可問」（`NO_HUMAN_INPUT`），不放等人服務；`langgraph` 兩樣都不放。管道是 `policy-never`，閘門與讀管道的
  * 生產者在那一格就回絕；不看管道、直接 `exec.interrupt` 的生產者（MCP 反問）靠這顆標記，所以這裡釘住它真的在。
  *
@@ -57,7 +57,7 @@ describe.each(['langgraph', 'native'] as const)('%s：CLI headless 那條路', (
       undefined,
       { approvals: HEADLESS_APPROVALS },
     );
-    // log 是產品預設，這一輪要有日誌接著（#2814）。
+    // log 是產品預設，這一輪要有日誌接著。
     const detach = attachSession(sessions);
     try {
       await runTurn(agent, '讀。', { log: () => {}, error: () => {} }, sessionLog, undefined, loop);

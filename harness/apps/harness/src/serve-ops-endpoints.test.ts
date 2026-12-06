@@ -1,5 +1,5 @@
 /**
- * 探針與指標，**從 `runServe` 起量**（[#1535](https://github.com/DemianLi/nexus-agent/issues/1535) 驗收 1、2、5、6、8）。
+ * 探針與指標，**從 `runServe` 起量**。
  *
  * `ops-endpoints.test.ts` 量端點自己；這一檔量**接線**：設定列 → `startupSetting` → token 檔 → 路由的第三個面 → 請求計數 →
  * `onTurnFailed` → 啟動披露。拿掉 `serve-run.ts` 的任何一條線，這一檔紅。

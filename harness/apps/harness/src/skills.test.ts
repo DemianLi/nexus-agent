@@ -1,17 +1,17 @@
 /**
- * skills 層的**行為**驗收（Phase 3 `feat/skills-plugin`）。
+ * skills 層的**行為**驗收。
  *
  * 跟 [`memory.test.ts`](./memory.test.ts) 同樣的做法：看的是**送進模型的那份 system
  * prompt**，加上工具真的回了什麼。skills 這個擴充點的產物只有兩樣——prompt 裡多出來的
  * 那段清單，與模型照著清單去 `read_file` 時拿到的東西。斷言 registry 裡有幾筆來源證明
  * 不了任何事，那是 `@nexus/plugin-skills` 那邊薄測試的工作。
- * 這一檔的手搭清單用 `skills.fixture.ts` 的舊外殼（#1446）；經樹進來的那一條在 `skills-on-tree.test.ts`。
+ * 這一檔的手搭清單用 `skills.fixture.ts` 的舊外殼；經樹進來的那一條在 `skills-on-tree.test.ts`。
  *
  * 有幾條是**斷言缺陷**的（`看得到讀不到`、`custom subagent 沒有`、`不合規範的名字照樣進清單`）。
  * 跟 [`contained-backend.test.ts`](./contained-backend.test.ts) 那組升版絆索同樣的用意：這些是
  * `deepagents@1.13.1` 的實際形狀，寫成可執行的證據比寫在註解裡強，基座哪天改了它們會紅。
  *
- * **「空清單」那一組不是缺陷了**（[#440](https://github.com/DemianLi/nexus-agent/issues/440)）：基座對空清單照樣
+ * **「空清單」那一組不是缺陷**：基座對空清單照樣
  * 接約 2000 字、又每輪重掃，組裝點包了一層（`harness/packages/nexus-core/src/skills-middleware.ts`）讓它整個隱形，
  * 最後一組 `沒有 skill 就一個字都不加` 走產品組裝（`createCliAgent` ＋ 出貨清單）量這件事。
  */
@@ -80,12 +80,12 @@ describe('skills 進到 system prompt', () => {
    *
    * 淨結果：一條蓋到 skill 路徑的 deny 規則不會讓 skill 消失，它會讓 skill 好端端地列在
    * prompt 裡、然後模型每次去讀都被拒。這跟 `memory.test.ts` 那條「deny 擋不住記憶載入」
-   * 是同一個根因（[#66](https://github.com/DemianLi/nexus-agent/issues/66)：規則表管工具，
+   * 是同一個根因（規則表管工具，
    * 管不到 backend 方法），但**後果不同**：記憶那邊是整份內容照樣進 context，這邊只有
    * 名字與描述進去，正文擋住了。
    *
    * 順帶：我們的 `ContainedFilesystemBackend` 那道 fence 在這裡**不擋**——它對讀只擋
-   * canonicalize 之後落在根外的路徑（#1982），skill 在根內。擋人的自始至終只有 `permissions` 一層。
+   * canonicalize 之後落在根外的路徑，skill 在根內。擋人的自始至終只有 `permissions` 一層。
    */
   it('deny 蓋到 skill 路徑：清單照樣列出來，正文讀不到', async () => {
     const root = await workspace({ skills: { 'web-research': '上網查資料。' } });
@@ -134,8 +134,7 @@ describe('skills 進到 system prompt', () => {
    *
    * 基座是 `allSkills.set(skill.name, skill)` 依 `sources` 順序逐一覆蓋，而 `Map` 的迭代
    * 順序是**第一次**插入的順序。所以被覆蓋掉的那個 skill，位置仍然是第一個來源給的——
-   * 只有內容（description 與 path）換成了後者。這一條是計劃「skills last-wins」那句話
-   * 沒說完的另一半。
+   * 只有內容（description 與 path）換成了後者。
    */
   it('多來源 last-wins：換的是內容與路徑，不是位置', async () => {
     const root = await workspace({
@@ -172,8 +171,7 @@ describe('skills 進到 system prompt', () => {
  * `if (loadedSkills.length > 0) return ...` 之後就永不重載，跨 thread 也一樣。
  *
  * **基座的空結果不算**：載入結果為空時 `loadedSkills.length > 0` 是 false，於是每一次
- * `beforeAgent` 都重掃整個來源。**這條絆索翻面了**（[#440](https://github.com/DemianLi/nexus-agent/issues/440)）：
- * 原本斷言「沒 skill」是兩次掃描，現在是一次：掃描結果連空的也進快取。改的是組裝點包的那一層，不是基座。
+ * `beforeAgent` 都重掃整個來源。組裝點包了一層（不是基座），掃描結果連空的也進快取，所以「沒 skill」只掃一次。
  */
 describe('skills 的快取邊界', () => {
   it('載到 skill 就凍住，載到空的也凍住', async () => {
@@ -218,7 +216,7 @@ describe('skills 的快取邊界', () => {
  * **skills 與 memory 的 subagent 繼承規則正好相反**——升版絆索。
  *
  * 基座的 `createSubagentDefaultMiddleware(input)` 有 `input.skills` 分支。基座自己補的
- * general-purpose 在 `normalizeSubagentSpec` 時被塞進了 root 的 `skills`；它現在改由
+ * general-purpose 在 `normalizeSubagentSpec` 時被塞進了 root 的 `skills`；nexus 的 general-purpose 由
  * `foldRegistry` 註冊，那一格照抄——**第一條就是抄得忠不忠實的守衛**。自訂 subagent 沒有人幫它塞，`SubAgent` 要自己帶 `skills` 才有。
  * 基座註解把這件事寫得很明白：「Custom subagents do NOT inherit skills from the main
  * agent by default. Only the general-purpose subagent inherits the main agent's skills.」
@@ -304,9 +302,8 @@ describe('subagent 的 skills 邊界', () => {
  * 不過都只是 `console.warn(...)`，**metadata 照樣被收進清單**。這跟 `@nexus/core` 那側
  * 「路徑格式在註冊期就擋」的做法是相反的哲學。
  *
- * 調用策略的兩個旗標已經 fail-closed（[#1574](https://github.com/DemianLi/nexus-agent/issues/1574)，
- * 見下面〈只給人叫的技能不列給模型〉）：nexus 自己解析、用 backend 視圖讓基座看不到。名字這一條沒有跟著擋，
- * 不在 #1574 的範圍，這裡照舊只釘住事實。
+ * 調用策略的兩個旗標 fail-closed（見下面〈只給人叫的技能不列給模型〉）：nexus 自己解析、用 backend 視圖讓基座看不到。
+ * 名字這一條 nexus 不擋，這裡只釘住事實。
  */
 describe('基座驗證了但不擋的那些', () => {
   it('名字不合規範、又跟目錄名對不上的 skill，照樣進清單', async () => {
@@ -382,7 +379,7 @@ async function promptsOf(
 }
 
 /**
- * **沒有 skill 就一個字都不加**（[#440](https://github.com/DemianLi/nexus-agent/issues/440)）——走產品組裝：
+ * **沒有 skill 就一個字都不加**——走產品組裝：
  * `createCliAgent` ＋ 出貨清單（`cordis.yml` 的 `skills` 那一列），不是 `createNexusAgent` 手掛 plugin。
  *
  * 基座的 skills middleware 對空清單照樣把約 2000 字的說明接到 system prompt 後面；組裝點包了一層讓它隱形。
@@ -438,11 +435,11 @@ describe('沒有 skill 就一個字都不加', () => {
 });
 
 /**
- * **只給人叫的技能不列給模型**（[#1574](https://github.com/DemianLi/nexus-agent/issues/1574) 刀 1）——走產品組裝，
+ * **只給人叫的技能不列給模型**——走產品組裝，
  * root 與 general-purpose 子代理兩條路都量。
  *
  * 基座不讀 `disable-model-invocation`／`user-invocable`，今天掃到的全部印進 prompt；組裝點交給基座的 backend 換成
- * `skill-catalog.ts` 的視圖，讓模型那一側看不到只給人叫的、旗標不合規的（fail-closed）。`skill.list` 那一半在刀 3。
+ * `skill-catalog.ts` 的視圖，讓模型那一側看不到只給人叫的、旗標不合規的（fail-closed）。
  */
 describe('只給人叫的技能不列給模型', () => {
   /** `{ '<名字>': '<frontmatter 多出來的幾行>' }`，放在 `skills/<名字>/SKILL.md`。 */

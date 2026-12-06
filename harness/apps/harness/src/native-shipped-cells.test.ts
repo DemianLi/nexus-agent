@@ -1,9 +1,9 @@
 /**
- * native 下每一種出貨組裝都建得起來（#2416）：native 只呼叫 middleware 上登記的那一步（noop 清單上的格：root 換空函式、前景子代理跑基座的實作），沒登記、也不在 noop 清單上的格，
+ * native 下每一種出貨組裝都建得起來：native 只呼叫 middleware 上登記的那一步（noop 清單上的格：root 換空函式、前景子代理跑基座的實作），沒登記、也不在 noop 清單上的格，
  * `createNativeAgent` 建構時就拋（`harness/packages/nexus-core/src/native-loop/agent.ts`）。這裡把產品會組的每一種都用 native 建一次。
  *
  * 另外列舉 native 還在原位呼叫的工具步驟（有 `wrapToolCall` 的那幾顆）。這份清單是封閉的：多一顆、少一顆都紅，
- * 往裡加一顆要先經過決策（#2416 驗收）。
+ * 往裡加一顆要先經過決策。
  */
 
 import { NativeAgent } from '@nexus/core';
@@ -21,8 +21,8 @@ const temps = useTempDirs();
  *
  * - loop 自己做的：barrier、圍堵；
  * - 工具事件由 loop 派發的點：pre-execute、execute、post-execute；
- * - 核准不搬上匯流排（#1466）：核准閘門；
- * - 維持登記一步的：invalidToolArgs、readContinuation、背景委派、host-tools（#2522），turnCancel（併進 loop，TODO(#2363)）；
+ * - 核准不搬上匯流排：核准閘門；
+ * - 維持登記一步的：invalidToolArgs、readContinuation、背景委派、host-tools，turnCancel（併進 loop，TODO(#2363)）；
  * - 基座帶進來的：基座 Filesystem 的工具結果搬檔。
  */
 const TOOL_STEPS_IN_PLACE = [

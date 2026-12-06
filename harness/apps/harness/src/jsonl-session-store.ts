@@ -1,7 +1,7 @@
 /**
  * {@link @nexus/core!SessionStore} 的 JSONL 後端：一份會話一個目錄、一個世代檔，一行一顆事件。
  *
- * 逐 session 的僅追加日誌、**header 與日誌邏輯上分開**、實體化延後到第一次寫。header 是世代檔的第一行（header 行，{@link JsonlHeaderLine}），檔在 `<目錄>/<sessionDirectoryName(id)>/session.v<N>.jsonl`（#1594 ③）。v0.5.19 以前寫的舊兩檔
+ * 逐 session 的僅追加日誌、**header 與日誌邏輯上分開**、實體化延後到第一次寫。header 是世代檔的第一行（header 行，{@link JsonlHeaderLine}），檔在 `<目錄>/<sessionDirectoryName(id)>/session.v<N>.jsonl`。v0.5.19 以前寫的舊兩檔
  * （`<base>.header.json`、`<base>.jsonl`）照讀，續接時遷成世代檔，舊路徑留墓碑（見下面〈遷移與墓碑〉）。
  *
  * **選 JSONL 不選 SQLite 是一個有代價的選擇，代價登記在這裡。** 我們先做 JSONL，理由三條：不必現場編譯（SQLite 那條要
@@ -32,7 +32,7 @@
  *   就 `--resume` 了同一份，後者先拿到；前者第一次寫的時候才撞上，而那一下在協調器的背景
  *   路徑上，**被收成一行 warn 而不是一個錯**。`create` 之後才發生的撞名同樣是惰性的，後果一樣。
  *
- * ## 每批落盤、失敗截回（[#1506](https://github.com/DemianLi/nexus-agent/issues/1506)）
+ * ## 每批落盤、失敗截回
  *
  * 每一批 `append` 先記檔案現在的大小，**寫滿**整批（`writeFile`，不接受短寫）、`fsync`，成功才讓 `seq` 前進。
  * 寫或 `fsync` 任一步失敗，就把檔案截回寫前大小再 `fsync`，然後拋原錯；截回也失敗拋
@@ -46,7 +46,7 @@
  * **把手的壽命**：成功路徑一個把手用到會話結束；失敗路徑先關掉這個把手、另用 `r+` 開檔截回，下一批用 `a` 重開。
  * `append`／`flush`／`close` 排在同一條鏈上，一次只跑一個，否則一邊關把手時另一邊還拿著它。
  *
- * ## 首次落盤是原子的（[#1510](https://github.com/DemianLi/nexus-agent/issues/1510)）
+ * ## 首次落盤是原子的
  *
  * 一份新會話第一次寫入時，斷電或行程被殺只會有兩種結果：整份都在，或整份都不在——不會留下空的或半份的 header，
  * 讓這條 thread 之後每次打開都回「建不起來」：
@@ -71,7 +71,7 @@
  *    `parseLegacyTwoFileHeaderFilename` 與 `parseGenerationLogFilename` 認得的名字，照 id 找的由 id 算名字；
  *    `<base>.header.json.<hex>.tmp` 與世代目錄裡的 `session.v<N>.jsonl.<hex>.tmp` 都不認。
  *
- * ## 遷移與墓碑（[#1594](https://github.com/DemianLi/nexus-agent/issues/1594) ③）
+ * ## 遷移與墓碑
  *
  * - **續接時遷移，唯讀不遷**：續接舊兩檔、或比這一版舊的世代，先遷成這一版的世代檔再交把手（{@link migrateToCurrentGeneration}）。
  *   來源的已接受前綴**原樣複製**、讀回來比位元組數
@@ -97,8 +97,8 @@
  * 留墓碑（`<base>.header.json`，`base` 見 {@link safeBaseName}）。讀方另外認 v0.5.19 以前寫的舊兩檔（`<base>.header.json`、
  * `<base>.jsonl`，鎖檔 `<base>.lock`）；同一個目錄裡挑最高世代；同一個 id 兩種佈局並存就大聲拒讀（見 {@link locateSession}）。
  * 檔名只在 `@nexus/core` 的 `session-filename.ts` 定義，跟版本目錄（`@nexus/core` 的 `session-format.ts`）同一個格式層。
- * 讀一份會話都經 `readSite`（[#1857](https://github.com/DemianLi/nexus-agent/issues/1857)），兩個入口：從目錄項認的
- * {@link readSessionEntry}（離線掃描 [#665](https://github.com/DemianLi/nexus-agent/issues/665)、`session-files.fixture.ts`；
+ * 讀一份會話都經 `readSite`，兩個入口：從目錄項認的
+ * {@link readSessionEntry}（離線掃描、`session-files.fixture.ts`；
  * 列表走同一條 `siteOfEntry` → `readSite`），照 id 找的 {@link readSessionEntryById}（唯讀打開、續接走同一條
  * `locateSession` → `readSite`）。不經過它們、只用到檔名的：
  *
@@ -106,11 +106,10 @@
  *   {@link sessionPathsIn}，手寫舊兩檔的用 {@link legacyTwoFilePathsIn}；
  * - 發版驗證（`harness/scripts/release/verify-packed-install.ts`）只 import `@nexus/core` 的檔名葉模組：發版腳本不拉整支 store 進來；
  * - 夾具產生器（`harness/scripts/session-format-fixtures/run-directory.ts`）要凍原樣位元組與寫入器記的版號，接縫會把 header 的
- *   `version` 轉譯成這一版（#1856），不是它要的。
+ *   `version` 轉譯成這一版，不是它要的。
  *
  * 別的地方寫這兩個副檔名或 import {@link parseHeader}，`session-files-single-owner.test.ts` 會紅。
  *
- * @see [#172](https://github.com/DemianLi/nexus-agent/issues/172)
  * @module
  */
 
@@ -238,7 +237,6 @@ const DIGEST_LENGTH = 12;
  * 只拿得到截短那一顆摘要——它之所以同時擋得住大小寫，正是因為摘要算在原始 id 上。
  * 換成算在 `encoded` 上的話，大小寫的撞名會只在長 id 上回來，而那條路沒有測試蓋到。
  *
- * @param sessionId - 會話 id。
  * @returns 檔名基底；不同的 id 給出不同的基底，**而且在不分大小寫的檔案系統上也是**。
  */
 function safeBaseName(sessionId: string): string {
@@ -263,7 +261,7 @@ function safeBaseName(sessionId: string): string {
  * 新世代（{@link resumeStoredSession}）。
  *
  * `torn` 只在日誌尾端有讀方不算的東西時才有：最後一行寫到一半（當掉的常態），或讀不懂的完整行加上它之後
- * 沒收尾的行（可復原的壞尾，#1508）。而把手第一次寫入之前要把它截掉——不截的話，續寫的第一行會黏在那半行後面，
+ * 沒收尾的行（可復原的壞尾）。而把手第一次寫入之前要把它截掉——不截的話，續寫的第一行會黏在那半行後面，
  * 兩行一起變成壞行。截完 sync、講一行（thread id、截到哪、丟了幾個位元組）；截掉的位元組不另存。
  *
  * **截是跟著第一次寫入走的，不是跟著續接走的。** 續接幾乎都會寫：seed 結尾補的那顆
@@ -277,7 +275,7 @@ interface ResumePoint {
   readonly torn?: { readonly truncateTo: number; readonly droppedBytes: number };
   /** 會話目錄裡 `session.lock` 的租約，讀之前就拿到；這個平台拿不到就是 `undefined`。 */
   readonly lease: SessionWriteLease | undefined;
-  /** 這份日誌在位元組額度上佔的那一筆（#2115），關把手時跟租約一起還。 */
+  /** 這份日誌在位元組額度上佔的那一筆，關把手時跟租約一起還。 */
   readonly reservation: SessionLogReservation;
   /** 續寫的世代檔。 */
   readonly logPath: string;
@@ -330,7 +328,7 @@ interface LeaseContext {
    * 兩個 `list()` 同時跑，加起來也最多 `listConcurrency` 份在讀。
    */
   readonly listLimit: ListLimit;
-  /** 會話日誌的位元組額度（#2115，見 {@link JsonlSessionStoreOptions.logBudget}）。 */
+  /** 會話日誌的位元組額度（見 {@link JsonlSessionStoreOptions.logBudget}）。 */
   readonly logBudget: SessionLogBudget;
 }
 
@@ -357,16 +355,16 @@ interface ColdLog {
 const COLD_LOG_MEMO_MAX_ENTRIES = 2;
 
 /**
- * **冷讀解析快取**（[#1559](https://github.com/DemianLi/nexus-agent/issues/1559) N0625）。
+ * **冷讀解析快取**。
  *
  * 冷復活先唯讀打開檢查一次（`background-cold.ts` 的 inspect），緊接著續接又讀一次：同一份日誌整份解析兩次。
  * 這裡記住最近兩份的解析結果，**鍵是 id，守衛是那一份的 revision**（{@link siteRevision}）：舊兩檔是 header 與日誌兩個檔的
- * {@link fileRevision}（#1509 穩定讀的那組身分），單檔佈局是**先挑世代、再取那個世代檔**的世代版本與 revision：別的行程
+ * {@link fileRevision}（穩定讀的那組身分），單檔佈局是**先挑世代、再取那個世代檔**的世代版本與 revision：別的行程
  * 發佈新世代時舊世代檔一個位元組都沒變，不先重挑世代、只比舊檔的 revision 會命中舊內容。對不上就當沒有、照常讀。
  * 別的行程寫進去，revision 就變了；本後端自己寫的，寫之前先刪掉那一筆。只存預設讀法（`recoverable`）的結果，`salvage` 撿回來的不存——續接不走撿回，存了會讓一份該拒的
  * 檔靜靜續接成功。
  *
- * 不是持久投影快取（#725 的決定照舊）：行程內、最多兩份。常駐記憶體因此最多多出兩份日誌的大小（#1490 量測時要算進去）。
+ * 不是持久投影快取：行程內、最多兩份。常駐記憶體因此最多多出兩份日誌的大小（量測時要算進去）。
  */
 class ColdLogMemo {
   readonly #entries = new Map<string, ColdLog>();
@@ -577,7 +575,7 @@ function eventLines(events: readonly SessionEvent[]): string {
 }
 
 /**
- * 從舊兩檔遷過來的世代，header 行記下來源（#1594 ③）：遷移在 `link` 新世代與寫墓碑之間當掉時，讀方靠它分辨
+ * 從舊兩檔遷過來的世代，header 行記下來源：遷移在 `link` 新世代與寫墓碑之間當掉時，讀方靠它分辨
  * 「舊兩檔還是遷移當下那一份」（讀新世代）跟「遷移之後舊兩檔又被寫過」（大聲拒讀）。
  */
 export interface JsonlMigrationSource {
@@ -614,7 +612,7 @@ function encodeHeaderLine(
 }
 
 /**
- * 舊路徑那個 header 檔是不是墓碑：版本不小於 {@link FIRST_GENERATION_FORMAT_VERSION}（#1594）。
+ * 舊路徑那個 header 檔是不是墓碑：版本不小於 {@link FIRST_GENERATION_FORMAT_VERSION}。
  * 舊兩檔的寫方寫不出這種版本。只看 `version` 與 `id`，不走 {@link parseHeader} 的白名單：墓碑是給退回去的舊版本讀的，這一版只要它
  * 指的是哪一份。
  *
@@ -693,7 +691,7 @@ class JsonlStoredSession implements StoredSession {
     this.#assertOpen();
     if (events.length === 0) return;
     // 排隊之前先驗過並拷成沒凍過的副本：日誌交來的事件是凍過的，
-    // 凍過的深陣列 `JSON.stringify` 會撞 `RangeError`，這一批就永遠寫不出去（#1526）。持久化層的重試也走這裡。
+    // 凍過的深陣列 `JSON.stringify` 會撞 `RangeError`，這一批就永遠寫不出去。持久化層的重試也走這裡。
     const batch = materializeAppendBatch(events);
     return this.#enqueue(async () => {
       assertContiguous(this.#header.id, batch, this.#nextSeq);
@@ -858,7 +856,7 @@ class JsonlStoredSession implements StoredSession {
   }
 
   /**
-   * 開著的日誌長過額度時講一行（#2215）：只講不擋，每個把手一次；額度還沒算出來就不講。
+   * 開著的日誌長過額度時講一行：只講不擋，每個把手一次；額度還沒算出來就不講。
    * 超過額度的日誌在這個行程續接不回來，所以一個行程裡同一條 thread 只講一次。自動算的額度隨起動基準浮動，這句只能講「以現在的額度」。
    */
   #warnIfOverBudget(logBytes: number): void {
@@ -1042,7 +1040,7 @@ class JsonlStoredSession implements StoredSession {
 }
 
 /**
- * 在舊路徑寫墓碑：`<base>.header.json`，內容是這一版的 header 行（#1594 ③），舊路徑本來**沒有東西**時用。暫存檔加
+ * 在舊路徑寫墓碑：`<base>.header.json`，內容是這一版的 header 行，舊路徑本來**沒有東西**時用。暫存檔加
  * `link`，再 fsync 目錄。撞上 `EEXIST`：那一份是這個 id 的墓碑（例如上一次發佈到一半）就算寫好了；不是的話，世代發佈之後別的行程在
  * 舊路徑建了同一個 id 的舊兩檔，報 `SessionAlreadyExistsError`，世代檔留著，讀方會把兩份當成並存而拒讀。
  */
@@ -1093,14 +1091,13 @@ async function settleTombstone(
   await syncDirectory(directory);
 }
 
-/** {@link parseHeader} 的選項。 */
 export interface ParseHeaderOptions {
   /** 呼叫方知道是哪一份時給（續接、唯讀打開）：header 記的 id 要一樣。列的時候不知道，不給。 */
   readonly id?: string;
   /** 版本比這一版新照讀、不拋。**只給產品路徑外的離線掃描**（`eval/session-scan.ts` 的「照格式版本表態」）。 */
   readonly acceptNewer?: boolean;
   /**
-   * 問「這個版本讀不讀得了」的版本邊目錄（`@nexus/core` 的 `session-format.ts`，#1529）。省略即出貨那一份。
+   * 問「這個版本讀不讀得了」的版本邊目錄（`@nexus/core` 的 `session-format.ts`）。省略即出貨那一份。
    * **只給測試換**（同 {@link JsonlSessionStoreOptions.lock}）：把一條邊標成 `breaking`，驗舊檔經出貨的 store 被拒。
    */
   readonly catalog?: SessionFormatCatalog;
@@ -1127,16 +1124,16 @@ export interface ParsedSessionHeader {
  * 讀 header，**版本太新與讀不懂分開報**（見 `session-store.ts` 的版本 3 那一段）。續接、列、唯讀打開與離線掃描
  * 共用這一份，差別只在選項。
  *
- * **版本讀不讀得了問目錄**（`classifyStoredFormatVersion`，#1529）：比目錄新的，與比某條 `breaking` 邊舊的（這一版
+ * **版本讀不讀得了問目錄**（`classifyStoredFormatVersion`）：比目錄新的，與比某條 `breaking` 邊舊的（這一版
  * 沒有那一段的遷移），都以 {@link SessionFormatUnsupportedError} 拒讀，訊息分得出是哪一種。續接、唯讀打開與列表都經過
  * 這裡，所以就地續寫只走得到全是 `additive` 的區間。
  *
- * **header 在這裡轉譯成這一版**（#1856）：交出去的 `header.version` 一律是 `SESSION_LOG_FORMAT_VERSION`，磁碟上寫的
+ * **header 在這裡轉譯成這一版**：交出去的 `header.version` 一律是 `SESSION_LOG_FORMAT_VERSION`，磁碟上寫的
  * 那個版號另交 `storedFormatVersion`。本文照後者解析；過了上面那道目錄檢查，兩者之間只有 `additive` 的邊。
  *
  * @throws {@link SessionFormatUnsupportedError} 版本比這一版新（開了 `acceptNewer` 就不拋），或比一條 `breaking` 邊舊
  *   （`acceptNewer` 不放行這一種）。
- * **各格的形狀與鍵白名單**與 `create` 共用（`session-log-validation.ts` 的 `assertStoredHeaderFields`，#1549）。開了 `acceptNewer`、而且版本確實
+ * **各格的形狀與鍵白名單**與 `create` 共用（`session-log-validation.ts` 的 `assertStoredHeaderFields`）。開了 `acceptNewer`、而且版本確實
  * 比這一版新的，整支不跑（新版的格式不必過這一版的結構檢查）；版本就是這一版的照驗。
  *
  * @throws {@link SessionCorruptionError} 不是 JSON、欄位形狀不對、或 id 對不上。
@@ -1213,7 +1210,7 @@ export function parseHeader(text: string, options: ParseHeaderOptions = {}): Par
     migratedFrom === undefined || newer
       ? undefined
       : migrationSourceOf(id, migratedFrom, options.location);
-  // 各格的形狀與鍵白名單，與 `create` 共用同一支（#1549）。排在版本判定之後：讀不了的版本照舊報
+  // 各格的形狀與鍵白名單，與 `create` 共用同一支。排在版本判定之後：讀不了的版本照舊報
   // `SessionFormatUnsupportedError`，不會被這裡改判成壞檔。比這一版新的（只有 `acceptNewer` 走得到）整支跳過：
   // 新版的 header 不必過這一版的結構檢查。
   if (!newer) {
@@ -1321,13 +1318,12 @@ function isTurnCloser(value: unknown): boolean {
  *   留下的尾巴，是壞檔；沒有收尾的話，壞行與它之後的行都屬於那一次沒寫完的輪，丟掉，由續接補「中斷」。壞行本身
  *   parse 得了、而且是收尾事件，也立即拋。
  *
- * 壞行指：不是 JSON、信封不對（`@nexus/core` 的 `assertSessionEventEnvelope`，與 seed 共用，#1549），或 `seq` 不等於已接受的事件數。
+ * 壞行指：不是 JSON、信封不對（`@nexus/core` 的 `assertSessionEventEnvelope`，與 seed 共用），或 `seq` 不等於已接受的事件數。
  * 離線掃描讀比這一版新的日誌（`newerFormat`）不驗信封、只看像不像一筆事件（`type` 是字串、`time` 是數字的物件）：
  * 新版的信封不必過這一版的結構檢查（同 header 那一側）。
  *
- * **種類這一版不認得、又沒標 `ignorable` 的，整份拒絕**（{@link SessionEventUnsupportedError}，
- * [#507](https://github.com/DemianLi/nexus-agent/issues/507)），不是略過那一行：不認得的必需事件可能左右後面每一筆
- * 怎麼讀。守衛在這裡而不是 append：
+ * **種類這一版不認得、又沒標 `ignorable` 的，整份拒絕**（{@link SessionEventUnsupportedError}），
+ * 不是略過那一行：不認得的必需事件可能左右後面每一筆怎麼讀。守衛在這裡而不是 append：
  * append 時拒絕詞彙會讓正在跑的會話的耐久寫入卡住。`strict` 裡順序在壞檔判斷**之後**：同一行既不認得又 `seq`
  * 對不上的話，先報壞檔，那是比「更新的版本寫的」更需要人看的一種。`recoverable` 裡順序反過來：像一筆事件的每一行（`type` 是字串、`seq` 與 `time` 是數字，同撿回模式的門檻），
  * 包括壞行與壞行之後要丟掉的行，都先過這一關——否則新版行程寫的事件會被當成壞尾，靜靜截掉。
@@ -1368,7 +1364,7 @@ export function parseJsonlSessionBody(
       typeof value['type'] === 'string' &&
       typeof value['time'] === 'number';
     if (problem === undefined && !(options.acceptUnknownEvents === true && options.newerFormat)) {
-      // 信封逐行驗（#1549），與 core 的 seed 共用同一支；不過就是壞行，照下面的 strict／recoverable 處理。
+      // 信封逐行驗，與 core 的 seed 共用同一支；不過就是壞行，照下面的 strict／recoverable 處理。
       // `seq` 的形狀不在這裡驗，交給下面的 `seq === events.length`。
       try {
         assertSessionEventEnvelope(value, `第 ${lineNumber} 行`, { checkSeq: false });
@@ -1475,7 +1471,7 @@ function salvageJsonlSessionBody(
       typeof value['time'] === 'number' &&
       typeof value['type'] === 'string'
     ) {
-      // 撿回的是**壞行**，不是「更新的版本寫的」：不認得的必需種類照樣整份拒絕（#507）。壞行排在它前面或後面，結果
+      // 撿回的是**壞行**，不是「更新的版本寫的」：不認得的必需種類照樣整份拒絕。壞行排在它前面或後面，結果
       // 不能不一樣。
       if (isUnreadableSessionEvent({ type: value['type'], ignorable: value['ignorable'] })) {
         throw new SessionEventUnsupportedError(id, version, value['seq'], value['type'], location);
@@ -1505,7 +1501,7 @@ function identityOf(stats: BigIntStats): string {
 /**
  * 穩定快照讀：讀前 `stat`、
  * `readFile`、讀後再 `stat`，身分一樣就回傳；不一樣就重讀一次；第二次還是變了，回傳**第二次讀到的位元組截到讀前大小的前綴**
- * 與讀前身分——不被持續寫入的寫者餓死。（沒有 `AbortSignal`：今天沒有呼叫方要中止單份讀，見 #1509。）
+ * 與讀前身分——不被持續寫入的寫者餓死。（沒有 `AbortSignal`：沒有呼叫方要中止單份讀。）
  *
  * @param path - 要讀的檔。
  * @param fs - 檔案系統，預設是真的。
@@ -1529,7 +1525,7 @@ export async function readStableSnapshot(
 
 /**
  * 讀日誌本文，原始位元組（不給 encoding）：換行與位元組偏移都要算在 Buffer 上，見 {@link parseJsonlSessionBody}。
- * 走 {@link readStableSnapshot}（#1509）：先穩定讀、再解碼。
+ * 走 {@link readStableSnapshot}：先穩定讀、再解碼。
  * 沒給 `vanished`（舊兩檔）：**不在是空的**，只有 header 是「還沒寫第一筆就當了」。給了（世代檔）：不在就拋它給的錯，
  * header 就在那個檔裡，挑定之後它不見了不是空會話。
  */
@@ -1564,12 +1560,11 @@ function generationVanished(id: string): () => SessionNotFoundError {
   return () => new SessionNotFoundError(id, `會話 "${id}" 挑定的世代檔在讀本文之前不見了`);
 }
 
-/** 日誌本文現在有幾個位元組（位元組額度要的，#2115）。不在就是 0；世代檔不在由之後的 {@link readBodySnapshot} 報錯。 */
+/** 日誌本文現在有幾個位元組（位元組額度要的）。不在就是 0；世代檔不在由之後的 {@link readBodySnapshot} 報錯。 */
 async function logBytesOf(logPath: string, fs: StableReadFileSystem): Promise<number> {
   return orIfAbsent(async () => Number((await fs.stat(logPath)).size), isMissing, 0);
 }
 
-/** {@link readSessionEntry} 的選項。 */
 export interface ReadSessionEntryOptions extends ParseHeaderOptions {
   /** 讀舊兩檔的 header 與兩種佈局的本文用的檔案系統。**只給測試換**，同 {@link readStableSnapshot}。 */
   readonly fs?: StableReadFileSystem;
@@ -1990,7 +1985,7 @@ async function readSite(
 }
 
 /**
- * **讀一份會話的接縫**（[#1857](https://github.com/DemianLi/nexus-agent/issues/1857)）：給一個目錄項，回 header 與日誌本文。
+ * **讀一份會話的接縫**：給一個目錄項，回 header 與日誌本文。
  * 離線掃描與夾具從目錄項讀一份會話都走這裡（列表走同一條 `siteOfEntry` → `readSite`），誰也不自己讀會話檔。兩種佈局都認
  * （{@link SessionSite}）：目錄看裡面有沒有正規的世代檔，有就挑最高的那個；其餘看是不是舊兩檔的 header。
  *
@@ -2046,7 +2041,6 @@ export interface SessionPaths {
  * 檔名照 `@nexus/core` 的那一份，目錄名照 `sessionDirectoryName`、墓碑的基底照 {@link safeBaseName}，不自己拼。
  *
  * @param directory - 會話所在的目錄。
- * @param sessionId - session id。
  */
 export function sessionPathsIn(directory: string, sessionId: string): SessionPaths {
   const sessionDirectory = join(directory, sessionDirectoryName(sessionId));
@@ -2062,7 +2056,6 @@ export function sessionPathsIn(directory: string, sessionId: string): SessionPat
  * 一份會話在舊兩檔佈局（v0.5.19 以前寫的）裡的三個路徑。給要**手寫舊兩檔**的夾具與量測：遷移的來源、退版後舊版本寫的樣子。
  *
  * @param directory - 會話所在的目錄。
- * @param sessionId - session id。
  */
 export function legacyTwoFilePathsIn(
   directory: string,
@@ -2099,7 +2092,7 @@ type ListLimit = <R>(task: () => Promise<R>) => Promise<R>;
 
 /**
  * 最多 `concurrency` 件同時跑的限流器。這裡自己寫是因為
- * 引套件要先過 #1545 的發布年齡閘。一個後端只建一個（{@link LeaseContext.listLimit}）。
+ * 引套件要先過發布年齡閘。一個後端只建一個（{@link LeaseContext.listLimit}）。
  */
 function createListLimit(concurrency: number): ListLimit {
   let active = 0;
@@ -2171,7 +2164,7 @@ async function listStoredSessions(
     undefined,
   );
   if (entries === undefined) return { sessions: [], unreadable: 0 };
-  // 經後端共用的上限一份一份讀（#1559 N0627）。每份開始前看一次 signal：
+  // 經後端共用的上限一份一份讀。每份開始前看一次 signal：
   // 被取消的列舉，排隊中的那幾份輪到時才拋。
   const outcomes = settledValues(
     await settleLimited(
@@ -2281,19 +2274,19 @@ async function otherLayoutEntry(
 }
 
 /**
- * 拒讀診斷用的位置（#1559 N0646）：日誌檔的絕對路徑，不碰檔案系統。
+ * 拒讀診斷用的位置：日誌檔的絕對路徑，不碰檔案系統。
  */
 function locate(site: SessionSite): SessionLocation {
   return { kind: 'jsonl', path: resolve(site.logPath) };
 }
 
 /**
- * 解析好的已接受前綴，交出去之前（也是存進冷讀快取之前）的驗證（#1549），續接與唯讀打開共用：
+ * 解析好的已接受前綴，交出去之前（也是存進冷讀快取之前）的驗證，續接與唯讀打開共用：
  * 先關係驗證，再逐筆跑單筆資料規則。撿回（salvage）不跑：它本來就是在處理壞檔。
  * 事件信封不在這裡驗：它在 {@link parseJsonlSessionBody} 逐行驗（壞行照 strict／recoverable 處理），
  * core 的 seed（`SessionLog`）再驗一次。
  *
- * 分叉前綴（#1579）排第一：關係驗證要用它回的切點。跑在尾端復原之後，理由見 {@link assertStoredInheritance}。
+ * 分叉前綴排第一：關係驗證要用它回的切點。跑在尾端復原之後，理由見 {@link assertStoredInheritance}。
  *
  * @throws {@link SessionCorruptionError} 哪一行、哪一格不對。
  */
@@ -2341,7 +2334,7 @@ async function openStoredSessionForRead(
         const memoized = coldLogs.get(id, await siteRevision(site, fs));
         if (memoized !== undefined) return memoized.events;
       }
-      // 讀之前先佔額度（#2115），解析完就還：放不下的連 `readFile` 都不做。量的是實際要讀的那個檔（單檔佈局含 header 行）。
+      // 讀之前先佔額度，解析完就還：放不下的連 `readFile` 都不做。量的是實際要讀的那個檔（單檔佈局含 header 行）。
       const reservation = await logBudget.reserveForRead(id, await logBytesOf(logPath, fs));
       const { bytes, identity } = await readBodySnapshot(
         logPath,
@@ -2391,7 +2384,7 @@ async function openStoredSessionForRead(
  * **只有 header、沒有日誌不是壞檔**：v0.5.19 以前的版本先發佈 header 再開日誌，兩步之間當掉就是這個樣子——一份一筆都還沒寫進去
  * 的會話。
  *
- * **寫打開時先遷移，再交把手**（#1594 ③）：舊兩檔、比這一版舊的世代，都先遷成這一版的世代檔
+ * **寫打開時先遷移，再交把手**：舊兩檔、比這一版舊的世代，都先遷成這一版的世代檔
  * （{@link migrateToCurrentGeneration}），把手往新世代追加。已經是這一版的世代往它追加，撕裂的尾巴從 header 行之後起算、截到
  * `bodyOffset + validBytes`。舊路徑不是墓碑的（遷移的來源、`missing`、`pending`）在交把手之前落定成墓碑（{@link settleTombstone}）。
  *
@@ -2512,7 +2505,7 @@ async function resumeSite(
 ): Promise<ResumedStoredSession> {
   const { catalog, fs, coldLogs } = context;
   const location = locate(site);
-  // **位元組額度（#2115）在讀之前佔**：只是唯讀佔著就等它們讀完；開著的 thread 佔的加上這一份放不下就拋，一個位元組
+  // **位元組額度在讀之前佔**：只是唯讀佔著就等它們讀完；開著的 thread 佔的加上這一份放不下就拋，一個位元組
   // 都不讀。冷讀快取命中也佔——事件同樣要握在記憶體裡，佔到把手關掉為止。量的是實際要讀的那個檔。遷移的峰值也在這裡面：
   // 驗證時讀回來的暫存檔與它解析出的事件，取代第一次讀的那一份，不同時握著兩份。
   const reservation = await context.logBudget.holdForSession(
@@ -2537,7 +2530,7 @@ async function resumeSite(
       }),
     };
   }
-  // 冷讀快取（#1559）：**租約拿到之後**才比 revision——比對之後到第一次寫之前，別人寫不進來。
+  // 冷讀快取：**租約拿到之後**才比 revision——比對之後到第一次寫之前，別人寫不進來。
   // 對上了就省掉 readFile 與解析；對不上照常讀。
   const memoized = coldLogs.get(id, await siteRevision(site, fs));
   let read: Omit<ColdLog, 'revision'>;
@@ -2597,7 +2590,7 @@ interface MigratedSession {
 }
 
 /**
- * 把一份舊的會話（舊兩檔，或比這一版舊的世代）遷成這一版的世代檔（#1594 ③）。
+ * 把一份舊的會話（舊兩檔，或比這一版舊的世代）遷成這一版的世代檔。
  * 呼叫方握著 `session.lock`，來源是舊兩檔的還握著 `<base>.lock`。
  *
  * 1. 穩定讀來源、照 `recoverable` 解析並驗證；撕裂的尾巴不帶過去（講一行）。
@@ -2811,7 +2804,7 @@ export interface JsonlSessionStoreOptions {
   /** 讀 header 時問的版本邊目錄。**只給測試換**，見 {@link ParseHeaderOptions.catalog}。 */
   readonly catalog?: SessionFormatCatalog;
   /**
-   * 列舉時最多同時讀幾份（#1559 N0627）。省略即 3。
+   * 列舉時最多同時讀幾份。省略即 3。
    * 是**這個後端**的上限：同時跑的幾個 `list()` 加起來不超過它。
    * @throws `TypeError`（建構時）不是 1 以上的整數。
    */
@@ -2822,20 +2815,20 @@ export interface JsonlSessionStoreOptions {
    */
   readonly fs?: StableReadFileSystem;
   /**
-   * 會話日誌的位元組額度（#2115）：續接佔到把手關掉、唯讀讀完就還，放不下的在讀之前拋
+   * 會話日誌的位元組額度：續接佔到把手關掉、唯讀讀完就還，放不下的在讀之前拋
    * {@link @nexus/core!SessionLogTooLargeError}；開著的日誌長過容量不拋、也不追加佔用，只講一行。省略即這個行程共用的那一本（{@link processSessionLogBudget}）；
    * serve 與 CLI 傳各自照 `thread-capacity` 開的那一本，測試換小的。
    */
   readonly logBudget?: SessionLogBudget;
   /**
-   * 這個後端寫過某一份之後叫它（#725）：`append` 落盤與 `flush` 第一次實體化之後，成敗都叫，失敗時檔案可能已截回。只給 id，
+   * 這個後端寫過某一份之後叫它：`append` 落盤與 `flush` 第一次實體化之後，成敗都叫，失敗時檔案可能已截回。只給 id，
    * 要什麼自己讀；serve 的會話索引靠它知道哪幾條要重讀。不能拋。
    */
   readonly onWritten?: (id: string) => void;
 }
 
 /**
- * `create` 收到的 header 先驗、再拷一份（#1559 N0622）。驗過的就是要寫的那一份：
+ * `create` 收到的 header 先驗、再拷一份。驗過的就是要寫的那一份：
  * 呼叫方之後改它的物件，不會改到落盤的 header。
  *
  * @throws `TypeError` 不是無損的 JSON、版本不是這一版、或某一格的形狀不對（{@link assertStoredHeaderFields}）。
@@ -2858,8 +2851,8 @@ function materializeCreateHeader(header: StoredSessionHeader): StoredSessionHead
 }
 
 /**
- * 磁碟上這個 id 已經在了沒有（#1559 N0622），兩種佈局都看（#1594 ②）。**同步**：`SessionStore.create` 是同步介面，它的呼叫方
- * （`sessions.observe` 的回呼）也是同步的（#1559 Q1 (a)）。
+ * 磁碟上這個 id 已經在了沒有，兩種佈局都看。**同步**：`SessionStore.create` 是同步介面，它的呼叫方
+ * （`sessions.observe` 的回呼）也是同步的。
  *
  * - 舊兩檔看 header 與日誌兩個檔，任一個在都算建過（例如 header 被外部刪掉、只剩日誌）。不在才放行，其餘的錯原樣拋。
  * - 單檔佈局看會話目錄裡有沒有正規的世代檔。目錄不在、路徑太長、同名的是個檔都算不在（{@link isAbsentPath}），其餘的錯
@@ -2880,7 +2873,7 @@ function existsOnDisk(directory: string, id: string): boolean {
 
 /** 落在 `directory` 上的後端。兩個工廠差在目錄是新開的還是既有的。 */
 function jsonlStoreAt(directory: string, options: JsonlSessionStoreOptions): JsonlSessionStore {
-  // 建構時就檢查根能不能讀（#1559 N0633）：不在照常（第一次寫才建），
+  // 建構時就檢查根能不能讀：不在照常（第一次寫才建），
   // 其餘（不是目錄、沒權限）當場拋。不然要等第一條會話第一次寫，在協調器的背景路徑上變成一行 warn。
   try {
     readdirSync(directory);
@@ -2936,8 +2929,6 @@ function jsonlStoreAt(directory: string, options: JsonlSessionStoreOptions): Jso
 }
 
 /**
- * 開一個 JSONL 後端。
- *
  * @param options - `rootDir` 底下會開一個這一次專用的 run 目錄。
  * @returns 後端，以及它實際會寫進去的那個目錄。
  */
@@ -2966,7 +2957,7 @@ export interface SessionStoreDirectory {
 }
 
 /**
- * 會話根底下有哪幾格存著會話，給跨專案的讀方（[#713](https://github.com/DemianLi/nexus-agent/issues/713) 的引用候選）
+ * 會話根底下有哪幾格存著會話，給跨專案的讀方（引用候選）
  * 一格一格 {@link openJsonlSessionStore} 再 `list`——**它不必自己認目錄名**。哪幾種要列成候選由它決定。
  *
  * CLI 的 root id 一律是 `cli`，一個根底下會有很多份同 id 的，所以 `list` 掛在一格上，跨格的列舉另開這一支。

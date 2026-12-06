@@ -1,5 +1,5 @@
 /**
- * 空間用完時給人看的字（[#2195](https://github.com/DemianLi/nexus-agent/issues/2195)）：
+ * 空間用完時給人看的字：
  * 認 `cause` 鏈上的 errno，不解析字串；線上那顆 `failed` frame 與 `turn/failed` 同一句。
  */
 

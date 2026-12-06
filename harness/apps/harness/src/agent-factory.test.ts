@@ -24,11 +24,8 @@ import type { ScriptedTurn } from './scripted-model.js';
 /**
  * 兩個 plugin 的工具在**同一輪**一起被呼叫，那一輪沒有文字內容，最後回一句話。
  *
- * 形狀是照真模型寫的，不是隨手挑的（[#51](https://github.com/DemianLi/nexus-agent/issues/51)）：
- * [PR #50](https://github.com/DemianLi/nexus-agent/pull/50) 第一次用真實供應商跑起來時，
- * 兩個工具就是在同一輪一起回來的。這條是 [#29](https://github.com/DemianLi/nexus-agent/issues/29)
- * 的正面路徑驗收，而它的證明力直接取決於假模型有多像真的——寫成「多輪、每輪一個工具」
- * 一樣會綠，但驗到的是一個真模型不會走的形狀。
+ * 形狀照真模型寫：真實供應商就是在同一輪一起回兩個工具。寫成「多輪、每輪一個工具」一樣會綠，
+ * 但驗到的是一個真模型不會走的形狀。
  *
  * 多輪各一個工具的覆蓋沒有因此消失：同一個檔案裡的呈現順序與 default backend 兩條都是多輪。
  */
@@ -236,8 +233,7 @@ describe('createNexusAgent', () => {
         plugins: [createEchoPlugin(), createEchoPlugin({ prefix: '第二份' })],
       }).catch((error: unknown) => (error as Error).message);
 
-      // 錯誤傳播路徑只有一條，訊息本身要指得出撞的是哪兩個 plugin 與哪個工具名 ——
-      // `feat/harness-cli` 的端到端驗收靠的就是這幾個字串沒有在半路被吞掉。
+      // 錯誤傳播路徑只有一條，訊息本身要指得出撞的是哪兩個 plugin 與哪個工具名。
       expect(failure).toContain('echo#0 (echo)');
       expect(failure).toContain('echo#1 (echo)');
       expect(failure).toContain(`"${ECHO_TOOL_NAME}"`);
@@ -282,8 +278,7 @@ describe('createNexusAgent', () => {
     });
 
     it('**掛了核准閘門但沒給 checkpointer → 照樣組得起來**（舊版在這裡是拋）', async () => {
-      // [#111](https://github.com/DemianLi/nexus-agent/issues/111) 的 (c)：缺 checkpointer
-      // 從建構期的錯誤變成執行期的確定性拒絕。這一條與下面那條「工具真的沒跑」是一對
+      // 缺 checkpointer 是執行期的確定性拒絕。這一條與下面那條「工具真的沒跑」是一對
       // ——只驗組得起來的話，「閘門被靜靜地丟掉了」也會讓它綠。
       await expect(
         createNexusAgent({
@@ -395,9 +390,8 @@ describe('迴圈上限', () => {
       // [`summarization.test.ts`](./summarization.test.ts) 正面量**，那才是它該待的地方。
       summarization: false,
       // **提醒器也關掉，理由同上但機制不同。** 它掛在 `beforeModel` 上，那在圖裡是一個
-      // 節點，每一輪多一個 super-step——開著的話同一個上限只跑得到 33 輪而不是 49
-      // （[#147](https://github.com/DemianLi/nexus-agent/issues/147)）。那個換算本身
-      // 由下面「提醒器把每輪的格數從兩格變三格」那條正面量，這裡要的是裸組裝的數字。
+      // 節點，每一輪多一個 super-step——開著的話同一個上限只跑得到 33 輪而不是 49。
+      // 那個換算本身由下面「提醒器把每輪的格數從兩格變三格」那條正面量，這裡要的是裸組裝的數字。
       repeatReminder: false,
     });
 
@@ -432,8 +426,7 @@ describe('迴圈上限', () => {
   });
 
   /**
-   * 三態：**明著傳的 > 條目提供的服務 > 內建預設**（[#529](https://github.com/DemianLi/nexus-agent/issues/529)
-   * 的第二刀）。
+   * 三態：**明著傳的 > 條目提供的服務 > 內建預設**。
    *
    * **三個值刻意互不相同**（旗標 30／條目 50／預設 100）：任何兩格同值，那兩態就分不開，
    * 而分不開的測試在解析順序寫反的時候照樣綠。
@@ -560,7 +553,7 @@ describe('迴圈上限', () => {
   });
 
   /**
-   * **插話的載體（#710）再多一格，serve 每輪四格。** 它的 `beforeModel` 是另一個節點，跟提醒器那一顆一樣每輪走一次；
+   * **插話的載體再多一格，serve 每輪四格。** 它的 `beforeModel` 是另一個節點，跟提醒器那一顆一樣每輪走一次；
    * `afterAgent` 那一半一次執行只走一次，跑掉的迴圈走不到它。CLI 不掛（`stepInbox` 只有 serve 給），所以這一格只在 serve 上付。
    *
    * 量在預設上限上，因為那是 serve 真正吃到的數字。
@@ -619,11 +612,10 @@ type AgentInvokeResult = Awaited<ReturnType<NexusAgentHandle['agent']['invoke']>
 type MessagesAreTyped = IsAny<AgentInvokeResult['messages']> extends true ? false : true;
 
 /**
- * **組裝時逐列掉**（[#751](https://github.com/DemianLi/nexus-agent/issues/751)）：給了 `optionalEntries`，那幾個條目
+ * **組裝時逐列掉**：給了 `optionalEntries`，那幾個條目
  * 自己的失敗只讓它掉；不在那份裡的條目掉了，整個組裝失敗。產品路徑上後者是組裝點自己加的外掛與必掛的列。
  */
 describe('createNexusAgent 的可少掛條目', () => {
-  /** 一顆 `apply` 就拋的 plugin。 */
   const throwing = (name: string): PluginEntry => ({
     plugin: {
       name,
@@ -640,7 +632,7 @@ describe('createNexusAgent 的可少掛條目', () => {
   }
 
   /**
-   * 卡上的驗收（撞名）：一列註冊了基座保留的工具名，那一列掉了、**它註冊的東西撤乾淨**（同一顆 plugin 另一個工具
+   * 撞名：一列註冊了基座保留的工具名，那一列掉了、**它註冊的東西撤乾淨**（同一顆 plugin 另一個工具
    * 也不在），其他列照樣在。另一列 `apply` 拋錯也只讓它自己掉。
    */
   it('`apply` 拋錯與撞名：只有那兩列掉，註冊撤乾淨，其他列照樣在', async () => {
@@ -703,7 +695,7 @@ describe('createNexusAgent 的可少掛條目', () => {
   });
 
   /**
-   * 卡上的驗收：**組裝點的外掛 `apply` 拋錯，整個組裝照舊失敗**，用一份混了設定檔列與組裝點外掛的清單測。可少掛的
+   * **組裝點的外掛 `apply` 拋錯，整個組裝照舊失敗**，用一份混了設定檔列與組裝點外掛的清單測。可少掛的
    * 那幾列已經掛上、開了資源，拋之前要收掉：拿到的是一個 exception，沒有第二個人知道那些東西還開著。
    */
   it('不在可少掛名單上的條目掉了：整個失敗（AssemblyDropError），已掛上的那幾列的資源收掉了', async () => {

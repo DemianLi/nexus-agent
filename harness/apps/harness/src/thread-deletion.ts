@@ -1,5 +1,5 @@
 /**
- * 刪除會話：整條軌跡搬到「已刪除存放區」，寬限期內可以復原（[#2957](https://github.com/DemianLi/nexus-agent/issues/2957)）。
+ * 刪除會話：整條軌跡搬到「已刪除存放區」，寬限期內可以復原。
  *
  * ## 三個耐久物件
  *
@@ -574,7 +574,6 @@ export class ThreadDeletions {
     return new Set([...candidates].filter((id) => hiddenIn(state, projectKey, id) !== undefined));
   }
 
-  /** 刪除一條會話。 */
   async delete(request: ThreadDeletionRequest): Promise<DeletedThreadView> {
     const state = await this.#read();
     if (state.intent !== null) {
@@ -788,7 +787,7 @@ export function graceMsOfDays(days: number): number {
 }
 
 /**
- * 把一個 `ThreadDeletions` 綁到一個專案格，成為 wire handler 的 `threadDeletion` 入口（#2957）。協定層不認得 projectKey，
+ * 把一個 `ThreadDeletions` 綁到一個專案格，成為 wire handler 的 `threadDeletion` 入口。協定層不認得 projectKey，
  * 所以綁定與「只列這個專案格」都在這裡做，`serve-run.ts` 與 wire 測試用同一份。
  */
 export function threadDeletionPortFor(deletions: ThreadDeletions, projectKey: string) {

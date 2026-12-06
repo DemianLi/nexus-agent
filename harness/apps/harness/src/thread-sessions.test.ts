@@ -1,5 +1,5 @@
 /**
- * `ThreadSessions`：行程級的「活著的 thread」登記簿（[#1463](https://github.com/DemianLi/nexus-agent/issues/1463)）。
+ * `ThreadSessions`：行程級的「活著的 thread」登記簿。
  *
  * 只量它自己的契約——登記、撤除、同一個 root id 重組時的取代、undo 只撤自己、查找走 core 的 `pickSessionForCall`。
  * 接進組裝與三個入口的量法在 `todo-on-tree.test.ts`。
@@ -54,7 +54,7 @@ describe('ThreadSessions', () => {
     expect(live.forCall(at('a'))).toEqual({ kind: 'ambiguous', count: 1 });
     const own = live.forCall(at('b'));
     expect(own.kind === 'ok' && own.log).toBe(b.root);
-    // 沒帶 thread_id 的呼叫沒有東西可核對：維持原本「只有一條就是它」。
+    // 沒帶 thread_id 的呼叫沒有東西可核對：只有一條就是它。
     const without = live.forCall(at(undefined));
     expect(without.kind === 'ok' && without.log).toBe(b.root);
   });

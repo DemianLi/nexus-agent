@@ -1,5 +1,5 @@
 /**
- * 提醒鏈在 `history-source=log` 下讀日誌沒套摘要的那一串（[#2362](https://github.com/DemianLi/nexus-agent/issues/2362)），
+ * 提醒鏈在 `history-source=log` 下讀日誌沒套摘要的那一串，
  * **在正式路徑上、兩種 loop 各跑一次**。
  *
  * 比的是同一支腳本在 `state` 與 `log` 下，模型每一輪收到的 prompt 逐字相同（LangChain 的 `id`、時間戳，以及摘要前言指向原文的那一句除外：`state` 那一邊指向歷史檔，接了日誌的 `log` 那一邊指向讀回工具）：`state` 那一邊讀 `state.messages`、
@@ -57,9 +57,8 @@ function project(message: BaseMessage): unknown {
 }
 
 interface Run {
-  /** 每一輪模型收到的 prompt，逐則投影過（{@link project}）；生摘要的那幾次不算，形狀本來就不同（#2775）。 */
+  /** 每一輪模型收到的 prompt，逐則投影過（{@link project}）；生摘要的那幾次不算，形狀本來就不同。 */
   readonly prompts: readonly unknown[][];
-  /** 生摘要的呼叫次數。 */
   readonly summaryCalls: number;
   /** 每一輪 prompt 裡提醒的全文。 */
   readonly reminders: readonly (readonly string[])[];
@@ -138,7 +137,7 @@ const SCENARIOS = [
 describe.each(['langgraph', 'native'] as const)('提醒鏈讀日誌：%s', (loop) => {
   it.each(SCENARIOS)('$name：log 下每一輪 prompt 與 state 逐字相同', async (scenario) => {
     const viaState = await run(loop, 'state', scenario.summarization, scenario.limit);
-    // `log` 下補懸空呼叫那顆不掛 `beforeAgent`，圖上少一個節點（#2362）：同一個上限多跑一輪，給 `log` 減一格才是同樣的輪數。
+    // `log` 下補懸空呼叫那顆不掛 `beforeAgent`，圖上少一個節點：同一個上限多跑一輪，給 `log` 減一格才是同樣的輪數。
     const viaLog = await run(loop, 'log', scenario.summarization, scenario.limit - 1);
 
     // setup 的 mock 沒蓋掉明給的值。

@@ -1,6 +1,5 @@
 /**
- * **`todo_write` 在真的圖上跑一次**——[#132](https://github.com/DemianLi/nexus-agent/issues/132)
- * 的端到端驗收。
+ * **`todo_write` 在真的圖上跑一次**：端到端驗收。
  *
  * `@nexus/plugin-todo` 自己的測試走 registry 那一層，證得了工具說了什麼、寫進哪一格；
  * 證不了的是**LangGraph 真的把身分帶到它面前**。這一檔補那一半，而它問兩件事：
@@ -113,8 +112,8 @@ describe('todo_write 在真的圖上', () => {
   });
 
   /**
-   * subagent 的日誌上永遠沒有 `turn/start`（[#137](https://github.com/DemianLi/nexus-agent/issues/137)
-   * 釘下來的約定：發 turn 事件的是進入點，subagent 不經過進入點）。
+   * subagent 的日誌上永遠沒有 `turn/start`（約定：發 turn 事件的是進入點，
+   * subagent 不經過進入點）。
    */
   it('subagent 那份沒有輪的日誌，寫進清單不算違規', async () => {
     const model = new ScriptedChatModel({
@@ -188,7 +187,7 @@ describe('todo_write 在真的圖上', () => {
     }
 
     // **壞掉的那一次一顆 `todo/write` 都沒留下**：驗證在找日誌之前。日誌上只有圍堵替這次
-    // 呼叫記的那一對工具事件（#264），以及前後兩次模型呼叫的起訖（#266）與量測（#528）。
+    // 呼叫記的那一對工具事件，以及前後兩次模型呼叫的起訖與量測。
     expect(todosIn(sessions.root.events)).toEqual([]);
     expect(sessions.root.events.map((event) => event.type)).toEqual([
       'request/system',
@@ -204,9 +203,9 @@ describe('todo_write 在真的圖上', () => {
       'model/end',
       'context/measure',
     ]);
-    // **模型拿到的是一句錯誤，日誌也記成錯誤**（#273）：工具回一則 `status: 'error'` 的
+    // **模型拿到的是一句錯誤，日誌也記成錯誤**：工具回一則 `status: 'error'` 的
     // ToolMessage，文字就是上面那一句。**不帶碼**——這一類拋的是一般 `Error`，所以
-    // 用 `toEqual`，多出一個 `error` 會紅。`message`（#305）是內容，另外比。
+    // 用 `toEqual`，多出一個 `error` 會紅。`message`是內容，另外比。
     const settled = sessions.root.events[7];
     expect(settled?.type).toBe('tool/result');
     const { message, ...verdict } = settled!.data as SessionEventMap['tool/result'];

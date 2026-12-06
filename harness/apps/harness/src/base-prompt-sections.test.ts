@@ -1,5 +1,5 @@
 /**
- * skills 與記憶這兩段在系統訊息裡的位置與時機（[#2414](https://github.com/DemianLi/nexus-agent/issues/2414)）。
+ * skills 與記憶這兩段在系統訊息裡的位置與時機。
  *
  * `skills.test.ts`、`memory.test.ts` 各自量一段；這裡量兩件它們沒走到的：
  *

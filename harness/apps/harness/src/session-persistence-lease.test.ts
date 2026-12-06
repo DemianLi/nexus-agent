@@ -1,9 +1,8 @@
 /**
- * 真租約：一份子代理收尾失敗，撤掉之後同一個行程再開同一條 thread 不會撞自己的寫租約
- * （[#1511](https://github.com/DemianLi/nexus-agent/issues/1511) 驗收 5）。
+ * 真租約：一份子代理收尾失敗，撤掉之後同一個行程再開同一條 thread 不會撞自己的寫租約。
  *
  * **真的 `JsonlSessionStore` 放在暫存目錄**，root 走續接（`resumedRoot`）拿真的 flock 租約；子代理那一份用一層包裝讓 `flush` 拒絕。
- * 以前 `persistence.dispose()` 逐一 await、倒著收，子代理（排在 root 後面）先收並拋錯，root 的協調器根本沒收——它的 `close()` 不跑，
+ * 子代理（排在 root 後面）倒著收時先收並拋錯；`persistence.dispose()` 要是因此沒收 root 的協調器，它的 `close()` 不跑，
  * 租約留在這個行程手上，使用者再開這條 thread 時續接 root 就丟 `SessionAlreadyOwnedError`
  * （「多半是另一個行程還開著它」，其實握著的是 serve 自己）。
  */

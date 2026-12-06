@@ -1,6 +1,5 @@
 /**
- * 「先讀後改」策略的**行為**驗收——掛進真的 agent、跑在真的磁碟上
- * （[#154](https://github.com/DemianLi/nexus-agent/issues/154)）。
+ * 「先讀後改」策略的**行為**驗收——掛進真的 agent、跑在真的磁碟上。
  *
  * **每一條都看磁碟**：擋沒擋住的答案在檔案內容上，不在回傳值的措辭上——`StateBackend`
  * 的「檔案」只是 state 裡的一個 map，而策略是靠後端取版本 token 的，用假的後端等於
@@ -103,7 +102,6 @@ function write(path: string, content: string): ScriptedTurn {
 const DONE: ScriptedTurn[] = [{ content: '好了。' }, { content: '再好一次。' }];
 
 describe('沒讀過的檔不准改', () => {
-  /** **這一條是整張卡的驗收句。** */
   it('沒讀就 edit → 拒絕，磁碟上一個字都沒動', async () => {
     const root = await workspace();
     const messages = await run(root, [edit('原本的內容', '被改掉了'), ...DONE]);
@@ -322,10 +320,10 @@ describe('先讀後改只在 edit_file 的工具描述講一次（#3017）', () 
 });
 
 /**
- * 策略的開關從部署設定的條目來（[#456](https://github.com/DemianLi/nexus-agent/issues/456)）。
+ * 策略的開關從部署設定的條目來。
  *
  * **判準在磁碟上，不在 stack 名單上。** 這一顆沒有設定，所以「條目在場」跟「條目不在」
- * 長得一模一樣——唯一有行為差別的是 `disabled: true`，而它的差別正好是這張卡要擋的那件事
+ * 長得一模一樣——唯一有行為差別的是 `disabled: true`，而它的差別正好是策略要擋的那件事
  * 有沒有發生：盲改過不過得去。
  */
 describe('先讀後改的開關從條目來', () => {
