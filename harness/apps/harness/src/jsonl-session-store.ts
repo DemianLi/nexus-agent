@@ -170,7 +170,7 @@ import type {
   StoredSessionReadOptions,
   StoredSessionSnapshot,
 } from '@nexus/core';
-import { orIfAbsent } from './atomic-file.js';
+import { orIfAbsent, syncDirectory } from './atomic-file.js';
 import { mib } from './memory-gauge.js';
 import { acquireSessionLease } from './session-lease.js';
 import type { LeaseUnavailable, SessionWriteLease, TryLock } from './session-lease.js';
@@ -457,19 +457,6 @@ async function writeSyncedTemp(
     throw error;
   }
   return temp;
-}
-
-/**
- * `fsync` 一個目錄，讓裡面新的目錄項斷電後還在（`datasync` 只保證檔案內容）。**錯往外拋，不吞。** Windows 開不了目錄，直接回（見檔頭的登記）。
- */
-async function syncDirectory(directory: string): Promise<void> {
-  if (process.platform === 'win32') return;
-  const handle = await open(directory, 'r');
-  try {
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
 }
 
 const WINDOWS_TRANSIENT_RENAME_ERRORS: ReadonlySet<string> = new Set(['EACCES', 'EBUSY', 'EPERM']);
