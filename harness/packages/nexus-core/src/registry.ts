@@ -547,11 +547,9 @@ export interface PermissionRegistrationPoint {
 /**
  * `approvals` 註冊點：一條 pre-execute waterfall。
  *
- * **這取代了 `interrupts.require(toolName, ...)`。** 舊的是宣告式的——註冊一份工具名
- * 清單，執行時由基座拿 `toolCall.name` 查表，查不到就 auto-approve，所以一個打錯字的
- * 閘門會靜靜地什麼都不擋。新的是 listener 拿活的那一次呼叫自己判斷，**名字不是宣告
- * 出來的，那個 bug class 不存在**。形狀與決議見 {@link ./approval.ts} 與
- * [#111](https://github.com/DemianLi/nexus-agent/issues/111)。
+ * **名字不是宣告出來的**：listener 拿活的那一次呼叫自己判斷，不靠一份工具名清單讓基座拿
+ * `toolCall.name` 查表（查不到會 auto-approve，打錯字的閘門就靜靜地什麼都不擋），那個 bug class 不存在。
+ * 形狀見 {@link ./approval.ts}。
  *
  * 順帶不見的兩件（都是機制換掉的直接後果，不是這裡另外修的）：
  *
@@ -775,15 +773,6 @@ export interface PluginLogger {
  * LangGraph JS 三者都不提供可掛任意具名事件的 waterfall。退到最接近的：`redact` 用依序
  * 折疊取代 waterfall。折疊丟掉的是「不呼叫 `next()` 就截斷底下所有規則」那個能力，**刻意
  * 丟的**——理由見 {@link ./session-telemetry.ts | SessionTelemetryRedactRule}。
- *
- * **2026-10-09 起，「我們沒有事件匯流排」這個前提不成立了**（[#1217](https://github.com/DemianLi/nexus-agent/issues/1217)，
- * [#190](https://github.com/DemianLi/nexus-agent/issues/190) 的推翻）：匯流排存在（事件表上有工具四事件，#1248，但沒有遙測的），這個偏離照舊以折疊
- * 實作。要不要把它搬成 `session-telemetry/record` 的 waterfall 事件是後續的事，而且搬了也不該把「截斷底下的規則」找回來——
- * 那一條刻意丟的理由跟匯流排有沒有無關。
- *
- * （後端那一半原本也在這裡，配一張只收一個的具名表，登記的理由是「我們沒有 service
- * 註冊」。[#459](https://github.com/DemianLi/nexus-agent/issues/459) 落地之後那個前提沒了，
- * 所以那條偏離連同它的載體一起收掉。）
  */
 export interface TelemetryRegistrationPoint {
   /**

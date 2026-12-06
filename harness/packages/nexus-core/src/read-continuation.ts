@@ -42,7 +42,6 @@
  * 必填、預設 100 的 JSON schema；`createFilesystemMiddleware` 只收 `customToolDescriptions`（換描述）與 `tools`（基座工具的**名單**，不收實例），
  * 沒有任何選項換 schema；換掉工具實例則會被 langchain 拒絕（`AgentNode.js` 約 250 行：同名不同實例的 client tool）。退到
  * 最接近的：模型那一側換成一份 OpenAI 形狀的定義（不是 client tool，驗證不擋），執行的仍是基座的工具。
- * （描述那一半以前也在這裡換，理由是 `customToolDescriptions` 沒有往下傳——那只對 `createDeepAgent` 成立，自有組裝收得到它，#1563 收掉。）
  *
  * **偏離二：一行都塞不下時照樣給那一行。** dsh 先把單行截到 2000 字元，所以第一行永遠塞得下；
  * 基座不截行（超過 5000 字元切成續行），所以第一行本身就超過 50 KiB 時不停在零行——給它，由基座
