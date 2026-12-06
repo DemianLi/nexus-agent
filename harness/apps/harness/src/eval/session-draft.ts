@@ -193,7 +193,7 @@ export function draftSessionLog(
       turns.push(opened);
     }
     // **輪收了之後、下一顆起頭之前的事件仍算在這一輪**（`logicalStart` 收了還在）：寫方只在輪裡寫呼叫，收尾之後來的只有
-    // 晚到的 `turn/failed` 與落定的結果，它們要回到自己那一輪（刻意如此，不是 bug）。
+    // 晚到的 `turn/failed` 與落定的結果，它們要回到自己那一輪。
     // `session/end-seed` 之後 `logicalStart` 落在這一段之外，沒有輪可歸。
     const current = turnAt.get(turnView(fold).logicalStart);
     switch (event.type) {

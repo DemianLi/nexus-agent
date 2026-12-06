@@ -193,7 +193,6 @@ export function describeSettings(input: DescribeSettingsInput): EvalRunSettings 
   };
 }
 
-// 這一輪跑在哪個 commit、工作樹乾不乾淨：取法在 `../build-version.ts`，會話日誌的 header 用同一份。
 export { readGitProvenance, type GitProbe } from '../build-version.js';
 
 // ───────────────────────── 失敗訊息的遮罩 ─────────────────────────

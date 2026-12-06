@@ -4,7 +4,7 @@
  * 這裡不連外 —— 端點上叫不叫得動是**盤點**的事（方法見 `tiers.ts` 檔頭），
  * 綁進 CI 就變成一條需要憑證、而且會因為對方改權限而紅掉的測試。
  *
- * 尺寸階梯的重建驗收條件寫在 `tiers.ts` 檔頭。清單被清空時 `for` 迴圈會全部通過，下面第一條擋的就是這個。
+ * 尺寸階梯的重建驗收條件寫在 `tiers.ts` 檔頭。
  */
 
 import { describe, expect, it } from 'vitest';
@@ -12,7 +12,6 @@ import { MEASURED_MODELS, SCORER_CONTROL, type MeasuredModel } from './tiers.js'
 
 describe('MEASURED_MODELS', () => {
   it('不是空的 —— 空清單會讓底下每一條斷言都變成永遠綠', () => {
-    // 資料刪光時 `for (const x of [])` 全部通過。
     // 這條在資料被清空的那一刻紅，而預設模型那條絆索（live-model.test.ts）也才有東西可比。
     expect(MEASURED_MODELS.length).toBeGreaterThan(0);
   });

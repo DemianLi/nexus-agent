@@ -13,7 +13,7 @@ import type { ModelUnderTest } from './model-under-test.js';
  * `--cases` 解析。
  *
  * **認不得的 id 一律當場拋，不默默略過。** 打錯一個字就跑了個比預期少的子集，
- * 而報表上完全看不出來少了哪一題 —— 那是同一型的假綠。
+ * 而報表上完全看不出來少了哪一題。
  */
 export function parseCases(argv: readonly string[]): readonly BenchmarkCase[] {
   const at = argv.indexOf('--cases');

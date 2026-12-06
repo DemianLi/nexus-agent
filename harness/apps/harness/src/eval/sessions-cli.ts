@@ -1,9 +1,8 @@
 /**
  * 離線讀會話日誌的進入點——`pnpm --filter @nexus/harness eval:sessions <scan|draft> <目錄...>`。
- * 一支腳本、兩個子命令。
  *
  * - `scan`：規則與報表在 [`session-scan.ts`](./session-scan.ts)。
- * - `draft`：規則與草稿在 [`session-draft.ts`](./session-draft.ts)
+ * - `draft`：規則與草稿在 [`session-draft.ts`](./session-draft.ts)。
  *
  * 這裡只接線。**零憑證、不連線、不寫檔**——草稿也只印終端。
  */

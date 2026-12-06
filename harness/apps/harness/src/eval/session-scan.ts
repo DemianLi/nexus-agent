@@ -187,7 +187,7 @@ export interface SessionScan {
    */
   readonly aborted: number | null;
   /**
-   * 被點踩的輪數：每一輪取最後的狀態，**被收回的不算、讚不數**
+   * 被點踩的輪數：每一輪取最後的狀態，**被收回的不算、讚不數**。
    * v8 之前是 `null`：那時候沒有評分這條路。
    */
   readonly negativeTurns: number | null;
