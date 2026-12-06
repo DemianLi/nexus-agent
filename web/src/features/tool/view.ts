@@ -17,7 +17,7 @@
  */
 
 import type { ToolVariant } from '@/features/tool/adapter';
-import { isKnown, rowOf, titleOf } from '@/features/tool/tools';
+import { rowOf, titleOf } from '@/features/tool/tools';
 import { capHeadEnd } from '@/shared/lib/tool-output';
 
 export type { ToolVariant };
@@ -26,10 +26,6 @@ export function classifyTool(name: string): ToolVariant {
   return rowOf(name).adapter.variant;
 }
 
-/** 這個工具名在表上有沒有明寫（`view.test.ts` 用它確認每個實際工具都在表上）。 */
-export function isKnownTool(name: string): boolean {
-  return isKnown(name);
-}
 
 /** 工具卡的標題（規則見 `tools.ts` 的 `titleOf`）。 */
 export function toolTitle(name: string): string {

@@ -75,7 +75,7 @@ import { structuredTurns } from '@/features/trace/structured';
 import { mergePulled } from '@/features/trace/trajectory-pull';
 import type { PulledTurn } from '@/features/trace/trajectory-pull';
 import { trajectoryOf } from '@/features/trace/trajectory-view';
-import type { TraceModel, TraceRow, TraceTurn } from '@/features/trace/model';
+import type { TraceModel, TraceRow } from '@/features/trace/model';
 
 // 型別與兩張字表搬到 `model.ts`、子代理的畫面形狀搬到 `subagent-view.ts`，這裡原樣再匯出，外面照舊從 `view.ts` 取。
 export { CALL_OUTCOME_LABEL, ENDING_LABEL } from '@/features/trace/model';
@@ -170,11 +170,6 @@ export function turnSeqOfMessage(
   return model.turns.find(
     (turn) => turn.seq !== undefined && turn.rows.some((row) => row.target === entry.id),
   )?.seq;
-}
-
-/** {@link traceModel} 的輪。 */
-export function traceTurns(state: ConversationState): readonly TraceTurn[] {
-  return traceModel(state).turns;
 }
 
 /**

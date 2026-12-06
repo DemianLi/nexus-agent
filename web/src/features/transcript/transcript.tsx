@@ -144,6 +144,21 @@ export interface TranscriptFeedback {
 /** 讚踩鈕：停用時的外觀照 SG 按鈕的 `disabled:` 那組，改掛在 `data-disabled` 上（見 `RatingButtons`）。 */
 const RATING_BUTTON_CLASS = 'size-7 data-disabled:pointer-events-none data-disabled:opacity-50';
 
+const RATING_ACTIONS = [
+  {
+    value: 'positive',
+    copy: FEEDBACK_COPY.like,
+    activeCopy: FEEDBACK_COPY.likeActive,
+    Icon: ThumbsUp,
+  },
+  {
+    value: 'negative',
+    copy: FEEDBACK_COPY.dislike,
+    activeCopy: FEEDBACK_COPY.dislikeActive,
+    Icon: ThumbsDown,
+  },
+] as const;
+
 /**
  * 一則回覆底下的讚與踩。**已選的那顆實心、`aria-pressed`**，再點一次就是收回；另一顆開對話框
  * （照 dsh 的 `MessageFeedbackActions`）。
@@ -161,8 +176,6 @@ function RatingButtons({
 }) {
   const sidebar = useRightSidebar();
   const rating = feedback.ratings.get(messageId)?.rating;
-  const likeLabel = rating === 'positive' ? FEEDBACK_COPY.likeActive : FEEDBACK_COPY.like;
-  const dislikeLabel = rating === 'negative' ? FEEDBACK_COPY.dislikeActive : FEEDBACK_COPY.dislike;
   // 載入失敗那句掛在兩顆鈕的描述上（同 `plan/chip`），不開 live region：它是背景載入失敗，不是人剛做的事的結果。
   // 伺服器不收評分那句同一個做法，兩句不會同時出現。
   const noteId = useId();
@@ -179,40 +192,29 @@ function RatingButtons({
   const disabled = feedback.busy || unsupported;
   return (
     <div className="flex items-center gap-1" data-testid="rating-buttons">
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        className={RATING_BUTTON_CLASS}
-        title={likeLabel}
-        aria-label={likeLabel}
-        aria-pressed={rating === 'positive'}
-        aria-describedby={describedBy}
-        disabled={disabled}
-        focusableWhenDisabled
-        onPointerEnter={feedback.onSeed}
-        onFocus={feedback.onSeed}
-        onClick={() => feedback.onRate(messageId, 'positive')}
-      >
-        <ThumbsUp className={rating === 'positive' ? 'fill-current' : undefined} />
-      </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        className={RATING_BUTTON_CLASS}
-        title={dislikeLabel}
-        aria-label={dislikeLabel}
-        aria-pressed={rating === 'negative'}
-        aria-describedby={describedBy}
-        disabled={disabled}
-        focusableWhenDisabled
-        onPointerEnter={feedback.onSeed}
-        onFocus={feedback.onSeed}
-        onClick={() => feedback.onRate(messageId, 'negative')}
-      >
-        <ThumbsDown className={rating === 'negative' ? 'fill-current' : undefined} />
-      </Button>
+      {RATING_ACTIONS.map(({ value, copy, activeCopy, Icon }) => {
+        const label = rating === value ? activeCopy : copy;
+        return (
+          <Button
+            key={value}
+            type="button"
+            variant="ghost"
+            size="icon"
+            className={RATING_BUTTON_CLASS}
+            title={label}
+            aria-label={label}
+            aria-pressed={rating === value}
+            aria-describedby={describedBy}
+            disabled={disabled}
+            focusableWhenDisabled
+            onPointerEnter={feedback.onSeed}
+            onFocus={feedback.onSeed}
+            onClick={() => feedback.onRate(messageId, value)}
+          >
+            <Icon className={rating === value ? 'fill-current' : undefined} />
+          </Button>
+        );
+      })}
       {sidebar !== undefined && (
         <Button
           type="button"
