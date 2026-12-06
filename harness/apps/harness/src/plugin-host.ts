@@ -3,7 +3,10 @@ import type { AgentLoopRegistry } from '@nexus/agent-loop/provider';
 import type { CommandEntry, CommandRegistrations } from '@nexus/commands/provider';
 import {
   checkpointSession,
+  REPEAT_REMINDER_SERVICE,
   SESSION_TELEMETRY_SERVICE,
+  SUMMARIZATION_SERVICE,
+  TOOL_RESULT_PRUNE_SERVICE,
   WORKSPACE_CHANGES_SERVICE,
 } from '@nexus/core';
 import type {
@@ -80,6 +83,18 @@ const sessionTelemetryToken: ServiceToken<unknown> = defineToken<unknown>(
 
 const WORKSPACE_CHANGES_SERVICE_RANGE = '^1.0.0';
 
+/**
+ * 三顆設定插件（`@nexus/plugin-repeat-reminder`、`-tool-result-pruner`、`-summarization`）提供、`foldRegistry` 讀的正規化設定。
+ * 服務名是 `@nexus/core` 的 `*_SERVICE` 常數（fold 讀的同一個字串），範圍同其他宿主取的服務。
+ */
+const CORE_SETTINGS_SERVICE_RANGE = '^1.0.0';
+
+const coreSettingsTokens: readonly ServiceToken<unknown>[] = [
+  REPEAT_REMINDER_SERVICE,
+  TOOL_RESULT_PRUNE_SERVICE,
+  SUMMARIZATION_SERVICE,
+].map((name) => defineToken<unknown>(name, '1.0.0'));
+
 const workspaceChangesToken: ServiceToken<unknown> = defineToken<unknown>(
   WORKSPACE_CHANGES_SERVICE,
   '1.0.0',
@@ -99,6 +114,7 @@ export const HOST_SERVICES: readonly {
   { token: sessionTelemetryToken, range: SESSION_TELEMETRY_SERVICE_RANGE },
   { token: sandboxModeToken as ServiceToken<unknown>, range: SANDBOX_MODE_SERVICE_RANGE },
   { token: workspaceChangesToken, range: WORKSPACE_CHANGES_SERVICE_RANGE },
+  ...coreSettingsTokens.map((token) => ({ token, range: CORE_SETTINGS_SERVICE_RANGE })),
 ];
 
 /**

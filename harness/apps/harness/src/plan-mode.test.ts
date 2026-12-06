@@ -80,6 +80,7 @@ import { runRepl } from './cli.js';
 import {
   shippedPlugins,
   shippedPluginsWithConfig,
+  shippedPluginsWithConfigs,
   testPlanModePlugin,
   withoutTimeContext,
   withScriptedModel,
@@ -124,7 +125,9 @@ interface AssembleOptions {
   readonly plan?: { startActive?: boolean; guidance?: string };
   /** 放在清單**最前面**的條目：註冊順序在計劃模式之前，所以更外層。 */
   readonly before?: readonly PluginEntry[];
-  /** 對整份清單再做一次改動（例如換 `summarization` 那一列）。 */
+  /** `summarization` 那一列的 `config`（整份替換）。 */
+  readonly summarization?: object;
+  /** 對整份清單再做一次改動。 */
   readonly patch?: (plugins: PluginEntry[]) => PluginEntry[];
   readonly workspace?: string;
   readonly headless?: boolean;
@@ -138,7 +141,20 @@ interface AssembleOptions {
 
 /** 在產品組裝上跑：出貨清單＋這一檔要的改動＋腳本模型。 */
 async function assemble(turns: readonly ScriptedTurn[], options: AssembleOptions = {}) {
-  const base = [...(options.before ?? []), ...(await withPlanMode(options.plan))];
+  const base = [
+    ...(options.before ?? []),
+    ...(options.summarization === undefined
+      ? await withPlanMode(options.plan)
+      : withoutTimeContext(
+          await shippedPluginsWithConfigs([
+            {
+              id: 'plan-mode',
+              config: { guidance: SHIPPED_GUIDANCE, ...options.plan },
+            },
+            { id: 'summarization', config: options.summarization },
+          ]),
+        )),
+  ];
   const plugins = withScriptedModel(options.patch ? options.patch(base) : base, turns);
   const built = await createCliAgent(
     {
@@ -719,24 +735,18 @@ describe('模式狀態活得過什麼', () => {
    */
   it('一次真的壓縮之後還在', async () => {
     const root = await tmpRoot('nexus-plan-sum-');
-    const omitRetainRatio = ({ retainRatio: _ratio, ...rest }: Record<string, unknown>) => rest;
-    const lowThreshold = (plugins: PluginEntry[]): PluginEntry[] =>
-      plugins.map((entry) =>
-        entry.id === 'summarization'
-          ? {
-              ...entry,
-              config: {
-                // 兩個保留量互斥：出貨檔寫的是 `retainRatio`，換成 `retainTokens` 就要把它拿掉。
-                ...omitRetainRatio(entry.config as Record<string, unknown>),
-                trigger: [{ type: 'messages', value: 3 }],
-                retainTokens: 1,
-              },
-            }
-          : entry,
-      );
     const { agent, model, attachSession, dispose } = await assemble(
       Array.from({ length: 12 }, (_, index) => ({ content: `第 ${index + 1} 次回話。` })),
-      { plan: { startActive: true }, workspace: root, patch: lowThreshold, attach: false },
+      {
+        plan: { startActive: true },
+        summarization: {
+          // patch 整份替換 `config`：保留量只寫 `retainTokens`，不留出貨檔的 `retainRatio`（兩者擇一）。
+          trigger: [{ type: 'messages', value: 3 }],
+          retainTokens: 1,
+        },
+        workspace: root,
+        attach: false,
+      },
     );
     // 多輪走 `ThreadPump`：使用者句由它寫進日誌（`turn/start`），摘要切點才對得上（#2814）。
     const pump = new ThreadPump(agent, THREAD_ID);

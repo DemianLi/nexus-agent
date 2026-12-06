@@ -10,7 +10,6 @@ overrides:
 pnpmfileChecksum: sha256-y/xl5iHU8Vq+ovXJmjzyKkXjWu5ZbV/y0yVkSxH0zYw=
 
 importers:
-
   .:
     devDependencies:
       '@eslint/js':
@@ -46,6 +45,8 @@ importers:
       vite-tsconfig-paths:
         specifier: ^6.1.1
         version: 6.1.1(typescript@5.9.3)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
+
+
 
   harness/apps/harness:
     dependencies:
@@ -130,6 +131,12 @@ importers:
       '@nexus/plugin-memory':
         specifier: workspace:*
         version: link:../../packages/nexus-plugin-memory
+      '@nexus/plugin-model-usage':
+        specifier: workspace:*
+        version: link:../../packages/nexus-plugin-model-usage
+      '@nexus/plugin-observation-policy':
+        specifier: workspace:*
+        version: link:../../packages/nexus-plugin-observation-policy
       '@nexus/plugin-permission-presets':
         specifier: workspace:*
         version: link:../../packages/nexus-plugin-permission-presets
@@ -142,6 +149,9 @@ importers:
       '@nexus/plugin-quickjs':
         specifier: workspace:*
         version: link:../../packages/nexus-plugin-quickjs
+      '@nexus/plugin-repeat-reminder':
+        specifier: workspace:*
+        version: link:../../packages/nexus-plugin-repeat-reminder
       '@nexus/plugin-sandbox-policy':
         specifier: workspace:*
         version: link:../../packages/nexus-plugin-sandbox-policy
@@ -151,6 +161,9 @@ importers:
       '@nexus/plugin-submit-record':
         specifier: workspace:*
         version: link:../../packages/nexus-plugin-submit-record
+      '@nexus/plugin-summarization':
+        specifier: workspace:*
+        version: link:../../packages/nexus-plugin-summarization
       '@nexus/plugin-system-prompt':
         specifier: workspace:*
         version: link:../../packages/nexus-plugin-system-prompt
@@ -166,6 +179,9 @@ importers:
       '@nexus/plugin-token-meter':
         specifier: workspace:*
         version: link:../../packages/nexus-plugin-token-meter
+      '@nexus/plugin-tool-result-pruner':
+        specifier: workspace:*
+        version: link:../../packages/nexus-plugin-tool-result-pruner
       '@nexus/plugin-trajectory':
         specifier: workspace:*
         version: link:../../packages/nexus-plugin-trajectory
@@ -285,6 +301,8 @@ importers:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
 
+
+
   harness/packages/nexus-agent-loop:
     dependencies:
       '@langchain/core':
@@ -316,6 +334,8 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
 
+
+
   harness/packages/nexus-approval-channel:
     devDependencies:
       '@nexus/cordis':
@@ -343,6 +363,8 @@ importers:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
 
+
+
   harness/packages/nexus-brand:
     devDependencies:
       '@types/node':
@@ -357,6 +379,8 @@ importers:
       vitest:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
+
+
 
   harness/packages/nexus-commands:
     devDependencies:
@@ -387,6 +411,8 @@ importers:
       zod:
         specifier: ^4.6.7
         version: 4.6.7
+
+
 
   harness/packages/nexus-core:
     dependencies:
@@ -449,6 +475,31 @@ importers:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
 
+
+
+  harness/packages/nexus-core-settings:
+    devDependencies:
+      '@nexus/core':
+        specifier: workspace:*
+        version: link:../nexus-core
+      '@nexus/sdk':
+        specifier: workspace:*
+        version: link:../nexus-sdk
+      '@types/node':
+        specifier: ^24.10.0
+        version: 24.13.3
+      eslint:
+        specifier: ^9.39.0
+        version: 9.39.5(jiti@2.7.0)
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.11
+        version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
+
+
+
   harness/packages/nexus-deque:
     devDependencies:
       '@types/node':
@@ -463,6 +514,8 @@ importers:
       vitest:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
+
+
 
   harness/packages/nexus-feedback:
     devDependencies:
@@ -484,6 +537,8 @@ importers:
       vitest:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
+
+
 
   harness/packages/nexus-fs:
     devDependencies:
@@ -512,6 +567,8 @@ importers:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
 
+
+
   harness/packages/nexus-goal:
     devDependencies:
       '@nexus/core':
@@ -533,6 +590,8 @@ importers:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
 
+
+
   harness/packages/nexus-host-bridge:
     devDependencies:
       '@types/node':
@@ -547,6 +606,8 @@ importers:
       vitest:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
+
+
 
   harness/packages/nexus-mcp-pool:
     dependencies:
@@ -588,6 +649,8 @@ importers:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
 
+
+
   harness/packages/nexus-permission-presets:
     devDependencies:
       '@nexus/core':
@@ -611,6 +674,8 @@ importers:
       vitest:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
+
+
 
   harness/packages/nexus-plugin-agent-instructions:
     dependencies:
@@ -651,6 +716,8 @@ importers:
       vitest:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
+
+
 
   harness/packages/nexus-plugin-ask-user:
     dependencies:
@@ -698,6 +765,8 @@ importers:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
 
+
+
   harness/packages/nexus-plugin-echo:
     dependencies:
       zod:
@@ -722,6 +791,8 @@ importers:
       vitest:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
+
+
 
   harness/packages/nexus-plugin-feedback:
     dependencies:
@@ -759,6 +830,8 @@ importers:
       vitest:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
+
+
 
   harness/packages/nexus-plugin-goal:
     dependencies:
@@ -811,6 +884,8 @@ importers:
       vitest:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
+
+
 
   harness/packages/nexus-plugin-mcp:
     dependencies:
@@ -882,6 +957,8 @@ importers:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
 
+
+
   harness/packages/nexus-plugin-memory:
     dependencies:
       zod:
@@ -906,6 +983,54 @@ importers:
       vitest:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
+
+
+
+  harness/packages/nexus-plugin-model-usage:
+    dependencies:
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@nexus/sdk':
+        specifier: workspace:*
+        version: link:../nexus-sdk
+      '@types/node':
+        specifier: ^24.10.0
+        version: 24.13.3
+      eslint:
+        specifier: ^9.39.0
+        version: 9.39.5(jiti@2.7.0)
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.11
+        version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
+
+
+  harness/packages/nexus-plugin-observation-policy:
+    dependencies:
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@nexus/sdk':
+        specifier: workspace:*
+        version: link:../nexus-sdk
+      '@types/node':
+        specifier: ^24.10.0
+        version: 24.13.3
+      eslint:
+        specifier: ^9.39.0
+        version: 9.39.5(jiti@2.7.0)
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.11
+        version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
+
 
   harness/packages/nexus-plugin-permission-presets:
     dependencies:
@@ -955,6 +1080,8 @@ importers:
       vitest:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
+
+
 
   harness/packages/nexus-plugin-plan-mode:
     dependencies:
@@ -1011,6 +1138,8 @@ importers:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
 
+
+
   harness/packages/nexus-plugin-present:
     dependencies:
       '@langchain/core':
@@ -1060,6 +1189,8 @@ importers:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
 
+
+
   harness/packages/nexus-plugin-quickjs:
     dependencies:
       '@nexus/cordis':
@@ -1090,6 +1221,34 @@ importers:
       vitest:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
+
+
+
+  harness/packages/nexus-plugin-repeat-reminder:
+    dependencies:
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@nexus/core-settings':
+        specifier: workspace:*
+        version: link:../nexus-core-settings
+      '@nexus/sdk':
+        specifier: workspace:*
+        version: link:../nexus-sdk
+      '@types/node':
+        specifier: ^24.10.0
+        version: 24.13.3
+      eslint:
+        specifier: ^9.39.0
+        version: 9.39.5(jiti@2.7.0)
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.11
+        version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
+
 
   harness/packages/nexus-plugin-sandbox-policy:
     dependencies:
@@ -1152,6 +1311,8 @@ importers:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
 
+
+
   harness/packages/nexus-plugin-skills:
     dependencies:
       '@nexus/cordis':
@@ -1188,6 +1349,8 @@ importers:
       vitest:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
+
+
 
   harness/packages/nexus-plugin-submit-record:
     dependencies:
@@ -1238,6 +1401,34 @@ importers:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
 
+
+
+  harness/packages/nexus-plugin-summarization:
+    dependencies:
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@nexus/core-settings':
+        specifier: workspace:*
+        version: link:../nexus-core-settings
+      '@nexus/sdk':
+        specifier: workspace:*
+        version: link:../nexus-sdk
+      '@types/node':
+        specifier: ^24.10.0
+        version: 24.13.3
+      eslint:
+        specifier: ^9.39.0
+        version: 9.39.5(jiti@2.7.0)
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.11
+        version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
+
+
   harness/packages/nexus-plugin-system-prompt:
     dependencies:
       zod:
@@ -1268,6 +1459,8 @@ importers:
       vitest:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
+
+
 
   harness/packages/nexus-plugin-telemetry-otel:
     dependencies:
@@ -1312,6 +1505,8 @@ importers:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
 
+
+
   harness/packages/nexus-plugin-time-context:
     dependencies:
       '@langchain/core':
@@ -1348,6 +1543,8 @@ importers:
       vitest:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
+
+
 
   harness/packages/nexus-plugin-todo:
     dependencies:
@@ -1392,6 +1589,8 @@ importers:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
 
+
+
   harness/packages/nexus-plugin-token-meter:
     dependencies:
       '@nexus/cordis':
@@ -1428,6 +1627,34 @@ importers:
       vitest:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
+
+
+
+  harness/packages/nexus-plugin-tool-result-pruner:
+    dependencies:
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@nexus/core-settings':
+        specifier: workspace:*
+        version: link:../nexus-core-settings
+      '@nexus/sdk':
+        specifier: workspace:*
+        version: link:../nexus-sdk
+      '@types/node':
+        specifier: ^24.10.0
+        version: 24.13.3
+      eslint:
+        specifier: ^9.39.0
+        version: 9.39.5(jiti@2.7.0)
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.11
+        version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
+
 
   harness/packages/nexus-plugin-trajectory:
     dependencies:
@@ -1468,6 +1695,8 @@ importers:
       vitest:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
+
+
 
   harness/packages/nexus-plugin-workspace-changes:
     dependencies:
@@ -1524,6 +1753,8 @@ importers:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
 
+
+
   harness/packages/nexus-projections:
     devDependencies:
       '@nexus/cordis':
@@ -1553,6 +1784,8 @@ importers:
       zod:
         specifier: ^4.6.7
         version: 4.6.7
+
+
 
   harness/packages/nexus-sdk:
     dependencies:
@@ -1588,6 +1821,8 @@ importers:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
 
+
+
   harness/packages/nexus-session:
     devDependencies:
       '@nexus/cordis':
@@ -1614,6 +1849,8 @@ importers:
       vitest:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
+
+
 
   harness/packages/nexus-skills:
     devDependencies:
@@ -1645,6 +1882,8 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
 
+
+
   harness/packages/nexus-subprocess:
     devDependencies:
       '@nexus/core':
@@ -1662,6 +1901,8 @@ importers:
       vitest:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
+
+
 
   harness/packages/nexus-system-prompt:
     devDependencies:
@@ -1681,6 +1922,8 @@ importers:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
 
+
+
   harness/packages/nexus-timeout:
     devDependencies:
       '@types/node':
@@ -1695,6 +1938,8 @@ importers:
       vitest:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
+
+
 
   harness/packages/nexus-tool-adapter:
     dependencies:
@@ -1736,6 +1981,8 @@ importers:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
 
+
+
   harness/packages/nexus-tool-result:
     devDependencies:
       '@nexus/core':
@@ -1753,6 +2000,8 @@ importers:
       vitest:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
+
+
 
   harness/packages/nexus-tools:
     dependencies:
@@ -1784,6 +2033,8 @@ importers:
       zod:
         specifier: ^4.6.7
         version: 4.6.7
+
+
 
   harness/packages/nexus-wire:
     dependencies:
@@ -1828,6 +2079,8 @@ importers:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
 
+
+
   harness/vendor/cordis:
     dependencies:
       '@standard-schema/spec':
@@ -1846,6 +2099,8 @@ importers:
       vitest:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
+
+
 
   harness/vendor/include:
     dependencies:
@@ -1872,6 +2127,8 @@ importers:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
 
+
+
   harness/vendor/loader:
     dependencies:
       '@nexus/cordis':
@@ -1887,6 +2144,8 @@ importers:
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
+
+
 
   harness/vendor/logger-console:
     dependencies:
@@ -1906,6 +2165,8 @@ importers:
       vitest:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
+
+
 
   web:
     devDependencies:

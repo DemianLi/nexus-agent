@@ -56,15 +56,10 @@ export interface Target {
 }
 
 /**
- * #3029 點名要變成插件、但今天還是清單上的設定列的七列（五顆 `@nexus/core/*`、兩顆模型供應端），
+ * #3029 點名要變成插件、但今天還是清單上的設定列的兩列（模型供應端；五顆 `@nexus/core/*` 已是 `@nexus/plugin-*`，由套件掃描涵蓋），
  * 清單依 `docs/design/base-scope-and-row-destinations.md`（#3382）。能力照樣從檔案讀。
  */
 export const ROW_TARGETS: Readonly<Record<string, string>> = {
-  '@nexus/core/repeat-reminder': 'harness/packages/nexus-core/src/repeat-reminder.ts',
-  '@nexus/core/tool-result-pruner': 'harness/packages/nexus-core/src/tool-result-pruner.ts',
-  '@nexus/core/summarization': 'harness/packages/nexus-core/src/summarization.ts',
-  '@nexus/core/observation-policy': 'harness/packages/nexus-core/src/observation.ts',
-  '@nexus/core/model-usage': 'harness/packages/nexus-core/src/model-usage.ts',
   '#settings/live-model': 'harness/apps/harness/src/settings/live-model.ts',
   '#settings/scripted-model': 'harness/apps/harness/src/settings/scripted-model.ts',
 };

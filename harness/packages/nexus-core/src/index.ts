@@ -496,7 +496,6 @@ export {
   noteReadVersion,
   OBSERVATION_POLICY_MIDDLEWARE_NAME,
   OBSERVATION_POLICY_PLUGIN_NAME,
-  observationPolicyPlugin,
   OBSERVED_EDIT_TOOL,
   OBSERVED_READ_TOOL,
   OBSERVED_WRITE_TOOL,
@@ -792,7 +791,6 @@ export {
   createModelUsageRecorder,
   MODEL_USAGE_MIDDLEWARE_NAME,
   MODEL_USAGE_PLUGIN_NAME,
-  modelUsagePlugin,
   promptTokensOf,
   readModelUsage,
 } from './model-usage.js';
@@ -842,7 +840,6 @@ export {
   REPEAT_REMINDER_SERVICE,
   repeatCallKey,
   repeatReminderConfigSchema,
-  repeatReminderPlugin,
   repeatReminderTracks,
   resolveRepeatReminderSettings,
 } from './repeat-reminder.js';
@@ -871,7 +868,6 @@ export {
   SUMMARY_INSTRUCTION,
   SUMMARY_PROMPT,
   summarizationConfigSchema,
-  summarizationPlugin,
 } from './summarization.js';
 export type { EstimatedRequest, RequestParts, TokenEstimate } from './token-estimate.js';
 export {
@@ -899,7 +895,6 @@ export {
   TOOL_RESULT_PRUNE_SERVICE,
   TOOL_RESULT_PRUNER_PLUGIN_NAME,
   toolResultPrunerConfigSchema,
-  toolResultPrunerPlugin,
 } from './tool-result-pruner.js';
 
 export type {

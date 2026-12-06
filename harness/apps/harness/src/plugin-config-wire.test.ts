@@ -342,7 +342,7 @@ describe('serve 在啟動時就把清單組過一次', () => {
     expect(cli).toHaveLength(2);
     expect(cli[0]).toBe('警告：1 列沒有掛上，其餘照樣起來：');
     expect(cli[1]).toMatch(
-      /^ {2}tool-result-pruner（@nexus\/core\/tool-result-pruner）掛上時失敗：.*apply 失敗/u,
+      /^ {2}tool-result-pruner（@nexus\/plugin-tool-result-pruner）掛上時失敗：.*工具結果預算不成立/u,
     );
 
     const lines: string[] = [];

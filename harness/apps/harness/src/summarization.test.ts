@@ -26,9 +26,11 @@ import {
   DEFAULT_TOOL_RESULT_PRUNE,
   resolveSummarizationSettings,
   TOOL_RESULT_PRUNE_MARKER,
+} from '@nexus/core';
+import {
   summarizationPlugin,
   toolResultPrunerPlugin,
-} from '@nexus/core';
+} from '@nexus/core/src/core-entries.testkit.js';
 import type { PluginEntry } from '@nexus/core';
 import { countTokensApproximately, tool } from 'langchain';
 import { z } from 'zod';
@@ -1305,7 +1307,7 @@ describe('預設門檻在跑滿的迴圈裡摘要一次', () => {
    * **同一個場景、只換條目——這是第 3 態與第 4 態的判別式**
    * （[#456](https://github.com/DemianLi/nexus-agent/issues/456)）。
    *
-   * 上一條證明**預設組裝在這裡真的會摘要一次**；把 `@nexus/core/summarization` 那一列標成
+   * 上一條證明**預設組裝在這裡真的會摘要一次**；把 `@nexus/plugin-summarization` 那一列標成
    * `disabled: true` 之後那一次就該不見。兩條共用同一個模型、同一個上限、同一個換算，
    * 差別只有那一格——所以「第 3 態悄悄退回預設」這種寫法在這裡會當場紅。
    *
