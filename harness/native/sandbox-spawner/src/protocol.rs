@@ -354,6 +354,21 @@ pub fn take_frame_within(buf: &mut Vec<u8>, max: usize) -> Result<Option<Vec<u8>
     Ok(Some(payload))
 }
 
+/// 向量檔文字裡依序的每個 `hex` 值解成位元組。
+#[cfg(test)]
+pub(crate) fn hex_values(text: &str) -> Vec<Vec<u8>> {
+    text.split("\"hex\": \"")
+        .skip(1)
+        .map(|rest| {
+            let hex = &rest[..rest.find('"').unwrap()];
+            (0..hex.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+                .collect()
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -417,17 +432,7 @@ mod tests {
 
     /// `protocol-vectors.json` 裡依序的 `hex`：Node 端的編解碼對同一份測。
     fn vectors() -> Vec<Vec<u8>> {
-        include_str!("../protocol-vectors.json")
-            .split("\"hex\": \"")
-            .skip(1)
-            .map(|rest| {
-                let hex = &rest[..rest.find('"').unwrap()];
-                (0..hex.len())
-                    .step_by(2)
-                    .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
-                    .collect()
-            })
-            .collect()
+        super::hex_values(include_str!("../protocol-vectors.json"))
     }
 
     #[test]

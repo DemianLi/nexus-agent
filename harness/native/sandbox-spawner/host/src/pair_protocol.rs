@@ -468,6 +468,7 @@ pub fn encode(message: &PairMessage) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_vectors::{group, text, unhex};
     use nexus_sandbox_spawner::protocol::take_frame_within;
     use nexus_sandbox_spawner::supervisor::process::INBOX_FRAMES;
 
@@ -476,26 +477,6 @@ mod tests {
 
     fn vectors() -> Value {
         json::parse(VECTORS.as_bytes()).unwrap()
-    }
-
-    fn group<'a>(all: &'a Value, name: &str) -> &'a [Value] {
-        all.get(name)
-            .and_then(Value::as_array)
-            .unwrap_or_else(|| panic!("向量檔少了 {name}"))
-    }
-
-    fn text<'a>(entry: &'a Value, key: &str) -> &'a str {
-        entry
-            .get(key)
-            .and_then(Value::as_str)
-            .unwrap_or_else(|| panic!("{entry:?} 少了 {key}"))
-    }
-
-    fn unhex(hex: &str) -> Vec<u8> {
-        (0..hex.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
-            .collect()
     }
 
     fn chunk(payload: String) -> PairMessage {
