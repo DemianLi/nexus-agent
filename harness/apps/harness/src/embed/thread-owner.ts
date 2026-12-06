@@ -60,7 +60,7 @@ export function mayOpenEmbedThread(
   principal: WirePrincipal,
   owner: EmbedThreadOwner | undefined,
 ): boolean {
-  if (principal.kind === 'owner') return true;
+  if (principal.kind === 'owner' || principal.kind === 'account') return true;
   return (
     owner !== undefined &&
     owner.userId === principal.userId &&

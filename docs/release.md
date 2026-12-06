@@ -31,7 +31,7 @@
   - `serve` 與 CLI 的旗標、子命令；
   - `cordis.yml`、`cordis.serve.yml`、`--patch` 覆寫檔、變更紀錄裡的列 id 與 config 鍵、允許的值；
   - home 底下的檔與格式：`sessions/`、`attachments/`、`tool-results/`、`plugin-journal.jsonl`、`thread-organization.json`、
-    `browser-session.json`、`.credentials.yaml`、`config-hash-key.json`、`.env`、`serve.lock`；
+    `browser-session.json`、`accounts.json`、`.credentials.yaml`、`config-hash-key.json`、`.env`、`serve.lock`；
   - `@nexus/sdk` 給外部插件的面；
   - 嵌入版 `<nexus-chat>` 給宿主頁的面：屬性與 property、方法、事件與它的 `detail`、`--nexus-*` 自訂屬性
     （清單在 [`embed-chat.md`](embed-chat.md)，型別在 `web/src/app/embed/nexus-chat.d.ts`）；

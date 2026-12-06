@@ -55,6 +55,8 @@ import {
 } from './plugin-config.js';
 import { DEFAULT_PERSISTENCE_WINDOW_MS } from '@nexus/core';
 
+import { accountPolicyConfigSchema } from './settings/account-policy.js';
+import { accountSessionConfigSchema } from './settings/account-session.js';
 import { DEFAULT_BROWSER_SESSION_MAX_AGE_DAYS } from './settings/browser-session.js';
 import {
   DEFAULT_DELIVERABLE_MAX_FILE_BYTES,
@@ -115,7 +117,7 @@ describe('出貨的 cordis.yml', () => {
     // **這一條同時是 `#settings/…` 這個載體唯一的整條路驗收**（#529）：它走的是真的
     // `loadPluginConfig`，所以 `#settings/…` 那幾列要真的經由 `harness/apps/harness/package.json` 的 `imports`
     // 解析、import、而且長得像一顆 plugin，才數得到這個數目。拿掉那個 `imports` 區塊，這裡當場紅。
-    expect(fromYaml).toHaveLength(53);
+    expect(fromYaml).toHaveLength(55);
     for (const entry of fromYaml) expect(typeof entry.plugin.apply).toBe('function');
   });
 
@@ -199,6 +201,8 @@ describe('出貨的 cordis.yml', () => {
     expect(byId.get('browser-session')).toEqual({
       maxAgeDays: DEFAULT_BROWSER_SESSION_MAX_AGE_DAYS,
     });
+    expect(byId.get('account-policy')).toEqual(accountPolicyConfigSchema.parse({}));
+    expect(byId.get('account-session')).toEqual(accountSessionConfigSchema.parse({}));
     expect(byId.get('deliverable-files')).toEqual({
       maxBytes: DEFAULT_DELIVERABLE_MAX_PAGE_BYTES,
       maxFileBytes: DEFAULT_DELIVERABLE_MAX_FILE_BYTES,
@@ -378,6 +382,8 @@ describe('出貨的 cordis.yml', () => {
       'ops-endpoints',
       'embed-login',
       'browser-session',
+      'account-policy',
+      'account-session',
       'deliverable-files',
       'tool-text',
       'projection-flush',
@@ -1147,6 +1153,8 @@ describe('保護名單', () => {
       '@nexus/core/approval-gate',
       '#settings/thread-title',
       '#settings/browser-session',
+      '#settings/account-policy',
+      '#settings/account-session',
       '#settings/deliverable-files',
       '#settings/tool-text',
       '#settings/projection-flush',

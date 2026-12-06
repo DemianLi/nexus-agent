@@ -5140,7 +5140,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     pathname: string,
     principal: WirePrincipal,
   ): Response | Promise<Response> | undefined {
-    if (options.boundThread === undefined || principal.kind === 'embed') return undefined;
+    if (options.boundThread === undefined || principal.kind !== 'owner') return undefined;
     const match =
       /^\/internal\/threads\/([^/]+)\/(activity|stop|plugins|turn-failures|fork-seed|fork-adopt|flush|release)$/u.exec(
         pathname,

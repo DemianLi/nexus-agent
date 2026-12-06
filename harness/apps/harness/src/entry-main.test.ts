@@ -10,7 +10,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { HARNESS_VERSION } from './harness-version.js';
 
 /**
- * 三個入口（serve、cli、plugin-cli）用 `import.meta.main` 判斷「被當腳本跑」，不比 `argv[1]` 與 `import.meta.url`。
+ * 四個入口（serve、cli、plugin-cli、account-cli）用 `import.meta.main` 判斷「被當腳本跑」，不比 `argv[1]` 與 `import.meta.url`。
  *
  * 比路徑的版本在裝好之後經 `node_modules/.bin` 的符號連結啟動時會對不上：`argv[1]` 是連結、`import.meta.url` 是真實路徑，
  * main 不執行，**什麼都不印、以 0 結束**——像成功。所以這裡從符號連結啟動，斷言輸出真的出現；把任一個入口改回比 `argv[1]`，
@@ -48,7 +48,7 @@ function linkTo(name: string): string {
   return link;
 }
 
-describe.each(['serve', 'cli', 'plugin-cli'])('%s 經符號連結啟動', (name) => {
+describe.each(['serve', 'cli', 'plugin-cli', 'account-cli'])('%s 經符號連結啟動', (name) => {
   it(
     'main 會跑：--version 印出 manifest 的版本，不是靜靜以 0 結束',
     { timeout: TEST_TIMEOUT_MS },

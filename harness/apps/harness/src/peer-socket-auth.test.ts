@@ -41,6 +41,14 @@ describe('openPeerSocketAuth', () => {
     expect(auth.directory).toBe(directory);
   });
 
+  it('socket 上沒有身分標頭就是內部擁有者，不是任何一種帳號角色', async () => {
+    const auth = await openPeerSocketAuth(await socketIn(0o700));
+    const principal = auth.authenticate(new Headers());
+    expect(principal).toEqual({ kind: 'owner' });
+    expect(principal).not.toHaveProperty('role');
+    expect(principal).not.toHaveProperty('accountId');
+  });
+
   it.each([0o755, 0o750, 0o770, 0o701, 0o600])('權限 %o：起不來', async (mode) => {
     await expect(openPeerSocketAuth(await socketIn(mode))).rejects.toThrow(/要恰好 700/u);
   });
