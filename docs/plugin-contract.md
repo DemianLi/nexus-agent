@@ -136,7 +136,7 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
 - token 是一個值：`defineToken<ToolRegistry>('tools', '1.0.0')`。名字與型別綁在一起、由定義套件擁有，打錯名字或拿錯型別
   在 `tsc` 就停下（`token.test.ts` 的 `typePins`，用 `@ts-expect-error` 釘住）。字串鍵只留給框架內部。
 - 取值：`service(ctx, token)` 讀已宣告的服務（沒宣告就讀，Cordis 拋錯）；`optionalService(ctx, token)` 讀選配的。
-- **定義套件不放在 `@nexus/plugin-*` 底下**：R2 的 grep 與 `plugin-coexist-real.ts` 把那個前綴當插件看。
+- **定義套件不放在 `@nexus/plugin-*` 底下**：R2 的 grep 把那個前綴當插件看。
 - **第二個接縫：投影登記處**（`@nexus/projections`，#1421）。形狀照 `@nexus/tools`：`ProjectionRegistry` 的 `register(unit)` 是
   effect（登記者那一列卸載時登記處自己撤掉）；提供者放同一個套件的另一個入口 `@nexus/projections/provider`，宿主在樹上
   掛一列 `projections`。**行程級的登記處只收定義**；把事件折進單元、送 `projection` frame 的推動照舊留在 `@nexus/core` 每條
