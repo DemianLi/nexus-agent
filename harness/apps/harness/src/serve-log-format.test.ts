@@ -194,7 +194,7 @@ describe('接線：真的 serve 行程的標準輸出（驗收 7）', () => {
     });
     expect(seenUrl).toBe(true);
     const lines = stdout.split('\n').filter((line) => line.length > 0);
-    // 網址帶 token：不印、不寫進斷言訊息。
+    // 輸出可能含路徑與錯誤文字：不印、不寫進斷言訊息。
     for (const line of lines) {
       expect(() => JSON.parse(line), '標準輸出有一行不是 JSON').not.toThrow();
     }

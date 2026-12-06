@@ -404,22 +404,23 @@ export function serveOutputProblems(output: string, url: string | undefined): st
 }
 
 /**
- * 步驟 6b：token 交換（303＋set-cookie）與帶 cookie 的首頁（200 且像網頁 index）。
+ * 步驟 6b：沒登入打網址，要被轉到登入頁（303、`location` 是 `./login`、不發 cookie），而登入頁本身是安裝樹裡的網頁（200 且像網頁 index）。
  *
- * @param exchange - 第一次打網址的結果。
- * @param home - 帶 cookie 打首頁的結果；token 交換失敗時沒有。
+ * @param root - 沒帶 cookie 打網址的結果。
+ * @param login - 照 `location` 打登入頁的結果；沒轉到登入頁時沒有。
  */
 export function homepageProblems(
-  exchange: { status: number; cookie: string | undefined },
-  home: { status: number; body: string } | undefined,
+  root: { status: number; location: string | undefined; cookie: string | undefined },
+  login: { status: number; body: string } | undefined,
 ): string[] {
-  if (exchange.status !== 303 || exchange.cookie === undefined) {
-    return [`token 交換失敗：${String(exchange.status)}`];
+  if (root.status !== 303 || root.location !== './login') {
+    return [`沒登入打網址要 303 到 ./login，實際 ${String(root.status)} ${String(root.location)}`];
   }
-  if (home === undefined) return ['token 交換成功但沒有打首頁'];
-  if (home.status !== 200) return [`首頁回 ${String(home.status)}，要 200`];
-  if (!/<div id="root"|<script[^>]+type="module"/u.test(home.body)) {
-    return [`首頁 200 但不像網頁 index：${JSON.stringify(home.body.slice(0, 200))}`];
+  if (root.cookie !== undefined) return ['沒登入打網址卻發了 cookie'];
+  if (login === undefined) return ['轉到登入頁之後沒有打登入頁'];
+  if (login.status !== 200) return [`登入頁回 ${String(login.status)}，要 200`];
+  if (!/<div id="root"|<script[^>]+type="module"/u.test(login.body)) {
+    return [`登入頁 200 但不像網頁 index：${JSON.stringify(login.body.slice(0, 200))}`];
   }
   return [];
 }
@@ -728,21 +729,18 @@ export async function smokeInstalledServe(
       }
       problems.push(...ripgrepDisclosureProblems(output, root));
       try {
-        // 啟動印的網址帶登入 token：先換 cookie（303＋set-cookie），再帶 cookie 打首頁（同 fixtures.ts 的 exchangeServeToken）。
-        const exchange = await fetch(url, {
-          redirect: 'manual',
-          signal: AbortSignal.timeout(30_000),
-        });
-        const cookie = exchange.headers.get('set-cookie')?.split(';', 1)[0];
-        let home: { status: number; body: string } | undefined;
-        if (exchange.status === 303 && cookie !== undefined) {
-          const response = await fetch(new URL('/', url), {
-            headers: { cookie },
+        // 沒登入：打網址要被轉到登入頁，再照 location 打登入頁（serve 不印任何憑證，也沒有帶 token 的網址）。
+        const root = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(30_000) });
+        const location = root.headers.get('location') ?? undefined;
+        const cookie = root.headers.get('set-cookie') ?? undefined;
+        let login: { status: number; body: string } | undefined;
+        if (root.status === 303 && location !== undefined) {
+          const response = await fetch(new URL(location, url), {
             signal: AbortSignal.timeout(30_000),
           });
-          home = { status: response.status, body: await response.text() };
+          login = { status: response.status, body: await response.text() };
         }
-        problems.push(...homepageProblems({ status: exchange.status, cookie }, home));
+        problems.push(...homepageProblems({ status: root.status, location, cookie }, login));
       } catch (error) {
         problems.push(`打首頁失敗：${(error as Error).message}`);
       }

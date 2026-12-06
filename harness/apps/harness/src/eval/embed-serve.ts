@@ -28,7 +28,7 @@ import { createWireClient, EMBED_PATH_PREFIX } from '@nexus/wire';
 import type { WireClient } from '@nexus/wire';
 import { stringify } from 'yaml';
 
-import { exchangeServeToken, fetchWithCookie } from '../fixtures.js';
+import { loginToServe, fetchWithCookie } from '../fixtures.js';
 import { shippedLiveModelConfig } from '../log-derived-history.fixture.js';
 import { repositoryRoot } from '../repository-root.js';
 import { startCountingProxy } from '../smoke/counting-proxy.js';
@@ -104,7 +104,7 @@ export interface EmbedServe {
 
 /**
  * 起一個 `--live` 的 serve，home 與工作區都是 `/var/tmp` 底下新的暫存目錄，這裡不清。回傳的 `child` 由呼叫方收掉。
- * serve 還沒印出網址就結束時 reject，錯誤訊息裡的 token 已遮掉。
+ * serve 還沒印出網址就結束時 reject。
  *
  * @param extraRows - 接在 patch 後面的列（YAML 文字，每列以換行結尾）。
  */
@@ -150,17 +150,13 @@ export async function startEmbedServe(
     child.stdout?.on('data', onData);
     child.stderr?.on('data', onData);
     child.once('exit', (code) => {
-      // 輸出可能帶網址上的 token：只印最後幾行、遮掉 token。
-      const tail = seen
-        .split('\n')
-        .slice(-15)
-        .join('\n')
-        .replace(/token=\S+/gu, 'token=…');
+      // 只印最後幾行。
+      const tail = seen.split('\n').slice(-15).join('\n');
       reject(new Error(`serve 沒起來就結束了（${String(code)}）：\n${tail}`));
     });
   });
-  const cookie = await exchangeServeToken(authenticated);
   const origin = new URL(authenticated).origin;
+  const cookie = await loginToServe({ url: origin, home });
   return {
     child,
     embed: createWireClient({

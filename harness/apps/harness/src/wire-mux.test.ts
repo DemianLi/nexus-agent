@@ -12,10 +12,16 @@ import type { Socket } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 
-import { emptyCommandPoint, noSessions, TEST_BROWSER_AUTH, testSessionCookie } from './fixtures.js';
+import {
+  emptyCommandPoint,
+  issueTestCookie,
+  noSessions,
+  TEST_BROWSER_AUTH,
+  testLoginSessions,
+  testSessionCookie,
+} from './fixtures.js';
 import { startForcedGc } from './measure/abort-delivery.js';
 import { ScriptedChatModel } from './scripted-model.js';
-import { BrowserAuth } from './browser-auth.js';
 import { createWireHandler } from './wire-handler.js';
 import type { WireMuxHandler } from './wire-mux.js';
 import { startWireServer } from './wire-server.js';
@@ -161,14 +167,11 @@ describe('升級請求的閘門', () => {
   });
 
   it('過期的 cookie：握手前就拒絕', async () => {
-    const expired = new BrowserAuth(Buffer.alloc(32, 9), 1 / (24 * 60 * 60 * 1000));
-    const response = expired.authorizeIndex(
-      new Request(expired.authenticatedUrl('http://localhost'), {
-        headers: { host: 'localhost' },
-      }),
-    );
-    const staleCookie = response?.headers.get('set-cookie')?.split(';')[0] ?? '';
-    expect(staleCookie).not.toBe('');
+    const expired = testLoginSessions(Buffer.alloc(32, 9), {
+      idleTimeoutMinutes: 1,
+      maxSessionHours: 1 / 3_600_000,
+    });
+    const staleCookie = issueTestCookie(expired, 'localhost');
     await new Promise((resolve) => setTimeout(resolve, 5));
     const handler = realHandler(expired);
     running = await startWireServer({ handler, mux: handler });

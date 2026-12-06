@@ -20,7 +20,7 @@ import { createWireClient, WIRE_MUX_PATH } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 
-import { bodyLog, exchangeServeToken, fetchWithCookie, foldTurn } from './fixtures.js';
+import { bodyLog, loginToServe, fetchWithCookie, foldTurn } from './fixtures.js';
 import { startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
 
@@ -38,7 +38,7 @@ describe('下行串流設定，從 serve 組裝起（#1504 驗收 6）', () => {
     serve = await startScriptedServe(TURNS, {
       extraRows: '- id: downlink\n  config:\n    heartbeatIntervalMs: 30\n',
     });
-    const cookie = await exchangeServeToken(serve.running.authenticatedUrl);
+    const cookie = await loginToServe(serve.running);
     let raw = '';
     const reading: Promise<void>[] = [];
     const client = createWireClient({
@@ -84,7 +84,7 @@ describe('下行串流設定，從 serve 組裝起（#1504 驗收 6）', () => {
       extraRows: '- id: downlink\n  config:\n    maxQueuedBytes: 150\n',
       log: bodyLog(lines),
     });
-    const cookie = await exchangeServeToken(serve.running.authenticatedUrl);
+    const cookie = await loginToServe(serve.running);
     const client = createWireClient({
       baseUrl: serve.running.url,
       fetch: fetchWithCookie(cookie),
@@ -103,7 +103,7 @@ describe('下行串流設定，從 serve 組裝起（#1504 驗收 6）', () => {
     ['打開', '- id: downlink\n  config:\n    webSocketCompression: true\n', 'permessage-deflate'],
   ])('WebSocket 壓縮（#3571）：%s', async (_name, extraRows, negotiated) => {
     serve = await startScriptedServe(TURNS, { extraRows });
-    const cookie = await exchangeServeToken(serve.running.authenticatedUrl);
+    const cookie = await loginToServe(serve.running);
     const origin = new URL(serve.running.url).origin;
     const socket = new WebSocket(`${origin.replace('http:', 'ws:')}${WIRE_MUX_PATH}`, {
       headers: { cookie, origin },

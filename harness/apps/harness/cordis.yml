@@ -361,7 +361,7 @@
 #
 # **它們內部又分兩層，分界是消費點跑的時刻**。哪一列在哪一層（改了何時生效），以 `src/plugin-row-rules.ts` 那張表的 `reload` 為準：
 #
-# - **起動期**（表上 `reload: startup-read`）：消費者是 `serve-run.ts` 的冷讀清單、內容搜尋的索引、`BrowserAuth` 的建構子、`createWireHandler` 閉包裡的
+# - **起動期**（表上 `reload: startup-read`）：消費者是 `serve-run.ts` 的冷讀清單、內容搜尋的索引、`createWireHandler` 閉包裡的
 #   兩條交付路由，以及交給組裝的那顆 model——全都在**任何 agent 出生之前**就要有值，那一刻註冊表還不存在。`thread-title`
 #   另外還給寫退回標題的 pump 與 CLI（#647），吃的是同一份起動期的值；`thread-title-llm` 跟它一起在建模型的那一刻
 #   讀（#650）。所以這幾列的 `apply` 是空的，值由
@@ -908,7 +908,7 @@
 #
 # **把「檔案政策」與「核准政策」兩顆旋鈕捆成具名組合，並且是切換它們的唯一入口 `/permission`。** 出廠兩組 `read-only`／`workspace-write`。
 # **出廠不給第三組 `danger-full-access`**（#1621，理由 2：多人共用一台主機，
-# 同一把 token 底下的每個人都切得到；CLI 也跟著少這一組，屬理由 1：出貨層只有一份表）。部署方要全開，用 patch 把整張表
+# 登入這台 serve 的每個人都切得到；CLI 也跟著少這一組，屬理由 1：出貨層只有一份表）。部署方要全開，用 patch 把整張表
 # 重寫一份、加回這一組，值是沙箱 `danger-full-access`、核准 `never`。範例見 `docs/operations.md`「設定」那條。
 #
 # 沒加回就給 `--sandbox danger-full-access`，起始值對不上表裡任何一組，起動當場失敗。

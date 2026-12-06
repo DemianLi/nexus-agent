@@ -10,7 +10,7 @@
  * - **兩邊的 leader 都是 node**：`process.execPath` 加上 `process.execArgv`（對話行程的拿掉 inspector 旗標，
  *   {@link childExecArgv}）再接入口檔，所以開發時（tsx 的 loader 在 execArgv 裡）與裝好的 `lib/*.js` 走同一條路。
  *   入口檔的副檔名跟這個模組一樣。
- * - **旗標分兩份**：前台拿除了 `--process-model` 以外的全部；對話行程只拿 {@link CONVERSATION_FLAGS} 那幾個，它不聽 port、不印登入網址。
+ * - **旗標分兩份**：前台拿除了 `--process-model` 以外的全部；對話行程只拿 {@link CONVERSATION_FLAGS} 那幾個，它不聽 port、不印網址。
  * - **PDEATHSIG 不能在 exec 時被清掉**：監督行程替前台與對話行程設了 `PR_SET_PDEATHSIG`，exec 帶 setuid、setgid 或
  *   file capabilities 的執行檔時核心會清掉它（prctl(2)），監督行程被 SIGKILL 時就會留下孤兒。所以 node 與監督行程本身都不能帶
  *   setuid／setgid 位元，非 root 時 node 也不能帶任何 capability（從 `/proc/self/status` 的 `CapPrm` 看：這個行程跑的就是同一支
@@ -77,7 +77,7 @@ export const SUPERVISOR_RUN_DIR = 'run';
 // session-file-exempt: 監督行程的稽核檔，不是會話日誌
 export const SUPERVISOR_AUDIT_FILE = 'supervisor-audit.jsonl';
 
-/** 對話行程也要的 serve 旗標：決定組裝與落盤的那幾個。其餘（port、登入網址、壓縮、信任的 Host）只歸前台。 */
+/** 對話行程也要的 serve 旗標：決定組裝與落盤的那幾個。其餘（port、網址、壓縮、信任的 Host）只歸前台。 */
 export const CONVERSATION_FLAGS = [
   'live',
   'patch',

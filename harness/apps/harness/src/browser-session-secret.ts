@@ -2,14 +2,14 @@
  * 瀏覽器會話 cookie 的簽章密鑰：存在 harness home 底下的一個專用檔。
  *
  * **密鑰要落盤，不是每個行程換一把**：
- * 每次重啟都換密鑰，瀏覽器在普通的重啟之後就連不回來；只讓啟動 token 每個行程換一個，已經把
- * 「印出來的網址」限定在一個行程的壽命裡。
+ * 嵌入 cookie（`embed/session.ts`）要能跨 serve 重啟；帳號登入 cookie 的簽章鑰從它衍生
+ * （`accounts/login-sessions.ts`），登入本身的狀態在記憶體，重啟照樣要重登。
  *
  * ## 偏離（照 docs/plugin-contract.md〈偏離〉 的偏離規則登記）
  *
  * - **沒有 credentials seam，改成 home 底下一個專用檔。** 該有的規則一條一條立住：
  *   - 記錄帶版本（`{ version: 1, secret }`），密鑰是 32 bytes 的 base64url——
- *     `browser-auth.ts` 的 `storedSecret`／`canonicalSecret`；
+ *     本檔的 `canonicalSecret`；
  *   - 認不得的記錄明確失敗，**不覆寫**；
  *   - 讀之前先確認只有擁有者讀得到，group 或 other 有任何一個權限位元就拒絕啟動——
  *     `owner-only.ts` 的 `assertOwnerOnlyMode`（受管憑證檔共用）；Windows 沒有 POSIX mode 可看，跳過而不假裝；

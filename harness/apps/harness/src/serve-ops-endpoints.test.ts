@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { listenHttp } from './fake-openai.testkit.js';
-import { bodyLog, exchangeServeToken, foldTurn, serveClient } from './fixtures.js';
+import { bodyLog, loginToServe, foldTurn, serveClient } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { LIVE_API_KEY_ENV } from './live-model.js';
 import { METRICS_TOKEN_FILE } from './metrics-token.js';
@@ -170,7 +170,7 @@ describe('指標打開（驗收 5、6）', () => {
 
     expect((await fetch(`${server.url}/metrics`)).status).toBe(401);
     // 會話 cookie 換不到指標。
-    const cookie = await exchangeServeToken(server.authenticatedUrl);
+    const cookie = await loginToServe(server);
     expect((await fetch(`${server.url}/metrics`, { headers: { cookie } })).status).toBe(401);
     const ok = await fetch(`${server.url}/metrics`, {
       headers: { authorization: `Bearer ${token}` },
@@ -491,7 +491,7 @@ describe('驗收 8：子行程起真的 serve，接線拿掉就紅', () => {
     );
     child = spawned;
     let stdout = '';
-    const authenticatedUrl = await new Promise<string>((resolve, reject) => {
+    const servedUrl = await new Promise<string>((resolve, reject) => {
       spawned.stdout.setEncoding('utf8');
       spawned.stdout.on('data', (chunk: string) => {
         stdout += chunk;
@@ -500,7 +500,7 @@ describe('驗收 8：子行程起真的 serve，接線拿掉就紅', () => {
       });
       spawned.once('exit', () => reject(new Error(`serve 沒有起來就結束了：${stdout}`)));
     });
-    const origin = new URL(authenticatedUrl).origin;
+    const origin = new URL(servedUrl).origin;
     const token = await tokenOf(where);
 
     expect((await fetch(`${origin}/livez`)).status).toBe(200);

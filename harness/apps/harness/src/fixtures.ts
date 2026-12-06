@@ -51,7 +51,11 @@ import type { FileData } from 'deepagents';
 import { parse, stringify } from 'yaml';
 import { afterEach } from 'vitest';
 import { z } from 'zod';
-import { BrowserAuth } from './browser-auth.js';
+import { ACCOUNTS_FILE } from './accounts/account-file.js';
+import type { Account } from './accounts/account-file.js';
+import { AccountStore } from './accounts/account-store.js';
+import { LoginSessions } from './accounts/login-sessions.js';
+import { accountPolicyConfigSchema } from './settings/account-policy.js';
 import { loadPluginConfig, serveShippedConfigPath } from './plugin-config.js';
 import type { WireMessage } from './log-derived-history.fixture.js';
 import type { PluginConfigSources } from './plugin-config.js';
@@ -61,6 +65,8 @@ import { scriptedModelPlugin } from './settings/scripted-model.js';
 import { composeAttachSessions } from './session-attach.js';
 import type { AttachSessions, SessionAttachers } from './session-attach.js';
 import { createWireHandler } from './wire-handler.js';
+import type { WireAuth } from './wire-handler.js';
+import { OWNER_PRINCIPAL } from './wire-principal.js';
 import type {
   IdleSweepingWireHandler,
   ThreadAgent,
@@ -338,34 +344,83 @@ export function emptyCommandPoint(): Pick<CommandRegistrationPoint, 'find' | 'li
 }
 
 /**
- * 測試用的瀏覽器會話密鑰與認證。
+ * 測試用的登入會話與認證。
  *
- * **換的是密鑰，不是那道檢查**：`createWireHandler` 的 `auth` 是必填的，測試把這一個交進去，
- * 請求再帶一顆用同一把密鑰換來的 cookie。產品路徑上的密鑰來自 harness home 的檔（`serve-run.ts`）。
+ * **換的是密鑰與帳號簿，不是那道檢查**：`createWireHandler` 的 `auth` 是必填的，測試把這一個交進去，
+ * 請求再帶一顆它自己簽的帳號 cookie。產品路徑上的密鑰來自 harness home 的檔、帳號來自帳號簿（`serve-run.ts`）。
+ * 有效期放寬到用假時鐘怎麼跳都不會過期：這裡測的是 handler 的行為，不是逾時（逾時在 `accounts/login-sessions.test.ts`）。
  */
 export const TEST_BROWSER_SESSION_SECRET = Buffer.alloc(32, 7);
-export const TEST_BROWSER_AUTH = new BrowserAuth(TEST_BROWSER_SESSION_SECRET);
+const TEST_ACCOUNT_ID = 'test-user';
+const TEST_ACCOUNT: Account = {
+  id: TEST_ACCOUNT_ID,
+  role: 'developer-admin',
+  passwordHashes: ['scrypt$test'],
+  passwordChangedAt: 0,
+  mustChangePassword: false,
+  failedAttempts: 0,
+  lockedUntil: null,
+  lastLoginAt: null,
+  createdAt: 0,
+  disabled: false,
+  resetToken: null,
+};
 
 /**
- * 用 {@link TEST_BROWSER_AUTH} 走一次真的 token 交換，換一顆給某個 authority 的 cookie。
- *
- * **每次呼叫當下才換**：cookie 的簽發時間取當下的 `Date.now()`，用假時鐘的測試因此不會拿到一顆
- * 「未來才簽發」或「已經過期」的 cookie。
+ * 認得 {@link TEST_ACCOUNT_ID} 這一個假帳號的登入會話表，用指定的密鑰與有效期。
+ * 測試要「別把密鑰簽的」或「馬上過期的」會話時用它；預設的有效期放寬到假時鐘跳不過。
+ */
+export function testLoginSessions(
+  secret: Buffer = TEST_BROWSER_SESSION_SECRET,
+  limits: { readonly idleTimeoutMinutes: number; readonly maxSessionHours: number } = {
+    idleTimeoutMinutes: 60 * 24 * 365 * 100,
+    maxSessionHours: 24 * 365 * 100,
+  },
+): LoginSessions {
+  return new LoginSessions(
+    secret,
+    limits,
+    {
+      get: (id) => (id === TEST_ACCOUNT_ID ? TEST_ACCOUNT : undefined),
+      isDisabled: (id) => id !== TEST_ACCOUNT_ID,
+    },
+    () => Date.now(),
+  );
+}
+
+export const TEST_BROWSER_AUTH = testLoginSessions();
+
+/**
+ * 主機擁有者身分，不看請求。對話行程（`/internal/…` 路由只給擁有者）的處理器在測試裡用它；前台那一側用
+ * {@link TEST_BROWSER_AUTH} 的帳號身分。
+ */
+export const TEST_OWNER_AUTH: WireAuth = { authenticate: () => OWNER_PRINCIPAL };
+
+/** 對 {@link testLoginSessions} 發一顆登入 cookie（`名字=值`）。 */
+export function issueTestCookie(sessions: LoginSessions, authority: string): string {
+  const issued = sessions.issue(
+    authority,
+    { id: TEST_ACCOUNT_ID, mustChangePassword: false },
+    false,
+  );
+  if (issued === undefined) throw new Error('測試的登入會話表滿了');
+  return issued.setCookie.split(';', 1)[0]!;
+}
+
+const testSessionCookies = new Map<string, string>();
+
+/**
+ * 對 {@link TEST_BROWSER_AUTH} 發一顆給某個 authority 的登入 cookie；同一個 authority 只發一次，之後共用。
  *
  * @param authority - 請求的 `Host`（cookie 的名字與簽章都綁它）。
  * @returns `名字=值`，可以直接放進 `cookie` 標頭。
  */
 export function testSessionCookie(authority = 'localhost'): string {
-  const response = TEST_BROWSER_AUTH.authorizeIndex(
-    new Request(TEST_BROWSER_AUTH.authenticatedUrl(`http://${authority}`), {
-      headers: { host: authority },
-    }),
-  );
-  const setCookie = response?.headers.get('set-cookie');
-  if (response?.status !== 303 || setCookie === null || setCookie === undefined) {
-    throw new Error('測試的 token 交換沒有換到 cookie');
-  }
-  return setCookie.split(';', 1)[0]!;
+  const cached = testSessionCookies.get(authority);
+  if (cached !== undefined) return cached;
+  const cookie = issueTestCookie(TEST_BROWSER_AUTH, authority);
+  testSessionCookies.set(authority, cookie);
+  return cookie;
 }
 
 /**
@@ -396,19 +451,54 @@ export function loopbackRequest(input: string, init?: RequestInit): Request {
   return request;
 }
 
+const SERVE_TEST_ACCOUNT = 'serve-test';
+const SERVE_TEST_PASSWORD = 'serve-test-password-0001';
+const serveCookies = new Map<string, Promise<string>>();
+
 /**
- * 對一台真的 `runServe` 走產品路徑上的 token 交換，拿到會話 cookie。
+ * 對一台真的 `runServe` 走產品路徑上的帳號登入，拿到登入 cookie。
  *
- * @param authenticatedUrl - `RunningServe.authenticatedUrl`（啟動時印出的那一個）。
+ * 帳號寫進那台 serve 的 home（`accounts.json`，同命令列的 `account add`），再 `POST auth/login`。
+ * **同一台只登入一次**：登入端點全站共用一個速率桶，而且密碼雜湊很慢，每個請求都重新登入會撞到 429。
+ *
+ * @param running - `runServe` 回的那台（要有 `url` 與 `home`）。
+ * @param options - `fresh`：不用記著的那一顆、重新登入。serve 重啟過之後登入的狀態都沒了（住在記憶體），要用它。
  * @returns `名字=值`。
  */
-export async function exchangeServeToken(authenticatedUrl: string): Promise<string> {
-  const response = await fetch(authenticatedUrl, { redirect: 'manual' });
-  const setCookie = response.headers.get('set-cookie');
-  if (response.status !== 303 || setCookie === null) {
-    throw new Error(`token 交換失敗：${response.status}`);
+export function loginToServe(
+  running: { readonly url: string; readonly home: string },
+  options: { readonly fresh?: boolean } = {},
+): Promise<string> {
+  const key = `${running.url}|${running.home}`;
+  let cookie = options.fresh === true ? undefined : serveCookies.get(key);
+  if (cookie === undefined) {
+    cookie = (async () => {
+      const store = AccountStore.load(join(running.home, ACCOUNTS_FILE), {
+        policy: accountPolicyConfigSchema.parse({}),
+      });
+      const created = await store.create({
+        id: SERVE_TEST_ACCOUNT,
+        role: 'developer-admin',
+        password: SERVE_TEST_PASSWORD,
+      });
+      if (!created.ok && created.reason !== 'exists') {
+        throw new Error(`測試帳號建不起來：${created.reason}`);
+      }
+      const response = await fetch(new URL('auth/login', `${running.url}/`), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ id: SERVE_TEST_ACCOUNT, password: SERVE_TEST_PASSWORD }),
+      });
+      const setCookie = response.headers.get('set-cookie');
+      if (response.status !== 200 || setCookie === null) {
+        throw new Error(`帳號登入失敗：${response.status}`);
+      }
+      return setCookie.split(';', 1)[0]!;
+    })();
+    serveCookies.set(key, cookie);
+    cookie.catch(() => serveCookies.delete(key));
   }
-  return setCookie.split(';', 1)[0]!;
+  return cookie;
 }
 
 /**
@@ -426,7 +516,7 @@ export function fetchWithCookie(cookie: string): typeof globalThis.fetch {
 }
 
 /**
- * 一台真的 serve 的 wire client：先走產品路徑上的 token 交換，之後每個請求都帶那顆 cookie。
+ * 一台真的 serve 的 wire client：先走產品路徑上的帳號登入，之後每個請求都帶那顆 cookie。
  *
  * cookie 綁的是那台 server 的 authority（含 port），所以重開在別的 port 上要重新換一顆——
  * 對新的那台再叫一次這個函式就是。
@@ -436,9 +526,9 @@ export function fetchWithCookie(cookie: string): typeof globalThis.fetch {
  */
 export async function serveClient(running: {
   readonly url: string;
-  readonly authenticatedUrl: string;
+  readonly home: string;
 }): Promise<WireClient> {
-  const cookie = await exchangeServeToken(running.authenticatedUrl);
+  const cookie = await loginToServe(running);
   return createWireClient({ baseUrl: running.url, fetch: fetchWithCookie(cookie) });
 }
 
@@ -750,7 +840,7 @@ export function wireHandlerOver(
   } = {},
 ): IdleSweepingWireHandler {
   return createWireHandler({
-    auth: TEST_BROWSER_AUTH,
+    auth: TEST_OWNER_AUTH,
     ...(options.turnClock !== undefined && { turnClock: options.turnClock }),
     createAgent: async () => ({
       agent: built.agent,

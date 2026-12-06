@@ -9,12 +9,17 @@ import { applyTheme, readThemePreference, THEME_PREFERENCE_KEY } from '@/lib/the
 import { memoryStorage } from '@/test/memory-storage';
 
 /**
- * `docs/web-ui.md` §11 第 9–11 條。套用邏輯有兩份（`index.html` 的內嵌腳本與 `lib/theme.ts`），
- * 下面每一格兩份都跑：key 對不上或判斷分岔時，畫面不會壞，只會每次開都閃一下，沒人會發現。
+ * `docs/web-ui.md` §11 第 9–11 條。套用邏輯有三份（對話頁 `index.html`、登入頁 `login.html` 的內嵌腳本與 `lib/theme.ts`），
+ * 下面每一格三份都跑：key 對不上或判斷分岔時，畫面不會壞，只會每次開都閃一下，沒人會發現。
  */
 
-const html = readFileSync(resolve(process.cwd(), 'index.html'), 'utf8');
-const inlineScript = /<script>([\s\S]*?)<\/script>/.exec(html)?.[1] ?? '';
+const PAGES = ['index.html', 'login.html'] as const;
+const inlineScripts: Record<(typeof PAGES)[number], string> = Object.fromEntries(
+  PAGES.map((page) => {
+    const html = readFileSync(resolve(process.cwd(), page), 'utf8');
+    return [page, /<script>([\s\S]*?)<\/script>/.exec(html)?.[1] ?? ''];
+  }),
+) as Record<(typeof PAGES)[number], string>;
 
 /** jsdom 沒有 `matchMedia`；給一個會回報 `dark` 的，並能事後改值、發 change。 */
 function stubSystem(dark: boolean) {
@@ -40,7 +45,8 @@ function applied() {
 }
 
 const COPIES = {
-  內嵌腳本: () => new Function(inlineScript)() as void,
+  'index.html 的內嵌腳本': () => new Function(inlineScripts['index.html'])() as void,
+  'login.html 的內嵌腳本': () => new Function(inlineScripts['login.html'])() as void,
   'lib/theme.ts': () => applyTheme(readThemePreference()),
 };
 
@@ -56,12 +62,17 @@ afterEach(() => {
 });
 
 describe('亮暗三態', () => {
-  test('第 9 條：內嵌腳本讀的是同一個 key', () => {
+  test.each(PAGES)('第 9 條：%s 的內嵌腳本讀的是同一個 key', (page) => {
+    const inlineScript = inlineScripts[page];
     expect(inlineScript).not.toBe('');
     const keys = [...inlineScript.matchAll(/localStorage\.getItem\((['"])(.*?)\1\)/g)].map(
       (m) => m[2],
     );
     expect(keys).toEqual([THEME_PREFERENCE_KEY]);
+  });
+
+  test('兩頁的內嵌腳本一字不差：只改一頁，另一頁開的時候就閃', () => {
+    expect(inlineScripts['login.html']).toBe(inlineScripts['index.html']);
   });
 
   describe.each(Object.entries(COPIES))('%s', (_, apply) => {

@@ -13,7 +13,7 @@ serve 在 `/nexus/` 底下供應兩個檔：
 
 元件照 `embed.js` 自己的網址找 serve：從 `/nexus/embed.js` 載入，對話請求就打 `/nexus/embed/threads/…`，下行的 WebSocket 是 `/nexus/embed/threads/mux`，字型在 `/nexus/assets/…`，全都落在 `/nexus/` 這一條裡，代理不用另外轉別的路徑。serve 看 `/embed` 這段決定這條對話能用什麼：沒有子代理、沒有斜線命令；內建工具沒標唯讀的都要使用者核准，MCP 工具照那一列設定的 `approval`。
 
-登入：使用者先開 serve 啟動時印的登入網址（`https://<宿主頁的網域>/nexus/?token=…`），serve 設好會話 cookie 後轉到 `/nexus/`，也就是獨立頁面；之後開宿主頁，元件就帶著這個 cookie。cookie 只送給 `/nexus/`，宿主頁自己的路徑收不到。
+登入：使用者先開 `https://<宿主頁的網域>/nexus/`，沒登入會被轉到 `/nexus/login`，用 serve 的帳號密碼登入；登入成功 serve 設好會話 cookie 並進到 `/nexus/`，也就是獨立頁面；之後開宿主頁，元件就帶著這個 cookie。帳號由管理者在主機上建（見 [`operations.md`](operations.md)〈帳號密碼登入〉）。反向代理要把 `/nexus/login` 與 `/nexus/auth/…` 一併轉給 serve（`location /nexus/` 已涵蓋）。cookie 只送給 `/nexus/`，宿主頁自己的路徑收不到。
 
 換票登入（[#2370](https://github.com/DemianLi/nexus-agent/issues/2370)）：宿主系統的後端用服務憑證打 `POST /nexus/embed/exchange`，替使用者換一張一次性的登入票；元件拿票打 `POST /nexus/embed/session`，兌換一顆只打得到嵌入路由的 cookie，見 [`operations.md`](operations.md) 的〈嵌入方換票登入〉。元件收票的入口是 `signIn`，見〈[換票登入](#換票登入)〉。
 
@@ -97,7 +97,7 @@ chat.addEventListener('nexus-host-tool', (event) => {
 
 ## 換票登入
 
-宿主系統已經有自己的登入時，不用讓使用者再開一次登入網址：宿主系統的後端替這位使用者換一張一次性的登入票（[`operations.md`](operations.md) 的〈嵌入方換票登入〉），交給頁面，頁面呼叫 `signIn`：
+宿主系統已經有自己的登入時，不用讓使用者再登入一次帳號：宿主系統的後端替這位使用者換一張一次性的登入票（[`operations.md`](operations.md) 的〈嵌入方換票登入〉），交給頁面，頁面呼叫 `signIn`：
 
 ```ts
 const chat = document.createElement('nexus-chat');
@@ -389,7 +389,7 @@ module.exports = defineConfig({
 ```
 
 - **`isCustomElement` 要設給 vue-loader。** `.vue` 檔在建置時就編譯好了，`app.config.compilerOptions` 只管執行期編譯的模板，對 `.vue` 檔沒有作用。
-- **登入不能靠比對 `/?token=`。** `@vue/cli-service` 把每一條的 key 拿去對 URL 的路徑部分做 `pathname.match(key)`，比不到 query；在那一條另外寫函式形式的 `context` 也一樣，`/?token=` 仍由開發伺服器回自己的首頁。登入改走 `/nexus/`（見下面〈登入〉）。
+- **登入頁要走 `/nexus/`，不能比對 `/`。** `@vue/cli-service` 把每一條的 key 拿去對 URL 的路徑部分做 `pathname.match(key)`，`/` 與 `/login` 仍由開發伺服器回自己的首頁，不會轉給 serve。登入改走 `/nexus/`（見下面〈登入〉）。
 - key 沒有寫 `^` 的話，路徑中間有出現也算比中。
 - 宿主自己 `public/assets/` 底下的檔照常由開發伺服器回；改了 `.vue` 檔照常熱更新。
 
@@ -419,7 +419,7 @@ Vite 不改 Origin。key 用 `^` 開頭的 RegExp：字串 key 比的是前綴�
 
 ### 登入
 
-架 serve 的人從容器日誌裡 serve 印出的網址取出 `token`，交給工程師。工程師開 `http://localhost:<port>/nexus/?token=<token>`：請求經 `/nexus/` 那一條轉給 serve，serve 設好 cookie 之後 303 到 `./`，落在 `/nexus/`，也就是 serve 的獨立頁面；再開工程師自己的頁面，元件就帶著這個 cookie。`token` 不必是第一個參數。
+架 serve 的人在 serve 的主機上建一個帳號（`account add`），把帳號與密碼交給工程師。工程師開 `http://localhost:<port>/nexus/`：請求經 `/nexus/` 那一條轉給 serve，沒登入被轉到 `/nexus/login`，登入之後落在 `/nexus/`，也就是 serve 的獨立頁面；再開工程師自己的頁面，元件就帶著這個 cookie。
 
 ### 注意事項
 

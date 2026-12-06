@@ -5,8 +5,10 @@
  *
  * - 不是 `GET`／`HEAD` 回 405；
  * - 解出來的路徑跑出 `dist` 回 403；
- * - `/` 與 `/index.html` 先過 `BrowserAuth.authorizeIndex`——換 token、驗 cookie，都在讀 index 之前；
- * - `/login` 是登入頁，沒登入也給（讀 `dist/login.html`；沒有就 404，頁面本身是 web 那一側的事）；
+ * - `/` 與 `/index.html` 先驗帳號登入，都在讀 index 之前：沒登入回 303 到相對的 `./login`（寫相對的：放在反向代理的子路徑
+ *   底下時 serve 看不到前綴，瀏覽器對著 `/nexus/` 解析才回得到 `/nexus/login`），登入了才給 index，而且帶 `cache-control: no-store`
+ *   （登出之後按上一頁，瀏覽器要重問 serve，不能從快取還原出對話）；
+ * - `/login` 是登入頁，沒登入也給（讀 `dist/login.html`；沒有就 404），不快取；
  * - 其他檔案公開，依副檔名給 content-type；不存在、是目錄、路徑中間不是目錄回 404。
  *
  * **dist 存不存在在請求當下才判**：沒 build 的時候 serve 照樣起得來，index 回 404。
@@ -17,12 +19,12 @@
 
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
-import type { BrowserAuth } from './browser-auth.js';
 
 const HTML_MIME = 'text/html; charset=utf-8';
 
 const LOGIN_PAGE_PATH = '/login';
 const LOGIN_PAGE_FILE = 'login.html';
+const LOGIN_PAGE_REDIRECT = './login';
 
 /** 副檔名對照表，含 `dist` 裡實際會出現的字型與圖檔。 */
 const MIME: Readonly<Record<string, string>> = {
@@ -45,8 +47,8 @@ const STATIC_MISS_CODES: ReadonlySet<string | undefined> = new Set(['ENOENT', 'E
 
 export interface WebStaticOptions {
   readonly distRoot: string;
-  /** 只用到 index 那一格的認證。 */
-  readonly auth: Pick<BrowserAuth, 'authorizeIndex'>;
+  /** 這個請求的標頭驗得出一個可以進對話的登入嗎（「必須改密碼」的登入不算）。只有 index 那一格問它。 */
+  readonly isSignedIn: (headers: Headers) => boolean;
 }
 
 function isStaticMiss(error: unknown): boolean {
@@ -87,9 +89,11 @@ export function createWebStaticHandler(
       return new Response(null, { status: 403 });
     }
     const isIndex = target === distRoot || target === distIndex;
-    if (isIndex) {
-      const denied = options.auth.authorizeIndex(request);
-      if (denied !== undefined) return denied;
+    if (isIndex && !options.isSignedIn(request.headers)) {
+      return new Response(null, {
+        status: 303,
+        headers: { location: LOGIN_PAGE_REDIRECT, 'cache-control': 'no-store' },
+      });
     }
     let body: Buffer;
     try {
@@ -101,7 +105,9 @@ export function createWebStaticHandler(
     const type = isIndex ? HTML_MIME : (MIME[extname(target)] ?? 'application/octet-stream');
     return new Response(request.method === 'HEAD' ? null : body, {
       status: 200,
-      headers: { 'content-type': type },
+      headers: isIndex
+        ? { 'content-type': type, 'cache-control': 'no-store' }
+        : { 'content-type': type },
     });
   };
 }

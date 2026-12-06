@@ -14,12 +14,13 @@ import {
   emptyCommandPoint,
   loopbackRequest,
   noSessions,
+  issueTestCookie,
   TEST_BROWSER_AUTH,
+  testLoginSessions,
   testSessionCookie,
   recordingTool,
   useCleanup,
 } from './fixtures.js';
-import { BrowserAuth } from './browser-auth.js';
 import { createWireHandler } from './wire-handler.js';
 
 const { defer } = useCleanup();
@@ -545,12 +546,7 @@ describe('失敗與拒絕', () => {
       );
     const valid = testSessionCookie('localhost:8787');
     const [name, value] = valid.split('=') as [string, string];
-    const otherSecret = new BrowserAuth(Buffer.alloc(32, 9));
-    const foreign = otherSecret.authorizeIndex(
-      new Request(otherSecret.authenticatedUrl('http://localhost:8787'), {
-        headers: { host: 'localhost:8787' },
-      }),
-    );
+    const foreign = issueTestCookie(testLoginSessions(Buffer.alloc(32, 9)), 'localhost:8787');
     const routes: readonly [string, string, unknown][] = [
       ['GET', '/threads', undefined],
       ['GET', '/threads/t21/history', undefined],
@@ -567,7 +563,7 @@ describe('失敗與拒絕', () => {
       // 改過一個字的簽章。
       `${name}=${value.slice(0, -1)}${value.endsWith('A') ? 'B' : 'A'}`,
       // 別把密鑰簽的。
-      foreign?.headers.get('set-cookie')?.split(';', 1)[0],
+      foreign,
     ];
     for (const [method, path, body] of routes) {
       for (const cookie of sessions) {

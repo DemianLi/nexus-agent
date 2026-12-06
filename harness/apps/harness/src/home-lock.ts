@@ -22,7 +22,7 @@
  * - **偏離 1（基座表達不出來）**：serve 是純 Node 行程，沒有 Electron 的 `requestSingleInstanceLock()`。退到最接近的
  *   實作：跟會話租約同一顆 `flock`（`kernel-file-lock.ts`）對 home 底下一個鎖檔取排他鎖。語意對齊
  *   Electron 那把：碰 home 之前拿、整個行程握著、拿不到就不啟動。**不抄**「把後來的啟動轉給持有者」：serve 沒有視窗可以
- *   拉，持有者的網址帶 token，不能印給另一個行程。
+ *   拉，持有者的網址不能印給另一個行程。
  * - **偏離 2（產品需求）**：nexus 是一台主機多人共用、由管理者用系統帳號起 serve，誤用同一個 home 的機會比個人桌面
  *   高，而且蓋掉的是封存這種會影響模型請求的狀態。所以在 serve 這個入口做硬檢查。
  *   **只擋 serve 對 serve**：一次性 CLI 與 `plugin-change` 共用 home。
