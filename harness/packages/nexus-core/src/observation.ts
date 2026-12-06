@@ -254,7 +254,7 @@ const MAX_ROUTE_DEPTH = 8;
 /**
  * 觀測紀錄的鍵：**同一個檔的不同寫法收成同一把**。
  *
- * 紀錄以前直接用模型給的原字串當鍵，所以 `a.txt`、`/a.txt`、`./a.txt`、`dir//a.txt` 是四個檔：讀 `a.txt` 再改 `/a.txt` 被回 `FS_NOT_OBSERVED`。
+ * 直接用模型給的原字串當鍵，`a.txt`、`/a.txt`、`./a.txt`、`dir//a.txt` 就是四個檔：讀 `a.txt` 再改 `/a.txt` 被回 `FS_NOT_OBSERVED`。
  * 但後端把它們解成同一個檔（virtual mode 的 `resolvePath` 前面補 `/`、`normalize`）。鍵是 `路由前綴＋'\0'＋posix.normalize('/' + 去掉前綴的部分)`：
  *
  * - **路由前綴用跟 `CompositeBackend.getBackendAndKey` 一樣的判準**（`deepagents@1.13.1`，`dist/langsmith-zm0ILQsV.js:1123-1129`）：一層一層看，

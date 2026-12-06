@@ -8,8 +8,7 @@
  * （`packages/core/tools/src/index.ts:1783-1786`、`:511`，SHA `c291e79`），`tools/post-execute`
  * 的 listener 在它**之後**才跑（`:1721-1771`）。所以它是性質不是功能——論證與圍堵搬家那次
  * 逐字相同（[#159](https://github.com/DemianLi/nexus-agent/issues/159)，見 {@link ./containment.ts}）。
- * 這一版之前它住在 `@nexus/plugin-validation`，而那個 plugin 不在任何一份正式清單裡，樹上也
- * 沒有一顆工具宣告過 schema——產品路徑上的輸出校驗是空的。
+ * 它由 fold 打底、不靠清單上的 plugin。
  *
  * **宣告跟著工具走**：`registry.tools.register(tool, { outputSchema })`，同 dsh「`output` 是
  * `defineTool` 的一個欄位」。fold 打底一份進 root 與每個 subagent，每次呼叫從

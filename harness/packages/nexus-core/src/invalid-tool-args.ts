@@ -62,7 +62,7 @@
  * `ToolNotFoundError` 是在派發那一步、查註冊表落空時拋的（`packages/core/tools/src/index.ts:1578-1579`，
  * `5badb15`），註解明寫未知工具走派發階段（`:1400-1406`）。所以外層 policy 自己回的拒絕不可能是 `UNKNOWN_TOOL`。
  *
- * **之前是圍堵在第 0 格看 `request.tool === undefined` 猜的，猜錯過**：`subagent` 是
+ * **不靠第 0 格看 `request.tool === undefined` 猜**：`subagent` 是
  * `harness/apps/harness/src/background-delegation.ts` 在 `wrapModelCall` 加給模型的，ToolNode 的工具表裡沒有它，
  * 第 0 格看到的 `request.tool` 永遠是 `undefined`；它在外層回的每一則沒碼的拒絕（例如前景不能指定
  * `reasoning_effort`）都被記成 `UNKNOWN_TOOL`，離線掃描因此說模型叫了不存在的工具。這一層在每一顆

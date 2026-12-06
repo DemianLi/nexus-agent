@@ -2,9 +2,8 @@
  * 載入一份 plugin 清單：命令式註冊、載入期回滾、`requires` 的存在性檢查。
  *
  * 對應 [#29](https://github.com/DemianLi/nexus-agent/issues/29) 的「載入期回滾」驗收。
- * `feat/nexus-plugin-contract` 當時只有三個註冊點，回滾那條用 tool ＋ subagent（兩次
- * 具名插入）；middleware 是 symbol-keyed 的匿名追加，撤銷路徑與具名插入不同，那一條
- * 隨 `AnonymousEntries` 落在本 PR 的「九個註冊點的回滾」。那組測試同時是 `load.ts`
+ * 回滾那條用 tool ＋ subagent（兩次具名插入）；middleware 是 symbol-keyed 的匿名追加，
+ * 撤銷路徑與具名插入不同，那一條隨 `AnonymousEntries` 落在「九個註冊點的回滾」。那組測試同時是 `load.ts`
  * 的註冊點漏記撤銷（沒走 registry 的 `effect`）時唯一會紅的地方。
  */
 
