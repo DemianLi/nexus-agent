@@ -557,6 +557,21 @@ fn probe(shared: &Arc<Shared<Generation>>, live: &Arc<Live<Generation>>) {
     });
 }
 
+/// 宿主自己再套一層的期限比 rmcp 的長多少：rmcp 的逾時正常先到，這一層只在它回不來時才用上。
+const OUTER_GRACE: Duration = Duration::from_millis(500);
+
+/// 等回應，最多 `limit` 加 [`OUTER_GRACE`]。rmcp 的逾時（同一個 `limit`）到了之後要先等取消通知寫進 stdin 才回 [`ServiceError::Timeout`]；
+/// server 不讀 stdin、管線積滿時寫不進，它回不來，那次請求就掛過期限。這裡到了就自己回同一個錯，呼叫端照逾時處理（含起探活）。
+async fn within<T>(
+    limit: Duration,
+    wait: impl std::future::Future<Output = Result<T, ServiceError>>,
+) -> Result<T, ServiceError> {
+    match tokio::time::timeout(limit + OUTER_GRACE, wait).await {
+        Ok(response) => response,
+        Err(_) => Err(ServiceError::Timeout { timeout: limit }),
+    }
+}
+
 /// 一次請求：送到當下那一代，結果編成 JSON 文字。
 async fn request(
     shared: &Arc<Shared<Generation>>,
@@ -581,7 +596,8 @@ async fn request(
     let request: ClientRequest =
         serde_json::from_value(serde_json::json!({ "method": method, "params": params }))
             .map_err(|e| format!("{method} 的參數不合：{e}"))?;
-    let mut options = PeerRequestOptions::with_timeout(shared.server.tool_call_timeout);
+    let limit = shared.server.tool_call_timeout;
+    let mut options = PeerRequestOptions::with_timeout(limit);
     if method == "tools/call" {
         if let Some(meta) = call_meta(live.peer.modern, elicitation) {
             options = options.with_meta(meta);
@@ -596,7 +612,7 @@ async fn request(
         Ok(handle) => {
             let (peer, request_id) = (handle.peer.clone(), handle.id.clone());
             tokio::select! {
-                response = handle.await_response() => response,
+                response = within(limit, handle.await_response()) => response,
                 _ = cancel => {
                     // 取消：告訴 server 不用做了，不等它回。不分協定都呼叫 `send_notification`；新協定下線上沒出現這則通知（見 docs/host-mcp.md〈跟 TS 的差距〉）。
                     let notice = CancelledNotification::new(CancelledNotificationParam::new(
