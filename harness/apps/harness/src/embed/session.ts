@@ -1,5 +1,5 @@
 /**
- * 嵌入專用的會話（[#2370](https://github.com/DemianLi/nexus-agent/issues/2370)，地圖 #2365 第 4 點）：`<nexus-chat>` 拿嵌入方換到的
+ * 嵌入專用的會話：`<nexus-chat>` 拿嵌入方換到的
  * 登入票（`embed/login.ts`）打 `POST /embed/session`，換一顆**只放行 `/embed/` 底下路徑**的簽章 cookie。
  *
  * - **跟獨立頁面那顆 cookie 不能互換**：名字不同（`nexus-embed-` 對 `nexus-auth-`），版本前綴不同（`e1.` 對 `v1.`），
@@ -9,7 +9,7 @@
  *   不帶票、不帶服務憑證。屬性同獨立頁面那顆：`Path=/`、`HttpOnly`、`SameSite=Strict`、不設 `Domain`。
  * - **兌換**：票只能兌換一次（`EmbedTicketStore.redeem`）。兌換時再問一次身分對應，對應被撤掉的票換不到 cookie。
  *   續期就是嵌入方再換一張票、元件再兌換一次：同一個 authority 的嵌入 cookie 同名，新的蓋掉舊的。舊的那顆不失效，到它自己的到期時間為止；
- *   兌換成功時在記憶體記下這條登入最晚的到期時間，已開的下行手上的舊 cookie 過期時據此判斷續上了沒（`recheckOpenStream`，#2489）。
+ *   兌換成功時在記憶體記下這條登入最晚的到期時間，已開的下行手上的舊 cookie 過期時據此判斷續上了沒（`recheckOpenStream`）。
  * - **稽核**：票查得到的每一次都記（`embed/audit.ts`），記好才回應；寫不進去就 500、不設 cookie。票不存在、用過、
  *   本文不對的只計數合併。
  *
@@ -188,7 +188,7 @@ export class EmbedSessionCookies {
   }
 
   /**
-   * 身分指紋（#2370）：讓元件分得出續期的是同一個人還是換了人。
+   * 身分指紋：讓元件分得出續期的是同一個人還是換了人。
    *
    * 範圍跟「對話歸誰」一樣（`embed/thread-owner.ts` 的 `mayOpenEmbedThread`）：同一個嵌入方＋使用者代號就相同，
    * 不看對方帳號與 `sessionId`。用自己的子鑰算 HMAC：換成 cookie 那一把，回給瀏覽器的值就是一個有效簽章。
@@ -202,7 +202,7 @@ export class EmbedSessionCookies {
   }
 
   /**
-   * 記下這條登入又換到一顆 cookie（[#2489](https://github.com/DemianLi/nexus-agent/issues/2489)，#1827 D239 Q5 (c)）：兌換的稽核寫好、回應確定設 cookie 之後才記。
+   * 記下這條登入又換到一顆 cookie：兌換的稽核寫好、回應確定設 cookie 之後才記。
    * {@link recheckOpenStream} 據此判斷已開的下行手上那顆過期的 cookie 是不是已經續上了。順手清掉已過期的登入：表裡只有還沒到期的。
    */
   recordRenewal(identity: Omit<EmbedPrincipal, 'kind'>, expiresAt: number): void {
@@ -272,8 +272,8 @@ export class EmbedSessionCookies {
   }
 
   /**
-   * 重驗一條已經開著的嵌入版下行開線時帶的標頭（#2489）：同 {@link check}，只差在**唯一沒過的是到期**、而這條登入已經換到一顆
-   * 還沒到期的 cookie 時算過（續上的不切，#1827 D239）。撤權、嵌入方被拿掉、表不合規都不看續期。
+   * 重驗一條已經開著的嵌入版下行開線時帶的標頭：同 {@link check}，只差在**唯一沒過的是到期**、而這條登入已經換到一顆
+   * 還沒到期的 cookie 時算過（續上的不切）。撤權、嵌入方被拿掉、表不合規都不看續期。
    */
   recheckOpenStream(headers: Headers): EmbedCookieVerdict {
     const { refusal, payload } = this.#evaluate(headers);
@@ -334,7 +334,6 @@ export class EmbedSessionCookies {
   }
 }
 
-/** {@link createEmbedSession} 的選項。 */
 export interface EmbedSessionOptions {
   readonly tickets: EmbedTicketStore;
   readonly cookies: EmbedSessionCookies;
@@ -344,7 +343,7 @@ export interface EmbedSessionOptions {
   /** 稽核寫不進去時的去處（伺服器日誌）。 */
   readonly warn?: (line: string) => void;
   /**
-   * 這一次登入最新開的那條 thread（#2370，`embed/thread-owner.ts` 的 `latestThreadOfLogin`）：兌換成功時回給元件，讓它接著那一條。
+   * 這一次登入最新開的那條 thread（`embed/thread-owner.ts` 的 `latestThreadOfLogin`）：兌換成功時回給元件，讓它接著那一條。
    * 缺席（沒有落盤）就不給。查不到不擋兌換：講進伺服器日誌，回應裡沒有 `threadId`。
    */
   readonly latestThread?: (owner: EmbedThreadOwner) => Promise<string | undefined>;
@@ -356,7 +355,6 @@ export interface EmbedSession {
   handle(request: Request): Promise<Response>;
 }
 
-/** 組兌換的處理器，見檔頭。 */
 export function createEmbedSession(options: EmbedSessionOptions): EmbedSession {
   const warn = options.warn ?? (() => undefined);
 

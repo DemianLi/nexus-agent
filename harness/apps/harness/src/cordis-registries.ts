@@ -206,7 +206,7 @@ export function createSessionLookupProvider(
 }
 
 /**
- * 落盤確認的服務（[#1606](https://github.com/DemianLi/nexus-agent/issues/1606)）。**做法由宿主交進來**：排空哪一張註冊表、
+ * 落盤確認的服務。**做法由宿主交進來**：排空哪一張註冊表、
  * 從哪一個 store 讀回，是宿主的事實。
  *
  * @param checkpoint - 宿主的做法，見 {@link SessionDurabilityService.checkpoint}。

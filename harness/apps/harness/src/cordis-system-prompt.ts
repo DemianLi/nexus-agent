@@ -19,8 +19,6 @@ export interface SystemPromptServiceHandle {
 }
 
 /**
- * 造一份 `systemPrompt` 服務。
- *
  * 方法是**原型上的方法、本體在閉包變數**，不用 `#私有欄位`：宿主取到的是 traceable proxy，方法在 proxy 的 shadow 上執行，
  * 私有欄位在那個 receiver 上會拋。`section()`／`variable()` 用 `this.ctx.effect`，`this.ctx` 追蹤到呼叫者，所以登記隨**登記者
  * 那一列**撤；`assemble()` 一律不碰 `this.ctx`：列卸載之後宿主手上那份資料仍完整。

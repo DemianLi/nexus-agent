@@ -1,6 +1,6 @@
 /**
- * 嵌入連線碰到不是嵌入版開的 thread（[#2367](https://github.com/DemianLi/nexus-agent/issues/2367)）的兩道防線，各自量：
- * 進路由之前看設定檔（`embedRequestRefusal`），與建好之後再核一次（`threadOrError`）。header 讀不了（#2385）也在第一道就拒。
+ * 嵌入連線碰到不是嵌入版開的 thread 的兩道防線，各自量：
+ * 進路由之前看設定檔（`embedRequestRefusal`），與建好之後再核一次（`threadOrError`）。header 讀不了也在第一道就拒。
  *
  * 走產品的線那幾條在 `embed/profile.test.ts`；第二道只在並行建同一個新 id 時才走得到，serve 排不出那個順序，所以這一檔用
  * 真的 wire handler、`storedAccess` 與 `createAgent` 換成可控的閘，同 `thread-capacity.test.ts`。

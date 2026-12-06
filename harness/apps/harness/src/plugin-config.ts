@@ -1,8 +1,7 @@
 /**
  * 從 YAML 組裝 plugin 清單：出貨的預設 ＋ 使用者的 patch 層。
  *
- * **`cli.ts` 與 `serve-run.ts` 的清單只有這一個來源**
- * （[#454](https://github.com/DemianLi/nexus-agent/issues/454)）。兩個入口共用
+ * **`cli.ts` 與 `serve-run.ts` 的清單只有這一個來源**。兩個入口共用
  * {@link loadDefaultPlugins}，接線的實測在
  * [`plugin-config-wire.test.ts`](./plugin-config-wire.test.ts)。
  *
@@ -13,16 +12,16 @@
  *
  * ## 疊加順序
  *
- * 出貨預設 → **變更紀錄折出來的那一層**（`$NEXUS_AGENT_HOME/plugin-journal.jsonl`，#1412，見 {@link readJournalLayer}）→ 任意個
+ * 出貨預設 → **變更紀錄折出來的那一層**（`$NEXUS_AGENT_HOME/plugin-journal.jsonl`，見 {@link readJournalLayer}）→ 任意個
  * `--patch`，照命令列順序。**不從目前目錄讀**——那一份會跟著 clone 一起到來，而它能停用核准。
  *
- * **home 的 `cordis.patch.yml` 不再是一層**（#1412，demian 2026-10-13 Q2）：第一次啟動時遷進變更紀錄（{@link prepareJournal}），
+ * **home 的 `cordis.patch.yml` 不是一層**：第一次啟動時遷進變更紀錄（{@link prepareJournal}），
  * 之後出現這個檔只警告、不讀。`--patch` 是部署端在命令列給的，留著。
  *
  * ## 權限檢查只管使用者那兩層
  *
  * {@link assertPrivateFile} 跑在 home 那一層與 `--patch` 上，以及它們 `insert` 進來、指到檔案的
- * 模組上（{@link resolveEntryModule}，#542），**不跑在出貨的 `cordis.yml` 上**。這不是漏掉：信任邊界劃在安裝目錄上——`cordis.yml` 跟著 `harness/apps/harness/` 一起來，
+ * 模組上（{@link resolveEntryModule}），**不跑在出貨的 `cordis.yml` 上**。這不是漏掉：信任邊界劃在安裝目錄上——`cordis.yml` 跟著 `harness/apps/harness/` 一起來，
  * 別人動得了它就等於別人動得了整棵樹的原始碼，那時候檢查一個檔的模式位沒有任何意義。
  * 使用者那兩層不一樣：它們住在 home 底下，是安裝之後才出現、而且**預期會被編輯**的東西。
  *
@@ -32,8 +31,7 @@
  * 就能把不合法的欄位塞進一列已經驗過的條目裡，而那列不會再被看第二眼。代價是出貨檔自己的
  * 錯誤也要等到疊完才報——可以接受，因為錯誤訊息指得出是第幾列。
  *
- * plugin 自己的 `config` **不在這裡驗**：那是 `resolveEntries` 的事
- * （[#453](https://github.com/DemianLi/nexus-agent/issues/453)），而且要等 id 發完才有東西
+ * plugin 自己的 `config` **不在這裡驗**：那是 `resolveEntries` 的事，而且要等 id 發完才有東西
  * 可以指名。這裡只驗「這一列長得像不像一個條目」。
  *
  * ## 這個模組住在 `harness/apps/harness/src/` 是承重的
@@ -105,17 +103,16 @@ import { z } from 'zod';
 export const SHIPPED_CONFIG_FILENAME = 'cordis.yml';
 
 /**
- * serve 專屬的出貨層（[#669](https://github.com/DemianLi/nexus-agent/issues/669) 第 4 步）。疊在 {@link SHIPPED_CONFIG_FILENAME}
+ * serve 專屬的出貨層。疊在 {@link SHIPPED_CONFIG_FILENAME}
  * 之後、使用者的 patch 之前，**只有 serve 載**（`DefaultConfigOptions.serve`）；CLI 不載，`--dump-config` 也跟著入口走。
  *
- * **登記：我們沒有 profile／組合包
- * （#46 Out of scope），所以退到最接近的一個檔**——出貨層是兩個檔；層與層之間不能互相覆寫或刪列，
- * 只能追加列（patch 才能改列），所以它不是 profile 層，不會長成 #46 排除的東西。
+ * **登記：我們沒有 profile／組合包，所以退到最接近的一個檔**——出貨層是兩個檔；層與層之間不能互相覆寫或刪列，
+ * 只能追加列（patch 才能改列），所以它不是 profile 層。
  */
 export const SERVE_SHIPPED_CONFIG_FILENAME = 'cordis.serve.yml';
 
 /**
- * 舊的使用者那一層的檔名，放在 harness home 底下。**#1412 之後它不再是一層**：第一次啟動時遷進變更紀錄
+ * 舊的使用者那一層的檔名，放在 harness home 底下。**它不是一層**：第一次啟動時遷進變更紀錄
  * （{@link prepareJournal}），之後有這個檔只警告、不讀。
  */
 export const USER_PATCH_FILENAME = 'cordis.patch.yml';
@@ -131,10 +128,9 @@ export class PluginConfigError extends Error {
 /**
  * 指到檔案的那一列，它的模組檔別人動得了（或檢查不了）。
  *
- * **分成子類別是為了讓 {@link loadPluginConfig} 分得出兩種「那一列載不起來」**
- * （[#751](https://github.com/DemianLi/nexus-agent/issues/751)）：模組真的載不進來，那一列掉了、其餘照樣起來；
- * 權限被拒照舊整個起不來——理由跟 patch 檔那條是同一則偏離登記（見 {@link assertPrivateFile}），別人寫得動那個檔，
- * 就是別人替你決定跑什麼程式碼，不能降成「少掛一列」。{@link resolveEntryModule} 本身兩種都照舊拋。
+ * **分成子類別是為了讓 {@link loadPluginConfig} 分得出兩種「那一列載不起來」**：模組真的載不進來，那一列掉了、其餘照樣起來；
+ * 權限被拒整個起不來——理由跟 patch 檔那條是同一則偏離登記（見 {@link assertPrivateFile}），別人寫得動那個檔，
+ * 就是別人替你決定跑什麼程式碼，不能降成「少掛一列」。{@link resolveEntryModule} 本身兩種都拋。
  */
 export class PluginModuleAccessError extends PluginConfigError {
   constructor(message: string) {
@@ -159,7 +155,6 @@ export const entrySchema = z.strictObject({
   disabled: z.boolean().optional(),
 });
 
-/** 一列條目，`entrySchema` 的輸出。 */
 export type ConfigEntry = z.infer<typeof entrySchema>;
 
 /**
@@ -178,8 +173,7 @@ export type ConfigEntry = z.infer<typeof entrySchema>;
  * （見 {@link applyEntryPatches}），所以在 `approval-gate` 這一列存在之前，
  * `- id: approval-gate` ＋ `disabled: true` 的下場是一行 stderr、`exit 0`、而且
  * `--dump-config` 的輸出跟沒帶那份 patch 逐字相同——量過（2026-09-22）。核准其實照樣
- * 開著，但讀起來像成功關掉了。這個部署是完全內網、多人共用主機
- * （[#387](https://github.com/DemianLi/nexus-agent/issues/387)），那個誤會的代價由別人付。
+ * 開著，但讀起來像成功關掉了。這個部署是完全內網、多人共用主機，那個誤會的代價由別人付。
  *
  * **名單裡只有核准閘門，而「圍堵不進來」是量過的結論不是疏漏。** 圍堵
  * （`@nexus/core` 的 `containment.ts`）**連 id 都不該有**：它是註冊表管線自己的 `catch`，
@@ -187,17 +181,14 @@ export type ConfigEntry = z.infer<typeof entrySchema>;
  * plugin，而且把它從兩個插入點拿掉的突變量到 **126 條紅**。沒有條目，就沒有「關得掉」
  * 這個問題要擋。
  *
- * **名單上其餘的列是只講設定的條目**——`#settings/*` 那幾列，這裡不寫顆數
- * （[#529](https://github.com/DemianLi/nexus-agent/issues/529)）。理由跟核准閘門同形但不同源：
+ * **名單上其餘的列是只講設定的條目**——`#settings/*` 那幾列，這裡不寫顆數。理由跟核准閘門同形但不同源：
  * 它們**不裝任何東西**，所以「關掉」對它們沒有意義。名單擋的正是那個誤會。
  *
- * **`@nexus/core/session-persistence` 曾經在名單上，現在不在，這是刻意的**
- * （[#612](https://github.com/DemianLi/nexus-agent/issues/612)）。它從前只講批次窗口，關掉只會
- * 回到預設；#444 讓落盤預設開著之後，它改成**代表落盤本身**：關掉就是兩個入口都只在記憶體裡，一個位元組都不寫。
+ * **`@nexus/core/session-persistence` 不在名單上，這是刻意的**：它**代表落盤本身**，
+ * 關掉就是兩個入口都只在記憶體裡，一個位元組都不寫。
  *
- * **理由跟名字綁在同一張表上，不共用一段文字。** 從前這裡是一個 `Set`、訊息只有一段，而那段
- * 逐字在講核准閘門——名單長出第二種列之後，關掉 `#settings/thread-title` 的人會拿到一整段關於核准
- * 與多人共用主機的說明，那對他那一列完全是錯的（實測）。
+ * **理由跟名字綁在同一張表上，不共用一段文字**：名單上的列不只一種，共用一段講核准閘門的說明，
+ * 關掉 `#settings/thread-title` 的人會拿到一整段對他那一列完全是錯的理由。
  *
  * @see {@link assertNotProtected}
  */
@@ -215,12 +206,10 @@ export const PROTECTED_ENTRY_NAMES: ReadonlySet<string> = new Set(PROTECTED_ENTR
 /**
  * 一列 patch。
  *
- * **`looseObject` 而不是 `object`，這一格是實測改出來的。** patch 的語意是「其餘欄位淺層
- * 覆寫上去」，
+ * **`looseObject` 而不是 `object`。** patch 的語意是「其餘欄位淺層覆寫上去」，
  * 所以未知欄位必須**活著走到疊完**，再由 {@link entrySchema} 的 `strictObject` 去擋——那時候
  * 才知道它蓋到了哪一列。zod 的 `z.object()` 會把未知鍵**安靜剝掉**，配上去的結果是一條
- * 寫錯欄位的 patch 完全沒有作用也完全沒有訊息。這個缺陷是「整條路上也是疊完才驗」那條測試
- * 抓出來的。
+ * 寫錯欄位的 patch 完全沒有作用也完全沒有訊息。
  */
 export const patchSchema = z.looseObject({
   id: z.string().min(1).optional(),
@@ -230,7 +219,6 @@ export const patchSchema = z.looseObject({
   disabled: z.boolean().optional(),
 });
 
-/** 一列 patch。 */
 export type ConfigPatch = z.infer<typeof patchSchema>;
 
 /** 疊加時跳過某一條 patch 的說明，預設印到 stderr。 */
@@ -303,7 +291,7 @@ export function parsePatchList(source: string, label: string): ConfigPatch[] {
 /**
  * 把 `insert` 條目裡的檔案路徑錨在 patch 檔旁邊。
  *
- * **這是一個修正，不是新功能。** 沒有它的話，`name: './probe.ts'` 會被
+ * 沒有它的話，`name: './probe.ts'` 會被
  * {@link resolveEntryModule} 的 `import()` 解析到 **`plugin-config.ts` 自己的位置**——因為裸
  * 的相對 specifier 錨在做 import 的那個模組上，不是使用者手上那個檔。實測的訊息是
  * `Cannot find module '…/harness/apps/harness/src/probe.ts'`，而那底下剛好有同名檔的時候，它會
@@ -448,15 +436,14 @@ export function applyEntryPatches(
   return data;
 }
 
-/** {@link validateEntries} 的選項。 */
 export interface ValidateEntriesOptions {
   /**
-   * 疊完之後停用、而那個 `disabled: true` 來自變更紀錄的列：列 id → 紀錄檔的標籤（[#1619](https://github.com/DemianLi/nexus-agent/issues/1619)）。
+   * 疊完之後停用、而那個 `disabled: true` 來自變更紀錄的列：列 id → 紀錄檔的標籤。
    * 關不掉的列落在這裡時，訊息指名是紀錄關的、修法是 `plugin enable <id>`，不叫人去改出貨檔或 patch。見 {@link journalDisabledIds}。
    */
   readonly disabledByJournal?: ReadonlyMap<string, string>;
   /**
-   * 不檢查保護名單（[#1619](https://github.com/DemianLi/nexus-agent/issues/1619)）。**只給寫入口找列用**：紀錄裡留著舊的 `disable`
+   * 不檢查保護名單。**只給寫入口找列用**：紀錄裡留著舊的 `disable`
    * （這一列以前關得掉）時，找列這一步也拋的話，連 `plugin enable` 都寫不進去，就沒有任何指令救得回來。寫入之後的整份清單
    * 照樣經完整的檢查（`plugin-change.ts` 的第 3 步）。
    */
@@ -574,7 +561,7 @@ export const PATCH_FILE_ROLE: PrivateFileRole = {
   why: '這個檔案改得動 plugin 清單，包括把核准關掉。',
 };
 
-/** 變更紀錄（#1412）：它折出來的 patch 決定載入哪些模組，跟舊的 patch 檔同一條理由。 */
+/** 變更紀錄：它折出來的 patch 決定載入哪些模組，跟舊的 patch 檔同一條理由。 */
 export const JOURNAL_FILE_ROLE: PrivateFileRole = {
   subject: '變更紀錄',
   why: '它折出來的 patch 改得動 plugin 清單，包括 insert 新模組進來。',
@@ -582,7 +569,7 @@ export const JOURNAL_FILE_ROLE: PrivateFileRole = {
 
 export const checkJournalFile = (path: string): void => assertPrivateFile(path, JOURNAL_FILE_ROLE);
 
-/** `insert` 進來、指到檔案的模組（[#542](https://github.com/DemianLi/nexus-agent/issues/542)）。 */
+/** `insert` 進來、指到檔案的模組。 */
 export const PLUGIN_MODULE_ROLE: PrivateFileRole = {
   subject: 'plugin 模組',
   why: '這個模組會以你的身分在 harness 行程裡執行，比核准閘門、沙箱、圍堵都早。',
@@ -595,19 +582,16 @@ export const PLUGIN_MODULE_ROLE: PrivateFileRole = {
  * 一路走到根，任何祖先對群組或其他人可寫（`mode & 0o022`）就拒絕，**除非它帶 sticky 位**
  * （`/tmp` 底下的 per-process 目錄靠這一條才合法）；sticky 但下一層不是自己的，照樣拒絕。
  *
- * **這一條要登記**：我們把它用在 patch 檔上，因為這個部署是完全內網、多人共用主機
- * （[#387](https://github.com/DemianLi/nexus-agent/issues/387)），而一份 patch 檔**決定
+ * **這一條要登記**：我們把它用在 patch 檔上，因為這個部署是完全內網、多人共用主機，而一份 patch 檔**決定
  * 這個行程載入哪些模組**：`insert` 進來的列，它的 `name` 會被 `resolveEntryModule`
  * 直接 import，相對路徑還錨在 patch 檔自己旁邊。別人寫得動那個檔，就是別人替你決定跑
  * 什麼程式碼。
  *
- * **同一條理由也蓋住被 import 的那個模組檔**（[#542](https://github.com/DemianLi/nexus-agent/issues/542)），
+ * **同一條理由也蓋住被 import 的那個模組檔**，
  * 所以 {@link resolveEntryModule} 對指到檔案的條目也跑這一條——射程往前推一跳，登記不變。
  *
- * **這句理由改過一次，而改的是理由不是結論**（#456 第四刀）：原本寫的是「patch 檔停得掉
- * 核准」。那件事現在擋住了——`approval-gate` 那一列在 {@link PROTECTED_ENTRY_NAMES} 上，
- * `disabled: true` 當場拋。但這條檢查該留，射程反而比原本那句寬：patch 檔照樣改得動其餘
- * 每一列的 `config`、關得掉名單外的條目，還能插新模組進來。
+ * **核准閘門關不掉，這條檢查照樣要**：`approval-gate` 那一列在 {@link PROTECTED_ENTRY_NAMES} 上、
+ * `disabled: true` 當場拋，但 patch 檔照樣改得動其餘每一列的 `config`、關得掉名單外的條目，還能插新模組進來。
  *
  * **先 `realpath` 再檢查**：符號連結會讓「被檢查的路徑」與「真的被讀的檔」變成兩個，而
  * `readFileSync` 跟的是後者。
@@ -731,14 +715,14 @@ export function serveShippedConfigPath(): string {
  * **`module.default ?? module`**：
  * 先看 default，沒有才退回 namespace。兩種形狀都接得住，是因為退路本來就是標準的一部分。
  *
- * **指到檔案的條目，import 之前先過 {@link assertPrivateFile}**（[#542](https://github.com/DemianLi/nexus-agent/issues/542)）。
+ * **指到檔案的條目，import 之前先過 {@link assertPrivateFile}**。
  * 判別式是 `file:` 開頭：出貨清單的 `name` 全是裸 specifier，patch 裡只有 `insert` 生得出新 `name`，而
  * {@link anchorInsertedNames} 把 `./`、`../`、絕對路徑都轉成了 `file:`；直接寫 `file:///…` 的原樣也是。
  * 裸 specifier（`@nexus/*`、`#settings/*`、`node_modules`）不在射程內，理由同出貨的 `cordis.yml`：它們錨在
  * 安裝樹上，別人動得了那裡就等於動得了整棵樹的原始碼。
  *
  * **射程只到那一個檔**：模組自己再 import 的旁邊檔案不逐一檢查。祖先鏈擋得住別人換掉那個目錄裡的檔，擋不住
- * 旁邊一個 `0664` 的檔被改內容；要逐檔檢查得掛 loader hook，那是另一張卡的事。所以放 plugin 的目錄要整個
+ * 旁邊一個 `0664` 的檔被改內容；要逐檔檢查得掛 loader hook，這裡不做。所以放 plugin 的目錄要整個
  * 私有（`docs/operations.md`）。
  *
  * @param entry - 驗過的一列。
@@ -752,7 +736,7 @@ export async function resolveEntryModule(
 ): Promise<PluginEntry> {
   if (entry.name.startsWith('file:')) {
     assertPrivateModule(entry);
-    // **import 之前**判：不相容的模組主體一行都沒跑（#1137）。掉的只有這一列，訊息指名 `套件@版本`、範圍與執行中的版本。
+    // **import 之前**判：不相容的模組主體一行都沒跑。掉的只有這一列，訊息指名 `套件@版本`、範圍與執行中的版本。
     try {
       assertPluginCompatible(fileURLToPath(entry.name), NEXUS_CORE_VERSION);
     } catch (error) {
@@ -794,9 +778,9 @@ const BRIDGE = Symbol.for('nexus.plugin-bridge');
 interface BridgeMeta {
   /** 函式插件的命名空間。 */
   readonly module: FunctionPluginModule;
-  /** manifest 宣告提供的服務名（`provides[].token`）：宿主據此知道哪一列應該提供 `systemPrompt`（#1477）。 */
+  /** manifest 宣告提供的服務名（`provides[].token`）：宿主據此知道哪一列應該提供 `systemPrompt`。 */
   readonly provides: readonly string[];
-  /** 模組 specifier（`cordis.yml` 的 `name`）：單獨掛上時據它查 `tools.threadSource` 的授權表（#2533）。 */
+  /** 模組 specifier（`cordis.yml` 的 `name`）：單獨掛上時據它查 `tools.threadSource` 的授權表。 */
   readonly specifier: string;
   readonly manifest: Manifest;
 }
@@ -808,14 +792,13 @@ function bridgeOf(plugin: PluginEntry['plugin']): BridgeMeta | undefined {
 }
 
 /**
- * 這一列是不是樹上的函式插件在相容層的橋接列（#1416 PR 2）。
+ * 這一列是不是樹上的函式插件在相容層的橋接列。
  *
  * 橋接列跟 `NexusPlugin` 長一樣、佔同一個 id 與位置，`Config` 是 manifest 的 `config`，所以**設定驗證、停用、id 補號、
- * 快照、會話 header 都照舊走相容層那條路**。它的 `apply` 自己不掛任何東西——真正的 `apply` 在樹上跑了一次；這裡只把
+ * 快照、會話 header 都走相容層那條路**。它的 `apply` 自己不掛任何東西——真正的 `apply` 在樹上跑了一次；這裡只把
  * **登記者就是這一列**的工具折進這一條 thread 的 registry，排在它在清單上的位置（工具順序不變）。
  *
- * **過渡性質**：卡上寫「拿掉」，這裡留著，是因為清單上其餘的列還是 `NexusPlugin`，它們跟 echo 要排在同一份清單、同一個
- * 順序裡（PM 決議 Q-A）。最後一顆搬出相容層時橋接連同整個相容層一起拿掉。
+ * **過渡性質**：清單上其餘的列還是 `NexusPlugin`，它們跟 echo 要排在同一份清單、同一個順序裡，所以橋接留著。最後一顆搬出相容層時橋接連同整個相容層一起拿掉。
  */
 export function isBridgeEntry(entry: PluginEntry): boolean {
   return bridgeOf(entry.plugin) !== undefined;
@@ -878,8 +861,8 @@ function foldStep<const K extends ContributionKey, Result = void>(
  * 登記進相容層 registry 的工具是 `StructuredTool` 類別；契約上的 `StructuredToolInterface` 在執行期就是它（`tool()` 的回傳）。
  */
 const FOLD_STEPS = [
-  // 工具連同它登記時帶的選項（`rootOnly`、`outputSchema`，#1458 Q3）一起折：宿主不認得選項的語意，原樣轉交註冊點，由它
-  // 與 fold 照舊處理（子代理那份換成拒絕樁、成功輸出過校驗器）。`outputSchema` 在定義套件裡是「有 `safeParse` 的東西」，
+  // 工具連同它登記時帶的選項（`rootOnly`、`outputSchema`）一起折：宿主不認得選項的語意，原樣轉交註冊點，由它
+  // 與 fold 處理（子代理那份換成拒絕樁、成功輸出過校驗器）。`outputSchema` 在定義套件裡是「有 `safeParse` 的東西」，
   // 註冊點要的是 zod 型別——執行期是同一個物件。
   foldStep(['tools', 'toolOptions'], (registry, { tools, toolOptions }) => {
     for (const tool of tools) {
@@ -890,7 +873,7 @@ const FOLD_STEPS = [
       );
     }
   }),
-  // 核准閘門（#1466）：**走 `registry.approvals` 的 `gate`／`rules`，來源就是這一列的橋接插件**——`approval-gate-order.test.ts` 的層一仍是
+  // 核准閘門：**走 `registry.approvals` 的 `gate`／`rules`，來源就是這一列的橋接插件**——`approval-gate-order.test.ts` 的層一仍是
   // `submit-record (submit-record)`。函式閘門的形狀是結構型別（`@nexus/tools` 不 import core），與 core 的 `PreToolListener` 同形；規則閘門交的是資料。
   // 排在工具之後、投影之前：與相容層那一列「`apply` 裡先 `tools.register` 再 `approvals.gate`」同一個順序。
   foldStep(['gates'], (registry, { gates }) => {
@@ -899,7 +882,7 @@ const FOLD_STEPS = [
       else registry.approvals.rules(gate.ruleSet);
     }
   }),
-  // `tools/result` 觀察者（#1469）：走 `registry.events.on`，**和工具一起折進同一條 thread**——工具與觀察者共用同一個閉包（present 的
+  // `tools/result` 觀察者：走 `registry.events.on`，**和工具一起折進同一條 thread**——工具與觀察者共用同一個閉包（present 的
   // 交付表），兩者必須在同一條 thread 上成對存在，之後列被卸載也不拆開。事件的簽名由核心的事件表定（`Readonly<PipelineExecution>`、
   // `Readonly<PipelineResultView>`）；`@nexus/tools` 的 `ToolResultListener` 是它的窄視圖（`isError`、`blocks`、`content` 與 `signal`），結構上相容。
   foldStep(['resultListeners'], (registry, { resultListeners }) => {
@@ -912,8 +895,8 @@ const FOLD_STEPS = [
       registry.lifecycle.onDispose(subscription.attach(registry.events));
     }
   }),
-  // `agent/pre-step` listener（#1474）：**一位一顆 middleware**，名字用登記時給的名字、掛在 `beforeAgent`，走 `registry.middleware.use`
-  // 且**不帶 `prepend`／`last`**——它在鏈上的位置就是這一列在出貨清單上的位置，與遷移之前 `useWithBackend` 的落點相同；一份實例走遍
+  // `agent/pre-step` listener：**一位一顆 middleware**，名字用登記時給的名字、掛在 `beforeAgent`，走 `registry.middleware.use`
+  // 且**不帶 `prepend`／`last`**——它在鏈上的位置就是這一列在出貨清單上的位置；一份實例走遍
   // root 與每個子代理（`fold.ts` 的 `pluginMiddleware`）。日誌用**這條 thread 自己的** `registry.sessions`（不走行程級的
   // `session-lookup`：那條多 thread 時可能 `ambiguous`）。細節見 `pre-step-middleware.ts`。
   foldStep(['preSteps'], (registry, { preSteps }) => {
@@ -925,16 +908,16 @@ const FOLD_STEPS = [
           listener,
           registry.sessions,
           (config, messages) => cutoffs.lookup(config, messages),
-          // 每次呼叫才問：模型選擇那一列可能排在這一列之後才掛，使用者也可能在兩輪之間換模型（#2777）。
+          // 每次呼叫才問：模型選擇那一列可能排在這一列之後才掛，使用者也可能在兩輪之間換模型。
           () => nextContextWindowOf(registry),
         ),
       );
     }
   }),
-  // 系統提示詞（#1477）：用快照建一顆 `nexusSystemPrompt` middleware，**帶 `last: true`**——排在每一顆會附加文字的 middleware 之後，後綴才在
+  // 系統提示詞：用快照建一顆 `nexusSystemPrompt` middleware，**帶 `last: true`**——排在每一顆會附加文字的 middleware 之後，後綴才在
   // 段的最後（前綴是前置，位置不影響）；記憶在基座最內層，接在後綴之後。origin 是這一列（`registry.enter` 設的），所以直接呼叫 `loadPlugins` 的測試也量得到它。
   // 預設的 model／cwd 走宿主內部的路（`system-prompt-middleware.ts` 的 `WeakMap`），不是 `NexusServices`；組裝點沒交就是這一列起不來
-  // （同今天的 `requires: ['systemPromptVariables']`：不退到猜的值）。代入之後頭尾都是空的就不掛——條件不是「有沒有服務」。
+  // （不退到猜的值）。代入之後頭尾都是空的就不掛——條件不是「有沒有服務」。
   foldStep(['systemPrompt'], (registry, { systemPrompt }) => {
     if (systemPrompt === undefined) return;
     const defaults = systemPromptDefaultsOf(registry);
@@ -949,9 +932,9 @@ const FOLD_STEPS = [
   foldStep(['projections'], (registry, { projections }) => {
     for (const unit of projections) registry.projections.register(unit);
   }),
-  // 會話參與者（#1491）：**走 `registry.sessions.join`，位置就是這一列在清單上的位置**——日誌上 `approval/policy` → `sandbox/mode` →
-  // `permission/preset` 的相對順序靠它（今天靠各列的 `apply` 依清單順序登記 join，遷移之後仍是同一個順序）。參與者安裝失敗只記 warn、
-  // 已寫的收不回，是相容層參與者本來的語意（見 `@nexus/session` 的 `join`）。
+  // 會話參與者：**走 `registry.sessions.join`，位置就是這一列在清單上的位置**——日誌上 `approval/policy` → `sandbox/mode` →
+  // `permission/preset` 的相對順序靠它。參與者安裝失敗只記 warn、
+  // 已寫的收不回，與相容層參與者同一個語意（見 `@nexus/session` 的 `join`）。
   foldStep(['participants'], (registry, { participants }) => {
     for (const participant of participants) registry.sessions.join(participant);
   }),
@@ -964,7 +947,7 @@ const FOLD_STEPS = [
     for (const path of memorySources) registry.memory.addSource(path);
   }),
   // 命令走 `registry.commands.register`（照登記順序；名字格式與重名在樹上的提供者登記時就驗過了，這一層的 `NamedEntries` 是
-  // 第二道，相容層的列也走它——樹上的命令跟相容層的命令撞名要到這裡才掉，#1456 已知的縫）。
+  // 第二道，相容層的列也走它——樹上的命令跟相容層的命令撞名要到這裡才掉，是已知的縫）。
   foldStep(['commands'], (registry, { commands }) => {
     for (const definition of commands) registry.commands.register(definition);
   }),
@@ -1026,10 +1009,10 @@ function bindDetached(entry: PluginEntry, id: string): PluginEntry {
   const plugin: BridgePlugin = {
     ...(entry.plugin as BridgePlugin),
     async apply(registry) {
-      // 答題管道：從組裝的 registry 讀 `channel` 服務（組裝根提供，#1458 Q1 (c) 的第三個進入點）。讀不到就是「沒有指定」，
-      // 照今天的語意不提供。**每次單獨掛上各讀各的**：同一個行程裡兩份無樹組裝（一份 headless、一份有人在）各有各的值。
+      // 答題管道：從組裝的 registry 讀 `channel` 服務（組裝根提供）。讀不到就是「沒有指定」，
+      // 不提供。**每次單獨掛上各讀各的**：同一個行程裡兩份無樹組裝（一份 headless、一份有人在）各有各的值。
       const channel = registry.services.get(CHANNEL_SERVICE);
-      // 有沒有圍堵（#1491 Q4 (a)、#1774）：同樣從這一次組裝的 host 服務 `workspaceRoot` 有沒有值推（組裝點只在有 `--workspace` 時提供）。
+      // 有沒有圍堵：同樣從這一次組裝的 host 服務 `workspaceRoot` 有沒有值推（組裝點只在有 `--workspace` 時提供）。
       // 根本身是逐條 thread 的，不在這裡取：函式插件在呼叫當下經 `fs` 把手讀 `workspaceRoot()`。
       const contained = registry.services.get('workspaceRoot') !== undefined;
       const contributions = await mountDetached({
@@ -1039,10 +1022,10 @@ function bindDetached(entry: PluginEntry, id: string): PluginEntry {
         config: entry.config,
         ...(channel === undefined ? {} : { channel }),
         ...(contained && { contained }),
-        // 會話查找（#1463）：**這一次組裝自己的 `registry.sessions`**，只看那一份。查找在呼叫當下才問、不在掛載當下
+        // 會話查找：**這一次組裝自己的 `registry.sessions`**，只看那一份。查找在呼叫當下才問、不在掛載當下
         // 快取，所以之後 `attachSession` 才綁上來的註冊表也看得到；同一個行程裡兩份無樹組裝各問各的、互不相見。
         sessionLookup: (config) => registry.sessions.forCall(config),
-        // fs 查找（#1466）：**這一次組裝自己的 host-services `fs` 服務**——就是這次組裝 fold 填值的那一格，不是另建的 backend。
+        // fs 查找：**這一次組裝自己的 host-services `fs` 服務**——就是這次組裝 fold 填值的那一格，不是另建的 backend。
         // 在呼叫當下才讀；無樹的組裝一份註冊表就一個 backend，所以不必依 thread 挑（見 `registry-fs-lookup.ts`）。
         fsLookup: registryFsLookup(registry),
         fsForThread: registryFsForThread(registry),
@@ -1082,12 +1065,12 @@ function assertPrivateModule(entry: ConfigEntry): void {
   }
 }
 
-/** 變更紀錄那一層的來源（#1412）。 */
+/** 變更紀錄那一層的來源。 */
 export interface JournalSource {
   /** 紀錄檔的絕對路徑。 */
   readonly path: string;
   /**
-   * 舊的 `cordis.patch.yml`。紀錄檔還不在時，它是**待遷移**的來源（照舊疊進清單，行為跟遷移前一樣）；紀錄檔在了，
+   * 舊的 `cordis.patch.yml`。紀錄檔還不在時，它是**待遷移**的來源（當成一層疊進清單）；紀錄檔在了，
    * 它在就只警告、不讀。
    */
   readonly legacyPatch?: string;
@@ -1104,9 +1087,9 @@ export interface PluginConfigSources {
    * 它們的列接在出貨列後面，dump 的來源註解標各自的檔；使用者的 patch 照樣疊在全部出貨列之上。
    */
   readonly shippedLayers?: readonly string[];
-  /** 一份 patch 檔當一層（測試與函式庫層級用）；產品路徑不再走它，走 {@link journal}。 */
+  /** 一份 patch 檔當一層（測試與函式庫層級用）；產品路徑不走它，走 {@link journal}。 */
   readonly userPatch?: string;
-  /** 變更紀錄折出來的那一層，疊在出貨層之後、`--patch` 之前（#1412）。 */
+  /** 變更紀錄折出來的那一層，疊在出貨層之後、`--patch` 之前。 */
   readonly journal?: JournalSource;
   /** `--patch` 指定的檔，照命令列順序。 */
   readonly overlays?: readonly string[];
@@ -1117,7 +1100,7 @@ export interface PluginConfigSources {
 /**
  * 疊完三層，但**還沒 import 任何模組**。
  *
- * 分出這一層是為了 `--dump-config`（下一刀）：它要印的是疊完的設定，而印設定不該需要
+ * 分出這一層是為了 `--dump-config`：它要印的是疊完的設定，而印設定不該需要
  * 把每一顆 plugin 都載起來。
  *
  * **所有層攤平成一次 {@link applyEntryPatches} 呼叫**，不是每層各呼叫一次——分層
@@ -1135,7 +1118,7 @@ export function composeEntries(
 }
 
 /**
- * {@link composeEntries}，多交出各層的報告（#1412）：變更紀錄有幾筆、有沒有舊的 patch 檔被略過、`--patch` 蓋到哪幾列。
+ * {@link composeEntries}，多交出各層的報告：變更紀錄有幾筆、有沒有舊的 patch 檔被略過、`--patch` 蓋到哪幾列。
  *
  * @param sources - 各層的來源。
  * @param options - `allowDisabledProtected` 只給寫入口找列用，見 {@link ValidateEntriesOptions}。
@@ -1148,9 +1131,9 @@ export function composeEntriesWithReport(
 ): {
   readonly entries: ConfigEntry[];
   readonly report: LayerReport;
-  /** 疊之前的出貨列與全部層攤平後的 patch：樹上的插件從這裡讀（#1416），不另外再讀一次檔。 */
+  /** 疊之前的出貨列與全部層攤平後的 patch：樹上的插件從這裡讀，不另外再讀一次檔。 */
   readonly source: ComposeSource;
-  /** 紀錄裡最後一筆被接受的改動的序號（#1426），跟這一份條目是同一次讀的。 */
+  /** 紀錄裡最後一筆被接受的改動的序號，跟這一份條目是同一次讀的。 */
   readonly acceptedSeq: number | null;
 } {
   const { shipped, rows, rowOrigins, layers, report, acceptedSeq } = readLayers(sources);
@@ -1179,7 +1162,7 @@ export interface ComposeSource {
 }
 
 /**
- * 各層的報告（#1412）。**不帶設定值**：快照與日誌都從這裡取材。
+ * 各層的報告。**不帶設定值**：快照與日誌都從這裡取材。
  */
 export interface LayerReport {
   /** 變更紀錄那一層；沒有給 `journal` 來源（測試、`--dump-default-config`）就沒有。 */
@@ -1213,14 +1196,14 @@ export interface ConfigLayer {
   readonly label: string;
   readonly patches: readonly ConfigPatch[];
   /**
-   * 只有變更紀錄那一層有：紀錄裡**已寫下的**筆（不含這次要寫的 `pending`）折完之後停用的列 id（#1619）。
+   * 只有變更紀錄那一層有：紀錄裡**已寫下的**筆（不含這次要寫的 `pending`）折完之後停用的列 id。
    * 分開算是因為 `pending` 跟紀錄折在同一層，而這次新寫的 `disable` 不是「紀錄關的」。
    */
   readonly recordedDisabled?: ReadonlySet<string>;
 }
 
 /**
- * 疊完之後哪幾列的 `disabled: true` 來自變更紀錄（#1619）：列 id → 紀錄那一層的標籤。
+ * 疊完之後哪幾列的 `disabled: true` 來自變更紀錄：列 id → 紀錄那一層的標籤。
  *
  * 照疊的順序走一遍，每一列取**最後一條**寫了 `disabled` 的 patch：它在紀錄那一層、而且是紀錄已寫下的筆關的，才算。
  * 之後的 `--patch` 又寫了 `disabled` 就以它為準。只看帶 `id` 的 patch，`insert` 進來的列不算。
@@ -1339,13 +1322,13 @@ export function legacyPatchIgnoredMessage(legacy: string, journal: string): stri
 }
 
 /**
- * 讀變更紀錄那一層，折成 patch（#1412）。
+ * 讀變更紀錄那一層，折成 patch。
  *
  * | 紀錄檔 | 舊 `cordis.patch.yml` | 這一次 |
  * |---|---|---|
  * | 在 | 不在 | 折紀錄 |
- * | 在 | 在 | 折紀錄；**舊檔不讀**，警告一次（加 3：誰都能放個檔進來，自動再遷等於繞過稽核） |
- * | 不在 | 在 | **待遷移**：照遷移前的行為把舊檔當這一層讀，下一次啟動（{@link prepareJournal}）才遷 |
+ * | 在 | 在 | 折紀錄；**舊檔不讀**，警告一次（誰都能放個檔進來，自動再遷等於繞過稽核） |
+ * | 不在 | 在 | **待遷移**：把舊檔當這一層讀，下一次啟動（{@link prepareJournal}）才遷 |
  * | 不在 | 不在 | 沒有這一層 |
  *
  * 紀錄檔**讀端不取鎖**：最後一行還沒寫完就略過（`plugin-journal.ts`）。權限檢查與舊 patch 檔同一條
@@ -1403,7 +1386,7 @@ function readJournalLayer(
     patches,
     label,
     recordedDisabled,
-    // 最後一筆**被接受的**改動的序號（#1426）：`failed`、`rejected` 是只記不折的筆，不算。
+    // 最後一筆**被接受的**改動的序號：`failed`、`rejected` 是只記不折的筆，不算。
     acceptedSeq: records.findLast((record) => isAcceptedRecord(record))?.seq ?? null,
     report: {
       path: source.path,
@@ -1508,7 +1491,7 @@ function groupedDump(
 }
 
 /**
- * 啟動時掉了的一列（[#751](https://github.com/DemianLi/nexus-agent/issues/751)）。讀清單那一次交出 `module`／`config`
+ * 啟動時掉了的一列。讀清單那一次交出 `module`／`config`
  * 兩步，組裝那一次（`startup-audit.ts` 的 `assemblyDropsOf`）補上 `apply`／`requires` 兩步。
  */
 export interface StartupDrop {
@@ -1521,11 +1504,11 @@ export interface StartupDrop {
    * 工具名）、`requires` 缺件。
    */
   readonly stage: 'module' | 'config' | 'apply' | 'requires';
-  /** 指名那一列的原因，跟今天整個拋的那一句同一句。 */
+  /** 指名那一列的原因，跟整個拋的那一句同一句。 */
   readonly message: string;
   /**
    * 帶堆疊與 `cause` 鏈的全文（`formatActivationError`），多行。**只有 Cordis 樹的稽核（`auditTreeEntries`）填**，且只進起不來那則
-   * 訊息（`startupDiagnostic`）；`message` 維持一行，回到網頁的路徑與警告一律只用 `message`（#1560 N0053）。
+   * 訊息（`startupDiagnostic`）；`message` 維持一行，回到網頁的路徑與警告一律只用 `message`。
    */
   readonly detail?: string;
   /**
@@ -1541,7 +1524,6 @@ export interface IgnoredConfig {
   readonly module: string;
 }
 
-/** {@link loadPluginConfig} 的結果。 */
 export interface LoadedPluginConfig {
   /**
    * 可以交給 `loadPlugins` 的清單。**設定驗不過的那一列還在，改成 `disabled: true`**：掉了的列算沒掛，
@@ -1560,14 +1542,14 @@ export interface LoadedPluginConfig {
   /**
    * 疊完、驗過、**還沒 import 任何模組**的那份清單（{@link composeEntries} 的回傳值，原樣）——`--dump-config` 印的就是
    * 這一份（同一組層、同一次 {@link applyEntryPatches}、同一次 {@link validateEntries}）。會話日誌 header 的插件清單與
-   * 設定雜湊從這裡投影（[#1025](https://github.com/DemianLi/nexus-agent/issues/1025)，`session-header-metadata.ts`），
+   * 設定雜湊從這裡投影（`session-header-metadata.ts`），
    * **不另外再疊一次**：兩次讀檔之間 patch 被改的話，header 會描述一棵沒有掛過的樹。
    *
    * 啟動時才掉的列（{@link dropped}）在這裡照宣告的樣子留著，同 `--dump-config`。
    */
   readonly entries: readonly ConfigEntry[];
   /**
-   * {@link entries} 每一列解析後的 id，一格對一格（[#1406](https://github.com/DemianLi/nexus-agent/issues/1406)）。
+   * {@link entries} 每一列解析後的 id，一格對一格。
    * 寫了 `id` 的列就是那個 id；沒寫的（只有 `insert` 進來的會這樣）是載入器補的那個號，跟 {@link rows}、
    * {@link StartupDrop.id} 同一套。模組載不進來的列載入器沒補過號，用 `id ?? name`，同 {@link StartupDrop.id} 的規則。
    * 「磁碟上有哪幾列」要從這裡走，不能從 {@link rows} 或 {@link plugins} 走：模組那一步掉了的列、與停用而且模組載
@@ -1575,12 +1557,12 @@ export interface LoadedPluginConfig {
    */
   readonly ids: readonly string[];
   /**
-   * 各層的報告（#1412）：變更紀錄幾筆、舊 patch 檔有沒有被略過、`--patch` 蓋到哪幾列。**不帶設定值。**
+   * 各層的報告：變更紀錄幾筆、舊 patch 檔有沒有被略過、`--patch` 蓋到哪幾列。**不帶設定值。**
    * 快照（`plugin-snapshot.ts`）與伺服器日誌從這裡取材。
    */
   readonly layers: LayerReport;
   /**
-   * 變更紀錄裡**最後一筆被接受的**改動的序號（{@link isAcceptedRecord}），沒有就是 `null`（#1426）。跟 {@link entries}
+   * 變更紀錄裡**最後一筆被接受的**改動的序號（{@link isAcceptedRecord}），沒有就是 `null`。跟 {@link entries}
    * 是同一次讀的。放在這裡而不是 {@link layers}：`layers` 整份進快照檔，這個數字只給「試組掉在 `requires` 的列什麼時候
    * 重試」用（`thread-plugin-list.ts`），不屬於對外報的那份。
    */
@@ -1591,8 +1573,7 @@ export interface LoadedPluginConfig {
  * 組裝：疊完、驗完，再把每一列的模組 import 進來，逐列驗一次設定。
  *
  * **一列自己的失敗只讓那一列掉**，
- * 掉了哪幾列交出去，哪幾列掉了要整個失敗由呼叫端拿必掛名單判
- * （[#751](https://github.com/DemianLi/nexus-agent/issues/751)，`startup-audit.ts`）：
+ * 掉了哪幾列交出去，哪幾列掉了要整個失敗由呼叫端拿必掛名單判（`startup-audit.ts`）：
  *
  * - **模組載不進來、或匯出的不是一顆 plugin**：那一列不在回傳的清單上——手上沒有那顆 plugin，連名字都取不到，
  *   所以載入器標不到它，折疊那側會把它讀成「清單上沒有」而不是「關掉」。射程：出貨的列是 `@nexus/*`／`#settings/*`
@@ -1602,8 +1583,8 @@ export interface LoadedPluginConfig {
  * - **沒有設定格式卻寫了 `config`**：不算掉，原樣交下去，記進
  *   {@link LoadedPluginConfig.ignoredConfig} 讓呼叫端印警告。
  *
- * 整份的錯照舊整個拋：讀檔、疊層、條目形狀、重複 id、關不掉的列被關掉；
- * 權限被拒也照舊整個拋（{@link PluginModuleAccessError}）。
+ * 整份的錯整個拋：讀檔、疊層、條目形狀、重複 id、關不掉的列被關掉；
+ * 權限被拒也整個拋（{@link PluginModuleAccessError}）。
  *
  * @param sources - 三層的來源。
  * @returns 清單、掉了的列、寫了沒作用的 `config` 的列。
@@ -1620,7 +1601,6 @@ export async function loadPluginConfig(
   return loadPluginConfigOnce(sources, undefined);
 }
 
-/** {@link loadPluginConfig} 的選項。 */
 export interface LoadPluginConfigOptions {
   /**
    * 產品路徑的樹（`cordis-root.ts` 的 `root.tree`）：函式插件的工具從這棵長壽的樹來。省略就是**沒有樹的呼叫端**
@@ -1684,7 +1664,7 @@ async function loadPluginConfigOnce(
       ...contractFields(entry),
     });
   });
-  // 這一份清單掛不掛落盤（#1606）：樹在推給 Include 之前據它掛上或拿掉 `session-durability`。判準同 `settings/startup.ts` 的
+  // 這一份清單掛不掛落盤：樹在推給 Include 之前據它掛上或拿掉 `session-durability`。判準同 `settings/startup.ts` 的
   // `startupEntryMounted`（名字對、沒停用），另加設定驗不過的也算沒掛（相容層會把它標成停用）。
   const durable = loaded.some(
     ({ entry }, index) =>
@@ -1739,7 +1719,7 @@ async function loadPluginConfigOnce(
       return off;
     }
     if (verdict.kind === 'off') {
-      // 樹上這一列自我停用過、宣告沒變（#1424）：不是掉了，是它自己停的，行程裡一直停著。標成停用，不進 `dropped`，
+      // 樹上這一列自我停用過、宣告沒變：不是掉了，是它自己停的，行程裡一直停著。標成停用，不進 `dropped`，
       // 所以不會在紀錄裡多一筆 `failed`、也不會讓必掛名單把它當成掛不上。
       return recordRow({ ...entry, disabled: true });
     }
@@ -1874,7 +1854,7 @@ export function defaultSources(options: DefaultConfigOptions): PluginConfigSourc
 }
 
 /**
- * 產品路徑上那三層疊完的條目，**還沒 import 任何模組**——`--dump-config-schema`（#741）收集規格表的起點。
+ * 產品路徑上那三層疊完的條目，**還沒 import 任何模組**——`--dump-config-schema` 收集規格表的起點。
  * 疊的層與 {@link renderLayeredConfigDump}、啟動是同一組（共用 `defaultSources`）。
  *
  * @param options - 與 {@link loadDefaultPlugins} 同一組。
@@ -1897,14 +1877,14 @@ export function renderLayeredConfigDump(options: DefaultConfigOptions = {}): str
 }
 
 /**
- * 只印出貨那一層的設定（[#740](https://github.com/DemianLi/nexus-agent/issues/740)）——`--dump-default-config`。
+ * 只印出貨那一層的設定——`--dump-default-config`。
  *
  * **真的不讀**home 覆寫檔與 `--patch`，不是讀了再丟。
  * 它就是設計來救「`cordis.patch.yml` 壞掉」的：壞掉的檔（權限錯、YAML 寫壞）不會被解析，所以 {@link renderLayeredConfigDump}
  * 印不出來的時候，這一份還印得出來，拿來跟壞掉的那份對照。
  *
- * **刻意不經過 `defaultSources`**：那條路一定帶 `userPatch`，也要解析 home 路徑；這裡直接給一份空來源，
- * 讀的只有 `shippedConfigPath()`。我們沒有 profile 也沒有組合包（#46 Out of scope）。
+ * **刻意不經過 `defaultSources`**：那條路一定帶變更紀錄那一層，也要解析 home 路徑；這裡直接給一份空來源，
+ * 讀的只有 `shippedConfigPath()`。我們沒有 profile 也沒有組合包。
  *
  * @param options - `serve`：serve 入口，出貨層多一個 serve 專屬檔（同 {@link DefaultConfigOptions.serve}）。
  * @returns 一份帶來源註解的 YAML 文件。
@@ -1916,7 +1896,6 @@ export function renderShippedConfigDump(options: { readonly serve?: boolean } = 
   );
 }
 
-/** {@link prepareJournal} 的選項。 */
 export interface PrepareJournalOptions {
   /** 決定 harness home 落在哪，省略即 `process.env`。 */
   readonly env?: NodeJS.ProcessEnv;
@@ -1933,12 +1912,11 @@ export interface PrepareJournalOptions {
    *
    * serve 與寫入口要建（那是「第一次啟動」的界線，見 {@link prepareJournal}）；**一次性的 CLI 傳 `false`**：
    * 落盤關掉的那一次、預設根被拒絕的那一次，承諾的是「home 連目錄都不建」（`session-log-durability.test.ts`），建一個空紀錄檔就破了它。沒有舊檔要遷的時候 CLI 什麼都不寫，讀端本來就把「沒有紀錄檔」
-   * 當成沒有這一層（驗收 H）。
+   * 當成沒有這一層。
    */
   readonly createWhenAbsent?: boolean;
 }
 
-/** {@link prepareJournal} 做了什麼。 */
 export type PrepareJournalResult =
   | { readonly status: 'present'; readonly path: string }
   | { readonly status: 'absent'; readonly path: string }
@@ -1954,24 +1932,24 @@ export type PrepareJournalResult =
   | { readonly status: 'unavailable'; readonly path: string; readonly reason: string };
 
 /**
- * 啟動步驟：確保變更紀錄存在，必要時把舊的 `cordis.patch.yml` 遷進去（#1412 Q2）。
+ * 啟動步驟：確保變更紀錄存在，必要時把舊的 `cordis.patch.yml` 遷進去。
  *
- * **serve 與 CLI 啟動、寫入口寫之前都先呼叫它**；`--dump-config` 不呼叫（它只讀，遷移還沒發生時照舊把舊檔當待遷移那一層
+ * **serve 與 CLI 啟動、寫入口寫之前都先呼叫它**；`--dump-config` 不呼叫（它只讀，遷移還沒發生時把舊檔當待遷移那一層
  * 讀，見 {@link readJournalLayer}）。
  *
  * - **界線是紀錄檔存在**：第一次啟動時沒有紀錄檔，就建一個（沒有舊檔就建空的）。之後只要紀錄檔在，舊檔再出現一律
- *   警告、不讀、不遷（加 3）。沒有這個界線，「從來沒有 patch 的新 home」之後被人丟進一個檔就會被當成第一次遷移吃進去。
+ *   警告、不讀、不遷。沒有這個界線，「從來沒有 patch 的新 home」之後被人丟進一個檔就會被當成第一次遷移吃進去。
  * - **整件事在 `plugin-journal.jsonl.lock` 裡做，拿到鎖後再查一次紀錄檔在不在**：serve 與 CLI 同時第一次啟動，只有一個
  *   遷，另一個看到的是 `present`。
  * - **順序**：帶遷移內容的紀錄先寫暫存檔、fsync、rename 成正式檔，**最後**才把舊檔改名成 `cordis.patch.yml.migrated-<時間>`
  *   （並設 0600：舊檔裡同樣有秘密，原本的權限不一定是 0600）。兩步之間當掉：下次啟動紀錄檔已在、舊檔還在，走
  *   「警告、不讀」，既不重複遷也不漏——改動已經在紀錄裡。
  * - **每條 patch 一筆，actor 記「遷移」**（來源路徑與全文的 SHA-256）。`insert` 的模組路徑在解析時已經換成絕對的
- *   file URL（{@link anchorInsertedNames}），不然檔案改名之後相對路徑就沒有基準了（加 1）。
+ *   file URL（{@link anchorInsertedNames}），不然檔案改名之後相對路徑就沒有基準了。
  *
- * **舊檔壞了（YAML、形狀、權限）照舊整個拋**，跟遷移前啟動讀它的下場一樣；建不出紀錄檔（唯讀的 home、等不到鎖）不拋，
+ * **舊檔壞了（YAML、形狀、權限）整個拋**；建不出紀錄檔（唯讀的 home、等不到鎖）不拋，
  * 回 `unavailable`：紀錄檔還不在，讀端照樣把舊檔當待遷移那一層讀，不漏任何改動。紀錄檔已經 rename 進位、只有目錄
- * fsync 失敗時（#1527）同樣回 `unavailable`，但警告說的是「已建好、沒能確認落盤、這一次照紀錄讀」：讀端每次讀時才看
+ * fsync 失敗時同樣回 `unavailable`，但警告說的是「已建好、沒能確認落盤、這一次照紀錄讀」：讀端每次讀時才看
  * 紀錄檔在不在，回傳值不影響讀哪一份。
  *
  * @param options - env、警告出口、測試鉤子。
@@ -2033,7 +2011,7 @@ export async function prepareJournal(
           '確認紀錄之後可以自己把它改名或刪掉。',
       );
     } else if (existsSync(path)) {
-      // 紀錄檔已經 rename 進位、只是目錄 fsync 失敗（`createJournalFile` 不吞這個錯，#1527）。讀端每次讀時才看紀錄檔
+      // 紀錄檔已經 rename 進位、只是目錄 fsync 失敗（`createJournalFile` 不吞這個錯）。讀端每次讀時才看紀錄檔
       // 在不在（`readJournalLayer`），所以這一次照紀錄讀，不是照舊讀舊檔；建空檔那條沒有舊檔，不提它。
       warn(
         `變更紀錄 ${path} 已經建好，但沒能確認它落盤（${reason}）；這一次照紀錄讀。` +

@@ -1,6 +1,5 @@
 /**
- * 嵌入版設定檔（[#2367](https://github.com/DemianLi/nexus-agent/issues/2367)，地圖 #2365 第 2、3、10 點）：從 `<nexus-chat>` 來的連線
- * 只能做普通對話。
+ * 嵌入版設定檔：從 `<nexus-chat>` 來的連線只能做普通對話。
  *
  * - **怎麼認**：路徑以 {@link EMBED_PATH_PREFIX} 加 `/` 開頭（`/embed/threads/…`、`/embed/threads/mux`）。它只用來認出連線來自嵌入元件，不是反向代理轉發的範圍。
  * - **綁在 thread 上**：從嵌入版開的 thread 不管之後誰開都照嵌入版組；嵌入連線碰到不是嵌入版開的 thread 一律拒（`thread_not_embedded`）。
@@ -25,8 +24,6 @@ export function isThreadsPath(pathname: string): boolean {
 }
 
 /**
- * 去掉嵌入版的前綴。
- *
  * @returns 去掉之後的路徑；不是嵌入版的路徑回 `undefined`。
  */
 export function withoutEmbedPrefix(pathname: string): string | undefined {
@@ -44,7 +41,7 @@ export const EMBED_ROUTE_KINDS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * 嵌入版打得到的命令。對話框只有對話紀錄、輸入框與停止、核准卡與反問、回饋鈕（#2365 第 12 點）。
+ * 嵌入版打得到的命令。對話框只有對話紀錄、輸入框與停止、核准卡與反問、回饋鈕。
  *
  * `slash.list`、`skill.list` 在名單上但回空清單：共用的輸入框元件會問，回錯會畫成一則錯誤。`slash.run` 不在，回 `not_supported`。
  */
@@ -105,18 +102,18 @@ export function embedApprovalReason(toolName: string): string {
   return filled(EMBED_REASON, toolName);
 }
 
-/** 宿主頁工具（#2374）回 `ask` 時給人看的那一句。 */
+/** 宿主頁工具回 `ask` 時給人看的那一句。 */
 export function hostToolApprovalReason(name: string): string {
   return filled(HOST_TOOL_REASON, name);
 }
 
 /**
- * 嵌入版的核准閘門：沒標唯讀的工具都要人核准（#2365 第 10 點）。**失敗的方向是多問**：唯讀是白名單，日後新增的工具預設被問。
+ * 嵌入版的核准閘門：沒標唯讀的工具都要人核准。**失敗的方向是多問**：唯讀是白名單，日後新增的工具預設被問。
  *
- * MCP 工具交給那一列自己的 `approval`（#1622；#1827 D171）：沒寫就整台都問，寫了 `default: allow` 或 `exempt` 就是那一列替自己的工具標了唯讀。
+ * MCP 工具交給那一列自己的 `approval`：沒寫就整台都問，寫了 `default: allow` 或 `exempt` 就是那一列替自己的工具標了唯讀。
  * 這道閘門不覆蓋它，所以也不放寬它。
  *
- * 宿主頁工具（`page__<name>`，#2374）看 serve 設定的免核准名單（`host-tools` 那一列，營運者定），名單上的不問、其餘都問；宿主頁自己怎麼宣告都不算。
+ * 宿主頁工具（`page__<name>`）看 serve 設定的免核准名單（`host-tools` 那一列，營運者定），名單上的不問、其餘都問；宿主頁自己怎麼宣告都不算。
  *
  * @param hostToolExempt - 宿主頁工具的免核准名單，宣告時的名字（不帶 `page__`）。
  */

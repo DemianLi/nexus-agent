@@ -1,14 +1,9 @@
 /**
- * 持久化型別圖與它的標準指紋：跟原始碼無關的 JSON 型別圖，最小化之後算 sha256
- * （[#1856](https://github.com/DemianLi/nexus-agent/issues/1856) ⓪b-1）。圖裡的數字參照只在同一張圖內有效；
- * 型別名與宣告位置是附帶的資訊，不進指紋。
+ * 持久化型別圖與它的標準指紋：跟原始碼無關的 JSON 型別圖，最小化之後算 sha256。
+ * 圖裡的數字參照只在同一張圖內有效；型別名與宣告位置是附帶的資訊，不進指紋。
  *
- * 這裡的兩處選擇：
- *
- * - **沒有 `SourceCompatibility`，`formatVersion` 固定 1。** `@persistenceSource`／`@persistenceAttribution`
- *   這兩個標記這一刀不做（過渡，登記在 `persistence-schema.ts` 檔頭，撤除條件見
- *   [#1883](https://github.com/DemianLi/nexus-agent/issues/1883)），所以這裡也沒有對應的欄位與 v2 指紋。
- * - **指紋前綴是 `nexus-persistence-schema-v1`**。
+ * 沒有 `SourceCompatibility`，`formatVersion` 固定 1：`@persistenceSource`／`@persistenceAttribution`
+ * 這兩個標記不支援（過渡，登記在 `persistence-schema.ts` 檔頭），所以沒有對應的欄位與 v2 指紋。
  *
  * @module
  */

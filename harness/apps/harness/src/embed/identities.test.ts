@@ -1,5 +1,5 @@
 /**
- * 嵌入身分對應表（[#2370](https://github.com/DemianLi/nexus-agent/issues/2370)，#1827 D231）：啟動時的檢查、查表、跑著時重讀。
+ * 嵌入身分對應表：啟動時的檢查、查表、跑著時重讀。
  * 接進 serve 的部分在 `embed/serve-login.test.ts`。
  */
 

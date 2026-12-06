@@ -1,5 +1,5 @@
 /**
- * 工具 schema 目錄的產生器（[#442](https://github.com/DemianLi/nexus-agent/issues/442)）：把**模型實際收到的**每個工具的
+ * 工具 schema 目錄的產生器：把**模型實際收到的**每個工具的
  * 名稱、描述、參數 schema 列成一份提交進 repo 的 `docs/tool-catalog.md`。描述一改，review 時 diff 裡就看得到；
  * 目錄過期，[`tool-catalog.test.ts`](./tool-catalog.test.ts) 在 CI 裡就紅。
  *
@@ -19,7 +19,7 @@
  * - **基座的工具也列**：零 plugin 組裝綁到的那些，來源標成基座。
  * - **兩條產品路徑都收**：CLI（`task` 委派，沒有背景續行）與 `serve`（出廠就是背景續行：`subagent`、`list_agents`、
  *   `interrupt_agent`、`send_message`，沒有 `task`）。只收 CLI 那一條的話，web 實際看到的工具就不在目錄裡。出廠關著的
- *   選配（子代理的模型授權清單，#877）另收一份：新增的 `list_subagent_models` 列在選配那一節，`subagent` 多出的欄位
+ *   選配（子代理的模型授權清單）另收一份：新增的 `list_subagent_models` 列在選配那一節，`subagent` 多出的欄位
  *   以「選配版本」接在它自己底下。兩條路都有的同名工具，描述與 schema 必須逐字相同，不同就失敗。
  */
 
@@ -270,7 +270,7 @@ function boundCatalogTools(bound: readonly unknown[]): Map<string, CatalogTool> 
 }
 
 /**
- * 說法跟著 backend 走的工具（#1605）：給了 `--workspace` 才講 ripgrep 的語意（`grep` 是正規式、`glob` 是基名規則與修改時間序），
+ * 說法跟著 backend 走的工具：給了 `--workspace` 才講 ripgrep 的語意（`grep` 是正規式、`glob` 是基名規則與修改時間序），
  * 沒給時 default 是記憶體裡的 `StateBackend`，留基座原說法（字面比對）。目錄列**給了 `--workspace` 的那一份**——那是會碰到檔案的實際用法；
  * 沒給 `--workspace` 的說法見該工具的來源（`search-descriptions.ts`、`fs-tool-descriptions.ts`）。除了這幾個，兩種組裝不同一律失敗。
  */
@@ -462,7 +462,7 @@ export function isV2Module(mod: object): mod is V2Module {
 }
 
 /**
- * 新契約的插件不經 Cordis（[#3027](https://github.com/DemianLi/nexus-agent/issues/3027)）：照 manifest 的設定 schema 驗設定，
+ * 新契約的插件不經 Cordis：照 manifest 的設定 schema 驗設定，
  * 拿一份只記 `tools.register` 的 handle 跑一次 `apply`，交回登記的工具。
  */
 export async function v2Tools(module: object, config: unknown): Promise<Map<string, CatalogTool>> {

@@ -1,5 +1,5 @@
 /**
- * 撤權後切掉已開的嵌入版下行（[#2489](https://github.com/DemianLi/nexus-agent/issues/2489)，#1827 D239）：wire handler 的登記、掃描、
+ * 撤權後切掉已開的嵌入版下行：wire handler 的登記、掃描、
  * 切掉之後已經排著的事件不送，與 `stream`／`access` 兩種稽核紀錄。
  *
  * 多數用替身的身分驗證與重驗（請求帶 `x-who` 指名身分，`cookie` 是替身重驗查判決的鍵、也是掃描的快取鍵），
