@@ -211,8 +211,10 @@ function seconds(nanoseconds: number): string {
 export interface OpsEndpointsOptions {
   /** 收尾開始了沒（`handler.close()` 已經叫了，或 serve 的 `close()` 已經開始）。 */
   isClosing(): boolean;
-  /** 指名的非 loopback authority（`--trusted-host`），同 wire 的圍欄。省略就只認 loopback。 */
+  /** 指名的非 loopback authority（`--trusted-host`），同 wire 的圍欄。省略就只認 loopback 與綁定的 IP。 */
   readonly trustedHosts?: readonly string[];
+  readonly bindHost?: string;
+  readonly scheme?: 'http:' | 'https:';
   /** `false`：`/livez`、`/readyz` 回 404。預設 `true`。 */
   readonly probes?: boolean;
   /** 寫資料的地方滿了回 `503 storage-full`。沒給就不看。 */
@@ -263,7 +265,14 @@ export function createOpsEndpoints(options: OpsEndpointsOptions): OpsEndpoints {
     readyzProbed: () => readyzProbed,
     async handle(request) {
       // **先過信任圍欄**，在看方法、路徑、token 之前（同 wire，不開捷徑）。
-      if (!isTrustedWireRequest(request.headers, options.trustedHosts))
+      if (
+        !isTrustedWireRequest(
+          request.headers,
+          options.trustedHosts,
+          options.bindHost,
+          options.scheme,
+        )
+      )
         return text(403, 'forbidden');
       const head = request.method === 'HEAD';
       if (request.method !== 'GET' && !head) {

@@ -38,10 +38,14 @@
  * 設定走 `serve` 的旗標而不是 `cordis.yml` 的列：listener 的設定（port）本來就是旗標，host 與 TLS 也走旗標。
  */
 
+import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { createServer as createTlsServer } from 'node:https';
+import type { AddressInfo, Socket } from 'node:net';
+import { resolve as resolvePath } from 'node:path';
 import { Readable } from 'node:stream';
+import { bindUrlHost } from './bind-address.js';
 import compressionMiddleware from 'compression';
 import Negotiator from 'negotiator';
 import type { WireHandler } from './wire-handler.js';
@@ -115,6 +119,26 @@ function integerFlag(text: string): number | undefined {
 
 type NodeMiddleware = (req: IncomingMessage, res: ServerResponse, next: () => void) => void;
 
+export interface WireTls {
+  readonly certFile: string;
+  readonly keyFile: string;
+}
+
+async function readTlsFile(field: 'certFile' | 'keyFile', path: string): Promise<Buffer> {
+  let content: Buffer;
+  try {
+    content = await readFile(path);
+  } catch (error) {
+    throw new Error(
+      `TLS ${field} ${path} 讀不到：${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  if (content.toString('utf8').trim() === '') {
+    throw new Error(`TLS ${field} ${path} 是空檔`);
+  }
+  return content;
+}
+
 /**
  * `compression` 的型別是給 Express 的，執行期只碰
  * node:http 的 request／response 成員。
@@ -159,6 +183,13 @@ export interface StartWireServerOptions {
   /** 預設 0——由作業系統挑一個空的，測試因此可以平行跑。 */
   readonly port?: number;
   readonly host?: string;
+  /**
+   * 這條 listener 走 TLS（`--tls-cert`／`--tls-key`）：兩個 PEM 檔的路徑，在綁 port 之前讀一次。**材料有問題就拒絕，不退回明文**：
+   * 讀不到、空檔、組不成一對可用的憑證與私鑰，都讓 {@link startWireServer} reject，錯誤點名欄位與絕對路徑。
+   * 不能與 {@link socketPath} 一起給。
+   * 給 handler 的 origin 與 {@link WireServer.url} 都是 `https://`。
+   */
+  readonly tls?: WireTls;
   /**
    * 改聽這個 Unix socket，不綁 port（對話行程用）；給了就不看 {@link port} 與 {@link host}。
    * 請求的 origin 固定是 `http://localhost`：socket 沒有 port，`Request` 拼不出 `host:port`。誰連得到這個路徑，由它所在目錄的權限決定。
@@ -435,10 +466,29 @@ export interface WarnedRequest {
 export async function startWireServer(options: StartWireServerOptions): Promise<WireServer> {
   const host = options.host ?? '127.0.0.1';
   const socketPath = options.socketPath;
+  if (socketPath !== undefined && options.tls !== undefined) {
+    throw new Error('startWireServer：socketPath 與 tls 不能一起給（socket 沒有瀏覽器直連的 TLS）');
+  }
+  const tls = options.tls;
+  const scheme = tls === undefined ? 'http:' : 'https:';
+  const tlsMaterial =
+    tls === undefined
+      ? undefined
+      : await (async () => {
+          const certFile = resolvePath(tls.certFile);
+          const keyFile = resolvePath(tls.keyFile);
+          const [cert, key] = await Promise.all([
+            readTlsFile('certFile', certFile),
+            readTlsFile('keyFile', keyFile),
+          ]);
+          return { cert, key, certFile, keyFile };
+        })();
+  /** TLS 的原始 TCP 連線：握手完成前 `closeAllConnections` 看不到它們，關閉時要自己 destroy。 */
+  const tlsConnections = new Set<Socket>();
   /** 請求的 origin。綁 port 時要在 listen 之後才叫（port 是作業系統挑的）；聽 socket 固定 `http://localhost`。 */
   const originOf = (): string =>
     socketPath === undefined
-      ? `http://${host}:${String((server.address() as AddressInfo).port)}`
+      ? `${scheme}//${bindUrlHost(host)}:${String((server.address() as AddressInfo).port)}`
       : 'http://localhost';
   const warn = options.warn ?? ((error: Error) => console.warn(error));
   const maxBodyBytes = options.maxRequestBodyBytes ?? DEFAULT_MAX_REQUEST_BODY_BYTES;
@@ -519,7 +569,7 @@ export async function startWireServer(options: StartWireServerOptions): Promise<
   // 整個行程退出：同機任何人送一個畸形的請求就能把 serve 打掉。
   const gzip =
     options.compression === undefined ? undefined : createGzipMiddleware(options.compression);
-  const server: Server = createServer((incoming, outgoing) => {
+  const onRequest = (incoming: IncomingMessage, outgoing: ServerResponse): void => {
     const next = (): void => {
       void handle(incoming, outgoing).catch((error: unknown) => {
         warn(error instanceof Error ? error : new Error(String(error)), {
@@ -537,7 +587,23 @@ export async function startWireServer(options: StartWireServerOptions): Promise<
     };
     if (gzip === undefined) next();
     else gzip(incoming, outgoing, next);
-  });
+  };
+  let server: Server;
+  if (tlsMaterial === undefined) {
+    server = createServer(onRequest);
+  } else {
+    try {
+      server = createTlsServer({ cert: tlsMaterial.cert, key: tlsMaterial.key }, onRequest);
+    } catch (error) {
+      throw new Error(
+        `TLS certFile ${tlsMaterial.certFile} 與 keyFile ${tlsMaterial.keyFile} 不是可用的憑證與私鑰組合：${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+    server.on('connection', (socket: Socket) => {
+      tlsConnections.add(socket);
+      socket.once('close', () => tlsConnections.delete(socket));
+    });
+  }
   const mux =
     options.mux === undefined
       ? undefined
@@ -590,6 +656,7 @@ export async function startWireServer(options: StartWireServerOptions): Promise<
       await mux?.close();
       await new Promise<void>((resolve) => {
         server.closeAllConnections();
+        for (const socket of tlsConnections) socket.destroy();
         server.close(() => resolve());
       });
     },
