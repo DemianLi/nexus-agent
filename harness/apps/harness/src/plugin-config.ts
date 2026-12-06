@@ -7,7 +7,7 @@
  *
  * ## 兩種方言
  *
- * 出貨檔（`cordis.yml`）是**條目清單**，使用者的檔（`cordis.patch.yml`、`--patch`）是
+ * 出貨檔（`cordis.yml`）是**條目清單**，使用者的檔（`--patch`）是
  * **patch 清單**。
  *
  * ## 疊加順序
@@ -15,8 +15,7 @@
  * 出貨預設 → **變更紀錄折出來的那一層**（`$NEXUS_AGENT_HOME/plugin-journal.jsonl`，見 {@link readJournalLayer}）→ 任意個
  * `--patch`，照命令列順序。**不從目前目錄讀**——那一份會跟著 clone 一起到來，而它能停用核准。
  *
- * **home 的 `cordis.patch.yml` 不是一層**：第一次啟動時遷進變更紀錄（{@link prepareJournal}），
- * 之後出現這個檔只警告、不讀。`--patch` 是部署端在命令列給的，留著。
+ * **home 底下沒有 patch 檔這一層**：使用者在 home 的改動只走變更紀錄（`plugin` 寫入口）。`--patch` 是部署端在命令列給的，留著。
  *
  * ## 權限檢查只管使用者那兩層
  *
@@ -44,9 +43,8 @@
  * @module
  */
 
-import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
-import { mkdir, rename } from 'node:fs/promises';
+import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { mkdir } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -80,12 +78,11 @@ import {
   foldJournal,
   isAcceptedRecord,
   PLUGIN_JOURNAL_FILE_NAME,
-  PLUGIN_JOURNAL_VERSION,
   PluginJournalError,
   readJournal,
   withFileLock,
 } from './plugin-journal.js';
-import type { JournalActor, JournalBody, JournalRecord } from './plugin-journal.js';
+import type { JournalBody } from './plugin-journal.js';
 import type { ContributionKey, RowContributions } from './plugin-contributions.js';
 import { findJsExpr, isFunctionPluginModule } from './plugin-host.js';
 import { isV2Module } from './v2-module.js';
@@ -110,12 +107,6 @@ export const SHIPPED_CONFIG_FILENAME = 'cordis.yml';
  * 只能追加列（patch 才能改列），所以它不是 profile 層。
  */
 export const SERVE_SHIPPED_CONFIG_FILENAME = 'cordis.serve.yml';
-
-/**
- * 舊的使用者那一層的檔名，放在 harness home 底下。**它不是一層**：第一次啟動時遷進變更紀錄
- * （{@link prepareJournal}），之後有這個檔只警告、不讀。
- */
-export const USER_PATCH_FILENAME = 'cordis.patch.yml';
 
 /** 這個模組所有的失敗都是這個型別。訊息一律指得出是哪個檔、哪一列。 */
 export class PluginConfigError extends Error {
@@ -678,7 +669,7 @@ export function assertPrivateFile(path: string, role: PrivateFileRole = PATCH_FI
  * `undefined`，其餘讀取失敗與解析失敗一律拋——一份在那裡卻套不上去的 patch 是設定錯了，
  * 不是「沒有這一層」。
  *
- * @param path - `$NEXUS_AGENT_HOME/cordis.patch.yml` 的絕對路徑。
+ * @param path - patch 檔（`--patch`）的絕對路徑。
  * @returns 這一層的 patch，檔案不存在時 `undefined`。
  * @throws {PluginConfigError} 檔案在但讀不了、形狀不合，或別人動得了。
  */
@@ -1092,11 +1083,6 @@ function assertPrivateModule(entry: ConfigEntry): void {
 export interface JournalSource {
   /** 紀錄檔的絕對路徑。 */
   readonly path: string;
-  /**
-   * 舊的 `cordis.patch.yml`。紀錄檔還不在時，它是**待遷移**的來源（當成一層疊進清單）；紀錄檔在了，
-   * 它在就只警告、不讀。
-   */
-  readonly legacyPatch?: string;
   /** 還沒寫進紀錄的內容，接在已有的後面折：寫入前驗證「這一筆寫下去之後清單長什麼樣」用。 */
   readonly pending?: readonly JournalBody[];
 }
@@ -1141,7 +1127,7 @@ export function composeEntries(
 }
 
 /**
- * {@link composeEntries}，多交出各層的報告：變更紀錄有幾筆、有沒有舊的 patch 檔被略過、`--patch` 蓋到哪幾列。
+ * {@link composeEntries}，多交出各層的報告：變更紀錄有幾筆、`--patch` 蓋到哪幾列。
  *
  * @param sources - 各層的來源。
  * @param options - `allowDisabledProtected` 只給寫入口找列用，見 {@link ValidateEntriesOptions}。
@@ -1197,10 +1183,6 @@ export interface LayerReport {
     readonly records: number;
     /** 最後一筆的序號。 */
     readonly lastSeq: number | null;
-    /** 紀錄檔還不在、舊 patch 檔在：這一次當待遷移讀，下一次啟動才遷。 */
-    readonly pendingMigration: boolean;
-    /** 紀錄檔在了、舊 patch 檔也在：看到了、沒讀（也不會自動再遷）。 */
-    readonly ignoredLegacyPatch?: string;
   };
   /**
    * 未稽核的覆蓋層：`--patch` 給的檔，與它們指到（改或插入）的列 id。這一層不經過變更紀錄，所以寫入口看不到它，
@@ -1292,7 +1274,7 @@ function readLayers(sources: PluginConfigSources): {
   let journalReport: LayerReport['journal'];
   let acceptedSeq: number | null = null;
   if (sources.journal !== undefined) {
-    const read = readJournalLayer(sources.journal, sources.warn ?? warnToStderr);
+    const read = readJournalLayer(sources.journal);
     if (read.patches.length > 0) {
       layers.push({
         label: read.label,
@@ -1335,32 +1317,13 @@ function rowsTouchedBy(patches: readonly ConfigPatch[]): string[] {
   return [...ids];
 }
 
-/** 紀錄檔在了、舊 patch 檔又出現：看到、沒讀。訊息只在這一處組，日誌那一側用同一句去重。 */
-export function legacyPatchIgnoredMessage(legacy: string, journal: string): string {
-  return (
-    `看到 ${legacy}，但沒讀：變更紀錄 ${journal} 已經建立，這個檔不會生效，也不會再自動遷移` +
-    `（誰都能放個檔進來，自動遷移會讓「誰改的」全變成「遷移」）。` +
-    '要保留裡面的改動，請用 plugin 寫入口重做，或改放進 --patch。'
-  );
-}
-
 /**
  * 讀變更紀錄那一層，折成 patch。
  *
- * | 紀錄檔 | 舊 `cordis.patch.yml` | 這一次 |
- * |---|---|---|
- * | 在 | 不在 | 折紀錄 |
- * | 在 | 在 | 折紀錄；**舊檔不讀**，警告一次（誰都能放個檔進來，自動再遷等於繞過稽核） |
- * | 不在 | 在 | **待遷移**：把舊檔當這一層讀，下一次啟動（{@link prepareJournal}）才遷 |
- * | 不在 | 不在 | 沒有這一層 |
- *
- * 紀錄檔**讀端不取鎖**：最後一行還沒寫完就略過（`plugin-journal.ts`）。權限檢查與舊 patch 檔同一條
+ * 紀錄檔**讀端不取鎖**：最後一行還沒寫完就略過（`plugin-journal.ts`）。紀錄檔不在就沒有這一層。權限檢查與 `--patch` 檔同一條
  * （{@link assertPrivateFile}）：它決定這個行程載入哪些模組，別人寫得動就是別人替你決定跑什麼。
  */
-function readJournalLayer(
-  source: JournalSource,
-  warn: PluginConfigWarn,
-): {
+function readJournalLayer(source: JournalSource): {
   patches: ConfigPatch[];
   label: string;
   /** 已寫下的筆（不含 `pending`）折完之後停用的列 id，見 {@link ConfigLayer.recordedDisabled}。 */
@@ -1375,21 +1338,8 @@ function readJournalLayer(
     if (error instanceof PluginJournalError) throw new PluginConfigError(error.message);
     throw error;
   }
-  const legacyExists = source.legacyPatch !== undefined && existsSync(source.legacyPatch);
+  const label = source.path;
   const bodies: JournalBody[] = [...(contents?.records ?? [])];
-  let label = source.path;
-  let pendingMigration = false;
-  let ignoredLegacyPatch: string | undefined;
-  if (contents === undefined && legacyExists && source.legacyPatch !== undefined) {
-    pendingMigration = true;
-    label = source.legacyPatch;
-    for (const patch of loadOptionalPatches(source.legacyPatch) ?? []) {
-      bodies.push({ op: 'patch', patch });
-    }
-  } else if (contents !== undefined && legacyExists && source.legacyPatch !== undefined) {
-    ignoredLegacyPatch = source.legacyPatch;
-    warn(legacyPatchIgnoredMessage(source.legacyPatch, source.path));
-  }
   const recordedDisabled = new Set<string>();
   for (const row of foldJournal(bodies)) {
     if (row['disabled'] === true && typeof row['id'] === 'string') recordedDisabled.add(row['id']);
@@ -1416,8 +1366,6 @@ function readJournalLayer(
       exists: contents !== undefined,
       records: records.length,
       lastSeq: records.at(-1)?.seq ?? null,
-      pendingMigration,
-      ...(ignoredLegacyPatch !== undefined && { ignoredLegacyPatch }),
     },
   };
 }
@@ -1871,7 +1819,6 @@ export function defaultSources(options: DefaultConfigOptions): PluginConfigSourc
     ...(options.serve === true && { shippedLayers: [serveShippedConfigPath()] }),
     journal: {
       path: join(home, PLUGIN_JOURNAL_FILE_NAME),
-      legacyPatch: join(home, USER_PATCH_FILENAME),
       ...(options.pending !== undefined && { pending: options.pending }),
     },
     ...(options.patches !== undefined && { overlays: options.patches }),
@@ -1906,7 +1853,7 @@ export function renderLayeredConfigDump(options: DefaultConfigOptions = {}): str
  * 只印出貨那一層的設定——`--dump-default-config`。
  *
  * **真的不讀**home 覆寫檔與 `--patch`，不是讀了再丟。
- * 它就是設計來救「`cordis.patch.yml` 壞掉」的：壞掉的檔（權限錯、YAML 寫壞）不會被解析，所以 {@link renderLayeredConfigDump}
+ * 它就是設計來救「`--patch` 檔或變更紀錄壞掉」的：壞掉的檔（權限錯、YAML 寫壞）不會被解析，所以 {@link renderLayeredConfigDump}
  * 印不出來的時候，這一份還印得出來，拿來跟壞掉的那份對照。
  *
  * **刻意不經過 `defaultSources`**：那條路一定帶變更紀錄那一層，也要解析 home 路徑；這裡直接給一份空來源，
@@ -1927,18 +1874,12 @@ export interface PrepareJournalOptions {
   readonly env?: NodeJS.ProcessEnv;
   /** 做不成時往哪裡講，省略即 stderr。 */
   readonly warn?: PluginConfigWarn;
-  /** 算遷移那幾筆的 `at`，測試給固定的。 */
-  readonly now?: () => Date;
   /**
-   * 測試用：紀錄檔已經 rename 進位、舊 patch 檔還沒改名的那一刻。在這裡拋，等於「兩步之間當掉」。
-   */
-  readonly afterJournalWritten?: () => void | Promise<void>;
-  /**
-   * 紀錄檔和舊 patch 檔都不在的時候要不要建一個空的，省略即 `true`。
+   * 紀錄檔不在的時候要不要建一個空的，省略即 `true`。
    *
    * serve 與寫入口要建（那是「第一次啟動」的界線，見 {@link prepareJournal}）；**一次性的 CLI 傳 `false`**：
-   * 落盤關掉的那一次、預設根被拒絕的那一次，承諾的是「home 連目錄都不建」（`session-log-durability.test.ts`），建一個空紀錄檔就破了它。沒有舊檔要遷的時候 CLI 什麼都不寫，讀端本來就把「沒有紀錄檔」
-   * 當成沒有這一層。
+   * 落盤關掉的那一次、預設根被拒絕的那一次，承諾的是「home 連目錄都不建」（`session-log-durability.test.ts`），建一個空紀錄檔就破了它。
+   * 讀端本來就把「沒有紀錄檔」當成沒有這一層。
    */
   readonly createWhenAbsent?: boolean;
 }
@@ -1947,125 +1888,47 @@ export type PrepareJournalResult =
   | { readonly status: 'present'; readonly path: string }
   | { readonly status: 'absent'; readonly path: string }
   | { readonly status: 'created'; readonly path: string }
-  | {
-      readonly status: 'migrated';
-      readonly path: string;
-      /** 遷了幾條 patch。 */
-      readonly migrated: number;
-      /** 舊檔改名成了什麼（0600）。 */
-      readonly renamedTo: string;
-    }
   | { readonly status: 'unavailable'; readonly path: string; readonly reason: string };
 
 /**
- * 啟動步驟：確保變更紀錄存在，必要時把舊的 `cordis.patch.yml` 遷進去。
+ * 啟動步驟：確保變更紀錄存在。
  *
- * **serve 與 CLI 啟動、寫入口寫之前都先呼叫它**；`--dump-config` 不呼叫（它只讀，遷移還沒發生時把舊檔當待遷移那一層
- * 讀，見 {@link readJournalLayer}）。
+ * **serve 與 CLI 啟動、寫入口寫之前都先呼叫它**；`--dump-config` 不呼叫（它只讀，紀錄檔不在就沒有這一層）。
  *
- * - **界線是紀錄檔存在**：第一次啟動時沒有紀錄檔，就建一個（沒有舊檔就建空的）。之後只要紀錄檔在，舊檔再出現一律
- *   警告、不讀、不遷。沒有這個界線，「從來沒有 patch 的新 home」之後被人丟進一個檔就會被當成第一次遷移吃進去。
+ * - 紀錄檔不在就建一個空的（`createWhenAbsent: false` 的一次性 CLI 除外，回 `absent`）。
  * - **整件事在 `plugin-journal.jsonl.lock` 裡做，拿到鎖後再查一次紀錄檔在不在**：serve 與 CLI 同時第一次啟動，只有一個
- *   遷，另一個看到的是 `present`。
- * - **順序**：帶遷移內容的紀錄先寫暫存檔、fsync、rename 成正式檔，**最後**才把舊檔改名成 `cordis.patch.yml.migrated-<時間>`
- *   （並設 0600：舊檔裡同樣有秘密，原本的權限不一定是 0600）。兩步之間當掉：下次啟動紀錄檔已在、舊檔還在，走
- *   「警告、不讀」，既不重複遷也不漏——改動已經在紀錄裡。
- * - **每條 patch 一筆，actor 記「遷移」**（來源路徑與全文的 SHA-256）。`insert` 的模組路徑在解析時已經換成絕對的
- *   file URL（{@link anchorInsertedNames}），不然檔案改名之後相對路徑就沒有基準了。
+ *   建，另一個看到的是 `present`。
  *
- * **舊檔壞了（YAML、形狀、權限）整個拋**；建不出紀錄檔（唯讀的 home、等不到鎖）不拋，
- * 回 `unavailable`：紀錄檔還不在，讀端照樣把舊檔當待遷移那一層讀，不漏任何改動。紀錄檔已經 rename 進位、只有目錄
- * fsync 失敗時同樣回 `unavailable`，但警告說的是「已建好、沒能確認落盤、這一次照紀錄讀」：讀端每次讀時才看
- * 紀錄檔在不在，回傳值不影響讀哪一份。
+ * 建不出紀錄檔（唯讀的 home、等不到鎖）不拋，回 `unavailable`，並用 `warn` 講原因；紀錄檔已經 rename 進位、只有目錄
+ * fsync 失敗時同樣回 `unavailable`，但警告說的是「已建好、沒能確認落盤」：讀端每次讀時才看紀錄檔在不在，回傳值不影響讀哪一份。
  *
- * @param options - env、警告出口、測試鉤子。
+ * @param options - env、警告出口。
  * @returns 做了什麼。
- * @throws {PluginConfigError} 舊的 patch 檔讀不了、形狀不合，或別人動得了。
  */
 export async function prepareJournal(
   options: PrepareJournalOptions = {},
 ): Promise<PrepareJournalResult> {
   const home = resolveHarnessHome(options.env ?? process.env);
   const path = join(home, PLUGIN_JOURNAL_FILE_NAME);
-  const legacy = join(home, USER_PATCH_FILENAME);
   if (existsSync(path)) return { status: 'present', path };
-  if (options.createWhenAbsent === false && !existsSync(legacy)) return { status: 'absent', path };
+  if (options.createWhenAbsent === false) return { status: 'absent', path };
   const warn = options.warn ?? warnToStderr;
-  const now = options.now ?? (() => new Date());
-  let journalWritten = false;
   try {
     await mkdir(home, { recursive: true, mode: 0o700 });
     return await withFileLock(path, async (): Promise<PrepareJournalResult> => {
       if (existsSync(path)) return { status: 'present', path };
-      if (!existsSync(legacy)) {
-        if (options.createWhenAbsent === false) return { status: 'absent', path };
-        await createJournalFile(path, []);
-        return { status: 'created', path };
-      }
-      const text = readFileSync(legacy, 'utf8');
-      assertPrivateFile(legacy);
-      const patches = parsePatchList(text, legacy);
-      const actor: JournalActor = {
-        kind: 'migration',
-        source: resolve(legacy),
-        sha256: createHash('sha256').update(text).digest('hex'),
-      };
-      const at = now().toISOString();
-      const records: JournalRecord[] = patches.map((patch, index) => ({
-        v: PLUGIN_JOURNAL_VERSION,
-        seq: index + 1,
-        at,
-        actor,
-        op: 'patch',
-        patch: structuredClone(patch) as Record<string, unknown>,
-      }));
-      await createJournalFile(path, records);
-      journalWritten = true;
-      await options.afterJournalWritten?.();
-      const stamp = now().toISOString().replace(/[:.]/gu, '-');
-      const renamedTo = `${legacy}.migrated-${stamp}`;
-      chmodSync(legacy, 0o600);
-      await rename(legacy, renamedTo);
-      return { status: 'migrated', path, migrated: records.length, renamedTo };
+      await createJournalFile(path, []);
+      return { status: 'created', path };
     });
   } catch (error) {
-    if (error instanceof PluginConfigError) throw error;
     const reason = error instanceof Error ? error.message : String(error);
-    if (journalWritten) {
-      warn(
-        `${legacy} 的內容已經遷進 ${path}，但舊檔沒能改名（${reason}）。它會被當成「遷移後又出現的檔」警告、不讀；` +
-          '確認紀錄之後可以自己把它改名或刪掉。',
-      );
-    } else if (existsSync(path)) {
-      // 紀錄檔已經 rename 進位、只是目錄 fsync 失敗（`createJournalFile` 不吞這個錯）。讀端每次讀時才看紀錄檔
-      // 在不在（`readJournalLayer`），所以這一次照紀錄讀，不是照舊讀舊檔；建空檔那條沒有舊檔，不提它。
-      warn(
-        `變更紀錄 ${path} 已經建好，但沒能確認它落盤（${reason}）；這一次照紀錄讀。` +
-          (existsSync(legacy)
-            ? `${legacy} 的內容已經在紀錄裡，但舊檔沒有改名：下一次啟動會當成「遷移後又出現的檔」警告、不讀。`
-            : ''),
-      );
+    if (existsSync(path)) {
+      warn(`變更紀錄 ${path} 已經建好，但沒能確認它落盤（${reason}）；這一次照紀錄讀。`);
     } else {
-      warn(
-        `建不出變更紀錄 ${path}（${reason}）。紀錄檔還不在，${legacy} 照舊當這一層讀，改動不會漏；下一次啟動再試。`,
-      );
+      warn(`建不出變更紀錄 ${path}（${reason}）。紀錄檔還不在，下一次啟動再試。`);
     }
     return { status: 'unavailable', path, reason };
   }
-}
-
-/**
- * {@link prepareJournal} 的結果寫成一行給人看的話；沒什麼好講的（紀錄在、或剛建空檔）回 `undefined`。
- *
- * @param result - {@link prepareJournal} 的回傳。
- * @returns 一行，或 `undefined`。
- */
-export function describePrepareJournal(result: PrepareJournalResult): string | undefined {
-  if (result.status !== 'migrated') return undefined;
-  return (
-    `[清單] 已把舊的 cordis.patch.yml 的 ${String(result.migrated)} 條 patch 遷進變更紀錄 ${result.path}；` +
-    `原檔改名為 ${result.renamedTo}（不再讀取，0600）。之後改插件請用 plugin 寫入口。`
-  );
 }
 
 function isPluginShaped(value: unknown): value is PluginEntry['plugin'] {

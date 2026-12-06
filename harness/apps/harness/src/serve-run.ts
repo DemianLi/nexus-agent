@@ -165,7 +165,6 @@ import type { WireCompression, WireServer } from './wire-server.js';
 import { runDumpConfigSchema } from './config-schema-dump.js';
 import {
   composeDefaultEntries,
-  describePrepareJournal,
   loadDefaultPlugins,
   prepareJournal,
   renderLayeredConfigDump,
@@ -905,7 +904,7 @@ export async function runServe(options: RunServeOptions): Promise<RunningServe |
   // 那一次已經在工作區裡建出 `home/serve.lock`；也排在讀 `.env` 之前，工作區裡那一份不先載入就拒絕。印設定那幾個分支不寫 home，不受影響。
   await assertLaunchPathsOutsideWorkspace({ workspace: invocation.workspace, cwd, env });
   // **同一個 home 只能起一個 serve**：排在印設定那幾個分支之後（它們不寫 home），其餘一切之前——
-  // 讀 `.env`、裝代理、遷移變更紀錄、清暫存、寫快照、建密鑰、讀釘選檔，這些都碰 home。第二台在這裡就被拒，
+  // 讀 `.env`、裝代理、確保變更紀錄在、清暫存、寫快照、建密鑰、讀釘選檔，這些都碰 home。第二台在這裡就被拒，
   // 一個檔都沒寫。起不來的每一條路都放鎖，正常 `close()` 在最後一步放（下面）。
   // 平台拿不到 flock 時照常起來、講一聲（同會話寫租約）；`EACCES` 這類其餘的錯原樣往外拋。
   // 對話行程不拿：同一個 home 底下有前台與許多對話行程，整台只做一次的事歸前台。
@@ -914,7 +913,7 @@ export async function runServe(options: RunServeOptions): Promise<RunningServe |
       ? await acquireHomeLock(resolveHarnessHome(env), options.homeLock)
       : { unavailable: '對話行程不拿 home 鎖' };
   // **根由這裡持有**。Cordis 根的 logger 是伺服器日誌的出口，所以 `attachLog` **在第一行日誌之前**呼叫：
-  // exporter 要讀完清單才知道設定，晚掛上時先回放緩衝，所以排在它前面的幾行（home 鎖、代理、變更紀錄遷移）一樣印得出來；
+  // exporter 要讀完清單才知道設定，晚掛上時先回放緩衝，所以排在它前面的幾行（home 鎖、代理）一樣印得出來；
   // 起不來的路徑掛出廠設定（`mountDefault`）。
   // 預設答題管道由入口給：serve 有人在（web 收得到問題），組裝時也不傳 `approvals`——同一個決定。
   // 「有沒有圍堵」也由入口給：跟每條 thread 組裝時算的是同一支 `resolveWorkspaceRoot`、同一個 cwd，整台一份。可寫根不在這裡：逐條 thread。
@@ -1096,11 +1095,9 @@ async function startServer(
   // cookie 的有效期由清單上 `#settings/browser-session` 那一列講，密鑰讀出來的那一刻就要有它。
   // **serve 多疊一層專屬的出貨清單**（`cordis.serve.yml`）：每一輪改了哪些檔那一列只在這裡。
   //
-  // **清單的第二層是變更紀錄，不是 `cordis.patch.yml`**：讀清單之前先確保紀錄在、必要時把舊的 patch 檔遷進去。
-  // 遷移那一步在鎖裡做，serve 與 CLI 同時第一次啟動只會遷一次（`plugin-config.ts` 的 `prepareJournal`）。
-  const prepared = await prepareJournal({ env });
-  const preparedLine = describePrepareJournal(prepared);
-  if (preparedLine !== undefined) log(preparedLine);
+  // **清單的第二層是變更紀錄**：讀清單之前先確保紀錄在。建檔那一步在鎖裡做，serve 與 CLI 同時第一次啟動只會建一次
+  // （`plugin-config.ts` 的 `prepareJournal`）。
+  await prepareJournal({ env });
   // **插件自己停用了自己也記一筆**：Loader 自我停用那一格的呼叫點發的事件，由樹轉進來；只記不折，閃動由樹的記憶止住。
   root.tree.onSelfDisable = (event) => failureRecorder.noteSelfDisabled(event);
   const loaded = await loadDefaultPlugins(
@@ -1114,7 +1111,7 @@ async function startServer(
     { tree: root.tree },
   );
   // **伺服器日誌的 exporter 在清單讀完的這一刻掛上**：設定來自 `#settings/logger-console` 那一列，掛上時先回放緩衝，
-  // 排在它前面的幾行（home 鎖、代理、變更紀錄遷移）與下面「必掛的掉了」那一段的話都印得出來。
+  // 排在它前面的幾行（home 鎖、代理）與下面「必掛的掉了」那一段的話都印得出來。
   const plugins: readonly PluginEntry[] = loaded.plugins;
   serverLogOut.mount(startupSetting(plugins, loggerConsolePlugin));
   // **掉了哪幾列在這裡判第一次**，同 CLI 那一刻：必掛的掉了就在這裡起不來——還沒建瀏覽器會話密鑰、還沒綁

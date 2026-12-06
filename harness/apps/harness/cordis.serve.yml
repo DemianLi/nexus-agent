@@ -18,7 +18,7 @@
 # 伺服器日誌怎麼印（#1534）：等級門檻與格式。**起動期讀一次、改了要重啟**；只有 serve 載（CLI 的輸出走 `Printer`，不歸這一列）。
 # 每一行伺服器日誌都帶等級（error／warn／info／debug），`levels` 以 logger 名為鍵、值是**等級名稱**（不是數字：同一個數字在不同的 log 實作裡意思不同，
 # 見 `src/settings/logger-console.ts` 檔頭偏離一），`default` 是沒單獨寫的 logger 的門檻。出廠 `default: info`＝印出來的行數和沒有這一列時一樣。
-# 共用主機只留警告以上：在自己的 `~/.nexus-agent/cordis.patch.yml` 把 `levels` 改成 `{ default: warn }`。
+# 共用主機只留警告以上：在自己的 `--patch <檔>`（或 `plugin config set`）把 `levels` 改成 `{ default: warn }`。
 # `format: json` 時一行一個 JSON 物件（`ts`、`level`、`logger`、`msg`），訊息裡的換行留在 `msg` 字串裡；欄位表與注意事項見 docs/operations.md「伺服器日誌的等級與格式」。
 # `showTime` 設成 `''` 就不印時間前綴（journald 底下它自己會加）。`maxLength` 對每一行截斷，JSON 的 `msg` 也一樣。
 # **這一列關不掉**：全部格都有 schema 預設，關掉只會回到同一組值，讀起來卻像把日誌關了，所以在 `PROTECTED_ENTRY_NAMES` 上（同 `thread-capacity`）。
@@ -31,7 +31,7 @@
     colors: false
 
 # 圖片轉碼的併發上限（#2033）。使用者貼的圖落盤前要規範化（整張解碼、轉正、轉 sRGB、縮到 2048² 以內、重新編碼），
-# 那一步吃 CPU；一個 serve 行程同時最多轉這麼多張，超過的排隊（先進先出）。1 到 8 的整數，預設 2。主機 CPU 多、同時貼圖的人多，在自己的 `~/.nexus-agent/cordis.patch.yml`
+# 那一步吃 CPU；一個 serve 行程同時最多轉這麼多張，超過的排隊（先進先出）。1 到 8 的整數，預設 2。主機 CPU 多、同時貼圖的人多，在自己的 `--patch <檔>`（或 `plugin config set`）
 # 調大。每多一個名額，最壞多吃約 600 MiB 記憶體（8192×8192、16-bit 帶透明度的 PNG 實測約 570 MiB；一般 8-bit 照片約 280 MiB），
 # 調到 8 最壞約 4.5 GiB。起動期讀一次、改了要重啟。規範化的三個數值（像素預算、長邊、位元組目標）是出廠常數，不在這一列。
 # **這一列關不掉**：關掉只會回到預設 2，讀起來卻像把限流拆了，所以在 `PROTECTED_ENTRY_NAMES` 上。

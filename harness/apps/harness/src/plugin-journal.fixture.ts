@@ -1,9 +1,9 @@
 /**
  * 變更紀錄的測試夾具。
  *
- * 測試要的是「home 底下有某一份設定」，不是「第一次啟動時遷移」（那一條有專門的測試，`plugin-journal.test.ts`）。
- * 所以預先放設定的測試走 {@link seedHomePatch}：把那份 patch YAML 解析之後直接寫成紀錄檔，跟遷移的結果一樣、但沒有
- * 遷移那一行通知，也不必先起一次。之後要改設定的測試走真的寫入口（`plugin-change.ts`）；要寫「寫入口不會放行」的壞狀態
+ * 測試要的是「home 底下有某一份設定」。
+ * 所以預先放設定的測試走 {@link seedHomePatch}：把那份 patch YAML 解析之後直接寫成紀錄檔（actor 記成早期遷移的樣子，
+ * 這樣的紀錄現在仍讀得回來），不必先起一次。之後要改設定的測試走真的寫入口（`plugin-change.ts`）；要寫「寫入口不會放行」的壞狀態
  * （驗證之後才壞掉的設定、被人手動改壞的紀錄）走 {@link appendRaw} 或 {@link writeJournalText}。
  */
 
@@ -20,7 +20,7 @@ export function journalPathOf(home: string): string {
   return join(home, PLUGIN_JOURNAL_FILE_NAME);
 }
 
-/** 假裝跑過一次遷移：把 patch YAML 寫成紀錄檔（actor 是遷移），不留舊檔。 */
+/** 把 patch YAML 寫成紀錄檔（actor 是遷移）：預先放一份 home 層設定。 */
 export function seedHomePatch(home: string, yaml: string): void {
   const source = join(home, 'cordis.patch.yml');
   const actor: JournalActor = {
