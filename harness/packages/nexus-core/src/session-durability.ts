@@ -1,5 +1,5 @@
 /**
- * 落盤確認（[#1606](https://github.com/DemianLi/nexus-agent/issues/1606)）：一份日誌此刻的最後一顆**真的到了磁碟**才放行。
+ * 落盤確認：一份日誌此刻的最後一顆**真的到了磁碟**才放行。
  *
  * 照 dsh `packages/feedback/message-feedback/src/index.ts:238-258`（`687f282e`）的三步：
  *
@@ -28,9 +28,7 @@ import type { SessionStore } from './session-store.js';
 /**
  * 排空這一份、從存檔讀回、比對。
  *
- * @param sessions - 這一份日誌所屬的註冊表。
  * @param store - 落盤的那一個 store；只用它的唯讀打開。
- * @param log - 要確認的那一份。
  * @throws 沒有排空者參與、存檔裡沒有這一份、讀回的 header 或那一顆對不上，或排空本身失敗（原樣往外拋）。
  */
 export async function checkpointSession(

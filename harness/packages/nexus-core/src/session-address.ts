@@ -43,9 +43,9 @@
  *   每次 spawn 一份）。
  * - **同一次 spawn 裡叫幾次工具都是同一個** —— 前綴不變，變的是最後一段。
  *
- * ## 背景子代理不走這條規則，走顯式的鍵（[#823](https://github.com/DemianLi/nexus-agent/issues/823)）
+ * ## 背景子代理不走這條規則，走顯式的鍵
  *
- * 背景子代理是拿同一份規格自己編一張圖、由在任何圖的環境之外的迴圈拉起來的（[#738](https://github.com/DemianLi/nexus-agent/issues/738)），
+ * 背景子代理是拿同一份規格自己編一張圖、由在任何圖的環境之外的迴圈拉起來的，
  * 它是**最上層的圖**，`checkpoint_ns` 只有一段，去尾之後是空的，上面那條規則會把它認成 root——
  * 它的工具結果併進 root 的日誌、用量記到 root、`turn-cancel` 對它拋 `TurnCancelledError`。想靠傳
  * `checkpoint_ns` 給它一個穩定的命名空間也不行，最上層的圖自己重寫它。
@@ -104,7 +104,7 @@ const CHECKPOINT_NS_SEPARATOR = '|';
 export const BACKGROUND_SESSION_CONFIG_KEY = 'nexus_background_session';
 
 /**
- * 宿主交給 `@nexus/tools` 的 `NexusTool` 的那一份 `ToolExec`（#2351）：身分已經算好，直接讀。
+ * 宿主交給 `@nexus/tools` 的 `NexusTool` 的那一份 `ToolExec`：身分已經算好，直接讀。
  * 認法是形狀，因為 core 不相依 `@nexus/tools`：有 `callId`、`threadId`、`agent` 三格，沒有 `configurable`。`agent` 形狀不對就當認不出來，不退回 root。
  */
 function execIdentity(
@@ -161,8 +161,7 @@ function backgroundSessionId(config: unknown): string | null | undefined {
 /**
  * 這次呼叫是不是背景子代理的（帶了 {@link BACKGROUND_SESSION_CONFIG_KEY}，不論值對不對）。
  *
- * 給「背景子代理不走父圖那條路」的消費者問：載體之類是父圖的 `task` 取走的，背景位址沒有人取，記了只是漏
- * （[#858](https://github.com/DemianLi/nexus-agent/issues/858)）。
+ * 給「背景子代理不走父圖那條路」的消費者問：載體之類是父圖的 `task` 取走的，背景位址沒有人取，記了只是漏。
  *
  * @param config - 一份帶 `configurable` 的呼叫設定（工具的第二個參數，或 `{ configurable: runtime.configurable }`）；`ToolExec` 不收。
  */
@@ -196,8 +195,7 @@ export function toolCallSessionAddress(config: unknown): SessionAddress | undefi
 }
 
 /**
- * 這次呼叫在哪一條 LangGraph thread 裡（`configurable.thread_id`）。**身分隨呼叫明確傳進來**，不靠環境式的「目前 thread」
- * （[#1418](https://github.com/DemianLi/nexus-agent/issues/1418) Q3）。
+ * 這次呼叫在哪一條 LangGraph thread 裡（`configurable.thread_id`）。**身分隨呼叫明確傳進來**，不靠環境式的「目前 thread」。
  *
  * `harness/apps/harness/src/thread-id-reaches-handlers.test.ts` 實測過三種呼叫都拿得到：
  *
@@ -244,8 +242,6 @@ export function spawnedSubagentRunId(config: unknown): string | undefined {
  * root 那一格——不可能歸不可能，撞上去的下場是靜默合流，而這整個模組存在的理由就是不要
  * 有那種東西。
  *
- * @param address - 要編碼的身分。
- * @returns 唯一的字串鍵。
  */
 export function sessionAddressKey(address: SessionAddress): string {
   return address.kind === 'root' ? 'root' : `subagent:${address.runId}`;

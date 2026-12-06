@@ -54,7 +54,6 @@ export const SANDBOX_MODES: readonly SandboxMode[] = [
 /**
  * 一個外面來的字串是不是認得的模式。
  *
- * @param raw - 未經檢查的字串。
  * @returns 是的話 narrow 成 {@link SandboxMode}。
  */
 export function isSandboxMode(raw: string): raw is SandboxMode {
@@ -64,12 +63,11 @@ export function isSandboxMode(raw: string): raw is SandboxMode {
 /**
  * 一份日誌上**最後一顆** `sandbox/mode` 記的那一格，一顆都沒有時是 `undefined`。
  *
- * 續接（[#251](https://github.com/DemianLi/nexus-agent/issues/251) 的門 A）拿它當起始那一格：
+ * 續接拿它當起始那一格：
  * `sandbox/mode` 每一筆帶整個值，所以最後一顆就是答案，不必折疊。`undefined` 是那一次跑
  * 沒有 fence——沒給 `--workspace` 就一顆都不寫（見 `SessionEventMap['sandbox/mode']`），
  * 續接那一次照常從預設起算。
  *
- * @param events - 讀回來的那一份日誌。
  * @returns 最後一顆記的模式，或 `undefined`。
  */
 export function recordedSandboxMode(events: readonly SessionEvent[]): SandboxMode | undefined {
@@ -87,12 +85,12 @@ export function recordedSandboxMode(events: readonly SessionEvent[]): SandboxMod
  * **要它是因為 backend 在不在答不了這一題**：沒有工作區時組裝點照樣墊一顆 `StateBackend`
  * （`harness/apps/harness/src/agent-factory.ts`），`fs` 服務的 `backend()` 照樣有值。dsh 對應的判準是會話 header
  * 的 `cwd`（`tool-present` 的 `present requires a workspace`）；我們的 header `cwd` 記的是行程的工作目錄，
- * 不是工作區根，所以不能照抄。第一個讀方是 `@nexus/plugin-present`（[#441](https://github.com/DemianLi/nexus-agent/issues/441)）。
+ * 不是工作區根，所以不能照抄。第一個讀方是 `@nexus/plugin-present`。
  */
 export const WORKSPACE_CAPABILITY = 'workspace';
 
 /**
- * 工作區根這個 host 服務的名字（[#669](https://github.com/DemianLi/nexus-agent/issues/669) 第 4 步）。值是 `--workspace`
+ * 工作區根這個 host 服務的名字。值是 `--workspace`
  * 解析過的絕對路徑，**沒有工作區就不提供**（`services.get()` 回 `undefined`）。
  *
  * 要它是因為「有沒有工作區、根在哪」原本只有組裝點知道，要用的 plugin 只能靠組裝點把根塞進自己的 `Config`
@@ -105,7 +103,7 @@ export const WORKSPACE_CAPABILITY = 'workspace';
 export const WORKSPACE_ROOT_SERVICE = 'workspaceRoot';
 
 /**
- * **唯讀共用參考區**這個 host 服務的名字（[#1775](https://github.com/DemianLi/nexus-agent/issues/1775)）。值是模型位址空間裡的前綴
+ * **唯讀共用參考區**這個 host 服務的名字。值是模型位址空間裡的前綴
  * （例如 `/shared`，不是主機路徑），**只有這條 thread 有私有可寫根、`--workspace` 退成唯讀共用區時才提供**；舊 thread 的可寫根本來就是
  * 共用區，不提供、也不再另掛。
  *
@@ -144,16 +142,14 @@ export function virtualPathOf(path: string): string {
 }
 
 /**
- * `path` 是不是某個路由前綴本身或在它底下（[#2082](https://github.com/DemianLi/nexus-agent/issues/2082)）。前綴的結尾斜線不算數，
+ * `path` 是不是某個路由前綴本身或在它底下。前綴的結尾斜線不算數，
  * 比的是整段：`/large_tool_results_x/a.md` **不**在 `/large_tool_results/` 底下。`path` 原樣比，不正規化：要先正規化的自己過 {@link virtualPathOf}。
  *
  * 技能來源在新 thread 接不接到共用區底下（`threadSkillSources`）、舊 thread 的守衛擋哪幾個技能目錄、技能清單在圖外讀不讀得到、
  * present 認不認某個檔在工作區外，都問這一條。前兩個必須算出同一組（`harness/apps/harness/src/shared-reserved-writes.test.ts` 釘）：
  * 分成兩份寫的話，一邊改了另一邊不會報錯，守衛就靜靜漏擋或多擋一個技能目錄。
  *
- * @param path - 虛擬路徑。
  * @param prefixes - 路由前綴，有沒有結尾斜線都行。
- * @returns 在其中任何一個底下就是真。
  */
 export function isUnderAnyPrefix(path: string, prefixes: readonly string[]): boolean {
   return prefixes.some((prefix) => {
@@ -167,8 +163,6 @@ export function isUnderAnyPrefix(path: string, prefixes: readonly string[]): boo
  * 都是根底下的 `a.md`，`..` 夾回根之內。**主機絕對路徑不會被認出來**：`/<根>/a.md` 是根底下的
  * 一條子路徑，跟 backend 一樣（sandbox-policy 檔頭「沒選的另一條路」講的就是這件事）。
  *
- * @param root - 工作區根的主機路徑。
- * @param path - 模型給的路徑。
  * @returns 磁碟上的路徑；`path` 是根本身時就是 `root`。
  */
 export function hostPathOf(root: string, path: string): string {
@@ -224,8 +218,8 @@ export type SandboxModeSource = () => SandboxMode;
  *
  * dsh 的升級欄位騎在**那一次寫入**身上，核准來的模式直接蓋到那一次呼叫
  * （`references/deepseek-harness/packages/fs/tool-fs/src/sandbox.ts` 的 `resolvePolicy`），
- * 所以「一次核准蓋這一次呼叫」由編排順便保證。我們的升級是另一顆工具
- * （[#238](https://github.com/DemianLi/nexus-agent/issues/238) 的甲），請求與重試是**兩顆
+ * 所以「一次核准蓋這一次呼叫」由編排順便保證。我們的升級是另一顆工具，
+ * 請求與重試是**兩顆
  * 呼叫**，中間隔著這顆 grant。
  *
  * 不綁目標的話，**第一個被擋下的變更就會吃掉它——而那可能根本不是模型**：基座的摘要器
@@ -242,7 +236,7 @@ export type SandboxModeSource = () => SandboxMode;
  * 只綁目標的話，人核准的與實際執行的可以是兩份內容：升級卡上只有檔名與理由，重試寫什麼
  * 都會被放行，而 `write_file`／`edit_file` 的重試**一張卡都沒有**。dsh 不必比對——核准的那顆
  * 就是會執行的那顆（欄位騎在重試上，卡片靠 `callId` 貼在它身上）。我們拆成兩顆呼叫，所以把
- * 「被擋下的那一次」整個綁進來（[#254](https://github.com/DemianLi/nexus-agent/issues/254)）：
+ * 「被擋下的那一次」整個綁進來：
  * 操作、canonical 目標、內容摘要都對得上才認領。這是上面那筆價的另一半。
  *
  * 對不上的方向照舊是不認領、照常被擋；**但不消費**，模型照指引原樣重試還拿得到它。代價是
@@ -297,7 +291,6 @@ export interface SandboxGrantLedger {
   takeGrant(grant: SandboxGrant): boolean;
   /**
    * 記下被擋下的這一次。**一次只留最近的一顆**：升級工具發 grant 時綁的就是它。
-   * @param denial - 這一次被擋下的變更。
    */
   recordDenial(denial: SandboxDenial): void;
 }

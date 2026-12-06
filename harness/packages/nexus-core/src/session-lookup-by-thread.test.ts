@@ -1,5 +1,5 @@
 /**
- * `sessions.forCall` 依 thread 挑會話註冊表（[#1418](https://github.com/DemianLi/nexus-agent/issues/1418) 驗收 A、B）。
+ * `sessions.forCall` 依 thread 挑會話註冊表。
  *
  * 插件只套一次時，同一份 registry 會綁好幾張會話註冊表（每條 thread 一張）。以前綁了不只一張就回 `ambiguous`——
  * 那個答案在「一條 thread 一次組裝」時沒有人走到；現在要靠 `configurable.thread_id` 挑出擁有這次呼叫的那一張，
@@ -144,7 +144,7 @@ describe('一份 registry 沒綁任何會話', () => {
 });
 
 /**
- * `pickSessionForCall` 是挑法的**唯一一份實作**（[#1463](https://github.com/DemianLi/nexus-agent/issues/1463)）：相容層的
+ * `pickSessionForCall` 是挑法的**唯一一份實作**：相容層的
  * `registry.sessions.forCall` 與樹上的會話查找服務都是它。上面那幾組走的是前者；這一組直接餵它可迭代的註冊表，
  * 證明樹上那一支（餵 `Map#values()`、只迭代一次）與相容層同一個答案。
  */

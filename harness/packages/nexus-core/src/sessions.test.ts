@@ -291,7 +291,7 @@ describe('forCall', () => {
 });
 
 /**
- * 前景子代理的目錄（#1023）：圍堵在派出那顆呼叫上登記 `runId`，子日誌出生的那一刻在派它的那一份寫一顆 `subagent/catalog`。
+ * 前景子代理的目錄：圍堵在派出那顆呼叫上登記 `runId`，子日誌出生的那一刻在派它的那一份寫一顆 `subagent/catalog`。
  * 產品路徑上的那一條在 harness 的 `subagent-session-link.test.ts`；這裡釘登記表自己的規矩。
  */
 describe('sessions.expectSpawn', () => {
@@ -415,7 +415,7 @@ describe('sessions.expectSpawn', () => {
   });
 
   /**
-   * 子代理收到的那句話（#1159）：寫在 `open` 回來之後，每一位訂閱者都已接好（#1665）。排在 `bind` 後面的訂閱者代表持久化
+   * 子代理收到的那句話：寫在 `open` 回來之後，每一位訂閱者都已接好。排在 `bind` 後面的訂閱者代表持久化
    * （serve 與 CLI 都把它接在最後）：它被通知的時候還沒有那句話。
    *
    * 這裡沒有掛會寫事件的參與者，所以那句話是子日誌唯一的一顆。它跟委派政策事件的先後（政策在前，同 dsh）要真的參與者才量得到，
@@ -489,7 +489,7 @@ describe('sessions.expectSpawn', () => {
   });
 });
 
-/** 註冊點上的耐久檢查點入口（#599）：plugin 手上那一面，後面是綁上來的註冊表。 */
+/** 註冊點上的耐久檢查點入口：plugin 手上那一面，後面是綁上來的註冊表。 */
 describe('sessions.flush', () => {
   it('沒綁註冊表：立刻 resolve', async () => {
     await expect(createRegistry().sessions.flush(new SessionLog('x'))).resolves.toBeUndefined();

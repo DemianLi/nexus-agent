@@ -4,7 +4,7 @@
  * 對應 [#172](https://github.com/DemianLi/nexus-agent/issues/172) 的驗收句。最要緊的是
  * 「圍堵翻面」那一組——它擋的是把
  * {@link ./session-telemetry-coordinator.ts | 遙測協調器} 照抄一份、於是耐久失敗變成
- * 一行沒有人聽得見的 warn（[#170](https://github.com/DemianLi/nexus-agent/issues/170) 的形狀）。
+ * 一行沒有人聽得見的 warn。
  */
 
 import { describe, expect, it, vi } from 'vitest';
@@ -334,7 +334,7 @@ describe('接在註冊表上', () => {
     expect(headers.map((header) => header.id)).toEqual(['root-1', 'root-1/r9']);
     expect(headers[0]?.parentSession).toBeUndefined();
     expect(headers[1]?.parentSession).toBe('root-1');
-    // 新建的子代理一律寫 `origin`（#1579）；root 不寫，也都不寫 `isSeeded`（沒給 `rootLineage`，見「分叉的 root」那一組）。
+    // 新建的子代理一律寫 `origin`；root 不寫，也都不寫 `isSeeded`（沒給 `rootLineage`，見「分叉的 root」那一組）。
     expect(headers.map((header) => header.origin)).toEqual([undefined, 'subagent']);
     expect(headers.some((header) => 'isSeeded' in header)).toBe(false);
     expect(headers.every((header) => header.version === SESSION_LOG_FORMAT_VERSION)).toBe(true);
@@ -347,7 +347,7 @@ describe('接在註冊表上', () => {
   });
 
   /**
-   * **格式 45 守衛（#1301）：`compaction/summary` 的 `beforeCall` 從這一版開始。** 舊版讀到有這個欄位的日誌，會拿
+   * **格式 45 守衛：`compaction/summary` 的 `beforeCall` 從這一版開始。** 舊版讀到有這個欄位的日誌，會拿
    * `messagesBefore + 1` 去對一筆其實是 `messagesBefore` 的事件，整串推不出來——所以寫出 `beforeCall` 的版本必須
    * 讓舊版的 `SessionFormatUnsupportedError` 擋下。有人把版本號改回去，這條當場紅。
    */
@@ -356,7 +356,7 @@ describe('接在註冊表上', () => {
   });
 
   /**
-   * 工作區根（[#504](https://github.com/DemianLi/nexus-agent/issues/504)）。**缺席與空字串
+   * 工作區根。**缺席與空字串
    * 不是同一件事**：續接的守衛對「沒記」放行、對記下來的值逐字比，所以沒給的時候那一格
    * 必須整個不在，不能是 `undefined` 以外的任何東西。
    */
@@ -385,7 +385,7 @@ describe('接在註冊表上', () => {
   });
 
   /**
-   * 建置版本、插件清單、設定雜湊與模型型錄 id（[#1025](https://github.com/DemianLi/nexus-agent/issues/1025)）。
+   * 建置版本、插件清單、設定雜湊與模型型錄 id。
    * 前三格是這個行程的性質，每一份新建的 header 都帶；模型只進 root——subagent 可能被選模型政策換掉。
    */
   it('建置那三格每一份都帶，模型型錄 id 只進 root；沒給就一格都沒有', async () => {
@@ -511,7 +511,7 @@ describe('續接：只寫還沒存的後綴', () => {
   });
 
   /**
-   * **續接不回填工作區根**（[#504](https://github.com/DemianLi/nexus-agent/issues/504)）。
+   * **續接不回填工作區根**。
    * 機制不是一道判斷，是 root 那條路整個不用這裡建的 header——所以一份 13 以前寫的日誌
    * 接回來之後，`version` 會被後端升到這一版（那是 `jsonl-session-store.ts` 覆寫的），
    * 但**不會**長出這一格。subagent 那些是這個行程新生的，照常帶這一次的根。
@@ -548,7 +548,7 @@ describe('續接：只寫還沒存的後綴', () => {
   });
 
   /**
-   * **續接的 root 記下這一次實際載入的清單**（[#1138](https://github.com/DemianLi/nexus-agent/issues/1138)）。
+   * **續接的 root 記下這一次實際載入的清單**。
    * header 沿用最初那一份，所以換了插件版本續接的 thread 要靠這一顆才讀得出現在跑哪一版。
    */
   describe('session/resumed', () => {
@@ -811,8 +811,7 @@ describe('子代理冷復活：執行期接回來的日誌往原檔續寫（#127
 });
 
 /**
- * 一條 thread 底下有好幾份會話日誌（root 加子代理）：**其中一份寫不下去，其餘照 flush、照收尾**，最後一次把錯報出來
- * （[#1511](https://github.com/DemianLi/nexus-agent/issues/1511)）。
+ * 一條 thread 底下有好幾份會話日誌（root 加子代理）：**其中一份寫不下去，其餘照 flush、照收尾**，最後一次把錯報出來。
  *
  * 以前全域 flush／dispose 逐一 await、遇到第一個錯就停：子代理那份收尾失敗，排在它後面的 root 就漏收——
  * 不做最後一次 flush、不關檔、不放寫租約。

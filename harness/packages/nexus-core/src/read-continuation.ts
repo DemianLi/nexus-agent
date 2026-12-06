@@ -1,6 +1,5 @@
 /**
- * 讀檔結果的最後一行告訴模型讀到哪了：沒讀完寫下一頁從哪讀，讀完寫檔尾與總行數
- * （[#594](https://github.com/DemianLi/nexus-agent/issues/594)）。
+ * 讀檔結果的最後一行告訴模型讀到哪了：沒讀完寫下一頁從哪讀，讀完寫檔尾與總行數。
  *
  * ## 缺口在基座
  *
@@ -43,7 +42,7 @@
  * 必填、預設 100 的 JSON schema；`createFilesystemMiddleware` 只收 `customToolDescriptions`（換描述）與 `tools`（基座工具的**名單**，不收實例），
  * 沒有任何選項換 schema；換掉工具實例則會被 langchain 拒絕（`AgentNode.js` 約 250 行：同名不同實例的 client tool）。退到
  * 最接近的：模型那一側換成一份 OpenAI 形狀的定義（不是 client tool，驗證不擋），執行的仍是基座的工具。
- * （描述那一半以前也在這裡換，理由是 `customToolDescriptions` 沒有往下傳——那只對 `createDeepAgent` 成立，自有組裝收得到它（#1776 補正），#1563 收掉。）
+ * （描述那一半以前也在這裡換，理由是 `customToolDescriptions` 沒有往下傳——那只對 `createDeepAgent` 成立，自有組裝收得到它，#1563 收掉。）
  *
  * **偏離二：一行都塞不下時照樣給那一行。** dsh 先把單行截到 2000 字元，所以第一行永遠塞得下；
  * 基座不截行（超過 5000 字元切成續行），所以第一行本身就超過 50 KiB 時不停在零行——給它，由基座
@@ -123,7 +122,7 @@ export const READ_MAX_BYTES = 50 * 1024;
 export const READ_MAX_LINE_LENGTH = 2000;
 
 /**
- * 一次 `read_file` 要 backend 建的那一頁（[#1530](https://github.com/DemianLi/nexus-agent/issues/1530)）。
+ * 一次 `read_file` 要 backend 建的那一頁。
  * `offset` 從 0 起算（同基座），`limit` 是工具的 `limit`（已套預設與上限）。
  */
 export interface ReadWindowRequest {
@@ -211,8 +210,7 @@ function linesWithinBytes(lines: readonly string[], wanted: number, maxBytes: nu
 }
 
 /**
- * backend 在 `read_file` 裡的第一次 `read` 領這一頁的請求：自己讀、自己建頁，不必交出整段讓外面切
- * （[#1530](https://github.com/DemianLi/nexus-agent/issues/1530)，偏離 1）。
+ * backend 在 `read_file` 裡的第一次 `read` 領這一頁的請求：自己讀、自己建頁，不必交出整段讓外面切。
  *
  * **只有 `read_file` 裡、這次呼叫的第一次 `read` 才有**，其餘回 `undefined`——摘要器、`agent-instructions` 的 `discover`、
  * 測試直接呼叫 backend 時，backend 照基座的切片語意回，不截行、不套位元組上限。領了之後要叫 {@link noteReadWindow}
@@ -232,7 +230,6 @@ export function currentReadWindow(): ReadWindowRequest | undefined {
  * 原樣交出，不再 `split`、不再切。不在 `read_file` 裡時什麼都不做。
  *
  * @param extent - 這一頁的範圍；`total` 是整個檔的行數（結尾那個換行不算一行，同基座的編號）。
- * @param lines - 交給工具的那幾行。
  */
 export function noteReadWindow(extent: ReadExtent, lines: readonly string[]): void {
   const record = currentRead.getStore();
@@ -266,7 +263,7 @@ async function readWithExtent(
     ...(limits.streamMinSize !== undefined && { streamMinSize: limits.streamMinSize }),
   };
   const result = (await read(path, offset, Number.MAX_SAFE_INTEGER)) as ReadResultLike;
-  // backend 自己建了頁（#1530）：內容已經是那一頁，範圍也已經回報。
+  // backend 自己建了頁：內容已經是那一頁，範圍也已經回報。
   if (record.extent !== undefined) return result;
   if (typeof result !== 'object' || result === null || typeof result.content !== 'string') {
     return result;
@@ -307,7 +304,6 @@ function resolveReadLimits(limits: ReadLimits | undefined): ResolvedReadLimits {
  * 為 `this` 呼叫，非方法的屬性原樣讀出，`CompositeBackend.isInstance` 與 `instanceof` 照樣成立。
  *
  * @param backend - fold 折出來的那個。
- * @returns 交給基座的那一份。
  */
 export function recordReadExtent<T extends object>(backend: T, limits?: ReadLimits): T {
   const resolved = resolveReadLimits(limits);
@@ -372,9 +368,7 @@ export function continuationFooter(extent: ReadExtent, text: string): string {
  * 那一行可能只顯示了一半，它與它之後的都不放。一行都沒有完整顯示的話整格不給——畫一張空卡比 generic
  * 更會讓人讀錯。
  *
- * @param path - 模型給的路徑。
  * @param extent - backend 讀到的範圍。
- * @param lines - 交給工具的那幾行。
  * @param text - 模型收到的文字（接 footer 之前）。
  * @returns meta；一行都沒有完整顯示就 `undefined`。
  */
@@ -530,7 +524,6 @@ export function createReadContinuationMiddleware(limits?: ReadLimits): AgentMidd
  * 接上讀到哪一行，沒到檔尾的附續讀的 `offset`，並記下讀檔的 meta（`putToolResultMeta`）。
  *
  * @param readLimit - 一次最多讀幾行。
- * @returns 這一步。
  */
 export function readContinuationToolStep(readLimit: number): ToolCallStep {
   return async (call, next) => {

@@ -1,5 +1,5 @@
 /**
- * `registry.events`：插件掛、宿主派發，兩條收尾路徑（[#1217](https://github.com/DemianLi/nexus-agent/issues/1217)，S0）。
+ * `registry.events`：插件掛、宿主派發，兩條收尾路徑。
  *
  * 判準是**經 `loadPlugins` 的真實路徑**，不是直接 new 匯流排：載入期回滾與 `dispose()` 都在載入器那一層。
  * 事件表是空的，名字用 declaration merging 加（`test/` 前綴）。
