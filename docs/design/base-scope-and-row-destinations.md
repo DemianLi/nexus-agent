@@ -81,7 +81,7 @@
 
 **環節 2、3、4、6 與 1 變成插件之後的樣子**：每一個是一顆 manifest 加單一 `apply` 的插件，設定 schema 在自己的 manifest 宣告（C6）；它們的實作離開 `nexus-core`，落到各自的套件（第 6.2 節的 `@nexus/core/*` 八列，五列變成它們的設定）。**按名字關掉**這件事消失：關閉就是從期望樹拿掉那一列，`fold.ts` 六處的 `disabledEntries.has(...)` 隨之刪除，底座不再在名字上分岔。環節 5 留底座，所以它的設定列併進底座設定（`session-checkpoint-policy`，第 6.2 節），關閉是一個設定值，不是一列的有無。
 
-**agent loop 不是清單上的一列。** `--agent-loop`（`harness/apps/harness/src/cli.ts:206`、`serve-run.ts:440`，經 `assembly-root.ts:327` 的 `parseAgentLoop`）值只有 `langgraph` 與 `native`（`nexus-core/src/agent-assembly.ts:109`）。這個選擇器隨 #2363（#2336 的 K13 子卡，刪 LangGraph）消失，不需要去處；清單上的 `#settings/agent-loop` 管的是同一步平行工具呼叫的上限，是 loop 的設定，併進底座設定（第 6.2 節）。
+**agent loop 不是清單上的一列。** `--agent-loop`（`harness/apps/harness/src/cli.ts:206`、`serve-run.ts:440`，經 `assembly-root.ts:318` 的 `parseAgentLoop`）值只有 `langgraph` 與 `native`（`nexus-core/src/agent-assembly.ts:109`）。這個選擇器隨 #2363（#2336 的 K13 子卡，刪 LangGraph）消失，不需要去處；清單上的 `#settings/agent-loop` 管的是同一步平行工具呼叫的上限，是 loop 的設定，併進底座設定（第 6.2 節）。
 
 ### 4.2 #3415 要認定的九個套件
 
@@ -124,10 +124,10 @@
 
 〈現況〉說缺的是一條「宿主讀插件狀態」的接縫。18 句 import 讀完之後，實際上**大半不是宿主在讀插件**：
 
-- `assembly-root.ts:1280-1303` 是宿主**供給**：它用 `createHostServicesPlugin` 把 MCP 池、憑證、沙箱包裝等交進樹，鍵的名字從插件套件 import，只因為插件是消費者。
+- `assembly-root.ts:1260-1283` 是宿主**供給**：它用 `createHostServicesPlugin` 把 MCP 池、憑證、沙箱包裝等交進樹，鍵的名字從插件套件 import，只因為插件是消費者。
 - `cli.ts` 與 `serve-run.ts` 的 `recorded*Mode` 是對**日誌事件**的折疊。
 - `PLAN_COMMAND_NAME`、`INSTRUCTION_FILE_CANDIDATES` 等是**常數**。
-- 真正的「宿主讀」只有 `assembly-root.ts:1477` 的 `services.get(WORKSPACE_CHANGES_SERVICE)` 一處。
+- 真正的「宿主讀」只有 `assembly-root.ts:1457` 的 `services.get(WORKSPACE_CHANGES_SERVICE)` 一處。
 
 所以這一題的答案是四種機制，加一條新的：
 
@@ -154,21 +154,21 @@
 
 ### 5.2 逐名字表
 
-`git grep -n "@nexus/plugin-" -- harness/apps/harness/src` 在 `cda1cec9b` 的結果，排除 `*.test.ts`、fixture，以 import 陳述為單位剔掉型別 import（開頭 `import type`，或每個名字都帶 `type`）。剩 **18 句、32 個名字**，與卡正文一致。`assembly-root.ts:61` 的 `import type { McpConnectionPool, McpCredentials }`、`background-delegation.ts:74` 的 `import type { SandboxModeController }` 是型別，不在表上；`measure/cordis-1386/coexist.ts:222` 的 `typeof import(...)` 在 `src/measure/` 底下，是型別，同樣不算。
+`git grep -n "@nexus/plugin-" -- harness/apps/harness/src` 在 `cda1cec9b` 的結果，排除 `*.test.ts`、fixture，以 import 陳述為單位剔掉型別 import（開頭 `import type`，或每個名字都帶 `type`）。剩 **18 句、32 個名字**，與卡正文一致。`assembly-root.ts:57` 的 `import type { McpConnectionPool, McpCredentials }`、`background-delegation.ts:73` 的 `import type { SandboxModeController }` 是型別，不在表上；`measure/cordis-1386/coexist.ts:222` 的 `typeof import(...)` 在 `src/measure/` 底下，是型別，同樣不算。
 
 「用法」欄的行號對 `cda1cec9b`。一句有多個名字的，逐名字一行。
 
 | 句 | 位置 | 名字 | 方向 | 新接法 | 取不到時 |
 | --- | --- | --- | --- | --- | --- |
-| I01 | `assembly-root.ts:60` | `MCP_POOL_SERVICE`（用於 `:1280`） | 供給 | M1：介面 `mcp.pool@1`（mcp manifest 的 `consumes`，`provider: host`）。池是**行程級**資源，活得比一條對話長，所以不能住在對話級容器裡的插件，必須是宿主提供，經橋呼叫（B12：schema 可序列化才准標可過橋） | 宿主不收錯誤（它是提供者）。沒有池（有宿主橋的那條路）→ 宿主回 `Unavailable`；mcp 的 handle 是 `Option`，缺席＝每列自己連（同今天） |
+| I01 | `assembly-root.ts:56` | `MCP_POOL_SERVICE`（用於 `:1280`） | 供給 | M1：介面 `mcp.pool@1`（mcp manifest 的 `consumes`，`provider: host`）。池是**行程級**資源，活得比一條對話長，所以不能住在對話級容器裡的插件，必須是宿主提供，經橋呼叫（B12：schema 可序列化才准標可過橋） | 宿主不收錯誤（它是提供者）。沒有池（有宿主橋的那條路）→ 宿主回 `Unavailable`；mcp 的 handle 是 `Option`，缺席＝每列自己連（同今天） |
 | I01 | 同上 | `MCP_HOST_ROW_SERVICE`（`:1281`） | 供給 | M1：`mcp.host-row@1`，可過橋；有宿主時 thread 只向宿主 `open` 一份綁定 | 宿主不收錯誤（它是提供者）。宿主橋不在 → 回 `Unavailable`；mcp 該列不連線 |
 | I01 | 同上 | `MCP_CREDENTIALS_SERVICE`（`:1286`） | 供給 | M1：`mcp.credentials@1`，憑證是型別化的祕密參照（C11）：`apply` 時以 handle 傳，明文不落地 | 宿主不收錯誤（它是提供者）。沒給憑證 → 回 `Unavailable`：寫了引用的列連不上（同今天）；消費者沒授權 → `Denied` 進稽核 |
-| I02 | `assembly-root.ts:87` | `MCP_SANDBOX_SERVICE`（`:1291`） | 供給 | M1：`mcp.sandbox-wrapper@1` | 宿主不收錯誤（它是提供者）。回 `Unavailable`：宣告了 sandbox 的列不連線（同今天） |
+| I02 | `assembly-root.ts:83` | `MCP_SANDBOX_SERVICE`（`:1291`） | 供給 | M1：`mcp.sandbox-wrapper@1` | 宿主不收錯誤（它是提供者）。回 `Unavailable`：宣告了 sandbox 的列不連線（同今天） |
 | I02 | 同上 | `MCP_GUARD_SERVICE`（`:1293`） | 供給 | M1：`mcp.guard-wrapper@1` | 宿主不收錯誤（它是提供者）。回 `Unavailable`：stdio 照舊直接起（同今天「缺席或包不了＝照舊」） |
-| I03 | `assembly-root.ts:89` | `GIT_STARTER_SERVICE`（`:1302`） | 供給 | M1：`workspace-changes.git-starter@1`，工作區根由宿主給 | 宿主不收錯誤（它是提供者）。沒有工作區 → 回 `Unavailable`；`workspace-changes` 那列依 `requiredWhen`（第 7.1 節）判 |
+| I03 | `assembly-root.ts:85` | `GIT_STARTER_SERVICE`（`:1302`） | 供給 | M1：`workspace-changes.git-starter@1`，工作區根由宿主給 | 宿主不收錯誤（它是提供者）。沒有工作區 → 回 `Unavailable`；`workspace-changes` 那列依 `requiredWhen`（第 7.1 節）判 |
 | I03 | 同上 | `WORKSPACE_CHANGES_SERVICE`（讀，`:1477`） | **讀** | M2：宿主拿 `workspace-changes.read@1` 的 handle，政策表授權宿主 | `Unavailable`（那列沒掛）→ 宿主不帶 `workspaceChanges`，功能不出現（同今天 `undefined`）；`Expired` 重取；`ContractMismatch`→ 那個功能 fail-closed |
-| I04 | `assembly-root.ts:97` | `CONTAINED_FILESYSTEM`（`:1303`，傳成 `fsContainment`） | 供給（常數） | M5：「有沒有圍堵」是宿主的事實，介面 `fs.containment@1` 由**底座**的 manifest 宣告（`fs` 是底座服務，第 4.2 節）；常數由 codegen 出，宿主不 import 插件 | 宿主不收錯誤（它供給的是一個事實，不是呼叫）。沒有圍堵時不供給，`sandbox-policy` 看到 `Option` handle 為空而只貢獻那句不宣稱圍堵的政策（同今天） |
-| I05 | `assembly-root.ts:108` | `SandboxModeController`（類別，`:1206`） | 供給（類別） | M4：沙箱模式的狀態住進 `sandbox-policy` 自己，控制器由那一列逐 thread 建，宿主**不建控制器**。控制器的起始值（續接的日誌記的值，新會話是 `--sandbox`）經逐 thread 的宿主服務 `sandboxPolicy` 交過去，不走列設定：列設定是行程級的，serve 的起始值逐 thread 不同；組裝回來之後，宿主再照權限組合 `start` 回的值靜默切一次。續接值由宿主用底座 `@nexus/core` 的 `recordedSandboxMode` 折（`@nexus/session` 轉出的是同一個；M3 未實作）。有圍堵時，宿主讀寫這一格（fence、git、`toolMode`、權限組合起始值、委派上限、背景委派）一律經 `sandbox.mode@1`（`@nexus/fs` 的 `sandboxModeToken`，服務名 `sandboxMode`）；沒有圍堵時沒有這一格，`toolMode` 照起始值 | 宿主對 `sandbox.mode@1` 是**呼叫端**，逐次取、不留 handle。有圍堵（這條 thread 有可寫根）時那一列必掛：沒掛，每次組裝都在建 fence 與組裝之前拋，重讀關掉它之後的每條新 thread 也是。掛了而取不到模式：組裝拒絕（啟動試組 `kernelRowsPending` 時放行）；fence、git 與背景委派逐次取，取不到就拋（**fail-closed**），不放行。沒有圍堵時不拍快照，委派照跑 |
+| I04 | `assembly-root.ts:93` | `CONTAINED_FILESYSTEM`（`:1303`，傳成 `fsContainment`） | 供給（常數） | M5：「有沒有圍堵」是宿主的事實，介面 `fs.containment@1` 由**底座**的 manifest 宣告（`fs` 是底座服務，第 4.2 節）；常數由 codegen 出，宿主不 import 插件 | 宿主不收錯誤（它供給的是一個事實，不是呼叫）。沒有圍堵時不供給，`sandbox-policy` 看到 `Option` handle 為空而只貢獻那句不宣稱圍堵的政策（同今天） |
+| I05 | `assembly-root.ts:104` | `SandboxModeController`（類別，`:1206`） | 供給（類別） | M4：沙箱模式的狀態住進 `sandbox-policy` 自己，控制器由那一列逐 thread 建，宿主**不建控制器**。控制器的起始值（續接的日誌記的值，新會話是 `--sandbox`）經逐 thread 的宿主服務 `sandboxPolicy` 交過去，不走列設定：列設定是行程級的，serve 的起始值逐 thread 不同；組裝回來之後，宿主再照權限組合 `start` 回的值靜默切一次。續接值由宿主用底座 `@nexus/core` 的 `recordedSandboxMode` 折（`@nexus/session` 轉出的是同一個；M3 未實作）。有圍堵時，宿主讀寫這一格（fence、git、`toolMode`、權限組合起始值、委派上限、背景委派）一律經 `sandbox.mode@1`（`@nexus/fs` 的 `sandboxModeToken`，服務名 `sandboxMode`）；沒有圍堵時沒有這一格，`toolMode` 照起始值 | 宿主對 `sandbox.mode@1` 是**呼叫端**，逐次取、不留 handle。有圍堵（這條 thread 有可寫根）時那一列必掛：沒掛，每次組裝都在建 fence 與組裝之前拋，重讀關掉它之後的每條新 thread 也是。掛了而取不到模式：組裝拒絕（啟動試組 `kernelRowsPending` 時放行）；fence、git 與背景委派逐次取，取不到就拋（**fail-closed**），不放行。沒有圍堵時不拍快照，委派照跑 |
 | I06 | `cli.ts:41` | `createCommandExecutor`（`:789`） | 函式 | M5：命令執行併進底座（T6），宿主 import 底座套件的子路徑 `@nexus/commands/executor`；底座不是插件，不違反 P4 | 底座套件，不會 `Unavailable`；命令定義來自登記處 |
 | I07 | `cli.ts:70` | `PLAN_COMMAND_NAME`（`:438`、`:1388`） | 常數 | M4：續接時的「計劃模式還開著」那句提示（`RESUMED_PLAN_MODE_NOTICE`，`:438`）是 plan-mode 專屬文字，移進 plan-mode 插件，由它訂閱續接事件發出；宿主只印通用的通知事件，不知道命令叫 `plan` | 不適用 |
 | I07 | 同上 | `recordedPlanMode`（`:1389`） | 日誌折疊 | M3：plan-mode 宣告 `mode` 狀態（事件 `plan/mode`，取最後一筆）；續接提示由插件自己看這份狀態發 | 不適用（宿主不再讀）；插件被關時沒有狀態，也不發提示（同今天 `commands.find(...) !== undefined` 那一條） |
@@ -337,7 +337,7 @@
 
 ### 7.2 `STARTUP_READ_PLUGINS` 與表檔頭三處條件
 
-**`STARTUP_READ_PLUGINS`**（`plugin-row-classes.ts:82`，手寫 26 顆 `NexusPlugin` 物件，由測試釘成等於表上 `startup-read` 的列）：
+**`STARTUP_READ_PLUGINS`**（`plugin-row-classes.ts:79`，手寫 26 顆 `NexusPlugin` 物件，由測試釘成等於表上 `startup-read` 的列）：
 
 **拿掉**。分類只從表來，分類函式 `classOfRow(id, pluginName)`（`:148`）改成 `classOfRow(id)`，查表即得。它存在的原因是今天「列」由插件物件定義、分類要認物件；新契約下 26 列裡 25 列是底座設定（`#settings/*` 去掉 `live-model` 是 24 列，加 `session-persistence` 是 25 列），沒有插件物件可認；剩下的 `live-model` 變成插件之後，分類照樣查表，不認物件。那條「手寫名單等於表」的測試一併刪，不需要。
 
