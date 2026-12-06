@@ -250,7 +250,6 @@ class Gate(unittest.TestCase):
                 self.assertIn(job, required)
 
     def test_judges_these_jobs_by_their_result(self) -> None:
-        """這幾個 job 不走上面那條迴圈：結果經 env 交給判斷段，並被要求 success 或 skipped。"""
         for job, key in (
             ('sandbox-spawner', 'SANDBOX_SPAWNER'),
             ('sandbox-spawner-arm64', 'SANDBOX_SPAWNER_ARM64'),
@@ -560,15 +559,11 @@ class NonCodeTestInputs(unittest.TestCase):
     """不是 .ts 的測試輸入：只改它的 commit 在全跑那一層要觸發掃描，拿掉對到它的那一條規則，讀它的測試就靜靜不跑。"""
 
     PATHS = (
-        # 會話日誌夾具（#1529），靠 SCAN_RES。
         'apps/harness/src/fixtures/session-format/v14/cli.jsonl',
-        # 重放快照的場景（#1556），靠 SCAN_RES。
         'apps/harness/src/snapshot/scenarios/plain-reply/snapshot/session.v52.jsonl',
         'apps/harness/src/snapshot/scenarios/plain-reply/recorded.json',
         'apps/harness/src/snapshot/scenarios/approval-resume/patch.yml',
-        # 持久化型別圖（#1856），靠 TS_RE。
         'docs/persistence-schema.json',
-        # 確認紀錄（#1856 ⓪b-2）。
         'docs/persistence-changes/README.md',
         'docs/persistence-changes/2026-10-23-initial.schema.json',
     )

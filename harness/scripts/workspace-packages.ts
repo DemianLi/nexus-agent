@@ -19,7 +19,6 @@ import { fileURLToPath } from 'node:url';
 
 export const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
-/** `yaml` 是 harness/apps/harness 的相依，不在根 `node_modules`：從 harness 的位置解，用到才載。 */
 export function parseYaml(text: string): unknown {
   const yaml = createRequire(join(ROOT, 'harness/apps/harness/package.json'))('yaml') as {
     parse: (text: string) => unknown;

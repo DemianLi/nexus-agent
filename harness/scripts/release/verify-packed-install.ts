@@ -495,7 +495,6 @@ export async function verifyPackedInstall(
     if (top === undefined) return ['tarball 解開是空的'];
     const root = join(extract, top);
     const env = cleanEnv(home);
-    /** 跑一支 node。沒覆蓋的沿用安裝樹外的 `work`、乾淨的 `env` 與一分鐘。 */
     const runNode = (
       args: string[],
       overrides: { cwd?: string; env?: NodeJS.ProcessEnv; timeout?: number } = {},

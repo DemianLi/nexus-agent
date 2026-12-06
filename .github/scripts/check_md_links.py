@@ -96,7 +96,6 @@ def _unquote(line: str) -> str:
 
 
 def _prose_lines(source: str) -> Iterator[tuple[int, str, str]]:
-    """fence 與 HTML 註解以外的每一行：（行號、原文、去掉引言符號的內容）。"""
     fence: str | None = None
     comment = False
     for number, line in enumerate(source.splitlines(), start=1):

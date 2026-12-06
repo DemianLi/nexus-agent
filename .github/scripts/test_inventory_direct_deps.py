@@ -18,7 +18,6 @@ def named(data: dict, name: str) -> dict:
     return next(e for e in data['entries'] if e['name'] == name)
 
 
-# (案例, 只改壞一格, 要出現的訊息)
 SPOILED = (
     ('查到卻沒有 owner', lambda d: d['entries'][0].update(owner=None), '標「查到」但沒有 owner'),
     ('查到卻沒有 owner_source', lambda d: d['entries'][0].update(owner_source=''), '標「查到」但沒有 owner 或 owner_source'),

@@ -1,5 +1,3 @@
-"""測試共用的暫存檔案樹與暫存 git repo。"""
-
 from __future__ import annotations
 
 import subprocess
@@ -23,7 +21,6 @@ def git(root: Path, *args: str) -> str:
 
 
 def commit(root: Path, files: dict[str, str | None], message: str = 'c') -> str:
-    """值是 `None` 的檔用 `git rm` 刪掉。"""
     for path, text in files.items():
         if text is None:
             git(root, 'rm', '-q', path)
