@@ -679,6 +679,11 @@ async function boot(options: LeafTreeOptions = {}): Promise<Booted> {
     methods: kernel.methods(),
   });
   holder.client = client;
+  await until(
+    '葉子握手成功',
+    () => composition.log().includes('葉子握手成功'),
+    () => composition.log(),
+  );
   const dir = mkdtempSync(join(tmpdir(), 'nexus-kernel-roster-'));
   dirs.push(dir);
   chmodSync(dir, 0o700);
