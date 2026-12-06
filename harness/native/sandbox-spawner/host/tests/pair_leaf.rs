@@ -361,7 +361,6 @@ fn 驗過之後組合行程關連線_葉子的呼叫收成對方不在_不重連
 }
 
 /// 組合行程收下連線的那一步就拒絕（手上是別人的 pid），不停地走 `step`；node 這一端 `connect` 當下就寫 `hello`。
-/// 每一條都要寫得進去、讀得到 `rejected`。
 #[test]
 #[ignore = "要 node 與裝好的相依；CI 另跑一步帶 --ignored"]
 fn 收下就拒絕_葉子不讀就寫_hello_每一條都讀得到_rejected() {

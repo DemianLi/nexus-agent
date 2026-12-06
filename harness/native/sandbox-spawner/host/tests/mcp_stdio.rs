@@ -145,7 +145,6 @@ fn 設定_形狀與憑證值的檢查() {
         missing.contains("NOT_THERE") && missing.contains("不在 connection.env"),
         "{missing}"
     );
-    // 憑證值的門檻：不到 8 個字元、含 NUL、修完是空的都拒；沒標成憑證的短值不管。
     for (value, want) in [
         ("short", "不到 8"),
         ("a\0bcdefghij", "NUL"),
@@ -624,7 +623,6 @@ mod bridge {
         }
     }
 
-    /// 卡死（讀 stdin、不回）的 server：呼叫逾時之後探一次活，探活也逾時就判卡死，收掉子行程、重起，之後的呼叫在新的一代成功。
     #[test]
     fn 卡死的_server_呼叫逾時後被探出來_收掉並重起() {
         let pid_file = pid_file("stall");

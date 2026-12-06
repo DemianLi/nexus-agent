@@ -666,7 +666,6 @@ fn start_an_internal_shutdown(thread: &str) -> (Harness, PathBuf) {
 }
 
 /// 內部觸發的停機之後，操作的人第一次送停止訊號：不當場 SIGKILL，照梯度走，對話行程在 EOF 時自己結束；結束碼還是內部記的 4。
-/// 只按一次，不該把一個正在停的行程少掉拆除梯度。
 #[test]
 fn the_first_stop_signal_after_an_internal_shutdown_runs_the_ladder() {
     let (mut h, a) = start_an_internal_shutdown("a");
@@ -3892,7 +3891,6 @@ fn a_leaf_ready_on_the_control_channel_does_not_bind() {
     assert_eq!(binds, 1, "{:?}", log(&leaf));
 }
 
-/// 一對在等前台回 `admission-stopped` 的那一段被第二次停止訊號當場殺掉：組合行程與葉子的稽核都是 `shutdown`，這條 thread 只回一次 `down(shutdown)`。
 #[test]
 fn a_second_stop_signal_before_the_front_answers_collects_a_pair_as_shutdown() {
     let mut h = Harness::start(Options {
@@ -4050,7 +4048,6 @@ fn assert_start_timed_out(h: &Harness, serial: u32, with_leaf: bool) {
     }
 }
 
-/// 葉子一直不在橋上登記：過了 `--start-timeout-ms` 整對被收，前台拿到一則 `down(stalled)`；名額讓出來，下一條 thread 起得來。
 #[test]
 fn a_leaf_that_never_registers_is_collected_at_the_start_deadline() {
     let mut h = Harness::start(Options {
@@ -4339,7 +4336,6 @@ fn shutdown_collects_a_refilled_leaf_that_never_registered() {
     );
 }
 
-/// 補起的葉子一直不登記：從補的那一刻起過了 `--start-timeout-ms` 整對被收，`down(stalled)` 一次；再要就起新的一對。
 #[test]
 fn a_refilled_leaf_that_never_registers_is_collected_at_the_start_deadline() {
     let mut h = Harness::start(Options {
@@ -4651,8 +4647,6 @@ fn an_unpaired_conversation_has_no_pair_in_the_audit() {
     assert!(!line.contains("pair"), "{line}");
 }
 
-// ---- 宿主死掉時掃它 session 裡的行程 ----
-//
 // 宿主是 `host/examples/stdio_host.rs`：用真的 `stdio::spawn` 起一個 MCP server（`sh` 腳本），腳本再起一個孫行程。
 // server 與孫行程各自成一組、都留在宿主的 session 裡。每支測試結尾對監督行程 SIGTERM 並等它結束：停機會再掃一次，
 // 不留 `sleep` 在測試機上（腳本的 `sleep` 只有 60 秒，是最後一道保險）。

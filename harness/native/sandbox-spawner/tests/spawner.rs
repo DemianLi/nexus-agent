@@ -38,7 +38,6 @@ fn probe() -> PathBuf {
     .clone()
 }
 
-/// 窄讀清單，加上探針所在的目錄。
 fn readable() -> Vec<Vec<u8>> {
     let mut roots: Vec<Vec<u8>> = ["/usr", "/bin", "/lib", "/lib64", "/etc", "/proc"]
         .iter()

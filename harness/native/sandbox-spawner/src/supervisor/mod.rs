@@ -4535,7 +4535,6 @@ mod tests {
         supervisor
     }
 
-    /// 第一次失敗沒有窗：`ensure` 照樣去起（這裡起不來，再記一次），前台收到 `down` 之後重送的那一次不被擋。
     #[test]
     fn the_first_failure_of_a_thread_opens_no_window() {
         let mut supervisor = unspawnable_with_front("tb-first", false);
