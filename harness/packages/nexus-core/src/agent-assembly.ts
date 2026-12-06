@@ -136,7 +136,6 @@ const OUTSIDE_DEFAULTS: ReadonlySet<string> = new Set([
  * 渲染那半之後沒有別的系統提示或工具清單 cell，記憶仍是最後一塊（`memory-prompt-order.test.ts` 釘位置）。
  * 讀檔那半被同名的 custom 蓋掉時（`mergeMiddlewareStack` 的規則）渲染那半不加：整顆被換掉就是整顆。
  *
- * @param merged - {@link mergeMiddlewareStack} 的結果。
  * @returns 渲染那半插好的新陣列；讀檔那半不在 `merged` 裡就原樣回。
  */
 function withMemoryPromptBeforeSnapshot(

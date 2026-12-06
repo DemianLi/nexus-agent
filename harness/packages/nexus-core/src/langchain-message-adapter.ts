@@ -223,7 +223,6 @@ export function newlyTruncatedArgs(
  * 日誌上記過、交給基座之前就換上去的那些縮短在 `before` 裡本來就是短的，所以照樣生效。
  *
  * @param before - 交給基座之前的串（已套過記過的縮短）。
- * @param calls - {@link newlyTruncatedArgs} 的結果。
  * @returns 沒有要換的時候是 `sent` 本身；否則長度與順序與 `sent` 相同的新陣列。
  */
 export function restoreNewlyTruncatedArgs(
