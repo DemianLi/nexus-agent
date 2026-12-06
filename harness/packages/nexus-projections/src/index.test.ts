@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-
 import {
   foldTurn,
   initialTurnFold,
@@ -32,19 +30,5 @@ describe('@nexus/projections 的定義', () => {
     expect(definition.initialTurnFold).toBe(initialTurnFold);
     expect(definition.turnTransitions).toBe(turnTransitions);
     expect(definition.turnView).toBe(turnView);
-  });
-});
-
-describe('相依關係（#1421 Q2 (a)、PM 決策 3）', () => {
-  it('相依只有 SDK、cordis 與 core；core 放 peer，devDependencies 留 workspace 版本', () => {
-    const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
-      dependencies?: Record<string, string>;
-      peerDependencies: Record<string, string>;
-      devDependencies: Record<string, string>;
-    };
-    expect(Object.keys(pkg.dependencies ?? {})).toEqual([]);
-    const peers = ['@nexus/cordis', '@nexus/core', '@nexus/sdk'].sort();
-    expect(Object.keys(pkg.peerDependencies).sort()).toEqual(peers);
-    for (const name of peers) expect(pkg.devDependencies[name]).toBe('workspace:*');
   });
 });

@@ -21,6 +21,7 @@
   },
   "devDependencies": {
     "@nexus/approval-channel": "workspace:*",
+    "@nexus/core": "workspace:*",
     "@nexus/fs": "workspace:*",
     "@nexus/permission-presets": "workspace:*",
     "@nexus/sdk": "workspace:*",
@@ -37,7 +38,6 @@
   },
   "dependencies": {
     "@langchain/core": "^1.2.9",
-    "@nexus/core": "workspace:*",
     "langchain": "^1.5.10",
     "zod": "^4.6.7"
   },

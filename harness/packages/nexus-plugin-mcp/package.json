@@ -24,6 +24,7 @@
     "@modelcontextprotocol/sdk": "^1.32.0",
     "@modelcontextprotocol/server": "^2.3.1",
     "@nexus/approval-channel": "workspace:*",
+    "@nexus/core": "workspace:*",
     "@nexus/mcp-pool": "workspace:*",
     "@nexus/sdk": "workspace:*",
     "@nexus/subprocess": "workspace:*",
@@ -40,13 +41,13 @@
   "dependencies": {
     "@langchain/core": "^1.2.9",
     "@modelcontextprotocol/client": "^2.3.1",
-    "@nexus/core": "workspace:*",
     "langchain": "^1.5.10",
     "zod": "^4.6.7"
   },
   "peerDependencies": {
     "@nexus/approval-channel": "workspace:*",
     "@nexus/cordis": "workspace:*",
+    "@nexus/core": "workspace:*",
     "@nexus/mcp-pool": "workspace:*",
     "@nexus/sdk": "workspace:*",
     "@nexus/subprocess": "workspace:*",

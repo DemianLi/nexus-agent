@@ -5,7 +5,9 @@
  * - `main`、`bin`、`imports` 與 `exports` 的每個入口都指 `./lib/…js`；唯二的例外是 `./package.json` 與 `./src/*`
  *   （後者只給 workspace 內的深路徑與型別用，裝出去的樹因為 `files` 沒有 `src/` 而不存在）；
  * - `files` 收 `lib`，不收 `src` 與 `.map`（`vendor/*` 照 dsh 豁免 `src`：dsh 的 vendor `files` 帶 `src`，`.map` 仍不收）；
- * - 每個 `lib/<路徑>.js` 都有對應的 `src/<路徑>.ts` 可編。
+ * - 每個 `lib/<路徑>.js` 都有對應的 `src/<路徑>.ts` 可編；
+ * - 相依的形狀（`collectDependencyViolations`）：宿主給的 `@nexus/core`、`@nexus/sdk`、`@nexus/cordis` 不進 `dependencies`
+ *   （安裝結果不能出現第二份），`@nexus/*` 的 peer 在 `devDependencies` 留 workspace 版本，定義套件沒有執行期相依。
  *
  * 跟 `gen-tsconfig-paths.ts --check` 一起接在 gate：新增套件忘了改成 `lib/`，或手滑把 `src/` 放進 `files`，合併前就紅。
  *
@@ -108,8 +110,53 @@ export function collectManifestViolations(
   return violations;
 }
 
+/** 宿主給的套件：進 `dependencies` 會讓安裝結果出現第二份（`instanceof`、token 比對都會斷）。`@nexus/sdk` 自己依賴 cordis，不在此限。 */
+const HOST_PROVIDED = ['@nexus/core', '@nexus/sdk', '@nexus/cordis'] as const;
+
+/** 定義套件：只有型別、常數與契約，`dependencies` 必須是空的。 */
+const NO_RUNTIME_DEPENDENCIES = new Set(
+  ['approval-channel', 'commands', 'feedback', 'fs', 'goal', 'permission-presets']
+    .concat(['projections', 'session', 'skills', 'subprocess', 'system-prompt', 'tool-result'])
+    .map((name) => `@nexus/${name}`),
+);
+
+/**
+ * @param packages - 要檢的套件，省略即 repo 裡全部。
+ * @returns 違規清單；空代表全部合格。
+ */
+export function collectDependencyViolations(
+  packages: readonly WorkspacePackage[] = workspacePackages(),
+): ManifestViolation[] {
+  const violations: ManifestViolation[] = [];
+  for (const { dir, name, manifest } of packages) {
+    if (!dir.startsWith('harness/packages/')) continue;
+    const section = (key: string): Record<string, string> =>
+      (manifest[key] ?? {}) as Record<string, string>;
+    const [dependencies, peers, dev] = [
+      section('dependencies'),
+      section('peerDependencies'),
+      section('devDependencies'),
+    ];
+    const fail = (message: string): number => violations.push({ dir, message });
+    for (const host of HOST_PROVIDED) {
+      const own = host === name || (host === '@nexus/cordis' && name === '@nexus/sdk');
+      if (host in dependencies && !own)
+        fail(`${host} 在 dependencies：宿主給的套件放 peerDependencies`);
+    }
+    for (const peer of Object.keys(peers).filter(
+      (key) => key.startsWith('@nexus/') && key !== '@nexus/cordis',
+    )) {
+      if (dev[peer] !== 'workspace:*') fail(`peer ${peer} 在 devDependencies 要留 workspace:*`);
+    }
+    if (NO_RUNTIME_DEPENDENCIES.has(name) && Object.keys(dependencies).length > 0) {
+      fail('定義套件不帶執行期相依，dependencies 要空');
+    }
+  }
+  return violations;
+}
+
 if (process.argv[1] !== undefined && import.meta.filename === resolve(process.argv[1])) {
-  const violations = collectManifestViolations();
+  const violations = [...collectManifestViolations(), ...collectDependencyViolations()];
   for (const violation of violations) {
     console.error(`verify-lib-manifests：${violation.dir}/package.json ${violation.message}`);
   }

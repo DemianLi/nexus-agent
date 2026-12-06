@@ -537,23 +537,9 @@ describe('apply', () => {
 });
 
 describe('相依關係', () => {
-  it('src 不 import @nexus/core；沒有 default 匯出；相依只有 SDK、cordis、@nexus/commands、@nexus/feedback、@nexus/session', async () => {
+  it('src 不 import @nexus/core；沒有 default 匯出', async () => {
     const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8');
     expect(read('./index.ts')).not.toMatch(/from '@nexus\/core'/u);
     expect('default' in feedback).toBe(false);
-    const pkg = JSON.parse(read('../package.json')) as {
-      dependencies?: Record<string, string>;
-      peerDependencies: Record<string, string>;
-    };
-    expect(Object.keys(pkg.dependencies ?? {})).toEqual(['zod']);
-    expect(Object.keys(pkg.peerDependencies).sort()).toEqual(
-      [
-        '@nexus/commands',
-        '@nexus/cordis',
-        '@nexus/feedback',
-        '@nexus/sdk',
-        '@nexus/session',
-      ].sort(),
-    );
   });
 });
