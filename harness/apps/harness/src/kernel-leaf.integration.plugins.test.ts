@@ -38,8 +38,10 @@ import {
 import type { ConversationState, Event, ToolEntry } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { createCordisRoot } from './cordis-root.js';
-import type { CordisRoot, CordisRootOptions, NexusAssembly } from './cordis-root.js';
+import { createLeafRoot } from './leaf-root.js';
+import type { NexusAssembly } from './cordis-root.js';
+import type { LeafRoot } from './leaf-root.js';
+import type { LeafTreeOptions } from './leaf-tree.js';
 import { foldTurn, shippedPlugins, withScriptedModel } from './fixtures.js';
 import { BIN, Composition, until } from './kernel-composition-testkit.js';
 import { denials, EVENTS_ID, EVENTS_TOOL, EVENTS_VETO, trail } from './kernel-events.fixture.js';
@@ -621,7 +623,7 @@ describe.skipIf(BIN === undefined)(
 
 interface Booted {
   readonly composition: Composition;
-  readonly root: CordisRoot;
+  readonly root: LeafRoot;
   readonly client: PairClient;
   readonly logs: string[];
   list(
@@ -655,10 +657,9 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-async function boot(options: CordisRootOptions = {}): Promise<Booted> {
+async function boot(options: LeafTreeOptions = {}): Promise<Booted> {
   const composition = await Composition.start(kernelTreeDocument());
-  const root = createCordisRoot(options);
-  root.tree.hostKernel();
+  const root = createLeafRoot(options);
   const logs: string[] = [];
   const holder: { client?: PairClient } = {};
   const kernel = createKernelLeaf(
@@ -678,6 +679,11 @@ async function boot(options: CordisRootOptions = {}): Promise<Booted> {
     methods: kernel.methods(),
   });
   holder.client = client;
+  await until(
+    '葉子握手成功',
+    () => composition.log().includes('葉子握手成功'),
+    () => composition.log(),
+  );
   const dir = mkdtempSync(join(tmpdir(), 'nexus-kernel-roster-'));
   dirs.push(dir);
   chmodSync(dir, 0o700);
@@ -963,8 +969,7 @@ describe.skipIf(BIN === undefined)(
       );
       const sessions = new SessionRegistry(threadId);
       const attachment = built.attachSessions(sessions);
-      const tree = await one.root.tree.context();
-      const looked = (tree.get('fs') as FsLookupService).forCall({
+      const looked = (one.root.tree.hostService('fs') as FsLookupService).forCall({
         configurable: { thread_id: threadId, checkpoint_ns: 'tools:a' },
       });
       return {

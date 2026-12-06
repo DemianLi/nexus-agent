@@ -23,8 +23,8 @@ import {
 } from './kernel-tree.js';
 import { loadPluginNamespaces, pluginPackages, v2Packages } from './switch-gate.js';
 import { repositoryRoot } from './repository-root.js';
-import { isFunctionPluginModule } from './plugin-tree.js';
-import type { PluginTree } from './plugin-tree.js';
+import { isFunctionPluginModule } from './plugin-host.js';
+import type { LeafTree } from './leaf-tree.js';
 
 const ROOT = repositoryRoot();
 const HARNESS = resolve(ROOT, 'harness');
@@ -417,7 +417,7 @@ async function probeLeaf(): Promise<{
       failKernelRow: () => undefined,
     },
     { get: (target, key) => (key in target ? Reflect.get(target, key) : () => () => undefined) },
-  ) as unknown as PluginTree;
+  ) as unknown as LeafTree;
   const leaf = createKernelLeaf(
     tree,
     (body) => {

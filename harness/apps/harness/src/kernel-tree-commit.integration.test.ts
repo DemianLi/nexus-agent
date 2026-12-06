@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { PairClient } from '@nexus/host-bridge';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { createCordisRoot } from './cordis-root.js';
-import type { CordisRoot } from './cordis-root.js';
+import { createLeafRoot } from './leaf-root.js';
+import type { LeafRoot } from './leaf-root.js';
 import { BIN, Composition } from './kernel-composition-testkit.js';
 import { createKernelLeaf } from './kernel-leaf-host.js';
 import type { AnyLeafPlugin, LeafReportBody } from './kernel-leaf.js';
@@ -23,7 +23,7 @@ const V2_MODULE = import.meta.resolve('./kernel-v2.fixture.ts');
 const V2_HOST_MODULE = import.meta.resolve('./kernel-v2-host.fixture.ts');
 
 interface Joined {
-  readonly root: CordisRoot;
+  readonly root: LeafRoot;
   readonly client: PairClient;
   readonly events: string[];
   readonly calls: unknown[];
@@ -53,8 +53,7 @@ describe.skipIf(BIN === undefined)(
     }> {
       const one = await Composition.start(kernelTreeDocument());
       compositions.push(one);
-      const root = createCordisRoot();
-      root.tree.hostKernel();
+      const root = createLeafRoot();
       const events: string[] = [];
       const calls: unknown[] = [];
       const observed: Record<string, AnyLeafPlugin> = {
@@ -117,8 +116,6 @@ describe.skipIf(BIN === undefined)(
       expect(result.dropped).toEqual([]);
       expect(leaf.root.tree.kernelTools(V2_FIXTURE_ID)).toEqual([V2_FIXTURE_TOOL]);
       expect(leaf.events).toEqual(['apply:？']);
-      const context = await leaf.root.tree.context();
-      expect(() => context.loader.resolve(`include:${V2_FIXTURE_ID}`)).toThrow();
     });
 
     it('改設定：先掛新的、再收舊的，換掉之後工具還在、那一列仍然起著', async () => {

@@ -1,10 +1,10 @@
 import type { Context } from '@nexus/cordis';
 import { describe, expect, it } from 'vitest';
 
-import { ContractError } from './contract.js';
+import { ContractError } from './contract-error.js';
 import { boot } from './fixtures/boot.js';
 import { createRegistryProvider, widgetsToken } from './fixtures/registry.js';
-import { FIBER_STATE, fiberOf } from './conformance.js';
+import { FIBER_STATE, fiberOf } from './fiber.js';
 import { injectOf, need, service } from './token.js';
 
 function consumer(range?: string) {

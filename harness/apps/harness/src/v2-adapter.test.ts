@@ -2,15 +2,8 @@ import { Context } from '@nexus/cordis';
 import type { Message } from '@nexus/cordis';
 import Loader from '@nexus/cordis-plugin-loader';
 import type { EntryOptions } from '@nexus/cordis-plugin-loader';
-import {
-  ContractError,
-  ContractService,
-  defineManifest,
-  defineToken,
-  injectOf,
-  need,
-  service,
-} from '@nexus/sdk';
+import { ContractError, defineManifest, defineToken, injectOf, need, service } from '@nexus/sdk';
+import { ContractService } from '@nexus/sdk/contract';
 import { toolsToken as realToolsToken } from '@nexus/tools';
 import { v2WidgetManifest, v2WidgetPlugin } from '@nexus/sdk/src/fixtures/v2-widget-plugin.js';
 import { defineHandle, defineManifestV2, definePluginV2, defineProvide } from '@nexus/sdk/v2';
@@ -20,7 +13,8 @@ import { z } from 'zod';
 
 import { mountDetached, PluginTree } from './plugin-tree.js';
 import { ECHO_TOOL_NAME } from './echo.fixture.js';
-import { adaptV2Module, installV2Adapter, isV2Module } from './v2-adapter.js';
+import { adaptV2Module, installV2Adapter } from './v2-adapter.js';
+import { isV2Module } from './v2-module.js';
 import type { V2EventHost } from './v2-adapter.js';
 import * as echoModule from '@nexus/plugin-echo';
 import { createEchoTool, echoConfigSchema } from '@nexus/plugin-echo';

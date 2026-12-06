@@ -1,15 +1,14 @@
 import type { Context } from '@nexus/cordis';
 import type * as Definition from '@nexus/plugin-system-prompt';
 import type { SystemPromptConfig } from '@nexus/plugin-system-prompt';
-import { ContractService } from '@nexus/sdk';
+import { ContractService } from '@nexus/sdk/contract';
 import { SYSTEM_PROMPT_VARIABLE_NAMES, systemPromptToken } from '@nexus/system-prompt';
 import type { PromptSection, SystemPrompt, SystemPromptAssembly } from '@nexus/system-prompt';
 
+import { isHostMountModule } from './host-mount.js';
+
 /** 載入到的 `@nexus/plugin-system-prompt` 命名空間。宿主不 import 插件的值，邏輯一律從這裡取。 */
 export type SystemPromptDefinition = typeof Definition;
-
-/** 與定義套件的 `hostMount` 同一個全域符號。 */
-const HOST_MOUNT = Symbol.for('nexus.host-mount.system-prompt');
 
 /** {@link createSystemPromptService} 的回傳：服務，與登記筆數（一致性套件的 `residue` 用）。 */
 export interface SystemPromptServiceHandle {
@@ -98,7 +97,7 @@ const adapted = new WeakSet<object>();
 
 export function asTreeModule(namespace: unknown): unknown {
   if (typeof namespace !== 'object' || namespace === null) return namespace;
-  if ((namespace as { hostMount?: unknown }).hostMount !== HOST_MOUNT) return namespace;
+  if (!isHostMountModule(namespace)) return namespace;
   let tree = treeModules.get(namespace);
   if (tree === undefined) {
     tree = treeModuleOf(namespace as SystemPromptDefinition);
