@@ -60,6 +60,8 @@ import {
   SessionReferenceError,
 } from '@nexus/wire';
 
+import { utf8Head, utf8Tail } from './utf8-truncate.js';
+
 /** 一條來源序列化後最多幾個位元組（沒有模型容量資訊時的預設）。 */
 export const DEFAULT_MAX_REFERENCE_BYTES = 65_536;
 
@@ -269,34 +271,6 @@ export function projectSessionConversation(events: readonly SessionEvent[]): Pro
   return conversation;
 }
 
-/** 從頭取不超過 `max` 個位元組的完整字元。 */
-function headOf(text: string, max: number): string {
-  let bytes = 0;
-  let end = 0;
-  for (const char of text) {
-    const size = byteLength(char);
-    if (bytes + size > max) break;
-    bytes += size;
-    end += char.length;
-  }
-  return text.slice(0, end);
-}
-
-/** 從尾取不超過 `max` 個位元組的完整字元。 */
-function tailOf(text: string, max: number): string {
-  let bytes = 0;
-  let start = text.length;
-  const chars = [...text];
-  for (let at = chars.length - 1; at >= 0; at -= 1) {
-    const char = chars[at]!;
-    const size = byteLength(char);
-    if (bytes + size > max) break;
-    bytes += size;
-    start -= char.length;
-  }
-  return text.slice(start);
-}
-
 /** 整段文字塞進 `maxOutputBytes`：頭尾各留一半（頭取 `ceil`、尾取 `floor`），中間換成標記。找不到能放下的回空字串。 */
 function truncateWithNotice(
   text: string,
@@ -308,8 +282,8 @@ function truncateWithNotice(
   let best = { text: '', omittedBytes: byteLength(text) };
   while (low <= high) {
     const retainedBytes = Math.floor((low + high) / 2);
-    const head = headOf(text, Math.ceil(retainedBytes / 2));
-    const tail = tailOf(text, Math.floor(retainedBytes / 2));
+    const head = utf8Head(text, Math.ceil(retainedBytes / 2));
+    const tail = utf8Tail(text, Math.floor(retainedBytes / 2));
     const omitted = byteLength(text) - byteLength(head) - byteLength(tail);
     const candidate = `${head}${tail}\n[… omitted ${omitted} UTF-8 bytes …]`;
     if (byteLength(candidate) <= maxOutputBytes) {
