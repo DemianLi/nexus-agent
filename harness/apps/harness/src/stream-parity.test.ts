@@ -1,10 +1,9 @@
 import { AIMessage, AIMessageChunk, HumanMessage } from '@langchain/core/messages';
-import { tool } from '@langchain/core/tools';
 import { createDeepAgent, StateBackend } from 'deepagents';
 import { describe, expect, it } from 'vitest';
-import { z } from 'zod';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
+import { recordingTool } from './fixtures.js';
 
 /**
  * 假模型的雙路徑對照——`invoke` 與 v3 typed stream 必須跑出同一件事。
@@ -17,21 +16,6 @@ import type { ScriptedTurn } from './scripted-model.js';
  * 開發計劃第 7 節決策 1 原本寫「假模型與基座的分歧在結構上斷言不出來」。這裡就是反例：
  * **同一份腳本走兩條基座路徑再比對**，不需要任何 API key 就斷言得出分歧。
  */
-
-/** 記下每次被呼叫時收到的文字，讓「工具真的跑了」可被斷言。 */
-function recordingTool(calls: string[]) {
-  return tool(
-    ({ text }: { text: string }) => {
-      calls.push(text);
-      return `已記下：${text}`;
-    },
-    {
-      name: 'take_note',
-      description: '把一段文字記下來。',
-      schema: z.object({ text: z.string().describe('要記下的內容') }),
-    },
-  );
-}
 
 /** 一次跑完的觀測結果，兩條路徑都收斂成這個形狀才比得下去。 */
 interface Observed {

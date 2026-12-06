@@ -25,24 +25,13 @@ import { createCliAgent } from './assembly-root.js';
 import { toAgentInvocation } from './messages.js';
 import { PERMISSION_COMMAND_NAME } from '@nexus/permission-presets';
 import type { ScriptedChatModel } from './scripted-model.js';
-import { shippedPlugins, withScriptedModel } from './fixtures.js';
+import { shippedPlugins, withScriptedModel, flatten } from './fixtures.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
 const shipped = await shippedPlugins();
 
 /** 這條命令不 steer；直接呼叫 handler 的測試補上這一格。 */
 const noSteer = (): void => undefined;
-
-/** 把一則訊息的 `content` 攤成可以搜尋的字串，同 `sandbox-policy.test.ts` 的理由。 */
-function flatten(content: unknown): string {
-  if (typeof content === 'string') return content;
-  if (Array.isArray(content)) return content.map(flatten).join('\n');
-  if (content !== null && typeof content === 'object') {
-    const text = (content as { text?: unknown }).text;
-    return typeof text === 'string' ? text : JSON.stringify(content);
-  }
-  return String(content);
-}
 
 /** 這一輪送進模型的 system prompt。 */
 function systemPrompt(model: ScriptedChatModel): string {

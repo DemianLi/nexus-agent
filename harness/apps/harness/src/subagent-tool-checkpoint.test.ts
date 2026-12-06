@@ -14,7 +14,7 @@ import { HumanMessage } from '@langchain/core/messages';
 import { tool } from '@langchain/core/tools';
 import { MemorySaver } from '@langchain/langgraph';
 import { attachSessionPersistence, MAX_PERSISTENCE_WINDOW_MS, SessionRegistry } from '@nexus/core';
-import type { PluginEntry, SessionEvent, SessionStore, StoredSession } from '@nexus/core';
+import type { PluginEntry } from '@nexus/core';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
@@ -22,6 +22,7 @@ import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
+import { memoryStore } from './fixtures.js';
 
 let dir: string;
 const { tempDir } = useTempDirs();
@@ -35,30 +36,6 @@ async function until(predicate: () => boolean, ms = 5000): Promise<void> {
     if (Date.now() - start > ms) throw new Error('等太久了');
     await new Promise((resolve) => setTimeout(resolve, 2));
   }
-}
-
-/** 後端的替身：記下每份日誌寫進來的事件。 */
-function memoryStore() {
-  const written = new Map<string, SessionEvent[]>();
-  const never = () => Promise.reject(new Error('協調器不該讀'));
-  const store: SessionStore = {
-    list: never,
-    open: never,
-    resume: never,
-    create(header): StoredSession {
-      const events: SessionEvent[] = [];
-      written.set(header.id, events);
-      return {
-        append: (batch) => {
-          events.push(...batch);
-          return Promise.resolve();
-        },
-        flush: () => Promise.resolve(),
-        close: () => Promise.resolve(),
-      };
-    },
-  };
-  return { store, written };
 }
 
 async function assemble(background: boolean) {
