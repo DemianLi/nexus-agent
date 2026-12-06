@@ -8,8 +8,6 @@
  * **退避縮成幾十毫秒**（`jitterRatio: 0`）：要真的等完退避才數得到重試，出廠值 6 次是 25 秒。
  */
 
-import { createServer } from 'node:http';
-import type { Server } from 'node:http';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createModelCallRecorder, retryModelCall, SessionLog } from '@nexus/core';
 import {
@@ -19,12 +17,13 @@ import {
   StreamIdleTimeoutError,
 } from './live-model.js';
 import { liveModelConfigSchema, streamRetryOptionsOf } from './settings/live-model.js';
+import { listenHttp } from './fake-openai.testkit.js';
 
 const RETRIES = 2;
 
 type Cell = 'http500' | 'head503' | 'head400' | 'http429' | 'http400';
 
-let server: Server;
+let server: Awaited<ReturnType<typeof listenHttp>>;
 let baseUrl: string;
 let hits = 0;
 let cell: Cell = 'http500';
@@ -37,7 +36,7 @@ beforeEach(async () => {
   retryAfter = undefined;
   savedKey = process.env[LIVE_API_KEY_ENV];
   process.env[LIVE_API_KEY_ENV] = 'fake-key-for-loopback';
-  server = createServer((request, response) => {
+  server = await listenHttp((request, response) => {
     hits += 1;
     request.resume();
     if (cell === 'http429' || cell === 'http400') {
@@ -61,16 +60,13 @@ beforeEach(async () => {
     );
     response.end('data: [DONE]\n\n');
   });
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-  const address = server.address();
-  if (address === null || typeof address === 'string') throw new Error('拿不到 loopback 埠');
-  baseUrl = `http://127.0.0.1:${address.port}/v1`;
+  baseUrl = server.baseUrl;
 });
 
 afterEach(async () => {
   if (savedKey === undefined) delete process.env[LIVE_API_KEY_ENV];
   else process.env[LIVE_API_KEY_ENV] = savedKey;
-  await new Promise<void>((done) => server.close(() => done()));
+  await server.close();
 });
 
 const policy = (

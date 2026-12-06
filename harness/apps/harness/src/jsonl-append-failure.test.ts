@@ -7,10 +7,9 @@
  * 斷言一律回頭讀**檔案**與**續接讀回的事件**：把手回報什麼不重要，下一個行程讀得回來才重要。
  */
 
-import { mkdir, mkdtemp, open, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, open, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   generationLogFilename,
@@ -25,15 +24,14 @@ import type { SessionEvent, StoredSession, StoredSessionHeader } from '@nexus/co
 import { openJsonlSessionStore } from './jsonl-session-store.js';
 import { LEGACY_TWO_FILE_FORMAT_VERSION } from './session-files.fixture.js';
 import type { LogFileHandle, OpenLogFile } from './jsonl-session-store.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 let dir: string;
 
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'nexus-append-failure-'));
-});
-
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
+  dir = temps.tempDir('nexus-append-failure-');
 });
 
 function header(id: string): StoredSessionHeader {

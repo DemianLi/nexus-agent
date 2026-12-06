@@ -374,31 +374,24 @@ describe('送出去的是什麼、寫了什麼', () => {
       await without.detach();
     });
 
-    it('跟隨主路由的那一顆用自己的：跟隨的沒交就沒有這個 key，不借預設那顆的', async () => {
+    it.each([
+      ['跟隨主路由的那一顆用自己的：跟隨的沒交就沒有這個 key，不借預設那顆的', 'off', undefined],
+      ['跟隨的那一顆交了就記它的', undefined, 'off'],
+    ])('%s', async (_title, own, followed) => {
       const followedModel = fakeTitleModel(() => stopReply());
+      const effort = (value?: string) => (value === undefined ? {} : { reasoningEffort: value });
       const t = attached(() => stopReply(), {
-        reasoningEffort: 'off',
-        follow: () => ({ model: followedModel.model, route: ROUTE }),
+        ...effort(own),
+        follow: () => ({ model: followedModel.model, route: ROUTE, ...effort(followed) }),
       });
       t.log.append('turn/start', { kind: 'message', text: FIRST });
       ensureFallbackTitle(t.log, LIMITS);
       t.log.append('model/start', { route: { model: 'other' } });
       await until(() => titleEvents(t.log.events).length === 2);
       expect(followedModel.calls).toHaveLength(1);
-      expect('reasoningEffort' in requestEvents(t.log.events)[0]!.data).toBe(false);
-      await t.detach();
-    });
-
-    it('跟隨的那一顆交了就記它的', async () => {
-      const followedModel = fakeTitleModel(() => stopReply());
-      const t = attached(() => stopReply(), {
-        follow: () => ({ model: followedModel.model, route: ROUTE, reasoningEffort: 'off' }),
-      });
-      t.log.append('turn/start', { kind: 'message', text: FIRST });
-      ensureFallbackTitle(t.log, LIMITS);
-      t.log.append('model/start', { route: { model: 'other' } });
-      await until(() => titleEvents(t.log.events).length === 2);
-      expect(requestEvents(t.log.events)[0]!.data.reasoningEffort).toBe('off');
+      const { data } = requestEvents(t.log.events)[0]!;
+      expect('reasoningEffort' in data).toBe(followed !== undefined);
+      expect(data.reasoningEffort).toBe(followed);
       await t.detach();
     });
   });

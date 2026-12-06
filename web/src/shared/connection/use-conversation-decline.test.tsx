@@ -1,8 +1,9 @@
-import type { Event, WireClient } from '@nexus/wire';
+import type { Event } from '@nexus/wire';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { useConversation } from '@/shared/connection/use-conversation';
+import { idleClient } from '@/test/idle-client';
 
 /**
  * 拒絕與取消一組 MCP 反問（[#1098](https://github.com/DemianLi/nexus-agent/issues/1098)）：送出的回覆形狀與留在本地的紀錄
@@ -33,22 +34,12 @@ function setup() {
       },
     }),
   ];
-  const client = {
-    openEvents: async () =>
-      (async function* stream() {
-        yield* events;
-        await new Promise<void>(() => {});
-      })(),
-    threadHistory: async () => ({
-      kind: 'ok',
-      result: { events: [], firstSeq: 0, throughSeq: 0, hasMore: false, legacy: false },
-    }),
-    slashList: async () => ({ kind: 'ok', commands: [] }),
+  const client = idleClient(events, {
     inputRespond: async (_threadId: string, params: unknown) => {
       responded.push(params);
       return { type: 'success', id: 1, result: {} };
     },
-  } as unknown as WireClient;
+  });
   return { client, responded };
 }
 

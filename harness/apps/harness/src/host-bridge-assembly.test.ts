@@ -5,9 +5,6 @@
  * **零憑證、零外部連線**：假模型，不連任何宿主。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { join } from 'node:path';
-
 import type { PluginEntry } from '@nexus/core';
 import {
   HOST_BRIDGE_SERVICE,
@@ -17,17 +14,15 @@ import {
 } from '@nexus/host-bridge';
 import { McpConnectionPool } from '@nexus/mcp-pool';
 import { MCP_HOST_ROW_SERVICE, MCP_POOL_SERVICE } from '@nexus/plugin-mcp';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { createCliAgent } from './assembly-root.js';
 import { shippedPlugins } from './fixtures.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const shipped = await shippedPlugins();
-const roots: string[] = [];
-
-afterEach(async () => {
-  await Promise.all(roots.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
-});
 
 /** `apply` 當下把門面抄下來（host 服務插件排在最前面）。 */
 function probe(): { entry: PluginEntry; seen: { bridge?: HostBridge } } {
@@ -46,8 +41,7 @@ function probe(): { entry: PluginEntry; seen: { bridge?: HostBridge } } {
 }
 
 async function assemble(hostBridge?: HostBridge) {
-  const root = await mkdtemp(join('/var/tmp', 'nexus-host-bridge-assembly-'));
-  roots.push(root);
+  const root = temps.tempDir('nexus-host-bridge-assembly-', { base: '/var/tmp' });
   const { entry, seen } = probe();
   const built = await createCliAgent(
     { live: false, workspace: root },
@@ -76,8 +70,7 @@ describe('組裝點的 hostBridge', () => {
 
 /** MCP 兩個連線服務在這一次組裝裡掛了哪幾個（`apply` 當下讀）。 */
 async function mcpServices(session: { hostBridge?: HostBridge; mcpPool?: McpConnectionPool }) {
-  const root = await mkdtemp(join('/var/tmp', 'nexus-host-bridge-assembly-'));
-  roots.push(root);
+  const root = temps.tempDir('nexus-host-bridge-assembly-', { base: '/var/tmp' });
   const seen: { row?: unknown; pool?: unknown } = {};
   const entry: PluginEntry = {
     plugin: {

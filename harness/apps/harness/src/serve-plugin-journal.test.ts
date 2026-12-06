@@ -10,7 +10,6 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createCliAgent } from './assembly-root.js';
-import { foldTurn, serveClient } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { toAgentInvocation } from './messages.js';
 import { changePlugin } from './plugin-change.js';
@@ -32,6 +31,7 @@ import {
   FIXTURE_PATCH_DIR_PREFIX,
   PROCESS_MODEL_UNDER_TEST,
   startServeUnderTest,
+  sayOrError as say,
 } from './serve-under-test.fixture.js';
 import type { ServeUnderTest } from './serve-under-test.fixture.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
@@ -62,20 +62,6 @@ async function start(
   })) as ServeUnderTest;
   running = server;
   return server;
-}
-
-async function say(server: ServeUnderTest, thread: string): Promise<string | undefined> {
-  const client = await serveClient(server);
-  const events = await client.openEvents(thread).catch((error: unknown) => error as Error);
-  if (events instanceof Error) return events.message;
-  try {
-    const started = await client.runStart(thread, '說點什麼');
-    if (started.type === 'error') return started.message;
-    await foldTurn(events);
-    return undefined;
-  } finally {
-    await events.return?.(undefined);
-  }
 }
 
 function snapshot(dir: string): PluginSnapshot {

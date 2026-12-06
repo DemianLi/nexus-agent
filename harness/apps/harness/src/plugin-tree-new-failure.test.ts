@@ -7,8 +7,7 @@
  * 出貨清單上沒有會這樣壞的插件，所以只能用夾具。
  */
 
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { FIBER_STATE } from '@nexus/sdk';
@@ -27,8 +26,10 @@ import { pluginSnapshotPath } from './plugin-snapshot.js';
 import type { PluginSnapshot } from './plugin-snapshot.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
+const temps = useTempDirs();
+
 const roots: CordisRoot[] = [];
 let running: RunningServe | undefined;
 
@@ -36,7 +37,6 @@ afterEach(async () => {
   await running?.close();
   running = undefined;
   for (const root of roots.splice(0)) await root.dispose().catch(() => undefined);
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 const ECHO_MODULE = import.meta.resolve('@nexus/plugin-echo');
@@ -53,9 +53,7 @@ interface Probe {
 
 /** 暫存目錄裡一顆樹上的函式插件 `probe`：`Config` 收 `ok` 與可選的 `n`（讓宣告可以改），`ok` 不是 `true` 就在 `apply` 拋。 */
 function probe(): Probe {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-tree-new-failure-'));
-  temporary.push(dir);
-  chmodSync(dir, 0o700);
+  const dir = temps.tempDir('nexus-tree-new-failure-', { mode: 0o700 });
   counterSeed += 1;
   const counter = JSON.stringify(
     `__treeNewFailure1766_${String(Date.now())}_${String(counterSeed)}`,

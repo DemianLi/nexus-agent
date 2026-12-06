@@ -7,14 +7,13 @@
  * **零憑證、零外部連線**：模型是 `ScriptedChatModel`。
  */
 
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MemorySaver } from '@langchain/langgraph';
 import { TOOL_ABORTED, TOOL_TIMEOUT } from '@nexus/core';
 import type { SessionEvent } from '@nexus/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
 import { mcpRows, stdioConnection } from './mcp-rows.fixture.js';
@@ -22,6 +21,9 @@ import { CHANGELOG, SLOW_QUERY, SLOW_QUERY_MS, SLOW_REPORT_URI } from './mcp-fix
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const FIXTURE_SERVER = fileURLToPath(new URL('./mcp-fixture-server.ts', import.meta.url));
 const SLOW_TOOL = `mcp__docs__${SLOW_QUERY}`;
@@ -31,12 +33,8 @@ let dir: string;
 let slowLog: string;
 
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'nexus-mcp-cancel-'));
+  dir = temps.tempDir('nexus-mcp-cancel-');
   slowLog = join(dir, 'slow.log');
-});
-
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
 });
 
 /** 記號檔目前的每一行；還沒寫過就是空的。 */

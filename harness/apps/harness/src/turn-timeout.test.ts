@@ -43,7 +43,7 @@ import { startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
 import { liveModelConfigSchema } from './settings/live-model.js';
 import { ThreadPump } from './thread-pump.js';
-import { REAL_TURN_TIMERS, startTurnClock, unsettledToolNames } from './turn-clock.js';
+import { REAL_TURN_TIMERS, startTurnClock } from './turn-clock.js';
 import type { TurnClock, TurnTimers } from './turn-clock.js';
 import { createWireHandler } from './wire-handler.js';
 import type { AttachSessions } from './session-attach.js';
@@ -208,6 +208,22 @@ const forever = (count: number): ScriptedTurn[] =>
     content: '再查一次。',
     toolCalls: [{ name: 'slow_lookup', args: {} }],
   }));
+
+async function heldToolTurn(clock: TurnClock | undefined) {
+  let release!: () => void;
+  const probe: Probe = {
+    started: 0,
+    settled: 0,
+    sleepMs: 0,
+    hold: new Promise<void>((resolve) => (release = resolve)),
+  };
+  const run = await assemble(
+    [...forever(1), { content: 'B 收到。' }, { content: '多的。' }],
+    clock,
+    [toolsPlugin(probe)],
+  );
+  return { run, probe, release };
+}
 
 describe('root 那一輪到點（真 pump）', () => {
   /** 驗收 1；接線紅燈（驗收 11）：拿掉 `#runOnce` 起計時器的那一行，這一條要紅（沒有到點，劇本跑到遞迴上限）。 */
@@ -383,18 +399,7 @@ describe('root 那一輪到點（真 pump）', () => {
    * 不能因為停止改走 `#abortRun` 而變（#1831 審查 B1：第二次停止落在已經中止的那一輪上，`#abortRun` 直接回去，請求沒設回來）。
    */
   it('停止、送出、再停止（那一輪還在等工具落定）：排著的那一句停住；沒給時鐘也一樣', async () => {
-    let release!: () => void;
-    const probe: Probe = {
-      started: 0,
-      settled: 0,
-      sleepMs: 0,
-      hold: new Promise<void>((resolve) => (release = resolve)),
-    };
-    const run = await assemble(
-      [...forever(1), { content: 'B 收到。' }, { content: '多的。' }],
-      undefined,
-      [toolsPlugin(probe)],
-    );
+    const { run, probe, release } = await heldToolTurn(undefined);
     try {
       const first = run.pump.submit({ kind: 'message', text: 'A' });
       await until(() => probe.started === 1);
@@ -418,18 +423,8 @@ describe('root 那一輪到點（真 pump）', () => {
    */
   it('人停止、送出，那一輪的時鐘才到點：原因不改，排著的那一句照常跑', async () => {
     const timers = new ManualTimers();
-    let release!: () => void;
-    const probe: Probe = {
-      started: 0,
-      settled: 0,
-      sleepMs: 0,
-      hold: new Promise<void>((resolve) => (release = resolve)),
-    };
-    const run = await assemble(
-      [...forever(1), { content: 'B 收到。' }, { content: '多的。' }],
-      { timeoutMs: TIMEOUT_MS, graceMs: GRACE_MS, timers },
-      [toolsPlugin(probe)],
-    );
+    const clock = { timeoutMs: TIMEOUT_MS, graceMs: GRACE_MS, timers };
+    const { run, probe, release } = await heldToolTurn(clock);
     try {
       const first = run.pump.submit({ kind: 'message', text: 'A' });
       await until(() => probe.started === 1);
@@ -1189,18 +1184,5 @@ describe('turn-clock 本身', () => {
     expect(timers.delays()).toEqual([]);
     stop();
     expect(calls).toEqual(['expire']);
-  });
-
-  it('unsettledToolNames：只看最近一輪，落定的不算，依開的先後', () => {
-    const events = [
-      { type: 'turn/start', data: { kind: 'message', text: '舊' } },
-      { type: 'tool/call', data: { callId: 'old', name: 'old_tool', arguments: '{}' } },
-      { type: 'turn/start', data: { kind: 'message', text: '新' } },
-      { type: 'tool/call', data: { callId: 'a', name: 'first', arguments: '{}' } },
-      { type: 'tool/call', data: { callId: 'b', name: 'second', arguments: '{}' } },
-      { type: 'tool/result', data: { callId: 'a', isError: false } },
-      { type: 'tool/call', data: { callId: 'c', name: 'third', arguments: '{}' } },
-    ].map((event, seq) => ({ ...event, seq, time: seq })) as unknown as SessionEvent[];
-    expect(unsettledToolNames(events)).toEqual(['second', 'third']);
   });
 });

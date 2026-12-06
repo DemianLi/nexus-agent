@@ -17,8 +17,7 @@
  * **零憑證、零外部連線**：模型是腳本，工作區是暫存目錄，測試不碰真的 `~/.nexus-agent`。
  */
 
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { tool } from '@langchain/core/tools';
@@ -39,7 +38,7 @@ import {
   emptyConversation,
   reduceAll,
 } from '@nexus/wire';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { createCliAgent } from './assembly-root.js';
@@ -53,16 +52,14 @@ import {
 import type { ScriptedTurn } from './scripted-model.js';
 import { createWireHandler } from './wire-handler.js';
 import { watchSessionRelationships } from './session-relationships.testkit.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const shipped = await shippedPlugins();
 
 const BASE_URL = 'http://present.test';
 const THREAD_ID = 'present';
-
-const roots: string[] = [];
-afterEach(async () => {
-  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
-});
 
 /** 一個子代理的來源：委派那幾條要有人可以委派。 */
 const WORKER: PluginEntry = {
@@ -142,8 +139,7 @@ async function run(
   turns: readonly ScriptedTurn[],
   options: { workspace?: boolean; files?: Record<string, string>; extra?: PluginEntry[] } = {},
 ): Promise<Outcome> {
-  const root = await mkdtemp(join(tmpdir(), 'nexus-present-e2e-'));
-  roots.push(root);
+  const root = temps.tempDir('nexus-present-e2e-');
   for (const [name, content] of Object.entries(options.files ?? {})) {
     await writeFile(join(root, name), content);
   }

@@ -4,7 +4,7 @@ import type { ThreadFeedFrame } from '@nexus/wire';
 import { describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
-import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
+import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH, chain } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { composeAttachSessions } from './session-attach.js';
 import { ThreadFeed } from './thread-feed.js';
@@ -158,18 +158,6 @@ describe('全域下行的位元組上限', () => {
     expect(warned[0]).toContain('補送');
   });
 });
-
-/** 迭代造一條 `n` 層的陣列鏈。 */
-function chain(n: number): unknown[] {
-  const root: unknown[] = [];
-  let tail = root;
-  for (let level = 1; level < n; level++) {
-    const next: unknown[] = [];
-    tail.push(next);
-    tail = next;
-  }
-  return root;
-}
 
 describe('巢狀太深的 frame（偏離 D，#1560 N1384）', () => {
   it('廣播：兩萬層的活動，線不被收掉，副本被截斷，記一行不含內容', async () => {

@@ -6,22 +6,10 @@
  * 以及產品組裝上真的走到這條路。每一條都看磁碟，不只看回傳值。
  */
 
-import {
-  chmod,
-  link,
-  mkdir,
-  mkdtemp,
-  readFile,
-  readdir,
-  rm,
-  stat,
-  symlink,
-  writeFile,
-} from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { chmod, link, mkdir, readFile, readdir, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { FilesystemBackend } from 'deepagents';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { lockCountForTest } from './atomic-workspace-write.js';
 import type { AtomicWriteInternals } from './atomic-workspace-write.js';
@@ -30,6 +18,9 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import type { SandboxMode } from './contained-backend.js';
 import { shippedPlugins, withScriptedModel } from './fixtures.js';
 import { toAgentInvocation } from './messages.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const shipped = await shippedPlugins();
 
@@ -38,15 +29,11 @@ let root: string;
 let outside: string;
 
 beforeEach(async () => {
-  base = await mkdtemp(join(tmpdir(), 'nexus-atomic-'));
+  base = temps.tempDir('nexus-atomic-');
   root = join(base, 'root');
   outside = join(base, 'outside');
   await mkdir(root);
   await mkdir(outside);
-});
-
-afterEach(async () => {
-  await rm(base, { recursive: true, force: true });
 });
 
 /** 基座的 errno 句子帶主機路徑，我們的不帶（#2201）：其餘字句相同。 */

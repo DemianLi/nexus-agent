@@ -9,11 +9,9 @@
  * 要看得到截斷的夾具，前綴裡必須有一顆沒收尾的 `turn/start`：補結才算得出來、才會寫。
  */
 
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
   resumeClosingInterruptedTurn,
@@ -31,18 +29,17 @@ import {
 } from './jsonl-session-store.js';
 import type { LogFileHandle, OpenLogFile } from './jsonl-session-store.js';
 import { LEGACY_TWO_FILE_FORMAT_VERSION } from './session-files.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const ID = 'torn-thread';
 let dir: string;
 let warnings: string[];
 
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'nexus-torn-tail-'));
+  dir = temps.tempDir('nexus-torn-tail-');
   warnings = [];
-});
-
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
 });
 
 function header(): StoredSessionHeader {

@@ -1,5 +1,4 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -12,13 +11,14 @@ import type { KernelRow } from './kernel-tree.js';
 import { createShoutTool, V2_FIXTURE_ID, V2_FIXTURE_TOOL } from './kernel-v2.fixture.js';
 import { loadPluginConfig } from './plugin-config.js';
 import type { KernelSink } from './leaf-tree.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
+const temps = useTempDirs();
+
 const roots: (CordisRoot | LeafRoot)[] = [];
 
 afterEach(async () => {
   for (const root of roots.splice(0)) await root.dispose().catch(() => undefined);
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 const V2_MODULE = import.meta.resolve('./kernel-v2.fixture.ts');
@@ -43,9 +43,7 @@ function fixture(options: Options = {}): {
   sink: Sink;
   load: () => ReturnType<typeof loadPluginConfig>;
 } {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-kernel-rows-'));
-  temporary.push(dir);
-  chmodSync(dir, 0o700);
+  const dir = temps.tempDir('nexus-kernel-rows-', { mode: 0o700 });
   const shipped = join(dir, 'cordis.yml');
   writeFileSync(shipped, options.row ?? `- id: ${V2_FIXTURE_ID}\n  name: '${V2_MODULE}'\n`, {
     mode: 0o600,
@@ -97,8 +95,7 @@ describe('核心掛在葉子上的列（依清單上的 contract 欄）', () => 
   }, 60000);
 
   it('出口還沒接上：說清楚，不靜靜地吞掉', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'nexus-kernel-rows-'));
-    temporary.push(dir);
+    const dir = temps.tempDir('nexus-kernel-rows-');
     const bare = createLeafRoot();
     roots.push(bare);
     const shipped = join(dir, 'cordis.yml');
@@ -119,9 +116,7 @@ describe('核心掛在葉子上的列（依清單上的 contract 欄）', () => 
   }, 60000);
 
   it('停用的 v2 列不送；之前送過的，下一份清單就是空的（內核把它收掉）', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'nexus-kernel-rows-'));
-    temporary.push(dir);
-    chmodSync(dir, 0o700);
+    const dir = temps.tempDir('nexus-kernel-rows-', { mode: 0o700 });
     const shipped = join(dir, 'cordis.yml');
     writeFileSync(shipped, `- id: ${V2_FIXTURE_ID}\n  name: '${V2_MODULE}'\n`, { mode: 0o600 });
     chmodSync(shipped, 0o600);
@@ -138,9 +133,7 @@ describe('核心掛在葉子上的列（依清單上的 contract 欄）', () => 
   }, 60000);
 
   it('single 模式（Cordis 樹）：清單上的 v2 列經轉接層掛上 Loader，沒有被掉', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'nexus-kernel-rows-'));
-    temporary.push(dir);
-    chmodSync(dir, 0o700);
+    const dir = temps.tempDir('nexus-kernel-rows-', { mode: 0o700 });
     const shipped = join(dir, 'cordis.yml');
     writeFileSync(shipped, `- id: ${V2_FIXTURE_ID}\n  name: '${V2_MODULE}'\n`, { mode: 0o600 });
     chmodSync(shipped, 0o600);

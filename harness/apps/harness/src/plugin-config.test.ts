@@ -19,17 +19,14 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   realpathSync,
-  rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import {
   DEFAULT_REPEAT_REMINDER,
@@ -92,19 +89,13 @@ import {
   DEFAULT_THREAD_TITLE_MAX_TITLE_BYTES,
   DEFAULT_THREAD_TITLE_MAX_WORDS,
 } from './settings/thread-title.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
-
-afterEach(() => {
-  for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
-});
+const temps = useTempDirs();
 
 /** 一個只有自己動得了的臨時目錄。**不碰真的 `~/.nexus-agent`。** */
 function privateDirectory(): string {
-  const root = mkdtempSync(join(tmpdir(), 'nexus-plugin-config-'));
-  temporary.push(root);
-  chmodSync(root, 0o700);
-  return root;
+  return temps.tempDir('nexus-plugin-config-', { mode: 0o700 });
 }
 
 function writePrivate(root: string, name: string, content: string): string {

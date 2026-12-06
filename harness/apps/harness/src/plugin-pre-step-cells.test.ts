@@ -8,20 +8,20 @@
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 import { HumanMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
 import * as core from '@nexus/core';
 import type { PluginEntry } from '@nexus/core';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createCliAgent } from './assembly-root.js';
 import { shippedPlugins, withScriptedModel } from './fixtures.js';
 import { createHostToolsSlot, hostToolsEntry } from './host-tools.js';
 import { ScriptedChatModel } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 type Via = 'native' | 'hook';
 
@@ -88,11 +88,8 @@ const worker: PluginEntry = {
 
 let workspace: string;
 beforeEach(async () => {
-  workspace = await mkdtemp(join(tmpdir(), 'nexus-plugin-pre-step-cells-'));
+  workspace = temps.tempDir('nexus-plugin-pre-step-cells-');
   counts.clear();
-});
-afterEach(async () => {
-  await rm(workspace, { recursive: true, force: true });
 });
 
 /** 這一邊每一位的次數。 */

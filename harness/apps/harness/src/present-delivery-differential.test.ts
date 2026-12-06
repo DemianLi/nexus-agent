@@ -21,28 +21,25 @@
  * - 背景子代理叫 `present` → 交付寫進它自己那份（它自己編的圖，要確認也走得到 `tools/result` 的派發）。
  */
 
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { ToolMessage } from '@langchain/core/messages';
 import { createToolCallStepMiddleware, SessionRegistry } from '@nexus/core';
 import type { PluginEntry, SessionEvent } from '@nexus/core';
 import { PRESENT_TOOL_NAME } from '@nexus/plugin-present';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { createCliAgent } from './assembly-root.js';
 import { shippedPlugins, withScriptedModel } from './fixtures.js';
 import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const shipped = await shippedPlugins();
-
-const roots: string[] = [];
-afterEach(async () => {
-  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
-});
 
 const WORKER: PluginEntry = {
   plugin: {
@@ -129,8 +126,7 @@ async function run(
   turns: readonly ScriptedTurn[],
   options: { files?: readonly string[]; extra?: PluginEntry[]; background?: boolean } = {},
 ): Promise<Seen> {
-  const root = await mkdtemp(join(tmpdir(), 'nexus-present-diff-'));
-  roots.push(root);
+  const root = temps.tempDir('nexus-present-diff-');
   for (const name of options.files ?? ['report.md', 'notes.md']) {
     await writeFile(join(root, name), `# ${name}`);
   }

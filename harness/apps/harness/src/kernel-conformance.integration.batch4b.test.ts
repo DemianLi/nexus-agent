@@ -1,5 +1,4 @@
-import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { SessionLog, SessionRegistry } from '@nexus/core';
@@ -36,6 +35,9 @@ import { kernelTreeDocument } from './kernel-tree.js';
 import { loadPluginConfig } from './plugin-config.js';
 import { toolExec } from './kernel-conformance-hooks.testkit.js';
 import type { ScriptedTurn } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const GUARD = { timeout: 120_000 };
 const ROW = 'sandbox-policy';
@@ -109,7 +111,6 @@ describe.skipIf(BIN === undefined)(
 );
 
 const opened: Paired[] = [];
-const dirs: string[] = [];
 
 interface Booted {
   readonly composition: Composition;
@@ -127,13 +128,10 @@ afterEach(async () => {
     await one.root.dispose().catch(() => undefined);
     await one.composition.stop();
   }
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 function scratch(prefix: string): string {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
-  chmodSync(dir, 0o700);
-  dirs.push(dir);
+  const dir = realpathSync(temps.tempDir(prefix, { mode: 0o700 }));
   return dir;
 }
 

@@ -7,11 +7,10 @@
  * 「印得出來」有可能只是因為檔剛好沒壞。
  */
 
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { CLI_PROBE_FILE } from './assembly-root.js';
 import { USAGE, parseCliArgs, runCli } from './cli.js';
@@ -20,17 +19,12 @@ import { HARNESS_HOME_ENV } from './harness-home.js';
 import { USER_PATCH_FILENAME, renderConfigDump, serveShippedConfigPath } from './plugin-config.js';
 import { parseServeArgs, runServe } from './serve-run.js';
 import { silentIo } from './fixtures.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
-afterEach(() => {
-  for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
-});
+const temps = useTempDirs();
 
 function privateHome(): string {
-  const root = mkdtempSync(join(tmpdir(), 'nexus-dump-default-'));
-  temporary.push(root);
-  chmodSync(root, 0o700);
-  return root;
+  return temps.tempDir('nexus-dump-default-', { mode: 0o700 });
 }
 
 function writeHomePatch(home: string, content: string, mode: number): string {

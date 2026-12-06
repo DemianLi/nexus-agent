@@ -8,11 +8,7 @@
  * **以「假代理有沒有收到」為準**，不是「有沒有呼叫設定函式」。
  */
 
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
-import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
+import { chmodSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -23,6 +19,10 @@ import { LIVE_API_KEY_ENV } from './live-model.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import { bodyLog, silentIo } from './fixtures.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+import { listenHttp } from './fake-openai.testkit.js';
+
+const temps = useTempDirs();
 
 const PROXY_NAMES = [
   'http_proxy',
@@ -37,7 +37,7 @@ const PROXY_NAMES = [
 
 /** 假代理收到的請求（`方法 絕對形式目標`）。有東西就證明請求走了隧道。 */
 let seen: string[] = [];
-let proxy: Server;
+let proxy: Awaited<ReturnType<typeof listenHttp>>;
 let proxyUrl: string;
 
 const completion = JSON.stringify({
@@ -71,7 +71,7 @@ const completionStream = [
   .concat('data: [DONE]\n\n');
 
 beforeAll(async () => {
-  proxy = createServer((request, response) => {
+  proxy = await listenHttp((request, response) => {
     seen.push(`${request.method ?? ''} ${request.url ?? ''}`);
     const chunks: Buffer[] = [];
     request.on('data', (chunk: Buffer) => chunks.push(chunk));
@@ -83,27 +83,17 @@ beforeAll(async () => {
       response.end(streaming ? completionStream : completion);
     });
   });
-  proxy.on('connect', (request, socket) => {
+  proxy.server.on('connect', (request, socket) => {
     seen.push(`CONNECT ${request.url ?? ''}`);
     socket.end();
   });
-  const address = await new Promise<AddressInfo>((resolve) => {
-    proxy.listen(0, '127.0.0.1', () => {
-      resolve(proxy.address() as AddressInfo);
-    });
-  });
-  proxyUrl = `http://127.0.0.1:${String(address.port)}`;
+  proxyUrl = proxy.origin;
 });
 
 afterAll(async () => {
-  await new Promise<void>((resolve) => {
-    proxy.close(() => {
-      resolve();
-    });
-  });
+  await proxy.close();
 });
 
-const temporary: string[] = [];
 let running: RunningServe | undefined;
 
 afterEach(async () => {
@@ -111,7 +101,6 @@ afterEach(async () => {
   running = undefined;
   seen = [];
   vi.unstubAllEnvs();
-  for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
 /**
@@ -129,10 +118,7 @@ async function proxyIsRouting(): Promise<boolean> {
 }
 
 function privateDir(): string {
-  const root = mkdtempSync(join(tmpdir(), 'nexus-proxy-'));
-  temporary.push(root);
-  chmodSync(root, 0o700);
-  return root;
+  return temps.tempDir('nexus-proxy-', { mode: 0o700 });
 }
 
 /** 讓這條測試從空的代理環境開始；結束時 `vi.unstubAllEnvs` 還原這台機器原有的。 */
@@ -142,7 +128,7 @@ function cleanProxyEnv(): void {
 }
 
 function writePatch(dir: string, baseUrl: string): string {
-  const path = join(dir, `patch-${String(temporary.length)}.yml`);
+  const path = join(dir, `patch-${String(temps.dirCount())}.yml`);
   writeFileSync(
     path,
     [

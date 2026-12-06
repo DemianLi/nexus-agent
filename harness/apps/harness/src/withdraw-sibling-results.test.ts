@@ -24,6 +24,7 @@ import { createNexusAgent } from './agent-factory.js';
 import { PrunedMemorySaver } from './pruned-memory-saver.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
+import { namesOf } from './fixtures.js';
 
 type Loop = 'langgraph' | 'native';
 type Order = 'danger-first' | 'other-first';
@@ -135,18 +136,6 @@ async function assemble(
       files?: Record<string, unknown>;
     };
   return { pump, log, state, ran };
-}
-
-/** `tool/call` 記下的名字，照 callId 找。 */
-function namesOf(events: readonly SessionEvent[]): Map<string, string> {
-  const names = new Map<string, string>();
-  for (const event of events) {
-    if (event.type === 'tool/call') {
-      const { callId, name } = (event as SessionEvent<'tool/call'>).data;
-      names.set(callId, name);
-    }
-  }
-  return names;
 }
 
 /** 每個工具名記了幾筆 `tool/result`（同名加總）；配不到 `tool/call` 的算在 `(沒有 tool/call)`，孤兒結果會讓等式不成立。 */

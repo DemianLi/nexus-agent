@@ -10,9 +10,6 @@
  */
 
 import { createServer } from 'node:net';
-import { chmodSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 import type { PluginEntry } from '@nexus/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -23,18 +20,16 @@ import { foldTurn, serveClient, shippedPlugins, silentIo } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { runServe } from './serve-run.js';
 import { describeDrop, StartupError } from './startup-audit.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
+const temps = useTempDirs();
 
 afterEach(() => {
   vi.restoreAllMocks();
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 function home(): NodeJS.ProcessEnv {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-cordis-root-'));
-  chmodSync(dir, 0o700);
-  temporary.push(dir);
+  const dir = temps.tempDir('nexus-cordis-root-', { mode: 0o700 });
   return { [HARNESS_HOME_ENV]: dir };
 }
 

@@ -27,6 +27,7 @@ import { OPTIONAL_ROWS_PATCH, shippedPluginsWithOptionalRows, silentIo } from '.
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { DEFAULT_LIVE_MODEL_ID } from './live-model.js';
 import { liveModelPatch, shippedLiveModelConfig } from './log-derived-history.fixture.js';
+import { fakeEndpoint } from './log-derived-history.fixture.js';
 
 const shipped = await shippedPluginsWithOptionalRows();
 async function shippedOptionalModelRow(): Promise<PluginEntry> {
@@ -1290,73 +1291,29 @@ interface CliEndpointReply {
 
 /** 照請求的 `stream` 回一整包 JSON 或 SSE；兩種的 id、模型、內容、結束原因與用量都相同。 */
 async function cliEndpoint(script: (body: CliEndpointBody) => CliEndpointReply) {
-  const bodies: unknown[] = [];
-  const server = createServer((req, res) => {
-    const chunks: Buffer[] = [];
-    req.on('data', (chunk: Buffer) => chunks.push(chunk));
-    req.on('end', () => {
-      const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as CliEndpointBody;
-      const id = `chatcmpl-cli-${bodies.length}`;
-      bodies.push(body);
-      const { reasoning, content, calls = [] } = script(body);
-      const finish = calls.length > 0 ? 'tool_calls' : 'stop';
-      const usage = {
+  return fakeEndpoint((index, body) => {
+    const { reasoning, content, calls = [] } = script(body as unknown as CliEndpointBody);
+    return {
+      content: content ?? '',
+      reasoning,
+      ...(calls.length > 0 && {
+        tools: calls.map((call) => ({
+          id: call.id,
+          name: call.name,
+          args: null,
+          argsJson: call.arguments,
+        })),
+      }),
+      id: `chatcmpl-cli-${index}`,
+      model: DEFAULT_LIVE_MODEL_ID,
+      usage: {
         prompt_tokens: 11,
         completion_tokens: 7,
         total_tokens: 18,
         completion_tokens_details: { reasoning_tokens: 3 },
-      };
-      const head = { id, created: 0, model: DEFAULT_LIVE_MODEL_ID };
-      const toolCalls = calls.map((call) => ({
-        id: call.id,
-        type: 'function',
-        function: { name: call.name, arguments: call.arguments },
-      }));
-      if (body.stream !== true) {
-        res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(
-          JSON.stringify({
-            ...head,
-            object: 'chat.completion',
-            choices: [
-              {
-                index: 0,
-                message: {
-                  role: 'assistant',
-                  content,
-                  ...(reasoning !== undefined && { reasoning_content: reasoning }),
-                  ...(toolCalls.length > 0 && { tool_calls: toolCalls }),
-                },
-                finish_reason: finish,
-              },
-            ],
-            usage,
-          }),
-        );
-        return;
-      }
-      const frame = (payload: Record<string, unknown>) =>
-        `data: ${JSON.stringify({ ...head, object: 'chat.completion.chunk', ...payload })}\n\n`;
-      const delta = (value: Record<string, unknown>, finishReason: string | null = null) =>
-        frame({ choices: [{ index: 0, delta: value, finish_reason: finishReason }] });
-      res.writeHead(200, { 'content-type': 'text/event-stream' });
-      res.write(delta({ role: 'assistant', content: '' }));
-      if (reasoning !== undefined) res.write(delta({ reasoning_content: reasoning }));
-      res.write(delta({ content }));
-      for (const [index, call] of toolCalls.entries())
-        res.write(delta({ tool_calls: [{ index, ...call }] }));
-      res.write(delta({}, finish));
-      res.write(frame({ choices: [], usage }));
-      res.end('data: [DONE]\n\n');
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address() as AddressInfo;
-  return {
-    baseURL: `http://127.0.0.1:${port}/v1`,
-    bodies,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
-  };
+      } as unknown as Record<string, number>,
+    };
+  }, false);
 }
 
 /** 目錄底下每個 `.jsonl`，照相對路徑排序後接起來；每個檔前面一行 `# <相對路徑>`。 */

@@ -28,13 +28,13 @@ import { AIMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
 import type { ChatResult } from '@langchain/core/outputs';
 import { MemorySaver } from '@langchain/langgraph';
-import { recallHistory, replayConversation } from '@nexus/core';
+import { recallHistory } from '@nexus/core';
 import type { RecalledHistory } from '@nexus/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
-import { toolResultAsSeen } from './conversation-restore.js';
 import { ThreadPump } from './thread-pump.js';
+import { derivedVersusActual } from './summary-call.fixture.js';
 
 /** 摘要呼叫（沒有系統訊息的那種）回的字串。 */
 const SUMMARY_TEXT = '摘要：之前聊了一些事。';
@@ -164,28 +164,6 @@ async function converse(options: {
     detach();
     await built.dispose();
   }
-}
-
-type Run = Awaited<ReturnType<typeof converse>>;
-
-/** 每一次主呼叫：日誌推出的歷史是不是實際送出的那一串。 */
-function derivedVersusActual(run: Run): string[] {
-  const mains = run.model.seen
-    .map((messages, index) => ({ call: index + 1, messages }))
-    .filter((entry) => entry.messages[0]?.startsWith('system:'));
-  const starts = run.events.filter((event) => event.type === 'model/start');
-  expect(starts).toHaveLength(mains.length);
-  return starts.map((start, index) => {
-    const replay = replayConversation(
-      run.events.filter((event) => event.seq < start.seq),
-      { toolResultAsSeen, applyPrunes: true, applyArgTruncations: true },
-    );
-    if (replay.kind !== 'replayed') return `call${mains[index]!.call}:${replay.kind}`;
-    const derived = replay.messages.map((m) => `${m.getType()}:${String(m.content)}`);
-    return JSON.stringify(derived) === JSON.stringify(mains[index]!.messages.slice(1))
-      ? 'EQ'
-      : `call${mains[index]!.call}:DIFF`;
-  });
 }
 
 describe('S6 第 3 輪：要取代的只剩舊摘要', () => {

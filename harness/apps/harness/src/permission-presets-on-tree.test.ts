@@ -6,11 +6,6 @@
  * `@nexus/plugin-permission-presets` 的測試，serve 的紀錄在 `serve-plugin-failed-record.test.ts`；這一份只問「接在樹上之後」。
  */
 
-import { chmodSync, mkdtempSync, rmSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
 import { SessionLog } from '@nexus/core';
 import {
   PERMISSION_PRESETS_CONTRACT_VERSION,
@@ -34,26 +29,24 @@ import { isBridgeEntry, loadDefaultPlugins } from './plugin-config.js';
 import { liveBindingsOf } from './plugin-live-versions.js';
 import { buildPluginSnapshot } from './plugin-snapshot.js';
 import { auditStartupEntries } from './startup-audit.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const shipped = await shippedPlugins();
 const withFullAccess = await shippedPluginsWithFullAccess();
 
 let workspace: string;
 const roots: CordisRoot[] = [];
-const temporary: string[] = [];
 beforeEach(async () => {
-  workspace = await mkdtemp(join(tmpdir(), 'nexus-presets-tree-'));
+  workspace = temps.tempDir('nexus-presets-tree-');
 });
 afterEach(async () => {
   for (const root of roots.splice(0)) await root.dispose().catch(() => {});
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
-  await rm(workspace, { recursive: true, force: true });
 });
 
 function home(): NodeJS.ProcessEnv {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-presets-tree-home-'));
-  chmodSync(dir, 0o700);
-  temporary.push(dir);
+  const dir = temps.tempDir('nexus-presets-tree-home-', { mode: 0o700 });
   return { [HARNESS_HOME_ENV]: dir };
 }
 

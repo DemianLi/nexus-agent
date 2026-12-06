@@ -6,8 +6,7 @@
  * 「這一條 thread 有沒有 echo」看的是模型**實際收到**的工具（`ScriptedChatModel.boundTools`），不是清單長什麼樣。
  */
 
-import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { SessionRegistry } from '@nexus/core';
@@ -31,19 +30,18 @@ import {
 import { installTreeListing } from './install-tree.fixture.js';
 import { journalPathOf, readJournalText } from './plugin-journal.fixture.js';
 import type { ScriptedChatModel } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
+const temps = useTempDirs();
+
 const roots: CordisRoot[] = [];
 
 afterEach(async () => {
   for (const root of roots.splice(0)) await root.dispose().catch(() => {});
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 function home(): { dir: string; env: NodeJS.ProcessEnv } {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-echo-tree-'));
-  chmodSync(dir, 0o700);
-  temporary.push(dir);
+  const dir = temps.tempDir('nexus-echo-tree-', { mode: 0o700 });
   return { dir, env: { [HARNESS_HOME_ENV]: dir } };
 }
 
@@ -325,9 +323,7 @@ describe('寫回三路徑：Include 不寫檔、安裝樹不多出檔', () => {
 
 describe('resolveEntryModule 的判別', () => {
   function writeModule(name: string, source: string): string {
-    const dir = mkdtempSync(join(tmpdir(), 'nexus-echo-mod-'));
-    chmodSync(dir, 0o700);
-    temporary.push(dir);
+    const dir = temps.tempDir('nexus-echo-mod-', { mode: 0o700 });
     const path = join(dir, name);
     writeFileSync(path, source, { mode: 0o600 });
     chmodSync(path, 0o600);

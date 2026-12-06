@@ -16,9 +16,6 @@
  */
 
 import { mkdtemp, rm } from 'node:fs/promises';
-import { createServer } from 'node:http';
-import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 
 import { MemorySaver } from '@langchain/langgraph';
@@ -38,6 +35,7 @@ import { createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
 import { createModelSelectionHost } from './model-selection-host.js';
 import { liveModelConfigSchema } from './settings/live-model.js';
 import { createWireHandler } from './wire-handler.js';
+import { listenHttp } from './fake-openai.testkit.js';
 
 const BASE_URL = 'http://wire.test';
 const THREAD = 'attachment-slash';
@@ -83,7 +81,7 @@ interface Recorded {
   readonly messages: { role: string; content: unknown }[];
 }
 
-let upstream: Server;
+let upstream: Awaited<ReturnType<typeof listenHttp>>;
 let requests: Recorded[];
 let home: string;
 let store: AttachmentStore;
@@ -91,7 +89,7 @@ let store: AttachmentStore;
 beforeEach(async () => {
   requests = [];
   seen = [];
-  upstream = createServer((req, res) => {
+  upstream = await listenHttp((req, res) => {
     let body = '';
     req.on('data', (chunk: Buffer) => (body += chunk.toString()));
     req.on('end', () => {
@@ -112,19 +110,18 @@ beforeEach(async () => {
       res.end('data: [DONE]\n\n');
     });
   });
-  await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', () => resolve()));
   home = await mkdtemp(join('/var/tmp', 'nexus-attwire-'));
   store = new AttachmentStore(attachmentsRootOf(home));
 });
 
 afterEach(async () => {
-  await new Promise<void>((resolve) => upstream.close(() => resolve()));
+  await upstream.close();
   await rm(home, { recursive: true, force: true });
 });
 
 /** 型錄：`vision` 宣告收圖、`texty` 宣告純文字、`silent` 沒宣告。 */
 function config(modelId: 'vision' | 'texty' | 'silent') {
-  const { port } = upstream.address() as AddressInfo;
+  const { port } = upstream;
   const entry = (id: string, input?: ('text' | 'image')[]) => ({
     id,
     contextWindow: 100_000,

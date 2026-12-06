@@ -4,6 +4,7 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { useConversation } from '@/shared/connection/use-conversation';
+import { idleClient } from '@/test/idle-client';
 
 /**
  * `send` 的請求編號（[#1335](https://github.com/DemianLi/nexus-agent/issues/1335)）：呼叫端給了就原樣帶，沒給也現產一個，
@@ -23,22 +24,12 @@ function setup() {
       params: { namespace: [], timestamp: 0, data: { event: 'completed', graph_name: 'root' } },
     } as Event,
   ];
-  const client = {
-    openEvents: async () =>
-      (async function* stream() {
-        yield* events;
-        await new Promise<void>(() => {});
-      })(),
-    threadHistory: async () => ({
-      kind: 'ok',
-      result: { events: [], firstSeq: 0, throughSeq: 0, hasMore: false, legacy: false },
-    }),
-    slashList: async () => ({ kind: 'ok', commands: [] }),
+  const client = idleClient(events, {
     runStart: async (_threadId: string, text: string, options?: unknown) => {
       started.push({ text, options });
       return { type: 'success', id: 1, result: { run_id: `run-${started.length}` } };
     },
-  } as unknown as WireClient;
+  });
   return { client, started };
 }
 

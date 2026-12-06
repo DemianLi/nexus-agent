@@ -16,7 +16,7 @@ import { mkdtemp, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { emptyConversation, reduceAll, THREAD_SEARCH_PATH } from '@nexus/wire';
+import { THREAD_SEARCH_PATH } from '@nexus/wire';
 import type { WireClient } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -32,7 +32,12 @@ import {
   sessionsUnder,
 } from './session-files.fixture.js';
 import { THREAD_SEARCH_DISABLED_MESSAGE } from './thread-search.js';
-import { PROCESS_MODEL_UNDER_TEST, startServeUnderTest } from './serve-under-test.fixture.js';
+import {
+  PROCESS_MODEL_UNDER_TEST,
+  startServeUnderTest,
+  forkOk,
+  firstTailId,
+} from './serve-under-test.fixture.js';
 import type { ServeUnderTest } from './serve-under-test.fixture.js';
 
 const serveEntry = fileURLToPath(new URL('./serve.ts', import.meta.url));
@@ -266,25 +271,6 @@ async function startLive(root: string): Promise<{ serve: ScriptedServe; client: 
 async function stopLive(serve: ScriptedServe): Promise<void> {
   scripted.splice(scripted.indexOf(serve), 1);
   await serve.close();
-}
-
-/** 這條 thread 第一則收尾回覆的 `messageId`，分叉指名的就是它。 */
-async function firstTailId(client: WireClient, threadId: string): Promise<string> {
-  const page = await client.threadHistory(threadId);
-  if (page.kind !== 'ok') throw new Error(`歷史拿不到：${page.message}`);
-  const tail = reduceAll(emptyConversation(), page.result.events).entries.find(
-    (entry) => entry.kind === 'ai' && entry.turnTail === true && entry.messageId !== undefined,
-  );
-  if (tail?.kind !== 'ai' || tail.messageId === undefined) throw new Error('沒有收尾的回覆');
-  return tail.messageId;
-}
-
-async function forkOk(client: WireClient, threadId: string, messageId: string): Promise<string> {
-  const outcome = await client.threadFork(threadId, messageId);
-  if (outcome.kind !== 'ok' || !outcome.result.ok) {
-    throw new Error(`分叉失敗：${JSON.stringify(outcome)}`);
-  }
-  return outcome.result.value.threadId;
 }
 
 /** 盤上那一份有沒有回過這句。 */

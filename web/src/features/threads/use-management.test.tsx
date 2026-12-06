@@ -279,44 +279,17 @@ describe('改名', () => {
     expect(hook.result.current?.titles.size).toBe(0);
     expect(refresh).not.toHaveBeenCalled();
   });
-
-  it('thread 數滿了（#1483，冷會話改名經 `threadFor`）：講給使用者看的那一句，不接 server 的原文', async () => {
-    const client = {
-      threadRename: vi.fn(async () => ({
-        kind: 'rejected' as const,
-        code: THREAD_AT_CAPACITY,
-        message: 'thread 數已到上限 1／1；重啟 serve 才會釋放',
-      })),
-    };
-    const { hook } = setup(client, okListing(listed([], [])));
-    await act(async () => {
-      expect(await hook.result.current!.onRename('t1', '標題')).toBe(THREAD_AT_CAPACITY_TEXT);
-    });
-    expect(hook.result.current?.titles.size).toBe(0);
-  });
-
-  it('歷史太深（#1753，冷會話改名經 `threadFor`）：講給使用者看的那一句，不接 server 的原文', async () => {
-    const client = {
-      threadRename: vi.fn(async () => ({
-        kind: 'rejected' as const,
-        code: THREAD_HISTORY_TOO_DEEP,
-        message: '這條 thread 建不起來：日誌第 3 顆事件巢狀 3000 層，超過上限 600',
-      })),
-    };
-    const { hook } = setup(client, okListing(listed([], [])));
-    await act(async () => {
-      expect(await hook.result.current!.onRename('t1', '標題')).toBe(THREAD_HISTORY_TOO_DEEP_TEXT);
-    });
-    expect(hook.result.current?.titles.size).toBe(0);
-  });
 });
 
-describe('日誌超過額度與開在別的 home（#2203、#2222，冷會話改名經 `threadFor`）', () => {
+describe('冷會話改名經 `threadFor` 被拒', () => {
   it.each([
-    [THREAD_LOG_TOO_LARGE, THREAD_LOG_TOO_LARGE_TEXT],
-    [THREAD_LOG_BUSY, THREAD_LOG_BUSY_TEXT],
-    [THREAD_ROOT_MISMATCH, THREAD_ROOT_MISMATCH_TEXT],
-  ])('%s：講給使用者看的那一句，不接 server 的原文', async (code, text) => {
+    ['thread 數滿了（#1483）', THREAD_AT_CAPACITY, THREAD_AT_CAPACITY_TEXT],
+    ['歷史太深（#1753）', THREAD_HISTORY_TOO_DEEP, THREAD_HISTORY_TOO_DEEP_TEXT],
+    ['日誌超過額度（#2203）', THREAD_LOG_TOO_LARGE, THREAD_LOG_TOO_LARGE_TEXT],
+    ['額度被佔滿（#2203）', THREAD_LOG_BUSY, THREAD_LOG_BUSY_TEXT],
+    ['開在別的 home 或工作區（#2222）', THREAD_ROOT_MISMATCH, THREAD_ROOT_MISMATCH_TEXT],
+    ['被別的寫入者握著（#2214）', THREAD_WRITER_HELD, THREAD_WRITER_HELD_TEXT],
+  ])('%s，碼 %s：講給使用者看的那一句，不接 server 的原文', async (_label, code, text) => {
     const client = {
       threadRename: vi.fn(async () => ({
         kind: 'rejected' as const,
@@ -327,23 +300,6 @@ describe('日誌超過額度與開在別的 home（#2203、#2222，冷會話改�
     const { hook } = setup(client, okListing(listed([], [])));
     await act(async () => {
       expect(await hook.result.current!.onRename('t1', '標題')).toBe(text);
-    });
-    expect(hook.result.current?.titles.size).toBe(0);
-  });
-});
-
-describe('被別的寫入者握著（#2214，冷會話改名經 `threadFor`）', () => {
-  it('講給使用者看的那一句，不接 server 的原文', async () => {
-    const client = {
-      threadRename: vi.fn(async () => ({
-        kind: 'rejected' as const,
-        code: THREAD_WRITER_HELD,
-        message: '會話 "t1" 正由另一個寫入者握著',
-      })),
-    };
-    const { hook } = setup(client, okListing(listed([], [])));
-    await act(async () => {
-      expect(await hook.result.current!.onRename('t1', '標題')).toBe(THREAD_WRITER_HELD_TEXT);
     });
     expect(hook.result.current?.titles.size).toBe(0);
   });

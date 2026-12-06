@@ -7,8 +7,7 @@
  * 要造「契約不相容」「自己停用自己」這種出貨清單上不會有的插件。
  */
 
-import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { manifest as echoManifest } from '@nexus/plugin-echo';
@@ -29,20 +28,18 @@ import { buildPluginSnapshot } from './plugin-snapshot.js';
 import type { SnapshotSource } from './plugin-snapshot.js';
 import { PluginTreeError } from './plugin-host.js';
 import { auditStartupEntries, startupWarning } from './startup-audit.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
+const temps = useTempDirs();
+
 const roots: CordisRoot[] = [];
 
 afterEach(async () => {
   for (const root of roots.splice(0)) await root.dispose().catch(() => {});
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 function scratch(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-echo-edge-'));
-  chmodSync(dir, 0o700);
-  temporary.push(dir);
-  return dir;
+  return temps.tempDir('nexus-echo-edge-', { mode: 0o700 });
 }
 
 function write(dir: string, name: string, source: string): string {
