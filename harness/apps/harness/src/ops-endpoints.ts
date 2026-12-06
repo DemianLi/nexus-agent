@@ -267,7 +267,14 @@ export function createOpsEndpoints(options: OpsEndpointsOptions): OpsEndpoints {
     readyzProbed: () => readyzProbed,
     async handle(request) {
       // **先過信任圍欄**，在看方法、路徑、token 之前（同 wire，不開捷徑）。
-      if (!isTrustedWireRequest(request.headers, options.trustedHosts, options.bindHost, options.scheme))
+      if (
+        !isTrustedWireRequest(
+          request.headers,
+          options.trustedHosts,
+          options.bindHost,
+          options.scheme,
+        )
+      )
         return text(403, 'forbidden');
       const head = request.method === 'HEAD';
       if (request.method !== 'GET' && !head) {

@@ -355,7 +355,14 @@ export function createEmbedSession(options: EmbedSessionOptions): EmbedSession {
 
   return {
     async handle(request) {
-      if (!isTrustedWireRequest(request.headers, options.trustedHosts, options.bindHost, options.scheme)) {
+      if (
+        !isTrustedWireRequest(
+          request.headers,
+          options.trustedHosts,
+          options.bindHost,
+          options.scheme,
+        )
+      ) {
         return plain(403, 'untrusted host or origin');
       }
       if (request.method !== 'POST') return plain(405, 'method not allowed', { allow: 'POST' });

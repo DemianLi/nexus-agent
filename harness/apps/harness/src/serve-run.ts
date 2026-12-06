@@ -2357,7 +2357,7 @@ async function startServer(
           audit: embedAudit,
           trustedHosts: invocation.trustedHosts,
           ...(invocation.host !== undefined && { bindHost: invocation.host }),
-    ...(invocation.tls !== undefined && { scheme: 'https:' as const }),
+          ...(invocation.tls !== undefined && { scheme: 'https:' as const }),
           warn,
         }),
         session: createEmbedSession({
@@ -2367,7 +2367,7 @@ async function startServer(
           audit: embedAudit,
           trustedHosts: invocation.trustedHosts,
           ...(invocation.host !== undefined && { bindHost: invocation.host }),
-    ...(invocation.tls !== undefined && { scheme: 'https:' as const }),
+          ...(invocation.tls !== undefined && { scheme: 'https:' as const }),
           warn,
           ...(sessionStore !== undefined && {
             latestThread: (owner: EmbedThreadOwner) =>
