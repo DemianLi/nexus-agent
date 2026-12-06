@@ -72,10 +72,11 @@ pnpm --filter @nexus/harness run cli:live "..."             # 換成真實供應
 
 ```bash
 pnpm dev                                    # 建進 web/dist，改了原始碼自動重建
-pnpm --filter @nexus/harness run serve      # 印出「nexus-agent 在 http://127.0.0.1:8787/?token=…」
+pnpm --filter @nexus/harness account add --id admin --role developer-admin   # 第一次：建一個帳號（密碼從終端輸入）
+pnpm --filter @nexus/harness run serve      # 印出「nexus-agent 在 http://127.0.0.1:8787/」
 ```
 
-開它**印出來的那個網址**——那串 token 是登入用的，是敏感輸出，別貼給別人。
+開它**印出來的那個網址**，用上面建的帳號登入（沒登入會被轉到登入頁）。帳號、角色與登入規則見 [`docs/operations.md`](docs/operations.md)〈帳號密碼登入〉。
 **不要用 `vite` 或 `vite preview`**，它們被刻意做成拒絕啟動；網頁一律由 `serve` 服務。
 **要檔案圍堵就得給 `--workspace`**：沒給的話那道 fence 根本不在路徑上，而畫面看起來一模一樣。
 

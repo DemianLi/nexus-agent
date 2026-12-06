@@ -61,7 +61,7 @@ afterEach(async () => {
 });
 
 /**
- * 起一台 serve，開登入網址換到 cookie，再開同源的 Vue 測試頁。
+ * 起一台 serve，用 e2e 帳號登入，再開同源的 Vue 測試頁。
  *
  * @param beforeDemo - 登入之後、開測試頁之前在同一頁做的事（例如先在獨立頁面講一句）。
  * @param extraRows - 交給 `startE2eServe` 的額外 patch 列。
@@ -74,6 +74,7 @@ async function openDemo(
 ): Promise<Page> {
   serve = await startE2eServe(turns, `${SUBMIT_RECORD_ROW}${extraRows ?? ''}`);
   const page = await browser.newPage({ viewport });
+  await serve.signIn(page);
   await page.goto(serve.url);
   await beforeDemo?.(page);
   await gotoDemo(page, new URL(serve.url).origin);
@@ -593,7 +594,7 @@ describe('Vue 頁面裡的 <nexus-chat>', () => {
     await expect.poll(() => transcript(page).count()).toBe(0);
     const [embedAfter, standaloneAfter] = await keys();
     expect(embedAfter).not.toBe(embedBefore);
-    // 登入網址開過的獨立頁面記的那一條不動。
+    // 帳號登入開過的獨立頁面記的那一條不動。
     expect(standaloneAfter).toBe(standaloneBefore);
     await send(page, '換一條');
     await expect
@@ -891,8 +892,7 @@ async function reportListingFailure(
       ...listings,
       `現在重抓：${now}`,
       'serve 的日誌：',
-      // 登入網址的 token 不進 CI 的 log。
-      running.output().replaceAll(/token=\S+/gu, 'token=…'),
+      running.output(),
     ].join('\n'),
   );
 }
@@ -1362,6 +1362,7 @@ describe('核准卡把對話往上推：捲動區頂端淡出（#2407）', () =>
   test('獨立頁面：捲到一行跨在頂端時那一行淡出', async () => {
     serve = await startE2eServe(APPROVAL_AFTER_REPLY, SUBMIT_RECORD_ROW);
     const page = await browser.newPage({ viewport: { width: 1100, height: 560 } });
+    await serve.signIn(page);
     await page.goto(serve.url);
     const surface = { page, embedded: false };
     await stopAtApproval(surface);
@@ -1439,7 +1440,7 @@ describe('換票登入（#2370）', () => {
     }, ticket);
   }
 
-  test('沒開登入網址、只拿票：講得了話，重新整理再換一張票接回這次登入開的那一條', async () => {
+  test('沒有帳號登入、只拿票：講得了話，重新整理再換一張票接回這次登入開的那一條', async () => {
     const reply = '換票之後的回覆。';
     const { origin, ticket } = await startWithEmbedLogin([{ content: reply }]);
     const page = await browser.newPage({ viewport: { width: 1100, height: 760 } });

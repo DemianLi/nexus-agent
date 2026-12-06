@@ -36,7 +36,7 @@ export type PresetTable = Readonly<Record<string, PresetSpec>>;
  * `danger-full-access`，部署方加回那一組時照樣作用。
  *
  * **與 dsh 的偏離：出廠不含 `danger-full-access`（理由 2，[#1621](https://github.com/DemianLi/nexus-agent/issues/1621)）。**
- * dsh base 出廠三組，表裡有就人人可選；dsh 的使用者就是部署方。我們的 serve 多人共用一台主機，同一把 token 底下的每個人
+ * dsh base 出廠三組，表裡有就人人可選；dsh 的使用者就是部署方。我們的 serve 多人共用一台主機，登入這台 serve 的每個人
  * 都切得到，所以出廠不給。CLI 也跟著少這一組，屬理由 1：出貨層只有一份表（`cordis.serve.yml` 只能追加列，不能改列），
  * 表達不出「serve 少一組、CLI 照舊」。**部署方要全開**，用 `--patch` 或 `plugin config set` 把整張表重寫一份、加回這一組
  * （`presets` 是整份替換）；加回之後機制與 dsh 相同，值照 dsh：沙箱 `danger-full-access`、核准 `never`。

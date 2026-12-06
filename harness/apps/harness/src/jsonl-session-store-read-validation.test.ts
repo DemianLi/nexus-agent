@@ -13,9 +13,6 @@
  * 出貨夾具照常讀回由 `session-format-fixtures.test.ts` 管（新規則跑在同一條讀取路徑上）。
  */
 
-import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
-
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -24,18 +21,15 @@ import {
   SessionCorruptionError,
   SessionFormatUnsupportedError,
   SessionLog,
-  generationLogFilename,
-  sessionDirectoryName,
 } from '@nexus/core';
 
 import { readSessionLogs } from './eval/session-scan.js';
 import {
-  legacyTwoFilePathsIn,
   openJsonlSessionStore,
   parseHeader,
   parseJsonlSessionBody,
 } from './jsonl-session-store.js';
-import { LEGACY_TWO_FILE_FORMAT_VERSION } from './session-files.fixture.js';
+import { LEGACY_TWO_FILE_FORMAT_VERSION, writeGenerationFile } from './session-files.fixture.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
 const temps = useTempDirs();
@@ -55,20 +49,15 @@ async function freshDirectory(): Promise<string> {
 }
 
 /**
- * 手寫一份舊兩檔的會話（版本 {@link LEGACY_TWO_FILE_FORMAT_VERSION}）：header 與一行一筆的日誌（{@link body}）。
- * `header` 蓋掉預設的任何一格（版本除外：版本 52 起舊路徑上的 header 是墓碑，比這一版新的用 {@link writtenGeneration}）。
+ * 手寫一份舊版本（{@link LEGACY_TWO_FILE_FORMAT_VERSION}）的世代檔會話：第一行 header 行，之後是一行一筆的日誌（{@link body}）。
+ * `header` 蓋掉預設的任何一格（版本除外：比這一版新的用 {@link writtenGeneration}）。
  */
 async function written(
   events: readonly (Record<string, unknown> | string)[],
   header: Record<string, unknown> = {},
 ): Promise<string> {
   const directory = await freshDirectory();
-  const paths = legacyTwoFilePathsIn(directory, 'a');
-  await writeFile(
-    paths.header,
-    JSON.stringify({ version: LEGACY_TWO_FILE_FORMAT_VERSION, id: 'a', createdAt: 1, ...header }),
-  );
-  await writeFile(paths.log, body(events));
+  await writeGenerationFile(directory, 'a', LEGACY_TWO_FILE_FORMAT_VERSION, body(events), header);
   return directory;
 }
 
@@ -79,12 +68,7 @@ async function writtenGeneration(
   header: Record<string, unknown> = {},
 ): Promise<string> {
   const directory = await freshDirectory();
-  const sessionDirectory = join(directory, sessionDirectoryName('a'));
-  await mkdir(sessionDirectory);
-  await writeFile(
-    join(sessionDirectory, generationLogFilename(version)),
-    `${JSON.stringify({ type: 'session', version, id: 'a', createdAt: 1, ...header })}\n${body(events)}`,
-  );
+  await writeGenerationFile(directory, 'a', version, body(events), header);
   return directory;
 }
 
@@ -128,7 +112,7 @@ describe('N0556 讀盤逐行的信封', () => {
       const directory = await written([usage, bad, turnEnd]);
       for (const error of await failures(directory)) {
         expect(error).toBeInstanceOf(SessionCorruptionError);
-        expect((error as Error).message).toContain('第 2 行');
+        expect((error as Error).message).toContain('第 3 行');
         expect((error as Error).message).toContain(cell);
       }
     },
@@ -148,7 +132,7 @@ describe('N0556 讀盤逐行的信封', () => {
     ]);
     for (const error of await failures(directory)) {
       expect(error).toBeInstanceOf(SessionCorruptionError);
-      expect((error as Error).message).toContain('第 1 行的 time');
+      expect((error as Error).message).toContain('第 2 行的 time');
     }
   });
 
@@ -168,7 +152,7 @@ describe('N0556 讀盤逐行的信封', () => {
       const { logs, unreadable } = await readSessionLogs([directory]);
       expect(logs).toHaveLength(0);
       expect(unreadable).toHaveLength(1);
-      expect(unreadable[0]?.reason).toContain('第 2 行的 time');
+      expect(unreadable[0]?.reason).toContain('第 3 行的 time');
     });
 
     it('E2b newer 的檔：帶這一版不合格的信封也照讀', async () => {

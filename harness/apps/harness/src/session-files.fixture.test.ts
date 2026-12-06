@@ -10,11 +10,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { SESSION_LOG_FORMAT_VERSION } from '@nexus/core';
 import type { SessionEvent, StoredSessionHeader } from '@nexus/core';
 
-import {
-  legacyTwoFilePathsIn,
-  openJsonlSessionStore,
-  sessionPathsIn,
-} from './jsonl-session-store.js';
+import { openJsonlSessionStore, sessionPathsIn } from './jsonl-session-store.js';
 import {
   closedSessionEvents,
   LEGACY_TWO_FILE_FORMAT_VERSION,
@@ -25,6 +21,8 @@ import {
   sessionHeaderOf,
   sessionOf,
   sessionsUnder,
+  writeGenerationFile,
+  writeLegacyTwoFile,
 } from './session-files.fixture.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
@@ -119,12 +117,8 @@ describe('事件', () => {
     await expect(sessionEventsOf(root, 'cli')).rejects.toThrow('最後一行只寫了一半');
   });
 
-  it('舊兩檔只有 header、日誌還不在：沒有事件，算完整', async () => {
-    await mkdir(join(root, 'p'));
-    await writeFile(
-      legacyTwoFilePathsIn(join(root, 'p'), 'fresh').header,
-      JSON.stringify({ ...header('fresh'), version: LEGACY_TWO_FILE_FORMAT_VERSION }),
-    );
+  it('手寫的舊版本世代檔只有 header 行、沒有本文：沒有事件，算完整', async () => {
+    await writeGenerationFile(join(root, 'p'), 'fresh', LEGACY_TWO_FILE_FORMAT_VERSION);
     expect(await sessionEvents(await sessionOf(root, 'fresh'))).toEqual({
       events: [],
       complete: true,
@@ -144,14 +138,9 @@ describe('事件', () => {
 
 describe('header 的兩個版號', () => {
   it('磁碟上是舊版：storedFormatVersion 是舊版，header.version 已經蓋成這一版', async () => {
-    // 舊兩檔的最後一版：手寫一份（讀方認得、續接時遷移的那種）。
+    // 舊版本的世代檔：手寫一份（讀方認得、續接時遷成這一版的那種）。
     expect(LEGACY_TWO_FILE_FORMAT_VERSION).toBeLessThan(SESSION_LOG_FORMAT_VERSION);
-    const paths = legacyTwoFilePathsIn(root, 'cli');
-    await writeFile(
-      paths.header,
-      JSON.stringify({ ...header('cli'), version: LEGACY_TWO_FILE_FORMAT_VERSION }),
-    );
-    await writeFile(paths.log, '');
+    await writeGenerationFile(root, 'cli', LEGACY_TWO_FILE_FORMAT_VERSION, '', { cwd: '/tmp' });
 
     const { header: read, storedFormatVersion } = await sessionHeaderOf(root, 'cli');
     expect(storedFormatVersion).toBe(LEGACY_TWO_FILE_FORMAT_VERSION);
@@ -184,17 +173,11 @@ describe('改 header', () => {
     expect(await readFile(path, 'utf8')).toBe(original);
   });
 
-  it('舊兩檔也改得到：改的是 <base>.header.json', async () => {
-    const paths = legacyTwoFilePathsIn(root, 'old');
-    await writeFile(
-      paths.header,
-      JSON.stringify({ ...header('old'), version: LEGACY_TWO_FILE_FORMAT_VERSION }),
+  it('沒有世代檔（舊路徑上只有舊兩檔）：拋找不到', async () => {
+    await writeLegacyTwoFile(root, 'old');
+    await expect(rewriteSessionHeader(root, 'old', () => 'null')).rejects.toThrow(
+      '找不到會話 old 的世代檔',
     );
-    await writeFile(paths.log, '');
-    const restore = await rewriteSessionHeader(root, 'old', () => 'null');
-    expect(await readFile(paths.header, 'utf8')).toBe('null');
-    await restore();
-    expect((await sessionHeaderOf(root, 'old')).header.id).toBe('old');
   });
 
   it('回的字串不是 JSON 物件（null）：當成壞的 header 原樣寫入，restore 寫回原文', async () => {

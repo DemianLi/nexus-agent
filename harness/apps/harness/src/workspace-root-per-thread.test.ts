@@ -29,7 +29,7 @@ import { createDeliverableClient, THREAD_ROOT_MISMATCH } from '@nexus/wire';
 import type { DeliverablesEntry } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { exchangeServeToken, fetchWithCookie, foldTurn, serveClient } from './fixtures.js';
+import { loginToServe, fetchWithCookie, foldTurn, serveClient } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
@@ -136,7 +136,7 @@ describe('可寫根逐條 thread：A 回 X、B 回 Y（兩個都不是 --workspa
     expect(await readdir(fx.launch)).toEqual([]);
 
     // 交付錨：讀得回各自根底下的 probe.md。
-    const cookie = await exchangeServeToken(server.authenticatedUrl);
+    const cookie = await loginToServe(server);
     const deliverables = createDeliverableClient({
       baseUrl: server.url,
       fetch: fetchWithCookie(cookie),

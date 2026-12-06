@@ -43,14 +43,14 @@ afterEach(async () => {
 
 interface ServeProcess {
   readonly url: string;
-  readonly authenticatedUrl: string;
+  readonly home: string;
   readonly exited: Promise<{ code: number | null; signal: NodeJS.Signals | null }>;
   readonly process: ChildProcess;
   /** 到目前為止收到的 stderr。 */
   stderr(): string;
 }
 
-/** 起一台 serve 行程，等到它印出網址。**網址帶 token，不印、不寫進斷言訊息。** */
+/** 起一台 serve 行程，等到它印出網址。 */
 async function startServe(
   root: string,
   extra: { readonly args?: readonly string[]; readonly env?: Record<string, string> } = {},
@@ -74,7 +74,7 @@ async function startServe(
     stderr += chunk;
   });
   let stdout = '';
-  const authenticatedUrl = await new Promise<string>((resolve, reject) => {
+  const listeningUrl = await new Promise<string>((resolve, reject) => {
     spawned.stdout.setEncoding('utf8');
     spawned.stdout.on('data', (chunk: string) => {
       stdout += chunk;
@@ -86,8 +86,8 @@ async function startServe(
     });
   });
   return {
-    url: new URL(authenticatedUrl).origin,
-    authenticatedUrl,
+    url: new URL(listeningUrl).origin,
+    home: home!,
     exited,
     process: spawned,
     stderr: () => stderr,

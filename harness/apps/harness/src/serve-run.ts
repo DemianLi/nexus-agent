@@ -107,7 +107,14 @@ import { processLaunchEnv } from './launch-env.js';
 import { DEFAULT_LIVE_MODEL_ID, loadLiveLaunchEnv } from './live-model.js';
 import type { LiveLaunch } from './live-model.js';
 import type { SandboxMode } from './contained-backend.js';
-import { BrowserAuth } from './browser-auth.js';
+import { ACCOUNTS_FILE } from './accounts/account-file.js';
+import { createAccountRoutes, isAccountAuthPath } from './accounts/account-routes.js';
+import type { AccountRoutes } from './accounts/account-routes.js';
+import { ACCOUNT_AUDIT_FILE, openAccountAudit } from './accounts/account-audit.js';
+import type { AccountAudit } from './accounts/account-audit.js';
+import { AccountStore } from './accounts/account-store.js';
+import { LoginRateLimit } from './accounts/login-rate-limit.js';
+import { LoginSessions } from './accounts/login-sessions.js';
 import { classifyBindHost } from './bind-address.js';
 import { assertTrustedAuthority } from './request-trust.js';
 import {
@@ -165,7 +172,6 @@ import type { WireCompression, WireServer } from './wire-server.js';
 import { runDumpConfigSchema } from './config-schema-dump.js';
 import {
   composeDefaultEntries,
-  describePrepareJournal,
   loadDefaultPlugins,
   prepareJournal,
   renderLayeredConfigDump,
@@ -186,6 +192,8 @@ import { hostActor } from './plugin-change.js';
 import { createFailureRecorder, failedRowsOf } from './plugin-failure-recorder.js';
 import type { FailureRecorder } from './plugin-failure-recorder.js';
 import { PLUGIN_JOURNAL_FILE_NAME } from './plugin-journal.js';
+import { accountPolicyPlugin } from './settings/account-policy.js';
+import { accountSessionPlugin } from './settings/account-session.js';
 import { browserSessionPlugin } from './settings/browser-session.js';
 import { deliverableFilesPlugin } from './settings/deliverable-files.js';
 import { createRequestGate } from './request-gate.js';
@@ -281,11 +289,11 @@ export interface ServeInvocation {
   readonly trustedHosts: readonly string[];
   /**
    * 改聽這個 Unix socket、不綁 port（`--unix-socket` 配 `--socket-group`）：只讓反向代理連進來，見 `proxy-socket.ts`。
-   * 有它就一定有 {@link publicUrl}：socket 沒有瀏覽器開得到的來源，登入網址只能印公告的那一個。
+   * 有它就一定有 {@link publicUrl}：socket 沒有瀏覽器開得到的來源，網址只能印公告的那一個。
    */
   readonly unixSocket?: { readonly path: string; readonly group: number };
   /**
-   * 瀏覽器實際開的網址（`--public-url`），補成 `/` 結尾：只決定啟動時印的登入網址，不放行任何 authority、不影響路由與 cookie。
+   * 瀏覽器實際開的網址（`--public-url`），補成 `/` 結尾：只決定啟動時印的網址，不放行任何 authority、不影響路由與 cookie。
    * 省略就印 serve 自己的來源。
    */
   readonly publicUrl?: string;
@@ -349,7 +357,7 @@ const USAGE = `用法：
   --trusted-host <host[:port]>
                        放在反向代理後面時，瀏覽器看到的 authority（可以給多次）；沒指名的非 loopback Host 一律 403
                        帶 port 的只認那個 port，不帶的認任何 port
-  --public-url <url>   瀏覽器實際開的網址（例如 https://app.example/nexus/），啟動時印的登入網址用它
+  --public-url <url>   瀏覽器實際開的網址（例如 https://app.example/nexus/），啟動時印的網址用它
                        只是公告：放行要另外給 --trusted-host
   --unix-socket <path> 改聽這個 Unix socket、不綁 port，只讓同主機的反向代理連進來；不能配 --port，要配 --socket-group 與 --public-url
                        socket 所在目錄要是 serve 的使用者自己的、群組是 --socket-group、rwx 權限恰好 750 或 710，否則起不來
@@ -478,7 +486,7 @@ function parseUnixSocket(
   }
   if (publicUrl === undefined) {
     throw new Error(
-      `--unix-socket 要配 --public-url：socket 沒有瀏覽器開得到的網址，登入網址要印代理對外的那一個。\n\n${USAGE}`,
+      `--unix-socket 要配 --public-url：socket 沒有瀏覽器開得到的網址，網址要印代理對外的那一個。\n\n${USAGE}`,
     );
   }
   try {
@@ -697,10 +705,10 @@ export interface FrontProcessMode {
  *
  * - 不拿 home 鎖：同一個 home 底下有前台與許多對話行程。整台只做一次的事（清工具結果暫存、寫 `plugin-snapshot.json`）也不做，歸前台。
  * - 聽 {@link socketPath}，不綁 port；只接 wire，沒有網頁、探針、指標，也不接 WebSocket 升級（前台把它轉成一般請求）。
- * - 不起內容搜尋（跨 thread，歸前台）。不印登入網址。
+ * - 不起內容搜尋（跨 thread，歸前台）。不印網址。
  * - handler 只認 {@link boundThread} 那一條、不自己逐出（什麼時候收由監督行程決定），一輪的邊緣交給 {@link onTurn}。
  *
- * 登入只在前台：對話行程不建 `BrowserAuth`、不讀瀏覽器會話密鑰，驗證用 {@link auth}，信任來自 socket 所在目錄的權限。
+ * 登入只在前台：對話行程不建 `LoginSessions`、不讀瀏覽器會話密鑰，驗證用 {@link auth}，信任來自 socket 所在目錄的權限。
  */
 export interface ConversationProcessMode {
   readonly socketPath: string;
@@ -723,15 +731,16 @@ export interface ConversationProcessMode {
  * 對話行程只有 wire，聽監督行程給的 socket。
  */
 type ServeListening =
-  | { readonly kind: 'front'; readonly auth: BrowserAuth }
+  | {
+      readonly kind: 'front';
+      readonly accounts: { readonly store: AccountStore; readonly sessions: LoginSessions };
+    }
   | { readonly kind: 'conversation'; readonly mode: ConversationProcessMode };
 
 export interface RunningServe {
   readonly url: string;
-  /**
-   * 帶著這個行程登入 token 的網址——啟動時印的就是這一個。在瀏覽器開它，換到會話 cookie。
-   */
-  readonly authenticatedUrl: string;
+  /** 這一台用的 harness home（帳號簿、密鑰都在底下）。 */
+  readonly home: string;
   /**
    * 收尾。`drain: false` 跳過 `/readyz` 的時間窗：致命例外的收尾只有 fail-loud 那 2 秒（`fail-loud.ts`），
    * 時間窗最多也是 2 秒，兩個加起來 dispose 會被 `exit(1)` 切掉（切掉的是 thread 收尾與落盤）；
@@ -765,13 +774,10 @@ function resolveWebDist(): string {
   return join(dirname(require.resolve('@nexus/web/package.json')), 'dist');
 }
 
-/**
- * 前台的 {@link WireAuth}：獨立頁面的會話 cookie 是擁有者，先驗；
- * 沒有才驗嵌入 cookie。兩顆都帶時以擁有者為準。
- */
-function frontAuth(browser: BrowserAuth, embed: EmbedSessionCookies | undefined): WireAuth {
+/** 瀏覽器的身分只有帳號登入與嵌入 cookie 兩種；沒有不經帳號就換得到的那一種。 */
+function frontAuth(accounts: LoginSessions, embed: EmbedSessionCookies | undefined): WireAuth {
   return {
-    authenticate: (headers) => browser.authenticate(headers) ?? embed?.authenticate(headers),
+    authenticate: (headers) => accounts.authenticate(headers) ?? embed?.authenticate(headers),
   };
 }
 
@@ -780,19 +786,21 @@ function frontAuth(browser: BrowserAuth, embed: EmbedSessionCookies | undefined)
  *
  * `/livez`、`/readyz`、`/metrics` 給探針與指標（先過信任圍欄，見 `ops-endpoints.ts`）——**排在 `/threads` 的判斷之前**；
  * `/threads` 與它底下的路徑給 wire——圍欄、會話 cookie、JSON 閘門都在那裡；其他給網頁的靜態服務。
- * 換 token 的 `GET /?token=` 因此碰不到 wire 的 JSON 閘門（瀏覽器導覽不帶 `content-type`）：
- * index 走 `web-static.ts` 的 `authorizeIndex`，API 走 wire 的 JSON 閘門。
+ * 瀏覽器的導覽請求（`GET /`）因此碰不到 wire 的 JSON 閘門（導覽不帶 `content-type`）：
+ * index 走 `web-static.ts` 的登入檢查，API 走 wire 的 JSON 閘門。
  */
 function routeBySurface(
   wire: WireHandler,
   web: (request: Request) => Promise<Response>,
   ops: OpsEndpoints,
   embed?: { readonly login: EmbedLogin; readonly session: EmbedSession },
+  accounts?: AccountRoutes,
 ): WireHandler {
   return {
     handle: (request) => {
       const { pathname } = new URL(request.url);
       if (isOpsPath(pathname)) return ops.handle(request);
+      if (accounts !== undefined && isAccountAuthPath(pathname)) return accounts.handle(request);
       if (embed !== undefined && pathname === EMBED_EXCHANGE_PATH)
         return embed.login.handle(request);
       if (embed !== undefined && pathname === EMBED_SESSION_PATH)
@@ -905,7 +913,7 @@ export async function runServe(options: RunServeOptions): Promise<RunningServe |
   // 那一次已經在工作區裡建出 `home/serve.lock`；也排在讀 `.env` 之前，工作區裡那一份不先載入就拒絕。印設定那幾個分支不寫 home，不受影響。
   await assertLaunchPathsOutsideWorkspace({ workspace: invocation.workspace, cwd, env });
   // **同一個 home 只能起一個 serve**：排在印設定那幾個分支之後（它們不寫 home），其餘一切之前——
-  // 讀 `.env`、裝代理、遷移變更紀錄、清暫存、寫快照、建密鑰、讀釘選檔，這些都碰 home。第二台在這裡就被拒，
+  // 讀 `.env`、裝代理、確保變更紀錄在、清暫存、寫快照、建密鑰、讀釘選檔，這些都碰 home。第二台在這裡就被拒，
   // 一個檔都沒寫。起不來的每一條路都放鎖，正常 `close()` 在最後一步放（下面）。
   // 平台拿不到 flock 時照常起來、講一聲（同會話寫租約）；`EACCES` 這類其餘的錯原樣往外拋。
   // 對話行程不拿：同一個 home 底下有前台與許多對話行程，整台只做一次的事歸前台。
@@ -914,7 +922,7 @@ export async function runServe(options: RunServeOptions): Promise<RunningServe |
       ? await acquireHomeLock(resolveHarnessHome(env), options.homeLock)
       : { unavailable: '對話行程不拿 home 鎖' };
   // **根由這裡持有**。Cordis 根的 logger 是伺服器日誌的出口，所以 `attachLog` **在第一行日誌之前**呼叫：
-  // exporter 要讀完清單才知道設定，晚掛上時先回放緩衝，所以排在它前面的幾行（home 鎖、代理、變更紀錄遷移）一樣印得出來；
+  // exporter 要讀完清單才知道設定，晚掛上時先回放緩衝，所以排在它前面的幾行（home 鎖、代理）一樣印得出來；
   // 起不來的路徑掛出廠設定（`mountDefault`）。
   // 預設答題管道由入口給：serve 有人在（web 收得到問題），組裝時也不傳 `approvals`——同一個決定。
   // 「有沒有圍堵」也由入口給：跟每條 thread 組裝時算的是同一支 `resolveWorkspaceRoot`、同一個 cwd，整台一份。可寫根不在這裡：逐條 thread。
@@ -1096,11 +1104,9 @@ async function startServer(
   // cookie 的有效期由清單上 `#settings/browser-session` 那一列講，密鑰讀出來的那一刻就要有它。
   // **serve 多疊一層專屬的出貨清單**（`cordis.serve.yml`）：每一輪改了哪些檔那一列只在這裡。
   //
-  // **清單的第二層是變更紀錄，不是 `cordis.patch.yml`**：讀清單之前先確保紀錄在、必要時把舊的 patch 檔遷進去。
-  // 遷移那一步在鎖裡做，serve 與 CLI 同時第一次啟動只會遷一次（`plugin-config.ts` 的 `prepareJournal`）。
-  const prepared = await prepareJournal({ env });
-  const preparedLine = describePrepareJournal(prepared);
-  if (preparedLine !== undefined) log(preparedLine);
+  // **清單的第二層是變更紀錄**：讀清單之前先確保紀錄在。建檔那一步在鎖裡做，serve 與 CLI 同時第一次啟動只會建一次
+  // （`plugin-config.ts` 的 `prepareJournal`）。
+  await prepareJournal({ env });
   // **插件自己停用了自己也記一筆**：Loader 自我停用那一格的呼叫點發的事件，由樹轉進來；只記不折，閃動由樹的記憶止住。
   root.tree.onSelfDisable = (event) => failureRecorder.noteSelfDisabled(event);
   const loaded = await loadDefaultPlugins(
@@ -1114,7 +1120,7 @@ async function startServer(
     { tree: root.tree },
   );
   // **伺服器日誌的 exporter 在清單讀完的這一刻掛上**：設定來自 `#settings/logger-console` 那一列，掛上時先回放緩衝，
-  // 排在它前面的幾行（home 鎖、代理、變更紀錄遷移）與下面「必掛的掉了」那一段的話都印得出來。
+  // 排在它前面的幾行（home 鎖、代理）與下面「必掛的掉了」那一段的話都印得出來。
   const plugins: readonly PluginEntry[] = loaded.plugins;
   serverLogOut.mount(startupSetting(plugins, loggerConsolePlugin));
   // **掉了哪幾列在這裡判第一次**，同 CLI 那一刻：必掛的掉了就在這裡起不來——還沒建瀏覽器會話密鑰、還沒綁
@@ -1131,10 +1137,13 @@ async function startServer(
   }
   failureRecorder.note(failedRowsOf(loaded.dropped, undefined), 'startup');
   const optionalEntries = optionalEntriesOf(loaded, audit);
-  // **起動期解一次、往下傳一份**：這兩顆都有消費者跑在任何 agent 出生之前（冷讀清單、`BrowserAuth`），那時
+  // **起動期解一次、往下傳一份**：這兩顆都有消費者跑在任何 agent 出生之前（冷讀清單、帳號簿），那時
   // 還沒有註冊表可以讀服務。標題那兩個數字也往下傳給寫標題的 pump，同一份值。理由與偏離登記見
   // `settings/startup.ts` 的檔頭。
-  const browserSession = startupSetting(plugins, browserSessionPlugin);
+  // `browser-session` 那一列已經沒有消費者（cookie 的有效期改由 `account-session` 管）；必掛的檢查照留，讀了不用。
+  startupSetting(plugins, browserSessionPlugin);
+  const accountPolicy = startupSetting(plugins, accountPolicyPlugin);
+  const accountSession = startupSetting(plugins, accountSessionPlugin);
   const threadTitle = startupSetting(plugins, threadTitlePlugin);
   // 交付檔那三個上限。**它們是 server 的性質，不是一條 thread 的性質**——兩支交付方法
   // 住在 `createWireHandler` 的閉包裡，一個 server 一次，所以值在這裡解、往下傳一份。
@@ -1430,14 +1439,19 @@ async function startServer(
               embedIdentityTable,
             );
           }
+          const store = AccountStore.load(join(resolveHarnessHome(env), ACCOUNTS_FILE), {
+            policy: accountPolicy,
+          });
           return {
             kind: 'front' as const,
-            auth: new BrowserAuth(secret, browserSession.maxAgeDays),
+            accounts: { store, sessions: new LoginSessions(secret, accountSession, store) },
           };
         })()
       : { kind: 'conversation', mode: options.conversation };
   const auth: WireAuth =
-    listening.kind === 'front' ? frontAuth(listening.auth, embedCookies) : listening.mode.auth;
+    listening.kind === 'front'
+      ? frontAuth(listening.accounts.sessions, embedCookies)
+      : listening.mode.auth;
   // 指標的 bearer token：只有打開指標才讀或建，**在開始聽之前**——權限過寬、內容認不得就讓 serve 起不來，不覆寫，同上面那把瀏覽器密鑰。
   const metricsTokenFile = join(resolveHarnessHome(env), METRICS_TOKEN_FILE);
   const metricsEnabled = opsConfig.metrics.enabled && options.conversation === undefined;
@@ -1476,6 +1490,8 @@ async function startServer(
     });
   }
   let embedAudit: EmbedAudit | undefined;
+  let accountAudit: AccountAudit | undefined;
+  let accountRoutes: AccountRoutes | undefined;
   let embedRoutes: { readonly login: EmbedLogin; readonly session: EmbedSession } | undefined;
   const webDist = options.webDist ?? resolveWebDist();
   // 釘選與封存兩個集合：home 底下一個檔，**啟動時就讀**——壞檔（版本、格式、權限）讓 serve 起不來，不覆寫，
@@ -2330,6 +2346,22 @@ async function startServer(
   let servedHandler: Pick<IdleSweepingWireHandler, 'close' | 'stopAdmission'> = handler;
   try {
     // 稽核檔在 try 裡打開：後面任何一步失敗，下面的收尾都關得到它。
+    if (listening.kind === 'front') {
+      accountAudit = await openAccountAudit(join(resolveHarnessHome(env), ACCOUNT_AUDIT_FILE));
+      accountRoutes = createAccountRoutes({
+        store: listening.accounts.store,
+        sessions: listening.accounts.sessions,
+        audit: accountAudit,
+        limiter: new LoginRateLimit(
+          accountSession.loginAttemptsPerWindow,
+          accountSession.loginWindowSeconds,
+        ),
+        trustedHosts: invocation.trustedHosts,
+        ...(invocation.host !== undefined && { bindHost: invocation.host }),
+        ...(invocation.tls !== undefined && { scheme: 'https:' as const }),
+        warn,
+      });
+    }
     if (embedIdentityTable !== undefined && embedCookies !== undefined) {
       embedAudit = await openEmbedAudit(join(resolveHarnessHome(env), EMBED_AUDIT_FILE), {
         onError: (error) => warn(`[嵌入換票] 稽核紀錄寫不進去：${String(error)}`),
@@ -2385,9 +2417,14 @@ async function startServer(
         ? {
             handler: routeBySurface(
               served,
-              createWebStaticHandler({ distRoot: webDist, auth: listening.auth }),
+              createWebStaticHandler({
+                distRoot: webDist,
+                isSignedIn: (headers) =>
+                  listening.accounts.sessions.authenticate(headers) !== undefined,
+              }),
               opsEndpoints,
               embedRoutes,
+              accountRoutes,
             ),
             mux: served,
             ...(proxySocket === undefined
@@ -2441,23 +2478,23 @@ async function startServer(
     await threadIndex?.close();
     try {
       await embedAudit?.close();
+      await accountAudit?.close();
     } catch (closeError: unknown) {
       fail(`[啟動失敗] 收尾也出錯：${errorChain(closeError)}`);
     }
     throw error;
   }
 
-  // **這一行是敏感輸出**：token 在這個行程活著的期間都換得到 cookie。
-  // 只印這一次，別處不重複。
-  const authenticatedUrl =
-    listening.kind === 'front'
-      ? listening.auth.authenticatedUrl(invocation.publicUrl ?? server.url)
-      : server.url;
   log(
     listening.kind === 'front'
-      ? `nexus-agent 在 ${authenticatedUrl}`
+      ? `nexus-agent 在 ${invocation.publicUrl ?? `${server.url}/`}`
       : `nexus-agent 對話行程在 ${listening.mode.socketPath}`,
   );
+  if (listening.kind === 'front' && listening.accounts.store.size === 0) {
+    log(
+      '還沒有任何帳號，登入不了：先用命令列建一個（`account add`，見 docs/operations.md〈帳號密碼登入〉）。',
+    );
+  }
   // **起動披露只由前台印**：對話行程是同一台主機、同一份設定起的，每個行程各印一份只是把同樣的話重複 N 次。
   // 對話行程只講它在哪個 socket（上面那一行）。
   const disclose = options.conversation === undefined ? log : (_line: string): void => {};
@@ -2594,7 +2631,7 @@ async function startServer(
 
   return {
     url: server.url,
-    authenticatedUrl,
+    home: resolveHarnessHome(env),
     warn,
     historyShadow,
     ...(options.conversation !== undefined && { conversationHandler: handler }),
@@ -2641,6 +2678,7 @@ async function startServer(
       await attempt(() => failureRecorder.flush());
       // 換票的稽核最後關：server 關掉之後不會再有換票，合併中的計數這時才寫得完整。
       await attempt(() => embedAudit?.close());
+      await attempt(() => accountAudit?.close());
       if (failures.length === 1) throw failures[0];
       if (failures.length > 1) {
         throw new AggregateError(

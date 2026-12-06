@@ -29,6 +29,7 @@ import type { SnapshotSource } from './plugin-snapshot.js';
 import { PluginTreeError } from './plugin-host.js';
 import { auditStartupEntries, startupWarning } from './startup-audit.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
+import { seedHomePatch } from './plugin-journal.fixture.js';
 
 const temps = useTempDirs();
 
@@ -135,7 +136,7 @@ describe('C：echo 對 tools 契約不相容', () => {
 describe('H：快照與列分類對上樹的 echo', () => {
   async function sourceOf(patch?: string): Promise<SnapshotSource> {
     const dir = scratch();
-    if (patch !== undefined) write(dir, 'cordis.patch.yml', patch);
+    if (patch !== undefined) seedHomePatch(dir, patch);
     const root = newRoot();
     const loaded = await loadDefaultPlugins(
       { serve: false, env: { [HARNESS_HOME_ENV]: dir }, warn: warnNothing },

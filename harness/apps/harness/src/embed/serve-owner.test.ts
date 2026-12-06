@@ -21,7 +21,7 @@ import { useTempDirs } from '../temp-dirs.testkit.js';
 import { sessionIdDigest } from './audit.js';
 import { redeemEmbedCookie } from './embed-redeem.fixture.js';
 import { EMBED_IDENTITIES_FILE } from './identities.js';
-import { exchangeServeToken, fetchWithCookie } from '../fixtures.js';
+import { loginToServe, fetchWithCookie } from '../fixtures.js';
 import { HARNESS_HOME_ENV } from '../harness-home.js';
 import { startScriptedServe } from '../scripted-serve.js';
 import type { ScriptedServe } from '../scripted-serve.js';
@@ -108,7 +108,7 @@ async function embedLogin(
 async function hostClients(
   server: ScriptedServe,
 ): Promise<{ readonly full: WireClient; readonly embed: WireClient }> {
-  const fetch = fetchWithCookie(await exchangeServeToken(server.running.authenticatedUrl));
+  const fetch = fetchWithCookie(await loginToServe(server.running));
   const origin = server.running.url;
   return {
     full: createWireClient({ baseUrl: origin, fetch }),

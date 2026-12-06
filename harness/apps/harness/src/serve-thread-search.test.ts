@@ -20,7 +20,7 @@ import { THREAD_SEARCH_PATH } from '@nexus/wire';
 import type { WireClient } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { fetchWithCookie, exchangeServeToken, foldTurn, serveClient } from './fixtures.js';
+import { fetchWithCookie, loginToServe, foldTurn, serveClient } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { startScriptedServe } from './scripted-serve.js';
@@ -162,7 +162,7 @@ describe('出廠的清單', () => {
 describe('線上的閘門', () => {
   it('沒帶 content-type 回 415；GET 回 404；body 不是 JSON 回 400', async () => {
     const server = await start(await tmp());
-    const cookie = await exchangeServeToken(server.authenticatedUrl);
+    const cookie = await loginToServe(server);
     const doFetch = fetchWithCookie(cookie);
     const url = `${server.url}${THREAD_SEARCH_PATH}`;
     expect((await doFetch(url, { method: 'POST', body: '{"query":"x"}' })).status).toBe(415);
@@ -206,7 +206,7 @@ async function sqliteLoadedAfterSearch(root: string, patchFile?: string): Promis
   const exited = new Promise<void>((settle) => child.once('exit', () => settle()));
   try {
     let stdout = '';
-    const authenticatedUrl = await new Promise<string>((resolve, reject) => {
+    const listeningUrl = await new Promise<string>((resolve, reject) => {
       child.stdout.setEncoding('utf8');
       child.stdout.on('data', (chunk: string) => {
         stdout += chunk;
@@ -216,8 +216,8 @@ async function sqliteLoadedAfterSearch(root: string, patchFile?: string): Promis
       void exited.then(() => reject(new Error('serve 沒有起來就結束了')));
     });
     const client = await serveClient({
-      url: new URL(authenticatedUrl).origin,
-      authenticatedUrl,
+      url: new URL(listeningUrl).origin,
+      home: home!,
     });
     // 有會話可搜：出廠的那一份在這裡回失敗，打開的那一份在這裡載入。兩邊都問到了搜尋那一層。
     const outcome = await client.searchThreads('會話');

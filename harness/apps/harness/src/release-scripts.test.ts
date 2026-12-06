@@ -298,7 +298,14 @@ function goodTree(root: string): void {
   put(SBOM_FILE, '{}');
   put('cordis.yml', '');
   put('cordis.serve.yml', '');
-  for (const entry of ['serve', 'cli', 'plugin-cli', 'front-process', 'conversation-process'])
+  for (const entry of [
+    'serve',
+    'cli',
+    'plugin-cli',
+    'account-cli',
+    'front-process',
+    'conversation-process',
+  ])
     put(`lib/${entry}.js`, '');
   put('node_modules/@nexus/web/dist/index.html', '<div id="root"></div>');
   for (const file of FONT_LICENSES) put(`node_modules/@nexus/web/dist/assets/fonts/${file}`, 'OFL');
@@ -880,7 +887,7 @@ describe('verify-packed-install 的環境與收尾（#1657 審查第 4、5 項�
       [
         "import { writeFileSync } from 'node:fs';",
         `writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));`,
-        "console.log('nexus-agent 在 http://127.0.0.1:1/login?token=x');",
+        "console.log('nexus-agent 在 http://127.0.0.1:1/');",
         "console.log('plugin：fake');",
         "process.on('SIGTERM', () => process.exit(0));",
         'setInterval(() => {}, 1000);',

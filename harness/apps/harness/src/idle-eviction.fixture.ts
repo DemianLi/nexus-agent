@@ -12,7 +12,7 @@ import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
 import type { BackgroundSubagentControl } from './background-subagents.js';
-import { foldTurn, loopbackRequest, TEST_BROWSER_AUTH, wireClientOver } from './fixtures.js';
+import { foldTurn, loopbackRequest, TEST_OWNER_AUTH, wireClientOver } from './fixtures.js';
 import type { GoalDriverPort } from './goal-driver.js';
 import { PrunedMemorySaver } from './pruned-memory-saver.js';
 import { ScriptedChatModel } from './scripted-model.js';
@@ -197,7 +197,7 @@ export function rig(options: Partial<WireHandlerOptions> = {}): Rig {
   };
   const state: { clock: number } = { clock: 1_000_000 };
   const handler = createWireHandler({
-    auth: TEST_BROWSER_AUTH,
+    auth: TEST_OWNER_AUTH,
     idleEvictMs: T,
     // 計時器不插手：掃描由測試驅動。
     idleEvictPollMs: 3_600_000,

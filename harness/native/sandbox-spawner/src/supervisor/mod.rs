@@ -54,11 +54,11 @@
 //! 所以不重起，整台停機、回 3。第一框解不開的照解不開的框處置（對話行程 `crash`，前台殺掉重起，宿主殺掉、算一次 `ready` 之前的失敗）。
 //!
 //! 宿主（`--host`；沒給就不起）：跟前台一起起，不擋前台。它的 stdin／stdout 是控制通道，
-//! stderr 照監督行程的。它送 `ready` 之後，監督行程把身分表整張送過去：每個前台與對話行程一筆（pid、token、角色、綁的 thread）。
+//! stderr 照監督行程的。它送 `ready` 之後，監督行程把身分表整張送過去：每個前台、對話行程與組合行程一筆（pid、token、角色、綁的 thread）。
 //! 之後起的行程，spawn 當下先送宿主那一筆、再把 token 交給它；指派 thread 時更新那一筆；收屍之前撤掉（[`process::reap`] 的 `before_reap`，
 //! 宿主 `ready` 而且沒在停才送，那時 pid 還沒被收，撤銷寫進 pipe 才收；500 ms 內寫不進去就殺掉宿主）。宿主回報某個 pid 違反協定時寫一行稽核
 //! （`event: protocol`），那個身分隔離到它結束：之後宿主重起重送的表裡不再有它；宿主 `ready` 而且沒在停的，也再送一次 `revoke`，蓋掉可能還排在這邊、沒寫出去的那一筆 `grant`。回報的是 pid 不在宿主表上（`unregistered`）、
-//! 而那個 pid 是活著、沒被隔離的前台或對話行程的，不算違規、不寫稽核：那一筆還沒寫進宿主的 pipe（宿主剛起來或剛重起、
+//! 而那個 pid 是活著、沒被隔離的前台、對話行程或組合行程的，不算違規、不寫稽核：那一筆還沒寫進宿主的 pipe（宿主剛起來或剛重起、
 //! 這邊還沒處理它的 `ready`，或那一筆還排在這邊），或那是撤銷之前就連上的連線（pid 被重用、同一個號碼上一個行程留下的，或重用得比宿主讀 pipe 快、新行程先連上的）；只記一行警告，帶 pid 與宿主的連線編號。其餘照違規記。宿主結束了就照退避重起：第一次等 `--host-backoff-ms`，
 //! 之後每次加倍到 `--host-backoff-max-ms`，活過 `--host-stable-ms` 才結束的回到起始。`ready` 之前的失敗（沒起成、`ready` 之前結束、
 //! `--host-ready-timeout-ms` 內沒 `ready`）連續 `--host-start-failures` 次，整台停機、回 4；`ready` 一次就歸零。`ready` 之後的失敗只退避重起，
@@ -2268,6 +2268,9 @@ impl Supervisor {
             return;
         };
         let mut args = config.args.clone();
+        if self.args.composition.is_some() {
+            args.push("--mcp-composition-only".into());
+        }
         args.push("--socket".into());
         args.push(socket.into_os_string());
         match process::spawn_in_session(&config.program, &args) {
@@ -2393,6 +2396,12 @@ impl Supervisor {
                 HostReport::Unregistered { pid, conn, reason } => {
                     self.on_unregistered(pid, conn, &reason)
                 }
+                HostReport::Denied {
+                    pid,
+                    generation,
+                    service,
+                    method,
+                } => self.on_denied(pid, generation, &service, &method),
                 HostReport::ConfigBroken { reason } if !host.ready => {
                     host.config_broken = Some(String::from_utf8_lossy(&reason).into_owned());
                 }
@@ -2401,15 +2410,16 @@ impl Supervisor {
         }
     }
 
-    /// 前台與每個對話行程的 pid。
+    /// 前台、每個對話行程與每個組合行程的 pid。
     fn identities(&self) -> impl Iterator<Item = libc::pid_t> + '_ {
         self.front
             .iter()
             .map(|front| front.pid)
             .chain(self.conversations.iter().map(|c| c.proc.pid))
+            .chain(self.compositions.iter().map(|p| p.proc.pid))
     }
 
-    /// 這個 pid 在身分表上的那一筆：沒被隔離的前台或對話行程才有。spawn 當下就有，`hello` 對不上的會被殺掉、收屍前撤掉。
+    /// 這個 pid 在身分表上的那一筆：沒被隔離的前台、對話行程或組合行程才有。spawn 當下就有，`hello` 對不上的會被殺掉、收屍前撤掉。
     fn grant_of(&self, pid: libc::pid_t) -> Option<HostCommand> {
         let (generation, token, role, thread) =
             if self.front.as_ref().is_some_and(|front| front.pid == pid) {
@@ -2421,6 +2431,17 @@ impl Supervisor {
                     self.front_token.clone(),
                     Role::Front,
                     Vec::new(),
+                )
+            } else if let Some(composition) = self
+                .compositions
+                .iter()
+                .find(|p| p.proc.pid == pid && !p.quarantined)
+            {
+                (
+                    composition.generation,
+                    composition.token.clone(),
+                    Role::Composition,
+                    composition.thread.clone().unwrap_or_default(),
                 )
             } else {
                 let conversation = self
@@ -2457,7 +2478,7 @@ impl Supervisor {
         }
     }
 
-    /// 宿主拒了一條 pid 不在它表上的連線，或一條撤過的連線。那個 pid 是活著、沒被隔離的前台或對話行程時，它那一筆 spawn 當下就登記了，
+    /// 宿主拒了一條 pid 不在它表上的連線，或一條撤過的連線。那個 pid 是活著、沒被隔離的前台、對話行程或組合行程時，它那一筆 spawn 當下就登記了，
     /// 宿主沒有只會是還沒寫進宿主的 pipe：排在這邊、還沒寫出去（宿主在收到整張表與 `synced` 之前不讀連線，所以不會回這種報告）；撤過的連線是撤銷之前
     /// 就連上的：同一個號碼上一個行程留下的，或 pid 重用得比宿主讀 pipe 快、新行程先連上的。兩種都不是它的錯：不隔離、不寫稽核，只在運作 log 記一行警告，帶 pid 與宿主的連線編號（`conn`，
     /// 宿主自己的 log 也寫這個號）。其餘的（不是我們的 pid、已經隔離的）照違規記，稽核的理由是宿主回給那條連線的。
@@ -2473,7 +2494,7 @@ impl Supervisor {
         self.on_violation(pid, None, reason);
     }
 
-    /// 宿主斷了一條違反協定的連線（或 `on_unregistered` 判成違規的）：寫稽核。那個 pid 是前台或對話行程的，隔離到它結束：
+    /// 宿主斷了一條違反協定的連線（或 `on_unregistered` 判成違規的）：寫稽核。那個 pid 是前台、對話行程或組合行程的，隔離到它結束：
     /// 之後重送身分表時不再放進去；宿主 `ready` 而且沒在停的，也再送一次 `revoke`：它那一筆 `grant` 可能還排在這邊沒寫出去，
     /// 撤銷排在它後面才蓋得掉。還沒 `ready` 的不必送：`ready` 時整張送的表本來就沒有它。只在剛隔離時送一次：隔離之後不會再送它的
     /// `grant`，第一次那筆 `revoke` 就蓋得掉；每筆 `revoke` 都讓宿主把 backlog 收乾淨，重送只會讓違規的行程反覆觸發這件事。
@@ -2481,7 +2502,7 @@ impl Supervisor {
     /// 只寫稽核，`role` 記 `unknown`。序號 0 是宿主表上沒有那個 pid 時、還沒送 `hello` 的連線報的，只有已經隔離的照它的身分記：
     /// 它那一筆撤掉了，之後報的就是 0；而宿主在上一個行程收屍之前回報的 0，排在能讓重用同一個 pid 的新行程被隔離的任何回報前面
     /// （新行程的回報帶它自己的序號，宿主讀到它那一筆才有，那一筆在收屍之後才寫），讀到時新行程還沒隔離，記 `unknown`。
-    /// 「已經隔離」是那一筆 [`Conversation`]（前台是 `front_quarantined`，起新的前台時清掉）自己的狀態，收屍時跟著它收掉，新行程不繼承。
+    /// 「已經隔離」是那一筆 [`Conversation`] 或 [`Composition`]（前台是 `front_quarantined`，起新的前台時清掉）自己的狀態，收屍時跟著它收掉，新行程不繼承。
     /// 代價是活著、那一筆還沒寫進宿主 pipe 的行程在 `hello` 之前送壞框，只記 `unknown`、不隔離：
     /// 那條連線已經斷了，沒通過 `hello` 拿不到任何東西，那一筆到了之後再犯，帶的就是它自己的序號。`None` 只比 pid：它是
     /// `on_unregistered` 轉來的，那時 pid 已經不在身分表上。
@@ -2498,6 +2519,16 @@ impl Supervisor {
                 "front",
                 Vec::new(),
                 !std::mem::replace(&mut self.front_quarantined, true),
+            )
+        } else if let Some(composition) = self
+            .compositions
+            .iter_mut()
+            .find(|p| p.proc.pid == pid && current(p.generation, p.quarantined))
+        {
+            (
+                "composition",
+                composition.thread.clone().unwrap_or_default(),
+                !std::mem::replace(&mut composition.quarantined, true),
             )
         } else if let Some(conversation) = self
             .conversations
@@ -2535,6 +2566,41 @@ impl Supervisor {
                 .chan
                 .send(&encode_host_command(&HostCommand::Revoke { pid }));
         }
+    }
+
+    /// 宿主拒了一次 `call`（角色不對）：寫一行稽核，不隔離、不撤身分。pid 與序號都對上現在的前台、對話行程或組合行程才記它的角色與 thread，
+    /// 否則（上一個同號行程的回報）`role` 記 `unknown`。
+    fn on_denied(&mut self, pid: u32, generation: u32, service: &[u8], method: &[u8]) {
+        let raw = libc::pid_t::try_from(pid).unwrap_or(-1);
+        let (role, thread) = if self.front.as_ref().is_some_and(|f| f.pid == raw)
+            && self.front_generation == generation
+        {
+            ("front", Vec::new())
+        } else if let Some(p) = self
+            .compositions
+            .iter()
+            .find(|p| p.proc.pid == raw && p.generation == generation)
+        {
+            ("composition", p.thread.clone().unwrap_or_default())
+        } else if let Some(c) = self
+            .conversations
+            .iter()
+            .find(|c| c.proc.pid == raw && c.generation == generation)
+        {
+            ("conversation", c.thread.clone().unwrap_or_default())
+        } else {
+            ("unknown", Vec::new())
+        };
+        let service = String::from_utf8_lossy(service);
+        let method = String::from_utf8_lossy(method);
+        say!("宿主拒了 pid {pid}（{role}）的 {service}/{method}：角色不對；連線與身分不動");
+        self.audit.record(&Record::Denied {
+            pid: i32::try_from(pid).unwrap_or(-1),
+            role,
+            thread: &thread,
+            service: &service,
+            method: &method,
+        });
     }
 
     fn reap(&mut self) {
@@ -2890,6 +2956,76 @@ mod tests {
         assert!(std::fs::read_to_string(&audit)
             .unwrap()
             .contains("\"role\":\"conversation\""));
+    }
+
+    /// 組合行程跟葉子一樣在身分表上：`Role::Composition`、自己的 token 與序號、綁的那條 thread；隔離之後不再發。宿主重起後整張表重送靠 `identities`。
+    #[test]
+    fn a_composition_has_its_own_entry_on_the_identity_table() {
+        let (mut supervisor, ..) = with_a_pair("grant", PairState::Bound);
+        supervisor.compositions[0].token = b"tok".to_vec();
+        supervisor.compositions[0].generation = 7;
+        assert!(supervisor.identities().any(|pid| pid == COMPOSITION));
+        assert_eq!(
+            supervisor.grant_of(COMPOSITION),
+            Some(HostCommand::Grant {
+                pid: u32::try_from(COMPOSITION).unwrap(),
+                generation: 7,
+                token: b"tok".to_vec(),
+                role: Role::Composition,
+                thread: b"t".to_vec(),
+            })
+        );
+        supervisor.compositions[0].quarantined = true;
+        assert_eq!(supervisor.grant_of(COMPOSITION), None);
+    }
+
+    /// 宿主斷了組合行程的連線：隔離它到結束，稽核記 `composition`；序號對不上的（上一個行程的）不隔離。
+    #[test]
+    fn a_composition_the_host_cut_off_is_quarantined_and_audited_as_composition() {
+        let (mut supervisor, audit, _) = with_a_pair("violate", PairState::Bound);
+        supervisor.compositions[0].generation = 7;
+        supervisor.on_violation(
+            u32::try_from(COMPOSITION).unwrap(),
+            Some(6),
+            "舊的".as_bytes(),
+        );
+        assert!(!supervisor.compositions[0].quarantined);
+        supervisor.on_violation(
+            u32::try_from(COMPOSITION).unwrap(),
+            Some(7),
+            "框太大".as_bytes(),
+        );
+        assert!(supervisor.compositions[0].quarantined);
+        let lines = std::fs::read_to_string(&audit).unwrap();
+        let line = lines.lines().find(|l| l.contains("框太大")).unwrap();
+        assert!(line.contains("\"role\":\"composition\""), "{lines}");
+    }
+
+    /// 宿主拒了一次 `call`：稽核一行 `denied`，帶角色、thread、被叫的服務與方法；不隔離、不撤身分；序號對不上現在行程的記 `unknown`。
+    #[test]
+    fn a_denied_call_is_audited_without_quarantining() {
+        let (mut supervisor, audit, _) = with_a_pair("denied", PairState::Bound);
+        supervisor.conversations[0].generation = 5;
+        supervisor.on_denied(u32::try_from(LEAF).unwrap(), 5, b"mcp/client", b"open");
+        supervisor.on_denied(u32::try_from(LEAF).unwrap(), 4, b"mcp/client", b"call");
+        assert!(!supervisor.conversations[0].quarantined);
+        let lines = std::fs::read_to_string(&audit).unwrap();
+        let denied: Vec<&str> = lines
+            .lines()
+            .filter(|l| l.contains("\"event\":\"denied\""))
+            .collect();
+        assert_eq!(denied.len(), 2, "{lines}");
+        assert!(
+            denied[0].contains("\"role\":\"conversation\"")
+                && denied[0].contains("\"thread\":\"t\""),
+            "{lines}"
+        );
+        assert!(
+            denied[0].contains("\"service\":\"mcp/client\"")
+                && denied[0].contains("\"method\":\"open\""),
+            "{lines}"
+        );
+        assert!(denied[1].contains("\"role\":\"unknown\""), "{lines}");
     }
 
     /// 不存在的 pid：`kill_now` 對它的群組送訊號只會拿到 ESRCH。

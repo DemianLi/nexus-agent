@@ -214,6 +214,12 @@ describe('<nexus-chat>', () => {
     expect(view.queryByText(/拖/u)).toBeNull();
   });
 
+  test('沒有登出鈕：登入由宿主頁管（#3753）', async () => {
+    const view = shadow(mount());
+    await view.findByRole('textbox', { name: '要說的話' });
+    expect(view.queryByRole('button', { name: '登出' })).toBeNull();
+  });
+
   test('這一輪有改動也不畫改動卡、不讀改動摘要（#2384）', async () => {
     const summary = { files: [{ path: 'a.md', display: 'a.md', added: 3, deleted: 1 }], total: 1, added: 3, deleted: 1 }; // prettier-ignore
     const fetch = vi.fn(async (_url: RequestInfo | URL) => new Response(JSON.stringify(summary)));

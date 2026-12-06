@@ -23,7 +23,7 @@ import {
 } from '@nexus/wire';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { approvalAt, exchangeServeToken, fetchWithCookie } from './fixtures.js';
+import { approvalAt, loginToServe, fetchWithCookie } from './fixtures.js';
 import { HOST_TOOL_TIMEOUT_REASON } from './host-tools.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
@@ -113,7 +113,7 @@ async function start(
     argv: ['--session-log', logs],
     ...(options.extraRows !== undefined && { extraRows: options.extraRows }),
   });
-  const fetch = fetchWithCookie(await exchangeServeToken(served.running.authenticatedUrl));
+  const fetch = fetchWithCookie(await loginToServe(served.running));
   return {
     logs,
     full: createWireClient({ baseUrl: served.running.url, fetch }),

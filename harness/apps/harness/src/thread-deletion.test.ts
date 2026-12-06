@@ -149,6 +149,25 @@ describe('刪除會話：整條軌跡搬到存放區', () => {
     });
   });
 
+  it('帳號登入的人刪的，換一個實例讀回來認得，也復原得了', async () => {
+    await seedThread();
+    const account = {
+      kind: 'account',
+      accountId: 'acct-1',
+      role: 'user',
+      loginId: 'alice',
+    } as const;
+    await new ThreadDeletions(options()).delete({
+      threadId: ROOT_ID,
+      projectKey: PROJECT,
+      actor: account,
+    });
+    const reread = new ThreadDeletions(options());
+    expect((await reread.deleted()).map(({ threadId }) => threadId)).toContain(ROOT_ID);
+    await reread.restore({ threadId: ROOT_ID, projectKey: PROJECT, actor: account });
+    expect(existsSync(originalDirOf(ROOT_ID))).toBe(true);
+  });
+
   it('同一條不能刪兩次；沒有的會話說找不到，兩者都不動磁碟', async () => {
     await seedThread();
     const deletions = new ThreadDeletions(options());

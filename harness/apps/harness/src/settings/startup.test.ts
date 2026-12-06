@@ -74,14 +74,6 @@ async function stop(server: RunningServe): Promise<void> {
   running = undefined;
 }
 
-/** 換 token，回原始的 `set-cookie`（`exchangeServeToken` 只回名字=值，這裡要 `Max-Age`）。 */
-async function rawSetCookie(server: RunningServe): Promise<string> {
-  const response = await fetch(server.authenticatedUrl, { redirect: 'manual' });
-  const setCookie = response.headers.get('set-cookie');
-  if (setCookie === null) throw new Error(`token 交換失敗：${response.status}`);
-  return setCookie;
-}
-
 /** 跑完一整輪，讓那份日誌有第一句話可以當標題。同 `serve-session-list.test.ts` 那一份。 */
 async function driveTurn(server: RunningServe, threadId: string): Promise<void> {
   const client = await serveClient(server);
@@ -105,19 +97,6 @@ async function countPersistedEvents(root: string): Promise<number> {
 }
 
 describe('設定覆寫在真的 serve 上生效（#529）', () => {
-  it('cookie 有效期：帶 patch 的那台是 1 天，不帶的是預設 30 天', async () => {
-    const bare = await start();
-    const bareCookie = await rawSetCookie(bare);
-    await stop(bare);
-    // 前提：對照組真的是 schema 的預設值換算來的。沒有這一行，下面那句可能只是「兩台不一樣」。
-    expect(bareCookie).toContain(
-      `Max-Age=${String(DEFAULT_BROWSER_SESSION_MAX_AGE_DAYS * 24 * 60 * 60)}`,
-    );
-
-    const patched = await start(['--patch', OVERRIDE_PATCH]);
-    expect(await rawSetCookie(patched)).toContain('Max-Age=86400');
-  });
-
   it('標題上限：帶 patch 的那台寫進日誌的標題裁到 6 個位元組，不帶的是完整的第一句話', async () => {
     // **寫的那一台先收掉再列。** 落盤是排空的（`DEFAULT_PERSISTENCE_WINDOW_MS`），同一台 server
     // 上跑完一輪就馬上列，機器忙的時候讀到的是還沒寫進去的空標題——量過：單跑綠、整包紅。

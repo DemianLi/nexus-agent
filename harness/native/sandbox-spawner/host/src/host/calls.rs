@@ -23,6 +23,15 @@ use crate::host_protocol::{
 };
 use crate::json::Value;
 use crate::kernel::{CallKey, Fault, MethodKind, Progress};
+use nexus_sandbox_spawner::supervisor_protocol::{HostReport, Role};
+
+/// 同一條連線第 `count` 次（從 1 起）被拒要不要寫稽核與 log：第 1、2、4、8… 次。
+pub fn reported(count: u32) -> bool {
+    count.is_power_of_two()
+}
+
+/// 宿主帶 `--mcp-composition-only` 時只收組合行程的服務（#2699）：其他角色叫它的任何方法，回 `denied`、回報監督行程寫稽核，連線不斷。
+pub const COMPOSITION_ONLY: &[&str] = &["mcp/client"];
 
 pub const MAX_CALLS: usize = 64;
 /// 一條連線排著沒寫出去的位元組到了這麼多，先不讀它、不 poll 它的呼叫；一步推的塊加起來也不能超過這麼多。
@@ -75,6 +84,42 @@ impl Host {
         true
     }
 
+    /// 這條連線驗過的身分是組合行程（表上那一筆的角色，不是連線自己說的）。
+    fn is_composition(&self, i: usize) -> bool {
+        self.conns
+            .get(i)
+            .and_then(|conn| conn.pid)
+            .and_then(|pid| self.grants.get(&pid))
+            .is_some_and(|grant| grant.role == Role::Composition)
+    }
+
+    /// 回 `denied`，並報給監督行程。
+    ///
+    /// 回覆每次都送，稽核與 log 有上限：同一條連線反覆被拒時只在第 1、2、4、8… 次寫一行（[`reported`]），
+    /// 否則一個壞掉或惡意的對話行程能用這條路灌滿控制管道與不輪替的稽核檔。連線斷了計數跟著沒，表不會長。
+    fn deny(&mut self, i: usize, id: u64, service: &str, method: &str) {
+        let Some(conn) = self.conns.get_mut(i) else {
+            return;
+        };
+        conn.denied = conn.denied.saturating_add(1);
+        let (pid, generation, count) = (conn.pid.unwrap_or(0), conn.generation, conn.denied);
+        self.reply(
+            i,
+            id,
+            failure(ErrorCode::Denied, &format!("{service} 只收組合行程的呼叫")),
+        );
+        if !reported(count) {
+            return;
+        }
+        say!("拒絕 pid {pid} 叫 {service}/{method}：這個服務只收組合行程（這條連線第 {count} 次）");
+        self.report(&HostReport::Denied {
+            pid,
+            generation,
+            service: service.as_bytes().to_vec(),
+            method: method.as_bytes().to_vec(),
+        });
+    }
+
     /// 收一個 `call`。這條要斷回 `false`。
     pub(super) fn on_call(
         &mut self,
@@ -101,6 +146,10 @@ impl Host {
             return true;
         }
         let key = CallKey { conn: conn.id, id };
+        if self.composition_only.contains(&service.as_str()) && !self.is_composition(i) {
+            self.deny(i, id, &service, method);
+            return true;
+        }
         let Some((uid, remote)) = self.kernel.remote(&service) else {
             self.reply(i, id, failure(ErrorCode::UnknownService, &service));
             return true;

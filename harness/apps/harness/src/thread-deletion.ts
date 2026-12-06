@@ -44,6 +44,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 
 import { isSubagentSessionHeader, sessionDirectoryName } from '@nexus/core';
 
+import { ACCOUNT_ROLES, type AccountRole } from './accounts/account-file.js';
 import { isMissing, syncDirectory, syncPath, writeAtomic } from './atomic-file.js';
 import { digestFile } from './file-digest.js';
 import { isRecord } from './is-record.js';
@@ -66,7 +67,7 @@ export const DEFAULT_GRACE_DAYS = 30;
 const DAY_MS = 86_400_000;
 const STATE_VERSION = 1;
 
-/** 搬的一個項目：會話目錄或舊兩檔裡的一個檔，名字相對於專案格。 */
+/** 搬的一個項目：會話目錄或舊路徑上的一個檔（墓碑或舊兩檔殘留），名字相對於專案格。 */
 export type DeletionItem = string;
 
 export type DeletionStage = 'releasing' | 'moving';
@@ -206,9 +207,26 @@ function unreadable(path: string, why: string): ThreadDeletionError {
   );
 }
 
+function isAccountRole(value: unknown): value is AccountRole {
+  return typeof value === 'string' && (ACCOUNT_ROLES as readonly string[]).includes(value);
+}
+
 function parsePrincipal(value: unknown): WirePrincipal | undefined {
   if (!isRecord(value)) return undefined;
   if (value['kind'] === 'owner') return { kind: 'owner' };
+  if (
+    value['kind'] === 'account' &&
+    typeof value['accountId'] === 'string' &&
+    typeof value['loginId'] === 'string' &&
+    isAccountRole(value['role'])
+  ) {
+    return {
+      kind: 'account',
+      accountId: value['accountId'],
+      role: value['role'],
+      loginId: value['loginId'],
+    };
+  }
   if (
     value['kind'] === 'embed' &&
     typeof value['embedder'] === 'string' &&
@@ -380,7 +398,7 @@ async function exists(path: string): Promise<boolean> {
 }
 
 /**
- * 列一個會話要搬的項目（相對於專案格）：主會話與它所有子代理（`parentSession` 遞迴）的會話目錄，以及舊兩檔佈局的三個檔。
+ * 列一個會話要搬的項目（相對於專案格）：主會話與它所有子代理（`parentSession` 遞迴）的會話目錄，以及舊路徑上的檔（墓碑，與不再讀的舊兩檔殘留）。
  * 只列在磁碟上真的有的。呼叫端必須在寫入方放手之後才呼叫，否則列到的會在搬之前又長出來。
  *
  * 子代理用 `store.list()` 的 header 找，不用目錄名前綴：長 id 會被截短，前綴比對會漏。

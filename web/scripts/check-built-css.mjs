@@ -430,7 +430,11 @@ const productSource = walk(
   (n) => /\.(tsx?|css)$/.test(n) && !/\.test\.tsx?$/.test(n),
 );
 const onlyInDocs = walk(APP, (n) => /\.test\.tsx?$|\.md$/.test(n));
-const productTokens = classTokens([...productSource, new URL('index.html', APP)]);
+const productTokens = classTokens([
+  ...productSource,
+  new URL('index.html', APP),
+  new URL('login.html', APP),
+]);
 const docTokens = classTokens(onlyInDocs);
 const unescape = (cls) => cls.replace(/\\(.)/g, '$1');
 const leaked = new Set();

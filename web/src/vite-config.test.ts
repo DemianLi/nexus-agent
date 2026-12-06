@@ -27,6 +27,16 @@ describe('vite.config.ts', () => {
     const config = await resolveConfig({ configFile }, 'build', 'production');
     expect(config.command).toBe('build');
   });
+
+  it('建兩頁：對話頁 index.html 與登入頁 login.html，資源網址相對', async () => {
+    const config = await resolveConfig({ configFile }, 'build', 'production');
+    const input = config.build.rollupOptions.input as Record<string, string>;
+    expect(Object.keys(input).sort()).toEqual(['index', 'login']);
+    expect(input.index).toBe(fileURLToPath(new URL('../index.html', import.meta.url)));
+    expect(input.login).toBe(fileURLToPath(new URL('../login.html', import.meta.url)));
+    expect(existsSync(input.login!)).toBe(true);
+    expect(config.base).toBe('./');
+  });
 });
 
 /**

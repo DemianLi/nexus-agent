@@ -8,10 +8,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { BrowserAuth } from './browser-auth.js';
+import { ACCOUNTS_FILE } from './accounts/account-file.js';
+import { AccountStore } from './accounts/account-store.js';
+import { testLoginSessions } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { createOpsEndpoints } from './ops-endpoints.js';
 import { parseServeArgs, runServe } from './serve-run.js';
+import { accountPolicyConfigSchema } from './settings/account-policy.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 import type { WireHandler } from './wire-handler.js';
 import { startWireServer } from './wire-server.js';
@@ -65,10 +68,20 @@ interface Reply {
 }
 
 function httpsGet(url: string, headers: Record<string, string> = {}): Promise<Reply> {
+  return httpsSend(url, 'GET', headers);
+}
+
+function httpsSend(
+  url: string,
+  method: string,
+  headers: Record<string, string> = {},
+  body?: string,
+): Promise<Reply> {
   return new Promise((resolve, reject) => {
     const outgoing = httpsRequest(
       url,
       {
+        method,
         ca: readFileSync(pki.cert),
         checkServerIdentity: () => undefined,
         headers,
@@ -83,7 +96,7 @@ function httpsGet(url: string, headers: Record<string, string> = {}): Promise<Re
       },
     );
     outgoing.on('error', reject);
-    outgoing.end();
+    outgoing.end(body);
   });
 }
 
@@ -213,17 +226,24 @@ describe('TLS 起得來之後', () => {
   });
 
   it('TLS 下換到的 cookie 帶 Secure，同一組 HTTP 不帶', async () => {
-    const auth = new BrowserAuth(Buffer.alloc(32, 7));
+    const sessions = testLoginSessions();
     const handler: WireHandler = {
-      handle: async (request) => auth.authorizeIndex(request) ?? new Response('index'),
+      handle: async (request) => {
+        const issued = sessions.issue(
+          'localhost',
+          { id: 'test-user', mustChangePassword: false },
+          new URL(request.url).protocol === 'https:',
+        );
+        return new Response(null, { status: 303, headers: { 'set-cookie': issued!.setCookie } });
+      },
       close: async () => undefined,
     };
 
     running = await startWireServer({ handler, tls: { certFile: pki.cert, keyFile: pki.key } });
-    const secure = await httpsGet(auth.authenticatedUrl(running.url));
+    const secure = await httpsGet(running.url);
     await running.close();
     running = await startWireServer({ handler });
-    const plain = await httpGet(auth.authenticatedUrl(running.url));
+    const plain = await httpGet(running.url);
 
     expect(secure.status).toBe(303);
     expect(String(secure.headers['set-cookie'])).toContain('; Secure');
@@ -363,31 +383,45 @@ function spawnServe(args: readonly string[]): Spawned {
   return { process: spawned, stdout: () => stdout, exited };
 }
 
-async function loginUrl(spawned: Spawned): Promise<string> {
+async function listeningUrl(spawned: Spawned): Promise<string> {
   const deadline = Date.now() + 60_000;
   for (;;) {
     const match = /nexus-agent 在 (\S+)/u.exec(spawned.stdout());
     if (match !== null) return match[1]!;
     if (spawned.process.exitCode !== null) throw new Error('serve 沒有起來就結束了');
-    if (Date.now() > deadline) throw new Error('serve 沒在期限內印出登入網址');
+    if (Date.now() > deadline) throw new Error('serve 沒在期限內印出網址');
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
 }
 
 describe('真行程', () => {
-  it('帶 --host 與 --tls-*：印出的網址是 https://、首頁 401、換到的 cookie 帶 Secure、http:// 打同一個 port 拿不到 HTTP 回應', async () => {
+  it('帶 --host 與 --tls-*：印出的網址是 https://、沒登入的首頁轉到登入頁、登入換到的 cookie 帶 Secure、http:// 打同一個 port 拿不到 HTTP 回應', async () => {
     const spawned = spawnServe([
       ...['--host', '127.0.0.1', '--tls-cert', pki.cert, '--tls-key', pki.key],
     ]);
 
-    const url = await loginUrl(spawned);
+    const url = await listeningUrl(spawned);
 
     expect(url.startsWith('https://127.0.0.1:')).toBe(true);
+    expect(url).not.toContain('?');
     const origin = new URL(url).origin;
-    expect((await httpsGet(`${origin}/`)).status).toBe(401);
-    const exchanged = await httpsGet(url);
-    expect(exchanged.status).toBe(303);
-    expect(String(exchanged.headers['set-cookie'])).toContain('; Secure');
+    const home = process.env[HARNESS_HOME_ENV];
+    expect(home).toBeDefined();
+    const store = AccountStore.load(join(home!, ACCOUNTS_FILE), {
+      policy: accountPolicyConfigSchema.parse({}),
+    });
+    await store.create({ id: 'tls-user', role: 'user', password: 'tls-user-password-0001' });
+    const index = await httpsGet(`${origin}/`);
+    expect(index.status).toBe(303);
+    expect(index.headers.location).toBe('./login');
+    const login = await httpsSend(
+      `${origin}/auth/login`,
+      'POST',
+      { 'content-type': 'application/json', origin },
+      JSON.stringify({ id: 'tls-user', password: 'tls-user-password-0001' }),
+    );
+    expect(login.status).toBe(200);
+    expect(String(login.headers['set-cookie'])).toContain('; Secure');
     await expect(httpGet(origin.replace('https:', 'http:'))).rejects.toThrow();
   }, 90_000);
 

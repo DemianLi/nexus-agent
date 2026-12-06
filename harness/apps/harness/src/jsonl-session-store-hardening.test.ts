@@ -34,7 +34,7 @@ import {
   sessionPathsIn,
 } from './jsonl-session-store.js';
 import type { JsonlSessionStore, StableReadFileSystem } from './jsonl-session-store.js';
-import { LEGACY_TWO_FILE_FORMAT_VERSION } from './session-files.fixture.js';
+import { LEGACY_TWO_FILE_FORMAT_VERSION, writeGenerationFile } from './session-files.fixture.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
 const temps = useTempDirs();
@@ -413,16 +413,11 @@ describe('N0625 冷讀解析快取', () => {
 });
 
 describe('N0627 列舉並行', () => {
-  /** 直接寫舊兩檔的 header 檔（列舉只讀 header），版本 {@link LEGACY_TWO_FILE_FORMAT_VERSION}。 */
+  /** 直接寫舊版本的世代檔（列舉只讀第一行的 header 行），版本 {@link LEGACY_TWO_FILE_FORMAT_VERSION}。 */
   async function headers(directory: string, count: number): Promise<string[]> {
     const ids = Array.from({ length: count }, (_, index) => `s${String(index).padStart(3, '0')}`);
     await Promise.all(
-      ids.map((id) =>
-        writeFile(
-          legacyTwoFilePathsIn(directory, id).header,
-          JSON.stringify({ ...headerOf(id), version: LEGACY_TWO_FILE_FORMAT_VERSION }),
-        ),
-      ),
+      ids.map((id) => writeGenerationFile(directory, id, LEGACY_TWO_FILE_FORMAT_VERSION)),
     );
     return ids;
   }

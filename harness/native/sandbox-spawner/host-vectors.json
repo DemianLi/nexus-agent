@@ -369,6 +369,7 @@
     "busy",
     "cancelled",
     "too_large",
-    "service_error"
+    "service_error",
+    "denied"
   ]
 }

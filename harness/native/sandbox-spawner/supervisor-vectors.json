@@ -1,13 +1,13 @@
 {
-  "protocolVersion": 7,
+  "protocolVersion": 8,
   "conversationCommands": [
     {
       "value": {
         "type": "hello",
-        "version": 7,
+        "version": 8,
         "token": "00112233445566778899aabbccddeeff"
       },
-      "hex": "7707000000200000003030313132323333343435353636373738383939616162626363646465656666"
+      "hex": "7708000000200000003030313132323333343435353636373738383939616162626363646465656666"
     },
     {
       "value": {
@@ -49,18 +49,18 @@
     {
       "value": {
         "type": "hello",
-        "version": 7,
+        "version": 8,
         "runsLoop": true
       },
-      "hex": "560700000001"
+      "hex": "560800000001"
     },
     {
       "value": {
         "type": "hello",
-        "version": 7,
+        "version": 8,
         "runsLoop": false
       },
-      "hex": "560700000000"
+      "hex": "560800000000"
     },
     {
       "value": {
@@ -133,9 +133,9 @@
     {
       "value": {
         "type": "hello",
-        "version": 7
+        "version": 8
       },
-      "hex": "4607000000"
+      "hex": "4608000000"
     },
     {
       "value": {
@@ -180,10 +180,10 @@
     {
       "value": {
         "type": "hello",
-        "version": 7,
+        "version": 8,
         "token": "00112233445566778899aabbccddeeff"
       },
-      "hex": "6607000000200000003030313132323333343435353636373738383939616162626363646465656666"
+      "hex": "6608000000200000003030313132323333343435353636373738383939616162626363646465656666"
     },
     {
       "value": {
@@ -312,9 +312,9 @@
     {
       "value": {
         "type": "hello",
-        "version": 7
+        "version": 8
       },
-      "hex": "6b07000000"
+      "hex": "6b08000000"
     },
     {
       "value": {
@@ -367,9 +367,9 @@
     {
       "value": {
         "type": "hello",
-        "version": 7
+        "version": 8
       },
-      "hex": "4b07000000"
+      "hex": "4b08000000"
     },
     {
       "value": {
@@ -401,6 +401,16 @@
         "reason": "清單壞了"
       },
       "hex": "470c000000e6b885e596aee5a39ee4ba86"
+    },
+    {
+      "value": {
+        "type": "denied",
+        "pid": 4242,
+        "generation": 7,
+        "service": "mcp/client",
+        "method": "open"
+      },
+      "hex": "4492100000070000000a0000006d63702f636c69656e74040000006f70656e"
     }
   ]
 }

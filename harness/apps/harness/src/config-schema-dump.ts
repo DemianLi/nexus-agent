@@ -270,10 +270,10 @@ export async function generateConfigSchema(
     $schema: 'https://json-schema.org/draft/2020-12/schema',
     title: 'nexus-agent 的 plugin 設定',
     description:
-      '描述 `--dump-config` 印出的清單（疊完之後的條目）。覆寫檔（`cordis.patch.yml`、`--patch`）的格式用 $defs.patchList。' +
+      '描述 `--dump-config` 印出的清單（疊完之後的條目）。覆寫檔（`--patch`）的格式用 $defs.patchList。' +
       '要在啟動時才知道的事（模組是否載得起來、apply 裡才驗的值）仍然要靠執行期驗證。',
     $comment:
-      '三層依序疊：出貨的 cordis.yml、harness home 底下的 cordis.patch.yml、--patch。JSON Schema 的 default 只是註解。' +
+      '三層依序疊：出貨的 cordis.yml、harness home 底下的變更紀錄 plugin-journal.jsonl、--patch。JSON Schema 的 default 只是註解。' +
       '停用的列也收，也 import 它的模組；停用的列可以省略必填的 config，有寫的值仍然要驗。',
     type: 'array',
     items: ref('entry'),

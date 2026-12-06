@@ -1,22 +1,22 @@
 //! 組合行程：一對裡 Rust 的那一個，每條對話一個：
 //! 跟監督行程握手、在橋上等葉子（[`crate::pair`]）、把 `bind` 經橋轉成 `attach`、把前台的連線原樣轉給葉子（[`forward`]），
 //! 帶 `--tree` 時另外在行程裡跑內核（[`kernel_host`]）。
-//! 監督行程帶 `--composition` 時起它（harness 的 process-model 開了 `composition` 才會帶，出貨不開）。不連宿主。
+//! 監督行程帶 `--composition` 時起它（harness 的 process-model 開了 `composition` 才會帶，出貨不開）。監督行程帶 `--host` 時（見 `--host-socket`）連宿主。
 //!
 //! ```text
-//! nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑> [--tree <路徑>] [--session-log-root <目錄>] [--approval-ledger]
+//! nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑> [--tree <路徑>] [--session-log-root <目錄>] [--host-socket <路徑>] [--approval-ledger]
 //! ```
 //!
 //! `--socket` 是前台連的（這裡 listen），`--pair-socket` 是橋（這裡 listen、葉子連進來），`--leaf-socket` 是葉子自己 listen 的資料 socket。
 //! `--tree` 選填：給了就在這個行程裡跑內核，照那份期望樹對葉子發 `begin`、`apply`、`dispose`（[`kernel_host`]）；
-//! 沒給就沒有內核。`--session-log-root` 選填：給了橋上才收會話日誌的四個 method（`log_port.rs`），葉子只能寫在它底下。
+//! 沒給就沒有內核。`--host-socket` 選填：給了就連宿主（[`host_link`]），宿主不在只記一行、退避重連。`--session-log-root` 選填：給了橋上才收會話日誌的四個 method（`log_port.rs`），葉子只能寫在它底下。
 //! 橋上一直收核准的兩個 method（`approval_port.rs`）。`--approval-ledger`（不收值）加上 `--session-log-root` 時，
 //! 另外拿日誌裡的核准事件對判過的紀錄；監督行程只在葉子的判斷走橋時帶它。
 //!
 //! 控制通道是 stdin／stdout，走對話行程那一組訊息（[`nexus_sandbox_spawner::supervisor_protocol`]）。單執行緒、一個 poll 迴圈。
 //!
 //! - 一起來先綁兩個 socket（舊的先刪掉）再送 `hello`（不宣告 loop 在自己這裡）：監督行程讀到 `hello` 時兩個 socket 都已經在聽。
-//!   監督行程的第一框要是同一版的 `hello`；它帶的 token 還用不到。
+//!   監督行程的第一框要是同一版的 `hello`；它帶的 token 是連宿主用的（[`host_link`]），沒帶 `--host-socket` 就用不到。
 //! - `leaf{pid}`：交給橋，橋只認這個 pid 的連線；已經連著的葉子斷掉。
 //! - `ready` 每個葉子送一次：葉子在橋上驗過、而且送了第一則 `register`（清單可以是空的）之後。第一則 `ready` 之前不收前台的連線。
 //! - `bind`（第一則 `ready` 之後才合法）：thread 記第一次的，之後每一則都要相同。
@@ -41,6 +41,7 @@ macro_rules! say {
 mod approval_gate;
 mod approval_port;
 pub mod forward;
+pub mod host_link;
 pub mod kernel_host;
 pub mod leaf_exec;
 mod log_port;
@@ -48,6 +49,7 @@ mod log_port;
 use crate::pair::{Failure, Pair, PairEvent, SendError};
 use approval_port::ApprovalPort;
 use forward::Forward;
+use host_link::HostLink;
 use kernel_host::KernelHost;
 use leaf_exec::LEAF_METHODS;
 use log_port::LogPort;
@@ -73,7 +75,7 @@ pub const EXIT_PROTOCOL: i32 = 3;
 pub const EXIT_ATTACH: i32 = 4;
 
 const USAGE: &str =
-    "nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑> [--tree <路徑>] [--session-log-root <目錄>] [--approval-ledger]";
+    "nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑> [--tree <路徑>] [--session-log-root <目錄>] [--host-socket <路徑>] [--approval-ledger]";
 
 /// SIGTERM 的 handler 往這個 fd 寫一個 byte 叫醒迴圈。
 static TERM_FD: AtomicI32 = AtomicI32::new(-1);
@@ -143,6 +145,7 @@ struct Args {
     leaf_socket: PathBuf,
     tree: Option<PathBuf>,
     session_log_root: Option<PathBuf>,
+    host_socket: Option<PathBuf>,
     approval_ledger: bool,
 }
 
@@ -150,6 +153,7 @@ fn parse(args: Vec<OsString>) -> Result<Args, String> {
     let mut args = args.into_iter();
     let (mut socket, mut pair_socket, mut leaf_socket, mut tree) = (None, None, None, None);
     let mut session_log_root = None;
+    let mut host_socket = None;
     let mut approval_ledger = false;
     while let Some(arg) = args.next() {
         if arg == "--approval-ledger" {
@@ -162,6 +166,7 @@ fn parse(args: Vec<OsString>) -> Result<Args, String> {
             Some("--leaf-socket") => &mut leaf_socket,
             Some("--tree") => &mut tree,
             Some("--session-log-root") => &mut session_log_root,
+            Some("--host-socket") => &mut host_socket,
             _ => return Err(format!("不認得的參數 {}", arg.to_string_lossy())),
         };
         let path = args
@@ -175,6 +180,7 @@ fn parse(args: Vec<OsString>) -> Result<Args, String> {
         leaf_socket: leaf_socket.ok_or("少了 --leaf-socket")?,
         tree,
         session_log_root,
+        host_socket,
         approval_ledger,
     })
 }
@@ -191,6 +197,8 @@ struct Composition {
     kernel: Option<KernelHost>,
     log: Option<LogPort>,
     approvals: ApprovalPort,
+    /// 連宿主的那一條：帶 `--host-socket` 才有。
+    host: Option<HostLink>,
     term: OwnedFd,
     /// 收到監督行程的 `hello` 了。
     hello: bool,
@@ -295,6 +303,7 @@ pub fn run(args: Vec<OsString>) -> i32 {
         } else {
             ApprovalPort::default()
         },
+        host: args.host_socket.clone().map(HostLink::new),
         term,
         hello: false,
         ready: false,
@@ -333,6 +342,7 @@ impl Composition {
                 .chain(self.forward.deadline())
                 .chain(self.kernel.as_ref().and_then(KernelHost::deadline))
                 .chain(self.heartbeat)
+                .chain(self.host.as_ref().and_then(HostLink::deadline))
                 .min();
             let (read, write) = self.control.poll_fds();
             let mut fds = vec![
@@ -344,6 +354,9 @@ impl Composition {
             self.forward.poll_fds(&mut fds, self.ready, now);
             if let Some(log) = &self.log {
                 fds.push(pollfd(log.fd(), libc::POLLIN));
+            }
+            if let Some(host) = &self.host {
+                host.poll_fds(&mut fds);
             }
             let ms = deadline.map_or(-1, |at| {
                 let left = at.saturating_duration_since(now);
@@ -378,6 +391,9 @@ impl Composition {
                 return code;
             }
             self.forward.step(&fds, now);
+            if let Some(host) = self.host.as_mut() {
+                host.step(now);
+            }
             if self.heartbeat.is_some_and(|at| at <= now) {
                 self.report(&ConversationReport::Heartbeat);
                 self.heartbeat = Some(now + HEARTBEAT);
@@ -436,9 +452,12 @@ impl Composition {
             return match command {
                 ConversationCommand::Hello {
                     version: PROTOCOL_VERSION,
-                    ..
+                    token,
                 } => {
                     self.hello = true;
+                    if let Some(host) = self.host.as_mut() {
+                        host.set_token(&token, Instant::now());
+                    }
                     Ok(())
                 }
                 ConversationCommand::Hello { version, .. } => {

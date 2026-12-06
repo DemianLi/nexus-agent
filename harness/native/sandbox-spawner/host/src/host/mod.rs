@@ -65,7 +65,7 @@ pub const EXIT_CONFIG: i32 = nexus_sandbox_spawner::supervisor_protocol::HOST_EX
 /// 結束前把 `config-broken` 寫給監督行程最多等這麼久；寫不完照樣結束，監督行程看結束碼一樣知道。
 const CONFIG_BROKEN_WRITE_LIMIT: Duration = Duration::from_millis(500);
 
-const USAGE: &str = "nexus-host [--plugins <檔>] --socket <路徑>";
+const USAGE: &str = "nexus-host [--plugins <檔>] [--mcp-composition-only] --socket <路徑>";
 
 macro_rules! say {
     ($($arg:tt)*) => { errln!("nexus-host: {}", format_args!($($arg)*)) };
@@ -94,6 +94,8 @@ struct Conn {
     revoked: bool,
     /// 要斷了：這一輪結束時清掉。輪中途不刪，索引才不會錯位。
     dead: bool,
+    /// 這條連線被 `denied` 的次數。稽核與 log 只在第 1、2、4、8… 次寫一行（[`calls::reported`]）：連線一斷它就跟著沒了，表不會長。
+    denied: u32,
     /// 還在跑的呼叫，以客戶端給的 `id` 為鍵。
     calls: HashMap<u64, calls::Call>,
     /// 讀進來、還沒處理的框。寫出去的排到 [`calls::OUTBOX_PAUSE`] 時停在這裡，對方讀走之後再接著處理。
@@ -130,6 +132,8 @@ struct Host {
     synced: bool,
     /// 表還沒到齊、已經有連線等滿 [`HELLO_TIMEOUT`] 被斷，而且記過 log：每個宿主行程只記一次。
     unsynced_drop_logged: bool,
+    /// 只收組合行程的服務（空是不分角色）。
+    composition_only: &'static [&'static str],
     kernel: Kernel,
 }
 
@@ -143,14 +147,18 @@ fn open_spare() -> Option<OwnedFd> {
 struct Args {
     socket: PathBuf,
     plugins: Option<PathBuf>,
+    /// `mcp/client` 只收組合行程（[`calls::COMPOSITION_ONLY`]）；沒帶就不分角色（出貨預設）。
+    mcp_composition_only: bool,
 }
 
 fn parse(args: Vec<OsString>) -> Result<Args, String> {
     let mut args = args.into_iter();
     let mut socket = None;
     let mut plugins = None;
+    let mut mcp_composition_only = false;
     while let Some(arg) = args.next() {
         match arg.to_str() {
+            Some("--mcp-composition-only") => mcp_composition_only = true,
             Some("--socket") => {
                 socket = Some(PathBuf::from(args.next().ok_or("--socket 要一個路徑")?))
             }
@@ -163,11 +171,14 @@ fn parse(args: Vec<OsString>) -> Result<Args, String> {
     Ok(Args {
         socket: socket.ok_or("少了 --socket")?,
         plugins,
+        mcp_composition_only,
     })
 }
 
 /// 照 `--plugins` 建樹；沒帶或檔案不存在是空樹。
-fn build_kernel(path: Option<&std::path::Path>) -> Result<Kernel, String> {
+///
+/// `names_only`（宿主帶 `--mcp-composition-only`）時，`mcp` 那一列的 `config` 補上 `namesOnly: true`，插件只收名字：這個開關只有監督行程的旗標一個來源，清單檔裡的 `namesOnly: false` 會被蓋成 `true`。
+fn build_kernel(path: Option<&std::path::Path>, names_only: bool) -> Result<Kernel, String> {
     let mut kernel = Booting::new(Limits::default(), Instant::now());
     kernel.set_log(|line| say!("{line}"));
     let Some(path) = path else {
@@ -175,12 +186,38 @@ fn build_kernel(path: Option<&std::path::Path>) -> Result<Kernel, String> {
     };
     match plugins::load(path, plugins::specs())? {
         plugins::Loaded::Missing => say!("{} 不存在，不掛插件", path.display()),
-        plugins::Loaded::Rows(rows) => {
+        plugins::Loaded::Rows(mut rows) => {
+            if names_only {
+                for row in &mut rows {
+                    names_only_for(row);
+                }
+            }
             let root = kernel.root();
             kernel.load(root, &rows).map_err(|err| err.to_string())?;
         }
     }
     Ok(kernel.start())
+}
+
+fn names_only_for(row: &mut crate::kernel::Row) {
+    let crate::kernel::Row::Plugin { spec, config, .. } = row else {
+        return;
+    };
+    if spec.name != crate::mcp::service::PLUGIN {
+        return;
+    }
+    match config {
+        crate::json::Value::Object(fields) => {
+            fields.insert("namesOnly".into(), true.into());
+        }
+        crate::json::Value::Null => {
+            let mut fields = crate::json::Map::new();
+            fields.insert("namesOnly".into(), true.into());
+            *config = crate::json::Value::Object(fields);
+        }
+        // 不是物件的設定照舊交給 `build` 拒收：這裡不把壞設定改成合法的。
+        _ => {}
+    }
 }
 
 fn log_kernel_event(event: &KernelEvent) {
@@ -195,7 +232,11 @@ fn log_kernel_event(event: &KernelEvent) {
 /// 跑宿主，回結束碼：0 是 `ready` 之後 stdin 讀到 EOF 或讀不下去（監督行程要它收，或控制通道送來超長的框）；1 是 `hello` 之前 stdin 就 EOF，或綁不了 socket；2 是參數不對；
 /// 3 是監督行程的第一框不是這一版的 `hello`，或解不開；4 是 `--plugins` 的檔案讀不了或解析不過（[`EXIT_CONFIG`]）。
 pub fn run(args: Vec<OsString>) -> i32 {
-    let Args { socket, plugins } = match parse(args) {
+    let Args {
+        socket,
+        plugins,
+        mcp_composition_only,
+    } = match parse(args) {
         Ok(args) => args,
         Err(err) => {
             say!("{err}\n用法：{USAGE}");
@@ -217,7 +258,7 @@ pub fn run(args: Vec<OsString>) -> i32 {
     if let Err(code) = await_hello(&mut control) {
         return code;
     }
-    let kernel = match build_kernel(plugins.as_deref()) {
+    let kernel = match build_kernel(plugins.as_deref(), mcp_composition_only) {
         Ok(kernel) => kernel,
         Err(err) => {
             say!("插件清單壞了：{err}");
@@ -248,6 +289,11 @@ pub fn run(args: Vec<OsString>) -> i32 {
         out_of_fds: false,
         synced: false,
         unsynced_drop_logged: false,
+        composition_only: if mcp_composition_only {
+            calls::COMPOSITION_ONLY
+        } else {
+            &[]
+        },
         kernel,
     };
     host.step_kernel();
@@ -552,6 +598,7 @@ impl Host {
                         generation: 0,
                         revoked: false,
                         dead: false,
+                        denied: 0,
                         calls: HashMap::new(),
                         backlog: VecDeque::new(),
                     });

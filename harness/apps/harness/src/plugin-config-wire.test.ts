@@ -53,7 +53,7 @@ function privateHome(): string {
 
 function writePatch(root: string, name: string, content: string): string {
   const path = join(root, name);
-  // home 那一層是變更紀錄：預先放的設定走夾具，不讓每一條測試都帶一行遷移通知。
+  // home 那一層是變更紀錄：home 底下的 `cordis.patch.yml` 已經不讀，預先放的設定走夾具寫進紀錄。
   if (name === 'cordis.patch.yml') {
     seedHomePatch(root, content);
     return path;

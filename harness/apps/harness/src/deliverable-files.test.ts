@@ -51,7 +51,7 @@ import {
   type DeliverableFilesConfig,
 } from './settings/deliverable-files.js';
 import {
-  exchangeServeToken,
+  loginToServe,
   fetchWithCookie,
   loopbackRequest,
   shippedPlugins,
@@ -819,7 +819,7 @@ describe('真的 serve 上，錨從組裝點傳到方法', () => {
       env: {},
     })) as RunningServe;
     const server = running;
-    const cookie = await exchangeServeToken(server.authenticatedUrl);
+    const cookie = await loginToServe(server);
     const fetchAs = fetchWithCookie(cookie);
     // **拿歷史就把 thread 建起來了**（`handleHistory` → `threadOrError` → `threadFor`），
     // 所以 `ready` 有它。

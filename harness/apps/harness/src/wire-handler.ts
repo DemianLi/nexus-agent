@@ -631,7 +631,7 @@ export interface WireHandlerOptions {
   /**
    * 交付檔的三個上限，來自 plugin 清單上 `#settings/deliverable-files` 那一列。
    *
-   * **選配，省略即那一列 schema 的預設值**——同 `BrowserAuth` 的有效期那一格，省略是給手搭的
+   * **選配，省略即那一列 schema 的預設值**——同 `LoginSessions` 的逾時那一格，省略是給手搭的
    * 測試用的，拿到的跟出貨清單一模一樣。產品路徑由 `serve-run.ts` 在起動期 `startupSetting` 解出來
    * 傳進來。
    *
@@ -818,7 +818,7 @@ export interface EmbedStreamGuard {
   readonly intervalMs?: number;
 }
 
-/** wire 只需要知道「這個請求是誰發的」。`BrowserAuth` 滿足它。 */
+/** wire 只需要知道「這個請求是誰發的」。`LoginSessions` 滿足它。 */
 export interface WireAuth {
   /** @returns 請求帶的會話代表的身分；沒有有效的會話回 `undefined`。 */
   authenticate(headers: Headers): WirePrincipal | undefined;
@@ -5140,7 +5140,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     pathname: string,
     principal: WirePrincipal,
   ): Response | Promise<Response> | undefined {
-    if (options.boundThread === undefined || principal.kind === 'embed') return undefined;
+    if (options.boundThread === undefined || principal.kind !== 'owner') return undefined;
     const match =
       /^\/internal\/threads\/([^/]+)\/(activity|stop|plugins|turn-failures|fork-seed|fork-adopt|flush|release)$/u.exec(
         pathname,
