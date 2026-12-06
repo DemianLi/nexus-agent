@@ -5,6 +5,7 @@ import { leafShapeOf } from '@nexus/sdk/v2';
 import { describe, expect, it } from 'vitest';
 
 import { BIN } from './kernel-composition-testkit.js';
+import { MCP_HOST_INTERFACE_NAMES } from './kernel-tree.js';
 import { checkKernelConformance } from './kernel-conformance.js';
 import type { KernelConformanceTarget } from './kernel-conformance.js';
 import type { RowScope } from './kernel-leaf.js';
@@ -34,6 +35,12 @@ function bindings(release: boolean): () => Bindings {
     const live = new Set<object>();
     return {
       handles: {
+        ...Object.fromEntries(
+          MCP_HOST_INTERFACE_NAMES.map((name) => [
+            name,
+            () => ({ forThread: () => Promise.resolve(undefined) }),
+          ]),
+        ),
         tools: (scope: RowScope) => ({
           threadSource: () => {
             const token = {};

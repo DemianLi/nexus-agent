@@ -333,9 +333,19 @@ impl Spec {
                         Range::parse(range).map_err(|e| at(ConfigError(e.0)))?;
                     }
                     let optional = f.opt_bool("optional").map_err(at)?.unwrap_or(false);
+                    let host = match f.opt_str("provider").map_err(at)? {
+                        None => false,
+                        Some("host") => true,
+                        Some(other) => {
+                            return Err(at(ConfigError(format!(
+                                "provider 只認 \"host\"，收到「{other}」"
+                            ))))
+                        }
+                    };
                     f.finish().map_err(at)?;
                     let item = Inject::owned(service, range);
-                    inject.push(if optional { item.optional() } else { item });
+                    let item = if optional { item.optional() } else { item };
+                    inject.push(if host { item.host() } else { item });
                 }
             }
             Some(_) => return Err(ConfigError("inject 必須是陣列".to_string())),

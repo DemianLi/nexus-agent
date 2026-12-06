@@ -1,5 +1,6 @@
 import { defineToken } from '@nexus/sdk';
 import { ContractService } from '@nexus/sdk/contract';
+import { hostInterfaceOf } from '@nexus/tool-adapter';
 import type { Manifest } from '@nexus/sdk';
 import type { Context } from '@nexus/cordis';
 
@@ -78,6 +79,12 @@ export function adaptV2Module(module: V2Module, events?: V2EventHost): AdaptedPl
           ? undefined
           : handleCollectingDisposers(found as object, (dispose) => disposers.push(dispose));
       for (const consume of manifest.consumes) {
+        if (consume.provider === 'host') {
+          handles[consume.token] = {
+            forThread: (thread: object) => Promise.resolve(hostInterfaceOf(thread, consume.token)),
+          };
+          continue;
+        }
         if (consume.optional === true) {
           Object.defineProperty(handles, consume.token, {
             enumerable: ctx.get(consume.token) !== undefined,
