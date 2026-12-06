@@ -67,7 +67,6 @@ export const MODEL_TOOL_NAMES: readonly string[] = [
   'update_goal',
   'exit_plan_mode',
   'present',
-  'run_javascript',
   'submit_record',
   'todo_write',
 ];

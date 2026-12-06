@@ -1,5 +1,4 @@
 import { manifest as presentManifest, plugin as present } from '@nexus/plugin-present';
-import { manifest as quickjsManifest, plugin as quickjs } from '@nexus/plugin-quickjs';
 import { manifest as todoManifest, plugin as todo } from '@nexus/plugin-todo';
 import { leafShapeOf } from '@nexus/sdk/v2';
 import { describe, expect, it } from 'vitest';
@@ -55,13 +54,6 @@ const bindingsOf: Record<string, () => Bindings> = {
       samples: { 'tools:onResult': [[toolExec('conformance-tool'), { isError: false }]] },
     };
   },
-  quickjs: () => {
-    const items = registry();
-    return {
-      handles: { tools: (scope) => ({ register: () => items.take(scope) }) },
-      residue: () => items.live.size,
-    };
-  },
 };
 
 const TARGETS: readonly {
@@ -72,7 +64,6 @@ const TARGETS: readonly {
 }[] = [
   { row: 'todo', manifest: todoManifest, plugin: todo, config: { allowParallelInProgress: true } },
   { row: 'present', manifest: presentManifest, plugin: present, config: {} },
-  { row: 'quickjs', manifest: quickjsManifest, plugin: quickjs, config: {} },
 ] as never;
 
 describe.skipIf(BIN === undefined)(
