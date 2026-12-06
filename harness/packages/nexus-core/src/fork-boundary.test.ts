@@ -1,5 +1,5 @@
 /**
- * 分叉的切點換算（[#1580](https://github.com/DemianLi/nexus-agent/issues/1580) 刀 2）：`messageId` → 同一輪收尾那顆 `turn/end` 的 `seq`。
+ * 分叉的切點換算：`messageId` → 同一輪收尾那顆 `turn/end` 的 `seq`。
  */
 
 import { AIMessage, HumanMessage } from '@langchain/core/messages';

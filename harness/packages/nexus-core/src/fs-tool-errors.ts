@@ -22,8 +22,7 @@
  * （`tool-fs/src/sandbox.ts:124-130`），其餘檔案失敗照樣是 `isError`。**範圍照抄**：每一種 backend
  * 錯誤都是錯誤；fence 拒絕帶 `FS_SANDBOX_DENIED`，自己實作的 `read`／`edit`／`write` 失敗帶 `FS_NOT_FOUND` 等七個原因碼
  * （{@link noteFsError}，#1563）。其餘（基座的 `ls`／`glob`／`delete`）仍沒有碼，要分得解析基座的措辭。**文字只補
- * `Error: `**：原本是一字不變（[#271](https://github.com/DemianLi/nexus-agent/issues/271)），
- * [#318](https://github.com/DemianLi/nexus-agent/issues/318) 照 dsh 的 `toolErrorResult` 補上前綴，
+ * `Error: `**：照 dsh 的 `toolErrorResult` 補上前綴，
  * 基座自己已經寫成錯誤的那幾句不補（見 {@link fsToolErrorsListener}）。
  *
  * **碼不只給基座的檔案工具**（[#316](https://github.com/DemianLi/nexus-agent/issues/316)）：dsh 的註冊表
@@ -79,7 +78,7 @@ export const FS_SANDBOX_DENIED = 'FS_SANDBOX_DENIED';
  * - `FS_EDIT_NOT_FOUND`：`old_string` 是空的，或在檔案裡找不到。
  * - `FS_AMBIGUOUS_EDIT`：`old_string` 命中好幾處、又沒有 `replace_all`。
  * - `FS_PERMISSION_DENIED`：作業系統回 `EACCES`／`EPERM`。
- * - `FS_NO_SPACE`：作業系統回 `ENOSPC`／`EDQUOT`（[#2195](https://github.com/DemianLi/nexus-agent/issues/2195)）。
+ * - `FS_NO_SPACE`：作業系統回 `ENOSPC`／`EDQUOT`。
  *
  * **不做 `FS_TOO_LARGE`：** nexus 的 `read` 沒有整檔大小上限（#1530 刻意不加，dsh 的 read 工具也沒有；dsh 的 `FS_TOO_LARGE` 只出在
  * `readWholeBytes` 的 `maxBytes`，給附件與媒體用），沒有產生它的地方。**`FS_ABORTED` 不做：** 基座的 backend 方法拿不到取消訊號。
@@ -189,7 +188,6 @@ export function noteSandboxDenial(): void {
 /**
  * 搜尋失敗了：backend 在回 `{ error }` 之前叫它，記下是哪一個碼（{@link SearchErrorCode}）。不在任何一次工具呼叫裡時什麼都不做。
  *
- * @param code - 四個碼之一。
  */
 export function noteSearchError(code: SearchErrorCode): void {
   const record = currentCall.getStore();
@@ -197,7 +195,7 @@ export function noteSearchError(code: SearchErrorCode): void {
 }
 
 /**
- * 搜尋成功了，但有路徑讀不到、被略過（[#1704](https://github.com/DemianLi/nexus-agent/issues/1704)）：backend 在回結果之前
+ * 搜尋成功了，但有路徑讀不到、被略過：backend 在回結果之前
  * 叫它，監聽者在 `grep`／`glob` 成功的結果後面接上一句「N 條路徑讀不到、已略過」。基座的 `GrepResult`／`GlobResult`
  * 沒有地方放這種話（`truncated` 會讓基座接上「hit the maximum match count」，說的是別的事），所以走跟 {@link noteSearchError}
  * 同一條載體。
@@ -225,7 +223,7 @@ export function noteFsError(code: FsErrorCode): void {
 }
 
 /**
- * 正在跑的這一次工具呼叫的取消訊號（[#1532](https://github.com/DemianLi/nexus-agent/issues/1532)）。
+ * 正在跑的這一次工具呼叫的取消訊號。
  * langchain 的 `ToolNode.runTool` 把 `lgConfig.signal` 放進 `request.runtime.signal`，監聽者開記錄時從 `site.signal` 帶上。
  * 使用者按停止、工具逾時都經這個訊號；backend 自己起子行程時據此收掉它。
  *
@@ -242,7 +240,6 @@ export function currentToolCallSignal(): AbortSignal | undefined {
  * `CompositeBackend.isInstance`（看 `routePrefixes`）與 `instanceof` 照樣成立。
  *
  * @param backend - fold 折出來的那個。
- * @returns 交給基座的那一份。
  */
 export function recordBackendOutcomes<T extends object>(backend: T): T {
   return new Proxy(backend, {
@@ -270,7 +267,7 @@ export function recordBackendOutcomes<T extends object>(backend: T): T {
 
 /**
  * 不是基座檔案工具的那一次：工具自己回了錯誤，而這次呼叫裡 fence 喊過拒絕，就替它補上
- * `FS_SANDBOX_DENIED`（[#316](https://github.com/DemianLi/nexus-agent/issues/316)）。
+ * `FS_SANDBOX_DENIED`。
  *
  * **只補碼**，文字與狀態是工具自己的。照 dsh：註冊表從拋出來的 `HarnessError` 通用地取碼
  * （`packages/core/tools/src/index.ts:635-641`，SHA `c291e79`），不看是哪顆工具。成功的、已經有碼的、
@@ -339,7 +336,7 @@ export const fsToolErrorsListener: CoreToolListener<'tools/execute'> = async (
         : { name: 'FsError', code: record.fsError };
   // 已經是錯誤（`delete` 走基座的 `toolError`）而沒有碼要補：原樣交出去，別人的訊息不動。
   if (result.isError && error === undefined) return result;
-  // **前綴只補基座沒寫的**（#318）：`write_file`／`edit_file`／`grep` 回的是 backend 的裸錯誤，
+  // **前綴只補基座沒寫的**：`write_file`／`edit_file`／`grep` 回的是 backend 的裸錯誤，
   // `read_file` 的 `Error: …` 與 `ls`／`glob` 的 `Error listing/finding files: …` 本來就讀得出是錯。
   // 這是全樹唯一看文字決定前綴的地方：文字是基座寫的，我們不是它的主人。
   const marked = { ...result, isError: true, ...(error !== undefined && { error }) };

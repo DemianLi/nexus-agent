@@ -1,5 +1,5 @@
 /**
- * 事件匯流排的語意（[#1217](https://github.com/DemianLi/nexus-agent/issues/1217)，S0）。
+ * 事件匯流排的語意。
  *
  * dsh 的 `vendor/cordis` 沒有任何匯流排測試，所以這些是從 `events.ts` 原始碼逐條寫的一致性測試：每一條對到原始碼的哪一行寫在
  * 該條的註解裡。事件表是空的，測試用的名字全部在這個檔案裡用 declaration merging 加（`test/` 前綴），這同時是

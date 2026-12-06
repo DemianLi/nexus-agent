@@ -38,7 +38,7 @@
  * 事件表是下面的 {@link Events} interface，**本體永遠是空的**，成員全靠 declaration merging 長出來——`declare module
  * '@nexus/core' { interface Events { 'my/event'(…): void } }`（核心自己用 `declare module './events.js'`）。沒有生產者的事件
  * 宣告出來就是沒人送的死事件，所以**每個事件跟它的第一個生產者同一張 PR 落地**：S0 時表是空的，S1a
- * （[#1248](https://github.com/DemianLi/nexus-agent/issues/1248)）落了工具四事件（`tool-pipeline.ts`）。**每個成員必須有 JSDoc，
+ * 落了工具四事件（`tool-pipeline.ts`）。**每個成員必須有 JSDoc，
  * 並標 `@mode emit | serial | waterfall`**，由 `event-table.test.ts` 掃整棵樹檢查（照 dsh 的規矩），並檢查每個事件在產品碼裡都有人派發。
  *
  * ## 第四種派發：`observe`（隔離的 emit）
@@ -85,7 +85,6 @@ export interface EventListenerInfo {
 /**
  * 監聽者的回傳值是不是 bail 值：不是 `null`、`false`、`undefined`。照 dsh 的 `isBailed`。
  *
- * @param value - 監聽者的回傳值。
  * @returns `true` 表示 `serial` 要在這裡停。
  */
 export function isBailed(value: unknown): boolean {
@@ -110,8 +109,6 @@ interface Hook {
 export interface EventDispatcher {
   /**
    * 同步派發，不等監聽者回傳的 promise。
-   * @param name - 事件名。
-   * @param args - 給每位監聽者的參數。
    */
   emit<K extends EventName>(name: K, ...args: Args<K>): void;
   /**
@@ -121,9 +118,7 @@ export interface EventDispatcher {
    * 跟 {@link EventDispatcher.emit} 的分別是失敗的去向：`emit` 照 dsh 是「同步拋錯中斷後面並往外拋」，用在生產者本來就想知道
    * 監聽者壞了的地方；`observe` 用在**生產者不能被觀察者拖下水**的地方（例如把一次成功的工具呼叫翻成失敗）。dsh 是在生產端
    * （`notifyResult`）逐一隔離，我們把這件事收進派發面，每個觀察類事件的生產者不必各寫一遍。
-   * @param name - 事件名。
    * @param onError - 某位監聽者拋錯或 reject 時呼叫；它自己拋出來的也會被吞掉。
-   * @param args - 給每位監聽者的參數。
    */
   observe<K extends EventName>(
     name: K,
@@ -132,14 +127,11 @@ export interface EventDispatcher {
   ): void;
   /**
    * 依序派發，遇到 bail 值就停。
-   * @param name - 事件名。
-   * @param args - 給每位監聽者的參數。
    * @returns 第一個 bail 值，沒有就是 `undefined`。
    */
   serial<K extends EventName>(name: K, ...args: Args<K>): Awaitable<Result<K>>;
   /**
    * waterfall 派發：**最後一個參數是最內層的 `next`**。每位監聽者拿到自己的一支 `next`，只能呼叫一次。
-   * @param name - 事件名。
    * @param args - 給每位監聽者的參數，最後一個是最內層的 `next`。
    * @returns 最外層監聽者的回傳值。
    * @throws 某位監聽者呼叫第二次 `next()` 時，在那一次呼叫裡拋；async 監聽者因此回 rejected promise。
@@ -147,13 +139,10 @@ export interface EventDispatcher {
   waterfall<K extends EventName>(name: K, ...args: Args<K>): Result<K>;
   /**
    * 某個事件現在掛著幾位監聽者。
-   * @param name - 事件名。
-   * @returns 數量。
    */
   count(name: string): number;
   /**
    * 掛著的每一位監聽者，依派發順序（先 `name` 的字典序，同事件內依執行順序）。
-   * @returns 給診斷看的清單。
    */
   listeners(): readonly EventListenerInfo[];
   /**
@@ -166,10 +155,7 @@ export interface EventDispatcher {
 export interface EventSubscriber {
   /**
    * 掛一位監聽者。
-   * @param name - 事件名。
-   * @param listener - 監聽者；簽名由事件表決定。
    * @param options - `prepend`。
-   * @param origin - 誰掛的（診斷用）。
    * @returns 只撤這一筆的冪等函式，回傳撤到了沒有。
    */
   on<K extends EventName>(
@@ -212,10 +198,7 @@ export class EventBus implements EventSubscriber, EventDispatcher {
 
   /**
    * 掛一位只響一次的監聽者：第一次被呼叫時先撤掉自己。
-   * @param name - 事件名。
-   * @param listener - 監聽者。
    * @param options - `prepend`。
-   * @param origin - 誰掛的。
    * @returns 只撤這一筆的冪等函式。
    */
   once<K extends EventName>(

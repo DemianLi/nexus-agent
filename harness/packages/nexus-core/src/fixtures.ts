@@ -29,8 +29,6 @@ import type { ModelStreamAround, ModelStreamChunk } from './native-loop/events.j
 
 /**
  * 一個什麼都不做、只有名字有意義的工具。
- * @param name - 工具名。
- * @returns 可註冊的工具。
  */
 export function fakeTool(name: string): StructuredTool {
   return tool(() => `${name} 跑過了`, {
@@ -56,9 +54,6 @@ export function fakeSubAgent(name: string): SubAgent {
  * 要驗設定那條路的測試自己寫條目。
  *
  * @param name - plugin 名，不必唯一。
- * @param apply - 註冊內容。
- * @param requires - 需要的能力。
- * @returns 可載入的條目。
  */
 export function fakePlugin(
   name: string,
@@ -74,7 +69,6 @@ export function fakePlugin(
  *
  * fold 只把 backend 當值搬運，基座的 `CompositeBackend` 也只在真的做檔案操作時才
  * 碰它的方法，所以測試不需要一個會動的 backend——需要的是一個認得出來的東西。
- * @param id - 認得出是哪一個用的標記。
  * @returns 可以掛上去的假 backend。
  */
 export function fakeBackend(id: string): AnyBackendProtocol {
@@ -104,7 +98,6 @@ export interface FakeSink extends SessionTelemetryService {
  * 一樣，不會替被測程式掩蓋掉「同步呼叫」這件事。
  *
  * @param options - `emit` / `shutdown` 要不要拋，用來驗圍堵。
- * @returns 可以掛上去的假後端。
  */
 export function fakeSink(
   options: {
@@ -151,10 +144,9 @@ export function fakeFeedback(): FeedbackService {
 /**
  * 從 seed 接上一份「舊日誌」：事件不經 `append`，所以不受寫入那一關的深度上限（`SESSION_EVENT_MAX_DEPTH`）。
  *
- * 上限出現之前寫下的日誌可能有更深的事件，續接之後讀方要照樣吃得下（#1661）。深巢狀的讀方測試用這個造資料，
+ * 上限出現之前寫下的日誌可能有更深的事件，續接之後讀方要照樣吃得下。深巢狀的讀方測試用這個造資料，
  * 不然 `append` 先拒了，讀方那一刀拿掉也紅不起來。
  *
- * @param sessionId - 會話 id。
  * @param entries - 依序的事件種類與 data；`seq` 照位置、`time` 照 seq。
  * @returns 接上 seed 的日誌（末尾多一顆 `session/end-seed`）。
  */
@@ -169,10 +161,9 @@ export function resumedLog(
 }
 
 /**
- * 日誌那一關一定拒收的值：物件與陣列交錯巢狀 {@link SESSION_EVENT_MAX_DEPTH} 層（#1665）。它自己就在上限上，放進任何
+ * 日誌那一關一定拒收的值：物件與陣列交錯巢狀 {@link SESSION_EVENT_MAX_DEPTH} 層。它自己就在上限上，放進任何
  * 一顆事件的 `data` 裡都至少再多一層，`append` 當場拋 `TypeError`（#1661）。用真的拒收、不 mock `append`，同 dsh 拿真的否決測。
  *
- * @returns 那個值。
  */
 export function pastLogDepthCap(): unknown {
   let value: unknown = 'leaf';
@@ -194,7 +185,6 @@ export function fakeModel(): ReturnType<typeof langchainFakeModel> {
 
 /**
  * 把一顆不讀 `configurable` 的測試模型接上 native 的 `llm/stream`，接法同 {@link fakeModel}。
- * @param model - 測試自己的模型。
  * @returns 同一顆模型的 Proxy；設欄位照樣設到原物件上。
  */
 export function takesLlmStream<M extends object>(model: M): M {

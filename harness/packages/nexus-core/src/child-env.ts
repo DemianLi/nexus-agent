@@ -1,5 +1,5 @@
 /**
- * 交給子行程的環境：**每個自己起子行程的地方共用這一份清洗**（[#726](https://github.com/DemianLi/nexus-agent/issues/726)）。
+ * 交給子行程的環境：**每個自己起子行程的地方共用這一份清洗**。
  * 照 dsh 的 `scrubbedParentEnv()`（`packages/subprocess/subprocess/src/index.ts:47-80`，`477b4f4`）。
  *
  * 今天的使用者是兩個：git 快照（`@nexus/plugin-workspace-changes`）與 MCP 的 stdio server（`@nexus/plugin-mcp`）。
@@ -13,7 +13,7 @@
  * （`packages/subprocess/subprocess/src/index.ts:58-60`）；我們沒有那個服務，兩個使用者都只能走這條。放在 core，
  * 是因為兩個 plugin 都已相依它，而 plugin 之間今天沒有互相相依。
  *
- * ## 代理那一層（[#746](https://github.com/DemianLi/nexus-agent/issues/746)）
+ * ## 代理那一層
  *
  * 照 dsh 疊在 `scrubbedParentEnv()` 後面的那段（`packages/subprocess/subprocess/src/index.ts:75-78`）：行程裝了代理時，
  * 結果多帶 `NODE_USE_ENV_PROXY=1`，並把代理變數還原成使用者匯出的值（沒設的名字移除），細節與判準在
@@ -43,7 +43,6 @@ const HARNESS_ENV_PREFIX = 'NEXUS_';
  * `GITHUB_TOKEN`）由呼叫端疊在結果後面，不在這裡放行。
  *
  * @param source - 父行程的環境，省略是 `process.env`（呼叫當下才讀）。
- * @returns 一份新的環境物件。
  */
 export function scrubbedParentEnv(
   source: Readonly<Record<string, string | undefined>> = process.env,

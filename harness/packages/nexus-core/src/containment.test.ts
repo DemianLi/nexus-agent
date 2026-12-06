@@ -1,8 +1,8 @@
 /**
  * 圍堵自己的邏輯——直接餵它一個假的 `handler`，看它把什麼交回來。
  *
- * 這一份跟著實作從 `@nexus/plugin-validation` 搬過來
- * （[#159](https://github.com/DemianLi/nexus-agent/issues/159)）。**它掛在哪、順序排第幾**
+ * 這一份跟著實作從 `@nexus/plugin-validation` 搬過來。
+ * **它掛在哪、順序排第幾**
  * 由 [`fold.test.ts`](./fold.test.ts) 釘；**掛進真的 agent 之後行為對不對**在
  * `harness/apps/harness/src/validation.test.ts`，那一層才碰得到基座那條「工具拋錯就整場死」的路。
  */
@@ -139,7 +139,7 @@ describe('圍堵', () => {
     const elapsed = Number(/等了 (\d+)ms/.exec(text)?.[1]);
     expect(elapsed).toBeGreaterThanOrEqual(40);
     expect(elapsed).toBeLessThan(2000);
-    // 原始的英文訊息不該再出現——它就是這張卡要換掉的東西。
+    // 原始的英文訊息不該再出現。
     expect(text).not.toContain('The operation was aborted');
   });
 
@@ -184,7 +184,7 @@ describe('圍堵', () => {
 });
 
 /**
- * **工具事件**（[#264](https://github.com/DemianLi/nexus-agent/issues/264)）：圍堵自己的那一半
+ * **工具事件**：圍堵自己的那一半
  * ——一次呼叫落下什麼、碼從哪裡來、什麼時候整對不記。
  *
  * 掛進真的 agent 之後落在哪一份日誌（root／subagent）、兩條路都產不產得出來，由
@@ -215,7 +215,7 @@ describe('工具事件', () => {
   }
 
   /**
-   * 日誌裡的工具事件，只留型別與酬載。**`tool/result` 的 `message` 剝掉**：那是內容（#305），
+   * 日誌裡的工具事件，只留型別與酬載。**`tool/result` 的 `message` 剝掉**：那是內容，
    * 由下面「帶模型收到的那一則」那一組另外驗；這裡的斷言照舊逐 key 比判別那幾格。
    */
   function toolEvents(log: SessionLog): { type: string; data: unknown }[] {
@@ -498,7 +498,7 @@ describe('工具事件', () => {
   });
 
   /**
-   * 模型吐的參數是 JSON，解出來不會有 `bigint`；真的碰到就同 `tool/call` 寫不進去（#1665）：當場拋，本體不跑。
+   * 模型吐的參數是 JSON，解出來不會有 `bigint`；真的碰到就同 `tool/call` 寫不進去：當場拋，本體不跑。
    * 以前是整對不記、呼叫照跑，那樣模型歷史裡有這次呼叫、日誌上沒有。
    */
   it('參數序列化不動 → 當場拋，本體不跑，一顆都不記', async () => {

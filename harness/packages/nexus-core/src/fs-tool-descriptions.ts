@@ -1,11 +1,11 @@
 /**
- * 基座檔案工具的描述，換成講我們實際行為的精簡英文（[#1563](https://github.com/DemianLi/nexus-agent/issues/1563)、[#3515](https://github.com/DemianLi/nexus-agent/issues/3515)）。
+ * 基座檔案工具的描述，換成講我們實際行為的精簡英文。
  *
  * 換的方式是 `createFilesystemMiddleware` 的
  * `customToolDescriptions`（認 `ls`、`read_file`、`write_file`、`edit_file`、`delete`、`glob`、`grep`、`execute`，`deepagents@1.13.1`，
  * `dist/langsmith-zm0ILQsV.js:2363-2407`）。
  *
- * 行號那一句寫 tab（[#2286](https://github.com/DemianLi/nexus-agent/issues/2286)）：基座寫「two spaces」、實際是 tab
+ * 行號那一句寫 tab：基座寫「two spaces」、實際是 tab
  * （`formatContentWithLineNumbers`，`dist/langsmith-zm0ILQsV.js:155`），帶著前綴 `write_file` 不會出錯，只會靜靜把檔案寫壞。
  *
  * ## 開不開，看讀到哪與搜尋說明掛不掛
@@ -102,8 +102,7 @@ function replace(tool: keyof typeof BASE_DESCRIPTION_HEADS, text: string): strin
 /**
  * 讀到哪（`read-continuation.ts`）與搜尋說明（`search-descriptions.ts`）掛上之後，基座檔案工具該用的描述。
  *
- * @param mounted - 這次組裝掛了哪幾顆。
- * @param options - `tool-fs` 設定（#1605）：`read_file` 描述裡的預設行數用 `readLimit`；缺席用 {@link READ_LIMIT}。
+ * @param options - `tool-fs` 設定：`read_file` 描述裡的預設行數用 `readLimit`；缺席用 {@link READ_LIMIT}。
  * @returns 要交給 `createFilesystemMiddleware({ customToolDescriptions })` 的表。
  */
 export function filesystemToolDescriptions(

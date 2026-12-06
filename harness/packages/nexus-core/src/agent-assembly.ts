@@ -21,7 +21,7 @@
  * （`./skills-middleware.ts`、`./memory-middleware.ts`，[#440](https://github.com/DemianLi/nexus-agent/issues/440)、
  * [#2414](https://github.com/DemianLi/nexus-agent/issues/2414)）。
  *
- * **`read_file` 的描述不是基座的原文**（[#1563](https://github.com/DemianLi/nexus-agent/issues/1563)）：預設行數與行號格式經 `createFilesystemMiddleware` 的
+ * **`read_file` 的描述不是基座的原文**：預設行數與行號格式經 `createFilesystemMiddleware` 的
  * `customToolDescriptions` 換掉，換成什麼由 fold 算好放在 {@link FoldedAgentParams.fileToolDescriptions}（`./fs-tool-descriptions.ts`）。這是跟
  * `createDeepAgent` 的**明文差異**，`assembly-parity.test.ts` 列出差在哪。
  *
@@ -97,7 +97,7 @@ export interface AssembleAgentParams extends FoldedAgentParams {
    */
   withoutSubagents?: boolean;
   /**
-   * 誰跑 agent loop（[#2356](https://github.com/DemianLi/nexus-agent/issues/2356)）：`langgraph`（省略時）是 `createAgent` 編的圖，`native` 是
+   * 誰跑 agent loop：`langgraph`（省略時）是 `createAgent` 編的圖，`native` 是
    * `native-loop/agent.ts`，同一串 middleware 照 `createAgent` 的節點順序跑。
    */
   loop?: AgentLoopKind;
@@ -112,7 +112,7 @@ export const AGENT_LOOP_KINDS = ['langgraph', 'native'] as const;
 export type AgentLoopKind = (typeof AGENT_LOOP_KINDS)[number];
 
 /**
- * 排在**預設疊前面**的那幾顆的名字（#1369）：換模型（root 一顆、子代理跟隨一顆）與圖片省略。
+ * 排在**預設疊前面**的那幾顆的名字：換模型（root 一顆、子代理跟隨一顆）與圖片省略。
  *
  * 它們的設計位置是「洋蔥最外面」（`fold.ts` 槽位表的註解）：摘要器、起訖、用量與 plugin middleware 看到的
  * `request.model` 要是這一步選中的那顆，摘要器估算看到的要是省略過的圖。**但槽位表的順序只決定新名字之間的先後**——
@@ -137,7 +137,6 @@ const OUTSIDE_DEFAULTS: ReadonlySet<string> = new Set([
  * 讀檔那半被同名的 custom 蓋掉時（`mergeMiddlewareStack` 的規則）渲染那半不加：整顆被換掉就是整顆。
  *
  * @param merged - {@link mergeMiddlewareStack} 的結果。
- * @param parts - 記憶的兩半。
  * @returns 渲染那半插好的新陣列；讀檔那半不在 `merged` 裡就原樣回。
  */
 function withMemoryPromptBeforeSnapshot(
@@ -166,10 +165,8 @@ function withMemoryPromptBeforeSnapshot(
  * 而同名取代這條縫（摘要器的唯一入口）又不能動，所以搬的是它們，不是摘要器。
  *
  * @param defaults - 預設疊。
- * @param custom - 呼叫端給的。
  * @param tail - 排在最後的尾段。
  * @param options - `appendNew: false` 時沒撞名的 custom 不加進去。
- * @returns 合併後的疊。
  */
 export function mergeMiddlewareStack(
   defaults: readonly AgentMiddleware[],
@@ -235,7 +232,6 @@ export function filesystemMiddlewareOptions(input: {
  * 名字、工具、`beforeAgent` 與洋蔥裡的位置照基座。native 的 root 把這顆的 `beforeAgent` 換成空函式（`native-loop/native-noop-cells.ts`）。
  *
  * @param options - {@link filesystemMiddlewareOptions} 給的選項。
- * @returns 掛進疊裡的那一顆。
  */
 function filesystemMiddleware(
   options: NonNullable<Parameters<typeof createFilesystemMiddleware>[0]>,
@@ -266,8 +262,6 @@ function filesystemMiddleware(
  *
  * 不收 `taskDescription`、`generalPurposeAgent` 固定 `false`：覆寫的定義只照子代理清單造，這兩格會讓基座的 `task` 跟它不一樣。
  *
- * @param options - 交給基座的其餘選項。
- * @returns 掛進疊裡的那一顆。
  */
 function subAgentMiddleware(
   options: Omit<
@@ -304,7 +298,6 @@ function subAgentMiddleware(
  * **一次性子代理（經 `task`）與背景子代理（經 `compileSubagentGraph`）共用這一個函式**；`subagent-graph.test.ts` 的漂移絆索
  * 守兩條路模型看到的一樣。
  *
- * @param spec - 子代理規格。
  * @param context - 後端、全域權限、`tool-fs` 設定（白名單），與 fold 算好的檔案工具描述。
  * @returns 預設疊；呼叫端再用 {@link mergeMiddlewareStack} 併上規格自己帶的。
  */

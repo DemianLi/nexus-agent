@@ -1,5 +1,5 @@
 /**
- * 檔案工具 `execute`、`delete` 的放行（[#2415](https://github.com/DemianLi/nexus-agent/issues/2415) W3）：對著真的基座
+ * 檔案工具 `execute`、`delete` 的放行：對著真的基座
  * `wrapModelCall` 比模型最後拿到的工具清單，另外直接看交給基座那一支之前已經拿掉了哪些（基座自己也會濾，只比最後的清單看不出
  * 這一格有沒有做事）。
  */
