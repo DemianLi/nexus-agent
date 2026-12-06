@@ -748,22 +748,16 @@ describe('第 3 項：沙箱快照在背景路徑上', () => {
 // ─────────────── 第 1、4、5 項：背景那一輪由 root 的工具拉起 ───────────────
 
 /**
- * 兩種拉起法，差在**背景那一輪的非同步環境是誰的**：
- * - `inherit`：在工具本體裡排 `setTimeout` 再 `graph.invoke`。AsyncLocalStorage 帶著工具呼叫當下的環境走，
- *   LangGraph／LangChain 的 config 也是靠它隱式繼承的——這是「工具本體裡 `void graph.invoke()`」最自然的寫法。
- * - `loop`：由一個在任何圖的環境**之外**建好的長壽迴圈取件、執行。
+ * 背景那一輪由一個在任何圖的環境**之外**建好的長壽迴圈取件、執行。
  */
-type LaunchMode = 'inherit' | 'loop';
-
 interface Background {
-  mode: LaunchMode;
   /** 由測試在組裝完成後設。參數是這一輪的人話。 */
   run: ((text: string) => Promise<unknown>) | undefined;
   /** 每一次拉起的結果，依序。 */
   done: Promise<{ ok: true } | { ok: false; error: string }>[];
   /** 背景圖裡探測工具每次被叫時看到的 `configurable`。 */
   seen: Record<string, unknown>[];
-  /** `loop` 模式的件。 */
+  /** 迴圈的件。 */
   queue: (() => void)[];
   /** 給了就等它 resolve 才開始跑背景那一輪——讓腳本的模型輪次照預期的順序被吃掉。 */
   after?: Promise<void>;
@@ -787,8 +781,7 @@ function backgroundPlugin(bg: Background): PluginEntry {
             (error: unknown) => ({ ok: false, error: String(error) }) as const,
           ),
       );
-    if (bg.mode === 'inherit') setTimeout(start, 30);
-    else bg.queue.push(start);
+    bg.queue.push(start);
   };
   return {
     plugin: {
@@ -856,7 +849,7 @@ function backgroundPlugin(bg: Background): PluginEntry {
 }
 
 // `loop` 這條路的產品出口是 `BackgroundSubagentHost`（`background-subagents.ts`），正面驗收在
-// `background-subagents.test.ts`。這一組是對照：`inherit` 的兩個缺陷與「沒放身分鍵就被認成 root」。
+// `background-subagents.test.ts`。這一組是對照：「沒放身分鍵就被認成 root」。
 describe('背景那一輪由 root 的工具拉起（第 1、4、5 項的實況）', () => {
   const timers: ReturnType<typeof setInterval>[] = [];
   afterEach(() => {
@@ -865,13 +858,8 @@ describe('背景那一輪由 root 的工具拉起（第 1、4、5 項的實況�
   const { track } = useCleanup();
 
   /** 迴圈要在任何圖的環境**之外**建：計時器回呼帶的是建它那一刻的環境。 */
-  async function scenario(
-    mode: LaunchMode,
-    turns: readonly ScriptedTurn[],
-    extra: Record<string, unknown> = {},
-  ) {
+  async function scenario(turns: readonly ScriptedTurn[], extra: Record<string, unknown> = {}) {
     const bg: Background = {
-      mode,
       run: undefined,
       done: [],
       seen: [],
@@ -916,28 +904,8 @@ describe('背景那一輪由 root 的工具拉起（第 1、4、5 項的實況�
       .filter((prompt) => humanTexts(prompt).some((text) => text.endsWith('的話')))
       .map(humanTexts);
 
-  it('inherit：背景圖繼承 root 的中止訊號與命名空間；第二輪由另一個工具呼叫拉起，看不到第一輪', async () => {
-    const run = track(await scenario('inherit', TWO_LAUNCHES));
-    expect(await rootTurn(run, '派', 1)).toEqual({ ok: true });
-    expect(await rootTurn(run, '再送', 2)).toEqual({ ok: true });
-    const [first, second] = run.bg.seen;
-
-    // 4：root 的中止訊號跟著進了背景圖（`configurable` 的隱式繼承）。
-    expect(first?.[TURN_CANCEL_CONFIG_KEY]).toBeInstanceOf(AbortSignal);
-    // 5：命名空間是「拉起它的那一次工具呼叫」的，兩段——被認成某個子代理，runId 是那次呼叫的命名空間。
-    const addresses = [first, second].map((seen) => toolCallSessionAddress({ configurable: seen }));
-    expect(addresses.map((address) => address?.kind)).toEqual(['subagent', 'subagent']);
-    const runIds = addresses.map((address) =>
-      address?.kind === 'subagent' ? address.runId : undefined,
-    );
-    // 同一個背景子代理，兩輪的身分不同——身分綁在拉起它的那一次呼叫上。
-    expect(runIds[0]).not.toBe(runIds[1]);
-    // 1：命名空間不同，存檔點就對不上，第二輪沒有第一輪的對話。
-    expect(backgroundPrompts(run).at(-1)).toEqual(['第二輪的話']);
-  });
-
   it('loop（對照組，沒放身分鍵）：迴圈在圖的環境之外取件，configurable 乾淨、第二輪看得到第一輪；但位址被認成 root', async () => {
-    const run = track(await scenario('loop', TWO_LAUNCHES));
+    const run = track(await scenario(TWO_LAUNCHES));
     expect(await rootTurn(run, '派', 1)).toEqual({ ok: true });
     expect(await rootTurn(run, '再送', 2)).toEqual({ ok: true });
     const [first, second] = run.bg.seen;
@@ -959,9 +927,7 @@ describe('背景那一輪由 root 的工具拉起（第 1、4、5 項的實況�
   });
 
   it('loop（帶身分鍵，#823）：位址是背景子代理，背景的工具結果進它自己的日誌，不併進 root', async () => {
-    const run = track(
-      await scenario('loop', TWO_LAUNCHES, { [BACKGROUND_SESSION_CONFIG_KEY]: 'bg-1' }),
-    );
+    const run = track(await scenario(TWO_LAUNCHES, { [BACKGROUND_SESSION_CONFIG_KEY]: 'bg-1' }));
     expect(await rootTurn(run, '派', 1)).toEqual({ ok: true });
     expect(await rootTurn(run, '再送', 2)).toEqual({ ok: true });
     // 第二輪仍看得到第一輪（身分鍵不影響存檔點）。
@@ -997,7 +963,7 @@ describe('背景那一輪由 root 的工具拉起（第 1、4、5 項的實況�
 
   it('loop（帶身分鍵，#823）：中止訊號在背景那一輪不拋——子代理照子代理的方式收尾', async () => {
     const run = track(
-      await scenario('loop', ONE_LAUNCH, {
+      await scenario(ONE_LAUNCH, {
         [BACKGROUND_SESSION_CONFIG_KEY]: 'bg-1',
         [TURN_CANCEL_CONFIG_KEY]: abortedSignal(),
       }),
@@ -1006,9 +972,7 @@ describe('背景那一輪由 root 的工具拉起（第 1、4、5 項的實況�
   });
 
   it('loop（對照組，沒放身分鍵）：同一個中止訊號被當成 root，那一輪拋 TurnCancelledError', async () => {
-    const run = track(
-      await scenario('loop', ONE_LAUNCH, { [TURN_CANCEL_CONFIG_KEY]: abortedSignal() }),
-    );
+    const run = track(await scenario(ONE_LAUNCH, { [TURN_CANCEL_CONFIG_KEY]: abortedSignal() }));
     const outcome = await rootTurn(run, '派', 1);
     expect(outcome).toMatchObject({ ok: false });
     expect((outcome as { error: string }).error).toContain('這一輪被中止了');
@@ -1016,7 +980,7 @@ describe('背景那一輪由 root 的工具拉起（第 1、4、5 項的實況�
 
   it('loop：自訂 checkpoint_ns 被最上層的圖無視，位址推不出來；自訂的 configurable 鍵倒是原樣送到工具', async () => {
     const run = track(
-      await scenario('loop', TWO_LAUNCHES, {
+      await scenario(TWO_LAUNCHES, {
         checkpoint_ns: 'bg-1',
         [BACKGROUND_SESSION_CONFIG_KEY]: 'bg-1',
       }),
@@ -1034,89 +998,82 @@ describe('背景那一輪由 root 的工具拉起（第 1、4、5 項的實況�
     expect(seen?.[BACKGROUND_SESSION_CONFIG_KEY]).toBe('bg-1');
   });
 
-  for (const mode of ['inherit', 'loop'] as const) {
-    it(`${mode}：root 按停止之後背景那一輪的下場`, async () => {
-      // 背景的兩輪在 root 停住的時候先被吃掉，所以排在 root 收尾之前。
+  it(`root 按停止之後背景那一輪的下場`, async () => {
+    // 背景的兩輪在 root 停住的時候先被吃掉，所以排在 root 收尾之前。
+    const run = track(
+      await scenario([
+        say('spawn_bg', '背景的活'),
+        call('hold', {}),
+        call('hold_bg', {}),
+        { content: '背景完成' },
+        { content: '根收尾' },
+      ]),
+    );
+    run.bg.after = run.bg.root.opened;
+    const submitted = run.pump.submit({ kind: 'message', text: '派' });
+    await run.bg.root.opened;
+    await run.bg.bg.opened;
+    const before = run.model.prompts.length;
+    expect(run.pump.cancel()).toBe('run');
+    run.bg.bgRelease.open();
+    await settle();
+    run.bg.rootRelease.open();
+    await submitted;
+    await run.pump.whenIdle();
+    expect(await run.bg.done[0]).toEqual({ ok: true });
+
+    const bgCalledAgain = run.model.prompts
+      .slice(before)
+      .some((prompt) => toolTexts(prompt).includes('背景放行'));
+    // 沒繼承訊號：背景那一輪在 root 停止之後照樣跑完。
+    expect(bgCalledAgain).toBe(true);
+    expect(unhandled.map(String)).toEqual([]);
+  });
+
+  for (const [label, bgTurns] of [
+    ['模型呼叫拋錯', [{ content: '', error: OVERLOADED }]],
+    ['工具本體拋錯', [call('boom_bg', {}), { content: '背景收到錯誤了' }]],
+  ] as const) {
+    it(`root 還在跑的時候背景${label}——行程不死，root 那一輪照收尾`, async () => {
       const run = track(
-        await scenario(mode, [
+        await scenario([
           say('spawn_bg', '背景的活'),
           call('hold', {}),
-          call('hold_bg', {}),
-          { content: '背景完成' },
+          ...bgTurns,
           { content: '根收尾' },
         ]),
       );
       run.bg.after = run.bg.root.opened;
       const submitted = run.pump.submit({ kind: 'message', text: '派' });
       await run.bg.root.opened;
-      await run.bg.bg.opened;
-      const before = run.model.prompts.length;
-      expect(run.pump.cancel()).toBe('run');
-      run.bg.bgRelease.open();
+      await until(() => run.bg.done.length >= 1, 5000);
+      const outcome = await run.bg.done[0];
       await settle();
       run.bg.rootRelease.open();
       await submitted;
       await run.pump.whenIdle();
-      expect(await run.bg.done[0]).toEqual({ ok: true });
+      await settle();
 
-      const bgCalledAgain = run.model.prompts
-        .slice(before)
-        .some((prompt) => toolTexts(prompt).includes('背景放行'));
-      if (mode === 'inherit') {
-        // root 的停止順著繼承傳進背景圖：背景那一輪被截掉，且**沒有任何錯誤**——promise 照樣成功。
-        expect(bgCalledAgain).toBe(false);
-      } else {
-        // 沒繼承訊號：背景那一輪在 root 停止之後照樣跑完。
-        expect(bgCalledAgain).toBe(true);
-      }
+      // 模型拋錯落在呼叫方的 promise 上（被我們接住）；工具本體拋錯被圍堵成回饋，整輪不死。
+      expect(outcome).toEqual(
+        label === '模型呼叫拋錯' ? { ok: false, error: `Error: ${OVERLOADED}` } : { ok: true },
+      );
+      const root = run.pump.sessions.list().find((session) => session.address.kind === 'root');
+      expect(root?.log.events.at(-1)?.type).toBe('turn/end');
       expect(unhandled.map(String)).toEqual([]);
     });
 
-    for (const [label, bgTurns] of [
-      ['模型呼叫拋錯', [{ content: '', error: OVERLOADED }]],
-      ['工具本體拋錯', [call('boom_bg', {}), { content: '背景收到錯誤了' }]],
-    ] as const) {
-      it(`${mode}：root 還在跑的時候背景${label}——行程不死，root 那一輪照收尾`, async () => {
-        const run = track(
-          await scenario(mode, [
-            say('spawn_bg', '背景的活'),
-            call('hold', {}),
-            ...bgTurns,
-            { content: '根收尾' },
-          ]),
-        );
-        run.bg.after = run.bg.root.opened;
-        const submitted = run.pump.submit({ kind: 'message', text: '派' });
-        await run.bg.root.opened;
-        await until(() => run.bg.done.length >= 1, 5000);
-        const outcome = await run.bg.done[0];
-        await settle();
-        run.bg.rootRelease.open();
-        await submitted;
-        await run.pump.whenIdle();
-        await settle();
-
-        // 模型拋錯落在呼叫方的 promise 上（被我們接住）；工具本體拋錯被圍堵成回饋，整輪不死。
-        expect(outcome).toEqual(
-          label === '模型呼叫拋錯' ? { ok: false, error: `Error: ${OVERLOADED}` } : { ok: true },
-        );
-        const root = run.pump.sessions.list().find((session) => session.address.kind === 'root');
-        expect(root?.log.events.at(-1)?.type).toBe('turn/end');
-        expect(unhandled.map(String)).toEqual([]);
-      });
-
-      it(`${mode}：root 收掉之後背景才${label}——行程不死`, async () => {
-        const run = track(
-          await scenario(mode, [say('spawn_bg', '背景的活'), { content: '根收尾' }, ...bgTurns]),
-        );
-        const outcome = await rootTurn(run, '派', 1);
-        await settle();
-        expect(outcome).toEqual(
-          label === '模型呼叫拋錯' ? { ok: false, error: `Error: ${OVERLOADED}` } : { ok: true },
-        );
-        expect(unhandled.map(String)).toEqual([]);
-      });
-    }
+    it(`root 收掉之後背景才${label}——行程不死`, async () => {
+      const run = track(
+        await scenario([say('spawn_bg', '背景的活'), { content: '根收尾' }, ...bgTurns]),
+      );
+      const outcome = await rootTurn(run, '派', 1);
+      await settle();
+      expect(outcome).toEqual(
+        label === '模型呼叫拋錯' ? { ok: false, error: `Error: ${OVERLOADED}` } : { ok: true },
+      );
+      expect(unhandled.map(String)).toEqual([]);
+    });
   }
 });
 

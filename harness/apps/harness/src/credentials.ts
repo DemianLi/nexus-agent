@@ -4,7 +4,7 @@
  * - **serve 掛受管檔，而且它最優先**：受管檔 > 啟動環境 > 目前資料夾 `.env` > harness home `.env`。
  *   使用者（管理者）明確存進受管檔的 key 必須一致生效，環境變數（CI、`EnvironmentFile=`、shell profile 替別的工具 export 的那一把）
  *   只在檔裡沒有值時才用。受管值蓋掉環境值時不警告、也沒有退回舊序的開關；起動時印一行來源（{@link describeKeySource}）。
- * - **一次性入口（CLI、eval、spike）不掛受管檔**：啟動環境 > 目前資料夾 `.env` > harness home `.env`，
+ * - **一次性入口（CLI、eval）不掛受管檔**：啟動環境 > 目前資料夾 `.env` > harness home `.env`，
  *   不 `stat`、不讀、不檢查受管檔，壞掉的受管檔也不擋：一次性任務自己帶進來的 key
  *   （`NVIDIA_API_KEY=… pnpm cli:live`）不該被共用 home 上的受管檔靜靜換掉。
  *
@@ -561,7 +561,7 @@ export function describeKeySource(
 /**
  * 沒有啟動快照時的退路：只看給定環境（預設 `process.env`），**每次解析都重讀**。
  *
- * eval／spike 之外的測試與嵌入方走這條。
+ * eval 之外的測試與嵌入方走這條。
  *
  * @param env - 環境，省略即 `process.env`。
  */

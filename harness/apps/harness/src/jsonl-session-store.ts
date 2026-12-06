@@ -102,7 +102,7 @@
  * 列表走同一條 `siteOfEntry` → `readSite`），照 id 找的 {@link readSessionEntryById}（唯讀打開、續接走同一條
  * `locateSession` → `readSite`）。不經過它們、只用到檔名的：
  *
- * - 知道 id、要直接碰檔的煙霧測試、`checkpoint-depth-cold.fixture.ts` 與量測（`measure/thread-list-cli.ts`，寫方）用
+ * - 知道 id、要直接碰檔的煙霧測試、`checkpoint-depth-cold.fixture.ts` 用
  *   {@link sessionPathsIn}，手寫舊兩檔的用 {@link legacyTwoFilePathsIn}；
  * - 發版驗證（`harness/scripts/release/verify-packed-install.ts`）只 import `@nexus/core` 的檔名葉模組：發版腳本不拉整支 store 進來；
  * - 夾具產生器（`harness/scripts/session-format-fixtures/run-directory.ts`）要凍原樣位元組與寫入器記的版號，接縫會把 header 的

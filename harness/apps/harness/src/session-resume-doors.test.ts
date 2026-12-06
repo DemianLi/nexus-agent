@@ -29,8 +29,7 @@
  * 組裝點**（它呼叫 `createCliAgent`，不自己 `createNexusAgent`），所以釘一處就把 CLI 與 web
  * 兩條產品路徑都蓋住了。
  *
- * **明著在柵欄外的一處**：`spike/spike-agent.ts` 也呼叫 `createNexusAgent`，但**不給 checkpointer**。它哪天長出一顆，下面那張
- * 表就會多一列而當場紅——**那正是該響的時候**。（eval 走相容層的 `assembly.create`，也就是 `createCliAgent`，在這道柵欄裡。）
+ * （eval 走相容層的 `assembly.create`，也就是 `createCliAgent`，在這道柵欄裡。）
  *
  * **釘的是會翻面的那個宣稱本身，不是數量**：一張 `path: 那一行` 的有序
  * 清單改起來要看內容，`toHaveLength(1)` 不用。

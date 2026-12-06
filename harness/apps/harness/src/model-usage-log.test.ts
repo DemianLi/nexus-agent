@@ -6,7 +6,7 @@
  * `fold.test.ts` 那一組量的是「stack 裡有沒有那一顆」，而那在這一顆身上**不夠**：它寫不寫得
  * 進去還取決於 `sessions.forCall()` 答不答得出來，而
  * [`model-usage.ts`](../../../packages/nexus-core/src/model-usage.ts) 的檔頭明寫
- * **`not-attached` 是常態不是異常**——`eval/runner.ts`、`spike` 與絕大多數測試的組裝都不接
+ * **`not-attached` 是常態不是異常**——`eval/runner.ts` 與絕大多數測試的組裝都不接
  * 日誌。所以一條「關掉之後日誌裡沒有」的測試，在沒接 `attachSession` 的組裝上**兩邊都是空的**，
  * 綠得毫無意義。
  *

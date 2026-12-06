@@ -70,7 +70,7 @@
  * `usage_metadata` 驗不過（「有報才記、報得自相矛盾也不記」，見上）。
  *
  * **`not-attached` 是常態不是異常。** 兩條產品進入點都接（`cli.ts` 的 `runRepl`、
- * web 那條的 `wire-handler.ts`），但 `eval/runner.ts`、`spike/spike-agent.ts` 與絕大多數
+ * web 那條的 `wire-handler.ts`），但 `eval/runner.ts` 與絕大多數
  * 測試的組裝都沒有 `attachSession`——它們不需要日誌，不該為此拿到一個例外。
  *
  * @module
