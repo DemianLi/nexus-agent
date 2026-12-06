@@ -1233,6 +1233,9 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
+      '@nexus/core':
+        specifier: workspace:*
+        version: link:../nexus-core
       '@nexus/core-settings':
         specifier: workspace:*
         version: link:../nexus-core-settings
@@ -1412,6 +1415,9 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
+      '@nexus/core':
+        specifier: workspace:*
+        version: link:../nexus-core
       '@nexus/core-settings':
         specifier: workspace:*
         version: link:../nexus-core-settings
@@ -1639,6 +1645,9 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
+      '@nexus/core':
+        specifier: workspace:*
+        version: link:../nexus-core
       '@nexus/core-settings':
         specifier: workspace:*
         version: link:../nexus-core-settings

@@ -20,6 +20,7 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
+    "@nexus/core": "workspace:*",
     "@nexus/core-settings": "workspace:*",
     "@nexus/sdk": "workspace:*",
     "@types/node": "^24.10.0",
