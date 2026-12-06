@@ -340,7 +340,7 @@ const CONFIG_WITH_SDK_LINT = `import { pluginLintConfig } from '${SDK_LINT_URL}'
 export default [{ files: ['**/*.ts'] }, ...pluginLintConfig];
 `;
 
-const CONFORMANCE_TEST = `import { checkConformance } from '@nexus/sdk';
+const CONFORMANCE_TEST = `import { checkConformance } from '@nexus/sdk/conformance';
 import { expect, it } from 'vitest';
 it('一致性套件', async () => {
   expect(await checkConformance({} as never)).toEqual([]);
@@ -582,14 +582,14 @@ function harnessSources(): string[] {
 }
 
 describe('驗收 E：「遷出的」判別只有一個出處', () => {
-  const DEFINITION = 'harness/apps/harness/src/plugin-tree.ts';
+  const DEFINITION = 'harness/apps/harness/src/plugin-host.ts';
   const CALLERS = [
     'harness/apps/harness/src/plugin-config.ts', // `resolveEntryModule`：Include 的 allow-list 從它算
     'harness/apps/harness/src/tool-catalog.ts',
     'harness/apps/harness/src/switch-gate.ts',
   ];
 
-  /** 一個檔裡：有沒有從 `./plugin-tree.js` import `isFunctionPluginModule`、有沒有呼叫它。 */
+  /** 一個檔裡：有沒有從 `./plugin-host.js` import `isFunctionPluginModule`、有沒有呼叫它。 */
   function importsAndCalls(path: string): { imported: boolean; called: boolean } {
     const text = readFileSync(join(ROOT, path), 'utf8');
     const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
@@ -599,7 +599,7 @@ describe('驗收 E：「遷出的」判別只有一個出處', () => {
       if (
         ts.isImportDeclaration(node) &&
         ts.isStringLiteral(node.moduleSpecifier) &&
-        node.moduleSpecifier.text === './plugin-tree.js'
+        node.moduleSpecifier.text === './plugin-host.js'
       ) {
         const bindings = node.importClause?.namedBindings;
         if (
@@ -625,7 +625,7 @@ describe('驗收 E：「遷出的」判別只有一個出處', () => {
     return { imported, called };
   }
 
-  it('定義只有一份，在 plugin-tree.ts', () => {
+  it('定義只有一份，在 plugin-host.ts', () => {
     const definitions = harnessSources().filter((path) =>
       /export function isFunctionPluginModule\b/.test(readFileSync(path, 'utf8')),
     );

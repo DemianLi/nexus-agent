@@ -19,6 +19,7 @@ import {
   collectToolCatalog,
   OPTIONAL_SOURCE,
   PACKAGE_MANIFEST,
+  packageFacts,
   pluginPackageDirs,
   renderToolCatalog,
   v2Tools,
@@ -127,6 +128,14 @@ describe('完整性檢查本身', () => {
   const shipped: PackageExpectation = { kind: 'shipped', reason: 'x' };
   const none: PackageExpectation = { kind: 'none', reason: 'x' };
   const contributed = (entries: Record<string, string[]>) => new Map(Object.entries(entries));
+
+  it('沒有自己的 apply、由宿主掛的套件（system-prompt）一樣認得出插件名', async () => {
+    const found = await packageFacts(
+      join(root, 'harness', 'packages'),
+      'nexus-plugin-system-prompt',
+    );
+    expect(found.pluginName).toBe('system-prompt');
+  });
 
   it('齊全時不拋', () => {
     expect(() =>

@@ -6,13 +6,15 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { createCordisRoot } from './cordis-root.js';
 import type { CordisRoot } from './cordis-root.js';
+import { createLeafRoot } from './leaf-root.js';
+import type { LeafRoot } from './leaf-root.js';
 import type { KernelRow } from './kernel-tree.js';
 import { createShoutTool, V2_FIXTURE_ID, V2_FIXTURE_TOOL } from './kernel-v2.fixture.js';
 import { loadPluginConfig } from './plugin-config.js';
-import type { KernelSink } from './plugin-tree.js';
+import type { KernelSink } from './leaf-tree.js';
 
 const temporary: string[] = [];
-const roots: CordisRoot[] = [];
+const roots: (CordisRoot | LeafRoot)[] = [];
 
 afterEach(async () => {
   for (const root of roots.splice(0)) await root.dispose().catch(() => undefined);
@@ -37,7 +39,7 @@ interface Options {
 }
 
 function fixture(options: Options = {}): {
-  root: CordisRoot;
+  root: LeafRoot;
   sink: Sink;
   load: () => ReturnType<typeof loadPluginConfig>;
 } {
@@ -49,13 +51,10 @@ function fixture(options: Options = {}): {
     mode: 0o600,
   });
   chmodSync(shipped, 0o600);
-  const root = createCordisRoot();
+  const root = createLeafRoot();
   roots.push(root);
   const sink = new Sink();
-  if (options.kernel !== false) {
-    root.tree.hostKernel();
-    root.tree.bindKernelSink(sink);
-  }
+  root.tree.bindKernelSink(sink);
   return {
     root,
     sink,
@@ -66,7 +65,7 @@ function fixture(options: Options = {}): {
 
 describe('核心掛在葉子上的列（依清單上的 contract 欄）', () => {
   it('v2 的列整份送進內核，不進 Loader；設定照清單，不是 {}', async () => {
-    const { root, sink, load } = fixture({
+    const { sink, load } = fixture({
       row: `- id: ${V2_FIXTURE_ID}\n  name: '${V2_MODULE}'\n  config:\n    suffix: '？'\n`,
     });
     await load();
@@ -77,8 +76,6 @@ describe('核心掛在葉子上的列（依清單上的 contract 欄）', () => 
         config: { suffix: '？' },
       },
     ]);
-    const context = await root.tree.context();
-    expect(() => context.loader.resolve(`include:${V2_FIXTURE_ID}`)).toThrow();
   }, 60000);
 
   it('葉子還沒回報：那一列靜靜地停著，不算掉了', async () => {
@@ -102,9 +99,8 @@ describe('核心掛在葉子上的列（依清單上的 contract 欄）', () => 
   it('出口還沒接上：說清楚，不靜靜地吞掉', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'nexus-kernel-rows-'));
     temporary.push(dir);
-    const bare = createCordisRoot();
+    const bare = createLeafRoot();
     roots.push(bare);
-    bare.tree.hostKernel();
     const shipped = join(dir, 'cordis.yml');
     writeFileSync(shipped, `- id: ${V2_FIXTURE_ID}\n  name: '${V2_MODULE}'\n`, { mode: 0o600 });
     chmodSync(shipped, 0o600);
@@ -129,10 +125,9 @@ describe('核心掛在葉子上的列（依清單上的 contract 欄）', () => 
     const shipped = join(dir, 'cordis.yml');
     writeFileSync(shipped, `- id: ${V2_FIXTURE_ID}\n  name: '${V2_MODULE}'\n`, { mode: 0o600 });
     chmodSync(shipped, 0o600);
-    const root = createCordisRoot();
+    const root = createLeafRoot();
     roots.push(root);
     const sink = new Sink();
-    root.tree.hostKernel();
     root.tree.bindKernelSink(sink);
     await loadPluginConfig({ shipped, overlays: [], warn: () => undefined }, { tree: root.tree });
     writeFileSync(shipped, `- id: ${V2_FIXTURE_ID}\n  name: '${V2_MODULE}'\n  disabled: true\n`, {
@@ -142,11 +137,20 @@ describe('核心掛在葉子上的列（依清單上的 contract 欄）', () => 
     expect(sink.commits.map((rows) => rows.length)).toEqual([1, 0]);
   }, 60000);
 
-  it('single 模式（沒開組合）：清單上的 v2 列經轉接層掛上 Loader，沒有被掉，也不進內核', async () => {
-    const { root, sink, load } = fixture({ kernel: false });
-    const result = await load();
+  it('single 模式（Cordis 樹）：清單上的 v2 列經轉接層掛上 Loader，沒有被掉', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'nexus-kernel-rows-'));
+    temporary.push(dir);
+    chmodSync(dir, 0o700);
+    const shipped = join(dir, 'cordis.yml');
+    writeFileSync(shipped, `- id: ${V2_FIXTURE_ID}\n  name: '${V2_MODULE}'\n`, { mode: 0o600 });
+    chmodSync(shipped, 0o600);
+    const root = createCordisRoot();
+    roots.push(root);
+    const result = await loadPluginConfig(
+      { shipped, overlays: [], warn: () => undefined },
+      { tree: root.tree },
+    );
     expect(result.dropped).toEqual([]);
-    expect(sink.commits).toEqual([]);
     const context = await root.tree.context();
     const fiber = context.loader.resolve(`include:${V2_FIXTURE_ID}`).fiber?.ctx.fiber;
     expect(fiber?.state).toBe(2);
@@ -188,15 +192,10 @@ describe('核心掛在葉子上的列（依清單上的 contract 欄）', () => 
     expect(result.plugins[0]?.disabled).toBe(true);
   }, 60000);
 
-  it('同名的工具已經有人登記就拋，不蓋掉；沒開組合模式的樹不收', async () => {
+  it('同名的工具已經有人登記就拋，不蓋掉', async () => {
     const { root, load } = fixture();
     await load();
     root.tree.adoptKernelTool(V2_FIXTURE_ID, createShoutTool('！'));
     expect(() => root.tree.adoptKernelTool(V2_FIXTURE_ID, createShoutTool('？'))).toThrow('已經由');
-    const plain = createCordisRoot();
-    roots.push(plain);
-    expect(() => plain.tree.adoptKernelTool('x', createShoutTool('！'))).toThrow('沒開組合模式');
-    expect(() => plain.tree.adoptKernelResult('x', () => {})).toThrow('沒開組合模式');
-    expect(() => plain.tree.adoptKernelThreadSource('x', () => {})).toThrow('沒開組合模式');
   }, 60000);
 });

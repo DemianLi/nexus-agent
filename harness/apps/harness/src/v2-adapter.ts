@@ -1,21 +1,11 @@
-import { ContractService, defineToken } from '@nexus/sdk';
+import { defineToken } from '@nexus/sdk';
+import { ContractService } from '@nexus/sdk/contract';
 import type { Manifest } from '@nexus/sdk';
 import type { Context } from '@nexus/cordis';
 
 import { asTreeModule } from './cordis-system-prompt.js';
-
-export interface V2Module {
-  readonly name?: unknown;
-  readonly manifest: Manifest;
-  readonly apply: (handles: never, config: never, signal: AbortSignal) => unknown;
-}
-
-export function isV2Module(namespace: unknown): namespace is V2Module {
-  if (typeof namespace !== 'object' || namespace === null) return false;
-  const manifest = (namespace as { manifest?: unknown }).manifest;
-  if (typeof manifest !== 'object' || manifest === null) return false;
-  return (manifest as { contract?: unknown }).contract === 'v2';
-}
+import { handleCollectingDisposers, isV2Module } from './v2-module.js';
+import type { V2Module } from './v2-module.js';
 
 export interface AdaptedPlugin {
   readonly name: string;
@@ -23,24 +13,6 @@ export interface AdaptedPlugin {
   readonly Config: Manifest['config'];
   readonly manifest: Manifest;
   readonly [key: string]: unknown;
-}
-
-/** 包一個 handle：方法回傳函式的，就是 disposer，交給 `keep` 保管。 */
-export function handleCollectingDisposers(
-  service: object,
-  keep: (dispose: () => void) => void,
-): object {
-  return new Proxy(service, {
-    get(target, property, receiver) {
-      const value: unknown = Reflect.get(target, property, receiver);
-      if (typeof value !== 'function') return value;
-      return (...args: unknown[]) => {
-        const result: unknown = Reflect.apply(value, target, args);
-        if (typeof result === 'function') keep(result as () => void);
-        return result;
-      };
-    },
-  });
 }
 
 function provideService(ctx: Context, token: string, version: string, value: object): void {

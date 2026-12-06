@@ -125,7 +125,7 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
 | 角色 | 是誰 | 依賴什麼 |
 | --- | --- | --- |
 | 定義 | 服務定義套件，例如 `@nexus/tools`：token、介面、契約版本 | 只有 `@nexus/sdk`（與介面用到的型別） |
-| 提供者 | 樹上一列，繼承 `ContractService`；內建登記處與 `system-prompt` 分兩層（下一段） | 定義套件、`@nexus/sdk` |
+| 提供者 | 樹上一列，繼承 `ContractService`（`@nexus/sdk/contract`）；內建登記處與 `system-prompt` 分兩層（下一段） | 定義套件、`@nexus/sdk` |
 | 消費者 | 想用這個服務的插件 | **只有定義套件與 `@nexus/sdk`**，永不 import 提供者 |
 
 八個內建登記處（`tools`、`projections`、`skills`、`commands`、`approval-channel`、`session`、`fs`、`agent-loop`）與 `system-prompt` 的
@@ -381,7 +381,7 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
 
 ## 契約版本走 semver
 
-提供者繼承 `ContractService`（建構時給 token，服務名與契約版本都取自 token）；消費者在 `inject` 宣告範圍。範圍不含提供者的
+提供者繼承 `ContractService`（`@nexus/sdk/contract`；建構時給 token，服務名與契約版本都取自 token）；消費者在 `inject` 宣告範圍。範圍不含提供者的
 契約版本時，**消費者不起來**（停在 PENDING），錯誤指名消費者那一列、提供者那一列、服務、兩邊的版本與範圍。
 
 做法是 Cordis 本來就有的 `provide` 的 `check`（探針 [#1386](https://github.com/DemianLi/nexus-agent/issues/1386) ⑤）：
@@ -398,13 +398,13 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
   宿主仍然改不了插件的範圍。`manifest.consumes` 不是第三個地方：它跟 `inject`
   是同一份宣告的兩個面，一致性套件的 `export-form` 一格比對兩邊。
 - **宿主消費的服務，宿主自己檢查（#1456）。** 上面這道檢查只在**消費者的 fiber** 注入時跑；宿主從 root 讀服務**沒有 fiber**，
-  `check` 不會發生。所以宿主在取服務的那一處（`plugin-tree.ts` 的 `HOST_SERVICES`）宣告它期望的範圍（具名常數，今天是
+  `check` 不會發生。所以宿主在取服務的那一處（`plugin-host.ts` 的 `HOST_SERVICES`）宣告它期望的範圍（具名常數，今天是
   `FEEDBACK_SERVICE_RANGE = '^1.0.0'`），讀服務上的 `contractVersion` 比 `semver.satisfies`；不合就判**提供者那一列**掉在
   `requires`，訊息的消費者寫「宿主」，指名提供者那一列與兩個版本。沒有樹的呼叫端（`mountDetached`）同一條規則，不合就拋。
 
 ## 一致性套件
 
-`checkConformance(target)` 對一顆插件跑四格，回結構化結果（空陣列代表全過）。純函式，不相依 vitest，量的全部走真的
+`checkConformance(target)`（`@nexus/sdk/conformance`）對一顆插件跑四格，回結構化結果（空陣列代表全過）。純函式，不相依 vitest，量的全部走真的
 Loader 與 fiber。插件自己的測試只要：
 
 ```ts
@@ -439,7 +439,7 @@ expect(await checkConformance({ row, module, providers, residue })).toEqual([]);
 
 ### 誰受管
 
-**遷出的插件**：模組有 `manifest` 具名匯出，判別就是 `harness/apps/harness/src/plugin-tree.ts` 的 `isFunctionPluginModule`。
+**遷出的插件**：模組有 `manifest` 具名匯出，判別就是 `harness/apps/harness/src/plugin-host.ts` 的 `isFunctionPluginModule`。
 Include 的 allow-list、`tool-catalog` 與 gate 用的是**同一支**（`switch-gate.test.ts` 的 E 那組釘住：定義只有
 一份、三處都 import 並呼叫、harness 沒有第二份手寫的「有沒有 manifest」）。沒有 `manifest` 匯出的舊插件，lint、
 一致性測試與 `scripts` 三項不管；gate 只在 `contract` 那一格把它列成違規。
@@ -515,7 +515,7 @@ ctx.effect(() => {
 
 1. **lint 設定生效**：量解析後的設定，不 grep 字串。對 `<pkg>/src/index.ts` 問 ESLint 最後的規則，逐條比對
    `@nexus/sdk/lint` 的值。`files` 寫錯、後面蓋掉，都抓得到。
-2. **一致性測試在場**：還不是 `v2` 的函式插件查「套件裡有測試呼叫從 `@nexus/sdk` import 的 `checkConformance`」，不看斷言。
+2. **一致性測試在場**：還不是 `v2` 的函式插件查「套件裡有測試呼叫從 `@nexus/sdk/conformance` import 的 `checkConformance`」，不看斷言。
    `contract: 'v2'` 的查 `harness/apps/harness/src/kernel-conformance.integration*.test.ts` 裡有一條對它跑
    `checkKernelConformance` **而且斷言全綠**（`conformance-coverage.ts` 用 TS AST 追 target 的 `manifest`；追不出來算沒有）。
 3. **`scripts.lint` 與 `scripts.test` 在場**：少了它們，`pnpm -r run` 會靜靜跳過這個套件，上面兩項在 CI 上就沒跑。
@@ -678,7 +678,7 @@ resume 之後同一個 `callId` 覆寫那一筆、只交付一次（`harness/pac
 
 | 東西 | 在哪 | 做什麼 |
 | --- | --- | --- |
-| 載入器的分辨 | `plugin-config.ts` 的 `resolveEntryModule` | 模組有 `manifest` 具名匯出就是函式插件，走 `validateManifest`；沒有就照舊是 `NexusPlugin`。判別式只有一個（`plugin-tree.ts` 的 `isFunctionPluginModule`），Include 的允許名單也從它算 |
+| 載入器的分辨 | `plugin-config.ts` 的 `resolveEntryModule` | 模組有 `manifest` 具名匯出就是函式插件，走 `validateManifest`；沒有就照舊是 `NexusPlugin`。判別式只有一個（`plugin-host.ts` 的 `isFunctionPluginModule`），Include 的允許名單也從它算 |
 | 橋接列 | `plugin-config.ts` 的 `isBridgeEntry` | 函式插件在相容層清單上的代表：同一個 id、同一個位置、`Config` 是 manifest 的 `config`，所以設定驗證、停用、補號、快照、會話 header 都照舊。它的 `apply` 不自己掛任何東西，只把**登記者是這一列**的工具、投影單元、技能來源路徑與命令，加上**這一列提供**的服務，折進這一條 thread 的 registry（每一種接縫一格，見下） |
 | 樹 | `plugin-tree.ts` 的 `PluginTree` | `tools` 一列（工具登記處）、`projections` 一列（投影登記處）、`skill-sources` 一列（技能來源登記處）、`commands` 一列（命令登記處）、`approval-channel` 一列（預設答題管道，值是進入點在建樹時給的，#1458）、`session-lookup` 一列（會話查找，行程級的活著的 thread 註冊簿，#1463）、`fs` 一列（fs 查找，同一張登記簿帶 fs 把手，**列在必掛名單**，#1466）、`pre-step` 一列（`agent/pre-step` 登記處，#1474）、`session-durability` 一列（落盤確認，只在清單掛著落盤時才有、**不在必掛名單**，#1606；沒有樹的路徑沒有這一列）、`include` 一列（Include 讀出貨的 `cordis.yml`、疊 patch），函式插件在 `include:<id>` |
 

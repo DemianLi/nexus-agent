@@ -36,10 +36,10 @@ export type { HookContract, HookName } from './hooks.js';
 export { defineToken, injectOf, need, optionalService, service } from './token.js';
 export type { Need, ServiceToken } from './token.js';
 
-export { ContractError, ContractService } from './contract.js';
+export { ContractError } from './contract-error.js';
 export type { ContractIntercept } from './contract.js';
 
-export { FIBER_STATE, checkConformance, fiberOf, missingServices } from './conformance.js';
+export { FIBER_STATE, fiberOf, missingServices } from './fiber.js';
 export type { ConformanceCheck, ConformanceFailure, ConformanceTarget } from './conformance.js';
 
 export { checkSharedAcrossThreads } from './shared-across-threads.js';

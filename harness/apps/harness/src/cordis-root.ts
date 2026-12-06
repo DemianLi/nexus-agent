@@ -55,11 +55,13 @@
 import { HostShutdown } from './shutdown-owner.js';
 import type { Context } from '@nexus/cordis';
 import type { EntryOptions } from '@nexus/cordis-plugin-loader';
-import { deriveApprovalChannel } from '@nexus/core';
-import type { ApprovalChannel, ApprovalPolicy, PluginEntry } from '@nexus/core';
+import type { ApprovalChannel, PluginEntry } from '@nexus/core';
 
-import { createCliAgent } from './assembly-root.js';
-import type { CreateCliAgentSession } from './assembly-root.js';
+import { buildCliAgent } from './assembly-host.js';
+import type { AssemblyRoot } from './assembly-host.js';
+import type { createCliAgent, CreateCliAgentSession } from './assembly-root.js';
+import { bridgeTreeLog } from './server-log-tree.js';
+import { cordisShutdownOwner } from './shutdown-owner.js';
 import { PluginTree } from './plugin-tree.js';
 import type { PluginTreeOptions } from './plugin-tree.js';
 import type { SessionLookupRegistrar } from './thread-sessions.js';
@@ -132,16 +134,8 @@ export const compatLayer = {
   apply(ctx: Context) {
     const config = ctx[COMPAT_HOST_SERVICE];
     ctx.provide(ASSEMBLY_SERVICE, {
-      create: async (invocation, options = {}) => {
-        const built = await createCliAgent(
-          invocation,
-          options.plugins ?? config.plugins,
-          config.cwd,
-          // 樹上的會話查找（#1463）：兩個產品入口的每一次組裝都往它登記；呼叫端自己給的 `session.sessionLookup` 優先（測試）。
-          config.sessionLookup === undefined
-            ? options.session
-            : { sessionLookup: config.sessionLookup, ...options.session },
-        );
+      create: async (invocation, options) => {
+        const built = await buildCliAgent(config, invocation, options);
         // 組好就登記、登記完才交出去：交出去之後的任何一步失敗，根卸載時都收得到它。
         const release = ctx.effect(() => () => built.dispose(), 'nexus-compat/agent');
         return {
@@ -166,8 +160,10 @@ function surfacePlugin(surface: Surface, handoff: (assembly: NexusAssembly) => v
   };
 }
 
+export { entryApprovalChannel } from './assembly-host.js';
+
 /** 入口持有的根。 */
-export interface CordisRoot {
+export interface CordisRoot extends AssemblyRoot {
   /**
    * 樹上的函式插件那一面（#1416 PR 2）：入口把它交給 `loadDefaultPlugins`，清單上的函式插件從這棵長壽的樹來。
    * 根在第一次用到時才建（讀清單早於 {@link boot}），所以讀清單那一步拋的錯照舊發生在同一個時刻。
@@ -189,23 +185,6 @@ export interface CordisRoot {
   dispose(): Promise<void>;
 }
 
-/**
- * 這個入口的預設答題管道：從入口的核准政策算（#1458 Q1 (c)）。
- *
- * CLI 傳 `HEADLESS_APPROVALS`（沒有人在）、serve 傳 `undefined`（有人在）：入口知道自己的情境，ask-user 只消費。
- * 兩個入口的組裝一律等得到答覆（langgraph 給 `PrunedMemorySaver`，native 在行程內 await），與組裝根（`assembly-root.ts`）用同一支
- * `deriveApprovalChannel`、同一個條件，由 `ask-user-on-tree.test.ts` 對一次。兩個 loop 一樣：native 在沒人可問的呼叫上放 `NO_HUMAN_INPUT`，那顆呼叫自己判成
- * 沒有管道（[#2358](https://github.com/DemianLi/nexus-agent/issues/2358)），不靠這裡。
- *
- * @param approvals - 這個入口給組裝的核准政策（`createCliAgent` 的 `session.approvals`）。
- */
-export function entryApprovalChannel(approvals?: ApprovalPolicy): ApprovalChannel {
-  return deriveApprovalChannel({
-    ...(approvals?.enabled !== undefined && { approvalsEnabled: approvals.enabled }),
-    awaitsAnswer: true,
-  });
-}
-
 /** {@link createCordisRoot} 的選項。 */
 export interface CordisRootOptions {
   /**
@@ -222,8 +201,6 @@ export interface CordisRootOptions {
   readonly contained?: boolean;
   /** `tools.threadSource` 的授權表；不給就是出廠那一份。給只在測試用的 fixture 插件加授權用。 */
   readonly threadServiceGrants?: PluginTreeOptions['threadServiceGrants'];
-  /** 組合模式下的工具閘門授權表；不給就是出廠那一份。給只在測試用的 fixture 插件加授權用。 */
-  readonly toolGateGrants?: PluginTreeOptions['toolGateGrants'];
   readonly eventInterceptGrants?: PluginTreeOptions['eventInterceptGrants'];
 }
 
@@ -235,7 +212,6 @@ export function createCordisRoot(options: CordisRootOptions = {}): CordisRoot {
     ...(options.threadServiceGrants !== undefined && {
       threadServiceGrants: options.threadServiceGrants,
     }),
-    ...(options.toolGateGrants !== undefined && { toolGateGrants: options.toolGateGrants }),
     ...(options.eventInterceptGrants !== undefined && {
       eventInterceptGrants: options.eventInterceptGrants,
     }),
@@ -252,6 +228,12 @@ export function createCordisRoot(options: CordisRootOptions = {}): CordisRoot {
   return {
     tree,
     shutdown,
+    async attachLog(serverLog) {
+      bridgeTreeLog(await tree.context(), serverLog);
+    },
+    async shutdownOwner() {
+      return cordisShutdownOwner(await tree.context());
+    },
     async boot(surface, config) {
       if (booted) throw new Error('Cordis 根已經建過了');
       booted = true;

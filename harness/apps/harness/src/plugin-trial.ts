@@ -19,7 +19,7 @@ import { FIRST_CONNECT_WAIT_MS } from '@nexus/tools';
 
 import { AssemblyDropError } from './agent-factory.js';
 import { resolveWorkspaceRoot } from './assembly-root.js';
-import { createCordisRoot, entryApprovalChannel } from './cordis-root.js';
+import { entryApprovalChannel } from './assembly-host.js';
 import { createCredentialService } from './credentials.js';
 import { resolveHarnessHome } from './harness-home.js';
 import { processLaunchEnv } from './launch-env.js';
@@ -66,6 +66,8 @@ export async function trialMount(
   const { env, workspace, cwd } = options;
   const audit = { live: false };
   const contained = resolveWorkspaceRoot(workspace, cwd) !== undefined;
+  // 動態載：這個檔在對話行程的靜態模組圖上，組合模式不能因此帶進 Cordis。
+  const { createCordisRoot } = await import('./cordis-root.js');
   const root = createCordisRoot({
     channel: entryApprovalChannel(undefined),
     ...(contained && { contained }),

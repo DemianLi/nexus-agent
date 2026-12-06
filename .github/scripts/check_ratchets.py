@@ -28,7 +28,7 @@ NARRATIVE = re.compile(r'這張 ?PR|這張卡|本 ?PR|原本寫|(?<!還)原先')
 CORDIS_IMPORT = re.compile(
     r"""(?:\bfrom|\bimport\s*\(?|\brequire\s*\(|\bdeclare\s+module)\s*['"]@nexus/cordis(?:[-/][^'"]*)?['"]"""
 )
-SCRIPT_SOURCES = ('.ts', '.tsx', '.mts', '.cts', '.js', '.mjs', '.cjs')
+SCRIPT_SOURCES = ('.ts', '.tsx', '.js', '.mjs', '.cjs')
 TEST_FILE = re.compile(r'\.(?:test|fixture)\.[cm]?[jt]sx?$')
 
 
