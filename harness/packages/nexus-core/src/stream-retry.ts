@@ -5,8 +5,7 @@
  *
  * 管所有「adapter 明著回報過」的可重試失敗（{@link noteStreamFailure}），不分第一則 SSE 事件之前或之後：
  *
- * - **第一則事件之前**：HTTP 錯誤（含沒有 `retry-after` 的 429）、連線失敗、到第一則事件的逾時。#1427 之前這一段歸 SDK 層
- *   （`AsyncCaller`，6 次、退避寫死 1／2／4／8／16／32 秒、日誌少報）；現在 SDK 層 `maxRetries` 是 0，由這一顆重打。
+ * - **第一則事件之前**：HTTP 錯誤（含沒有 `retry-after` 的 429）、連線失敗、到第一則事件的逾時。SDK 層 `maxRetries` 是 0，由這一顆重打。
  * - **第一則事件之後**：吐了內容後中段出錯（in-band 的錯誤事件）、串流中途斷掉、吐了內容後停住（閒置逾時）。
  * - **整次回應之後**：模型說停了（stop）卻什麼都沒有的空回覆（`EMPTY_RESPONSE`，{@link ./empty-response.ts}，#1437）——
  *   它由圖裡的一顆 middleware 回報並拋，走同一份預算。
@@ -64,8 +63,6 @@
  * `writer`，所以 pump 讀到通知時，失敗那次的片段一個都不會再來。這條不是從版本號推的：`harness/apps/harness/src/stream-retry.test.ts`
  * 有常駐的順序測試（密集片段加慢消費者），升級 langgraph 改了順序它會紅；探針 200 次（密集 300 片段、慢消費者、中段 503 與
  * 斷線）零亂序。
- *
- * 這取代了第一版的做法（等下一次嘗試的第一則 `message-start` 到來才擦，畫面在退避期間凍著半截字，也沒有地方放倒數）。
  *
  * - **政策照 dsh**（`retry-policy.ts:14-24`）：倍增、單次封頂（`maxDelayMs`）、抖動，**抖動之後再夾到 `maxDelayMs`**
  *   （`llm-retry/src/index.ts` 的 `localDelay`）。數值與欄位見 `harness/apps/harness/src/settings/live-model.ts` 的 `retryPolicy`：
