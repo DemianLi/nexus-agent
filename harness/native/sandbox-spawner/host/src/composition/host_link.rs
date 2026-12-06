@@ -5,8 +5,7 @@
 //! 組合行程照常服務前台與葉子。退避同對話行程：第一次等 [`BACKOFF_START`]，之後每次加倍，最長 [`BACKOFF_MAX`]；收到宿主的 `hello` 之後回到起點。
 //! 單執行緒，跟組合行程的 poll 迴圈同一條：fd 與下一次重連的時刻由 [`HostLink::poll_fds`]、[`HostLink::deadline`] 交出去。
 
-use std::os::fd::OwnedFd;
-use std::os::unix::net::UnixStream;
+use std::os::fd::{FromRawFd, OwnedFd};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -139,14 +138,13 @@ impl HostLink {
         let Some(token) = self.token.clone() else {
             return;
         };
-        let stream = match UnixStream::connect(&self.socket) {
-            Ok(stream) => stream,
+        let read = match connect_nonblocking(&self.socket) {
+            Ok(fd) => fd,
             Err(err) => {
                 self.retry_later(format!("連不上宿主：{err}"), now);
                 return;
             }
         };
-        let read = OwnedFd::from(stream);
         let Ok(write) = read.try_clone() else {
             self.retry_later("開不了 fd".to_string(), now);
             return;
@@ -233,6 +231,50 @@ impl HostLink {
     }
 }
 
+/// 非阻塞地連一條 Unix socket：宿主的 listen backlog 滿了、或不在，馬上回錯（`EAGAIN`、`ECONNREFUSED`、`ENOENT`），不擋住組合行程的單執行緒迴圈
+/// （擋住它，前台轉送與心跳都會跟著停）。Unix socket 的 `connect` 不會回 `EINPROGRESS`：成功就是連上了。
+fn connect_nonblocking(path: &std::path::Path) -> std::io::Result<OwnedFd> {
+    use std::os::unix::ffi::OsStrExt;
+    // SAFETY：sockaddr_un 是純資料，全零合法。
+    let mut addr: libc::sockaddr_un = unsafe { std::mem::zeroed() };
+    let bytes = path.as_os_str().as_bytes();
+    if bytes.len() >= addr.sun_path.len() || bytes.contains(&0) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "socket 路徑太長或含 NUL",
+        ));
+    }
+    addr.sun_family = libc::AF_UNIX as libc::sa_family_t;
+    for (slot, byte) in addr.sun_path.iter_mut().zip(bytes) {
+        *slot = *byte as libc::c_char;
+    }
+    // SAFETY：開一條新的 socket，成功就由 OwnedFd 擁有。
+    let raw = unsafe { libc::socket(libc::AF_UNIX, libc::SOCK_STREAM, 0) };
+    if raw < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY：raw 是剛開的、只有這裡擁有的 fd。
+    let fd = unsafe { OwnedFd::from_raw_fd(raw) };
+    // SAFETY：只改這個 fd 的旗標。
+    let flagged = unsafe {
+        let flags = libc::fcntl(raw, libc::F_GETFL);
+        libc::fcntl(raw, libc::F_SETFD, libc::FD_CLOEXEC) == 0
+            && flags >= 0
+            && libc::fcntl(raw, libc::F_SETFL, flags | libc::O_NONBLOCK) == 0
+    };
+    if !flagged {
+        return Err(std::io::Error::last_os_error());
+    }
+    let len = libc::socklen_t::try_from(std::mem::size_of::<libc::sockaddr_un>())
+        .map_err(|_| std::io::Error::other("sockaddr_un 太大"))?;
+    // SAFETY：addr 是一份填好的 sockaddr_un，len 是它的大小。
+    let rc = unsafe { libc::connect(raw, (&addr as *const libc::sockaddr_un).cast(), len) };
+    if rc != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(fd)
+}
+
 enum Next {
     Nothing,
     Connect,
@@ -253,7 +295,7 @@ mod tests {
     use crate::host_protocol::{encode_host_message, ClientMessage};
     use nexus_sandbox_spawner::protocol::take_frame_within;
     use std::io::{Read as _, Write as _};
-    use std::os::unix::net::UnixListener;
+    use std::os::unix::net::{UnixListener, UnixStream};
 
     fn dir(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("nxl-{}-{tag}", std::process::id()));
@@ -288,6 +330,36 @@ mod tests {
             link.step(Instant::now());
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    #[test]
+    fn connect_never_blocks_even_when_the_listener_backlog_is_full() {
+        let dir = dir("backlog");
+        let listener = UnixListener::bind(dir.join("h.sock")).unwrap();
+        let start = Instant::now();
+        let mut held = Vec::new();
+        let mut refused = false;
+        for _ in 0..5000 {
+            match connect_nonblocking(&dir.join("h.sock")) {
+                Ok(fd) => held.push(fd),
+                Err(_) => {
+                    refused = true;
+                    break;
+                }
+            }
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "connect 擋住了：{:?}",
+            start.elapsed()
+        );
+        assert!(!held.is_empty(), "一條都沒連上");
+        assert!(
+            refused || held.len() == 5000,
+            "backlog 滿了要馬上回錯，或一直連得上"
+        );
+        drop(listener);
+        assert!(connect_nonblocking(&dir.join("absent.sock")).is_err());
     }
 
     #[test]

@@ -1637,6 +1637,85 @@ mod calls {
                 .count()
         }
 
+        /// 掛著 `mcp`、帶 `--mcp-composition-only` 的宿主，表上本測試行程的角色是 `role`。
+        fn composition_only_host(tag: &str, role: Role) -> (HostProc, PathBuf) {
+            let dir = temp_dir("nhost", tag);
+            let plugins = dir.join("host-plugins.json");
+            let list =
+                serde_json::json!([{ "name": "mcp", "config": { "roots": fixture("ca-a.pem") } }]);
+            std::fs::write(&plugins, list.to_string()).unwrap();
+            let socket = dir.join("host.sock");
+            let mut host =
+                HostProc::start_with_plugins_and(&socket, &plugins, &["--mcp-composition-only"]);
+            host.grant_as(me(), 9, TOKEN, role, "a");
+            (host, socket)
+        }
+
+        #[test]
+        fn 帶_mcp_composition_only_時組合行程放行() {
+            let fake = fake(&["a"]);
+            let (_host, socket) = composition_only_host("mcp-roles-comp", Role::Composition);
+            let mut stream = connect(&socket);
+            assert_eq!(open(&mut stream, 1, fake.port)["tools"][0]["name"], "a");
+            call_to(
+                &mut stream,
+                3,
+                SERVICE,
+                "call",
+                r#"{"open":99,"method":"tools/call","params":"{}"}"#,
+            );
+            let (_, outcome) = read_pieces(&mut stream, 3, |_| false);
+            assert_eq!(
+                outcome.expect("要收尾").expect_err("沒有綁定").code,
+                ErrorCode::BadPayload,
+                "server 那一側的錯跟 denied 分得開"
+            );
+        }
+
+        #[test]
+        fn 帶_mcp_composition_only_時對話行程叫_mcp_client_被拒_連線不斷_稽核有一筆() {
+            let fake = fake(&["a"]);
+            let (mut host, socket) = composition_only_host("mcp-roles-conv", Role::Conversation);
+            let mut stream = connect(&socket);
+            let refused = open_refused(&mut stream, 1, &server(fake.port));
+            assert_eq!(refused.code, ErrorCode::Denied, "{refused:?}");
+            call_to(
+                &mut stream,
+                2,
+                SERVICE,
+                "call",
+                r#"{"open":1,"method":"tools/call","params":"{}"}"#,
+            );
+            let (_, outcome) = read_pieces(&mut stream, 2, |_| false);
+            assert_eq!(
+                outcome.expect("要收尾").expect_err("被拒").code,
+                ErrorCode::Denied
+            );
+            for method in ["open", "call"] {
+                match host.report() {
+                    Some(HostReport::Denied {
+                        pid,
+                        generation,
+                        service,
+                        method: got,
+                    }) => {
+                        assert_eq!((pid, generation), (me(), 9));
+                        assert_eq!(service, SERVICE.as_bytes());
+                        assert_eq!(got, method.as_bytes());
+                    }
+                    other => panic!("要 denied，收到 {other:?}"),
+                }
+            }
+        }
+
+        #[test]
+        fn 沒帶_mcp_composition_only_時對話行程照舊放行() {
+            let fake = fake(&["a"]);
+            let (_host, socket) = host("mcp-roles-default");
+            let mut stream = connect(&socket);
+            assert_eq!(open(&mut stream, 1, fake.port)["tools"][0]["name"], "a");
+        }
+
         #[test]
         fn 放棄與恢復_經掛著的_open_送給對話行程() {
             let sessions: Arc<Sessions> = Arc::default();

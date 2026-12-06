@@ -19,7 +19,7 @@
 //! - `--deaf-on`：收到綁那條 thread 的對話行程身分時關掉 stdin、記一行 `deaf`，之後一直睡到被殺：監督行程再寫控制通道就是 EPIPE。
 //! - `--close-stdout-on-eof`：讀到 stdin EOF 之後關掉 stdout，再活 1 秒才以 0 結束：監督行程停機時對宿主關掉 stdin，宿主自己收尾的那段，監督行程那頭讀到的 EOF 不是該動作的訊號。
 //! - 上面幾種之外的 `violation` 都帶那一筆的序號（pid 0 的帶 0）。
-//! - 每件事記一行到 `<socket 路徑>.log`：`start <pid>`、`grant <pid> <front|conversation|composition> <thread>`、`revoke <pid>`、`hello again`（監督行程又送了一次 `hello`）、`eof`、`deaf`。
+//! - 每件事記一行到 `<socket 路徑>.log`：`start <pid>`、`grant <pid> <front|conversation|composition> <thread>`、`revoke <pid>`、`hello again`（監督行程又送了一次 `hello`）、`eof`、`deaf`、`mcp-composition-only`（argv 帶了 `--mcp-composition-only`，緊跟在 `start` 後面）。
 
 use nexus_sandbox_spawner::protocol::{frame, take_frame};
 use nexus_sandbox_spawner::supervisor_protocol::{
@@ -65,6 +65,9 @@ fn main() {
         log_file.write_all(format!("{line}\n").as_bytes()).unwrap();
     };
     log(&format!("start {}", std::process::id()));
+    if args.iter().any(|a| a == "--mcp-composition-only") {
+        log("mcp-composition-only");
+    }
 
     let report = |report: &HostReport| {
         let mut out = std::io::stdout().lock();

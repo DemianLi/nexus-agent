@@ -2268,6 +2268,9 @@ impl Supervisor {
             return;
         };
         let mut args = config.args.clone();
+        if self.args.composition.is_some() {
+            args.push("--mcp-composition-only".into());
+        }
         args.push("--socket".into());
         args.push(socket.into_os_string());
         match process::spawn_in_session(&config.program, &args) {
@@ -2393,6 +2396,12 @@ impl Supervisor {
                 HostReport::Unregistered { pid, conn, reason } => {
                     self.on_unregistered(pid, conn, &reason)
                 }
+                HostReport::Denied {
+                    pid,
+                    generation,
+                    service,
+                    method,
+                } => self.on_denied(pid, generation, &service, &method),
                 HostReport::ConfigBroken { reason } if !host.ready => {
                     host.config_broken = Some(String::from_utf8_lossy(&reason).into_owned());
                 }
@@ -2557,6 +2566,41 @@ impl Supervisor {
                 .chan
                 .send(&encode_host_command(&HostCommand::Revoke { pid }));
         }
+    }
+
+    /// 宿主拒了一次 `call`（角色不對）：寫一行稽核，不隔離、不撤身分。pid 與序號都對上現在的前台、對話行程或組合行程才記它的角色與 thread，
+    /// 否則（上一個同號行程的回報）`role` 記 `unknown`。
+    fn on_denied(&mut self, pid: u32, generation: u32, service: &[u8], method: &[u8]) {
+        let raw = libc::pid_t::try_from(pid).unwrap_or(-1);
+        let (role, thread) = if self.front.as_ref().is_some_and(|f| f.pid == raw)
+            && self.front_generation == generation
+        {
+            ("front", Vec::new())
+        } else if let Some(p) = self
+            .compositions
+            .iter()
+            .find(|p| p.proc.pid == raw && p.generation == generation)
+        {
+            ("composition", p.thread.clone().unwrap_or_default())
+        } else if let Some(c) = self
+            .conversations
+            .iter()
+            .find(|c| c.proc.pid == raw && c.generation == generation)
+        {
+            ("conversation", c.thread.clone().unwrap_or_default())
+        } else {
+            ("unknown", Vec::new())
+        };
+        let service = String::from_utf8_lossy(service);
+        let method = String::from_utf8_lossy(method);
+        say!("宿主拒了 pid {pid}（{role}）的 {service}/{method}：角色不對；連線與身分不動");
+        self.audit.record(&Record::Denied {
+            pid: i32::try_from(pid).unwrap_or(-1),
+            role,
+            thread: &thread,
+            service: &service,
+            method: &method,
+        });
     }
 
     fn reap(&mut self) {
@@ -2955,6 +2999,33 @@ mod tests {
         let lines = std::fs::read_to_string(&audit).unwrap();
         let line = lines.lines().find(|l| l.contains("框太大")).unwrap();
         assert!(line.contains("\"role\":\"composition\""), "{lines}");
+    }
+
+    /// 宿主拒了一次 `call`：稽核一行 `denied`，帶角色、thread、被叫的服務與方法；不隔離、不撤身分；序號對不上現在行程的記 `unknown`。
+    #[test]
+    fn a_denied_call_is_audited_without_quarantining() {
+        let (mut supervisor, audit, _) = with_a_pair("denied", PairState::Bound);
+        supervisor.conversations[0].generation = 5;
+        supervisor.on_denied(u32::try_from(LEAF).unwrap(), 5, b"mcp/client", b"open");
+        supervisor.on_denied(u32::try_from(LEAF).unwrap(), 4, b"mcp/client", b"call");
+        assert!(!supervisor.conversations[0].quarantined);
+        let lines = std::fs::read_to_string(&audit).unwrap();
+        let denied: Vec<&str> = lines
+            .lines()
+            .filter(|l| l.contains("\"event\":\"denied\""))
+            .collect();
+        assert_eq!(denied.len(), 2, "{lines}");
+        assert!(
+            denied[0].contains("\"role\":\"conversation\"")
+                && denied[0].contains("\"thread\":\"t\""),
+            "{lines}"
+        );
+        assert!(
+            denied[0].contains("\"service\":\"mcp/client\"")
+                && denied[0].contains("\"method\":\"open\""),
+            "{lines}"
+        );
+        assert!(denied[1].contains("\"role\":\"unknown\""), "{lines}");
     }
 
     /// 不存在的 pid：`kill_now` 對它的群組送訊號只會拿到 ESRCH。
