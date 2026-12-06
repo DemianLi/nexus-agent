@@ -36,14 +36,12 @@ struct Rule {
     outcome: Outcome,
 }
 
-/// 一位規則閘門。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RuleSet {
     rules: Vec<Rule>,
     tighten_only: bool,
 }
 
-/// 規則看得到的一次呼叫。
 #[derive(Debug, Clone, Copy)]
 pub struct Call<'a> {
     pub name: &'a str,

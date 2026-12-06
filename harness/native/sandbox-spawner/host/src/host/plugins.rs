@@ -19,7 +19,6 @@ use std::path::Path;
 use crate::json::{self, Value};
 use crate::kernel::{Fields, Row, Spec};
 
-/// 插件清單最大幾個位元組。
 pub const MAX_FILE: u64 = 1 << 20;
 
 const INTERCEPT_KEY: &str = "intercept";

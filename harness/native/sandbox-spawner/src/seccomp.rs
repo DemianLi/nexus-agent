@@ -1,6 +1,6 @@
-//! seccomp 過濾器：spawner 啟動時裝一次（單次模式在 exec 之前裝），之後 fork 出來的每個子行程都繼承（#1946 S1、S3）。
+//! seccomp 過濾器：spawner 啟動時裝一次（單次模式在 exec 之前裝），之後 fork 出來的每個子行程都繼承。
 //!
-//! 規則照 S1（#1827 issuecomment-6369593415）：
+//! 規則：
 //!
 //! - 擋網路：`socket(AF_INET)`、`socket(AF_INET6)` 回 EACCES；`io_uring_setup` 回 EACCES。
 //! - `socket(AF_UNIX)`、`socket(AF_VSOCK)` 回 EPERM。`socketpair(AF_UNIX)` 不擋：擋了 Node `child_process` 的 stdio pipe 就壞。
@@ -96,7 +96,6 @@ impl Program {
     }
 }
 
-/// 組出 S1 的過濾器。
 pub fn program() -> Vec<sock_filter> {
     let mut p = Program(vec![
         insn(LD_ABS_W, 0, 0, OFF_ARCH),

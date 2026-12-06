@@ -38,7 +38,6 @@ fn rule(path: &[u8], access: BitFlags<AccessFs>, abi: ABI) -> Result<PathBeneath
     Ok(PathBeneath::new(fd, access))
 }
 
-/// 要的 ABI 上限。
 pub const WANTED_ABI: i32 = 6;
 
 /// 核心支援的 Landlock ABI 版本；不支援（`ENOSYS`、`EOPNOTSUPP`）就是 0。

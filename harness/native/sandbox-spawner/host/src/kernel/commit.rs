@@ -54,7 +54,6 @@ impl Tree {
     }
 }
 
-/// 一次被接受的提交的編號。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct CommitId(pub(crate) u64);
 

@@ -9,7 +9,6 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::Duration;
 
-/// 用這個 token 送 `hello`。
 pub fn hello_line(socket: &Path, token: &str) -> String {
     send_line(socket, &frame(&encode_client_message(&hello(token))))
 }

@@ -1,4 +1,4 @@
-//! 真的 `nexus-host`（#2569）：測試站在監督行程的位置握手、送身分表，再從各種客戶端連它的 socket。
+//! 真的 `nexus-host`：測試站在監督行程的位置握手、送身分表，再從各種客戶端連它的 socket。
 //!
 //! 多數情境由測試行程自己當客戶端（把自己的 pid 登記上去）；要另一個 pid 的用 `examples/host_client`。
 
@@ -1527,7 +1527,6 @@ mod calls {
             json!({ "server": server }).to_string()
         }
 
-        /// 收到的一塊：序號與內容。
         type Piece = (u64, Value);
 
         /// 讀 `id` 的塊，直到 `stop` 說停（open 的 `ready`）或收到 `id` 的結果。別的 id 的框不該出現。
@@ -2081,7 +2080,6 @@ done
             .to_string()
         }
 
-        /// `/proc/<pid>/stat` 裡的父行程。
         fn parent_of(pid: u32) -> u32 {
             let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).expect("行程還在");
             let after_name = &stat[stat.rfind(')').expect("stat 的格式") + 1..];

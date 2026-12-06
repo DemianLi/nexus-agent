@@ -1,4 +1,4 @@
-//! 真的 spawner、真的核心（#1946）。只在 Linux 跑；核心沒有 Landlock 時整組跳過，
+//! 真的 spawner、真的核心。只在 Linux 跑；核心沒有 Landlock 時整組跳過，
 //! 但設了 `NEXUS_REQUIRE_LANDLOCK=1`（CI）就改成紅，免得跳過看起來跟綠燈一樣。
 //!
 //! 需要 `--features test-hooks`（partial 那條用它把 ABI 壓低，啟動前訊號那條用它延後子行程的 setsid，子行程 panic 那幾條用它讓子行程故意 panic）。
@@ -38,7 +38,6 @@ fn probe() -> PathBuf {
     .clone()
 }
 
-/// S5 的窄讀清單（https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/nexus-cordis-rust-feasibility-2026-10-22.md 的 S5），加上探針所在的目錄。
 fn readable() -> Vec<Vec<u8>> {
     let mut roots: Vec<Vec<u8>> = ["/usr", "/bin", "/lib", "/lib64", "/etc", "/proc"]
         .iter()
@@ -1536,7 +1535,7 @@ fn stat_session(text: &str) -> libc::pid_t {
         .unwrap()
 }
 
-/// 讓 `--exec` 的 spawner 是組長、但不是 session 長，而且 session 是外層的（宿主起 MCP server 的樣子，#2920）：
+/// 讓 `--exec` 的 spawner 是組長、但不是 session 長，而且 session 是外層的（宿主起 MCP server 的樣子）：
 /// 外層 `pgexec` 自成 session（`controlling` 時再接上一個 pty 當控制終端），先 `setpgid` 成組長再 exec spawner。
 /// 回 (外層 `pgexec` 的 pid（它是 session 長，spawner 是它 fork 出來的子行程）、spawner 的結束碼、spawner 裡 exec 出來的 `cat /proc/self/stat` 輸出、stderr)。
 fn exec_as_group_leader(controlling: bool) -> (libc::pid_t, Option<i32>, String, String) {

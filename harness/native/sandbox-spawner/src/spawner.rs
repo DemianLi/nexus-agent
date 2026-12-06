@@ -1,4 +1,4 @@
-//! 沙箱 spawner（#1946 S3）：常駐模式，加上給 MCP 用的單次模式 `--exec` 與 `--guard`，以及給 harness 拿鎖用的單次模式 `--flock`。常駐模式由 Node 用 stdio pipe 起：stdin 收要求、stdout 送事件（格式見 `protocol.rs`），stderr 只給人看。
+//! 沙箱 spawner：常駐模式，加上給 MCP 用的單次模式 `--exec` 與 `--guard`，以及給 harness 拿鎖用的單次模式 `--flock`。常駐模式由 Node 用 stdio pipe 起：stdin 收要求、stdout 送事件（格式見 `protocol.rs`），stderr 只給人看。
 //!
 //! ```text
 //! nexus-sandbox-spawner --listen <socket 路徑>
@@ -15,7 +15,7 @@
 //!
 //! 1. 查 Landlock 的 ABI。none 不擋啟動：之後只有全權模式的要求起得來，其餘回 `Failed`（`SandboxUnavailable`）。
 //! 2. 擋下 SIGINT／SIGTERM／SIGHUP，改由 signalfd 收。
-//! 3. 建監聽用的 `AF_UNIX` socket、chmod 0600。一定要在裝過濾器之前：S1 擋 `socket(AF_UNIX)`，裝完之後只用 `accept4`。
+//! 3. 建監聽用的 `AF_UNIX` socket、chmod 0600。一定要在裝過濾器之前：過濾器擋 `socket(AF_UNIX)`，裝完之後只用 `accept4`。
 //! 4. `NO_NEW_PRIVS`＋seccomp，只裝這一次，之後 fork 的子行程都繼承。
 //! 5. 自我檢查：`socket(AF_INET)` 要拿到 EACCES、`socket(AF_UNIX)` 要拿到 EPERM；核心要有 `pidfd_open`。
 //! 6. 送 `Ready`。
@@ -727,7 +727,6 @@ impl Spawner {
     }
 }
 
-/// 單次模式解出來的東西。
 struct ExecRequest {
     readable: Vec<Vec<u8>>,
     writable: Vec<Vec<u8>>,
@@ -805,7 +804,7 @@ fn exec_confined(args: &[OsString]) -> ! {
     // SAFETY：這幾個呼叫只動這個行程自己；Rust 執行期把 SIGPIPE 設成忽略，exec 會帶過去，所以還原。
     unsafe {
         // 呼叫端已經替它開了 session 時 setsid 回 EPERM，目的已達成。
-        // 呼叫端把它放成組長、但 session 還是呼叫端的（宿主起 MCP server 就是這樣，#2920）：留在那個 session 裡，宿主死了監督行程才掃得到；
+        // 呼叫端把它放成組長、但 session 還是呼叫端的（宿主起 MCP server 就是這樣）：留在那個 session 裡，宿主死了監督行程才掃得到；
         // 條件是這個 session 沒有控制終端，否則 server 與它的子孫可以讀寫使用者的終端。問的是「有沒有控制終端」，所以直接讀 `/proc/self/stat` 的 `tty_nr`
         // （0 是沒有），不開 `/dev/tty`（那會受 `/dev` 有沒有掛、權限影響，開不了就放行等於不知道也放行）。讀不到、解不開也拒絕，訊息另寫。
         if libc::setsid() < 0 && libc::getsid(0) != libc::getpid() {
@@ -856,7 +855,7 @@ fn exec_confined(args: &[OsString]) -> ! {
     });
 }
 
-/// 單次模式：不上沙箱，只讓這個行程跟著呼叫端走，再 exec（#2197）。給沒宣告沙箱的 MCP：呼叫端被 SIGKILL 時沒有人收它，
+/// 單次模式：不上沙箱，只讓這個行程跟著呼叫端走，再 exec。給沒宣告沙箱的 MCP：呼叫端被 SIGKILL 時沒有人收它，
 /// 不理 stdin EOF 的 server 會留成孤兒。pid 不變，呼叫端照舊用同一個 pid 送訊號。
 /// `<程式>` 走 `execvp`，PATH 與 argv[0] 跟呼叫端直接起一樣。不做 `setsid`、不關 fd：除了 PDEATHSIG、SIGPIPE 還原與 ENOEXEC 不退回 `/bin/sh`（呼叫端只包 ELF 與 `#!`），行為跟直接起一樣。
 /// exec 失敗照 shell 慣例回 127／126，其他失敗回 125。
@@ -903,7 +902,7 @@ const FLOCK_CONTENDED: i32 = 10;
 /// `--flock` 的結束碼：其他失敗，errno 的數字印在 stdout。
 const FLOCK_FAILED: i32 = 11;
 
-/// 單次模式：對繼承來的 fd 3 拿非阻塞的排他鎖就結束（#2253）。`flock(2)` 的鎖屬於 open file description，
+/// 單次模式：對繼承來的 fd 3 拿非阻塞的排他鎖就結束。`flock(2)` 的鎖屬於 open file description，
 /// 由開檔的呼叫端與這個行程共用，所以這個行程結束之後鎖還在，呼叫端關掉把手或死掉才放。不上沙箱。
 fn flock_inherited() -> ! {
     // SAFETY：只動 fd 3 的鎖，不碰記憶體。

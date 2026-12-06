@@ -7,7 +7,7 @@
 //!                   [--pair-socket <路徑> [--no-register] [--ready-before-register] [--die-on-attach | --refuse-attach | --ignore-attach] [--heartbeat-early]]
 //! ```
 //!
-//! `--pair-socket`：當一對裡的葉子（#2583）。控制通道上不送 `ready`（`--ready-before-register` 例外），其餘照下面；連橋、交換 `hello`、`register` 一個工具，
+//! `--pair-socket`：當一對裡的葉子。控制通道上不送 `ready`（`--ready-before-register` 例外），其餘照下面；連橋、交換 `hello`、`register` 一個工具，
 //! 組合行程叫 `attach` 時當成收到那條 thread 的 `bind`（下面的動作照做，控制通道上那一則 `bound` 監督行程不看）：
 //! 把 `bind` 排給主迴圈就回 `attach` 成功，不等主迴圈做完。
 //! 另外在 `--socket` 上收資料連線：每條先寫一行 `leaf <pid>`，之後收到什麼回什麼。
