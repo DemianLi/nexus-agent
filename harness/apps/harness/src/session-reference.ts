@@ -59,6 +59,7 @@ import {
   parseSessionReferenceText,
   SessionReferenceError,
 } from '@nexus/wire';
+import { errorMessage } from './error-message.js';
 
 import { utf8Head, utf8Tail } from './utf8-truncate.js';
 
@@ -585,7 +586,7 @@ export async function prepareSessionReferences(
     if (signal !== undefined && isAborted(signal)) throw cancelled(signal);
     if (error instanceof SessionReferenceError) throw error;
     throw new SessionReferenceError(
-      `failed to read referenced session: ${error instanceof Error ? error.message : String(error)}`,
+      `failed to read referenced session: ${errorMessage(error)}`,
       'SESSION_REFERENCE_READ_FAILED',
       { cause: error },
     );
