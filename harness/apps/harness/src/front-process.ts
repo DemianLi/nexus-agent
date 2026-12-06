@@ -12,7 +12,6 @@
 
 import { FrontFeed } from './front-feed.js';
 import { FrontPluginBindings } from './front-plugins.js';
-import { FrontPluginFailures } from './front-plugin-failures.js';
 import { FrontForwarder } from './front-forward.js';
 import { FrontTurnFailures } from './front-turn-failures.js';
 import { takeFrontArgv } from './process-launcher.js';
@@ -29,7 +28,6 @@ async function main(): Promise<void> {
   const feed = new FrontFeed({ forwarder, warn });
   const plugins = new FrontPluginBindings({ forwarder, warn });
   const turnFailures = new FrontTurnFailures({ forwarder, warn });
-  const pluginFailures = new FrontPluginFailures({ forwarder, warn });
   let stopAdmission: (() => void) | undefined;
   const supervisor = new SupervisorClient({
     input: process.stdin,
@@ -38,13 +36,11 @@ async function main(): Promise<void> {
       feed.up(threadId, socket);
       plugins.up(threadId, socket);
       turnFailures.up(threadId, socket);
-      pluginFailures.up(threadId, socket);
     },
-    onDown: (threadId, cause, socket) => {
+    onDown: (threadId, _cause, socket) => {
       feed.down(threadId);
       plugins.down(threadId);
       turnFailures.down(threadId);
-      pluginFailures.down(threadId, cause);
       if (socket !== undefined) forwarder.forget(socket);
     },
     onStopAdmission: () => stopAdmission?.(),
@@ -55,15 +51,7 @@ async function main(): Promise<void> {
   try {
     const running = await runServe({
       argv,
-      front: {
-        supervisor,
-        forwarder,
-        feed,
-        plugins,
-        turnFailures,
-        pluginFailures,
-        recordApprovals,
-      },
+      front: { supervisor, forwarder, feed, plugins, turnFailures, recordApprovals },
     });
     if (running === undefined) {
       lifecycle.uninstall();
@@ -79,7 +67,6 @@ async function main(): Promise<void> {
           feed.close();
           plugins.close();
           turnFailures.close();
-          pluginFailures.close();
           forwarder.close();
         }
       },
