@@ -5,7 +5,7 @@
  *
  * 「行程裡現在有哪幾條 thread 活著、各自的 fs 把手是哪一個」是**宿主的事實**，不是設定檔上的值；所以提供者**不自己保存任何
  * 登記**，只收宿主交進來的一支查找函式。那支函式在 harness 裡是 `@nexus/core` 的 `pickBoundForCall` 套在「活著的那幾筆登記」上
- * ——與會話查找、相容層的 `registry.sessions.forCall` 是同一份挑法，這裡不另寫一份。
+ * ——與會話查找、相容層的 `registry.sessions.forCall` 是同一份挑法，這裡**不另寫一份**。
  *
  * @module
  */

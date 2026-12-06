@@ -8,7 +8,7 @@
  * ## 為什麼不放 `@nexus/tools`、`@nexus/sdk`、`@nexus/session`
  *
  * - `@nexus/tools` 是**登記處接縫**的定義（token、`register`），它的測試釘死相依只有 `@langchain/core`；放進來會讓
- * 「只想註冊工具的消費者」連帶背上 core 的 peer。
+ *   「只想註冊工具的消費者」連帶背上 core 的 peer。
  * - `@nexus/sdk` 是插件規範本身（manifest、token、一致性套件），決議第 17 條要它不相依 core。
  * - `@nexus/session` 是會話日誌的**讀法**（投影單元讀日誌）；這三個值是工具結果的**寫法**，兩邊的消費者不同，放一起名實不符。
  *
@@ -19,9 +19,9 @@
  *
  * - 轉出的值**留在 `@nexus/core`，由這個套件單向轉出**。相依是單向的：這個套件相依 `@nexus/core`，core 不 import 它。
  * - **`@nexus/core` 放 `peerDependencies`，`devDependencies` 留 `workspace:*`**（PM 決策 3）：不能讓安裝結果出現第二份
- * core——兩份 core 就是兩張 `WeakMap`，標上去的碼日誌讀不到。
+ *   core——兩份 core 就是兩張 `WeakMap`，標上去的碼日誌讀不到。
  * - **撤除條件**：SDK 與定義套件要發布到私有 registry 之前，把轉出的值的實作連同 `toolErrorOf` 一起搬進這個套件
- * （屆時 core 改從這裡 import）。
+ *   （屆時 core 改從這裡 import）。
  *
  * 只放今天有消費者的東西（`packages/AGENTS.md`「Require a current owner and need」）：`toolRefusal`、`toolCallIdOf`、`markToolError`
  * 與一個型別的消費者是 `@nexus/plugin-ask-user`；**`callThreadId`、`toolCallSessionAddress`**的消費者是
@@ -32,7 +32,7 @@
  * **`EXTERNAL_MCP_CONTENT_NOTICE`、`REFERENCE_RULE`**的消費者是 `@nexus/plugin-mcp`：前者是它接在工具結果與資源結果本文
  * 前面的一行，後者是它系統提示詞那一句的規則子句；`@nexus/plugin-sandbox-policy` 的政策句也接 `REFERENCE_RULE`。實作留在 core 的 `untrusted-content.ts`、只轉出不複製：`REFERENCE_RULE` 是從
  * core 的 `REFERENCE_WARNING`（harness 引用會話時用）切出來的，複製一份就有兩個出處；撤除時 `REFERENCE_WARNING` 要跟著一起搬。
- * `REFERENCE_RULE` 是提示詞的字句、不是工具結果的寫法；字句更貼切的 `@nexus/system-prompt` 只相依 `@nexus/sdk`、不 import core
+ * `REFERENCE_RULE` 是提示詞的字句、不是工具結果的寫法；字句更貼切的 `@nexus/system-prompt` 只相依 `@nexus/sdk`、不 import core，
  * 轉不出它。
  *
  * **型別 `Events`、`PipelineExecution`**的消費者是 `@nexus/plugin-workspace-changes`：訂工具管線事件要事件表與一次執行的

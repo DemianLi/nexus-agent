@@ -24,7 +24,7 @@
  * 這裡不做。所以命令的型別**留在 `@nexus/core`，由這個套件單向轉出**：
  *
  * - 相依是單向的：這個套件相依 `@nexus/core`，core 不 import 這個套件。插件只 import 這個套件，所以 lint 與決議第 17 條在
- * 插件那一側成立。
+ *   插件那一側成立。
  * - **`@nexus/core` 放 `peerDependencies`，`devDependencies` 留 `workspace:*`**（PM 決策 3）。
  * - **撤除條件**：併入 #1421 Q2 (b)——SDK 與定義套件要發布到私有 registry 之前，型別的實作搬進定義套件。
  *
@@ -59,9 +59,9 @@ export interface CommandRegistry {
    * 登記就是 effect：登記者那一列卸載時登記處自己撤掉，不靠呼叫者記得呼叫回傳的 disposer。
    *
    * - **中繼資料當場驗**：規則同 `@nexus/core` 的 `normalizeCommandDefinition`（名字的形狀、描述非空、handler 是函式、
-   * `input.hint` 非空、`runWhileBusy` 若有要是非空字面值的陣列）。
+   *   `input.hint` 非空、`runWhileBusy` 若有要是非空字面值的陣列）。
    * - **同一個名字只收一次**，不論是同一列登記兩次還是兩列各登記一次：後登記的那一列在這裡拋，掛上它的那一列掉在 `apply`
-   * 階段（：同一層重名就拋）。
+   *   階段（：同一層重名就拋）。
    *
    * @param definition - 命令名、描述、可選的輸入提示與 handler。
    * @returns 只撤銷這一次登記的冪等 disposer。
@@ -89,7 +89,7 @@ declare module '@nexus/core' {
      *
      * 與 `command/done` 靠 `commandId` 配對，形狀同 `tool/call`↔`tool/result`
      * （那一對宣告在 `@nexus/core` 的 `session-log.ts`，模型的工具呼叫記在那裡）。
-     * `name` 與 `args` 是 `parseCommand` 自己的切分（命令名，以及**含分隔空白的原文**）
+     * `name` 與 `args` 是 `parseCommand` 自己的切分（命令名，以及**含分隔空白的原文**），
      * 所以讀日誌的人不必再解析一次。
      *
      * **收不下的行不記**：語法不符或名字不認得的，從來沒進過 handler，日誌裡不留痕跡。

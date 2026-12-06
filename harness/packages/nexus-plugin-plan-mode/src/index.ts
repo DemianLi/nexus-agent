@@ -2,17 +2,15 @@
  * `@nexus/plugin-plan-mode`——計劃模式：先探索與設計，把完成的計劃交出去等人批准。
  *
  * 這個套件的來歷不太一樣：它不是從我們的計劃書長出來的，是**從 dsh 長出來的**。
- * [#16](https://github.com/DemianLi/nexus-agent/issues/16) 原本列的兩個強化方向
+ * [#16](https://github.com/DemianLi/nexus-agent/issues/16) 列的兩個強化方向
  * （每步多一次 LLM 呼叫的自我批判、顯式意圖分類）在 dsh 全樹**都不存在**——
  * `reflection` 的命中全是 TypeScript 型別反射，`intent classif` 零命中。它對「先想
  * 再做」的答案是**計劃模式**（`packages/plan/plan-mode/`），配上 todo 與 goal：
  * 讓模型自己承擔規劃、把狀態外顯，人可以介入。三件裡我們一件都沒有，所以先補的是這
  * 一件。細節見 [#116](https://github.com/DemianLi/nexus-agent/issues/116)。
  *
- * **這裡原本寫的是「`TodoListMiddleware` 已經蓋掉 todo 那塊」，那句話是假的。**
  * 基座的預設 middleware stack 不帶 todo（`harness/apps/harness/src/baseline.test.ts` 第一條的
- * 全集斷言裡沒有 `write_todos`），`todoListMiddleware` 得自己掛。那句話是承重的——它在
- * 論證「所以補的是計劃模式這塊」——但前提錯了不影響結論：三件當時都缺。goal 由
+ * 全集斷言裡沒有 `write_todos`），`todoListMiddleware` 得自己掛，所以補的是計劃模式這塊：三件當時都缺。goal 由
  * [#126](https://github.com/DemianLi/nexus-agent/issues/126) 補上，todo 由
  * [#132](https://github.com/DemianLi/nexus-agent/issues/132) 補上（`@nexus/plugin-todo`，
  * 照 dsh 走會話事件而不是掛基座的 middleware）。
@@ -36,11 +34,10 @@
  *
  * ## 交出計劃走提問通道（照 dsh）
  *
- * **這一格曾經走核准**：plan-mode 註冊一位 `approvals.gate`，對 `exit_plan_mode` 回 `ask`，理由寫的是
+ * **這一格不走核准**：若註冊一位 `approvals.gate` 對 `exit_plan_mode` 回 `ask`，理由會是
  * 「人批准計劃與人批准這次工具呼叫是同一件事，所以不另建評審通道」。**那正是 dsh 明文否決的那條路**
  * （`.agents/notes/archived/feature/2026-07-07-plan-mode.md` 的 Alternatives，`477b4f4`）：核准的結果
- * 詞彙刻意封閉（允許／拒絕），拒絕帶不回意見，同意也長不出選項。而我們當時沒有照 docs/plugin-contract.md〈偏離〉 把它登記成
- * 偏離。後果是計劃變成核准卡裡的工具參數，拒絕帶不回意見。
+ * 詞彙刻意封閉（允許／拒絕），拒絕帶不回意見，同意也長不出選項。走核准的後果是計劃變成核准卡裡的工具參數，拒絕帶不回意見。
  *
  * 現在照 dsh（`packages/plan/plan-mode/src/index.ts:278-350`）：**工具本體自己問一題**，走提問通道，
  * 核准閘門不再管它。
@@ -131,10 +128,10 @@
  * 人在兩輪之間打的那一行比模型上一輪的同意新。所以那時 `/plan` 是「已經在計劃模式」、模式留著；
  * `/plan off` 照常關。
  *
- * ### 沒做的，也是偏離；以及撤掉的
+ * ### 沒做的，也是偏離
  *
  * - **`/plan <message>` 已經收了**（[#776](https://github.com/DemianLi/nexus-agent/issues/776) 重判）。
- *   原本登記的兩個理由都不成立：
+ *   兩個可能的反對都不成立：
  *   1. 「基座沒有從圖外插一則訊息的表達」——[#710](https://github.com/DemianLi/nexus-agent/issues/710) 之後有了。
  *   2. 「在 `CommandResult` 上加一格 steer 會弄糊 `command/done`，也碰到命令的序列性」——載體不是結果，
  *      是 `CommandInvocation.steer`（handler 呼叫，同 dsh 的 `agent.steer()`）；宿主等 `command/done` 寫完才動，
@@ -147,7 +144,7 @@
  *   同 dsh 的 `source: { kind: 'user' }`。命令落定成 `error` 時，已經收下的 steer 作廢（dsh 沒有這一條，
  *   它的 steer 一呼叫就送出去了；我們不讓失敗的命令開輪）。
  *
- *   **`off` 以外都是訊息，同 dsh**：`/plan of`（打錯的 `off`）以前回 error，現在是進計劃模式並把 `of` 送給模型。
+ *   **`off` 以外都是訊息，同 dsh**：`/plan of`（打錯的 `off`）是進計劃模式並把 `of` 送給模型。
  * - **切換的旁白**：dsh 在人切換模式、而上一份請求標頭描述的是另一個模式時，往對話裡插一句
  *   「The user switched this session to plan mode.」（`loggedActiveAtLastHeader`）。我們沒有
  *   `request/header` 這一顆；從圖外插訊息的路 #710 之後有了，但只接人插的話、只在 serve 上。模型從下一次請求的

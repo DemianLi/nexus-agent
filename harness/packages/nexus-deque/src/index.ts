@@ -1,5 +1,5 @@
 /**
- * `@nexus/deque`：環狀雙端佇列，原碼取自 MIT 授權的上游實作
+ * `@nexus/deque`：環狀雙端佇列，原碼取自 MIT 授權的上游實作，
  * 只改成這個 repo 的格式（分號、單引號）與 `.ts` 的 import 寫法，邏輯一行不動。
  * 為什麼是獨立套件：它零相依，`gateway` 的 `RemoteEventQueue` 與 `TerminalFollower` 都靠它。
  *

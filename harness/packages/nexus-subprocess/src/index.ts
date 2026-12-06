@@ -4,8 +4,8 @@
  * 遷出的插件不能 import `@nexus/core`（外部插件只相依 SDK 與服務定義套件， 的 lint 擋它），但起子行程時要跟宿主
  * 用同一套規則：
  *
- * - `scrubbedParentEnv`：子行程的基底環境。不分大小寫地拿掉名字像憑證的與 `NEXUS_*` 變數；省略參數、讀 `process.env` 時
- * 行程裝了代理就再疊上代理那一層。
+ * - `scrubbedParentEnv`：子行程的基底環境。不分大小寫地拿掉名字像憑證的與 `NEXUS_*` 變數；省略參數、讀 `process.env` 時，
+ *   行程裝了代理就再疊上代理那一層。
  * - `trackHostExitChild`：登記子行程，宿主行程結束時同步強殺。
  *
  * ## 只做單向轉出，實作留在 `@nexus/core`

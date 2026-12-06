@@ -14,7 +14,7 @@
  *
  * ## 接縫的形狀：行程級的預設管道
  *
- * 服務只有一個方法 `current`，回宿主給這個行程的 {@link ApprovalChannel}。今天管道在一個行程裡是常數：只看入口有沒有人在
+ * 服務只有一個方法 `current()`，回宿主給這個行程的 {@link ApprovalChannel}。今天管道在一個行程裡是常數：只看入口有沒有人在
  * （serve 有、CLI 沒有）與有沒有 checkpointer（一律有），所以不需要逐條 thread 的路由：行程級的答題者
  * 沒有標籤，每個 agent 都拿到。
  *
@@ -27,12 +27,12 @@
  * ## 偏離登記
  *
  * - **相依 `@nexus/core`，只做單向轉出**（的同一條）：下面的值與型別留在 core——兩邊都要讀（核准閘門
- * 的 `deriveApprovalChannel`、web 的 wire 折疊器讀 `QUESTION_INTERRUPT_KIND`），搬走就要動核准閘門與 wire，是跟每一張碰
- * 核准的卡相撞的一刀。相依是單向的：這個套件相依 core，core 不 import 它。**`@nexus/core` 放 `peerDependencies`
- * `devDependencies` 留 `workspace:*`**（不能讓安裝結果出現第二份 core）。撤除條件併入 #1421 Q2 (b)：發布到私有 registry 之前
- * 把實作搬進來。
- * - **一條通道加一個判別式**（登記過，不在這張新增）：LangGraph 只給一顆 `interrupt`，沒有兩條獨立的事件通道，所以提問的中斷酬載明著帶 `kind`，判別式是
- * {@link QUESTION_INTERRUPT_KIND}。
+ *   的 `deriveApprovalChannel`、web 的 wire 折疊器讀 `QUESTION_INTERRUPT_KIND`），搬走就要動核准閘門與 wire，是跟每一張碰
+ *   核准的卡相撞的一刀。相依是單向的：這個套件相依 core，core 不 import 它。**`@nexus/core` 放 `peerDependencies`，
+ *   `devDependencies` 留 `workspace:*`**（不能讓安裝結果出現第二份 core）。撤除條件併入 #1421 Q2 (b)：發布到私有 registry 之前，
+ *   把實作搬進來。
+ * - **一條通道加一個判別式**（登記過，不在這張新增）：LangGraph 只給一顆 `interrupt()`，沒有兩條獨立的事件通道，所以提問的中斷酬載明著帶 `kind`，判別式是
+ *   {@link QUESTION_INTERRUPT_KIND}。
  *
  * 介面只放今天有消費者的東西（`packages/AGENTS.md`「Require a current owner and need」）。
  *

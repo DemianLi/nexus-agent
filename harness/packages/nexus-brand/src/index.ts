@@ -1,5 +1,5 @@
 /**
- * `@nexus/brand`：名義型別（branded string／number）的共用工具，原碼取自 MIT 授權的上游實作
+ * `@nexus/brand`：名義型別（branded string／number）的共用工具，原碼取自 MIT 授權的上游實作，
  * 只改成這個 repo 的格式（分號、單引號）與註解，邏輯一行不動。
  * 為什麼是獨立套件：它零相依，核心的 id 都靠它帶品牌。
  *

@@ -6,7 +6,7 @@
  * 「行程裡現在有哪幾條 thread 活著」是**宿主的事實**（serve 組好一條 thread 才有、收掉才沒有），不是設定檔上的值；所以提供者
  * **不自己保存註冊表**，只收宿主交進來的一支查找函式（{@link SessionRegistrations} 的建構參數）。那支函式在 harness 裡是
  * `@nexus/core` 的 `pickSessionForCall` 套在「活著的那幾張」上——與相容層的 `registry.sessions.forCall` 是同一份挑法，
- * 這裡不另寫一份。
+ * 這裡**不另寫一份**。
  *
  * @module
  */

@@ -41,7 +41,7 @@ export interface ProvideDecl<N extends string = string, S = unknown> extends Pro
  *
  * ```ts
  * const tools = defineHandle<ToolsHandle>('tools', '^2.0.0');
- * const metrics = defineHandle<Metrics>('metrics', '^1.0.0', { optional: true });
+ * const metrics = defineHandle<Metrics>()('metrics', '^1.0.0', { optional: true });
  * ```
  *
  * @returns 收名字與範圍的函式；它回的 plain object 就是 manifest `consumes` 的一項。

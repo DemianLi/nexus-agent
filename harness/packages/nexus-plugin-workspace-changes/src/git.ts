@@ -3,8 +3,8 @@
  *
  * ## git 怎麼起由組裝點決定
  *
- * 起行程的介面（{@link GitStarter}）定在這個套件，產品由 harness 經 {@link GIT_STARTER_SERVICE} 注入：Linux 上走沙箱 spawner
- * ，其他平台沒有沙箱後端，會話是 `danger-full-access` 時才拍得了快照，由 harness 直接 spawn。
+ * 起行程的介面（{@link GitStarter}）定在這個套件，產品由 harness 經 {@link GIT_STARTER_SERVICE} 注入：Linux 上走沙箱 spawner，
+ * 其他平台沒有沙箱後端，會話是 `danger-full-access` 時才拍得了快照，由 harness 直接 spawn。
  * {@link directGitStarter} 直接 spawn，只給測試。前三條不論經哪個 starter 都在這個檔裡做，第四條看 starter：
  *
  * - **環境**：`scrubbedParentEnv()`，定義在 core 的 `child-env.ts`、經 `@nexus/subprocess` 轉出，跟 MCP 的 stdio server
@@ -199,8 +199,8 @@ export const directGitStarter: GitStarter = (start) => {
     stderr: child.stderr!,
     kill: (signal) => {
       if (child.exitCode !== null || child.signalCode !== null) return;
-      // 起不來的 child 沒有 pid（'error' 事件還沒送到）：此時 `kill()` 會對 pid 0 送訊號，也就是整個行程群組（包括 serve 自己）
-      // 。'error' 隨後會把這一趟 reject。
+      // 起不來的 child 沒有 pid（'error' 事件還沒送到）：此時 `kill()` 會對 pid 0 送訊號，也就是整個行程群組（包括 serve 自己）。
+      // 'error' 隨後會把這一趟 reject。
       if (child.pid === undefined) return;
       child.kill(signal);
     },

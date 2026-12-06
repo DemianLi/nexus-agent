@@ -16,8 +16,8 @@
  * **都是宿主**。listener 只回「要追加什麼」（`{ content, additionalKwargs, source? }`）；宿主為每個 listener 建**一顆** middleware、掛在
  * `beforeAgent`（名字就是登記時給的名字），在那裡：
  *
- * 1. 用 core 的 `applySummaryCutoff` 套上這次組裝切點表的切點，算出「模型看得到的那一串」交給 listener——切點表留在宿主
- * 插件不碰；
+ * 1. 用 core 的 `applySummaryCutoff` 套上這次組裝切點表的切點，算出「模型看得到的那一串」交給 listener——切點表留在宿主，
+ *    插件不碰；
  * 2. 把 listener 回的內容建成 `HumanMessage`（`additional_kwargs` 先放 listener 給的、再蓋 `source`）；
  * 3. 經**這條 thread 自己的**會話註冊表記一筆 `user/message`，來源是 listener 給的 `source`，沒給是 `{ kind: 'plugin', plugin: <名字> }`；記不進去原錯往外拋，這一輪失敗；
  * 4. 回 `{ messages }`，由基座**追加**。
@@ -114,7 +114,7 @@ export interface AgentLoop {
    * 登記就是 effect：登記者那一列卸載時登記處自己撤掉。已經折進某條 thread 的那一份不受影響（組 thread 時取快照，決議 §3-2 第 6 條）。
    *
    * - **`name` 是 middleware 的名字**，也是日誌 `user/message` 的 `source.plugin`。同一個登記處內重名拒絕（後登記的那一列掉在
-   * `apply` 階段）；與別的 middleware 撞名由 fold 那側判。
+   *   `apply` 階段）；與別的 middleware 撞名由 fold 那側判。
    * - **位置就是那一列在出貨清單上的位置**：宿主為它建的 middleware 不帶 `prepend`／`last`。
    *
    * @param name - listener 的名字，非空。

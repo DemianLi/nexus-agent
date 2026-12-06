@@ -2,6 +2,7 @@
  * 工具結果的 `artifact` 進會話日誌之前先設上限。
  *
  * MCP 結果拆成給模型的 `content` 與不給模型的 `artifact`（`tool-call.ts` 的 `convertCallToolResult`）。
+ * 實測（2026-10-10，經 `@langchain/mcp-adapters` 2.0.0，`convertCallToolResult` 與它同形）：內嵌資源要求 3072 KB 時，會話日誌的 `tool/result` 達 3,146,139 位元組；`structuredContent` 要求 1024 KB 時達 663,043 位元組。
  * 圖片不在 artifact 裡；**內嵌資源與 `structuredContent` 會整份進日誌**，`toLoggedMessage` 用 `toDict()` 把 `artifact` 一起帶進 `tool/result`。
  *
  * 上線的那一側不受影響：`thread-pump.ts` 送給瀏覽器的是抽好的結果文字，不是序列化的 ToolMessage，所以 artifact 到不了瀏覽器。受影響的是會話日誌（磁碟與記憶體裡的 `SessionLog`）、LangGraph state 與存檔點。

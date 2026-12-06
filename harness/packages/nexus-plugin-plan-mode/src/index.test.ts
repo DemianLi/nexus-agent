@@ -214,7 +214,7 @@ function earlierEvents(active: boolean): readonly SessionEvent[] {
 /**
  * **`exit_plan_mode` 工具本體那兩條沒生效的出口**。
  *
- * root 上模式外的那條也是本體擋的（#1276 以前有一層排在核准閘門之前的拒絕，拿掉了），驗收在
+ * root 上模式外的那條也是本體擋的，驗收在
  * `harness/apps/harness/src/plan-mode.test.ts`。頭兩條在真的組裝裡不容易單獨量到，所以這裡直接叫本體。
  * 後兩條在問人之前就擋，所以不用真的圖也量得到。
  */

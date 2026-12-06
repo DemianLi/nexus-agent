@@ -12,19 +12,19 @@
  * ## 已登記的取捨
  *
  * 1. **目錄是逐條 thread 的，不是整台共用**（Q3 (a)；類別：遷移卡不改行為（暫時））。預設組是**這條 thread 的起始值推出來的**
- * （續接的 thread 沒設 `defaultPreset` 時，是日誌記著的那一組），wire 的 `permission.catalog` 逐條 thread 回。改成只從設定或行程預設推
- * 會讓新會話的日誌多一顆 `sandbox/mode`、續接的目錄預設組變動，都是行為改變，遷移卡不做。**撤除條件**：之後的權限卡定。
+ *    （續接的 thread 沒設 `defaultPreset` 時，是日誌記著的那一組），wire 的 `permission.catalog` 逐條 thread 回。改成只從設定或行程預設推
+ *    會讓新會話的日誌多一顆 `sandbox/mode`、續接的目錄預設組變動，都是行為改變，遷移卡不做。**撤除條件**：之後的權限卡定。
  * 2. **子代理的組名由會話參與者寫，不由委派那一側寫**（Q2-1；類別：遷移卡不改行為（暫時））。
- * 沙箱那一格的委派快照由 `sandbox-policy` 的 `tools/execute` 監聽者在委派工具那一次拍（ALS）；組名由參與者在子代理接上會話時讀
- * 讀到的跟委派那一刻相同，因為一輪跑著時沒有入口能切權限組合——`/permission` 沒有宣告 `runWhileBusy`（`@nexus/plugin-permission-presets`
- * 的 `index.test.ts` 有一格守著），控制器的 `switchTo` 唯一的非測試呼叫點是 `assembly-root.ts` 組 thread 那一步。
- * **撤除條件**：任何能在一輪跑著時切核准的入口落地，就改由委派那一側寫。
+ *    沙箱那一格的委派快照由 `sandbox-policy` 的 `tools/execute` 監聽者在委派工具那一次拍（ALS）；組名由參與者在子代理接上會話時讀，
+ *    讀到的跟委派那一刻相同，因為一輪跑著時沒有入口能切權限組合——`/permission` 沒有宣告 `runWhileBusy`（`@nexus/plugin-permission-presets`
+ *    的 `index.test.ts` 有一格守著），控制器的 `switchTo` 唯一的非測試呼叫點是 `assembly-root.ts` 組 thread 那一步。
+ *    **撤除條件**：任何能在一輪跑著時切核准的入口落地，就改由委派那一側寫。
  * 3. **參與者安裝失敗只記 warn、已寫的收不回**（R3；類別：基座表達不出來）。會話註冊表不會在參與者拋錯時回滾這次接上；相容層的七位會話參與者本來就是記 warn 的語意，`@nexus/session` 的 `join` 沿用。
- * **撤除條件**：會話註冊表能在參與者拋錯時回滾這次接上（`registry.sessions` 與 `join` 一起改，連同相容層其餘的參與者同一天換）；在那之前單獨改這一位沒有意義。
+ *    **撤除條件**：會話註冊表能在參與者拋錯時回滾這次接上（`registry.sessions` 與 `join` 一起改，連同相容層其餘的參與者同一天換）；在那之前單獨改這一位沒有意義。
  * 4. **起始值在宿主的組 thread 那一步算，不在參與者裡套**（Q3 (a)；類別：遷移卡不改行為（暫時））。我們不在 `session/created` 上整組套預設，而是把「算出預設組」放進
- * {@link PermissionPresetsService.start}（純函式，不碰日誌也不碰控制器），宿主據回傳值靜默切兩顆控制器，之後參與者才釘組名。
- * 好處是新會話的日誌只有一顆 `sandbox/mode`、順序逐字不變。
- * **撤除條件**：兩顆控制器整個拿掉、fence 與閘門改讀日誌投影時，宿主不再靜默切控制器，起始值就能直接由參與者往日誌套。
+ *    {@link PermissionPresetsService.start}（純函式，不碰日誌也不碰控制器），宿主據回傳值靜默切兩顆控制器，之後參與者才釘組名。
+ *    好處是新會話的日誌只有一顆 `sandbox/mode`、順序逐字不變。
+ *    **撤除條件**：兩顆控制器整個拿掉、fence 與閘門改讀日誌投影時，宿主不再靜默切控制器，起始值就能直接由參與者往日誌套。
  *
  * ## 相依
  *
@@ -90,8 +90,8 @@ export const PERMISSION_COMMAND_NAME = 'permission';
 /**
  * 宿主交給插件的「這一次是怎麼開始的」。
  *
- * - `fresh`：這份日誌從零開始，沒有續接任何已記下的旋鈕。**只有 fresh 才套用預設組、才在對不上任何一組時報錯**；續接保留日誌裡的值
- * 對不上就顯示 `custom`（續接的會話保留日誌裡的值，不套用預設）。
+ * - `fresh`：這份日誌從零開始，沒有續接任何已記下的旋鈕。**只有 fresh 才套用預設組、才在對不上任何一組時報錯**；續接保留日誌裡的值，
+ *   對不上就顯示 `custom`（續接的會話保留日誌裡的值，不套用預設）。
  * - `sandboxExplicit`：這一次的沙箱起始值是 `--sandbox` 明確給的（不是出廠預設）。`defaultPreset` 與它矛盾時啟動報錯。
  */
 export interface PermissionSeed {
@@ -109,7 +109,7 @@ export interface PermissionStartRequest {
 }
 
 /**
- * 續接時被收回的那一次：日誌記的沙箱模式比組合表裡**每一組**的都寬
+ * 續接時被收回的那一次：日誌記的沙箱模式比組合表裡**每一組**的都寬，
  * 會話接上時由權限組合的會話參與者往 root 日誌切到這一格。`start` 只**通知**宿主有這件事（讓宿主在伺服器日誌留一行），不替它切控制器——
  * 兩顆控制器仍從日誌起算，切換寫進日誌之後才跟著走（見 {@link PermissionStarted}）。
  */
@@ -164,14 +164,14 @@ export interface PermissionPresetsService {
    * 呼叫時機：`createCliAgent` 裡、`createNexusAgent` 回來之後、回傳之前，每條 thread 一次。
    *
    * @throws 跟 `--sandbox` 矛盾（`defaultPreset` 的檔案政策與明確給的 `--sandbox` 不同）、或 fresh 的起始值對不上組合表裡任何一組又沒有設定
-   * `defaultPreset`。這兩種是逐條 thread 的錯；設定本身的錯（組合表是空的、組名是保留字、`defaultPreset` 不在表裡）在插件的 `apply` 就拋。
+   *   `defaultPreset`。這兩種是逐條 thread 的錯；設定本身的錯（組合表是空的、組名是保留字、`defaultPreset` 不在表裡）在插件的 `apply` 就拋。
    */
   start(request: PermissionStartRequest): PermissionStarted;
 
   /**
    * 背景子代理被叫醒、讀回自己日誌上的委派沙箱時，這一格要不要收回（1.2.0）。
    * **純函式，只看「組合表＋這一格快照」**，不讀 root 當下的狀態、不碰日誌、不碰控制器：條件與目標跟 {@link PermissionStarted.narrowed} 相同
-   * （比表裡每一組都寬才收；有 `defaultPreset` 收到它，否則收到表裡檔案政策最寬的一組）。子代理的快照在委派時拍、冷復活只重播
+   * （比表裡每一組都寬才收；有 `defaultPreset` 收到它，否則收到表裡檔案政策最寬的一組）。子代理的快照在委派時拍、冷復活只重播，
    * 不看父代理的即時狀態。
    *
    * @param sandbox - 子代理日誌上記的委派沙箱。

@@ -17,7 +17,7 @@ export const MCP_CREDENTIALS_SERVICE = 'mcp:credentials';
 
 /**
  * 宿主給的 host 服務：把一列設定換成 Rust 宿主 `mcp/client` 的 `open` 收的 `server`（HTTP 的 headers 代入、`credentialHeaders`；
- * stdio 的 command 絕對路徑、整份 env、`credentialEnv`），不能換就拋。有它、又有 {@link MCP_HOST_BRIDGE_SERVICE}，這條 thread 的 MCP 連線走宿主
+ * stdio 的 command 絕對路徑、整份 env、`credentialEnv`），不能換就拋。有它、又有 {@link MCP_HOST_BRIDGE_SERVICE}，這條 thread 的 MCP 連線走宿主，
  * 不自己連、也不用 {@link MCP_POOL_SERVICE}。
  */
 export const MCP_HOST_ROW_SERVICE = 'mcpHostRow';

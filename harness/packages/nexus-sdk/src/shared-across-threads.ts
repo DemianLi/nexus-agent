@@ -13,7 +13,7 @@
  *
  * ## 回傳
  *
- * 同 {@link checkConformance}：結構化結果，空陣列代表全過。每一條不合格指名**哪一步、哪條 thread、兩邊各是什麼**
+ * 同 {@link checkConformance}：結構化結果，空陣列代表全過。每一條不合格指名**哪一步、哪條 thread、兩邊各是什麼**，
  * 看得出卡在哪裡（例如「共用的那一份在 thread b 的第 1 步回 ambiguous，各自一份時回的是拒絕」）。
  *
  * @module
@@ -46,7 +46,7 @@ export interface SharedAcrossThreadsTarget<Mounted, Input = unknown> {
    */
   readonly steps: readonly ThreadStep<Input>[];
   /**
-   * 掛上去，**綁這幾條 thread**。共用那一份會以全部 thread 呼叫**一次**；基準那一份（每條 thread 各自一份
+   * 掛上去，**綁這幾條 thread**。共用那一份會以全部 thread 呼叫**一次**；基準那一份（每條 thread 各自一份，
    * 今天的做法）對每條 thread 各呼叫一次、只帶它自己。
    *
    * 回傳的東西原樣交給 {@link call}。
@@ -55,7 +55,7 @@ export interface SharedAcrossThreadsTarget<Mounted, Input = unknown> {
   /**
    * 以某條 thread 的身分呼叫一次，回**可比較的結果**（純資料：字串、數字、物件，不要放函式或實例）。
    *
-   * 結果裡不要放跟 thread 本身無關、每次都不同的值（時間戳、隨機 id）：兩邊要逐項比對。拋錯會被收成結果的一部分
+   * 結果裡不要放跟 thread 本身無關、每次都不同的值（時間戳、隨機 id）：兩邊要逐項比對。拋錯會被收成結果的一部分，
    * 所以「共用那一份拋了、各自一份沒拋」是一條可以指名的不合格。
    */
   call(mounted: Mounted, thread: string, input: Input, index: number): Promise<unknown>;

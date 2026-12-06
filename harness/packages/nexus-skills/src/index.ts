@@ -1,6 +1,6 @@
 /**
- * `@nexus/skills`：技能來源這個接縫的**定義套件**（決議 §3-4 第 16 條，三角色紀律；
- *）。形狀照 `@nexus/tools`、`@nexus/projections`。
+ * `@nexus/skills`：技能來源這個接縫的**定義套件**（決議 §3-4 第 16 條，三角色紀律）。
+ * 形狀照 `@nexus/tools`、`@nexus/projections`。
  *
  * 一個能力接縫由三個角色組成：
  *
@@ -16,11 +16,11 @@
  * 每條 thread 的 `registry.skills.addSource`，基座的 skills 中介層與模型看到的 prompt 位元組都不變。掃描留給基座的
  * `createSkillsMiddleware`，不收自帶掃描與取回的提供者。
  *
- * - **不收提供者是取捨，不是做不到。** nexus 已經自己組裝、取代了 `createDeepAgent`，skills 中介層也已經用 `createMiddleware` 包過一層
- * 收提供者做得到；做了就等於自寫 skills 中介層（掃描、prompt 那段、格式化都不能從基座重用），**模型看到的
- * prompt 位元組會變**，是行為變更。
+ * - **不收提供者是取捨，不是做不到。** nexus 已經自己組裝、取代了 `createDeepAgent`，skills 中介層也已經用 `createMiddleware` 包過一層，
+ *   收提供者做得到；做了就等於自寫 skills 中介層（掃描、prompt 那段、格式化都不能從基座重用），**模型看到的
+ *   prompt 位元組會變**，是行為變更。
  * - **撤除條件**：自寫 skills 中介層，或拿掉 deepagents 的時候。到時 provider 形狀升這個契約的 major，消費者的 `inject` 範圍
- * 擋下不相容的提供者，不會靜靜壞掉。
+ *   擋下不相容的提供者，不會靜靜壞掉。
  *
  * ## 技能的掃描與渲染只做單向轉出，實作留在 `@nexus/core`
  *
@@ -53,7 +53,7 @@ export interface SkillSourceRegistry {
    *
    * - **路徑格式當場擋**：backend 命名空間下的絕對目錄路徑（結尾斜線合法），規則同 core 的 `assertLoadableSkillsPath`。
    * - **同一個目錄只收一次**（`/skills/` 與 `/skills` 是同一個目錄），不論是同一列登記兩次還是兩列各登記一次：後登記的
-   * 那一列在這裡拋，掛上它的那一列掉在 `apply` 階段。
+   *   那一列在這裡拋，掛上它的那一列掉在 `apply` 階段。
    *
    * @param path - backend 命名空間下的絕對目錄路徑。
    * @returns 只撤銷這一次登記的冪等 disposer。

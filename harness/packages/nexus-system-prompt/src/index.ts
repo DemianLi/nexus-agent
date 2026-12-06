@@ -1,8 +1,8 @@
 /**
  * `@nexus/system-prompt`：**系統提示詞**這個接縫的定義套件（決議 §3-4 第 16 條，定義、提供者、消費者三個角色）。
  *
- * `systemPrompt` 服務：其他插件經 `section` 登記一段
- * 文字、經 `variable` 登記一個可以在文字裡用 `{{名字}}` 引用的變數，宿主 `assemble` 之後渲染。第一個提供者與消費者都是
+ * `systemPrompt` 服務：其他插件經 `section()` 登記一段
+ * 文字、經 `variable()` 登記一個可以在文字裡用 `{{名字}}` 引用的變數，宿主 `assemble()` 之後渲染。第一個提供者與消費者都是
  * `system-prompt` 那一列自己（身分句、核心、領域包、組織設定、前綴、後綴）；`plan-mode`、`sandbox-policy`、`goal` 遷移時對它登記 `section`。
  *
  * | 角色 | 是誰 | 依賴什麼 |
@@ -13,12 +13,12 @@
  *
  * ## 快照是資料（決議 §3-2 第 6 條）
  *
- * `section` 的登記跟著**呼叫它的那一列**走，那一列卸載就撤；今天登記這幾段的是提供者這一列自己。宿主若每次模型呼叫都問活服務，serve 中合法地改一次這一列
+ * `section()` 的登記跟著**呼叫它的那一列**走，那一列卸載就撤；今天登記這幾段的是提供者這一列自己。宿主若每次模型呼叫都問活服務，serve 中合法地改一次這一列
  * （`next-thread`），舊列卸載、段被撤，**開著的 thread 下一次呼叫就靜靜少了身分與 persona**。所以宿主在組 thread 的臨界區裡
- * （無樹的路徑則在單獨掛載卸載之前）`assemble` 一次，留下 {@link SystemPromptAssembly}——各段的**原文**（還沒代入變數）與
- * 已登記的變數**名字**——之後只拿這份資料渲染，不再碰服務。`assemble` 是 async，而且不可以碰 `this.ctx`。
+ * （無樹的路徑則在單獨掛載卸載之前）`assemble()` 一次，留下 {@link SystemPromptAssembly}——各段的**原文**（還沒代入變數）與
+ * 已登記的變數**名字**——之後只拿這份資料渲染，不再碰服務。`assemble()` 是 async，而且不可以碰 `this.ctx`。
  *
- * **活的服務不折進 thread 的 `registry.services`**：相容層的插件拿到行程級的活服務就能呼叫 `section`，段會跨 thread 越疊越多。
+ * **活的服務不折進 thread 的 `registry.services`**：相容層的插件拿到行程級的活服務就能呼叫 `section()`，段會跨 thread 越疊越多。
  *
  * ## 接縫的限制
  *
@@ -26,14 +26,14 @@
  * | --- | --- | --- |
  * | 1 | 只組頭尾兩段，中間是基座與相容層 middleware 已經組好的那一份 | 基座（deepagents）自己組它的提示詞，它的段不經我們的服務 |
  * | 2 | 行程級一層，root 與子代理同一份 | 今天就是這樣（子代理也走那顆 middleware）；逐委派 persona 是 #328 的事 |
- * | 3 | 沒有 `context`、`tools`、`suppressRuntimeContext`、`system-prompt/assemble` waterfall | 沒有消費者；第一個需要的遷移卡再加 |
+ * | 3 | 沒有 `context()`、`tools()`、`suppressRuntimeContext()`、`system-prompt/assemble` waterfall | 沒有消費者；第一個需要的遷移卡再加 |
  * | 4 | 組 thread 時 `assemble` 一次取快照，之後只代入變數 | 決議 §3-2 第 6 條：插件更新只給新對話；列卸載會撤段 |
  * | 5 | section 的 `text` 只收字串；傳進來的物件帶 `complete` 或 `interpolate` 就在登記時拋 | 快照要完整；沒有消費者 |
  * | 6 | `model`、`cwd` 由 `system-prompt` 那一列登記；`variable(name)` **只登記名字**，值由宿主每次模型呼叫交 | #1477 Q2 (a) 與 PM 更正 2：`model` 要跟著那一步實際用的模型走，組 thread 時求值就定死了 |
  * | 7 | Config 只有身分句開關、前綴、後綴、核心開關與兩個名字、領域包、組織設定 | 管執行期上下文與工具段的設定還沒有消費者 |
  * | 8 | 有 `cwd` 變數 | 部署者的前後綴可以引用；出貨值不引用。見 `@nexus/plugin-system-prompt` 檔頭 |
  * | 9 | **掛載當下**驗語法與名字（寫壞起不來），渲染照 `interpolateStrict`，訊息是中文 | #1446 Q1 (a)：遷移卡不改行為，#720 由 demian 拍板 |
- * | 10 | section 的 order 只收 ≤ `DEPLOYMENT_PERSONA_PREFIX` 或 ≥ `DEPLOYMENT_PERSONA_SUFFIX`，中間的登記時拋 | 帶 `complete`／`interpolate` 的中間段與由服務組裝的中間段，渲染規則留給第一個用到它的遷移卡；插件經 `thread.section` 交、不經這個服務的 `PLAN_POLICY` 與 `PLUGIN_POLICY` 中段不算 |
+ * | 10 | section 的 order 只收 ≤ `DEPLOYMENT_PERSONA_PREFIX` 或 ≥ `DEPLOYMENT_PERSONA_SUFFIX`，中間的登記時拋 | 帶 `complete`／`interpolate` 的中間段與由服務組裝的中間段，渲染規則留給第一個用到它的遷移卡；插件經 `thread.section()` 交、不經這個服務的 `PLAN_POLICY` 與 `PLUGIN_POLICY` 中段不算 |
  *
  * **撤除條件**：第 1、4、6、9 列各有各的卡（中間段、逐步 `assemble`、渲染時才拋）；撤除時先重審這張表。
  *
@@ -51,11 +51,11 @@ import { defineToken } from '@nexus/sdk';
 export const SYSTEM_PROMPT_CONTRACT_VERSION = '1.2.0';
 
 /**
- * 段的排序值。只放有消費者從這裡取、或已開卡的遷移要取的格（`PLAN_POLICY`：）
+ * 段的排序值。只放有消費者從這裡取、或已開卡的遷移要取的格（`PLAN_POLICY`：），
  * 其餘的值等第一個要取它的遷移卡再加。
  *
  * 頭尾三格由 `system-prompt` 那一列登記。`PLUGIN_POLICY`（契約 `1.1.0` 起）與 `PLAN_POLICY`（`1.2.0` 起）是開給插件經
- * `thread.section` 交的中段值；`PLAN_POLICY` 給計劃模式的 `plan:policy` 段。宿主只收 `@nexus/core` 開放給插件的中段值
+ * `thread.section()` 交的中段值；`PLAN_POLICY` 給計劃模式的 `plan:policy` 段。宿主只收 `@nexus/core` 開放給插件的中段值，
  * 所以兩格必須等於 core 的 `MIDDLE_SECTION_ORDERS` 同名格，兩邊相等由 `harness/apps/harness/src/middle-section-orders.test.ts` 釘住。
  */
 export const SECTION_ORDERS = {
@@ -63,10 +63,10 @@ export const SECTION_ORDERS = {
   HARNESS_IDENTITY: -1000,
   /** 部署方的前綴。order 更小的段（身分句、核心、領域包、組織設定）排在它前面。 */
   DEPLOYMENT_PERSONA_PREFIX: 0,
-  /** 計劃模式的指引段（`plan:policy`）。同 {@link SECTION_ORDERS.PLUGIN_POLICY}，只給 `thread.section`。 */
+  /** 計劃模式的指引段（`plan:policy`）。同 {@link SECTION_ORDERS.PLUGIN_POLICY}，只給 `thread.section()`。 */
   PLAN_POLICY: 500,
   /**
-   * 插件的政策段：沙箱政策、MCP 伺服器、`@` 路徑。同值照登記的先後。只給 `thread.section`：它落在前後綴之間，交給
+   * 插件的政策段：沙箱政策、MCP 伺服器、`@` 路徑。同值照登記的先後。只給 `thread.section()`：它落在前後綴之間，交給
    * {@link SystemPrompt.section} 會拋。
    */
   PLUGIN_POLICY: 2000,
@@ -121,7 +121,7 @@ export interface PromptSection {
 }
 
 /**
- * `assemble` 的結果：快照。**純資料**——各段（依 order 再依登記順序）與已登記的變數名字（依登記順序）。
+ * `assemble()` 的結果：快照。**純資料**——各段（依 order 再依登記順序）與已登記的變數名字（依登記順序）。
  * 變數的值不在裡面（接縫的限制第 6 列），宿主每次模型呼叫才代入。
  */
 export interface SystemPromptAssembly {
@@ -135,7 +135,7 @@ export interface SystemPrompt {
    * 登記一段。登記就是 effect：登記者那一列卸載時這一段自己撤掉。
    *
    * @throws 名字是空的或重名、order 不是有限數字、order 落在 `DEPLOYMENT_PERSONA_PREFIX` 與 `DEPLOYMENT_PERSONA_SUFFIX` 之間、
-   * `text` 不是字串、帶了 `complete` 或 `interpolate`（第一刀不支援，大聲拒絕，不靜靜丟掉）。
+   *   `text` 不是字串、帶了 `complete` 或 `interpolate`（第一刀不支援，大聲拒絕，不靜靜丟掉）。
    */
   section(section: PromptSection): () => void;
   /**
@@ -267,7 +267,7 @@ export function composeSystemPromptParts(
 }
 
 /**
- * 檢查一段能不能登記；不合就拋。提供者的 `section` 與測試共用，**第一刀不支援的一律在登記時大聲拒絕**（PM 條件 9）。
+ * 檢查一段能不能登記；不合就拋。提供者的 `section()` 與測試共用，**第一刀不支援的一律在登記時大聲拒絕**（PM 條件 9）。
  *
  * @param section - 要登記的段（來自別的插件，形狀不可信）。
  * @throws 見 {@link SystemPrompt.section}。

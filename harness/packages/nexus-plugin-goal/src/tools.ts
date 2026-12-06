@@ -106,7 +106,7 @@
  *
  * ## 同一條規則也管 schema，不是只管那段政策文字
  *
- * 「輪次」這個詞在參數與輸出上也出現，描述的是同一個機制：
+ * 「輪次」這個詞在**參數與輸出**上也出現，描述的是同一個機制：
  *
  * - `max_goal_rounds`：排程器每排一輪就燒掉一格，用完記一顆 `round-limit` 的 blocker。
  *   說明見 {@link GOAL_CREATE_MAX_ROUNDS_DESCRIPTION}。

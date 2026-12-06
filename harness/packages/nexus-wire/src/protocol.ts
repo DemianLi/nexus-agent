@@ -226,8 +226,7 @@ export function streamPath(threadId: string): string {
  * 這兩支不進 {@link UPLINK_METHODS}：那個 union 綁著協定自己的 `Command`，而
  * `@langchain/protocol@0.0.18` 的 `Command` 只有五個 method（`run.start`、
  * `subscription.subscribe`、`agent.getTree`、`input.respond`、`state.get`），
- * **沒有一個是命令列舉或命令執行**。所以信封是我們自己的
- * 。
+ * **沒有一個是命令列舉或命令執行**。所以信封是我們自己的。
  *
  * 名字刻意不叫 `command.*`：**「command」這個字在這棵樹上已經被佔了兩次**——
  * {@link commandPath} 拼出來的那一段指的是**上行封包**，`web` 的 `commandError`
@@ -436,8 +435,8 @@ export const TURN_NOT_FOUND = 'turn_not_found';
 export const THREAD_AT_CAPACITY = 'thread_at_capacity';
 
 /**
- * 這個 id 是**子代理的會話**（`<thread>/<編號>`，header 是子代理的：`origin: 'subagent'`，或 50 以前帶 `parentSession` 的），不能當一條 thread 開或驅動
- * 。serve 在碰日誌之前就拒絕，日誌一個位元組都不動。
+ * 這個 id 是**子代理的會話**（`<thread>/<編號>`，header 是子代理的：`origin: 'subagent'`，或 50 以前帶 `parentSession` 的），不能當一條 thread 開或驅動。
+ * serve 在碰日誌之前就拒絕，日誌一個位元組都不動。
  * 要對子代理說話，請從它的主對話用 `subagent.send`。對到 dsh 的 `session/agent-busy`＋`use subagent delivery`
  * （`packages/api/session-controller/src/agent.ts:24-30`、`:127-133`）。**不是暫時失敗，重試沒用**。
  */
@@ -462,8 +461,8 @@ export const THREAD_NOT_OWNED = 'thread_not_owned';
 export const THREAD_NOT_BOUND = 'thread_not_bound';
 
 /**
- * 這條 thread 的歷史（磁碟上的會話日誌）裡有一則巢狀太深，灌不回 serve 的狀態，這條 thread 建不起來
- * 。多半是上限出現之前寫下的舊日誌。message 寫了是日誌第幾顆事件、
+ * 這條 thread 的歷史（磁碟上的會話日誌）裡有一則巢狀太深，灌不回 serve 的狀態，這條 thread 建不起來。
+ * 多半是上限出現之前寫下的舊日誌。message 寫了是日誌第幾顆事件、
  * 幾層、上限多少。**不是暫時失敗，重試沒用**：同一份日誌每次都一樣深。任何會經 `threadFor` 續接舊 thread 的路都可能回。
  */
 export const THREAD_HISTORY_TOO_DEEP = 'thread_history_too_deep';
@@ -1331,8 +1330,7 @@ export function historyPath(threadId: string): string {
 }
 
 /**
- * `GET /threads/:id/subagents/:runId/history`——背景子代理**自己那份對話**的一頁歷史
- * 。
+ * `GET /threads/:id/subagents/:runId/history`——背景子代理**自己那份對話**的一頁歷史。
  *
  * 照 dsh：continuable 子代理是自己一份 session（`SessionHeader.parentSession` 指回 parent），人的 `prompt` 記在它自己的日誌，
  * 瀏覽器是**跟隨那份 session**，不是把它併進 parent 的歷史（`docs/subsystems/subagent.zh.md`，`477b4f4`）。所以這條路徑
@@ -1357,8 +1355,7 @@ export function subagentHistoryPath(threadId: string, runId: string): string {
 }
 
 /**
- * `GET /threads/:id/trajectory/turn?seq=|messageId=[&runId=]`——軌跡的某一個邏輯輪的細節
- * 。
+ * `GET /threads/:id/trajectory/turn?seq=|messageId=[&runId=]`——軌跡的某一個邏輯輪的細節。
  *
  * 軌跡投影只推有界的骨架（每輪一筆摘要），逐呼叫、逐工具的細節由客戶端帶著錨點來要。照 dsh 的形狀：投影只推小而有界的整份值，
  * 細節走 seq 錨點按需拉（`loadThrough(seq)`）。**偏離**：dsh 拉的是事件頁、由客戶端自己折；我們的軌跡是伺服端折疊的投影，

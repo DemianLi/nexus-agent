@@ -37,8 +37,8 @@
  * ## 與 dsh 的偏離，三條
  *
  * 1. **`todos` 投影不由這個套件註冊。** dsh 由 plugin 自己往 `ctx.sessionProjections` 註冊一個單元
- *    （`turn/start` 清空、`todo/write` 換成最新、`turn/end` 保留），UI 從那裡讀。我們把同一套規則寫在消費者那一側
- *    ：harness 的 pump 與歷史路由把 root 的 `todo/write` 與開新
+ *    （`turn/start` 清空、`todo/write` 換成最新、`turn/end` 保留），UI 從那裡讀。我們把同一套規則寫在消費者那一側：
+ *    harness 的 pump 與歷史路由把 root 的 `todo/write` 與開新
  *    一輪的 `turn/start` 合成 `custom` frame，`@nexus/wire` 折成 `ConversationState.todos`，同交付、改動、
  *    用量。偏的是載體，規則照抄；唯一的對應是「一輪開始」不含 `resume`，理由見 `@nexus/wire` 的 `todos.ts`。
  *

@@ -9,7 +9,7 @@
  * | 提供者 | 樹上一列，行程級的工具登記處：同一個套件的另一個入口 `@nexus/tools/provider`，由宿主（`harness/apps/harness`）掛一列 | 這個套件、`@nexus/sdk` |
  * | 消費者 | 想註冊工具的插件 | **只有這個套件**與 `@nexus/sdk`，永不 import 提供者 |
  *
- * **不相依 `@nexus/core`**（第 17 條）：外部插件只該看見 SDK 與服務定義。工具的型別取自 `@langchain/core`
+ * **不相依 `@nexus/core`**（第 17 條）：外部插件只該看見 SDK 與服務定義。工具的型別取自 `@langchain/core`，
  * 只用型別。
  *
  * 介面只放今天有消費者的東西（`packages/AGENTS.md`「Require a current owner and need」）：
@@ -103,13 +103,13 @@ export interface ToolExec {
   deferContext(text: string, marks?: { readonly [key: string]: JsonValue }): void;
   /**
    * 掛起這次呼叫等人回覆，回的是人給的值（契約 `2.1.0` 起）。**`langgraph` 下掛起靠拋例外傳播**，native 在行程內等、收回時以
-   * `HumanInputWithdrawn` 拒絕：兩種都不要用 try/catch 攔下，真要 catch 就原樣重拋。**恢復時本體可能從頭重跑一次**（預設的 `langgraph` 是這樣；native 在行程內等，答覆就是這次的回傳值）
+   * `HumanInputWithdrawn` 拒絕：兩種都不要用 try/catch 攔下，真要 catch 就原樣重拋。**恢復時本體可能從頭重跑一次**（預設的 `langgraph` 是這樣；native 在行程內等，答覆就是這次的回傳值），
    * 這次呼叫在掛起之前做的事要能重做而不出錯。
    *
    * @param payload - 給答題端的酬載。
    * @returns 人回的值。
    * @throws {HumanInputUnavailable} 這裡沒有人可以回答（契約 `2.10.0` 起；native 下帶 thread 的 `streamEvents` 之外的 run，與前景子代理那一層），沒有問人。
-   * 這一個可以接住、改走不問人的路；用 {@link isHumanInputUnavailable} 認。
+   *   這一個可以接住、改走不問人的路；用 {@link isHumanInputUnavailable} 認。
    */
   interrupt(payload: JsonValue): Promise<unknown>;
 }
@@ -132,7 +132,7 @@ export interface NexusTool {
   readonly description: string;
   /**
    * 參數的 JSON Schema，input 模式：模型可以送的形狀。沒宣告 {@link rawParameters} 時，寫了 `additionalProperties: false` 的物件多帶鍵就拒，沒寫的收下後丟掉。
-   * 用 zod 寫的插件經 `z.toJSONSchema(schema, { io: 'input' })` 轉：`.strict` 編成 `false`，一般的 `z.object` 不寫。
+   * 用 zod 寫的插件經 `z.toJSONSchema(schema, { io: 'input' })` 轉：`.strict()` 編成 `false`，一般的 `z.object` 不寫。
    * 送上線時，宿主在帶 `properties`、沒寫 `additionalProperties` 的物件補 `false`，所以送上線的不是這一份原樣。
    * 宿主只認一小組關鍵字，認不得的在轉換時就拋；別人寫的 schema（MCP server 公告的）用 {@link rawParameters}。
    */
@@ -159,7 +159,7 @@ export interface NexusTool {
    */
   execute(args: { readonly [key: string]: JsonValue }, exec: ToolExec): Promise<NexusToolResult>;
   /**
-   * 這顆工具可能在本體裡呼叫 `exec.concludeTurn` 收這一輪（契約 `2.2.0` 起）。省略是不會：那時 `concludeTurn` 什麼都不做。
+   * 這顆工具可能在本體裡呼叫 `exec.concludeTurn()` 收這一輪（契約 `2.2.0` 起）。省略是不會：那時 `concludeTurn()` 什麼都不做。
    * 宣告了也只有呼叫了才收，其餘結局照常回頭叫模型。
    */
   readonly concludesTurn?: boolean;
@@ -178,7 +178,7 @@ export function isNexusTool(tool: NexusTool | StructuredToolInterface): tool is 
 /**
  * 一次預期得到的拒絕：回 `ok: false`，不 reject。
  *
- * 中斷之後才落定的出口拋出去，會在 resume 那一輪逸出成整場 run 死掉，所以預期中的失敗都走這一格。`content` **不要自己帶 `Error: `**
+ * 中斷之後才落定的出口拋出去，會在 resume 那一輪逸出成整場 run 死掉，所以預期中的失敗都走這一格。`content` **不要自己帶 `Error: `**，
  * 宿主照 `toolRefusal` 加前綴。
  *
  * @param content - 模型看到的原因。
@@ -197,7 +197,7 @@ export type ZodToolSpec<Args> = Omit<NexusTool, 'parameters' | 'execute' | 'rawP
 };
 
 /**
- * 用 zod schema 宣告一個 {@link NexusTool}：`parameters` 是 `z.toJSONSchema(schema, { io: 'input' })`，`execute` 先 `safeParse`
+ * 用 zod schema 宣告一個 {@link NexusTool}：`parameters` 是 `z.toJSONSchema(schema, { io: 'input' })`，`execute` 先 `safeParse`，
  * 驗不過回 {@link refusal}（內容是 `z.prettifyError` 的輸出，不拋錯），過了才把收窄過的參數交給 `run`。
  *
  * @param spec - 工具的宣告，見 {@link ZodToolSpec}。
@@ -250,7 +250,7 @@ export interface ToolRegisterOptions {
 
 /**
  * 一次待決的工具呼叫。`@nexus/core` 的 `ToolExecution` 是它的別名。
- * **刻意不帶 `tool` 實例**：基座對動態註冊的工具給的是 `undefined`（`langchain@1.5.10`，`dist/agents/middleware/types.d.ts:75-100`
+ * **刻意不帶 `tool` 實例**：基座對動態註冊的工具給的是 `undefined`（`langchain@1.5.10`，`dist/agents/middleware/types.d.ts:75-100`，
  * 型別是 `ClientTool | ServerTool | undefined`），帶進來 listener 一取它的屬性就會炸。
  */
 export interface ToolGateExecution {
@@ -272,7 +272,7 @@ export type ToolGateDecision =
   | { readonly kind: 'ask'; readonly reason?: string };
 
 /**
- * 一位核准閘門 listener。waterfall 依註冊順序跑，**鏈底是 `allow`**；`next` 委派給下一位，不呼叫就是把後面的人
+ * 一位核准閘門 listener。waterfall 依註冊順序跑，**鏈底是 `allow`**；`next()` 委派給下一位，不呼叫就是把後面的人
  * 短路掉（waterfall 語義）。
  */
 export type ToolGateListener = (
@@ -342,7 +342,7 @@ export interface ToolResultOutcome {
   /** 最終回給模型的結果是不是錯誤。 */
   readonly isError: boolean;
   /**
-   * 最終那則訊息的內容區塊，凍結；字串內容視為一格 `text`。`2.4.0` 起才有。結果是 `Command` 時，帶 `Command` 裡屬於這次呼叫那則的內容
+   * 最終那則訊息的內容區塊，凍結；字串內容視為一格 `text`。`2.4.0` 起才有。結果是 `Command` 時，帶 `Command` 裡屬於這次呼叫那則的內容，
    * 沒有那一則就沒有（`2.9.0` 起）。
    */
   readonly blocks?: readonly Readonly<{ type: string } & Record<string, unknown>>[];
@@ -377,7 +377,7 @@ export interface ToolAdmitOptions {
 /** {@link ToolRegistry.threadSource} 的選項。 */
 export interface ToolThreadSourceOptions {
   /**
-   * 這個來源要讀的宿主服務名。{@link ToolThread.services} 只給這裡宣告過、而且宿主授權給這顆插件的；宣告了宿主不授權的
+   * 這個來源要讀的宿主服務名。{@link ToolThread.services} 只給這裡宣告過、而且宿主授權給這顆插件的；宣告了宿主不授權的，
    * 登記當下就拋。省略是一個都不讀。
    */
   readonly services?: readonly string[];
@@ -409,7 +409,7 @@ export interface ToolThreadSection {
 declare const toolExecuteOutcome: unique symbol;
 
 /**
- * {@link ToolExecuteListener} 的 `next` 交回的結果（`2.7.0` 起）。**不透明**：監聽者只能把 `next` 交回的那一份原樣交出去
+ * {@link ToolExecuteListener} 的 `next()` 交回的結果（`2.7.0` 起）。**不透明**：監聽者只能把 `next()` 交回的那一份原樣交出去，
  * 造不出、也換不了一個結果。
  */
 export interface ToolExecuteOutcome {
@@ -417,11 +417,11 @@ export interface ToolExecuteOutcome {
 }
 
 /**
- * 一位 `tools/execute` 監聽者（`2.7.0` 起）：包住一次工具呼叫往內交的那一段。`next` 只能呼叫一次；拋錯等於這次呼叫拋錯。
+ * 一位 `tools/execute` 監聽者（`2.7.0` 起）：包住一次工具呼叫往內交的那一段。`next()` 只能呼叫一次；拋錯等於這次呼叫拋錯。
  *
  * @param exec - 這次呼叫，形狀同 {@link ToolResultExecution}。
  * @param next - 往內一位；最內層跑工具本體。
- * @returns `next` 交回的那一份。
+ * @returns `next()` 交回的那一份。
  */
 export type ToolExecuteListener = (
   exec: ToolResultExecution,
@@ -439,7 +439,7 @@ export interface ToolPreStep {
 }
 
 /**
- * 一位 `agent/pre-step` 監聽者（`2.11.0` 起）：叫模型之前叫，等它做完才叫模型。排在它內側的監聽者回 `reject`、或這一輪已經中止
+ * 一位 `agent/pre-step` 監聽者（`2.11.0` 起）：叫模型之前叫，等它做完才叫模型。排在它內側的監聽者回 `reject`、或這一輪已經中止，
  * 就不叫；排在外側的監聽者仍可能在它之後擋下這一步。**回傳值改不了這一步**，也擋不下這一輪；拋錯同 {@link ToolExecuteListener}：等於這一步拋錯，這一輪以那個錯收尾。
  *
  * `--agent-loop=native` 每一步叫一次；`langgraph` 每次模型呼叫叫一次，含重試與 `afterAgent` 跳回模型那一次，所以要冪等。宿主今天只在 root 派，但不保證：要只管 root 的，自己用 `threadId` 判。
@@ -496,7 +496,7 @@ export interface ToolThread {
    */
   gateRules?(set: ToolGateRuleSet): () => void;
   /**
-   * 決定這條 thread 每一次模型呼叫看得到哪些工具：不放行的從模型那一側的清單拿掉，呼叫那一側照常。每次模型呼叫都問一次
+   * 決定這條 thread 每一次模型呼叫看得到哪些工具：不放行的從模型那一側的清單拿掉，呼叫那一側照常。每次模型呼叫都問一次，
    * 所以 `admits` 可以隨時間改答案。一個名字都沒拿掉時，請求原樣往內交。
    *
    * @returns 只撤這一格的 disposer。
@@ -532,7 +532,7 @@ export interface ToolThread {
    * **選填**：同 {@link ToolThread.on}。
    *
    * @returns 只撤這一位的冪等 disposer。這條 thread 接上會話之後才撤，已接上的會話（含之後在那裡開的子代理會話）照樣裝這一位；
-   * 這一列在組裝中掉了，宿主一併撤。
+   *   這一列在組裝中掉了，宿主一併撤。
    */
   join?(participant: ToolThreadParticipant): () => void;
   /**
@@ -604,7 +604,7 @@ export interface ToolRegistry {
    * 被叫，在記 `tool/result` 之前。
    *
    * 樹上沒有事件匯流排的 token，所以是 tools 服務上的一個方法（理由同 {@link ToolRegistry.gate}）；宿主把這一列登記的 listener 折進**每條 thread 自己的**
-   * `registry.events.on('tools/result', l)`，所以派發的時機與次序不變，而且 listener 跟工具一起被快照——登記者那一列之後被停用或重載
+   * `registry.events.on('tools/result', l)`，所以派發的時機與次序不變，而且 listener 跟工具一起被快照——登記者那一列之後被停用或重載，
    * 開著的 thread 手上的工具與 listener 仍然成對可用。
    *
    * **listener 服務好幾條 thread**：看到的每一次呼叫都帶 `thread` 與 `agent`，逐條 thread 的暫存要以它們為鍵。
@@ -630,7 +630,7 @@ export interface ToolRegistry {
    * - 最終結果不是錯誤（錯誤不收）；
    * - 同一則 AI 訊息叫的工具只有這一個（限制，下）。
    *
-   * **限制（基座表達不出來）**：基座的工具沒有每次呼叫各自的 exec 物件，所以這是 tools 服務上的一個方法，以工具名認人。另外
+   * **限制（基座表達不出來）**：基座的工具沒有每次呼叫各自的 exec 物件，所以這是 tools 服務上的一個方法，以工具名認人。另外，
    * 基座把批裡每個呼叫各自送成一個 `Send`、tools 路由各判各的，混批會擲 `InvalidUpdateError`，所以批裡不只一個呼叫時標了也照常繼續叫模型。
    *
    * 這個方法由**宿主**注入（定義套件不相依 `@nexus/core`）；沒注入的提供者呼叫它什麼都不做。

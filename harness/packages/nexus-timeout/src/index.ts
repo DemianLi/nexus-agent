@@ -3,7 +3,7 @@
  * only notifies through abort signals; each capability still owns the mechanism
  * that stops its work and translates timeout reasons into public outcomes.
  *
- * 原碼取自 MIT 授權的上游實作（N1561）：`TimeoutReason`、`MAX_TIMER_DELAY_MS`、`clampTimeout`、`deadline`、`timeoutOf`
+ * 原碼取自 MIT 授權的上游實作（N1561）：`TimeoutReason`、`MAX_TIMER_DELAY_MS`、`clampTimeout`、`deadline`、`timeoutOf`，
  * 只改成這個 repo 的格式。沒有 `idleWatchdog`：#1251 在 `live-model.ts` 拆了首事件與閒置兩種逾時。
  * @module
  */
@@ -47,7 +47,7 @@ function assertTimerDelay(timeoutMs: number, name: string): void {
  * @param def The backend default applied when `requested` is absent.
  * @param max The backend upper bound the result is capped to.
  * @param name Field name used in the thrown message (so the caller sees which input was
- * bad).
+ *   bad).
  * @returns The effective timeout in milliseconds: `min(requested ?? def, max)`.
  */
 export function clampTimeout(
@@ -99,7 +99,7 @@ export function deadline(
   }, timeoutMs);
   return {
     // AbortSignal.any adopts the reason of whichever source aborts FIRST, so a
-    // race resolves to a single cause: timeoutOf reads TimeoutReason only
+    // race resolves to a single cause: timeoutOf() reads TimeoutReason only
     // when the timeout won, and upstream-wins leaves an ordinary abort reason.
     signal: upstream !== undefined ? AbortSignal.any([upstream, timer.signal]) : timer.signal,
     [Symbol.dispose]() {

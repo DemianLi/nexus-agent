@@ -14,7 +14,7 @@
  * ## 會話查找這個接縫：宿主提供、呼叫當下依 thread 路由
  *
  * 服務只有一個方法 `forCall(invocation)`，回 {@link SessionLookup}。它找的是**行程裡每一條活著的 thread** 綁上的會話註冊表；
- * 挑法是 `@nexus/core` 的 `pickSessionForCall`（相容層一張就不看 `thread_id`、行程級查找一張也核對；多張依 `thread_id` 挑恰好一張，否則 `ambiguous`）
+ * 挑法是 `@nexus/core` 的 `pickSessionForCall`（相容層一張就不看 `thread_id`、行程級查找一張也核對；多張依 `thread_id` 挑恰好一張，否則 `ambiguous`），
  * 相容層的 `registry.sessions.forCall` 與樹上這個服務是**同一支實作**。
  *
  * **為什麼是服務、不是派發時帶進來的欄位（表達不出來的原因）**：我們的派發點是 LangGraph 的 ToolNode，在 deepagents 底下插不進逐次呼叫的欄位
@@ -27,17 +27,17 @@
  * 都要動，會跟每一張碰會話日誌的卡相撞，#1421 Q2 (b)），這一張不做。所以：
  *
  * - 下面的值與型別**留在 `@nexus/core`，由這個套件單向轉出**。相依是單向的：這個套件相依 `@nexus/core`，core 不 import 它。
- * 插件只 import 這個套件，所以 lint 與決議第 17 條在插件這一側都成立；日後把實作搬進來時，插件一行不改。
+ *   插件只 import 這個套件，所以 lint 與決議第 17 條在插件這一側都成立；日後把實作搬進來時，插件一行不改。
  * - **`@nexus/core` 放 `peerDependencies`，`devDependencies` 留 `workspace:*`**（PM 決策 3）：不能讓安裝結果出現第二份
- * core，理由同 `@nexus/sdk` 放 peer。
+ *   core，理由同 `@nexus/sdk` 放 peer。
  * - **撤除條件**：SDK 與定義套件要發布到私有 registry 之前，把這些值的實作搬進這個套件；屆時
- * `SessionEvent`、`isLogicalTurnStart` 也從 `@nexus/projections` 移來這裡，`@nexus/projections` 改成從這裡轉出。
+ *   `SessionEvent`、`isLogicalTurnStart` 也從 `@nexus/projections` 移來這裡，`@nexus/projections` 改成從這裡轉出。
  * - **`TodoItem`、`TodoStatus`、`TODO_STATUSES`**：本來就住在 core 的 `todo.ts`，這裡只是轉出，用不著另開一個
- * `@nexus/todo`。`todo/write` 的事件擴充搬進 core 的 `session-log.ts`（同 `feedback/*`），遷出的插件因此不必對 core 寫
- * `declare module`。
+ *   `@nexus/todo`。`todo/write` 的事件擴充搬進 core 的 `session-log.ts`（同 `feedback/*`），遷出的插件因此不必對 core 寫
+ *   `declare module`。
  * - **`PresentedFile`**：本來就住在 core 的 `deliverables.ts`（`@nexus/wire` 與 web 都讀它），這裡只是轉出。
- * `deliverables/presented` 的事件擴充搬進 core 的 `session-log.ts`（前例 `todo/write`），遷出的 `present` 因此不必對 core 寫
- * `declare module`。
+ *   `deliverables/presented` 的事件擴充搬進 core 的 `session-log.ts`（前例 `todo/write`），遷出的 `present` 因此不必對 core 寫
+ *   `declare module`。
  *
  * 只放今天有消費者的東西（`packages/AGENTS.md`「Require a current owner and need」）：四個讀法只有 `trajectory` 在用；
  * 兩個日誌型別（`SessionLog`、`SessionEvent`）是 `feedback` 的；查找與 todo 的名字是 `todo` 的；
@@ -59,7 +59,7 @@ export {
   toolCallIds,
 } from '@nexus/core';
 
-// goal 要用的兩個讀寫日誌的小函式：`currentTurnStart` 讀「這一輪從哪顆 `turn/start` 開始」（權限判準）
+// goal 要用的兩個讀寫日誌的小函式：`currentTurnStart` 讀「這一輪從哪顆 `turn/start` 開始」（權限判準），
 // `sourceKwargs` 造一則訊息的來源記號（收尾指示）。本來就住在 core，這裡單向轉出。
 export { currentTurnStart, sourceKwargs } from '@nexus/core';
 
@@ -108,7 +108,7 @@ export interface SessionLookupService {
   forCall(invocation: unknown): SessionLookup;
 
   /**
-   * **登記一位會話參與者**：這條 thread 的每一份會話日誌（root 與每次子代理）接上時
+   * **登記一位會話參與者**：這條 thread 的每一份會話日誌（root 與每次子代理）接上時，
    * 安裝函式被叫一次，拿到 `{ address, log, rootLog, observe }`。**接上就寫**：全新的會話把起始狀態
    * 釘進日誌（`@nexus/permission-presets` 釘起始組合）。
    *
@@ -126,9 +126,9 @@ export interface SessionLookupService {
    *
    * ## 契約
    *
-   * - `subject.log` 是**這一份**日誌（可寫）。**不要自己 `log.subscribe`**，要看事件走 `subject.observe`。
-   * - `subject.rootLog` 是這條 thread 的 root 日誌，**唯讀**。參與者不能經由它寫 root：「誰往 root 日誌寫 `sandbox/mode`／`approval/policy`
-   * 誰就移得動 fence 與閘門」靠這一點成立。
+   * - `subject.log` 是**這一份**日誌（可寫）。**不要自己 `log.subscribe()`**，要看事件走 `subject.observe`。
+   * - `subject.rootLog` 是這條 thread 的 root 日誌，**唯讀**。參與者不能經由它寫 root：「誰往 root 日誌寫 `sandbox/mode`／`approval/policy`，
+   *   誰就移得動 fence 與閘門」靠這一點成立。
    * - 參與者自己決定管不管這一份（`subject.address.kind`）；沒看的下場是每次子代理上多長一份自己。
    *
    * @param participant - 安裝函式；回傳的收尾函式在這份日誌的接線收掉時叫。

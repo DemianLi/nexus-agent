@@ -3,7 +3,7 @@
  *
  * 要讀寫工作區檔案的工具（`submit_record`；之後是 `present`）要拿的是**工具實際讀寫的那一個 backend**。但那個 backend 是
  * **逐條 thread 的物件**：會話歷史與工具結果暫存的路由帶 thread 的鑰匙，`--workspace` 下的 fence
- * （`SandboxModeController`，`/permission` 切的就是它）綁在每條 thread 各一顆的 controller 上。所以行程級的單例做不到
+ * （`SandboxModeController`，`/permission` 切的就是它）綁在每條 thread 各一顆的 controller 上。所以行程級的單例做不到，
  * 工具要在**呼叫當下**依這次呼叫屬於哪一條 thread，找回那條 thread 自己的把手。
  *
  * | 角色 | 是誰 | 依賴什麼 |
@@ -15,7 +15,7 @@
  * ## 為什麼是逐 thread 的把手，不是全域單例
  *
  * 我們每條 thread 的 backend 是 deepagents 的 `CompositeBackend`，路由（會話歷史、工具結果暫存、附件、
- * plugin 的 `backend.mount`）與 fence 都**綁在每次組裝新建的物件上**，沒有「同一個 fs、換參數」的介面；拆成「全域 fs＋每次
+ * plugin 的 `backend.mount()`）與 fence 都**綁在每次組裝新建的物件上**，沒有「同一個 fs、換參數」的介面；拆成「全域 fs＋每次
  * 呼叫的政策參數」等於重寫整層 backend，遷移卡做不到。
  *
  * 所以退到「**呼叫當下依 thread 找回那條 thread 自己的把手**」，與 {@link https://github.com/DemianLi/nexus-agent/issues/1463 | 會話查找}
@@ -55,10 +55,10 @@ export type { FsService, SessionAddress } from '@nexus/core';
 // workspace-changes 共用那一份，不在這裡另寫）。
 export { virtualPathOf } from '@nexus/core';
 
-// 路由前綴的判斷：「在不在 `offWorkspacePrefixes` 某一個底下」跟上面同一個理由跟 fs 走，實作同樣留在 core。
+// 路由前綴的判斷：「在不在 `offWorkspacePrefixes()` 某一個底下」跟上面同一個理由跟 fs 走，實作同樣留在 core。
 export { isUnderAnyPrefix } from '@nexus/core';
 
-// 共用區的服務名：值是這條 thread 的唯讀共用區前綴，fold 讀它填 `FsService.sharedWorkspacePrefix`，所以跟 fs 走。
+// 共用區的服務名：值是這條 thread 的唯讀共用區前綴，fold 讀它填 `FsService.sharedWorkspacePrefix()`，所以跟 fs 走。
 // `sandbox-policy` 據它在政策句多講一句，升級工具也據它不為共用區底下的目標問人。定義留在 core。
 export { SHARED_WORKSPACE_SERVICE } from '@nexus/core';
 
@@ -92,7 +92,7 @@ export interface FsLookupService {
   /**
    * **模型工具問「我這次呼叫該用哪一個 fs」的地方**（為什麼逐 thread 見檔頭）。
    *
-   * 挑法與四種結果的意思見 {@link FsLookup}。服務看的是**行程裡每一條活著的 thread**，所以多條 thread 同時活著時
+   * 挑法與四種結果的意思見 {@link FsLookup}。服務看的是**行程裡每一條活著的 thread**，所以多條 thread 同時活著時，
    * **每一次呼叫都靠 `thread_id` 認出主人**——工具要把整個呼叫設定（handler 的第二個參數）原樣傳進來。
    *
    * 回來的把手的 {@link FsService.backend} **也要在呼叫當下才讀**（fold 之前是 `undefined`）。消費者在 `apply` 當下把這個服務
@@ -117,7 +117,7 @@ export interface FsLookupService {
   /**
    * **這個行程有沒有圍堵**（給了 `--workspace`）。行程級、整台一份，由入口建樹時交進來（前例的 `channel`）。
    *
-   * 它回答的是 `apply` 當下就要知道的事（「要不要掛 `/permission`」），所以不依 thread 挑、不需要呼叫設定。**不回根**：根是逐條 thread 的
+   * 它回答的是 `apply` 當下就要知道的事（「要不要掛 `/permission`」），所以不依 thread 挑、不需要呼叫設定。**不回根**：根是逐條 thread 的，
    * 從 {@link FsService.workspaceRoot} 讀（{@link forCall}、{@link forThread} 取得把手）。要問**這一條 thread** 有沒有工作區用 {@link FsService.hasWorkspace}。
    */
   hasContainment(): boolean;
@@ -152,7 +152,7 @@ export interface SandboxPolicyService {
 }
 
 /**
- * 背景子代理被叫醒、讀回委派快照時的上限：收到的是日誌上記的那一格與子代理的日誌
+ * 背景子代理被叫醒、讀回委派快照時的上限：收到的是日誌上記的那一格與子代理的日誌，
  * 回傳這一輪實際用的那一格（不收就原樣回傳）。**純函式、不寫日誌**；由宿主在權限組合服務 `start` 之後設上。
  */
 export type DelegationCeiling = (

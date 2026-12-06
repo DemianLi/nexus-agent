@@ -39,7 +39,7 @@ export const CODE_RELOADS = ['coexist', 'restart'] as const;
 export const CONFIG_RELOADS = ['next-thread', 'restart'] as const;
 
 /**
- * 遷移期的暫時欄位 `contract`（設計 `docs/design/plugin-contract-and-kernel.md` 9.3）：`v1-cordis` 是今天的 Cordis 插件
+ * 遷移期的暫時欄位 `contract`（設計 `docs/design/plugin-contract-and-kernel.md` 9.3）：`v1-cordis` 是今天的 Cordis 插件，
  * `v2` 是新契約（`apply(handles, config, signal)`）。
  */
 export const CONTRACTS = ['v1-cordis', 'v2'] as const;
@@ -120,7 +120,7 @@ export interface ManifestIssue {
 }
 
 /**
- * manifest 不合格。**指名那一列**（Loader 的列 id）、插件 id（讀得到的話），再分「缺」與「不合格」兩類
+ * manifest 不合格。**指名那一列**（Loader 的列 id）、插件 id（讀得到的話），再分「缺」與「不合格」兩類，
  * 讓後台插件頁與啟動結算不用解析訊息。
  */
 export class ManifestError extends Error {

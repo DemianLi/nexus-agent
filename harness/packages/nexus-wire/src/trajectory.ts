@@ -318,8 +318,8 @@ export interface TrajectoryDigest {
   readonly toolCount: number;
   readonly toolErrors: number;
   /**
-   * 這一輪派出幾個子代理（工具帶 `subagent` 連結的數目，含被摺掉的），讓骨架就能畫「N 個子代理」而不必展開
-   * 。**被摺掉的那幾個，連結與否只記到摺掉當下**，同 `toolErrors`。
+   * 這一輪派出幾個子代理（工具帶 `subagent` 連結的數目，含被摺掉的），讓骨架就能畫「N 個子代理」而不必展開。
+   * **被摺掉的那幾個，連結與否只記到摺掉當下**，同 `toolErrors`。
    */
   readonly subagentCount: number;
   readonly retryCount: number;

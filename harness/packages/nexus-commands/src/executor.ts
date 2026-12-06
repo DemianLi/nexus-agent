@@ -6,14 +6,14 @@
  * ## 兩件看起來像細節其實是語意的事
  *
  * 1. **`parseCommand` 的 lookahead。** `/^\/([a-z][a-z0-9_-]*)(?=$|\s)/u` ——
- * 名字後面要嘛是行尾、要嘛是空白（`\s`，含中文輸入法打出的全形空白），緊接著別的字元就整行不是命令。
- * 它擋的是**名字字元以外的非空白**：沒有那個 `(?=$|\s)`，`/usr/bin/env` 會被解析成 `usr` 加上 `/bin/env`
- * `/plan.md` 會被解析成 `plan` 加上 `.md`。**它不是在防 `/planning` 被截成 `/plan`**：名字的
- * 量詞是貪婪的，拿掉 lookahead 之後 `/planning` 照樣整個吃成 `planning`（2026-10-11 實測：
- * 拿掉之後 `executor.test.ts` 的路徑、標點、冒號、大寫四條紅，`/planning` 那條照綠）。
+ *    名字後面要嘛是行尾、要嘛是空白（`\s`，含中文輸入法打出的全形空白），緊接著別的字元就整行不是命令。
+ *    它擋的是**名字字元以外的非空白**：沒有那個 `(?=$|\s)`，`/usr/bin/env` 會被解析成 `usr` 加上 `/bin/env`，
+ *    `/plan.md` 會被解析成 `plan` 加上 `.md`。**它不是在防 `/planning` 被截成 `/plan`**：名字的
+ *    量詞是貪婪的，拿掉 lookahead 之後 `/planning` 照樣整個吃成 `planning`（2026-10-11 實測：
+ *    拿掉之後 `executor.test.ts` 的路徑、標點、冒號、大寫四條紅，`/planning` 那條照綠）。
  * 2. **收不下的行不記日誌。** 語法不符或名字不認得的，回 `undefined`、**日誌裡不留
- * 任何痕跡**（它們從來沒進過 handler）。發派的那一側收到 `undefined` 就照原樣把那行
- * 送去該去的地方——在 CLI 就是送給模型，跟今天 `/foo` 的行為一樣。
+ *    任何痕跡**（它們從來沒進過 handler）。發派的那一側收到 `undefined` 就照原樣把那行
+ *    送去該去的地方——在 CLI 就是送給模型，跟今天 `/foo` 的行為一樣。
  *
  * @module
  */
@@ -204,14 +204,14 @@ export interface CommandExecutorOptions {
   /**
    * 命令呼叫 `steer(text)` 時，宿主先驗一次這句話收不收。省略即都收。
    *
-   * **拋出來的例外會從 handler 裡的 `steer` 冒出去**，所以 handler 只要在做任何有副作用的事之前呼叫
+   * **拋出來的例外會從 handler 裡的 `steer` 冒出去**，所以 handler 只要在做任何有副作用的事之前呼叫，
    * 被拒收的命令什麼都沒改、`command/done` 落定成 `error`（例如 `@` 的會話引用不能用）。
    */
   readonly acceptSteer?: (text: string) => void;
   /**
-   * 命令呼叫 `openTurn`（它即將改的域狀態會讓宿主自己開一輪）時，宿主先驗一次收不收。省略即都收。
+   * 命令呼叫 `openTurn()`（它即將改的域狀態會讓宿主自己開一輪）時，宿主先驗一次收不收。省略即都收。
    *
-   * 跟 {@link CommandExecutorOptions.acceptSteer} 同一個形狀：**拋出來的例外會從 handler 裡的 `openTurn` 冒出去**
+   * 跟 {@link CommandExecutorOptions.acceptSteer} 同一個形狀：**拋出來的例外會從 handler 裡的 `openTurn` 冒出去**，
    * handler 在動域之前呼叫，被拒的命令什麼都沒改、`command/done` 落定成 `error`（伺服器收尾中）。
    */
   readonly acceptOpenTurn?: () => void;
@@ -233,11 +233,11 @@ export interface CommandExecutor {
    *
    * @param line - 完整的候選命令行。
    * @param signal - 發派它的那次請求擁有的取消訊號。
-   * @param submission - 這一行帶的附件，沒有就省略。**命令沒宣告 `input.attachments` 就落定成 `error`**（在 handler 與收下之前）
-   * 這一行已經記了 `command/run`。
+   * @param submission - 這一行帶的附件，沒有就省略。**命令沒宣告 `input.attachments` 就落定成 `error`**（在 handler 與收下之前），
+   *   這一行已經記了 `command/run`。
    * @returns 落定的執行，或語法／名字不認得時的 `undefined`。
    * @throws handler 自己拋的錯誤，或執行前後被中止。**兩種都已經在日誌裡落定成
-   * `kind: 'error'`** 才往外拋。
+   *   `kind: 'error'`** 才往外拋。
    */
   execute(
     line: string,

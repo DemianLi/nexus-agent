@@ -27,7 +27,7 @@ import { DefaultJsonSchemaValidator } from '@modelcontextprotocol/client/_shims'
 /** 宿主交連線的服務名。 */
 export const MCP_HOST_SERVICE = 'mcp/client';
 
-/** 重新 `open` 之前的呼叫最多等多久（毫秒）。蓋住一次宿主重起：監督行程第一次重起等 1 秒，對話行程重連間隔封頂 1 秒。 */
+/** 重新 `open` 之前的呼叫最多等多久（毫秒）。蓋住一次宿主重起：監督行程第一次重起等 1 秒，對話行程重連間隔封頂 1 秒。正式值待 #3032。 */
 export const DEFAULT_REBIND_WAIT_MS = 5_000;
 
 /**
