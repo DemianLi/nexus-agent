@@ -13,6 +13,7 @@ const SENTENCES: readonly (readonly [name: string, now: string, done: string, tw
   ['edit_file', '正在編輯檔案…', '已編輯檔案', '編輯了 2 個檔案'],
   ['execute', '正在執行指令…', '已執行指令', '執行了 2 個指令'],
   ['run_javascript', '正在執行程式…', '已執行程式', '執行了 2 段程式'],
+  ['diagram', '正在畫圖…', '已畫圖', '畫了 2 張圖'],
   ['echo', '正在回聲…', '已回聲', '回聲了 2 次'],
   ['delete', '正在刪除檔案…', '已刪除檔案', '刪除了 2 個檔案'],
   ['copy_file', '正在複製檔案…', '已複製檔案', '複製了 2 個檔案'],

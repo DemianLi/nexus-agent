@@ -67,6 +67,12 @@ export const ROW_RULES: readonly RowRule[] = [
     reload: 'next-thread',
   },
   {
+    id: 'diagram',
+    specifier: '@nexus/plugin-diagram',
+    pluginName: 'diagram',
+    reload: 'next-thread',
+  },
+  {
     id: 'ask-user',
     specifier: '@nexus/plugin-ask-user',
     pluginName: 'ask-user',

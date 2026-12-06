@@ -59,6 +59,7 @@ import {
 } from '@/features/transcript/earlier-pager';
 import type { EarlierHistory } from '@/features/transcript/earlier-pager';
 import { MarkdownText } from '@/shared/markdown/text';
+import { FigureCard, toolFigure } from '@/features/figure';
 import { PlanToolCard } from '@/features/plan';
 import { EXIT_PLAN_MODE } from '@/shared/connection/plan-document';
 import { ReasoningIndicator, ReasoningRow } from '@/shared/blocks/reasoning-row';
@@ -391,6 +392,8 @@ export function Entry({
   if (entry.kind === 'tool') {
     // 交出計劃的那一顆畫成計劃卡。
     if (entry.name === EXIT_PLAN_MODE) return <PlanToolCard entry={entry} />;
+    const figure = toolFigure(entry);
+    if (figure !== undefined) return <FigureCard figure={figure} />;
     return (
       <ToolCard
         entry={entry}

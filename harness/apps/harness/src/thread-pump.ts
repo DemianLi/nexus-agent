@@ -134,7 +134,12 @@ import {
   SessionReferenceError,
   SUBAGENT_STATUS,
 } from '@nexus/wire';
-import type { CustomFrameData, HostToolDeclaration, SubagentStatusPayload } from '@nexus/wire';
+import type {
+  CustomFrameData,
+  HostToolDeclaration,
+  SubagentStatusPayload,
+  ToolFigure,
+} from '@nexus/wire';
 import { HOST_TOOL_TIMEOUT_ERROR } from '@nexus/wire';
 
 import { firstDecisionType } from './approval-reply.js';
@@ -178,7 +183,7 @@ import {
 import type { SessionReferencePolicy } from './session-reference-budget.js';
 import type { GoalDriverPort, GoalRoundRequest } from './goal-driver.js';
 import { isBackgroundAddress } from './background-run-id.js';
-import { capToolResultMeta, toolResultText } from './tool-result-text.js';
+import { capToolResultMeta, toolResultFigure, toolResultText } from './tool-result-text.js';
 import { assertThreadTitleLimits, ensureFallbackTitle } from './session-title.js';
 import type { ThreadTitleLimits } from './session-title.js';
 import { threadTitleConfigSchema } from './settings/thread-title.js';
@@ -699,6 +704,8 @@ interface ToolVerdict {
   readonly failed: boolean;
   readonly text: string | undefined;
   readonly meta?: unknown;
+  /** 畫圖工具畫出的圖（#3302），從結果的 `artifact` 抽，規則與重播共用（`tool-result-text.ts`）。失敗的不帶。 */
+  readonly figure?: ToolFigure;
   /**
    * 日誌 `tool/result.error.code` 的那個碼，原樣（例如 `ABORTED_BEFORE_DISPATCH`、`FS_SANDBOX_DENIED`）。
    * 碼原樣送到 client，畫面比碼不比字。
@@ -724,12 +731,13 @@ function applyVerdict(
   data: Record<string, unknown>,
   verdict: ToolVerdict,
 ): Record<string, unknown> {
-  const { failed: _failed, message: bodyText, meta: _meta, ...rest } = data;
+  const { failed: _failed, message: bodyText, meta: _meta, figure: _figure, ...rest } = data;
   if (!verdict.failed) {
     return {
       ...rest,
       ...(verdict.text === undefined ? {} : { message: verdict.text }),
       ...(verdict.meta === undefined ? {} : { meta: verdict.meta }),
+      ...(verdict.figure === undefined ? {} : { figure: verdict.figure }),
     };
   }
   return {
@@ -3949,6 +3957,7 @@ export class ThreadPump {
     const { callId, isError, message, meta, error } = event.data;
     // 失敗的不帶由 `applyVerdict` 管（它只在成功那一支放 meta），這裡不再判一次。
     const capped = capToolResultMeta(meta, this.#toolTextMaxBytes);
+    const figure = isError ? undefined : toolResultFigure(message);
     const verdict: ToolVerdict = {
       failed: isError,
       // **成功也帶文字**：工具卡文字就是這一則的內容，`isError` 是另一個旗標。
@@ -3956,6 +3965,7 @@ export class ThreadPump {
       // 一個樣、重新整理另一個樣」。文字原樣不截，meta 的上限同理共用。
       text: toolResultText(message),
       ...(capped === undefined ? {} : { meta: capped }),
+      ...(figure === undefined ? {} : { figure }),
       // 碼原樣交出；成功的不上線由 `applyVerdict` 管。
       ...(error?.code === undefined ? {} : { code: error.code }),
     };
@@ -3979,6 +3989,7 @@ export class ThreadPump {
       settled.failed === forwarded.data.failed &&
       settled.message === forwarded.data.message &&
       settled.meta === forwarded.data.meta &&
+      settled.figure === forwarded.data.figure &&
       settled.code === forwarded.data.code
     ) {
       return;

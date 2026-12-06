@@ -61,6 +61,7 @@ export const MODEL_TOOL_NAMES: readonly string[] = [
   'subagent',
   'list_subagent_models',
   'ask_user_question',
+  'diagram',
   'echo',
   'create_goal',
   'get_goal',

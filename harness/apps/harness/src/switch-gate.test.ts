@@ -33,10 +33,11 @@ import { repositoryRoot } from './repository-root.js';
 const ROOT = repositoryRoot();
 
 /** 這個 repo 現在有的插件套件數。**寫死**：拿掃描的結果自己比自己驗不出東西。 */
-const EXPECTED_PLUGIN_PACKAGES = 26;
+const EXPECTED_PLUGIN_PACKAGES = 27;
 const EXPECTED_V2 = [
   '@nexus/plugin-agent-instructions',
   '@nexus/plugin-ask-user',
+  '@nexus/plugin-diagram',
   '@nexus/plugin-echo',
   '@nexus/plugin-feedback',
   '@nexus/plugin-goal',
@@ -63,7 +64,7 @@ const EXPECTED_V2 = [
 ];
 const EXPECTED_MIGRATED = ['@nexus/plugin-system-prompt'];
 
-const EXPECTED_ROWS = 58;
+const EXPECTED_ROWS = 59;
 
 const PENDING = [
   'plugin:@nexus/plugin-system-prompt [contract]',

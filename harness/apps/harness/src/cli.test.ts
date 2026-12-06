@@ -206,7 +206,7 @@ describe('一次性模式', () => {
     expect(stdout()).not.toContain('模型：');
   });
 
-  it('預設清單是十四顆功能 ＋ 八列 core 設定 ＋ 二十四列 harness 設定', async () => {
+  it('預設清單是十五顆功能 ＋ 八列 core 設定 ＋ 二十四列 harness 設定', async () => {
     // **這條是絆索**：名字逐個寫死，不改成 `toHaveLength`——想塞東西進預設清單的人得先改這一行，並且說得出理由
     // （命令沒進預設清單就等於不存在，理由寫在 `harness/apps/harness/cordis.yml` 的註解上）。
     //
@@ -243,6 +243,8 @@ describe('一次性模式', () => {
       'todo',
       'feedback',
       'present',
+      // **`diagram` 進來的理由是畫圖要直接顯示在回答裡（#3302）**：多一顆面向模型的工具（約 109 token），沒有執行環境依賴。
+      'diagram',
       // **`ask-user` 與 `submit-record` 進來的理由是它們本來就在產品路徑上，只是藏在程式碼裡**：
       // `--dump-config` 印不出來、patch 關不掉。
       // 它們各多一顆面向模型的工具（`ask_user_question`、`submit_record`），後者帶一道核准閘門。兩個入口都有。

@@ -51,6 +51,7 @@
         "./harness/packages/nexus-plugin-agent-instructions/src/index.ts"
       ],
       "@nexus/plugin-ask-user": ["./harness/packages/nexus-plugin-ask-user/src/index.ts"],
+      "@nexus/plugin-diagram": ["./harness/packages/nexus-plugin-diagram/src/index.ts"],
       "@nexus/plugin-echo": ["./harness/packages/nexus-plugin-echo/src/index.ts"],
       "@nexus/plugin-feedback": ["./harness/packages/nexus-plugin-feedback/src/index.ts"],
       "@nexus/plugin-goal": ["./harness/packages/nexus-plugin-goal/src/index.ts"],

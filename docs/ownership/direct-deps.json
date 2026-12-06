@@ -22,6 +22,7 @@
     "@nexus/permission-presets",
     "@nexus/plugin-agent-instructions",
     "@nexus/plugin-ask-user",
+    "@nexus/plugin-diagram",
     "@nexus/plugin-echo",
     "@nexus/plugin-feedback",
     "@nexus/plugin-goal",
@@ -1039,6 +1040,10 @@
           "section": "devDependencies"
         },
         {
+          "manifest": "harness/packages/nexus-plugin-diagram/package.json",
+          "section": "devDependencies"
+        },
+        {
           "manifest": "harness/packages/nexus-plugin-echo/package.json",
           "section": "devDependencies"
         },
@@ -1459,6 +1464,10 @@
         },
         {
           "manifest": "harness/packages/nexus-plugin-ask-user/package.json",
+          "section": "devDependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-diagram/package.json",
           "section": "devDependencies"
         },
         {
@@ -1922,6 +1931,10 @@
           "section": "devDependencies"
         },
         {
+          "manifest": "harness/packages/nexus-plugin-diagram/package.json",
+          "section": "devDependencies"
+        },
+        {
           "manifest": "harness/packages/nexus-plugin-echo/package.json",
           "section": "devDependencies"
         },
@@ -2195,6 +2208,10 @@
           "section": "devDependencies"
         },
         {
+          "manifest": "harness/packages/nexus-plugin-diagram/package.json",
+          "section": "devDependencies"
+        },
+        {
           "manifest": "harness/packages/nexus-plugin-echo/package.json",
           "section": "devDependencies"
         },
@@ -2366,7 +2383,7 @@
           "section": "dependencies"
         }
       ],
-      "version": "8.21.3",
+      "version": "8.23.0",
       "license": "MIT",
       "repository": "git+https://github.com/websockets/ws.git",
       "owner": "websockets",
@@ -2433,6 +2450,10 @@
         },
         {
           "manifest": "harness/packages/nexus-plugin-ask-user/package.json",
+          "section": "dependencies"
+        },
+        {
+          "manifest": "harness/packages/nexus-plugin-diagram/package.json",
           "section": "dependencies"
         },
         {

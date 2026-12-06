@@ -1,6 +1,6 @@
 # 工具 schema 目錄
 
-模型實際收到的每個工具的名稱、描述與參數 schema（共 27 個）。**這份檔案由程式產生，不要手改**：
+模型實際收到的每個工具的名稱、描述與參數 schema（共 28 個）。**這份檔案由程式產生，不要手改**：
 
 ```bash
 pnpm --filter @nexus/harness run gen-tool-catalog
@@ -656,15 +656,12 @@ Ask the user when you need a decision, a choice between options, or information 
         "type": "object",
         "properties": {
           "id": {
-            "type": "string",
-            "description": "Answer key."
+            "type": "string"
           },
           "question": {
-            "type": "string",
-            "description": "The specific question."
+            "type": "string"
           },
           "header": {
-            "description": "Short title.",
             "type": "string"
           },
           "options": {
@@ -674,11 +671,9 @@ Ask the user when you need a decision, a choice between options, or information 
               "type": "object",
               "properties": {
                 "label": {
-                  "type": "string",
-                  "description": "Short label shown to the user."
+                  "type": "string"
                 },
                 "description": {
-                  "description": "One-line trade-off.",
                   "type": "string"
                 }
               },
@@ -688,7 +683,7 @@ Ask the user when you need a decision, a choice between options, or information 
             }
           },
           "multi_select": {
-            "description": "Allow several choices. Default false.",
+            "description": "Allow several choices.",
             "type": "boolean"
           }
         },
@@ -701,6 +696,52 @@ Ask the user when you need a decision, a choice between options, or information 
   },
   "required": [
     "questions"
+  ]
+}
+```
+
+## diagram
+
+plugin，套件 harness/packages/nexus-plugin-diagram
+
+### `diagram`
+
+描述：
+
+```text
+Draw a diagram shown in your reply.
+```
+
+參數：
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "type": {
+      "type": "string",
+      "enum": [
+        "flow",
+        "tree",
+        "bar",
+        "line",
+        "pie",
+        "timeline",
+        "sequence",
+        "gantt"
+      ]
+    },
+    "title": {
+      "type": "string"
+    },
+    "data": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "type",
+    "title",
+    "data"
   ]
 }
 ```

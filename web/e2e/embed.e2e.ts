@@ -310,6 +310,55 @@ describe('Vue 頁面裡的 <nexus-chat>', () => {
     await shot(page, 'reply-dark');
   });
 
+  test('工具畫的圖直接顯示在元件的回答裡：折線圖與流程圖依序出現，選單下載 SVG、點圖看原尺寸（#3302）', async () => {
+    const page = await openDemo([
+      {
+        content: '圖在下面。',
+        toolCalls: [
+          {
+            name: 'diagram',
+            args: {
+              type: 'line',
+              title: '月趨勢',
+              data: { labels: ['1月', '2月', '3月'], series: [{ name: 'A', values: [3, 5, 4] }] },
+            },
+          },
+          {
+            name: 'diagram',
+            args: {
+              type: 'flow',
+              title: '申請流程',
+              data: {
+                nodes: [
+                  { id: 'a', label: '開始', shape: 'terminal' },
+                  { id: 'b', label: '結束', shape: 'terminal' },
+                ],
+                edges: [{ from: 'a', to: 'b' }],
+              },
+            },
+          },
+        ],
+      },
+      { content: '圖畫好了。' },
+    ]);
+    await send(page, '畫趨勢與流程');
+    const figures = chat(page).getByTestId('figure');
+    await expect.poll(() => figures.count(), { timeout: 30_000 }).toBe(2);
+    await settled(page);
+    expect(await figures.nth(0).getAttribute('aria-label')).toBe('圖：月趨勢');
+    expect(await figures.nth(1).getAttribute('aria-label')).toBe('圖：申請流程');
+    const image = figures.nth(0).getByTestId('figure-image');
+    expect(await image.evaluate((node: HTMLImageElement) => node.naturalWidth)).toBeGreaterThan(0);
+    await figures.nth(0).getByRole('button', { name: '「月趨勢」的選項' }).click();
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      chat(page).getByRole('button', { name: '下載 SVG' }).click(),
+    ]);
+    expect(download.suggestedFilename()).toBe('月趨勢.svg');
+    await figures.nth(0).getByRole('button', { name: '看原圖：月趨勢' }).click();
+    await chat(page).getByTestId('figure-image-full').waitFor();
+  });
+
   test('核准中斷，按核准後這一輪結束，焦點回到輸入框', async () => {
     const page = await openDemo([
       {

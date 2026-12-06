@@ -43,6 +43,7 @@ pnpm workspace，Node 要 22.19 以上的 22.x，或 24 以上（23 已 EOL，�
 | 時間讀數 | 每次呼叫開頭追加現在時間與距上一則訊息的時長，同一條會話 10 分鐘內不重複 | `nexus-plugin-time-context` |
 | 技能 | 工作區（`--workspace`）的 `skills/<name>/SKILL.md` 列進提示詞，模型需要時自己去讀；serve 的新對話從唯讀的 `/shared/skills/` 讀同一個目錄。沒有技能就不加任何字 | `nexus-plugin-skills` |
 | 交付宣告 | 模型指名這一輪交付了哪些檔 | `nexus-plugin-present` |
+| 畫圖 | 模型給資料與類型，程式排版成 SVG，直接顯示在回答裡 | `nexus-plugin-diagram` |
 | 評分與回饋 | `/feedback` | `nexus-plugin-feedback` |
 
 **要自己疊一層 patch 才掛**：MCP、QuickJS 直譯器、記憶、OpenTelemetry 遙測。

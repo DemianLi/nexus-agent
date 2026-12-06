@@ -155,13 +155,23 @@
 需要使用者做決定、在選項間挑，或要一項你自己拿不到的資訊時問使用者。不要猜。
 
 - `questions`：（沒有參數說明）
-- `questions[].id`：答案的鍵。
-- `questions[].question`：具體問題。
-- `questions[].header`：短標題。
+- `questions[].id`：（沒有參數說明）
+- `questions[].question`：（沒有參數說明）
+- `questions[].header`：（沒有參數說明）
 - `questions[].options`：選項。建議的放第一個，標籤尾端加「（推薦）」。
-- `questions[].options[].label`：給使用者看的短標籤。
-- `questions[].options[].description`：一行說明取捨。
-- `questions[].multi_select`：可否多選，預設 false。
+- `questions[].options[].label`：（沒有參數說明）
+- `questions[].options[].description`：（沒有參數說明）
+- `questions[].multi_select`：可否多選。
+
+## diagram
+
+### `diagram`
+
+畫一張圖，顯示在你的回覆裡。
+
+- `type`：圖的類型：`flow`、`tree`、`bar`、`line`、`pie`、`timeline`、`sequence`、`gantt`。
+- `title`：圖的標題。
+- `data`：該類型的資料；形狀不對時，工具結果會指出要什麼。版面由程式決定，不要自己寫 SVG。
 
 ## echo
 
