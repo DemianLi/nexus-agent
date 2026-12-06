@@ -114,6 +114,23 @@ describe('相依形狀的規則擋得住', () => {
     expect(problems('@nexus/goal', { dependencies: { zod: '^4' } })).toMatch(/dependencies 要空/);
   });
 
+  it('指名禁用的相依：任何一區都擋，runtime 不碰 core 的套件只准放 dev', () => {
+    for (const banned of ['dependencies', 'peerDependencies', 'devDependencies']) {
+      expect(problems('@nexus/plugin-quickjs', { [banned]: { '@langchain/core': '1' } })).toMatch(
+        /不能相依 @langchain\/core/,
+      );
+      expect(problems('@nexus/plugin-echo', { [banned]: { '@nexus/harness': '1' } })).toMatch(
+        /不能相依 @nexus\/harness/,
+      );
+    }
+    const core = { '@nexus/core': 'workspace:*' };
+    expect(problems('@nexus/tools', { devDependencies: core })).toMatch(/不能相依 @nexus\/core/);
+    expect(problems('@nexus/plugin-trajectory', { peerDependencies: core })).toMatch(
+      /只能在 devDependencies/,
+    );
+    expect(problems('@nexus/plugin-trajectory', { devDependencies: core })).toBe('');
+  });
+
   it('合格的形狀與 sdk 自己依賴 cordis 不報', () => {
     const ok = {
       peerDependencies: { '@nexus/core': 'workspace:*', '@nexus/cordis': '*' },

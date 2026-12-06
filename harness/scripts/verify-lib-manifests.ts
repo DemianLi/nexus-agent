@@ -120,6 +120,16 @@ const NO_RUNTIME_DEPENDENCIES = new Set(
     .map((name) => `@nexus/${name}`),
 );
 
+/** 套件 → 三區（dependencies、peerDependencies、devDependencies）任何一區都不能出現的相依。 */
+const FORBIDDEN_ANYWHERE: Readonly<Record<string, readonly string[]>> = {
+  '@nexus/plugin-echo': ['@nexus/core', '@nexus/harness', '@nexus/cordis'],
+  '@nexus/plugin-quickjs': ['@nexus/core', '@nexus/harness', '@langchain/core'],
+  '@nexus/tools': ['@nexus/core'],
+};
+
+/** 這些套件的執行期（dependencies、peerDependencies）不碰 core；開發時 `devDependencies` 可以放。 */
+const NO_CORE_AT_RUNTIME = new Set(['@nexus/plugin-token-meter', '@nexus/plugin-trajectory']);
+
 /**
  * @param packages - 要檢的套件，省略即 repo 裡全部。
  * @returns 違規清單；空代表全部合格。
@@ -147,6 +157,12 @@ export function collectDependencyViolations(
       (key) => key.startsWith('@nexus/') && key !== '@nexus/cordis',
     )) {
       if (dev[peer] !== 'workspace:*') fail(`peer ${peer} 在 devDependencies 要留 workspace:*`);
+    }
+    for (const banned of FORBIDDEN_ANYWHERE[name] ?? []) {
+      if ([dependencies, peers, dev].some((deps) => banned in deps)) fail(`不能相依 ${banned}`);
+    }
+    if (NO_CORE_AT_RUNTIME.has(name) && ('@nexus/core' in dependencies || '@nexus/core' in peers)) {
+      fail('@nexus/core 只能在 devDependencies');
     }
     if (NO_RUNTIME_DEPENDENCIES.has(name) && Object.keys(dependencies).length > 0) {
       fail('定義套件不帶執行期相依，dependencies 要空');
