@@ -2401,12 +2401,13 @@ impl Supervisor {
         }
     }
 
-    /// 前台與每個對話行程的 pid。
+    /// 前台、每個對話行程與每個組合行程的 pid。
     fn identities(&self) -> impl Iterator<Item = libc::pid_t> + '_ {
         self.front
             .iter()
             .map(|front| front.pid)
             .chain(self.conversations.iter().map(|c| c.proc.pid))
+            .chain(self.compositions.iter().map(|p| p.proc.pid))
     }
 
     /// 這個 pid 在身分表上的那一筆：沒被隔離的前台或對話行程才有。spawn 當下就有，`hello` 對不上的會被殺掉、收屍前撤掉。
@@ -2421,6 +2422,17 @@ impl Supervisor {
                     self.front_token.clone(),
                     Role::Front,
                     Vec::new(),
+                )
+            } else if let Some(composition) = self
+                .compositions
+                .iter()
+                .find(|p| p.proc.pid == pid && !p.quarantined)
+            {
+                (
+                    composition.generation,
+                    composition.token.clone(),
+                    Role::Composition,
+                    composition.thread.clone().unwrap_or_default(),
                 )
             } else {
                 let conversation = self
@@ -2498,6 +2510,16 @@ impl Supervisor {
                 "front",
                 Vec::new(),
                 !std::mem::replace(&mut self.front_quarantined, true),
+            )
+        } else if let Some(composition) = self
+            .compositions
+            .iter_mut()
+            .find(|p| p.proc.pid == pid && current(p.generation, p.quarantined))
+        {
+            (
+                "composition",
+                composition.thread.clone().unwrap_or_default(),
+                !std::mem::replace(&mut composition.quarantined, true),
             )
         } else if let Some(conversation) = self
             .conversations
@@ -2890,6 +2912,49 @@ mod tests {
         assert!(std::fs::read_to_string(&audit)
             .unwrap()
             .contains("\"role\":\"conversation\""));
+    }
+
+    /// 組合行程跟葉子一樣在身分表上：`Role::Composition`、自己的 token 與序號、綁的那條 thread；隔離之後不再發。宿主重起後整張表重送靠 `identities`。
+    #[test]
+    fn a_composition_has_its_own_entry_on_the_identity_table() {
+        let (mut supervisor, ..) = with_a_pair("grant", PairState::Bound);
+        supervisor.compositions[0].token = b"tok".to_vec();
+        supervisor.compositions[0].generation = 7;
+        assert!(supervisor.identities().any(|pid| pid == COMPOSITION));
+        assert_eq!(
+            supervisor.grant_of(COMPOSITION),
+            Some(HostCommand::Grant {
+                pid: u32::try_from(COMPOSITION).unwrap(),
+                generation: 7,
+                token: b"tok".to_vec(),
+                role: Role::Composition,
+                thread: b"t".to_vec(),
+            })
+        );
+        supervisor.compositions[0].quarantined = true;
+        assert_eq!(supervisor.grant_of(COMPOSITION), None);
+    }
+
+    /// 宿主斷了組合行程的連線：隔離它到結束，稽核記 `composition`；序號對不上的（上一個行程的）不隔離。
+    #[test]
+    fn a_composition_the_host_cut_off_is_quarantined_and_audited_as_composition() {
+        let (mut supervisor, audit, _) = with_a_pair("violate", PairState::Bound);
+        supervisor.compositions[0].generation = 7;
+        supervisor.on_violation(
+            u32::try_from(COMPOSITION).unwrap(),
+            Some(6),
+            "舊的".as_bytes(),
+        );
+        assert!(!supervisor.compositions[0].quarantined);
+        supervisor.on_violation(
+            u32::try_from(COMPOSITION).unwrap(),
+            Some(7),
+            "框太大".as_bytes(),
+        );
+        assert!(supervisor.compositions[0].quarantined);
+        let lines = std::fs::read_to_string(&audit).unwrap();
+        let line = lines.lines().find(|l| l.contains("框太大")).unwrap();
+        assert!(line.contains("\"role\":\"composition\""), "{lines}");
     }
 
     /// 不存在的 pid：`kill_now` 對它的群組送訊號只會拿到 ESRCH。
