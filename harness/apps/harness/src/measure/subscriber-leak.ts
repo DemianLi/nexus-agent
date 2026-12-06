@@ -1,6 +1,5 @@
 /**
- * 客戶端斷線之後，**真的**下行路由（`POST /threads/:id/stream`、`GET /threads/feed`）有沒有把訂閱收掉——
- * [#990](https://github.com/DemianLi/nexus-agent/pull/990) 之後的追查。
+ * 客戶端斷線之後，**真的**下行路由（`POST /threads/:id/stream`、`GET /threads/feed`）有沒有把訂閱收掉。
  *
  * `abort-delivery.ts` 用一個串流形狀的模型量過「handler 的 `request.signal` 有沒有中止」：修前放棄 400 次最多 250 次沒中止。
  * 但那是模型。真的下行路由裡的訂閱者數量從外面看不到（`ThreadFeed.#subscribers`、`ThreadPump.#subscribers` 都是私有的），

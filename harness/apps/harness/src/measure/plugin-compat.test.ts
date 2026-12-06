@@ -1,5 +1,5 @@
 /**
- * 不相容的插件在**依賴 `requires` 與 registry 形狀**的情況下怎麼失敗——[#1137](https://github.com/DemianLi/nexus-agent/issues/1137) 的實測。
+ * 不相容的插件在**依賴 `requires` 與 registry 形狀**的情況下怎麼失敗的實測。
  *
  * 這裡量的是 `loadPlugins` 這一層（已經 import 進來、`apply` 才發現的那種），三種形狀各一個替身插件：**宣告要一個執行中的 core
  * 沒有的能力**（`requires`）、**呼叫 registry 上不存在的方法**、**什麼都不宣告、用了新版才認得的選項**。

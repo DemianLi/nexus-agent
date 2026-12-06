@@ -1,6 +1,5 @@
 /**
  * 注入源預算評估的進入點 —— `pnpm --filter @nexus/harness eval:injection-deferral`。
- * [#2929](https://github.com/DemianLi/nexus-agent/issues/2929)。
  *
  * 問的是「指示檔放不下、`agent-instructions` 把它截到預算上限並通知其餘用 `read_file` 讀之後，模型看得到多少、會不會去讀其餘的、
  * 讀了會不會照做」。同一份 `AGENTS.md` 跑放不下與放得下兩邊：大檔四格（規則在檔頭或檔尾），小檔三格（放得下一格，放不下兩格，

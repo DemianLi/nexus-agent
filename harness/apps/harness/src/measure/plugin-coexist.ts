@@ -1,6 +1,6 @@
 /**
  * 同一個 plugin 的兩個版本能不能在同一個行程裡並存，以及每「更新」一次會多留多少記憶體——
- * [#1139](https://github.com/DemianLi/nexus-agent/issues/1139)，後台不停機更新的前置驗證。
+ * 後台不停機更新的前置驗證。
  *
  * 走的是**產品路徑**：`resolveEntryModule`（出貨載入器真的呼叫的那一個）加 `loadPlugins`，在 `tsx` 底下跑
  * （`serve`／`cli` 的真實啟動方式，沒有 `dist/`）。夾具是一顆照真實形狀生出來的 plugin：一個入口、一個帶模組層級

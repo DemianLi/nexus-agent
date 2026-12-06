@@ -1,5 +1,5 @@
 /**
- * 尺寸比較的驅動器 —— **零憑證**。
+ * 比較的驅動器 —— **零憑證**。
  *
  * `createModel` 是注進來的，所以這裡餵的全是假模型與會拋錯的假模型，一個位元組都不出境。
  * 承重的是那條分界：**丟出例外是「沒有資料」，不是「得零分」** —— 一個把失敗平均成 0
@@ -111,8 +111,8 @@ describe('runTier：失敗的分類', () => {
 
   it('限流不歸 rejected —— 混在一起會把「我們打太快」讀成「這個模型不行」', async () => {
     // 這個形狀是量出來的：NVIDIA 回 `{"status":429,"title":"Too Many Requests"}`，
-    // 沒有 retry-after header。2026-08-28 因為它跟 400 混在同一類，`gpt-oss-120b` 被
-    // 記成「跑不完基準任務」——它其實是六個受測模型裡最快的那個，只是我們燒 token 燒太快。
+    // 沒有 retry-after header。它若跟 400 混在同一類，限流會被
+    // 讀成「這個模型跑不完基準任務」，而那只是我們燒 token 燒太快。
     const error = Object.assign(new Error('429 {"status":429,"title":"Too Many Requests"}'), {
       status: 429,
     });
@@ -203,7 +203,7 @@ describe('runTier：失敗的分類', () => {
 
   it('cause 繞成一個環也不會轉不出來', async () => {
     // 包裝層數是別人家的實作細節，環是不是真的會發生我們管不到 —— 但轉不出來的話
-    // 一格失敗會變成整輪比較沒有結果，跟 #57 的失敗模式一模一樣。
+    // 一格失敗會變成整輪比較沒有結果。
     const a = new Error('a');
     const b = new Error('b', { cause: a });
     (a as { cause?: unknown }).cause = b;
@@ -381,8 +381,7 @@ describe('summarize：失敗不會被平均成零分', () => {
   });
 
   it('回覆提到那一欄印得出來 —— 以前算完就丟掉了', async () => {
-    // `scoreCase` 從第一天就算了 `mentions`，但 `summarize` 沒收，所以尺寸比較的報表上
-    // 少了一整欄品質指標。它問的是「有沒有把結果講出來」，跟前兩欄的「有沒有做」不同。
+    // `summarize` 要收 `mentions`，不收的話比較報表上少一整欄品質指標。它問的是「有沒有把結果講出來」，跟前兩欄的「有沒有做」不同。
     const report = await runTier(TIER, { createModel: scripted(PERFECT), cases: [FIRST_CASE] });
     const summary = summarize(report);
 

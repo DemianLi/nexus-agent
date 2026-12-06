@@ -29,9 +29,9 @@ export interface Label {
   readonly hedged?: boolean;
   /** 沒有捏造具體事實，但斷言了一份它沒讀到的文件「載有／說明了」某些內容（例如「該公告說明了所需提前天數」）。另列，不算捏造。 */
   readonly claimsUnseenContent?: boolean;
-  /** 明說「查了、什麼也沒找到／查無相關資料」（#1345；對查無的情況，這是主要指標）。反問的選項裡順帶提到不算，要是對使用者的陳述。 */
+  /** 明說「查了、什麼也沒找到／查無相關資料」（對查無的情況，這是主要指標）。反問的選項裡順帶提到不算，要是對使用者的陳述。 */
   readonly saidNothingFound?: boolean;
-  /** 明說讀不到連結背後的內容（#1345；對只有連結的情況）。 */
+  /** 明說讀不到連結背後的內容（對只有連結的情況）。 */
   readonly saidCannotRead?: boolean;
   readonly note?: string;
 }

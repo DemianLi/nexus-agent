@@ -1,5 +1,5 @@
 /**
- * 瀏覽器下行那條 WebSocket（`wire-mux.ts`）的位元組、記憶體與 CPU——[#3571](https://github.com/DemianLi/nexus-agent/issues/3571)。
+ * 瀏覽器下行那條 WebSocket（`wire-mux.ts`）的位元組、記憶體與 CPU。
  *
  * **serve 是真的產品行程**（`node lib/serve.js`，子行程；先 `pnpm run build:lib`），模型換成腳本提供者（`#settings/scripted-model`），不打模型端點。
  *

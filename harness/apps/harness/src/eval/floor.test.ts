@@ -1,5 +1,5 @@
 /**
- * 平凡地板（[#1001](https://github.com/DemianLi/nexus-agent/issues/1001)）：三個不需要模型的
+ * 平凡地板：三個不需要模型的
  * agent，跑整份題組，每一題都必須判成「不成功」。零憑證、不連外。
  *
  * **每一條都要先確認那次執行是 `scored`，再看它成不成功。** 失敗的執行（被拒、逾時、腳本用
@@ -33,7 +33,7 @@ type Scored = Extract<TierOutcome, { kind: 'scored' }>;
 
 /**
  * 整份資料集的地板結果，**整個檔案只跑一次**。三個 agent × 五題是 15 次完整的 agent 執行，
- * 每條測試各跑一遍的話本機快、CI 慢的差距會把它推到逾時（#1005 的 CI 就栽在這個形狀上）。
+ * 每條測試各跑一遍的話本機快、CI 慢的差距會把它推到逾時。
  * 結果是確定的，共用沒有風險。
  */
 let cachedFloor: ReturnType<typeof runFloor> | undefined;

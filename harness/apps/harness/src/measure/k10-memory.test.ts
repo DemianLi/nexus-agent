@@ -1,5 +1,5 @@
 /**
- * K10（#2360）記憶體量測：serve（single）開 N 條 thread、各跑 T 輪之後，GC 完的 heapUsed。loop 由 `K10_LOOP` 給（省略是 native）。
+ * K10 記憶體量測：serve（single）開 N 條 thread、各跑 T 輪之後，GC 完的 heapUsed。loop 由 `K10_LOOP` 給（省略是 native）。
  *
  * 只在 `K10_MEASURE=1` 時跑：
  *   K10_MEASURE=1 K10_LOOP=langgraph pnpm --filter @nexus/harness exec vitest run src/measure/k10-memory

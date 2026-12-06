@@ -1,5 +1,5 @@
 /**
- * 畫面情境量測的判準（[#2367](https://github.com/DemianLi/nexus-agent/issues/2367)）：四類各自的 `ok`／`wrong`／`miss`，用手寫的回答釘住。
+ * 畫面情境量測的判準：四類各自的 `ok`／`wrong`／`miss`，用手寫的回答釘住。
  */
 
 import { describe, expect, it } from 'vitest';

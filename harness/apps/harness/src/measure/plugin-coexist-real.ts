@@ -1,5 +1,5 @@
 /**
- * 拿**真的** plugin 套件走一遍並存——[#1136](https://github.com/DemianLi/nexus-agent/issues/1136) 的探針。
+ * 拿**真的** plugin 套件走一遍並存的探針。
  *
  * `plugin-coexist.ts` 用生出來的夾具量機制；這裡換成出貨的套件：把 `harness/packages/nexus-plugin-<name>/src`（去掉測試）複製成
  * `v1`、`v2` 兩份，放在 `harness/apps/harness/` 底下（裸 specifier 錨在 importer，放在 repo 外會找不到 `@nexus/core`），
