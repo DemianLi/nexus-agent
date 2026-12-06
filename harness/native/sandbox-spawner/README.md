@@ -87,7 +87,7 @@ nexus-supervisor --run-dir <目錄> --audit <檔> --front <程式> [--front-arg 
 
 `--composition` 給的是組合行程（`nexus-composition`，見下面那一節），這時每條對話是一對行程，佔一個名額（`--capacity`、`stats` 的 `live` 與 `capacity` 的 `current` 都數對）：
 
-- 起動：先起組合行程，argv 是 `<程式> <--composition-arg>... --socket <--run-dir>/c<序號>.sock --pair-socket <--run-dir>/c<序號>.p.sock --leaf-socket <--run-dir>/c<序號>.l.sock`；收到它不宣告 loop 的 `hello` 才起葉子（`--conversation`），葉子的 `--socket` 是 `c<序號>.l.sock`、多一個 `--pair-socket c<序號>.p.sock`，並先送組合行程 `leaf{pid}`。兩個行程各有一條控制通道、各自 `hello`；葉子要宣告 loop 在自己這裡，組合行程不能宣告，對不上的死因是 `protocol`。組合行程的 `hello` 帶空的 token：它還不連宿主，身分表上只有葉子。
+- 起動：先起組合行程，argv 是 `<程式> <--composition-arg>... --socket <--run-dir>/c<序號>.sock --pair-socket <--run-dir>/c<序號>.p.sock --leaf-socket <--run-dir>/c<序號>.l.sock`；收到它不宣告 loop 的 `hello` 才起葉子（`--conversation`），葉子的 `--socket` 是 `c<序號>.l.sock`、多一個 `--pair-socket c<序號>.p.sock`，並先送組合行程 `leaf{pid}`。兩個行程各有一條控制通道、各自 `hello`；葉子要宣告 loop 在自己這裡，組合行程不能宣告，對不上的死因是 `protocol`。組合行程的 `hello` 帶它自己的 token（跟葉子各一個），有 `--host` 時 argv 多一個 `--host-socket <--run-dir>/host.sock`；身分表上組合行程與葉子各一筆（`grant … composition`，`thread` 是它綁的那條，沒綁是空的），宿主重起之後整張表重送，收屍之前撤。宿主斷了組合行程的連線（違反協定）：隔離到它結束，稽核 `role` 記 `composition`。
 - `ready`、`bound` 看組合行程的（葉子在橋上登記完它才 `ready`），葉子在控制通道上送的不理；`bind` 送給組合行程，由它經橋轉給葉子。`up` 的 socket 是組合行程的 `c<序號>.sock`。`turn`、閒置、`drain` 走葉子。預熱池預熱的是一對，到組合行程 `ready` 為止。
 - 葉子死了：照它的死因回 `down`。上一則 `bind` 回過 `bound`、而且是它自己壞掉的（`crash`、`heap`、`memory`、`host-oom`、`stalled`），組合行程留著、名額也留著；同一條 thread 再被 `ensure` 就只補一個葉子，`up` 的 socket 不變：送 `leaf{pid}`，等組合行程替補起的葉子再回一則 `ready`（它在橋上登記完）才送 `bind`，`--stall-ms` 也從那則 `bind` 起算，跟第一個葉子一樣。等這則 `ready` 的期限見下面 `--start-timeout-ms` 那一條；這一段葉子死了就整對收。葉子在收（或已經不在）時讀到的 `ready` 不理、不送 `bind`，起動期限也照算。第一則之後、不在等補起的葉子時多出來的 `ready` 不理。沒人要的留到 `--idle-ms`（從葉子死的時候算；`--idle-ms 0` 就不逾期），名額滿時最先被收；留著的之後不管怎麼結束都不再回 `down`、不再進死因累計。其餘的（逐出、停機、`protocol`、預熱池裡的、`bind` 還沒回 `bound`）葉子收完就連帶收組合行程。`bind` 還沒回 `bound` 也整對收，是因為從外面分不出組合行程是把那則 `bind` 留著等葉子登記、還是已經轉給葉子而作廢：前者再送一次它會以協定錯誤結束，後者不再送就永遠不會 `bound`。
 - 組合行程死了：整對收。先收它的屍、判完死因，才對葉子的群組送 SIGKILL（反過來葉子可能先被收屍，領走那一次 `oom_kill`）。`down` 一對只送一次、死因累計也只進一次：葉子已經在收時照葉子的死因，否則照組合行程的。組合行程開始收之後，這一對不再推進也不再回 `up`：它之後才讀到的 `ready`、`bound` 不理，葉子回 `busy`（或 `drain` 逾時）時排著的那條 thread 不回 `up`，等到的是這一對的 `down`。
@@ -242,7 +242,7 @@ nexus-host [--plugins <檔>] --socket <路徑>
 一對裡 Rust 的那一個（#2583），每條對話一個。現在是骨架：監督行程給了 `--composition` 才起它（見上面〈一對〉）、不出貨。harness 的啟動器在 process-model 那一列開 `composition`（預設關，測試路徑用）時帶 `--composition` 指向監督行程旁邊的它（#3419）；CI 的 per-thread 打包（`nexus-supervisor`、`nexus-host`、`nexus-composition`）帶著它，`release:verify-packed-install` 驗得到。整合測試（`host/tests/composition.rs` 與 `tests/supervisor.rs`）也起它；還不連宿主。邏輯在 `host/src/composition/`，檔頭是完整的行為。
 
 ```text
-nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑> [--tree <路徑>] [--session-log-root <目錄>] [--approval-ledger]
+nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑> [--tree <路徑>] [--session-log-root <目錄>] [--host-socket <路徑>] [--approval-ledger]
 ```
 
 `--socket` 是前台連的，`--pair-socket` 是橋（葉子連進來），這兩個由它 listen；`--leaf-socket` 是葉子自己 listen 的資料 socket。控制通道是 stdin／stdout，走對話行程那一組訊息（`src/supervisor_protocol.rs`）。單執行緒、一個 poll 迴圈。
@@ -251,6 +251,7 @@ nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑
 - `ready` 每個葉子送一次，三件事都到了才送：收到 `leaf{pid}`、那個 pid 的葉子在橋上驗過（交換了 `hello`）、葉子送了第一則 `register`。清單是空的也算，但**葉子一定要送 `register`**，不送就永遠不會 `ready`。換了葉子，新葉子 `register` 之後再送一則。第一則 `ready` 之前不收前台的連線（排在 backlog）。
 - `bind`：經橋對葉子發 `attach`（payload 是 `{"threadId": …}`），葉子回成功才送 `bound`。thread 記第一次的，之後每一則都要相同。葉子換過之後監督行程再送同一條 thread 的 `bind`，就對新葉子再 `attach` 一次、成功再送一次 `bound`；`bind` 比新葉子的 `register` 早到就留著，等 `register` 那一刻才 `attach`。葉子回 `attach` 錯、或 `attach` 送不出去（橋上排著的到了暫停線、或編出來超過一框），記一行、以 4 結束：監督行程不會再送 `bind`，留著只會讓這一對停在等 `bound`。葉子回之前斷線（或要送時已經不在橋上）只記一行，不送 `bound`、不自己重試，行程照活。
 - 心跳：收到第一則 `bind` 起每 1 s 一則（跟對話行程的間隔相同），之後不停。
+- 給了 `--host-socket` 就連宿主（#2699、#2583 第 6 點，`host/src/composition/host_link.rs`）：收到監督行程 `hello` 帶的 token 才開始連；連上送 `hello`（宿主連線的版本與那個 token），宿主回 `hello` 才算連上，記 `連上宿主（第 N 次）`。宿主不在、拒絕（`rejected`）、送來解不開的框、斷線、送了 `hello` 5 秒沒回，都只記一行、不結束行程，退避重連：第一次等 0.2 秒，之後加倍，最長 5 秒；宿主回 `hello` 之後回到 0.2 秒。連上之後這條線上還沒有呼叫（`mcp.*` 的 handle 是 #2699 後面的 PR）。沒給就不連。
 - `drain`：loop 不在這裡，記一行、不理。
 - `approve`：記下這顆中斷收過人的核准（沒帶 `--approval-ledger` 或沒有會話日誌根就不記），回 `approved`。監督行程把它轉成前台的 `approved`，`recorded` 為真（不記的時候也是）；沒有可交的組合行程時由監督行程直接回假。
 - 葉子斷線：行程照活，等下一則 `leaf{pid}`。

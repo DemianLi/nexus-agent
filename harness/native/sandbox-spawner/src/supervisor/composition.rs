@@ -29,6 +29,12 @@ pub(super) struct Composition {
     /// 同 [`Conversation::heard_at`]：第一次送 `bind` 起算，換葉子不重來（它的心跳從第一則 `bind` 起沒停過）。
     pub(super) heard_at: Option<Instant>,
     pub(super) max_silence: Duration,
+    /// 連宿主用的身分 token（同 [`Conversation::token`]）：監督行程在 `hello` 交給它，宿主身分表上也是這一份。
+    pub(super) token: Vec<u8>,
+    /// 宿主回報它違反協定、隔離到它結束（同 [`Conversation::quarantined`]）。
+    pub(super) quarantined: bool,
+    /// 每 spawn 一個行程發的序號（同 [`Conversation::generation`]）。
+    pub(super) generation: u32,
 }
 
 /// 一對走到哪。
@@ -70,6 +76,9 @@ impl Composition {
             rss_kb: 0,
             heard_at: None,
             max_silence: Duration::ZERO,
+            token: Vec::new(),
+            quarantined: false,
+            generation: 0,
         }
     }
 
@@ -260,15 +269,14 @@ impl Supervisor {
         args.push(bridge.into_os_string());
         args.push("--leaf-socket".into());
         args.push(leaf.into_os_string());
-        match process::spawn(&program, &args, false) {
-            Ok((pid, chan, _)) => {
-                let mut proc = Proc::new(pid, chan);
-                // 組合行程不連宿主，身分表上沒有它那一筆：token 是空的。
-                let hello = ConversationCommand::Hello {
-                    version: PROTOCOL_VERSION,
-                    token: Vec::new(),
-                };
-                proc.chan.send(&encode_conversation_command(&hello));
+        if self.args.host.is_some() {
+            args.push("--host-socket".into());
+            args.push(self.host_socket().into_os_string());
+        }
+        match new_token().and_then(|token| Ok((process::spawn(&program, &args, false)?, token))) {
+            Ok(((pid, chan, _), token)) => {
+                let proc = Proc::new(pid, chan);
+                let generation = self.next_generation();
                 self.compositions.push(Composition {
                     proc,
                     serial,
@@ -287,7 +295,22 @@ impl Supervisor {
                     rss_kb: 0,
                     heard_at: None,
                     max_silence: Duration::ZERO,
+                    token: token.clone(),
+                    quarantined: false,
+                    generation,
                 });
+                // 先登記、再交 token：同 `start_conversation`，組合行程拿到 token 連進來時宿主的表上已經有它那一筆。
+                self.regrant(pid);
+                if let Some(composition) = self.compositions.last_mut() {
+                    let hello = ConversationCommand::Hello {
+                        version: PROTOCOL_VERSION,
+                        token,
+                    };
+                    composition
+                        .proc
+                        .chan
+                        .send(&encode_conversation_command(&hello));
+                }
             }
             Err(err) => {
                 say!("組合行程起不來：{err}");
@@ -417,6 +440,8 @@ impl Supervisor {
         if ready {
             self.bind_pair(index);
         }
+        let composition_pid = self.compositions[index].proc.pid;
+        self.regrant(composition_pid);
         if let Some(pid) = pid {
             self.regrant(pid);
         }
