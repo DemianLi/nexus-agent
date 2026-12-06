@@ -17,6 +17,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import type { Stats } from 'node:fs';
 
+import { isRecord } from '../is-record.js';
 import type { EmbedIdentity, EmbedIdentityResolver } from './login.js';
 import { assertOwnerOnlyMode } from '../owner-only.js';
 
@@ -46,10 +47,6 @@ export interface EmbedIdentityTableOptions {
   readonly warn?: (message: string) => void;
   /** 單調時鐘（毫秒），決定多久 stat 一次；測試換掉。 */
   readonly monotonicNow?: () => number;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function hasExactKeys(record: Record<string, unknown>, keys: readonly string[]): boolean {

@@ -19,6 +19,7 @@ import {
   validateSessionEventData,
 } from '@nexus/core';
 import type { SessionEvent, StoredSessionHeader } from '@nexus/core';
+import { isRecord } from './is-record.js';
 
 /**
  * 這一版寫得出來的 header 鍵（`@nexus/core` 的 `StoredSessionHeader`）：必填的與允許的精確鍵白名單。
@@ -52,10 +53,6 @@ const OPTIONAL_STRING_KEYS = [
   'configHash',
   'modelEntryId',
 ] as const;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 /** 非負的安全整數。 */
 function isCount(value: unknown): value is number {

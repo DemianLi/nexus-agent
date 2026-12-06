@@ -170,6 +170,8 @@ import type {
   StoredSessionReadOptions,
   StoredSessionSnapshot,
 } from '@nexus/core';
+import { isMissing } from './atomic-file.js';
+import { isRecord } from './is-record.js';
 import { mib } from './memory-gauge.js';
 import { acquireSessionLease } from './session-lease.js';
 import type { LeaseUnavailable, SessionWriteLease, TryLock } from './session-lease.js';
@@ -1103,15 +1105,6 @@ async function settleTombstone(
   await syncDirectory(directory);
 }
 
-/** `readFile` 撞到的是「沒有這個檔」。 */
-function isNotFound(error: unknown): boolean {
-  return (error as { code?: unknown } | null)?.code === 'ENOENT';
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 /** {@link parseHeader} 的選項。 */
 export interface ParseHeaderOptions {
   /** 呼叫方知道是哪一份時給（續接、唯讀打開）：header 記的 id 要一樣。列的時候不知道，不給。 */
@@ -1576,7 +1569,7 @@ async function readBodySnapshot(
   try {
     return await readStableSnapshot(logPath, fs);
   } catch (error: unknown) {
-    if (!isNotFound(error)) throw error;
+    if (!isMissing(error)) throw error;
     if (vanished !== undefined) throw vanished();
     return { bytes: Buffer.alloc(0), identity: MISSING_REVISION };
   }
@@ -1592,7 +1585,7 @@ async function logBytesOf(logPath: string, fs: StableReadFileSystem): Promise<nu
   try {
     return Number((await fs.stat(logPath)).size);
   } catch (error: unknown) {
-    if (isNotFound(error)) return 0;
+    if (isMissing(error)) return 0;
     throw error;
   }
 }
@@ -1820,7 +1813,7 @@ async function locateSession(
   try {
     legacyText = (await fs.readFile(twoFile.headerPath)).toString('utf8');
   } catch (error: unknown) {
-    if (!isNotFound(error)) throw error;
+    if (!isMissing(error)) throw error;
   }
   const tombstone = legacyText === undefined ? undefined : tombstoneOf(legacyText);
   const name = sessionDirectoryName(id);
@@ -1883,7 +1876,7 @@ async function migrationMatches(legacyLogPath: string, migratedFrom: unknown): P
   try {
     size = (await stat(legacyLogPath)).size;
   } catch (error: unknown) {
-    if (!isNotFound(error)) throw error;
+    if (!isMissing(error)) throw error;
   }
   if (size !== source.bytes) return false;
   return (await prefixDigest(legacyLogPath, source.acceptedBytes)) === source.sha256;
@@ -1924,7 +1917,7 @@ async function headerLineOf(logPath: string, signal?: AbortSignal): Promise<Buff
   try {
     return await readFirstLine(logPath, signal);
   } catch (error: unknown) {
-    if (isNotFound(error)) return undefined;
+    if (isMissing(error)) return undefined;
     throw error;
   }
 }
@@ -1971,7 +1964,7 @@ async function readSite(
     try {
       text = (await fs.readFile(site.headerPath)).toString('utf8');
     } catch (error: unknown) {
-      if (isNotFound(error)) return undefined;
+      if (isMissing(error)) return undefined;
       throw error;
     }
     const tombstone = tombstoneOf(text);
@@ -2126,7 +2119,7 @@ async function fileRevision(
   try {
     stats = await fs.stat(path);
   } catch (error: unknown) {
-    if (isNotFound(error)) return MISSING_REVISION;
+    if (isMissing(error)) return MISSING_REVISION;
     throw error;
   }
   return identityOf(stats);
@@ -2210,7 +2203,7 @@ async function listStoredSessions(
   try {
     entries = await readdir(directory, { withFileTypes: true });
   } catch (error: unknown) {
-    if (isNotFound(error)) return { sessions: [], unreadable: 0 };
+    if (isMissing(error)) return { sessions: [], unreadable: 0 };
     throw error;
   }
   // 經後端共用的上限一份一份讀（#1559 N0627）。每份開始前看一次 signal：
@@ -2304,7 +2297,7 @@ async function otherLayoutEntry(
     try {
       text = (await fs.readFile(legacy.headerPath)).toString('utf8');
     } catch (error: unknown) {
-      if (isNotFound(error)) return undefined;
+      if (isMissing(error)) return undefined;
       throw error;
     }
     let tombstone: { readonly id: string } | undefined;
@@ -2918,7 +2911,7 @@ function existsOnDisk(directory: string, id: string): boolean {
       statSync(join(directory, name));
       return true;
     } catch (error: unknown) {
-      if (!isNotFound(error)) throw error;
+      if (!isMissing(error)) throw error;
     }
   }
   return hasGenerationSync(join(directory, sessionDirectoryName(id)));
@@ -2931,7 +2924,7 @@ function jsonlStoreAt(directory: string, options: JsonlSessionStoreOptions): Jso
   try {
     readdirSync(directory);
   } catch (error: unknown) {
-    if (!isNotFound(error)) throw error;
+    if (!isMissing(error)) throw error;
   }
   const listConcurrency = options.listConcurrency ?? DEFAULT_LIST_CONCURRENCY;
   if (!Number.isSafeInteger(listConcurrency) || listConcurrency < 1) {
@@ -3028,7 +3021,7 @@ export async function listSessionStoreDirectories(
   try {
     entries = await readdir(rootDir, { withFileTypes: true });
   } catch (error: unknown) {
-    if (isNotFound(error)) return [];
+    if (isMissing(error)) return [];
     throw error;
   }
   const found: SessionStoreDirectory[] = [];
