@@ -195,19 +195,19 @@ export interface CreateNexusAgentOptions {
   /**
    * 過大的工具結果暫存到主機上的哪個私有目錄。
    * 給了，基座的 `/large_tool_results/` 前綴就路由到那個根底下按會話分的目錄，續接之後讀得回；寫不進去退回記憶體。
-   * **省略就是今天的記憶體暫存**：eval、spike 與沒有會話日誌的組裝沒有「續接時回到同一個會話」的身分，落盤只會留下
+   * **省略就是今天的記憶體暫存**：eval 與沒有會話日誌的組裝沒有「續接時回到同一個會話」的身分，落盤只會留下
    * 沒人清的檔。細節與偏離見 `tool-result-stash.ts` 的檔頭。
    */
   readonly toolResultStash?: ToolResultStashOptions;
   /**
    * 附件儲存：給了就把它的 `files` 目錄以唯讀路由掛在
-   * {@link ATTACHMENTS_PREFIX} 底下，模型用 `read_file` 讀使用者上傳的檔案。**省略就不掛**（CLI、eval、spike）。
+   * {@link ATTACHMENTS_PREFIX} 底下，模型用 `read_file` 讀使用者上傳的檔案。**省略就不掛**（CLI、eval）。
    */
   readonly attachments?: AttachmentStore;
   /**
    * **唯讀共用參考區**：給了就把 `rootDir`（`--workspace`）以固定 `read-only` 的圍堵 backend 掛在
    * {@link SHARED_WORKSPACE_PREFIX} 底下，併進 `offWorkspacePrefixes()`（`present` 據它拒絕：這個前綴不在這條 thread 的可寫根上）。
-   * 只有這條 thread 有私有可寫根時才給；舊 thread 的可寫根本來就是共用區，不再另掛。**省略就不掛**（CLI、eval、spike）。
+   * 只有這條 thread 有私有可寫根時才給；舊 thread 的可寫根本來就是共用區，不再另掛。**省略就不掛**（CLI、eval）。
    *
    * 偏離登記（理由 2；延伸＝工作區指示檔從共用區讀、落盤關掉時可寫根在記憶體，登記在 `thread-roots.ts` 檔頭）：`--workspace` 退成唯讀共用區，且**不吃升級**。部署方要放全員共用的參考資料，
    * 又不能讓一條對話改到別條對話看得到的檔；一條 thread 的核准，別條 thread 的使用者沒有核准過。補的是**一條固定唯讀的路由**：檔案政策是字面值
@@ -532,7 +532,7 @@ export const TOOL_RESULT_STASH_PREFIX = TOOL_RESULT_EVICTION_PREFIX;
  * （`tool-result-stash.ts` 的 `cleanupToolResultStash`）。
  * **寫不進主機目錄就退回記憶體**（{@link TextOnlyStateBackend}），所以不會「存不下就丟原文」。
  *
- * 沒給 `stash`（eval、spike、沒有會話日誌的組裝）維持記憶體：它是 graph state 的一部分，會進 checkpoint，
+ * 沒給 `stash`（eval、沒有會話日誌的組裝）維持記憶體：它是 graph state 的一部分，會進 checkpoint，
  * 跑完也不留在磁碟上供事後翻查。固定根、檔名由工具呼叫編號推出、會話鑰匙由呼叫端給，
  * 這三點見 `tool-result-stash.ts` 的檔頭。
  *
@@ -711,7 +711,7 @@ function serialToolCallsFor(registry: PluginRegistry): boolean {
 
 /**
  * 搜尋結果的筆數上限：`#settings/tool-fs-search` 那一列
- * 提供了服務才掛，見那一列的檔頭。完整結果存進工具結果暫存（同外溢層那一份存檔服務）；沒有暫存（eval、spike、沒有會話
+ * 提供了服務才掛，見那一列的檔頭。完整結果存進工具結果暫存（同外溢層那一份存檔服務）；沒有暫存（eval、沒有會話
  * 日誌的組裝）只留前段、註明沒存到。
  */
 function searchOverflowFor(

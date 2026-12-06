@@ -1,6 +1,5 @@
 /**
- * 同一個 plugin 的兩個版本能不能在同一個行程裡並存，以及每「更新」一次會多留多少記憶體——
- * 後台不停機更新的前置驗證。
+ * 同一個 plugin 的兩個版本能不能在同一個行程裡並存——後台不停機更新的前置驗證。
  *
  * 走的是**產品路徑**：`resolveEntryModule`（出貨載入器真的呼叫的那一個）加 `loadPlugins`，在 `tsx` 底下跑
  * （`serve`／`cli` 的真實啟動方式，沒有 `dist/`）。夾具是一顆照真實形狀生出來的 plugin：一個入口、一個帶模組層級
@@ -20,8 +19,6 @@
 import { cp, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import v8 from 'node:v8';
-import vm from 'node:vm';
 import { tool } from '@langchain/core/tools';
 import { loadPlugins } from '@nexus/core';
 import type { LoadResult } from '@nexus/core';
@@ -228,94 +225,4 @@ export async function verifyCoexistence(
   } finally {
     await fixture.cleanup();
   }
-}
-
-/** 單次取樣。 */
-export interface MemorySample {
-  readonly update: number;
-  readonly heapUsedMb: number;
-  readonly rssMb: number;
-  readonly externalMb: number;
-  readonly codeSpaceMb: number;
-}
-
-export interface AccumulationOptions extends Omit<FixtureOptions, 'versions'> {
-  /** 更新幾次（載入幾個不同版本）。 */
-  readonly updates: number;
-  /** 每幾次取一次樣。 */
-  readonly sampleEvery: number;
-  /** 對照組：每次都載同一個網址（模組快取命中），預期零累積，用來證明量具量得到。 */
-  readonly sameUrlControl?: boolean;
-}
-
-const MB = 1024 * 1024;
-
-function forcedGc(): () => void {
-  v8.setFlagsFromString('--expose-gc');
-  return vm.runInNewContext('gc') as () => void;
-}
-
-/** 連續「更新」N 次，每次載入、呼叫一次、dispose，量強制回收之後的堆與 RSS。 */
-export async function measureAccumulation(options: AccumulationOptions): Promise<MemorySample[]> {
-  const versions = Array.from({ length: options.updates }, (_, i) => `v${String(i + 1)}`);
-  const fixture = await makeFixture({ ...options, versions });
-  const gc = forcedGc();
-  const sample = (update: number): MemorySample => {
-    gc();
-    gc();
-    const usage = process.memoryUsage();
-    const code = v8.getHeapSpaceStatistics().find((space) => space.space_name === 'code_space');
-    return {
-      update,
-      heapUsedMb: usage.heapUsed / MB,
-      rssMb: usage.rss / MB,
-      externalMb: usage.external / MB,
-      codeSpaceMb: (code?.space_used_size ?? 0) / MB,
-    };
-  };
-  try {
-    // 第 0 列是暖機後的基線：先載一次第一個版本（把共用的 @nexus/core、langchain 等相依與 tsx 的快取熱起來），
-    // 再量；之後每次都換一個**新**版本。
-    const warm = await openThread(fixture.urlOf(versions[0]!));
-    await warm.invoke();
-    await warm.dispose();
-    const samples: MemorySample[] = [sample(0)];
-    for (let i = 1; i <= options.updates; i += 1) {
-      const version = options.sameUrlControl === true ? versions[0]! : versions[i - 1]!;
-      const thread = await openThread(fixture.urlOf(version));
-      await thread.invoke();
-      await thread.dispose();
-      if (i % options.sampleEvery === 0 || i === options.updates) samples.push(sample(i));
-    }
-    return samples;
-  } finally {
-    await fixture.cleanup();
-  }
-}
-
-/** 最小平方線性擬合：每次更新增加多少（斜率）與擬合優度。 */
-export function fitSlope(
-  samples: readonly MemorySample[],
-  pick: (s: MemorySample) => number,
-): {
-  perUpdateMb: number;
-  r2: number;
-} {
-  const xs = samples.map((s) => s.update);
-  const ys = samples.map(pick);
-  const n = xs.length;
-  const mx = xs.reduce((a, b) => a + b, 0) / n;
-  const my = ys.reduce((a, b) => a + b, 0) / n;
-  let sxy = 0;
-  let sxx = 0;
-  let syy = 0;
-  for (let i = 0; i < n; i += 1) {
-    sxy += (xs[i]! - mx) * (ys[i]! - my);
-    sxx += (xs[i]! - mx) ** 2;
-    syy += (ys[i]! - my) ** 2;
-  }
-  return {
-    perUpdateMb: sxx === 0 ? 0 : sxy / sxx,
-    r2: sxx === 0 || syy === 0 ? 1 : (sxy * sxy) / (sxx * syy),
-  };
 }

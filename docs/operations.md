@@ -1322,7 +1322,7 @@ curl --cacert <內網 CA 的根憑證> https://10.0.0.7:8787/livez              
 真實供應商（`--live`）的 key 預設叫 `NVIDIA_API_KEY`（[#730](https://github.com/DemianLi/nexus-agent/issues/730)）。
 **下面寫的 `NVIDIA_API_KEY` 都是預設名字**：`cordis.yml` 的 `live-model` 那一列可以用 `apiKeyEnv` 改成別的名字
 （例如 `baseUrl` 指到公司內部閘道時叫 `GATEWAY_KEY`，[#1604](https://github.com/DemianLi/nexus-agent/issues/1604)），改過之後受管憑證檔的 `refs:`、
-啟動環境、`.env`、缺金鑰與格式錯誤的訊息、起動時那一行來源，全部換成那個名字（**例外：`eval` 與 `spike` 一律用預設名字**，它們不讀 `live-model` 那一列，見後面 `live-model` 那一列說明的「`eval` 與 `spike` 不跟這一列走」）。**每次模型請求前**才解析一次，
+啟動環境、`.env`、缺金鑰與格式錯誤的訊息、起動時那一行來源，全部換成那個名字（**例外：`eval` 一律用預設名字**，它不讀 `live-model` 那一列，見後面 `live-model` 那一列說明的「`eval` 不跟這一列走」）。**每次模型請求前**才解析一次，
 依序找，先找到的算數。**兩種入口順序不同**（[#1540](https://github.com/DemianLi/nexus-agent/issues/1540)，各自照 dsh 的 Web profile 與 headless profile）：
 
 **`serve`**：
@@ -1333,12 +1333,12 @@ curl --cacert <內網 CA 的根憑證> https://10.0.0.7:8787/livez              
 3. **目前資料夾的 `.env`**（已被 `.gitignore` 排除）。
 4. **harness home 的 `.env`**：`~/.nexus-agent/.env`，不跟著專案走。
 
-**一次性入口（`cli`、`eval`、`spike`）不讀受管檔**，只看 2、3、4（啟動環境 > 目前資料夾 `.env` > harness home `.env`）：
+**一次性入口（`cli`、`eval`）不讀受管檔**，只看 2、3、4（啟動環境 > 目前資料夾 `.env` > harness home `.env`）：
 不 `stat`、不讀、不檢查它，壞掉的受管檔也不擋。理由：在共用的 home 上用 `NVIDIA_API_KEY=… pnpm cli:live` 明確帶一把 key 跑一次驗證，
 不該被受管檔那一把靜靜換掉。
 
 **起動時會印一行這把 key 來自哪一層**（只有名字與來源，不印值）：`NVIDIA_API_KEY：來自受管檔 <路徑>`、`來自啟動環境`、
-`來自<路徑>/.env`；一次性入口那一行結尾寫明「（此入口不讀受管檔）」。serve 印在 server 日誌，CLI／eval／spike 印在標準錯誤。
+`來自<路徑>/.env`；一次性入口那一行結尾寫明「（此入口不讀受管檔）」。serve 印在 server 日誌，CLI／eval 印在標準錯誤。
 
 ```yaml
 version: 1
@@ -1358,7 +1358,7 @@ refs:
      **別用 `systemctl show -p Environment`**：它會把值印出來（〈金鑰放哪裡〉那一段也講過）。**別 `cat` 檔、別 `echo` 值。**
   2. **決定留哪一把**。要用環境那一把，就改寫進受管檔；要用受管檔那一把，把環境裡那個同名變數拿掉（不然只是白白留著一把會讓人誤會的 key）。
   3. **要停用受管檔那一把：刪掉 `refs` 底下那一行。** 執行期改受管檔，下一個請求就生效，不必重啟。
-  4. **一次性驗證**（`cli:live`、eval、spike）的 key 要放在環境或 `.env`，不要只放受管檔。要確認 serve 目前用的是哪一層，才需要重啟，看起動日誌那一行來源（它只在起動時印一次）。
+  4. **一次性驗證**（`cli:live`、eval）的 key 要放在環境或 `.env`，不要只放受管檔。要確認 serve 目前用的是哪一層，才需要重啟，看起動日誌那一行來源（它只在起動時印一次）。
 - **受管檔一定要 `chmod 600`。** group 或 other 任何一位有權限，serve 起動就拒絕，訊息帶著要跑的指令（一次性入口不讀這個檔，也就不檢查它）。
   檔案格式錯（`version` 不是 1、`records`、`refs` 裡重複的鍵或非字串的值，或用了 YAML 指令 `%YAML`／`%TAG` 與明示 tag `!!str`、`!!binary`、`!…`）也是起動就失敗；訊息指名檔案與行欄，不會把值印出來。
   **`version`、`refs` 以外的頂層鍵不擋**（別的工具多放的條目，[#1507](https://github.com/DemianLi/nexus-agent/issues/1507)，照 dsh）：
@@ -2915,7 +2915,7 @@ patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
   與出貨的 `nvidia/nemotron-3.5-lightning-30b-a3b` 不送也推理）。換模型時看回覆的推理 token 確認。
 - **key 的名字在這一列，值不在**：名字預設 `NVIDIA_API_KEY`，可以用 `apiKeyEnv` 改（環境變數形狀：字母或底線開頭，之後只有字母、數字、底線；
   空字串、含空白、含 `=` 會被拒收）；值放哪裡、順序見「金鑰放哪裡」。
-- **`eval` 與 `spike` 不跟這一列走**：它們量的是出貨預設那一組設定底下的模型。
+- **`eval` 不跟這一列走**：它量的是出貨預設那一組設定底下的模型。
 
 **每會話選模型**（[#723](https://github.com/DemianLi/nexus-agent/issues/723)，只有 `serve --live`）：web 的模型座列出型錄（`model.catalog`），
 使用者替**這條 thread** 挑一顆模型與推理強度（`model.select`）。幾件要知道的事：
