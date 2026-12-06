@@ -1,6 +1,6 @@
 # 工具 schema 目錄
 
-模型實際收到的每個工具的名稱、描述與參數 schema（共 27 個）。**這份檔案由程式產生，不要手改**：
+模型實際收到的每個工具的名稱、描述與參數 schema（共 26 個）。**這份檔案由程式產生，不要手改**：
 
 ```bash
 pnpm --filter @nexus/harness run gen-tool-catalog
@@ -907,35 +907,6 @@ Declare existing files as final deliverables when the user needs a separate file
   },
   "required": [
     "files"
-  ]
-}
-```
-
-## quickjs
-
-plugin，套件 harness/packages/nexus-plugin-quickjs
-
-### `run_javascript`
-
-描述：
-
-```text
-在一個隔離的 QuickJS 直譯器裡求值一段 JavaScript，回傳最後一個運算式的值。VM 裡沒有檔案系統、沒有網路、沒有 require / import / process，只有標準的 ECMAScript。執行超過 1000 毫秒會被中斷。
-```
-
-參數：
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "code": {
-      "type": "string",
-      "description": "要求值的 JavaScript。最後一個運算式的值就是回傳值。"
-    }
-  },
-  "required": [
-    "code"
   ]
 }
 ```

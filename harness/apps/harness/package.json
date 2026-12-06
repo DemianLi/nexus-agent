@@ -94,7 +94,6 @@
     "@nexus/plugin-permission-presets": "workspace:*",
     "@nexus/plugin-plan-mode": "workspace:*",
     "@nexus/plugin-present": "workspace:*",
-    "@nexus/plugin-quickjs": "workspace:*",
     "@nexus/plugin-repeat-reminder": "workspace:*",
     "@nexus/plugin-sandbox-policy": "workspace:*",
     "@nexus/plugin-skills": "workspace:*",

@@ -193,7 +193,6 @@ Q21（`archive/docs-2026-11` tag 裡的 `.docs/nexus-cordis-full-rust-2026-11-02
 | submit-record | 391 | 有 | 1 | 閘門（5.10） |
 | todo | 474 | 有 | 1 | |
 | present | 585 | 有 | 1 | 事件、`effect` |
-| quickjs | 676 | 有 | 1 | |
 | skills | 404 | 有（兩份） | 2 | `index.ts`、`invocation.ts` 各一份 |
 | permission-presets | 825 | 有 | 1 | 提供服務 |
 | plan-mode | 1,110 | 有 | 1 | 命令、不變量 |
@@ -213,7 +212,7 @@ Q21（`archive/docs-2026-11` tag 裡的 `.docs/nexus-cordis-full-rust-2026-11-02
 | 批 | 內容 | 為什麼這個順序 |
 | --- | --- | --- |
 | 1 | echo、memory、ask-user、agent-instructions、time-context | 沒有或只有選配依賴；驗證新契約與 codegen 的最小路徑 |
-| 2 | todo、present、quickjs | 只取宿主服務（`tools`、`sessionLookup`、`fs`），自己不提供服務，也沒有閘門或命令；組合模式的葉子上這幾個服務都有 handle。system-prompt 提供的 `systemPrompt` 是 Cordis 形狀的登記處、唯一的使用者是宿主，去處交 #3415 認定 |
+| 2 | todo、present | 只取宿主服務（`tools`、`sessionLookup`、`fs`），自己不提供服務，也沒有閘門或命令；組合模式的葉子上這幾個服務都有 handle。system-prompt 提供的 `systemPrompt` 是 Cordis 形狀的登記處、唯一的使用者是宿主，去處交 #3415 認定 |
 | 3 | feedback、permission-presets、telemetry-otel | 取 #3462 補上的宿主服務，並提供服務給宿主（telemetry-otel 只提供、不取，同時補 manifest）。submit-record 有閘門，不在這批：由 #3465 遷，閘門先用 `gate(listener)` 登記（只能更嚴，規則表還沒做）；`commands` 已併進底座，不在這批，見 [#3382](base-scope-and-row-destinations.md) T11 |
 | 3b | skills、token-meter、trajectory | 只取宿主服務（`skillSources`、`projections`），不提供服務、沒有閘門或命令；跟批 3 並行 |
 | 4a | plan-mode | 政策與狀態事件（#2572 相鄰）；較大。前置是 #3466（葉子的 `tools.threadSource`）；不變量配套入口已隨 ADR 0002 第二刀拿掉 |
