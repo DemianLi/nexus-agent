@@ -474,7 +474,7 @@ demian 2026-11-30 先定「由設計量完容量與記憶體之後再選」，�
 
 今天的 12 格宣告在 `harness/apps/harness/src/plugin-contributions.ts:22` 的 `RowContributions`：`tools`、`toolOptions`、`gates`、`resultListeners`、`preSteps`、`participants`、`projections`、`skillSources`、`commands`、`services`、`systemPrompt`、`threadSources`；內建列的 8 個 id 與順序在 `builtin-rows.ts:5` 的 `BUILTIN_ROW_IDS`。
 
-新契約從這一份出發：**manifest 的 `contributes` 一節用同樣的 12 個鍵宣告一列提供什麼**，是兩種語言共同的唯一來源（B9）。Rust 的列舉與結構、TS 的 `RowContributions` 型別、葉子薄層的形狀，都由它 codegen，不是第二份。加一格 = 改 manifest 的 schema 一處，兩邊的處理點都會編不過（Rust 用窮盡的 `match`，TS 用 `satisfies Record<…>`）。一列之內的折疊順序照今天：`tools`（帶 `toolOptions`）→ `gates` → `resultListeners` → `preSteps` → `systemPrompt` → `projections` → `participants` → `skillSources` → `commands` → `services`，之後才跑 `threadSources`；這個順序今天是程式碼（`plugin-config.ts:853-944` 的 `FOLD_STEPS` 與 `THREAD_SOURCES_STEP`，`ConsumedKeys` 檢查每一格都被消費），文件只寫各格走哪個通道；新契約把順序寫進語意文件，由確定性測試釘住。
+新契約從這一份出發：**manifest 的 `contributes` 一節用同樣的 12 個鍵宣告一列提供什麼**，是兩種語言共同的唯一來源（B9）。Rust 的列舉與結構、TS 的 `RowContributions` 型別、葉子薄層的形狀，都由它 codegen，不是第二份。加一格 = 改 manifest 的 schema 一處，兩邊的處理點都會編不過（Rust 用窮盡的 `match`，TS 用 `satisfies Record<…>`）。一列之內的折疊順序照今天：`tools`（帶 `toolOptions`）→ `gates` → `resultListeners` → `preSteps` → `systemPrompt` → `projections` → `participants` → `skillSources` → `commands` → `services`，之後才跑 `threadSources`；這個順序今天是程式碼（`plugin-config.ts:836-927` 的 `FOLD_STEPS` 與 `THREAD_SOURCES_STEP`，`ConsumedKeys` 檢查每一格都被消費），文件只寫各格走哪個通道；新契約把順序寫進語意文件，由確定性測試釘住。
 
 ### 15.2 分配規則：只有一份，逐格取哪一邊
 
