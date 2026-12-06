@@ -17,5 +17,5 @@ description: "home 底下的 `cordis.patch.yml` 不再被遷進變更紀錄，�
 
 1. 檢查 home（`$NEXUS_AGENT_HOME`，預設 `~/.nexus-agent`）有沒有 `cordis.patch.yml`，且沒有 `plugin-journal.jsonl`。沒有就不用做。
 2. 有的話，升級之前用 v0.6.3 起一次 serve（它會遷移），或把檔案內容改放進 `--patch <檔>`，或用 `plugin disable／enable／config set` 重做。
-3. 殘留的 `cordis.patch.yml`、`cordis.patch.yml.migrated-<時間>` 不再被讀，確認內容已在紀錄或 `--patch` 之後可以自己刪掉。
-4. 確認：`--dump-config` 印出的分組行寫 `patched by <home>/plugin-journal.jsonl` 或你的 `--patch` 檔，之前改過的列都在。
+3. 確認：`--dump-config` 印出的分組行寫 `patched by <home>/plugin-journal.jsonl` 或你的 `--patch` 檔，之前改過的列都在。
+4. 確認過了，殘留的 `cordis.patch.yml`、`cordis.patch.yml.migrated-<時間>` 才可以自己刪掉：它們不再被讀，刪掉之後設定救不回來。
