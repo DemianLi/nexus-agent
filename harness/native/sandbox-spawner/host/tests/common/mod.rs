@@ -1,6 +1,3 @@
-//! 整合測試共用的本機 HTTPS 伺服器、純 HTTP 伺服器與 CONNECT 代理（這些只用 std 與 rustls（ring）；憑證是 `tests/fixtures/tls/` 的夾具），
-//! 以及 MCP 橋測試的客戶端與等結果。每支測試只用到其中一部分。
-
 #![allow(dead_code)]
 
 pub mod fake_mcp;
@@ -44,7 +41,6 @@ fn server_config() -> Arc<ServerConfig> {
     Arc::new(config)
 }
 
-/// 信任 `ca-a.pem`、不經代理的 HTTPS 客戶端。
 pub fn client() -> reqwest::Client {
     let config = client_config(&fixture("ca-a.pem")).expect("根");
     http_client(config, &ProxyPolicy::direct()).expect("客戶端")

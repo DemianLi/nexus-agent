@@ -1,5 +1,3 @@
-//! 單元測試讀向量檔的小函式。
-
 use crate::json::Value;
 
 pub(crate) fn group<'a>(all: &'a Value, name: &str) -> &'a [Value] {

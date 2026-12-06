@@ -112,7 +112,6 @@ impl Default for Options {
     }
 }
 
-/// 其餘照預設、只多給監督行程參數的 [`Harness`]。
 fn harness_with(extra: Vec<&'static str>) -> Harness {
     Harness::start(Options {
         extra,
@@ -415,7 +414,6 @@ fn log(socket: &Path) -> Vec<String> {
         .collect()
 }
 
-/// 等這個對話行程記下 `host hello`。
 #[track_caller]
 fn wait_host_hello(socket: &Path) {
     assert!(

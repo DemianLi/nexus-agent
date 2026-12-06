@@ -1,5 +1,3 @@
-//! `composition.rs` 與 `composition_kernel.rs` 共用的骨架：起組合行程、收發控制框、當葉子連橋。兩支各自的情境寫在自己檔裡的 `impl`。
-
 use nexus_host::pair_protocol::{
     decode, encode, PairMessage, RejectCode, MAX_FRAME, PAIR_PROTOCOL_VERSION, RETRY_BACKOFF_MIN,
 };
@@ -31,7 +29,6 @@ pub struct Rig {
 }
 
 impl Rig {
-    /// 在新的暫存目錄起組合行程，什麼都還沒送。`--socket` 給的是目錄底下的 `front`，其餘參數由 `configure` 加。
     pub fn launch(
         prefix: &str,
         tag: &str,
@@ -137,17 +134,21 @@ impl Drop for Rig {
 }
 
 /// 橋上的葉子。
+#[derive(Clone, Copy, PartialEq)]
+pub enum Accept {
+    SameVersionOrRetryLater,
+    Anything,
+}
+
 pub struct Leaf {
     pub stream: UnixStream,
     pub buf: Vec<u8>,
-    /// 自己發的呼叫用的下一個 id。
     pub next_call: u64,
 }
 
 impl Leaf {
-    /// 連上、送 `hello`、讀到組合行程的 `hello`。被要求稍後再試就照協定的下限等了再連。`lenient` 時任一版本的 `hello`
-    /// 與任一種拒絕碼都算：剛丟掉的上一個葉子可能還沒被橋收掉。
-    pub fn join_with(rig: &Rig, lenient: bool) -> Leaf {
+    /// 連上、送 `hello`、讀到組合行程的 `hello`。被要求稍後再試就照協定的下限等了再連。
+    pub fn join_with(rig: &Rig, accept: Accept) -> Leaf {
         let until = Instant::now() + GUARD;
         loop {
             let stream = UnixStream::connect(rig.dir.join("pair.sock")).unwrap();
@@ -162,12 +163,12 @@ impl Leaf {
             });
             match leaf.read() {
                 Some(PairMessage::Hello { version })
-                    if lenient || version == PAIR_PROTOCOL_VERSION =>
+                    if accept == Accept::Anything || version == PAIR_PROTOCOL_VERSION =>
                 {
                     return leaf
                 }
                 Some(PairMessage::Rejected { code, .. })
-                    if lenient || code == RejectCode::RetryLater =>
+                    if accept == Accept::Anything || code == RejectCode::RetryLater =>
                 {
                     assert!(Instant::now() < until, "橋一直要葉子稍後再試");
                     std::thread::sleep(RETRY_BACKOFF_MIN);

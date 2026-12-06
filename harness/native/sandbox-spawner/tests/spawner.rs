@@ -217,7 +217,6 @@ fn request(id: u32, ws: &Path, argv: &[&str]) -> Spawn {
     }
 }
 
-/// `first` 是 `Ready` 就交回 spawner；啟動失敗（`Unavailable`）時回 None（`NEXUS_REQUIRE_LANDLOCK=1` 時直接紅）。
 fn ready_or_skip(s: Spawner, first: Event) -> Option<Spawner> {
     match first {
         Event::Ready { .. } => Some(s),
@@ -1323,7 +1322,6 @@ fn exec_probe(envs: &[(&str, &str)], ws: &Path, args: &[&str]) -> (String, Optio
     )
 }
 
-/// 單次模式的指令前半：`--exec` 與 [`exec_readable`] 的每個 `--read`。
 fn exec_cmd() -> Command {
     let mut cmd = Command::new(SPAWNER);
     cmd.arg("--exec");

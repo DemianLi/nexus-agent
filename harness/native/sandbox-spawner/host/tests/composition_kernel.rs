@@ -52,7 +52,7 @@ impl Rig {
 
 impl Leaf {
     fn join(rig: &Rig) -> Leaf {
-        Leaf::join_with(rig, true)
+        Leaf::join_with(rig, rig::Accept::Anything)
     }
 
     fn register(&mut self) {

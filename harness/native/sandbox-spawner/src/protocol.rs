@@ -354,7 +354,6 @@ pub fn take_frame_within(buf: &mut Vec<u8>, max: usize) -> Result<Option<Vec<u8>
     Ok(Some(payload))
 }
 
-/// 向量檔文字裡依序的每個 `hex` 值解成位元組。
 #[cfg(test)]
 pub(crate) fn hex_values(text: &str) -> Vec<Vec<u8>> {
     text.split("\"hex\": \"")

@@ -2846,7 +2846,6 @@ mod tests {
         );
     }
 
-    /// 照 `--run-dir`、`--conversation` 與 `flags` 組一個監督行程，稽核寫到 `audit`。
     fn assembled(run_dir: &str, conversation: &str, flags: &[&str], audit: &Path) -> Supervisor {
         let argv: Vec<OsString> = [
             "--run-dir",
@@ -4448,7 +4447,6 @@ mod tests {
         }
     }
 
-    /// 這一刻前台只收到這一則 `down`。
     #[track_caller]
     fn only_down(supervisor: &mut Supervisor, thread: &[u8], cause: DeathCause) {
         assert_eq!(front_events(supervisor), [down(thread, cause)]);

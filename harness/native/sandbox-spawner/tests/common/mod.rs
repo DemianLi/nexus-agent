@@ -25,7 +25,6 @@ pub fn me() -> u32 {
     std::process::id()
 }
 
-/// 系統暫存目錄底下建一個這個行程獨有的目錄：`<prefix>-<tag>-<pid>-<序號>`。
 pub fn temp_dir(prefix: &str, tag: &str) -> PathBuf {
     static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);

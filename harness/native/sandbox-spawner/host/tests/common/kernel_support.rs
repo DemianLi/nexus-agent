@@ -1,5 +1,3 @@
-//! `kernel*.rs` 幾支整合測試共用的輔助；每支只用到其中一部分。
-
 use nexus_host::json::{self, Value};
 use nexus_host::kernel::{Booting, FiberId, Kernel, Limits, Row, Service, Spec, Subject};
 use std::cell::RefCell;

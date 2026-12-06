@@ -32,14 +32,12 @@ fn spawner() -> std::path::PathBuf {
 const TOKEN: &str = "00112233445566778899aabbccddeeff";
 const OTHER: &str = "ffeeddccbbaa99887766554433221100";
 
-/// 在新的暫存目錄起一個握過手的宿主，回它的 socket 路徑。
 fn started(tag: &str) -> (PathBuf, HostProc) {
     let socket = temp_dir("nhost", tag).join("host.sock");
     let host = HostProc::start(&socket);
     (socket, host)
 }
 
-/// 連上宿主、讀逾時 10 秒。
 fn connect(socket: &Path) -> UnixStream {
     let stream = UnixStream::connect(socket).unwrap();
     stream

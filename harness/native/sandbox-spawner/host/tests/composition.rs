@@ -162,7 +162,7 @@ impl Rig {
 
 impl Leaf {
     fn join(rig: &Rig) -> Leaf {
-        Leaf::join_with(rig, false)
+        Leaf::join_with(rig, rig::Accept::SameVersionOrRetryLater)
     }
 
     fn register(&mut self) {
