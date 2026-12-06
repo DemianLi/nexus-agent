@@ -19,3 +19,4 @@ description: "home 底下的 `cordis.patch.yml` 不再被遷進變更紀錄，�
 2. 有的話，升級之前用 v0.6.3 起一次 serve（它會遷移），或把檔案內容改放進 `--patch <檔>`，或用 `plugin disable／enable／config set` 重做。
 3. 確認：`--dump-config` 印出的分組行寫 `patched by <home>/plugin-journal.jsonl` 或你的 `--patch` 檔，之前改過的列都在。
 4. 確認過了，殘留的 `cordis.patch.yml`、`cordis.patch.yml.migrated-<時間>` 才可以自己刪掉：它們不再被讀，刪掉之後設定救不回來。
+5. 確認改好了：home 裡 `ls <home>` 看不到 `cordis.patch.yml*`；重啟 serve，起動輸出沒有指到 `cordis.patch.yml` 的行；再跑一次 `--dump-config`，分組行與改過的列跟第 3 步一樣。
