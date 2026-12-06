@@ -1,3 +1,7 @@
+#[path = "common/kernel_support.rs"]
+#[allow(dead_code)]
+mod support;
+
 #[path = "common/leaf_sim.rs"]
 #[allow(dead_code)]
 mod leaf_sim;
@@ -15,6 +19,8 @@ use nexus_host::kernel::{
     KernelError, KernelEvent, Limits, Mode, Plugin, PluginError, RetryBudget, RetryLimits, Row,
     Service, Spec, State, Subject, SubscribeOptions, Tree, WaterfallEvent,
 };
+
+use support::settle;
 
 thread_local! {
     static LOG: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
@@ -230,16 +236,6 @@ fn leaves(nodes: &[Node]) -> Vec<Leaf> {
             Node::Group(_, children) => leaves(children),
         })
         .collect()
-}
-
-fn settle(k: &mut Kernel, now: Instant) {
-    for _ in 0..50 {
-        k.run(now);
-        if k.is_settled() {
-            return;
-        }
-    }
-    panic!("50 次 run 之內沒有穩定");
 }
 
 fn boot(rows: &[Row]) -> (Kernel, Instant) {

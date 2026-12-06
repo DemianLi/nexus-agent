@@ -1,15 +1,21 @@
 //! 綁定圖與擁有者檢查（#3402）：一條測試釘一條語意。
 
+#[path = "common/kernel_support.rs"]
+#[allow(dead_code)]
+mod support;
+
 use std::cell::RefCell;
 use std::sync::Arc;
 use std::time::Instant;
 
-use nexus_host::json::{self, Value};
+use nexus_host::json::Value;
 use nexus_host::kernel::config::Fields;
 use nexus_host::kernel::{
     Applied, Booting, Build, ConfigError, Cx, FiberId, Health, Kernel, KernelError, KernelEvent,
     Limits, Plugin, PluginError, Row, Service, Spec, State, Subject, Tree,
 };
+
+use support::{boot, cfg, find, owned, settle};
 
 thread_local! {
     static LOG: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
@@ -90,10 +96,6 @@ impl Plugin for Probe {
     }
 }
 
-fn cfg(text: &str) -> Value {
-    json::parse(text.as_bytes()).expect("測試設定要是合法 JSON")
-}
-
 /// 一列插件，列名就是 `tag`，方便在樹上找。`read` 的要 inject `counter`。
 fn plug(tag: &str, extra: &str) -> Row {
     let read = extra.contains(r#""read":true"#);
@@ -114,43 +116,11 @@ fn plug(tag: &str, extra: &str) -> Row {
     }
 }
 
-fn owned(name: &'static str, owner: &str, rows: Vec<Row>) -> Row {
-    Row::Group {
-        name,
-        disabled: false,
-        owner: Some(Subject::parse(owner).unwrap()),
-        rows,
-    }
-}
-
 fn kernel() -> (Booting, Instant) {
     let t0 = Instant::now();
     let mut k = Booting::new(Limits::default(), t0);
     k.set_log(|line| log(format!("log:{line}")));
     (k, t0)
-}
-
-fn settle(k: &mut Kernel, now: Instant) {
-    for _ in 0..50 {
-        k.run(now);
-        if k.is_settled() {
-            return;
-        }
-    }
-    panic!("50 次 run 之內沒有穩定");
-}
-
-fn boot(k: &mut Booting, t0: Instant, rows: &[Row]) {
-    k.load(k.root(), rows).unwrap();
-    settle(k, t0);
-}
-
-fn find(k: &Kernel, name: &str) -> FiberId {
-    k.report()
-        .into_iter()
-        .find(|r| r.name == name)
-        .unwrap_or_else(|| panic!("樹上沒有 {name}"))
-        .id
 }
 
 fn waiting_for(k: &Kernel, name: &str) -> Vec<String> {

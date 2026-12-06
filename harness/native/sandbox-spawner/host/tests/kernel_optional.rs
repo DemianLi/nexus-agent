@@ -1,5 +1,9 @@
 //! 選配依賴（#3462）：缺了照常起、後來出現才接上、必填的缺了就等待。
 
+#[path = "common/kernel_support.rs"]
+#[allow(dead_code)]
+mod support;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Instant;
@@ -9,6 +13,8 @@ use nexus_host::kernel::{
     Applied, Build, Cx, FiberId, Health, Inject, Kernel, Limits, Plugin, PluginError, Row, Service,
     Spec, State, Tree,
 };
+
+use support::settle;
 
 struct Counter(i64);
 impl Service for Counter {
@@ -58,16 +64,6 @@ static PROVIDER: Spec = Spec::fixed("provider", &[], false, |_| Ok(Box::new(Prov
 
 fn seen() -> Vec<(Option<i64>, Vec<String>)> {
     SEEN.with(|s| s.borrow().clone())
-}
-
-fn settle(k: &mut Kernel, now: Instant) {
-    for _ in 0..50 {
-        k.run(now);
-        if k.is_settled() {
-            return;
-        }
-    }
-    panic!("50 次 run 之內沒有穩定");
 }
 
 fn kernel() -> (Kernel, Instant) {

@@ -1,15 +1,21 @@
 //! 插件樹內核（`kernel`）的語意，一條測試釘一條。
 
+#[path = "common/kernel_support.rs"]
+#[allow(dead_code)]
+mod support;
+
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
-use nexus_host::json::{self, Value};
+use nexus_host::json::Value;
 use nexus_host::kernel::config::{self, Fields};
 use nexus_host::kernel::{
     Applied, Booting, CommitError, ConfigError, Cx, Effect, Event, FiberId, Health, Inject, Kernel,
     KernelError, KernelEvent, Limits, Plugin, PluginError, Range, RequiredProblem, Row, Service,
     Spec, State, Step, Tree, Version,
 };
+
+use support::{cfg, find, settle};
 
 thread_local! {
     static LOG: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
@@ -168,26 +174,11 @@ static REQUIRED_CONSUMER: Spec = {
     Spec::fixed("required-consumer", INJECT, true, build_probe)
 };
 
-fn cfg(text: &str) -> Value {
-    json::parse(text.as_bytes()).expect("測試設定要是合法 JSON")
-}
-
 fn kernel() -> (Booting, Instant) {
     let t0 = Instant::now();
     let mut k = Booting::new(Limits::default(), t0);
     k.set_log(|line| log(format!("log:{line}")));
     (k, t0)
-}
-
-/// 跑到樹穩定為止（不前進時間）。
-fn settle(k: &mut Kernel, now: Instant) {
-    for _ in 0..50 {
-        k.run(now);
-        if k.is_settled() {
-            return;
-        }
-    }
-    panic!("50 次 run 之內沒有穩定");
 }
 
 fn row(spec: &Spec, config: &str) -> Row {
@@ -203,14 +194,6 @@ fn boot(k: &mut Booting, t0: Instant, rows: &[Row]) {
     settle(k, t0);
     take_log();
     k.drain_events();
-}
-
-fn find(k: &Kernel, name: &str) -> FiberId {
-    k.report()
-        .into_iter()
-        .find(|r| r.name == name)
-        .unwrap_or_else(|| panic!("樹上沒有 {name}"))
-        .id
 }
 
 fn commit(k: &mut Kernel, t0: Instant, rows: Vec<Row>) -> Vec<KernelEvent> {

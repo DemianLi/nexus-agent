@@ -1,13 +1,19 @@
+#[path = "common/kernel_support.rs"]
+#[allow(dead_code)]
+mod support;
+
 use std::sync::Arc;
 use std::time::Instant;
 
-use nexus_host::json::{self, Value};
+use nexus_host::json::Value;
 use nexus_host::kernel::config::Fields;
 use nexus_host::kernel::graph::replay;
 use nexus_host::kernel::{
-    Applied, Booting, Build, ConfigError, Cx, Event, FiberId, GraphChange, Kernel, Limits, Plugin,
-    PluginError, Row, Service, Spec, State, StuckReason, Subject,
+    Applied, Booting, Build, ConfigError, Cx, Event, GraphChange, Kernel, Limits, Plugin,
+    PluginError, Row, Service, Spec, State, StuckReason,
 };
+
+use support::{boot, cfg, find, owned, settle};
 
 struct Counter(i64);
 impl Service for Counter {
@@ -59,10 +65,6 @@ impl Plugin for Probe {
     }
 }
 
-fn cfg(text: &str) -> Value {
-    json::parse(text.as_bytes()).expect("測試設定要是合法 JSON")
-}
-
 fn plug(name: &str, extra: &str) -> Row {
     let inject = if extra.contains(r#""read":true"#) {
         r#","inject":[{"service":"counter"}]"#
@@ -81,43 +83,11 @@ fn plug(name: &str, extra: &str) -> Row {
     }
 }
 
-fn owned(name: &'static str, owner: &str, rows: Vec<Row>) -> Row {
-    Row::Group {
-        name,
-        disabled: false,
-        owner: Some(Subject::parse(owner).unwrap()),
-        rows,
-    }
-}
-
 fn kernel() -> (Booting, Instant) {
     let t0 = Instant::now();
     let mut k = Booting::new(Limits::default(), t0);
     k.set_log(|_| {});
     (k, t0)
-}
-
-fn settle(k: &mut Kernel, now: Instant) {
-    for _ in 0..50 {
-        k.run(now);
-        if k.is_settled() {
-            return;
-        }
-    }
-    panic!("50 次 run 之內沒有穩定");
-}
-
-fn boot(k: &mut Booting, t0: Instant, rows: &[Row]) {
-    k.load(k.root(), rows).unwrap();
-    settle(k, t0);
-}
-
-fn find(k: &Kernel, name: &str) -> FiberId {
-    k.report()
-        .into_iter()
-        .find(|r| r.name == name)
-        .unwrap_or_else(|| panic!("樹上沒有 {name}"))
-        .id
 }
 
 fn assert_replay_matches(k: &Kernel) {
