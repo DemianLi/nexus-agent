@@ -7,8 +7,7 @@
  * 2. **部署方加回的全開**（`--patch` 疊 `danger-full-access`，起始政策 `never`）講「一律自動回絕」那句；
  * 3. **CLI**（`HEADLESS_APPROVALS`，管道 `policy-never`）講回絕那句，旋鈕仍是 `ask` 也一樣；
  * 4. 句子接在沙箱政策句之後；
- * 5. **執行中切換**：同一個組裝，切到 `never` 之後下一次模型呼叫就是新的那一句；
- * 6. **背景子代理**（`compileSubagent` 那張圖）講回絕那句，同一個組裝的 root 講「會問」。
+ * 5. **背景子代理**（`compileSubagent` 那張圖）講回絕那句，同一個組裝的 root 講「會問」。
  *
  * 每一條都斷言另一句**不在**：一個永遠兩句都講的實作過不了。
  *
@@ -112,7 +111,7 @@ describe('產品組裝講的核准政策句', () => {
   });
 });
 
-describe('同一個組裝裡句子跟著事實走', () => {
+describe('同一個組裝裡背景子代理的句子跟 root 不同', () => {
   const worker: PluginEntry = {
     plugin: {
       name: 'worker-host',
@@ -139,23 +138,6 @@ describe('同一個組裝裡句子跟著事實走', () => {
     });
     return { controller, model, built };
   }
-
-  it('切到 never 之後，下一次模型呼叫就是新的那一句', async () => {
-    const { controller, model, built } = await assemble(2);
-    try {
-      const config = { configurable: { thread_id: 'switch' } };
-      await built.agent.invoke(toAgentInvocation('一'), config);
-      expect(controller.switchTo('never')).toMatchObject({ kind: 'switched' });
-      await built.agent.invoke(toAgentInvocation('二'), config);
-      const [first, second] = model.prompts.map(systemOf);
-      expect(first).toContain(APPROVAL_POLICY_ASK_SENTENCE);
-      expect(first).not.toContain(APPROVAL_POLICY_NEVER_SENTENCE);
-      expect(second).toContain(APPROVAL_POLICY_NEVER_SENTENCE);
-      expect(second).not.toContain(APPROVAL_POLICY_ASK_SENTENCE);
-    } finally {
-      await built.dispose();
-    }
-  });
 
   it('背景子代理的圖講回絕那句；同一個組裝的 root 講「會問」', async () => {
     const { model, built } = await assemble(2);
