@@ -13,8 +13,6 @@
  * `createLiveModel` 會在送出前把這則整則拿掉（`live-model.ts` 的 `withEmptyAssistantContent`）。
  */
 
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { AIMessage } from '@langchain/core/messages';
 import { MemorySaver } from '@langchain/langgraph';
 import { ChatOpenAI } from '@langchain/openai';
@@ -31,6 +29,7 @@ import { historyFrames } from './conversation-history.js';
 import { DEFAULT_TOOL_TEXT_MAX_BYTES } from './settings/tool-text.js';
 import { ThreadPump } from './thread-pump.js';
 import { until } from './fixtures.js';
+import { listenHttp, sseChunk } from './fake-openai.testkit.js';
 
 type AiEntry = Extract<ConversationState['entries'][number], { kind: 'ai' }>;
 
@@ -45,7 +44,7 @@ const SAY = '甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉';
 async function slowOpenAi(scripts: readonly (readonly Record<string, unknown>[])[]) {
   const assistants: unknown[][] = [];
   const sent: number[] = [];
-  const server = createServer((req, res) => {
+  const server = await listenHttp((req, res) => {
     let body = '';
     req.on('data', (chunk: Buffer) => (body += chunk.toString()));
     req.on('end', () => {
@@ -54,13 +53,10 @@ async function slowOpenAi(scripts: readonly (readonly Record<string, unknown>[])
       assistants.push((parsed.messages ?? []).filter((message) => message.role === 'assistant'));
       sent.push(0);
       const chunk = (delta: Record<string, unknown>, finish: string | null = null) =>
-        `data: ${JSON.stringify({
-          id: `chatcmpl-${index}`,
-          object: 'chat.completion.chunk',
-          created: 0,
-          model: 'fake',
-          choices: [{ index: 0, delta, finish_reason: finish }],
-        })}\n\n`;
+        sseChunk(
+          { id: `chatcmpl-${index}` },
+          { choices: [{ index: 0, delta, finish_reason: finish }] },
+        );
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       res.write(chunk({ role: 'assistant', content: '' }));
       const deltas = scripts[index] ?? [{ content: '好。' }];
@@ -80,19 +76,13 @@ async function slowOpenAi(scripts: readonly (readonly Record<string, unknown>[])
       }, 40);
     });
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-  const { port } = server.address() as AddressInfo;
   return {
-    baseURL: `http://127.0.0.1:${port}/v1`,
+    baseURL: server.baseUrl,
     assistants,
     sent,
     // 先斷掉所有連線再關：按停止時串流還開到一半，只 `close()` 會等那條連線自己收，量到 2.9 秒
     // （同檔其他三個測試整個才 0.2 秒），那一個測試因此只剩 1.5 倍的餘裕就撞 5 秒的預設逾時。
-    close: () =>
-      new Promise<void>((resolve) => {
-        server.close(() => resolve());
-        server.closeAllConnections();
-      }),
+    close: () => server.close({ closeAllConnections: true }),
   };
 }
 

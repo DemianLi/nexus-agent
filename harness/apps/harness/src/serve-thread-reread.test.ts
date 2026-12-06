@@ -14,7 +14,7 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { bodyLog, foldTurn, serveClient } from './fixtures.js';
+import { bodyLog } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { projectKey } from './jsonl-session-store.js';
 import { changePlugin } from './plugin-change.js';
@@ -31,6 +31,7 @@ import {
   FIXTURE_PATCH_DIR_PREFIX,
   PROCESS_MODEL_UNDER_TEST,
   startServeUnderTest,
+  sayOrError as say,
 } from './serve-under-test.fixture.js';
 import type { ServeUnderTest } from './serve-under-test.fixture.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
@@ -132,22 +133,6 @@ async function start(env: NodeJS.ProcessEnv, lines: string[]): Promise<ServeUnde
   })) as ServeUnderTest;
   running = server;
   return server;
-}
-
-/** 在這條 thread 上說一句，跑完一輪；建不起來就回錯誤訊息。 */
-async function say(server: ServeUnderTest, thread: string): Promise<string | undefined> {
-  const client = await serveClient(server);
-  // 建不起來的 thread，開下行那一步就被拒，原因在 serve 的日誌。
-  const events = await client.openEvents(thread).catch((error: unknown) => error as Error);
-  if (events instanceof Error) return events.message;
-  try {
-    const started = await client.runStart(thread, '說點什麼');
-    if (started.type === 'error') return started.message;
-    await foldTurn(events);
-    return undefined;
-  } finally {
-    await events.return?.(undefined);
-  }
 }
 
 async function header(dir: string, thread: string): Promise<{ configHash?: string }> {

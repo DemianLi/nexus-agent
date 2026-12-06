@@ -22,6 +22,7 @@ import { createNexusAgent } from './agent-factory.js';
 import { PrunedMemorySaver } from './pruned-memory-saver.js';
 import { ScriptedChatModel, type ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
+import { namesOf } from './fixtures.js';
 
 type Loop = 'langgraph' | 'native';
 
@@ -140,18 +141,6 @@ async function runToEnd(
   await run.pump.whenIdle();
   // 收尾之後還在跑的東西要有機會露面：跑過的模型與工具都是同步或幾拍內落定。
   await settle(50);
-}
-
-/** `tool/call` 記下的名字，照 callId 找。 */
-function namesOf(events: readonly SessionEvent[]): Map<string, string> {
-  const names = new Map<string, string>();
-  for (const event of events) {
-    if (event.type === 'tool/call') {
-      const { callId, name } = (event as SessionEvent<'tool/call'>).data;
-      names.set(callId, name);
-    }
-  }
-  return names;
 }
 
 /** 共同斷言：最後一筆是這一輪的收尾，之後沒有事件；每顆呼叫日誌與對話各一筆結果；0 違規。 */

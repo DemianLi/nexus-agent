@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 
-import { bodyLog, foldTurn, serveClient } from './fixtures.js';
+import { bodyLog } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { seedHomePatch, writeJournalText } from './plugin-journal.fixture.js';
 import { PLUGIN_SNAPSHOT_FILE_NAME } from './plugin-snapshot.js';
@@ -20,6 +20,7 @@ import type { PluginSnapshot } from './plugin-snapshot.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
+import { sayOrError as say } from './serve-under-test.fixture.js';
 
 const { tempDir } = useTempDirs();
 let running: RunningServe | undefined;
@@ -64,21 +65,6 @@ async function start(env: NodeJS.ProcessEnv, lines: string[]): Promise<RunningSe
   })) as RunningServe;
   running = server;
   return server;
-}
-
-/** 在這條 thread 上說一句，讓它組裝一次（重讀一次清單）；建不起來就回錯誤訊息。 */
-async function say(server: RunningServe, thread: string): Promise<string | undefined> {
-  const client = await serveClient(server);
-  const events = await client.openEvents(thread).catch((error: unknown) => error as Error);
-  if (events instanceof Error) return events.message;
-  try {
-    const started = await client.runStart(thread, '說點什麼');
-    if (started.type === 'error') return started.message;
-    await foldTurn(events);
-    return undefined;
-  } finally {
-    await events.return?.(undefined);
-  }
 }
 
 /** `--dump-config` 印出來的列 id（同一個 home、同一組 patch）。 */

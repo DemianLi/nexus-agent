@@ -7,17 +7,13 @@
  * 零憑證、零外部連線：模型是 `ScriptedChatModel`，工具是會睡一下、記在途數的探針。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
 import { ToolMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
 import { tool } from '@langchain/core/tools';
 import { Annotation, END, MemorySaver, Send, START, StateGraph } from '@langchain/langgraph';
 import { BACKGROUND_SESSION_CONFIG_KEY, CONCURRENCY_SAFE_METADATA_KEY } from '@nexus/core';
 import type { PluginEntry } from '@nexus/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
@@ -31,6 +27,9 @@ import {
   agentLoopPlugin,
   DEFAULT_MAX_PARALLEL_TOOL_CALLS,
 } from './settings/agent-loop.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 /** 量在途數的探針工具。每次組裝各建一份，計數不串。 */
 function probe() {
@@ -234,10 +233,7 @@ describe('每步平行工具呼叫上限（#711）', { timeout: 30_000 }, () => 
   describe('背景子代理（另編的圖，不在 root 那次 invoke 的執行脈絡裡）', () => {
     let dir: string;
     beforeEach(async () => {
-      dir = await mkdtemp(join(tmpdir(), 'nexus-bg-parallel-'));
-    });
-    afterEach(async () => {
-      await rm(dir, { recursive: true, force: true });
+      dir = temps.tempDir('nexus-bg-parallel-');
     });
 
     it('組裝點給背景圖帶上同一個值', async () => {

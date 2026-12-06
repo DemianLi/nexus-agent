@@ -57,7 +57,7 @@ import {
 } from '@nexus/plugin-sandbox-policy';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedToolCall, ScriptedTurn } from './scripted-model.js';
-import { shippedPluginsWithOptionalRows, withScriptedModel } from './fixtures.js';
+import { shippedPluginsWithOptionalRows, withScriptedModel, flatten } from './fixtures.js';
 import {
   APPROVAL_INVALID_REPLY,
   ApprovalPolicyController,
@@ -76,17 +76,6 @@ if (shippedSandboxPolicy === undefined) throw new Error('出貨清單上沒有 s
 const sandboxPolicyRow = shippedSandboxPolicy;
 
 const shipped = await shippedPluginsWithOptionalRows();
-
-/** 把一則訊息的 `content` 攤成字串，同 `sandbox-policy.test.ts`。 */
-function flatten(content: unknown): string {
-  if (typeof content === 'string') return content;
-  if (Array.isArray(content)) return content.map(flatten).join('\n');
-  if (content !== null && typeof content === 'object') {
-    const text = (content as { text?: unknown }).text;
-    return typeof text === 'string' ? text : JSON.stringify(content);
-  }
-  return String(content);
-}
 
 /** 這條 thread 到目前為止每一則工具結果的文字，依出現順序。 */
 function toolTexts(result: { messages: unknown }): string[] {

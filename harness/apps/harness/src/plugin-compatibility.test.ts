@@ -4,20 +4,11 @@
  * 接進載入器、掉的是哪一列，見 `plugin-config.test.ts`。
  */
 
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { NEXUS_CORE_VERSION } from '@nexus/core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
   assertPluginCompatible,
   evaluatePluginCompatibility,
@@ -25,16 +16,13 @@ import {
   PluginCompatibilityError,
   VENDORED_PACKAGE_NAMES,
 } from './plugin-compatibility.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const roots: string[] = [];
-afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
-});
+const temps = useTempDirs();
 
 /** 一個帶 manifest 的插件目錄，回傳入口檔路徑。 */
 function plugin(manifest: unknown, rawManifest?: string): string {
-  const root = mkdtempSync(join(tmpdir(), 'nexus-peer-'));
-  roots.push(root);
+  const root = temps.tempDir('nexus-peer-');
   const dir = join(root, 'src');
   mkdirSync(dir);
   const text = rawManifest ?? JSON.stringify(manifest);

@@ -7,7 +7,7 @@
 
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, readlinkSync, rmSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, symlink, utimes, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -83,6 +83,9 @@ import {
   takeFrames,
 } from './supervisor-protocol.js';
 import { signalPid } from './test-pids.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const SUPERVISOR = process.env.NEXUS_SUPERVISOR_BIN;
 /** `nexus-composition` 的執行檔：一對（#2769）的整合測試要它；沒設就跳過。 */
@@ -105,7 +108,6 @@ interface Running {
   loginUrl(n: number): Promise<string>;
 }
 
-const roots: string[] = [];
 const children: ChildProcess[] = [];
 
 afterEach(async () => {
@@ -115,7 +117,6 @@ afterEach(async () => {
       await new Promise((resolve) => child.once('exit', resolve));
     }
   }
-  await Promise.all(roots.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
 async function freePort(): Promise<number> {
@@ -156,7 +157,7 @@ async function start(
   options: StartOptions = {},
 ): Promise<Running> {
   const dir = options.dir ?? (await mkdtemp(join(tmpdir(), 'nexus-per-thread-')));
-  if (options.dir === undefined) roots.push(dir);
+  if (options.dir === undefined) temps.trackTemp(dir);
   const patch = join(dir, 'script.patch.yml');
   // 監督行程的旗標由啟動器組，測試要加的經一支 `exec` 包裝：pid 不變，`childrenRunning` 照樣找得到子行程。
   // 啟動器在 `supervisorBinary` 旁邊找宿主，所以包裝旁邊也要有一個。
@@ -1226,8 +1227,7 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
   }, 180_000);
 
   it('停機整條路：對監督行程送 SIGTERM，整台結束碼 0、宿主結束碼 0，server 收到 SIGTERM 且已不在，稽核裡沒有送過 SIGKILL 的 sweep', async () => {
-    const termDir = await mkdtemp(join(tmpdir(), 'nexus-mcp-term-'));
-    roots.push(termDir);
+    const termDir = temps.tempDir('nexus-mcp-term-');
     const marker = `--marker-${String(Date.now())}-${String(process.pid)}`;
     const running = await start(callOnce(), rowFor(marker, { FIXTURE_TERM_DIR: termDir }));
     const exit = new Promise<number | null>((resolve) => {
@@ -1285,8 +1285,7 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
   }, 180_000);
 
   it('要問的工具經宿主連照樣先問：核准前 server 沒收到呼叫，核准後才收到、結果回得來', async () => {
-    const logDir = await mkdtemp(join(tmpdir(), 'nexus-mcp-calls-'));
-    roots.push(logDir);
+    const logDir = temps.tempDir('nexus-mcp-calls-');
     const callLog = join(logDir, 'calls.log');
     const marker = `--marker-${String(Date.now())}-${String(process.pid)}`;
     const running = await start(callOnce(), rowFor(marker, { FIXTURE_CALL_LOG: callLog }, 'ask'));
@@ -1825,8 +1824,7 @@ describe.skipIf(COMPOSITION === undefined)(
   '真的組合行程寫會話日誌（#2571）：這個測試自己當監督行程與葉子',
   () => {
     async function pairWithComposition() {
-      const dir = await mkdtemp(join(tmpdir(), 'ncl-'));
-      roots.push(dir);
+      const dir = temps.tempDir('ncl-');
       const listener = createServer();
       await new Promise<void>((resolve) => listener.listen(join(dir, 'leaf.sock'), resolve));
       const child = spawn(
@@ -1986,8 +1984,7 @@ const COLD_START_SAMPLES = 5;
  * 跑的是原始碼（`node --import tsx`），模型是腳本、沒有外掛，環境只有 `PATH`、暫存的 home 與 {@link SOURCE_PATHS}。
  */
 async function coldStartMs(loop: 'default' | 'native'): Promise<number> {
-  const dir = await mkdtemp(join(tmpdir(), 'nexus-cold-start-'));
-  roots.push(dir);
+  const dir = temps.tempDir('nexus-cold-start-');
   const sockets = join(dir, 'sockets');
   await mkdir(sockets, { mode: 0o700 });
   const patch = join(dir, 'script.patch.yml');

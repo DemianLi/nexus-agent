@@ -6,12 +6,14 @@
  * 與下一次追加：把手回報什麼不重要，下一個寫者讀得回來才重要。
  */
 
-import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 /** 製造磁碟錯誤。除了 `shortWriteCap` 是持續的，其餘都是**一次性**的：用一次就清掉。 */
 interface Fault {
@@ -122,16 +124,12 @@ const DISABLE_TODO: JournalBody = {
 };
 const ENABLE_TODO = { ...DISABLE_TODO, op: 'enable', before: true, after: false } as JournalBody;
 
-const temporary: string[] = [];
 afterEach(() => {
   state.fault = undefined;
-  for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
 function journalPath(): string {
-  const root = mkdtempSync(join(tmpdir(), 'nexus-journal-append-'));
-  chmodSync(root, 0o700);
-  temporary.push(root);
+  const root = temps.tempDir('nexus-journal-append-', { mode: 0o700 });
   return join(root, 'j.jsonl');
 }
 

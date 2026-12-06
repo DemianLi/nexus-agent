@@ -13,8 +13,6 @@
  * - 「模型下一輪看不到備註」配著「那一份 prompt 裡有下一句話」——不然「根本沒抓到那一輪」也長這樣。
  */
 
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { tool } from '@langchain/core/tools';
 import { MemorySaver } from '@langchain/langgraph';
 import { ChatOpenAI } from '@langchain/openai';
@@ -49,6 +47,7 @@ import { ThreadPump } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import type { WireHandler } from './wire-handler.js';
 import { composeAttachSessions } from './session-attach.js';
+import { fakeEndpoint } from './log-derived-history.fixture.js';
 
 const shipped = await shippedPlugins();
 
@@ -537,32 +536,14 @@ describe('查不到的目標', () => {
  * chunk 不帶 `id`——供應商沒給 id 的那一種。
  */
 async function fakeOpenAi(texts: readonly string[], chunkId: boolean) {
-  let served = 0;
-  const server = createServer((req, res) => {
-    req.resume();
-    req.on('end', () => {
-      served += 1;
-      const text = texts[served - 1] ?? '（腳本用完）';
-      const chunk = (delta: Record<string, unknown>, finish: string | null = null) =>
-        `data: ${JSON.stringify({
-          ...(chunkId && { id: `chatcmpl-${served}` }),
-          object: 'chat.completion.chunk',
-          created: 0,
-          model: 'fake',
-          choices: [{ index: 0, delta, finish_reason: finish }],
-        })}\n\n`;
-      res.writeHead(200, { 'content-type': 'text/event-stream' });
-      res.write(chunk({ role: 'assistant', content: text }));
-      res.write(chunk({}, 'stop'));
-      res.end('data: [DONE]\n\n');
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-  const { port } = server.address() as AddressInfo;
-  return {
-    baseURL: `http://127.0.0.1:${port}/v1`,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
-  };
+  return fakeEndpoint(
+    (index) => ({
+      content: texts[index] ?? '（腳本用完）',
+      id: `chatcmpl-${index + 1}`,
+      omitId: !chunkId,
+    }),
+    true,
+  );
 }
 
 describe('上游絆索：串流 message-start 的 id 就是日誌 assistant/message 記的那個', () => {

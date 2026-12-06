@@ -14,7 +14,7 @@ import { createHash } from 'node:crypto';
 import { MemorySaver } from '@langchain/langgraph';
 import type { BaseMessage, ToolMessage } from '@langchain/core/messages';
 import { createWireClient, uploadPath } from '@nexus/wire';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
 import { AttachmentStore, attachmentsRootOf } from './attachment-store.js';
@@ -23,6 +23,9 @@ import { emptyCommandPoint, loopbackRequest, noSessions, TEST_BROWSER_AUTH } fro
 import { ScriptedChatModel } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const BASE_URL = 'http://wire.test';
 
@@ -30,12 +33,8 @@ let home: string;
 let store: AttachmentStore;
 
 beforeEach(async () => {
-  home = await mkdtemp(join('/var/tmp', 'nexus-upload-'));
+  home = temps.tempDir('nexus-upload-', { base: '/var/tmp' });
   store = new AttachmentStore(attachmentsRootOf(home));
-});
-
-afterEach(async () => {
-  await rm(home, { recursive: true, force: true });
 });
 
 function connect(options: { maxUploadBytes?: number } = {}) {

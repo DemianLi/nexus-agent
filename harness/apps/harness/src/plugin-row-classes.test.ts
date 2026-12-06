@@ -2,28 +2,22 @@
  * 分類表的守衛（[#1406](https://github.com/DemianLi/nexus-agent/issues/1406)）。
  */
 
-import { chmodSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { loadDefaultPlugins } from './plugin-config.js';
 import { classOfRow, ROW_CLASSES, STARTUP_READ_PLUGINS } from './plugin-row-classes.js';
 import { ROW_RULES } from './plugin-row-rules.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
-
-afterEach(() => {
-  for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
-});
+const temps = useTempDirs();
 
 /** 出貨清單（serve 載入的全部：`cordis.yml` 加 `cordis.serve.yml`）每一列的 id 與插件名。 */
 async function shippedRows(): Promise<{ id: string; pluginName: string | undefined }[]> {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-row-classes-'));
-  temporary.push(dir);
-  chmodSync(dir, 0o700);
+  const dir = temps.tempDir('nexus-row-classes-', { mode: 0o700 });
   const loaded = await loadDefaultPlugins({ serve: true, env: { [HARNESS_HOME_ENV]: dir } });
   const nameOf = new Map<string, string>();
   for (const entry of loaded.plugins) {

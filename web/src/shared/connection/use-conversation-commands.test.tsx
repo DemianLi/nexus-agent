@@ -8,6 +8,7 @@ import {
   THREAD_HISTORY_TOO_DEEP_TEXT,
 } from '@/shared/connection/refusal-text';
 import { commandsFailedText, useConversation } from '@/shared/connection/use-conversation';
+import { tick } from '@/test/scripted-client';
 
 /**
  * 命令清單與技能清單跟著連線走（[#1929](https://github.com/DemianLi/nexus-agent/issues/1929)，照 dsh 的
@@ -59,15 +60,6 @@ function scriptedClient(
     started,
     failLatest: () => fails[fails.length - 1]!(new Error('network error')),
   };
-}
-
-/** 讓 promise 鏈跑完、再推進假時鐘。 */
-async function tick(ms = 0) {
-  await act(async () => {
-    for (let i = 0; i < 10; i++) await Promise.resolve();
-    if (ms > 0) await vi.advanceTimersByTimeAsync(ms);
-    for (let i = 0; i < 10; i++) await Promise.resolve();
-  });
 }
 
 /** 斷一次線、推過第 1 次重試的退避（亂數固定 0：250ms），等它接回。 */

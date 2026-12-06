@@ -14,9 +14,7 @@
  * **零憑證**：對手方是本機的假端點。
  */
 
-import { createServer } from 'node:http';
 import type { ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { MemorySaver } from '@langchain/langgraph';
 import { deriveTokenUsage } from '@nexus/core';
 import type { SessionEvent, SessionEventMap } from '@nexus/core';
@@ -36,6 +34,7 @@ import {
   totalsOf,
 } from './session-totals.fixture.js';
 import { until } from './fixtures.js';
+import { listenHttp } from './fake-openai.testkit.js';
 
 /** 假端點這一次請求怎麼收場。 */
 type Ending =
@@ -63,7 +62,7 @@ const REPORTED_CACHED = {
   prompt_tokens_details: { cached_tokens: 200, cache_write_tokens: 50 },
 };
 
-let server: ReturnType<typeof createServer>;
+let server: Awaited<ReturnType<typeof listenHttp>>;
 let baseUrl: string;
 let ending: Ending;
 let savedKey: string | undefined;
@@ -97,7 +96,7 @@ beforeEach(async () => {
   bodies.length = 0;
   savedKey = process.env[LIVE_API_KEY_ENV];
   process.env[LIVE_API_KEY_ENV] = 'fake-key-for-loopback';
-  server = createServer((req, res) => {
+  server = await listenHttp((req, res) => {
     let raw = '';
     req.on('data', (part: Buffer) => (raw += part.toString()));
     req.on('end', () => {
@@ -105,15 +104,13 @@ beforeEach(async () => {
       finish(res, ending);
     });
   });
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-  baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
+  baseUrl = server.baseUrl;
 });
 
 afterEach(async () => {
   if (savedKey === undefined) delete process.env[LIVE_API_KEY_ENV];
   else process.env[LIVE_API_KEY_ENV] = savedKey;
-  server.closeAllConnections();
-  await new Promise<void>((done) => server.close(() => done()));
+  await server.close({ closeAllConnections: true });
 });
 
 const isRootDone = (frame: Event): boolean =>

@@ -3,25 +3,19 @@
  * 權限過寬或內容認不得就拒絕、不覆寫，兩個行程同時第一次建立拿到同一個。
  */
 
-import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { chmod, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { loadOrCreateMetricsToken, METRICS_TOKEN_FILE } from './metrics-token.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const dirs: string[] = [];
+const temps = useTempDirs();
 
 async function scratch(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), 'nexus-metrics-token-'));
-  dirs.push(dir);
-  return dir;
+  return temps.tempDir('nexus-metrics-token-');
 }
-
-afterEach(async () => {
-  for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
-});
 
 describe('loadOrCreateMetricsToken', () => {
   it('沒有就建：上層目錄 0700、檔 0600、內容是 43 字元的 base64url 加一個換行（監控那一側原樣讀得了）', async () => {

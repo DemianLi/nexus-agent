@@ -8,8 +8,7 @@
  * @module
  */
 
-import { createServer } from 'node:http';
-import type { IncomingHttpHeaders, Server, ServerResponse } from 'node:http';
+import type { IncomingHttpHeaders, ServerResponse } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { BaseCallbackHandler } from '@langchain/core/callbacks/base';
 import type { BaseChatModel } from '@langchain/core/language_models/chat_models';
@@ -34,6 +33,7 @@ import type { BaseChatOpenAIFields } from './base-chat-openai.js';
 import { classifyTurnFailure, createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
 import { MEASURED_MODELS } from './eval/tiers.js';
 import { liveModelConfigSchema } from './settings/live-model.js';
+import { listenHttp } from './fake-openai.testkit.js';
 
 type Script = (response: ServerResponse) => void;
 
@@ -42,7 +42,7 @@ interface Received {
   readonly body: string;
 }
 
-let server: Server;
+let server: Awaited<ReturnType<typeof listenHttp>>;
 let baseUrl: string;
 let received: Received[] = [];
 let script: Script = (response) => response.end();
@@ -52,7 +52,7 @@ beforeEach(async () => {
   received = [];
   savedKey = process.env[LIVE_API_KEY_ENV];
   process.env[LIVE_API_KEY_ENV] = 'fake-key-for-loopback';
-  server = createServer((request, response) => {
+  server = await listenHttp((request, response) => {
     const parts: Buffer[] = [];
     request.on('data', (part: Buffer) => parts.push(part));
     request.on('end', () => {
@@ -60,17 +60,13 @@ beforeEach(async () => {
       script(response);
     });
   });
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-  const address = server.address();
-  if (address === null || typeof address === 'string') throw new Error('拿不到 loopback 埠');
-  baseUrl = `http://127.0.0.1:${address.port}/v1`;
+  baseUrl = server.baseUrl;
 });
 
 afterEach(async () => {
   if (savedKey === undefined) delete process.env[LIVE_API_KEY_ENV];
   else process.env[LIVE_API_KEY_ENV] = savedKey;
-  server.closeAllConnections();
-  await new Promise<void>((done) => server.close(() => done()));
+  await server.close({ closeAllConnections: true });
 });
 
 const sse = (payload: unknown): string => `data: ${JSON.stringify(payload)}\n\n`;

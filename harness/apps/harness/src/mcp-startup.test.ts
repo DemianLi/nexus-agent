@@ -7,8 +7,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -25,25 +24,24 @@ import { signalPid } from './test-pids.fixture.js';
 import { seedHomePatch } from './plugin-journal.fixture.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const FIXTURE_SERVER = fileURLToPath(new URL('./mcp-fixture-server.ts', import.meta.url));
 /** 假伺服器的工具在模型面的名字（`serverName` 是 `late`）。 */
 const LATE_TOOL = 'mcp__late__fetch_changelog';
 
-const temporary: string[] = [];
 let running: RunningServe | undefined;
 
 afterEach(async () => {
   await running?.close();
   running = undefined;
-  for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
 /** 一個私有 home：覆寫檔插一列 MCP，指到那支包裝腳本。回 env 與「讓伺服器恢復」的函式。 */
 function homeWithLateServer(extraConfig = ''): { env: NodeJS.ProcessEnv; recover: () => void } {
-  const home = mkdtempSync(join(tmpdir(), 'nexus-mcp-startup-'));
-  temporary.push(home);
-  chmodSync(home, 0o700);
+  const home = temps.tempDir('nexus-mcp-startup-', { mode: 0o700 });
   const flag = join(home, 'up');
   const wrapper = join(home, 'late-server.mjs');
   writeFileSync(

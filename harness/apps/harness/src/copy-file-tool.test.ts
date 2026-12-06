@@ -4,25 +4,23 @@
  */
 
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { COPY_INTO, COPY_SOURCE, createFsService, loadPlugins } from '@nexus/core';
 import type { CopyRequest } from '@nexus/core';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { COPY_FILE_TOOL_NAME, copyFileEntry, createCopyFileTool } from './copy-file-tool.js';
 import { toolFsPlugin } from './settings/tool-fs.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 let root: string;
 
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'nexus-copy-tool-'));
-});
-
-afterEach(async () => {
-  await rm(root, { recursive: true, force: true });
+  root = temps.tempDir('nexus-copy-tool-');
 });
 
 function copyTool() {

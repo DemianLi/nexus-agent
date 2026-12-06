@@ -22,11 +22,10 @@ import {
   toLoggedMessage,
 } from '@nexus/core';
 import type { PluginEntry, SessionEvent, SpillRef, StoredSessionHeader } from '@nexus/core';
-import type { Event, InboxPayload } from '@nexus/wire';
+import type { Event } from '@nexus/wire';
 import {
   emptyConversation,
   formatSessionReferenceMention,
-  INBOX,
   reduceAll,
   SessionReferenceError,
 } from '@nexus/wire';
@@ -36,7 +35,7 @@ import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
 import { historyPage } from './conversation-history.js';
-import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
+import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH, inboxPushes } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
@@ -141,13 +140,6 @@ function marks(events: readonly SessionEvent[]): string[] {
 
 function humanTexts(prompt: readonly BaseMessage[] | undefined): string[] {
   return (prompt ?? []).filter((message) => message.getType() === 'human').map((m) => m.text);
-}
-
-function inboxPushes(frames: readonly Event[]): InboxPayload[] {
-  return frames.flatMap((frame) => {
-    const data = frame.params.data as { name?: unknown; payload?: unknown } | null;
-    return frame.method === 'custom' && data?.name === INBOX ? [data.payload as InboxPayload] : [];
-  });
 }
 
 interface Hooks {

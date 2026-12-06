@@ -291,6 +291,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { STATUS_FIGURES } from '@/components/ui/status-glyph';
 import { StepGroup, StepRow } from '@/components/ui/tool-steps';
 import type { Step } from '@/components/ui/tool-steps';
+import type { ReactNode } from 'react';
 
 const params = new URLSearchParams(window.location.search);
 const dark = params.get('theme') === 'dark';
@@ -1615,6 +1616,18 @@ const GUARD_SUBAGENTS: SubagentControl = {
 };
 const ASK_INPUT = JSON.stringify({ questions: [{ id: 'd', question: '哪一天？' }] });
 
+function ScrolledRun({ children }: { children: ReactNode }) {
+  return (
+    <MessageScrollerProvider>
+      <MessageScroller>
+        <MessageScrollerViewport aria-label="工具段">
+          <MessageScrollerContent>{children}</MessageScrollerContent>
+        </MessageScrollerViewport>
+      </MessageScroller>
+    </MessageScrollerProvider>
+  );
+}
+
 function ToolCardsPage() {
   const [open, setOpen] = useState(true);
   return (
@@ -1629,30 +1642,23 @@ function ToolCardsPage() {
         gap: 12,
       }}
     >
-      {/* 段裡每一則是一格 `MessageScrollerItem`，要包在 scroller 裡（同 `Transcript`）。 */}
-      <MessageScrollerProvider>
-        <MessageScroller>
-          <MessageScrollerViewport aria-label="工具段">
-            <MessageScrollerContent>
-              <ToolRun
-                run={{
-                  kind: 'tool-run',
-                  id: 'tools:run-0',
-                  entries: RUN_ENTRIES,
-                  tools: RUN_TOOLS,
-                }}
-                open={open}
-                onOpenChange={setOpen}
-                renderEntry={(entry) =>
-                  entry.kind === 'tool' ? (
-                    <ToolCard entry={entry} defaultOpen={entry.id === 'run-1'} />
-                  ) : null
-                }
-              />
-            </MessageScrollerContent>
-          </MessageScrollerViewport>
-        </MessageScroller>
-      </MessageScrollerProvider>
+      <ScrolledRun>
+        <ToolRun
+          run={{
+            kind: 'tool-run',
+            id: 'tools:run-0',
+            entries: RUN_ENTRIES,
+            tools: RUN_TOOLS,
+          }}
+          open={open}
+          onOpenChange={setOpen}
+          renderEntry={(entry) =>
+            entry.kind === 'tool' ? (
+              <ToolCard entry={entry} defaultOpen={entry.id === 'run-1'} />
+            ) : null
+          }
+        />
+      </ScrolledRun>
       <ToolCard
         entry={CARD({
           id: 'running',
@@ -1865,35 +1871,28 @@ function ReasoningPage() {
       <div data-guard-reasoning="running">
         <ReasoningRow text={REASONING_LONG} running />
       </div>
-      {/* 段裡每一則是一格 `MessageScrollerItem`，要包在 scroller 裡（同 `Transcript`）。 */}
       <div data-guard-reasoning="panel">
-        <MessageScrollerProvider>
-          <MessageScroller>
-            <MessageScrollerViewport aria-label="工具段">
-              <MessageScrollerContent>
-                <ToolRun
-                  run={{
-                    kind: 'tool-run',
-                    id: 'tools:reasoning-run-0',
-                    entries: REASONING_RUN_ENTRIES,
-                    tools: REASONING_RUN_ENTRIES.filter(
-                      (entry): entry is ToolEntry => entry.kind === 'tool',
-                    ),
-                  }}
-                  open={open}
-                  onOpenChange={setOpen}
-                  renderEntry={(entry) =>
-                    entry.kind === 'tool' ? (
-                      <ToolCard entry={entry} />
-                    ) : entry.kind === 'ai' && entry.reasoning !== undefined ? (
-                      <ReasoningRow text={entry.reasoning} running={false} />
-                    ) : null
-                  }
-                />
-              </MessageScrollerContent>
-            </MessageScrollerViewport>
-          </MessageScroller>
-        </MessageScrollerProvider>
+        <ScrolledRun>
+          <ToolRun
+            run={{
+              kind: 'tool-run',
+              id: 'tools:reasoning-run-0',
+              entries: REASONING_RUN_ENTRIES,
+              tools: REASONING_RUN_ENTRIES.filter(
+                (entry): entry is ToolEntry => entry.kind === 'tool',
+              ),
+            }}
+            open={open}
+            onOpenChange={setOpen}
+            renderEntry={(entry) =>
+              entry.kind === 'tool' ? (
+                <ToolCard entry={entry} />
+              ) : entry.kind === 'ai' && entry.reasoning !== undefined ? (
+                <ReasoningRow text={entry.reasoning} running={false} />
+              ) : null
+            }
+          />
+        </ScrolledRun>
       </div>
     </div>
   );
@@ -2093,29 +2092,20 @@ function DiffStatsPage() {
         <div data-guard-diffstats="page">
           <DiffStats added={1234} removed={0} />
         </div>
-        {/* 段裡每一則是一格 `MessageScrollerItem`，要包在 scroller 裡（同 `Transcript`）。 */}
         <div data-guard-diffstats="panel">
-          <MessageScrollerProvider>
-            <MessageScroller>
-              <MessageScrollerViewport aria-label="工具段">
-                <MessageScrollerContent>
-                  <ToolRun
-                    run={{
-                      kind: 'tool-run',
-                      id: 'tools:diff-run',
-                      entries: DIFF_TOOLS,
-                      tools: DIFF_TOOLS,
-                    }}
-                    open={open}
-                    onOpenChange={setOpen}
-                    renderEntry={(entry) =>
-                      entry.kind === 'tool' ? <ToolCard entry={entry} /> : null
-                    }
-                  />
-                </MessageScrollerContent>
-              </MessageScrollerViewport>
-            </MessageScroller>
-          </MessageScrollerProvider>
+          <ScrolledRun>
+            <ToolRun
+              run={{
+                kind: 'tool-run',
+                id: 'tools:diff-run',
+                entries: DIFF_TOOLS,
+                tools: DIFF_TOOLS,
+              }}
+              open={open}
+              onOpenChange={setOpen}
+              renderEntry={(entry) => (entry.kind === 'tool' ? <ToolCard entry={entry} /> : null)}
+            />
+          </ScrolledRun>
         </div>
         <div data-guard-diffstats="changes">
           <ChangesCard seq={7} changes={DIFF_CHANGES} />
@@ -2172,27 +2162,21 @@ function DiffViewPage() {
       }}
     >
       <div data-guard-diffview="group">
-        <MessageScrollerProvider>
-          <MessageScroller>
-            <MessageScrollerViewport aria-label="工具段">
-              <MessageScrollerContent>
-                <ToolRun
-                  run={{
-                    kind: 'tool-run',
-                    id: 'tools:dv-run',
-                    entries: DIFF_VIEW_TOOLS,
-                    tools: DIFF_VIEW_TOOLS,
-                  }}
-                  open={open}
-                  onOpenChange={setOpen}
-                  renderEntry={(entry) =>
-                    entry.kind === 'tool' ? <ToolCard entry={entry} defaultOpen /> : null
-                  }
-                />
-              </MessageScrollerContent>
-            </MessageScrollerViewport>
-          </MessageScroller>
-        </MessageScrollerProvider>
+        <ScrolledRun>
+          <ToolRun
+            run={{
+              kind: 'tool-run',
+              id: 'tools:dv-run',
+              entries: DIFF_VIEW_TOOLS,
+              tools: DIFF_VIEW_TOOLS,
+            }}
+            open={open}
+            onOpenChange={setOpen}
+            renderEntry={(entry) =>
+              entry.kind === 'tool' ? <ToolCard entry={entry} defaultOpen /> : null
+            }
+          />
+        </ScrolledRun>
       </div>
       <div data-guard-diffview="standalone">
         <ToolCard entry={{ ...DIFF_VIEW_EDIT, id: 'dv-edit-2' }} defaultOpen />

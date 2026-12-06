@@ -19,6 +19,7 @@ import type { PlanDocument } from '@/shared/connection/plan-document';
 import { axeViolations } from '@/test/axe';
 import { Script } from '@/test/conversation-frames';
 import { WithRightSidebar, memoryStorage } from '@/test/right-sidebar';
+import { stubNarrowScreen } from '@/test/narrow-screen';
 
 /**
  * 計劃審核的畫面（#654）：面板、計劃卡、右側欄的「計劃」分頁。送出去的形狀與「要求修改」不停這一輪驗在
@@ -233,16 +234,7 @@ describe('全文：寬螢幕', () => {
 
 describe('全文：窄螢幕', () => {
   beforeEach(() => {
-    vi.stubGlobal(
-      'matchMedia',
-      (query: string) =>
-        ({
-          matches: true,
-          media: query,
-          addEventListener: () => {},
-          removeEventListener: () => {},
-        }) as unknown as MediaQueryList,
-    );
+    stubNarrowScreen();
   });
 
   it('不自動開，也不記成開過；按「查看全文」才全螢幕打開，關掉後面板的鈕照樣按得到', async () => {

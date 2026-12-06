@@ -8,8 +8,7 @@
  * 那一份的 goal 夾具把 id 固定成 `goal-1`。寫壞那一列起不來（驗收 8）在 `startup-audit.test.ts`。
  */
 
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { WireClient } from '@nexus/wire';
@@ -21,13 +20,14 @@ import type { ScriptedTurn } from './scripted-model.js';
 import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
 import { scriptedPatchText, startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 let served: ScriptedServe | undefined;
-const dirs: string[] = [];
 afterEach(async () => {
   await served?.close();
   served = undefined;
-  await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
 /** `goal-round-cap` 那一列設成 `limit`。 */
@@ -176,8 +176,7 @@ describe('serve：goal-round-cap 那一列夾住續行', () => {
 
 /** CLI 跑一次（`--patch` 換腳本與那一列），回印出來的每一行。 */
 async function cli(argv: readonly string[], turns: readonly ScriptedTurn[], rows: string) {
-  const dir = await mkdtemp(join(tmpdir(), 'nexus-goal-round-cap-'));
-  dirs.push(dir);
+  const dir = temps.tempDir('nexus-goal-round-cap-');
   const patch = join(dir, 'scripted.patch.yml');
   await writeFile(patch, scriptedPatchText(turns, rows), 'utf8');
   const out: string[] = [];

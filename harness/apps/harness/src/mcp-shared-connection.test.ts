@@ -11,19 +11,9 @@
  * `harness/packages/nexus-plugin-mcp/src/modern-stdio-server.ts`（新協定，版本協商可能多起探測行程，所以讀數要等穩定）。
  */
 
-import {
-  chmodSync,
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  unlinkSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -38,13 +28,16 @@ import { scriptedPatchText } from './scripted-serve.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import { signalPid, pidsOf } from './test-pids.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+import { listenHttp } from './fake-openai.testkit.js';
+
+const temps = useTempDirs();
 
 const LEGACY_SERVER = fileURLToPath(new URL('./mcp-fixture-server.ts', import.meta.url));
 const MODERN_SERVER = fileURLToPath(
   new URL('../../../packages/nexus-plugin-mcp/src/modern-stdio-server.ts', import.meta.url),
 );
 
-const temporary: string[] = [];
 const markers: string[] = [];
 let running: RunningServe | undefined;
 
@@ -53,7 +46,6 @@ afterEach(async () => {
   running = undefined;
   for (const marker of markers.splice(0))
     for (const pid of pidsOf(marker)) signalPid(pid, 'SIGKILL');
-  for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
 /**
@@ -84,9 +76,7 @@ const poll = (predicate: () => boolean) => until(predicate, 15_000);
 
 /** 一個私有 home：插一列 stdio MCP（`args` 帶記號），閒置逐出調到 50 毫秒。 */
 function home(server: string, marker: string): NodeJS.ProcessEnv {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-mcp-shared-'));
-  chmodSync(dir, 0o700);
-  temporary.push(dir);
+  const dir = temps.tempDir('nexus-mcp-shared-', { mode: 0o700 });
   markers.push(marker);
   seedHomePatch(
     dir,
@@ -204,9 +194,7 @@ function rowConfig(row: McpRow): Record<string, unknown> {
 
 /** 一個私有 home：腳本模型、閒置逐出 50 毫秒、這幾列 MCP（設定用 JSON 寫，YAML 的子集）。 */
 function scriptedHome(rows: readonly McpRow[], turns: readonly ScriptedTurn[]) {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-mcp-shared-'));
-  chmodSync(dir, 0o700);
-  temporary.push(dir);
+  const dir = temps.tempDir('nexus-mcp-shared-', { mode: 0o700 });
   for (const row of rows) markers.push(row.marker);
   const extra = [
     '- id: thread-capacity',
@@ -277,8 +265,7 @@ describe('驗收 C、C2：執行中改那一列的設定', () => {
    */
   it('新 thread 連到新的一份、開著的照舊用舊的；舊 thread 逐出之後舊的一份照 A′ 留到 serve 結束', async () => {
     const marker = `--marker-${randomUUID()}`;
-    const dir = mkdtempSync(join(tmpdir(), 'nexus-mcp-version-'));
-    temporary.push(dir);
+    const dir = temps.tempDir('nexus-mcp-version-');
     const v1 = join(dir, 'v1.log');
     const v2 = join(dir, 'v2.log');
     const row = { serverName: 'crm', server: LEGACY_SERVER, marker, env: { FIXTURE_CALL_LOG: v1 } };
@@ -352,8 +339,7 @@ describe('驗收 F：殺掉共用的那個子行程', () => {
 describe('驗收 G：重連放棄之後（Q5 (b)）', () => {
   it('開著的 thread 叫到的是「已放棄」；下一條新 thread 重開一份、叫得動', async () => {
     const marker = `--marker-${randomUUID()}`;
-    const dir = mkdtempSync(join(tmpdir(), 'nexus-mcp-giveup-'));
-    temporary.push(dir);
+    const dir = temps.tempDir('nexus-mcp-giveup-');
     const flag = join(dir, 'down');
     const row = {
       serverName: 'srv',
@@ -385,22 +371,19 @@ describe('起動失敗也收池', () => {
    * 綁 port 在試組之後（試組已經從池連上那一份）：port 被佔走，serve 起不來，那個子行程也要跟著收掉，不能活過 `runServe`。
    */
   it('試組之後才失敗（port 被佔）：子行程數回到 0', async () => {
-    const blocker = createServer();
-    await new Promise<void>((resolve) => blocker.listen(0, '127.0.0.1', resolve));
-    const address = blocker.address();
-    if (address === null || typeof address === 'string') throw new Error('拿不到 port');
+    const blocker = await listenHttp();
     try {
       const marker = `--marker-${randomUUID()}`;
       const lines: string[] = [];
       const outcome = await runServe({
-        argv: ['--port', String(address.port)],
+        argv: ['--port', String(blocker.port)],
         log: bodyLog(lines),
         env: home(LEGACY_SERVER, marker),
       }).catch((error: unknown) => error);
       expect(outcome === undefined || outcome instanceof Error).toBe(true);
       expect((await settle(marker)).stable).toBe(0);
     } finally {
-      await new Promise<void>((resolve) => blocker.close(() => resolve()));
+      await blocker.close();
     }
   }, 60_000);
 });

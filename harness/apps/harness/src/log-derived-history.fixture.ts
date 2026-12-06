@@ -32,8 +32,7 @@
  *   遇到就拋）。**放開那條限制之前要先開卡決定怎麼記區塊**，到那時這一處才跟著改。
  */
 
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import type { IncomingMessage } from 'node:http';
 import { existsSync, writeFileSync } from 'node:fs';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -67,6 +66,7 @@ import { emptyConversation, reduceConversation } from '@nexus/wire';
 import type { ConversationState, Event as WireEvent } from '@nexus/wire';
 
 import { createNexusAgent } from './agent-factory.js';
+import { chatCompletionBody, listenHttp, sseChunk } from './fake-openai.testkit.js';
 import type { CreateNexusAgentOptions } from './agent-factory.js';
 import { openEndpointCollection } from './request-baseline.js';
 import { BaseChatOpenAI } from './base-chat-openai.js';
@@ -116,8 +116,13 @@ export interface Reply {
   /** 先睡這麼多毫秒才回（讓「模型呼叫進行中」有一段可以按停、插話的時間）。 */
   delay?: number;
   delayUntil?: Promise<void>;
-  /** 串流專用：推理內容（`reasoning_content` 片段）。 */
   reasoning?: string;
+  status?: number;
+  error?: Record<string, unknown>;
+  id?: string;
+  omitId?: boolean;
+  usage?: Record<string, number>;
+  model?: string;
   /** 串流專用：內容、推理、並行工具呼叫的參數都拆成小片，且並行工具的片段交錯。 */
   chunky?: boolean;
 }
@@ -148,7 +153,7 @@ export const mainOnly = (script: (k: number) => Reply): Script => {
 export interface FakeEndpoint {
   readonly baseURL: string;
   readonly bodies: Body[];
-  close(): Promise<void>;
+  close(options?: { closeAllConnections?: boolean }): Promise<void>;
 }
 
 /**
@@ -161,10 +166,11 @@ export async function fakeEndpoint(
   script: Script,
   stream: boolean,
   hold?: (body: Body) => boolean,
+  onRequest?: (request: IncomingMessage, body: Body) => void,
 ): Promise<FakeEndpoint> {
   const bodies: Body[] = [];
   const recorded = openEndpointCollection();
-  const server = createServer((req, res) => {
+  const server = await listenHttp((req, res) => {
     const chunks: Buffer[] = [];
     req.on('data', (chunk: Buffer) => chunks.push(chunk));
     req.on('end', async () => {
@@ -178,11 +184,20 @@ export async function fakeEndpoint(
       const index = bodies.length;
       bodies.push(body);
       recorded?.push(body);
+      onRequest?.(req, body);
       const reply = script(index, body);
       if (reply.delay !== undefined)
         await new Promise((resolve) => setTimeout(resolve, reply.delay));
       await reply.delayUntil;
-      const id = `chatcmpl-${index}-${Math.random().toString(36).slice(2)}`;
+      if (reply.status !== undefined) {
+        res.writeHead(reply.status, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: reply.error }));
+        return;
+      }
+      const id = reply.omitId
+        ? undefined
+        : (reply.id ?? `chatcmpl-${index}-${Math.random().toString(36).slice(2)}`);
+      const usage = reply.usage ?? { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 };
       const finish = reply.finish ?? (reply.tools === undefined ? 'stop' : 'tool_calls');
       const text = reply.content ?? (reply.tools === undefined ? '好。' : '');
       const calls = (reply.tools ?? []).map((call) => ({
@@ -191,31 +206,22 @@ export async function fakeEndpoint(
         function: { name: call.name, arguments: call.argsJson ?? JSON.stringify(call.args) },
       }));
       if (!stream && body.stream !== true) {
+        const completion = chatCompletionBody({
+          id,
+          model: reply.model,
+          content: text === '' ? null : text,
+          tool_calls: calls.length > 0 ? calls : undefined,
+          finishReason: finish,
+          usage,
+        });
+        if (reply.reasoning !== undefined)
+          Object.assign(completion.choices[0]!.message, { reasoning_content: reply.reasoning });
         res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(
-          JSON.stringify({
-            id,
-            object: 'chat.completion',
-            created: 0,
-            model: 'fake',
-            choices: [
-              {
-                index: 0,
-                message: {
-                  role: 'assistant',
-                  content: text === '' ? null : text,
-                  ...(calls.length > 0 && { tool_calls: calls }),
-                },
-                finish_reason: finish,
-              },
-            ],
-            usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-          }),
-        );
+        res.end(JSON.stringify(completion));
         return;
       }
-      const frame = (payload: Record<string, unknown>) =>
-        `data: ${JSON.stringify({ id, object: 'chat.completion.chunk', created: 0, model: DEFAULT_LIVE_MODEL_ID, ...payload })}\n\n`;
+      const frame = (payload: Parameters<typeof sseChunk>[1]) =>
+        sseChunk({ id, model: reply.model ?? DEFAULT_LIVE_MODEL_ID }, payload);
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       if (reply.chunky === true) {
         const pieces = (str: string, n: number) =>
@@ -287,12 +293,7 @@ export async function fakeEndpoint(
           }
         }
         res.write(frame({ choices: [{ index: 0, delta: {}, finish_reason: finish }] }));
-        res.write(
-          frame({
-            choices: [],
-            usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-          }),
-        );
+        res.write(frame({ choices: [], usage }));
         res.end('data: [DONE]\n\n');
         return;
       }
@@ -325,19 +326,11 @@ export async function fakeEndpoint(
         );
       }
       res.write(frame({ choices: [{ index: 0, delta: {}, finish_reason: finish }] }));
-      res.write(
-        frame({ choices: [], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }),
-      );
+      res.write(frame({ choices: [], usage }));
       res.end('data: [DONE]\n\n');
     });
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-  const { port } = server.address() as AddressInfo;
-  return {
-    baseURL: `http://127.0.0.1:${port}/v1`,
-    bodies,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
-  };
+  return { baseURL: server.baseUrl, bodies, close: server.close };
 }
 
 const model = (baseURL: string) =>

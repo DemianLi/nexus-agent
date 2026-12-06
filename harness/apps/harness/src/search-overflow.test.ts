@@ -24,6 +24,7 @@ import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedToolCall } from './scripted-model.js';
 import { toolFsSearchPlugin } from './settings/tool-fs-search.js';
 import type { ToolResultStashOptions } from './tool-result-stash.js';
+import { textOf } from './fixtures.js';
 
 /** 出貨那一列（預設值 250／100）。 */
 const ROW: PluginEntry = { plugin: toolFsSearchPlugin as never, config: {} };
@@ -64,14 +65,6 @@ async function workspace(bHits: number, files = 0): Promise<Workspace> {
 
 async function stashOptions(session = 's'): Promise<ToolResultStashOptions> {
   return { rootDir: await mkdtemp(join(tmpdir(), 'search-overflow-stash-')), session };
-}
-
-function textOf(message: ToolMessage | undefined): string {
-  const content = message?.content;
-  if (typeof content === 'string') return content;
-  return (content ?? [])
-    .map((block) => ((block as { text?: unknown }).text as string | undefined) ?? '')
-    .join('');
 }
 
 interface Run {

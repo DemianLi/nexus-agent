@@ -9,8 +9,7 @@
  * 走產品組裝（serve 的出貨清單＋`--workspace`）、真的 pump 與 wire，模型是腳本。
  */
 
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { PluginEntry, SessionRegistry } from '@nexus/core';
@@ -36,19 +35,18 @@ import {
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { createWireHandler } from './wire-handler.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const shipped = await shippedServePlugins();
 
-const roots: string[] = [];
 afterEach(async () => {
   vi.unstubAllEnvs();
-  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
 });
 
 async function directory(prefix: string): Promise<string> {
-  const path = await mkdtemp(join(tmpdir(), prefix));
-  roots.push(path);
-  return path;
+  return temps.tempDir(prefix);
 }
 
 /** 計劃模式開著（`startActive`），其餘照 serve 的出貨清單；出貨的指引照用。 */

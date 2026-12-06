@@ -11,19 +11,9 @@
  * B 條同時掛了暫存檔 `fsync` 失敗與「就地 `writeFile` 寫一半」：哪天墓碑改成就地覆寫，舊 header 會真的被寫壞，紅在位元組那個斷言上。
  */
 
-import {
-  appendFile,
-  mkdir,
-  mkdtemp,
-  readdir,
-  readFile,
-  rm,
-  stat,
-  writeFile,
-} from 'node:fs/promises';
+import { appendFile, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import type { BigIntStats } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -169,12 +159,15 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 const { legacyTwoFilePathsIn, openJsonlSessionStore, readStableSnapshot, sessionPathsIn } =
   await import('./jsonl-session-store.js');
 import type { StableReadFileSystem } from './jsonl-session-store.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const ID = 'hdr';
 const CURRENT = SESSION_LOG_FORMAT_VERSION;
 
 beforeEach(async () => {
-  tmpBase = await mkdtemp(join(tmpdir(), 'nexus-header-replace-'));
+  tmpBase = temps.tempDir('nexus-header-replace-');
   dir = join(tmpBase, 'p');
   calls.length = 0;
   inject = noInjection();
@@ -182,7 +175,6 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.restoreAllMocks();
-  await rm(tmpBase, { recursive: true, force: true });
 });
 
 function header(): StoredSessionHeader {

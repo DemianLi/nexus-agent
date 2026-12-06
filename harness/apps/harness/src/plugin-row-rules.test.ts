@@ -1,20 +1,16 @@
-import { chmodSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { loadDefaultPlugins } from './plugin-config.js';
 import { STARTUP_READ_PLUGINS } from './plugin-row-classes.js';
 import { ROW_RULES } from './plugin-row-rules.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
-
-afterEach(() => {
-  for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
-});
+const temps = useTempDirs();
 
 interface ShippedRow {
   readonly id: string;
@@ -31,9 +27,7 @@ async function shippedRows(): Promise<ShippedRow[]> {
     }[];
     for (const row of rows) specifiers.set(row.id, row.name);
   }
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-row-rules-'));
-  temporary.push(dir);
-  chmodSync(dir, 0o700);
+  const dir = temps.tempDir('nexus-row-rules-', { mode: 0o700 });
   const loaded = await loadDefaultPlugins({ serve: true, env: { [HARNESS_HOME_ENV]: dir } });
   const nameOf = new Map<string, string>();
   for (const entry of loaded.plugins) {

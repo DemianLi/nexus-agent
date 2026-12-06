@@ -1,5 +1,4 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -10,20 +9,19 @@ import { createKernelLeaf } from './kernel-leaf-host.js';
 import type { LeafReportBody } from './kernel-leaf.js';
 import { V2_FIXTURE_ID, V2_FIXTURE_TOOL } from './kernel-v2.fixture.js';
 import { loadPluginConfig } from './plugin-config.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const V2_MODULE = import.meta.resolve('./kernel-v2.fixture.ts');
-const temporary: string[] = [];
 const roots: CordisRoot[] = [];
 
 afterEach(async () => {
   for (const root of roots.splice(0)) await root.dispose().catch(() => undefined);
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 function fixture() {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-leaf-host-'));
-  temporary.push(dir);
-  chmodSync(dir, 0o700);
+  const dir = temps.tempDir('nexus-leaf-host-', { mode: 0o700 });
   const shipped = join(dir, 'cordis.yml');
   const root = createCordisRoot();
   roots.push(root);

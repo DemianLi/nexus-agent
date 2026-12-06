@@ -11,13 +11,9 @@
  * 3. **快照跟著子代理折**：子代理每次呼叫上記的 `system`／`header` 在它自己的 `request-snapshots` 裡找得到。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { tool } from '@langchain/core/tools';
-import { MemorySaver } from '@langchain/langgraph';
 import { attachSessionPersistence } from '@nexus/core';
-import type { PluginEntry, SessionRegistry } from '@nexus/core';
+import type { SessionRegistry } from '@nexus/core';
 import {
   createWireClient,
   emptyConversation,
@@ -26,134 +22,22 @@ import {
   TRAJECTORY_PROJECTION,
 } from '@nexus/wire';
 import type { ConversationState, Event, RequestSnapshotsView, TrajectoryView } from '@nexus/wire';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { z } from 'zod';
+import { describe, expect, it } from 'vitest';
 
-import { createNexusAgent } from './agent-factory.js';
-import { ContainedFilesystemBackend } from './contained-backend.js';
 import { readSessionLogs } from './eval/session-scan.js';
 import { readStoredSubagentSession } from './session-list.js';
 import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
 import { createJsonlSessionStore } from './jsonl-session-store.js';
-import { ScriptedChatModel } from './scripted-model.js';
 import { composeAttachSessions } from './session-attach.js';
+import { CASES, childDone, until, useSubagentWire } from './subagent-wire.fixture.js';
 import { createWireHandler } from './wire-handler.js';
-import type { WireHandler } from './wire-handler.js';
 import { createTrajectoryPlugin } from './trajectory.fixture.js';
 
-let dir: string;
-const opened: WireHandler[] = [];
-let reported: string[] = [];
-beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'nexus-trajectory-sub-'));
-  reported = [];
+const wire = useSubagentWire({
+  prefix: 'nexus-trajectory-sub-',
+  plugins: () => [createTrajectoryPlugin()],
 });
-afterEach(async () => {
-  for (const handler of opened.splice(0)) await handler.close();
-  await rm(dir, { recursive: true, force: true });
-});
-
-async function until(predicate: () => boolean, ms = 8000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
-
-const CASES = [
-  {
-    label: '前景 task',
-    name: 'task',
-    args: { description: '幹活', subagent_type: 'worker' },
-    background: false,
-    mode: 'one-shot',
-  },
-  {
-    label: '前景 subagent（run_in_background: false）',
-    name: 'subagent',
-    args: { description: '幹活', subagent_type: 'worker', run_in_background: false },
-    background: true,
-    mode: 'one-shot',
-  },
-  {
-    label: '背景 subagent',
-    name: 'subagent',
-    args: { description: '幹活', subagent_type: 'worker', run_in_background: true },
-    background: true,
-    mode: 'continuable',
-  },
-] as const;
-type Case = (typeof CASES)[number];
-
-/** 子代理：叫兩次工具再收尾，每次呼叫都報用量。 */
-function hostPlugin(): PluginEntry {
-  return {
-    plugin: {
-      name: 'meter-host',
-      apply(registry) {
-        registry.subagents.register({
-          name: 'worker',
-          description: '幹活的。',
-          systemPrompt: '你是 worker。',
-          model: new ScriptedChatModel({
-            turns: [
-              {
-                content: '',
-                toolCalls: [{ name: 'noop', id: 'inner-1', args: {} }],
-                usage: { inputTokens: 50, outputTokens: 5 },
-              },
-              {
-                content: '',
-                toolCalls: [{ name: 'noop', id: 'inner-2', args: {} }],
-                usage: { inputTokens: 60, outputTokens: 6 },
-              },
-              { content: '做完', usage: { inputTokens: 70, outputTokens: 7 } },
-            ],
-          }) as never,
-        });
-        registry.tools.register(
-          tool(() => '好', { name: 'noop', description: '什麼都不做。', schema: z.object({}) }),
-        );
-      },
-    },
-  };
-}
-
-async function build(entry: Case) {
-  return createNexusAgent({
-    model: new ScriptedChatModel({
-      turns: [
-        {
-          content: '委派。',
-          toolCalls: [{ name: entry.name, id: 'root-call', args: entry.args }],
-          usage: { inputTokens: 100, outputTokens: 10 },
-        },
-        { content: '根收尾', usage: { inputTokens: 120, outputTokens: 20 } },
-        { content: '收到結算', usage: { inputTokens: 140, outputTokens: 5 } },
-      ],
-    }),
-    checkpointer: new MemorySaver(),
-    plugins: [hostPlugin(), createTrajectoryPlugin()],
-    backend: new ContainedFilesystemBackend({
-      rootDir: join(dir, 'workspace'),
-      mode: 'workspace-write',
-    }),
-    ...(entry.background && { backgroundSubagents: {} }),
-  });
-}
-
-function childDone(sessions: SessionRegistry): boolean {
-  return sessions
-    .list()
-    .some(
-      (each) =>
-        each.address.kind === 'subagent' &&
-        each.log.events.some(
-          (event) => event.type === 'assistant/message' && JSON.stringify(event).includes('做完'),
-        ),
-    );
-}
+const { opened, build } = wire;
 
 const trajectoryOf = (state: ConversationState): TrajectoryView | undefined =>
   state.projections[TRAJECTORY_PROJECTION]?.view as TrajectoryView | undefined;
@@ -170,12 +54,12 @@ const childSnapshotsOf = (
 
 describe.each(CASES)('$label：軌跡投影', (entry) => {
   it('子代理有自己的軌跡與快照、連得回去；即時 = 歷史 = 重開之後', async () => {
-    const store = createJsonlSessionStore({ rootDir: join(dir, 'logs') });
+    const store = createJsonlSessionStore({ rootDir: join(wire.dir, 'logs') });
     const built = await build(entry);
     let sessions: SessionRegistry | undefined;
     const handler = createWireHandler({
       auth: TEST_BROWSER_AUTH,
-      warn: (message) => reported.push(message),
+      warn: (message) => wire.reported.push(message),
       createAgent: async () => ({
         agent: built.agent,
         commands: emptyCommandPoint(),
@@ -301,7 +185,7 @@ describe.each(CASES)('$label：軌跡投影', (entry) => {
     const rebuilt = await build(entry);
     const reopened = createWireHandler({
       auth: TEST_BROWSER_AUTH,
-      warn: (message) => reported.push(message),
+      warn: (message) => wire.reported.push(message),
       readSubagentSession: (thread, each) => readStoredSubagentSession(store, thread, each),
       createAgent: async () => ({
         agent: rebuilt.agent,
@@ -322,6 +206,6 @@ describe.each(CASES)('$label：軌跡投影', (entry) => {
     const reread = reduceAll(emptyConversation(), replayed.result.events);
     expect(reread.projections).toEqual(refreshed.projections);
     expect(reread.subagentProjections).toEqual(refreshed.subagentProjections);
-    expect(reported).toEqual([]);
+    expect(wire.reported).toEqual([]);
   }, 30000);
 });

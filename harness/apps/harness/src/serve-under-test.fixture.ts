@@ -14,8 +14,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import type { SessionEvent } from '@nexus/core';
+import { emptyConversation, reduceAll } from '@nexus/wire';
+import type { ConversationEntry, WireClient } from '@nexus/wire';
+
 import { expect, onTestFailed, onTestFinished } from 'vitest';
 
+import { foldTurn, serveClient } from './fixtures.js';
+import { openJsonlSessionStore } from './jsonl-session-store.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe, RunServeOptions } from './serve-run.js';
 
@@ -248,4 +254,98 @@ export async function startServeUnderTest(
   return new Proxy(server, {
     get: (target, key) => (key === 'close' ? timedClose : Reflect.get(target, key, target)),
   });
+}
+
+export async function sayOrError(
+  server: ServeUnderTest,
+  thread: string,
+): Promise<string | undefined> {
+  const client = await serveClient(server);
+  const events = await client.openEvents(thread).catch((error: unknown) => error as Error);
+  if (events instanceof Error) return events.message;
+  try {
+    const started = await client.runStart(thread, '說點什麼');
+    if (started.type === 'error') return started.message;
+    await foldTurn(events);
+    return undefined;
+  } finally {
+    await events.return?.(undefined);
+  }
+}
+
+export async function sayAndFold(
+  client: WireClient,
+  threadId: string,
+  text: string,
+): Promise<void> {
+  const events = await client.openEvents(threadId);
+  expect((await client.runStart(threadId, text)).type).toBe('success');
+  await foldTurn(events);
+  await events.return?.(undefined);
+}
+
+export async function driveTurn(
+  server: ServeUnderTest,
+  threadId: string,
+  prompt: string,
+): Promise<void> {
+  const client = await serveClient(server);
+  const events = await client.openEvents(threadId);
+  await client.runStart(threadId, prompt);
+  await foldTurn(events);
+  await events.return?.(undefined);
+}
+
+export async function forkOk(
+  client: WireClient,
+  threadId: string,
+  messageId: string,
+): Promise<string> {
+  const outcome = await client.threadFork(threadId, messageId);
+  if (outcome.kind !== 'ok' || !outcome.result.ok) {
+    throw new Error(`分叉失敗：${JSON.stringify(outcome)}`);
+  }
+  return outcome.result.value.threadId;
+}
+
+export async function firstTailId(client: WireClient, threadId: string): Promise<string> {
+  const page = await client.threadHistory(threadId);
+  if (page.kind !== 'ok') throw new Error(`歷史拿不到：${page.message}`);
+  const tail = reduceAll(emptyConversation(), page.result.events).entries.find(
+    (entry) => entry.kind === 'ai' && entry.turnTail === true && entry.messageId !== undefined,
+  );
+  if (tail?.kind !== 'ai' || tail.messageId === undefined) throw new Error('沒有收尾的回覆');
+  return tail.messageId;
+}
+
+export async function readResults(directory: string, threadId: string) {
+  const events: readonly SessionEvent[] = await (
+    await openJsonlSessionStore({ directory }).open(threadId, 'read')
+  ).read();
+  return events.flatMap((event) =>
+    event.type === 'tool/result' && JSON.stringify(event.data).includes('read_file')
+      ? [{ isError: event.data.isError, text: JSON.stringify(event.data.message) }]
+      : [],
+  );
+}
+
+export async function mentionOf(
+  client: WireClient,
+  threadId: string,
+  target: string,
+): Promise<string> {
+  const outcome = await client.sessionReferences(threadId, '');
+  if (outcome.kind !== 'ok' || !outcome.result.available) throw new Error('列不出會話');
+  const candidate = outcome.result.candidates.find(({ sessionId }) => sessionId === target);
+  if (candidate === undefined) throw new Error(`候選裡沒有 ${target}`);
+  return candidate.mention;
+}
+
+export async function historyEntries(
+  client: WireClient,
+  threadId: string,
+): Promise<ConversationEntry[]> {
+  const page = await client.threadHistory(threadId);
+  if (page.kind !== 'ok') throw new Error(`歷史拿不到：${page.message}`);
+  return [...reduceAll(emptyConversation(), page.result.events).entries];
 }

@@ -7,8 +7,7 @@
  * agent-instructions 與技能叫用正文的同一件事在 `skill-invocation-on-tree.test.ts`。
  */
 
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { SessionRegistry } from '@nexus/core';
@@ -25,20 +24,18 @@ import { loadDefaultPlugins } from './plugin-config.js';
 import type { LoadedPluginConfig } from './plugin-config.js';
 import type { ScriptedChatModel } from './scripted-model.js';
 import { SystemPromptBudgetError } from './system-prompt-middleware.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
+const temps = useTempDirs();
+
 const roots: CordisRoot[] = [];
 
 afterEach(async () => {
   for (const root of roots.splice(0)) await root.dispose().catch(() => {});
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 function scratch(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-injection-deferral-'));
-  chmodSync(dir, 0o700);
-  temporary.push(dir);
-  return dir;
+  return temps.tempDir('nexus-injection-deferral-', { mode: 0o700 });
 }
 
 /** 工作區：路徑 → 內容。 */

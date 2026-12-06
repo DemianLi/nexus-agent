@@ -1,8 +1,7 @@
 import { once } from 'node:events';
-import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { loadPlugins, SESSION_TELEMETRY_SERVICE, SessionLog } from '@nexus/core';
@@ -29,6 +28,9 @@ import type { Paired } from './kernel-paired.testkit.js';
 import { kernelTreeDocument } from './kernel-tree.js';
 import { loadPluginConfig } from './plugin-config.js';
 import { closedSessionEvents, sessionsUnder } from './session-files.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const GUARD = { timeout: 120_000 };
 
@@ -158,7 +160,6 @@ describe.skipIf(BIN === undefined)(
 
 const servers: Server[] = [];
 const opened: Paired[] = [];
-const dirs: string[] = [];
 
 interface Booted {
   readonly composition: Composition;
@@ -179,14 +180,10 @@ afterEach(async () => {
     server.close();
     server.closeAllConnections();
   }
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 function scratch(prefix: string): string {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
-  chmodSync(dir, 0o700);
-  dirs.push(dir);
-  return dir;
+  return temps.tempDir(prefix, { mode: 0o700 });
 }
 
 async function collector(): Promise<{ url: string; bodies: string[] }> {
