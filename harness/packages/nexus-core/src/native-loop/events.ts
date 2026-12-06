@@ -87,6 +87,7 @@ declare module '../events.js' {
      * 一次模型呼叫失敗之後（經過整串 `wrapModelCall`，含 stream-retry 自己的重試）：回 `{ kind: 'retry' }` 再打一次，
      * `next()` 交給下一位；最內層回 `undefined`，失敗收掉這一輪。
      * @param payload - thread、步數、中止訊號，加上這次的錯。
+     * @param next - 往內一位。
      * @mode waterfall
      */
     'agent/request-error'(

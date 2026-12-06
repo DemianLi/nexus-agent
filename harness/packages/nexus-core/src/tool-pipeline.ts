@@ -276,6 +276,8 @@ declare module './events.js' {
      * 接受或替換一則工具結果。`next()` 即接受；回 `{ kind: 'replace', content }` 或 `{ kind: 'replace', blocks }` 換掉模型收到的內容
      * （`status`、`artifact`、`additional_kwargs`、錯誤碼沿用原本的）。**只對 `ToolMessage` 結果派發**：`Command` 不經過這裡（偏離 2）。
      * 工具拋的錯也到這裡，`result` 是圍堵會翻出來的那則錯誤訊息（逾時那句的毫秒數由這一層量，可能比模型收到的少）；`next()`（接受）就原樣再拋那個錯（偏離 3）。中斷、`Command` 這類控制流與這一輪被中止的錯不派發，原樣往外拋。
+     * @param exec - 剛跑完的這次呼叫。
+     * @param result - 工具落定的結果，唯讀。
      * @param next - 往內一位；最內層回 `accept`。
      * @mode waterfall
      */
@@ -287,6 +289,7 @@ declare module './events.js' {
     /**
      * 觀察最終結果，凍結、不能改。在記 `tool/result` 之前派發。**監聽者的失敗被隔離**：同步拋錯與 promise 拒絕都只報警告，
      * 其餘監聽者照跑，結果不受影響（`EventDispatcher.observe`）。成功、工具拋的錯、被拒絕的呼叫都會到這裡。
+     * @param exec - 這次呼叫，凍結。
      * @param result - 最終回給模型的結果，凍結。
      * @mode emit
      */
