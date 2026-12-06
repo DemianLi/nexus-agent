@@ -8,7 +8,7 @@
  * 組裝點把 `/large_tool_results` 路由到獨立的暫存 backend
  * （{@link ./agent-factory.ts} 的 `withToolResultStash`），於是那次 write 不會失敗。
  * 給了 `toolResultStash` 的組裝優先存主機私有目錄、存不進去才退回 graph state；
- * 沒給 `toolResultStash` 的組裝（eval、spike）走記憶體，前半的測試守那一條，後半的 describe 守主機那一條。
+ * 沒給 `toolResultStash` 的組裝（eval）走記憶體，前半的測試守那一條，後半的 describe 守主機那一條。
  *
  * **這裡的判準一律是「暗號讀不讀得回來」，不是「訊息長什麼樣」。** 只看訊息會把
  * 「搬走了而且取得回來」跟「搬走了但取不回來」讀成同一件事 —— 前者第二輪 `read_file`
@@ -318,7 +318,7 @@ describe('路由開的是暫存那一格，不是把 fence 打開', () => {
 
 /**
  * **主機上的私有目錄**：給了 `toolResultStash`，暫存改存
- * 主機、按會話分目錄，所以重開之後照預覽路徑 `read_file` 讀得回。上面的測試沒給它，走的是 eval／spike 那條記憶體暫存。
+ * 主機、按會話分目錄，所以重開之後照預覽路徑 `read_file` 讀得回。上面的測試沒給它，走的是 eval 那條記憶體暫存。
  *
  * 判準仍是「暗號讀不讀得回來」；**組裝是真的 `createNexusAgent`＋真的檔案系統**，不用會失敗的替身。
  */

@@ -39,8 +39,6 @@
     "serve": "tsx --tsconfig ../../../tsconfig.runtime.json src/serve.ts",
     "serve:live": "tsx --tsconfig ../../../tsconfig.runtime.json src/serve.ts --live",
     "smoke": "vitest run --config vitest.smoke.config.ts",
-    "spike": "tsx --tsconfig ../../../tsconfig.runtime.json src/spike/cli.ts",
-    "spike:live": "tsx --tsconfig ../../../tsconfig.runtime.json src/spike/cli.ts --live",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
