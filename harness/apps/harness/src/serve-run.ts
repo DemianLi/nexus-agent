@@ -1775,6 +1775,7 @@ async function startServer(
     auth,
     trustedHosts: invocation.trustedHosts,
     ...(invocation.host !== undefined && { bindHost: invocation.host }),
+    ...(invocation.tls !== undefined && { scheme: 'https:' as const }),
     // 已開的嵌入版下行每秒重驗、記 stream／access。稽核檔在下面的 try 裡才打開，所以用時才取。
     ...(embedStreamGuard !== undefined && { embedStreams: embedStreamGuard }),
     // 附件儲存：上傳路徑存進這裡；每條 thread 的 agent 另外掛一條唯讀路由給模型讀（見下面 `attachments`）。
@@ -2320,6 +2321,7 @@ async function startServer(
   const opsEndpoints = createOpsEndpoints({
     trustedHosts: invocation.trustedHosts,
     ...(invocation.host !== undefined && { bindHost: invocation.host }),
+    ...(invocation.tls !== undefined && { scheme: 'https:' as const }),
     isClosing: () => closing || handler.isClosing(),
     probes: opsConfig.probes.enabled,
     storage: storageProbe,
@@ -2355,6 +2357,7 @@ async function startServer(
           audit: embedAudit,
           trustedHosts: invocation.trustedHosts,
           ...(invocation.host !== undefined && { bindHost: invocation.host }),
+    ...(invocation.tls !== undefined && { scheme: 'https:' as const }),
           warn,
         }),
         session: createEmbedSession({
@@ -2364,6 +2367,7 @@ async function startServer(
           audit: embedAudit,
           trustedHosts: invocation.trustedHosts,
           ...(invocation.host !== undefined && { bindHost: invocation.host }),
+    ...(invocation.tls !== undefined && { scheme: 'https:' as const }),
           warn,
           ...(sessionStore !== undefined && {
             latestThread: (owner: EmbedThreadOwner) =>

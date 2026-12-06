@@ -215,6 +215,8 @@ export interface OpsEndpointsOptions {
   readonly trustedHosts?: readonly string[];
   /** `--host` 綁的 IP 字面值，Host 等於它也放行（`request-trust.ts` 的 `isBindAddressAuthority`）。 */
   readonly bindHost?: string;
+  /** 這條 listener 的 scheme（走 TLS 是 `https:`）：Host 的預設 port 照它正規化。省略是 `http:`。 */
+  readonly scheme?: 'http:' | 'https:';
   /** `false`：`/livez`、`/readyz` 回 404。預設 `true`。 */
   readonly probes?: boolean;
   /** 寫資料的地方滿了回 `503 storage-full`。沒給就不看。 */
@@ -265,7 +267,7 @@ export function createOpsEndpoints(options: OpsEndpointsOptions): OpsEndpoints {
     readyzProbed: () => readyzProbed,
     async handle(request) {
       // **先過信任圍欄**，在看方法、路徑、token 之前（同 wire，不開捷徑）。
-      if (!isTrustedWireRequest(request.headers, options.trustedHosts, options.bindHost))
+      if (!isTrustedWireRequest(request.headers, options.trustedHosts, options.bindHost, options.scheme))
         return text(403, 'forbidden');
       const head = request.method === 'HEAD';
       if (request.method !== 'GET' && !head) {

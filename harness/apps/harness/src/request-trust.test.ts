@@ -211,6 +211,18 @@ describe('assertTrustedAuthority', () => {
   });
 });
 
+describe('listener 的 scheme', () => {
+  const fence = (headers: Record<string, string>, scheme: 'http:' | 'https:') =>
+    isTrustedWireRequest(new Headers(headers), ['app.example:443'], undefined, scheme);
+
+  it('https 下 --trusted-host app.example:443 對得上瀏覽器送的 Host: app.example，http 下對不上', () => {
+    expect(fence({ host: 'app.example' }, 'https:')).toBe(true);
+    expect(fence({ host: 'app.example:443' }, 'https:')).toBe(true);
+    expect(fence({ host: 'app.example' }, 'http:')).toBe(false);
+    expect(fence({ host: 'app.example:8443' }, 'https:')).toBe(false);
+  });
+});
+
 describe('綁定的 IP（--host）', () => {
   const bound = (headers: Record<string, string>, bindHost: string | undefined = '10.0.0.7') =>
     isTrustedWireRequest(new Headers(headers), [], bindHost);

@@ -142,21 +142,23 @@ function isSameAuthorityOrigin(origin: string, host: string): boolean {
  * @param headers - 請求標頭。
  * @param trustedHosts - 指名的非 loopback authority（`--trusted-host`，已過 {@link assertTrustedAuthority}）。
  * @param bindHost - listener 自己綁的 IP 字面值（`--host`）；省略就沒有這一條。
+ * @param scheme - listener 的 scheme：Host 的預設 port（https 的 443）照它拿掉，`--trusted-host app.example:443` 才對得上瀏覽器送的 `Host: app.example`。
  * @returns Host 是 loopback、綁定的 IP 或指名的、沒有跨站標記、而且帶了 Origin 時與 Host 同源，才是 true。
  */
 export function isTrustedWireRequest(
   headers: Headers,
   trustedHosts: readonly string[] = [],
   bindHost?: string,
+  scheme: HttpScheme = 'http:',
 ): boolean {
   const host = headers.get('host') ?? undefined;
   if (host === undefined) return false;
-  const hostUrl = parseAuthority(host);
+  const hostUrl = parseAuthority(host, scheme);
   if (hostUrl === undefined) return false;
   if (
     !isLoopbackHostname(hostUrl.hostname) &&
     !isBindAddressAuthority(hostUrl, bindHost) &&
-    !isTrustedAuthority(hostUrl, trustedHosts, 'http:')
+    !isTrustedAuthority(hostUrl, trustedHosts, scheme)
   ) {
     return false;
   }

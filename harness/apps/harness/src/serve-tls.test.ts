@@ -408,6 +408,22 @@ describe('真行程', () => {
     expect(spawned.stdout()).not.toContain('nexus-agent 在');
   }, 90_000);
 
+  it('憑證與私鑰不成對（旗標都給了）：行程以非 0 結束，沒有印出任何網址', async () => {
+    const otherKey = join(pki.dir, 'real-other-key.pem');
+    execFileSync(
+      'openssl',
+      ['genpkey', '-algorithm', 'EC', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-out', otherKey],
+      { stdio: 'pipe' },
+    );
+    const spawned = spawnServe(['--tls-cert', pki.cert, '--tls-key', otherKey]);
+
+    const code = await spawned.exited;
+
+    expect(code).not.toBe(0);
+    expect(code).not.toBeNull();
+    expect(spawned.stdout()).not.toContain('nexus-agent 在');
+  }, 90_000);
+
   it('非 loopback 的 --host 不帶 TLS：行程以非 0 結束，沒有印出任何網址', async () => {
     const spawned = spawnServe(['--host', '10.0.0.7']);
 
