@@ -20,6 +20,7 @@ export const TREE_SHAPE =
   '{"label":"局長","children":[{"label":"科長甲","children":[{"label":"股長"}]},{"label":"科長乙"}]}；用 label 與 children 巢狀，最多 80 個節點';
 
 interface Placed {
+  readonly id: number;
   readonly lines: readonly string[];
   readonly w: number;
   readonly h: number;
@@ -45,6 +46,7 @@ function build(
   const w = Math.max(56, maxLineWidth(lines, THEME.labelSize) + THEME.nodePadX * 2);
   const h = Math.max(34, textHeight(lines.length, THEME.labelSize) + THEME.nodePadY * 2);
   return {
+    id: counter.count,
     lines,
     w,
     h,
@@ -110,7 +112,7 @@ export function renderTree(title: string, data: TreeData): string {
     nodes.push(
       el(
         'g',
-        { 'data-role': 'node' },
+        { 'data-role': 'node', 'data-id': p.id },
         el('rect', {
           x: left,
           y: upper,
@@ -158,6 +160,8 @@ export function renderTree(title: string, data: TreeData): string {
           stroke: THEME.line,
           'stroke-width': THEME.strokeWidth,
           'data-role': 'edge',
+          'data-from': p.id,
+          'data-children': p.children.map((child) => child.id).join(','),
         }),
       );
     }

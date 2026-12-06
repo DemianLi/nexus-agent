@@ -126,11 +126,61 @@ function chainData(next: () => number) {
   };
 }
 
+function backEdgeData(next: () => number) {
+  const count = 3 + Math.floor(next() * 6);
+  const ids = Array.from({ length: count }, (_, i) => `n${i}`);
+  const forward = ids.slice(1).map((to, i) => ({ from: ids[i]!, to, label: name(next, 14) }));
+  const extra = Array.from({ length: 1 + Math.floor(next() * 4) }, () => {
+    const a = Math.floor(next() * count);
+    const b = Math.floor(next() * count);
+    const [from, to] = a === b ? [ids[count - 1]!, ids[0]!] : [ids[a]!, ids[b]!];
+    return { from, to, ...(next() < 0.8 ? { label: name(next, 14) } : {}) };
+  });
+  return {
+    ...(next() < 0.3 ? { direction: 'right' } : {}),
+    nodes: ids.map((id) => ({
+      id,
+      label: name(next, 8),
+      ...(next() < 0.5 ? { shape: 'decision' } : {}),
+    })),
+    edges: [...forward, ...extra],
+  };
+}
+
+function parallelData(next: () => number) {
+  const count = 2 + Math.floor(next() * 5);
+  const ids = Array.from({ length: count }, (_, i) => `n${i}`);
+  const edges: { from: string; to: string; label?: string }[] = ids.slice(1).map((to, i) => ({
+    from: ids[i]!,
+    to,
+    label: name(next, 10),
+  }));
+  for (let k = 0; k < 2 + Math.floor(next() * 3); k += 1) {
+    const a = Math.floor(next() * count);
+    let b = Math.floor(next() * count);
+    if (a === b) b = (a + 1) % count;
+    const label = (): { label?: string } => (next() < 0.8 ? { label: name(next, 10) } : {});
+    edges.push({ from: ids[a]!, to: ids[b]!, ...label() });
+    if (next() < 0.5) edges.push({ from: ids[b]!, to: ids[a]!, ...label() });
+  }
+  return {
+    ...(next() < 0.3 ? { direction: 'right' } : {}),
+    nodes: ids.map((id) => ({
+      id,
+      label: name(next, 6),
+      ...(next() < 0.3 ? { shape: 'decision' } : {}),
+    })),
+    edges,
+  };
+}
+
 describe('隨機結構：sequence 與 flow 的角色、訊息、節點、連線都變動', () => {
   it.each([
     ['sequence', sequenceData, 11],
     ['flow', flowData, 13],
     ['flow', chainData, 17],
+    ['flow', backEdgeData, 19],
+    ['flow', parallelData, 23],
   ] as const)('%s：固定種子 300 筆', (type, make, seed) => {
     const next = rng(seed);
     const bad: string[] = [];

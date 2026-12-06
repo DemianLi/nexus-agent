@@ -60,6 +60,7 @@ const ALLOWED_ATTRS = new Set([
   'data-id',
   'data-from',
   'data-to',
+  'data-children',
   'data-edge',
 ]);
 

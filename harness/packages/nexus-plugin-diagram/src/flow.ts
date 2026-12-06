@@ -115,49 +115,6 @@ function layoutFlow(
   const laneStep = LANE_STEP + extra / 3;
   const horizontal = data.direction === 'right';
 
-  const outCount = new Map<string, number>();
-  const inCount = new Map<string, number>();
-  const outLabelWidth = new Map<string, number>();
-  for (const edge of data.edges) {
-    outCount.set(edge.from, (outCount.get(edge.from) ?? 0) + 1);
-    inCount.set(edge.to, (inCount.get(edge.to) ?? 0) + 1);
-    const labelWidth =
-      edge.label === undefined
-        ? 0
-        : maxLineWidth(wrapText(edge.label, THEME.smallSize, 90), THEME.smallSize);
-    outLabelWidth.set(edge.from, Math.max(outLabelWidth.get(edge.from) ?? 0, labelWidth));
-  }
-  const portStep = (outbound: boolean, key: string): number =>
-    outbound && !horizontal ? Math.max(PORT_STEP, (outLabelWidth.get(key) ?? 0) + 16) : PORT_STEP;
-
-  const vertices = new Map<string, Vertex>();
-  for (const node of data.nodes) {
-    const maxText = horizontal ? 120 : NODE_MAX_TEXT_WIDTH;
-    const lines = wrapText(node.label, THEME.labelSize, maxText);
-    const shape = node.shape ?? 'box';
-    const padX = shape === 'decision' ? THEME.nodePadX + 8 : THEME.nodePadX;
-    const portSpan = (count: number, step: number): number =>
-      count > 1 ? (count - 1) * step + 28 : 0;
-    const outSpan = portSpan(outCount.get(node.id) ?? 0, portStep(true, node.id));
-    const inSpan = portSpan(inCount.get(node.id) ?? 0, PORT_STEP);
-    const textW = maxLineWidth(lines, THEME.labelSize) + padX * 2;
-    const textH = textHeight(lines.length, THEME.labelSize) + THEME.nodePadY * 2;
-    const w = Math.max(64, textW, horizontal ? 0 : Math.max(outSpan, inSpan));
-    const h = Math.max(36, textH, horizontal ? Math.max(outSpan, inSpan) : 0);
-    vertices.set(node.id, {
-      key: node.id,
-      dummy: false,
-      lines,
-      shape,
-      w,
-      h,
-      layer: 0,
-      order: 0,
-      cross: 0,
-      main: 0,
-    });
-  }
-
   const links: Link[] = [];
   const outgoing = new Map<string, string[]>();
   for (const node of data.nodes) outgoing.set(node.id, []);
@@ -189,6 +146,49 @@ function layoutFlow(
     edgesForLayering.push({
       from: reversed ? edge.to : edge.from,
       to: reversed ? edge.from : edge.to,
+    });
+  }
+
+  const outCount = new Map<string, number>();
+  const inCount = new Map<string, number>();
+  const outLabelWidth = new Map<string, number>();
+  for (const link of links) {
+    outCount.set(link.from, (outCount.get(link.from) ?? 0) + 1);
+    inCount.set(link.to, (inCount.get(link.to) ?? 0) + 1);
+    const labelWidth =
+      link.label === undefined
+        ? 0
+        : maxLineWidth(wrapText(link.label, THEME.smallSize, 90), THEME.smallSize);
+    outLabelWidth.set(link.from, Math.max(outLabelWidth.get(link.from) ?? 0, labelWidth));
+  }
+  const portStep = (outbound: boolean, key: string): number =>
+    outbound && !horizontal ? Math.max(PORT_STEP, (outLabelWidth.get(key) ?? 0) + 16) : PORT_STEP;
+
+  const vertices = new Map<string, Vertex>();
+  for (const node of data.nodes) {
+    const maxText = horizontal ? 120 : NODE_MAX_TEXT_WIDTH;
+    const lines = wrapText(node.label, THEME.labelSize, maxText);
+    const shape = node.shape ?? 'box';
+    const padX = shape === 'decision' ? THEME.nodePadX + 8 : THEME.nodePadX;
+    const portSpan = (count: number, step: number): number =>
+      count > 1 ? (count - 1) * step + 28 : 0;
+    const outSpan = portSpan(outCount.get(node.id) ?? 0, portStep(true, node.id));
+    const inSpan = portSpan(inCount.get(node.id) ?? 0, PORT_STEP);
+    const textW = maxLineWidth(lines, THEME.labelSize) + padX * 2;
+    const textH = textHeight(lines.length, THEME.labelSize) + THEME.nodePadY * 2;
+    const w = Math.max(64, textW, horizontal ? 0 : Math.max(outSpan, inSpan));
+    const h = Math.max(36, textH, horizontal ? Math.max(outSpan, inSpan) : 0);
+    vertices.set(node.id, {
+      key: node.id,
+      dummy: false,
+      lines,
+      shape,
+      w,
+      h,
+      layer: 0,
+      order: 0,
+      cross: 0,
+      main: 0,
     });
   }
 

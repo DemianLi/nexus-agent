@@ -65,6 +65,7 @@ const ALLOWED_ATTRS: ReadonlySet<string> = new Set([
   'data-id',
   'data-from',
   'data-to',
+  'data-children',
   'data-edge',
 ]);
 

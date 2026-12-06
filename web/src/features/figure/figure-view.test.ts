@@ -19,6 +19,14 @@ describe('圖的顯示判斷', () => {
     expect(d.kind === 'image' && d.src.startsWith('data:image/svg+xml')).toBe(true);
   });
 
+  it('排版輸出用來對位的 data-* 屬性（節點、邊的端點、樹的子節點）不擋', () => {
+    const svg = GOOD.replace(
+      '<rect ',
+      '<path d="M1 1 L2 2" data-role="edge" data-from="0" data-children="1,2" data-to="b" data-edge="3"/><rect data-id="0" ',
+    );
+    expect(svgProblem(svg)).toBeUndefined();
+  });
+
   it.each([
     ['腳本標籤', GOOD.replace('<title>', '<script>alert(1)</script><title>')],
     ['事件屬性', GOOD.replace('<rect ', '<rect onload="x" ')],

@@ -1,7 +1,7 @@
 /**
  * 版面檢查：只讀**輸出的 SVG**，不讀排版的中間值，也不共用 `text.ts` 的寬度估算。
  *
- * 查四件事：字太小、文字超出所屬的框（或畫布）、線條穿過文字、文字互相壓住。
+ * 查這幾件事：字太小、文字超出所屬的框（或畫布）、線條穿過文字、文字互相壓住、標籤離自己的邊太遠、邊的端點沒接在自己節點的框上。
  * 這裡的寬度估算是另一份、偏保守的獨立寫法：CJK 一個字寬、其餘 0.58 個字寬。
  */
 
@@ -12,7 +12,8 @@ export interface LayoutViolation {
     | 'text-outside-canvas'
     | 'line-through-text'
     | 'text-overlap'
-    | 'label-far-from-edge';
+    | 'label-far-from-edge'
+    | 'edge-off-node';
   readonly detail: string;
 }
 
@@ -30,6 +31,8 @@ interface TextBox extends Box {
 }
 
 const MIN_FONT = 11;
+/** 邊的端點離節點框線多遠以內算「接在框上」（座標有四捨五入）。 */
+const FRAME_TOLERANCE = 1.5;
 /** 邊標籤的框離自己那條邊最遠能多遠（px）；超過讀圖的人就看不出它在說哪條線。 */
 const MAX_LABEL_DISTANCE = 56;
 const WIDE = /[ᄀ-ᇿ⺀-鿿가-퟿豈-﫿＀-￯]/;
@@ -187,6 +190,80 @@ function distanceToSegment(seg: Segment, box: Box): number {
   return best;
 }
 
+function onFrame(point: readonly [number, number], box: Box): boolean {
+  const [x, y] = point;
+  const t = FRAME_TOLERANCE;
+  if (x < box.x0 - t || x > box.x1 + t || y < box.y0 - t || y > box.y1 + t) return false;
+  return (
+    Math.abs(x - box.x0) <= t ||
+    Math.abs(x - box.x1) <= t ||
+    Math.abs(y - box.y0) <= t ||
+    Math.abs(y - box.y1) <= t
+  );
+}
+
+function subpaths(d: string): (readonly [number, number])[][] {
+  return d
+    .split(/(?=M)/)
+    .filter((part) => part.trim() !== '')
+    .map((part) =>
+      [...part.matchAll(/[ML]([-\d.]+) ([-\d.]+)/g)].map(
+        (m) => [Number(m[1]), Number(m[2])] as const,
+      ),
+    );
+}
+
+/**
+ * 邊的端點要接在自己節點的框上：流程圖的邊用 `data-from`／`data-to`（節點 id），
+ * 起點在 from 的框上、終點在 to 的框上；樹狀圖一條路徑是一個父節點到全部子節點（`data-from` 是父節點的編號，
+ * `data-children` 是子節點編號，依序），路徑依序是「父節點下的短線、橫向匯流線、各子節點上方的短線」。
+ */
+function checkEdgeEnds(svg: string): LayoutViolation[] {
+  const boxes = new Map<string, Box>();
+  for (const group of svg.matchAll(/<g\b([^>]*data-role="node"[^>]*)>(.*?)<\/g>/gs)) {
+    const id = attr(group[1]!, 'data-id');
+    const box = parseShapeBox(group[2]!);
+    if (id !== undefined && box !== undefined) boxes.set(unescapeXml(id), box);
+  }
+  const out: LayoutViolation[] = [];
+  const need = (
+    point: readonly [number, number] | undefined,
+    id: string | undefined,
+    what: string,
+  ): void => {
+    if (id === undefined) return;
+    const box = boxes.get(unescapeXml(id));
+    if (box === undefined) return;
+    if (point === undefined || !onFrame(point, box)) {
+      out.push({
+        rule: 'edge-off-node',
+        detail: `${what}（${point === undefined ? '無' : `${point[0]},${point[1]}`}）沒接在節點「${unescapeXml(id)}」的框上`,
+      });
+    }
+  };
+  for (const match of svg.matchAll(/<path\b([^>]*)\/>/g)) {
+    const attrs = match[1]!;
+    if (attr(attrs, 'data-role') !== 'edge') continue;
+    const from = attr(attrs, 'data-from');
+    if (from === undefined) continue;
+    const parts = subpaths(attr(attrs, 'd') ?? '');
+    const children = attr(attrs, 'data-children');
+    if (children === undefined) {
+      const first = parts[0];
+      const last = parts[parts.length - 1];
+      need(first?.[0], from, '邊的起點');
+      need(last?.[last.length - 1], attr(attrs, 'data-to'), '邊的終點');
+    } else {
+      need(parts[0]?.[0], from, '父節點下的線');
+      children.split(',').forEach((child, index) => {
+        const stem = parts[index + 2];
+        need(stem?.[stem.length - 1], child, '子節點上的線');
+      });
+    }
+  }
+  return out;
+}
+
 const overlaps = (a: Box, b: Box): boolean =>
   a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
 
@@ -233,6 +310,7 @@ export function checkLayout(svg: string): LayoutViolation[] {
       });
     }
   }
+  violations.push(...checkEdgeEnds(svg));
   for (let i = 0; i < texts.length; i += 1) {
     for (let j = i + 1; j < texts.length; j += 1) {
       if (overlaps(texts[i]!, texts[j]!)) {

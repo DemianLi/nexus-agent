@@ -50,6 +50,26 @@ export const SAMPLES: readonly {
     },
   },
   {
+    name: 'flow 決策節點配長標籤與回頭線（邊的端點要接在節點的框上）',
+    type: 'flow',
+    title: '審核與退回',
+    data: {
+      nodes: [
+        { id: 'a', label: '送審' },
+        { id: 'b', label: '審核', shape: 'decision' },
+        { id: 'c', label: '核定' },
+        { id: 'd', label: '退回修改' },
+      ],
+      edges: [
+        { from: 'a', to: 'b' },
+        { from: 'b', to: 'c', label: '資料齊全通過' },
+        { from: 'b', to: 'd', label: '資料不齊全需要補件' },
+        { from: 'd', to: 'a', label: '補件後重新送審' },
+        { from: 'd', to: 'b', label: '修改完成再審' },
+      ],
+    },
+  },
+  {
     name: 'flow 由左到右的架構圖',
     type: 'flow',
     title: 'System architecture 系統架構',

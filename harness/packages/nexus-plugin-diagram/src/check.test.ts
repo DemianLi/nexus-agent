@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { checkLayout } from './check.js';
+import { drawDiagram } from './draw.js';
+import { SAMPLES } from './samples.fixture.js';
 
 const svg = (body: string): string =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100">${body}</svg>`;
@@ -63,4 +65,46 @@ describe('版面檢查的每一條規則，各有紅例與綠例', () => {
     expect(rules(svg(edge + label(150)))).toContain('label-far-from-edge');
     expect(rules(svg(edge + label(26)))).toEqual([]);
   });
+
+  it('邊的端點沒接在自己節點的框上：紅（浮在框外），綠（接在框上）', () => {
+    const node = (id: string, y: number): string =>
+      `<g data-role="node" data-id="${id}"><rect x="40" y="${y}" width="80" height="20" data-role="node-shape"/></g>`;
+    const edge = (y1: number, y2: number): string =>
+      `<path d="M80 ${y1} L80 ${y2}" data-role="edge" data-edge="0" data-from="a" data-to="b"/>`;
+    const nodes = node('a', 10) + node('b', 70);
+    expect(rules(svg(nodes + edge(30, 70)))).toEqual([]);
+    expect(rules(svg(nodes + edge(40, 70)))).toContain('edge-off-node');
+    expect(rules(svg(nodes + edge(30, 60)))).toContain('edge-off-node');
+  });
+
+  it('樹狀圖的邊：父節點下與子節點上的線都要接在框上', () => {
+    const node = (id: number, x: number, y: number): string =>
+      `<g data-role="node" data-id="${id}"><rect x="${x}" y="${y}" width="40" height="20" data-role="node-shape"/></g>`;
+    const nodes = node(0, 80, 5) + node(1, 20, 70) + node(2, 140, 70);
+    const edge = (childY: number): string =>
+      `<path d="M100 25 L100 45 M40 45 L160 45 M40 45 L40 ${childY} M160 45 L160 70" data-role="edge" data-from="0" data-children="1,2"/>`;
+    expect(rules(svg(nodes + edge(70)))).toEqual([]);
+    expect(rules(svg(nodes + edge(60)))).toContain('edge-off-node');
+  });
+});
+
+describe('突變：把邊的端點挪出節點框，檢查要紅', () => {
+  for (const type of ['flow', 'tree'] as const) {
+    it(`${type}：每個樣本，原圖綠、端點挪出去後紅`, () => {
+      const samples = SAMPLES.filter((sample) => sample.type === type);
+      expect(samples.length).toBeGreaterThan(0);
+      for (const sample of samples) {
+        const result = drawDiagram(sample.type, sample.title, sample.data);
+        if (!result.ok) throw new Error(`${sample.name} 畫不出來`);
+        expect(rules(result.svg), sample.name).not.toContain('edge-off-node');
+        const moved = result.svg.replace(
+          /(<path d=")M([-\d.]+) ([-\d.]+)([^>]*data-role="edge")/g,
+          (_all, head: string, x: string, y: string, tail: string) =>
+            `${head}M${Number(x) + 40} ${Number(y) + 40}${tail}`,
+        );
+        expect(moved, sample.name).not.toBe(result.svg);
+        expect(rules(moved), sample.name).toContain('edge-off-node');
+      }
+    });
+  }
 });
