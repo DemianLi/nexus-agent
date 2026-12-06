@@ -423,10 +423,7 @@ describe('用記下的那一格重新進委派（#827）', () => {
 
 describe('跨重啟：`SessionStore` 長出了讀介面', () => {
   it('成員是 `create`、`resume`、`list`、`open`——再長一個讀介面仍然響在這裡', () => {
-    // **這一條原本是絆索**：它釘住「`SessionStore` 只有 `create`」，註解寫著長出讀介面的那天
-    // 就是該把模式接回去的時候。[#251](https://github.com/DemianLi/nexus-agent/issues/251)
-    // 開門的那天它照設計紅在 `typecheck`，模式也接回去了——行為的驗收在
-    // `session-resume.test.ts`（上一次切成 `read-only`，`--resume` 回來還是 `read-only`）。
+    // 行為的驗收在 `session-resume.test.ts`（上一次切成 `read-only`，`--resume` 回來還是 `read-only`）。
     //
     // 這裡留下的是形狀：**釘的是介面不是某個實作的鍵**，`createJsonlSessionStore` 回的物件
     // 上多一個 `directory` 這種與讀寫無關的欄位不該讓這裡響。

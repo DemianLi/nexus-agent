@@ -1,5 +1,5 @@
 /**
- * `command/run` ↔ `command/done` 的跨筆關係（[#3537](https://github.com/DemianLi/nexus-agent/issues/3537)）：兩顆都是執行器寫的，
+ * `command/run` ↔ `command/done` 的跨筆關係：兩顆都是執行器寫的
  * 這裡守執行器不寫壞。沒有執行期檢查，也不是讀盤的拒開規則：行程死在命令中途的日誌照樣要打得開。
  *
  * 四條：`commandId` 不重複；`command/done` 配得到還開著的那一次 `command/run`；一次一個（上一個沒落定不能開下一個）；

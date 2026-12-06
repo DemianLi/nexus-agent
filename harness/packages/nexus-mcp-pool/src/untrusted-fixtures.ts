@@ -1,5 +1,5 @@
 /**
- * 測試素材：MCP 工具結果與資源結果本文前面那一行「外部內容」前綴（[#1768](https://github.com/DemianLi/nexus-agent/issues/1768)）的拆法。
+ * 測試素材：MCP 工具結果與資源結果本文前面那一行「外部內容」前綴的拆法。
  *
  * 不是在測前綴本身的測試（它們直接比 `EXTERNAL_MCP_CONTENT_NOTICE`，見 `untrusted-mark.test.ts`），而是在量別的事、需要拿到
  * server 回的原文去 `JSON.parse` 或逐字比的測試用：先確認前綴真的在，再把它拿掉。**前綴不在就拋**，所以拿掉 `untrusted-mark.ts`

@@ -1,5 +1,5 @@
 /**
- * time-context 對輪形狀夾具表的行為（#3367）：每個形狀裡每一輪起頭後記一顆本插件的讀數（`user/message`）與一顆
+ * time-context 對輪形狀夾具表的行為：每個形狀裡每一輪起頭後記一顆本插件的讀數（`user/message`）與一顆
  * `model/start`，整段之後再記一顆 `model/start`。`seq` 是 0 起連號、`time` 是 `seq * 10`。
  * 期望值是搬進 fold 之前的行為，逐筆寫死的字面值。
  */

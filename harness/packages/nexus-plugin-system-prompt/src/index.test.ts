@@ -1,6 +1,5 @@
 /**
- * `@nexus/plugin-system-prompt` 的單元測試（[#720](https://github.com/DemianLi/nexus-agent/issues/720)、
- * [#1477](https://github.com/DemianLi/nexus-agent/issues/1477)）：設定與段的對應。
+ * `@nexus/plugin-system-prompt` 的單元測試：設定與段的對應。
  *
  * 走得起一個 agent 的那些（CLI 與 serve 的產品組裝送出的文字、後綴排最後、子代理也帶）與宿主那顆 middleware 對請求的改寫在
  * `@nexus/harness` 的 `system-prompt-persona.test.ts`、`system-prompt-middleware.test.ts`。

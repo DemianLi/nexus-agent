@@ -46,7 +46,7 @@
  *    **為什麼表達不出來**：每一步的載體只有 `beforeModel`，而它是圖裡的節點，預設上限 100 下每輪多一格＝
  *    33 輪變 24 輪（#389 triage 實測）；#389 拍板每一步的那一半先不做（路線 B），這裡也就沒有另外為恢復
  *    付那一格。
- *    **退到什麼**：留在既有的 `beforeAgent`，不加節點。載體從「插件自己的 `beforeAgent`」改成「宿主為 listener 建的 `beforeAgent`」
+ *    **退到什麼**：留在既有的 `beforeAgent`，不加節點。載體是宿主為 listener 建的 `beforeAgent`
  *    （#1474，`@nexus/agent-loop` 的 `preStep`；接縫本身的偏離登記在那個套件的檔頭），內容與重開條件不變。
  *    **留下的缺口**：同一次 invoke 裡，摘要之後的那幾輪看不到工作區指令，要等使用者下一句話。
  *    **重開條件**：#389 重開，或 core 開了讓多個貢獻者共用一格的 pre-step 節點。
@@ -93,16 +93,9 @@
  * ## 代價：每次 invoke 一格，每一輪零格
  *
  * 掛在 `beforeAgent` 上，**每一輪不多付 super-step，但每次 invoke 多付一格**——`beforeAgent` 也是圖裡的
- * 一個節點，只是一次 invoke 只走一次。2026-09-18 用 `LoopingChatModel` 在預設上限 100 上實測：預設組裝
- * 33 輪，加上這顆是 32 輪（有沒有 `--workspace` 都一樣：沒有工作區時組裝點墊 `StateBackend`，宿主的 middleware 照建；#1474 的 D 組量過）；同樣的注入改掛 `beforeModel` 是 24 輪（每輪多一格，見
- * `@nexus/core` 的 `repeat-reminder.ts`「代價」那一段）。**2026-10-19 重量（#1625，`time-context-on-tree.test.ts` J 組）：出貨清單今天是 32 輪，
- * 連這顆也拿掉還是 32**——「33→32」是當年只有它一個 `beforeAgent` 節點時的讀數，現在清單上還有別的 `beforeAgent` 節點，
- * 邊界另外落在別處（上限 99 是 31 輪）。**2026-10-23 再量（#1574，多了 `/名字` 叫用那一顆）：出貨清單 31 輪**，
- * 每輪三格時 `floor((上限 - 2 - 顆數) / 3)`。
- *
- * **#394 原本寫「代價：零」，錯的。** 那次在上限 20、每輪兩格的組裝上量，`floor(19/2)` 與 `floor(18/2)`
- * 都是 9，每次 invoke 的那一格被 floor 吃掉了。每輪零增量的結論是對的，「零」這個字是錯的
- * （[#389](https://github.com/DemianLi/nexus-agent/issues/389) 的 triage）。
+ * 一個節點，只是一次 invoke 只走一次。同樣的注入若掛 `beforeModel` 會每輪多一格（見 `@nexus/core` 的
+ * `repeat-reminder.ts`「代價」那一段）。出貨清單的輪數上限是 `floor((上限 - 2 - 顆數) / 3)`，每輪三格；
+ * 這顆只影響每次 invoke 的那一格，不影響每輪。
  *
  * ## 遷上樹（[#1474](https://github.com/DemianLi/nexus-agent/issues/1474)）
  *
@@ -111,13 +104,11 @@
  * #1567）。這個檔只管「讀什麼、渲染什麼、什麼時候不加」。寫日誌失敗時宿主原錯往外拋、這一輪失敗（#1665，見 harness 的
  * `pre-step-middleware.ts`）。
  *
- * 之後改過的兩件（[#1533](https://github.com/DemianLi/nexus-agent/issues/1533)）：**不再在第 500 行截斷**——讀候選檔時沒給 `limit`，
- * 基座的 `read` 補成 500 行（`CompositeBackend.read`、`FilesystemBackend.read` 的預設值），而且不帶任何截斷說明；現在明確讀整份，
- * 只受渲染預算限制。**單檔有上限**（`maxSourceBytes`，照 dsh）：超過的整份不讀、不進基線；這一輪被停下時，還沒讀的候選不再讀。
+ * 候選檔整份讀，只受渲染預算限制：讀時明確不給 `limit`（基座預設會截到 500 行）。**單檔有上限**（`maxSourceBytes`，照 dsh）：
+ * 超過的整份不讀、不進基線；這一輪被停下時，還沒讀的候選不再讀。
  *
- * 舊外殼的建構式（`createAgentInstructionsMiddleware`）搬到 harness 的
- * `agent-instructions.fixture.ts`，給 `pre-step-middleware.test.ts` 的單元測試用；`NexusPlugin` 外殼與 `createAgentInstructionsPlugin`
- * 沒有人用，已拿掉（#1479）。
+ * 測試用的舊式建構式（`createAgentInstructionsMiddleware`）住在 harness 的
+ * `agent-instructions.fixture.ts`，給 `pre-step-middleware.test.ts` 的單元測試用。
  *
  * @module
  */
@@ -161,7 +152,7 @@ export const AGENT_INSTRUCTIONS_MARKER = 'nexus.agentInstructions';
 
 /**
  * 這一則注入有多少原文位元組放不下、沒放進去（被截掉的那一段與整份沒放的檔都算），記在 `additional_kwargs` 的這一格（正整數；全部放完就不放），`context/measure` 的
- * `sources[].deferredBytes` 從它讀（[#2777](https://github.com/DemianLi/nexus-agent/issues/2777)）。同 `@nexus/core` 的
+ * `sources[].deferredBytes` 從它讀。同 `@nexus/core` 的
  * `INJECTION_DEFERRED_BYTES_KEY`；插件不 import core，鍵名照抄，`harness/apps/harness` 的測試把兩邊釘成相等。
  */
 export const INJECTION_DEFERRED_BYTES_KEY = 'nexus_injection_deferred_bytes';
@@ -199,7 +190,7 @@ export const agentInstructionsConfigSchema = z.strictObject({
     .finite('上限要是正的有限數')
     .default(DEFAULT_MAX_BYTES),
   /**
-   * 一則基線最多佔下一步模型窗口的幾成（[#2777](https://github.com/DemianLi/nexus-agent/issues/2777)），大於 0、不超過 1，省略即
+   * 一則基線最多佔下一步模型窗口的幾成，大於 0、不超過 1，省略即
    * {@link DEFAULT_CONTEXT_FRACTION}。實際上限是 `min(maxBytes, floor(窗口 × 4 × contextFraction))`，一個 token 估 4 個位元組；
    * 宿主沒交窗口時只看 `maxBytes`。
    */
@@ -250,7 +241,7 @@ function trimmedDigest(content: string): string {
 }
 
 /**
- * 讀工作區根那一層的候選檔。**新 thread 讀唯讀共用區**（[#1775](https://github.com/DemianLi/nexus-agent/issues/1775)，demian 2026-10-20 拍板 (a)）：
+ * 讀工作區根那一層的候選檔。**新 thread 讀唯讀共用區**：
  * 它的可寫根是自己的私有目錄，部署方放在 `--workspace` 的指示檔在共用區前綴底下；模型寫進私有根的 `AGENTS.md` 不會變成系統指示。
  * 舊 thread 沒有共用區前綴，可寫根本來就是 `--workspace`，照舊讀 `/`。
  *
@@ -386,7 +377,7 @@ export const manifest = defineManifestV2({
   provides: [],
   consumes: [agentLoop, fs],
   config: agentInstructionsConfigSchema,
-  // 換程式碼要重啟行程；設定（`maxBytes`、`contextFraction`、`maxSourceBytes`）只給新的 thread（#1405、決議 §3-2 第 6 條：組 thread 時取快照）。
+  // 換程式碼要重啟行程；設定（`maxBytes`、`contextFraction`、`maxSourceBytes`）只給新的 thread（決議 §3-2 第 6 條：組 thread 時取快照）。
   reload: { code: 'restart', config: 'next-thread' },
   capabilities: [],
 });

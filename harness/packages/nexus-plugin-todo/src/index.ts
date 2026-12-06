@@ -26,8 +26,7 @@
  * ## 單一所有者：subagent 各自一份，**所以它不是 `rootOnly`**
  *
  * dsh 的 README 明說：「列表属于创建它的那一个 agent 会话——subagent 与其他 agent 各自
- * 维护自己的列表」。這正是 [#137](https://github.com/DemianLi/nexus-agent/issues/137) 補上
- * 的那條水管，而它與 [#136](https://github.com/DemianLi/nexus-agent/pull/136) 的 `rootOnly`
+ * 维护自己的列表」。而它與 `rootOnly`
  * 是**兩條相反的政策**：goal 是人交代的所以拒絕 subagent，todo 是模型自己的草稿所以每一次
  * spawn 各一份。
  *
@@ -39,13 +38,12 @@
  *
  * 1. **`todos` 投影不由這個套件註冊。** dsh 由 plugin 自己往 `ctx.sessionProjections` 註冊一個單元
  *    （`turn/start` 清空、`todo/write` 換成最新、`turn/end` 保留），UI 從那裡讀。我們把同一套規則寫在消費者那一側
- *    （[#575](https://github.com/DemianLi/nexus-agent/issues/575)）：harness 的 pump 與歷史路由把 root 的 `todo/write` 與開新
- *    一輪的 `turn/start` 合成 `custom` frame，`@nexus/wire` 折成 `ConversationState.todos`，同交付（#441）、改動（#443）、
- *    用量（#528）。偏的是載體，規則照抄；唯一的對應是「一輪開始」不含 `resume`，理由見 `@nexus/wire` 的 `todos.ts`。
+ *    ：harness 的 pump 與歷史路由把 root 的 `todo/write` 與開新
+ *    一輪的 `turn/start` 合成 `custom` frame，`@nexus/wire` 折成 `ConversationState.todos`，同交付、改動、
+ *    用量。偏的是載體，規則照抄；唯一的對應是「一輪開始」不含 `resume`，理由見 `@nexus/wire` 的 `todos.ts`。
  *
- *    **理由更新（#1463）：** 這一條原本寫的理由是「我們沒有投影註冊表」，那在 #1421 之後不成立了——`@nexus/projections`
- *    已經存在，樹上有 `projections` 那一列。**現在不搬的理由是搬了會動到 wire 與 web**（`conversation-history.ts`、
- *    `thread-pump.ts` 的合成與 `@nexus/wire` 的折疊器都要換來源），那是一張自己的卡，不跟「遷上樹」混在一起。
+ *    **現在不搬的理由是搬了會動到 wire 與 web**（`conversation-history.ts`、
+ *    `thread-pump.ts` 的合成與 `@nexus/wire` 的折疊器都要換來源），那是一張自己的卡。
  *    **另開卡的條件**：有第二個消費者要讀 `todos` 投影（例如另一個入口或評測要同一份折疊），或 wire 的 `custom` frame
  *    那條合成路徑要整個改道的時候。**投影本身這張不搬。**
  * 2. **沒有 `output.schema` 與 `presentCall` 的卡片。** dsh 的工具回結構化結果並自己渲染；
@@ -56,7 +54,7 @@
  *    不拋是因為拋給圍堵的話，模型看到的字會變成「工具 todo_write 執行失敗：…」。驗收在
  *    `harness/apps/harness/src/todo-tool.test.ts`；決議見 [#271](https://github.com/DemianLi/nexus-agent/issues/271)。
  *
- * ## 遷上樹（[#1463](https://github.com/DemianLi/nexus-agent/issues/1463)，Part of #1385）
+ * ## 兩個 handle
  *
  * 要的兩個 handle 由宿主給：
  *
@@ -65,14 +63,13 @@
  *   `forCall`：抓住的那份在列卸載之後仍可呼叫，
  *   所以「這一列停用之後，開著的 thread 照樣寫得進自己的日誌」。
  *
- * **這是逐條 thread 接縫的第三段**（#1418 → #1458 → 這張）：服務看的是行程裡**每一條活著的 thread**，多條同時活著時每一次
+ * 服務看的是行程裡**每一條活著的 thread**，多條同時活著時每一次
  * 呼叫都靠 `threadId` 認出主人。挑法與 `registry.sessions.forCall` 是同一支實作（`@nexus/core` 的
  * `pickSessionForCall`）。這個插件**只認服務回來的四種結果**，不在這裡再挑一次。
  *
- * **舊的 `NexusPlugin` 外殼搬走了**（`harness/apps/harness/src/todo.fixture.ts`，同 echo、skills、feedback、ask-user 的前例）：還在
+ * **相容層的測試外殼**（`harness/apps/harness/src/todo.fixture.ts`，同 echo、skills、feedback、ask-user 的前例）：還在
  * 相容層組裝的測試經它掛這顆工具，它與樹上這一列共用 {@link createTodoTool}，所以兩邊的工具本體是同一份程式碼。
  *
- * @see [#132](https://github.com/DemianLi/nexus-agent/issues/132)
  * @module
  */
 

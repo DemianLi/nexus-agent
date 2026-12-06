@@ -17,7 +17,7 @@ export const MCP_CREDENTIALS_SERVICE = 'mcp:credentials';
 
 /**
  * 宿主給的 host 服務：把一列設定換成 Rust 宿主 `mcp/client` 的 `open` 收的 `server`（HTTP 的 headers 代入、`credentialHeaders`；
- * stdio 的 command 絕對路徑、整份 env、`credentialEnv`），不能換就拋。有它、又有 {@link MCP_HOST_BRIDGE_SERVICE}，這條 thread 的 MCP 連線走宿主，
+ * stdio 的 command 絕對路徑、整份 env、`credentialEnv`），不能換就拋。有它、又有 {@link MCP_HOST_BRIDGE_SERVICE}，這條 thread 的 MCP 連線走宿主
  * 不自己連、也不用 {@link MCP_POOL_SERVICE}。
  */
 export const MCP_HOST_ROW_SERVICE = 'mcpHostRow';
@@ -28,5 +28,5 @@ export const MCP_HOST_BRIDGE_SERVICE = 'hostBridge';
 /** 宿主給的 host 服務：把宣告了 `sandbox` 的 stdio 設定換成包過的 command 與 args。不能套就拋。 */
 export const MCP_SANDBOX_SERVICE = 'mcpSandbox';
 
-/** 宿主給的 host 服務：沒宣告 `sandbox` 的 stdio 也包一層，宿主行程被硬殺時子行程跟著走（#2197）。包不了回 `undefined`，照舊直接起。 */
+/** 宿主給的 host 服務：沒宣告 `sandbox` 的 stdio 也包一層，宿主行程被硬殺時子行程跟著走。包不了回 `undefined`，照舊直接起。 */
 export const MCP_GUARD_SERVICE = 'mcpGuard';

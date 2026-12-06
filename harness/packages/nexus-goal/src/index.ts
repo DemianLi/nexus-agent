@@ -1,6 +1,5 @@
 /**
- * `@nexus/goal`：長期目標這個**服務**的定義套件（決議 §3-4 第 16 條；
- * [#1486](https://github.com/DemianLi/nexus-agent/issues/1486)，Part of #1385）。形狀照 `@nexus/feedback`、`@nexus/projections`。
+ * `@nexus/goal`：長期目標這個**服務**的定義套件（決議 §3-4 第 16 條）。形狀照 `@nexus/feedback`、`@nexus/projections`。
  *
  * ## 角色
  *
@@ -12,21 +11,18 @@
  *
  * ## 偏離登記
  *
- * - **持久狀態不走投影**（#1486 Q1 (a)；類別：遷移卡不改行為（暫時））：折疊持在 `GoalService` 的私有欄位上，由第一次被問到某份日誌時 `log.events` 重播、`log.subscribe` 接後續。
+ * - **持久狀態不走投影**（遷移，不改行為，暫時）：折疊持在 `GoalService` 的私有欄位上，由第一次被問到某份日誌時 `log.events` 重播、`log.subscribe` 接後續。
  *   **撤除條件**：`@nexus/projections` 長出插件讀狀態的 `stateOf(log, key)`，且
  *   `#pending`（跨同步 append 邊界的授權）在投影的時序下量過同樣成立（今天沒有人量過）；屆時另開卡。
- * - **相依 `@nexus/core`**（照 `@nexus/projections` 的 #1421 Q2 (a)）：目標的詞彙（`GoalSnapshot`、`GoalChangeMeta`、`goalId`、
- *   `GOAL_CHANGE_VERSION`…）與 `goal/change` 的事件擴充留在 `@nexus/core`（`session-log.ts`，同 `todo/write`、`feedback/*`），web 的 wire 與
- *   會話日誌的解碼都讀它，由這個套件單向轉出。**`@nexus/core` 放 `peerDependencies`，`devDependencies` 留 `workspace:*`**。撤除條件併入
- *   #1421 Q2 (b)。
- * - **折疊與續行提示文字搬進來**（#1486 Q4 (a)）：宿主的 pump 與排程器值 import 它們，
- *   放在定義套件，插件才不必反向依賴 app（#1486 Q4 (c) 的反例）。`hasDirectHumanTurn` 留在插件：宿主只有測試在用，
+ * - **相依 `@nexus/core`**：目標的詞彙（`GoalSnapshot`、`GoalChangeMeta`、`goalId`、`GOAL_CHANGE_VERSION`…）與 `goal/change` 的事件擴充留在 core，由這個套件單向轉出。**`@nexus/core` 放 `peerDependencies`，`devDependencies` 留 `workspace:*`**。
+ * - **折疊與續行提示文字搬進來**：宿主的 pump 與排程器值 import 它們，
+ *   放在定義套件，插件才不必反向依賴 app。`hasDirectHumanTurn` 留在插件：宿主只有測試在用，
  *   不放進定義套件（`packages/AGENTS.md`「Require a current owner and need」）。
  *
  * ## `serviceFor` 只收 root 日誌，沒有 `attached()`
  *
  * 狀態住在以日誌為鍵的 `WeakMap` 裡，**第一次被問到某份 root 日誌時才建**（lazy）：WeakMap 列舉不了，所以 `attached()` 沒有了；服務折進每條
- * thread 之後，各條 thread 也不該看見彼此的服務（#459 那一類串台）。`SessionLog` 不帶位址，服務分不出手上的是不是 root，所以**契約寫在這裡**：
+ * thread 之後，各條 thread 也不該看見彼此的服務。`SessionLog` 不帶位址，服務分不出手上的是不是 root，所以**契約寫在這裡**：
  * 呼叫端只交 root 日誌——工具看 `sessionLookup.forCall` 回的 `address.kind`、命令的 `sessionLog` 是命令執行器交的 root、宿主兩個入口交的也是 root。
  * 交了子代理的日誌，服務照建，狀態與 root 的不相干。
  *
@@ -75,7 +71,7 @@ export const GOALS_SERVICE = 'goals';
  *
  * **它進耐久快照，所以是建立當下的那個值**，不是讀取當下的預設：改了這個常數不會追溯到既有的目標身上。消費它的是續行排程器
  * （`harness/apps/harness` 的 `goal-driver.ts`）——用完就記一顆 `round-limit` 的 blocker。它是模型填得動的那條；操作者那條在 harness 的
- * `goal-round-cap` 那一列（[#1623](https://github.com/DemianLi/nexus-agent/issues/1623)，記 `round-cap`），兩條先到的那一條管。
+ * `goal-round-cap` 那一列（記 `round-cap`），兩條先到的那一條管。
  */
 export const DEFAULT_MAX_GOAL_ROUNDS = 256;
 
@@ -87,7 +83,7 @@ export const DEFAULT_MAX_GOAL_ROUNDS = 256;
 export type GoalActivation = 'armed' | 'disarmed';
 
 /**
- * 續行授權變了（[#1575](https://github.com/DemianLi/nexus-agent/issues/1575) N0376）。
+ * 續行授權變了。
  * 沒有目前目標時 `goal` 缺席（例如目標被清掉、授權跟著收回那一刻）；不帶 sessionId——一份日誌一個服務，監聽已經是逐日誌掛的。
  */
 export interface GoalActivationChange {
@@ -135,7 +131,7 @@ export interface GoalService {
 /**
  * `goals` 服務：**每一份 root 日誌**各自的 goal 域。
  *
- * 契約（#1486 Q1、Q3）：兩個方法都**只收 root 日誌**；沒有列舉用的 `attached()`（見檔頭）。
+ * 契約：兩個方法都**只收 root 日誌**；沒有列舉用的 `attached()`（見檔頭）。
  */
 export interface GoalServices {
   /**
@@ -149,7 +145,7 @@ export interface GoalServices {
   /**
    * 這一份 root 日誌上**已經建好的**域；沒被問過就是 `undefined`，**不建、不重播**。
    *
-   * 給「問了不該改變任何東西」的讀者：閒置逐出的判斷（#1486 對 #1484）每輪掃描都對每條 thread 問一次，對一條從沒碰過 goal 的 thread
+   * 給「問了不該改變任何東西」的讀者：閒置逐出的判斷每輪掃描都對每條 thread 問一次，對一條從沒碰過 goal 的 thread
    * 呼叫 `serviceFor` 會觸發整份日誌的重播。**「還沒被問過」與「沒有武裝的目標」在那個判斷上等價**：續行授權只活在行程內
    * （`fold.ts` 的 `activation` 不落盤），只有服務自己的方法（`create`／`resume`…）才能把它掛成 `armed`，而那些方法只有拿到服務才呼叫得到；
    * 沒有服務就沒有人掛過授權。

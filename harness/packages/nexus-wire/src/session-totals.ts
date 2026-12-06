@@ -57,7 +57,6 @@ export const STATS_LEDGER_VERSION = 1;
 export interface WireTokenUsage {
   /**
    * root 每一次模型呼叫的**未快取**輸入 token 加總，照 dsh 的 `tokenUsage` 投影（四桶互不重疊）。
-   * **2026-10-09 起的語義**（#724 收尾）：以前它含快取讀取（完整 prompt），web 已改讀四桶（#1206）之後換成這個。
    */
   readonly inputTokens: number;
   /** root 每一次回應的 token 數加總。 */

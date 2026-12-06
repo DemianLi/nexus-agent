@@ -133,7 +133,7 @@ function checkSide(side: Side): void {
 /**
  * 編成緊湊 JSON：外層鍵照 `type` 在前的固定順序，跟宿主一致；`payload` 照 `JSON.stringify`，跟宿主重編的不一定一字不差
  * （宿主的物件鍵照碼位排序）。字串欄位有落單的代理對、`call`／`cancel` 的 `side`
- * 不是 `'c'` 或 `id` 不是 0 到 {@link MAX_ID} 的整數、`call` 的 `payload` 不合宿主的 JSON、或整框超過 {@link MAX_FRAME}，
+ * 不是 `'c'` 或 `id` 不是 0 到 {@link MAX_ID} 的整數、`call` 的 `payload` 不合宿主的 JSON、或整框超過 {@link MAX_FRAME}
  * 丟 {@link HostProtocolError}。
  */
 export function encodeClientMessage(message: ClientMessage): Buffer {

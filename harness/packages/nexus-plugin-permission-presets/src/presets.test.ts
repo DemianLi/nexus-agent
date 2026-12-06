@@ -2,7 +2,7 @@
  * 組合表與推導：純函式，不碰日誌也不碰控制器。
  *
  * 出廠兩組的名字與值照 dsh base 出廠的前兩組（`packages/bundle/base/cordis.patch.yml:264-276`，`687f282e`）；第三組
- * `danger-full-access` 出廠不給，部署方用 patch 加回（#1621）。web 的「全開」確認認的就是 `danger-full-access` 這個名字
+ * `danger-full-access` 出廠不給，部署方用 patch 加回。web 的「全開」確認認的就是 `danger-full-access` 這個名字
  * ——所以它們被釘在這裡，改動要有人明著來改這一條。
  */
 

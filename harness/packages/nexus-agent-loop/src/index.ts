@@ -1,6 +1,5 @@
 /**
- * `@nexus/agent-loop`：**一次 agent 呼叫開頭注入訊息**這個接縫的定義套件（決議 §3-4 第 16 條，三角色紀律；
- * [#1474](https://github.com/DemianLi/nexus-agent/issues/1474) Q1 (a)、Q1-1 (a)，Part of #1385）。
+ * `@nexus/agent-loop`：**一次 agent 呼叫開頭注入訊息**這個接縫的定義套件（決議 §3-4 第 16 條，三角色紀律）。
  *
  * 事件是 `agent/pre-step`：插件在模型看到這一步之前，往這一步的訊息批次加一則持久的使用者訊息
  * （`agent-instructions` 的 `AGENTS.md` 基線是第一個消費者）。名字叫 `agent-loop`，是因為這條事件就是 agent loop 的
@@ -17,10 +16,10 @@
  * **都是宿主**。listener 只回「要追加什麼」（`{ content, additionalKwargs, source? }`）；宿主為每個 listener 建**一顆** middleware、掛在
  * `beforeAgent`（名字就是登記時給的名字），在那裡：
  *
- * 1. 用 core 的 `applySummaryCutoff` 套上這次組裝切點表的切點，算出「模型看得到的那一串」交給 listener——切點表留在宿主，
- *    插件不碰；
+ * 1. 用 core 的 `applySummaryCutoff` 套上這次組裝切點表的切點，算出「模型看得到的那一串」交給 listener——切點表留在宿主
+ * 插件不碰；
  * 2. 把 listener 回的內容建成 `HumanMessage`（`additional_kwargs` 先放 listener 給的、再蓋 `source`）；
- * 3. 經**這條 thread 自己的**會話註冊表記一筆 `user/message`，來源是 listener 給的 `source`，沒給是 `{ kind: 'plugin', plugin: <名字> }`；記不進去原錯往外拋，這一輪失敗（#1665）；
+ * 3. 經**這條 thread 自己的**會話註冊表記一筆 `user/message`，來源是 listener 給的 `source`，沒給是 `{ kind: 'plugin', plugin: <名字> }`；記不進去原錯往外拋，這一輪失敗；
  * 4. 回 `{ messages }`，由基座**追加**。
  *
  * 插件只回要追加的訊息，由宿主記成 `user/message`，插件不寫日誌。「進了模型的訊息一定有記錄」因此是接縫的保證，不靠每顆插件記得做。
@@ -30,13 +29,13 @@
  * | # | 限制 | 我們怎麼做 | 為什麼 |
  * | --- | --- | --- | --- |
  * | 1 | 載體是 middleware 的 `beforeAgent`，只能回要追加的訊息，拿不到整個批次 | **只能追加**，位置由基座決定（落在使用者那一句之後）；沒有 `reject`，也沒有「留到下一步」 | 見 `interception-index.test.ts` 第 2 列 `permissionDelta` |
- * | 2 | 每一步都跑要用 `beforeModel`，它是圖裡的節點 | **每次 invoke 一次**（`beforeAgent`） | 預設上限 100 下每輪多一格＝33 輪變 24 輪（#389 triage 實測）；#389 拍板每一步的那一半先不做。名字叫 `preStep` 而不叫 `beforeInvoke`：#389 重開時名字不必改 |
+ * | 2 | 每一步都跑要用 `beforeModel`，它是圖裡的節點 | **每次 invoke 一次**（`beforeAgent`） | 預設上限 100 下每輪多一格＝33 輪變 24 輪（triage 實測）；#389 拍板每一步的那一半先不做。名字叫 `preStep` 而不叫 `beforeInvoke`：#389 重開時名字不必改 |
  * | 3 | 沒有收件匣，訊息批次在圖的 state 裡；沒有 `agent` 物件 | listener 收「**模型看得到的那一串**」（套上摘要切點的 state 訊息串）與呼叫設定 `{ configurable, signal? }`（`signal` 是 1.1.0 加的）；這次呼叫屬於哪條 thread 由 `configurable` 認 | 身分由呼叫設定認（同 `@nexus/session` 的會話查找） |
  * | 4 | `beforeAgent` 在請求之前就跑，看不到「這一步是不是第一次嘗試」 | 在注入當下記 `user/message`（`beforeAgent` 回傳之前） | 重試是模型呼叫那一層的事（`retryModelCall`），不會重跑 `beforeAgent`，所以同一次 invoke 不會因重試記兩筆 |
  *
  * **撤除條件**：#389 重開（每一步注入），或 core 開了讓多個貢獻者共用一格的 pre-step 節點時，第 1、2、4 列一起重評。
  *
- * 這張表只收接縫本身的偏離。另有一條屬於消費者而不是接縫的——agent-instructions 把 `fs` 放進 `inject`（必填，#1474 Q3 (a)）——登記在 `@nexus/plugin-agent-instructions` 檔頭「偏離登記」第 2 條；`docs/plugin-contract.md` 的偏離表把兩處合在一張表裡。
+ * 這張表只收接縫本身的偏離。另有一條屬於消費者而不是接縫的——agent-instructions 把 `fs` 放進 `inject`（必填）——登記在 `@nexus/plugin-agent-instructions` 檔頭「偏離登記」第 2 條；`docs/plugin-contract.md` 的偏離表把兩處合在一張表裡。
  *
  * 介面只放今天有消費者的東西（`packages/AGENTS.md`「Require a current owner and need」）：`agent/turn-stopping` 等其餘 agent loop
  * 事件今天沒有遷出的消費者，不加。
@@ -49,16 +48,6 @@ import { defineToken } from '@nexus/sdk';
 
 /**
  * 契約版本（semver）。介面破壞性改動跳 major，消費者的 `inject` 範圍擋下不相容的提供者。
- *
- * - `1.1.0`（[#1533](https://github.com/DemianLi/nexus-agent/issues/1533)）：{@link PreStepInvocation} 多一格選填的 `signal`。
- *   只加選填欄位，`^1.0.0` 的消費者照常運作（在 1.0.0 的宿主上那一格是 `undefined`）。
- * - `1.2.0`（[#1574](https://github.com/DemianLi/nexus-agent/issues/1574)）：{@link PreStepInjection} 多一格選填的 `source`，listener 自己宣告
- *   注入的訊息是哪一種來源。只加選填欄位：不給的 listener 照舊記成 `{ kind: 'plugin', plugin: <名字> }`。要用這一格的消費者宣告 `^1.2.0`，
- *   在 1.1.0 的宿主上載不起來，不會靜靜記成 `plugin`。
- * - `1.3.0`（[#1567](https://github.com/DemianLi/nexus-agent/issues/1567)）：`plugin` 來源可多帶 `form: 'instructions'`，說這則是給模型照做的
- *   指示。只多收一種形狀：要交這一格的消費者宣告 `^1.3.0`，1.2.0 的宿主會拒收它（拋錯，這一輪失敗）。
- * - `1.4.0`（[#2777](https://github.com/DemianLi/nexus-agent/issues/2777)）：{@link PreStepInvocation} 多一格選填的 `contextWindow`。
- *   只加選填欄位：不讀它的 listener 不受影響；要靠它縮小注入量的消費者宣告 `^1.4.0`。
  */
 export const AGENT_LOOP_CONTRACT_VERSION = '1.4.0';
 
@@ -125,7 +114,7 @@ export interface AgentLoop {
    * 登記就是 effect：登記者那一列卸載時登記處自己撤掉。已經折進某條 thread 的那一份不受影響（組 thread 時取快照，決議 §3-2 第 6 條）。
    *
    * - **`name` 是 middleware 的名字**，也是日誌 `user/message` 的 `source.plugin`。同一個登記處內重名拒絕（後登記的那一列掉在
-   *   `apply` 階段）；與別的 middleware 撞名由 fold 那側判。
+   * `apply` 階段）；與別的 middleware 撞名由 fold 那側判。
    * - **位置就是那一列在出貨清單上的位置**：宿主為它建的 middleware 不帶 `prepend`／`last`。
    *
    * @param name - listener 的名字，非空。

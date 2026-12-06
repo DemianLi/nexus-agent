@@ -1,5 +1,5 @@
 /**
- * 經宿主連 MCP server（#3000 E4b）：每條對話行程不自己連，向宿主的 `mcp/client` 服務 `open` 一份綁定、再用 `call` 送請求，
+ * 經宿主連 MCP server：每條對話行程不自己連，向宿主的 `mcp/client` 服務 `open` 一份綁定、再用 `call` 送請求，
  * 宿主整台共用一份連線。協議與切塊見 `docs/host-mcp.md`。
  *
  * 這一層只做一件事：**長得像 SDK 的 `Client`**（{@link HostMcpClient}），交給 {@link attemptsOn} 的 `open` 縫。下游的
@@ -27,7 +27,7 @@ import { DefaultJsonSchemaValidator } from '@modelcontextprotocol/client/_shims'
 /** 宿主交連線的服務名。 */
 export const MCP_HOST_SERVICE = 'mcp/client';
 
-/** 重新 `open` 之前的呼叫最多等多久（毫秒）。蓋住一次宿主重起：監督行程第一次重起等 1 秒，對話行程重連間隔封頂 1 秒。正式值待 #3032。 */
+/** 重新 `open` 之前的呼叫最多等多久（毫秒）。蓋住一次宿主重起：監督行程第一次重起等 1 秒，對話行程重連間隔封頂 1 秒。 */
 export const DEFAULT_REBIND_WAIT_MS = 5_000;
 
 /**

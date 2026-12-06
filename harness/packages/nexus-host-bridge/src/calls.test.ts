@@ -341,7 +341,7 @@ describe('HostClient.call', () => {
   });
 
   it('ready 而且閒著時沒有任何計時器', async () => {
-    // 連線的計時器都 unref，`process.getActiveResourcesInfo()` 看不到，所以用假計時器數。
+    // 連線的計時器都 unref，`process.getActiveResourcesInfo` 看不到，所以用假計時器數。
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
     try {
       const { client } = await readyHost(echoHost);

@@ -1,6 +1,5 @@
 /**
- * 測試用的 HTTP MCP server：起在 `127.0.0.1` 的真 server，**舊協議與新協議各一台**
- * （[#1095](https://github.com/DemianLi/nexus-agent/issues/1095)），不打外網。
+ * 測試用的 HTTP MCP server：起在 `127.0.0.1` 的真 server，**舊協議與新協議各一台**，不打外網。
  *
  * 照 dsh 的 `packages/mcp/mcp-client/tests/http-fixture.ts`（新協議，`createMcpHandler` ＋ `toNodeHandler`，無狀態）；
  * 舊協議那台用單包 SDK 1.x 的 `StreamableHTTPServerTransport`，同樣無狀態（每個請求一個 server 與 transport）。
@@ -87,7 +86,7 @@ export function startModernHttp(): Promise<HttpFixture> {
 
 /**
  * 起一台新協議的 server，握手與 `tools/list` 照常，但每個 `tools/call` 回 JSON-RPC 錯誤，訊息由 `echo` 依該請求（可讀它帶的 `Authorization`）
- * 組出來：模擬把收到的憑證回顯在錯誤裡的 server（#2669）。
+ * 組出來：模擬把收到的憑證回顯在錯誤裡的 server。
  */
 export function startModernHttpEchoingCallErrors(
   echo: (request: IncomingMessage) => string,

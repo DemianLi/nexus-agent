@@ -1,6 +1,5 @@
 /**
- * 一台 MCP server 的連線監督者（[#1099](https://github.com/DemianLi/nexus-agent/issues/1099)）：連線掉了之後用有上限的
- * 指數退避重連。
+ * 一台 MCP server 的連線監督者：連線掉了之後用有上限的指數退避重連。
  *
  * ## 規則
  *
@@ -10,7 +9,7 @@
  * - **一代一個決定**：同一代的 close 事件與呼叫失敗兩個訊號賽跑，只有仍是目前這一代的才算。
  * - **dispose**：取消待跑的計時器、等進行中的那次嘗試收斂，連上了就關；之後不再重連。
  * - 待跑的計時器 `unref`，不單獨撐住行程。
- * - **關閉有期限**（[#1543](https://github.com/DemianLi/nexus-agent/issues/1543)）：
+ * - **關閉有期限**：
  *   收一代最多等 {@link GENERATION_CLOSE_TIMEOUT_MS}，要看到它真的關掉（呼叫端的 `closed`）才算數。dispose 等不到就記一句、照常
  *   回來；掉線之後等不到，就不重連、記一句，寧可停下也不讓兩代 server 同時活著。
  *
@@ -20,29 +19,27 @@
  *    每次呼叫都委派給目前這一代同名工具的呼叫（`@nexus/plugin-mcp` `index.ts` 的 `nexusToolOf`），舊工具物件因此不死。
  * 2. **工具集合不變**：重連之後不重新同步工具、`tools/list_changed` 也不重新列出。deepagents 建好之後工具集合
  *    不可變，註冊表上的工具換不掉，所以**重連回來的新工具清單裡，原本沒有的工具不加、原本有的但這一代沒有的叫它回
- *    「不再提供」**；`tools/list_changed` 不處理，新工具在下一次組裝生效（PM 2026-10-08 決定維持明文限制）。
+ *    「不再提供」**；`tools/list_changed` 不處理，新工具在下一次組裝生效。
  * 3. **server 指引在載入期定下來**（`@nexus/plugin-mcp` `hub.ts` 檔頭偏離 2）：重連成功後不換成新一代的指引。
  * 4. **放棄時工具不撤**：我們的註冊表在組裝之後撤了也沒有效果，所以留著，叫它得到說明
  *    「已放棄重連」的錯誤，要恢復得重新組裝。
  * 5. **起動時就連不上的那一列：只在 CLI 不重連**。serve 的連線池
- *    （[#1677](https://github.com/DemianLi/nexus-agent/issues/1677)）讓同一個監督者繼續重試：監督者一建立就擁有第一次連線，失敗就照退避排重試，連上之後
- *    組的對話拿得到工具；之前組好的照偏離 2 補不了。CLI 沒有池，一次組裝就是整個行程，補不了工具也就不重試
- *    （`@nexus/plugin-mcp` `index.ts` 檔頭既有的偏離）。
- * 6. **關閉期限退到最接近的做法**（#1543，三格）：
+ *    讓同一個監督者繼續重試：監督者一建立就擁有第一次連線，失敗就照退避排重試，連上之後
+ *    組的對話拿得到工具；之前組好的照偏離 2 補不了。CLI 沒有池，一次組裝就是整個行程，補不了工具也就不重試。
+ * 6. **關閉期限的做法**（三格）：
  *    - **期限內不打斷握手**：不先關「連線中的那一代」來打斷握手；dispose
  *      先等進行中的嘗試，才叫 {@link SupervisorHooks.release} 收 client，所以整段
  *      跟 {@link GENERATION_CLOSE_TIMEOUT_MS} 賽跑，到期就照常回來。被丟下的嘗試落定之後照樣收（連上了就關、
  *      失敗了 `connection.ts` 當場收掉 client 與 transport），所以那個子行程比 dispose 多活一段，最久到握手逾時（版本協商 `auto` 兩輪各 60 秒，60 秒時
  *      會換一個子行程）。行程先結束的話（寫入口 `plugin-cli.ts` 排空輸出就 exit）沒有人收，子行程只能靠 stdin 的 EOF
  *      自己退出；掛著 `--guard` 的跟著行程走，其餘不理 EOF 的會留成孤兒（`docs/operations.md`〈孤兒行程〉）。
- *    - **失敗的嘗試當場收掉**（{@link SupervisorHooks.abandon}，#1835），期限內確認關掉了才排下一次。握手就失敗時 `connection.ts`
+ *    - **失敗的嘗試當場收掉**（{@link SupervisorHooks.abandon}），期限內確認關掉了才排下一次。握手就失敗時 `connection.ts`
  *      當場收掉 client 與 transport，不交出 close 訊號（`connectGeneration` 連上之後才交），這類嘗試
  *      沒有屏障，靠 SDK stdio 自帶的兩段 2 秒寬限之後 SIGKILL；握手之後才失敗的（例如指引超過上限）等得到。已連上的那一代
  *      被 `down`（例如工具呼叫失敗判成斷線、transport 其實還開著）時，先關、確認它真的關掉，才排重連；確認不到就不排。
  *      期限包住「關」與「等關掉」整段，不是關完才起算。
- *    - **CLI 那條只有一級日誌**（理由 1）：插件 logger 只有 warn（`@nexus/core` `registry.ts:717`、`:743`），
- *      #1534 也定了不擴充它的等級。所以每次組裝自己連的那條把 {@link SupervisorHooks.error} 接到 warn，等 MCP 遷上樹改用
- *      `ctx.logger.error`。serve 的連線池寫伺服器日誌，那裡有 error 級，接 error（`pool.ts`）。
+ *    - **CLI 那條只有一級日誌**（理由 1）：插件 logger 只有 warn（`@nexus/core` `registry.ts:717`、`:743`）。
+ *      所以每次組裝自己連的那條把 {@link SupervisorHooks.error} 接到 warn。serve 的連線池寫伺服器日誌，那裡有 error 級，接 error（`pool.ts`）。
  *
  * 這個檔案不認識 MCP：一代是什麼、怎麼連、怎麼關、怎麼偵測斷線都由呼叫端給，所以退避與預算可以用假計時器逐步測。
  *
@@ -117,7 +114,7 @@ export type FirstAttempt = { readonly ok: true } | { readonly ok: false; readonl
  * 一台 server 的連線監督者。第 0 代有三種給法：
  *
  * - **已經連上的那一代**：直接採用。
- * - **還在連的那一次**（`Promise`，serve 的連線池，[#1677](https://github.com/DemianLi/nexus-agent/issues/1677)）：監督者從這一刻起
+ * - **還在連的那一次**（`Promise`，serve 的連線池）：監督者從這一刻起
  *   就擁有它。連上就採用；失敗時 `retryFirstFailure` 決定
  *   要不要照退避排下一次（`failOnStartupError` 那一列不排，由呼叫端收掉）。結果經 {@link ready} 回報。
  * - **`undefined`**：第一次就連不上，立刻照退避排下一次。

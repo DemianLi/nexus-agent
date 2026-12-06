@@ -1,14 +1,14 @@
 /**
- * 對話行程到宿主的一條連線（[#2569](https://github.com/DemianLi/nexus-agent/issues/2569)）：連上 socket 先送 `hello`（帶監督行程給的 token），
+ * 對話行程到宿主的一條連線：連上 socket 先送 `hello`（帶監督行程給的 token）
  * 宿主回版本相同的 `hello` 就算 ready。
  *
- * - 宿主不在、拒絕（例如監督行程那一筆身分還沒寫到宿主）、回的版本不同、斷線、送來解不開的框、`hello` 之前送來別種框，或 ready 之後又送來 `hello`／`rejected`，都關掉這條、隔一段時間重連：第一次等 `backoffMs`，
- *   之後每次加倍到 `backoffMaxMs`；ready 過一次就回到 `backoffMs`。宿主重起之後，監督行程把身分表整張重送，同一個 token 照樣有效。
+ * - 宿主不在、拒絕（例如監督行程那一筆身分還沒寫到宿主）、回的版本不同、斷線、送來解不開的框、`hello` 之前送來別種框，或 ready 之後又送來 `hello`／`rejected`，都關掉這條、隔一段時間重連：第一次等 `backoffMs`
+ * 之後每次加倍到 `backoffMaxMs`；ready 過一次就回到 `backoffMs`。宿主重起之後，監督行程把身分表整張重送，同一個 token 照樣有效。
  * - 一段連不上的期間只記第一次失敗與重新連上，不每次重試都記。
  * - socket 與計時器都 `unref`：這條連線不撐住行程，serve 收尾時不用等它。
  * - {@link HostClient.waitReady} 是有上限的等待：ready 了回 `true`，到時限或 `close` 了回 `false`。
  * - ready 之後可以 {@link HostClient.call}。每個呼叫剛好結算一次：宿主回的 `result`；呼叫端取消（`cancelled`）或 `onChunk` 丟錯
- *   （以那個錯結算），這兩種在呼叫已經送出時另送 `cancel`；或連線斷了、`close` 了（`host_lost`）。綁定跟著連線走：斷線之後宿主那邊已經放掉這條連線的一切，重連後要再登記的，掛 {@link HostClient.onReady}。
+ * （以那個錯結算），這兩種在呼叫已經送出時另送 `cancel`；或連線斷了、`close` 了（`host_lost`）。綁定跟著連線走：斷線之後宿主那邊已經放掉這條連線的一切，重連後要再登記的，掛 {@link HostClient.onReady}。
  * - 宿主送來不認得的 `id`、`seq` 跳號、`side` 是 `'h'` 的 `chunk`／`result`，都當成這條連線壞了：關掉重連。
  * - 閒著（ready、沒有呼叫在跑）時沒有任何計時器。
  *
@@ -127,8 +127,8 @@ export class HostClient {
    *
    * @returns 宿主回的 `ok`。
    * @throws {@link HostCallError}：宿主回的錯誤碼；還沒 ready 是 `host_unavailable`、已經 `close` 是 `host_absent`（都沒送出去）；
-   *   送出去之後斷線是 `host_lost`；取消是 `cancelled`。呼叫編不成宿主收得下的框（`payload` 不合宿主的 JSON、字串有落單的代理對、
-   *   整框超過 {@link MAX_FRAME}）時丟 `HostProtocolError`，沒送出去；`onChunk` 丟的錯原樣結算。
+   * 送出去之後斷線是 `host_lost`；取消是 `cancelled`。呼叫編不成宿主收得下的框（`payload` 不合宿主的 JSON、字串有落單的代理對、
+   * 整框超過 {@link MAX_FRAME}）時丟 `HostProtocolError`，沒送出去；`onChunk` 丟的錯原樣結算。
    */
   call(
     service: string,
@@ -296,7 +296,7 @@ export class HostClient {
       try {
         for (const payload of reader.push(chunk)) {
           // 前一框已經讓這條關掉（`fail`，或 listener／`onChunk` 裡呼叫了 `close`）時，同一塊裡後面的框不再處理；
-          // 否則後面的 hello 會讓關掉的連線、甚至已經 close 的 client 進 `#ready()`。
+          // 否則後面的 hello 會讓關掉的連線、甚至已經 close 的 client 進 `#ready`。
           if (socket.destroyed) return;
           const message = decodeHostMessage(payload);
           if (this.#state === 'ready') {

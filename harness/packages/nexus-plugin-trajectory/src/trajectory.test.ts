@@ -1,5 +1,5 @@
 /**
- * 軌跡投影的折疊（[#1027](https://github.com/DemianLi/nexus-agent/issues/1027)）。
+ * 軌跡投影的折疊。
  *
  * 日誌都是照真實事件順序手寫的。歸屬不能靠位置，所以有幾條是故意把會騙過位置的順序寫出來；
  * 差分測試把這裡的歸屬跟 `@nexus/core` 的 `indexModelCalls` 逐呼叫對一遍。
@@ -533,7 +533,7 @@ describe('決策點與子代理連結', () => {
     const tool = foldAll(log.events).turns[0]!.calls[0]!.tools[0]!;
     expect(tool.subagent).toEqual({
       childId: 'root/run1',
-      // `runId` 是 `childId` 最後一段，web 拿它去 `subagentProjections[runId]` 找這個子代理自己的軌跡（#1070）。
+      // `runId` 是 `childId` 最後一段，web 拿它去 `subagentProjections[runId]` 找這個子代理自己的軌跡。
       runId: 'run1',
       mode: 'one-shot',
       catalogSeq: catalog.seq,

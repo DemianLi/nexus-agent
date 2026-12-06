@@ -1,8 +1,8 @@
 /**
- * 解析與執行。**斷言的是日誌裡留下什麼**——那份日誌是配對檢查唯一看得到的東西，
+ * 解析與執行。**斷言的是日誌裡留下什麼**——那份日誌是配對檢查唯一看得到的東西
  * 所以「有沒有記」跟「回了什麼」一樣重要。
  *
- * 對應 [#118](https://github.com/DemianLi/nexus-agent/issues/118)。
+ * 對應 。
  */
 
 import { describe, expect, it, vi } from 'vitest';
@@ -255,7 +255,7 @@ describe('失敗路徑也要落定', () => {
 });
 
 /**
- * `steer`（[#776](https://github.com/DemianLi/nexus-agent/issues/776)）：命令請宿主在落定後送一句話。
+ * `steer`：命令請宿主在落定後送一句話。
  * **走真的執行器**——結果正規化只複製 `kind` 與 `text`，用替身會看不到新欄位被丟掉。
  */
 describe('steer', () => {
@@ -350,7 +350,7 @@ describe('steer', () => {
 });
 
 /**
- * 附件（[#732](https://github.com/DemianLi/nexus-agent/issues/732)）。**斷言的是順序與沒被碰的東西**：沒宣告的命令，收下（`admit`）
+ * 附件。**斷言的是順序與沒被碰的東西**：沒宣告的命令，收下（`admit`）
  * 一次都不該被呼叫；error 要把收據放回去；`steer` 只能帶這次收下的。
  */
 describe('附件', () => {
@@ -631,7 +631,7 @@ describe('runsWhileBusy（#1516）：依這一次呼叫的完整字面值判斷�
   });
 });
 
-/** `openTurn`（#1787）：命令要做出會讓宿主自己開一輪的動作之前先問宿主；跟 `acceptSteer` 同一個形狀。 */
+/** `openTurn`：命令要做出會讓宿主自己開一輪的動作之前先問宿主；跟 `acceptSteer` 同一個形狀。 */
 describe('openTurn', () => {
   it('宿主不收：例外冒出 handler、命令之後的動作沒做，command/done 是 error', async () => {
     let afterAsk = false;

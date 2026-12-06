@@ -4,11 +4,11 @@
  * ## git 怎麼起由組裝點決定
  *
  * 起行程的介面（{@link GitStarter}）定在這個套件，產品由 harness 經 {@link GIT_STARTER_SERVICE} 注入：Linux 上走沙箱 spawner
- * （[#1946](https://github.com/DemianLi/nexus-agent/issues/1946)），其他平台沒有沙箱後端，會話是 `danger-full-access` 時才拍得了快照，由 harness 直接 spawn。
+ * ，其他平台沒有沙箱後端，會話是 `danger-full-access` 時才拍得了快照，由 harness 直接 spawn。
  * {@link directGitStarter} 直接 spawn，只給測試。前三條不論經哪個 starter 都在這個檔裡做，第四條看 starter：
  *
- * - **環境**：`scrubbedParentEnv()`，定義在 core 的 `child-env.ts`（#726）、經 `@nexus/subprocess` 轉出，跟 MCP 的 stdio server
- *   共用一份：拿掉名字像憑證的與 `NEXUS_*` 變數，行程裝了代理時疊上代理那一層（#746），git 快照的環境自然帶著。git 自己不看
+ * - **環境**：`scrubbedParentEnv()`，定義在 core 的 `child-env.ts`、經 `@nexus/subprocess` 轉出，跟 MCP 的 stdio server
+ *   共用一份：拿掉名字像憑證的與 `NEXUS_*` 變數，行程裝了代理時疊上代理那一層，git 快照的環境自然帶著。git 自己不看
  *   那層裡的 `NODE_USE_ENV_PROXY`、只讀代理變數，快照又不碰網路，所以這一層對今天的 git 呼叫沒有可觀察的效果——跟著共用函式走，
  *   是為了將來哪個 git 底下的 Node 工具（hook、credential helper）連外時跟父行程走同一條路；這只在直接 spawn 的路徑上有意義，
  *   經 spawner 的子行程連不了網路（seccomp 擋 `AF_INET`）。
@@ -17,7 +17,7 @@
  *   把 pipe 關掉；只等 `done` 的話，後代（會自己 fork 背景行程的 clean filter、fsmonitor）握著管線時 `run` 永遠不回來，recorder
  *   的 dispose 與 thread 的閒置逐出都會等它。
  * - **找執行檔**：{@link resolveGitExecutable} 在淨化過的 `PATH` 裡找。
- * - **行程結束時同步強殺**（[#1542](https://github.com/DemianLi/nexus-agent/issues/1542)）：serve 被強制結束時 git 的逾時沒人數，
+ * - **行程結束時同步強殺**：serve 被強制結束時 git 的逾時沒人數，
  *   還在跑的 git 會留成孤兒。經 spawner 時由 spawner 收掉整個行程群組；直接 spawn 的（harness 的 `directToolLauncher` 與
  *   {@link directGitStarter}）登記進 `trackHostExitChild`，只殺直接子行程。
  *
@@ -178,7 +178,7 @@ export const directGitStarter: GitStarter = (start) => {
     stdio: [start.stdin === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
     windowsHide: true,
   });
-  // 行程被強制結束時，這個 git 由 core 在 `'exit'` 上同步 SIGKILL（#1542）；自己結束了就拿掉。
+  // 行程被強制結束時，這個 git 由 core 在 `'exit'` 上同步 SIGKILL；自己結束了就拿掉。
   const untrack = trackHostExitChild(child);
   if (start.stdin !== undefined) {
     // git 不讀完 stdin 就結束時寫入會 EPIPE；結果由結束碼決定。
@@ -200,7 +200,7 @@ export const directGitStarter: GitStarter = (start) => {
     kill: (signal) => {
       if (child.exitCode !== null || child.signalCode !== null) return;
       // 起不來的 child 沒有 pid（'error' 事件還沒送到）：此時 `kill()` 會對 pid 0 送訊號，也就是整個行程群組（包括 serve 自己）
-      // （#1742）。'error' 隨後會把這一趟 reject。
+      // 。'error' 隨後會把這一趟 reject。
       if (child.pid === undefined) return;
       child.kill(signal);
     },

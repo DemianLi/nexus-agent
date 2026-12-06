@@ -40,8 +40,8 @@ export interface ProvideDecl<N extends string = string, S = unknown> extends Pro
  * 宣告一個依賴。先給 handle 的型別、再給名字與範圍：
  *
  * ```ts
- * const tools = defineHandle<ToolsHandle>()('tools', '^2.0.0');
- * const metrics = defineHandle<Metrics>()('metrics', '^1.0.0', { optional: true });
+ * const tools = defineHandle<ToolsHandle>('tools', '^2.0.0');
+ * const metrics = defineHandle<Metrics>('metrics', '^1.0.0', { optional: true });
  * ```
  *
  * @returns 收名字與範圍的函式；它回的 plain object 就是 manifest `consumes` 的一項。
@@ -76,7 +76,7 @@ export type Subscriptions<E = unknown, N extends string = string> = readonly N[]
  * 宣告要訂閱的事件。先給事件表、再給名字，名字只收表裡有的：
  *
  * ```ts
- * const subscribes = defineSubscribes<Events>()('tools/execute', 'agent/turn-stopping');
+ * const subscribes = defineSubscribes<Events>('tools/execute', 'agent/turn-stopping');
  * ```
  */
 export function defineSubscribes<E>(): <const N extends keyof E & string>(

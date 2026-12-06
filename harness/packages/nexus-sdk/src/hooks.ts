@@ -8,15 +8,15 @@
  *
  * | 名字 | 插件從哪裡接 |
  * | --- | --- |
- * | `agentLoop/preStep` | `agentLoop.preStep()` |
- * | `thread:agent/pre-step`、`thread:tools/execute` | `ToolThread.on()` |
- * | `thread:section`、`thread:admit` | `ToolThread.section()`、`ToolThread.admit()` |
- * | `tools:gate`、`thread:gate` | `ToolRegistry.gate()`、`ToolThread.gate()` |
- * | `tools:onResult` | `ToolRegistry.onResult()` |
- * | `tools:gateRules` | `ToolRegistry.gateRules()`、`ToolThread.gateRules()` |
- * | `tools/pre-execute`、`tools/execute`、`tools/result`、`agent/turn-stopping` | `events.on()` |
+ * | `agentLoop/preStep` | `agentLoop.preStep` |
+ * | `thread:agent/pre-step`、`thread:tools/execute` | `ToolThread.on` |
+ * | `thread:section`、`thread:admit` | `ToolThread.section`、`ToolThread.admit` |
+ * | `tools:gate`、`thread:gate` | `ToolRegistry.gate`、`ToolThread.gate` |
+ * | `tools:onResult` | `ToolRegistry.onResult` |
+ * | `tools:gateRules` | `ToolRegistry.gateRules`、`ToolThread.gateRules` |
+ * | `tools/pre-execute`、`tools/execute`、`tools/result`、`agent/turn-stopping` | `events.on` |
  *
- * 輸入是回呼收到的引數序列（`tools:gateRules` 沒有回呼，是空序列），輸出是回傳值 await 之後的樣子。輸入只描述回呼讀得到的格子，
+ * 輸入是回呼收到的引數序列（`tools:gateRules` 沒有回呼，是空序列），輸出是回傳值 await 之後的樣子。輸入只描述回呼讀得到的格子
  * 多的鍵放行；插件自己造的物件（注入的訊息、決定、閘門規則）一律嚴格，多一個鍵就不合。
  *
  * @module
@@ -138,7 +138,7 @@ export const HOOKS = {
     ]),
     output: NO_VALUE,
   },
-  // 交回的是宿主造的不透明值（`ToolExecuteOutcome`），插件造不出來，只能把 `next()` 的那一個交回。
+  // 交回的是宿主造的不透明值（`ToolExecuteOutcome`），插件造不出來，只能把 `next` 的那一個交回。
   'thread:tools/execute': { input: z.tuple([toolCall, callable]), output: object },
   'thread:section': {
     input: z.tuple([z.looseObject({ call: z.unknown() })]),

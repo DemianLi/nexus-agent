@@ -11,15 +11,15 @@ describe('@nexus/session 是 @nexus/core 的單向轉出', () => {
     expect(session.loggedMessageId).toBe(core.loggedMessageId);
     expect(session.toolCallIds).toBe(core.toolCallIds);
     expect(session.REPEAT_REMINDER_MARKER).toBe(core.REPEAT_REMINDER_MARKER);
-    // #1463：todo 的狀態集合也是 core 那一份（`TodoItem`／`TodoStatus` 是型別，沒有執行期值）。
+    // todo 的狀態集合也是 core 那一份（`TodoItem`／`TodoStatus` 是型別，沒有執行期值）。
     expect(session.TODO_STATUSES).toBe(core.TODO_STATUSES);
-    // #1486：goal 的折疊讀 `turn/start` 與 `source` 用的兩個讀法。
+    // goal 的折疊讀 `turn/start` 與 `source` 用的兩個讀法。
     expect(session.currentTurnStart).toBe(core.currentTurnStart);
-    // #1625：time-context 的兩支述詞。
+    // time-context 的兩支述詞。
     expect(session.isLogicalTurnStart).toBe(core.isLogicalTurnStart);
     expect(session.isModelVisibleEvent).toBe(core.isModelVisibleEvent);
     expect(session.sourceKwargs).toBe(core.sourceKwargs);
-    // #3367：goal 與 time-context 讀輪的 fold，不自己推導輪界。
+    // goal 與 time-context 讀輪的 fold，不自己推導輪界。
     expect(session.foldTurn).toBe(core.foldTurn);
     expect(session.initialTurnFold).toBe(core.initialTurnFold);
     expect(session.turnView).toBe(core.turnView);
@@ -59,7 +59,7 @@ describe('@nexus/session 是 @nexus/core 的單向轉出', () => {
       devDependencies: Record<string, string>;
     };
     expect(pkg.dependencies ?? {}).toEqual({});
-    // `@nexus/cordis` 與 `@nexus/sdk` 是會話查找接縫（`defineToken`、`ContractService`）要的，宿主給（#1463）。
+    // `@nexus/cordis` 與 `@nexus/sdk` 是會話查找接縫（`defineToken`、`ContractService`）要的，宿主給。
     expect(Object.keys(pkg.peerDependencies).sort()).toEqual([
       '@nexus/cordis',
       '@nexus/core',

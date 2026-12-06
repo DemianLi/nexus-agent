@@ -1,12 +1,12 @@
 /**
- * 一對之間那條橋在葉子這一端的連線（[#2583](https://github.com/DemianLi/nexus-agent/issues/2583)）；協定的規則在
+ * 一對之間那條橋在葉子這一端的連線；協定的規則在
  * `harness/native/sandbox-spawner/host/src/pair_protocol.rs` 檔頭，編解碼在 `./pair-protocol.ts`。
  *
  * {@link PairClient.connect} 連到組合行程 listen 的 socket、送 `hello`，驗過才回一個 {@link PairClient}；沒進去就丟
  * {@link PairConnectError}，`failure.kind` 分四種：
  *
  * - `absent`（對方不在）：到啟動時限，最後一次有結論的嘗試是連不上、connect 成功後沒收到任何框就斷、或等滿時限沒有回覆；
- *   第一次嘗試就被啟動時限截斷（沒有任何一次有結論）也算這一種。
+ * 第一次嘗試就被啟動時限截斷（沒有任何一次有結論）也算這一種。
  * - `rejected`（被拒）：收到 `retry_later` 以外的 `rejected`，含 `code` 不認得的。不重試。
  * - `retry_later`（一直被要求稍後再試）：到啟動時限，最後一次有結論的嘗試收到的是 `retry_later`。
  * - `violation`：組合行程在驗過之前違反協定（壞框、不該送的種類、沒有 `code` 或 `code` 不是字串的 `rejected`、這邊還沒送 `hello` 它就送 `hello`、`hello` 的版本跟這邊不同）。不重試。
@@ -23,10 +23,10 @@
  * - 兩個方向都能發呼叫。自己發的用 {@link PairClient.call}；組合行程發來的照 `methods` 找處理函式，找不到回 `unknown_method`。
  * - 組合行程違反協定就直接關連線，不回 `rejected`。
  * - 收到解得開的 `rejected`（組合行程判這一端違反協定時送的）就關連線，{@link PairClient.closed} 的 `kind` 是 `rejected`，帶它給的 `code` 與 `reason`（在 `detail`）；
- *   解不開的算它違反協定。這一端正好在寫、寫入出錯時讀不到它，那時 `kind` 是 `closed`。
+ * 解不開的算它違反協定。這一端正好在寫、寫入出錯時讀不到它，那時 `kind` 是 `closed`。
  * - 背壓：排著沒寫出去的位元組自己數。到了 {@link PAIR_OUTBOX_PAUSE_BYTES}，{@link PairClient.call} 與 {@link PairClient.register}
- *   丟 {@link PairSendError}（`paused`，什麼都沒送），處理函式的塊與結果留著、降回去再送；`cancel` 與這裡自動回的 `result` 照排，
- *   再排一框就超過 {@link PAIR_OUTBOX_LIMIT_BYTES} 的關連線。組合行程送來的任何時候都照讀。
+ * 丟 {@link PairSendError}（`paused`，什麼都沒送），處理函式的塊與結果留著、降回去再送；`cancel` 與這裡自動回的 `result` 照排
+ * 再排一框就超過 {@link PAIR_OUTBOX_LIMIT_BYTES} 的關連線。組合行程送來的任何時候都照讀。
  * - 有東西排著、連續 {@link PAIR_STALL_TIMEOUT_MS} 沒有任何一段寫出去，關連線。寫入一次交給 socket 最多 64 KiB、上一段寫完才交下一段，進度以段為單位看。
  * - 連線斷了不重連：自己發出去還沒回的呼叫以 {@link PairPeerGoneError} 結算，組合行程發來還在跑的全部中止（`signal`）。
  * - 閒著（沒有東西排著）時沒有任何計時器。時間與計時器都從 `clock` 來。
@@ -62,7 +62,7 @@ import { type HostErrorCode, type Json } from './protocol.js';
 export const PAIR_BACKOFF_MAX_MS = 2_000;
 
 /**
- * 啟動時限的上限：Node 的計時器最長到這裡，再長會被改成 1 ms。`backoffMs` 與 `backoffMaxMs` 也不得超過它，
+ * 啟動時限的上限：Node 的計時器最長到這裡，再長會被改成 1 ms。`backoffMs` 與 `backoffMaxMs` 也不得超過它
  * 只為擋不合理的設定：等待會到或過啟動時限時不等、直接回報，實際的等待不會超過剩下的啟動時間。
  */
 export const PAIR_STARTUP_DEADLINE_MAX_MS = 2 ** 31 - 1;
@@ -246,8 +246,8 @@ export class PairPeerGoneError extends Error {
  * - `not_connected`：連線已經斷了。
  * - `paused`：排著的到了 {@link PAIR_OUTBOX_PAUSE_BYTES}；等 {@link PairClient.writable} 再試。
  * - `busy`：自己發的呼叫已經 {@link PAIR_MAX_CALLS} 個。
- * - `too_large`：`call` 編出來超過一框，或一塊超過 {@link PAIR_MAX_CHUNK_BYTES}（這時那一次呼叫已經以 `too_large` 收尾，
- *   見 {@link PairCallContext.chunk}）。
+ * - `too_large`：`call` 編出來超過一框，或一塊超過 {@link PAIR_MAX_CHUNK_BYTES}（這時那一次呼叫已經以 `too_large` 收尾
+ * 見 {@link PairCallContext.chunk}）。
  * - `bad_parent`：`parent` 不在跑。
  * - `not_running`：那一次呼叫不在跑。
  */
@@ -267,7 +267,7 @@ export class PairSendError extends Error {
 
 /**
  * 驗過的連線為什麼斷：`closed` 是組合行程關了或讀寫出錯，`violation` 是它違反協定，`rejected` 是它送了 `rejected`
- * （它判這一端違反協定），`overflow` 是照排的框再排就超過 {@link PAIR_OUTBOX_LIMIT_BYTES}，`stalled` 是送端停滯，
+ * （它判這一端違反協定），`overflow` 是照排的框再排就超過 {@link PAIR_OUTBOX_LIMIT_BYTES}，`stalled` 是送端停滯
  * `local` 是這一端叫了 {@link PairClient.close}。
  */
 export interface PairDisconnect {
@@ -373,8 +373,8 @@ export class PairClient {
    *
    * @throws {@link PairConnectError}：沒進去，見檔頭的四種。
    * @throws `RangeError`：`helloTimeoutMs` 短於 {@link PAIR_HELLO_TIMEOUT_MS}、`startupDeadlineMs` 短於 `helloTimeoutMs`、
-   *   `backoffMs` 短於 {@link PAIR_RETRY_BACKOFF_MIN_MS}、`backoffMaxMs` 短於 `backoffMs`、
-   *   `startupDeadlineMs`、`backoffMs` 或 `backoffMaxMs` 超過 {@link PAIR_STARTUP_DEADLINE_MAX_MS}，或其中有 NaN。沒有連。
+   * `backoffMs` 短於 {@link PAIR_RETRY_BACKOFF_MIN_MS}、`backoffMaxMs` 短於 `backoffMs`、
+   * `startupDeadlineMs`、`backoffMs` 或 `backoffMaxMs` 超過 {@link PAIR_STARTUP_DEADLINE_MAX_MS}，或其中有 NaN。沒有連。
    * @throws {@link PairProtocolError}：`register` 的名稱過不了橋或整框超過上限。沒有連。
    * @throws `onRetry` 丟的錯，原樣拋出。
    */
@@ -766,7 +766,7 @@ export class PairClient {
 
   /**
    * 替組合行程做的那一次現在能不能排一框；已經不在跑就丟。回 `false` 時等 {@link PairClient.writable} 再問。
-   * 回 `true` 之後要在同一段同步的程式裡排進去：中間隔一個 await，同時被叫醒的幾個都會看到沒暫停而一起排進去，
+   * 回 `true` 之後要在同一段同步的程式裡排進去：中間隔一個 await，同時被叫醒的幾個都會看到沒暫停而一起排進去
    * 可能超過 {@link PAIR_OUTBOX_LIMIT_BYTES} 而關連線。
    */
   #servable(id: number, their: Theirs): boolean {

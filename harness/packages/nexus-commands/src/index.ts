@@ -1,6 +1,5 @@
 /**
- * `@nexus/commands`：人打的斜線命令這個接縫的**定義套件**（決議 §3-4 第 16 條，定義套件、實作、消費者三角色分開；
- * [#1456](https://github.com/DemianLi/nexus-agent/issues/1456)，Part of #1385）。形狀照 `@nexus/tools`、`@nexus/projections`。
+ * `@nexus/commands`：人打的斜線命令這個接縫的**定義套件**（決議 §3-4 第 16 條，定義套件、實作、消費者三角色分開）。形狀照 `@nexus/tools`、`@nexus/projections`。
  *
  * 一個能力接縫由三個角色組成：
  *
@@ -18,15 +17,15 @@
  * | `@nexus/commands/provider` | **登記**：行程級登記處、重名怎麼擋 | 宿主的樹 |
  * | `@nexus/commands/executor` | **執行**：解析一行輸入、查命令（`find`）、寫兩顆事件、呼叫 handler | 兩個發派入口（REPL、wire handler） |
  *
- * ## 偏離登記：這個定義套件相依 `@nexus/core` 的型別（照 `@nexus/projections` 的 #1421 Q2 (a)）
+ * ## 偏離登記：這個定義套件相依 `@nexus/core` 的型別（照 `@nexus/projections` 的）
  *
  * `CommandDefinition.handler` 的簽名用到 `CommandInvocation`，後者帶著 `SessionLog` 與 `AttachmentRef`——它們都活在
- * `@nexus/core`。把核心抽出來是橫跨整個核心的一刀（#1421 Q2 (b)），
+ * `@nexus/core`。把核心抽出來是橫跨整個核心的一刀
  * 這裡不做。所以命令的型別**留在 `@nexus/core`，由這個套件單向轉出**：
  *
  * - 相依是單向的：這個套件相依 `@nexus/core`，core 不 import 這個套件。插件只 import 這個套件，所以 lint 與決議第 17 條在
- *   插件那一側成立。
- * - **`@nexus/core` 放 `peerDependencies`，`devDependencies` 留 `workspace:*`**（#1421 PM 決策 3）。
+ * 插件那一側成立。
+ * - **`@nexus/core` 放 `peerDependencies`，`devDependencies` 留 `workspace:*`**（PM 決策 3）。
  * - **撤除條件**：併入 #1421 Q2 (b)——SDK 與定義套件要發布到私有 registry 之前，型別的實作搬進定義套件。
  *
  * 介面只放今天有消費者的東西（`packages/AGENTS.md`「Require a current owner and need」）：沒有 `ScopedLayers`、
@@ -47,14 +46,8 @@ export type {
   CommandResult,
 } from '@nexus/core';
 
-/** 契約版本（semver）。介面破壞性改動跳 major，消費者的 `inject` 範圍擋下不相容的提供者。 */
 /**
  * 契約版本（semver）。
- *
- * - `1.1.0`（#1516）：`CommandDefinition`／`CommandDescriptor` 多一個**選配**的 `runWhileBusy`（忙的時候也放行的呼叫字面值）。
- *   加欄位、舊的登記者與消費者照舊，所以升 minor；要宣告它的命令（`goal`）把範圍收緊到 `^1.1.0`，舊版提供者不認這一格，
- *   靜靜丟掉的話 `/goal pause` 在跑著時就永遠打不動。
- * - `1.2.0`（#3529）：`CommandRegistry` 多一個 `find(name)`。組合模式葉子的 `commands` handle **不給** `find`。
  */
 export const COMMANDS_CONTRACT_VERSION = '1.2.0';
 
@@ -66,9 +59,9 @@ export interface CommandRegistry {
    * 登記就是 effect：登記者那一列卸載時登記處自己撤掉，不靠呼叫者記得呼叫回傳的 disposer。
    *
    * - **中繼資料當場驗**：規則同 `@nexus/core` 的 `normalizeCommandDefinition`（名字的形狀、描述非空、handler 是函式、
-   *   `input.hint` 非空、`runWhileBusy` 若有要是非空字面值的陣列）。
+   * `input.hint` 非空、`runWhileBusy` 若有要是非空字面值的陣列）。
    * - **同一個名字只收一次**，不論是同一列登記兩次還是兩列各登記一次：後登記的那一列在這裡拋，掛上它的那一列掉在 `apply`
-   *   階段（#1456 Q5 (a)：同一層重名就拋）。
+   * 階段（：同一層重名就拋）。
    *
    * @param definition - 命令名、描述、可選的輸入提示與 handler。
    * @returns 只撤銷這一次登記的冪等 disposer。
@@ -96,7 +89,7 @@ declare module '@nexus/core' {
      *
      * 與 `command/done` 靠 `commandId` 配對，形狀同 `tool/call`↔`tool/result`
      * （那一對宣告在 `@nexus/core` 的 `session-log.ts`，模型的工具呼叫記在那裡）。
-     * `name` 與 `args` 是 `parseCommand` 自己的切分（命令名，以及**含分隔空白的原文**），
+     * `name` 與 `args` 是 `parseCommand` 自己的切分（命令名，以及**含分隔空白的原文**）
      * 所以讀日誌的人不必再解析一次。
      *
      * **收不下的行不記**：語法不符或名字不認得的，從來沒進過 handler，日誌裡不留痕跡。
@@ -106,7 +99,7 @@ declare module '@nexus/core' {
      *
      * **命令宣告 `recordInput: false` 時整個不放 `args`**：那段輸入由命令自己的 domain 事件
      * 帶著，這裡再記一次就是同一段話在日誌裡出現兩次。今天只有 `/feedback` 這樣宣告
-     * （[#278](https://github.com/DemianLi/nexus-agent/issues/278)）；v8 以前每一顆都帶這一格。
+     * v8 以前每一顆都帶這一格。
      */
     'command/run': {
       readonly commandId: string;

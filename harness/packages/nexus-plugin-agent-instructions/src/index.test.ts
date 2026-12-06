@@ -1,5 +1,5 @@
 /**
- * 薄測試：listener 讀得到什麼、什麼時候不加（backend 是替身，不經過 agent），加上樹上這一列（#1474）的接線與一致性。
+ * 薄測試：listener 讀得到什麼、什麼時候不加（backend 是替身，不經過 agent），加上樹上這一列的接線與一致性。
  *
  * **基線真的有沒有進到模型、會不會重複**的驗收在組裝點（`harness/apps/harness/src/agent-instructions.test.ts`），
  * 而且那裡用的是零設定的出貨清單（`harness/apps/harness/cordis.yml`）。**摘要之後的判準**（宿主用 `applySummaryCutoff` 套上切點再交給 listener）
@@ -158,7 +158,7 @@ describe('設定', () => {
     expect(manifest.config.parse({ contextFraction: 1 }).contextFraction).toBe(1);
   });
 
-  // **翻面過的絆索**（#453）：驗在載入的時候，訊息因此指得出條目。
+  // **翻面過的絆索**：驗在載入的時候，訊息因此指得出條目。
   // dsh 拿非正數當「關掉」，我們這側不留那條路——一個看起來像設定值的 `0` 靜靜關掉整個功能
   // 是那種沒有人會發現的失敗。
   it('上限不是正的有限數就讓設定驗證失敗，不會靜默變成「沒有工作區指令」', () => {

@@ -16,7 +16,7 @@
  * `@nexus/plugin-quickjs` 與 `@nexus/plugin-mcp` 的先例：**重的相依歸 plugin 自己，
  * `@nexus/core` 保持輕**。
  *
- * ## 偏離（docs/plugin-contract.md〈偏離〉 的偏離規則；原本四條，第三條已撤，編號不重排）
+ * ## 偏離（docs/plugin-contract.md〈偏離〉 的偏離規則；編號不重排）
  *
  * **一、預設是 `disabled`。**
  * （[#279](https://github.com/DemianLi/nexus-agent/issues/279) 拍板）往少送那一邊偏，同偏離二；
@@ -24,8 +24,6 @@
  * 會從靜靜關閉變成在掛上時拋。
  *
  * **二、Resource 上沒有 `user.id`。** 沒有匿名識別可放，**不編一個**——退到不送。
- *
- * **三、（已撤）Config 驗證的時刻。**
  *
  * **四、`feedback-only` 只在回饋時送，這件事不住在這裡。** 協調器從
  * [#89](https://github.com/DemianLi/nexus-agent/issues/89) 起由組裝點
@@ -107,8 +105,7 @@ const SEVERITY: Record<
 /**
  * 送去 collector 的那一端。
  *
- * **登記的偏離：這裡是一次 API 收窄。** 原本 `exporter` 是**原樣轉交**整個
- * `OTLPExporterNodeConfigBase`，SDK 有什麼欄位就收什麼；改成資料之後只留得下
+ * **登記的偏離：這裡是一次 API 收窄。** `exporter` 只收 `OTLPExporterNodeConfigBase` 裡
  * **純資料的那幾格**，因為設定要從 YAML 讀得進來（#454），而那個型別允許傳函式
  * （`headers` 可以是 `HeadersFactory`、`httpAgentOptions` 可以是 `HttpAgentFactory`）。
  *

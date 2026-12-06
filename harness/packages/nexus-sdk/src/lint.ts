@@ -1,5 +1,5 @@
 /**
- * 插件規範的 lint 設定（`@nexus/sdk/lint`，[#1420](https://github.com/DemianLi/nexus-agent/issues/1420)）。
+ * 插件規範的 lint 設定（`@nexus/sdk/lint`）。
  *
  * 決議 §3-4 第 12 條四層強制的第二層：禁用 API、`internal/*`、`ctx.root`、`ctx.registry`。**遷出的插件**（模組有
  * `manifest` 匯出）在自己的 `eslint.config.js` 套用它，由 `harness/apps/harness` 的 gate 保證每顆都套、每顆都有一條跑
@@ -62,7 +62,7 @@ function ctxMember(member: string): string {
 
 /**
  * 樹根的另一種寫法：上游 #207（rc.12）把 `ctx.root` 搬到 `ctx[Context.root]`，鍵是 `Symbol.for('cordis.root')`。
- * 兩種寫法都擋：`ctx[Context.root]`／`ctx[Symbol.for('cordis.root')]`，以及 `this.ctx[…]`。`Context` 被改名 import 時抓不到，
+ * 兩種寫法都擋：`ctx[Context.root]`／`ctx[Symbol.for('cordis.root')]`，以及 `this.ctx[…]`。`Context` 被改名 import 時抓不到
  * 同上面「已知的洞」。
  */
 function ctxRootSymbol(): string {
@@ -252,7 +252,7 @@ export const PLUGIN_LINT_IGNORES = ['**/*.test.*', '**/*.spec.*'] as const;
 /**
  * 給 `eslint.config.js` 展開用的 flat config。
  *
- * 後面又寫一份 `no-restricted-syntax` 等於整份蓋掉它（flat config 的規則不合併）：gate 看的是解析後的設定，
+ * 後面又寫一份 `no-restricted-syntax` 等於整份蓋掉它（flat config 的規則不合併）：gate 看的是解析後的設定
  * 蓋掉的那一顆會紅。
  */
 export const pluginLintConfig = [

@@ -1,5 +1,5 @@
 /**
- * `message-discard`（#520）的折疊：只拿 AI 回覆、找不到與重複都是 no-op、畫面其餘原樣。
+ * `message-discard`的折疊：只拿 AI 回覆、找不到與重複都是 no-op、畫面其餘原樣。
  */
 
 import { describe, expect, it } from 'vitest';

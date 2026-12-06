@@ -1,5 +1,5 @@
 /**
- * 改動紀錄的四個資料格式（[#689](https://github.com/DemianLi/nexus-agent/issues/689)）：一輪改了哪些檔、每個檔的
+ * 改動紀錄的四個資料格式：一輪改了哪些檔、每個檔的
  * 新增與刪除行數、一個檔的逐行比較。
  *
  * 照 dsh `workspace-changes`（`packages/deliverables/workspace-changes/src/types.ts`，`477b4f4`）：**定義住在生產它們的
@@ -30,7 +30,7 @@ export interface WorkspaceChangedFile {
   /** 有一側超過大小上限，列出來但沒有行數、也沒有比較。 */
   readonly oversized?: true;
   /**
-   * 這一輪由 `copy_file` 建出來的（[#2289](https://github.com/DemianLi/nexus-agent/issues/2289)）：模型給的來源路徑，與複製當下的位元組數、sha256。
+   * 這一輪由 `copy_file` 建出來的：模型給的來源路徑，與複製當下的位元組數、sha256。
    * 同一輪之後又改過時，行數與比較照這一輪結束時的內容，這三格仍是複製當下的。
    */
   readonly copiedFrom?: WorkspaceCopySource;

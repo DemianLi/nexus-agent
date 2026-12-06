@@ -1,6 +1,6 @@
 /**
  * `@nexus/skills`：技能來源這個接縫的**定義套件**（決議 §3-4 第 16 條，三角色紀律；
- * [#1446](https://github.com/DemianLi/nexus-agent/issues/1446)）。形狀照 `@nexus/tools`、`@nexus/projections`。
+ *）。形狀照 `@nexus/tools`、`@nexus/projections`。
  *
  * 一個能力接縫由三個角色組成：
  *
@@ -10,22 +10,22 @@
  * | 提供者 | 樹上一列，行程級的技能來源登記處：同一個套件的另一個入口 `@nexus/skills/provider`，由宿主（`harness/apps/harness`）掛一列 | 這個套件、`@nexus/sdk`、`@nexus/core` 的 `assertLoadableSkillsPath`（見下） |
  * | 消費者 | 想登記技能來源的插件，今天是 `skills` | **只有這個套件**與 `@nexus/sdk`，永不 import 提供者 |
  *
- * ## 接縫的形狀：路徑（#1446 Q1 (a)）
+ * ## 接縫的形狀：路徑
  *
  * `addSource(path)` 登記一個 backend 命名空間下的目錄路徑，登記是 effect、回傳 disposer。宿主把某一列登記的路徑折回
  * 每條 thread 的 `registry.skills.addSource`，基座的 skills 中介層與模型看到的 prompt 位元組都不變。掃描留給基座的
  * `createSkillsMiddleware`，不收自帶掃描與取回的提供者。
  *
- * - **不收提供者是取捨，不是做不到。** nexus 已經自己組裝、取代了 `createDeepAgent`，skills 中介層也已經用 `createMiddleware` 包過一層，
- *   收提供者做得到；做了就等於自寫 skills 中介層（掃描、prompt 那段、格式化都不能從基座重用），**模型看到的
- *   prompt 位元組會變**，是行為變更。
+ * - **不收提供者是取捨，不是做不到。** nexus 已經自己組裝、取代了 `createDeepAgent`，skills 中介層也已經用 `createMiddleware` 包過一層
+ * 收提供者做得到；做了就等於自寫 skills 中介層（掃描、prompt 那段、格式化都不能從基座重用），**模型看到的
+ * prompt 位元組會變**，是行為變更。
  * - **撤除條件**：自寫 skills 中介層，或拿掉 deepagents 的時候。到時 provider 形狀升這個契約的 major，消費者的 `inject` 範圍
- *   擋下不相容的提供者，不會靜靜壞掉。
+ * 擋下不相容的提供者，不會靜靜壞掉。
  *
- * ## 技能的掃描與渲染只做單向轉出，實作留在 `@nexus/core`（#1574 Q3 (a)）
+ * ## 技能的掃描與渲染只做單向轉出，實作留在 `@nexus/core`
  *
  * `@nexus/plugin-skills` 的 `/名字` 叫用（`agent/pre-step` listener）要掃技能、渲染 `<skill_content>`、讀訊息的來源，但插件不能
- * import `@nexus/core`（決議 §3-4 第 17 條；#1420 的 lint）。實作留在 core（skills 中介層的視圖也用
+ * import `@nexus/core`（決議 §3-4 第 17 條； 的 lint）。實作留在 core（skills 中介層的視圖也用
  * 同一份掃描，兩邊判得一樣），這裡**單向轉出**，形狀同 `@nexus/session` 轉出 `sourceKwargs`：這個套件相依 `@nexus/core`（放
  * `peerDependencies`，`devDependencies` 留 `workspace:*`），core 不 import 它。**撤除條件**同 #1421 Q2 (b)：SDK 與定義套件要發布到
  * 私有 registry 之前，把實作搬進這個套件。
@@ -37,7 +37,7 @@
 
 import { defineToken } from '@nexus/sdk';
 
-// `/名字` 叫用要的三個值（#1574）：掃技能（含完不完整）、渲染給模型照做的那一段、認一則訊息是不是人講的話。
+// `/名字` 叫用要的三個值：掃技能（含完不完整）、渲染給模型照做的那一段、認一則訊息是不是人講的話。
 export { isHumanSpeech, renderSkillInvocation, scanSkills } from '@nexus/core';
 export type { SkillCatalogEntry, SkillCatalogScan } from '@nexus/core';
 
@@ -53,7 +53,7 @@ export interface SkillSourceRegistry {
    *
    * - **路徑格式當場擋**：backend 命名空間下的絕對目錄路徑（結尾斜線合法），規則同 core 的 `assertLoadableSkillsPath`。
    * - **同一個目錄只收一次**（`/skills/` 與 `/skills` 是同一個目錄），不論是同一列登記兩次還是兩列各登記一次：後登記的
-   *   那一列在這裡拋，掛上它的那一列掉在 `apply` 階段。
+   * 那一列在這裡拋，掛上它的那一列掉在 `apply` 階段。
    *
    * @param path - backend 命名空間下的絕對目錄路徑。
    * @returns 只撤銷這一次登記的冪等 disposer。

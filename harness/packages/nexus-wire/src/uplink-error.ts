@@ -1,7 +1,7 @@
 /**
  * 上行被載體層擋下：命令的 HTTP POST 回了非 2xx（反向代理的 502／504、驗證擋下的 401、server 掛了的 5xx……）。
  * 這是「線上出了事」，不是命令自己的結果——命令被收下之後的拒絕走 `UplinkResult` 的 `rejected`，不經這裡
- * （[#1355](https://github.com/DemianLi/nexus-agent/issues/1355)）。
+ * 。
  *
  * 呼叫端要分辨「不確定這一句有沒有送到」（502、504：請求可能已經到了 server、回應斷在半路）與「確定沒送出去」
  * （其他狀態碼）時，讀 {@link UplinkTransportError.status}，不要去解析 `message`。

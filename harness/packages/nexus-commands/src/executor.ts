@@ -6,16 +6,15 @@
  * ## 兩件看起來像細節其實是語意的事
  *
  * 1. **`parseCommand` 的 lookahead。** `/^\/([a-z][a-z0-9_-]*)(?=$|\s)/u` ——
- *    名字後面要嘛是行尾、要嘛是空白（`\s`，含中文輸入法打出的全形空白），緊接著別的字元就整行不是命令。
- *    它擋的是**名字字元以外的非空白**：沒有那個 `(?=$|\s)`，`/usr/bin/env` 會被解析成 `usr` 加上 `/bin/env`，
- *    `/plan.md` 會被解析成 `plan` 加上 `.md`。**它不是在防 `/planning` 被截成 `/plan`**：名字的
- *    量詞是貪婪的，拿掉 lookahead 之後 `/planning` 照樣整個吃成 `planning`（2026-10-11 實測：
- *    拿掉之後 `executor.test.ts` 的路徑、標點、冒號、大寫四條紅，`/planning` 那條照綠）。
+ * 名字後面要嘛是行尾、要嘛是空白（`\s`，含中文輸入法打出的全形空白），緊接著別的字元就整行不是命令。
+ * 它擋的是**名字字元以外的非空白**：沒有那個 `(?=$|\s)`，`/usr/bin/env` 會被解析成 `usr` 加上 `/bin/env`
+ * `/plan.md` 會被解析成 `plan` 加上 `.md`。**它不是在防 `/planning` 被截成 `/plan`**：名字的
+ * 量詞是貪婪的，拿掉 lookahead 之後 `/planning` 照樣整個吃成 `planning`（2026-10-11 實測：
+ * 拿掉之後 `executor.test.ts` 的路徑、標點、冒號、大寫四條紅，`/planning` 那條照綠）。
  * 2. **收不下的行不記日誌。** 語法不符或名字不認得的，回 `undefined`、**日誌裡不留
- *    任何痕跡**（它們從來沒進過 handler）。發派的那一側收到 `undefined` 就照原樣把那行
- *    送去該去的地方——在 CLI 就是送給模型，跟今天 `/foo` 的行為一樣。
+ * 任何痕跡**（它們從來沒進過 handler）。發派的那一側收到 `undefined` 就照原樣把那行
+ * 送去該去的地方——在 CLI 就是送給模型，跟今天 `/foo` 的行為一樣。
  *
- * @see [#118](https://github.com/DemianLi/nexus-agent/issues/118)
  * @module
  */
 
@@ -33,7 +32,7 @@ export interface ParsedCommand {
   readonly rawInput: string;
 }
 
-/** 命令請宿主接著送的一句話：文字，加上它帶的附件參照（#732，沒有就不給這一格）。 */
+/** 命令請宿主接著送的一句話：文字，加上它帶的附件參照（沒有就不給這一格）。 */
 export interface CommandSteer {
   readonly text: string;
   readonly attachments?: readonly AttachmentRef[];
@@ -100,7 +99,7 @@ export function parseCommand(line: string): ParsedCommand | undefined {
 }
 
 /**
- * 這一行在一輪跑著、或停在核准點時能不能執行（[#1516](https://github.com/DemianLi/nexus-agent/issues/1516)）。
+ * 這一行在一輪跑著、或停在核准點時能不能執行。
  *
  * 依**這一次呼叫**判斷，不是依整個命令：命令用 `runWhileBusy` 宣告了這段輸入的完整字面值（頭尾空白不計）才放行。
  * 不是命令、名字不認得、沒宣告、字面值對不上，一律 `false`——**fail-closed**，閘門的預設就是擋。
@@ -205,15 +204,15 @@ export interface CommandExecutorOptions {
   /**
    * 命令呼叫 `steer(text)` 時，宿主先驗一次這句話收不收。省略即都收。
    *
-   * **拋出來的例外會從 handler 裡的 `steer` 冒出去**，所以 handler 只要在做任何有副作用的事之前呼叫，
-   * 被拒收的命令什麼都沒改、`command/done` 落定成 `error`（例如 `@` 的會話引用不能用，#713）。
+   * **拋出來的例外會從 handler 裡的 `steer` 冒出去**，所以 handler 只要在做任何有副作用的事之前呼叫
+   * 被拒收的命令什麼都沒改、`command/done` 落定成 `error`（例如 `@` 的會話引用不能用）。
    */
   readonly acceptSteer?: (text: string) => void;
   /**
-   * 命令呼叫 `openTurn()`（它即將改的域狀態會讓宿主自己開一輪）時，宿主先驗一次收不收。省略即都收。
+   * 命令呼叫 `openTurn`（它即將改的域狀態會讓宿主自己開一輪）時，宿主先驗一次收不收。省略即都收。
    *
-   * 跟 {@link CommandExecutorOptions.acceptSteer} 同一個形狀：**拋出來的例外會從 handler 裡的 `openTurn` 冒出去**，
-   * handler 在動域之前呼叫，被拒的命令什麼都沒改、`command/done` 落定成 `error`（伺服器收尾中，#1787）。
+   * 跟 {@link CommandExecutorOptions.acceptSteer} 同一個形狀：**拋出來的例外會從 handler 裡的 `openTurn` 冒出去**
+   * handler 在動域之前呼叫，被拒的命令什麼都沒改、`command/done` 落定成 `error`（伺服器收尾中）。
    */
   readonly acceptOpenTurn?: () => void;
 }
@@ -221,7 +220,7 @@ export interface CommandExecutorOptions {
 /** 單次執行的選項。 */
 export interface CommandExecuteOptions {
   /**
-   * 這一次是在一輪跑著、或停在核准點時放行的（`runWhileBusy`，#1516）。**`steer` 在這種呼叫裡直接拋錯**：steer 的承諾是
+   * 這一次是在一輪跑著、或停在核准點時放行的（`runWhileBusy`）。**`steer` 在這種呼叫裡直接拋錯**：steer 的承諾是
    * 「命令落定之後宿主替人開一輪」，在一輪中間這句話不成立（會把兩輪疊起來，或讓 `/plan` 那種跟飛行中的輪賽跑的狀態重新出現）。
    */
   readonly busy?: boolean;
@@ -234,11 +233,11 @@ export interface CommandExecutor {
    *
    * @param line - 完整的候選命令行。
    * @param signal - 發派它的那次請求擁有的取消訊號。
-   * @param submission - 這一行帶的附件（#732），沒有就省略。**命令沒宣告 `input.attachments` 就落定成 `error`**（在 handler 與收下之前），
-   *   這一行已經記了 `command/run`。
+   * @param submission - 這一行帶的附件，沒有就省略。**命令沒宣告 `input.attachments` 就落定成 `error`**（在 handler 與收下之前）
+   * 這一行已經記了 `command/run`。
    * @returns 落定的執行，或語法／名字不認得時的 `undefined`。
    * @throws handler 自己拋的錯誤，或執行前後被中止。**兩種都已經在日誌裡落定成
-   *   `kind: 'error'`** 才往外拋。
+   * `kind: 'error'`** 才往外拋。
    */
   execute(
     line: string,
@@ -322,7 +321,7 @@ export function createCommandExecutor(options: CommandExecutorOptions): CommandE
         source: { kind: 'user' },
       });
 
-      // 附件（#732）。命令沒宣告收附件，就在收下之前、handler 之前落定成 `error`——沒有任何東西被寫。
+      // 附件。命令沒宣告收附件，就在收下之前、handler 之前落定成 `error`——沒有任何東西被寫。
       let admitted: CommandAdmittedAttachments | undefined;
       if (submission !== undefined) {
         if (definition.input?.attachments !== true) {

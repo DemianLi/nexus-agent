@@ -1,19 +1,19 @@
 /**
- * 會話查找的**邏輯**（三角色紀律的提供者那一角，決議 §3-4 第 16 條；#1463）。
+ * 會話查找的**邏輯**（三角色紀律的提供者那一角，決議 §3-4 第 16 條）。
  *
  * ## 行程級、一列、挑法由宿主交進來
  *
  * 「行程裡現在有哪幾條 thread 活著」是**宿主的事實**（serve 組好一條 thread 才有、收掉才沒有），不是設定檔上的值；所以提供者
  * **不自己保存註冊表**，只收宿主交進來的一支查找函式（{@link SessionRegistrations} 的建構參數）。那支函式在 harness 裡是
  * `@nexus/core` 的 `pickSessionForCall` 套在「活著的那幾張」上——與相容層的 `registry.sessions.forCall` 是同一份挑法，
- * 這裡**不再寫一份**。
+ * 這裡不另寫一份。
  *
  * @module
  */
 
 import type { SessionInstaller, SessionLookup } from './index.js';
 
-/** 一位會話參與者的登記（#1491）：安裝函式，與登記它的那一列。 */
+/** 一位會話參與者的登記：安裝函式，與登記它的那一列。 */
 export interface SessionParticipantEntry {
   readonly participant: SessionInstaller;
   /** 登記者那一列的 id（Cordis 的列 id；沒有列就是插件名）。 */
@@ -46,7 +46,7 @@ export class SessionRegistrations {
     };
   };
 
-  /** 目前每一位會話參與者，依登記順序；快照。宿主把登記者是某一列的那幾位折進每條 thread 的 `registry.sessions.join`（#1491）。 */
+  /** 目前每一位會話參與者，依登記順序；快照。宿主把登記者是某一列的那幾位折進每條 thread 的 `registry.sessions.join`。 */
   readonly participants = (): readonly SessionParticipantEntry[] => [...this.#items];
 
   /** 登記筆數：一致性套件的 `residue` 用它。 */
