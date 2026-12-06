@@ -2,7 +2,7 @@
  * 三顆有設定的插件（`repeat-reminder`、`tool-result-pruner`、`summarization`）在組合模式（真的組合行程加真的對話行程）下，
  * patch 寫的 `config` 真的送到宿主、讓 `foldRegistry` 用上（插件 `apply` 回傳設定服務 → 葉子交進樹 → 宿主取的服務
  * → 折進每條 thread 的 `registry.services`）。每一顆各有「寫 patch 看得到、不寫看不到」一對：
- * 提醒門檻 3 改 2、剪刀門檻壓到 50 讓量到的工具結果 token 變少、摘要門檻壓到 4 則讓多輪出現摘要。
+ * 提醒門檻 3 改 2、剪刀門檻壓到 50 讓量到的工具結果 token 變少、摘要門檻壓到 3 則讓多輪出現摘要。
  */
 
 import { existsSync } from 'node:fs';
