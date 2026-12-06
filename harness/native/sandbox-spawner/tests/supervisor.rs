@@ -420,6 +420,16 @@ fn log(socket: &Path) -> Vec<String> {
         .collect()
 }
 
+/// 等這個對話行程記下 `host hello`。
+#[track_caller]
+fn wait_host_hello(socket: &Path) {
+    assert!(
+        wait_until(|| log(socket).contains(&"host hello".to_string())),
+        "{:?}",
+        raw_log(socket)
+    );
+}
+
 fn raw_log(socket: &Path) -> Vec<String> {
     std::fs::read_to_string(format!("{}.log", socket.display()))
         .unwrap_or_default()
@@ -2438,11 +2448,7 @@ fn conversations_get_the_socket_the_host_binds_only_when_there_is_a_host() {
         ..Options::default()
     });
     let socket = h.up("a,host-retry:15000");
-    assert!(
-        wait_until(|| log(&socket).contains(&"host hello".to_string())),
-        "{:?}",
-        raw_log(&socket)
-    );
+    wait_host_hello(&socket);
     let mut h = Harness::start(Options::default());
     let socket = h.up("b,host-hello");
     assert!(
@@ -2460,11 +2466,7 @@ fn the_token_travels_only_on_the_control_channel() {
         ..Options::default()
     });
     let socket = h.up("a,host-retry:15000");
-    assert!(
-        wait_until(|| log(&socket).contains(&"host hello".to_string())),
-        "{:?}",
-        raw_log(&socket)
-    );
+    wait_host_hello(&socket);
     assert!(
         raw_log(&socket).contains(&"hello 32".to_string()),
         "對話行程收到的 token 要是 32 個字元"
@@ -2502,11 +2504,7 @@ fn conversations_reach_the_host_and_violations_are_audited_and_quarantined() {
         ..Options::default()
     });
     let a = h.up("a,host-retry:15000");
-    assert!(
-        wait_until(|| log(&a).contains(&"host hello".to_string())),
-        "{:?}",
-        log(&a)
-    );
+    wait_host_hello(&a);
 
     let b = h.up("b,host-bad-token,host-hello");
     assert!(wait_until(|| log(&b).len() >= 4), "{:?}", log(&b));
@@ -2555,11 +2553,7 @@ fn a_quarantined_conversation_is_audited_on_every_later_rejection() {
     });
     // b 的第一個動作就是被拒的連線，不能前面加重試；先起 a 連到宿主收下，再起 b，那時宿主一定 bind 了。
     let a = h.up("a,host-retry:15000");
-    assert!(
-        wait_until(|| log(&a).contains(&"host hello".to_string())),
-        "{:?}",
-        raw_log(&a)
-    );
+    wait_host_hello(&a);
     let b = h.up("b,host-bad-token,host-garbage,host-hello");
     assert!(wait_until(|| log(&b).len() >= 5), "{:?}", log(&b));
     assert_eq!(
@@ -2601,11 +2595,7 @@ fn a_connection_from_a_pid_that_is_not_ours_is_audited_as_unknown() {
         ..Options::default()
     });
     let a = h.up("a,host-retry:15000,wait-go,host-hello");
-    assert!(
-        wait_until(|| log(&a).contains(&"host hello".to_string())),
-        "{:?}",
-        log(&a)
-    );
+    wait_host_hello(&a);
     let socket = h.dir.join("run/host.sock");
     let client = Command::new(example("host_client"))
         .arg(&socket)
@@ -2864,11 +2854,7 @@ fn break_the_list_after_ready(start_failures: &'static str) -> (Harness, PathBuf
     });
     // 第一個連線可能早於宿主 bind，見 `real_host`。
     let a = h.up("a,host-retry:15000");
-    assert!(
-        wait_until(|| log(&a).contains(&"host hello".to_string())),
-        "{:?}",
-        raw_log(&a)
-    );
+    wait_host_hello(&a);
     let a_pid = logged_pid(&a, "pid");
     let host = running_host(&h).expect("宿主在跑");
     std::fs::write(&list, r#"[{"name":"沒有這支"}]"#).unwrap();
@@ -2911,11 +2897,7 @@ fn a_list_that_breaks_after_ready_restarts_the_host_and_conversations_keep_runni
 
     std::fs::write(&list, r#"[{"name":"test-echo"}]"#).unwrap();
     let b = h.up("b,host-retry:15000");
-    assert!(
-        wait_until(|| log(&b).contains(&"host hello".to_string())),
-        "{:?}",
-        raw_log(&b)
-    );
+    wait_host_hello(&b);
     assert!(h.child.try_wait().unwrap().is_none());
 }
 
@@ -2938,11 +2920,7 @@ fn a_list_that_stays_broken_after_ready_never_counts_toward_the_failure_limit() 
     assert!(!gone(a_pid), "宿主不在時對話行程照跑");
     std::fs::write(&list, r#"[{"name":"test-echo"}]"#).unwrap();
     let b = h.up("b,host-retry:15000");
-    assert!(
-        wait_until(|| log(&b).contains(&"host hello".to_string())),
-        "{:?}",
-        raw_log(&b)
-    );
+    wait_host_hello(&b);
     assert!(h.child.try_wait().unwrap().is_none());
 }
 
@@ -3502,11 +3480,7 @@ fn after_a_host_restart_conversations_reconnect_with_the_same_token() {
     kill(old, libc::SIGKILL);
     h.audit_line("\"role\":\"host\"");
     std::fs::write(format!("{}.go", a.display()), b"").unwrap();
-    assert!(
-        wait_until(|| log(&a).contains(&"host hello".to_string())),
-        "{:?}",
-        log(&a)
-    );
+    wait_host_hello(&a);
     assert!(running_host(&h).is_some_and(|pid| pid != old));
 }
 
