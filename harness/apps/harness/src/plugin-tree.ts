@@ -237,7 +237,6 @@ export class PluginTree implements FunctionPluginHost {
   #epoch = 0;
   /** 契約不相容的錯誤，以消費者那一列的 id 為鍵：Cordis 把它交給提供者的 logger，要對回消費者得自己收。 */
   readonly #contractErrors = new Map<string, ContractError>();
-  /** single 模式的 `v2` 插件經轉接層訂的事件。 */
   readonly #subscriptions = new Set<KernelSubscription<EventName>>();
   #disposed = false;
   /**
@@ -255,7 +254,6 @@ export class PluginTree implements FunctionPluginHost {
    * 閃動照樣止住（記憶體那一頭）。
    */
   onSelfDisable?: (event: SelfDisableEvent) => void;
-  /** 這棵樹沒有內核的列，永遠不呼叫。 */
   onKernelMemorySource?: (path: string) => void;
 
   constructor(options: PluginTreeOptions = {}) {

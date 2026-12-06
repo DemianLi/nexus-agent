@@ -852,9 +852,9 @@ export async function runServe(options: RunServeOptions): Promise<RunningServe |
     options.conversation === undefined
       ? await acquireHomeLock(resolveHarnessHome(env), options.homeLock)
       : { unavailable: '對話行程不拿 home 鎖' };
-  // **根由這裡持有**（#1401）。組合模式是葉子的根，其餘是 Cordis 根。Cordis 根的 logger 是伺服器日誌的出口（#1534），所以
-  // `attachLog` **在第一行日誌之前**呼叫：exporter 要讀完清單才知道設定，晚掛上時先回放緩衝，所以排在它前面的幾行（home 鎖、代理、
-  // 變更紀錄遷移）一樣印得出來；起不來的路徑掛出廠設定（`mountDefault`）。葉子的根沒有要接的 logger。
+  // **根由這裡持有**（#1401）。Cordis 根的 logger 是伺服器日誌的出口（#1534），所以 `attachLog` **在第一行日誌之前**呼叫：
+  // exporter 要讀完清單才知道設定，晚掛上時先回放緩衝，所以排在它前面的幾行（home 鎖、代理、變更紀錄遷移）一樣印得出來；
+  // 起不來的路徑掛出廠設定（`mountDefault`）。
   // 預設答題管道由入口給（#1458 Q1 (c)）：serve 有人在（web 收得到問題），組裝時也不傳 `approvals`——同一個決定。
   // 「有沒有圍堵」也由入口給（#1491 Q4 (a)、#1774）：跟每條 thread 組裝時算的是同一支 `resolveWorkspaceRoot`、同一個 cwd，整台一份。可寫根不在這裡：逐條 thread。
   let root: AssemblyRoot | undefined;
@@ -867,7 +867,6 @@ export async function runServe(options: RunServeOptions): Promise<RunningServe |
       channel: entryApprovalChannel(undefined),
       ...(contained && { contained }),
     };
-    // Cordis 根動態載：組合模式葉子的模組圖不能有 `@nexus/cordis*`。
     root =
       options.conversation?.kernel === true
         ? createLeafRoot({ ...rootOptions, bridgeLater: true })

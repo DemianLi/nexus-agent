@@ -589,7 +589,6 @@ describe('驗收 E：「遷出的」判別只有一個出處', () => {
     'harness/apps/harness/src/switch-gate.ts',
   ];
 
-  /** 一個檔裡：有沒有從 `./plugin-host.js` import `isFunctionPluginModule`、有沒有呼叫它。 */
   function importsAndCalls(path: string): { imported: boolean; called: boolean } {
     const text = readFileSync(join(ROOT, path), 'utf8');
     const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);

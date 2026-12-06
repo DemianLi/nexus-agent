@@ -169,10 +169,7 @@ export interface CordisRoot extends AssemblyRoot {
    * 根在第一次用到時才建（讀清單早於 {@link boot}），所以讀清單那一步拋的錯照舊發生在同一個時刻。
    */
   readonly tree: PluginTree;
-  /**
-   * 宿主自己的收尾清單（[#3027](https://github.com/DemianLi/nexus-agent/issues/3027)）：組合模式不經 Cordis，背景清掃這類東西登記在這裡，
-   * {@link CordisRoot.dispose} 先收它再卸樹。single 模式不用它（清掃仍登記在 Cordis 根的 effect 上）。
-   */
+  /** 宿主自己的收尾清單：{@link CordisRoot.dispose} 先收它再卸樹。背景清掃登記在 Cordis 根的 effect 上，不用它。 */
   readonly shutdown: HostShutdown;
   /**
    * 建根、掛相容層與入口那一列、等樹結算、跑啟動結算。起不來就先卸載再拋。

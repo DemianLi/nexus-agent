@@ -1,10 +1,3 @@
-/**
- * 兩棵樹共用、不依 Cordis 的那一半：清單的輸入與每一列的結果型別、宿主取的服務的契約範圍、把登記處裡的東西分給列。
- * Cordis 樹在 `plugin-tree.ts`（single 與 CLI），組合模式葉子的樹在 `leaf-tree.ts`。
- *
- * @module
- */
-
 import type { StructuredToolInterface } from '@langchain/core/tools';
 import type { AgentLoopRegistry } from '@nexus/agent-loop/provider';
 import type { CommandEntry, CommandRegistrations } from '@nexus/commands/provider';
@@ -48,10 +41,9 @@ import type { ThreadSessions } from './thread-sessions.js';
 /** Include 那一列的 id。 */
 export const INCLUDE_ROW_ID = 'include';
 
-/** 樹上每一列 id 的前綴（上游 Include 的命名空間規則）；葉子的樹沿用同一個，登記者的歸屬兩邊認法相同。 */
+/** 樹上每一列 id 的前綴（上游 Include 的命名空間規則）。 */
 const NAMESPACE = `${INCLUDE_ROW_ID}:`;
 
-/** 列 id 在樹上的完整 id。 */
 export const treeId = (id: string): string => `${NAMESPACE}${id}`;
 
 /**
@@ -112,7 +104,7 @@ export const HOST_SERVICES: readonly {
 /**
  * `systemPrompt` 服務的契約範圍（#1477）。它**不在 {@link HOST_SERVICES} 裡**：那一類的值是活的 proxy、整個折進這條 thread 的
  * `registry.services`（`registerFolded` 自動 `provide`）；`systemPrompt` 不准這樣——相容層的插件拿到行程級的活服務就能呼叫 `section()`，
- * 段會跨 thread 越疊越多。宿主改在 {@link PluginTree} 的臨界區裡 `assemble()` 一次，只留**資料**（快照）。
+ * 段會跨 thread 越疊越多。宿主改在樹的臨界區（{@link FunctionPluginHost.run}）裡 `assemble()` 一次，只留**資料**（快照）。
  */
 export const SYSTEM_PROMPT_SERVICE_RANGE = '^1.0.0';
 
@@ -200,7 +192,7 @@ export interface TreeRowInput {
   readonly provides: readonly string[];
   /**
    * 這一列插件的契約（遷移期的暫時欄位，設計 9.3）。省略當 `v1-cordis`。**組合模式下**（`leaf-tree.ts`）`v2` 的列不進 Loader，
-   * 改經 `KernelSink` 送進內核；**一般模式**（single）沒有內核，`v2` 的列判成 `dropped`。
+   * 改經 `KernelSink` 送進內核；Cordis 樹（`plugin-tree.ts`）上 `v2` 的列照樣進 Loader，經轉接層（`v2-adapter.ts`）掛。
    */
   readonly contract?: Contract;
   /** `v2` 的列要給內核的 manifest（依賴從它的 `consumes` 來）。`contract` 是 `v2` 時要有。 */
@@ -218,13 +210,13 @@ export interface TreeInput {
   /** 這一份清單上走橋接的每一列。 */
   readonly rows: readonly TreeRowInput[];
   /**
-   * 這一份清單掛著落盤（`session-persistence` 那一列啟用著；#1606）。**樹在推給 Include 之前**據它掛上或拿掉
-   * `session-durability` 那一列：feedback 這種要它的列在同一次收斂裡就判定好，不會先判成等不到服務。省略即沒掛。
+   * 這一份清單掛著落盤（`session-persistence` 那一列啟用著；#1606）。**Cordis 樹在推給 Include 之前**據它掛上或拿掉
+   * `session-durability` 那一列：feedback 這種要它的列在同一次收斂裡就判定好，不會先判成等不到服務。葉子的樹據它決定
+   * 提交給內核時帶不帶 `sessionDurability`。省略即沒掛。
    */
   readonly durable?: boolean;
 }
 
-/** `v2` 的列送得進內核的話交出它的 manifest；送不進的交出原因。 */
 export function checkKernelRow(
   row: TreeRowInput,
 ): { readonly manifest: Manifest } | { readonly rejected: string } {
@@ -291,7 +283,6 @@ export function findJsExpr(value: unknown, where: string): string | undefined {
   return undefined;
 }
 
-/** 推不上樹的訊息：帶 `__jsExpr` 的清單整份拒絕。 */
 export function assertNoJsExpr(value: unknown, where: string): void {
   const found = findJsExpr(value, where);
   if (found === undefined) return;
@@ -300,7 +291,7 @@ export function assertNoJsExpr(value: unknown, where: string): void {
   );
 }
 
-/** 一列插件自己停用了自己（#1424）：Loader 在自我停用那一格的呼叫點發的，經 {@link PluginTree.onSelfDisable} 交給宿主。 */
+/** 一列插件自己停用了自己（#1424）：Loader 在自我停用那一格的呼叫點發的，經 {@link FunctionPluginHost.onSelfDisable} 交給宿主。 */
 export interface SelfDisableEvent {
   /** 相容層解析後的列 id（不帶樹上的 `include:` 前綴）。 */
   readonly id: string;
@@ -308,25 +299,17 @@ export interface SelfDisableEvent {
   readonly module: string;
 }
 
-/** 兩棵樹都交給宿主與讀清單那一層的那一面。 */
 export interface FunctionPluginHost {
-  /** 這棵樹是組合模式葉子的樹。 */
   readonly composition: boolean;
-  /** 清單上 `v2` 的列還沒推得進內核。 */
   readonly awaitingKernel: boolean;
-  /** 這棵樹上活著的 thread 的註冊表（#1463）。 */
   readonly threadSessions: ThreadSessions;
-  /** 插件自己停用了自己時呼叫；只有 Cordis 樹會發。 */
   onSelfDisable?: (event: SelfDisableEvent) => void;
-  /** 內核的列登記了一條 `memory` 來源時呼叫；只有葉子的樹會發。 */
   onKernelMemorySource?: (path: string) => void;
-  /** 交進落盤的 store（#1606）。 */
   bindDurableStore(store: Pick<SessionStore, 'open'>): void;
   /** 跑一段臨界區：同一棵樹上一次只跑一段。 */
   run<T>(work: () => Promise<T>): Promise<T>;
   /** 把清單推給樹、取每一列的結果。**呼叫端要在 {@link run} 裡。** */
   sync(input: TreeInput): Promise<TreeSnapshot>;
-  /** 卸載整棵樹。 */
   dispose(): Promise<void>;
 }
 
@@ -351,7 +334,6 @@ export async function checkpointThread(
   await checkpointSession(sessions, store, log);
 }
 
-/** 分派登記要讀的那幾個行程級登記處。 */
 export interface HostRegistries {
   readonly tools: ToolRegistrations;
   readonly projections: ProjectionRegistrations;
@@ -361,12 +343,10 @@ export interface HostRegistries {
   readonly sessionLookup: SessionRegistrations;
 }
 
-/** 宿主取的服務從哪裡讀。 */
 export interface HostServiceSource {
   read(
     token: ServiceToken<unknown>,
   ): { value: unknown; provider: string; version: string } | undefined;
-  /** 內核的列交出來、還沒收回的服務。 */
   readonly adopted: readonly AdoptedService[];
 }
 
@@ -374,7 +354,6 @@ function gateOf(entry: ToolGateEntry): ToolGate {
   return entry.ruleSet === undefined ? { listener: entry.listener } : { ruleSet: entry.ruleSet };
 }
 
-/** 一個起來了的列的結果：登記者是它的那幾格。共用與要看全部列結果的那幾格由 {@link snapshotOfVerdicts} 補上。 */
 export function activeVerdict(
   id: string,
   registries: HostRegistries,
@@ -404,15 +383,11 @@ export function activeVerdict(
       .participants()
       .filter((item) => item.source === id)
       .map((item) => item.participant),
-    // 投影單元由 `assignProjections` 在所有列的結果都有了之後再分：共用的 key 只能給一列。
     projections: [],
-    // 技能來源路徑由 `assignSkillSources` 在所有列的結果都有了之後再分。
     skillSources: [],
     memorySources,
-    // 命令定義與宿主取的服務也一樣（`assignCommands`、`assignServices`）。
     commands: [],
     services: [],
-    // 系統提示詞的快照由 `assignSystemPrompt` 取（要 await 服務的 `assemble()`，且要在所有列的結果都有了之後）。
     systemPrompt: undefined,
     threadSources: tools
       .threadSources()
@@ -421,7 +396,6 @@ export function activeVerdict(
   };
 }
 
-/** 每一列的初步結果都有了之後，把要看全部列才分得出的幾格分下去，交出快照。`verdicts` 就地改。 */
 export async function snapshotOfVerdicts(
   rows: readonly TreeRowInput[],
   verdicts: Map<string, RowVerdict>,

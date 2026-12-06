@@ -1032,7 +1032,6 @@ function bindDetached(entry: PluginEntry, id: string): PluginEntry {
       // 有沒有圍堵（#1491 Q4 (a)、#1774）：同樣從這一次組裝的 host 服務 `workspaceRoot` 有沒有值推（組裝點只在有 `--workspace` 時提供）。
       // 根本身是逐條 thread 的，不在這裡取：函式插件在呼叫當下經 `fs` 把手讀 `workspaceRoot()`。
       const contained = registry.services.get('workspaceRoot') !== undefined;
-      // 動態載：這條路要起一棵 Cordis 樹，組合模式的葉子不能把它載進來。
       const { mountDetached } = await import('./plugin-tree.js');
       const contributions = await mountDetached({
         id,

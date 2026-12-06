@@ -399,7 +399,7 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
   是同一份宣告的兩個面，一致性套件的 `export-form` 一格比對兩邊。
 - **宿主消費的服務，宿主自己檢查（#1456）。** 上面這道檢查只在**消費者的 fiber** 注入時跑；宿主從 root 讀服務**沒有 fiber**，
   `check` 不會發生。所以宿主在取服務的那一處（`plugin-host.ts` 的 `HOST_SERVICES`）宣告它期望的範圍（具名常數，今天是
-  `FEEDBACK_SERVICE_RANGE = '^1.0.0'`），讀服務上的 `contractVersion` 比 `semver.satisfies`；不合就判**提供者那一列**掉在
+  `FEEDBACK_SERVICE_RANGE = '^2.0.0'`），讀服務上的 `contractVersion` 比 `semver.satisfies`；不合就判**提供者那一列**掉在
   `requires`，訊息的消費者寫「宿主」，指名提供者那一列與兩個版本。沒有樹的呼叫端（`mountDetached`）同一條規則，不合就拋。
 
 ## 一致性套件

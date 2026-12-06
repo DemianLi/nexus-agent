@@ -1,9 +1,3 @@
-/**
- * 入口持有的根裡不依 Cordis 的部分：Cordis 根（`cordis-root.ts`）與組合模式葉子的根（`leaf-root.ts`）共用。
- *
- * @module
- */
-
 import { deriveApprovalChannel } from '@nexus/core';
 import type { ApprovalChannel, ApprovalPolicy } from '@nexus/core';
 
@@ -13,22 +7,16 @@ import type { FunctionPluginHost } from './plugin-host.js';
 import type { ServerLog } from './server-log.js';
 import type { HostShutdown, ShutdownOwner } from './shutdown-owner.js';
 
-/** 入口持有的根裡，serve 用得到的那一面。 */
 export interface AssemblyRoot {
   readonly tree: FunctionPluginHost;
   /** 宿主自己的收尾清單：{@link AssemblyRoot.dispose} 先收它。 */
   readonly shutdown: HostShutdown;
-  /** 把樹自己的 logger 接到伺服器日誌；沒有樹的 logger 時什麼都不做。 */
   attachLog(serverLog: ServerLog): Promise<void>;
-  /** 背景清掃這類東西登記在哪裡。 */
   shutdownOwner(): Promise<ShutdownOwner>;
-  /** 交出組裝服務。 */
   boot(surface: Surface, config: CompatConfig): Promise<NexusAssembly>;
-  /** 收掉根；還沒建或已收掉時什麼都不做。 */
   dispose(): Promise<void>;
 }
 
-/** 照入口交的宿主值組一個 agent；收尾由呼叫端登記。 */
 export function buildCliAgent(
   config: CompatConfig,
   invocation: Parameters<NexusAssembly['create']>[0],

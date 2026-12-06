@@ -1,5 +1,3 @@
-/** `v2` 插件模組的認法與 handle 的收回。不依 Cordis：葉子與 single 模式的轉接層共用。 */
-
 import type { Manifest } from '@nexus/sdk';
 
 export interface V2Module {

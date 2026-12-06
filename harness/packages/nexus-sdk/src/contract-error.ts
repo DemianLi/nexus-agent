@@ -1,5 +1,3 @@
-/** 跟 {@link import('./contract.js').ContractService} 分檔：只認錯誤型別的呼叫端不必載到 Cordis。 */
-
 /** 契約不相容：指名消費者與提供者那兩列、服務、兩邊的版本與範圍。 */
 export class ContractError extends Error {
   constructor(

@@ -15,7 +15,6 @@ const row = (id: string, extra: Partial<TreeRowInput> = {}): TreeRowInput => ({
   ...extra,
 });
 
-/** 內核的出口沒接（`bridgeLater`）時，`v2` 的列照樣判 `active`，看得到葉子替它登記了什麼。 */
 const v2Row = (id: string): TreeRowInput => row(id, { contract: 'v2', manifest: { id } as never });
 
 const hostRow = (id: string, config: unknown = {}): TreeRowInput =>

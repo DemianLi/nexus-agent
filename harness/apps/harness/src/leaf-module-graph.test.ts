@@ -8,7 +8,6 @@ import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const FIXTURE = fileURLToPath(new URL('./leaf-module-graph.fixture.ts', import.meta.url));
-/** `@nexus/cordis*` 的裸名，以及它們在 `harness/vendor/` 的檔（相對匯入只看得到路徑）。 */
 const CORDIS = /^@nexus\/cordis|\/harness\/vendor\//;
 
 interface Recorded {

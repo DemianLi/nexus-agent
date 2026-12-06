@@ -1,13 +1,3 @@
-/**
- * 組合模式葉子的樹（對話行程帶 `--kernel`）：清單上 `v2` 的列送進內核，葉子薄層（`kernel-leaf.ts`）回報起落，登記的東西放在這裡持有的
- * 登記處。**不依 Cordis**：這個檔與它的靜態 import 都不載 `@nexus/cordis*`。
- *
- * 清單上不是 `v2` 的函式插件列只掛得了帶 `hostMount` 記號的（`system-prompt`）：它沒有狀態，每次 {@link LeafTree.sync} 照目前的清單重建，
- * 列拿掉或停用就沒有它。其餘判成掉了。
- *
- * @module
- */
-
 import { AgentLoopRegistry } from '@nexus/agent-loop/provider';
 import type { ApprovalChannel } from '@nexus/approval-channel';
 import { ApprovalChannelHolder } from '@nexus/approval-channel/provider';
@@ -64,7 +54,6 @@ import type { ToolGateGrants } from './tool-gate-grants.js';
 
 declare const authorized: unique symbol;
 
-/** 查過授權、改成只能更嚴的閘門；只有 {@link LeafTree.authorizeKernelGate} 造得出來。 */
 export type AuthorizedGate = ToolGate & { readonly [authorized]: true };
 
 /**
@@ -76,21 +65,15 @@ export interface KernelSink {
   commit(rows: readonly KernelRow[], host: readonly KernelHostService[]): Promise<void>;
 }
 
-/** {@link LeafTree} 的建構選項。各欄的意思同 `PluginTreeOptions`。 */
 export interface LeafTreeOptions {
   readonly channel?: ApprovalChannel;
   readonly contained?: boolean;
-  /** `tools.threadSource` 的授權表（#2533）。不給就是出廠那一份。 */
   readonly threadServiceGrants?: ThreadServiceGrants;
-  /** 拿得到工具閘門的模組（#3465）。不給就是出廠那一份。 */
   readonly toolGateGrants?: ToolGateGrants;
-  /** 拿得到攔截事件訂閱的模組。不給就是出廠那一份。 */
   readonly eventInterceptGrants?: EventInterceptGrants;
-  /** 內核的出口之後才接：接上之前讀清單，`v2` 的列不推進內核、也不判掉。 */
   readonly bridgeLater?: boolean;
 }
 
-/** 組合模式葉子的樹。 */
 export class LeafTree implements FunctionPluginHost {
   readonly composition = true;
   readonly #channel: ApprovalChannel | undefined;
@@ -99,7 +82,6 @@ export class LeafTree implements FunctionPluginHost {
   readonly #threadServiceGrants: ThreadServiceGrants;
   readonly #toolGateGrants: ToolGateGrants;
   readonly #eventInterceptGrants: EventInterceptGrants;
-  /** 樹上的列 id → 模組 specifier，每次 {@link sync} 依清單換一份：三張授權表據它查。 */
   #modules = new Map<string, string>();
   readonly #provider = new ToolRegistrations({
     concludeTurn,
@@ -117,7 +99,6 @@ export class LeafTree implements FunctionPluginHost {
   );
   readonly #fsLookup: FsLookupSource;
   #durableStore: Pick<SessionStore, 'open'> | undefined;
-  /** 這一份清單掛著落盤：決定拿不拿得到 `sessionDurability`。 */
   #durable = false;
   #kernelSink: KernelSink | undefined;
   readonly #kernelMemorySources: { readonly source: string; readonly path: string }[] = [];
@@ -129,7 +110,6 @@ export class LeafTree implements FunctionPluginHost {
   readonly #kernelServices: AdoptedService[] = [];
   readonly #subscriptions = new Set<KernelSubscription<EventName>>();
   #chain: Promise<unknown> = Promise.resolve();
-  /** 組合模式沒有自我停用：永遠不呼叫。 */
   onSelfDisable?: (event: SelfDisableEvent) => void;
   onKernelMemorySource?: (path: string) => void;
 
@@ -230,7 +210,7 @@ export class LeafTree implements FunctionPluginHost {
   }
 
   /**
-   * 替核心掛上的那一列交出它提供的一個服務：宿主取的服務照 {@link readHostService} 讀得到，其他名字照樣折進每條 thread 的
+   * 替核心掛上的那一列交出它提供的一個服務：宿主取的服務由 {@link sync} 交給 `assignServices` 讀，其他名字照樣折進每條 thread 的
    * `registry.services`。歸屬是那一列。
    *
    * @returns 收回這一筆的函式。
@@ -556,7 +536,6 @@ export class LeafTree implements FunctionPluginHost {
     return this.#active(treeId(row.id));
   }
 
-  /** 不是 `v2` 的列。掛得上的那一種交出的 `systemPrompt` 收進 `prompts`；第二列同名照 Cordis 樹那樣掉。 */
   #hostVerdict(row: TreeRowInput, prompts: AdoptedService[]): RowVerdict {
     if (row.disabled) return { kind: 'off' };
     const id = treeId(row.id);
