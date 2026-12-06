@@ -30,7 +30,7 @@ export interface McpCredentials {
 declare module '@nexus/core' {
   interface NexusServices {
     /** MCP 設定裡憑證引用的值從這裡來。見 {@link MCP_CREDENTIALS_SERVICE}。 */
-    'mcp:credentials': McpCredentials;
+    'mcp.credentials@1': McpCredentials;
   }
 }
 

@@ -92,11 +92,11 @@ host_service!(ProjectionsHost, "projections");
 host_service!(SkillSourcesHost, "skillSources");
 host_service!(CommandsHost, "commands");
 host_service!(SessionDurabilityHost, "sessionDurability");
-host_service!(McpPoolHost, "mcp:pool");
-host_service!(McpHostRowHost, "mcpHostRow");
-host_service!(McpCredentialsHost, "mcp:credentials");
-host_service!(McpSandboxHost, "mcpSandbox");
-host_service!(McpGuardHost, "mcpGuard");
+host_service!(McpPoolHost, "mcp.pool@1");
+host_service!(McpHostRowHost, "mcp.host-row@1");
+host_service!(McpCredentialsHost, "mcp.credentials@1");
+host_service!(McpSandboxHost, "mcp.sandbox-wrapper@1");
+host_service!(McpGuardHost, "mcp.guard-wrapper@1");
 
 type MakeProvider = fn(String) -> Box<dyn Plugin>;
 
@@ -112,11 +112,11 @@ pub const HOST_SERVICES: &[(&str, MakeProvider)] = &[
     ("skillSources", provider::<SkillSourcesHost>),
     ("commands", provider::<CommandsHost>),
     ("sessionDurability", provider::<SessionDurabilityHost>),
-    ("mcp:pool", provider::<McpPoolHost>),
-    ("mcpHostRow", provider::<McpHostRowHost>),
-    ("mcp:credentials", provider::<McpCredentialsHost>),
-    ("mcpSandbox", provider::<McpSandboxHost>),
-    ("mcpGuard", provider::<McpGuardHost>),
+    ("mcp.pool@1", provider::<McpPoolHost>),
+    ("mcp.host-row@1", provider::<McpHostRowHost>),
+    ("mcp.credentials@1", provider::<McpCredentialsHost>),
+    ("mcp.sandbox-wrapper@1", provider::<McpSandboxHost>),
+    ("mcp.guard-wrapper@1", provider::<McpGuardHost>),
 ];
 
 struct HostDef {

@@ -26,7 +26,7 @@
 完整的 patch 寫法見 [`docs/operations.md`](../../../docs/operations.md)。
 
 `apply(handles, config, signal)` 只經 `tools` handle 登記一個逐條 thread 的工具來源（`threadSource`，要 `tools` `^2.6.0`）；工具、閘門、隱藏規則與 hub 都在組每一條
-thread 時由 `mountServer` 建，每條 thread 各一份；連線在 CLI 是每條 thread 自己開，serve 向連線池取用、同一份設定整台共用一份。它讀的五個宿主服務（`channel`、`mcp:pool`、`mcp:credentials`、`mcpSandbox`、`mcpGuard`）
+thread 時由 `mountServer` 建，每條 thread 各一份；連線在 CLI 是每條 thread 自己開，serve 向連線池取用、同一份設定整台共用一份。它讀的五個宿主服務（`channel`、`mcp.pool@1`、`mcp.credentials@1`、`mcp.sandbox-wrapper@1`、`mcp.guard-wrapper@1`）
 在宿主的授權表上（`harness/apps/harness/src/thread-service-grants.ts`）。
 
 套件自己的測試經 `src/load-with-adapter.ts` 的 `mcpEntry` 組裝：以只帶 `tools.threadSource` 的 handle 呼叫 `apply`，加宿主用的同一份 `runThreadSources`
@@ -58,7 +58,7 @@ server-qualified 形狀。（**只有乾淨的名字對得上**，被正規化�
 [`docs/standards.md`](../../../docs/standards.md)）。
 
 **憑證**（[#1989](https://github.com/DemianLi/nexus-agent/issues/1989)）：設定檔裡要給秘密時，`connection.env` 或 `connection.headers`
-的值寫成 `{ credential: <名字> }`（標頭可以加 `prefix`，例如 `'Bearer '`）。建連線那一刻向宿主的 `mcp:credentials` 服務要值、代入；
+的值寫成 `{ credential: <名字> }`（標頭可以加 `prefix`，例如 `'Bearer '`）。建連線那一刻向宿主的 `mcp.credentials@1` 服務要值、代入；
 設定、`--dump-config`、池鍵、錯誤訊息裡都只有名字。名字是環境變數形狀（`[A-Za-z_][A-Za-z0-9_]*`）。宿主沒提供服務、名字沒有值、
 服務拋錯，這一列都算連不上（同 `failOnStartupError`）。serve 與 CLI 從哪裡找值見
 [`docs/operations.md`〈MCP server 要的憑證〉](../../../docs/operations.md#mcp-server-要的憑證)。
@@ -90,7 +90,7 @@ name。public name 是 `(serverName, rawName)` 的純函式——連線順序、
 - **載入期連線。** `apply` 連上 server、`tools/list`、逐個註冊，三件事都在 agent 跑起來
   之前。
 - **`serve` 整台一份連線**（[#1677](https://github.com/DemianLi/nexus-agent/issues/1677)，照 dsh 的全域實例）：`serve` 建一份連線池
-  （`@nexus/mcp-pool` 的 `pool.ts`）、經 `mcp:pool` 服務交給每次組裝，同一份設定只連一次，一列 stdio 就是整台一個子行程，不管開了幾條對話。每條對話
+  （`@nexus/mcp-pool` 的 `pool.ts`）、經 `mcp.pool@1` 服務交給每次組裝，同一份設定只連一次，一列 stdio 就是整台一個子行程，不管開了幾條對話。每條對話
   照舊各自註冊工具（各自的工具物件與核准閘門），呼叫都委派給池裡那一條連線；對話撤掉不關連線，`serve` 收掉才關。池的鍵是整份
   設定（`approval` 除外，它只管閘門）加實際的 elicitation 旗標：改了那一列的設定，新對話連到新的一份，開著的照舊用舊的，舊的一份
   **留到 `serve` 重啟**（不數使用者、不回收），所以重啟之前出現過幾種設定，最多就有幾個子行程。CLI 不給池，照舊每次組裝自己連。

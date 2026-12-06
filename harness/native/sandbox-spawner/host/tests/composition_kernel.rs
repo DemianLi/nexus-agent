@@ -552,11 +552,11 @@ fn a_tree_message_with_an_unknown_field_or_a_bad_row_or_host_is_refused() {
 }
 
 const MCP_HOST_SERVICES: [&str; 5] = [
-    "mcp:pool",
-    "mcpHostRow",
-    "mcp:credentials",
-    "mcpSandbox",
-    "mcpGuard",
+    "mcp.pool@1",
+    "mcp.host-row@1",
+    "mcp.credentials@1",
+    "mcp.sandbox-wrapper@1",
+    "mcp.guard-wrapper@1",
 ];
 
 fn mcp_host() -> Value {

@@ -40,9 +40,9 @@ export function rustHostServices(
   const start = source.indexOf('pub const HOST_SERVICES');
   const end = source.indexOf('];', start);
   if (start < 0 || end < 0) throw new Error('kernel_host.rs 裡找不到 HOST_SERVICES');
-  const names = [...source.slice(start, end).matchAll(/\("([A-Za-z:]+)",\s*provider::</g)].map(
-    (found) => found[1]!,
-  );
+  const names = [
+    ...source.slice(start, end).matchAll(/\("([A-Za-z0-9:.@-]+)",\s*provider::</g),
+  ].map((found) => found[1]!);
   if (names.length === 0) throw new Error('HOST_SERVICES 一個名字都沒讀到');
   return names;
 }

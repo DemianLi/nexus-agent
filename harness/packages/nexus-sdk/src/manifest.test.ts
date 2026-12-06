@@ -151,7 +151,7 @@ describe('consumes 的 provider 欄', () => {
   });
 
   it('provider: host 通過，並原樣留在 manifest 上', () => {
-    const consume = { token: 'mcp:pool', range: '^1.0.0', optional: true, provider: 'host' };
+    const consume = { token: 'mcp.pool@1', range: '^1.0.0', optional: true, provider: 'host' };
     expect(validateManifest(withConsume(consume), 'row-1').consumes).toEqual([consume]);
   });
 

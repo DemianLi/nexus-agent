@@ -142,11 +142,11 @@ describe('apply（行程級）', () => {
     expect(manifest.contract).toBe('v2');
     expect(manifest.consumes.map((consume) => consume.token)).toEqual([
       'tools',
-      'mcp:pool',
-      'mcpHostRow',
-      'mcp:credentials',
-      'mcpSandbox',
-      'mcpGuard',
+      'mcp.pool@1',
+      'mcp.host-row@1',
+      'mcp.credentials@1',
+      'mcp.sandbox-wrapper@1',
+      'mcp.guard-wrapper@1',
     ]);
     for (const consume of manifest.consumes.slice(1)) {
       expect(consume).toMatchObject({ optional: true, provider: 'host' });
