@@ -1938,7 +1938,7 @@ nexus-agent serve --process-model per-thread
     | `busy` | 這條連線同時在跑的呼叫已經 64 個 | 等手上的呼叫結束再送 |
     | `cancelled` | 呼叫被 `signal` 中止；客戶端當場結算，宿主之後回的 `cancelled` 丟掉 | 自己取消的不用處理 |
     | `too_large` | 結果或其中一塊編成一框超過 256 KiB（`MAX_FRAME`） | 服務要改用串流或分段，重試沒用 |
-    | `denied` | 這個角色不准叫這個服務：監督行程帶 `--composition` 時，宿主的 `mcp/client` 只收組合行程，對話行程叫它的任何方法都回這個碼（連線不斷，稽核記一行 `"event":"denied"`，帶角色、thread、服務與方法） | 組合模式下的 MCP 呼叫由組合行程代發（#2699 後續）；原樣重試沒用。不帶 `--composition`（出貨預設）不會有這個碼 |
+    | `denied` | 這個角色不准叫這個服務：宿主帶 `--mcp-composition-only`（監督行程帶 `--composition` 時才給）時，`mcp/client` 只收身分表上是組合行程的連線，前台與對話行程叫它的任何方法都回這個碼（連線不斷；稽核記一行 `"event":"denied"`，帶角色、thread、服務與方法） | 原樣重試沒用。不帶 `--composition`（出貨預設）不會有這個碼 |
     | `service_error` | 服務自己失敗了；或單次的方法推了塊、一步推的塊加起來超過 1 MiB、提供服務的插件在呼叫途中卸載或換了實體 | 看 `message`；能不能重試由那個服務決定 |
 
   - 「宿主不在」那一族是客戶端自己結算的，宿主沒回過：
