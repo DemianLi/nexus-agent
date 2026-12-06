@@ -3383,13 +3383,7 @@ mod tests {
         supervisor.conversations[0].proc.kill_now();
         front_events(&mut supervisor);
         supervisor.on_exit(LEAF, KILLED);
-        assert_eq!(
-            front_events(&mut supervisor),
-            [FrontEvent::Down {
-                thread_id: b"t".to_vec(),
-                cause: DeathCause::Memory,
-            }]
-        );
+        only_down(&mut supervisor, b"t", DeathCause::Memory);
         assert!(supervisor.conversations.is_empty());
         supervisor.ensure(b"t".to_vec(), OpenMode::Run);
         assert_eq!(
@@ -3419,13 +3413,7 @@ mod tests {
         assert_eq!(front_events(&mut supervisor), []);
         assert!(supervisor.pending.is_empty());
         supervisor.on_exit(COMPOSITION, KILLED);
-        assert_eq!(
-            front_events(&mut supervisor),
-            [FrontEvent::Down {
-                thread_id: b"t".to_vec(),
-                cause: DeathCause::Stalled,
-            }]
-        );
+        only_down(&mut supervisor, b"t", DeathCause::Stalled);
     }
 
     /// 組合行程沒在收時照舊：葉子回 `busy`，排著的那條 thread 回 `up`。
@@ -3490,13 +3478,7 @@ mod tests {
         assert!(supervisor.conversations[0].cause.is_none());
         assert!(supervisor.conversations[0].proc.stop.is_none());
         supervisor.on_exit(COMPOSITION, KILLED);
-        assert_eq!(
-            front_events(&mut supervisor),
-            [FrontEvent::Down {
-                thread_id: b"t".to_vec(),
-                cause: DeathCause::Stalled,
-            }]
-        );
+        only_down(&mut supervisor, b"t", DeathCause::Stalled);
         supervisor.on_exit(LEAF, KILLED);
         assert_eq!(front_events(&mut supervisor), []);
     }
@@ -4422,10 +4404,7 @@ mod tests {
         front_events(&mut supervisor);
         supervisor.on_exit(COMPOSITION, KILLED);
         assert_eq!(entry(&supervisor, b"t").failures, 1);
-        assert_eq!(
-            front_events(&mut supervisor),
-            [down(b"t", DeathCause::Stalled)]
-        );
+        only_down(&mut supervisor, b"t", DeathCause::Stalled);
         assert!(supervisor.conversations[0].peer, "葉子是被連帶收的");
         supervisor.on_exit(LEAF, KILLED);
         assert_eq!(entry(&supervisor, b"t").failures, 1, "葉子收屍不再記");
@@ -4514,6 +4493,12 @@ mod tests {
         }
     }
 
+    /// 這一刻前台只收到這一則 `down`。
+    #[track_caller]
+    fn only_down(supervisor: &mut Supervisor, thread: &[u8], cause: DeathCause) {
+        assert_eq!(front_events(supervisor), [down(thread, cause)]);
+    }
+
     /// 起不來的監督行程接好假前台、清掉接前台那次的空回應。
     fn unspawnable_with_front(tag: &str, paired: bool) -> Supervisor {
         let mut supervisor = with_an_unspawnable(tag, paired);
@@ -4526,10 +4511,7 @@ mod tests {
     fn the_first_failure_of_a_thread_opens_no_window() {
         let mut supervisor = unspawnable_with_front("tb-first", false);
         supervisor.ensure(b"t".to_vec(), OpenMode::Run);
-        assert_eq!(
-            front_events(&mut supervisor),
-            [down(b"t", DeathCause::Crash)]
-        );
+        only_down(&mut supervisor, b"t", DeathCause::Crash);
         assert_eq!(entry(&supervisor, b"t").failures, 1);
         assert_eq!(window(&supervisor, b"t"), Duration::ZERO);
         supervisor.ensure(b"t".to_vec(), OpenMode::Run);
@@ -4548,10 +4530,7 @@ mod tests {
 
         for _ in 0..3 {
             supervisor.ensure(b"t".to_vec(), OpenMode::Run);
-            assert_eq!(
-                front_events(&mut supervisor),
-                [down(b"t", DeathCause::Crash)]
-            );
+            only_down(&mut supervisor, b"t", DeathCause::Crash);
         }
         assert_eq!(entry(&supervisor, b"t").failures, 2, "窗內沒有再去起");
         assert!(supervisor.pending.is_empty() && supervisor.conversations.is_empty());
@@ -4723,10 +4702,7 @@ mod tests {
         assert_eq!(entry(&supervisor, b"t").failures, 2);
 
         supervisor.ensure(b"t".to_vec(), OpenMode::Run);
-        assert_eq!(
-            front_events(&mut supervisor),
-            [down(b"t", DeathCause::Crash)]
-        );
+        only_down(&mut supervisor, b"t", DeathCause::Crash);
         assert!(matches!(
             supervisor.compositions[0].state(),
             PairState::Leafless { .. }
@@ -4786,10 +4762,7 @@ mod tests {
         supervisor.note_thread_failure(b"t".to_vec(), DeathCause::Memory, now);
         supervisor.note_thread_failure(b"t".to_vec(), DeathCause::Memory, now);
         supervisor.ensure(b"t".to_vec(), OpenMode::Run);
-        assert_eq!(
-            front_events(&mut supervisor),
-            [down(b"t", DeathCause::Memory)]
-        );
+        only_down(&mut supervisor, b"t", DeathCause::Memory);
     }
 
     /// 事件順序：當場殺、收屍前的 `ensure` 不回；收屍送一則 `down`；窗裡再來的 `ensure` 被閘回一則 `down`，排在收屍的那則後面。
@@ -4829,10 +4802,7 @@ mod tests {
         supervisor.note_thread_failure(b"t".to_vec(), DeathCause::Crash, now);
         supervisor.note_thread_failure(b"t".to_vec(), DeathCause::Crash, now);
         supervisor.ensure(b"t".to_vec(), OpenMode::Run);
-        assert_eq!(
-            front_events(&mut supervisor),
-            [down(b"t", DeathCause::Crash)]
-        );
+        only_down(&mut supervisor, b"t", DeathCause::Crash);
         assert!(supervisor.pending.is_empty());
         assert!(supervisor
             .conversations
@@ -4929,10 +4899,7 @@ mod tests {
         supervisor.note_thread_failure(b"t".to_vec(), DeathCause::Memory, now);
         supervisor.shutting_down = true;
         supervisor.ensure(b"t".to_vec(), OpenMode::Run);
-        assert_eq!(
-            front_events(&mut supervisor),
-            [down(b"t", DeathCause::Shutdown)]
-        );
+        only_down(&mut supervisor, b"t", DeathCause::Shutdown);
         assert!(!entry(&supervisor, b"t").noted, "閘沒有跑");
     }
 
@@ -4982,18 +4949,12 @@ mod tests {
         supervisor.conversations[0].cause = Some(DeathCause::Crash);
         supervisor.conversations[0].proc.kill_now();
         supervisor.on_exit(LEAF, KILLED);
-        assert_eq!(
-            front_events(&mut supervisor),
-            [down(b"t", DeathCause::Crash)]
-        );
+        only_down(&mut supervisor, b"t", DeathCause::Crash);
         assert!(supervisor.pending.is_empty());
         assert!(supervisor.conversations.is_empty(), "沒有替它起新的");
         assert_eq!(entry(&supervisor, b"t").failures, 2);
         supervisor.ensure(b"t".to_vec(), OpenMode::Run);
-        assert_eq!(
-            front_events(&mut supervisor),
-            [down(b"t", DeathCause::Crash)]
-        );
+        only_down(&mut supervisor, b"t", DeathCause::Crash);
     }
 
     /// 成對同一件：組合行程留在 `Leafless`，`serve_pending` 不替排著的補葉子。
@@ -5008,10 +4969,7 @@ mod tests {
         supervisor.conversations[0].cause = Some(DeathCause::Crash);
         supervisor.conversations[0].proc.kill_now();
         supervisor.on_exit(LEAF, KILLED);
-        assert_eq!(
-            front_events(&mut supervisor),
-            [down(b"t", DeathCause::Crash)]
-        );
+        only_down(&mut supervisor, b"t", DeathCause::Crash);
         assert!(supervisor.pending.is_empty());
         assert!(matches!(
             supervisor.compositions[0].state(),
@@ -5032,10 +4990,7 @@ mod tests {
         supervisor.conversations[0].cause = Some(DeathCause::Crash);
         supervisor.conversations[0].proc.kill_now();
         supervisor.on_exit(LEAF, KILLED);
-        assert_eq!(
-            front_events(&mut supervisor),
-            [down(b"t", DeathCause::Crash)]
-        );
+        only_down(&mut supervisor, b"t", DeathCause::Crash);
         assert_eq!(supervisor.conversations.len(), 1, "照起");
         assert_eq!(
             supervisor.conversations[0].thread.as_deref(),
