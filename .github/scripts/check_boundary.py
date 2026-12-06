@@ -96,17 +96,6 @@ PLUGIN_PREFIX = '@nexus/plugin-'
 
 
 @dataclass(frozen=True)
-class PluginImport:
-    path: str
-    specifier: str
-    name: str
-    reason: str
-
-
-PLUGIN_ALLOWLIST: tuple[PluginImport, ...] = ()
-
-
-@dataclass(frozen=True)
 class Literal:
     line: int
     value: str
@@ -464,26 +453,13 @@ def is_host_product_file(file: str) -> bool:
 
 def check_plugin_imports(root: Path) -> list[str]:
     errors: list[str] = []
-    used: set[PluginImport] = set()
     for file in files_under(root, HOST_SOURCE):
         if not is_host_product_file(file):
             continue
         for line, specifier, name in plugin_values((root / file).read_text(encoding='utf-8')):
-            item = next(
-                (a for a in PLUGIN_ALLOWLIST if (a.path, a.specifier, a.name) == (file, specifier, name)), None
-            )
-            if item is not None:
-                used.add(item)
-                continue
             errors.append(
                 f'{file}:{line}：宿主不准 import 插件的值：`{specifier}` 的 {name}。常數與讀日誌的函式搬到定義套件或 '
                 '`@nexus/core`；只要型別就用 `import type`。'
-            )
-    for item in PLUGIN_ALLOWLIST:
-        if item not in used:
-            errors.append(
-                f'插件白名單 `{item.path}` 的 {item.name}（{item.specifier}）沒有命中：那一處已經拿掉了，從 '
-                '`.github/scripts/check_boundary.py` 的 PLUGIN_ALLOWLIST 一起拿掉。'
             )
     return errors
 
@@ -566,12 +542,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f'::error::{error}')
     if errors:
         print(
-            f'邊界檢查：{len(errors)} 處違規。例外在 .github/scripts/check_boundary.py 的 EXEMPTIONS 與 PLUGIN_ALLOWLIST '
+            f'邊界檢查：{len(errors)} 處違規。例外在 .github/scripts/check_boundary.py 的 EXEMPTIONS '
             '逐條列出，加一條要寫理由。'
         )
         return 1
     print('邊界檢查：web 只相依 wire，harness 與 scripts 不碰 web（例外 %d 條，見 EXEMPTIONS）。' % len(EXEMPTIONS))
-    print('邊界檢查：宿主不 import 插件的值（白名單 %d 筆，見 PLUGIN_ALLOWLIST）。' % len(PLUGIN_ALLOWLIST))
     return 0
 
 
