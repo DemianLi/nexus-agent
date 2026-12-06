@@ -7,8 +7,7 @@
  * 失效那一條用的是出貨的假模型腳本：它第二輪用 `write_file` 寫 {@link CLI_PROBE_FILE}，那就是「模型寫了新檔」。
  */
 
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 import type { BaseMessage } from '@langchain/core/messages';
@@ -23,22 +22,21 @@ import { FILE_REFERENCE_PROMPT } from './file-references.js';
 import { exchangeServeToken, fetchWithCookie, serveClient, shippedPlugins } from './fixtures.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const shipped = await shippedPlugins();
 
 let running: RunningServe | undefined;
-const roots: string[] = [];
 
 afterEach(async () => {
   await running?.close();
   running = undefined;
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
 async function directory(prefix: string): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), prefix));
-  roots.push(root);
-  return root;
+  return temps.tempDir(prefix);
 }
 
 /** 一份夾具工作區：根上一個資料夾、一個檔，資料夾裡一個檔。 */

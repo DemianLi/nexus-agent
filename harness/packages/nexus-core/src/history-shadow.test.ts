@@ -7,6 +7,7 @@
 import { AIMessage, HumanMessage, ToolMessage, type BaseMessage } from '@langchain/core/messages';
 import { describe, expect, it, vi } from 'vitest';
 
+import { modelChat as chat, reply } from './conversation.fixture.js';
 import { TOOL_NOT_STARTED_TEXT } from './conversation-replay.js';
 import {
   compareHistoryWithLog,
@@ -31,15 +32,6 @@ import { SessionRegistry } from './session-registry.js';
 
 const SENT = { applyPrunes: true, applyArgTruncations: true, applyImageOffloads: true } as const;
 const cache = () => new ModelHistoryCache(SENT);
-const reply = (text: string) => toLoggedMessage(new AIMessage(text));
-
-function chat(log: SessionLog, said: string, answered: string): void {
-  log.append('turn/start', { kind: 'message', text: said });
-  log.append('model/start', {});
-  log.append('assistant/message', { message: reply(answered) });
-  log.append('model/end', {});
-  log.append('turn/end', {});
-}
 
 /** 一輪問答之後，第二句的那次呼叫開著。 */
 function secondCallOpen(): SessionLog {

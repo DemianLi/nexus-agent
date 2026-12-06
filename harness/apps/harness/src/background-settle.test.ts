@@ -8,9 +8,6 @@
  * **零憑證、零外部連線**：模型是 `ScriptedChatModel`。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { tool } from '@langchain/core/tools';
 import { MemorySaver } from '@langchain/langgraph';
 import { TURN_CANCEL_CONFIG_KEY } from '@nexus/core';
@@ -18,7 +15,7 @@ import type { PluginEntry, SessionEvent, SessionRegistry } from '@nexus/core';
 import { hasDirectHumanTurn } from '@nexus/plugin-goal';
 import { emptyConversation, reduceConversation } from '@nexus/wire';
 import type { ConversationState, Event } from '@nexus/wire';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
@@ -27,15 +24,15 @@ import { until, wireHandlerOver, wireClientOver } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { REAL_TURN_TIMERS } from './turn-clock.js';
 import type { TurnClock } from './turn-clock.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const BASE_URL = 'http://settle.test';
 
 let dir: string;
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'nexus-bg-settle-'));
-});
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
+  dir = temps.tempDir('nexus-bg-settle-');
 });
 
 async function assemble(options: {

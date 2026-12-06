@@ -2,24 +2,17 @@
  * 把 [`docs/operations.md`](../../../../docs/operations.md) 裡那道核准指令的 `--patch` 值讀出來。
  *
  * **這個檔案的目的是讓一種漂移在機制上不可能發生**：文件教人跑的那道指令，與測試真的跑的那條
- * 參數，今天是兩份手抄的字串。改了文件、測試不會紅；改了測試、文件不會紅。`serve.test.ts` 與
- * `cli.test.ts` 的散文都寫著「跟那份文件同一份 fixture」，而那句話沒有任何東西在守。
+ * 參數若各抄一份，就是兩份手抄的字串。改了文件、測試不會紅；改了測試、文件不會紅。
  *
  * **修法不是加一條「比對兩份字串」的測試。** 那會變成第三份要維護的副本，而且它守的是「副本
  * 相等」，不是「文件是對的」。這裡讓文件成為唯一來源：測試從文件讀，抄錯就只剩一個地方可抄。
  *
- * 舊版正則釘的是「任何一處 `--plugins` 旗標」，文件散文裡也提到 `--patch` 好幾次，所以會誤抓。
- * 新版正則錨在「那道 `run serve --patch` 指令」，這樣文件散文裡的 `--patch` 提及（沒有 `run serve`
+ * 正則錨在「那道 `run serve --patch` 指令」，文件散文裡的 `--patch` 提及（沒有 `run serve`
  * 前綴）就不會被誤抓——承重的只有那一道指令的參數。
  *
  * **抓不到一律拋，不回預設值。** 一個「找不到就退回寫死的值」的解析器會把自己要守的東西吃掉：
  * 文件改壞了它照樣餵出舊值，測試照樣綠。這一條有反向突變在守（見 `documented-fixture.test.ts`）。
  *
- * 同型的做法在 web 那側已經有兩處：`web/src/lib/question-view.test.ts` 讀
- * `harness/packages/nexus-core/src/turn-cancel.ts` 的原始碼比字串，`web/src/hooks/use-mobile.test.tsx`
- * 讀 `sidebar.tsx`。都是釘「兩個沒有相依關係的東西要保持一致」。
- *
- * @see [#490](https://github.com/DemianLi/nexus-agent/issues/490)
  * @module
  */
 

@@ -12,16 +12,11 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 import { ContextOverflowError } from '@langchain/core/errors';
-import { AIMessage, HumanMessage } from '@langchain/core/messages';
+import { AIMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
-import { StateBackend } from 'deepagents';
-import { fakeModel } from '../fixtures.js';
 import { describe, expect, it, vi } from 'vitest';
 
-import { assembleAgent } from '../agent-assembly.js';
-import { fakePlugin, fakeTool } from '../fixtures.js';
-import { foldRegistry } from '../fold.js';
-import { loadPlugins } from '../load.js';
+import { runRootTaskSubagent } from './subagent-run.fixture.js';
 import type * as ModelCallStepModule from '../model-call-step.js';
 import { SUMMARIZATION_MIDDLEWARE_NAME } from '../summarization.js';
 
@@ -71,51 +66,23 @@ vi.mock('../model-call-step.js', async (importOriginal) => {
 const SUMMARY_TEXT = '這是摘要。';
 const PADDING_THAT_OUTWEIGHS_SUMMARY = '背景說明。'.repeat(60);
 
+const overflowThenSummary = () => {
+  const overflow = new ContextOverflowError('Input exceeded the model context window.');
+  const indexEntryReply = new AIMessage('Title: 索引條目\n- 一行');
+  const summaryReply = new AIMessage(SUMMARY_TEXT);
+  return [overflow, indexEntryReply, summaryReply];
+};
+
 async function run(options: { summarization: boolean; overflow?: boolean }) {
   counts.clear();
-  const { registry } = await loadPlugins([
-    fakePlugin('tools', (r) => {
-      r.tools.register(fakeTool('alpha'));
-    }),
-  ]);
-  const backend = new StateBackend();
-  const params = foldRegistry(registry, {
-    ...(options.summarization ? {} : { summarization: false }),
-    stepInbox: true,
-    defaultBackend: backend,
-    events: registry.dispatch,
+  return runRootTaskSubagent({
+    fold: {
+      ...(options.summarization ? {} : { summarization: false }),
+      stepInbox: true,
+    },
+    beforeLast: options.overflow === true ? overflowThenSummary() : [],
+    extraHumanTexts: [PADDING_THAT_OUTWEIGHS_SUMMARY],
   });
-  let model = fakeModel()
-    .respondWithTools([{ name: 'alpha', args: {}, id: 'root-alpha' }])
-    .respondWithTools([
-      {
-        name: 'task',
-        args: { description: '叫一下 alpha', subagent_type: 'general-purpose' },
-        id: 'root-task',
-      },
-    ])
-    .respondWithTools([{ name: 'alpha', args: {}, id: 'sub-alpha' }])
-    .respond(new AIMessage('子代理好了'));
-  // root 的第三次模型呼叫：端點說超窗 → 生摘要（同一顆模型：索引條目一次、現況一次）→ 保留 0 重走一次。
-  if (options.overflow === true) {
-    model = model
-      .respond(new ContextOverflowError('Input exceeded the model context window.'))
-      .respond(new AIMessage('Title: 索引條目\n- 一行'))
-      .respond(new AIMessage(SUMMARY_TEXT));
-  }
-  model = model.respond(new AIMessage('好了'));
-  const agent = assembleAgent({
-    ...params,
-    model,
-    backend: params.backend ?? backend,
-    loop: 'native',
-    events: registry.dispatch,
-  });
-  const state = await agent.invoke(
-    { messages: [new HumanMessage('動手'), new HumanMessage(PADDING_THAT_OUTWEIGHS_SUMMARY)] },
-    { configurable: { thread_id: 't' } },
-  );
-  return { messages: state.messages as BaseMessage[] };
 }
 
 const countsOf = () => Object.fromEntries(counts);

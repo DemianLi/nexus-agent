@@ -1,6 +1,6 @@
 /**
- * 收下的圖在落盤之前規範化（[#2033](https://github.com/DemianLi/nexus-agent/issues/2033)）：整張解碼、套 EXIF 轉向、轉 8-bit sRGB、
- * 縮到像素預算以內、重新編碼。落盤的是這一份，附件 id 是它的 sha256，原圖不留（存哪一份見 #1827）。送模型的那一份也用這裡的 {@link normalizeImage}，只是預算不同（`request-image.ts`）。
+ * 收下的圖在落盤之前規範化：整張解碼、套 EXIF 轉向、轉 8-bit sRGB、
+ * 縮到像素預算以內、重新編碼。落盤的是這一份，附件 id 是它的 sha256，原圖不留。送模型的那一份也用這裡的 {@link normalizeImage}，只是預算不同（`request-image.ts`）。
  *
  * - **整張解碼**（{@link decodeImage}）：`failOn: 'error'`、把像素真的解出來，檔頭之後壞掉的圖在這裡拒收。
  *   寬高回報轉向之後看起來的軸（EXIF 5–8 交換寬高）。
@@ -57,7 +57,6 @@ export const IMAGE_ENCODING_QUALITIES = [85, 75, 60] as const;
 /** WebP 固定最低 effort：編碼時間優先。 */
 const WEBP_ENCODING_EFFORT = 0;
 
-/** 整張解碼之後的事實。 */
 export interface DecodedImage {
   readonly mediaType: ImageMediaType;
   /** 套過 EXIF 轉向、看起來的寬。 */

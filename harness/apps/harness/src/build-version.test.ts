@@ -1,26 +1,23 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { readBuildStamp, resolveBuildVersion } from './build-version.js';
 import type { GitProbe } from './build-version.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 /**
  * 建置戳記（#1502 刀 2 寫進產物，刀 1 先讀）：裝好的樹沒有 `.git`，會話 header 的 build 不能是 `null`。
  */
 
-const roots: string[] = [];
-afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
-});
-
 /** 在暫存目錄寫一個戳記檔，回路徑。 */
 function stampFile(content: string): string {
-  const root = mkdtempSync(join(tmpdir(), 'build-stamp-'));
-  roots.push(root);
+  const root = temps.tempDir('build-stamp-');
   const path = join(root, 'build-stamp.json');
   writeFileSync(path, content);
   return path;

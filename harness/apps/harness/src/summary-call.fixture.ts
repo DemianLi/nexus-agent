@@ -1,5 +1,9 @@
 import type { BaseMessage } from '@langchain/core/messages';
-import { SUMMARY_ENTRY_INSTRUCTION, SUMMARY_INSTRUCTION } from '@nexus/core';
+import { replayConversation, SUMMARY_ENTRY_INSTRUCTION, SUMMARY_INSTRUCTION } from '@nexus/core';
+import type { SessionEvent } from '@nexus/core';
+import { expect } from 'vitest';
+
+import { toolResultAsSeen } from './conversation-restore.js';
 
 /**
  * 這份 prompt 是不是生摘要的那一次呼叫：模板（一則「Conversation to condense:」開頭的人話）或重播
@@ -18,4 +22,26 @@ export function isSummaryCallPrompt(prompt: readonly BaseMessage[]): boolean {
       typeof content === 'string' &&
       content.startsWith('Conversation to condense:'))
   );
+}
+
+export function derivedVersusActual(run: {
+  model: { seen: readonly (readonly string[])[] };
+  events: readonly SessionEvent[];
+}): string[] {
+  const mains = run.model.seen
+    .map((messages, index) => ({ call: index + 1, messages }))
+    .filter((entry) => entry.messages[0]?.startsWith('system:'));
+  const starts = run.events.filter((event) => event.type === 'model/start');
+  expect(starts).toHaveLength(mains.length);
+  return starts.map((start, index) => {
+    const replay = replayConversation(
+      run.events.filter((event) => event.seq < start.seq),
+      { toolResultAsSeen, applyPrunes: true, applyArgTruncations: true },
+    );
+    if (replay.kind !== 'replayed') return `call${mains[index]!.call}:${replay.kind}`;
+    const derived = replay.messages.map((m) => `${m.getType()}:${String(m.content)}`);
+    return JSON.stringify(derived) === JSON.stringify(mains[index]!.messages.slice(1))
+      ? 'EQ'
+      : `call${mains[index]!.call}:DIFF`;
+  });
 }

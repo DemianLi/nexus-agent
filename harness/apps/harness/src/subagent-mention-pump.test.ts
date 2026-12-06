@@ -25,8 +25,7 @@ import {
   toLoggedMessage,
 } from '@nexus/core';
 import type { PluginEntry, SessionEvent, SubagentMentionRef } from '@nexus/core';
-import type { Event, InboxPayload } from '@nexus/wire';
-import { INBOX } from '@nexus/wire';
+import type { Event } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
@@ -36,6 +35,7 @@ import { openJsonlSessionStore } from './jsonl-session-store.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
+import { inboxPushes } from './fixtures.js';
 
 const MENTION: SubagentMentionRef = { kind: 'subagent', name: 'reviewer' };
 const OTHER: SubagentMentionRef = { kind: 'subagent', name: 'writer' };
@@ -124,13 +124,6 @@ const blocksOf = (message: BaseMessage | undefined) =>
   (message?.content as { type: string; text?: string }[]).map((b) =>
     b.type === 'text' ? `text:${b.text}` : b.type,
   );
-
-function inboxPushes(frames: readonly Event[]): InboxPayload[] {
-  return frames.flatMap((frame) => {
-    const data = frame.params.data as { name?: unknown; payload?: unknown } | null;
-    return frame.method === 'custom' && data?.name === INBOX ? [data.payload as InboxPayload] : [];
-  });
-}
 
 const humanStarts = (events: readonly Event[]) =>
   events.filter(

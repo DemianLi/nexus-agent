@@ -20,7 +20,7 @@ import type { SessionReferenceListResult } from '@nexus/wire';
 import { formatSessionReferenceMention, parseSessionReferenceText } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 import { assemblyWitness, resetAssemblyWitness } from './assembly-witness.fixture.js';
-import { foldTurn, serveClient } from './fixtures.js';
+import { serveClient } from './fixtures.js';
 import { HARNESS_HOME_DIR_NAME } from './harness-home.js';
 import {
   legacyTwoFilePathsIn,
@@ -30,7 +30,11 @@ import {
 } from './jsonl-session-store.js';
 import { LEGACY_TWO_FILE_FORMAT_VERSION } from './session-files.fixture.js';
 import { TOOL_RESULT_STASH_DIR_NAME } from './settings/tool-result-stash.js';
-import { PROCESS_MODEL_UNDER_TEST, startServeUnderTest } from './serve-under-test.fixture.js';
+import {
+  PROCESS_MODEL_UNDER_TEST,
+  startServeUnderTest,
+  driveTurn,
+} from './serve-under-test.fixture.js';
 import type { ServeUnderTest } from './serve-under-test.fixture.js';
 
 let running: ServeUnderTest | undefined;
@@ -56,14 +60,6 @@ async function start(root: string, extra: readonly string[] = []): Promise<Serve
     env: {},
   })) as ServeUnderTest;
   return running;
-}
-
-async function driveTurn(server: ServeUnderTest, threadId: string, prompt: string): Promise<void> {
-  const client = await serveClient(server);
-  const events = await client.openEvents(threadId);
-  await client.runStart(threadId, prompt);
-  await foldTurn(events);
-  await events.return?.(undefined);
 }
 
 async function references(server: ServeUnderTest, threadId: string, query: string) {

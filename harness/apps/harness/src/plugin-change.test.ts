@@ -4,11 +4,10 @@
  * （被拒絕的變更也進紀錄）。
  */
 
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { createCliAgent } from './assembly-root.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
@@ -25,17 +24,12 @@ import { appendRaw, journalPathOf, writeJournalText } from './plugin-journal.fix
 import { foldJournal, readJournal } from './plugin-journal.js';
 import { PLUGIN_SNAPSHOT_FILE_NAME } from './plugin-snapshot.js';
 import type { ScriptedChatModel } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
-
-afterEach(() => {
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
+const temps = useTempDirs();
 
 function home(): { dir: string; env: NodeJS.ProcessEnv } {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-plugin-change-'));
-  chmodSync(dir, 0o700);
-  temporary.push(dir);
+  const dir = temps.tempDir('nexus-plugin-change-', { mode: 0o700 });
   return { dir, env: { [HARNESS_HOME_ENV]: dir } };
 }
 

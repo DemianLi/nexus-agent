@@ -1858,9 +1858,6 @@ export const MESSAGE_PROJECTION_EVENT_TYPES = [
   'compaction/truncate-args',
 ] as const satisfies readonly SessionEventType[];
 
-/** {@link MESSAGE_PROJECTION_EVENT_TYPES} 的成員。 */
-export type MessageProjectionEventType = (typeof MESSAGE_PROJECTION_EVENT_TYPES)[number];
-
 /**
  * 這個原型是不是某個 realm 的內建原型，而且 constructor 是引擎原生的那一支。照 dsh `hasIntrinsicConstructor`
  * （`packages/util/values/src/index.ts:17-29`，`687f282e`）：名字、`prototype` 互指、`Function.prototype.toString` 三樣都對才算，
@@ -2221,7 +2218,7 @@ export function materializeAppendBatch(events: readonly SessionEvent[]): readonl
  * 原地深凍一整張物件圖，回傳同一個值。照 dsh `deepFreeze`（`packages/util/values/src/index.ts:210-239`，`687f282e`）：
  * **迭代，不遞迴**（深巢狀不撞 `RangeError`）；`WeakSet` 去重；活的 `AbortSignal` 不凍。
  */
-function deepFreeze<T>(value: T): T {
+export function deepFreeze<T>(value: T): T {
   const seen = new WeakSet<object>();
   const pending: (
     | { readonly kind: 'visit'; readonly node: unknown }

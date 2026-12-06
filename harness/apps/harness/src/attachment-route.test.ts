@@ -19,7 +19,7 @@
  * **零憑證、零外部連線**：模型是腳本，儲存放 `/var/tmp`。
  */
 
-import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import type { BaseMessage } from '@langchain/core/messages';
@@ -28,7 +28,7 @@ import { COPY_SOURCE, SEARCH_ABORTED } from '@nexus/core';
 import type { AttachmentRef, SessionEvent } from '@nexus/core';
 import type { Event } from '@nexus/wire';
 import { GENERAL_PURPOSE_SUBAGENT } from 'deepagents';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
 import {
@@ -43,6 +43,9 @@ import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
 import { until } from './fixtures.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const event = (type: string, data: unknown): SessionEvent =>
   ({ type, seq: 0, time: 0, data }) as unknown as SessionEvent;
@@ -54,12 +57,8 @@ let home: string;
 let store: AttachmentStore;
 
 beforeEach(async () => {
-  home = await mkdtemp(join('/var/tmp', 'nexus-attachment-route-'));
+  home = temps.tempDir('nexus-attachment-route-', { base: '/var/tmp' });
   store = new AttachmentStore(attachmentsRootOf(home));
-});
-
-afterEach(async () => {
-  await rm(home, { recursive: true, force: true });
 });
 
 /** 存一份檔案，回日誌上的檔案參照與它在路由底下的路徑。 */

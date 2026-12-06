@@ -43,6 +43,7 @@ import { createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
 import { liveModelConfigSchema } from './settings/live-model.js';
 import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
+import { middlewareNames } from './fixtures.js';
 
 /** 一輪 prompt 裡的 system 訊息。 */
 function systemPrompt(messages: readonly BaseMessage[]): string {
@@ -50,32 +51,6 @@ function systemPrompt(messages: readonly BaseMessage[]): string {
     .filter((message) => message.getType() === 'system')
     .map((message) => message.text)
     .join('\n');
-}
-
-/**
- * 建好的 agent 身上那份 middleware stack 的名字。
- *
- * 這是唯一能分辨「取代」與「多加一個」的辦法——兩者在行為上都會讓我們的 middleware 生效，
- * 差別只在內建那個還在不在。找不到就直接失敗：這個 helper 靠的是基座的內部形狀，
- * 它紅了正是我們要知道的事。
- */
-function middlewareNames(agent: unknown): string[] {
-  const seen = new Set<unknown>();
-  const walk = (node: unknown, depth: number): string[] | null => {
-    if (depth > 5 || node == null || typeof node !== 'object' || seen.has(node)) return null;
-    seen.add(node);
-    for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
-      if (key === 'middleware' && Array.isArray(value)) {
-        return value.map((entry) => String((entry as { name?: string })?.name));
-      }
-      const found = walk(value, depth + 1);
-      if (found) return found;
-    }
-    return null;
-  };
-  const names = walk(agent, 0);
-  if (!names) throw new Error('找不到 agent 的 middleware stack——基座的內部形狀變了。');
-  return names;
 }
 
 /**
@@ -1167,26 +1142,6 @@ describe('關掉摘要是真的關掉', () => {
     expect(2 + CALLS).toBeGreaterThan(keep.value);
   }
 
-  it('root：壓力遠超基座的兜底門檻，也沒有摘要那次模型呼叫', async () => {
-    const model = new ScriptedChatModel({
-      turns: [...chunkRounds('收工。'), { content: '備料，摘要器動手才會用到。' }],
-    });
-    assertBaseWouldSummarize(model);
-    const { agent, dispose } = await createNexusAgent({
-      model,
-      plugins: [crew],
-      summarization: false,
-    });
-    try {
-      await agent.invoke(toAgentInvocation('去拿。'));
-    } finally {
-      await dispose();
-    }
-
-    expect(model.prompts).toHaveLength(2);
-    expect(summarizedWithHistory(model)).toBe(false);
-  });
-
   it.each(['writer', 'general-purpose'])(
     '委派給 %s：壓力只在 subagent 那側，也沒有摘要，委派照常',
     async (subagentType) => {
@@ -1235,15 +1190,21 @@ describe('關掉摘要是真的關掉', () => {
    * 這裡量的是**基座那顆有沒有回來**——`assertBaseWouldSummarize` 先證明這一坨真的會讓
    * 基座動手，然後「模型只被叫兩次」才有意義。少了前提，這條是假綠。
    */
-  it('條目 `disabled: true`：壓力遠超基座的兜底門檻，也沒有摘要那次模型呼叫', async () => {
+  it.each<[string, Pick<Parameters<typeof createNexusAgent>[0], 'plugins' | 'summarization'>]>([
+    [
+      'root：壓力遠超基座的兜底門檻，也沒有摘要那次模型呼叫',
+      { plugins: [crew], summarization: false },
+    ],
+    [
+      '條目 `disabled: true`：壓力遠超基座的兜底門檻，也沒有摘要那次模型呼叫',
+      { plugins: [crew, { plugin: summarizationPlugin, disabled: true }] },
+    ],
+  ])('%s', async (_title, how) => {
     const model = new ScriptedChatModel({
       turns: [...chunkRounds('收工。'), { content: '備料，摘要器動手才會用到。' }],
     });
     assertBaseWouldSummarize(model);
-    const { agent, dispose } = await createNexusAgent({
-      model,
-      plugins: [crew, { plugin: summarizationPlugin, disabled: true }],
-    });
+    const { agent, dispose } = await createNexusAgent({ model, ...how });
     try {
       await agent.invoke(toAgentInvocation('去拿。'));
     } finally {

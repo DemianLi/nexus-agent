@@ -14,8 +14,7 @@
  * **零憑證、零外部連線**：值是假的，server 是 stdio 子行程。
  */
 
-import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
@@ -39,6 +38,9 @@ import type { ScriptedTurn } from './scripted-model.js';
 import { scriptedPatchText } from './scripted-serve.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const FIXTURE_SERVER = fileURLToPath(
   new URL('../../../packages/nexus-plugin-mcp/src/fixture-server.ts', import.meta.url),
@@ -49,20 +51,15 @@ const FROM_FILE = 'zq7file-managed-0123456789';
 const FROM_ENV = 'zq7envr-process-0123456789';
 const NAME = 'NEXUS_TEST_MCP_PAT';
 
-const temporary: string[] = [];
 let running: RunningServe | undefined;
 afterEach(async () => {
   await running?.close();
   running = undefined;
   vi.unstubAllEnvs();
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 function scratch(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-mcp-credentials-'));
-  chmodSync(dir, 0o700);
-  temporary.push(dir);
-  return dir;
+  return temps.tempDir('nexus-mcp-credentials-', { mode: 0o700 });
 }
 
 function managedFile(home: string, value: string, mode = 0o600): void {

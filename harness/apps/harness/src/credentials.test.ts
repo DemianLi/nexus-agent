@@ -4,18 +4,9 @@
  * 全部用暫存資料夾與自己的 `target`／快照，**不碰 `process.env`、不碰真的 home**。
  */
 
-import {
-  chmodSync,
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  statSync,
-  utimesSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, mkdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   ambientCredentials,
@@ -25,6 +16,9 @@ import {
   parseCredentialsDocument,
 } from './credentials.js';
 import { loadLaunchEnv } from './launch-env.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const KEY = 'NVIDIA_API_KEY';
 /** 測試用的假秘密：訊息與日誌裡出現它就是洩漏。 */
@@ -36,16 +30,12 @@ let home: string;
 let file: string;
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), 'credentials-'));
+  root = temps.tempDir('credentials-');
   cwd = join(root, 'project');
   home = join(root, 'home');
   file = join(home, CREDENTIALS_FILE);
   mkdirSync(cwd);
   mkdirSync(home);
-});
-
-afterEach(() => {
-  rmSync(root, { recursive: true, force: true });
 });
 
 function managed(text: string, mode = 0o600): void {

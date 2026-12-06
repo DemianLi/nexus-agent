@@ -31,6 +31,10 @@ const NO_READS: Pick<SessionStore, 'list' | 'open'> = {
   open: () => Promise.reject(new Error('協調器不該唯讀打開')),
 };
 
+function storeOf(create: SessionStore['create']): SessionStore {
+  return { ...NO_READS, create, resume: () => Promise.reject(new Error('這一條不續接')) };
+}
+
 /** 記下每一次呼叫的假把手，`fail` 打開之後每一次 `append` 都拒絕。 */
 function fakeStored(): StoredSession & {
   readonly written: SessionEvent[];
@@ -211,14 +215,10 @@ describe('分叉的 root（#1580）', () => {
   }
 
   function storeInto(headers: StoredSessionHeader[], handle = fakeStored()): SessionStore {
-    return {
-      ...NO_READS,
-      create: (header) => {
-        headers.push(header);
-        return handle;
-      },
-      resume: () => Promise.reject(new Error('這一條不續接')),
-    };
+    return storeOf((header) => {
+      headers.push(header);
+      return handle;
+    });
   }
 
   it('給了 rootLineage：root 的 header 帶來源與 isSeeded，seed 從 0 整份寫出去', async () => {
@@ -293,11 +293,7 @@ describe('丟掉（#1580：還沒發佈的分叉子 thread 組裝失敗）', () 
         stored.closes += 1;
         return closing;
       };
-      const store: SessionStore = {
-        ...NO_READS,
-        create: () => stored,
-        resume: () => Promise.reject(new Error('這一條不續接')),
-      };
+      const store: SessionStore = storeOf(() => stored);
       const persistence = attachSessionPersistence(sessions, store, { windowMs: 5 });
       turn(sessions.root);
       const abandoning = persistence.abandon();
@@ -322,18 +318,12 @@ describe('接在註冊表上', () => {
     const sessions = new SessionRegistry('root-1');
     const headers: StoredSessionHeader[] = [];
     const handles: ReturnType<typeof fakeStored>[] = [];
-    const store: SessionStore = {
-      ...NO_READS,
-      create(header) {
-        headers.push(header);
-        const stored = fakeStored();
-        handles.push(stored);
-        return stored;
-      },
-      resume() {
-        return Promise.reject(new Error('這一條不續接'));
-      },
-    };
+    const store: SessionStore = storeOf((header) => {
+      headers.push(header);
+      const stored = fakeStored();
+      handles.push(stored);
+      return stored;
+    });
     const persistence = attachSessionPersistence(sessions, store, { cwd: '/w' });
     // **後來才出生的那一份也自動有**——subagent 的日誌是懶建的。
     const child = sessions.open({ kind: 'subagent', runId: 'r9' });
@@ -374,16 +364,10 @@ describe('接在註冊表上', () => {
     function headersFor(options: { readonly workspaceRoot?: string }) {
       const sessions = new SessionRegistry('root-w');
       const headers: StoredSessionHeader[] = [];
-      const store: SessionStore = {
-        ...NO_READS,
-        create(header) {
-          headers.push(header);
-          return fakeStored();
-        },
-        resume() {
-          return Promise.reject(new Error('這一條不續接'));
-        },
-      };
+      const store: SessionStore = storeOf((header) => {
+        headers.push(header);
+        return fakeStored();
+      });
       const persistence = attachSessionPersistence(sessions, store, { cwd: '/w', ...options });
       sessions.open({ kind: 'subagent', runId: 'r1' });
       return { headers, persistence };
@@ -416,16 +400,10 @@ describe('接在註冊表上', () => {
     function headersFor(options: Parameters<typeof attachSessionPersistence>[2]) {
       const sessions = new SessionRegistry('root-b');
       const headers: StoredSessionHeader[] = [];
-      const store: SessionStore = {
-        ...NO_READS,
-        create(header) {
-          headers.push(header);
-          return fakeStored();
-        },
-        resume() {
-          return Promise.reject(new Error('這一條不續接'));
-        },
-      };
+      const store: SessionStore = storeOf((header) => {
+        headers.push(header);
+        return fakeStored();
+      });
       const persistence = attachSessionPersistence(sessions, store, options);
       sessions.open({ kind: 'subagent', runId: 'r1' });
       return { headers, persistence };
@@ -475,15 +453,7 @@ describe('批次窗口一路轉發', () => {
   } {
     const sessions = new SessionRegistry('root-window');
     const stored = fakeStored();
-    const store: SessionStore = {
-      ...NO_READS,
-      create() {
-        return stored;
-      },
-      resume() {
-        return Promise.reject(new Error('這一條不續接'));
-      },
-    };
+    const store: SessionStore = storeOf(() => stored);
     const persistence = attachSessionPersistence(sessions, store, options);
     sessions.root.append('turn/start', { kind: 'message', text: '一' });
     return { stored, persistence };
@@ -518,16 +488,10 @@ describe('續接：只寫還沒存的後綴', () => {
     const sessions = new SessionRegistry('root-r', { rootSeed: earlier.events });
     const resumed = fakeStored();
     const created: string[] = [];
-    const store: SessionStore = {
-      ...NO_READS,
-      create(header) {
-        created.push(header.id);
-        return fakeStored();
-      },
-      resume() {
-        return Promise.reject(new Error('協調器不該自己去續接'));
-      },
-    };
+    const store: SessionStore = storeOf((header) => {
+      created.push(header.id);
+      return fakeStored();
+    });
     const persistence = attachSessionPersistence(sessions, store, {
       resumedRoot: { stored: resumed, storedCount: SessionLogOffset(earlier.length) },
     });
@@ -560,16 +524,10 @@ describe('續接：只寫還沒存的後綴', () => {
     earlier.append('turn/start', { kind: 'message', text: '一' });
     const sessions = new SessionRegistry('root-r', { rootSeed: earlier.events });
     const headers: StoredSessionHeader[] = [];
-    const store: SessionStore = {
-      ...NO_READS,
-      create(header) {
-        headers.push(header);
-        return fakeStored();
-      },
-      resume() {
-        return Promise.reject(new Error('協調器不該自己去續接'));
-      },
-    };
+    const store: SessionStore = storeOf((header) => {
+      headers.push(header);
+      return fakeStored();
+    });
     const persistence = attachSessionPersistence(sessions, store, {
       resumedRoot: { stored: fakeStored(), storedCount: SessionLogOffset(earlier.length) },
       workspaceRoot: '/今天的根',
@@ -612,11 +570,7 @@ describe('續接：只寫還沒存的後綴', () => {
       const stored = fakeStored();
       const persistence = attachSessionPersistence(
         sessions,
-        {
-          ...NO_READS,
-          create: () => fakeStored(),
-          resume: () => Promise.reject(new Error('不續接')),
-        },
+        storeOf(() => fakeStored()),
         {
           resumedRoot: { stored, storedCount: SessionLogOffset(seed.length) },
           ...(buildMetadata !== undefined && { buildMetadata }),
@@ -690,7 +644,7 @@ describe('續接：只寫還沒存的後綴', () => {
       const created = fakeStored();
       const persistence = attachSessionPersistence(
         sessions,
-        { ...NO_READS, create: () => created, resume: () => Promise.reject(new Error('不續接')) },
+        storeOf(() => created),
         { buildMetadata: metadata },
       );
       sessions.root.append('turn/start', { kind: 'message', text: '一' });
@@ -742,15 +696,11 @@ describe('註冊表上的排空者（#599）', () => {
   function assemble() {
     const sessions = new SessionRegistry('root-1');
     const handles = new Map<string, ReturnType<typeof fakeStored>>();
-    const store: SessionStore = {
-      ...NO_READS,
-      create(header) {
-        const stored = fakeStored();
-        handles.set(header.id, stored);
-        return stored;
-      },
-      resume: () => Promise.reject(new Error('這一條不續接')),
-    };
+    const store: SessionStore = storeOf((header) => {
+      const stored = fakeStored();
+      handles.set(header.id, stored);
+      return stored;
+    });
     // 窗口開到上限：這裡看得到的寫入只可能來自排空者。
     const persistence = attachSessionPersistence(sessions, store, {
       windowMs: MAX_PERSISTENCE_WINDOW_MS,
@@ -819,16 +769,10 @@ describe('子代理冷復活：執行期接回來的日誌往原檔續寫（#127
     const sessions = new SessionRegistry('root-r');
     const resumed = fakeStored();
     const created: string[] = [];
-    const store: SessionStore = {
-      ...NO_READS,
-      create(header) {
-        created.push(header.id);
-        return fakeStored();
-      },
-      resume() {
-        return Promise.reject(new Error('協調器不該自己去續接'));
-      },
-    };
+    const store: SessionStore = storeOf((header) => {
+      created.push(header.id);
+      return fakeStored();
+    });
     const persistence = attachSessionPersistence(sessions, store);
     const log = sessions.open(
       { kind: 'subagent', runId: 'bg-1' },
@@ -851,16 +795,10 @@ describe('子代理冷復活：執行期接回來的日誌往原檔續寫（#127
     earlier.append('turn/start', { kind: 'message', text: '重啟前' });
     const sessions = new SessionRegistry('root-r');
     const created: string[] = [];
-    const store: SessionStore = {
-      ...NO_READS,
-      create(header) {
-        created.push(header.id);
-        return fakeStored();
-      },
-      resume() {
-        return Promise.reject(new Error('協調器不該自己去續接'));
-      },
-    };
+    const store: SessionStore = storeOf((header) => {
+      created.push(header.id);
+      return fakeStored();
+    });
     const persistence = attachSessionPersistence(sessions, store);
     sessions.open(
       { kind: 'subagent', runId: 'bg-1' },
@@ -910,15 +848,11 @@ describe('一份失敗、其餘照收（#1511）', () => {
   function assemble(children: readonly string[]) {
     const sessions = new SessionRegistry('root-1');
     const handles = new Map<string, ReturnType<typeof richStored>>();
-    const store: SessionStore = {
-      ...NO_READS,
-      create(header) {
-        const stored = richStored();
-        handles.set(header.id, stored);
-        return stored;
-      },
-      resume: () => Promise.reject(new Error('這一條不續接')),
-    };
+    const store: SessionStore = storeOf((header) => {
+      const stored = richStored();
+      handles.set(header.id, stored);
+      return stored;
+    });
     const persistence = attachSessionPersistence(sessions, store, {
       windowMs: MAX_PERSISTENCE_WINDOW_MS,
       warn: () => {},
@@ -1055,16 +989,10 @@ describe('一份失敗、其餘照收（#1511）', () => {
 
 describe('rootHeader()（#1599：搜尋拿它跟盤上那份比）', () => {
   function recordingStore(headers: StoredSessionHeader[]): SessionStore {
-    return {
-      ...NO_READS,
-      create(header) {
-        headers.push(header);
-        return fakeStored();
-      },
-      resume() {
-        return Promise.reject(new Error('協調器不該自己去續接'));
-      },
-    };
+    return storeOf((header) => {
+      headers.push(header);
+      return fakeStored();
+    });
   }
 
   it('新建的 root：就是交給 store.create 的那一份；之後生的 subagent 不蓋掉它', async () => {
@@ -1113,17 +1041,11 @@ describe('rootHeader()（#1599：搜尋拿它跟盤上那份比）', () => {
 
 describe('flushPending()（#2689：搜尋前請活著的對話排空）', () => {
   function recordingStore(handles: Map<string, ReturnType<typeof fakeStored>>): SessionStore {
-    return {
-      ...NO_READS,
-      create(header) {
-        const stored = fakeStored();
-        handles.set(header.id, stored);
-        return stored;
-      },
-      resume() {
-        return Promise.reject(new Error('這一條不續接'));
-      },
-    };
+    return storeOf((header) => {
+      const stored = fakeStored();
+      handles.set(header.id, stored);
+      return stored;
+    });
   }
 
   it('有待寫事件的寫出去；沒有的連後端的 flush 都不叫（後端會替沒寫過的會話建空檔）', async () => {

@@ -17,9 +17,6 @@
  */
 
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
-import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MemorySaver } from '@langchain/langgraph';
@@ -32,13 +29,14 @@ import { loadLaunchEnv } from './launch-env.js';
 import { LIVE_API_KEY_ENV, createLiveModel } from './live-model.js';
 import { liveModelConfigSchema, streamRetryOptionsOf } from './settings/live-model.js';
 import { ThreadPump } from './thread-pump.js';
+import { fakeEndpoint } from './log-derived-history.fixture.js';
 
 const GOOD_KEY = 'nvapi-good-for-loopback-only';
 const RETRIES = 2;
 
 let root: string;
 let home: string;
-let server: Server;
+let upstream: Awaited<ReturnType<typeof fakeEndpoint>>;
 let requests: number;
 let baseUrl: string;
 
@@ -49,32 +47,18 @@ beforeEach(async () => {
   requests = 0;
   vi.stubEnv(LIVE_API_KEY_ENV, undefined as unknown as string);
   delete process.env[LIVE_API_KEY_ENV];
-  server = createServer((request, response) => {
-    requests += 1;
-    request.resume();
-    request.on('end', () => {
-      const chunk = (delta: Record<string, unknown>, reason: string | null): string =>
-        `data: ${JSON.stringify({
-          id: `chatcmpl-${String(requests)}`,
-          object: 'chat.completion.chunk',
-          created: 1_790_000_000,
-          model: 'fake',
-          choices: [{ index: 0, delta, finish_reason: reason }],
-        })}\n\n`;
-      response.writeHead(200, { 'content-type': 'text/event-stream' });
-      response.write(chunk({ role: 'assistant', content: '好' }, null));
-      response.write(chunk({}, 'stop'));
-      response.end('data: [DONE]\n\n');
-    });
-  });
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-  baseUrl = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/v1`;
+  upstream = await fakeEndpoint(
+    () => ({ content: '好' }),
+    true,
+    undefined,
+    () => void (requests += 1),
+  );
+  baseUrl = upstream.baseURL;
 });
 
 afterEach(async () => {
   vi.unstubAllEnvs();
-  server.closeAllConnections();
-  await new Promise<void>((done) => server.close(() => done()));
+  await upstream.close({ closeAllConnections: true });
   rmSync(root, { recursive: true, force: true });
 });
 

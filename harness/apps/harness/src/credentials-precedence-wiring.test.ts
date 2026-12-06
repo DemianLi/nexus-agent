@@ -14,11 +14,7 @@
  * **零憑證、零外部連線**：key 是假值，端點在 loopback。
  */
 
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
-import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -30,72 +26,35 @@ import { HARNESS_HOME_ENV } from './harness-home.js';
 import { LIVE_API_KEY_ENV } from './live-model.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+import { fakeEndpoint } from './log-derived-history.fixture.js';
+
+const temps = useTempDirs();
 
 /** 兩把假 key：前 6 個字元各自獨特，拿來斷言「來源那一行不帶值的任何片段」。 */
 const FROM_FILE = 'zq9file-managed-0123456789';
 const FROM_ENV = 'zq9envr-process-0123456789';
 
-const temporary: string[] = [];
 let upstream: { baseUrl: string; auth: string[]; close(): Promise<void> } | undefined;
 let running: RunningServe | undefined;
 
 async function endpoint() {
   const auth: string[] = [];
-  const server: Server = createServer((request, response) => {
-    auth.push(String(request.headers.authorization));
-    const chunks: Buffer[] = [];
-    request.on('data', (chunk: Buffer) => chunks.push(chunk));
-    request.on('end', () => {
-      const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { stream?: boolean };
-      const id = `chatcmpl-${String(auth.length)}`;
-      if (body.stream !== true) {
-        response.writeHead(200, { 'content-type': 'application/json' });
-        response.end(
-          JSON.stringify({
-            id,
-            object: 'chat.completion',
-            created: 0,
-            model: 'fake',
-            choices: [
-              { index: 0, message: { role: 'assistant', content: '好' }, finish_reason: 'stop' },
-            ],
-            usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-          }),
-        );
-        return;
-      }
-      const piece = (delta: Record<string, unknown>, reason: string | null): string =>
-        `data: ${JSON.stringify({
-          id,
-          object: 'chat.completion.chunk',
-          created: 0,
-          model: 'fake',
-          choices: [{ index: 0, delta, finish_reason: reason }],
-        })}\n\n`;
-      response.writeHead(200, { 'content-type': 'text/event-stream' });
-      response.write(piece({ role: 'assistant', content: '好' }, null));
-      response.write(piece({}, 'stop'));
-      response.end('data: [DONE]\n\n');
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address() as AddressInfo;
+  const upstream = await fakeEndpoint(
+    () => ({ content: '好' }),
+    false,
+    undefined,
+    (request) => void auth.push(String(request.headers.authorization)),
+  );
   return {
-    baseUrl: `http://127.0.0.1:${String(port)}/v1`,
+    baseUrl: upstream.baseURL,
     auth,
-    close: () =>
-      new Promise<void>((resolve) => {
-        server.closeAllConnections();
-        server.close(() => resolve());
-      }),
+    close: () => upstream.close({ closeAllConnections: true }),
   };
 }
 
 function scratch(prefix: string): string {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
-  chmodSync(dir, 0o700);
-  temporary.push(dir);
-  return dir;
+  return temps.tempDir(prefix, { mode: 0o700 });
 }
 
 /** 一個 home、一個專案資料夾、一份指到假端點的 patch（標題模型關掉，免得多一個帶同一把 key 的請求）。 */
@@ -156,7 +115,6 @@ afterEach(async () => {
   upstream = undefined;
   vi.unstubAllEnvs();
   delete process.env[LIVE_API_KEY_ENV];
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 describe('serve（Web profile）：受管檔最優先', () => {

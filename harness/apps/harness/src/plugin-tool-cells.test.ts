@@ -8,10 +8,6 @@
  * 數每一格對每一次呼叫各被叫了幾次。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
 import { HumanMessage, ToolMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
 import { SessionRegistry, toolCallStepOf, withToolCallStep, wrapToolCallWith } from '@nexus/core';
@@ -19,13 +15,16 @@ import type { PluginEntry, ToolCallStep } from '@nexus/core';
 import { SANDBOX_MODE_SERVICE, SANDBOX_POLICY_SERVICE } from '@nexus/fs';
 import type { SandboxModeService, SandboxPolicyService } from '@nexus/fs';
 import { createWorkspaceChanges } from '../../../packages/nexus-plugin-workspace-changes/test/workspace-changes-shell.test.helper.js';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createCliAgent } from './assembly-root.js';
 import { BACKGROUND_DELEGATION_MIDDLEWARE_NAME } from './background-delegation.js';
 import { shippedPlugins, withScriptedModel } from './fixtures.js';
 import { createHostToolsSlot, HOST_TOOLS_MIDDLEWARE_NAME, hostToolsEntry } from './host-tools.js';
 import { ScriptedChatModel } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const shipped = await shippedPlugins();
 
@@ -144,10 +143,7 @@ function flipAfterDelegating(flipped: string[], names: Map<string, string>): Plu
 
 let workspace: string;
 beforeEach(async () => {
-  workspace = await mkdtemp(join(tmpdir(), 'nexus-plugin-tool-cells-'));
-});
-afterEach(async () => {
-  await rm(workspace, { recursive: true, force: true });
+  workspace = temps.tempDir('nexus-plugin-tool-cells-');
 });
 
 /**

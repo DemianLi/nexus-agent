@@ -5,26 +5,24 @@
  * 假 rg 是一支 `cat` 指定內容的腳本，stdout 一字不差由測試決定。
  */
 
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { SEARCH_FAILED } from '@nexus/core';
 
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import type { GrepPathsResult } from './contained-backend.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 let base: string;
 let root: string;
 
 beforeEach(async () => {
-  base = await mkdtemp(join(tmpdir(), 'nexus-rg-json-'));
+  base = temps.tempDir('nexus-rg-json-');
   root = join(base, 'ws');
   await mkdir(root);
-});
-
-afterEach(async () => {
-  await rm(base, { recursive: true, force: true });
 });
 
 /** 從工作區根搜，交出 `errorCode`（`grep` 只留 `error`）。 */

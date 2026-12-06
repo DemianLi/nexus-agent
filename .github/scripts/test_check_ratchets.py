@@ -64,6 +64,33 @@ class MeasureTest(unittest.TestCase):
             })
             self.assertEqual(measure(root, files)['dsh'], {})
 
+    def test_counts_files_importing_cordis_under_harness_once_each(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            files = write(root, {
+                'harness/apps/harness/src/a.ts': (
+                    "import type { Context } from '@nexus/cordis';\n"
+                    "import Loader from '@nexus/cordis-plugin-loader';\n"
+                ),
+                'harness/apps/harness/src/b.ts': "export {\n  Context,\n} from '@nexus/cordis';\n",
+                'harness/apps/harness/src/c.ts': "const m = await import('@nexus/cordis/src/x');\n",
+                'harness/packages/nexus-core/src/d.ts': "declare module '@nexus/cordis' {}\n",
+                'harness/packages/nexus-core/src/e.ts': "import '@nexus/cordis-plugin-include';\n",
+                'harness/packages/nexus-core/src/f.mjs': "const c = require('@nexus/cordis');\n",
+                'harness/apps/harness/src/g.test.ts': "import { Context } from '@nexus/cordis';\n",
+                'harness/apps/harness/src/h.fixture.ts': "import { Context } from '@nexus/cordis';\n",
+                'harness/apps/harness/src/i.ts': (
+                    " * import { Context } from '@nexus/cordis';\n"
+                    "// from '@nexus/cordis'\n"
+                    "const name = '@nexus/cordis';\n"
+                    "import x from '@nexus/cordisx';\n"
+                ),
+                'harness/vendor/loader/src/j.ts': "import { Context } from '@nexus/cordis';\n",
+                '.github/scripts/k.mjs': "import { Context } from '@nexus/cordis';\n",
+                'harness/apps/harness/src/l.sh': "echo from '@nexus/cordis'\n",
+            })
+            self.assertEqual(measure(root, files)['cordis'], {'apps/harness': 3, 'packages/nexus-core': 3})
+
     def test_counts_narrative_only_in_comments(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
@@ -209,6 +236,37 @@ class RepoTest(unittest.TestCase):
         self.tmp.cleanup()
 
 
+class LaterRuleTest(RepoTest):
+    def test_base_without_the_rule_is_not_compared(self) -> None:
+        rev = commit(self.root, {baseline_path('apps/web'): entry(3), SCRIPT: "RULES = ('dsh', 'narrative')\n"})
+        base = baseline_at(self.root, rev)
+        self.assertNotIn('cordis', base)
+        self.assertEqual(compare({'cordis': {'apps/web': 2}}, {'cordis': {'apps/web': 2}}, base), [])
+
+    def test_base_with_the_rule_blocks_a_raise(self) -> None:
+        rev = commit(self.root, {
+            baseline_path('apps/web'): json.dumps({'dsh': 0, 'narrative': 0, 'cordis': 1}),
+            SCRIPT: "RULES = ('dsh', 'narrative', 'cordis')\n",
+        })
+        base = baseline_at(self.root, rev)
+        self.assertEqual(base['cordis'], {'apps/web': 1})
+        errors = compare({'cordis': {'apps/web': 2}}, {'cordis': {'apps/web': 2}}, base)
+        self.assertEqual(len(errors), 1)
+        self.assertIn('調高到 2', errors[0])
+
+    def test_base_with_the_rule_and_no_entries_counts_as_zero(self) -> None:
+        rev = commit(self.root, {baseline_path('apps/web'): entry(3), SCRIPT: "RULES = ('cordis',)\n"})
+        errors = compare({'cordis': {'apps/web': 1}}, {'cordis': {'apps/web': 1}}, baseline_at(self.root, rev))
+        self.assertEqual(len(errors), 1)
+
+    def test_zero_is_left_out_of_the_written_file(self) -> None:
+        write_baseline(self.root, {'dsh': {'apps/web': 1}, 'narrative': {}, 'cordis': {}})
+        self.assertEqual(
+            json.loads((self.root / baseline_path('apps/web')).read_text(encoding='utf-8')),
+            {'dsh': 1, 'narrative': 0},
+        )
+
+
 class BaselineFilesTest(unittest.TestCase):
     def test_path_and_key_round_trip(self) -> None:
         for key, path in {
@@ -246,7 +304,7 @@ class BaselineFilesTest(unittest.TestCase):
             assemble({f'{BASELINE_DIR}/apps__web.json': entry(1), f'{BASELINE_DIR}/z/apps__web.json': entry(2)})
 
     def test_broken_file_is_an_error(self) -> None:
-        for text in ('{', '[]', '{"dsh": 1}', '{"dsh": -1, "narrative": 0}', '{"dsh": true, "narrative": 0}'):
+        for text in ('{', '[]', '{"dsh": 1}', '{"dsh": -1, "narrative": 0}', '{"dsh": true, "narrative": 0}', '{"dsh": 0, "narrative": 0, "other": 1}'):
             with tempfile.TemporaryDirectory() as d:
                 root = Path(d)
                 write(root, {baseline_path('apps/web'): text})

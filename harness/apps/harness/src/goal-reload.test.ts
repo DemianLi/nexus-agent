@@ -12,10 +12,6 @@
  * **零憑證、零外部連線**：模型是 `ScriptedChatModel`。
  */
 
-import { chmodSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
 import { SessionRegistry } from '@nexus/core';
 import type { SessionLog } from '@nexus/core';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -30,19 +26,18 @@ import { loadDefaultPlugins } from './plugin-config.js';
 import type { LoadedPluginConfig } from './plugin-config.js';
 import { seedHomePatch } from './plugin-journal.fixture.js';
 import type { ScriptedTurn } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
+const temps = useTempDirs();
+
 const roots: CordisRoot[] = [];
 
 afterEach(async () => {
   for (const root of roots.splice(0)) await root.dispose().catch(() => {});
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 function home(): { readonly env: NodeJS.ProcessEnv; readonly dir: string } {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-goal-reload-'));
-  chmodSync(dir, 0o700);
-  temporary.push(dir);
+  const dir = temps.tempDir('nexus-goal-reload-', { mode: 0o700 });
   return { env: { [HARNESS_HOME_ENV]: dir }, dir };
 }
 

@@ -57,15 +57,6 @@ export type ApprovalPolicyValue = (typeof APPROVAL_POLICIES)[number];
 /** 沒有人設定過時的政策：去問。 */
 export const DEFAULT_APPROVAL_POLICY: ApprovalPolicyValue = 'ask';
 
-/**
- * 認得的政策值嗎。
- * @param value - 任意值（日誌讀回來的、命令列給的都沒有型別保證）。
- * @returns 是 {@link APPROVAL_POLICIES} 之一。
- */
-export function isApprovalPolicy(value: unknown): value is ApprovalPolicyValue {
-  return typeof value === 'string' && (APPROVAL_POLICIES as readonly string[]).includes(value);
-}
-
 /** 閘門與升級工具每次要問人之前問一次的來源。 */
 export type ApprovalPolicySource = () => ApprovalPolicyValue;
 

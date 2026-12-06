@@ -12,7 +12,6 @@ import {
   APPROVAL_POLICY_SERVICE,
   ApprovalPolicyController,
   approvalPolicyOnResume,
-  isApprovalPolicy,
   recordedApprovalPolicy,
 } from './approval-policy.js';
 import type { PluginRegistry } from './registry.js';
@@ -223,16 +222,6 @@ describe('approvalPolicyOnResume', () => {
     expect(approvalPolicyOnResume(log.events)).toBe('ask');
     log.append('approval/policy', { policy: 'never' });
     expect(approvalPolicyOnResume(log.events)).toBe('never');
-  });
-});
-
-describe('isApprovalPolicy', () => {
-  it('只認 ask 與 never（日誌讀回來、命令給的都沒有型別保證）', () => {
-    expect(isApprovalPolicy('ask')).toBe(true);
-    expect(isApprovalPolicy('never')).toBe(true);
-    for (const bad of ['auto', 'ASK', '', undefined, null, 1]) {
-      expect(isApprovalPolicy(bad)).toBe(false);
-    }
   });
 });
 

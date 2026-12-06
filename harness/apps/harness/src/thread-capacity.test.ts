@@ -12,31 +12,13 @@
 import { createWireClient, historyPath, THREAD_AT_CAPACITY, THREADS_PATH } from '@nexus/wire';
 import { describe, expect, it } from 'vitest';
 
-import { createNexusAgent } from './agent-factory.js';
-import { emptyCommandPoint, foldTurn, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
-import { PrunedMemorySaver } from './pruned-memory-saver.js';
-import { ScriptedChatModel } from './scripted-model.js';
-import { composeAttachSessions } from './session-attach.js';
+import { foldTurn, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
+import { realAgent } from './thread-agent.fixture.js';
 import { createWireHandler } from './wire-handler.js';
-import type { ThreadAgent, WireHandlerOptions } from './wire-handler.js';
+import type { WireHandlerOptions } from './wire-handler.js';
 
 const BASE = 'http://capacity.test';
 const JSON_HEADERS = { 'content-type': 'application/json' };
-
-/** 一條 thread 的 agent：真的最小 agent，說一句「好」就收。 */
-async function realAgent(): Promise<ThreadAgent> {
-  const built = await createNexusAgent({
-    model: new ScriptedChatModel({ turns: [{ content: '好' }] }),
-    checkpointer: new PrunedMemorySaver(),
-    plugins: [],
-  });
-  return {
-    agent: built.agent,
-    commands: emptyCommandPoint(),
-    attachSessions: composeAttachSessions(built),
-    dispose: built.dispose,
-  };
-}
 
 /** 可以手動放行或讓它失敗的一道閘。 */
 interface Gate {

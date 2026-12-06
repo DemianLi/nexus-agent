@@ -46,8 +46,7 @@
  * 管不住，而且假裝管得住比不管更糟。**不要把這條絆索讀成「所有組裝都覆蓋到了」。**
  */
 
-import { access, mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { access } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MemorySaver } from '@langchain/langgraph';
@@ -57,7 +56,7 @@ import { toLangChainTool } from '@nexus/tool-adapter';
 import { SUBMIT_RECORD_TOOL_NAME } from '@nexus/plugin-submit-record';
 import { createSubmitRecordPlugin } from './submit-record.fixture.js';
 import { mcpRows, stdioConnection } from './mcp-rows.fixture.js';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
@@ -69,6 +68,9 @@ import {
   shippedPluginsWithOptionalRows,
   withSystemPromptVariables,
 } from './fixtures.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 /* -------------------------------------------------------------------------- */
 /* 第一層：預設組裝裡的核准 gate 是誰掛的                                        */
@@ -202,12 +204,6 @@ function submitScript(): ScriptedChatModel {
   });
 }
 
-const roots: string[] = [];
-
-afterEach(async () => {
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
-});
-
 /**
  * 跑一輪真組裝，回傳這兩個量湊成的一行。
  *
@@ -225,8 +221,7 @@ async function measure(
   plugins: () => readonly PluginEntry[] | Promise<readonly PluginEntry[]>,
   threadId: string,
 ): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), 'nexus-gate-order-'));
-  roots.push(root);
+  const root = temps.tempDir('nexus-gate-order-');
   const backend = new ContainedFilesystemBackend({ rootDir: root, mode: 'workspace-write' });
   const { agent, dispose } = await createNexusAgent({
     model: submitScript(),

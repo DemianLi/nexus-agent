@@ -1,4 +1,3 @@
-import { createCommandsProvider } from '@nexus/commands/provider';
 import { SessionLog } from '@nexus/core';
 import type { LoggedMessage } from '@nexus/core';
 import { Context } from '@nexus/cordis';
@@ -7,9 +6,9 @@ import { FeedbackDurabilityUnavailableError, feedbackToken } from '@nexus/feedba
 import type { FeedbackService } from '@nexus/feedback';
 import * as feedback from '@nexus/plugin-feedback';
 import { FEEDBACK_USAGE } from '@nexus/plugin-feedback';
-import { createSessionDurabilityProvider } from '@nexus/session/provider';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { createCommandsProvider, createSessionDurabilityProvider } from './cordis-registries.js';
 import { adaptV2Module } from './v2-adapter.js';
 
 const adapted = adaptV2Module(feedback);

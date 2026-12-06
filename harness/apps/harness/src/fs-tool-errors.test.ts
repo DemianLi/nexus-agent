@@ -12,8 +12,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { chmod, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ToolMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
@@ -22,13 +21,16 @@ import { SessionRegistry } from '@nexus/core';
 import type { SessionEvent } from '@nexus/core';
 import type { SandboxMode } from '@nexus/core';
 import { createFilesystemMiddleware } from 'deepagents';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
 import { TextOnlyStateBackend } from './binary-read.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 /** 一份日誌上每一顆 `tool/result` 的內容，依序。 */
 function resultsOf(events: readonly SessionEvent[]): unknown[] {
@@ -50,11 +52,7 @@ describe('檔案工具的失敗在日誌上記成錯誤', () => {
   let root: string;
 
   beforeEach(async () => {
-    root = await mkdtemp(join(tmpdir(), 'nexus-fs-tool-errors-'));
-  });
-
-  afterEach(async () => {
-    await rm(root, { recursive: true, force: true });
+    root = temps.tempDir('nexus-fs-tool-errors-');
   });
 
   /** 在某一格模式下依序跑幾顆呼叫，回 root 那份日誌的 `tool/result` 與模型拿到的工具訊息。 */

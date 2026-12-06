@@ -16,8 +16,7 @@
  * **零憑證、零外部連線**：模型是腳本，工作區沒有給。
  */
 
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { ASK_USER_QUESTION_TOOL_NAME, noAnswererMessage } from '@nexus/plugin-ask-user';
@@ -30,6 +29,9 @@ import { serveClient, foldTurn, silentIo } from './fixtures.js';
 import { scriptedPatchText, startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
 import type { ScriptedTurn } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const QUESTIONS = [
   { id: 'day', question: '哪一天？', options: [{ label: '週一' }, { label: '週二' }] },
@@ -43,19 +45,16 @@ const ASK: readonly ScriptedTurn[] = [
   { content: '收工。' },
 ];
 
-const dirs: string[] = [];
 let serve: ScriptedServe | undefined;
 
 afterEach(async () => {
   await serve?.close();
   serve = undefined;
-  await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
 describe('ask_user_question 的答題管道，在產品組裝上', () => {
   it('CLI（關掉人工核准）：工具當下拒絕，結果文字含 policy-never 那一句', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'nexus-ask-user-cli-'));
-    dirs.push(dir);
+    const dir = temps.tempDir('nexus-ask-user-cli-');
     const patch = join(dir, 'scripted.patch.yml');
     await writeFile(patch, scriptedPatchText(ASK), 'utf8');
     const lines: string[] = [];

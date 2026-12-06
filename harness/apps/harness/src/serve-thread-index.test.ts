@@ -12,7 +12,7 @@ import { emptyConversation, reduceAll } from '@nexus/wire';
 import type { WireClient } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { foldTurn, serveClient } from './fixtures.js';
+import { serveClient } from './fixtures.js';
 import { openJsonlSessionStore, projectKey } from './jsonl-session-store.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { startScriptedServe } from './scripted-serve.js';
@@ -20,6 +20,7 @@ import type { ScriptedServe } from './scripted-serve.js';
 import { listStoredThreads } from './session-list.js';
 import { threadTitleConfigSchema } from './settings/thread-title.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
+import { sayAndFold as say } from './serve-under-test.fixture.js';
 
 const opened: ScriptedServe[] = [];
 const { tempDir } = useTempDirs();
@@ -33,13 +34,6 @@ const TURNS: readonly ScriptedTurn[] = [
   { content: '回二' },
   { content: '回三' },
 ];
-
-async function say(client: WireClient, threadId: string, text: string): Promise<void> {
-  const events = await client.openEvents(threadId);
-  expect((await client.runStart(threadId, text)).type).toBe('success');
-  await foldTurn(events);
-  await events.return?.(undefined);
-}
 
 describe('會話列表索引接在 serve 上', () => {
   it('每一種改動之後立刻列，都跟冷讀磁碟一樣', async () => {

@@ -33,8 +33,7 @@
  */
 
 import { PassThrough } from 'node:stream';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { BaseMessage, ToolMessage } from '@langchain/core/messages';
 import { Command } from '@langchain/langgraph';
@@ -73,7 +72,7 @@ import {
 } from '@nexus/plugin-plan-mode';
 import { createEchoPlugin, ECHO_TOOL_NAME } from './echo.fixture.js';
 import { createMemoryPlugin } from '@nexus/plugin-memory';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createNexusAgent, HEADLESS_APPROVALS } from './agent-factory.js';
 import { createCliAgent, THREAD_ID } from './assembly-root.js';
 import { restoreConversation } from './conversation-restore.js';
@@ -89,6 +88,9 @@ import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const shipped = withoutTimeContext(await shippedPlugins());
 
@@ -113,15 +115,8 @@ async function withPlanMode(config?: {
   ];
 }
 
-/** 暫存的 workspace，測完收掉。 */
-const roots: string[] = [];
-afterEach(async () => {
-  await Promise.all(roots.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
-});
 async function tmpRoot(prefix: string): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), prefix));
-  roots.push(dir);
-  return dir;
+  return temps.tempDir(prefix);
 }
 
 interface AssembleOptions {

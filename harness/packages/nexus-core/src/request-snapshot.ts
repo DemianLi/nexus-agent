@@ -140,6 +140,7 @@ import type { BaseMessage } from '@langchain/core/messages';
 import { RunnableBinding } from '@langchain/core/runnables';
 import { createMiddleware } from 'langchain';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { isRecord } from './attachment-ref.js';
 import { noteSentRequest } from './last-sent-request.js';
 import { bindRequestModel, previewCallParams } from './model-bind.js';
 import { withModelCallStep } from './model-call-step.js';
@@ -213,9 +214,6 @@ const NOT_EXTRA = new Set([
   'stream',
   'stream_options',
 ]);
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /**
  * 工具 `parameters` 與 `config.extra` 的值在 `request/header` 事件裡前面還有幾層：`data`（第 1 層）→ `header`（2）→

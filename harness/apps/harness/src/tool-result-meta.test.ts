@@ -22,6 +22,7 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
+import { textOf } from './fixtures.js';
 
 interface Call {
   readonly name: string;
@@ -39,15 +40,6 @@ interface Logged {
 /** `n` 行的檔，第 i 行（1 起算）是 `line i`，結尾有換行。 */
 function numbered(n: number): string {
   return `${Array.from({ length: n }, (_, i) => `line ${i + 1}`).join('\n')}\n`;
-}
-
-/** 工具訊息的文字：基座回的可能是字串，也可能是文字塊陣列。 */
-function textOf(message: ToolMessage | undefined): string {
-  const content = message?.content;
-  if (typeof content === 'string') return content;
-  return (content ?? [])
-    .map((block) => ((block as { text?: unknown }).text as string | undefined) ?? '')
-    .join('');
 }
 
 /** 擋掉一條跟這組測試無關的路徑：只為了讓組裝裡有一條 `permissions` 規則。 */

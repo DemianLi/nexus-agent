@@ -13,20 +13,24 @@ import { readdir, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import type { SessionEvent } from '@nexus/core';
-import { emptyConversation, reduceAll } from '@nexus/wire';
-import type { WireClient } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { foldTurn, serveClient } from './fixtures.js';
+import { serveClient } from './fixtures.js';
 import { HARNESS_HOME_DIR_NAME } from './harness-home.js';
-import { openJsonlSessionStore, projectKey } from './jsonl-session-store.js';
+import { projectKey } from './jsonl-session-store.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
 import { TOOL_RESULT_STASH_DIR_NAME } from './settings/tool-result-stash.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 import { stashSessionDirName } from './tool-result-stash.js';
+import {
+  sayAndFold as say,
+  forkOk,
+  firstTailId,
+  readResults,
+  mentionOf,
+} from './serve-under-test.fixture.js';
 
 const opened: ScriptedServe[] = [];
 const { tempDir } = useTempDirs();
@@ -44,51 +48,6 @@ async function start(turns: readonly ScriptedTurn[], root: string): Promise<Scri
 async function stop(serve: ScriptedServe): Promise<void> {
   opened.splice(opened.indexOf(serve), 1);
   await serve.close();
-}
-
-async function say(client: WireClient, threadId: string, text: string): Promise<void> {
-  const events = await client.openEvents(threadId);
-  expect((await client.runStart(threadId, text)).type).toBe('success');
-  await foldTurn(events);
-  await events.return?.(undefined);
-}
-
-async function mentionOf(client: WireClient, threadId: string, target: string): Promise<string> {
-  const outcome = await client.sessionReferences(threadId, '');
-  if (outcome.kind !== 'ok' || !outcome.result.available) throw new Error('列不出會話');
-  const candidate = outcome.result.candidates.find(({ sessionId }) => sessionId === target);
-  if (candidate === undefined) throw new Error(`候選裡沒有 ${target}`);
-  return candidate.mention;
-}
-
-async function firstTailId(client: WireClient, threadId: string): Promise<string> {
-  const page = await client.threadHistory(threadId);
-  if (page.kind !== 'ok') throw new Error(`歷史拿不到：${page.message}`);
-  const tail = reduceAll(emptyConversation(), page.result.events).entries.find(
-    (entry) => entry.kind === 'ai' && entry.turnTail === true && entry.messageId !== undefined,
-  );
-  if (tail?.kind !== 'ai' || tail.messageId === undefined) throw new Error('沒有收尾的回覆');
-  return tail.messageId;
-}
-
-async function forkOk(client: WireClient, threadId: string, messageId: string): Promise<string> {
-  const outcome = await client.threadFork(threadId, messageId);
-  if (outcome.kind !== 'ok' || !outcome.result.ok) {
-    throw new Error(`分叉失敗：${JSON.stringify(outcome)}`);
-  }
-  return outcome.result.value.threadId;
-}
-
-/** 這條 thread 日誌裡 `read_file` 的結果（文字與成敗）。 */
-async function readResults(directory: string, threadId: string) {
-  const events: readonly SessionEvent[] = await (
-    await openJsonlSessionStore({ directory }).open(threadId, 'read')
-  ).read();
-  return events.flatMap((event) =>
-    event.type === 'tool/result' && JSON.stringify(event.data).includes('read_file')
-      ? [{ isError: event.data.isError, text: JSON.stringify(event.data.message) }]
-      : [],
-  );
 }
 
 describe('分叉的子 thread 讀繼承來的外溢檔（驗收 7）', () => {

@@ -29,7 +29,7 @@
  */
 
 import { readingEvent } from './event-read-error.js';
-import { nexusContent, nexusToolCalls } from './nexus-message.js';
+import { nexusContent, nexusToolCalls, replaceEach } from './nexus-message.js';
 import type { MessageContent, NexusMessage, NexusToolCall } from './nexus-message.js';
 import type { SessionEvent } from './session-log.js';
 
@@ -170,11 +170,5 @@ export function truncateLoggedMessages(
   recorded: RecordedArgTruncations,
 ): readonly NexusMessage[] {
   if (recorded.size === 0) return messages;
-  let changed = false;
-  const next = messages.map((message) => {
-    const replaced = truncateLoggedMessage(message, recorded);
-    if (replaced !== message) changed = true;
-    return replaced;
-  });
-  return changed ? next : messages;
+  return replaceEach(messages, (message) => truncateLoggedMessage(message, recorded));
 }

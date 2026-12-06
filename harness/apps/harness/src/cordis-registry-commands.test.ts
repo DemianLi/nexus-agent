@@ -6,10 +6,10 @@ import { SessionLog } from '@nexus/core';
 import { injectOf, need, service } from '@nexus/sdk';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { createCommandExecutor } from './executor.js';
-import { commandsToken } from './index.js';
-import type { CommandDefinition, CommandRegistry } from './index.js';
-import { createCommandsProvider } from './provider.js';
+import { createCommandExecutor } from '@nexus/commands/executor';
+import { commandsToken } from '@nexus/commands';
+import type { CommandDefinition, CommandRegistry } from '@nexus/commands';
+import { createCommandsProvider } from './cordis-registries.js';
 
 const define = (name: string, description = `命令 ${name}`): CommandDefinition => ({
   name,

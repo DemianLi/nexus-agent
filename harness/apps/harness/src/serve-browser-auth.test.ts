@@ -8,7 +8,6 @@
  */
 
 import { request as httpRequest } from 'node:http';
-import { connect } from 'node:net';
 import { chmod, mkdir, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -17,7 +16,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { BROWSER_SESSION_SECRET_FILE } from './browser-session-secret.js';
 import { listenHttp } from './fake-openai.testkit.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
-import { bodyLog } from './fixtures.js';
+import { bodyLog, rawRequest } from './fixtures.js';
 import { PROCESS_MODEL_UNDER_TEST, startServeUnderTest } from './serve-under-test.fixture.js';
 import type { ServeUnderTest } from './serve-under-test.fixture.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
@@ -104,19 +103,6 @@ async function exchange(
   expect(response.headers.get('location')).toBe('./');
   const setCookie = response.headers.get('set-cookie') ?? '';
   return { cookie: setCookie.split(';', 1)[0]!, setCookie };
-}
-
-function rawRequest(port: number, text: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const socket = connect(port, '127.0.0.1', () => socket.write(text));
-    let data = '';
-    socket.setEncoding('utf8');
-    socket.on('data', (chunk: string) => {
-      data += chunk;
-    });
-    socket.on('end', () => resolve(data));
-    socket.on('error', reject);
-  });
 }
 
 const JSON_HEADERS = { 'content-type': 'application/json' };

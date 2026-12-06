@@ -1,9 +1,9 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import {
   RECORD_APPROVALS_ARG,
@@ -23,16 +23,12 @@ import {
 } from './process-launcher.js';
 import { KERNEL_TREE_FILE, kernelTreeDocument } from './kernel-tree.js';
 import { PROCESS_MODEL_ENTRY_NAME } from './settings/process-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const dirs: string[] = [];
-
-afterEach(async () => {
-  for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
-});
+const temps = useTempDirs();
 
 async function patchFile(content: string): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), 'process-launcher-'));
-  dirs.push(dir);
+  const dir = temps.tempDir('process-launcher-');
   const path = join(dir, 'patch.yml');
   await writeFile(path, content);
   return path;
@@ -381,8 +377,7 @@ describe('宿主', () => {
   });
 
   it('launchProcessModel：監督行程旁邊沒有 nexus-host 就拒起，不換成監督行程', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'process-launcher-host-'));
-    dirs.push(dir);
+    const dir = temps.tempDir('process-launcher-host-');
     const supervisor = join(dir, 'nexus-supervisor');
     await writeFile(supervisor, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     const patch = await patchFile(
@@ -408,8 +403,7 @@ describe('宿主', () => {
     /** home 底下要建成目錄的名字。 */
     readonly homeDirs?: readonly string[];
   }): Promise<{ home: string; env: NodeJS.ProcessEnv; thrown: unknown }> {
-    const dir = await mkdtemp(join(tmpdir(), 'process-launcher-plugins-'));
-    dirs.push(dir);
+    const dir = temps.tempDir('process-launcher-plugins-');
     // 專案那層 .env 所在的目錄：指到臨時目錄，不吃跑測試的資料夾，免得本機有 .env 莫名紅。
     const cwd = join(dir, 'project');
     await mkdir(cwd);
@@ -722,8 +716,7 @@ describe('組合行程開關（#3419）', () => {
     sessionLogRoot?: () => string | undefined,
     agentLoop?: 'native' | 'langgraph',
   ): Promise<string[] | Error> {
-    const dir = await mkdtemp(join(tmpdir(), 'process-launcher-composition-'));
-    dirs.push(dir);
+    const dir = temps.tempDir('process-launcher-composition-');
     launchDir = dir;
     const supervisor = join(dir, 'nexus-supervisor');
     await writeFile(supervisor, '#!/bin/sh\nexit 0\n', { mode: 0o755 });

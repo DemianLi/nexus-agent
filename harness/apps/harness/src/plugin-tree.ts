@@ -13,7 +13,7 @@
  * | `session-lookup` | 行程級的會話查找（`@nexus/session/provider`，#1463），契約服務，一列；**宿主給挑法**（行程裡每一條活著的 thread 綁上的註冊表，`thread-sessions.ts`），不是插件登記進來的 |
  * | `fs` | 行程級的 fs 查找（`@nexus/fs/provider`，#1466），契約服務，一列；**宿主給挑法**（同一張登記表、同一支 `pickBoundForCall`，每一筆登記同時帶這條 thread 的 fs 把手），不是插件登記進來的 |
  * | `pre-step` | 行程級的 `agent/pre-step` 登記處（`@nexus/agent-loop/provider`，#1474），契約服務，一列；插件登記 listener，**宿主**把登記者是某一列的那幾位建成 middleware 折進每條 thread（`pre-step-middleware.ts`） |
- * | `session-durability` | 行程級的落盤確認（`@nexus/session/provider`，#1606），契約服務，一列；**只在清單掛著落盤時才有**（{@link TreeInput.durable}），做法由宿主給（這棵樹的註冊表登記＋{@link PluginTree.bindDurableStore} 交進來的 store） |
+ * | `session-durability` | 行程級的落盤確認（`cordis-registries.ts`，#1606），契約服務，一列；**只在清單掛著落盤時才有**（{@link TreeInput.durable}），做法由宿主給（這棵樹的註冊表登記＋{@link PluginTree.bindDurableStore} 交進來的 store） |
  * | `include` | vendor 的 Include：讀出貨的 `cordis.yml`，疊上 patch，把樹掛起來 |
  * | `include:<id>` | Include 底下的列，模組有 `manifest` 匯出的才上樹 |
  *
@@ -61,12 +61,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
 import type { StructuredToolInterface } from '@langchain/core/tools';
-import { createAgentLoopProvider } from '@nexus/agent-loop/provider';
-import type { AgentLoopProviderHandle } from '@nexus/agent-loop/provider';
 import type { ApprovalChannel } from '@nexus/approval-channel';
-import { createApprovalChannelProvider } from '@nexus/approval-channel/provider';
-import { createCommandsProvider } from '@nexus/commands/provider';
-import type { CommandEntry, CommandsProviderHandle } from '@nexus/commands/provider';
+import type { CommandEntry } from '@nexus/commands/provider';
 import {
   assertLoadableMemoryPath,
   checkpointSession,
@@ -90,8 +86,7 @@ import type { Message } from '@nexus/cordis';
 import Include from '@nexus/cordis-plugin-include';
 import Loader from '@nexus/cordis-plugin-loader';
 import type { EntryOptions } from '@nexus/cordis-plugin-loader';
-import { createProjectionsProvider } from '@nexus/projections/provider';
-import type { ProjectionEntry, ProjectionsProviderHandle } from '@nexus/projections/provider';
+import type { ProjectionEntry } from '@nexus/projections/provider';
 import { feedbackToken } from '@nexus/feedback';
 import { goalsToken } from '@nexus/goal';
 import { SANDBOX_MODE_SERVICE_RANGE, sandboxModeToken } from '@nexus/fs';
@@ -99,19 +94,11 @@ import { permissionPresetsToken } from '@nexus/permission-presets';
 import { ContractError, FIBER_STATE, missingServices } from '@nexus/sdk';
 import { defineToken } from '@nexus/sdk';
 import type { Contract, Manifest, ServiceToken } from '@nexus/sdk';
-import {
-  createSessionDurabilityProvider,
-  createSessionLookupProvider,
-  type SessionLookupProviderHandle,
-} from '@nexus/session/provider';
-import { createFsLookupProvider } from '@nexus/fs/provider';
 import type { FsLookup } from '@nexus/fs';
-import { createSkillSourcesProvider } from '@nexus/skills/provider';
 import { systemPromptToken } from '@nexus/system-prompt';
 import type { SystemPrompt, SystemPromptAssembly } from '@nexus/system-prompt';
 import type { SkillSourceEntry } from '@nexus/skills/provider';
-import { createToolsProvider } from '@nexus/tools/provider';
-import type { ToolGate, ToolGateEntry, ToolsProviderHandle } from '@nexus/tools/provider';
+import type { ToolGate, ToolGateEntry } from '@nexus/tools/provider';
 import type { ToolRegisterOptions } from '@nexus/tools';
 import type { ToolEntry } from '@nexus/tools/provider';
 import semver from 'semver';
@@ -121,6 +108,24 @@ import { declarationSignature, normalizedConfig } from './plugin-row-state.js';
 import { KERNEL_DURABLE_HOST_SERVICES, kernelRowOf } from './kernel-tree.js';
 import type { KernelHostService, KernelRow } from './kernel-tree.js';
 import { BUILTIN_ROW_IDS } from './builtin-rows.js';
+import {
+  createAgentLoopProvider,
+  createApprovalChannelProvider,
+  createCommandsProvider,
+  createFsLookupProvider,
+  createProjectionsProvider,
+  createSessionDurabilityProvider,
+  createSessionLookupProvider,
+  createSkillSourcesProvider,
+  createToolsProvider,
+} from './cordis-registries.js';
+import type {
+  AgentLoopProviderHandle,
+  CommandsProviderHandle,
+  ProjectionsProviderHandle,
+  SessionLookupProviderHandle,
+  ToolsProviderHandle,
+} from './cordis-registries.js';
 import type { BuiltinRowId } from './builtin-rows.js';
 import type {
   HostService,

@@ -6,10 +6,6 @@
  * **零憑證、零外部連線**：模型是腳本。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
 import { Command, MemorySaver } from '@langchain/langgraph';
 import {
   ApprovalPolicyController,
@@ -23,7 +19,7 @@ import {
   type SandboxModeController,
   unaskedRefusal,
 } from '@nexus/plugin-sandbox-policy';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createSandboxModeAccess } from './sandbox-mode-access.js';
 import { createNexusAgent } from './agent-factory.js';
@@ -31,6 +27,9 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import { shippedPlugins } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const LOOPS = ['langgraph', 'native'] as const;
 
@@ -78,11 +77,7 @@ interface Projections {
 let root: string;
 
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'nexus-escalation-recheck-'));
-});
-
-afterEach(async () => {
-  await rm(root, { recursive: true, force: true });
+  root = temps.tempDir('nexus-escalation-recheck-');
 });
 
 interface Built {

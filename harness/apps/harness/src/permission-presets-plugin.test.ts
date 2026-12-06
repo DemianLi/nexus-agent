@@ -1,19 +1,14 @@
-import { createAgentLoopProvider } from '@nexus/agent-loop/provider';
-import { createCommandsProvider } from '@nexus/commands/provider';
 import { createSessionRunner, SessionLog, SessionRegistry } from '@nexus/core';
 import type { FsService, SessionAddress } from '@nexus/core';
 import { Context } from '@nexus/cordis';
 import Loader from '@nexus/cordis-plugin-loader';
-import { createFsLookupProvider } from '@nexus/fs/provider';
 import {
   PERMISSION_PRESETS_CONTRACT_VERSION,
   permissionPresetsToken,
 } from '@nexus/permission-presets';
 import type { PermissionPresetsService, PermissionSeed } from '@nexus/permission-presets';
-import { createProjectionsProvider } from '@nexus/projections/provider';
 import { checkSharedAcrossThreads } from '@nexus/sdk';
 import type { ThreadStep } from '@nexus/sdk';
-import { createSessionLookupProvider } from '@nexus/session/provider';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import * as permissionPresets from '@nexus/plugin-permission-presets';
@@ -25,6 +20,13 @@ import {
 } from '@nexus/plugin-permission-presets';
 import type { PresetTable } from '@nexus/plugin-permission-presets';
 
+import {
+  createAgentLoopProvider,
+  createCommandsProvider,
+  createFsLookupProvider,
+  createProjectionsProvider,
+  createSessionLookupProvider,
+} from './cordis-registries.js';
 import { adaptV2Module } from './v2-adapter.js';
 
 const adapted = adaptV2Module(permissionPresets);
