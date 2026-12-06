@@ -37,7 +37,11 @@ import type {
 } from '@nexus/core';
 
 import { outsideWorkspace } from './assembly-root.js';
-import { loadOrCreateHomeSecret, type HomeSecretRole } from './browser-session-secret.js';
+import {
+  loadHomeSecret,
+  loadOrCreateHomeSecret,
+  type HomeSecretRole,
+} from './browser-session-secret.js';
 import { processBuildVersion } from './build-version.js';
 import { errorMessage } from './error-message.js';
 import { resolveHarnessHome } from './harness-home.js';
@@ -110,7 +114,18 @@ export interface ResolveSessionHeaderMetadataOptions {
   /** `--workspace` 原樣與解析它的 cwd：鍵檔落在工作區底下就不用它。 */
   readonly workspace?: string;
   readonly cwd: string;
+  /**
+   * 鍵歸前台建，這個呼叫端（對話行程）只讀、不建。鍵檔還不在就每 {@link KEY_POLL_MS} 看一次、
+   * 最多等 {@link KEY_WAIT_MS}（前台起動時才建，預熱的對話行程可能比它先起來）；等不到就當讀不到。
+   */
+  readonly readOnlyKey?: boolean;
+  /** 測試縮短等鍵的時間。 */
+  readonly keyWaitMs?: number;
 }
+
+/** 對話行程等前台把鍵檔建出來的上限與輪詢間隔。 */
+export const KEY_WAIT_MS = 5000;
+export const KEY_POLL_MS = 50;
 
 /**
  * 算一次這個行程每一份新 header 都帶的那三格。**只在會落盤時叫**：落盤關掉的啟動不該在 home 底下建鍵檔。
@@ -146,6 +161,30 @@ export async function loadConfigHashKey(
 }
 
 /**
+ * 只讀設定雜湊的鍵，不建（對話行程用；建檔歸前台）。鍵檔還不在就輪詢，最多 `waitMs`。
+ *
+ * @returns 鍵。
+ * @throws 鍵檔在工作區底下、權限過寬、內容認不得、或等到上限仍不在。
+ */
+export async function readConfigHashKey(
+  options: Pick<ResolveSessionHeaderMetadataOptions, 'env' | 'workspace' | 'cwd'>,
+  waitMs: number = KEY_WAIT_MS,
+): Promise<Buffer> {
+  const home = resolveHarnessHome(options.env);
+  const file = join(home, CONFIG_HASH_KEY_FILE);
+  outsideWorkspace(file, options.workspace, options.cwd, '設定雜湊的鍵檔');
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    const key = await loadHomeSecret(home, CONFIG_HASH_KEY_ROLE);
+    if (key !== undefined) return key;
+    if (Date.now() >= deadline) {
+      throw new Error(`設定雜湊的鍵檔 ${file} 還不在（建檔由前台做）。`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, KEY_POLL_MS));
+  }
+}
+
+/**
  * 起動期讀一次鍵與建置版本，交回一支「給一份清單算那三格」的函式。serve 每條 thread 組裝時重讀清單，
  * header 要描述那條 thread 實際掛的那一份，所以清單每條各給；鍵與建置版本是行程的性質，讀一次，鍵讀不到也只講一次。
  *
@@ -158,7 +197,10 @@ export async function createSessionHeaderMetadataResolver(
   const build = options.build ?? processBuildVersion();
   let key: Buffer;
   try {
-    key = await loadConfigHashKey(options);
+    key =
+      options.readOnlyKey === true
+        ? await readConfigHashKey(options, options.keyWaitMs)
+        : await loadConfigHashKey(options);
   } catch (error) {
     options.warn(`會話日誌的 header 這一次不記設定雜湊：${errorMessage(error)}`);
     return (entries) => ({ build, plugins: pluginRowsOf(entries) });
