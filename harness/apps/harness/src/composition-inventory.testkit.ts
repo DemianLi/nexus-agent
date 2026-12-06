@@ -40,9 +40,9 @@ export function rustHostServices(
   const start = source.indexOf('pub const HOST_SERVICES');
   const end = source.indexOf('];', start);
   if (start < 0 || end < 0) throw new Error('kernel_host.rs 裡找不到 HOST_SERVICES');
-  const names = [...source.slice(start, end).matchAll(/\("([A-Za-z]+)",\s*provider::</g)].map(
-    (found) => found[1]!,
-  );
+  const names = [
+    ...source.slice(start, end).matchAll(/\("([A-Za-z0-9:.@-]+)",\s*provider::</g),
+  ].map((found) => found[1]!);
   if (names.length === 0) throw new Error('HOST_SERVICES 一個名字都沒讀到');
   return names;
 }
@@ -56,15 +56,10 @@ export interface Target {
 }
 
 /**
- * 要變成插件、但仍是清單上設定列的七列（五顆 `@nexus/core/*`、兩顆模型供應端），
+ * 要變成插件、但仍是清單上設定列的兩列（兩顆模型供應端；五顆 `@nexus/core/*` 已是 `@nexus/plugin-*`），
  * 清單依 `docs/design/base-scope-and-row-destinations.md`。能力照樣從檔案讀。
  */
 export const ROW_TARGETS: Readonly<Record<string, string>> = {
-  '@nexus/core/repeat-reminder': 'harness/packages/nexus-core/src/repeat-reminder.ts',
-  '@nexus/core/tool-result-pruner': 'harness/packages/nexus-core/src/tool-result-pruner.ts',
-  '@nexus/core/summarization': 'harness/packages/nexus-core/src/summarization.ts',
-  '@nexus/core/observation-policy': 'harness/packages/nexus-core/src/observation.ts',
-  '@nexus/core/model-usage': 'harness/packages/nexus-core/src/model-usage.ts',
   '#settings/live-model': 'harness/apps/harness/src/settings/live-model.ts',
   '#settings/scripted-model': 'harness/apps/harness/src/settings/scripted-model.ts',
 };

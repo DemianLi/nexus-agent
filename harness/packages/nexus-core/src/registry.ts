@@ -264,7 +264,7 @@ export interface NexusServices {
    */
   messageFeedback: FeedbackService;
   /**
-   * 重複工具呼叫提醒器的設定，由 `@nexus/core/repeat-reminder` 這個條目提供。
+   * 重複工具呼叫提醒器的設定，由 `@nexus/plugin-repeat-reminder` 這個條目提供。
    * 名字見
    * {@link ./repeat-reminder.ts | REPEAT_REMINDER_SERVICE}。
    *
@@ -273,7 +273,7 @@ export interface NexusServices {
    */
   repeatReminder: RepeatReminderSettings;
   /**
-   * 工具結果剪刀的預算，由 `@nexus/core/tool-result-pruner` 這個條目提供。
+   * 工具結果剪刀的預算，由 `@nexus/plugin-tool-result-pruner` 這個條目提供。
    * 名字見
    * {@link ./tool-result-pruner.ts | TOOL_RESULT_PRUNE_SERVICE}。
    *
@@ -281,11 +281,11 @@ export interface NexusServices {
    * {@link DisabledEntryView}。
    *
    * 「先讀後改」那一顆**沒有**對應的服務欄位，而那是刻意的：它沒有設定，所以只有三態
-   * （見 {@link ./observation.ts | observationPolicyPlugin}）。
+   * （見 `@nexus/plugin-observation-policy`）。
    */
   toolResultPruning: ToolResultPruneConfig;
   /**
-   * 摘要的門檻與去向，由 `@nexus/core/summarization` 這個條目提供。
+   * 摘要的門檻與去向，由 `@nexus/plugin-summarization` 這個條目提供。
    * 名字見
    * {@link ./summarization.ts | SUMMARIZATION_SERVICE}。
    *

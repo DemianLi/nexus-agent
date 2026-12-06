@@ -18,7 +18,14 @@ import { fsToken } from '@nexus/fs';
 import { projectionsToken } from '@nexus/projections';
 import { sessionDurabilityToken, sessionLookupToken } from '@nexus/session';
 import { skillSourcesToken } from '@nexus/skills';
-import { toolsToken } from '@nexus/tools';
+import {
+  MCP_CREDENTIALS_SERVICE,
+  MCP_GUARD_SERVICE,
+  MCP_HOST_ROW_SERVICE,
+  MCP_POOL_SERVICE,
+  MCP_SANDBOX_SERVICE,
+  toolsToken,
+} from '@nexus/tools';
 
 /** 檔名；放在 harness home，每次啟動整份重寫，同 `host-plugins.json`。 */
 export const KERNEL_TREE_FILE = 'composition-tree.json';
@@ -35,6 +42,18 @@ const hostServiceOf = (token: KernelHostService): KernelHostService => ({
 
 const memoryService: KernelHostService = { name: 'memory', version: '1.0.0' };
 
+/**
+ * mcp 那一列經 `consumes`（`provider: host`）取的五個介面；Rust `HOST_SERVICES` 有同名的一項。值是逐條 thread 的，由對話行程交
+ * （`hostInterfaceOf`），所以葉子這一側沒有 `LeafTree.hostService` 的實例，handle 工廠自己造。
+ */
+export const MCP_HOST_INTERFACE_NAMES: readonly string[] = [
+  MCP_POOL_SERVICE,
+  MCP_HOST_ROW_SERVICE,
+  MCP_CREDENTIALS_SERVICE,
+  MCP_SANDBOX_SERVICE,
+  MCP_GUARD_SERVICE,
+];
+
 /** 組合行程起來時就提供的服務。名字要在 `composition/kernel_host.rs` 的 `HOST_SERVICES` 表裡。 */
 export const KERNEL_HOST_SERVICES: readonly KernelHostService[] = [
   toolsToken,
@@ -46,6 +65,7 @@ export const KERNEL_HOST_SERVICES: readonly KernelHostService[] = [
   skillSourcesToken,
   commandsToken,
   memoryService,
+  ...MCP_HOST_INTERFACE_NAMES.map((name) => ({ name, version: '1.0.0' })),
 ].map(hostServiceOf);
 
 /**
@@ -78,6 +98,7 @@ export interface KernelRow {
       readonly service: string;
       readonly range: string;
       readonly optional?: true;
+      readonly provider?: 'host';
     }[];
     readonly provides?: readonly { readonly name: string; readonly version: string }[];
   };
@@ -97,6 +118,7 @@ export function kernelManifestOf(manifest: Manifest): KernelRow['manifest'] {
       service: consume.token,
       range: consume.range,
       ...(consume.optional === true && { optional: true as const }),
+      ...(consume.provider === 'host' && { provider: 'host' as const }),
     })),
     ...(manifest.provides.length > 0 && {
       provides: manifest.provides.map(({ token, version }) => ({ name: token, version })),

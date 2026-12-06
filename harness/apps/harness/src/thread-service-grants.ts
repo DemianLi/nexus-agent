@@ -8,14 +8,7 @@
  */
 
 import { APPROVAL_POLICY_SERVICE, CHANNEL_SERVICE, SHARED_WORKSPACE_SERVICE } from '@nexus/core';
-import {
-  MCP_CREDENTIALS_SERVICE,
-  MCP_GUARD_SERVICE,
-  MCP_HOST_BRIDGE_SERVICE,
-  MCP_HOST_ROW_SERVICE,
-  MCP_POOL_SERVICE,
-  MCP_SANDBOX_SERVICE,
-} from '@nexus/tools';
+import { MCP_HOST_BRIDGE_SERVICE } from '@nexus/tools';
 import { FS_CONTAINMENT_SERVICE, SANDBOX_POLICY_SERVICE, WORKSPACE_ROOT_SERVICE } from '@nexus/fs';
 import { GIT_STARTER_SERVICE } from '@nexus/subprocess';
 
@@ -24,18 +17,7 @@ export type ThreadServiceGrants = ReadonlyMap<string, readonly string[]>;
 
 /** 出廠的授權表。 */
 export const DEFAULT_THREAD_SERVICE_GRANTS: ThreadServiceGrants = new Map([
-  [
-    '@nexus/plugin-mcp',
-    [
-      CHANNEL_SERVICE,
-      MCP_POOL_SERVICE,
-      MCP_HOST_ROW_SERVICE,
-      MCP_HOST_BRIDGE_SERVICE,
-      MCP_CREDENTIALS_SERVICE,
-      MCP_SANDBOX_SERVICE,
-      MCP_GUARD_SERVICE,
-    ],
-  ],
+  ['@nexus/plugin-mcp', [CHANNEL_SERVICE, MCP_HOST_BRIDGE_SERVICE]],
   [
     '@nexus/plugin-sandbox-policy',
     [

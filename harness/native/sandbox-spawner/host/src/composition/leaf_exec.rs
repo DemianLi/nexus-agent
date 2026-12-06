@@ -28,9 +28,10 @@ pub const METHOD_APPLY: &str = "apply";
 pub const METHOD_DISPOSE: &str = "dispose";
 pub const METHOD_REPORT: &str = "report";
 pub const METHOD_TREE: &str = "tree";
+pub const METHOD_TAKE: &str = "take_service";
 
 /// 交給 [`Pair::new`] 的清單：葉子可以發的 method。
-pub const LEAF_METHODS: [&str; 2] = [METHOD_REPORT, METHOD_TREE];
+pub const LEAF_METHODS: [&str; 3] = [METHOD_REPORT, METHOD_TREE, METHOD_TAKE];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PortEvent {

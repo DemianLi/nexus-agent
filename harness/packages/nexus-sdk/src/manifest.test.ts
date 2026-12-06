@@ -143,3 +143,26 @@ describe('effectiveReload：取兩邊較嚴的那個', () => {
     ).toEqual({ code: 'restart', config: 'restart' });
   });
 });
+
+describe('consumes 的 provider 欄', () => {
+  const withConsume = (consume: Loose): Loose => ({
+    ...widgetManifest(),
+    consumes: [consume],
+  });
+
+  it('provider: host 通過，並原樣留在 manifest 上', () => {
+    const consume = { token: 'mcp.pool@1', range: '^1.0.0', optional: true, provider: 'host' };
+    expect(validateManifest(withConsume(consume), 'row-1').consumes).toEqual([consume]);
+  });
+
+  it('省略 provider 照舊（樹上別的列）', () => {
+    const consume = { token: 'tools', range: '^2.0.0' };
+    expect(validateManifest(withConsume(consume), 'row-1').consumes[0]?.provider).toBeUndefined();
+  });
+
+  it('provider 只認 host：別的值被拒', () => {
+    expect(() =>
+      validateManifest(withConsume({ token: 'x', range: '^1.0.0', provider: 'plugin' }), 'row-1'),
+    ).toThrow(ManifestError);
+  });
+});

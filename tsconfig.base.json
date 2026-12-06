@@ -32,17 +32,13 @@
       "@nexus/commands/executor": ["./harness/packages/nexus-commands/src/executor.ts"],
       "@nexus/core": ["./harness/packages/nexus-core/src/index.ts"],
       "@nexus/core/approval-gate": ["./harness/packages/nexus-core/src/approval.ts"],
-      "@nexus/core/model-usage": ["./harness/packages/nexus-core/src/model-usage.ts"],
-      "@nexus/core/observation-policy": ["./harness/packages/nexus-core/src/observation.ts"],
-      "@nexus/core/repeat-reminder": ["./harness/packages/nexus-core/src/repeat-reminder.ts"],
       "@nexus/core/session-checkpoint-policy": [
         "./harness/packages/nexus-core/src/session-checkpoint-policy.ts"
       ],
       "@nexus/core/session-persistence": [
         "./harness/packages/nexus-core/src/session-persistence.ts"
       ],
-      "@nexus/core/summarization": ["./harness/packages/nexus-core/src/summarization.ts"],
-      "@nexus/core/tool-result-pruner": ["./harness/packages/nexus-core/src/tool-result-pruner.ts"],
+      "@nexus/core-settings": ["./harness/packages/nexus-core-settings/src/index.ts"],
       "@nexus/deque": ["./harness/packages/nexus-deque/src/index.ts"],
       "@nexus/feedback": ["./harness/packages/nexus-feedback/src/index.ts"],
       "@nexus/fs": ["./harness/packages/nexus-fs/src/index.ts"],
@@ -60,12 +56,19 @@
       "@nexus/plugin-goal": ["./harness/packages/nexus-plugin-goal/src/index.ts"],
       "@nexus/plugin-mcp": ["./harness/packages/nexus-plugin-mcp/src/index.ts"],
       "@nexus/plugin-memory": ["./harness/packages/nexus-plugin-memory/src/index.ts"],
+      "@nexus/plugin-model-usage": ["./harness/packages/nexus-plugin-model-usage/src/index.ts"],
+      "@nexus/plugin-observation-policy": [
+        "./harness/packages/nexus-plugin-observation-policy/src/index.ts"
+      ],
       "@nexus/plugin-permission-presets": [
         "./harness/packages/nexus-plugin-permission-presets/src/index.ts"
       ],
       "@nexus/plugin-plan-mode": ["./harness/packages/nexus-plugin-plan-mode/src/index.ts"],
       "@nexus/plugin-present": ["./harness/packages/nexus-plugin-present/src/index.ts"],
       "@nexus/plugin-quickjs": ["./harness/packages/nexus-plugin-quickjs/src/index.ts"],
+      "@nexus/plugin-repeat-reminder": [
+        "./harness/packages/nexus-plugin-repeat-reminder/src/index.ts"
+      ],
       "@nexus/plugin-sandbox-policy": [
         "./harness/packages/nexus-plugin-sandbox-policy/src/index.ts"
       ],
@@ -74,6 +77,7 @@
         "./harness/packages/nexus-plugin-skills/src/invocation.ts"
       ],
       "@nexus/plugin-submit-record": ["./harness/packages/nexus-plugin-submit-record/src/index.ts"],
+      "@nexus/plugin-summarization": ["./harness/packages/nexus-plugin-summarization/src/index.ts"],
       "@nexus/plugin-system-prompt": ["./harness/packages/nexus-plugin-system-prompt/src/index.ts"],
       "@nexus/plugin-telemetry-otel": [
         "./harness/packages/nexus-plugin-telemetry-otel/src/index.ts"
@@ -81,6 +85,9 @@
       "@nexus/plugin-time-context": ["./harness/packages/nexus-plugin-time-context/src/index.ts"],
       "@nexus/plugin-todo": ["./harness/packages/nexus-plugin-todo/src/index.ts"],
       "@nexus/plugin-token-meter": ["./harness/packages/nexus-plugin-token-meter/src/index.ts"],
+      "@nexus/plugin-tool-result-pruner": [
+        "./harness/packages/nexus-plugin-tool-result-pruner/src/index.ts"
+      ],
       "@nexus/plugin-trajectory": ["./harness/packages/nexus-plugin-trajectory/src/index.ts"],
       "@nexus/plugin-workspace-changes": [
         "./harness/packages/nexus-plugin-workspace-changes/src/index.ts"

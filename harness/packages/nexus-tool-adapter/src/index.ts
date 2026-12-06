@@ -288,5 +288,5 @@ function objectZodOf(node: { readonly [key: string]: JsonValue }, toolName: stri
   );
 }
 
-export { runThreadSources } from './thread-source.js';
+export { hostInterfaceOf, runThreadSources } from './thread-source.js';
 export type { FoldedThreadSource, ThreadSourceOwner } from './thread-source.js';

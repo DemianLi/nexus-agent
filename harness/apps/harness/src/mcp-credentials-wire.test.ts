@@ -4,7 +4,7 @@
  *
  * | 入口 | 量什麼 | 拿掉哪一處會紅 |
  * | --- | --- | --- |
- * | 組裝根（`createCliAgent`）＋ store 的憑證服務 | 夾具 server 的 `read_env` 讀到受管檔的值 | `assembly-root.ts` 交 `mcp:credentials` 那一格、`connection.ts` 的代入 |
+ * | 組裝根（`createCliAgent`）＋ store 的憑證服務 | 夾具 server 的 `read_env` 讀到受管檔的值 | `assembly-root.ts` 交 `mcp.credentials@1` 那一格、`connection.ts` 的代入 |
  * | 同上，受管檔 0644、名字不存在 | 那一列沒有工具，警告指名憑證、不帶值 | `credentials.ts`（harness）`stored()` 的權限檢查 |
  * | 同上，帶池、受管值換了 | 下一條 thread 拿到新值（開著的照舊在 plugin 那一側量） | `pool.ts` 鍵裡的指紋 |
  * | `runCli`（沒帶 `--live`） | 啟動環境的值到得了子行程；受管檔的值到不了（不讀它） | `cli.ts` 交憑證服務那一格 |

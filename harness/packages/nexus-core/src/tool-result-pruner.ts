@@ -107,8 +107,6 @@ import { ToolMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
 import { z } from 'zod';
 import type { AgentMiddleware } from './base-types.js';
-import type { NexusPlugin } from './plugin.js';
-import type { PluginRegistry } from './registry.js';
 import { applyRecordedPrunes } from './langchain-message-adapter.js';
 import { codePointLength, isTextBlock, measureToolResultContent } from './tool-result-prune-log.js';
 import type { ContentPart, RecordedPrunes } from './tool-result-prune-log.js';
@@ -433,26 +431,3 @@ export const toolResultPrunerConfigSchema = z.strictObject({
 
 /** {@link toolResultPrunerConfigSchema} 驗完的形狀。 */
 export type ToolResultPrunerConfig = z.infer<typeof toolResultPrunerConfigSchema>;
-
-/**
- * 工具結果剪刀的**設定條目**。
- *
- * 它只做一件事：把驗過的預算提供成 {@link TOOL_RESULT_PRUNE_SERVICE} 服務。
- * **剪刀不在這裡包**——它由 {@link ./fold.ts | foldRegistry} 包在摘要器外面，而且只在摘要
- * 開著時有作用（dsh 的 pruner 唯一的消費者是 compaction）。
- *
- * **這是登記過的偏離**，同 {@link ./repeat-reminder.ts | repeatReminderPlugin}：dsh 那側
- * `tool-result-pruner` 是 base 的一個獨立套件；我們表達不出來的是「包在摘要器外面、逐個
- * agent 跟著摘要器一起建」。偏的是載體，設定的語意沒有偏。
- */
-export const toolResultPrunerPlugin: NexusPlugin<ToolResultPrunerConfig> = {
-  name: TOOL_RESULT_PRUNER_PLUGIN_NAME,
-  Config: toolResultPrunerConfigSchema,
-  apply(registry: PluginRegistry, config: ToolResultPrunerConfig) {
-    // **驗在這裡、只驗一次。** 跨欄位規則住在 assert 裡，所以提供出去的是已經驗過的
-    // 預算，fold 拿到就直接用。
-    registry.services.provide(TOOL_RESULT_PRUNE_SERVICE, assertToolResultPruneConfig(config));
-  },
-};
-
-export default toolResultPrunerPlugin;

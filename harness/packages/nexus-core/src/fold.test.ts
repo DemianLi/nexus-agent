@@ -24,7 +24,7 @@ import { SEARCH_DESCRIPTIONS_MIDDLEWARE_NAME } from './search-descriptions.js';
 import { READ_CONTINUATION_MIDDLEWARE_NAME } from './read-continuation.js';
 import { INVALID_TOOL_ARGS_MIDDLEWARE_NAME } from './invalid-tool-args.js';
 import { MAX_TOKENS_MIDDLEWARE_NAME } from './max-tokens.js';
-import { OBSERVATION_POLICY_MIDDLEWARE_NAME, observationPolicyPlugin } from './observation.js';
+import { OBSERVATION_POLICY_MIDDLEWARE_NAME } from './observation.js';
 import { foldRegistry, ROOT_ONLY_NOTICE, rootOnlyRefusal, TOOL_ORDER_REST } from './fold.js';
 import { MODEL_CALL_EVENTS_MIDDLEWARE_NAME } from './model-calls.js';
 import {
@@ -41,22 +41,21 @@ import {
   TURN_CANCEL_MODEL_SIGNAL_MIDDLEWARE_NAME,
 } from './turn-cancel.js';
 import { EMPTY_RESPONSE_MIDDLEWARE_NAME } from './empty-response.js';
-import { MODEL_USAGE_MIDDLEWARE_NAME, modelUsagePlugin } from './model-usage.js';
+import { MODEL_USAGE_MIDDLEWARE_NAME } from './model-usage.js';
 import {
   SESSION_CHECKPOINT_MIDDLEWARE_NAME,
   sessionCheckpointPlugin,
 } from './session-checkpoint-policy.js';
+import { DEFAULT_REPEAT_REMINDER, REPEAT_REMINDER_MIDDLEWARE_NAME } from './repeat-reminder.js';
+import { DEFAULT_SUMMARIZATION, SUMMARIZATION_MIDDLEWARE_NAME } from './summarization.js';
+import { DEFAULT_TOOL_RESULT_PRUNE } from './tool-result-pruner.js';
 import {
-  DEFAULT_REPEAT_REMINDER,
-  REPEAT_REMINDER_MIDDLEWARE_NAME,
+  modelUsagePlugin,
+  observationPolicyPlugin,
   repeatReminderPlugin,
-} from './repeat-reminder.js';
-import {
-  DEFAULT_SUMMARIZATION,
-  SUMMARIZATION_MIDDLEWARE_NAME,
   summarizationPlugin,
-} from './summarization.js';
-import { DEFAULT_TOOL_RESULT_PRUNE, toolResultPrunerPlugin } from './tool-result-pruner.js';
+  toolResultPrunerPlugin,
+} from './core-entries.testkit.js';
 import type { FoldOptions } from './fold.js';
 import { createFsService } from './fs-service.js';
 import { WORKSPACE_CAPABILITY } from './sandbox.js';

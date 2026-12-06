@@ -33,7 +33,7 @@ import { repositoryRoot } from './repository-root.js';
 const ROOT = repositoryRoot();
 
 /** 這個 repo 現在有的插件套件數。**寫死**：拿掃描的結果自己比自己驗不出東西。 */
-const EXPECTED_PLUGIN_PACKAGES = 21;
+const EXPECTED_PLUGIN_PACKAGES = 26;
 const EXPECTED_V2 = [
   '@nexus/plugin-agent-instructions',
   '@nexus/plugin-ask-user',
@@ -42,17 +42,22 @@ const EXPECTED_V2 = [
   '@nexus/plugin-goal',
   '@nexus/plugin-mcp',
   '@nexus/plugin-memory',
+  '@nexus/plugin-model-usage',
+  '@nexus/plugin-observation-policy',
   '@nexus/plugin-permission-presets',
   '@nexus/plugin-plan-mode',
   '@nexus/plugin-present',
   '@nexus/plugin-quickjs',
+  '@nexus/plugin-repeat-reminder',
   '@nexus/plugin-sandbox-policy',
   '@nexus/plugin-skills',
   '@nexus/plugin-submit-record',
+  '@nexus/plugin-summarization',
   '@nexus/plugin-telemetry-otel',
   '@nexus/plugin-time-context',
   '@nexus/plugin-todo',
   '@nexus/plugin-token-meter',
+  '@nexus/plugin-tool-result-pruner',
   '@nexus/plugin-trajectory',
   '@nexus/plugin-workspace-changes',
 ];
@@ -63,11 +68,6 @@ const EXPECTED_ROWS = 58;
 const PENDING = [
   'plugin:@nexus/plugin-system-prompt [contract]',
   'row:system-prompt [contract]',
-  'row:repeat-reminder [row-form]',
-  'row:tool-result-pruner [row-form]',
-  'row:summarization [row-form]',
-  'row:observation-policy [row-form]',
-  'row:model-usage [row-form]',
   'row:live-model [row-form]',
   'row:cli-script [row-form]',
   'row:history-source [row-form]',

@@ -312,7 +312,7 @@ export interface FoldOptions {
   /**
    * 摘要的門檻與去向。給物件就逐格淺合併到 {@link DEFAULT_SUMMARIZATION} 上。
    *
-   * **省略時不一定是預設值**：那時改由部署設定層的 `@nexus/core/summarization` 條目決定，
+   * **省略時不一定是預設值**：那時改由部署設定層的 `@nexus/plugin-summarization` 條目決定，
    * 四態的順序見 {@link summarizationDisposition}。那一列標成
    * `disabled: true` 的效果跟這裡傳 `false` 一樣——**都是一顆同名空殼，不是「沒有」**。
    * 手搭 plugin 清單、沒有經過設定檔的組裝拿到的還是內建預設。
@@ -340,7 +340,7 @@ export interface FoldOptions {
    * 摘要器外面那把工具結果剪刀的預算。給物件就逐格淺合併到
    * {@link DEFAULT_TOOL_RESULT_PRUNE} 上，`false` 是明著不要——摘要照跑，只是不剪新的；日誌上記過的剪法照樣換上去。
    *
-   * **省略時不一定是預設值**：那時改由部署設定層的 `@nexus/core/tool-result-pruner` 條目
+   * **省略時不一定是預設值**：那時改由部署設定層的 `@nexus/plugin-tool-result-pruner` 條目
    * 決定，四態的順序見 {@link toolResultPruningDisposition}。
    * 手搭 plugin 清單、沒有經過設定檔的組裝拿到的還是內建預設。
    *
@@ -354,7 +354,7 @@ export interface FoldOptions {
    * 重複工具呼叫的提醒門檻與射程。給物件就逐格淺合併到 {@link DEFAULT_REPEAT_REMINDER}
    * 上，`false` 是明著不要。
    *
-   * **省略時不一定是預設值**：那時改由部署設定層的 `@nexus/core/repeat-reminder` 條目決定，
+   * **省略時不一定是預設值**：那時改由部署設定層的 `@nexus/plugin-repeat-reminder` 條目決定，
    * 四態的順序見 {@link repeatReminderDisposition}。
    * 手搭 plugin 清單、沒有經過設定檔的組裝拿到的還是內建預設。
    *
@@ -371,9 +371,9 @@ export interface FoldOptions {
   /**
    * 「先讀後改」策略：沒讀過的檔不准改。省略即開著，`false` 是明著關掉。
    *
-   * **省略時還有第二條關法**：部署設定層把 `@nexus/core/observation-policy` 那一列標成
+   * **省略時還有第二條關法**：部署設定層把 `@nexus/plugin-observation-policy` 那一列標成
    * `disabled: true`。這一顆**沒有設定**，所以它只有三態而不是四態，理由見
-   * {@link ./observation.ts | observationPolicyPlugin}。
+   * `@nexus/plugin-observation-policy`。
    *
    * **預設開著**：「先讀後改」是寫入的安全預設，要關就得明著選。關掉的意思是「這個組裝接受盲改」——例如一個
    * 只寫新檔、從不編輯的批次流程。
@@ -425,14 +425,14 @@ export interface FoldOptions {
   /**
    * 每一次模型呼叫的 token 帳目要不要記進會話日誌。省略即開著，`false` 是明著關掉。
    *
-   * **省略時還有第二條關法**：部署設定層把 `@nexus/core/model-usage` 那一列標成
+   * **省略時還有第二條關法**：部署設定層把 `@nexus/plugin-model-usage` 那一列標成
    * `disabled: true`。這一顆**沒有設定**，所以它只有三態而不是四態，理由見
-   * {@link ./model-usage.ts | modelUsagePlugin}。
+   * `@nexus/plugin-model-usage`。
    *
    * **關掉它不會讓任何東西失敗，所以它的代價要自己讀出來**：不見的是落盤日誌裡那本
    * 逐次呼叫的 token 帳（`model/usage`），連帶 web 用量表的「目前大小」那一行。
    * **加總它的仍然沒有**——評估那條路的數字是它自己從 `usage_metadata` 加的，跟這一顆無關
-   * （數過，見 {@link ./model-usage.ts | modelUsagePlugin}）。它坐在 request path 上但不准拋，
+   * （數過，見 `@nexus/plugin-model-usage`）。它坐在 request path 上但不准拋，
    * 所以也沒有「留著它會弄壞什麼」這一面可以拿來權衡。
    *
    * 它**無狀態**，所以 root 與每個 subagent 共用同一份實例，不像「先讀後改」那樣逐個建。
@@ -1713,7 +1713,7 @@ function foldSummarizer(registry: PluginRegistry, options: FoldOptions): () => A
     throw new Error(
       '要配摘要器，但組裝點沒給 default backend——摘要器把歷史寫進 backend，沒有它就沒有' +
         '地方放。給一個 default backend、明著傳 `summarization: false`，或在部署設定裡把' +
-        ' `@nexus/core/summarization` 那一列標成 `disabled: true`。',
+        ' `@nexus/plugin-summarization` 那一列標成 `disabled: true`。',
     );
   // **一次組裝一本，root 與子代理共用**：放在工廠外面，每呼叫一次工廠才不會各建一本、把借錨切碎。
   const book = options.tokenAnchorBook ?? new TokenAnchorBook();
@@ -1786,7 +1786,7 @@ function summarizationDisposition(
  *
  * **三態不是四態。** 這一顆沒有設定，所以「條目在場」與「沒有經過部署設定層」的正確答案
  * 都是「照預設開著」，一顆只能表達「開著」的服務帶不了任何資訊——要分的只有「有沒有被
- * 明著關掉」。細節見 {@link ./observation.ts | observationPolicyPlugin}。
+ * 明著關掉」。細節見 `@nexus/plugin-observation-policy`。
  *
  * @param registry - 已經跑完 `loadPlugins()` 的 registry，這裡只問它
  *   {@link ./registry.ts | DisabledEntryView}。
@@ -1810,7 +1810,7 @@ function foldObservationPolicy(
     throw new Error(
       '要配「先讀後改」策略，但這次組裝一個 backend 都沒有——策略要從 backend 取版本' +
         'token，沒有它就沒有東西可以比。給一個 default backend、明著傳' +
-        '`observationPolicy: false`，或在部署設定裡把 `@nexus/core/observation-policy` ' +
+        '`observationPolicy: false`，或在部署設定裡把 `@nexus/plugin-observation-policy` ' +
         '那一列標成 `disabled: true`（三者都等於接受盲改）。',
     );
   return () => createObservationListener(backend);
@@ -1827,7 +1827,7 @@ function foldObservationPolicy(
  *
  * **三態不是四態**，同 {@link foldObservationPolicy}：這一顆沒有設定，「條目在場」與
  * 「沒有經過部署設定層」的正確答案都是「照預設開著」。細節見
- * {@link ./model-usage.ts | modelUsagePlugin}。
+ * `@nexus/plugin-model-usage`。
  *
  * **回一份實例而不是工廠**，跟「先讀後改」相反而且是量過的差別：這一顆的 closure 裡
  * 一個狀態都沒有，鏈與身分每次從執行期的 `configurable` 現算。見

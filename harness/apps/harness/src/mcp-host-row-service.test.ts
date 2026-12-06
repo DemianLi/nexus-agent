@@ -58,7 +58,7 @@ describe('resolveOnPath', () => {
   });
 });
 
-describe('mcpHostRow', () => {
+describe('mcp.host-row@1', () => {
   it('http：連線欄位走 hostHttpConnection，其餘設定原樣帶，approval 不帶', () => {
     const config = mcpConfigSchema.parse({
       serverName: 'gh',
