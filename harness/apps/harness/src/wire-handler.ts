@@ -160,6 +160,7 @@ import {
   SessionLogTooLargeError,
   userContent,
 } from '@nexus/core';
+import { errorMessage } from './error-message.js';
 import { childForkSeed } from './thread-fork.js';
 import { OWNER_PRINCIPAL, principalMayReach } from './wire-principal.js';
 import type { EmbedPrincipal, WirePrincipal } from './wire-principal.js';
@@ -928,7 +929,7 @@ function withheldReason(
   logPrefix: string,
   error: unknown,
 ): string {
-  const reason = error instanceof Error ? error.message : String(error);
+  const reason = errorMessage(error);
   warn?.(`${logPrefix}：${reason}`);
   return `${what}，原因記在 serve 的日誌`;
 }
@@ -1577,11 +1578,7 @@ function modelResponse(
       }),
     });
   } catch (error) {
-    return errorResponse(
-      id,
-      'invalid_argument',
-      error instanceof Error ? error.message : String(error),
-    );
+    return errorResponse(id, 'invalid_argument', errorMessage(error));
   }
 }
 
@@ -2085,7 +2082,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   function evictThread(threadId: string, state: ThreadState): Promise<void> {
     const report = (step: string) => (error: unknown) =>
       options.warn?.(
-        `[閒置逐出] thread "${threadId}" ${step}出錯（照常往下收）：${error instanceof Error ? error.message : String(error)}`,
+        `[閒置逐出] thread "${threadId}" ${step}出錯（照常往下收）：${errorMessage(error)}`,
       );
     // **占位與條目刪除先同步完成，收尾才開始**：收尾裡任何同步會拋的地方（`pump.close()`）都不能讓 `finally` 搶在 `set` 之前跑。
     let settle!: () => void;
@@ -2650,7 +2647,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
         ),
       );
     }
-    const reason = error instanceof Error ? error.message : String(error);
+    const reason = errorMessage(error);
     // 日誌太深不是暫時壞了：專用碼，重試沒用。這條的原因上線：訊息帶「建不起來」與第幾顆事件、幾層。
     if (hasCode(error, CHECKPOINT_DEPTH_EXCEEDED)) {
       return json(errorResponse(id, THREAD_HISTORY_TOO_DEEP, `這條 thread 建不起來：${reason}`));
@@ -3484,13 +3481,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       try {
         answerElicitation(pending.elicitation, params.response);
       } catch (error: unknown) {
-        return json(
-          errorResponse(
-            command.id,
-            'invalid_argument',
-            error instanceof Error ? error.message : String(error),
-          ),
-        );
+        return json(errorResponse(command.id, 'invalid_argument', errorMessage(error)));
       }
     }
     return json(
@@ -3623,7 +3614,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       return json(
         successResponse(id, {
           kind: 'error',
-          text: error instanceof Error ? error.message : String(error),
+          text: errorMessage(error),
         } satisfies SlashRunResult),
       );
     } finally {
@@ -3821,7 +3812,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       return (await options.isSubagentSession?.(threadId)) ?? false;
     } catch (error: unknown) {
       options.warn?.(
-        `run.cancel 查不了 "${threadId}" 是不是子代理會話（${error instanceof Error ? error.message : String(error)}），當作不是、照常處理`,
+        `run.cancel 查不了 "${threadId}" 是不是子代理會話（${errorMessage(error)}），當作不是、照常處理`,
       );
       return false;
     }
@@ -4492,7 +4483,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       } catch (error: unknown) {
         // 讀不到（壞檔、版本太新）一樣是找不到，原因講給操作的人聽，不送給呼叫端。
         options.warn?.(
-          `[歷史] thread ${threadId} 的子代理 ${runId} 讀不出來：${error instanceof Error ? error.message : String(error)}`,
+          `[歷史] thread ${threadId} 的子代理 ${runId} 讀不出來：${errorMessage(error)}`,
         );
       }
     }
@@ -4561,7 +4552,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
           events = await options.readSubagentSession?.(threadId, runId);
         } catch (error: unknown) {
           options.warn?.(
-            `[軌跡] thread ${threadId} 的子代理 ${runId} 讀不出來：${error instanceof Error ? error.message : String(error)}`,
+            `[軌跡] thread ${threadId} 的子代理 ${runId} 讀不出來：${errorMessage(error)}`,
           );
         }
       }

@@ -32,6 +32,7 @@ import {
   TokenAnchorBook,
 } from '@nexus/core';
 import type { AgentLoopKind, HistoryShadowTally } from '@nexus/core';
+import { errorMessage } from './error-message.js';
 import { HARNESS_VERSION } from './harness-version.js';
 import { isThreadsPath, withoutEmbedPrefix } from './embed/profile.js';
 import type { ThreadProfile } from './embed/profile.js';
@@ -424,7 +425,7 @@ function parseUnixSocket(
   try {
     return { path, group: parseSocketGroup(group) };
   } catch (error) {
-    throw new Error(`${error instanceof Error ? error.message : String(error)}\n\n${USAGE}`);
+    throw new Error(`${errorMessage(error)}\n\n${USAGE}`);
   }
 }
 
@@ -459,7 +460,7 @@ export function parseServeArgs(argv: readonly string[]): ServeInvocation {
       },
     });
   } catch (error) {
-    throw new Error(`${error instanceof Error ? error.message : String(error)}\n\n${USAGE}`);
+    throw new Error(`${errorMessage(error)}\n\n${USAGE}`);
   }
 
   const { values } = parsed;
@@ -526,7 +527,7 @@ export function parseServeArgs(argv: readonly string[]): ServeInvocation {
     try {
       assertTrustedAuthority(entry);
     } catch (error) {
-      throw new Error(`${error instanceof Error ? error.message : String(error)}\n\n${USAGE}`);
+      throw new Error(`${errorMessage(error)}\n\n${USAGE}`);
     }
   }
   const publicUrl =
@@ -542,7 +543,7 @@ export function parseServeArgs(argv: readonly string[]): ServeInvocation {
       threshold: values['compression-threshold'],
     });
   } catch (error) {
-    throw new Error(`${error instanceof Error ? error.message : String(error)}\n\n${USAGE}`);
+    throw new Error(`${errorMessage(error)}\n\n${USAGE}`);
   }
 
   return {
@@ -1286,9 +1287,7 @@ async function startServer(
           ...(invocation.workspace !== undefined && { workspace: invocation.workspace }),
           cwd,
         }).catch((error: unknown) => {
-          warn(
-            `[對照快照] 這一次不列活著的設定版本：${error instanceof Error ? error.message : String(error)}`,
-          );
+          warn(`[對照快照] 這一次不列活著的設定版本：${errorMessage(error)}`);
           return undefined;
         });
   const threadPluginList = createThreadPluginList({
@@ -2628,7 +2627,7 @@ export function installServeProcessLifecycle(proc: ServeProcess = process): Serv
         await running.close({ drain });
       } catch (error) {
         // 控制器在收尾失敗時只強制結束、不講原因；會話日誌寫不下去是這裡最該聽見的那種。
-        console.error(error instanceof Error ? error.message : String(error));
+        console.error(errorMessage(error));
         closeFailed = true;
         throw error;
       }
@@ -2709,7 +2708,7 @@ export async function serveMain(): Promise<void> {
       });
     }
   } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
+    console.error(errorMessage(error));
     process.exitCode = 1;
     return;
   }
@@ -2722,7 +2721,7 @@ export async function serveMain(): Promise<void> {
     }
     lifecycle.attach(running);
   } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
+    console.error(errorMessage(error));
     process.exitCode = 1;
   }
 }

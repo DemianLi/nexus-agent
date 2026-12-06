@@ -6,7 +6,7 @@ import type { CredentialService } from '../credentials.js';
 import { createLiveSpikeAgent, createSpikeAgent } from './spike-agent.js';
 
 /**
- * Phase 0 的手動驗證入口。
+ * agent 迴圈的手動驗證入口。
  *
  *   pnpm --filter @nexus/harness run spike "記錄 Phase 0 的結論並寫成檔案。"
  *   pnpm --filter @nexus/harness run spike:live "記錄 Phase 0 的結論並寫成檔案。"
@@ -14,16 +14,16 @@ import { createLiveSpikeAgent, createSpikeAgent } from './spike-agent.js';
  * 預設是寫死腳本的假模型：不需要任何 API key、可重複跑，驗的是 CLI → agent 迴圈
  * → 工具 → 虛擬檔案 → 回覆這條線接得起來（指令內容不影響它的決策）。
  *
- * `--live` 換成真實供應商（issue #31 的一次性人工驗證）。那條路徑會花錢，
+ * `--live` 換成真實供應商。那條路徑會花錢，
  * **不進 CI** —— CI 不放模型 secret。
  */
 
-/** 真模型路徑的啟動：載入環境、裝對外代理（#746），回憑證服務。這支腳本跑到行程結束，代理不另收尾。 */
+/** 真模型路徑的啟動：載入環境、裝對外代理，回憑證服務。這支腳本跑到行程結束，代理不另收尾。 */
 async function launchLive(): Promise<CredentialService> {
   const { credentials, launchEnv, keySourceOf, assertKeyLocated } = loadLiveLaunchEnv({
     store: false,
   });
-  // 用出廠設定，金鑰名一律是預設的（#1604），搬家檢查照舊在這裡做。
+  // 用出廠設定，金鑰名一律是預設的，搬家檢查照舊在這裡做。
   assertKeyLocated(LIVE_API_KEY_ENV);
   const keySource = keySourceOf(LIVE_API_KEY_ENV);
   if (keySource !== undefined) console.error(keySource);

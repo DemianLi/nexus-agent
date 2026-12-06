@@ -1,5 +1,5 @@
 /**
- * serve 的伺服器日誌出口（[#1534](https://github.com/DemianLi/nexus-agent/issues/1534)）。
+ * serve 的伺服器日誌出口。
  *
  * 1. **輸出口可注入**：寫到 `write`，serve 交進來的是 `options.log ?? console.log`，所以既有測試抓得到、systemd 底下進 stdout。
  * 2. **`format: 'json'`**：一行一個 JSON 物件（`ts`、`level`、`logger`、`msg`、可選 `thread_id`），訊息裡的換行留在 `msg` 字串裡。偏離登記見 `settings/logger-console.ts` 偏離二。
@@ -235,7 +235,7 @@ export interface ServerLog {
   /** 別的名字的 logger：門檻可以在清單的 `levels` 裡以名字單獨設。 */
   logger(name: string): ServerLogger;
   /**
-   * `serve` logger，但這一條帶著結構化欄位（#1536）：JSON 模式多出 `thread_id`、`run_id`、`seq`、`code`、`status`、`provider_request_id`
+   * `serve` logger，但這一條帶著結構化欄位：JSON 模式多出 `thread_id`、`run_id`、`seq`、`code`、`status`、`provider_request_id`
    * 這幾個鍵，文字模式的行不變。**每次回新的 logger**，欄位不會漏到別的行。
    */
   serveWith(fields: TurnFailedFields): ServerLogger;
@@ -257,9 +257,7 @@ function isAggregateError(error: unknown): error is Error & { errors: unknown[] 
   return error instanceof Error && Array.isArray((error as { errors?: unknown }).errors);
 }
 
-/**
- * 開一份伺服器日誌，exporter 先不掛。
- */
+/** exporter 先不掛。 */
 export function createServerLog(write: LogWrite): ServerLog {
   let exporter: ServerLogExporter | undefined;
   const buffer: LogMessage[] = [];

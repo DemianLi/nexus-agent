@@ -1,4 +1,4 @@
-/** 過程違反清單（#436）：每一種各一條正向、乾淨的日誌一條反向。 */
+/** 過程違反清單：每一種各一條正向、乾淨的日誌一條反向。 */
 
 import type { SessionEvent } from '@nexus/core';
 import { describe, expect, it } from 'vitest';

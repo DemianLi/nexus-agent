@@ -27,6 +27,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { basename, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { JSON_SCHEMA, load } from 'js-yaml';
+import { errorMessage } from './error-message.js';
 import { repositoryRoot } from './repository-root.js';
 import {
   extractPersistenceSchema,
@@ -1288,7 +1289,7 @@ export function runPersistenceChanges(
       schemaVersion: 1,
       ok: false,
       operation: commandOperation(args),
-      message: error instanceof Error ? error.message : String(error),
+      message: errorMessage(error),
       code: error instanceof PersistenceChangeFailure ? error.code : 'verification-failed',
       changes: error instanceof PersistenceChangeFailure ? error.changes : [],
       roots: error instanceof PersistenceChangeFailure ? error.roots : [],
@@ -1306,7 +1307,7 @@ if (import.meta.main) {
     if (process.argv.includes('--json') && !(JSON.parse(output) as { ok: boolean }).ok)
       process.exitCode = 1;
   } catch (error: unknown) {
-    console.error(error instanceof Error ? error.message : String(error));
+    console.error(errorMessage(error));
     process.exitCode = 1;
   }
 }
