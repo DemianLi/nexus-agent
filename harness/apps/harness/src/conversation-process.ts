@@ -141,15 +141,8 @@ async function main(): Promise<void> {
       ...(sessionLog !== undefined && { sessionLog }),
       ...(approval.link !== undefined && { approval: approval.link }),
       ...(kernelTree !== undefined && {
-        kernel: (report, commit, take) =>
-          createKernelLeaf(
-            kernelTree,
-            report,
-            commit,
-            (line) => console.error(line),
-            undefined,
-            take,
-          ),
+        kernel: (report, commit) =>
+          createKernelLeaf(kernelTree, report, commit, (line) => console.error(line)),
       }),
       log: (line) => console.error(line),
       exit: async (code) => {

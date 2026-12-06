@@ -32,9 +32,6 @@ export const REPORT_METHOD = 'report';
 /** 把清單上 `v2` 的列整份交給組合行程的內核（`host/src/composition/leaf_exec.rs` 的 `tree`）。 */
 export const TREE_METHOD = 'tree';
 
-/** 葉子取宿主介面之前問內核的 method（`host/src/composition/leaf_exec.rs` 的 `METHOD_TAKE`）。被拒時訊息以 `denied:` 開頭。 */
-export const TAKE_METHOD = 'take_service';
-
 /** 橋斷了、葉子自己結束的結束碼。 */
 export const BRIDGE_LOST_EXIT_CODE = 70;
 /** 一開始就連不上橋的結束碼。 */
@@ -69,7 +66,6 @@ export interface PairLeafOptions {
   readonly kernel?: (
     report: (body: LeafReportBody) => Promise<void>,
     tree: (rows: readonly KernelRow[], host: readonly KernelHostService[]) => Promise<void>,
-    take: (row: string, service: string) => Promise<void>,
   ) => KernelLeaf;
   /** 有給就在連上橋之後把連線交給它：會話日誌的寫入走這條橋（`composition-session-store.ts`）。 */
   readonly sessionLog?: { connect(client: SessionLogClient): void };
@@ -141,11 +137,6 @@ export async function startPairLeaf(options: PairLeafOptions): Promise<void> {
         rows: rows as unknown as Json,
         host: host as unknown as Json,
       });
-    },
-    async (row, service) => {
-      const bridge = await connected;
-      if (bridge.call === undefined) throw new Error('這條橋不能送 take_service');
-      await bridge.call(TAKE_METHOD, { row, service });
     },
   );
   try {

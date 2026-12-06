@@ -51,9 +51,6 @@ impl Rig {
             .arg(dir.join("leaf.sock"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::from(
-                std::fs::File::create(dir.join("stderr.log")).unwrap(),
-            ))
             .spawn()
             .unwrap();
         let stdin = child.stdin.take();
@@ -84,23 +81,6 @@ impl Rig {
             dir,
             leaf_listener: Some(leaf_listener),
         }
-    }
-
-    /// 組合行程到現在寫在標準錯誤的字（內核事件也印在這裡，稽核看它）。
-    pub fn stderr_text(&self) -> String {
-        std::fs::read_to_string(self.dir.join("stderr.log")).unwrap_or_default()
-    }
-
-    /// 等標準錯誤出現 `needle`，最多等 [`GUARD`]。
-    pub fn wait_stderr(&self, needle: &str) -> bool {
-        let until = Instant::now() + GUARD;
-        while Instant::now() < until {
-            if self.stderr_text().contains(needle) {
-                return true;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        false
     }
 
     pub fn write(&mut self, bytes: &[u8]) {

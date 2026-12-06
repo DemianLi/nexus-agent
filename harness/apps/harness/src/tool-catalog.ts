@@ -146,23 +146,6 @@ export const PACKAGE_MANIFEST: Readonly<Record<string, PackageExpectation>> = {
     reason: '`request_sandbox_escalation` 由 `createCliAgent` 在給了 `--workspace` 時掛上。',
     tools: ['request_sandbox_escalation'],
   },
-  'nexus-plugin-model-usage': {
-    kind: 'none',
-    reason: '逐次模型呼叫的 token 帳目開關，不是模型的工具。',
-  },
-  'nexus-plugin-observation-policy': {
-    kind: 'none',
-    reason: '「先讀後改」觀察策略的開關，不是模型的工具。',
-  },
-  'nexus-plugin-repeat-reminder': {
-    kind: 'none',
-    reason: '重複工具呼叫提醒器的設定，不是模型的工具。',
-  },
-  'nexus-plugin-summarization': { kind: 'none', reason: '摘要的門檻與去向設定，不是模型的工具。' },
-  'nexus-plugin-tool-result-pruner': {
-    kind: 'none',
-    reason: '工具結果剪刀的預算設定，不是模型的工具。',
-  },
   'nexus-plugin-skills': { kind: 'none', reason: '只把技能清單注入系統提示詞。' },
   'nexus-plugin-submit-record': { kind: 'disabled', reason: '`submit_record`，出廠停用。' },
   'nexus-plugin-system-prompt': { kind: 'none', reason: '只組系統提示詞。' },

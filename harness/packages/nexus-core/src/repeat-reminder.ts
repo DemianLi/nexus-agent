@@ -66,7 +66,8 @@ import type { AgentMiddleware } from './base-types.js';
 import { createUnsummarizedHistoryReader, isHistoryFromLog } from './history-shadow.js';
 import { toLoggedMessage } from './logged-message.js';
 import { isMachineMessage } from './langchain-message-adapter.js';
-import type { SessionLookup } from './registry.js';
+import type { NexusPlugin } from './plugin.js';
+import type { PluginRegistry, SessionLookup } from './registry.js';
 import type { SessionLog } from './session-log.js';
 
 /** 提醒 middleware 的名字。錯誤訊息與排序斷言用得到。 */
@@ -549,6 +550,30 @@ export const repeatReminderConfigSchema = z.strictObject({
 
 /** {@link repeatReminderConfigSchema} 驗完的形狀。 */
 export type RepeatReminderConfig = z.infer<typeof repeatReminderConfigSchema>;
+
+/**
+ * 提醒器的**設定條目**。
+ *
+ * 它只做一件事：把驗過的設定提供成 {@link REPEAT_REMINDER_SERVICE} 服務。
+ * **middleware 不在這裡建**——它由 {@link ./fold.ts | foldRegistry} 建與排位。
+ *
+ * **這是登記過的偏離。** dsh 那側 `repeat-tool-reminder` 是 base 的一個普通套件條目，
+ * plugin 自己掛 middleware。我們表達不出來的有兩件：`registry.middleware.use()` 貢獻的
+ * 是一份共用實例、而且插在「其餘 registry middleware」那一區，而這一顆的位置是
+ * 「摘要器之後、其餘之前」並且有四條測試釘著。偏的是載體——條目只負責設定，位置與
+ * 建構仍由 fold 決定。
+ */
+export const repeatReminderPlugin: NexusPlugin<RepeatReminderConfig> = {
+  name: REPEAT_REMINDER_PLUGIN_NAME,
+  Config: repeatReminderConfigSchema,
+  apply(registry: PluginRegistry, config: RepeatReminderConfig) {
+    // **驗在這裡、只驗一次。** 跨欄位規則（升冪、不重複、≥ 2）住在 resolve 裡，
+    // 所以提供出去的是**已經正規化**的設定，fold 拿到就直接用。
+    registry.services.provide(REPEAT_REMINDER_SERVICE, resolveRepeatReminderSettings(config));
+  },
+};
+
+export default repeatReminderPlugin;
 
 /**
  * 一步開頭要附的通知（user 角色，機器造的）。**只對 root 呼叫**；回空陣列＝這一步沒有。

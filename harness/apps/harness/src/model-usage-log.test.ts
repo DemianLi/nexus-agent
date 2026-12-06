@@ -18,7 +18,7 @@
  */
 
 import { SessionRegistry } from '@nexus/core';
-import { modelUsagePlugin } from '@nexus/core/src/core-entries.testkit.js';
+import { modelUsagePlugin } from '@nexus/core/model-usage';
 import type { ModelUsage, PluginEntry, SessionEvent } from '@nexus/core';
 import { describe, expect, it } from 'vitest';
 import { createNexusAgent } from './agent-factory.js';

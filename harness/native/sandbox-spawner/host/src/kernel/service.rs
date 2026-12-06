@@ -66,8 +66,6 @@ pub struct Inject {
     pub name: Cow<'static, str>,
     pub range: Option<Cow<'static, str>>,
     pub optional: bool,
-    /// 宣告了 `provider: host`：這個依賴由宿主提供的介面（組合行程的 `HOST_SERVICES`），不是樹上別的列。
-    pub host: bool,
 }
 
 impl Inject {
@@ -76,7 +74,6 @@ impl Inject {
             name: Cow::Borrowed(name),
             range: None,
             optional: false,
-            host: false,
         }
     }
 
@@ -85,17 +82,11 @@ impl Inject {
         self
     }
 
-    pub const fn host(mut self) -> Inject {
-        self.host = true;
-        self
-    }
-
     pub fn owned(name: &str, range: Option<&str>) -> Inject {
         Inject {
             name: Cow::Owned(name.to_string()),
             range: range.map(|r| Cow::Owned(r.to_string())),
             optional: false,
-            host: false,
         }
     }
 
@@ -104,7 +95,6 @@ impl Inject {
             name: Cow::Borrowed(name),
             range: Some(Cow::Borrowed(range)),
             optional: false,
-            host: false,
         }
     }
 }

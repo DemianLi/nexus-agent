@@ -20,7 +20,7 @@ import { join } from 'node:path';
 import type { BaseMessage } from '@langchain/core/messages';
 import { convertToOpenAITool } from '@langchain/core/utils/function_calling';
 import { MemorySaver } from '@langchain/langgraph';
-import { observationPolicyPlugin } from '@nexus/core/src/core-entries.testkit.js';
+import { observationPolicyPlugin } from '@nexus/core';
 import type { PluginEntry } from '@nexus/core';
 import { describe, expect, it } from 'vitest';
 import { createNexusAgent } from './agent-factory.js';

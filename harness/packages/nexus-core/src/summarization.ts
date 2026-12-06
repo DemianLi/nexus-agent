@@ -121,7 +121,8 @@ import { withModelCallStep } from './model-call-step.js';
 import type { ModelCallStep } from './model-call-step.js';
 import { modelNameOf } from './model-route.js';
 import { readModelUsage, type ModelUsage } from './model-usage.js';
-import type { SessionLookup } from './registry.js';
+import type { NexusPlugin } from './plugin.js';
+import type { PluginRegistry, SessionLookup } from './registry.js';
 import { isReminder } from './repeat-reminder.js';
 import type { SessionEventMap, SessionLog } from './session-log.js';
 import { retryModelCall } from './stream-retry.js';
@@ -2422,3 +2423,29 @@ export const summarizationConfigSchema = z.strictObject({
 
 /** {@link summarizationConfigSchema} 驗完的形狀。 */
 export type SummarizationConfig = z.infer<typeof summarizationConfigSchema>;
+
+/**
+ * 摘要的**設定條目**。
+ *
+ * 它只做一件事：把驗過的設定提供成 {@link SUMMARIZATION_SERVICE} 服務。
+ * **摘要器不在這裡建**——它由 {@link ./fold.ts | foldRegistry} 逐個 agent 各建一份
+ * （認不出身分的呼叫用實例自己的會話名，共用會讓兩個 agent 的那種呼叫寫進同一個檔）。
+ *
+ * **關掉它跟前兩顆不同形。** `disabled: true` 之後 fold 發出去的不是「沒有」，是一顆
+ * **同名空殼**——基座無條件建的那顆摘要器靠同名取代才消得掉，真的不掛的話它會補回來。
+ * 射程是 root、宣告的 subagent 與 fold 補的 `general-purpose` 各一顆。
+ *
+ * 它是設定條目而不是一顆自帶摘要器的外掛：外掛表達不出「逐個 agent 各建一份」與「同名取代基座那顆」，
+ * 兩件都在 fold 做。
+ */
+export const summarizationPlugin: NexusPlugin<SummarizationConfig> = {
+  name: SUMMARIZATION_PLUGIN_NAME,
+  Config: summarizationConfigSchema,
+  apply(registry: PluginRegistry, config: SummarizationConfig) {
+    // **驗在這裡、只驗一次。** 值的規則住在 resolve 裡，所以提供出去的是已經正規化過的
+    // 設定，fold 拿到就直接用。
+    registry.services.provide(SUMMARIZATION_SERVICE, resolveSummarizationSettings(config));
+  },
+};
+
+export default summarizationPlugin;

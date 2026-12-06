@@ -448,7 +448,15 @@ const BASE_SETTINGS = [
   'process-model',
 ] as const;
 
-const TO_PLUGINS = ['live-model', 'cli-script'] as const;
+const TO_PLUGINS = [
+  'repeat-reminder',
+  'tool-result-pruner',
+  'summarization',
+  'observation-policy',
+  'model-usage',
+  'live-model',
+  'cli-script',
+] as const;
 
 export const NON_FUNCTION_ROWS: Readonly<Record<string, RowDestination>> = Object.fromEntries([
   ...BASE_SETTINGS.map((id) => [id, 'base-setting'] as const),

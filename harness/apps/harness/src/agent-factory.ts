@@ -272,7 +272,7 @@ export interface CreateNexusAgentOptions {
   readonly subagentToolFilter?: ToolFilter;
   /**
    * 「先讀後改」策略的開關。省略即開著——**除非**清單上
-   * `@nexus/plugin-observation-policy` 那一列標了 `disabled: true`，三態見 `@nexus/core` 的
+   * `@nexus/core/observation-policy` 那一列標了 `disabled: true`，三態見 `@nexus/core` 的
    * `FoldOptions.observationPolicy`。
    *
    * `false` 是明著接受盲改——一個只寫新檔、從不編輯既有檔的批次流程用得到它。
@@ -281,7 +281,7 @@ export interface CreateNexusAgentOptions {
   readonly observationPolicy?: boolean;
   /**
    * 每一次模型呼叫的 token 帳目要不要記進會話日誌。省略即開著——**除非**清單上
-   * `@nexus/plugin-model-usage` 那一列標了 `disabled: true`，三態見 `@nexus/core` 的
+   * `@nexus/core/model-usage` 那一列標了 `disabled: true`，三態見 `@nexus/core` 的
    * `FoldOptions.modelUsage`。
    *
    * `false` 之後落盤日誌裡不會有 `model/usage`。**評估那條路的數字不受影響**——
@@ -361,7 +361,7 @@ export interface CreateNexusAgentOptions {
   /**
    * 摘要的門檻與去向。給物件就逐格淺合併到 `DEFAULT_SUMMARIZATION` 上，`false` 是真的
    * 關掉：沒有摘要、沒有歷史 offload，也沒有工具結果剪刀。**省略時由清單上
-   * `@nexus/plugin-summarization` 那一列決定**，手搭清單（沒有那一列）才是內建預設；四態見
+   * `@nexus/core/summarization` 那一列決定**，手搭清單（沒有那一列）才是內建預設；四態見
    * `@nexus/core` 的 `FoldOptions.summarization`。
    *
    * **這一格存在是因為基座沒有這個參數。** `createSummarizationMiddleware({ backend })`
@@ -383,7 +383,7 @@ export interface CreateNexusAgentOptions {
   /**
    * 摘要器外面那把工具結果剪刀的預算。給物件就逐格淺合併到 `DEFAULT_TOOL_RESULT_PRUNE`
    * 上，`false` 是摘要照跑、只是不先剪。**省略時由清單上
-   * `@nexus/plugin-tool-result-pruner` 那一列決定**，手搭清單（沒有那一列）才是內建預設；
+   * `@nexus/core/tool-result-pruner` 那一列決定**，手搭清單（沒有那一列）才是內建預設；
    * 四態見 `@nexus/core` 的 `FoldOptions.toolResultPruning`。CLI 與 serve 走的就是
    * 那一列——部署在 patch 裡改它。
    *
@@ -393,7 +393,7 @@ export interface CreateNexusAgentOptions {
   readonly toolResultPruning?: Partial<ToolResultPruneConfig> | false;
   /**
    * 重複工具呼叫的提醒門檻與射程。給物件就逐格淺合併到 `DEFAULT_REPEAT_REMINDER`
-   * （門檻 3／5／8）上，`false` 是明著不要。**省略時由清單上 `@nexus/plugin-repeat-reminder`
+   * （門檻 3／5／8）上，`false` 是明著不要。**省略時由清單上 `@nexus/core/repeat-reminder`
    * 那一列決定**，手搭清單（沒有那一列）才是內建預設；四態見 `@nexus/core` 的
    * `FoldOptions.repeatReminder`。
    *

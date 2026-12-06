@@ -308,7 +308,7 @@ export function apply(ctx: Context, config: z.infer<typeof Config>) {
   `threadSource` 存在。**折進去**：`RowContributions.threadSources` → `registerFolded` 同步折完其餘各格之後，交給 `runThreadSources` 依序 await（所以來源讀得到同一列剛提供的服務，`plugin-fold-tree.test.ts` 釘住）（`harness/packages/nexus-tool-adapter/src/thread-source.ts`；授權表在宿主的 `harness/apps/harness/src/thread-service-grants.ts`）；
   沒有樹的呼叫端走 `mountDetached` 取同一格，授權一律查出廠的表。樹上沒有來源的列，`apply` 只做 `registerFolded` 的同步各步、同步回傳。
   - **給誰用**：工具、閘門與隱藏規則要**每條 thread 各一份**、而且要在組 thread 當下讀宿主服務才定得出來的插件。消費者有 mcp（#2533 把它搬上樹）、plan-mode、sandbox-policy 與 workspace-changes。mcp 的理由：憑證逐 thread 輪替（池鍵帶憑證指紋，#1989）、serve 用連線池而 CLI 每列自己連、
-    放棄重連之後工具藏起來但呼叫得到說明（#2430），這些都要在那一條 thread 的組裝裡讀 `channel`、`mcp.pool@1`、`mcp.credentials@1`、`mcp.sandbox-wrapper@1`、`mcp.guard-wrapper@1`。只需要行程級工具的插件照舊用 `register`。
+    放棄重連之後工具藏起來但呼叫得到說明（#2430），這些都要在那一條 thread 的組裝裡讀 `channel`、`mcp:pool`、`mcp:credentials`、`mcpSandbox`、`mcpGuard`。只需要行程級工具的插件照舊用 `register`。
   - **最小權限**：插件在 `threadSource` 宣告要讀哪幾個服務；宿主據授權表（`harness/apps/harness/src/thread-service-grants.ts`，鍵是模組 specifier）判斷，宣告了沒授權的，**登記當下就拋**、那一列起不來；
     `thread.services.get` 對沒宣告的也拋。出廠的授權表給三顆：`@nexus/plugin-mcp` 七格、`@nexus/plugin-sandbox-policy` 五格、`@nexus/plugin-workspace-changes` 的 `workspaceRoot` 與 `gitStarter`（`DEFAULT_THREAD_SERVICE_GRANTS`）。樹上的插件不一定是我們寫的，而這些服務裡有憑證、連線池與答題管道，所以不給「任何插件讀任何服務」。
   - **`shared`**：同一條 thread 上、**同一顆插件**（同一個模組命名空間）的各列共用一份物件，給同一顆插件的多列互相協調（例如 server 名撞名、共用一顆資源工具的 hub）；不同插件拿到不同份，下一條 thread 是新的一份。

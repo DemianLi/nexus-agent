@@ -2695,7 +2695,7 @@ patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
 
 ```yaml
 - id: repeat-reminder
-  name: '@nexus/plugin-repeat-reminder'
+  name: '@nexus/core/repeat-reminder'
   config:
     thresholds: [3, 5, 8]
     include: []

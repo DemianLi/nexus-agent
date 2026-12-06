@@ -15,8 +15,7 @@
 
 import { HumanMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
-import { REPEAT_REMINDER_MARKER } from '@nexus/core';
-import { repeatReminderPlugin } from '@nexus/core/src/core-entries.testkit.js';
+import { REPEAT_REMINDER_MARKER, repeatReminderPlugin } from '@nexus/core';
 import type { PluginEntry } from '@nexus/core';
 import { createEchoPlugin, ECHO_TOOL_NAME } from './echo.fixture.js';
 import { describe, expect, it } from 'vitest';

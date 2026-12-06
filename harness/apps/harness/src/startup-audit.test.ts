@@ -331,10 +331,10 @@ describe('掉了的列算沒掛', () => {
 });
 
 describe('沒有設定格式卻寫了 config：照樣掛，警告講那份設定沒有作用', () => {
-  const EXTRA = '- id: session-checkpoint-policy\n  config:\n    anything: 1\n';
-  const LINE = '  session-checkpoint-policy（@nexus/core/session-checkpoint-policy）';
+  const EXTRA = '- id: observation-policy\n  config:\n    anything: 1\n';
+  const LINE = '  observation-policy（@nexus/core/observation-policy）';
 
-  it('CLI 與 serve 都起得來，同一段警告指名它；那一列照樣掛著（耐久檢查點照樣在）', async () => {
+  it('CLI 與 serve 都起得來，同一段警告指名它；那一列照樣掛著（先讀後改照樣在）', async () => {
     const env = homeWith(EXTRA);
     const fromCli = await cli(env);
     expect(fromCli.error).toBeUndefined();
@@ -353,7 +353,7 @@ describe('沒有設定格式卻寫了 config：照樣掛，警告講那份設定
       createRegistry({ adaptTool: toLangChainTool }),
     );
     await dispose();
-    expect(registry.disabledEntries.has('session-checkpoint-policy')).toBe(false);
+    expect(registry.disabledEntries.has('observation-policy')).toBe(false);
   });
 });
 

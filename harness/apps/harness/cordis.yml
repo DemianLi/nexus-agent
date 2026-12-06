@@ -247,7 +247,7 @@
 # **這一列寫出全部四格是刻意的**：patch 是整份替換 `config`，所以照著改的人手上要有完整
 # 的一份可以抄；而預設值本身寫在 plugin 的 schema 裡，不是寫在這裡。
 - id: repeat-reminder
-  name: '@nexus/plugin-repeat-reminder'
+  name: '@nexus/core/repeat-reminder'
   config:
     thresholds: [3, 5, 8]
     include: []
@@ -259,7 +259,7 @@
 # **只在摘要開著時有作用**：pruner 唯一的消費者是 compaction，摘要不掛就沒人叫它。
 # 但設定照樣在載入期驗——寫錯不會因為今天剛好沒用到就放過。
 - id: tool-result-pruner
-  name: '@nexus/plugin-tool-result-pruner'
+  name: '@nexus/core/tool-result-pruner'
   config:
     thresholdChars: 8192
     headChars: 4096
@@ -272,7 +272,7 @@
 # **關掉它（`disabled: true`）發的是一顆同名空殼，不是「沒有」**：基座無條件建一顆摘要器，
 # 同名取代是唯一消得掉它的辦法。連帶沒有的還有歷史 offload 與上面那把剪刀。
 - id: summarization
-  name: '@nexus/plugin-summarization'
+  name: '@nexus/core/summarization'
   config:
     trigger:
       - { type: tokens, value: 100000 }
@@ -298,7 +298,7 @@
 #
 # 關掉它等於**這個組裝接受盲改**，不是省一點開銷。
 - id: observation-policy
-  name: '@nexus/plugin-observation-policy'
+  name: '@nexus/core/observation-policy'
 
 # 每一次模型呼叫的 token 帳目記進會話日誌（#264）。**這一列刻意沒有 `config:`**，理由同上
 # 一列：這一顆沒有任何數字可以調，plugin 也就沒有 Config schema，寫了也沒有作用、啟動時印警告。
@@ -308,7 +308,7 @@
 # 的「目前大小」那一行（#528，它讀 root 最新那一筆；環與比例讀的是摘要器的量測，照舊在）。
 # 加總它的仍然沒有——評估那條路的數字是它自己從 `usage_metadata` 加的，跟這一顆無關。
 - id: model-usage
-  name: '@nexus/plugin-model-usage'
+  name: '@nexus/core/model-usage'
 
 # 一輪之中的耐久檢查點（#599）：模型請求之前、工具動手之前（root 與子代理都是），先把那次呼叫所屬的會話日誌
 # 排空到耐久。**這一列同樣沒有 `config:`**，理由同上兩列。

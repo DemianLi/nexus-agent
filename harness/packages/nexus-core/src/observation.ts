@@ -47,6 +47,7 @@ import { posix } from 'node:path';
 
 import { adaptBackendProtocol } from 'deepagents';
 import type { AnyBackendProtocol } from 'deepagents';
+import type { NexusPlugin } from './plugin.js';
 import { toolNameOfCall } from './tool-call-step.js';
 import { TOOL_ERROR_PREFIX } from './tool-events.js';
 import { freshTextResult } from './tool-pipeline.js';
@@ -454,3 +455,34 @@ export function createObservationListener(
  * 刻意不是條目的 `id`——id 是使用者的 patch 改得動的字串。
  */
 export const OBSERVATION_POLICY_PLUGIN_NAME = 'observation-policy';
+
+/**
+ * 「先讀後改」的**設定條目**。
+ *
+ * **它一顆服務都不註冊，`apply` 是空的。** 這不是漏寫，是照抄 dsh：那側
+ * `fs-observation-policy` 的檔頭第一句就是「Event-only filesystem observation policy;
+ * **it registers no service**」。原因在這一顆**沒有設定**——`FoldOptions.observationPolicy`
+ * 是 `boolean` 不是物件，dsh base 那一列（`packages/bundle/base/cordis.patch.yml:264`，
+ * `ddefc45`）也沒有 `config`。
+ *
+ * 所以它跟 {@link ./repeat-reminder.ts | repeatReminderPlugin} 差一格：那邊是四態，這邊
+ * **只有三態**。「條目提供了服務」與「這次組裝沒有經過部署設定層」兩格的正確答案都是
+ * 「照預設開著」，一顆只能表達「開著」的服務因此帶不了任何資訊。真正要分的只有一件事
+ * ——**有沒有被明著關掉**，而那件事 `disabledEntries` 已經記著了。
+ *
+ * **因此這一列沒有 `config`**：沒有 Config schema，寫了也沒有作用——`parseEntryConfig` 照 dsh 原樣交給 `apply`、
+ * 不驗，產品路徑上啟動時印一句警告（見 {@link ./plugin.ts | parseEntryConfig}）。
+ *
+ * **偏離登記**同 {@link ./repeat-reminder.ts | repeatReminderPlugin}：dsh 那側是 base 的一個
+ * 獨立套件、plugin 自己掛 middleware；我們表達不出來的是「逐個 agent 各建一份」
+ * （觀測紀錄在 closure 裡，共用等於把這件事要擋的東西放掉）與位置。偏的是載體，
+ * 建構與排位仍由 fold 決定。
+ */
+export const observationPolicyPlugin: NexusPlugin = {
+  name: OBSERVATION_POLICY_PLUGIN_NAME,
+  apply() {
+    // 空的，而且是承重的空：見上面的檔頭。這一顆唯一的作用是「在場、可以被 disabled」。
+  },
+};
+
+export default observationPolicyPlugin;

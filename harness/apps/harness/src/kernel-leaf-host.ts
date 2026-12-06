@@ -5,8 +5,7 @@
  * @module
  */
 
-import { hostInterfaceOf } from '@nexus/tool-adapter';
-import { MCP_HOST_INTERFACE_NAMES, TREE_HOST_SERVICE_NAMES } from './kernel-tree.js';
+import { TREE_HOST_SERVICE_NAMES } from './kernel-tree.js';
 import type { CommandRegistry } from '@nexus/commands';
 import type { ProjectionRegistry } from '@nexus/projections';
 import { leafShapeOf } from '@nexus/sdk/v2';
@@ -26,7 +25,6 @@ export const LEAF_HANDLE_NAMES: readonly string[] = [
   'events',
   'memory',
   ...TREE_HOST_SERVICE_NAMES,
-  ...MCP_HOST_INTERFACE_NAMES,
 ];
 
 type Tool = Parameters<LeafTree['adoptKernelTool']>[1];
@@ -111,8 +109,6 @@ export function createKernelLeaf(
   commit: (rows: readonly KernelRow[], host: readonly KernelHostService[]) => Promise<void>,
   log: (line: string) => void,
   plugins: Readonly<Record<string, AnyLeafPlugin>> | LeafPluginLookup = listedPlugins(tree),
-  take: (row: string, service: string) => Promise<void> = () =>
-    Promise.reject(new Error('denied: 這個葉子沒有接上內核的授權，不給宿主介面')),
 ): KernelLeaf {
   tree.bindKernelSink({ commit });
   const staged = new Map<string, PluginTools>();
@@ -182,17 +178,6 @@ export function createKernelLeaf(
             handleCollectingDisposers(tree.hostService(name) as object, (dispose) =>
               scope.defer(dispose),
             ),
-        ]),
-      ),
-      ...Object.fromEntries(
-        MCP_HOST_INTERFACE_NAMES.map((name) => [
-          name,
-          (scope: RowScope) => ({
-            forThread: async (thread: object) => {
-              await take(scope.plugin, name);
-              return hostInterfaceOf(thread, name);
-            },
-          }),
         ]),
       ),
       projections: (scope) => ({

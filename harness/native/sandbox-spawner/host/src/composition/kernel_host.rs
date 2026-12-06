@@ -37,7 +37,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use super::leaf_exec::{LeafPort, PortEvent, RowInfo, METHOD_TAKE, METHOD_TREE};
+use super::leaf_exec::{LeafPort, PortEvent, RowInfo, METHOD_TREE};
 use crate::host_protocol::{CallError, ErrorCode};
 use crate::json::{self, Value};
 #[cfg(feature = "test-hooks")]
@@ -92,11 +92,6 @@ host_service!(ProjectionsHost, "projections");
 host_service!(SkillSourcesHost, "skillSources");
 host_service!(CommandsHost, "commands");
 host_service!(SessionDurabilityHost, "sessionDurability");
-host_service!(McpPoolHost, "mcp.pool@1");
-host_service!(McpHostRowHost, "mcp.host-row@1");
-host_service!(McpCredentialsHost, "mcp.credentials@1");
-host_service!(McpSandboxHost, "mcp.sandbox-wrapper@1");
-host_service!(McpGuardHost, "mcp.guard-wrapper@1");
 
 type MakeProvider = fn(String) -> Box<dyn Plugin>;
 
@@ -112,11 +107,6 @@ pub const HOST_SERVICES: &[(&str, MakeProvider)] = &[
     ("skillSources", provider::<SkillSourcesHost>),
     ("commands", provider::<CommandsHost>),
     ("sessionDurability", provider::<SessionDurabilityHost>),
-    ("mcp.pool@1", provider::<McpPoolHost>),
-    ("mcp.host-row@1", provider::<McpHostRowHost>),
-    ("mcp.credentials@1", provider::<McpCredentialsHost>),
-    ("mcp.sandbox-wrapper@1", provider::<McpSandboxHost>),
-    ("mcp.guard-wrapper@1", provider::<McpGuardHost>),
 ];
 
 struct HostDef {
@@ -239,14 +229,6 @@ impl Rows {
                     Build::Dyn(Arc::new(|_| Err(crate::kernel::ConfigError(String::new())))),
                 )
                 .map_err(|err| err.to_string())?;
-                for inject in probe.inject.iter().filter(|inject| inject.host) {
-                    if !HOST_SERVICES.iter().any(|(known, _)| *known == inject.name) {
-                        return Err(format!(
-                            "manifest 的 {} 宣告 provider: host，宿主沒有提供這個服務",
-                            inject.name
-                        ));
-                    }
-                }
                 let handles: Vec<String> = probe
                     .inject
                     .iter()
@@ -440,10 +422,6 @@ impl KernelHost {
                 self.on_tree(pair, *id, payload);
                 return;
             }
-            if method == METHOD_TAKE {
-                self.on_take(pair, *id, payload);
-                return;
-            }
         }
         let forwarded = match event {
             PairEvent::Connected { pid } => {
@@ -563,63 +541,6 @@ impl KernelHost {
             Ok(_) => self.tree_call = Some(id),
             Err(err) => refuse(pair, ErrorCode::ServiceError, err.to_string()),
         }
-    }
-
-    /// 葉子在取一個宿主服務之前問內核：`{ row, service }`。這一列的 manifest 沒宣告 `provider: host` 的 `service`，
-    /// 內核授權（[`crate::kernel::Kernel::authorize`]）回 `Denied` 並送 [`KernelEvent::AccessDenied`]（稽核）；這裡把它回成 `service_error`，
-    /// 訊息以 `denied:` 開頭。判斷只在這裡，葉子那一側不另做一份。
-    fn on_take(&mut self, pair: &mut Pair, id: u64, payload: &Value) {
-        let fail = |pair: &mut Pair, code: ErrorCode, message: String| {
-            let _ = pair.finish(id, Err(CallError { code, message }));
-        };
-        let known = payload.as_object().is_some_and(|all| {
-            all.keys()
-                .all(|key| matches!(key.as_str(), "row" | "service"))
-        });
-        let row = field(payload, "row").and_then(Value::as_str);
-        let service = field(payload, "service").and_then(Value::as_str);
-        let (true, Some(row), Some(service)) = (known, row, service) else {
-            fail(
-                pair,
-                ErrorCode::BadPayload,
-                "take_service 要有字串的 row 與 service，不收別的欄位".to_string(),
-            );
-            return;
-        };
-        if !HOST_SERVICES.iter().any(|(name, _)| *name == service) {
-            fail(
-                pair,
-                ErrorCode::ServiceError,
-                format!("denied: {service} 不是宿主提供的服務"),
-            );
-            return;
-        }
-        let Some(fiber) = self
-            .core
-            .view()
-            .report()
-            .into_iter()
-            .find(|fiber| fiber.name == row && self.names.contains(&fiber.name))
-            .map(|fiber| fiber.id)
-        else {
-            fail(
-                pair,
-                ErrorCode::ServiceError,
-                format!("denied: 樹上沒有 {row} 這一列"),
-            );
-            return;
-        };
-        let outcome = self.core.kernel().authorize(fiber, service, "take");
-        let _ = match outcome {
-            Ok(_) => pair.finish(id, Ok(Value::Null)),
-            Err(err) => pair.finish(
-                id,
-                Err(CallError {
-                    code: ErrorCode::ServiceError,
-                    message: format!("denied: {err}"),
-                }),
-            ),
-        };
     }
 
     fn cut(&mut self, pair: &mut Pair) {

@@ -18,7 +18,12 @@ const KNOWN: Readonly<Record<string, readonly string[]>> = {
   '#3415': ['@nexus/plugin-system-prompt｜ctx.effect'],
 };
 
-const TAKES_NOTHING = ['#settings/live-model', '#settings/scripted-model'];
+const TAKES_NOTHING = [
+  '#settings/live-model',
+  '#settings/scripted-model',
+  '@nexus/core/model-usage',
+  '@nexus/core/observation-policy',
+];
 
 const known = Object.values(KNOWN).flat().sort();
 const ROOT = repositoryRoot();

@@ -24,13 +24,7 @@ import {
   MCP_POOL_SERVICE,
   MCP_SANDBOX_SERVICE,
 } from '@nexus/tools';
-import type {
-  HostInterfaceHandle,
-  NexusTool,
-  ToolAdmission,
-  ToolRegistry,
-  ToolThread,
-} from '@nexus/tools';
+import type { NexusTool, ToolAdmission, ToolRegistry, ToolThread } from '@nexus/tools';
 import { z } from 'zod';
 import { SERVER_NAME_PATTERN, publicToolName } from './names.js';
 import { mcpApprovalRules, mcpApprovalSchema, unknownExempt } from './approval.js';
@@ -301,14 +295,9 @@ const SERVERS = Symbol('mcp:servers');
  *
  * @param thread - 這條 thread。
  * @param declared - 驗過的設定。
- * @param hosts - 宿主介面的 handle（`consumes`，`provider: host`）；沒給或缺席的介面當宿主沒提供。
  * @throws 同一條 thread 上已有一列掛了同一個 `serverName`；寫了 `failOnStartupError: true` 而這一列起不來。
  */
-export async function mountServer(
-  thread: ToolThread,
-  declared: McpConfig,
-  hosts: McpHostInterfaces = {},
-): Promise<void> {
+export async function mountServer(thread: ToolThread, declared: McpConfig): Promise<void> {
   const { serverName } = declared;
   // 名字先佔住，在連線之前：重名是設定寫錯，不是伺服器不在，這一列失敗、不收成警告。
   const slots = thread.shared as { [SERVERS]?: Set<string> };
@@ -327,8 +316,8 @@ export async function mountServer(
   try {
     config = await wrapStdio(
       declared,
-      await hosts[MCP_SANDBOX_SERVICE]?.forThread(thread),
-      await hosts[MCP_GUARD_SERVICE]?.forThread(thread),
+      thread.services.get(MCP_SANDBOX_SERVICE) as McpSandboxWrapper | undefined,
+      thread.services.get(MCP_GUARD_SERVICE) as McpGuardWrapper | undefined,
     );
   } catch (error) {
     unreachable(thread, declared, error);
@@ -342,7 +331,7 @@ export async function mountServer(
   try {
     credentials = resolveCredentials(
       config,
-      await hosts[MCP_CREDENTIALS_SERVICE]?.forThread(thread),
+      thread.services.get(MCP_CREDENTIALS_SERVICE) as McpCredentials | undefined,
     );
   } catch (error) {
     unreachable(thread, config, error);
@@ -350,11 +339,13 @@ export async function mountServer(
   }
   // 掛了 `MCP_HOST_ROW_SERVICE`（per-thread，#3000）就經宿主：連線在宿主那邊，整台一份；這一側向宿主門面 `open` 一份綁定，其餘（工具、核准、資源）照舊。
   // 門面由 harness 給：thread 組裝時是接著宿主的那一個；啟動時的試組（前台與對話行程都有）給的是不連線的門面，`open` 當場回空清單，只驗這一列的設定。
-  const hostRow = await hosts[MCP_HOST_ROW_SERVICE]?.forThread(thread);
+  const hostRow = thread.services.get(MCP_HOST_ROW_SERVICE) as McpHostRowBuilder | undefined;
   const hostBridge = thread.services.get(MCP_HOST_BRIDGE_SERVICE) as HostCaller | undefined;
   const throughHost = hostRow !== undefined && hostBridge !== undefined;
   // 沒走宿主時：宿主給了連線池（serve，#1677）就向池取用，一份設定整台一份連線；沒給（CLI）照舊這次組裝自己連。
-  const pool = throughHost ? undefined : await hosts[MCP_POOL_SERVICE]?.forThread(thread);
+  const pool = throughHost
+    ? undefined
+    : (thread.services.get(MCP_POOL_SERVICE) as McpConnectionPool | undefined);
   if (pool !== undefined) {
     await applyShared(thread, config, await pool.acquire(config, elicitation, credentials));
     return;
@@ -630,31 +621,6 @@ export type McpToolsHandle = Pick<ToolRegistry, 'threadSource'>;
 
 const tools = defineHandle<McpToolsHandle>()('tools', '^2.12.0');
 
-/** 宿主介面的 handle 宣告：選配，`provider: host`。缺席時那個介面當宿主沒提供（行為同今天）。 */
-const hostInterface = <const N extends string, T>(token: N) =>
-  defineHandle<HostInterfaceHandle<T>>()(token, '^1.0.0', { optional: true, provider: 'host' });
-
-const hostPool = hostInterface<typeof MCP_POOL_SERVICE, McpConnectionPool>(MCP_POOL_SERVICE);
-const hostRowInterface = hostInterface<typeof MCP_HOST_ROW_SERVICE, McpHostRowBuilder>(
-  MCP_HOST_ROW_SERVICE,
-);
-const hostCredentials = hostInterface<typeof MCP_CREDENTIALS_SERVICE, McpCredentials>(
-  MCP_CREDENTIALS_SERVICE,
-);
-const hostSandbox = hostInterface<typeof MCP_SANDBOX_SERVICE, McpSandboxWrapper>(
-  MCP_SANDBOX_SERVICE,
-);
-const hostGuard = hostInterface<typeof MCP_GUARD_SERVICE, McpGuardWrapper>(MCP_GUARD_SERVICE);
-
-/** {@link mountServer} 收的宿主介面 handle，鍵是介面名。 */
-export interface McpHostInterfaces {
-  readonly [MCP_POOL_SERVICE]?: HostInterfaceHandle<McpConnectionPool> | undefined;
-  readonly [MCP_HOST_ROW_SERVICE]?: HostInterfaceHandle<McpHostRowBuilder> | undefined;
-  readonly [MCP_CREDENTIALS_SERVICE]?: HostInterfaceHandle<McpCredentials> | undefined;
-  readonly [MCP_SANDBOX_SERVICE]?: HostInterfaceHandle<McpSandboxWrapper> | undefined;
-  readonly [MCP_GUARD_SERVICE]?: HostInterfaceHandle<McpGuardWrapper> | undefined;
-}
-
 /** 不提供服務，只用工具接縫；每條 thread 組的時候才掛 server，改設定從下一條 thread 起生效。 */
 export const manifest = defineManifestV2({
   id: MCP_PLUGIN_NAME,
@@ -663,17 +629,22 @@ export const manifest = defineManifestV2({
   contract: 'v2',
   hooks: defineHooks('tools:gateRules', 'thread:admit', 'thread:section'),
   provides: [],
-  consumes: [tools, hostPool, hostRowInterface, hostCredentials, hostSandbox, hostGuard],
+  consumes: [tools],
   config: mcpConfigSchema,
   reload: { code: 'restart', config: 'next-thread' },
   capabilities: [],
 });
 
-/**
- * {@link mountServer} 還經 `thread.services` 讀的宿主服務：`threadSource` 要先宣告，`thread.services.get` 才給。
- * 答題管道不是 mcp 的介面；宿主門面跟宿主列成對才走宿主，兩者都由宿主的同一次組裝給（沒有宿主時門面是回 `host_absent` 的空殼），所以留在這裡。
- */
-const HOST_SERVICES = [CHANNEL_SERVICE, MCP_HOST_BRIDGE_SERVICE] as const;
+/** {@link mountServer} 讀的宿主服務：`threadSource` 要先宣告，`thread.services.get` 才給。 */
+const HOST_SERVICES = [
+  CHANNEL_SERVICE,
+  MCP_POOL_SERVICE,
+  MCP_HOST_ROW_SERVICE,
+  MCP_HOST_BRIDGE_SERVICE,
+  MCP_CREDENTIALS_SERVICE,
+  MCP_SANDBOX_SERVICE,
+  MCP_GUARD_SERVICE,
+] as const;
 
 /**
  * 行程級的那一次：只登記一個逐條 thread 的來源，每條 thread 組的時候才 {@link mountServer}。
@@ -688,16 +659,7 @@ export const plugin = definePluginV2({
     if (registry.threadSource === undefined) {
       throw new Error('mcp 要宿主的 tools.threadSource()，這個宿主沒有提供');
     }
-    const hosts: McpHostInterfaces = {
-      [MCP_POOL_SERVICE]: handles[MCP_POOL_SERVICE],
-      [MCP_HOST_ROW_SERVICE]: handles[MCP_HOST_ROW_SERVICE],
-      [MCP_CREDENTIALS_SERVICE]: handles[MCP_CREDENTIALS_SERVICE],
-      [MCP_SANDBOX_SERVICE]: handles[MCP_SANDBOX_SERVICE],
-      [MCP_GUARD_SERVICE]: handles[MCP_GUARD_SERVICE],
-    };
-    registry.threadSource((thread) => mountServer(thread, config, hosts), {
-      services: HOST_SERVICES,
-    });
+    registry.threadSource((thread) => mountServer(thread, config), { services: HOST_SERVICES });
   },
 });
 

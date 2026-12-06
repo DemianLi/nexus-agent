@@ -908,13 +908,13 @@ describe('讀清單時一列自己的失敗只讓那一列掉（#751）', () => 
 
   it('沒有設定格式卻寫了 config：不算掉，照樣掛、原樣帶著，記一筆', async () => {
     const { plugins, dropped, ignoredConfig } = await loadRows(
-      "- id: session-checkpoint-policy\n  name: '@nexus/core/session-checkpoint-policy'\n  config:\n    anything: 1\n",
+      "- id: observation-policy\n  name: '@nexus/core/observation-policy'\n  config:\n    anything: 1\n",
     );
     expect(dropped).toEqual([]);
     expect(plugins[0]?.disabled).not.toBe(true);
     expect(plugins[0]?.config).toEqual({ anything: 1 });
     expect(ignoredConfig).toEqual([
-      { id: 'session-checkpoint-policy', module: '@nexus/core/session-checkpoint-policy' },
+      { id: 'observation-policy', module: '@nexus/core/observation-policy' },
     ]);
   });
 
@@ -946,7 +946,7 @@ describe('模組解析', () => {
   });
 
   it('沒寫 config 就不帶——不替沒有 Config 的 plugin 編一份設定出來', async () => {
-    const entry = await resolveEntryModule({ name: '@nexus/core/session-checkpoint-policy' });
+    const entry = await resolveEntryModule({ name: '@nexus/core/observation-policy' });
     expect('config' in entry).toBe(false);
   });
 

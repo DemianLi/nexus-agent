@@ -67,11 +67,6 @@ export interface Consume {
   readonly range: string;
   /** 選配的服務不放進 `inject`，用 `ctx.get` 讀；省略即必要。 */
   readonly optional?: boolean;
-  /**
-   * 這個依賴由誰提供：`host` 是宿主自己提供的介面（組合行程內核的 `HOST_SERVICES`），不是樹上別的列。
-   * 省略即樹上別的列。宣告了才取得到；沒宣告就取用，內核授權層回 `Denied` 並記稽核。
-   */
-  readonly provider?: 'host';
 }
 
 /** 通過驗證的 manifest。 */
@@ -173,14 +168,7 @@ const manifestShape = z.strictObject({
   version,
   owner: nonEmpty,
   provides: z.array(z.strictObject({ token: nonEmpty, version })),
-  consumes: z.array(
-    z.strictObject({
-      token: nonEmpty,
-      range,
-      optional: z.boolean().optional(),
-      provider: z.literal('host').optional(),
-    }),
-  ),
+  consumes: z.array(z.strictObject({ token: nonEmpty, range, optional: z.boolean().optional() })),
   config: z.custom<z.ZodObject>(isStrictObjectSchema, 'config 必須是 zod strictObject'),
   reload: z.strictObject({ code: z.enum(CODE_RELOADS), config: z.enum(CONFIG_RELOADS) }),
   capabilities: z.array(nonEmpty),

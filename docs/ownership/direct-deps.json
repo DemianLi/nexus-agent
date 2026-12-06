@@ -11,7 +11,6 @@
     "@nexus/cordis-plugin-loader",
     "@nexus/cordis-plugin-logger-console",
     "@nexus/core",
-    "@nexus/core-settings",
     "@nexus/deque",
     "@nexus/feedback",
     "@nexus/fs",
@@ -27,23 +26,18 @@
     "@nexus/plugin-goal",
     "@nexus/plugin-mcp",
     "@nexus/plugin-memory",
-    "@nexus/plugin-model-usage",
-    "@nexus/plugin-observation-policy",
     "@nexus/plugin-permission-presets",
     "@nexus/plugin-plan-mode",
     "@nexus/plugin-present",
     "@nexus/plugin-quickjs",
-    "@nexus/plugin-repeat-reminder",
     "@nexus/plugin-sandbox-policy",
     "@nexus/plugin-skills",
     "@nexus/plugin-submit-record",
-    "@nexus/plugin-summarization",
     "@nexus/plugin-system-prompt",
     "@nexus/plugin-telemetry-otel",
     "@nexus/plugin-time-context",
     "@nexus/plugin-todo",
     "@nexus/plugin-token-meter",
-    "@nexus/plugin-tool-result-pruner",
     "@nexus/plugin-trajectory",
     "@nexus/plugin-workspace-changes",
     "@nexus/projections",
@@ -999,10 +993,6 @@
           "section": "devDependencies"
         },
         {
-          "manifest": "harness/packages/nexus-core-settings/package.json",
-          "section": "devDependencies"
-        },
-        {
           "manifest": "harness/packages/nexus-deque/package.json",
           "section": "devDependencies"
         },
@@ -1059,14 +1049,6 @@
           "section": "devDependencies"
         },
         {
-          "manifest": "harness/packages/nexus-plugin-model-usage/package.json",
-          "section": "devDependencies"
-        },
-        {
-          "manifest": "harness/packages/nexus-plugin-observation-policy/package.json",
-          "section": "devDependencies"
-        },
-        {
           "manifest": "harness/packages/nexus-plugin-permission-presets/package.json",
           "section": "devDependencies"
         },
@@ -1083,10 +1065,6 @@
           "section": "devDependencies"
         },
         {
-          "manifest": "harness/packages/nexus-plugin-repeat-reminder/package.json",
-          "section": "devDependencies"
-        },
-        {
           "manifest": "harness/packages/nexus-plugin-sandbox-policy/package.json",
           "section": "devDependencies"
         },
@@ -1096,10 +1074,6 @@
         },
         {
           "manifest": "harness/packages/nexus-plugin-submit-record/package.json",
-          "section": "devDependencies"
-        },
-        {
-          "manifest": "harness/packages/nexus-plugin-summarization/package.json",
           "section": "devDependencies"
         },
         {
@@ -1120,10 +1094,6 @@
         },
         {
           "manifest": "harness/packages/nexus-plugin-token-meter/package.json",
-          "section": "devDependencies"
-        },
-        {
-          "manifest": "harness/packages/nexus-plugin-tool-result-pruner/package.json",
           "section": "devDependencies"
         },
         {
@@ -1422,10 +1392,6 @@
           "section": "devDependencies"
         },
         {
-          "manifest": "harness/packages/nexus-core-settings/package.json",
-          "section": "devDependencies"
-        },
-        {
           "manifest": "harness/packages/nexus-deque/package.json",
           "section": "devDependencies"
         },
@@ -1482,14 +1448,6 @@
           "section": "devDependencies"
         },
         {
-          "manifest": "harness/packages/nexus-plugin-model-usage/package.json",
-          "section": "devDependencies"
-        },
-        {
-          "manifest": "harness/packages/nexus-plugin-observation-policy/package.json",
-          "section": "devDependencies"
-        },
-        {
           "manifest": "harness/packages/nexus-plugin-permission-presets/package.json",
           "section": "devDependencies"
         },
@@ -1506,10 +1464,6 @@
           "section": "devDependencies"
         },
         {
-          "manifest": "harness/packages/nexus-plugin-repeat-reminder/package.json",
-          "section": "devDependencies"
-        },
-        {
           "manifest": "harness/packages/nexus-plugin-sandbox-policy/package.json",
           "section": "devDependencies"
         },
@@ -1519,10 +1473,6 @@
         },
         {
           "manifest": "harness/packages/nexus-plugin-submit-record/package.json",
-          "section": "devDependencies"
-        },
-        {
-          "manifest": "harness/packages/nexus-plugin-summarization/package.json",
           "section": "devDependencies"
         },
         {
@@ -1543,10 +1493,6 @@
         },
         {
           "manifest": "harness/packages/nexus-plugin-token-meter/package.json",
-          "section": "devDependencies"
-        },
-        {
-          "manifest": "harness/packages/nexus-plugin-tool-result-pruner/package.json",
           "section": "devDependencies"
         },
         {
@@ -1882,10 +1828,6 @@
           "section": "devDependencies"
         },
         {
-          "manifest": "harness/packages/nexus-core-settings/package.json",
-          "section": "devDependencies"
-        },
-        {
           "manifest": "harness/packages/nexus-deque/package.json",
           "section": "devDependencies"
         },
@@ -1942,14 +1884,6 @@
           "section": "devDependencies"
         },
         {
-          "manifest": "harness/packages/nexus-plugin-model-usage/package.json",
-          "section": "devDependencies"
-        },
-        {
-          "manifest": "harness/packages/nexus-plugin-observation-policy/package.json",
-          "section": "devDependencies"
-        },
-        {
           "manifest": "harness/packages/nexus-plugin-permission-presets/package.json",
           "section": "devDependencies"
         },
@@ -1966,10 +1900,6 @@
           "section": "devDependencies"
         },
         {
-          "manifest": "harness/packages/nexus-plugin-repeat-reminder/package.json",
-          "section": "devDependencies"
-        },
-        {
           "manifest": "harness/packages/nexus-plugin-sandbox-policy/package.json",
           "section": "devDependencies"
         },
@@ -1979,10 +1909,6 @@
         },
         {
           "manifest": "harness/packages/nexus-plugin-submit-record/package.json",
-          "section": "devDependencies"
-        },
-        {
-          "manifest": "harness/packages/nexus-plugin-summarization/package.json",
           "section": "devDependencies"
         },
         {
@@ -2003,10 +1929,6 @@
         },
         {
           "manifest": "harness/packages/nexus-plugin-token-meter/package.json",
-          "section": "devDependencies"
-        },
-        {
-          "manifest": "harness/packages/nexus-plugin-tool-result-pruner/package.json",
           "section": "devDependencies"
         },
         {
@@ -2155,10 +2077,6 @@
           "section": "devDependencies"
         },
         {
-          "manifest": "harness/packages/nexus-core-settings/package.json",
-          "section": "devDependencies"
-        },
-        {
           "manifest": "harness/packages/nexus-deque/package.json",
           "section": "devDependencies"
         },
@@ -2215,14 +2133,6 @@
           "section": "devDependencies"
         },
         {
-          "manifest": "harness/packages/nexus-plugin-model-usage/package.json",
-          "section": "devDependencies"
-        },
-        {
-          "manifest": "harness/packages/nexus-plugin-observation-policy/package.json",
-          "section": "devDependencies"
-        },
-        {
           "manifest": "harness/packages/nexus-plugin-permission-presets/package.json",
           "section": "devDependencies"
         },
@@ -2239,10 +2149,6 @@
           "section": "devDependencies"
         },
         {
-          "manifest": "harness/packages/nexus-plugin-repeat-reminder/package.json",
-          "section": "devDependencies"
-        },
-        {
           "manifest": "harness/packages/nexus-plugin-sandbox-policy/package.json",
           "section": "devDependencies"
         },
@@ -2252,10 +2158,6 @@
         },
         {
           "manifest": "harness/packages/nexus-plugin-submit-record/package.json",
-          "section": "devDependencies"
-        },
-        {
-          "manifest": "harness/packages/nexus-plugin-summarization/package.json",
           "section": "devDependencies"
         },
         {
@@ -2276,10 +2178,6 @@
         },
         {
           "manifest": "harness/packages/nexus-plugin-token-meter/package.json",
-          "section": "devDependencies"
-        },
-        {
-          "manifest": "harness/packages/nexus-plugin-tool-result-pruner/package.json",
           "section": "devDependencies"
         },
         {
@@ -2456,14 +2354,6 @@
           "section": "dependencies"
         },
         {
-          "manifest": "harness/packages/nexus-plugin-model-usage/package.json",
-          "section": "dependencies"
-        },
-        {
-          "manifest": "harness/packages/nexus-plugin-observation-policy/package.json",
-          "section": "dependencies"
-        },
-        {
           "manifest": "harness/packages/nexus-plugin-permission-presets/package.json",
           "section": "dependencies"
         },
@@ -2480,10 +2370,6 @@
           "section": "dependencies"
         },
         {
-          "manifest": "harness/packages/nexus-plugin-repeat-reminder/package.json",
-          "section": "dependencies"
-        },
-        {
           "manifest": "harness/packages/nexus-plugin-sandbox-policy/package.json",
           "section": "dependencies"
         },
@@ -2493,10 +2379,6 @@
         },
         {
           "manifest": "harness/packages/nexus-plugin-submit-record/package.json",
-          "section": "dependencies"
-        },
-        {
-          "manifest": "harness/packages/nexus-plugin-summarization/package.json",
           "section": "dependencies"
         },
         {
@@ -2517,10 +2399,6 @@
         },
         {
           "manifest": "harness/packages/nexus-plugin-token-meter/package.json",
-          "section": "dependencies"
-        },
-        {
-          "manifest": "harness/packages/nexus-plugin-tool-result-pruner/package.json",
           "section": "dependencies"
         },
         {
