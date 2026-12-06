@@ -263,7 +263,7 @@ nexus 不寫這份檔：沒有設定頁，由管理者手動編輯。`harness/ap
 | --- | --- | --- |
 | serve | `true`，受管檔最優先 | `serve-run.ts:885`、`:970-974` |
 | plugin 試組 | `true` | `plugin-trial.ts:103-107` |
-| CLI | `false` | `cli.ts:939`、`:1168` |
+| CLI | `false` | `cli.ts:967`、`:1204` |
 | eval | `false` | `eval/live-launch.ts:8` |
 | spike | `false` | `spike/cli.ts:24` |
 

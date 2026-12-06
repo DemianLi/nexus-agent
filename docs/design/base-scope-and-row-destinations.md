@@ -172,12 +172,12 @@
 | I06 | `cli.ts:41` | `createCommandExecutor`（`:779`） | 函式 | M5：命令執行併進底座（T6），宿主 import 底座套件的子路徑 `@nexus/commands/executor`；底座不是插件，不違反 P4 | 底座套件，不會 `Unavailable`；命令定義來自登記處 |
 | I07 | `cli.ts:70` | `PLAN_COMMAND_NAME`（`:434`、`:1378`） | 常數 | M4：續接時的「計劃模式還開著」那句提示（`RESUMED_PLAN_MODE_NOTICE`，`:434`）是 plan-mode 專屬文字，移進 plan-mode 插件，由它訂閱續接事件發出；宿主只印通用的通知事件，不知道命令叫 `plan` | 不適用 |
 | I07 | 同上 | `recordedPlanMode`（`:1379`） | 日誌折疊 | M3：plan-mode 宣告 `mode` 狀態（事件 `plan/mode`，取最後一筆）；續接提示由插件自己看這份狀態發 | 不適用（宿主不再讀）；插件被關時沒有狀態，也不發提示（同今天 `commands.find(...) !== undefined` 那一條） |
-| I08 | `cli.ts:76` | `recordedSandboxMode`（`:1142`） | 日誌折疊 | M3：sandbox-policy 宣告 `mode` 狀態（事件 `sandbox/mode`，取最後一筆）；宿主用 `sandbox.mode@1` 讀 | `Unavailable`→ 續接照預設起算（同今天「沒有 fence 就照常從預設起算」），但有 `--workspace` 的衝突檢查改在 B18（`--sandbox` 與 `--workspace` 的關係屬必掛條件，第 7.2 節） |
+| I08 | `cli.ts:76` | `recordedSandboxMode`（`:1132`） | 日誌折疊 | M3：sandbox-policy 宣告 `mode` 狀態（事件 `sandbox/mode`，取最後一筆）；宿主用 `sandbox.mode@1` 讀 | `Unavailable`→ 續接照預設起算（同今天「沒有 fence 就照常從預設起算」），但有 `--workspace` 的衝突檢查改在 B18（`--sandbox` 與 `--workspace` 的關係屬必掛條件，第 7.2 節） |
 | I09 | `serve-run.ts:97` | `McpConnectionPool`（`:908`） | 供給（類別） | M1：同 I01 的 `mcp.pool@1`。池的實作離開 `@nexus/plugin-mcp`，放進宿主側的套件（行程級，不屬任何對話的插件）；mcp 插件只保留使用它的那一半 | 宿主不收錯誤（它是提供者）；同 I01 |
 | I10 | `serve-run.ts:98` | `recordedSandboxMode`（`:1907`） | 日誌折疊 | M3，同 I08 | 同 I08 |
-| I11 | `wire-handler.ts:169` | `createCommandExecutor`（`:2424`） | 函式 | M5：命令執行併進底座（T6），宿主 import 底座套件的子路徑 `@nexus/commands/executor`；底座不是插件，不違反 P4 | 底座套件，不會 `Unavailable`；命令定義來自登記處 |
-| I11 | 同上 | `CommandAttachmentRejected`（`:3573`） | 類別（錯誤） | M5：同 I06，例外類別隨命令執行併進底座，從 `@nexus/commands/executor` import | 不適用 |
-| I11 | 同上 | `runsWhileBusy`（`:3535`） | 函式 | M5：同 I06，函式隨命令執行併進底座，從 `@nexus/commands/executor` import | 底座套件 |
+| I11 | `wire-handler.ts:168` | `createCommandExecutor`（`:2422`） | 函式 | M5：命令執行併進底座（T6），宿主 import 底座套件的子路徑 `@nexus/commands/executor`；底座不是插件，不違反 P4 | 底座套件，不會 `Unavailable`；命令定義來自登記處 |
+| I11 | 同上 | `CommandAttachmentRejected`（`:3571`） | 類別（錯誤） | M5：同 I06，例外類別隨命令執行併進底座，從 `@nexus/commands/executor` import | 不適用 |
+| I11 | 同上 | `runsWhileBusy`（`:3533`） | 函式 | M5：同 I06，函式隨命令執行併進底座，從 `@nexus/commands/executor` import | 底座套件 |
 | I12 | `thread-service-grants.ts:11` | `MCP_POOL_SERVICE`（表上 `:30`） | 授權表 | M5＋B3：變成介面 id 加版本，寫在政策表，不 import；見第 5.3 節 | 宿主是政策的維護者，不收錯誤；消費者（mcp）未授權 → `Denied`（今天是登記當下就拋），B18 在提交前就擋 |
 | I12 | `thread-service-grants.ts:11` | `MCP_HOST_ROW_SERVICE`（表上 `:31`） | 授權表 | M5＋B3：變成介面 id 加版本，寫在政策表，不 import；見第 5.3 節 | 宿主是政策的維護者，不收錯誤；消費者（mcp）未授權 → `Denied`（今天是登記當下就拋），B18 在提交前就擋 |
 | I12 | `thread-service-grants.ts:11` | `MCP_HOST_BRIDGE_SERVICE`（表上 `:32`） | 授權表 | M5＋B3：變成介面 id 加版本，寫在政策表，不 import；見第 5.3 節 | 宿主是政策的維護者，不收錯誤；消費者（mcp）未授權 → `Denied`（今天是登記當下就拋），B18 在提交前就擋 |

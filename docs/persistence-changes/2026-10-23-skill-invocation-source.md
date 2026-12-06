@@ -33,7 +33,7 @@ changes:
 <a id="compatibility"></a>
 ## 相容性
 
-同版。舊紀錄：沒有這個分支的日誌照舊，型別只多不少，既有分支一個字沒動。舊讀方（develop a603804a）讀新紀錄：讀盤驗證（#1549，`validateSessionEventData` 與信封白名單）不檢查 `user/message.source.kind` 的值表，所以不拒收、不判損壞；按來源分流的讀方都是正向判準——歷史畫面只畫 `kind === 'user'`（`conversation-history.ts:237`），goal 的直接人類授權只認 `user`（`packages/nexus-plugin-goal/src/authority.ts:73`），引用別的會話時組快照的角色（`session-reference.ts:215`）與 eval 的提醒鏈（`eval/session-scan.ts:310`）也只認 `user`；重放只特殊處理 `plugin`，其餘原樣放回模型歷史，所以續接後模型看到的與當下相同。舊讀方唯一的差別在軌跡面板：它把不認得的 kind 當成輪中輸入（不帶預覽）列一筆；新版照 `session-reference` 的規則略過（`packages/nexus-plugin-trajectory/src/trajectory.ts`）。這是可捨棄的觀測功能，舊讀方顯示多一筆，不影響日誌本身與續接。新讀方讀舊紀錄：行為與以前相同，沒有這個 kind 的日誌走的分支沒變。所以不需要拒絕訊號，不升版。
+同版。舊紀錄：沒有這個分支的日誌照舊，型別只多不少，既有分支一個字沒動。舊讀方（develop a603804a）讀新紀錄：讀盤驗證（#1549，`validateSessionEventData` 與信封白名單）不檢查 `user/message.source.kind` 的值表，所以不拒收、不判損壞；按來源分流的讀方都是正向判準——歷史畫面只畫 `kind === 'user'`（`conversation-history.ts:236`），goal 的直接人類授權只認 `user`（`packages/nexus-plugin-goal/src/authority.ts:73`），引用別的會話時組快照的角色（`session-reference.ts:215`）與 eval 的提醒鏈（`eval/session-scan.ts:310`）也只認 `user`；重放只特殊處理 `plugin`，其餘原樣放回模型歷史，所以續接後模型看到的與當下相同。舊讀方唯一的差別在軌跡面板：它把不認得的 kind 當成輪中輸入（不帶預覽）列一筆；新版照 `session-reference` 的規則略過（`packages/nexus-plugin-trajectory/src/trajectory.ts`）。這是可捨棄的觀測功能，舊讀方顯示多一筆，不影響日誌本身與續接。新讀方讀舊紀錄：行為與以前相同，沒有這個 kind 的日誌走的分支沒變。所以不需要拒絕訊號，不升版。
 
 <a id="verification"></a>
 ## 驗證
