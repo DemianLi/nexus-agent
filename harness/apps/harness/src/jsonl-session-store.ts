@@ -170,6 +170,7 @@ import type {
   StoredSessionReadOptions,
   StoredSessionSnapshot,
 } from '@nexus/core';
+import { orIfAbsent } from './atomic-file.js';
 import { mib } from './memory-gauge.js';
 import { acquireSessionLease } from './session-lease.js';
 import type { LeaseUnavailable, SessionWriteLease, TryLock } from './session-lease.js';
@@ -1589,12 +1590,7 @@ function generationVanished(id: string): () => SessionNotFoundError {
 
 /** 日誌本文現在有幾個位元組（位元組額度要的，#2115）。不在就是 0；世代檔不在由之後的 {@link readBodySnapshot} 報錯。 */
 async function logBytesOf(logPath: string, fs: StableReadFileSystem): Promise<number> {
-  try {
-    return Number((await fs.stat(logPath)).size);
-  } catch (error: unknown) {
-    if (isNotFound(error)) return 0;
-    throw error;
-  }
+  return orIfAbsent(async () => Number((await fs.stat(logPath)).size), isNotFound, 0);
 }
 
 /** {@link readSessionEntry} 的選項。 */
@@ -1715,13 +1711,12 @@ function latestGenerationIn(
 async function resolveGeneration(
   sessionDirectory: string,
 ): Promise<{ readonly logPath: string; readonly version: number } | undefined> {
-  let entries: Dirent[];
-  try {
-    entries = await readdir(sessionDirectory, { withFileTypes: true });
-  } catch (error: unknown) {
-    if (isAbsentPath(error)) return undefined;
-    throw error;
-  }
+  const entries = await orIfAbsent(
+    () => readdir(sessionDirectory, { withFileTypes: true }),
+    isAbsentPath,
+    undefined,
+  );
+  if (entries === undefined) return undefined;
   const latest = latestGenerationIn(entries);
   return latest && { logPath: join(sessionDirectory, latest.name), version: latest.version };
 }
@@ -1921,12 +1916,7 @@ function orphanTombstone(id: string, tombstonePath: string): SessionCorruptionEr
  * 世代檔的 header 行（{@link readFirstLine}）。檔不在、空檔、第一行還沒換行都是 `undefined`：當成不在，不算讀不懂。
  */
 async function headerLineOf(logPath: string, signal?: AbortSignal): Promise<Buffer | undefined> {
-  try {
-    return await readFirstLine(logPath, signal);
-  } catch (error: unknown) {
-    if (isNotFound(error)) return undefined;
-    throw error;
-  }
+  return orIfAbsent(() => readFirstLine(logPath, signal), isNotFound, undefined);
 }
 
 /**
@@ -1967,13 +1957,12 @@ async function readSite(
 ): Promise<SessionEntry | undefined> {
   const { fs = defaultStableReadFs, signal, ...parseOptions } = options;
   if (site.layout === 'two-file') {
-    let text: string;
-    try {
-      text = (await fs.readFile(site.headerPath)).toString('utf8');
-    } catch (error: unknown) {
-      if (isNotFound(error)) return undefined;
-      throw error;
-    }
+    const text = await orIfAbsent(
+      async () => (await fs.readFile(site.headerPath)).toString('utf8'),
+      isNotFound,
+      undefined,
+    );
+    if (text === undefined) return undefined;
     const tombstone = tombstoneOf(text);
     if (tombstone !== undefined) {
       // 墓碑不是一份會話：會話目錄在就由那一項代表，不在就是孤兒墓碑（{@link orphanTombstone}）。
@@ -2122,14 +2111,8 @@ async function fileRevision(
   path: string,
   fs: StableReadFileSystem = defaultStableReadFs,
 ): Promise<string> {
-  let stats: BigIntStats;
-  try {
-    stats = await fs.stat(path);
-  } catch (error: unknown) {
-    if (isNotFound(error)) return MISSING_REVISION;
-    throw error;
-  }
-  return identityOf(stats);
+  const stats = await orIfAbsent(() => fs.stat(path), isNotFound, undefined);
+  return stats === undefined ? MISSING_REVISION : identityOf(stats);
 }
 
 /** 列舉預設同時讀幾份。 */
@@ -2206,13 +2189,12 @@ async function listStoredSessions(
   const { signal } = options;
   const { catalog, fs } = context;
   signal?.throwIfAborted();
-  let entries: Dirent[];
-  try {
-    entries = await readdir(directory, { withFileTypes: true });
-  } catch (error: unknown) {
-    if (isNotFound(error)) return { sessions: [], unreadable: 0 };
-    throw error;
-  }
+  const entries = await orIfAbsent(
+    () => readdir(directory, { withFileTypes: true }),
+    isNotFound,
+    undefined,
+  );
+  if (entries === undefined) return { sessions: [], unreadable: 0 };
   // 經後端共用的上限一份一份讀（#1559 N0627）。每份開始前看一次 signal：
   // 被取消的列舉，排隊中的那幾份輪到時才拋。
   const outcomes = settledValues(
@@ -2300,13 +2282,12 @@ async function otherLayoutEntry(
   const { id } = entry.header;
   if (entry.layout === 'generation') {
     const legacy = twoFileSite(directory, safeBaseName(id));
-    let text: string;
-    try {
-      text = (await fs.readFile(legacy.headerPath)).toString('utf8');
-    } catch (error: unknown) {
-      if (isNotFound(error)) return undefined;
-      throw error;
-    }
+    const text = await orIfAbsent(
+      async () => (await fs.readFile(legacy.headerPath)).toString('utf8'),
+      isNotFound,
+      undefined,
+    );
+    if (text === undefined) return undefined;
     let tombstone: { readonly id: string } | undefined;
     try {
       tombstone = tombstoneOf(text);
@@ -3024,13 +3005,12 @@ export interface SessionStoreDirectory {
 export async function listSessionStoreDirectories(
   rootDir: string,
 ): Promise<readonly SessionStoreDirectory[]> {
-  let entries;
-  try {
-    entries = await readdir(rootDir, { withFileTypes: true });
-  } catch (error: unknown) {
-    if (isNotFound(error)) return [];
-    throw error;
-  }
+  const entries = await orIfAbsent(
+    () => readdir(rootDir, { withFileTypes: true }),
+    isNotFound,
+    undefined,
+  );
+  if (entries === undefined) return [];
   const found: SessionStoreDirectory[] = [];
   for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
     if (!entry.isDirectory()) continue;
