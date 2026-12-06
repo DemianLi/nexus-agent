@@ -1,8 +1,7 @@
 /**
  * 線的 server 端：一個 `(Request) => Response` 的 handler。
  *
- * **不綁 port 是刻意的。** 這一整條線在測試裡跑得完
- * ——零 port、零網路、零憑證，而 CI 上沒有任何服務憑證，測試必須自足。
+ * **不綁 port 是刻意的。** 這一整條線在測試裡跑得完——零 port、零網路、零憑證，而 CI 上沒有任何服務憑證，測試必須自足。
  *
  * 錯誤分兩層：
  *
@@ -361,8 +360,7 @@ export interface ThreadAgent {
    * 把這個 thread 的**每一份**會話日誌接上落盤，選配。
    *
    * **這一條與上面那個口不同層**：那兩件事的答案來自 `createCliAgent`（掛了什麼 plugin
-   * 決定有沒有遙測後端、有沒有參與者），而落盤是**一台 server 一份**的答案
-   * ——開不開由清單上 `session-persistence` 那一列講（`runServe` 起動期解一次），寫去哪裡
+   * 決定有沒有遙測後端、有沒有參與者），而落盤是**一台 server 一份**的答案——開不開由清單上 `session-persistence` 那一列講（`runServe` 起動期解一次），寫去哪裡
    * 由**呼叫方式**講（`serve-run.ts` 的日誌根：`--session-log`，沒給就是 harness home 底下的
    * `sessions`）。所以組裝點是 `runServe` 自己的閉包，不是 `createCliAgent` 的回傳值。
    *

@@ -35,14 +35,14 @@
 | `reason` | 意思 | 程式 |
 | --- | --- | --- |
 | `not-mapping` | 根不是 mapping | `credentials.ts:381-383` |
-| `version` | `version` 缺、或不等於 1（含只有外來的頂層鍵、沒有 `version` 的檔） | `:388` |
-| `records` | 有 `records` 這個頂層鍵 | `:391` |
-| `refs-not-mapping` | `refs` 不是 mapping | `:396-399` |
-| `bad-name` | `refs` 的鍵不是環境變數形狀 | `:405-409` |
-| `not-string` | `refs` 的值不是字串（數字、布林、null、沒寫、mapping、序列） | `:412` |
-| `empty-string` | `refs` 的值是空字串 | `:413-415` |
-| `duplicate-key` | 同一層有重複的鍵（頂層或 `refs` 裡），包括換成同一個名字的兩個鍵（見〈形狀〉） | `:358-365` 的 `uniqueKeys`、`:430-437` 的 `uniqueEntries` |
-| `yaml` | 其他 YAML 錯誤（沒關上的括號、多份文件），以及解析前就拒的字元、太深的巢狀、指令、明示 tag、錨點、別名、顯式鍵、空鍵與集合鍵（見〈形狀〉） | `:358-374`；字元是 `:350-357`，巢狀是 `:375`，指令、tag、錨點與別名是 `:376-377`，顯式鍵與空鍵是 `:378`，集合鍵是 `:379` |
+| `version` | `version` 缺、或不等於 1（含只有外來的頂層鍵、沒有 `version` 的檔） | `:387` |
+| `records` | 有 `records` 這個頂層鍵 | `:390` |
+| `refs-not-mapping` | `refs` 不是 mapping | `:395-398` |
+| `bad-name` | `refs` 的鍵不是環境變數形狀 | `:404-408` |
+| `not-string` | `refs` 的值不是字串（數字、布林、null、沒寫、mapping、序列） | `:411` |
+| `empty-string` | `refs` 的值是空字串 | `:412-414` |
+| `duplicate-key` | 同一層有重複的鍵（頂層或 `refs` 裡），包括換成同一個名字的兩個鍵（見〈形狀〉） | `:357-364` 的 `uniqueKeys`、`:429-436` 的 `uniqueEntries` |
+| `yaml` | 其他 YAML 錯誤（沒關上的括號、多份文件），以及解析前就拒的字元、太深的巢狀、指令、明示 tag、錨點、別名、顯式鍵、空鍵與集合鍵（見〈形狀〉） | `:357-373`；字元是 `:349-356`，巢狀是 `:374`，指令、tag、錨點與別名是 `:375-376`，顯式鍵與空鍵是 `:377`，集合鍵是 `:378` |
 
 `duplicate-key` 與 `yaml` 在 TS 是 YAML 函式庫的錯誤碼（`DUPLICATE_KEY`、`BLOCK_AS_IMPLICIT_KEY`、`MULTIPLE_DOCS`…）；換成同一個名字的兩個鍵由
 `uniqueEntries` 自己講成 `DUPLICATE_KEY`；指令、明示 tag、錨點與別名是 nexus 自己的 `DIRECTIVE_NOT_ALLOWED`、`TAG_NOT_ALLOWED`、`ANCHOR_NOT_ALLOWED`、`ALIAS_NOT_ALLOWED`，
@@ -261,9 +261,9 @@ nexus 不寫這份檔：沒有設定頁，由管理者手動編輯。`harness/ap
 
 | 入口 | `store` | 程式 |
 | --- | --- | --- |
-| serve | `true`，受管檔最優先 | `serve-run.ts:885`、`:975-979` |
+| serve | `true`，受管檔最優先 | `serve-run.ts:885`、`:970-974` |
 | plugin 試組 | `true` | `plugin-trial.ts:103-107` |
-| CLI | `false` | `cli.ts:967`、`:1214` |
+| CLI | `false` | `cli.ts:939`、`:1168` |
 | eval | `false` | `eval/live-launch.ts:8` |
 | spike | `false` | `spike/cli.ts:24` |
 
