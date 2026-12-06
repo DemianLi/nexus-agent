@@ -20,7 +20,7 @@
  * **這個理由今天縮小了，沒有整條失效**：格式 9 起 `assistant/message` 就在日誌裡（{@link ./session-log.ts}
  * 檔頭，#305，寫它的是 {@link ./model-calls.ts} 那顆同族 middleware），正常回來的呼叫有地方掛。
  * **還沒有載體的是其餘失敗的那幾次呼叫**（#1022）：dsh 把失敗嘗試的用量掛在 `assistant/attempt` 上，
- * 我們只在串流中途失敗又整次重打時才寫它（#520）；其餘拋錯與被中止的呼叫沒有回覆可記
+ * 我們只在串流中途失敗又整次重打時才寫它；其餘拋錯與被中止的呼叫沒有回覆可記
  * （`assistant/message` 不寫在那種呼叫上），串流裡報過的用量卻是真的花掉了。用量獨立成一顆事件，
  * 這些 token 才進得了帳。要不要把正常回來的那一半改掛回 `assistant/message` 是另一個決定，這裡沒有做。
  *
@@ -30,7 +30,7 @@
  * 沒退的還有第二件：**輪級彙總我們同樣不寫回日誌**。要一輪花了多少，讀日誌自己加，
  * 跟 dsh 的 `deriveTurnTokenUsage` 一樣。
  *
- * ## 沒有正常回來的呼叫也記（[#1022](https://github.com/DemianLi/nexus-agent/issues/1022)）
+ * ## 沒有正常回來的呼叫也記
  *
  * dsh 的 `assistant/attempt` 串流裡報了用量就算，失敗與中止的 attempt 也在帳上
  * （`packages/llm/token-meter/src/usage-projection.ts`）。我們的呼叫拋錯時沒有回應物件可讀，v3 串流的模型層又收不到 token 回呼，
@@ -59,7 +59,7 @@
  * 工具呼叫算出來的 `runId` 是同一個值**。所以 {@link ./session-address.ts |
  * toolCallSessionAddress} 原封不動就對，兩列已經補進那個檔頭的表與它的測試。
  *
- * ## 帳目記不進去，這次呼叫失敗（[#1702](https://github.com/DemianLi/nexus-agent/issues/1702)）
+ * ## 帳目記不進去，這次呼叫失敗
  *
  * dsh 的用量跟著 `assistant/message`／`assistant/attempt` 一起寫（見上），那兩顆寫不進去這一輪失敗
  * （`packages/core/agent-loop/src/agent.ts:484-510`、`:537-558`）。所以 `append` 自己拋就往外拋：正常回來的那次，
@@ -182,7 +182,7 @@ export function readModelUsage(message: unknown): ModelUsage | undefined {
 
 /**
  * 數字驗得過就成一筆帳目，驗不過整筆不要——{@link readModelUsage} 的檢查，給「數字不是從訊息上讀的」那條路
- * 共用：adapter 在串流裡看到的用量（[#1022](https://github.com/DemianLi/nexus-agent/issues/1022)）同一把尺。
+ * 共用：adapter 在串流裡看到的用量同一把尺。
  *
  * 快取兩桶（#724）照 dsh `turn-usage.ts` 的 `normalizeUsage`：
  *
@@ -192,7 +192,6 @@ export function readModelUsage(message: unknown): ModelUsage | undefined {
  *
  * @param input - 供應商報的 prompt token 數，**含**快取兩桶。
  * @param output - 回應 token 數。
- * @param total - 供應商報的完整總量。
  * @param cache - 快取讀、快取寫（還沒驗）；省略＝沒報。
  * @returns 驗得過的帳目（`inputTokens` 已減掉快取），或 `undefined`。
  */
@@ -234,7 +233,7 @@ function validateAttempt(reported: AttemptUsage | undefined): ModelUsage | undef
 }
 
 /**
- * 沒有正常回來的呼叫：adapter 在串流裡報過用量才記一筆帶 `outcome` 的 `model/usage`（[#1022](https://github.com/DemianLi/nexus-agent/issues/1022)）。
+ * 沒有正常回來的呼叫：adapter 在串流裡報過用量才記一筆帶 `outcome` 的 `model/usage`。
  *
  * **沒報、或報得對不起來就什麼都不記**——「不知道花了多少」不是 0，由配對的 `model/end.outcome` 表態。
  *
@@ -291,7 +290,7 @@ export function createModelUsageRecorder(sessions: {
       try {
         response = await handler(request);
       } catch (error) {
-        // 拋錯的呼叫：供應商若在串流裡報過用量，那些 token 照樣花掉了（#1022）。
+        // 拋錯的呼叫：供應商若在串流裡報過用量，那些 token 照樣花掉了。
         recordUnfinished(sessions, request, modelCallAborted(request) ? 'aborted' : 'error', {
           error,
         });
@@ -311,7 +310,7 @@ export function createModelUsageRecorder(sessions: {
         configurable: (request as { runtime?: { configurable?: unknown } }).runtime?.configurable,
       });
       if (found.kind !== 'ok') return response;
-      // 記不進去從這裡拋，回覆不進 graph state（#1702，見檔頭）。
+      // 記不進去從這裡拋，回覆不進 graph state。
       found.log.append('model/usage', withModelCall(usage, currentModelCall(found.log)));
       return response;
     },
@@ -328,8 +327,7 @@ export function createModelUsageRecorder(sessions: {
  *
  * **承重的常數**：{@link ./fold.ts | foldRegistry} 拿它去問
  * {@link ./registry.ts | DisabledEntryView}，所以它是「這一顆被明著關掉了」的唯一鍵。
- * 刻意不是條目的 `id`——id 是使用者的 patch 改得動的字串
- * （[#456](https://github.com/DemianLi/nexus-agent/issues/456)）。
+ * 刻意不是條目的 `id`——id 是使用者的 patch 改得動的字串。
  *
  * **取名沒有跟 dsh 的套件名走，而那是刻意的。** 它那側最接近的是 `llm/token-meter`，
  * 但那個套件做的是輪級彙總（`deriveTurnTokenUsage`，一道純折疊），而我們這一顆做的是
@@ -339,7 +337,7 @@ export function createModelUsageRecorder(sessions: {
 export const MODEL_USAGE_PLUGIN_NAME = 'model-usage';
 
 /**
- * 用量記錄器的**設定條目**（[#456](https://github.com/DemianLi/nexus-agent/issues/456)）。
+ * 用量記錄器的**設定條目**。
  *
  * **它一顆服務都不註冊，`apply` 是空的**，形狀同
  * {@link ./observation.ts | observationPolicyPlugin}：這一顆**沒有設定**——
@@ -351,8 +349,8 @@ export const MODEL_USAGE_PLUGIN_NAME = 'model-usage';
  * 不驗，產品路徑上啟動時印一句警告（見 {@link ./plugin.ts | parseEntryConfig}）。
  *
  * **關掉它之後不見的是日誌裡的 `model/usage`**——檔頭第一段講的那本帳——**連帶 web 用量表
- * 的「目前大小」那一行**：pump 與歷史路由把 root 最新那一筆的 `inputTokens` 送上線
- * （[#528](https://github.com/DemianLi/nexus-agent/issues/528)）。那是**讀最新一筆**，不是加總；
+ * 的「目前大小」那一行**：pump 與歷史路由把 root 最新那一筆的 `inputTokens` 送上線。
+ * 那是**讀最新一筆**，不是加總；
  * 環與比例讀的是摘要器的 `context/measure`，不受這一顆影響。**加總它的仍然沒有**，而關掉它
  * 沒有任何東西會紅——那正是這個代價非寫下來不可的理由。數過（2026-09-22，#528 之後再對過）：
  *

@@ -43,9 +43,6 @@ export const PATCH_TOOL_CALLS_MIDDLEWARE_NAME = 'patchToolCallsMiddleware';
 /**
  * 補上去的那則 `ToolMessage` 的內容。
  *
- * @param name - 工具名。
- * @param id - 呼叫 id。
- * @returns 那一句。
  */
 export function patchedToolCallText(name: string, id: string): string {
   // 這句話的措辭**逐字**照基座：成因其實是「那一輪被中斷」，不一定是「有新訊息進來」，
@@ -56,7 +53,6 @@ export function patchedToolCallText(name: string, id: string): string {
 /**
  * 補懸空的呼叫並丟孤兒結果。
  *
- * @param messages - 一整串訊息。
  * @returns `patchedMessages` 是處理後的串；`needsPatch` 是有沒有任何改動。
  */
 export function patchDanglingToolCalls(messages: readonly BaseMessage[]): {

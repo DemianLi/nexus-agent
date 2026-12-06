@@ -266,7 +266,7 @@ describe('requires', () => {
   });
 
   /**
-   * **服務也算數**（[#459](https://github.com/DemianLi/nexus-agent/issues/459)）。
+   * **服務也算數**。
    * 服務名刻意不寫進 `capabilities`，所以這條查的是 `assertRequires` 有沒有真的問第二個
    * 集合——少了它，一個宣告 `requires: ['sandboxPolicy']` 的 plugin 在服務提供得好好的
    * 時候會載入失敗。
@@ -784,7 +784,7 @@ describe('registry.logger', () => {
     expect(() => createRegistry().logger.warn('沒有人')).toThrow(/logger\.warn\(\)/u);
   });
 
-  /** 執行期的話（[#1099](https://github.com/DemianLi/nexus-agent/issues/1099)）：`apply` 裡綁好 origin，之後隨時叫得動。 */
+  /** 執行期的話：`apply` 裡綁好 origin，之後隨時叫得動。 */
   it('`bind()` 在 `apply` 裡綁好 origin，`apply` 結束之後還能講，記得是誰說的', async () => {
     let later: (() => void) | undefined;
     const { registry, dispose } = await loadPlugins([

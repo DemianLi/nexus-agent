@@ -1,7 +1,7 @@
 /**
  * NexusPlugin 契約本身：plugin 的形狀、它帶的 Config、條目的形狀，以及「是誰註冊的」這個身分。
  *
- * ## 設定是資料，不是閉包（[#453](https://github.com/DemianLi/nexus-agent/issues/453)）
+ * ## 設定是資料，不是閉包
  *
  * **本檔推翻了兩條舊決定**：
  *
@@ -12,7 +12,7 @@
  *   `createXPlugin(opts)` 關進工廠閉包。現在 plugin 可以帶一份 {@link NexusPlugin.Config}
  *   schema，設定是**條目上的一格資料**，載入時驗過才交給 `apply`。
  *
- * 理由是外部設定（[#454](https://github.com/DemianLi/nexus-agent/issues/454) 的 YAML）
+ * 理由是外部設定
  * 傳不進閉包，也驗不了閉包：一份從檔案讀進來的設定只能是資料。
  *
  * ## 照 dsh 的什麼
@@ -68,7 +68,7 @@ export interface NexusPlugin<TConfig = void> {
    * 照 dsh 原樣交給 `apply`、不驗（見 {@link parseEntryConfig}）；產品路徑上啟動時印一句警告。
    *
    * 每一層 object 都要 `z.strictObject`——未知欄位讓載入失敗是登記過的偏離，見檔頭。
-   * 預設值寫在 schema 裡，不寫在 `apply` 裡：`--dump-config`（#454）要印得出實際生效的值。
+   * 預設值寫在 schema 裡，不寫在 `apply` 裡：`--dump-config`要印得出實際生效的值。
    */
   readonly Config?: z.ZodType<TConfig, unknown>;
   /**
@@ -214,8 +214,6 @@ function formatIssues(issues: readonly z.core.$ZodIssue[]): string {
  * 欄位**明著擋下來**，不是靜靜忽略：型別上包不成條目的寫法編譯不過，但動態組出來的物件
  * 編譯器看不到，而「設了卻沒有作用」正是這張卡要消滅的那種病。
  *
- * @param entry - 待驗的條目。
- * @param index - 它在載入清單裡的位置。
  * @returns 通過驗證的兩份 manifest。
  */
 export function parseEntry(
@@ -265,7 +263,7 @@ export function parseEntry(
  *
  * - plugin **沒有** `Config`：**不驗，給了什麼就原樣交下去**，照 dsh 的 `resolveConfig`
  *   （`harness/vendor/cordis/src/fiber.ts:50-51`，`477b4f4`：`if (!runtime.Config) return config`）。設了一份不會有
- *   任何作用的設定不是失敗，這裡不擋（[#751](https://github.com/DemianLi/nexus-agent/issues/751) 拍板）；
+ *   任何作用的設定不是失敗，這裡不擋；
  *   產品路徑在讀完清單時另外印一句警告（`harness/apps/harness` 的 `loadDefaultPlugins`）。
  * - plugin **有** `Config`：用 `config ?? {}` 去驗，預設值因此寫得進 schema。未知欄位
  *   讓它失敗（登記的偏離，見檔頭）。
@@ -273,7 +271,6 @@ export function parseEntry(
  * 訊息照 dsh 的 `<id> (<name>)`（`vendor/loader/src/config/entry.ts` 的 `id`／`name` 那一對），
  * 並附上欄位路徑——沒有路徑的話，一份十幾格的 YAML 設定錯在哪一格是猜的。
  *
- * @param entry - 待驗的條目。
  * @param plugin - 它掛的那顆 plugin。
  * @param origin - 已經解析好的身分，用來指名。
  * @returns 驗過的設定；plugin 沒有 `Config` 時是條目上原樣的 `config`（沒給就是 `undefined`）。
@@ -319,7 +316,6 @@ export function parseEntryConfig(
  * 打開的那一次當場失敗——那時它才真的有作用。
  *
  * @param entries - 待解析的清單，順序有意義。
- * @returns 與清單等長、同序的掛載。
  * @throws 某個條目的形狀不合法、兩個條目寫了同一個 id、或某個條目的設定不合法——三種都
  *   指得出是清單裡哪一個。
  */
@@ -353,7 +349,6 @@ export interface EntryResolution {
  * （dsh `packages/boot/app-boot/README.zh.md:96`，`477b4f4`）。
  *
  * @param entries - 待解析的清單，順序有意義。
- * @returns 與清單等長、同序的掛載。
  * @throws 某個條目的形狀不合法，或兩個條目寫了同一個 id。
  */
 export function resolveEntriesPerEntry(entries: readonly PluginEntry[]): EntryResolution[] {

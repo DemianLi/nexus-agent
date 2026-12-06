@@ -124,7 +124,7 @@ describe('foldInbox', () => {
   });
 });
 
-/** 客戶端帶了請求編號的那一件（#1335）。 */
+/** 客戶端帶了請求編號的那一件。 */
 const requested = (id: string, requestId: string, text = id): QueuedInput => ({
   id,
   text,

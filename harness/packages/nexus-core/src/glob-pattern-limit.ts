@@ -105,7 +105,6 @@ function rangeSize(raw: string): number {
  * 就停，回那一層的深度與 `Infinity`。
  *
  * @param pattern - 模型給的 glob pattern。
- * @returns 深度與展開數上界。
  */
 export function measureGlobPattern(pattern: string): GlobPatternMeasure {
   const root: Frame = {
@@ -220,7 +219,6 @@ export const GLOB_PATTERN_TOO_COMPLEX =
  * `CompositeBackend.isInstance` 與 `instanceof` 照樣成立。
  *
  * @param backend - fold 折出來的那個。
- * @returns 交給基座的那一份。
  */
 export function limitGlobPatterns<T extends object>(backend: T): T {
   return new Proxy(backend, {

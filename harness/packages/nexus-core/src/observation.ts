@@ -30,11 +30,11 @@
  * 之間有縫。這跟 `ContainedFilesystemBackend` 已經明文接受的那條同型（policy fence，
  * 不是 kernel boundary）。
  *
- * **讀檔記的版本可以由 backend 回報**（[#1530](https://github.com/DemianLi/nexus-agent/issues/1530)）：backend 讀的時候就把版本交上來
+ * **讀檔記的版本可以由 backend 回報**：backend 讀的時候就把版本交上來
  * （{@link noteReadVersion}），這裡記它，不必為了版本再問一次。沒回報的，由 `look` 問：先 {@link FILE_VERSION}，再 `readRaw`。
  * 回報的與寫前比對的 token 必須逐字相同——`harness/apps/harness` 的 `contained-read-window.test.ts` 釘著。
  *
- * **寫與改前的比對先問 stat**（[#2030](https://github.com/DemianLi/nexus-agent/issues/2030)）：掛了 {@link FILE_VERSION} 的 backend
+ * **寫與改前的比對先問 stat**：掛了 {@link FILE_VERSION} 的 backend
  * 用 stat 組版本、不讀內容，token 的形狀由 backend 自己決定。沒有這一格的 backend 整份 `readRaw`，算 {@link versionOf}。
  *
  * **鍵的範圍：** {@link observationKey} 只看得到兩層路由，見該函式的說明。
@@ -108,7 +108,7 @@ function versionOf(data: unknown): string {
 /**
  * `FileData.content` 在 v1 是行陣列、v2 是字串或位元組。認不得的一律當空字串。
  *
- * **位元組要解碼**（[#1776](https://github.com/DemianLi/nexus-agent/issues/1776)）：基座對非文字副檔名（`.png`…）的 `readRaw` 回位元組。
+ * **位元組要解碼**：基座對非文字副檔名（`.png`…）的 `readRaw` 回位元組。
  * 當成空字串的話，版本只剩 `modified_at`，同一毫秒內的改寫抓不到。所以位元組解碼：fatal UTF-8、開頭的 BOM 留著（`ignoreBOM: true`）；
  * 解不開的（真的二進位檔）仍是空字串——那一格只剩 `modified_at` 的弱點，同上面 {@link versionOf} 所述。
  */
@@ -127,7 +127,7 @@ function contentText(content: unknown): string {
 }
 
 /**
- * 版本 token 的雜湊與長度，**可以分段餵**（[#1530](https://github.com/DemianLi/nexus-agent/issues/1530)）。
+ * 版本 token 的雜湊與長度，**可以分段餵**。
  *
  * djb2 本來就是逐字元累加，分段算的結果與整份一次算相同。{@link versionOf} 用它；沒有 stat 的 backend 要回報版本也得用這同一份，
  * 兩邊才不會各算各的。
@@ -168,7 +168,7 @@ interface ReadVersionSlot {
 const currentReadVersion = new AsyncLocalStorage<ReadVersionSlot>();
 
 /**
- * backend 讀完一個檔之後回報版本（[#1530](https://github.com/DemianLi/nexus-agent/issues/1530)）。`read_file` 成功時
+ * backend 讀完一個檔之後回報版本。`read_file` 成功時
  * 「先讀後改」直接記這一個，不必為了記版本再讀一次。不在 `read_file` 裡時什麼都不做。
  *
  * **只有掛了 {@link FILE_VERSION} 的 backend 才該叫它**，而且回報的要是那一格會給的同一個 token（讀內容的那個已開檔的 stat）。
@@ -182,7 +182,7 @@ export function noteReadVersion(version: string): void {
 }
 
 /**
- * backend 不讀內容、只看 stat 就給得出版本的那個方法（[#2030](https://github.com/DemianLi/nexus-agent/issues/2030)）。
+ * backend 不讀內容、只看 stat 就給得出版本的那個方法。
  * 基座的 `BackendProtocol` 沒有這一格，所以掛在一個 symbol 上，不跟基座日後的方法名撞。
  *
  * 實作了它的 backend，寫與改前的比對只做 stat；沒實作的（例如記憶體的 `StateBackend`）整份 `readRaw` 算 {@link versionOf}。
@@ -252,7 +252,7 @@ function defaultOf(level: unknown): unknown {
 const MAX_ROUTE_DEPTH = 8;
 
 /**
- * 觀測紀錄的鍵：**同一個檔的不同寫法收成同一把**（[#1563](https://github.com/DemianLi/nexus-agent/issues/1563) N0333）。
+ * 觀測紀錄的鍵：**同一個檔的不同寫法收成同一把**。
  *
  * 紀錄以前直接用模型給的原字串當鍵，所以 `a.txt`、`/a.txt`、`./a.txt`、`dir//a.txt` 是四個檔：讀 `a.txt` 再改 `/a.txt` 被回 `FS_NOT_OBSERVED`。
  * 但後端把它們解成同一個檔（virtual mode 的 `resolvePath` 前面補 `/`、`normalize`）。鍵是 `路由前綴＋'\0'＋posix.normalize('/' + 去掉前綴的部分)`：
@@ -365,11 +365,10 @@ export function createObservationListener(
    * 同一條界線：「直接 `ctx.fs` 读取不会发出 `fs/observed`」。我們的判準只能是工具交回
    * 來的那則訊息是不是錯誤——版本照樣從 backend 取，那一格沒變。
    *
-   * @param path - 這次的目標。
    * @param readFailed - 這次讀取的工具結果是不是錯誤。變更路徑上一律 `false`。
    */
   const observe = async (path: string, readFailed = false, reported?: string): Promise<void> => {
-    // 讀成功、而且 backend 已經回報版本：記它，不再問一次（#1530）。失敗的讀不會有回報。
+    // 讀成功、而且 backend 已經回報版本：記它，不再問一次。失敗的讀不會有回報。
     if (!readFailed && reported !== undefined) {
       observed.set(keyOf(path), { kind: 'present', version: reported });
       return;
@@ -453,13 +452,12 @@ export function createObservationListener(
  *
  * **承重的常數**：{@link ./fold.ts | foldRegistry} 拿它去問
  * {@link ./registry.ts | DisabledEntryView}，所以它是「這一顆被明著關掉了」的唯一鍵。
- * 刻意不是條目的 `id`——id 是使用者的 patch 改得動的字串
- * （[#456](https://github.com/DemianLi/nexus-agent/issues/456)）。
+ * 刻意不是條目的 `id`——id 是使用者的 patch 改得動的字串。
  */
 export const OBSERVATION_POLICY_PLUGIN_NAME = 'observation-policy';
 
 /**
- * 「先讀後改」的**設定條目**（[#456](https://github.com/DemianLi/nexus-agent/issues/456)）。
+ * 「先讀後改」的**設定條目**。
  *
  * **它一顆服務都不註冊，`apply` 是空的。** 這不是漏寫，是照抄 dsh：那側
  * `fs-observation-policy` 的檔頭第一句就是「Event-only filesystem observation policy;

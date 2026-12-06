@@ -1,5 +1,5 @@
 /**
- * 人話太大就在收下之前拒收（[#2415](https://github.com/DemianLi/nexus-agent/issues/2415)）：native loop 收人打的話的入口都用它
+ * 人話太大就在收下之前拒收：native loop 收人打的話的入口都用它
  * （serve 的送出、插話、改排隊那一件，命令接著送的話；CLI 的輸入、一次性 prompt、命令接著送的話）。`/goal` 的續行輪不經這裡
  * （TODO(#2558)）。送出、插話與改排隊被拒時，佇列與日誌都不動；命令接著送的話被拒時，`steer` 拋錯，照 `acceptSteer` 的契約，
  * 命令在動任何東西之前就失敗、落定成 `error`，不開那一輪。
@@ -23,7 +23,6 @@ export const HUMAN_MESSAGE_TOO_LARGE = 'message-too-large';
  * 基座量人話的那段文字：字串原樣；區塊只取文字區塊的 `text`，以換行接起來。附件的參照區塊不算。
  *
  * @param content - `HumanMessage` 的內容。
- * @returns 量門檻用的那段文字。
  */
 export function humanMessageText(content: MessageContent): string {
   if (typeof content === 'string') return content;

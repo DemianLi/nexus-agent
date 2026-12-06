@@ -17,7 +17,7 @@
  *
  * `model/start` 不帶資料：步數與耗時都只要事件自己的 `time`。
  *
- * ## 識別：哪些事件屬於同一次呼叫（[#1021](https://github.com/DemianLi/nexus-agent/issues/1021)）
+ * ## 識別：哪些事件屬於同一次呼叫
  *
  * dsh 的 `assistant/message`、`tool/call`、`tool/result`、`system/message` 都帶 `{turn, step}`；我們的事件只有 `seq`／`time`，
  * 一對起訖之間夾什麼、量測寫在哪一顆之後，位置都不可靠（`model-call-index.ts` 檔頭有三個真實日誌的反例）。所以
@@ -39,7 +39,7 @@
  *
  * ## 偏離：脈絡溢出的那一次算兩步
  *
- * 原本要排在摘要器外層（#266 拍板），**這個基座上表達不出來**：我們的摘要器是同名取代，
+ * 原本要排在摘要器外層，**這個基座上表達不出來**：我們的摘要器是同名取代，
  * `createAgent` 以名字為鍵合併 middleware，它落回基座 `SummarizationMiddleware` 的原位——
  * 基座那幾顆在 fold 交出去的整串之前（`harness/apps/harness/src/summarization.test.ts` 釘著那份
  * 順序）。所以不管排在哪，這顆都在摘要器**裡面**。
@@ -51,12 +51,12 @@
  * 摘要，`llmMs` 不會把同一段牆鐘算兩次。`harness/apps/harness/src/context-overflow.test.ts` 釘著
  * 「四次模型節點、五步」。
  *
- * ## 重試在這一格外面（[#712](https://github.com/DemianLi/nexus-agent/issues/712)、#1427）
+ * ## 重試在這一格外面
  *
  * 重試只有一層，在 {@link ./stream-retry.ts} 的 middleware（站在這一格外面）：每次嘗試各走一遍這一格，所以各是一對
  * `model/start`／`model/end`，`llm/retry` 與 `llm/retry-started` 寫在兩對之間。這一格自己不開重試範圍。
  *
- * ## 回覆也在這一格記（[#305](https://github.com/DemianLi/nexus-agent/issues/305)）
+ * ## 回覆也在這一格記
  *
  * `handler(request)` 回來的就是那一則完整的 AIMessage，web 與 CLI 兩條路都是——所以
  * `assistant/message` 寫在這裡，在 `model/end` 之前，順序同 dsh。這一格看到的是**進 graph state 的
@@ -64,11 +64,11 @@
  * 參數的那顆與清掉截斷回覆裡呼叫的那顆（{@link ./max-tokens.ts}）都在內側。
  *
  * **拋錯的呼叫不記**：那次沒有回覆可記（dsh 那一次記的是 `assistant/attempt`；我們只在串流中途失敗又整次重打時由 pump 補一顆，見
- * `session-log.ts`）。**但 `model/end` 帶 `outcome`**（[#1022](https://github.com/DemianLi/nexus-agent/issues/1022)）：
+ * `session-log.ts`）。**但 `model/end` 帶 `outcome`**：
  * 拋錯是 `error`、被中止是 `aborted`（人按的、時鐘到點或父代理中斷，見 `TurnAbortCause`），讓「這次燒了多少不知道」讀得出來。子代理那一層被中止時回的空訊息也不記——它是 {@link ./turn-cancel.ts} 合成來
  * 讓子代理的圖收尾的，不是模型的回覆；dsh 那側被中止、沒有看得見內容的那一步沒有 `assistant/message`。
  *
- * ## 起訖與回覆記不進去，這次呼叫失敗（[#1702](https://github.com/DemianLi/nexus-agent/issues/1702)）
+ * ## 起訖與回覆記不進去，這次呼叫失敗
  *
  * dsh 沒有 `model/start`／`model/end`，最接近的是請求前的 `request/header`（`agent.ts:637-650`）與結算那次呼叫的
  * `assistant/message`／`assistant/attempt`（`:484-510`、`:537-558`）：全部直接 `append`、不吞，寫不進去這一輪失敗。照它：
@@ -80,7 +80,7 @@
  *   回覆記不進去）的那次，兩個錯一起拋，原錯在前、也是 `cause`（dsh `:495-499` 的 `AggregateError`），不蓋掉原錯。
  * - `forCall` 不是 `ok`（這次呼叫不屬於任何一份日誌）照舊不記、照常呼叫：那不是寫入失敗。
  * - **請求快照**（`request/header`／`request/system`，{@link ./request-snapshot.ts}）記不進去也一樣：在模型被叫的那一刻拋，
- *   這次請求沒送出，這裡補寫 `model/start`、記 `model/end{outcome:'error'}` 再往外拋（[#1726](https://github.com/DemianLi/nexus-agent/issues/1726)）。
+ *   這次請求沒送出，這裡補寫 `model/start`、記 `model/end{outcome:'error'}` 再往外拋。
  *
  * **回覆那顆不吞**（[#1665](https://github.com/DemianLi/nexus-agent/issues/1665)），照 dsh：`assistant/message` 在
  * `live.settle()` 裡寫（`packages/core/agent-loop/src/agent.ts:537-546`，`687f282e`），寫不進去就 abandon、原錯重拋
@@ -201,7 +201,7 @@ export function createModelCallRecorder(sessions: {
       const { log } = found;
       const route = routeOfModel(request.model);
       // `model/start` 先不寫：等請求快照寫完、送出之前才寫（見 `model-call-scope.ts` 的檔頭）。
-      // 記不進去從寫的那一刻拋，請求不送出（#1702，見檔頭）。
+      // 記不進去從寫的那一刻拋，請求不送出。
       const call = openModelCall(
         log,
         () => log.append('model/start', route === undefined ? {} : { route }).seq,
@@ -210,7 +210,7 @@ export function createModelCallRecorder(sessions: {
       if (!RunnableBinding.isRunnable(request.model)) call.ensureStarted();
       let response;
       let modelCall: number;
-      // 沒有正常回來的方式（#1022）：被中止。正常回來沒有。
+      // 沒有正常回來的方式：被中止。正常回來沒有。
       let outcome: ModelCallOutcome | undefined;
       try {
         // 這次呼叫的識別往內傳給用量的寫入點，往外填給摘要器的量測（{@link ./model-call-scope.ts}）。
@@ -219,7 +219,7 @@ export function createModelCallRecorder(sessions: {
         modelCall = call.ensureStarted();
         // 子代理被中止時回的是合成的空收尾，不是拋錯：它沒有回覆可記，這次呼叫算被中止。
         if (AIMessage.isInstance(response) && isSyntheticStopReply(response)) outcome = 'aborted';
-        // 記不進去就從這裡拋，下面的 `catch` 把這次呼叫記成 `error`（#1665）。
+        // 記不進去就從這裡拋，下面的 `catch` 把這次呼叫記成 `error`。
         recordReply(log, response, modelCall);
       } catch (error) {
         // 送出之前就失敗、`model/start` 還沒寫的，在這裡補寫，配成一對；補寫也記不進去就兩個錯一起拋。
@@ -246,7 +246,7 @@ export function createModelCallRecorder(sessions: {
         }
         throw error;
       }
-      // 記不進去從這裡拋：回覆不進 graph state（#1702）。
+      // 記不進去從這裡拋：回覆不進 graph state。
       log.append('model/end', outcome === undefined ? { modelCall } : { modelCall, outcome });
       return response;
     },

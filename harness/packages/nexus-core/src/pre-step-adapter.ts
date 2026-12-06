@@ -37,7 +37,6 @@ const NEVER_ABORTED = new AbortController().signal;
 /**
  * 建那一顆。**無狀態**：thread 與中止訊號每次從那一次呼叫的 `configurable` 現讀。
  *
- * @param events - 派發面。
  * @returns 可以放進 middleware 陣列的實例。
  */
 export function createPreStepAdapterMiddleware(events: EventDispatcher): AgentMiddleware {

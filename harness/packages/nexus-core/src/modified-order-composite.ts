@@ -1,7 +1,7 @@
 /**
- * 產品用的 `CompositeBackend`：`glob` 的結果照**修改時間（舊的在前）**交給模型（[#1605](https://github.com/DemianLi/nexus-agent/issues/1605) N0345），
- * 並把 {@link FILE_VERSION} 照路由轉給子 backend（[#2030](https://github.com/DemianLi/nexus-agent/issues/2030)），
- * 複製的兩半（{@link COPY_SOURCE}、{@link COPY_INTO}）也一樣（[#2289](https://github.com/DemianLi/nexus-agent/issues/2289)）。
+ * 產品用的 `CompositeBackend`：`glob` 的結果照**修改時間（舊的在前）**交給模型，
+ * 並把 {@link FILE_VERSION} 照路由轉給子 backend，
+ * 複製的兩半（{@link COPY_SOURCE}、{@link COPY_INTO}）也一樣。
  *
  * ## 為什麼要有它
  *
@@ -16,7 +16,7 @@
  * 合併之後用 `modified_at` 穩定排序一次：舊的在前，同一刻或沒有 `modified_at` 的保持路徑序。
  * 路由的結果與 default 的結果合在一起排，所以跨路由也是同一個時間軸。
  *
- * ## 路由出錯時整筆回錯誤（[#2158](https://github.com/DemianLi/nexus-agent/issues/2158)）
+ * ## 路由出錯時整筆回錯誤
  *
  * 基座的 `glob` 合併時略過路由的錯誤（`if (result.error) continue`），`grep` 卻整筆回錯誤。沒有工作區時 default 是記憶體，
  * `SANDBOX_UNAVAILABLE` 就變成「No files found」。所以起點不落在路由底下時，合併這一段在這裡重寫，其餘照基座。`GlobResult` 沒有帶
@@ -119,7 +119,7 @@ export class ModifiedOrderCompositeBackend extends CompositeBackend {
   }
 
   /**
-   * stat 版本照路由分派（[#2030](https://github.com/DemianLi/nexus-agent/issues/2030)）：前綴剝法跟 `readRaw` 同一支 `getBackendAndKey`，
+   * stat 版本照路由分派：前綴剝法跟 `readRaw` 同一支 `getBackendAndKey`，
    * 子 backend 沒有這一格就回 `undefined`，observation 退回整份 `readRaw`。子 backend 也是這個類別時一層層照轉；基座的 `CompositeBackend`
    * 沒有這一格，接在它底下的都退回 `readRaw`。
    *
@@ -133,7 +133,6 @@ export class ModifiedOrderCompositeBackend extends CompositeBackend {
   /**
    * 複製的來源那一半照路由分派，前綴剝法同 {@link FILE_VERSION}。子 backend 沒有這一半就回固定錯誤（`copySourceOf`）。
    *
-   * @param path - 這一層座標系的來源路徑。
    * @param request - 模型給的原路徑，原樣往下傳。
    */
   async [COPY_SOURCE](
@@ -148,7 +147,6 @@ export class ModifiedOrderCompositeBackend extends CompositeBackend {
    * 複製的目的地那一半照路由分派。子 backend 回的路徑是它自己座標系的，補回路由前綴再往上交，其餘欄位原樣帶出。
    * 落在那一格的根（`/`）時回不帶結尾斜線的前綴：模型給 `/plugin` 或 `/plugin/` 都回 `/plugin`。
    *
-   * @param path - 這一層座標系的目的地路徑。
    * @param source - 開好的來源，可能來自另一個子 backend。
    * @param request - 模型給的原路徑，原樣往下傳。
    */

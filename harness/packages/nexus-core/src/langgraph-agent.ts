@@ -97,7 +97,6 @@ class LangGraphLoopAgent implements LoopAgent {
 /**
  * 把 LangGraph 編出來的圖（`createAgent`、`createDeepAgent`）包成 {@link LoopAgent}。
  *
- * @param graph - 帶存檔點的圖。
  */
 export function adaptLangGraph(graph: LangGraphLike): LoopAgent {
   return new LangGraphLoopAgent(graph);

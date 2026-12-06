@@ -40,7 +40,6 @@ export type GoalId = Branded<'GoalId'>;
  * **不驗內容**：這一層只負責標記，「非空字串」那條規則歸嚴格解碼器
  * （`@nexus/plugin-goal` 的 `decodeGoalChange`）——驗在兩個地方就會有兩份規則。
  *
- * @param raw - 原始識別字串。
  * @returns 同一串字，帶著編譯期的標記。
  */
 export function goalId(raw: string): GoalId {
@@ -96,7 +95,7 @@ export interface GoalSnapshotChangeMeta {
    * 這個 goal 已經開始的續行輪次。
    *
    * **變更帶的是這一格當下的值，不是它自己說了算**——推進它的是
-   * `turn/start{kind:'goal'}`（[#180](https://github.com/DemianLi/nexus-agent/issues/180)），
+   * `turn/start{kind:'goal'}`，
    * 而折疊那側有一道檢查擋著「有人寫了一顆自己改動輪次的變更」。理由見
    * `@nexus/plugin-goal` 的 `fold.ts` 檔頭：預算檢查讀的正是這個數。
    */

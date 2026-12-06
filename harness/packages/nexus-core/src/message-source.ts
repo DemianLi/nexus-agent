@@ -1,6 +1,5 @@
 /**
- * 圖裡的 `HumanMessage` 是誰造的——**生產者自己宣告，讀的一端只認「人」**
- * （[#662](https://github.com/DemianLi/nexus-agent/issues/662)）。
+ * 圖裡的 `HumanMessage` 是誰造的——**生產者自己宣告，讀的一端只認「人」**。
  *
  * ## 為什麼要有這一格
  *
@@ -94,17 +93,17 @@ export function turnStartSource(data: SessionEventMap['turn/start']): MessageSou
 }
 
 /**
- * 人說的一句話在 `HumanMessage` 裡的內容（[#732](https://github.com/DemianLi/nexus-agent/issues/732)）：沒有附件就是那串字（跟以前
+ * 人說的一句話在 `HumanMessage` 裡的內容：沒有附件就是那串字（跟以前
  * 逐位元組相同），有附件就是**附件區塊照選取順序在前、文字在後**（dsh 前端一律送 `[...附件, 文字]`，
  * `ui-conversation/src/client/service.ts:261-267`）；只有附件、沒有字時不放文字區塊。
  *
  * 存進圖與日誌的是**參照**（{@link attachmentBlock}）；變成模型看得到的字或圖是組請求時的事（`harness/apps/harness` 的
  * `attachment-projection.ts`）。
  *
- * **點名**（[#328](https://github.com/DemianLi/nexus-agent/issues/328) 第 2 項）不是參照，是一個固定的文字區塊，接在文字之後（`subagent-mention.ts`）；
+ * **點名**不是參照，是一個固定的文字區塊，接在文字之後（`subagent-mention.ts`）；
  * 沒有點名的訊息跟以前逐位元組相同。
  *
- * **畫面情境**（[#2367](https://github.com/DemianLi/nexus-agent/issues/2367)，嵌入的對話框附的）同點名，是接在點名之後的固定文字區塊（`page-context.ts`）。
+ * **畫面情境**同點名，是接在點名之後的固定文字區塊（`page-context.ts`）。
  */
 export function userContent(
   text: string,
@@ -117,7 +116,7 @@ export function userContent(
   return [
     ...(hasAttachments ? attachments.map(attachmentBlock) : []),
     ...(text === '' ? [] : [{ type: 'text' as const, text }]),
-    // 點名（#328 第 2 項）：接在使用者那句話**之後**，見 `subagent-mention.ts`。
+    // 點名：接在使用者那句話**之後**，見 `subagent-mention.ts`。
     ...(mention === undefined ? [] : [mentionHintBlock(mention)]),
     ...(context === undefined ? [] : [pageContextBlock(context)]),
   ];
