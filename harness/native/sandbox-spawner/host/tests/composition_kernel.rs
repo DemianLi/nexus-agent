@@ -439,6 +439,11 @@ impl Leaf {
         after: Duration,
     ) -> Conversation {
         let id = self.send_call(METHOD_TREE, payload);
+        self.converse(id, fail_config, after)
+    }
+
+    /// 送出的 `tree`（呼叫編號 `id`）等結果：途中來的 apply／dispose 照 `serve_command` 回，結果到了之後再等 `after` 看還有沒有指令。
+    fn converse(&mut self, id: u64, fail_config: Option<&Value>, after: Duration) -> Conversation {
         let mut commands = Vec::new();
         let mut result = None;
         let mut wait = GUARD;
@@ -486,6 +491,50 @@ fn a_tree_message_adds_a_row_and_replies_once_it_is_active() {
         talk.commands,
         vec![("apply".to_string(), 0, json!({ "prefix": "甲" }))]
     );
+}
+
+/// 葉子 `register` 之後就能送 `tree`，不等 `begin` 的回覆：`tree` 比回覆先到時，內核留著，握手完成、第一次填樹之後再處理（#3734）。
+#[test]
+fn a_tree_message_that_arrives_before_the_begin_reply_waits_for_the_handshake() {
+    let mut rig = Rig::start(
+        "tree-early",
+        Some(json!({ "host": [{ "name": "tools", "version": "2.0.0" }], "rows": [] })),
+    );
+    let mut leaf = Leaf::join(&rig);
+    leaf.register();
+    assert_eq!(rig.next_but_heartbeats(), ConversationReport::Ready);
+    let (begin, handshake) = leaf.call(METHOD_BEGIN);
+    let id = leaf.send_call(METHOD_TREE, rows_of(&[json!({ "prefix": "甲" })]));
+    leaf.answer(begin, handshake);
+    let talk = leaf.converse(id, None, QUIET);
+    assert_eq!(talk.result, Ok(Value::Null));
+    assert_eq!(
+        talk.commands,
+        vec![("apply".to_string(), 0, json!({ "prefix": "甲" }))]
+    );
+}
+
+#[test]
+fn a_second_tree_message_while_one_waits_for_the_handshake_is_busy() {
+    let mut rig = Rig::start(
+        "tree-early-busy",
+        Some(json!({ "host": [{ "name": "tools", "version": "2.0.0" }], "rows": [] })),
+    );
+    let mut leaf = Leaf::join(&rig);
+    leaf.register();
+    assert_eq!(rig.next_but_heartbeats(), ConversationReport::Ready);
+    let (begin, handshake) = leaf.call(METHOD_BEGIN);
+    let first = leaf.send_call(METHOD_TREE, rows_of(&[json!({ "prefix": "甲" })]));
+    let second = leaf.send_call(METHOD_TREE, rows_of(&[json!({ "prefix": "乙" })]));
+    match leaf.read() {
+        Some(PairMessage::Result { call, outcome }) if call.id == second => {
+            assert_eq!(outcome.unwrap_err().code.as_str(), "busy");
+        }
+        other => panic!("等第二則 tree 的 busy，讀到 {other:?}"),
+    }
+    leaf.answer(begin, handshake);
+    let talk = leaf.converse(first, None, QUIET);
+    assert_eq!(talk.result, Ok(Value::Null));
 }
 
 #[test]
