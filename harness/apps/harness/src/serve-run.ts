@@ -107,6 +107,14 @@ import { processLaunchEnv } from './launch-env.js';
 import { DEFAULT_LIVE_MODEL_ID, loadLiveLaunchEnv } from './live-model.js';
 import type { LiveLaunch } from './live-model.js';
 import type { SandboxMode } from './contained-backend.js';
+import { ACCOUNTS_FILE } from './accounts/account-file.js';
+import { createAccountRoutes, isAccountAuthPath } from './accounts/account-routes.js';
+import type { AccountRoutes } from './accounts/account-routes.js';
+import { ACCOUNT_AUDIT_FILE, openAccountAudit } from './accounts/account-audit.js';
+import type { AccountAudit } from './accounts/account-audit.js';
+import { AccountStore } from './accounts/account-store.js';
+import { LoginRateLimit } from './accounts/login-rate-limit.js';
+import { LoginSessions } from './accounts/login-sessions.js';
 import { BrowserAuth } from './browser-auth.js';
 import { classifyBindHost } from './bind-address.js';
 import { assertTrustedAuthority } from './request-trust.js';
@@ -186,6 +194,8 @@ import { hostActor } from './plugin-change.js';
 import { createFailureRecorder, failedRowsOf } from './plugin-failure-recorder.js';
 import type { FailureRecorder } from './plugin-failure-recorder.js';
 import { PLUGIN_JOURNAL_FILE_NAME } from './plugin-journal.js';
+import { accountPolicyPlugin } from './settings/account-policy.js';
+import { accountSessionPlugin } from './settings/account-session.js';
 import { browserSessionPlugin } from './settings/browser-session.js';
 import { deliverableFilesPlugin } from './settings/deliverable-files.js';
 import { createRequestGate } from './request-gate.js';
@@ -723,7 +733,11 @@ export interface ConversationProcessMode {
  * 對話行程只有 wire，聽監督行程給的 socket。
  */
 type ServeListening =
-  | { readonly kind: 'front'; readonly auth: BrowserAuth }
+  | {
+      readonly kind: 'front';
+      readonly auth: BrowserAuth;
+      readonly accounts: { readonly store: AccountStore; readonly sessions: LoginSessions };
+    }
   | { readonly kind: 'conversation'; readonly mode: ConversationProcessMode };
 
 export interface RunningServe {
@@ -769,9 +783,34 @@ function resolveWebDist(): string {
  * 前台的 {@link WireAuth}：獨立頁面的會話 cookie 是擁有者，先驗；
  * 沒有才驗嵌入 cookie。兩顆都帶時以擁有者為準。
  */
-function frontAuth(browser: BrowserAuth, embed: EmbedSessionCookies | undefined): WireAuth {
+function frontAuth(
+  browser: BrowserAuth,
+  accounts: LoginSessions,
+  embed: EmbedSessionCookies | undefined,
+): WireAuth {
   return {
-    authenticate: (headers) => browser.authenticate(headers) ?? embed?.authenticate(headers),
+    authenticate: (headers) =>
+      browser.authenticate(headers) ??
+      accounts.authenticate(headers) ??
+      embed?.authenticate(headers),
+  };
+}
+
+/**
+ * 網頁 index 的認證：啟動 token 與它換到的 cookie 照 `BrowserAuth.authorizeIndex`；那邊不放行、網址也沒帶 `?token=` 時，
+ * 帳號登入的 cookie（不是「必須改密碼」的那種）也放行。帶了 `?token=` 的請求只看 token，不讓帳號 cookie 蓋過它。
+ */
+function indexAuth(
+  browser: BrowserAuth,
+  accounts: LoginSessions,
+): Pick<BrowserAuth, 'authorizeIndex'> {
+  return {
+    authorizeIndex(request) {
+      const denied = browser.authorizeIndex(request);
+      if (denied === undefined) return undefined;
+      if (new URL(request.url).searchParams.has('token')) return denied;
+      return accounts.authenticate(request.headers) === undefined ? denied : undefined;
+    },
   };
 }
 
@@ -788,11 +827,13 @@ function routeBySurface(
   web: (request: Request) => Promise<Response>,
   ops: OpsEndpoints,
   embed?: { readonly login: EmbedLogin; readonly session: EmbedSession },
+  accounts?: AccountRoutes,
 ): WireHandler {
   return {
     handle: (request) => {
       const { pathname } = new URL(request.url);
       if (isOpsPath(pathname)) return ops.handle(request);
+      if (accounts !== undefined && isAccountAuthPath(pathname)) return accounts.handle(request);
       if (embed !== undefined && pathname === EMBED_EXCHANGE_PATH)
         return embed.login.handle(request);
       if (embed !== undefined && pathname === EMBED_SESSION_PATH)
@@ -1135,6 +1176,8 @@ async function startServer(
   // 還沒有註冊表可以讀服務。標題那兩個數字也往下傳給寫標題的 pump，同一份值。理由與偏離登記見
   // `settings/startup.ts` 的檔頭。
   const browserSession = startupSetting(plugins, browserSessionPlugin);
+  const accountPolicy = startupSetting(plugins, accountPolicyPlugin);
+  const accountSession = startupSetting(plugins, accountSessionPlugin);
   const threadTitle = startupSetting(plugins, threadTitlePlugin);
   // 交付檔那三個上限。**它們是 server 的性質，不是一條 thread 的性質**——兩支交付方法
   // 住在 `createWireHandler` 的閉包裡，一個 server 一次，所以值在這裡解、往下傳一份。
@@ -1430,14 +1473,20 @@ async function startServer(
               embedIdentityTable,
             );
           }
+          const store = AccountStore.load(join(resolveHarnessHome(env), ACCOUNTS_FILE), {
+            policy: accountPolicy,
+          });
           return {
             kind: 'front' as const,
             auth: new BrowserAuth(secret, browserSession.maxAgeDays),
+            accounts: { store, sessions: new LoginSessions(secret, accountSession, store) },
           };
         })()
       : { kind: 'conversation', mode: options.conversation };
   const auth: WireAuth =
-    listening.kind === 'front' ? frontAuth(listening.auth, embedCookies) : listening.mode.auth;
+    listening.kind === 'front'
+      ? frontAuth(listening.auth, listening.accounts.sessions, embedCookies)
+      : listening.mode.auth;
   // 指標的 bearer token：只有打開指標才讀或建，**在開始聽之前**——權限過寬、內容認不得就讓 serve 起不來，不覆寫，同上面那把瀏覽器密鑰。
   const metricsTokenFile = join(resolveHarnessHome(env), METRICS_TOKEN_FILE);
   const metricsEnabled = opsConfig.metrics.enabled && options.conversation === undefined;
@@ -1476,6 +1525,8 @@ async function startServer(
     });
   }
   let embedAudit: EmbedAudit | undefined;
+  let accountAudit: AccountAudit | undefined;
+  let accountRoutes: AccountRoutes | undefined;
   let embedRoutes: { readonly login: EmbedLogin; readonly session: EmbedSession } | undefined;
   const webDist = options.webDist ?? resolveWebDist();
   // 釘選與封存兩個集合：home 底下一個檔，**啟動時就讀**——壞檔（版本、格式、權限）讓 serve 起不來，不覆寫，
@@ -2330,6 +2381,22 @@ async function startServer(
   let servedHandler: Pick<IdleSweepingWireHandler, 'close' | 'stopAdmission'> = handler;
   try {
     // 稽核檔在 try 裡打開：後面任何一步失敗，下面的收尾都關得到它。
+    if (listening.kind === 'front') {
+      accountAudit = await openAccountAudit(join(resolveHarnessHome(env), ACCOUNT_AUDIT_FILE));
+      accountRoutes = createAccountRoutes({
+        store: listening.accounts.store,
+        sessions: listening.accounts.sessions,
+        audit: accountAudit,
+        limiter: new LoginRateLimit(
+          accountSession.loginAttemptsPerWindow,
+          accountSession.loginWindowSeconds,
+        ),
+        trustedHosts: invocation.trustedHosts,
+        ...(invocation.host !== undefined && { bindHost: invocation.host }),
+        ...(invocation.tls !== undefined && { scheme: 'https:' as const }),
+        warn,
+      });
+    }
     if (embedIdentityTable !== undefined && embedCookies !== undefined) {
       embedAudit = await openEmbedAudit(join(resolveHarnessHome(env), EMBED_AUDIT_FILE), {
         onError: (error) => warn(`[嵌入換票] 稽核紀錄寫不進去：${String(error)}`),
@@ -2385,9 +2452,13 @@ async function startServer(
         ? {
             handler: routeBySurface(
               served,
-              createWebStaticHandler({ distRoot: webDist, auth: listening.auth }),
+              createWebStaticHandler({
+                distRoot: webDist,
+                auth: indexAuth(listening.auth, listening.accounts.sessions),
+              }),
               opsEndpoints,
               embedRoutes,
+              accountRoutes,
             ),
             mux: served,
             ...(proxySocket === undefined
@@ -2441,6 +2512,7 @@ async function startServer(
     await threadIndex?.close();
     try {
       await embedAudit?.close();
+      await accountAudit?.close();
     } catch (closeError: unknown) {
       fail(`[啟動失敗] 收尾也出錯：${errorChain(closeError)}`);
     }
@@ -2641,6 +2713,7 @@ async function startServer(
       await attempt(() => failureRecorder.flush());
       // 換票的稽核最後關：server 關掉之後不會再有換票，合併中的計數這時才寫得完整。
       await attempt(() => embedAudit?.close());
+      await attempt(() => accountAudit?.close());
       if (failures.length === 1) throw failures[0];
       if (failures.length > 1) {
         throw new AggregateError(

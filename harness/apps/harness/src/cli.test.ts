@@ -206,7 +206,7 @@ describe('一次性模式', () => {
     expect(stdout()).not.toContain('模型：');
   });
 
-  it('預設清單是十四顆功能 ＋ 八列 core 設定 ＋ 二十四列 harness 設定', async () => {
+  it('預設清單是十四顆功能 ＋ 八列 core 設定 ＋ 二十六列 harness 設定', async () => {
     // **這條是絆索**：名字逐個寫死，不改成 `toHaveLength`——想塞東西進預設清單的人得先改這一行，並且說得出理由
     // （命令沒進預設清單就等於不存在，理由寫在 `harness/apps/harness/cordis.yml` 的註解上）。
     //
@@ -307,6 +307,10 @@ describe('一次性模式', () => {
       'ops-endpoints',
       'embed-login',
       'browser-session',
+      // **`account-policy`、`account-session` 跟 `browser-session` 同類**：不裝功能、只講帳號密碼的規則與登入會話的逾時與限速，
+      // 起動期讀一次，消費者在 serve 那一側；兩列都必掛（寫壞了整個起不來）。
+      'account-policy',
+      'account-session',
       'deliverable-files',
       'tool-text',
       'projection-flush',

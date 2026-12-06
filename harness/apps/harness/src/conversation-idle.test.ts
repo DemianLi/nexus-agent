@@ -557,6 +557,22 @@ describe('前台搜尋前的排空（#2689）', () => {
     expect(p.idleReports()).toEqual([]);
   });
 
+  it('帳號身分打不到內部路由：只有擁有者（前台不帶身分標頭）才行', async () => {
+    const fake = persistence();
+    const account = {
+      kind: 'account',
+      accountId: 'alice',
+      role: 'user',
+      loginId: 'L'.repeat(22),
+    } as const;
+    const p = await conversation({ auth: { authenticate: () => account } }, (r) =>
+      r.extras.set('t1', { attachPersistence: fake.attach }),
+    );
+    const response = await flush(p);
+    expect(response.status).not.toBe(204);
+    expect(fake.calls.flushPending).toBe(0);
+  });
+
   it('寫不出去：回 500、記一行，最後活動時間照樣不動', async () => {
     const fake = persistence(new Error('磁碟滿了'));
     const p = await conversation({}, (r) => r.extras.set('t1', { attachPersistence: fake.attach }));

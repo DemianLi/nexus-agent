@@ -39,6 +39,8 @@
 import { sessionPersistencePlugin } from '@nexus/core';
 import type { NexusPlugin } from '@nexus/core';
 
+import { accountPolicyPlugin } from './settings/account-policy.js';
+import { accountSessionPlugin } from './settings/account-session.js';
 import { browserSessionPlugin } from './settings/browser-session.js';
 import { backgroundSubagentsPlugin } from './settings/background-subagents.js';
 import { deliverableFilesPlugin } from './settings/deliverable-files.js';
@@ -77,6 +79,8 @@ export type RowClass = RowReloadClass;
  */
 export const STARTUP_READ_PLUGINS: readonly NexusPlugin<unknown>[] = [
   browserSessionPlugin,
+  accountPolicyPlugin,
+  accountSessionPlugin,
   threadTitlePlugin,
   deliverableFilesPlugin,
   sessionPersistencePlugin,

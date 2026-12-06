@@ -60,7 +60,8 @@ export function mayOpenEmbedThread(
   principal: WirePrincipal,
   owner: EmbedThreadOwner | undefined,
 ): boolean {
-  if (principal.kind === 'owner') return true;
+  // 帳號身分過渡期跟擁有者一樣看得到全部（對話隔離是 F）。
+  if (principal.kind !== 'embed') return true;
   return (
     owner !== undefined &&
     owner.userId === principal.userId &&
