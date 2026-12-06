@@ -168,13 +168,32 @@ describe('toolResultFigure', () => {
 
   it('認得 diagram 的 artifact', () => {
     expect(
-      toolResultFigure(message({ kind: 'diagram', type: 'bar', title: 't', svg: '<svg/>' })),
+      toolResultFigure(
+        'diagram',
+        message({ kind: 'diagram', type: 'bar', title: 't', svg: '<svg/>' }),
+      ),
     ).toEqual({ type: 'bar', title: 't', svg: '<svg/>' });
+  });
+
+  it('別的工具（例如 MCP）的 artifact 長得像圖也不畫', () => {
+    expect(
+      toolResultFigure(
+        'read_mcp_resource',
+        message({ kind: 'diagram', type: 'bar', title: 't', svg: '<svg/>' }),
+      ),
+    ).toBeUndefined();
+    expect(
+      toolResultFigure(
+        undefined,
+        message({ kind: 'diagram', type: 'bar', title: 't', svg: '<svg/>' }),
+      ),
+    ).toBeUndefined();
   });
 
   it('超過上限：不帶 svg，帶 withheld', () => {
     const big = `<svg>${'x'.repeat(FIGURE_MAX_BYTES)}</svg>`;
     const figure = toolResultFigure(
+      'diagram',
       message({ kind: 'diagram', type: 'bar', title: 't', svg: big }),
     );
     expect(figure?.svg).toBeUndefined();
@@ -182,9 +201,9 @@ describe('toolResultFigure', () => {
   });
 
   it('不是 diagram 的 artifact 一律沒有圖', () => {
-    expect(toolResultFigure(message({ kind: 'other', svg: '<svg/>' }))).toBeUndefined();
-    expect(toolResultFigure(message(undefined))).toBeUndefined();
-    expect(toolResultFigure(message('<svg/>'))).toBeUndefined();
-    expect(toolResultFigure(undefined)).toBeUndefined();
+    expect(toolResultFigure('diagram', message({ kind: 'other', svg: '<svg/>' }))).toBeUndefined();
+    expect(toolResultFigure('diagram', message(undefined))).toBeUndefined();
+    expect(toolResultFigure('diagram', message('<svg/>'))).toBeUndefined();
+    expect(toolResultFigure('diagram', undefined)).toBeUndefined();
   });
 });

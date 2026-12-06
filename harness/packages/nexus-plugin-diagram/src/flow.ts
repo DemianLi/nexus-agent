@@ -57,6 +57,10 @@ interface Link {
   chain: string[];
 }
 
+const LABEL_GAP = 5;
+const LABEL_STEP = 6;
+const LABEL_WRAPS = [90, 56, 30] as const;
+
 function validate(data: FlowData): string | undefined {
   const ids = new Set<string>();
   for (const node of data.nodes) {
@@ -69,6 +73,20 @@ function validate(data: FlowData): string | undefined {
   }
   return undefined;
 }
+
+interface PlacedPath {
+  readonly link: Link;
+  readonly pts: readonly (readonly [number, number])[];
+}
+
+interface Box {
+  readonly x0: number;
+  readonly y0: number;
+  readonly x1: number;
+  readonly y1: number;
+}
+
+const hits = (a: Box, b: Box): boolean => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
 
 export function renderFlow(title: string, data: FlowData): string {
   const problem = validate(data);
@@ -339,6 +357,8 @@ export function renderFlow(title: string, data: FlowData): string {
 
   const edgeSvg: string[] = [];
   const labelSvg: string[] = [];
+  let labelRight = 0;
+  const paths: PlacedPath[] = [];
   const ordered = [...links].sort(
     (a, b) =>
       vertices.get(a.from)!.cross - vertices.get(b.from)!.cross ||
@@ -406,29 +426,17 @@ export function renderFlow(title: string, data: FlowData): string {
         'data-to': b.key,
       }),
     );
-    if (link.label !== undefined && link.label.length > 0) {
-      const [lx, ly] = toXY(startMain + 15, startCross);
-      const lines = wrapText(link.label, THEME.smallSize, 90);
-      if (horizontal) {
-        const [hx, hy] = toXY(startMain + 3, startCross);
-        labelSvg.push(
-          text(lines, hx + 3, hy - 6 - (lines.length - 1) * THEME.smallSize * THEME.lineHeight, {
-            size: THEME.smallSize,
-            fill: THEME.muted,
-          }),
-        );
-      } else {
-        labelSvg.push(text(lines, lx + 6, ly, { size: THEME.smallSize, fill: THEME.muted }));
-      }
-    }
+    paths.push({ link, pts: compact.map((q) => toXY(q[0], q[1])) });
   }
 
   const nodeSvg: string[] = [];
+  const nodeBoxes: Box[] = [];
   for (const node of data.nodes) {
     const v = vertices.get(node.id)!;
     const [px, py] = toXY(v.main, v.cross);
     const left = horizontal ? px : px - v.w / 2;
     const top = horizontal ? py - v.h / 2 : py;
+    nodeBoxes.push({ x0: left, y0: top, x1: left + v.w, y1: top + v.h });
     const shapeSvg =
       v.shape === 'decision'
         ? el('polygon', {
@@ -476,6 +484,79 @@ export function renderFlow(title: string, data: FlowData): string {
     );
   }
 
+  const segments: { readonly link: Link; readonly box: Box }[] = [];
+  for (const { link, pts } of paths) {
+    for (let i = 0; i + 1 < pts.length; i += 1) {
+      const [x0, y0] = pts[i]!;
+      const [x1, y1] = pts[i + 1]!;
+      segments.push({
+        link,
+        box: {
+          x0: Math.min(x0, x1) - 1,
+          y0: Math.min(y0, y1) - 1,
+          x1: Math.max(x0, x1) + 1,
+          y1: Math.max(y0, y1) + 1,
+        },
+      });
+    }
+  }
+  const placedLabels: Box[] = [];
+  for (const { link, pts } of paths) {
+    if (link.label === undefined || link.label.length === 0) continue;
+    const free = (box: Box): boolean =>
+      box.x0 >= THEME.margin / 2 &&
+      box.y0 >= originY &&
+      !nodeBoxes.some((node) => hits(box, node)) &&
+      !segments.some((segment) => segment.link !== link && hits(box, segment.box)) &&
+      !placedLabels.some((other) => hits(box, other));
+    const candidatesFor = (lines: readonly string[]): Box[] => {
+      const w = maxLineWidth(lines, THEME.smallSize);
+      const h = textHeight(lines.length, THEME.smallSize);
+      const out: Box[] = [];
+      for (let i = 0; i + 1 < pts.length; i += 1) {
+        const [x0, y0] = pts[i]!;
+        const [x1, y1] = pts[i + 1]!;
+        if (x0 === x1) {
+          const lo = Math.min(y0, y1);
+          const hi = Math.max(y0, y1);
+          for (let y = lo + 4; y + h <= hi - 4 + LABEL_STEP; y += LABEL_STEP) {
+            out.push({ x0: x0 + LABEL_GAP, y0: y, x1: x0 + LABEL_GAP + w, y1: y + h });
+            out.push({ x0: x0 - LABEL_GAP - w, y0: y, x1: x0 - LABEL_GAP, y1: y + h });
+          }
+        } else {
+          const lo = Math.min(x0, x1);
+          const hi = Math.max(x0, x1);
+          for (let x = lo + 4; x + w <= hi - 4 + LABEL_STEP; x += LABEL_STEP) {
+            out.push({ x0: x, y0: y0 - LABEL_GAP - h, x1: x + w, y1: y0 - LABEL_GAP });
+            out.push({ x0: x, y0: y0 + LABEL_GAP, x1: x + w, y1: y0 + LABEL_GAP + h });
+          }
+        }
+      }
+      return out;
+    };
+    let lines = wrapText(link.label, THEME.smallSize, LABEL_WRAPS[0]);
+    let chosen: Box | undefined;
+    for (const wrap of LABEL_WRAPS) {
+      const attempt = wrapText(link.label, THEME.smallSize, wrap);
+      const found = candidatesFor(attempt).find(free);
+      if (found !== undefined) {
+        lines = attempt;
+        chosen = found;
+        break;
+      }
+    }
+    chosen ??= candidatesFor(lines)[0];
+    if (chosen === undefined) continue;
+    placedLabels.push(chosen);
+    labelRight = Math.max(labelRight, chosen.x1);
+    labelSvg.push(
+      text(lines, chosen.x0, chosen.y0 + THEME.smallSize, {
+        size: THEME.smallSize,
+        fill: THEME.muted,
+      }),
+    );
+  }
+
   const defs = el(
     'defs',
     {},
@@ -495,7 +576,7 @@ export function renderFlow(title: string, data: FlowData): string {
   );
   return frame(
     title,
-    width,
+    Math.max(width, labelRight + THEME.margin),
     height,
     defs + edgeSvg.join('') + nodeSvg.join('') + labelSvg.join(''),
   );

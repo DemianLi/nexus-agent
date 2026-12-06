@@ -24,6 +24,10 @@ describe('圖的顯示判斷', () => {
     ['事件屬性', GOOD.replace('<rect ', '<rect onload="x" ')],
     ['外部圖片', GOOD.replace('<rect ', '<image href="http://a/b.png"/><rect ')],
     ['外部上色', GOOD.replace('fill="#FBFAF7"', 'fill="url(http://x/y)"')],
+    ['單引號的事件屬性', GOOD.replace('<rect ', "<rect onload='alert(1)' ")],
+    ['沒加引號的事件屬性', GOOD.replace('<rect ', '<rect onload=alert(1) ')],
+    ['值裡夾 > 再接單引號屬性', GOOD.replace('<rect ', `<rect x=">" onclick='a' `)],
+    ['標籤外夾著沒閉合的 <', GOOD.replace('</svg>', '<rect x="1"</svg>')],
     ['不是 svg 開頭', `<?xml version="1.0"?>${GOOD}`],
   ])('%s：整張不顯示並講原因', (_name, svg) => {
     expect(svgProblem(svg)).toBeDefined();
@@ -46,6 +50,9 @@ describe('圖的顯示判斷', () => {
     };
     expect(toolFigure({ ...base, status: 'done' } as unknown as ToolEntry)).toBeDefined();
     expect(toolFigure({ ...base, status: 'failed' } as unknown as ToolEntry)).toBeUndefined();
+    expect(
+      toolFigure({ ...base, name: 'read_mcp_resource', status: 'done' } as unknown as ToolEntry),
+    ).toBeUndefined();
   });
 
   it('佔位字與檔名', () => {

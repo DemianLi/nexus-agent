@@ -63,7 +63,11 @@ export function FigureCard({ figure }: { figure: ToolFigure }) {
     >
       <div className="flex min-w-0 items-center gap-2">
         <ImageDown className="text-muted-foreground size-5 shrink-0" aria-hidden />
-        <span className="min-w-0 flex-1 truncate font-medium">{figure.title}</span>
+        {display.kind === 'withheld' ? (
+          <span className="min-w-0 flex-1 truncate font-medium">{figure.title}</span>
+        ) : (
+          <span className="flex-1" />
+        )}
         {display.kind === 'image' && (
           <Popover open={menuOpen} onOpenChange={setMenuOpen}>
             <PopoverTrigger

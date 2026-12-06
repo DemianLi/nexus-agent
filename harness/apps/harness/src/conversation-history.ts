@@ -1030,6 +1030,7 @@ export function historyFrames(
         ) {
           break;
         }
+        const toolName = unsettled.get(event.data.callId);
         unsettled.delete(event.data.callId);
         // **成功也帶文字**：抽字的規則與即時那條共用（`tool-result-text.ts`），
         // 兩邊各寫一份的話，同一張卡會「即時一個樣、重新整理另一個樣」。
@@ -1046,7 +1047,9 @@ export function historyFrames(
         const meta = event.data.isError
           ? undefined
           : capToolResultMeta(event.data.meta, toolTextMaxBytes);
-        const figure = event.data.isError ? undefined : toolResultFigure(event.data.message);
+        const figure = event.data.isError
+          ? undefined
+          : toolResultFigure(toolName, event.data.message);
         frames.push(
           frame('tools', event.time, {
             event: 'tool-finished',

@@ -121,6 +121,37 @@ export const SAMPLES: readonly {
     data: { labels: ['Q1', 'Q2', 'Q3'], series: [{ name: '損益', values: [40, -25, 60] }] },
   },
   {
+    name: 'bar 最低的柱子是負值（數值標籤不壓類別名稱）',
+    type: 'bar',
+    title: '年增率',
+    data: {
+      labels: ['一月', '二月', '三月'],
+      series: [{ name: '年增率', values: [-30, 10, -12] }],
+      unit: '%',
+    },
+  },
+  {
+    name: 'bar 負值加多系列',
+    type: 'bar',
+    title: '增減量',
+    data: {
+      labels: ['甲', '乙', '丙', '丁'],
+      series: [
+        { name: '去年', values: [-5, 10, 3, -8] },
+        { name: '今年', values: [-9, 4, 7, -2] },
+      ],
+    },
+  },
+  {
+    name: 'bar 類別多且名稱長（相鄰類別名稱不黏連）',
+    type: 'bar',
+    title: '各單位用電量',
+    data: {
+      labels: ['結構組', '電力組', '長官室', '行政組', '執行處', '用電度', '研究長', '長期組'],
+      series: [{ name: '用電', values: [12, 18, 7, 22, 15, 9, 30, 11] }],
+    },
+  },
+  {
     name: 'line 兩條、缺值',
     type: 'line',
     title: '趨勢',

@@ -11,7 +11,7 @@ nexus-agent 用到下列第三方軟體。每個專案各自適用自己的授�
 
 ## Cordis、rutis 與 diagram-design 的 MIT 聲明
 
-nexus 的程式碼有取自 Cordis、參考 Cordis 與 rutis 設計之處，出處登記在 [`docs/ownership/provenance.json`](docs/ownership/provenance.json)。兩份 MIT 聲明永久保留，放在 `licenses/` 並進產物，不依 `harness/vendor/` 是否還在。
+nexus 的程式碼有取自 Cordis、參考 Cordis 與 rutis 設計之處，出處登記在 [`docs/ownership/provenance.json`](docs/ownership/provenance.json)。Cordis 與 rutis 的兩份 MIT 聲明永久保留，放在 `licenses/` 並進產物，不依 `harness/vendor/` 是否還在。
 
 `@nexus/plugin-diagram` 的配色與版面規則取自 [diagram-design](https://github.com/cathrynlavery/diagram-design) v2.6.193（MIT）：只移植設計規則與常數，排版程式碼是我們自己寫的；它的 MIT 聲明同樣放在 `licenses/` 並進產物。
 

@@ -70,6 +70,11 @@ const ALLOWED_ATTRS: ReadonlySet<string> = new Set([
   'data-to',
 ]);
 
+/** 一個標籤只認這一種寫法：屬性一律 ` name="值"`（雙引號、前面一個空白、值裡沒有 `<`、`>`）。單引號、沒引號或別的寫法整張不顯示。 */
+const STRICT_TAG = /^<\/?([a-z][a-z0-9]*)((?: [\w:-]+="[^"<>]*")*)\s?\/?>$/;
+
+const PAINT_ATTRS: ReadonlySet<string> = new Set(['fill', 'stroke', 'marker-end', 'marker-start']);
+
 const PAINT_VALUE = /^(#[0-9A-Fa-f]{3,8}|none|url\(#[\w-]+\))$/;
 
 /** 為什麼不顯示的那一句。 */
@@ -83,22 +88,16 @@ export const UNSAFE_FIGURE_TEXT = '這張圖的內容不在可顯示的範圍內
 export function svgProblem(svg: string): string | undefined {
   if (!svg.startsWith('<svg ')) return UNSAFE_FIGURE_TEXT;
   if (new TextEncoder().encode(svg).length > FIGURE_MAX_BYTES) return UNSAFE_FIGURE_TEXT;
-  for (const tag of svg.matchAll(/<\/?([a-zA-Z][\w:-]*)([^>]*)>/g)) {
-    if (!ALLOWED_TAGS.has(tag[1]!)) return UNSAFE_FIGURE_TEXT;
-    for (const attr of tag[2]!.matchAll(/\s([\w:-]+)="([^"]*)"/g)) {
+  for (const token of svg.matchAll(/<[^<>]*>/g)) {
+    const tag = STRICT_TAG.exec(token[0]);
+    if (tag === null || !ALLOWED_TAGS.has(tag[1]!)) return UNSAFE_FIGURE_TEXT;
+    for (const attr of tag[2]!.matchAll(/ ([\w:-]+)="([^"<>]*)"/g)) {
       const name = attr[1]!;
       if (!ALLOWED_ATTRS.has(name)) return UNSAFE_FIGURE_TEXT;
-      if (
-        (name === 'fill' ||
-          name === 'stroke' ||
-          name === 'marker-end' ||
-          name === 'marker-start') &&
-        !PAINT_VALUE.test(attr[2]!)
-      ) {
-        return UNSAFE_FIGURE_TEXT;
-      }
+      if (PAINT_ATTRS.has(name) && !PAINT_VALUE.test(attr[2]!)) return UNSAFE_FIGURE_TEXT;
     }
   }
+  if (/[<>]/.test(svg.replace(/<[^<>]*>/g, ''))) return UNSAFE_FIGURE_TEXT;
   return undefined;
 }
 
@@ -144,7 +143,7 @@ export function figureOf(entry: ConversationEntry): ToolFigure | undefined {
 }
 
 export function toolFigure(entry: ToolEntry): ToolFigure | undefined {
-  return entry.status === 'done' ? entry.figure : undefined;
+  return entry.status === 'done' && entry.name === DIAGRAM ? entry.figure : undefined;
 }
 
 /** 複製或匯出整段對話時，圖換成的一行文字：不嵌入圖檔。 */

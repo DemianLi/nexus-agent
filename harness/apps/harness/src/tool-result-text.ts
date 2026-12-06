@@ -34,6 +34,7 @@
  * @module
  */
 
+import { DIAGRAM_TOOL_NAME } from '@nexus/plugin-diagram';
 import type { LoggedMessage, SearchResultMeta } from '@nexus/core';
 import { loggedContentBlocks, snapshotJsonValue } from '@nexus/core';
 import { FIGURE_MAX_BYTES } from '@nexus/wire';
@@ -187,16 +188,21 @@ export function capToolResultMeta(logged: unknown, maxBytes: number): unknown {
 }
 
 /** 圖超過上限時畫面上講的那一句。 */
-export const FIGURE_TOO_LARGE_TEXT = '這張圖太大，沒有顯示。請請助理減少資料後重畫。';
+export const FIGURE_TOO_LARGE_TEXT = '這張圖太大，沒有顯示。請助理減少資料後重畫。';
 
 /**
  * 一則 `tool/result` 帶的圖（#3302）：畫圖工具把 `{ kind: 'diagram', type, title, svg }` 放在結果的 `artifact`，
  * 模型看不到它。**即時與重播共用這一個規則**，同 {@link toolResultText}。
  *
+ * @param toolName - 這次呼叫的工具名：只認畫圖工具自己的結果。MCP 之類的工具會把伺服器回的物件原樣放進 `artifact`，長得像圖也不畫。
  * @param message - 日誌記的那一則。
  * @returns 認得出是圖就回 {@link ToolFigure}（超過 {@link FIGURE_MAX_BYTES} 的不帶 `svg`、帶 `withheld`）；其餘 `undefined`。
  */
-export function toolResultFigure(message: LoggedMessage | undefined): ToolFigure | undefined {
+export function toolResultFigure(
+  toolName: string | undefined,
+  message: LoggedMessage | undefined,
+): ToolFigure | undefined {
+  if (toolName !== DIAGRAM_TOOL_NAME) return undefined;
   const artifact = (message?.data as { readonly artifact?: unknown } | undefined)?.artifact;
   if (typeof artifact !== 'object' || artifact === null) return undefined;
   const { kind, type, title, svg } = artifact as Record<string, unknown>;

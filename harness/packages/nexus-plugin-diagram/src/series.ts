@@ -87,7 +87,6 @@ export function renderBar(title: string, data: SeriesData): string {
   const unit = data.unit;
   const labelFont = THEME.smallSize;
   const widestLabel = Math.max(...data.labels.map((l) => textWidth(l, labelFont)));
-  const vertical = data.labels.length <= 8 && widestLabel <= 78;
   const names = data.series.map((s) => s.name);
   const width = Math.max(560, titleWidth(title));
   const innerW = width - THEME.margin * 2;
@@ -104,8 +103,10 @@ export function renderBar(title: string, data: SeriesData): string {
   const tickLabels = scale.ticks.map((t) => fmt(t));
   const parts: string[] = [legendBox.svg, unitSvg];
   const k = data.series.length;
+  const axisW = Math.max(...tickLabels.map((t) => textWidth(t, labelFont))) + 10;
+  const slotWidth = (innerW - axisW) / data.labels.length;
+  const vertical = data.labels.length <= 12 && widestLabel + 8 <= slotWidth;
   if (vertical) {
-    const axisW = Math.max(...tickLabels.map((t) => textWidth(t, labelFont))) + 10;
     const plotLeft = THEME.margin + axisW;
     const plotRight = width - THEME.margin;
     const plotH = 240;
@@ -132,6 +133,8 @@ export function renderBar(title: string, data: SeriesData): string {
       );
     });
     const slot = (plotRight - plotLeft) / data.labels.length;
+    const hasNegative = data.series.some((s) => s.values.some((v) => v !== null && v < 0));
+    const labelY = plotBottom + (hasNegative ? 34 : 18);
     const barW = Math.min(46, (slot * 0.7) / k);
     data.labels.forEach((label, li) => {
       const groupW = barW * k;
@@ -163,7 +166,7 @@ export function renderBar(title: string, data: SeriesData): string {
           );
       });
       parts.push(
-        text([label], plotLeft + slot * li + slot / 2, plotBottom + 18, {
+        text([label], plotLeft + slot * li + slot / 2, labelY, {
           size: labelFont,
           anchor: 'middle',
         }),
@@ -180,10 +183,18 @@ export function renderBar(title: string, data: SeriesData): string {
         'data-role': 'axis',
       }),
     );
-    return frame(title, width, plotBottom + 28 + THEME.margin / 2, parts.join(''));
+    return frame(title, width, labelY + 10 + THEME.margin / 2, parts.join(''));
   }
   const labelW = Math.min(180, widestLabel + 12);
-  const plotLeft = THEME.margin + labelW;
+  const negatives = data.series.flatMap((s) =>
+    s.values.filter((v): v is number => v !== null && v < 0),
+  );
+  const negPad =
+    negatives.length === 0
+      ? 0
+      : Math.max(...negatives.map((v) => textWidth(fmt(v), labelFont))) + 10;
+  const labelEnd = THEME.margin + labelW;
+  const plotLeft = labelEnd + negPad;
   const plotRight = width - THEME.margin - 56;
   const rowH = 16 * k + 12;
   const plotH = rowH * data.labels.length;
@@ -214,7 +225,7 @@ export function renderBar(title: string, data: SeriesData): string {
     const lines = wrapText(label, labelFont, labelW - 10);
     const lh = textHeight(lines.length, labelFont);
     parts.push(
-      text(lines, plotLeft - 8, rowTop + (rowH - 12) / 2 - lh / 2 + labelFont, {
+      text(lines, labelEnd - 8, rowTop + (rowH - 12) / 2 - lh / 2 + labelFont, {
         size: labelFont,
         anchor: 'end',
       }),
@@ -349,11 +360,28 @@ export function renderLine(title: string, data: SeriesData): string {
       if (v === null) return;
       parts.push(el('circle', { cx: x(i), cy: y(v), r: 3, fill: color, 'data-role': 'point' }));
     });
-    if (count <= 12 && data.series.length <= 2) {
+    if (count <= 12 && data.series.length === 1) {
       s.values.forEach((v, i) => {
         if (v === null) return;
+        const before = i > 0 ? s.values[i - 1] : undefined;
+        const after = i < count - 1 ? s.values[i + 1] : undefined;
+        const peak =
+          (before === null || before === undefined || before <= v) &&
+          (after === null || after === undefined || after <= v);
+        const trough =
+          (before === null || before === undefined || before >= v) &&
+          (after === null || after === undefined || after >= v);
+        if (!peak && !trough) return;
+        const ly = peak ? y(v) - 9 : y(v) + 17;
+        if (ly - labelFont < plotTop || ly > plotBottom - 3) return;
+        const half = textWidth(fmt(v), labelFont) / 2;
+        if (x(i) - half < plotLeft + 2 || x(i) + half > plotRight) return;
         parts.push(
-          text([fmt(v)], x(i), y(v) - 9, { size: labelFont, anchor: 'middle', fill: THEME.muted }),
+          text([fmt(v)], x(i), ly, {
+            size: labelFont,
+            anchor: 'middle',
+            fill: THEME.muted,
+          }),
         );
       });
     }

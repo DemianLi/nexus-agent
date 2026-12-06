@@ -1293,6 +1293,8 @@ export class ThreadPump {
    * 兩種先後都會發生。
    */
   readonly #earlyVerdicts = new Map<string, ToolVerdict>();
+  /** 開著的卡的工具名（呼叫 id → 名字）：圖只認畫圖工具自己的結果，別的工具（MCP）的 `artifact` 長得像圖也不畫。 */
+  readonly #callNames = new Map<string, string>();
   /**
    * 從日誌 `tool/call` 開過、還沒收的卡：callId → 它的 namespace。
    *
@@ -3894,6 +3896,7 @@ export class ThreadPump {
    * 的字串，解不開的那顆是模型吐的原字串。
    */
   #openCard(address: SessionAddress, call: SessionEventMap['tool/call']): void {
+    this.#callNames.set(call.callId, call.name);
     if (this.#openCards.has(call.callId)) return;
     const namespace = cardNamespace(address);
     this.#openCards.set(call.callId, namespace);
@@ -3957,7 +3960,9 @@ export class ThreadPump {
     const { callId, isError, message, meta, error } = event.data;
     // 失敗的不帶由 `applyVerdict` 管（它只在成功那一支放 meta），這裡不再判一次。
     const capped = capToolResultMeta(meta, this.#toolTextMaxBytes);
-    const figure = isError ? undefined : toolResultFigure(message);
+    const toolName = this.#callNames.get(callId);
+    this.#callNames.delete(callId);
+    const figure = isError ? undefined : toolResultFigure(toolName, message);
     const verdict: ToolVerdict = {
       failed: isError,
       // **成功也帶文字**：工具卡文字就是這一則的內容，`isError` 是另一個旗標。
