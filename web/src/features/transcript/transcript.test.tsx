@@ -13,6 +13,7 @@ import {
   SETTLED_NOTICE_TIMED_OUT_TEXT,
   SETTLED_NOTICE_UNKNOWN_TEXT,
 } from '@/features/queue/view';
+import { frame } from '@/test/frame';
 
 /**
  * 推理列與正文空的回覆（[#527](https://github.com/DemianLi/nexus-agent/issues/527)、#565）。只想、只呼叫工具的
@@ -22,18 +23,6 @@ import {
 afterEach(cleanup);
 
 const ROOT = ['model_request:1'];
-
-let seq = 0;
-function frame(method: string, namespace: readonly string[], data: unknown): Event {
-  const current = seq++;
-  return {
-    type: 'event',
-    seq: current,
-    event_id: `t:${current}`,
-    method,
-    params: { namespace, timestamp: 0, data },
-  } as Event;
-}
 
 const running = () => frame('lifecycle', [], { event: 'running', graph_name: 'root' });
 const start = (id: string) =>

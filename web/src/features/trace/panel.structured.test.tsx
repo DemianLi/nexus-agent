@@ -1,7 +1,7 @@
-import type { ConversationState, TrajectoryReply } from '@nexus/wire';
+import type { TrajectoryReply } from '@nexus/wire';
 import { appendDecision, emptyConversation, reduceAll } from '@nexus/wire';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { RightSidebarToggle } from '@/app/right-sidebar/right-sidebar';
 import { TRACE_LOCATE_LABEL } from '@/features/trace/row';
@@ -14,14 +14,17 @@ import {
 } from '@/features/trace/groups';
 import { createConversationStore } from '@/shared/connection/conversation-store';
 import { LAYOUT_KEY_PREFIX } from '@/shared/right-sidebar/layout';
-import type { SidebarLayout } from '@/shared/right-sidebar/layout';
-import type { RightSidebarSources } from '@/shared/right-sidebar/api';
 import { TRACE_CALL_UNLOADED_TEXT } from '@/features/trace/view';
 import { TRACE_LOCATE_LOADING_TEXT } from '@/shared/right-sidebar/locate-text';
 import { clockText } from '@/features/trace/trajectory-view';
 import { axeViolations } from '@/test/axe';
 import { Script } from '@/test/conversation-frames';
-import { memoryStorage, WithRightSidebar } from '@/test/right-sidebar';
+import {
+  registerTraceHooks,
+  mountTrace as mount,
+  TRACE_LAYOUT as open,
+  WithRightSidebar,
+} from '@/test/right-sidebar';
 import {
   call,
   decision,
@@ -32,26 +35,7 @@ import {
   withTrajectory,
 } from '@/test/trajectory-fixtures';
 
-beforeEach(() => {
-  vi.stubGlobal('localStorage', memoryStorage());
-});
-
-afterEach(() => {
-  cleanup();
-  document.body.innerHTML = '';
-  vi.unstubAllGlobals();
-});
-
-const open: SidebarLayout = { open: true, tabs: [{ kind: 'trace' }], active: 'trace' };
-
-function mount(state: ConversationState, extra: Omit<RightSidebarSources, 'conversation'> = {}) {
-  localStorage.setItem(LAYOUT_KEY_PREFIX + 't', JSON.stringify(open));
-  return render(
-    <WithRightSidebar sources={{ conversation: createConversationStore(state), ...extra }}>
-      <RightSidebarToggle />
-    </WithRightSidebar>,
-  );
-}
+registerTraceHooks();
 
 const reply = (seq: number, messageId: string, chars = 5): TrajectoryReply => ({
   seq,

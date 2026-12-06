@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CodeBlock } from '@/shared/markdown/code-block';
 import { MarkdownText } from '@/shared/markdown/text';
 import { Transcript } from '@/features/transcript/transcript';
+import { frame } from '@/test/frame';
 
 /**
  * 回覆與程式碼區塊的複製鈕（[#1305](https://github.com/DemianLi/nexus-agent/issues/1305)）：講完才有、跟評分脫鉤、
@@ -36,18 +37,6 @@ afterEach(() => {
 });
 
 const ROOT = ['model_request:1'];
-
-let seq = 0;
-function frame(method: string, namespace: readonly string[], data: unknown): Event {
-  const current = seq++;
-  return {
-    type: 'event',
-    seq: current,
-    event_id: `t:${current}`,
-    method,
-    params: { namespace, timestamp: 0, data },
-  } as Event;
-}
 
 const running = () => frame('lifecycle', [], { event: 'running', graph_name: 'root' });
 const start = (id: string) =>

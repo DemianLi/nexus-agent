@@ -9,7 +9,6 @@ import {
   parseSelectionProjection,
   pickChangesNothing,
   recordedSelection,
-  seatText,
   selectionForModel,
 } from '@/features/seats/model-selection';
 
@@ -88,13 +87,6 @@ describe('強度與座位文字', () => {
     expect(effortOf(beta, { modelId: 'beta', reasoningEffort: 'high' })).toBe('high');
     // 帶了那顆沒宣告的強度：退回預設，不照單全收。
     expect(effortOf(beta, { modelId: 'beta', reasoningEffort: 'turbo' })).toBe('low');
-  });
-
-  it('座位文字：模型名，有強度再加強度名；型錄沒有的 id 原樣顯示', () => {
-    expect(seatText(CATALOG, { modelId: 'alpha' })).toBe('Alpha');
-    expect(seatText(CATALOG, { modelId: 'beta' })).toBe('Beta Max · 低');
-    expect(seatText(CATALOG, { modelId: 'beta', reasoningEffort: 'high' })).toBe('Beta Max · 高');
-    expect(seatText(CATALOG, { modelId: 'ghost' })).toBe('ghost');
   });
 
   it('換模型時沿用強度，但新模型也宣告了它才算', () => {

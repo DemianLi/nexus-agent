@@ -14,6 +14,7 @@ import { Script } from '@/test/conversation-frames';
 import { memoryStorage, WithRightSidebar } from '@/test/right-sidebar';
 import { meterTurn, meterView, withMeter } from '@/test/token-meter-fixtures';
 import { call, digest, turn, view, withTrajectory } from '@/test/trajectory-fixtures';
+import { stubNarrowScreen } from '@/test/narrow-screen';
 
 const scrolled: Element[] = [];
 
@@ -230,16 +231,7 @@ describe('成本分頁 →「在觀測分頁看這一輪」', () => {
   });
 
   it('1024 以下（同在一個抽屜裡）：不收抽屜，分頁換成觀測，焦點在那一輪的標題', async () => {
-    vi.stubGlobal(
-      'matchMedia',
-      (query: string) =>
-        ({
-          matches: true,
-          media: query,
-          addEventListener: () => {},
-          removeEventListener: () => {},
-        }) as unknown as MediaQueryList,
-    );
+    stubNarrowScreen();
     mount(scenario());
     await act(async () => {});
     fireEvent.click(screen.getByRole('button', { name: '打開右側欄' }));

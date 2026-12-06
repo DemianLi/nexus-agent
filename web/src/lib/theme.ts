@@ -11,6 +11,8 @@
  * @module
  */
 
+import { storage } from '@/shared/lib/safe-storage';
+
 /** 存在哪個鍵（`nexus.` 命名空間照 `nexus.threads.current`）。`index.html` 的內嵌腳本寫的是同一個字串。 */
 export const THEME_PREFERENCE_KEY = 'nexus.theme.preference';
 
@@ -34,15 +36,6 @@ const DARK_QUERY = '(prefers-color-scheme: dark)';
 /** 系統偏好的 media query；沒有 `matchMedia`（jsdom）時是 `undefined`。 */
 export function systemDarkQuery(): MediaQueryList | undefined {
   return typeof window.matchMedia === 'function' ? window.matchMedia(DARK_QUERY) : undefined;
-}
-
-/** 光是讀 `localStorage` 這個全域就可能拋（擋掉網站資料時），連這一下也包起來。 */
-function storage(): Storage | undefined {
-  try {
-    return typeof localStorage === 'undefined' ? undefined : localStorage;
-  } catch {
-    return undefined;
-  }
 }
 
 export function readThemePreference(): ThemePreference {

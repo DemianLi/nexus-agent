@@ -18,6 +18,7 @@
  */
 
 import { randomUuid } from '@/shared/lib/uuid';
+import { storage } from '@/shared/lib/safe-storage';
 
 /** 存在哪個鍵。嵌入版的 `<nexus-chat>` 記在自己的鍵（`app/embed/embedded-chat.tsx`），兩邊各接各的上一條。 */
 export const REMEMBERED_THREAD_KEY = 'nexus.threads.current';
@@ -38,18 +39,6 @@ export interface ThreadChoice {
    * 只在這次分叉時有，不存進 localStorage：重新整理後這條當成 `recalled`。
    */
   readonly forkedFrom?: { readonly threadId: string; readonly title?: string };
-}
-
-/**
- * 拿 `localStorage`。**光是讀這個全域就可能拋**（有些瀏覽器擋掉網站資料時是 `SecurityError`），
- * 所以連這一下也包起來。
- */
-function storage(): Storage | undefined {
-  try {
-    return typeof localStorage === 'undefined' ? undefined : localStorage;
-  } catch {
-    return undefined;
-  }
 }
 
 /** 讀回上一次那一條。沒有、讀不到、或存的東西不是那個形狀，都是 `undefined`。 */

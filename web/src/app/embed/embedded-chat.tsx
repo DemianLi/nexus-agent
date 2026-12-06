@@ -11,19 +11,13 @@
  *
  * @module
  */
-import type {
-  ConversationEntry,
-  HostToolDeclaration,
-  HostToolResponse,
-  WireClient,
-} from '@nexus/wire';
+import type { HostToolDeclaration, HostToolResponse, WireClient } from '@nexus/wire';
 import { EMBED_PATH_PREFIX } from '@nexus/wire';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { Composer, inputPlaceholder } from '@/features/composer';
 import {
   ConversationBody,
-  Entry as TranscriptEntry,
   ReasoningDisplayContext,
   useFreshItems,
   type ReasoningDisplay,
@@ -31,6 +25,7 @@ import {
 import { ConversationFeedbackDialog, useFeedback } from '@/features/feedback';
 import { ConversationStatus, PendingSwap } from '@/features/status';
 import { renderPendingActions, renderPendingPanel } from '@/app/pending-panels';
+import { renderSubagentEntry } from '@/app/subagent-entry';
 import { useSubagentControl } from '@/features/tool';
 import { Button } from '@/components/ui/button';
 import { useConversation } from '@/shared/connection/use-conversation';
@@ -57,12 +52,6 @@ export const NEW_CONVERSATION_LABEL = '新對話';
 
 /** 情境標籤前面那幾個字。 */
 export const CONTEXT_LABEL_PREFIX = '目前選取：';
-
-const NO_NAMES: ReadonlyMap<string, string> = new Map();
-
-function renderSubagentEntry(entry: ConversationEntry) {
-  return <TranscriptEntry entry={entry} subagentNames={NO_NAMES} />;
-}
 
 /** 換過登入票（`el.signIn()`，#2370）之後接哪一條：`seq` 換了人才換，換了就整個重來；同一個人續期不換。 */
 export interface EmbedSignIn {
