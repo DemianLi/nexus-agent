@@ -308,9 +308,7 @@ function liveOf(
 function reportable(layers: LayerReport | undefined): LayerReport | undefined {
   if (layers === undefined) return undefined;
   const journal = layers.journal;
-  const quiet =
-    layers.overlays.length === 0 &&
-    (journal === undefined || journal.records === 0);
+  const quiet = layers.overlays.length === 0 && (journal === undefined || journal.records === 0);
   return quiet ? undefined : layers;
 }
 
