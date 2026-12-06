@@ -8,16 +8,10 @@ use nexus_host::json::Value;
 use nexus_host::kernel::config::Fields;
 use nexus_host::kernel::{
     Applied, Booting, CommitError, ConfigError, Cx, FiberId, Health, Inject, Kernel, KernelEvent,
-    Limits, Plugin, PluginError, Row, Service, Spec, State, Tree,
+    Limits, Plugin, PluginError, Row, Spec, State, Tree,
 };
 
-use support::{cfg, find};
-
-struct Counter(i64);
-impl Service for Counter {
-    const NAME: &'static str = "counter";
-}
-
+use support::{cfg, find, row, Counter};
 struct Node {
     provide: Option<i64>,
     read: bool,
@@ -80,14 +74,6 @@ node_spec!(REQUIRED, "required", true, []);
 node_spec!(LEAF_A, "leaf-a", false, []);
 node_spec!(LEAF_B, "leaf-b", false, []);
 node_spec!(LEAF_C, "leaf-c", false, []);
-
-fn row(spec: &Spec, config: &str) -> Row {
-    Row::Plugin {
-        spec: std::sync::Arc::new(spec.clone()),
-        config: cfg(config),
-        disabled: false,
-    }
-}
 
 fn group(name: &'static str, rows: Vec<Row>) -> Row {
     Row::Group {

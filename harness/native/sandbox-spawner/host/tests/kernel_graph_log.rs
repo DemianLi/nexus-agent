@@ -10,16 +10,10 @@ use nexus_host::kernel::config::Fields;
 use nexus_host::kernel::graph::replay;
 use nexus_host::kernel::{
     Applied, Booting, Build, ConfigError, Cx, Event, GraphChange, Kernel, Limits, Plugin,
-    PluginError, Row, Service, Spec, State, StuckReason,
+    PluginError, Row, Spec, State, StuckReason,
 };
 
-use support::{boot, cfg, find, owned, settle};
-
-struct Counter(i64);
-impl Service for Counter {
-    const NAME: &'static str = "counter";
-}
-
+use support::{boot, cfg, find, owned, settle, Counter};
 struct Ping;
 impl Event for Ping {
     const NAME: &'static str = "test/ping";

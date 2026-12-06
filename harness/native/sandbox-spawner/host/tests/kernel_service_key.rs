@@ -11,13 +11,7 @@ use nexus_host::kernel::{
     PluginError, Row, Service, ServiceKey, Spec, State, Tree,
 };
 
-use support::settle;
-
-struct Counter(i64);
-impl Service for Counter {
-    const NAME: &'static str = "counter";
-}
-
+use support::{settle, Counter};
 struct CounterV2;
 impl Service for CounterV2 {
     const NAME: &'static str = "counter";

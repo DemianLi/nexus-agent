@@ -4,7 +4,6 @@
 #[allow(dead_code)]
 mod support;
 
-use std::cell::RefCell;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -12,28 +11,10 @@ use nexus_host::json::Value;
 use nexus_host::kernel::config::Fields;
 use nexus_host::kernel::{
     Applied, Booting, Build, ConfigError, Cx, FiberId, Health, Kernel, KernelError, KernelEvent,
-    Limits, Plugin, PluginError, Row, Service, Spec, State, Subject, Tree,
+    Plugin, PluginError, Row, Service, Spec, State, Subject, Tree,
 };
 
-use support::{boot, cfg, find, owned, settle};
-
-thread_local! {
-    static LOG: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-}
-
-fn log(line: String) {
-    LOG.with(|l| l.borrow_mut().push(line));
-}
-
-fn take_log() -> Vec<String> {
-    LOG.with(|l| std::mem::take(&mut *l.borrow_mut()))
-}
-
-struct Counter(i64);
-impl Service for Counter {
-    const NAME: &'static str = "counter";
-}
-
+use support::{boot, cfg, find, kernel, log, owned, settle, take_log, Counter};
 struct Gate;
 impl Service for Gate {
     const NAME: &'static str = "gate";
@@ -114,13 +95,6 @@ fn plug(tag: &str, extra: &str) -> Row {
         config: cfg(&format!(r#"{{"tag":"{tag}"{comma}{extra}}}"#)),
         disabled: false,
     }
-}
-
-fn kernel() -> (Booting, Instant) {
-    let t0 = Instant::now();
-    let mut k = Booting::new(Limits::default(), t0);
-    k.set_log(|line| log(format!("log:{line}")));
-    (k, t0)
 }
 
 fn waiting_for(k: &Kernel, name: &str) -> Vec<String> {

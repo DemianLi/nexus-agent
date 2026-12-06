@@ -4,7 +4,6 @@
 #[allow(dead_code)]
 mod support;
 
-use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
 use nexus_host::json::Value;
@@ -15,25 +14,7 @@ use nexus_host::kernel::{
     Spec, State, Step, Tree, Version,
 };
 
-use support::{cfg, find, settle};
-
-thread_local! {
-    static LOG: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-}
-
-fn log(line: String) {
-    LOG.with(|l| l.borrow_mut().push(line));
-}
-
-fn take_log() -> Vec<String> {
-    LOG.with(|l| std::mem::take(&mut *l.borrow_mut()))
-}
-
-struct Counter(i64);
-impl Service for Counter {
-    const NAME: &'static str = "counter";
-}
-
+use support::{cfg, find, kernel, log, row, settle, take_log, Counter};
 /// 名稱跟 `Counter` 一樣、型別不同。
 struct NotCounter;
 impl Service for NotCounter {
@@ -173,21 +154,6 @@ static REQUIRED_CONSUMER: Spec = {
     const INJECT: &[Inject] = &[Inject::new("counter")];
     Spec::fixed("required-consumer", INJECT, true, build_probe)
 };
-
-fn kernel() -> (Booting, Instant) {
-    let t0 = Instant::now();
-    let mut k = Booting::new(Limits::default(), t0);
-    k.set_log(|line| log(format!("log:{line}")));
-    (k, t0)
-}
-
-fn row(spec: &Spec, config: &str) -> Row {
-    Row::Plugin {
-        spec: std::sync::Arc::new(spec.clone()),
-        config: cfg(config),
-        disabled: false,
-    }
-}
 
 fn boot(k: &mut Booting, t0: Instant, rows: &[Row]) {
     k.load(k.root(), rows).unwrap();
@@ -387,11 +353,11 @@ fn effects_of_one_fiber_are_disposed_in_reverse_order() {
     impl Plugin for Two {
         fn apply(&mut self, cx: &mut Cx<'_>) -> Result<Applied, PluginError> {
             cx.on_dispose("first", |_| {
-                log("first".into());
+                log("first");
                 Ok(())
             })?;
             cx.on_dispose("second", |_| {
-                log("second".into());
+                log("second");
                 Ok(())
             })?;
             Ok(Applied::Done)
@@ -1107,11 +1073,11 @@ fn timers_fire_on_time_and_are_cancelled_with_their_fiber() {
     impl Plugin for Ticker {
         fn apply(&mut self, cx: &mut Cx<'_>) -> Result<Applied, PluginError> {
             cx.timeout("once", Duration::from_secs(1), |_| {
-                log("once".into());
+                log("once");
                 Ok(())
             })?;
             cx.interval("tick", Duration::from_secs(2), |_| {
-                log("tick".into());
+                log("tick");
                 Ok(())
             })?;
             cx.timeout("bad", Duration::from_secs(1), |_| Err("timer broke".into()))?;
@@ -1379,7 +1345,7 @@ fn durations_that_overflow_are_clamped_and_a_zero_interval_is_refused() {
         fn apply(&mut self, cx: &mut Cx<'_>) -> Result<Applied, PluginError> {
             cx.timeout("once", Duration::MAX, |_| Ok(()))?;
             cx.interval("every", Duration::MAX, |_| {
-                log("far:tick".into());
+                log("far:tick");
                 Ok(())
             })?;
             log(format!(

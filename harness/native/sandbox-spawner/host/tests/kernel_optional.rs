@@ -14,13 +14,7 @@ use nexus_host::kernel::{
     Spec, State, Tree,
 };
 
-use support::settle;
-
-struct Counter(i64);
-impl Service for Counter {
-    const NAME: &'static str = "counter";
-}
-
+use support::{settle, Counter};
 struct Other;
 impl Service for Other {
     const NAME: &'static str = "other";

@@ -20,19 +20,7 @@ use nexus_host::kernel::{
     Service, Spec, State, Subject, SubscribeOptions, Tree, WaterfallEvent,
 };
 
-use support::settle;
-
-thread_local! {
-    static LOG: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-}
-
-fn log(line: impl Into<String>) {
-    LOG.with(|l| l.borrow_mut().push(line.into()));
-}
-
-fn take_log() -> Vec<String> {
-    LOG.with(|l| std::mem::take(&mut *l.borrow_mut()))
-}
+use support::{log, settle, take_log};
 
 struct Note;
 impl Event for Note {
