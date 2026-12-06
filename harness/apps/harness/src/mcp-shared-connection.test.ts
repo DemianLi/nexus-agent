@@ -1,10 +1,10 @@
 /**
- * serve 上一列 stdio MCP 同時活著幾個子行程（[#1677](https://github.com/DemianLi/nexus-agent/issues/1677) 第 1 步的量具，之後是驗收 A、D 的量具）。
+ * serve 上一列 stdio MCP 同時活著幾個子行程。
  *
  * **量的是 server 那一側**：`pgrep -f -- <記號>` 數到的子行程，不是 client 自己說連了幾次。記號放在 server 的 `args` 裡。
  *
- * 起法照卡上第 1 步：直接 `runServe`，MCP 那一列寫進暫存 home 的 patch（`seedHomePatch`），env 給那個 home。不用 `--patch`
- * （之後驗收 C 要在執行中 `plugin config set` 那一列，`--patch` 插的列會蓋掉它），也不用 `startScriptedServe`（它傳 `env: {}`，
+ * 起法是直接 `runServe`，MCP 那一列寫進暫存 home 的 patch（`seedHomePatch`），env 給那個 home。不用 `--patch`
+ * （底下有測試要在執行中 `plugin config set` 那一列，`--patch` 插的列會蓋掉它），也不用 `startScriptedServe`（它傳 `env: {}`，
  * 會話日誌會解到預設的 home，而逐出非要落盤不可）。模型是預設的假模型，零憑證、零外部連線。
  *
  * 兩支夾具各量一次：[`mcp-fixture-server.ts`](./mcp-fixture-server.ts)（舊協定）與
@@ -142,8 +142,7 @@ describe.each([
     readings['收掉後'] = await settle(marker);
 
     console.log(`#1677 ${label}：${JSON.stringify(readings)}`);
-    // 改之前（c5fe199b 量到）：0／3／0／0，每條 thread 各起一個、逐出就收。
-    // 改之後（驗收 A、D、D2）：試組連上的那一份留給 thread 用，逐出之後目前的版本照樣留著，收掉才關。
+    // 試組連上的那一份留給 thread 用，逐出之後目前的版本照樣留著，收掉才關。
     expect(Object.fromEntries(Object.entries(readings).map(([at, r]) => [at, r.stable]))).toEqual({
       起來後: 1,
       '3 條 thread 後': 1,
@@ -161,7 +160,7 @@ describe.each([
 });
 
 // ---------------------------------------------------------------------------------------------------------------------------
-// 驗收 B、C、C2、F、G：thread 真的叫到 MCP 工具，模型換成腳本（`scriptedPatchText` 那一列寫進同一份 home patch）。
+// thread 真的叫到 MCP 工具，模型換成腳本（`scriptedPatchText` 那一列寫進同一份 home patch）。
 // ---------------------------------------------------------------------------------------------------------------------------
 
 /** 套件那一台（舊協定）：`FIXTURE_EXIT_IF_FILE` 那個檔存在時一啟動就退出，用來讓重連放棄。 */
@@ -287,7 +286,7 @@ describe('驗收 C、C2：執行中改那一列的設定', () => {
     });
     expect(written).toMatchObject({ outcome: 'recorded', effect: 'next-thread' });
 
-    // 先確認 #1405 的重讀在下一條 thread 生效（打到新檔），再數子行程。
+    // 先確認 設定重讀在下一條 thread 生效（打到新檔），再數子行程。
     const c = await hold(server, 'c');
     expect(await c.say()).toContain('已登記：x');
     expect(readLines(v2)).toHaveLength(1);
@@ -298,7 +297,7 @@ describe('驗收 C、C2：執行中改那一列的設定', () => {
     expect(readLines(v1)).toHaveLength(3);
     expect(readLines(v2)).toHaveLength(1);
 
-    // C2：兩條舊 thread 逐出。A′：不數使用者、不回收，舊的一份留到 serve 結束。
+    // 兩條舊 thread 逐出：不數使用者、不回收，舊的一份留到 serve 結束。
     await a.release();
     await b.release();
     await poll(() => lines.filter((line) => line.includes('[閒置逐出]')).length >= 2);

@@ -1,5 +1,5 @@
 /**
- * 同意之後的待關在 `agent/pre-step` 交出，日誌上的順序（[#2358](https://github.com/DemianLi/nexus-agent/issues/2358)）。
+ * 同意之後的待關在 `agent/pre-step` 交出，日誌上的順序。
  *
  * `exit_plan_mode` 被同意之後排一格待關，插件經 `ToolThread.on('agent/pre-step')` 在下一步開頭寫 `plan/mode {active:false}`。
  * native 迴圈在整條 `beforeModel` 與 model-call middleware 之前派 pre-step，所以這一步 `beforeModel` 寫的事件排在
@@ -486,7 +486,7 @@ describe('pre-step 那一刻這一步已經中止（人按停止）', () => {
 
       expect(fired).toBe(1);
       const stopped = session.log().slice(before);
-      // 中止的那一步不叫模型，沒有 `model/start`（#2618）。
+      // 中止的那一步不叫模型，沒有 `model/start`。
       expect(typesOf(stopped)).toEqual(['turn/start', 'tool/call', 'tool/result', 'turn/end']);
       expect(stopped[0]?.data).toEqual({ kind: 'resume' });
       expect(

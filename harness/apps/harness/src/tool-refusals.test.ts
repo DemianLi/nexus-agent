@@ -1,6 +1,5 @@
 /**
- * **模型拿到的拒絕，會話日誌上記成錯誤**——[#273](https://github.com/DemianLi/nexus-agent/issues/273)
- * 的驗收，量的是真的組裝跑完之後日誌記下什麼。
+ * **模型拿到的拒絕，會話日誌上記成錯誤**：量的是真的組裝跑完之後日誌記下什麼。
  *
  * 每一種拒絕的文字與碼在各自套件的單元測試；這一份量的是掛進真的組裝之後圍堵讀不讀得到。
  * 碼掛在一張以訊息為鍵的 `WeakMap` 上（`@nexus/core` 的 `tool-events.ts`），從 plugin 套件
@@ -39,7 +38,7 @@ import { createGoalPlugin } from './goal.fixture.js';
 function resultsOf(events: readonly SessionEvent[]): unknown[] {
   return events.flatMap((event) => {
     if (event.type !== 'tool/result') return [];
-    // `message`（#305）是內容，這裡只比判別那幾格，逐 key 照舊。
+    // `message` 是內容，這裡只比判別那幾格。
     const { message: _message, ...verdict } = event.data;
     return [verdict];
   });
@@ -146,7 +145,7 @@ describe('拒絕在日誌上記成錯誤', () => {
 
   /**
    * **組裝沒接好的那一類：錯誤只看得到在訊息上，日誌一顆事件都沒有。** 綁兩份會話、而且這次呼叫的
-   * `thread_id` 哪一份都不認（#1418 之後認得就解到那一份，見 `session-lookup-by-thread.test.ts`）
+   * `thread_id` 哪一份都不認（認得就解到那一份，見 `session-lookup-by-thread.test.ts`）
    * 是真的組裝裡造得出「挑不出哪一份」的辦法；圍堵同樣挑不出來，所以兩份都是空的。
    */
   it('挑不出哪一份：回給模型的是錯誤，兩份日誌上什麼都沒有', async () => {

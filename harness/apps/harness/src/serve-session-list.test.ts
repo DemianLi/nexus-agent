@@ -1,10 +1,10 @@
 /**
- * 產品路徑上的 `GET /threads`——[#302](https://github.com/DemianLi/nexus-agent/issues/302)。
+ * 產品路徑上的 `GET /threads`。
  *
  * 讀得對不對在 [`session-list.test.ts`](./session-list.test.ts)；這一檔問的是只有產品路徑上量得到的：
  *
  * 1. **列表一條 agent 都不建。** 量具是一顆只記次數的見證 plugin（`assembly-witness.fixture.ts`）：每組一份 agent
- *    就 `apply` 一次。serve 啟動時會先試組一份再收掉（#749），所以起來之後是 1；列完之後還是 1，切過去一條才變 2
+ *    就 `apply` 一次。serve 啟動時會先試組一份再收掉，所以起來之後是 1；列完之後還是 1，切過去一條才變 2
  *    ——那一步同時證明量具會動。
  * 2. **不拿寫租約。** 別的把手握著那一份時，續接會拋；列表照樣列得出來。
  * 3. **列出來的切得過去**，而且接回來的是那一份日誌，不是新開。
@@ -93,7 +93,7 @@ describe('GET /threads', () => {
     expect(listed).toEqual({
       kind: 'ok',
       result: {
-        // 釘選與封存兩個集合跟著列表走（#633）；沒人釘過就是空的。
+        // 釘選與封存兩個集合跟著列表走；沒人釘過就是空的。
         pinnedThreadIds: [],
         archivedThreadIds: [],
         unreadable: 0,
@@ -199,8 +199,7 @@ describe('GET /threads', () => {
   });
 
   /**
-   * **翻面來的**（#444）：以前沒給旗標就只在記憶體裡、列表講「列不出來」。預設落盤之後，零設定的
-   * serve 重開也列得出上一次的 thread——web 那端看到的差別就是這一條。
+   * 零設定的 serve 預設落盤：重開也列得出上一次的 thread。
    */
   it('沒給 --session-log：預設落在 harness home，重開之後照樣列得出來', async () => {
     const first = await start(undefined);
@@ -247,7 +246,7 @@ describe('GET /threads', () => {
    */
   it('載體層：沒帶或帶 simple request 認得的 content-type 是 415，別的 method 是 404', async () => {
     const server = await start(await tmp());
-    // 沒有會話 cookie 的話連 415 都輪不到：401 排在媒體型別閘門之前（#424）。
+    // 沒有會話 cookie 的話連 415 都輪不到：401 排在媒體型別閘門之前。
     expect((await fetch(`${server.url}${THREADS_PATH}`)).status).toBe(401);
     const authed = fetchWithCookie(await exchangeServeToken(server.authenticatedUrl));
     expect((await authed(`${server.url}${THREADS_PATH}`)).status).toBe(415);

@@ -1,5 +1,5 @@
 /**
- * 契約先合、實作還沒做（或沒接落盤時）的幾塊（#633 釘選封存、#328 手搭組裝沒有子代理清單時、#732 上傳與收據）：**每一支未實作的方法都回 `not_supported`**。
+ * 契約先合、實作還沒做（或沒接落盤時）的幾塊（釘選封存、手搭組裝沒有子代理清單時、上傳與收據）：**每一支未實作的方法都回 `not_supported`**。
  *
  * web 據這個碼把功能藏起來，所以「還沒做」必須是這個碼，不是 404、不是空結果、不是 `invalid_argument`。實作落地時，
  * 對應的那條在這裡換成真的行為測試——這條測試紅了就是有人實作了一半、忘了來更新契約這一側。
@@ -75,7 +75,7 @@ describe('每一支未實作的方法都回 not_supported', () => {
         'thread.unpin',
       ]);
       // `thread.rename` 不在這裡：它寫在會話日誌上、不依賴整理檔，已有真的行為測試（`thread-rename-wire.test.ts`）。
-      // `thread.fork` 是 #1580 刀 1：只有契約，刀 2 接上實作時這一行換成真的行為測試。
+      // `thread.fork`：手搭的組裝沒有落盤，沒有可以分的東西。
       const outcomes = [
         await client.threadPin('t'),
         await client.threadUnpin('t'),

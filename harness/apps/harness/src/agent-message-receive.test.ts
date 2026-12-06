@@ -1,5 +1,5 @@
 /**
- * 背景子代理用 `send_message` 寫給主對話的話怎麼到主對話（[#849](https://github.com/DemianLi/nexus-agent/issues/849)），
+ * 背景子代理用 `send_message` 寫給主對話的話怎麼到主對話，
  * pump 這一側。投遞同結算通知（`settle-notice.test.ts`）：閒著→排下一輪並叫醒、忙著→插話、已收線→不喚醒；
  * 差別只在來源是 `agent-message`。**那是 agent 寫的話，不是人說的**：`hasDirectHumanTurn` 因此不給直接人類授權。
  *
@@ -317,7 +317,7 @@ describe('上線與歷史：不畫人的泡泡', () => {
       );
       expect(inserted?.items[0]?.source).toEqual({ kind: 'agent-message' });
       const claim = pushes.find((push) => push.claimed?.source !== undefined);
-      // 領走那一顆多帶寄件人與編號（#863），畫面據它畫「某某說」；排著的那一顆只有判別欄。
+      // 領走那一顆多帶寄件人與編號，畫面據它畫「某某說」；排著的那一顆只有判別欄。
       expect(claim?.claimed?.source).toEqual({
         kind: 'agent-message',
         senderSessionId: MESSAGE.senderSessionId,

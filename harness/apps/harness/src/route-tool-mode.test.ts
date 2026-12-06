@@ -1,5 +1,5 @@
 /**
- * 路由自己的檔案政策是寫死的，但 rg 上不上 OS 沙箱要跟著會話（#1946）：沒有 Landlock 的主機用 `danger-full-access` 時，路由的根
+ * 路由自己的檔案政策是寫死的，但 rg 上不上 OS 沙箱要跟著會話：沒有 Landlock 的主機用 `danger-full-access` 時，路由的根
  * 一存在，搜 `/` 就會走到路由，路由回 sandbox-unavailable 會讓 `grep` 與 `glob` 都整筆回 error。
  */
 

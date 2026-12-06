@@ -1,6 +1,6 @@
 /**
- * 指向根內的符號連結（[#2193](https://github.com/DemianLi/nexus-agent/issues/2193)）：`read` 讀得到，`grep`／`glob` 不跟，寫入類落在本尊；
- * `readRaw` 與寫前比對的版本看的也是本尊（[#2260](https://github.com/DemianLi/nexus-agent/issues/2260)）。
+ * 指向根內的符號連結：`read` 讀得到，`grep`／`glob` 不跟，寫入類落在本尊；
+ * `readRaw` 與寫前比對的版本看的也是本尊。
  *
  * `canonicalize` 包一層，讓測試在「比完根之後、開檔之前」換掉目標，量得到開的是比過根的那個位置，也量得到 `O_NOFOLLOW` 還在。
  * 目錄都在真的檔案系統上。

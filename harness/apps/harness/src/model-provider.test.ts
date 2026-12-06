@@ -1,5 +1,5 @@
 /**
- * 選擇列怎麼選提供者（[#670](https://github.com/DemianLi/nexus-agent/issues/670)）。
+ * 選擇列怎麼選提供者。
  *
  * 產品路徑上的整條接線（patch → `runServe` → 工具回合）在 `serve-scripted-provider.test.ts`；這裡只管
  * `resolveDefaultModel` 自己的四個出口：出貨那一列、提供者列、找不到／停用、指到不是提供者的列。

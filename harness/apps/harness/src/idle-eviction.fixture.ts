@@ -1,5 +1,5 @@
 /**
- * `idle-eviction.test.ts`（[#1484](https://github.com/DemianLi/nexus-agent/issues/1484)）與 `conversation-idle.test.ts`（[#2338](https://github.com/DemianLi/nexus-agent/issues/2338)）共用的
+ * `idle-eviction.test.ts` 與 `conversation-idle.test.ts` 共用的
  * 測試台：真的 wire handler＋真的最小 agent、假時鐘、會卡住的工具與讓一條 thread 不閒的幾種做法。
  */
 

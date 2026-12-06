@@ -1,5 +1,5 @@
 /**
- * **圖片額度與 `image/offload` 在 pump 裡的走法**（[#1270](https://github.com/DemianLi/nexus-agent/issues/1270)，#732 第 8 項）。
+ * **圖片額度與 `image/offload` 在 pump 裡的走法**。
  * 真的 `createNexusAgent`＋`ThreadPump`，模型是腳本（`ScriptedChatModel`），額度 `maxImages: 1`（90b 端點實測的上限）由腳本模型自己執行——
  * 跟真 adapter 一樣，請求進來先量、超額拋 `IMAGE_OFFLOAD_REQUIRED`，由上層接住、下決定、再送一次。量的是**決定怎麼記、怎麼沿用、續接後還在，
  * 以及失敗的那一次嘗試不算一次模型呼叫、不花重試**；佔位字進線上 body 與真 adapter 的拋碼由 `attachment-chat-openai.test.ts` 量。

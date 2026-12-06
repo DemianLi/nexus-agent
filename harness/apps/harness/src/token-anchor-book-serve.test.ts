@@ -1,10 +1,8 @@
 /**
- * **serve 的每條 thread 共用同一本錨定估算的帳**——[#702](https://github.com/DemianLi/nexus-agent/issues/702)
- * 的產品路徑驗收。
+ * **serve 的每條 thread 共用同一本錨定估算的帳**：產品路徑驗收。
  *
- * 帳以前是 `@nexus/core` 的模組全域，現在由 `runServe` 建一本、每條 thread 的組裝都傳同一本。「第二條 thread 的第一次借
- * 第一條的」（[#588](https://github.com/DemianLi/nexus-agent/issues/588)）因此成了組裝點的責任：誰把它改成每條 thread
- * 各建一本，行為不報錯，只是第一次又退回純估算——這個檔就是為了讓那件事有測試會紅。
+ * 帳由 `runServe` 建一本、每條 thread 的組裝都傳同一本。「第二條 thread 的第一次借第一條的」因此是組裝點的責任：
+ * 誰把它改成每條 thread 各建一本，行為不報錯，只是第一次又退回純估算——這個檔就是為了讓那件事有測試會紅。
  *
  * 對手方是本機的假端點（串流，最後一顆 chunk 帶 usage）。**`prompt_tokens` 固定報一個遠大於純估算的數**，借到了就
  * 一眼分得出來；回應裡的 `model` 與請求同名，否則帳不記（`token-estimate.ts`）。

@@ -1,6 +1,6 @@
 /**
- * **在真的 serve 上：上傳一份檔案，模型用 `read_file` 讀得到它**——[#732](https://github.com/DemianLi/nexus-agent/issues/732)
- * 第一張的產品路徑驗收（`attachment-upload.test.ts` 量的是 handler＋agent 的組合，這一檔量 `serve-run.ts` 的接線）。
+ * **在真的 serve 上：上傳一份檔案，模型用 `read_file` 讀得到它**
+ * 產品路徑驗收（`attachment-upload.test.ts` 量的是 handler＋agent 的組合，這一檔量 `serve-run.ts` 的接線）。
  *
  * 做法同 `serve-scripted-provider.test.ts`：patch 換掉模型提供者，其餘全是真的——`runServe` 讀 `NEXUS_AGENT_HOME`、
  * 把附件儲存交給 wire handler 與每條 thread 的 agent、真的 wire client 上傳、真的 `read_file`。
@@ -84,7 +84,7 @@ describe('serve：上傳的檔案存進 NEXUS_AGENT_HOME，模型讀得到', () 
     expect((await stat(stored)).mode & 0o777).toBe(0o400);
 
     const events = await client.openEvents(THREAD);
-    // 路由只露出這條 thread 的日誌引用過的檔（#1773）：訊息要把收據帶上，模型才讀得到。
+    // 路由只露出這條 thread 的日誌引用過的檔：訊息要把收據帶上，模型才讀得到。
     await client.runStart(THREAD, '讀那份檔案。', {
       attachments: [{ type: 'file', receiptId: uploaded.receipt.receiptId }],
     });

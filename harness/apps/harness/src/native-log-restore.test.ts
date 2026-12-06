@@ -1,5 +1,5 @@
 /**
- * native 下對話只從日誌推（[#2360](https://github.com/DemianLi/nexus-agent/issues/2360)）：serve `--agent-loop native` 不建 checkpointer，
+ * native 下對話只從日誌推：serve `--agent-loop native` 不建 checkpointer，
  * 一條 thread 的 state 是那個 agent 行程內的快取。快取不在的時候——重啟之後、閒置逐出之後——下一輪只能從落盤的日誌灌回。
  * 冷復活（背景子代理）那一格在 `background-cold-e2e.test.ts`，per-thread 的在 `per-thread.integration.test.ts`。
  *

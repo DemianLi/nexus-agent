@@ -1,5 +1,5 @@
 /**
- * 全部 thread 共用的那條下行（[#632](https://github.com/DemianLi/nexus-agent/issues/632)）。
+ * 全部 thread 共用的那條下行。
  *
  * 在跑／閒著的切換廣播，等人回答的請求接上時補送，答掉或收回
  * 時撤回。前半對著 pump 量它講了什麼、按什麼順序；後半走真的 handler 與 client。
@@ -42,7 +42,7 @@ function gated(names: readonly string[]): PluginEntry {
               name,
               description: `要核准的 ${name}`,
               schema: z.object({}),
-              // 宣告可重疊（#711 第 2 步）：這份測試要的是同一輪兩顆中斷同時掛出來；沒宣告的工具是獨佔，一次只問一顆。
+              // 宣告可重疊：這份測試要的是同一輪兩顆中斷同時掛出來；沒宣告的工具是獨佔，一次只問一顆。
               metadata: { [CONCURRENCY_SAFE_METADATA_KEY]: true },
             }),
           );

@@ -1,11 +1,11 @@
 /**
- * **等人服務接上 pump 與線**（[#2358](https://github.com/DemianLi/nexus-agent/issues/2358)）。
+ * **等人服務接上 pump 與線**。
  *
  * 一顆測試用的提問工具：讀得到等人服務（`humanInputOf`）就 await 它，讀不到就呼叫 LangGraph 的 `interrupt()`。同一份檔在
  * `vitest.config.ts`（`langgraph`）與 `vitest.native.config.ts`（`native`）下各跑一次，斷言兩個 loop 共用；只有 native 才有的
  * （掛著的呼叫被收掉、本體只進一次）照 {@link NATIVE} 分開寫。
  *
- * 突變（量過，見 PR 內文；都在 native 下量：`langgraph` 讀不到服務，這幾處它不經過）：
+ * 突變（量過；都在 native 下量：`langgraph` 讀不到服務，這幾處它不經過）：
  * - 拿掉 pump `#withdraw` 收掉掛著的 run：屏障「停在前一顆的提問上按停止」、「停在中斷上按停止」、「同一批還有一顆在跑」紅；
  * - 拿掉 pump `close()` 收掉掛著的 run：「收線與重開」紅；
  * - 拿掉 native 接回時換上那一段的中止訊號：屏障「前一顆拿到答覆後被中止」、「接回之後那一段按停止」、「一輪的時鐘」紅；
@@ -878,7 +878,7 @@ describe('一輪的時鐘：同一批還有一顆在跑', () => {
     await pullUntil(session, stopped);
     await untilLogged(session, 'turn/end', 2);
     // 收尾那顆 frame 是中斷，不是中止：這一輪照停在中斷上收（同 pump「中止照上線那顆收尾 frame 判」），
-    // 接著由這一輪的中止收回掛著的那顆（#2592），原因是到點，不是人按的。
+    // 接著由這一輪的中止收回掛著的那顆，原因是到點，不是人按的。
     expect(rootEvents(session, ['turn/end']).map((event) => event.data)).toEqual([
       {},
       { reason: { kind: 'aborted', cause: { kind: 'hook', reason: 'turn-timeout' } } },

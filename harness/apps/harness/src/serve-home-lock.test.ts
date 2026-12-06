@@ -1,5 +1,5 @@
 /**
- * 同一個 home 只能起一個 serve（[#1503](https://github.com/DemianLi/nexus-agent/issues/1503)）：量的是產品路徑
+ * 同一個 home 只能起一個 serve：量的是產品路徑
  * （`runServe` 加真的 wire client），鎖本身是真的 kernel flock（拿鎖的是系統 perl，`test-flock.fixture.ts`）——同一個行程對同一個鎖檔開兩次，
  * flock 一樣互斥（以 open file description 為單位），兩台 `runServe` 就是兩個行程的縮影。只有「這個平台拿不到」與
  * `EACCES` 兩條路換了拿鎖的那一下（`RunServeOptions.homeLock`）：perl 走不到它們。
@@ -86,7 +86,7 @@ function tree(root: string): Record<string, { readonly bytes: string; readonly m
 }
 
 /**
- * 某個 thread 的會話紀錄（在 home 底下哪一層不論，經 `session-files.fixture.ts` 找，#1868）最後一筆是什麼事件；
+ * 某個 thread 的會話紀錄（在 home 底下哪一層不論，經 `session-files.fixture.ts` 找）最後一筆是什麼事件；
  * 還沒有、尾巴只寫了一半都回 `undefined`。
  */
 async function lastEventType(root: string, threadId: string): Promise<string | undefined> {
@@ -97,7 +97,7 @@ async function lastEventType(root: string, threadId: string): Promise<string | u
 }
 
 /**
- * 等第一台把這一輪的尾巴寫完（[#1811](https://github.com/DemianLi/nexus-agent/issues/1811)）。
+ * 等第一台把這一輪的尾巴寫完。
  *
  * 用戶端收到 `turn/end` 的時候，最後一批事件（`… model/end、context/measure、turn/end`）還在會話紀錄的寫入佇列裡，要再過一小會兒才落盤
  * （本機約 15 ms，CI 的 Node 26 上偶爾更久）。這時候取「之前」的指紋，那一批會在第二台被拒的那幾毫秒裡落下去：位元組與 mtime
@@ -170,7 +170,7 @@ describe('同一個 home 起兩台 serve', () => {
     await untilTurnEndIsOnDisk(dir, 'pinned');
     const before = tree(dir);
 
-    // 換一組 `--patch` 的話，沒擋住的第二台會把快照換成自己那一份（卡上失敗情境 3）；這裡不給 `--patch` 也一樣要擋。
+    // 換一組 `--patch` 的話，沒擋住的第二台會把快照換成自己那一份；這裡不給 `--patch` 也一樣要擋。
     await expect(start(env)).rejects.toThrow(HomeInUseError);
 
     expect(tree(dir)).toEqual(before);

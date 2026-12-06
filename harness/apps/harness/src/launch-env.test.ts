@@ -1,5 +1,5 @@
 /**
- * 兩層 `.env` 的啟動環境（[#730](https://github.com/DemianLi/nexus-agent/issues/730)）。
+ * 兩層 `.env` 的啟動環境。
  *
  * 全部用暫存資料夾與自己的 `target` 物件，**不碰 `process.env`、不碰真的 home**。
  * 舊位置那一條例外：它是程式碼資料夾根目錄的固定路徑，有沒有檔取決於這台機器，所以只驗「判準怎麼走」——
@@ -125,7 +125,7 @@ describe('只有啟動環境能設的名字', () => {
   });
 
   /**
-   * **小寫的代理名也算**（[#746](https://github.com/DemianLi/nexus-agent/issues/746)）：代理政策讀名字是小寫優先，
+   * **小寫的代理名也算**：代理政策讀名字是小寫優先，
    * 只擋大寫等於留了一個洞——目前資料夾的 `.env` 寫 `https_proxy` 會成為實際生效的那個值。
    */
   it.each(['https_proxy', 'http_proxy', 'all_proxy', 'no_proxy'])(
@@ -236,7 +236,7 @@ describe('舊位置（程式碼資料夾根目錄的 .env）', () => {
 });
 
 /**
- * 舊位置只對原始碼樹有意義（[#1671](https://github.com/DemianLi/nexus-agent/issues/1671)）。兩種形狀都在暫存目錄裡造，
+ * 舊位置只對原始碼樹有意義。兩種形狀都在暫存目錄裡造，
  * 不碰這台機器上真的 `/opt`：安裝樹是 `<前綴>/nexus-agent/<版本>/lib`（連結解開之後），`lib` 往上四層與五層放著不相干的 `.env`；
  * 原始碼樹是 `<外層>/nexus/harness/apps/harness/src`，往上四層是 `nexus/`，往上五層是外層，兩處的 `.env` 都是舊位置。
  */

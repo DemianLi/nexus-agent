@@ -1,6 +1,5 @@
 /**
- * **`/permission` 切換之後，線上真的推了一顆新的 `permissions` 投影，重新整理與冷啟動之後讀回同一個值**——
- * [#437](https://github.com/DemianLi/nexus-agent/issues/437) 的驗收。
+ * **`/permission` 切換之後，線上真的推了一顆新的 `permissions` 投影，重新整理與冷啟動之後讀回同一個值**。
  *
  * web 刻意**不在本機先改值**，等的就是下行上的這一顆；`permission-presets.test.ts` 拿投影單元把日誌折一遍，只證明「從歷史推得出來」，
  * 沒證明線上推了。這一份走產品組裝：真的 `runServe`（帶 `--workspace`，權限組合那一列才會掛）、真的 handler、真的 client。
@@ -49,7 +48,7 @@ const pushed = (frames: readonly Event[]): string[] =>
     .filter((data) => data.name === PROJECTION && data.payload.key === PERMISSIONS_PROJECTION_KEY)
     .map((data) => (data.payload.view as { currentValue: string }).currentValue);
 
-/** 部署方加回全開那一組（#1621：出廠表只有兩組）。 */
+/** 部署方加回全開那一組（出廠表只有兩組）。 */
 const WITH_FULL_ACCESS = ['--patch', FULL_ACCESS_PATCH] as const;
 
 /** 歷史最新一頁的事件數。 */

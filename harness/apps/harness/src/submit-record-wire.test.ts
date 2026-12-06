@@ -1,5 +1,5 @@
 /**
- * #231 的端到端驗收句：**問 → 補齊 → 核准 → 寫出 `.csv`**，走真的線、讀真的檔案。
+ * 端到端驗收：**問 → 補齊 → 核准 → 寫出 `.csv`**，走真的線、讀真的檔案。
  *
  * ## 為什麼一定要落在真實磁碟上
  *
@@ -9,7 +9,7 @@
  * 的任何欄位，看 `fs.readFile`——**輪數數錯的假綠偽造不出檔案的位元組**。
  *
  * 拒絕那一側同理：檔案**不存在**才算數，而「什麼都沒發生」也長這樣，所以核准那一條就是
- * 它的對照組（#231 驗收句明著要求的那一條）。
+ * 它的對照組。
  *
  * ## 兩種 backend 都要走一遍
  *
@@ -27,9 +27,9 @@
  * 一個：基座自己的 `read_file` 在同一次組裝裡跑完，**一張卡都沒出現**。單元測試那側
  * （`@nexus/plugin-submit-record`）另有一條直接對 `runApprovalGate` 的否定面。
  *
- * ## 走產品組裝（#670）
+ * ## 走產品組裝
  *
- * 以前這裡自己 `createNexusAgent` ＋ `createWireHandler` 手抄一份組裝。現在是真的 `runServe`，模型換成清單上的腳本
+ * 走真的 `runServe`，模型換成清單上的腳本
  * 提供者（`startScriptedServe`）——出貨清單掛的 ask-user 與 submit-record、組裝點算的答題管道與 backend 全是真的。
  */
 
@@ -90,7 +90,6 @@ const ASK_THEN_SUBMIT: readonly ScriptedTurn[] = [
 /**
  * 接一條真的線。
  *
- * @param threadId - thread。
  * @param workspace - `--workspace`。**`undefined` 就是沒給**（基座的 `StateBackend`），那條是 `serve` 的預設。
  * @param turns - 腳本模型這一次的輪。
  */
@@ -99,7 +98,7 @@ async function connect(
   workspace: string | undefined,
   turns: readonly ScriptedTurn[],
 ): Promise<Omit<Session, 'root'>> {
-  // 量的是 submit-record 的核准流，不是私有根：把可寫根固定成 `--workspace`（接縫，#1775 之前的形狀）。
+  // 量的是 submit-record 的核准流，不是私有根：把可寫根固定成 `--workspace`（接縫）。
   const serve = await startScriptedServe(turns, {
     optionalRows: true,
     ...(workspace !== undefined && { workspace, workspaceRootOf: () => workspace }),
@@ -201,7 +200,7 @@ describe('問 → 補齊 → 核准 → 寫出 .csv', () => {
   });
 
   it('**核准卡顯示的是填好的欄位，不是一坨 CSV 字串**', async () => {
-    // #231 第 5 項「送出自成一個工具」的三個理由之一。沒有這一條，那個理由就只是散文。
+    // 「送出自成一個工具」的三個理由之一。沒有這一條，那個理由就只是散文。
     const session = await open('r2');
     const approval = await untilApproval(session);
 
@@ -233,7 +232,7 @@ describe('基座在這條路上的一個不對稱', () => {
   it('**`readRaw` 對不存在的檔案是拋，`read` 是回 error**——工具那側的 try/catch 就是為它', async () => {
     // 這一條是**特徵化測試**：它釘的是 `deepagents@1.13.1` 的行為，不是我們的決定。
     // 少了 try/catch 的樣子不是「回一則錯誤」，是**整場 run 從 stream mux 死掉**——
-    // 第一次寫這條路時就是這樣紅的，而檔案一個字都沒寫、線上什麼都沒說。
+    // 而檔案一個字都沒寫、線上什麼都沒說。
     //
     // 哪天基座把 `readRaw` 改成回結構化錯誤，這一條會紅。那時候該做的是**確認**工具那側
     // 的 try/catch 變成多餘（然後決定留不留），不是反過來把它拿掉——兩種回法都要接住，
@@ -276,7 +275,7 @@ describe('沒有 --workspace 的那條路（`serve` 的預設）', () => {
     );
     expect(read).toHaveLength(1);
     // `read_file` 會在每一行前面加行號，所以比對的是「這一列在裡面」而不是整份相等。
-    // 讀的是卡上的結果文字（#439 之後那一格叫 `text`，來源是日誌那顆 `tool/result`）。
+    // 讀的是卡上的結果文字（那一格叫 `text`，來源是日誌那顆 `tool/result`）。
     const card = read[0];
     expect(card?.kind === 'tool' ? card.text : undefined).toContain('阿明,週二');
     await session.close();

@@ -1,6 +1,5 @@
 /**
- * **兩個交付讀檔方法（`deliverable.read`、`deliverable.readBytes`）在真的圖、真的 pump 與真的 HTTP 上跑一次**——
- * [#452](https://github.com/DemianLi/nexus-agent/issues/452) 第二刀的驗收，傳送方式在 [#747](https://github.com/DemianLi/nexus-agent/issues/747) 換成命令通道。
+ * **兩個交付讀檔方法（`deliverable.read`、`deliverable.readBytes`）在真的圖、真的 pump 與真的 HTTP 上跑一次**。
  *
  * 證的是這幾件，每一件都有一個「錯了也不會有別的測試紅」的失敗方向：
  *
@@ -9,14 +8,14 @@
  *    `readDeliverableBytes`）。走那條路下載一張 PNG 是壞的而且沒有徵兆，所以這裡的斷言是
  *    `toEqual` 整串位元組，不是長度、不是「有內容」。
  * 2. **錨的分界是 `seq < storedCount`，不是 thread 活不活著**：同一條活著的 thread，線以上的
- *    讀得到；線以下的要看那份日誌的 header 有沒有記工作區根——記了就讀得到、沒記才拒
- *    （[#519](https://github.com/DemianLi/nexus-agent/issues/519)）。只驗「活著就讀得到」的
+ *    讀得到；線以下的要看那份日誌的 header 有沒有記工作區根——記了就讀得到、沒記才拒。
+ *    只驗「活著就讀得到」的
  *    測試對這個分岔是瞎的。
  * 3. **符號連結拒**：`virtualMode` 的圍堵是 lexical 的，擋不到它。
  * 4. **五種拒絕各有各的碼**：壓成同一個的話前端分不出該畫什麼，而畫面上看不出來。
  * 5. **上限是拒絕不是截斷**。
  *
- * **走產品組裝**（#670）：agent 是 `createCliAgent`（出貨清單、組裝點建的 backend、`sandbox-policy` 建的控制器）組的，模型換成清單上的腳本
+ * **走產品組裝**：agent 是 `createCliAgent`（出貨清單、組裝點建的 backend、`sandbox-policy` 建的控制器）組的，模型換成清單上的腳本
  * 提供者；handler 這一層（上限、續接的 seed、header 記的根、錨）由測試明著給，因為那幾格正是各條測試要變動的東西。
  * `workspaceRoot` 取自 `createCliAgent` 回傳的那一個，就是 `serve-run.ts` 轉交的那一個。
  *
@@ -77,7 +76,7 @@ interface Outcome {
   /** 那顆 `deliverables/presented` 在 root 日誌裡的位置。 */
   readonly seq: number;
   readonly root: string;
-  /** 命令通道上送一個方法（#747）：帶會話 cookie 與 `content-type: application/json`，`init` 可蓋掉。 */
+  /** 命令通道上送一個方法：帶會話 cookie 與 `content-type: application/json`，`init` 可蓋掉。 */
   post(method: string, params: unknown, init?: RequestInit): Promise<Response>;
   /** 原樣把一個請求交給 handler：測閘門用，不替它補 cookie 與 header。 */
   handle(request: Request): Promise<Response>;
@@ -92,7 +91,7 @@ interface Outcome {
  * @param options - `workspace` 為否時不交 `workspaceRoot`（沒給 `--workspace` 的組裝）；
  *   `seed` 讓這條 thread 看起來是續接回來的，用來把分界線推上去；`resumedRoot` 是接回來那份
  *   header 記的工作區根（`'same'` 就是這一次這個根，`'other'` 是另一個目錄），缺席代表那份
- *   header 沒記那一格（[#519](https://github.com/DemianLi/nexus-agent/issues/519)）。
+ *   header 沒記那一格。
  * @returns 那一輪的結果。
  */
 async function present(
@@ -284,7 +283,7 @@ describe('預覽', () => {
   });
 
   /**
-   * **`maxLines` 是雙用的，這兩條一起釘住它**（[#529](https://github.com/DemianLi/nexus-agent/issues/529)）。
+   * **`maxLines` 是雙用的，這兩條一起釘住它**。
    *
    * 那一格同時是「沒給 `limit` 時用的預設」（`wire-handler.ts` 的 `handleDeliverableCommand`）與
    * 「給了就不准超過的上限」（`deliverable-files.ts` 的 `readDeliverablePage`），兩處讀同一個設定。
@@ -332,8 +331,8 @@ describe('預覽', () => {
     });
 
     /**
-     * **翻面過的絆索**（#544）：原本這一條斷言的是**預覽**被整檔上限拒。預覽改成串流、整檔不設上限之後，
-     * 那一格只剩整檔讀在用。所以兩臂都要釘：同一個上限底下，預覽讀得到、整檔讀拒。
+     * 預覽是串流、不受整檔上限管，整檔上限只有整檔讀在用。
+     * 所以兩臂都要釘：同一個上限底下，預覽讀得到、整檔讀拒。
      */
     it('整檔上限只管整檔讀：預覽照樣讀得到，整檔讀拒而且講得出是幾', async () => {
       const outcome = await present({ 'a.md': twenty }, ['a.md'], {
@@ -357,13 +356,11 @@ describe('預覽', () => {
     /**
      * **serve 那條線的結構性檢查，行為那一半在 `serve-scripted-provider.test.ts`。**
      *
-     * 上面四條證的是「`createWireHandler` 收到什麼就用什麼」。缺的那一步是「`serve-run.ts` 起動期
-     * 解出來的那一份，真的傳給了 handler」。以前那一步**在 serve 上觀察不到**：要看見它就得有一個
-     * 宣告過的交付檔，而不帶 `--live` 的假模型腳本（`CLI_SCRIPT`）一次都不呼叫 `present`——#536 量過，
-     * 把 `serve-run.ts` 那一行 `deliverableLimits,` 刪掉，`harness/apps/harness` 全套 1234 條全綠。
+     * 上面四條證的是「`createWireHandler` 收到什麼就用什麼」。這一條證「`serve-run.ts` 起動期
+     * 解出來的那一份，真的傳給了 handler」。
      *
-     * [#670](https://github.com/DemianLi/nexus-agent/issues/670) 之後有了行為測試：`serve-scripted-provider.test.ts` 在
-     * 真的 `runServe` 上用 patch 換掉模型提供者、叫一次 `present`，上限調小的那一組讀不動。**這一條留著當第二道**：
+     * 行為測試 `serve-scripted-provider.test.ts` 在
+     * 真的 `runServe` 上用 patch 換掉模型提供者、叫一次 `present`，上限調小的那一組讀不動。**這一條是第二道**：
      * 它便宜，而且擋的是同一次突變——那一行被刪掉、或那一列不再被解出來，這裡當場紅。
      */
     it('serve 起動期解出那一列，而且真的傳給 handler', async () => {
@@ -397,7 +394,7 @@ describe('預覽', () => {
       expect(again.version).toBe(first.version);
       await writeFile(join(outcome.root, 'a.md'), 'one\ntwo\n');
       const changed = okOf(await readPage(outcome));
-      // **這就是決議 3 說的「這是現在的檔案，不是快照」的載體。** 不換值的話前端分不出新舊，
+      // **「這是現在的檔案，不是快照」靠的就是這個值。** 不換值的話前端分不出新舊，
       // 而畫面上看起來完全正常。
       expect(changed.version).not.toBe(first.version);
       expect(changed.text).toBe('one\ntwo');
@@ -466,7 +463,7 @@ describe('預覽', () => {
   });
 
   /**
-   * **串流切頁**（#544）。底下幾條的檔案都比 `createReadStream` 一片的 64 KiB 大，行、字元、
+   * **串流切頁**。底下幾條的檔案都比 `createReadStream` 一片的 64 KiB 大，行、字元、
    * NUL 都刻意放在片與片的邊界兩側——只用小檔的話，整份一片就讀完，串流那幾條路一條都沒被問到。
    */
   describe('串流切頁', () => {
@@ -474,7 +471,7 @@ describe('預覽', () => {
     const long = 'y'.repeat(200_000);
 
     it('讀到這一頁就停：頁後 200 KB 才出現的 NUL 不會讓第一頁讀不到', async () => {
-      // 整檔讀進來再掃 NUL 的舊寫法，這一條是 not-text。
+      // 整檔讀進來再掃 NUL 的寫法，這一條會是 not-text。
       const outcome = await present({ 'a.md': `first\n${long}\n\u0000\n` }, ['a.md']);
       try {
         const page = okOf(await readPage(outcome, { limit: 1 }));
@@ -485,9 +482,6 @@ describe('預覽', () => {
       }
     });
 
-    /**
-     * **NUL 只掃這一頁**：前段的頁讀得到，有 NUL 的那一頁才 not-text。
-     */
     it('NUL 只掃這一頁：前段讀得到，有 NUL 的那一頁才 not-text', async () => {
       const outcome = await present({ 'a.md': 'a\nb\n\u0000\n' }, ['a.md']);
       try {
@@ -624,7 +618,7 @@ describe('錨', () => {
   });
 
   /**
-   * [#519](https://github.com/DemianLi/nexus-agent/issues/519) 的驗收句：**同一份 seed，只差
+   * **同一份 seed，只差
    * header 有沒有記那一格**——沒記照舊拒（上面那條），記了就讀得到。兩條合起來才證得出
    * 判準是那一格，不是「線以下」本身。
    */
@@ -666,7 +660,7 @@ describe('錨', () => {
   });
 
   /**
-   * **`resume-guards.ts` 四格表第二列的理由不准被這一刀弄壞。** 那一列（header 記了、這一次
+   * **`resume-guards.ts` 四格表第二列的理由要成立。** 那一列（header 記了、這一次
    * 沒給 `--workspace`）放行，靠的正是「沒有根的時候每一次交付讀檔都拒」。記了根也一樣拒。
    */
   it('header 記著根、但這台 server 這一次沒給 --workspace：照樣拒', async () => {
@@ -685,8 +679,7 @@ describe('錨', () => {
   });
 
   /**
-   * **同一條 seeded thread 上，線的兩側**（原本在 `locateDeliverable` 上量的那個 off-by-one，
-   * 判準搬到 `locateAt` 之後跟著搬過來）。
+   * **同一條 seeded thread 上，線的兩側**（`locateAt` 判準的 off-by-one）。
    *
    * 兩個方向要分開講，因為只有一個是靜默的：
    *
@@ -803,9 +796,8 @@ describe('真的 serve 上，錨從組裝點傳到方法', () => {
   /**
    * **這一組不驗讀得到什麼，只驗錨有沒有到。**
    *
-   * 上面每一條測試都自己手搭 `createAgent`、直接交 `workspaceRoot`，所以
-   * `createCliAgent` 回傳它、`serve-run.ts` 轉交它那兩行**完全沒有觀察點**——量過：兩行都拔掉，
-   * 全樹 1169 條一條都不紅，而真的 serve 上每一顆交付都會被拒。
+   * 上面那些測試直接把 `workspaceRoot` 交給 handler，所以
+   * `serve-run.ts` 轉交它那一行在那裡**沒有觀察點**；真的 serve 上錨沒到的話，每一顆交付都會被拒。
    *
    * 判別靠的是兩句不同的拒絕：錨到了，才問得到「那個 seq 上沒有交付宣告」；錨沒到，講的是
    * 「沒給 --workspace」。
@@ -819,7 +811,6 @@ describe('真的 serve 上，錨從組裝點傳到方法', () => {
   /**
    * 起一台 serve、開一條 thread（拿歷史就會把它建起來），然後呼叫 `deliverable.read`。
    *
-   * @param argv - 額外的旗標。
    * @returns 那一次拒絕的文字。
    */
   async function refusalText(argv: readonly string[]): Promise<string> {
@@ -832,7 +823,7 @@ describe('真的 serve 上，錨從組裝點傳到方法', () => {
     const cookie = await exchangeServeToken(server.authenticatedUrl);
     const fetchAs = fetchWithCookie(cookie);
     // **拿歷史就把 thread 建起來了**（`handleHistory` → `threadOrError` → `threadFor`），
-    // 所以 `ready` 有它——這正是 #452 修訂決議查出來的那件事。
+    // 所以 `ready` 有它。
     const page = await createWireClient({ baseUrl: server.url, fetch: fetchAs }).threadHistory(
       'anchored',
     );
@@ -868,7 +859,7 @@ async function seedWithDeliverable(): Promise<readonly SessionEvent[]> {
 }
 
 /**
- * **位元組窗口**（#544 的 B）。它存在是為了文字頁讀不動的那種檔：一行本身
+ * **位元組窗口**。它存在是為了文字頁讀不動的那種檔：一行本身
  * 就超過頁的位元組上限，按行切永遠是 too-large。頁的拒絕不動，讀不動的改用窗口一段一段讀。
  */
 describe('位元組窗口', () => {
@@ -961,7 +952,7 @@ describe('位元組窗口', () => {
 });
 
 /**
- * **命令通道上的交付檔讀取**（[#747](https://github.com/DemianLi/nexus-agent/issues/747)）：`deliverable.read` 與
+ * **命令通道上的交付檔讀取**：`deliverable.read` 與
  * `deliverable.readBytes`。上面幾組證讀出來的內容對不對；這一組證的是這幾件只有命令通道才有的，
  * 每一件都有一個「錯了也不會有別的測試紅」的方向：
  *

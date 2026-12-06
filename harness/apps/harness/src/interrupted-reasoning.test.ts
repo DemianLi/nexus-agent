@@ -1,14 +1,14 @@
 /**
- * **按了停止的那則，重新整理之後推理還在**——[#561](https://github.com/DemianLi/nexus-agent/issues/561)。
+ * **按了停止的那則，重新整理之後推理還在**。
  *
- * 中止時把已送出的正文與推理一起收成那則 `assistant/message {interrupted: true}`。推理占串流的大半（#527 量過），所以
+ * 中止時把已送出的正文與推理一起收成那則 `assistant/message {interrupted: true}`。推理占串流的大半（量過），所以
  * **停在推理階段**才是常見的那一種，而那時正文一個字都還沒有。
  *
  * 真的 `ChatOpenAI` 對著本機的假端點，端點照 vLLM 系的拼法在 `delta` 送 `reasoning_content`，每 40ms 一顆，
  * 慢到按得到停止。判準是兩條路折出同一份：即時的 frame 與 `historyFrames` 從日誌導出來的。
  *
  * **下一輪一定要送得出去**：只有推理的那則送回模型時是 `content: []`（`ChatOpenAI` 丟推理區塊）。這裡驗
- * 的是我們送得出去、假端點記到的正是那個形狀；真端點收不收是 #561 另外量的（NVIDIA 閘道收，#592 另量
+ * 的是我們送得出去、假端點記到的正是那個形狀；真端點收不收另外量過（NVIDIA 閘道收，
  * gpt-oss-20b 也收）。這裡用的是裸的 `ChatOpenAI`，記到的是 LangChain 自己送的形狀；產品路徑的
  * `createLiveModel` 會在送出前把這則整則拿掉（`live-model.ts` 的 `withEmptyAssistantContent`）。
  */
@@ -105,7 +105,7 @@ function onWire(frames: readonly Event[], type: 'text-delta' | 'reasoning-delta'
 }
 
 /**
- * 畫面上看得到的那幾格。`messageId` 不比：日誌裡那半段是新建的一則、沒有 id（#382，
+ * 畫面上看得到的那幾格。`messageId` 不比：日誌裡那半段是新建的一則、沒有 id（
  * `turn-cancel-openai.test.ts` 釘著），即時那則手上的是串流那次呼叫的。
  */
 function aiView(frames: readonly Event[]) {
@@ -206,7 +206,7 @@ describe('按了停止的那則，推理在重新整理之後還在（#561）', 
       // 日誌那顆真的帶著推理——少了這一句，兩邊都沒有推理也會相等。
       expect(run.interrupted).toHaveLength(1);
       expect(blocksOf(run.interrupted[0]!)).toEqual([{ type: 'reasoning', reasoning: shown }]);
-      // **沿用即時那則的 id**（#1044）：停止與重新整理撞在一起時，補送與歷史靠它對上、不會畫成兩則。
+      // **沿用即時那則的 id**：停止與重新整理撞在一起時，補送與歷史靠它對上、不會畫成兩則。
       const liveId = run.frames
         .filter((frame) => frame.method === 'messages' && frame.params.namespace.length <= 1)
         .map((frame) => frame.params.data as { event?: string; id?: string })
@@ -282,7 +282,7 @@ describe('按了停止的那則，推理在重新整理之後還在（#561）', 
   });
 
   it('多步之後才停：上一步講完的推理不會混進被停下的這一則', async () => {
-    // 我們預設的模型每一步都是「推理加工具呼叫」（#527），所以被停下的那則前面通常已經有講完的幾則。
+    // 我們預設的模型每一步都是「推理加工具呼叫」，所以被停下的那則前面通常已經有講完的幾則。
     const run = await stopWhen(
       [
         [{ reasoning_content: '上一步' }, CALL_NOOP],

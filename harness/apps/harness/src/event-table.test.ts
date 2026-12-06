@@ -1,12 +1,11 @@
 /**
- * 事件表的閘門（[#1217](https://github.com/DemianLi/nexus-agent/issues/1217)，S0）：每個宣告在 `Events` 上的事件要有 JSDoc、
+ * 事件表的閘門：每個宣告在 `Events` 上的事件要有 JSDoc、
  * 標 `@mode emit | serial | waterfall`、每個參數有 `@param`、waterfall 的最後一個參數叫 `next`。
  *
- * S0 的事件表是空的，那時這條閘門對真實的樹是空轉的，所以它有一組**正向對照**：拿合成的原始碼餵同一個掃描器，每一種違規
- * 各一條，確認它真的報得出來。S1a（[#1248](https://github.com/DemianLi/nexus-agent/issues/1248)）落了第一批事件之後，真實的樹那條開始有東西可驗；
- * 正向對照留著，因為「閘門對著現在的樹是綠的」不能證明它報得出違規。
+ * 它有一組**正向對照**：拿合成的原始碼餵同一個掃描器，每一種違規各一條，確認它真的報得出來——
+ * 「閘門對著現在的樹是綠的」不能證明它報得出違規。
  *
- * **每個事件跟它的第一個生產者同一張 PR 落地**（S0 的規矩）：沒有生產者的宣告是沒人送的死事件。最後一條閘門就是這條——
+ * **每個事件跟它的第一個生產者同一張 PR 落地**：沒有生產者的宣告是沒人送的死事件。最後一條閘門就是這條——
  * 事件表上的每個名字，產品碼裡都要有一處 `emit`／`serial`／`waterfall`／`observe` 以字串字面量派發它。
  */
 
@@ -90,7 +89,7 @@ describe('真實的樹', () => {
     ).toEqual([]);
   });
 
-  // 再多一個，要在這裡改名字並說它的生產者是誰。agent 四事件的生產者是 `native-loop/agent.ts`（#2356）。
+  // 再多一個，要在這裡改名字並說它的生產者是誰。agent 四事件的生產者是 `native-loop/agent.ts`。
   it('事件表上正好是 native loop 的 agent 四事件與工具四事件', () => {
     expect(scanEventTableTree(REPO_ROOT).map((event) => event.name)).toEqual([
       'agent/pre-step',

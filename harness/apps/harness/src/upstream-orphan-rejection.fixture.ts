@@ -1,5 +1,5 @@
 /**
- * **上游絆索的子行程**（[#346](https://github.com/DemianLi/nexus-agent/issues/346)）：裸 `createAgent`、
+ * **上游絆索的子行程**：裸 `createAgent`、
  * 工具本體拋錯、走 v3 `streamEvents`、**不裝** `unhandledRejection` handler。
  *
  * 今天（`langchain@1.5.10`）這個行程會因為 `tool-call.ts` reject 掉那顆沒人 await 的 `output`

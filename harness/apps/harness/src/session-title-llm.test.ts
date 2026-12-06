@@ -1,6 +1,5 @@
 /**
- * LLM 標題（[#650](https://github.com/DemianLi/nexus-agent/issues/650)）：什麼時候排、送出去的是什麼、拒收哪些、拆掉時
- * 中止得了。
+ * LLM 標題：什麼時候排、送出去的是什麼、拒收哪些、拆掉時中止得了。
  *
  * 前半直接對一份 `SessionLog` 與一顆假的標題模型；後半走產品路徑——serve 與 CLI 各帶 `--live`，端點由 patch 換成
  * 這個檔自己開的 loopback 假端點。**零憑證、零外部連線**：key 用 `vi.stubEnv` 給一把假的，同 `settings/live-model.test.ts`。
@@ -57,7 +56,7 @@ const LIMITS = { maxWords: 5, maxBytes: 40, maxTitleBytes: 80 };
 const ROUTE = { provider: 'http://title.test/v1', model: 'nexus-test/title-model' };
 
 /**
- * 標題的系統提示（五行，#1573），數字代入 base 的 5 與 10。
+ * 標題的系統提示（五行），數字代入 base 的 5 與 10。
  * 字面值：函式改掉的話這一條要紅。
  */
 const DSH_SYSTEM_PROMPT = [
@@ -200,7 +199,7 @@ describe('送出去的是什麼、寫了什麼', () => {
   });
 
   /**
-   * #1021／#1427：標題請求由 `model/start` 的訂閱者排起，它回報的失敗不能算進主呼叫的那一次嘗試——否則主呼叫會被當成
+   * 標題請求由 `model/start` 的訂閱者排起，它回報的失敗不能算進主呼叫的那一次嘗試——否則主呼叫會被當成
    * 「帶著一個可重試的失敗」而重打，它的 `llm/retry` 也會寫進主日誌。擋住這件事的是標題呼叫綁在**接上那一刻**的
    * context 上（`AsyncResource.bind`），所以標題的 `noteStreamFailure` 落在範圍外、是空操作。
    *
@@ -246,7 +245,7 @@ describe('送出去的是什麼、寫了什麼', () => {
   });
 
   /**
-   * 同上，但 `model/start` 走 `model-call-scope.ts` 檔頭的**第 2 條路**（格式 55，#2416）：模型是 Runnable，所以起訖紀錄器
+   * 同上，但 `model/start` 走 `model-call-scope.ts` 檔頭的**第 2 條路**（格式 55）：模型是 Runnable，所以起訖紀錄器
    * 一進來不寫；請求沒送出，回一則帶用量的回覆，用量那一格要這次呼叫的識別，在範圍**裡面**補寫 `model/start`。標題的訂閱者因此
    * 跑在主呼叫的 `AsyncLocalStorage` 裡，只剩 `bind` 那一層擋著。
    */
@@ -315,8 +314,7 @@ describe('送出去的是什麼、寫了什麼', () => {
   });
 
   /**
-   * #1573 N0885：只取第一個非空行，並剝掉包住整行的
-   * 星號強調。以前整段文字被 `cleanTitleText` 收成一行，「標題＋一段說明」整串進了側欄。
+   * 只取第一個非空行，並剝掉包住整行的星號強調：整段收成一行的話，「標題＋一段說明」會整串進側欄。
    */
   describe('取標題：第一個非空行、剝整行強調', () => {
     async function providerTitle(text: string): Promise<string | undefined> {
@@ -354,7 +352,7 @@ describe('送出去的是什麼、寫了什麼', () => {
   });
 
   /**
-   * #1573 N0885：請求紀錄多一格 `reasoningEffort`（有 effort 才記）。
+   * 請求紀錄多一格 `reasoningEffort`（有 effort 才記）。
    * 組裝端交進來的值原樣記；沒交就沒有這個 key。**只是紀錄，不改送出去的東西**。
    */
   describe('請求紀錄的 reasoningEffort', () => {
@@ -944,8 +942,8 @@ async function closeServer(server: Server): Promise<void> {
 }
 
 /**
- * 那一列寫壞了：**起動期就講，但照樣起來**（#751）。`thread-title-llm` 是可少掛的：讀完清單時就驗、那一列掉了、印一段
- * 警告；掉了算沒掛，所以沒有模型產生的標題，退回標題照舊。以前是整個起不來。
+ * 那一列寫壞了：**起動期就講，但照樣起來**。`thread-title-llm` 是可少掛的：讀完清單時就驗、那一列掉了、印一段
+ * 警告；掉了算沒掛，所以沒有模型產生的標題，退回標題照舊。
  */
 describe('那一列寫壞了：起動期就講，照樣起來、沒有模型標題', () => {
   const BAD = '- id: thread-title-llm\n  config:\n    timeoutMs: 0\n';
@@ -1059,7 +1057,7 @@ describe('產品路徑：serve --live', () => {
     await until(() => titlePushes(frames).length === 2);
     expect(titlePushes(frames)).toEqual([{ title: FIRST_FALLBACK }, { title: MODEL_TITLE }]);
 
-    // 列表冷讀落盤的檔，取最後一顆 `session/title`：中間夾著的 `session/title-llm-request` 不算（#649 的讀法不用改）。
+    // 列表冷讀落盤的檔，取最後一顆 `session/title`：中間夾著的 `session/title-llm-request` 不算。
     let listed: string | undefined;
     for (const deadline = Date.now() + 5000; Date.now() < deadline;) {
       const outcome = await client.listThreads();
@@ -1108,7 +1106,7 @@ describe('產品路徑：serve --live', () => {
   }, 30000);
 
   /**
-   * #1573 N0885：跟隨主路由的那一顆（`titleLlmFor` 的 `follow`）也各記各的 `reasoningEffort`，從 `runServe --live` 起量：
+   * 跟隨主路由的那一顆（`titleLlmFor` 的 `follow`）也各記各的 `reasoningEffort`，從 `runServe --live` 起量：
    * 兩條 thread 各選型錄裡的一顆，標題跟著走，紀錄上記的是**那一顆**條目的宣告——選了宣告 off 的記 `off`，選了沒宣告的沒有這個 key
    * （預設那顆是宣告了的，所以「借預設的」或「寫死 off」都會讓第二條紅）。
    */
@@ -1328,7 +1326,7 @@ describe('產品路徑：CLI --live', () => {
   }, 30000);
 
   /**
-   * #1573 N0885 驗收 D：請求紀錄的 `reasoningEffort` 走**產品組裝路徑**（`createCliAgent` → `titleLlmFor`），不是直接餵 `createSessionTitleLlm`。
+   * 請求紀錄的 `reasoningEffort` 走**產品組裝路徑**（`createCliAgent` → `titleLlmFor`），不是直接餵 `createSessionTitleLlm`。
    * 判準看型錄條目**有沒有宣告 `off`**（`declaresOffEffort`），跟 `thinkingOffBody` 關推理用同一個判準；每一格同時量兩件事：
    * 送出去的請求本文（端點收到的）與紀錄上記的，並且記的 system／訊息就是送出去的那一份。
    */

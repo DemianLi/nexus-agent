@@ -1,5 +1,5 @@
 /**
- * **冷復活的背景子代理把比權限表寬的沙箱收回預設組**——[#1739](https://github.com/DemianLi/nexus-agent/issues/1739) 的驗收，
+ * **冷復活的背景子代理把比權限表寬的沙箱收回預設組**，
  * 走真的復活路徑：兩台真的 `runServe`（同一個 home、同一份 `--session-log`），第一台派背景子代理、跑到 idle、收掉；
  * 部署方把全開那一組從表裡拿掉；第二台對舊編號送話 → `BackgroundSubagentHost.#round → #enter → delegateFromLog`。
  *
@@ -144,7 +144,7 @@ async function startServe(
     ],
     log: (line) => void lines.push(line),
     env: where.env,
-    // 量的是子代理的委派快照，不是私有根：可寫根固定成 `--workspace`（接縫，#1775 之前的形狀）。
+    // 量的是子代理的委派快照，不是私有根：可寫根固定成 `--workspace`（接縫）。
     workspaceRootOf: () => where.workspace,
   })) as RunningServe;
 }
@@ -161,7 +161,7 @@ async function subagentLog(
   turnEnds: number,
 ): Promise<{ runId: string; events: LoggedEvent[] }> {
   for (let tries = 0; tries < 800; tries += 1) {
-    // 子代理那一份的 id 是 `<thread>/<runId>`，背景派的 runId 以 `bg-` 起頭；經 `session-files.fixture.ts` 找（#1868）。
+    // 子代理那一份的 id 是 `<thread>/<runId>`，背景派的 runId 以 `bg-` 起頭；經 `session-files.fixture.ts` 找。
     const subagent = (await sessionsUnder(sessionLog)).find((session) =>
       session.id.startsWith(`${thread}/bg-`),
     );
@@ -266,7 +266,7 @@ describe('冷復活的背景子代理，委派快照比權限表裡每一組都�
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain('danger-full-access');
     expect(warnings[0]).toContain('workspace-write');
-    // 等級：權限被收回一律 warn（#1534），門檻調到 warn 的主機看得到。
+    // 等級：權限被收回一律 warn，門檻調到 warn 的主機看得到。
     expect(warnings[0]).toMatch(/\[W\] serve /u);
     // R2：fence 相關的三種事件，叫醒前後逐顆相同（既沒多寫、也沒改寫）。
     expect(fenceEvents(second.events)).toEqual(fenceEvents(first.before));
@@ -293,7 +293,7 @@ describe('冷復活的背景子代理，委派快照比權限表裡每一組都�
     const where = layout();
     const first = await firstProcess(where);
     const second = await secondProcess(where, WITHOUT_FULL_ACCESS, first.runId, async (client) => {
-      // 第二台起來時 root 續接收回到 workspace-write（#1621），這裡再讓它自己切到更窄的 read-only。
+      // 第二台起來時 root 續接收回到 workspace-write，這裡再讓它自己切到更窄的 read-only。
       expect(await client.slashRun('a', '/permission read-only')).toMatchObject({
         kind: 'success',
       });

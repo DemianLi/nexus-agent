@@ -1,5 +1,5 @@
 /**
- * **產品組裝的接線：重試政策真的進到了每一個入口**（[#1427](https://github.com/DemianLi/nexus-agent/issues/1427)）。
+ * **產品組裝的接線：重試政策真的進到了每一個入口**。
  *
  * `stream-retry.test.ts` 與 `live-model-retry-events.test.ts` 都是自己把 `streamRetry` 傳進 `createNexusAgent`，
  * 或直接呼叫 `retryModelCall`——所以把 `assembly-root.ts` 裡傳 `streamRetry`／`retry` 的那一行拿掉，它們不會紅，
@@ -65,7 +65,7 @@ const TITLE_WAIT_CAP_MS = 5000;
  * 主請求的成功回串流，標題的成功回一般 JSON。
  *
  * **主請求會等標題先答完**：標題 LLM 不在任何一輪裡，一次性 CLI 的收尾會先拆它（`cli.ts` 的 `detachTitle`，
- * 「行程多半比標題先結束」，#650）——主回應一結束，還在退避或還在飛的標題就被中止、寫不進日誌。標題那條測試要斷言
+ * 「行程多半比標題先結束」）——主回應一結束，還在退避或還在飛的標題就被中止、寫不進日誌。標題那條測試要斷言
  * 「第二次成功的標題進了日誌」，就得讓主回應排在標題成功之後，否則斷言取決於兩條路誰先回來（負載重的 CI 上會輸）。
  * 沒有標題請求的測試（標題被關掉）不受影響：永遠等不到，所以只有 `holdMainForTitle` 開著才等。
  */

@@ -1,5 +1,5 @@
 /**
- * `copy_file` 走產品組裝（[#2289](https://github.com/DemianLi/nexus-agent/issues/2289)）：`createNexusAgent`＋腳本模型＋`ThreadPump`，
+ * `copy_file` 走產品組裝：`createNexusAgent`＋腳本模型＋`ThreadPump`，
  * backend 是組裝點真的組出來的那幾層 composite（工作區、`/shared/` 共用區、`/attachments/` 附件、工具結果暫存、會話歷史），
  * 路由由 `@nexus/core` 的 `copyFileOf` 穿過去。量模型拿到的句子、磁碟、會話日誌那一筆 `tool/result` 的 `meta`。
  *

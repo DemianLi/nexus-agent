@@ -11,10 +11,8 @@
  * 的那一半（`[]` 照樣跑得完）也在，否則這些測試只證明了「永遠會失敗」。
  *
  * **測試碰不到真的 `~/.nexus-agent`**：`test-home.setup.ts` 每個測試檔換一個暫存 home，而且
- * 連 `HOME` 一起換、當場 assert `homedir()` 真的變了（#424）。`runCli` 傳 `env: {}` 的那些
+ * 連 `HOME` 一起換、當場 assert `homedir()` 真的變了。`runCli` 傳 `env: {}` 的那些
  * 測試靠的就是那一半——沒有它，`resolveHarnessHome({})` 會退回開發者真的家目錄。
- *
- * @see [#454](https://github.com/DemianLi/nexus-agent/issues/454)
  */
 
 import { chmodSync, existsSync, writeFileSync } from 'node:fs';
@@ -55,7 +53,7 @@ function privateHome(): string {
 
 function writePatch(root: string, name: string, content: string): string {
   const path = join(root, name);
-  // home 那一層是變更紀錄（#1412）：預先放的設定走夾具，不讓每一條測試都帶一行遷移通知。
+  // home 那一層是變更紀錄：預先放的設定走夾具，不讓每一條測試都帶一行遷移通知。
   if (name === 'cordis.patch.yml') {
     seedHomePatch(root, content);
     return path;
@@ -68,7 +66,7 @@ function writePatch(root: string, name: string, content: string): string {
 /**
  * 一條合法但**值**不合法的 patch：`todo` 的 `allowParallelInProgress` 只收布林。
  *
- * 讀完清單時逐列驗設定，驗不過的那一列掉了（#751）：`todo` 是可少掛的，所以兩個入口都起得來、
+ * 讀完清單時逐列驗設定，驗不過的那一列掉了：`todo` 是可少掛的，所以兩個入口都起得來、
  * 啟動時印一段警告指名它。**那段警告就是「這一層被讀了」的證據**：沒被讀的檔不會讓任何一列掉。
  */
 const BAD_CONFIG = "- id: todo\n  config:\n    allowParallelInProgress: '不是布林'\n";
@@ -115,14 +113,11 @@ describe('--patch 的解析（兩個入口同一份規則）', () => {
   });
 
   /**
-   * **`--plugins` 拿掉了，而「拿掉」要是會講話的**（[#455](https://github.com/DemianLi/nexus-agent/issues/455)）。
+   * **`--plugins` 拿掉了，而「拿掉」要是會講話的**。
    *
    * 靜靜忽略一個曾經存在的旗標是最壞的那種相容：那個人以為自己換掉了整份清單，實際上跑的是
    * 出貨清單，而畫面看起來一模一樣。`parseArgs` 的 strict 模式會把它當成不認得的旗標拒絕——
    * 這一條釘的是**那件事真的發生**，不是「選項表裡沒有它」（後者刪掉判準也不會紅）。
-   *
-   * 舊的兩條互斥規則（`--patch 不能配 --plugins`、`--dump-config 不能配 --plugins`）由這一條
-   * 取代：沒有那個旗標，就沒有東西要互斥。
    */
   it('--plugins 已經沒有了，給了就當不認得的旗標拒絕', () => {
     expect(() => parseCliArgs(['--plugins', 'x.ts'])).toThrow(/--plugins[\s\S]*用法/u);
@@ -240,7 +235,7 @@ describe('CLI 真的走設定檔那條路', () => {
 /**
  * serve 那一半：讀檔與形狀那一層（`BAD_SHAPE`），是 `composeEntries` 在開機當下做的，整份起不來。
  *
- * 值那一層（`BAD_CONFIG`）是一列自己的失敗：讀完清單時就驗、那一列掉了、照樣起來（#751），見下一組。
+ * 值那一層（`BAD_CONFIG`）是一列自己的失敗：讀完清單時就驗、那一列掉了、照樣起來，見下一組。
  */
 describe('serve 也真的走設定檔那條路', () => {
   // **兩個入口各釘一條，不是只釘一個然後說「另一邊一樣」。** 兩條路各自呼叫一次
@@ -283,15 +278,15 @@ describe('serve 也真的走設定檔那條路', () => {
 });
 
 /**
- * **serve 在綁 port 之前先照每條 thread 那一次組一份 agent**（#749），清單上哪一列壞了在啟動時就講，
+ * **serve 在綁 port 之前先照每條 thread 那一次組一份 agent**，清單上哪一列壞了在啟動時就講，
  * 跟 CLI 同一刻、同一句。
  *
- * 報了之後起不起得來照 #751 的必掛名單：設定驗不過的 `todo`、`apply` 裡才驗的 `tool-result-pruner` 都是可少掛的，
+ * 報了之後起不起得來照必掛名單：設定驗不過的 `todo`、`apply` 裡才驗的 `tool-result-pruner` 都是可少掛的，
  * 啟動時印警告、照樣起來。
  */
 describe('serve 在啟動時就把清單組過一次', () => {
   /**
-   * 卡上的驗收：同一份壞設定，serve 起得來、綁 port 之前伺服器日誌有**跟 CLI 同一段**警告，而且只印那一次——開兩條對話
+   * 同一份壞設定，serve 起得來、綁 port 之前伺服器日誌有**跟 CLI 同一段**警告，而且只印那一次——開兩條對話
    * 都不再印。「綁 port 之前」量的是順序：警告排在印網址那一行前面，而網址那一行是 `listen` 之後才印的。
    */
   it('值不合法的設定：serve 起得來，綁 port 之前印跟 CLI 同一段警告，開兩條對話也只印那一次', async () => {
@@ -326,7 +321,7 @@ describe('serve 在啟動時就把清單組過一次', () => {
   });
 
   /**
-   * **`apply` 裡才驗的值也在啟動時報出來**，組裝那一次判定（#751）：那一列掉了、照樣起來，兩個入口印同一段警告，serve
+   * **`apply` 裡才驗的值也在啟動時報出來**，組裝那一次判定：那一列掉了、照樣起來，兩個入口印同一段警告，serve
    * 那段在綁 port 之前（排在網址那一行前面）。
    */
   it('`apply` 裡才驗的值：設定格式過得了、`apply` 拋的那一類也在啟動時報出來，那一列掉了、照樣起來', async () => {
@@ -362,9 +357,9 @@ describe('serve 在啟動時就把清單組過一次', () => {
 
   /**
    * **檢查排在建瀏覽器會話密鑰之前**：起不來的那一次，home 底下沒有密鑰檔。用「`--live` 而環境裡沒有金鑰」測，
-   * 因為它壞在組裝本身、不是某一列的設定，#751 合了之後照樣起不來，這條不會跟著翻。
+   * 因為它壞在組裝本身、不是某一列的設定，可少掛的列掉了照樣起來那條規則管不到它。
    *
-   * **`.env` 兩層都指到暫存資料夾**（#730）：目前資料夾與 home 都是空的，讀不到這台機器上任何真的檔。
+   * **`.env` 兩層都指到暫存資料夾**：目前資料夾與 home 都是空的，讀不到這台機器上任何真的檔。
    */
   it('`--live` 沒有金鑰：起不來、講缺哪一個，密鑰檔還沒建；對照：有金鑰就起得來、密鑰檔建了', async () => {
     const home = privateHome();
@@ -384,7 +379,7 @@ describe('serve 在啟動時就把清單組過一次', () => {
   });
 
   /**
-   * **兩層 `.env` 走真的入口**（#730）：key 只放在 harness home 的 `.env`，`--live` 起得來，
+   * **兩層 `.env` 走真的入口**：key 只放在 harness home 的 `.env`，`--live` 起得來，
    * 而且值進了行程的環境變數（模型從那裡讀）。
    */
   it('`--live`：key 只在 harness home 的 .env 也起得來', async () => {
@@ -404,7 +399,7 @@ describe('serve 在啟動時就把清單組過一次', () => {
   });
 
   /**
-   * **受管憑證檔走真的入口**（#730 B）：key 只放在 harness home 的受管檔，`--live` 起得來，
+   * **受管憑證檔走真的入口**：key 只放在 harness home 的受管檔，`--live` 起得來，
    * 而且值**不進**行程的環境變數 —— 這是受管檔存在的意義。
    */
   it('`--live`：key 只在受管憑證檔也起得來，且不進 process.env', async () => {

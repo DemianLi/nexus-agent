@@ -1,5 +1,5 @@
 /**
- * 快照裡「活著的設定版本」（[#1442](https://github.com/DemianLi/nexus-agent/issues/1442)）：量的是產品路徑
+ * 快照裡「活著的設定版本」：量的是產品路徑
  * （`runServe` 加真的 wire client）——開幾條 thread、在中間用 home 層改設定，讀 home 底下那份 JSON 檔。
  *
  * 清單的單元層（哪些列綁、表怎麼增減、`current` 怎麼算）在 `plugin-live-versions.test.ts`。這一檔只問端到端：
@@ -114,27 +114,27 @@ describe('活著的設定版本（#1442）', () => {
       expect(live?.[0]).toMatchObject({ current: true, threads: ['t1', 't2'] });
       expect(live?.[0]?.version).toMatch(/^hmac-sha256:[0-9a-f]{16}$/u);
     }
-    // 遷上樹的 skills（#1446）也是掛上的列、next-thread 那一類：自動進表，沒有為它加任何程式。
+    // 遷上樹的 skills 也是掛上的列、next-thread 那一類：自動進表。
     expect(rowOf(first, 'skills').live?.[0]).toMatchObject({
       current: true,
       threads: ['t1', 't2'],
     });
-    // feedback（#1456）同一類：樹上的列、掛上、next-thread。
+    // feedback同一類：樹上的列、掛上、next-thread。
     expect(rowOf(first, 'feedback').live?.[0]).toMatchObject({
       current: true,
       threads: ['t1', 't2'],
     });
-    // ask-user（#1458）也一樣：樹上的列、掛上、next-thread；沒有為它加任何程式。
+    // ask-user 也一樣：樹上的列、掛上、next-thread。
     expect(rowOf(first, 'ask-user').live?.[0]).toMatchObject({
       current: true,
       threads: ['t1', 't2'],
     });
-    // agent-instructions（#1474）也一樣：遷上樹之後它是樹上的列、掛上、next-thread，兩條 thread 各綁一次（#1479）。
+    // agent-instructions 也一樣：樹上的列、掛上、next-thread，兩條 thread 各綁一次。
     expect(rowOf(first, 'agent-instructions').live?.[0]).toMatchObject({
       current: true,
       threads: ['t1', 't2'],
     });
-    // system-prompt（#1477）也一樣：樹上的列、掛上、next-thread，兩條 thread 各綁一次；沒有為它加任何程式。
+    // system-prompt 也一樣：樹上的列、掛上、next-thread，兩條 thread 各綁一次。
     expect(rowOf(first, 'system-prompt').live?.[0]).toMatchObject({
       current: true,
       threads: ['t1', 't2'],
@@ -355,7 +355,7 @@ describe('活著的設定版本（#1442）', () => {
   }, 60_000);
 });
 
-// ── 子代理只綁 root（驗收 F2）────────────────────────────────────────────────────────────
+// ── 子代理只綁 root────────────────────────────────────────────────────────────
 
 const markerOf = (body: Body): string => {
   const first = body.messages.find((message) => message.role === 'user');

@@ -1,5 +1,5 @@
 /**
- * **native 在推導之前先寫請求快照，callback 只比對**（[#2361](https://github.com/DemianLi/nexus-agent/issues/2361)）。
+ * **native 在推導之前先寫請求快照，callback 只比對**。
  *
  * 做法是對照：同一組裝、同一段對話，`langgraph`（快照在模型被叫的那一刻抄）與 `native`（推導前預先算、callback 只比對）跑兩遍，
  * 日誌上的 `request/system`、`request/header`、事件型別順序與端點收到的 body（JSON 解析後）必須深度相等。`native` 的 callback 比對不一致會拋、
@@ -91,7 +91,6 @@ interface Scenario {
   readonly modelKwargs?: Record<string, unknown>;
   /** 端點按第幾個請求回什麼；省略就每次回「好。」。 */
   readonly respond?: (n: number) => Reply;
-  /** 模型走串流。 */
   readonly streaming?: boolean;
   /** 端點前幾個請求回 500，搭配真的 `createLiveModel` 與重試政策看重打。 */
   readonly failFirst?: number;
@@ -330,7 +329,7 @@ describe('重打', () => {
       expect(types.filter((type) => type === 'llm/retry')).toHaveLength(1);
       expect(types.filter((type) => type === 'request/system')).toHaveLength(1);
       expect(types.filter((type) => type === 'request/header')).toHaveLength(1);
-      // 這個場景 native 打串流請求、`langgraph` 照模型設定（#2684）：`stream`、`stream_options` 不在快照裡，其餘逐項相同。
+      // 這個場景 native 打串流請求、`langgraph` 照模型設定：`stream`、`stream_options` 不在快照裡，其餘逐項相同。
       const withoutStream = (result: typeof native) => ({
         ...comparable(result),
         bodies: result.bodies.map((body) => {

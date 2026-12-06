@@ -1,5 +1,5 @@
 /**
- * **`Error: ` 前綴只有一個主人**——[#318](https://github.com/DemianLi/nexus-agent/issues/318) 的絆索。
+ * **`Error: ` 前綴只有一個主人**。
  *
  * 模型分辨一次呼叫成沒成功，在我們唯一的 live 供應商（Chat Completions）上只看得到文字：轉換器不送
  * `status`（`@langchain/openai@1.5.10` `converters/completions.js:475-479`）。所以「這次沒生效」的

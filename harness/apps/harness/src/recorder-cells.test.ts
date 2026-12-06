@@ -1,5 +1,5 @@
 /**
- * 出貨組裝上模型那一串登記成環繞步的格（#2416）：只記錄的七格（中止閘門與檢查點的模型那一半、起訖、空回覆、用量、請求快照、
+ * 出貨組裝上模型那一串登記成環繞步的格：只記錄的七格（中止閘門與檢查點的模型那一半、起訖、空回覆、用量、請求快照、
  * 綁中止訊號），與會改請求或回覆、這裡檢查登記的四格（{@link MUTATOR_CELLS}）。摘要器也登記了一步，次數另由 core 的
  * `native-loop/summarizer-cell.test.ts` 數。只記錄的七顆都由 core 造，各登記了一步（`@nexus/core` 的 `withModelCallStep`），
  * native 的 root 在原位直接呼叫；次數與路徑由 core 的 `native-loop/recorder-cells.test.ts` 數。這裡守宿主那一側：

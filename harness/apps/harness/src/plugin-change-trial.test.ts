@@ -1,5 +1,5 @@
 /**
- * 寫入口在寫入前試掛（[#2073](https://github.com/DemianLi/nexus-agent/issues/2073)）：新冒出的 `apply`／`requires` 失敗當場拒收；
+ * 寫入口在寫入前試掛：新冒出的 `apply`／`requires` 失敗當場拒收；
  * 原本就壞、這次仍然壞的列不擋無關的修改。樹上的列在 `apply` 掉那一條在 `plugin-tree-new-failure.test.ts`（要起 serve 對照）。
  *
  * 量具：home 底下一顆相容層的插件 `probe`，設定的 `ok` 不是 `true` 就在 `apply` 拋；`ws-probe` 沒有 `--workspace` 就在 `apply` 拋；

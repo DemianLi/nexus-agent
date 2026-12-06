@@ -1,6 +1,5 @@
 /**
  * **真的 `ChatOpenAI` 串到一半按停止：上游請求真的被切斷，使用者看到的那半段回到對話。**
- * [#276](https://github.com/DemianLi/nexus-agent/issues/276)。
  *
  * ## 為什麼一定要真的 `ChatOpenAI`
  *
@@ -149,7 +148,7 @@ describe('真的 ChatOpenAI 串到一半按停止', () => {
       expect((last as AIMessage).text).toBe(shown);
       expect((last as AIMessage).additional_kwargs[INTERRUPTED_REPLY_MARKER]).toBe(true);
 
-      // #305：日誌同時記下那半段——`interrupted: true`，文字就是畫面上那些。它落在被切斷那次的
+      // 日誌同時記下那半段——`interrupted: true`，文字就是畫面上那些。它落在被切斷那次的
       // `model/end` 之後：寫入點看到的是拋錯，不是回覆，這一顆由 pump 在收尾時寫。
       const replies = events.filter((event) => event.type === 'assistant/message');
       expect(replies).toHaveLength(1);
@@ -157,12 +156,12 @@ describe('真的 ChatOpenAI 串到一半按停止', () => {
       expect(interrupted.interrupted).toBe(true);
       expect(fromLoggedMessage(interrupted.message).text).toBe(shown);
       expect(types.indexOf('assistant/message')).toBeGreaterThan(types.indexOf('model/end'));
-      // #1021：被切斷的半段指回被切斷的那一次呼叫（pump 在 `model/end` 之後補寫，位置推不出，靠這份日誌最近開的那次）。
+      // 被切斷的半段指回被切斷的那一次呼叫（pump 在 `model/end` 之後補寫，位置推不出，靠這份日誌最近開的那次）。
       const cutStart = events.find((event) => event.type === 'model/start')!;
       expect(interrupted.modelCall).toBe(cutStart.seq);
       expect(indexModelCalls(events).calls[0]!.replies).toHaveLength(1);
 
-      // #382／#1044：那半段在日誌裡沿用即時那則的 id（讓重新整理時補送與歷史對得上，不畫成兩則），但**不因此評得到**：
+      // 那半段在日誌裡沿用即時那則的 id（讓重新整理時補送與歷史對得上，不畫成兩則），但**不因此評得到**：
       // 評分的兩處讀方都明確排除 `interrupted`，web 的 `isRatable` 也照舊把被停下來的那則排掉。哪天排除被拿掉，下面的
       // `target-not-found` 先紅。
       const stopped = frames
@@ -208,7 +207,7 @@ describe('真的 ChatOpenAI 串到一半按停止', () => {
   });
 
   /**
-   * #1665：那半段記不進日誌就連對話也不寫，兩邊一起少這一則、不分岔；這一輪照樣收成中止（人按了停止是事實），`warn` 大聲講。
+   * 那半段記不進日誌就連對話也不寫，兩邊一起少這一則、不分岔；這一輪照樣收成中止（人按了停止是事實），`warn` 大聲講。
    * 半段是字串，日誌那一關拒不了，用 spy 造拒收。
    */
   it('那半段記不進日誌：這一輪照樣收成中止，對話也不留，下一輪的請求沒有它', async () => {

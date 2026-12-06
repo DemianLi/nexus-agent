@@ -5,8 +5,6 @@
  * `@nexus/core` 那側的測試證得了 runner 對，證不了**兩條進入點真的呼叫它**。而這個通道
  * 漏掉任何一條的下場特別安靜——CLI 漏了就是打了指令沒反應，web 漏了就是每個 thread 的
  * 域狀態不存在，兩種都不會紅。
- *
- * @see [#126](https://github.com/DemianLi/nexus-agent/issues/126)
  */
 
 import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
@@ -56,16 +54,9 @@ function recorder(): {
 
 describe('組裝點', () => {
   /**
-   * **這一條是翻過面的。**
-   *
-   * 舊的斷言是「沒有人 join 就回 `undefined`」，理由是「沒有參與者就不要在熱路徑上多掛
-   * 訂閱」。[#137](https://github.com/DemianLi/nexus-agent/issues/137) 之後那個理由不成立
-   * 了：`attachSession` 現在同時把會話註冊表綁給**模型工具**（`registry.sessions.forCall`），
-   * 而一個只註冊工具、沒有 `join` 任何參與者的 plugin 在舊的短路底下會永遠拿到「這次組裝
-   * 沒接上會話」——一個看起來像設定問題的假象。
-   *
-   * 所以短路拿掉，這一條反過來釘住新的約定。**刪掉它才是錯的**：那樣的話哪天有人為了
-   * 「省一個訂閱」把短路加回來，沒有東西會紅。
+   * 沒有參與者 join 也要接上：`attachSession` 同時把會話註冊表綁給**模型工具**（`registry.sessions.forCall`），
+   * 只註冊工具、不 `join` 的 plugin 遇到「沒人 join 就不接」的短路，會永遠拿到「這次組裝沒接上會話」
+   * ——一個看起來像設定問題的假象。這一條釘住它，免得有人為了「省一個訂閱」把短路加回來。
    */
   it('沒有人 join 也照樣接得起來——它同時是模型工具那條線', async () => {
     const { attachSession, dispose } = await createNexusAgent({
@@ -93,7 +84,7 @@ describe('組裝點', () => {
       const log = sessions.root;
       const detach = attachSession(sessions);
       expect(detach).toBeDefined();
-      // **lazy**：接上日誌的那一刻不建服務，第一次被問到才建（#1486）。
+      // **lazy**：接上日誌的那一刻不建服務，第一次被問到才建。
       expect(goals.existingFor(log)).toBeUndefined();
       const service = goals.serviceFor(log);
       service.create({ objective: '接上了' });
@@ -120,7 +111,7 @@ describe('CLI 那條', () => {
   });
 
   it('**REPL 裡打 `/goal` 真的動得了那一份日誌**——出貨清單，沒有任何 patch', async () => {
-    // 這是 [#126](https://github.com/DemianLi/nexus-agent/issues/126) 在 CLI 這條路上的
+    // 這是 CLI 這條路上的
     // 端到端驗收，而它必須走 `runCli`：上面那條證的是「參與者裝上了」，證不了「人打的
     // 那一行找得到它」。中間那一段是 `apply` 閉包裡的那一格，只有真的發派一次才走得到。
     const { printer, stdout } = recorder();
@@ -188,7 +179,7 @@ describe('web 那條', () => {
     await client.openEvents('t2');
     expect(registries).toHaveLength(2);
     // **一個 thread 一份日誌，所以是兩個服務不是一個**——這正是服務綁日誌而不是綁 registry 的理由。
-    // lazy 之後「接上」不再建服務，所以這裡各問一次，看問出來的是兩個互不相干的實例。
+    // 服務是 lazy 的，「接上」不建服務，所以這裡各問一次，看問出來的是兩個互不相干的實例。
     const [rootOne, rootTwo] = registries.map((registry) => registry.root);
     expect(goals.existingFor(rootOne!)).toBeUndefined();
     const one = goals.serviceFor(rootOne!);

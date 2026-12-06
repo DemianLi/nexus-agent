@@ -1,14 +1,13 @@
 /**
- * `serve` 那條路上的會話日誌落盤——[#174](https://github.com/DemianLi/nexus-agent/issues/174)。
+ * `serve` 那條路上的會話日誌落盤。
  *
  * CLI 那半在 [`session-log-durability.test.ts`](./session-log-durability.test.ts)，
  * 上游那半在 `@nexus/core` 的 `session-persistence.test.ts`。這一檔只問 `serve` 獨有的
  * 三件事，而三件都不是 CLI 那條路上存在的問題：
  *
- * 1. **一個專案目錄一格、一條 thread 一個檔，重開 server 之後接得回來。** 會話根按目錄分
- *    （[#251](https://github.com/DemianLi/nexus-agent/issues/251)
- *    拍板的第 3 件），檔名就是 thread id，所以同一條 thread 重開之後找得回自己那一份。CLI 的
- *    root 固定叫 `cli`，放在固定的地方會每次都撞，所以它仍然每次一個 run 目錄。
+ * 1. **一個專案目錄一格、一條 thread 一個檔，重開 server 之後接得回來。** 會話根按目錄分，
+ *    檔名就是 thread id，所以同一條 thread 重開之後找得回自己那一份。CLI 的
+ *    root 固定叫 `cli`，放在固定的地方會每次都撞，所以它每次一個 run 目錄。
  * 2. **thread id 是呼叫端給的。** 它會出現在檔名裡，所以兩個壓平後同名的 id 必須落成
  *    兩個檔——不然第二條 thread 的日誌會安靜地消失（`jsonl-session-store.ts` 的
  *    `safeBaseName`）。
@@ -76,12 +75,7 @@ async function driveTurn(server: RunningServe, threadId: string): Promise<void> 
 /**
  * 打一次命令通道上的交付預覽（`deliverable.read`），座標固定在 `seq 0`——**接回來的 thread 上，`seq 0` 一定在續接線以下**。
  *
- * 回的是那一次拒絕的文字：兩條路都是 `deliverable/no-anchor`，分得開它們的只有訊息
- * （[#519](https://github.com/DemianLi/nexus-agent/issues/519)）。
- *
- * @param server - 正在跑的那台。
- * @param threadId - 哪一條 thread。
- * @returns 那一次拒絕的文字。
+ * 回的是那一次拒絕的文字：兩條路都是 `deliverable/no-anchor`，分得開它們的只有訊息。
  */
 async function deliverableRefusal(server: RunningServe, threadId: string): Promise<string> {
   const cookie = await exchangeServeToken(server.authenticatedUrl);
@@ -99,7 +93,7 @@ async function deliverableRefusal(server: RunningServe, threadId: string): Promi
   return read.result.error.message;
 }
 
-/** 這個專案那一格裡 `threadId` 那一份的事件，經 `session-files.fixture.ts`（#1868）。 */
+/** 這個專案那一格裡 `threadId` 那一份的事件，經 `session-files.fixture.ts`。 */
 function eventsOn(root: string, threadId: string): Promise<SessionEvent[]> {
   return sessionEventsOf(projectDirOf(root), threadId);
 }
@@ -163,9 +157,8 @@ describe('serve 的 --session-log', () => {
   /**
    * **這一條擋的是把 `wx` 誤當成護欄。**
    *
-   * `thread id` 從 `/threads/:id/...` 進來，是呼叫端給的。舊的壓平規則把每個不在
-   * `[A-Za-z0-9._-]` 裡的字元換成 `_`，而 `~` 在 URL 路徑段裡是合法的 unreserved
-   * 字元——於是 `a~b` 與 `a_b`（線上兩條不同的 thread）壓成同一個檔名，第二條的第一次
+   * `thread id` 從 `/threads/:id/...` 進來，是呼叫端給的。`~` 在 URL 路徑段裡是合法的 unreserved
+   * 字元；壓平規則要是把 `a~b` 與 `a_b`（線上兩條不同的 thread）壓成同一個檔名，第二條的第一次
    * 寫入撞上 `open(..., 'wx')` 而失敗。**而協調器按設計吞掉那個失敗**（暫停自動路徑、
    * 一行 warn），所以那條 thread 的日誌就這麼沒了，沒有人會發現。
    *
@@ -195,9 +188,6 @@ describe('serve 的 --session-log', () => {
   });
 
   /**
-   * **翻面來的**（#444）：以前這裡守「沒給旗標就什麼都不落盤」。改成預設落在 harness home
-   * 底下的 `sessions` 之後，同一個位置改守「沒給就寫進那裡，畫面上講得出那一格」。
-   *
    * `env: {}` 沒有 `NEXUS_AGENT_HOME`，所以走的是 `~/.nexus-agent` 那條退路——`HOME` 由
    * `test-home.setup.ts` 逐條換成暫存目錄，這裡當場再確認一次。
    */
@@ -231,7 +221,7 @@ describe('serve 的 --session-log', () => {
     expect(lines.join('\n')).toContain(`會話日誌：${projectDirOf(join(home, 'sessions'))}`);
   });
 
-  // 預設的根落在 `--workspace` 底下，就是 home 落在工作區裡：serve 先被 #1620 那一道擋下（它排在 home 鎖之前），
+  // 預設的根落在 `--workspace` 底下，就是 home 落在工作區裡：serve 先被 home 跟工作區重疊那一道擋下（它排在 home 鎖之前），
   // 日誌根那一道到不了。日誌根那一道自己的訊息由 CLI 那邊守（`session-log-durability.test.ts`）。
   it('預設的根落在 --workspace 底下時起不來：home 跟工作區重疊那一道先擋', async () => {
     const workspace = tempDir('nexus-serve-ws-');
@@ -275,7 +265,7 @@ describe('serve 的 --session-log', () => {
     ).rejects.toThrow('--session-log 要給一個目錄路徑');
   });
 
-  // #1559 N0633：會話根讀不了在啟動時就報，不等第一條 thread 第一次寫、在背景路徑上變成一行 warn。
+  // 會話根讀不了在啟動時就報，不等第一條 thread 第一次寫、在背景路徑上變成一行 warn。
   it('--session-log 指到一般檔案：起不來', async () => {
     const file = join(tempDir('nexus-serve-file-'), 'not-a-directory');
     await writeFile(file, '');
@@ -285,13 +275,13 @@ describe('serve 的 --session-log', () => {
   });
 });
 
-/** 把落盤那一列關掉的夾具（#612）。 */
+/** 把落盤那一列關掉的夾具。 */
 const PERSISTENCE_OFF_PATCH = fileURLToPath(
   new URL('./settings/persistence-off.patch.yml', import.meta.url),
 );
 
 /**
- * 清單把落盤關掉（[#612](https://github.com/DemianLi/nexus-agent/issues/612)），serve 那一半。
+ * 清單把落盤關掉，serve 那一半。
  * 不掛 `session-persistence-jsonl`：一條 thread 都不寫、列表列不出來、以前寫過的也不接回來。
  */
 describe('serve：清單把落盤關掉', () => {
@@ -357,8 +347,8 @@ describe('serve：清單把落盤關掉', () => {
     await expect(readdir(root)).rejects.toThrow();
   });
 
-  // 落盤關掉時日誌根根本不解析，所以日誌根那一道不擋；但 home 裡還有憑證檔、會話密鑰、附件，serve 照樣起不來（#1620）。
-  // 「關掉時不解析預設的根」這件事在 serve 上量不到了（預設的根在工作區裡就是 home 在工作區裡），由 CLI 那條守
+  // 落盤關掉時日誌根根本不解析，所以日誌根那一道不擋；但 home 裡還有憑證檔、會話密鑰、附件，serve 照樣起不來。
+  // 「關掉時不解析預設的根」這件事在 serve 上量不到（預設的根在工作區裡就是 home 在工作區裡），由 CLI 那條守
   // （`session-log-durability.test.ts` 的「預設的根落在 --workspace 底下也不擋」）。
   it('預設的根落在 --workspace 底下：關掉落盤也起不來，home 跟工作區重疊那一道不看落盤', async () => {
     const workspace = tempDir('nexus-serve-ws-');
@@ -390,8 +380,8 @@ describe('重開 server 之後接得回同一條 thread', () => {
     extra: readonly string[] = [],
     log: (line: string) => void = () => undefined,
   ): Promise<RunningServe> {
-    // 這一檔守的是 #504 的續接守衛（header 記的根跟這一次的比），要的是「`--workspace` 就是可寫根」那個形狀：
-    // 用測試接縫 `workspaceRootOf` 固定成這樣。產品預設（#1775：新 thread 配私有根）的續接分類在 `thread-private-root.test.ts`。
+    // 這一檔守的是續接守衛（header 記的根跟這一次的比），要的是「`--workspace` 就是可寫根」那個形狀：
+    // 用測試接縫 `workspaceRootOf` 固定成這樣。產品預設（新 thread 配私有根）的續接分類在 `thread-private-root.test.ts`。
     const at = extra.indexOf('--workspace');
     const workspace = at === -1 ? undefined : resolve(extra[at + 1] as string);
     running = await runServe({
@@ -430,7 +420,7 @@ describe('重開 server 之後接得回同一條 thread', () => {
   });
 
   /**
-   * 當掉那一輪的收尾寫回檔上（[#721](https://github.com/DemianLi/nexus-agent/issues/721)）：上一個行程死在
+   * 當掉那一輪的收尾寫回檔上：上一個行程死在
    * 一輪中間、一次工具呼叫沒結果，續接之後檔上依序是原有事件、補的 `tool/result`、`turn/end {interrupted}`、
    * `session/end-seed`；再重開一次，不再補。
    */
@@ -474,7 +464,7 @@ describe('重開 server 之後接得回同一條 thread', () => {
     ).toHaveLength(1);
   });
 
-  /** 日誌上 root 的核准政策事件（#437），照 seq 排。 */
+  /** 日誌上 root 的核准政策事件，照 seq 排。 */
   function policies(events: readonly SessionEvent[]) {
     return events.filter((event) => event.type === 'approval/policy').map((event) => event.data);
   }
@@ -513,7 +503,7 @@ describe('重開 server 之後接得回同一條 thread', () => {
     await driveTurn(first, 'alpha');
     await stop(first);
     const log = logOn(root, 'alpha');
-    // 把這一顆從檔上拿掉，重排 seq：等於一份 #437 之前寫的日誌。
+    // 把這一顆從檔上拿掉，重排 seq：等於一份沒有核准政策事件的舊日誌。
     const [headerLine, head, ...rest] = (await readFile(log, 'utf8'))
       .split('\n')
       .filter((line) => line !== '');
@@ -553,7 +543,7 @@ describe('重開 server 之後接得回同一條 thread', () => {
   });
 
   /**
-   * 這一版讀不懂的日誌（[#1559](https://github.com/DemianLi/nexus-agent/issues/1559) N0646）：原始檔的位置記進伺服器日誌，
+   * 這一版讀不懂的日誌：原始檔的位置記進伺服器日誌，
    * 讓管理員找得到；**回給瀏覽器的錯誤不帶路徑**——多人共用的主機不把目錄結構交給每一個打開那條 thread 的人。
    */
   it('日誌比這一版新：起不來，伺服器日誌有原始日誌的路徑，回給 client 的錯誤沒有', async () => {
@@ -583,7 +573,7 @@ describe('重開 server 之後接得回同一條 thread', () => {
     }).threadHistory('alpha');
     await stop(second);
     expect(page.kind).not.toBe('ok');
-    // client 拿到固定訊息，原因與路徑只在 serve 的日誌（#2225）。
+    // client 拿到固定訊息，原因與路徑只在 serve 的日誌。
     expect(JSON.stringify(page)).toContain('原因記在 serve 的日誌');
     expect(JSON.stringify(page)).not.toContain(log);
     expect(serverLines.some((line) => line.includes(log) && line.includes('alpha'))).toBe(true);
@@ -632,7 +622,7 @@ describe('重開 server 之後接得回同一條 thread', () => {
   });
 
   /**
-   * **第二道守衛也接在 serve 上**（[#504](https://github.com/DemianLi/nexus-agent/issues/504)）。
+   * **第二道守衛也接在 serve 上**。
    *
    * 這一條要單獨存在的理由：`cwd` 那一格在這裡**全程一樣**（`runServe` 沒給 `cwd`，兩台
    * server 都是這個行程的目錄），所以上面那條目錄守衛從頭到尾放行——紅起來的只可能是工作區
@@ -658,7 +648,7 @@ describe('重開 server 之後接得回同一條 thread', () => {
     const second = await start(root, ['--workspace', other], (line) => lines.push(line));
     await expect(driveTurn(second, 'alpha')).rejects.toThrow();
     expect(await readFile(log, 'utf8')).toBe(before);
-    // **碼要活著到瀏覽器那端，兩個根留在 serve 的日誌**（#2222）。只斷言「拋了」的話，有人把 `threadOrError` 的錯
+    // **碼要活著到瀏覽器那端，兩個根留在 serve 的日誌**。只斷言「拋了」的話，有人把 `threadOrError` 的錯
     // 包成一句通用的「thread 不可用」，這一條照樣綠。形狀同下面那條沙箱檢查：協定層回 `rejected`，不是拋。
     const refused = await (await serveClient(second)).slashRun('alpha', '/permission');
     expect(refused).toMatchObject({ kind: 'rejected', code: THREAD_ROOT_MISMATCH });
@@ -675,10 +665,9 @@ describe('重開 server 之後接得回同一條 thread', () => {
   });
 
   /**
-   * **`serve-run.ts` 把 header 記的工作區根轉交給路由那一行，唯一的觀察點**
-   * （[#519](https://github.com/DemianLi/nexus-agent/issues/519)）。`deliverable-files.test.ts`
+   * **`serve-run.ts` 把 header 記的工作區根轉交給路由那一行，唯一的觀察點**。`deliverable-files.test.ts`
    * 那一組全部自己手搭 `createAgent`、直接交那一格，所以拔掉 `serve-run.ts` 那三行它一條都不紅，
-   * 而真的 serve 上每一顆重播的交付都會 404——跟 `workspaceRoot` 當初量到的是同一個病。
+   * 而真的 serve 上每一顆重播的交付都會 404。
    *
    * **兩條臂只差 header 有沒有那一格**，其餘一個位元組都不動；兩條都是 404，分得開它們的只有
    * 訊息。順帶把「判準是那一格在不在，不是 `version >= 13`」釘在產品路徑上：第二臂跑完之後
@@ -715,8 +704,8 @@ describe('重開 server 之後接得回同一條 thread', () => {
     await stop(third);
 
     // **續接把 version 覆寫成今天這一版，那一格仍然不在。** 照版本號判的實作會在上一句放行，
-    // 然後拿這一次的 `--workspace` 去讀一個沒人驗證過的錨——靜默錯檔，剛好是 #504 存在的理由。
-    // 比磁碟上的版號：經接縫讀出來的 `header.version` 永遠是這一版（#1868）。
+    // 然後拿這一次的 `--workspace` 去讀一個沒人驗證過的錨——靜默錯檔。
+    // 比磁碟上的版號：經接縫讀出來的 `header.version` 永遠是這一版。
     const rewritten = await sessionHeaderOf(projectDirOf(root), 'alpha');
     expect(rewritten.storedFormatVersion).toBe(SESSION_LOG_FORMAT_VERSION);
     expect(rewritten.header).not.toHaveProperty('workspaceRoot');
@@ -747,7 +736,7 @@ describe('重開 server 之後接得回同一條 thread', () => {
   });
 
   /**
-   * 日誌裡的模式名認不得（[#699](https://github.com/DemianLi/nexus-agent/issues/699)）：讀回時
+   * 日誌裡的模式名認不得：讀回時
    * 不擋，接得回來，照日誌上的值起算。
    */
   it('最後一顆 `sandbox/mode` 被改成 bogus：接得回來，照日誌上的值起算', async () => {

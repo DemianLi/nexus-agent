@@ -1,14 +1,14 @@
 /**
- * **會話的檔名與讀 header 只有一份定義**（[#1857](https://github.com/DemianLi/nexus-agent/issues/1857) 驗收 A，#1594 拆刀 ①）。
+ * **會話的檔名與讀 header 只有一份定義**。
  *
  * 一份會話是 `<base>.header.json`＋`<base>.jsonl`＋`<base>.lock`。檔名只在 `@nexus/core` 的 `session-filename.ts`
- * 定義，讀一份會話只走 `jsonl-session-store.ts` 的 `readSessionEntry`。#1594 ② 換佈局時只動這兩處；別處自己拼檔名、自己解 header，換佈局那天就會靜靜讀錯。
+ * 定義，讀一份會話只走 `jsonl-session-store.ts` 的 `readSessionEntry`。換佈局時只動這兩處；別處自己拼檔名、自己解 header，換佈局那天就會靜靜讀錯。
  *
- * 擋三種寫法（非測試程式；測試的遷移是 ①b）：
+ * 擋三種寫法（非測試程式）：
  *
  * - 字串字面量或模板片段**以 `.jsonl` 結尾**，或**含 `header.json`**；regex 字面量裡出現這兩個字也算。
  * - 從 `jsonl-session-store` 匯入、轉出或解構 `parseHeader`／`sessionLogPathOf`，或以屬性存取它們。
- * - 整包轉出 `jsonl-session-store`（裸的 `export * from`，#1873）：轉手之後別處從轉手的模組拿 `parseHeader`，
+ * - 整包轉出 `jsonl-session-store`（裸的 `export * from`）：轉手之後別處從轉手的模組拿 `parseHeader`，
  *   上一條只看直接的匯入來源，看不到。具名轉出上一條已經擋了；不做跨檔解析。`export * as ns` 不算裸的：
  *   拿的人得寫 `ns.parseHeader`，屬性存取那條擋得到。
  *
@@ -51,9 +51,6 @@ interface Violation {
 
 /**
  * 找出一份原始碼裡自己碰會話檔名或 header 讀法的位置。
- *
- * @param file - 顯示在結果裡的路徑。
- * @param text - 原始碼。
  */
 export function findViolations(file: string, text: string): Violation[] {
   // 預篩：建語法樹是這條測試的成本。每一種違規都要有其中一串字，豁免記號本身也要驗理由。
@@ -149,8 +146,8 @@ export function findViolations(file: string, text: string): Violation[] {
 const SOURCE_ROOTS = ['harness/apps/harness/src', 'harness/packages', 'harness/scripts'] as const;
 
 /**
- * 原始碼：`.ts`／`.tsx`／`.mts`／`.cts`／`.js`／`.mjs`／`.cjs`，宣告檔與測試檔不算（測試不擴，#1868 裁決）。
- * `.fixture.ts`、`.smoke.ts` 是非測試，要掃。`.js` 也算（#1873）。
+ * 原始碼：`.ts`／`.tsx`／`.mts`／`.cts`／`.js`／`.mjs`／`.cjs`，宣告檔與測試檔不算（測試不擴）。
+ * `.fixture.ts`、`.smoke.ts` 是非測試，要掃。`.js` 也算。
  */
 export const isSource = (name: string): boolean =>
   /\.(tsx?|mts|cts|[cm]?js)$/u.test(name) &&

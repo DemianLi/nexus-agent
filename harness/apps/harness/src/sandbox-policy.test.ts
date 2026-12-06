@@ -1,15 +1,15 @@
 /**
- * 圍堵模式那一刀的驗收：**旗標決定得了它、模型知道自己在哪一格、沒有圍堵時不謊報**。
+ * 圍堵模式的驗收：**旗標決定得了它、模型知道自己在哪一格、沒有圍堵時不謊報**。
  *
  * 三條斷言的目標各不同，別把它們併成一條：
  *
  * 1. **正面**：掛了 `--workspace` 的**組裝**（不是手搭的 middleware）真的把那句話送進
  *    system prompt，而且那句話給的位址是檔案工具收得下的那一種（`/`），不是主機路徑。手搭一個 middleware 去驗它會加字串，驗到的是 `concat` 會不會動，
  *    不是「這條產品路徑上有沒有人講」。
- * 2. **負面**：沒有 `--workspace` 的組裝**一個字都不能講**。這一條守的是說謊——那種
- *    組裝底下整道 fence 不在路徑上，講「目前是 workspace-write」會讓模型以為根外被擋著。
- * 3. **逐次解析**：fence 讀的是來源不是快照。少了這一條，執行期切換那一刀落地那天
- *    模式會靜靜地停在建構當下那一格，而**拒絕訊息還會照樣印出新的那個名字**。
+ * 2. **負面**：沒有 `--workspace` 的組裝照樣講政策那一句，但**不能宣稱有誰在擋**。這一條守的是說謊——那種
+ *    組裝底下整道 fence 不在路徑上，講「改不動」「直接放行」會讓模型以為根外被擋著。
+ * 3. **逐次解析**：fence 讀的是來源不是快照。少了這一條，執行期切換模式後 fence
+ *    會靜靜地停在建構當下那一格，而**拒絕訊息還會照樣印出新的那個名字**。
  */
 
 import { readFile, realpath } from 'node:fs/promises';
@@ -34,7 +34,7 @@ const silent = { log: () => undefined, error: () => undefined };
  * 一輪 prompt 裡的 system 訊息。政策那句話併進的是 system prompt，不是對話。
  *
  * **`content` 不一定是字串。** 基座這條路上它是一串 content block，直接 `String()` 會得到
- * `[object Object]`——而那樣的話**每一條否定斷言都會綠**（第一版就是這樣）。所以這裡逐塊
+ * `[object Object]`——而那樣的話**每一條否定斷言都會綠**。所以這裡逐塊
  * 取 `text`，取不到就整塊 JSON 化，寧可多字也不要少字。
  */
 function systemPrompt(messages: readonly BaseMessage[]): string {
@@ -74,8 +74,8 @@ describe('模型知不知道自己在哪一格', () => {
     expect(prompt).toContain('Current file policy: workspace-write');
     // **指名是重點**：「在工作區之內」對模型不是一個位址。但指名要用工具收的那一種位址。
     expect(prompt).toContain('`/`, the workspace root');
-    // **翻面的絆索**：這一條原本斷言 prompt 裡**有**主機路徑，把缺陷寫成了規格。第 2 階段 live
-    // 量到用到檔案工具的 30 輪裡有 23 輪照著那個字串傳主機路徑，工具全都落空。macOS 的 tmpdir 還有一個
+    // prompt 裡不能有主機路徑：live 量到用到檔案工具的 30 輪裡有 23 輪照著那個字串傳主機路徑，
+    // 工具全都落空。macOS 的 tmpdir 還有一個
     // `/private` 前綴的別名，兩種寫法都不能出現。
     expect(prompt).not.toContain(root);
     expect(prompt).not.toContain(await realpath(root));
@@ -104,8 +104,7 @@ describe('模型知不知道自己在哪一格', () => {
   });
 
   it('沒有 --workspace 照樣講那一句政策，但不宣稱有誰在擋，也不長出 /sandbox', async () => {
-    // #669：以前這裡是「一個字都不講」——沒有圍堵就什麼都不貢獻。
-    // 現在改成：句子在，但句子裡沒有「改不動」「直接放行」這類把 fence 當前提的話。
+    // 沒有圍堵時句子在，但句子裡沒有「改不動」「直接放行」這類把 fence 當前提的話。
     const prompt = await promptOf({}, root);
 
     expect(prompt).toContain(sandboxPolicySentence('workspace-write', { contained: false }));

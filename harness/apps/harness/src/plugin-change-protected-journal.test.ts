@@ -1,7 +1,7 @@
 /**
- * 變更紀錄裡留著一筆舊的 `disable`，而那一列後來改成關不掉（[#1619](https://github.com/DemianLi/nexus-agent/issues/1619)）。
+ * 變更紀錄裡留著一筆舊的 `disable`，而那一列後來改成關不掉。
  *
- * `thread-capacity` 在 #1619 之前關得掉（文件寫「`disabled: true` 就是不限」），所以部署方可能已經用 `plugin disable thread-capacity`
+ * `thread-capacity` 在舊版關得掉（文件寫「`disabled: true` 就是不限」），所以部署方可能已經用 `plugin disable thread-capacity`
  * 關過它，那一筆在 `plugin-journal.jsonl` 裡。升級之後這一列在保護名單上：
  *
  * - serve 起不來是對的（清單不合格），但訊息要指到紀錄、給出 `plugin enable thread-capacity` 那一句修法，不叫人去改出貨檔；
@@ -41,7 +41,7 @@ afterEach(async () => {
 
 const FIX = '`plugin enable thread-capacity`';
 
-/** 一個 home，紀錄裡已經有一筆 #1619 之前寫得進去的 `disable thread-capacity`。 */
+/** 一個 home，紀錄裡已經有一筆舊版寫得進去的 `disable thread-capacity`。 */
 async function upgradedHome(): Promise<{ dir: string; env: NodeJS.ProcessEnv }> {
   const dir = temps.tempDir('nexus-protected-journal-', { mode: 0o700 });
   await appendRaw(dir, {

@@ -1,5 +1,5 @@
 /**
- * subagent 定義的註冊驗證（[#328](https://github.com/DemianLi/nexus-agent/issues/328) 第 3 項）：`model` 要在型錄裡、`reasoningEffort` 要是
+ * subagent 定義的註冊驗證：`model` 要在型錄裡、`reasoningEffort` 要是
  * 那顆模型宣告過而且今天實作的等級，認不得就在註冊的當下拋，並指名是誰註冊的。
  */
 

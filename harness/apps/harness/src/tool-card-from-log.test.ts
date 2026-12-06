@@ -1,5 +1,5 @@
 /**
- * **web 的工具卡從會話日誌開**——[#297](https://github.com/DemianLi/nexus-agent/issues/297) 的驗收。
+ * **web 的工具卡從會話日誌開**。
  *
  * 基座只在**工具本體被呼叫到**時發 `tools` frame。本體沒被呼叫到的那幾類——`handler` 之前就被擋的、
  * 基座找不到的工具、停在核准點按了停止——日誌上有一對 `tool/call`／`tool/result`，
@@ -244,7 +244,7 @@ describe('產品路徑：本體沒被呼叫到的呼叫，web 上有一張卡', 
   }, 20000);
 
   /**
-   * **[#328](https://github.com/DemianLi/nexus-agent/issues/328) 第 1 項翻回來**（#324 曾翻成不停）。前景子代理叫到要核准的工具會停在核准點：
+   * 前景子代理叫到要核准的工具會停在核准點：
    * `danger` 的本體沒被呼叫到，卡從子代理日誌的 `tool/call` 開、掛在那個子代理底下、執行中；人拒絕之後由它的 `tool/result` 收成失敗，
    * 紅字是人拒絕那句；root 的 `task` 照常完成。
    */
@@ -379,7 +379,7 @@ describe('送達的先後：判定比基座那顆 `tool-started` 先到', () => 
   });
 
   /**
-   * **日誌的錯誤碼跟著上線**（[#667](https://github.com/DemianLi/nexus-agent/issues/667)）：經 `#noteVerdict` 收的
+   * **日誌的錯誤碼跟著上線**：經 `#noteVerdict` 收的
    * 失敗結果，frame 帶 `tool/result.error.code`，折疊器放進 `ToolEntry.errorCode`。三種先後各一條。
    */
   it.each(['none', 'late', 'early'] as const)('碼跟著判定上線（基座 %s）', async (base) => {
@@ -396,7 +396,7 @@ describe('送達的先後：判定比基座那顆 `tool-started` 先到', () => 
   });
 
   /**
-   * **只差碼也要補發**（#667，同 #617 替 meta 補的那一格）：基座那顆已經轉發，`failed` 與文字都跟日誌一樣，
+   * **只差碼也要補發**：基座那顆已經轉發，`failed` 與文字都跟日誌一樣，
    * 少的只有碼。不補發的話碼永遠到不了畫面。
    */
   it('基座那顆先轉發、只差碼：補一顆帶碼的更正', async () => {
@@ -421,8 +421,7 @@ describe('送達的先後：判定比基座那顆 `tool-started` 先到', () => 
 });
 
 /**
- * 結果文字：成功那一側也交出來，而且**即時與重播是同一串**
- * （[#439](https://github.com/DemianLi/nexus-agent/issues/439)）。
+ * 結果文字：成功那一側也交出來，而且**即時與重播是同一串**。
  *
  * 抽字的規則兩條路共用（`tool-result-text.ts`）。各寫一份的話，同一張卡會「即時一個樣、
  * 重新整理另一個樣」——而且兩邊各自的測試都會綠。
@@ -502,8 +501,8 @@ describe('結果文字：即時與重播同一串（#439）', () => {
   it('基座那顆先到：補一顆更正把文字帶上，`output` 一路都不上線', async () => {
     const { frames } = await play('late');
     expect(toolEntries(frames)).toMatchObject([{ status: 'done', text: BODY }]);
-    // **序列化的 ToolMessage 不再出現在任何一顆 frame 上**：它是基座搬移過的預覽，
-    // 文字改由 `message` 交出來（#439）。
+    // **序列化的 ToolMessage 不出現在任何一顆 frame 上**：它是基座搬移過的預覽，
+    // 文字由 `message` 交出來。
     const payloads = frames
       .filter((next) => next.method === 'tools')
       .map((next) => next.params.data as Record<string, unknown>);
@@ -519,9 +518,9 @@ describe('結果文字：即時與重播同一串（#439）', () => {
   });
 
   /**
-   * **`tool-text` 那一列不再截結果文字**（[#736](https://github.com/DemianLi/nexus-agent/issues/736)）。
+   * **`tool-text` 那一列不截結果文字**。
    *
-   * 上限在模型面（外溢層，#719），日誌到畫面不截。所以給一個**離預設很遠的小值**（schema 的下限 128），兩條路照樣是日誌裡那則的原文——
+   * 上限在模型面（外溢層），日誌到畫面不截。所以給一個**離預設很遠的小值**（schema 的下限 128），兩條路照樣是日誌裡那則的原文——
    * 把傳輸截斷加回去的話，這裡會紅；不把值調小的話，2000 個位元組本來就在預設底下，加回去也綠。
    */
   it('`tool-text` 調到最小，即時與重播照樣是原文', async () => {
@@ -550,8 +549,7 @@ describe('結果文字：即時與重播同一串（#439）', () => {
 });
 
 /**
- * 給專屬卡的 `meta`：**即時與重播是同一份**（[#617](https://github.com/DemianLi/nexus-agent/issues/617)
- * 驗收 5、6）。
+ * 給專屬卡的 `meta`：**即時與重播是同一份**。
  *
  * 同上一組的理由：截的規則兩條路共用（`tool-result-text.ts` 的 `capToolResultMeta`），各寫一份的話
  * 同一張卡會「即時一個樣、重新整理另一個樣」。
@@ -770,10 +768,10 @@ describe('meta：即時與重播同一份（#617）', () => {
 });
 
 /**
- * **讀檔 meta 的兩倍上限，量在真的讀檔上**（[#630](https://github.com/DemianLi/nexus-agent/issues/630)）。
+ * **讀檔 meta 的兩倍上限，量在真的讀檔上**。
  *
- * meta 由真的組裝、真的基座 `read_file` 產生，一頁照 #602 是 2000 行、50 KiB，上限用 `tool-text` 的預設值。
- * 兩個檔的 meta 各落在一段：短行的大檔落在一倍與兩倍之間（#628 探針量到被丟掉的那種），tab 縮排的
+ * meta 由真的組裝、真的基座 `read_file` 產生，一頁是 2000 行、50 KiB，上限用 `tool-text` 的預設值。
+ * 兩個檔的 meta 各落在一段：短行的大檔落在一倍與兩倍之間（探針量到被丟掉的那種），tab 縮排的
  * 2000 行超過兩倍。每個檔都先斷言它真的落在那一段——少了這一句，檔的形狀一變，這組就不再問它要問的事。
  */
 describe('產品路徑：讀檔 meta 的上限是文字的兩倍（#630）', () => {
@@ -869,10 +867,10 @@ describe('產品路徑：讀檔 meta 的上限是文字的兩倍（#630）', () 
 });
 
 /**
- * **外溢層開著時，卡上就是日誌裡那則**（[#736](https://github.com/DemianLi/nexus-agent/issues/736)）。
+ * **外溢層開著時，卡上就是日誌裡那則**。
  *
  * 上限在模型面（外溢層把超過預算的結果換成頭尾預覽加帶路徑的通知，日誌記的就是換過的那則），
- * 日誌到畫面不再截第二次。組裝是真的 `createNexusAgent`＋外溢層＋主機暫存目錄，pump 的 `tool-text` 調到
+ * 日誌到畫面不截第二次。組裝是真的 `createNexusAgent`＋外溢層＋主機暫存目錄，pump 的 `tool-text` 調到
  * schema 的下限 128——**比預覽小得多**，所以傳輸截斷要是還在，即時與重播都會被它截，這兩條就紅。
  */
 describe('產品路徑：外溢層開著，卡上是日誌裡那則預覽，一字不差（#736）', () => {

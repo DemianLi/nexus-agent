@@ -1,5 +1,5 @@
 /**
- * 抽字的規則（[#439](https://github.com/DemianLi/nexus-agent/issues/439)）與 `capToolText` 的上限（壓縮摘要在用，#896）。
+ * 抽字的規則與 `capToolText` 的上限（壓縮摘要在用）。
  *
  * 產品路徑上這兩件事的效果在 `tool-card-from-log.test.ts`（即時與重播同一串）與
  * `conversation-history.test.ts`（重播那一側）驗；這一份釘的是規則本身。
@@ -20,7 +20,7 @@ import {
 
 /**
  * 這一組釘的是**規則**，不是那個數字，所以每一條都明著傳預設值
- * （[#538](https://github.com/DemianLi/nexus-agent/issues/538) 之後上限是參數）。
+ * （上限是參數）。
  * 「上限真的照傳進來的走」由本檔最後那一條驗。
  */
 const CAP = DEFAULT_TOOL_TEXT_MAX_BYTES;
@@ -120,7 +120,7 @@ describe('上限', () => {
   });
 
   /**
-   * **上限是傳進來的那個數，不是模組裡的某個常數**（#538）。
+   * **上限是傳進來的那個數，不是模組裡的某個常數**。
    *
    * 沒有這一條的話，整組測試用的都是預設值——「參數其實被忽略、一律用 50000」這個缺陷
    * 一條都不會紅。所以這裡挑一個**離預設很遠**的小值，量截斷確實照它走。
@@ -150,7 +150,7 @@ describe('上限', () => {
   });
 
   /**
-   * **抽字不截**（[#736](https://github.com/DemianLi/nexus-agent/issues/736)）：上限在模型面，日誌裡那則原樣上線。`capToolText` 只剩壓縮摘要在用（#896）。
+   * **抽字不截**：上限在模型面，日誌裡那則原樣上線。`capToolText` 只剩壓縮摘要在用。
    */
   it('抽字不套上限：比 `tool-text` 預設上限長的文字照樣一字不差', () => {
     const long = `${HALF}藍鯨${HALF}`;
@@ -161,7 +161,7 @@ describe('上限', () => {
 });
 
 /**
- * 讀檔 meta 的上限是文字上限的兩倍（[#630](https://github.com/DemianLi/nexus-agent/issues/630)）。
+ * 讀檔 meta 的上限是文字上限的兩倍。
  * 產品路徑上的效果（真的讀檔、即時與重播）在 `tool-card-from-log.test.ts`；這一組釘比較式的邊界。
  */
 describe('讀檔 meta 的上限', () => {
@@ -203,7 +203,7 @@ describe('讀檔 meta 的上限', () => {
 });
 
 /**
- * 陣列巢狀（#1526）。深度取 3000：CI（Node 22.23.3 Linux x64）上原生 `JSON.stringify` 對凍過的陣列約 2200 層就
+ * 陣列巢狀。深度取 3000：CI（Node 22.23.3 Linux x64）上原生 `JSON.stringify` 對凍過的陣列約 2200 層就
  * `RangeError`、沒凍過的約 4100 層，夾在中間才分得出「先拷再量」。
  */
 function nestedArray(depth: number): unknown {
@@ -215,7 +215,7 @@ function nestedArray(depth: number): unknown {
 describe('日誌裡凍過的深 meta（#1526）', () => {
   it('3000 層陣列巢狀：量得動、交出去的是沒凍過的副本，之後的原生 JSON.stringify 也序列化得了', () => {
     const meta = { deep: nestedArray(3_000) };
-    // 照正式路徑凍：從日誌拿，不自己 `Object.freeze`。經 seed 進來：寫入那一關有深度上限（#1661），3000 層只會出現在
+    // 照正式路徑凍：從日誌拿，不自己 `Object.freeze`。經 seed 進來：寫入那一關有深度上限，3000 層只會出現在
     // 上限之前寫下、續接回來的舊日誌裡。
     const event = new SessionLog('t', {
       seed: [

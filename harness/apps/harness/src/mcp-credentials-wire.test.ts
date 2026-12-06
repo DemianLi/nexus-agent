@@ -1,5 +1,5 @@
 /**
- * **MCP 設定以憑證名引用受管憑證檔**（[#1989](https://github.com/DemianLi/nexus-agent/issues/1989)）的接線：值從 harness 的憑證服務來，
+ * **MCP 設定以憑證名引用受管憑證檔**的接線：值從 harness 的憑證服務來，
  * 跟模型 key 同一條規則。plugin 那一側的機制（代入、prefix、失敗訊息）在 `harness/packages/nexus-plugin-mcp/src/credentials.test.ts`，池鍵在 `harness/packages/nexus-mcp-pool/src/pool.test.ts`。
  *
  * | 入口 | 量什麼 | 拿掉哪一處會紅 |
@@ -113,7 +113,7 @@ async function assembleAndRun(
     home,
     session.mcpPool === undefined ? {} : { mcpPool: session.mcpPool },
   );
-  // log 是產品預設，第一次 invoke 前要有日誌接著（#2814）。
+  // log 是產品預設，第一次 invoke 前要有日誌接著。
   const detach = built.attachSession(built.sessions);
   try {
     await built.agent.invoke(toAgentInvocation('看一下'), {

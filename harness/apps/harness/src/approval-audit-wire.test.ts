@@ -1,5 +1,5 @@
 /**
- * **核准的問與答落成日誌**——[#1029](https://github.com/DemianLi/nexus-agent/issues/1029) 的驗收。
+ * **核准的問與答落成日誌**。
  *
  * 真的 `createNexusAgent`＋`createWireHandler`＋JSONL 落盤，掛 `@nexus/plugin-trajectory`，核准閘門是產品路徑的
  * `approvals.gate`。量四件事：
@@ -135,7 +135,7 @@ async function open(
   turns: readonly ScriptedTurn[],
   options: {
     readonly approvalsEnabled?: boolean;
-    /** root 的核准政策來源（#437）；省略＝預設 `ask`。 */
+    /** root 的核准政策來源；省略＝預設 `ask`。 */
     readonly policy?: () => 'ask' | 'never';
     readonly plugins?: readonly PluginEntry[];
   } = {},
@@ -220,7 +220,7 @@ const trajectoryOf = (state: ConversationState): TrajectoryView | undefined =>
   state.projections[TRAJECTORY_PROJECTION]?.view as TrajectoryView | undefined;
 
 /**
- * 軌跡裡中斷的決策列，**按需拉**的（#1083）：推送的投影只留最新一個實體輪，答完核准之後中斷那一輪早已退成摘要，
+ * 軌跡裡中斷的決策列，**按需拉**的：推送的投影只留最新一個實體輪，答完核准之後中斷那一輪早已退成摘要，
  * 結局只在拉到的細節裡（整個邏輯輪，含 resume 輪）。錨點用第一個 `turn/start` 的位置。
  */
 async function pulledInterruptRows(
@@ -279,7 +279,7 @@ describe('人那條路：asked 在中斷的那一刻、decided 在回答的那�
       reason: `${GATED} 要人看過`,
     });
     expect(decided?.data).toEqual({ id: interruptId, outcome: 'allowed-once' });
-    // 兩顆都標可略過（純審計，不升格式版本，#507）。
+    // 兩顆都標可略過（純審計，不升格式版本）。
     expect(asked?.ignorable).toBe(true);
     expect(decided?.ignorable).toBe(true);
     // 順序：raised → asked → turn/end（停在核准點）→ 下一輪 turn/start(resume) → decided。
@@ -721,7 +721,7 @@ describe('CLI 那條產品路徑', () => {
     const decided = events.find((event) => event.type === 'approval/decided');
     expect(asked?.data).toMatchObject({ toolName: 'echo', callId: 'cli-echo' });
     expect(decided?.data).toEqual({ id: (asked?.data as { id: string }).id, outcome: 'rejected' });
-    // 入口沒有人在（`approvals.enabled: false`）與核准政策是兩件事（#437）：這條路上政策仍是起始的 `ask`，被擋的原因在管道。
+    // 入口沒有人在（`approvals.enabled: false`）與核准政策是兩件事：這條路上政策仍是起始的 `ask`，被擋的原因在管道。
     expect(
       events.filter((event) => event.type === 'approval/policy').map((event) => event.data),
     ).toEqual([{ policy: 'ask' }]);

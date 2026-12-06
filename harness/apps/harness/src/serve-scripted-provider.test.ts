@@ -1,14 +1,13 @@
 /**
- * **在真的 serve 上，用 patch 換掉模型提供者，跑一條自訂的工具回合**——[#670](https://github.com/DemianLi/nexus-agent/issues/670)
- * 的產品路徑驗收。
+ * **在真的 serve 上，用 patch 換掉模型提供者，跑一條自訂的工具回合**
  *
  * 做法：一份 patch
  * `insert` 一列腳本提供者（`#settings/scripted-model`，腳本是它的 config）、再把 `agent-default-model` 指過去。整條路是
  * 真的——`runServe` 讀 patch、每條 thread 的 `createCliAgent` 解析選擇列、真的 `present` 工具、真的 wire handler——
  * 唯一換掉的是模型。
  *
- * 這一條同時補上一個以前沒有觀察點的接線：`serve-run.ts` 把 `deliverableLimits` 交給 handler。`CLI_SCRIPT` 一次都不呼叫
- * `present`，所以拔掉那一行全樹照樣綠（`deliverable-files.test.ts` 的 #536 註解量過）；現在腳本模型叫一次 `present`，
+ * 這一條也是 `serve-run.ts` 把 `deliverableLimits` 交給 handler 那條接線的觀察點：`CLI_SCRIPT` 一次都不呼叫
+ * `present`，量不到它；這裡腳本模型叫一次 `present`，
  * 上限調小的那一組讀不動，對照組（預設上限）讀得到。
  *
  * 突變（量過）：`serve-run.ts` 刪掉 `deliverableLimits,` → 「上限調小」那一條紅（讀到了，沒被拒）。
@@ -69,7 +68,7 @@ ${deliverableFilesPatch}`,
     argv: ['--port', '0', '--workspace', dir, '--patch', patch],
     log: () => undefined,
     env: {},
-    // 量的是交付檔的上限，不是私有根：可寫根固定成 `--workspace`（接縫，#1775 之前的形狀）。
+    // 量的是交付檔的上限，不是私有根：可寫根固定成 `--workspace`（接縫）。
     workspaceRootOf: () => dir,
   })) as RunningServe;
   const client = await serveClient(running);

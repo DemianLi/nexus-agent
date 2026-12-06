@@ -1,5 +1,5 @@
 /**
- * 祖先被刪之後，分叉的子孫還讀得到繼承來的外溢檔（[#2957](https://github.com/DemianLi/nexus-agent/issues/2957)）：
+ * 祖先被刪之後，分叉的子孫還讀得到繼承來的外溢檔：
  * 真 `runServe`、真落盤、腳本模型，外溢檔的生產者是真的跨會話引用（`session-reference.ts`）。
  *
  * 鏈是 beta ← child ← grandchild，外溢檔寫在 beta 的暫存目錄。刪除不搬暫存目錄，只搬日誌，所以：

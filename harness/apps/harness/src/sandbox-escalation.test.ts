@@ -1,5 +1,5 @@
 /**
- * **手搭組裝（#670）**：這一檔大半的案例走產品組裝（`assembleProduct`：`createCliAgent` ＋ 出貨清單 ＋ 清單上的腳本提供者），
+ * **手搭組裝**：這一檔大半的案例走產品組裝（`assembleProduct`：`createCliAgent` ＋ 出貨清單 ＋ 清單上的腳本提供者），
  * 留在手搭那一份（`assemble`）的有四類，產品組裝組不出來：
  *
  * 1. `checkpointer: false`——`createCliAgent` 一律給 `MemorySaver`。
@@ -8,12 +8,9 @@
  * 4. 要讀控制器內部（`peekGrant()`／`current`／`lastDenial`）或直接對 backend 驗 fence 的案例——產品的控制器建在
  *    組裝點裡，測試拿不到。
  *
- * 升級的驗收：[#238](https://github.com/DemianLi/nexus-agent/issues/238) 第 2 項的四條，
- * 外加卡上釘在最前面的那個前提。
- *
  * ## 前提先釘死
  *
- * 第 0 項定案是 `workspace-write` ＋ 有人可問，**根內寫入直接放行**；升級最多到 `workspace-write`（#1827 D23），
+ * 預設是 `workspace-write` ＋ 有人可問，**根內寫入直接放行**；升級最多到 `workspace-write`，
  * 所以升級這條路只有切到 `read-only` 才走得到——`workspace-write` 之下寫到可寫根外是直接拒絕。每一條會發 grant 的驗收都**先斷言那次呼叫真的被
  * fence 擋下來**（拒絕訊息，不是「有跑」），再驗升級。少了這一步，一份測試可以從頭到尾沒碰到
  * 升級而全綠。
@@ -165,7 +162,7 @@ describe('升級', () => {
       approvalsEnabled?: boolean;
       channel?: false;
       permissive?: boolean;
-      /** 核准政策控制器的起始值（#437）；省略就不提供這個服務（手搭的組裝，當作 `ask`）。 */
+      /** 核准政策控制器的起始值；省略就不提供這個服務（手搭的組裝，當作 `ask`）。 */
       approvalPolicy?: ApprovalPolicyValue;
     } = {},
   ) {
@@ -222,7 +219,7 @@ describe('升級', () => {
   }
 
   /**
-   * **產品組裝**（#670）：`createCliAgent` ＋ 出貨清單，`--workspace`、`--sandbox` 給模式，模型換成清單上的腳本提供者。
+   * **產品組裝**：`createCliAgent` ＋ 出貨清單，`--workspace`、`--sandbox` 給模式，模型換成清單上的腳本提供者。
    * 給**只經過 agent、不碰控制器內部**的案例：`createCliAgent` 不把控制器交出來，測試拿不到，要讀 `peekGrant()`／`current`／
    * `lastDenial` 的案例留在上面手搭的那一份（見檔頭）。
    */
@@ -342,12 +339,12 @@ describe('升級', () => {
     });
 
     /**
-     * **enum 外的值走不到本體**（#700）：`read-only`、`danger-full-access` 都不在 schema 的封閉詞彙裡，在 schema 那一關就被擋。
+     * **enum 外的值走不到本體**：`read-only`、`danger-full-access` 都不在 schema 的封閉詞彙裡，在 schema 那一關就被擋。
      * 斷言的是結局，不抄基座的措辭。
      */
     it.each([
       ['read-only', 'read-only'],
-      // 升級最多到 workspace-write（#1827 D23）：全開不在詞彙裡，哪一格要都一樣。
+      // 升級最多到 workspace-write：全開不在詞彙裡，哪一格要都一樣。
       ['read-only', 'danger-full-access'],
       ['workspace-write', 'danger-full-access'],
     ] as const)(
@@ -432,7 +429,7 @@ describe('升級', () => {
   });
 
   /**
-   * [#700](https://github.com/DemianLi/nexus-agent/issues/700)：**問人放在工具本體裡**。以前「有人看過」只靠一顆只認這個名字的閘門，排在它前面的一顆寬鬆閘門
+   * **問人放在工具本體裡**：「有人看過」若只靠一顆只認這個名字的閘門，排在它前面的一顆寬鬆閘門
    * 不呼叫 `next()` 就把它整個短路掉——工具回「核准了」，畫面上一張卡都沒有。
    */
   describe('核准在工具本體裡，閘門怎麼排都跳不過', () => {
@@ -613,7 +610,7 @@ describe('升級', () => {
         });
         const [denied, refused] = toolTexts(result);
         expect(denied).toContain('落在可寫根之外');
-        // 沒有格子升得到（#1827 D23）：不叫模型去呼叫一顆必定回拒絕的工具。
+        // 沒有格子升得到：不叫模型去呼叫一顆必定回拒絕的工具。
         expect(denied).not.toContain(SANDBOX_ESCALATION_TOOL_NAME);
         expect(refused).toMatch(/^Error: /);
         expect(refused).toContain('sandbox_permissions');
@@ -626,7 +623,7 @@ describe('升級', () => {
   });
 
   /**
-   * [#254](https://github.com/DemianLi/nexus-agent/issues/254)：grant 綁住被擋下的那一次。
+   * grant 綁住被擋下的那一次。
    * 每一條都是「對不上的被擋」配「原樣的過得去」——只驗前一半的話，一個永遠不認領的實作也綠。
    */
   describe('一次核准只蓋被擋下的那一次操作', () => {
@@ -937,7 +934,7 @@ describe('升級', () => {
         await noChannel.dispose();
       }
 
-      // **組裝點沒提供核准管道**：fail-closed，不退到「有人在」（#700）。退到「有人在」的話，這裡會
+      // **組裝點沒提供核准管道**：fail-closed，不退到「有人在」。退到「有人在」的話，這裡會
       // 掛出一張核准卡——下面那兩條斷言就是在擋它。
       const noService = await assemble('read-only', [request, { content: '好。' }], {
         channel: false,

@@ -1,21 +1,19 @@
 /**
- * `permissions` 擴充點的**行為**驗收（[#34](https://github.com/DemianLi/nexus-agent/issues/34)
- * 的「主路徑驗收」後半）。
+ * `permissions` 擴充點的**行為**驗收。
  *
- * Phase 1 只驗到物件形狀——fold 產出的 `permissions` 陣列長得對。**形狀對而行為錯正是這個
+ * 只驗物件形狀（fold 產出的 `permissions` 陣列長得對）不夠。**形狀對而行為錯正是這個
  * 擴充點最容易出的錯**，因為基座是**無規則命中即 allow**：一條沒被套用的規則與一條不存在的
  * 規則，在物件層面分不出來，在行為層面差別是全開。
  *
- * 兩件事在這裡第一次有行為證據：
+ * 兩件事在這裡有行為證據：
  *
  * 1. **deny 規則擋得住 `.env` 類路徑**，而且是在**真的磁碟**上（`StateBackend` 的「檔案」
  *    只是 state 裡的一個 map，擋住它證明不了什麼）。
- * 2. **subagent 裡執行的操作同樣被擋**——[#28](https://github.com/DemianLi/nexus-agent/issues/28)
- *    決議 4「全域 deny 主動併進每個 subagent」的行為證據。
+ * 2. **subagent 裡執行的操作同樣被擋**——「全域 deny 主動併進每個 subagent」的行為證據。
  *
- * 第 2 點要補一句決議當時沒說的：**整組替換只發生在 subagent 自帶了 `permissions` 的時候**。
+ * 第 2 點要補一句：**整組替換只發生在 subagent 自帶了 `permissions` 的時候**。
  * 基座解析的是 `input.permissions ?? permissions`（`createDeepAgent` 內，1.13.1 實測），所以
- * 什麼都沒帶的 subagent 本來就會沿用 root 那份，fold 併不併都一樣。決議 4 真正在防的是
+ * 什麼都沒帶的 subagent 本來就會沿用 root 那份，fold 併不併都一樣。全域 deny 併入真正在防的是
  * **自帶設定**的那一種——`??` 的左邊一有值，root 那份就整組不見了。這組測試因此刻意用一個
  * 自帶規則的 subagent；用一個什麼都沒帶的去測，等於什麼都沒測到。
  *
@@ -32,7 +30,7 @@
  * `deny(['/conversation_history*', ...])`，經 `write_file` 換來 `permission denied`、磁碟零檔案；
  * 經 offload 則照樣落檔。
  *
- * 讀的策略歸 permissions（fence 對讀只擋經符號連結落到根外的路徑，#1982），寫則相反：
+ * 讀的策略歸 permissions（fence 對讀只擋經符號連結落到根外的路徑），寫則相反：
  * **寫不經過 permissions，寫的圍堵歸 fence**。兩層各守一半，而 offload 落在 permissions 守不到的那半。
  *
  * 對使用者的意思很直接：**想把某個路徑擋在寫入之外，deny 規則只擋得住模型主動去寫的那條路**。
@@ -41,12 +39,12 @@
  *
  * ## 「先讀後改」策略排在 permissions 前面，而那有代價
  *
- * [#154](https://github.com/DemianLi/nexus-agent/issues/154) 之後，覆蓋一個既有檔要先讀過它。
+ * 覆蓋一個既有檔要先讀過它。
  * `checkPermission` 住在**工具本體裡**，而策略是 `wrapToolCall`——所以**策略先講話**。
  * 對一條 deny 掉的路徑，模型第一次拿到的是「先讀一次再重試」，而 `registry.permissions.deny`
  * 產生的規則同時擋讀與寫（`fold.ts` 的 `foldPermissions`），所以那句話它**做不到**。
  *
- * **安全結果沒有變**：兩層都不放行，磁碟一個字都沒動。變的是第一則訊息的措辭，代價是
+ * **安全結果**：兩層都不放行，磁碟一個字都沒動。差在第一則訊息的措辭，代價是
  * 一輪往返加一句幫不上忙的話。
  *
  * **還有一件要說出來的**：策略取版本 token 是**直接叫 backend 的 `readRaw`**，所以它讀
@@ -259,7 +257,7 @@ describe('全域 deny 併進 subagent', () => {
 });
 
 /**
- * 經符號連結解開之後的位置也要過規則（[#2260](https://github.com/DemianLi/nexus-agent/issues/2260)）：基座比的是模型給的路徑，
+ * 經符號連結解開之後的位置也要過規則：基座比的是模型給的路徑，
  * 根內一條連結指到被擋的檔就繞得過去。這一組驗組裝：`createNexusAgent` fold 完把規則交給工作區與共用區的 backend。
  * 拿掉 `agent-factory.ts` 交規則的那幾行，這裡的讀寫會穿過連結。
  */

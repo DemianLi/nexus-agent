@@ -1,5 +1,5 @@
 /**
- * 串流完成檢查（[#1538](https://github.com/DemianLi/nexus-agent/issues/1538)）：沒收到結束原因就斷的串流算 `TRANSPORT` 整次重打，
+ * 串流完成檢查：沒收到結束原因就斷的串流算 `TRANSPORT` 整次重打，
  * 陌生的 `finish_reason` 算失敗、不重打。
  *
  * 沿用 `live-model-retry-events.test.ts` 的 loopback 假端點（零憑證、零外部連線），把**真的 `createLiveModel`**（它組出來的實際 fetch 疊，
@@ -434,8 +434,8 @@ describe('withStreamCompletionCheck 單獨：不改位元組、非 SSE 與非 2x
 });
 
 /**
- * 閒置逾時與完成檢查疊在一起之後的計時粒度（#1538 審查）：`withStreamIdleTimeout` 在完成檢查**外面**，只看得到完成檢查放行的位元組。
- * 完成檢查只交完整的 SSE 事件，所以計時是**事件級**，不再是位元組級：
+ * 閒置逾時與完成檢查疊在一起之後的計時粒度：`withStreamIdleTimeout` 在完成檢查**外面**，只看得到完成檢查放行的位元組。
+ * 完成檢查只交完整的 SSE 事件，所以計時是**事件級**，不是位元組級：
  *
  * - 只有註解行的 keep-alive 事件（`: ping`）是完整事件，照樣放行、照樣重新計時——供應商只送 keep-alive 不送內容時這一層還是擋不到。
  * - 一個事件寫到一半、一個位元組一個位元組滴的，不算進度：事件收尾之前什麼都不交，閒置逾時照走。

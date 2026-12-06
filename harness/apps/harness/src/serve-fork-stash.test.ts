@@ -1,5 +1,5 @@
 /**
- * 產品路徑上分叉的子 thread 讀繼承來的外溢檔（[#1580](https://github.com/DemianLi/nexus-agent/issues/1580) 驗收 7、Q1 (a)）：
+ * 產品路徑上分叉的子 thread 讀繼承來的外溢檔：
  * 真 `runServe`、真落盤、腳本模型，外溢檔的生產者是真的跨會話引用（`session-reference.ts`）。
  *
  * - 子 thread 重啟後續接，`read_file` 照繼承前綴裡的定位讀得到來源目錄裡的原文；自己的目錄沒有多出一份。
@@ -59,7 +59,7 @@ describe('分叉的子 thread 讀繼承來的外溢檔（驗收 7）', () => {
       join(stashRoot, stashSessionDirName(`${directory}\0${threadId}`));
     const replies: readonly ScriptedTurn[] = [{ content: '回一' }, { content: '回二' }];
 
-    // alpha 長到塞不進引用預算，又在人話的上限之內（native 下過了就拒收，#2415）；beta 引用它，截掉的全文由真的引用流程存進 beta 的暫存目錄。
+    // alpha 長到塞不進引用預算，又在人話的上限之內（native 下過了就拒收）；beta 引用它，截掉的全文由真的引用流程存進 beta 的暫存目錄。
     const middle = 'MIDDLE-OF-THE-REFERENCED-SESSION'.padEnd(64, '-');
     const first = await start(replies, root);
     await say(

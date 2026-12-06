@@ -1,5 +1,5 @@
 /**
- * `log-derived-history.test.ts` 那一套場景與斷言，以 `history-source=log` 跑（[#2355](https://github.com/DemianLi/nexus-agent/issues/2355)）：
+ * `log-derived-history.test.ts` 那一套場景與斷言，以 `history-source=log` 跑：
  * 送出去的是日誌推出來的那一串。切換點見夾具的 `HISTORY_SOURCE_UNDER_TEST`。
  *
  * 環境變數要在夾具載入之前設好，所以用動態 import。

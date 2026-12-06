@@ -1,5 +1,5 @@
 /**
- * 憑證服務與受管檔（[#730](https://github.com/DemianLi/nexus-agent/issues/730) 的 B 段）。
+ * 憑證服務與受管檔。
  *
  * 全部用暫存資料夾與自己的 `target`／快照，**不碰 `process.env`、不碰真的 home**。
  */
@@ -75,7 +75,7 @@ describe('parseCredentialsDocument', () => {
     expect(parseCredentialsDocument(file, 'version: 1\nrefs:\n').refs.size).toBe(0);
   });
 
-  /** 整份只有註解（`toJS()` 是 `null`）與空 mapping 都是空的倉庫，不要求 `version`（#1507）。 */
+  /** 整份只有註解（`toJS()` 是 `null`）與空 mapping 都是空的倉庫，不要求 `version`。 */
   it.each([
     ['只有註解', '# 只有註解\n'],
     ['註解加空白行', '# 把唯一一把 key 註解掉了\n# NVIDIA_API_KEY: x\n\n   \n'],

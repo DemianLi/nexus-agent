@@ -1,5 +1,5 @@
 /**
- * **每會話模型選擇走完產品路徑**——[#723](https://github.com/DemianLi/nexus-agent/issues/723) 的驗收。機制本身的規則在
+ * **每會話模型選擇走完產品路徑**。機制本身的規則在
  * `harness/packages/nexus-core/src/model-selection.test.ts`。
  *
  * 組裝走 `createCliAgent({ live: true })` 與出貨清單，模型是真的 `ChatOpenAI`，對手方是本機的假 Chat Completions 端點，

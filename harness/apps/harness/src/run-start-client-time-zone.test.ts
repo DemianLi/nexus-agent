@@ -1,5 +1,5 @@
 /**
- * **`run.start` 的 `client_time_zone`：瀏覽器時區記在人話的來源上**——[#1629](https://github.com/DemianLi/nexus-agent/issues/1629)。
+ * **`run.start` 的 `client_time_zone`：瀏覽器時區記在人話的來源上**。
  *
  * 伺服器驗過、正規化，
  * 記在使用者訊息的來源上，不進 thread 設定（那樣會是整條 thread 共用的一個值，同一條 thread 換了時區就說謊）。
@@ -267,7 +267,7 @@ describe('pump：三個位置與舊日誌', () => {
   });
 });
 
-// #1779：升 Node 之前排著、還沒開跑的項目（排隊中的 `next-turn`、插話的 `next-step`）也帶著日誌上記的時區名。
+// 升 Node 之前排著、還沒開跑的項目（排隊中的 `next-turn`、插話的 `next-step`）也帶著日誌上記的時區名。
 // 開那一輪（或領走）時 `pumpInputOf`／`userMessageSourceOf` 把它**原樣**抄進 `turn/start`／`user/message`，不重新正規化；
 // 那個名字在新 Node 上若不是正規名，讀的時候（`foldTimeContext`）就拋 `must be canonical`。`docs/operations.md`「升 Node 之前」
 // 寫的處理方式（升之前佇列也要清空）依據的就是這個行為；這裡把它釘住，不改行為。

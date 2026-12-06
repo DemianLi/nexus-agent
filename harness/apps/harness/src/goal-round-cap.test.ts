@@ -1,11 +1,11 @@
 /**
- * 目標續行的操作者上限（[#1623](https://github.com/DemianLi/nexus-agent/issues/1623)），**走產品路徑**：serve 用真的 pump 與 wire，
+ * 目標續行的操作者上限，**走產品路徑**：serve 用真的 pump 與 wire，
  * CLI 用 `runCli`，上限都從 `cordis.yml` 的 `goal-round-cap` 那一列來（patch 改它）。決定函式本身在 `goal-driver.test.ts`；這一份量的是
- * 接線——拿掉 pump 交上限的那一個參數、或 serve 不讀那一列，這裡要紅，那邊不會（#1427 的教訓）。
+ * 接線——拿掉 pump 交上限的那一個參數、或 serve 不讀那一列，這裡要紅，那邊不會。
  *
  * 模型是腳本：先由模型建目標（`create_goal`），之後每個續行輪只回一句話、不完成目標。**零憑證、零外部連線**。
- * 模型調高自己的上限（驗收 4）在 `goal-driver-pump.test.ts`：產品路徑上目標 id 是隨機的，腳本寫不出 `update_goal` 要的 ref，
- * 那一份的 goal 夾具把 id 固定成 `goal-1`。寫壞那一列起不來（驗收 8）在 `startup-audit.test.ts`。
+ * 模型調高自己的上限在 `goal-driver-pump.test.ts`：產品路徑上目標 id 是隨機的，腳本寫不出 `update_goal` 要的 ref，
+ * 那一份的 goal 夾具把 id 固定成 `goal-1`。寫壞那一列起不來在 `startup-audit.test.ts`。
  */
 
 import { writeFile } from 'node:fs/promises';
@@ -114,7 +114,7 @@ async function untilBlocked(
 
 describe('serve：goal-round-cap 那一列夾住續行', () => {
   /**
-   * 驗收 1；拿掉 `thread-pump.ts` 交上限的那一個參數（驗收 2），這一條要紅：會跑滿目標自己的 5 輪、記 round-limit。
+   * 拿掉 `thread-pump.ts` 交上限的那一個參數，這一條要紅：會跑滿目標自己的 5 輪、記 round-limit。
    * 啟動那一行講的是這一次實際的上限：serve 沒把那一列交給揭露那一行的話，這裡要紅。
    */
   it('上限 2：跑完第 2 輪續行就不再排，目標記 round-cap，訊息指名那一列；啟動那一行寫 2 輪', async () => {
@@ -131,7 +131,7 @@ describe('serve：goal-round-cap 那一列夾住續行', () => {
     expect(lines.join('\n')).toContain('給的 2 輪');
   });
 
-  /** 驗收 5：`round-cap` 之後人恢復目標，重新起算，再跑滿 2 輪才又擋。比累計的話恢復之後馬上又擋，一輪都不跑。 */
+  /** `round-cap` 之後人恢復目標，重新起算，再跑滿 2 輪才又擋。比累計的話恢復之後馬上又擋，一輪都不跑。 */
   it('round-cap 之後人恢復，重新起算再跑 2 輪', async () => {
     const client = await untilBlocked('cap-resume', script(5), capRow(2));
     expect(await goalText(client, 'cap-resume')).toContain('輪次：2/5');
@@ -152,7 +152,7 @@ describe('serve：goal-round-cap 那一列夾住續行', () => {
   });
 
   /**
-   * 驗收 7：那一列關掉就只剩目標自己那條，跟沒有這一列一樣；啟動那一行講明操作者那條關著。目標自己給 21，比出廠的 20 大——
+   * 那一列關掉就只剩目標自己那條，跟沒有這一列一樣；啟動那一行講明操作者那條關著。目標自己給 21，比出廠的 20 大——
    * 讀那一列時沒先問掛沒掛，關掉的列會被讀成 schema 預設 20，這裡就在 20 輪記 round-cap。
    */
   it(
@@ -221,7 +221,7 @@ describe('CLI：--max-goal-rounds 贏過那一列，那一列贏過不設', () =
     LONG_TIMEOUT_MS,
   );
 
-  /** Q-A4 (a)：那一列出廠就有值，CLI 預設不開續行；不帶 `--goal-driver` 照常啟動、不報錯，也一輪都不排。 */
+  /** 那一列出廠就有值，CLI 預設不開續行；不帶 `--goal-driver` 照常啟動、不報錯，也一輪都不排。 */
   it('沒帶 --goal-driver：照常啟動、不報錯，一輪都不排', async () => {
     const { rounds, said } = await cli([], script(5), capRow(2));
     expect(rounds).toBe(0);

@@ -1,5 +1,5 @@
 /**
- * 執行期切換那一刀的驗收：**切得動、兩個消費者一起動、切了留得下痕跡、切不到的那些會說**。
+ * 執行期切換的驗收：**切得動、兩個消費者一起動、切了留得下痕跡、切不到的那些會說**。
  *
  * 這一份與 `sandbox-policy.test.ts` 分工：那一份驗「模式決定得了提示句」，這一份驗
  * 「**人**改得動模式」。
@@ -50,8 +50,8 @@ describe('一次切換搬得動兩個消費者', () => {
   });
 
   it('`/permission read-only` 之後 `write_file` 被擋，而且下一輪的提示句也換成 read-only', async () => {
-    // **產品組裝**（#670）：控制器、backend、沙箱 plugin 都是 `createCliAgent` 建的，切換走產品掛上去的 `/permission` 命令，
-    // 不再自己握一顆控制器——「兩個消費者讀的是同一顆」要在產品組裝上成立才算數。
+    // **產品組裝**：控制器、backend、沙箱 plugin 都是 `createCliAgent` 建的，切換走產品掛上去的 `/permission` 命令，
+    // 「兩個消費者讀的是同一顆」要在產品組裝上成立才算數。
     const turns = [
       {
         content: '',
@@ -120,7 +120,7 @@ describe('組裝起來之後', () => {
     const detach = attachSession(sessions);
     try {
       expect(commands.find(PERMISSION_COMMAND_NAME)).toBeDefined();
-      // `/sandbox` 在 #437 拿掉了：切換的唯一入口是 `/permission`。
+      // 沒有 `/sandbox`：切換的唯一入口是 `/permission`。
       expect(commands.find('sandbox')).toBeUndefined();
       expect(
         sessionLog.events

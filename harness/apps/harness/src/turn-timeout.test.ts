@@ -1,9 +1,9 @@
 /**
- * 一輪的時鐘（[#1624](https://github.com/DemianLi/nexus-agent/issues/1624)）的驗收，**走真的 pump**（搭法同 `turn-cancel.test.ts`）：到點照停止鍵的路
+ * 一輪的時鐘的驗收，**走真的 pump**（搭法同 `turn-cancel.test.ts`）：到點照停止鍵的路
  * 中止，`turn/end` 帶 `{ kind: 'aborted', cause: { kind: 'hook', reason: 'turn-timeout' } }`，下行的收尾 frame 帶同一個原因。
  *
  * 計時器多半用可注入的手動版（{@link ManualTimers}）：測試決定哪一刻到點，不靠負載下的毫秒間距；「拿掉清計時器的那一行要紅」靠
- * 數還掛著幾顆（到點時 pump 會先比對這一輪還是不是當下那一輪，漏清的計時器在行為上碰不到下一輪）。驗收 1 與「停在核准點不算時間」
+ * 數還掛著幾顆（到點時 pump 會先比對這一輪還是不是當下那一輪，漏清的計時器在行為上碰不到下一輪）。「模型一直要工具」與「停在核准點不算時間」
  * 用真的時間，serve 那兩條用出廠的真計時器。
  *
  * **零憑證、零外部連線**：模型是 `ScriptedChatModel`；退避那一條的對手方是本機的假 SSE 端點，金鑰是假的。
@@ -226,7 +226,7 @@ async function heldToolTurn(clock: TurnClock | undefined) {
 }
 
 describe('root 那一輪到點（真 pump）', () => {
-  /** 驗收 1；接線紅燈（驗收 11）：拿掉 `#runOnce` 起計時器的那一行，這一條要紅（沒有到點，劇本跑到遞迴上限）。 */
+  /** 接線紅燈：拿掉 `#runOnce` 起計時器的那一行，這一條要紅（沒有到點，劇本跑到遞迴上限）。 */
   it('模型一直要工具：到點收成 aborted/hook，之後沒有新的模型請求，沒有 turn/failed；下行帶同一個原因', async () => {
     // 真的時間：300 毫秒到點。到點的那一刻記下模型被叫了幾次。
     let promptsAtExpiry: number | undefined;
@@ -395,8 +395,8 @@ describe('root 那一輪到點（真 pump）', () => {
   });
 
   /**
-   * 驗收 10（關掉這一列行為與今天相同）與 #637 的 Q2：停止、送出、再停止，排著的那一句停住。**沒給時鐘**——這是停止鍵自己的行為，
-   * 不能因為停止改走 `#abortRun` 而變（#1831 審查 B1：第二次停止落在已經中止的那一輪上，`#abortRun` 直接回去，請求沒設回來）。
+   * 停止、送出、再停止，排著的那一句停住。**沒給時鐘**——這是停止鍵自己的行為，關掉時鐘時也一樣，
+   * 不能因為停止走 `#abortRun` 而變（第二次停止落在已經中止的那一輪上，`#abortRun` 直接回去，請求沒設回來）。
    */
   it('停止、送出、再停止（那一輪還在等工具落定）：排著的那一句停住；沒給時鐘也一樣', async () => {
     const { run, probe, release } = await heldToolTurn(undefined);
@@ -445,7 +445,7 @@ describe('root 那一輪到點（真 pump）', () => {
 
   /**
    * 最後一次模型呼叫剛回來、圖還沒收尾就到點：後面沒有下一次模型呼叫可以擋，串流照常抽完，收尾 frame 標了中止——走的是「正常抽完
-   * 但標了中止」那一格，那一格的原因也要照時鐘記（#1831 審查 N1）。到點的那一下放在外掛的 `wrapModelCall` 裡、模型回來之後。
+   * 但標了中止」那一格，那一格的原因也要照時鐘記。到點的那一下放在外掛的 `wrapModelCall` 裡、模型回來之後。
    */
   it('最後一次模型呼叫剛回來就到點：照常抽完的那一格也收成 aborted/hook', async () => {
     const timers = new ManualTimers();
@@ -537,7 +537,7 @@ describe('root 那一輪到點（真 pump）', () => {
     }
   });
 
-  /** 停在核准點按停止（收回）：那顆收尾 frame 是 pump 自己合成的，也要帶原因（#1831 審查 N3）。時鐘在跑，但沒到點。 */
+  /** 停在核准點按停止（收回）：那顆收尾 frame 是 pump 自己合成的，也要帶原因。時鐘在跑，但沒到點。 */
   it('停在核准點按停止（收回）：合成的收尾 frame 帶原因 user', async () => {
     const run = await assemble(
       [{ content: '動手。', toolCalls: [{ name: 'danger', args: {} }] }, { content: '多的。' }],
@@ -945,7 +945,7 @@ describe('背景子代理（Q-B4 (a)）', () => {
     }
   });
 
-  /** 同 root 的驗收 7（Q-B2 (a)），背景那一輪（#1831 審查 N4）：到點之後過了寬限還沒收尾，記一行 warn，帶 run id；不丟下那一輪。 */
+  /** 同 root 那一條，背景那一輪：到點之後過了寬限還沒收尾，記一行 warn，帶 run id；不丟下那一輪。 */
   it('到點之後過了寬限還沒收尾：記一行 warn，帶 run id；放行之後照常收尾', async () => {
     const timers = new ManualTimers();
     let release!: () => void;

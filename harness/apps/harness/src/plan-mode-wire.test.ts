@@ -1,6 +1,5 @@
 /**
- * **計劃模式現在開著還是關著，即時看得到，重新整理之後也一樣**——[#895](https://github.com/DemianLi/nexus-agent/issues/895)
- * 的 harness 那一半。
+ * **計劃模式現在開著還是關著，即時看得到，重新整理之後也一樣**：harness 那一半。
  *
  * 規則（`pending` 不在內，理由見 `@nexus/wire` 的 `plan-mode.ts`）：
  *

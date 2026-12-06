@@ -1,14 +1,12 @@
 /**
- * 背景子代理逐次帶不同模型（[#876](https://github.com/DemianLi/nexus-agent/issues/876)，卡 [#709](https://github.com/DemianLi/nexus-agent/issues/709)）。
+ * 背景子代理逐次帶不同模型。
  *
  * 兩層：
  *
  * - **假 agent**：圖快取鍵含模型、同名不同模型是兩張圖、一個編號的模型從派出到收線不變（`send`、被退回的插話都沿用）、
- *   換模型被拒、沒指定時行為與今天相同（`compile` 的第二個引數是 `undefined`）。
+ *   換模型被拒、沒指定時 `compile` 的第二個引數是 `undefined`。
  * - **真圖**：`compileSubagentGraph` 的模型覆寫勝過組裝點的模型——假端點（`ScriptedChatModel`）記到的是被指定的那一顆，
  *   root 的那一顆一次都沒被叫；第二輪沿用同一顆。
- *
- * 本卡不開任何模型可見的欄位，指定模型的入口只有 `host.start({ model })`；工具面在 #877。
  */
 
 import { MemorySaver } from '@langchain/langgraph';

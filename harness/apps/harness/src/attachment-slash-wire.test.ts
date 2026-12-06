@@ -1,5 +1,5 @@
 /**
- * **帶附件的斜線命令走完產品路徑**（[#732](https://github.com/DemianLi/nexus-agent/issues/732)，`CommandInvocation.attachments`）。
+ * **帶附件的斜線命令走完產品路徑**（`CommandInvocation.attachments`）。
  *
  * 真 handler＋真 client＋真執行器＋真註冊表＋真 `ChatOpenAI`（打本機假端點）。命令是測試自己註冊的兩個：`attach` 宣告收附件
  * （handler 照 rawInput 決定 steer 帶附件、回 error，或什麼都不做），`plain` 沒宣告。
@@ -57,7 +57,7 @@ function commandPoint() {
       const mode = rawInput.trim();
       if (mode === 'fail') return { kind: 'error', text: '不成立' };
       if (mode === 'steer') steer('請看附件', attachments);
-      // 參照帶型別以外的鍵（#2323）：`steer` 的形狀檢查不擋多出來的鍵，日誌照記。
+      // 參照帶型別以外的鍵：`steer` 的形狀檢查不擋多出來的鍵，日誌照記。
       if (mode === 'steer-extra') {
         steer(
           '請看附件',

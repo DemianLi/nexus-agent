@@ -1,11 +1,11 @@
 /**
- * `agent/pre-step` 接縫的宿主端（[#1474](https://github.com/DemianLi/nexus-agent/issues/1474)）：listener 登記進來之後，宿主建的那顆
+ * `agent/pre-step` 接縫的宿主端：listener 登記進來之後，宿主建的那顆
  * middleware 做了什麼。分兩半：
  *
  * 1. **通用的宿主行為**（假 listener）：名字、沒有 `stateSchema`、listener 收到什麼、訊息怎麼建、日誌怎麼記、失敗怎麼辦。
- * 2. **摘要之後（#397）**——用真的 agent-instructions listener（經 `agent-instructions.fixture.ts` 的舊外殼建構式）：摘要器不改寫
- *    `state.messages`，切點記在組裝的切點表（#2416）；宿主拿這次呼叫的切點算出模型看得到的那一串，再交給 listener。這一組是從
- *    插件套件的測試搬來的。宿主與摘要器拿的是同一張表，由 `agent-instructions.test.ts` 經真的組裝負責。
+ * 2. **摘要之後**——用真的 agent-instructions listener（經 `agent-instructions.fixture.ts` 的舊外殼建構式）：摘要器不改寫
+ *    `state.messages`，切點記在組裝的切點表；宿主拿這次呼叫的切點算出模型看得到的那一串，再交給 listener。
+ *    宿主與摘要器拿的是同一張表，由 `agent-instructions.test.ts` 經真的組裝負責。
  */
 
 import { HumanMessage } from '@langchain/core/messages';
@@ -230,7 +230,7 @@ describe('宿主建的 middleware', () => {
     expect(sessions.appended).toEqual([]);
   });
 
-  // listener 只交得出 plugin（自己的名字）與形狀完整的 skill-invocation（#1920）。第一則合法：被拒的那一則在後面時，前面的也不能先落盤。
+  // listener 只交得出 plugin（自己的名字）與形狀完整的 skill-invocation。第一則合法：被拒的那一則在後面時，前面的也不能先落盤。
   it.each([
     [
       '別人的 plugin 名字（time-context 從日誌認 source.plugin）',
@@ -449,7 +449,7 @@ describe('宿主建的 middleware', () => {
     );
 
     /**
-     * #1665：注入的訊息寫不進去就是這一輪失敗，不吞。用真的日誌、真的拒收：插件交來的記號巢狀
+     * 注入的訊息寫不進去就是這一輪失敗，不吞。用真的日誌、真的拒收：插件交來的記號巢狀
      * 超過上限。
      */
     it('日誌拒收（插件的記號太深）：原錯往外拋，日誌上沒有這一則', async () => {
@@ -590,7 +590,7 @@ function baselineMessage(): HumanMessage {
 }
 
 /**
- * 摘要之後（[#397](https://github.com/DemianLi/nexus-agent/issues/397)）。摘要器不改寫 `state.messages`，切點記在組裝的
+ * 摘要之後。摘要器不改寫 `state.messages`，切點記在組裝的
  * 切點表，模型看到的是 `[summary, ...messages.slice(cutoffIndex)]`。這裡直接交切點；宿主與摘要器拿同一張表，由
  * `agent-instructions.test.ts` 經真的組裝負責。
  */

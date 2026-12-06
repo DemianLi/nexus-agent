@@ -1,17 +1,16 @@
 /**
- * 會話日誌的 JSON 快照，走真的 JSONL 後端（[#1526](https://github.com/DemianLi/nexus-agent/issues/1526) 驗收 A、A2、C）。
+ * 會話日誌的 JSON 快照，走真的 JSONL 後端。
  *
  * 規則本身的單元測試在 `harness/packages/nexus-core/src/session-log.test.ts`。這一份量的是**接線**：記憶體裡那顆事件、
  * 落盤之後續接讀回來的那顆、以及續接接上 seed（`#adoptSeed`）之後的那顆，三份是同一個東西。
  *
- * - **A**：`JSON.parse` 出來的自有 `"__proto__"` 鍵。改寫前副本用 `copy[key] =` 賦值，走的是原型 setter：
+ * - **A**：`JSON.parse` 出來的自有 `"__proto__"` 鍵：副本若用 `copy[key] =` 賦值會走原型 setter，
  *   記憶體裡那顆的原型被換掉（而且沒被凍），落盤時鍵消失。
- * - **A2**：同一個鍵經過訊息那條路（`toLoggedMessage` → `append` → 續接 → `fromLoggedMessage`）。#1526 時這個鍵在進日誌**之前**
- *   就丟了：`@langchain/core@1.2.9` 的 `Serializable.toJSON`（`dist/load/validation.js:85`）用賦值拷 kwargs，`toDict()`
- *   出來的 args 原型被換掉、自有鍵沒了，所以當時只能斷言「原型乾淨、沒有繼承來的 `x`」。#1660 起 `toLoggedMessage`
- *   自己取欄位，這裡改回卡上原本的斷言：續接讀回的 args 仍有**自有**的 `"__proto__"` 鍵，內容同模型送的，記憶體與磁碟一致。
+ * - **A2**：同一個鍵經過訊息那條路（`toLoggedMessage` → `append` → 續接 → `fromLoggedMessage`）。`toLoggedMessage`
+ *   自己取欄位，不經 `@langchain/core@1.2.9` 的 `Serializable.toJSON`（`dist/load/validation.js:85` 用賦值拷 kwargs，
+ *   自有鍵會丟）：續接讀回的 args 仍有**自有**的 `"__proto__"` 鍵，內容同模型送的，記憶體與磁碟一致。
  * - **C**：深巢狀，前後各夾一則普通事件。比對用 `JSON.stringify`：vitest 的 `toEqual` 本身是遞迴的。
- *   - **C1（舊日誌）**：寫入那一關有深度上限（`SESSION_EVENT_MAX_DEPTH`，#1661），但上限之前寫下的日誌可能更深。
+ *   - **C1（舊日誌）**：寫入那一關有深度上限（`SESSION_EVENT_MAX_DEPTH`），但上限之前寫下的日誌可能更深。
  *     磁碟上一份 3000 層的舊日誌，續接讀回、接上 seed 都照收，讀方不設限。深度取 3000：原生 `JSON.stringify` 對凍過的
  *     陣列在 CI（Node 22.23.3 Linux x64）約 2200 層就爆，沒凍過的約 4100 層，夾在中間才驗得到「凍過的那份要先拷」。
  *   - **C2（超過上限）**：Node 22 的原生 `JSON.stringify` 連沒凍過的也是遞迴的，CI（22.19.0 與 22.23.3）上 4104 層就
@@ -189,7 +188,7 @@ describe('C：深巢狀（#1526、#1661）', () => {
       ['deep-array', nestedArray(DEPTH)],
       ['deep-mixed', nestedMixed(DEPTH)],
     ] as const;
-    // 今天的 `append` 收不下 3000 層，舊日誌只能直接造在磁碟上：先寫佔位字串，再把那一行換成深的。
+    // `append` 收不下 3000 層，舊日誌只能直接造在磁碟上：先寫佔位字串，再把那一行換成深的。
     const sessions = new SessionRegistry('root');
     const persistence = attachSessionPersistence(
       sessions,
@@ -210,7 +209,7 @@ describe('C：深巢狀（#1526、#1661）', () => {
     sessions.root.append('tool/result', { callId: 'after', isError: false });
     await persistence.flush();
     await persistence.dispose();
-    // 只有 root 那一份；經 `session-files.fixture.ts` 找（#1868），改的是它的日誌原文。
+    // 只有 root 那一份；經 `session-files.fixture.ts` 找，改的是它的日誌原文。
     const [session, ...others] = await sessionsUnder(dir);
     expect(others).toEqual([]);
     const path = session!.logPath;

@@ -1,5 +1,5 @@
 /**
- * 前景子代理的委派聲明跟閘門的實際行為一致（[#2056](https://github.com/DemianLi/nexus-agent/issues/2056)）。
+ * 前景子代理的委派聲明跟閘門的實際行為一致。
  *
  * 真的 `createCliAgent`／`createNexusAgent` 組裝，子代理叫一顆要核准的工具。**零憑證、零外部連線**：模型是 `ScriptedChatModel`。
  */

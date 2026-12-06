@@ -1,5 +1,5 @@
 /**
- * root 與前景子代理在模型被叫的前後，日誌被排空的次數一致（[#2751](https://github.com/DemianLi/nexus-agent/issues/2751)）。
+ * root 與前景子代理在模型被叫的前後，日誌被排空的次數一致。
  *
  * `fold.ts` 只給 native＋`history-source=log` 的 root 加 `preRecord`（推導之前先寫快照與 `model/start`），子代理槽不給；但請求快照記錄器
  * 是 `shared` 的，root 與每個子代理走同一顆，`flushBeforeDispatch` 跟存檔點開關。這個檔在註冊表上掛一個排空者，記下每次被問到哪一份日誌、

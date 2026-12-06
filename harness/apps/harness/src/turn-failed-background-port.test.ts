@@ -1,5 +1,5 @@
 /**
- * `wire-handler` 把背景子代理的失敗通知接到 `onTurnFailed`（[#1536](https://github.com/DemianLi/nexus-agent/issues/1536)）。
+ * `wire-handler` 把背景子代理的失敗通知接到 `onTurnFailed`。
  *
  * 子代理那一側（`background-subagents.test.ts`）只知道 run id 與 seq；補上**主對話的 thread id** 是 `wire-handler` 接 port 時做的事。
  * 這一檔用一個捕捉 port 的 `attachSessions`，叫它的 `onTurnFailed`，看外面的回呼收到什麼。拿掉 `wire-handler` 那段展開（或不補

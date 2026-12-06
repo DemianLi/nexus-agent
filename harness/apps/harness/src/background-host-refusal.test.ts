@@ -1,5 +1,5 @@
 /**
- * **host 拒絕派出背景子代理時，日誌帶錯誤碼**（[#1046](https://github.com/DemianLi/nexus-agent/issues/1046)）。
+ * **host 拒絕派出背景子代理時，日誌帶錯誤碼**。
  *
  * `background-delegation.ts` 的 `catch` 把 `BackgroundSubagentError` 的訊息交給 `toolRefusal`，註冊表取 `{ name, code }`
  * 寫進 `tool/result` 的 `error`，追溯時不必解析給模型看的中文，見 `background-subagents.ts` 的 `backgroundRefusalInfo`。

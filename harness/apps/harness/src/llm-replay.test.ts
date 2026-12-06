@@ -1,5 +1,5 @@
 /**
- * 重放模型（#1556 C077）：在真的 serve 上吐回錄好的訊息，落盤的那一則要跟錄的逐欄相同。
+ * 重放模型：在真的 serve 上吐回錄好的訊息，落盤的那一則要跟錄的逐欄相同。
  *
  * 「推得回同一則」是整個 snapshot 層的前提：重放出來的日誌跟夾具比，比得過的前提是重放模型吐出去、經 LangChain 組成一則、
  * 再由記錄器落盤的那一則，跟夾具裡那一則一樣。真模型才有的幾格（推理區塊、`response_metadata`、用量細項、供應商的訊息 id）
@@ -148,7 +148,7 @@ describe('ReplayChatModel', () => {
     running = undefined;
 
     expect(await loggedReplies(root, 'replay')).toEqual(script.map((logged) => logged.data));
-    // 下行也畫得出來：web 那條（#1602）看的是這一層，不是日誌。
+    // 下行也畫得出來：web 那條看的是這一層，不是日誌。
     expect(
       state.entries
         .filter((entry) => entry.kind === 'ai')

@@ -1,5 +1,5 @@
 /**
- * 預設 stack、冷啟動的新行程：續接深歷史回 `thread_history_too_deep`，不是 `unknown_error`（[#1761](https://github.com/DemianLi/nexus-agent/issues/1761)）。
+ * 預設 stack、冷啟動的新行程：續接深歷史回 `thread_history_too_deep`，不是 `unknown_error`。
  *
  * `checkpoint-serde.test.ts` 的續接那一組在 vitest 行程裡跑：前面跑過很多格，函式都暖了，同一個預設 stack 撐得更深，3000、5000 層在那裡是綠的。
  * 真正的 serve 重啟之後第一個續接是冷的——2000 層就在 `checkpointDepth` 對 LangChain 訊息呼叫遞迴的 `toJSON` 時爆堆疊
@@ -8,7 +8,7 @@
  * `checkpoint-depth-cold.fixture.ts`。
  *
  * - **續接**：一個行程先真跑、再把日誌改成指定層數的舊事件（上限出現之前寫下的）；每個層數另起一個新行程續接。
- * - **同台寫入**（#1761 第 3 點）：新行程裡模型回一則 2000 層以上的工具參數，日誌 600 層那一關先擋，不會走到 `checkpointDepth` 的 `toJSON`。
+ * - **同台寫入**：新行程裡模型回一則 2000 層以上的工具參數，日誌 600 層那一關先擋，不會走到 `checkpointDepth` 的 `toJSON`。
  *
  * 拿掉 `checkpointDepth` 的預檢，2000、3000、5000 層那幾格紅；1200（剛好低於門檻、仍走 `toJSON`）與 1500 層不變。
  *
@@ -91,7 +91,6 @@ describe('續接：新行程、預設 stack，第一個工作就是深的那一�
     (level) => {
       const result = results.get(level)!;
       expect(result.outcome).toBe('rejected');
-      // 以前 2000 層以上在這裡是 `unknown_error`（Maximum call stack size exceeded）。
       expect(result.code).toBe(THREAD_HISTORY_TOO_DEEP);
       expect(result.message).toContain(CHECKPOINT_DEPTH_EXCEEDED);
       expect(result.message).toMatch(/日誌第 \d+ 顆事件/u);
@@ -135,13 +134,13 @@ describe('同台寫入：新行程裡模型回極深的工具參數，日誌那�
   }, 120_000);
 
   /**
-   * 5000 層（#1560 N1384）：同一則深參數的 `messages` 事件要走下行 `JSON.stringify`，Linux 的預設 stack 在這個層數會爆
-   * （Node 22.23.3 實測；macOS Node 25 不會）。以前是下行斷線，客戶端只看到串流斷了；現在那顆事件的下行副本在序列化之前被截斷
+   * 5000 層：同一則深參數的 `messages` 事件要走下行 `JSON.stringify`，Linux 的預設 stack 在這個層數會爆
+   * （Node 22.23.3 實測；macOS Node 25 不會）。那顆事件的下行副本在序列化之前被截斷
    * （`bounded-event-queue.ts` 偏離 D），下行不斷，一路收到 root 的 `lifecycle failed`。
    *
    * 斷言**客戶端這一側**：下行走完（`finished`）、折疊出來的狀態是 `failed`、`error` 文字是日誌那一關的訊息。**碼不在下行上**——
    * `lifecycle failed` 只帶文字（實測，`harness/packages/nexus-wire/src/conversation.ts` 的 failed 路徑只收 `data.error` 字串），
-   * `NESTING_TOO_DEEP` 在日誌的 `turn/failed` 與歷史裡；下行帶碼另開 #1844。日誌那一關不看平台，整份日誌沒有 `RangeError`。
+   * `NESTING_TOO_DEEP` 在日誌的 `turn/failed` 與歷史裡；日誌那一關不看平台，整份日誌沒有 `RangeError`。
    *
    * 拿掉截斷：Linux 上下行 `broken`；macOS 上下行不會爆，但客戶端收不到截斷佔位，`sawTruncation` 那條斷言照樣紅。
    */

@@ -1,5 +1,5 @@
 /**
- * 寫方的世代檔、墓碑與遷移（[#2132](https://github.com/DemianLi/nexus-agent/issues/2132)，#1594 ③）。讀方認佈局見
+ * 寫方的世代檔、墓碑與遷移。讀方認佈局見
  * `session-dir-layout-read.test.ts`；發佈順序與失敗注入見 `jsonl-session-store-materialize.test.ts`。
  *
  * 蓋的是：續接時遷移、唯讀不遷；墓碑在而會話目錄不見報讀不懂（含舊路徑 header 版本 ≥ 52 的）；墓碑加比這一版新的世代報不支援；

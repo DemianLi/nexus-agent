@@ -1,5 +1,5 @@
 /**
- * 真的 spawner 拿真的鎖（#2253）：走 `lockFileExclusive`，第二個行程搶不到，持有者 SIGKILL 之後拿得到。
+ * 真的 spawner 拿真的鎖：走 `lockFileExclusive`，第二個行程搶不到，持有者 SIGKILL 之後拿得到。
  * 只在 Linux 跑，`NEXUS_SPAWNER_BIN` 指到執行檔；CI 的 `sandbox-spawner` job 會設，其他地方跳過。
  */
 

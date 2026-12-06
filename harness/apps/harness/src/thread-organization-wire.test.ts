@@ -1,5 +1,5 @@
 /**
- * `thread.pin`／`unpin`／`archive`／`unarchive`（[#633](https://github.com/DemianLi/nexus-agent/issues/633)）：wire 這一層。
+ * `thread.pin`／`unpin`／`archive`／`unarchive`：wire 這一層。
  *
  * 兩層：
  *

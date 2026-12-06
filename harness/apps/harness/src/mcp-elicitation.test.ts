@@ -1,5 +1,5 @@
 /**
- * MCP server 反問使用者（[#1098](https://github.com/DemianLi/nexus-agent/issues/1098)）：翻譯的單元判準，加上真的
+ * MCP server 反問使用者：翻譯的單元判準，加上真的
  * `ThreadPump`＋新協議 stdio server 的整條路。
  *
  * 整條路的判準：
@@ -208,7 +208,7 @@ async function rig(turns: ScriptedTurn[], channel: 'human' | 'none' = 'human'): 
       ...shipped,
       ...(await mcpRows({
         serverName: 'srv',
-        // 量的不是核准：這台的工具都不問（#1622 起沒寫 approval 就整台都問）。
+        // 量的不是核准：這台的工具都不問（沒寫 approval 就整台都問）。
         approval: { default: 'allow' },
         connection: stdioConnection(SERVER),
       })),

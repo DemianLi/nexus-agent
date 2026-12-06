@@ -1,5 +1,5 @@
 /**
- * 存檔點寫得進去就讀得回來、寫不進去就大聲拋（[#1658](https://github.com/DemianLi/nexus-agent/issues/1658)）。
+ * 存檔點寫得進去就讀得回來、寫不進去就大聲拋。
  *
  * 深的東西進 graph state 有兩條路，兩條都走真的 `serve`（`--live` 對假端點）：
  *
@@ -8,7 +8,7 @@
  * - **續接**：日誌裡的舊事件（上限出現之前寫下的）灌回 state（`conversation-restore.ts`）。這裡用改檔造：第一台真跑一輪，
  *   把那一行的工具參數換成深的，`additional_kwargs` 裡的原始字串一起換。
  *
- * 層數兩種單位：「參數 N 層」是工具參數 `{v: ...}` 裡 `v` 那一串交錯巢狀有幾層（#1658 探針用的單位，44 讀得回、46 撞上
+ * 層數兩種單位：「參數 N 層」是工具參數 `{v: ...}` 裡 `v` 那一串交錯巢狀有幾層（探針用的單位，44 讀得回、46 撞上
  * `load` 預設的 50 層）；「事件 N 層」是日誌那一關量的（`data` 算第 1 層）。
  */
 
@@ -328,7 +328,7 @@ const TEXT_MARKER = '@@deep-args-text@@';
  * 以及 `additional_kwargs.tool_calls` 的原始字串（有的話）。回換了幾處。
  *
  * **不直接放深的值再 `JSON.stringify`**：原生的 `JSON.stringify` 是遞迴的，CI（Linux x64）上約 4100 層就
- * `RangeError`（#1661），5000 層那一格會在測試自己改檔時就爆。深的那段文字由 {@link mixedJson} 迭代組出來。
+ * `RangeError`，5000 層那一格會在測試自己改檔時就爆。深的那段文字由 {@link mixedJson} 迭代組出來。
  */
 function swapArgs(message: unknown, callId: string): number {
   let swapped = 0;
@@ -396,11 +396,10 @@ describe('同台：模型帶進 state 的深參數（#1658）', () => {
 
   // 剛好超過上限一層，跟上面「剛好 600」那一格湊成一對邊界。
   //
-  // **#1665 之後先撞上的是日誌那一關，不是存檔點。** 以前日誌拒收這一則（601 層）時錯被吞掉，回覆照樣進 state，這一輪結束寫存檔點
-  // 才拋 checkpoint_depth_exceeded。現在回覆記不進去，模型呼叫當場失敗（`@nexus/core` 的 `model-calls.ts`），回覆不進 state，存檔點輪不到這一則。這是行為改了，不是放寬：這一輪照樣失敗、下一輪照樣看不到深參數。
+  // **先撞上的是日誌那一關，不是存檔點。** 回覆記不進去，模型呼叫當場失敗（`@nexus/core` 的 `model-calls.ts`），回覆不進 state，存檔點輪不到這一則。這一輪照樣失敗、下一輪照樣看不到深參數。
   // 存檔點那一關自己的 601 層邊界由上面 `DepthCheckedSerializer` 那一組直接釘（不經日誌）。
   //
-  // 碼是 NESTING_TOO_DEEP（[#1668](https://github.com/DemianLi/nexus-agent/issues/1668)）：日誌那一關拋的 `SessionEventDepthError` 帶碼，
+  // 碼是 NESTING_TOO_DEEP：日誌那一關拋的 `SessionEventDepthError` 帶碼，
   // `classifyTurnFailure` 認它。更深的見下一格。
   it('事件 601 層（日誌那一關剛好超過上限一層）：那一輪失敗在記回覆那一刻，碼是 NESTING_TOO_DEEP，下一輪與重開後模型收到同一份、沒有那則回覆', async () => {
     const { upstream, start, logFile } = await rig({ deep: { v: mixed(AT_LOG_CAP + 1) } });
@@ -441,7 +440,7 @@ describe('同台：模型帶進 state 的深參數（#1658）', () => {
     const live = roles('再一句');
     expect(live).toEqual(['system:', 'user:第一句', 'assistant:好', 'user:深:deep', 'user:再一句']);
 
-    // **重開前後同一份歷史**：日誌推回來的跟記憶體裡的一樣，沒有分岔（以前回覆進了 state、日誌上沒有，重開後就少一則）。
+    // **重開前後同一份歷史**：日誌推回來的跟記憶體裡的一樣，沒有分岔。
     await server.close();
     const again = await start();
     await say(again, 'same-deep', '重開後');
@@ -449,8 +448,8 @@ describe('同台：模型帶進 state 的深參數（#1658）', () => {
   }, 60_000);
 
   // 再深一點，輪不到日誌那一關：記回覆時 LangChain 的 `toDict()`（`escapeIfNeeded`，遞迴）先爆 `Maximum call stack size exceeded`，
-  // 碼是 UNKNOWN（#1668 實測：macOS、Node 25.9.0，6000 層前後開始爆；邊界看堆疊大小，不是常數，同一台在 vitest 裡 6000 層有時
-  // 爆、有時走到日誌那一關）。所以這一格取 20000 層，遠過那條邊界，拿掉預先量測就一定回到 UNKNOWN。現在 `toLoggedMessage`
+  // 碼是 UNKNOWN（實測：macOS、Node 25.9.0，6000 層前後開始爆；邊界看堆疊大小，不是常數，同一台在 vitest 裡 6000 層有時
+  // 爆、有時走到日誌那一關）。所以這一格取 20000 層，遠過那條邊界，拿掉預先量測就一定回到 UNKNOWN。`toLoggedMessage`
   // 交給它之前先量，拋同一種帶碼的錯。參數由 `mixedJson` 迭代組好再交給假端點：原生 `JSON.stringify` 在 CI 上約 4100 層就爆。
   it('參數 20000 層（以前在 toDict 遞迴爆掉）：那一輪失敗在記回覆前，碼是 NESTING_TOO_DEEP，不重打，下一輪照常', async () => {
     const { upstream, start, logFile } = await rig({}, perTest, { deep: mixedJson(20_000) });
@@ -590,7 +589,7 @@ describe.each(['langgraph', 'native'] as const)(
         '%s：thread 建不起來，wire 碼是 thread_history_too_deep，訊息帶 checkpoint_depth_exceeded、seq 與層數',
         async (_label, name) => {
           const error = await rejectionOf(name);
-          // #1668：日誌太深不是暫時壞了，專用碼（不是 unknown_error）。
+          // 日誌太深不是暫時壞了，專用碼（不是 unknown_error）。
           expect(error).toBeInstanceOf(WireRejectedError);
           expect((error as WireRejectedError).code).toBe(THREAD_HISTORY_TOO_DEEP);
           const rejected = String(error);

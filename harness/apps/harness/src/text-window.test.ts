@@ -1,5 +1,5 @@
 /**
- * `scanWindow`／`pageOf`（[#1530](https://github.com/DemianLi/nexus-agent/issues/1530)）：新的逐 chunk 掃描要跟舊的算法
+ * `scanWindow`／`pageOf`：逐 chunk 掃描要跟參照算法
  * （基座整份讀進來、`readWithExtent` 切行與位元組）在**沒有行長截斷**時給出一模一樣的頁、範圍、總行數。
  *
  * 比對對象寫成純函式，照 develop `959e9af7` 的 `read-continuation.ts` 與基座 `FilesystemBackend.read` 的語意抄；
@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest';
 import { pageOf, scanWindow } from './text-window.js';
 import type { WindowParams } from './text-window.js';
 
-/** 舊算法：基座 `read(path, offset, MAX)` 之後的 `readWithExtent`。 */
+/** 參照算法：基座 `read(path, offset, MAX)` 之後的 `readWithExtent`。 */
 function reference(text: string, offset: number, limit: number, maxBytes: number) {
   if (!text || text.trim() === '') return { kind: 'blank' as const };
   const all = text.split('\n');
@@ -171,7 +171,7 @@ describe('scanWindow：行長與位元組上限', () => {
     ]);
   });
 
-  // #1776：沒開 strip 的呼叫判長度時仍不算行尾的 `\r`（那些呼叫保留 `\r`，所以判長度時要自己扣掉）。
+  // 沒開 strip 的呼叫判長度時仍不算行尾的 `\r`（那些呼叫保留 `\r`，所以判長度時要自己扣掉）。
   it('沒開 strip：CRLF 剛好 2000 字元的行不標截斷，`\r` 仍留著；2001 字元的標', async () => {
     const scan = await scanWindow(
       [`${'x'.repeat(2000)}\r\n${'y'.repeat(2001)}\r\n${'z'.repeat(2000)}\n`],

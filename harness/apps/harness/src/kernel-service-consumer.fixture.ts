@@ -1,5 +1,5 @@
 /**
- * 只在測試用的 `v2` 插件（[#3463](https://github.com/DemianLi/nexus-agent/issues/3463)）：取用 `kernelGreeter`，掛上時叫一次，
+ * 只在測試用的 `v2` 插件：取用 `kernelGreeter`，掛上時叫一次，
  * 把拿到的 handle 留在 {@link handles} 給測試在提供者卸載之後再叫。
  *
  * @module

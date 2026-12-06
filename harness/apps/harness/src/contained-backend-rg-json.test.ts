@@ -1,5 +1,5 @@
 /**
- * `grep` 解 `rg --json` 的輸出（[#1942](https://github.com/DemianLi/nexus-agent/issues/1942)）：壞掉的輸出整次判 `SEARCH_FAILED`，
+ * `grep` 解 `rg --json` 的輸出：壞掉的輸出整次判 `SEARCH_FAILED`，
  * 不回半份結果；行不是 UTF-8 時換成佔位字串。
  *
  * 假 rg 是一支 `cat` 指定內容的腳本，stdout 一字不差由測試決定。

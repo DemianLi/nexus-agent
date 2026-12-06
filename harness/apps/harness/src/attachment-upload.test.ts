@@ -1,8 +1,8 @@
 /**
- * 上傳一份檔案、模型讀得到它（[#732](https://github.com/DemianLi/nexus-agent/issues/732) 第一張：儲存＋上傳路徑＋收據）。
+ * 上傳一份檔案、模型讀得到它：儲存＋上傳路徑＋收據。
  *
  * 走完產品路徑：真的 `createWireHandler`、真的 wire client、真的 `createNexusAgent`（掛附件路由），模型是腳本、用 `read_file`
- * 讀上傳的檔。「送出訊息時帶收據」是下一張，這裡只量到「收據發得出來、檔案存對、模型讀得到」。
+ * 讀上傳的檔。這裡量的是「收據發得出來、檔案存對、模型讀得到」。
  *
  * **零憑證、零外部連線**；附件根放 `/var/tmp`（見記憶「夾具在 tmpdir 會撞上暫存目錄規則」），不碰真的 `~/.nexus-agent`。
  */
@@ -211,7 +211,7 @@ describe('模型用 read_file 讀得到上傳的檔案', () => {
         backend: new ContainedFilesystemBackend({ rootDir: workspace, mode: 'read-only' }),
         attachments: store,
       });
-      // 路由只露出這條 thread 的日誌引用過的檔（#1773）：走 pump、訊息帶著檔案參照，日誌才接得上。
+      // 路由只露出這條 thread 的日誌引用過的檔：走 pump、訊息帶著檔案參照，日誌才接得上。
       const pump = new ThreadPump(built.agent, 'read-attachment');
       const detach = built.attachSession(pump.sessions);
       try {

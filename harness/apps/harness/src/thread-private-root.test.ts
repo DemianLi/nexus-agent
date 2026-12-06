@@ -1,10 +1,10 @@
 /**
- * **每條新 thread 一個私有可寫根，`--workspace` 退成唯讀共用區**（[#1775](https://github.com/DemianLi/nexus-agent/issues/1775)）。
+ * **每條新 thread 一個私有可寫根，`--workspace` 退成唯讀共用區**。
  *
- * 從 `runServe` 起量（#1427）：真的 serve、真的 HTTP、出貨的組裝、真的 JSONL 日誌；唯一換掉的是模型（腳本）。手搭 `createAgent` 的測試自己把根傳進組裝，
+ * 從 `runServe` 起量：真的 serve、真的 HTTP、出貨的組裝、真的 JSONL 日誌；唯一換掉的是模型（腳本）。手搭 `createAgent` 的測試自己把根傳進組裝，
  * 拿掉 `serve-run.ts` 的接線也不會紅。
  *
- * 每一組驗收的突變（各自單獨做，結果記在 PR 內文）：
+ * 每一組驗收的突變（各自單獨做）：
  *
  * | 驗收 | 突變 | 會紅的格 |
  * | --- | --- | --- |
@@ -155,12 +155,12 @@ async function privateRoots(fx: Fixture): Promise<string[]> {
   }
 }
 
-/** 經 `session-files.fixture.ts` 讀這條 thread 的 header（#1868）。 */
+/** 經 `session-files.fixture.ts` 讀這條 thread 的 header。 */
 async function headerOf(home: string, threadId: string): Promise<{ workspaceRoot?: string }> {
   return (await sessionHeaderOf(join(home, 'sessions'), threadId)).header;
 }
 
-/** 就地改這條 thread 的 header，經 `session-files.fixture.ts`（#1868）。 */
+/** 就地改這條 thread 的 header，經 `session-files.fixture.ts`。 */
 async function rewriteHeader(
   home: string,
   threadId: string,
@@ -298,7 +298,7 @@ describe('唯讀共用區', () => {
     { content: '完。' },
   ];
 
-  /** 部署方把全開那一組加回權限表（出廠表沒有，#1621）。 */
+  /** 部署方把全開那一組加回權限表（出廠表沒有）。 */
   const FULL_ACCESS_ROWS = `- id: permission-presets
   config:
     presets:
@@ -585,7 +585,7 @@ describe('子代理與 --workspace 的指示檔', () => {
 /** 日誌裡 agent-instructions 注入的那些 user/message 的內容。 */
 async function instructionMessages(home: string): Promise<string[]> {
   const directory = join(home, 'sessions');
-  // 還沒有 sessions 目錄就是還沒注入；有了，每一份都經 `session-files.fixture.ts` 讀（#1868），讀不懂照拋。
+  // 還沒有 sessions 目錄就是還沒注入；有了，每一份都經 `session-files.fixture.ts` 讀，讀不懂照拋。
   if ((await stat(directory).catch(() => undefined)) === undefined) return [];
   const found: string[] = [];
   for (const session of await sessionsUnder(directory)) {
@@ -734,7 +734,7 @@ describe('其餘組合', () => {
   }, 60000);
 });
 
-/** 這條 thread 的 root 日誌（落盤的那一份）裡每一顆事件（經 `session-files.fixture.ts`，#1868）。 */
+/** 這條 thread 的 root 日誌（落盤的那一份）裡每一顆事件（經 `session-files.fixture.ts`）。 */
 async function logEvents(
   home: string,
   threadId: string,
@@ -988,7 +988,7 @@ describe('子代理拿的是那條 thread 的根', () => {
     let runId: string | undefined;
     const deadline = Date.now() + 15000;
     while (runId === undefined && Date.now() < deadline) {
-      // 子代理那一份的 id 是 `a/<runId>`，背景派的 runId 以 `bg-` 起頭（#1868）。
+      // 子代理那一份的 id 是 `a/<runId>`，背景派的 runId 以 `bg-` 起頭。
       const subagent = (await sessionsUnder(sessions)).find((session) =>
         session.id.startsWith('a/bg-'),
       );

@@ -1,5 +1,5 @@
 /**
- * 目標在跑的時候暫停，**走真的 serve 與 wire**（[#1516](https://github.com/DemianLi/nexus-agent/issues/1516) 的 B、C、E 與 `slash.list` 那一格）。
+ * 目標在跑的時候暫停，**走真的 serve 與 wire**（含 `slash.list` 那一格）。
  *
  * `goal-pause-running.test.ts` 量 pump 這一段（服務寫出暫停 → 中止在跑的那一輪）；這一份量入口接線：
  * `goal.pause` 與 `/goal pause` 兩條路在一輪跑著時被收下、當場中止那一輪，其餘斜線命令照舊被擋，descriptor 把「忙的時候放行」的宣告帶到 web。

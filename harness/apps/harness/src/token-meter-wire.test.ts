@@ -1,14 +1,14 @@
 /**
- * **用量投影走真的產品組裝**——[#1028](https://github.com/DemianLi/nexus-agent/issues/1028) 的驗收。
+ * **用量投影走真的產品組裝**。
  *
  * 真的 `createNexusAgent`＋`createWireHandler`＋JSONL 落盤，掛 `@nexus/plugin-token-meter`；前景（`task`、`subagent` 帶
  * `run_in_background: false`）與背景子代理各跑一輪。量四件事：
  *
  * 1. **即時 = 歷史 = 重開之後**：root 的 `projections['token-meter']` 與每個子代理的 `subagentProjections[runId]['token-meter']`，
- *    三處折出來是同一份（重開時 root 的 seed 與子日誌的冷讀都經 #1073 的通道）。
+ *    三處折出來是同一份。
  * 2. **子代理分列、連得回去**：子代理的數字在它自己那一格（步數、用量、依名的工具次數），root 的 `links` 指得到它（`runId`、`callId`、`mode`）。
  * 3. **不另造總帳**：root 這份的逐輪加總跟宿主註冊的 `token-usage`／`session-stats` 投影逐項對得上。
- * 4. **失敗那一列是真的進帳**：失敗呼叫由真的 `createLiveModel` 對假 SSE 端點產生，不是手寫進日誌——拿掉 #1022 的失敗進帳，這一條會紅。
+ * 4. **失敗那一列是真的進帳**：失敗呼叫由真的 `createLiveModel` 對假 SSE 端點產生，不是手寫進日誌——拿掉失敗進帳，這一條會紅。
  *
  * 規則與手算的數字在 `harness/packages/nexus-plugin-token-meter/src/fold.test.ts`。
  */
@@ -171,7 +171,7 @@ describe.each(CASES)('$label：用量投影', (entry) => {
       if (turn.unaccountedMs !== undefined) expect(turn.unaccountedMs).toBeGreaterThanOrEqual(0);
     }
 
-    // 4. 重開：只剩磁碟上那一份；root 的 seed 與子日誌的冷讀經 #1073 的通道，折出同一份。
+    // 4. 重開：只剩磁碟上那一份；root 的 seed 與子日誌的冷讀折出同一份。
     opened.splice(opened.indexOf(handler), 1);
     await handler.close();
     const { logs } = await readSessionLogs([store.directory]);

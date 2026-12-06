@@ -1,5 +1,5 @@
 /**
- * 變更紀錄的測試夾具（[#1412](https://github.com/DemianLi/nexus-agent/issues/1412)）。
+ * 變更紀錄的測試夾具。
  *
  * 測試要的是「home 底下有某一份設定」，不是「第一次啟動時遷移」（那一條有專門的測試，`plugin-journal.test.ts`）。
  * 所以預先放設定的測試走 {@link seedHomePatch}：把那份 patch YAML 解析之後直接寫成紀錄檔，跟遷移的結果一樣、但沒有

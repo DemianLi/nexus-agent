@@ -1,5 +1,5 @@
 /**
- * 退回標題在產品路徑上的樣子（[#647](https://github.com/DemianLi/nexus-agent/issues/647)）：誰在什麼時刻寫、線上送出什麼、
+ * 退回標題在產品路徑上的樣子：誰在什麼時刻寫、線上送出什麼、
  * 歷史帶什麼、模型看不看得到。規則本身在 `session-title.test.ts`。
  *
  * **零憑證、零外部連線**：模型是 `ScriptedChatModel`，CLI 走 `--live` 以外的預設（echo）。

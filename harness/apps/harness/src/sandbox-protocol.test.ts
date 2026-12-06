@@ -1,5 +1,5 @@
 /**
- * 沙箱 spawner 控制通道的編解碼（#1946）。向量檔與 Rust 端的 `protocol.rs` 測試共用：兩邊各自對它測，格式一邊改了另一邊就紅。
+ * 沙箱 spawner 控制通道的編解碼。向量檔與 Rust 端的 `protocol.rs` 測試共用：兩邊各自對它測，格式一邊改了另一邊就紅。
  */
 
 import { readFileSync } from 'node:fs';

@@ -1,6 +1,5 @@
 /**
- * **模型的待辦清單即時看得到，重新整理之後也還在**——[#575](https://github.com/DemianLi/nexus-agent/issues/575) 的
- * harness 那一半。
+ * **模型的待辦清單即時看得到，重新整理之後也還在**（harness 這一半）。
  *
  * 真的圖、真的 pump、真的 `todo_write`（`@nexus/plugin-todo`），模型是腳本。每一個檢查點都比兩條路：即時的 frame
  * 與歷史路由各折一次，`todos` 要相等。規則：

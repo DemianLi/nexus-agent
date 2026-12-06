@@ -1,5 +1,5 @@
 /**
- * **讀到二進位檔的 `read_file` 拒絕，不把圖片塊送進模型**——[#642](https://github.com/DemianLi/nexus-agent/issues/642)。
+ * **讀到二進位檔的 `read_file` 拒絕，不把圖片塊送進模型**。
  *
  * 缺陷是量出來的：deepagents 的 `read_file` 碰到圖片回 `{type:'image', mimeType, data}`，`@langchain/openai` 的轉換器
  * 原樣塞進 `role: tool`，而 NVIDIA 的端點對 `role: tool` 只收字串或文字塊，回 400。帶圖的那則工具結果已經在叫模型
@@ -10,7 +10,7 @@
  * - **後端的判準**：看內容——前 8KB
  *   有 NUL 就是 `binary file`，不是合法 UTF-8 就是 `invalid UTF-8 text`。兩種 backend 各驗：落磁碟的
  *   `ContainedFilesystemBackend`，與沒給 `--workspace` 時墊底的 `TextOnlyStateBackend`（state 裡真的有位元組時同樣中毒，實測；
- *   #1813 之前模型 `write_file` 一張 base64 的 PNG 就能把位元組寫進去，現在 `write` 一律存文字，位元組只剩 `uploadFiles` 灌進來的）。
+ *   `write` 一律存文字，位元組只會由 `uploadFiles` 灌進來）。
  * - **真的組裝打真的轉換器**：對手方是本機的假 Chat Completions 端點，照真端點的規則回 400（原文見 {@link REJECTED}），
  *   走 serve 那條（`ThreadPump`，串流）連跑兩輪。`ScriptedChatModel` 驗不到這一層：它不經過轉換器，看不到
  *   `isDataContentBlock` 放行了什麼。
@@ -155,7 +155,7 @@ describe('沒掛工作區的虛擬 FS 一樣拒絕', () => {
     expect(backend.read('/fake.png')).toEqual({ error: 'cannot read "/fake.png": binary file' });
   });
 
-  // #1813：`write` 一律存文字。突變：還原成基座的 `write`（`super.write`）→ `.png` 的字串被 base64 解碼，這條紅。
+  // `write` 一律存文字。突變：還原成基座的 `write`（`super.write`）→ `.png` 的字串被 base64 解碼，這條紅。
   it('write：非文字副檔名也存成文字（mimeType 是 text/plain），讀得回同一段字', () => {
     const backend = stateWith({});
     const text = '你好\n世界🙂 not base64!!\n';
@@ -190,7 +190,7 @@ describe('沒掛工作區的虛擬 FS 一樣拒絕', () => {
     });
   });
 
-  // 基座語意的釘子（#1813）：我們只在「基座 v2 對非文字副檔名 base64 解碼」那一格自己組更新，其餘交回基座。
+  // 基座語意的釘子：我們只在「基座 v2 對非文字副檔名 base64 解碼」那一格自己組更新，其餘交回基座。
   // 這兩條讓基座升版時哪一邊變了都會紅，提醒回頭看那個覆寫還需不需要、表還對不對。
   describe('對照基座 StateBackend.write（deepagents 1.13.1）', () => {
     const b64 = PNG.toString('base64');
@@ -360,7 +360,7 @@ async function twoTurns(
 describe('真的組裝：沒掛工作區（state 裡的虛擬 FS）', () => {
   // 墊底那一格與兩個路由格都是 `TextOnlyStateBackend`。
   //
-  // 現在 `write` 一律存文字（沒有依副檔名的分支），模型這條路寫不出位元組，
+  // `write` 一律存文字（沒有依副檔名的分支），模型這條路寫不出位元組，
   // 寫進去的 base64 字串就是文字，讀回來是同一段字——一樣不會中毒（讀到的是字串、不是圖片塊）。
   // 「state 裡真的有位元組時 `read` 拒絕」由下面「沒掛工作區的虛擬 FS 一樣拒絕」直接餵 state 驗。
   it.each([

@@ -1,5 +1,5 @@
 /**
- * 切換核准政策時對模型講一聲（[#2057](https://github.com/DemianLi/nexus-agent/issues/2057)）。
+ * 切換核准政策時對模型講一聲。
  *
  * 從 `runServe` 起量：真的 serve、真的 JSONL 日誌、真的續接重放。**零憑證、零外部連線**：模型是腳本。
  */

@@ -1,5 +1,5 @@
 /**
- * 組裝點拿到的可寫根是入口交進來的那一個（[#1774](https://github.com/DemianLi/nexus-agent/issues/1774)）：`createCliAgent` 的 `workspaceRoot` 選填，
+ * 組裝點拿到的可寫根是入口交進來的那一個：`createCliAgent` 的 `workspaceRoot` 選填，
  * 有給就用給的、沒給才從 `--workspace` 算（所以手上只有 `--workspace` 的呼叫端與大量既有測試行為不變）。
  *
  * 這一檔量**組裝點內部的幾格**（産品入口的接線見 `workspace-root-per-thread.test.ts`，從 `runServe` 起量）：

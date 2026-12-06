@@ -1,29 +1,28 @@
 /**
- * **手搭組裝（#670）**：這一檔留在手搭（`createNexusAgent`），而且不會搬：它是一支**探針**，量的就是組裝內部——
- * 用 `vi.mock` 攔 `createDeepAgent` 收到的 `SubAgent` 規格、自己用 `compileBackground` 編背景圖，再用閘門排 root 與背景的順序。
+ * **手搭組裝**：這一檔留在手搭（`createNexusAgent`），而且不會搬：它是一支**探針**，量的就是組裝內部——
+ * 用 `vi.mock` 攔 `assembleAgent` 收到的 `SubAgent` 規格、自己用 `compileBackground` 編背景圖，再用閘門排 root 與背景的順序。
  * 這些在產品組裝（`createCliAgent`）外面看不到；沙箱那幾條還由測試握著 `SandboxModeController`，`createCliAgent` 不把它交出來。
  *
- * 背景續行子代理的探針（[#738](https://github.com/DemianLi/nexus-agent/issues/738)，地圖 #737 的第一張）。
+ * 背景續行子代理的探針。
  *
- * 規格是 #708：子代理活在 `task` 那一次呼叫**以外**，派出去當場回編號，之後收到訊息再開新的一輪。這支檔案不實作它、
- * 不改任何產品程式碼，只回答「我們的組裝哪幾塊能照搬、哪幾塊要換載體」，用真組裝＋假模型量：
+ * 規格：子代理活在 `task` 那一次呼叫**以外**，派出去當場回編號，之後收到訊息再開新的一輪。這支檔案不實作它，
+ * 只回答「我們的組裝哪幾塊能照搬、哪幾塊要換載體」，用真組裝＋假模型量：
  *
  * 1. 子代理在 `task` 外用自己的 thread id 連跑兩輪，第二輪看得到第一輪。
  * 2. 換了組裝路之後，核准自動拒絕、問答拒絕樁、圍堵、摘要、檔案工具都還在。
  * 3. 沙箱快照：委派之後 root 切模式，第一輪與被叫醒的第二輪各讀到什麼。
  * 4. root 按停止，背景那一輪還活著；背景在 root 收掉之後拋錯，行程不死。
  *
- * 另外量了卡上第 5 項要動的「身分」那一格：背景圖的呼叫會被認成誰。
+ * 另外量了第 5 項的「身分」那一格：背景圖的呼叫會被認成誰。
  *
- * **留在樹上當絆索**：斷言釘的是今天量到的樣子，包括「今天做不到」的那幾條。後面的子卡落地時，把那幾條翻成
- * 正面驗收；哪一條先紅，就是哪一塊已經換了載體。每條的註解寫明量到什麼、對應卡上哪一項。
+ * **留在樹上當絆索**：斷言釘的是量到的樣子，包括做不到的那幾條；哪一條紅了，就是哪一塊已經換了載體。每條的註解寫明量到什麼、對應哪一項。
  *
- * **怎麼拿到 fold 交給基座的 `SubAgent` 規格**：攔 `createDeepAgent` 收到的參數（`vi.mock` 包一層，原樣轉呼叫），
+ * **怎麼拿到 fold 交給基座的 `SubAgent` 規格**：攔 `assembleAgent` 收到的參數（`vi.mock` 包一層，原樣轉呼叫），
  * 所以看到的就是產品路徑真的交出去的東西，不是另跑一次 fold 的複本。
  *
- * **背景圖怎麼編**：`compileBackground` 拿同一份規格自己編一張帶存檔點的圖（卡上的乙路），現在是產品出口
- * `compileSubagentGraph`（#825）；基座替子代理補的那一疊預設（檔案系統、摘要、補懸空工具呼叫）由它補回。
- * `baseDefaults`／`mergeByName` 只剩「基座 `task` 那條路長什麼樣」的對照組還在用。
+ * **背景圖怎麼編**：`compileBackground` 拿同一份規格自己編一張帶存檔點的圖（乙路），用的是產品出口
+ * `compileSubagentGraph`；基座替子代理補的那一疊預設（檔案系統、摘要、補懸空工具呼叫）由它補回。
+ * `baseDefaults`／`mergeByName` 只給「基座 `task` 那條路長什麼樣」的對照組用。
  *
  * **零憑證、零外部連線**：模型是 `ScriptedChatModel`。腳本的輪數是全域依序吃的，root 與背景搶同一條，
  * 所以需要順序的測試用閘門（`Gates`）讓 root 停在一顆工具裡，等背景的輪吃完再放行。
@@ -82,7 +81,7 @@ const shippedSandboxPolicy = (await shippedPlugins()).find(
 if (shippedSandboxPolicy === undefined) throw new Error('出貨清單上沒有 sandbox-policy 那一列');
 const sandboxPolicyRow = shippedSandboxPolicy;
 
-/** `assembleAgent` 收到的參數，最近一次（產品路徑自有組裝點，取代以前的 `createDeepAgent`）。 */
+/** `assembleAgent` 收到的參數，最近一次（產品路徑自有組裝點）。 */
 const captured = vi.hoisted(() => ({ params: undefined as Record<string, unknown> | undefined }));
 
 vi.mock('@nexus/core', async (importOriginal) => {
@@ -212,7 +211,7 @@ function baseDefaults(backend: unknown, permissions?: unknown): AgentMiddleware[
 
 /**
  * 同基座 `mergeMiddlewareStack` 的形狀：預設那疊裡同名的原地換成規格自己帶的，沒撞名的接在後面。
- * 基座那個沒有匯出，這裡是探針自己的複本；子卡落地時要決定是複本還是向上游要。
+ * 基座那個沒有匯出，這裡是探針自己的複本。
  */
 function mergeByName(
   defaults: readonly AgentMiddleware[],
@@ -227,7 +226,7 @@ function mergeByName(
 }
 
 /**
- * 乙路：拿同一份規格自己編一張帶存檔點的圖——現在是產品出口 `compileSubagentGraph`（#825）。
+ * 乙路：拿同一份規格自己編一張帶存檔點的圖——用產品出口 `compileSubagentGraph`。
  * `omitPermissions` 是對照組：規格與組裝點都不帶 permissions，全域的 deny 就消失。
  */
 function compileBackground(
@@ -297,7 +296,7 @@ describe('第 1 項：子代理在 task 以外用自己的 thread id 連跑兩�
       await runBackground(graph, '第一輪的話');
       await runBackground(graph, '第二輪的話');
 
-      // 驗收：第二輪那次模型呼叫錄到的 messages 裡有第一輪的對話。
+      // 第二輪那次模型呼叫錄到的 messages 裡有第一輪的對話。
       expect(model.prompts).toHaveLength(2);
       expect(texts(model.prompts[1] ?? [])).toEqual(
         expect.arrayContaining(['第一輪的話', '一號回覆', '第二輪的話']),
@@ -410,7 +409,7 @@ describe('第 2 項：換了組裝路之後 fold 注進規格的東西還在不�
           'nexusTurnCancelModelSignal',
         ]),
       );
-      // 屏障（#711 第 2 步）在最外，緊接著圍堵，中止最內層（fold 的位置契約）。
+      // 屏障在最外，緊接著圍堵，中止最內層（fold 的位置契約）。
       expect(specNames.slice(0, 2)).toEqual(['nexusToolBarrier', 'nexusToolFailureContainment']);
       expect(specNames.at(-1)).toBe('nexusTurnCancelModelSignal');
     } finally {
@@ -442,7 +441,7 @@ describe('第 2 項：換了組裝路之後 fold 注進規格的東西還在不�
       [WORKER, createSubmitRecordPlugin()],
     );
     try {
-      // 走產品的 `compileSubagent`：背景圖的核准閘門在編圖時換成 `policy-never` 那顆（#328 第 1 項：fold 放進規格的是前景用的，跟 root 同一顆）。
+      // 走產品的 `compileSubagent`：背景圖的核准閘門在編圖時換成 `policy-never` 那顆（fold 放進規格的是前景用的，跟 root 同一顆）。
       const graph = run.built.compileSubagent(
         'worker',
         new MemorySaver(),
@@ -592,7 +591,7 @@ describe('第 2 項（續）：全域 deny 規則與大結果外溢在背景圖�
 // ───────────────────────────── 第 3 項 ─────────────────────────────
 
 /**
- * 對照組：**只換 `current`** 的控制器。正式的入口是 `SandboxModeController.delegateAs`（#827），它重新進控制器自己那份 ALS；
+ * 對照組：**只換 `current`** 的控制器。正式的入口是 `SandboxModeController.delegateAs`，它重新進控制器自己那份 ALS；
  * 這裡覆寫 `current` 只為了量「只換 `current`」漏掉什麼（root 的一次性 grant 與委派標記）。
  */
 class PinnedController extends SandboxModeController {
@@ -732,8 +731,8 @@ describe('第 3 項：沙箱快照在背景路徑上', () => {
   });
 
   /**
-   * 產品路徑（#827）：委派那刻子代理的日誌第一次開啟，寫下 `sandbox/mode { source: 'delegation' }`；被叫醒的每一輪從
-   * 那份日誌讀回、重新進。這裡背景圖帶身分鍵（#823），所以它的工具呼叫與日誌歸在自己名下。
+   * 產品路徑：委派那刻子代理的日誌第一次開啟，寫下 `sandbox/mode { source: 'delegation' }`；被叫醒的每一輪從
+   * 那份日誌讀回、重新進。這裡背景圖帶身分鍵，所以它的工具呼叫與日誌歸在自己名下。
    */
   for (const [delegated, later, expectation] of [
     ['workspace-write', 'read-only', 'Successfully wrote'],
@@ -901,8 +900,8 @@ function backgroundPlugin(bg: Background): PluginEntry {
   };
 }
 
-// 卡 4（#829）已把 `loop` 這條路落成產品出口 `BackgroundSubagentHost`（`background-subagents.ts`），正面驗收在
-// `background-subagents.test.ts`。這一組留著當對照：`inherit` 的兩個缺陷與「沒放身分鍵就被認成 root」仍是今天的樣子。
+// `loop` 這條路的產品出口是 `BackgroundSubagentHost`（`background-subagents.ts`），正面驗收在
+// `background-subagents.test.ts`。這一組是對照：`inherit` 的兩個缺陷與「沒放身分鍵就被認成 root」。
 describe('背景那一輪由 root 的工具拉起（第 1、4、5 項的實況）', () => {
   const timers: ReturnType<typeof setInterval>[] = [];
   afterEach(() => {
@@ -1085,12 +1084,12 @@ describe('背景那一輪由 root 的工具拉起（第 1、4、5 項的實況�
       const [seen] = run.bg.seen;
       // 想靠傳 `checkpoint_ns` 給背景圖一個穩定的命名空間：不行，最上層的圖自己重寫它。
       expect(seen?.checkpoint_ns).not.toBe('bg-1');
-      // 有身分鍵之後，位址是背景子代理，不再是 root（#823）。
+      // 有身分鍵之後，位址是背景子代理，不是 root。
       expect(toolCallSessionAddress({ configurable: seen })).toEqual({
         kind: 'subagent',
         runId: 'bg-1',
       });
-      // 顯式的鍵可以（#823）：身分改成先讀這種鍵，見下一條。
+      // 顯式的鍵可以：身分先讀這種鍵，見下一條。
       expect(seen?.[BACKGROUND_SESSION_CONFIG_KEY]).toBe('bg-1');
     } finally {
       await run.close();
@@ -1195,7 +1194,7 @@ describe('背景那一輪由 root 的工具拉起（第 1、4、5 項的實況�
 
 /**
  * 第 4 項後半要走 pump 那條產品路徑量：`streamEvents` v3 會替每次工具呼叫建一顆沒人 await 的 `output` promise，
- * 工具本體一拋錯它就 reject（#346）。上面 `invoke` 的那幾條碰不到這一層，所以 `unhandled: []` 不算證據。
+ * 工具本體一拋錯它就 reject。上面 `invoke` 的那幾條碰不到這一層，所以 `unhandled: []` 不算證據。
  */
 describe('第 4 項：背景那一輪走 v3 串流時的孤兒 rejection', () => {
   const BOOM_BG: PluginEntry = {
@@ -1243,8 +1242,8 @@ describe('第 4 項：背景那一輪走 v3 串流時的孤兒 rejection', () =>
    * 背景圖包一顆自己的 `ThreadPump`：pump 替它寫輪次（`turn/start`、`turn/end`、`turn/failed`），也替 v3 投影掛 catch。
    * 但模型與工具的事件是圍堵與記錄器經 `registry.sessions.forCall` 寫的，它只認**組裝點綁著的那一張**會話註冊表：
    * - 背景 pump 沒接上組裝：事件寫進 root 的日誌（位址被認成 root），背景 pump 自己的日誌只有輪次。
-   * - 兩張都接上：`forCall` 依呼叫的 `thread_id` 挑（#1418）——背景圖的 `thread_id` 就是背景 pump 的根 id，
-   *   事件寫進**背景 pump 自己的日誌**，root 的日誌一顆都不多。以前這裡回 `ambiguous`、兩邊都沒有。
+   * - 兩張都接上：`forCall` 依呼叫的 `thread_id` 挑——背景圖的 `thread_id` 就是背景 pump 的根 id，
+   *   事件寫進**背景 pump 自己的日誌**，root 的日誌一顆都不多。
    */
   for (const attached of [false, true]) {
     for (const [label, turns, expectedEnd] of [

@@ -1,5 +1,5 @@
 /**
- * 出貨組裝上接住失敗、再往內交一次的兩格（#2416）：串流重打（`nexusStreamRetry`）與圖片省略的接住端（`nexusImageOffloadRecovery`）。
+ * 出貨組裝上接住失敗、再往內交一次的兩格：串流重打（`nexusStreamRetry`）與圖片省略的接住端（`nexusImageOffloadRecovery`）。
  * 兩顆都由 core 造、各登記了一步（`@nexus/core` 的 `withModelCallStep`），native 的 root 在原位直接呼叫；次數與路徑由 core 的
  * `native-loop/request-error-cells.test.ts` 數。這裡守宿主那一側：`--live` 組出來的 native agent 上，兩顆都還帶著登記。
  *

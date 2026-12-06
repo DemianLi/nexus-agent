@@ -46,7 +46,7 @@ describe('plugin 這一層', () => {
     await registry.services.use(SESSION_TELEMETRY_SERVICE).shutdown();
   });
 
-  // **翻面過的絆索**（#453）：原本是工廠當場拋，現在驗在載入的時候——工廠只是薄薄一層，
+  // 驗在載入的時候，不是工廠當場拋——工廠只是薄薄一層，
   // 錯誤訊息因此指得出是清單裡哪一個條目，那是從 YAML 載入時唯一指得到的東西。
   it('清單上寫 mode: full 的整份載入失敗', async () => {
     await expect(
@@ -66,8 +66,7 @@ describe('plugin 這一層', () => {
   });
 
   it('exporter 的未知欄位讓載入失敗——**這一格是登記過的 API 收窄**', async () => {
-    // 原本 `exporter` 是原樣轉交整個 `OTLPExporterNodeConfigBase`，SDK 有什麼就收什麼。
-    // 改成資料之後只留得下純資料的那幾格：`httpAgentOptions` 可以是工廠函式，擋掉了。
+    // `exporter` 只收純資料的那幾格：`httpAgentOptions` 可以是工廠函式，擋掉。
     const bad = [
       {
         plugin: telemetryOtelPlugin,

@@ -1,5 +1,5 @@
 /**
- * 附件儲存（[#732](https://github.com/DemianLi/nexus-agent/issues/732)）：內容定址、原樣存、權限位元、去重、取消、
+ * 附件儲存：內容定址、原樣存、權限位元、去重、取消、
  * 模型讀得到。測試用的目錄放 `/var/tmp`（見記憶「夾具在 tmpdir 會撞上暫存目錄規則」），不碰真的 `~/.nexus-agent`。
  */
 
@@ -43,7 +43,7 @@ async function* chunks(...parts: string[]): AsyncGenerator<Uint8Array> {
   for (const part of parts) yield Buffer.from(part);
 }
 
-/** 日誌只有一則 turn/start，引用給定的檔案參照：路由的 scope 用（#1773）。 */
+/** 日誌只有一則 turn/start，引用給定的檔案參照：路由的 scope 用。 */
 const scopeReferencing = (...refs: { attachmentId: string; name: string; bytes: number }[]) =>
   scopeOfEvents([
     {

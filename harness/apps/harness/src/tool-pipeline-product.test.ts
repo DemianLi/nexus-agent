@@ -1,5 +1,5 @@
 /**
- * **工具事件掛進真的組裝之後**（[#1248](https://github.com/DemianLi/nexus-agent/issues/1248)，S1a 的驗收）。
+ * **工具事件掛進真的組裝之後**。
  *
  * 單元層（`harness/packages/nexus-core/src/tool-pipeline.test.ts`）量生產者自己的規則；這一份量的是掛進 `createNexusAgent`
  * 之後還成不成立，而且**每一種結果從它真正的生產者冒出來**（基座的 ToolNode、超時、輸出校驗、核准閘門），不是手搭的假 handler：
@@ -36,7 +36,6 @@ const ROOT_ID = 'tool-pipeline-root';
 
 type ToolResult = SessionEventMap['tool/result'];
 
-/** 計數：`danger` 的本體跑了幾次。 */
 const dangerRuns = { count: 0 };
 
 const toolsPlugin: PluginEntry = {

@@ -1,6 +1,5 @@
 /**
- * 行程被強制結束時，還在跑的 rg 跟著被收掉（[#1532](https://github.com/DemianLi/nexus-agent/issues/1532) 補充，
- * 登記表是 [#1542](https://github.com/DemianLi/nexus-agent/issues/1542) 的 `trackHostExitChild`）。
+ * 行程被強制結束時，還在跑的 rg 跟著被收掉（登記表是 `trackHostExitChild`）。
  *
  * **另起一個子行程當「serve」**：它用 {@link ContainedFilesystemBackend.grep} 起一支假 rg（忽略 SIGTERM、一直掛著），
  * 等假 rg 起來就 `process.exit(0)`——強制結束的三條路最後都走這一步。父測試等它結束，看假 rg 還在不在。

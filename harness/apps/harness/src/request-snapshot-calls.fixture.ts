@@ -1,5 +1,5 @@
 /**
- * 請求快照與作廢的嘗試各歸哪次模型呼叫（[#2416](https://github.com/DemianLi/nexus-agent/issues/2416)，格式 55），夾具產生器與
+ * 請求快照與作廢的嘗試各歸哪次模型呼叫（格式 55），夾具產生器與
  * `session-format-fixtures.test.ts` 共用。
  *
  * - `request/*` 有兩種形狀：54 以前帶 `modelCall`、寫在 `model/start` 之後；55 起不帶、寫在它所屬那次的 `model/start` 之前。

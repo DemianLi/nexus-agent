@@ -1,5 +1,5 @@
 /**
- * `history_read`、`history_search` 的工具層（[#2777](https://github.com/DemianLi/nexus-agent/issues/2777)）：讀的是哪一份日誌、
+ * `history_read`、`history_search` 的工具層：讀的是哪一份日誌、
  * 沒有日誌時回什麼、參數不對時回什麼。怎麼從日誌推回那幾段在 `@nexus/core` 的 `history-recall.test.ts`；
  * 續接之後讀得回來在 `history-recall-resume.test.ts`。
  */

@@ -1,6 +1,5 @@
 /**
- * 插件與執行中 nexus 的相容性檢查（[#1137](https://github.com/DemianLi/nexus-agent/issues/1137)、
- * [#1568](https://github.com/DemianLi/nexus-agent/issues/1568)）：只讀 manifest 的 `engines.nexus` 與 peer 範圍，不 import 插件。
+ * 插件與執行中 nexus 的相容性檢查：只讀 manifest 的 `engines.nexus` 與 peer 範圍，不 import 插件。
  * 接進載入器、掉的是哪一列，見 `plugin-config.test.ts`。
  */
 

@@ -1,5 +1,5 @@
 /**
- * 寫入口試掛碰到連不上的 MCP 列（[#2125](https://github.com/DemianLi/nexus-agent/issues/2125)）：沒寫 `failOnStartupError` 的列，
+ * 寫入口試掛碰到連不上的 MCP 列：沒寫 `failOnStartupError` 的列，
  * 試掛最多等 {@link FIRST_CONNECT_WAIT_MS} 就照「連不上」處理；寫了的列照舊等到落定、連不上算掉，判法同 serve。
  *
  * 試掛收池之後，還在握手的子行程照樣活到 SDK 的請求逾時（`@nexus/mcp-pool` `supervisor.ts` 檔頭偏離 6），所以「寫一次要多久、

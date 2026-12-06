@@ -1,14 +1,14 @@
 /**
- * 閒置逐出走完**serve 的組裝**（[#1484](https://github.com/DemianLi/nexus-agent/issues/1484)，驗收 B、E、G 的接線那一半）。
+ * 閒置逐出走完**serve 的組裝**。
  *
  * `idle-eviction.test.ts` 直接把 `idleEvictMs` 傳給 wire handler，量的是逐出的語意；那種測法拿掉 `serve-run.ts` 把設定交給
  * handler 的那幾行也照樣綠。這一檔從 `runServe` 起——home 層放一份把 `thread-capacity` 的 `idleEvictAfterMs` 設小的 patch——
  * 量「設定列 → `startupSetting` → `createWireHandler` → 掃描 → 撤 → 重寫快照」整條線：
  *
  * - **接線**：閒置夠久真的被撤（伺服器日誌有 `[閒置逐出]`），撤完 `plugin-snapshot.json` 不再列它握著的設定版本。
- * - **B 等價於重啟**：同一組操作（說一輪、`/permission read-only`），一邊撤掉再開、一邊重啟 serve 再開，開出來的歷史與權限模式一樣。
- * - **goal 撤掉再開 ＝ 重啟再開**（#1486）：目標從落盤的日誌折回來，授權不持久（`/goal` 看得到的狀態兩邊一樣）。
- * - **沒落盤就不逐出**，而且啟動日誌明說「沒有落盤，不逐出」（#1619 起出廠就有 T，措辭不暗示管理者設錯了）。
+ * - **撤掉再開等價於重啟**：同一組操作（說一輪、`/permission read-only`），一邊撤掉再開、一邊重啟 serve 再開，開出來的歷史與權限模式一樣。
+ * - **goal 撤掉再開 ＝ 重啟再開**：目標從落盤的日誌折回來，授權不持久（`/goal` 看得到的狀態兩邊一樣）。
+ * - **沒落盤就不逐出**，而且啟動日誌明說「沒有落盤，不逐出」（出廠就有 T，措辭不暗示管理者設錯了）。
  *
  * 輪詢間隔的下限是 1 秒，所以這一檔的每一條要等一兩秒。**零憑證、零外部連線**：模型是預設的假模型。
  */
@@ -72,7 +72,7 @@ async function start(h: Home, lines: string[], raw?: string[]): Promise<RunningS
     argv: ['--port', '0', '--patch', OPTIONAL_ROWS_PATCH, '--workspace', h.workspace],
     log: bodyLog(lines, raw),
     env: h.env,
-    // 量的是逐出與續接，不是私有根：可寫根固定成 `--workspace`（接縫，#1775 之前的形狀）。
+    // 量的是逐出與續接，不是私有根：可寫根固定成 `--workspace`（接縫）。
     workspaceRootOf: () => h.workspace,
   })) as RunningServe;
   running.push(server);
@@ -127,7 +127,7 @@ async function observe(client: WireClient, thread: string, workspace: string) {
   return { entries, permission: (permission.text ?? '').replaceAll(workspace, '<工作區>') };
 }
 
-/** 這條 thread 的 root 日誌（落盤的那一份）上，依序每一顆事件的型別與資料（經 `session-files.fixture.ts`，#1868）。 */
+/** 這條 thread 的 root 日誌（落盤的那一份）上，依序每一顆事件的型別與資料（經 `session-files.fixture.ts`）。 */
 function rootLogEvents(h: Home, thread: string): Promise<{ type: string; data: unknown }[]> {
   return sessionEventsOf(join(h.dir, HARNESS_SESSIONS_DIR_NAME), thread);
 }
@@ -149,7 +149,7 @@ describe('閒置逐出從 serve 組裝起（#1484）', () => {
     expect(echoBefore?.live?.[0]?.threads).toContain('t1');
 
     await until(() => evictedLine(lines, 't1'));
-    // 等級：正常撤出記憶體是 info，不是 warn（#1534）；門檻調到 warn 的主機不為它出一行。
+    // 等級：正常撤出記憶體是 info，不是 warn；門檻調到 warn 的主機不為它出一行。
     expect(levelsOf(raw, '[閒置逐出] thread "t1"')).toEqual(['I']);
     // 撤完才重寫快照（占位放掉之前），所以等它出現。
     await until(() => {
@@ -229,8 +229,8 @@ describe('閒置逐出從 serve 組裝起（#1484）', () => {
 
   it('goal：撤掉再開 ＝ 重啟再開（目標從落盤的日誌折回來；授權不持久，所以兩邊 /goal 讀到的一樣）', async () => {
     // 同一組操作：說一輪、建目標、暫停它（只有 active 且 armed 的目標擋逐出；暫停之後才撤得掉）。
-    // serve 預設開續行排程器：目標一建出來就一輪接一輪地跑。`/goal pause` 跑著的時候也收（#1516，`runWhileBusy`），而且當場中止那一輪，
-    // 所以直接打一次就好，不必賭兩輪之間的縫（以前這裡要重打到被接受為止，CI 慢時才過得了）。
+    // serve 預設開續行排程器：目標一建出來就一輪接一輪地跑。`/goal pause` 跑著的時候也收（`runWhileBusy`），而且當場中止那一輪，
+    // 所以直接打一次就好，不必賭兩輪之間的縫。
     const goalSetup = async (client: WireClient, thread: string): Promise<void> => {
       const controller = new AbortController();
       const events = await client.openEvents(thread, { signal: controller.signal });

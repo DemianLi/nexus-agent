@@ -1,5 +1,5 @@
 /**
- * 子代理的日誌接得回派它的那一輪與那一顆呼叫（[#1023](https://github.com/DemianLi/nexus-agent/issues/1023)）。
+ * 子代理的日誌接得回派它的那一輪與那一顆呼叫。
  *
  * **全走產品組裝**：`createNexusAgent`＋腳本模型＋`ThreadPump`＋`attachSession`，日誌經 `attachSessionPersistence` 落到
  * JSONL 後端，再用離線掃描那一份讀法（`readSessionLogs`）讀回來——判準量的是**落盤的那一份**，不是記憶體裡的。
@@ -229,8 +229,8 @@ function delegationCard(state: ConversationState): ToolEntry | undefined {
 }
 
 /**
- * 卡上兩組新欄位並存（#1041 的條目時刻與本卡的子會話）：收掉的卡兩個時刻都在、有先後，子會話也在。
- * 時刻的規則本身由 #1041 的 `wire-entry-timestamps.test.ts` 量，這裡只證明目錄那顆 frame 沒有把它們弄丟或改寫成別的形狀。
+ * 卡上兩組欄位並存（條目時刻與子會話）：收掉的卡兩個時刻都在、有先後，子會話也在。
+ * 時刻的規則本身由 `wire-entry-timestamps.test.ts` 量，這裡只證明目錄那顆 frame 沒有把它們弄丟或改寫成別的形狀。
  */
 function expectBoth(found: ToolEntry | undefined, session: ToolEntry['subagentSession']): void {
   expect(found?.status).toBe('done');

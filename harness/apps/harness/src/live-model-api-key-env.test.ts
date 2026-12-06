@@ -1,9 +1,8 @@
 /**
- * **`live-model` 那一列的 `apiKeyEnv`：金鑰的名字由設定決定，一路走到每個建模型的地方**
- * （[#1604](https://github.com/DemianLi/nexus-agent/issues/1604)，N0200）。
+ * **`live-model` 那一列的 `apiKeyEnv`：金鑰的名字由設定決定，一路走到每個建模型的地方**。
  *
  * 把 `baseUrl` 指到公司內部閘道時，金鑰可以叫 `GATEWAY_KEY`，受管憑證檔的 `refs:`、啟動環境、`.env` 都照這個名字找，
- * 缺金鑰與格式錯誤的訊息講的也是它；沒寫就照舊是 `NVIDIA_API_KEY`。
+ * 缺金鑰與格式錯誤的訊息講的也是它；沒寫就是 `NVIDIA_API_KEY`。
  *
  * **接線的幾條從真的入口起量**（`runServe --live`、`runCli --live`；`apiKeyEnv` 經 `--patch` 進去，不在測試裡自己傳設定物件），
  * 對手方是 loopback 上的假端點，記每個請求帶的 `Authorization` 與 `model`。`createLiveModel` 在三個地方被呼叫（對話與換模型、標題、
@@ -242,7 +241,7 @@ describe('serve：金鑰名跟著設定走', () => {
     running = await serve(where, []);
     await oneTurn(running, B);
 
-    // 走的是換過去的那顆、標題也在（標題沿用主請求走的模型，#723）。
+    // 走的是換過去的那顆、標題也在（標題沿用主請求走的模型）。
     const main = upstream!.seen.filter((entry) => !entry.title);
     const title = upstream!.seen.filter((entry) => entry.title);
     expect(main.map((entry) => entry.model)).toEqual([B]);

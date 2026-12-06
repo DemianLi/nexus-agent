@@ -1,10 +1,10 @@
 /**
- * 會話日誌太大，serve 在讀之前就拒收那一條，**其他 thread 照常**（[#2115](https://github.com/DemianLi/nexus-agent/issues/2115)）。
+ * 會話日誌太大，serve 在讀之前就拒收那一條，**其他 thread 照常**。
  *
  * 從 `runServe` 起：真的 serve、真的 JSONL 存放處、真的 wire client。不造幾百 MiB 的日誌，把額度換成比那份日誌小一個位元組
  * （`RunServeOptions.sessionLogBudget`）：拒收的判準只看大小，跟換出廠的哪個數無關。出廠容量怎麼算見 `session-log-budget.test.ts`。
  *
- * 開著的日誌長過額度時講一行也在這裡量（#2215）。
+ * 開著的日誌長過額度時講一行也在這裡量。
  *
  * **零憑證、零外部連線**：模型是腳本。
  */
@@ -32,7 +32,7 @@ afterEach(async () => {
   serve = undefined;
 });
 
-/** 內容搜尋那一列出廠不開（#631），打開它才量得到搜尋那一道。 */
+/** 內容搜尋那一列出廠不開，打開它才量得到搜尋那一道。 */
 const OPEN_SEARCH = '- id: thread-search\n  config:\n    openAt: first-search\n';
 
 async function start(

@@ -1,6 +1,5 @@
 /**
- * serve 帶 `--workspace` 起來時，`--patch` 不能落在工作區（#2162），key 來源與 harness home 不能跟工作區重疊
- * （[#1620](https://github.com/DemianLi/nexus-agent/issues/1620)）——端到端，走 `runServe`。
+ * serve 帶 `--workspace` 起來時，`--patch` 不能落在工作區，key 來源與 harness home 不能跟工作區重疊——端到端，走 `runServe`。
  *
  * 函式本身的邊界（相等、`--workspace /`、反方向、舊位置、ELOOP）在 `launch-paths.test.ts`。**這一檔只 import `runServe` 與
  * 測試夾具**，同一份檔可以原封不動丟到還沒有這道檢查的樹上跑，量「今天起得來」。

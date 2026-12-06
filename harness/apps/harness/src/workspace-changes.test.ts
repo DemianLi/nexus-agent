@@ -1,6 +1,5 @@
 /**
- * **每一輪的改動紀錄在真的圖、真的 pump、歷史路由與兩條 `changes` 路由上跑一次**——
- * [#443](https://github.com/DemianLi/nexus-agent/issues/443) 的端到端驗收。
+ * **每一輪的改動紀錄在真的圖、真的 pump、歷史路由與兩條 `changes` 路由上跑一次**。
  *
  * `@nexus/plugin-workspace-changes` 自己的測試走 registry 那一層，證得了時序（核准點、中止、下一輪已開）；
  * 證不了的是：
@@ -11,10 +10,10 @@
  * 4. 子代理用檔案工具改的檔算進 root 那一輪。
  * 5. 暫存目錄是 `0700`，thread 收掉時整個刪掉。
  * 6. 組裝點只在 serve、有 `--workspace` 時掛。
- * 7. 工作區是 git repo 時，檔案工具以外的改動也在摘要裡（[#461](https://github.com/DemianLi/nexus-agent/issues/461)）。
+ * 7. 工作區是 git repo 時，檔案工具以外的改動也在摘要裡。
  * 8. 被核准閘門拒絕、被子代理工具過濾擋下的呼叫不擷取；插話跳回模型時不算一輪停了，真的停時只記一次。
  *
- * **走產品組裝**（#670）：agent 是 `createCliAgent`（`workspaceChanges: true`、`--workspace`、`--sandbox`）組的，改動紀錄那顆 plugin、
+ * **走產品組裝**：agent 是 `createCliAgent`（`workspaceChanges: true`、`--workspace`、`--sandbox`）組的，改動紀錄那顆 plugin、
  * backend 是組裝點建的、沙箱控制器是 `sandbox-policy` 建的，模型換成清單上的腳本提供者。暫存根產品組裝不給（預設 `os.tmpdir()`），
  * 所以這裡把 `TMPDIR` 指到測試自己的目錄，量「暫存目錄是 0700、收掉時刪掉」。
  *
@@ -61,7 +60,7 @@ import { useTempDirs } from './temp-dirs.testkit.js';
 import { createWireHandler } from './wire-handler.js';
 import { watchSessionRelationships } from './session-relationships.testkit.js';
 
-// 「每一輪改了哪些檔」那一列在 serve 專屬層（`cordis.serve.yml`，#669 第 4 步）：這支測試的產品組裝是 serve 的那一份，
+// 「每一輪改了哪些檔」那一列在 serve 專屬層（`cordis.serve.yml`）：這支測試的產品組裝是 serve 的那一份，
 // CLI 的（`shippedPlugins`）只在「組裝點」那幾條拿來對照。
 const shipped = await shippedServePlugins();
 const cliShipped = await shippedPlugins();
@@ -293,7 +292,7 @@ describe('每一輪的改動紀錄在真的圖上', () => {
       expect(changesIn(outcome.live)).toEqual([{ seq }]);
       expect(changesIn(outcome.history)).toEqual([{ seq }]);
       expect(outcome.violations).toEqual([]);
-      // **折疊器替它長一格**（照 #441，由原本「不替它長格子」那條翻面）：即時與歷史各折出同一格，落在最後
+      // **折疊器替它長一格**：即時與歷史各折出同一格，落在最後
       // 那張工具卡之後；拿掉這一格，剩下的畫面（包括決定評分按鈕位置的輪尾）跟沒有這顆 frame 時一模一樣。
       const without = (frames: readonly Event[]) =>
         frames.filter((frame) => changesIn([frame]).length === 0);
@@ -313,7 +312,7 @@ describe('每一輪的改動紀錄在真的圖上', () => {
         expect(state.turnStart).toBe(bare.turnStart + 1);
         return state.entries.filter((entry) => entry.kind === 'workspace-changes');
       });
-      // 時刻兩條路的時鐘不同（#1030）：即時是 pump 合成那一刻、歷史是日誌那一筆，這裡只比內容。
+      // 時刻兩條路的時鐘不同：即時是 pump 合成那一刻、歷史是日誌那一筆，這裡只比內容。
       const entry = {
         kind: 'workspace-changes',
         id: `workspace-changes:${seq}`,
@@ -405,7 +404,7 @@ describe('每一輪的改動紀錄在真的圖上', () => {
         body: '{}',
       });
       expect(post.status).toBe(404);
-      // **兩道認證閘門排在路徑判斷之前**（#424）：多人共用主機上，同機的其他使用者拿不到摘要與內容。
+      // **兩道認證閘門排在路徑判斷之前**：多人共用主機上，同機的其他使用者拿不到摘要與內容。
       for (const path of [`${summaryPath}?seq=${seq}`, `${diffPath}?seq=${seq}&index=0`]) {
         const url = `${BASE_URL}${path}`;
         const json = { 'content-type': 'application/json' };
@@ -514,8 +513,8 @@ describe('每一輪的改動紀錄在真的圖上', () => {
   it('沒呼叫工具的一輪：不記、不送', async () => {
     const outcome = await run([{ content: '只是聊天。' }], FILES);
     try {
-      // **不在 repo 裡的工作區的前提**：`--workspace` 底下模型改檔只經這三顆，沒有 `execute`（#443 第二則
-      // 決議）。這一條紅了表示換了一顆有 shell 的 backend：repo 裡的工作區有 git 快照（#461）照樣涵蓋，
+      // **不在 repo 裡的工作區的前提**：`--workspace` 底下模型改檔只經這三顆，沒有 `execute`。
+      // 這一條紅了表示換了一顆有 shell 的 backend：repo 裡的工作區有 git 快照照樣涵蓋，
       // 不在 repo 裡的會漏掉 shell 改的檔，到時要重新決定接不接受這個缺口。
       expect(outcome.boundToolNames).toEqual(
         expect.arrayContaining(['write_file', 'edit_file', 'delete']),
@@ -628,10 +627,9 @@ describe('組裝點', () => {
   });
 
   /**
-   * **兩次組裝各拿各的一份**（[#459](https://github.com/DemianLi/nexus-agent/issues/459)）。
+   * **兩次組裝各拿各的一份**。
    *
-   * 從前工廠回的那一份帶著閉包狀態，所以「一份只能掛一次組裝」要用一顆 `applied` 旗標擋。
-   * 現在狀態住在 `apply` 裡，而 `serve-run.ts` 每條 thread 各跑一次 `createCliAgent`——
+   * 狀態住在 `apply` 裡，而 `serve-run.ts` 每條 thread 各跑一次 `createCliAgent`——
    * 這一條釘的是「`createCliAgent` 交出來的是這一次組裝提供的那一份」。服務名寫錯、或
    * `provide` 整個拿掉，這裡就是 `undefined`。
    */
@@ -693,11 +691,11 @@ describe('工作區外', () => {
 
   it('danger-full-access：列出來，`path` 是主機絕對路徑，diff 帶內容', async () => {
     // 比較會把工作區外的檔的全文送到瀏覽器；必須把這類內容留在主機上的部署要把
-    // 這項功能從組裝拿掉。瀏覽器那端是通過會話認證（#424）的同一個人，讀得到的也是 harness 行程本來就讀得到的。
+    // 這項功能從組裝拿掉。瀏覽器那端是通過會話認證的同一個人，讀得到的也是 harness 行程本來就讀得到的。
     const outside = await outsideDirectory();
     const outcome = await run(THROUGH_LINK, FILES, {
       mode: 'danger-full-access',
-      // 出廠表沒有全開（#1621）：部署方加回那一組之後才起得來。
+      // 出廠表沒有全開：部署方加回那一組之後才起得來。
       rows: await shippedPluginsWithFullAccess({ serve: true }),
       setup: (root) => symlink(outside, join(root, 'out')),
     });

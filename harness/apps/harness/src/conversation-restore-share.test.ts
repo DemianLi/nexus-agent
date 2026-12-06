@@ -1,5 +1,5 @@
 /**
- * 續接灌回 graph state 時，訊息巢狀的值與讀盤的日誌共用、層數用讀盤時記下的（[#2117](https://github.com/DemianLi/nexus-agent/issues/2117)）。
+ * 續接灌回 graph state 時，訊息巢狀的值與讀盤的日誌共用、層數用讀盤時記下的。
  *
  * 事件一律照讀盤那條路造：一行行 JSON 解出來，交給 `shareStoredEvents`。灌進去走真的 `createNexusAgent` 與 `PrunedMemorySaver`。
  */

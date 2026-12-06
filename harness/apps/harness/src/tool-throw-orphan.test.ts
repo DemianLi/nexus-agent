@@ -1,5 +1,5 @@
 /**
- * **工具本體拋錯，不留下沒人接的 rejection**——[#346](https://github.com/DemianLi/nexus-agent/issues/346) 的驗收。
+ * **工具本體拋錯，不留下沒人接的 rejection**。
  *
  * v3 `streamEvents` 替每一次工具呼叫（子代理那層、子代理本身也各一份）建一顆 `output` promise，
  * 沒有人有義務去 await 它。工具本體一拋錯，工具自己的 run manager 當下就發 `tool-error`

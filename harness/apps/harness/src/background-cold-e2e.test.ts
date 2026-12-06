@@ -1,6 +1,5 @@
 /**
- * 背景子代理的冷復活，端到端（[#1271](https://github.com/DemianLi/nexus-agent/issues/1271)，缺口源自
- * [#737](https://github.com/DemianLi/nexus-agent/issues/737)）。
+ * 背景子代理的冷復活，端到端。
  *
  * **全走產品組裝**：`createNexusAgent`＋腳本模型＋`ThreadPump`＋`attachSession`＋真的 JSONL 存放處。第一個行程派兩個背景子代理、
  * 跑到 idle、整個收掉；第二個行程用**全新的** `MemorySaver` 與模型（存檔點不落盤，所以第二個行程的圖 state 是空的）從同一個目錄
@@ -38,7 +37,7 @@ afterEach(teardownWorld);
 
 describe('重啟之後送話叫醒背景子代理', () => {
   /**
-   * native 明寫一遍（#2360）：沒有 checkpointer，叫醒的子代理只能從日誌灌回。`seedThread` 只收快取是空的 thread（不是空的就拋），
+   * native 明寫一遍：沒有 checkpointer，叫醒的子代理只能從日誌灌回。`seedThread` 只收快取是空的 thread（不是空的就拋），
    * 所以「叫醒時呼叫了它、沒拋」就是「快取是空的、對話只從日誌來」；prompt 以重啟之前那一份為前綴，證明灌回的就是那一份。
    */
   it.each(['langgraph', 'native'] as const)(
@@ -208,7 +207,7 @@ describe('重啟之後送話叫醒背景子代理', () => {
 });
 
 /**
- * 子代理的歷史從日誌推（`log`，[#2751](https://github.com/DemianLi/nexus-agent/issues/2751)）：背景子代理冷復活之後的那一輪。
+ * 子代理的歷史從日誌推（`log`）：背景子代理冷復活之後的那一輪。
  *
  * 推得回的日誌：跟 `state` 下一樣叫得醒、看得到重啟之前的對話。推不回的日誌：`state` 以空對話繼續（對照），
  * `log` 下那一輪失敗、模型沒被叫、錯誤訊息講「這個子代理」與出路，與 root 一樣不退回 state。

@@ -1,5 +1,5 @@
 /**
- * **`exit_plan_mode` 只有人關掉審核才收這一輪；其餘結局照常回頭叫模型**（[#1607](https://github.com/DemianLi/nexus-agent/issues/1607) PM 審查 B1／B2）。
+ * **`exit_plan_mode` 只有人關掉審核才收這一輪；其餘結局照常回頭叫模型**。
  *
  * 只有 `ASK_CANCELLED` 才 `exec.concludeTurn()`，拋錯與拒絕一律不收。這裡用產品組裝
  * （出貨清單、計劃模式開著）把每一種「不是關掉審核」的結局各跑一次，斷言**模型被叫了第二次**——它有機會改正：
@@ -10,8 +10,8 @@
  *
  * 另外釘兩件東西：
  *
- * - **錯誤碼不丟**（B2）：混批＋全攔核准閘門（headless），日誌上 `exit_plan_mode` 的 `tool/result` 仍帶 `APPROVAL_POLICY_NEVER`。
- * - **熱路徑位元組**：上面三種本體拒絕，第二次請求裡送給供應商的 tool 訊息，位元組跟改動前相同
+ * - **錯誤碼不丟**：混批＋全攔核准閘門（headless），日誌上 `exit_plan_mode` 的 `tool/result` 仍帶 `APPROVAL_POLICY_NEVER`。
+ * - **熱路徑位元組**：上面三種本體拒絕，第二次請求裡送給供應商的 tool 訊息，位元組固定
  *   （帶 `name: exit_plan_mode`——core 為了讓路由不收而拿掉的 `name`，由 plan-mode 的 `wrapModelCall` 在送出前補回）。
  *
  * 零憑證、零外部連線：模型是 `ScriptedChatModel`。

@@ -99,7 +99,7 @@ describe('前景子代理：每次委派各一段生命', () => {
       const task = (id: string, description: string): Reply => ({
         tools: [{ id, name: 'task', args: { description, subagent_type: 'general-purpose' } }],
       });
-      // 委派的描述要夠長：摘要加上框架之後必須比它取代的那一段小（#1396），root 被取代的只有這兩次委派。
+      // 委派的描述要夠長：摘要加上框架之後必須比它取代的那一段小，root 被取代的只有這兩次委派。
       if (k === 0) return task('call_ta', `CHILD-A 做事${PAD}${PAD}`);
       if (k === 1) return task('call_tb', `CHILD-B 做事${PAD}${PAD}`);
       // root 自己也摘要一次，才有它被摘掉的原文可比。

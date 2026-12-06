@@ -1,10 +1,10 @@
 /**
- * 持久化型別變更的確認紀錄與驗證器（[#1856](https://github.com/DemianLi/nexus-agent/issues/1856) ⓪b-2）。
+ * 持久化型別變更的確認紀錄與驗證器。
  *
  * 多數格用手搭的清單（`typeRoot`）當抽取結果，在暫存目錄
  * 寫紀錄、驗歷史。沒有的：歷史格式的快照解析、定稿檢查點、訊息來源的相容政策（理由見 `persistence-changes.ts` 檔頭）。
  *
- * 另外兩組是 nexus 加的：「驗收」那組在 ⓪b-1 那種夾具樹上跑真的抽取器，逐條走卡面的驗收 A–F；最後一格對這個 repo
+ * 另外兩組是 nexus 加的：「驗收」那組在夾具樹上跑真的抽取器，逐條走驗收 A–F；最後一格對這個 repo
  * 跑 {@link verifyPersistenceChanges}，CI 靠它擋「動了持久化型別卻沒寫紀錄」。
  */
 
@@ -928,7 +928,7 @@ describe('紀錄歷史的驗證', () => {
     const tampered = structuredClone(schema);
     Object.assign(tampered.roots[0]!, { digest: '0'.repeat(64) });
     expect(() => parsePersistenceSnapshot(tampered)).toThrow('digest mismatch');
-    // 只有 formatVersion 1（過渡，#1883）。
+    // 只有 formatVersion 1（過渡）。
     for (const formatVersion of [2, 3])
       expect(() => parsePersistenceSnapshot({ ...schema, formatVersion })).toThrow(
         'normalization version',
@@ -1357,7 +1357,7 @@ describe('明確的同版決定', () => {
   });
 });
 
-// ── 真抽取器：⓪b-1 那種夾具樹（tsconfig.base.json、@nexus/core 的 SessionEventMap 與 StoredSessionHeader） ──
+// ── 真抽取器：夾具樹（tsconfig.base.json、@nexus/core 的 SessionEventMap 與 StoredSessionHeader） ──
 
 function sourceTree(payload: string): string {
   const root = typeGraphTree('nexus-persistence-changes-tree-', payload, { docs: true });

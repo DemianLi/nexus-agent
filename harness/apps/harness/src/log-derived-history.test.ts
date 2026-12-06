@@ -1,23 +1,23 @@
 /**
- * 「從日誌推回的歷史」對「實際送給模型的請求」的比對（#1299，承 #1159 的探針；量法與判定見
+ * 「從日誌推回的歷史」對「實際送給模型的請求」的比對（量法與判定見
  * `log-derived-history.fixture.ts` 檔頭）。
  *
- * **這份測試的用途是 S2 的驗收工具，不是守現狀。** 今天兩邊有幾類差異（地圖 [#1298](https://github.com/DemianLi/nexus-agent/issues/1298)
- * 的 #1300–#1303）。它們列在各場景傳給 `expectDerivedHistory` 的已知差異清單裡，每一類對應一張卡（{@link CARD_OF}）；斷言是**觀察到的差異集合與那份清單
+ * **這份測試的用途是 S2 的驗收工具，不是守現狀。** 已知差異列在各場景傳給 `expectDerivedHistory` 的清單裡（目前都是空的），
+ * 每一類對應一張卡（{@link CARD_OF}）；斷言是**觀察到的差異集合與那份清單
  * 完全相等**，兩個方向都會紅：
  *
  * - 某張卡修好了 → 那一格不再有差異 → 紅，訊息會點名要刪哪一條、是哪張卡。
  * - 冒出新的差異，或同一格換了一種 → 紅，附上第一個不同的位置與兩邊的樣子。
  *
- * 比對器本身被這些突變守住（#1299 實測，改壞夾具後各自會紅哪些）：
+ * 比對器本身被這些突變守住（改壞夾具後各自會紅哪些）：
  *
- * - 分類一律回「沒有差異」：#1302、#1303 修好之後，所有場景的已知清單都是空的，這個突變只剩比對器本身的單元測試會紅。
+ * - 分類一律回「沒有差異」：所有場景的已知清單都是空的，這個突變只剩比對器本身的單元測試會紅。
  * - 分類一律回「有差異」：兩個對照場景與全部已知差異場景。
- * - 不偵測摘要事件的順序（#1301 之前）：S6、S8、SH3、SH4、SV6。#1301 把摘要事件改排在用到它的呼叫之前之後，這個突變改成「把摘要事件搬回回覆之後」，紅的是 S6。
+ * - 把摘要事件搬回回覆之後：S6。
  * - 重放時把系統訊息改一個字：所有場景（系統訊息相符的斷言）。
  * - SR2 比的是「重啟 vs 不重啟」，不經過比對器，上面四個突變碰不到它；它另有自己的前提斷言與突變（讓重啟那邊拿錯一次呼叫去比）。
  *
- * **SR2 有循環性**（同 https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/log-derived-history-vs-wire-2026-10-08.md §二 對 SR1、SR3 的說明）：續接是從日誌推出歷史再灌回
+ * **SR2 有循環性**：續接是從日誌推出歷史再灌回
  * LangGraph 狀態，之後每次請求剪刀與截斷照舊在請求端再套一次，所以它證明的是「今天重啟不改變請求」，不是「歷史可由日誌單獨推出」。
  * 不要把它當成推導的證據。
  */
@@ -120,7 +120,7 @@ async function expectDerivedHistory(
 }
 
 /**
- * 影子比對（#2355）在產品路徑上：每一次主呼叫各比一次，沒有一次落在 `other`。補結的句子與 `model/start` 之後才省略的圖分開數，
+ * 影子比對在產品路徑上：每一次主呼叫各比一次，沒有一次落在 `other`。補結的句子與 `model/start` 之後才省略的圖分開數，
  * 不算差異。CLI 數不到次數，只看它印出來的那幾行裡沒有 `other`。
  */
 function expectShadowAgrees(name: string, run: Run): void {
@@ -141,8 +141,8 @@ function expectShadowAgrees(name: string, run: Run): void {
 
 const big = (char: string, n: number) => char.repeat(n);
 /**
- * 一句話後面的墊料。剪刀剪過之後，被取代的那段在有效視角裡可能只剩幾句短話；框好的摘要要比它小才會提交
- * （#1396），所以要壓縮的那幾格把每句墊到比摘要框架大。框架約 60–70 token（歷史檔路徑裡的隨機 session id
+ * 一句話後面的墊料。剪刀剪過之後，被取代的那段在有效視角裡可能只剩幾句短話；框好的摘要要比它小才會提交，
+ * 所以要壓縮的那幾格把每句墊到比摘要框架大。框架約 60–70 token（歷史檔路徑裡的隨機 session id
  * 讓它每次差幾個），墊料要留足餘裕，不然這幾格會隨機被擋、而且被擋了只留一行 warn、測試照綠。
  */
 const PAD = '內容'.repeat(140);
@@ -244,7 +244,7 @@ describe('對照場景：預期逐位元組相同', () => {
     const script: Script = (i) => (i === 0 ? echoCall('call_a', '嗨') : {});
     const run = await runAssembly('叫工具\n再說\n/exit\n', script, [createEchoPlugin()]);
     await expectDerivedHistory('C1', run, [], 2);
-    // 剪刀沒動的會話，日誌不多寫事件（#1302）。
+    // 剪刀沒動的會話，日誌不多寫事件。
     expect(run.events.some((e) => e.type === 'compaction/prune')).toBe(false);
     expect(run.events.some((e) => e.type === 'compaction/truncate-args')).toBe(false);
   }, 60_000);
@@ -285,7 +285,7 @@ describe('對照場景：預期逐位元組相同', () => {
 });
 
 /**
- * 判準出自 https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/wrapmodelcall-bridge-gaps-2026-10-11.md §三 G2：第一份之後的每一份主請求帶出去的助手歷史，每一則日誌上都有一則 `assistant/message` 對得上（文字與工具呼叫的 id）。
+ * 判準：第一份之後的每一份主請求帶出去的助手歷史，每一則日誌上都有一則 `assistant/message` 對得上（文字與工具呼叫的 id）。
  */
 function expectAssistantHistoryOnLog(run: Run): void {
   const textOf = (content: unknown): string =>
@@ -310,7 +310,7 @@ function expectAssistantHistoryOnLog(run: Run): void {
 }
 
 /**
- * `state` 對 `log` 的位元組對照（#2355）：同一個場景各跑一次，假端點收到的每一份請求本文逐位元組比。`log` 那份比的是線上對推導，
+ * `state` 對 `log` 的位元組對照：同一個場景各跑一次，假端點收到的每一份請求本文逐位元組比。`log` 那份比的是線上對推導，
  * 線上送的就是推導，那一組天生相同；這裡直接拿兩種來源送出去的比，投影漏掉了哪個會上線的欄位，這裡就會不同。只在 `log` 那份入口跑一次。
  */
 describe.runIf(HISTORY_SOURCE_UNDER_TEST === 'log')(
@@ -374,7 +374,7 @@ describe.runIf(HISTORY_SOURCE_UNDER_TEST === 'log')(
         const log = await runAssembly(lines, script, plugins, summarization, 'log');
         expect(log.mainBodies.length).toBeGreaterThanOrEqual(2);
         // 摘要那則帶著會話歷史檔的路徑，每跑一次就是一個新會話、id 不同；其餘逐位元組比。
-        // 生摘要的那一次請求形狀不同（#2775：`log` 重播上一次主請求，`state` 是模板），比的是主呼叫；摘要的次數要一樣。
+        // 生摘要的那一次請求形狀不同（`log` 重播上一次主請求，`state` 是模板），比的是主呼叫；摘要的次數要一樣。
         const bytes = (run: Run) =>
           run.mainBodies.map((body) =>
             JSON.stringify(body).replaceAll(/session_[0-9a-f]+\.md/gu, 'session_<id>.md'),
@@ -427,7 +427,7 @@ describe('已知差異：每一類對應一張卡', () => {
       true,
     );
     await expectDerivedHistory('S8', run, [], 4);
-    // 位置（#1302）：剪法記在用到它的那次 `model/start` 之前，且只記一次——之後的請求沿用。
+    // 位置：剪法記在用到它的那次 `model/start` 之前，且只記一次——之後的請求沿用。
     const prunes = run.events.filter((e) => e.type === 'compaction/prune');
     expect(prunes).toHaveLength(1);
     const after = run.events.filter((e) => e.seq > prunes[0]!.seq);
@@ -451,7 +451,7 @@ describe('已知差異：每一類對應一張卡', () => {
       true,
     );
     await expectDerivedHistory('S9', run, [], 5);
-    // 位置與只記一次（#1303）：縮短記在用到它的那次 `model/start` 之前，之後的請求沿用——四次呼叫只有一筆、一個參數。
+    // 位置與只記一次：縮短記在用到它的那次 `model/start` 之前，之後的請求沿用——四次呼叫只有一筆、一個參數。
     const truncations = run.events.filter((e) => e.type === 'compaction/truncate-args');
     expect(truncations).toHaveLength(1);
     const { calls } = (truncations[0] as SessionEvent<'compaction/truncate-args'>).data;
@@ -558,11 +558,10 @@ describe('截斷視窗裡有鄰居（#1303）', () => {
 
 describe('手挑組裝的邊界（#1300）', () => {
   /**
-   * 空的助手訊息推導時丟掉，是跟 `live-model.ts` 的 `withEmptyAssistantContent`（`fetch` 層）對齊。**手挑組裝（`createNexusAgent`
-   * 自己給模型）以前沒有這層**，線上仍送空的助手訊息、推導不送，這一格曾登記成已知差異（`other`）。[#1398](https://github.com/DemianLi/nexus-agent/issues/1398)
-   * 之後夾具的 `model()` 與 `createLiveModel` 共用 `withShippedRequestBody`，手挑組裝量到的就是出貨時線上的形狀：這一格相同。
+   * 空的助手訊息推導時丟掉，是跟 `live-model.ts` 的 `withEmptyAssistantContent`（`fetch` 層）對齊。夾具的 `model()`（手挑組裝，
+   * `createNexusAgent` 自己給模型）與 `createLiveModel` 共用 `withShippedRequestBody`，手挑組裝量到的就是出貨時線上的形狀：這一格相同。
    *
-   * 突變（#1398 實測）：夾具 `model()` 不掛 `withEmptyAssistantContent` → 這一條紅（線上又多一則空的助手訊息）。
+   * 突變：夾具 `model()` 不掛 `withEmptyAssistantContent` → 這一條紅（線上又多一則空的助手訊息）。
    */
   it('S12 輸出撞上限（空的助手訊息）：手挑組裝與出貨同一組 fetch 改寫，推導與線上逐位元組相同', async () => {
     const script: Script = (i) =>
@@ -632,7 +631,7 @@ describe('重啟後續接', () => {
   }, 180_000);
 
   /**
-   * #1302：剪法在重啟之前記下，重啟之後仍沿用——不重剪、不重記，日誌推得出每一次請求（包括重啟後的第一次）。
+   * 剪法在重啟之前記下，重啟之後仍沿用——不重剪、不重記，日誌推得出每一次請求（包括重啟後的第一次）。
    * 灌回 graph state 的是原文（`applyPrunes` 省略），下一次請求由剪刀照日誌換上去。
    */
   it('SR4 剪法記下之後重啟：沿用不重記，重啟後的請求也推得出來', async () => {
@@ -663,7 +662,7 @@ describe('重啟後續接', () => {
   }, 180_000);
 
   /**
-   * #1303：縮短在重啟之前記下，重啟之後仍沿用——不重記，日誌推得出每一次請求（包括重啟後的第一次）。
+   * 縮短在重啟之前記下，重啟之後仍沿用——不重記，日誌推得出每一次請求（包括重啟後的第一次）。
    * 灌回 graph state 的是原文（`applyArgTruncations` 省略），下一次請求由 `withArgTruncationLog` 照日誌換上去。
    */
   it('SR5 縮短記下之後重啟：沿用不重記，重啟後的請求也推得出來', async () => {
@@ -693,7 +692,7 @@ describe('重啟後續接', () => {
   }, 180_000);
 
   /**
-   * #1300：重啟前有一則空的助手訊息（撞輸出上限），重啟後才壓縮。灌回去的串沒有那則空訊息，之後壓縮記的座標
+   * 重啟前有一則空的助手訊息（撞輸出上限），重啟後才壓縮。灌回去的串沒有那則空訊息，之後壓縮記的座標
    * 就以灌回去的串為準；推導端穿過 end-seed 時要跟著濾，不然整串會判成 `compaction-misaligned`、模型從空的開始。
    */
   it('SR3 空的助手訊息之後重啟、重啟後才壓縮：日誌仍推得出來，請求與沒重啟的相同', async () => {
@@ -754,11 +753,11 @@ const bigThenSmall = (): Reply => ({
 
 describe('夾具的 live-model 是出貨那一列（#1372）', () => {
   /**
-   * patch 對既有列是整份替換 `config`。#1372 之前夾具只寫 `baseUrl`、`modelId`、重試次數與一顆模型，SH、SV
-   * 系列的 `live-model` 少了出貨型錄、相容設定與逾時，卻名義上量「出貨設定」。這條直接用產品的疊層函式
-   * （`composeEntries`）把夾具的 patch 疊到出貨清單上，比疊完的整份 `config`。
+   * patch 對既有列是整份替換 `config`：夾具只寫 `baseUrl`、`modelId`、重試次數與一顆模型的話，`live-model` 少了出貨型錄、
+   * 相容設定與逾時，卻名義上量「出貨設定」。這條直接用產品的疊層函式（`composeEntries`）把夾具的 patch 疊到出貨清單上，
+   * 比疊完的整份 `config`。
    *
-   * 突變（#1372 實測）：把 `liveModelPatch` 改回只寫那幾格 → 這條紅（缺 `timeoutMs`、`models` 只剩一顆等）。
+   * 突變：把 `liveModelPatch` 改成只寫那幾格 → 這條紅（缺 `timeoutMs`、`models` 只剩一顆等）。
    */
   it('疊完之後，除了 baseUrl 與重試次數，整份 config 等於出貨那一列', () => {
     const configOf = (overlay?: string): Record<string, unknown> => {

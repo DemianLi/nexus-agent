@@ -1,6 +1,5 @@
 /**
- * **模型工具寫得進哪一份會話日誌** —— [#134](https://github.com/DemianLi/nexus-agent/issues/134)
- * 開的頭，[#137](https://github.com/DemianLi/nexus-agent/issues/137) 收的尾。
+ * **模型工具寫得進哪一份會話日誌**。
  *
  * 我們的工具是 LangGraph 的 ToolNode 在跑，沒有派發點可以把呼叫者身分塞進去，所以答案分兩半：
  *
@@ -8,7 +7,7 @@
  *    `attachSession` 綁上來。第一條測試驗它。
  * 2. **「哪一個 agent」** —— 從執行期的 `checkpoint_ns` 認出來
  *    （`@nexus/core` 的 `toolCallSessionAddress`），root 與每一次 spawn 各一份。
- *    第三、四條驗它，而**第三條是從絆索翻過來的**：它以前釘的是「兩筆落在同一份」。
+ *    第三、四條驗它。
  */
 
 import { tool } from '@langchain/core/tools';
@@ -78,7 +77,7 @@ function writerPlugin(withSubagent: boolean): PluginEntry {
 /**
  * 工具自己寫進去的那幾筆。
  *
- * 同一份日誌上還有圍堵替每次呼叫記的 `tool/call`／`tool/result`（[#264](https://github.com/DemianLi/nexus-agent/issues/264)），
+ * 同一份日誌上還有圍堵替每次呼叫記的 `tool/call`／`tool/result`，
  * 那不是這一份要驗的東西——這裡問的是**工具**寫得進哪一份。
  */
 function written(events: readonly SessionEvent[]): unknown[] {
@@ -143,7 +142,7 @@ describe('模型工具與會話日誌', () => {
 
   /**
    * root 與 subagent 各寫各的一份（單一所有者；subagent 與其他 agent 各自維護自己的列表）。
-   * 哪天有人把身分那一層拆掉，兩筆會重新落回同一份，而紅的就是這裡。
+   * 哪天有人把身分那一層拆掉，兩筆會落回同一份，而紅的就是這裡。
    */
   it('root 與 subagent 各寫各的一份——單一所有者', async () => {
     const model = new ScriptedChatModel({
@@ -186,10 +185,8 @@ describe('模型工具與會話日誌', () => {
   });
 
   /**
-   * **這一條是這張卡最重要的測試**（#137 自己這樣寫的）。
-   *
    * 組裝期的路（`registry.tools.register(tool, { scope })`）給得出的最細粒度是
-   * **subagent 的名字**，所以同一個 subagent 併發兩次會被併成一格——而那正是這類卡最怕
+   * **subagent 的名字**，所以同一個 subagent 併發兩次會被併成一格——而那正是最怕
    * 的靜默合流：兩份狀態變成一份，看起來像正常運作。執行期的身分（`checkpoint_ns` 去掉
    * 最後一段）分得開，這一條釘住它。
    *

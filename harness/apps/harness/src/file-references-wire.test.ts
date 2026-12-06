@@ -1,5 +1,5 @@
 /**
- * `@` 引用在產品路徑上（#651）：**真的 serve、真的 HTTP、出貨的組裝**，不手搭 `createAgent`。
+ * `@` 引用在產品路徑上：**真的 serve、真的 HTTP、出貨的組裝**，不手搭 `createAgent`。
  *
  * 手搭的組裝自己交 `workspaceRoot`，`createCliAgent` 回傳它、`serve-run.ts` 轉交它那兩行就沒有觀察點（同
  * `deliverable-files.test.ts` 那組「錨」量過的事）。所以列檔的每一條都從 `runServe` 起。
@@ -49,7 +49,7 @@ async function workspace(): Promise<string> {
 }
 
 async function serve(argv: readonly string[], cwd?: string): Promise<RunningServe> {
-  // 量的是列檔，不是私有根：給了 `--workspace` 就把可寫根固定成它（接縫，#1775 之前的形狀）。
+  // 量的是列檔，不是私有根：給了 `--workspace` 就把可寫根固定成它（接縫）。
   const at = argv.indexOf('--workspace');
   const workspace = at === -1 ? undefined : resolve(cwd ?? process.cwd(), argv[at + 1] as string);
   running = (await runServe({

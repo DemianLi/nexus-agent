@@ -1,8 +1,7 @@
 /**
- * `harness/scripts/release/verify-packed-install.ts` 執行期那一半（步驟 3 到 6）的單元紅燈
- * （[#1666](https://github.com/DemianLi/nexus-agent/issues/1666)，#1657 的已知缺口）。
+ * `harness/scripts/release/verify-packed-install.ts` 執行期那一半（步驟 3 到 6）的單元紅燈。
  *
- * 這一半原本只有 CI 的 `packed-install` job 護著：哪天有人把某一步的判斷寫錯、`problems.push` 漏掉，job 照樣綠。
+ * CI 的 `packed-install` job 護不住判斷本身：哪天有人把某一步的判斷寫錯、`problems.push` 漏掉，job 照樣綠。
  * 所以每一步的判斷抽成輸入是子行程結果、輸出是 problems 的純函式，這裡每一步至少一格「壞輸入 → 有 problem」，
  * 另外一格好輸入 → 空陣列，免得判斷寫成永遠報。
  * 環境清理、`ps` 缺席、`SIGTERM` 收尾見 `release-scripts.test.ts`。
@@ -371,8 +370,8 @@ describe('步驟 6：serve', () => {
     });
 
     /**
-     * #1534：serve 的日誌每行帶「時間 [等級] 名字 」前綴，整行不再以「搜尋（grep）」開頭。驗證腳本先剝前綴再比；
-     * 拿掉 `ripgrepDisclosureProblems` 裡的 `.map(serverLogBody)` 這一條會紅（CI 的 packed-install 曾因此紅）。
+     * serve 的日誌每行帶「時間 [等級] 名字 」前綴，整行不以「搜尋（grep）」開頭。驗證腳本先剝前綴再比；
+     * 拿掉 `ripgrepDisclosureProblems` 裡的 `.map(serverLogBody)` 這一條會紅。
      */
     it('帶伺服器日誌前綴的那一行（有時間、沒有時間）：照樣認得，路徑在安裝樹底下不報', () => {
       const path = `${root}/node_modules/.pnpm/@vscode+ripgrep-linux-x64@1.18.0/node_modules/@vscode/ripgrep-linux-x64/bin/rg`;

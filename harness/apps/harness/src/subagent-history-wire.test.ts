@@ -1,5 +1,5 @@
 /**
- * 背景子代理自己那份對話的歷史（[#871](https://github.com/DemianLi/nexus-agent/issues/871)）：真的組裝、真的 wire handler，
+ * 背景子代理自己那份對話的歷史：真的組裝、真的 wire handler，
  * 折進 `@nexus/wire` 的折疊器，看畫面拿到什麼。
  *
  * 要釘的事：人對子代理說的話（派出去那句與之後 `subagent.send` 的）、子代理自己的工具卡與回覆都讀得到，而且是**獨立**的一條對話

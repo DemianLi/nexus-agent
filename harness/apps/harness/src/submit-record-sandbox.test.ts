@@ -1,8 +1,8 @@
 /**
- * **`submit_record` 被 fence 擋下，日誌上帶 `FS_SANDBOX_DENIED`**——[#316](https://github.com/DemianLi/nexus-agent/issues/316)
- * 的驗收，量的是真的組裝、真的 fence、核准之後 resume 的那一趟。
+ * **`submit_record` 被 fence 擋下，日誌上帶 `FS_SANDBOX_DENIED`**：
+ * 量的是真的組裝、真的 fence、核准之後 resume 的那一趟。
  *
- * 基座的檔案工具被同一道 fence 擋下時帶這個碼（#293，`fs-tool-errors.test.ts`）。`submit_record` 走的
+ * 基座的檔案工具被同一道 fence 擋下時帶這個碼（`fs-tool-errors.test.ts`）。`submit_record` 走的
  * 是同一個 backend 物件，所以同一條政策的拒絕在日誌上該是同一個形狀；數 `FS_SANDBOX_DENIED` 的離線
  * 掃描才不會漏掉它。
  *
@@ -11,8 +11,8 @@
  * 每一條都配對照：同一個模式、同一顆工具的另一種失敗**不帶碼**（否則「凡失敗都掛碼」也全綠），
  * 寫得進去時是成功。
  *
- * **走產品組裝**（#670）：`createCliAgent` ＋ 出貨清單，`--sandbox` 給模式，模型換成清單上的腳本提供者。以前這裡自己
- * `createNexusAgent` 只掛 submit-record；現在 submit-record 是出貨清單上的一列，backend 是組裝點建的那一個。
+ * **走產品組裝**：`createCliAgent` ＋ 出貨清單，`--sandbox` 給模式，模型換成清單上的腳本提供者。
+ * submit-record 是出貨清單上的一列，backend 是組裝點建的那一個。
  *
  * **零憑證、零外部連線**：模型是腳本。
  */
@@ -105,7 +105,7 @@ describe('submit_record 被 fence 擋下', () => {
       },
     ]);
     expect(message?.status).toBe('error');
-    // 仍是工具自己那句接 fence 那句，前面一個 `Error: `（#318）。
+    // 仍是工具自己那句接 fence 那句，前面一個 `Error: `。
     expect(String(message?.content)).toMatch(
       /^Error: 寫不進 "\/visitors\.csv"：\[containment\] .*這個 backend 是唯讀的/,
     );

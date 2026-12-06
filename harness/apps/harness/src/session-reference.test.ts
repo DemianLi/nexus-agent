@@ -1,5 +1,5 @@
 /**
- * 引用別的會話的準備那一半（[#713](https://github.com/DemianLi/nexus-agent/issues/713)）。行為與偏離見 `session-reference.ts`
+ * 引用別的會話的準備那一半。行為與偏離見 `session-reference.ts`
  * 的檔頭。
  *
  * 被引用的日誌都是 `SessionLog` 寫出來的，不手寫事件；讀端換成記憶體裡的替身。這一檔問的是「引用怎麼解析、投影留什麼、

@@ -1,5 +1,5 @@
 /**
- * **會話統計讀得出來**——[#266](https://github.com/DemianLi/nexus-agent/issues/266) 的驗收，量的是
+ * **會話統計讀得出來**：量的是
  * 真的跑一場對話之後，把日誌餵過 `deriveSessionStats` 得到什麼。
  *
  * 折疊的規則在 `harness/packages/nexus-core/src/session-stats.test.ts`，起訖紀錄器的規則在
@@ -107,7 +107,7 @@ const count = (events: readonly SessionEvent[], type: SessionEvent['type']) =>
 
 describe('一場跑過的會話', () => {
   /**
-   * **卡上的驗收句 1。** 兩輪、三次模型呼叫、兩次工具呼叫：統計讀出 2 與 3，`toolMs` 非零。
+   * 兩輪、三次模型呼叫、兩次工具呼叫：統計讀出 2 與 3，`toolMs` 非零。
    * 第一輪叫兩次工具是刻意的：一個把工具呼叫當成步的實作在這裡是 5。
    */
   it('N 輪、M 次模型呼叫、K 次工具呼叫：讀出 N、M 與非零的 toolMs', async () => {
@@ -135,7 +135,7 @@ describe('一場跑過的會話', () => {
       expect(stats.steps).toBe(3);
       // 兩顆各睡 NAP_MS，併發跑：每一對都至少 NAP_FLOOR_MS，加總至少兩倍。
       expect(stats.toolMs).toBeGreaterThanOrEqual(2 * NAP_FLOOR_MS);
-      // 工具事件落在一次模型呼叫**之後**，不在 model/start 與 model/end 之間——名字換掉的理由。
+      // 工具事件落在一次模型呼叫**之後**，不在 model/start 與 model/end 之間。
       const types = events.map((event) => event.type);
       const firstEnd = types.indexOf('model/end');
       expect(types.indexOf('tool/call')).toBeGreaterThan(firstEnd);
@@ -165,7 +165,7 @@ describe('一場跑過的會話', () => {
     }
   });
 
-  /** **卡上的驗收句 2。** 腳本用完，假模型拋錯：那一步照樣落下 `model/end`、照樣算數。 */
+  /** 腳本用完，假模型拋錯：那一步照樣落下 `model/end`、照樣算數。 */
   it('失敗的那一步也算', async () => {
     const run = await assemble([], [toolsPlugin]);
     try {

@@ -1,10 +1,8 @@
 /**
- * **web 的工具卡，終態以會話日誌為準**——[#296](https://github.com/DemianLi/nexus-agent/issues/296)
- * 的驗收。
+ * **web 的工具卡，終態以會話日誌為準**。
  *
- * 基座在工具本體裡就發了 `tool-finished`，之後還有 middleware 把成功換成錯誤。修之前 web 只看那顆
- * frame，所以 fence 擋下的寫入畫成「完成」（2026-09-13 live 實跑量到）。現在 pump 訂閱會話註冊表，
- * 以圍堵寫的 `tool/result` 為準，紅字是模型看到的那一句。
+ * 基座在工具本體裡就發了 `tool-finished`，之後還有 middleware 把成功換成錯誤；只看那顆 frame 的話，
+ * fence 擋下的寫入會畫成「完成」。pump 訂閱會話註冊表，以圍堵寫的 `tool/result` 為準，紅字是模型看到的那一句。
  *
  * 兩層：
  *
@@ -125,7 +123,7 @@ describe('產品路徑：handler 之後被改成錯誤的結果，web 畫成失�
       const [entry] = toolEntries(run.frames);
       expect(entry).toMatchObject({ name: 'write_file', status: 'failed' });
       expect(entry?.error).toMatch(/^Error: \[containment\] .*這個 backend 是唯讀的/);
-      // 結果文字跟紅字是同一串：失敗那一側 #439 之後也走 `text`。
+      // 結果文字跟紅字是同一串：失敗那一側也走 `text`。
       expect(entry?.text).toBe(entry?.error);
       expect(await readdir(root)).toEqual([]);
     } finally {
@@ -468,9 +466,8 @@ describe('送達的兩種先後：判定比 frame 先到、比 frame 晚到，�
   });
 
   /**
-   * **成功那一側現在也有東西要更正**（[#439](https://github.com/DemianLi/nexus-agent/issues/439)）：
-   * 結果文字只有日誌有，所以基座那顆先到時照樣補一顆。這一條在 #439 之前釘的是「成功不多發」，
-   * 翻面之後釘的是「多發的那一顆帶的是文字，而且終態沒有變成失敗」。
+   * **成功那一側也有東西要更正**：結果文字只有日誌有，所以基座那顆先到時照樣補一顆。
+   * 這一條釘的是「多發的那一顆帶的是文字，而且終態沒有變成失敗」。
    */
   it('成功也把文字補上：基座那顆先到就補一顆，判定先到就套在同一顆上', async () => {
     const counts: number[] = [];
@@ -484,7 +481,7 @@ describe('送達的兩種先後：判定比 frame 先到、比 frame 晚到，�
   });
 
   /**
-   * pump 自己也寫 `tool/result`（停在核准點時收回，#276），那時沒有 run。那一顆不能被當成下一輪的
+   * pump 自己也寫 `tool/result`（停在核准點時收回），那時沒有 run。那一顆不能被當成下一輪的
    * 判定——同一個 callId 在下一輪再來的話，會把一顆成功的卡畫成失敗。
    */
   it('沒有 run 在跑時日誌上的 `tool/result` 不算數：下一輪同 id 的那顆照本體畫', async () => {
@@ -493,7 +490,7 @@ describe('送達的兩種先後：判定比 frame 先到、比 frame 晚到，�
     });
     expect(finishesOf(frames, 'c1')).toBe(1);
     expect(toolEntries(frames)).toMatchObject([{ status: 'done' }]);
-    // **沒有判定就沒有結果文字**：文字只從日誌來（#439），基座那顆的 `output` 不上線。
+    // **沒有判定就沒有結果文字**：文字只從日誌來，基座那顆的 `output` 不上線。
     expect(toolEntries(frames)[0]?.text).toBeUndefined();
   });
 });

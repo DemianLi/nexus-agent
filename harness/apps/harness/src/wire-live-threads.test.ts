@@ -1,5 +1,5 @@
 /**
- * wire handler 交給內容搜尋的活 thread（[#1599](https://github.com/DemianLi/nexus-agent/issues/1599)）：`liveThreads()` 同步、只讀 `ready`。
+ * wire handler 交給內容搜尋的活 thread：`liveThreads()` 同步、只讀 `ready`。
  *
  * 這一檔用**真的 wire handler＋真的最小 agent**，`createAgent` 換成可控的閘門（同 `thread-capacity.test.ts`），問的是
  * 「還在建的那一條」：它不在 `liveThreads()` 裡，搜尋不等它組裝、改走冷讀。讀記憶體的對帳在 `thread-search.test.ts`，

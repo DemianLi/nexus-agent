@@ -1,6 +1,5 @@
 /**
- * **檔案工具失敗了，日誌上就是錯誤**——[#293](https://github.com/DemianLi/nexus-agent/issues/293)
- * 的驗收，量的是真的組裝、真的 fence 跑完之後會話日誌記下什麼、模型拿到什麼。
+ * **檔案工具失敗了，日誌上就是錯誤**：量的是真的組裝、真的 fence 跑完之後會話日誌記下什麼、模型拿到什麼。
  *
  * 那一層自己的邏輯在 `@nexus/core` 的 `fs-tool-errors.test.ts`；這一份量的是掛進真的組裝之後：
  * 基座的檔案工具真的經過包過的 backend、fence 真的從 `harness/apps/harness` 回報拒絕、碼真的跨過一整條
@@ -36,7 +35,7 @@ const temps = useTempDirs();
 function resultsOf(events: readonly SessionEvent[]): unknown[] {
   return events.flatMap((event) => {
     if (event.type !== 'tool/result') return [];
-    // `message`（#305）是內容，這裡只比判別那幾格，逐 key 照舊。
+    // `message` 是內容，這裡只比判別那幾格，逐 key 比。
     const { message: _message, ...verdict } = event.data;
     return [verdict];
   });
@@ -108,7 +107,7 @@ describe('檔案工具的失敗在日誌上記成錯誤', () => {
       },
     ]);
     expect(messages[0]?.status).toBe('error');
-    // 仍是 fence 那句、前面是 `Error: `（#318），沒有被換成圍堵的措辭，也沒有兩個前綴。
+    // 仍是 fence 那句、前面是 `Error: `，沒有被換成圍堵的措辭，也沒有兩個前綴。
     expect(String(messages[0]?.content)).toMatch(/^Error: \[containment\] .*這個 backend 是唯讀的/);
     expect(await readdir(root)).toEqual([]);
   }, 20000);
@@ -117,7 +116,7 @@ describe('檔案工具的失敗在日誌上記成錯誤', () => {
     const { results, messages } = await run('workspace-write', [
       { name: 'write_file', args: { file_path: '/a.txt', content: '一' } },
     ]);
-    // 新建帶 `meta`（#617）：它讀原檔的那一次發生在失敗記錄的內側，不會把這次記成失敗。
+    // 新建帶 `meta`：它讀原檔的那一次發生在失敗記錄的內側，不會把這次記成失敗。
     expect(results).toEqual([
       { callId: expect.any(String), isError: false, meta: { operation: 'create', diffs: [] } },
     ]);
@@ -136,7 +135,7 @@ describe('檔案工具的失敗在日誌上記成錯誤', () => {
         isError: true,
         error: { name: 'FsError', code: 'FS_NOT_FOUND' },
       },
-      // `ls` 成功照帶 `meta`（#948）：這一格只在意它是成功，meta 的內容由 `tool-result-meta.test.ts` 管。
+      // `ls` 成功照帶 `meta`：這一格只在意它是成功，meta 的內容由 `tool-result-meta.test.ts` 管。
       {
         callId: expect.any(String),
         isError: false,
@@ -156,7 +155,7 @@ describe('檔案工具的失敗在日誌上記成錯誤', () => {
   }, 20000);
 
   /**
-   * 檔案工具失敗的原因碼（[#1563](https://github.com/DemianLi/nexus-agent/issues/1563) N0343／N0360）：backend 自己實作 `read`／`edit`／`write` 之後，
+   * 檔案工具失敗的原因碼：backend 自己實作 `read`／`edit`／`write` 之後，
    * 失敗的原因在我們手上，不必解析基座的措辭。**斷言比對碼本身**，不是只看「有沒有錯」：拿掉 backend 裡那一行 `noteFsError` 就沒有碼，這些全紅。
    * 錯誤文字不變，由 `contained-backend.test.ts` 與 `contained-read-baseline.test.ts` 釘著。
    */
@@ -238,7 +237,7 @@ describe('檔案工具的失敗在日誌上記成錯誤', () => {
       expect(results).toEqual([failure('FS_NOT_REGULAR_FILE'), failure('FS_NOT_REGULAR_FILE')]);
     }, 20000);
 
-    // 路徑判完一般檔之後、開檔之前換成 FIFO（#2312）：開好的把手判出不是一般檔，碼跟路徑判斷那一支一樣。
+    // 路徑判完一般檔之後、開檔之前換成 FIFO：開好的把手判出不是一般檔，碼跟路徑判斷那一支一樣。
     it('讀、改的檔在開檔之前被換成 FIFO → FS_NOT_REGULAR_FILE', async () => {
       await writeFile(join(root, 'a.txt'), 'x\n');
       await writeFile(join(root, 'b.txt'), 'x\n');
@@ -341,7 +340,7 @@ describe('檔案工具的失敗在日誌上記成錯誤', () => {
   });
 
   /**
-   * 「先讀後改」只認 `status === 'error'`，所以讀失敗從此真的是失敗。**缺檔的那一種不能因此掉了
+   * 「先讀後改」只認 `status === 'error'`，所以讀失敗就是失敗。**缺檔的那一種不能因此掉了
    * 確認缺席**——那是之後受防護的新建所需要的授權（`observation.ts` 的 `observe`）。
    */
   it('讀一個缺檔之後新建它照樣過得去——確認缺席沒有因為讀變成錯誤而掉了', async () => {
@@ -361,9 +360,8 @@ describe('檔案工具的失敗在日誌上記成錯誤', () => {
   }, 20000);
 
   /**
-   * 反過來那一面：**存在的檔讀失敗（offset 超過檔尾）不再被記成「讀過」**。以前這次讀是狀態成功，
-   * 策略記下「存在」，接著的覆蓋就是一次沒看過內容的盲改——`observation.ts` 的 `observe` 那段
-   * 註解要擋的正是它。
+   * 反過來那一面：**存在的檔讀失敗（offset 超過檔尾）不記成「讀過」**。記成的話策略記下「存在」，接著的覆蓋就是一次
+   * 沒看過內容的盲改——`observation.ts` 的 `observe` 那段註解要擋的正是它。
    */
   it('存在的檔讀失敗之後，覆蓋它被「先讀後改」擋下', async () => {
     await writeFile(join(root, 'a.txt'), '舊\n', 'utf8');

@@ -6,7 +6,7 @@
  * stack，而且提醒真的進了模型下一輪的 prompt**。兩者會為不同的理由壞掉：規則對但沒
  * 接上線、或接上了線但規則錯。
  *
- * 驗收句照 [#147](https://github.com/DemianLi/nexus-agent/issues/147)：
+ * 驗收句：
  *
  * - 同參數重複：第 3 次那次呼叫的結果送回去之後，模型下一輪的 prompt 裡有提醒；前面沒有。
  * - 對照組：同工具**不同參數**連叫 8 次，一次提醒都沒有。
@@ -55,7 +55,7 @@ function reminderTexts(prompt: readonly BaseMessage[]): string[] {
  *
  * @param argsFor - 第 n 輪要用的參數。省略即每輪同一份。
  * @param extra - 多掛幾個條目，或明著傳 `repeatReminder`。給後面那一組
- *   （[#456](https://github.com/DemianLi/nexus-agent/issues/456)）用的：設定從條目來的時候，
+ *   用的：設定從條目來的時候，
  *   觀察點是**提醒早一輪出現**，不是 stack 裡有沒有那個名字。
  * @returns 依輪次的 prompt。
  */
@@ -349,7 +349,7 @@ describe('提醒在 CLI 的逐字稿上印得出來', () => {
 });
 
 /**
- * 設定從部署設定的條目來（[#456](https://github.com/DemianLi/nexus-agent/issues/456)），
+ * 設定從部署設定的條目來，
  * **在正式路徑上**。
  *
  * `harness/packages/nexus-core/src/fold.test.ts` 那一組量的是四態各自掛不掛、root 與 subagent

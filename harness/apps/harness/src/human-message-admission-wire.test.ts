@@ -1,5 +1,5 @@
 /**
- * 太大的人話在 wire 上的拒收（[#2415](https://github.com/DemianLi/nexus-agent/issues/2415)）。量法對著基座比在
+ * 太大的人話在 wire 上的拒收。量法對著基座比在
  * `@nexus/core` 的 `human-message-admission.test.ts`；這一檔問的是接線：
  *
  * 1. `native` 下 `run.start`（送出與插話）與 `queue.update` 的 `edit` 拒收，日誌一個字都不寫；剛好等於上限的照收；點名的提示字算進去。

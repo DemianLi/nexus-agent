@@ -1,6 +1,5 @@
 /**
  * **產品路徑：供應商吐一段就停住，那一輪會結束，失敗寫進日誌。**
- * [#521](https://github.com/DemianLi/nexus-agent/issues/521)。
  *
  * `live-model.test.ts` 證的是 `ChatOpenAI.stream` 會拋；這裡證的是拋出來的東西**走到了 serve 那一輪
  * 的終點**：pump 收得了尾、`turn/failed` 帶著閒置逾時那句話。只證前者的話，拋出來卻被中間哪一層吃掉、
@@ -85,7 +84,7 @@ describe('供應商吐一段就停住（#521）', () => {
       expect((failed[0]!.data as SessionEventMap['turn/failed']).message).toContain('串流閒置逾時');
       // 沒給 `streamRetry` 預算的組裝（這一檔的 `createNexusAgent`）不整次重打：只打一次。有預算的見 stream-retry.test.ts。
       expect(upstream.hits()).toBe(1);
-      // 閒置逾時是 300 毫秒；修之前這一輪永遠不會結束，這裡是整條測試的逾時先到。
+      // 閒置逾時是 300 毫秒；這一輪不結束的話，先到的是整條測試的逾時。
       expect(elapsed).toBeLessThan(5_000);
       // **前提**：畫面上真的出現過那個字，量到的才是「吐了一段才停」，不是連線失敗。
       const shown = frames

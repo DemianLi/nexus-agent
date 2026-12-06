@@ -1,5 +1,5 @@
 /**
- * `@` 引用別的會話的候選（[#713](https://github.com/DemianLi/nexus-agent/issues/713)）。
+ * `@` 引用別的會話的候選。
  *
  * 檔案手寫、不經 serve：這一檔問的是「列出來對不對、排得對不對、快取有沒有失效」；產品路徑上的路由與「不建 thread」在
  * `serve-session-references.test.ts`。
@@ -82,7 +82,7 @@ async function put(
     ...(options.parentSession === undefined ? {} : { parentSession: options.parentSession }),
     ...(options.isSeeded === undefined ? {} : { isSeeded: options.isSeeded }),
   });
-  // 一筆都沒寫的會話在檔案系統上沒有足跡、後端不列（#665），所以空的給一筆與標題無關的事件墊底。
+  // 一筆都沒寫的會話在檔案系統上沒有足跡、後端不列，所以空的給一筆與標題無關的事件墊底。
   const events = options.events?.length
     ? options.events
     : [{ type: 'model/usage', time: 1, data: {} }];
@@ -93,7 +93,7 @@ async function put(
       ),
     );
   } finally {
-    // 寫失敗也要放掉租約與日誌的 handle：沒關的 handle 被 GC 回收時 Node 會丟 `ERR_INVALID_STATE`（unhandled error，#1814）。
+    // 寫失敗也要放掉租約與日誌的 handle：沒關的 handle 被 GC 回收時 Node 會丟 `ERR_INVALID_STATE`（unhandled error）。
     await stored.close();
   }
   if (options.tail !== undefined) {
@@ -116,7 +116,7 @@ async function putRaw(projectCwd: string, id: string, header: unknown): Promise<
 
 /**
  * 一次放 `count` 份會話（id 是 `s00`、`s01`…，`createdAt` 是 1000 起每份加一）：**只有第一份經後端寫**，其餘照它的檔案複製
- * （世代檔與舊路徑的墓碑），改 header 行與墓碑的 id 與 createdAt（#1814）。
+ * （世代檔與舊路徑的墓碑），改 header 行與墓碑的 id 與 createdAt。
  *
  * 每份經後端寫要 `fsync` 好幾次（日誌批次、header 暫存檔、目錄），單份約 25 ms；55 份在忙的機器上超過 5 秒期限，逾時後這個
  * 迴圈還在跑，下一條測試的 `root` 已經換了，殘留的寫入跑進去（`s44`、`s45` 出現在別條測試的清單裡）。這裡要的只是「目錄裡有 N 份
@@ -516,7 +516,7 @@ describe('read：精確讀一條被引用的會話（準備那一半用）', () 
     const directory = await put(CWD, 'torn', { events: [said('好', 2_000), said('二', 3_000)] });
     const path = (await sessionOf(directory, 'torn')).logPath;
     const lines = (await readFile(path, 'utf8')).split('\n');
-    // 壞行插在第一顆事件之後（第一行是 header 行）。壞行之後要有收尾才是壞檔；沒有收尾的壞行是當機的尾巴，預設讀取會丟掉它（#1508）。
+    // 壞行插在第一顆事件之後（第一行是 header 行）。壞行之後要有收尾才是壞檔；沒有收尾的壞行是當機的尾巴，預設讀取會丟掉它。
     const closer = JSON.stringify({ type: 'turn/end', seq: 99, time: 1, data: {} });
     await writeFile(
       path,

@@ -1,5 +1,5 @@
 /**
- * `BaseChatOpenAI` 對 `@langchain/openai@1.5.10` 的 `ChatOpenAI` 的差分測試（[#2361](https://github.com/DemianLi/nexus-agent/issues/2361)）。
+ * `BaseChatOpenAI` 對 `@langchain/openai@1.5.10` 的 `ChatOpenAI` 的差分測試。
  *
  * 兩顆用 `createLiveModel` 組出來的**同一份欄位**（同一疊 fetch、同一個 `onFailedAttempt`），輪流打同一個 loopback 假端點、
  * 收同一份腳本回應。比兩樣：端點收到的請求（本文逐位元組、標頭）相同；模型交出來的東西（callback 收到的每一則、回傳值或拋出的錯）

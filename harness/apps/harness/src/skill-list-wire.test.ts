@@ -1,5 +1,5 @@
 /**
- * `skill.list` 走完 wire（[#1574](https://github.com/DemianLi/nexus-agent/issues/1574) N0929，驗收紅燈 1、3）。
+ * `skill.list` 走完 wire。
  *
  * 真的 `runServe`（出貨清單、每條 thread 的組裝、wire handler），模型換成腳本提供者，工作區用 `workspaceRootOf` 固定成暫存目錄
  * （不配私有根，`/skills/` 就是工作區底下的 `skills/`）。量的是 HTTP 上的原始回應，不經 client 的逐格重建——
@@ -141,8 +141,8 @@ describe('紅燈 1：只列人叫得到的、依名字排序、不帶正文', ()
 
 describe('產品路徑的 placer（不給 workspaceRootOf）', () => {
   it('新 thread、一句話都還沒說：列的是 `--workspace/skills/`，路徑在 `/shared/skills/` 底下', async () => {
-    // 新 thread 配私有根、`--workspace` 退成唯讀的 `/shared`（#1775，`docs/operations.md`〈私有根〉）。出廠來源 `/skills/` 在這種 thread 上
-    // 換成 `/shared/skills/`（[#1928](https://github.com/DemianLi/nexus-agent/issues/1928)），模型清單與 `/名字` 見 `skills-shared-workspace.test.ts`。
+    // 新 thread 配私有根、`--workspace` 退成唯讀的 `/shared`（`docs/operations.md`〈私有根〉）。出廠來源 `/skills/` 在這種 thread 上
+    // 換成 `/shared/skills/`，模型清單與 `/名字` 見 `skills-shared-workspace.test.ts`。
     const { list, lines } = await serveOn(workspace(STANDARD), '', { productPlacer: true });
     const raw = (await list('t-placer')) as {
       type: string;
@@ -159,8 +159,8 @@ describe('產品路徑的 placer（不給 workspaceRootOf）', () => {
 
 /**
  * 沒有磁碟根的 thread：墊底是只在圖內讀得到的記憶體 FS，`/skills/` 在那上面等於「這個來源沒有檔案提供者」——回空、**不 warn**
- * （issuecomment-6361790065）。路由到磁碟的來源（`/shared/skills/`）照常讀；給了 `--workspace` 的新 thread 有共用區，
- * 出廠的 `/skills/` 換成 `/shared/skills/`（#1928），不落在墊底那一格。
+ * 。路由到磁碟的來源（`/shared/skills/`）照常讀；給了 `--workspace` 的新 thread 有共用區，
+ * 出廠的 `/skills/` 換成 `/shared/skills/`，不落在墊底那一格。
  */
 describe('沒有磁碟根：圖內才讀得到的來源不掃、不 warn', () => {
   const sharedSkills =
