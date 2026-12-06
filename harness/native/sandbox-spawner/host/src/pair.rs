@@ -19,6 +19,7 @@
 //!   同時最多留 [`MAX_CLOSING`] 條，再來的把最舊的直接關掉。
 //! - 葉子登記的名稱（[`PairEvent::Registered`]）這裡不記：[`PairEvent::Disconnected`] 之後由擁有的一方自己清。
 
+use nexus_sandbox_spawner::sys::pollfd;
 use std::collections::HashMap;
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::net::UnixListener;
@@ -269,14 +270,6 @@ pub struct Pair {
     /// 下一個葉子發來的呼叫的本地代號。
     next_handle: u64,
     events: Vec<PairEvent>,
-}
-
-fn pollfd(fd: libc::c_int, events: libc::c_short) -> libc::pollfd {
-    libc::pollfd {
-        fd,
-        events,
-        revents: 0,
-    }
 }
 
 /// 連線那一端是誰。

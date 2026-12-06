@@ -5,13 +5,9 @@
 
 mod common;
 
-use std::time::{Duration, Instant};
-
-use common::fixture;
+use common::{client, wait_for};
 use nexus_host::mcp::bridge::{Bridge, Command, Outcome};
 use nexus_host::mcp::config::Server;
-use nexus_host::proxy::ProxyPolicy;
-use nexus_host::tls::{client_config, http_client};
 use serde_json::{json, Value};
 
 const FAKE_SERVER: &str = r##"
@@ -71,31 +67,6 @@ fn input_required(questions: Value, state: Value) -> Value {
         "inputRequests": questions,
         "requestState": state
     })
-}
-
-fn client() -> reqwest::Client {
-    let config = client_config(&fixture("ca-a.pem")).expect("根");
-    http_client(config, &ProxyPolicy::direct()).expect("客戶端")
-}
-
-fn wait_for(bridge: &Bridge, want: impl Fn(&Outcome) -> bool) -> Outcome {
-    let deadline = Instant::now() + Duration::from_secs(20);
-    loop {
-        for outcome in bridge.take() {
-            if want(&outcome) {
-                return outcome;
-            }
-        }
-        let left = deadline.saturating_duration_since(Instant::now());
-        assert!(!left.is_zero(), "等不到結果");
-        let mut fd = libc::pollfd {
-            fd: bridge.wake_fd(),
-            events: libc::POLLIN,
-            revents: 0,
-        };
-        // SAFETY: 指向這個 frame 上一個活著的 pollfd，nfds 是 1。
-        unsafe { libc::poll(&mut fd, 1, left.as_millis() as libc::c_int) };
-    }
 }
 
 /// 一台假 server 加一座橋。收掉時（`drop`）收線並刪 `LOG`。
