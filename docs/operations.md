@@ -1924,6 +1924,7 @@ nexus-agent serve --process-model per-thread
   - 宿主不在、拒絕這條連線、送來解不開的框或斷線時，對話行程自己重連：第一次等 0.2 秒，之後每次加倍，最長 5 秒；宿主收下一次（記 `[宿主] 連上了`）之後回到 0.2 秒。對話照常跑，不受影響。
   - 對話行程的標準錯誤只在狀態變了時記一行：`[宿主] 連上了`、`[宿主] 斷線（…），重連中`、`[宿主] 連不上（…），重連中`。一段連不上的期間只記第一次。
   - 出貨的宿主還沒有任何服務；插件送來的呼叫會得到 `unknown_service`。
+  - 帶 `--composition`（出貨預設不帶）時，組合行程也在身分表上（`grant … composition`），同樣收 token 之後才連宿主，連上記 `連上宿主（第 N 次）`，宿主不在、拒絕或斷線的退避與重連同上；這條連線上還沒有呼叫。
 - **插件呼叫宿主服務**：插件在 `apply` 時從服務表讀 `hostBridge`（`@nexus/host-bridge` 的 `HOST_BRIDGE_SERVICE`），用 `defineHostService('<服務名>')(bridge)` 包成具名的把手，
   再 `call(method, payload, { signal, onChunk })`。這一格一定在：單行程 serve 與 CLI 沒有宿主，serve 起動時的試組也不連宿主，交的都是每個呼叫都回 `host_absent` 的那一個，插件不必分兩種情況。
   - 呼叫還沒連上宿主時先等，最多 5 秒（`DEFAULT_HOST_WAIT_MS`；程式裡用 `createHostBridge({ waitMs })` 可改，對話行程用預設值，沒有營運設定可改）。
@@ -1991,7 +1992,7 @@ nexus-agent serve --process-model per-thread
     看到 3，多半是升級時只換了其中一支執行檔，或 `supervisorBinary` 指到舊版。
   - 第一框根本解不開的，照壞框處理：前台殺掉重起；宿主殺掉，算一次 `ready` 之前的失敗。
 - **`supervisor-audit.jsonl` 只追加**，0600，不能是連結。
-  - 每個行程結束寫一行，用 `role`（`conversation`、`front`、`host`）分辨；事件寫一行，用 `event`（目前只有 `protocol`）分辨。
+  - 每個行程結束寫一行，用 `role`（`conversation`、`composition`、`front`、`host`）分辨；事件寫一行，用 `event`（目前只有 `protocol`）分辨。
   - 欄位與值只加不改：讀它的工具遇到不認得的欄位或死因要略過，不要報錯。對話行程的死因（`cause`）多了 `protocol`。
   - 這份檔是稽核用的，serve 不讀、不輪替、不截斷。要清，先停 serve 再處理。
 

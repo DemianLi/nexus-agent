@@ -2382,6 +2382,12 @@ fn host_lines(h: &Harness) -> Vec<String> {
         .collect()
 }
 
+fn running_fake_host(h: &Harness) -> Option<u32> {
+    children(h.pid())
+        .into_iter()
+        .find(|&pid| String::from_utf8_lossy(&proc_file(pid, "cmdline")).contains("fake_host"))
+}
+
 fn running_host(h: &Harness) -> Option<u32> {
     children(h.pid())
         .into_iter()
@@ -3560,6 +3566,39 @@ fn shut_down(h: &mut Harness) -> Vec<FrontEvent> {
     }
     assert!(h.wait_exit().success());
     events
+}
+
+/// 組合行程在宿主的身分表上：`grant … composition <thread>`（跟葉子各一筆），收屍之前撤掉；宿主重起之後整張表重送，組合行程那一筆在裡面。
+#[test]
+fn a_composition_is_on_the_host_identity_table_and_revoked_before_it_is_reaped() {
+    let mut h = Harness::start(Options {
+        host: fake_host(&[]),
+        ..paired()
+    });
+    let socket = h.up("a");
+    let pid = composition_pid(&h, &socket);
+    let granted = |h: &Harness| {
+        host_log(h)
+            .iter()
+            .any(|l| *l == format!("grant {pid} composition a"))
+    };
+    assert!(wait_until(|| granted(&h)), "{:?}", host_log(&h));
+    let host = running_fake_host(&h).expect("宿主在跑");
+    kill(host, libc::SIGKILL);
+    assert!(
+        wait_until(|| host_segments(&h).len() == 2
+            && host_segments(&h)[1]
+                .iter()
+                .any(|l| *l == format!("grant {pid} composition a"))),
+        "宿主重起後要整張表重送：{:?}",
+        host_log(&h)
+    );
+    kill(pid, libc::SIGKILL);
+    assert!(
+        wait_until(|| host_log(&h).contains(&format!("revoke {pid}"))),
+        "{:?}",
+        host_log(&h)
+    );
 }
 
 /// 起一對：`up` 的 socket 是組合行程的，經它連得到葉子、回得來；`bind` 是經橋到葉子的。
