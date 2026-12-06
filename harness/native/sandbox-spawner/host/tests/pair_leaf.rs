@@ -1,4 +1,4 @@
-//! 橋的兩種語言對接（#2583）：真的 [`nexus_host::pair::Pair`] listen，起 node 跑
+//! 橋的兩種語言對接：真的 [`nexus_host::pair::Pair`] listen，起 node 跑
 //! `harness/packages/nexus-host-bridge/src/pair-leaf-probe.ts`（TS 的葉子連線，印的事件見該檔檔頭），斷言兩邊看到的一致。
 //! `收下就拒絕_葉子不讀就寫_hello_每一條都讀得到_rejected` 起的是 `src/pair-reject-probe.ts`：不經葉子的連線函式庫，直接用 node 的 socket。
 //!
@@ -17,7 +17,6 @@ use std::time::{Duration, Instant};
 use nexus_host::pair::{Disconnect, Pair, PairEvent};
 use serde_json::{json, Value};
 
-/// 一次等待最多多久。
 const LIMIT: Duration = Duration::from_secs(30);
 
 /// 跑著的葉子。丟掉就關 stdin、殺掉、收屍。
@@ -154,7 +153,6 @@ impl Rig {
         }
     }
 
-    /// 等葉子驗過。
     fn connected(&mut self, probe: &Probe) {
         let pid = probe.pid();
         self.until(probe, "葉子驗過", |rig, probe| {
@@ -363,7 +361,7 @@ fn 驗過之後組合行程關連線_葉子的呼叫收成對方不在_不重連
 }
 
 /// 組合行程收下連線的那一步就拒絕（手上是別人的 pid），不停地走 `step`；node 這一端 `connect` 當下就寫 `hello`。
-/// 每一條都要寫得進去、讀得到 `rejected`（#2737）。
+/// 每一條都要寫得進去、讀得到 `rejected`。
 #[test]
 #[ignore = "要 node 與裝好的相依；CI 另跑一步帶 --ignored"]
 fn 收下就拒絕_葉子不讀就寫_hello_每一條都讀得到_rejected() {

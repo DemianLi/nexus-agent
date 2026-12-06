@@ -1,4 +1,4 @@
-//! 組合行程（[#2583](https://github.com/DemianLi/nexus-agent/issues/2583)）：一對裡 Rust 的那一個，每條對話一個：
+//! 組合行程：一對裡 Rust 的那一個，每條對話一個：
 //! 跟監督行程握手、在橋上等葉子（[`crate::pair`]）、把 `bind` 經橋轉成 `attach`、把前台的連線原樣轉給葉子（[`forward`]），
 //! 帶 `--tree` 時另外在行程裡跑內核（[`kernel_host`]）。
 //! 監督行程帶 `--composition` 時起它（harness 的 process-model 開了 `composition` 才會帶，出貨不開）。不連宿主。
@@ -66,7 +66,6 @@ use std::time::{Duration, Instant};
 /// 綁定之後多久送一次心跳；跟對話行程相同。
 pub const HEARTBEAT: Duration = Duration::from_secs(1);
 
-/// 協定錯誤的結束碼。
 pub const EXIT_PROTOCOL: i32 = 3;
 
 /// `attach` 明確失敗（葉子回錯、或送不出去；葉子已經不在橋上的不算）的結束碼。
@@ -78,13 +77,11 @@ const USAGE: &str =
 /// SIGTERM 的 handler 往這個 fd 寫一個 byte 叫醒迴圈。
 static TERM_FD: AtomicI32 = AtomicI32::new(-1);
 
-/// 這條執行緒的 `errno`。
 #[cfg(target_os = "linux")]
 unsafe fn errno_slot() -> *mut libc::c_int {
     libc::__errno_location()
 }
 
-/// 這條執行緒的 `errno`。
 #[cfg(target_os = "macos")]
 unsafe fn errno_slot() -> *mut libc::c_int {
     libc::__error()

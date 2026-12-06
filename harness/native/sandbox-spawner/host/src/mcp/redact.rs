@@ -1,15 +1,14 @@
-//! 宿主送回對話行程的文字裡，已解析的憑證值要遮掉（#2570）。規則與樣本見 `docs/credentials-file.md`〈MCP 憑證值的遮蔽〉。
+//! 宿主送回對話行程的文字裡，已解析的憑證值要遮掉。規則與樣本見 `docs/credentials-file.md`〈MCP 憑證值的遮蔽〉。
 //!
 //! 入口只有 [`Redactor::new`]：呼叫端把「這一份連線手上所有已解析的值」交進來，之後送出的每一段文字都過它。
-//! 值的來源（header 的值、網址的 query、代理的帳密，之後還有憑證引用解出來的）由呼叫端決定，這裡不分來源。
+//! 值的來源（header 的值、網址的 query、代理的帳密）由呼叫端決定，這裡不分來源。
 //!
 //! 遮的方式：每個值連同它的幾種編碼形式，在原文上找出所有命中的區間，合併重疊與相鄰的，一次換成 `[redacted]`。
 //! 不是逐值各換一次，所以兩個重疊的值不會漏，占位字串也不會被後面的值打中。
 
-/// 占位字串。
 pub const PLACEHOLDER: &str = "[redacted]";
 
-/// 憑證值修剪後至少要有幾個 code point（#2570）。更短的憑證值在值檢查拒絕，所以不到這個長度的只可能是設定裡的字面值（見 [`Redactor`] 的 `errors_only`）。
+/// 憑證值修剪後至少要有幾個 code point。更短的憑證值在值檢查拒絕，所以不到這個長度的只可能是設定裡的字面值（見 [`Redactor`] 的 `errors_only`）。
 pub const MIN_VALUE_CODE_POINTS: usize = 8;
 
 /// 一組要遮的值，與它們所有編碼形式的比對字串。
@@ -135,7 +134,7 @@ impl Redactor {
 /// 值是字串時不遮的欄位名：server 之後要原樣收回去的識別。
 const IDENTIFIER_KEYS: [&str; 2] = ["uri", "uriTemplate"];
 
-/// 長的值先換、重疊不漏：這是舊的逐值替換的入口，給只有一組字串、要遮錯誤文字的呼叫端。
+/// 給只有一組字串、要遮錯誤文字的呼叫端：每個值都遮，同 [`Redactor::scrub_text`]。
 pub fn scrub(text: &str, secrets: &[String]) -> String {
     Redactor::new(secrets.iter().cloned()).scrub_text(text)
 }
@@ -256,7 +255,6 @@ fn replace_spans(text: &str, patterns: &[&str]) -> String {
     out
 }
 
-/// 值要代入哪裡。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Use {
     Env,

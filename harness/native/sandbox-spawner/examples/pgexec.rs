@@ -1,5 +1,5 @@
 //! 測試用：起一個子行程，它先 `setpgid(0,0)` 成為組長再 exec 後面的指令（`pgexec <程式> [參數]...`），自己等它結束、回同一個結束碼。
-//! 自己是 session 長時，子行程就是「組長、但 session 不是自己的」，宿主起 MCP server 的樣子（#2920）；
+//! 自己是 session 長時，子行程就是「組長、但 session 不是自己的」，宿主起 MCP server 的樣子；
 //! 不靠 shell 的 job control（沒有終端時它不開）。
 
 use std::ffi::CString;

@@ -1,4 +1,4 @@
-//! 真的監督行程、真的子行程（#2340）。只在 Linux 跑。
+//! 真的監督行程、真的子行程。只在 Linux 跑。
 //!
 //! 前台與對話行程是兩支假程式：`fake_front`（`examples/`）把監督行程的前台通道轉到這裡聽著的 Unix socket，測試就站在前台的位置；
 //! `fake_conversation`（`host/examples/`，要用宿主的協定）照協定回 `ready`／`bound`，之後照 thread id 做事、把收到的 EOF 與 SIGTERM 記進 `<socket>.log`。
@@ -666,7 +666,7 @@ fn start_an_internal_shutdown(thread: &str) -> (Harness, PathBuf) {
 }
 
 /// 內部觸發的停機之後，操作的人第一次送停止訊號：不當場 SIGKILL，照梯度走，對話行程在 EOF 時自己結束；結束碼還是內部記的 4。
-/// 只按一次，不該把一個正在停的行程少掉拆除梯度（#2864）。
+/// 只按一次，不該把一個正在停的行程少掉拆除梯度。
 #[test]
 fn the_first_stop_signal_after_an_internal_shutdown_runs_the_ladder() {
     let (mut h, a) = start_an_internal_shutdown("a");
@@ -737,7 +737,7 @@ fn the_first_stop_signal_after_a_host_version_mismatch_does_not_kill() {
 }
 
 /// 等前台回 `admission-stopped` 的那一段再收到停止訊號：這時停機還沒開始收對話行程，被當場殺掉的照樣是停機收的，
-/// 回 `down(shutdown)`、稽核記 `shutdown`，不算成 `crash`（#2827）。
+/// 回 `down(shutdown)`、稽核記 `shutdown`，不算成 `crash`。
 #[test]
 fn a_second_stop_signal_before_the_front_answers_is_down_shutdown() {
     let mut h = Harness::start(Options {
@@ -1822,7 +1822,7 @@ fn a_crashing_warm_pool_backs_off() {
     assert_eq!(h.down_of("x"), DeathCause::Crash);
 }
 
-/// 量測（#2815）：一條 thread 的行程每次都在 `ready` 之前死，前台緊密地要、等 `down`、再要，跑 2 秒；只印、斷言只放很鬆的下界。
+/// 量測：一條 thread 的行程每次都在 `ready` 之前死，前台緊密地要、等 `down`、再要，跑 2 秒；只印、斷言只放很鬆的下界。
 /// 印的是 2 秒內收到幾則 `down`、稽核多幾行；通過時 stderr 被收走，要看數字加 `-- --nocapture`。
 fn measure_a_tight_loop(label: &str, options: Options) {
     let mut h = Harness::start(Options {
@@ -1853,7 +1853,7 @@ fn measure_a_tight_loop_on_a_crashing_pair() {
     measure_a_tight_loop("成對", paired());
 }
 
-/// 量測（#2815）：一條 thread 的行程 `bound` 之後馬上結束（等於 `up` 之後立刻死），前台照估計的節奏（250–500 毫秒，取中間 375，沒有量過真的前台）
+/// 量測：一條 thread 的行程 `bound` 之後馬上結束（等於 `up` 之後立刻死），前台照估計的節奏（250–500 毫秒，取中間 375，沒有量過真的前台）
 /// 要、等 `down`、睡、再要，跑 10 秒；只印、斷言只放很鬆的下界。印的是起了幾次 `up`、收到幾則 `down`、稽核幾行
 /// （`down` 次數減 `up` 次數，是被閘回掉的加上起不來的）。
 fn measure_a_web_paced_retry_loop(label: &str, options: Options) {
@@ -1926,7 +1926,7 @@ fn backoff_lines(h: &Harness) -> Vec<String> {
         .collect()
 }
 
-/// 一條 thread 的行程每次都在 `ready` 之前死（#2815）：第一次失敗不等，第二次起連續失敗開窗；窗內的 `ensure` 當場回 `down`、
+/// 一條 thread 的行程每次都在 `ready` 之前死：第一次失敗不等，第二次起連續失敗開窗；窗內的 `ensure` 當場回 `down`、
 /// 不起行程（稽核沒有新的行程紀錄、只有一行 `backoff`）；窗過了才又起。
 fn assert_a_failing_thread_is_turned_away_within_the_window(options: Options) {
     let mut h = Harness::start(Options {
@@ -2338,7 +2338,7 @@ fn shutdown_answers_a_thread_waiting_for_its_drain_answer_once() {
     );
 }
 
-/// 停機時排著的那條 thread，自己原來的行程被逐出、還在收：它收完回的 `down(evicted)` 前台不當回答，所以停機當場回 `down(shutdown)`（#2799）。
+/// 停機時排著的那條 thread，自己原來的行程被逐出、還在收：它收完回的 `down(evicted)` 前台不當回答，所以停機當場回 `down(shutdown)`。
 /// `ignore-eof` 加長的 `--eof-grace-ms` 撐開「回了 `drained`、還在收」那段；`b` 的 `capacity` 回來就表示前面那則 `ensure(a)` 已經排進去了。
 #[test]
 fn shutdown_answers_a_thread_queued_behind_its_own_evicted_one() {
@@ -2375,7 +2375,7 @@ fn shutdown_answers_a_thread_queued_behind_its_own_evicted_one() {
 }
 
 /// 停機時排著的那條 thread，自己原來的行程還沒回答 `drain`；前台還沒回 `admission-stopped` 的這段它才回 `drained`。
-/// 這時不算逐出：照停機的順序收，回的是 `down(shutdown)`，排著的那則 `ensure` 才有回答（#2799）。
+/// 這時不算逐出：照停機的順序收，回的是 `down(shutdown)`，排著的那則 `ensure` 才有回答。
 /// 前台不回 `admission-stopped`，`--admission-timeout-ms` 把那段撐到 2.5 秒；`slow-drain:1000` 讓 `drained` 落在裡面；
 /// `--drain-timeout-ms` 拉長，免得 `drain` 先逾時。
 #[test]
@@ -3678,7 +3678,7 @@ fn pair_audit(h: &Harness) -> Vec<String> {
         .collect()
 }
 
-/// 一對（#2583）：真的 `nexus-composition`，葉子是 `fake_conversation --pair-socket`。
+/// 一對：真的 `nexus-composition`，葉子是 `fake_conversation --pair-socket`。
 fn paired() -> Options {
     Options {
         composition: Some(
@@ -3892,7 +3892,7 @@ fn a_leaf_ready_on_the_control_channel_does_not_bind() {
     assert_eq!(binds, 1, "{:?}", log(&leaf));
 }
 
-/// 一對在等前台回 `admission-stopped` 的那一段被第二次停止訊號當場殺掉：組合行程與葉子的稽核都是 `shutdown`，這條 thread 只回一次 `down(shutdown)`（#2827）。
+/// 一對在等前台回 `admission-stopped` 的那一段被第二次停止訊號當場殺掉：組合行程與葉子的稽核都是 `shutdown`，這條 thread 只回一次 `down(shutdown)`。
 #[test]
 fn a_second_stop_signal_before_the_front_answers_collects_a_pair_as_shutdown() {
     let mut h = Harness::start(Options {
@@ -4050,7 +4050,7 @@ fn assert_start_timed_out(h: &Harness, serial: u32, with_leaf: bool) {
     }
 }
 
-/// 葉子一直不在橋上登記（#2801）：過了 `--start-timeout-ms` 整對被收，前台拿到一則 `down(stalled)`；名額讓出來，下一條 thread 起得來。
+/// 葉子一直不在橋上登記：過了 `--start-timeout-ms` 整對被收，前台拿到一則 `down(stalled)`；名額讓出來，下一條 thread 起得來。
 #[test]
 fn a_leaf_that_never_registers_is_collected_at_the_start_deadline() {
     let mut h = Harness::start(Options {
@@ -4339,7 +4339,7 @@ fn shutdown_collects_a_refilled_leaf_that_never_registered() {
     );
 }
 
-/// 補起的葉子一直不登記（#2801）：從補的那一刻起過了 `--start-timeout-ms` 整對被收，`down(stalled)` 一次；再要就起新的一對。
+/// 補起的葉子一直不登記：從補的那一刻起過了 `--start-timeout-ms` 整對被收，`down(stalled)` 一次；再要就起新的一對。
 #[test]
 fn a_refilled_leaf_that_never_registers_is_collected_at_the_start_deadline() {
     let mut h = Harness::start(Options {
@@ -4550,7 +4550,7 @@ fn shutdown_answers_a_thread_queued_behind_a_composition_that_will_not_tell_down
     );
 }
 
-/// 成對時也一樣（#2799）：被逐出、還在收的是葉子，它收完回的是 `down(evicted)`；組合行程等它收完才連帶收、不回 `down`。
+/// 成對時也一樣：被逐出、還在收的是葉子，它收完回的是 `down(evicted)`；組合行程等它收完才連帶收、不回 `down`。
 /// 兩個都不是排著那則 `ensure` 的回答，所以停機當場回 `down(shutdown)`。
 #[test]
 fn shutdown_answers_a_thread_queued_behind_its_own_evicted_leaf() {
@@ -4651,7 +4651,7 @@ fn an_unpaired_conversation_has_no_pair_in_the_audit() {
     assert!(!line.contains("pair"), "{line}");
 }
 
-// ---- 宿主死掉時掃它 session 裡的行程（#2920） ----
+// ---- 宿主死掉時掃它 session 裡的行程 ----
 //
 // 宿主是 `host/examples/stdio_host.rs`：用真的 `stdio::spawn` 起一個 MCP server（`sh` 腳本），腳本再起一個孫行程。
 // server 與孫行程各自成一組、都留在宿主的 session 裡。每支測試結尾對監督行程 SIGTERM 並等它結束：停機會再掃一次，
@@ -4861,7 +4861,7 @@ fn s1_a_killed_host_takes_its_mcp_server_and_grandchild_with_it() {
 }
 
 /// 等到成員真的是「主執行緒結束、其他執行緒還在」：`stat` 是 `Z`、執行緒數至少 2。不等的話掃到的是主執行緒還沒結束的普通行程，
-/// 測試會綠，卻沒測到主執行緒已結束、執行緒還在的成員（#2942）。
+/// 測試會綠，卻沒測到主執行緒已結束、執行緒還在的成員。
 fn wait_until_zombie_with_threads(pid: i32) {
     assert!(
         wait_until(|| sweep::read_member(pid)

@@ -1,4 +1,4 @@
-//! `nexus_host::mcp` 的 stdio（#2570 D2b-2）：設定怎麼收、環境怎麼交給子行程、成功結果裡的憑證值遮掉、收線不留子行程。
+//! `nexus_host::mcp` 的 stdio：設定怎麼收、環境怎麼交給子行程、成功結果裡的憑證值遮掉、收線不留子行程。
 //! 假 server 是一段 `/bin/sh`：照行讀 JSON-RPC、回罐頭回應，不依賴別的執行環境。
 
 mod common;
@@ -145,7 +145,7 @@ fn 設定_形狀與憑證值的檢查() {
         missing.contains("NOT_THERE") && missing.contains("不在 connection.env"),
         "{missing}"
     );
-    // 憑證值照 D2b-1 的門檻：不到 8 個字元、含 NUL、修完是空的都拒；沒標成憑證的短值不管。
+    // 憑證值的門檻：不到 8 個字元、含 NUL、修完是空的都拒；沒標成憑證的短值不管。
     for (value, want) in [
         ("short", "不到 8"),
         ("a\0bcdefghij", "NUL"),
@@ -624,7 +624,7 @@ mod bridge {
         }
     }
 
-    /// 卡死（讀 stdin、不回）的 server（#3073）：呼叫逾時之後探一次活，探活也逾時就判卡死，收掉子行程、重起，之後的呼叫在新的一代成功。
+    /// 卡死（讀 stdin、不回）的 server：呼叫逾時之後探一次活，探活也逾時就判卡死，收掉子行程、重起，之後的呼叫在新的一代成功。
     #[test]
     fn 卡死的_server_呼叫逾時後被探出來_收掉並重起() {
         let pid_file = pid_file("stall");
@@ -1189,7 +1189,7 @@ mod group {
     }
 
     /// 被 spawner 的單次模式包起來的 server：`--exec` 的 `setsid` 在領頭是組長、不是 session 長時回 `EPERM`，
-    /// 沒有控制終端就留在宿主的 session 裡跑（#2920）。起得來、孫行程也收得掉。核心沒有 Landlock 時 `--exec` 起不來，這裡紅，不跳過。
+    /// 沒有控制終端就留在宿主的 session 裡跑。起得來、孫行程也收得掉。核心沒有 Landlock 時 `--exec` 起不來，這裡紅，不跳過。
     /// 測試行程有控制終端時（從終端機直接跑 `cargo test`）spawner 會拒絕，這條跳過並印原因；`CI` 有設時不跳過、直接紅。
     #[test]
     fn reap_收掉被_spawner_exec_包起來的整組() {

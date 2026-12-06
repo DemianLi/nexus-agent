@@ -41,11 +41,9 @@ use rustls::ClientConfig;
 
 pub static SPEC: Spec = Spec::fixed("mcp", &[], false, build);
 
-/// 過橋的服務名。
 pub const SERVICE: &str = "mcp/client";
 /// 一塊字串最多幾個 UTF-8 位元組。
 pub const PIECE_BYTES: usize = 32 * 1024;
-/// 一步最多送幾塊。
 pub const PIECES_PER_STEP: usize = 4;
 /// 一份 JSON 文字最多幾個位元組。
 pub const MAX_TEXT_BYTES: usize = MAX_RESPONSE_BYTES;
@@ -66,7 +64,6 @@ pub fn pieces(text: &str, max: usize) -> VecDeque<String> {
     out
 }
 
-/// 正在分步送的一份 JSON 文字。
 struct Sending {
     pieces: VecDeque<String>,
     chunks: u64,

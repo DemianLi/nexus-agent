@@ -1,4 +1,4 @@
-//! 組合行程的執行檔（[`nexus_host::composition`]，#2583）：測試行程自己當監督行程（子行程的 stdin／stdout）、當葉子（連橋，
+//! 組合行程的執行檔（[`nexus_host::composition`]）：測試行程自己當監督行程（子行程的 stdin／stdout）、當葉子（連橋，
 //! 所以 `leaf{pid}` 給的是測試行程的 pid；另外 listen 資料 socket）、當前台（連 `--socket`）。
 //!
 //! 「沒有發生」不靠等一段時間來證：用同一條通道上排在後面、一定會發生的事當見證（之後的回報、行程結束、一次來回）。
@@ -30,7 +30,6 @@ use std::time::{Duration, Instant};
 /// 等一件一定會發生的事最多等這麼久。正常幾毫秒就到；到了這個時限就是壞了，測試紅。
 const GUARD: Duration = Duration::from_secs(30);
 
-/// 沒有任何回報。
 const NONE: [ConversationReport; 0] = [];
 
 fn me() -> u32 {
@@ -153,14 +152,12 @@ impl Rig {
         self.write(&frame(&encode_conversation_command(command)));
     }
 
-    /// 下一則回報。
     fn next(&mut self) -> ConversationReport {
         self.reports
             .recv_timeout(GUARD)
             .expect("等不到組合行程的下一則回報")
     }
 
-    /// 下一則不是心跳的回報。
     fn next_but_heartbeats(&mut self) -> ConversationReport {
         let deadline = Instant::now() + GUARD;
         loop {
@@ -267,7 +264,6 @@ impl Drop for Rig {
     }
 }
 
-/// 橋上的葉子。
 struct Leaf {
     stream: UnixStream,
     buf: Vec<u8>,

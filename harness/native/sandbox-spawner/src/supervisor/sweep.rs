@@ -1,4 +1,4 @@
-//! 宿主結束時收它那個 session 裡剩下的行程（[#2920](https://github.com/DemianLi/nexus-agent/issues/2920)）。
+//! 宿主結束時收它那個 session 裡剩下的行程。
 //!
 //! 宿主起的 MCP server 各自一個行程群組，監督行程對「宿主那一組」送的 SIGKILL 打不到它們與它們的子孫。
 //! 監督行程起宿主時讓它自成 session（[`super::process::spawn_in_session`]），宿主底下不論分成幾組都還在這個 session 裡，
@@ -20,7 +20,7 @@ use std::os::fd::{AsRawFd, FromRawFd};
 /// 最多掃幾輪。每一輪只對「還沒送過訊號」的活行程送；到了上限還有新的就停，照常收屍並記稽核。
 pub const MAX_ROUNDS: usize = 8;
 
-/// `/proc/<pid>/stat` 裡這一章要的欄位。
+/// `/proc/<pid>/stat` 裡掃描要的欄位。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Member {
     pub pid: libc::pid_t,
@@ -136,7 +136,6 @@ pub enum Kill {
     Failed(i32),
 }
 
-/// 掃的結果。
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Sweep {
     /// 有送過訊號的輪數。

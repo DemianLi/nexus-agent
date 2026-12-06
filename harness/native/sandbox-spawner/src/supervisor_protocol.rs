@@ -1,10 +1,6 @@
-//! 監督行程的控制面（[#1947](https://github.com/DemianLi/nexus-agent/issues/1947)，設計
-//! https://github.com/DemianLi/nexus-agent/blob/archive/docs-2026-11/.docs/supervisor-1947-design-2026-11-03.md §五）：監督行程與它起的三種子行程（每條對話一個的對話行程、一個前台、一個宿主
-//! [#2569](https://github.com/DemianLi/nexus-agent/issues/2569)）之間的訊息。
-//! 這裡只定每則訊息的格式與意思（含哪一則回答哪一則）；什麼時候送、收到後怎麼處置，屬於監督行程（#2340）與各個子行程
-//! （對話行程 #2338、前台 #2341、宿主 #2569）。
-//! 一對＝同一條 thread 的 Rust 組合行程加 Node 葉子行程（[#2583](https://github.com/DemianLi/nexus-agent/issues/2583)，
-//! 監督行程還不起）；組合行程走對話行程的通道與編解碼。
+//! 監督行程的控制面：監督行程與它起的三種子行程（每條對話一個的對話行程、一個前台、一個宿主）之間的訊息。
+//! 這裡只定每則訊息的格式與意思（含哪一則回答哪一則）；什麼時候送、收到後怎麼處置，屬於監督行程與各個子行程。
+//! 一對＝同一條 thread 的 Rust 組合行程加 Node 葉子行程；組合行程走對話行程的通道與編解碼。
 //!
 //! **每條通道兩個方向的第一框都是 `hello`**，帶 [`PROTOCOL_VERSION`]：監督行程起了子行程就先送自己的，子行程送出的第一框也要是它的。
 //! 版本不相等就是錯配（同一次建置出貨的兩邊才相容，不做跨版本協商），判法見監督行程。給對話行程（含組合行程）與前台的 `hello` 另帶一個身分 token：
@@ -30,7 +26,7 @@ pub const PROTOCOL_VERSION: u32 = 7;
 /// 宿主的 `--plugins` 檔案讀不了或解析不過時的結束碼。監督行程看它判斷插件清單壞了，所以放在兩邊共用的協定這裡。
 pub const HOST_EXIT_CONFIG: i32 = 4;
 
-/// 監督行程 → 對話行程，或一對裡的組合行程（[#2583](https://github.com/DemianLi/nexus-agent/issues/2583)）。
+/// 監督行程 → 對話行程，或一對裡的組合行程。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ConversationCommand {
     /// 第一框。`token` 是這個行程連宿主時用的身分（ASCII）。
@@ -39,7 +35,7 @@ pub enum ConversationCommand {
     Bind { thread_id: Vec<u8> },
     /// 準備收：對話行程確認自己仍閒置才回 [`ConversationReport::Drained`]，否則回 [`ConversationReport::Busy`]。收掉是接著關 stdin。
     Drain,
-    /// 只給組合行程：同一對裡葉子行程現在的 pid，以最後收到的一則為準；組合行程只認這個 pid 的連線。監督行程目前還不送（#2583）。
+    /// 只給組合行程：同一對裡葉子行程現在的 pid，以最後收到的一則為準；組合行程只認這個 pid 的連線。
     Leaf { pid: u32 },
     /// 只給組合行程：人核准了這條對話的 `interrupt_id`（[`FrontRequest::Approve`]）。組合行程交給核准帳本（沒開就不記）之後回 [`ConversationReport::Approved`]，帶回 `request`。
     Approve { request: u32, interrupt_id: Vec<u8> },
@@ -57,7 +53,6 @@ pub enum TurnPhase {
 pub enum ConversationReport {
     /// 第一框。`runs_loop` 是這個行程宣告 agent loop 在自己這裡：[`ConversationReport::Turn`]、[`ConversationReport::Idle`]、[`ConversationReport::Busy`] 與
     /// [`ConversationCommand::Drain`] 的回答只由宣告的那個行程送。單獨一個對話行程一定要宣告；一對裡恰好一個宣告。
-    /// 監督行程目前只起單獨的對話行程，只檢查前半。
     Hello {
         version: u32,
         runs_loop: bool,
@@ -92,7 +87,7 @@ pub enum ConversationReport {
 pub enum OpenMode {
     /// 要跑 agent。
     Run = 0,
-    /// 只讀歷史（設計 §7-3）：閒置時間短、名額滿時最先被逐出。
+    /// 只讀歷史：閒置時間短、名額滿時最先被逐出。
     ReadOnly = 1,
 }
 
@@ -116,7 +111,7 @@ pub enum FrontRequest {
     },
 }
 
-/// 對話行程為什麼結束（設計 §6-2 的七類，加上 [`DeathCause::Protocol`]）。碼從 1 起，[`FrontEvent::Stats`] 的 `deaths` 依碼的順序排。
+/// 對話行程為什麼結束。碼從 1 起，[`FrontEvent::Stats`] 的 `deaths` 依碼的順序排。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeathCause {
     /// V8 的 heap 上限。
