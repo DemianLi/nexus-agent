@@ -43,6 +43,7 @@ import {
   inboxPushes,
   until,
   gate,
+  useCleanup,
 } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
@@ -51,6 +52,8 @@ import type { PumpAgent, PumpInput } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import type { WireHandler } from './wire-handler.js';
 import { fakePumpAgent } from './fake-agent.fixture.js';
+
+const { defer, track } = useCleanup();
 
 const poll = (p: () => boolean, ms = 5000) => until(p, ms);
 
@@ -206,278 +209,257 @@ const POKE: ScriptedTurn = { content: '', toolCalls: [{ name: 'poke', args: {} }
 
 describe('真的組裝：跑著的這一輪收插話', () => {
   it('工具跑著時插話：同一輪、下一次模型呼叫讀得到，日誌先領走再記人話', async () => {
-    const run = await assemble([POKE, { content: '收到' }], {
-      onPoke: () => void run.pump.submit(steer('改用 X', 's1')),
-    });
-    try {
-      await run.pump.submit({ kind: 'message', text: '開始', id: 'm1' });
-      await run.pump.whenIdle();
-      expect(run.model.prompts).toHaveLength(2);
-      expect(humanTexts(run.model.prompts[1])).toEqual(['開始', '改用 X']);
-      // 插話排在那顆工具結果後面：模型看到的順序就是它發生的順序。
-      expect(
-        run.model.prompts[1]!.map((message) => message.getType()).filter(
-          (type) => type !== 'system',
-        ),
-      ).toEqual(['human', 'ai', 'tool', 'human']);
-      expect(run.marks()).toEqual([
-        'turn+開始',
-        'start:message:開始',
-        'turn:claim1',
-        'model',
-        'step+改用 X',
-        'step:claim1',
-        'steer:改用 X',
-        'model',
-        'end',
-      ]);
-      expect(run.pump.nextStep).toEqual([]);
-    } finally {
-      await run.close();
-    }
+    const run = track(
+      await assemble([POKE, { content: '收到' }], {
+        onPoke: () => void run.pump.submit(steer('改用 X', 's1')),
+      }),
+    );
+    await run.pump.submit({ kind: 'message', text: '開始', id: 'm1' });
+    await run.pump.whenIdle();
+    expect(run.model.prompts).toHaveLength(2);
+    expect(humanTexts(run.model.prompts[1])).toEqual(['開始', '改用 X']);
+    // 插話排在那顆工具結果後面：模型看到的順序就是它發生的順序。
+    expect(
+      run.model.prompts[1]!.map((message) => message.getType()).filter((type) => type !== 'system'),
+    ).toEqual(['human', 'ai', 'tool', 'human']);
+    expect(run.marks()).toEqual([
+      'turn+開始',
+      'start:message:開始',
+      'turn:claim1',
+      'model',
+      'step+改用 X',
+      'step:claim1',
+      'steer:改用 X',
+      'model',
+      'end',
+    ]);
+    expect(run.pump.nextStep).toEqual([]);
   }, 20000);
 
   it('插話帶時區（#1629）：三個位置都記——turn/start、inbox/spliced 的 source、領走後 user/message 的 source', async () => {
-    const run = await assemble([POKE, { content: '收到' }], {
-      onPoke: () =>
-        void run.pump.submit({
-          kind: 'message',
-          text: '改用 X',
-          id: 's1',
-          steer: true,
-          clientTimeZone: 'America/New_York',
-        }),
+    const run = track(
+      await assemble([POKE, { content: '收到' }], {
+        onPoke: () =>
+          void run.pump.submit({
+            kind: 'message',
+            text: '改用 X',
+            id: 's1',
+            steer: true,
+            clientTimeZone: 'America/New_York',
+          }),
+      }),
+    );
+    await run.pump.submit({
+      kind: 'message',
+      text: '開始',
+      id: 'm1',
+      clientTimeZone: 'Asia/Taipei',
     });
-    try {
-      await run.pump.submit({
-        kind: 'message',
-        text: '開始',
-        id: 'm1',
-        clientTimeZone: 'Asia/Taipei',
-      });
-      await run.pump.whenIdle();
-      const events = run.pump.sessionLog.events;
-      expect(events.find((event) => event.type === 'turn/start')?.data).toMatchObject({
-        clientTimeZone: 'Asia/Taipei',
-      });
-      const insertedSources = events.flatMap((event) =>
-        event.type === 'inbox/spliced' && event.data.removedCount === undefined
-          ? event.data.inserted.map((item) => [item.text, item.source])
-          : [],
-      );
-      expect(insertedSources).toEqual([
-        ['開始', { kind: 'user', clientTimeZone: 'Asia/Taipei' }],
-        ['改用 X', { kind: 'user', clientTimeZone: 'America/New_York' }],
-      ]);
-      // 插話被領走、記成 user/message 時，時區跟著 source 走（plugin 靠這個決定這一輪是 resolved 還是 mixed）。
-      const steered = events.filter(
-        (event) => event.type === 'user/message' && event.data.source.kind === 'user',
-      );
-      expect(steered.map((event) => (event.data as { source: unknown }).source)).toContainEqual({
-        kind: 'user',
-        clientTimeZone: 'America/New_York',
-      });
-    } finally {
-      await run.close();
-    }
+    await run.pump.whenIdle();
+    const events = run.pump.sessionLog.events;
+    expect(events.find((event) => event.type === 'turn/start')?.data).toMatchObject({
+      clientTimeZone: 'Asia/Taipei',
+    });
+    const insertedSources = events.flatMap((event) =>
+      event.type === 'inbox/spliced' && event.data.removedCount === undefined
+        ? event.data.inserted.map((item) => [item.text, item.source])
+        : [],
+    );
+    expect(insertedSources).toEqual([
+      ['開始', { kind: 'user', clientTimeZone: 'Asia/Taipei' }],
+      ['改用 X', { kind: 'user', clientTimeZone: 'America/New_York' }],
+    ]);
+    // 插話被領走、記成 user/message 時，時區跟著 source 走（plugin 靠這個決定這一輪是 resolved 還是 mixed）。
+    const steered = events.filter(
+      (event) => event.type === 'user/message' && event.data.source.kind === 'user',
+    );
+    expect(steered.map((event) => (event.data as { source: unknown }).source)).toContainEqual({
+      kind: 'user',
+      clientTimeZone: 'America/New_York',
+    });
   }, 20000);
 
   it('模型說完時還有插話：同一輪再叫一次模型，turn/end 只有一顆（出貨清單全掛上）', async () => {
-    const run = await assemble(
-      [{ content: '說完了' }, { content: '收到插話' }],
-      {
-        afterModelCall: (call) => void (call === 1 && run.pump.submit(steer('那個檔先別動', 's1'))),
-      },
-      { shipped: true },
+    const run = track(
+      await assemble(
+        [{ content: '說完了' }, { content: '收到插話' }],
+        {
+          afterModelCall: (call) =>
+            void (call === 1 && run.pump.submit(steer('那個檔先別動', 's1'))),
+        },
+        { shipped: true },
+      ),
     );
-    try {
-      await run.pump.submit({ kind: 'message', text: '開始', id: 'm1' });
-      await run.pump.whenIdle();
-      expect(run.model.prompts).toHaveLength(2);
-      expect(humanTexts(run.model.prompts[1]).at(-1)).toBe('那個檔先別動');
-      const skeleton = run.marks();
-      expect(skeleton.filter((mark) => mark.startsWith('start:'))).toHaveLength(1);
-      expect(skeleton.filter((mark) => mark.startsWith('end'))).toEqual(['end']);
-      expect(skeleton.slice(skeleton.indexOf('step+那個檔先別動'))).toEqual([
-        'step+那個檔先別動',
-        'step:claim1',
-        'steer:那個檔先別動',
-        'model',
-        'end',
-      ]);
-    } finally {
-      await run.close();
-    }
+    await run.pump.submit({ kind: 'message', text: '開始', id: 'm1' });
+    await run.pump.whenIdle();
+    expect(run.model.prompts).toHaveLength(2);
+    expect(humanTexts(run.model.prompts[1]).at(-1)).toBe('那個檔先別動');
+    const skeleton = run.marks();
+    expect(skeleton.filter((mark) => mark.startsWith('start:'))).toHaveLength(1);
+    expect(skeleton.filter((mark) => mark.startsWith('end'))).toEqual(['end']);
+    expect(skeleton.slice(skeleton.indexOf('step+那個檔先別動'))).toEqual([
+      'step+那個檔先別動',
+      'step:claim1',
+      'steer:那個檔先別動',
+      'model',
+      'end',
+    ]);
   }, 20000);
 
   it('收尾時領走了插話：窗還開著，之後到的插話仍屬於這一輪（同一輪三次模型呼叫）', async () => {
-    const run = await assemble([{ content: '一' }, { content: '二' }, { content: '三' }], {
-      afterModelCall: (call) => {
-        if (call === 1) void run.pump.submit(steer('第一句插話', 's1'));
-        if (call === 2) void run.pump.submit(steer('第二句插話', 's2'));
-      },
-    });
-    try {
-      await run.pump.submit({ kind: 'message', text: '開始', id: 'm1' });
-      await run.pump.whenIdle();
-      expect(run.model.prompts).toHaveLength(3);
-      expect(humanTexts(run.model.prompts[2])).toEqual(['開始', '第一句插話', '第二句插話']);
-      const skeleton = run.marks();
-      expect(skeleton.filter((mark) => mark.startsWith('start:'))).toHaveLength(1);
-      expect(skeleton.filter((mark) => mark.startsWith('end'))).toEqual(['end']);
-    } finally {
-      await run.close();
-    }
+    const run = track(
+      await assemble([{ content: '一' }, { content: '二' }, { content: '三' }], {
+        afterModelCall: (call) => {
+          if (call === 1) void run.pump.submit(steer('第一句插話', 's1'));
+          if (call === 2) void run.pump.submit(steer('第二句插話', 's2'));
+        },
+      }),
+    );
+    await run.pump.submit({ kind: 'message', text: '開始', id: 'm1' });
+    await run.pump.whenIdle();
+    expect(run.model.prompts).toHaveLength(3);
+    expect(humanTexts(run.model.prompts[2])).toEqual(['開始', '第一句插話', '第二句插話']);
+    const skeleton = run.marks();
+    expect(skeleton.filter((mark) => mark.startsWith('start:'))).toHaveLength(1);
+    expect(skeleton.filter((mark) => mark.startsWith('end'))).toEqual(['end']);
   }, 20000);
 
   it('推回模型的那一串等於 checkpoint：插話的位置與 id 都對得上', async () => {
-    const run = await assemble([POKE, { content: '說完了' }, { content: '都收到' }], {
-      onPoke: () => void run.pump.submit(steer('工具時插的', 's1')),
-      afterModelCall: (call) => void (call === 2 && run.pump.submit(steer('說完時插的', 's2'))),
-    });
-    try {
-      await run.pump.submit({ kind: 'message', text: '開始', id: 'm1' });
-      await run.pump.whenIdle();
-      const state = (await run.built.agent.getState({
-        configurable: { thread_id: 'steer' },
-      })) as { values: { messages: BaseMessage[] } };
-      const replay = replayConversation(run.pump.sessionLog.events);
-      expect(replay.kind).toBe('replayed');
-      const shape = (messages: readonly BaseMessage[]) =>
-        messages.map((message) => `${message.getType()}:${message.text}`);
-      const replayed = (replay as { messages: readonly BaseMessage[] }).messages;
-      expect(shape(replayed)).toEqual(shape(state.values.messages));
-      const steers = (messages: readonly BaseMessage[]) =>
-        messages.filter((m) => m.getType() === 'human').map((m) => m.id);
-      expect(steers(replayed).slice(1)).toEqual(['s1', 's2']);
-      expect(steers(state.values.messages).slice(1)).toEqual(['s1', 's2']);
-    } finally {
-      await run.close();
-    }
+    const run = track(
+      await assemble([POKE, { content: '說完了' }, { content: '都收到' }], {
+        onPoke: () => void run.pump.submit(steer('工具時插的', 's1')),
+        afterModelCall: (call) => void (call === 2 && run.pump.submit(steer('說完時插的', 's2'))),
+      }),
+    );
+    await run.pump.submit({ kind: 'message', text: '開始', id: 'm1' });
+    await run.pump.whenIdle();
+    const state = (await run.built.agent.getState({
+      configurable: { thread_id: 'steer' },
+    })) as { values: { messages: BaseMessage[] } };
+    const replay = replayConversation(run.pump.sessionLog.events);
+    expect(replay.kind).toBe('replayed');
+    const shape = (messages: readonly BaseMessage[]) =>
+      messages.map((message) => `${message.getType()}:${message.text}`);
+    const replayed = (replay as { messages: readonly BaseMessage[] }).messages;
+    expect(shape(replayed)).toEqual(shape(state.values.messages));
+    const steers = (messages: readonly BaseMessage[]) =>
+      messages.filter((m) => m.getType() === 'human').map((m) => m.id);
+    expect(steers(replayed).slice(1)).toEqual(['s1', 's2']);
+    expect(steers(state.values.messages).slice(1)).toEqual(['s1', 's2']);
   }, 20000);
 
   it('插話被領走之後重送同一個請求編號（#1335）：認得，回原本那一件，不再排', async () => {
-    const run = await assemble([POKE, { content: '收到' }], {
-      onPoke: () =>
-        void run.pump.submit({
-          kind: 'message',
-          text: '改用 X',
-          id: 's1',
-          steer: true,
-          requestId: 'req-steer',
-        }),
-    });
-    try {
-      await run.pump.submit({ kind: 'message', text: '開始', id: 'm1', requestId: 'req-start' });
-      await run.pump.whenIdle();
-      // 兩種都領走了：一輪開頭那句在 `turn/start`、插話在 `user/message`；收件匣上已經沒有它們。
-      expect(run.pump.nextStep).toEqual([]);
-      expect(run.pump.findPromptRequest('req-start')).toBe('m1');
-      expect(run.pump.findPromptRequest('req-steer')).toBe('s1');
-      const sources = run.pump.sessionLog.events.flatMap((event) =>
-        event.type === 'user/message' ? [event.data.source] : [],
-      );
-      expect(sources).toEqual([{ kind: 'user', requestId: 'req-steer' }]);
-    } finally {
-      await run.close();
-    }
+    const run = track(
+      await assemble([POKE, { content: '收到' }], {
+        onPoke: () =>
+          void run.pump.submit({
+            kind: 'message',
+            text: '改用 X',
+            id: 's1',
+            steer: true,
+            requestId: 'req-steer',
+          }),
+      }),
+    );
+    await run.pump.submit({ kind: 'message', text: '開始', id: 'm1', requestId: 'req-start' });
+    await run.pump.whenIdle();
+    // 兩種都領走了：一輪開頭那句在 `turn/start`、插話在 `user/message`；收件匣上已經沒有它們。
+    expect(run.pump.nextStep).toEqual([]);
+    expect(run.pump.findPromptRequest('req-start')).toBe('m1');
+    expect(run.pump.findPromptRequest('req-steer')).toBe('s1');
+    const sources = run.pump.sessionLog.events.flatMap((event) =>
+      event.type === 'user/message' ? [event.data.source] : [],
+    );
+    expect(sources).toEqual([{ kind: 'user', requestId: 'req-steer' }]);
   }, 20000);
 
   it('推送：插進來、領走各一顆，領走那顆帶 claimedNextStep；即時折疊畫出人的泡泡', async () => {
-    const run = await assemble([POKE, { content: '收到' }], {
-      onPoke: () => void run.pump.submit(steer('改用 X', 's1')),
-    });
-    try {
-      await run.pump.submit({ kind: 'message', text: '開始', id: 'm1' });
-      await run.pump.whenIdle();
-      await poll(() => inboxPushes(run.frames).length === 4);
-      const pushes = inboxPushes(run.frames);
-      expect(pushes.slice(2)).toEqual([
-        { items: [], nextStep: [{ id: 's1', text: '改用 X', source: { kind: 'user' } }] },
-        { items: [], nextStep: [], claimedNextStep: [{ id: 's1', text: '改用 X' }] },
-      ]);
-      const state = reduceAll(emptyConversation(), run.frames);
-      const humans = state.entries.filter((entry) => entry.kind === 'human');
-      expect(humans.map((entry) => (entry as { text: string }).text)).toEqual(['開始', '改用 X']);
-      expect(state.inboxNextStep).toEqual([]);
-    } finally {
-      await run.close();
-    }
+    const run = track(
+      await assemble([POKE, { content: '收到' }], {
+        onPoke: () => void run.pump.submit(steer('改用 X', 's1')),
+      }),
+    );
+    await run.pump.submit({ kind: 'message', text: '開始', id: 'm1' });
+    await run.pump.whenIdle();
+    await poll(() => inboxPushes(run.frames).length === 4);
+    const pushes = inboxPushes(run.frames);
+    expect(pushes.slice(2)).toEqual([
+      { items: [], nextStep: [{ id: 's1', text: '改用 X', source: { kind: 'user' } }] },
+      { items: [], nextStep: [], claimedNextStep: [{ id: 's1', text: '改用 X' }] },
+    ]);
+    const state = reduceAll(emptyConversation(), run.frames);
+    const humans = state.entries.filter((entry) => entry.kind === 'human');
+    expect(humans.map((entry) => (entry as { text: string }).text)).toEqual(['開始', '改用 X']);
+    expect(state.inboxNextStep).toEqual([]);
   }, 20000);
 
   it('歷史：插的話畫成人的訊息，外掛塞的不畫', async () => {
-    const run = await assemble([POKE, { content: '收到' }], {
-      onPoke: () => void run.pump.submit(steer('改用 X', 's1')),
-    });
-    try {
-      await run.pump.submit({ kind: 'message', text: '開始', id: 'm1' });
-      await run.pump.whenIdle();
-      const log = new SessionLog('history', { seed: run.pump.sessionLog.events });
-      log.append('user/message', {
-        message: { type: 'human', data: { content: '外掛塞的', additional_kwargs: {} } },
-        source: { kind: 'plugin', plugin: 'x' },
-      } as never);
-      const state = reduceAll(emptyConversation(), historyPage(log.events).events);
-      const humans = state.entries.filter((entry) => entry.kind === 'human');
-      expect(humans.map((entry) => (entry as { text: string }).text)).toEqual(['開始', '改用 X']);
-    } finally {
-      await run.close();
-    }
+    const run = track(
+      await assemble([POKE, { content: '收到' }], {
+        onPoke: () => void run.pump.submit(steer('改用 X', 's1')),
+      }),
+    );
+    await run.pump.submit({ kind: 'message', text: '開始', id: 'm1' });
+    await run.pump.whenIdle();
+    const log = new SessionLog('history', { seed: run.pump.sessionLog.events });
+    log.append('user/message', {
+      message: { type: 'human', data: { content: '外掛塞的', additional_kwargs: {} } },
+      source: { kind: 'plugin', plugin: 'x' },
+    } as never);
+    const state = reduceAll(emptyConversation(), historyPage(log.events).events);
+    const humans = state.entries.filter((entry) => entry.kind === 'human');
+    expect(humans.map((entry) => (entry as { text: string }).text)).toEqual(['開始', '改用 X']);
   }, 20000);
 
   it('改、刪插話那一條裡的：被領走之前都行', async () => {
-    const run = await assemble([POKE, { content: '收到' }], {
-      onPoke: () => {
-        void run.pump.submit(steer('改用 X', 's1'));
-        void run.pump.submit(steer('算了', 's2'));
-        expect(run.pump.updateQueue('s1', { kind: 'edit', text: '改用 Y' })).toBe('updated');
-        expect(run.pump.updateQueue('s2', { kind: 'remove' })).toBe('updated');
-        expect(run.pump.updateQueue('s1', { kind: 'steer' })).toBe('steer-unavailable');
-      },
-    });
-    try {
-      await run.pump.submit({ kind: 'message', text: '開始', id: 'm1' });
-      await run.pump.whenIdle();
-      expect(humanTexts(run.model.prompts[1])).toEqual(['開始', '改用 Y']);
-      expect(run.marks()).toContain('step:edit:改用 Y');
-      expect(run.marks()).toContain('step:remove');
-      // 被領走之後就不在隊裡了。
-      expect(run.pump.updateQueue('s1', { kind: 'remove' })).toBe('not-found');
-    } finally {
-      await run.close();
-    }
+    const run = track(
+      await assemble([POKE, { content: '收到' }], {
+        onPoke: () => {
+          void run.pump.submit(steer('改用 X', 's1'));
+          void run.pump.submit(steer('算了', 's2'));
+          expect(run.pump.updateQueue('s1', { kind: 'edit', text: '改用 Y' })).toBe('updated');
+          expect(run.pump.updateQueue('s2', { kind: 'remove' })).toBe('updated');
+          expect(run.pump.updateQueue('s1', { kind: 'steer' })).toBe('steer-unavailable');
+        },
+      }),
+    );
+    await run.pump.submit({ kind: 'message', text: '開始', id: 'm1' });
+    await run.pump.whenIdle();
+    expect(humanTexts(run.model.prompts[1])).toEqual(['開始', '改用 Y']);
+    expect(run.marks()).toContain('step:edit:改用 Y');
+    expect(run.marks()).toContain('step:remove');
+    // 被領走之後就不在隊裡了。
+    expect(run.pump.updateQueue('s1', { kind: 'remove' })).toBe('not-found');
   }, 20000);
 
   it('queue.update 的 steer：排著的那一件改成插話，這一輪下一步就送進模型，不另開一輪', async () => {
     let queued: Promise<void> | undefined;
-    const run = await assemble([POKE, { content: '收到' }], {
-      onPoke: () => {
-        queued = run.pump.submit({ kind: 'message', text: 'B', id: 'b' });
-        expect(run.pump.updateQueue('b', { kind: 'steer' })).toBe('updated');
-      },
-    });
-    try {
-      await run.pump.submit({ kind: 'message', text: '開始', id: 'm1' });
-      await queued;
-      await run.pump.whenIdle();
-      expect(humanTexts(run.model.prompts[1])).toEqual(['開始', 'B']);
-      expect(run.model.prompts).toHaveLength(2);
-      expect(run.marks()).toEqual([
-        'turn+開始',
-        'start:message:開始',
-        'turn:claim1',
-        'model',
-        'turn+B',
-        'turn:remove',
-        'step+B',
-        'step:claim1',
-        'steer:B',
-        'model',
-        'end',
-      ]);
-    } finally {
-      await run.close();
-    }
+    const run = track(
+      await assemble([POKE, { content: '收到' }], {
+        onPoke: () => {
+          queued = run.pump.submit({ kind: 'message', text: 'B', id: 'b' });
+          expect(run.pump.updateQueue('b', { kind: 'steer' })).toBe('updated');
+        },
+      }),
+    );
+    await run.pump.submit({ kind: 'message', text: '開始', id: 'm1' });
+    await queued;
+    await run.pump.whenIdle();
+    expect(humanTexts(run.model.prompts[1])).toEqual(['開始', 'B']);
+    expect(run.model.prompts).toHaveLength(2);
+    expect(run.marks()).toEqual([
+      'turn+開始',
+      'start:message:開始',
+      'turn:claim1',
+      'model',
+      'turn+B',
+      'turn:remove',
+      'step+B',
+      'step:claim1',
+      'steer:B',
+      'model',
+      'end',
+    ]);
   }, 20000);
 
   it('插話之後，重複提醒的鏈清零（對照組：同一串呼叫沒有插話就提醒）', async () => {
@@ -489,103 +471,94 @@ describe('真的組裝：跑著的這一輪收插話', () => {
       { onPoke: (call) => void (call === 2 && steered.pump.submit(steer('換個做法', 's1'))) },
       { shipped: true },
     );
-    try {
-      for (const run of [control, steered]) {
-        await run.pump.submit({ kind: 'message', text: '開始', id: 'm1' });
-        await run.pump.whenIdle();
-      }
-      expect(control.marks().filter((mark) => mark.startsWith('injected:'))).not.toEqual([]);
-      expect(steered.marks().filter((mark) => mark.startsWith('injected:'))).toEqual([]);
-      expect(steered.marks()).toContain('steer:換個做法');
-    } finally {
-      await control.close();
-      await steered.close();
+    defer(() => steered.close());
+    defer(() => control.close());
+    for (const run of [control, steered]) {
+      await run.pump.submit({ kind: 'message', text: '開始', id: 'm1' });
+      await run.pump.whenIdle();
     }
+    expect(control.marks().filter((mark) => mark.startsWith('injected:'))).not.toEqual([]);
+    expect(steered.marks().filter((mark) => mark.startsWith('injected:'))).toEqual([]);
+    expect(steered.marks()).toContain('steer:換個做法');
   }, 30000);
 });
 
 describe('真的組裝：這一輪不收插話的時候', () => {
   it('中止之後送來的插話進 next-turn 的頭，照樣開一輪', async () => {
-    const run = await assemble([POKE, { content: '不會被叫到' }, { content: '第二輪' }], {
-      onPoke: () => {
-        run.pump.cancel();
-        void run.pump.submit(steer('停了之後插的', 's1'));
-      },
-    });
-    try {
-      await run.pump.submit({ kind: 'message', text: '開始', id: 'm1' });
-      await run.pump.whenIdle();
-      expect(run.marks()).toEqual([
-        'turn+開始',
-        'start:message:開始',
-        'turn:claim1',
-        'model',
-        'turn+停了之後插的',
-        'end:aborted',
-        'start:message:停了之後插的',
-        'turn:claim1',
-        'model',
-        'end',
-      ]);
-      const splice = run.pump.sessionLog.events.find(
-        (event): event is SessionEvent<'inbox/spliced'> =>
-          event.type === 'inbox/spliced' && event.data.inserted[0]?.id === 's1',
-      );
-      expect(splice?.data).toMatchObject({ target: 'next-turn', start: 0 });
-    } finally {
-      await run.close();
-    }
+    const run = track(
+      await assemble([POKE, { content: '不會被叫到' }, { content: '第二輪' }], {
+        onPoke: () => {
+          run.pump.cancel();
+          void run.pump.submit(steer('停了之後插的', 's1'));
+        },
+      }),
+    );
+    await run.pump.submit({ kind: 'message', text: '開始', id: 'm1' });
+    await run.pump.whenIdle();
+    expect(run.marks()).toEqual([
+      'turn+開始',
+      'start:message:開始',
+      'turn:claim1',
+      'model',
+      'turn+停了之後插的',
+      'end:aborted',
+      'start:message:停了之後插的',
+      'turn:claim1',
+      'model',
+      'end',
+    ]);
+    const splice = run.pump.sessionLog.events.find(
+      (event): event is SessionEvent<'inbox/spliced'> =>
+        event.type === 'inbox/spliced' && event.data.inserted[0]?.id === 's1',
+    );
+    expect(splice?.data).toMatchObject({ target: 'next-turn', start: 0 });
   }, 20000);
 
   it('按停止時排著的插話留著，下一輪開頭一起領走、排在開頭那句後面', async () => {
-    const run = await assemble([POKE, { content: '下一輪' }], {
-      onPoke: () => {
-        void run.pump.submit(steer('停之前插的', 's1'));
-        run.pump.cancel();
-      },
-    });
-    try {
-      await run.pump.submit({ kind: 'message', text: '開始', id: 'm1' });
-      await run.pump.whenIdle();
-      // 中止之後不領：它還在插話那一條，沒有自己開一輪。
-      expect(run.pump.nextStep.map((item) => item.id)).toEqual(['s1']);
-      expect(run.model.prompts).toHaveLength(1);
+    const run = track(
+      await assemble([POKE, { content: '下一輪' }], {
+        onPoke: () => {
+          void run.pump.submit(steer('停之前插的', 's1'));
+          run.pump.cancel();
+        },
+      }),
+    );
+    await run.pump.submit({ kind: 'message', text: '開始', id: 'm1' });
+    await run.pump.whenIdle();
+    // 中止之後不領：它還在插話那一條，沒有自己開一輪。
+    expect(run.pump.nextStep.map((item) => item.id)).toEqual(['s1']);
+    expect(run.model.prompts).toHaveLength(1);
 
-      await run.pump.submit({ kind: 'message', text: '再來', id: 'm2' });
-      await run.pump.whenIdle();
-      expect(humanTexts(run.model.prompts[1])).toEqual(['開始', '再來', '停之前插的']);
-      expect(run.marks().slice(-7)).toEqual([
-        'turn+再來',
-        'start:message:再來',
-        'turn:claim1',
-        'step:claim1',
-        'steer:停之前插的',
-        'model',
-        'end',
-      ]);
-    } finally {
-      await run.close();
-    }
+    await run.pump.submit({ kind: 'message', text: '再來', id: 'm2' });
+    await run.pump.whenIdle();
+    expect(humanTexts(run.model.prompts[1])).toEqual(['開始', '再來', '停之前插的']);
+    expect(run.marks().slice(-7)).toEqual([
+      'turn+再來',
+      'start:message:再來',
+      'turn:claim1',
+      'step:claim1',
+      'steer:停之前插的',
+      'model',
+      'end',
+    ]);
   }, 20000);
 
   it('沒掛載體的組裝：插話退成排隊，不會卡在一條沒人領的 next-step', async () => {
-    const run = await assemble(
-      [POKE, { content: '第一輪' }, { content: '第二輪' }],
-      { onPoke: () => void run.pump.submit(steer('插的', 's1')) },
-      { stepInbox: false },
+    const run = track(
+      await assemble(
+        [POKE, { content: '第一輪' }, { content: '第二輪' }],
+        { onPoke: () => void run.pump.submit(steer('插的', 's1')) },
+        { stepInbox: false },
+      ),
     );
-    try {
-      await run.pump.submit({ kind: 'message', text: '開始', id: 'm1' });
-      await run.pump.whenIdle();
-      expect(run.pump.nextStep).toEqual([]);
-      expect(run.marks().filter((mark) => mark.startsWith('start:'))).toEqual([
-        'start:message:開始',
-        'start:message:插的',
-      ]);
-      expect(run.pump.updateQueue('nope', { kind: 'steer' })).toBe('not-found');
-    } finally {
-      await run.close();
-    }
+    await run.pump.submit({ kind: 'message', text: '開始', id: 'm1' });
+    await run.pump.whenIdle();
+    expect(run.pump.nextStep).toEqual([]);
+    expect(run.marks().filter((mark) => mark.startsWith('start:'))).toEqual([
+      'start:message:開始',
+      'start:message:插的',
+    ]);
+    expect(run.pump.updateQueue('nope', { kind: 'steer' })).toBe('not-found');
   }, 20000);
 });
 
@@ -604,32 +577,30 @@ describe('真的組裝：停在核准點時的插話', () => {
   }
 
   it('收進 next-step，答覆那一段叫模型之前領走', async () => {
-    const run = await assemble(
-      [{ content: '', toolCalls: [{ name: 'danger', args: {} }] }, { content: '收到' }],
-      {},
-      { extra: gated },
+    const run = track(
+      await assemble(
+        [{ content: '', toolCalls: [{ name: 'danger', args: {} }] }, { content: '收到' }],
+        {},
+        { extra: gated },
+      ),
     );
-    try {
-      await run.pump.submit({ kind: 'message', text: '開始', id: 'm1' });
-      expect(run.pump.awaitingInput).toBe(true);
-      await run.pump.submit(steer('核准前插的', 's1'));
-      expect(run.pump.nextStep.map((item) => item.id)).toEqual(['s1']);
-      const [pending] = run.pump.pendings;
-      await run.pump.submit(approve(pending!.interruptId));
-      await run.pump.whenIdle();
-      expect(humanTexts(run.model.prompts[1])).toEqual(['開始', '核准前插的']);
-      expect(run.marks().slice(-7)).toEqual([
-        'end',
-        'step+核准前插的',
-        'start:resume',
-        'step:claim1',
-        'steer:核准前插的',
-        'model',
-        'end',
-      ]);
-    } finally {
-      await run.close();
-    }
+    await run.pump.submit({ kind: 'message', text: '開始', id: 'm1' });
+    expect(run.pump.awaitingInput).toBe(true);
+    await run.pump.submit(steer('核准前插的', 's1'));
+    expect(run.pump.nextStep.map((item) => item.id)).toEqual(['s1']);
+    const [pending] = run.pump.pendings;
+    await run.pump.submit(approve(pending!.interruptId));
+    await run.pump.whenIdle();
+    expect(humanTexts(run.model.prompts[1])).toEqual(['開始', '核准前插的']);
+    expect(run.marks().slice(-7)).toEqual([
+      'end',
+      'step+核准前插的',
+      'start:resume',
+      'step:claim1',
+      'steer:核准前插的',
+      'model',
+      'end',
+    ]);
   }, 20000);
 });
 
@@ -688,24 +659,21 @@ describe('假 agent：收尾那一刻與重啟', () => {
       undefined,
       true,
     );
-    try {
-      const first = pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await poll(() => seen.length === 2);
-      void pump.submit({ kind: 'message', text: 'B', id: 'b' });
-      void pump.submit(steer('收尾時插的', 's1'));
-      expect(pump.nextStep).toEqual([]);
-      expect(pump.inbox.map((item) => item.id)).toEqual(['s1', 'b']);
-      hold.open();
-      await first;
-      await pump.whenIdle();
-      expect(marks(pump.sessionLog.events).filter((mark) => mark.startsWith('start:'))).toEqual([
-        'start:message:A',
-        'start:message:收尾時插的',
-        'start:message:B',
-      ]);
-    } finally {
-      pump.close();
-    }
+    defer(() => void pump.close());
+    const first = pump.submit({ kind: 'message', text: 'A', id: 'a' });
+    await poll(() => seen.length === 2);
+    void pump.submit({ kind: 'message', text: 'B', id: 'b' });
+    void pump.submit(steer('收尾時插的', 's1'));
+    expect(pump.nextStep).toEqual([]);
+    expect(pump.inbox.map((item) => item.id)).toEqual(['s1', 'b']);
+    hold.open();
+    await first;
+    await pump.whenIdle();
+    expect(marks(pump.sessionLog.events).filter((mark) => mark.startsWith('start:'))).toEqual([
+      'start:message:A',
+      'start:message:收尾時插的',
+      'start:message:B',
+    ]);
   });
 
   it('重啟：插話那一條折得回來、不自己開一輪；下一輪開頭領走', async () => {
@@ -736,20 +704,17 @@ describe('假 agent：收尾那一刻與重啟', () => {
       undefined,
       true,
     );
-    try {
-      expect(pump.nextStep.map((item) => item.id)).toEqual(['s1']);
-      expect(pump.running).toBe(false);
-      const pushed = inboxPushes(historyPage(pump.sessionLog.events).events);
-      expect(pushed).toEqual([
-        { items: [], nextStep: [{ id: 's1', text: '留著的', source: { kind: 'user' } }] },
-      ]);
-      await pump.submit({ kind: 'message', text: '再來', id: 'm2' });
-      await pump.whenIdle();
-      expect(seen).toEqual([['留著的'], []]);
-      expect(pump.nextStep).toEqual([]);
-    } finally {
-      pump.close();
-    }
+    defer(() => void pump.close());
+    expect(pump.nextStep.map((item) => item.id)).toEqual(['s1']);
+    expect(pump.running).toBe(false);
+    const pushed = inboxPushes(historyPage(pump.sessionLog.events).events);
+    expect(pushed).toEqual([
+      { items: [], nextStep: [{ id: 's1', text: '留著的', source: { kind: 'user' } }] },
+    ]);
+    await pump.submit({ kind: 'message', text: '再來', id: 'm2' });
+    await pump.whenIdle();
+    expect(seen).toEqual([['留著的'], []]);
+    expect(pump.nextStep).toEqual([]);
   });
 
   it('按停止之後停住的那一件：閒著時不收改成插話', async () => {
@@ -765,22 +730,19 @@ describe('假 agent：收尾那一刻與重啟', () => {
       undefined,
       true,
     );
-    try {
-      const first = pump.submit({ kind: 'message', text: 'A', id: 'a' });
-      await poll(() => pump.running);
-      // 停住的那一件在 `close()` 時被拒絕：這條不驗它。
-      pump.submit({ kind: 'message', text: 'B', id: 'b' }).catch(() => undefined);
-      pump.cancel();
-      hold.open();
-      await first.catch(() => undefined);
-      await pump.whenIdle();
-      expect(pump.inbox.map((item) => item.id)).toEqual(['b']);
-      expect(pump.running).toBe(false);
-      expect(pump.updateQueue('b', { kind: 'steer' })).toBe('steer-unavailable');
-      expect(pump.nextStep).toEqual([]);
-    } finally {
-      pump.close();
-    }
+    defer(() => void pump.close());
+    const first = pump.submit({ kind: 'message', text: 'A', id: 'a' });
+    await poll(() => pump.running);
+    // 停住的那一件在 `close()` 時被拒絕：這條不驗它。
+    pump.submit({ kind: 'message', text: 'B', id: 'b' }).catch(() => undefined);
+    pump.cancel();
+    hold.open();
+    await first.catch(() => undefined);
+    await pump.whenIdle();
+    expect(pump.inbox.map((item) => item.id)).toEqual(['b']);
+    expect(pump.running).toBe(false);
+    expect(pump.updateQueue('b', { kind: 'steer' })).toBe('steer-unavailable');
+    expect(pump.nextStep).toEqual([]);
   });
 
   it('閒著時送插話：沒有一輪可插，照樣開一輪', async () => {
@@ -795,20 +757,17 @@ describe('假 agent：收尾那一刻與重啟', () => {
       undefined,
       true,
     );
-    try {
-      await pump.submit(steer('閒著時插的', 's1'));
-      await pump.whenIdle();
-      expect(marks(pump.sessionLog.events)).toEqual([
-        'turn+閒著時插的',
-        'start:message:閒著時插的',
-        'turn:claim1',
-        'end',
-      ]);
-      // 閒著時排著的那一件也不收改成插話。
-      expect(pump.updateQueue('s1', { kind: 'steer' })).toBe('not-found');
-    } finally {
-      pump.close();
-    }
+    defer(() => void pump.close());
+    await pump.submit(steer('閒著時插的', 's1'));
+    await pump.whenIdle();
+    expect(marks(pump.sessionLog.events)).toEqual([
+      'turn+閒著時插的',
+      'start:message:閒著時插的',
+      'turn:claim1',
+      'end',
+    ]);
+    // 閒著時排著的那一件也不收改成插話。
+    expect(pump.updateQueue('s1', { kind: 'steer' })).toBe('not-found');
   });
 });
 

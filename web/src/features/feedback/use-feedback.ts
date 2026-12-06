@@ -97,7 +97,7 @@ export function useFeedback({
   const clientRef = useRef(client);
   clientRef.current = client;
 
-  // **讀過的評分重讀一次**（#772），照 dsh 的 `connection/reset`：每次連上都發、第一次也算，評分外掛只重讀
+  // **讀過的評分重讀一次**，照 dsh 的 `connection/reset`：每次連上都發、第一次也算，評分外掛只重讀
   // 不是 `cold` 的那份，冷的等人滑過再讀。斷線期間別的分頁可能改過；走 `resync` 排在路上的修改後面，
   // 晚回來的舊清單才不會蓋掉剛寫進去的版本。
   useEffect(() => {
@@ -112,7 +112,7 @@ export function useFeedback({
   const rate = useCallback(
     async (messageId: string, rating: WireFeedbackRating) => {
       const loaded = await ratingsController.ensure();
-      // 伺服器不收評分（#1849）：不開對話框，免得填完送出才報錯。畫面那側已經停用了，這裡是保險（滑過與按下是同一下的觸控）。
+      // 伺服器不收評分：不開對話框，免得填完送出才報錯。畫面那側已經停用了，這裡是保險（滑過與按下是同一下的觸控）。
       if (ratingsController.view.status === 'unsupported') return;
       if (!loaded.ok || ratingsController.view.items.get(messageId)?.rating !== rating) {
         setFeedbackDialog({ target: { kind: 'reply', messageId, rating }, submitting: false });

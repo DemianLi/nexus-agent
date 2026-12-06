@@ -6,7 +6,7 @@ import { IncrementalMarkdownParser } from '@/shared/markdown/incremental';
 import { parseGfm } from '@/shared/markdown/parse';
 
 /**
- * 自建 markdown（#405）。增量的那幾條照 dsh `ui-primitives/tests/markdown-incremental.client.spec.tsx` 的形狀
+ * 自建 markdown。增量的那幾條照 dsh `ui-primitives/tests/markdown-incremental.client.spec.tsx` 的形狀
  * （本機 clone `ddefc45`）；中文粗體的案例照 dsh `markdown.client.spec.tsx`（它用簡體，這裡換成繁體）。
  */
 

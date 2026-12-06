@@ -29,6 +29,7 @@ import { MemorySaver } from '@langchain/langgraph';
 import { noteStreamFailure } from '@nexus/core';
 import type { SessionEvent } from '@nexus/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useCleanup } from './fixtures.js';
 import { createNexusAgent } from './agent-factory.js';
 import { runCli } from './cli.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
@@ -36,6 +37,8 @@ import { listenHttp, replyCompletion, sseChunk } from './fake-openai.testkit.js'
 import { LIVE_API_KEY_ENV } from './live-model.js';
 import { sessionEventsOf } from './session-files.fixture.js';
 import { ThreadPump } from './thread-pump.js';
+
+const { defer } = useCleanup();
 
 const FAKE_KEY = 'nvapi-fake-for-loopback-only';
 /** 重試用兩次、退避 1 毫秒：N = 2，一次主呼叫最多打 3 次。 */
@@ -265,25 +268,22 @@ describe('產品組裝：摘要器生摘要的那一次呼叫吃同一份政策'
       built.stepInbox,
     );
     const detach = built.attachSession(pump.sessions);
-    try {
-      for (let turn = 1; turn <= 2; turn += 1) {
-        await pump.submit({
-          kind: 'message',
-          text: `第 ${turn} 句。${'內容'.repeat(200)}`,
-          id: `m${turn}`,
-        });
-        await pump.whenIdle();
-      }
-      // 生摘要打了三次：索引條目第一次失敗、重打成功，現況一次；主呼叫每輪一次。
-      expect(shared.summaryCalls).toBe(3);
-      expect(shared.mainCalls).toBe(2);
-      const events = [...pump.sessionLog.events];
-      expect(events.filter((event) => event.type === 'compaction/summary')).toHaveLength(1);
-      expect(events.filter((event) => event.type === 'turn/failed')).toEqual([]);
-    } finally {
-      pump.close();
-      detach();
-      await built.dispose();
+    defer(() => built.dispose());
+    defer(() => void detach());
+    defer(() => void pump.close());
+    for (let turn = 1; turn <= 2; turn += 1) {
+      await pump.submit({
+        kind: 'message',
+        text: `第 ${turn} 句。${'內容'.repeat(200)}`,
+        id: `m${turn}`,
+      });
+      await pump.whenIdle();
     }
+    // 生摘要打了三次：索引條目第一次失敗、重打成功，現況一次；主呼叫每輪一次。
+    expect(shared.summaryCalls).toBe(3);
+    expect(shared.mainCalls).toBe(2);
+    const events = [...pump.sessionLog.events];
+    expect(events.filter((event) => event.type === 'compaction/summary')).toHaveLength(1);
+    expect(events.filter((event) => event.type === 'turn/failed')).toEqual([]);
   }, 30000);
 });

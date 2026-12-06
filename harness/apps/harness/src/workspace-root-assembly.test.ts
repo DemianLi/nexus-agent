@@ -14,11 +14,12 @@ import type { FsService, PluginEntry } from '@nexus/core';
 import { describe, expect, it } from 'vitest';
 
 import { createCliAgent } from './assembly-root.js';
-import { shippedPlugins } from './fixtures.js';
+import { shippedPlugins, useCleanup } from './fixtures.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
 const shipped = await shippedPlugins();
 const { tempDir } = useTempDirs();
+const { track } = useCleanup();
 
 function scratch(prefix: string): string {
   return tempDir(prefix, { base: '/var/tmp' });
@@ -55,49 +56,37 @@ describe('createCliAgent 的 workspaceRoot', () => {
     const launch = scratch('nexus-root-assembly-d-');
     const given = scratch('nexus-root-assembly-x-');
     const { entry, seen } = probe();
-    const built = await createCliAgent(
-      { live: false, workspace: launch, workspaceRoot: given },
-      [...shipped, entry],
-      launch,
+    const built = track(
+      await createCliAgent(
+        { live: false, workspace: launch, workspaceRoot: given },
+        [...shipped, entry],
+        launch,
+      ),
     );
-    try {
-      expect(built.workspaceRoot).toBe(given);
-      expect(seen.workspaceRoot).toBe(given);
-      expect(seen.sandboxPolicyRootDir).toBe(given);
-      expect(seen.fs?.workspaceRoot()).toBe(given);
-    } finally {
-      await built.dispose();
-    }
+    expect(built.workspaceRoot).toBe(given);
+    expect(seen.workspaceRoot).toBe(given);
+    expect(seen.sandboxPolicyRootDir).toBe(given);
+    expect(seen.fs?.workspaceRoot()).toBe(given);
   });
 
   it('沒給：退回 --workspace 解析出來的根（手上只有 --workspace 的呼叫端行為不變）', async () => {
     const launch = scratch('nexus-root-assembly-d-');
     const { entry, seen } = probe();
-    const built = await createCliAgent(
-      { live: false, workspace: launch },
-      [...shipped, entry],
-      launch,
+    const built = track(
+      await createCliAgent({ live: false, workspace: launch }, [...shipped, entry], launch),
     );
-    try {
-      expect(built.workspaceRoot).toBe(launch);
-      expect(seen.workspaceRoot).toBe(launch);
-      expect(seen.sandboxPolicyRootDir).toBe(launch);
-      expect(seen.fs?.workspaceRoot()).toBe(launch);
-    } finally {
-      await built.dispose();
-    }
+    expect(built.workspaceRoot).toBe(launch);
+    expect(seen.workspaceRoot).toBe(launch);
+    expect(seen.sandboxPolicyRootDir).toBe(launch);
+    expect(seen.fs?.workspaceRoot()).toBe(launch);
   });
 
   it('沒有 --workspace 也沒給根：沒有圍堵，fs 把手的根是 undefined', async () => {
     const cwd = scratch('nexus-root-assembly-cwd-');
     const { entry, seen } = probe();
-    const built = await createCliAgent({ live: false }, [...shipped, entry], cwd);
-    try {
-      expect(built.workspaceRoot).toBeUndefined();
-      expect(seen.workspaceRoot).toBeUndefined();
-      expect(seen.fs?.workspaceRoot()).toBeUndefined();
-    } finally {
-      await built.dispose();
-    }
+    const built = track(await createCliAgent({ live: false }, [...shipped, entry], cwd));
+    expect(built.workspaceRoot).toBeUndefined();
+    expect(seen.workspaceRoot).toBeUndefined();
+    expect(seen.fs?.workspaceRoot()).toBeUndefined();
   });
 });

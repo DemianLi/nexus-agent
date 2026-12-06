@@ -48,6 +48,7 @@ vi.mock('./plugin-failure-recorder.js', async (importOriginal) => {
   };
 });
 
+import { useCleanup } from './fixtures.js';
 import { listenHttp } from './fake-openai.testkit.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
@@ -60,6 +61,7 @@ afterEach(async () => {
   await running?.close().catch(() => undefined);
   running = undefined;
 });
+const { defer } = useCleanup();
 
 describe('serve 收尾序列（#1511）', () => {
   it('handler.close() 拒絕：running.close() 也拒絕，而且後面的 failureRecorder.flush() 照跑', async () => {
@@ -79,21 +81,18 @@ describe('serve 收尾序列（#1511）', () => {
   it('啟動失敗（port 被占）而且 handler.close() 也拒絕：浮上來的是原本的啟動錯誤，不是收尾的錯', async () => {
     const { port, close } = await listenHttp();
     hooks.handlerCloseError = new Error('收尾的錯不該蓋掉啟動錯誤');
-    try {
-      const error: unknown = await runServe({
-        argv: ['--port', String(port)],
-        log: () => undefined,
-        env: {},
-      }).then(
-        () => undefined,
-        (caught: unknown) => caught,
-      );
+    defer(close);
+    const error: unknown = await runServe({
+      argv: ['--port', String(port)],
+      log: () => undefined,
+      env: {},
+    }).then(
+      () => undefined,
+      (caught: unknown) => caught,
+    );
 
-      expect(error).toBeInstanceOf(Error);
-      expect((error as Error).message).not.toContain('收尾的錯不該蓋掉啟動錯誤');
-      expect(hooks.handlerCloses).toBe(1);
-    } finally {
-      await close();
-    }
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).not.toContain('收尾的錯不該蓋掉啟動錯誤');
+    expect(hooks.handlerCloses).toBe(1);
   });
 });

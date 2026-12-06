@@ -4,7 +4,7 @@ import { createWireClient } from './client.js';
 import { THREAD_SEARCH_PATH } from './protocol.js';
 
 /**
- * 按內容搜尋的 client 那一半（#631）。server 那一半在 `@nexus/harness` 的 `thread-search.test.ts` 與
+ * 按內容搜尋的 client 那一半。server 那一半在 `@nexus/harness` 的 `thread-search.test.ts` 與
  * `serve-thread-search.test.ts`。
  */
 

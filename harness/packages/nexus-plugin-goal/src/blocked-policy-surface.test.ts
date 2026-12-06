@@ -1,9 +1,7 @@
 /**
  * 模型被告知的 blocked 政策：**兩個模型面各自還說著哪幾句**。
  *
- * 這是 [#187](https://github.com/DemianLi/nexus-agent/issues/187) 的第二半，配著
- * `tools.ts` 檔頭那段賭注一起讀（先落地的是那段散文，見
- * [#208](https://github.com/DemianLi/nexus-agent/pull/208)）。
+ * 這是 #187 的第二半，配著 `tools.ts` 檔頭那段賭注一起讀。
  *
  * ## 為什麼這幾句話是承重的
  *

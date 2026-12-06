@@ -1,5 +1,6 @@
 import type { Context } from '@nexus/cordis';
-import { checkConformance, defineManifest, injectOf, need, service } from '@nexus/sdk';
+import { defineManifest, injectOf, need, service } from '@nexus/sdk';
+import { checkConformance } from '@nexus/sdk/conformance';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 

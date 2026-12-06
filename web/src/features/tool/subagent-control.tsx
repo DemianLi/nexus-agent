@@ -4,15 +4,15 @@
  * 子代理留在主對話裡，輸入框與停止鈕都放在**委派卡展開後**（不做進入子代理的獨立檢視）。送出走 wire 的
  * `subagentSend`，停止走 `subagentInterrupt`；兩個都**受理就回、不等那一輪跑完**，所以：
  *
- * - 送出之後沒有 frame 回來。畫面在卡內留一則「你：…」的本地回聲（#869 Q1）；重新整理後的回聲等歷史能讀
- *   子代理自己的日誌（#871）再接，這裡不另外存。
- * - 停止「不認得／沒在跑」是被接受的 no-op，回應看不出停成沒有，**狀態只看 `subagentStatus`**（#870）：按下去鈕變
+ * - 送出之後沒有 frame 回來。畫面在卡內留一則「你：…」的本地回聲；重新整理後的回聲等歷史能讀
+ *   子代理自己的日誌再接，這裡不另外存。
+ * - 停止「不認得／沒在跑」是被接受的 no-op，回應看不出停成沒有，**狀態只看 `subagentStatus`**：按下去鈕變
  *   「停止中…」，狀態翻成閒著或收線就恢復；十秒還沒翻也恢復（停止是冪等的，沒翻代表那一下沒碰到任何一輪）。
- * - **伺服器重開之後**（#1271）：叫得醒的子代理在快照裡是閒著，送話就會把它從日誌接回來。受理之後到它真的跑起來之前，
+ * - **伺服器重開之後**：叫得醒的子代理在快照裡是閒著，送話就會把它從日誌接回來。受理之後到它真的跑起來之前，
  *   送出鈕維持「送出中…」；回「叫不醒」（`subagent_not_found`）就把這張卡當收線，回「叫醒失敗」（`unknown_error`）
  *   話留在輸入框裡可以再送。wire 沒有新欄位，全靠既有的快照與錯誤碼。
  * - 沒有提供者（單獨畫 Transcript 的測試）就不畫這一區。
- * - **子代理自己的對話**（#861）：面板打開時用 `subagentHistory` 讀一次（只有歷史、沒有 live），折成獨立的對話畫在輸入框上方；
+ * - **子代理自己的對話**：面板打開時用 `subagentHistory` 讀一次（只有歷史、沒有 live），折成獨立的對話畫在輸入框上方；
  *   狀態從跑著翻成閒著／收線時、送出之後各再讀一次，也可以手動重新讀。單則項目怎麼畫由外面給（`renderEntry`），這裡不 import
  *   對話列表，免得跟工具卡互相引用。
  *
@@ -95,7 +95,7 @@ export const SubagentControlContext = createContext<SubagentControl | null>(null
 const STOPPING_MAX_MS = 10_000;
 
 /**
- * 對閒著的送話受理後，送出鈕「送出中…」最久撐多久（#1271）。正常會在快照翻成跑著時就結束；沒翻（那一輪快到快照沒拍到、
+ * 對閒著的送話受理後，送出鈕「送出中…」最久撐多久。正常會在快照翻成跑著時就結束；沒翻（那一輪快到快照沒拍到、
  * 或卡住）就放手，不讓輸入框一直鎖著。
  */
 const WAKING_MAX_MS = 10_000;
@@ -117,7 +117,7 @@ export function useSubagentControl({
   readonly threadId: string;
   readonly status: SubagentStatus;
   readonly connected: boolean;
-  /** 必填：漏傳的話面板在停住、被拒時又會講「連線中…」（#1876）。 */
+  /** 必填：漏傳的話面板在停住、被拒時又會講「連線中…」。 */
   readonly stall: ConnectionStall | undefined;
   readonly renderEntry: (entry: ConversationEntry) => ReactNode;
 }): SubagentControl {
@@ -126,7 +126,7 @@ export function useSubagentControl({
     readonly byRun: ReadonlyMap<string, readonly string[]>;
   }>({ threadId, byRun: new Map() });
   const current = echoes.threadId === threadId ? echoes.byRun : EMPTY;
-  // 送話回「叫不醒」（`subagent_not_found`）的編號：之後照收線畫（#1271）。快照本來就不列它們，但「不在快照裡」跟
+  // 送話回「叫不醒」（`subagent_not_found`）的編號：之後照收線畫。快照本來就不列它們，但「不在快照裡」跟
   // 「還沒收到快照」在快照遲到時分不開，所以記下來，跟回聲一樣換 thread 就清。
   const [gone, setGone] = useState<{
     readonly threadId: string;
@@ -234,7 +234,7 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
   const state = control.stateOf(runId);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
-  // 對閒著的送話受理之後、它真的跑起來之前（#1271）：冷的要先從日誌接回來，這段期間快照還是閒著。
+  // 對閒著的送話受理之後、它真的跑起來之前：冷的要先從日誌接回來，這段期間快照還是閒著。
   const [waking, setWaking] = useState(false);
   const [error, setError] = useState<string>();
   const [stopping, setStopping] = useState(false);
@@ -272,7 +272,7 @@ function Panel({ runId, control }: { readonly runId: string; readonly control: S
   const [tick, setTick] = useState(0);
   const history = useSubagentHistory(control.history, runId, tick);
   // 回聲只管「還沒寫進日誌」的那幾句：子代理跑完（翻成閒著或收線）時，到那一刻為止送出的都已經領走、寫進日誌了，
-  // 之後讀回來的歷史自己會有。不這樣收的話，對話長到最早的幾句掉出最近 40 則，它們的回聲會永遠留在底下（#861）。
+  // 之後讀回來的歷史自己會有。不這樣收的話，對話長到最早的幾句掉出最近 40 則，它們的回聲會永遠留在底下。
   const echoCount = control.echoesOf(runId).length;
   const [settled, setSettled] = useState(() => (canStopSubagent(state) ? 0 : echoCount));
   const previous = useRef(state);

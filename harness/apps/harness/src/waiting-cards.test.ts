@@ -37,10 +37,12 @@ import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { historyFrames } from './conversation-history.js';
 import { ScriptedChatModel } from './scripted-model.js';
-import { humanChannelPlugin, shippedPlugins, until, isRootDone } from './fixtures.js';
+import { humanChannelPlugin, shippedPlugins, until, isRootDone, useCleanup } from './fixtures.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
 import { DEFAULT_TOOL_TEXT_MAX_BYTES } from './settings/tool-text.js';
+
+const { track } = useCleanup();
 
 /** 出貨清單上的 sandbox-policy 那一列：橋接列要經 `loadPluginConfig` 綁定才組得起來（沒綁的外殼一組裝就拋）。 */
 const shippedSandboxPolicy = (await shippedPlugins()).find(
@@ -159,24 +161,22 @@ describe('停下來等人的那一輪，即時與重播畫得一樣', () => {
    * 一起退出，連卡都還沒開。所以這一輪只掛著問答那一顆；核准的卡要等問答答完、它重跑之後才出現。
    */
   it('同一輪一題問答、一顆核准：先問問答（等你回答），核准還沒開卡', async () => {
-    const run = await stopForInput(
-      [
-        { content: '兩個都動。', toolCalls: [ASK, { name: 'danger', args: {} }] },
-        { content: '收工。' },
-      ],
-      [DANGER, createAskUserPlugin()],
+    const run = track(
+      await stopForInput(
+        [
+          { content: '兩個都動。', toolCalls: [ASK, { name: 'danger', args: {} }] },
+          { content: '收工。' },
+        ],
+        [DANGER, createAskUserPlugin()],
+      ),
     );
-    try {
-      expect(run.pump.pendings).toHaveLength(1);
-      expect(run.pump.sessionLog.events.at(-1)?.type).toBe('turn/end');
+    expect(run.pump.pendings).toHaveLength(1);
+    expect(run.pump.sessionLog.events.at(-1)?.type).toBe('turn/end');
 
-      const expected = [`${ASK_USER_QUESTION_TOOL_NAME}:suspended`];
-      expect(rootCards(run.live)).toEqual(expected);
-      expect(rootCards(run.replay)).toEqual(expected);
-      expect(run.replay.status).toBe('running');
-    } finally {
-      await run.close();
-    }
+    const expected = [`${ASK_USER_QUESTION_TOOL_NAME}:suspended`];
+    expect(rootCards(run.live)).toEqual(expected);
+    expect(rootCards(run.replay)).toEqual(expected);
+    expect(run.replay.status).toBe('running');
   }, 20000);
 
   /**
@@ -185,68 +185,66 @@ describe('停下來等人的那一輪，即時與重播畫得一樣', () => {
    * 面板接管輸入框），所以 pump 不能把它換成 `tool-suspended`；重播靠 `gatedTools` 認得它的名字。
    */
   it('升級停在本體的核准上：即時與重播都是「執行中」，兩邊都沒有 `tool-suspended`', async () => {
-    const run = await stopForInput(
-      [
-        {
-          content: '要升級。',
-          toolCalls: [
-            {
-              name: SANDBOX_ESCALATION_TOOL_NAME,
-              args: {
-                file_path: '/a.txt',
-                sandbox_permissions: 'workspace-write',
-                justification: '使用者要這個檔',
+    const run = track(
+      await stopForInput(
+        [
+          {
+            content: '要升級。',
+            toolCalls: [
+              {
+                name: SANDBOX_ESCALATION_TOOL_NAME,
+                args: {
+                  file_path: '/a.txt',
+                  sandbox_permissions: 'workspace-write',
+                  justification: '使用者要這個檔',
+                },
               },
-            },
-          ],
-        },
-        { content: '收工。' },
-      ],
-      (root) => [
-        createHostServicesPlugin({
-          channel: { kind: 'human' },
-          fsContainment: CONTAINED_FILESYSTEM,
-          sandboxPolicy: {
-            thread: escalationSandbox.thread,
-            initialMode: 'read-only',
-            rootDir: root,
+            ],
           },
-        }),
-        sandboxPolicyRow,
-      ],
-      (root) =>
-        new ContainedFilesystemBackend({
-          rootDir: root,
-          mode: escalationSandbox.source,
-          grants: escalationSandbox.grants,
-        }),
+          { content: '收工。' },
+        ],
+        (root) => [
+          createHostServicesPlugin({
+            channel: { kind: 'human' },
+            fsContainment: CONTAINED_FILESYSTEM,
+            sandboxPolicy: {
+              thread: escalationSandbox.thread,
+              initialMode: 'read-only',
+              rootDir: root,
+            },
+          }),
+          sandboxPolicyRow,
+        ],
+        (root) =>
+          new ContainedFilesystemBackend({
+            rootDir: root,
+            mode: escalationSandbox.source,
+            grants: escalationSandbox.grants,
+          }),
+      ),
     );
-    try {
-      // 前提：真的停在升級的核准上，而且是本體發的那一種（本體被呼叫到了，才有基座的 `tool-error`）。
-      expect(run.pump.pendings).toHaveLength(1);
-      expect([...run.pump.gatedTools]).toEqual([SANDBOX_ESCALATION_TOOL_NAME]);
-      expect(
-        run.frames.some(
-          (frame) =>
-            frame.method === 'tools' &&
-            (frame.params.data as { event?: unknown }).event === 'tool-started',
-        ),
-      ).toBe(true);
+    // 前提：真的停在升級的核准上，而且是本體發的那一種（本體被呼叫到了，才有基座的 `tool-error`）。
+    expect(run.pump.pendings).toHaveLength(1);
+    expect([...run.pump.gatedTools]).toEqual([SANDBOX_ESCALATION_TOOL_NAME]);
+    expect(
+      run.frames.some(
+        (frame) =>
+          frame.method === 'tools' &&
+          (frame.params.data as { event?: unknown }).event === 'tool-started',
+      ),
+    ).toBe(true);
 
-      const expected = [`${SANDBOX_ESCALATION_TOOL_NAME}:running`];
-      expect(rootCards(run.live)).toEqual(expected);
-      expect(rootCards(run.replay)).toEqual(expected);
-      const suspended = (frames: readonly Event[]) =>
-        frames.filter(
-          (frame) =>
-            frame.method === 'tools' &&
-            (frame.params.data as { event?: unknown }).event === 'tool-suspended',
-        );
-      expect(suspended(run.frames)).toEqual([]);
-      expect(suspended(run.history)).toEqual([]);
-    } finally {
-      await run.close();
-    }
+    const expected = [`${SANDBOX_ESCALATION_TOOL_NAME}:running`];
+    expect(rootCards(run.live)).toEqual(expected);
+    expect(rootCards(run.replay)).toEqual(expected);
+    const suspended = (frames: readonly Event[]) =>
+      frames.filter(
+        (frame) =>
+          frame.method === 'tools' &&
+          (frame.params.data as { event?: unknown }).event === 'tool-suspended',
+      );
+    expect(suspended(run.frames)).toEqual([]);
+    expect(suspended(run.history)).toEqual([]);
   }, 20000);
 
   /**
@@ -254,32 +252,30 @@ describe('停下來等人的那一輪，即時與重播畫得一樣', () => {
    * 中斷帶的是子代理的 namespace，畫面靠它認出是哪個子代理在問。
    */
   it('前景子代理叫到要核准的工具：停下來，root 的 `task` 兩邊畫得一樣', async () => {
-    const run = await stopForInput(
-      [
-        {
-          content: '委派。',
-          toolCalls: [{ name: 'task', args: { description: '幹活', subagent_type: 'worker' } }],
-        },
-        { content: '子代理動手。', toolCalls: [{ name: 'danger', args: {} }] },
-        { content: '子代理收工。' },
-        { content: '根收工。' },
-      ],
-      [DANGER, WORKER],
+    const run = track(
+      await stopForInput(
+        [
+          {
+            content: '委派。',
+            toolCalls: [{ name: 'task', args: { description: '幹活', subagent_type: 'worker' } }],
+          },
+          { content: '子代理動手。', toolCalls: [{ name: 'danger', args: {} }] },
+          { content: '子代理收工。' },
+          { content: '根收工。' },
+        ],
+        [DANGER, WORKER],
+      ),
     );
-    try {
-      expect(run.pump.awaitingInput).toBe(true);
-      expect(run.pump.pendings).toHaveLength(1);
-      // 閘門上的工具名，加上它底下停著的委派卡（重播靠名字讓那張卡維持執行中）。
-      expect([...run.pump.gatedTools]).toEqual(['danger', 'task', 'subagent']);
+    expect(run.pump.awaitingInput).toBe(true);
+    expect(run.pump.pendings).toHaveLength(1);
+    // 閘門上的工具名，加上它底下停著的委派卡（重播靠名字讓那張卡維持執行中）。
+    expect([...run.pump.gatedTools]).toEqual(['danger', 'task', 'subagent']);
 
-      expect(rootCards(run.live)).toEqual(['task:running']);
-      expect(rootCards(run.replay)).toEqual(['task:running']);
-      // 中斷帶的是子代理的 namespace（畫面靠它認出是誰在問），而且只有一顆：root 層的第二次露面被吞掉。
-      const requests = run.frames.filter((frame) => frame.method === 'input.requested');
-      expect(requests).toHaveLength(1);
-      expect(requests[0]?.params.namespace.length).toBeGreaterThan(0);
-    } finally {
-      await run.close();
-    }
+    expect(rootCards(run.live)).toEqual(['task:running']);
+    expect(rootCards(run.replay)).toEqual(['task:running']);
+    // 中斷帶的是子代理的 namespace（畫面靠它認出是誰在問），而且只有一顆：root 層的第二次露面被吞掉。
+    const requests = run.frames.filter((frame) => frame.method === 'input.requested');
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.params.namespace.length).toBeGreaterThan(0);
   }, 20000);
 });

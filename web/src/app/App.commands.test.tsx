@@ -13,7 +13,7 @@ import {
 } from '@/test/app-harness.fixture';
 import { submitPrompt } from '@/test/submit-prompt';
 
-// `serverSupportsAttachments` 的真實作回 true（#733）；這裡接到 `attachmentGate`，預設關著，測附件的測試才打開。
+// `serverSupportsAttachments` 的真實作回 true；這裡接到 `attachmentGate`，預設關著，測附件的測試才打開。
 vi.mock('@/features/attachments/attachments', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/features/attachments/attachments')>()),
   serverSupportsAttachments: () => attachmentGate.on,
@@ -83,7 +83,7 @@ describe('@子代理 提及（#328）', () => {
       1,
     ],
     [
-      // 開頁那一次拋在下行接上之前，接上時再讀一次（#1483）；又拋的話，要等下一次接上。
+      // 開頁那一次拋在下行接上之前，接上時再讀一次；又拋的話，要等下一次接上。
       '讀的時候拋錯',
       async (): Promise<never> => {
         throw new Error('斷了');

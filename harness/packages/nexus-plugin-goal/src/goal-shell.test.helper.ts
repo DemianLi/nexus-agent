@@ -1,5 +1,5 @@
 /**
- * goal 的**舊外殼**：`NexusPlugin` 形狀，給這個套件自己的測試用（[#1486](https://github.com/DemianLi/nexus-agent/issues/1486)）。
+ * goal 的**舊外殼**：`NexusPlugin` 形狀，給這個套件自己的測試用。
  * **與 `harness/apps/harness/src/goal.fixture.ts` 同形**（那一份給 harness 的測試；套件不能反向依賴 app，所以各留一份）。檔名帶 `.test.` 是為了
  * 落在 SDK lint 的排除樣式裡（`PLUGIN_LINT_IGNORES`）：它 import `@nexus/core`，只有測試可以。
  *

@@ -54,7 +54,12 @@ import {
 } from '@nexus/plugin-sandbox-policy';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedToolCall, ScriptedTurn } from './scripted-model.js';
-import { shippedPluginsWithOptionalRows, withScriptedModel, flatten } from './fixtures.js';
+import {
+  shippedPluginsWithOptionalRows,
+  withScriptedModel,
+  flatten,
+  useCleanup,
+} from './fixtures.js';
 import {
   APPROVAL_INVALID_REPLY,
   ApprovalPolicyController,
@@ -141,6 +146,7 @@ describe('升級', () => {
     await rm(root, { recursive: true, force: true });
     await rm(outside, { recursive: true, force: true });
   });
+  const { defer } = useCleanup();
 
   /**
    * 照 `cli.ts` 的接法組起來：**fence、提示句、升級工具讀同一顆控制器**。
@@ -248,17 +254,14 @@ describe('升級', () => {
         write('/a.txt', '一'),
         { content: '停。' },
       ]);
-      try {
-        const result = await agent.invoke(toAgentInvocation('寫一個檔。'), {
-          configurable: { thread_id: 'pre-denied' },
-        });
-        const [denied] = toolTexts(result);
-        expect(denied).toContain('這個 backend 是唯讀的');
-        expect(denied).toContain(SANDBOX_ESCALATION_HINT);
-        expect(await exists(join(root, 'a.txt'))).toBe(false);
-      } finally {
-        await dispose();
-      }
+      defer(dispose);
+      const result = await agent.invoke(toAgentInvocation('寫一個檔。'), {
+        configurable: { thread_id: 'pre-denied' },
+      });
+      const [denied] = toolTexts(result);
+      expect(denied).toContain('這個 backend 是唯讀的');
+      expect(denied).toContain(SANDBOX_ESCALATION_HINT);
+      expect(await exists(join(root, 'a.txt'))).toBe(false);
     });
 
     it('反例：fence 有 ledger 但組裝沒掛升級工具時，拒絕後面不講「可以升級」', async () => {
@@ -267,17 +270,14 @@ describe('升級', () => {
         [write('/a.txt', '一'), { content: '停。' }],
         { plugin: false },
       );
-      try {
-        const [denied] = toolTexts(
-          await agent.invoke(toAgentInvocation('寫一個檔。'), {
-            configurable: { thread_id: 'pre-no-plugin' },
-          }),
-        );
-        expect(denied).toContain('這個 backend 是唯讀的');
-        expect(denied).not.toContain(SANDBOX_ESCALATION_TOOL_NAME);
-      } finally {
-        await dispose();
-      }
+      defer(dispose);
+      const [denied] = toolTexts(
+        await agent.invoke(toAgentInvocation('寫一個檔。'), {
+          configurable: { thread_id: 'pre-no-plugin' },
+        }),
+      );
+      expect(denied).toContain('這個 backend 是唯讀的');
+      expect(denied).not.toContain(SANDBOX_ESCALATION_TOOL_NAME);
     });
 
     it('反例：workspace-write 之下根內寫入直接放行，升級這條路根本走不到', async () => {
@@ -285,17 +285,14 @@ describe('升級', () => {
         write('/a.txt', '一'),
         { content: '好了。' },
       ]);
-      try {
-        const [wrote] = toolTexts(
-          await agent.invoke(toAgentInvocation('寫一個檔。'), {
-            configurable: { thread_id: 'pre-inside' },
-          }),
-        );
-        expect(wrote).not.toContain('[containment]');
-        expect(await readFile(join(root, 'a.txt'), 'utf8')).toBe('一');
-      } finally {
-        await dispose();
-      }
+      defer(dispose);
+      const [wrote] = toolTexts(
+        await agent.invoke(toAgentInvocation('寫一個檔。'), {
+          configurable: { thread_id: 'pre-inside' },
+        }),
+      );
+      expect(wrote).not.toContain('[containment]');
+      expect(await readFile(join(root, 'a.txt'), 'utf8')).toBe('一');
     });
     it('升級指引跟著這一刻的模式：read-only 有、切到 workspace-write 就沒有、切回來又有', async () => {
       await symlink(outside, join(root, 'out'));
@@ -326,16 +323,13 @@ describe('升級', () => {
         escalate({ file_path: '/a.txt', sandbox_permissions: requested, justification: '要寫檔' }),
         { content: '好。' },
       ]);
-      try {
-        const result = await agent.invoke(toAgentInvocation('升級。'), {
-          configurable: { thread_id: `no-widen-${current}` },
-        });
-        expect(pendingCard(result)).toBeUndefined();
-        expect(toolTexts(result)).toEqual([`Error: ${nonWideningRefusal(requested, current)}`]);
-        expect(controller.peekGrant()).toBeUndefined();
-      } finally {
-        await dispose();
-      }
+      defer(dispose);
+      const result = await agent.invoke(toAgentInvocation('升級。'), {
+        configurable: { thread_id: `no-widen-${current}` },
+      });
+      expect(pendingCard(result)).toBeUndefined();
+      expect(toolTexts(result)).toEqual([`Error: ${nonWideningRefusal(requested, current)}`]);
+      expect(controller.peekGrant()).toBeUndefined();
     });
 
     /**
@@ -358,18 +352,15 @@ describe('升級', () => {
           }),
           { content: '好。' },
         ]);
-        try {
-          const result = await agent.invoke(toAgentInvocation('升級。'), {
-            configurable: { thread_id: `no-widen-schema-${current}-${requested}` },
-          });
-          expect(pendingCard(result)).toBeUndefined();
-          const [refused] = toolTexts(result);
-          expect(refused).toMatch(/^Error: /);
-          expect(refused).toContain('sandbox_permissions');
-          expect(controller.peekGrant()).toBeUndefined();
-        } finally {
-          await dispose();
-        }
+        defer(dispose);
+        const result = await agent.invoke(toAgentInvocation('升級。'), {
+          configurable: { thread_id: `no-widen-schema-${current}-${requested}` },
+        });
+        expect(pendingCard(result)).toBeUndefined();
+        const [refused] = toolTexts(result);
+        expect(refused).toMatch(/^Error: /);
+        expect(refused).toContain('sandbox_permissions');
+        expect(controller.peekGrant()).toBeUndefined();
       },
     );
 
@@ -381,19 +372,16 @@ describe('升級', () => {
           justification: '要寫檔',
         }),
       ]);
-      try {
-        const result = await agent.invoke(toAgentInvocation('升級。'), {
-          configurable: { thread_id: 'widen' },
-        });
-        const card = pendingCard(result);
-        expect(card?.name).toBe(SANDBOX_ESCALATION_TOOL_NAME);
-        expect(card?.args?.file_path).toBe('/a.txt');
-        expect(card?.description).toBe(escalationReason('/a.txt', 'workspace-write', '要寫檔'));
-        // 還沒人按——grant 不能先發出去。
-        expect(controller.peekGrant()).toBeUndefined();
-      } finally {
-        await dispose();
-      }
+      defer(dispose);
+      const result = await agent.invoke(toAgentInvocation('升級。'), {
+        configurable: { thread_id: 'widen' },
+      });
+      const card = pendingCard(result);
+      expect(card?.name).toBe(SANDBOX_ESCALATION_TOOL_NAME);
+      expect(card?.args?.file_path).toBe('/a.txt');
+      expect(card?.description).toBe(escalationReason('/a.txt', 'workspace-write', '要寫檔'));
+      // 還沒人按——grant 不能先發出去。
+      expect(controller.peekGrant()).toBeUndefined();
     });
 
     it.each([
@@ -416,15 +404,12 @@ describe('升級', () => {
       ],
     ] as const)('欄位不齊（%o）也不問人', async (args, refusal, mode) => {
       const { agent, dispose } = await assembleProduct(mode, [escalate(args), { content: '好。' }]);
-      try {
-        const result = await agent.invoke(toAgentInvocation('升級。'), {
-          configurable: { thread_id: 'malformed' },
-        });
-        expect(pendingCard(result)).toBeUndefined();
-        expect(toolTexts(result)).toEqual([`Error: ${refusal}`]);
-      } finally {
-        await dispose();
-      }
+      defer(dispose);
+      const result = await agent.invoke(toAgentInvocation('升級。'), {
+        configurable: { thread_id: 'malformed' },
+      });
+      expect(pendingCard(result)).toBeUndefined();
+      expect(toolTexts(result)).toEqual([`Error: ${refusal}`]);
     });
   });
 
@@ -447,21 +432,18 @@ describe('升級', () => {
         ],
         { permissive: true },
       );
-      try {
-        const result = await agent.invoke(toAgentInvocation('寫 a.txt。'), {
-          configurable: { thread_id: 'permissive-first' },
-        });
-        // 前提：第一顆真的被 fence 擋下來了——寬鬆閘門放行的是工具，不是 fence。
-        expect(toolTexts(result)[0]).toContain('這個 backend 是唯讀的');
-        expect(toolTexts(result).slice(1)).toEqual([]);
-        expect(pendingCard(result)?.name).toBe(SANDBOX_ESCALATION_TOOL_NAME);
-        expect(pendingCard(result)?.description).toBe(
-          escalationReason('/a.txt', 'workspace-write', '使用者要這個檔'),
-        );
-        expect(controller.peekGrant()).toBeUndefined();
-      } finally {
-        await dispose();
-      }
+      defer(dispose);
+      const result = await agent.invoke(toAgentInvocation('寫 a.txt。'), {
+        configurable: { thread_id: 'permissive-first' },
+      });
+      // 前提：第一顆真的被 fence 擋下來了——寬鬆閘門放行的是工具，不是 fence。
+      expect(toolTexts(result)[0]).toContain('這個 backend 是唯讀的');
+      expect(toolTexts(result).slice(1)).toEqual([]);
+      expect(pendingCard(result)?.name).toBe(SANDBOX_ESCALATION_TOOL_NAME);
+      expect(pendingCard(result)?.description).toBe(
+        escalationReason('/a.txt', 'workspace-write', '使用者要這個檔'),
+      );
+      expect(controller.peekGrant()).toBeUndefined();
     });
   });
 
@@ -480,27 +462,24 @@ describe('升級', () => {
         { content: '完成。' },
       ]);
       const config = { configurable: { thread_id: 'once' } };
-      try {
-        const paused = await agent.invoke(toAgentInvocation('寫 a.txt。'), config);
-        // 前提：第一顆真的被 fence 擋下來了。
-        expect(toolTexts(paused)[0]).toContain('這個 backend 是唯讀的');
-        expect(pendingCard(paused)?.name).toBe(SANDBOX_ESCALATION_TOOL_NAME);
+      defer(dispose);
+      const paused = await agent.invoke(toAgentInvocation('寫 a.txt。'), config);
+      // 前提：第一顆真的被 fence 擋下來了。
+      expect(toolTexts(paused)[0]).toContain('這個 backend 是唯讀的');
+      expect(pendingCard(paused)?.name).toBe(SANDBOX_ESCALATION_TOOL_NAME);
 
-        const after = await agent.invoke(APPROVE, config);
-        const [, granted, retried, again] = toolTexts(after);
-        expect(granted).toContain('核准了');
-        expect(retried).not.toContain('[containment]');
-        // **承重的是這一條**：grant 沒被消費掉的實作會讓它過。
-        expect(again).toContain('這個 backend 是唯讀的');
-        // 而且擋下它的是「用掉了」，不是「對不上」：它跟被擋下的那一次一模一樣。
-        expect(again).not.toContain(GRANT_MISMATCH_NOTE);
-        expect(await readFile(join(root, 'a.txt'), 'utf8')).toBe('一');
-        expect(controller.peekGrant()).toBeUndefined();
-        // 一次性 grant 不是切換 session 模式：人沒切，這一格就沒動。
-        expect(controller.current).toBe('read-only');
-      } finally {
-        await dispose();
-      }
+      const after = await agent.invoke(APPROVE, config);
+      const [, granted, retried, again] = toolTexts(after);
+      expect(granted).toContain('核准了');
+      expect(retried).not.toContain('[containment]');
+      // **承重的是這一條**：grant 沒被消費掉的實作會讓它過。
+      expect(again).toContain('這個 backend 是唯讀的');
+      // 而且擋下它的是「用掉了」，不是「對不上」：它跟被擋下的那一次一模一樣。
+      expect(again).not.toContain(GRANT_MISMATCH_NOTE);
+      expect(await readFile(join(root, 'a.txt'), 'utf8')).toBe('一');
+      expect(controller.peekGrant()).toBeUndefined();
+      // 一次性 grant 不是切換 session 模式：人沒切，這一格就沒動。
+      expect(controller.current).toBe('read-only');
     });
 
     it('升級的 file_path 不帶前置斜線也對得上：比對的是 canonical 位置，不是字串', async () => {
@@ -515,17 +494,14 @@ describe('升級', () => {
         { content: '完成。' },
       ]);
       const config = { configurable: { thread_id: 'no-leading-slash' } };
-      try {
-        const paused = await agent.invoke(toAgentInvocation('寫 a.txt。'), config);
-        expect(toolTexts(paused)[0]).toContain('這個 backend 是唯讀的');
+      defer(dispose);
+      const paused = await agent.invoke(toAgentInvocation('寫 a.txt。'), config);
+      expect(toolTexts(paused)[0]).toContain('這個 backend 是唯讀的');
 
-        const [, granted, retried] = toolTexts(await agent.invoke(APPROVE, config));
-        expect(granted).toContain('核准了');
-        expect(retried).not.toContain('[containment]');
-        expect(await readFile(join(root, 'a.txt'), 'utf8')).toBe('一');
-      } finally {
-        await dispose();
-      }
+      const [, granted, retried] = toolTexts(await agent.invoke(APPROVE, config));
+      expect(granted).toContain('核准了');
+      expect(retried).not.toContain('[containment]');
+      expect(await readFile(join(root, 'a.txt'), 'utf8')).toBe('一');
     });
 
     it('grant 只蓋指名的那個檔：別的檔照樣被擋，而且沒把 grant 吃掉', async () => {
@@ -541,20 +517,17 @@ describe('升級', () => {
         { content: '完成。' },
       ]);
       const config = { configurable: { thread_id: 'bound' } };
-      try {
-        const paused = await agent.invoke(toAgentInvocation('寫 a.txt。'), config);
-        expect(toolTexts(paused)[0]).toContain('這個 backend 是唯讀的');
+      defer(dispose);
+      const paused = await agent.invoke(toAgentInvocation('寫 a.txt。'), config);
+      expect(toolTexts(paused)[0]).toContain('這個 backend 是唯讀的');
 
-        const [, , other, retried] = toolTexts(await agent.invoke(APPROVE, config));
-        expect(other).toContain('這個 backend 是唯讀的');
-        // 別的檔**不是**「對不上」：它根本不是這顆 grant 的目標，話照舊。
-        expect(other).not.toContain(GRANT_MISMATCH_NOTE);
-        expect(retried).not.toContain('[containment]');
-        expect(await exists(join(root, 'b.txt'))).toBe(false);
-        expect(await readFile(join(root, 'a.txt'), 'utf8')).toBe('一');
-      } finally {
-        await dispose();
-      }
+      const [, , other, retried] = toolTexts(await agent.invoke(APPROVE, config));
+      expect(other).toContain('這個 backend 是唯讀的');
+      // 別的檔**不是**「對不上」：它根本不是這顆 grant 的目標，話照舊。
+      expect(other).not.toContain(GRANT_MISMATCH_NOTE);
+      expect(retried).not.toContain('[containment]');
+      expect(await exists(join(root, 'b.txt'))).toBe(false);
+      expect(await readFile(join(root, 'a.txt'), 'utf8')).toBe('一');
     });
 
     it('copy_file（#2289）：唯讀下被擋、接升級指引；核准後換來源對不上，原樣重試才過得去', async () => {
@@ -576,21 +549,18 @@ describe('升級', () => {
         { content: '完成。' },
       ]);
       const config = { configurable: { thread_id: 'copy-file' } };
-      try {
-        const paused = await agent.invoke(toAgentInvocation('複製 a.txt。'), config);
-        const [denied] = toolTexts(paused);
-        expect(denied).toContain('[containment] 拒絕 copy');
-        expect(denied).toContain(SANDBOX_ESCALATION_HINT);
-        expect(pendingCard(paused)?.name).toBe(SANDBOX_ESCALATION_TOOL_NAME);
+      defer(dispose);
+      const paused = await agent.invoke(toAgentInvocation('複製 a.txt。'), config);
+      const [denied] = toolTexts(paused);
+      expect(denied).toContain('[containment] 拒絕 copy');
+      expect(denied).toContain(SANDBOX_ESCALATION_HINT);
+      expect(pendingCard(paused)?.name).toBe(SANDBOX_ESCALATION_TOOL_NAME);
 
-        const [, granted, changed, exact] = toolTexts(await agent.invoke(APPROVE, config));
-        expect(granted).toContain('核准了');
-        expect(changed).toContain(GRANT_MISMATCH_NOTE);
-        expect(exact).toMatch(/^Copied \/a\.txt to \/b\.txt /u);
-        expect(await readFile(join(root, 'b.txt'), 'utf8')).toBe('一');
-      } finally {
-        await dispose();
-      }
+      const [, granted, changed, exact] = toolTexts(await agent.invoke(APPROVE, config));
+      expect(granted).toContain('核准了');
+      expect(changed).toContain(GRANT_MISMATCH_NOTE);
+      expect(exact).toMatch(/^Copied \/a\.txt to \/b\.txt /u);
+      expect(await readFile(join(root, 'b.txt'), 'utf8')).toBe('一');
     });
 
     it('workspace-write：經 symlink 寫到根外被擋，拒絕後面沒有升級指引；要升到全開在 schema 就被擋', async () => {
@@ -604,21 +574,18 @@ describe('升級', () => {
         }),
         { content: '停。' },
       ]);
-      try {
-        const result = await agent.invoke(toAgentInvocation('寫到外面。'), {
-          configurable: { thread_id: 'outside' },
-        });
-        const [denied, refused] = toolTexts(result);
-        expect(denied).toContain('落在可寫根之外');
-        // 沒有格子升得到：不叫模型去呼叫一顆必定回拒絕的工具。
-        expect(denied).not.toContain(SANDBOX_ESCALATION_TOOL_NAME);
-        expect(refused).toMatch(/^Error: /);
-        expect(refused).toContain('sandbox_permissions');
-        expect(pendingCard(result)).toBeUndefined();
-        expect(await exists(join(outside, 'x.txt'))).toBe(false);
-      } finally {
-        await dispose();
-      }
+      defer(dispose);
+      const result = await agent.invoke(toAgentInvocation('寫到外面。'), {
+        configurable: { thread_id: 'outside' },
+      });
+      const [denied, refused] = toolTexts(result);
+      expect(denied).toContain('落在可寫根之外');
+      // 沒有格子升得到（#1827 D23）：不叫模型去呼叫一顆必定回拒絕的工具。
+      expect(denied).not.toContain(SANDBOX_ESCALATION_TOOL_NAME);
+      expect(refused).toMatch(/^Error: /);
+      expect(refused).toContain('sandbox_permissions');
+      expect(pendingCard(result)).toBeUndefined();
+      expect(await exists(join(outside, 'x.txt'))).toBe(false);
     });
   });
 
@@ -640,20 +607,17 @@ describe('升級', () => {
         { content: '完成。' },
       ]);
       const config = { configurable: { thread_id: 'content-write' } };
-      try {
-        const paused = await agent.invoke(toAgentInvocation('寫 a.txt。'), config);
-        expect(toolTexts(paused)[0]).toContain('這個 backend 是唯讀的');
+      defer(dispose);
+      const paused = await agent.invoke(toAgentInvocation('寫 a.txt。'), config);
+      expect(toolTexts(paused)[0]).toContain('這個 backend 是唯讀的');
 
-        const [, , changed, exact] = toolTexts(await agent.invoke(APPROVE, config));
-        expect(changed).toContain(GRANT_MISMATCH_NOTE);
-        // 對不上時照樣接升級指引：模型要的是「原樣重試，或重新升級」。
-        expect(changed).toContain(SANDBOX_ESCALATION_HINT);
-        expect(exact).not.toContain('[containment]');
-        expect(await readFile(join(root, 'a.txt'), 'utf8')).toBe('一');
-        expect(controller.peekGrant()).toBeUndefined();
-      } finally {
-        await dispose();
-      }
+      const [, , changed, exact] = toolTexts(await agent.invoke(APPROVE, config));
+      expect(changed).toContain(GRANT_MISMATCH_NOTE);
+      // 對不上時照樣接升級指引：模型要的是「原樣重試，或重新升級」。
+      expect(changed).toContain(SANDBOX_ESCALATION_HINT);
+      expect(exact).not.toContain('[containment]');
+      expect(await readFile(join(root, 'a.txt'), 'utf8')).toBe('一');
+      expect(controller.peekGrant()).toBeUndefined();
     });
 
     it('edit_file：新字串不同 → 被擋；原樣 → 過得去', async () => {
@@ -681,17 +645,14 @@ describe('升級', () => {
         { content: '完成。' },
       ]);
       const config = { configurable: { thread_id: 'content-edit' } };
-      try {
-        const paused = await agent.invoke(toAgentInvocation('改 a.txt。'), config);
-        expect(toolTexts(paused)[1]).toContain('這個 backend 是唯讀的');
+      defer(dispose);
+      const paused = await agent.invoke(toAgentInvocation('改 a.txt。'), config);
+      expect(toolTexts(paused)[1]).toContain('這個 backend 是唯讀的');
 
-        const [, , , changed, exact] = toolTexts(await agent.invoke(APPROVE, config));
-        expect(changed).toContain(GRANT_MISMATCH_NOTE);
-        expect(exact).not.toContain('[containment]');
-        expect(await readFile(join(root, 'a.txt'), 'utf8')).toBe('新的一行');
-      } finally {
-        await dispose();
-      }
+      const [, , , changed, exact] = toolTexts(await agent.invoke(APPROVE, config));
+      expect(changed).toContain(GRANT_MISMATCH_NOTE);
+      expect(exact).not.toContain('[containment]');
+      expect(await readFile(join(root, 'a.txt'), 'utf8')).toBe('新的一行');
     });
 
     it('fence 本身：操作不同也不算，沒被擋過就發的 grant 什麼都認領不到', async () => {
@@ -772,31 +733,28 @@ describe('升級', () => {
         { content: '完成。' },
       ]);
       const config = { configurable: { thread_id: 'content-submit' } };
-      try {
-        // 四張卡依序是：送出、升級、改過的送出、原樣的送出。探針照樣全按核准——
-        // 擋下改過那筆的**不是人**，是 grant 綁住的那一次。
-        const cards: (string | undefined)[] = [];
-        let result = await agent.invoke(toAgentInvocation('送出這一筆。'), config);
-        for (let turn = 0; turn < 4; turn += 1) {
-          cards.push(pendingCard(result)?.name);
-          result = await agent.invoke(APPROVE, config);
-        }
-        expect(cards).toEqual([
-          'submit_record',
-          SANDBOX_ESCALATION_TOOL_NAME,
-          'submit_record',
-          'submit_record',
-        ]);
-        const [denied, , changed, exact] = toolTexts(result);
-        expect(denied).toContain('這個 backend 是唯讀的');
-        expect(changed).toContain(GRANT_MISMATCH_NOTE);
-        expect(exact).not.toContain('[containment]');
-        const written = await readFile(join(root, 'a.csv'), 'utf8');
-        expect(written).toContain('阿明,遠見科技');
-        expect(written).not.toContain('對不起');
-      } finally {
-        await dispose();
+      defer(dispose);
+      // 四張卡依序是：送出、升級、改過的送出、原樣的送出。探針照樣全按核准——
+      // 擋下改過那筆的**不是人**，是 grant 綁住的那一次。
+      const cards: (string | undefined)[] = [];
+      let result = await agent.invoke(toAgentInvocation('送出這一筆。'), config);
+      for (let turn = 0; turn < 4; turn += 1) {
+        cards.push(pendingCard(result)?.name);
+        result = await agent.invoke(APPROVE, config);
       }
+      expect(cards).toEqual([
+        'submit_record',
+        SANDBOX_ESCALATION_TOOL_NAME,
+        'submit_record',
+        'submit_record',
+      ]);
+      const [denied, , changed, exact] = toolTexts(result);
+      expect(denied).toContain('這個 backend 是唯讀的');
+      expect(changed).toContain(GRANT_MISMATCH_NOTE);
+      expect(exact).not.toContain('[containment]');
+      const written = await readFile(join(root, 'a.csv'), 'utf8');
+      expect(written).toContain('阿明,遠見科技');
+      expect(written).not.toContain('對不起');
     });
   });
 
@@ -815,17 +773,14 @@ describe('升級', () => {
         { content: '好。' },
       ]);
       const config = { configurable: { thread_id: 'rejected' } };
-      try {
-        const paused = await agent.invoke(toAgentInvocation('寫 a.txt。'), config);
-        expect(toolTexts(paused)[0]).toContain('這個 backend 是唯讀的');
+      defer(dispose);
+      const paused = await agent.invoke(toAgentInvocation('寫 a.txt。'), config);
+      expect(toolTexts(paused)[0]).toContain('這個 backend 是唯讀的');
 
-        const [, refused, again] = toolTexts(await agent.invoke(REJECT, config));
-        expect(refused).toContain('拒絕了');
-        expect(again).toContain('這個 backend 是唯讀的');
-        expect(controller.peekGrant()).toBeUndefined();
-      } finally {
-        await dispose();
-      }
+      const [, refused, again] = toolTexts(await agent.invoke(REJECT, config));
+      expect(refused).toContain('拒絕了');
+      expect(again).toContain('這個 backend 是唯讀的');
+      expect(controller.peekGrant()).toBeUndefined();
     });
 
     it('回覆看不懂（不是 approve 也不是 reject）：不發 grant，拒絕帶 APPROVAL_INVALID_REPLY（#2027）', async () => {
@@ -834,21 +789,18 @@ describe('升級', () => {
         { content: '好。' },
       ]);
       const config = { configurable: { thread_id: 'unreadable' } };
-      try {
-        await agent.invoke(toAgentInvocation('升級。'), config);
-        const result = await agent.invoke(UNREADABLE, config);
-        const refused = (result.messages as BaseMessage[])
-          .filter((message) => message.getType() === 'tool')
-          .at(-1);
-        expect(refused === undefined ? '' : flatten(refused.content)).toContain('核准回覆看不懂');
-        expect(toolErrorOf(refused)).toEqual({
-          name: 'ApprovalDenied',
-          code: APPROVAL_INVALID_REPLY,
-        });
-        expect(controller.peekGrant()).toBeUndefined();
-      } finally {
-        await dispose();
-      }
+      defer(dispose);
+      await agent.invoke(toAgentInvocation('升級。'), config);
+      const result = await agent.invoke(UNREADABLE, config);
+      const refused = (result.messages as BaseMessage[])
+        .filter((message) => message.getType() === 'tool')
+        .at(-1);
+      expect(refused === undefined ? '' : flatten(refused.content)).toContain('核准回覆看不懂');
+      expect(toolErrorOf(refused)).toEqual({
+        name: 'ApprovalDenied',
+        code: APPROVAL_INVALID_REPLY,
+      });
+      expect(controller.peekGrant()).toBeUndefined();
     });
 
     it('核准政策 never（有人在）：不發核准卡、不發 grant，說的是「政策是不問」；切回 ask 之後同一個請求就問人', async () => {
@@ -858,23 +810,20 @@ describe('升級', () => {
         { approvalPolicy: 'never' },
       );
       const config = { configurable: { thread_id: 'approval-never' } };
-      try {
-        const result = await agent.invoke(toAgentInvocation('寫 a.txt。'), config);
-        expect(pendingCard(result)).toBeUndefined();
-        expect(controller.peekGrant()).toBeUndefined();
-        const texts = toolTexts(result);
-        expect(texts[1]).toBe(`Error: ${unaskedRefusal('approval-never', 'workspace-write')}`);
-        expect(texts[1]).toContain('核准政策是不問');
-        // 跟「入口沒有人在」是兩句話。
-        expect(texts[1]).not.toBe(`Error: ${unaskedRefusal('policy-never', 'workspace-write')}`);
+      defer(dispose);
+      const result = await agent.invoke(toAgentInvocation('寫 a.txt。'), config);
+      expect(pendingCard(result)).toBeUndefined();
+      expect(controller.peekGrant()).toBeUndefined();
+      const texts = toolTexts(result);
+      expect(texts[1]).toBe(`Error: ${unaskedRefusal('approval-never', 'workspace-write')}`);
+      expect(texts[1]).toContain('核准政策是不問');
+      // 跟「入口沒有人在」是兩句話。
+      expect(texts[1]).not.toBe(`Error: ${unaskedRefusal('policy-never', 'workspace-write')}`);
 
-        // 每次呼叫讀一次：切回 ask，同一個請求這次問人（掛出一張核准卡）。
-        approvalPolicy?.switchTo('ask');
-        const again = await agent.invoke(toAgentInvocation('再升級一次。'), config);
-        expect(pendingCard(again)).toBeDefined();
-      } finally {
-        await dispose();
-      }
+      // 每次呼叫讀一次：切回 ask，同一個請求這次問人（掛出一張核准卡）。
+      approvalPolicy?.switchTo('ask');
+      const again = await agent.invoke(toAgentInvocation('再升級一次。'), config);
+      expect(pendingCard(again)).toBeDefined();
     });
 
     it('五條出口的話兩兩不同：不加寬／被拒／關掉了人工核准／沒有 checkpointer／沒提供核准管道', async () => {
@@ -987,15 +936,12 @@ describe('升級', () => {
 
     const fenced = await createCliAgent({ live: false, workspace: root }, shipped, root);
     fenced.attachSessions(fenced.sessions);
-    try {
-      await fenced.agent.invoke(toAgentInvocation('看一下。'), {
-        configurable: { thread_id: 'fenced' },
-      });
-      expect((fenced.model as ScriptedChatModel).boundToolNames).toContain(
-        SANDBOX_ESCALATION_TOOL_NAME,
-      );
-    } finally {
-      await fenced.dispose();
-    }
+    defer(() => fenced.dispose());
+    await fenced.agent.invoke(toAgentInvocation('看一下。'), {
+      configurable: { thread_id: 'fenced' },
+    });
+    expect((fenced.model as ScriptedChatModel).boundToolNames).toContain(
+      SANDBOX_ESCALATION_TOOL_NAME,
+    );
   });
 });

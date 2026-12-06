@@ -1,6 +1,6 @@
 /**
- * `@nexus/host-bridge`：對話行程連宿主的客戶端（[#2569](https://github.com/DemianLi/nexus-agent/issues/2569)），與一對裡組合行程跟葉子之間那條橋的編解碼
- * 和葉子這一端的連線（[#2583](https://github.com/DemianLi/nexus-agent/issues/2583)）。
+ * `@nexus/host-bridge`：對話行程連宿主的客戶端，與一對裡組合行程跟葉子之間那條橋的編解碼
+ * 和葉子這一端的連線。
  *
  * @module
  */

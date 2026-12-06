@@ -2,12 +2,12 @@ import type { WireGoal, WireGoalActivation, WireGoalPhase } from '@nexus/wire';
 
 /**
  * 輸入框上方的目標列在畫面上的判斷（[#945](https://github.com/DemianLi/nexus-agent/issues/945)）。資料是 harness 的
- * 投影 `ConversationState.goal`（#897）。
+ * 投影 `ConversationState.goal`。
  *
  * 照 dsh 的 `GoalBar`：**有目標才畫，`complete` 與沒有目標都不畫**。`null` 是沒有目標，不分從沒建過、建了又清掉、還沒收到。
  *
  * **列上唯一的動作是暫停**（[#1517](https://github.com/DemianLi/nexus-agent/issues/1517)）：`active` 才給，送 `goal.pause`
- * （#1516）。dsh 的暫停鈕要 `active` 而且 `armed` 才出現（`GoalBar.tsx:141-146`）；PM 定成**只看相位**（UI/UX，不必照 dsh 的
+ *。dsh 的暫停鈕要 `active` 而且 `armed` 才出現（`GoalBar.tsx:141-146`）；PM 定成**只看相位**（UI/UX，不必照 dsh 的
  * 條件），activation 送上線之後也不改（[#1608](https://github.com/DemianLi/nexus-agent/issues/1608) Q1 (a)）：這裡沒有恢復鈕，
  * disarmed 時藏掉暫停，列上就一個動作都沒有。一輪跑著、停在核准點、閒著都給：server 三種都收，跑著時當場停掉那一輪。
  *
@@ -78,7 +78,7 @@ export interface GoalBarView {
   readonly resumable: boolean;
   /** 整列的無障礙名稱：階段、目標全文、輪數、理由或下一步。 */
   readonly label: string;
-  /** 列上要不要給暫停鈕：相位是 `active` 才給（#1517）。 */
+  /** 列上要不要給暫停鈕：相位是 `active` 才給。 */
   readonly pausable: boolean;
 }
 

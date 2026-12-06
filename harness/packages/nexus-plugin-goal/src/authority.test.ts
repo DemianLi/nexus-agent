@@ -36,13 +36,13 @@ type PinnedTurnStart =
   | { readonly kind: 'message'; readonly text: string }
   | { readonly kind: 'resume' }
   | {
-      // 父代理傳給背景子代理的訊息（#839）。**不帶人類授權**，見下面 fail-closed 那條。
+      // 父代理傳給背景子代理的訊息。**不帶人類授權**，見下面 fail-closed 那條。
       readonly kind: 'agent-message';
       readonly text: string;
       readonly senderSessionId: string;
     }
   | {
-      // 背景子代理結算的通知（#840）。執行期的記帳，**不帶人類授權**，同上。
+      // 背景子代理結算的通知。執行期的記帳，**不帶人類授權**，同上。
       readonly kind: 'subagent-settled';
       readonly text: string;
       readonly summary: string;
@@ -307,7 +307,7 @@ describe('讀的是事件不是日誌', () => {
  * **釘住 `user/message` 的來源聯集剛好是那三個成員**（#710、#713）。理由同上面那一條：user 來源是授權的另一條路（插話），
  * 放寬它就是多開一條，而 `hasDirectHumanTurn` 只認 `kind: 'user'`——加一個成員不會讓任何一條現有測試變紅。
  *
- * 第三個成員是引用別的會話時凍下來的快照（[#713](https://github.com/DemianLi/nexus-agent/issues/713)）：**內容來自另一條
+ * 第三個成員是引用別的會話時凍下來的快照：**內容來自另一條
  * 會話，不是這條會話的人打的**，所以不是人類授權。下面「快照不是人」那條測試釘的是行為，這裡釘的是形狀。
  */
 type UserMessageSourcePinned =
@@ -320,20 +320,20 @@ type UserMessageSourcePinned =
       readonly references: readonly SessionReferenceSourceEntry[];
     }
   | {
-      // 忙著時被插話領走的結算通知（#840）：不是人，見下面「結算通知的插話不算人」那條。
+      // 忙著時被插話領走的結算通知：不是人，見下面「結算通知的插話不算人」那條。
       readonly kind: 'subagent-settled';
       readonly form: 'notice';
       readonly summary: string;
       readonly senderSessionId: string;
     }
   | {
-      // 忙著時被插話領走的 agent 訊息（#849）：也不是人，見下面「agent 訊息的插話不算人」那條。
+      // 忙著時被插話領走的 agent 訊息：也不是人，見下面「agent 訊息的插話不算人」那條。
       readonly kind: 'agent-message';
       readonly form: 'relay';
       readonly senderSessionId: string;
     }
   | {
-      // 人寫 `/名字` 叫用的技能說明（#1574）：內容是 SKILL.md，不是人打的字，見下面「技能叫用的注入不算人」那條。
+      // 人寫 `/名字` 叫用的技能說明：內容是 SKILL.md，不是人打的字，見下面「技能叫用的注入不算人」那條。
       readonly kind: 'skill-invocation';
       readonly name: string;
       readonly form: 'instructions';

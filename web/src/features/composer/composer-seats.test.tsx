@@ -34,7 +34,7 @@ describe('底列的槽', () => {
     expect(document.querySelector('[data-slot="composer-footer"]')).toBeNull();
   });
 
-  // SG 的 `ComposerFooter`（#1591）：座位是送出時的設定，不是寫的內容，放在輸入框底下、框外面。左邊是助理怎麼做事（模式），
+  // SG 的 `ComposerFooter`：座位是送出時的設定，不是寫的內容，放在輸入框底下、框外面。左邊是助理怎麼做事（模式），
   // 右邊（`ComposerFooterEnd`）是這則訊息用什麼送（模型、推理強度、用量環）。375 寬放不放得下由 `guard/` 在真的瀏覽器裡量。
   it('給了：左右兩個槽都畫在輸入框外面的底列，右邊那個在 ComposerFooterEnd 裡', () => {
     render(

@@ -6,7 +6,7 @@ import { ReasoningRow } from '@/shared/blocks/reasoning-row';
 afterEach(cleanup);
 
 /**
- * 推理列的轉接層（#1683）：`{text, running}` → SG 的 `Reasoning`。每一條對到一行接線，拿掉那一行就紅（PR 內文有突變表）。
+ * 推理列的轉接層：`{text, running}` → SG 的 `Reasoning`。每一條對到一行接線，拿掉那一行就紅（PR 內文有突變表）。
  * 畫出來的樣子（展開後藏摘要、`white-space`、箭頭、44px、shimmer 的動畫）在 `guard/` 量。
  */
 

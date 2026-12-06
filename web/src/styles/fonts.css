@@ -1,5 +1,5 @@
 /*
- * 介面與等寬字型：Geist／Geist Mono（#1468 Q6，#1512）。字型全部打包進本地（完全內網）。
+ * 介面與等寬字型：Geist／Geist Mono。字型全部打包進本地（完全內網）。
  * fontsource 的入口（`@fontsource-variable/geist`）會把 cyrillic、vietnamese 等子集一起帶進來，所以這裡只寫要的那幾條，
  * 值照抄套件的 `index.css`：
  * - Geist、Geist Mono 的 latin 子集。

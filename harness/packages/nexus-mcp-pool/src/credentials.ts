@@ -1,5 +1,5 @@
 /**
- * 設定裡的憑證引用（[#1989](https://github.com/DemianLi/nexus-agent/issues/1989)）：`connection.env` 與 `connection.headers` 的值
+ * 設定裡的憑證引用：`connection.env` 與 `connection.headers` 的值
  * 可以寫 `{ credential: <名字> }`，建連線那一刻向宿主的 {@link MCP_CREDENTIALS_SERVICE} 要值、代入。
  *
  * - **值只存在交給 SDK transport 的連線選項裡**：`McpServerConfig`、池鍵字串、`label`、錯誤訊息都只帶名字。
@@ -16,7 +16,7 @@ import type { McpServerConfig } from './config.js';
 import { createRedactor } from './redact.js';
 import type { Redactor } from './redact.js';
 
-/** 一把憑證代入到哪裡：stdio 子行程的環境變數，或 HTTP 的 header。宿主照它決定這個值收不收（#2667）。 */
+/** 一把憑證代入到哪裡：stdio 子行程的環境變數，或 HTTP 的 header。宿主照它決定這個值收不收。 */
 export type McpCredentialUse = 'env' | 'header';
 
 /**
@@ -101,7 +101,7 @@ export function resolveCredentials(
   return values;
 }
 
-/** 這一列直接寫成字串的 `Authorization`／`Proxy-Authorization` 太短，整列連不上（D359，理由見 {@link hostHeaders}）。 */
+/** 這一列直接寫成字串的 `Authorization`／`Proxy-Authorization` 太短，整列連不上（見 {@link hostHeaders}）。 */
 function assertLiteralAuthorizationUsable(
   config: McpServerConfig,
   credentials: ResolvedCredentials,
@@ -172,7 +172,7 @@ function queryValuesOf(url: string): string[] {
 }
 
 /**
- * 授權用的 header（小寫）：不分大小寫比對，設定裡直接寫成字串也當憑證（D359）。Rust 宿主的 `AUTHORIZATION_HEADERS`（`host/src/mcp/config.rs`）要與它同一份，
+ * 授權用的 header（小寫）：不分大小寫比對，設定裡直接寫成字串也當憑證。Rust 宿主的 `AUTHORIZATION_HEADERS`（`host/src/mcp/config.rs`）要與它同一份，
  * 兩邊各有一支測試對 `credentials-vectors.json` 的 `credentialHeaderNames`；加名字先改這裡與那一行。
  */
 export const AUTHORIZATION_HEADER_NAMES = ['authorization', 'proxy-authorization'] as const;
@@ -192,7 +192,7 @@ export interface HostHeaders {
 }
 
 /**
- * 設定的 `headers` 哪幾個是憑證，與代入之後各自的值（D359）。宿主的 HTTP 列（`credentialHeaders`）與
+ * 設定的 `headers` 哪幾個是憑證，與代入之後各自的值。宿主的 HTTP 列（`credentialHeaders`）與
  * {@link redactorFor} 都從這裡拿，所以兩條路對「什麼算憑證」只有這一份判斷。
  *
  * - 憑證引用：算憑證，值是 `prefix` 接上修過頭尾（`String.prototype.trim`，同宿主 `check_value`）的憑證。
@@ -230,11 +230,11 @@ export function hostHeaders(
 }
 
 /**
- * 這一份連線手上要遮的值（#2669）：每一把解析出來的憑證；{@link hostHeaders} 列為憑證的 header 的整個值（`prefix` 接憑證，連 prefix 一起遮成一段，
+ * 這一份連線手上要遮的值：每一把解析出來的憑證；{@link hostHeaders} 列為憑證的 header 的整個值（`prefix` 接憑證，連 prefix 一起遮成一段，
  * 與 Rust 宿主收整個 header 值一致）與 prefix 之後的憑證本身；`Authorization`、`Proxy-Authorization` 另收 scheme 後面那一段（server 常只回顯 token），
  * 切法同宿主：第一個空白之後、修掉頭尾空白。header 收修過頭尾的值（server 回顯的多半是修過的，`fetch` 只去掉 HTTP 空白），也收憑證服務給的原樣憑證值。
  *
- * header 與 env 只收**憑證**：憑證引用解出來的，與直接寫成字串的 `Authorization`／`Proxy-Authorization`（D359）；其他字面值不進來。
+ * header 與 env 只收**憑證**：憑證引用解出來的，與直接寫成字串的 `Authorization`／`Proxy-Authorization`；其他字面值不進來。
  * HTTP 網址的 query 值收（不到 8 個 code point 的不收，見 {@link queryValuesOf}）：token 就寫在網址裡，沒有引用。
  * 一份連線的值在建立時就定了（值換了，池鍵的指紋換、開的是另一份連線，各帶自己的遮蔽器），所以同一份連線的重連沿用同一組值。
  *

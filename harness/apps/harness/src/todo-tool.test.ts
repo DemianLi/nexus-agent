@@ -19,8 +19,10 @@ import { createNexusAgent } from './agent-factory.js';
 
 import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
-import { shippedPlugins, withoutTimeContext } from './fixtures.js';
+import { shippedPlugins, withoutTimeContext, useCleanup } from './fixtures.js';
 import { watchSessionRelationships } from './session-relationships.testkit.js';
+
+const { defer } = useCleanup();
 
 const shipped = withoutTimeContext(await shippedPlugins());
 
@@ -221,12 +223,9 @@ describe('todo_write 在真的圖上', () => {
       plugins: [...shipped],
     });
     const detach = attachSession(new SessionRegistry('listing'));
-    try {
-      await agent.invoke(toAgentInvocation('跑。'), { configurable: { thread_id: 'listing' } });
-      expect(model.boundToolNames).toContain(TODO_TOOL_NAME);
-    } finally {
-      detach();
-      await dispose();
-    }
+    defer(dispose);
+    defer(() => void detach());
+    await agent.invoke(toAgentInvocation('跑。'), { configurable: { thread_id: 'listing' } });
+    expect(model.boundToolNames).toContain(TODO_TOOL_NAME);
   });
 });

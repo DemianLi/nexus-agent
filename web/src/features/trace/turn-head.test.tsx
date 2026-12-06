@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { TurnHeader } from '@/features/trace/turn-head';
 import type { TurnHead } from '@/features/trace/view';
 
-/** 一輪標頭的狀態膠囊（#1690 T8）：哪種收法上哪種色調、圓點畫不畫，以及事實那一行不再重複狀態字。整頁的行為驗在 `panel.*.test.tsx`。 */
+/** 一輪標頭的狀態膠囊：哪種收法上哪種色調、圓點畫不畫，以及事實那一行不再重複狀態字。整頁的行為驗在 `panel.*.test.tsx`。 */
 
 const head = (patch: Partial<TurnHead> = {}): TurnHead => ({
   number: 7,

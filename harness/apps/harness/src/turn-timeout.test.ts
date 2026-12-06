@@ -39,6 +39,7 @@ import {
   serveClient,
   TEST_BROWSER_AUTH,
   until,
+  useCleanup,
 } from './fixtures.js';
 import type { GoalDriverPort } from './goal-driver.js';
 import { createGoalPlugin, goalCoreOf } from './goal.fixture.js';
@@ -54,6 +55,8 @@ import type { TurnClock, TurnTimers } from './turn-clock.js';
 import { createWireHandler } from './wire-handler.js';
 import type { AttachSessions } from './session-attach.js';
 import { fakeBackgroundAgent } from './fake-agent.fixture.js';
+
+const { defer, track } = useCleanup();
 
 /** 手動計時器：測試決定哪一顆什麼時候到點，也數得到還掛著幾顆。 */
 class ManualTimers implements TurnTimers {
@@ -242,81 +245,74 @@ describe('root 那一輪到點（真 pump）', () => {
     const probe: Probe = { started: 0, settled: 0, sleepMs: 100 };
     const run = await assemble(forever(60), { timeoutMs: 300, timers }, [toolsPlugin(probe)]);
     holder.model = run.model;
-    try {
-      const startedAt = Date.now();
-      await run.pump.submit({ kind: 'message', text: '一直查' });
-      // 下限：不是一開跑就停（時鐘是 300 毫秒，不是 0）。
-      expect(Date.now() - startedAt).toBeGreaterThanOrEqual(300);
-      expect(promptsAtExpiry).toBeGreaterThanOrEqual(1);
-      expect(run.root().at(-1)).toMatchObject({ type: 'turn/end', data: TIMED_OUT_END });
-      expect(typesOf(run.root())).not.toContain('turn/failed');
-      expect(run.model.prompts).toHaveLength(promptsAtExpiry!);
-      // 再等一下：真的沒有人接著叫模型。
-      await sleep(300);
-      expect(run.model.prompts).toHaveLength(promptsAtExpiry!);
-      await poll(() => stoppedCause(run.frames) !== undefined);
-      expect(stoppedCause(run.frames)).toEqual(HOOK);
-    } finally {
-      await run.close();
-    }
+    defer(() => run.close());
+    const startedAt = Date.now();
+    await run.pump.submit({ kind: 'message', text: '一直查' });
+    // 下限：不是一開跑就停（時鐘是 300 毫秒，不是 0）。
+    expect(Date.now() - startedAt).toBeGreaterThanOrEqual(300);
+    expect(promptsAtExpiry).toBeGreaterThanOrEqual(1);
+    expect(run.root().at(-1)).toMatchObject({ type: 'turn/end', data: TIMED_OUT_END });
+    expect(typesOf(run.root())).not.toContain('turn/failed');
+    expect(run.model.prompts).toHaveLength(promptsAtExpiry!);
+    // 再等一下：真的沒有人接著叫模型。
+    await sleep(300);
+    expect(run.model.prompts).toHaveLength(promptsAtExpiry!);
+    await poll(() => stoppedCause(run.frames) !== undefined);
+    expect(stoppedCause(run.frames)).toEqual(HOOK);
   });
 
   it('驗收 2 串流慢慢滴：到點當場切斷，被打斷的半段照停止鍵的規矩留下', async () => {
     const timers = new ManualTimers();
     const full = '這一句回覆故意吐得很慢，'.repeat(20);
-    const run = await assemble([{ content: full, tokenDelayMs: 10 }], {
-      timeoutMs: TIMEOUT_MS,
-      graceMs: GRACE_MS,
-      timers,
-    });
-    try {
-      const turn = run.pump.submit({ kind: 'message', text: '講長一點' });
-      await poll(() =>
-        run.frames.some(
-          (frame) =>
-            frame.method === 'messages' &&
-            (frame.params.data as { event?: unknown }).event === 'content-block-delta',
-        ),
-      );
-      timers.fire(TIMEOUT_MS);
-      await turn;
-      expect(run.root().at(-1)).toMatchObject({ type: 'turn/end', data: TIMED_OUT_END });
-      const kept = run
-        .root()
-        .find((event) => event.type === 'assistant/message' && event.data.interrupted === true);
-      const text = (kept?.data as { message: { data: { content: unknown } } } | undefined)?.message
-        .data.content;
-      expect(typeof text).toBe('string');
-      expect((text as string).length).toBeGreaterThan(0);
-      expect((text as string).length).toBeLessThan(full.length);
-      expect(full.startsWith(text as string)).toBe(true);
-      expect(typesOf(run.root())).not.toContain('turn/failed');
-    } finally {
-      await run.close();
-    }
+    const run = track(
+      await assemble([{ content: full, tokenDelayMs: 10 }], {
+        timeoutMs: TIMEOUT_MS,
+        graceMs: GRACE_MS,
+        timers,
+      }),
+    );
+    const turn = run.pump.submit({ kind: 'message', text: '講長一點' });
+    await poll(() =>
+      run.frames.some(
+        (frame) =>
+          frame.method === 'messages' &&
+          (frame.params.data as { event?: unknown }).event === 'content-block-delta',
+      ),
+    );
+    timers.fire(TIMEOUT_MS);
+    await turn;
+    expect(run.root().at(-1)).toMatchObject({ type: 'turn/end', data: TIMED_OUT_END });
+    const kept = run
+      .root()
+      .find((event) => event.type === 'assistant/message' && event.data.interrupted === true);
+    const text = (kept?.data as { message: { data: { content: unknown } } } | undefined)?.message
+      .data.content;
+    expect(typeof text).toBe('string');
+    expect((text as string).length).toBeGreaterThan(0);
+    expect((text as string).length).toBeLessThan(full.length);
+    expect(full.startsWith(text as string)).toBe(true);
+    expect(typesOf(run.root())).not.toContain('turn/failed');
   });
 
   it('驗收 4 正在跑的工具：等它落定才收尾，結果換成 ABORTED，之後不再叫模型', async () => {
     const timers = new ManualTimers();
     const probe: Probe = { started: 0, settled: 0, sleepMs: 500 };
-    const run = await assemble(forever(3), { timeoutMs: TIMEOUT_MS, graceMs: GRACE_MS, timers }, [
-      toolsPlugin(probe),
-    ]);
-    try {
-      const turn = run.pump.submit({ kind: 'message', text: '查' });
-      await poll(() => probe.started === 1);
-      timers.fire(TIMEOUT_MS);
-      await turn;
-      // 沒有丟下它：本體跑完了。
-      expect(probe.settled).toBe(1);
-      expect(resultCodes(run.root())).toEqual([TOOL_ABORTED]);
-      expect(run.model.prompts).toHaveLength(1);
-      expect(run.root().at(-1)).toMatchObject({ type: 'turn/end', data: TIMED_OUT_END });
-      // 收尾之後兩顆計時器都清掉了（寬限那一顆還沒到點，在 finally 清）。
-      expect(timers.delays()).toEqual([]);
-    } finally {
-      await run.close();
-    }
+    const run = track(
+      await assemble(forever(3), { timeoutMs: TIMEOUT_MS, graceMs: GRACE_MS, timers }, [
+        toolsPlugin(probe),
+      ]),
+    );
+    const turn = run.pump.submit({ kind: 'message', text: '查' });
+    await poll(() => probe.started === 1);
+    timers.fire(TIMEOUT_MS);
+    await turn;
+    // 沒有丟下它：本體跑完了。
+    expect(probe.settled).toBe(1);
+    expect(resultCodes(run.root())).toEqual([TOOL_ABORTED]);
+    expect(run.model.prompts).toHaveLength(1);
+    expect(run.root().at(-1)).toMatchObject({ type: 'turn/end', data: TIMED_OUT_END });
+    // 收尾之後兩顆計時器都清掉了（寬限那一顆還沒到點，在 finally 清）。
+    expect(timers.delays()).toEqual([]);
   });
 
   it('驗收 7（Q-B2 (a)）：到點之後過了寬限還沒收尾，記一行 warn，帶 thread id 與還沒落定的工具名；不丟下工具', async () => {
@@ -331,67 +327,61 @@ describe('root 那一輪到點（真 pump）', () => {
     const run = await assemble(forever(3), { timeoutMs: TIMEOUT_MS, graceMs: GRACE_MS, timers }, [
       toolsPlugin(probe),
     ]);
-    try {
-      const turn = run.pump.submit({ kind: 'message', text: '查' });
-      await poll(() => probe.started === 1);
-      timers.fire(TIMEOUT_MS);
-      // 到點之後排的是寬限那一顆。
-      expect(timers.delays()).toEqual([GRACE_MS]);
-      timers.fire(GRACE_MS);
-      expect(run.warnings).toHaveLength(1);
-      expect(run.warnings[0]).toContain('clock-root');
-      expect(run.warnings[0]).toContain('slow_lookup');
-      // 只記，不丟下：放行之後照常收尾。
-      expect(probe.settled).toBe(0);
-      release();
-      await turn;
-      expect(probe.settled).toBe(1);
-      expect(run.root().at(-1)).toMatchObject({ type: 'turn/end', data: TIMED_OUT_END });
-    } finally {
-      release();
-      await run.close();
-    }
+    defer(() => run.close());
+    defer(() => void release());
+    const turn = run.pump.submit({ kind: 'message', text: '查' });
+    await poll(() => probe.started === 1);
+    timers.fire(TIMEOUT_MS);
+    // 到點之後排的是寬限那一顆。
+    expect(timers.delays()).toEqual([GRACE_MS]);
+    timers.fire(GRACE_MS);
+    expect(run.warnings).toHaveLength(1);
+    expect(run.warnings[0]).toContain('clock-root');
+    expect(run.warnings[0]).toContain('slow_lookup');
+    // 只記，不丟下：放行之後照常收尾。
+    expect(probe.settled).toBe(0);
+    release();
+    await turn;
+    expect(probe.settled).toBe(1);
+    expect(run.root().at(-1)).toMatchObject({ type: 'turn/end', data: TIMED_OUT_END });
   });
 
   it('驗收 5 計時器有清掉：正常收尾之後一顆都不掛；接著的第二輪掛的是它自己的那一顆', async () => {
     const timers = new ManualTimers();
-    const run = await assemble(
-      [{ content: '第一輪。' }, { content: '第二輪。', tokenDelayMs: 5 }],
-      { timeoutMs: TIMEOUT_MS, graceMs: GRACE_MS, timers },
+    const run = track(
+      await assemble([{ content: '第一輪。' }, { content: '第二輪。', tokenDelayMs: 5 }], {
+        timeoutMs: TIMEOUT_MS,
+        graceMs: GRACE_MS,
+        timers,
+      }),
     );
-    try {
-      await run.pump.submit({ kind: 'message', text: '一' });
-      // 拿掉清計時器的那一行，這裡是 [1000]。
-      expect(timers.delays()).toEqual([]);
-      const second = run.pump.submit({ kind: 'message', text: '二' });
-      await poll(() => run.pump.running);
-      expect(timers.delays()).toEqual([TIMEOUT_MS]);
-      await second;
-      expect(timers.delays()).toEqual([]);
-      expect(ends(run.root())).toEqual([{}, {}]);
-    } finally {
-      await run.close();
-    }
+    await run.pump.submit({ kind: 'message', text: '一' });
+    // 拿掉清計時器的那一行，這裡是 [1000]。
+    expect(timers.delays()).toEqual([]);
+    const second = run.pump.submit({ kind: 'message', text: '二' });
+    await poll(() => run.pump.running);
+    expect(timers.delays()).toEqual([TIMEOUT_MS]);
+    await second;
+    expect(timers.delays()).toEqual([]);
+    expect(ends(run.root())).toEqual([{}, {}]);
   });
 
   it('驗收 6 人先按停止：原因是 user；之後那顆時鐘才到點也不改寫（先到的原因算數）', async () => {
     const timers = new ManualTimers();
     const probe: Probe = { started: 0, settled: 0, sleepMs: 100 };
-    const run = await assemble(forever(3), { timeoutMs: TIMEOUT_MS, graceMs: GRACE_MS, timers }, [
-      toolsPlugin(probe),
-    ]);
-    try {
-      const turn = run.pump.submit({ kind: 'message', text: '查' });
-      await poll(() => probe.started === 1);
-      expect(run.pump.cancel()).toBe('run');
-      timers.fire(TIMEOUT_MS);
-      await turn;
-      expect(run.root().at(-1)).toMatchObject({ type: 'turn/end', data: STOPPED_END });
-      await poll(() => stoppedCause(run.frames) !== undefined);
-      expect(stoppedCause(run.frames)).toEqual({ kind: 'user' });
-    } finally {
-      await run.close();
-    }
+    const run = track(
+      await assemble(forever(3), { timeoutMs: TIMEOUT_MS, graceMs: GRACE_MS, timers }, [
+        toolsPlugin(probe),
+      ]),
+    );
+    const turn = run.pump.submit({ kind: 'message', text: '查' });
+    await poll(() => probe.started === 1);
+    expect(run.pump.cancel()).toBe('run');
+    timers.fire(TIMEOUT_MS);
+    await turn;
+    expect(run.root().at(-1)).toMatchObject({ type: 'turn/end', data: STOPPED_END });
+    await poll(() => stoppedCause(run.frames) !== undefined);
+    expect(stoppedCause(run.frames)).toEqual({ kind: 'user' });
   });
 
   /**
@@ -400,21 +390,18 @@ describe('root 那一輪到點（真 pump）', () => {
    */
   it('停止、送出、再停止（那一輪還在等工具落定）：排著的那一句停住；沒給時鐘也一樣', async () => {
     const { run, probe, release } = await heldToolTurn(undefined);
-    try {
-      const first = run.pump.submit({ kind: 'message', text: 'A' });
-      await poll(() => probe.started === 1);
-      expect(run.pump.cancel()).toBe('run');
-      void run.pump.submit({ kind: 'message', text: 'B' });
-      expect(run.pump.cancel()).toBe('run');
-      release();
-      await first;
-      await run.pump.whenIdle();
-      expect(ends(run.root())).toEqual([STOPPED_END]);
-      expect(run.pump.inbox.map((item) => item.text)).toEqual(['B']);
-    } finally {
-      release();
-      await run.close();
-    }
+    defer(() => run.close());
+    defer(() => void release());
+    const first = run.pump.submit({ kind: 'message', text: 'A' });
+    await poll(() => probe.started === 1);
+    expect(run.pump.cancel()).toBe('run');
+    void run.pump.submit({ kind: 'message', text: 'B' });
+    expect(run.pump.cancel()).toBe('run');
+    release();
+    await first;
+    await run.pump.whenIdle();
+    expect(ends(run.root())).toEqual([STOPPED_END]);
+    expect(run.pump.inbox.map((item) => item.text)).toEqual(['B']);
   });
 
   /**
@@ -425,22 +412,19 @@ describe('root 那一輪到點（真 pump）', () => {
     const timers = new ManualTimers();
     const clock = { timeoutMs: TIMEOUT_MS, graceMs: GRACE_MS, timers };
     const { run, probe, release } = await heldToolTurn(clock);
-    try {
-      const first = run.pump.submit({ kind: 'message', text: 'A' });
-      await poll(() => probe.started === 1);
-      expect(run.pump.cancel()).toBe('run');
-      void run.pump.submit({ kind: 'message', text: 'B' });
-      timers.fire(TIMEOUT_MS);
-      release();
-      await first;
-      await poll(() => ends(run.root()).length === 2);
-      await run.pump.whenIdle();
-      expect(ends(run.root())).toEqual([STOPPED_END, {}]);
-      expect(run.pump.inbox).toEqual([]);
-    } finally {
-      release();
-      await run.close();
-    }
+    defer(() => run.close());
+    defer(() => void release());
+    const first = run.pump.submit({ kind: 'message', text: 'A' });
+    await poll(() => probe.started === 1);
+    expect(run.pump.cancel()).toBe('run');
+    void run.pump.submit({ kind: 'message', text: 'B' });
+    timers.fire(TIMEOUT_MS);
+    release();
+    await first;
+    await poll(() => ends(run.root()).length === 2);
+    await run.pump.whenIdle();
+    expect(ends(run.root())).toEqual([STOPPED_END, {}]);
+    expect(run.pump.inbox).toEqual([]);
   });
 
   /**
@@ -470,91 +454,83 @@ describe('root 那一輪到點（真 pump）', () => {
         },
       },
     };
-    const run = await assemble(
-      [{ content: '答完了。' }],
-      { timeoutMs: TIMEOUT_MS, graceMs: GRACE_MS, timers },
-      [fireAfterModel],
+    const run = track(
+      await assemble(
+        [{ content: '答完了。' }],
+        { timeoutMs: TIMEOUT_MS, graceMs: GRACE_MS, timers },
+        [fireAfterModel],
+      ),
     );
-    try {
-      await run.pump.submit({ kind: 'message', text: '問' });
-      expect(typesOf(run.root())).not.toContain('turn/failed');
-      expect(ends(run.root())).toEqual([TIMED_OUT_END]);
-      await poll(() => stoppedCause(run.frames) !== undefined);
-      expect(stoppedCause(run.frames)).toEqual(HOOK);
-    } finally {
-      await run.close();
-    }
+    await run.pump.submit({ kind: 'message', text: '問' });
+    expect(typesOf(run.root())).not.toContain('turn/failed');
+    expect(ends(run.root())).toEqual([TIMED_OUT_END]);
+    await poll(() => stoppedCause(run.frames) !== undefined);
+    expect(stoppedCause(run.frames)).toEqual(HOOK);
   });
 
   it('驗收 9（Q-B3 (a)）：到點之後排著的那一句停住，下一次送出才照 FIFO 跑', async () => {
     const timers = new ManualTimers();
     const probe: Probe = { started: 0, settled: 0, sleepMs: 100 };
-    const run = await assemble(
-      [...forever(1), { content: '第二句收到。' }, { content: '第三句收到。' }],
-      { timeoutMs: TIMEOUT_MS, graceMs: GRACE_MS, timers },
-      [toolsPlugin(probe)],
+    const run = track(
+      await assemble(
+        [...forever(1), { content: '第二句收到。' }, { content: '第三句收到。' }],
+        { timeoutMs: TIMEOUT_MS, graceMs: GRACE_MS, timers },
+        [toolsPlugin(probe)],
+      ),
     );
-    try {
-      const first = run.pump.submit({ kind: 'message', text: '查' });
-      void run.pump.submit({ kind: 'message', text: '第二句' });
-      await poll(() => probe.started === 1);
-      timers.fire(TIMEOUT_MS);
-      await first;
-      await run.pump.whenIdle();
-      expect(ends(run.root())).toEqual([TIMED_OUT_END]);
-      expect(run.pump.running).toBe(false);
-      expect(run.pump.inbox.map((item) => item.text)).toEqual(['第二句']);
+    const first = run.pump.submit({ kind: 'message', text: '查' });
+    void run.pump.submit({ kind: 'message', text: '第二句' });
+    await poll(() => probe.started === 1);
+    timers.fire(TIMEOUT_MS);
+    await first;
+    await run.pump.whenIdle();
+    expect(ends(run.root())).toEqual([TIMED_OUT_END]);
+    expect(run.pump.running).toBe(false);
+    expect(run.pump.inbox.map((item) => item.text)).toEqual(['第二句']);
 
-      await run.pump.submit({ kind: 'message', text: '第三句' });
-      await run.pump.whenIdle();
-      expect(ends(run.root())).toEqual([TIMED_OUT_END, {}, {}]);
-    } finally {
-      await run.close();
-    }
+    await run.pump.submit({ kind: 'message', text: '第三句' });
+    await run.pump.whenIdle();
+    expect(ends(run.root())).toEqual([TIMED_OUT_END, {}, {}]);
   });
 
   it('停在核准點不算時間（真的時間）：停 500 毫秒（大於 300 毫秒的時鐘）再批准，resume 那一輪正常跑完', async () => {
-    const run = await assemble(
-      [{ content: '動手。', toolCalls: [{ name: 'danger', args: {} }] }, { content: '做完了。' }],
-      { timeoutMs: 300 },
-      [toolsPlugin({ started: 0, settled: 0, sleepMs: 0 })],
+    const run = track(
+      await assemble(
+        [{ content: '動手。', toolCalls: [{ name: 'danger', args: {} }] }, { content: '做完了。' }],
+        { timeoutMs: 300 },
+        [toolsPlugin({ started: 0, settled: 0, sleepMs: 0 })],
+      ),
     );
-    try {
-      await run.pump.submit({ kind: 'message', text: '做危險的事' });
-      expect(run.pump.awaitingInput).toBe(true);
-      await sleep(500);
-      expect(run.pump.awaitingInput).toBe(true);
-      const interruptId = run.pump.pendings[0]!.interruptId;
-      await run.pump.submit({
-        kind: 'resume',
-        interruptId,
-        response: { decisions: [{ type: 'approve' }] },
-      });
-      expect(ends(run.root())).toEqual([{}, {}]);
-      expect(typesOf(run.root())).not.toContain('turn/failed');
-    } finally {
-      await run.close();
-    }
+    await run.pump.submit({ kind: 'message', text: '做危險的事' });
+    expect(run.pump.awaitingInput).toBe(true);
+    await sleep(500);
+    expect(run.pump.awaitingInput).toBe(true);
+    const interruptId = run.pump.pendings[0]!.interruptId;
+    await run.pump.submit({
+      kind: 'resume',
+      interruptId,
+      response: { decisions: [{ type: 'approve' }] },
+    });
+    expect(ends(run.root())).toEqual([{}, {}]);
+    expect(typesOf(run.root())).not.toContain('turn/failed');
   });
 
   /** 停在核准點按停止（收回）：那顆收尾 frame 是 pump 自己合成的，也要帶原因。時鐘在跑，但沒到點。 */
   it('停在核准點按停止（收回）：合成的收尾 frame 帶原因 user', async () => {
-    const run = await assemble(
-      [{ content: '動手。', toolCalls: [{ name: 'danger', args: {} }] }, { content: '多的。' }],
-      { timeoutMs: TIMEOUT_MS, graceMs: GRACE_MS, timers: new ManualTimers() },
-      [toolsPlugin({ started: 0, settled: 0, sleepMs: 0 })],
+    const run = track(
+      await assemble(
+        [{ content: '動手。', toolCalls: [{ name: 'danger', args: {} }] }, { content: '多的。' }],
+        { timeoutMs: TIMEOUT_MS, graceMs: GRACE_MS, timers: new ManualTimers() },
+        [toolsPlugin({ started: 0, settled: 0, sleepMs: 0 })],
+      ),
     );
-    try {
-      await run.pump.submit({ kind: 'message', text: '做危險的事' });
-      expect(run.pump.awaitingInput).toBe(true);
-      expect(run.pump.cancel()).toBe('withdrawn');
-      await run.pump.whenIdle();
-      expect(ends(run.root()).at(-1)).toEqual(STOPPED_END);
-      await poll(() => stoppedCause(run.frames) !== undefined);
-      expect(stoppedCause(run.frames)).toEqual({ kind: 'user' });
-    } finally {
-      await run.close();
-    }
+    await run.pump.submit({ kind: 'message', text: '做危險的事' });
+    expect(run.pump.awaitingInput).toBe(true);
+    expect(run.pump.cancel()).toBe('withdrawn');
+    await run.pump.whenIdle();
+    expect(ends(run.root()).at(-1)).toEqual(STOPPED_END);
+    await poll(() => stoppedCause(run.frames) !== undefined);
+    expect(stoppedCause(run.frames)).toEqual({ kind: 'user' });
   });
 
   it('驗收 12 帶 hook 原因的日誌續接：新的 pump 從它接著跑，歷史的收尾 frame 帶同一個原因', async () => {
@@ -582,17 +558,14 @@ describe('root 那一輪到點（真 pump）', () => {
     });
     const pump = new ThreadPump(built.agent, 'clock-root', undefined, seed);
     const detach = built.attachSession(pump.sessions);
-    try {
-      const closing = historyFrames(pump.sessionLog.events, DEFAULT_TOOL_TEXT_MAX_BYTES)
-        .filter((frame) => frame.method === 'lifecycle')
-        .map((frame) => frame.params.data as { aborted?: unknown; cause?: unknown });
-      expect(closing).toContainEqual(expect.objectContaining({ aborted: true, cause: HOOK }));
-      await pump.submit({ kind: 'message', text: '還在嗎' });
-      expect(ends(pump.sessionLog.events)).toEqual([TIMED_OUT_END, {}]);
-    } finally {
-      detach();
-      await built.dispose();
-    }
+    defer(() => built.dispose());
+    defer(() => void detach());
+    const closing = historyFrames(pump.sessionLog.events, DEFAULT_TOOL_TEXT_MAX_BYTES)
+      .filter((frame) => frame.method === 'lifecycle')
+      .map((frame) => frame.params.data as { aborted?: unknown; cause?: unknown });
+    expect(closing).toContainEqual(expect.objectContaining({ aborted: true, cause: HOOK }));
+    await pump.submit({ kind: 'message', text: '還在嗎' });
+    expect(ends(pump.sessionLog.events)).toEqual([TIMED_OUT_END, {}]);
   });
 });
 
@@ -804,24 +777,21 @@ describe('目標（驗收 8）', () => {
     );
     late.log = pump.sessionLog;
     const detachSession = attachSession(pump.sessions);
-    try {
-      const service = goals.serviceFor(pump.sessionLog);
-      service?.create({ objective: '把 CI 修綠', maxGoalRounds: 5 });
-      await poll(() => pump.running);
-      timers.fire(TIMEOUT_MS);
-      for (let round = 0; round < 20; round += 1) {
-        await pump.whenIdle();
-        await new Promise((resolve) => setImmediate(resolve));
-        if (!pump.running && !pump.goalRoundInFlight) break;
-      }
-      await sleep(100);
-      expect(ends(pump.sessionLog.events)).toEqual([TIMED_OUT_END]);
-      expect(model.prompts).toHaveLength(1);
-      expect(service?.get()).toMatchObject({ phase: 'active', activation: 'disarmed' });
-    } finally {
-      detachSession();
-      await dispose();
+    defer(dispose);
+    defer(() => void detachSession());
+    const service = goals.serviceFor(pump.sessionLog);
+    service?.create({ objective: '把 CI 修綠', maxGoalRounds: 5 });
+    await poll(() => pump.running);
+    timers.fire(TIMEOUT_MS);
+    for (let round = 0; round < 20; round += 1) {
+      await pump.whenIdle();
+      await new Promise((resolve) => setImmediate(resolve));
+      if (!pump.running && !pump.goalRoundInFlight) break;
     }
+    await sleep(100);
+    expect(ends(pump.sessionLog.events)).toEqual([TIMED_OUT_END]);
+    expect(model.prompts).toHaveLength(1);
+    expect(service?.get()).toMatchObject({ phase: 'active', activation: 'disarmed' });
   });
 });
 
@@ -859,34 +829,32 @@ describe('背景子代理（Q-B4 (a)）', () => {
     });
     const settlements: BackgroundSettlement[] = [];
     const sessions = new SessionRegistry('root-clock');
-    const host = new BackgroundSubagentHost({
-      sessions,
-      compile: () => agent,
-      onSettled: (settlement) => void settlements.push(settlement),
-      turnClock: { timeoutMs: TIMEOUT_MS, graceMs: GRACE_MS, timers },
-    });
-    try {
-      const first = host.start({ subagent: 'worker', text: 'A1' });
-      const queued = host.submit({ runId: first.runId, subagent: 'worker', text: 'A2' });
-      await enteredOnce;
-      timers.fire(TIMEOUT_MS);
-      expect(await first.outcome).toEqual({ ok: true });
-      await sleep(30);
-      const log = sessions.get({ kind: 'subagent', runId: first.runId })!;
-      expect(ends(log.events)).toEqual([TIMED_OUT_END]);
-      // 還有排著的輪次，所以還沒結算（同 `interrupt`）。
-      expect(settlements).toEqual([]);
-      // 排著的 A2 沒有被丟，也沒有開跑；收尾之後一顆計時器都不掛。
-      expect(order).toEqual(['A1']);
-      expect(timers.delays()).toEqual([]);
-      const resumed = host.submit({ runId: first.runId, subagent: 'worker', text: 'A3' });
-      expect(await queued).toEqual({ ok: true });
-      expect(await resumed).toEqual({ ok: true });
-      expect(order).toEqual(['A1', 'A2', 'A3']);
-      expect(ends(log.events)).toEqual([TIMED_OUT_END, {}, {}]);
-    } finally {
-      await host.close();
-    }
+    const host = track(
+      new BackgroundSubagentHost({
+        sessions,
+        compile: () => agent,
+        onSettled: (settlement) => void settlements.push(settlement),
+        turnClock: { timeoutMs: TIMEOUT_MS, graceMs: GRACE_MS, timers },
+      }),
+    );
+    const first = host.start({ subagent: 'worker', text: 'A1' });
+    const queued = host.submit({ runId: first.runId, subagent: 'worker', text: 'A2' });
+    await enteredOnce;
+    timers.fire(TIMEOUT_MS);
+    expect(await first.outcome).toEqual({ ok: true });
+    await sleep(30);
+    const log = sessions.get({ kind: 'subagent', runId: first.runId })!;
+    expect(ends(log.events)).toEqual([TIMED_OUT_END]);
+    // 還有排著的輪次，所以還沒結算（同 `interrupt`）。
+    expect(settlements).toEqual([]);
+    // 排著的 A2 沒有被丟，也沒有開跑；收尾之後一顆計時器都不掛。
+    expect(order).toEqual(['A1']);
+    expect(timers.delays()).toEqual([]);
+    const resumed = host.submit({ runId: first.runId, subagent: 'worker', text: 'A3' });
+    expect(await queued).toEqual({ ok: true });
+    expect(await resumed).toEqual({ ok: true });
+    expect(order).toEqual(['A1', 'A2', 'A3']);
+    expect(ends(log.events)).toEqual([TIMED_OUT_END, {}, {}]);
   });
 
   it('沒有排著的：到點之後結算，原因是 aborted', async () => {
@@ -898,22 +866,20 @@ describe('背景子代理（Q-B4 (a)）', () => {
       await waitAbort(signal);
     });
     const settlements: BackgroundSettlement[] = [];
-    const host = new BackgroundSubagentHost({
-      sessions: new SessionRegistry('root-clock'),
-      compile: () => agent,
-      onSettled: (settlement) => void settlements.push(settlement),
-      turnClock: { timeoutMs: TIMEOUT_MS, graceMs: GRACE_MS, timers },
-    });
-    try {
-      const run = host.start({ subagent: 'worker', text: '慢' });
-      await enteredOnce;
-      timers.fire(TIMEOUT_MS);
-      await run.outcome;
-      expect(settlements.map((settlement) => settlement.reason)).toEqual(['aborted']);
-      expect(settlements[0]?.cause).toEqual({ kind: 'hook', reason: 'turn-timeout' });
-    } finally {
-      await host.close();
-    }
+    const host = track(
+      new BackgroundSubagentHost({
+        sessions: new SessionRegistry('root-clock'),
+        compile: () => agent,
+        onSettled: (settlement) => void settlements.push(settlement),
+        turnClock: { timeoutMs: TIMEOUT_MS, graceMs: GRACE_MS, timers },
+      }),
+    );
+    const run = host.start({ subagent: 'worker', text: '慢' });
+    await enteredOnce;
+    timers.fire(TIMEOUT_MS);
+    await run.outcome;
+    expect(settlements.map((settlement) => settlement.reason)).toEqual(['aborted']);
+    expect(settlements[0]?.cause).toEqual({ kind: 'hook', reason: 'turn-timeout' });
   });
 
   it('對照：父代理那一側先中斷，原因照舊是 parent；之後時鐘才到點也不改寫', async () => {
@@ -925,24 +891,20 @@ describe('背景子代理（Q-B4 (a)）', () => {
       await waitAbort(signal);
     });
     const sessions = new SessionRegistry('root-clock');
-    const host = new BackgroundSubagentHost({
-      sessions,
-      compile: () => agent,
-      turnClock: { timeoutMs: TIMEOUT_MS, graceMs: GRACE_MS, timers },
-    });
-    try {
-      const run = host.start({ subagent: 'worker', text: '慢' });
-      await enteredOnce;
-      expect(host.interrupt(run.runId)).toBe(true);
-      timers.fire(TIMEOUT_MS);
-      await run.outcome;
-      const log = sessions.get({ kind: 'subagent', runId: run.runId })!;
-      expect(ends(log.events)).toEqual([
-        { reason: { kind: 'aborted', cause: { kind: 'parent' } } },
-      ]);
-    } finally {
-      await host.close();
-    }
+    const host = track(
+      new BackgroundSubagentHost({
+        sessions,
+        compile: () => agent,
+        turnClock: { timeoutMs: TIMEOUT_MS, graceMs: GRACE_MS, timers },
+      }),
+    );
+    const run = host.start({ subagent: 'worker', text: '慢' });
+    await enteredOnce;
+    expect(host.interrupt(run.runId)).toBe(true);
+    timers.fire(TIMEOUT_MS);
+    await run.outcome;
+    const log = sessions.get({ kind: 'subagent', runId: run.runId })!;
+    expect(ends(log.events)).toEqual([{ reason: { kind: 'aborted', cause: { kind: 'parent' } } }]);
   });
 
   /** 同 root 那一條，背景那一輪：到點之後過了寬限還沒收尾，記一行 warn，帶 run id；不丟下那一輪。 */
@@ -965,23 +927,20 @@ describe('背景子代理（Q-B4 (a)）', () => {
       warn: (message) => warnings.push(message),
       turnClock: { timeoutMs: TIMEOUT_MS, graceMs: GRACE_MS, timers },
     });
-    try {
-      const run = host.start({ subagent: 'worker', text: '慢' });
-      await enteredOnce;
-      timers.fire(TIMEOUT_MS);
-      expect(timers.delays()).toEqual([GRACE_MS]);
-      timers.fire(GRACE_MS);
-      expect(warnings).toHaveLength(1);
-      expect(warnings[0]).toContain(run.runId);
-      expect(warnings[0]).toContain('到點中止之後還沒收尾');
-      release();
-      await run.outcome;
-      const log = sessions.get({ kind: 'subagent', runId: run.runId })!;
-      expect(ends(log.events)).toEqual([TIMED_OUT_END]);
-    } finally {
-      release();
-      await host.close();
-    }
+    defer(() => host.close());
+    defer(() => void release());
+    const run = host.start({ subagent: 'worker', text: '慢' });
+    await enteredOnce;
+    timers.fire(TIMEOUT_MS);
+    expect(timers.delays()).toEqual([GRACE_MS]);
+    timers.fire(GRACE_MS);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain(run.runId);
+    expect(warnings[0]).toContain('到點中止之後還沒收尾');
+    release();
+    await run.outcome;
+    const log = sessions.get({ kind: 'subagent', runId: run.runId })!;
+    expect(ends(log.events)).toEqual([TIMED_OUT_END]);
   });
 
   /** 拿掉 `BackgroundDelegation.attach` 交 `turnClock` 的那一格，這一條要紅：背景那一輪沒有計時器可以到點。 */
@@ -1022,21 +981,17 @@ describe('背景子代理（Q-B4 (a)）', () => {
     const detach = built.attachSession(sessions, {
       turnClock: { timeoutMs: TIMEOUT_MS, graceMs: GRACE_MS, timers },
     });
-    try {
-      await built.agent.invoke(
-        { messages: [new HumanMessage('派一個')] },
-        { configurable: { thread_id: 'root-attach' } },
-      );
-      const childLog = () =>
-        sessions.list().find((entry) => entry.address.kind === 'subagent')?.log;
-      await poll(() => childLog() !== undefined && timers.delays().includes(TIMEOUT_MS));
-      timers.fire(TIMEOUT_MS);
-      await poll(() => ends(childLog()!.events).length === 1);
-      expect(ends(childLog()!.events)).toEqual([TIMED_OUT_END]);
-    } finally {
-      await detach();
-      await built.dispose();
-    }
+    defer(() => built.dispose());
+    defer(detach);
+    await built.agent.invoke(
+      { messages: [new HumanMessage('派一個')] },
+      { configurable: { thread_id: 'root-attach' } },
+    );
+    const childLog = () => sessions.list().find((entry) => entry.address.kind === 'subagent')?.log;
+    await poll(() => childLog() !== undefined && timers.delays().includes(TIMEOUT_MS));
+    timers.fire(TIMEOUT_MS);
+    await poll(() => ends(childLog()!.events).length === 1);
+    expect(ends(childLog()!.events)).toEqual([TIMED_OUT_END]);
   });
 });
 
@@ -1053,27 +1008,25 @@ describe('wire 與 serve 的接線', () => {
       checkpointer: new MemorySaver(),
       plugins: [],
     });
-    const handler = createWireHandler({
-      auth: TEST_BROWSER_AUTH,
-      turnClock: clock,
-      createAgent: async () => ({
-        agent: built.agent,
-        attachSessions,
-        commands: emptyCommandPoint(),
-        dispose: () => built.dispose(),
+    const handler = track(
+      createWireHandler({
+        auth: TEST_BROWSER_AUTH,
+        turnClock: clock,
+        createAgent: async () => ({
+          agent: built.agent,
+          attachSessions,
+          commands: emptyCommandPoint(),
+          dispose: () => built.dispose(),
+        }),
       }),
+    );
+    const client = createWireClient({
+      baseUrl: 'http://clock.test',
+      fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
     });
-    try {
-      const client = createWireClient({
-        baseUrl: 'http://clock.test',
-        fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-      });
-      await client.slashList('clock-thread');
-      expect(ports).toHaveLength(1);
-      expect((ports[0] as { turnClock?: unknown }).turnClock).toBe(clock);
-    } finally {
-      await handler.close();
-    }
+    await client.slashList('clock-thread');
+    expect(ports).toHaveLength(1);
+    expect((ports[0] as { turnClock?: unknown }).turnClock).toBe(clock);
   });
 });
 

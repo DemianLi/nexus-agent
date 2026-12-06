@@ -1,7 +1,7 @@
 /**
- * 嵌入版 `<nexus-chat>` 的真瀏覽器 e2e（#2366）：Vue 測試頁（`embed-demo/`）放上元件，元件由 serve 供應（`dist/embed.js`），
+ * 嵌入版 `<nexus-chat>` 的真瀏覽器 e2e：Vue 測試頁（`embed-demo/`）放上元件，元件由 serve 供應（`dist/embed.js`），
  * 模型換成腳本（`serve.ts`）。一般回覆、核准、反問、新對話四個情境，外加情境標籤、樣式不外洩、焦點在 shadow root 裡，以及跟宿主頁的 3D 模型同時操作。
- * 元件打 `/embed` 底下的路徑、送出時附上選取，獨立頁面開的對話在元件裡打不開（#2382）。
+ * 元件打 `/embed` 底下的路徑、送出時附上選取，獨立頁面開的對話在元件裡打不開。
  *
  * 測試頁不進 `dist`：`beforeAll` 建到暫存目錄，開在 serve 同一個來源上（`gotoDemo`），跟宿主頁經同源反向代理
  * 接上 serve 的部署一樣同源（地圖 #2365 第 5 點）。經 `gotoDemo` 開的頁面，收尾時核對下行走了 mux、沒有退回 SSE。
@@ -97,7 +97,7 @@ const downstreams = new Map<Page, Downstream>();
  * 只有測試頁的資源經 `page.route` 供應。init script 每次載入 `/livez` 都寫，重新整理之後照樣是測試頁。
  *
  * 文件不能用 `page.route` 交：那份文件連 loopback 的 WebSocket 會被 Chrome 的 Local Network Access 檢查擋下
- * （`ERR_BLOCKED_BY_LOCAL_NETWORK_ACCESS_CHECKS`），下行全退回 SSE（#2481）。
+ * （`ERR_BLOCKED_BY_LOCAL_NETWORK_ACCESS_CHECKS`），下行全退回 SSE。
  */
 async function gotoDemo(page: Page, origin: string): Promise<void> {
   await page.route(`${origin}/vue-demo/assets/**`, async (route) => {
@@ -778,7 +778,7 @@ describe('Vue 頁面裡的 <nexus-chat>', () => {
     try {
       await expect.poll(() => row.count(), { timeout: 30_000 }).toBe(1);
     } catch (error) {
-      // 偶發紅的證據（#3022）。
+      // 偶發紅的證據。
       await reportListingFailure(page, origin, listings, serve!);
       throw error;
     }
@@ -1182,7 +1182,7 @@ describe('宿主頁工具（#2374）', () => {
   });
 });
 
-/** 先講一句拿到回覆，再講一句停在核准點：核准卡比輸入框高，第一則回覆被往上推、捲出捲動區頂端（#2407）。 */
+/** 先講一句拿到回覆，再講一句停在核准點：核准卡比輸入框高，第一則回覆被往上推、捲出捲動區頂端。 */
 const APPROVAL_AFTER_REPLY: readonly ScriptTurn[] = [
   { content: '收到，這是 serve 經代理回的腳本回覆。' },
   {

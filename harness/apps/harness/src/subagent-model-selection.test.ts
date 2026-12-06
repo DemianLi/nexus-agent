@@ -22,6 +22,7 @@ import {
 } from '@nexus/wire';
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { useCleanup } from './fixtures.js';
 import { createNexusAgent } from './agent-factory.js';
 import { historyPage } from './conversation-history.js';
 import { LIST_SUBAGENT_MODELS_TOOL_NAME } from './background-delegation.js';
@@ -377,6 +378,7 @@ describe('createLiveModel 的 thinkingOff', () => {
 describe('產品路徑：subagent 工具帶 model／reasoning_effort', () => {
   let dir: string;
   const { tempDir } = useTempDirs();
+  const { track } = useCleanup();
   beforeEach(() => {
     dir = tempDir('nexus-model-select-');
   });
@@ -447,45 +449,41 @@ describe('產品路徑：subagent 工具帶 model／reasoning_effort', () => {
   it('授權的模型：背景那一輪打到 modelFor 回的那顆，root 的那顆只收尾；模型面多出兩格與 list_subagent_models', async () => {
     const cheap = new ScriptedChatModel({ turns: [{ content: '便宜做完' }] });
     const asked: ModelChoice[] = [];
-    const run = await assemble({
-      rootTurns: [delegate({ model: 'cheap' }), { content: '根收尾' }],
-      selection: config(['strong', 'cheap']),
-      modelFor: (choice) => {
-        asked.push(choice);
-        return cheap;
-      },
-    });
-    try {
-      const result = await run.say();
-      expect(result.messages.at(-1)?.text).toBe('根收尾');
-      expect(toolTexts(result.messages)[0]).toMatch(/bg-[0-9a-f]{12}/);
-      await until(() => cheap.prompts.length === 1);
-      expect(asked).toEqual([{ model: 'cheap' }]);
-      expect(run.rootModel.boundToolNames).toContain(LIST_SUBAGENT_MODELS_TOOL_NAME);
-      expect(run.subagentLogs()).toHaveLength(1);
-    } finally {
-      await run.close();
-    }
+    const run = track(
+      await assemble({
+        rootTurns: [delegate({ model: 'cheap' }), { content: '根收尾' }],
+        selection: config(['strong', 'cheap']),
+        modelFor: (choice) => {
+          asked.push(choice);
+          return cheap;
+        },
+      }),
+    );
+    const result = await run.say();
+    expect(result.messages.at(-1)?.text).toBe('根收尾');
+    expect(toolTexts(result.messages)[0]).toMatch(/bg-[0-9a-f]{12}/);
+    await until(() => cheap.prompts.length === 1);
+    expect(asked).toEqual([{ model: 'cheap' }]);
+    expect(run.rootModel.boundToolNames).toContain(LIST_SUBAGENT_MODELS_TOOL_NAME);
+    expect(run.subagentLogs()).toHaveLength(1);
   });
 
   it('只給 reasoning_effort：有效路由是 root 那顆，modelFor 收到 {root, off}', async () => {
     const alt = new ScriptedChatModel({ turns: [{ content: '好' }] });
     const asked: ModelChoice[] = [];
-    const run = await assemble({
-      rootTurns: [delegate({ reasoning_effort: 'off' }), { content: '根收尾' }],
-      selection: config(['strong', 'cheap']),
-      modelFor: (choice) => {
-        asked.push(choice);
-        return alt;
-      },
-    });
-    try {
-      await run.say();
-      await until(() => alt.prompts.length === 1);
-      expect(asked).toEqual([{ model: 'strong', effort: 'off' }]);
-    } finally {
-      await run.close();
-    }
+    const run = track(
+      await assemble({
+        rootTurns: [delegate({ reasoning_effort: 'off' }), { content: '根收尾' }],
+        selection: config(['strong', 'cheap']),
+        modelFor: (choice) => {
+          asked.push(choice);
+          return alt;
+        },
+      }),
+    );
+    await run.say();
+    await until(() => alt.prompts.length === 1);
+    expect(asked).toEqual([{ model: 'strong', effort: 'off' }]);
   });
 
   /** 派出那顆 `subagent` 呼叫的結果 `meta`：先從 root 日誌讀（落盤的那份），再看歷史重播折出來的畫面是不是同一份。 */
@@ -505,25 +503,23 @@ describe('產品路徑：subagent 工具帶 model／reasoning_effort', () => {
   };
 
   it('委派卡的 meta 帶被指定的模型與推理等級（#889）：日誌上有，歷史重播折出來是同一份', async () => {
-    const run = await assemble({
-      rootTurns: [delegate({ model: 'cheap', reasoning_effort: 'off' }), { content: '根收尾' }],
-      selection: config(['strong', 'cheap']),
-      modelFor: () => new ScriptedChatModel({ turns: [{ content: '好' }] }),
+    const run = track(
+      await assemble({
+        rootTurns: [delegate({ model: 'cheap', reasoning_effort: 'off' }), { content: '根收尾' }],
+        selection: config(['strong', 'cheap']),
+        modelFor: () => new ScriptedChatModel({ turns: [{ content: '好' }] }),
+      }),
+    );
+    await run.say();
+    const { logged, replayed } = delegationMeta(run);
+    expect(logged).toMatchObject({
+      kind: 'background-subagent',
+      subagentType: 'worker',
+      model: 'cheap',
+      reasoningEffort: 'off',
     });
-    try {
-      await run.say();
-      const { logged, replayed } = delegationMeta(run);
-      expect(logged).toMatchObject({
-        kind: 'background-subagent',
-        subagentType: 'worker',
-        model: 'cheap',
-        reasoningEffort: 'off',
-      });
-      expect(replayed).toEqual(logged);
-      expect(isBackgroundSubagentMeta(replayed)).toBe(true);
-    } finally {
-      await run.close();
-    }
+    expect(replayed).toEqual(logged);
+    expect(isBackgroundSubagentMeta(replayed)).toBe(true);
   });
 
   it('只給 reasoning_effort：meta 的 model 是主對話那一顆；只給 model：沒有 reasoningEffort', async () => {
@@ -541,19 +537,17 @@ describe('產品路徑：subagent 工具帶 model／reasoning_effort', () => {
     } finally {
       await effortOnly.close();
     }
-    const modelOnly = await assemble({
-      rootTurns: [delegate({ model: 'cheap' }), { content: '根收尾' }],
-      selection: config(['strong', 'cheap']),
-      modelFor: () => new ScriptedChatModel({ turns: [{ content: '好' }] }),
-    });
-    try {
-      await modelOnly.say();
-      const { logged } = delegationMeta(modelOnly);
-      expect(logged).toMatchObject({ model: 'cheap' });
-      expect(logged).not.toHaveProperty('reasoningEffort');
-    } finally {
-      await modelOnly.close();
-    }
+    const modelOnly = track(
+      await assemble({
+        rootTurns: [delegate({ model: 'cheap' }), { content: '根收尾' }],
+        selection: config(['strong', 'cheap']),
+        modelFor: () => new ScriptedChatModel({ turns: [{ content: '好' }] }),
+      }),
+    );
+    await modelOnly.say();
+    const { logged } = delegationMeta(modelOnly);
+    expect(logged).toMatchObject({ model: 'cheap' });
+    expect(logged).not.toHaveProperty('reasoningEffort');
   });
 
   it('什麼都沒指定（有政策與沒政策兩種）：meta 逐欄同今天，沒有 model、reasoningEffort', async () => {
@@ -579,100 +573,90 @@ describe('產品路徑：subagent 工具帶 model／reasoning_effort', () => {
 
   it('不在授權清單：工具結果講原因並列可選的，沒有派出任何子代理，modelFor 沒被叫', async () => {
     let called = 0;
-    const run = await assemble({
-      rootTurns: [delegate({ model: 'secret' }), { content: '根收尾' }],
-      selection: config(['strong', 'cheap']),
-      modelFor: () => {
-        called += 1;
-        return new ScriptedChatModel({ turns: [] });
-      },
-    });
-    try {
-      const result = await run.say();
-      expect(toolTexts(result.messages)[0]).toMatch(/"secret".*不在.*授權.*"strong".*"cheap"/);
-      expect(run.subagentLogs()).toHaveLength(0);
-      expect(called).toBe(0);
-    } finally {
-      await run.close();
-    }
+    const run = track(
+      await assemble({
+        rootTurns: [delegate({ model: 'secret' }), { content: '根收尾' }],
+        selection: config(['strong', 'cheap']),
+        modelFor: () => {
+          called += 1;
+          return new ScriptedChatModel({ turns: [] });
+        },
+      }),
+    );
+    const result = await run.say();
+    expect(toolTexts(result.messages)[0]).toMatch(/"secret".*不在.*授權.*"strong".*"cheap"/);
+    expect(run.subagentLogs()).toHaveLength(0);
+    expect(called).toBe(0);
   });
 
   it('前景（run_in_background: false）帶 model：拒絕，說明只有背景委派能指定', async () => {
-    const run = await assemble({
-      rootTurns: [
-        delegate({ model: 'cheap', run_in_background: false }),
-        delegate({ reasoning_effort: 'off', run_in_background: false }),
-        { content: '根收尾' },
-      ],
-      selection: config(['strong', 'cheap']),
-      modelFor: () => new ScriptedChatModel({ turns: [] }),
-    });
-    try {
-      const texts = toolTexts((await run.say()).messages);
-      expect(texts).toHaveLength(2);
-      for (const text of texts) expect(text).toContain('只有背景委派能指定');
-      expect(run.subagentLogs()).toHaveLength(0);
-    } finally {
-      await run.close();
-    }
+    const run = track(
+      await assemble({
+        rootTurns: [
+          delegate({ model: 'cheap', run_in_background: false }),
+          delegate({ reasoning_effort: 'off', run_in_background: false }),
+          { content: '根收尾' },
+        ],
+        selection: config(['strong', 'cheap']),
+        modelFor: () => new ScriptedChatModel({ turns: [] }),
+      }),
+    );
+    const texts = toolTexts((await run.say()).messages);
+    expect(texts).toHaveLength(2);
+    for (const text of texts) expect(text).toContain('只有背景委派能指定');
+    expect(run.subagentLogs()).toHaveLength(0);
   });
 
   it('modelFor 建不出來：變成工具結果，不是整輪失敗', async () => {
-    const run = await assemble({
-      rootTurns: [delegate({ model: 'cheap' }), { content: '根收尾' }],
-      selection: config(['strong', 'cheap']),
-      modelFor: () => {
-        throw new Error('端點連不上');
-      },
-    });
-    try {
-      const result = await run.say();
-      expect(result.messages.at(-1)?.text).toBe('根收尾');
-      expect(toolTexts(result.messages)[0]).toContain('端點連不上');
-      expect(run.subagentLogs()).toHaveLength(0);
-    } finally {
-      await run.close();
-    }
+    const run = track(
+      await assemble({
+        rootTurns: [delegate({ model: 'cheap' }), { content: '根收尾' }],
+        selection: config(['strong', 'cheap']),
+        modelFor: () => {
+          throw new Error('端點連不上');
+        },
+      }),
+    );
+    const result = await run.say();
+    expect(result.messages.at(-1)?.text).toBe('根收尾');
+    expect(toolTexts(result.messages)[0]).toContain('端點連不上');
+    expect(run.subagentLogs()).toHaveLength(0);
   });
 
   it('沒政策：沒有 list_subagent_models；模型硬帶 model／reasoning_effort 也拒絕，不靜靜忽略', async () => {
-    const run = await assemble({
-      rootTurns: [
-        delegate({ model: 'cheap' }),
-        delegate({ reasoning_effort: 'off' }),
-        { content: '根收尾' },
-      ],
-      selection: undefined,
-    });
-    try {
-      const texts = toolTexts((await run.say()).messages);
-      expect(texts).toHaveLength(2);
-      for (const text of texts) expect(text).toContain('沒有開子代理選模型');
-      expect(run.rootModel.boundToolNames).not.toContain(LIST_SUBAGENT_MODELS_TOOL_NAME);
-      expect(run.subagentLogs()).toHaveLength(0);
-    } finally {
-      await run.close();
-    }
+    const run = track(
+      await assemble({
+        rootTurns: [
+          delegate({ model: 'cheap' }),
+          delegate({ reasoning_effort: 'off' }),
+          { content: '根收尾' },
+        ],
+        selection: undefined,
+      }),
+    );
+    const texts = toolTexts((await run.say()).messages);
+    expect(texts).toHaveLength(2);
+    for (const text of texts) expect(text).toContain('沒有開子代理選模型');
+    expect(run.rootModel.boundToolNames).not.toContain(LIST_SUBAGENT_MODELS_TOOL_NAME);
+    expect(run.subagentLogs()).toHaveLength(0);
   });
 
   it('list_subagent_models：無參數列清單；帶 model 列推理等級；清單外的是錯誤結果', async () => {
-    const run = await assemble({
-      rootTurns: [
-        call(LIST_SUBAGENT_MODELS_TOOL_NAME, {}),
-        call(LIST_SUBAGENT_MODELS_TOOL_NAME, { model: 'cheap' }),
-        call(LIST_SUBAGENT_MODELS_TOOL_NAME, { model: 'secret' }),
-        { content: '根收尾' },
-      ],
-      selection: config(['strong', 'cheap']),
-    });
-    try {
-      const texts = toolTexts((await run.say()).messages);
-      expect(texts[0]).toBe('strong（主對話目前用的）\ncheap');
-      expect(texts[1]).toBe('cheap\nReasoning efforts:\noff\ndefault');
-      expect(texts[2]).toMatch(/不在.*授權/);
-    } finally {
-      await run.close();
-    }
+    const run = track(
+      await assemble({
+        rootTurns: [
+          call(LIST_SUBAGENT_MODELS_TOOL_NAME, {}),
+          call(LIST_SUBAGENT_MODELS_TOOL_NAME, { model: 'cheap' }),
+          call(LIST_SUBAGENT_MODELS_TOOL_NAME, { model: 'secret' }),
+          { content: '根收尾' },
+        ],
+        selection: config(['strong', 'cheap']),
+      }),
+    );
+    const texts = toolTexts((await run.say()).messages);
+    expect(texts[0]).toBe('strong（主對話目前用的）\ncheap');
+    expect(texts[1]).toBe('cheap\nReasoning efforts:\noff\ndefault');
+    expect(texts[2]).toMatch(/不在.*授權/);
   });
 
   /**
@@ -706,53 +690,49 @@ describe('產品路徑：subagent 工具帶 model／reasoning_effort', () => {
     }
 
     it('沒開選模型：帶 model／reasoning_effort 沒碼，參數不合 INVALID_ARGS；掃描不報 UNKNOWN_TOOL', async () => {
-      const run = await assemble({
-        rootTurns: [
-          delegate({ model: 'cheap' }),
-          delegate({ reasoning_effort: 'off' }),
-          call('subagent', { description: '少了 subagent_type' }),
-          { content: '根收尾' },
-        ],
-        selection: undefined,
-      });
-      try {
-        const scans = await scanned(run, () => run.say());
-        expect(loggedErrors(run.sessions)).toEqual([undefined, undefined, INVALID]);
-        expect(scans.map((scan) => scan.errors)).toEqual([{ [UNCODED_ERROR]: 2, INVALID_ARGS: 1 }]);
-      } finally {
-        await run.close();
-      }
+      const run = track(
+        await assemble({
+          rootTurns: [
+            delegate({ model: 'cheap' }),
+            delegate({ reasoning_effort: 'off' }),
+            call('subagent', { description: '少了 subagent_type' }),
+            { content: '根收尾' },
+          ],
+          selection: undefined,
+        }),
+      );
+      const scans = await scanned(run, () => run.say());
+      expect(loggedErrors(run.sessions)).toEqual([undefined, undefined, INVALID]);
+      expect(scans.map((scan) => scan.errors)).toEqual([{ [UNCODED_ERROR]: 2, INVALID_ARGS: 1 }]);
     });
 
     it('開了選模型：前景帶 reasoning_effort／model、清單外的模型、modelFor 建不出來、清單工具的拒絕都沒碼', async () => {
-      const run = await assemble({
-        rootTurns: [
-          // 前景不能指定 reasoning_effort。
-          delegate({ reasoning_effort: 'off', run_in_background: false }),
-          delegate({ model: 'cheap', run_in_background: false }),
-          delegate({ model: 'secret' }),
-          delegate({ model: 'cheap' }),
-          call(LIST_SUBAGENT_MODELS_TOOL_NAME, { model: 'secret' }),
-          { content: '根收尾' },
-        ],
-        selection: config(['strong', 'cheap']),
-        modelFor: () => {
-          throw new Error('端點連不上');
-        },
-      });
-      try {
-        const scans = await scanned(run, () => run.say());
-        expect(loggedErrors(run.sessions)).toEqual([
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-        ]);
-        expect(scans.map((scan) => scan.errors)).toEqual([{ [UNCODED_ERROR]: 5 }]);
-      } finally {
-        await run.close();
-      }
+      const run = track(
+        await assemble({
+          rootTurns: [
+            // 卡上那一則：前景不能指定 reasoning_effort。
+            delegate({ reasoning_effort: 'off', run_in_background: false }),
+            delegate({ model: 'cheap', run_in_background: false }),
+            delegate({ model: 'secret' }),
+            delegate({ model: 'cheap' }),
+            call(LIST_SUBAGENT_MODELS_TOOL_NAME, { model: 'secret' }),
+            { content: '根收尾' },
+          ],
+          selection: config(['strong', 'cheap']),
+          modelFor: () => {
+            throw new Error('端點連不上');
+          },
+        }),
+      );
+      const scans = await scanned(run, () => run.say());
+      expect(loggedErrors(run.sessions)).toEqual([
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      ]);
+      expect(scans.map((scan) => scan.errors)).toEqual([{ [UNCODED_ERROR]: 5 }]);
     });
   });
 });

@@ -34,7 +34,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createNexusAgent } from './agent-factory.js';
 import { readSessionLogs } from './eval/session-scan.js';
 import { readStoredSubagentSession } from './session-list.js';
-import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
+import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH, useCleanup } from './fixtures.js';
 import { createJsonlSessionStore } from './jsonl-session-store.js';
 import { createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
 import { composeAttachSessions } from './session-attach.js';
@@ -243,6 +243,7 @@ describe('失敗的呼叫：真的 createLiveModel 對假 SSE 端點', () => {
     else process.env[LIVE_API_KEY_ENV] = savedKey;
     await upstream.close({ closeAllConnections: true });
   });
+  const { defer } = useCleanup();
 
   it('斷線的那一次：用量投影的失敗列有 321／45，總計含它，與 token-usage 總帳同數', async () => {
     const built = await createNexusAgent({
@@ -265,28 +266,25 @@ describe('失敗的呼叫：真的 createLiveModel 對假 SSE 端點', () => {
       built.projections.list(),
     );
     const detach = built.attachSession(pump.sessions);
-    try {
-      await pump.submit({ kind: 'message', text: '說點什麼' }).catch(() => undefined);
-      await until(() => pump.sessionLog.events.some((event) => event.type === 'turn/failed'));
-      let state = tokenMeterUnit.init();
-      for (const event of pump.sessionLog.events) state = tokenMeterUnit.apply(state, event);
-      const view = tokenMeterUnit.view(state);
-      expect(view.turns).toHaveLength(1);
-      expect(view.turns[0]).toMatchObject({
-        end: 'failed',
-        steps: 1,
-        failedSteps: 1,
-        unknownSteps: 0,
-        inputTokens: 321,
-        outputTokens: 45,
-        failedInputTokens: 321,
-        failedOutputTokens: 45,
-      });
-      // 對帳：同一份日誌上，既有的總帳也含這一筆。
-      expect(view.session.inputTokens).toBe(321);
-    } finally {
-      detach();
-      await built.dispose();
-    }
+    defer(() => built.dispose());
+    defer(() => void detach());
+    await pump.submit({ kind: 'message', text: '說點什麼' }).catch(() => undefined);
+    await until(() => pump.sessionLog.events.some((event) => event.type === 'turn/failed'));
+    let state = tokenMeterUnit.init();
+    for (const event of pump.sessionLog.events) state = tokenMeterUnit.apply(state, event);
+    const view = tokenMeterUnit.view(state);
+    expect(view.turns).toHaveLength(1);
+    expect(view.turns[0]).toMatchObject({
+      end: 'failed',
+      steps: 1,
+      failedSteps: 1,
+      unknownSteps: 0,
+      inputTokens: 321,
+      outputTokens: 45,
+      failedInputTokens: 321,
+      failedOutputTokens: 45,
+    });
+    // 對帳：同一份日誌上，既有的總帳也含這一筆。
+    expect(view.session.inputTokens).toBe(321);
   }, 30000);
 });

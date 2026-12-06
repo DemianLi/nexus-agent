@@ -1,5 +1,5 @@
 /**
- * 背景子代理「現在在做什麼」上線的形狀（[#867](https://github.com/DemianLi/nexus-agent/issues/867)）。
+ * 背景子代理「現在在做什麼」上線的形狀。
  *
  * 載體是協定的 `custom` 事件，`data.name` 是 {@link SUBAGENT_STATUS}，`payload` 是 {@link SubagentStatusPayload}。
  * **整份取代**（冪等）：後到的 `items` 就是現況，沒出現在裡面的 runId 就是不在了。
@@ -40,7 +40,7 @@ export interface SubagentStatusPayload {
   }[];
 }
 
-// 名字→酬載表（#685）上屬於這個檔的格子，見 `custom-frame.ts`。
+// 名字→酬載表上屬於這個檔的格子，見 `custom-frame.ts`。
 declare module './custom-frame.js' {
   interface CustomFramePayloads {
     [SUBAGENT_STATUS]: SubagentStatusPayload;

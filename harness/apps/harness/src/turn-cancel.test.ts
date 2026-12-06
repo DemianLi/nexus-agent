@@ -31,11 +31,14 @@ import {
   noSessions,
   TEST_BROWSER_AUTH,
   until,
+  useCleanup,
 } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
+
+const { defer, track } = useCleanup();
 
 /** 慢工具跑到哪裡了——「有沒有丟下它」的答案在這裡，不在回傳的措辭上。 */
 interface Probe {
@@ -145,202 +148,191 @@ const isStoppedFrame = (frame: Event) =>
 describe('有一輪在跑', () => {
   it('工具跑到一半按停止：等本體落定，結果換成 ABORTED，這一步之後不再叫模型', async () => {
     const probe: Probe = { started: 0, settled: 0 };
-    const run = await assemble(
-      [
-        { content: '動手寫。', toolCalls: [{ name: 'slow_write', args: {} }] },
-        { content: '第二句收到。' },
-      ],
-      [toolsPlugin(probe)],
+    const run = track(
+      await assemble(
+        [
+          { content: '動手寫。', toolCalls: [{ name: 'slow_write', args: {} }] },
+          { content: '第二句收到。' },
+        ],
+        [toolsPlugin(probe)],
+      ),
     );
-    try {
-      const turn = run.pump.submit({ kind: 'message', text: '寫檔' });
-      await poll(() => probe.started === 1);
-      expect(run.pump.cancel()).toBe('run');
-      // **中止不是失敗**：submit 照常 resolve。
-      await turn;
-      // 本體跑完了——沒有丟下它（交給 LangGraph 的 signal 的話，這裡在錯誤冒出時還是 0）。
-      expect(probe.settled).toBe(1);
+    const turn = run.pump.submit({ kind: 'message', text: '寫檔' });
+    await poll(() => probe.started === 1);
+    expect(run.pump.cancel()).toBe('run');
+    // **中止不是失敗**：submit 照常 resolve。
+    await turn;
+    // 本體跑完了——沒有丟下它（交給 LangGraph 的 signal 的話，這裡在錯誤冒出時還是 0）。
+    expect(probe.settled).toBe(1);
 
-      const events = run.root();
-      expect(resultsOf(events)).toEqual([abortedResult(TOOL_ABORTED)]);
-      expect(events.at(-1)).toMatchObject({ type: 'turn/end', data: ABORTED_END });
-      expect(typesOf(events)).not.toContain('turn/failed');
-      // **被擋下的那次模型呼叫不算一步**：外層那顆排在起訖紀錄器外面才會是一對。
-      // 位置排錯（排進紀錄器裡面）的話，這裡是兩顆 `model/start`。
-      expect(typesOf(events).filter((type) => type === 'model/start')).toHaveLength(1);
-      expect(run.model.prompts).toHaveLength(1);
-      await poll(() => run.frames.some(isStoppedFrame));
+    const events = run.root();
+    expect(resultsOf(events)).toEqual([abortedResult(TOOL_ABORTED)]);
+    expect(events.at(-1)).toMatchObject({ type: 'turn/end', data: ABORTED_END });
+    expect(typesOf(events)).not.toContain('turn/failed');
+    // **被擋下的那次模型呼叫不算一步**：外層那顆排在起訖紀錄器外面才會是一對。
+    // 位置排錯（排進紀錄器裡面）的話，這裡是兩顆 `model/start`。
+    expect(typesOf(events).filter((type) => type === 'model/start')).toHaveLength(1);
+    expect(run.model.prompts).toHaveLength(1);
+    await poll(() => run.frames.some(isStoppedFrame));
 
-      // 下一句照常。
-      await run.pump.submit({ kind: 'message', text: '還在嗎' });
-      const tools = (run.model.prompts.at(-1) ?? []).filter(
-        (message) => message.getType() === 'tool',
-      );
-      expect(tools.map((message) => message.text)).toEqual([TOOL_ABORTED_TEXT]);
-      expect(run.root().at(-1)).toMatchObject({ type: 'turn/end', data: {} });
-    } finally {
-      await run.close();
-    }
+    // 下一句照常。
+    await run.pump.submit({ kind: 'message', text: '還在嗎' });
+    const tools = (run.model.prompts.at(-1) ?? []).filter(
+      (message) => message.getType() === 'tool',
+    );
+    expect(tools.map((message) => message.text)).toEqual([TOOL_ABORTED_TEXT]);
+    expect(run.root().at(-1)).toMatchObject({ type: 'turn/end', data: {} });
   });
 
   it('委派中按停止：子代理也停，它的工具與 root 的 task 都是 ABORTED', async () => {
     const probe: Probe = { started: 0, settled: 0 };
-    const run = await assemble(
-      [
-        {
-          content: '委派。',
-          toolCalls: [{ name: 'task', args: { description: '幹活', subagent_type: 'worker' } }],
-        },
-        { content: '子代理動手。', toolCalls: [{ name: 'slow_write', args: {} }] },
-      ],
-      [toolsPlugin(probe), workerPlugin],
+    const run = track(
+      await assemble(
+        [
+          {
+            content: '委派。',
+            toolCalls: [{ name: 'task', args: { description: '幹活', subagent_type: 'worker' } }],
+          },
+          { content: '子代理動手。', toolCalls: [{ name: 'slow_write', args: {} }] },
+        ],
+        [toolsPlugin(probe), workerPlugin],
+      ),
     );
-    try {
-      const turn = run.pump.submit({ kind: 'message', text: '派出去' });
-      await poll(() => probe.started === 1);
-      run.pump.cancel();
-      await turn;
-      expect(probe.settled).toBe(1);
+    const turn = run.pump.submit({ kind: 'message', text: '派出去' });
+    await poll(() => probe.started === 1);
+    run.pump.cancel();
+    await turn;
+    expect(probe.settled).toBe(1);
 
-      const subagents = run.subagents();
-      expect(subagents).toHaveLength(1);
-      expect(resultsOf(subagents[0] ?? [])).toEqual([abortedResult(TOOL_ABORTED)]);
-      // 開頭那顆 `user/message` 是子代理收到的那句話（出生就記）。
-      // **子代理那一層「正常收尾」不在它的日誌上多記一步**：擋下的那次模型呼叫在起訖紀錄器
-      // 外面就回了，所以只有真的叫過的那一對，前面是那一次的請求快照（格式 55 起），中間夾著回覆。**量測有兩筆**：
-      // 摘要器在停止閘門的外層，它交下去的那份請求被閘門擋下、回了合成的收尾，對它來說是正常回來，
-      // 所以照記——量的是判準看過的那份，數字照樣成立。
-      expect(typesOf(subagents[0] ?? [])).toEqual([
-        'user/message',
-        'request/system',
-        'request/header',
-        'model/start',
-        'assistant/message',
-        'model/end',
-        'context/measure',
-        'tool/call',
-        'tool/result',
-        'context/measure',
-      ]);
-      expect(resultsOf(run.root())).toEqual([abortedResult(TOOL_ABORTED)]);
-      // root 一次、子代理一次，之後兩邊都沒再叫——腳本只寫了兩輪，多叫一次就拋。
-      expect(run.model.prompts).toHaveLength(2);
-      expect(run.root().at(-1)).toMatchObject({ type: 'turn/end', data: ABORTED_END });
-    } finally {
-      await run.close();
-    }
+    const subagents = run.subagents();
+    expect(subagents).toHaveLength(1);
+    expect(resultsOf(subagents[0] ?? [])).toEqual([abortedResult(TOOL_ABORTED)]);
+    // 開頭那顆 `user/message` 是子代理收到的那句話（出生就記，#1159）。
+    // **子代理那一層「正常收尾」不在它的日誌上多記一步**：擋下的那次模型呼叫在起訖紀錄器
+    // 外面就回了，所以只有真的叫過的那一對，前面是那一次的請求快照（#1020，格式 55 起），中間夾著回覆（#305）。**量測有兩筆**（#528）：
+    // 摘要器在停止閘門的外層，它交下去的那份請求被閘門擋下、回了合成的收尾，對它來說是正常回來，
+    // 所以照記——量的是判準看過的那份，數字照樣成立。
+    expect(typesOf(subagents[0] ?? [])).toEqual([
+      'user/message',
+      'request/system',
+      'request/header',
+      'model/start',
+      'assistant/message',
+      'model/end',
+      'context/measure',
+      'tool/call',
+      'tool/result',
+      'context/measure',
+    ]);
+    expect(resultsOf(run.root())).toEqual([abortedResult(TOOL_ABORTED)]);
+    // root 一次、子代理一次，之後兩邊都沒再叫——腳本只寫了兩輪，多叫一次就拋。
+    expect(run.model.prompts).toHaveLength(2);
+    expect(run.root().at(-1)).toMatchObject({ type: 'turn/end', data: ABORTED_END });
   });
 
   it('排在後面的那一句停住：停完不接著跑，下一次送出才照 FIFO 跑（#637 的 Q2，翻過 #265 的 Q6）', async () => {
     const probe: Probe = { started: 0, settled: 0 };
-    const run = await assemble(
-      [
-        { content: '動手寫。', toolCalls: [{ name: 'slow_write', args: {} }] },
-        { content: '第二句收到。' },
-        { content: '第三句收到。' },
-      ],
-      [toolsPlugin(probe)],
+    const run = track(
+      await assemble(
+        [
+          { content: '動手寫。', toolCalls: [{ name: 'slow_write', args: {} }] },
+          { content: '第二句收到。' },
+          { content: '第三句收到。' },
+        ],
+        [toolsPlugin(probe)],
+      ),
     );
-    try {
-      const first = run.pump.submit({ kind: 'message', text: '寫檔' });
-      void run.pump.submit({ kind: 'message', text: '第二句' });
-      await poll(() => probe.started === 1);
-      run.pump.cancel();
-      await first;
-      await run.pump.whenIdle();
-      const ends = () =>
-        run
-          .root()
-          .filter((event) => event.type === 'turn/end')
-          .map((event) => event.data);
-      expect(ends()).toEqual([ABORTED_END]);
-      expect(run.pump.running).toBe(false);
-      expect(run.pump.inbox.map((item) => item.text)).toEqual(['第二句']);
-
-      await run.pump.submit({ kind: 'message', text: '第三句' });
-      await run.pump.whenIdle();
-      expect(ends()).toEqual([ABORTED_END, {}, {}]);
-      const texts = run
+    const first = run.pump.submit({ kind: 'message', text: '寫檔' });
+    void run.pump.submit({ kind: 'message', text: '第二句' });
+    await poll(() => probe.started === 1);
+    run.pump.cancel();
+    await first;
+    await run.pump.whenIdle();
+    const ends = () =>
+      run
         .root()
-        .flatMap((event) =>
-          event.type === 'turn/start' && event.data.kind === 'message' ? [event.data.text] : [],
-        );
-      expect(texts).toEqual(['寫檔', '第二句', '第三句']);
-    } finally {
-      await run.close();
-    }
+        .filter((event) => event.type === 'turn/end')
+        .map((event) => event.data);
+    expect(ends()).toEqual([ABORTED_END]);
+    expect(run.pump.running).toBe(false);
+    expect(run.pump.inbox.map((item) => item.text)).toEqual(['第二句']);
+
+    await run.pump.submit({ kind: 'message', text: '第三句' });
+    await run.pump.whenIdle();
+    expect(ends()).toEqual([ABORTED_END, {}, {}]);
+    const texts = run
+      .root()
+      .flatMap((event) =>
+        event.type === 'turn/start' && event.data.kind === 'message' ? [event.data.text] : [],
+      );
+    expect(texts).toEqual(['寫檔', '第二句', '第三句']);
   });
 
   it('對照：沒按停止時模型自己拋錯，照舊記 turn/failed', async () => {
-    const run = await assemble([], [toolsPlugin({ started: 0, settled: 0 })]);
-    try {
-      // 腳本用完，假模型拋錯——那是一次真的失敗，不能被記成中止。
-      await expect(run.pump.submit({ kind: 'message', text: '嗨' })).rejects.toThrow();
-      expect(typesOf(run.root())).toContain('turn/failed');
-      expect(typesOf(run.root())).not.toContain('turn/end');
-      expect(run.frames.some(isStoppedFrame)).toBe(false);
-    } finally {
-      await run.close();
-    }
+    const run = track(await assemble([], [toolsPlugin({ started: 0, settled: 0 })]));
+    // 腳本用完，假模型拋錯——那是一次真的失敗，不能被記成中止。
+    await expect(run.pump.submit({ kind: 'message', text: '嗨' })).rejects.toThrow();
+    expect(typesOf(run.root())).toContain('turn/failed');
+    expect(typesOf(run.root())).not.toContain('turn/end');
+    expect(run.frames.some(isStoppedFrame)).toBe(false);
   });
 });
 
 describe('沒有一輪在跑', () => {
   it('停在核准點按停止：收回——一輪 resume、那顆 before dispatch、aborted 收尾', async () => {
-    const run = await assemble(
-      [{ content: '動手。', toolCalls: [{ name: 'danger', args: {} }] }, { content: '換個話題。' }],
-      [toolsPlugin({ started: 0, settled: 0 })],
+    const run = track(
+      await assemble(
+        [
+          { content: '動手。', toolCalls: [{ name: 'danger', args: {} }] },
+          { content: '換個話題。' },
+        ],
+        [toolsPlugin({ started: 0, settled: 0 })],
+      ),
     );
-    try {
-      await run.pump.submit({ kind: 'message', text: '做危險的事' });
-      expect(run.pump.awaitingInput).toBe(true);
-      const before = run.root().length;
+    await run.pump.submit({ kind: 'message', text: '做危險的事' });
+    expect(run.pump.awaitingInput).toBe(true);
+    const before = run.root().length;
 
-      expect(run.pump.cancel()).toBe('withdrawn');
-      // 收下的那一刻就不再掛著：緊接著到的 `run.start` 不會被「停在核准點」擋回去。
-      expect(run.pump.awaitingInput).toBe(false);
-      await run.pump.whenIdle();
+    expect(run.pump.cancel()).toBe('withdrawn');
+    // 收下的那一刻就不再掛著：緊接著到的 `run.start` 不會被「停在核准點」擋回去。
+    expect(run.pump.awaitingInput).toBe(false);
+    await run.pump.whenIdle();
 
-      const tail = run.root().slice(before);
-      // 收回那一輪：先記還欠的 `approval/decided`（`cancelled`），再是被收回的呼叫的結果與收尾。
-      expect(typesOf(tail)).toEqual(['turn/start', 'approval/decided', 'tool/result', 'turn/end']);
-      expect(tail[0]?.data).toEqual({ kind: 'resume' });
-      expect(tail[1]?.data).toMatchObject({ outcome: 'cancelled' });
-      expect(resultsOf(tail)).toEqual([abortedResult(TOOL_ABORTED_BEFORE_DISPATCH)]);
-      // 帶的就是寫進對話的那一則——下面「下一句」量到模型看到的也是這一句。
-      expect((tail[2]?.data as SessionEventMap['tool/result']).message?.data.content).toBe(
-        TOOL_ABORTED_BEFORE_DISPATCH_TEXT,
-      );
-      expect(tail[3]?.data).toEqual(ABORTED_END);
-      // 配的是暫停那一輪留下、還沒配到結果的那顆 `tool/call`。
-      const call = run.root().find((event) => event.type === 'tool/call');
-      expect((tail[2]?.data as { callId: string }).callId).toBe(
-        (call?.data as { callId: string }).callId,
-      );
-      await poll(() => run.frames.some(isStoppedFrame));
+    const tail = run.root().slice(before);
+    // 收回那一輪：先記還欠的 `approval/decided`（`cancelled`，#1029），再是被收回的呼叫的結果與收尾。
+    expect(typesOf(tail)).toEqual(['turn/start', 'approval/decided', 'tool/result', 'turn/end']);
+    expect(tail[0]?.data).toEqual({ kind: 'resume' });
+    expect(tail[1]?.data).toMatchObject({ outcome: 'cancelled' });
+    expect(resultsOf(tail)).toEqual([abortedResult(TOOL_ABORTED_BEFORE_DISPATCH)]);
+    // #305：帶的就是寫進對話的那一則——下面「下一句」量到模型看到的也是這一句。
+    expect((tail[2]?.data as SessionEventMap['tool/result']).message?.data.content).toBe(
+      TOOL_ABORTED_BEFORE_DISPATCH_TEXT,
+    );
+    expect(tail[3]?.data).toEqual(ABORTED_END);
+    // 配的是暫停那一輪留下、還沒配到結果的那顆 `tool/call`。
+    const call = run.root().find((event) => event.type === 'tool/call');
+    expect((tail[2]?.data as { callId: string }).callId).toBe(
+      (call?.data as { callId: string }).callId,
+    );
+    await poll(() => run.frames.some(isStoppedFrame));
 
-      // 下一句：模型看到的是`TOOL_ABORTED_BEFORE_DISPATCH_TEXT`，不是基座補的「another message came in」。
-      await run.pump.submit({ kind: 'message', text: '算了' });
-      const tools = (run.model.prompts.at(-1) ?? []).filter(
-        (message) => message.getType() === 'tool',
-      );
-      expect(tools.map((message) => message.text)).toEqual([TOOL_ABORTED_BEFORE_DISPATCH_TEXT]);
-    } finally {
-      await run.close();
-    }
+    // 下一句：模型看到的是`TOOL_ABORTED_BEFORE_DISPATCH_TEXT`，不是基座補的「another message came in」。
+    await run.pump.submit({ kind: 'message', text: '算了' });
+    const tools = (run.model.prompts.at(-1) ?? []).filter(
+      (message) => message.getType() === 'tool',
+    );
+    expect(tools.map((message) => message.text)).toEqual([TOOL_ABORTED_BEFORE_DISPATCH_TEXT]);
   });
 
   it('閒著時按停止：什麼都不做', async () => {
-    const run = await assemble([{ content: '好。' }], [toolsPlugin({ started: 0, settled: 0 })]);
-    try {
-      await run.pump.submit({ kind: 'message', text: '嗨' });
-      const before = run.root().length;
-      expect(run.pump.cancel()).toBe('idle');
-      await run.pump.whenIdle();
-      expect(run.root()).toHaveLength(before);
-    } finally {
-      await run.close();
-    }
+    const run = track(
+      await assemble([{ content: '好。' }], [toolsPlugin({ started: 0, settled: 0 })]),
+    );
+    await run.pump.submit({ kind: 'message', text: '嗨' });
+    const before = run.root().length;
+    expect(run.pump.cancel()).toBe('idle');
+    await run.pump.whenIdle();
+    expect(run.root()).toHaveLength(before);
   });
 });
 
@@ -368,23 +360,20 @@ describe('線上', () => {
       baseUrl: 'http://cancel.test',
       fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
     });
-    try {
-      await expect(client.runCancel('cancel-thread')).resolves.toMatchObject({
-        type: 'success',
-        result: { accepted: true },
-      });
-      // **沒人開過的 thread 不為了中止而建**：建了就是一個 agent（連 MCP 子行程）憑空出生。
-      expect(created).toBe(0);
-      // 開過的那條照樣受理——這一次走的是「閒著」那一格。
-      await client.slashList('cancel-thread');
-      expect(created).toBe(1);
-      await expect(client.runCancel('cancel-thread')).resolves.toMatchObject({
-        type: 'success',
-        result: { accepted: true },
-      });
-      expect(created).toBe(1);
-    } finally {
-      await handler.close();
-    }
+    defer(() => handler.close());
+    await expect(client.runCancel('cancel-thread')).resolves.toMatchObject({
+      type: 'success',
+      result: { accepted: true },
+    });
+    // **沒人開過的 thread 不為了中止而建**：建了就是一個 agent（連 MCP 子行程）憑空出生。
+    expect(created).toBe(0);
+    // 開過的那條照樣受理——這一次走的是「閒著」那一格。
+    await client.slashList('cancel-thread');
+    expect(created).toBe(1);
+    await expect(client.runCancel('cancel-thread')).resolves.toMatchObject({
+      type: 'success',
+      result: { accepted: true },
+    });
+    expect(created).toBe(1);
   });
 });

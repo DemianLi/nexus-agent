@@ -15,6 +15,7 @@ import {
 import type { SessionStore } from '@nexus/core';
 import { decodeSessionReferenceUri, parseSessionReferenceText } from '@nexus/wire';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { useCleanup } from './fixtures.js';
 import {
   createJsonlSessionStore,
   openJsonlSessionStore,
@@ -33,6 +34,7 @@ const LIMITS = { maxWords: 5, maxBytes: 40 };
 let root: string;
 
 const { tempDir } = useTempDirs();
+const { defer } = useCleanup();
 beforeEach(() => {
   root = tempDir('nexus-session-refs-');
 });
@@ -311,13 +313,10 @@ describe('SessionReferenceCandidates.list', () => {
     const holder = await openJsonlSessionStore({
       directory: join(root, projectKey(CWD)),
     }).resume('held');
-    try {
-      const before = await snapshot();
-      expect(ids(await service().list('me', ''))).toEqual(['held']);
-      expect(await snapshot()).toEqual(before);
-    } finally {
-      await holder.stored.close();
-    }
+    defer(() => holder.stored.close());
+    const before = await snapshot();
+    expect(ids(await service().list('me', ''))).toEqual(['held']);
+    expect(await snapshot()).toEqual(before);
   });
 });
 

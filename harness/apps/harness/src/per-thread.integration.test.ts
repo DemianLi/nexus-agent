@@ -40,10 +40,8 @@ import type { AiEntry, ConversationState, MuxSocket, WireClient } from '@nexus/w
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import WebSocket from 'ws';
 
-import { EMBED_AUDIT_FILE } from './embed/audit.js';
+import { embedAuditLines, redeemEmbedCookie } from './embed/embed-redeem.fixture.js';
 import { EMBED_IDENTITIES_FILE } from './embed/identities.js';
-import { EMBED_EXCHANGE_PATH } from './embed/login.js';
-import { EMBED_SESSION_PATH } from './embed/session.js';
 import { CREDENTIALS_FILE } from './credentials.js';
 import {
   createCompositionSessionStore,
@@ -940,23 +938,8 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：監督行程、前台與
 
     async function embedCookie(running: Running, subject: string): Promise<string> {
       const base = `http://127.0.0.1:${String(running.port)}`;
-      const credential = (
-        await readFile(join(running.home, 'embed-credential-crm'), 'utf8')
-      ).trim();
-      const exchanged = await fetch(`${base}${EMBED_EXCHANGE_PATH}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${credential}` },
-        body: JSON.stringify({ subject, sessionId: `s-${subject}` }),
-      });
-      expect(exchanged.status).toBe(200);
-      const { ticket } = (await exchanged.json()) as { ticket: string };
-      const redeemed = await fetch(`${base}${EMBED_SESSION_PATH}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ ticket }),
-      });
-      expect(redeemed.status).toBe(200);
-      return redeemed.headers.get('set-cookie')!.split(';', 1)[0]!;
+      const login = { embedder: 'crm', subject, sessionId: `s-${subject}` };
+      return (await redeemEmbedCookie(base, running.home, login)).cookie;
     }
 
     function embedClient(running: Running, cookie: string): WireClient {
@@ -965,13 +948,6 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：監督行程、前台與
         baseUrl: `${origin}${EMBED_PATH_PREFIX}`,
         fetch: fetchWithCookie(cookie),
       });
-    }
-
-    async function auditLines(home: string): Promise<Record<string, unknown>[]> {
-      return (await readFile(join(home, EMBED_AUDIT_FILE), 'utf8'))
-        .split('\n')
-        .filter((line) => line !== '')
-        .map((line) => JSON.parse(line) as Record<string, unknown>);
     }
 
     it('嵌入身分開的 thread 歸那個人：本人跑得了一輪，別人打開被拒、記 access', async () => {
@@ -987,7 +963,9 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：監督行程、前台與
       });
       await vi.waitFor(
         async () => {
-          const access = (await auditLines(running.home)).filter((line) => line.event === 'access');
+          const access = (await embedAuditLines(running.home)).filter(
+            (line) => line.event === 'access',
+          );
           expect(access).toEqual([
             expect.objectContaining({
               threadId: 'e-owned',
@@ -1030,7 +1008,7 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：監督行程、前台與
       expect(performance.now() - revokedAt).toBeLessThan(2_000);
       await vi.waitFor(
         async () => {
-          const streams = (await auditLines(running.home)).filter(
+          const streams = (await embedAuditLines(running.home)).filter(
             (line) => line.event === 'stream',
           );
           expect(streams).toEqual([

@@ -4,7 +4,7 @@ import type { EntryOptions } from '@nexus/cordis-plugin-loader';
 import { APPROVAL_CHANNEL_CONTRACT_VERSION, approvalChannelToken } from '@nexus/approval-channel';
 import type { ApprovalChannelService } from '@nexus/approval-channel';
 import { injectOf, need, service } from '@nexus/sdk';
-import type { ContractService } from '@nexus/sdk';
+import { type ContractService } from '@nexus/sdk/contract';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createApprovalChannelProvider } from './cordis-registries.js';

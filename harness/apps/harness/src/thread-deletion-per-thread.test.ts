@@ -10,10 +10,12 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { loopbackRequest } from './fixtures.js';
+import { loopbackRequest, useCleanup } from './fixtures.js';
 import { rig, startHeldRun, BASE } from './idle-eviction.fixture.js';
 import { threadActivityOverSocket } from './front-wire.js';
 import { internalThreadPath } from './wire-handler.js';
+
+const { defer } = useCleanup();
 
 describe('對話行程：release 路由只認綁著的那一條', () => {
   it('綁著的 thread 停掉一輪、撤出，回 204；寫入方已放掉（evicted 與 disposed 都有）', async () => {
@@ -37,14 +39,11 @@ describe('對話行程：release 路由只認綁著的那一條', () => {
 
   it('不是綁著的 thread：404，不碰它', async () => {
     const r = rig({ boundThread: () => 't-bound' });
-    try {
-      const response = await r.handler.handle(
-        loopbackRequest(`${BASE}${internalThreadPath('t-other', 'release')}`, { method: 'POST' }),
-      );
-      expect(response.status).toBe(404);
-    } finally {
-      await r.handler.close();
-    }
+    defer(() => r.handler.close());
+    const response = await r.handler.handle(
+      loopbackRequest(`${BASE}${internalThreadPath('t-other', 'release')}`, { method: 'POST' }),
+    );
+    expect(response.status).toBe(404);
   });
 });
 
@@ -60,23 +59,17 @@ describe('前台：本地沒有的 thread 放手寫入方，問對話行程', ()
         },
       },
     });
-    try {
-      await r.handler.releaseWriter('t-far');
-      expect(released).toEqual(['t-far']);
-    } finally {
-      await r.handler.close();
-    }
+    defer(() => r.handler.close());
+    await r.handler.releaseWriter('t-far');
+    expect(released).toEqual(['t-far']);
   });
 
   it('沒有對話行程（沒有 release 可問）就直接回，不拋', async () => {
     const r = rig({
       threadActivityElsewhere: { activity: async () => [], stop: async () => undefined },
     });
-    try {
-      await expect(r.handler.releaseWriter('t-nobody')).resolves.toBeUndefined();
-    } finally {
-      await r.handler.close();
-    }
+    defer(() => r.handler.close());
+    await expect(r.handler.releaseWriter('t-nobody')).resolves.toBeUndefined();
   });
 });
 

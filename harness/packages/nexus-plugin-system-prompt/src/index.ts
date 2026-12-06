@@ -1,21 +1,17 @@
 /**
- * 系統提示詞的身分與 persona：**部署方寫，模型讀**（[#720](https://github.com/DemianLi/nexus-agent/issues/720)）。
+ * 系統提示詞的身分與 persona：**部署方寫，模型讀**。
  *
- * ## 形狀（#1477：第十一顆搬上 Cordis 樹的插件，第一顆必掛列）
+ * ## 形狀
  *
  * 具名匯出 `name`／`inject`／`Config`／`manifest`，**沒有 default**。相依是 `@nexus/sdk`、`@nexus/system-prompt`（服務的定義）
- * 與 `zod`：**沒有一行 `@nexus/core`**（決議 §3-4 第 17 條；#1420 的 lint 規則擋它）。
+ * 與 `zod`：**沒有一行 `@nexus/core`**（決議 §3-4 第 17 條；lint 規則擋它）。
  *
  * - **提供一個服務**：`systemPrompt`（`@nexus/system-prompt` 1.2.0），登記內容在 {@link SystemPromptRegistrations}。
- *   **這一列的設定是服務自己的設定**：這個服務建好之後自己登記 {@link systemPromptSectionsOf} 的段，
- *   日後 `plan-mode`、`sandbox-policy`、`goal` 遷移時對同一個服務登記它們自己的段。
+ *   **這一列的設定是服務自己的設定**：這個服務建好之後自己登記 {@link systemPromptSectionsOf} 的段。
  * - **宿主消費它，而且取的是快照**：宿主在組 thread 時 `assemble()` 一次，拿各段的原文，之後每次模型呼叫只代入變數、渲染成請求
  *   （`harness/apps/harness/src/system-prompt-middleware.ts`）。所以列卸載之後宿主手上的資料仍完整。
  *   前後綴**前置／附加**的渲染住在宿主那一側，不在這裡：渲染要訊息型別與 `wrapModelCall`，插件的 `src` 不 import `@nexus/core`，
  *   也不依賴 `langchain`。
- *
- * 舊的 `NexusPlugin` 外殼（`systemPromptPlugin`、`createSystemPromptPlugin`）不在這裡：它是測試夾具，住在 `harness/apps/harness` 的
- * `system-prompt.fixture.ts`。
  *
  * ## 嚴格插值，而且在掛載當下驗
  *
@@ -23,10 +19,10 @@
  * 都拋**，不會把字面的 `{{…}}` 送給模型——一份寫壞的提示詞比一個大聲的失敗更糟。單獨一個 `{{` 而後面沒有 `}}`
  * 是普通的字；代入進去的值不會再被掃一次。
  *
- * **掛載當下驗語法與名字，值每次模型呼叫才取**（#1477 Q2 (a)）：這一列自己登記 `model`、`cwd` 兩個名字，掛載當下先用一組
- * 空值把部署方寫的文字走一遍（{@link assertTemplatesValid}），寫壞的設定（`{{modle}}`、`{{a b}}`）當場拋 → 這一列掉 → 必掛 → 起不來，跟 #720 一樣；訊息（`SystemPromptTemplateError`）
- * 逐字不變。我們的名字在掛載當下就全部知道，所以不必等到第一輪才全面失敗。
- * 值（`model`、`cwd`）是宿主每次呼叫交的：`model` 跟著那一步實際用的模型走（#723）。
+ * **掛載當下驗語法與名字，值每次模型呼叫才取**：這一列自己登記 `model`、`cwd` 兩個名字，掛載當下先用一組
+ * 空值把部署方寫的文字走一遍（{@link assertTemplatesValid}），寫壞的設定（`{{modle}}`、`{{a b}}`）當場拋 → 這一列掉 → 必掛 → 起不來。訊息是 `SystemPromptTemplateError`。
+ * 我們的名字在掛載當下就全部知道，所以不必等到第一輪才全面失敗。
+ * 值（`model`、`cwd`）是宿主每次呼叫交的：`model` 跟著那一步實際用的模型走。
  *
  * ## 為什麼是宿主那一顆 `wrapModelCall`，而且前綴前置、後綴附加
  *
@@ -34,11 +30,10 @@
  * prompt。前綴**前置**——基座與其他 plugin 都是往後 concat，前置是唯一讓它排在它們之前的做法。後綴**附加**，而
  * 「排最後」由宿主掛的 `registry.middleware.use(…, {last:true})` 保證：這顆 middleware 在 `wrapModelCall` 的鏈上排在所有
  * 會附加文字的 plugin 與子代理自帶的 middleware 之後（測試在 `@nexus/harness` 的 `system-prompt-persona.test.ts`，
- * 取模型請求那一層實際送出的文字）。`last` 是 [#720](https://github.com/DemianLi/nexus-agent/issues/720) 加的位置旗標，
- * 理由見 `@nexus/core` 的 `MiddlewarePlacement`。
+ * 取模型請求那一層實際送出的文字）。`last` 是位置旗標，理由見 `@nexus/core` 的 `MiddlewarePlacement`。
  *
  * **子代理也走這裡**：`createDeepAgent` 的 `systemPrompt` 只送到 root，子代理只能靠 middleware 拿到部署 persona
- * （卡上第 2 項）。逐委派指定 persona 遮蔽它是 [#328](https://github.com/DemianLi/nexus-agent/issues/328) 的事。
+ * 逐委派指定 persona 遮蔽它不在這一列的範圍。
  *
  * ## 登記：`{{cwd}}` 是工具收的位址，不是主機路徑
  *
@@ -221,7 +216,7 @@ export const manifest = defineManifest({
   provides: [{ token: systemPromptToken.name, version: systemPromptToken.version }],
   consumes: [],
   config: systemPromptConfigSchema,
-  // 換程式碼要重啟行程；設定一改，下一條 thread 看到新的前後綴，開著的不動（#1405、決議 §3-2 第 6 條）。
+  // 換程式碼要重啟行程；設定一改，下一條 thread 看到新的前後綴，開著的不動（決議 §3-2 第 6 條）。
   reload: { code: 'restart', config: 'next-thread' },
   capabilities: [],
 });

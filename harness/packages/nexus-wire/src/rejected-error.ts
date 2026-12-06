@@ -1,8 +1,7 @@
 /**
  * 下行被協定層拒絕：開串流的 HTTP 請求回了 **200**，body 卻是 error 封包 `{ type: 'error', error, message }`
  * 而不是 SSE（thread 數到上限的 `thread_at_capacity`、`channels` 不合法的 `invalid_argument`……）。
- * 這是「server 講理由拒絕」，不是載體層出事——載體層（非 2xx）仍是一般的 `Error`
- * （[#1481](https://github.com/DemianLi/nexus-agent/issues/1481)）。
+ * 這是「server 講理由拒絕」，不是載體層出事——載體層（非 2xx）仍是一般的 `Error`。
  *
  * 命令路徑早就把碼結構化往上帶（`{ kind: 'rejected', code, message }`）；開串流是拋出的，所以用錯誤類別帶，
  * 呼叫端讀 {@link WireRejectedError.code} 分支，**不要解析 `message`**。

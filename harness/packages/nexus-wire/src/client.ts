@@ -487,7 +487,6 @@ export interface WireClient {
    * 跟 {@link listThreads} 一樣冷讀、不綁 thread。**這個部署沒開內容搜尋時是 `rejected`，不是空的**：畫面要退回只比標題。
    *
    * @param query - 原樣送出；去頭尾空白與檢查長度在 server 那側。
-   * @param signal - 中止這一次搜尋。
    */
   searchThreads(query: string, signal?: AbortSignal): Promise<ThreadSearchOutcome>;
   /**
@@ -522,8 +521,6 @@ export interface WireClient {
    * 軌跡某一個邏輯輪的細節（[#1083](https://github.com/DemianLi/nexus-agent/issues/1083)）。契約見 `trajectoryTurnPath`。
    * 失敗是 `rejected`，**帶錯誤碼與可直接顯示的中文原因**（`turn_not_found`／`subagent_not_found`／`invalid_argument`／`not_supported`）。
    * 允許並行請求；**排在 {@link openEvents} 兌現之後**，同 {@link threadHistory}（這條 thread 會為它建起來）。
-   *
-   * @param signal - 中止這一次。
    */
   trajectoryTurn(
     threadId: string,
@@ -556,7 +553,6 @@ export interface WireClient {
    * 讀一張這條 thread 引用過的圖（[#733](https://github.com/DemianLi/nexus-agent/issues/733)）。契約見 `attachmentPath`。
    *
    * @param attachmentId - 參照上的 `attachmentId`（`sha256:<hex>`）。
-   * @param signal - 中止這一次。
    */
   readAttachment(
     threadId: string,

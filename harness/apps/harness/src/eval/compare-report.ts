@@ -1,9 +1,8 @@
 /**
  * `eval:compare` 報表上一個模型那一段的文字。
  *
- * 從 `compare-cli.ts` 抽出來，是因為那個檔一 import 就會開跑（要憑證），而報表上印什麼
- * 是驗收條件（[#1002](https://github.com/DemianLi/nexus-agent/issues/1002)）：「一題 = X 個百分點」
- * 那一行與失敗次數的 token 都得有測試釘住它印得出來，所以文字要活在一個可以 import 的地方。
+ * 文字放在這裡而不在 `compare-cli.ts`：那個檔一 import 就會開跑（要憑證），而「一題 = X 個百分點」那一行與失敗次數的
+ * token 都得有測試釘住它印得出來，所以要活在一個可以 import 的地方。
  */
 
 import type { Spread, TierOutcome, TierSummary } from './compare.js';

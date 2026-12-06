@@ -4,7 +4,7 @@ import type { PageLimit, PageOutcome } from '@/features/deliverable/page-limit';
 import { INITIAL_PAGE_LIMIT, stepPageLimit } from '@/features/deliverable/page-limit';
 
 /**
- * 413 之後送多少 `limit`（#555）。
+ * 413 之後送多少 `limit`。
  *
  * **主角是「永遠不會把一個超過 `maxLines` 的 `limit` 變成畫面上的 400」**：web 看不到 `maxLines`，送錯了
  * 路由回 400，畫面就是「座標不對」（#543 為此才不送 `limit`）。逐條規則之外，底下用一個照路由規則回應的

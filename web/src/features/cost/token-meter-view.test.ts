@@ -241,7 +241,7 @@ describe('spanRows：每一格都帶口徑表的鍵', () => {
       retryWaitMs: 1,
       toolErrors: 1,
       waitMs: 1,
-      // 新 server 的形狀：失敗與生摘要也畫快取兩格（#724）。
+      // 新 server 的形狀：失敗與生摘要也畫快取兩格。
       uncachedInputTokens: 1,
       cacheReadTokens: 1,
       cacheWriteTokens: 1,

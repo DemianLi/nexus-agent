@@ -1,6 +1,6 @@
 /**
  * 視窗至少多寬（`matchMedia` 的 `min-width`）。給 CSS 表達不出來的地方用：`placeholder` 是屬性，不能像
- * 底列的快捷鍵提示那樣用 `hidden sm:inline` 藏起來（#710）。
+ * 底列的快捷鍵提示那樣用 `hidden sm:inline` 藏起來。
  *
  * 沒有 `matchMedia`（jsdom）時當成夠寬，不拋錯；有的話第一次 render 就讀，不先畫一格寬版。
  */

@@ -52,6 +52,7 @@ import {
   shippedPluginsWithFullAccess,
   shippedServePlugins,
   withScriptedModel,
+  useCleanup,
 } from './fixtures.js';
 import { loadPluginConfig, serveShippedConfigPath } from './plugin-config.js';
 import { ScriptedChatModel } from './scripted-model.js';
@@ -72,6 +73,7 @@ const { tempDir } = useTempDirs();
 afterEach(() => {
   vi.unstubAllEnvs();
 });
+const { defer, track } = useCleanup();
 
 function directory(prefix: string): string {
   return tempDir(prefix);
@@ -278,278 +280,263 @@ const FILES = { 'a.md': 'one\ntwo\nthree\n', 'gone.md': 'bye\n' };
 
 describe('每一輪的改動紀錄在真的圖上', () => {
   it('root 改了三個檔：輪內記一顆，即時與重新整理同一顆 frame，摘要與比較對得上', async () => {
-    const outcome = await run(EDIT_THREE, FILES);
-    try {
-      const events = outcome.sessions.root.events;
-      const changes = events.filter((event) => event.type === 'workspace/changes');
-      expect(changes).toHaveLength(1);
-      const seq = changes[0]!.seq;
-      // 在輪內：落在最後一顆 `tool/result` 之後、`turn/end` 之前——web 由 `seq` 往前找 `turn/start` 認輪。
-      const lastResult = events.filter((event) => event.type === 'tool/result').at(-1)!.seq;
-      const turnEnd = events.find((event) => event.type === 'turn/end')!.seq;
-      expect(seq).toBeGreaterThan(lastResult);
-      expect(seq).toBeLessThan(turnEnd);
-      expect(changesIn(outcome.live)).toEqual([{ seq }]);
-      expect(changesIn(outcome.history)).toEqual([{ seq }]);
-      expect(outcome.violations).toEqual([]);
-      // **折疊器替它長一格**：即時與歷史各折出同一格，落在最後
-      // 那張工具卡之後；拿掉這一格，剩下的畫面（包括決定評分按鈕位置的輪尾）跟沒有這顆 frame 時一模一樣。
-      const without = (frames: readonly Event[]) =>
-        frames.filter((frame) => changesIn([frame]).length === 0);
-      const folded = [outcome.live, outcome.history].map((frames) => {
-        const state = reduceAll(emptyConversation(), frames);
-        const at = state.entries.findIndex((entry) => entry.kind === 'workspace-changes');
-        const lastTool = state.entries.findLastIndex((entry) => entry.kind === 'tool');
-        expect(lastTool).toBeGreaterThanOrEqual(0);
-        expect(at).toBeGreaterThan(lastTool);
-        // `turnStart` 是 `entries` 的索引，多一格就跟著多 1；輪尾標在哪一則由 `entries` 逐格比。
-        const bare = reduceAll(emptyConversation(), without(frames));
-        expect({
-          ...state,
-          entries: state.entries.filter((entry) => entry.kind !== 'workspace-changes'),
-          turnStart: bare.turnStart,
-        }).toEqual(bare);
-        expect(state.turnStart).toBe(bare.turnStart + 1);
-        return state.entries.filter((entry) => entry.kind === 'workspace-changes');
-      });
-      // 時刻兩條路的時鐘不同：即時是 pump 合成那一刻、歷史是日誌那一筆，這裡只比內容。
-      const entry = {
-        kind: 'workspace-changes',
-        id: `workspace-changes:${seq}`,
-        seq,
-        startedAt: expect.any(Number),
-      };
-      expect(folded).toEqual([[entry], [entry]]);
+    const outcome = track(await run(EDIT_THREE, FILES));
+    const events = outcome.sessions.root.events;
+    const changes = events.filter((event) => event.type === 'workspace/changes');
+    expect(changes).toHaveLength(1);
+    const seq = changes[0]!.seq;
+    // 在輪內：落在最後一顆 `tool/result` 之後、`turn/end` 之前——web 由 `seq` 往前找 `turn/start` 認輪。
+    const lastResult = events.filter((event) => event.type === 'tool/result').at(-1)!.seq;
+    const turnEnd = events.find((event) => event.type === 'turn/end')!.seq;
+    expect(seq).toBeGreaterThan(lastResult);
+    expect(seq).toBeLessThan(turnEnd);
+    expect(changesIn(outcome.live)).toEqual([{ seq }]);
+    expect(changesIn(outcome.history)).toEqual([{ seq }]);
+    expect(outcome.violations).toEqual([]);
+    // **折疊器替它長一格**（照 #441，由原本「不替它長格子」那條翻面）：即時與歷史各折出同一格，落在最後
+    // 那張工具卡之後；拿掉這一格，剩下的畫面（包括決定評分按鈕位置的輪尾）跟沒有這顆 frame 時一模一樣。
+    const without = (frames: readonly Event[]) =>
+      frames.filter((frame) => changesIn([frame]).length === 0);
+    const folded = [outcome.live, outcome.history].map((frames) => {
+      const state = reduceAll(emptyConversation(), frames);
+      const at = state.entries.findIndex((entry) => entry.kind === 'workspace-changes');
+      const lastTool = state.entries.findLastIndex((entry) => entry.kind === 'tool');
+      expect(lastTool).toBeGreaterThanOrEqual(0);
+      expect(at).toBeGreaterThan(lastTool);
+      // `turnStart` 是 `entries` 的索引，多一格就跟著多 1；輪尾標在哪一則由 `entries` 逐格比。
+      const bare = reduceAll(emptyConversation(), without(frames));
+      expect({
+        ...state,
+        entries: state.entries.filter((entry) => entry.kind !== 'workspace-changes'),
+        turnStart: bare.turnStart,
+      }).toEqual(bare);
+      expect(state.turnStart).toBe(bare.turnStart + 1);
+      return state.entries.filter((entry) => entry.kind === 'workspace-changes');
+    });
+    // 時刻兩條路的時鐘不同（#1030）：即時是 pump 合成那一刻、歷史是日誌那一筆，這裡只比內容。
+    const entry = {
+      kind: 'workspace-changes',
+      id: `workspace-changes:${seq}`,
+      seq,
+      startedAt: expect.any(Number),
+    };
+    expect(folded).toEqual([[entry], [entry]]);
 
-      // **builder 的輸出先對手寫的字串，再把同一段手寫的查詢送進真的 handler**：wire 把參數改名而 handler 沒跟上，這一行先紅；反過來 handler 改名而
-      // builder 沒跟上，下面的請求 400。兩邊都拼自己的字串時，兩邊一起改，全綠，web 照舊送舊名。
-      expect(changesSummaryUrl(THREAD_ID, seq)).toBe(`${changesSummaryPath(THREAD_ID)}?seq=${seq}`);
-      expect(changesDiffUrl(THREAD_ID, seq, 2)).toBe(
-        `${changesDiffPath(THREAD_ID)}?seq=${seq}&index=2`,
-      );
-      const summary = await outcome.get(`${changesSummaryPath(THREAD_ID)}?seq=${seq}`);
-      expect(summary.status).toBe(200);
-      expect(summary.headers.get('cache-control')).toBe('no-store');
-      const summaryBody: unknown = await summary.json();
-      // 回應過 wire 的 validator：server 改了形狀而 validator 沒跟上，web 會把卡當成讀壞。
-      expect(isChangesSummary(summaryBody)).toBe(true);
-      expect(summaryBody).toEqual({
-        files: [
-          { path: 'a.md', display: 'a.md', added: 1, deleted: 1 },
-          { path: 'gone.md', display: 'gone.md', added: 0, deleted: 1 },
-          { path: 'new.md', display: 'new.md', added: 1, deleted: 0 },
-        ],
-        total: 3,
-        added: 2,
-        deleted: 2,
-      });
-      const diff = await outcome.get(`${changesDiffPath(THREAD_ID)}?seq=${seq}&index=0`);
-      expect(diff.status).toBe(200);
-      const diffBody: unknown = await diff.json();
-      expect(isChangesDiff(diffBody)).toBe(true);
-      expect(diffBody).toEqual({
-        kind: 'text',
-        path: 'a.md',
-        display: 'a.md',
-        before: true,
-        after: true,
-        coarse: false,
-        hunks: [
-          {
-            oldStart: 1,
-            oldLines: 3,
-            newStart: 1,
-            newLines: 3,
-            lines: [' one', '-two', '+2', ' three'],
-          },
-        ],
-      });
-      const created = await outcome.get(`${changesDiffPath(THREAD_ID)}?seq=${seq}&index=2`);
-      const createdBody: unknown = await created.json();
-      expect(isChangesDiff(createdBody)).toBe(true);
-      expect(createdBody).toMatchObject({ path: 'new.md', before: false, after: true });
-    } finally {
-      await outcome.close();
-    }
+    // **builder 的輸出先對手寫的字串，再把同一段手寫的查詢送進真的 handler**：wire 把參數改名而 handler 沒跟上，這一行先紅；反過來 handler 改名而
+    // builder 沒跟上，下面的請求 400。兩邊都拼自己的字串時，兩邊一起改，全綠，web 照舊送舊名。
+    expect(changesSummaryUrl(THREAD_ID, seq)).toBe(`${changesSummaryPath(THREAD_ID)}?seq=${seq}`);
+    expect(changesDiffUrl(THREAD_ID, seq, 2)).toBe(
+      `${changesDiffPath(THREAD_ID)}?seq=${seq}&index=2`,
+    );
+    const summary = await outcome.get(`${changesSummaryPath(THREAD_ID)}?seq=${seq}`);
+    expect(summary.status).toBe(200);
+    expect(summary.headers.get('cache-control')).toBe('no-store');
+    const summaryBody: unknown = await summary.json();
+    // 回應過 wire 的 validator：server 改了形狀而 validator 沒跟上，web 會把卡當成讀壞。
+    expect(isChangesSummary(summaryBody)).toBe(true);
+    expect(summaryBody).toEqual({
+      files: [
+        { path: 'a.md', display: 'a.md', added: 1, deleted: 1 },
+        { path: 'gone.md', display: 'gone.md', added: 0, deleted: 1 },
+        { path: 'new.md', display: 'new.md', added: 1, deleted: 0 },
+      ],
+      total: 3,
+      added: 2,
+      deleted: 2,
+    });
+    const diff = await outcome.get(`${changesDiffPath(THREAD_ID)}?seq=${seq}&index=0`);
+    expect(diff.status).toBe(200);
+    const diffBody: unknown = await diff.json();
+    expect(isChangesDiff(diffBody)).toBe(true);
+    expect(diffBody).toEqual({
+      kind: 'text',
+      path: 'a.md',
+      display: 'a.md',
+      before: true,
+      after: true,
+      coarse: false,
+      hunks: [
+        {
+          oldStart: 1,
+          oldLines: 3,
+          newStart: 1,
+          newLines: 3,
+          lines: [' one', '-two', '+2', ' three'],
+        },
+      ],
+    });
+    const created = await outcome.get(`${changesDiffPath(THREAD_ID)}?seq=${seq}&index=2`);
+    const createdBody: unknown = await created.json();
+    expect(isChangesDiff(createdBody)).toBe(true);
+    expect(createdBody).toMatchObject({ path: 'new.md', before: false, after: true });
   });
 
   it('路由的載體：座標不對 400、沒有這份 404、media type 415、只收 GET；都不快取', async () => {
-    const outcome = await run(EDIT_THREE, FILES);
-    try {
-      const seq = outcome.sessions.root.events.find(
-        (event) => event.type === 'workspace/changes',
-      )!.seq;
-      const summaryPath = changesSummaryPath(THREAD_ID);
-      const diffPath = changesDiffPath(THREAD_ID);
-      const cases: [string, number, RequestInit?][] = [
-        [`${summaryPath}`, 400],
-        [`${summaryPath}?seq=-1`, 400],
-        [`${summaryPath}?seq=1.5`, 400],
-        [`${diffPath}?seq=${seq}`, 400],
-        [`${summaryPath}?seq=${seq + 1}`, 404],
-        [`${diffPath}?seq=${seq}&index=3`, 404],
-        [`${diffPath}?seq=${seq + 1}&index=0`, 404],
-        // 還沒在這個行程裡開起來的 thread：不為了回一句「沒有」把它建起來。
-        [`${changesSummaryPath('never-opened')}?seq=${seq}`, 404],
-      ];
-      for (const [path, status] of cases) {
-        const response = await outcome.get(path);
-        expect(response.status, path).toBe(status);
-        expect(response.headers.get('cache-control'), path).toBe('no-store');
-      }
-      const noMediaType = await outcome.get(`${summaryPath}?seq=${seq}`, { headers: {} });
-      expect(noMediaType.status).toBe(415);
-      const post = await outcome.get(`${summaryPath}?seq=${seq}`, {
-        method: 'POST',
-        body: '{}',
-      });
-      expect(post.status).toBe(404);
-      // **兩道認證閘門排在路徑判斷之前**：多人共用主機上，同機的其他使用者拿不到摘要與內容。
-      for (const path of [`${summaryPath}?seq=${seq}`, `${diffPath}?seq=${seq}&index=0`]) {
-        const url = `${BASE_URL}${path}`;
-        const json = { 'content-type': 'application/json' };
-        const noCookie = await outcome.raw(
-          new Request(url, { headers: { ...json, host: 'localhost' } }),
-        );
-        expect(noCookie.status, path).toBe(401);
-        const untrusted = await outcome.raw(
-          new Request(url, { headers: { ...json, host: 'evil.example' } }),
-        );
-        expect(untrusted.status, path).toBe(403);
-      }
-    } finally {
-      await outcome.close();
+    const outcome = track(await run(EDIT_THREE, FILES));
+    const seq = outcome.sessions.root.events.find(
+      (event) => event.type === 'workspace/changes',
+    )!.seq;
+    const summaryPath = changesSummaryPath(THREAD_ID);
+    const diffPath = changesDiffPath(THREAD_ID);
+    const cases: [string, number, RequestInit?][] = [
+      [`${summaryPath}`, 400],
+      [`${summaryPath}?seq=-1`, 400],
+      [`${summaryPath}?seq=1.5`, 400],
+      [`${diffPath}?seq=${seq}`, 400],
+      [`${summaryPath}?seq=${seq + 1}`, 404],
+      [`${diffPath}?seq=${seq}&index=3`, 404],
+      [`${diffPath}?seq=${seq + 1}&index=0`, 404],
+      // 還沒在這個行程裡開起來的 thread：不為了回一句「沒有」把它建起來。
+      [`${changesSummaryPath('never-opened')}?seq=${seq}`, 404],
+    ];
+    for (const [path, status] of cases) {
+      const response = await outcome.get(path);
+      expect(response.status, path).toBe(status);
+      expect(response.headers.get('cache-control'), path).toBe('no-store');
+    }
+    const noMediaType = await outcome.get(`${summaryPath}?seq=${seq}`, { headers: {} });
+    expect(noMediaType.status).toBe(415);
+    const post = await outcome.get(`${summaryPath}?seq=${seq}`, {
+      method: 'POST',
+      body: '{}',
+    });
+    expect(post.status).toBe(404);
+    // **兩道認證閘門排在路徑判斷之前**（#424）：多人共用主機上，同機的其他使用者拿不到摘要與內容。
+    for (const path of [`${summaryPath}?seq=${seq}`, `${diffPath}?seq=${seq}&index=0`]) {
+      const url = `${BASE_URL}${path}`;
+      const json = { 'content-type': 'application/json' };
+      const noCookie = await outcome.raw(
+        new Request(url, { headers: { ...json, host: 'localhost' } }),
+      );
+      expect(noCookie.status, path).toBe(401);
+      const untrusted = await outcome.raw(
+        new Request(url, { headers: { ...json, host: 'evil.example' } }),
+      );
+      expect(untrusted.status, path).toBe(403);
     }
   });
 
   it('子代理用檔案工具改的檔算進 root 那一輪；事件只在 root', async () => {
-    const outcome = await run(
-      [
-        {
-          content: '委派。',
-          toolCalls: [{ name: 'task', args: { description: '改檔', subagent_type: 'worker' } }],
-        },
-        READ_A,
-        {
-          content: '子代理改。',
-          toolCalls: [
-            { name: 'edit_file', args: { file_path: '/a.md', old_string: 'two', new_string: '2' } },
-          ],
-        },
-        { content: '子代理收工。' },
-        { content: '根收工。' },
-      ],
-      FILES,
+    const outcome = track(
+      await run(
+        [
+          {
+            content: '委派。',
+            toolCalls: [{ name: 'task', args: { description: '改檔', subagent_type: 'worker' } }],
+          },
+          READ_A,
+          {
+            content: '子代理改。',
+            toolCalls: [
+              {
+                name: 'edit_file',
+                args: { file_path: '/a.md', old_string: 'two', new_string: '2' },
+              },
+            ],
+          },
+          { content: '子代理收工。' },
+          { content: '根收工。' },
+        ],
+        FILES,
+      ),
     );
-    try {
-      const subagentChanges = outcome.sessions
-        .list()
-        .filter((entry) => entry.address.kind === 'subagent')
-        .flatMap((entry) => entry.log.events.filter((event) => event.type === 'workspace/changes'));
-      expect(subagentChanges).toEqual([]);
-      const [event] = outcome.sessions.root.events.filter(
-        (entry) => entry.type === 'workspace/changes',
-      );
-      expect(event).toBeDefined();
-      const summary = await outcome.get(`${changesSummaryPath(THREAD_ID)}?seq=${event!.seq}`);
-      expect(await summary.json()).toMatchObject({
-        files: [{ path: 'a.md', added: 1, deleted: 1 }],
-        total: 1,
-      });
-      expect(outcome.violations).toEqual([]);
-    } finally {
-      await outcome.close();
-    }
+    const subagentChanges = outcome.sessions
+      .list()
+      .filter((entry) => entry.address.kind === 'subagent')
+      .flatMap((entry) => entry.log.events.filter((event) => event.type === 'workspace/changes'));
+    expect(subagentChanges).toEqual([]);
+    const [event] = outcome.sessions.root.events.filter(
+      (entry) => entry.type === 'workspace/changes',
+    );
+    expect(event).toBeDefined();
+    const summary = await outcome.get(`${changesSummaryPath(THREAD_ID)}?seq=${event!.seq}`);
+    expect(await summary.json()).toMatchObject({
+      files: [{ path: 'a.md', added: 1, deleted: 1 }],
+      total: 1,
+    });
+    expect(outcome.violations).toEqual([]);
   });
 
   it('子代理的 copy_file（#2311）：root 那一輪的摘要裡目的地帶 copiedFrom，跟子代理日誌的 meta 一樣', async () => {
-    const outcome = await run(
-      [
-        {
-          content: '委派。',
-          toolCalls: [{ name: 'task', args: { description: '複製', subagent_type: 'worker' } }],
-        },
-        {
-          content: '子代理複製。',
-          toolCalls: [
-            { name: 'copy_file', args: { source_path: '/a.md', destination_path: '/b.md' } },
-          ],
-        },
-        { content: '子代理收工。' },
-        { content: '根收工。' },
-      ],
-      { 'a.md': 'one\ntwo\n' },
+    const outcome = track(
+      await run(
+        [
+          {
+            content: '委派。',
+            toolCalls: [{ name: 'task', args: { description: '複製', subagent_type: 'worker' } }],
+          },
+          {
+            content: '子代理複製。',
+            toolCalls: [
+              { name: 'copy_file', args: { source_path: '/a.md', destination_path: '/b.md' } },
+            ],
+          },
+          { content: '子代理收工。' },
+          { content: '根收工。' },
+        ],
+        { 'a.md': 'one\ntwo\n' },
+      ),
     );
-    try {
-      expect(await readFile(join(outcome.root, 'b.md'), 'utf8')).toBe('one\ntwo\n');
-      const metas = outcome.sessions
-        .list()
-        .filter((entry) => entry.address.kind === 'subagent')
-        .flatMap((entry) => entry.log.events)
-        .flatMap((event) => (event.type === 'tool/result' ? [event.data.meta] : []))
-        .filter((meta) => (meta as { operation?: unknown } | undefined)?.operation === 'copy');
-      expect(metas).toHaveLength(1);
-      const { source, bytes, sha256 } = metas[0] as {
-        source: string;
-        bytes: number;
-        sha256: string;
-      };
-      const [event] = outcome.sessions.root.events.filter(
-        (entry) => entry.type === 'workspace/changes',
-      );
-      expect(event).toBeDefined();
-      const summary = await outcome.get(`${changesSummaryPath(THREAD_ID)}?seq=${event!.seq}`);
-      expect(await summary.json()).toMatchObject({
-        files: [{ path: 'b.md', added: 2, deleted: 0, copiedFrom: { source, bytes, sha256 } }],
-        total: 1,
-      });
-      expect(source).toBe('/a.md');
-      expect(outcome.violations).toEqual([]);
-    } finally {
-      await outcome.close();
-    }
+    expect(await readFile(join(outcome.root, 'b.md'), 'utf8')).toBe('one\ntwo\n');
+    const metas = outcome.sessions
+      .list()
+      .filter((entry) => entry.address.kind === 'subagent')
+      .flatMap((entry) => entry.log.events)
+      .flatMap((event) => (event.type === 'tool/result' ? [event.data.meta] : []))
+      .filter((meta) => (meta as { operation?: unknown } | undefined)?.operation === 'copy');
+    expect(metas).toHaveLength(1);
+    const { source, bytes, sha256 } = metas[0] as {
+      source: string;
+      bytes: number;
+      sha256: string;
+    };
+    const [event] = outcome.sessions.root.events.filter(
+      (entry) => entry.type === 'workspace/changes',
+    );
+    expect(event).toBeDefined();
+    const summary = await outcome.get(`${changesSummaryPath(THREAD_ID)}?seq=${event!.seq}`);
+    expect(await summary.json()).toMatchObject({
+      files: [{ path: 'b.md', added: 2, deleted: 0, copiedFrom: { source, bytes, sha256 } }],
+      total: 1,
+    });
+    expect(source).toBe('/a.md');
+    expect(outcome.violations).toEqual([]);
   });
 
   it('沒呼叫工具的一輪：不記、不送', async () => {
-    const outcome = await run([{ content: '只是聊天。' }], FILES);
-    try {
-      // **不在 repo 裡的工作區的前提**：`--workspace` 底下模型改檔只經這三顆，沒有 `execute`。
-      // 這一條紅了表示換了一顆有 shell 的 backend：repo 裡的工作區有 git 快照照樣涵蓋，
-      // 不在 repo 裡的會漏掉 shell 改的檔，到時要重新決定接不接受這個缺口。
-      expect(outcome.boundToolNames).toEqual(
-        expect.arrayContaining(['write_file', 'edit_file', 'delete']),
-      );
-      expect(outcome.boundToolNames).not.toContain('execute');
-      expect(outcome.sessions.root.events.some((event) => event.type === 'workspace/changes')).toBe(
-        false,
-      );
-      expect(changesIn(outcome.live)).toEqual([]);
-      expect(changesIn(outcome.history)).toEqual([]);
-    } finally {
-      await outcome.close();
-    }
+    const outcome = track(await run([{ content: '只是聊天。' }], FILES));
+    // **不在 repo 裡的工作區的前提**：`--workspace` 底下模型改檔只經這三顆，沒有 `execute`（#443 第二則
+    // 決議）。這一條紅了表示換了一顆有 shell 的 backend：repo 裡的工作區有 git 快照（#461）照樣涵蓋，
+    // 不在 repo 裡的會漏掉 shell 改的檔，到時要重新決定接不接受這個缺口。
+    expect(outcome.boundToolNames).toEqual(
+      expect.arrayContaining(['write_file', 'edit_file', 'delete']),
+    );
+    expect(outcome.boundToolNames).not.toContain('execute');
+    expect(outcome.sessions.root.events.some((event) => event.type === 'workspace/changes')).toBe(
+      false,
+    );
+    expect(changesIn(outcome.live)).toEqual([]);
+    expect(changesIn(outcome.history)).toEqual([]);
   });
 
   it('被 fence 擋下的寫入不列：基座把拒絕報成成功，但檔案前後一樣', async () => {
-    const outcome = await run(
-      [
-        {
-          content: '寫。',
-          toolCalls: [{ name: 'write_file', args: { file_path: '/new.md', content: 'hi\n' } }],
-        },
-        { content: '寫了。' },
-      ],
-      FILES,
-      { mode: 'read-only' },
+    const outcome = track(
+      await run(
+        [
+          {
+            content: '寫。',
+            toolCalls: [{ name: 'write_file', args: { file_path: '/new.md', content: 'hi\n' } }],
+          },
+          { content: '寫了。' },
+        ],
+        FILES,
+        { mode: 'read-only' },
+      ),
     );
-    try {
-      expect(outcome.sessions.root.events.some((event) => event.type === 'workspace/changes')).toBe(
-        false,
-      );
-      await expect(stat(join(outcome.root, 'new.md'))).rejects.toThrow();
-    } finally {
-      await outcome.close();
-    }
+    expect(outcome.sessions.root.events.some((event) => event.type === 'workspace/changes')).toBe(
+      false,
+    );
+    await expect(stat(join(outcome.root, 'new.md'))).rejects.toThrow();
   });
 
   it('暫存目錄是 0700；thread 收掉時整個刪掉，之後路由回 404', async () => {
@@ -574,27 +561,22 @@ describe('關掉那一列（#669）', () => {
   it('改動卡的兩條路由與沒給 --workspace 時反應相同：不寫 workspace/changes、路由 404', async () => {
     const disabled = await run(EDIT_THREE, FILES, { rows: withoutChangesRow(shipped) });
     const absent = await run(EDIT_THREE, FILES, { workspace: false });
-    try {
-      for (const outcome of [disabled, absent]) {
-        expect(outcome.sessions.root.events.some((e) => e.type === 'workspace/changes')).toBe(
-          false,
-        );
-        expect(changesIn(outcome.live)).toEqual([]);
-        expect(changesIn(outcome.history)).toEqual([]);
-      }
-      const probes = [
-        `${changesSummaryPath(THREAD_ID)}?seq=1`,
-        `${changesDiffPath(THREAD_ID)}?seq=1&index=0`,
-      ];
-      for (const path of probes) {
-        const [a, b] = await Promise.all([disabled.get(path), absent.get(path)]);
-        expect(a.status, path).toBe(404);
-        expect(b.status, path).toBe(404);
-        expect(await a.text(), path).toBe(await b.text());
-      }
-    } finally {
-      await disabled.close();
-      await absent.close();
+    defer(() => absent.close());
+    defer(() => disabled.close());
+    for (const outcome of [disabled, absent]) {
+      expect(outcome.sessions.root.events.some((e) => e.type === 'workspace/changes')).toBe(false);
+      expect(changesIn(outcome.live)).toEqual([]);
+      expect(changesIn(outcome.history)).toEqual([]);
+    }
+    const probes = [
+      `${changesSummaryPath(THREAD_ID)}?seq=1`,
+      `${changesDiffPath(THREAD_ID)}?seq=1&index=0`,
+    ];
+    for (const path of probes) {
+      const [a, b] = await Promise.all([disabled.get(path), absent.get(path)]);
+      expect(a.status, path).toBe(404);
+      expect(b.status, path).toBe(404);
+      expect(await a.text(), path).toBe(await b.text());
     }
   });
 });
@@ -638,14 +620,11 @@ describe('組裝點', () => {
     const invocation = { live: false, workspace } as const;
     const first = await createCliAgent(invocation, shipped);
     const second = await createCliAgent(invocation, shipped);
-    try {
-      expect(first.workspaceChanges).toBeDefined();
-      expect(second.workspaceChanges).toBeDefined();
-      expect(first.workspaceChanges).not.toBe(second.workspaceChanges);
-    } finally {
-      await first.dispose();
-      await second.dispose();
-    }
+    defer(() => second.dispose());
+    defer(() => first.dispose());
+    expect(first.workspaceChanges).toBeDefined();
+    expect(second.workspaceChanges).toBeDefined();
+    expect(first.workspaceChanges).not.toBe(second.workspaceChanges);
   });
 });
 
@@ -676,50 +655,44 @@ describe('工作區外', () => {
 
   it('workspace-write：經符號連結寫到根外被 fence 擋下，檔案沒變，不列', async () => {
     const outside = await outsideDirectory();
-    const outcome = await run(THROUGH_LINK, FILES, {
-      setup: (root) => symlink(outside, join(root, 'out')),
-    });
-    try {
-      expect(await readFile(join(outside, 'secret.txt'), 'utf8')).toBe('top secret\n');
-      expect(outcome.sessions.root.events.some((event) => event.type === 'workspace/changes')).toBe(
-        false,
-      );
-    } finally {
-      await outcome.close();
-    }
+    const outcome = track(
+      await run(THROUGH_LINK, FILES, {
+        setup: (root) => symlink(outside, join(root, 'out')),
+      }),
+    );
+    expect(await readFile(join(outside, 'secret.txt'), 'utf8')).toBe('top secret\n');
+    expect(outcome.sessions.root.events.some((event) => event.type === 'workspace/changes')).toBe(
+      false,
+    );
   });
 
   it('danger-full-access：列出來，`path` 是主機絕對路徑，diff 帶內容', async () => {
     // 比較會把工作區外的檔的全文送到瀏覽器；必須把這類內容留在主機上的部署要把
     // 這項功能從組裝拿掉。瀏覽器那端是通過會話認證的同一個人，讀得到的也是 harness 行程本來就讀得到的。
     const outside = await outsideDirectory();
-    const outcome = await run(THROUGH_LINK, FILES, {
-      mode: 'danger-full-access',
-      // 出廠表沒有全開：部署方加回那一組之後才起得來。
-      rows: await shippedPluginsWithFullAccess({ serve: true }),
-      setup: (root) => symlink(outside, join(root, 'out')),
+    const outcome = track(
+      await run(THROUGH_LINK, FILES, {
+        mode: 'danger-full-access',
+        // 出廠表沒有全開（#1621）：部署方加回那一組之後才起得來。
+        rows: await shippedPluginsWithFullAccess({ serve: true }),
+        setup: (root) => symlink(outside, join(root, 'out')),
+      }),
+    );
+    const target = join(await realpath(outside), 'secret.txt');
+    const event = outcome.sessions.root.events.find((entry) => entry.type === 'workspace/changes');
+    expect(event).toBeDefined();
+    const summary = await outcome.get(`${changesSummaryPath(THREAD_ID)}?seq=${event!.seq}`);
+    expect(await summary.json()).toEqual({
+      files: [{ path: target, display: target, added: 1, deleted: 1 }],
+      total: 1,
+      added: 1,
+      deleted: 1,
     });
-    try {
-      const target = join(await realpath(outside), 'secret.txt');
-      const event = outcome.sessions.root.events.find(
-        (entry) => entry.type === 'workspace/changes',
-      );
-      expect(event).toBeDefined();
-      const summary = await outcome.get(`${changesSummaryPath(THREAD_ID)}?seq=${event!.seq}`);
-      expect(await summary.json()).toEqual({
-        files: [{ path: target, display: target, added: 1, deleted: 1 }],
-        total: 1,
-        added: 1,
-        deleted: 1,
-      });
-      const diff = await outcome.get(`${changesDiffPath(THREAD_ID)}?seq=${event!.seq}&index=0`);
-      expect(await diff.json()).toMatchObject({
-        path: target,
-        hunks: [{ lines: ['-top secret', '+no secret'] }],
-      });
-    } finally {
-      await outcome.close();
-    }
+    const diff = await outcome.get(`${changesDiffPath(THREAD_ID)}?seq=${event!.seq}&index=0`);
+    expect(await diff.json()).toMatchObject({
+      path: target,
+      hunks: [{ lines: ['-top secret', '+no secret'] }],
+    });
   });
 });
 
@@ -742,56 +715,54 @@ describe('工作區是 git repo（#461）', () => {
         },
       },
     };
-    const outcome = await run(
-      [
-        { content: '寫。', toolCalls: [{ name: 'external_write', args: {} }] },
-        { content: '好了。' },
-      ],
-      { 'a.md': 'a\n' },
-      {
-        plugins: [external],
-        setup: async (root) => {
-          workspace = root;
-          const env = Object.fromEntries(
-            Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')),
-          );
-          const git = (...args: string[]) =>
-            execFileSync(
-              'git',
-              ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args],
-              {
-                cwd: root,
-                env: { ...env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
-                stdio: 'pipe',
-              },
+    const outcome = track(
+      await run(
+        [
+          { content: '寫。', toolCalls: [{ name: 'external_write', args: {} }] },
+          { content: '好了。' },
+        ],
+        { 'a.md': 'a\n' },
+        {
+          plugins: [external],
+          setup: async (root) => {
+            workspace = root;
+            const env = Object.fromEntries(
+              Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')),
             );
-          git('init', '-q');
-          git('add', '-A');
-          git('commit', '-q', '-m', 'init');
+            const git = (...args: string[]) =>
+              execFileSync(
+                'git',
+                ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args],
+                {
+                  cwd: root,
+                  env: { ...env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
+                  stdio: 'pipe',
+                },
+              );
+            git('init', '-q');
+            git('add', '-A');
+            git('commit', '-q', '-m', 'init');
+          },
         },
-      },
+      ),
     );
-    try {
-      const [payload] = changesIn(outcome.live) as { seq: number }[];
-      const query = `?seq=${payload!.seq}`;
-      const summary = await outcome.get(`${changesSummaryPath(THREAD_ID)}${query}`);
-      expect(await summary.json()).toEqual({
-        files: [{ path: 'notes.md', display: 'notes.md', added: 2, deleted: 0 }],
-        total: 1,
-        added: 2,
-        deleted: 0,
-      });
-      const diff = await outcome.get(`${changesDiffPath(THREAD_ID)}${query}&index=0`);
-      expect(await diff.json()).toMatchObject({
-        kind: 'text',
-        before: false,
-        after: true,
-        hunks: [{ lines: ['+n1', '+n2'] }],
-      });
-      expect(outcome.violations).toEqual([]);
-    } finally {
-      await outcome.close();
-    }
+    const [payload] = changesIn(outcome.live) as { seq: number }[];
+    const query = `?seq=${payload!.seq}`;
+    const summary = await outcome.get(`${changesSummaryPath(THREAD_ID)}${query}`);
+    expect(await summary.json()).toEqual({
+      files: [{ path: 'notes.md', display: 'notes.md', added: 2, deleted: 0 }],
+      total: 1,
+      added: 2,
+      deleted: 0,
+    });
+    const diff = await outcome.get(`${changesDiffPath(THREAD_ID)}${query}&index=0`);
+    expect(await diff.json()).toMatchObject({
+      kind: 'text',
+      before: false,
+      after: true,
+      hunks: [{ lines: ['+n1', '+n2'] }],
+    });
+    expect(outcome.violations).toEqual([]);
   });
 });
 
@@ -887,100 +858,91 @@ describe('擷取的時點與一輪停在哪', () => {
         },
       },
     };
-    const outcome = await run([WRITE_B, OUTSIDE_B, { content: '好了。' }], FILES, {
-      plugins: [gate, bWriter(() => workspace)],
-      approvalPolicy: 'never',
-      setup: async (root) => void (workspace = root),
-    });
-    try {
-      const events = outcome.sessions.root.events;
-      expect(resultsOf(events, 'write_file')).toEqual([{ isError: true }]);
-      expect(await readFile(join(outcome.root, 'b.md'), 'utf8')).toBe('from outside\n');
-      expect(events.some((event) => event.type === 'workspace/changes')).toBe(false);
-      expect(changesIn(outcome.live)).toEqual([]);
-      expect(outcome.violations).toEqual([]);
-    } finally {
-      await outcome.close();
-    }
+    const outcome = track(
+      await run([WRITE_B, OUTSIDE_B, { content: '好了。' }], FILES, {
+        plugins: [gate, bWriter(() => workspace)],
+        approvalPolicy: 'never',
+        setup: async (root) => void (workspace = root),
+      }),
+    );
+    const events = outcome.sessions.root.events;
+    expect(resultsOf(events, 'write_file')).toEqual([{ isError: true }]);
+    expect(await readFile(join(outcome.root, 'b.md'), 'utf8')).toBe('from outside\n');
+    expect(events.some((event) => event.type === 'workspace/changes')).toBe(false);
+    expect(changesIn(outcome.live)).toEqual([]);
+    expect(outcome.violations).toEqual([]);
   });
 
   it('子代理被工具過濾擋下的 write_file 不擷取：之後同一個檔在外面被寫，root 這一輪不列', async () => {
     let workspace = '';
-    const outcome = await run(
-      [
+    const outcome = track(
+      await run(
+        [
+          {
+            content: '委派。',
+            toolCalls: [{ name: 'task', args: { description: '寫檔', subagent_type: 'worker' } }],
+          },
+          WRITE_B,
+          { content: '子代理收工。' },
+          OUTSIDE_B,
+          { content: '根收工。' },
+        ],
+        FILES,
         {
-          content: '委派。',
-          toolCalls: [{ name: 'task', args: { description: '寫檔', subagent_type: 'worker' } }],
+          rows: await serveRowsDenyingWriteFile(),
+          plugins: [bWriter(() => workspace)],
+          setup: async (root) => void (workspace = root),
         },
-        WRITE_B,
-        { content: '子代理收工。' },
-        OUTSIDE_B,
-        { content: '根收工。' },
-      ],
-      FILES,
-      {
-        rows: await serveRowsDenyingWriteFile(),
-        plugins: [bWriter(() => workspace)],
-        setup: async (root) => void (workspace = root),
-      },
+      ),
     );
-    try {
-      const subagentEvents = outcome.sessions
-        .list()
-        .filter((entry) => entry.address.kind === 'subagent')
-        .flatMap((entry) => entry.log.events);
-      expect(resultsOf(subagentEvents, 'write_file')).toEqual([{ isError: true }]);
-      expect(await readFile(join(outcome.root, 'b.md'), 'utf8')).toBe('from outside\n');
-      expect(outcome.sessions.root.events.some((event) => event.type === 'workspace/changes')).toBe(
-        false,
-      );
-      expect(outcome.violations).toEqual([]);
-    } finally {
-      await outcome.close();
-    }
+    const subagentEvents = outcome.sessions
+      .list()
+      .filter((entry) => entry.address.kind === 'subagent')
+      .flatMap((entry) => entry.log.events);
+    expect(resultsOf(subagentEvents, 'write_file')).toEqual([{ isError: true }]);
+    expect(await readFile(join(outcome.root, 'b.md'), 'utf8')).toBe('from outside\n');
+    expect(outcome.sessions.root.events.some((event) => event.type === 'workspace/changes')).toBe(
+      false,
+    );
+    expect(outcome.violations).toEqual([]);
   });
 
   it('插話跳回模型時不算停：agent/turn-stopping 只派一次，兩段改的檔記在同一顆 workspace/changes', async () => {
     const probe = turnStoppingSteps();
-    const outcome = await run(
-      [
-        WRITE_B,
-        { content: '說完了。' },
-        {
-          content: '收到插話。',
-          toolCalls: [{ name: 'write_file', args: { file_path: '/c.md', content: 'c\n' } }],
-        },
-        { content: '都好了。' },
-      ],
-      FILES,
-      { plugins: [probe.entry], steer: { afterModelCall: 2, text: '再寫一個。' } },
+    const outcome = track(
+      await run(
+        [
+          WRITE_B,
+          { content: '說完了。' },
+          {
+            content: '收到插話。',
+            toolCalls: [{ name: 'write_file', args: { file_path: '/c.md', content: 'c\n' } }],
+          },
+          { content: '都好了。' },
+        ],
+        FILES,
+        { plugins: [probe.entry], steer: { afterModelCall: 2, text: '再寫一個。' } },
+      ),
     );
-    try {
-      const events = outcome.sessions.root.events;
-      expect(await readFile(join(outcome.root, 'c.md'), 'utf8')).toBe('c\n');
-      expect(events.filter((event) => event.type === 'turn/start')).toHaveLength(1);
-      expect(events.filter((event) => event.type === 'turn/end')).toHaveLength(1);
-      expect(probe.steps).toHaveLength(1);
-      const changes = events.filter((event) => event.type === 'workspace/changes');
-      expect(changes).toHaveLength(1);
-      const summary = await outcome.get(`${changesSummaryPath(THREAD_ID)}?seq=${changes[0]!.seq}`);
-      expect(await summary.json()).toMatchObject({
-        files: [{ path: 'b.md' }, { path: 'c.md' }],
-        total: 2,
-      });
-      expect(outcome.violations).toEqual([]);
-    } finally {
-      await outcome.close();
-    }
+    const events = outcome.sessions.root.events;
+    expect(await readFile(join(outcome.root, 'c.md'), 'utf8')).toBe('c\n');
+    expect(events.filter((event) => event.type === 'turn/start')).toHaveLength(1);
+    expect(events.filter((event) => event.type === 'turn/end')).toHaveLength(1);
+    expect(probe.steps).toHaveLength(1);
+    const changes = events.filter((event) => event.type === 'workspace/changes');
+    expect(changes).toHaveLength(1);
+    const summary = await outcome.get(`${changesSummaryPath(THREAD_ID)}?seq=${changes[0]!.seq}`);
+    expect(await summary.json()).toMatchObject({
+      files: [{ path: 'b.md' }, { path: 'c.md' }],
+      total: 2,
+    });
+    expect(outcome.violations).toEqual([]);
   });
 
   it('langgraph 下轉接格派的 step 是 0', async () => {
     const probe = turnStoppingSteps();
     const outcome = await run([WRITE_B, { content: '好了。' }], FILES, { plugins: [probe.entry] });
-    try {
-      expect(probe.steps).toEqual([0]);
-    } finally {
-      await outcome.close();
-    }
+    defer(() => outcome.close());
+    expect(probe.steps).toEqual([0]);
   });
 });

@@ -29,7 +29,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runCli } from './cli.js';
 import { createCliAgent } from './assembly-root.js';
 import { listenHttp, replyCompletion, sseChunk } from './fake-openai.testkit.js';
-import { bodyLog, serveClient, shippedPlugins } from './fixtures.js';
+import { bodyLog, serveClient, shippedPlugins, useCleanup } from './fixtures.js';
 import { DEFAULT_LIVE_MODEL_ENTRY, DEFAULT_LIVE_MODEL_ID, LIVE_API_KEY_ENV } from './live-model.js';
 import { projectKey } from './jsonl-session-store.js';
 import { loadDefaultPlugins } from './plugin-config.js';
@@ -756,14 +756,11 @@ describe('組裝：什麼時候有 attachTitle', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
   });
+  const { defer, track } = useCleanup();
 
   it('沒帶 --live 不掛：假模型的腳本會被多出來的呼叫吃掉一格', async () => {
-    const built = await createCliAgent({ live: false }, await shippedPlugins());
-    try {
-      expect(built.attachTitle).toBeUndefined();
-    } finally {
-      await built.dispose();
-    }
+    const built = track(await createCliAgent({ live: false }, await shippedPlugins()));
+    expect(built.attachTitle).toBeUndefined();
   });
 
   it('--live 預設就掛；那一列關掉就不掛', async () => {
@@ -776,13 +773,10 @@ describe('組裝：什麼時候有 attachTitle', () => {
       (await loadDefaultPlugins({ env: {}, patches: [await writePatch(DISABLE_TITLE_LLM)] }))
         .plugins,
     );
-    try {
-      expect(on.attachTitle).toBeTypeOf('function');
-      expect(off.attachTitle).toBeUndefined();
-    } finally {
-      await on.dispose();
-      await off.dispose();
-    }
+    defer(() => off.dispose());
+    defer(() => on.dispose());
+    expect(on.attachTitle).toBeTypeOf('function');
+    expect(off.attachTitle).toBeUndefined();
   });
 });
 
@@ -959,6 +953,7 @@ describe('那一列寫壞了：起動期就講，照樣起來、沒有模型標�
     running = undefined;
     vi.unstubAllEnvs();
   });
+  const { track } = useCleanup();
 
   it('serve：起得來，伺服器日誌的警告指名那一列——沒帶 --live 也一樣', async () => {
     const logged: string[] = [];
@@ -983,15 +978,13 @@ describe('那一列寫壞了：起動期就講，照樣起來、沒有模型標�
   });
 
   it('掉了算沒掛：帶 --live 也沒有模型標題，同寫 `disabled: true`', async () => {
-    const built = await createCliAgent(
-      { live: true },
-      (await loadDefaultPlugins({ env: {}, patches: [await writePatch(BAD)] })).plugins,
+    const built = track(
+      await createCliAgent(
+        { live: true },
+        (await loadDefaultPlugins({ env: {}, patches: [await writePatch(BAD)] })).plugins,
+      ),
     );
-    try {
-      expect(built.attachTitle).toBeUndefined();
-    } finally {
-      await built.dispose();
-    }
+    expect(built.attachTitle).toBeUndefined();
   });
 });
 

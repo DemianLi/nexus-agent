@@ -888,6 +888,7 @@ mod http {
     use std::sync::{Arc, Mutex};
 
     use super::common::fake_mcp::{handler, FakeMcp, Sessions};
+    use super::common::{client, wait_for};
     use super::common::{fixture, Request, Response, TlsServer};
     use super::*;
     use nexus_host::mcp::connection::{call_meta, connect, instructions_of, Http};
@@ -895,11 +896,6 @@ mod http {
     use nexus_host::proxy::ProxyPolicy;
     use nexus_host::tls::{client_config, http_client};
     use rmcp::model::CallToolRequestParams;
-
-    fn client() -> reqwest::Client {
-        let config = client_config(&fixture("ca-a.pem")).expect("根");
-        http_client(config, &ProxyPolicy::direct()).expect("客戶端")
-    }
 
     fn start(fake: FakeMcp) -> (u16, Arc<Mutex<Vec<Request>>>) {
         let log: Arc<Mutex<Vec<Request>>> = Arc::default();
@@ -1285,27 +1281,6 @@ mod http {
     mod bridge {
         use super::*;
         use nexus_host::mcp::bridge::{Action, Bridge, Command, Outcome};
-
-        /// 等喚醒 fd 可讀、取走結果，直到 `want` 挑中一則；其餘的（日誌等）丟掉。
-        fn wait_for(bridge: &Bridge, want: impl Fn(&Outcome) -> bool) -> Outcome {
-            let deadline = std::time::Instant::now() + Duration::from_secs(10);
-            loop {
-                for outcome in bridge.take() {
-                    if want(&outcome) {
-                        return outcome;
-                    }
-                }
-                let left = deadline.saturating_duration_since(std::time::Instant::now());
-                assert!(!left.is_zero(), "等不到結果");
-                let mut fd = libc::pollfd {
-                    fd: bridge.wake_fd(),
-                    events: libc::POLLIN,
-                    revents: 0,
-                };
-                // SAFETY: 指向這個 frame 上一個活著的 pollfd，nfds 是 1。
-                unsafe { libc::poll(&mut fd, 1, left.as_millis() as libc::c_int) };
-            }
-        }
 
         fn opened(bridge: &Bridge, open: u64) -> Result<nexus_host::mcp::bridge::Opened, String> {
             match wait_for(

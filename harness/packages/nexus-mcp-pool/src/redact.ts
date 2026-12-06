@@ -1,6 +1,5 @@
 /**
- * MCP 連線手上已解析的憑證值，從錯誤與診斷的文字裡遮掉（[#2669](https://github.com/DemianLi/nexus-agent/issues/2669)、
- * [#2570](https://github.com/DemianLi/nexus-agent/issues/2570)）。規則、形式與樣本同 Rust 宿主的 `harness/native/sandbox-spawner/host/src/mcp/redact.rs`，
+ * MCP 連線手上已解析的憑證值，從錯誤與診斷的文字裡遮掉。規則、形式與樣本同 Rust 宿主的 `harness/native/sandbox-spawner/host/src/mcp/redact.rs`，
  * 兩邊跑同一份 `harness/native/sandbox-spawner/credentials-vectors.json` 的 `redact[]`（見 `redact.test.ts`）。
  * 成功結果用的 {@link Redactor.redactText} 還沒有呼叫端，只有共用樣本在跑。
  *

@@ -60,7 +60,6 @@ export const AGENT_MESSAGE = 'subagent/agent-message';
 export interface AgentMessagePayload {
   /** 那一格 entry 的 `id`，也是去重的鍵。 */
   readonly id: string;
-  /** 寄件的背景子代理的會話 id。 */
   readonly senderSessionId: string;
   /** 它的編號，對得上委派卡（`background-subagent` 的 `runId`）。 */
   readonly runId: string;
@@ -100,8 +99,7 @@ export interface SettleNoticePayload {
 }
 
 /**
- * 排著的一件。結構上是 `@nexus/core` 的 `QueuedInput`，這裡另寫一份。命令與回饋的詞彙已改成 core 的別名
- * （[#683](https://github.com/DemianLi/nexus-agent/issues/683)，見 `protocol.ts` 的 `SlashDescriptor`）；這一組還沒，
+ * 排著的一件。結構上是 `@nexus/core` 的 `QueuedInput`，這裡另寫一份。
  * 型別歸屬見 [#679](https://github.com/DemianLi/nexus-agent/issues/679)。
  */
 export interface WireQueuedInput {

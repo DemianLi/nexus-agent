@@ -1,5 +1,5 @@
 /**
- * 卡死的 stdio server 能恢復嗎（[#2194](https://github.com/DemianLi/nexus-agent/issues/2194)）：**真的起子行程、真的讓事件迴圈空轉**，兩種協議各跑。
+ * 卡死的 stdio server 能恢復嗎：**真的起子行程、真的讓事件迴圈空轉**，兩種協議各跑。
  * 要分得出兩件事：`spin` 之後什麼都收不到，要收掉重連；`hang` 只是那個呼叫不回，連線還活著，不能收。
  *
  * 每台子行程帶一個獨一無二的記號參數，用 `pgrep -f` 只數自己的（同 `reconnect.test.ts`）。

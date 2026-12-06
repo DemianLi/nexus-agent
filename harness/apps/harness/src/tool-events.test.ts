@@ -19,10 +19,12 @@ import { createAskUserPlugin } from './ask-user.fixture.js';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { createNexusAgent } from './agent-factory.js';
-import { humanChannelPlugin } from './fixtures.js';
+import { humanChannelPlugin, useCleanup } from './fixtures.js';
 import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
+
+const { defer } = useCleanup();
 
 const ROOT_ID = 'tool-events-root';
 
@@ -183,33 +185,30 @@ describe('一次成功的呼叫', () => {
       [{ content: '回聲。', toolCalls: [{ name: 'echo', args: { text: '嗨' } }] }, ...done],
       [toolsPlugin],
     );
-    try {
-      if (streaming) {
-        for await (const _ of await run.agent.streamEvents(toAgentInvocation('跑。') as never, {
-          ...run.config,
-          version: 'v3',
-        })) {
-          void _;
-        }
-      } else {
-        await run.agent.invoke(toAgentInvocation('跑。'), run.config);
+    defer(() => run.close());
+    if (streaming) {
+      for await (const _ of await run.agent.streamEvents(toAgentInvocation('跑。') as never, {
+        ...run.config,
+        version: 'v3',
+      })) {
+        void _;
       }
-      const events = toolEvents(run.root());
-      expect(events.map((event) => event.type)).toEqual(['tool/call', 'tool/result']);
-      const call = events[0]!.data as ToolCall;
-      const { message, ...result } = events[1]!.data as ToolResult;
-      expect(call.name).toBe('echo');
-      expect(JSON.parse(call.arguments)).toEqual({ text: '嗨' });
-      expect(call.callId.length).toBeGreaterThan(0);
-      expect(result).toEqual({ callId: call.callId, isError: false });
-      // 帶的是模型收到的那一則，推回來同一個 `tool_call_id`、同一句話。
-      expect(message).toBeDefined();
-      const back = fromLoggedMessage(message!) as ToolMessage;
-      expect(back.tool_call_id).toBe(call.callId);
-      expect(back.text).toBe('回聲：嗨');
-    } finally {
-      await run.close();
+    } else {
+      await run.agent.invoke(toAgentInvocation('跑。'), run.config);
     }
+    const events = toolEvents(run.root());
+    expect(events.map((event) => event.type)).toEqual(['tool/call', 'tool/result']);
+    const call = events[0]!.data as ToolCall;
+    const { message, ...result } = events[1]!.data as ToolResult;
+    expect(call.name).toBe('echo');
+    expect(JSON.parse(call.arguments)).toEqual({ text: '嗨' });
+    expect(call.callId.length).toBeGreaterThan(0);
+    expect(result).toEqual({ callId: call.callId, isError: false });
+    // #305：帶的是模型收到的那一則，推回來同一個 `tool_call_id`、同一句話。
+    expect(message).toBeDefined();
+    const back = fromLoggedMessage(message!) as ToolMessage;
+    expect(back.tool_call_id).toBe(call.callId);
+    expect(back.text).toBe('回聲：嗨');
   });
 });
 
@@ -235,29 +234,26 @@ describe('每一種失敗從它真正的生產者冒出來', () => {
       ],
       [toolsPlugin],
     );
-    try {
-      await run.agent.invoke(toAgentInvocation('跑。'), run.config);
-      const results = resultsByName(run.root());
-      expect(results.get('slow')?.error).toEqual({
-        name: 'ToolTimeoutError',
-        code: 'TOOL_TIMEOUT',
-      });
-      expect(results.get('report')?.error).toEqual({
-        name: 'ToolOutputError',
-        code: 'INVALID_TOOL_OUTPUT',
-      });
-      expect(results.get('typed')?.error).toEqual({ name: 'ToolArgsError', code: 'INVALID_ARGS' });
-      expect(results.get('nope')?.error).toEqual({
-        name: 'ToolNotFoundError',
-        code: 'UNKNOWN_TOOL',
-      });
-      const boom = results.get('boom');
-      expect(boom?.isError).toBe(true);
-      expect(boom !== undefined && 'error' in boom).toBe(false);
-      expect([...results.values()].every((result) => result.isError)).toBe(true);
-    } finally {
-      await run.close();
-    }
+    defer(() => run.close());
+    await run.agent.invoke(toAgentInvocation('跑。'), run.config);
+    const results = resultsByName(run.root());
+    expect(results.get('slow')?.error).toEqual({
+      name: 'ToolTimeoutError',
+      code: 'TOOL_TIMEOUT',
+    });
+    expect(results.get('report')?.error).toEqual({
+      name: 'ToolOutputError',
+      code: 'INVALID_TOOL_OUTPUT',
+    });
+    expect(results.get('typed')?.error).toEqual({ name: 'ToolArgsError', code: 'INVALID_ARGS' });
+    expect(results.get('nope')?.error).toEqual({
+      name: 'ToolNotFoundError',
+      code: 'UNKNOWN_TOOL',
+    });
+    const boom = results.get('boom');
+    expect(boom?.isError).toBe(true);
+    expect(boom !== undefined && 'error' in boom).toBe(false);
+    expect([...results.values()].every((result) => result.isError)).toBe(true);
   });
 });
 
@@ -351,30 +347,27 @@ describe('被核准閘門中斷的呼叫', () => {
       [{ content: '動手。', toolCalls: [{ name: 'danger', args: {} }] }, ...done],
       [toolsPlugin, gatePlugin],
     );
-    try {
-      const paused = await run.agent.invoke(toAgentInvocation('跑。'), run.config);
-      expect(paused.__interrupt__).toBeDefined();
-      expect(toolEvents(run.root()).map((event) => event.type)).toEqual(['tool/call']);
+    defer(() => run.close());
+    const paused = await run.agent.invoke(toAgentInvocation('跑。'), run.config);
+    expect(paused.__interrupt__).toBeDefined();
+    expect(toolEvents(run.root()).map((event) => event.type)).toEqual(['tool/call']);
 
-      await run.agent.invoke(
-        new Command({ resume: { decisions: [{ type: decision }] } }) as never,
-        run.config,
-      );
-      const events = toolEvents(run.root());
-      expect(events.map((event) => event.type)).toEqual(['tool/call', 'tool/call', 'tool/result']);
-      const callIds = events.map((event) => (event.data as ToolCall | ToolResult).callId);
-      expect(new Set(callIds).size).toBe(1);
-      const { message: _message, ...verdict } = events[2]!.data as ToolResult;
-      expect(verdict).toEqual({
-        callId: callIds[0],
-        isError,
-        ...(decision === 'reject'
-          ? { error: { name: 'ApprovalDenied', code: APPROVAL_REJECTED_BY_USER } }
-          : {}),
-      });
-    } finally {
-      await run.close();
-    }
+    await run.agent.invoke(
+      new Command({ resume: { decisions: [{ type: decision }] } }) as never,
+      run.config,
+    );
+    const events = toolEvents(run.root());
+    expect(events.map((event) => event.type)).toEqual(['tool/call', 'tool/call', 'tool/result']);
+    const callIds = events.map((event) => (event.data as ToolCall | ToolResult).callId);
+    expect(new Set(callIds).size).toBe(1);
+    const { message: _message, ...verdict } = events[2]!.data as ToolResult;
+    expect(verdict).toEqual({
+      callId: callIds[0],
+      isError,
+      ...(decision === 'reject'
+        ? { error: { name: 'ApprovalDenied', code: APPROVAL_REJECTED_BY_USER } }
+        : {}),
+    });
   });
 });
 
@@ -392,16 +385,13 @@ describe('ask_user_question', () => {
       ],
       [createAskUserPlugin()],
     );
-    try {
-      await run.agent.invoke(toAgentInvocation('跑。'), run.config);
-      await run.agent.invoke(new Command({ resume: { cancelled: true } }) as never, run.config);
-      expect(resultsByName(run.root()).get('ask_user_question')).toEqual({
-        callId: expect.any(String),
-        isError: true,
-        error: { name: 'UserQuestionError', code: 'ASK_CANCELLED' },
-      });
-    } finally {
-      await run.close();
-    }
+    defer(() => run.close());
+    await run.agent.invoke(toAgentInvocation('跑。'), run.config);
+    await run.agent.invoke(new Command({ resume: { cancelled: true } }) as never, run.config);
+    expect(resultsByName(run.root()).get('ask_user_question')).toEqual({
+      callId: expect.any(String),
+      isError: true,
+      error: { name: 'UserQuestionError', code: 'ASK_CANCELLED' },
+    });
   });
 });

@@ -1,5 +1,5 @@
 /**
- * 交接保真度評估的資料集（[#2774](https://github.com/DemianLi/nexus-agent/issues/2774)）：腳本化的長對話，裡面埋已知事實，
+ * 交接保真度評估的資料集：腳本化的長對話，裡面埋已知事實，
  * 摘要之後問同一組題目，看事實有沒有活過摘要。
  *
  * 每個變體是一到四段對話。每一段都長過評估用的摘要門檻，而且**事實全在前半、結尾是一長串不含事實的雜訊**：摘要器逐字留下的
@@ -9,7 +9,7 @@
  * 題目的 `mentions` 是答案裡必須出現的字串（比對不看空白），交給 `../scorers.ts` 的 `scoreMentions` 計分；所以事實盡量挑寫法固定的
  * （編號、路徑、不帶千分位的數字），題目也要求照寫。`stale` 是被推翻的舊結論，答案裡出現就記一筆過時命中，不進分數。
  *
- * {@link DETAIL_VARIANTS} 是另一組（[#2908](https://github.com/DemianLi/nexus-agent/issues/2908)）：事實是幾十列清冊或一份名單裡的某一筆，
+ * {@link DETAIL_VARIANTS} 是另一組：事實是幾十列清冊或一份名單裡的某一筆，
  * 設計成摘要帶不走整張表，題目問的那一筆要從日誌讀回才答得出來。它量的是讀回工具，不是摘要寫得全不全。
  */
 
@@ -388,7 +388,6 @@ export const FIDELITY_VARIANTS: readonly FidelityVariant[] = [
   },
   {
     // 後兩段只有雜訊：前兩段的事實分別要活過四次與三次摘要
-    // （[#2776](https://github.com/DemianLi/nexus-agent/issues/2776)）。
     id: 'quad',
     title: '連續摘要四次',
     segments: [
@@ -547,7 +546,7 @@ function propertyTagQuestion(index: number): FidelityQuestion {
 }
 
 /**
- * 摘要留不住答案的三個變體（[#2908](https://github.com/DemianLi/nexus-agent/issues/2908)）。不在 {@link FIDELITY_VARIANTS} 裡：
+ * 摘要留不住答案的三個變體。不在 {@link FIDELITY_VARIANTS} 裡：
  * 那五個量摘要保真度；這三個要配讀回工具看，預設不跑。
  */
 export const DETAIL_VARIANTS: readonly FidelityVariant[] = [

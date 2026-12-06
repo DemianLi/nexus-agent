@@ -9,7 +9,7 @@ import { useConversation } from '@/shared/connection/use-conversation';
 import { scriptedClient, tick } from '@/test/scripted-client';
 
 /**
- * 回饋 hook 接在連線核心上的行為：重連時補讀評分（#772）、收回評分失敗與送出之後的謝謝講在狀態列、`/feedback` 開對話框。
+ * 回饋 hook 接在連線核心上的行為：重連時補讀評分、收回評分失敗與送出之後的謝謝講在狀態列、`/feedback` 開對話框。
  * 評分控制器本身驗在 `features/feedback/ratings.test.ts`。
  */
 

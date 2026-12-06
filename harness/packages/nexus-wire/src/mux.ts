@@ -1,6 +1,6 @@
 /**
- * 同一分頁的下行共用一條 WebSocket（[#2262](https://github.com/DemianLi/nexus-agent/issues/2262)）：HTTP/1.1 每個來源只有 6 條連線，
- * 一頁佔 2 條長連線，開到第三分頁就用滿，之後的請求都排不到（#2250）。
+ * 同一分頁的下行共用一條 WebSocket：HTTP/1.1 每個來源只有 6 條連線，
+ * 一頁佔 2 條長連線，開到第三分頁就用滿，之後的請求都排不到。
  *
  * **這條線只是載體。** 這條線上跑的是「一個 HTTP 請求與它的回應」：`open` 帶方法、路徑與本文，server 交給同一支 `handle`，回應的狀態、
  * content type 與本文原樣送回來，SSE 的文字一個字不動。解碼、拒絕封包、重連都留在 `client.ts` 與呼叫端，所以 {@link createMuxFetch}

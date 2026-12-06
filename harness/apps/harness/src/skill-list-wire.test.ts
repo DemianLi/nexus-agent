@@ -24,6 +24,7 @@ import {
   loopbackRequest,
   noSessions,
   TEST_BROWSER_AUTH,
+  useCleanup,
 } from './fixtures.js';
 import { startScriptedServe } from './scripted-serve.js';
 import type { ScriptedServe } from './scripted-serve.js';
@@ -38,6 +39,7 @@ const serves: ScriptedServe[] = [];
 afterEach(async () => {
   for (const serve of serves.splice(0)) await serve.close();
 });
+const { track } = useCleanup();
 
 /** 工作區：`<dir>/<名字>/SKILL.md`（`dir` 預設 `skills`），frontmatter 可以多帶幾行。 */
 function workspace(
@@ -235,34 +237,32 @@ describe('清單本身拋錯', () => {
     const skillCatalog: SkillCatalog = async () => {
       throw new Error('磁碟不見了');
     };
-    const handler = createWireHandler({
-      auth: TEST_BROWSER_AUTH,
-      createAgent: async () => ({
-        agent: adaptLangGraph(
-          createDeepAgent({
-            model: new ScriptedChatModel({ turns: [{ content: '好。' }] }),
-            backend: new StateBackend(),
-            checkpointer: new MemorySaver(),
-          }),
-        ),
-        attachSessions: noSessions,
-        commands: emptyCommandPoint(),
-        skillCatalog,
-        dispose: async () => undefined,
+    const handler = track(
+      createWireHandler({
+        auth: TEST_BROWSER_AUTH,
+        createAgent: async () => ({
+          agent: adaptLangGraph(
+            createDeepAgent({
+              model: new ScriptedChatModel({ turns: [{ content: '好。' }] }),
+              backend: new StateBackend(),
+              checkpointer: new MemorySaver(),
+            }),
+          ),
+          attachSessions: noSessions,
+          commands: emptyCommandPoint(),
+          skillCatalog,
+          dispose: async () => undefined,
+        }),
       }),
+    );
+    const client = createWireClient({
+      baseUrl: 'http://skill.test',
+      fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
     });
-    try {
-      const client = createWireClient({
-        baseUrl: 'http://skill.test',
-        fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-      });
-      expect(await client.skillList('t')).toEqual({
-        kind: 'rejected',
-        code: 'unknown_error',
-        message: '技能清單讀不出來，原因記在 serve 的日誌',
-      });
-    } finally {
-      await handler.close();
-    }
+    expect(await client.skillList('t')).toEqual({
+      kind: 'rejected',
+      code: 'unknown_error',
+      message: '技能清單讀不出來，原因記在 serve 的日誌',
+    });
   });
 });

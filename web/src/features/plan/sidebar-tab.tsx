@@ -14,10 +14,10 @@ import type { PlanDocument, PlanScanOutcome } from '@/shared/connection/plan-doc
 /** 計劃分頁的座標：一份計劃一個分頁。 */
 export type PlanSidebarTab = {
   readonly kind: 'plan';
-  /** 交出這份計劃的那次工具呼叫 id（#654）；審核請求沒帶的話是 `review:<interruptId>`。 */
+  /** 交出這份計劃的那次工具呼叫 id；審核請求沒帶的話是 `review:<interruptId>`。 */
   readonly id: string;
   /**
-   * 知道過的計劃標題（#2014）。標籤先讀計劃庫，沒有才用它，所以重新整理後沒選過、還沒掃的分頁也寫得出標題。工具呼叫的
+   * 知道過的計劃標題。標籤先讀計劃庫，沒有才用它，所以重新整理後沒選過、還沒掃的分頁也寫得出標題。工具呼叫的
    * 參數不會變，記下來的不會過期。`review:` 的不記：
    * 它不在日誌裡，中斷結束後就找不到了（{@link planTab}）。
    */
@@ -66,7 +66,7 @@ export const PLAN_TAB = defineTab<PlanSidebarTab>({
 
 declare module '@/shared/right-sidebar/api' {
   interface RightSidebarSources {
-    /** 對話裡的計劃，以計劃分頁的 id 為鍵（#654）。 */
+    /** 對話裡的計劃，以計劃分頁的 id 為鍵。 */
     readonly plans?: ReadonlyMap<string, PlanDocument> | undefined;
     /**
      * 計劃分頁的旁路掃描（#1798，`Conversation.findPlan`）：那一份計劃不在載入的對話裡時，往前一頁一頁讀歷史找它，不動對話窗口。

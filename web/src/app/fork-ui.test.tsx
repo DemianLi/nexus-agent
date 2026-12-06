@@ -29,7 +29,7 @@ import { memoryStorage } from '@/test/memory-storage';
 /**
  * 回覆下面的分支鈕（[#1581](https://github.com/DemianLi/nexus-agent/issues/1581) 刀 2）。
  *
- * **server 怎麼分、切點換算對不對驗在 `@nexus/harness`**（#1580）；「失敗收尾」那一格怎麼標驗在 `@nexus/wire` 的
+ * **server 怎麼分、切點換算對不對驗在 `@nexus/harness`**；「失敗收尾」那一格怎麼標驗在 `@nexus/wire` 的
  * `turn-tail.test.ts`；佔位與晚到的清單驗在 `features/threads/status.test.ts`。這裡驗點下去之後送了什麼、照什麼順序、畫面變成什麼，
  * 所以 client 是假的、frame 是手餵的。
  */
@@ -74,7 +74,7 @@ function fakeClient(
     readonly events?: readonly Event[];
     readonly fork?: () => Promise<CommandOutcome<ThreadForkResult>>;
     readonly rename?: (title: string) => Promise<CommandOutcome<ThreadRenameResult>>;
-    /** 換掉清單的回應（#1964）；沒給就照真的 server 列。 */
+    /** 換掉清單的回應；沒給就照真的 server 列。 */
     readonly list?: () => Promise<ThreadListOutcome>;
   } = {},
 ) {

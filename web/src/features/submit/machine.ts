@@ -130,11 +130,11 @@ export function createSubmitMachine<A extends { readonly id: string }>(
   /**
    * 認出是命令、`slash.run` 還在途（[#1941](https://github.com/DemianLi/nexus-agent/issues/1941)，dsh 送出狀態機的
    * `submitting`，`input/machine.ts:138`）：等的期間不收下一次送出、輸入框鎖住；收下才清草稿，沒收下草稿不動。只管不帶附件的
-   * 命令：帶附件的由 `removalLocked` 擋（#733）。
+   * 命令：帶附件的由 `removalLocked` 擋。
    */
   let submitting = false;
   const syncLocked = () => patch({ locked: adjudicating || submitting });
-  // 上次沒送出去的那一句和它的請求編號（#1335）：原樣重送時沿用，伺服器才認得是同一句；收下了就丟掉。
+  // 上次沒送出去的那一句和它的請求編號：原樣重送時沿用，伺服器才認得是同一句；收下了就丟掉。
   let pendingRequest: PendingRequest | undefined;
 
   const setDraftWith = (update: (current: string) => string) =>
@@ -142,7 +142,7 @@ export function createSubmitMachine<A extends { readonly id: string }>(
 
   const submit = (gesture: SubmitGesture): void => {
     const options = read();
-    // 鎖是同步的：同一個 tick 裡的第二下不必等重畫（#1941）。
+    // 鎖是同步的：同一個 tick 裡的第二下不必等重畫。
     if (
       !options.allowed(snapshot.draft) ||
       !options.enabled ||
@@ -159,7 +159,7 @@ export function createSubmitMachine<A extends { readonly id: string }>(
       if (modelRan) patch({ draft: '' });
       return;
     }
-    // 跑著時 Cmd/Ctrl+Enter 是插話（#710）：這一輪不停，那句下一步送進模型。按下去那一刻就定。
+    // 跑著時 Cmd/Ctrl+Enter 是插話：這一輪不停，那句下一步送進模型。按下去那一刻就定。
     const mode = options.mode(gesture);
     // 認命令那一段的期間輸入框鎖著，這裡讀到的附件、標記就是畫面上的值。
     const feedbackOnly = text.trim() === FEEDBACK_COMMAND_LINE;
@@ -170,9 +170,9 @@ export function createSubmitMachine<A extends { readonly id: string }>(
     const mentionedAgent = snapshot.mentionedAgent;
     const names = options.commands?.names(text) === true;
 
-    // `route` 是等清單認出來的結果（沒認就是 `undefined`），一路交給 `send`，不再認第二次（#1929）。不認命令的組裝一律是一句話。
+    // `route` 是等清單認出來的結果（沒認就是 `undefined`），一路交給 `send`，不再認第二次。不認命令的組裝一律是一句話。
     const proceed = (route: 'command' | 'sentence' | undefined, detached = false) => {
-      // 開頭是不是命令照送出路由認（#1929）：技能的 `/deploy 今天` 是一句話。
+      // 開頭是不是命令照送出路由認：技能的 `/deploy 今天` 是一句話。
       const isCommand = route === undefined ? names : route === 'command';
       // 沒宣告 input、整行只有 `/名字` 的命令照 dsh 的 detached（`ui-commands/src/client/service.ts:361-365` 先
       // `consumeVia` 再 `runDetached`，`input/machine.ts:155-175` 收到 `'handled'` 就回 plain，#1971）：當場拿掉、
@@ -207,7 +207,7 @@ export function createSubmitMachine<A extends { readonly id: string }>(
       // 命令不帶提及（留著，同附件）；否則這一句送出就用掉它。技能的 `/deploy 今天` 照樣帶。
       const mentioned = isCommand ? undefined : mentionedAgent;
       if (mentioned !== undefined) patch({ mentionedAgent: undefined });
-      // 跟上次沒送出去的那一句完全相同才沿用它的編號；改過字、換了點名、增減附件都是新的一句（#1335）。
+      // 跟上次沒送出去的那一句完全相同才沿用它的編號；改過字、換了點名、增減附件都是新的一句。
       const sentence: Sentence = {
         text,
         mention: mentioned?.name,
@@ -261,7 +261,7 @@ export function createSubmitMachine<A extends { readonly id: string }>(
         if (rejected === undefined) return;
         // 「沒送出去」可能其實到了、只是回條斷了：留著編號，原樣重送這一句時帶同一個。
         pendingRequest = { id: requestId, sentence };
-        // 沒收下（#645 Q4）：草稿放回去——人已經開始打下一句的話不蓋掉——並說出原因。
+        // 沒收下：草稿放回去——人已經開始打下一句的話不蓋掉——並說出原因。
         setDraftWith((current) => (current === '' ? text : current));
         // 標記不放回鎖住的輸入框：那一行送出時帶的是按 Enter 當下的標記，放回去畫面就跟送出的對不上
         // （dsh `facade.ts:301-304` 的 `draftInitializationBlocked`，#1929）。草稿那一行不用擋：鎖住時草稿一定不是空的。
@@ -271,7 +271,7 @@ export function createSubmitMachine<A extends { readonly id: string }>(
         if ('cancelled' in rejected) {
           options.report({ kind: 'cancelled', message: rejected.message });
         } else if (rejected.uncertain === true) {
-          // 斷在網路層：可能其實到了。不說「沒送出去」，說原樣重送是安全的（#1335）。
+          // 斷在網路層：可能其實到了。不說「沒送出去」，說原樣重送是安全的。
           options.report({ kind: 'uncertain', message: rejected.message });
         } else {
           options.report({ kind: 'rejected', message: rejected.message });

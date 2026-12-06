@@ -11,7 +11,7 @@
  *   之後才回來的清單會把剛寫進去的版本蓋回舊的。
  *
  * **伺服器不收評分（`not_supported`，[#1849](https://github.com/DemianLi/nexus-agent/issues/1849)）是 `unsupported`，不是 `failed`**：
- * 落盤關掉的組裝（#1606）三個 method 都回這個碼。判的是 `rejected` 的 `code`，不比訊息。`failed` 下一次滑過或按下去會再試，
+ * 落盤關掉的組裝三個 method 都回這個碼。判的是 `rejected` 的 `code`，不比訊息。`failed` 下一次滑過或按下去會再試，
  * `unsupported` 不再試（試了也一樣），畫面據它把讚踩停用、講原因，按下去不開對話框。**重連的 {@link RatingsController.resync} 照樣重讀**：
  * 伺服器重開、改成落盤開著之後，讀成功就回到 `ready`。
  *
@@ -62,7 +62,7 @@ function failed(failure: string): RatingsResult {
 /** 伺服器不收評分時回的碼，同 `@nexus/wire` 的 `CommandOutcome` 說的那一個。 */
 const NOT_SUPPORTED = 'not_supported';
 
-/** 這條線收不了的那一種是不是「伺服器不收評分」：看碼，不看訊息（#1849）。 */
+/** 這條線收不了的那一種是不是「伺服器不收評分」：看碼，不看訊息。 */
 function isUnsupported(outcome: { readonly kind: string; readonly code?: string }): boolean {
   return outcome.kind === 'rejected' && outcome.code === NOT_SUPPORTED;
 }

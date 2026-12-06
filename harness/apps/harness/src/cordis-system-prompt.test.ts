@@ -2,7 +2,7 @@ import { Context } from '@nexus/cordis';
 import type { Context as CordisContext } from '@nexus/cordis';
 import Loader from '@nexus/cordis-plugin-loader';
 import * as definition from '@nexus/plugin-system-prompt';
-import { checkConformance } from '@nexus/sdk';
+import { checkConformance } from '@nexus/sdk/conformance';
 import {
   HARNESS_IDENTITY_SENTENCE,
   SystemPromptTemplateError,

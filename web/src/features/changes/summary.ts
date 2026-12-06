@@ -8,7 +8,7 @@
  * - 其他失敗（400、500、斷線、形狀不對）一樣當成沒有——dsh 的 `failed: 'missing'`、`retryable: () => false`。
  *
  * 網址與回應的形狀檢查都用 `@nexus/wire` 的 `changesSummaryUrl`、`isChangesSummary`（[#684](https://github.com/DemianLi/nexus-agent/issues/684)），
- * 跟 harness 同一個來源；會話認證靠同源的 cookie（#424）。
+ * 跟 harness 同一個來源；會話認證靠同源的 cookie。
  *
  * @module
  */

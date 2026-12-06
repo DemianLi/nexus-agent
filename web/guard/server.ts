@@ -5,7 +5,7 @@ import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /**
- * 瀏覽器護欄的靜態伺服器（#1512）。**不用 `vite preview`**：網頁從來不由 Vite 服務（#426，`../vite.config.ts`）。
+ * 瀏覽器護欄的靜態伺服器。**不用 `vite preview`**：網頁從來不由 Vite 服務（#426，`../vite.config.ts`）。
  *
  * - 綁 `127.0.0.1`、隨機埠（`listen(0)`），量完一定關（`close()`；測試在 `afterAll` 與例外路徑都會叫）。
  * - `/` 是測試頁：`guard/dist/index.html` 插上出貨 `dist/index.html` 的 `<link rel="stylesheet">`——量的就是出貨的那份 CSS。

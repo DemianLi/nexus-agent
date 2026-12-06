@@ -5,7 +5,7 @@
  *   （`projectKey(cwd)`），照它分只會有一組；UI 的形狀以 shadcn 為基底，不必照 dsh（docs/web-ui.md §14.1）。
  * - **空白的那一列不進分組**：它的時間是建立時間，不是誰說過話（`thread-list.tsx` 不帶時間的同一個理由），排在所有組前面。
  * - **這裡只比標題**：列表上寫的那一句（模型產生的，還沒產生時是第一則人打的字的開頭），不分大小寫、子字串。這是 dsh 側欄在前端做的那一半
- *   （`ui-workspace/src/client/tree.ts` 的 `deriveSearchResults`）；內容那一半問伺服器，合併在 `features/threads/search.ts`（#760）。
+ *   （`ui-workspace/src/client/tree.ts` 的 `deriveSearchResults`）；內容那一半問伺服器，合併在 `features/threads/search.ts`。
  *   沒有標題的列（空白、只有目標排的輪次）搜尋時不列：畫面上那一句是我們替它寫的說明，不是它的標題。
  *
  * @module
@@ -63,7 +63,7 @@ export interface ThreadGroups {
 }
 
 /**
- * @param isBlank - 這一列算不算空白。側欄傳 `ThreadDirectory.blankOf`：清單說空白、但全域下行說在跑過的那條不算（#1600）。
+ * @param isBlank - 這一列算不算空白。側欄傳 `ThreadDirectory.blankOf`：清單說空白、但全域下行說在跑過的那條不算。
  */
 export function groupThreads(
   items: readonly ThreadSummary[],

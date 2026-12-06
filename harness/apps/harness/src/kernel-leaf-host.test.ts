@@ -3,8 +3,8 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { createCordisRoot } from './cordis-root.js';
-import type { CordisRoot } from './cordis-root.js';
+import { createLeafRoot } from './leaf-root.js';
+import type { LeafRoot } from './leaf-root.js';
 import { createKernelLeaf } from './kernel-leaf-host.js';
 import type { LeafReportBody } from './kernel-leaf.js';
 import { V2_FIXTURE_ID, V2_FIXTURE_TOOL } from './kernel-v2.fixture.js';
@@ -14,7 +14,7 @@ import { useTempDirs } from './temp-dirs.testkit.js';
 const temps = useTempDirs();
 
 const V2_MODULE = import.meta.resolve('./kernel-v2.fixture.ts');
-const roots: CordisRoot[] = [];
+const roots: LeafRoot[] = [];
 
 afterEach(async () => {
   for (const root of roots.splice(0)) await root.dispose().catch(() => undefined);
@@ -23,9 +23,8 @@ afterEach(async () => {
 function fixture() {
   const dir = temps.tempDir('nexus-leaf-host-', { mode: 0o700 });
   const shipped = join(dir, 'cordis.yml');
-  const root = createCordisRoot();
+  const root = createLeafRoot();
   roots.push(root);
-  root.tree.hostKernel();
   const reports: LeafReportBody[] = [];
   const leaf = createKernelLeaf(
     root.tree,

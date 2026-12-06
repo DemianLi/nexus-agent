@@ -21,7 +21,7 @@ import {
   THREAD_WRITER_HELD_TEXT,
 } from '@/shared/connection/refusal-text';
 
-/** 側欄會話管理的接線（#633）：集合以 server 回的為準、舊回應不蓋新的、列表一來蓋在上面的就作廢。 */
+/** 側欄會話管理的接線：集合以 server 回的為準、舊回應不蓋新的、列表一來蓋在上面的就作廢。 */
 
 afterEach(cleanup);
 
@@ -42,7 +42,7 @@ function deferred<V>() {
   return { promise, resolve };
 }
 
-/** 一次重畫給 directory 的：列表，加上全域下行推來的集合與刪除數（#2990）。 */
+/** 一次重畫給 directory 的：列表，加上全域下行推來的集合與刪除數。 */
 interface Props {
   readonly listing: Listing;
   readonly pushedSets?: ThreadDirectory['pushedSets'];

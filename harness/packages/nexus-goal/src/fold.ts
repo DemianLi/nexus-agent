@@ -9,7 +9,7 @@
  * ## `roundsStarted` 是折疊出來的，不是誰寫進 `goal/change` 的
  *
  * `roundsStarted` 從 `turn/start` 的 `kind: 'goal'` 輪次推進
- * （[#180](https://github.com/DemianLi/nexus-agent/issues/180)）。**只有被準入的那一顆
+ * **只有被準入的那一顆
  * 會推進計數**——四格全部對上（同一個目標、同一個修訂號、剛好是下一輪、沒超過上限）才
  * 算，任何一格不符是拋不是跳過。
  *
@@ -286,9 +286,8 @@ function validateSnapshotTransition(
     case 'resume': {
       requireSameDefinition(current, next, change.operation);
       const resumable: ReadonlySet<GoalPhase> = new Set<GoalPhase>(['active', 'paused', 'blocked']);
-      // `state.roundsStarted >= next.maxGoalRounds` 這一半在驅動器落地之後**兩側都走得到**：
-      // 一個燒完預算的目標要先被調高上限才 resume 得了。服務那側的同一條在 `service.ts`
-      // 的 `resume`，兩份都要在——折疊擋的是手寫進日誌的，服務擋的是呼叫進來的。
+      // `state.roundsStarted >= next.maxGoalRounds` 兩側都要擋：一個燒完預算的目標要先被
+      // 調高上限才 resume 得了。服務那側是 `service.ts` 的 `resume`——折疊擋手寫進日誌的，服務擋呼叫進來的。
       if (
         !resumable.has(current.phase) ||
         next.phase !== 'active' ||

@@ -17,6 +17,7 @@ import { MemorySaver } from '@langchain/langgraph';
 import { SessionRegistry, SUMMARY_PROMPT } from '@nexus/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { useCleanup } from './fixtures.js';
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { listenHttp, replyCompletion, sseChunk } from './fake-openai.testkit.js';
@@ -84,6 +85,7 @@ afterEach(async () => {
   await upstream.close({ closeAllConnections: true });
   await rm(dir, { recursive: true, force: true });
 });
+const { defer } = useCleanup();
 
 const until = async (condition: () => boolean, what: string): Promise<void> => {
   const deadline = Date.now() + 8_000;
@@ -111,25 +113,22 @@ describe('摘要器生摘要的那一次呼叫', () => {
     });
     const sessions = new SessionRegistry('root-1');
     const detach = built.attachSession(sessions, {});
-    try {
-      const turns = (async () => {
-        for (let round = 0; round < 4; round += 1) {
-          await built.agent.invoke(toAgentInvocation(`第 ${String(round + 1)} 句。`), {
-            configurable: { thread_id: 'thread-1' },
-          });
-        }
-      })();
-      await until(() => arrivals.includes(true), '摘要請求到端點（被扣住）');
-      // 這一刻主模型的呼叫都已經結束（摘要發生在下一次主呼叫之前），在跑的就是這一個摘要請求。
-      expect(gate.active).toBe(1);
-      expect(gate.waiting).toBe(0);
-      holdSummary = false;
-      heldSummary?.();
-      await turns;
-      expect(gate.active).toBe(0);
-    } finally {
-      detach();
-      await built.dispose();
-    }
+    defer(() => built.dispose());
+    defer(() => void detach());
+    const turns = (async () => {
+      for (let round = 0; round < 4; round += 1) {
+        await built.agent.invoke(toAgentInvocation(`第 ${String(round + 1)} 句。`), {
+          configurable: { thread_id: 'thread-1' },
+        });
+      }
+    })();
+    await until(() => arrivals.includes(true), '摘要請求到端點（被扣住）');
+    // 這一刻主模型的呼叫都已經結束（摘要發生在下一次主呼叫之前），在跑的就是這一個摘要請求。
+    expect(gate.active).toBe(1);
+    expect(gate.waiting).toBe(0);
+    holdSummary = false;
+    heldSummary?.();
+    await turns;
+    expect(gate.active).toBe(0);
   }, 60_000);
 });

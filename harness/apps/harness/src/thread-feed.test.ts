@@ -20,13 +20,15 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
-import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
+import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH, useCleanup } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { ThreadFeed } from './thread-feed.js';
 import { ThreadPump } from './thread-pump.js';
 import type { PumpActivity } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import { composeAttachSessions } from './session-attach.js';
+
+const { defer, track } = useCleanup();
 
 const BASE_URL = 'http://thread-feed.test';
 
@@ -118,94 +120,78 @@ function interruptIdOf(event: Event): string {
 
 describe('pump 對全域下行講的話', () => {
   it('停在核准點算在跑：講在跑、兩題，不講閒著；答完兩題才講閒著', async () => {
-    const run = await watchedPump('status-parked', ['alpha', 'beta']);
-    try {
-      await run.pump.submit({ kind: 'message', text: '動手' });
-      await run.pump.whenIdle();
-      const [alpha, beta] = run.pump.pendings;
-      if (alpha === undefined || beta === undefined) throw new Error('沒有兩顆掛著');
-      // 前提：這一輪已經收了——舊的 `running` 是假的，是掛著的中斷讓它算在跑。
-      expect(run.pump.running).toBe(false);
-      expect(run.pump.agentRunning).toBe(true);
-      expect(run.told.map(brief)).toEqual([
-        'running',
-        `requested ${alpha.interruptId}`,
-        `requested ${beta.interruptId}`,
-      ]);
-      // 補送與即時講的是同一顆，號一起。
-      expect(run.told.slice(1)).toEqual([
-        { type: 'input-requested', event: alpha.request },
-        { type: 'input-requested', event: beta.request },
-      ]);
+    const run = track(await watchedPump('status-parked', ['alpha', 'beta']));
+    await run.pump.submit({ kind: 'message', text: '動手' });
+    await run.pump.whenIdle();
+    const [alpha, beta] = run.pump.pendings;
+    if (alpha === undefined || beta === undefined) throw new Error('沒有兩顆掛著');
+    // 前提：這一輪已經收了——舊的 `running` 是假的，是掛著的中斷讓它算在跑。
+    expect(run.pump.running).toBe(false);
+    expect(run.pump.agentRunning).toBe(true);
+    expect(run.told.map(brief)).toEqual([
+      'running',
+      `requested ${alpha.interruptId}`,
+      `requested ${beta.interruptId}`,
+    ]);
+    // 補送與即時講的是同一顆，號一起。
+    expect(run.told.slice(1)).toEqual([
+      { type: 'input-requested', event: alpha.request },
+      { type: 'input-requested', event: beta.request },
+    ]);
 
-      run.told.length = 0;
-      await run.pump.submit({
-        kind: 'resume',
-        interruptId: alpha.interruptId,
-        response: { decisions: [{ type: 'approve' }] },
-      });
-      await run.pump.whenIdle();
-      // 沒答到的 beta 帶原 id 再中斷一次：再講一次，後到的蓋過先到的。
-      expect(run.told.map(brief)).toEqual([
-        `withdrawn ${alpha.interruptId}`,
-        `requested ${beta.interruptId}`,
-      ]);
+    run.told.length = 0;
+    await run.pump.submit({
+      kind: 'resume',
+      interruptId: alpha.interruptId,
+      response: { decisions: [{ type: 'approve' }] },
+    });
+    await run.pump.whenIdle();
+    // 沒答到的 beta 帶原 id 再中斷一次：再講一次，後到的蓋過先到的。
+    expect(run.told.map(brief)).toEqual([
+      `withdrawn ${alpha.interruptId}`,
+      `requested ${beta.interruptId}`,
+    ]);
 
-      run.told.length = 0;
-      await run.pump.submit({
-        kind: 'resume',
-        interruptId: beta.interruptId,
-        response: { decisions: [{ type: 'approve' }] },
-      });
-      await run.pump.whenIdle();
-      expect(run.told.map(brief)).toEqual([`withdrawn ${beta.interruptId}`, 'idle']);
-      expect(run.pump.agentRunning).toBe(false);
-    } finally {
-      await run.close();
-    }
+    run.told.length = 0;
+    await run.pump.submit({
+      kind: 'resume',
+      interruptId: beta.interruptId,
+      response: { decisions: [{ type: 'approve' }] },
+    });
+    await run.pump.whenIdle();
+    expect(run.told.map(brief)).toEqual([`withdrawn ${beta.interruptId}`, 'idle']);
+    expect(run.pump.agentRunning).toBe(false);
   }, 20000);
 
   it('停止（收回）：兩題各撤回一次，收完講閒著', async () => {
-    const run = await watchedPump('status-withdrawn', ['alpha', 'beta']);
-    try {
-      await run.pump.submit({ kind: 'message', text: '動手' });
-      await run.pump.whenIdle();
-      const ids = run.pump.pendings.map((pending) => pending.interruptId);
-      expect(ids).toHaveLength(2);
+    const run = track(await watchedPump('status-withdrawn', ['alpha', 'beta']));
+    await run.pump.submit({ kind: 'message', text: '動手' });
+    await run.pump.whenIdle();
+    const ids = run.pump.pendings.map((pending) => pending.interruptId);
+    expect(ids).toHaveLength(2);
 
-      run.told.length = 0;
-      expect(run.pump.cancel()).toBe('withdrawn');
-      await run.pump.whenIdle();
-      expect(run.told.map(brief)).toEqual([...ids.map((id) => `withdrawn ${id}`), 'idle']);
-    } finally {
-      await run.close();
-    }
+    run.told.length = 0;
+    expect(run.pump.cancel()).toBe('withdrawn');
+    await run.pump.whenIdle();
+    expect(run.told.map(brief)).toEqual([...ids.map((id) => `withdrawn ${id}`), 'idle']);
   }, 20000);
 
   it('排著的兩句連著跑：中間不講閒著', async () => {
-    const run = await watchedPump('status-queued', []);
-    try {
-      const first = run.pump.submit({ kind: 'message', text: '一' });
-      const second = run.pump.submit({ kind: 'message', text: '二' });
-      await Promise.all([first, second]);
-      await run.pump.whenIdle();
-      expect(run.told.map(brief)).toEqual(['running', 'idle']);
-    } finally {
-      await run.close();
-    }
+    const run = track(await watchedPump('status-queued', []));
+    const first = run.pump.submit({ kind: 'message', text: '一' });
+    const second = run.pump.submit({ kind: 'message', text: '二' });
+    await Promise.all([first, second]);
+    await run.pump.whenIdle();
+    expect(run.told.map(brief)).toEqual(['running', 'idle']);
   }, 20000);
 
   it('送出之後、開跑之前就刪掉：講在跑，再講閒著', async () => {
-    const run = await watchedPump('status-removed', []);
-    try {
-      const sent = run.pump.submit({ kind: 'message', text: '算了', id: 'item-1' });
-      expect(run.pump.updateQueue('item-1', { kind: 'remove' })).toBe('updated');
-      await sent;
-      await run.pump.whenIdle();
-      expect(run.told.map(brief)).toEqual(['running', 'idle']);
-    } finally {
-      await run.close();
-    }
+    const run = track(await watchedPump('status-removed', []));
+    const sent = run.pump.submit({ kind: 'message', text: '算了', id: 'item-1' });
+    expect(run.pump.updateQueue('item-1', { kind: 'remove' })).toBe('updated');
+    await sent;
+    await run.pump.whenIdle();
+    expect(run.told.map(brief)).toEqual(['running', 'idle']);
   }, 20000);
 });
 
@@ -337,50 +323,45 @@ async function wire(gatedThreads: readonly string[]) {
 describe('走真的線', () => {
   it('停下之後才接上：補送那一題、列表說它在跑；答掉之後撤回、講閒著', async () => {
     const { client, handler } = await wire(['parked']);
-    try {
-      // 兩條 thread 各跑一輪：一條停在核准點，一條跑完。
-      const parkedLine = await client.openEvents('parked');
-      await client.runStart('parked', '動手');
-      const request = await settledAtApproval(parkedLine);
-      const plainLine = await client.openEvents('plain');
-      await client.runStart('plain', '你好');
-      for await (const frame of plainLine) {
-        const data = frame.params.data as { event?: string } | undefined;
-        if (frame.method === 'lifecycle' && frame.params.namespace.length === 0) {
-          if (data?.event === 'completed') break;
-        }
+    defer(() => handler.close());
+    // 兩條 thread 各跑一輪：一條停在核准點，一條跑完。
+    const parkedLine = await client.openEvents('parked');
+    await client.runStart('parked', '動手');
+    const request = await settledAtApproval(parkedLine);
+    const plainLine = await client.openEvents('plain');
+    await client.runStart('plain', '你好');
+    for await (const frame of plainLine) {
+      const data = frame.params.data as { event?: string } | undefined;
+      if (frame.method === 'lifecycle' && frame.params.namespace.length === 0) {
+        if (data?.event === 'completed') break;
       }
-
-      const feed = drain(await client.openThreadFeed());
-      // 列表當起點：停在核准點的算在跑，跑完的閒著。
-      const listed = await client.listThreads();
-      if (listed.kind !== 'ok') throw new Error(listed.message);
-      expect(
-        Object.fromEntries(listed.result.items.map((item) => [item.threadId, item.running])),
-      ).toEqual({ parked: true, plain: false });
-
-      await feed.until((frames) => frames.length >= 1);
-      // 補送的是那條 thread 下行上的同一顆，號一起；狀態不補送。
-      expect(feed.frames).toEqual([
-        { type: 'input-requested', threadId: 'parked', event: request },
-      ]);
-
-      const answered = await client.inputRespond('parked', {
-        namespace: [...request.params.namespace],
-        interrupt_id: interruptIdOf(request),
-        response: { decisions: [{ type: 'approve' }] },
-      });
-      expect(answered.type).toBe('success');
-      await feed.until((frames) => frames.some((frame) => frame.type === 'status'));
-      expect(feed.frames.slice(1).map(brief)).toEqual([
-        `parked withdrawn ${interruptIdOf(request)}`,
-        'parked idle',
-      ]);
-      await parkedLine.return(undefined);
-      await plainLine.return(undefined);
-    } finally {
-      await handler.close();
     }
+
+    const feed = drain(await client.openThreadFeed());
+    // 列表當起點：停在核准點的算在跑，跑完的閒著。
+    const listed = await client.listThreads();
+    if (listed.kind !== 'ok') throw new Error(listed.message);
+    expect(
+      Object.fromEntries(listed.result.items.map((item) => [item.threadId, item.running])),
+    ).toEqual({ parked: true, plain: false });
+
+    await feed.until((frames) => frames.length >= 1);
+    // 補送的是那條 thread 下行上的同一顆，號一起；狀態不補送。
+    expect(feed.frames).toEqual([{ type: 'input-requested', threadId: 'parked', event: request }]);
+
+    const answered = await client.inputRespond('parked', {
+      namespace: [...request.params.namespace],
+      interrupt_id: interruptIdOf(request),
+      response: { decisions: [{ type: 'approve' }] },
+    });
+    expect(answered.type).toBe('success');
+    await feed.until((frames) => frames.some((frame) => frame.type === 'status'));
+    expect(feed.frames.slice(1).map(brief)).toEqual([
+      `parked withdrawn ${interruptIdOf(request)}`,
+      'parked idle',
+    ]);
+    await parkedLine.return(undefined);
+    await plainLine.return(undefined);
   }, 20000);
 
   it('先接上：兩條 thread 的切換都看得到；停止收回也撤回；關機時線收掉', async () => {
@@ -420,13 +401,10 @@ describe('走真的線', () => {
 
   it('沒帶 content-type 的 GET 回 415，不是一條線', async () => {
     const { handler } = await wire([]);
-    try {
-      const response = await handler.handle(
-        loopbackRequest(`${BASE_URL}/threads/feed`, { method: 'GET' }),
-      );
-      expect(response.status).toBe(415);
-    } finally {
-      await handler.close();
-    }
+    defer(() => handler.close());
+    const response = await handler.handle(
+      loopbackRequest(`${BASE_URL}/threads/feed`, { method: 'GET' }),
+    );
+    expect(response.status).toBe(415);
   });
 });

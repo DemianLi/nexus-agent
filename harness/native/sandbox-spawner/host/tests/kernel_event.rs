@@ -1,3 +1,7 @@
+#[path = "common/kernel_support.rs"]
+#[allow(dead_code)]
+mod support;
+
 #[path = "common/leaf_sim.rs"]
 #[allow(dead_code)]
 mod leaf_sim;
@@ -16,17 +20,7 @@ use nexus_host::kernel::{
     Service, Spec, State, Subject, SubscribeOptions, Tree, WaterfallEvent,
 };
 
-thread_local! {
-    static LOG: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-}
-
-fn log(line: impl Into<String>) {
-    LOG.with(|l| l.borrow_mut().push(line.into()));
-}
-
-fn take_log() -> Vec<String> {
-    LOG.with(|l| std::mem::take(&mut *l.borrow_mut()))
-}
+use support::{log, settle, take_log};
 
 struct Note;
 impl Event for Note {
@@ -230,16 +224,6 @@ fn leaves(nodes: &[Node]) -> Vec<Leaf> {
             Node::Group(_, children) => leaves(children),
         })
         .collect()
-}
-
-fn settle(k: &mut Kernel, now: Instant) {
-    for _ in 0..50 {
-        k.run(now);
-        if k.is_settled() {
-            return;
-        }
-    }
-    panic!("50 次 run 之內沒有穩定");
 }
 
 fn boot(rows: &[Row]) -> (Kernel, Instant) {

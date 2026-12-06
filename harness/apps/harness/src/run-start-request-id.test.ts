@@ -21,12 +21,21 @@ import type { Event } from '@nexus/wire';
 import { createWireClient, REQUEST_ID_MAX_LENGTH } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH, until, gate } from './fixtures.js';
+import {
+  emptyCommandPoint,
+  loopbackRequest,
+  TEST_BROWSER_AUTH,
+  until,
+  gate,
+  useCleanup,
+} from './fixtures.js';
 import { ThreadPump } from './thread-pump.js';
 import type { PumpAgent } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
 import type { WireHandler } from './wire-handler.js';
 import { fakePumpAgent } from './fake-agent.fixture.js';
+
+const { track } = useCleanup();
 
 const poll = (p: () => boolean, ms = 5000) => until(p, ms);
 
@@ -275,32 +284,24 @@ describe('重啟：同一份日誌交給新的 pump', () => {
       await first.close();
     }
 
-    const second = open(agentWith().agent, seed);
-    try {
-      // 上一個行程留下的：req-1 在 turn/start 上、req-2 在還排著的那一件的 source 上。
-      expect(second.pump.findPromptRequest('req-1')).toBe('run-1');
-      expect(second.pump.findPromptRequest('req-2')).toBe('run-2');
-      expect(second.pump.findPromptRequest('req-never')).toBeUndefined();
-    } finally {
-      await second.close();
-    }
+    const second = track(open(agentWith().agent, seed));
+    // 上一個行程留下的：req-1 在 turn/start 上、req-2 在還排著的那一件的 source 上。
+    expect(second.pump.findPromptRequest('req-1')).toBe('run-1');
+    expect(second.pump.findPromptRequest('req-2')).toBe('run-2');
+    expect(second.pump.findPromptRequest('req-never')).toBeUndefined();
   });
 
   it('沒帶編號的送出，日誌與以前位元組相同：turn/start 與佇列項都沒有多出來的 key', async () => {
-    const run = open(agentWith().agent);
-    try {
-      await run.pump.submit({ kind: 'message', text: '嗨', id: 'plain' });
-      await run.pump.whenIdle();
-      const start = run.pump.sessionLog.events.find((event) => event.type === 'turn/start');
-      expect(start?.data).toEqual({ kind: 'message', text: '嗨' });
-      const inserted = run.pump.sessionLog.events.find(
-        (event) => event.type === 'inbox/spliced' && event.data.inserted.length > 0,
-      );
-      expect((inserted?.data as { inserted: { source: unknown }[] }).inserted[0]?.source).toEqual({
-        kind: 'user',
-      });
-    } finally {
-      await run.close();
-    }
+    const run = track(open(agentWith().agent));
+    await run.pump.submit({ kind: 'message', text: '嗨', id: 'plain' });
+    await run.pump.whenIdle();
+    const start = run.pump.sessionLog.events.find((event) => event.type === 'turn/start');
+    expect(start?.data).toEqual({ kind: 'message', text: '嗨' });
+    const inserted = run.pump.sessionLog.events.find(
+      (event) => event.type === 'inbox/spliced' && event.data.inserted.length > 0,
+    );
+    expect((inserted?.data as { inserted: { source: unknown }[] }).inserted[0]?.source).toEqual({
+      kind: 'user',
+    });
   });
 });

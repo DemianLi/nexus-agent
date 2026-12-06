@@ -7,13 +7,13 @@
  *
  * 走 `invoke` 而不是 v3 `streamEvents`：這一層要的是「跑完之後做到了什麼」，不是事件
  * 序列。兩條路徑會不會分歧是另一件事，由 [`stream-parity.test.ts`](../stream-parity.test.ts)
- * 釘住（#75 抓到過一次真的分歧，而且是靜默的）。
+ * 釘住（分歧是靜默的）。
  *
  * ## 這條路上沒有會話日誌，而那是一個決定
  *
  * 另外兩個入口都有一張會話註冊表——CLI 在 `runCli` 裡建、`serve` 一條 thread 一張
  * （`thread-pump.ts`）——而 eval **一張都沒有**：它組的是 serve 一條 thread 的組裝（`assembly.ts`），但不接
- * 註冊表，所以連行程內的日誌都不存在，更談不上落盤（[#174](https://github.com/DemianLi/nexus-agent/issues/174)）。
+ * 註冊表，所以連行程內的日誌都不存在，更談不上落盤。
  * 組裝因此明著傳 `historySource: 'state'`（出廠的 `log` 沒有日誌就組不起來），見 `assembly.ts`。
  *
  * **今天不接，理由是這條路沒有消費者，不是接不上：**
@@ -21,7 +21,7 @@
  * - 這一層要的兩樣東西都不經過日誌。工具呼叫從 `result.messages` 讀，token 用量從
  *   `usage_metadata` 加總（見 {@link BenchmarkRun.usage}）——會話日誌的 `model/usage`
  *   是給人與遙測看的第二本帳，不是這裡的來源。
- * - 日誌是為了跨行程活下去（#172）。基準任務是一次性的：跑完、評分、印出來，沒有人
+ * - 日誌是為了跨行程活下去。基準任務是一次性的：跑完、評分、印出來，沒有人
  *   會回頭讀第 37 次執行的事件序列。
  * - 未來 Proteus 那條要量的是 **CLI**，不是我們自己的基準跑者。
  *
@@ -104,7 +104,7 @@ export interface BenchmarkRun {
  * 每次模型呼叫開始時記下請求、結束時回報用量的觀察者。
  *
  * **它存在是為了失敗的執行**：`runBenchmarkCase` 丟出例外時，`result.messages` 跟著沒了，
- * 迴圈上限切掉的那一次可能已經燒了十幾輪的 token（#1002）。只有在呼叫結束的那一刻記帳，
+ * 迴圈上限切掉的那一次可能已經燒了十幾輪的 token。只有在呼叫結束的那一刻記帳，
  * 後面不管怎麼死，已經花掉的都留得住。
  *
  * 看不到的：被中止的那一次呼叫（沒有結束事件）。所以失敗那幾次的 token 是**下限**。
@@ -196,7 +196,7 @@ export interface RunBenchmarkOptions {
   readonly model: AgentModel;
   /**
    * agent 迴圈的上限。省略即組裝點的三態——出貨清單裡有 `recursion-limit`
-   * 那一列就用它的，沒有那一列才是 `DEFAULT_RECURSION_LIMIT`（#529）。**基準測試那條路永遠
+   * 那一列就用它的，沒有那一列才是 `DEFAULT_RECURSION_LIMIT`。**基準測試那條路永遠
    * 明著傳**（`compare.ts` 的 `options.recursionLimit ?? EVAL_RECURSION_LIMIT`），所以它恆走
    * 第一態，不會因為誰往清單裡加了那一列而改變。
    *
@@ -208,8 +208,8 @@ export interface RunBenchmarkOptions {
    * 整輪的中止訊號。省略即不設上限。
    *
    * **這是迴圈上限管不到的那一半。** 一次跑掉可以是「叫了太多次」，也可以是「叫的次數
-   * 不多但每一次都很久」——[#86](https://github.com/DemianLi/nexus-agent/pull/86) 兩種都
-   * 量到了（`llama-11b` 25 次多叫 / 792.8 秒；`ultra` 沒幾次卻 420.9 秒）。前者靠
+   * 不多但每一次都很久」——兩種都
+   * 量到過（`llama-11b` 25 次多叫 / 792.8 秒；`ultra` 沒幾次卻 420.9 秒）。前者靠
    * {@link recursionLimit}，後者只有時鐘擋得住。
    *
    * **驗這條路的假模型每一輪一定要 await 真的東西**：純 microtask 的迴圈會把計時器餓死，

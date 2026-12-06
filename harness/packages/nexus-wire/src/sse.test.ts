@@ -118,7 +118,6 @@ describe('真的 fetch 的 body', () => {
 
 /**
  * 信封驗證（[#1555](https://github.com/DemianLi/nexus-agent/issues/1555) N0758）：每一顆先驗再交出去，壞的拋 `WireProtocolError`。
- * 以前 `as Event` 直接交出去：缺 `params` 的進折疊器炸成 `TypeError`，`"seq": "7"` 則靜靜壞掉去重。
  */
 describe('SSE 解碼：信封驗證', () => {
   const good = (): Record<string, unknown> => ({ ...event(1, 'messages', 'x') });

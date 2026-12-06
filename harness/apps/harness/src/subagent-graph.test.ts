@@ -23,10 +23,12 @@ import { describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
-import { shippedPlugins } from './fixtures.js';
+import { shippedPlugins, useCleanup } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { toAgentInvocation } from './messages.js';
+
+const { track } = useCleanup();
 
 const shipped = await shippedPlugins();
 
@@ -165,11 +167,7 @@ describe('漂移絆索：同一份規格，task 那條路與背景圖，模型�
 describe('compileSubagent 的邊界', () => {
   it('沒有這個子代理：拋並指名', async () => {
     const root = await workspaceWithSkill();
-    const built = await assemble(new RecordingModel({ turns: [] }), root);
-    try {
-      expect(() => built.compileSubagent('nope', new MemorySaver())).toThrow(/沒有 "nope"/u);
-    } finally {
-      await built.dispose();
-    }
+    const built = track(await assemble(new RecordingModel({ turns: [] }), root));
+    expect(() => built.compileSubagent('nope', new MemorySaver())).toThrow(/沒有 "nope"/u);
   });
 });

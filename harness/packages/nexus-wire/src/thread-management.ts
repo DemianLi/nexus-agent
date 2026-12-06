@@ -1,9 +1,9 @@
 /**
  * 會話的釘選、封存、改名與分叉上線的形狀（[#633](https://github.com/DemianLi/nexus-agent/issues/633)、[#1580](https://github.com/DemianLi/nexus-agent/issues/1580)）。
  *
- * **契約**：型別、method 名字、client 方法。**前五支 server 端都已實作**（#633：釘選與封存是第一張，改名是第二張）。釘選與封存要整理檔，沒接落盤的
+ * **契約**：型別、method 名字、client 方法。**前五支 server 端都已實作**。釘選與封存要整理檔，沒接落盤的
  * server 回 `not_supported`，web 據那個碼把這幾個動作藏起來（或退回瀏覽器本地）；改名寫在會話日誌上，不依賴整理檔。
- * **分叉（`thread.fork`）只有契約**：#1580 刀 1 先合，server 一律回 `not_supported`，刀 2 接上實作。
+ * **分叉（`thread.fork`）只有契約**：server 一律回 `not_supported`，實作另接。
  *
  * 照 dsh 的 `workspace-controller` 與 `session-controller`（`packages/api/workspace-controller/src/{commands,types}.ts`、
  * `packages/api/session-controller/src/{commands,types}.ts`，`5badb150`）：
@@ -218,7 +218,7 @@ export type ThreadForkResult =
   | { readonly ok: false; readonly error: ThreadForkError };
 
 /**
- * 刪除失敗的原因（[#2957](https://github.com/DemianLi/nexus-agent/issues/2957)）：沒有這條會話；它正在刪或正在復原（另一件還沒做完，
+ * 刪除失敗的原因：沒有這條會話；它正在刪或正在復原（另一件還沒做完，
  * `thread_busy`）；它已經在已刪除存放區（`thread_deleted`）。
  */
 export type ThreadDeleteError =

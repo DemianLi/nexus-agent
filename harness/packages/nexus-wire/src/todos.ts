@@ -1,5 +1,5 @@
 /**
- * 模型的待辦清單上線的形狀（[#575](https://github.com/DemianLi/nexus-agent/issues/575)）。
+ * 模型的待辦清單上線的形狀。
  *
  * 照 dsh 的 `todos` 投影（`packages/todo/tool-todo/src/index.ts:134-142`，`46a7f68`）：**只算 root**、可以從日誌重播，
  * 值是整份清單或 `null`：
@@ -16,8 +16,7 @@
  *
  * 我們停在核准點之後，人按批准會寫一顆 `turn/start {kind:'resume'}`，那是**同一輪接著跑**（歷史路由也這樣認，
  * 見 `conversation-history.ts`）。dsh 的核准在一輪裡面等，不另起一輪，所以它的「`turn/start` 就清空」對應到我們的
- * 是「不是 `resume` 的 `turn/start`」。照字面也清掉 `resume` 的話，人按下批准那一刻清單就不見了——而 #575 的 Q1
- * 正是要在那個時候看得到它。
+ * 是「不是 `resume` 的 `turn/start`」。照字面也清掉 `resume` 的話，人按下批准那一刻清單就不見了。
  *
  * @module
  */
@@ -37,7 +36,7 @@ export interface TodosPayload {
   readonly todos: readonly WireTodoItem[] | null;
 }
 
-// 名字→酬載表（#685）上屬於這個檔的格子，見 `custom-frame.ts`。
+// 名字→酬載表上屬於這個檔的格子，見 `custom-frame.ts`。
 declare module './custom-frame.js' {
   interface CustomFramePayloads {
     [TODOS]: TodosPayload;

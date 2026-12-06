@@ -11,7 +11,7 @@ import type { ThreadManagement } from '@/features/threads/management';
  * 左側欄（inventory 列 1、2、6）：1024 以上是桌面側欄，以下收成抽屜（`hooks/use-mobile.ts`）。
  *
  * **清單只在看得到時掛上**：桌面展開、或抽屜打開。資料不在這裡：清單與每一列的即時狀態由 `App` 的
- * `useThreadDirectory` 持有（#632），`ThreadList` 每次掛上請它重抓一次（#302 的理由：清單會變），收起來就卸掉。
+ * `useThreadDirectory` 持有，`ThreadList` 每次掛上請它重抓一次（#302 的理由：清單會變），收起來就卸掉。
  */
 export function AppSidebar({
   directory,
@@ -27,16 +27,16 @@ export function AppSidebar({
   readonly currentTitle: string | null;
   readonly onNewConversation: () => void;
   readonly onPick: (threadId: string) => void;
-  /** 按內容搜以前的會話（#760），原樣交給 `ThreadList`。 */
+  /** 按內容搜以前的會話，原樣交給 `ThreadList`。 */
   readonly search?: (query: string, signal: AbortSignal) => Promise<ThreadSearchOutcome>;
-  /** 釘選、封存、改名（#633），原樣交給 `ThreadList`；沒給就沒有。 */
+  /** 釘選、封存、改名，原樣交給 `ThreadList`；沒給就沒有。 */
   readonly management?: ThreadManagement;
 }) {
   const { isMobile, openMobile, setOpenMobile, state } = useSidebar();
   const visible = isMobile ? openMobile : state === 'expanded';
 
   return (
-    // 側欄的內容要在地標裡，不然 axe 的 region 規則算它「不在任何地標內」（#384）。
+    // 側欄的內容要在地標裡，不然 axe 的 region 規則算它「不在任何地標內」。
     // 桌面收起來時整條 `inert`：它只是被推到畫面外，不然 Tab 還走得進去。
     <Sidebar
       aria-label="對話"

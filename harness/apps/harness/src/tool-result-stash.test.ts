@@ -39,7 +39,7 @@ import { tool } from 'langchain';
 import { z } from 'zod';
 import { describe, expect, it } from 'vitest';
 import { createNexusAgent, TOOL_RESULT_STASH_PREFIX } from './agent-factory.js';
-import { createMountPlugin } from './fixtures.js';
+import { createMountPlugin, useCleanup } from './fixtures.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
@@ -49,6 +49,8 @@ import {
   stashSessionDirName,
 } from './tool-result-stash.js';
 import type { ToolResultStashOptions } from './tool-result-stash.js';
+
+const { defer } = useCleanup();
 
 /** 暗號放在**最前面**：截斷與「只拿到預覽」都會讓它消失，`includes` 才分得出來。 */
 const MARK = 'MURASAKI-7391';
@@ -265,31 +267,29 @@ describe('沒給主機目錄時，暫存放在 graph state 裡，而且是逐 th
           getState: (config: unknown) => Promise<{ values: Record<string, unknown> }>;
         }
       ).getState({ configurable: { thread_id: thread } });
-    try {
-      await agent.invoke(toAgentInvocation('去拿一坨超大的。'), {
-        configurable: { thread_id: 'stash' },
-      });
+    defer(dispose);
+    await agent.invoke(toAgentInvocation('去拿一坨超大的。'), {
+      configurable: { thread_id: 'stash' },
+    });
 
-      // **state 上的鍵不是模型看到的那個路徑。** composite 把路由前綴剝掉之後交給
-      // `StateBackend`，剝完的那一份就是鍵。**鍵的形狀釘死**：路由鍵
-      // 沒有結尾斜線時這裡是 `//call_1_0.txt`，而在暫存目錄底下 `ls`／`grep` 都對不上。
-      //
-      // **代價**：乾淨的 `/call_1_0.txt` 會跟預設組裝裡模型自己的檔案撞在同一格 state 上
-      // （實測：沒給 `--workspace` 時模型 `ls /` 看得到 `/call_1_0.txt`、照那個路徑讀得到）。
-      // 若用 `//`，也藏不住它（`ls /` 列出 `// (directory)`、`grep /` 命中 `//call_1_0.txt`），
-      // 只會讓暫存目錄本身壞掉。會話歷史那一格已經帶斜線、接受同一個代價。
-      const mine = Object.keys(
-        ((await readState('stash')).values.files ?? {}) as Record<string, unknown>,
-      );
-      expect(mine.filter((key) => key.endsWith('call_1_0.txt'))).toEqual(['/call_1_0.txt']);
+    // **state 上的鍵不是模型看到的那個路徑。** composite 把路由前綴剝掉之後交給
+    // `StateBackend`，剝完的那一份就是鍵。**鍵的形狀就是 #354 的修法，所以釘死**：路由鍵
+    // 沒有結尾斜線時這裡是 `//call_1_0.txt`，而在暫存目錄底下 `ls`／`grep` 都對不上。
+    //
+    // **推翻過一次的決定，代價照實記。** 這裡原本刻意留著 `//`，理由是乾淨的
+    // `/call_1_0.txt` 更容易跟預設組裝裡模型自己的檔案撞在同一格 state 上。那個撞法是真的
+    // （實測：沒給 `--workspace` 時模型 `ls /` 看得到 `/call_1_0.txt`、照那個路徑讀得到），
+    // 但 `//` 也沒藏住它（`ls /` 列出 `// (directory)`、`grep /` 命中 `//call_1_0.txt`），
+    // 只是讓暫存目錄本身壞掉。會話歷史那一格（#348）已經帶斜線、接受同一個代價。
+    const mine = Object.keys(
+      ((await readState('stash')).values.files ?? {}) as Record<string, unknown>,
+    );
+    expect(mine.filter((key) => key.endsWith('call_1_0.txt'))).toEqual(['/call_1_0.txt']);
 
-      const other = Object.keys(
-        ((await readState('別人')).values.files ?? {}) as Record<string, unknown>,
-      );
-      expect(other.filter((key) => key.endsWith('call_1_0.txt'))).toHaveLength(0);
-    } finally {
-      await dispose();
-    }
+    const other = Object.keys(
+      ((await readState('別人')).values.files ?? {}) as Record<string, unknown>,
+    );
+    expect(other.filter((key) => key.endsWith('call_1_0.txt'))).toHaveLength(0);
   });
 });
 

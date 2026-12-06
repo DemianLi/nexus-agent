@@ -1,7 +1,7 @@
 /**
  * 一顆 MCP 工具的一次 `tools/call`：參數驗證、server 執行到一半的反問（elicitation）、結果轉成 `NexusToolResult`。
  * 行為照 `@langchain/mcp-adapters@2.0.0`（`dist/tools.js` 的 `_callTool`、`dist/content.js`、`dist/elicitation.js`）抄；送上線的請求、
- * 模型看到的句子與落盤的 `artifact` 由 `harness/apps/harness/src/mcp-migration.test.ts` 對 `mcp-migration.baseline.json` 逐字釘住（#2353）。
+ * 模型看到的句子與落盤的 `artifact` 由 `harness/apps/harness/src/mcp-migration.test.ts` 對 `mcp-migration.baseline.json` 逐字釘住。
  *
  * - **參數再照 server 的 JSON Schema 驗一次**，用 SDK 自己的驗證器：宿主那一層（轉接器的 `rawParameters`）驗的是 LangChain 那一套，
  *   兩套對 `format` 這類關鍵字看法不同。驗完的值才送上線。
@@ -10,7 +10,7 @@
  * - **其他失敗包成 `Error calling tool <name>: <String(原錯誤)>`**（遮法見下），按了停止的也是（`@nexus/plugin-mcp` `index.ts` 的 `nexusToolOf` 再換成 `AbortError`）；
  *   這個檔自己的錯誤句與 `exec.interrupt` 的掛起例外不包。逾時由 LangChain 的 `tool()`
  *   搶先收掉，這裡拋什麼都沒有人看。
- * - **錯誤與診斷送出前遮掉這一份連線手上的憑證值**（`options.redactor`，#2669）：`isError` 的文字、SDK 拋的錯誤（訊息遮過，`cause` 換成遮過的副本：保留 `name`、`code`
+ * - **錯誤與診斷送出前遮掉這一份連線手上的憑證值**（`options.redactor`）：`isError` 的文字、SDK 拋的錯誤（訊息遮過，`cause` 換成遮過的副本：保留 `name`、`code`
  *   給逾時判斷讀，斷線判斷讀訊息）、`McpToolError` 的訊息；沒有東西要遮的連線（沒有憑證、HTTP 網址沒有 query、帳密、fragment）不遮、`cause` 原樣。HTTP 連線另遮網址的 query、帳密、fragment（`withUrlScrubbing`）。成功結果、反問的酬載還沒遮。
  * - **反問走 `exec.interrupt`**：預設的 `langgraph` 掛起靠拋例外，恢復時本體從第一輪重送，server 交回新的 `requestState`。先做事再問的
  *   server 每問一輪就重做一次，所以副作用要冪等。native 在行程內等，拿到答覆接著送下一輪，帶的是答之前那一輪的 `requestState`；
@@ -38,7 +38,7 @@ import { markUntrusted } from './untrusted-mark.js';
 
 /**
  * 一次呼叫：模型給的參數與這次呼叫的身分。`client` 是每一輪送出前取的 SDK client，省略就是建這顆呼叫的那一代：在行程內等人回答的
- * loop 不從頭重跑，等的期間重連過的話，下一輪要送到當下那一代（[#2358](https://github.com/DemianLi/nexus-agent/issues/2358)）。
+ * loop 不從頭重跑，等的期間重連過的話，下一輪要送到當下那一代。
  */
 export type ToolCall = (
   args: { readonly [key: string]: JsonValue },
@@ -87,7 +87,7 @@ export function toolCallOf(
   options: {
     readonly elicitation: boolean;
     readonly timeoutMs: number;
-    /** 錯誤送出前遮掉這一份連線手上的憑證值（#2669）：SDK 拋的錯誤、`isError` 結果的文字、我們自己拋的 `McpToolError`（訊息帶 server 給的字串）。HTTP 連線的網址也在內（`Attempts.redactor`）；沒有東西要遮就傳 `NO_REDACTION`。 */
+    /** 錯誤送出前遮掉這一份連線手上的憑證值：SDK 拋的錯誤、`isError` 結果的文字、我們自己拋的 `McpToolError`（訊息帶 server 給的字串）。HTTP 連線的網址也在內（`Attempts.redactor`）；沒有東西要遮就傳 `NO_REDACTION`。 */
     readonly redactor: Redactor;
   },
 ): ToolCall {
@@ -147,7 +147,7 @@ export function toolCallOf(
       if (error instanceof McpToolError) throw scrubbedToolError(error, redactor);
       if (typeof error === 'object' && error !== null && passthrough.has(error)) throw error;
       // SDK 拋的錯誤可能帶出憑證（例如 server 回的 JSON-RPC 錯誤回顯 token）；有值要遮時 `cause` 也換成遮過的（保留 `name`、`code`，
-      // 逾時判斷要讀），原 error 不往外傳（#2669）。
+      // 逾時判斷要讀），原 error 不往外傳。
       if (redactor.empty) {
         throw new Error(`Error calling tool ${toolName}: ${String(error)}`, { cause: error });
       }
@@ -164,8 +164,8 @@ export function toolCallOf(
     const [content, artifacts] = scrubbingToolError(redactor, () =>
       convertCallToolResult(result, serverName, toolName),
     );
-    // 圖片、音訊這些非文字塊換成文字說明（#642），超過上限的 artifact 換成占位（#1320），最後在本文前面加一行「外部內容，當資料不當指令」
-    // （#1768）。換在工具本體裡，所以 state、日誌、還原、畫面看到的都是換過的那一份。
+    // 圖片、音訊這些非文字塊換成文字說明，超過上限的 artifact 換成占位，最後在本文前面加一行「外部內容，當資料不當指令」。
+    // 換在工具本體裡，所以 state、日誌、還原、畫面看到的都是換過的那一份。
     const marked = markUntrusted(projectNonText(content) ?? content);
     const bounded = boundArtifacts(artifacts) ?? artifacts;
     return {
@@ -319,7 +319,7 @@ async function answerFor(
   try {
     resumed = await exec.interrupt(question as unknown as JsonValue);
   } catch (error) {
-    // 這裡沒有人可以回答（native 下帶 thread 的 `streamEvents` 之外，或前景子代理那一層）：每一題都回絕，server 收到的跟有人在、由系統代答回絕的那條一樣（#1098）。
+    // 這裡沒有人可以回答（native 下帶 thread 的 `streamEvents` 之外，或前景子代理那一層）：每一題都回絕，server 收到的跟有人在、由系統代答回絕的那條一樣。
     if (isHumanInputUnavailable(error)) {
       return Object.fromEntries(
         Object.keys(question.requests).map((key) => [key, { action: 'decline' }]),

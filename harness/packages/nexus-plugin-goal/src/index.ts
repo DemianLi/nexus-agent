@@ -9,7 +9,7 @@
  * | --- | --- |
  * | `goal`（域） | 這個套件 |
  * | `command-goal`（`/goal`） | 這個套件的 `command.ts`，走 `registry.commands` |
- * | `tool-goal`（模型工具） | `tools.ts` ＋ `authority.ts`（[#177](https://github.com/DemianLi/nexus-agent/issues/177)） |
+ * | `tool-goal`（模型工具） | `tools.ts` ＋ `authority.ts` |
  * | `goal-round-driver`（自動續行） | **拆成兩處**，見下面 |
  *
  * **`tool-goal` 當初擋著的兩件都通了。** 它的權限規則要求「執行時根 agent 的當前輪次中
@@ -41,26 +41,19 @@
  *
  * ## 這個套件進了預設清單
  *
- * **上一張 PR 這裡寫的是「不進」**，理由是「域在 `/goal` 落地之前沒有任何人打得到的
- * 入口」。`/goal` 落地了，那個理由就沒了：這一列現在同時掛域與命令，
- * 兩件事一起進出貨清單（`harness/apps/harness/cordis.yml`）。位置跟在計劃模式後面——啟動時印的
- * `plugin：` 那一行按清單順序走。
+ * 這一列同時掛域與命令，兩件事一起進出貨清單（`harness/apps/harness/cordis.yml`）。
  *
  * **域與命令不拆成兩個 plugin。** dsh 拆（`dsh-goal` 與 `dsh-command-goal` 是兩個套件），
  * 因為它的組裝清單逐套件掛載，「掛域不掛命令」是 ACP 那種自動化應用真的要的組裝。我們
  * 的清單掛的是工廠函式，拆開換不到任何一種表達不出來的組裝，只多一個「掛了域卻沒掛
  * 命令」的無聲失敗態。**這是形狀差異不是偏離**，同 `command.ts` 檔頭寫的那一條。
  *
- * ## 新契約的插件（`@nexus/sdk/v2`，[#3413](https://github.com/DemianLi/nexus-agent/issues/3413)）
+ * ## 新契約的插件（`@nexus/sdk/v2`）
  *
  * 具名匯出 `manifest`／`plugin`／`apply`／`Config`，**沒有 default**。
  *
  * - **`goals.attached()` 沒了**：`WeakMap` 列舉不了，而服務折進每條 thread 之後各條 thread 也不該看見彼此的服務。
- * - **行為改變（只在產品路徑走不到的那幾條上，Q2）**：`/goal` 的「接了幾份」（`goalAmbiguousMessage`）與兩句「沒接上」（`GOAL_NOT_ATTACHED_MESSAGE`、
- *   root 那條的 `GOAL_TOOL_NO_SERVICE_MESSAGE`）拿掉了——lazy 之後服務一定建得出來，產品上一次組裝也只有一份 root。**工具層非 root 的那一句還在**
- *   （`GOAL_TOOL_NOT_ROOT_MESSAGE`，文字沿用原句）：直接帶子代理的 `checkpoint_ns` 呼叫真工具今天就走得到。
  *
- * @see [#126](https://github.com/DemianLi/nexus-agent/issues/126)
  * @module
  */
 
@@ -189,7 +182,7 @@ export function createGoalCore(config: GoalConfig, seams: GoalSeams = {}): GoalC
   assertGoalServiceOptions(serviceOptions);
   const services = new WeakMap<SessionLog, GoalService>();
   // 授權變化的監聽，逐份日誌、逐次掛載（跟 `services` 同一個閉包）：列重載之後開著的 thread 掛在它組裝時拿到的那一份核心上，
-  // 新閉包只給新 thread，各掛各的。監聽不經 `serviceFor`——訂閱不該觸發 lazy 重播（#1486），而沒建過服務的日誌授權本來就是 disarmed。
+  // 新閉包只給新 thread，各掛各的。監聽不經 `serviceFor`——訂閱不該觸發 lazy 重播，而沒建過服務的日誌授權本來就是 disarmed。
   const listeners = new WeakMap<SessionLog, Set<GoalActivationListener>>();
   const notify = (log: SessionLog, change: GoalActivationChange): void => {
     for (const listener of [...(listeners.get(log) ?? [])]) {
@@ -262,12 +255,12 @@ export function mountGoal(host: GoalMountHost, core: GoalCore, config: GoalConfi
   host.registerCommand({
     name: GOAL_COMMAND_NAME,
     description: GOAL_COMMAND_DESCRIPTION,
-    // 收附件（#732）：隨目標走，見 `GOAL_COMMAND_HINT` 的說明。
+    // 收附件：隨目標走，見 `GOAL_COMMAND_HINT` 的說明。
     input: { hint: GOAL_COMMAND_HINT, attachments: true },
-    // 忙的時候只放行 `/goal pause`（#1516）：人下的暫停要能在一輪跑著時送進去，而且送進去就當場停掉那一輪。
+    // 忙的時候只放行 `/goal pause`：人下的暫停要能在一輪跑著時送進去，而且送進去就當場停掉那一輪。
     // 其餘子命令照舊只在兩輪之間——`create`／`edit` 帶附件會 steer 起一輪，`resume`／`clear` 沒有理由跟飛行中的輪賽跑。
     runWhileBusy: GOAL_RUN_WHILE_BUSY,
-    // 命令要動哪一份日誌由執行器交過來（`CommandInvocation.sessionLog`，#688，契約上是 root）。
+    // 命令要動哪一份日誌由執行器交過來（`CommandInvocation.sessionLog`，契約上是 root）。
     handler: ({ rawInput, sessionLog, attachments, steer, openTurn }) =>
       executeGoalCommand(core.serviceFor(sessionLog), rawInput, attachments, steer, openTurn),
   });

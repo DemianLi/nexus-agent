@@ -1,6 +1,6 @@
 /**
  * 重連之後 server 少了一支工具，叫舊工具物件會拋 `no longer offered`（`index.ts`）：訊息帶著 server 當初給的工具名，
- * 工具名若含憑證值要遮掉（[#2669](https://github.com/DemianLi/nexus-agent/issues/2669)）。真的殺 stdio 子行程、真的重連。
+ * 工具名若含憑證值要遮掉。真的殺 stdio 子行程、真的重連。
  */
 
 import { randomUUID } from 'node:crypto';

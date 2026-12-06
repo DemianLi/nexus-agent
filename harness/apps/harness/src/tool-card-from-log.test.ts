@@ -32,7 +32,7 @@ import { z } from 'zod';
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { historyFrames } from './conversation-history.js';
-import { until, isRootDone } from './fixtures.js';
+import { until, isRootDone, useCleanup } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
@@ -105,6 +105,7 @@ describe('產品路徑：本體沒被呼叫到的呼叫，web 上有一張卡', 
   let root: string;
 
   const { tempDir } = useTempDirs();
+  const { track } = useCleanup();
   beforeEach(() => {
     root = tempDir('nexus-tool-card-');
   });
@@ -144,103 +145,101 @@ describe('產品路徑：本體沒被呼叫到的呼叫，web 上有一張卡', 
   }
 
   it('基座找不到的工具：失敗、紅字是模型看到的那一句', async () => {
-    const run = await assemble([
-      { content: '', toolCalls: [{ name: 'ghost', args: {} }] },
-      { content: '收工。' },
-    ]);
-    try {
-      await run.say('叫一個不存在的');
-      expect(baseToolFrames(run.frames)).toEqual([]);
-      const [card] = toolEntries(run.frames);
-      expect(card).toMatchObject({
-        name: 'ghost',
-        status: 'failed',
-        attribution: { kind: 'root' },
-      });
-      expect(card?.error).toMatch(/ghost/);
-    } finally {
-      await run.close();
-    }
+    const run = track(
+      await assemble([
+        { content: '', toolCalls: [{ name: 'ghost', args: {} }] },
+        { content: '收工。' },
+      ]),
+    );
+    await run.say('叫一個不存在的');
+    expect(baseToolFrames(run.frames)).toEqual([]);
+    const [card] = toolEntries(run.frames);
+    expect(card).toMatchObject({
+      name: 'ghost',
+      status: 'failed',
+      attribution: { kind: 'root' },
+    });
+    expect(card?.error).toMatch(/ghost/);
   }, 20000);
 
   it('先讀後改：沒讀過就 `edit_file`，失敗、紅字是要求先讀的那一句', async () => {
     await writeFile(join(root, 'a.txt'), '一');
-    const run = await assemble([
-      {
-        content: '',
-        toolCalls: [
-          { name: 'edit_file', args: { file_path: '/a.txt', old_string: '一', new_string: '二' } },
-        ],
-      },
-      { content: '收工。' },
-    ]);
-    try {
-      await run.say('改檔');
-      expect(baseToolFrames(run.frames)).toEqual([]);
-      const [card] = toolEntries(run.frames);
-      expect(card).toMatchObject({ name: 'edit_file', status: 'failed' });
-      expect(card?.error).toMatch(/得先讀過它/);
-    } finally {
-      await run.close();
-    }
+    const run = track(
+      await assemble([
+        {
+          content: '',
+          toolCalls: [
+            {
+              name: 'edit_file',
+              args: { file_path: '/a.txt', old_string: '一', new_string: '二' },
+            },
+          ],
+        },
+        { content: '收工。' },
+      ]),
+    );
+    await run.say('改檔');
+    expect(baseToolFrames(run.frames)).toEqual([]);
+    const [card] = toolEntries(run.frames);
+    expect(card).toMatchObject({ name: 'edit_file', status: 'failed' });
+    expect(card?.error).toMatch(/得先讀過它/);
   }, 20000);
 
   it('停在核准點按停止：等核准時卡在執行中，收回之後失敗、紅字是 before dispatch 那一句', async () => {
-    const run = await assemble(
-      [{ content: '動手。', toolCalls: [{ name: 'danger', args: {} }] }, { content: '換個話題。' }],
-      [DANGER],
+    const run = track(
+      await assemble(
+        [
+          { content: '動手。', toolCalls: [{ name: 'danger', args: {} }] },
+          { content: '換個話題。' },
+        ],
+        [DANGER],
+      ),
     );
-    try {
-      await run.say('做危險的事');
-      expect(run.pump.awaitingInput).toBe(true);
-      expect(toolEntries(run.frames).map((card) => [card.name, card.status])).toEqual([
-        ['danger', 'running'],
-      ]);
+    await run.say('做危險的事');
+    expect(run.pump.awaitingInput).toBe(true);
+    expect(toolEntries(run.frames).map((card) => [card.name, card.status])).toEqual([
+      ['danger', 'running'],
+    ]);
 
-      expect(run.pump.cancel()).toBe('withdrawn');
-      await run.pump.whenIdle();
-      await poll(() => run.frames.some(isStoppedFrame));
-      expect(baseToolFrames(run.frames)).toEqual([]);
-      // 是 pump 照它寫的 `tool/result` 收的，不是折疊器在停止時兜底收的——紅字分得出來。
-      expect(toolEntries(run.frames)).toMatchObject([
-        { name: 'danger', status: 'failed', error: TOOL_ABORTED_BEFORE_DISPATCH_TEXT },
-      ]);
-    } finally {
-      await run.close();
-    }
+    expect(run.pump.cancel()).toBe('withdrawn');
+    await run.pump.whenIdle();
+    await poll(() => run.frames.some(isStoppedFrame));
+    expect(baseToolFrames(run.frames)).toEqual([]);
+    // 是 pump 照它寫的 `tool/result` 收的，不是折疊器在停止時兜底收的——紅字分得出來。
+    expect(toolEntries(run.frames)).toMatchObject([
+      { name: 'danger', status: 'failed', error: TOOL_ABORTED_BEFORE_DISPATCH_TEXT },
+    ]);
   }, 20000);
 
   it('子代理裡基座找不到的工具：卡掛在那個子代理底下', async () => {
-    const run = await assemble(
-      [
-        DELEGATE,
-        { content: '', toolCalls: [{ name: 'ghost', args: {} }] },
-        { content: '子代理收工。' },
-        { content: '根收工。' },
-        { content: '根再收一次。' },
-      ],
-      [WORKER],
+    const run = track(
+      await assemble(
+        [
+          DELEGATE,
+          { content: '', toolCalls: [{ name: 'ghost', args: {} }] },
+          { content: '子代理收工。' },
+          { content: '根收工。' },
+          { content: '根再收一次。' },
+        ],
+        [WORKER],
+      ),
     );
-    try {
-      await run.say('交給子代理');
-      // 前提：真的有一個子代理，而且那顆 `ghost` 記在它的日誌上。
-      const subagents = run.pump.sessions
-        .list()
-        .filter((session) => session.address.kind === 'subagent');
-      expect(subagents).toHaveLength(1);
-      expect(subagents[0]?.log.events.map((event) => event.type)).toContain('tool/call');
-      expect(baseToolFrames(run.frames, 'ghost')).toEqual([]);
+    await run.say('交給子代理');
+    // 前提：真的有一個子代理，而且那顆 `ghost` 記在它的日誌上。
+    const subagents = run.pump.sessions
+      .list()
+      .filter((session) => session.address.kind === 'subagent');
+    expect(subagents).toHaveLength(1);
+    expect(subagents[0]?.log.events.map((event) => event.type)).toContain('tool/call');
+    expect(baseToolFrames(run.frames, 'ghost')).toEqual([]);
 
-      const ghost = toolEntries(run.frames).find((card) => card.name === 'ghost');
-      expect(ghost).toMatchObject({
-        status: 'failed',
-        // **這一句量的是 `runId` ＝ 基座給 `task` 的 `namespace[0]`**：不相等的話折疊器查不到，
-        // 會是 `unattributed`；namespace 只有一段的話會是 `root`。
-        attribution: { kind: 'subagent', name: 'worker' },
-      });
-    } finally {
-      await run.close();
-    }
+    const ghost = toolEntries(run.frames).find((card) => card.name === 'ghost');
+    expect(ghost).toMatchObject({
+      status: 'failed',
+      // **這一句量的是 `runId` ＝ 基座給 `task` 的 `namespace[0]`**：不相等的話折疊器查不到，
+      // 會是 `unattributed`；namespace 只有一段的話會是 `root`。
+      attribution: { kind: 'subagent', name: 'worker' },
+    });
   }, 20000);
 
   /**
@@ -249,44 +248,42 @@ describe('產品路徑：本體沒被呼叫到的呼叫，web 上有一張卡', 
    * 紅字是人拒絕那句；root 的 `task` 照常完成。
    */
   it('前景子代理叫到要核准的工具：卡掛在子代理底下，人拒絕後失敗、紅字是人拒絕', async () => {
-    const run = await assemble(
-      [
-        DELEGATE,
-        { content: '子代理動手。', toolCalls: [{ name: 'danger', args: {} }] },
-        { content: '子代理收工。' },
-        { content: '根收工。' },
-      ],
-      [DANGER, WORKER],
+    const run = track(
+      await assemble(
+        [
+          DELEGATE,
+          { content: '子代理動手。', toolCalls: [{ name: 'danger', args: {} }] },
+          { content: '子代理收工。' },
+          { content: '根收工。' },
+        ],
+        [DANGER, WORKER],
+      ),
     );
-    try {
-      await run.say('派出去');
-      // 前提：真的停在核准上，而且是子代理在問（中斷帶子代理的 namespace）。
-      expect(run.pump.awaitingInput).toBe(true);
-      const waiting = toolEntries(run.frames).find((card) => card.name === 'danger');
-      expect(waiting).toMatchObject({
-        status: 'running',
-        attribution: { kind: 'subagent', name: 'worker' },
-      });
+    await run.say('派出去');
+    // 前提：真的停在核准上，而且是子代理在問（中斷帶子代理的 namespace）。
+    expect(run.pump.awaitingInput).toBe(true);
+    const waiting = toolEntries(run.frames).find((card) => card.name === 'danger');
+    expect(waiting).toMatchObject({
+      status: 'running',
+      attribution: { kind: 'subagent', name: 'worker' },
+    });
 
-      const done = run.frames.filter(isRootDone).length;
-      await run.pump.submit({
-        kind: 'resume',
-        interruptId: run.pump.pendings[0]!.interruptId,
-        response: { decisions: [{ type: 'reject' }] },
-      });
-      await poll(() => run.frames.filter(isRootDone).length > done);
-      expect(run.pump.awaitingInput).toBe(false);
-      const cards = toolEntries(run.frames);
-      const danger = cards.find((card) => card.name === 'danger');
-      expect(danger).toMatchObject({
-        status: 'failed',
-        attribution: { kind: 'subagent', name: 'worker' },
-      });
-      expect(danger?.error).toMatch(/有人看過並拒絕了 "danger"/);
-      expect(cards.find((card) => card.name === 'task')).toMatchObject({ status: 'done' });
-    } finally {
-      await run.close();
-    }
+    const done = run.frames.filter(isRootDone).length;
+    await run.pump.submit({
+      kind: 'resume',
+      interruptId: run.pump.pendings[0]!.interruptId,
+      response: { decisions: [{ type: 'reject' }] },
+    });
+    await poll(() => run.frames.filter(isRootDone).length > done);
+    expect(run.pump.awaitingInput).toBe(false);
+    const cards = toolEntries(run.frames);
+    const danger = cards.find((card) => card.name === 'danger');
+    expect(danger).toMatchObject({
+      status: 'failed',
+      attribution: { kind: 'subagent', name: 'worker' },
+    });
+    expect(danger?.error).toMatch(/有人看過並拒絕了 "danger"/);
+    expect(cards.find((card) => card.name === 'task')).toMatchObject({ status: 'done' });
   }, 20000);
 });
 

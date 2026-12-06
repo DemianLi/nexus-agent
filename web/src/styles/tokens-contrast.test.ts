@@ -60,7 +60,7 @@ function token(mode: Mode, theme: Theme, name: string): string | undefined {
 }
 
 /**
- * 半透明的面疊在哪裡（#1512）：頁面底色，以及頁面漸層的每一個停點（`--light-N`，本身半透明、疊在底色上）。
+ * 半透明的面疊在哪裡：頁面底色，以及頁面漸層的每一個停點（`--light-N`，本身半透明、疊在底色上）。
  * 最差的那一疊要達標（`color-math.ts` 的 `surfaceContrast`）。
  */
 function bases(theme: Theme, mode: Mode = TRANSLUCENT): string[][] {
@@ -92,7 +92,7 @@ const TEXT: [string, string][] = [
   ['popover-foreground', 'popover'],
   ['muted-foreground', 'background'],
   ['muted-foreground', 'card'],
-  // 可點的小面（#1689）：平常是 `--muted`，上面是次要字；hover 照 SG ghost 是 `--hover`，字是 foreground。
+  // 可點的小面：平常是 `--muted`，上面是次要字；hover 照 SG ghost 是 `--hover`，字是 foreground。
   ['muted-foreground', 'muted'],
   ['foreground', 'hover'],
   ['primary-foreground', 'primary'],
@@ -110,7 +110,7 @@ const TEXT: [string, string][] = [
 ];
 
 /**
- * 畫在 stage 上的字（#1689）：stage 的面是 SG 的 `--hover-faint`，本身半透明，疊在每一疊頁面上、也疊在每一疊頁面上的卡片上
+ * 畫在 stage 上的字：stage 的面是 SG 的 `--hover-faint`，本身半透明，疊在每一疊頁面上、也疊在每一疊頁面上的卡片上
  * （工具卡、交付清單在對話裡，提問面板、程式碼區塊也可能在卡片裡），最差的那一疊要過 4.5。語法色見 `shiki.css`，連結是回覆裡的。
  */
 const STAGE_TEXT = [
@@ -153,7 +153,7 @@ const SURFACES: [string, string][] = [
 ];
 
 /**
- * 淡紅底上的字（#1523）：SG 的 destructive 按鈕、badge、泡泡是 `bg-destructive/<alpha>` 配 `text-destructive`，按鈕 hover 的底由
+ * 淡紅底上的字：SG 的 destructive 按鈕、badge、泡泡是 `bg-destructive/<alpha>` 配 `text-destructive`，按鈕 hover 的底由
  * 覆寫檔調淡（README 本地修改第 17 條）。淡紅底疊在每一疊頁面上、也疊在每一疊頁面上的卡片上，最差的那一疊要過 4.5。
  * alpha 跟產生器解色用的同一份（`tokengen/destructive-tint.mjs`）。
  */
