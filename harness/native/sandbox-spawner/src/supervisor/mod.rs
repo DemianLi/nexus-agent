@@ -2846,31 +2846,37 @@ mod tests {
         );
     }
 
+    /// 照 `--run-dir`、`--conversation` 與 `flags` 組一個監督行程，稽核寫到 `audit`。
+    fn assembled(run_dir: &str, conversation: &str, flags: &[&str], audit: &Path) -> Supervisor {
+        let argv: Vec<OsString> = [
+            "--run-dir",
+            run_dir,
+            "--audit",
+            "a",
+            "--front",
+            "/bin/true",
+            "--conversation",
+            conversation,
+        ]
+        .iter()
+        .chain(flags)
+        .map(OsString::from)
+        .collect();
+        Supervisor::assemble(
+            args::parse(&argv).unwrap(),
+            Audit::open(audit).unwrap(),
+            -1,
+            4,
+        )
+    }
+
     /// 已隔離的 P1 收屍之後，P2 重用同一個 pid；這時才讀到的序號 0（宿主在 P1 收屍之前回報的）記 `unknown`，P2 不隔離：
     /// 「已隔離」是 P1 那一筆自己的狀態，跟著它收掉，P2 不繼承。
     #[test]
     fn a_zero_generation_read_after_the_pid_is_reused_does_not_inherit_the_quarantine() {
         let dir = temp("reuse");
         let audit = dir.join("audit.jsonl");
-        let argv: Vec<OsString> = [
-            "--run-dir",
-            "r",
-            "--audit",
-            "a",
-            "--front",
-            "/bin/true",
-            "--conversation",
-            "/bin/true",
-        ]
-        .iter()
-        .map(OsString::from)
-        .collect();
-        let mut supervisor = Supervisor::assemble(
-            args::parse(&argv).unwrap(),
-            Audit::open(&audit).unwrap(),
-            -1,
-            4,
-        );
+        let mut supervisor = assembled("r", "/bin/true", &[], &audit);
         supervisor.conversations.push(conversation(4242, 1, false));
         supervisor.on_violation(4242, Some(1), "測試違規".as_bytes());
         assert!(supervisor.conversations[0].quarantined);
@@ -2903,29 +2909,9 @@ mod tests {
         let audit = dir.join("audit.jsonl");
         let events = dir.join("memory.events");
         std::fs::write(&events, "oom_kill 0\n").unwrap();
-        let argv: Vec<OsString> = [
-            "--run-dir",
-            dir.join("run").to_str().unwrap(),
-            "--audit",
-            "a",
-            "--front",
-            "/bin/true",
-            "--conversation",
-            "/bin/true",
-            "--composition",
-            "/bin/true",
-            "--warm",
-            "0",
-        ]
-        .iter()
-        .map(OsString::from)
-        .collect();
-        let mut supervisor = Supervisor::assemble(
-            args::parse(&argv).unwrap(),
-            Audit::open(&audit).unwrap(),
-            -1,
-            4,
-        );
+        let flags = ["--composition", "/bin/true", "--warm", "0"];
+        let run = dir.join("run");
+        let mut supervisor = assembled(run.to_str().unwrap(), "/bin/true", &flags, &audit);
         supervisor.oom = OomCounter::at(Some(events.clone()));
         let (read, write) = std::os::unix::net::UnixStream::pair().unwrap();
         let thread = (state != PairState::Ready).then(|| b"t".to_vec());
@@ -3829,27 +3815,9 @@ mod tests {
         let audit = dir.join("audit.jsonl");
         let events = dir.join("memory.events");
         std::fs::write(&events, "oom_kill 0\n").unwrap();
-        let argv: Vec<OsString> = [
-            "--run-dir",
-            dir.join("run").to_str().unwrap(),
-            "--audit",
-            "a",
-            "--front",
-            "/bin/true",
-            "--conversation",
-            "/bin/true",
-            "--warm",
-            "0",
-        ]
-        .iter()
-        .map(OsString::from)
-        .collect();
-        let mut supervisor = Supervisor::assemble(
-            args::parse(&argv).unwrap(),
-            Audit::open(&audit).unwrap(),
-            -1,
-            4,
-        );
+        let run = dir.join("run");
+        let mut supervisor =
+            assembled(run.to_str().unwrap(), "/bin/true", &["--warm", "0"], &audit);
         supervisor.oom = OomCounter::at(Some(events));
         let mut starter = conversation(LEAF, 1, false);
         starter.phase = Phase::Starting;
@@ -3999,31 +3967,18 @@ mod tests {
         extra: &[&str],
     ) -> (Supervisor, PathBuf) {
         let dir = temp(tag);
-        let mut argv: Vec<OsString> = [
-            "--run-dir",
-            dir.join("run").to_str().unwrap(),
-            "--audit",
-            "a",
-            "--front",
-            "/bin/true",
-            "--conversation",
-            "/nonexistent/conversation",
-            "--warm",
-            "0",
-        ]
-        .iter()
-        .map(OsString::from)
-        .collect();
+        let mut flags = vec!["--warm", "0"];
         if paired {
-            argv.extend(["--composition", "/nonexistent/composition"].map(OsString::from));
+            flags.extend(["--composition", "/nonexistent/composition"]);
         }
-        argv.extend(extra.iter().map(OsString::from));
+        flags.extend(extra);
         let audit = dir.join("audit.jsonl");
-        let supervisor = Supervisor::assemble(
-            args::parse(&argv).unwrap(),
-            Audit::open(&audit).unwrap(),
-            -1,
-            4,
+        let run = dir.join("run");
+        let supervisor = assembled(
+            run.to_str().unwrap(),
+            "/nonexistent/conversation",
+            &flags,
+            &audit,
         );
         (supervisor, audit)
     }
