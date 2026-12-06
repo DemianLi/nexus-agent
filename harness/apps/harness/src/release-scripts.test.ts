@@ -298,7 +298,14 @@ function goodTree(root: string): void {
   put(SBOM_FILE, '{}');
   put('cordis.yml', '');
   put('cordis.serve.yml', '');
-  for (const entry of ['serve', 'cli', 'plugin-cli', 'account-cli', 'front-process', 'conversation-process'])
+  for (const entry of [
+    'serve',
+    'cli',
+    'plugin-cli',
+    'account-cli',
+    'front-process',
+    'conversation-process',
+  ])
     put(`lib/${entry}.js`, '');
   put('node_modules/@nexus/web/dist/index.html', '<div id="root"></div>');
   for (const file of FONT_LICENSES) put(`node_modules/@nexus/web/dist/assets/fonts/${file}`, 'OFL');
