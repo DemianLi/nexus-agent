@@ -5,10 +5,13 @@
  * `harness/scripts/session-format-fixtures/generate.ts`），旁邊的 `expected.json`
  * 記事件數、`type` 序列、推回模型的角色序列（逐格標明是哪一版的讀方算的），以及觸發讀方相容分支的那幾條的輸出。
  *
- * 每份複製到暫存目錄再讀：續接會把舊兩檔遷成這一版的世代檔、舊 header 換成墓碑，夾具本身不能被動到。
+ * 每份複製到暫存目錄再讀：續接會把舊世代遷成這一版的世代檔、補上舊路徑的墓碑，夾具本身不能被動到。
+ *
+ * v0.5.19 以前的寫入器寫的是舊兩檔（`<base>.header.json`＋`<base>.jsonl`），這一版不再讀它（見下面〈舊兩檔夾具〉）。要驗讀方對舊事件形狀的
+ * 相容分支，把舊兩檔夾具複製之後換成手寫的舊版本世代檔（{@link copiedAsGenerations}：header 與日誌本文位元組原樣，檔名與版號對上），
+ * 走同一條唯讀、續接讀取路徑。
  */
 
-import { createHash } from 'node:crypto';
 import { cp, readFile } from 'node:fs/promises';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -56,6 +59,7 @@ import {
   sessionPathsIn,
 } from './jsonl-session-store.js';
 import { assertSameWorkspaceRoot } from './resume-guards.js';
+import { convertLegacyTwoFilesToGenerations } from './session-files.fixture.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
 const FIXTURES = fileURLToPath(new URL('./fixtures/session-format/', import.meta.url));
@@ -133,6 +137,16 @@ async function copied(name: string, as = name): Promise<string> {
   const into = join(scratch, as);
   await cp(join(FIXTURES, name), into, { recursive: true });
   return into;
+}
+
+/**
+ * 同 {@link copied}，但夾具裡的舊兩檔會話換成手寫的世代檔：`<會話目錄>/session.v<header 的版號>.jsonl`，第一行是原來的 header（原樣的 JSON，
+ * 沒有 `type`：比 {@link FIRST_GENERATION_FORMAT_VERSION} 舊的世代只會是手寫的），本文是原來日誌的位元組。舊兩檔本身拿掉。
+ */
+async function copiedAsGenerations(name: string, as = name): Promise<string> {
+  const directory = await copied(name, as);
+  await convertLegacyTwoFilesToGenerations(directory);
+  return directory;
 }
 
 function replaySummary(events: readonly SessionEvent[]): Omit<Replay, 'computedBy'> {
@@ -242,7 +256,9 @@ describe.each(names)('夾具 %s', (name) => {
   });
 
   it('list 列得出每一條，沒有讀不懂的', async () => {
-    const listing = await openJsonlSessionStore({ directory: await copied(name) }).list();
+    const listing = await openJsonlSessionStore({
+      directory: await copiedAsGenerations(name),
+    }).list();
     expect(listing.unreadable).toBe(0);
     expect(listing.sessions.map((session) => session.header.id).sort()).toEqual(ids);
     // 列出來的 header 轉譯成這一版，原版號另交。
@@ -254,7 +270,9 @@ describe.each(names)('夾具 %s', (name) => {
 
   it.each(ids)('唯讀打開 %s：事件、版本與推回模型的歷史等於 expected.json', async (id) => {
     const session = expected.sessions[id]!;
-    const opened = await openJsonlSessionStore({ directory: await copied(name) }).open(id, 'read');
+    const opened = await openJsonlSessionStore({
+      directory: await copiedAsGenerations(name),
+    }).open(id, 'read');
     // header 轉譯成這一版，磁碟上那個版號另交。
     expect(opened.header.version).toBe(SESSION_LOG_FORMAT_VERSION);
     expect(opened.storedFormatVersion).toBe(session.headerVersion);
@@ -265,49 +283,37 @@ describe.each(names)('夾具 %s', (name) => {
     expect(replaySummary(events)).toEqual(replay);
   });
 
+  it.skipIf(twoFileIds.length === 0)('舊兩檔：列表算進讀不懂，其餘的照列', async () => {
+    const listing = await openJsonlSessionStore({ directory: await copied(name) }).list();
+    expect(listing.unreadable).toBe(twoFileIds.length);
+    expect(listing.sessions.map((session) => session.header.id).sort()).toEqual(
+      ids.filter((id) => !twoFileIds.includes(id)),
+    );
+  });
+
   it.each(twoFileIds)(
-    '續接 %s 之後再寫一筆、收掉：遷成這一版的世代檔，strict 整份重讀 seq 連續；舊日誌一個位元組都沒動、舊 header 換成墓碑',
+    '舊兩檔 %s：唯讀打開與續接都拒成 SessionFormatUnsupportedError，訊息講明先用 v0.6.x 續接；檔案與會話目錄都沒被動',
     async (id) => {
       const directory = await copied(name);
       const legacy = legacyTwoFilePathsIn(directory, id);
-      const source = await readFile(legacy.log);
+      const header = await readFile(legacy.header);
+      const log = existsSync(legacy.log) ? await readFile(legacy.log) : undefined;
       const store = openJsonlSessionStore({ directory });
-      const resumed = await resumeClosingInterruptedTurn(store, id);
-      expect(resumed.header.version).toBe(SESSION_LOG_FORMAT_VERSION);
-      expect(resumed.storedFormatVersion).toBe(expected.sessions[id]!.headerVersion);
-      const next: SessionEvent = {
-        type: 'turn/start',
-        seq: SessionSeq(resumed.events.length),
-        time: 1,
-        data: { kind: 'message', text: '夾具續寫' },
-      };
-      await resumed.stored.append([next]);
-      await resumed.stored.close();
-
-      expect(await readFile(legacy.log)).toEqual(source);
-      const generation = await readFile(sessionPathsIn(directory, id).log);
-      const newline = generation.indexOf(0x0a);
-      const headerLine = generation.toString('utf8', 0, newline);
-      const { migratedFrom, ...rest } = JSON.parse(headerLine) as Record<string, unknown>;
-      expect(rest).toMatchObject({ type: 'session', id, version: SESSION_LOG_FORMAT_VERSION });
-      const { bytes, acceptedBytes, sha256 } = migratedFrom as Record<string, number | string>;
-      expect(bytes).toBe(source.byteLength);
-      expect(acceptedBytes).toBeLessThanOrEqual(source.byteLength);
-      const prefix = source.subarray(0, Number(acceptedBytes));
-      expect(sha256).toBe(createHash('sha256').update(prefix).digest('hex'));
-      // 新世代的本文從已接受的前綴原樣開頭，續寫接在後面。
-      expect(generation.subarray(newline + 1, newline + 1 + prefix.byteLength).equals(prefix)).toBe(
-        true,
-      );
-      // 墓碑是同一份 header 行，只少了遷移來源。
-      expect(JSON.parse(await readFile(legacy.header, 'utf8'))).toEqual(rest);
-      const { events } = parseJsonlSessionBody(id, generation.subarray(newline + 1), {
-        version: SESSION_LOG_FORMAT_VERSION,
-        recovery: 'strict',
-      });
-      expect(events.map((event) => event.seq)).toEqual(events.map((_, index) => index));
-      expect(events).toHaveLength(resumed.events.length + 1);
-      expect(events.at(-1)?.type).toBe('turn/start');
+      for (const open of [() => store.open(id, 'read'), () => store.resume(id)]) {
+        const error: unknown = await open().then(
+          () => undefined,
+          (caught: unknown) => caught,
+        );
+        expect(error).toBeInstanceOf(SessionFormatUnsupportedError);
+        expect((error as SessionFormatUnsupportedError).version).toBe(
+          expected.sessions[id]!.headerVersion,
+        );
+        expect((error as Error).message).toContain('舊兩檔');
+        expect((error as Error).message).toContain('v0.6.x');
+      }
+      expect(await readFile(legacy.header)).toEqual(header);
+      if (log !== undefined) expect(await readFile(legacy.log)).toEqual(log);
+      expect(existsSync(sessionPathsIn(directory, id).sessionDirectory)).toBe(false);
     },
   );
 
@@ -346,12 +352,15 @@ describe.each(names)('夾具 %s', (name) => {
     },
   );
 
-  it.each(olderGenerationIds)(
-    '續接 %s 之後再寫一筆、收掉：舊世代遷成這一版的世代檔，本文原樣開頭；舊世代、舊路徑一個位元組都沒動',
+  it.each([...olderGenerationIds, ...twoFileIds])(
+    '續接 %s 之後再寫一筆、收掉：舊世代遷成這一版的世代檔，本文原樣開頭；舊世代、舊路徑的墓碑一個位元組都沒動，沒有墓碑的補上一份',
     async (id) => {
-      const directory = await copied(name);
+      const directory = await copiedAsGenerations(name);
       const { sessionDirectory } = sessionPathsIn(directory, id);
-      const older = join(sessionDirectory, generationLogFilename(generationOf(id)!));
+      const older = join(
+        sessionDirectory,
+        generationLogFilename(expected.sessions[id]!.headerVersion),
+      );
       const legacy = legacyTwoFilePathsIn(directory, id);
       const source = await readFile(older);
       const legacyHeader = existsSync(legacy.header) ? await readFile(legacy.header) : undefined;
@@ -371,15 +380,28 @@ describe.each(names)('夾具 %s', (name) => {
 
       expect(await readFile(older)).toEqual(source);
       if (legacyHeader !== undefined) expect(await readFile(legacy.header)).toEqual(legacyHeader);
+      else {
+        expect(JSON.parse(await readFile(legacy.header, 'utf8'))).toMatchObject({
+          type: 'session',
+          id,
+          version: SESSION_LOG_FORMAT_VERSION,
+        });
+      }
       if (legacyLog !== undefined) expect(await readFile(legacy.log)).toEqual(legacyLog);
       const generation = await readFile(sessionPathsIn(directory, id).log);
       const newline = generation.indexOf(0x0a);
-      const header = JSON.parse(generation.toString('utf8', 0, newline)) as Record<string, unknown>;
-      // 世代對世代不記遷移來源（只有從舊兩檔遷的才記），其餘各格照舊、只換版號。
+      const { type, ...header } = JSON.parse(generation.toString('utf8', 0, newline)) as Record<
+        string,
+        unknown
+      >;
+      expect(type).toBe('session');
+      // 不記遷移來源，其餘各格照舊、只換版號。
       const sourceNewline = source.indexOf(0x0a);
-      const { migratedFrom: _, ...sourceHeader } = JSON.parse(
-        source.toString('utf8', 0, sourceNewline),
-      ) as Record<string, unknown>;
+      const {
+        type: _type,
+        migratedFrom: _migratedFrom,
+        ...sourceHeader
+      } = JSON.parse(source.toString('utf8', 0, sourceNewline)) as Record<string, unknown>;
       expect(header).toEqual({ ...sourceHeader, version: SESSION_LOG_FORMAT_VERSION });
       const body = source.subarray(sourceNewline + 1);
       expect(generation.subarray(newline + 1, newline + 1 + body.byteLength).equals(body)).toBe(
@@ -396,10 +418,9 @@ describe.each(names)('夾具 %s', (name) => {
 
   for (const trigger of expected.triggers) {
     it(`格式 ${String(trigger.edge)} 的讀方分支（${trigger.session}）照 expected.json`, async () => {
-      const opened = await openJsonlSessionStore({ directory: await copied(name) }).open(
-        trigger.session,
-        'read',
-      );
+      const opened = await openJsonlSessionStore({
+        directory: await copiedAsGenerations(name),
+      }).open(trigger.session, 'read');
       const events = await opened.read();
       if (trigger.replay !== undefined) {
         expect(replaySummary(events)).toEqual(trigger.replay);
@@ -443,14 +464,18 @@ describe.each(names)('夾具 %s', (name) => {
       }
       if (trigger.lifecyclesAfterResume !== undefined) {
         // 經出貨的續接路徑補結，再畫歷史：舊檔形狀（補結接在 end-seed 後面）那一輪只收一次。
-        const store = openJsonlSessionStore({ directory: await copied(name, `${name}-resume`) });
+        const store = openJsonlSessionStore({
+          directory: await copiedAsGenerations(name, `${name}-resume`),
+        });
         const resumed = await resumeClosingInterruptedTurn(store, trigger.session);
         await resumed.stored.close();
         expect(lifecycles(resumed.events)).toEqual(trigger.lifecyclesAfterResume);
       }
       if (trigger.typesAfterResume !== undefined) {
         // 今天的續接在舊寫入器留下的 end-seed 後面補結（輪已由新一輪收掉的不補），再唯讀打開一次：讀盤的關係驗證要讀得過。
-        const store = openJsonlSessionStore({ directory: await copied(name, `${name}-reread`) });
+        const store = openJsonlSessionStore({
+          directory: await copiedAsGenerations(name, `${name}-reread`),
+        });
         const resumed = await resumeClosingInterruptedTurn(store, trigger.session);
         await resumed.stored.close();
         const reread = await (await store.open(trigger.session, 'read')).read();
@@ -523,7 +548,9 @@ describe('輪已收的 end-seed 之後，配舊呼叫的 tool/result 拒開（#1
   // 停在核准點的那一輪收了、呼叫沒配到；跨重啟再也配不到（`session-relationships.ts` 的 end-seed）。這條只讓檢查更嚴，
   // 拿掉它任何合法日誌都不會紅，所以用 v0.5.19 寫的前段接一顆不該有的結果守。
   it('paused-resumed 接一顆 callId 對到 end-seed 前那顆呼叫的 tool/result：唯讀打開拒成 SessionCorruptionError', async () => {
-    const store = openJsonlSessionStore({ directory: await copied('v14-carried-turn') });
+    const store = openJsonlSessionStore({
+      directory: await copiedAsGenerations('v14-carried-turn'),
+    });
     const resumed = await store.resume('paused-resumed');
     await resumed.stored.append([
       {
@@ -549,10 +576,9 @@ describe('對不到回覆的舊評分（#1850）：評分清單不回，離線�
   const service = createFeedbackService({ maxNoteBytes: 8192 }, () => MEMORY_DURABILITY);
 
   async function fixtureEvents(name: string): Promise<readonly SessionEvent[]> {
-    const opened = await openJsonlSessionStore({ directory: await copied(name) }).open(
-      'cli',
-      'read',
-    );
+    const opened = await openJsonlSessionStore({
+      directory: await copiedAsGenerations(name),
+    }).open('cli', 'read');
     return opened.read();
   }
 
@@ -628,7 +654,7 @@ describe('規則（驗收 D）', () => {
         51,
         "header.origin === 'subagent' || (header.parentSession !== undefined && header.isSeeded !== true)",
       ],
-      [52, "if (site.layout === 'two-file') {"],
+      [52, '(lineType !== undefined || version >= FIRST_GENERATION_FORMAT_VERSION)'],
       [55, "if (field(event, 'modelCall') !== undefined) {"],
       [56, "const tool = mention.tool ?? 'task';"],
     ]);
@@ -808,7 +834,10 @@ describe('接線（驗收 B）：13→14 標成 breaking，經出貨的 store �
   );
 
   it('v13 的夾具：列表算進讀不懂，唯讀打開與續接都拒讀並說沒有 v13 的遷移', async () => {
-    const store = openJsonlSessionStore({ directory: await copied('v13'), catalog: breaking });
+    const store = openJsonlSessionStore({
+      directory: await copiedAsGenerations('v13'),
+      catalog: breaking,
+    });
     const listing = await store.list();
     expect(listing.unreadable).toBe(Object.keys(expectedOf('v13').sessions).length);
     expect(listing.sessions).toEqual([]);
@@ -820,7 +849,10 @@ describe('接線（驗收 B）：13→14 標成 breaking，經出貨的 store �
   });
 
   it('v14 的夾具照常讀回', async () => {
-    const store = openJsonlSessionStore({ directory: await copied('v14'), catalog: breaking });
+    const store = openJsonlSessionStore({
+      directory: await copiedAsGenerations('v14'),
+      catalog: breaking,
+    });
     expect((await store.list()).unreadable).toBe(0);
     const events = await (await store.open('cli', 'read')).read();
     expect(events).toHaveLength(expectedOf('v14').sessions['cli']!.eventCount);
