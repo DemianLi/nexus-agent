@@ -495,13 +495,7 @@ fn dying_before_ready_is_crash_without_up() {
         ..Options::default()
     });
     h.ensure("early");
-    assert_eq!(
-        h.event(),
-        FrontEvent::Down {
-            thread_id: b"early".to_vec(),
-            cause: DeathCause::Crash
-        }
-    );
+    assert_eq!(h.event(), down(b"early", DeathCause::Crash));
     assert!(h.audit_line("early").contains("\"exit_code\":7"));
 }
 
@@ -512,13 +506,7 @@ fn failing_to_spawn_is_crash_with_the_error_audited() {
         ..Options::default()
     });
     h.ensure("nope");
-    assert_eq!(
-        h.event(),
-        FrontEvent::Down {
-            thread_id: b"nope".to_vec(),
-            cause: DeathCause::Crash
-        }
-    );
+    assert_eq!(h.event(), down(b"nope", DeathCause::Crash));
     let line = h.audit_line("nope");
     assert!(
         line.contains("\"pid\":0") && line.contains("\"error\":"),
@@ -530,13 +518,7 @@ fn failing_to_spawn_is_crash_with_the_error_audited() {
 fn undecodable_frame_gets_killed_as_crash() {
     let mut h = Harness::start(Options::default());
     h.ensure("g,garbage");
-    assert_eq!(
-        h.event(),
-        FrontEvent::Down {
-            thread_id: b"g,garbage".to_vec(),
-            cause: DeathCause::Crash
-        }
-    );
+    assert_eq!(h.event(), down(b"g,garbage", DeathCause::Crash));
     assert!(h.audit_line("g,garbage").contains("\"signal\":9"));
 }
 
@@ -544,13 +526,7 @@ fn undecodable_frame_gets_killed_as_crash() {
 fn binding_the_wrong_thread_gets_killed_as_crash() {
     let mut h = Harness::start(Options::default());
     h.ensure("w,wrong-bound");
-    assert_eq!(
-        h.event(),
-        FrontEvent::Down {
-            thread_id: b"w,wrong-bound".to_vec(),
-            cause: DeathCause::Crash
-        }
-    );
+    assert_eq!(h.event(), down(b"w,wrong-bound", DeathCause::Crash));
 }
 
 #[test]
@@ -841,13 +817,7 @@ fn ensure_during_shutdown_is_answered_with_shutdown() {
     kill(h.pid(), libc::SIGTERM);
     assert!(wait_until(|| log(&socket).contains(&"eof".to_string())));
     h.ensure("late");
-    assert_eq!(
-        h.event(),
-        FrontEvent::Down {
-            thread_id: b"late".to_vec(),
-            cause: DeathCause::Shutdown
-        }
-    );
+    assert_eq!(h.event(), down(b"late", DeathCause::Shutdown));
 }
 
 #[test]
@@ -1574,13 +1544,7 @@ fn full_evicts_the_longest_idle_and_then_starts_the_waiting_thread() {
     let old = h.up("old,idle:5000");
     let new = h.up("new,idle:1000");
     h.ensure("c");
-    assert_eq!(
-        h.event(),
-        FrontEvent::Down {
-            thread_id: b"old,idle:5000".to_vec(),
-            cause: DeathCause::Evicted
-        }
-    );
+    assert_eq!(h.event(), down(b"old,idle:5000", DeathCause::Evicted));
     match h.event() {
         FrontEvent::Up { thread_id, .. } => assert_eq!(thread_id, b"c"),
         other => panic!("要 c 的 up，拿到 {other:?}"),
@@ -2094,13 +2058,7 @@ fn ensure_while_waiting_for_the_drain_answer_and_another_ends(
     assert!(saw_drain(&a));
     h.ensure(&thread);
     std::fs::write(format!("{}.go", b.display()), b"").unwrap();
-    assert_eq!(
-        h.event(),
-        FrontEvent::Down {
-            thread_id: b"b,wait-go,exit:3".to_vec(),
-            cause: DeathCause::Crash
-        }
-    );
+    assert_eq!(h.event(), down(b"b,wait-go,exit:3", DeathCause::Crash));
     (h, a, thread)
 }
 
@@ -2122,13 +2080,7 @@ fn a_thread_waiting_for_its_drain_answer_is_not_started_twice_when_it_stays() {
 #[test]
 fn a_thread_waiting_for_its_drain_answer_gets_a_new_one_only_after_it_is_down() {
     let (mut h, a, thread) = ensure_while_waiting_for_the_drain_answer_and_another_ends("");
-    assert_eq!(
-        h.event(),
-        FrontEvent::Down {
-            thread_id: thread.as_bytes().to_vec(),
-            cause: DeathCause::Evicted
-        }
-    );
+    assert_eq!(h.event(), down(thread.as_bytes(), DeathCause::Evicted));
     match h.event() {
         FrontEvent::Up { thread_id, socket } => {
             assert_eq!(thread_id, thread.as_bytes());
@@ -2150,13 +2102,7 @@ fn ensure_run_while_waiting_for_the_drain_answer_opens_the_new_one_as_a_run() {
     assert!(saw_drain(&old));
     h.ensure_open(thread, OpenMode::ReadOnly);
     h.ensure(thread);
-    assert_eq!(
-        h.event(),
-        FrontEvent::Down {
-            thread_id: thread.as_bytes().to_vec(),
-            cause: DeathCause::Evicted
-        }
-    );
+    assert_eq!(h.event(), down(thread.as_bytes(), DeathCause::Evicted));
     let new = match h.event() {
         FrontEvent::Up { thread_id, socket } if thread_id == thread.as_bytes() => {
             PathBuf::from(String::from_utf8(socket).unwrap())
@@ -2185,13 +2131,7 @@ fn ensure_run_while_the_drained_one_is_stopping_opens_the_new_one_as_a_run() {
     h.ensure_open(thread, OpenMode::ReadOnly);
     assert!(wait_until(|| log(&old).contains(&"eof".to_string())));
     h.ensure(thread);
-    assert_eq!(
-        h.event(),
-        FrontEvent::Down {
-            thread_id: thread.as_bytes().to_vec(),
-            cause: DeathCause::Evicted
-        }
-    );
+    assert_eq!(h.event(), down(thread.as_bytes(), DeathCause::Evicted));
     let new = match h.event() {
         FrontEvent::Up { thread_id, socket } if thread_id == thread.as_bytes() => {
             PathBuf::from(String::from_utf8(socket).unwrap())
@@ -2218,13 +2158,7 @@ fn ensure_while_it_is_stopping_is_answered_by_a_single_new_one() {
     let old = h.up(thread);
     assert!(wait_until(|| log(&old).contains(&"eof".to_string())));
     h.ensure(thread);
-    assert_eq!(
-        h.event(),
-        FrontEvent::Down {
-            thread_id: thread.as_bytes().to_vec(),
-            cause: DeathCause::Evicted
-        }
-    );
+    assert_eq!(h.event(), down(thread.as_bytes(), DeathCause::Evicted));
     match h.event() {
         FrontEvent::Up { thread_id, socket } if thread_id == thread.as_bytes() => {
             assert_ne!(socket, old.to_str().unwrap().as_bytes())
@@ -3773,6 +3707,13 @@ fn a_pair_is_up_on_the_composition_socket_and_reaches_the_leaf() {
     assert!(pair_audit(&h).is_empty());
 }
 
+fn down(thread: &[u8], cause: DeathCause) -> FrontEvent {
+    FrontEvent::Down {
+        thread_id: thread.to_vec(),
+        cause,
+    }
+}
+
 fn approved(request: u32, recorded: bool) -> FrontEvent {
     FrontEvent::Approved { request, recorded }
 }
@@ -3965,13 +3906,7 @@ fn an_unpaired_conversation_that_never_says_ready_stays_when_the_start_deadline_
         "{:?}",
         h.audit()
     );
-    assert_eq!(
-        shut_down(&mut h),
-        [FrontEvent::Down {
-            thread_id: b"a".to_vec(),
-            cause: DeathCause::Shutdown
-        }]
-    );
+    assert_eq!(shut_down(&mut h), [down(b"a", DeathCause::Shutdown)]);
 }
 
 /// 期限內 `ready` 的不受影響：過了 `--start-timeout-ms` 還是同一個行程，沒有人被判 `stalled`。
@@ -3985,13 +3920,7 @@ fn an_unpaired_conversation_that_is_ready_in_time_outlives_the_start_deadline() 
     let socket = h.up("a");
     std::thread::sleep(Duration::from_millis(2_000));
     assert_eq!(h.up("a"), socket);
-    assert_eq!(
-        shut_down(&mut h),
-        [FrontEvent::Down {
-            thread_id: b"a".to_vec(),
-            cause: DeathCause::Shutdown
-        }]
-    );
+    assert_eq!(shut_down(&mut h), [down(b"a", DeathCause::Shutdown)]);
     assert!(
         h.audit()
             .iter()
@@ -4067,13 +3996,7 @@ fn a_leaf_that_never_registers_is_collected_at_the_start_deadline() {
     // 名額只有一個：沒讓出來的話這裡回的是 `capacity`。這一對的葉子一起來就放行。
     std::fs::write(h.dir.join("run/c2.l.sock.go"), b"").unwrap();
     assert_eq!(h.up("b"), h.dir.join("run/c2.sock"));
-    assert_eq!(
-        shut_down(&mut h),
-        [FrontEvent::Down {
-            thread_id: b"b".to_vec(),
-            cause: DeathCause::Shutdown
-        }]
-    );
+    assert_eq!(shut_down(&mut h), [down(b"b", DeathCause::Shutdown)]);
 }
 
 /// `--start-timeout-ms 0` 不是「馬上逾時」：不登記的葉子留著，停機時回一次 `down(shutdown)`。
@@ -4088,13 +4011,7 @@ fn a_leaf_that_never_registers_stays_when_the_start_deadline_is_off() {
     let leaf = logged_pid(&h.dir.join("run/c1.l.sock"), "pid");
     std::thread::sleep(Duration::from_millis(500));
     assert!(!gone(leaf));
-    assert_eq!(
-        shut_down(&mut h),
-        [FrontEvent::Down {
-            thread_id: b"a".to_vec(),
-            cause: DeathCause::Shutdown
-        }]
-    );
+    assert_eq!(shut_down(&mut h), [down(b"a", DeathCause::Shutdown)]);
 }
 
 /// 組合行程一直不送 `hello`（拿不送 `hello` 的假對話行程當組合行程）：葉子不會起，過了 `--start-timeout-ms` 一樣被收。
@@ -4218,13 +4135,7 @@ fn a_leaf_that_never_answers_attach_with_a_heartbeat_stays_until_shutdown() {
         .any(|l| l == "attach ignored")));
     std::thread::sleep(Duration::from_millis(4_500));
     assert_eq!(pair_audit(&h), Vec::<String>::new());
-    assert_eq!(
-        shut_down(&mut h),
-        [FrontEvent::Down {
-            thread_id: b"a".to_vec(),
-            cause: DeathCause::Shutdown,
-        }]
-    );
+    assert_eq!(shut_down(&mut h), [down(b"a", DeathCause::Shutdown)]);
 }
 
 /// 殺葉子：前台讀到 `down`，組合行程留著。留著的見證：停機時它那一行的死因是 `shutdown`，不是被葉子連帶收掉的 `peer`。
@@ -4324,13 +4235,7 @@ fn shutdown_collects_a_refilled_leaf_that_never_registered() {
     let new = last_leaf_pid(&leaf);
     std::thread::sleep(Duration::from_millis(3_500));
     assert!(!gone(new as i32));
-    assert_eq!(
-        shut_down(&mut h),
-        [FrontEvent::Down {
-            thread_id: b"a".to_vec(),
-            cause: DeathCause::Shutdown
-        }]
-    );
+    assert_eq!(shut_down(&mut h), [down(b"a", DeathCause::Shutdown)]);
     assert!(gone(new as i32));
     let audit = h.audit();
     assert!(
@@ -4405,13 +4310,7 @@ fn a_refilled_leaf_killed_before_it_registers_takes_the_pair_down_once() {
     std::fs::write(format!("{}.go", next.display()), b"").unwrap();
     // 中間再來一則 `down` 的話 `up_of` 會當場失敗。
     assert_eq!(h.up_of("a"), h.dir.join("run/c2.sock"));
-    assert_eq!(
-        shut_down(&mut h),
-        [FrontEvent::Down {
-            thread_id: b"a".to_vec(),
-            cause: DeathCause::Shutdown
-        }]
-    );
+    assert_eq!(shut_down(&mut h), [down(b"a", DeathCause::Shutdown)]);
 }
 
 /// 補起的葉子登記、綁定之後卡住：照 `--stall-ms` 被收，跟第一個葉子一樣。
@@ -4541,13 +4440,7 @@ fn shutdown_answers_a_thread_queued_behind_a_composition_that_will_not_tell_down
     h.ensure("a");
     h.ensure("b");
     assert_eq!(h.next_event(), Some(capacity("b", 1, 1)));
-    assert_eq!(
-        shut_down(&mut h),
-        [FrontEvent::Down {
-            thread_id: b"a".to_vec(),
-            cause: DeathCause::Shutdown
-        }]
-    );
+    assert_eq!(shut_down(&mut h), [down(b"a", DeathCause::Shutdown)]);
 }
 
 /// 成對時也一樣（#2799）：被逐出、還在收的是葉子，它收完回的是 `down(evicted)`；組合行程等它收完才連帶收、不回 `down`。
@@ -4612,10 +4505,7 @@ fn shutdown_collects_the_leaf_before_the_composition() {
     h.up(thread);
     assert_eq!(
         shut_down(&mut h),
-        [FrontEvent::Down {
-            thread_id: thread.as_bytes().to_vec(),
-            cause: DeathCause::Shutdown
-        }]
+        [down(thread.as_bytes(), DeathCause::Shutdown)]
     );
     let audit = pair_audit(&h);
     assert_eq!(audit.len(), 2, "{audit:?}");
