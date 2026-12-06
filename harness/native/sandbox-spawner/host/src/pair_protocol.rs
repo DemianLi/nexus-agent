@@ -91,8 +91,8 @@
 
 use std::time::Duration;
 
-use crate::host_protocol::{CallError, ErrorCode};
-use crate::json::{self, Map, Value};
+use crate::host_protocol::{fields, id, string, CallError, ErrorCode};
+use crate::json::{self, Value};
 use nexus_sandbox_spawner::protocol::DecodeError;
 
 /// 橋的協定版本。跟監督行程控制通道、宿主連線的版本各自獨立。
@@ -102,7 +102,7 @@ pub const PAIR_PROTOCOL_VERSION: u32 = 1;
 pub const MAX_FRAME: usize = 1 << 20;
 
 /// `id` 與 `seq` 最大多少：JavaScript 的 number 精確表示得了的最大整數。
-pub const MAX_ID: u64 = (1 << 53) - 1;
+pub use crate::host_protocol::MAX_ID;
 
 /// `chunk` 框裡 `payload` 以外的部分最多佔多少；`id`、`seq` 都取 [`MAX_ID`] 時不到 100 位元組。
 pub const ENVELOPE_BYTES: usize = 256;
@@ -252,29 +252,6 @@ pub enum PairMessage {
     },
 }
 
-/// 照 `keys` 的順序取欄位：每一個都要有，連同 `extra` 個別的鍵之外不能再多。
-fn fields<'a, const N: usize>(
-    all: &'a Map<String, Value>,
-    keys: [&str; N],
-    extra: usize,
-) -> Result<[&'a Value; N], DecodeError> {
-    if all.len() != N + extra {
-        return Err(DecodeError("欄位不對"));
-    }
-    let mut out = [&Value::Null; N];
-    for (slot, key) in out.iter_mut().zip(keys) {
-        *slot = all.get(key).ok_or(DecodeError("欄位不對"))?;
-    }
-    Ok(out)
-}
-
-fn string(value: &Value) -> Result<String, DecodeError> {
-    value
-        .as_str()
-        .map(str::to_string)
-        .ok_or(DecodeError("要是字串"))
-}
-
 fn strings(value: &Value) -> Result<Vec<String>, DecodeError> {
     const BAD: DecodeError = DecodeError("要是字串的陣列");
     value
@@ -283,13 +260,6 @@ fn strings(value: &Value) -> Result<Vec<String>, DecodeError> {
         .iter()
         .map(|item| item.as_str().map(str::to_string).ok_or(BAD))
         .collect()
-}
-
-fn id(value: &Value) -> Result<u64, DecodeError> {
-    value
-        .as_u64()
-        .filter(|&n| n <= MAX_ID)
-        .ok_or(DecodeError("id 不在範圍內"))
 }
 
 fn side(value: &Value) -> Result<Side, DecodeError> {
