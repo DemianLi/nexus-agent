@@ -5,7 +5,7 @@
  * `~/.nexus-agent`；`~`、`~/` 開頭展開成作業系統的家目錄；最後正規化成絕對路徑。
  *
  * 住在這裡的：瀏覽器會話的簽章密鑰（`browser-session-secret.ts`）、會話日誌 header 設定雜湊的鍵（`session-header-metadata.ts`）、
- * 清單的變更紀錄（`plugin-journal.jsonl`，`plugin-journal.ts`；舊的 `cordis.patch.yml` 第一次啟動時遷進去），
+ * 清單的變更紀錄（`plugin-journal.jsonl`，`plugin-journal.ts`），
  * 以及會話日誌的預設根（{@link harnessSessionsDir}）。
  */
 

@@ -6,7 +6,6 @@
  */
 
 import {
-  chmodSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -29,6 +28,7 @@ import {
   PLUGIN_SNAPSHOT_FILE_NAME,
 } from './plugin-snapshot.js';
 import type { PluginSnapshot, SnapshotSource } from './plugin-snapshot.js';
+import { seedHomePatch } from './plugin-journal.fixture.js';
 import { createLiveVersionTable } from './plugin-live-versions.js';
 import { declarationSignature } from './plugin-row-state.js';
 import { createThreadPluginList } from './thread-plugin-list.js';
@@ -49,9 +49,7 @@ async function load(
 ): Promise<LoadedPluginConfig> {
   const dir = tmp();
   if (patch !== undefined) {
-    const file = join(dir, 'cordis.patch.yml');
-    writeFileSync(file, patch);
-    chmodSync(file, 0o600);
+    seedHomePatch(dir, patch);
   }
   return loadDefaultPlugins({
     serve: true,

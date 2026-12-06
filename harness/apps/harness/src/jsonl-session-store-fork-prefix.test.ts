@@ -7,8 +7,6 @@
  * - 子代理目錄的唯一性只看切點之後。
  */
 
-import { writeFile } from 'node:fs/promises';
-
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -18,35 +16,38 @@ import {
   SessionSeq,
 } from '@nexus/core';
 
-import { legacyTwoFilePathsIn, openJsonlSessionStore } from './jsonl-session-store.js';
-import { LEGACY_TWO_FILE_FORMAT_VERSION, sessionHeaderOf } from './session-files.fixture.js';
+import { openJsonlSessionStore } from './jsonl-session-store.js';
+import {
+  LEGACY_TWO_FILE_FORMAT_VERSION,
+  sessionHeaderOf,
+  writeGenerationFile,
+} from './session-files.fixture.js';
 import { isListedThread } from './session-list.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
 const temps = useTempDirs();
 
 /**
- * 同 `jsonl-session-store-read-validation.test.ts` 的 `written`：手寫一份舊兩檔（版本 {@link LEGACY_TWO_FILE_FORMAT_VERSION}），
- * 物件補 `seq` 與 `time: 1`，字串原樣寫成一行。
+ * 同 `jsonl-session-store-read-validation.test.ts` 的 `written`：手寫一份舊版本（{@link LEGACY_TWO_FILE_FORMAT_VERSION}）的世代檔，
+ * 物件補 `seq` 與 `time: 1`，字串原樣寫成一行。`version` 是世代檔名與 header 行的版本。
  */
 async function written(
   events: readonly (Record<string, unknown> | string)[],
   header: Record<string, unknown> = {},
+  version = LEGACY_TWO_FILE_FORMAT_VERSION,
 ): Promise<string> {
   const directory = temps.tempDir('nexus-1579-');
-  const paths = legacyTwoFilePathsIn(directory, 'a');
-  await writeFile(
-    paths.header,
-    JSON.stringify({ version: LEGACY_TWO_FILE_FORMAT_VERSION, id: 'a', createdAt: 1, ...header }),
-  );
-  await writeFile(
-    paths.log,
+  await writeGenerationFile(
+    directory,
+    'a',
+    version,
     events
       .map(
         (event, seq) =>
           `${typeof event === 'string' ? event : JSON.stringify({ seq, time: 1, ...event })}\n`,
       )
       .join(''),
+    header,
   );
   return directory;
 }
@@ -165,9 +166,9 @@ describe('子代理目錄的唯一性只看切點之後（撤掉 #1549 N0603 的
 
 describe('相容（驗收 6）', () => {
   it('50 的檔續接、續寫一筆之後 header 是這一版、沒有 isSeeded 也沒有 origin', async () => {
-    const directory = await written([turnStart, turnEnd], { version: 50, parentSession: 'root' });
+    const directory = await written([turnStart, turnEnd], { parentSession: 'root' }, 50);
     const resumed = await openJsonlSessionStore({ directory }).resume('a');
-    // 換版在續接時：舊兩檔遷成這一版的世代檔，header 行是這一版。
+    // 換版在續接時：舊版本的世代檔遷成這一版的世代檔，header 行是這一版。
     await resumed.stored.append([
       { type: 'session/end-seed', seq: SessionSeq(resumed.events.length), time: 2, data: {} },
     ]);

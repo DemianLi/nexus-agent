@@ -85,7 +85,6 @@ import { runDumpConfigSchema } from './config-schema-dump.js';
 import { resolveSessionHeaderMetadata } from './session-header-metadata.js';
 import {
   composeDefaultEntries,
-  describePrepareJournal,
   loadDefaultPlugins,
   prepareJournal,
   renderLayeredConfigDump,
@@ -987,18 +986,15 @@ async function runLaunched(
   // 解析日誌根都要先知道答案——關掉的時候一件都不該做。清單在這裡載也讓設定寫壞的那一類錯
   // 早於續接拿租約，拋了沒有東西要放。
   //
-  // **清單的第二層是變更紀錄，不是 `cordis.patch.yml`**：讀之前先確保紀錄在、必要時把舊的 patch 檔遷進去，
-  // 與 serve 同一個函式（`plugin-config.ts` 的 `prepareJournal`），兩個入口誰先起都只遷一次。
+  // **清單的第二層是變更紀錄**：讀之前先確保紀錄在，與 serve 同一個函式（`plugin-config.ts` 的 `prepareJournal`）。
   //
   // **CLI 不建空紀錄檔**（`createWhenAbsent: false`）：落盤關掉、預設根被拒絕的那幾次承諾 home 連目錄都不建；
-  // 沒有舊檔要遷的時候一次性 CLI 什麼都不寫，紀錄檔由 serve 或寫入口第一次建。
-  const prepared = await prepareJournal({
+  // 一次性 CLI 什麼都不寫，紀錄檔由 serve 或寫入口第一次建。
+  await prepareJournal({
     env: options.env ?? process.env,
     warn: (message) => printer.error(message),
     createWhenAbsent: false,
   });
-  const preparedLine = describePrepareJournal(prepared);
-  if (preparedLine !== undefined) printer.error(preparedLine);
   // **函式插件的工具從 Cordis 樹來**：`root.tree` 在這一刻才建根，讀清單與推給樹是同一段臨界區。
   const loaded = await loadDefaultPlugins(
     {

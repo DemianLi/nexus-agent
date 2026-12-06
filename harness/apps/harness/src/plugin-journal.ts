@@ -19,7 +19,7 @@
  * | `disable`／`enable` | 停用、啟用一列 | `{ id, disabled }` |
  * | `config-set` | 整份替換一列的 `config` | `{ id, name, config }` |
  * | `config-reset` | 恢復成繼承值 | 拿掉那一列的 `config` 覆蓋 |
- * | `patch` | 遷移用：原樣收一條舊 `cordis.patch.yml` 的 patch（含 `insert`、`name` 斷言），寫入口不開 | 原樣 |
+ * | `patch` | 原樣收一條 patch（含 `insert`、`name` 斷言）；早期版本把舊的 patch 檔遷進紀錄時寫的，現在的寫入口不開，但讀得回來 | 原樣 |
  * | `rejected` | 寫入口驗不過、沒有生效的一次變更：操作者、要做的操作、列 id、原因原文；**不帶要寫入的值** | **不折**，清單不因它改變 |
  * | `failed` | serve 發現某一列掛不上，而那一列在紀錄裡有被接受的改動：歸因的那一筆的 `seq`（`triggerSeq`，**歸因，不保證是原因**）、掉在哪一步、原因原文 | **不折** |
  * | `self-disabled` | 插件在 `apply` 裡自己 `ctx.fiber.dispose()`（Loader 處理自我停用的那一格）：列 id 與模組名。**不帶原因**：插件沒有講原因的管道，要查的是那個插件自己的日誌 | **不折** |
@@ -29,7 +29,7 @@
  * 不是讓它們有作用。**`self-disabled` 不是「有人把這一列關了」**：樹上那一列只在 serve 行程裡停著（`plugin-tree.ts`），
  * 重啟就再試一次；真的要它一直關著，要走寫入口的 `disable`。
  *
- * `before`／`after` 是**明文**：這份檔取代的是 `cordis.patch.yml`，暴露面一樣，檔案 0600。
+ * `before`／`after` 是**明文**：這份檔取代的是早期的 home patch 檔，暴露面一樣，檔案 0600。
  *
  * ## 並發與壞掉的行
  *
@@ -860,7 +860,7 @@ async function rollbackAppend(path: string, size: number): Promise<void> {
 }
 
 /**
- * 一次建好整份紀錄檔（遷移與建空檔用）：`atomic-file.ts` 的 `writeAtomic`——隨機名暫存檔 `wx`、fsync、rename 進位、fsync 目錄，讀端只會看到不存在或完整的那份；任何一步失敗都不留暫存檔，
+ * 一次建好整份紀錄檔（建空檔用）：`atomic-file.ts` 的 `writeAtomic`——隨機名暫存檔 `wx`、fsync、rename 進位、fsync 目錄，讀端只會看到不存在或完整的那份；任何一步失敗都不留暫存檔，
  * **目錄 fsync 的錯照拋**。**呼叫端要在 {@link withFileLock} 裡呼叫，並確認紀錄檔不存在。**
  *
  * @param records - 要寫的紀錄，序號必須是 1、2、3……。

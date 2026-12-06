@@ -17,6 +17,7 @@ import { fromLoggedMessage, replayConversation, toolCallIds } from '@nexus/core'
 import type { SessionEvent } from '@nexus/core';
 
 import { openJsonlSessionStore } from './jsonl-session-store.js';
+import { convertLegacyTwoFilesToGenerations } from './session-files.fixture.js';
 
 const FIXTURES = fileURLToPath(new URL('./fixtures/session-format/', import.meta.url));
 const names = readdirSync(FIXTURES, { withFileTypes: true })
@@ -63,6 +64,7 @@ describe.each(names)('夾具 %s', (name) => {
   it.each(idsOf(name))('%s：只讀推回跟深拷的一樣', async (id) => {
     const directory = join(scratch, name);
     await cp(join(FIXTURES, name), directory, { recursive: true });
+    await convertLegacyTwoFilesToGenerations(directory);
     const events = await (await openJsonlSessionStore({ directory }).open(id, 'read')).read();
     expect(Object.isFrozen(events[0]?.data)).toBe(true);
     expect(summary(replayConversation(events, { readOnly: true }))).toEqual(

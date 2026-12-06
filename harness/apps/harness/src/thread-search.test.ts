@@ -6,16 +6,18 @@
  * 線上的形狀與產品路徑在 `serve-thread-search.test.ts`。
  */
 
-import { writeFileSync } from 'node:fs';
-import { appendFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AIMessage, HumanMessage, ToolMessage } from '@langchain/core/messages';
 import {
   mentionHintText,
   pageContextText,
+  generationLogFilename,
   SESSION_LOG_FORMAT_VERSION,
   SessionLog,
+  sessionDirectoryName,
   toLoggedMessage,
   userContent,
 } from '@nexus/core';
@@ -28,7 +30,7 @@ import {
 import { describe, expect, it, vi } from 'vitest';
 
 import { openJsonlSessionStore } from './jsonl-session-store.js';
-import { LEGACY_TWO_FILE_FORMAT_VERSION } from './session-files.fixture.js';
+import { writeGenerationFile } from './session-files.fixture.js';
 import {
   makeSnippet,
   searchDocuments,
@@ -38,6 +40,7 @@ import {
 } from './thread-search.js';
 import type { LiveThread, ThreadSearchOptions } from './thread-search.js';
 
+const OLDER_FORMAT_VERSION = 51;
 const CWD = '/專案/甲';
 
 function reply(text: string) {
@@ -61,24 +64,23 @@ async function dir(): Promise<string> {
   return mkdtemp(join(tmpdir(), 'nexus-thread-search-'));
 }
 
-/** 照 JSONL 後端的舊兩檔檔名寫一份（讀方照讀，續接時遷成世代檔）。 */
+/** 舊版本世代檔的路徑（`<會話目錄>/session.v<N>.jsonl`）。 */
+function logOf(directory: string, id: string): string {
+  return join(directory, sessionDirectoryName(id), generationLogFilename(OLDER_FORMAT_VERSION));
+}
+
+/** 寫一份舊版本的世代檔（讀方照讀，續接時遷成這一版）。 */
 async function writeThread(
   directory: string,
   id: string,
   events: readonly SessionEvent[],
   header: { readonly cwd?: string | null; readonly parentSession?: string } = {},
 ): Promise<void> {
-  await writeFile(
-    join(directory, `${id}.header.json`),
-    JSON.stringify({
-      version: LEGACY_TWO_FILE_FORMAT_VERSION,
-      id,
-      createdAt: 1_000,
-      ...(header.cwd === null ? {} : { cwd: header.cwd ?? CWD }),
-      ...(header.parentSession === undefined ? {} : { parentSession: header.parentSession }),
-    }),
-  );
-  await writeFile(join(directory, `${id}.jsonl`), jsonl(events));
+  await writeGenerationFile(directory, id, OLDER_FORMAT_VERSION, jsonl(events), {
+    createdAt: 1_000,
+    ...(header.cwd === null ? {} : { cwd: header.cwd ?? CWD }),
+    ...(header.parentSession === undefined ? {} : { parentSession: header.parentSession }),
+  });
 }
 
 function jsonl(events: readonly SessionEvent[]): string {
@@ -263,8 +265,10 @@ describe('中間壞掉的日誌（後端的撿回模式）', () => {
     const torn = [...lines.slice(0, 3), '{壞掉', ...lines.slice(3)].join('\n');
     const directory = await dir();
     await writeThread(directory, 'clean', log.events);
-    await writeThread(directory, 'torn', []);
-    await writeFile(join(directory, 'torn.jsonl'), torn);
+    await writeGenerationFile(directory, 'torn', OLDER_FORMAT_VERSION, torn, {
+      createdAt: 1_000,
+      cwd: CWD,
+    });
     const texts = async (id: string) =>
       searchDocuments(
         await (await openJsonlSessionStore({ directory }).open(id, 'read')).read({ salvage: true }),
@@ -384,8 +388,8 @@ describe('ThreadSearch', () => {
     await writeThread(directory, 'other', said('暗號甲乙丙').events, { cwd: '/專案/乙' });
     await writeThread(directory, 'nocwd', said('暗號甲乙丙').events, { cwd: null });
     await writeThread(directory, 'child', said('暗號甲乙丙').events, { parentSession: 'mine' });
-    await writeFile(join(directory, 'broken.header.json'), '{壞掉');
-    await writeFile(join(directory, 'broken.jsonl'), jsonl(said('暗號甲乙丙').events));
+    await mkdir(join(directory, sessionDirectoryName('broken')));
+    await writeFile(logOf(directory, 'broken'), `{壞掉\n${jsonl(said('暗號甲乙丙').events)}`);
     const engine = search(directory);
     expect(await ids(engine, '暗號')).toEqual(['mine']);
     await engine.close();
@@ -400,11 +404,11 @@ describe('ThreadSearch', () => {
 
     const before = log.events.length;
     chat(log, '第二句', '好');
-    await appendFile(join(directory, 'a.jsonl'), jsonl(log.events.slice(before)));
+    await appendFile(logOf(directory, 'a'), jsonl(log.events.slice(before)));
     await writeThread(directory, 'b', said('第二句也在這').events);
     expect(await ids(engine, '第二句')).toEqual(['a', 'b']);
 
-    await rm(join(directory, 'b.header.json'));
+    await rm(join(directory, sessionDirectoryName('b')), { recursive: true });
     expect(await ids(engine, '第二句')).toEqual(['a']);
 
     // 同一條之後被壓縮：換掉的那幾則要從索引裡拿掉，不是只把新的加上去。
@@ -423,7 +427,7 @@ describe('ThreadSearch', () => {
       ),
     });
     log.append('turn/end', {});
-    await appendFile(join(directory, 'a.jsonl'), jsonl(log.events.slice(compactedFrom)));
+    await appendFile(logOf(directory, 'a'), jsonl(log.events.slice(compactedFrom)));
     expect(await ids(engine, '第二句')).toEqual([]);
     expect(await ids(engine, '前情摘要')).toEqual(['a']);
     await engine.close();
@@ -454,22 +458,26 @@ describe('ThreadSearch', () => {
     });
     log.append('model/start', {});
     await writeThread(directory, 'a', log.events);
-    const before = await readFile(join(directory, 'a.jsonl'));
+    const before = await readFile(logOf(directory, 'a'));
     const engine = search(directory);
     expect(await ids(engine, '第一句')).toEqual([]);
     expect(await ids(engine, '前情摘要')).toEqual(['a']);
     expect(await ids(engine, '第二句')).toEqual(['a']);
     await engine.close();
-    expect(await readFile(join(directory, 'a.jsonl'))).toEqual(before);
+    expect(await readFile(logOf(directory, 'a'))).toEqual(before);
   });
 
   it('只有 header 的沒東西；日誌中間壞掉的：壞的那行略過、其餘照收（同列表），不拖垮其他條', async () => {
     const directory = await dir();
     await writeThread(directory, 'good', said('好好的一句').events);
     await writeThread(directory, 'blank', []);
-    await rm(join(directory, 'blank.jsonl'));
-    await writeThread(directory, 'torn', []);
-    await writeFile(join(directory, 'torn.jsonl'), `{壞掉\n${jsonl(said('好好的一句').events)}`);
+    await writeGenerationFile(
+      directory,
+      'torn',
+      OLDER_FORMAT_VERSION,
+      `{壞掉\n${jsonl(said('好好的一句').events)}`,
+      { createdAt: 1_000, cwd: CWD },
+    );
     const engine = search(directory);
     expect((await ids(engine, '好好的')).sort()).toEqual(['good', 'torn']);
     await engine.close();
@@ -1026,11 +1034,11 @@ describe('活的 thread 讀記憶體（#1599）', () => {
         calls += 1;
         // 第一次對帳提交之前：`b` 剛寫下、而且活著。用同步寫：這一支是同步的。
         if (calls === 2) {
+          mkdirSync(join(directory, sessionDirectoryName('b')), { recursive: true });
           writeFileSync(
-            join(directory, 'b.header.json'),
-            JSON.stringify({ ...headerOf('b'), version: LEGACY_TWO_FILE_FORMAT_VERSION }),
+            logOf(directory, 'b'),
+            `${JSON.stringify({ type: 'session', ...headerOf('b'), version: OLDER_FORMAT_VERSION })}\n${jsonl(said('途中寫下的暗號').events)}`,
           );
-          writeFileSync(join(directory, 'b.jsonl'), jsonl(said('途中寫下的暗號').events));
         }
         return calls === 1 ? [] : [live('b', said('途中寫下的暗號'))];
       },
