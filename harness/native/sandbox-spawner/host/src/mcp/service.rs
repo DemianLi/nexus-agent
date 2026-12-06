@@ -1,12 +1,12 @@
 //! 插件 `mcp`：apply 時起一座 [`Bridge`]，expose 過橋的服務 [`SERVICE`]，讓對話行程經宿主連線用 HTTP 與 stdio 的 MCP server。
 //!
-//! 設定：`{ "roots"?: <PEM 檔路徑>, "proxy"?: <ProxyPolicy> }`。根憑證只信這個檔（[`crate::tls`]），代理照 [`crate::proxy`]。
+//! 設定：`{ "roots"?: <PEM 檔路徑>, "proxy"?: <ProxyPolicy>, "servers"?: <名字表，見 [`super::named`]>, "credentials"?: <受管憑證檔路徑> }`；`namesOnly` 是宿主在帶 `--mcp-composition-only` 時補上的（清單檔裡寫的 `false` 會被蓋成 `true`）；沒帶旗標時清單檔自己寫 `true` 也收，只會更嚴。根憑證只信這個檔（[`crate::tls`]），代理照 [`crate::proxy`]。
 //! `roots` 不給就是沒有信任庫：要驗 https 憑證的 server（網址是 https，或網址是 http 而走的代理網址是 https）在 `open` 時被拒（[`NO_ROOTS`]、[`NO_ROOTS_PROXY`]），其餘的 http 與 stdio 照常。
 //! 給了卻讀不了、空檔、認不得也一樣，訊息指名那個檔，啟動時另印一行警告；插件照常起來。
 //!
 //! | 方法 | 種類 | payload | 做什麼 |
 //! | --- | --- | --- | --- |
-//! | `open` | 串流 | `{ "server": <一台 server 的設定>, "elicitation"?: bool }` | 向池取這份設定的連線，送清單，之後一直掛著當綁定 |
+//! | `open` | 串流 | `{ "server": <一台 server 的設定> 或 "name": <`servers` 表裡的名字>, "elicitation"?: bool }`（兩個只能給一個；`namesOnly` 時只收 `name`） | 向池取這份設定的連線，送清單，之後一直掛著當綁定 |
 //! | `call` | 串流 | `{ "open": <同一條連線上 open 的呼叫編號>, "method": <方法>, "params": <JSON 文字> }` | 送一次請求到那份連線，送回結果 |
 //!
 //! **MCP 的酬載一律是 JSON 文字**，切成字串塊送：宿主的框有巢狀與大小上限，MCP 的酬載不受它們限。
@@ -30,6 +30,8 @@ use std::time::Instant;
 use super::bridge::{Bridge, Command, Opened, Outcome, REQUEST_METHODS};
 use super::config::{Connection, Server};
 use super::connection::MAX_RESPONSE_BYTES;
+use super::named::{self, Entry, Table};
+use crate::credentials::Store;
 use crate::json::Value;
 use crate::kernel::{
     Applied, CallKey, ConfigError, Cx, Fault, Fields, MethodKind, Plugin, PluginError, Progress,
@@ -39,9 +41,11 @@ use crate::proxy::ProxyPolicy;
 use crate::tls::{client_config, empty_client_config, http_client};
 use rustls::ClientConfig;
 
-pub static SPEC: Spec = Spec::fixed("mcp", &[], false, build);
+pub static SPEC: Spec = Spec::fixed(PLUGIN, &[], false, build);
 
 pub const SERVICE: &str = "mcp/client";
+/// 插件的名字，`--plugins` 的 `name`。
+pub const PLUGIN: &str = "mcp";
 /// 一塊字串最多幾個 UTF-8 位元組。
 pub const PIECE_BYTES: usize = 32 * 1024;
 pub const PIECES_PER_STEP: usize = 4;
@@ -135,6 +139,12 @@ pub struct Client {
     trust: HttpsTrust,
     /// server 走哪個代理：代理網址是 https 的，跟代理那一段也要驗憑證。
     proxy: ProxyPolicy,
+    /// `servers` 表：`open{name}` 查這裡。
+    servers: Table,
+    /// 受管憑證檔；表裡的憑證引用在 `open` 當下從這裡代入。沒設 `credentials` 就沒有，引用不到。
+    credentials: Option<Store>,
+    /// 只收名字：`open{server}` 整列一律拒絕。宿主帶 `--mcp-composition-only` 時由宿主設，不由清單檔設。
+    names_only: bool,
     next: u64,
     opens: HashMap<CallKey, Open>,
     requests: HashMap<CallKey, Request>,
@@ -147,11 +157,14 @@ impl Service for Client {
 }
 
 impl Client {
-    fn new(bridge: Bridge, trust: HttpsTrust, proxy: ProxyPolicy) -> Client {
+    fn new(bridge: Bridge, trust: HttpsTrust, proxy: ProxyPolicy, names: Names) -> Client {
         Client {
             bridge,
             trust,
             proxy,
+            servers: names.servers,
+            credentials: names.credentials,
+            names_only: names.only,
             next: 0,
             opens: HashMap::new(),
             requests: HashMap::new(),
@@ -166,20 +179,33 @@ impl Client {
     }
 
     fn start_open(&mut self, key: CallKey, payload: &Value) -> Progress {
-        let Some(server) = payload.get("server") else {
-            return Progress::Err(Fault::BadPayload, "缺少 server".into());
-        };
         let elicitation = match payload.get("elicitation") {
             None | Some(Value::Null) => false,
             Some(Value::Bool(b)) => *b,
             Some(_) => return Progress::Err(Fault::BadPayload, "elicitation 要是布林".into()),
         };
-        if let Some(extra) = unknown_field(payload, &["server", "elicitation"]) {
+        if let Some(extra) = unknown_field(payload, &["server", "name", "elicitation"]) {
             return Progress::Err(Fault::BadPayload, format!("open 不認得的欄位 {extra}"));
         }
-        let server = match Server::parse(server) {
-            Ok(server) => Box::new(server),
-            Err(error) => return Progress::Err(Fault::BadPayload, error),
+        let server = match (payload.get("server"), payload.get("name")) {
+            (Some(_), Some(_)) => {
+                return Progress::Err(Fault::BadPayload, "server 與 name 只能給一個".into())
+            }
+            (Some(_), None) if self.names_only => {
+                return Progress::Err(
+                    Fault::BadPayload,
+                    "這台宿主只收 server 的名字（open 的 name），不收整列 server".into(),
+                )
+            }
+            (Some(server), None) => match Server::parse(server) {
+                Ok(server) => Box::new(server),
+                Err(error) => return Progress::Err(Fault::BadPayload, error),
+            },
+            (None, Some(name)) => match self.by_name(name) {
+                Ok(server) => Box::new(server),
+                Err((fault, error)) => return Progress::Err(fault, error),
+            },
+            (None, None) => return Progress::Err(Fault::BadPayload, "缺少 server 或 name".into()),
         };
         if let Some(refusal) = refuse_https(&server, &self.trust, &self.proxy) {
             return Progress::Err(Fault::Failed, refusal);
@@ -199,6 +225,33 @@ impl Client {
             },
         );
         Progress::Pending
+    }
+
+    /// `open{name}`：查表，把憑證從受管檔代入，交給 [`Server::parse`]。名字不認得是 `BadPayload`；列不能用或憑證取不到是 `Failed`，訊息指名那一列或那把憑證。
+    fn by_name(&mut self, name: &Value) -> Result<Server, (Fault, String)> {
+        let Some(name) = name.as_str() else {
+            return Err((Fault::BadPayload, "name 要是字串".into()));
+        };
+        let template = match self.servers.get(name) {
+            None => return Err((Fault::BadPayload, format!("servers 裡沒有 {name}"))),
+            Some(Entry::Unavailable(reason)) => {
+                return Err((Fault::Failed, format!("servers.{name} 不能用：{reason}")))
+            }
+            Some(Entry::Ready(template)) => template.clone(),
+        };
+        let refs: Vec<(String, String)> = match self.credentials.as_mut() {
+            Some(store) => match store.refs() {
+                Ok(refs) => refs.to_vec(),
+                Err(why) => return Err((Fault::Failed, format!("servers.{name}：{why}"))),
+            },
+            None => Vec::new(),
+        };
+        named::resolve(&template, &mut |credential| {
+            refs.iter()
+                .find(|(n, _)| n == credential)
+                .map(|(_, value)| value.clone())
+        })
+        .map_err(|why| (Fault::Failed, format!("servers.{name}：{why}")))
     }
 
     fn start_call(&mut self, key: CallKey, payload: &Value) -> Progress {
@@ -513,9 +566,20 @@ fn refuse_https(server: &Server, trust: &HttpsTrust, proxy: &ProxyPolicy) -> Opt
     }
 }
 
+/// `servers` 表與它要的東西，建插件時解好。
+struct Names {
+    servers: Table,
+    credentials: Option<Store>,
+    only: bool,
+}
+
 struct Plug {
     roots: Option<PathBuf>,
     proxy: ProxyPolicy,
+    servers: Table,
+    warnings: Vec<String>,
+    credentials: Option<PathBuf>,
+    names_only: bool,
 }
 
 fn build(value: &Value) -> Result<Box<dyn Plugin>, ConfigError> {
@@ -525,8 +589,21 @@ fn build(value: &Value) -> Result<Box<dyn Plugin>, ConfigError> {
         None => ProxyPolicy::direct(),
         Some(proxy) => ProxyPolicy::parse(proxy).map_err(ConfigError)?,
     };
+    let (servers, warnings) = match fields.value("servers") {
+        None => (Table::new(), Vec::new()),
+        Some(servers) => named::parse_table(servers).map_err(ConfigError)?,
+    };
+    let credentials = fields.opt_str("credentials")?.map(PathBuf::from);
+    let names_only = fields.opt_bool("namesOnly")?.unwrap_or(false);
     fields.finish()?;
-    Ok(Box::new(Plug { roots, proxy }))
+    Ok(Box::new(Plug {
+        roots,
+        proxy,
+        servers,
+        warnings,
+        credentials,
+        names_only,
+    }))
 }
 
 impl Plugin for Plug {
@@ -538,7 +615,21 @@ impl Plugin for Plug {
         let http = http_client(config, &self.proxy).map_err(PluginError)?;
         let bridge = Bridge::start(http, self.proxy.secrets())
             .map_err(|error| PluginError(format!("MCP 的橋起不來：{error}")))?;
-        cx.expose(Client::new(bridge, trust, self.proxy.clone()))?;
+        for warning in &self.warnings {
+            errln!("nexus-host: mcp 警告：{warning}");
+        }
+        let credentials = self.credentials.clone().map(|path| {
+            Store::new(
+                path,
+                Box::new(|line| errln!("nexus-host: mcp 警告：{line}")),
+            )
+        });
+        let names = Names {
+            servers: std::mem::take(&mut self.servers),
+            credentials,
+            only: self.names_only,
+        };
+        cx.expose(Client::new(bridge, trust, self.proxy.clone(), names))?;
         Ok(Applied::Done)
     }
 }

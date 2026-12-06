@@ -25,6 +25,11 @@ use crate::json::Value;
 use crate::kernel::{CallKey, Fault, MethodKind, Progress};
 use nexus_sandbox_spawner::supervisor_protocol::{HostReport, Role};
 
+/// 同一條連線第 `count` 次（從 1 起）被拒要不要寫稽核與 log：第 1、2、4、8… 次。
+pub fn reported(count: u32) -> bool {
+    count.is_power_of_two()
+}
+
 /// 宿主帶 `--mcp-composition-only` 時只收組合行程的服務（#2699）：其他角色叫它的任何方法，回 `denied`、回報監督行程寫稽核，連線不斷。
 pub const COMPOSITION_ONLY: &[&str] = &["mcp/client"];
 
@@ -89,17 +94,24 @@ impl Host {
     }
 
     /// 回 `denied`，並報給監督行程。
+    ///
+    /// 回覆每次都送，稽核與 log 有上限：同一條連線反覆被拒時只在第 1、2、4、8… 次寫一行（[`reported`]），
+    /// 否則一個壞掉或惡意的對話行程能用這條路灌滿控制管道與不輪替的稽核檔。連線斷了計數跟著沒，表不會長。
     fn deny(&mut self, i: usize, id: u64, service: &str, method: &str) {
-        let (pid, generation) = self
-            .conns
-            .get(i)
-            .map_or((0, 0), |conn| (conn.pid.unwrap_or(0), conn.generation));
-        say!("拒絕 pid {pid} 叫 {service}/{method}：這個服務只收組合行程");
+        let Some(conn) = self.conns.get_mut(i) else {
+            return;
+        };
+        conn.denied = conn.denied.saturating_add(1);
+        let (pid, generation, count) = (conn.pid.unwrap_or(0), conn.generation, conn.denied);
         self.reply(
             i,
             id,
             failure(ErrorCode::Denied, &format!("{service} 只收組合行程的呼叫")),
         );
+        if !reported(count) {
+            return;
+        }
+        say!("拒絕 pid {pid} 叫 {service}/{method}：這個服務只收組合行程（這條連線第 {count} 次）");
         self.report(&HostReport::Denied {
             pid,
             generation,

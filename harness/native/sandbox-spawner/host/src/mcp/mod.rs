@@ -5,6 +5,7 @@
 pub mod bridge;
 pub mod config;
 pub mod connection;
+pub mod named;
 pub mod pool;
 pub mod redact;
 pub mod service;
