@@ -1,4 +1,4 @@
-//! 讀一份世代檔的時間；記憶體用 `/usr/bin/time` 量這個行程。TS 那一側是 `measure/session-log-read-cli.ts`。
+//! 讀一份世代檔的時間；記憶體用 `/usr/bin/time` 量這個行程。
 //!
 //! `cargo run --release -p nexus-host --example session_log_read -- <世代檔> <session id>`
 
