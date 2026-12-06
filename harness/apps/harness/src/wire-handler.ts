@@ -30,9 +30,9 @@ import type {
   HostToolDeclaration,
   Command,
   EventStreamRequest,
-  FileReferenceListResult,
+  FileReferenceListResponse,
   SessionReferenceCandidate,
-  SessionReferenceListResult,
+  SessionReferenceListResponse,
   SkillEntry,
   SkillListResult,
   SlashListResult,
@@ -4618,13 +4618,18 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     }
   }
 
+  type ReferenceListResult = Extract<
+    FileReferenceListResponse | SessionReferenceListResponse,
+    { readonly type: 'success' }
+  >['result'];
+
   async function referenceResponse(
-    list: (() => Promise<FileReferenceListResult | SessionReferenceListResult>) | undefined,
+    list: (() => Promise<ReferenceListResult>) | undefined,
     signal: AbortSignal,
     what: string,
     logPrefix: string,
   ): Promise<Response> {
-    let result: FileReferenceListResult | SessionReferenceListResult;
+    let result: ReferenceListResult;
     try {
       result = list === undefined ? { available: false } : await list();
     } catch (error: unknown) {
