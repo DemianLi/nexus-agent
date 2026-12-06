@@ -62,6 +62,7 @@ import { dirname, resolve } from 'node:path';
 import { z } from 'zod';
 
 import { syncDirectory, writeAtomic } from './atomic-file.js';
+import { errorMessage } from './error-message.js';
 
 /** 紀錄檔在 harness home 底下的檔名。 */
 // session-file-exempt: 插件清單的變更紀錄，不是會話日誌。
@@ -851,16 +852,12 @@ async function appendLine(
       // 呼叫端（寫入口、serve 的失敗紀錄）只印 `message`：兩個原因都寫進去，不只藏在 `errors` 裡。
       throw new AggregateError(
         [error, rollbackError],
-        `變更紀錄 ${path} 的追加失敗（${messageOf(error)}），截回也失敗了（${messageOf(rollbackError)}）：` +
+        `變更紀錄 ${path} 的追加失敗（${errorMessage(error)}），截回也失敗了（${errorMessage(rollbackError)}）：` +
           '殘留的半行還在檔案裡，下一次寫入會截掉它',
       );
     }
     throw error;
   }
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /** 另開 `r+` 把紀錄檔截回 `size` 並 fsync。 */

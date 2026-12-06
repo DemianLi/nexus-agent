@@ -17,6 +17,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import type { Stats } from 'node:fs';
 
+import { errorMessage } from '../error-message.js';
 import { isRecord } from '../is-record.js';
 import type { EmbedIdentity, EmbedIdentityResolver } from './login.js';
 import { assertOwnerOnlyMode } from '../owner-only.js';
@@ -229,7 +230,7 @@ export class EmbedIdentityTable implements EmbedIdentityResolver {
       this.#state = { kind: 'ready', lookup: loaded.lookup, size: loaded.size };
       this.#fingerprint = fingerprint(loaded.stats);
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorMessage(error);
       if (this.#state.kind === 'ready' || this.#state.message !== message) {
         this.#warn(`[嵌入換票] ${message} 換票與兌換一律拒絕，直到修好。`);
       }

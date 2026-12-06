@@ -171,6 +171,7 @@ import type {
   StoredSessionSnapshot,
 } from '@nexus/core';
 import { isMissing } from './atomic-file.js';
+import { errorMessage } from './error-message.js';
 import { isRecord } from './is-record.js';
 import { mib } from './memory-gauge.js';
 import { acquireSessionLease } from './session-lease.js';
@@ -1232,11 +1233,7 @@ export function parseHeader(text: string, options: ParseHeaderOptions = {}): Par
     try {
       assertStoredHeaderFields(value);
     } catch (error: unknown) {
-      throw new SessionCorruptionError(
-        id,
-        error instanceof Error ? error.message : String(error),
-        options.location,
-      );
+      throw new SessionCorruptionError(id, errorMessage(error), options.location);
     }
   }
   const header = {
@@ -1389,7 +1386,7 @@ export function parseJsonlSessionBody(
       try {
         assertSessionEventEnvelope(value, `第 ${lineNumber} 行`, { checkSeq: false });
       } catch (error: unknown) {
-        problem = error instanceof Error ? error.message : String(error);
+        problem = errorMessage(error);
       }
     } else if (problem === undefined && !eventLike) {
       problem = `第 ${lineNumber} 行不是一筆會話事件`;
@@ -2881,10 +2878,7 @@ function materializeCreateHeader(header: StoredSessionHeader): StoredSessionHead
   try {
     snapshot = snapshotJsonValue(header, 'session header');
   } catch (error: unknown) {
-    throw new TypeError(
-      `session header 不是無損的 JSON：${error instanceof Error ? error.message : String(error)}`,
-      { cause: error },
-    );
+    throw new TypeError(`session header 不是無損的 JSON：${errorMessage(error)}`, { cause: error });
   }
   const { version } = snapshot as { version?: unknown };
   if (version !== SESSION_LOG_FORMAT_VERSION) {

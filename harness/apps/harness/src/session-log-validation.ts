@@ -19,6 +19,7 @@ import {
   validateSessionEventData,
 } from '@nexus/core';
 import type { SessionEvent, StoredSessionHeader } from '@nexus/core';
+import { errorMessage } from './error-message.js';
 import { isRecord } from './is-record.js';
 
 /**
@@ -329,7 +330,7 @@ export function assertStoredEventData(id: string, events: readonly SessionEvent[
     try {
       validateSessionEventData(event, `第 ${event.seq + 1} 行的 ${event.type}`);
     } catch (error: unknown) {
-      throw new SessionCorruptionError(id, error instanceof Error ? error.message : String(error));
+      throw new SessionCorruptionError(id, errorMessage(error));
     }
   }
 }

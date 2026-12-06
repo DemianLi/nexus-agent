@@ -59,6 +59,7 @@ import {
   parseSessionReferenceText,
   SessionReferenceError,
 } from '@nexus/wire';
+import { errorMessage } from './error-message.js';
 
 /** 一條來源序列化後最多幾個位元組（沒有模型容量資訊時的預設）。 */
 export const DEFAULT_MAX_REFERENCE_BYTES = 65_536;
@@ -613,7 +614,7 @@ export async function prepareSessionReferences(
     if (signal !== undefined && isAborted(signal)) throw cancelled(signal);
     if (error instanceof SessionReferenceError) throw error;
     throw new SessionReferenceError(
-      `failed to read referenced session: ${error instanceof Error ? error.message : String(error)}`,
+      `failed to read referenced session: ${errorMessage(error)}`,
       'SESSION_REFERENCE_READ_FAILED',
       { cause: error },
     );
