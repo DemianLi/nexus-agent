@@ -4,7 +4,7 @@
 //! 監督行程帶 `--composition` 時起它（harness 的 process-model 開了 `composition` 才會帶，出貨不開）。監督行程帶 `--host` 時（見 `--host-socket`）連宿主。
 //!
 //! ```text
-//! nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑> [--tree <路徑>] [--session-log-root <目錄>] [--approval-ledger]
+//! nexus-composition --socket <路徑> --pair-socket <路徑> --leaf-socket <路徑> [--tree <路徑>] [--session-log-root <目錄>] [--host-socket <路徑>] [--approval-ledger]
 //! ```
 //!
 //! `--socket` 是前台連的（這裡 listen），`--pair-socket` 是橋（這裡 listen、葉子連進來），`--leaf-socket` 是葉子自己 listen 的資料 socket。

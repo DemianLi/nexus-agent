@@ -1937,7 +1937,7 @@ nexus-agent serve --process-model per-thread
     看到 3，多半是升級時只換了其中一支執行檔，或 `supervisorBinary` 指到舊版。
   - 第一框根本解不開的，照壞框處理：前台殺掉重起；宿主殺掉，算一次 `ready` 之前的失敗。
 - **`supervisor-audit.jsonl` 只追加**，0600，不能是連結。
-  - 每個行程結束寫一行，用 `role`（`conversation`、`front`、`host`）分辨；事件寫一行，用 `event`（目前只有 `protocol`）分辨。
+  - 每個行程結束寫一行，用 `role`（`conversation`、`composition`、`front`、`host`）分辨；事件寫一行，用 `event`（目前只有 `protocol`）分辨。
   - 欄位與值只加不改：讀它的工具遇到不認得的欄位或死因要略過，不要報錯。對話行程的死因（`cause`）多了 `protocol`。
   - 這份檔是稽核用的，serve 不讀、不輪替、不截斷。要清，先停 serve 再處理。
 
