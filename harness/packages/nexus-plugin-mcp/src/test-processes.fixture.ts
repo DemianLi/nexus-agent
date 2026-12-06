@@ -1,13 +1,3 @@
-/**
- * 收假 server 子行程、等條件成立的測試輔助；找 pid 用 `@nexus/core/src/test-pids.fixture.js` 的 `pidsOf`。
- *
- * @module
- */
-
-/**
- * 對這些行程各送一次 SIGKILL。pid 不是大於 1 的整數就丟錯、不送：`process.kill(0, …)` 殺整個行程群組（含 vitest 主行程與外層 shell），
- * 而 `Number('')` 就是 0（#1712）。
- */
 export const killAll = (pids: number[]) => {
   for (const pid of pids) {
     if (!(Number.isInteger(pid) && pid > 1))
@@ -15,7 +5,6 @@ export const killAll = (pids: number[]) => {
     try {
       process.kill(pid, 'SIGKILL');
     } catch (error) {
-      // 已經不在了（ESRCH）以外的錯不吞。
       if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
     }
   }
