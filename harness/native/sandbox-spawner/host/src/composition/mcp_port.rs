@@ -239,7 +239,19 @@ impl McpPort {
         let Some(entry) = self.bindings.remove(&binding) else {
             return;
         };
-        self.routes.remove(&entry.host_open);
+        if let Some(Route::Open {
+            leaf: Some(leaf), ..
+        }) = self.routes.remove(&entry.host_open)
+        {
+            self.by_leaf.remove(&leaf);
+            self.out.push_back(Out::Finish(
+                leaf,
+                Err(error(
+                    ErrorCode::Cancelled,
+                    "這個綁定在 ready 之前就被放掉了",
+                )),
+            ));
+        }
         if let Some(watcher) = entry.watcher {
             self.by_leaf.remove(&watcher);
             self.out.push_back(Out::Finish(watcher, Ok(Value::Null)));

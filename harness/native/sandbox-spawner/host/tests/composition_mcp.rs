@@ -1,5 +1,5 @@
 //! 組合行程代發 MCP（#2699）：測試行程站在三個位置：監督行程（交 token）、宿主（listen、回 `hello`、回 `mcp/client` 的塊與結果）、葉子（經橋叫 `mcp_*`）。
-//! 驗的是組合行程在中間做的事：葉子只送名字、塊原樣轉不整份緩衝、取消與斷線傳到宿主、宿主斷線時綁定作廢、橋排滿時不再讀宿主。
+//! 驗的是組合行程在中間做的事：葉子只送名字、塊原樣轉不整份緩衝、取消與斷線傳到宿主、宿主斷線時綁定作廢、葉子不讀時宿主被擋住（背壓）。
 
 #![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))]
 
@@ -99,6 +99,7 @@ fn world(tag: &str) -> World {
     let mut rig = Rig::launch("ncmcp", tag, "front.sock", |dir, command| {
         command.arg("--host-socket").arg(dir.join("host.sock"));
     });
+
     let listener = UnixListener::bind(rig.dir.join("host.sock")).unwrap();
     rig.command(&ConversationCommand::Hello {
         version: PROTOCOL_VERSION,
@@ -425,4 +426,128 @@ fn a_big_result_streams_through_without_the_leaf_or_the_host_deadlocking() {
     assert_eq!(got.len() as u64, pieces);
     assert!(got.iter().all(|p| *p == piece));
     assert_eq!(outcome.expect("成功")["chunks"], json!(pieces));
+}
+
+#[test]
+fn a_big_result_is_held_back_at_the_host_while_the_leaf_does_not_read_and_arrives_whole_after() {
+    let mut world = world("backpressure");
+    let (binding, _) = world.open_binding("docs");
+    let id = world.leaf_call(
+        "mcp_call",
+        json!({ "binding": binding, "method": "tools/call", "params": "{}" }),
+    );
+    let (host_id, _) = world.host.expect_call("call");
+    let pieces = 128u64;
+    let written = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let mut writer = world.host.stream.try_clone().unwrap();
+    let counter = std::sync::Arc::clone(&written);
+    let sender = std::thread::spawn(move || {
+        for seq in 0..pieces {
+            let message = HostMessage::Chunk {
+                side: HostSide::Client,
+                id: host_id,
+                seq,
+                payload: json!("y".repeat(32 * 1024)),
+            };
+            writer
+                .write_all(&frame(&encode_host_message(&message)))
+                .unwrap();
+            counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+        let done = HostMessage::Result {
+            side: HostSide::Client,
+            id: host_id,
+            outcome: Ok(json!({ "chunks": pieces, "bytes": pieces * 32 * 1024 })),
+        };
+        writer
+            .write_all(&frame(&encode_host_message(&done)))
+            .unwrap();
+    });
+    // 葉子先不讀：橋上排滿之後組合行程不再讀宿主，宿主的寫入被核心擋住。
+    std::thread::sleep(Duration::from_secs(3));
+    let held = written.load(std::sync::atomic::Ordering::SeqCst);
+    assert!(
+        held < pieces,
+        "葉子沒在讀，宿主卻把 {held}/{pieces} 塊全寫出去了：組合行程在整份緩衝，沒有背壓"
+    );
+    assert!(held > 0, "一塊都沒寫出去，測試沒量到東西");
+    let (got, outcome) = world.leaf_result(id);
+    sender.join().unwrap();
+    assert_eq!(got.len() as u64, pieces, "擋住之後要整份都到");
+    assert!(got.iter().all(|p| p.len() == 32 * 1024));
+    assert_eq!(outcome.expect("成功")["chunks"], json!(pieces));
+    assert_eq!(written.load(std::sync::atomic::Ordering::SeqCst), pieces);
+}
+
+#[test]
+fn releasing_a_binding_that_is_not_ready_ends_the_waiting_open_with_an_error() {
+    let mut world = world("release-early");
+    let open = world.leaf_call("mcp_open", json!({ "name": "docs" }));
+    let (host_open, _) = world.host.expect_call("open");
+    let release = world.leaf_call("mcp_release", json!({ "binding": 1 }));
+    match world.host.read() {
+        Some(ClientMessage::Cancel { id, .. }) => assert_eq!(id, host_open),
+        other => panic!("要 cancel，收到 {other:?}"),
+    }
+    let mut seen = std::collections::HashMap::new();
+    while seen.len() < 2 {
+        match world.leaf.read().expect("橋斷了") {
+            PairMessage::Result { call, outcome } => {
+                seen.insert(call.id, outcome);
+            }
+            other => panic!("要 result，收到 {other:?}"),
+        }
+    }
+    assert_eq!(seen[&release], Ok(Value::Null));
+    assert_eq!(
+        seen[&open].clone().expect_err("open 被放掉").code,
+        ErrorCode::Cancelled
+    );
+}
+
+#[test]
+fn without_host_socket_the_four_mcp_methods_do_not_exist() {
+    let mut rig = Rig::launch("ncmcp", "nohost", "front.sock", |_, _| {});
+    rig.command(&ConversationCommand::Hello {
+        version: PROTOCOL_VERSION,
+        token: TOKEN.to_vec(),
+    });
+    match rig.next() {
+        ConversationReport::Hello { .. } => {}
+        other => panic!("第一則回報不是 hello：{other:?}"),
+    }
+    rig.command(&ConversationCommand::Leaf { pid: me() });
+    let mut leaf = Leaf::join_with(&rig, rig::Accept::SameVersionOrRetryLater);
+    leaf.send(&PairMessage::Register {
+        tools: vec!["tool".into()],
+        hooks: Vec::new(),
+    });
+    assert_eq!(rig.next_but_heartbeats(), ConversationReport::Ready);
+    // 正常會馬上回 `unknown_method`；method 被誤登記時橋不回，這裡 5 秒就判紅，不等 30 秒。
+    leaf.stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    for (n, method) in ["mcp_open", "mcp_call", "mcp_watch", "mcp_release"]
+        .into_iter()
+        .enumerate()
+    {
+        let id = n as u64 + 1;
+        leaf.send(&PairMessage::Call {
+            call: CallRef {
+                side: Side::Leaf,
+                id,
+            },
+            parent: None,
+            method: method.to_string(),
+            payload: json!({ "name": "docs", "binding": 1 }),
+        });
+        match leaf.read().expect("橋斷了") {
+            PairMessage::Result { call, outcome } if call.id == id => assert_eq!(
+                outcome.expect_err("沒有這個 method").code,
+                ErrorCode::UnknownMethod,
+                "{method}"
+            ),
+            other => panic!("要 {method} 的 result，收到 {other:?}"),
+        }
+    }
 }
