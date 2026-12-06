@@ -3,7 +3,7 @@
  * 標成可共用（`shareStoredEvents`），`SessionLog` 驗信封、資料規則與 `seq`，不拷不凍。大日誌逐顆深拷、凍是打開 thread 時的
  * 長同步段（量測：s230 上 4.6 秒）。
  *
- * 釘的是物件身分：日誌裡的事件就是 store 交出的那一個。三條讀法（新讀、冷讀快取命中、舊兩檔遷移）加上補收尾各一條。
+ * 釘的是物件身分：日誌裡的事件就是 store 交出的那一個。三條讀法（新讀、冷讀快取命中、舊版本世代檔遷移）加上補收尾各一條。
  */
 
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -14,12 +14,8 @@ import { resumeClosingInterruptedTurn, SESSION_LOG_FORMAT_VERSION, SessionLog } 
 import type { SessionEvent } from '@nexus/core';
 
 import { useCleanup } from './fixtures.js';
-import {
-  legacyTwoFilePathsIn,
-  openJsonlSessionStore,
-  sessionPathsIn,
-} from './jsonl-session-store.js';
-import { LEGACY_TWO_FILE_FORMAT_VERSION } from './session-files.fixture.js';
+import { openJsonlSessionStore, sessionPathsIn } from './jsonl-session-store.js';
+import { LEGACY_TWO_FILE_FORMAT_VERSION, writeGenerationFile } from './session-files.fixture.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
 const ID = 'shared-seed';
@@ -76,13 +72,10 @@ describe('續接交出的事件當 seed', () => {
     expectAdoptedAsIs(resumed.events);
   });
 
-  it('舊兩檔遷移', async () => {
-    const paths = legacyTwoFilePathsIn(dir, ID);
-    await writeFile(
-      paths.header,
-      JSON.stringify({ ...HEADER, version: LEGACY_TWO_FILE_FORMAT_VERSION }),
-    );
-    await writeFile(paths.log, CLOSED_TURN);
+  it('舊版本世代檔遷移', async () => {
+    await writeGenerationFile(dir, ID, LEGACY_TWO_FILE_FORMAT_VERSION, CLOSED_TURN, {
+      cwd: '/tmp',
+    });
     const resumed = await store().resume(ID);
     defer(() => resumed.stored.close());
     expectAdoptedAsIs(resumed.events);

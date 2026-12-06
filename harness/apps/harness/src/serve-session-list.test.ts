@@ -10,7 +10,7 @@
  * 3. **列出來的切得過去**，而且接回來的是那一份日誌，不是新開。
  */
 
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,7 +30,11 @@ import { assemblyWitness, resetAssemblyWitness } from './assembly-witness.fixtur
 import { openJsonlSessionStore, projectKey } from './jsonl-session-store.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
-import { LEGACY_TWO_FILE_FORMAT_VERSION, sessionEventsOf } from './session-files.fixture.js';
+import {
+  LEGACY_TWO_FILE_FORMAT_VERSION,
+  sessionEventsOf,
+  writeGenerationFile,
+} from './session-files.fixture.js';
 import { createWireHandler } from './wire-handler.js';
 import { fakePumpAgent } from './fake-agent.fixture.js';
 import { driveTurn } from './serve-under-test.fixture.js';
@@ -142,27 +146,26 @@ describe('GET /threads', () => {
     await driveTurn(first, 'alpha', '主對話');
     await stop(first);
 
-    // 子代理的日誌是 `<thread>/<runId>`，header 指回 root；手寫一份舊兩檔（真的由背景子代理產出的在 subagent-history-wire.test.ts 量過）。
+    // 子代理的日誌是 `<thread>/<runId>`，header 指回 root；手寫一份舊版本世代檔（真的由背景子代理產出的在 subagent-history-wire.test.ts 量過）。
     const directory = join(root, projectKey(process.cwd()));
     const runId = 'bg-0123456789ab';
-    const header = (id: string, parentSession: string) =>
-      JSON.stringify({ version: LEGACY_TWO_FILE_FORMAT_VERSION, id, createdAt: 1, parentSession });
     const turn = (type: string, seq: number, data: unknown) =>
       `${JSON.stringify({ type, seq, time: seq + 1, data })}\n`;
-    await writeFile(
-      join(directory, `alpha%2f${runId}.header.json`),
-      header(`alpha/${runId}`, 'alpha'),
-    );
-    await writeFile(
-      join(directory, `alpha%2f${runId}.jsonl`),
+    await writeGenerationFile(
+      directory,
+      `alpha/${runId}`,
+      LEGACY_TWO_FILE_FORMAT_VERSION,
       turn('turn/start', 0, { kind: 'message', text: '派給子代理的話' }) + turn('turn/end', 1, {}),
+      { parentSession: 'alpha' },
     );
     // header 指向別條 thread：即使檔名在 alpha 底下也不讀。
-    await writeFile(
-      join(directory, `alpha%2fbg-aaaaaaaaaaaa.header.json`),
-      header('alpha/bg-aaaaaaaaaaaa', 'beta'),
+    await writeGenerationFile(
+      directory,
+      'alpha/bg-aaaaaaaaaaaa',
+      LEGACY_TWO_FILE_FORMAT_VERSION,
+      turn('turn/end', 0, {}),
+      { parentSession: 'beta' },
     );
-    await writeFile(join(directory, `alpha%2fbg-aaaaaaaaaaaa.jsonl`), turn('turn/end', 0, {}));
 
     const second = await start(root);
     const client = await serveClient(second);

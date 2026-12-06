@@ -2,7 +2,7 @@
  * {@link @nexus/core!SessionStore} 的 JSONL 後端：一份會話一個目錄、一個世代檔，一行一顆事件。
  *
  * 逐 session 的僅追加日誌、**header 與日誌邏輯上分開**、實體化延後到第一次寫。header 是世代檔的第一行（header 行，{@link JsonlHeaderLine}），檔在 `<目錄>/<sessionDirectoryName(id)>/session.v<N>.jsonl`。v0.5.19 以前寫的舊兩檔
- * （`<base>.header.json`、`<base>.jsonl`）照讀，續接時遷成世代檔，舊路徑留墓碑（見下面〈遷移與墓碑〉）。
+ * （`<base>.header.json`、`<base>.jsonl`）不再讀、不再遷：拒讀，錯誤講明最低可升版本是 v0.6（見下面〈世代遷移與舊路徑〉）。
  *
  * **選 JSONL 不選 SQLite 是一個有代價的選擇，代價登記在這裡。** 我們先做 JSONL，理由三條：不必現場編譯（SQLite 那條要
  * `better-sqlite3`，而我們的 `allowBuilds` 只放了 `esbuild`）、人讀得懂、
@@ -21,8 +21,8 @@
  *   [#268](https://github.com/DemianLi/nexus-agent/issues/268)，唯讀，共用 {@link parseJsonlSessionBody}）。
  *   加壓縮換到的是第二套解碼路徑，沒有人要。
  * - **寫租約照抄了**（`session-lease.ts`）：新開的在第一次實體化寫入之前拿，續接的在讀
- *   之前拿，把手關掉才放。一份會話一把，鎖檔在會話目錄裡（`session.lock`）。續接時要動舊路徑的
- *   （遷移舊兩檔、補墓碑）另外先拿舊路徑的 `<base>.lock`：v0.5.19 以前的版本寫舊兩檔時拿的就是它，遷移跟同時跑的舊版本因此
+ *   之前拿，把手關掉才放。一份會話一把，鎖檔在會話目錄裡（`session.lock`）。續接時要補舊路徑墓碑的
+ *   另外先拿舊路徑的 `<base>.lock`：v0.5.19 以前的版本寫舊兩檔時拿的就是它，補墓碑跟同時跑的舊版本因此
  *   互斥。順序固定是 `<base>.lock` 先、`session.lock` 後，兩個行程不會各握一把互等；`<base>.lock` 在交把手之前就放。
  *   撞名跟租約各擋一件事：**撞名在 `create` 當下就報**（[#1559](https://github.com/DemianLi/nexus-agent/issues/1559)）——同一個後端建過還沒實體化的（行程內的 pending），或磁碟上舊路徑的 header（含墓碑）、日誌任一個
  *   已經在，或會話目錄裡已有正規世代檔的，都同步拋 `SessionAlreadyExistsError`。實體化時的 `link` 仍然在，**檔案已經在就拒絕**，
@@ -71,18 +71,18 @@
  *    `parseLegacyTwoFileHeaderFilename` 與 `parseGenerationLogFilename` 認得的名字，照 id 找的由 id 算名字；
  *    `<base>.header.json.<hex>.tmp` 與世代目錄裡的 `session.v<N>.jsonl.<hex>.tmp` 都不認。
  *
- * ## 遷移與墓碑
+ * ## 世代遷移與舊路徑
  *
- * - **續接時遷移，唯讀不遷**：續接舊兩檔、或比這一版舊的世代，先遷成這一版的世代檔再交把手（{@link migrateToCurrentGeneration}）。
+ * - **不讀舊兩檔**：v0.5.19 以前寫的 `<base>.header.json`＋`<base>.jsonl`（header 版本 51 以下）不再讀、不再遷。
+ *   `open`、`resume` 與 `list` 碰到它都拒讀（{@link legacyTwoFileUnsupported}，{@link SessionFormatUnsupportedError}：檔案沒有壞，訊息講明最低可升版本是 v0.6）；列表算進
+ *   `unreadable`。要讀回來的，先用 v0.6.x 續接一次，讓它遷成世代檔（升級指南 `docs/upgrade-guide/v0.6.3/drop-two-file-session-layout/`）。
+ * - **續接時遷移比這一版舊的世代，唯讀不遷**：續接比這一版舊的世代，先遷成這一版的世代檔再交把手（{@link migrateToCurrentGeneration}）。
  *   來源的已接受前綴**原樣複製**、讀回來比位元組數
  *   與雜湊、照這一版解析，來源沒變才 `link` 發佈。失敗時來源不動。唯讀打開（`list`、`open(id, 'read')`）照讀舊的，不發佈。
- * - **墓碑**：舊路徑的 `<base>.header.json` 換成這一版的 header 行（版本 52 起，{@link tombstoneOf}）。v0.5.19 讀到它會報「比這一版
- *   新」而拒讀，不會把舊兩檔當成還在、往裡面續寫（退版的後果見 `@nexus/core` 的 `session-store.ts` 檔頭 ## 52）。新建的會話也寫一份，
- *   同一個理由。
- * - **遷移當下當掉**：新世代發佈了、墓碑還沒寫。新世代的 header 行記著來源（`migratedFrom`），舊日誌跟它對得上就讀新世代，
- *   下一次寫打開補墓碑；對不上（遷移之後舊兩檔又被寫過）就當成兩份並存、大聲拒讀（{@link locateSession} 的表）。
- *
- * Windows 的 `rename` 暫時性錯誤（`EACCES`／`EBUSY`／`EPERM`）有界重試（20 ms 起、上限 200 ms、8 次），只有墓碑取代舊 header 時用到。Windows 不做目錄 `fsync`，沿用上一節的偏離 1（理由 1）。
+ * - **墓碑**：舊路徑的 `<base>.header.json` 是這一版的 header 行（版本 52 起，{@link tombstoneOf}）。新建的會話寫一份，v0.6.x 遷過舊兩檔的
+ *   也留著一份；讀方認得它、不當成會話（會話目錄那一項代表它）。續接一份舊路徑還沒有墓碑的世代，補寫一份。
+ * - **v0.6.x 遷移留下的 `migratedFrom`**：遷過舊兩檔的世代，header 行多一格 `migratedFrom`；讀的時候略過它，不驗。
+ * - **舊路徑還有一份不是墓碑的 header、世代檔也在**：當成兩份並存、大聲拒讀（{@link locateSession} 的表）。
  *
  * ## 目錄：CLI 每次一個，serve 按專案固定一格
  *
@@ -94,8 +94,8 @@
  * ## 檔名與 header 的規則：檔名在 `@nexus/core`，讀法在這裡
  *
  * 新建的會話寫每會話目錄的單檔佈局：`<sessionDirectoryName(id)>/session.v<N>.jsonl`（header 在第一行）與 `session.lock`，舊路徑
- * 留墓碑（`<base>.header.json`，`base` 見 {@link safeBaseName}）。讀方另外認 v0.5.19 以前寫的舊兩檔（`<base>.header.json`、
- * `<base>.jsonl`，鎖檔 `<base>.lock`）；同一個目錄裡挑最高世代；同一個 id 兩種佈局並存就大聲拒讀（見 {@link locateSession}）。
+ * 留墓碑（`<base>.header.json`，`base` 見 {@link safeBaseName}）。讀方在舊路徑只認墓碑；v0.5.19 以前寫的舊兩檔（`<base>.header.json`、
+ * `<base>.jsonl`，鎖檔 `<base>.lock`）拒讀；同一個目錄裡挑最高世代；同一個 id 的舊路徑有舊兩檔的 header 就大聲拒讀（見 {@link locateSession}）。
  * 檔名只在 `@nexus/core` 的 `session-filename.ts` 定義，跟版本目錄（`@nexus/core` 的 `session-format.ts`）同一個格式層。
  * 讀一份會話都經 `readSite`，兩個入口：從目錄項認的
  * {@link readSessionEntry}（離線掃描、`session-files.fixture.ts`；
@@ -103,7 +103,7 @@
  * `locateSession` → `readSite`）。不經過它們、只用到檔名的：
  *
  * - 知道 id、要直接碰檔的煙霧測試、`checkpoint-depth-cold.fixture.ts` 用
- *   {@link sessionPathsIn}，手寫舊兩檔的用 {@link legacyTwoFilePathsIn}；
+ *   {@link sessionPathsIn}，要手寫舊路徑（墓碑、舊兩檔）的用 {@link legacyTwoFilePathsIn}；
  * - 發版驗證（`harness/scripts/release/verify-packed-install.ts`）只 import `@nexus/core` 的檔名葉模組：發版腳本不拉整支 store 進來；
  * - 夾具產生器（`harness/scripts/session-format-fixtures/run-directory.ts`）要凍原樣位元組與寫入器記的版號，接縫會把 header 的
  *   `version` 轉譯成這一版，不是它要的。
@@ -113,23 +113,11 @@
  * @module
  */
 
-import {
-  link,
-  mkdir,
-  open,
-  readdir,
-  readFile,
-  rename,
-  rm,
-  rmdir,
-  stat,
-  truncate,
-} from 'node:fs/promises';
+import { link, mkdir, open, readdir, readFile, rm, rmdir, stat, truncate } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
-import { createReadStream, readdirSync, statSync } from 'node:fs';
+import { readdirSync, statSync } from 'node:fs';
 import type { BigIntStats, Dirent } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
-import { setTimeout as wait } from 'node:timers/promises';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import {
   assertSessionEventEnvelope,
@@ -459,45 +447,6 @@ async function writeSyncedTemp(
   return temp;
 }
 
-const WINDOWS_TRANSIENT_RENAME_ERRORS: ReadonlySet<string> = new Set(['EACCES', 'EBUSY', 'EPERM']);
-const WINDOWS_RENAME_RETRY_INITIAL_MS = 20;
-const WINDOWS_RENAME_RETRY_MAX_MS = 200;
-const WINDOWS_RENAME_RETRY_LIMIT = 8;
-
-/** `rename` 蓋過既有檔，Windows 上暫時性的 `EACCES`／`EBUSY`／`EPERM` 有界重試。 */
-async function renameOverExisting(temp: string, finalPath: string): Promise<void> {
-  let delay = WINDOWS_RENAME_RETRY_INITIAL_MS;
-  for (let retries = 0; ; retries += 1) {
-    try {
-      await rename(temp, finalPath);
-      return;
-    } catch (error: unknown) {
-      const code = (error as { code?: unknown } | null)?.code;
-      const transient =
-        process.platform === 'win32' &&
-        typeof code === 'string' &&
-        WINDOWS_TRANSIENT_RENAME_ERRORS.has(code);
-      if (!transient || retries >= WINDOWS_RENAME_RETRY_LIMIT) throw error;
-    }
-    await wait(delay);
-    delay = Math.min(delay * 2, WINDOWS_RENAME_RETRY_MAX_MS);
-  }
-}
-
-/**
- * 原子取代一個已存在的檔：暫存檔寫滿＋`fsync`（{@link writeSyncedTemp}）、`rename` 蓋過去。失敗刪暫存檔、目標原樣、錯照拋。
- * **目錄 `fsync` 由呼叫端做**（取代落定之後）。和 `link` 發佈不是同一支：`link` 的目標不該存在。
- */
-async function replaceSyncedFile(finalPath: string, content: string): Promise<void> {
-  const temp = await writeSyncedTemp(finalPath, content);
-  try {
-    await renameOverExisting(temp, finalPath);
-  } catch (error: unknown) {
-    await rm(temp, { force: true }).catch(() => undefined);
-    throw error;
-  }
-}
-
 /** 跑一步；拋錯就收進 `failures`，不往外拋——收尾與撤銷要每一步都走到，全走完才報。 */
 async function attempt(failures: unknown[], step: () => Promise<unknown>): Promise<void> {
   try {
@@ -575,8 +524,8 @@ function eventLines(events: readonly SessionEvent[]): string {
 }
 
 /**
- * 從舊兩檔遷過來的世代，header 行記下來源：遷移在 `link` 新世代與寫墓碑之間當掉時，讀方靠它分辨
- * 「舊兩檔還是遷移當下那一份」（讀新世代）跟「遷移之後舊兩檔又被寫過」（大聲拒讀）。
+ * v0.6.x 從舊兩檔遷過來的世代，header 行記下來的來源。這一版不再寫、也不再驗：讀方略過它（{@link parseHeader}）。型別留著，
+ * 因為磁碟上的 header 行仍可能有這一格（{@link JsonlHeaderLine}）。
  */
 export interface JsonlMigrationSource {
   /** 來源日誌（`<base>.jsonl`）當時整個檔的位元組數；只有 header、沒有日誌的是 0。 */
@@ -594,20 +543,13 @@ export interface JsonlMigrationSource {
  */
 export interface JsonlHeaderLine extends StoredSessionHeader {
   readonly type: 'session';
-  /** 從舊兩檔遷過來的才有，見 {@link JsonlMigrationSource}。 */
+  /** v0.6.x 從舊兩檔遷過來的才有，見 {@link JsonlMigrationSource}。這一版不寫它，讀的時候略過。 */
   readonly migratedFrom?: JsonlMigrationSource;
 }
 
 /** header 行（含換行）。`type` 排第一格，其餘照 header 的鍵序。 */
-function encodeHeaderLine(
-  header: StoredSessionHeader,
-  migratedFrom?: JsonlMigrationSource,
-): string {
-  const line: JsonlHeaderLine = {
-    type: 'session',
-    ...header,
-    ...(migratedFrom !== undefined && { migratedFrom }),
-  };
+function encodeHeaderLine(header: StoredSessionHeader): string {
+  const line: JsonlHeaderLine = { type: 'session', ...header };
   return `${JSON.stringify(line)}\n`;
 }
 
@@ -616,7 +558,7 @@ function encodeHeaderLine(
  * 舊兩檔的寫方寫不出這種版本。只看 `version` 與 `id`，不走 {@link parseHeader} 的白名單：墓碑是給退回去的舊版本讀的，這一版只要它
  * 指的是哪一份。
  *
- * @returns 墓碑記的 id；不是 JSON、不是物件、版本不到門檻的都是 `undefined`（交給 {@link parseHeader} 當舊兩檔讀）。
+ * @returns 墓碑記的 id；不是 JSON、不是物件、版本不到門檻的都是 `undefined`（舊路徑上這樣的 header 是舊兩檔，{@link legacyTwoFileUnsupported}）。
  * @throws {@link SessionCorruptionError} 版本到了門檻、`id` 卻不是字串。
  */
 function tombstoneOf(text: string): { readonly id: string } | undefined {
@@ -1040,7 +982,7 @@ class JsonlStoredSession implements StoredSession {
 }
 
 /**
- * 在舊路徑寫墓碑：`<base>.header.json`，內容是這一版的 header 行，舊路徑本來**沒有東西**時用。暫存檔加
+ * 在舊路徑寫墓碑：`<base>.header.json`，內容是這一版的 header 行，舊路徑本來**沒有東西**時用（{@link LegacyPathState} 的 `missing`）。暫存檔加
  * `link`，再 fsync 目錄。撞上 `EEXIST`：那一份是這個 id 的墓碑（例如上一次發佈到一半）就算寫好了；不是的話，世代發佈之後別的行程在
  * 舊路徑建了同一個 id 的舊兩檔，報 `SessionAlreadyExistsError`，世代檔留著，讀方會把兩份當成並存而拒讀。
  */
@@ -1074,23 +1016,6 @@ async function publishTombstone(directory: string, header: StoredSessionHeader):
   }
 }
 
-/**
- * 寫打開時把舊路徑落定成墓碑（{@link LegacyPathState}）：`missing` 用 {@link publishTombstone}；`pending`（還是舊兩檔的 header）
- * 原子取代成墓碑，再 fsync 目錄。呼叫方握著舊路徑的 `<base>.lock`：v0.5.19 以前的版本寫舊兩檔時也拿它。
- */
-async function settleTombstone(
-  directory: string,
-  header: StoredSessionHeader,
-  state: Exclude<LegacyPathState, 'tombstone'>,
-): Promise<void> {
-  if (state === 'missing') return publishTombstone(directory, header);
-  await replaceSyncedFile(
-    legacyTwoFilePathsIn(directory, header.id).header,
-    encodeHeaderLine(header),
-  );
-  await syncDirectory(directory);
-}
-
 export interface ParseHeaderOptions {
   /** 呼叫方知道是哪一份時給（續接、唯讀打開）：header 記的 id 要一樣。列的時候不知道，不給。 */
   readonly id?: string;
@@ -1104,8 +1029,8 @@ export interface ParseHeaderOptions {
   /** 這份日誌在哪裡：拒讀時放進 {@link SessionFormatUnsupportedError.location}（不進訊息）。不知道就不給。 */
   readonly location?: SessionLocation;
   /**
-   * 讀的是世代檔的 header 行（{@link JsonlHeaderLine}）：52 起要有 `type: 'session'`，`type` 與 `migratedFrom` 讀完拿掉，交出來的
-   * `header` 跟舊兩檔的一樣是邏輯 header。舊兩檔的 header 檔不給：它沒有這兩格，有的話白名單照樣拒。
+   * 讀的是世代檔的 header 行（{@link JsonlHeaderLine}）：52 起要有 `type: 'session'`，`type` 與 `migratedFrom` 讀完拿掉（`migratedFrom`
+   * 不驗），交出來的 `header` 是邏輯 header。不給就是舊路徑的 header 檔：沒有這兩格，有的話白名單照樣拒。
    */
   readonly line?: boolean;
 }
@@ -1116,8 +1041,6 @@ export interface ParsedSessionHeader {
   readonly header: StoredSessionHeader;
   /** 磁碟上那份 header 寫的格式版本。見 `@nexus/core` 的 `ReadonlyStoredSession.storedFormatVersion`。 */
   readonly storedFormatVersion: number;
-  /** header 行記的遷移來源（只有 `line`、而且是從舊兩檔遷過來的才有）。 */
-  readonly migratedFrom?: JsonlMigrationSource;
 }
 
 /**
@@ -1153,9 +1076,10 @@ export function parseHeader(text: string, options: ParseHeaderOptions = {}): Par
   if (expected === undefined && typeof parsed['id'] === 'string') id = parsed['id'];
   let value: Record<string, unknown> = parsed;
   let lineType: unknown;
-  let migratedFrom: unknown;
   if (options.line === true) {
-    ({ type: lineType, migratedFrom, ...value } = parsed);
+    const { type, migratedFrom: _ignored, ...rest } = parsed;
+    lineType = type;
+    value = rest;
   }
   const { version } = value;
   /** 比這一版新、又開了 `acceptNewer` 才走得到底的那一種。 */
@@ -1206,10 +1130,6 @@ export function parseHeader(text: string, options: ParseHeaderOptions = {}): Par
       options.location,
     );
   }
-  const source =
-    migratedFrom === undefined || newer
-      ? undefined
-      : migrationSourceOf(id, migratedFrom, options.location);
   // 各格的形狀與鍵白名單，與 `create` 共用同一支。排在版本判定之後：讀不了的版本照舊報
   // `SessionFormatUnsupportedError`，不會被這裡改判成壞檔。比這一版新的（只有 `acceptNewer` 走得到）整支跳過：
   // 新版的 header 不必過這一版的結構檢查。
@@ -1224,37 +1144,7 @@ export function parseHeader(text: string, options: ParseHeaderOptions = {}): Par
     ...value,
     version: SESSION_LOG_FORMAT_VERSION,
   } as unknown as StoredSessionHeader;
-  return {
-    header,
-    storedFormatVersion: version,
-    ...(source !== undefined && { migratedFrom: source }),
-  };
-}
-
-const SHA256_HEX = /^[0-9a-f]{64}$/u;
-
-/** header 行的 `migratedFrom`：三格、都是對的形狀，前綴不比整個檔長。 */
-function migrationSourceOf(
-  id: string,
-  value: unknown,
-  location: SessionLocation | undefined,
-): JsonlMigrationSource {
-  const problem = (detail: string): SessionCorruptionError =>
-    new SessionCorruptionError(id, `header 行的 migratedFrom ${detail}`, location);
-  if (!isRecord(value)) throw problem('不是一個物件');
-  const keys = Object.keys(value).sort();
-  if (keys.join(',') !== 'acceptedBytes,bytes,sha256') throw problem(`的鍵是 ${keys.join('、')}`);
-  const { bytes, acceptedBytes, sha256 } = value;
-  if (!Number.isSafeInteger(bytes) || (bytes as number) < 0) throw problem('的 bytes 不是非負整數');
-  if (
-    !Number.isSafeInteger(acceptedBytes) ||
-    (acceptedBytes as number) < 0 ||
-    (acceptedBytes as number) > (bytes as number)
-  ) {
-    throw problem('的 acceptedBytes 不是 0 到 bytes 之間的整數');
-  }
-  if (typeof sha256 !== 'string' || !SHA256_HEX.test(sha256)) throw problem('的 sha256 不對');
-  return { bytes: bytes as number, acceptedBytes: acceptedBytes as number, sha256 };
+  return { header, storedFormatVersion: version };
 }
 
 /**
@@ -1286,14 +1176,12 @@ export type ParseBodyOptions = (
   readonly recovery: 'strict' | 'recoverable';
   /** 同 {@link ParseHeaderOptions.location}：不認得的必需種類拒讀時帶上。 */
   readonly location?: SessionLocation;
-  /** 本文第一行在檔裡是第幾行，訊息裡的行號照檔算（{@link bodyFirstLine}）。沒給是 1。 */
+  /** 本文第一行在檔裡是第幾行，訊息裡的行號照檔算（{@link BODY_FIRST_LINE}）。沒給是 1。 */
   readonly firstLine?: number;
 };
 
-/** 本文第一行在檔裡是第幾行：世代檔的第 1 行是 header 行，本文從第 2 行起；舊兩檔的日誌整份都是本文。 */
-export function bodyFirstLine(layout: SessionEntry['layout']): number {
-  return layout === 'generation' ? 2 : 1;
-}
+/** 世代檔裡本文第一行是第幾行：第 1 行是 header 行，本文從第 2 行起。 */
+export const BODY_FIRST_LINE = 2;
 
 const TURN_CLOSER_TYPE_SET: ReadonlySet<unknown> = new Set(TURN_CLOSER_TYPES);
 
@@ -1566,7 +1454,7 @@ async function logBytesOf(logPath: string, fs: StableReadFileSystem): Promise<nu
 }
 
 export interface ReadSessionEntryOptions extends ParseHeaderOptions {
-  /** 讀舊兩檔的 header 與兩種佈局的本文用的檔案系統。**只給測試換**，同 {@link readStableSnapshot}。 */
+  /** 讀舊路徑的 header 與世代檔本文用的檔案系統。**只給測試換**，同 {@link readStableSnapshot}。 */
   readonly fs?: StableReadFileSystem;
   /** 讀世代檔的第一行時，每讀一塊之前看一次（同列表的 `signal`）。 */
   readonly signal?: AbortSignal;
@@ -1574,68 +1462,57 @@ export interface ReadSessionEntryOptions extends ParseHeaderOptions {
 
 /** 目錄裡的一份會話：header 已經讀過，日誌本文要的時候才讀。 */
 export interface SessionEntry {
-  /** 會話落在哪一種佈局：`'two-file'`（舊兩檔）或 `'generation'`（每會話目錄裡的世代檔）。 */
-  readonly layout: SessionSite['layout'];
-  /** 目錄項的名字：舊兩檔是檔名基底（{@link safeBaseName} 算出來的），單檔佈局是會話目錄名（`sessionDirectoryName`）。 */
+  /** 目錄項的名字：會話目錄名（`sessionDirectoryName`）。 */
   readonly name: string;
-  /**
-   * 日誌的路徑：舊兩檔是 `<base>.jsonl`，單檔佈局是挑中的世代檔（header 在它的第一行）。舊兩檔的日誌不一定在：
-   * 只有 header 是「還沒寫第一筆就當了」。
-   */
+  /** 日誌的路徑：挑中的世代檔（header 在它的第一行）。 */
   readonly logPath: string;
-  /** 本文在日誌檔裡從哪個位元組起算：舊兩檔是 0，單檔佈局是 header 行（含換行）的位元組數。 */
+  /** 本文在日誌檔裡從哪個位元組起算：header 行（含換行）的位元組數。 */
   readonly bodyOffset: number;
   /** 同 {@link ParsedSessionHeader.header}。 */
   readonly header: StoredSessionHeader;
   /** 同 {@link ParsedSessionHeader.storedFormatVersion}。 */
   readonly storedFormatVersion: number;
-  /** 世代檔的 header 行記的遷移來源（{@link JsonlMigrationSource}）；舊兩檔與新建的世代沒有。 */
-  readonly migratedFrom?: JsonlMigrationSource;
   /**
-   * 日誌本文的原始位元組（單檔佈局不含 header 行），走 {@link readStableSnapshot}。舊兩檔的日誌不在就是空的；單檔佈局挑定的
-   * 世代檔不在就拋 `SessionNotFoundError`。
+   * 日誌本文的原始位元組（不含 header 行），走 {@link readStableSnapshot}。挑定的世代檔不在就拋 `SessionNotFoundError`。
    */
   readBody(): Promise<Buffer>;
 }
 
 /**
- * 一份會話在目錄裡落在哪裡。讀方兩種都認；寫方只寫世代檔，續接舊兩檔時遷成世代檔（{@link resumeStoredSession}）：
+ * 一份會話在目錄裡落在哪裡：
  *
- * - `two-file`：`<base>.header.json`＋`<base>.jsonl`（v0.5.19 以前寫的佈局，`@nexus/core` 的 `legacyTwoFileSessionFilenames`）。
- *   header 是墓碑（{@link tombstoneOf}）的不算這一種。
  * - `generation`：`<sessionDirectoryName(id)>/session.v<N>.jsonl`，每會話目錄的單檔佈局，header 在第一行（版本 0 的檔名是
  *   `session.jsonl`）；同一個目錄裡有幾個世代就挑最高的（{@link resolveGeneration}）。照 id 找的（{@link locateSession}）另外記
  *   舊路徑的樣子（{@link LegacyPathState}），寫打開時靠它決定要不要補墓碑。
+ * - `legacy-header`：頂層目錄裡的一個 `<base>.header.json`（{@link siteOfEntry}）。它不是一份可以讀的會話：是墓碑（會話目錄那一項代表它），
+ *   或是 v0.5.19 以前的舊兩檔（拒讀，{@link legacyTwoFileUnsupported}）。
  */
-type SessionSite =
-  | {
-      readonly layout: 'two-file';
-      readonly name: string;
-      readonly headerPath: string;
-      readonly logPath: string;
-    }
-  | {
-      readonly layout: 'generation';
-      readonly name: string;
-      readonly logPath: string;
-      readonly version: number;
-      /** 只有 {@link locateSession} 給。 */
-      readonly legacy?: LegacyPathState;
-    };
+type SessionSite = GenerationSite | LegacyHeaderSite;
+
+interface GenerationSite {
+  readonly layout: 'generation';
+  readonly name: string;
+  readonly logPath: string;
+  readonly version: number;
+  /** 只有 {@link locateSession} 給。 */
+  readonly legacy?: LegacyPathState;
+}
+
+interface LegacyHeaderSite {
+  readonly layout: 'legacy-header';
+  readonly name: string;
+  readonly headerPath: string;
+}
 
 /**
  * 有世代檔時，同一個 id 的舊路徑（`<base>.header.json`）是什麼樣子：
  *
  * - `tombstone`：墓碑，正常的樣子。
  * - `missing`：什麼都沒有。新建的在世代檔發佈之後、墓碑寫好之前當掉，或是手寫的世代。
- * - `pending`：還是舊兩檔的 header，而且世代的 `migratedFrom` 對得上舊日誌（{@link migrationMatches}）：遷移在發佈新世代與
- *   寫墓碑之間當掉。讀新世代。
  *
- * 後兩種在下一次寫打開時補上墓碑（{@link settleTombstone}）。
+ * `missing` 在下一次寫打開時補上墓碑（{@link publishTombstone}）。舊路徑還有一份不是墓碑的 header，是並存（{@link coexistingLayouts}），不在這裡。
  */
-type LegacyPathState = 'tombstone' | 'missing' | 'pending';
-
-type TwoFileSite = Extract<SessionSite, { readonly layout: 'two-file' }>;
+type LegacyPathState = 'tombstone' | 'missing';
 
 /** {@link readSessionEntry} 認得的目錄項：`readdir(..., { withFileTypes: true })` 交出來的那種。 */
 export type SessionDirent = Pick<Dirent, 'name' | 'isDirectory'>;
@@ -1735,8 +1612,8 @@ async function readFirstLine(path: string, signal?: AbortSignal): Promise<Buffer
 }
 
 /**
- * 由一個目錄項認出它是不是一份會話、落在哪種佈局。不是就是 `undefined`。目錄看裡面有沒有世代檔；其餘（一般檔與符號連結）
- * 看名字是不是舊兩檔的 header，符號連結照舊跟著讀。
+ * 由一個目錄項認出它是不是一份會話、落在哪裡。不是就是 `undefined`。目錄看裡面有沒有世代檔；其餘（一般檔與符號連結）
+ * 看名字是不是舊路徑的 header（墓碑或舊兩檔），符號連結照舊跟著讀。
  */
 async function siteOfEntry(
   directory: string,
@@ -1744,47 +1621,44 @@ async function siteOfEntry(
 ): Promise<SessionSite | undefined> {
   if (!entry.isDirectory()) {
     const base = parseLegacyTwoFileHeaderFilename(entry.name);
-    return base === undefined ? undefined : twoFileSite(directory, base);
+    return base === undefined
+      ? undefined
+      : {
+          layout: 'legacy-header',
+          name: base,
+          headerPath: join(directory, legacyTwoFileSessionFilenames(base).header),
+        };
   }
   const generation = await resolveGeneration(join(directory, entry.name));
   return generation && { layout: 'generation', name: entry.name, ...generation };
 }
 
-function twoFileSite(directory: string, base: string): TwoFileSite {
-  const names = legacyTwoFileSessionFilenames(base);
-  return {
-    layout: 'two-file',
-    name: base,
-    headerPath: join(directory, names.header),
-    logPath: join(directory, names.log),
-  };
-}
-
 /**
- * 照 id 找一份會話，兩種佈局都看（open、續接、夾具用）。舊路徑讀 header 的內容，分得出舊兩檔與墓碑；單檔佈局看會話目錄裡有沒有
- * 正規的世代檔，**而且它的 header 行記的是這個 id**（{@link ownGeneration}）。
+ * 照 id 找一份會話：看會話目錄裡有沒有正規的世代檔，**而且它的 header 行記的是這個 id**（{@link ownGeneration}），再看舊路徑
+ * 的 header 內容，分得出墓碑與舊兩檔。
  *
  * | 世代檔 | 舊路徑 | 結果 |
  * | --- | --- | --- |
  * | 有 | 沒有 | 世代，`missing` |
  * | 有 | 墓碑 | 世代，`tombstone` |
- * | 有 | 舊兩檔，`migratedFrom` 對得上 | 世代，`pending`（遷移當下當掉） |
- * | 有 | 舊兩檔，對不上 | 並存，拋 |
+ * | 有 | 舊兩檔的 header | 並存，拋 |
  * | 沒有 | 墓碑 | 會話目錄不見了，拋 |
- * | 沒有 | 舊兩檔 | 舊兩檔 |
+ * | 沒有 | 舊兩檔的 header | 舊兩檔，拒讀，拋 |
+ * | 沒有 | 沒有 | `undefined` |
  *
- * @returns 兩種都沒有就是 `undefined`。
- * @throws {@link SessionCorruptionError} 兩種佈局並存，或舊路徑是墓碑、會話目錄卻不在。
+ * @returns 沒有這一份就是 `undefined`。
+ * @throws {@link SessionCorruptionError} 世代與舊兩檔並存，或舊路徑是墓碑、會話目錄卻不在。
+ * @throws {@link SessionFormatUnsupportedError} 只有舊兩檔（{@link legacyTwoFileUnsupported}）。
  */
 async function locateSession(
   directory: string,
   id: string,
   fs: StableReadFileSystem,
-): Promise<SessionSite | undefined> {
-  const twoFile = twoFileSite(directory, safeBaseName(id));
+): Promise<GenerationSite | undefined> {
+  const headerPath = legacyTwoFilePathsIn(directory, id).header;
   let legacyText: string | undefined;
   try {
-    legacyText = (await fs.readFile(twoFile.headerPath)).toString('utf8');
+    legacyText = (await fs.readFile(headerPath)).toString('utf8');
   } catch (error: unknown) {
     if (!isMissing(error)) throw error;
   }
@@ -1796,13 +1670,11 @@ async function locateSession(
     const site = { layout: 'generation', name, logPath, version } as const;
     if (legacyText === undefined) return { ...site, legacy: 'missing' };
     if (tombstone !== undefined) return { ...site, legacy: 'tombstone' };
-    if (await migrationMatches(twoFile.logPath, generation.migratedFrom)) {
-      return { ...site, legacy: 'pending' };
-    }
     throw coexistingLayouts(id, logPath);
   }
-  if (tombstone !== undefined) throw orphanTombstone(tombstone.id, twoFile.headerPath);
-  return legacyText === undefined ? undefined : twoFile;
+  if (tombstone !== undefined) throw orphanTombstone(tombstone.id, headerPath);
+  if (legacyText !== undefined) throw legacyTwoFileUnsupported(legacyText, headerPath, id);
+  return undefined;
 }
 
 /**
@@ -1810,15 +1682,11 @@ async function locateSession(
  * 短 id 可以刻意取成長 id 截短之後的名字，兩份撞進同一個目錄名。header 行讀不出 id（空檔、不是 JSON）的照樣算這個 id 的，
  * 讀不懂交給 {@link readSite} 報。
  *
- * @returns 世代檔，加上它 header 行裡原樣的 `migratedFrom`（沒驗過，{@link migrationMatches} 自己驗）。
  */
 async function ownGeneration(
   sessionDirectory: string,
   id: string,
-): Promise<
-  | { readonly logPath: string; readonly version: number; readonly migratedFrom?: unknown }
-  | undefined
-> {
+): Promise<{ readonly logPath: string; readonly version: number } | undefined> {
   const generation = await resolveGeneration(sessionDirectory);
   if (generation === undefined) return undefined;
   const line = await headerLineOf(generation.logPath);
@@ -1830,47 +1698,43 @@ async function ownGeneration(
   }
   if (!isRecord(value)) return generation;
   if (typeof value['id'] === 'string' && value['id'] !== id) return undefined;
-  return { ...generation, migratedFrom: value['migratedFrom'] };
-}
-
-/**
- * 舊兩檔的日誌是不是還是遷移當下的那一份：整個檔的大小等於 `migratedFrom.bytes`，前 `acceptedBytes` 個位元組的 SHA-256 也對得上。
- * 雜湊串流算，不把日誌讀成一份 Buffer，所以走真的檔案系統（同挑世代與讀世代檔的第一行，見 {@link readSessionEntry}）。
- * `migratedFrom` 不是對的形狀（沒有、新建的世代、手改壞的）就是對不上。
- */
-async function migrationMatches(legacyLogPath: string, migratedFrom: unknown): Promise<boolean> {
-  let source: JsonlMigrationSource;
-  try {
-    source = migrationSourceOf('（不明）', migratedFrom, undefined);
-  } catch {
-    return false;
-  }
-  let size = 0;
-  try {
-    size = (await stat(legacyLogPath)).size;
-  } catch (error: unknown) {
-    if (!isMissing(error)) throw error;
-  }
-  if (size !== source.bytes) return false;
-  return (await prefixDigest(legacyLogPath, source.acceptedBytes)) === source.sha256;
-}
-
-/** 一個檔前 `bytes` 個位元組的 SHA-256（小寫十六進位），串流讀。`bytes` 是 0 就不開檔。 */
-async function prefixDigest(path: string, bytes: number): Promise<string> {
-  const hash = createHash('sha256');
-  if (bytes > 0) {
-    for await (const chunk of createReadStream(path, { start: 0, end: bytes - 1 })) {
-      hash.update(chunk as Buffer);
-    }
-  }
-  return hash.digest('hex');
+  return generation;
 }
 
 function coexistingLayouts(id: string, generationPath: string): SessionCorruptionError {
   return new SessionCorruptionError(
     id,
-    '同一個 id 同時有舊兩檔與單檔佈局，分不出哪一份才算數，兩份都不讀',
+    '同一個 id 的舊路徑有 v0.5.19 以前的舊兩檔 header，世代檔也在，分不出哪一份才算數，兩份都不讀',
     { kind: 'jsonl', path: resolve(generationPath) },
+  );
+}
+
+/**
+ * 舊路徑上有一份不是墓碑的 `<base>.header.json`：v0.5.19 以前寫的舊兩檔。這一版不讀、不遷，拒讀；**檔案沒有壞**，是比這一版能接的舊，
+ * 所以是 {@link SessionFormatUnsupportedError}，不是壞檔。訊息講清楚怎麼辦（最低可升版本 v0.6）；路徑只放 `location`，不進訊息。
+ *
+ * @param text - 舊路徑 header 檔的內容，盡力讀出 `id` 與 `version`；讀不出來就用 `fallbackId` 與「不明」。
+ */
+function legacyTwoFileUnsupported(
+  text: string,
+  headerPath: string,
+  fallbackId: string,
+): SessionFormatUnsupportedError {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    value = undefined;
+  }
+  const fields = isRecord(value) ? value : {};
+  const id = typeof fields['id'] === 'string' ? fields['id'] : fallbackId;
+  const version = fields['version'];
+  return new SessionFormatUnsupportedError(
+    id,
+    version,
+    `會話 "${id}" 是 v0.5.19 以前寫的舊兩檔佈局（<base>.header.json 加 <base>.jsonl），這一版不再讀、也不再遷移。` +
+      `檔案沒有壞：先用 v0.6.x 續接這份會話一次，讓它遷成世代檔，再升到這一版；不留的話，刪掉那兩個檔。`,
+    { kind: 'jsonl', path: resolve(headerPath) },
   );
 }
 
@@ -1891,43 +1755,30 @@ async function headerLineOf(logPath: string, signal?: AbortSignal): Promise<Buff
 }
 
 /**
- * 一份會話此刻的 revision：舊兩檔是 header 與日誌兩個檔的 {@link fileRevision}（續接換版會取代 header，只算日誌看不出來）；
- * 單檔佈局是挑中的世代版本加那個檔的 revision。呼叫方要先重新挑世代再算：新世代發佈時舊世代檔不變，只算舊檔會命中舊內容。
+ * 一份會話此刻的 revision：挑中的世代版本加那個檔的 revision。呼叫方要先重新挑世代再算：新世代發佈時舊世代檔不變，只算舊檔會命中
+ * 舊內容。
  */
-async function siteRevision(site: SessionSite, fs: StableReadFileSystem): Promise<string> {
-  return composeRevision(
-    site,
-    await headerRevisionOf(site, fs),
-    await fileRevision(site.logPath, fs),
-  );
+async function siteRevision(site: GenerationSite, fs: StableReadFileSystem): Promise<string> {
+  return composeRevision(site, await fileRevision(site.logPath, fs));
 }
 
-/** 舊兩檔的 header 檔的 {@link fileRevision}；單檔佈局的 header 在世代檔裡，沒有另一個檔，是 `undefined`。 */
-async function headerRevisionOf(
-  site: SessionSite,
-  fs: StableReadFileSystem,
-): Promise<string | undefined> {
-  return site.layout === 'two-file' ? fileRevision(site.headerPath, fs) : undefined;
+/** 由已經取好的日誌 revision 拼出 {@link siteRevision}：冷讀快取拿穩定讀那次的身分當日誌的 revision，不另外再 `stat`。 */
+function composeRevision(site: GenerationSite, logRevision: string): string {
+  return `v${String(site.version)}|${logRevision}`;
 }
 
-/** 由已經取好的兩段拼出 {@link siteRevision}：冷讀快取拿穩定讀那次的身分當日誌的 revision，不另外再 `stat`。 */
-function composeRevision(
-  site: SessionSite,
-  headerRevision: string | undefined,
-  logRevision: string,
-): string {
-  return site.layout === 'two-file'
-    ? `${String(headerRevision)}|${logRevision}`
-    : `v${String(site.version)}|${logRevision}`;
-}
-
-/** 讀一份已經定位好的會話。header 在讀目錄與讀檔之間不見了（或世代檔的第一行還沒寫完）就是 `undefined`。 */
+/**
+ * 讀一份已經定位好的會話。header 在讀目錄與讀檔之間不見了（或世代檔的第一行還沒寫完）就是 `undefined`。
+ *
+ * @throws {@link SessionFormatUnsupportedError} 頂層的 `<base>.header.json` 是舊兩檔（{@link legacyTwoFileUnsupported}）。
+ * @throws {@link SessionCorruptionError} 頂層的 `<base>.header.json` 是墓碑、會話目錄卻不在（{@link orphanTombstone}）。
+ */
 async function readSite(
   site: SessionSite,
   options: ReadSessionEntryOptions,
 ): Promise<SessionEntry | undefined> {
   const { fs = defaultStableReadFs, signal, ...parseOptions } = options;
-  if (site.layout === 'two-file') {
+  if (site.layout === 'legacy-header') {
     const text = await orIfAbsent(
       async () => (await fs.readFile(site.headerPath)).toString('utf8'),
       isMissing,
@@ -1935,28 +1786,16 @@ async function readSite(
     );
     if (text === undefined) return undefined;
     const tombstone = tombstoneOf(text);
-    if (tombstone !== undefined) {
-      // 墓碑不是一份會話：會話目錄在就由那一項代表，不在就是孤兒墓碑（{@link orphanTombstone}）。
-      const sessionDirectory = join(dirname(site.headerPath), sessionDirectoryName(tombstone.id));
-      if ((await resolveGeneration(sessionDirectory)) !== undefined) return undefined;
-      throw orphanTombstone(tombstone.id, site.headerPath);
-    }
-    const { header, storedFormatVersion } = parseHeader(text, parseOptions);
-    const { logPath } = site;
-    return {
-      layout: site.layout,
-      name: site.name,
-      logPath,
-      bodyOffset: 0,
-      header,
-      storedFormatVersion,
-      readBody: () => readBody(logPath, fs),
-    };
+    if (tombstone === undefined) throw legacyTwoFileUnsupported(text, site.headerPath, site.name);
+    // 墓碑不是一份會話：會話目錄在就由那一項代表，不在就是孤兒墓碑（{@link orphanTombstone}）。
+    const sessionDirectory = join(dirname(site.headerPath), sessionDirectoryName(tombstone.id));
+    if ((await resolveGeneration(sessionDirectory)) !== undefined) return undefined;
+    throw orphanTombstone(tombstone.id, site.headerPath);
   }
   const line = await headerLineOf(site.logPath, signal);
   if (line === undefined) return undefined;
   const location = parseOptions.location ?? locate(site);
-  const { header, storedFormatVersion, migratedFrom } = parseHeader(line.toString('utf8'), {
+  const { header, storedFormatVersion } = parseHeader(line.toString('utf8'), {
     ...parseOptions,
     location,
     line: true,
@@ -1972,13 +1811,11 @@ async function readSite(
   const bodyOffset = line.byteLength + 1;
   const { logPath } = site;
   return {
-    layout: site.layout,
     name: site.name,
     logPath,
     bodyOffset,
     header,
     storedFormatVersion,
-    ...(migratedFrom !== undefined && { migratedFrom }),
     readBody: async () =>
       (await readBody(logPath, fs, generationVanished(header.id))).subarray(bodyOffset),
   };
@@ -1986,19 +1823,19 @@ async function readSite(
 
 /**
  * **讀一份會話的接縫**：給一個目錄項，回 header 與日誌本文。
- * 離線掃描與夾具從目錄項讀一份會話都走這裡（列表走同一條 `siteOfEntry` → `readSite`），誰也不自己讀會話檔。兩種佈局都認
- * （{@link SessionSite}）：目錄看裡面有沒有正規的世代檔，有就挑最高的那個；其餘看是不是舊兩檔的 header。
+ * 離線掃描與夾具從目錄項讀一份會話都走這裡（列表走同一條 `siteOfEntry` → `readSite`），誰也不自己讀會話檔。
+ * 目錄看裡面有沒有正規的世代檔，有就挑最高的那個；其餘看是不是舊路徑的 header（墓碑不是會話，舊兩檔拒讀，見 {@link SessionSite}）。
  *
  * 只管「讀」與「讀不讀得懂」（{@link parseHeader} 拋什麼就拋什麼；世代檔名跟 header 版本對不上另外算讀不懂）。目錄項的名字
  * 對不上 header 記的 id 算不算讀不懂，是列表自己的規則（`open(id)` 照 id 算名字），不在這裡判。
  *
  * @param directory - 會話所在的目錄。
  * @param entry - 目錄裡的一個目錄項。
- * @param options - 同 {@link parseHeader}，另加測試用的檔案系統與 `signal`。檔案系統只管舊兩檔的 header 與兩種佈局的本文，
+ * @param options - 同 {@link parseHeader}，另加測試用的檔案系統與 `signal`。檔案系統只管舊路徑的 header 與世代檔的本文，
  *   挑世代與讀世代檔的第一行走真的檔案系統；`signal` 只在讀世代檔的第一行時看。
- * @returns 不是一份會話，header 在讀目錄與讀檔之間不見了，或世代檔是空的、第一行還沒有換行，都是 `undefined`。
- * @throws 同 {@link parseHeader}；{@link SessionCorruptionError} 世代檔名跟 header 版本對不上（單檔佈局的錯都帶
- *   `location`）；`signal` 取消時拋它的 `reason`；其餘檔案系統的錯（例如 `EACCES`）照拋。
+ * @returns 不是一份會話（含墓碑），header 在讀目錄與讀檔之間不見了，或世代檔是空的、第一行還沒有換行，都是 `undefined`。
+ * @throws 同 {@link parseHeader}；{@link SessionFormatUnsupportedError} 舊兩檔；{@link SessionCorruptionError} 世代檔名跟 header 版本對不上
+ *   （世代檔的錯都帶 `location`）；`signal` 取消時拋它的 `reason`；其餘檔案系統的錯（例如 `EACCES`）照拋。
  */
 export async function readSessionEntry(
   directory: string,
@@ -2010,10 +1847,10 @@ export async function readSessionEntry(
 }
 
 /**
- * 同 {@link readSessionEntry}，照 id 找（兩種佈局都看，見 {@link locateSession}）。給知道 id 的測試支援用。
+ * 同 {@link readSessionEntry}，照 id 找（見 {@link locateSession}）。給知道 id 的測試支援用。
  *
- * @returns 兩種佈局都沒有這一份就是 `undefined`。
- * @throws {@link SessionCorruptionError} 兩種佈局並存，或 header 記的 id 跟 `id` 對不上；其餘同 {@link readSessionEntry}。
+ * @returns 沒有這一份就是 `undefined`。
+ * @throws {@link SessionCorruptionError} 世代檔與舊兩檔的 header 並存，或 header 記的 id 跟 `id` 對不上；其餘同 {@link readSessionEntry}。
  */
 export async function readSessionEntryById(
   directory: string,
@@ -2053,7 +1890,8 @@ export function sessionPathsIn(directory: string, sessionId: string): SessionPat
 }
 
 /**
- * 一份會話在舊兩檔佈局（v0.5.19 以前寫的）裡的三個路徑。給要**手寫舊兩檔**的夾具與量測：遷移的來源、退版後舊版本寫的樣子。
+ * 一份會話在舊路徑上的三個檔：墓碑（`header`）、舊兩檔的日誌（`log`）與舊版本寫舊兩檔時拿的鎖檔（`lock`）。給知道 id、要直接碰舊路徑的
+ * 讀寫方（量測、夾具、測試）：手寫墓碑，或手寫舊兩檔來驗它被拒。
  *
  * @param directory - 會話所在的目錄。
  */
@@ -2133,22 +1971,21 @@ function settledValues<R>(results: readonly PromiseSettledResult<R>[]): R[] {
 }
 
 /**
- * 列 `directory` 裡落了盤的每一份。見 {@link SessionStore.list}。兩種佈局都列（{@link SessionSite}）。
+ * 列 `directory` 裡落了盤的每一份。見 {@link SessionStore.list}。
  *
- * `revision` 是 {@link siteRevision}：舊兩檔算 header 與本文兩個檔（續接換版會取代 header，只算本文看不出來），單檔佈局算
- * 挑中的世代檔。
+ * `revision` 是 {@link siteRevision}：挑中的世代檔。
  *
- * 算讀不懂的，除了 header 讀不懂、版本讀不了（含最高世代比這一版新）、世代檔名跟 header 版本對不上之外還有兩種：
+ * 算讀不懂的，除了 header 讀不懂、版本讀不了（含最高世代比這一版新）、世代檔名跟 header 版本對不上之外還有三種：
  *
  * - **目錄項的名字對不上 header 記的 id**：`open(id)` 照 id 算名字，找不到它。只有手動改過名字才會這樣。
- * - **同一個 id 兩種佈局並存、而且至少一份讀得懂**：判法跟 {@link locateSession} 一樣（{@link otherLayoutEntry}），另一份只看
- *   在不在、不看讀不讀得懂。兩份都不列，合起來算一份讀不懂（`open`／`resume` 碰到同樣的並存會拋）。讀得懂的那份也不列：列出
+ * - **舊路徑有一份舊兩檔的 header**（{@link legacyTwoFileUnsupported}）。
+ * - **同一個 id 的舊路徑有舊兩檔的 header、世代檔也在，而且世代檔讀得懂**：判法跟 {@link locateSession} 一樣（{@link otherLayoutEntry}），
+ *   舊路徑那份只看在不在、不看讀不讀得懂。兩份都不列，合起來算一份讀不懂（`open`／`resume` 碰到同樣的並存會拋）。讀得懂的那份也不列：列出
  *   一項點不開的，等於默默挑了一份。兩份都讀不懂時認不出 id，各算一份。照 `session-store.ts`
  *   檔頭登記的 unreadable 計數，不讓一份拖垮整份清單。
  * - **舊路徑是墓碑、會話目錄卻不在**（{@link orphanTombstone}）。
  *
- * 不算並存、也不重複列的：墓碑（會話目錄那一項代表它）、遷移當下當掉留著的舊兩檔（`migratedFrom` 對得上，讀新世代，同
- * {@link locateSession}）、會話目錄裡記的是別的 id 的世代（那一份照它自己的 id 列）。
+ * 不算並存、也不重複列的：墓碑（會話目錄那一項代表它）、會話目錄裡記的是別的 id 的世代（那一份照它自己的 id 列）。
  */
 async function listStoredSessions(
   directory: string,
@@ -2181,7 +2018,7 @@ async function listStoredSessions(
         const site = await siteOfEntry(directory, dirent);
         if (site === undefined) return undefined;
         // 先記樣子再讀：兩步之間被改了的話，記下的是舊的，下一次比對時不相等，衍生的快取多讀一次而已。
-        const revision = await siteRevision(site, fs);
+        const revision = site.layout === 'generation' ? await siteRevision(site, fs) : '';
         let entry: SessionEntry | undefined;
         try {
           entry = await readSite(site, { catalog, fs, signal });
@@ -2197,13 +2034,11 @@ async function listStoredSessions(
         // 讀目錄與讀檔之間被刪掉：不是壞檔，就是不在了。
         if (entry === undefined) return undefined;
         const { header, storedFormatVersion } = entry;
-        if (expectedEntryName(entry.layout, header.id) !== entry.name) {
+        if (sessionDirectoryName(header.id) !== entry.name) {
           return { unreadable: dirent.name };
         }
         const snapshot = { header, storedFormatVersion, revision };
-        const other = await otherLayoutEntry(directory, entry, fs);
-        // 遷移當下當掉的舊兩檔：由會話目錄那一項代表。
-        if (other === 'superseded') return undefined;
+        const other = await otherLayoutEntry(directory, header.id, fs);
         return other === undefined ? { snapshot } : { snapshot, coexisting: other };
       },
     ),
@@ -2230,53 +2065,37 @@ async function listStoredSessions(
   return { sessions, unreadable };
 }
 
-/** 一份 id 是 `id` 的會話，在某種佈局裡的目錄項該叫什麼。 */
-function expectedEntryName(layout: SessionSite['layout'], id: string): string {
-  return layout === 'two-file' ? safeBaseName(id) : sessionDirectoryName(id);
-}
-
 /**
- * 同一個 id 的另一種佈局跟這一份是什麼關係，判法同 {@link locateSession}：
+ * 同一個 id 的舊路徑上，是不是有一份舊兩檔的 header（判法同 {@link locateSession}）。
  *
- * - `undefined`：沒有另一份；或另一份是墓碑；或這一份是世代、舊兩檔是它遷移當下的來源；或會話目錄裡是別的 id 的世代。
- * - `'superseded'`：這一份是遷移當下的來源，讀方讀新世代，這一項不列。
- * - 目錄項名字：並存。回 `readdir` 交出來的那個名字（舊兩檔是 `<base>.header.json`，單檔佈局是會話目錄名），對得上列表裡的
+ * @returns 沒有，或那一份是墓碑：`undefined`。是舊兩檔的 header：並存，回 `readdir` 交出來的那個名字（`<base>.header.json`），對得上列表裡的
  *   `dirent.name`。
  */
 async function otherLayoutEntry(
   directory: string,
-  entry: SessionEntry,
+  id: string,
   fs: StableReadFileSystem,
-): Promise<string | 'superseded' | undefined> {
-  const { id } = entry.header;
-  if (entry.layout === 'generation') {
-    const legacy = twoFileSite(directory, safeBaseName(id));
-    const text = await orIfAbsent(
-      async () => (await fs.readFile(legacy.headerPath)).toString('utf8'),
-      isMissing,
-      undefined,
-    );
-    if (text === undefined) return undefined;
-    let tombstone: { readonly id: string } | undefined;
-    try {
-      tombstone = tombstoneOf(text);
-    } catch (error: unknown) {
-      if (!(error instanceof SessionCorruptionError)) throw error;
-    }
-    if (tombstone !== undefined) return undefined;
-    if (await migrationMatches(legacy.logPath, entry.migratedFrom)) return undefined;
-    return basename(legacy.headerPath);
+): Promise<string | undefined> {
+  const headerPath = legacyTwoFilePathsIn(directory, id).header;
+  const text = await orIfAbsent(
+    async () => (await fs.readFile(headerPath)).toString('utf8'),
+    isMissing,
+    undefined,
+  );
+  if (text === undefined) return undefined;
+  let tombstone: { readonly id: string } | undefined;
+  try {
+    tombstone = tombstoneOf(text);
+  } catch (error: unknown) {
+    if (!(error instanceof SessionCorruptionError)) throw error;
   }
-  const name = sessionDirectoryName(id);
-  const generation = await ownGeneration(join(directory, name), id);
-  if (generation === undefined) return undefined;
-  return (await migrationMatches(entry.logPath, generation.migratedFrom)) ? 'superseded' : name;
+  return tombstone === undefined ? basename(headerPath) : undefined;
 }
 
 /**
  * 拒讀診斷用的位置：日誌檔的絕對路徑，不碰檔案系統。
  */
-function locate(site: SessionSite): SessionLocation {
+function locate(site: GenerationSite): SessionLocation {
   return { kind: 'jsonl', path: resolve(site.logPath) };
 }
 
@@ -2300,17 +2119,17 @@ function validateStoredLog(
   assertStoredEventData(id, events);
 }
 
-/** `directory` 裡沒有這一份：兩種佈局都找過了。 */
+/** `directory` 裡沒有這一份。 */
 function notFoundIn(directory: string, id: string): SessionNotFoundError {
   return new SessionNotFoundError(
     id,
-    `${directory} 裡沒有會話 "${id}"（找不到舊兩檔的 header，也沒有讀得出 header 的世代檔）。`,
+    `${directory} 裡沒有會話 "${id}"（沒有讀得出 header 的世代檔）。`,
   );
 }
 
 /**
- * 唯讀打開 `directory` 裡的那一份。見 {@link SessionStore.open}：**不拿租約、不截尾巴、不動 header**。兩種佈局都認
- * （{@link locateSession}）；打開時挑定的那個世代就是這個把手讀的那一份，別的行程之後發佈的新世代，下一次打開才讀得到。
+ * 唯讀打開 `directory` 裡的那一份。見 {@link SessionStore.open}：**不拿租約、不截尾巴、不動 header**。
+ * 打開時挑定的那個世代（{@link locateSession}）就是這個把手讀的那一份，別的行程之後發佈的新世代，下一次打開才讀得到。
  */
 async function openStoredSessionForRead(
   directory: string,
@@ -2321,8 +2140,6 @@ async function openStoredSessionForRead(
   const site = await locateSession(directory, id, fs);
   if (site === undefined) throw notFoundIn(directory, id);
   const location = locate(site);
-  // 先記樣子再讀 header（同 list）：中間被換掉的話，存進快取的是舊 revision，之後比對不相等、多讀一次而已。
-  const headerRevision = await headerRevisionOf(site, fs);
   const entry = await readSite(site, { id, catalog, fs, location });
   if (entry === undefined) throw notFoundIn(directory, id);
   const { header, storedFormatVersion, logPath, bodyOffset } = entry;
@@ -2336,14 +2153,12 @@ async function openStoredSessionForRead(
       }
       // 讀之前先佔額度，解析完就還：放不下的連 `readFile` 都不做。量的是實際要讀的那個檔（單檔佈局含 header 行）。
       const reservation = await logBudget.reserveForRead(id, await logBytesOf(logPath, fs));
-      const { bytes, identity } = await readBodySnapshot(
-        logPath,
-        fs,
-        site.layout === 'generation' ? generationVanished(id) : undefined,
-      ).catch((error: unknown) => {
-        reservation.release();
-        throw error;
-      });
+      const { bytes, identity } = await readBodySnapshot(logPath, fs, generationVanished(id)).catch(
+        (error: unknown) => {
+          reservation.release();
+          throw error;
+        },
+      );
       const body = bytes.subarray(bodyOffset);
       try {
         // 開了 salvage 的先走 strict、失敗才撿回：salvage 的語意（已登記的偏離）維持今天的樣子，不被 recoverable 搶先丟掉。
@@ -2351,13 +2166,13 @@ async function openStoredSessionForRead(
           version: storedFormatVersion,
           recovery: options.salvage === true ? 'strict' : 'recoverable',
           location,
-          firstLine: bodyFirstLine(site.layout),
+          firstLine: BODY_FIRST_LINE,
         });
         if (options.salvage === true) return events;
         validateStoredLog(id, header, events);
         const frozen = shareStoredEvents(events);
         coldLogs.set(id, {
-          revision: composeRevision(site, headerRevision, identity),
+          revision: composeRevision(site, identity),
           header,
           storedFormatVersion,
           events: frozen,
@@ -2379,16 +2194,13 @@ async function openStoredSessionForRead(
 }
 
 /**
- * 續接 `directory` 裡的那一份。見 {@link SessionStore.resume}。兩種佈局都認（{@link locateSession}）。
+ * 續接 `directory` 裡的那一份。見 {@link SessionStore.resume}（{@link locateSession}）。
  *
- * **只有 header、沒有日誌不是壞檔**：v0.5.19 以前的版本先發佈 header 再開日誌，兩步之間當掉就是這個樣子——一份一筆都還沒寫進去
- * 的會話。
- *
- * **寫打開時先遷移，再交把手**：舊兩檔、比這一版舊的世代，都先遷成這一版的世代檔
+ * **寫打開時先遷移，再交把手**：比這一版舊的世代，先遷成這一版的世代檔
  * （{@link migrateToCurrentGeneration}），把手往新世代追加。已經是這一版的世代往它追加，撕裂的尾巴從 header 行之後起算、截到
- * `bodyOffset + validBytes`。舊路徑不是墓碑的（遷移的來源、`missing`、`pending`）在交把手之前落定成墓碑（{@link settleTombstone}）。
+ * `bodyOffset + validBytes`。舊路徑還沒有墓碑的（`missing`）在交把手之前補上墓碑（{@link publishTombstone}）。
  *
- * **租約**：會話目錄裡的 `session.lock` 一定拿，握到把手關掉；要動舊路徑的另外先拿舊路徑的 `<base>.lock`（v0.5.19 以前的版本
+ * **租約**：會話目錄裡的 `session.lock` 一定拿，握到把手關掉；要補舊路徑墓碑的另外先拿舊路徑的 `<base>.lock`（v0.5.19 以前的版本
  * 寫舊兩檔時拿的那一把，擋住同時跑的舊版本），交把手之前就放。順序固定是舊的先、新的後。
  */
 async function resumeStoredSession(
@@ -2396,12 +2208,9 @@ async function resumeStoredSession(
   id: string,
   context: LeaseContext,
 ): Promise<ResumedStoredSession> {
-  // **先認得有這份，再拿租約**：打錯的 `--resume` 不該留下一個鎖檔。單檔佈局要讀得到 header 行才算有，同 readSite。
+  // **先認得有這份，再拿租約**：打錯的 `--resume` 不該留下一個鎖檔。要讀得到 header 行才算有，同 readSite。
   const found = await locateSession(directory, id, context.fs);
-  if (
-    found === undefined ||
-    (found.layout === 'generation' && (await headerLineOf(found.logPath)) === undefined)
-  ) {
+  if (found === undefined || (await headerLineOf(found.logPath)) === undefined) {
     throw notFoundIn(directory, id);
   }
   // 拿鎖之前看到的樣子不必動舊路徑、拿到之後卻要動（別的行程在中間改了它）：放掉，連舊路徑的鎖一起重來一次。
@@ -2413,9 +2222,9 @@ async function resumeStoredSession(
   }
 }
 
-/** 續接這一份要不要動舊路徑：遷移舊兩檔，或補墓碑。 */
-function touchesLegacyPath(site: SessionSite): boolean {
-  return site.layout === 'two-file' || site.legacy !== 'tombstone';
+/** 續接這一份要不要動舊路徑：補墓碑。 */
+function touchesLegacyPath(site: GenerationSite): boolean {
+  return site.legacy !== 'tombstone';
 }
 
 /**
@@ -2435,7 +2244,7 @@ async function resumeLocked(
   let legacyLease: SessionWriteLease | undefined;
   let sessionLease: SessionWriteLease | undefined;
   let reservation: SessionLogReservation | undefined;
-  /** 會話目錄是這一次建的（遷移的來源是舊兩檔）：沒發佈成就整個收回，不留半份目錄。 */
+  /** 會話目錄是這一次建的（找到會話之後、拿鎖之前目錄被刪了的競態）：沒發佈成就整個收回，不留半份目錄。 */
   let createdDirectory = false;
   let resumed: ResumedStoredSession | undefined;
   let failure: { readonly error: unknown } | undefined;
@@ -2498,7 +2307,7 @@ async function resumeLocked(
 async function resumeSite(
   directory: string,
   id: string,
-  site: SessionSite,
+  site: GenerationSite,
   context: LeaseContext,
   lease: SessionWriteLease | undefined,
   held: (reservation: SessionLogReservation) => void,
@@ -2513,11 +2322,12 @@ async function resumeSite(
     await logBytesOf(site.logPath, fs),
   );
   held(reservation);
-  if (site.layout === 'two-file' || site.version < SESSION_LOG_FORMAT_VERSION) {
+  if (site.version < SESSION_LOG_FORMAT_VERSION) {
     const migrated = await migrateToCurrentGeneration(directory, id, site, context, location);
-    // 從舊兩檔遷的：舊 header 換成墓碑。從舊世代遷的：舊路徑照它原本的樣子落定。
-    const legacy = site.layout === 'two-file' ? 'pending' : (site.legacy ?? 'tombstone');
-    if (legacy !== 'tombstone') await settleTombstone(directory, migrated.header, legacy);
+    // 舊路徑照它原本的樣子落定。
+    if ((site.legacy ?? 'tombstone') === 'missing') {
+      await publishTombstone(directory, migrated.header);
+    }
     return {
       header: migrated.header,
       storedFormatVersion: migrated.storedFormatVersion,
@@ -2545,7 +2355,7 @@ async function resumeSite(
       version: storedFormatVersion,
       recovery: 'recoverable',
       location,
-      firstLine: bodyFirstLine(entry.layout),
+      firstLine: BODY_FIRST_LINE,
     });
     validateStoredLog(id, header, events);
     read = {
@@ -2558,9 +2368,7 @@ async function resumeSite(
     };
   }
   const { header, storedFormatVersion, events, bodyOffset, validBytes } = read;
-  if (site.legacy !== undefined && site.legacy !== 'tombstone') {
-    await settleTombstone(directory, header, site.legacy);
-  }
+  if (site.legacy === 'missing') await publishTombstone(directory, header);
   const droppedBytes = read.bodyBytes - validBytes;
   return {
     header,
@@ -2590,16 +2398,15 @@ interface MigratedSession {
 }
 
 /**
- * 把一份舊的會話（舊兩檔，或比這一版舊的世代）遷成這一版的世代檔。
- * 呼叫方握著 `session.lock`，來源是舊兩檔的還握著 `<base>.lock`。
+ * 把一份比這一版舊的世代遷成這一版的世代檔。呼叫方握著 `session.lock`。
  *
  * 1. 穩定讀來源、照 `recoverable` 解析並驗證；撕裂的尾巴不帶過去（講一行）。
- * 2. 暫存檔：header 行（來源是舊兩檔的記 `migratedFrom`）加上**原樣複製**的已接受前綴，fsync。
+ * 2. 暫存檔：這一版的 header 行加上**原樣複製**的已接受前綴，fsync。
  * 3. 驗暫存檔：讀回來，位元組數與前綴的 SHA-256 要對得上，header 行讀得懂，本文照這一版 `strict` 解析、事件數相同、驗證過。
  *    交出去的就是這一份事件：第一次解析的那份在寫暫存檔之前就放掉。
- * 4. 來源沒變（{@link siteRevision}，舊兩檔比 header 與日誌兩個檔），才 `link` 排他發佈、fsync 會話目錄。
+ * 4. 來源沒變（{@link siteRevision}），才 `link` 排他發佈、fsync 會話目錄。
  *
- * **失敗時來源不動**，暫存檔刪掉。發佈之後舊路徑換墓碑是呼叫方的事（{@link settleTombstone}）。
+ * **失敗時來源不動**，暫存檔刪掉。發佈之後補舊路徑的墓碑是呼叫方的事（{@link publishTombstone}）。
  *
  * @throws {@link SessionAlreadyExistsError} 這一版的世代檔已經在（`link` 撞上 `EEXIST`）。
  * @throws {@link SessionCorruptionError} 來源讀不懂，或暫存檔驗不過。
@@ -2608,7 +2415,7 @@ interface MigratedSession {
 async function migrateToCurrentGeneration(
   directory: string,
   id: string,
-  site: SessionSite,
+  site: GenerationSite,
   context: LeaseContext,
   location: SessionLocation,
 ): Promise<MigratedSession> {
@@ -2620,11 +2427,7 @@ async function migrateToCurrentGeneration(
   if (entry === undefined) throw notFoundIn(directory, id);
   const { header, storedFormatVersion } = entry;
   let source: AcceptedPrefix | undefined = await acceptedPrefixOf(id, entry, location);
-  const migratedFrom =
-    site.layout === 'two-file'
-      ? { bytes: source.bytes, acceptedBytes: source.prefix.byteLength, sha256: source.sha256 }
-      : undefined;
-  const headerLine = encodeHeaderLine(header, migratedFrom);
+  const headerLine = encodeHeaderLine(header);
   const temp = await writeSyncedTemp(logPath, [headerLine, source.prefix], context.openLog);
   const expected = {
     acceptedBytes: source.prefix.byteLength,
@@ -2668,7 +2471,7 @@ async function migrateToCurrentGeneration(
 
 /** {@link acceptedPrefixOf} 交出來的東西。 */
 interface AcceptedPrefix {
-  /** 本文整個的位元組數（舊兩檔就是整個日誌檔）。 */
+  /** 本文整個的位元組數。 */
   readonly bytes: number;
   /** 已接受的前綴，原樣的位元組（本文的一段 view）。 */
   readonly prefix: Buffer;
@@ -2692,7 +2495,7 @@ async function acceptedPrefixOf(
     version: entry.storedFormatVersion,
     recovery: 'recoverable',
     location,
-    firstLine: bodyFirstLine(entry.layout),
+    firstLine: BODY_FIRST_LINE,
   });
   validateStoredLog(id, entry.header, events);
   const prefix = body.subarray(0, validBytes);
@@ -2742,7 +2545,7 @@ async function verifyMigratedTemp(
     version: SESSION_LOG_FORMAT_VERSION,
     recovery: 'strict',
     location,
-    firstLine: bodyFirstLine('generation'),
+    firstLine: BODY_FIRST_LINE,
   });
   if (events.length !== expected.events) {
     throw mismatch(`解析出 ${events.length} 顆事件，來源是 ${expected.events} 顆`);
@@ -2851,11 +2654,11 @@ function materializeCreateHeader(header: StoredSessionHeader): StoredSessionHead
 }
 
 /**
- * 磁碟上這個 id 已經在了沒有，兩種佈局都看。**同步**：`SessionStore.create` 是同步介面，它的呼叫方
+ * 磁碟上這個 id 已經在了沒有，舊路徑與會話目錄都看。**同步**：`SessionStore.create` 是同步介面，它的呼叫方
  * （`sessions.observe` 的回呼）也是同步的。
  *
- * - 舊兩檔看 header 與日誌兩個檔，任一個在都算建過（例如 header 被外部刪掉、只剩日誌）。不在才放行，其餘的錯原樣拋。
- * - 單檔佈局看會話目錄裡有沒有正規的世代檔。目錄不在、路徑太長、同名的是個檔都算不在（{@link isAbsentPath}），其餘的錯
+ * - 舊路徑看 header（墓碑或舊兩檔）與日誌兩個檔，任一個在都算建過（例如 header 被外部刪掉、只剩日誌）。不在才放行，其餘的錯原樣拋。
+ * - 會話目錄看裡面有沒有正規的世代檔。目錄不在、路徑太長、同名的是個檔都算不在（{@link isAbsentPath}），其餘的錯
  *   原樣拋。
  */
 function existsOnDisk(directory: string, id: string): boolean {
