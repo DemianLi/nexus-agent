@@ -4,16 +4,15 @@
  * 形狀照 `contained-backend.test.ts` 裡「基座的 virtualMode 是純字串比對」那一組——**刻意
  * 斷言一個基座現況**，而不是斷言我們自己的行為。它紅了不是壞消息，是該回頭看設計的時刻。
  *
- * 為什麼值得一條測試：QuickJS 不能做成 `SandboxBackendProtocolV2` 的 backend——
+ * 為什麼值得一條測試：不能把會執行程式的東西做成 `SandboxBackendProtocolV2` 的 backend——
  * `createFilesystemMiddleware` 在
  *
  *   `permissions` 非空 ＋ `execute` 工具開著 ＋ backend 通過 `isSandboxBackend()`
  *
  * 三件事同時成立時**直接拋錯**，除非所有規則路徑都收斂在 `CompositeBackend` 的 route
  * 前綴下。也就是說那個形狀會讓 `permissions.test.ts` 現有的驗收在**組裝期**就炸掉。
- * 所以 QuickJS 走的是 custom tool（`@nexus/plugin-quickjs` 的 `run_javascript`），基座
- * 明文「custom tools from the agent or other middleware are left untouched」，完全不經過
- * 這條路。
+ * 所以會執行程式的東西要走 custom tool：基座明文「custom tools from the agent or other
+ * middleware are left untouched」，完全不經過這條路。
  */
 
 import { mkdtemp } from 'node:fs/promises';

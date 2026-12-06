@@ -13,7 +13,7 @@
  * ## 為什麼自己一包
  *
  * 5 個 `@opentelemetry/*` 是這個 repo 第一次吃這種規模的執行期相依樹。照
- * `@nexus/plugin-quickjs` 與 `@nexus/plugin-mcp` 的先例：**重的相依歸 plugin 自己，
+ * `@nexus/plugin-mcp` 的先例：**重的相依歸 plugin 自己，
  * `@nexus/core` 保持輕**。
  *
  * ## 偏離（docs/plugin-contract.md〈偏離〉 的偏離規則；編號不重排）

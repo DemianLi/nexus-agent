@@ -39,7 +39,6 @@ describe('classifyTool', () => {
         'task',
         'echo',
         'ask_user_question',
-        'run_javascript',
         'request_sandbox_escalation',
         'subagent',
         'list_subagent_models',
@@ -61,7 +60,6 @@ describe('classifyTool', () => {
     ['write_file', 'write'],
     ['edit_file', 'edit'],
     ['execute', 'bash'],
-    ['run_javascript', 'code'],
     ['delete', 'others'],
     ['copy_file', 'others'],
     ['task', 'others'],
@@ -149,11 +147,7 @@ describe('摘要與展開內容', () => {
     });
   });
 
-  it('執行程式展開是那段程式、執行指令是那行指令，其他是排好的 JSON', () => {
-    expect(toolInputBody('run_javascript', '{"code":"1 + 1"}')).toEqual({
-      text: '1 + 1',
-      lang: 'js',
-    });
+  it('執行指令展開是那行指令，其他是排好的 JSON', () => {
     expect(toolInputBody('execute', '{"command":"ls -la"}')).toEqual({
       text: 'ls -la',
       lang: 'bash',

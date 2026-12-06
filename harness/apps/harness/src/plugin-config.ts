@@ -349,12 +349,34 @@ export const REMOVED_ENTRY_IDS: ReadonlyMap<string, string> = new Map([
     '`plan-mode-model-call` 這一列已移除，它做的事併進了 `plan-mode` 與 core（#2358），' +
       '見 docs/upgrade-guide/v0.6.1/plan-mode-model-call/guide.md。',
   ],
+  [
+    'quickjs',
+    '`quickjs` 這一列已移除，`run_javascript` 工具不再提供（#3736），' +
+      '見 docs/upgrade-guide/v0.6.3/quickjs-plugin-removed/guide.md。',
+  ],
   ...REMOVED_INVARIANT_IDS.map((id): [string, string] => [
     id,
     `\`${id}\` 這一列已移除，執行期不再做不變量檢查（#3537），` +
       '見 docs/upgrade-guide/v0.6.3/invariant-companions-removed/guide.md。',
   ]),
 ]);
+
+/**
+ * 整個套件拿掉的模組名：載入器載不進來時，那一列掉了的訊息接上這一句，指到升級指南。
+ * 列 id 是使用者自己取的，所以認模組名。
+ */
+const REMOVED_MODULES: ReadonlyMap<string, string> = new Map([
+  [
+    '@nexus/plugin-quickjs',
+    '`@nexus/plugin-quickjs` 已移除，`run_javascript` 工具不再提供（#3736），' +
+      '見 docs/upgrade-guide/v0.6.3/quickjs-plugin-removed/guide.md。',
+  ],
+]);
+
+function withRemovedModuleNote(module: string, message: string): string {
+  const note = REMOVED_MODULES.get(module);
+  return note === undefined ? message : `${message}（${note}）`;
+}
 
 /**
  * 把 patch 疊到條目清單上。
@@ -1633,7 +1655,7 @@ async function loadPluginConfigOnce(
         id: row.id ?? row.name,
         module: row.name,
         stage: 'module',
-        message: error.message,
+        message: withRemovedModuleNote(row.name, error.message),
       });
     }
   }

@@ -136,11 +136,6 @@ export const PACKAGE_MANIFEST: Readonly<Record<string, PackageExpectation>> = {
   },
   'nexus-plugin-plan-mode': { kind: 'shipped', reason: '`exit_plan_mode`。' },
   'nexus-plugin-present': { kind: 'shipped', reason: '`present`。' },
-  'nexus-plugin-quickjs': {
-    kind: 'standalone',
-    reason: '`run_javascript`；不在出廠清單（選配），用預設設定單獨載入。',
-    config: {},
-  },
   'nexus-plugin-sandbox-policy': {
     kind: 'assembly',
     reason: '`request_sandbox_escalation` 由 `createCliAgent` 在給了 `--workspace` 時掛上。',
