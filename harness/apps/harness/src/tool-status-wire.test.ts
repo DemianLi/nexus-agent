@@ -29,7 +29,7 @@ import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
-import { until } from './fixtures.js';
+import { until, isRootDone } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
@@ -46,13 +46,6 @@ const WEB_ABORTED_BEFORE_DISPATCH_CODE = 'ABORTED_BEFORE_DISPATCH';
 type ToolEntry = Extract<ConversationState['entries'][number], { kind: 'tool' }>;
 
 const poll = (p: () => boolean, ms = 5000) => until(p, ms);
-
-/** root 那顆收尾的 `lifecycle`：這一輪的 frame 都已經進了下行。 */
-const isRootDone = (frame: Event): boolean =>
-  frame.method === 'lifecycle' &&
-  frame.params.namespace.length === 0 &&
-  (frame.params.data as { graph_name?: unknown }).graph_name === 'root' &&
-  ['completed', 'failed'].includes(String((frame.params.data as { event?: unknown }).event));
 
 /** 一條下行上，某一顆呼叫收到幾顆 `tool-finished`：1 是判定先到、2 是補發了更正。 */
 function finishesOf(frames: readonly Event[], callId: string): number {

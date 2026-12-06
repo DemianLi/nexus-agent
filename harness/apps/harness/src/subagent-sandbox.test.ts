@@ -50,6 +50,7 @@ import {
   withScriptedModel,
   withoutTimeContext,
   until,
+  isRootDone,
 } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedToolCall, ScriptedTurn } from './scripted-model.js';
@@ -143,12 +144,6 @@ function rootToolTexts(result: { messages: unknown }): string[] {
     .filter((message) => message.getType() === 'tool')
     .map((message) => message.text);
 }
-
-const isRootDone = (frame: Event): boolean =>
-  frame.method === 'lifecycle' &&
-  frame.params.namespace.length === 0 &&
-  (frame.params.data as { graph_name?: unknown }).graph_name === 'root' &&
-  ['completed', 'failed'].includes(String((frame.params.data as { event?: unknown }).event));
 
 async function exists(path: string): Promise<boolean> {
   try {

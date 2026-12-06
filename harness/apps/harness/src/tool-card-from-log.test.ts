@@ -32,7 +32,7 @@ import { z } from 'zod';
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { historyFrames } from './conversation-history.js';
-import { until } from './fixtures.js';
+import { until, isRootDone } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
@@ -43,12 +43,6 @@ import { fakePumpAgent } from './fake-agent.fixture.js';
 type ToolEntry = Extract<ConversationState['entries'][number], { kind: 'tool' }>;
 
 const poll = (p: () => boolean, ms = 5000) => until(p, ms);
-
-const isRootDone = (frame: Event): boolean =>
-  frame.method === 'lifecycle' &&
-  frame.params.namespace.length === 0 &&
-  (frame.params.data as { graph_name?: unknown }).graph_name === 'root' &&
-  ['completed', 'failed'].includes(String((frame.params.data as { event?: unknown }).event));
 
 const isStoppedFrame = (frame: Event): boolean =>
   frame.method === 'lifecycle' &&

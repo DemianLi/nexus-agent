@@ -24,7 +24,7 @@ import { createHookStepMiddleware } from '@nexus/core';
 import type { HistorySource, PluginEntry } from '@nexus/core';
 import type { Event } from '@nexus/wire';
 import { describe, expect, it } from 'vitest';
-import { until } from './fixtures.js';
+import { until, isRootDone } from './fixtures.js';
 import { isSummaryCallPrompt } from './summary-call.fixture.js';
 import { z } from 'zod';
 
@@ -83,12 +83,6 @@ const STATE_ONLY: PluginEntry = {
     },
   },
 };
-
-const isRootDone = (frame: Event): boolean =>
-  frame.method === 'lifecycle' &&
-  frame.params.namespace.length === 0 &&
-  (frame.params.data as { graph_name?: unknown }).graph_name === 'root' &&
-  ['completed', 'failed'].includes(String((frame.params.data as { event?: unknown }).event));
 
 /** 比型別、內容、tool_calls、tool_call_id；id、時間戳與其他 kwargs 不比。 */
 function project(message: BaseMessage): unknown {

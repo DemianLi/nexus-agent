@@ -17,7 +17,7 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
-import { until } from './fixtures.js';
+import { until, isRootDone } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
@@ -105,12 +105,6 @@ async function open(turns: readonly ScriptedTurn[]) {
     },
   };
 }
-
-const isRootDone = (frame: Event): boolean =>
-  frame.method === 'lifecycle' &&
-  frame.params.namespace.length === 0 &&
-  (frame.params.data as { graph_name?: unknown }).graph_name === 'root' &&
-  ['completed', 'failed'].includes(String((frame.params.data as { event?: unknown }).event));
 
 describe('前景子代理要核准：卡片送到使用者面前，標明是哪個子代理', () => {
   it('下行只收到一顆 `input.requested`，帶子代理的 namespace（root 層那次露面被吞掉）；待答也記著它', async () => {

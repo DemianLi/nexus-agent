@@ -24,7 +24,7 @@ import { z } from 'zod';
 import { createNexusAgent } from './agent-factory.js';
 import { historyFrames } from './conversation-history.js';
 import { listenHttp, sseChunk } from './fake-openai.testkit.js';
-import { until } from './fixtures.js';
+import { until, isRootDone } from './fixtures.js';
 import { DEFAULT_TOOL_TEXT_MAX_BYTES } from './settings/tool-text.js';
 import { ThreadPump } from './thread-pump.js';
 
@@ -89,12 +89,6 @@ const NOOP: PluginEntry = {
     },
   },
 };
-
-const isRootDone = (frame: Event): boolean =>
-  frame.method === 'lifecycle' &&
-  frame.params.namespace.length === 0 &&
-  (frame.params.data as { graph_name?: unknown }).graph_name === 'root' &&
-  ['completed', 'failed'].includes(String((frame.params.data as { event?: unknown }).event));
 
 /** 畫面上看得到的那幾格。entry 的 key 兩條路本來就不同（`run_id` 對 `history-<seq>`），不比。 */
 function aiView(frames: readonly Event[]) {
