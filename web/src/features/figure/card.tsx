@@ -1,7 +1,7 @@
 /**
  * 回答裡的一張圖（#3302）：畫圖工具的結果直接顯示在那則回答的位置，不必打開預覽面板。
  *
- * - 圖當圖片顯示（`<img>`，見 `figure-view.ts`）：窄螢幕縮到容器寬度，點一下用對話框看原尺寸。
+ * - 圖當圖片顯示（`<img>`，見 `figure-view.ts`）：圖片寬度一律等於卡片內容區的寬度（窄的圖放大、寬的圖縮小，SVG 不失真），點一下用對話框看原尺寸。
  * - 右上角選單：複製為圖片、下載 SVG、PNG、JPG。選單鈕的名稱帶圖的標題。
  * - 不能顯示的圖（太大、內容不在白名單）畫成一句話講原因，不留空白。
  * - 內網的 `http://主機:埠` 不是安全來源，瀏覽器不給寫剪貼簿的圖片：講清楚並指到下載，不假裝成功。
@@ -117,7 +117,7 @@ export function FigureCard({ figure }: { figure: ToolFigure }) {
         <>
           <button
             type="button"
-            className="block max-w-full cursor-zoom-in overflow-hidden rounded-row text-start"
+            className="block w-full cursor-zoom-in overflow-hidden rounded-row text-start"
             aria-label={`看原圖：${figure.title}`}
             onClick={() => setZoomed(true)}
           >
@@ -126,8 +126,7 @@ export function FigureCard({ figure }: { figure: ToolFigure }) {
               alt={figure.title}
               width={display.width}
               height={display.height}
-              className="block h-auto max-w-full"
-              style={{ maxWidth: `min(100%, ${display.width}px)` }}
+              className="block h-auto w-full"
               data-testid="figure-image"
             />
           </button>

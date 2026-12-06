@@ -349,6 +349,14 @@ describe('Vue 頁面裡的 <nexus-chat>', () => {
     expect(await figures.nth(1).getAttribute('aria-label')).toBe('圖：申請流程');
     const image = figures.nth(0).getByTestId('figure-image');
     expect(await image.evaluate((node: HTMLImageElement) => node.naturalWidth)).toBeGreaterThan(0);
+    for (const index of [0, 1]) {
+      const [card, img] = await Promise.all([
+        figures.nth(index).boundingBox(),
+        figures.nth(index).getByTestId('figure-image').boundingBox(),
+      ]);
+      expect(Math.abs(img!.width - (card!.width - 24))).toBeLessThanOrEqual(1);
+    }
+    await shot(page, 'figure-embed-inline');
     await figures.nth(0).getByRole('button', { name: '「月趨勢」的選項' }).click();
     const [download] = await Promise.all([
       page.waitForEvent('download'),

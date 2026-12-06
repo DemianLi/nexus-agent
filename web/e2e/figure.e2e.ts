@@ -72,6 +72,7 @@ async function open(): Promise<Page> {
 describe('回答裡的圖', () => {
   test('兩張圖依序出現、是圖片、沒有 present，重整後還在', async () => {
     const page = await open();
+    await page.setViewportSize({ width: 1600, height: 900 });
     const figures = page.getByTestId('figure');
     await expect.poll(() => figures.count(), { timeout: 30_000 }).toBe(2);
     expect(await figures.nth(0).getAttribute('aria-label')).toBe('圖：月趨勢');
@@ -82,6 +83,13 @@ describe('回答裡的圖', () => {
       expect(await image.evaluate((node: HTMLImageElement) => node.naturalWidth)).toBeGreaterThan(
         0,
       );
+    }
+    for (const index of [0, 1]) {
+      const [card, image] = await Promise.all([
+        figures.nth(index).boundingBox(),
+        figures.nth(index).getByTestId('figure-image').boundingBox(),
+      ]);
+      expect(Math.abs(image!.width - (card!.width - 24))).toBeLessThanOrEqual(1);
     }
     expect(await page.locator('svg[role="img"][aria-label="月趨勢"]').count()).toBe(0);
     expect(await page.getByText('present', { exact: true }).count()).toBe(0);
