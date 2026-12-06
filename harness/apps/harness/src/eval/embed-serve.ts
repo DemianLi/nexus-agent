@@ -30,12 +30,13 @@ import { stringify } from 'yaml';
 
 import { exchangeServeToken, fetchWithCookie } from '../fixtures.js';
 import { shippedLiveModelConfig } from '../log-derived-history.fixture.js';
+import { repositoryRoot } from '../repository-root.js';
 import { startCountingProxy } from '../smoke/counting-proxy.js';
 import type { CountingProxy } from '../smoke/counting-proxy.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const HARNESS = join(HERE, '..', '..');
-const ROOT = join(HARNESS, '..', '..');
+const ROOT = repositoryRoot();
 
 /** 量測的命令列參數。`timeoutMs` 是每一題的期限。 */
 export interface EmbedEvalOptions {
