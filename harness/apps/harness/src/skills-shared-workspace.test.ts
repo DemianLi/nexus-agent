@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import type { WireClient } from '@nexus/wire';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { foldTurn, serveClient } from './fixtures.js';
+import { foldTurn, serveClient, useCleanup } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { scriptedPatchText } from './scripted-serve.js';
@@ -29,6 +29,7 @@ const { tempDir } = useTempDirs();
 afterEach(() => {
   vi.restoreAllMocks();
 });
+const { track } = useCleanup();
 
 function scratch(prefix: string): string {
   const dir = tempDir(prefix);
@@ -155,15 +156,11 @@ describe('新 thread 讀 --workspace/skills/（經 /shared）', () => {
   }, 90000);
 
   it('skill.list：一句話都還沒說就列得到 [deploy, normal]，路徑在 /shared/skills/ 底下', async () => {
-    const serving = await serveOn(deployerWorkspace(), [{ content: '好。' }]);
-    try {
-      expect(await skillNames(serving.client, 't-list')).toEqual([
-        ['deploy', '/shared/skills/deploy/SKILL.md', '部署方的 deploy。'],
-        ['normal', '/shared/skills/normal/SKILL.md', '部署方的 normal。'],
-      ]);
-    } finally {
-      await serving.close();
-    }
+    const serving = track(await serveOn(deployerWorkspace(), [{ content: '好。' }]));
+    expect(await skillNames(serving.client, 't-list')).toEqual([
+      ['deploy', '/shared/skills/deploy/SKILL.md', '部署方的 deploy。'],
+      ['normal', '/shared/skills/normal/SKILL.md', '部署方的 normal。'],
+    ]);
   }, 90000);
 });
 

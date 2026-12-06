@@ -13,6 +13,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { resumeClosingInterruptedTurn, SESSION_LOG_FORMAT_VERSION, SessionLog } from '@nexus/core';
 import type { SessionEvent } from '@nexus/core';
 
+import { useCleanup } from './fixtures.js';
 import {
   legacyTwoFilePathsIn,
   openJsonlSessionStore,
@@ -25,6 +26,7 @@ const ID = 'shared-seed';
 let dir: string;
 
 const { tempDir } = useTempDirs();
+const { defer } = useCleanup();
 beforeEach(() => {
   dir = tempDir('nexus-shared-seed-');
 });
@@ -60,11 +62,8 @@ describe('續接交出的事件當 seed', () => {
   it('新讀', async () => {
     await plant(CLOSED_TURN);
     const resumed = await store().resume(ID);
-    try {
-      expectAdoptedAsIs(resumed.events);
-    } finally {
-      await resumed.stored.close();
-    }
+    defer(() => resumed.stored.close());
+    expectAdoptedAsIs(resumed.events);
   });
 
   it('冷讀快取命中', async () => {
@@ -72,12 +71,9 @@ describe('續接交出的事件當 seed', () => {
     const sessions = store();
     const read = await (await sessions.open(ID, 'read')).read();
     const resumed = await sessions.resume(ID);
-    try {
-      expect(resumed.events).toBe(read);
-      expectAdoptedAsIs(resumed.events);
-    } finally {
-      await resumed.stored.close();
-    }
+    defer(() => resumed.stored.close());
+    expect(resumed.events).toBe(read);
+    expectAdoptedAsIs(resumed.events);
   });
 
   it('舊兩檔遷移', async () => {
@@ -88,21 +84,15 @@ describe('續接交出的事件當 seed', () => {
     );
     await writeFile(paths.log, CLOSED_TURN);
     const resumed = await store().resume(ID);
-    try {
-      expectAdoptedAsIs(resumed.events);
-    } finally {
-      await resumed.stored.close();
-    }
+    defer(() => resumed.stored.close());
+    expectAdoptedAsIs(resumed.events);
   });
 
   it('補了收尾的', async () => {
     await plant(OPEN_TURN);
     const resumed = await resumeClosingInterruptedTurn(store(), ID);
-    try {
-      expect(resumed.events.at(-1)?.type).toBe('turn/end');
-      expectAdoptedAsIs(resumed.events);
-    } finally {
-      await resumed.stored.close();
-    }
+    defer(() => resumed.stored.close());
+    expect(resumed.events.at(-1)?.type).toBe('turn/end');
+    expectAdoptedAsIs(resumed.events);
   });
 });

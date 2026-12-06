@@ -20,13 +20,14 @@ import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
-import { until } from './fixtures.js';
+import { until, useCleanup } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedToolCall, ScriptedTurn } from './scripted-model.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
 let dir: string;
 const { tempDir } = useTempDirs();
+const { track } = useCleanup();
 beforeEach(() => {
   dir = tempDir('nexus-tool-filter-');
 });
@@ -116,116 +117,104 @@ const delegateBackground = call('subagent', {
 
 describe('前景（task）', () => {
   it('deny write_file：子代理的請求沒有它；手寫呼叫拿到錯誤結果、磁碟沒有檔；root 的請求照舊有它', async () => {
-    const run = await assemble({
-      rootTurns: [delegateForeground, { content: '根收尾' }],
-      workerTurns: [WRITE, { content: '子代理收尾' }],
-      filter: { deny: ['write_file', 'listen'] },
-      background: false,
-    });
-    try {
-      await run.say();
-      expect(run.workerModel.boundToolNames).toContain('read_file');
-      expect(run.workerModel.boundToolNames).toContain('look');
-      expect(run.workerModel.boundToolNames).not.toContain('write_file');
-      expect(run.workerModel.boundToolNames).not.toContain('listen');
-      expect(run.rootModel.boundToolNames).toContain('write_file');
-      expect(run.rootModel.boundToolNames).toContain('listen');
-      // 子代理第二輪看到的那則工具結果就是遮罩的拒絕句，檔沒寫出去。
-      expect(JSON.stringify(run.workerModel.prompts.at(-1))).toContain('被設定遮掉了');
-      expect(await exists(join(dir, 'leak.txt'))).toBe(false);
-    } finally {
-      await run.close();
-    }
+    const run = track(
+      await assemble({
+        rootTurns: [delegateForeground, { content: '根收尾' }],
+        workerTurns: [WRITE, { content: '子代理收尾' }],
+        filter: { deny: ['write_file', 'listen'] },
+        background: false,
+      }),
+    );
+    await run.say();
+    expect(run.workerModel.boundToolNames).toContain('read_file');
+    expect(run.workerModel.boundToolNames).toContain('look');
+    expect(run.workerModel.boundToolNames).not.toContain('write_file');
+    expect(run.workerModel.boundToolNames).not.toContain('listen');
+    expect(run.rootModel.boundToolNames).toContain('write_file');
+    expect(run.rootModel.boundToolNames).toContain('listen');
+    // 子代理第二輪看到的那則工具結果就是遮罩的拒絕句，檔沒寫出去。
+    expect(JSON.stringify(run.workerModel.prompts.at(-1))).toContain('被設定遮掉了');
+    expect(await exists(join(dir, 'leak.txt'))).toBe(false);
   });
 
   it('allow：基座工具只剩列到的，registry 工具也只剩列到的', async () => {
-    const run = await assemble({
-      rootTurns: [delegateForeground, { content: '根收尾' }],
-      workerTurns: [{ content: '子代理收尾' }],
-      filter: { allow: ['read_file', 'look'] },
-      background: false,
-    });
-    try {
-      await run.say();
-      const bound = run.workerModel.boundToolNames.slice();
-      expect([...bound].sort()).toEqual(['look', 'read_file']);
-    } finally {
-      await run.close();
-    }
+    const run = track(
+      await assemble({
+        rootTurns: [delegateForeground, { content: '根收尾' }],
+        workerTurns: [{ content: '子代理收尾' }],
+        filter: { allow: ['read_file', 'look'] },
+        background: false,
+      }),
+    );
+    await run.say();
+    const bound = run.workerModel.boundToolNames.slice();
+    expect([...bound].sort()).toEqual(['look', 'read_file']);
   });
 
   it('對照組：沒設過濾，子代理看得到 write_file、也寫得出去', async () => {
-    const run = await assemble({
-      rootTurns: [delegateForeground, { content: '根收尾' }],
-      workerTurns: [WRITE, { content: '子代理收尾' }],
-      filter: undefined,
-      background: false,
-    });
-    try {
-      await run.say();
-      expect(run.workerModel.boundToolNames).toContain('write_file');
-      expect(await exists(join(dir, 'leak.txt'))).toBe(true);
-    } finally {
-      await run.close();
-    }
+    const run = track(
+      await assemble({
+        rootTurns: [delegateForeground, { content: '根收尾' }],
+        workerTurns: [WRITE, { content: '子代理收尾' }],
+        filter: undefined,
+        background: false,
+      }),
+    );
+    await run.say();
+    expect(run.workerModel.boundToolNames).toContain('write_file');
+    expect(await exists(join(dir, 'leak.txt'))).toBe(true);
   });
 });
 
 describe('root 不受遮罩、插件的 pre 監聽者兩邊都派發到', () => {
   it('root 手寫叫被遮的 write_file：照樣寫出去', async () => {
-    const run = await assemble({
-      rootTurns: [WRITE, { content: '根收尾' }],
-      workerTurns: [],
-      filter: { deny: ['write_file'] },
-      background: false,
-    });
-    try {
-      const result = await run.say();
-      expect(toolTexts(result.messages).join()).not.toContain('被設定遮掉了');
-      expect(await exists(join(dir, 'leak.txt'))).toBe(true);
-    } finally {
-      await run.close();
-    }
+    const run = track(
+      await assemble({
+        rootTurns: [WRITE, { content: '根收尾' }],
+        workerTurns: [],
+        filter: { deny: ['write_file'] },
+        background: false,
+      }),
+    );
+    const result = await run.say();
+    expect(toolTexts(result.messages).join()).not.toContain('被設定遮掉了');
+    expect(await exists(join(dir, 'leak.txt'))).toBe(true);
   });
 
   it('同一顆插件監聽者：root 與子代理的呼叫各收到一次；被遮的呼叫在它外側就擋下，它收不到', async () => {
     const preSeen: string[] = [];
-    const run = await assemble({
-      rootTurns: [call('look', {}), delegateForeground, { content: '根收尾' }],
-      workerTurns: [call('look', {}), WRITE, { content: '子代理收尾' }],
-      filter: { deny: ['write_file'] },
-      background: false,
-      preSeen,
-    });
-    try {
-      await run.say();
-      expect(preSeen).toEqual(['root:look', 'root:task', 'subagent:look']);
-      expect(await exists(join(dir, 'leak.txt'))).toBe(false);
-    } finally {
-      await run.close();
-    }
+    const run = track(
+      await assemble({
+        rootTurns: [call('look', {}), delegateForeground, { content: '根收尾' }],
+        workerTurns: [call('look', {}), WRITE, { content: '子代理收尾' }],
+        filter: { deny: ['write_file'] },
+        background: false,
+        preSeen,
+      }),
+    );
+    await run.say();
+    expect(preSeen).toEqual(['root:look', 'root:task', 'subagent:look']);
+    expect(await exists(join(dir, 'leak.txt'))).toBe(false);
   });
 });
 
 describe('背景（subagent）', () => {
   it('deny write_file：背景那一輪的請求沒有它、寫不出去；背景 host 吃的是 fold 後的規格', async () => {
-    const run = await assemble({
-      rootTurns: [delegateBackground, { content: '根收尾' }],
-      workerTurns: [WRITE, { content: '背景收尾' }],
-      filter: { deny: ['write_file'] },
-      background: true,
-    });
-    try {
-      const result = await run.say();
-      expect(toolTexts(result.messages)[0]).toMatch(/bg-[0-9a-f]{12}/);
-      await until(() => run.workerModel.prompts.length >= 2, 5000);
-      expect(run.workerModel.boundToolNames).not.toContain('write_file');
-      expect(JSON.stringify(run.workerModel.prompts.at(-1))).toContain('被設定遮掉了');
-      expect(await exists(join(dir, 'leak.txt'))).toBe(false);
-      expect(run.rootModel.boundToolNames).toContain('write_file');
-    } finally {
-      await run.close();
-    }
+    const run = track(
+      await assemble({
+        rootTurns: [delegateBackground, { content: '根收尾' }],
+        workerTurns: [WRITE, { content: '背景收尾' }],
+        filter: { deny: ['write_file'] },
+        background: true,
+      }),
+    );
+    const result = await run.say();
+    expect(toolTexts(result.messages)[0]).toMatch(/bg-[0-9a-f]{12}/);
+    await until(() => run.workerModel.prompts.length >= 2, 5000);
+    expect(run.workerModel.boundToolNames).not.toContain('write_file');
+    expect(JSON.stringify(run.workerModel.prompts.at(-1))).toContain('被設定遮掉了');
+    expect(await exists(join(dir, 'leak.txt'))).toBe(false);
+    expect(run.rootModel.boundToolNames).toContain('write_file');
   });
 });
 

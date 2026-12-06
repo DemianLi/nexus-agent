@@ -43,7 +43,9 @@ import { createLiveModel, LIVE_API_KEY_ENV } from './live-model.js';
 import { liveModelConfigSchema } from './settings/live-model.js';
 import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
-import { middlewareNames } from './fixtures.js';
+import { middlewareNames, useCleanup } from './fixtures.js';
+
+const { defer } = useCleanup();
 
 /** 一輪 prompt 裡的 system 訊息。 */
 function systemPrompt(messages: readonly BaseMessage[]): string {
@@ -141,70 +143,67 @@ describe('同名取代是唯一的縫', () => {
       plugins: [markerSummarization()],
     });
 
-    try {
-      const names = middlewareNames(agent);
-      expect(names.filter((name) => name === 'SummarizationMiddleware')).toHaveLength(1);
-      // 位置也沒動——原地取代，不是刪掉再追加到尾巴。尾巴上那五個是 fold 每次都掛的：
-      // 圍堵（[#159](https://github.com/DemianLi/nexus-agent/issues/159)）、核准閘門
-      // （[#111](https://github.com/DemianLi/nexus-agent/issues/111)）、「先讀後改」策略
-      // （[#154](https://github.com/DemianLi/nexus-agent/issues/154)）、重複呼叫的提醒器
-      // （[#147](https://github.com/DemianLi/nexus-agent/issues/147)）與用量記錄器
-      // （[#153](https://github.com/DemianLi/nexus-agent/issues/153)）。
-      // **它們跟摘要器的下場不同，而這條同時釘住那個差別**：名字不撞內建任何一個，
-      // 所以是 novel entry 被追加在基座那幾個之後、其餘 plugin middleware 之前；摘要器
-      // 的名字撞了，所以是原地取代回第三格。
-      //
-      // **這條順帶釘住圍堵射程的上限**：基座那四個排在它外面，所以它們自己拋的錯圍堵
-      // 接不到。那是 `createDeepAgent` 的組裝順序，不是 fold 決定得了的。
-      expect(names).toEqual([
-        'FilesystemMiddleware',
-        'subAgentMiddleware',
-        'SummarizationMiddleware',
-        'patchToolCallsMiddleware',
-        'nexusToolBarrier',
-        'nexusToolFailureContainment',
-        // 中止這一輪的外層那顆（#276）：緊貼圍堵，在起訖紀錄器外面。
-        'nexusTurnCancel',
-        // `tools/pre-execute` 的生產者（#1248）：緊貼核准閘門外側，被拒的呼叫不會先跳核准卡。
-        'nexusToolPreExecute',
-        'nexusApprovalGate',
-        'nexusRepeatToolReminder',
-        // 模型呼叫的起訖（#266）。它原本要排在摘要器外層，而摘要器原地取代回第三格——
-        // 這一條就是「表達不出來」的證據，見 `model-calls.ts` 的偏離那一節。
-        'nexusModelCallEvents',
-        // 空回覆算失敗（#1437）：起訖紀錄器內側、用量記錄器外側。
-        'nexusEmptyResponse',
-        'nexusModelUsage',
-        // 耐久檢查點（#599）：緊貼用量記錄器內側。
-        'nexusSessionCheckpoint',
-        // 核准政策句（#1986）：其餘 plugin 的內側；這份清單沒有其餘 plugin，所以緊接檢查點。
-        'nexusApprovalPolicyPrompt',
-        // `tools/post-execute` 的生產者（#1248）：在讀到哪等靠工具本體那幾顆的外側、plugin middleware 內側。
-        'nexusToolPostExecute',
-        // 讀檔結果最後補上讀到哪（#594）：有 backend 就有，在 `tools/execute` 外側。
-        'nexusReadContinuation',
-        // `grep` 參數說明的換法（#1605）。
-        'nexusSearchDescriptions',
-        // 解不開的工具參數（#281）：`wrapToolCall` 在核准與每個 plugin 的內側、改寫在每個
-        // `wrapModelCall` 的內側，所以排在 plugin middleware 之後、綁訊號那顆之前。
-        'nexusInvalidToolArgs',
-        // `tools/execute` 的生產者（#1248）：環繞工具本體，在解不開參數那顆內側；輸出 schema 校驗（#252）與 `task` 撞到輸出上限的替換是它內層的 core 監聽者。
-        'nexusToolExecute',
-        // 撞到輸出上限的模型那一半（#433）：貼在修補的內側，清掉被切斷的回覆裡的工具呼叫。
-        'nexusMaxTokens',
-        // 請求快照（#1020）：模型呼叫上的 callback，緊貼綁訊號那顆外面（兩顆併成同一層綁定，見 `model-binding.ts`）。
-        'nexusRequestSnapshot',
-        // 中止的內層那顆（#276）：最內層，只替模型綁中止訊號。它在摘要器**裡面**，所以摘要器
-        // 讀到的是原本的模型，不是那層 `RunnableBinding`——見 `turn-cancel.ts` 的「為什麼是兩顆」。
-        'nexusTurnCancelModelSignal',
-      ]);
+    defer(dispose);
+    const names = middlewareNames(agent);
+    expect(names.filter((name) => name === 'SummarizationMiddleware')).toHaveLength(1);
+    // 位置也沒動——原地取代，不是刪掉再追加到尾巴。尾巴上那五個是 fold 每次都掛的：
+    // 圍堵（[#159](https://github.com/DemianLi/nexus-agent/issues/159)）、核准閘門
+    // （[#111](https://github.com/DemianLi/nexus-agent/issues/111)）、「先讀後改」策略
+    // （[#154](https://github.com/DemianLi/nexus-agent/issues/154)）、重複呼叫的提醒器
+    // （[#147](https://github.com/DemianLi/nexus-agent/issues/147)）與用量記錄器
+    // （[#153](https://github.com/DemianLi/nexus-agent/issues/153)）。
+    // **它們跟摘要器的下場不同，而這條同時釘住那個差別**：名字不撞內建任何一個，
+    // 所以是 novel entry 被追加在基座那幾個之後、其餘 plugin middleware 之前；摘要器
+    // 的名字撞了，所以是原地取代回第三格。
+    //
+    // **這條順帶釘住圍堵射程的上限**：基座那四個排在它外面，所以它們自己拋的錯圍堵
+    // 接不到。那是 `createDeepAgent` 的組裝順序，不是 fold 決定得了的。
+    expect(names).toEqual([
+      'FilesystemMiddleware',
+      'subAgentMiddleware',
+      'SummarizationMiddleware',
+      'patchToolCallsMiddleware',
+      'nexusToolBarrier',
+      'nexusToolFailureContainment',
+      // 中止這一輪的外層那顆（#276）：緊貼圍堵，在起訖紀錄器外面。
+      'nexusTurnCancel',
+      // `tools/pre-execute` 的生產者（#1248）：緊貼核准閘門外側，被拒的呼叫不會先跳核准卡。
+      'nexusToolPreExecute',
+      'nexusApprovalGate',
+      'nexusRepeatToolReminder',
+      // 模型呼叫的起訖（#266）。它原本要排在摘要器外層，而摘要器原地取代回第三格——
+      // 這一條就是「表達不出來」的證據，見 `model-calls.ts` 的偏離那一節。
+      'nexusModelCallEvents',
+      // 空回覆算失敗（#1437）：起訖紀錄器內側、用量記錄器外側。
+      'nexusEmptyResponse',
+      'nexusModelUsage',
+      // 耐久檢查點（#599）：緊貼用量記錄器內側。
+      'nexusSessionCheckpoint',
+      // 核准政策句（#1986）：其餘 plugin 的內側；這份清單沒有其餘 plugin，所以緊接檢查點。
+      'nexusApprovalPolicyPrompt',
+      // `tools/post-execute` 的生產者（#1248）：在讀到哪等靠工具本體那幾顆的外側、plugin middleware 內側。
+      'nexusToolPostExecute',
+      // 讀檔結果最後補上讀到哪（#594）：有 backend 就有，在 `tools/execute` 外側。
+      'nexusReadContinuation',
+      // `grep` 參數說明的換法（#1605）。
+      'nexusSearchDescriptions',
+      // 解不開的工具參數（#281）：`wrapToolCall` 在核准與每個 plugin 的內側、改寫在每個
+      // `wrapModelCall` 的內側，所以排在 plugin middleware 之後、綁訊號那顆之前。
+      'nexusInvalidToolArgs',
+      // `tools/execute` 的生產者（#1248）：環繞工具本體，在解不開參數那顆內側；輸出 schema 校驗（#252）與 `task` 撞到輸出上限的替換是它內層的 core 監聽者。
+      'nexusToolExecute',
+      // 撞到輸出上限的模型那一半（#433）：貼在修補的內側，清掉被切斷的回覆裡的工具呼叫。
+      'nexusMaxTokens',
+      // 請求快照（#1020）：模型呼叫上的 callback，緊貼綁訊號那顆外面（兩顆併成同一層綁定，見 `model-binding.ts`）。
+      'nexusRequestSnapshot',
+      // 中止的內層那顆（#276）：最內層，只替模型綁中止訊號。它在摘要器**裡面**，所以摘要器
+      // 讀到的是原本的模型，不是那層 `RunnableBinding`——見 `turn-cancel.ts` 的「為什麼是兩顆」。
+      'nexusTurnCancelModelSignal',
+    ]);
 
-      await agent.invoke(toAgentInvocation('嗨。'));
-      // 那一個是我們的：內建的 SummarizationMiddleware 不碰 system prompt。
-      expect(systemPrompt(model.lastPrompt)).toContain(MARKER);
-    } finally {
-      await dispose();
-    }
+    await agent.invoke(toAgentInvocation('嗨。'));
+    // 那一個是我們的：內建的 SummarizationMiddleware 不碰 system prompt。
+    expect(systemPrompt(model.lastPrompt)).toContain(MARKER);
   });
 
   /**

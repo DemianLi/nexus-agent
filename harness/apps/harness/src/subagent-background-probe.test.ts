@@ -73,7 +73,7 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
-import { shippedPlugins, until, gate } from './fixtures.js';
+import { shippedPlugins, until, gate, useCleanup } from './fixtures.js';
 
 /** 出貨清單上的 sandbox-policy 那一列：橋接列要經 `loadPluginConfig` 綁定才組得起來（沒綁的外殼一組裝就拋）。 */
 const shippedSandboxPolicy = (await shippedPlugins()).find(
@@ -115,6 +115,7 @@ afterEach(async () => {
   process.off('unhandledRejection', recordUnhandled);
   await rm(dir, { recursive: true, force: true });
 });
+const { defer, track } = useCleanup();
 
 // ───────────────────────────── 小工具 ─────────────────────────────
 
@@ -292,19 +293,16 @@ describe('第 1 項：子代理在 task 以外用自己的 thread id 連跑兩�
       [{ content: '一號回覆' }, { content: '二號回覆' }],
       [WORKER],
     );
-    try {
-      const graph = compileBackground(spec('worker'), params);
-      await runBackground(graph, '第一輪的話');
-      await runBackground(graph, '第二輪的話');
+    defer(() => built.dispose());
+    const graph = compileBackground(spec('worker'), params);
+    await runBackground(graph, '第一輪的話');
+    await runBackground(graph, '第二輪的話');
 
-      // 驗收：第二輪那次模型呼叫錄到的 messages 裡有第一輪的對話。
-      expect(model.prompts).toHaveLength(2);
-      expect(texts(model.prompts[1] ?? [])).toEqual(
-        expect.arrayContaining(['第一輪的話', '一號回覆', '第二輪的話']),
-      );
-    } finally {
-      await built.dispose();
-    }
+    // 驗收：第二輪那次模型呼叫錄到的 messages 裡有第一輪的對話。
+    expect(model.prompts).toHaveLength(2);
+    expect(texts(model.prompts[1] ?? [])).toEqual(
+      expect.arrayContaining(['第一輪的話', '一號回覆', '第二輪的話']),
+    );
   });
 
   it('對照：不帶存檔點就沒有記憶——基座 `task` 那條路編出來的圖就是這樣', async () => {
@@ -312,25 +310,22 @@ describe('第 1 項：子代理在 task 以外用自己的 thread id 連跑兩�
       [{ content: '一號回覆' }, { content: '二號回覆' }],
       [WORKER],
     );
-    try {
-      const graph = adaptLangGraph(
-        createAgent({
-          model: params.model as never,
-          systemPrompt: spec('worker').systemPrompt,
-          tools: (spec('worker').tools ?? []) as never,
-          middleware: mergeByName(
-            baseDefaults(params.backend),
-            (spec('worker').middleware ?? []) as never,
-          ),
-          name: 'worker',
-        }),
-      );
-      await runBackground(graph, '第一輪的話');
-      await runBackground(graph, '第二輪的話');
-      expect(texts(model.prompts[1] ?? [])).not.toContain('第一輪的話');
-    } finally {
-      await built.dispose();
-    }
+    defer(() => built.dispose());
+    const graph = adaptLangGraph(
+      createAgent({
+        model: params.model as never,
+        systemPrompt: spec('worker').systemPrompt,
+        tools: (spec('worker').tools ?? []) as never,
+        middleware: mergeByName(
+          baseDefaults(params.backend),
+          (spec('worker').middleware ?? []) as never,
+        ),
+        name: 'worker',
+      }),
+    );
+    await runBackground(graph, '第一輪的話');
+    await runBackground(graph, '第二輪的話');
+    expect(texts(model.prompts[1] ?? [])).not.toContain('第一輪的話');
   });
 
   /**
@@ -371,23 +366,20 @@ describe('第 1 項：子代理在 task 以外用自己的 thread id 連跑兩�
     });
     const pump = new ThreadPump(built.agent, 'bg-probe-a');
     const detach = built.attachSession(pump.sessions);
-    try {
-      await pump.submit({ kind: 'message', text: '委派' });
-      await pump.whenIdle();
+    defer(() => built.dispose());
+    defer(() => void detach());
+    await pump.submit({ kind: 'message', text: '委派' });
+    await pump.whenIdle();
 
-      const subagentPrompt = model.prompts.find((prompt) =>
-        prompt.some((message) => message.getType() === 'human' && message.text === '幹活'),
-      );
-      expect(subagentPrompt).toBeDefined();
-      const system = subagentPrompt?.find((message) => message.getType() === 'system')?.text ?? '';
-      expect(system).toContain('編好的子代理');
-      // fold 注進規格的東西不在：委派聲明沒有，子代理沒有自己的會話日誌（圍堵沒有寫 tool/call 的機會）。
-      expect(system).not.toContain(SUBAGENT_DELEGATION_CONTEXT);
-      expect(pump.sessions.list().map((session) => session.address.kind)).toEqual(['root']);
-    } finally {
-      detach();
-      await built.dispose();
-    }
+    const subagentPrompt = model.prompts.find((prompt) =>
+      prompt.some((message) => message.getType() === 'human' && message.text === '幹活'),
+    );
+    expect(subagentPrompt).toBeDefined();
+    const system = subagentPrompt?.find((message) => message.getType() === 'system')?.text ?? '';
+    expect(system).toContain('編好的子代理');
+    // fold 注進規格的東西不在：委派聲明沒有，子代理沒有自己的會話日誌（圍堵沒有寫 tool/call 的機會）。
+    expect(system).not.toContain(SUBAGENT_DELEGATION_CONTEXT);
+    expect(pump.sessions.list().map((session) => session.address.kind)).toEqual(['root']);
   });
 });
 
@@ -396,110 +388,96 @@ describe('第 1 項：子代理在 task 以外用自己的 thread id 連跑兩�
 describe('第 2 項：換了組裝路之後 fold 注進規格的東西還在不在', () => {
   it('規格 middleware 帶著 fold 注的整疊：圍堵、中止、核准閘門、摘要器、委派聲明、用量、輸出上限', async () => {
     const { built, spec } = await assemble([{ content: '好' }], [WORKER, createAskUserPlugin()]);
-    try {
-      const specNames = names((spec('worker').middleware ?? []) as never);
-      expect(specNames).toEqual(
-        expect.arrayContaining([
-          'nexusToolFailureContainment',
-          'nexusTurnCancel',
-          'nexusApprovalGate',
-          'SummarizationMiddleware',
-          'nexusSubagentDelegation',
-          'nexusModelUsage',
-          'nexusMaxTokens',
-          'nexusTurnCancelModelSignal',
-        ]),
-      );
-      // 屏障（#711 第 2 步）在最外，緊接著圍堵，中止最內層（fold 的位置契約）。
-      expect(specNames.slice(0, 2)).toEqual(['nexusToolBarrier', 'nexusToolFailureContainment']);
-      expect(specNames.at(-1)).toBe('nexusTurnCancelModelSignal');
-    } finally {
-      await built.dispose();
-    }
+    defer(() => built.dispose());
+    const specNames = names((spec('worker').middleware ?? []) as never);
+    expect(specNames).toEqual(
+      expect.arrayContaining([
+        'nexusToolFailureContainment',
+        'nexusTurnCancel',
+        'nexusApprovalGate',
+        'SummarizationMiddleware',
+        'nexusSubagentDelegation',
+        'nexusModelUsage',
+        'nexusMaxTokens',
+        'nexusTurnCancelModelSignal',
+      ]),
+    );
+    // 屏障（#711 第 2 步）在最外，緊接著圍堵，中止最內層（fold 的位置契約）。
+    expect(specNames.slice(0, 2)).toEqual(['nexusToolBarrier', 'nexusToolFailureContainment']);
+    expect(specNames.at(-1)).toBe('nexusTurnCancelModelSignal');
   });
 
   it('自編的圖比規格多出基座那三顆預設：規格自己不帶檔案系統，圖上的模型卻拿得到檔案工具', async () => {
     const { built, model, params, spec } = await assemble([{ content: '好' }], [WORKER]);
-    try {
-      const own = names((spec('worker').middleware ?? []) as never);
-      expect(own).not.toContain('FilesystemMiddleware');
-      expect(own).not.toContain('patchToolCallsMiddleware');
-      await runBackground(compileBackground(spec('worker'), params), '幹活');
-      expect(model.boundToolNames).toEqual(
-        expect.arrayContaining(['ls', 'read_file', 'write_file']),
-      );
-    } finally {
-      await built.dispose();
-    }
+    defer(() => built.dispose());
+    const own = names((spec('worker').middleware ?? []) as never);
+    expect(own).not.toContain('FilesystemMiddleware');
+    expect(own).not.toContain('patchToolCallsMiddleware');
+    await runBackground(compileBackground(spec('worker'), params), '幹活');
+    expect(model.boundToolNames).toEqual(expect.arrayContaining(['ls', 'read_file', 'write_file']));
   });
 
   it('需要核准的工具在背景圖上被自動拒絕、沒有停下來等人', async () => {
-    const run = await assembleWithPump(
-      [
-        call('submit_record', { file_path: '/out.csv', record: { 姓名: '阿明' } }),
-        { content: '收工' },
-      ],
-      [WORKER, createSubmitRecordPlugin()],
+    const run = track(
+      await assembleWithPump(
+        [
+          call('submit_record', { file_path: '/out.csv', record: { 姓名: '阿明' } }),
+          { content: '收工' },
+        ],
+        [WORKER, createSubmitRecordPlugin()],
+      ),
     );
-    try {
-      // 走產品的 `compileSubagent`：背景圖的核准閘門在編圖時換成 `policy-never` 那顆（#328 第 1 項：fold 放進規格的是前景用的，跟 root 同一顆）。
-      const graph = run.built.compileSubagent(
-        'worker',
-        new MemorySaver(),
-      ) as unknown as BackgroundGraph;
-      const result = await runBackground(graph, '幹活');
-      expect(result.__interrupt__).toBeUndefined();
-      expect(run.pump.awaitingInput).toBe(false);
-      const [refusal] = toolTexts(result.messages);
-      expect(refusal).toContain('這一列要寫出去，先讓人看過');
-      expect(refusal).toContain('沒有人被問到');
-      // 委派聲明也換回背景那句（「會自動被拒絕」）：fold 放進規格的是前景那句（核准交給使用者），對背景是假話。
-      const bgPrompt = run.model.prompts.find((prompt) =>
-        prompt.some((message) => message.getType() === 'human' && message.text === '幹活'),
-      );
-      const system = bgPrompt?.find((message) => message.getType() === 'system')?.text ?? '';
-      expect(system).toContain(SUBAGENT_DELEGATION_CONTEXT);
-      expect(system).not.toContain(FOREGROUND_SUBAGENT_DELEGATION_CONTEXT);
-    } finally {
-      await run.close();
-    }
+    // 走產品的 `compileSubagent`：背景圖的核准閘門在編圖時換成 `policy-never` 那顆（#328 第 1 項：fold 放進規格的是前景用的，跟 root 同一顆）。
+    const graph = run.built.compileSubagent(
+      'worker',
+      new MemorySaver(),
+    ) as unknown as BackgroundGraph;
+    const result = await runBackground(graph, '幹活');
+    expect(result.__interrupt__).toBeUndefined();
+    expect(run.pump.awaitingInput).toBe(false);
+    const [refusal] = toolTexts(result.messages);
+    expect(refusal).toContain('這一列要寫出去，先讓人看過');
+    expect(refusal).toContain('沒有人被問到');
+    // 委派聲明也換回背景那句（「會自動被拒絕」）：fold 放進規格的是前景那句（核准交給使用者），對背景是假話。
+    const bgPrompt = run.model.prompts.find((prompt) =>
+      prompt.some((message) => message.getType() === 'human' && message.text === '幹活'),
+    );
+    const system = bgPrompt?.find((message) => message.getType() === 'system')?.text ?? '';
+    expect(system).toContain(SUBAGENT_DELEGATION_CONTEXT);
+    expect(system).not.toContain(FOREGROUND_SUBAGENT_DELEGATION_CONTEXT);
   });
 
   it('問答工具在背景圖上拿到拒絕樁', async () => {
-    const run = await assembleWithPump(
-      [
-        call('ask_user_question', { questions: [{ id: 'day', question: '哪一天？' }] }),
-        { content: '收工' },
-      ],
-      [WORKER, createAskUserPlugin()],
+    const run = track(
+      await assembleWithPump(
+        [
+          call('ask_user_question', { questions: [{ id: 'day', question: '哪一天？' }] }),
+          { content: '收工' },
+        ],
+        [WORKER, createAskUserPlugin()],
+      ),
     );
-    try {
-      const result = await runBackground(compileBackground(run.spec('worker'), run.params), '幹活');
-      expect(toolTexts(result.messages)).toEqual([`Error: ${DELEGATED_CALLER_MESSAGE}`]);
-    } finally {
-      await run.close();
-    }
+    const result = await runBackground(compileBackground(run.spec('worker'), run.params), '幹活');
+    expect(toolTexts(result.messages)).toEqual([`Error: ${DELEGATED_CALLER_MESSAGE}`]);
   });
 
   it('工具拋錯被圍堵、整輪不死；檔案工具照寫', async () => {
-    const run = await assembleWithPump(
-      [
-        call('boom', {}),
-        call('write_file', { file_path: '/bg.txt', content: '背景寫的' }),
-        { content: '收工' },
-      ],
-      [WORKER, BOOM],
+    const run = track(
+      await assembleWithPump(
+        [
+          call('boom', {}),
+          call('write_file', { file_path: '/bg.txt', content: '背景寫的' }),
+          { content: '收工' },
+        ],
+        [WORKER, BOOM],
+      ),
     );
-    try {
-      const result = await runBackground(compileBackground(run.spec('worker'), run.params), '幹活');
-      expect(toolTexts(result.messages)).toEqual([
-        'Error: 工具 boom 執行失敗：工具本體炸了',
-        "Successfully wrote to '/bg.txt'",
-      ]);
-      expect(await readFile(join(dir, 'bg.txt'), 'utf8')).toBe('背景寫的');
-    } finally {
-      await run.close();
-    }
+    const result = await runBackground(compileBackground(run.spec('worker'), run.params), '幹活');
+    expect(toolTexts(result.messages)).toEqual([
+      'Error: 工具 boom 執行失敗：工具本體炸了',
+      "Successfully wrote to '/bg.txt'",
+    ]);
+    expect(await readFile(join(dir, 'bg.txt'), 'utf8')).toBe('背景寫的');
   });
 });
 
@@ -556,16 +534,13 @@ describe('第 2 項（續）：全域 deny 規則與大結果外溢在背景圖�
       [call('write_file', { file_path: '/secret/b.txt', content: '寫' }), { content: '收工' }],
       [WORKER, DENY],
     );
-    try {
-      const graph = compileBackground(leaky.spec('worker'), leaky.params, {
-        omitPermissions: true,
-      });
-      const result = await runBackground(graph, '幹活');
-      expect(toolTexts(result.messages).join('\n')).toContain('Successfully wrote');
-      expect(await exists(join(dir, 'secret/b.txt'))).toBe(true);
-    } finally {
-      await leaky.built.dispose();
-    }
+    defer(() => leaky.built.dispose());
+    const graph = compileBackground(leaky.spec('worker'), leaky.params, {
+      omitPermissions: true,
+    });
+    const result = await runBackground(graph, '幹活');
+    expect(toolTexts(result.messages).join('\n')).toContain('Successfully wrote');
+    expect(await exists(join(dir, 'secret/b.txt'))).toBe(true);
   });
 
   it('大結果外溢（#719 要驗的）：超過 80,000 字元的工具結果搬去暫存，下一輪 read_file 讀得回暗號', async () => {
@@ -577,15 +552,12 @@ describe('第 2 項（續）：全域 deny 規則與大結果外溢在背景圖�
       ],
       [WORKER, BULK],
     );
-    try {
-      const result = await runBackground(compileBackground(run.spec('worker'), run.params), '幹活');
-      const [first, second] = toolTexts(result.messages);
-      expect(first).toContain(TOOL_RESULT_STASH_PREFIX);
-      expect(first).not.toContain('X'.repeat(1000));
-      expect(second).toContain(MARK);
-    } finally {
-      await run.built.dispose();
-    }
+    defer(() => run.built.dispose());
+    const result = await runBackground(compileBackground(run.spec('worker'), run.params), '幹活');
+    const [first, second] = toolTexts(result.messages);
+    expect(first).toContain(TOOL_RESULT_STASH_PREFIX);
+    expect(first).not.toContain('X'.repeat(1000));
+    expect(second).toContain(MARK);
   });
 });
 
@@ -660,39 +632,30 @@ describe('第 3 項：沙箱快照在背景路徑上', () => {
     ],
   ] as const)('%s', async (_title, delegated, later, firstSees, secondSees) => {
     const run = await fenced(delegated, TWO_TURNS);
-    try {
-      const first = await runBackground(run.graph, '第一輪');
-      run.controller.switchTo(later);
-      const second = await runBackground(run.graph, '第二輪');
-      expect(lastTool(first.messages)).toContain(firstSees);
-      expect(lastTool(second.messages)).toContain(secondSees);
-    } finally {
-      await run.built.dispose();
-    }
+    defer(() => run.built.dispose());
+    const first = await runBackground(run.graph, '第一輪');
+    run.controller.switchTo(later);
+    const second = await runBackground(run.graph, '第二輪');
+    expect(lastTool(first.messages)).toContain(firstSees);
+    expect(lastTool(second.messages)).toContain(secondSees);
   });
 
   it('叫醒那刻再 `controller.delegate` 一次也救不了：它拍的是叫醒那刻的 root，一樣放寬', async () => {
     const run = await fenced('read-only', TWO_TURNS);
-    try {
-      const first = await run.controller.delegate(() => runBackground(run.graph, '第一輪'));
-      run.controller.switchTo('workspace-write');
-      const second = await run.controller.delegate(() => runBackground(run.graph, '第二輪'));
-      expect(lastTool(first.messages)).toContain(REFUSED);
-      expect(lastTool(second.messages)).toContain('Successfully wrote');
-    } finally {
-      await run.built.dispose();
-    }
+    defer(() => run.built.dispose());
+    const first = await run.controller.delegate(() => runBackground(run.graph, '第一輪'));
+    run.controller.switchTo('workspace-write');
+    const second = await run.controller.delegate(() => runBackground(run.graph, '第二輪'));
+    expect(lastTool(first.messages)).toContain(REFUSED);
+    expect(lastTool(second.messages)).toContain('Successfully wrote');
   });
 
   it('第一輪不 await、派出去之後 root 立刻切：ALS 快照撐得過分離的 promise，仍是委派那一格', async () => {
     const run = await fenced('workspace-write', [write('/a.txt'), { content: '一' }]);
-    try {
-      const detached = run.controller.delegate(() => runBackground(run.graph, '第一輪'));
-      run.controller.switchTo('read-only');
-      expect(lastTool((await detached).messages)).toContain('Successfully wrote');
-    } finally {
-      await run.built.dispose();
-    }
+    defer(() => run.built.dispose());
+    const detached = run.controller.delegate(() => runBackground(run.graph, '第一輪'));
+    run.controller.switchTo('read-only');
+    expect(lastTool((await detached).messages)).toContain('Successfully wrote');
   });
 
   it('每一輪用記下的那一格重新進 ALS（#827 的 `delegateAs`），兩個方向都守得住委派那一格', async () => {
@@ -715,20 +678,17 @@ describe('第 3 項：沙箱快照在背景路徑上', () => {
 
     // root 放寬：委派時 read-only，叫醒時 root 已放寬，記下的那一格仍擋住它。
     const loosen = await fenced('read-only', twoTurns('/c.txt', '/d.txt'));
-    try {
-      const { controller } = loosen;
-      const first = await controller.delegateAs('read-only', () =>
-        runBackground(loosen.graph, '第一輪'),
-      );
-      controller.switchTo('workspace-write');
-      const second = await controller.delegateAs('read-only', () =>
-        runBackground(loosen.graph, '第二輪'),
-      );
-      expect(lastTool(first.messages)).toContain(REFUSED);
-      expect(lastTool(second.messages)).toContain(REFUSED);
-    } finally {
-      await loosen.built.dispose();
-    }
+    defer(() => loosen.built.dispose());
+    const { controller } = loosen;
+    const first = await controller.delegateAs('read-only', () =>
+      runBackground(loosen.graph, '第一輪'),
+    );
+    controller.switchTo('workspace-write');
+    const second = await controller.delegateAs('read-only', () =>
+      runBackground(loosen.graph, '第二輪'),
+    );
+    expect(lastTool(first.messages)).toContain(REFUSED);
+    expect(lastTool(second.messages)).toContain(REFUSED);
   });
 
   /**
@@ -746,26 +706,21 @@ describe('第 3 項：沙箱快照在背景路徑上', () => {
         assembleWithPump,
       );
       const { controller, graph } = run;
-      try {
-        const extra = { [BACKGROUND_SESSION_CONFIG_KEY]: 'bg-1' };
-        // 委派那一刻：在 `delegate` 裡開始第一輪，子代理日誌就是在這裡第一次被開的。
-        const first = await controller.delegate(() =>
-          runBackground(graph, '第一輪', 'bg-1', extra),
-        );
-        const log = run.pump.sessions.get({ kind: 'subagent', runId: 'bg-1' });
-        expect(log?.events.filter((event) => event.type === 'sandbox/mode')).toEqual([
-          expect.objectContaining({ data: { mode: delegated, source: 'delegation' } }),
-        ]);
+      defer(() => run.close());
+      const extra = { [BACKGROUND_SESSION_CONFIG_KEY]: 'bg-1' };
+      // 委派那一刻：在 `delegate` 裡開始第一輪，子代理日誌就是在這裡第一次被開的。
+      const first = await controller.delegate(() => runBackground(graph, '第一輪', 'bg-1', extra));
+      const log = run.pump.sessions.get({ kind: 'subagent', runId: 'bg-1' });
+      expect(log?.events.filter((event) => event.type === 'sandbox/mode')).toEqual([
+        expect.objectContaining({ data: { mode: delegated, source: 'delegation' } }),
+      ]);
 
-        controller.switchTo(later);
-        const second = await controller.delegateFromLog(log!, () =>
-          runBackground(graph, '第二輪', 'bg-1', extra),
-        );
-        expect(lastTool(first.messages)).toContain(expectation);
-        expect(lastTool(second.messages)).toContain(expectation);
-      } finally {
-        await run.close();
-      }
+      controller.switchTo(later);
+      const second = await controller.delegateFromLog(log!, () =>
+        runBackground(graph, '第二輪', 'bg-1', extra),
+      );
+      expect(lastTool(first.messages)).toContain(expectation);
+      expect(lastTool(second.messages)).toContain(expectation);
     });
   }
 
@@ -908,6 +863,7 @@ describe('背景那一輪由 root 的工具拉起（第 1、4、5 項的實況�
   afterEach(() => {
     for (const timer of timers.splice(0)) clearInterval(timer);
   });
+  const { track } = useCleanup();
 
   /** 迴圈要在任何圖的環境**之外**建：計時器回呼帶的是建它那一刻的環境。 */
   async function scenario(
@@ -962,81 +918,69 @@ describe('背景那一輪由 root 的工具拉起（第 1、4、5 項的實況�
       .map(humanTexts);
 
   it('inherit：背景圖繼承 root 的中止訊號與命名空間；第二輪由另一個工具呼叫拉起，看不到第一輪', async () => {
-    const run = await scenario('inherit', TWO_LAUNCHES);
-    try {
-      expect(await rootTurn(run, '派', 1)).toEqual({ ok: true });
-      expect(await rootTurn(run, '再送', 2)).toEqual({ ok: true });
-      const [first, second] = run.bg.seen;
+    const run = track(await scenario('inherit', TWO_LAUNCHES));
+    expect(await rootTurn(run, '派', 1)).toEqual({ ok: true });
+    expect(await rootTurn(run, '再送', 2)).toEqual({ ok: true });
+    const [first, second] = run.bg.seen;
 
-      // 4：root 的中止訊號跟著進了背景圖（`configurable` 的隱式繼承）。
-      expect(first?.[TURN_CANCEL_CONFIG_KEY]).toBeInstanceOf(AbortSignal);
-      // 5：命名空間是「拉起它的那一次工具呼叫」的，兩段——被認成某個子代理，runId 是那次呼叫的命名空間。
-      const addresses = [first, second].map((seen) =>
-        toolCallSessionAddress({ configurable: seen }),
-      );
-      expect(addresses.map((address) => address?.kind)).toEqual(['subagent', 'subagent']);
-      const runIds = addresses.map((address) =>
-        address?.kind === 'subagent' ? address.runId : undefined,
-      );
-      // 同一個背景子代理，兩輪的身分不同——身分綁在拉起它的那一次呼叫上。
-      expect(runIds[0]).not.toBe(runIds[1]);
-      // 1：命名空間不同，存檔點就對不上，第二輪沒有第一輪的對話。
-      expect(backgroundPrompts(run).at(-1)).toEqual(['第二輪的話']);
-    } finally {
-      await run.close();
-    }
+    // 4：root 的中止訊號跟著進了背景圖（`configurable` 的隱式繼承）。
+    expect(first?.[TURN_CANCEL_CONFIG_KEY]).toBeInstanceOf(AbortSignal);
+    // 5：命名空間是「拉起它的那一次工具呼叫」的，兩段——被認成某個子代理，runId 是那次呼叫的命名空間。
+    const addresses = [first, second].map((seen) => toolCallSessionAddress({ configurable: seen }));
+    expect(addresses.map((address) => address?.kind)).toEqual(['subagent', 'subagent']);
+    const runIds = addresses.map((address) =>
+      address?.kind === 'subagent' ? address.runId : undefined,
+    );
+    // 同一個背景子代理，兩輪的身分不同——身分綁在拉起它的那一次呼叫上。
+    expect(runIds[0]).not.toBe(runIds[1]);
+    // 1：命名空間不同，存檔點就對不上，第二輪沒有第一輪的對話。
+    expect(backgroundPrompts(run).at(-1)).toEqual(['第二輪的話']);
   });
 
   it('loop（對照組，沒放身分鍵）：迴圈在圖的環境之外取件，configurable 乾淨、第二輪看得到第一輪；但位址被認成 root', async () => {
-    const run = await scenario('loop', TWO_LAUNCHES);
-    try {
-      expect(await rootTurn(run, '派', 1)).toEqual({ ok: true });
-      expect(await rootTurn(run, '再送', 2)).toEqual({ ok: true });
-      const [first, second] = run.bg.seen;
+    const run = track(await scenario('loop', TWO_LAUNCHES));
+    expect(await rootTurn(run, '派', 1)).toEqual({ ok: true });
+    expect(await rootTurn(run, '再送', 2)).toEqual({ ok: true });
+    const [first, second] = run.bg.seen;
 
-      // 4：root 的中止訊號沒有進來。
-      expect(first?.[TURN_CANCEL_CONFIG_KEY]).toBeUndefined();
-      // 1：第二輪看得到第一輪。
-      expect(backgroundPrompts(run).at(-1)).toEqual(['第一輪的話', '第二輪的話']);
-      // 5：最上層的圖，命名空間只有一段，`toolCallSessionAddress` 認成 root。
-      expect(
-        [first, second].map((seen) => toolCallSessionAddress({ configurable: seen })?.kind),
-      ).toEqual(['root', 'root']);
-      // 後果：背景那幾輪的工具呼叫寫進 root 的日誌，沒有自己的會話——靜默合流。
-      const sessions = run.pump.sessions.list();
-      expect(sessions.map((session) => session.address.kind)).toEqual(['root']);
-      const rootResults =
-        sessions[0]?.log.events.filter((event) => event.type === 'tool/result') ?? [];
-      expect(rootResults.length).toBeGreaterThanOrEqual(4); // root 的 spawn、send，加背景的兩顆 look。
-    } finally {
-      await run.close();
-    }
+    // 4：root 的中止訊號沒有進來。
+    expect(first?.[TURN_CANCEL_CONFIG_KEY]).toBeUndefined();
+    // 1：第二輪看得到第一輪。
+    expect(backgroundPrompts(run).at(-1)).toEqual(['第一輪的話', '第二輪的話']);
+    // 5：最上層的圖，命名空間只有一段，`toolCallSessionAddress` 認成 root。
+    expect(
+      [first, second].map((seen) => toolCallSessionAddress({ configurable: seen })?.kind),
+    ).toEqual(['root', 'root']);
+    // 後果：背景那幾輪的工具呼叫寫進 root 的日誌，沒有自己的會話——靜默合流。
+    const sessions = run.pump.sessions.list();
+    expect(sessions.map((session) => session.address.kind)).toEqual(['root']);
+    const rootResults =
+      sessions[0]?.log.events.filter((event) => event.type === 'tool/result') ?? [];
+    expect(rootResults.length).toBeGreaterThanOrEqual(4); // root 的 spawn、send，加背景的兩顆 look。
   });
 
   it('loop（帶身分鍵，#823）：位址是背景子代理，背景的工具結果進它自己的日誌，不併進 root', async () => {
-    const run = await scenario('loop', TWO_LAUNCHES, { [BACKGROUND_SESSION_CONFIG_KEY]: 'bg-1' });
-    try {
-      expect(await rootTurn(run, '派', 1)).toEqual({ ok: true });
-      expect(await rootTurn(run, '再送', 2)).toEqual({ ok: true });
-      // 第二輪仍看得到第一輪（身分鍵不影響存檔點）。
-      expect(backgroundPrompts(run).at(-1)).toEqual(['第一輪的話', '第二輪的話']);
+    const run = track(
+      await scenario('loop', TWO_LAUNCHES, { [BACKGROUND_SESSION_CONFIG_KEY]: 'bg-1' }),
+    );
+    expect(await rootTurn(run, '派', 1)).toEqual({ ok: true });
+    expect(await rootTurn(run, '再送', 2)).toEqual({ ok: true });
+    // 第二輪仍看得到第一輪（身分鍵不影響存檔點）。
+    expect(backgroundPrompts(run).at(-1)).toEqual(['第一輪的話', '第二輪的話']);
 
-      const sessions = run.pump.sessions.list();
-      expect(sessions.map((session) => session.address)).toEqual([
-        { kind: 'root' },
-        { kind: 'subagent', runId: 'bg-1' },
-      ]);
-      const [root, background] = sessions;
-      // 血緣：日誌 id 是 `<root>/<runId>`，編號是穩定的（不是 `tools:…|tools:…` 那種字串）。
-      expect(background?.log.sessionId).toBe(`${root?.log.sessionId}/bg-1`);
-      const results = (entry: typeof root) =>
-        entry?.log.events.filter((event) => event.type === 'tool/result') ?? [];
-      // root 只剩自己的 spawn、send；背景的兩顆 look 在背景自己的日誌。
-      expect(results(root)).toHaveLength(2);
-      expect(results(background)).toHaveLength(2);
-    } finally {
-      await run.close();
-    }
+    const sessions = run.pump.sessions.list();
+    expect(sessions.map((session) => session.address)).toEqual([
+      { kind: 'root' },
+      { kind: 'subagent', runId: 'bg-1' },
+    ]);
+    const [root, background] = sessions;
+    // 血緣：日誌 id 是 `<root>/<runId>`，編號是穩定的（不是 `tools:…|tools:…` 那種字串）。
+    expect(background?.log.sessionId).toBe(`${root?.log.sessionId}/bg-1`);
+    const results = (entry: typeof root) =>
+      entry?.log.events.filter((event) => event.type === 'tool/result') ?? [];
+    // root 只剩自己的 spawn、send；背景的兩顆 look 在背景自己的日誌。
+    expect(results(root)).toHaveLength(2);
+    expect(results(background)).toHaveLength(2);
   });
 
   /** 一個已經中止的訊號：放進背景圖的 configurable，看中止在背景那一輪怎麼處理。 */
@@ -1053,88 +997,80 @@ describe('背景那一輪由 root 的工具拉起（第 1、4、5 項的實況�
   ] as const;
 
   it('loop（帶身分鍵，#823）：中止訊號在背景那一輪不拋——子代理照子代理的方式收尾', async () => {
-    const run = await scenario('loop', ONE_LAUNCH, {
-      [BACKGROUND_SESSION_CONFIG_KEY]: 'bg-1',
-      [TURN_CANCEL_CONFIG_KEY]: abortedSignal(),
-    });
-    try {
-      expect(await rootTurn(run, '派', 1)).toEqual({ ok: true });
-    } finally {
-      await run.close();
-    }
+    const run = track(
+      await scenario('loop', ONE_LAUNCH, {
+        [BACKGROUND_SESSION_CONFIG_KEY]: 'bg-1',
+        [TURN_CANCEL_CONFIG_KEY]: abortedSignal(),
+      }),
+    );
+    expect(await rootTurn(run, '派', 1)).toEqual({ ok: true });
   });
 
   it('loop（對照組，沒放身分鍵）：同一個中止訊號被當成 root，那一輪拋 TurnCancelledError', async () => {
-    const run = await scenario('loop', ONE_LAUNCH, { [TURN_CANCEL_CONFIG_KEY]: abortedSignal() });
-    try {
-      const outcome = await rootTurn(run, '派', 1);
-      expect(outcome).toMatchObject({ ok: false });
-      expect((outcome as { error: string }).error).toContain('這一輪被中止了');
-    } finally {
-      await run.close();
-    }
+    const run = track(
+      await scenario('loop', ONE_LAUNCH, { [TURN_CANCEL_CONFIG_KEY]: abortedSignal() }),
+    );
+    const outcome = await rootTurn(run, '派', 1);
+    expect(outcome).toMatchObject({ ok: false });
+    expect((outcome as { error: string }).error).toContain('這一輪被中止了');
   });
 
   it('loop：自訂 checkpoint_ns 被最上層的圖無視，位址推不出來；自訂的 configurable 鍵倒是原樣送到工具', async () => {
-    const run = await scenario('loop', TWO_LAUNCHES, {
-      checkpoint_ns: 'bg-1',
-      [BACKGROUND_SESSION_CONFIG_KEY]: 'bg-1',
+    const run = track(
+      await scenario('loop', TWO_LAUNCHES, {
+        checkpoint_ns: 'bg-1',
+        [BACKGROUND_SESSION_CONFIG_KEY]: 'bg-1',
+      }),
+    );
+    await rootTurn(run, '派', 1);
+    const [seen] = run.bg.seen;
+    // 想靠傳 `checkpoint_ns` 給背景圖一個穩定的命名空間：不行，最上層的圖自己重寫它。
+    expect(seen?.checkpoint_ns).not.toBe('bg-1');
+    // 有身分鍵之後，位址是背景子代理，不再是 root（#823）。
+    expect(toolCallSessionAddress({ configurable: seen })).toEqual({
+      kind: 'subagent',
+      runId: 'bg-1',
     });
-    try {
-      await rootTurn(run, '派', 1);
-      const [seen] = run.bg.seen;
-      // 想靠傳 `checkpoint_ns` 給背景圖一個穩定的命名空間：不行，最上層的圖自己重寫它。
-      expect(seen?.checkpoint_ns).not.toBe('bg-1');
-      // 有身分鍵之後，位址是背景子代理，不再是 root（#823）。
-      expect(toolCallSessionAddress({ configurable: seen })).toEqual({
-        kind: 'subagent',
-        runId: 'bg-1',
-      });
-      // 顯式的鍵可以（#823）：身分改成先讀這種鍵，見下一條。
-      expect(seen?.[BACKGROUND_SESSION_CONFIG_KEY]).toBe('bg-1');
-    } finally {
-      await run.close();
-    }
+    // 顯式的鍵可以（#823）：身分改成先讀這種鍵，見下一條。
+    expect(seen?.[BACKGROUND_SESSION_CONFIG_KEY]).toBe('bg-1');
   });
 
   for (const mode of ['inherit', 'loop'] as const) {
     it(`${mode}：root 按停止之後背景那一輪的下場`, async () => {
       // 背景的兩輪在 root 停住的時候先被吃掉，所以排在 root 收尾之前。
-      const run = await scenario(mode, [
-        say('spawn_bg', '背景的活'),
-        call('hold', {}),
-        call('hold_bg', {}),
-        { content: '背景完成' },
-        { content: '根收尾' },
-      ]);
-      try {
-        run.bg.after = run.bg.root.opened;
-        const submitted = run.pump.submit({ kind: 'message', text: '派' });
-        await run.bg.root.opened;
-        await run.bg.bg.opened;
-        const before = run.model.prompts.length;
-        expect(run.pump.cancel()).toBe('run');
-        run.bg.bgRelease.open();
-        await settle();
-        run.bg.rootRelease.open();
-        await submitted;
-        await run.pump.whenIdle();
-        expect(await run.bg.done[0]).toEqual({ ok: true });
+      const run = track(
+        await scenario(mode, [
+          say('spawn_bg', '背景的活'),
+          call('hold', {}),
+          call('hold_bg', {}),
+          { content: '背景完成' },
+          { content: '根收尾' },
+        ]),
+      );
+      run.bg.after = run.bg.root.opened;
+      const submitted = run.pump.submit({ kind: 'message', text: '派' });
+      await run.bg.root.opened;
+      await run.bg.bg.opened;
+      const before = run.model.prompts.length;
+      expect(run.pump.cancel()).toBe('run');
+      run.bg.bgRelease.open();
+      await settle();
+      run.bg.rootRelease.open();
+      await submitted;
+      await run.pump.whenIdle();
+      expect(await run.bg.done[0]).toEqual({ ok: true });
 
-        const bgCalledAgain = run.model.prompts
-          .slice(before)
-          .some((prompt) => toolTexts(prompt).includes('背景放行'));
-        if (mode === 'inherit') {
-          // root 的停止順著繼承傳進背景圖：背景那一輪被截掉，且**沒有任何錯誤**——promise 照樣成功。
-          expect(bgCalledAgain).toBe(false);
-        } else {
-          // 沒繼承訊號：背景那一輪在 root 停止之後照樣跑完。
-          expect(bgCalledAgain).toBe(true);
-        }
-        expect(unhandled.map(String)).toEqual([]);
-      } finally {
-        await run.close();
+      const bgCalledAgain = run.model.prompts
+        .slice(before)
+        .some((prompt) => toolTexts(prompt).includes('背景放行'));
+      if (mode === 'inherit') {
+        // root 的停止順著繼承傳進背景圖：背景那一輪被截掉，且**沒有任何錯誤**——promise 照樣成功。
+        expect(bgCalledAgain).toBe(false);
+      } else {
+        // 沒繼承訊號：背景那一輪在 root 停止之後照樣跑完。
+        expect(bgCalledAgain).toBe(true);
       }
+      expect(unhandled.map(String)).toEqual([]);
     });
 
     for (const [label, bgTurns] of [
@@ -1142,52 +1078,44 @@ describe('背景那一輪由 root 的工具拉起（第 1、4、5 項的實況�
       ['工具本體拋錯', [call('boom_bg', {}), { content: '背景收到錯誤了' }]],
     ] as const) {
       it(`${mode}：root 還在跑的時候背景${label}——行程不死，root 那一輪照收尾`, async () => {
-        const run = await scenario(mode, [
-          say('spawn_bg', '背景的活'),
-          call('hold', {}),
-          ...bgTurns,
-          { content: '根收尾' },
-        ]);
-        try {
-          run.bg.after = run.bg.root.opened;
-          const submitted = run.pump.submit({ kind: 'message', text: '派' });
-          await run.bg.root.opened;
-          await until(() => run.bg.done.length >= 1, 5000);
-          const outcome = await run.bg.done[0];
-          await settle();
-          run.bg.rootRelease.open();
-          await submitted;
-          await run.pump.whenIdle();
-          await settle();
+        const run = track(
+          await scenario(mode, [
+            say('spawn_bg', '背景的活'),
+            call('hold', {}),
+            ...bgTurns,
+            { content: '根收尾' },
+          ]),
+        );
+        run.bg.after = run.bg.root.opened;
+        const submitted = run.pump.submit({ kind: 'message', text: '派' });
+        await run.bg.root.opened;
+        await until(() => run.bg.done.length >= 1, 5000);
+        const outcome = await run.bg.done[0];
+        await settle();
+        run.bg.rootRelease.open();
+        await submitted;
+        await run.pump.whenIdle();
+        await settle();
 
-          // 模型拋錯落在呼叫方的 promise 上（被我們接住）；工具本體拋錯被圍堵成回饋，整輪不死。
-          expect(outcome).toEqual(
-            label === '模型呼叫拋錯' ? { ok: false, error: `Error: ${OVERLOADED}` } : { ok: true },
-          );
-          const root = run.pump.sessions.list().find((session) => session.address.kind === 'root');
-          expect(root?.log.events.at(-1)?.type).toBe('turn/end');
-          expect(unhandled.map(String)).toEqual([]);
-        } finally {
-          await run.close();
-        }
+        // 模型拋錯落在呼叫方的 promise 上（被我們接住）；工具本體拋錯被圍堵成回饋，整輪不死。
+        expect(outcome).toEqual(
+          label === '模型呼叫拋錯' ? { ok: false, error: `Error: ${OVERLOADED}` } : { ok: true },
+        );
+        const root = run.pump.sessions.list().find((session) => session.address.kind === 'root');
+        expect(root?.log.events.at(-1)?.type).toBe('turn/end');
+        expect(unhandled.map(String)).toEqual([]);
       });
 
       it(`${mode}：root 收掉之後背景才${label}——行程不死`, async () => {
-        const run = await scenario(mode, [
-          say('spawn_bg', '背景的活'),
-          { content: '根收尾' },
-          ...bgTurns,
-        ]);
-        try {
-          const outcome = await rootTurn(run, '派', 1);
-          await settle();
-          expect(outcome).toEqual(
-            label === '模型呼叫拋錯' ? { ok: false, error: `Error: ${OVERLOADED}` } : { ok: true },
-          );
-          expect(unhandled.map(String)).toEqual([]);
-        } finally {
-          await run.close();
-        }
+        const run = track(
+          await scenario(mode, [say('spawn_bg', '背景的活'), { content: '根收尾' }, ...bgTurns]),
+        );
+        const outcome = await rootTurn(run, '派', 1);
+        await settle();
+        expect(outcome).toEqual(
+          label === '模型呼叫拋錯' ? { ok: false, error: `Error: ${OVERLOADED}` } : { ok: true },
+        );
+        expect(unhandled.map(String)).toEqual([]);
       });
     }
   }
@@ -1258,27 +1186,24 @@ describe('第 4 項：背景那一輪走 v3 串流時的孤兒 rejection', () =>
         const count = (registry: typeof bgPump.sessions, type: string) =>
           registry.root.events.filter((event) => event.type === type).length;
         const rootBefore = count(run.pump.sessions, 'model/start');
-        try {
-          await bgPump.submit({ kind: 'message', text: '背景的活' }).catch(() => undefined);
-          await bgPump.whenIdle();
-          await settle();
-          expect(unhandled.map(String)).toEqual([]);
+        defer(() => run.close());
+        defer(() => void detachBg?.());
+        await bgPump.submit({ kind: 'message', text: '背景的活' }).catch(() => undefined);
+        await bgPump.whenIdle();
+        await settle();
+        expect(unhandled.map(String)).toEqual([]);
 
-          // 輪次在背景 pump 自己的日誌裡。
-          expect(bgPump.sessions.root.events.map((event) => event.type)).toContain(expectedEnd);
-          // 事件歸誰：沒接上就進 root 的日誌；兩張都接上就進背景 pump 自己的日誌，root 的不動。
-          const rootGained = count(run.pump.sessions, 'model/start') - rootBefore;
-          // 工具那條有兩次模型呼叫（叫工具、收尾），模型拋錯那條只有一次。
-          const modelStarts = label === '工具本體拋錯' ? 2 : 1;
-          expect(rootGained).toBe(attached ? 0 : modelStarts);
-          expect(count(bgPump.sessions, 'model/start')).toBe(attached ? modelStarts : 0);
-          if (label === '工具本體拋錯') {
-            expect(count(run.pump.sessions, 'tool/call')).toBe(attached ? 0 : 1);
-            expect(count(bgPump.sessions, 'tool/call')).toBe(attached ? 1 : 0);
-          }
-        } finally {
-          detachBg?.();
-          await run.close();
+        // 輪次在背景 pump 自己的日誌裡。
+        expect(bgPump.sessions.root.events.map((event) => event.type)).toContain(expectedEnd);
+        // 事件歸誰：沒接上就進 root 的日誌；兩張都接上就進背景 pump 自己的日誌，root 的不動。
+        const rootGained = count(run.pump.sessions, 'model/start') - rootBefore;
+        // 工具那條有兩次模型呼叫（叫工具、收尾），模型拋錯那條只有一次。
+        const modelStarts = label === '工具本體拋錯' ? 2 : 1;
+        expect(rootGained).toBe(attached ? 0 : modelStarts);
+        expect(count(bgPump.sessions, 'model/start')).toBe(attached ? modelStarts : 0);
+        if (label === '工具本體拋錯') {
+          expect(count(run.pump.sessions, 'tool/call')).toBe(attached ? 0 : 1);
+          expect(count(bgPump.sessions, 'tool/call')).toBe(attached ? 1 : 0);
         }
       });
     }

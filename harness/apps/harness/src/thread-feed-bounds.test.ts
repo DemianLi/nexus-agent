@@ -4,12 +4,20 @@ import type { ThreadFeedFrame } from '@nexus/wire';
 import { describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
-import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH, chain } from './fixtures.js';
+import {
+  emptyCommandPoint,
+  loopbackRequest,
+  TEST_BROWSER_AUTH,
+  chain,
+  useCleanup,
+} from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { composeAttachSessions } from './session-attach.js';
 import { ThreadFeed } from './thread-feed.js';
 import type { PumpActivity, ThreadPump } from './thread-pump.js';
 import { createWireHandler } from './wire-handler.js';
+
+const { track } = useCleanup();
 
 /**
  * 全域下行每條線的位元組上限（[#1504](https://github.com/DemianLi/nexus-agent/issues/1504) 驗收 5，`ThreadFeed` 這一邊）。
@@ -197,36 +205,34 @@ describe('巢狀太深的 frame（偏離 D，#1560 N1384）', () => {
 describe('createWireHandler 把上限交給全域下行', () => {
   it('downlinkMaxBytes 調到 20：全域下行第一顆狀態 frame 就超限被收，warn 經 handler 的 warn 出去', async () => {
     const warned: string[] = [];
-    const handler = createWireHandler({
-      auth: TEST_BROWSER_AUTH,
-      downlinkMaxBytes: 20,
-      warn: (message) => warned.push(message),
-      createAgent: async () => {
-        const built = await createNexusAgent({
-          model: new ScriptedChatModel({ turns: [{ content: '好。' }] }),
-          checkpointer: new MemorySaver(),
-          plugins: [],
-        });
-        return {
-          agent: built.agent,
-          commands: emptyCommandPoint(),
-          attachSessions: composeAttachSessions(built),
-          dispose: built.dispose,
-        };
-      },
+    const handler = track(
+      createWireHandler({
+        auth: TEST_BROWSER_AUTH,
+        downlinkMaxBytes: 20,
+        warn: (message) => warned.push(message),
+        createAgent: async () => {
+          const built = await createNexusAgent({
+            model: new ScriptedChatModel({ turns: [{ content: '好。' }] }),
+            checkpointer: new MemorySaver(),
+            plugins: [],
+          });
+          return {
+            agent: built.agent,
+            commands: emptyCommandPoint(),
+            attachSessions: composeAttachSessions(built),
+            dispose: built.dispose,
+          };
+        },
+      }),
+    );
+    const client = createWireClient({
+      baseUrl: 'http://feed-bounds.test',
+      fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
     });
-    try {
-      const client = createWireClient({
-        baseUrl: 'http://feed-bounds.test',
-        fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-      });
-      const feed = await client.openThreadFeed();
-      await client.runStart('t1', '嗨');
-      // 沒調上限的話這裡會拿到一顆 `status`；超限被收，線直接結束。
-      expect(await feed.next()).toEqual({ done: true, value: undefined });
-      expect(warned.filter((message) => message.includes('全域下行'))).not.toEqual([]);
-    } finally {
-      await handler.close();
-    }
+    const feed = await client.openThreadFeed();
+    await client.runStart('t1', '嗨');
+    // 沒調上限的話這裡會拿到一顆 `status`；超限被收，線直接結束。
+    expect(await feed.next()).toEqual({ done: true, value: undefined });
+    expect(warned.filter((message) => message.includes('全域下行'))).not.toEqual([]);
   });
 });

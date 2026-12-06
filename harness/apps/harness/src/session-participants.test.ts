@@ -9,7 +9,7 @@
  * @see [#126](https://github.com/DemianLi/nexus-agent/issues/126)
  */
 
-import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
+import { OPTIONAL_ROWS_PATCH, useCleanup } from './fixtures.js';
 import { PassThrough } from 'node:stream';
 
 import { PROBE_OBJECTIVE } from './cli-session-participant.fixture.js';
@@ -28,6 +28,8 @@ import { createWireHandler } from './wire-handler.js';
 import { composeAttachSessions } from './session-attach.js';
 import { createGoalPlugin, goalCoreOf } from './goal.fixture.js';
 import { GOALS_SERVICE } from '@nexus/goal';
+
+const { defer } = useCleanup();
 
 const MODEL = (): ScriptedChatModel => new ScriptedChatModel({ turns: [{ content: '好的。' }] });
 
@@ -73,13 +75,10 @@ describe('組裝點', () => {
       plugins: [createEchoPlugin()],
     });
     const sessions = new SessionRegistry('none');
-    try {
-      const detach = attachSession(sessions);
-      expect(detach).toBeTypeOf('function');
-      detach();
-    } finally {
-      await dispose();
-    }
+    defer(dispose);
+    const detach = attachSession(sessions);
+    expect(detach).toBeTypeOf('function');
+    detach();
   });
 
   it('有人 join 就接得起來，交出去的是呼叫端給的那一份日誌', async () => {
@@ -87,23 +86,20 @@ describe('組裝點', () => {
       model: MODEL(),
       plugins: [createEchoPlugin(), createGoalPlugin()],
     });
-    try {
-      const goals = goalCoreOf(services.use(GOALS_SERVICE));
-      const sessions = new SessionRegistry('one');
-      const log = sessions.root;
-      const detach = attachSession(sessions);
-      expect(detach).toBeDefined();
-      // **lazy**：接上日誌的那一刻不建服務，第一次被問到才建（#1486）。
-      expect(goals.existingFor(log)).toBeUndefined();
-      const service = goals.serviceFor(log);
-      service.create({ objective: '接上了' });
-      expect(log.events.map((event) => event.type)).toEqual(['goal/change']);
-      detach();
-      // 服務跟著日誌而不是跟著 `attachSession`：撤掉參與者之後同一份日誌問到的還是同一個。
-      expect(goals.existingFor(log)).toBe(service);
-    } finally {
-      await dispose();
-    }
+    defer(dispose);
+    const goals = goalCoreOf(services.use(GOALS_SERVICE));
+    const sessions = new SessionRegistry('one');
+    const log = sessions.root;
+    const detach = attachSession(sessions);
+    expect(detach).toBeDefined();
+    // **lazy**：接上日誌的那一刻不建服務，第一次被問到才建（#1486）。
+    expect(goals.existingFor(log)).toBeUndefined();
+    const service = goals.serviceFor(log);
+    service.create({ objective: '接上了' });
+    expect(log.events.map((event) => event.type)).toEqual(['goal/change']);
+    detach();
+    // 服務跟著日誌而不是跟著 `attachSession`：撤掉參與者之後同一份日誌問到的還是同一個。
+    expect(goals.existingFor(log)).toBe(service);
   });
 });
 

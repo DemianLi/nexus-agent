@@ -17,9 +17,12 @@ import {
   TEST_BROWSER_AUTH,
   testSessionCookie,
   recordingTool,
+  useCleanup,
 } from './fixtures.js';
 import { BrowserAuth } from './browser-auth.js';
 import { createWireHandler } from './wire-handler.js';
+
+const { defer } = useCleanup();
 
 /**
  * web 與 agent 之間那條線。
@@ -675,35 +678,29 @@ describe('線的兩端與真實組裝點對得上', () => {
       model: new ScriptedChatModel({ turns: [{ content: '好。' }] }),
       plugins: [],
     });
-    try {
-      // **這一行才是斷言。** 其餘測試用 `createDeepAgent` 加 cast 是為了拿到腳本化的
-      // 模型與中斷設定；cast 會把型別檢查整個關掉，所以「真實 agent 滿足 PumpAgent」
-      // 這件事只有這裡驗得到——編不過就是 `PumpAgent` 的形狀錯了。
-      const assignable: PumpAgent = agent;
-      const handler = createWireHandler({
-        auth: TEST_BROWSER_AUTH,
-        createAgent: async () => ({
-          agent: assignable,
-          attachSessions: noSessions,
-          commands: emptyCommandPoint(),
-          dispose: async () => undefined,
-        }),
-      });
-      const client = createWireClient({
-        baseUrl: BASE_URL,
-        fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
-      });
-      const events = await client.openEvents('real', { channels: ['messages'] });
-      await client.runStart('real', '哈囉。');
-      const frames = await collectUntil(
-        events,
-        (collected) => textsFromWire(collected).length === 1,
-      );
-      expect(textsFromWire(frames)).toEqual(['好。']);
-      await handler.close();
-    } finally {
-      await dispose();
-    }
+    defer(dispose);
+    // **這一行才是斷言。** 其餘測試用 `createDeepAgent` 加 cast 是為了拿到腳本化的
+    // 模型與中斷設定；cast 會把型別檢查整個關掉，所以「真實 agent 滿足 PumpAgent」
+    // 這件事只有這裡驗得到——編不過就是 `PumpAgent` 的形狀錯了。
+    const assignable: PumpAgent = agent;
+    const handler = createWireHandler({
+      auth: TEST_BROWSER_AUTH,
+      createAgent: async () => ({
+        agent: assignable,
+        attachSessions: noSessions,
+        commands: emptyCommandPoint(),
+        dispose: async () => undefined,
+      }),
+    });
+    const client = createWireClient({
+      baseUrl: BASE_URL,
+      fetch: async (input, init) => handler.handle(loopbackRequest(input as string, init)),
+    });
+    const events = await client.openEvents('real', { channels: ['messages'] });
+    await client.runStart('real', '哈囉。');
+    const frames = await collectUntil(events, (collected) => textsFromWire(collected).length === 1);
+    expect(textsFromWire(frames)).toEqual(['好。']);
+    await handler.close();
   });
 });
 
