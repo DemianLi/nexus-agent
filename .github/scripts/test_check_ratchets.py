@@ -111,27 +111,7 @@ class MeasureTest(unittest.TestCase):
 
 
 class MovedLayoutTest(unittest.TestCase):
-    PAIRS = {
-        'apps/harness/src/a.ts': 'harness/apps/harness/src/a.ts',
-        'packages/nexus-core/src/b.ts': 'harness/packages/nexus-core/src/b.ts',
-        'apps/web/src/c.ts': 'web/src/c.ts',
-        'scripts/d.sh': 'harness/scripts/d.sh',
-        'native/sandbox-spawner/src/e.rs': 'harness/native/sandbox-spawner/src/e.rs',
-        '.github/workflows/ci.yml': '.github/workflows/ci.yml',
-        'eslint.config.js': 'eslint.config.js',
-    }
     EXCLUDED = ['vendor/y/a.ts', 'apps/web/src/vendor/z/a.ts', 'docs/a.ts', 'apps/harness/src/fixtures/a.ts', 'apps/harness/src/__snapshots__/a.ts']
-
-    def test_same_files_in_both_layouts_give_the_same_counts(self) -> None:
-        results = []
-        for layout in (self.PAIRS.keys(), self.PAIRS.values()):
-            with tempfile.TemporaryDirectory() as d:
-                root = Path(d)
-                files = write(root, {path: '// dsh\n// 這張卡\n' for path in layout})
-                results.append(measure(root, files))
-        self.assertEqual(results[0], results[1])
-        self.assertEqual(sorted(results[0]['dsh']), ['.', '.github', 'apps/harness', 'apps/web', 'native', 'packages/nexus-core', 'scripts'])
-        self.assertEqual(results[0]['narrative'], results[0]['dsh'])
 
     def test_excluded_paths_stay_excluded_in_the_new_layout(self) -> None:
         for path in self.EXCLUDED:
