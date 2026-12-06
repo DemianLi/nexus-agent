@@ -14,6 +14,7 @@
 //! - 同時最多 [`MAX_LINKS`] 條，到了就不 accept，多的排在 listen 的 backlog。
 //! - 連不上葉子：進來的那一條直接關。連是非阻塞的，葉子的 backlog 滿了也算連不上。
 
+use nexus_sandbox_spawner::sys::{errno, pollfd};
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
@@ -27,14 +28,6 @@ pub const BUFFER: usize = 64 * 1024;
 pub const MAX_LINKS: usize = 64;
 /// accept 出錯（開檔數用完之類）之後多久不看 listener。
 pub const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
-
-fn pollfd(fd: RawFd, events: libc::c_short) -> libc::pollfd {
-    libc::pollfd {
-        fd,
-        events,
-        revents: 0,
-    }
-}
 
 /// 一條連線的一端。
 struct End {
@@ -88,10 +81,6 @@ fn events(end: &End, from: &Half, to: &Half) -> libc::pollfd {
         events |= libc::POLLOUT;
     }
     pollfd(if end.gone { -1 } else { end.fd.as_raw_fd() }, events)
-}
-
-fn errno() -> i32 {
-    io::Error::last_os_error().raw_os_error().unwrap_or(0)
 }
 
 /// 寫到寫完或 EAGAIN 為止，回寫出去的位元組數。

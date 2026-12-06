@@ -2,6 +2,7 @@
 
 use super::memory::{HEAP_LINE_PREFIX, HEAP_MARKER, HEAP_TAIL};
 use crate::protocol::{frame, take_frame_within, DecodeError, MAX_FRAME};
+use crate::sys::{errno, pollfd};
 use std::ffi::OsString;
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::process::CommandExt;
@@ -11,10 +12,6 @@ use std::time::Instant;
 
 /// `receive` 與 stderr 轉送一次最多讀這麼多：對方一直寫也會交回迴圈，計時器、訊號與別的通道照樣輪得到。
 pub const READ_BUDGET: usize = 64 * 1024;
-
-fn errno() -> i32 {
-    std::io::Error::last_os_error().raw_os_error().unwrap_or(0)
-}
 
 fn set_nonblocking(fd: &OwnedFd) {
     // SAFETY：只改這個 fd 的狀態旗標。
@@ -249,11 +246,7 @@ impl Chan {
             if left.is_zero() {
                 return false;
             }
-            let mut pfd = libc::pollfd {
-                fd,
-                events: libc::POLLOUT,
-                revents: 0,
-            };
+            let mut pfd = pollfd(fd, libc::POLLOUT);
             let ms = libc::c_int::try_from(left.as_millis().max(1)).unwrap_or(libc::c_int::MAX);
             // SAFETY：一個 pollfd。
             unsafe { libc::poll(&mut pfd, 1, ms) };

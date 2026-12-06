@@ -19,6 +19,7 @@ use nexus_sandbox_spawner::protocol::frame;
 use nexus_sandbox_spawner::supervisor_protocol::{
     ConversationCommand, ConversationReport, PROTOCOL_VERSION,
 };
+use nexus_sandbox_spawner::sys::pollfd;
 use rig::{me, Leaf, Rig, GUARD};
 use std::io::{ErrorKind, Read, Write};
 use std::net::Shutdown;
@@ -582,11 +583,7 @@ fn a_reader_that_stops_holds_the_writer_back() {
         match (&front).write(&big[written..]) {
             Ok(n) => written += n,
             Err(err) if err.kind() == ErrorKind::WouldBlock => {
-                let mut pfd = libc::pollfd {
-                    fd: std::os::fd::AsRawFd::as_raw_fd(&front),
-                    events: libc::POLLOUT,
-                    revents: 0,
-                };
+                let mut pfd = pollfd(std::os::fd::AsRawFd::as_raw_fd(&front), libc::POLLOUT);
                 // SAFETY：一個 pollfd。
                 if unsafe { libc::poll(&mut pfd, 1, 2_000) } == 0 {
                     break;
@@ -667,11 +664,7 @@ fn a_response_from_a_leaf_that_never_read_the_request_arrives_whole() {
     front.write_all(b"request").unwrap();
     // 葉子這一端可讀就表示請求已經轉到。故意不讀：帶著沒讀的資料關，Linux 讓對端收到 `ECONNRESET`（`POLLERR`），
     // 不只是 `POLLHUP`。
-    let mut pfd = libc::pollfd {
-        fd: std::os::fd::AsRawFd::as_raw_fd(&behind),
-        events: libc::POLLIN,
-        revents: 0,
-    };
+    let mut pfd = pollfd(std::os::fd::AsRawFd::as_raw_fd(&behind), libc::POLLIN);
     // SAFETY：一個 pollfd。
     let ready = unsafe { libc::poll(&mut pfd, 1, GUARD.as_millis() as libc::c_int) };
     assert_eq!(ready, 1, "請求一直沒轉到葉子");

@@ -101,6 +101,7 @@ use crate::supervisor_protocol::{
     ConversationReport, DeathCause, FrontEvent, FrontRequest, HostCommand, HostReport, OpenMode,
     Role, TurnPhase, DEATH_CAUSES, HOST_EXIT_CONFIG, PROTOCOL_VERSION,
 };
+use crate::sys::pollfd;
 use audit::{Audit, Exit, Record};
 use composition::Composition;
 #[cfg(test)]
@@ -695,28 +696,16 @@ impl Supervisor {
                 }
             }
 
-            let mut fds = vec![libc::pollfd {
-                fd: self.sigfd,
-                events: libc::POLLIN,
-                revents: 0,
-            }];
+            let mut fds = vec![pollfd(self.sigfd, libc::POLLIN)];
             let mut slots = vec![Slot::Signal];
             let mut watch = |chan: &Chan, read_slot: Slot, write_slot: Slot| {
                 let (read, write) = chan.poll_fds();
                 if let Some(fd) = read {
-                    fds.push(libc::pollfd {
-                        fd,
-                        events: libc::POLLIN,
-                        revents: 0,
-                    });
+                    fds.push(pollfd(fd, libc::POLLIN));
                     slots.push(read_slot);
                 }
                 if let Some(fd) = write {
-                    fds.push(libc::pollfd {
-                        fd,
-                        events: libc::POLLOUT,
-                        revents: 0,
-                    });
+                    fds.push(pollfd(fd, libc::POLLOUT));
                     slots.push(write_slot);
                 }
             };
@@ -762,11 +751,7 @@ impl Supervisor {
             }
             for conversation in &self.conversations {
                 if let Some(fd) = conversation.stderr.as_ref().and_then(StderrTap::poll_fd) {
-                    fds.push(libc::pollfd {
-                        fd,
-                        events: libc::POLLIN,
-                        revents: 0,
-                    });
+                    fds.push(pollfd(fd, libc::POLLIN));
                     slots.push(Slot::ConversationStderr {
                         pid: conversation.proc.pid,
                     });
