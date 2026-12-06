@@ -14,7 +14,7 @@
  * - 委派子代理的 `subagent`（預設關，開了之後模型視野裡取代 `task`）：同 `task`。
  * - 背景子代理的三顆管理工具 `list_agents`、`interrupt_agent`、`send_message`（名字照 dsh，#737）：純文字結果，只有標題，不做專屬卡。
  * - 子代理選模型的 `list_subagent_models`（有政策才有，#877）：同上，純文字、只有標題。
- * - 從會話日誌讀回被摘要原文的 `history_read`、`history_search`（#2777）：純文字結果，不做專屬卡。
+ * - 從會話日誌讀回被摘要原文的 `history_read`、`history_search`：純文字結果，不做專屬卡。
  * - `@nexus/plugin-sandbox-policy` 的 `request_sandbox_escalation`。
  *
  * @module
@@ -54,7 +54,7 @@ export interface ToolRow {
   readonly title?: string;
   /**
    * 專屬摘要：回 `undefined` 就退到 adapter 的欄位挑法。字串不必先截，`toolSummary` 統一截第一行。
-   * `copy_file` 兩個路徑都有時寫成「來源 → 目的」；只挑一個路徑看不出從哪裡複製到哪裡（#2289）。
+   * `copy_file` 兩個路徑都有時寫成「來源 → 目的」；只挑一個路徑看不出從哪裡複製到哪裡。
    */
   readonly summary?: (args: Readonly<Record<string, unknown>>) => string | undefined;
 }
@@ -85,7 +85,7 @@ export const TOOLS: Readonly<Record<string, ToolRow & { readonly phrase: ToolPhr
     phrase: phrase('執行', '執行程式', (n) => `執行了 ${n} 段程式`),
   },
   echo: { adapter: others, title: '回聲', phrase: phrase('回聲', '回聲', (n) => `回聲了 ${n} 次`) },
-  // 刪檔不能復原（基座的工具說明寫明），標題不能是一句「工具」；參數只有 `file_path`，摘要退到第一個字串值就是它（#672）。
+  // 刪檔不能復原（基座的工具說明寫明），標題不能是一句「工具」；參數只有 `file_path`，摘要退到第一個字串值就是它。
   delete: {
     adapter: others,
     title: '刪除檔案',
@@ -162,7 +162,7 @@ export const TOOLS: Readonly<Record<string, ToolRow & { readonly phrase: ToolPhr
     title: '交付檔案',
     phrase: phrase('交付檔案', '交付檔案', (n) => `交付了 ${n} 次檔案`),
   },
-  // 同核准面板的名稱（#1292）：同一件事只有一種說法，改字只改 `features/tool/sandbox-escalation.ts`。
+  // 同核准面板的名稱：同一件事只有一種說法，改字只改 `features/tool/sandbox-escalation.ts`。
   [SANDBOX_ESCALATION_TOOL]: {
     adapter: others,
     title: ESCALATION_TITLE,
@@ -202,7 +202,7 @@ export function adapterOf(name: string): ToolAdapter {
   return rowOf(name).adapter;
 }
 
-/** 宿主頁工具（#2374）的標題前面那幾個字，後面接宣告時的名字。 */
+/** 宿主頁工具的標題前面那幾個字，後面接宣告時的名字。 */
 const HOST_TOOL_TITLE_PREFIX = '頁面工具：';
 
 /**
@@ -226,7 +226,7 @@ export function hasOwnTitle(name: string): boolean {
 }
 
 /**
- * 一列一句（#3020）的列尾要不要另寫原始工具名：只有表上沒有的（MCP）要。
+ * 一列一句的列尾要不要另寫原始工具名：只有表上沒有的（MCP）要。
  */
 export function sentenceNeedsName(name: string): boolean {
   return !name.startsWith(HOST_TOOL_PREFIX) && !isKnown(name);

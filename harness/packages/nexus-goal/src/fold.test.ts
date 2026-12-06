@@ -444,22 +444,22 @@ describe('什麼推得動 roundsStarted', () => {
     // 「這一種推得動輪次嗎？」
     //
     // **所有種類裡只有 `turn/start` 的答案是「推」，而且只有它的 `kind: 'goal'` 那一支**
-    // （[#180](https://github.com/DemianLi/nexus-agent/issues/180)）：那一支是排程器排的
+    // 那一支是排程器排的
     // 續行輪次，`kind` 為 `message`／`resume` 的兩支照樣不推——它們是人打的，不花目標的
     // 輪次預算。其餘的：四種是進入點寫的人類活動，`goal/change` 是狀態本身，剩下的見下。
     //
-    // **`todo/write` 是這條絆索第一次真的擋下人**（[#132](https://github.com/DemianLi/nexus-agent/issues/132)）。
+    // **`todo/write` 是這條絆索第一次真的擋下人**。
     // 它的答案也是不推，而理由不是「它不重要」：goal 的輪次預算數的是**目標驅動的
     // 使用者輪次**，而 todo 是模型在**同一輪之內**改自己的規劃草稿——一輪裡寫五次
     // 清單仍然是一輪。把它算進去的話，`maxGoalRounds` 會變成「模型改了幾次計畫」的
     // 上限，那不是任何人設定它時想限制的東西。
     //
-    // **`model/usage` 是第二次**（[#153](https://github.com/DemianLi/nexus-agent/issues/153)）。
+    // **`model/usage` 是第二次**。
     // 答案同樣是不推，理由跟 `todo/write` 同型但更遠：它一輪有幾格模型呼叫就有幾筆，
     // 而「叫了幾次模型」正是 `recursionLimit` 在管的東西，不是 `maxGoalRounds`。兩個
     // 預算數的是兩件事，讓其中一個去數另一個那件事，兩個都會失準。
     //
-    // **`compaction/summary` 是第三次**（[#143](https://github.com/DemianLi/nexus-agent/issues/143)）。
+    // **`compaction/summary` 是第三次**。
     // 不推，而這一次的理由最乾脆：它記的是**上下文被壓過一次**，跟目標推進到哪裡完全無關。
     // 真要說有關係也是反向的——一場長任務壓縮得越多，代表它走得越久，讓它去推一個
     // 「還能再問幾輪」的預算等於因為對話變長而扣使用者的額度。
@@ -469,7 +469,7 @@ describe('什麼推得動 roundsStarted', () => {
     // 寫它的是人打的 `/sandbox`（加上接線當下釘的那顆起始值）。讓一個「人動了一下設定」
     // 去扣「還能再問幾輪」的預算，等於因為使用者收緊了沙箱而懲罰他。
     //
-    // **`session/end-seed` 是第五次**（[#251](https://github.com/DemianLi/nexus-agent/issues/251)）。
+    // **`session/end-seed` 是第五次**。
     // 不推：它不是任何人做的事，是建構子替一份續接回來的日誌畫的那條線。**也不在這裡歸零**
     // ——續接之後輪次照舊，理由是 #251 拍板的那一條：輪次上限是人給自主續行的預算，重開
     // 一個行程就把它洗掉的話，上限就只擋得住不肯重開的人。
@@ -477,49 +477,49 @@ describe('什麼推得動 roundsStarted', () => {
     // `plan/mode`（#251 的第二刀）：不推。它是人或 `exit_plan_mode` 選的模式，不是一輪；
     // 模式開關幾次都不該吃掉自主續行的預算。
     //
-    // `subagent/model-selection-policy`（#875）：不推。它是會話建立時取樣的一次性政策，不是一輪。
+    // `subagent/model-selection-policy`：不推。它是會話建立時取樣的一次性政策，不是一輪。
     //
-    // `subagent/catalog`（#1023）：不推。它記的是一次工具呼叫派出了子代理，一輪裡派幾個有幾顆，同 `tool/call`。
+    // `subagent/catalog`：不推。它記的是一次工具呼叫派出了子代理，一輪裡派幾個有幾顆，同 `tool/call`。
     //
-    // `compaction/prune`（#1302）：不推。它記的是工具結果剪刀剪了哪幾顆，跟壓縮一樣是上下文的處置，跟目標推進到哪裡無關。
+    // `compaction/prune`：不推。它記的是工具結果剪刀剪了哪幾顆，跟壓縮一樣是上下文的處置，跟目標推進到哪裡無關。
     //
-    // `compaction/truncate-args`（#1303）：不推。同 `compaction/prune`，記的是舊工具呼叫參數被縮短了哪幾個，是上下文的處置。
+    // `compaction/truncate-args`：不推。同 `compaction/prune`，記的是舊工具呼叫參數被縮短了哪幾個，是上下文的處置。
     //
-    // `subagent/descriptor`（#1271）：不推。它在子代理自己的日誌上，記那個子代理是誰（規格、模型），不是一輪的開始。
+    // `subagent/descriptor`：不推。它在子代理自己的日誌上，記那個子代理是誰（規格、模型），不是一輪的開始。
     //
-    // `tool/call`／`tool/result`（[#264](https://github.com/DemianLi/nexus-agent/issues/264)）：
+    // `tool/call`／`tool/result`：
     // 不推，理由同 `model/usage` 而且更直接——一輪裡叫幾次工具，是 `recursionLimit` 在管的
     // 那件事，一輪可以叫幾十次。讓它去推輪次，`maxGoalRounds` 就變成工具呼叫次數的上限。
     //
-    // `model/start`／`model/end`（[#266](https://github.com/DemianLi/nexus-agent/issues/266)）：
+    // `model/start`／`model/end`：
     // 不推，同 `model/usage`——一輪叫幾次模型不是輪次。
     //
-    // `llm/retry`／`llm/retry-started`（[#712](https://github.com/DemianLi/nexus-agent/issues/712)）：不推。
+    // `llm/retry`／`llm/retry-started`：不推。
     // 它們落在一次模型呼叫的起訖之間，重試幾次都還是同一次呼叫，理由同 `model/start`。
     //
-    // `feedback/*`（[#278](https://github.com/DemianLi/nexus-agent/issues/278)）：不推——人事後
+    // `feedback/*`：不推——人事後
     // 對某一輪按讚踩、寫回饋，那一輪早就算過了；讓它推，每評一次就吃掉一格 `maxGoalRounds`。
     //
-    // `assistant/message`／`user/message`（[#305](https://github.com/DemianLi/nexus-agent/issues/305)）：
+    // `assistant/message`／`user/message`：
     // 不推。前者一次模型呼叫一顆，理由同 `model/usage`。後者是外掛塞進對話的一則話——**其中一個生產者
     // 就是 goal 自己的收尾**，讓它推的話，收尾一次就多算一輪，而那一輪根本沒有開始。
-    // `deliverables/presented`（[#441](https://github.com/DemianLi/nexus-agent/issues/441)）：不推。它是一次
+    // `deliverables/presented`：不推。它是一次
     // 工具呼叫成功之後的紀錄，一輪裡要幾顆有幾顆，同 `tool/result`。
-    // `workspace/changes`（[#443](https://github.com/DemianLi/nexus-agent/issues/443)）：不推。它是一輪收尾時的
+    // `workspace/changes`：不推。它是一輪收尾時的
     // 改動紀錄，不是一輪的開始。
-    // `context/measure`（[#528](https://github.com/DemianLi/nexus-agent/issues/528)）：不推。摘要器每次模型呼叫
+    // `context/measure`：不推。摘要器每次模型呼叫
     // 記一顆，理由同 `model/usage`。
-    // `inbox/spliced`（[#637](https://github.com/DemianLi/nexus-agent/issues/637)）：不推。它是人送出、還沒開跑的
-    // 那幾句的變動；那一件真的開跑時有自己的 `turn/start`，推的是那一顆。續行走佇列（#638）之後也一樣。
-    // `approval/policy`（[#437](https://github.com/DemianLi/nexus-agent/issues/437)）：不推。核准政策的起始值與切換，
+    // `inbox/spliced`：不推。它是人送出、還沒開跑的
+    // 那幾句的變動；那一件真的開跑時有自己的 `turn/start`，推的是那一顆。續行走佇列之後也一樣。
+    // `approval/policy`：不推。核准政策的起始值與切換，
     // 不是一輪的開始；同 `sandbox/mode`（住在別的套件、這張表看不到）。
-    // `request/header`／`request/system`（[#1020](https://github.com/DemianLi/nexus-agent/issues/1020)）：不推。
+    // `request/header`／`request/system`：不推。
     // 模型被叫那一刻的設定與系統提示詞快照，變了才記、一次呼叫最多各一顆，理由同 `model/start`。
-    // `session/title`（[#647](https://github.com/DemianLi/nexus-agent/issues/647)）：不推。它跟在一顆人打的
+    // `session/title`：不推。它跟在一顆人打的
     // `turn/start` 後面，推的是那一顆。
-    // `image/offload`（[#1270](https://github.com/DemianLi/nexus-agent/issues/1270)）：不推。每次叫模型之前，圖片額度超出時記的省略決定，
+    // `image/offload`：不推。每次叫模型之前，圖片額度超出時記的省略決定，
     // 不是一輪的開始，理由同 `context/measure`。
-    // `session/title-llm-request`（[#650](https://github.com/DemianLi/nexus-agent/issues/650)）：不推。LLM 標題在背景
+    // `session/title-llm-request`：不推。LLM 標題在背景
     // 跑、寫在一輪之外，不是一輪的開始。
     //
     // **這張表只列這個編譯單元看得到的種類**（#679 第 4 步）：核心的 `SessionEventMap` 加上本套件自己補的 `goal/change`。

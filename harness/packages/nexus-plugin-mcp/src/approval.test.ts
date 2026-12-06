@@ -1,5 +1,5 @@
 /**
- * MCP 那一列的核准宣告（[#1622](https://github.com/DemianLi/nexus-agent/issues/1622)）在插件這一層的驗收：設定的形狀、閘門對哪些
+ * MCP 那一列的核准宣告在插件這一層的驗收：設定的形狀、閘門對哪些
  * 工具回 `ask`、閘門跟工具同進同退。
  *
  * 「核准前 server 收不到 `tools/call`」量在 harness 那一側（`harness/apps/harness/src/mcp-approval-wire.test.ts`）：那裡才有核准中介層、

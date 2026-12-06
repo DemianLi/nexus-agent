@@ -10,13 +10,13 @@ import { stubCmdkLayout } from '@/test/cmdk';
 import { memoryStorage, WithRightSidebar } from '@/test/right-sidebar';
 
 /**
- * 審查頁（#443 web 第二刀）：點卡片的標頭或一列，在右側欄打開這一輪的分頁（#640），看那個檔在這一輪的比較。
+ * 審查頁（#443 web 第二刀）：點卡片的標頭或一列，在右側欄打開這一輪的分頁，看那個檔在這一輪的比較。
  * jsdom 沒有 `matchMedia`，畫的是停靠那一種。
  */
 
 /**
  * 右側欄把版面記在 `localStorage`：每個測試換一份新的，不然上一個測試開的分頁會留到下一個。Node 25 的全域蓋住
- * jsdom 那份的問題已由 `vitest.shared.ts` 統一關掉（#1602）；這份 stub 是為了每條測試之間隔離。
+ * jsdom 那份的問題已由 `vitest.shared.ts` 統一關掉；這份 stub 是為了每條測試之間隔離。
  */
 beforeEach(() => {
   vi.stubGlobal('localStorage', memoryStorage());

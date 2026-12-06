@@ -56,6 +56,7 @@ use nexus_sandbox_spawner::supervisor_protocol::{
     decode_conversation_command, encode_conversation_report, ConversationCommand,
     ConversationReport, PROTOCOL_VERSION,
 };
+use nexus_sandbox_spawner::sys::pollfd;
 use std::ffi::OsString;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::net::UnixListener;
@@ -184,14 +185,6 @@ fn parse(args: Vec<OsString>) -> Result<Args, String> {
 fn bind(path: &Path) -> std::io::Result<UnixListener> {
     let _ = std::fs::remove_file(path);
     UnixListener::bind(path)
-}
-
-fn pollfd(fd: libc::c_int, events: libc::c_short) -> libc::pollfd {
-    libc::pollfd {
-        fd,
-        events,
-        revents: 0,
-    }
 }
 
 struct Composition {

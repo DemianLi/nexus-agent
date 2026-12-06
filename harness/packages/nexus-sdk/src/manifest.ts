@@ -2,14 +2,14 @@
  * 插件的 manifest：身分、提供什麼、需要什麼、設定的形狀、什麼時候生效、要什麼特權。
  *
  * 決議 §3-4 第 10 條：**必填，缺一個就不載入**。這支驗證只是函式庫——載入期的接線（`plugin-config.ts`）
- * 不在這一刀（#1416 PR 1），所以它今天不會擋任何出貨的列。
+ * 不在這一刀，所以它今天不會擋任何出貨的列。
  *
  * ## 必填欄位
  *
  * 身分不只 `package.json` 的 `name`／`version` 加 Loader 的列 id，還要 id、owner、provides、
  * consumes、capabilities、reload。這些必填欄位是產品需求（決議 §五登記）。`config` 用 zod `strictObject` 是沿用既有偏離（`@nexus/core` 的 `plugin.ts` 檔頭）。
  *
- * ## `reload` 拆成兩軸（#1136）
+ * ## `reload` 拆成兩軸
  *
  * 一條 `即時／需重啟` 說不清「改程式碼」與「改設定」是兩回事：
  *
@@ -20,8 +20,7 @@
  * | `config` | `next-thread` | 設定一改，下一條 thread 看到新值，開著的不動 |
  * | `config` | `restart` | 設定一改要重啟行程 |
  *
- * **`code: 'coexist'` 今天被拒收**：兩版並存的案例要等版本路由那張卡落地才驗得到，先收下就是一個沒驗過的宣告
- * （demian 2026-10-13 拍板，Q4）。
+ * **`code: 'coexist'` 今天被拒收**：兩版並存的案例要等版本路由那張卡落地才驗得到，先收下就是一個沒驗過的宣告。
  *
  * **插件只宣告自己知道的那一半。** 宿主那一半（這一列被宿主 import、自建、起動期讀）由宿主機械算出，今天是
  * `harness/apps/harness/src/plugin-row-classes.ts`；{@link effectiveReload} 取兩邊較嚴的那個，不是只看 manifest。

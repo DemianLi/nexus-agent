@@ -11,8 +11,8 @@ export interface PendingPosition {
 
 /**
  * 待決的那一句（規格 §8）：**狀態列唸的與面板的 `aria-label` 是同一句**，所以只寫在這裡；面板看得到的名稱列是它的縮寫
- * （{@link pendingHead}）。只有一個待決時不帶進度；兩個以上帶「（1／2）」。計劃審核（#654）叫「計劃待審」，同側欄那一列的狀態字。
- * 沙箱升級（#1292）不露工具名，叫「{@link ESCALATION_TITLE}」；其他工具是工具名。
+ * （{@link pendingHead}）。只有一個待決時不帶進度；兩個以上帶「（1／2）」。計劃審核叫「計劃待審」，同側欄那一列的狀態字。
+ * 沙箱升級不露工具名，叫「{@link ESCALATION_TITLE}」；其他工具是工具名。
  */
 export function pendingLabel(
   pending: PendingInput,

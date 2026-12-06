@@ -24,6 +24,7 @@ import {
   noSessions,
   serveClient,
   TEST_BROWSER_AUTH,
+  useCleanup,
 } from './fixtures.js';
 import { assemblyWitness, resetAssemblyWitness } from './assembly-witness.fixture.js';
 import { openJsonlSessionStore, projectKey } from './jsonl-session-store.js';
@@ -40,6 +41,7 @@ afterEach(async () => {
   await running?.close();
   running = undefined;
 });
+const { defer } = useCleanup();
 
 async function tmp(): Promise<string> {
   return mkdtemp(join(tmpdir(), 'nexus-serve-list-'));
@@ -183,19 +185,16 @@ describe('GET /threads', () => {
       directory: join(root, projectKey(process.cwd())),
     }).resume('alpha');
 
-    try {
-      const second = await start(root);
-      const listed = await list(second);
-      expect(listed.kind === 'ok' && listed.result.items.map((item) => item.threadId)).toEqual([
-        'alpha',
-      ]);
-      expect(agentsBuilt()).toBe(0);
-      // 對照組：真的去接，撞上握著的把手。
-      await expect(driveTurn(second, 'alpha', '接不回來')).rejects.toThrow();
-      await stop(second);
-    } finally {
-      await holder.stored.close();
-    }
+    defer(() => holder.stored.close());
+    const second = await start(root);
+    const listed = await list(second);
+    expect(listed.kind === 'ok' && listed.result.items.map((item) => item.threadId)).toEqual([
+      'alpha',
+    ]);
+    expect(agentsBuilt()).toBe(0);
+    // 對照組：真的去接，撞上握著的把手。
+    await expect(driveTurn(second, 'alpha', '接不回來')).rejects.toThrow();
+    await stop(second);
   });
 
   /**
@@ -224,13 +223,10 @@ describe('GET /threads', () => {
     const wireFetch: typeof globalThis.fetch = async (input, init) =>
       handler.handle(loopbackRequest(input as string, init));
     const client = createWireClient({ baseUrl: 'http://wire.test', fetch: wireFetch });
-    try {
-      const listed = await client.listThreads();
-      expect(listed.kind).toBe('rejected');
-      expect(listed.kind === 'rejected' && listed.message).toContain('沒接落盤');
-    } finally {
-      await handler.close();
-    }
+    defer(() => handler.close());
+    const listed = await client.listThreads();
+    expect(listed.kind).toBe('rejected');
+    expect(listed.kind === 'rejected' && listed.message).toContain('沒接落盤');
   });
 
   it('還沒有任何 thread：一份空清單', async () => {
@@ -321,28 +317,25 @@ describe('running 標記', () => {
       handler.handle(loopbackRequest(input as string, init));
     const client = createWireClient({ baseUrl: 'http://wire.test', fetch: wireFetch });
 
-    try {
-      await client.runStart('busy', '開始跑');
-      await vi.waitFor(async () => {
-        const listed = await client.listThreads();
-        expect(
-          listed.kind === 'ok' && listed.result.items.map((item) => [item.threadId, item.running]),
-        ).toEqual([
-          ['busy', true],
-          ['cold', false],
-        ]);
-      });
-      expect(created).toBe(1);
+    defer(() => handler.close());
+    defer(() => void release());
+    await client.runStart('busy', '開始跑');
+    await vi.waitFor(async () => {
+      const listed = await client.listThreads();
+      expect(
+        listed.kind === 'ok' && listed.result.items.map((item) => [item.threadId, item.running]),
+      ).toEqual([
+        ['busy', true],
+        ['cold', false],
+      ]);
+    });
+    expect(created).toBe(1);
 
-      release();
-      await vi.waitFor(async () => {
-        const listed = await client.listThreads();
-        expect(listed.kind === 'ok' && listed.result.items[0]?.running).toBe(false);
-      });
-      expect(created).toBe(1);
-    } finally {
-      release();
-      await handler.close();
-    }
+    release();
+    await vi.waitFor(async () => {
+      const listed = await client.listThreads();
+      expect(listed.kind === 'ok' && listed.result.items[0]?.running).toBe(false);
+    });
+    expect(created).toBe(1);
   });
 });

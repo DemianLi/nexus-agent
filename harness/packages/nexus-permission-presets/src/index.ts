@@ -1,6 +1,5 @@
 /**
- * `@nexus/permission-presets`：權限組合這個**服務**的定義套件（決議 §3-4 第 16 條；
- * [#1491](https://github.com/DemianLi/nexus-agent/issues/1491)，Part of #1385）。形狀照 `@nexus/feedback`、`@nexus/goal`。
+ * `@nexus/permission-presets`：權限組合這個**服務**的定義套件（決議 §3-4 第 16 條）。形狀照 `@nexus/feedback`、`@nexus/goal`。
  *
  * ## 插件提供、宿主消費
  *
@@ -25,13 +24,13 @@
  * 4. **起始值在宿主的組 thread 那一步算，不在參與者裡套**（Q3 (a)；類別：遷移卡不改行為（暫時））。我們不在 `session/created` 上整組套預設，而是把「算出預設組」放進
  *    {@link PermissionPresetsService.start}（純函式，不碰日誌也不碰控制器），宿主據回傳值靜默切兩顆控制器，之後參與者才釘組名。
  *    好處是新會話的日誌只有一顆 `sandbox/mode`、順序逐字不變。
- *    **撤除條件**：兩顆控制器整個拿掉、fence 與閘門改讀日誌投影（#1491 Q1 (c)）時，宿主不再靜默切控制器，起始值就能直接由參與者往日誌套。
+ *    **撤除條件**：兩顆控制器整個拿掉、fence 與閘門改讀日誌投影時，宿主不再靜默切控制器，起始值就能直接由參與者往日誌套。
  *
  * ## 相依
  *
  * 型別與常數（`SandboxMode`、`SANDBOX_MODES`、`ApprovalPolicyValue`、`APPROVAL_POLICIES`，以及 `sandbox-policy` 用的 `SandboxGrant`、
  * `SandboxDenial`、`SandboxGrantLedger`、`SandboxModeSource`、`ApprovalPolicySource`、`APPROVAL_POLICY_SERVICE`，#2557）留在 `@nexus/core`，由這個套件**單向轉出**
- * （照 `@nexus/projections` 的 #1421 Q2 (a)）；`PermissionCatalog` 取自 `@nexus/wire`（web 的協定也讀它）。**`@nexus/core`、`@nexus/wire`
+ * （照 `@nexus/projections` 的）；`PermissionCatalog` 取自 `@nexus/wire`（web 的協定也讀它）。**`@nexus/core`、`@nexus/wire`
  * 放 `peerDependencies`，`devDependencies` 留 `workspace:*`**。撤除條件併入 #1421 Q2 (b)。
  * 沙箱與核准政策的詞彙只有這個定義套件在轉出，所以 grant 那幾個型別跟著 `SandboxMode` 放這裡。
  *
@@ -61,12 +60,6 @@ export type { PermissionCatalog } from '@nexus/wire';
 
 /**
  * 契約版本（semver）。介面破壞性改動跳 major，宿主的範圍檢查擋下不相容的提供者。
- *
- * **1.1.0（[#1621](https://github.com/DemianLi/nexus-agent/issues/1621) 第 2 步）**：{@link PermissionStarted} 多選填的 `narrowed`，只增不減；
- * 宿主的範圍抬到 `^1.1.0`（讀得到這一格才能留 warn）。
- *
- * **1.2.0（[#1739](https://github.com/DemianLi/nexus-agent/issues/1739)）**：{@link PermissionPresetsService} 多一個純函式
- * {@link PermissionPresetsService.narrowDelegated}，只增不減；宿主的範圍抬到 `^1.2.0`（冷復活的背景子代理在讀回委派快照時要問它）。
  */
 export const PERMISSION_PRESETS_CONTRACT_VERSION = '1.2.0';
 
@@ -116,7 +109,7 @@ export interface PermissionStartRequest {
 }
 
 /**
- * 續接時被收回的那一次（[#1621](https://github.com/DemianLi/nexus-agent/issues/1621) Q2 (b)）：日誌記的沙箱模式比組合表裡**每一組**的都寬，
+ * 續接時被收回的那一次：日誌記的沙箱模式比組合表裡**每一組**的都寬，
  * 會話接上時由權限組合的會話參與者往 root 日誌切到這一格。`start` 只**通知**宿主有這件事（讓宿主在伺服器日誌留一行），不替它切控制器——
  * 兩顆控制器仍從日誌起算，切換寫進日誌之後才跟著走（見 {@link PermissionStarted}）。
  */
@@ -134,7 +127,7 @@ export interface PermissionNarrowing {
 }
 
 /**
- * 冷復活的背景子代理被收回的那一次（[#1739](https://github.com/DemianLi/nexus-agent/issues/1739)）：子代理日誌記的委派沙箱比組合表裡**每一組**的都寬。
+ * 冷復活的背景子代理被收回的那一次：子代理日誌記的委派沙箱比組合表裡**每一組**的都寬。
  * 只有沙箱：子代理的核准照舊釘在 `never`，不在這裡。
  */
 export interface DelegationNarrowing {
@@ -176,7 +169,7 @@ export interface PermissionPresetsService {
   start(request: PermissionStartRequest): PermissionStarted;
 
   /**
-   * 背景子代理被叫醒、讀回自己日誌上的委派沙箱時，這一格要不要收回（[#1739](https://github.com/DemianLi/nexus-agent/issues/1739)，1.2.0）。
+   * 背景子代理被叫醒、讀回自己日誌上的委派沙箱時，這一格要不要收回（1.2.0）。
    * **純函式，只看「組合表＋這一格快照」**，不讀 root 當下的狀態、不碰日誌、不碰控制器：條件與目標跟 {@link PermissionStarted.narrowed} 相同
    * （比表裡每一組都寬才收；有 `defaultPreset` 收到它，否則收到表裡檔案政策最寬的一組）。子代理的快照在委派時拍、冷復活只重播，
    * 不看父代理的即時狀態。

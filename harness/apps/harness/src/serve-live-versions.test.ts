@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { sessionDirectoryName } from '@nexus/core';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { serveClient } from './fixtures.js';
+import { serveClient, useCleanup } from './fixtures.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { aiDone, idleWithContent, runServeDriver, settle } from './log-derived-history.fixture.js';
 import type { Body, DriverRun, Reply, Script } from './log-derived-history.fixture.js';
@@ -43,6 +43,7 @@ afterEach(async () => {
   await running?.close();
   running = undefined;
 });
+const { defer } = useCleanup();
 
 interface Home {
   readonly env: NodeJS.ProcessEnv;
@@ -327,11 +328,8 @@ describe('活著的設定版本（#1442）', () => {
     const server = await start(h.env);
     const client = await serveClient(server);
     const events = await client.openEvents('only-read');
-    try {
-      expect(rowOf(h.snapshot(), 'todo').live?.[0]?.threads).toEqual(['only-read']);
-    } finally {
-      await events.return?.(undefined);
-    }
+    defer(() => events.return?.(undefined));
+    expect(rowOf(h.snapshot(), 'todo').live?.[0]?.threads).toEqual(['only-read']);
   }, 60_000);
 
   it('開機後、還沒組裝任何 thread：快照每一列都沒有 live，鍵與以前相同（驗收 G）', async () => {

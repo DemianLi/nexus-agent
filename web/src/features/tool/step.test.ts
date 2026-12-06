@@ -14,7 +14,7 @@ import { outputOf } from '@/shared/lib/tool-output';
 import { INPUT_MAX_CHARS } from '@/features/tool/view';
 
 /**
- * 轉接層（#1682 驗收 B）：`ToolEntry` → SG 的 `Step`。照 PM 決定 Q1 的對照表逐列一條；畫出來的樣子在 `features/tool/card.test.tsx`。
+ * 轉接層：`ToolEntry` → SG 的 `Step`。照 PM 決定 Q1 的對照表逐列一條；畫出來的樣子在 `features/tool/card.test.tsx`。
  */
 
 function tool(overrides: Partial<ToolEntry> = {}): ToolEntry {

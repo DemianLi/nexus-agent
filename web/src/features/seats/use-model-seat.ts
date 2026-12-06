@@ -26,7 +26,7 @@ export interface ModelSeat {
  * 還在讀、伺服器回 `rejected`（含還沒實作的 `not_supported`）、或讀的時候拋錯，**一律不顯示**：座位與 `/model`
  * 一起沒有，不留一顆按了沒用的鈕。
  *
- * 型錄在這條 thread 打開時讀一次（換 thread 整個畫面重掛，所以不用管換身分）；暫時讀不到的話，下行下一次接上時再讀（#1483）。選擇的來源與先後見
+ * 型錄在這條 thread 打開時讀一次（換 thread 整個畫面重掛，所以不用管換身分）；暫時讀不到的話，下行下一次接上時再讀。選擇的來源與先後見
  * `features/seats/model-selection.ts` 的 `effectiveSelection`：伺服器的投影一推來就以它為準；這個分頁自己剛選的，在投影更新前先頂著。
  */
 export function useModelSeat(

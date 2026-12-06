@@ -16,7 +16,7 @@ import {
 import type { SlashCandidate } from '@/features/composer/slash-trigger';
 
 /**
- * `/` 選單的純邏輯（#407）。觸發的案例照 dsh `ui-input-trigger/tests/core-detect.client.spec.ts` 的 `/` 那幾條，
+ * `/` 選單的純邏輯。觸發的案例照 dsh `ui-input-trigger/tests/core-detect.client.spec.ts` 的 `/` 那幾條，
  * 排序照 `ui-primitives/tests/rank-by-name.client.spec.ts`（本機 clone `ddefc45`；nexus 的命令沒有 label，
  * label 那條不搬）。
  */

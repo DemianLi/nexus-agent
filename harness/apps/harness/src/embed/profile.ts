@@ -94,19 +94,6 @@ const HOST_TOOL_REASON = [
   '，這支不在 serve 設定的免核准名單上，要先讓人看過',
 ] as const;
 
-const filled = (parts: readonly (string | { readonly slot: string })[], name: string): string =>
-  parts.map((part) => (typeof part === 'string' ? part : name)).join('');
-
-/** 回 `ask` 時給人看的那一句。 */
-export function embedApprovalReason(toolName: string): string {
-  return filled(EMBED_REASON, toolName);
-}
-
-/** 宿主頁工具回 `ask` 時給人看的那一句。 */
-export function hostToolApprovalReason(name: string): string {
-  return filled(HOST_TOOL_REASON, name);
-}
-
 /**
  * 嵌入版的核准閘門：沒標唯讀的工具都要人核准。**失敗的方向是多問**：唯讀是白名單，日後新增的工具預設被問。
  *

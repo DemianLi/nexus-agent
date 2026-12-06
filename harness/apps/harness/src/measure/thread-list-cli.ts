@@ -1,10 +1,10 @@
 /**
- * 量會話列表的延遲——[#742](https://github.com/DemianLi/nexus-agent/issues/742)。
+ * 量會話列表的延遲。
  *
- * 冷讀的 `listStoredThreads` 每次都把專案下每一份日誌整個讀進來（#665），成本正比於「份數 × 每份大小」；serve 的 `GET /threads`
- * 讀記憶體裡的索引（`thread-index.ts`，[#725](https://github.com/DemianLi/nexus-agent/issues/725)），第一次要等啟動時開始的建置。
+ * 冷讀的 `listStoredThreads` 每次都把專案下每一份日誌整個讀進來，成本正比於「份數 × 每份大小」；serve 的 `GET /threads`
+ * 讀記憶體裡的索引（`thread-index.ts`），第一次要等啟動時開始的建置。
  * 這支腳本造一批假日誌，量兩者各要多久、回應多大、持續列表時整個行程吃多少 CPU，
- * **以及列表進行中事件圈最長被佔住多久**（[#983](https://github.com/DemianLi/nexus-agent/issues/983)）。
+ * **以及列表進行中事件圈最長被佔住多久**。
  * **只量、不改產品程式**；不進 vitest、不進 CI（要寫幾 GB 的檔）。
  *
  * ```bash
@@ -60,7 +60,7 @@ interface CellResult {
   readonly totalBytes: number;
   readonly http: readonly number[];
   readonly direct: readonly number[];
-  /** [#983](https://github.com/DemianLi/nexus-agent/issues/983)：列表進行中事件圈被佔住多久。 */
+  /** 列表進行中事件圈被佔住多久。 */
   readonly httpLoop: LoopDelay;
   readonly directLoop: LoopDelay;
   /** 客戶端在列表進行中放棄之後，伺服器還花了多少 CPU 毫秒（對照同長度的靜止窗口）。 */
@@ -69,7 +69,7 @@ interface CellResult {
   readonly abandonSocket: AbandonCost;
   /** `GET /threads` 回應本文的位元組數。 */
   readonly payloadBytes: number;
-  /** 每 100 ms 列一次、連續 {@link STEADY_MS}，整個行程（serve 與量具同一個行程）每秒用掉的 CPU 毫秒，含每次列表本身與背景重掃（#725）。 */
+  /** 每 100 ms 列一次、連續 {@link STEADY_MS}，整個行程（serve 與量具同一個行程）每秒用掉的 CPU 毫秒，含每次列表本身與背景重掃。 */
   readonly steadyCpuPerSecond: number;
   readonly valid: boolean;
   readonly problems: readonly string[];
@@ -93,7 +93,7 @@ function ms(value: number): string {
 }
 
 /**
- * 跑 `run` 的期間用 `monitorEventLoopDelay` 量事件圈（[#983](https://github.com/DemianLi/nexus-agent/issues/983)）。
+ * 跑 `run` 的期間用 `monitorEventLoopDelay` 量事件圈。
  * 列表是一串 `await 讀檔`＋同步解析：事件圈只在「一份的解析」那一段被佔住，不是整次列表。要看的就是那一段最長多久。
  * 直方圖有 1 ms 的底（`resolution`），量不到比它更短的停頓；單位換成毫秒。
  */
@@ -121,7 +121,7 @@ function cpuMs(since: NodeJS.CpuUsage): number {
 }
 
 /**
- * 客戶端在列表開始 100 ms 後中止請求（[#983](https://github.com/DemianLi/nexus-agent/issues/983)），
+ * 客戶端在列表開始 100 ms 後中止請求，
  * 之後的 `windowMs` 內量本行程的 CPU。伺服器有把中止當一回事的話，窗口內只剩閒置的底；
  * 沒有的話，剩下的整份掃描都會算在這裡。量窗口前先等請求本身結束，免得上一輪的尾巴混進下一輪。
  */
@@ -352,7 +352,7 @@ async function main(): Promise<void> {
   const sizes = values.sizes!.split(',').map(Number);
   const skip = new Set(values.skip!.split(',').filter(Boolean));
   const runs = Number(values.runs);
-  // header 的 cwd 要是絕對路徑，`create` 當下就驗（#1559）：`--root` 給相對路徑也照樣跑。
+  // header 的 cwd 要是絕對路徑，`create` 當下就驗：`--root` 給相對路徑也照樣跑。
   const cwd = resolve(values.root, 'cwd');
   await mkdir(cwd, { recursive: true });
   if (values.filler !== undefined) await makeFiller(values.filler, Number(values['filler-gb']));

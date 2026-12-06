@@ -1,6 +1,5 @@
 /**
- * 測試用 MCP server 的工具，**新協議**（`2026-07-28`，`@modelcontextprotocol/server` 2.x）那一代的定義
- * （[#1095](https://github.com/DemianLi/nexus-agent/issues/1095)）。
+ * 測試用 MCP server 的工具，**新協議**（`2026-07-28`，`@modelcontextprotocol/server` 2.x）那一代的定義。
  *
  * 與 [`fixture-tools.ts`](./fixture-tools.ts) 同名同行為——同一組斷言才跑得兩邊——另加兩支新協議才有的：
  *
@@ -64,7 +63,7 @@ export interface ProtocolInfo {
 
 /** 把這一組工具掛到一台新協議的 server 上。 */
 export function registerModernTools(server: McpServer): void {
-  // 同 `fixture-tools.ts` 的 `hang`、`spin`（#2194）。
+  // 同 `fixture-tools.ts` 的 `hang`、`spin`。
   if (process.env['FIXTURE_STALL_TOOLS'] === '1') {
     server.registerTool(
       'hang',
@@ -150,7 +149,7 @@ export function registerModernTools(server: McpServer): void {
 
   // 要問使用者的工具。client 宣告了 elicitation 才會有人回答；沒宣告時，server 端的 SDK 拒絕這一輪、工具呼叫失敗。
   // 收到 decline／cancel 就收尾、回報 server 收到什麼，不再重問：沒有人可問的 client 每輪都回 decline，client 端又沒有
-  // 輪數上限（#2612），重問的話這顆呼叫要等到工具時限才收尾。
+  // 輪數上限，重問的話這顆呼叫要等到工具時限才收尾。
   server.registerTool(
     'ask',
     { description: '要先問使用者一個是非題才做事。', inputSchema: z.object({}) },
@@ -172,7 +171,7 @@ export function registerModernTools(server: McpServer): void {
     },
   );
 
-  // 表單、網址、兩者混在一起：#1098 的 elicitation 橋接用。server 把**每一個 key 的回應**原樣回報（含 decline／cancel），
+  // 表單、網址、兩者混在一起：elicitation 橋接用。server 把**每一個 key 的回應**原樣回報（含 decline／cancel），
   // 所以測試量得到「server 那一側實際收到什麼」，而不是 client 自己說送了什麼。
   server.registerTool(
     'ask_form',
@@ -242,7 +241,7 @@ export function registerModernTools(server: McpServer): void {
     },
   );
 
-  // 與舊協議那台同名同行為（#1319）。
+  // 與舊協議那台同名同行為。
   server.registerTool(
     'cite_sources',
     { description: '查內部知識庫，回一句說明與兩條資料連結。', inputSchema: z.object({}) },
@@ -254,7 +253,7 @@ export function registerModernTools(server: McpServer): void {
     }),
   );
 
-  // 與舊協議那台同名同行為（#1320）。
+  // 與舊協議那台同名同行為。
   const sizeArg = z.object({ kb: z.number().describe('內容大小（KB）') });
   server.registerTool(
     'embed_blob',

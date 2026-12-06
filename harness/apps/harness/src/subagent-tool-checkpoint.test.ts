@@ -22,10 +22,11 @@ import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
-import { memoryStore, until } from './fixtures.js';
+import { memoryStore, until, useCleanup } from './fixtures.js';
 
 let dir: string;
 const { tempDir } = useTempDirs();
+const { track } = useCleanup();
 beforeEach(() => {
   dir = tempDir('nexus-sub-checkpoint-');
 });
@@ -116,16 +117,12 @@ describe('子代理的工具動手之前，子代理那一份已經在後端', (
     ['背景（BackgroundSubagentHost）', true],
   ] as const) {
     it(`${label}：探針被叫的那一刻，子代理日誌上這次呼叫的 tool/call 已經寫到後端`, async () => {
-      const run = await assemble(background);
-      try {
-        await run.say();
-        await until(() => run.seen.length === 1, 5000);
-        const logs = Object.values(run.seen[0]!);
-        expect(logs).toHaveLength(1);
-        expect(logs[0]).toContain('tool/call');
-      } finally {
-        await run.close();
-      }
+      const run = track(await assemble(background));
+      await run.say();
+      await until(() => run.seen.length === 1, 5000);
+      const logs = Object.values(run.seen[0]!);
+      expect(logs).toHaveLength(1);
+      expect(logs[0]).toContain('tool/call');
     });
   }
 });

@@ -14,7 +14,7 @@ import {
 import type { ThreadStatusAction, ThreadStatusState } from '@/features/threads/status';
 
 /**
- * 側欄每一列的即時狀態（#632）。規則逐條抄 dsh `UiSession`，見 `thread-status.ts` 的檔頭；這裡一條規則一條測試。
+ * 側欄每一列的即時狀態。規則逐條抄 dsh `UiSession`，見 `thread-status.ts` 的檔頭；這裡一條規則一條測試。
  */
 
 function requested(data: unknown, seq = 1): Event {
@@ -379,7 +379,7 @@ describe('分叉的佔位（#1581）', () => {
   });
 });
 
-/** 全域下行推來的新增（#2988）。 */
+/** 全域下行推來的新增。 */
 describe('推來的新增（#2988）', () => {
   const added: ThreadStatusAction = feed({ type: 'added', threadId: '新', updatedAt: 7 });
   const requested: ThreadStatusAction = { type: 'list-requested' };
@@ -418,7 +418,7 @@ describe('推來的新增（#2988）', () => {
   });
 });
 
-/** 全域下行推來的刪除與釘選、封存集合（#2990）。 */
+/** 全域下行推來的刪除與釘選、封存集合。 */
 describe('推來的刪除與集合（#2990）', () => {
   const requested: ThreadStatusAction = { type: 'list-requested' };
   const removed = (threadId: string) => feed({ type: 'removed', threadId });

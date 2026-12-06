@@ -1,7 +1,7 @@
 /**
  * eval 這條路上沒有會話註冊表，**而那是一個決定**——這個檔是那個決定的絆索。
  *
- * 三個入口對「會話日誌要不要落盤」給了三個不同的答案（[#174](https://github.com/DemianLi/nexus-agent/issues/174)）：
+ * 三個入口對「會話日誌要不要落盤」給了三個不同的答案：
  * CLI 選擇性落盤、`serve` 選擇性落盤、eval **連日誌都沒有**。前兩個看得見（旗標、
  * 披露行、`session-log-durability.test.ts` 與 `serve-session-log.test.ts`），
  * 第三個看不見——**沒接線的檔案跟忘了接線的檔案長得一模一樣**。

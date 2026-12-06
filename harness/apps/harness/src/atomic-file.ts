@@ -19,6 +19,19 @@ export function isMissing(error: unknown): boolean {
   return (error as NodeJS.ErrnoException | null)?.code === 'ENOENT';
 }
 
+export async function orIfAbsent<T, F>(
+  read: () => Promise<T>,
+  absent: (error: unknown) => boolean,
+  fallback: F,
+): Promise<T | F> {
+  try {
+    return await read();
+  } catch (error) {
+    if (absent(error)) return fallback;
+    throw error;
+  }
+}
+
 /**
  * 把 `path` 整份換成 `data`，回來時已經斷電也不會退回上一版。
  *

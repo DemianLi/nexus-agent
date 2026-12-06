@@ -70,7 +70,7 @@ import { tempDirectory as directory } from '../test/temp-directory.test.helper.j
  *
  * **走 `entry.plugin.apply(registry, Config.parse(entry.config))`**（舊外殼，見 `workspace-changes-shell.test.helper.ts`），與
  * `loadPlugins` 做的同一件事；
- * 服務從 `registry.services` 取，不從工廠產物上拿——那正是這一刀改掉的東西。
+ * 服務從 `registry.services` 取，不從工廠產物上拿。
  */
 function applyWorkspaceChangesTo(
   registry: ReturnType<typeof createRegistry>,
@@ -79,7 +79,7 @@ function applyWorkspaceChangesTo(
   id = 'workspace-changes#0',
   gitStarter?: GitStarter,
 ): WorkspaceChanges {
-  // 根走 host 服務（#669），同產品組裝：組裝點在最前面交 `workspaceRoot`，這一列在 `apply` 當下讀。
+  // 根走 host 服務，同產品組裝：組裝點在最前面交 `workspaceRoot`，這一列在 `apply` 當下讀。
   // 同一個 registry 掛第二次時服務已經在了，不重複提供（重複提供那一條測的是 `workspaceChanges` 服務）。
   if (registry.services.get(WORKSPACE_ROOT_SERVICE) === undefined) {
     const host = registry.enter({ id: 'host-services#0', name: 'host-services' });
@@ -779,7 +779,6 @@ describe('上限與內容', () => {
     for (const field of ['maxFiles', 'timeoutMs', 'outputMaxBytes'] as const) {
       for (const bad of [0, -1, 1.5]) {
         // `loadPlugins` 把 `apply` 的拋出包進一層 generic `Error`（`load.ts:80-82`），所以對的是
-        // 訊息文字——這一刀之前它是工廠當場拋的，句子沒換，換的只有拋的時刻。
         await expect(
           loadPlugins([
             createHostServicesPlugin({ workspaceRoot: tmpdir() }),
@@ -1262,7 +1261,7 @@ describe('git 快照（#461）', () => {
     // 使用者在這一輪裡自己改的檔，沒有經過任何工具。
     await writeFile(join(root, 'a.md'), 'one\n2\nthree\n');
     await rename(join(root, 'old.md'), join(root, 'new.md'));
-    // `submit_record` 寫進工作區：它不是 `mutationPath` 認得的工具，第一刀漏掉它。
+    // `submit_record` 寫進工作區：它不是 `mutationPath` 認得的工具。
     await m.tool('submit_record', { file_path: 'rows.csv', record: { a: 1 } }, () =>
       writeFile(join(root, 'rows.csv'), 'a\n1\n'),
     );

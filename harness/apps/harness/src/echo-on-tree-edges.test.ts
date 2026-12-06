@@ -26,7 +26,7 @@ import {
 import { classOfRow } from './plugin-row-classes.js';
 import { buildPluginSnapshot } from './plugin-snapshot.js';
 import type { SnapshotSource } from './plugin-snapshot.js';
-import { PluginTreeError } from './plugin-tree.js';
+import { PluginTreeError } from './plugin-host.js';
 import { auditStartupEntries, startupWarning } from './startup-audit.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 

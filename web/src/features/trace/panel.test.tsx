@@ -299,7 +299,7 @@ describe('觀測分頁：在對話裡定位', () => {
     const note = within(rows()[2]!).getByTestId('trace-missing');
     expect(note.textContent).toBe(TRACE_TARGET_MISSING_TEXT);
     expect(note.textContent).toContain('往上捲載入更早的對話');
-    // 讀屏聽面板那一格（#1290）：列上那句不是 live region。連按第二次，先清空再填回去，報讀器才會再唸。
+    // 讀屏聽面板那一格：列上那句不是 live region。連按第二次，先清空再填回去，報讀器才會再唸。
     expect(note.closest('[role=status]')).toBeNull();
     const live = screen.getByRole('status');
     act(() => void vi.advanceTimersByTime(REANNOUNCE_MS));

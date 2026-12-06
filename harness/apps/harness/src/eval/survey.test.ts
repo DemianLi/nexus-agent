@@ -34,7 +34,7 @@ describe('SURVEY_MODELS', () => {
 
   it('每個候選只有 label 與 modelId 兩個鍵 —— 尺寸欄位在這裡是型別錯誤', () => {
     // 這條是絆索。有人往這份清單加 `totalBillions` 的那一刻它會紅，而那正是
-    // 「這份報告不是在比尺寸」（#85 第 3 條）從型別退化成一句口號的時刻。
+    // 「這份報告不是在比尺寸」從型別退化成一句口號的時刻。
     for (const model of SURVEY_MODELS) {
       expect(Object.keys(model).sort()).toEqual(['label', 'modelId']);
     }

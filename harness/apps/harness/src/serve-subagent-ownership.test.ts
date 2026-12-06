@@ -17,7 +17,7 @@ import { appendFile, readFile, readdir } from 'node:fs/promises';
 import { THREAD_IS_SUBAGENT, WireRejectedError } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { foldTurn, serveClient } from './fixtures.js';
+import { foldTurn, serveClient, useCleanup } from './fixtures.js';
 import { openJsonlSessionStore } from './jsonl-session-store.js';
 import { startScriptedServe } from './scripted-serve.js';
 import { rewriteSessionHeader, sessionEvents, sessionsUnder } from './session-files.fixture.js';
@@ -57,6 +57,7 @@ afterEach(async () => {
   await serve?.close();
   serve = undefined;
 });
+const { defer } = useCleanup();
 
 const sha1 = (text: string | Buffer): string => createHash('sha1').update(text).digest('hex');
 
@@ -222,13 +223,10 @@ describe('子代理的會話不是 thread（#1544 驗收 1、2）', () => {
     const holder = await openJsonlSessionStore({ directory: subagent.directory }).resume(
       subagent.sessionId,
     );
-    try {
-      const second = await start(subagent.root, PLAIN_TURNS);
-      const client = await serveClient(second.running);
-      expectSubagentRefusal(await rejection(() => client.openEvents(subagent.sessionId)));
-    } finally {
-      await holder.stored.close();
-    }
+    defer(() => holder.stored.close());
+    const second = await start(subagent.root, PLAIN_TURNS);
+    const client = await serveClient(second.running);
+    expectSubagentRefusal(await rejection(() => client.openEvents(subagent.sessionId)));
   });
 
   it('拒絕子代理 id 不占 thread 名額：上限 1 的 serve 拒絕之後，普通 thread 照樣開得起來', async () => {

@@ -9,31 +9,12 @@
 import { EMBED_PATH_PREFIX, historyPath, THREAD_NOT_EMBEDDED } from '@nexus/wire';
 import { describe, expect, it } from 'vitest';
 
-import { createNexusAgent } from '../agent-factory.js';
+import { readHistory, scriptedThreadAgent } from './embed-rig.fixture.js';
 import type { ThreadProfile } from './profile.js';
-import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from '../fixtures.js';
-import { PrunedMemorySaver } from '../pruned-memory-saver.js';
-import { ScriptedChatModel } from '../scripted-model.js';
-import { composeAttachSessions } from '../session-attach.js';
+import { TEST_BROWSER_AUTH } from '../fixtures.js';
 import { createWireHandler } from '../wire-handler.js';
-import type { ThreadAgent } from '../wire-handler.js';
 
 const BASE = 'http://embed-race.test';
-
-async function realAgent(profile: ThreadProfile | undefined): Promise<ThreadAgent> {
-  const built = await createNexusAgent({
-    model: new ScriptedChatModel({ turns: [{ content: '好' }] }),
-    checkpointer: new PrunedMemorySaver(),
-    plugins: [],
-  });
-  return {
-    agent: built.agent,
-    commands: emptyCommandPoint(),
-    attachSessions: composeAttachSessions(built),
-    dispose: built.dispose,
-    ...(profile === undefined ? {} : { profile }),
-  };
-}
 
 function rig(storedProfile: (threadId: string) => Promise<ThreadProfile | undefined>): {
   readonly handler: ReturnType<typeof createWireHandler>;
@@ -44,7 +25,7 @@ function rig(storedProfile: (threadId: string) => Promise<ThreadProfile | undefi
     auth: TEST_BROWSER_AUTH,
     createAgent: async (threadId, _fork, profile) => {
       built.push(threadId);
-      return realAgent(profile);
+      return scriptedThreadAgent({ profile });
     },
     storedAccess: async (threadId) => {
       const profile = await storedProfile(threadId);
@@ -54,20 +35,8 @@ function rig(storedProfile: (threadId: string) => Promise<ThreadProfile | undefi
   return { handler, built };
 }
 
-/** 讀歷史：會經 `threadOrError`，不必跑模型。 */
-async function history(
-  handler: ReturnType<typeof createWireHandler>,
-  thread: string,
-  prefix = '',
-): Promise<{ readonly type: string; readonly error?: string }> {
-  const response = await handler.handle(
-    loopbackRequest(`${BASE}${prefix}${historyPath(thread)}`, {
-      method: 'GET',
-      headers: { 'content-type': 'application/json' },
-    }),
-  );
-  return (await response.json()) as { readonly type: string; readonly error?: string };
-}
+const history = (handler: ReturnType<typeof createWireHandler>, thread: string, prefix = '') =>
+  readHistory(handler, `${BASE}${prefix}${historyPath(thread)}`);
 
 describe('嵌入連線碰非嵌入版的 thread（#2367）', () => {
   it('磁碟上是獨立頁面開的：進路由前就拒，不為它建 agent', async () => {

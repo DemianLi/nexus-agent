@@ -1,5 +1,5 @@
 /**
- * 計劃模式現在開著還是關著上線的形狀（[#895](https://github.com/DemianLi/nexus-agent/issues/895)）。
+ * 計劃模式現在開著還是關著上線的形狀。
  *
  * 照 dsh 的 `plan` 投影（`packages/plan/plan-mode/src/index.ts:137-169`，`c1b47e41fcd`）：root 日誌上最後一顆
  * `plan/mode` 的 `active`；整份值不是切換，後到的取代先到的。
@@ -44,7 +44,7 @@ export interface PlanModePayload {
   readonly active: boolean;
 }
 
-// 名字→酬載表（#685）上屬於這個檔的格子，見 `custom-frame.ts`。
+// 名字→酬載表上屬於這個檔的格子，見 `custom-frame.ts`。
 declare module './custom-frame.js' {
   interface CustomFramePayloads {
     [PLAN_MODE]: PlanModePayload;

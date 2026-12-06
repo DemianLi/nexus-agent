@@ -1,40 +1,22 @@
 /**
- * 工具結果的 `artifact` 進會話日誌之前先設上限——[#1320](https://github.com/DemianLi/nexus-agent/issues/1320)。
- *
- * ## 實測（2026-10-10，舊協議與新協議兩台夾具結果相同；當時經 `@langchain/mcp-adapters` 2.0.0，`convertCallToolResult` 與它同形，#2353）
+ * 工具結果的 `artifact` 進會話日誌之前先設上限。
  *
  * MCP 結果拆成給模型的 `content` 與不給模型的 `artifact`（`tool-call.ts` 的 `convertCallToolResult`）。
- * 量到的是：
+ * 實測（2026-10-10，經 `@langchain/mcp-adapters` 2.0.0，`convertCallToolResult` 與它同形）：內嵌資源要求 3072 KB 時，會話日誌的 `tool/result` 達 3,146,139 位元組；`structuredContent` 要求 1024 KB 時達 663,043 位元組。
+ * 圖片不在 artifact 裡；**內嵌資源與 `structuredContent` 會整份進日誌**，`toLoggedMessage` 用 `toDict()` 把 `artifact` 一起帶進 `tool/result`。
  *
- * | 內容 | 進 `content` | 進 `artifact` | 會話日誌 `tool/result` |
- * | --- | --- | --- | --- |
- * | 內嵌二進位／文字資源，要求 3072 KB | 空（資源預設只放 artifact） | 整份原樣（`type: 'resource'`） | **3,146,139 位元組** |
- * | `structuredContent`，要求 1024 KB | 只有 server 附的文字摘要 | 整份原樣（`mcp_structured_content`） | **663,043 位元組** |
- * | 圖片，要求 3072 KB | 換成一句文字說明（#642） | 無（不放 artifact） | 411 位元組 |
- * | `resource_link`（兩條） | `Resource link: …` 文字 | 每條一份小的 `mcp_content` | 860 位元組 |
- *
- * 也就是 `project-content.ts` 先前的說法（「留 artifact，一張圖就是幾 MB，所以不留」）對圖片成立——圖片根本不在 artifact 裡——
- * 但**內嵌資源與 `structuredContent` 會整份進日誌**，`toLoggedMessage` 用 `toDict()` 把 `artifact` 一起帶進 `tool/result`。
- *
- * **上線那一側沒有這個問題**：同一次呼叫，即時串流的 `tool-finished` frame 是 230–253 位元組、整條串流約 9 KB，
- * `GET /threads/:id/history` 約 2.5 KB。`thread-pump.ts` 送給瀏覽器的是抽好的結果文字，不是序列化的 ToolMessage
- * （[#439](https://github.com/DemianLi/nexus-agent/issues/439)），所以 artifact 到不了瀏覽器；卡上「`...rest` 可能原樣轉發」的
- * 推論不成立。受影響的是會話日誌（磁碟與記憶體裡的 `SessionLog`）、LangGraph state 與存檔點。
+ * 上線的那一側不受影響：`thread-pump.ts` 送給瀏覽器的是抽好的結果文字，不是序列化的 ToolMessage，所以 artifact 到不了瀏覽器。受影響的是會話日誌（磁碟與記憶體裡的 `SessionLog`）、LangGraph state 與存檔點。
  *
  * ## 處理：單條 artifact 超過上限就換成占位
  *
- * 結構值不上線，上線的只有 render 文字與呈現用的 meta：**原始資料不進日誌**，要留的出處／來源資訊該在工具本體（`tool-call.ts`）投影成 meta，
- * 不靠日誌裡的 artifact。階段 B（結構化來源卡，[#1318](https://github.com/DemianLi/nexus-agent/issues/1318)）要從
- * `resource_link`／`structuredContent` 取來源，也是在同一個工具本體裡讀到的原始 artifact，{@link boundArtifacts} 在它之後，
- * 所以不擋 B；小的 `mcp_content`（resource link）本來就遠低於上限，原樣保留。
+ * 結構值不上線，上線的只有 render 文字與呈現用的 meta：**原始資料不進日誌**。
+ * 小的 `mcp_content`（resource link）本來就遠低於上限，原樣保留。
  *
  * 規則只有一條：**單條序列化後超過 {@link ARTIFACT_ENTRY_MAX_BYTES} 位元組的 artifact，換成
  * `{ type: 'mcp_omitted', originalType, bytes, uri?, mimeType? }`**——留下原型別、原始大小與（有的話）URI 和 MIME，資料拿掉。
  * 占位的 `type` 不沿用原型別：`type: 'resource'` 說的是一份完整的內嵌資源（`resource.uri` 等），占位冒用它，讀日誌的一方
  * 會照完整資源解讀；換成自己的型別才分得出這是占位。
  * 以大小而不是型別判斷，因為我們沒辦法預先列舉 server 會塞什麼（`_meta` 也是 server 自訂的）；未超過的原樣保留。
- * `artifact` 照 `convertCallToolResult` 原樣組，
- * 會話日誌跟著它的形狀，所以在進日誌前把大的那幾條換掉；改成只放 meta 是日誌格式的變更，另開卡。
  *
  * @module
  */

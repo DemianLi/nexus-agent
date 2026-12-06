@@ -48,7 +48,7 @@ test('Base UI 的 Button 預設 type="button"：表單裡要送出的那顆要�
 });
 
 /**
- * 浮層換成 Base UI（#1583）之後，Trigger／Close 用 `render` 接 Base UI 的 Button（取代混合期 Radix 的 `asChild`，#1523）。
+ * 浮層換成 Base UI之後，Trigger／Close 用 `render` 接 Base UI 的 Button（取代混合期 Radix 的 `asChild`，#1523）。
  * ref 要拿到真的 `<button>`，Trigger 開著時掛 `data-popup-open` 與 `aria-expanded`。
  */
 describe('浮層的 Trigger 用 render 接 Button', () => {

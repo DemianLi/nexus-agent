@@ -1,5 +1,5 @@
 /**
- * `ask_user_question` 的單元面：**送出去的酬載**與**四條出口**，加上樹上這一列的接線（#1458）。
+ * `ask_user_question` 的單元面：**送出去的酬載**與**四條出口**，加上樹上這一列的接線。
  *
  * `interrupt()` 在這裡是替身，因為這一層要驗的是「我們交給它什麼、拿回來怎麼解」，
  * 不是 LangGraph 的暫停機制——那條走真的線的在 `harness/apps/harness/src/ask-user-wire.test.ts`。

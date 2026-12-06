@@ -17,7 +17,7 @@ import {
 afterEach(cleanup);
 
 /**
- * 選項掛的 `data-checked`／`data-disabled` 長什麼樣（#1523）。shadcn 的 `tailwind.css` 把 `data-checked:`、`data-disabled:` 重新定義成
+ * 選項掛的 `data-checked`／`data-disabled` 長什麼樣。shadcn 的 `tailwind.css` 把 `data-checked:`、`data-disabled:` 重新定義成
  * `:where([data-checked]:not([data-checked="false"]), [data-state="checked"])` 這類：只認「有屬性且不是 `"false"`」。
  * primitive 輸出的是空字串、沒勾選就不掛，新舊兩種定義都命中同一批元素；哪天改成輸出 `"false"`，這裡先紅。
  * 畫出來的樣子在 `guard/`（問答的選項）量。
@@ -50,7 +50,7 @@ test('勾選的掛 data-checked=""、沒勾選的不掛；停用的掛 data-disa
 });
 
 /**
- * 第 45 條（#1638 PR C）：vendor 四顆按鈕的預設字是英文，包裝層補中文。`question-panel` 自己有給字，擋不住包裝層被拿掉；
+ * 第 45 條：vendor 四顆按鈕的預設字是英文，包裝層補中文。`question-panel` 自己有給字，擋不住包裝層被拿掉；
  * 這裡刻意不給 children，吃的是預設值。
  */
 test('上一題、跳過、下一題、送出答案：呼叫端沒給字時是中文', () => {

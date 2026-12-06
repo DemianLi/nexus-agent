@@ -10,7 +10,7 @@ import { QuestionPanel } from '@/features/question/panel';
 import type { QuestionAnswer } from '@/features/question/panel';
 import { axeViolations } from '@/test/axe';
 
-/** 提問面板（#409）：questionnaire 的補件與換手層上的收起、Esc、焦點。 */
+/** 提問面板：questionnaire 的補件與換手層上的收起、Esc、焦點。 */
 
 afterEach(() => {
   cleanup();
@@ -327,7 +327,7 @@ describe('題目帶 detail（認不出來的計劃審核也走這裡，#652；�
   });
 });
 
-/** MCP server 反問（#1098）：來源、拒絕、取消。 */
+/** MCP server 反問：來源、拒絕、取消。 */
 describe('MCP 反問（#1098）', () => {
   const ORIGIN = {
     kind: 'mcp-elicitation' as const,
@@ -361,7 +361,7 @@ describe('MCP 反問（#1098）', () => {
 
   it('最上面講是哪台 server 的哪支工具在問，參數原文照畫（排版過的 JSON）', () => {
     renderAsked();
-    // 報讀名稱是全句，看得到的是圖示＋兩個 code 標籤（#3039）。
+    // 報讀名稱是全句，看得到的是圖示＋兩個 code 標籤。
     const block = screen.getByRole('group', {
       name: 'MCP 伺服器「files」的工具「delete_dir」在問你',
     });

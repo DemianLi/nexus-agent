@@ -1,5 +1,5 @@
 /**
- * `@nexus/sdk/lint` 的測試（[#1420](https://github.com/DemianLi/nexus-agent/issues/1420) 驗收 A、B）。
+ * `@nexus/sdk/lint` 的測試（驗收 A、B）。
  *
  * 違規碼放在記憶體裡、不落成檔：落地的違規夾具會被 `pnpm -r run lint`／typecheck／prettier 掃到，整棵樹變紅。
  * 用 `ESLint#lintText` 量，設定是 `typescript-eslint` 的 parser 加上要測的這一份。
@@ -87,7 +87,7 @@ const VIOLATIONS: readonly (Violation & { readonly expected: () => string })[] =
       'export function apply(ctx: any) { const { root } = ctx; return root; }',
       'export class P { ctx: any; run() { return this.ctx.root; } }',
       'export function apply(ctx: any) { return ctx?.root; }',
-      // 根在 `ctx[Context.root]`（`Symbol.for('cordis.root')`，上游 #207）：兩種鍵、`this.ctx` 與 `?.` 都要擋。
+      // 根在 `ctx[Context.root]`（`Symbol.for('cordis.root')`，上游）：兩種鍵、`this.ctx` 與 `?.` 都要擋。
       'export function apply(ctx: any, Context: any) { return ctx[Context.root]; }',
       "export function apply(ctx: any) { return ctx[Symbol.for('cordis.root')]; }",
       'export class P { ctx: any; run(Context: any) { return this.ctx[Context.root]; } }',

@@ -5,7 +5,7 @@ import { CodeBlock } from '@/shared/markdown/code-block';
 import { StreamingHighlightSession, supportsHighlighting } from '@/shared/markdown/highlight';
 
 /**
- * 程式碼高亮（#406）。案例照 dsh `ui-primitives/tests/streaming-code-block.client.spec.tsx` 與
+ * 程式碼高亮。案例照 dsh `ui-primitives/tests/streaming-code-block.client.spec.tsx` 與
  * `code-block.client.spec.tsx`（本機 clone `ddefc45`）。
  */
 

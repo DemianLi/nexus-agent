@@ -143,7 +143,7 @@ python3.12 .github/scripts/inventory_verbatim_scan.py declared '--source=dsh=\bd
 
 | nexus | 來源 | 相同的是什麼 |
 | --- | --- | --- |
-| `harness/apps/harness/src/eval/summary-fidelity/summary-fidelity-cli.ts:143-145` | rutis `crates/rutis-dsh/src/aimux.rs:331` | 三行 name/description/parameters 的欄位對映；一邊是 TS 物件、一邊是 Rust 結構，周圍不同 |
+| `harness/apps/harness/src/eval/summary-fidelity/summary-fidelity-cli.ts:124-126` | rutis `crates/rutis-dsh/src/aimux.rs:331` | 三行 name/description/parameters 的欄位對映；一邊是 TS 物件、一邊是 Rust 結構，周圍不同 |
 | `harness/native/sandbox-spawner/host/examples/fake_mcp_server.rs:19-21` | rutis `crates/rutis-cli/src/main.rs:146` | 標準庫的參數迴圈 std::env::args().skip(1) 加 while let／match arg.as_str() |
 | `harness/native/sandbox-spawner/host/src/mcp/pool.rs:17-19` | rutis `crates/rutis-bridge/src/session/testing.rs:30` | 三行 std::sync 與 std::time 的 use |
 | `harness/native/sandbox-spawner/host/src/mcp/redact.rs:205-209` | rutis `crates/rutis/src/config/mod.rs:245` | JSON 字串跳脫的 match c 前五個分支；跳脫序列由 JSON 規格定，周圍函式不同 |

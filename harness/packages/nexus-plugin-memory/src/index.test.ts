@@ -26,7 +26,7 @@ describe('createMemoryPlugin', () => {
   });
 
   // 空清單與沒掛 plugin 在 fold 之後完全同形，所以差別必須在載入時就吵出來。
-  // **翻面過的絆索**（#453）：原本是工廠當場拋。
+  // **翻面過的絆索**：原本是工廠當場拋。
   it('空的 sources 讓載入失敗，不會靜默變成「沒有記憶」', async () => {
     const bad = [createMemoryPlugin({ sources: [] })];
     await expect(loadPlugins(bad)).rejects.toThrow('memory#0 (memory)');

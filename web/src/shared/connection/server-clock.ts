@@ -1,5 +1,5 @@
 /**
- * 瀏覽器與 harness 的時鐘差（#1308）。
+ * 瀏覽器與 harness 的時鐘差。
  *
  * 投影上的時刻（`turn/start` 的 `time`）是 server 的 `Date.now()`；瀏覽器拿自己的 `Date.now()` 去減，兩邊不是同一個時鐘時
  * （多人共用主機、SSH 轉 port）差幾分鐘就顯示錯幾分鐘。**不動 harness**：每個回應本來就帶 HTTP `Date` 標頭（`node:http`

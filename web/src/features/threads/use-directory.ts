@@ -48,7 +48,7 @@ export type Listing =
       readonly code?: string;
     };
 
-/** 一次載幾條（#725）。 */
+/** 一次載幾條。 */
 export const THREAD_PAGE_SIZE = 50;
 
 export interface ThreadDirectory {
@@ -70,13 +70,13 @@ export interface ThreadDirectory {
     query: string,
     signal: AbortSignal,
   ) => Promise<readonly ThreadSummary[] | undefined>;
-  /** 清單之外的列：分叉的佔位（#1581）與推來的新增（#2988），各自最新的在前；畫清單時用 `withPlaceholders` 合進 `listing` 的列。 */
+  /** 清單之外的列：分叉的佔位與推來的新增，各自最新的在前；畫清單時用 `withPlaceholders` 合進 `listing` 的列。 */
   readonly placeholders: readonly ThreadSummary[];
   /** 分叉成功：把子 thread 先放進清單，不等下一次刷新（規則見 `features/threads/status.ts`）。 */
   readonly addPlaceholder: (summary: ThreadSummary) => void;
-  /** 全域下行推來的整份釘選、封存集合（#2990），下一份清單回來之前以它為準；沒推過的那一個不在。 */
+  /** 全域下行推來的整份釘選、封存集合，下一份清單回來之前以它為準；沒推過的那一個不在。 */
   readonly pushedSets: ThreadStatusState['pushed'];
-  /** 全域下行推來過幾顆刪除（#2990）：變了就重讀已刪除清單。 */
+  /** 全域下行推來過幾顆刪除：變了就重讀已刪除清單。 */
   readonly removals: number;
 }
 

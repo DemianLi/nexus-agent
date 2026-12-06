@@ -1,5 +1,5 @@
 /**
- * nexus 層（#1680 PR A）：轉出 vendor 的 solid-glass 版（`vendor/solid-glass/components/ui/sonner.tsx`），外觀照 SG（#1468 Q8），
+ * nexus 層：轉出 vendor 的 solid-glass 版（`vendor/solid-glass/components/ui/sonner.tsx`），外觀照 SG，
  * 圓角跟著 SG 的 `--radius`、toast 帶 `cn-toast`。
  * 本地修改登記在 `vendor/solid-glass/README.md` 的「本地修改」：
  *

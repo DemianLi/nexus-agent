@@ -1,5 +1,5 @@
 /**
- * 經宿主連 MCP server（#3000 E4b）：每條對話行程不自己連，向宿主的 `mcp/client` 服務 `open` 一份綁定、再用 `call` 送請求，
+ * 經宿主連 MCP server：每條對話行程不自己連，向宿主的 `mcp/client` 服務 `open` 一份綁定、再用 `call` 送請求，
  * 宿主整台共用一份連線。協議與切塊見 `docs/host-mcp.md`。
  *
  * 這一層只做一件事：**長得像 SDK 的 `Client`**（{@link HostMcpClient}），交給 {@link attemptsOn} 的 `open` 縫。下游的

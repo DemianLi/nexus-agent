@@ -25,7 +25,7 @@ import {
   heldSlashList,
 } from '@/test/app-harness.fixture';
 
-// `serverSupportsAttachments` 的真實作回 true（#733）；這裡接到 `attachmentGate`，預設關著，測附件的測試才打開。
+// `serverSupportsAttachments` 的真實作回 true；這裡接到 `attachmentGate`，預設關著，測附件的測試才打開。
 vi.mock('@/features/attachments/attachments', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/features/attachments/attachments')>()),
   serverSupportsAttachments: () => attachmentGate.on,
@@ -83,7 +83,7 @@ describe('模型座（#723）', () => {
   }
 
   const seat = () => screen.queryByTestId('model-seat');
-  /** SG 的 `ComposerPick`（#1591）：模型、推理強度各一個，外面包一層帶 testid 的 span。 */
+  /** SG 的 `ComposerPick`：模型、推理強度各一個，外面包一層帶 testid 的 span。 */
   const modelTrigger = async () =>
     within(await screen.findByTestId('model-seat')).getByRole('button');
   const effortTrigger = async () =>
@@ -145,7 +145,7 @@ describe('模型座（#723）', () => {
     expect(seat()).toBeNull();
     typeLine('/');
     await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
-    // 沒有 /model 時，打 /model 不被客戶端攔，照一般的路由走：命令清單上沒有 `model`，就是一句話（#1929）。
+    // 沒有 /model 時，打 /model 不被客戶端攔，照一般的路由走：命令清單上沒有 `model`，就是一句話。
     typeLine('/model');
     submit();
     await waitFor(() => expect(fake.sent).toEqual(['/model']));
@@ -441,7 +441,7 @@ describe('權限座（#437）', () => {
     return fake;
   }
 
-  /** SG 的 `ComposerPick`（#1591）：外面那層帶 testid 與 `data-danger`，裡面是 Trigger。 */
+  /** SG 的 `ComposerPick`：外面那層帶 testid 與 `data-danger`，裡面是 Trigger。 */
   const trigger = () => within(screen.getByTestId('permission-seat')).getByRole('button');
   const triggerName = () => trigger().getAttribute('aria-label');
   /** 選項的名稱後面接著它的說明（`hint`），所以比開頭。 */
@@ -1090,7 +1090,7 @@ describe('附件送出（#733、#732）', () => {
   });
 
   describe('斜線命令帶附件（#733）', () => {
-    // 命令列在清單上，打 `/` 會開選單（#1929）。
+    // 命令列在清單上，打 `/` 會開選單。
     beforeEach(stubCmdkLayout);
     type SlashCall = { line: string; attachments: Parameters<WireClient['slashRun']>[2] };
     function withSlash(run: (line: string) => SlashRunOutcome) {
@@ -1098,7 +1098,7 @@ describe('附件送出（#733、#732）', () => {
       const calls: SlashCall[] = [];
       const client: WireClient = {
         ...fake.client,
-        // 開頭的字在命令清單上才走 `slash.run`（#1929）：這一組送的命令都列上。
+        // 開頭的字在命令清單上才走 `slash.run`：這一組送的命令都列上。
         slashList: async () => ({
           kind: 'ok',
           // 都宣告 `input`，跟出貨的命令一樣（#1971：沒宣告的帶了字就是一句話）。

@@ -23,6 +23,20 @@ export function plain(status: number, text: string, extra: Record<string, string
   });
 }
 
+export async function respondAfterAudit(
+  write: () => Promise<void>,
+  response: Response,
+  onFailure: (error: unknown) => void,
+): Promise<Response> {
+  try {
+    await write();
+  } catch (error) {
+    onFailure(error);
+    return plain(500, 'audit unavailable');
+  }
+  return response;
+}
+
 /** 本文不對的原因，原樣回給對方、寫進稽核。 */
 export type BodyRejection =
   'content_type' | 'body_encoding' | 'body_too_large' | 'body_json' | 'body_shape';

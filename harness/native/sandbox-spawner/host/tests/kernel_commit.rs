@@ -1,17 +1,17 @@
+#[path = "common/kernel_support.rs"]
+#[allow(dead_code)]
+mod support;
+
 use std::time::{Duration, Instant};
 
-use nexus_host::json::{self, Value};
+use nexus_host::json::Value;
 use nexus_host::kernel::config::Fields;
 use nexus_host::kernel::{
     Applied, Booting, CommitError, ConfigError, Cx, FiberId, Health, Inject, Kernel, KernelEvent,
-    Limits, Plugin, PluginError, Row, Service, Spec, State, Tree,
+    Limits, Plugin, PluginError, Row, Spec, State, Tree,
 };
 
-struct Counter(i64);
-impl Service for Counter {
-    const NAME: &'static str = "counter";
-}
-
+use support::{cfg, find, row, Counter};
 struct Node {
     provide: Option<i64>,
     read: bool,
@@ -75,18 +75,6 @@ node_spec!(LEAF_A, "leaf-a", false, []);
 node_spec!(LEAF_B, "leaf-b", false, []);
 node_spec!(LEAF_C, "leaf-c", false, []);
 
-fn cfg(text: &str) -> Value {
-    json::parse(text.as_bytes()).expect("測試設定要是合法 JSON")
-}
-
-fn row(spec: &Spec, config: &str) -> Row {
-    Row::Plugin {
-        spec: std::sync::Arc::new(spec.clone()),
-        config: cfg(config),
-        disabled: false,
-    }
-}
-
 fn group(name: &'static str, rows: Vec<Row>) -> Row {
     Row::Group {
         name,
@@ -132,14 +120,6 @@ fn commit(k: &mut Kernel, clock: &mut Clock, rows: Vec<Row>) -> Vec<KernelEvent>
     k.commit(&Tree::new(rows)).expect("這棵樹應該被接受");
     clock.settle(k);
     k.drain_events()
-}
-
-fn find(k: &Kernel, name: &str) -> FiberId {
-    k.report()
-        .into_iter()
-        .find(|r| r.name == name)
-        .unwrap_or_else(|| panic!("樹上沒有 {name}"))
-        .id
 }
 
 fn position(events: &[KernelEvent], pred: impl FnMut(&KernelEvent) -> bool) -> Option<usize> {

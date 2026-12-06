@@ -25,7 +25,7 @@ function elementTypes(): Plugin {
 }
 
 /**
- * 嵌入版 `<nexus-chat>`（#2366）的建置：一支 `dist/embed.js`，跟網頁同一個 `dist`，由 serve 一起供應。
+ * 嵌入版 `<nexus-chat>`的建置：一支 `dist/embed.js`，跟網頁同一個 `dist`，由 serve 一起供應。
  *
  * - **不用 library 模式**：library 模式把字型一律內嵌成 base64（Noto Sans TC 的切片加 KaTeX）。一般模式的字型照常
  *   輸出到 `assets/`，內容雜湊跟網頁那一份相同，同一個檔。

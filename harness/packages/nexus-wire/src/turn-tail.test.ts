@@ -12,8 +12,7 @@ import { ROOT, completed, frame, reply, running, said } from './event-frames.fix
 import type { Event } from './protocol.js';
 
 /**
- * 每一輪收尾那則（`AiEntry.turnTail`，[#382](https://github.com/DemianLi/nexus-agent/issues/382)）。從 web 的
- * `trackReplyTails`（#267 的 Q7）搬進折疊器：即時與歷史走同一條，一次折完的歷史也逐顆過。
+ * 每一輪收尾那則（`AiEntry.turnTail`）。即時與歷史走同一條，一次折完的歷史也逐顆過。
  */
 
 const SUB = ['tools:t1', 'model_request:2'];

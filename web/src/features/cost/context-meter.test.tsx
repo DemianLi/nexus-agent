@@ -203,7 +203,7 @@ describe('用量表（#528）', () => {
     expect(await axeViolations(baseElement)).toEqual([]);
     fireEvent.click(meter());
     expect(await axeViolations(baseElement)).toEqual([]);
-    // 有不會觸發的那一行（#1444）。
+    // 有不會觸發的那一行。
     rerender(
       <ContextMeter
         pressure={{ measure: { ...measure, messagesCompactable: false }, inputTokens: 1 }}

@@ -1,5 +1,5 @@
 /**
- * 一致性的一格：**套一次，服務兩條 thread**（[#1418](https://github.com/DemianLi/nexus-agent/issues/1418)）。
+ * 一致性的一格：**套一次，服務兩條 thread**。
  *
  * 插件上了行程樹以後 `apply` 只跑一次，一份插件要服務好幾條 thread。今天每條 thread 各組裝一次，插件在
  * `apply` 的閉包裡放「逐條 thread 的東西」（等結果的表、抓下來的答題者）也不會出事；一旦只套一次，那些東西就串台。

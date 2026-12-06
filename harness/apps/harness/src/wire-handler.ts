@@ -979,6 +979,25 @@ const SEARCH_ERROR_CODES: Record<ThreadSearchErrorKind, WireErrorCode> = {
   'source-conflict': 'unknown_error',
 };
 
+function clientTimeZoneOf(
+  id: Parameters<typeof errorResponse>[0],
+  method: string,
+  raw: unknown,
+): string | undefined | Response {
+  if (raw === undefined) return undefined;
+  const zone = typeof raw === 'string' ? canonicalClientTimeZone(raw) : undefined;
+  return (
+    zone ??
+    json(
+      errorResponse(
+        id,
+        'invalid_argument',
+        `${method} 的 client_time_zone 要是 UTC 或 IANA 的 Area/Location 時區名（例如 Asia/Taipei）`,
+      ),
+    )
+  );
+}
+
 export function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -3277,23 +3296,12 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
       const requestId = rawRequestId as string | undefined;
       // 使用者的時區：邊界上驗證並正規化（`UTC` 或 IANA `Area/Location`，別名退回正規名），不合法回 `invalid_argument` 並指名欄位，那句話不進佇列。
       // **排在重送認人之前**：不合法的輸入不論是不是重送都被擋下，不會因為編號收過就悄悄回原本那一件。
-      const rawClientTimeZone = (params as { client_time_zone?: unknown }).client_time_zone;
-      let clientTimeZone: string | undefined;
-      if (rawClientTimeZone !== undefined) {
-        clientTimeZone =
-          typeof rawClientTimeZone === 'string'
-            ? canonicalClientTimeZone(rawClientTimeZone)
-            : undefined;
-        if (clientTimeZone === undefined) {
-          return json(
-            errorResponse(
-              command.id,
-              'invalid_argument',
-              'run.start 的 client_time_zone 要是 UTC 或 IANA 的 Area/Location 時區名（例如 Asia/Taipei）',
-            ),
-          );
-        }
-      }
+      const clientTimeZone = clientTimeZoneOf(
+        command.id,
+        'run.start',
+        (params as { client_time_zone?: unknown }).client_time_zone,
+      );
+      if (clientTimeZone instanceof Response) return clientTimeZone;
       if (requestId !== undefined) {
         // 收過就回原本那一件的 `run_id`，不再排。**只比編號、不比內容**。回應形狀見 `findPromptRequest`
         // （`@nexus/core` 的 `inbox.ts`）：`run_id` 兼作佇列項目 id，畫面靠它對人。
@@ -3711,22 +3719,8 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     }
     // 使用者的時區：選填，驗證與正規化同 `run.start`（共用 `@nexus/wire` 的 `canonicalClientTimeZone`）。**排在「有沒有這個背景
     // 子代理」之前**：不合法的輸入不論編號對不對都被擋下，不讓呼叫端靠回應的差別試探編號。
-    let clientTimeZone: string | undefined;
-    if (params.client_time_zone !== undefined) {
-      clientTimeZone =
-        typeof params.client_time_zone === 'string'
-          ? canonicalClientTimeZone(params.client_time_zone)
-          : undefined;
-      if (clientTimeZone === undefined) {
-        return json(
-          errorResponse(
-            id,
-            'invalid_argument',
-            `${method} 的 client_time_zone 要是 UTC 或 IANA 的 Area/Location 時區名（例如 Asia/Taipei）`,
-          ),
-        );
-      }
-    }
+    const clientTimeZone = clientTimeZoneOf(id, method, params.client_time_zone);
+    if (clientTimeZone instanceof Response) return clientTimeZone;
     // 太大的人話：跟 `run.start` 同一道，同樣只在 `native` 下擋；也排在找編號之前。
     const sizeError = sizeRejection(id, params.text);
     if (sizeError !== undefined) return json(sizeError);
@@ -4313,6 +4307,14 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     }
   }
 
+  async function withoutDeleted<
+    T extends { readonly items: readonly { readonly threadId: string }[] },
+  >(found: T): Promise<T> {
+    const hidden = await options.deletionGate?.hiddenIds?.();
+    if (hidden === undefined || hidden.size === 0) return found;
+    return { ...found, items: found.items.filter((item) => !hidden.has(item.threadId)) };
+  }
+
   /**
    * `GET /threads`。**不經 `threadFor`**：一條 thread 都不為列表建（同 `run.cancel` 的理由，而且這裡更嚴——
    * 列的正是還沒開起來的那些）。讀不動整個目錄是協定層的錯，同 `threadOrError` 的分寸。
@@ -4333,12 +4335,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     }
     let stored: StoredThreadList;
     try {
-      stored = await options.listThreads(signal);
-      // 刪除中與已刪除的不列：清單與搜尋共用同一份藏起來的集合。
-      const hidden = await options.deletionGate?.hiddenIds?.();
-      if (hidden !== undefined && hidden.size > 0) {
-        stored = { ...stored, items: stored.items.filter((item) => !hidden.has(item.threadId)) };
-      }
+      stored = await withoutDeleted(await options.listThreads(signal));
     } catch (error: unknown) {
       return json(
         errorResponse(
@@ -4399,11 +4396,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
           ),
         );
       }
-      result = await options.searchThreads(query, signal);
-      const hidden = await options.deletionGate?.hiddenIds?.();
-      if (hidden !== undefined && hidden.size > 0) {
-        result = { ...result, items: result.items.filter((item) => !hidden.has(item.threadId)) };
-      }
+      result = await withoutDeleted(await options.searchThreads(query, signal));
     } catch (error: unknown) {
       // 這兩種的訊息接了原始錯誤，可能帶主機路徑；其餘種類的訊息是自己組的固定字句，照舊上線。
       if (
@@ -4611,6 +4604,29 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     }
   }
 
+  type ReferenceListResult = Extract<
+    FileReferenceListResponse | SessionReferenceListResponse,
+    { readonly type: 'success' }
+  >['result'];
+
+  async function referenceResponse(
+    list: (() => Promise<ReferenceListResult>) | undefined,
+    signal: AbortSignal,
+    what: string,
+    logPrefix: string,
+  ): Promise<Response> {
+    let result: ReferenceListResult;
+    try {
+      result = list === undefined ? { available: false } : await list();
+    } catch (error: unknown) {
+      signal.throwIfAborted();
+      return changesResponse(
+        errorResponse(null, 'unknown_error', withheldReason(options.warn, what, logPrefix, error)),
+      );
+    }
+    return changesResponse({ type: 'success', result });
+  }
+
   /**
    * `GET /threads/:id/file-references?query=`：`@` 後面那一段的候選。
    * 契約見 `@nexus/wire` 的 `file-references.ts`，查法與圍堵見 `file-references.ts`。
@@ -4628,34 +4644,18 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   ): Promise<Response> {
     const thread = await threadOrError(threadId, null);
     if (thread instanceof Response) return thread;
-    let response: FileReferenceListResponse;
-    if (thread.fileSearch === undefined) {
-      response = { type: 'success', result: { available: false } };
-    } else {
-      try {
-        const candidates = await listFileReferences(
-          thread.fileSearch,
-          search.get('query') ?? '',
-          signal,
-        );
-        response = { type: 'success', result: { available: true, candidates } };
-      } catch (error: unknown) {
-        signal.throwIfAborted();
-        return changesResponse(
-          errorResponse(
-            null,
-            'unknown_error',
-            withheldReason(
-              options.warn,
-              '列不出檔案',
-              `[檔案] thread ${threadId} 列不出檔案`,
-              error,
-            ),
-          ),
-        );
-      }
-    }
-    return changesResponse(response);
+    const { fileSearch } = thread;
+    return referenceResponse(
+      fileSearch &&
+        (async () => {
+          const query = search.get('query') ?? '';
+          const candidates = await listFileReferences(fileSearch, query, signal);
+          return { available: true, candidates };
+        }),
+      signal,
+      '列不出檔案',
+      `[檔案] thread ${threadId} 列不出檔案`,
+    );
   }
 
   /**
@@ -4669,34 +4669,17 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     search: URLSearchParams,
     signal: AbortSignal,
   ): Promise<Response> {
-    let response: SessionReferenceListResponse;
-    if (options.listSessionReferences === undefined) {
-      response = { type: 'success', result: { available: false } };
-    } else {
-      try {
-        const candidates = await options.listSessionReferences(
-          threadId,
-          search.get('query') ?? '',
-          signal,
-        );
-        response = { type: 'success', result: { available: true, candidates } };
-      } catch (error: unknown) {
-        signal.throwIfAborted();
-        return changesResponse(
-          errorResponse(
-            null,
-            'unknown_error',
-            withheldReason(
-              options.warn,
-              '列不出會話',
-              `[會話] thread ${threadId} 列不出會話`,
-              error,
-            ),
-          ),
-        );
-      }
-    }
-    return changesResponse(response);
+    const list = options.listSessionReferences?.bind(options);
+    return referenceResponse(
+      list &&
+        (async () => {
+          const candidates = await list(threadId, search.get('query') ?? '', signal);
+          return { available: true, candidates };
+        }),
+      signal,
+      '列不出會話',
+      `[會話] thread ${threadId} 列不出會話`,
+    );
   }
 
   /**

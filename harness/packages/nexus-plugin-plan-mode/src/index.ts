@@ -2,17 +2,15 @@
  * `@nexus/plugin-plan-mode`——計劃模式：先探索與設計，把完成的計劃交出去等人批准。
  *
  * 這個套件的來歷不太一樣：它不是從我們的計劃書長出來的，是**從 dsh 長出來的**。
- * [#16](https://github.com/DemianLi/nexus-agent/issues/16) 原本列的兩個強化方向
+ * [#16](https://github.com/DemianLi/nexus-agent/issues/16) 列的兩個強化方向
  * （每步多一次 LLM 呼叫的自我批判、顯式意圖分類）在 dsh 全樹**都不存在**——
  * `reflection` 的命中全是 TypeScript 型別反射，`intent classif` 零命中。它對「先想
  * 再做」的答案是**計劃模式**（`packages/plan/plan-mode/`），配上 todo 與 goal：
  * 讓模型自己承擔規劃、把狀態外顯，人可以介入。三件裡我們一件都沒有，所以先補的是這
  * 一件。細節見 [#116](https://github.com/DemianLi/nexus-agent/issues/116)。
  *
- * **這裡原本寫的是「`TodoListMiddleware` 已經蓋掉 todo 那塊」，那句話是假的。**
  * 基座的預設 middleware stack 不帶 todo（`harness/apps/harness/src/baseline.test.ts` 第一條的
- * 全集斷言裡沒有 `write_todos`），`todoListMiddleware` 得自己掛。那句話是承重的——它在
- * 論證「所以補的是計劃模式這塊」——但前提錯了不影響結論：三件當時都缺。goal 由
+ * 全集斷言裡沒有 `write_todos`），`todoListMiddleware` 得自己掛，所以補的是計劃模式這塊：三件當時都缺。goal 由
  * [#126](https://github.com/DemianLi/nexus-agent/issues/126) 補上，todo 由
  * [#132](https://github.com/DemianLi/nexus-agent/issues/132) 補上（`@nexus/plugin-todo`，
  * 照 dsh 走會話事件而不是掛基座的 middleware）。
@@ -34,13 +32,12 @@
  * 以那份日誌為鍵，放在一次掛載一份的狀態表（`./plan-mode-state.ts`）。`exit_plan_mode` 被 core 拿掉的 `name`，送模型之前由 core 補回
  * （`@nexus/core` 的 `tool-name-restore.ts`），不歸這裡。
  *
- * ## 交出計劃走提問通道——曾經走核准，已照 dsh 改回（[#652](https://github.com/DemianLi/nexus-agent/issues/652)）
+ * ## 交出計劃走提問通道（照 dsh）
  *
- * **這一格曾經走核准**：plan-mode 註冊一位 `approvals.gate`，對 `exit_plan_mode` 回 `ask`，理由寫的是
+ * **這一格不走核准**：若註冊一位 `approvals.gate` 對 `exit_plan_mode` 回 `ask`，理由會是
  * 「人批准計劃與人批准這次工具呼叫是同一件事，所以不另建評審通道」。**那正是 dsh 明文否決的那條路**
  * （`.agents/notes/archived/feature/2026-07-07-plan-mode.md` 的 Alternatives，`477b4f4`）：核准的結果
- * 詞彙刻意封閉（允許／拒絕），拒絕帶不回意見，同意也長不出選項。而我們當時沒有照 docs/plugin-contract.md〈偏離〉 把它登記成
- * 偏離。後果是計劃變成核准卡裡的工具參數，拒絕帶不回意見。
+ * 詞彙刻意封閉（允許／拒絕），拒絕帶不回意見，同意也長不出選項。走核准的後果是計劃變成核准卡裡的工具參數，拒絕帶不回意見。
  *
  * 現在照 dsh（`packages/plan/plan-mode/src/index.ts:278-350`）：**工具本體自己問一題**，走提問通道，
  * 核准閘門不再管它。
@@ -78,20 +75,9 @@
  * 待關只活在記憶體裡：同意之後這一輪被停掉，它等到下一輪第一步才交出去；
  * 行程在那之前重開，它就沒了，模式留在開著。
  *
- * ## 模式狀態走事件日誌——原本的偏離，收回了
+ * ## 模式狀態走事件日誌
  *
- * **這一格曾經是一條登記過的偏離**：模式狀態住在 middleware 的 `stateSchema` 裡，由
- * checkpointer 持久化。登記的理由換過兩次，兩次都被後來的東西消耗掉：
- *
- * - 第一版是「plugin 拿不到 `SessionLog`」。錯的——日誌拿得到：
- *   [#126](https://github.com/DemianLi/nexus-agent/issues/126) 加的 `sessions` 通道，
- *   名字就說它交出可寫的日誌，goal 走的正是它。
- * - 第二版是「日誌耐久了，但沒有讀方」——[#173](https://github.com/DemianLi/nexus-agent/pull/173)
- *   讓日誌活過行程，[#251](https://github.com/DemianLi/nexus-agent/issues/251) 的
- *   `--resume` 讀得回它。
- *
- * 最後那一件讓這條偏離有了看得見的代價：只開門 A 的話，重開之後沙箱模式回來、計劃模式
- * 悄悄回到關著——人選的兩個「比較嚴」的模式，一個留得住一個留不住。所以 #251 的第二刀
+ * 模式狀態住在會話日誌上，不住在 middleware 的 `stateSchema` 裡，所以跨重啟留得住（人選的「比較嚴」的模式不會悄悄回到關著）。
  * 把它搬回 dsh 的形狀：
  *
  * - **`plan/mode { active }`**，整份值不是切換，最後一顆就是答案。寫者兩個：`/plan`（人）
@@ -100,11 +86,6 @@
  *   接上的時候觀察面會先重播既有事件，所以續接回來的日誌折得出上一次最後的模式。
  * - **它不在 `session/end-seed` 歸零。** 那顆標記之前的開頭屬於上一個生命週期，讀「當前
  *   這一段」的人要在那裡重設；模式相反——跨重啟留得住正是它搬進日誌的理由。
- *
- * 退法丟掉過的東西也跟著回來了：`eval/runner.ts` 沒有 checkpointer、CLI 與 `serve.ts` 的
- * `MemorySaver` 重啟就沒，這些以前都讓模式留不住；模式住在日誌上之後，它們都碰不到它。
- * 壓縮那一條的測試照舊留著（`harness/apps/harness/src/plan-mode.test.ts`）——它釘的是一句宣稱，
- * 不是一個機制。
  *
  * **與 dsh 仍然不一樣的地方**：dsh 的投影是 core 那一層帶版本的快取（`sessionProjections`），
  * 我們沒有那一層，折疊就寫在這個 plugin 裡——形狀差異，不是偏離，同 goal。
@@ -118,7 +99,7 @@
  *
  * ## 開啟路徑：`/plan`
  *
- * 上一版沒有開啟路徑，唯一的開關是 {@link PlanModePluginOptions.startActive}。
+ * 開關有 {@link PlanModePluginOptions.startActive} 與這個命令。
  * [#120](https://github.com/DemianLi/nexus-agent/issues/120) 補上了 dsh 的那一個：
  * `/plan` 進、`/plan off` 出，走 [#118](https://github.com/DemianLi/nexus-agent/issues/118)
  * 落地的命令通道（今天是 `commands` 服務）。
@@ -140,18 +121,17 @@
  *
  * dsh 的 `set()` 回 `committed` / `queued` / `cancelled` / `noop`。`queued` 與 `cancelled`
  * 都要「輪還開著、選擇排著還沒提交」才成立——`cancelled` 就是把排著的那一個收回來。命令
- * 永遠跑在兩輪之間、選擇當場提交，兩個都沒有指涉物。（上一版留著 `cancelled`：它那時指的是
- * 「pending intent 還沒被 `beforeAgent` 交出去」，那一格已經不在了。）所以 `/plan` 之後緊接著
+ * 永遠跑在兩輪之間、選擇當場提交，兩個都沒有指涉物。所以 `/plan` 之後緊接著
  * `/plan off` 是兩次 `committed`，日誌上兩顆 `plan/mode`。
  *
  * **兩輪之間唯一可能排著的是 `exit_plan_mode` 的待關**（同意之後那一輪被停掉）。命令勝過它，成功落定時把它丟掉：
  * 人在兩輪之間打的那一行比模型上一輪的同意新。所以那時 `/plan` 是「已經在計劃模式」、模式留著；
  * `/plan off` 照常關。
  *
- * ### 沒做的，也是偏離；以及撤掉的
+ * ### 沒做的，也是偏離
  *
  * - **`/plan <message>` 已經收了**（[#776](https://github.com/DemianLi/nexus-agent/issues/776) 重判）。
- *   原本登記的兩個理由都不成立：
+ *   兩個可能的反對都不成立：
  *   1. 「基座沒有從圖外插一則訊息的表達」——[#710](https://github.com/DemianLi/nexus-agent/issues/710) 之後有了。
  *   2. 「在 `CommandResult` 上加一格 steer 會弄糊 `command/done`，也碰到命令的序列性」——載體不是結果，
  *      是 `CommandInvocation.steer`（handler 呼叫，同 dsh 的 `agent.steer()`）；宿主等 `command/done` 寫完才動，
@@ -164,7 +144,7 @@
  *   同 dsh 的 `source: { kind: 'user' }`。命令落定成 `error` 時，已經收下的 steer 作廢（dsh 沒有這一條，
  *   它的 steer 一呼叫就送出去了；我們不讓失敗的命令開輪）。
  *
- *   **`off` 以外都是訊息，同 dsh**：`/plan of`（打錯的 `off`）以前回 error，現在是進計劃模式並把 `of` 送給模型。
+ *   **`off` 以外都是訊息，同 dsh**：`/plan of`（打錯的 `off`）是進計劃模式並把 `of` 送給模型。
  * - **切換的旁白**：dsh 在人切換模式、而上一份請求標頭描述的是另一個模式時，往對話裡插一句
  *   「The user switched this session to plan mode.」（`loggedActiveAtLastHeader`）。我們沒有
  *   `request/header` 這一顆；從圖外插訊息的路 #710 之後有了，但只接人插的話、只在 serve 上。模型從下一次請求的
@@ -174,7 +154,6 @@
  * - **附件**（`input.attachments: true`，[#1607](https://github.com/DemianLi/nexus-agent/issues/1607)）：照 dsh
  *   （`packages/plan/plan-mode/src/index.ts:228-275`）。`/plan <字>`＋附件與**只有附件的 `/plan`** 都進計劃模式並送出一輪
  *   （附件隨 steer 那句話走，字可以是空的）；`/plan off`＋附件回 `error`（{@link PLAN_OFF_ATTACHMENTS_MESSAGE}），在 steer 與寫日誌之前判。
- *   以前這一格寫「我們沒有 attachment store」，[#732](https://github.com/DemianLi/nexus-agent/issues/732) 之後已過時。
  */
 
 import { QUESTION_INTERRUPT_KIND } from '@nexus/approval-channel';
@@ -329,12 +308,10 @@ export const planModeConfigSchema = z.strictObject({
    * 計劃模式生效時夾進 system prompt 的指引。**必填，`trim()` 後不能是空白**，缺席或空白在載入時失敗
    * （[#1607](https://github.com/DemianLi/nexus-agent/issues/1607)，照 dsh `resolveConfig`，`plan-mode/src/index.ts:97-117`）。
    *
-   * 超過 {@link MAX_GUIDANCE_BYTES} 個 UTF-8 位元組也在載入時失敗：這一段是必要來源，不截斷也不延後
-   * （[#2777](https://github.com/DemianLi/nexus-agent/issues/2777)）。
+   * 超過 {@link MAX_GUIDANCE_BYTES} 個 UTF-8 位元組也在載入時失敗：這一段是必要來源，不截斷也不延後。
    *
    * **它是部署持有的原樣文本**，照 dsh：這個套件不替部署決定要怎麼講話，所以沒有預設值。出貨的那一句寫在
-   * `harness/apps/harness/cordis.yml` 的 `plan-mode` 那一列（以前是這裡的 `DEFAULT_PLAN_GUIDANCE`）：
-   * 說清楚現在在計劃模式、先探索與設計、完成後經 `exit_plan_mode` 交出去。
+   * `harness/apps/harness/cordis.yml` 的 `plan-mode` 那一列，內容說清楚現在在計劃模式、先探索與設計、完成後經 `exit_plan_mode` 交出去。
    */
   guidance: z
     .string()
@@ -352,10 +329,8 @@ export const planModeConfigSchema = z.strictObject({
    * 最後那一顆說了算，這一格管不到**。沒接會話日誌的組裝，模式就一直是這一格。
    *
    * **在沒有人可以回答的入口把它打開，模型交不出計劃。** `exit_plan_mode` 要問人，而 CLI 與
-   * `eval/runner.ts` 傳的是 `HEADLESS_APPROVALS`（[#113](https://github.com/DemianLi/nexus-agent/issues/113)），
-   * 答題管道在那裡是 `policy-never`，工具確定性地拒絕、請使用者自己切模式。唯一出去的路是
-   * 人打 `/plan off`（[#120](https://github.com/DemianLi/nexus-agent/issues/120)）。在 web 上
-   * 打開則是「提了計劃、有人按同意」那條正路。
+   * `eval/runner.ts` 傳的是 `HEADLESS_APPROVALS`，答題管道在那裡是 `policy-never`，工具確定性地拒絕、請使用者自己切模式。
+   * 唯一出去的路是人打 `/plan off`。在 web 上打開則是「提了計劃、有人按同意」那條正路。
    *
    * **這一格今天剩下的用途是測試**：要走真的那條路而不是直接往日誌裡寫。
    */
@@ -511,7 +486,7 @@ const exitPlanModeParameters = z.toJSONSchema(
 ) as NexusTool['parameters'];
 
 /**
- * 造 `exit_plan_mode` 工具（`@nexus/tools` 的 `NexusTool`，#2353）。
+ * 造 `exit_plan_mode` 工具（`@nexus/tools` 的 `NexusTool`）。
  *
  * **先擋、再問、最後才排待關**：
  *
@@ -524,7 +499,7 @@ const exitPlanModeParameters = z.toJSONSchema(
  * 每一條拒絕都是 `ok: false`，不是 reject：有兩條發生在 **resume 之後**，那時拋出去的例外會從 LangGraph 的 stream mux 逸出
  * （`@nexus/plugin-ask-user` 實測過同一件事）。都不帶碼。
  *
- * **`exec.interrupt()` 在 `langgraph` 下用拋例外傳播**，只接住「這裡沒有人可以回答」（#2358，回 {@link PLAN_NO_REVIEWER_MESSAGE}），其餘原樣往外拋。`langgraph` resume 時整個本體從頭再跑一次、
+ * **`exec.interrupt()` 在 `langgraph` 下用拋例外傳播**，只接住「這裡沒有人可以回答」（回 {@link PLAN_NO_REVIEWER_MESSAGE}），其餘原樣往外拋。`langgraph` resume 時整個本體從頭再跑一次、
  * `exec.interrupt()` 直接回人的答案，所以前面那幾條檢查會再判一次，結果不變（它們讀的東西在兩輪之間動不了：
  * 停在提問上時斜線命令一律拒收，見 `harness/apps/harness` 的 `wire-handler.ts`）。
  *
@@ -624,8 +599,8 @@ function resumedWithPlanOn(events: readonly SessionEvent[]): boolean {
  * - **會話參與者**（`thread.join`）：**只管 root**，同 goal：模式是人對這個會話選的，subagent 沒有人可以選。接上時把這份日誌的模式登記進
  *   這次掛載的狀態表，退出工具、`/plan` 與 pre-step 監聽者都從那裡讀。
  * - **pre-step 監聽者**（`thread.on('agent/pre-step')`）：交出這條 thread 的 root 日誌排著的待關，見檔頭「模式在下一個模型步驟之前才關」。
- * - **段**（`thread.section`）：指引那一段（{@link PLAN_POLICY_SECTION_NAME}），模式生效才接。段在模型呼叫那一刻才判，在 pre-step 交完待關之後
- *   （#2414）；記憶由基座最內層接，所以照樣在指引後面。
+ * - **段**（`thread.section`）：指引那一段（{@link PLAN_POLICY_SECTION_NAME}），模式生效才接。段在模型呼叫那一刻才判，在 pre-step 交完待關之後；
+ *   記憶由基座最內層接，所以照樣在指引後面。
  *
  * 段掛在 root 與每個子代理上（#327），所以先問這一次是誰。三格，**不能收成兩格**：
  * - 認得出來、是這條 thread 接著的 root 那份日誌 → 讀它的模式。
@@ -721,8 +696,7 @@ export interface PlanModeMountHost {
  * - **`/plan`**：行程級登記。**命令不進模型**——它是人對工具說的話，結果直接印給打字的人看（`/plan <message>` 的那句話例外：它經
  *   `steer` 成為命令落定後的一輪人話）。要動哪一份日誌由執行器交過來（`CommandInvocation.sessionLog`）。
  *
- * **不註冊核准閘門**（[#652](https://github.com/DemianLi/nexus-agent/issues/652)）：
- * 交出計劃走提問通道，見檔頭。
+ * **不註冊核准閘門**：交出計劃走提問通道，見檔頭。
  *
  * @param host - 登記處、會話查找與答題管道。
  * @param config - 驗過的設定。
@@ -813,8 +787,7 @@ export const apply = plugin.apply;
 declare module '@nexus/core' {
   interface SessionEventMap {
     /**
-     * 計劃模式這一刻開著還是關著——**整份值，不是切換**，最後一顆就是答案
-     * （[#251](https://github.com/DemianLi/nexus-agent/issues/251) 的第二刀）。
+     * 計劃模式這一刻開著還是關著——**整份值，不是切換**，最後一顆就是答案。
      *
      * 照 dsh 的 `plan/mode`（`packages/plan/plan-mode/src/index.ts`，`d347e70`）：`{ active }`。
      * 寫者兩個，都只寫 **root** 那一份：`/plan` 的 handler（人）與 `exit_plan_mode`（模型，

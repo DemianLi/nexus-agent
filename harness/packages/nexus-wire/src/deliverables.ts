@@ -88,7 +88,6 @@ export interface DeliverableFilePage extends DeliverableFileStat {
  *
  * 照 dsh：讀工作區檔案走命令通道（`packages/api/workspace-files/src/index.ts:232-275`，`477b4f4`），不另開讀檔用的專用網址。
  * dsh 的設計筆記把「讀檔另開專用網址」列為考慮過並否決的做法（`.agents/notes/implemented/architecture/2026-09-17-workspace-file-binary-transfer.md:20`）。
- * 原本的三條專用網址（`GET /threads/:id/deliverables/{file,download,bytes}`）已在 #747 收尾時拿掉。
  *
  * **只換傳送方式。** 用 `(seq, index)` 定位、只讀宣告過的檔，是 #452 的範圍決定，這裡不動。
  *

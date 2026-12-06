@@ -34,7 +34,7 @@
 
 | `reason` | 意思 | 程式 |
 | --- | --- | --- |
-| `not-mapping` | 根不是 mapping | `credentials.ts:381-383` |
+| `not-mapping` | 根不是 mapping | `credentials.ts:382-384` |
 | `version` | `version` 缺、或不等於 1（含只有外來的頂層鍵、沒有 `version` 的檔） | `:388` |
 | `records` | 有 `records` 這個頂層鍵 | `:391` |
 | `refs-not-mapping` | `refs` 不是 mapping | `:396-399` |
@@ -150,7 +150,7 @@ refs:
 
 ## 權限位元
 
-讀之前先看 `stat` 的 mode：group 或 other 有任何一個權限位元（`mode & 0o077`）就拒絕，訊息帶 `chmod 600 <路徑>`（`owner-only.ts:24`）。
+讀之前先看 `stat` 的 mode：group 或 other 有任何一個權限位元（`mode & 0o077`）就拒絕，訊息帶 `chmod 600 <路徑>`（`owner-only.ts:25`）。
 擁有者自己的位元不看：0400、0700 都過。setuid、setgid、sticky 位也不看，所以 4600 這種權限同樣會過；別的實作要照這個判法，
 只看 `mode & 0o077`，不要寫成 `mode == 0o600`。Windows 跳過這項檢查。
 
@@ -261,15 +261,15 @@ nexus 不寫這份檔：沒有設定頁，由管理者手動編輯。`harness/ap
 
 | 入口 | `store` | 程式 |
 | --- | --- | --- |
-| serve | `true`，受管檔最優先 | `serve-run.ts:885`、`:975-979` |
-| plugin 試組 | `true` | `plugin-trial.ts:103-107` |
-| CLI | `false` | `cli.ts:967`、`:1214` |
-| eval | `false` | `eval/compare-cli.ts:156`、`eval/survey-cli.ts:171` |
+| serve | `true`，受管檔最優先 | `serve-run.ts:890`、`:975-979` |
+| plugin 試組 | `true` | `plugin-trial.ts:104-108` |
+| CLI | `false` | `cli.ts:977`、`:1214` |
+| eval | `false` | `eval/live-launch.ts:8` |
 | spike | `false` | `spike/cli.ts:24` |
 
 - `store: false` 時完全不碰這份檔：不 `stat`、不讀、不檢查，壞掉的檔也不擋（`:525`、`:542`）。
-- serve 帶 `--live` 時起動就完整檢查一次（`live-model.ts:2367-2368`，`loadLiveLaunchEnv` 建好服務就 `check()`），壞了起不來。沒帶 `--live` 時起動不檢查，
-  MCP 那一列引用憑證、連線時才讀；從沒讀成功過就壞了，只讓引用它的那幾列連不上（`serve-run.ts:965-974`）。
+- serve 帶 `--live` 時起動就完整檢查一次（`live-model.ts:2385-2386`，`loadLiveLaunchEnv` 建好服務就 `check()`），壞了起不來。沒帶 `--live` 時起動不檢查，
+  MCP 那一列引用憑證、連線時才讀；從沒讀成功過就壞了，只讓引用它的那幾列連不上（`serve-run.ts:970-979`）。
 
 測試：`credentials.test.ts`「一次性入口（CLI、eval、spike，不掛受管檔）……」那組；`mcp-credentials-wire.test.ts` 的 runCli、runServe 兩組。
 

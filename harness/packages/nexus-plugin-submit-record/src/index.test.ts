@@ -191,7 +191,6 @@ describe('拒絕的那幾條', () => {
 /**
  * **拿不到 backend 就響亮地拒絕，不退回自建的 `StateBackend`**（[#687](https://github.com/DemianLi/nexus-agent/issues/687)）。
  *
- * 以前的退路寫進 state 也照樣回「已經寫進」，而那時 `write_file` 可能正寫在磁碟上——兩邊都成功、一條測試都不紅。
  * 載體在工具被叫時才讀，所以拒絕的時刻是那一次呼叫，載入照樣成功。
  */
 describe('拿不到 backend', () => {

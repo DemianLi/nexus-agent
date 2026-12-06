@@ -188,7 +188,7 @@ function mapNode(node: SchemaNode, ref: (id: number) => number): SchemaNode {
       return {
         kind: 'object',
         properties: [...node.properties]
-          .sort((left, right) => compare(left.name, right.name))
+          .sort((left, right) => compareCodeUnits(left.name, right.name))
           .map((property) => ({
             name: property.name,
             type: ref(property.type),
@@ -220,7 +220,7 @@ function partition(nodes: readonly SchemaNode[]): number[] {
     const signatures = nodes.map((node, index) =>
       JSON.stringify([colors[index], mapNode(node, (id) => colors[id] as number)]),
     );
-    const ordered = [...new Set(signatures)].sort(compare);
+    const ordered = [...new Set(signatures)].sort(compareCodeUnits);
     const ids = new Map(ordered.map((value, index) => [value, index]));
     const next = signatures.map((value) => ids.get(value) as number);
     const unchanged = new Set(next).size === new Set(colors).size;
@@ -367,32 +367,7 @@ export function schemaDigest(schema: CanonicalSchema): string {
   return createHash('sha256').update(DIGEST_DOMAIN).update(JSON.stringify(schema)).digest('hex');
 }
 
-/**
- * 不看型別名，純看結構認出「任意 JSON 值」這個遞迴型別。
- *
- * @param schema - 標準化過的型別。
- * @returns 這個型別是否允許任意 JSON 值。
- */
-export function isArbitraryJsonSchema(schema: CanonicalSchema): boolean {
-  return schemaDigest(schema) === JSON_VALUE_DIGEST;
-}
-
-const JSON_VALUE_DIGEST = schemaDigest(
-  canonicalizeSchema(
-    [
-      { kind: 'union', types: [1, 2, 3, 4, 5, 6] },
-      { kind: 'primitive', type: 'null' },
-      { kind: 'primitive', type: 'boolean' },
-      { kind: 'primitive', type: 'number' },
-      { kind: 'primitive', type: 'string' },
-      { kind: 'array', element: 0 },
-      { kind: 'object', properties: [], indices: [{ key: 4, value: 0 }] },
-    ],
-    0,
-  ),
-);
-
-function compare(left: string, right: string): number {
+export function compareCodeUnits(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 

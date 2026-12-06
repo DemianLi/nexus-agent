@@ -25,8 +25,9 @@ import {
 import type { ConversationState, ToolEntry } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { createCordisRoot } from './cordis-root.js';
-import type { CordisRoot, NexusAssembly } from './cordis-root.js';
+import { createLeafRoot } from './leaf-root.js';
+import type { NexusAssembly } from './cordis-root.js';
+import type { LeafRoot } from './leaf-root.js';
 import { foldTurn, shippedPlugins, withScriptedModel } from './fixtures.js';
 import { BIN, Composition, until } from './kernel-composition-testkit.js';
 import { checkKernelConformance } from './kernel-conformance.js';
@@ -113,7 +114,7 @@ describe.skipIf(BIN === undefined)(
 const opened: Paired[] = [];
 interface Booted {
   readonly composition: Composition;
-  readonly root: CordisRoot;
+  readonly root: LeafRoot;
   readonly client: PairClient;
   readonly logs: string[];
   list(rows: string): ReturnType<typeof loadPluginConfig>;
@@ -258,8 +259,7 @@ describe.skipIf(BIN === undefined)(
 
 async function boot(): Promise<Booted> {
   const composition = await Composition.start(kernelTreeDocument());
-  const root = createCordisRoot();
-  root.tree.hostKernel();
+  const root = createLeafRoot();
   const logs: string[] = [];
   const holder: { client?: PairClient } = {};
   const kernel = createKernelLeaf(

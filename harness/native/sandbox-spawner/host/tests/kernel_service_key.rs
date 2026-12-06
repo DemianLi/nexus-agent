@@ -1,3 +1,7 @@
+#[path = "common/kernel_support.rs"]
+#[allow(dead_code)]
+mod support;
+
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -7,11 +11,7 @@ use nexus_host::kernel::{
     PluginError, Row, Service, ServiceKey, Spec, State, Tree,
 };
 
-struct Counter(i64);
-impl Service for Counter {
-    const NAME: &'static str = "counter";
-}
-
+use support::{settle, Counter};
 struct CounterV2;
 impl Service for CounterV2 {
     const NAME: &'static str = "counter";
@@ -66,16 +66,6 @@ static READS_SAME: Spec = {
     const INJECT: &[Inject] = &[Inject::new("counter")];
     Spec::fixed("reads-same", INJECT, false, build_reads_counter)
 };
-
-fn settle(k: &mut Kernel, now: Instant) {
-    for _ in 0..50 {
-        k.run(now);
-        if k.is_settled() {
-            return;
-        }
-    }
-    panic!("50 次 run 之內沒有穩定");
-}
 
 fn kernel_with_provider() -> (Kernel, Instant) {
     let t0 = Instant::now();

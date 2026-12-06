@@ -4,8 +4,7 @@
  *
  * 照 dsh `workspace-changes/src/recorder.ts`（`ddefc45`）。工作區在 git repo 裡時，比較兩棵快照樹，連使用者
  * 自己改的、`submit_record` 寫的、MCP 工具在外面改的檔都涵蓋；快照蓋不到的路徑（被忽略的、repo 外的）照舊
- * 用副本比。不在 repo 裡、或沒有 git 時，只列檔案工具改過的檔（[#461](https://github.com/DemianLi/nexus-agent/issues/461)
- * 之前的第一刀就是這條模式）。
+ * 用副本比。不在 repo 裡、或沒有 git 時，只列檔案工具改過的檔。
  *
  * ## 跟 dsh 不一樣的四處
  *
@@ -211,7 +210,7 @@ export class TurnRecorder {
   }
 
   /**
-   * 記下一次成功的 `copy_file`（#2289），列出那個目的地時帶上 {@link WorkspaceChangedFile.copiedFrom}。
+   * 記下一次成功的 `copy_file`，列出那個目的地時帶上 {@link WorkspaceChangedFile.copiedFrom}。
    * @param destination - 目的地的虛擬路徑。
    * @param source - 來源與複製當下的位元組數、sha256。
    */

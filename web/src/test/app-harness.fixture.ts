@@ -16,7 +16,7 @@ import { frame, setSeq } from '@/test/frame';
 import { memoryStorage } from '@/test/memory-storage';
 
 /**
- * 等換手層面板出現或收掉的上限（#1643）。面板要等 150ms 的換手計時器跑完才換上或拿掉，機器負載一高，渲染加上
+ * 等換手層面板出現或收掉的上限。面板要等 150ms 的換手計時器跑完才換上或拿掉，機器負載一高，渲染加上
  * 計時器會超過 testing-library 預設的 1 秒。元素一到位就返回，平常不會多等。
  */
 export const PANEL_WAIT = { timeout: 5_000 };
@@ -24,14 +24,14 @@ export const PANEL_WAIT = { timeout: 5_000 };
 /** 換手層上的面板（核准、提問、計劃審核），名稱與狀態列同一句。 */
 export const findPanel = (name: string) => screen.findByRole('region', { name }, PANEL_WAIT);
 
-/** 側欄清單裡的會話列。搜尋框有字時的 ×（#1307）也是按鈕，不是列。 */
+/** 側欄清單裡的會話列。搜尋框有字時的 ×也是按鈕，不是列。 */
 export function threadRows(list: HTMLElement): HTMLElement[] {
   return within(list)
     .queryAllByRole('button')
     .filter((button) => button.getAttribute('aria-label') !== CLEAR_SEARCH_LABEL);
 }
 
-/** 測試檔的 `vi.mock` 讀這個開關（#733）：預設關著，測附件的測試才打開，每條測試後歸零。 */
+/** 測試檔的 `vi.mock` 讀這個開關：預設關著，測附件的測試才打開，每條測試後歸零。 */
 export const attachmentGate = { on: false };
 
 // App 會把 thread id 記進 `localStorage`；每條一份新的，不然下一條測試就成了「接回上一次」。
@@ -51,12 +51,12 @@ export const UNWIRED_FILE_REFERENCES: Pick<WireClient, 'fileReferences'> = {
   fileReferences: async () => ({ kind: 'rejected', message: '這一檔沒有接列檔' }),
 };
 
-/** 全部會話共用的那條下行（#632）：預設開不起來也不失敗，側欄就跟沒有這條線一樣。要它的測試自己換掉這一格。 */
+/** 全部會話共用的那條下行：預設開不起來也不失敗，側欄就跟沒有這條線一樣。要它的測試自己換掉這一格。 */
 export const SILENT_THREAD_FEED: Pick<WireClient, 'openThreadFeed'> = {
   openThreadFeed: () => new Promise<never>(() => undefined),
 };
 
-/** 按內容搜尋（#631）`fakeClient` 沒有接：開不起來也不失敗。 */
+/** 按內容搜尋`fakeClient` 沒有接：開不起來也不失敗。 */
 export const UNWIRED_THREAD_SEARCH: Pick<WireClient, 'searchThreads'> = {
   searchThreads: () => new Promise<never>(() => undefined),
 };
@@ -119,7 +119,7 @@ export const UNWIRED_QUEUE: Pick<WireClient, 'queueUpdate'> = {
   }),
 };
 
-/** 對單一背景子代理傳話、單獨停（#865）同一條理由：`App*.test.tsx` 的測試不碰它。 */
+/** 對單一背景子代理傳話、單獨停同一條理由：`App*.test.tsx` 的測試不碰它。 */
 export const UNWIRED_SUBAGENT: Pick<
   WireClient,
   'subagentSend' | 'subagentInterrupt' | 'subagentHistory' | 'trajectoryTurn'
@@ -224,7 +224,7 @@ export function fakeClient(
       opened.push(threadId);
       return downlink.open(threadId, events);
     },
-    // 收下就照伺服器的順序推「排著」與「領走」，人的話由後者畫（#645）。
+    // 收下就照伺服器的順序推「排著」與「領走」，人的話由後者畫。
     // 認得收過的請求編號（#1335，照 harness 的 `findPromptRequest`）：只比編號，回原本那一件的 `run_id`，不再排。
     runStart: async (threadId, text, options) => {
       const key =
@@ -298,7 +298,7 @@ export function questionFrame(interruptId = 'q-1'): Event {
   });
 }
 
-/** 這兩題的提問面板（#409）：換手層的 region，名稱與狀態列同一句。 */
+/** 這兩題的提問面板：換手層的 region，名稱與狀態列同一句。 */
 export const questionPanel = () => findPanel('有 2 個問題要你回答');
 
 /** 當前這一題的自由作答列。其他題的 fieldset 是 `hidden`，`getByRole` 不會抓到。 */

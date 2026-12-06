@@ -64,7 +64,7 @@ import type { Manifest } from '@nexus/sdk';
 import { runThreadSources } from '@nexus/tool-adapter';
 import type { ThreadSourceOwner } from '@nexus/tool-adapter';
 
-import { asTreeModule } from './cordis-system-prompt.js';
+import { isHostMountModule } from './host-mount.js';
 import { resolveHarnessHome } from './harness-home.js';
 import { nextContextWindowOf } from './model-selection-host.js';
 import { createPreStepMiddleware } from './pre-step-middleware.js';
@@ -87,15 +87,15 @@ import {
 } from './plugin-journal.js';
 import type { JournalActor, JournalBody, JournalRecord } from './plugin-journal.js';
 import type { ContributionKey, RowContributions } from './plugin-contributions.js';
-import { findJsExpr, isFunctionPluginModule, mountDetached } from './plugin-tree.js';
-import { isV2Module } from './v2-adapter.js';
+import { findJsExpr, isFunctionPluginModule } from './plugin-host.js';
+import { isV2Module } from './v2-module.js';
 import type {
+  FunctionPluginHost,
   FunctionPluginModule,
-  PluginTree,
   TreeInput,
   TreeRowInput,
   TreeSnapshot,
-} from './plugin-tree.js';
+} from './plugin-host.js';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { z } from 'zod';
 
@@ -746,7 +746,7 @@ export async function resolveEntryModule(
   }
   let module: Record<string, unknown>;
   try {
-    module = asTreeModule(await import(entry.name)) as Record<string, unknown>;
+    module = (await import(entry.name)) as Record<string, unknown>;
   } catch (error) {
     throw new PluginConfigError(
       `條目 ${describeEntry(entry)} 載不起來：${String((error as Error).message)}`,
@@ -813,7 +813,7 @@ function bridgeEntry(entry: ConfigEntry, module: FunctionPluginModule): PluginEn
     if (!(error instanceof ManifestError)) throw error;
     throw new PluginConfigError(`條目 ${row} 的 manifest 不合格：${error.message}`);
   }
-  if (typeof module.apply !== 'function') {
+  if (typeof module.apply !== 'function' && !isHostMountModule(module)) {
     throw new PluginConfigError(`條目 ${row} 是函式插件（有 manifest）卻沒有具名匯出 apply`);
   }
   const plugin: BridgePlugin = {
@@ -1015,6 +1015,7 @@ function bindDetached(entry: PluginEntry, id: string): PluginEntry {
       // 有沒有圍堵：同樣從這一次組裝的 host 服務 `workspaceRoot` 有沒有值推（組裝點只在有 `--workspace` 時提供）。
       // 根本身是逐條 thread 的，不在這裡取：函式插件在呼叫當下經 `fs` 把手讀 `workspaceRoot()`。
       const contained = registry.services.get('workspaceRoot') !== undefined;
+      const { mountDetached } = await import('./plugin-tree.js');
       const contributions = await mountDetached({
         id,
         module: meta.module,
@@ -1606,12 +1607,12 @@ export interface LoadPluginConfigOptions {
    * 產品路徑的樹（`cordis-root.ts` 的 `root.tree`）：函式插件的工具從這棵長壽的樹來。省略就是**沒有樹的呼叫端**
    * （手搭清單的測試、基準任務、驗證寫入用的疊檔）：函式插件的列在組裝時單獨掛一次，驗證寫入的疊檔路徑根本不組裝。
    */
-  readonly tree?: PluginTree;
+  readonly tree?: FunctionPluginHost;
 }
 
 async function loadPluginConfigOnce(
   sources: PluginConfigSources,
-  tree: PluginTree | undefined,
+  tree: FunctionPluginHost | undefined,
 ): Promise<LoadedPluginConfig> {
   const { entries, report, source, acceptedSeq } = composeEntriesWithReport(sources);
   const loaded: { readonly row: ConfigEntry; readonly entry: PluginEntry }[] = [];
@@ -1790,7 +1791,10 @@ function contractFields(
   entry: PluginEntry,
 ): Pick<TreeRowInput, 'contract' | 'manifest' | 'leafModule'> {
   const meta = bridgeOf(entry.plugin);
-  if (meta === undefined || contractOf(meta.manifest) !== 'v2') return {};
+  if (meta === undefined) return {};
+  if (contractOf(meta.manifest) !== 'v2') {
+    return isHostMountModule(meta.module) ? { leafModule: meta.module } : {};
+  }
   return { contract: 'v2', manifest: meta.manifest, leafModule: meta.module };
 }
 

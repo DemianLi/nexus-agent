@@ -12,7 +12,7 @@ import { RESOLVE_ALIAS } from './resolve-alias';
  * `web/vite.config.ts` 的 `rejectStandaloneServe`）：dev 與 preview 一律拒絕啟動，網頁建成 `dist` 由 serve 服務。
  *
  * 部署主機是多人共用的。Vite 的 dev server 會把 workspace 根底下的任何檔案（`/@fs/…`）交給任何連得到那個 port
- * 的人——harness 原始碼、文件、放在 repo 裡的會話日誌都在內，serve 的會話認證（#424）管不到它。preview 雖然只
+ * 的人——harness 原始碼、文件、放在 repo 裡的會話日誌都在內，serve 的會話認證管不到它。preview 雖然只
  * 服務 `dist`，仍是多一個行程、多一層 proxy，而且 index 不必登入就拿得到。dsh 擋的理由是它的 boot 資料只有 host
  * 注入得了，效果一樣：Vite 從來不開 port。
  *
@@ -34,9 +34,9 @@ export function rejectStandaloneServe(): Plugin {
 }
 
 export default defineConfig({
-  // 資源網址寫成相對的（`./assets/…`），從 `index.html` 所在的目錄算：掛在反向代理的子路徑底下也抓得到（#2426）。
+  // 資源網址寫成相對的（`./assets/…`），從 `index.html` 所在的目錄算：掛在反向代理的子路徑底下也抓得到。
   base: './',
-  // `@nexus/*` 經根 `tsconfig.base.json` 的 paths 解析到 `src`，為什麼讀根 base 見 `vitest.config.ts` 同一行（#1633）。
+  // `@nexus/*` 經根 `tsconfig.base.json` 的 paths 解析到 `src`，為什麼讀根 base 見 `vitest.config.ts` 同一行。
   plugins: [
     rejectStandaloneServe(),
     react(),

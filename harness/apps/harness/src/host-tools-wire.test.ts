@@ -23,7 +23,6 @@ import {
 } from '@nexus/wire';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { hostToolApprovalReason } from './embed/profile.js';
 import { approvalAt, exchangeServeToken, fetchWithCookie } from './fixtures.js';
 import { HOST_TOOL_TIMEOUT_REASON } from './host-tools.js';
 import { ScriptedChatModel } from './scripted-model.js';
@@ -199,7 +198,8 @@ describe('呼叫、核准、交回', () => {
     expect(approval.actions).toEqual([
       expect.objectContaining({
         name: 'page__focus_device',
-        description: hostToolApprovalReason('focus_device'),
+        description:
+          '嵌入的頁面要執行 focus_device，這支不在 serve 設定的免核准名單上，要先讓人看過',
       }),
     ]);
     await approve(embed, 'e1', thread.state);

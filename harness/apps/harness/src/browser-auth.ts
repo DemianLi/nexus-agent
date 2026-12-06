@@ -56,7 +56,7 @@ export function encodeBase64Url(value: Uint8Array): string {
 }
 
 /** 只收 canonical 的 base64url。 */
-export function decodeBase64Url(value: string): Buffer | undefined {
+function decodeBase64Url(value: string): Buffer | undefined {
   if (!BASE64URL_PATTERN.test(value)) return undefined;
   const decoded = Buffer.from(value, 'base64url');
   return encodeBase64Url(decoded) === value ? decoded : undefined;
@@ -119,35 +119,37 @@ function encodeCookie(payload: BrowserCookiePayload, secret: Buffer): string {
   return `v1.${body}.${encodeBase64Url(signature(secret, body))}`;
 }
 
-function decodeCookie(value: string, secret: Buffer): BrowserCookiePayload | undefined {
+export function decodeSignedCookie(
+  value: string,
+  tag: string,
+  sign: (body: string) => Buffer,
+): unknown {
   const parts = value.split('.');
   const [version, body, encodedSignature] = parts;
   if (
     parts.length !== 3 ||
-    version !== 'v1' ||
+    version !== tag ||
     body === undefined ||
     encodedSignature === undefined
   ) {
     return undefined;
   }
-  const actualSignature = decodeBase64Url(encodedSignature);
-  if (actualSignature === undefined) return undefined;
-  const expectedSignature = signature(secret, body);
-  if (
-    actualSignature.byteLength !== expectedSignature.byteLength ||
-    !timingSafeEqual(actualSignature, expectedSignature)
-  ) {
+  const actual = decodeBase64Url(encodedSignature);
+  if (actual === undefined) return undefined;
+  const expected = sign(body);
+  if (actual.byteLength !== expected.byteLength || !timingSafeEqual(actual, expected)) {
     return undefined;
   }
-  let decoded: unknown;
   try {
-    const bodyBytes = decodeBase64Url(body);
-    if (bodyBytes === undefined) return undefined;
-    decoded = JSON.parse(bodyBytes.toString('utf8'));
+    const bytes = decodeBase64Url(body);
+    return bytes === undefined ? undefined : (JSON.parse(bytes.toString('utf8')) as unknown);
   } catch {
-    // 簽章對但 body 不是 JSON：只可能是同一把密鑰簽出來的怪東西，當作沒認證。
     return undefined;
   }
+}
+
+function decodeCookie(value: string, secret: Buffer): BrowserCookiePayload | undefined {
+  const decoded = decodeSignedCookie(value, 'v1', (body) => signature(secret, body));
   if (
     !isRecord(decoded) ||
     decoded.version !== COOKIE_PAYLOAD_VERSION ||

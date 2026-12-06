@@ -30,15 +30,15 @@ describe('@nexus/tools 的定義', () => {
   it('token 名是 tools，契約版本是 semver 常數', () => {
     expect(toolsToken).toEqual({ name: 'tools', version: TOOLS_CONTRACT_VERSION });
     expect(TOOLS_CONTRACT_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
-    // 1.1.0（#1458）：`register` 多選填的第二個參數。1.2.0（#1466）：`ToolRegistry` 多選填方法 `gate`。1.3.0（#1469）：多選填方法 `onResult`。1.4.0（#1607）：多選填方法 `concludeTurn`。
-    // 2.0.0（#2351）：`register` 也收 `NexusTool`，主版號跳 major，`^1.x` 的消費者停在 PENDING（`provider.test.ts` 量）。
-    // 2.1.0（#2352）：`ToolExec` 多 `deferContext` 與 `interrupt`。2.2.0（#2353）：`NexusTool` 多選填的 `concludesTurn`。
-    // 2.3.0（#2353）：`rawParameters`、`timeoutMs`、成功結果的 `artifact`。2.4.0（#2416）：`onResult` 看得到 `signal`、`blocks`、`content`。2.5.0（#2533）：多選填方法 `threadSource`。2.6.0（#2533）：`ToolThread` 多 `section`。
-    // 2.6.1（#2416）：`tools/execute` 交回沿用原 `blocks` 的結果時，內容形狀照本體那則。2.7.0（#2533）：`ToolThread` 多選填的 `on`、`join`、`provide`。
-    // 2.8.0（#2551）：`ToolThreadSection.text` 的函式收這一次模型呼叫的 `call`。
-    // 2.9.0（#2575）：工具事件的視圖帶 `shape`、`command` 視圖帶內容、execute 能只換 `Command` 裡那一則；三顆改成 core 監聽者。
-    // 2.10.0（#2358）：`exec.interrupt` 多一種寫明的拒絕 `HumanInputUnavailable`。
-    // 2.11.0（#2358）：`ToolThread.on` 多收 `'agent/pre-step'`。
+    // 1.1.0：`register` 多選填的第二個參數。1.2.0：`ToolRegistry` 多選填方法 `gate`。1.3.0：多選填方法 `onResult`。1.4.0：多選填方法 `concludeTurn`。
+    // 2.0.0：`register` 也收 `NexusTool`，主版號跳 major，`^1.x` 的消費者停在 PENDING（`provider.test.ts` 量）。
+    // 2.1.0：`ToolExec` 多 `deferContext` 與 `interrupt`。2.2.0：`NexusTool` 多選填的 `concludesTurn`。
+    // 2.3.0：`rawParameters`、`timeoutMs`、成功結果的 `artifact`。2.4.0：`onResult` 看得到 `signal`、`blocks`、`content`。2.5.0：多選填方法 `threadSource`。2.6.0：`ToolThread` 多 `section`。
+    // 2.6.1：`tools/execute` 交回沿用原 `blocks` 的結果時，內容形狀照本體那則。2.7.0：`ToolThread` 多選填的 `on`、`join`、`provide`。
+    // 2.8.0：`ToolThreadSection.text` 的函式收這一次模型呼叫的 `call`。
+    // 2.9.0：工具事件的視圖帶 `shape`、`command` 視圖帶內容、execute 能只換 `Command` 裡那一則；三顆改成 core 監聽者。
+    // 2.10.0：`exec.interrupt` 多一種寫明的拒絕 `HumanInputUnavailable`。
+    // 2.11.0：`ToolThread.on` 多收 `'agent/pre-step'`。
     expect(TOOLS_CONTRACT_VERSION).toBe('2.12.0');
     expect(TOOLS_CONTRACT_VERSION.split('.')[0]).toBe('2');
   });

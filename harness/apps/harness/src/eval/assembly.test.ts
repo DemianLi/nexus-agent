@@ -1,5 +1,5 @@
 /**
- * 評測的組裝就是 serve 一條 thread 組出來的那一份（[#3011](https://github.com/DemianLi/nexus-agent/issues/3011)）。
+ * 評測的組裝就是 serve 一條 thread 組出來的那一份。
  *
  * 量的是三件事：
  *

@@ -1,5 +1,5 @@
 /**
- * MCP 連線池前後測（#2570 PR-A）的量測驅動。以 #1947 第 1 步（#1827 D157）的穩態每輪 CPU 驅動為基底，SSE 收尾判準、
+ * MCP 連線池前後測的量測驅動。以 #1947 第 1 步的穩態每輪 CPU 驅動為基底，SSE 收尾判準、
  * /proc 的讀法與 patch 的模型段沿用，數字才能對照；假模型叫的工具、臂與 CPU 的加總範圍是 MCP 池的情境。
  *
  * 兩臂同時活著、逐輪交錯（第 k 輪兩臂的先後依 (k + r) 輪轉）：
@@ -47,7 +47,7 @@ const R = Number(E.R ?? 3);
 const T = Number(E.T ?? 40);
 const W = Number(E.W ?? 5);
 const LLM_PORT = 18080;
-/** `pool`：池的前後測（預設）；`hostkill`：殺宿主量段 A、B（#3032，`host-kill-preload.ts` 記時）。 */
+/** `pool`：池的前後測（預設）；`hostkill`：殺宿主量段 A、B（`host-kill-preload.ts` 記時）。 */
 const MODE = E.MODE ?? 'pool';
 if (MODE !== 'pool' && MODE !== 'hostkill') throw new Error(`MODE 只收 pool、hostkill：${MODE}`);
 const KILLS = Number(E.KILLS ?? 30);

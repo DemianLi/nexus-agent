@@ -1,8 +1,8 @@
 /**
- * `@` 引用別的會話（[#713](https://github.com/DemianLi/nexus-agent/issues/713)）上線的形狀：引用文字的編碼、候選的列法。
+ * `@` 引用別的會話上線的形狀：引用文字的編碼、候選的列法。
  *
  * 照 dsh 的 `session-reference`（`packages/context/session-reference/src/{uri,config,types}.ts`，`477b4f4`）。選中的候選在輸入框裡是一段
- * 完整的引用文字 `@[標題](nexus-session:<base64url>)`（Q2：第一版不做標籤），送出、排隊、重新編輯都照原樣走，伺服器在
+ * 完整的引用文字 `@[標題](nexus-session:<base64url>)`（目前不做標籤），送出、排隊、重新編輯都照原樣走，伺服器在
  * 準備那一步才把它換成 `@標題` 並附上那條會話的快照。
  *
  * ## 給 client 的約定
@@ -18,7 +18,7 @@
  *    多判一次。子代理屬於哪條會話走 `parentSessionId`／`parentLabel`（Q4 要的）。
  * 3. **路徑掛在 thread 底下、走 `GET`**：同 {@link fileReferencesPath} 的理由。與它不同，**這條不為它建起 thread**：候選是冷讀，見 `session-reference-candidates.ts`。
  * 4. **沒接落盤就不提供**（{@link SessionReferenceListResult} 的 `available: false`）：候選列自磁碟，快照的 header 也讀磁碟那一份，沒接落盤時活著的 thread 也列不出來。
- *    候選清單最多落後一個批次窗口。接了落盤時，被引用的會話若在同一行程裡活著，快照的事件讀記憶體（[#1940](https://github.com/DemianLi/nexus-agent/issues/1940)），其餘冷讀。
+ *    候選清單最多落後一個批次窗口。接了落盤時，被引用的會話若在同一行程裡活著，快照的事件讀記憶體，其餘冷讀。
  * 5. **CLI 的 run 目錄不列**：CLI 的 root id 一律叫 `cli`，引用只編 id，`cli` 指不到唯一的一份。
  *
  * 這個檔案**不依賴 Node**：web 也要在重編輯與泡泡上認這段文字。

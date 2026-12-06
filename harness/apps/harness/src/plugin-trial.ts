@@ -19,7 +19,7 @@ import { FIRST_CONNECT_WAIT_MS } from '@nexus/tools';
 
 import { AssemblyDropError } from './agent-factory.js';
 import { resolveWorkspaceRoot } from './assembly-root.js';
-import { createCordisRoot, entryApprovalChannel } from './cordis-root.js';
+import { entryApprovalChannel } from './assembly-host.js';
 import { createCredentialService } from './credentials.js';
 import { resolveHarnessHome } from './harness-home.js';
 import { processLaunchEnv } from './launch-env.js';
@@ -65,6 +65,7 @@ export async function trialMount(
   const { env, workspace, cwd } = options;
   const audit = { live: false };
   const contained = resolveWorkspaceRoot(workspace, cwd) !== undefined;
+  const { createCordisRoot } = await import('./cordis-root.js');
   const root = createCordisRoot({
     channel: entryApprovalChannel(undefined),
     ...(contained && { contained }),

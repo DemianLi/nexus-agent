@@ -94,19 +94,17 @@ describe('掛載', () => {
     // 任何人打得到的東西」；`/goal` 落地時翻成「只多掛一個命令」，守的是「掛了 `/goal`
     // 的 agent 與沒掛的在模型眼裡一模一樣」——因為命令不進模型。
     //
-    // [#177](https://github.com/DemianLi/nexus-agent/issues/177) 之後那句話**不再成立而且
-    // 不該成立**：模型側的三顆工具就是這張卡要交的東西。所以這一條換成釘住**剛好那三顆、
-    // 而且三顆都是 `rootOnly`**——多一顆、少一顆、或哪天有人把 `rootOnly` 拿掉，這裡紅。
+    // 模型側的三顆工具一律 `rootOnly`：這一條釘住剛好那三顆，多一顆、少一顆、或哪天 `rootOnly` 被拿掉，這裡紅。
     // middleware 仍然一格都不碰。
     const registry = createRegistry();
     applyGoalTo(registry, createGoalPlugin());
-    // #1486：服務是 lazy 的，不再有「每份會話各裝一次」的參與者——這一格是 0。
+    // 服務是 lazy 的，不再有「每份會話各裝一次」的參與者，所以這一格是 0。
     expect(registry.sessions.installers()).toHaveLength(0);
     expect(registry.commands.list().map((entry) => entry.name)).toEqual(['goal']);
     const toolNames = [...registry.tools.effective(undefined).keys()].sort();
     expect(toolNames).toEqual(['create_goal', 'get_goal', 'update_goal']);
     expect(toolNames.filter((name) => registry.tools.isRootOnly(name))).toEqual(toolNames);
-    // 三顆都隨註冊帶輸出 schema（#252）——拿掉任何一顆的宣告，產品路徑上它就不驗了，而其餘
+    // 三顆都隨註冊帶輸出 schema——拿掉任何一顆的宣告，產品路徑上它就不驗了，而其餘
     // 每一條測試照樣綠。
     for (const entry of registry.tools.effective(undefined).values()) {
       expect(registry.tools.outputSchemaOf(entry.value)).toBe(GOAL_TOOL_OUTPUT_SCHEMA);
@@ -593,7 +591,7 @@ describe('續接回來的日誌', () => {
 });
 
 /**
- * **服務注入點**（[#459](https://github.com/DemianLi/nexus-agent/issues/459)）。
+ * **服務注入點**。
  *
  * 以前查表掛在 plugin 物件上，而 `harness/apps/harness` 為了問它在模組層級留了一顆 handle——
  * 於是同一個 process 裡兩次組裝共用一份查表。`serve.ts` 每條 thread 組裝一次

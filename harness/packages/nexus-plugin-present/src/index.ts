@@ -30,10 +30,9 @@
  * **一個呼叫只留一筆。** 圍堵對控制流例外（中斷）是原樣往外拋、不派發 `tools/result` 也不寫 `tool/result` 的，而 resume 之後
  * 同一個 `callId` 會再進來一次；表是覆寫，所以舊的一筆不會讓結果落定時交付兩次。
  *
- * ## 交付表的壽命（#1469 Q3 (a)）：行程級，跟著閉包活，不在列卸載時清
+ * ## 交付表的壽命：行程級，跟著閉包活，不在列卸載時清
  *
- * 上樹後 `apply` 在一個行程裡只跑一次，表是行程級的一張。**以前**組裝收掉時整張清空（`registry.lifecycle.onDispose`），**現在拿掉那一行，
- * 也不改成列卸載時清**：開著的 thread 手上握著快照的工具與 listener，兩者共用這個閉包；列被停用或重載時清表的話，
+ * `apply` 在一個行程裡只跑一次，表是行程級的一張。不在列卸載時清：開著的 thread 手上握著快照的工具與 listener，兩者共用這個閉包；列被停用或重載時清表的話，
  * 懸著的那一次交付會寫不進日誌。表跟著閉包活，最後一條握著它的 thread 不用了才回收。
  *
  * **這算不算「有狀態的插件」（Q3-1）：不算。** 這張表是**單次呼叫內的過渡狀態**（本體記、`tools/result` 取走刪掉），不是要跨呼叫、
@@ -62,11 +61,11 @@
  *    Session 檔案系統讀得到；我們的 backend 是以工作區為根的虛擬路徑，`/report.md` 就是工作區根下
  *    的 `report.md`，工作區外本來就指不到。相對路徑補成以根為起點，同 dsh「相對路徑以工作目錄為準」。
  *    **但那句「指不到」對路由不成立**，見偏離 6。
- * 4. **拒絕是回錯誤訊息，不是拋。** 同 `@nexus/plugin-todo` 的第 3 條（[#271](https://github.com/DemianLi/nexus-agent/issues/271)）：
+ * 4. **拒絕是回錯誤訊息，不是拋。** 同 `@nexus/plugin-todo` 的第 3 條：
  *    模型手上的字與 dsh 一致，`Error: ` 前綴由宿主加。
  * 5. **沒有 `turn` 與輸出 schema。** 事件不帶 `turn`，理由見 `@nexus/core` 的 `SessionEventMap`；工具
  *    回一句字串，就是 dsh `render` 出來給模型看的那幾行。
- * 6. **不在工作區磁碟上的路由一律拒**（[#951](https://github.com/DemianLi/nexus-agent/issues/951)）。
+ * 6. **不在工作區磁碟上的路由一律拒**。
  *    **哪一條**：dsh 只要 Session 檔案系統讀得到就收。它的讀端（`packages/client/ui-deliverables/src/present-open.ts`，
  *    SHA `5badb15`）拿工作區根加交付記的路徑，經 `workspaceFiles.stat` 與 `fs.resolve` 在同一個 `ctx.fs` 上
  *    驗過才開；那個檔案系統是真的磁碟，沒有只存在於 Session 裡的路由，所以「檢查看得到」與「讀端找得到」
@@ -81,13 +80,13 @@
  *    （折後的 backend 是巢狀的，裡面兩層的前綴在 private 欄位裡讀不到）與 plugin 用 `backend.mount()` 掛的路由。
  *
  * 檔案系統照 dsh 從 `fs` 服務拿（dsh 的 `inject` 有 `'fs'`），拿到的是基座檔案工具實際讀寫的那一個
- * （[#694](https://github.com/DemianLi/nexus-agent/issues/694)）。**那條理由只對一半成立**：走服務是為了
+ * **那條理由只對一半成立**：走服務是為了
  * 看得見檔案工具寫的檔（工作區那一側，今天仍如此）；但「看得見」不等於「讀端讀得到」，路由那一側看得見的
  * 檔要另外擋掉（偏離 6）。服務的值是一格 fold 之後才填的把手、
  * 所以在工具被叫時才讀；**樹上是 `@nexus/fs` 的查找服務**（#1466、#1469）：呼叫當下依 thread 找回那條 thread 自己的把手，偏離登記在
  * `docs/plugin-contract.md`（fs 查找）與 `@nexus/core` 的 `fs-service.ts`。
  *
- * ## 這個檔不 import `@nexus/core`（#1469）
+ * ## 這個檔不 import `@nexus/core`
  *
  * 這個檔套 SDK lint：會話日誌與位址的型別取自 `@nexus/session`、路徑換算取自 `@nexus/fs`，兩個都是 core 的單向轉出。
  * 呼叫的身分在 `execute` 的第二個參數 `ToolExec` 上（`@nexus/tools` 契約 `2.0.0`）。`deliverables/presented` 的事件擴充放在 core 的 `session-log.ts`
@@ -254,7 +253,7 @@ async function inspect(backend: AnyBackendProtocol, path: string): Promise<Inspe
 /**
  * 等結果的那張表的鍵：thread、呼叫者的位址加 `callId`。位址認不出來時本體已經拒了，不會走到這裡。
  *
- * **thread 不能省**（#1418）：插件套一次、服務好幾條 thread 時，這張表是 `apply` 閉包裡的一張，兩條 thread 可能撞上同一個
+ * **thread 不能省**：插件套一次、服務好幾條 thread 時，這張表是 `apply` 閉包裡的一張，兩條 thread 可能撞上同一個
  * `callId`（模型給的 `tool_call.id`，各 thread 各自編號），少了它就互相覆蓋。dsh 用 `WeakMap<ToolExecution>`，是因為工具執行當下
  * 與 `tools/result` 拿到的是同一個物件；我們每次都重建 `exec`，照它的意思改用身分當鍵——`exec.thread` 與工具本體
  * 從 `config` 讀到的 `thread_id` 是同一個值（`thread-id-reaches-handlers.test.ts` 實測）。認不出 thread 時是 `?`
@@ -316,7 +315,7 @@ export function createPresentDelivery(maxFiles: number, lookups: PresentLookups)
   /**
    * 等 `tools/result` 的交付，依「thread＋呼叫者是誰＋`callId`」。見檔頭。
    *
-   * **日誌是弱引用**（[#1484](https://github.com/DemianLi/nexus-agent/issues/1484)）：一次呼叫通常在 `onResult` 就取走了這一筆，但呼叫在結果出來之前被打斷
+   * **日誌是弱引用**：一次呼叫通常在 `onResult` 就取走了這一筆，但呼叫在結果出來之前被打斷
    * （中止、整條 thread 收掉）時這一筆會留下。閒置逐出之後 thread 從行程裡撤掉，留下的那一筆如果強引用日誌，整份日誌就被這張表
    * 釘在記憶體裡、逐出白做。弱引用讓日誌隨 thread 一起可回收；`onResult` 取不回日誌（已回收）就丟掉這一筆，等同重啟後這張表是空的。
    * 插件不必知道 thread 何時被撤——日誌不可達，這一筆就沒有東西可寫；新的 thread 有自己的日誌，碰不到舊的這一筆。

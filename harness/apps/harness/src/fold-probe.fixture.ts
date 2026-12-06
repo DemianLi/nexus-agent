@@ -2,7 +2,8 @@ import type { Context } from '@nexus/cordis';
 import { goalsToken } from '@nexus/goal';
 import type { GoalServices } from '@nexus/goal';
 import { projectionsToken } from '@nexus/projections';
-import { ContractService, defineManifest, injectOf, need, service } from '@nexus/sdk';
+import { defineManifest, injectOf, need, service } from '@nexus/sdk';
+import { ContractService } from '@nexus/sdk/contract';
 import { toolsToken } from '@nexus/tools';
 import { z } from 'zod';
 

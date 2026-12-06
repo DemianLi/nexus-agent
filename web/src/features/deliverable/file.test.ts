@@ -110,7 +110,7 @@ describe('交付檔的讀取', () => {
     await load(store);
     expect(doFetch).toHaveBeenCalledTimes(2);
 
-    // too-large 在 store 裡面先縮 `limit`、再改走位元組窗口（#555），所以第一次讀不只發一次；要釘的是**讀完之後
+    // too-large 在 store 裡面先縮 `limit`、再改走位元組窗口，所以第一次讀不只發一次；要釘的是**讀完之後
     // 再叫一次不會再發**。
     const finals: Reply[] = [
       badRequestReply,

@@ -198,23 +198,16 @@ export async function openEmbedAudit(
     });
   }
 
+  function record(event: string, entry: object): Promise<void> {
+    if (closed) return Promise.reject(new Error(`${LABEL}已關閉`));
+    return append({ event, ...entry });
+  }
+
   return {
-    recordExchange(record) {
-      if (closed) return Promise.reject(new Error(`${LABEL}已關閉`));
-      return append({ event: 'exchange', ...record });
-    },
-    recordRedeem(record) {
-      if (closed) return Promise.reject(new Error(`${LABEL}已關閉`));
-      return append({ event: 'redeem', ...record });
-    },
-    recordStream(record) {
-      if (closed) return Promise.reject(new Error(`${LABEL}已關閉`));
-      return append({ event: 'stream', ...record });
-    },
-    recordAccess(record) {
-      if (closed) return Promise.reject(new Error(`${LABEL}已關閉`));
-      return append({ event: 'access', ...record });
-    },
+    recordExchange: (entry) => record('exchange', entry),
+    recordRedeem: (entry) => record('redeem', entry),
+    recordStream: (entry) => record('stream', entry),
+    recordAccess: (entry) => record('access', entry),
     recordUnauthenticated(event = 'exchange') {
       if (closed) return;
       const at = now();

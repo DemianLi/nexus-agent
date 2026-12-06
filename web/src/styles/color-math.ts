@@ -2,7 +2,7 @@ import Color from 'colorjs.io';
 
 /**
  * 量顏色的共用算法：靜態那一層（token，`tokens-contrast`、`shadow-alpha`）與瀏覽器那一層（`guard/`，量 build 產物上元素的計算值）
- * 用同一份，兩層算出來的對比與透明度才比得起來（#1512）。只給測試用，不進出貨的程式。
+ * 用同一份，兩層算出來的對比與透明度才比得起來。只給測試用，不進出貨的程式。
  */
 
 export type Rgb = [number, number, number];

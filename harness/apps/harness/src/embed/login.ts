@@ -24,7 +24,7 @@ import { EMBED_PATH_PREFIX } from '@nexus/wire';
 
 import { sessionIdDigest } from './audit.js';
 import type { EmbedAudit } from './audit.js';
-import { json, plain, readJsonObject } from './http.js';
+import { json, plain, readJsonObject, respondAfterAudit } from './http.js';
 import type { BodyRejection } from './http.js';
 import { isTrustedWireRequest } from '../request-trust.js';
 
@@ -235,18 +235,12 @@ export function createEmbedLogin(options: EmbedLoginOptions): EmbedLogin {
   }));
   const warn = options.warn ?? (() => undefined);
 
-  async function audited(
-    record: Parameters<EmbedAudit['recordExchange']>[0],
-    response: Response,
-  ): Promise<Response> {
-    try {
-      await options.audit.recordExchange(record);
-    } catch (error) {
-      warn(`[嵌入換票] 稽核紀錄寫不進去，這一次不發票：${String(error)}`);
-      return plain(500, 'audit unavailable');
-    }
-    return response;
-  }
+  const audited = (record: Parameters<EmbedAudit['recordExchange']>[0], response: Response) =>
+    respondAfterAudit(
+      () => options.audit.recordExchange(record),
+      response,
+      (error) => warn(`[嵌入換票] 稽核紀錄寫不進去，這一次不發票：${String(error)}`),
+    );
 
   return {
     async handle(request) {

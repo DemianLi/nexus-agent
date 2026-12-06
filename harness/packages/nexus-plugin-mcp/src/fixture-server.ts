@@ -9,13 +9,13 @@
  * `index.ts` 的匯出——它是測試素材，不是這個套件對外的東西。這一台講**舊協議**，工具定義在
  * [`fixture-tools.ts`](./fixture-tools.ts)；新協議的 stdio 那台是 [`modern-stdio-server.ts`](./modern-stdio-server.ts)。
  *
- * 另有兩個開關給 `execution.taskSupport` 的拒絕（[#1572](https://github.com/DemianLi/nexus-agent/issues/1572) N0516）：
+ * 另有兩個開關給 `execution.taskSupport` 的拒絕：
  *
  * - `FIXTURE_TASK_TOOLS=1`：多公告兩支工具，`tools/list` 上 `needs_task` 的 `execution.taskSupport` 是 `required`、`task_optional`
  *   是 `optional`。只改公告、不改實作（兩支都是一般工具），所以 `task_optional` 叫得動；`needs_task` 叫到的話 server 端會自己回錯，
  *   測試量的是**根本沒送到**。只在舊協議這一台有：新協議（`2026-07-28`）的編碼會把 `execution.taskSupport` 當已刪欄位剝掉。
  * - `FIXTURE_EXTRA_TOOL`：多公告一支這個名字的工具；`FIXTURE_DROP_EXTRA_IF_FILE` 指的檔案存在時（重連之後）就不公告它，
- *   模擬 server 重啟後少了一支工具（[#2669](https://github.com/DemianLi/nexus-agent/issues/2669)）。
+ *   模擬 server 重啟後少了一支工具。
  * - `FIXTURE_CALL_LOG`：每收到一個 `tools/call` 就附加一行工具名到這個檔，量在 transport 收訊息的那一刻——不管工具有沒有跑到。
  */
 

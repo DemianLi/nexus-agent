@@ -27,10 +27,13 @@ import { createToolCallStepMiddleware } from '@nexus/core';
 import type { PluginEntry } from '@nexus/core';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { useCleanup } from './fixtures.js';
 import { createNexusAgent } from './agent-factory.js';
 import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
+
+const { defer } = useCleanup();
 
 /** 這一輪真的被呼叫到的工具名。 */
 let ran: string[] = [];
@@ -195,16 +198,13 @@ describe('工具拋錯', () => {
       plugins: [boomPlugin(true)],
     });
 
-    try {
-      const result = await agent.invoke(toAgentInvocation('動手'), {
-        configurable: { thread_id: 'boom-in-subagent' },
-      });
-      expect(ran).toEqual(['boom']);
-      const fromTask = toolMessages(result.messages as BaseMessage[]).at(-1);
-      expect(fromTask?.text).toContain('子代理收工。');
-    } finally {
-      await dispose();
-    }
+    defer(dispose);
+    const result = await agent.invoke(toAgentInvocation('動手'), {
+      configurable: { thread_id: 'boom-in-subagent' },
+    });
+    expect(ran).toEqual(['boom']);
+    const fromTask = toolMessages(result.messages as BaseMessage[]).at(-1);
+    expect(fromTask?.text).toContain('子代理收工。');
   });
 
   it('內層 middleware 自己的 bug 也接得住，**而且不靠載入順序**', async () => {

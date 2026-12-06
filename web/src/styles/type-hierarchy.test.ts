@@ -13,7 +13,7 @@ import { isVendorUpstream } from '@/test/vendor-upstream';
  *
  * 這裡只守機械判得出來的那一半：**可點的元件不縮成小字**——下面 {@link CONTROLS} 這些 JSX 元素自己的 `className` 裡出現
  * `text-tip`／`text-micro` 就紅。「是不是標題」判不出來，靠 review。基礎元件的預設字級（`xs` 按鈕、側欄、cmdk、附件）
- * 照 SG 原樣，不另改（#1468 Q19）。
+ * 照 SG 原樣，不另改。
  *
  * 掃 JSX 語法樹（`@/test/jsx-scan`）；先用字串預篩，含 `text-tip` 或 `text-micro` 的檔才 parse。
  */
