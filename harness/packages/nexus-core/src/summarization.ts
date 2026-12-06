@@ -2002,8 +2002,7 @@ export function summaryFilePathOf(message: BaseMessage): string | null {
 
 /**
  * `tokens` 門檻由這一層比，比的是**錨定估算**（{@link ./token-estimate.ts}），順手把比過的那個數記進日誌
- * （`context/measure`，web 的用量表讀它，[#528](https://github.com/DemianLi/nexus-agent/issues/528)）。
- * [#588](https://github.com/DemianLi/nexus-agent/issues/588)。
+ * （`context/measure`，web 的用量表讀它）。
  *
  * ## 比的是交下去的那份
  *
