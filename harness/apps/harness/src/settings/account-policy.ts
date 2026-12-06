@@ -6,8 +6,8 @@
  * 最短 12 碼、不可與前 3 次相同、連續失敗 5 次鎖 15 分鐘、密碼不強制更換。
  * ADR 沒給數字的兩格是可逆的預設：重設符記 24 小時、閒置 90 天停用。
  *
- * **這一顆不裝功能，只講設定**，`apply` 是空的，同 `thread-search`。這張卡不接 serve，所以 `cordis.yml` 也還沒有這一列；
- * 接路由的卡掛上它、再把值交給 `AccountStore`。
+ * **這一顆不裝功能，只講設定**，`apply` 是空的，同 `thread-search`。serve 還沒接帳號，`cordis.yml` 也沒有這一列；
+ * 掛上它之後，由起動期把值交給 `AccountStore`。
  *
  * @module
  */
