@@ -2845,16 +2845,8 @@ export class ThreadPump {
     // 所以兩者都是「取消這一輪並暫停目標」；不收轉成插話——續行不是人的插話。
     if (item.source.kind === 'goal') {
       if (action.kind === 'steer') return 'steer-unavailable';
-      this.#spliceInbox({
-        target,
-        start: index,
-        removedCount: 1,
-        inserted: [],
-        outcome: 'canceled',
-      });
-      const at = this.#queue.findIndex((job) => job.itemId === itemId);
-      const [job] = at < 0 ? [] : this.#queue.splice(at, 1);
-      job?.resolve();
+      this.#cancelInboxItem(target, index);
+      this.#dropJob(this.#queue.findIndex((job) => job.itemId === itemId));
       this.#noteStatus();
       // 暫停等閒下來：這一刻就閒著的話下一行馬上做，還有別的輪在跑就留給那幾輪收尾後的 `#driveGoalRound`。
       this.#cancelledGoalRounds.push(item.source);
@@ -2875,7 +2867,7 @@ export class ThreadPump {
     if (action.kind === 'steer' && (target !== 'next-turn' || !this.#acceptsSteer())) {
       return 'steer-unavailable';
     }
-    this.#spliceInbox({ target, start: index, removedCount: 1, inserted: [], outcome: 'canceled' });
+    this.#cancelInboxItem(target, index);
     // 不會照它自己開一輪了（刪掉、或轉成插話併進跑著的那一輪），它帶的宿主頁工具一起丟掉。
     this.#hostToolsByItem.delete(itemId);
     if (action.kind === 'steer') {
@@ -2887,13 +2879,21 @@ export class ThreadPump {
     }
     if (target === 'next-turn') {
       // 它不會開一輪了：排程那一件一起拿掉，送出它的 promise 就此有結果。
-      const at = this.#queue.findIndex((job) => job.itemId === itemId);
-      const [job] = at < 0 ? [] : this.#queue.splice(at, 1);
-      job?.resolve();
+      this.#dropJob(this.#queue.findIndex((job) => job.itemId === itemId));
       this.#noteStatus();
       this.#kick();
     }
     return 'updated';
+  }
+
+  #cancelInboxItem(target: InboxSplice['target'], start: number): void {
+    this.#spliceInbox({ target, start, removedCount: 1, inserted: [], outcome: 'canceled' });
+  }
+
+  #dropJob(at: number): void {
+    if (at < 0) return;
+    const [job] = this.#queue.splice(at, 1);
+    job?.resolve();
   }
 
   /** 收掉這條 thread 停在等待點的那次 run（{@link PumpAgent.discardSuspended}）；沒有就什麼都不做。 */
@@ -2919,16 +2919,9 @@ export class ThreadPump {
         const list = this.#inbox['next-turn'];
         const itemAt = list.findIndex((item) => item.id === job.itemId);
         if (itemAt < 0 || list[itemAt]!.source.kind !== 'goal') continue;
-        this.#spliceInbox({
-          target: 'next-turn',
-          start: itemAt,
-          removedCount: 1,
-          inserted: [],
-          outcome: 'canceled',
-        });
+        this.#cancelInboxItem('next-turn', itemAt);
       }
-      this.#queue.splice(at, 1);
-      job.resolve();
+      this.#dropJob(at);
     }
     this.#stopParked = this.#queue.some((job) => !job.answers);
   }
