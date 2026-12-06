@@ -626,6 +626,8 @@ export interface WireHandlerOptions {
    * 指名的非 loopback authority（`--trusted-host`），交給 `request-trust.ts` 的圍欄。省略就只認 loopback。
    */
   readonly trustedHosts?: readonly string[];
+  /** `--host` 綁的 IP 字面值，Host 等於它也放行（`request-trust.ts` 的 `isBindAddressAuthority`）。 */
+  readonly bindHost?: string;
   /**
    * 交付檔的三個上限，來自 plugin 清單上 `#settings/deliverable-files` 那一列。
    *
@@ -5202,7 +5204,7 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
   /** 圍欄與身分：過了回這個請求的身分，沒過回要回的回應。 */
   function admitted(headers: Headers, pathname: string): WirePrincipal | Response {
     // 在任何路徑判斷之前：404 的路徑一樣不回答不信任的來源。見 `request-trust.ts`。
-    if (!isTrustedWireRequest(headers, options.trustedHosts)) {
+    if (!isTrustedWireRequest(headers, options.trustedHosts, options.bindHost)) {
       return new Response('untrusted host or origin', { status: 403 });
     }
     // 同一個位置、排在圍欄之後：不存在的路徑一樣先要身分。見 `browser-auth.ts`。

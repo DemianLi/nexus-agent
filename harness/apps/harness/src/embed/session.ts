@@ -313,6 +313,8 @@ export interface EmbedSessionOptions {
   readonly identity: EmbedIdentityResolver;
   readonly audit: EmbedAudit;
   readonly trustedHosts?: readonly string[];
+  /** `--host` 綁的 IP 字面值，Host 等於它也放行（`request-trust.ts` 的 `isBindAddressAuthority`）。 */
+  readonly bindHost?: string;
   /** 稽核寫不進去時的去處（伺服器日誌）。 */
   readonly warn?: (line: string) => void;
   /**
@@ -351,7 +353,7 @@ export function createEmbedSession(options: EmbedSessionOptions): EmbedSession {
 
   return {
     async handle(request) {
-      if (!isTrustedWireRequest(request.headers, options.trustedHosts)) {
+      if (!isTrustedWireRequest(request.headers, options.trustedHosts, options.bindHost)) {
         return plain(403, 'untrusted host or origin');
       }
       if (request.method !== 'POST') return plain(405, 'method not allowed', { allow: 'POST' });

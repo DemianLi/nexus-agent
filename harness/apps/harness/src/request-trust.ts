@@ -18,6 +18,7 @@
  *    scheme 都不信；沒帶就放行——第 1 道已經綁住了。
  *
  * **非 loopback 的 authority 要指名**（`--trusted-host`）：放在反向代理後面時，瀏覽器帶的 Host 是代理對外的名字。
+ * `--host` 綁的那個 IP 另外放行（{@link isBindAddressAuthority}，任何 port）：瀏覽器直接撥那個位址時 Host 就是它。
  * 條目在啟動時過 {@link assertTrustedAuthority}；帶 port 的只認那個 port，不帶 port 的認任何 port。指名只放行 Host，
  * 後面兩道照樣判，身分也照樣要過瀏覽器會話。
  *
@@ -26,13 +27,15 @@
  *
  * ## 偏離（照 docs/plugin-contract.md〈偏離〉 的偏離規則登記）
  *
- * - **沒有 TLS**。`serve` 只走 HTTP、只綁 loopback；
- *   加密由前面的 SSH 隧道或終止 TLS 的反向代理負責。`serve` 若加上 `--host`，要一起處理 `wire-server.ts` 寫死的兩處
- *   `http://`（給 handler 的 origin 與印出來的網址），以及 `browser-auth.ts` 檔頭不設 `Secure` 的那一條。
+ * - **serve 自己沒有簽發或更新憑證的能力。** `--tls-cert`／`--tls-key` 給了才走 TLS，憑證由客戶的內網 CA 簽發、換憑證要重啟；
+ *   不產生憑證、不做 ACME、不熱更新、不做 mTLS、不從 HTTP 跳轉到 HTTPS。`--host` 給非 loopback 位址時**一定要**配 TLS：
+ *   多人共用的內網上走明文，等於把帳號密碼送上網路；不帶 TLS 就在綁 port 之前拒絕啟動，跟 wildcard 一樣，不只印警告。
  *
  * **圍欄不建立身分**：過了這一道還要過瀏覽器會話（`browser-auth.ts`），防的是同機其他
  * 使用者或行程直接打 API，跟 rebinding 是不同的威脅。
  */
+
+import { bindUrlHost } from './bind-address.js';
 
 type HttpScheme = 'http:' | 'https:';
 
@@ -72,6 +75,16 @@ export function assertTrustedAuthority(entry: string): void {
   const entryUrl = parseAuthority(entry);
   if (entryUrl !== undefined && canonicalAuthority(entry, entryUrl) === entry.toLowerCase()) return;
   throw new Error(`--trusted-host ${JSON.stringify(entry)} 不是裸的 host[:port]`);
+}
+
+/**
+ * Host 是不是這條 listener 自己綁的 IP（`--host`）。字面值本身不是 rebinding 的目標（攻擊者的網域解析成它之後，Host 是攻擊者的網域，
+ * 不是這個字面值），放行它不放寬任何事：Origin 與跨站兩道照判，身分照樣要過瀏覽器會話。比的是 hostname，不看 port，也不看 `%zone`。
+ */
+export function isBindAddressAuthority(hostUrl: URL, bindHost: string | undefined): boolean {
+  if (bindHost === undefined) return false;
+  const bindUrl = parseAuthority(bindUrlHost(bindHost));
+  return bindUrl !== undefined && bindUrl.hostname === hostUrl.hostname;
 }
 
 /** Host 有沒有對上一個指名的條目：帶 port 的整個 authority 要相同，不帶 port 的只比 hostname。 */
@@ -128,11 +141,13 @@ function isSameAuthorityOrigin(origin: string, host: string): boolean {
  *
  * @param headers - 請求標頭。
  * @param trustedHosts - 指名的非 loopback authority（`--trusted-host`，已過 {@link assertTrustedAuthority}）。
- * @returns Host 是 loopback 或指名的、沒有跨站標記、而且帶了 Origin 時與 Host 同源，才是 true。
+ * @param bindHost - listener 自己綁的 IP 字面值（`--host`）；省略就沒有這一條。
+ * @returns Host 是 loopback、綁定的 IP 或指名的、沒有跨站標記、而且帶了 Origin 時與 Host 同源，才是 true。
  */
 export function isTrustedWireRequest(
   headers: Headers,
   trustedHosts: readonly string[] = [],
+  bindHost?: string,
 ): boolean {
   const host = headers.get('host') ?? undefined;
   if (host === undefined) return false;
@@ -140,6 +155,7 @@ export function isTrustedWireRequest(
   if (hostUrl === undefined) return false;
   if (
     !isLoopbackHostname(hostUrl.hostname) &&
+    !isBindAddressAuthority(hostUrl, bindHost) &&
     !isTrustedAuthority(hostUrl, trustedHosts, 'http:')
   ) {
     return false;

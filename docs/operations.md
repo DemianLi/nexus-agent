@@ -483,14 +483,14 @@ connection:
 
 **今天的形狀**
 
-- serve 預設綁 `127.0.0.1:8787`，沒有綁其他位址的旗標。同一台主機上的其他帳號連得到這個 port，擋人的是瀏覽器會話的 cookie（〈瀏覽器會話的安全約束〉）。
-- 連法有兩種：SSH 轉 port（下面這幾條），或 serve 改聽 Unix socket、經同一台主機上的反向代理連進來（〈[放在反向代理後面](#放在反向代理後面)〉）。後者不開 port，同主機的其他帳號連不進 serve。
+- serve 預設綁 `127.0.0.1:8787`。同一台主機上的其他帳號連得到這個 port，擋人的是瀏覽器會話的 cookie（〈瀏覽器會話的安全約束〉）。
+- 連法有三種：SSH 轉 port（下面這幾條）；serve 改聽 Unix socket、經同一台主機上的反向代理連進來（〈[放在反向代理後面](#放在反向代理後面)〉），這一條不開 port，同主機的其他帳號連不進 serve；或 serve 自己綁內網位址、直接走 TLS（〈[直接綁內網位址（`--host` 加 TLS）](#直接綁內網位址--host-加-tls)〉），不架代理。
 
 - 網頁的兩條下行共用一條 WebSocket（`/threads/mux`，[#2262](https://github.com/DemianLi/nexus-agent/issues/2262)），解掉 HTTP/1.1 每個來源 6 條連線的上限，分頁開多也不會卡住。升級請求一定要帶同源的 `Origin` 與有效 cookie。一台 serve 最多 1024 條 socket，握手失敗或超過上限時，那一頁改走 SSE，30 秒後再試；走 SSE 時第三分頁起會排隊。
 
 **做什麼**
 
-- 下面這幾條是 SSH 轉 port 的部署：不改綁位址。經反向代理的部署照〈[放在反向代理後面](#放在反向代理後面)〉。
+- 下面這幾條是 SSH 轉 port 的部署：不改綁位址。經反向代理的部署照〈[放在反向代理後面](#放在反向代理後面)〉，自己綁內網位址的照〈[直接綁內網位址（`--host` 加 TLS）](#直接綁內網位址--host-加-tls)〉。
 - 只為了連 serve 而開的主機帳號，在 `sshd_config` 裡用 `Match User <帳號>` 收窄成「只能把本機 port 轉到 serve 那一個 port、不能執行指令」：
   - `AllowTcpForwarding local`、`PermitOpen 127.0.0.1:8787`：只准本機轉發、只准轉到 serve。`PermitOpen` 逐字比對主機字串，寫成 `localhost:8787` 的轉發會被拒；
   - `AllowStreamLocalForwarding no`：Unix socket 轉發由它管，預設是開的。不要靠 `PermitOpen` 順便擋：OpenSSH 9.2 實測 `PermitOpen` 會一起擋，其他版本沒有量；
@@ -905,7 +905,7 @@ serve 沒重開過的話面板會回來、答了接著跑；重開過就是上�
 - **serve 沒在跑的時候別開那個網址。** cookie 是持有即用的憑證：別人趁 serve 沒跑先佔住同一個 port，
   你的瀏覽器（經 SSH 轉 port 也一樣）就會把 cookie 送給他，等你在同一個 port 重開 serve，那顆 cookie
   仍然有效。懷疑外洩時刪掉 `~/.nexus-agent/browser-session.json` 再重啟 serve，所有既有會話一起作廢。
-- **在多人共用的主機上**，從自己的電腦用 SSH 轉 port 連進去，或經反向代理（〈[放在反向代理後面](#放在反向代理後面)〉）。SSH 轉 port 是這樣：
+- **在多人共用的主機上**，從自己的電腦用 SSH 轉 port 連進去、經反向代理（〈[放在反向代理後面](#放在反向代理後面)〉），或直接綁內網位址走 TLS（〈[直接綁內網位址（`--host` 加 TLS）](#直接綁內網位址--host-加-tls)〉）。SSH 轉 port 是這樣：
 
   ```bash
   ssh -L 8787:127.0.0.1:8787 <主機>
@@ -1290,6 +1290,32 @@ journalctl -u nexus-agent -n 20                  # 找「nexus-agent 在 https:/
 - 容器裡只裝了 `systemd-standalone-tmpfiles`，它不建 `/etc/tmpfiles.d`，所以先建好這個目錄才跑那兩行。裝了 systemd 的主機本來就有這個目錄。
 - 〈怎麼確認〉那幾行裡，`curl` 與 `journalctl` 沒有照原樣跑：連 socket 改用 `socat`，打代理改用 Node，登入網址直接從 serve 的輸出取。
 
+## 直接綁內網位址（`--host` 加 TLS）
+
+[#1547](https://github.com/DemianLi/nexus-agent/issues/1547)。不架反向代理，也能讓內網的人用 `https://<主機 IP>:<port>` 直接連進來：serve 綁一個具體的內網 IP，自己終止 TLS。
+
+```bash
+serve --host 10.0.0.7 --port 8787 \
+      --tls-cert /etc/nexus-agent/tls/server-chain.pem --tls-key /etc/nexus-agent/tls/server-key.pem \
+      --live --workspace /srv/nexus-agent/workspace
+```
+
+- `--host`：只收具體的 IPv4／IPv6 位址，不收主機名，也不收帶 `%zone` 的寫法。**`0.0.0.0`、`::` 與它們的 mapped 形式（`::ffff:0.0.0.0`）一律拒絕啟動**：綁每一張網卡，等於把 agent 的遠端執行開給整個網路，要綁就指名一張。
+- `--tls-cert`、`--tls-key`：PEM 憑證鏈與**沒加密**的 PEM 私鑰，兩個要一起給。路徑相對的，照 serve 的目前資料夾解析。
+- **綁 loopback 以外的位址，一定要給 `--tls-cert` 與 `--tls-key`。** 不給就在綁 port 之前拒絕啟動，跟 wildcard 一樣是用法錯誤，不會退回明文。理由：這個位址上的人是多人共用的內網，明文會把登入網址的 token 與會話 cookie 直接送上網路。綁 loopback 的 `--host 127.0.0.1` 可以帶 TLS，也可以不帶。
+- **憑證有問題就起不來，也不會退回明文**：讀不到、是空檔（只有空白也算）、PEM 壞掉、憑證與私鑰不成對，serve 在綁 port 之前就結束，錯誤訊息點名欄位（`certFile`／`keyFile`）與絕對路徑；home 底下一個檔都不寫。
+- **憑證由客戶的內網 CA 簽發，nexus 不產生、不續期**（沒有 ACME、不做 mTLS、不從 HTTP 跳轉到 HTTPS）。換憑證要重啟 serve。憑證的 SAN 要含使用者網址列上打的那個 IP 或名字，否則瀏覽器會擋。
+- 登入網址照常印在啟動輸出：`https://<IP>:<port>/?token=…`。換到的 cookie 帶 `Secure`（只有這條 listener 自己走 TLS 才帶；經代理終止 TLS 的部署由代理加，見〈[放在反向代理後面](#放在反向代理後面)〉）。
+- **信任圍欄**：`Host` 等於綁定的那個 IP（任何 port）放行；其他非 loopback 的名字照舊 403，要用名字連就另外給 `--trusted-host`。`Origin` 與跨站兩道照判，探針與指標走同一道圍欄（〈[探針與指標](#探針與指標)〉）。
+- 不能配 `--unix-socket`：那條路徑只讓同主機的反向代理連進來，TLS 歸代理。
+
+**怎麼確認**
+
+```bash
+curl --cacert <內網 CA 的根憑證> -sS -o /dev/null -w '%{http_code}\n' https://10.0.0.7:8787/   # 401：要登入
+curl --cacert <內網 CA 的根憑證> https://10.0.0.7:8787/livez                                       # ok
+```
+
 ## 金鑰放哪裡
 
 真實供應商（`--live`）的 key 預設叫 `NVIDIA_API_KEY`（[#730](https://github.com/DemianLi/nexus-agent/issues/730)）。
@@ -1584,7 +1610,7 @@ jq -c 'select(.seq == N)' ~/.nexus-agent/sessions/<專案目錄>/t1~002Fbg-1/ses
 
 ## 探針與指標
 
-[#1535](https://github.com/DemianLi/nexus-agent/issues/1535)。以前要知道 serve 活不活著，只能看 port 有沒有開、去 `ps`、讀 stdout。現在有三個路徑，**只在本機 loopback 上、只被動抓取、serve 不往任何地方送**：
+[#1535](https://github.com/DemianLi/nexus-agent/issues/1535)。以前要知道 serve 活不活著，只能看 port 有沒有開、去 `ps`、讀 stdout。現在有三個路徑，**預設只在本機 loopback 上（開了 `--host` 就是綁定的那個位址也聽得到）、只被動抓取、serve 不往任何地方送**：
 
 | 路徑 | 預設 | 要登入嗎 | 回應 |
 | --- | --- | --- | --- |
@@ -1592,7 +1618,7 @@ jq -c 'select(.seq == N)' ~/.nexus-agent/sessions/<專案目錄>/t1~002Fbg-1/ses
 | `GET /readyz` | 開 | 不用 | `200 ok`：在聽、收尾還沒開始。`503 storage-full`：寫資料的地方滿了。`503 closing`：收尾已經開始（serve 收到 SIGTERM／SIGINT 後第一件事就是立旗，**之後 listener 再照常在聽一小段時間窗**，這段時間內抓到的是 503，時間窗過了才關 listener，之後是連不上）。 |
 | `GET /metrics` | **關** | `Authorization: Bearer <token>` | Prometheus 文字格式 0.0.4（`text/plain; version=0.0.4`）。 |
 
-- **三個路徑都先過信任圍欄**，跟 wire 同一道：`Host` 不是 loopback（`localhost`、`127.x.x.x`、`[::1]`）、`Sec-Fetch-Site: cross-site`、`Origin` 與 `Host` 不一致，一律 `403`。只收 `GET`／`HEAD`，其餘 `405`。
+- **三個路徑都先過信任圍欄**，跟 wire 同一道：`Host` 不是 loopback（`localhost`、`127.x.x.x`、`[::1]`）、也不是 `--host` 綁定的 IP 或 `--trusted-host` 指名的、`Sec-Fetch-Site: cross-site`、`Origin` 與 `Host` 不一致，一律 `403`。只收 `GET`／`HEAD`，其餘 `405`。
 - **探針免登入，本文只有狀態字**（`ok`／`closing`／`storage-full`），不帶數字、版本或任何細節。同機的人用 `ss -ltn` 本來就看得到有一台 serve 在聽。
 - **寫資料的地方滿了回 `503 storage-full`**（[#2195](https://github.com/DemianLi/nexus-agent/issues/2195)），`closing` 優先；釋放後回 200，不用重啟。查的目錄分兩區：`home`（harness home、`--session-log` 指到的目錄、工具結果暫存根）與 `thread-roots`（thread-roots 基底）。`--workspace` 不查：對新 thread 它是唯讀共用區，放在唯讀檔案系統或滿的知識庫磁碟上都不影響寫入，查了可能一直 503；舊 thread 寫它撞滿時，只有工具與輪次的失敗看得到。thread 到上限是設計好的狀態，磁碟滿是壞了，所以只有後者算沒就緒。
   - 判準是區塊或 inode 用完，看非特權可用的 `bavail`。`files` 回 0 的檔案系統（btrfs、部分 NFS）只看區塊。
@@ -1678,7 +1704,7 @@ token **不要放進命令列**（`-H "Authorization: Bearer …"` 的字串會�
 - **計數是行程內的**，serve 重啟歸零（Prometheus 的 `rate()` 認得 counter 重置）。
 - **不做的**：推送（OTel metrics、StatsD、remote write）、逐 thread 或逐使用者的指標（thread id 進標籤基數無上限，而且在共用主機上等於公開別人的活動）、逐請求延遲直方圖（SSE 長連線會把直方圖撐歪）、web 的管理畫面（等 [#1428](https://github.com/DemianLi/nexus-agent/issues/1428) 的管理員身分）。
 - **偏離 dsh（登記，理由 2：產品需求超出 dsh）**：dsh（`687f282e`）沒有探針端點，也沒有指標出口（唯一相關的是 OTel 的 `selfObsMeterProvider` 被刻意排除）。判準取公開的慣例（Kubernetes 的 `livez`／`readyz`、Prometheus 文字格式），逐點見 `harness/apps/harness/src/ops-endpoints.ts` 的檔頭。這一列沒有新增任何出境路徑。
-- **將來若開 `--host`（[#1547](https://github.com/DemianLi/nexus-agent/issues/1547)）**，「探針免登入、只在 loopback」的前提要重看；現在 serve 只綁 `127.0.0.1`。
+- **開了 `--host`（[#1547](https://github.com/DemianLi/nexus-agent/issues/1547)），探針從網路上打得到。** 照上面已定的規則不另加限制：探針免登入、本文只有狀態字，`/metrics` 預設關、開了要 bearer token。經反向代理時探針本來就對外可見（〈[放在反向代理後面](#放在反向代理後面)〉）。不想讓網路上的人看到探針，就不要開 `--host`，改走代理再在代理擋掉。
 
 ## 壓縮 HTTP 回應（gzip）
 
@@ -2059,8 +2085,8 @@ WantedBy=multi-user.target
   代理設定寫在 `/var/lib/nexus-agent/.env`（見〈經代理連外〉）。`WorkingDirectory` 是 home 時，「目前資料夾」與 home 的 `.env` 是同一份，不會讀兩次；
   照〈升級〉第 4 步把 `WorkingDirectory` 改成舊版的目錄（例如 `<checkout>/apps/harness`）的話，那個目錄的 `.env` 也會讀、而且比 home 的優先，
   裡面不能有代理變數（有就拒絕啟動），代理照樣寫在 home 的那一份。
-- **預設只監聽 `127.0.0.1`。** `serve` 沒有綁其他位址的旗標。連法是 SSH 轉 port（見〈瀏覽器會話的安全約束〉；只為了連 serve 而開的 SSH 帳號怎麼收窄，見〈[多人共用主機的部署清單](#多人共用主機的部署清單)〉第 6 條），
-  或改聽 Unix socket、經反向代理連進來（〈[放在反向代理後面](#放在反向代理後面)〉）。
+- **預設只監聽 `127.0.0.1`。** 連法是 SSH 轉 port（見〈瀏覽器會話的安全約束〉；只為了連 serve 而開的 SSH 帳號怎麼收窄，見〈[多人共用主機的部署清單](#多人共用主機的部署清單)〉第 6 條）、
+  改聽 Unix socket、經反向代理連進來（〈[放在反向代理後面](#放在反向代理後面)〉），或用 `--host` 綁一個內網位址並自己走 TLS（〈[直接綁內網位址（`--host` 加 TLS）](#直接綁內網位址--host-加-tls)〉）。
 - **啟動印的網址帶登入 token，會進 journal。** 讀得到 journal 的人（`systemd-journal`、`adm` 群組、root）就拿得到：
   `journalctl -u nexus-agent -n 20` 找「nexus-agent 在 http://…」那一行。token 每次重啟都換新。
 - **一個 home 只能起一個 serve**（`<home>/serve.lock`，[#1503](https://github.com/DemianLi/nexus-agent/issues/1503)）：

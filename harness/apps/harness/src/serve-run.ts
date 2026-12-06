@@ -23,7 +23,7 @@
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { parseArgs } from 'node:util';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import {
   approvalPolicyOnResume,
   createHistoryShadowTally,
@@ -108,6 +108,7 @@ import { DEFAULT_LIVE_MODEL_ID, loadLiveLaunchEnv } from './live-model.js';
 import type { LiveLaunch } from './live-model.js';
 import type { SandboxMode } from './contained-backend.js';
 import { BrowserAuth } from './browser-auth.js';
+import { classifyBindHost } from './bind-address.js';
 import { assertTrustedAuthority } from './request-trust.js';
 import {
   assertProxySocketDirectory,
@@ -270,6 +271,13 @@ export interface ServeInvocation {
   readonly live: boolean;
   readonly port: number;
   /**
+   * 綁這個本機位址（`--host`）：一個具體的 IP 字面值；省略就綁 `127.0.0.1`。wildcard 在解析時就拒，不是 loopback 的一定有 {@link tls}。
+   * 綁定的 IP 在任何 port 都放行為 Host（`request-trust.ts` 的 `isBindAddressAuthority`）。
+   */
+  readonly host?: string;
+  /** serve 自己的 listener 走 TLS（`--tls-cert`／`--tls-key`，一定成對）：路徑照使用者寫的、相對 cwd 的在啟動時才解析。 */
+  readonly tls?: { readonly certFile: string; readonly keyFile: string };
+  /**
    * 指名的非 loopback authority（`--trusted-host`，可給多次）：放在反向代理後面時，瀏覽器帶的 Host 是代理對外的名字，
    * 沒指名的一律 403。每條在解析時過 `request-trust.ts` 的 `assertTrustedAuthority`。
    */
@@ -335,6 +343,12 @@ const USAGE = `用法：
   --agent-loop <langgraph|native>
                        驅動 middleware 的迴圈（預設 langgraph）；native 會停下來問人，沒人可問的呼叫（invoke、子代理那一層）照沒有管道回絕
   --port <n>           監聽的 port，預設 ${DEFAULT_PORT}
+  --host <ip>          綁這個本機位址（只收具體的 IPv4／IPv6 字面值，預設 127.0.0.1）；內網直連用，不架反向代理
+                       0.0.0.0、:: 這類 wildcard 一律拒；不是 loopback 的位址要配 --tls-cert 與 --tls-key，否則起不來
+                       綁定的那個 IP 在任何 port 都放行為 Host；不能配 --unix-socket
+  --tls-cert <file>    PEM 憑證鏈（要配 --tls-key）：給了 serve 自己走 HTTPS，換到的 cookie 帶 Secure
+  --tls-key <file>     PEM 私鑰、不能加密（要配 --tls-cert）
+                       憑證或私鑰讀不到、空檔、不成對，serve 在綁 port 之前就拒絕啟動，不會退回明文；憑證由內網 CA 簽發，換憑證要重啟；不能配 --unix-socket
   --trusted-host <host[:port]>
                        放在反向代理後面時，瀏覽器看到的 authority（可以給多次）；沒指名的非 loopback Host 一律 403
                        帶 port 的只認那個 port，不帶的認任何 port
@@ -385,6 +399,64 @@ function parsePublicUrl(raw: string): string {
   }
   if (!url.pathname.endsWith('/')) url.pathname = `${url.pathname}/`;
   return url.href;
+}
+
+/**
+ * `--host`、`--tls-cert`、`--tls-key`：都是 usage error，在任何檔案寫入與綁 port 之前失敗。
+ *
+ * - `--host` 只收具體的 IP 字面值；wildcard 拒（綁每一張網卡等於把 agent 的遠端執行開給整個網路）。
+ * - cert 與 key 成對才收。
+ * - `--host` 不是 loopback 又沒有 TLS 也拒（多人共用的內網上明文等於把帳號密碼送上網路，不只印警告）。
+ * - 都不能配 `--unix-socket`（那條路徑的代理才是對外的一端）。
+ *
+ * 檔案能不能讀不在這裡判：那是 `wire-server.ts` 綁 port 之前讀的，錯誤點名欄位與路徑。
+ */
+function parseListenerFlags(
+  values: {
+    readonly host?: string | undefined;
+    readonly 'tls-cert'?: string | undefined;
+    readonly 'tls-key'?: string | undefined;
+  },
+  hasUnixSocket: boolean,
+): { readonly host?: string; readonly tls?: NonNullable<ServeInvocation['tls']> } {
+  const host = values.host;
+  const certFile = values['tls-cert'];
+  const keyFile = values['tls-key'];
+  for (const [flag, value] of [
+    ['--tls-cert', certFile],
+    ['--tls-key', keyFile],
+  ] as const) {
+    if (value !== undefined && value.trim() === '') {
+      throw new Error(`${flag} 要給一個檔案路徑。\n\n${USAGE}`);
+    }
+  }
+  if ((certFile === undefined) !== (keyFile === undefined)) {
+    throw new Error(`--tls-cert 與 --tls-key 要一起給：只給一個不是一組憑證。\n\n${USAGE}`);
+  }
+  if (hasUnixSocket && (host !== undefined || certFile !== undefined)) {
+    throw new Error(
+      `--host、--tls-cert、--tls-key 不能配 --unix-socket：那條路徑只讓同主機的反向代理連進來，TLS 歸代理。\n\n${USAGE}`,
+    );
+  }
+  const tls = certFile !== undefined && keyFile !== undefined ? { certFile, keyFile } : undefined;
+  if (host === undefined) return tls === undefined ? {} : { tls };
+  const kind = classifyBindHost(host);
+  if (kind === undefined) {
+    throw new Error(
+      `--host 要給一個具體的 IPv4 或 IPv6 位址（不收主機名，也不收帶 %zone 的寫法），收到 ${JSON.stringify(host)}。\n\n${USAGE}`,
+    );
+  }
+  if (kind === 'wildcard') {
+    throw new Error(
+      `--host ${host} 是 wildcard 位址：綁每一張網卡等於把 agent 的遠端執行開給整個網路，請改綁一個具體的位址。\n\n${USAGE}`,
+    );
+  }
+  if (kind === 'network' && tls === undefined) {
+    throw new Error(
+      `--host ${host} 不是 loopback 位址，要配 --tls-cert 與 --tls-key：多人共用的內網上走明文，登入的密碼與會話就送上網路。經反向代理終止 TLS 的部署不用 --host，照舊綁 loopback 或聽 socket。\n\n${USAGE}`,
+    );
+  }
+  return tls === undefined ? { host } : { host, tls };
 }
 
 /**
@@ -442,6 +514,9 @@ export function parseServeArgs(argv: readonly string[]): ServeInvocation {
         'session-log': { type: 'string' },
         'agent-loop': { type: 'string' },
         port: { type: 'string' },
+        host: { type: 'string' },
+        'tls-cert': { type: 'string' },
+        'tls-key': { type: 'string' },
         'trusted-host': { type: 'string', multiple: true },
         'public-url': { type: 'string' },
         'unix-socket': { type: 'string' },
@@ -533,6 +608,7 @@ export function parseServeArgs(argv: readonly string[]): ServeInvocation {
   const publicUrl =
     values['public-url'] === undefined ? undefined : parsePublicUrl(values['public-url']);
   const unixSocket = parseUnixSocket(values, publicUrl);
+  const { host, tls } = parseListenerFlags(values, unixSocket !== undefined);
 
   // 壓縮旗標的驗證：不合法是 usage error，在任何檔案寫入之前失敗。
   let compression: WireCompression | undefined;
@@ -549,6 +625,8 @@ export function parseServeArgs(argv: readonly string[]): ServeInvocation {
   return {
     live: values.live === true,
     port,
+    ...(host !== undefined && { host }),
+    ...(tls !== undefined && { tls }),
     trustedHosts,
     ...(unixSocket !== undefined && { unixSocket }),
     ...(publicUrl !== undefined && { publicUrl }),
@@ -1696,6 +1774,7 @@ async function startServer(
         : touchingIndex(threadDeletionPortFor(threadDeletions, projectKey(cwd)), threadIndex),
     auth,
     trustedHosts: invocation.trustedHosts,
+    ...(invocation.host !== undefined && { bindHost: invocation.host }),
     // 已開的嵌入版下行每秒重驗、記 stream／access。稽核檔在下面的 try 裡才打開，所以用時才取。
     ...(embedStreamGuard !== undefined && { embedStreams: embedStreamGuard }),
     // 附件儲存：上傳路徑存進這裡；每條 thread 的 agent 另外掛一條唯讀路由給模型讀（見下面 `attachments`）。
@@ -2240,6 +2319,7 @@ async function startServer(
 
   const opsEndpoints = createOpsEndpoints({
     trustedHosts: invocation.trustedHosts,
+    ...(invocation.host !== undefined && { bindHost: invocation.host }),
     isClosing: () => closing || handler.isClosing(),
     probes: opsConfig.probes.enabled,
     storage: storageProbe,
@@ -2274,6 +2354,7 @@ async function startServer(
           tickets,
           audit: embedAudit,
           trustedHosts: invocation.trustedHosts,
+          ...(invocation.host !== undefined && { bindHost: invocation.host }),
           warn,
         }),
         session: createEmbedSession({
@@ -2282,6 +2363,7 @@ async function startServer(
           identity,
           audit: embedAudit,
           trustedHosts: invocation.trustedHosts,
+          ...(invocation.host !== undefined && { bindHost: invocation.host }),
           warn,
           ...(sessionStore !== undefined && {
             latestThread: (owner: EmbedThreadOwner) =>
@@ -2318,7 +2400,16 @@ async function startServer(
             ),
             mux: served,
             ...(proxySocket === undefined
-              ? { port: invocation.port }
+              ? {
+                  port: invocation.port,
+                  ...(invocation.host !== undefined && { host: invocation.host }),
+                  ...(invocation.tls !== undefined && {
+                    tls: {
+                      certFile: resolve(cwd, invocation.tls.certFile),
+                      keyFile: resolve(cwd, invocation.tls.keyFile),
+                    },
+                  }),
+                }
               : { socketPath: proxySocket }),
           }
         : { handler, socketPath: listening.mode.socketPath }),
