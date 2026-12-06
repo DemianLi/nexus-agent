@@ -33,7 +33,7 @@ import {
 } from '../browser-auth.js';
 import { isRecord } from '../is-record.js';
 import type { EmbedAudit } from './audit.js';
-import { json, plain, readJsonObject } from './http.js';
+import { json, plain, readJsonObject, respondAfterAudit } from './http.js';
 import type { EmbedIdentityResolver, EmbedTicketStore } from './login.js';
 import type { EmbedThreadOwner } from './thread-owner.js';
 import { isTrustedWireRequest } from '../request-trust.js';
@@ -333,18 +333,12 @@ export interface EmbedSession {
 export function createEmbedSession(options: EmbedSessionOptions): EmbedSession {
   const warn = options.warn ?? (() => undefined);
 
-  async function audited(
-    record: Parameters<EmbedAudit['recordRedeem']>[0],
-    response: Response,
-  ): Promise<Response> {
-    try {
-      await options.audit.recordRedeem(record);
-    } catch (error) {
-      warn(`[嵌入兌換] 稽核紀錄寫不進去，這一次不設 cookie：${String(error)}`);
-      return plain(500, 'audit unavailable');
-    }
-    return response;
-  }
+  const audited = (record: Parameters<EmbedAudit['recordRedeem']>[0], response: Response) =>
+    respondAfterAudit(
+      () => options.audit.recordRedeem(record),
+      response,
+      (error) => warn(`[嵌入兌換] 稽核紀錄寫不進去，這一次不設 cookie：${String(error)}`),
+    );
 
   async function latestThreadOf(owner: EmbedThreadOwner): Promise<string | undefined> {
     try {

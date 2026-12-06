@@ -1000,6 +1000,26 @@ function markReplyLogged(current: CurrentRun, logged: LoggedMessage): void {
   }
 }
 
+function partialReplyMessage(
+  start: unknown,
+  reasoning: string,
+  text: string,
+  additional?: Record<string, unknown>,
+): AIMessage {
+  const liveId = (start as { id?: unknown } | undefined)?.id;
+  return new AIMessage({
+    ...(typeof liveId === 'string' && liveId !== '' ? { id: liveId } : {}),
+    content:
+      reasoning.trim() === ''
+        ? text
+        : [
+            { type: 'reasoning', reasoning },
+            ...(text === '' ? [] : [{ type: 'text' as const, text }]),
+          ],
+    ...(additional !== undefined && { additional_kwargs: additional }),
+  });
+}
+
 function latestUnloggedReply(current: CurrentRun): TrackedReply | undefined {
   const latest = [...current.replies.values()].at(-1);
   return latest?.logged === false ? latest : undefined;
@@ -3346,17 +3366,7 @@ export class ThreadPump {
     if (!attemptRecorded) {
       const reasoning = current.reasoning;
       const text = current.partial;
-      const liveId = (previous.start as { id?: unknown }).id;
-      const abandoned = new AIMessage({
-        ...(typeof liveId === 'string' && liveId !== '' ? { id: liveId } : {}),
-        content:
-          reasoning.trim() === ''
-            ? text
-            : [
-                { type: 'reasoning', reasoning },
-                ...(text === '' ? [] : [{ type: 'text' as const, text }]),
-              ],
-      });
+      const abandoned = partialReplyMessage(previous.start, reasoning, text);
       try {
         this.#sessions.root.append(
           'assistant/attempt',
@@ -3409,17 +3419,8 @@ export class ThreadPump {
     // 下行補送的那份（帶即時 id，{@link CurrentRun.replies}）與歷史那份（日誌上這一則）對不起來，畫面出現同一則兩次，折疊器照訊息
     // id 去重擋不到（下行與歷史是兩個請求）。**評分不因此開放**：兩處讀方都明確排除 `interrupted`（`@nexus/core` 的 `currentMessageFeedback`、
     // 評分外掛的 `isAssistantMessage`），web 的 `isRatable` 也照舊不畫。
-    const liveId = (latestUnloggedReply(current)?.start as { id?: unknown } | undefined)?.id;
-    const reply = new AIMessage({
-      ...(typeof liveId === 'string' && liveId !== '' ? { id: liveId } : {}),
-      content:
-        reasoning === ''
-          ? text
-          : [
-              { type: 'reasoning', reasoning },
-              ...(text === '' ? [] : [{ type: 'text' as const, text }]),
-            ],
-      additional_kwargs: { [INTERRUPTED_REPLY_MARKER]: true },
+    const reply = partialReplyMessage(latestUnloggedReply(current)?.start, reasoning, text, {
+      [INTERRUPTED_REPLY_MARKER]: true,
     });
     try {
       // 被切斷的是這份日誌最近開的那次呼叫（一份日誌一次一個），#1021。
