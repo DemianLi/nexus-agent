@@ -288,18 +288,14 @@ mod tests {
 
     #[test]
     fn a_missing_credential_names_the_credential_and_never_a_value() {
-        let error = resolve(&http_template(), &mut |_| None)
-            .err()
-            .expect("沒憑證");
+        let error = resolve(&http_template(), &mut |_| None).expect_err("沒憑證");
         assert!(error.contains("DOCS_TOKEN"), "{error}");
         assert!(error.contains("受管憑證檔"), "{error}");
     }
 
     #[test]
     fn a_too_short_credential_is_refused_by_the_shared_value_check() {
-        let error = resolve(&http_template(), &mut |_| Some("short".into()))
-            .err()
-            .expect("太短");
+        let error = resolve(&http_template(), &mut |_| Some("short".into())).expect_err("太短");
         assert!(error.contains("DOCS_TOKEN"), "{error}");
         assert!(!error.contains("short"), "{error}");
     }
@@ -309,7 +305,7 @@ mod tests {
         let template = value(
             r#"{"serverName":"x","connection":{"transport":"http","url":"https://example.test/mcp","credentialHeaders":{}}}"#,
         );
-        let error = resolve(&template, &mut |_| None).err().expect("拒絕");
+        let error = resolve(&template, &mut |_| None).expect_err("拒絕");
         assert!(error.contains("credentialHeaders"), "{error}");
     }
 
@@ -318,7 +314,7 @@ mod tests {
         let template = value(
             r#"{"serverName":"x","connection":{"transport":"http","url":"https://example.test/mcp","headers":{"Authorization":"Bearer literal-token-0123"}}}"#,
         );
-        let error = resolve(&template, &mut |_| None).err().expect("拒絕");
+        let error = resolve(&template, &mut |_| None).expect_err("拒絕");
         assert!(error.contains("credentialHeaders"), "{error}");
     }
 

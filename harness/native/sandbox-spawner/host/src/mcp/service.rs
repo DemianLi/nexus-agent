@@ -1,6 +1,6 @@
 //! 插件 `mcp`：apply 時起一座 [`Bridge`]，expose 過橋的服務 [`SERVICE`]，讓對話行程經宿主連線用 HTTP 與 stdio 的 MCP server。
 //!
-//! 設定：`{ "roots"?: <PEM 檔路徑>, "proxy"?: <ProxyPolicy>, "servers"?: <名字表，見 [`super::named`]>, "credentials"?: <受管憑證檔路徑> }`；`namesOnly` 由宿主在帶 `--mcp-composition-only` 時補上，不由清單檔寫。根憑證只信這個檔（[`crate::tls`]），代理照 [`crate::proxy`]。
+//! 設定：`{ "roots"?: <PEM 檔路徑>, "proxy"?: <ProxyPolicy>, "servers"?: <名字表，見 [`super::named`]>, "credentials"?: <受管憑證檔路徑> }`；`namesOnly` 是宿主在帶 `--mcp-composition-only` 時補上的（清單檔裡寫的 `false` 會被蓋成 `true`）；沒帶旗標時清單檔自己寫 `true` 也收，只會更嚴。根憑證只信這個檔（[`crate::tls`]），代理照 [`crate::proxy`]。
 //! `roots` 不給就是沒有信任庫：要驗 https 憑證的 server（網址是 https，或網址是 http 而走的代理網址是 https）在 `open` 時被拒（[`NO_ROOTS`]、[`NO_ROOTS_PROXY`]），其餘的 http 與 stdio 照常。
 //! 給了卻讀不了、空檔、認不得也一樣，訊息指名那個檔，啟動時另印一行警告；插件照常起來。
 //!

@@ -1685,6 +1685,58 @@ mod calls {
         }
 
         #[test]
+        fn 帶_mcp_composition_only_時組合行程經名字_open_再_call_放行() {
+            let fake = fake(&["a"]);
+            let creds = credentials_file(
+                "comp-call",
+                "version: 1\nrefs:\n  FAKE_TOKEN: token-0123456789\n",
+            );
+            let (_host, socket) = composition_only_host_with(
+                "mcp-roles-comp",
+                Role::Composition,
+                json!({ "servers": { "fake": named_row(fake.port) }, "credentials": creds }),
+            );
+            let mut stream = connect(&socket);
+            assert_eq!(
+                open_with(&mut stream, 1, &open_name("fake"))["tools"][0]["name"],
+                "a"
+            );
+            call_tool(&mut stream, 2, 1, "a", json!({}));
+            result_of(&mut stream, 2);
+            call_to(
+                &mut stream,
+                3,
+                SERVICE,
+                "call",
+                r#"{"open":99,"method":"tools/call","params":"{}"}"#,
+            );
+            let (_, outcome) = read_pieces(&mut stream, 3, |_| false);
+            assert_eq!(
+                outcome.expect("要收尾").expect_err("沒有綁定").code,
+                ErrorCode::BadPayload,
+                "server 那一側的錯跟 denied 分得開"
+            );
+        }
+
+        #[test]
+        fn 帶_mcp_composition_only_時不是物件的設定照舊被拒收_不會被改成合法() {
+            let dir = temp_dir("nhost", "mcp-bad-config");
+            let plugins = dir.join("host-plugins.json");
+            std::fs::write(&plugins, r#"[{"name":"mcp","config":[]}]"#).unwrap();
+            let socket = dir.join("host.sock");
+            let mut host =
+                HostProc::start_with_plugins_and(&socket, &plugins, &["--mcp-composition-only"]);
+            host.grant_as(me(), 9, TOKEN, Role::Composition, "a");
+            let mut stream = connect(&socket);
+            let refused = open_refused(&mut stream, 1, &open_name("fake"));
+            assert_eq!(
+                refused.code,
+                ErrorCode::UnknownService,
+                "壞設定的 mcp 不該掛起來：{refused:?}"
+            );
+        }
+
+        #[test]
         fn 帶_mcp_composition_only_時對話行程叫_mcp_client_被拒_連線不斷_稽核有一筆() {
             let fake = fake(&["a"]);
             let (mut host, socket) = composition_only_host("mcp-roles-conv", Role::Conversation);

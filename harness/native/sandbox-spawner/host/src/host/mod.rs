@@ -94,7 +94,7 @@ struct Conn {
     revoked: bool,
     /// 要斷了：這一輪結束時清掉。輪中途不刪，索引才不會錯位。
     dead: bool,
-    /// 這條連線被 `denied` 的次數。稽核與 log 只在第 1、2、4、8… 次寫一行（[`calls::report_denial`]）：連線一斷它就跟著沒了，表不會長。
+    /// 這條連線被 `denied` 的次數。稽核與 log 只在第 1、2、4、8… 次寫一行（[`calls::reported`]）：連線一斷它就跟著沒了，表不會長。
     denied: u32,
     /// 還在跑的呼叫，以客戶端給的 `id` 為鍵。
     calls: HashMap<u64, calls::Call>,
@@ -177,7 +177,7 @@ fn parse(args: Vec<OsString>) -> Result<Args, String> {
 
 /// 照 `--plugins` 建樹；沒帶或檔案不存在是空樹。
 ///
-/// `names_only`（宿主帶 `--mcp-composition-only`）時，`mcp` 那一列的 `config` 補上 `namesOnly: true`，插件只收名字：這個開關只有監督行程的旗標一個來源，清單檔寫什麼都蓋掉。
+/// `names_only`（宿主帶 `--mcp-composition-only`）時，`mcp` 那一列的 `config` 補上 `namesOnly: true`，插件只收名字：這個開關只有監督行程的旗標一個來源，清單檔裡的 `namesOnly: false` 會被蓋成 `true`。
 fn build_kernel(path: Option<&std::path::Path>, names_only: bool) -> Result<Kernel, String> {
     let mut kernel = Booting::new(Limits::default(), Instant::now());
     kernel.set_log(|line| say!("{line}"));
@@ -206,12 +206,18 @@ fn names_only_for(row: &mut crate::kernel::Row) {
     if spec.name != crate::mcp::service::PLUGIN {
         return;
     }
-    let mut fields = match std::mem::take(config) {
-        crate::json::Value::Object(fields) => fields,
-        _ => crate::json::Map::new(),
-    };
-    fields.insert("namesOnly".into(), true.into());
-    *config = crate::json::Value::Object(fields);
+    match config {
+        crate::json::Value::Object(fields) => {
+            fields.insert("namesOnly".into(), true.into());
+        }
+        crate::json::Value::Null => {
+            let mut fields = crate::json::Map::new();
+            fields.insert("namesOnly".into(), true.into());
+            *config = crate::json::Value::Object(fields);
+        }
+        // 不是物件的設定照舊交給 `build` 拒收：這裡不把壞設定改成合法的。
+        _ => {}
+    }
 }
 
 fn log_kernel_event(event: &KernelEvent) {
