@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 主機端的插拔寫入口（[#1412](https://github.com/DemianLi/nexus-agent/issues/1412)）。
+ * 主機端的插拔寫入口。
  *
  * ```
  * pnpm --filter @nexus/harness plugin disable <id>
@@ -71,7 +71,6 @@ export interface PluginCliPrinter {
   readonly error: (line: string) => void;
 }
 
-/** {@link runPluginCli} 的輸入。 */
 export interface PluginCliOptions {
   readonly argv: readonly string[];
   readonly env?: NodeJS.ProcessEnv;
@@ -218,9 +217,6 @@ function describeEffect(result: PluginChangeResult): string {
 }
 
 /**
- * 跑一次寫入口。
- *
- * @param options - argv、env、輸出。
  * @returns 退出碼：0 成功（含沒有改變任何東西）、1 驗不過或寫不了、2 用法錯。
  */
 export async function runPluginCli(options: PluginCliOptions): Promise<number> {

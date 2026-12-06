@@ -1,5 +1,5 @@
 /**
- * serve 的會話列表索引（[#725](https://github.com/DemianLi/nexus-agent/issues/725)）：`GET /threads` 讀記憶體裡的索引，只在某一列可能變了時重讀那一份。
+ * serve 的會話列表索引：`GET /threads` 讀記憶體裡的索引，只在某一列可能變了時重讀那一份。
  *
  * 每一列怎麼算（可見規則、標題、`updatedAt`、讀不懂的怎麼數）跟冷讀的 {@link listStoredThreads} 是同一支
  * {@link summarizeStoredThread}，這裡只管**什麼時候重算哪一列**：
@@ -176,7 +176,7 @@ export function createThreadIndex(store: SessionStore, options: ThreadIndexOptio
   /**
    * 這一次請求開始時標著的每一條，回之前都有一次**在這次請求開始之後才起跑**的重讀：別的請求早先起的那一次可能早於最後一次寫入，
    * 等它完、還被標著就自己再讀一次。每條最多等一次、讀一次：一直在寫的那一條不會把請求卡住。
-   * 開始時正被別的請求重讀、標記已經被拿走的那幾條也等它讀完；不等的話，這一次回的列表少了那一條，而它比那個請求晚送出、可能先回（#3022）。
+   * 開始時正被別的請求重讀、標記已經被拿走的那幾條也等它讀完；不等的話，這一次回的列表少了那一條，而它比那個請求晚送出、可能先回。
    */
   async function drainDirty(signal: AbortSignal | undefined): Promise<void> {
     if (dirty.size === 0 && rereading.size === 0) return;
@@ -255,7 +255,7 @@ function abandonable<T>(work: Promise<T>, signal: AbortSignal | undefined): Prom
 
 /**
  * serve 的 {@link ThreadIndexOptions.revalidateAfterMs}：兩次背景重掃之間至少隔這麼久。重掃只是補漏（這個行程寫的與 per-thread 對話行程講過話的都會 touch），
- * 一次要讀過每一份的 header：10k 份約 2.4 秒 CPU（含讀檔執行緒），隔 2 秒的話持續有人列表時一直在掃（量測見 #725 的留言）。
+ * 一次要讀過每一份的 header：10k 份約 2.4 秒 CPU（含讀檔執行緒），隔 2 秒的話持續有人列表時一直在掃。
  */
 export const THREAD_INDEX_REVALIDATE_MS = 30_000;
 

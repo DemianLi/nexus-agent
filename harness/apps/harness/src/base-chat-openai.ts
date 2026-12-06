@@ -14,7 +14,7 @@
  */
 
 /**
- * 直接呼叫 `openai` SDK 的 chat model（[#2361](https://github.com/DemianLi/nexus-agent/issues/2361)）。走 Chat Completions 時，送出的請求本文
+ * 直接呼叫 `openai` SDK 的 chat model。走 Chat Completions 時，送出的請求本文
  * 跟 `@langchain/openai@1.5.10` 的 `ChatOpenAI` 逐位元組相同（工具的參數 schema 除外，見 {@link toSentTool}），交出來的串流事件、callback 與錯誤也相同；已知的差異列在
  * `base-chat-openai.test.ts` 的「已知的差異」，同一個檔的差分測試對同一個假端點比對。
  *
@@ -672,8 +672,6 @@ export class BaseChatOpenAI extends BaseChatModel<BaseChatOpenAICallOptions, AIM
   /**
    * 打一次 SDK。`maxRetries` 交給 `this.caller`（建構時的 `maxRetries`／`onFailedAttempt`），其餘選項連同建構時的 client 設定原樣當成
    * SDK 的請求選項。
-   * @param request - 請求本文。
-   * @param requestOptions - 呼叫選項。
    * @returns SDK 的回應；串流請求是可迭代的 chunk。
    */
   async completionWithRetry(
@@ -800,7 +798,6 @@ function isNativeStream(options: CallOptions): boolean {
 
 /**
  * 拿掉呼叫選項上的 `llm/stream` 環繞函式：沒有這把鍵就回同一個物件，有就回不含它的淺拷貝，不改原物件。用在交給 callback 與 SDK 的選項上。
- * @param options - 呼叫選項。
  * @returns 不帶環繞函式的選項。
  */
 export function withoutAround<T extends object>(options: T): T {
@@ -1231,7 +1228,6 @@ const DROPPED_BLOCK_TYPES = new Set([
 
 /**
  * LangChain 訊息換成 Chat Completions 的 `messages`（照 `convertMessagesToCompletionsMessageParams`）。
- * @param messages - 要送出的訊息。
  * @param model - 模型 id；推理模型的 `system` 換成 `developer`。
  * @returns 請求本文的 `messages`。
  */
@@ -1427,7 +1423,6 @@ function withLangChainErrorCode<T extends object>(error: T, code: string): T {
 /**
  * SDK 拋出來的錯換成 LangChain 那一套（照 `wrapOpenAIClientError`）：逾時與中止換成具名的 `Error`，溢出換成 `ContextOverflowError`，
  * 幾個狀態碼補 `lc_error_code`，並標可不可以重試。
- * @param error - SDK 拋的錯。
  * @returns 要往外拋的錯。
  */
 export function wrapOpenAIClientError(error: unknown): unknown {

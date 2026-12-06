@@ -1,5 +1,5 @@
 /**
- * 圖片轉碼的併發上限（[#2033](https://github.com/DemianLi/nexus-agent/issues/2033)）。一台主機多人共用，同時湧進來的圖
+ * 圖片轉碼的併發上限。一台主機多人共用，同時湧進來的圖
  * 不能把 CPU 全拿去解碼與編碼，所以一份 `AttachmentStore` 一個限流器，超過上限的排隊。
  *
  * 先進先出；任務落定（成功或失敗）才放出名額、叫醒下一個；不是 `Error` 的拒絕包成 `Error`（{@link compressionFailure}）。

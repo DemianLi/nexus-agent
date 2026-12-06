@@ -1,24 +1,22 @@
 /**
- * serve 的**記憶體用量警告**（[#1493](https://github.com/DemianLi/nexus-agent/issues/1493)，「底座保險絲」第 0 級；
- * demian 2026-10-18 拍板 Q1–Q4）。接在 {@link readMemory}（#1490 的量具）每次讀數之後，把讀數和一道門檻比：
+ * serve 的**記憶體用量警告**（「底座保險絲」第 0 級）。接在 {@link readMemory}（量具）每次讀數之後，把讀數和一道門檻比：
  * **只警告，不做任何動作**——不拒收、不逐出、不下架。
  *
  * ## 結構：來源 × 狀態機
  *
  * - **來源**（{@link PressureSource}）把一次讀數換成「用量百分比」，或「讀不到與原因」。現在有兩個：
- *   {@link memoryUsageSource}（Q1(a)：cgroup 上限優先、其次行程受限、最後主機）與 {@link heapUsageSource}（Q5，
- *   [#1718](https://github.com/DemianLi/nexus-agent/issues/1718)：V8 heap 已用 ÷ `heap_size_limit`）。之後多一個來源或少一種來源
- *   （例如主機的 `os.freemem` 不算），是改來源清單，不是改狀態機。
+ *   {@link memoryUsageSource}（cgroup 上限優先、其次行程受限、最後主機）與 {@link heapUsageSource}（V8 heap 已用 ÷
+ *   `heap_size_limit`）。之後多一個來源或少一種來源（例如主機的 `os.freemem` 不算），是改來源清單，不是改狀態機。
  * - **狀態機**（{@link createMemoryPressureWatch}）每個來源各一份狀態，互不影響：
  *   - 嚴格超過門檻（`>`）講一次「警告」；之後不重複。
- *   - 降到「門檻 − {@link PRESSURE_HYSTERESIS_POINTS}」**以下**（嚴格小於）講一次「已恢復」；門檻附近來回不洗版（Q3）。
+ *   - 降到「門檻 − {@link PRESSURE_HYSTERESIS_POINTS}」**以下**（嚴格小於）講一次「已恢復」；門檻附近來回不洗版。
  *   - **讀不到就不判斷、不警告，也不把讀不到當成 0**。
  *     從可讀變成不可讀時講一次原因（起動時就讀不到也講一次），不可讀期間狀態保持不變——讀不到不算恢復，回來時接續。
  *   - 同一個來源的「依據」換了（例如 cgroup 消失、改看主機），分母的意思變了，狀態重來。
  *
- * ## 兩個來源怎麼合：各講各的，等於「取較高的」（Q5，#1718）
+ * ## 兩個來源怎麼合：各講各的，等於「取較高的」
  *
- * demian 2026-10-20 拍板「heap 比例跟 Q1(a) 的比例**取較高的那個**，用同一組門檻，警告寫明是哪個來源觸發」。做法是**兩個來源、
+ * heap 比例跟 cgroup／主機的比例**取較高的那個**，用同一組門檻，警告寫明是哪個來源觸發。做法是**兩個來源、
  * 各一份狀態**，不是先取 max 再進同一份狀態：
  *
  * - **觸發條件等價**：任何一個超過門檻就響，所以「cgroup 60%、heap 90%」響的是 heap（文案是 `V8 heap 用量`），「cgroup 80%、heap 10%」
@@ -28,8 +26,8 @@
  *   **每個來源只跟自己比**：自己越過就講自己、自己降回 70% 以下就講自己已恢復，另一個來源怎麼動都不影響這一個。
  * - **代價**：兩個都超過時是兩行（各寫各的依據與分子分母），不是一行。修法不同（heap 靠 thread 數與 `--max-old-space-size`，cgroup 靠
  *   整個容器的配額），分開講反而是管理者要的資訊。
- * - **heap 的遲滯壓不住 GC 鋸齒**（#1718 合成量測，見 PR 內文）：heapUsed 隨老生代 GC 在 20 多個百分點的範圍內起伏，遠大於
- *   {@link PRESSURE_HYSTERESIS_POINTS}。常態落在門檻附近的 heap 會「警告、已恢復、警告」輪流響，每次越過一行，只寫日誌。照拍板用同一組門檻，
+ * - **heap 的遲滯壓不住 GC 鋸齒**（合成量測）：heapUsed 隨老生代 GC 在 20 多個百分點的範圍內起伏，遠大於
+ *   {@link PRESSURE_HYSTERESIS_POINTS}。常態落在門檻附近的 heap 會「警告、已恢復、警告」輪流響，每次越過一行，只寫日誌。用同一組門檻，
  *   不另訂；若實際洗版，要改的是 heap 來源怎麼取樣（例如只看 GC 後的值），不是這個狀態機。
  *
  * @module
@@ -76,19 +74,19 @@ export interface PressureContext {
 }
 
 /**
- * Q1(a)：**有 cgroup 上限時用 cgroup，沒有時用主機。**
+ * **有 cgroup 上限時用 cgroup，沒有時用主機。**
  *
  * 1. cgroup 讀到而且自己設了上限：`memory.current ÷ memory.max`。
  * 2. cgroup 讀到、自己沒設，但 `process.constrainedMemory()` 報了一個更小的限制（上限可能在祖先 cgroup）：
  *    `memory.current ÷ 那個限制`（量具的 `行程受限`）。
  * 3. 其餘（沒有 cgroup，例如 macOS；或有、但哪裡都沒設上限）：主機的 `(總量 − 可用) ÷ 總量`，**可用**必須是 `/proc/meminfo` 的
  *    `MemAvailable`。主機退到 `os.freemem()`（沒有 `/proc/meminfo`）時**當成讀不到**：它不含可回收的快取，用量會天生偏高
- *    （#1464 的 macOS 機器閒置時就顯示約 93%），拿去和門檻比會一直誤報。Q1(a) 指定的公式本來就是 `MemAvailable`（PM 採納，#1493）。
+ *    （macOS 機器閒置時就顯示約 93%），拿去和門檻比會一直誤報。
  *    **副作用：macOS 上 cgroup 和主機都不可用，所以整個不警告**，只在起動時講一次原因。
  * 4. 都讀不到：讀不到，原因把兩邊的都寫出來。
  *
- * `memory.current` 含 page cache，所以**會高估**（沒扣 `inactive_file`，照拍板）：#1490 實測在 1g 容器高於行程 RSS 約 28 MiB、4g 約 170 MiB。
- * 後果：長期跑下來 page cache 會把讀數推高後停在高處，警告響一次之後可能一直不恢復（Q3 是越過才講一次，代價只有那一行日誌）。
+ * `memory.current` 含 page cache，所以**會高估**（沒扣 `inactive_file`）：實測在 1g 容器高於行程 RSS 約 28 MiB、4g 約 170 MiB。
+ * 後果：長期跑下來 page cache 會把讀數推高後停在高處，警告響一次之後可能一直不恢復（越過才講一次，代價只有那一行日誌）。
  */
 export const memoryUsageSource: PressureSource = {
   id: 'memory-usage',
@@ -125,9 +123,9 @@ export const memoryUsageSource: PressureSource = {
 };
 
 /**
- * Q5（[#1718](https://github.com/DemianLi/nexus-agent/issues/1718)）：**V8 heap 已用 ÷ `heap_size_limit`。**
+ * **V8 heap 已用 ÷ `heap_size_limit`。**
  *
- * 為什麼要有：#1490 實測，1g 與 4g 容器各三次，**全部是 V8 heap 先撞到自己的上限**（exit 134、`OOMKilled=false`），死的當下 cgroup 只到
+ * 為什麼要有：實測，1g 與 4g 容器各三次，**全部是 V8 heap 先撞到自己的上限**（exit 134、`OOMKilled=false`），死的當下 cgroup 只到
  * 67.6% 與 60.1%。只看 cgroup 的話，這六次一次都不會警告（門檻 75%）。
  *
  * - **分母是 `heap_size_limit`，不是 `heapTotal`**：已提交的量平常就貼著已用，拿它當分母會一直警告。
@@ -194,9 +192,6 @@ function contextSentence(read: () => PressureContext): string {
 
 /**
  * 建一個判斷。狀態在閉包裡，一個 serve 一份。
- *
- * @param options - 見 {@link MemoryPressureWatchOptions}。
- * @returns 見 {@link MemoryPressureWatch}。
  */
 export function createMemoryPressureWatch(
   options: MemoryPressureWatchOptions,

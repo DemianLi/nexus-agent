@@ -1,13 +1,13 @@
 /**
- * serve 的**探針與指標端點**（[#1535](https://github.com/DemianLi/nexus-agent/issues/1535)）：`GET /livez`、`GET /readyz`、`GET /metrics`。
+ * serve 的**探針與指標端點**：`GET /livez`、`GET /readyz`、`GET /metrics`。
  *
- * 今天要知道 serve 活不活著，只能看 port 有沒有開。這一檔補三個**被動抓取**的路徑，serve 不主動往任何地方送，指標預設關著：
+ * 三個路徑都是**被動抓取**，serve 不主動往任何地方送，指標預設關著：
  *
  * - **`/livez`**：handler 跑得到就回 `200 ok`。不查任何狀態——回得了，就代表事件圈在轉。
- * - **`/readyz`**：`200 ok` 是「在聽、收尾還沒開始、空間沒滿」；`503 closing` 是收尾已經開始（#1777：`close()` 立旗後 listener 還會照常在聽一段時間窗，
+ * - **`/readyz`**：`200 ok` 是「在聽、收尾還沒開始、空間沒滿」；`503 closing` 是收尾已經開始（`close()` 立旗後 listener 還會照常在聽一段時間窗，
  *   見 `serve-run.ts`；沒有這段，`server.close()` 一開頭就斷掉所有連線，監控只會看到連不上，看不到 503）。**thread 數到上限不算沒就緒**：已經開著的 thread 照樣服務，
- *   而且同一個 home 只有一台 serve（#1503），沒有別台可以分流。到上限要看指標。
- *   寫資料的地方滿了回 `503 storage-full`（#2195），先判 `closing`；釋放後下一次查就回 200，不用重啟。
+ *   而且同一個 home 只有一台 serve，沒有別台可以分流。到上限要看指標。
+ *   寫資料的地方滿了回 `503 storage-full`，先判 `closing`；釋放後下一次查就回 200，不用重啟。
  * - **`/metrics`**：Prometheus 文字格式 0.0.4，手寫。**名單固定、標籤不含 thread id 或路徑**，基數不隨使用者長。
  *
  * 三個路徑**都先過 `isTrustedWireRequest`**（Host 不是 loopback 也不是 `--trusted-host` 指名的一律 403，跟 wire 同一道圍欄，不開捷徑），只收 `GET`／`HEAD`，其餘 405。
@@ -71,7 +71,7 @@ export interface OpsGauges {
   readonly threadsClosing: number;
   /** 上限；沒有就不出現那個指標。 */
   readonly maxThreads?: number;
-  /** 滿了的區（#2195）；沒有就不出現那個指標。 */
+  /** 滿了的區；沒有就不出現那個指標。 */
   readonly storageFull?: readonly StorageArea[];
 }
 
@@ -183,7 +183,7 @@ export class OpsMetrics {
     metric('process_start_time_seconds', 'gauge', '行程啟動的 Unix 時間（秒）。');
     lines.push(`process_start_time_seconds ${String(this.#startedAtSeconds)}`);
 
-    // 記憶體（#1490 的量具，同一份讀法）：讀不到的來源整個不出現，不回 0。
+    // 記憶體：讀不到的來源整個不出現，不回 0。
     const memory = await readMemory(this.#memoryDeps);
     if (memory.process.ok) {
       metric('nexus_memory_rss_bytes', 'gauge', '行程常駐記憶體（RSS）位元組。');
@@ -208,15 +208,14 @@ function seconds(nanoseconds: number): string {
   return String(Number.isFinite(nanoseconds) ? nanoseconds / 1e9 : 0);
 }
 
-/** {@link createOpsEndpoints} 的選項。 */
 export interface OpsEndpointsOptions {
   /** 收尾開始了沒（`handler.close()` 已經叫了，或 serve 的 `close()` 已經開始）。 */
   isClosing(): boolean;
-  /** 指名的非 loopback authority（`--trusted-host`，#2369），同 wire 的圍欄。省略就只認 loopback。 */
+  /** 指名的非 loopback authority（`--trusted-host`），同 wire 的圍欄。省略就只認 loopback。 */
   readonly trustedHosts?: readonly string[];
   /** `false`：`/livez`、`/readyz` 回 404。預設 `true`。 */
   readonly probes?: boolean;
-  /** 寫資料的地方滿了回 `503 storage-full`（#2195）。沒給就不看。 */
+  /** 寫資料的地方滿了回 `503 storage-full`。沒給就不看。 */
   readonly storage?: Pick<StorageProbe, 'refresh' | 'full'>;
   /** 沒給就是指標關著：`/metrics` 回 404。給了要帶 bearer。 */
   readonly metrics?: {
@@ -228,7 +227,7 @@ export interface OpsEndpointsOptions {
 /** 探針與指標的請求處理。 */
 export interface OpsEndpoints {
   handle(request: Request): Promise<Response>;
-  /** 起動以來有沒有人抓過 `/readyz`（過了信任圍欄、探針開著，200 或 503 都算）。收尾時間窗只在有人看的時候才等（#1777）。 */
+  /** 起動以來有沒有人抓過 `/readyz`（過了信任圍欄、探針開著，200 或 503 都算）。收尾時間窗只在有人看的時候才等。 */
   readyzProbed(): boolean;
 }
 
@@ -256,8 +255,6 @@ function bearerOf(headers: Headers): string | undefined {
 
 /**
  * 組探針與指標的處理器。呼叫端（`serve-run.ts` 的 `routeBySurface`）只把 {@link isOpsPath} 為真的請求交進來。
- *
- * @param options - 見 {@link OpsEndpointsOptions}。
  */
 export function createOpsEndpoints(options: OpsEndpointsOptions): OpsEndpoints {
   const probes = options.probes ?? true;

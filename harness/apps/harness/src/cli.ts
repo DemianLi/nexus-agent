@@ -10,12 +10,12 @@
  * 這支收任意一句話、任意一份 plugin 清單。兩支都走 `createNexusAgent`——組裝點只有一個。
  *
  * **三件事刻意留給錯誤自己說話**：plugin 清單起不來（必掛的列、組裝點自己加的外掛掉了；清單上可少掛的列
- * 重名、`requires` 缺件、`apply` 拋錯只讓那一列掉、印一段警告，#751）、fold 的前置條件不成立、基座擋下這份組裝，
+ * 重名、`requires` 缺件、`apply` 拋錯只讓那一列掉、印一段警告）、fold 的前置條件不成立、基座擋下這份組裝，
  * 全都發生在 agent 跑起來之前，而這裡不吞：訊息原樣進 stderr，行程以非零狀態退出。**那條傳播路徑只有一條**，
  * 它的端到端測試也因此只有一條（見 [`cli.test.ts`](./cli.test.ts)）。
  *
  * **非零狀態有兩個值**：一次性模式撞到 agent 自己的迴圈上限是 `2`，其餘失敗是 `1`
- * （[#362](https://github.com/DemianLi/nexus-agent/issues/362)，見 {@link exitCodeFor}）。
+ * （見 {@link exitCodeFor}）。
  * 走的是同一條傳播路徑，只在最後一步分岔，所以端到端那組多一條是為了釘住那個分岔，
  * 不是第二條路徑。
  */
@@ -284,7 +284,7 @@ export function parseCliArgs(argv: readonly string[]): CliInvocation {
     }
   }
 
-  // **只印出貨那一層**（#740）：三種印法互斥；不讀 home 覆寫檔，所以帶 `--patch` 沒有意思——
+  // **只印出貨那一層**：三種印法互斥；不讀 home 覆寫檔，所以帶 `--patch` 沒有意思——
   // 靜靜收下的下場是那個人以為自己看的是疊過他那個 patch 的樣子。
   const dumpDefaultConfig = values['dump-default-config'] === true;
   if (dumpDefaultConfig) {
@@ -335,7 +335,7 @@ export function parseCliArgs(argv: readonly string[]): CliInvocation {
 export const MAX_GOAL_ROUNDS_SOURCE = '命令列 --max-goal-rounds 旗標';
 
 /**
- * `--max-goal-rounds` 那一格。**只管旗標**：`goal-round-cap` 那一列沒有這條規矩，續行沒開時它安靜地不起作用（#1623）。
+ * `--max-goal-rounds` 那一格。**只管旗標**：`goal-round-cap` 那一列沒有這條規矩，續行沒開時它安靜地不起作用。
  *
  * **沒開旗標就拋，不是靜靜收下。** 一個收下來卻沒有消費者的上限，跟沒設一模一樣——而
  * 差別在於畫面上看起來設過了。這條路上唯一會發生的事就是有人以為自己壓住了輪數。
@@ -374,7 +374,7 @@ function parsePositiveInteger(flag: string, raw: string | undefined): number | u
 }
 
 /**
- * `--history-source` 的值（#2355）。
+ * `--history-source` 的值。
  *
  * @param raw - 命令列上那串字，沒給就是 `undefined`。
  * @returns 那個值，或沒給時的 `undefined`。
@@ -411,10 +411,8 @@ export function resolveResumeDir(
 /**
  * banner 上關於核准的那一行。
  *
- * **它是 (a) 那個決定唯一的代價的解藥。** [#113](https://github.com/DemianLi/nexus-agent/issues/113)
- * 選了「預設關掉、不加旗標」，而它的缺點被記在卡上：「CLI 不做核准」變成一件要讀文件
- * 才知道的事。旗標不是補這個缺口的辦法——旗標讓人**選**，而這裡沒有第二個值得選的
- * 行為——**披露才是**：把已經定下來的事講出來。同 tracing 與遙測那兩行的規矩，
+ * **CLI 不做核准，這一行讓人不必讀文件就知道。** 旗標不是補這個缺口的辦法——旗標讓人**選**，
+ * 而這裡沒有第二個值得選的行為——**披露才是**：把定下來的事講出來。同 tracing 與遙測那兩行的規矩，
  * 這一行不是設定，是狀態。
  *
  * 不講的話，「這個工具被政策拒絕了」與「模型自己決定不叫它」在畫面上分不出來。
@@ -431,14 +429,10 @@ export const APPROVAL_DISCLOSURE =
  *
  * **人自己說的那句不再印一次。** 基座把這一輪的輸入訊息掛在**第一個真的寫了東西的
  * 節點**的 update 上（實測：三個 `before_agent` 裡只有回傳非空更新的那一個帶著它）。
- * 照原樣印的話，畫面上會出現 `[nexusPlanMode.before_agent] 嗨`——看起來像那個 plugin
- * 在說話，而那句是使用者三秒前自己打的。（那是當時唯一回非空更新的 `before_agent`；
- * 計劃模式搬進日誌之後它沒有 `beforeAgent` 了，但這個形狀歸基座，下一個回非空更新的
- * 節點照樣會帶著它，所以濾照舊。）
+ * 照原樣印的話，那句會掛在某個 plugin 的節點名底下（`[<plugin>.before_agent] 嗨`）——看起來像那個 plugin
+ * 在說話，而那句是使用者三秒前自己打的。這個形狀歸基座，任何回非空更新的節點都會帶著它。
  *
- * **例外是圖自己插進來的 human 訊息，而那條路現在真的有了。** 這段註解過去寫著「哪天
- * 真的有東西從圖裡插一則 human message 進來，它也會跟著不見；今天沒有那條路」——
- * [#147](https://github.com/DemianLi/nexus-agent/issues/147) 開了那條路：重複呼叫的
+ * **例外是圖自己插進來的 human 訊息**：重複呼叫的
  * 提醒就是一則合成的 human 訊息。一律跳過的話，那道護欄唯一的產出在畫面上一個字都不會
  * 出現，操作的人看不出它有沒有動過。所以帶記號的照印，**沒有**記號的才是使用者自己打的。
  *
@@ -464,7 +458,7 @@ interface Printer {
 }
 
 /**
- * REPL 的輸入行與非同步輸出之間的協調點（[#1099](https://github.com/DemianLi/nexus-agent/issues/1099)）。
+ * REPL 的輸入行與非同步輸出之間的協調點。
  *
  * 組裝之後外掛執行期交出的話（例如 MCP 掉線重連）隨時會來，包括使用者正在提示字元後面打字的時候。直接寫標準錯誤，
  * 那一行會被插進去、打到一半的字看起來斷成兩截。`runRepl` 在等輸入時把 `redraw` 設成「清掉這一行、印訊息、把提示字元
@@ -508,15 +502,13 @@ function interruptIdsOf(update: unknown): readonly string[] {
  * 的迴圈對它一個字都印不出來——這一輪就這樣結束，人看到的是模型講到一半忽然沒了，
  * 而工具其實沒跑。停在核准點與正常收工在畫面上長得一模一樣，是最壞的那種相同。
  *
- * 這一版**只負責說**，不負責問。收決定、`Command({ resume })` 送回去的那個介面在 web
- * （[#79](https://github.com/DemianLi/nexus-agent/pull/79)），不在這裡。
+ * 這裡**只負責說**，不負責問。收決定、`Command({ resume })` 送回去的那個介面在 web，不在這裡。
  *
- * **[#113](https://github.com/DemianLi/nexus-agent/issues/113) 之後，核准閘門不會再走到
- * 這裡**——`runCli` 傳 {@link HEADLESS_APPROVALS}，需要核准的工具在閘門那一層就被拒絕，
+ * **核准閘門不會走到這裡**——`runCli` 傳 {@link HEADLESS_APPROVALS}，需要核准的工具在閘門那一層就被拒絕，
  * 根本不發中斷。那**不是**刪掉這一段的理由：閘門不是唯一會 `interrupt()` 的東西——
  * **閘門自己就是一個 middleware 裡的 `interrupt()`**，所以同一條路徑對任何一個 plugin
  * 掛上來的 middleware 都是開著的。真的有人走上來的時候，這一段是「這一輪停了」與
- * 「這一輪好好收工了」之間唯一的差別。刪掉它等於把當初那個缺陷重新打開，只是換一個來源。
+ * 「這一輪好好收工了」之間唯一的差別。
  *
  * @param update - `__interrupt__` 那一筆的內容。
  * @param printer - 輸出去處。
@@ -546,10 +538,10 @@ function printInterrupt(update: unknown, printer: Printer): void {
  * @param input - 使用者說的那句話，或**排程器排的一輪續行**。
  * @param printer - 輸出去處。
  * @param sessionLog - 這條 REPL 的事件日誌。
- * @param titleLimits - 退回標題的兩個上限（[#647](https://github.com/DemianLi/nexus-agent/issues/647)），由 `main`
+ * @param titleLimits - 退回標題的兩個上限，由 `main`
  *   在起動期從清單解出來。**省略即 schema 的預設**，理由同 `ThreadPump` 的 `toolText`：測試呼叫點量的不是它。
- * @param loop - 這個入口的 `--agent-loop`，省略即 `langgraph`。`native` 時人打的字太大就在寫 `turn/start` 之前拋錯
- *   （[#2415](https://github.com/DemianLi/nexus-agent/issues/2415)），日誌不動。
+ * @param loop - 這個入口的 `--agent-loop`，省略即 `langgraph`。`native` 時人打的字太大就在寫 `turn/start` 之前拋錯，
+ *   日誌不動。
  */
 export async function runTurn(
   agent: NexusAgent,
@@ -581,8 +573,8 @@ export async function runTurn(
         };
   sessionLog.append('turn/start', turnStart);
   try {
-    // 退回標題（#647），同 web 的 pump：人打的字那一種才寫，還沒有標題才寫，寫不進去只講一聲、這一輪照跑。CLI 的日誌
-    // 今天沒有讀標題的人（serve 的列表讀不到 run 目錄），每一種組裝都寫。
+    // 退回標題，同 web 的 pump：人打的字那一種才寫，還沒有標題才寫，寫不進去只講一聲、這一輪照跑。CLI 的日誌
+    // 沒有讀標題的人（serve 的列表讀不到 run 目錄），每一種組裝都寫。
     if (typeof input === 'string') {
       try {
         ensureFallbackTitle(sessionLog, titleLimits);
@@ -591,11 +583,11 @@ export async function runTurn(
       }
     }
     for await (const [mode, payload] of await agent.stream(
-      // 人打的字是素的字串；續行輪次的頭帶 `goal` 來源（#662），重複提醒才知道它不是人講話。
+      // 人打的字是素的字串；續行輪次的頭帶 `goal` 來源，重複提醒才知道它不是人講話。
       toAgentInvocation(typeof input === 'string' ? text : humanMessageForTurnStart(turnStart)),
       {
         streamMode: ['updates', 'values'],
-        // 存檔點只在這一輪結束時存一份（#1106），理由見 `pruned-memory-saver.ts`。
+        // 存檔點只在這一輪結束時存一份，理由見 `pruned-memory-saver.ts`。
         durability: RUN_DURABILITY,
         configurable: { thread_id: THREAD_ID },
       },
@@ -624,7 +616,7 @@ export async function runTurn(
     sessionLog.append('turn/failed', turnFailureOf(error));
     throw error;
   }
-  // 撞到輸出上限的那一輪帶原因收尾（#433），判準讀的是這一輪記下的回覆，見 `@nexus/core` 的 `max-tokens.ts`。
+  // 撞到輸出上限的那一輪帶原因收尾，判準讀的是這一輪記下的回覆，見 `@nexus/core` 的 `max-tokens.ts`。
   sessionLog.append(
     'turn/end',
     turnReachedMaxTokens(sessionLog.events) ? { reason: MAX_TOKENS_TURN_END } : {},
@@ -725,8 +717,6 @@ function formatCommandHelp(registered: readonly CommandDescriptor[]): readonly s
  * REPL 在執行器之前攔 `/exit` 與 `/help`，所以 plugin 註冊了同名命令時，那份註冊
  * **永遠不會被叫到**——而且沒有任何徵兆。
  *
- * 這順帶補掉一個本來就在的洞：在 `/help` 之前，註冊 `exit` 就已經是靜默被遮蔽了。
- *
  * @param commands - 要檢查的註冊表。
  * @throws 註冊表裡有 `exit` 或 `help`。
  */
@@ -747,7 +737,7 @@ function assertNoReplNameCollision(commands: Pick<CommandRegistrationPoint, 'fin
  * 驗證正是要一句接一句試。組裝期的錯誤不在這裡：那些在 REPL 開起來之前就拋了。
  *
  * **`/exit` 與 `/help` 刻意留在這裡，不註冊成命令**（見 {@link REPL_OWNED_COMMANDS}）。
- * `commands.list()` 因此看不到它們，所以 `/help` 自己把這兩行補進清單——那份備忘到期了。
+ * `commands.list()` 因此看不到它們，所以 `/help` 自己把這兩行補進清單。
  *
  * @param agent - 組裝好的 agent。
  * @param io - readline 收發的兩端。
@@ -846,7 +836,7 @@ export async function runRepl(
         // 撞到迴圈上限也落在這裡：印一行、等下一句，**不退出**——所以 `exitCodeFor` 的
         // 退出碼 2 只在一次性路徑上存在。
         printer.error(errorMessage(error));
-        // **跑壞的那一輪要收回續行授權**（#660）。`driveGoalRounds`
+        // **跑壞的那一輪要收回續行授權**。`driveGoalRounds`
         // 在輪次拋錯時不會再問一次排程器，不在這裡問的話，人再講一句話、那一輪正常收工，續行就接回來了。
         // 結果丟掉：這一問只為了收回；日誌最後一輪不是跑壞的就什麼都不做。
         if (driver !== undefined) {
@@ -923,7 +913,7 @@ export async function runCli(options: RunCliOptions): Promise<void> {
     return;
   }
 
-  // **只印出貨那一層**（#740）：不讀 home 覆寫檔、不解析 home 路徑，所以覆寫檔壞了它照樣印得出來。
+  // **只印出貨那一層**：不讀 home 覆寫檔、不解析 home 路徑，所以覆寫檔壞了它照樣印得出來。
   if (invocation.dumpDefaultConfig) {
     printer.log(renderShippedConfigDump().trimEnd());
     return;
@@ -942,8 +932,8 @@ export async function runCli(options: RunCliOptions): Promise<void> {
     return;
   }
 
-  // **真模型路徑的啟動環境：兩層 `.env`**（#730）。排在一切之前，壞的 `.env`（設了只有啟動環境能設的名字）
-  // 與舊位置搬家訊息在什麼都還沒起來的時候就講。沒帶 `--live` 不讀任何 `.env`，同以前。
+  // **真模型路徑的啟動環境：兩層 `.env`**。排在一切之前，壞的 `.env`（設了只有啟動環境能設的名字）
+  // 與舊位置搬家訊息在什麼都還沒起來的時候就講。沒帶 `--live` 不讀任何 `.env`。
   const liveLaunch = invocation.live
     ? loadLiveLaunchEnv({
         store: false,
@@ -952,16 +942,16 @@ export async function runCli(options: RunCliOptions): Promise<void> {
       })
     : undefined;
 
-  // **對外代理：啟動流程的第一件事**（#746），排在載完環境之後、第一顆外掛載入之前。假模型路徑沒有 `.env`，
+  // **對外代理：啟動流程的第一件事**，排在載完環境之後、第一顆外掛載入之前。假模型路徑沒有 `.env`，
   // 用只有行程環境的那一層。收尾一定還原，不然同一個行程裡後面的呼叫會繼承這一次的派送器與環境。
   const disposeProxy = await installLaunchProxy(
     liveLaunch?.launchEnv ?? processLaunchEnv(),
     (message) => printer.error(message),
   );
-  // **Cordis 根由這裡持有**（#1401）：`runLaunched` 載完清單才建它，但起不來、跑壞了、
+  // **Cordis 根由這裡持有**：`runLaunched` 載完清單才建它，但起不來、跑壞了、
   // 跑完了都在這裡卸載。跑壞了的那一條先保住原本的錯誤，同下面 `runLaunched` 收尾的規則。
-  // 預設答題管道由入口給（#1458 Q1 (c)）：這個入口沒有人在，與下面組裝時傳的 `HEADLESS_APPROVALS` 是同一個決定。
-  // 「有沒有圍堵」也由入口給（#1491 Q4 (a)、#1774）：照 `resolveWorkspaceRoot` 算，跟組裝點與 `--resume` 的同工作區檢查（下面 `assertSameWorkspaceRoot`）
+  // 預設答題管道由入口給：這個入口沒有人在，與下面組裝時傳的 `HEADLESS_APPROVALS` 是同一個決定。
+  // 「有沒有圍堵」也由入口給：照 `resolveWorkspaceRoot` 算，跟組裝點與 `--resume` 的同工作區檢查（下面 `assertSameWorkspaceRoot`）
   // 是同一支函式、同一個 cwd（`options.cwd ?? process.cwd()`）。沒有 `--workspace` 就不給：`permission-presets` 據此不註冊 `/permission`。
   // 可寫根不在這裡：逐條 thread，CLI 的這條 thread 在組裝前取（下面 `workspaceRootOf`）。
   const contained =
@@ -993,12 +983,12 @@ async function runLaunched(
 ): Promise<void> {
   // REPL 的輸入行與非同步輸出的協調點（見 {@link ReplLine}）：外掛執行期的警告與 REPL 都在這一次呼叫裡。
   const replLine: ReplLine = {};
-  // **清單只有一個來源：出貨的 `cordis.yml` 加上使用者那兩層**（#454、#455）。**它排在日誌
-  // 之前，那是承重的**（#612）：落盤掛不掛由清單上 `session-persistence` 那一列講，而下面讀續接、
+  // **清單只有一個來源：出貨的 `cordis.yml` 加上使用者那兩層**。**它排在日誌
+  // 之前，那是承重的**：落盤掛不掛由清單上 `session-persistence` 那一列講，而下面讀續接、
   // 解析日誌根都要先知道答案——關掉的時候一件都不該做。清單在這裡載也讓設定寫壞的那一類錯
   // 早於續接拿租約，拋了沒有東西要放。
   //
-  // **清單的第二層是變更紀錄，不是 `cordis.patch.yml`**（#1412）：讀之前先確保紀錄在、必要時把舊的 patch 檔遷進去，
+  // **清單的第二層是變更紀錄，不是 `cordis.patch.yml`**：讀之前先確保紀錄在、必要時把舊的 patch 檔遷進去，
   // 與 serve 同一個函式（`plugin-config.ts` 的 `prepareJournal`），兩個入口誰先起都只遷一次。
   //
   // **CLI 不建空紀錄檔**（`createWhenAbsent: false`）：落盤關掉、預設根被拒絕的那幾次承諾 home 連目錄都不建；
@@ -1010,7 +1000,7 @@ async function runLaunched(
   });
   const preparedLine = describePrepareJournal(prepared);
   if (preparedLine !== undefined) printer.error(preparedLine);
-  // **函式插件的工具從 Cordis 樹來**（#1416）：`root.tree` 在這一刻才建根，讀清單與推給樹是同一段臨界區。
+  // **函式插件的工具從 Cordis 樹來**：`root.tree` 在這一刻才建根，讀清單與推給樹是同一段臨界區。
   const loaded = await loadDefaultPlugins(
     {
       env: options.env ?? process.env,
@@ -1018,7 +1008,7 @@ async function runLaunched(
     },
     { tree: root.tree },
   );
-  // **掉了哪幾列在這裡判第一次**（#751）：模組載不進來、設定驗不過的列已經標成沒掛；必掛的掉了就在這裡起不來，
+  // **掉了哪幾列在這裡判第一次**：模組載不進來、設定驗不過的列已經標成沒掛；必掛的掉了就在這裡起不來，
   // 早於下面任何一個 `startupSetting`，也早於建模型（`--live` 時 `live-model` 那一列掉了不退回預設值）。
   // 可少掛的掉了先不印，等組裝那一次（下面 `createCliAgent`）補完再合成一段。
   auditStartupEntries(loaded, { live: invocation.live });
@@ -1031,19 +1021,19 @@ async function runLaunched(
   );
   // **起動期解一次**。值不合法跟清單上其他列的毛病落在同一個時刻——跑起來之前。
   const persistenceWindow = startupSetting(plugins, sessionPersistencePlugin);
-  // 真實供應商的連線值（#545）。
+  // 真實供應商的連線值。
   const liveModel = startupSetting(plugins, liveModelPlugin);
-  // 這一把 key 來自哪一層（#1540）：CLI 不讀受管檔，那一行會寫明；只有名字與來源、不含值。名字是 `live-model` 那一列的 `apiKeyEnv`（#1604），
-  // 所以讀完設定才印：仍在任何模型建構與請求之前，輸出裡出現的順序比以前往後挪。
-  // 舊位置搬家檢查也在這裡、用同一個名字（#1604）：設定要的那把找不到、而舊位置的 `.env` 還在才失敗。
+  // 這一把 key 來自哪一層：CLI 不讀受管檔，那一行會寫明；只有名字與來源、不含值。名字是 `live-model` 那一列的 `apiKeyEnv`，
+  // 所以讀完設定才印：仍在任何模型建構與請求之前。
+  // 舊位置搬家檢查也在這裡、用同一個名字：設定要的那把找不到、而舊位置的 `.env` 還在才失敗。
   liveLaunch?.assertKeyLocated(liveModel.apiKeyEnv);
   const keySource = liveLaunch?.keySourceOf(liveModel.apiKeyEnv);
   if (keySource !== undefined) printer.error(keySource);
-  // 退回標題的兩個上限（#647）。`startupSetting` 照 schema 驗過，寫壞的話在跑起來之前就拋。
+  // 退回標題的兩個上限。`startupSetting` 照 schema 驗過，寫壞的話在跑起來之前就拋。
   const threadTitle = startupSetting(plugins, threadTitlePlugin);
-  // LLM 標題那一列（#650），同上：沒帶 `--live` 也解，寫壞的設定不因為這一次用不到就放過。
+  // LLM 標題那一列，同上：沒帶 `--live` 也解，寫壞的設定不因為這一次用不到就放過。
   const threadTitleLlm = startupSetting(plugins, threadTitleLlmPlugin);
-  // 目標續行的操作者上限（#1623）：`--max-goal-rounds` 贏過 `goal-round-cap` 那一列，那一列贏過「不設」。續行沒開時不起作用：
+  // 目標續行的操作者上限：`--max-goal-rounds` 贏過 `goal-round-cap` 那一列，那一列贏過「不設」。續行沒開時不起作用：
   // 旗標沒配 `--goal-driver` 已經在解析時報錯，那一列則安靜地不用（出廠就有值，CLI 預設不開續行，見 `settings/goal-round-cap.ts`）。
   // 掛沒掛先問，理由同 serve：`startupSetting` 對關掉的列回 schema 預設。
   const goalRoundCap: GoalRoundCap | undefined =
@@ -1062,12 +1052,12 @@ async function runLaunched(
   // 後端講話（例如這個平台拿不到寫租約）走 `Printer`，前綴同協調器那條 `[會話日誌]`。
   const sessionLogWarn = (message: string): void => printer.error(`[會話日誌] ${message}`);
   // **一次呼叫只有一個寫入目的地**：續接就寫回那個 run 目錄；否則在日誌根底下開一個新的
-  // （#444：沒給 `--session-log` 就是 harness home 底下的 `sessions`）。**根在建 agent 之前
+  // （沒給 `--session-log` 就是 harness home 底下的 `sessions`）。**根在建 agent 之前
   // 解析**：一個指錯地方的根該在什麼都還沒起來的時候就講，而不是等到第一筆事件寫不進去。
   // 續接那條不解析根——那時根本不寫那裡，拿它擋人（例如 `--workspace ~`）是誤擋。落盤關掉
-  // （#612）就一個 store 都不建，根也不解析：只在記憶體裡的一次啟動被那道檢查擋下同樣是誤擋。
+  // 就一個 store 都不建，根也不解析：只在記憶體裡的一次啟動被那道檢查擋下同樣是誤擋。
   // 兩個工廠都是惰性的：第一次寫入之前不碰磁碟。
-  // 會話日誌額度（#2115）：同 serve，讀 `thread-capacity` 的 `sessionLogBudgetMiB`；那一列其餘的格是 serve 的，CLI 不用。
+  // 會話日誌額度：同 serve，讀 `thread-capacity` 的 `sessionLogBudgetMiB`；那一列其餘的格是 serve 的，CLI 不用。
   const logBudget = sessionLogBudgetFromSetting(
     startupSetting(plugins, threadCapacityPlugin).sessionLogBudgetMiB,
   );
@@ -1084,15 +1074,15 @@ async function runLaunched(
           logBudget,
         })
       : openJsonlSessionStore({ directory: resumeDir, warn: sessionLogWarn, logBudget });
-  // 落盤確認（#1606）讀回比對用的 store：樹上 `session-durability` 那一列在讀清單時依清單掛上，做法在被呼叫當下才讀它。
+  // 落盤確認讀回比對用的 store：樹上 `session-durability` 那一列在讀清單時依清單掛上，做法在被呼叫當下才讀它。
   if (sessionStore !== undefined) root.tree.bindDurableStore(sessionStore);
-  // 過大工具結果的暫存（#734）：根與保留天數從清單解一次；**啟動時清一次**超過保留期的檔（別人改得動的根
-  // 不清）。清理失敗只講一聲，不擋啟動。**清掃在背景跑**（#1553 N0952）：
+  // 過大工具結果的暫存：根與保留天數從清單解一次；**啟動時清一次**超過保留期的檔（別人改得動的根
+  // 不清）。清理失敗只講一聲，不擋啟動。**清掃在背景跑**：
   // 歸根所有，這一輪不等它；`runCli` 卸載根（跑完或跑壞）時等它收斂。
   const stashConfig = startupSetting(plugins, toolResultStashPlugin);
   const stashRoot = resolveToolResultStashRoot(stashConfig, options.env ?? process.env);
   const stashWarn = (message: string): void => printer.error(message);
-  // 外溢層的預算（#719）：省略就是不掛。
+  // 外溢層的預算：省略就是不掛。
   const spillPolicy = startupSetting(plugins, spillPolicyPlugin);
   launchToolResultStashSweep(
     cordisShutdownOwner(await root.tree.context()),
@@ -1104,9 +1094,9 @@ async function runLaunched(
   const resumed =
     resumeDir === undefined || sessionStore === undefined
       ? undefined
-      : // 當掉那一輪的收尾在這裡寫回檔上（#721），下面吃 `resumed.events` 的各處拿到的已含補結。
+      : // 當掉那一輪的收尾在這裡寫回檔上，下面吃 `resumed.events` 的各處拿到的已含補結。
         await resumeClosingInterruptedTurn(sessionStore, THREAD_ID).catch((error: unknown) => {
-          // 這一版讀不懂的日誌：原始檔在哪裡印給本機使用者（#1559 N0646）。錯誤訊息本身不帶路徑，
+          // 這一版讀不懂的日誌：原始檔在哪裡印給本機使用者。錯誤訊息本身不帶路徑，
           // CLI 的終端機就是使用者自己的，所以在這裡補上。
           if (error instanceof SessionFormatUnsupportedError && error.location !== undefined) {
             printer.error(`原始日誌：${error.location.path}`);
@@ -1139,11 +1129,11 @@ async function runLaunched(
     // 它在 try 裡面，所以拋了也會放掉續接那把租約。
     const resumeCwd = options.cwd ?? process.cwd();
     if (resumed !== undefined) assertSameCwd('--resume', THREAD_ID, resumed.header, resumeCwd);
-    // **再認它跑在哪個工作區底下**（#504）。排在目錄那道後面、沙箱那道前面，理由同上一段：
+    // **再認它跑在哪個工作區底下**。排在目錄那道後面、沙箱那道前面，理由同上一段：
     // 目錄不對的話這一格也不該拿來判。**這裡自己算一次根**，因為 `createCliAgent` 還沒跑
     // ——而一道要在「什麼都還沒起來之前」響的檢查等不到它。算的是同一個 `resolveWorkspaceRoot`
     // 與同一個 cwd，所以跟組裝拿到的是同一個值，不是第二份 `resolve(cwd, ...)`。
-    // **這條 thread 的可寫根在這裡取一次**（#1774）：同一個值交給守衛與組裝點。
+    // **這條 thread 的可寫根在這裡取一次**：同一個值交給守衛與組裝點。
     const threadWorkspaceRoot = launchWorkspaceRootOf(invocation.workspace, resumeCwd)(THREAD_ID);
     if (resumed !== undefined) {
       assertSameWorkspaceRoot('--resume', THREAD_ID, resumed.header, threadWorkspaceRoot);
@@ -1156,9 +1146,9 @@ async function runLaunched(
       );
     }
     // 重名、`requires` 缺件、`apply` 拋錯與 fold 的前置條件都在這一步發生——全在跑起來之前。**掉了哪幾列在這裡判
-    // 第二次**（#751）：清單上可少掛的列自己的失敗只讓它掉；必掛的、組裝點自己加的外掛掉了，換成跟第一次同一種
-    // `StartupError`，兩次掉的一起列；fold 的前置條件照舊原樣拋。
-    // **組 agent 經 Cordis 樹上的相容層**（#1401）：根在這一刻才建，前面每一個錯誤的時刻與字都不變。
+    // 第二次**：清單上可少掛的列自己的失敗只讓它掉；必掛的、組裝點自己加的外掛掉了，換成跟第一次同一種
+    // `StartupError`，兩次掉的一起列；fold 的前置條件原樣拋。
+    // **組 agent 經 Cordis 樹上的相容層**：根在這一刻才建。
     const assembly = await root.boot('cli', {
       plugins,
       ...(options.cwd !== undefined && { cwd: options.cwd }),
@@ -1169,7 +1159,7 @@ async function runLaunched(
           ...effective,
           ...(threadWorkspaceRoot !== undefined && { workspaceRoot: threadWorkspaceRoot }),
           liveModel,
-          // 沒帶 `--live` 也給一份（#1989）：MCP 設定裡的憑證引用跟模型 key 同一條規則，這個入口不讀受管檔；沒有 `.env` 那兩層。
+          // 沒帶 `--live` 也給一份：MCP 設定裡的憑證引用跟模型 key 同一條規則，這個入口不讀受管檔；沒有 `.env` 那兩層。
           credentials:
             liveLaunch?.credentials ??
             createCredentialService({
@@ -1194,13 +1184,13 @@ async function runLaunched(
         },
         {
           session: {
-            // 影子比對（#2355）不是 `match` 的那幾次印在標準錯誤，前綴是唯一分得出誰在講話的東西——同 `printInterrupt` 的 `[核准]`；沒開 `shadow` 時組裝點不叫它。
+            // 影子比對不是 `match` 的那幾次印在標準錯誤，前綴是唯一分得出誰在講話的東西——同 `printInterrupt` 的 `[核准]`；沒開 `shadow` 時組裝點不叫它。
             historyShadow: createHistoryShadowTally((outcome) =>
               printer.error(`[歷史比對] ${outcome.kind}：${outcome.detail ?? ''}`),
             ),
             // **這個入口沒有人在。** 收核准決定的介面在 web（`serve-run.ts` 那條刻意不傳這個），
             // 這裡按不下去，所以停在核准點只有一個結局：整輪作廢。關掉之後被擋的那個工具
-            // 拿到一則模型讀得懂的拒絕，其餘照跑完（[#113](https://github.com/DemianLi/nexus-agent/issues/113)）。
+            // 拿到一則模型讀得懂的拒絕，其餘照跑完。
             approvals: HEADLESS_APPROVALS,
             rootSeed: resumed?.events,
           },
@@ -1211,7 +1201,7 @@ async function runLaunched(
           ? startupErrorFrom(loaded, error, { live: invocation.live })
           : error;
       });
-    // 兩次合起來印一段到標準錯誤，只印這一次（卡上第 5 項）。
+    // 兩次合起來印一段到標準錯誤，只印這一次。
     for (const line of startupWarning(
       loaded,
       assemblyDropsOf(loaded, built.dropped),
@@ -1219,7 +1209,7 @@ async function runLaunched(
     )) {
       printer.error(line);
     }
-    // 續接時日誌記的檔案政策比權限表裡每一組都寬，接上日誌時會被收回預設組（#1621）：標準錯誤留一行。
+    // 續接時日誌記的檔案政策比權限表裡每一組都寬，接上日誌時會被收回預設組：標準錯誤留一行。
     if (built.permissionNarrowed !== undefined) {
       printer.error(`[權限] ${describePermissionNarrowing(built.permissionNarrowed)}`);
     }
@@ -1227,17 +1217,17 @@ async function runLaunched(
       if (replLine.redraw === undefined) print();
       else replLine.redraw(print);
     };
-    // 冷復活的背景子代理叫醒時，委派快照比權限表裡每一組都寬就收回預設組（#1739）：叫醒發生在組裝之後，所以是訂閱；每個子代理一個行程只印一行。
+    // 冷復活的背景子代理叫醒時，委派快照比權限表裡每一組都寬就收回預設組：叫醒發生在組裝之後，所以是訂閱；每個子代理一個行程只印一行。
     built.onDelegationNarrowed((event) => {
       printAbovePrompt(() => printer.error(`[權限] ${describeDelegationNarrowing(event)}`));
     });
-    // 組裝之後外掛執行期交出的話（例如 MCP 掉線重連的進度，#1099）接著印到標準錯誤。
+    // 組裝之後外掛執行期交出的話（例如 MCP 掉線重連的進度）接著印到標準錯誤。
     built.onWarning((warning) => {
       for (const text of describeWarnings(loaded, [warning])) {
         printAbovePrompt(() => printer.error(`[外掛] ${text}`));
       }
     });
-    // **對話從日誌推回模型**（#306），在第一輪之前。放在 try 裡：灌不進去要放掉續接那把租約。
+    // **對話從日誌推回模型**，在第一輪之前。放在 try 裡：灌不進去要放掉續接那把租約。
     restored =
       resumed === undefined
         ? undefined
@@ -1255,10 +1245,10 @@ async function runLaunched(
   // 什麼，所以順序在功能上沒有差別；排在最後是為了讓讀的人看到的因果跟實際一致——
   // 先被檢查、被參與者看過，才寫下去。
   //
-  // 落盤關掉（#612）就不接：一個 store 都沒建，日誌只在註冊表的記憶體裡。
+  // 落盤關掉就不接：一個 store 都沒建，日誌只在註冊表的記憶體裡。
   //
-  // **新建的 header 帶建置版本、插件清單與設定雜湊**（#1025）。清單是上面 `loadDefaultPlugins` 疊好的那一份，
-  // 跟 `--dump-config` 印的同源，不再疊一次；落盤關掉就不算（連設定雜湊的鍵檔都不建）。
+  // **新建的 header 帶建置版本、插件清單與設定雜湊**。清單是上面 `loadDefaultPlugins` 疊好的那一份，
+  // 跟 `--dump-config` 印的同源，不另疊一次；落盤關掉就不算（連設定雜湊的鍵檔都不建）。
   const buildMetadata =
     sessionStore === undefined
       ? undefined
@@ -1275,11 +1265,11 @@ async function runLaunched(
       : attachSessionPersistence(sessions, sessionStore, {
           cwd: options.cwd ?? process.cwd(),
           ...(buildMetadata !== undefined && { buildMetadata }),
-          // 模型型錄 id 只進 root（#1025）；假模型不是型錄裡的一筆，不寫。
+          // 模型型錄 id 只進 root；假模型不是型錄裡的一筆，不寫。
           ...(invocation.live && { rootModelEntryId: liveModel.modelId }),
           // 批次窗口：上面從清單解出來的那一份。
           windowMs: persistenceWindow.windowMs,
-          // **錨（#504）取的是組裝真的用的那一個**，不是在這裡再算一次：`createCliAgent`
+          // **錨取的是組裝真的用的那一個**，不是在這裡再算一次：`createCliAgent`
           // 回著它正是為了這個。沒給 `--workspace` 就不寫那一格。
           ...(workspaceRoot !== undefined && { workspaceRoot }),
           // 續接：root 那一份往原檔續寫，只寫還沒存的後綴（第一筆就是 `session/end-seed`）。
@@ -1294,7 +1284,7 @@ async function runLaunched(
           // 誰在講話的東西。
           warn: sessionLogWarn,
         });
-  // **LLM 標題（#650）接在落盤之後**，所以它寫的兩顆照常落地。它自己不在任何一輪裡，失敗只講一聲。收尾時先拆它
+  // **LLM 標題接在落盤之後**，所以它寫的兩顆照常落地。它自己不在任何一輪裡，失敗只講一聲。收尾時先拆它
   // 再收落盤：拆掉會中止還在跑的那一次（一次性路徑上行程多半比標題先結束），之後回來的寫不進去。
   const detachTitle = built.attachTitle?.(sessionLog, (message) => {
     printer.error(`[標題] ${message}`);
@@ -1307,7 +1297,7 @@ async function runLaunched(
   // 所以分兩條：跑壞了就先保住原本的錯誤（與 `agent-factory.ts` 同一條規則），跑成功了
   // 清理失敗就要讓人知道——沒收乾淨代表可能有子行程還活著。
   try {
-    // **印的是這一次真的用的那一個**（#545），不是預設值——部署在 patch 裡換了模型的話，印預設
+    // **印的是這一次真的用的那一個**，不是預設值——部署在 patch 裡換了模型的話，印預設
     // 就是一句謊話。
     printer.log(`模型：${invocation.live ? liveModel.modelId : '假模型（ScriptedChatModel）'}`);
     printer.log(
@@ -1335,13 +1325,13 @@ async function runLaunched(
     // 本機磁碟上。三個分開講，因為三個各自開關——而且日誌裡有使用者打的每一句話，
     // 「有沒有在寫、寫去哪」不該要讀文件才知道。
     printer.log(
-      // **關掉的那一支也要講**（#612）：#444 之後「只在記憶體裡」只剩設定關掉這一條路，而它跟
-      // 「正在寫」在畫面上本來一模一樣。講出是哪一列關的，想恢復的人才知道去改哪裡。
+      // **關掉的那一支也要講**：「只在記憶體裡」只有設定關掉這一條路，而它跟
+      // 「正在寫」在畫面上一模一樣。講出是哪一列關的，想恢復的人才知道去改哪裡。
       sessionStore === undefined
         ? SESSION_LOG_OFF_DISCLOSURE
         : restored === undefined
           ? `會話日誌：${sessionStore.directory}`
-          : // **照實講回來的是什麼**（#251 的最後一段）：對話回不回得來看推的結果（#306），
+          : // **照實講回來的是什麼**：對話回不回得來看推的結果，
             // 推不出來時講原因。回不來的也講——不講的話，一個讀暫存路徑讀到 ENOENT 的模型看起來像壞了。
             `會話日誌：${sessionStore.directory}（續接：沙箱模式、計劃模式與目標照日誌回來；` +
             `${formatConversationRestore(restored, built.historySource)}；` +
@@ -1420,7 +1410,7 @@ export const RECURSION_LIMIT_EXIT_CODE = 2;
 /**
  * 一個跑壞的呼叫該用哪個退出碼。
  *
- * **撞到迴圈上限是 {@link RECURSION_LIMIT_EXIT_CODE}，其餘一律 1**（[#362](https://github.com/DemianLi/nexus-agent/issues/362)）。
+ * **撞到迴圈上限是 {@link RECURSION_LIMIT_EXIT_CODE}，其餘一律 1**。
  * 分開的理由在呼叫端：Proteus 的 adapter 要把「這個 phase 被護欄切掉」與「容器自己死掉」
  * 當成兩種終態，而 stderr 裡只剩一行散文。上限用盡是一等的終態，不是錯誤。
  *

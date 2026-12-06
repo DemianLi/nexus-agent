@@ -1,6 +1,5 @@
 /**
- * 模型型錄：每顆模型的窗口、輸出上限、收哪些種類的輸入、推理等級，以及怎麼關推理
- * （[#729](https://github.com/DemianLi/nexus-agent/issues/729)）。
+ * 模型型錄：每顆模型的窗口、輸出上限、收哪些種類的輸入、推理等級，以及怎麼關推理。
  *
  * **型錄的來源是設定，不去問端點有哪些模型**；每一筆帶 `id`、`contextWindow`、`maxTokens`（設了就是這顆每次請求的預設輸出上限）、
  * `input`、`reasoningEfforts` 與 `compat`；`models` 整份取代型錄，不是逐筆合併。
@@ -8,26 +7,26 @@
  *
  * ## 欄位的設計
  *
- * - **有一格 `tokenizer`（#1102）。** 我們的估算以 o200k 為底，而出廠預設模型把數字逐位切詞，數字為主的內容
+ * - **有一格 `tokenizer`。** 我們的估算以 o200k 為底，而出廠預設模型把數字逐位切詞，數字為主的內容
  *   會少估到一半，所以記在條目上、跟 id 同一筆（理由同下面的 `compat`：換模型時要一起換）。
- * - **有一格 `imageBudget`（#1270）。** 端點的收圖上限是**每顆模型各自的**（`meta/llama-3.2-90b-vision-instruct` 每次請求最多一張），
+ * - **有一格 `imageBudget`。** 端點的收圖上限是**每顆模型各自的**（`meta/llama-3.2-90b-vision-instruct` 每次請求最多一張），
  *   所以跟 id 同一筆、換模型時一起換。
- * - **`compat` 收 `chatTemplateKwargs` 與 `supportsFinishReason`（#1538）。** 只有一個要送 chat template 參數的需求。值裡只認
- *   `{ $var: 'thinking.enabled' }` 這一個佔位符，因為今天沒有任何等級的線上寫法會被送出去：每會話可選的只有 `off` 與 `default`（#723，
+ * - **`compat` 收 `chatTemplateKwargs` 與 `supportsFinishReason`。** 只有一個要送 chat template 參數的需求。值裡只認
+ *   `{ $var: 'thinking.enabled' }` 這一個佔位符，因為今天沒有任何等級的線上寫法會被送出去：每會話可選的只有 `off` 與 `default`（見
  *   `model-selection-host.ts`），`default` 是「不加任何設定」，沒有東西要解 `thinking.effort`、`thinking.budget`。
  * - **`reasoningEfforts` 的值今天沒有消費者，只讀鍵。** 鍵是給人選的等級名字，`off` 是「不推理」；{@link thinkingOffBody}
  *   只看 `off` 這個鍵在不在，不讀值，其餘等級的值也不會被送出去。
- * - **`reasoningEfforts` 的驗證（#1561）。** 空 dict（含 YAML 寫了 `reasoningEfforts:` 卻沒給值的 `null`，兩者併成一則）、`off` 以外的等級沒有線上的寫法、
+ * - **`reasoningEfforts` 的驗證。** 空 dict（含 YAML 寫了 `reasoningEfforts:` 卻沒給值的 `null`，兩者併成一則）、`off` 以外的等級沒有線上的寫法、
  *   值是空字串，三種都在載入時拒收，訊息指名是哪一顆模型的哪一級。這裡是 zod 的 `superRefine`，
  *   收集**所有**問題一次報完（一筆裡好幾個等級寫壞時不必改一個、重跑一次）。
  *   `off` 以外沒有線上路徑，「`default` ＝ 不送」是最接近的實作，隱含的 `default` 已登記在 `model-selection-host.ts` 開頭「推理強度只認 `off` 與 `default`」。
  *   所以不要求「`off` 以外至少一級」（`{ off: null }` 是有意義的宣告：這顆會推理、可以關掉、預設照模型自己的），
  *   鍵也不限制名字（出廠那一筆的鍵是 `off` 與 `default`）。
  * - **`chat_template_kwargs` 只有「關」那一邊會送。** pi-ai 在非 `off` 的等級底下會把 `thinking.enabled` 解成 `true`
- *   一併送出；我們的主請求今天不帶這一格，只有標題這種要關推理的用途才帶（#650）。所以 `default` 是模型自己的預設，
+ *   一併送出；我們的主請求今天不帶這一格，只有標題這種要關推理的用途才帶。所以 `default` 是模型自己的預設，
  *   **開不開推理各顆不同，不代表會推理**。主請求都不送時，`nvidia/nemotron-3.5-bolt-e4b` 35 則回覆的推理 token 全是 0，
  *   `nvidia/nemotron-3.5-super-vl-120b-a12b` 24 則全部大於 0。明著送 `enable_thinking: true` 跟不送不等價：Bolt 這時才推理，
- *   同一份請求（時間讀數排在問題之後）8 次裡有 6 次不呼叫工具（量測：2026-10-30，NVIDIA 閘道，#2155），所以 `default` 不明送。
+ *   同一份請求（時間讀數排在問題之後）8 次裡有 6 次不呼叫工具（量測：2026-10-30，NVIDIA 閘道），所以 `default` 不明送。
  *
  * @module
  */
@@ -50,7 +49,7 @@ const chatTemplateValue = z.union([
 const modelEntryFields = z.strictObject({
   /** 送給端點的模型 id。 */
   id: z.string().min(1),
-  /** 請求加回應合起來的上限（token）。今天沒有消費者，記量過的下限，給摘要門檻與選模型的卡用。 */
+  /** 請求加回應合起來的上限（token），記量過的下限。 */
   contextWindow: z.number().int().positive(),
   /**
    * 這顆每一次請求送出去的 `max_tokens`。**下限 1 是承重的**：`live-model.ts` 的 `isDerivedContextOverflow`
@@ -63,7 +62,7 @@ const modelEntryFields = z.strictObject({
    */
   input: z.array(z.enum(inputKinds)).optional(),
   /**
-   * 一次請求收得下的圖有多少（[#1270](https://github.com/DemianLi/nexus-agent/issues/1270)）。
+   * 一次請求收得下的圖有多少。
    * 單位是**張數與位元組**（圖片 base64 的總長度），不是 token。**沒寫就是沒宣告＝不檢查**：
    * 超額時最舊的圖被換成佔位字並記一筆 `image/offload`，之後每次請求都沿用。只有量過端點的才宣告，量法與數字寫在條目旁的註解。
    */
@@ -87,7 +86,7 @@ const modelEntryFields = z.strictObject({
     ])
     .optional(),
   /**
-   * 這顆模型的 tokenizer 跟 o200k 不一樣的地方，給 token 估算用（[#1102](https://github.com/DemianLi/nexus-agent/issues/1102)）。
+   * 這顆模型的 tokenizer 跟 o200k 不一樣的地方，給 token 估算用。
    * 今天只有一格：`digits: 'single'` 是這顆把數字逐位切成一個 token 一位（o200k 是最多三位一組）。**沒寫就是照
    * o200k 估**。只有量過的才宣告：`nemotron-3-super-120b-a12b` 量到數字為主的內容（CSV）真實是 o200k 的 1.88 倍，
    * 按位數計之後差 0.0%。
@@ -99,7 +98,7 @@ const modelEntryFields = z.strictObject({
       /** 送成 `chat_template_kwargs` 的參數。 */
       chatTemplateKwargs: z.record(z.string(), chatTemplateValue).optional(),
       /**
-       * 這個端點的串流會不會送 `finish_reason`（#1538）。
+       * 這個端點的串流會不會送 `finish_reason`。
        * **沒寫就是 `true`**：串流在收到結束原因之前結束算斷線、陌生的結束原因算失敗。內網自架端點（vLLM 之類）不送時設 `false`，
        * 兩項檢查都關掉，行為同沒有這一層。
        */
@@ -166,8 +165,6 @@ export const modelCatalogSchema = z.array(modelEntrySchema).superRefine((entries
 /**
  * 依模型 id 查那一筆。
  *
- * @param catalog - 型錄。
- * @param id - 模型 id。
  * @returns 那一筆；型錄沒有就 `undefined`。
  */
 export function findModelEntry(catalog: readonly ModelEntry[], id: string): ModelEntry | undefined {
@@ -177,8 +174,6 @@ export function findModelEntry(catalog: readonly ModelEntry[], id: string): Mode
 /**
  * 依模型 id 取那一筆，型錄沒有就拋。
  *
- * @param catalog - 型錄。
- * @param id - 模型 id。
  * @returns 那一筆。
  */
 export function requireModelEntry(catalog: readonly ModelEntry[], id: string): ModelEntry {
@@ -191,9 +186,8 @@ export function requireModelEntry(catalog: readonly ModelEntry[], id: string): M
 }
 
 /**
- * 型錄裡把數字逐位切詞的模型 id，給 {@link TokenAnchorBook} 的建構子（[#1102](https://github.com/DemianLi/nexus-agent/issues/1102)）。
+ * 型錄裡把數字逐位切詞的模型 id，給 {@link TokenAnchorBook} 的建構子。
  *
- * @param catalog - 型錄。
  * @returns 宣告了 `tokenizer.digits: 'single'` 的那幾顆的 id。
  */
 export function singleDigitModelIds(catalog: readonly ModelEntry[]): string[] {
@@ -206,7 +200,6 @@ export type ImageSupport = 'accepts' | 'rejects' | 'undeclared';
 /**
  * 這一筆收不收圖。**沒宣告 `input` 就回 `'undeclared'`，不當成收圖**。
  *
- * @param entry - 型錄條目。
  * @returns `'accepts'`（宣告了 `image`）、`'rejects'`（宣告了 `input` 但沒有 `image`）、`'undeclared'`（沒宣告）。
  */
 export function acceptsImages(entry: ModelEntry): ImageSupport {
@@ -216,9 +209,8 @@ export function acceptsImages(entry: ModelEntry): ImageSupport {
 
 /**
  * 這一筆**宣告了** `off` 那一級（`reasoningEfforts` 有 `off` 這個鍵）。看宣告，不看值：`off: null` 的意思是「支援，但什麼都不送」。
- * 標題請求紀錄的 `reasoningEffort` 與 {@link thinkingOffBody} 共用這一個判準，記的跟送的出自同一處（[#1573](https://github.com/DemianLi/nexus-agent/issues/1573)）。
+ * 標題請求紀錄的 `reasoningEffort` 與 {@link thinkingOffBody} 共用這一個判準，記的跟送的出自同一處。
  *
- * @param entry - 型錄條目。
  * @returns 宣告了就 `true`；沒宣告、`reasoningEfforts` 是 `false`（不推理）或沒寫，都是 `false`。
  */
 export function declaresOffEffort(entry: ModelEntry): boolean {
@@ -230,7 +222,6 @@ export function declaresOffEffort(entry: ModelEntry): boolean {
  * 要關掉推理時加進請求 body 的東西：`off` 那一級加上 `compat.chatTemplateKwargs`，把 `thinking.enabled` 解成 `false`。
  * 沒宣告 `off` 那一級、不推理的模型、或沒有 chat template 參數，都是空物件（什麼都不加）。
  *
- * @param entry - 型錄條目。
  * @returns 要疊進請求 body 的頂層欄位。
  */
 export function thinkingOffBody(entry: ModelEntry): Record<string, unknown> {

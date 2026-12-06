@@ -1,5 +1,5 @@
 /**
- * 列出這台 serve 以前的 thread——[#302](https://github.com/DemianLi/nexus-agent/issues/302)。
+ * 列出這台 serve 以前的 thread。
  *
  * **不啟動任何 agent**，讀持久化的會話，跳過 `header.cwd` 沒記的，照 `updatedAt` 由新到舊排。
  * `updatedAt = max(header.createdAt, 最後一則人類提示的時間)`，`blank` 是「還沒有任何 `turn/start`」
@@ -7,38 +7,32 @@
  *
  * ## 唯讀，經過 `SessionStore`
  *
- * 列走 `list`、讀本文走 `open(id, 'read')`（[#665](https://github.com/DemianLi/nexus-agent/issues/665)）。**不拿寫租約、不截撕裂的尾巴、不動 header**：別的行程
+ * 列走 `list`、讀本文走 `open(id, 'read')`。**不拿寫租約、不截撕裂的尾巴、不動 header**：別的行程
  * 握著的那一條也要列得出來，而且列一次不能改到任何一個位元組。檔名與 header 的規則只在後端
  * （`jsonl-session-store.ts`），這裡一個都不認。
  *
- * **本文整份讀、整份解析**，讀的是日誌本身：整份解析不比逐行篩慢（#665 量測），標題規則因此只剩一份（{@link threadTitleOf}）。
- * serve 的 `GET /threads` 不每次叫 {@link listStoredThreads}，讀 `thread-index.ts` 的記憶體索引（[#725](https://github.com/DemianLi/nexus-agent/issues/725)），
+ * **本文整份讀、整份解析**，讀的是日誌本身：整份解析不比逐行篩慢，標題規則因此只剩一份（{@link threadTitleOf}）。
+ * serve 的 `GET /threads` 不每次叫 {@link listStoredThreads}，讀 `thread-index.ts` 的記憶體索引，
  * 每一列同樣經 {@link summarizeStoredThread} 算。
  *
- * ## 分段讓出不採用，中止採用（[#983](https://github.com/DemianLi/nexus-agent/issues/983)）
+ * ## 分段讓出不採用，中止採用
  *
  * - **分段讓出不採用。** 我們每一份都先
  *   `await readFile`，事件圈每讀完一份就回得去，本來就沒有「整次列表佔住事件圈」這件事。2026-10-04 實測
  *   （`measure/thread-list-cli.ts`，M3 Pro、Node 25）：1000 份 × 1 MB 一次列表約 2.6 秒，事件圈延遲最大 9–16 ms、
  *   p99 約 2.6 ms；停頓的上限是**單一份**的解析，約 1.7 ms／MB（50、200 份 × 10 MB 最大 17–33 ms，一份 100 MB 的最大
  *   約 170 ms）。分段讓出切不進一份裡面，對這個上限沒有幫助。serve 的列表走
- *   [#725](https://github.com/DemianLi/nexus-agent/issues/725) 的索引之後，只在某一份變了時讀它，上限仍是那一份的解析。
+ *   `thread-index.ts` 的索引，只在某一份變了時讀它，上限仍是那一份的解析。
  * - **中止採用。** 沒有它的話，客戶端放棄的請求照樣把整份掃完：放棄之後 2.6 秒的窗口內伺服器用掉 2.59 秒 CPU
- *   （200 份 × 1 MB：0.52 秒窗口用掉 0.46 秒）。`listStoredThreads` 現在每份之前看一次 `signal`；`GET /threads`
+ *   （200 份 × 1 MB：0.52 秒窗口用掉 0.46 秒）。`listStoredThreads` 每份之前看一次 `signal`；`GET /threads`
  *   把那個請求的 `request.signal` 交下來（`wire-handler.ts` 的 `listThreads(signal)`），同 `searchThreads`。
  *   放棄之後的 CPU 從 2.59 秒降到中位 4 ms（1000 份 × 1 MB；`fetch` 中止與直接砍 socket 各 20 次，沒有一次整份掃完）。
- *   **量到一個連帶的缺陷，也一併修了**：`wire-server.ts` 只留了 `request.signal`、沒留包著它的 Request，中止的轉送
- *   靠的是 Request 內部的弱參照，所以有一部分放棄請求的 handler 永遠收不到中止（量測時看到 `close` 事件到了、
- *   handler 的 signal 沒動）。現在 Request 由 `close` 的回呼抓著、關線才放手。機制是從 undici 的設計推的；
- *   缺陷本身後來用 `measure/abort-delivery.ts`、`subscriber-leak.ts` 在 wire-server 這一層重現了，機制是完整的垃圾回收
- *   收掉了沒人抓著的 Request（強制回收時修前真的下行路由漏 396–400／400，修後 0），並有回歸測試。這一條的列表量測：
- *   修前 8／49 次整份掃完，修後 0／40。
  *
  * ## 列出來的每一列都要切得過去
  *
  * 切換走的是 serve 的續接路徑，所以會在那裡被擋的，這裡就不列（{@link isListedThread}）：
  *
- * - **子代理的不列**（{@link isSubagentSessionHeader}）：subagent 的 id 是 `<thread>/<task>`，不是一條 thread，我們切不進去（#302 拍板的第 3 件）。分叉帶 `parentSession` 但不是子代理，照列（#1579）。
+ * - **子代理的不列**（{@link isSubagentSessionHeader}）：subagent 的 id 是 `<thread>/<task>`，不是一條 thread，我們切不進去。分叉帶 `parentSession` 但不是子代理，照列。
  * - **`header.cwd` 不等於這一次的 `cwd` 就不列**，沒記的也不列。**不是按目錄判**：`projectKey` 是有損的，
  *   兩個目錄可能落在同一格，header 的 `cwd` 才是唯一分得開的東西（`resume-guards.ts` 的 `assertSameCwd`，
  *   續接時一樣比它）。
@@ -50,7 +44,7 @@
  *
  * ## 標題
  *
- * {@link threadTitleOf}：最後一顆 `session/title`（[#647](https://github.com/DemianLi/nexus-agent/issues/647)，latest-wins）；一顆都沒有才照規則推。規則見 `session-title.ts`。
+ * {@link threadTitleOf}：最後一顆 `session/title`（latest-wins）；一顆都沒有才照規則推。規則見 `session-title.ts`。
  *
  * @module
  */
@@ -89,8 +83,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * 這份是子代理的會話嗎（[#1544](https://github.com/DemianLi/nexus-agent/issues/1544)）：core 的 `isSubagentSessionHeader`，
- * 判準與偏離寫在那裡（[#1579](https://github.com/DemianLi/nexus-agent/issues/1579)）。
+ * 這份是子代理的會話嗎：core 的 `isSubagentSessionHeader`，
+ * 判準與偏離寫在那裡。
  *
  * **列表（{@link isListedThread}）和 serve 的續接閘（`serve-run.ts` 的 `createAgent`）共用這一支**，判準只有一份。
  */
@@ -99,7 +93,7 @@ export { isSubagentSessionHeader };
 /**
  * 一份列得出來嗎：root、`cwd` 對得上。判準見檔頭的「列出來的每一列都要切得過去」。
  *
- * 列表與內容搜尋（`thread-search.ts`，[#631](https://github.com/DemianLi/nexus-agent/issues/631)）共用這一支：
+ * 列表與內容搜尋（`thread-search.ts`）共用這一支：
  * **搜得到的一定列得出來**。
  */
 export function isListedThread(header: StoredSessionHeader, cwd: string): boolean {
@@ -124,7 +118,7 @@ export async function listVisibleThreads(
 
 /**
  * 形狀對得上列表要的那幾格的事件。**`read` 只驗 `type`、`seq`、`time`**，`data` 長怎樣沒人擋，而一份壞掉的日誌
- * 撿回來的更是什麼都有：{@link threadTitleOf} 直接讀 `data`，形狀不對的在這裡先濾掉，同以前逐行篩時的判斷。
+ * 撿回來的更是什麼都有：{@link threadTitleOf} 直接讀 `data`，形狀不對的在這裡先濾掉。
  */
 function listable(event: SessionEvent): boolean {
   const data: unknown = event.data;
@@ -162,8 +156,8 @@ export function scanPrompts(
 }
 
 /**
- * 讀一個背景子代理自己落盤的日誌（[#871](https://github.com/DemianLi/nexus-agent/issues/871)）：唯讀冷讀，`<thread>/<runId>`。
- * 經 `@nexus/core` 的 `readColdSession`（[#1598](https://github.com/DemianLi/nexus-agent/issues/1598)），同列表不拿租約、不動檔；
+ * 讀一個背景子代理自己落盤的日誌：唯讀冷讀，`<thread>/<runId>`。
+ * 經 `@nexus/core` 的 `readColdSession`，同列表不拿租約、不動檔；
  * 死在一輪中間的那一份在記憶體補平，畫面上收成完成、沒結果的卡收成沒跑完，不永遠停在執行中。
  *
  * **header 的 `parentSession` 必須是這條 thread**：id 是照 thread 組出來的所以本來就在它底下，這一道是萬一檔案被手動改名搬走時的
@@ -200,7 +194,7 @@ export async function listStoredThreads(
   options: {
     readonly cwd: string;
     readonly title: ThreadTitleLimits;
-    /** 中止就在下一份之前拋它的 `reason`（[#983](https://github.com/DemianLi/nexus-agent/issues/983)）。 */
+    /** 中止就在下一份之前拋它的 `reason`。 */
     readonly signal?: AbortSignal;
   },
 ): Promise<StoredThreadList> {
@@ -211,7 +205,7 @@ export async function listStoredThreads(
   const items: StoredThreadSummary[] = [];
   let { unreadable } = visible;
   for (const { header } of visible.items) {
-    // 每份之前看一次：被放棄的請求不再多讀一份（#983）。
+    // 每份之前看一次：被放棄的請求不再多讀一份。
     signal?.throwIfAborted();
     const outcome = await summarizeStoredThread(store, header, options.title);
     if (outcome === 'gone') continue;
@@ -247,7 +241,7 @@ export function sortThreadSummaries(items: StoredThreadSummary[]): void {
  * 一份列得出來的會話在列表上那一列：讀整份本文再 {@link scanPrompts}。`header` 由呼叫端讀好，可見規則（{@link isListedThread}）也由它判。
  *
  * @returns 那一列；`'gone'` 是讀之前被刪了；`'unreadable'` 是本文讀不懂或版本太新；`'too-large'` 是這個行程現在讀不進來
- *   （#2115：太大，或額度被開著的 thread 佔滿），不是壞了，列的話用 {@link tooLargeSummary}。
+ *   （太大，或額度被開著的 thread 佔滿），不是壞了，列的話用 {@link tooLargeSummary}。
  * @throws 其餘讀檔失敗。
  */
 export async function summarizeStoredThread(
@@ -272,7 +266,7 @@ export async function summarizeStoredThread(
     updatedAt: Math.max(header.createdAt, scan.lastPromptAt ?? 0),
     blank: scan.blank,
     ...(scan.title !== undefined && { title: scan.title }),
-    // 分叉的來源（#1580）：header 有就帶。列得出來的都不是子代理（`isListedThread`），所以這一格只會是分叉的來源。
+    // 分叉的來源：header 有就帶。列得出來的都不是子代理（`isListedThread`），所以這一格只會是分叉的來源。
     ...(header.parentSession !== undefined && { parentThreadId: header.parentSession }),
   };
 }

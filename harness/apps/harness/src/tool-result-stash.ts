@@ -1,10 +1,10 @@
 /**
- * 過大的工具結果暫存到主機上的私有目錄（[#734](https://github.com/DemianLi/nexus-agent/issues/734)）。
+ * 過大的工具結果暫存到主機上的私有目錄。
  *
  * 基座在一則工具結果超過 80,000 字元時，把全文寫到 `/large_tool_results/<工具呼叫編號>.txt`，換成頭尾預覽加一句
- * 「用 `read_file` 自己去讀」（`agent-factory.ts` 的 {@link TOOL_RESULT_STASH_PREFIX}）。那個路徑今天由組裝點路由到
+ * 「用 `read_file` 自己去讀」（`agent-factory.ts` 的 {@link TOOL_RESULT_STASH_PREFIX}）。那個路徑由組裝點路由到
  * 這裡（{@link createToolResultStash}）：**主機上按會話分的私有目錄**，所以 CLI `--resume` 或 serve 重開之後，預覽指著的
- * 路徑還讀得到同一個檔。以前它在 graph state 的記憶體裡，重開就沒了。
+ * 路徑還讀得到同一個檔。
  *
  * ## 做法
  *
@@ -13,7 +13,7 @@
  *   **以單一檔為準**：一個檔寫入滿保留期就過期，同一個會話還在寫新檔也一樣。
  *   別人改得動的根不清，判準沿用 `plugin-config.ts` 的 `assertPrivateFile`；別人改得動的會話目錄也不進去。
  * - 存不下時保留原結果，不把成功變成錯誤：寫不進主機目錄就退回記憶體
- *   （{@link StashRoute}），不讓 #170 的「存不下就連原文一起丟」復發。
+ *   （{@link StashRoute}），不會存不下就連原文一起丟。
  *
  * ## 偏離（依 docs/plugin-contract.md〈偏離〉 登記：哪一條、為什麼、退到什麼）
  *
@@ -25,20 +25,20 @@
  *    檔名換不掉。同一個編號會**覆寫**（基座的行為），
  *    因為編號重複代表同一則結果被重送。檔案權限仍是 0600。
  * 3. **會話目錄的鑰匙由呼叫端給**（CLI 是會話日誌的 run 目錄、serve 是專案目錄加 thread id）：兩者都是「續接時會回到
- *    同一個會話」的既有身分，這裡只取雜湊。沒給鑰匙的組裝（eval、spike、沒有會話日誌）維持今天的記憶體暫存。
+ *    同一個會話」的既有身分，這裡只取雜湊。沒給鑰匙的組裝（eval、spike、沒有會話日誌）用記憶體暫存。
  *    所以外溢存檔的請求不帶 owner 欄位：分區在建實例時就由這把鑰匙定了，
  *    一個實例只服務一個會話，基座的 backend 路由又是組裝時固定的一條前綴，請求帶 owner 也沒有第二個去處（理由 1）。
  *
  * ## 分叉的子 thread
  *
- * 子 thread 的前綴裡的預覽指著來源會話目錄裡的檔（[#1580](https://github.com/DemianLi/nexus-agent/issues/1580)）。
+ * 子 thread 的前綴裡的預覽指著來源會話目錄裡的檔。
  * 呼叫端給了 {@link ToolResultStashOptions.inherited} 時，名單內的名字讀取（含搜單一個檔）沿祖先的目錄找；寫入仍只進自己的目錄，
  * 上面「一個實例只服務一個會話」對寫入照舊成立。名單、祖先鏈與偏離見 `fork-stash.ts`。
  *
  * ## 模型也寫得進這個前綴
  *
  * 路由在圍欄外面，所以模型用 `write_file` 寫到 `/large_tool_results/…` 會落到這個會話的目錄。**不擋**：它只寫得進自己
- * 會話那個目錄（backend 的根就是它，圍堵仍在），寫的還是文字；擋它要另加一層判斷。二進位內容照 #642 拒讀（{@link HostStashBackend.read}）。
+ * 會話那個目錄（backend 的根就是它，圍堵仍在），寫的還是文字；擋它要另加一層判斷。二進位內容拒讀（{@link HostStashBackend.read}）。
  *
  * @module
  */
@@ -84,9 +84,6 @@ const STASH_ROOT_ROLE: PrivateFileRole = {
  *
  * **取十六位（理由 2）。** 既有部署的會話目錄已經是十六位；改成十二位的話，舊目錄續接時找不到、
  * 清掃時也認不出來（{@link STASH_SESSION_DIR_RE}）。所以維持十六位，清掃的比對式跟著用十六位。
- *
- * @param key - 呼叫端給的會話鑰匙。
- * @returns 目錄名。
  */
 export function stashSessionDirName(key: string): string {
   return `session-${createHash('sha256').update(key).digest('hex').slice(0, 16)}`;
@@ -109,7 +106,7 @@ export interface ToolResultStashOptions {
   /** 起 `rg` 用哪個模式，見 `ContainedFilesystemBackendOptions.toolMode`。 */
   readonly toolMode?: SandboxModeSource;
   /**
-   * 分叉的子 thread 從祖先繼承來的暫存檔（[#1580](https://github.com/DemianLi/nexus-agent/issues/1580)，`fork-stash.ts`）：
+   * 分叉的子 thread 從祖先繼承來的暫存檔（`fork-stash.ts`）：
    * `names` 裡的檔名讀取時沿 `sessions`（祖先的會話鑰匙，近的在前）逐代找，取第一個有的。缺席就是不是分叉來的。
    */
   readonly inherited?: {
@@ -121,8 +118,8 @@ export interface ToolResultStashOptions {
 /**
  * 主機上這個會話的私有目錄。
  *
- * 繼承 {@link ContainedFilesystemBackend} 是為了直接拿它的圍堵與「拒讀二進位」（#642）：根就是會話目錄，模型沿著
- * 這個前綴走不出去。`mode` 固定 `workspace-write`——它跟使用者的工作區政策無關（`read-only` 也要能暫存，#170）。
+ * 繼承 {@link ContainedFilesystemBackend} 是為了直接拿它的圍堵與「拒讀二進位」：根就是會話目錄，模型沿著
+ * 這個前綴走不出去。`mode` 固定 `workspace-write`——它跟使用者的工作區政策無關（`read-only` 也要能暫存）。
  *
  * **只多做兩件事**：第一次寫入時把根與會話目錄建成 0700（並確認根的祖先沒有別人改得動的），寫完把檔案改成 0600。
  * 檔案先以行程的 umask 建出來，再收緊——但它住在 0700 的目錄裡，別人進不去，沒有窗口。
@@ -219,9 +216,9 @@ async function isFileIn(dir: string, name: string): Promise<boolean> {
 /**
  * 暫存那一格的路由目標：主機上的私有目錄，**寫不進去就退回記憶體**。
  *
- * 退回記憶體是 #170 的教訓：基座那次 `write()` 失敗時不保留原文，模型剛要到手的東西整個沒了。所以主機寫不進去
+ * 退回記憶體的理由：基座的 `write()` 失敗時不保留原文，模型剛要到手的東西會整個沒了。所以主機寫不進去
  * （磁碟滿、目錄不可寫、根的祖先別人改得動）時，這則結果改存在 graph state 的記憶體，預覽指的路徑照樣讀得回——
- * 只是續接之後就沒了，跟這個功能出現之前一樣。
+ * 只是續接之後就沒了。
  *
  * **讀取只在「這個路徑真的退回過記憶體」時才去記憶體找**，否則一律問主機：主機回的錯（例如二進位拒讀）不能被記憶體
  * 那邊的「找不到」蓋掉。退回過的路徑記在這個實例上，所以 {@link StashRoute} 一個會話一個。
@@ -256,7 +253,7 @@ export class StashRoute implements BackendProtocolV2 {
   }
 
   /**
-   * 外溢層（[#719](https://github.com/DemianLi/nexus-agent/issues/719)）的存檔服務：**只寫主機，不退回記憶體**。
+   * 外溢層的存檔服務：**只寫主機，不退回記憶體**。
    *
    * 跟 {@link write} 相反，這裡寫不進去要拋：外溢層把拋錯當成「保留原結果」，8 萬字元以下的結果於是原樣交給模型。退回記憶體的話這裡會回報成功，模型拿到的是預覽加一個只在這個行程
    * 讀得回的路徑，而原文本來完全放得下。
@@ -266,7 +263,6 @@ export class StashRoute implements BackendProtocolV2 {
    * 讀取走路由，圍欄看不到的主機絕對路徑不會出現在模型面前。
    *
    * @param prefix - 這條路由在組裝點掛的前綴（不含結尾斜線）。
-   * @returns 存檔服務。
    */
   spillStore(prefix: string): SpillStore {
     return {
@@ -452,7 +448,7 @@ async function sweepSessionDir(
 
 /**
  * 清掉超過保留期的暫存檔。兩個入口啟動時在背景叫它一次、
- * 卸載根時等它收斂（`tool-result-stash-sweep.ts`，#1553 N0952）：
+ * 卸載根時等它收斂（`tool-result-stash-sweep.ts`）：
  *
  * - `cleanupPeriodDays` 為 `0` 表示不清。
  * - **別人改得動的根不清**：根或它的祖先群組／其他人可寫，就一個檔都不碰——那個目錄裡的東西
@@ -465,8 +461,6 @@ async function sweepSessionDir(
  *   寫入那一側會重建目錄（{@link HostStashBackend.write}）。
  * - 每一項獨立：一個刪不掉（權限、競爭）只記一筆，不擋其餘。根不存在就是沒東西可清。
  *
- * @param rootDir - 根目錄。
- * @param cleanupPeriodDays - 保留天數。
  * @param options - `now` 給測試控制時間；`warn` 收無法清掉的訊息。
  * @returns 刪掉的檔數。
  */

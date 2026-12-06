@@ -1,5 +1,5 @@
 /**
- * `MCP_HOST_ROW_SERVICE` 的實作（#3000 E4b）：把外掛已經包過沙箱、解析好憑證的一列設定，換成宿主 `mcp/client` 的 `open` 收的 `server`。
+ * `MCP_HOST_ROW_SERVICE` 的實作：把外掛已經包過沙箱、解析好憑證的一列設定，換成宿主 `mcp/client` 的 `open` 收的 `server`。
  *
  * 實際的連線欄位交給 {@link hostHttpConnection} 與 {@link hostStdioConnection}（遮蔽、憑證檢查的規則只在那兩處）；這裡補三件它們不管的事：
  *

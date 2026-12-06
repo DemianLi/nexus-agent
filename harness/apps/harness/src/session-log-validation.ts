@@ -1,9 +1,7 @@
 /**
  * 會話日誌的形狀驗證。
  *
- * 獨立成一個模組、不逐行插進讀檔的迴圈裡（[#1549](https://github.com/DemianLi/nexus-agent/issues/1549) 做法 1）：
- * 建立（[#1559](https://github.com/DemianLi/nexus-agent/issues/1559) N0622）與讀盤（#1549）共用同一支 header 驗證，
- * 兩邊才不會各說各話。事件之間的關係（{@link assertStoredRelationships}）也在這裡，讀完已接受的前綴之後跑。
+ * 獨立成一個模組、不逐行插進讀檔的迴圈裡：建立與讀盤共用同一支 header 驗證，兩邊才不會各說各話。事件之間的關係（{@link assertStoredRelationships}）也在這裡，讀完已接受的前綴之後跑。
  * 事件信封與單筆資料規則不在這裡：信封是 core 的 `assertSessionEventEnvelope`，seed 與讀盤逐行判壞行
  * （`jsonl-session-store.ts` 的 `parseJsonlSessionBody`）共用；資料規則是 core 的 `validateSessionEventData`，寫入、seed、
  * 讀盤三處共用。
@@ -66,9 +64,9 @@ function isCount(value: unknown): value is number {
  * header 各格的形狀：缺必填的、多出這一版不寫的鍵、某一格型別不對，都拒。**版本是哪一版不在這裡判**：建立時要等於這一版，
  * 讀盤時由版本邊目錄判，兩邊規則不同。
  *
- * **白名單讀盤也能用同一份**（#1549）：它是任何一版寫過的鍵的聯集。`StoredSessionHeader` 從第一版起只加不減，50 以前是
- * 10 個鍵（#1549 對 `session-store.ts` 的歷次 commit 逐版核過），51 加了 `origin`、`isSeeded`（#1579；升版的理由正是 50 的這份白名單
- * 會把它們判成壞檔），53 加了 `profile`（#2367，只准 `'embed'`），54 加了 `owner`、`embedOrigin`（#2370，兩格同進同出、只跟 `profile: 'embed'` 一起）。之後加鍵要升版或過同版相容審查，比這一版新的檔在版本那一格就被擋下
+ * **白名單讀盤也能用同一份**：它是任何一版寫過的鍵的聯集。`StoredSessionHeader` 從第一版起只加不減，50 以前是
+ * 10 個鍵，51 加了 `origin`、`isSeeded`（50 的白名單會把它們判成壞檔，所以升版），53 加了 `profile`（只准 `'embed'`），
+ * 54 加了 `owner`、`embedOrigin`（兩格同進同出、只跟 `profile: 'embed'` 一起）。之後加鍵要升版或過同版相容審查，比這一版新的檔在版本那一格就被擋下
  * （讀方開了 `acceptNewer` 讀比這一版新的，整支不跑，見 `parseHeader`）。
  *
  * `origin` 只准 `'subagent'`。`isSeeded` 只准 `true`：只在 true 時寫（`StoredSessionHeader.isSeeded`），落盤的 `false` 不是任何一版
@@ -142,7 +140,7 @@ export function assertStoredHeaderFields(header: unknown): void {
 
 const SHA256_HEX = /^[0-9a-f]{64}$/u;
 
-/** `owner` 與 `embedOrigin`（#2370）：兩格同進同出，只跟 `profile: 'embed'` 一起；形狀照 `StoredSessionOwner`、`StoredSessionEmbedOrigin`。 */
+/** `owner` 與 `embedOrigin`：兩格同進同出，只跟 `profile: 'embed'` 一起；形狀照 `StoredSessionOwner`、`StoredSessionEmbedOrigin`。 */
 function assertOwnerFields(header: Record<string, unknown>): void {
   const { owner, embedOrigin } = header;
   if (owner === undefined && embedOrigin === undefined) return;
@@ -175,12 +173,12 @@ function assertOwnerFields(header: Record<string, unknown>): void {
 }
 
 /**
- * 分叉前綴與 header 對不對得上，讀完已接受的前綴之後跑一次，回傳切點（[#1579](https://github.com/DemianLi/nexus-agent/issues/1579)）。
+ * 分叉前綴與 header 對不對得上，讀完已接受的前綴之後跑一次，回傳切點。
  *
  * 兩條：帶 `isSeeded` 的要有 inherited 標記；沒帶的不能有。切點不另外落盤，取最後一顆標記的 `seq`（core 的 `inheritedEventCount`），
  * 所以切點必然落在標記上、不會超過事件數，header 與標記一致與否就是上面兩條。
  *
- * **放在尾端復原之後**（#1579 做法第 4 步）：只看已接受的事件，交出前綴之前跑（`jsonl-session-store.ts` 的 `validateStoredLog`）。
+ * **放在尾端復原之後**：只看已接受的事件，交出前綴之前跑（`jsonl-session-store.ts` 的 `validateStoredLog`）。
  * 被丟掉的尾巴不在 `events` 裡，切點取自已接受的前綴，所以不會有「標記位置對不上繼承長度」的誤判；標記本身被當成壞尾巴丟掉時，
  * 這份 seeded 檔就拋損壞——繼承前綴的切點不能靠猜。
  *
@@ -218,12 +216,12 @@ export function assertStoredInheritance(
 /**
  * 讀回來的事件之間的關係，讀完已接受的前綴之後跑一次，三件：
  *
- * 1. 同一個子代理的 `subagent/catalog` 只能登記一次（#1549 N0603）。兩個寫入點都在派出的當下各寫一次、寫不進去
+ * 1. 同一個子代理的 `subagent/catalog` 只能登記一次。兩個寫入點都在派出的當下各寫一次、寫不進去
  *    就不落盤，重複只可能是寫壞或拼接出錯；讀方（`subagentLinkOf`）只取第一筆，後一筆會被靜靜忽略。
- * 2. turn、工具、模型呼叫、重試、送出佇列的配對（[#1597](https://github.com/DemianLi/nexus-agent/issues/1597)）：逐顆餵 core 的
+ * 2. turn、工具、模型呼叫、重試、送出佇列的配對：逐顆餵 core 的
  *    `createSessionRelationshipChecker`，第一筆違規就拒開。規則與為舊形狀留的分支（end-seed 時輪還開著的
  *    `carried`）寫在那一支裡。
- * 3. 標題的來源（#1597）：見 {@link titleSourceProblem}。`session/title` 與 `session/title-llm-request` 是 harness 用 `declare module`
+ * 3. 標題的來源：見 {@link titleSourceProblem}。`session/title` 與 `session/title-llm-request` 是 harness 用 `declare module`
  *    補進的詞彙（`session-title.ts`），core 那一支不解讀，由擁有者在這裡驗。
  *
  * 第 1 件先掃完；第 2、3 件同一趟逐顆跑，哪一件先撞到就拒在那一行。
@@ -231,7 +229,7 @@ export function assertStoredInheritance(
  * `childId` 不是字串（或 `data` 不是物件）也拒。`SubagentCatalogData` 的其他格不在這裡驗，只驗這條規則要用到的 `childId`。
  *
  * 第 1 件**只掃切點之後（含）的**：繼承來的前綴是父會話的登記，分叉之後自己的區段可以再派一個同 id 的子代理，
- * 前綴裡那一筆不算重複（[#1579](https://github.com/DemianLi/nexus-agent/issues/1579) 撤掉 #1549 的過渡）。第 2、3 件掃整份：前綴結尾是 inherited 的 `session/end-seed`，狀態在那裡照一般的 end-seed 重設或帶過去。
+ * 前綴裡那一筆不算重複。第 2、3 件掃整份：前綴結尾是 inherited 的 `session/end-seed`，狀態在那裡照一般的 end-seed 重設或帶過去。
  *
  * @param id - 這份會話的 id，放進錯誤裡。
  * @param events - 已接受的前綴，依 `seq` 排好。

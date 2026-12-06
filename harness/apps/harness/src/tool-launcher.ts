@@ -1,5 +1,5 @@
 /**
- * 產品用哪一支 {@link ToolLauncher}（[#1946](https://github.com/DemianLi/nexus-agent/issues/1946)）：Linux 一律經 spawner，
+ * 產品用哪一支 {@link ToolLauncher}：Linux 一律經 spawner，
  * 非 Linux 沒有沙箱後端，只有 `danger-full-access` 直接 spawn，其餘回 `sandbox-unavailable`。
  *
  * 這裡沒有關掉沙箱的開關。測試設施在 `test-home.setup.ts` 換掉 {@link productToolLauncher}。

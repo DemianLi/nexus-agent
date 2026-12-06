@@ -1,5 +1,5 @@
 /**
- * serve 的**記憶體量具**（[#1490](https://github.com/DemianLi/nexus-agent/issues/1490)，「底座保險絲」第 3 級之前的量測卡）。
+ * serve 的**記憶體量具**。
  *
  * **只讀、只講，不做任何動作**：不拒收、不逐出、不下架。讀三個來源，各自獨立，讀不到的那個明說「讀不到」與原因，**不回 0**
  * ——0 是一個答案，「不知道」不是：
@@ -40,8 +40,8 @@ export interface ProcessMemory {
   readonly heapUsedBytes: number;
   readonly heapTotalBytes: number;
   /**
-   * V8 的 `heap_size_limit`：這個行程的 heap 最多能長到多大（沒給 `--max-old-space-size` 時 Node 依 cgroup／主機推出來，
-   * [#1718](https://github.com/DemianLi/nexus-agent/issues/1718)）。分母用它，不用 `heapTotalBytes`（已提交的量平常就貼著已用）。
+   * V8 的 `heap_size_limit`：這個行程的 heap 最多能長到多大（沒給 `--max-old-space-size` 時 Node 依 cgroup／主機推出來）。
+   * 分母用它，不用 `heapTotalBytes`（已提交的量平常就貼著已用）。
    */
   readonly heapLimitBytes: number;
 }
@@ -315,7 +315,6 @@ function readProcess(deps: MemoryGaugeDeps): Reading<ProcessMemory> {
  * 讀一次。三個來源各自接住自己的失敗，不會因為一個讀不到就整次失敗。
  *
  * @param deps - 讀外界的縫；省略即真的 `fs`、`process`、`os`。
- * @returns 三個來源的讀數。
  */
 export async function readMemory(deps: MemoryGaugeDeps = defaultDeps): Promise<MemoryReading> {
   const [cgroup, host] = await Promise.all([readCgroup(deps), readHost(deps)]);
@@ -330,7 +329,6 @@ export function mib(bytes: number): string {
 /**
  * 把一次讀數寫成一行日誌。三個來源寫在同一行，讀不到的那個寫「讀不到（原因）」。
  *
- * @param reading - {@link readMemory} 的結果。
  * @returns 一行文字，不含換行。
  */
 export function formatMemoryLine(reading: MemoryReading): string {
@@ -369,15 +367,15 @@ export interface MemoryGaugeOptions {
   /** 日誌往哪寫（serve 的 `log`，info 等級）。 */
   readonly log: (line: string) => void;
   /**
-   * `onReading` 回的警告往哪寫（serve 的 `warn`，warn 等級，#1534）；省略就走 `log`。
+   * `onReading` 回的警告往哪寫（serve 的 `warn`，warn 等級）；省略就走 `log`。
    * 門檻調到 warn 的主機只留警告以上，用量警告正是最不該被濾掉的那一行。
    */
   readonly warn?: (line: string) => void;
   /** 讀外界的縫；省略即真的。 */
   readonly deps?: MemoryGaugeDeps;
   /**
-   * 每次讀數寫完那一行之後，把讀數交給這支，它回的行接著寫進日誌（[#1493](https://github.com/DemianLi/nexus-agent/issues/1493)，
-   * 用量警告）。量具自己不認識門檻。拋了就吞掉：警告壞了不該連累記憶體那一行，也不該連累 serve。
+   * 每次讀數寫完那一行之後，把讀數交給這支，它回的行接著寫進日誌（用量警告）。
+   * 量具自己不認識門檻。拋了就吞掉：警告壞了不該連累記憶體那一行，也不該連累 serve。
    */
   readonly onReading?: (reading: MemoryReading) => readonly string[];
 }
@@ -389,7 +387,6 @@ export interface MemoryGaugeOptions {
  * - 前一次還沒讀完不疊下一次（讀本機檔案很快，但卡住的檔案系統不該讓請求堆起來）。
  * - 讀取本身不拋（三個來源各自接住）；`log` 拋了也接住，量具壞不該連累 serve。
  *
- * @param options - 見 {@link MemoryGaugeOptions}。
  * @returns 停止用的把手。
  */
 export function startMemoryGauge(options: MemoryGaugeOptions): RunningMemoryGauge {

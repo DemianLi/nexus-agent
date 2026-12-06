@@ -1,24 +1,23 @@
 /**
- * 啟動環境：行程繼承的環境變數 > 目前資料夾的 `.env` > harness home 的 `.env`
- * （[#730](https://github.com/DemianLi/nexus-agent/issues/730)）。
+ * 啟動環境：行程繼承的環境變數 > 目前資料夾的 `.env` > harness home 的 `.env`。
  *
  * - 兩份檔**都先讀、先檢查，都過了才套用**：一份被拒絕不能留下另一份已經套用的半套環境。
  * - 已經有值的名字不蓋（繼承的 > 目前資料夾 > home）；**還沒有值的名字會被寫進行程的環境變數**——
- *   不寫進去的只有之後的受管憑證檔（[#730](https://github.com/DemianLi/nexus-agent/issues/730) 的 B 段）。
+ *   不寫進去的只有之後的受管憑證檔。
  * - **會改變行程怎麼起、程式從哪裡載入、網路怎麼走的名字只准來自啟動環境**（{@link BOOTSTRAP_NAMES}）：
  *   出現在任一份 `.env` 就啟動失敗，訊息指名檔案與變數。一份 `.env` 會跟著複製下來的專案走，
  *   讓它改 `PATH` 或代理，等於讓一個專案決定你整個行程跑什麼、連到哪裡。
  *   代理那四個名字只有 harness home 那份可以設——那份是使用者自己的，不跟著專案走。
  * - 記下每個值來自哪一層（{@link LaunchEnvironment}），憑證服務要用。
- * - 讀 `.env` **不查權限**；要擋這件事的是之後的受管檔（serve 才掛，且它在憑證服務裡**排在這三層前面**，
- *   [#1540](https://github.com/DemianLi/nexus-agent/issues/1540)；一次性入口不掛它，只看這三層）。
+ * - 讀 `.env` **不查權限**；要擋這件事的是之後的受管檔（serve 才掛，且它在憑證服務裡**排在這三層前面**；
+ *   一次性入口不掛它，只看這三層）。
  *
  * ## 舊位置
  *
- * 以前讀的是**程式碼資料夾根目錄**的 `.env`。`pnpm --filter` 起 `cli:live` 與 `serve:live` 時目前資料夾是
- * `harness/apps/harness`，那個檔不會再被讀到。**不偷偷再讀舊位置當退路**（[docs/standards.md](../../../../docs/standards.md)
+ * **程式碼資料夾根目錄**的 `.env` 是舊位置，不讀（`pnpm --filter` 起 `cli:live` 與 `serve:live` 時目前資料夾是
+ * `harness/apps/harness`，不是那裡）。**不偷偷讀舊位置當退路**（[docs/standards.md](../../../../docs/standards.md)
  * 的「不得 fallback」）；也不能默默失效——舊檔還在、而需要的名字又沒有值時，直接失敗並指名搬去哪裡
- * （{@link LaunchEnvOptions.needs}）。
+ * （{@link legacyEnvMovedError}）。
  *
  * @module
  */
@@ -29,7 +28,6 @@ import { parseEnv } from 'node:util';
 
 import { isPackedTree } from './build-version.js';
 
-/** 一層的來源。 */
 export type LaunchEnvSource = 'process' | 'project-env' | 'user-env';
 
 /** 一層。`process` 沒有路徑。 */
@@ -53,7 +51,6 @@ export interface LaunchEnvironment {
   /**
    * 名字在允許的來源裡的有效值（先到先贏）。空字串算沒有。
    *
-   * @param name - 環境變數名。
    * @param sources - 只看這幾層；省略即全部。
    */
   get(name: string, sources?: readonly LaunchEnvSource[]): LaunchEnvEntry | undefined;
@@ -134,7 +131,7 @@ function isBootstrapOnly(name: string): boolean {
 }
 
 /**
- * 程式碼資料夾根目錄的舊 `.env`；**安裝樹沒有這個位置，回空陣列**（[#1671](https://github.com/DemianLi/nexus-agent/issues/1671)）。
+ * 程式碼資料夾根目錄的舊 `.env`；**安裝樹沒有這個位置，回空陣列**。
  *
  * 原始碼樹裡 `moduleDir` 是 `harness/apps/harness/src`，往上四層是 repo 根，往上五層是放著 repo 的外層資料夾：
  * 兩處的 `.env` 都曾經是讀取來源，所以兩處都列，不因此變成讀取來源。
@@ -189,7 +186,6 @@ function readEnvLayer(
   return { path, values };
 }
 
-/** {@link loadLaunchEnv} 的參數。 */
 export interface LaunchEnvOptions {
   /** 目前資料夾：它的 `.env` 是「專案」那一層。 */
   readonly cwd: string;
@@ -208,7 +204,6 @@ export interface LaunchEnvOptions {
 /**
  * 載入兩層 `.env`，把還沒有值的名字寫進 `target`，回傳這次啟動的環境快照。
  *
- * @param options - 見 {@link LaunchEnvOptions}。
  * @throws 任一份 `.env` 設了只有啟動環境能設的名字；或需要的名字沒有值而舊位置還有檔。
  */
 export function loadLaunchEnv(options: LaunchEnvOptions): LaunchEnvironment {
@@ -265,9 +260,8 @@ export function loadLaunchEnv(options: LaunchEnvOptions): LaunchEnvironment {
 /**
  * 只有「行程繼承的環境」這一層的啟動環境，**不讀任何 `.env`**。
  *
- * 沒帶 `--live` 的啟動不讀 `.env`，但對外代理照樣要裝——網路上的 MCP 在假模型路徑上一樣連外
- * （[#746](https://github.com/DemianLi/nexus-agent/issues/746)）。這一個給那條路徑：形狀同
- * {@link loadLaunchEnv} 的回傳，所以代理的解析不必分兩種來源。
+ * 沒帶 `--live` 的啟動不讀 `.env`，但對外代理照樣要裝——網路上的 MCP 在假模型路徑上一樣連外。
+ * 這一個給那條路徑：形狀同 {@link loadLaunchEnv} 的回傳，所以代理的解析不必分兩種來源。
  *
  * @param source - 要拍快照的環境，省略即 `process.env`。
  */

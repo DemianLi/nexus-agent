@@ -1,6 +1,5 @@
 /**
- * 背景子代理的**冷復活存放處**（[#1271](https://github.com/DemianLi/nexus-agent/issues/1271)，缺口源自
- * [#737](https://github.com/DemianLi/nexus-agent/issues/737)）。
+ * 背景子代理的**冷復活存放處**。
  *
  * ## 冷復活的形狀
  *
@@ -13,8 +12,8 @@
  *
  * ## 偏離登記
  *
- * 圖的 state 靠**日誌重播**灌回，不是還原存檔點（`langgraph` 的存檔點 `PrunedMemorySaver` 只活在記憶體，#1106；native 沒有存檔點）。這跟 root 的續接
- * 是同一個偏離（#306）；基礎建設上落盤存檔點是表達得出來的，這裡沿用 root 已登記的退路，不另開一條。
+ * 圖的 state 靠**日誌重播**灌回，不是還原存檔點（`langgraph` 的存檔點 `PrunedMemorySaver` 只活在記憶體；native 沒有存檔點）。這跟 root 的續接
+ * 是同一個偏離；基礎建設上落盤存檔點是表達得出來的，這裡沿用 root 已登記的退路，不另開一條。
  *
  * @module
  */
@@ -81,7 +80,7 @@ export interface ColdChildStore {
 /**
  * 一份子日誌的事件折成「叫不叫得醒」。
  *
- * 身分只從**自己的**事件折（[#1579](https://github.com/DemianLi/nexus-agent/issues/1579)）：帶著繼承前綴開出來的日誌，前綴裡的
+ * 身分只從**自己的**事件折：帶著繼承前綴開出來的日誌，前綴裡的
  * `subagent/descriptor` 是來源那一份的身分。
  */
 export function inspectionOf(events: readonly SessionEvent[]): ColdInspection {

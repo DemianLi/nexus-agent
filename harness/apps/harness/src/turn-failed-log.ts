@@ -1,5 +1,5 @@
 /**
- * 一輪失敗在伺服器日誌的那一行（[#1536](https://github.com/DemianLi/nexus-agent/issues/1536)）：**純函式**，serve 與測試共用。
+ * 一輪失敗在伺服器日誌的那一行：**純函式**，serve 與測試共用。
  *
  * 管理者從使用者給的時間或 thread，在伺服器日誌找到這一行，用 `日誌第 N 筆` 回頭讀 `sessions/` 底下那份會話日誌，
  * 再用 `request_id` 去問模型閘道那一側「哪一次請求」。**只放編號與失敗碼，不放失敗訊息本文**：訊息可能帶路徑或使用者內容，
@@ -33,7 +33,7 @@ export function turnFailedMessage(report: TurnFailedReport): string {
   return `[回合] thread "${report.threadId}"${run} 失敗（${where}第 ${String(report.seq)} 筆）：${report.code}${status}${requestId}`;
 }
 
-/** JSON 模式多出的欄位（#1536）：文字行裡的每一格各一個鍵，不必再從文字拆。 */
+/** JSON 模式多出的欄位：文字行裡的每一格各一個鍵，不必再從文字拆。 */
 export interface TurnFailedFields {
   readonly thread_id: string;
   readonly run_id?: string;

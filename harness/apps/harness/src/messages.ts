@@ -26,9 +26,6 @@ export type AgentInvocation = {
  *
  * **空輸入直接失敗。** 基座收到空的 `messages` 會照樣起一輪，讓模型對著沒有內容的對話
  * 自由發揮；那個回合的結果沒有人看得懂是從哪來的。缺席即拒絕，與其他擴充點同一條線。
- *
- * @param input - 一句話、一則訊息，或一串它們的混合。
- * @returns 可以直接展進 `invoke` / `stream` 的參數。
  */
 export function toAgentInvocation(input: AgentInput): AgentInvocation {
   const items = Array.isArray(input)

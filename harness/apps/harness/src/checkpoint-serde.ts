@@ -1,5 +1,5 @@
 /**
- * 存檔點的序列化：寫得進去就一定讀得回來，寫不進去就大聲拋——[#1658](https://github.com/DemianLi/nexus-agent/issues/1658)。
+ * 存檔點的序列化：寫得進去就一定讀得回來，寫不進去就大聲拋。
  *
  * ## 問題
  *
@@ -18,7 +18,7 @@
  * - **寫入先量層數**（迭代走訪，不遞迴），超過 {@link CHECKPOINT_MAX_DEPTH} 就拋 {@link CheckpointDepthError}，碼
  *   {@link CHECKPOINT_DEPTH_EXCEEDED}，**在交給 `stringify` 之前**——所以 `decirc` 那一段也不會先爆。`put` 拋錯時
  *   `MemorySaver` 不寫那一份，存檔點留在上一顆：那一輪失敗，下一輪照常跑，模型收到的是被拒之前的歷史。
- * - **量之前先預檢**（[#1761](https://github.com/DemianLi/nexus-agent/issues/1761)）：量層數的那一步會呼叫 LangChain 訊息的 `toJSON`，那是遞迴的，
+ * - **量之前先預檢**：量層數的那一步會呼叫 LangChain 訊息的 `toJSON`，那是遞迴的，
   冷行程裡 2000 層就爆堆疊，回的是 `RangeError` 而不是 {@link CheckpointDepthError}。所以 {@link checkpointDepth} 先用不呼叫 `toJSON`
   的迭代走訪量原始結構，超過上限的兩倍（{@link CHECKPOINT_PRECHECK_DEPTH}）就不再往下做，細節見那支函式。
 - **吞錯的那句字串當第二道**：量過了還是被換成那句（例如值裡有 `BigInt`），一樣拋，碼 {@link CHECKPOINT_UNSERIALIZABLE}。
@@ -32,7 +32,7 @@
  * 上限是事件的上限加兩項：訊息在存檔點裡多包的 {@link CHECKPOINT_WRAPPER_DEPTH} 層，與 `toJSON` 跳脫最多多出的
  * {@link CHECKPOINT_LC_ESCAPE_DEPTH} 層，見各自的註解。
  *
- * ## 存檔點裡的 `messages` 不走這顆（[#2116](https://github.com/DemianLi/nexus-agent/issues/2116)）
+ * ## 存檔點裡的 `messages` 不走這顆
  *
  * `channel_values.messages` 與工具派工的 `args` 留在記憶體不序列化，寫入吞錯與讀回層數上限這兩件事碰不到它們。
  * `pruned-memory-saver.ts` 的 `seal` 用同一個
@@ -45,7 +45,7 @@
  *
  * ## 偏離（理由 1）
  *
- * 存檔點這一層是 LangGraph 基座才有的。預檢（#1761）要擋的遞迴在 `@langchain/core` 的 `toJSON` 裡，改不了，只能在呼叫它之前先量。
+ * 存檔點這一層是 LangGraph 基座才有的。預檢要擋的遞迴在 `@langchain/core` 的 `toJSON` 裡，改不了，只能在呼叫它之前先量。
  * 基座的序列化會吞錯、`load` 的上限從 serializer 調不到，退到最接近的做法：自己包一層 serializer，複製的部分取最小、標明出處，
  * 並用 `checkpoint-serde.test.ts` 釘住 `@langchain/langgraph-checkpoint` 的版本，升版時那一格會紅，逼人重新核對這段複製。
  *
@@ -73,7 +73,7 @@ export const CHECKPOINT_UNSERIALIZABLE = 'checkpoint_unserializable';
 export const CHECKPOINT_WRAPPER_DEPTH = 2;
 
 /**
- * 訊息的 `toJSON` 跳脫最多多出幾層（[#2315](https://github.com/DemianLi/nexus-agent/issues/2315)）。
+ * 訊息的 `toJSON` 跳脫最多多出幾層。
  *
  * 帶 `lc` 鍵、或只有一個 `__lc_escaped__` 鍵的普通物件，會被包進 `{"__lc_escaped__": …}`，多 1 層；包住的那顆原樣放進去，
  * 裡面不再跳脫（`@langchain/core` 1.2.9 `dist/load/validation.js:80-83` 的 `escapeIfNeeded`），所以值是純資料時，一條路徑上
@@ -98,8 +98,6 @@ export class CheckpointDepthError extends Error {
   readonly code = CHECKPOINT_DEPTH_EXCEEDED;
 
   /**
-   * @param depth - 量到的層數。
-   * @param limit - 上限。
    * @param seq - 續接時是日誌哪一顆事件帶進來的；同台那條路沒有。
    * @param into - 寫進哪裡：`langgraph` 是存檔點；native 沒有存檔點，是灌回 thread 之前量的。
    */
@@ -142,10 +140,10 @@ const SWALLOWED = new TextEncoder().encode(
  * `Set` 的元素、`Map` 的鍵值對多 3 層。其餘（`Send`、`DeltaSnapshot`）換出來的層數跟走自有屬性一樣。
  * 迴圈參照照 `decirc` 換成字串，不往下走。
  *
- * **走訪本身是迭代的，但 `toJSON` 不是**（[#1761](https://github.com/DemianLi/nexus-agent/issues/1761)）：LangChain 訊息的
+ * **走訪本身是迭代的，但 `toJSON` 不是**：LangChain 訊息的
  * `toJSON` 是 `@langchain/core` 的遞迴實作（`Serializable.toJSON` → `escapeIfNeeded`，`load/validation.js`，1.2.9），交錯巢狀
  * 幾千層就 `Maximum call stack size exceeded`。實測（macOS、Node 25.9.0）新行程第一個續接冷著跑，參數 2000 層就爆，暖過之後
- * 才撐到幾千層，邊界看冷熱與剩餘堆疊，所以 vitest 這種暖行程裡永遠看不到。#1668 的「先量再拒」因此在量的那一步先爆，
+ * 才撐到幾千層，邊界看冷熱與剩餘堆疊，所以 vitest 這種暖行程裡永遠看不到。「先量再拒」因此在量的那一步先爆，
  * 回的是 `RangeError`，`threadOrError` 認不得，網頁收到暫時性的 `unknown_error`。
  *
  * **所以先預檢**：呼叫任何 `toJSON` 之前，先用不呼叫 `toJSON` 的同一支迭代走訪量原始結構；超過 `precheck` 層就直接回那個層數，

@@ -1,5 +1,5 @@
 /**
- * `--dump-config-schema`：把疊完的 plugin 清單攤成一份 JSON Schema 2020-12 文件（[#741](https://github.com/DemianLi/nexus-agent/issues/741)）。
+ * `--dump-config-schema`：把疊完的 plugin 清單攤成一份 JSON Schema 2020-12 文件。
  *
  * 用跟 `--dump-config` 同樣的幾層與 `--patch`，根描述疊完之後的條目清單，`$defs.patchList` 另外描述覆寫檔的格式；
  * 每顆 plugin 的欄位、預設值、說明從它自己的 `Config` 轉出來（{@link configToJsonSchema}）。
@@ -17,7 +17,7 @@
  *
  * ## 我們的載入器本來的形狀
  *
- * 1. **`disabled` 只收字面布林**，沒有 `!!js` 運算式（#104 的偏離標註），所以沒有 `loaderExpression`。
+ * 1. **`disabled` 只收字面布林**，沒有 `!!js` 運算式，所以沒有 `loaderExpression`。
  * 2. **條目沒有 `group`／`inject`／`intercept`／`isolate`**，`strictObject` 擋掉，規格表也一樣不收。
  * 3. **沒有 include／group 這種載體列**，沒有 `includeConfig`。
  * 4. **根上的註記叫 `x-nexus`**，不沿用 `x-cordis`：這份文件描述的是我們的清單，不是 cordis 的 loader；欄位是
@@ -43,7 +43,7 @@ export interface ConfigSchemaEntryReport {
   readonly name: string;
   readonly disabled: boolean;
   readonly status: ConfigSchemaEntryStatus;
-  /** 這一列 `config` 對到的定義，`absent` 與 `error` 沒有。 */
+  /** 這一列 `config` 對到的定義，`absent` 與 `failed` 沒有。 */
   readonly configRef?: string;
   /** `partial` 時轉不出來的每一處。 */
   readonly losses: readonly ConfigSchemaLoss[];
@@ -59,7 +59,7 @@ export interface ConfigSchemaDiagnostic {
 /** 根上的 `x-nexus` 註記。 */
 export interface ConfigSchemaAnnotation {
   /**
-   * 這份文件能不能取代原本的驗證。有任何一列 `partial` 或 `error`，或有任何 `error` 診斷就是 `false`。
+   * 這份文件能不能取代原本的驗證。有任何一列 `partial` 或 `failed`，或有任何 `error` 診斷就是 `false`。
    * 包括停用的列。
    */
   readonly complete: boolean;

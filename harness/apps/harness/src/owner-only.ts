@@ -5,10 +5,9 @@
  * 檔案帶著當時的 umask，默默從一份人人可讀的檔案讀秘密，會讓我們承諾的權限變成空話。Windows 沒有 POSIX mode 可看，
  * 跳過而不假裝。
  *
- * 瀏覽器會話密鑰（`browser-session-secret.ts`，#424）與受管憑證檔（`credentials.ts`，#730）共用這一份。
+ * 瀏覽器會話密鑰（`browser-session-secret.ts`）與受管憑證檔（`credentials.ts`）共用這一份。
  */
 
-/** group 或 other 的任何權限位元。 */
 export const GROUP_OTHER_BITS = 0o077;
 
 /** 目錄與檔案建立時的權限。 */

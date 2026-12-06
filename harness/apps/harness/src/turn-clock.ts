@@ -1,10 +1,9 @@
 /**
- * 一輪的時鐘（[#1624](https://github.com/DemianLi/nexus-agent/issues/1624)）：`ThreadPump` 的 root 那一輪與背景子代理的每一輪共用。
+ * 一輪的時鐘：`ThreadPump` 的 root 那一輪與背景子代理的每一輪共用。
  *
- * 到點叫一次 `onExpire`（呼叫端照停止鍵的路中止這一輪），再過寬限這一輪還沒收尾就叫一次 `onGrace`（只記一行，不丟下工具，
- * Q-B2 (a)）。呼叫端在這一輪收尾時（正常、拋錯、停在核准點都算）叫回傳的 `stop`，兩顆計時器都清掉。
+ * 到點叫一次 `onExpire`（呼叫端照停止鍵的路中止這一輪），再過寬限這一輪還沒收尾就叫一次 `onGrace`（只記一行，不丟下工具）。呼叫端在這一輪收尾時（正常、拋錯、停在核准點都算）叫回傳的 `stop`，兩顆計時器都清掉。
  *
- * 計時器可以注入（{@link TurnTimers}）：卡上要求「拿掉清計時器的那一行要紅」，而呼叫端到點時會先比對這一輪還是不是當下那一輪，
+ * 計時器可以注入（{@link TurnTimers}）：呼叫端到點時會先比對這一輪還是不是當下那一輪，
  * 漏清的計時器在行為上碰不到下一輪，只有數得到還掛著幾顆才抓得到。值與設定列見 `settings/turn-timeout.ts`。
  *
  * @module
@@ -13,7 +12,7 @@
 import { foldTurns, turnView } from '@nexus/core';
 import type { SessionEvent } from '@nexus/core';
 
-/** 到點之後再等多久還沒收尾就記一行（Q-B2 (a)）。 */
+/** 到點之後再等多久還沒收尾就記一行。 */
 export const DEFAULT_TURN_TIMEOUT_GRACE_MS = 5_000;
 
 /** 排與清計時器的那一組；預設是 `setTimeout`／`clearTimeout`。 */
@@ -22,7 +21,7 @@ export interface TurnTimers {
   readonly clear: (handle: unknown) => void;
 }
 
-/** 一輪的時鐘設定。沒有這一格（`undefined`）就是不限，同今天。 */
+/** 一輪的時鐘設定。沒有這一格（`undefined`）就是不限。 */
 export interface TurnClock {
   /** 一輪最多跑幾毫秒，由 `turn-timeout` 那一列來。 */
   readonly timeoutMs: number;
@@ -83,12 +82,12 @@ export function startTurnClock(
 }
 
 /**
- * 這一輪（最近一顆 `turn/start` 之後）開了 `tool/call`、還沒有 `tool/result` 的工具名，依開的先後。給時鐘到點後收不了尾的那一行 warn
- * （#1624 的 Q-B2 (a)）：只看傳進來的那一份日誌；root 那一份裡，前景子代理裡面的工具算在它那顆 `task` 上。
+ * 這一輪（最近一顆 `turn/start` 之後）開了 `tool/call`、還沒有 `tool/result` 的工具名，依開的先後。給時鐘到點後收不了尾的那一行 warn：
+ * 只看傳進來的那一份日誌；root 那一份裡，前景子代理裡面的工具算在它那顆 `task` 上。
  *
  * 輪的起點讀整份日誌的最後一輪（`scope: 'whole'`），**不在 `session/end-seed` 停**：時鐘只在一輪跑著時響，而跑著的輪一定在
  * 最後一顆 `session/end-seed` 之後有自己的 `turn/start`（寫方在 `try` 之前 append，見 `goal-driver.ts`），往回走不會越過
- * 那一顆。要越過它得是一份沒有 `turn/start` 的日誌，那是手搭的，寫方寫不出（#3366 查過〈沒有說明的差異〉第 6 條，不是 bug）。
+ * 那一顆。要越過它得是一份沒有 `turn/start` 的日誌，那是手搭的，寫方寫不出。
  */
 export function unsettledToolNames(events: readonly SessionEvent[]): string[] {
   const { start } = turnView(foldTurns(events), { scope: 'whole' });

@@ -1,6 +1,6 @@
 /**
- * 放一把 bearer token 的秘密檔：沒有就建，有就驗過再讀。指標 token（`metrics-token.ts`，#1535）與嵌入方的服務憑證
- * （`serve-run.ts` 起動時讀，#2370）共用這一份，兩邊只有檔案的稱呼與「要重設時另一側要做什麼」不同。
+ * 放一把 bearer token 的秘密檔：沒有就建，有就驗過再讀。指標 token（`metrics-token.ts`）與嵌入方的服務憑證
+ * （`serve-run.ts` 起動時讀）共用這一份，兩邊只有檔案的稱呼與「要重設時另一側要做什麼」不同。
  *
  * - 目錄 `0700`、檔 `0600`；已存在的檔 group 或 other 有任何權限位元就拋（`owner-only.ts` 的 `assertOwnerOnlyMode`）；
  * - 先寫暫存檔再 `link` 到正式路徑（`atomic-file.ts` 的 `publishNewFile`），兩個行程同時第一次建立時先寫的贏、後到的讀它；
@@ -56,7 +56,6 @@ async function readTokenFile(
  * 讀 token 檔，沒有就建一個。
  *
  * @param file - 絕對路徑。上層目錄不存在就以 `0700` 建。
- * @param labels - 訊息裡的稱呼。
  * @returns token（43 字元，不含換行）。兩個呼叫同時第一次建立時，拿到的是同一個。
  * @throws 權限過寬、內容認不得、或建立失敗。
  */

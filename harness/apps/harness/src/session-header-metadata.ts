@@ -1,13 +1,13 @@
 /**
- * 會話日誌 header 的建置中繼資料：建置版本、插件清單、設定雜湊（[#1025](https://github.com/DemianLi/nexus-agent/issues/1025)）。
+ * 會話日誌 header 的建置中繼資料：建置版本、插件清單、設定雜湊。
  *
  * 寫的一側由 `cli.ts` 在起動期叫一次 {@link resolveSessionHeaderMetadata}，`serve-run.ts` 在起動期建一支
- * {@link createSessionHeaderMetadataResolver}、每條 thread 拿自己那份清單叫一次（#1405），結果交給 `@nexus/core` 的
+ * {@link createSessionHeaderMetadataResolver}、每條 thread 拿自己那份清單叫一次，結果交給 `@nexus/core` 的
  * `attachSessionPersistence`；讀的一側（{@link readSessionHeaderMetadata}、{@link formatSessionHeaderMetadata}）給離線掃描。
  *
  * ## 三個來源，都不另造
  *
- * - **建置版本**：`build-version.ts`，跟 eval 結果檔（#1000）同一支。
+ * - **建置版本**：`build-version.ts`，跟 eval 結果檔同一支。
  * - **插件清單**：`loadDefaultPlugins` 交出來的 {@link LoadedPluginConfig.entries}——`--dump-config` 印的那一份。投影只留
  *   `name`、`id`、`disabled`。
  * - **設定雜湊**：同一份清單整份（含 `config`）的穩定序列化（`stable-stringify.ts`，同 eval 的題庫版本），取**帶鍵**的
@@ -73,8 +73,8 @@ export function pluginRowsOf(entries: readonly ConfigEntry[]): StoredSessionPlug
 }
 
 /**
- * 一段文字的帶鍵雜湊：`hmac-sha256:<16 個十六進位字元>`。**設定雜湊與快照裡的設定版本共用這一支**
- * （[#1442](https://github.com/DemianLi/nexus-agent/issues/1442) Q2 (a)）：同一把鍵、同一種寫法，讀的人不用分兩套。
+ * 一段文字的帶鍵雜湊：`hmac-sha256:<16 個十六進位字元>`。**設定雜湊與快照裡的設定版本共用這一支**：
+ * 同一把鍵、同一種寫法，讀的人不用分兩套。
  *
  * @param text - 要雜湊的文字（呼叫端用 `stableStringify` 序列化過）。
  * @param key - {@link CONFIG_HASH_KEY_FILE} 那一把。
@@ -145,7 +145,7 @@ export async function loadConfigHashKey(
 }
 
 /**
- * 起動期讀一次鍵與建置版本，交回一支「給一份清單算那三格」的函式。serve 每條 thread 組裝時重讀清單（#1405），
+ * 起動期讀一次鍵與建置版本，交回一支「給一份清單算那三格」的函式。serve 每條 thread 組裝時重讀清單，
  * header 要描述那條 thread 實際掛的那一份，所以清單每條各給；鍵與建置版本是行程的性質，讀一次，鍵讀不到也只講一次。
  *
  * @param options - 同 {@link resolveSessionHeaderMetadata}，不帶清單。

@@ -1,15 +1,14 @@
 /**
- * 按內容搜尋以前的 thread（[#631](https://github.com/DemianLi/nexus-agent/issues/631)）。線上的契約見 `@nexus/wire` 的
+ * 按內容搜尋以前的 thread。線上的契約見 `@nexus/wire` 的
  * `THREAD_SEARCH_PATH`，設定見 `settings/thread-search.ts`。
  *
  * ## 搜得到的一定列得出來；活的讀記憶體
  *
  * 一條 thread 都不為它啟動。可見的集合就是列表的（`session-list.ts` 的 `listVisibleThreads`：root、`cwd` 對得上、
- * header 讀得懂）。列與讀都經過 `SessionStore`（`list` 與 `open(id, 'read')`，
- * [#665](https://github.com/DemianLi/nexus-agent/issues/665)）。**多人共用主機時各搜各的**：
+ * header 讀得懂）。列與讀都經過 `SessionStore`（`list` 與 `open(id, 'read')`）。**多人共用主機時各搜各的**：
  * 存放處是這個 home 底下的，別人的日誌不在裡面。
  *
- * **列表上正活著的那一條讀記憶體**（[#1599](https://github.com/DemianLi/nexus-agent/issues/1599)）：批次窗口還沒寫出去的那一句也搜得到，不活的照舊冷讀。活的集合是 wire handler
+ * **列表上正活著的那一條讀記憶體**：批次窗口還沒寫出去的那一句也搜得到，不活的照舊冷讀。活的集合是 wire handler
  * 已經建好的那幾條（`liveThreads()`，同步、只讀不寫），還在建的不等它。活的那一條：
  *
  * - **stamp 是指紋**：header、切點與整份事件的 SHA-256，內容一變就重讀。
@@ -20,9 +19,9 @@
  *   也受這一道管：讀到一半檔被寫了（例如閒置撤出先離開 `ready`、最後的排空在後面），同一次搜尋裡就重讀，不等下一次。
  *
  * **per-thread 的前台手上沒有活的 thread**（`liveThreads()` 恆為空，日誌在各對話行程裡）：列之前先叫 `beforeList`，請每條活著的對話行程
- * 把批次窗口寫出去，之後全部冷讀（#2689）。沒有記憶體那份 header 可比，對不上的 header 只剩冷讀那一道。
+ * 把批次窗口寫出去，之後全部冷讀。沒有記憶體那份 header 可比，對不上的 header 只剩冷讀那一道。
  *
- * **盤上還沒有檔的活 thread 不進索引**（範圍取捨，#1599）：可見集合是列表，列表本身也不列
+ * **盤上還沒有檔的活 thread 不進索引**（範圍取捨）：可見集合是列表，列表本身也不列
  * 它（web 把不在清單上的內容命中丟掉，`web/src/lib/thread-search.ts` 的檔頭），收進來也看不到。
  *
  * ## 索引：`node:sqlite` 的 FTS5，只放在記憶體裡
@@ -35,21 +34,20 @@
  * 索引檔只放記憶體：serve 重開之後第一次搜尋重建。
  *
  * **`node:sqlite` 在 `openAt: never` 時一次都不載入**：Node 22 載入它會在 stderr 印一行實驗功能的警告。載不起來
- * （Node 22.13 以前要加旗標）時，搜尋回失敗、說明要哪一版，其他功能照常——當時 `package.json` 的 `engines` 因此沒有收緊。
- * （[#746](https://github.com/DemianLi/nexus-agent/issues/746) 為了 undici 8 把下限收到 22.19，這條退路對受支援的版本已走不到，留著是給跳過 `engines` 的人。）
+ * （Node 22.13 以前要加旗標）時，搜尋回失敗、說明要哪一版，其他功能照常。`engines` 的下限是 22.19，只有跳過 `engines` 的人走得到這條退路。
  *
  * ## 搜什麼：只搜模型現在看得到的那一串
  *
  * **沒有 surface 那一軸**，拿推模型歷史那一支
  * （`@nexus/core` 的 `replayConversation`）代替：推出來的那一串就是模型現在看得到的，`origin` 交出每一則出自哪一顆事件。
- * 被壓縮換掉的那幾則不在串上，換上去的摘要在（demian 2026-09-27 拍板）。
+ * 被壓縮換掉的那幾則不在串上，換上去的摘要在。
  *
  * 收的事件：
  *
  * | 我們的事件 | 收什麼 |
  * | --- | --- |
  * | `turn/start`（人打的字，與目標排的那一輪，與背景子代理的結算通知） | 那段字 |
- * | `user/message`（外掛塞的；人在輪中插的話；引用別的會話的快照，#713） | 文字區塊 |
+ * | `user/message`（外掛塞的；人在輪中插的話；引用別的會話的快照） | 文字區塊 |
  * | `compaction/summary` 的 `summary` | 文字區塊 |
  * | `assistant/message` | 文字區塊；要叫的工具的名字與參數 |
  *
@@ -65,7 +63,7 @@
  * ## 怎麼比：偏離
  *
  * **連續的中文在 unicode61
- * 裡是一整個詞**，句子中間的「搜尋」「會話」都搜不到（2026-09-27 實測，`node:sqlite`）。demian 2026-09-27 拍板偏離：
+ * 裡是一整個詞**，句子中間的「搜尋」「會話」都搜不到（2026-09-27 實測，`node:sqlite`），所以偏離：
  *
  * - 斷詞換成 **trigram**（每三個字切一段）。
  * - 比對是**子字串**：一律 `LIKE`。三個字以上的 `LIKE` 走 trigram 的索引；不到三個字（兩個字的中文詞、`AI`）整表掃。
@@ -244,8 +242,8 @@ export interface SearchDocument {
 }
 
 /**
- * 訊息的文字，扣掉只給模型看的區塊（{@link isModelOnlyBlock}）：點名子代理時接在後面的提示（[#328](https://github.com/DemianLi/nexus-agent/issues/328)）
- * 與嵌入頁附的畫面情境（#2367）。那些是固定字，不是使用者打的；不扣掉，搜「子代理」「委派」會命中每一句被點名的話。
+ * 訊息的文字，扣掉只給模型看的區塊（{@link isModelOnlyBlock}）：點名子代理時接在後面的提示
+ * 與嵌入頁附的畫面情境。那些是固定字，不是使用者打的；不扣掉，搜「子代理」「委派」會命中每一句被點名的話。
  * 判準同 `conversation-history.ts` 的 `textOf`。
  */
 function textWithoutModelOnlyBlocks(message: BaseMessage): string {
@@ -329,7 +327,7 @@ export function searchDocuments(events: readonly SessionEvent[]): SearchDocument
 type Sqlite = typeof import('node:sqlite');
 
 /**
- * 一條活的 thread（[#1599](https://github.com/DemianLi/nexus-agent/issues/1599)）：wire handler 的 `liveThreads()` 交出來的，
+ * 一條活的 thread：wire handler 的 `liveThreads()` 交出來的。
  */
 export interface LiveThread {
   readonly threadId: string;
@@ -348,12 +346,12 @@ export interface ThreadSearchOptions {
   readonly cwd: string;
   readonly openAt: ThreadSearchConfig['openAt'];
   /**
-   * 現在活著的 thread（#1599）。**同步**：對帳開頭與交易提交之前各叫一次，兩次的 id 集合不同就整次重來。省略＝沒有活的，一律冷讀。
+   * 現在活著的 thread。**同步**：對帳開頭與交易提交之前各叫一次，兩次的 id 集合不同就整次重來。省略＝沒有活的，一律冷讀。
    * serve 在 wire handler 建好之後才拿得到，所以給的是一支延遲讀 handler 的函式。
    */
   readonly liveThreads?: () => readonly LiveThread[];
   /**
-   * 列持久層之前叫一次（#2689）：per-thread 的前台拿它請每條活著的對話行程先排空，之後照舊冷讀。失敗由它自己記；拋了當沒排空，
+   * 列持久層之前叫一次：per-thread 的前台拿它請每條活著的對話行程先排空，之後照舊冷讀。失敗由它自己記；拋了當沒排空，
    * 搜尋照舊往下走。`openAt: never` 與沒接落盤時不叫。放在列之前而不是對帳之前：排空寫了檔，先列好的那一份 revision 就舊了，
    * 第一次對帳一定對不上、白用掉一次穩定觀察。
    */
@@ -740,7 +738,7 @@ function sameIds(
 
 /**
  * 讀一條的 header 與整份本文。**中間壞掉的撿回讀得懂的**（`salvage`），同列表不擋它。header 交回去給 {@link assertSameSource} 比。
- * 經 `readColdSession`（[#1598](https://github.com/DemianLi/nexus-agent/issues/1598)）：死在一輪中間的那一份在記憶體補平，推得出歷史，不退回整份都收。
+ * 經 `readColdSession`：死在一輪中間的那一份在記憶體補平，推得出歷史，不退回整份都收。
  *
  * 列與讀之間那一份變了——被刪掉、或 header 讀不懂了（別的行程以更新的版本續接過）——是 `undefined`：
  * 不讓一條拖垮整次搜尋。
@@ -757,7 +755,7 @@ async function readForSearch(
       error instanceof SessionNotFoundError ||
       error instanceof SessionCorruptionError ||
       error instanceof SessionFormatUnsupportedError ||
-      // 讀不進這個行程（#2115，太大或額度被佔滿）：搜不到它的內容，同壞檔，不讓一條拖垮整次搜尋。
+      // 讀不進這個行程（太大或額度被佔滿）：搜不到它的內容，同壞檔，不讓一條拖垮整次搜尋。
       error instanceof SessionLogTooLargeError
     ) {
       return undefined;
