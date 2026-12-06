@@ -12,13 +12,7 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { WireHandler } from './wire-handler.js';
 
-export async function until(predicate: () => boolean, ms = 8000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
+export { until } from './fixtures.js';
 
 export const CASES = [
   {

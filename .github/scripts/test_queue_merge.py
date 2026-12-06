@@ -55,9 +55,15 @@ class FakeGh:
         self.merged_state = 'MERGED'
         self.fail_on: str | None = None
         self.dispatch_error: str | None = None
+        self.on: dict[tuple[str, ...], str | Exception] = {}
 
     def __call__(self, args: list[str]) -> str:
         self.calls.append(args)
+        for prefix, answer in self.on.items():
+            if args[: len(prefix)] == list(prefix):
+                if isinstance(answer, Exception):
+                    raise answer
+                return answer
         if self.fail_on and args[0] == self.fail_on:
             raise RuntimeError(f'gh {args[0]} 失敗：Resource not accessible by integration')
         if args[:2] == ['workflow', 'run'] and self.dispatch_error:
@@ -290,16 +296,8 @@ class Robustness(unittest.TestCase):
     def test_unreadable_pr_is_returned_and_the_next_one_is_processed(self) -> None:
         gh = FakeGh()
         gh.queue = [7, 9]
-        original = gh.__call__
-
-        def call(args: list[str]) -> str:
-            if args[:3] == ['pr', 'view', '7']:
-                gh.calls.append(args)
-                raise RuntimeError('gh pr view 失敗：HTTP 502')
-            return original(args)
-
-        queue = Queue('o/r', gh=call, patch_id=lambda repo, number: PID, sleep=lambda s: None, clock=lambda: 0.0, timeout=120)
-        results = queue.drain()
+        gh.on[('pr', 'view', '7')] = RuntimeError('gh pr view 失敗：HTTP 502')
+        results = make(gh).drain()
         self.assertEqual([n for n, _ in results], [7, 9])
         self.assertTrue(results[0][1].startswith('returned'))
         self.assertEqual(results[1][1], 'merged')
@@ -308,16 +306,8 @@ class Robustness(unittest.TestCase):
 
     def test_unparseable_pr_json_is_returned(self) -> None:
         gh = FakeGh()
-        original = gh.__call__
-
-        def call(args: list[str]) -> str:
-            if args[:3] == ['pr', 'view', '7']:
-                gh.calls.append(args)
-                return '<html>'
-            return original(args)
-
-        queue = Queue('o/r', gh=call, patch_id=lambda repo, number: PID, sleep=lambda s: None, clock=lambda: 0.0, timeout=120)
-        self.assertTrue(queue.process(7).startswith('returned'))
+        gh.on[('pr', 'view', '7')] = '<html>'
+        self.assertTrue(make(gh).process(7).startswith('returned'))
         self.assertEqual(len(gh.ran('pr', 'edit')), 1)
 
     def test_unlistable_queue_fails_the_run_with_the_reason(self) -> None:
@@ -332,17 +322,9 @@ class Robustness(unittest.TestCase):
     def test_failed_return_does_not_stop_the_next_pr(self) -> None:
         gh = FakeGh()
         gh.queue = [7, 9]
-        original = gh.__call__
-
-        def call(args: list[str]) -> str:
-            if args[:3] == ['pr', 'edit', '7']:
-                raise RuntimeError('gh pr edit 失敗：403')
-            if args[:3] == ['pr', 'view', '7']:
-                raise RuntimeError('gh pr view 失敗：502')
-            return original(args)
-
-        queue = Queue('o/r', gh=call, patch_id=lambda repo, number: PID, sleep=lambda s: None, clock=lambda: 0.0, timeout=120)
-        results = queue.drain()
+        gh.on[('pr', 'edit', '7')] = RuntimeError('gh pr edit 失敗：403')
+        gh.on[('pr', 'view', '7')] = RuntimeError('gh pr view 失敗：502')
+        results = make(gh).drain()
         self.assertTrue(results[0][1].startswith('failed:'))
         self.assertEqual(results[1], (9, 'merged'))
 

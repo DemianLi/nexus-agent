@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 from check_upgrade_guides import collect_violations
+from testsupport import write
 
 TAGS = {'v0.5.19'}
 
@@ -41,10 +42,7 @@ def tree(files: dict[str, str]) -> list[str]:
     """files 放在 docs/upgrade-guide 底下。"""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        for rel, text in files.items():
-            path = root / 'docs/upgrade-guide' / rel
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text, encoding='utf-8')
+        write(root / 'docs/upgrade-guide', files)
         return collect_violations(root, TAGS)
 
 

@@ -33,7 +33,7 @@ import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { formatScanReport, readSessionLogs, scanSessionLog } from './eval/session-scan.js';
 import type { LoadedSessionLog } from './eval/session-scan.js';
-import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH } from './fixtures.js';
+import { emptyCommandPoint, loopbackRequest, TEST_BROWSER_AUTH, until } from './fixtures.js';
 import { createJsonlSessionStore } from './jsonl-session-store.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
@@ -54,14 +54,6 @@ afterEach(async () => {
   for (const handler of opened.splice(0)) await handler.close();
   await rm(dir, { recursive: true, force: true });
 });
-
-async function until(predicate: () => boolean, ms = 8000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
 
 /** 三條派法：工具名、參數、要不要開背景宿主、目錄上該記的生命週期。 */
 const CASES = [

@@ -13,9 +13,10 @@ from __future__ import annotations
 
 import argparse
 import re
-import subprocess
 import sys
 from pathlib import Path
+
+from project_paths import tracked
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -79,11 +80,6 @@ def file_violations(root: Path, paths: list[str]) -> list[str]:
             continue
         found += text_violations(data.decode('utf-8', errors='replace'), path)
     return found
-
-
-def tracked(root: Path) -> list[str]:
-    out = subprocess.run(['git', 'ls-files', '-z'], cwd=root, capture_output=True, check=True).stdout
-    return [p for p in out.decode('utf-8').split('\0') if p]
 
 
 def main(argv: list[str] | None = None) -> int:

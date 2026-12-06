@@ -20,6 +20,7 @@ import { z } from 'zod';
 
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
+import { until } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedToolCall, ScriptedTurn } from './scripted-model.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
@@ -41,13 +42,6 @@ const exists = (path: string) =>
     () => true,
     () => false,
   );
-async function until(predicate: () => boolean, ms = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > ms) throw new Error('等太久了');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-  }
-}
 
 async function assemble(options: {
   rootTurns: ScriptedTurn[];
@@ -224,7 +218,7 @@ describe('背景（subagent）', () => {
     try {
       const result = await run.say();
       expect(toolTexts(result.messages)[0]).toMatch(/bg-[0-9a-f]{12}/);
-      await until(() => run.workerModel.prompts.length >= 2);
+      await until(() => run.workerModel.prompts.length >= 2, 5000);
       expect(run.workerModel.boundToolNames).not.toContain('write_file');
       expect(JSON.stringify(run.workerModel.prompts.at(-1))).toContain('被設定遮掉了');
       expect(await exists(join(dir, 'leak.txt'))).toBe(false);
