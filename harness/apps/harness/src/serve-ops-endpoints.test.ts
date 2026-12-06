@@ -491,7 +491,7 @@ describe('驗收 8：子行程起真的 serve，接線拿掉就紅', () => {
     );
     child = spawned;
     let stdout = '';
-    const authenticatedUrl = await new Promise<string>((resolve, reject) => {
+    const servedUrl = await new Promise<string>((resolve, reject) => {
       spawned.stdout.setEncoding('utf8');
       spawned.stdout.on('data', (chunk: string) => {
         stdout += chunk;
@@ -500,7 +500,7 @@ describe('驗收 8：子行程起真的 serve，接線拿掉就紅', () => {
       });
       spawned.once('exit', () => reject(new Error(`serve 沒有起來就結束了：${stdout}`)));
     });
-    const origin = new URL(authenticatedUrl).origin;
+    const origin = new URL(servedUrl).origin;
     const token = await tokenOf(where);
 
     expect((await fetch(`${origin}/livez`)).status).toBe(200);
