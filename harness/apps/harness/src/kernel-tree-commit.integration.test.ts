@@ -29,6 +29,18 @@ function droppedOf(loaded: {
   return loaded.dropped.map((one) => `${one.id}｜${one.stage}｜${one.message}`);
 }
 
+/** 第一次 commit 之後樹與葉子的狀態：沒掛上時 dropped 是空的（判定是 off），要看 events 與工具才知道卡在哪（#3734）。 */
+function mountedState(
+  leaf: Joined,
+  loaded: Parameters<typeof droppedOf>[0],
+): { dropped: string[]; events: string[]; tools: unknown } {
+  return {
+    dropped: droppedOf(loaded),
+    events: [...leaf.events],
+    tools: leaf.root.tree.kernelTools(V2_FIXTURE_ID),
+  };
+}
+
 interface Joined {
   readonly root: LeafRoot;
   readonly client: PairClient;
@@ -120,14 +132,20 @@ describe.skipIf(BIN === undefined)(
     it('清單的設定照樣帶進內核，列掛起來、工具登進樹，Loader 裡沒有這一列', async () => {
       const { leaf, list } = await boot();
       const result = await list(row("    suffix: '？'\n"));
-      expect(droppedOf(result)).toEqual([]);
-      expect(leaf.root.tree.kernelTools(V2_FIXTURE_ID)).toEqual([V2_FIXTURE_TOOL]);
-      expect(leaf.events).toEqual(['apply:？']);
+      expect(mountedState(leaf, result)).toEqual({
+        dropped: [],
+        events: ['apply:？'],
+        tools: [V2_FIXTURE_TOOL],
+      });
     });
 
     it('改設定：先掛新的、再收舊的，換掉之後工具還在、那一列仍然起著', async () => {
       const { leaf, list } = await boot();
-      expect(droppedOf(await list(row("    suffix: '？'\n")))).toEqual([]);
+      expect(mountedState(leaf, await list(row("    suffix: '？'\n")))).toEqual({
+        dropped: [],
+        events: ['apply:？'],
+        tools: [V2_FIXTURE_TOOL],
+      });
       const result = await list(row("    suffix: '！！'\n"));
       expect(droppedOf(result)).toEqual([]);
       expect(leaf.events.slice(0, 2)).toEqual(['apply:？', 'apply:！！']);
@@ -142,7 +160,11 @@ describe.skipIf(BIN === undefined)(
 
     it('停用：那一列被收掉，工具撤回；再啟用又掛上', async () => {
       const { leaf, list } = await boot();
-      expect(droppedOf(await list(row("    suffix: '？'\n")))).toEqual([]);
+      expect(mountedState(leaf, await list(row("    suffix: '？'\n")))).toEqual({
+        dropped: [],
+        events: ['apply:？'],
+        tools: [V2_FIXTURE_TOOL],
+      });
       const off = await list(row("    suffix: '？'\n", '  disabled: true\n'));
       expect(droppedOf(off)).toEqual([]);
       await expect.poll(() => leaf.root.tree.kernelTools(V2_FIXTURE_ID)).toEqual([]);
@@ -153,7 +175,11 @@ describe.skipIf(BIN === undefined)(
 
     it('葉子拒掛：提交被拒，原因進 dropped，舊的那一列沒動', async () => {
       const { leaf, list } = await boot();
-      expect(droppedOf(await list(row("    suffix: '？'\n")))).toEqual([]);
+      expect(mountedState(leaf, await list(row("    suffix: '？'\n")))).toEqual({
+        dropped: [],
+        events: ['apply:？'],
+        tools: [V2_FIXTURE_TOOL],
+      });
       const result = await list(row('    refuse: true\n'));
       expect(result.dropped.map((one) => one.id)).toEqual([V2_FIXTURE_ID]);
       expect(result.dropped[0]?.stage).toBe('apply');
