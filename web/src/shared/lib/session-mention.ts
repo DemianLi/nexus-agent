@@ -9,7 +9,7 @@
  * - **還沒被領走的話仍是原文**（`inbox` 的 `items`、`nextStep`）：停靠列的預覽、待送插話泡泡要顯示時走
  *   {@link mentionDisplayText}，把引用換成 `@標題`，不然畫面上會露出一長串 base64。被領走之後伺服器已經換成 `@標題`，
  *   並帶 `references`（{@link referenceSegments}）。
- * - **能不能點**看清單（Q3）：清單只列這台 server 同工作目錄、切得過去的主會話，所以「在清單上」就是「同專案的主會話」。
+ * - **能不能點**看清單：清單只列這台 server 同工作目錄、切得過去的主會話，所以「在清單上」就是「同專案的主會話」。
  *   別的專案、子代理、清單上還沒有的，只顯示、不能點。
  */
 
@@ -35,7 +35,7 @@ function directoryName(cwd: string): string {
 }
 
 /**
- * 候選換成選單上的列，照伺服器給的先後（同工作區的已排在前）。有 `parentSessionId` 的是子代理（Q4），列上寫它屬於
+ * 候選換成選單上的列，照伺服器給的先後（同工作區的已排在前）。有 `parentSessionId` 的是子代理，列上寫它屬於
  * 哪條會話——**用 `parentLabel`，不畫 id**。別的專案的主會話後面加目錄名，同專案的什麼都不加。
  */
 export function sessionRows(

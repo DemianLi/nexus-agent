@@ -57,7 +57,7 @@ export function ModelSeat({
   const efforts = current === undefined ? undefined : reasoningOf(current);
   const effortName = efforts?.efforts.find((item) => item.id === effort)?.name;
 
-  // 跟伺服器記的一樣才不送；顯示的那份可能是型錄換掉後退到的部署預設（#2288）。
+  // 跟伺服器記的一樣才不送；顯示的那份可能是型錄換掉後退到的部署預設。
   const select = (next: ModelSelection) => {
     if (pickChangesNothing(catalog, seat.recorded, next)) return;
     void seat.select(next).then((failure) => {

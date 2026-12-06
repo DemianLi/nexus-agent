@@ -12,7 +12,7 @@ import {
 } from '@/components/ui/message-scroller';
 
 /**
- * message-scroller 換成 SG 版（#1638 PR B）之後，nexus 這邊的本地修改（README 第 44 條；第 41 條 #1687 撤掉）與按鈕的 `data-slot`。
+ * message-scroller 換成 SG 版之後，nexus 這邊的本地修改（README 第 44 條；第 41 條 #1687 撤掉）與按鈕的 `data-slot`。
  * CSS 有沒有真的命中（計算後的 transition、transform、content-visibility）jsdom 量不到，由 `guard/` 量（`?overlay=messages`）。
  */
 

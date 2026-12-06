@@ -22,7 +22,7 @@ import { WithRightSidebar, memoryStorage } from '@/test/right-sidebar';
 import { stubNarrowScreen } from '@/test/narrow-screen';
 
 /**
- * 計劃審核的畫面（#654）：面板、計劃卡、右側欄的「計劃」分頁。送出去的形狀與「要求修改」不停這一輪驗在
+ * 計劃審核的畫面：面板、計劃卡、右側欄的「計劃」分頁。送出去的形狀與「要求修改」不停這一輪驗在
  * `app/App.threads.test.tsx`；規則驗在 `features/plan/review-view.test.ts`。
  */
 
@@ -266,7 +266,7 @@ describe('計劃卡', () => {
       undefined,
       '要求修改',
     ],
-    // 停止比碼不比字（#667）。
+    // 停止比碼不比字。
     ['failed', 'Error: tool call aborted before dispatch', ABORTED_BEFORE_DISPATCH_CODE, '停止'],
   ] as const)('結果 %s／%s／%s：chip 寫「%s」', async (status, error, errorCode, label) => {
     await mount({

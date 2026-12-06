@@ -2,7 +2,7 @@ import type { ThreadSummary } from '@nexus/wire';
 
 /**
  * 一條會話叫什麼：側欄列表、會話標頭與瀏覽器分頁標題講同一句（[#655](https://github.com/DemianLi/nexus-agent/issues/655)）。
- * 標題由 harness 推（`ConversationState.title`，#647／#649），第一句人話開跑時到；之後模型產生的標題（#650）會再推一次，
+ * 標題由 harness 推（`ConversationState.title`，#647／#649），第一句人話開跑時到；之後模型產生的標題會再推一次，
  * 後到的取代先到的。
  *
  * @module
@@ -27,7 +27,7 @@ export function threadLabel(title: string | null | undefined, blank: boolean): s
 }
 
 /**
- * 會話標頭寫什麼（Q1）：同 {@link threadLabel}。**還沒連上又什麼都沒有時寫產品名**：接回一條既有的會話，歷史到之前
+ * 會話標頭寫什麼：同 {@link threadLabel}。**還沒連上又什麼都沒有時寫產品名**：接回一條既有的會話，歷史到之前
  * 畫面上是空的，照規則會先閃一下「新會話」再換成標題。
  */
 export function headerTitle(title: string | null, blank: boolean, connected: boolean): string {
@@ -41,7 +41,7 @@ export function documentTitle(title: string | null): string {
 }
 
 /**
- * 側欄列表是快照（打開側欄、全域下行接上時各抓一次，#632）；**目前這一列**的標題以即時推來的為準（Q3），別的列維持快照。
+ * 側欄列表是快照（打開側欄、全域下行接上時各抓一次，#632）；**目前這一列**的標題以即時推來的為準，別的列維持快照。
  * 有標題就表示已經開跑過，所以一併不再算空白。要在過濾與分組之前套，搜尋與分組才吃得到新標題。
  */
 export function withCurrentTitle(

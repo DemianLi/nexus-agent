@@ -2,7 +2,7 @@ import type { ConversationStatus, PlanModePayload } from '@nexus/wire';
 
 /**
  * 輸入框上方的計劃模式標籤在畫面上的判斷（[#900](https://github.com/DemianLi/nexus-agent/issues/900)）。資料是
- * harness 的投影 `ConversationState.planMode`（#895）。
+ * harness 的投影 `ConversationState.planMode`。
  *
  * 照 dsh 的 `PlanChip`：**只在開著時才畫，只負責退出**——進入走 `/plan` 斜線命令。`null` 是「日誌上還沒有過
  * `plan/mode`」，等同關著，不是「還沒收到」，所以不畫。

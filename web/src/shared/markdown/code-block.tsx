@@ -9,7 +9,7 @@
  *   是 shiki 文件指定的 innerHTML 用法。
  * - **純文字**：不認得的語言、lazy 文法還在載、還沒捲進可視範圍。
  *
- * 外觀是 nexus 自己的（`.md-code`，`src/styles/markdown.css`）；dsh 的行號不在這張卡的範圍。
+ * 外觀是 nexus 自己的（`.md-code`，`src/styles/markdown.css`）。
  *
  * **複製鈕只給 markdown 的 fence**（`copyable`，[#1305](https://github.com/DemianLi/nexus-agent/issues/1305)）：
  * 複製的是區塊內的原始碼（不含圍欄），跟回覆的複製鈕共用 {@link CopyButton}。工具卡的參數不帶。

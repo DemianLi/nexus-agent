@@ -19,7 +19,7 @@ export interface SentAttachmentView {
   readonly name: string;
   /** 第二行：`副檔名 · 大小`；圖沒有副檔名就用媒體型別（`image/jpeg` → `JPEG`），圖另帶 `寬×高`。 */
   readonly detail: string;
-  /** 模型已看不到這一件（#1270）：為了不超過圖片上限被換成佔位字，附件本身還在、縮圖照樣讀得到。 */
+  /** 模型已看不到這一件：為了不超過圖片上限被換成佔位字，附件本身還在、縮圖照樣讀得到。 */
   readonly omitted: boolean;
 }
 

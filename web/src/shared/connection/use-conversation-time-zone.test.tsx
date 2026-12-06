@@ -40,7 +40,7 @@ function setup() {
     } as Event,
   ];
   const client = idleClient(events, {
-    // 開頭的字在清單上才是命令（#1929）。
+    // 開頭的字在清單上才是命令。
     slashList: async () => ({ kind: 'ok', commands: [{ name: 'help', description: '說明' }] }),
     slashRun: async (...args: unknown[]) => {
       slashed.push(args);
@@ -110,7 +110,7 @@ describe('send 帶上瀏覽器時區（#1630）', () => {
     stubBrowserZone(() => 'Asia/Taipei');
     const { client, started, slashed } = setup();
     const result = await mounted(client);
-    // 命令清單到了才認得 `/help`（#1929）。
+    // 命令清單到了才認得 `/help`。
     await waitFor(() => expect(result.current.slashCommands).toHaveLength(1));
     await act(async () => {
       await result.current.send('/help');

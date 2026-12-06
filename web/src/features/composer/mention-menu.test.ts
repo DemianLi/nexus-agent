@@ -15,7 +15,7 @@ import {
 } from '@/features/composer/mention-menu';
 import type { MentionMenuEvent, MentionMenuState } from '@/features/composer/mention-menu';
 
-/** `@` 選單的非同步狀態（#653），照 dsh `menuReduce`。 */
+/** `@` 選單的非同步狀態，照 dsh `menuReduce`。 */
 
 const file = (path: string): FileReferenceCandidate => ({ path, kind: 'file' });
 const ok = (...candidates: FileReferenceCandidate[]): FileReferenceListOutcome => ({
@@ -92,7 +92,7 @@ describe('鍵盤', () => {
   });
 });
 
-/** 兩個來源（#713）：檔案、會話與子代理，各回各的、各記各的可不可用。 */
+/** 兩個來源：檔案、會話與子代理，各回各的、各記各的可不可用。 */
 describe('兩個來源', () => {
   const session = (
     sessionId: string,

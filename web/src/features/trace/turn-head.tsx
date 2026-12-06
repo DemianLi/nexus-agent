@@ -62,7 +62,7 @@ const END_TONE_DOT: Readonly<Partial<Record<EndTone, string>>> = {
 };
 
 /**
- * 狀態膠囊（#1690 T8）：字一律是膠囊的前景色，色調畫在字前面的小圓點上：完成 `status-done`、停在中斷點（等核准或回答，#1468 Q14 的
+ * 狀態膠囊：字一律是膠囊的前景色，色調畫在字前面的小圓點上：完成 `status-done`、停在中斷點（等核准或回答，#1468 Q14 的
  * 「需要你處理」）`status-interrupted`；進行中換成 `DotLoader`；失敗是 SG 的 `destructive` 膠囊；其餘收法沒有點，只靠字。
  * 圓點是非文字，門檻 3。不用 `default`：SG 把 `default` 膠囊畫成實心的墨色玻璃。
  */

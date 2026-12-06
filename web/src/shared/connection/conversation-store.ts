@@ -8,7 +8,7 @@
  * **快照是「已交給 React 的那一份」**，不是 `FramePublisher.current`：後者在動畫幀排著時已經往前走了，面板讀到它會比對話區
  * 早看到還沒畫出來的字。所以 `set` 跟 `setState` 在同一個發布回呼裡（`use-conversation.ts`），兩邊同一刻換、同一份。
  *
- * 放的是整份狀態而不是挑好的投影：成本分頁（#1032）要讀 `projections` 裡的 `token-usage` 與 `session-stats`，同一條線就夠。
+ * 放的是整份狀態而不是挑好的投影：成本分頁要讀 `projections` 裡的 `token-usage` 與 `session-stats`，同一條線就夠。
  *
  * @module
  */

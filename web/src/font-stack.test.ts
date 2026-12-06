@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { readCascade, type Cascade } from './styles/css-cascade';
 
 /**
- * `--font-mono` 有兩個讀者，兩個都要量（#1512）：
+ * `--font-mono` 有兩個讀者，兩個都要量：
  *
  * - **`font-mono` 這類 utility**：Tailwind 編譯時就把 `@theme` 疊出來的最後一條寫進規則，執行期的覆寫改不到它。
  * - **`var(--font-mono)`**（`markdown.css` 的程式碼）：執行期讀 `<html>` 上的自訂屬性。`@theme` 編出來的那條在 theme layer，

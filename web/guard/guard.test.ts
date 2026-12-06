@@ -1,5 +1,5 @@
 // @vitest-environment node
-/** 瀏覽器護欄（#1512）：出貨 CSS 的焦點、對比、陰影與 modal 浮層。量具與 Chrome、伺服器的生命週期在 `harness.ts`。 */
+/** 瀏覽器護欄：出貨 CSS 的焦點、對比、陰影與 modal 浮層。量具與 Chrome、伺服器的生命週期在 `harness.ts`。 */
 import { readFileSync } from 'node:fs';
 
 import { type Page } from 'playwright-core';
@@ -725,7 +725,7 @@ const OVERLAY_NAMES = [
 ];
 
 /**
- * axe 掃每個子頁（#2765）：上面那一組只掃總覽，浮層開著、選單展開的樣子都在子頁上。
+ * axe 掃每個子頁：上面那一組只掃總覽，浮層開著、選單展開的樣子都在子頁上。
  * 每頁亮暗各掃一次；違規照「規則 元素」合起來比，不分是哪一頁的。問整份文件結構的規則不跑（`AXE_PAGE_RULES`）。
  */
 describe.each<Theme>(['light', 'dark'])('axe 掃每個子頁（#2765）：%s', (theme) => {
@@ -864,7 +864,7 @@ describe.each<Theme>(['light', 'dark'])('Button 的尺寸與停用（#2762）：
 });
 
 /**
- * Windows 高對比的通用門檻（#2796）：每一個測試頁上，表示選取的元素與 SG 的面在 `forced-colors: active` 下都要有邊框或外框。
+ * Windows 高對比的通用門檻：每一個測試頁上，表示選取的元素與 SG 的面在 `forced-colors: active` 下都要有邊框或外框。
  * 新元件畫在測試頁上就會被量到，不必逐個加案例。只開亮色：高對比下顏色由系統色決定，亮暗畫出來一樣。
  * `data-active`、`data-checked`、`data-state` 不算在內：它們的意思每個元件不一樣，有的自己另畫了記號（勾、圓點）。
  */
@@ -1005,7 +1005,7 @@ describe('Windows 高對比：每個測試頁（#2796）', () => {
 });
 
 /**
- * Windows 高對比（#2796）：瀏覽器把底色換成系統色、拿掉陰影之後，選取與面的邊界要靠外框看得出來。
+ * Windows 高對比：瀏覽器把底色換成系統色、拿掉陰影之後，選取與面的邊界要靠外框看得出來。
  * 量的是 Chrome 模擬的 `forced-colors: active`，不是真的 Windows。
  */
 describe.each<Theme>(['light', 'dark'])('Windows 高對比（#2796）：%s', (theme) => {

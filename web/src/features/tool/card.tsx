@@ -3,7 +3,7 @@
  * 後面接 nexus 的 trailing（工具名、待辦「+N」、子代理狀態字、歸屬、狀態字），寫檔／改檔再接 SG 畫的 `+N −M`；展開看參數、結果、錯誤、diff，
  * 或 SG 欄位表達不了的那幾種檢視。`ToolEntry` 怎麼變成 SG 的 `Step` 在轉接層 `features/tool/step.ts`（`toStep`）。
  *
- * - **外觀照 SG**（#1468 Q8）：不再是浮起來的卡片，沒有狀態圖示（它們都是 `aria-hidden`、跟狀態字同義）、沒有執行中的邊框光、
+ * - **外觀照 SG**：不再是浮起來的卡片，沒有狀態圖示（它們都是 `aria-hidden`、跟狀態字同義）、沒有執行中的邊框光、
  *   參數不上色、展開沒有動效。狀態一定有字（規格 §7：不能只靠動效表達）：一列一句的在 label 開頭的「正在」「已」，
  *   其餘在 trailing（label 包在 truncate 裡，窄的時候會被截尾）。
  *   執行中 SG 會讓按鈕閃（`animate-pulse`），覆寫檔停掉（波谷時次要字的對比不到 4.5，Q5 優先）。
@@ -11,9 +11,9 @@
  * - **報讀**（§8）：狀態變化不唸，狀態由狀態列講；按鈕的名稱含標題、摘要與狀態字（一列一句的是那一句）。
  * - **寫檔／改檔的 diff 交給 SG**（#601；#1685 B 起是 `step.patch`）：列上的 `+N −M` 與展開後的 `DiffView` 都由 vendor 畫，
  *   上限與報讀在 nexus 層 `components/ui/diff-view.tsx`。手機版的歸屬照樣畫在 children 槽（patch `0018` 的 patch 分支也接 children）。
- * - **SG 欄位表達不了的畫在 children 槽**（patch `0018`，接在 SG 的明細後面）：讀檔卡與搜尋卡（#625）、提問清單（§4.3，#409、#439）、
- *   交付清單（#441）、待辦快照（#575）、撞到輸出上限的說明與寫到一半的結果（#608）、
- *   背景子代理的模型行與面板（#869、#889）、手機版的歸屬。這幾種的結果只畫在這裡，`toStep` 不設 SG 的 `output`／`error`。
+ * - **SG 欄位表達不了的畫在 children 槽**（patch `0018`，接在 SG 的明細後面）：讀檔卡與搜尋卡、提問清單（§4.3，#409、#439）、
+ *   交付清單、待辦快照、撞到輸出上限的說明與寫到一半的結果、
+ *   背景子代理的模型行與面板、手機版的歸屬。這幾種的結果只畫在這裡，`toStep` 不設 SG 的 `output`／`error`。
  *   哪個工具畫哪一種、摘要怎麼取，見 `features/tool/step.ts` 與它引用的各個 `*-view.ts`。
  * - **外層那一格 div** 帶 `data-testid="tool-entry"`、`data-status`、`data-variant`，給測試與 guard 找。
  */
@@ -127,7 +127,7 @@ export function ToolCard({
   line = false,
 }: {
   entry: ToolEntry;
-  /** 對話裡的一列一句（#3020）：列名寫「正在…」「已…」，不掛狀態 Badge。哪幾顆見 `features/transcript/tool-runs.ts`。 */
+  /** 對話裡的一列一句：列名寫「正在…」「已…」，不掛狀態 Badge。哪幾顆見 `features/transcript/tool-runs.ts`。 */
   line?: boolean;
   /** 一掛上就是展開的（觀測分頁在列上按開才掛這張卡，不必再點第二下，#1033）。 */
   defaultOpen?: boolean;

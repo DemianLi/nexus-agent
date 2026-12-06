@@ -30,7 +30,7 @@ import { basename, dirname } from '@/features/deliverable/present-view';
 /** 收起時先列幾個（dsh `COLLAPSED_PRESENTED_COUNT`）。 */
 export const COLLAPSED_COUNT = 4;
 
-/** 一列的格線：窄時兩欄（圖示｜文字，鈕在文字下一行），內容寬 ≥ 384（列寬 ≥ 408）時三欄（鈕在右邊）。理由見元件裡的註解（#1367）。 */
+/** 一列的格線：窄時兩欄（圖示｜文字，鈕在文字下一行），內容寬 ≥ 384（列寬 ≥ 408）時三欄（鈕在右邊）。理由見元件裡的註解。 */
 export const DELIVERABLE_ROW =
   'grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-1 @sm/deliverable:grid-cols-[auto_minmax(0,1fr)_auto]';
 
@@ -83,7 +83,7 @@ export function DeliverablesCard({
               as="li"
               tone="stage"
               // **用座標當 key，不用列表位置**：同一輪可能宣告兩次同一個路徑，而 `(seq, index)` 本來就唯一
-              // ——`seq` 是日誌位置，一顆事件一個（#452）。列表位置在合併之後不再對應宣告當下的位置。
+              // ——`seq` 是日誌位置，一顆事件一個。列表位置在合併之後不再對應宣告當下的位置。
               key={`${file.seq}:${file.index}`}
               className="@container/deliverable min-w-0 p-3"
               data-testid="deliverable"

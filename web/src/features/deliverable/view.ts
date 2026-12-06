@@ -59,7 +59,7 @@ export function transcriptItems(entries: readonly ConversationEntry[]): Transcri
     if (entry.kind === 'deliverables') {
       id ??= entry.id;
       // **座標在這裡定死**：`index` 取的是它在這一顆事件裡的位置，不是合併之後的位置。合併是畫面的事，
-      // 讀檔路由收的是宣告當下那組座標（#452）。
+      // 讀檔路由收的是宣告當下那組座標。
       files.push(...entry.files.map((file, index) => ({ ...file, seq: entry.seq, index })));
       continue;
     }

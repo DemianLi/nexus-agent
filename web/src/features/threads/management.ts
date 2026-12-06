@@ -54,7 +54,7 @@ export function explainThreadFailure(error: {
     case 'restore_conflict':
       return '原處已經有同一條會話，沒有復原。';
     case 'fork_unavailable':
-      // 分叉指名的那一則分不出去（#1580）：不是收尾的輪、還沒收，或失敗收尾。web 的分支鈕先擋了大半，這是 server 那一道。
+      // 分叉指名的那一則分不出去：不是收尾的輪、還沒收，或失敗收尾。web 的分支鈕先擋了大半，這是 server 那一道。
       return '這一輪還不能分支。';
     default:
       return '這個動作沒成功。';

@@ -9,7 +9,7 @@ import { parseColor } from './color-math';
 import { readCascade } from './css-cascade';
 
 /**
- * 產生器產物（`tokens.generated.css`）的結構與疊上去之後的結果（#1512）。對比度另見 `tokens-contrast.test.ts`。
+ * 產生器產物（`tokens.generated.css`）的結構與疊上去之後的結果。對比度另見 `tokens-contrast.test.ts`。
  *
  * 1. **亮暗成對**：`.dark` 掛在 `<html>` 上，跟 `:root` 落在同一個元素、同 specificity。產物只寫 `:root` 的 token，
  *    暗色會吃到亮色的值（c5 型陷阱）；反過來只寫 `.dark` 的，亮色沒有覆寫、暗色卻有，也是漏。
@@ -17,7 +17,7 @@ import { readCascade } from './css-cascade';
  *    只有 {@link OUT_OF_SRGB} 列名的那幾格可以例外，而且要一字不差等於 SG 原值——SG 升版帶進新的超色域值，這裡會紅。
  * 3. **reduced-transparency 底下面是不透明的**：產物覆寫了 `--card`，排在 SG 後面的無條件值會蓋掉 SG 在那個條件下給的不透明值，
  *    產物要照樣重寫那一段。量的是 `index.css` 疊出來的結果。
- * 4. **`data-glass="opaque"` 底下也是**（#1468 Q7）：SG 在那裡只拿掉 blur，面還是半透明的；產物照 reduced-transparency 那一組值補上。
+ * 4. **`data-glass="opaque"` 底下也是**：SG 在那裡只拿掉 blur，面還是半透明的；產物照 reduced-transparency 那一組值補上。
  *    兩種不透明的退路都要過亮暗鑑別度，過不了的格子由產生器重解，列在 {@link OPAQUE_OVERRIDES}。
  */
 

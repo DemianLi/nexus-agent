@@ -182,7 +182,7 @@ describe('切輪', () => {
 
 describe('決定只存本地', () => {
   it('重新整理之後（同樣的 frame 重放、沒有 appendDecision）決定列不見了，工具卡的失敗還在', () => {
-    // 同一串 frame：核准點上人按了拒絕，被拒的那顆在日誌裡是一張失敗的卡（#297）。
+    // 同一串 frame：核准點上人按了拒絕，被拒的那顆在日誌裡是一張失敗的卡。
     const build = (withDecision: boolean) => {
       const script = new Script();
       const asked = reduceAll(emptyConversation(), [

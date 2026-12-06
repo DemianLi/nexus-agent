@@ -1,8 +1,8 @@
 /**
- * 輸入框的草稿附件（#733）：還沒送出的檔案與圖，排在輸入框底下，可以移除。
+ * 輸入框的草稿附件：還沒送出的檔案與圖，排在輸入框底下，可以移除。
  *
  * 這一層管**畫面上的草稿**與前端先擋的上限（`admitFiles`）；上傳、收據與送出時帶什麼在 `features/attachments/send.ts`，
- * 連線協定在 `@nexus/wire` 的 `attachments.ts`（#732）。
+ * 連線協定在 `@nexus/wire` 的 `attachments.ts`。
  *
  * @module
  */
@@ -32,7 +32,7 @@ export interface ComposerAttachments {
   readonly items: readonly DraftAttachment[];
   readonly onAdd: (files: File[]) => void;
   readonly onRemove: (id: string) => void;
-  /** 每張卡的上傳狀態（#733）；沒有紀錄的卡照常畫。 */
+  /** 每張卡的上傳狀態；沒有紀錄的卡照常畫。 */
   readonly uploads?: UploadStates | undefined;
   /** 取消這一句還在跑的上傳（卡片上的取消鈕）。 */
   readonly onCancelUpload?: (() => void) | undefined;

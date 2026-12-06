@@ -1,5 +1,5 @@
 /**
- * nexus 層（#1680 PR B）：轉出 vendor 的 solid-glass 版（`vendor/solid-glass/components/ui/sidebar.tsx`，Base UI 的 `useRender`），
+ * nexus 層：轉出 vendor 的 solid-glass 版（`vendor/solid-glass/components/ui/sidebar.tsx`，Base UI 的 `useRender`），
  * 外觀照 SG（#1468 Q8；#1281 的字級與收合動效照 Q19 改回 SG）。這個檔沒有本地修改；vendor 檔的五個 patch 登記在
  * `vendor/solid-glass/README.md` 的「本地修改」第 51–55 條：
  *

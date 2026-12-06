@@ -8,7 +8,7 @@ import { MarkdownText } from '@/shared/markdown/text';
 import { mathCompatibility } from '@/shared/markdown/math-compatibility';
 
 /**
- * TeX（#406）。案例照 dsh `ui-primitives/tests/markdown.client.spec.tsx` 與 `markdown-incremental.client.spec.tsx`
+ * TeX。案例照 dsh `ui-primitives/tests/markdown.client.spec.tsx` 與 `markdown-incremental.client.spec.tsx`
  * （本機 clone `ddefc45`）。
  */
 

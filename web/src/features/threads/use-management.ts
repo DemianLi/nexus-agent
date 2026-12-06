@@ -18,7 +18,7 @@ import type {
 } from '@/features/threads/management';
 
 /**
- * 這份列表之後、下一份列表之前，動作回應裡的整份集合。`…Over` 是寫下它時推來的那一份（#2990）：之後又推來新的一份，
+ * 這份列表之後、下一份列表之前，動作回應裡的整份集合。`…Over` 是寫下它時推來的那一份：之後又推來新的一份，
  * 推來的比較新，這一份就不算。推來的每一份都是新的陣列，比參照就分得出來。
  */
 interface Overlay {
@@ -64,8 +64,8 @@ async function settle<V>(
     return { message: error instanceof Error ? error.message : String(error) };
   }
   if (outcome.kind !== 'ok') {
-    // thread 數滿了（改名經 server 的 `threadFor`，冷會話也算）：message 是給管理者的原文，換成給使用者看的那一句（#1483）。
-    // 歷史太深（#1753）、日誌超過額度（#2203）、被別處握著（#2214）、開在別的 home 或工作區（#2222）同理。
+    // thread 數滿了（改名經 server 的 `threadFor`，冷會話也算）：message 是給管理者的原文，換成給使用者看的那一句。
+    // 歷史太深、日誌超過額度、被別處握著、開在別的 home 或工作區同理。
     return {
       message:
         refusalText(outcome.code, 'reading') ??
@@ -107,7 +107,7 @@ export async function renameThread(
 }
 
 /**
- * 從 `messageId` 那則回覆所在的那一輪分出一條新 thread（#1581），回子 thread 的 id 或一句人話：名額滿了換成
+ * 從 `messageId` 那則回覆所在的那一輪分出一條新 thread，回子 thread 的 id 或一句人話：名額滿了換成
  * `THREAD_AT_CAPACITY_TEXT`、`fork_unavailable` 由 {@link explainThreadFailure} 講，其餘同這一族。
  */
 export async function forkThread(
@@ -120,7 +120,7 @@ export async function forkThread(
 }
 
 /**
- * 已刪除清單（#2958）：`undefined` 是還沒讀到，`null` 是被拒（沒接已刪除存放區，或 server 讀不動索引）或讀不到，兩種都當成沒有刪除這件事。
+ * 已刪除清單：`undefined` 是還沒讀到，`null` 是被拒（沒接已刪除存放區，或 server 讀不動索引）或讀不到，兩種都當成沒有刪除這件事。
  * 掛上時、`listed` 每換一次（列表來了新的一份，或從有變成讀失敗）、全域下行每推來一顆刪除（`removals`，#2990）、以及刪除與復原之後讀：別的頁籤刪掉或復原的，跟著列表一起追上；讀不到的那一次也在下一份列表時再試。
  */
 function useDeletedThreads(client: WireClient, listed: unknown, removals: number) {

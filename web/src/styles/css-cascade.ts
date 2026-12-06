@@ -3,10 +3,10 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /**
- * 讀 CSS 的護欄共用的量具（#1498，#1468 Q2）：從 `index.css` 照 `@import` 的順序展開本地檔，算出每個宣告**實際生效**的值。
+ * 讀 CSS 的護欄共用的量具：從 `index.css` 照 `@import` 的順序展開本地檔，算出每個宣告**實際生效**的值。
  *
  * 護欄原本各讀一個固定檔名（`tokens.generated.css`、`theme.css`、`index.css`），疊在後面的樣式表量不到。
- * solid-glass 的做法是「vendor 原檔＋後載入、layer 外的覆寫檔」（#1468 Q9），本身就是疊樣式表，所以護欄改讀這裡。
+ * solid-glass 的做法是「vendor 原檔＋後載入、layer 外的覆寫檔」，本身就是疊樣式表，所以護欄改讀這裡。
  *
  * 勝負照 cascade：**layer 外贏過任何 layer 裡的**，不管誰先誰後；layer 之間照宣告順序，後宣告的贏；同一層才比先後。
  *

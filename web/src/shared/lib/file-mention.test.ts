@@ -9,7 +9,7 @@ import {
 } from '@/shared/lib/file-mention';
 import { detectSlash } from '@/features/composer/slash-trigger';
 
-/** `@` 引用的觸發與插入（#653），照 dsh `grammar.ts` 的 `activeAtToken`／`formatFileMention`。 */
+/** `@` 引用的觸發與插入，照 dsh `grammar.ts` 的 `activeAtToken`／`formatFileMention`。 */
 
 const file = (path: string): FileReferenceCandidate => ({ path, kind: 'file' });
 const dir = (path: string): FileReferenceCandidate => ({ path, kind: 'directory' });

@@ -1,6 +1,6 @@
 /**
  * 右側欄的 context 與卡片用的 `useRightSidebar`。**不 import 任何面板或卡片**：面板（觀測、成本）與卡片都要從這裡取
- * `useRightSidebar`，若它住在 `right-sidebar.tsx`，那個檔又經 `right-sidebar-panels` 載入面板，就成了環（#1127）。
+ * `useRightSidebar`，若它住在 `right-sidebar.tsx`，那個檔又經 `right-sidebar-panels` 載入面板，就成了環。
  * 提供者（`RightSidebarProvider`）與畫面留在 `right-sidebar.tsx`。
  */
 

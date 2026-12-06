@@ -1,5 +1,5 @@
 /**
- * destructive 的淡紅底 alpha（#1523）。SG 的 destructive 按鈕、badge、泡泡是淡紅底配 `text-destructive`，字疊在淡紅底上也要過 4.5（Q5）。
+ * destructive 的淡紅底 alpha。SG 的 destructive 按鈕、badge、泡泡是淡紅底配 `text-destructive`，字疊在淡紅底上也要過 4.5。
  *
  * - `DESTRUCTIVE_REST`：平常那一格，vendor 原值（`bg-destructive/10`、暗 `dark:bg-destructive/20`），`solid-glass-overrides.test.ts`
  *   比對 vendor 原文仍是這兩個值。

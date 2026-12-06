@@ -83,7 +83,7 @@ import {
 } from '@/test/app-harness.fixture';
 import { submitPrompt } from '@/test/submit-prompt';
 
-// `serverSupportsAttachments` 的真實作回 true（#733）；這裡接到 `attachmentGate`，預設關著。這一檔沒有測試打開它。
+// `serverSupportsAttachments` 的真實作回 true；這裡接到 `attachmentGate`，預設關著。這一檔沒有測試打開它。
 vi.mock('@/features/attachments/attachments', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/features/attachments/attachments')>()),
   serverSupportsAttachments: () => attachmentGate.on,
@@ -180,7 +180,7 @@ describe('對話介面', () => {
   });
 
   /**
-   * 人的話**等開跑才畫**（#645）：伺服器收下就進送出佇列，領走開跑那一顆 `inbox` 帶 `claimed`，泡泡由它畫——跑著時
+   * 人的話**等開跑才畫**：伺服器收下就進送出佇列，領走開跑那一顆 `inbox` 帶 `claimed`，泡泡由它畫——跑著時
    * 送的那句才不會插進正在跑的那一輪中間。送出當下什麼都不畫。
    */
   it('人的話等開跑才畫：送出當下不畫，伺服器領走那一顆到了才畫', async () => {
@@ -204,7 +204,7 @@ describe('對話介面', () => {
 
     accepted?.();
     await waitFor(() => expect(screen.getByText('記一筆。')).toBeTruthy());
-    // 閒著時收下與領走緊接著到：佇列一次都不畫（Q5）。
+    // 閒著時收下與領走緊接著到：佇列一次都不畫。
     expect(screen.queryByTestId('queue-dock')).toBeNull();
   });
 
@@ -212,7 +212,7 @@ describe('對話介面', () => {
     setSeq(0);
     stubCmdkLayout();
     const fake = fakeClient([frame('lifecycle', [], { event: 'running', graph_name: 'root' })], {
-      // `/feedback` 在真的伺服器上也列（回饋插件登記的命令），命令認不認得照這份清單（#1929）。
+      // `/feedback` 在真的伺服器上也列（回饋插件登記的命令），命令認不認得照這份清單。
       commands: [
         { name: 'plan', description: '計劃模式', input: { hint: '[on|off]' } },
         { name: 'feedback', description: '回饋' },
@@ -390,8 +390,8 @@ describe('對話介面', () => {
         frame('lifecycle', [], { event: 'running', graph_name: 'root' }),
       ]);
       const holds: ((outcome: SlashRunOutcome) => void)[] = [];
-      // 跑著也放行的那一行（有 input、宣告了 runWhileBusy，同出貨的 `/goal pause`）：按 Enter 進在途（#1941）。
-      // 沒有 input 的 bare 命令不進在途（#1971），伺服器也不讓它宣告 runWhileBusy 的空字串。
+      // 跑著也放行的那一行（有 input、宣告了 runWhileBusy，同出貨的 `/goal pause`）：按 Enter 進在途。
+      // 沒有 input 的 bare 命令不進在途，伺服器也不讓它宣告 runWhileBusy 的空字串。
       const client: WireClient = {
         ...made.client,
         slashList: async () => ({
@@ -654,7 +654,7 @@ describe('對話介面', () => {
       expect(screen.getByRole('status').textContent).toBe(THREAD_AT_CAPACITY_TEXT),
     );
     expect(screen.queryByText(/2／2|重啟 serve|下行被拒/)).toBeNull();
-    // 滿了是暫時的、背景在重試：送出框照舊講「連線中…」（#1865）。
+    // 滿了是暫時的、背景在重試：送出框照舊講「連線中…」。
     expect(screen.getByPlaceholderText('連線中…')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: '立刻重連' }));
@@ -759,7 +759,7 @@ describe('對話介面', () => {
     await waitFor(() =>
       expect(screen.getByRole('status').textContent).toBe(THREAD_IS_SUBAGENT_TEXT),
     );
-    // 送出框不講「連線中…」：不會再接回（#1865）。
+    // 送出框不講「連線中…」：不會再接回。
     expect(screen.getByPlaceholderText(REFUSED_PLACEHOLDER)).toBeTruthy();
     expect(screen.queryByRole('button', { name: '立刻重連' })).toBeNull();
     expect(screen.queryByText(/subagent\.send|下行被拒/)).toBeNull();
@@ -787,7 +787,7 @@ describe('對話介面', () => {
     await waitFor(() =>
       expect(screen.getByRole('status').textContent).toBe(THREAD_HISTORY_TOO_DEEP_TEXT),
     );
-    // 送出框不講「連線中…」：不會再接回（#1865）。
+    // 送出框不講「連線中…」：不會再接回。
     expect(screen.getByPlaceholderText(REFUSED_PLACEHOLDER)).toBeTruthy();
     expect(screen.queryByRole('button', { name: '立刻重連' })).toBeNull();
     expect(screen.queryByText(/建不起來|下行被拒|上限 600/)).toBeNull();
@@ -842,12 +842,12 @@ describe('核准請求', () => {
     render(<App client={client} />);
 
     await waitFor(() => expect(screen.getByTestId('approval-card')).toBeTruthy());
-    // 多個操作時每段參數上方各有工具名標籤（#3039）。
+    // 多個操作時每段參數上方各有工具名標籤。
     expect(screen.getAllByTestId('approval-tool').map((tool) => tool.textContent)).toEqual([
       'alpha',
       'beta',
     ]);
-    // 等核准時送不出下一句話：基座那時會把中斷靜靜丟掉。面板換掉了輸入框（#408），送出鍵不在可及的畫面上，
+    // 等核准時送不出下一句話：基座那時會把中斷靜靜丟掉。面板換掉了輸入框，送出鍵不在可及的畫面上，
     // 藏起來的那一顆也照舊是停用的。
     expect(screen.queryByRole('button', { name: '送出' })).toBeNull();
     expect(
@@ -894,7 +894,7 @@ describe('核准請求', () => {
     const panel = await screen.findByTestId('approval-card');
     expect(within(panel).queryByRole('button', { name: '全部核准' })).toBeNull();
     expect(within(panel).queryByRole('button', { name: '全部拒絕' })).toBeNull();
-    // 原始中斷先摺著；工具名由面板名稱列講（#3035），摺著的是參數。
+    // 原始中斷先摺著；工具名由面板名稱列講，摺著的是參數。
     expect(within(panel).queryByText(/"n": "alpha"/)).toBeNull();
     fireEvent.click(within(panel).getByRole('button', { name: '原始中斷內容' }));
     expect(await within(panel).findByText(/"n": "alpha"/)).toBeTruthy();
@@ -1620,7 +1620,7 @@ describe('目標列（#945）', () => {
     await waitFor(() => expect(bar()).toBeTruthy());
     expect(bar()!.getAttribute('aria-label')).toBe('目標：未完成，把登入改好');
     expect(bar()!.textContent).toContain('把登入改好');
-    // 只推了目標、沒推 activation（還沒收到，`null`）：畫面上不寫階段字，名稱照中性的寫，不說進行中（#1608、#3052）。
+    // 只推了目標、沒推 activation（還沒收到，`null`）：畫面上不寫階段字，名稱照中性的寫，不說進行中。
     expect(bar()!.textContent).not.toMatch(/目標|未完成|進行中|正在跑/);
 
     downlink.push(opened[0]!, [goalFrame(downlink, wireGoal({ phase: 'paused' }))]);
@@ -1897,7 +1897,7 @@ describe('停止（#276）', () => {
 
 describe('上行被拒絕的時候', () => {
   /**
-   * 一句話伺服器沒收下（#645 Q4）：跳 toast、草稿放回去。**不寫頂端的紅字**：那一行講的是這條線的狀態，一句話
+   * 一句話伺服器沒收下：跳 toast、草稿放回去。**不寫頂端的紅字**：那一行講的是這條線的狀態，一句話
    * 沒送出去是這一句的事，而且放回去的草稿就在眼前。
    */
   it.each([
@@ -2450,7 +2450,7 @@ describe('提問面板', () => {
     expect(screen.getByRole('status').textContent).toBe(
       '等待核准：write_file（子代理「explore」要的）（1／2）',
     );
-    // 誰在問由名稱列講，卡裡只留它在做的事（#3039）。
+    // 誰在問由名稱列講，卡裡只留它在做的事。
     expect(within(first).getByTestId('pending-head').textContent).toBe(
       '等待核准 write_file・子代理「explore」（1／2）',
     );
@@ -2544,7 +2544,7 @@ describe('停在提問時停止之後', () => {
     expect(trigger.textContent).toContain(STOPPED_QUESTION_TEXT);
     expect(within(card).getByText('哪一天？')).toBeTruthy();
     expect(within(card).getByText('週一：早上')).toBeTruthy();
-    // 那句紅字是給模型看的英文；停止不是失敗（#276）。
+    // 那句紅字是給模型看的英文；停止不是失敗。
     expect(within(card).queryByText(WITHDRAWN_TEXT)).toBeNull();
     expect(within(card).queryByText('失敗')).toBeNull();
   });
@@ -2567,7 +2567,7 @@ describe('停在提問時停止之後', () => {
  * 送出框那句灰字。
  *
  * **等人回答時它看不見**（面板換掉輸入框，#408／#409），所以以前「掛著核准講核准、掛著問答講問題、兩種都講」
- * 那一組比對拿掉了——那是卡片疊在輸入框上方時的補丁（#239）。剩下連線與「停在提問上被停止」兩格。
+ * 那一組比對拿掉了——那是卡片疊在輸入框上方時的補丁。剩下連線與「停在提問上被停止」兩格。
  */
 describe('送出框說的話', () => {
   it('停在提問上被停止時請人直接打字回覆；其他時候分連上了沒有', () => {

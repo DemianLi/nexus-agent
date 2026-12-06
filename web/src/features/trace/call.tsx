@@ -1,7 +1,7 @@
 /**
  * 觀測分頁的「模型呼叫」一列：起訖、用量、模型，展開後是當時送出的系統提示詞全文、取樣設定與工具清單
  * （日誌的 `request/system`、`request/header`）。展開後常看的 6 個數字有資料的排成三欄小格、其餘欄位列在下面，快照用 SG `OutputBlock`
- * （#1690 T5）。
+ *。
  */
 
 import { Cpu } from 'lucide-react';

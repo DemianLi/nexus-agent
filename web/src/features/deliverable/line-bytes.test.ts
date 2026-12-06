@@ -4,7 +4,7 @@ import { createLineDecoder, startsWithBom, utf8Length } from '@/features/deliver
 import type { LineChunk } from '@/features/deliverable/line-bytes';
 
 /**
- * 位元組窗口讀長行（#555）。判準照路由的文字頁：同一個檔不該因為哪一行比較長就換一個「是不是文字」的判準。
+ * 位元組窗口讀長行。判準照路由的文字頁：同一個檔不該因為哪一行比較長就換一個「是不是文字」的判準。
  */
 
 const encode = (text: string) => new TextEncoder().encode(text);

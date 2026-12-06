@@ -1,5 +1,5 @@
 /**
- * 送出框的灰字，獨立頁面與嵌入版共用（#2366）。`app/App.tsx` 再匯出 `inputPlaceholder`，測試從那裡讀。
+ * 送出框的灰字，獨立頁面與嵌入版共用。`app/App.tsx` 再匯出 `inputPlaceholder`，測試從那裡讀。
  */
 
 import type { ConnectionStall } from '@/shared/connection/stall';

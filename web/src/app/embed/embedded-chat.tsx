@@ -1,5 +1,5 @@
 /**
- * 嵌入版的對話畫面（#2366）：`<nexus-chat>` 在 shadow root 裡畫的就是這個。跟獨立頁面共用 `app/pending-panels.tsx`、`features/transcript/conversation-body.tsx` 那幾塊，
+ * 嵌入版的對話畫面：`<nexus-chat>` 在 shadow root 裡畫的就是這個。跟獨立頁面共用 `app/pending-panels.tsx`、`features/transcript/conversation-body.tsx` 那幾塊，
  * 功能照地圖 #2365 第 12 點收窄：
  *
  * - 有：對話紀錄（工具呼叫列、思考列都在裡面）、狀態列、輸入框與停止、核准卡與反問面板、情境標籤、「新對話」、回覆底下的回饋鈕、
@@ -66,7 +66,7 @@ interface ChatProps {
   readonly context: NexusChatContext | undefined;
   readonly hostTools: readonly HostToolDeclaration[] | undefined;
   readonly onHostCall: (detail: NexusHostToolDetail) => void;
-  /** `signIn` 成功過幾次，續期也算：下行被 401 擋下之後，這個數變了才重開（#2490）。 */
+  /** `signIn` 成功過幾次，續期也算：下行被 401 擋下之後，這個數變了才重開。 */
   readonly signIns: number;
   readonly hidden: ReadonlySet<Hideable>;
   readonly reasoning: ReasoningDisplay;
@@ -78,9 +78,9 @@ interface ChatProps {
  * 上一條從哪裡來看有沒有換過登入票：沒換過（這個元素還沒呼叫 `signIn`）讀寫 {@link EMBED_THREAD_KEY}；換過就只認 `signIn` 帶來的那一條，
  * 這個鍵不讀也不寫。換票的是不同的人，記在瀏覽器上的那一條可能是上一個人的。
  *
- * @param agentBaseUrl - agent 的位置，從 `embed.js` 算（#2426）。`/livez` 在它底下，thread 那一族在它加上 `/embed` 底下（#2382）。
- * @param context - 宿主頁給的情境（#2365 第 7 點）：畫成標籤，每一句送出時附上當下的值（#2382）；沒有就不送。
- * @param hostTools - 宿主頁宣告的工具（#2374）：每一句送出時附上當下的值，同 `context`；沒有就不送。
+ * @param agentBaseUrl - agent 的位置，從 `embed.js` 算。`/livez` 在它底下，thread 那一族在它加上 `/embed` 底下。
+ * @param context - 宿主頁給的情境（#2365 第 7 點）：畫成標籤，每一句送出時附上當下的值；沒有就不送。
+ * @param hostTools - 宿主頁宣告的工具：每一句送出時附上當下的值，同 `context`；沒有就不送。
  * @param onHostCall - 模型叫了 `hostTools` 裡的一支時呼叫，交給宿主頁執行。
  * @param signIn - 最近一次換票的結果；沒換過是 `undefined`。
  */
