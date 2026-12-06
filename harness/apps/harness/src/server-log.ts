@@ -257,7 +257,7 @@ function isAggregateError(error: unknown): error is Error & { errors: unknown[] 
   return error instanceof Error && Array.isArray((error as { errors?: unknown }).errors);
 }
 
-/** 開一份伺服器日誌，exporter 先不掛。 */
+/** exporter 先不掛。 */
 export function createServerLog(write: LogWrite): ServerLog {
   let exporter: ServerLogExporter | undefined;
   const buffer: LogMessage[] = [];

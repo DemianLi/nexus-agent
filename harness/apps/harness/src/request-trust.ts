@@ -4,8 +4,8 @@
  * **擋的是 DNS rebinding。** 攻擊頁把自己的網域重新解析到 `127.0.0.1` 之後，瀏覽器認為是同源：
  * preflight 不發、`content-type: application/json` 照帶、回應也讀得到。所以 `wire-handler.ts`
  * 檔頭那道「只收 JSON、逼出一個不回答的 preflight」擋得住跨站，擋不住這條；只綁 loopback
- * 也不是防護，rebinding 打的正是只綁 loopback 的服務。實測：真的 `serve` 收到
- * `Host: evil.example:18787` 照樣回 200。
+ * 也不是防護，rebinding 打的正是只綁 loopback 的服務。沒有這道圍欄時，真的 `serve` 收到
+ * `Host: evil.example:18787` 照樣回 200（實測）。
  *
  * 三道，依序：
  *

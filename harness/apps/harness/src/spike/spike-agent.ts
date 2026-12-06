@@ -35,8 +35,8 @@ export const recordFinding = tool(({ topic, detail }) => `已記錄「${topic}�
  * 輪數與每輪的工具數要跟真模型對得上（`streamMode: 'updates'` 看得到）。假模型是 repo 裡唯一能在 CI 跑完整 agent 迴圈的東西
  * （CI 不放模型 secret），靠它建立的每一條端到端驗收，證明力都取決於它有多忠實。
  *
- * **這份腳本對齊的是一個模型的一次記錄。** 那次執行沒辦法重跑複驗；下一次分歧由升版檢查
- * 清單接住，不是由這份腳本本身。
+ * **這份腳本對齊的是一個模型的一次記錄。** 下一次分歧由升版檢查清單
+ * （[#32](https://github.com/DemianLi/nexus-agent/issues/32)）接住，不是由這份腳本本身。
  */
 export const SPIKE_SCRIPT: readonly ScriptedTurn[] = [
   {

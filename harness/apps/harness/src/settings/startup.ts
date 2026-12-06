@@ -3,11 +3,11 @@
  *
  * ## 為什麼不是走服務
  *
- * 另一種做法是「`apply` 提供一顆服務、fold 去讀」（`foldRegistry` 手上有註冊表）。**這一層沒有那個選項**：
+ * 組裝期讀的設定走「`apply` 提供一顆服務、`foldRegistry` 去讀」，因為 fold 手上有註冊表。**這一層沒有那個選項**：
  * 至少有一個消費者（`serve-run.ts` 的冷讀清單、`BrowserAuth` 的建構子）跑在任何 agent 出生之前，那一刻註冊表還不存在。
  *
  * 能做到的是「**起動期解一次、往下傳一份**」——形狀上仍是「值從一個地方來」，機制上不是
- * cordis 服務。這條偏離的射程就是這個函式的呼叫者。
+ * cordis 服務。這條偏離登記在 [#529](https://github.com/DemianLi/nexus-agent/issues/529)，射程就是這個函式的呼叫者。
  *
  * **值仍然是驗過的**：`parseEntryConfig` 是 `@nexus/core` 匯出的純函式，跟組裝期用的是同一支，
  * 失敗訊息跟組裝期同一種。產品路徑上走不到那個失敗：設定驗不過的那一列在讀完清單時就掉了、標成
@@ -39,6 +39,7 @@ import type { NexusPlugin, PluginEntry } from '@nexus/core';
  *
  * @param plugins - 這一次解析好的條目清單。
  * @param plugin - 要讀誰的設定。
+ * @returns 驗過的設定；清單上沒有那一列就是 schema 的預設值。
  * @throws {TypeError} 那一列的 `config` 不合法，訊息與組裝期同一種。
  */
 export function startupSetting<T>(plugins: readonly PluginEntry[], plugin: NexusPlugin<T>): T {

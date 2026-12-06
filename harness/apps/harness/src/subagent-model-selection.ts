@@ -45,7 +45,7 @@ export interface ModelSelectionRequest {
  * 父代理當下的選擇 → 定義釘的（`pin`）→ 模型這次要求的（`request`）。
  */
 export interface DelegationBaseline {
-  /** 父代理**此刻**的路由（沒選過是最近一次請求走的，再沒有是部署預設）。 */
+  /** 父代理**此刻**的路由（選過就是選的那個，沒選過是最近一次請求走的，再沒有是部署預設）。 */
   readonly parent: { readonly model: string; readonly effort?: string };
   /** 部署預設的模型 id：解出來就是它、又沒有額外推理設定時，等於沿用預設實例，不另建。 */
   readonly defaultModelId: string;

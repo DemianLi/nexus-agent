@@ -88,7 +88,7 @@ export interface SnapshotLog {
   readonly events: readonly SessionEvent[];
 }
 
-/** 讀一個場景目錄（`name` 是 {@link SCENARIOS_DIR} 底下的目錄名）。 */
+/** `name` 是 {@link SCENARIOS_DIR} 底下的目錄名。 */
 export async function loadScenario(name: string): Promise<Scenario> {
   const dir = join(SCENARIOS_DIR, name);
   const input = JSON.parse(await readFile(join(dir, 'input.json'), 'utf8')) as ScenarioInput;

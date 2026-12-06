@@ -13,8 +13,8 @@ import { passAroundOnce, takeAround, withoutAround } from './base-chat-openai.js
 /**
  * bindTools 會產生新實例，游標與綁定記錄要留在本體與副本共用的物件上。
  *
- * **匯出是為了讓測試自己建一份**：
- * `goal-driver-pump.test.ts` 要拿 `prompts`（「模型真的讀到了什麼」唯一的證據）跟日誌上寫的字逐字比對。
+ * **匯出是為了讓測試自己建一份**：`prompts` 是「模型真的讀到了什麼」唯一的證據，而有些
+ * 驗收（`goal-driver-pump.test.ts`）要拿它跟日誌上寫的字逐字比對。
  */
 export interface ScriptedModelState {
   turn: number;

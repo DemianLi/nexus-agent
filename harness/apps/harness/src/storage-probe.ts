@@ -34,7 +34,7 @@ const CHECK_INTERVAL_MS = 5_000;
 /** 探針最多等這麼久，等不到就用上一次的狀態。 */
 const CHECK_TIMEOUT_MS = 1_000;
 
-/** 這個檔案系統滿了沒：區塊或 inode 回報了總數而且用完。 */
+/** 區塊或 inode 回報了總數而且用完就算滿。 */
 export function isStorageFull({ blocks, bavail, files, ffree }: StatfsResult): boolean {
   return (blocks > 0 && bavail === 0) || (files > 0 && ffree === 0);
 }

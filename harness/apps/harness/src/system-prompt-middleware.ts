@@ -6,9 +6,9 @@
  * `assemble()` 一次取快照（`plugin-tree.ts` 的 `#assignSystemPrompt`；無樹的路徑在 `mountDetached` 卸載之前取），之後**每次模型呼叫只代入
  * 變數、不再碰服務**。這裡不 import 服務、不 import 插件的實作，只吃快照這份資料。
  *
- * ## 渲染：逐字照 `applyParts`
+ * ## 渲染
  *
- * 位元組敏感的細節都保留：
+ * 位元組敏感的細節：
  *
  * - 前段只在有內容時加；`systemMessage` 的內容是字串就 `` `${head}\n\n${原文}` ``，是區塊陣列就在最前面加一塊 `` `${head}\n\n` ``；
  * - 後段用 `SystemMessage.concat` 接 `` `\n\n${tail}` ``；
@@ -24,7 +24,7 @@
  * ## `model` 跟著那一步實際用的模型走
  *
  * `taggedRouteOf(request.model)?.model` 取模型實例上明著貼過的路由標籤（組裝點建的模型實例都有）；沒貼標籤的（測試替身、子代理自帶的
- * 模型）維持組裝時定的那份。同一個 id 只算一次。這就是 `byModel` 的語意。
+ * 模型）維持組裝時定的那份。同一個 id 只算一次。
  *
  * ## 預設值怎麼交：宿主內部的路，不是 `NexusServices` 擴充
  *
