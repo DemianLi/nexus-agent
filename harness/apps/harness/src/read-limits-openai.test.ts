@@ -17,6 +17,7 @@ import { join } from 'node:path';
 import { MemorySaver } from '@langchain/langgraph';
 import { ChatOpenAI } from '@langchain/openai';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { useCleanup } from './fixtures.js';
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { listenHttp, replyCompletion, sseChunk } from './fake-openai.testkit.js';
@@ -177,6 +178,7 @@ describe('模型真的收到的 read_file', () => {
   afterEach(async () => {
     await rm(root, { recursive: true, force: true });
   });
+  const { defer } = useCleanup();
 
   async function build(baseURL: string) {
     return createNexusAgent({
@@ -195,16 +197,13 @@ describe('模型真的收到的 read_file', () => {
   it('CLI 那條（invoke，非串流）：root 與子代理的每一次請求都帶同一份說明', async () => {
     const upstream = await scriptedOpenAi(SCRIPT);
     const built = await build(upstream.baseURL);
-    try {
-      await built.agent.invoke(toAgentInvocation('讀。'), {
-        configurable: { thread_id: 'read-limits-cli' },
-      });
-      expect(upstream.requests.every((request) => !request.stream)).toBe(true);
-      expectDshReadFile(upstream.requests);
-    } finally {
-      await built.dispose();
-      await upstream.close();
-    }
+    defer(() => upstream.close());
+    defer(() => built.dispose());
+    await built.agent.invoke(toAgentInvocation('讀。'), {
+      configurable: { thread_id: 'read-limits-cli' },
+    });
+    expect(upstream.requests.every((request) => !request.stream)).toBe(true);
+    expectDshReadFile(upstream.requests);
   }, 20000);
 
   it('serve 那條（ThreadPump，串流）：一樣', async () => {
@@ -212,17 +211,14 @@ describe('模型真的收到的 read_file', () => {
     const built = await build(upstream.baseURL);
     const pump = new ThreadPump(built.agent, 'read-limits-serve');
     const detach = built.attachSession(pump.sessions);
-    try {
-      await pump.submit({ kind: 'message', text: '讀。' });
-      expect(upstream.requests.every((request) => request.stream)).toBe(true);
-      expectDshReadFile(upstream.requests);
-      // 日誌上那一次是工具錯誤。
-      const results = pump.sessions.root.events.filter((event) => event.type === 'tool/result');
-      expect(results.at(-1)?.data).toMatchObject({ isError: true });
-    } finally {
-      detach();
-      await built.dispose();
-      await upstream.close();
-    }
+    defer(() => upstream.close());
+    defer(() => built.dispose());
+    defer(() => void detach());
+    await pump.submit({ kind: 'message', text: '讀。' });
+    expect(upstream.requests.every((request) => request.stream)).toBe(true);
+    expectDshReadFile(upstream.requests);
+    // 日誌上那一次是工具錯誤。
+    const results = pump.sessions.root.events.filter((event) => event.type === 'tool/result');
+    expect(results.at(-1)?.data).toMatchObject({ isError: true });
   }, 20000);
 });

@@ -17,9 +17,12 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { SessionRegistry } from '@nexus/core';
 import type { PluginEntry, SessionEvent } from '@nexus/core';
+import { useCleanup } from './fixtures.js';
 import { createNexusAgent } from './agent-factory.js';
 import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
+
+const { defer } = useCleanup();
 
 const WRITER_TOOL_NAME = 'writer_tool';
 
@@ -128,17 +131,14 @@ describe('模型工具與會話日誌', () => {
       plugins: [writerPlugin(false)],
     });
 
-    try {
-      const result = await agent.invoke(toAgentInvocation('跑。'), {
-        configurable: { thread_id: 'unattached' },
-      });
-      const messages = result.messages as { getType(): string; text: string }[];
-      const toolMessage = messages.filter((message) => message.getType() === 'tool').at(-1);
+    defer(dispose);
+    const result = await agent.invoke(toAgentInvocation('跑。'), {
+      configurable: { thread_id: 'unattached' },
+    });
+    const messages = result.messages as { getType(): string; text: string }[];
+    const toolMessage = messages.filter((message) => message.getType() === 'tool').at(-1);
 
-      expect(toolMessage?.text).toBe(NOT_ATTACHED);
-    } finally {
-      await dispose();
-    }
+    expect(toolMessage?.text).toBe(NOT_ATTACHED);
   });
 
   /**

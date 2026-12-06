@@ -33,12 +33,14 @@ import {
 import type { SessionEvent } from '@nexus/core';
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { useCleanup } from './fixtures.js';
 import { openJsonlSessionStore } from './jsonl-session-store.js';
 import { sessionsUnder } from './session-files.fixture.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
 let dir: string;
 const { tempDir } = useTempDirs();
+const { defer } = useCleanup();
 beforeEach(() => {
   dir = tempDir('nexus-json-snapshot-');
 });
@@ -223,24 +225,21 @@ describe('C：深巢狀（#1526、#1661）', () => {
     await writeFile(path, text);
 
     const resumed = await openJsonlSessionStore({ directory: dir }).resume('root');
-    try {
-      const stored = resumed.events;
-      // 接上 seed 走的是 `#adoptSeed` 那條快照，不設上限。
-      const adopted = new SessionRegistry('root', { rootSeed: stored }).root.events;
-      const callIds = ['before', ...deep.map(([callId]) => callId), 'after'];
-      expect(callIdsOf(stored)).toEqual(callIds);
-      expect(callIdsOf(adopted)).toEqual(callIds);
-      const metas = thawed(adopted)
-        .filter((event) => event.type === 'tool/result')
-        .map((event) => (event.data as { meta?: unknown }).meta)
-        .slice(1, -1);
-      expect(metas.map((meta) => JSON.stringify(meta))).toEqual(
-        deep.map(([, meta]) => JSON.stringify(meta)),
-      );
-      sameJson(stored, adopted);
-    } finally {
-      await resumed.stored.close();
-    }
+    defer(() => resumed.stored.close());
+    const stored = resumed.events;
+    // 接上 seed 走的是 `#adoptSeed` 那條快照，不設上限。
+    const adopted = new SessionRegistry('root', { rootSeed: stored }).root.events;
+    const callIds = ['before', ...deep.map(([callId]) => callId), 'after'];
+    expect(callIdsOf(stored)).toEqual(callIds);
+    expect(callIdsOf(adopted)).toEqual(callIds);
+    const metas = thawed(adopted)
+      .filter((event) => event.type === 'tool/result')
+      .map((event) => (event.data as { meta?: unknown }).meta)
+      .slice(1, -1);
+    expect(metas.map((meta) => JSON.stringify(meta))).toEqual(
+      deep.map(([, meta]) => JSON.stringify(meta)),
+    );
+    sameJson(stored, adopted);
   });
 
   it('C2：前後各一對普通的呼叫與結果，中間一則 5000 層：那一則在 append 就拒，前後照常落盤、續接讀得回來', async () => {
