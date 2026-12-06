@@ -5,22 +5,20 @@
 
 import type { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { chmod, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { lockFileExclusive, spawnerFlock } from './kernel-file-lock.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 let dir: string;
 
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'nexus-kernel-lock-'));
-});
-
-afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
+  dir = temps.tempDir('nexus-kernel-lock-');
 });
 
 async function helper(body: string, mode = 0o755): Promise<string> {

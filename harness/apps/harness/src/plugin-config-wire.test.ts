@@ -17,8 +17,7 @@
  * @see [#454](https://github.com/DemianLi/nexus-agent/issues/454)
  */
 
-import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 
@@ -37,8 +36,10 @@ import { seedHomePatch } from './plugin-journal.fixture.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import { parseServeArgs, runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
+const temps = useTempDirs();
+
 let running: RunningServe | undefined;
 
 afterEach(async () => {
@@ -46,14 +47,10 @@ afterEach(async () => {
   running = undefined;
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
-  for (const root of temporary.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
 function privateHome(): string {
-  const root = mkdtempSync(join(tmpdir(), 'nexus-wire-home-'));
-  temporary.push(root);
-  chmodSync(root, 0o700);
-  return root;
+  return temps.tempDir('nexus-wire-home-', { mode: 0o700 });
 }
 
 function writePatch(root: string, name: string, content: string): string {

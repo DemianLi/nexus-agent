@@ -8,29 +8,27 @@
  * **零憑證、零外部連線**：`read_file` 那一條的模型是 `ScriptedChatModel`。
  */
 
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ToolMessage } from '@langchain/core/messages';
 import type { BaseMessage } from '@langchain/core/messages';
 import { MemorySaver } from '@langchain/langgraph';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
 import { ContainedFilesystemBackend } from './contained-backend.js';
 import { toAgentInvocation } from './messages.js';
 import { ScriptedChatModel } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 let root: string;
 let backend: ContainedFilesystemBackend;
 
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'nexus-crlf-'));
+  root = temps.tempDir('nexus-crlf-');
   backend = new ContainedFilesystemBackend({ rootDir: root, mode: 'workspace-write' });
-});
-
-afterEach(async () => {
-  await rm(root, { recursive: true, force: true });
 });
 
 const bytesOf = async (name: string): Promise<string> =>

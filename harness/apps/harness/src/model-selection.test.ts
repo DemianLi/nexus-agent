@@ -8,8 +8,6 @@
  * **零憑證、零外部連線。**
  */
 
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { SessionLog } from '@nexus/core';
 import type { SessionEvent } from '@nexus/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -24,6 +22,7 @@ import {
 } from './model-selection-host.js';
 import { liveModelConfigSchema } from './settings/live-model.js';
 import { ThreadPump } from './thread-pump.js';
+import { fakeEndpoint } from './log-derived-history.fixture.js';
 
 const shipped = await shippedPlugins();
 
@@ -39,75 +38,32 @@ interface WireRequest {
 }
 
 /** 照腳本回答（一律走 SSE）的假端點。`onRequest` 在第 n 次請求到達時呼叫，給「這一步跑到一半才選」用。 */
-async function fakeEndpoint(
+async function scriptedEndpoint(
   replies: readonly { text?: string; call?: { id: string; name: string; arguments: string } }[],
   onRequest?: (count: number) => void,
 ) {
   const requests: WireRequest[] = [];
-  const server = createServer((req, res) => {
-    let raw = '';
-    req.on('data', (chunk: Buffer) => (raw += chunk.toString()));
-    req.on('end', () => {
-      const body = JSON.parse(raw) as Record<string, unknown>;
-      requests.push({
-        model: String(body.model),
-        messages: (body.messages ?? []) as WireRequest['messages'],
-        body,
-      });
-      onRequest?.(requests.length);
-      const reply = replies[requests.length - 1] ?? { text: '好。' };
-      const chunk = (
-        delta: Record<string, unknown>,
-        finish: string | null = null,
-        usage?: unknown,
-      ) =>
-        `data: ${JSON.stringify({
-          id: `chatcmpl-${requests.length}`,
-          object: 'chat.completion.chunk',
-          created: 0,
-          model: 'fake',
-          choices: [{ index: 0, delta, finish_reason: finish }],
-          ...(usage !== undefined && { usage }),
-        })}\n\n`;
-      res.writeHead(200, { 'content-type': 'text/event-stream' });
-      res.write(chunk({ role: 'assistant', content: reply.text ?? '' }));
-      if (reply.call !== undefined) {
-        res.write(
-          chunk({
-            tool_calls: [
-              {
-                index: 0,
-                id: reply.call.id,
-                type: 'function',
-                function: { name: reply.call.name, arguments: reply.call.arguments },
-              },
-            ],
-          }),
-        );
-      }
-      res.write(chunk({}, reply.call === undefined ? 'stop' : 'tool_calls'));
-      res.write(
-        `data: ${JSON.stringify({
-          id: `chatcmpl-${requests.length}`,
-          object: 'chat.completion.chunk',
-          created: 0,
-          model: 'fake',
-          choices: [],
-          usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 },
-        })}\n\n`,
-      );
-      res.end('data: [DONE]\n\n');
+  const upstream = await fakeEndpoint((index, body) => {
+    requests.push({
+      model: String(body.model),
+      messages: (body.messages ?? []) as WireRequest['messages'],
+      body,
     });
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-  const { port } = server.address() as AddressInfo;
+    onRequest?.(requests.length);
+    const reply = replies[index] ?? { text: '好。' };
+    const call = reply.call;
+    return {
+      content: reply.text ?? '',
+      ...(call !== undefined && {
+        tools: [{ id: call.id, name: call.name, args: null, argsJson: call.arguments }],
+      }),
+      usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 },
+    };
+  }, true);
   return {
-    baseUrl: `http://127.0.0.1:${port}/v1`,
+    baseUrl: upstream.baseURL,
     requests,
-    close: async () => {
-      server.closeAllConnections();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
-    },
+    close: () => upstream.close({ closeAllConnections: true }),
   };
 }
 
@@ -173,7 +129,7 @@ const typesOf = (events: readonly SessionEvent[]) => events.map((event) => event
 
 describe('沒選過的會話與今天一樣', () => {
   it('請求走預設模型、沒有通知、model/start 記著走的路由', async () => {
-    const endpoint = await fakeEndpoint([{ text: '一。' }, { text: '二。' }]);
+    const endpoint = await scriptedEndpoint([{ text: '一。' }, { text: '二。' }]);
     const run = await assemble(endpoint.baseUrl);
     try {
       await run.say('第一句');
@@ -202,7 +158,7 @@ describe('沒選過的會話與今天一樣', () => {
 
 describe('選了別顆', () => {
   it('下一輪起 request.model 換成選的；附一則 user 角色的通知，只附一次', async () => {
-    const endpoint = await fakeEndpoint([{ text: '一。' }, { text: '二。' }, { text: '三。' }]);
+    const endpoint = await scriptedEndpoint([{ text: '一。' }, { text: '二。' }, { text: '三。' }]);
     const run = await assemble(endpoint.baseUrl);
     try {
       await run.say('第一句');
@@ -247,7 +203,7 @@ describe('選了別顆', () => {
   }, 60_000);
 
   it('只換強度不附通知；請求帶關推理的寫法', async () => {
-    const endpoint = await fakeEndpoint([{ text: '一。' }, { text: '二。' }]);
+    const endpoint = await scriptedEndpoint([{ text: '一。' }, { text: '二。' }]);
     const run = await assemble(endpoint.baseUrl);
     try {
       await run.say('第一句');
@@ -270,7 +226,7 @@ describe('選了別顆', () => {
 
   it('一步跑到一半才選：這一步不換，下一步起換並附通知', async () => {
     const hook: { select?: () => void } = {};
-    const endpoint = await fakeEndpoint(
+    const endpoint = await scriptedEndpoint(
       [{ call: { id: 'call_1', name: 'echo', arguments: '{"text":"嗨"}' } }, { text: '完。' }],
       (count) => {
         if (count === 1) hook.select?.();
@@ -294,7 +250,7 @@ describe('選了別顆', () => {
 
 describe('兩條 thread 各選各的', () => {
   it('一條選了 B，另一條仍走 A', async () => {
-    const endpoint = await fakeEndpoint([{ text: '甲。' }, { text: '乙。' }]);
+    const endpoint = await scriptedEndpoint([{ text: '甲。' }, { text: '乙。' }]);
     const one = await assemble(endpoint.baseUrl);
     const two = await assemble(endpoint.baseUrl);
     try {
@@ -312,7 +268,7 @@ describe('兩條 thread 各選各的', () => {
 
 describe('續接保留選擇', () => {
   it('同一份日誌接上新的控制器：選擇與最近走的都從日誌讀回', async () => {
-    const endpoint = await fakeEndpoint([{ text: '一。' }]);
+    const endpoint = await scriptedEndpoint([{ text: '一。' }]);
     const run = await assemble(endpoint.baseUrl);
     try {
       run.host.controller.select({ model: B, effort: 'default' });
@@ -340,7 +296,7 @@ describe('續接保留選擇', () => {
 
 describe('型錄與驗證（model.select 用）', () => {
   it('型錄、預設與可選強度；不在型錄或沒宣告的強度一律拒', async () => {
-    const endpoint = await fakeEndpoint([]);
+    const endpoint = await scriptedEndpoint([]);
     const run = await assemble(endpoint.baseUrl);
     try {
       const catalog = run.host.catalog();

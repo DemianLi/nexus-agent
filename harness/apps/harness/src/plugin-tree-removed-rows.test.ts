@@ -14,8 +14,7 @@
  * 出貨清單上沒有收尾帶 IO 的插件，所以只能用夾具。
  */
 
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { Message } from '@nexus/cordis';
@@ -24,13 +23,14 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createCordisRoot } from './cordis-root.js';
 import type { CordisRoot } from './cordis-root.js';
 import { loadPluginConfig } from './plugin-config.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
+const temps = useTempDirs();
+
 const roots: CordisRoot[] = [];
 
 afterEach(async () => {
   for (const root of roots.splice(0)) await root.dispose().catch(() => undefined);
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 const ECHO_MODULE = import.meta.resolve('@nexus/plugin-echo');
@@ -62,9 +62,7 @@ interface Fixture {
 
 /** 出貨清單只有 echo；要那一列時疊一份 `insert` 它的 patch，不要時不疊——清單少一列走的是 Include 的 `update`。 */
 function fixture(apply: (log: string) => string): Fixture {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-removed-rows-'));
-  temporary.push(dir);
-  chmodSync(dir, 0o700);
+  const dir = temps.tempDir('nexus-removed-rows-', { mode: 0o700 });
   seed += 1;
   const key = `__removedRows1636_${String(Date.now())}_${String(seed)}`;
   const log: string[] = [];

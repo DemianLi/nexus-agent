@@ -13,8 +13,6 @@
  * `withEmptyAssistantContent`，所以「下一輪送出去的歷史長什麼樣」量的是真的會送出去的那一份。
  */
 
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { tool } from '@langchain/core/tools';
 import { MemorySaver } from '@langchain/langgraph';
 import { ChatOpenAI } from '@langchain/openai';
@@ -32,6 +30,7 @@ import { DEFAULT_TOOL_TEXT_MAX_BYTES } from './settings/tool-text.js';
 import { ThreadPump } from './thread-pump.js';
 import { watchSessionRelationships } from './session-relationships.testkit.js';
 import { contentTextOf as textOf } from './fixtures.js';
+import { fakeEndpoint } from './log-derived-history.fixture.js';
 
 /** 串到一半被切掉的參數。 */
 const CUT_ARGS = '{"text": "嗨';
@@ -63,74 +62,36 @@ interface Recorded {
 
 /** 照腳本回答的 Chat Completions 端點。`stream` 為真時吐 SSE，否則一整份 JSON。 */
 async function fakeOpenAi(replies: readonly Reply[]) {
-  const requests: Recorded[] = [];
-  const server = createServer((req, res) => {
-    let body = '';
-    req.on('data', (chunk: Buffer) => (body += chunk.toString()));
-    req.on('end', () => {
-      const parsed = JSON.parse(body) as { stream?: boolean; messages?: WireMessage[] };
-      requests.push({ stream: parsed.stream === true, messages: parsed.messages ?? [] });
+  const upstream = await fakeEndpoint((index) => {
+    const reply = replies[index];
+    if (reply === undefined)
+      return { status: 500, error: { message: `腳本只有 ${replies.length} 次` } };
+    const calls = reply.calls ?? [];
+    return {
+      content: reply.text ?? '',
+      ...(calls.length > 0 && {
+        tools: calls.map(({ id, name, arguments: argsJson }) => ({
+          id,
+          name,
+          args: null,
+          argsJson,
+        })),
+      }),
+      finish: reply.finish,
       // 每次回覆的 id 要不同：同 id 的兩則 AI 訊息會被 reducer 當成同一則取代掉。
-      const completionId = `chatcmpl-${requests.length}`;
-      const reply = replies[requests.length - 1];
-      if (reply === undefined) {
-        res.writeHead(500, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ error: { message: `腳本只有 ${replies.length} 次` } }));
-        return;
-      }
-      const calls = (reply.calls ?? []).map((call) => ({
-        id: call.id,
-        type: 'function',
-        function: { name: call.name, arguments: call.arguments },
-      }));
-      const finish = reply.finish ?? (calls.length > 0 ? 'tool_calls' : 'stop');
-      if (parsed.stream !== true) {
-        res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(
-          JSON.stringify({
-            id: completionId,
-            object: 'chat.completion',
-            created: 0,
-            model: 'fake',
-            choices: [
-              {
-                index: 0,
-                message: {
-                  role: 'assistant',
-                  content: reply.text ?? null,
-                  ...(calls.length > 0 ? { tool_calls: calls } : {}),
-                },
-                finish_reason: finish,
-              },
-            ],
-            usage: { prompt_tokens: 1, completion_tokens: 16, total_tokens: 17 },
-          }),
-        );
-        return;
-      }
-      const chunk = (delta: Record<string, unknown>, finishReason: string | null = null) =>
-        `data: ${JSON.stringify({
-          id: completionId,
-          object: 'chat.completion.chunk',
-          created: 0,
-          model: 'fake',
-          choices: [{ index: 0, delta, finish_reason: finishReason }],
-        })}\n\n`;
-      res.writeHead(200, { 'content-type': 'text/event-stream' });
-      res.write(chunk({ role: 'assistant', content: reply.text ?? '' }));
-      for (const [index, call] of calls.entries()) {
-        res.write(chunk({ tool_calls: [{ index, ...call }] }));
-      }
-      res.write(chunk({}, finish));
-      res.end('data: [DONE]\n\n');
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-  const { port } = server.address() as AddressInfo;
+      id: `chatcmpl-${index + 1}`,
+      usage: { prompt_tokens: 1, completion_tokens: 16, total_tokens: 17 },
+    };
+  }, false);
   return {
-    baseURL: `http://127.0.0.1:${port}/v1`,
-    requests,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+    baseURL: upstream.baseURL,
+    get requests(): Recorded[] {
+      return upstream.bodies.map((body) => ({
+        stream: body.stream === true,
+        messages: body.messages as WireMessage[],
+      }));
+    },
+    close: upstream.close,
   };
 }
 

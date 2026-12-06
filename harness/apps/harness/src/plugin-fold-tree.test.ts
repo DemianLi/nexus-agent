@@ -1,5 +1,4 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { loadPlugins } from '@nexus/core';
@@ -7,21 +6,20 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { loadPluginConfig } from './plugin-config.js';
 import { PluginTree } from './plugin-tree.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const SPECIFIER = new URL('./fold-probe.fixture.ts', import.meta.url).href;
-const temporary: string[] = [];
 const trees: PluginTree[] = [];
 
 afterEach(async () => {
   for (const tree of trees.splice(0)) await tree.dispose().catch(() => {});
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
   delete (globalThis as Record<string, unknown>)['__foldProbe'];
 });
 
 function shippedOf(rows: readonly { id: string; config: Record<string, unknown> }[]): string {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-fold-probe-'));
-  chmodSync(dir, 0o700);
-  temporary.push(dir);
+  const dir = temps.tempDir('nexus-fold-probe-', { mode: 0o700 });
   const path = join(dir, 'cordis.yml');
   const text = rows
     .map(

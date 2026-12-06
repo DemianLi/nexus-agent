@@ -3,8 +3,7 @@
  * 那一列關掉或掉下來、自己 copy 的清單、老日誌續接的預告與拋錯。
  */
 
-import { appendFile, cp, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { appendFile, cp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
@@ -24,15 +23,14 @@ import { collectToolCatalog } from './tool-catalog.js';
 import type { RunningServe } from './serve-run.js';
 import { DEFAULT_HISTORY_SOURCE, HISTORY_SOURCE_ROW_DEFAULT } from './settings/history-source.js';
 import { assemblyDropsOf, startupWarning } from './startup-audit.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 let scratch: string;
 
 beforeEach(async () => {
-  scratch = await mkdtemp(join(tmpdir(), 'nexus-history-source-default-'));
-});
-
-afterEach(async () => {
-  await rm(scratch, { recursive: true, force: true });
+  scratch = temps.tempDir('nexus-history-source-default-');
 });
 
 /** 出貨清單疊上一個 patch（`[{ id, ... }]`）之後，走產品組裝，回 `historySource` 與組裝掉的列。 */

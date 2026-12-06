@@ -13,13 +13,13 @@
  */
 
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { BaseMessage } from '@langchain/core/messages';
 import { MemorySaver } from '@langchain/langgraph';
 import type { AttachmentRef, PluginEntry, SessionEvent } from '@nexus/core';
 import { GENERAL_PURPOSE_SUBAGENT } from 'deepagents';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createNexusAgent } from './agent-factory.js';
 import { AttachmentStore, attachmentsRootOf, ATTACHMENTS_PREFIX } from './attachment-store.js';
@@ -27,6 +27,9 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import { ScriptedChatModel } from './scripted-model.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { ThreadPump } from './thread-pump.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 let base: string;
 let workspace: string;
@@ -34,16 +37,12 @@ let shared: string;
 let store: AttachmentStore;
 
 beforeEach(async () => {
-  base = await mkdtemp(join('/var/tmp', 'nexus-copy-product-'));
+  base = temps.tempDir('nexus-copy-product-', { base: '/var/tmp' });
   workspace = join(base, 'workspace');
   shared = join(base, 'shared');
   await mkdir(workspace);
   await mkdir(shared);
   store = new AttachmentStore(attachmentsRootOf(join(base, 'home')));
-});
-
-afterEach(async () => {
-  await rm(base, { recursive: true, force: true });
 });
 
 const copy = (from: string, to: string): ScriptedTurn => ({

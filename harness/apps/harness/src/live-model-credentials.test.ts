@@ -7,8 +7,6 @@
  */
 
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
-import type { Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { HumanMessage } from '@langchain/core/messages';
@@ -19,13 +17,14 @@ import { CREDENTIALS_FILE, createCredentialService } from './credentials.js';
 import { loadLaunchEnv } from './launch-env.js';
 import { LIVE_API_KEY_ENV, classifyTurnFailure, createLiveModel } from './live-model.js';
 import { liveModelConfigSchema } from './settings/live-model.js';
+import { listenHttp } from './fake-openai.testkit.js';
 
 const FILE_KEY = 'nvapi-only-in-the-managed-file';
 const NEXT_KEY = 'nvapi-second-value-after-rotation';
 
 let root: string;
 let home: string;
-let server: Server;
+let server: Awaited<ReturnType<typeof listenHttp>>;
 let seen: string[];
 let baseUrl: string;
 
@@ -37,7 +36,7 @@ beforeEach(async () => {
   // 不論外面有沒有設，這一組都不靠 `process.env`。
   vi.stubEnv(LIVE_API_KEY_ENV, undefined as unknown as string);
   delete process.env[LIVE_API_KEY_ENV];
-  server = createServer((request, response) => {
+  server = await listenHttp((request, response) => {
     seen.push(String(request.headers.authorization));
     request.resume();
     response.writeHead(200, { 'content-type': 'application/json' });
@@ -54,15 +53,12 @@ beforeEach(async () => {
       }),
     );
   });
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-  const address = server.address();
-  if (address === null || typeof address === 'string') throw new Error('沒拿到 loopback 埠');
-  baseUrl = `http://127.0.0.1:${String(address.port)}/v1`;
+  baseUrl = server.baseUrl;
 });
 
 afterEach(async () => {
   vi.unstubAllEnvs();
-  await new Promise<void>((done) => server.close(() => done()));
+  await server.close();
   rmSync(root, { recursive: true, force: true });
 });
 

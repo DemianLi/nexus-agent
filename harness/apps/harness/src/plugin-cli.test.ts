@@ -3,27 +3,21 @@
  * [#1414](https://github.com/DemianLi/nexus-agent/issues/1414) 的驗收 A（告訴人記了哪一筆）與 B。
  */
 
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { journalPathOf, seedHomePatch } from './plugin-journal.fixture.js';
 import { readJournal } from './plugin-journal.js';
 import { runPluginCli } from './plugin-cli.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
-
-afterEach(() => {
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
+const temps = useTempDirs();
 
 function home(): { dir: string; env: NodeJS.ProcessEnv } {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-plugin-cli-'));
-  chmodSync(dir, 0o700);
-  temporary.push(dir);
+  const dir = temps.tempDir('nexus-plugin-cli-', { mode: 0o700 });
   return { dir, env: { [HARNESS_HOME_ENV]: dir, SUDO_USER: 'alice' } };
 }
 
@@ -156,8 +150,7 @@ describe('--workspace（#2073）', () => {
     expect(without.code).not.toBe(0);
     expect(without.err.join('\n')).toContain('要 --workspace');
 
-    const workspace = mkdtempSync(join(tmpdir(), 'nexus-plugin-cli-ws-'));
-    temporary.push(workspace);
+    const workspace = temps.tempDir('nexus-plugin-cli-ws-');
     const withFlag = await run(
       ['config', 'set', 'ws-probe', '--file', '-', '--workspace', workspace],
       env,
@@ -218,8 +211,7 @@ describe('驗不過', () => {
 describe('--patch 與工作區（#2162）', () => {
   it('在工作區裡：不寫紀錄，也不試掛', async () => {
     const { dir, env } = home();
-    const workspace = mkdtempSync(join(tmpdir(), 'nexus-2162-ws-'));
-    temporary.push(workspace);
+    const workspace = temps.tempDir('nexus-2162-ws-');
     const patch = join(workspace, 'p.yml');
     writeFileSync(patch, '[]\n');
     const { code, err } = await run(

@@ -1,24 +1,20 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { renderCorePrompt } from '@nexus/plugin-system-prompt';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { shippedSystemPrompt } from './eval/runner.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { loadDefaultPlugins } from './plugin-config.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const PACK = '<domain name="rd-facility-safety">\nPurpose: monitor an R&D facility.\n</domain>';
 
-const temporary: string[] = [];
-afterEach(() => {
-  for (const path of temporary.splice(0)) rmSync(path, { recursive: true, force: true });
-});
-
 async function promptWith(config: Record<string, unknown>): Promise<string> {
-  const home = mkdtempSync(join(tmpdir(), 'nexus-domain-pack-'));
-  temporary.push(home);
+  const home = temps.tempDir('nexus-domain-pack-');
   const patch = join(home, 'system-prompt.patch.yml');
   const row = { id: 'system-prompt', config: { includeHarnessIdentity: false, ...config } };
   writeFileSync(patch, JSON.stringify([row]), { mode: 0o600 });

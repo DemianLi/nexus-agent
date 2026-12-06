@@ -12,8 +12,7 @@
  * 都先把另一條 thread 開著、不收，再從這一條呼叫；兩條 thread 還刻意用**同一個 `callId`**。
  */
 
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import {
@@ -46,20 +45,18 @@ import { scriptedPatchText } from './scripted-serve.js';
 import { closedSessionEvents, sessionsUnder } from './session-files.fixture.js';
 import { auditStartupEntries } from './startup-audit.js';
 import { writeFile } from 'node:fs/promises';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
+const temps = useTempDirs();
+
 const roots: CordisRoot[] = [];
 
 afterEach(async () => {
   for (const root of roots.splice(0)) await root.dispose().catch(() => {});
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 function scratch(prefix = 'nexus-present-tree-'): string {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
-  chmodSync(dir, 0o700);
-  temporary.push(dir);
-  return dir;
+  return temps.tempDir(prefix, { mode: 0o700 });
 }
 
 function home(): { dir: string; env: NodeJS.ProcessEnv } {

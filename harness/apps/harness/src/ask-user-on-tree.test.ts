@@ -8,10 +8,6 @@
  * 兩份組裝各有各的答題管道、停用之後開著的 thread 照樣答得出來。
  */
 
-import { chmodSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
 import { Command } from '@langchain/langgraph';
 import { deriveApprovalChannel, loadPlugins, SessionRegistry } from '@nexus/core';
 import { createHostServicesPlugin } from '@nexus/core';
@@ -36,20 +32,18 @@ import type { LoadedPluginConfig } from './plugin-config.js';
 import { buildPluginSnapshot } from './plugin-snapshot.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { auditStartupEntries, REQUIRED_TREE_ENTRY_IDS } from './startup-audit.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const temporary: string[] = [];
+const temps = useTempDirs();
+
 const roots: CordisRoot[] = [];
 
 afterEach(async () => {
   for (const root of roots.splice(0)) await root.dispose().catch(() => {});
-  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 function scratch(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'nexus-ask-user-tree-'));
-  chmodSync(dir, 0o700);
-  temporary.push(dir);
-  return dir;
+  return temps.tempDir('nexus-ask-user-tree-', { mode: 0o700 });
 }
 
 function home(): { dir: string; env: NodeJS.ProcessEnv } {

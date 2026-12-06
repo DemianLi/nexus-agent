@@ -13,11 +13,10 @@
  * 出貨夾具照常讀回由 `session-format-fixtures.test.ts` 管（新規則跑在同一條讀取路徑上）。
  */
 
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import {
   TOOL_NOT_STARTED,
@@ -37,12 +36,9 @@ import {
   parseJsonlSessionBody,
 } from './jsonl-session-store.js';
 import { LEGACY_TWO_FILE_FORMAT_VERSION } from './session-files.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const roots: string[] = [];
-
-afterEach(async () => {
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
-});
+const temps = useTempDirs();
 
 /** 一行一筆的日誌本文：物件補上 `seq`（它的位置）與 `time: 1` 再序列化；字串原樣寫成一行（`JSON.stringify` 寫不出的東西，例如 `-0`）。 */
 function body(events: readonly (Record<string, unknown> | string)[]): string {
@@ -55,9 +51,7 @@ function body(events: readonly (Record<string, unknown> | string)[]): string {
 }
 
 async function freshDirectory(): Promise<string> {
-  const directory = await mkdtemp(join(tmpdir(), 'nexus-1549-'));
-  roots.push(directory);
-  return directory;
+  return temps.tempDir('nexus-1549-');
 }
 
 /**

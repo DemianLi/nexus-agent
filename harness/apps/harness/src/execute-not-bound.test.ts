@@ -10,27 +10,23 @@
  * 樣板同 `sandbox-escalation.test.ts` 的「產品路徑」那條。
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { SessionRegistry } from '@nexus/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createCliAgent } from './assembly-root.js';
 import { shippedPlugins } from './fixtures.js';
 import { toAgentInvocation } from './messages.js';
 import type { ScriptedChatModel } from './scripted-model.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const shipped = await shippedPlugins();
 
 let root: string;
 
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'nexus-execute-root-'));
-});
-
-afterEach(async () => {
-  await rm(root, { recursive: true, force: true });
+  root = temps.tempDir('nexus-execute-root-');
 });
 
 describe('產品組裝不綁 execute', () => {

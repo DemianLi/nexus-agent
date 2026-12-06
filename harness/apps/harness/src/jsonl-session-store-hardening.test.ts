@@ -11,22 +11,11 @@
  * 讀檔次數與同時在跑的數目，用 `JsonlSessionStoreOptions.fs`（只給測試換）量。
  */
 
-import {
-  appendFile,
-  mkdir,
-  mkdtemp,
-  readdir,
-  readFile,
-  rename,
-  rm,
-  stat,
-  writeFile,
-} from 'node:fs/promises';
+import { appendFile, mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import type { BigIntStats } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import {
   SESSION_LOG_FORMAT_VERSION,
@@ -46,17 +35,12 @@ import {
 } from './jsonl-session-store.js';
 import type { JsonlSessionStore, StableReadFileSystem } from './jsonl-session-store.js';
 import { LEGACY_TWO_FILE_FORMAT_VERSION } from './session-files.fixture.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
 
-const roots: string[] = [];
-
-afterEach(async () => {
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
-});
+const temps = useTempDirs();
 
 async function tmp(): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), 'nexus-1559-'));
-  roots.push(root);
-  return root;
+  return temps.tempDir('nexus-1559-');
 }
 
 function headerOf(id: string, extra: Partial<StoredSessionHeader> = {}): StoredSessionHeader {

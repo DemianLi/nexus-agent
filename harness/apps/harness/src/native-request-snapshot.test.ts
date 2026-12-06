@@ -11,9 +11,7 @@
  * **零憑證、零外部連線**。
  */
 
-import { createServer } from 'node:http';
 import { readFileSync, writeFileSync } from 'node:fs';
-import type { AddressInfo } from 'node:net';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -34,6 +32,7 @@ import { ContainedFilesystemBackend } from './contained-backend.js';
 import { createEchoPlugin } from './echo.fixture.js';
 import { testPlanModePlugin } from './fixtures.js';
 import { ScriptedChatModel } from './scripted-model.js';
+import { fakeEndpoint } from './log-derived-history.fixture.js';
 
 /** 一次請求的 body 裡我們關心的那幾格。 */
 interface Body {
@@ -53,84 +52,21 @@ interface ToolCallReply {
 }
 
 /** 本機的 OpenAI 相容端點：預設每次都回「好。」；`respond` 可按第幾個請求回別的。請求 body 原樣留下，`stream: true` 的回 SSE。 */
-async function fakeEndpoint(respond?: (n: number) => Reply, failFirst = 0) {
-  const bodies: Body[] = [];
-  const server = createServer((req, res) => {
-    const chunks: Buffer[] = [];
-    req.on('data', (chunk: Buffer) => chunks.push(chunk));
-    req.on('end', () => {
-      const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Body & {
-        stream?: boolean;
-      };
-      bodies.push(body);
-      if (bodies.length <= failFirst) {
-        res.writeHead(500, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ error: { message: 'Internal server error', code: 500 } }));
-        return;
-      }
-      const reply: Reply = respond?.(bodies.length) ?? { content: '好。' };
-      const calls = 'toolCalls' in reply ? reply.toolCalls : [];
-      const message = {
-        role: 'assistant',
-        content: 'content' in reply ? reply.content : null,
-        ...(calls.length > 0 && {
-          tool_calls: calls.map((call, index) => ({
-            id: `call_${bodies.length}_${index}`,
-            type: 'function',
-            function: { name: call.name, arguments: JSON.stringify(call.args) },
-          })),
-        }),
-      };
-      const finish = calls.length > 0 ? 'tool_calls' : 'stop';
-      const usage = { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 };
-      const base = { id: `chatcmpl-${bodies.length}`, created: 0, model: 'fake' };
-      if (body.stream === true) {
-        res.writeHead(200, { 'content-type': 'text/event-stream' });
-        const send = (data: unknown) => res.write(`data: ${JSON.stringify(data)}\n\n`);
-        send({
-          ...base,
-          object: 'chat.completion.chunk',
-          choices: [
-            {
-              index: 0,
-              delta: {
-                role: 'assistant',
-                content: message.content,
-                ...(message.tool_calls !== undefined && {
-                  tool_calls: message.tool_calls.map((call, index) => ({ index, ...call })),
-                }),
-              },
-              finish_reason: null,
-            },
-          ],
-        });
-        send({
-          ...base,
-          object: 'chat.completion.chunk',
-          choices: [{ index: 0, delta: {}, finish_reason: finish }],
-        });
-        send({ ...base, object: 'chat.completion.chunk', choices: [], usage });
-        res.end('data: [DONE]\n\n');
-        return;
-      }
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(
-        JSON.stringify({
-          ...base,
-          object: 'chat.completion',
-          choices: [{ index: 0, message, finish_reason: finish }],
-          usage,
-        }),
-      );
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-  const { port } = server.address() as AddressInfo;
-  return {
-    baseURL: `http://127.0.0.1:${port}/v1`,
-    bodies,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
-  };
+async function scriptedEndpoint(respond?: (n: number) => Reply, failFirst = 0) {
+  return fakeEndpoint((index) => {
+    const n = index + 1;
+    if (n <= failFirst)
+      return { status: 500, error: { message: 'Internal server error', code: 500 } };
+    const reply: Reply = respond?.(n) ?? { content: '好。' };
+    const calls = 'toolCalls' in reply ? reply.toolCalls : [];
+    return {
+      content: 'content' in reply ? (reply.content ?? '') : '',
+      ...(calls.length > 0 && {
+        tools: calls.map((call, i) => ({ id: `call_${n}_${i}`, name: call.name, args: call.args })),
+      }),
+      id: `chatcmpl-${n}`,
+    };
+  }, false);
 }
 
 const WORKER: PluginEntry = {
@@ -187,7 +123,7 @@ async function runOn(
   scenario: Scenario,
   model?: (baseURL: string) => BaseChatModel,
 ): Promise<{ events: SessionEvent[]; bodies: Body[]; error?: unknown }> {
-  const upstream = await fakeEndpoint(scenario.respond, scenario.failFirst ?? 0);
+  const upstream = await scriptedEndpoint(scenario.respond, scenario.failFirst ?? 0);
   const root = await mkdtemp(join(tmpdir(), 'nexus-native-snap-'));
   await writeFile(join(root, 'AGENTS.md'), MEMORY_TEXT);
   const { agent, commands, attachSession, dispose } = await createNexusAgent({
@@ -236,7 +172,7 @@ async function runOn(
   }
   return {
     events: [...sessions.root.events],
-    bodies: upstream.bodies,
+    bodies: upstream.bodies as unknown as Body[],
     ...(error !== undefined || errors.length > 0 ? { error: error ?? errors.join('\n') } : {}),
   };
 }

@@ -14,9 +14,7 @@
  * **零憑證、零外部連線**。
  */
 
-import { appendFile, mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { appendFile } from 'node:fs/promises';
 
 import { tool } from '@langchain/core/tools';
 import type { PluginEntry, SessionEvent, SessionRegistry } from '@nexus/core';
@@ -24,7 +22,7 @@ import { createProjectionFold } from '@nexus/core';
 import type { Event, TrajectoryView } from '@nexus/wire';
 import { emptyConversation, PROJECTION, reduceAll } from '@nexus/wire';
 import { TRAJECTORY_PROJECTION } from '@nexus/wire';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { createCliAgent } from './assembly-root.js';
@@ -37,6 +35,9 @@ import {
 import { PROJECTION_FLUSH_MS } from './projection-coalescer.js';
 import type { ScriptedTurn } from './scripted-model.js';
 import { createWireHandler } from './wire-handler.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const shipped = await shippedPlugins();
 
@@ -47,11 +48,6 @@ const TOOLS_PER_CALL = Number(process.env['NEXUS_COALESCE_TOOLS'] ?? 4);
 /** 模型每吐一個字等這麼久：一次呼叫的長度要大於合併視窗，才像真的模型（呼叫與呼叫之間隔得開）。 */
 const TOKEN_DELAY_MS = 25;
 const CALL_TEXT = '先查一下資料。';
-
-const roots: string[] = [];
-afterEach(async () => {
-  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
-});
 
 const QUICK: PluginEntry = {
   plugin: {
@@ -91,8 +87,7 @@ interface Outcome {
 }
 
 async function run(flushMs?: number): Promise<Outcome> {
-  const root = await mkdtemp(join(tmpdir(), 'nexus-coalesce-'));
-  roots.push(root);
+  const root = temps.tempDir('nexus-coalesce-');
   const built = await createCliAgent(
     { live: false, workspace: root },
     withScriptedModel([...shipped, QUICK], script),
