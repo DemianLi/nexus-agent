@@ -16,7 +16,7 @@ import { CLI_PROBE_FILE } from './assembly-root.js';
 import { USAGE, parseCliArgs, runCli } from './cli.js';
 import { ConfigSchemaIncompleteError } from './config-schema-dump.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
-import { USER_PATCH_FILENAME, renderConfigDump, serveShippedConfigPath } from './plugin-config.js';
+import { renderConfigDump, serveShippedConfigPath } from './plugin-config.js';
 import { parseServeArgs, runServe } from './serve-run.js';
 import { silentIo } from './fixtures.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
@@ -27,8 +27,8 @@ function privateHome(): string {
   return temps.tempDir('nexus-dump-default-', { mode: 0o700 });
 }
 
-function writeHomePatch(home: string, content: string, mode: number): string {
-  const path = join(home, USER_PATCH_FILENAME);
+function writePatchFile(home: string, content: string, mode: number): string {
+  const path = join(home, 'override.patch.yml');
   writeFileSync(path, content);
   chmodSync(path, mode);
   return path;
@@ -58,12 +58,12 @@ describe('--dump-default-config 印的是出貨那一層', () => {
     );
   });
 
-  it('home 覆寫檔改過的列，--dump-default-config 看不到，--dump-config 看得到', async () => {
+  it('--patch 檔改過的列，--dump-default-config 看不到，--dump-config 看得到', async () => {
     const home = privateHome();
-    const path = writeHomePatch(home, '- id: todo\n  disabled: true\n', 0o600);
+    const path = writePatchFile(home, '- id: todo\n  disabled: true\n', 0o600);
 
     const shipped = await cliPrint(['--dump-default-config'], home);
-    const layered = await cliPrint(['--dump-config'], home);
+    const layered = await cliPrint(['--dump-config', '--patch', path], home);
 
     expect(layered).toContain(path);
     expect(shipped).not.toContain(path);
@@ -83,13 +83,13 @@ describe('假模型是清單上的一列（#670）', () => {
   });
 });
 
-describe('覆寫檔壞了：--dump-config 印不出來，--dump-default-config 照印', () => {
+describe('--patch 檔壞了：--dump-config 印不出來，--dump-default-config 照印', () => {
   it('權限是別人也寫得動（0666）', async () => {
     const home = privateHome();
-    const path = writeHomePatch(home, '[]\n', 0o666);
+    const path = writePatchFile(home, '[]\n', 0o666);
 
     // 對照組：同一個壞掉的 home，`--dump-config` 拋。
-    await expect(cliPrint(['--dump-config'], home)).rejects.toThrow(/可寫/u);
+    await expect(cliPrint(['--dump-config', '--patch', path], home)).rejects.toThrow(/可寫/u);
 
     const printed = await cliPrint(['--dump-default-config'], home);
     expect(printed).toBe(renderConfigDump({}).trimEnd());
@@ -98,9 +98,9 @@ describe('覆寫檔壞了：--dump-config 印不出來，--dump-default-config �
 
   it('YAML 寫壞', async () => {
     const home = privateHome();
-    const path = writeHomePatch(home, 'id: [這不是 yaml\n  - : :\n', 0o600);
+    const path = writePatchFile(home, 'id: [這不是 yaml\n  - : :\n', 0o600);
 
-    await expect(cliPrint(['--dump-config'], home)).rejects.toThrow();
+    await expect(cliPrint(['--dump-config', '--patch', path], home)).rejects.toThrow();
 
     const printed = await cliPrint(['--dump-default-config'], home);
     expect(printed).toBe(renderConfigDump({}).trimEnd());
@@ -109,12 +109,12 @@ describe('覆寫檔壞了：--dump-config 印不出來，--dump-default-config �
 
   it('serve：同一個壞掉的 home，印完就走、沒有綁任何 port', async () => {
     const home = privateHome();
-    writeHomePatch(home, '[]\n', 0o666);
+    const path = writePatchFile(home, '[]\n', 0o666);
     const printed: string[] = [];
 
     await expect(
       runServe({
-        argv: ['--dump-config', '--port', '0'],
+        argv: ['--dump-config', '--patch', path, '--port', '0'],
         log: (line) => printed.push(line),
         env: { [HARNESS_HOME_ENV]: home },
       }),
@@ -203,10 +203,10 @@ describe('dump 跟著入口走：serve 多一層專屬出貨清單', () => {
     expect(cli).not.toContain('diffTimeoutMs');
   });
 
-  it('home 的 patch 照樣能停用 serve 層那一列，dump 標出是誰改的', async () => {
+  it('--patch 照樣能停用 serve 層那一列，dump 標出是誰改的', async () => {
     const home = privateHome();
-    const path = writeHomePatch(home, '- id: workspace-changes\n  disabled: true\n', 0o600);
-    const serve = await servePrint(['--dump-config'], home);
+    const path = writePatchFile(home, '- id: workspace-changes\n  disabled: true\n', 0o600);
+    const serve = await servePrint(['--dump-config', '--patch', path], home);
     expect(serve).toContain(`patched by ${path}`);
     expect(serve).toContain('disabled: true');
   });

@@ -1014,7 +1014,7 @@ pnpm --filter @nexus/harness account add --id admin --role developer-admin
     cookieMaxAgeSeconds: 900   # 兌換出來的嵌入 cookie 多久失效，60 到 86400
 ```
 
-加一個嵌入方，在自己的 `cordis.patch.yml` 整份寫出 `config`（patch 是整份替換）：
+加一個嵌入方，在自己的 `--patch <檔>`（或 `plugin config set embed-login --file -`）整份寫出 `config`（patch 是整份替換）：
 
 ```yaml
 - id: embed-login
@@ -1592,7 +1592,7 @@ CLI 不歸這一節：它走 `Printer` 到標準錯誤，是互動介面。
 ### 調門檻與格式
 
 設定是清單上的一列 `logger-console`（`cordis.serve.yml`，只有 `serve` 載；**起動期讀一次、改了要重啟**；**關不掉**——要少印請調高門檻）。
-在自己的 `~/.nexus-agent/cordis.patch.yml`（或 `--patch`）整份取代它的 `config`：
+在自己的 `--patch <檔>`（或 `plugin config set logger-console --file -`）整份取代它的 `config`：
 
 ```yaml
 - id: logger-console
@@ -1687,7 +1687,7 @@ jq -c 'select(.seq == N)' ~/.nexus-agent/sessions/<專案目錄>/t1~002Fbg-1/ses
 ### 打開指標
 
 ```yaml
-# ~/.nexus-agent/cordis.patch.yml
+# 自己的 --patch 檔
 - id: ops-endpoints
   config:
     metrics:
@@ -1844,7 +1844,7 @@ serve 預設是 `single`：一個行程放所有 thread。`per-thread`（[#2341]
 nexus-agent serve --process-model per-thread
 ```
 
-或寫在自己的 `~/.nexus-agent/cordis.patch.yml`：
+或寫在自己的 `--patch <檔>`：
 
 ```yaml
 - id: process-model
@@ -2176,7 +2176,6 @@ home 是 `NEXUS_AGENT_HOME`，沒設就是 `~/.nexus-agent`（systemd 的設法�
 | `attachments/` | 上傳的檔案與圖 | 內容定址，會話日誌只記參照 |
 | `tool-results/` | 過大的工具結果原文 | 有保留期（〈接著上一次跑下去〉） |
 | `plugin-journal.jsonl` | 插件清單的變更紀錄 | 舊版不認得它；`.lock` 是它的鎖檔 |
-| `cordis.patch.yml.migrated-<時間>` | 從舊版遷移時改名留下的原檔 | 不再讀取 |
 | `thread-organization.json` | 側欄的釘選與封存 | 會話落盤開著才有 |
 | `.credentials.yaml` | 受管憑證（API key） | **秘密** |
 | `.env` | 代理設定等環境變數 | **秘密**（可能有 key） |
@@ -2207,7 +2206,6 @@ serve 啟動時會讀 home 底下幾份狀態檔（[#1507](https://github.com/De
 | --- | --- | --- | --- |
 | `.credentials.yaml`（秘密） | 帶 `--live` 的 serve：啟動。沒帶 `--live` 的 serve：有 MCP 列引用憑證時，連那幾列之前讀（見〈MCP server 要的憑證〉） | 帶 `--live`：**起不來**：根不是 mapping、`version` 不是 1、有 `records`、`refs` 裡的鍵不是環境變數形狀或值不是非空字串、重複的鍵、YAML 壞、權限讓別人讀得到。訊息指名檔案，不印值。`version`、`refs` 以外的頂層鍵、整份只有註解，**不算壞**（見〈金鑰放哪裡〉）。跑著的時候才改壞：保留最後一份能用的內容，警告一次。沒帶 `--live`：serve 照樣起來，只有引用憑證的那幾列連不上，伺服器日誌一則警告（寫了 `failOnStartupError: true` 的列整列不掛，什麼時候回來見〈MCP server 要的憑證〉）；讀成功過之後才改壞，同樣續用上一份並警告 | 照訊息修；權限過寬跑 `chmod 600`；要停用一把 key 就刪掉那一行，不要留空字串 |
 | `plugin-journal.jsonl` | 啟動，之後每條新 thread 重讀一次 | **起不來**：中間某行壞了、欄位多或少、`seq` 跳號、`failed` 指錯筆、權限過寬；訊息指名第幾行。最後一行沒寫完會略過。**不讓略過壞行**：略過會把被停用的插件重新掛上、也漏掉稽核紀錄。跑著的時候壞了，只有重讀清單的那條新 thread 建不起來 | 〈後台改清單〉的「紀錄壞了怎麼救」三步 |
-| 舊的 `cordis.patch.yml` | 紀錄檔還不在時，當待遷移的那一層讀；紀錄檔已經在就不讀，只警告 | **起不來**：YAML 壞、形狀不合（不是 patch 清單）、權限不合 | 修好 YAML 或權限再啟動；它的內容會在第一次啟動時遷進紀錄檔 |
 | `browser-session.json`（秘密） | 啟動 | **起不來**：版本不對、JSON 壞、密鑰不是 32 bytes 的 base64url、權限過寬 | 要重設：刪掉它再重啟，**所有瀏覽器會話一起失效** |
 | `accounts.json`（秘密） | 啟動，在綁 port 之前；檔不在是空的帳號簿（第一次寫入才建）。之後被別的行程（`nexus-account`）改過，serve 下一次動帳號簿之前重讀 | **起不來，不覆寫**：JSON 壞、版本不對、欄位多或少、id 重複或不合格、雜湊字串不合格、權限讓別人讀得到、不是一般檔案、超過 16 MiB、讀不了；訊息指名檔與第幾筆、不印 id 與雜湊。跑著的時候重讀到壞檔：那一次請求失敗，不覆寫 | 備份後修好那一筆；要重設：刪掉它再重啟，**所有帳號都沒了**，要用 `nexus-account add` 重建第一個 |
 | `account-audit.jsonl` | 前台啟動時打開（只追加，不讀內容）；沒有就建（`0600`） | **起不來**：權限讓別人讀得到（訊息指名檔案）、打不開。跑著的時候寫不進去：那一次登入回 500、不發 cookie | 修好權限或磁碟；不要刪，它是稽核紀錄 |
@@ -2241,8 +2239,8 @@ serve 啟動時會讀 home 底下幾份狀態檔（[#1507](https://github.com/De
      pgrep -af /opt/nexus-agent/   # 沒有輸出：這個安裝樹的 serve、CLI、plugin 指令都沒在跑
      ```
 
-     **不要用「另起一個 serve」來試**：起得來的那一個就成了寫入者；拿新版來試的話，它會先拿到鎖、接著遷移 home，
-     等於在你備份**之前**就把 `cordis.patch.yml` 遷走了。
+     **不要用「另起一個 serve」來試**：起得來的那一個就成了寫入者；拿新版來試的話，它會先拿到鎖、接著動 home
+     （建變更紀錄、清暫存等），等於在你備份**之前**就改了 home。
    - v0.5.19：沒有這把鎖，另起一個也不會被擋。看行程與埠：`pgrep -af 'src/(serve|cli)\.ts'` 沒有輸出、
      `ss -ltnp 'sport = :8787'`（給過 `--port` 的換成那個埠）沒有人在聽；自己寫了 systemd 單元的，`systemctl is-active <單元>` 是 `inactive`。
 3. **備份整個 home，連權限一起**。在 `umask 077` 底下打包，檔案一建出來就是 `0600`；先打包再 `chmod` 的話，中間有一段時間別人讀得到：
@@ -2274,8 +2272,6 @@ serve 啟動時會讀 home 底下幾份狀態檔（[#1507](https://github.com/De
 
 - **版本**：`node /opt/nexus-agent/current/lib/serve.js --version` 印的是新版號。
 - **啟動輸出**（`journalctl -u nexus-agent -n 50`）：
-  - 從還有 `cordis.patch.yml` 的版本升上來時，第一次啟動有一行
-    `[清單] 已把舊的 cordis.patch.yml 的 N 條 patch 遷進變更紀錄 …；原檔改名為 ….migrated-<時間>（不再讀取，0600）。`；
   - `[對照快照] N 列，與執行中相同 …` 那一行（見〈plugin 清單〉）；
   - 有「nexus-agent 在 http://…」那一行。
 - **插件設定**：同一個 `NEXUS_AGENT_HOME` 跑 `node /opt/nexus-agent/current/lib/serve.js --dump-config`（不開 server）。
@@ -2304,7 +2300,7 @@ serve 啟動時會讀 home 底下幾份狀態檔（[#1507](https://github.com/De
    - **版本**：`node /opt/nexus-agent/current/lib/serve.js --version` 是舊版號。v0.5.19 沒有 `--version`，在 checkout 跑 `git rev-parse HEAD`，要跟升級時第 4 步記下的 commit 一樣。
    - **插件設定**：照「升級之後確認」跑 `--dump-config`，停用的插件仍是停用。v0.5.19 在 checkout 跑
      `pnpm --filter @nexus/harness run cli --dump-config`（pnpm 10 會把 `--` 原樣傳給腳本，所以不加），改過插件設定的，
-     分組行是 `patched by <home>/cordis.patch.yml`，不是 `plugin-journal.jsonl`（實測）。
+     分組行指向的是舊版 home 底下的 patch 檔，不是 `plugin-journal.jsonl`（實測）。
    - **對話**：舊對話都在。
 
 ### 為什麼不能直接換回舊程式
@@ -2316,11 +2312,8 @@ serve 啟動時會讀 home 底下幾份狀態檔（[#1507](https://github.com/De
   算成「讀不了 N 條」，打開或往裡送話都回「這條 thread 建不起來：會話 "…" 的格式版本是 49，這一版只讀得懂到 14。
   檔案沒有壞，是比這一版新。」（實測的兩個號；`harness/packages/nexus-core/src/session-store.ts` 的 `SessionFormatUnsupportedError`）。
   新版沒碰過的舊對話照常讀得到。格式每一版改了什麼，紀錄在同一個檔的檔頭。
-- **從還沒有變更紀錄的版本（例如 v0.5.19）升上來，再換回去，插件設定靜靜回到出廠**。新版第一次啟動已經把 home 的
-  `cordis.patch.yml` 遷進變更紀錄、原檔改名；舊版不認得變更紀錄，也找不到 `cordis.patch.yml`，就照出廠設定跑：
-  之前停用的插件又回來、改過的設定都不見。啟動輸出沒有任何一行提到，只有 `--dump-config` 看得出來（分組行不再有 `patched by`）。
 - **換回的版本認得變更紀錄、但紀錄裡有它不認得的筆，serve 起不來**。紀錄是 strict 讀的，讀到不認得的 `op` 會當成壞檔、
-  指名第幾行（見〈後台改清單〉的「換回舊版程式」）。v0.5.19 不讀變更紀錄，所以從它升上來再換回去碰不到這一條。
+  指名第幾行（見〈後台改清單〉的「換回舊版程式」）。
 
 ## 執行上限
 
@@ -2552,8 +2545,8 @@ agent 由什麼組成」的來源。例外是組裝點在程式碼裡掛的一�
    見下面「後台改清單」）
 3. 任意個 `--patch <檔>`，照命令列順序。給了 `--workspace` 時檔案不能落在工作區裡
 
-**home 的 `cordis.patch.yml` 不再是一層**：第一次啟動時它的每條 patch 被遷進變更紀錄（見「後台改清單」的遷移），
-之後放一個進來只會警告、不讀。下面講的 patch 檔格式仍然是 `--patch <檔>` 的格式，也是變更紀錄裡 `patch` 那種紀錄的內容。
+**home 底下沒有 patch 檔這一層**：放一個 `cordis.patch.yml` 進 home 不會有任何作用，也不會警告；home 的改動走變更紀錄
+（`plugin` 寫入口，見「後台改清單」）。下面講的 patch 檔格式仍然是 `--patch <檔>` 的格式，也是變更紀錄裡 `patch` 那種紀錄的內容。
 
 patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
 
@@ -3067,7 +3060,7 @@ thread 的第一句話開跑、主回覆的第一次模型呼叫送出之後，�
   超過預算的來源會被截，訊息裡帶 `Reference omissions` 標記，模型看得到被截了。
 - **出廠比例是 0.1，不是 dsh 的 0.2**（schema 的預設仍是 0.2）：三條上限大小的中文來源，乘上實測的中文校正 1.10 之後要留在摘要門檻之內。
   量法與數字在 `harness/apps/harness/cordis.yml` 那一列的註解與 `session-reference-budget.test.ts`；比例調大前先照那個量法重量。
-- **patch 是整份替換 `config`，不是深層合併**：在自己的 `cordis.patch.yml` 或 `--patch` 裡只寫 `candidateLimit` 或 `maxReferences` 的話，
+- **patch 是整份替換 `config`，不是深層合併**：在自己的 `--patch` 檔或 `plugin config set` 裡只寫 `candidateLimit` 或 `maxReferences` 的話，
   另外幾格由 schema 補，**`referenceContextFraction` 會靜靜回到 schema 的 0.2**，出廠調低的 0.1 就被拿掉了，起動時沒有任何警告。
   所以調任何一格都要把 `referenceContextFraction: 0.1`（或你量出來的值）一起寫進去。
 - **窗口一律查型錄**。型錄裡沒有的模型（續接的會話選過、後來被拿掉的那顆）下一步退回部署預設，窗口也是部署預設那顆的。
@@ -3204,7 +3197,7 @@ thread 的第一句話開跑、主回覆的第一次模型呼叫送出之後，�
 **`memory-gauge`（[#1490](https://github.com/DemianLi/nexus-agent/issues/1490)）**讓 serve 把自己的記憶體寫進日誌，給管理者看「serve 多大、容器還剩多少、主機還剩多少」。**預設關閉**：不寫這一列，或寫 `reportIntervalMs: 0`，除了清單多一列（`[對照快照]` 的列數、`plugin-snapshot.json`、`--dump-config`），serve 的行為與日誌和沒有這一列時一樣。
 
 ```yaml
-# ~/.nexus-agent/cordis.patch.yml
+# 自己的 --patch 檔
 - id: memory-gauge
   config:
     reportIntervalMs: 60000   # 0＝不啟動；開了是 1000 到 2147483647（計時器上限，約 24.8 天）
@@ -3467,7 +3460,7 @@ home 是 `0700`；不要把它貼進 issue 或聊天）。直接 `cat` 就能讀
 - **不是每一次沒寫都算拒絕**：參數解析錯誤、`--file` 讀不到或不是一張表、「已經是那個狀態」（沒有改變任何東西）都沒有形成一筆
   變更，紀錄不動。清單讀不了、紀錄壞了也不記（那是別的錯，不在驗證那一段）。
 - **`failed` 只記紀錄造成的**：那一列在紀錄裡沒有任何改動指到它（出貨設定本身就掛不上、只被 `--patch` 改過），照舊只進伺服器日誌
-  與快照——**除了下一條**。歸因到**最後一筆**指到它的、被接受的紀錄，包括遷移進來的 `patch`；一筆 `insert` 讓好幾列掛不上時，每一列各記一筆，
+  與快照——**除了下一條**。歸因到**最後一筆**指到它的、被接受的紀錄，包括以前遷移進來的 `patch`；一筆 `insert` 讓好幾列掛不上時，每一列各記一筆，
   帶同一個 `triggerSeq`。**同一次歸因只記一次**（鍵是列 id 加 `triggerSeq`，跨重啟、跨多個 serve 都不重複）；那一列又被改一次又掛
   不上，就是新的 `triggerSeq`、再記一筆。
 - **依賴的列被關掉**（#1423）：A 依賴 B，用寫入口關掉 B，A 自己在紀錄裡沒有任何改動，掉在 `requires`。這種掉法也記一筆 `failed`，
@@ -3499,12 +3492,8 @@ home 是 `0700`；不要把它貼進 issue 或聊天）。直接 `cat` 就能讀
 最後一行沒寫完就略過；寫的一方拿到鎖後發現尾巴不完整，會截掉並在 stderr 講一聲。**中間某一行壞了、或 `seq` 斷號**：
 serve 起不來，訊息指名壞在第幾行；已經在跑的 serve 只有重讀的那條對話失敗，其他不受影響。
 
-**第一次啟動的遷移**：serve 起動時（或你第一次跑 `plugin`），如果 home 有舊的 `cordis.patch.yml` 而紀錄檔還沒有，
-它的每條 patch 變成一筆 `patch` 紀錄（操作者記「遷移」，帶來源路徑與全文的 SHA-256；`insert` 的相對模組路徑換成絕對路徑），
-舊檔改名成 `cordis.patch.yml.migrated-<時間>`（`0600`）。這是遷移的界線：**紀錄檔存在之後**，舊檔再出現一律警告一次、不讀、
-不再遷（誰都能放一個檔進 home，自動遷移會讓「誰改的」全記成「遷移」）。要保留那個檔的內容，用 `plugin` 重做，或改放進 `--patch`。
-**搬 home 會讓遷移進來的絕對 `insert` 路徑指到舊位置**，搬完要核對。一次性的 CLI（`pnpm … run cli`）沒有舊檔要遷時什麼都不寫；
-紀錄檔由 serve 或 `plugin` 第一次建。
+**第一次啟動**：serve 起動時（或你第一次跑 `plugin`）紀錄檔不在就建一個空的。一次性的 CLI（`pnpm … run cli`）什麼都不寫；
+紀錄檔由 serve 或 `plugin` 第一次建。home 底下的 `cordis.patch.yml` 不讀，也不遷：要保留它的內容，用 `plugin` 重做，或改放進 `--patch`。
 
 **紀錄壞了怎麼救**（沒有救援指令，三步手動，**這一步本身不進紀錄**）：
 
@@ -3513,7 +3502,7 @@ serve 起不來，訊息指名壞在第幾行；已經在跑的 serve 只有重�
 3. 剩下的前半段 `seq` 本來就連續，起得來；之後要補回挪走的改動，用 `plugin` 重做，讓它們重新進紀錄。
 
 **沒走變更紀錄的改動看得到**：`--patch` 蓋住的列，在 `plugin-snapshot.json` 裡標 `unaudited: true`，serve 日誌第一次看到時記一行
-`[清單] 有未稽核的覆蓋層在作用`（只有檔名與列，不印值）。`--dump-config` 照舊印疊完的樣子，**不遷移、不寫任何檔**。
+`[清單] 有未稽核的覆蓋層在作用`（只有檔名與列，不印值）。`--dump-config` 照舊印疊完的樣子，**不寫任何檔**。
 
 ### 看這台機器上疊出來的是什麼
 

@@ -2,7 +2,7 @@
  * 後台插拔的寫入口：停用、啟用、整份替換一列的設定、恢復成繼承值，每一次追加一筆進變更紀錄。
  *
  * 入口是主機端的 `plugin-cli.ts`。沒有管理員身分，所以不開 wire 路由（見 `plugin-snapshot.ts` 偏離登記第 1 條同一個理由）；
- * 進得了主機的人本來就能手改 `cordis.patch.yml`，這裡沒有放寬任何權限，只是把改動記下來。
+ * 進得了主機的人本來就能手改紀錄檔或換 `--patch`，這裡沒有放寬任何權限，只是把改動記下來。
  *
  * ## 被更高層（`--patch`）蓋掉時
  *
@@ -199,14 +199,13 @@ function changedKeys(
 /**
  * 寫一次變更。
  *
- * **先 {@link prepareJournal}**：紀錄檔還不在、舊的 `cordis.patch.yml` 在的時候，寫入口直接建出紀錄檔卻不遷移的話，
- * 舊檔就變成「遷移後又出現」被略過，使用者的改動靜靜失效。
+ * **先 {@link prepareJournal}**：確保紀錄檔在，再追加。
  *
  * @param options - env、`--patch`、時間、誰。
  * @returns 結果；`recorded` 或 `unchanged`（沒有改變任何東西，沒寫）。
  * @throws {PluginChangeRejected} 驗不過：不存在的 id、關不掉的列、設定格式不合、被 `--patch` 蓋掉的設定、試掛時有新冒出的失敗。
  *   已記成 `rejected`。
- * @throws {PluginConfigError} 清單本身讀不了，或舊的 patch 檔壞了。
+ * @throws {PluginConfigError} 清單本身讀不了。
  * @throws {PluginJournalError} 紀錄壞了（不在壞掉的檔後面追加）、等不到鎖。
  */
 export async function changePlugin(

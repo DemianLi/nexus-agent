@@ -22,7 +22,7 @@ description: 執行期的不變量檢查整套拿掉：八列 `*-invariant` 從�
 
 ## 遷移
 
-1. 在 `cordis.patch.yml`、`--patch` 檔與變更紀錄裡找 `-invariant` 結尾的列 id，整條刪掉。不刪也起得來，但每次啟動警告
+1. 在 `--patch` 檔與變更紀錄裡找 `-invariant` 結尾的列 id，整條刪掉。不刪也起得來，但每次啟動警告
    「這一列已移除」；`plugin disable／enable／config-*` 指到這些 id 回同一句、不寫紀錄。自己用 `insert` 掛 `…/invariant` 模組的列也要刪掉：那個模組載不進來了，伺服器照樣起來，
    但每次啟動警告那一列沒有掛上。
 2. `logger-console` 的 `levels` 裡有 `invariant:` 那一格的，刪掉；留著沒有作用。

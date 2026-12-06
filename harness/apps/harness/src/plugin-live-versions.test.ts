@@ -6,9 +6,7 @@
  */
 
 import { OPTIONAL_ROWS_PATCH } from './fixtures.js';
-import { chmodSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-
+import { seedHomePatch, writeJournalText } from './plugin-journal.fixture.js';
 import { describe, expect, it } from 'vitest';
 
 import { HARNESS_HOME_ENV } from './harness-home.js';
@@ -30,9 +28,7 @@ const KEY = Buffer.from('k'.repeat(32));
 async function load(patch?: string): Promise<LoadedPluginConfig> {
   const dir = temps.tempDir('nexus-live-versions-', { mode: 0o700 });
   if (patch !== undefined) {
-    const file = join(dir, 'cordis.patch.yml');
-    writeFileSync(file, patch);
-    chmodSync(file, 0o600);
+    seedHomePatch(dir, patch);
   }
   return loadDefaultPlugins({
     serve: true,
@@ -340,9 +336,8 @@ describe('ThreadPluginReader.bindThread', () => {
     return {
       env: { [HARNESS_HOME_ENV]: dir },
       patch(body) {
-        const file = join(dir, 'cordis.patch.yml');
-        writeFileSync(file, body);
-        chmodSync(file, 0o600);
+        if (body === '') writeJournalText(dir, '');
+        else seedHomePatch(dir, body);
       },
     };
   }

@@ -294,7 +294,7 @@
 **分組理由**：
 
 - 「只講設定」的 `#settings/*` 列，`apply` 是空的（`harness/apps/harness/src/settings/*.ts` 檔頭都寫「這一顆不裝功能，只講設定」），消費點是宿主與底座的各個環節。C10 說清單上不再有非函式形式的列；這些列沒有功能可插，所以不是改寫成函式插件，而是**併進底座設定**：schema 在底座的 manifest 宣告一次（C6），期望樹有一個 `base` 區塊放它們。
-- **列 id 保留**：今天的 `cordis.patch.yml` 與 `--patch` 靠列 id 覆寫（`cordis.yml` 檔頭），底座設定的每一項沿用原來的列 id 作鍵，所以覆寫 `config` 的既有 patch 不用改；`--dump-config` 照樣印得出來。這是遷移成本最低的做法，也是可逆的。
+- **列 id 保留**：今天的變更紀錄與 `--patch` 靠列 id 覆寫（`cordis.yml` 檔頭），底座設定的每一項沿用原來的列 id 作鍵，所以覆寫 `config` 的既有 patch 不用改；`--dump-config` 照樣印得出來。這是遷移成本最低的做法，也是可逆的。
 - **`disabled` 與 `insert` 對底座設定項**：今天對「只講設定」的列下 `disabled: true` 就是會失敗，而且那是驗收（`settings/settings-disabled.patch.yml` 檔頭：「這一份的驗收是它會失敗」，#529）。新契約沿用：底座設定項**拒收** `disabled` 與 `insert`，由 B18 在提交期望樹時擋下，訊息指向「要改值就改 `config`」。要「不要這個設定」沒有意義，值取預設就是答案。變成插件的兩列（`live-model`、`cli-script`）是普通的插件列，可以 `disabled`，照 `protectedReason` 與 `required` 判。
 - 底座設定的區段只是 manifest 裡的分組，不是新的列種類：區段名 `threads`、`serve`、`tools`、`fs-tools`、`subagents`、`model`、`loop`、`session-log`。
 - 變成插件的兩個 `#settings/*`（`live-model`、`cli-script`）今天也是「只講設定」（`apply` 空，`settings/live-model.ts:476`、`scripted-model.ts:59`），供應端的程式在宿主的 `model-provider.ts` 與 core 的模型綁定（`model-bind.ts`、`model-route.ts`）。T4 的傾向是把那段程式搬成 `ModelPort` 的實作（插件），兩列的設定跟著它；這是整個設計裡搬動最大的一項，T4 不同意時兩列併進底座設定的 `model` 區段，其餘不變。
