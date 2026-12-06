@@ -18,7 +18,7 @@ import { THREADS_PATH, createWireClient } from '@nexus/wire';
 import type { ThreadListOutcome } from '@nexus/wire';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  exchangeServeToken,
+  loginToServe,
   fetchWithCookie,
   loopbackRequest,
   noSessions,
@@ -244,7 +244,7 @@ describe('GET /threads', () => {
     const server = await start(await tmp());
     // 沒有會話 cookie 的話連 415 都輪不到：401 排在媒體型別閘門之前。
     expect((await fetch(`${server.url}${THREADS_PATH}`)).status).toBe(401);
-    const authed = fetchWithCookie(await exchangeServeToken(server.authenticatedUrl));
+    const authed = fetchWithCookie(await loginToServe(server));
     expect((await authed(`${server.url}${THREADS_PATH}`)).status).toBe(415);
     // `text/plain` 是 CORS 放行、不發 preflight 的三個值之一：擋得住它，閘門才不是裝飾。
     expect(

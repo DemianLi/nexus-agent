@@ -15,7 +15,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { documentedFixture } from './documented-fixture.js';
 import {
   approvalAt,
-  exchangeServeToken,
+  loginToServe,
   foldTurn,
   OPTIONAL_ROWS_PATCH,
   serveClient,
@@ -202,8 +202,8 @@ describe('起起來之後', () => {
     const started = running as RunningServe;
     const printed = lines.filter((line) => !line.includes('未稽核的覆蓋層'));
     expect(printed[0]).toContain(started.url);
-    expect(printed[1]).toContain('假模型');
-    expect(printed[2]).toContain('echo');
+    expect(printed.some((line) => line.includes('假模型'))).toBe(true);
+    expect(printed.some((line) => line.includes('echo'))).toBe(true);
 
     const client = await serveClient(started);
     const events = await client.openEvents('web');
@@ -229,7 +229,7 @@ describe('gzip 壓縮接上了 serve（#1570）', () => {
       env: {},
     });
     const started = running as RunningServe;
-    const cookie = await exchangeServeToken(started.authenticatedUrl);
+    const cookie = await loginToServe(started);
     const response = await fetch(`${started.url}/threads`, {
       headers: { cookie, 'accept-encoding': 'gzip', 'content-type': 'application/json' },
     });

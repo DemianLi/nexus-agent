@@ -34,7 +34,7 @@ import {
 } from './session-files.fixture.js';
 import { generationLogFilename, SESSION_LOG_FORMAT_VERSION } from '@nexus/core';
 import type { SessionEvent } from '@nexus/core';
-import { bodyLog, exchangeServeToken, fetchWithCookie, foldTurn, serveClient } from './fixtures.js';
+import { bodyLog, loginToServe, fetchWithCookie, foldTurn, serveClient } from './fixtures.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
 
 let running: RunningServe | undefined;
@@ -78,7 +78,7 @@ async function driveTurn(server: RunningServe, threadId: string): Promise<void> 
  * 回的是那一次拒絕的文字：兩條路都是 `deliverable/no-anchor`，分得開它們的只有訊息。
  */
 async function deliverableRefusal(server: RunningServe, threadId: string): Promise<string> {
-  const cookie = await exchangeServeToken(server.authenticatedUrl);
+  const cookie = await loginToServe(server);
   const withCookie = fetchWithCookie(cookie);
   // **拿歷史就把 thread 建起來了**，`ready` 有它，路由才問得到錨（同 `deliverable-files.test.ts`）。
   const page = await createWireClient({ baseUrl: server.url, fetch: withCookie }).threadHistory(
@@ -566,7 +566,7 @@ describe('重開 server 之後接得回同一條 thread', () => {
 
     const serverLines: string[] = [];
     const second = await start(root, [], bodyLog(serverLines));
-    const cookie = await exchangeServeToken(second.authenticatedUrl);
+    const cookie = await loginToServe(second);
     const page = await createWireClient({
       baseUrl: second.url,
       fetch: fetchWithCookie(cookie),

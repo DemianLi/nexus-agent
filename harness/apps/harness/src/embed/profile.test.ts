@@ -31,7 +31,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useTempDirs } from '../temp-dirs.testkit.js';
-import { exchangeServeToken, fetchWithCookie } from '../fixtures.js';
+import { loginToServe, fetchWithCookie } from '../fixtures.js';
 import { ScriptedChatModel } from '../scripted-model.js';
 import type { ScriptedTurn } from '../scripted-model.js';
 import { startScriptedServe } from '../scripted-serve.js';
@@ -109,7 +109,7 @@ async function start(
     ...(options.extraRows !== undefined && { extraRows: options.extraRows }),
     ...(options.log !== undefined && { log: options.log }),
   });
-  const cookie = await exchangeServeToken(served.running.authenticatedUrl);
+  const cookie = await loginToServe(served.running);
   const fetch = fetchWithCookie(cookie);
   const origin = served.running.url;
   return {

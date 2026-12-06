@@ -19,7 +19,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runTurn } from './cli.js';
 import { CLI_PROBE_FILE, createCliAgent } from './assembly-root.js';
 import { FILE_REFERENCE_PROMPT } from './file-references.js';
-import { exchangeServeToken, fetchWithCookie, serveClient, shippedPlugins } from './fixtures.js';
+import { loginToServe, fetchWithCookie, serveClient, shippedPlugins } from './fixtures.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import { useTempDirs } from './temp-dirs.testkit.js';
@@ -164,7 +164,7 @@ describe('真的 serve 上的列檔', () => {
     const json = { 'content-type': 'application/json' };
 
     expect((await fetch(url, { headers: json })).status).toBe(401);
-    const cookie = await exchangeServeToken(server.authenticatedUrl);
+    const cookie = await loginToServe(server);
     const withCookie = fetchWithCookie(cookie);
     expect(
       (await withCookie(url, { headers: { ...json, origin: 'http://evil.example' } })).status,

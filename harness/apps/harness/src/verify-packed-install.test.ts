@@ -438,9 +438,9 @@ describe('步驟 6：serve', () => {
   });
 
   it('有網址、沒有載不起來：不報', () => {
-    expect(
-      serveOutputProblems('nexus-agent 在 http://127.0.0.1:1/?token=x\nplugin：echo', 'u'),
-    ).toEqual([]);
+    expect(serveOutputProblems('nexus-agent 在 http://127.0.0.1:1/\nplugin：echo', 'u')).toEqual(
+      [],
+    );
   });
 
   it('沒印出網址：報並帶輸出尾巴', () => {
@@ -457,32 +457,37 @@ describe('步驟 6：serve', () => {
 
   const index = '<html><div id="root"></div></html>';
 
-  it('303＋cookie＋首頁 200 且像 index：不報', () => {
-    expect(homepageProblems({ status: 303, cookie: 'c=1' }, { status: 200, body: index })).toEqual(
-      [],
-    );
+  it('303 到 ./login、不發 cookie、登入頁 200 且像網頁：不報', () => {
+    const root = { status: 303, location: './login', cookie: undefined };
+    expect(homepageProblems(root, { status: 200, body: index })).toEqual([]);
     expect(
-      homepageProblems(
-        { status: 303, cookie: 'c=1' },
-        { status: 200, body: '<script type="module" src="/a.js"></script>' },
-      ),
+      homepageProblems(root, {
+        status: 200,
+        body: '<script type="module" src="/a.js"></script>',
+      }),
     ).toEqual([]);
   });
 
-  it('token 交換不是 303、或沒有 cookie：報', () => {
-    expect(homepageProblems({ status: 401, cookie: undefined }, undefined)).toEqual([
-      expect.stringMatching(/token 交換失敗/u),
-    ]);
-    expect(homepageProblems({ status: 303, cookie: undefined }, undefined)).toHaveLength(1);
+  it('沒轉到登入頁、或發了 cookie：報', () => {
+    expect(
+      homepageProblems({ status: 200, location: undefined, cookie: undefined }, undefined),
+    ).toEqual([expect.stringMatching(/要 303 到 \.\/login/u)]);
+    expect(
+      homepageProblems({ status: 303, location: './elsewhere', cookie: undefined }, undefined),
+    ).toHaveLength(1);
+    expect(
+      homepageProblems({ status: 303, location: './login', cookie: 'c=1' }, undefined),
+    ).toEqual([expect.stringMatching(/發了 cookie/u)]);
   });
 
-  it('首頁 404、或 200 但不是網頁 index：報', () => {
-    expect(homepageProblems({ status: 303, cookie: 'c=1' }, { status: 404, body: index })).toEqual([
-      expect.stringMatching(/首頁回 404/u),
+  it('登入頁 404、或 200 但不是網頁：報', () => {
+    const root = { status: 303, location: './login', cookie: undefined };
+    expect(homepageProblems(root, { status: 404, body: index })).toEqual([
+      expect.stringMatching(/登入頁回 404/u),
     ]);
-    expect(
-      homepageProblems({ status: 303, cookie: 'c=1' }, { status: 200, body: 'Not Found' }),
-    ).toEqual([expect.stringMatching(/不像網頁 index/u)]);
+    expect(homepageProblems(root, { status: 200, body: 'Not Found' })).toEqual([
+      expect.stringMatching(/不像網頁 index/u),
+    ]);
   });
 
   it('SIGTERM 後 exit 0：不報；非 0 或被訊號殺（null）：報', () => {

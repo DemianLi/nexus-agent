@@ -1,5 +1,5 @@
 /**
- * 真的 serve 聽 `--unix-socket`：代理會走的每一個面都經 socket 通——登入、網頁、探針、wire、WebSocket；
+ * 真的 serve 聽 `--unix-socket`：代理會走的每一個面都經 socket 通——沒登入轉登入頁、帳號登入、網頁、探針、wire、WebSocket；
  * 目錄權限不合就起不來，而且一個檔都沒寫；上一次被砍掉留下的 socket 檔不擋重啟。
  */
 
@@ -10,17 +10,22 @@ import { join } from 'node:path';
 import { THREADS_PATH, WIRE_MUX_PATH } from '@nexus/wire';
 import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
+import { ACCOUNTS_FILE } from './accounts/account-file.js';
+import { AccountStore } from './accounts/account-store.js';
 import { HARNESS_HOME_ENV } from './harness-home.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import { bodyLog } from './fixtures.js';
 import { staleSocketAt } from './proxy-socket.fixture.js';
+import { accountPolicyConfigSchema } from './settings/account-policy.js';
 import { OWNER_PRINCIPAL } from './wire-principal.js';
 
 const POSIX = process.platform !== 'win32';
 const GID = process.getgid?.() ?? 0;
 const INDEX = '<!doctype html><title>nexus web</title>';
 const PROXIED = { host: 'app.example' };
+const ACCOUNT = 'proxy-socket-test';
+const PASSWORD = 'proxy-socket-password-0001';
 
 let running: RunningServe | undefined;
 
@@ -69,18 +74,20 @@ async function start(
   return running as RunningServe;
 }
 
-/** 經 socket 打一個 GET；Host 等標頭由呼叫方給。 */
-function socketGet(
+/** 經 socket 打一個請求；Host 等標頭由呼叫方給。 */
+function socketRequest(
   socketPath: string,
   path: string,
   headers: Record<string, string>,
+  init: { readonly method?: string; readonly body?: string } = {},
 ): Promise<{
   readonly status: number;
   readonly body: string;
   readonly headers: Record<string, string | string[] | undefined>;
 }> {
   return new Promise((resolve, reject) => {
-    const outgoing = httpRequest({ socketPath, path, method: 'GET', headers }, (incoming) => {
+    const method = init.method ?? 'GET';
+    const outgoing = httpRequest({ socketPath, path, method, headers }, (incoming) => {
       let body = '';
       incoming.setEncoding('utf8');
       incoming.on('data', (chunk: string) => {
@@ -91,8 +98,20 @@ function socketGet(
       );
     });
     outgoing.on('error', reject);
-    outgoing.end();
+    outgoing.end(init.body);
   });
+}
+
+const socketGet = (socketPath: string, path: string, headers: Record<string, string>) =>
+  socketRequest(socketPath, path, headers);
+
+/** 同命令列的 `account add`：直接寫 home 的帳號簿，serve 下一次動帳號簿時讀回來。 */
+async function addAccount(home: string): Promise<void> {
+  const store = AccountStore.load(join(home, ACCOUNTS_FILE), {
+    policy: accountPolicyConfigSchema.parse({}),
+  });
+  const created = await store.create({ id: ACCOUNT, role: 'developer-admin', password: PASSWORD });
+  if (!created.ok) throw new Error(`測試帳號建不起來：${created.reason}`);
 }
 
 /** 經 socket 開一條 WebSocket：開得起來回 `open`，被拒回那個狀態碼。 */
@@ -120,23 +139,33 @@ async function exists(path: string): Promise<boolean> {
 }
 
 describe.runIf(POSIX)('serve 聽 --unix-socket', () => {
-  it('代理會走的面都經 socket 通：登入、網頁、探針、wire、WebSocket；socket 檔是 666', async () => {
+  it('代理會走的面都經 socket 通：沒登入轉到相對的 ./login、帳號登入、網頁、探針、wire、WebSocket；socket 檔是 666', async () => {
     const socketPath = await socketIn(0o750);
     const lines: string[] = [];
-    const server = await start(
-      socketPath,
-      await mkdtemp(join(tmpdir(), 'nexus-serve-home-')),
-      lines,
-    );
+    const home = await mkdtemp(join(tmpdir(), 'nexus-serve-home-'));
+    await start(socketPath, home, lines);
 
-    const launch = new URL(server.authenticatedUrl);
-    expect(`${launch.origin}${launch.pathname}`).toBe('https://app.example/nexus/');
-    expect(lines[0]).toBe(`nexus-agent 在 ${server.authenticatedUrl}`);
+    expect(lines[0]).toBe('nexus-agent 在 https://app.example/nexus/');
+    expect(lines.filter((line) => line.includes('token='))).toEqual([]);
     expect((await lstat(socketPath)).mode & 0o777).toBe(0o666);
 
-    const login = await socketGet(socketPath, `/${launch.search}`, PROXIED);
-    expect(login.status).toBe(303);
-    expect(login.headers['location']).toBe('./');
+    // 沒登入：轉到相對的 `./login`，瀏覽器對著公開網址解析回到同一層的登入頁。
+    const toLogin = await socketGet(socketPath, '/', PROXIED);
+    expect(toLogin.status).toBe(303);
+    expect(toLogin.headers['location']).toBe('./login');
+    expect(new URL(String(toLogin.headers['location']), 'https://app.example/nexus/').href).toBe(
+      'https://app.example/nexus/login',
+    );
+    expect(toLogin.headers['set-cookie']).toBeUndefined();
+
+    await addAccount(home);
+    const login = await socketRequest(
+      socketPath,
+      '/auth/login',
+      { ...PROXIED, origin: 'https://app.example', 'content-type': 'application/json' },
+      { method: 'POST', body: JSON.stringify({ id: ACCOUNT, password: PASSWORD }) },
+    );
+    expect(login.status).toBe(200);
     const cookie = String(login.headers['set-cookie']).split(';', 1)[0]!;
 
     const page = await socketGet(socketPath, '/', { ...PROXIED, cookie });

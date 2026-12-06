@@ -115,7 +115,6 @@ import type { AccountAudit } from './accounts/account-audit.js';
 import { AccountStore } from './accounts/account-store.js';
 import { LoginRateLimit } from './accounts/login-rate-limit.js';
 import { LoginSessions } from './accounts/login-sessions.js';
-import { BrowserAuth } from './browser-auth.js';
 import { classifyBindHost } from './bind-address.js';
 import { assertTrustedAuthority } from './request-trust.js';
 import {
@@ -291,11 +290,11 @@ export interface ServeInvocation {
   readonly trustedHosts: readonly string[];
   /**
    * 改聽這個 Unix socket、不綁 port（`--unix-socket` 配 `--socket-group`）：只讓反向代理連進來，見 `proxy-socket.ts`。
-   * 有它就一定有 {@link publicUrl}：socket 沒有瀏覽器開得到的來源，登入網址只能印公告的那一個。
+   * 有它就一定有 {@link publicUrl}：socket 沒有瀏覽器開得到的來源，網址只能印公告的那一個。
    */
   readonly unixSocket?: { readonly path: string; readonly group: number };
   /**
-   * 瀏覽器實際開的網址（`--public-url`），補成 `/` 結尾：只決定啟動時印的登入網址，不放行任何 authority、不影響路由與 cookie。
+   * 瀏覽器實際開的網址（`--public-url`），補成 `/` 結尾：只決定啟動時印的網址，不放行任何 authority、不影響路由與 cookie。
    * 省略就印 serve 自己的來源。
    */
   readonly publicUrl?: string;
@@ -359,7 +358,7 @@ const USAGE = `用法：
   --trusted-host <host[:port]>
                        放在反向代理後面時，瀏覽器看到的 authority（可以給多次）；沒指名的非 loopback Host 一律 403
                        帶 port 的只認那個 port，不帶的認任何 port
-  --public-url <url>   瀏覽器實際開的網址（例如 https://app.example/nexus/），啟動時印的登入網址用它
+  --public-url <url>   瀏覽器實際開的網址（例如 https://app.example/nexus/），啟動時印的網址用它
                        只是公告：放行要另外給 --trusted-host
   --unix-socket <path> 改聽這個 Unix socket、不綁 port，只讓同主機的反向代理連進來；不能配 --port，要配 --socket-group 與 --public-url
                        socket 所在目錄要是 serve 的使用者自己的、群組是 --socket-group、rwx 權限恰好 750 或 710，否則起不來
@@ -488,7 +487,7 @@ function parseUnixSocket(
   }
   if (publicUrl === undefined) {
     throw new Error(
-      `--unix-socket 要配 --public-url：socket 沒有瀏覽器開得到的網址，登入網址要印代理對外的那一個。\n\n${USAGE}`,
+      `--unix-socket 要配 --public-url：socket 沒有瀏覽器開得到的網址，網址要印代理對外的那一個。\n\n${USAGE}`,
     );
   }
   try {
@@ -707,7 +706,7 @@ export interface FrontProcessMode {
  *
  * - 不拿 home 鎖：同一個 home 底下有前台與許多對話行程。整台只做一次的事（清工具結果暫存、寫 `plugin-snapshot.json`）也不做，歸前台。
  * - 聽 {@link socketPath}，不綁 port；只接 wire，沒有網頁、探針、指標，也不接 WebSocket 升級（前台把它轉成一般請求）。
- * - 不起內容搜尋（跨 thread，歸前台）。不印登入網址。
+ * - 不起內容搜尋（跨 thread，歸前台）。不印網址。
  * - handler 只認 {@link boundThread} 那一條、不自己逐出（什麼時候收由監督行程決定），一輪的邊緣交給 {@link onTurn}。
  *
  * 登入只在前台：對話行程不建 `BrowserAuth`、不讀瀏覽器會話密鑰，驗證用 {@link auth}，信任來自 socket 所在目錄的權限。
@@ -735,17 +734,14 @@ export interface ConversationProcessMode {
 type ServeListening =
   | {
       readonly kind: 'front';
-      readonly auth: BrowserAuth;
       readonly accounts: { readonly store: AccountStore; readonly sessions: LoginSessions };
     }
   | { readonly kind: 'conversation'; readonly mode: ConversationProcessMode };
 
 export interface RunningServe {
   readonly url: string;
-  /**
-   * 帶著這個行程登入 token 的網址——啟動時印的就是這一個。在瀏覽器開它，換到會話 cookie。
-   */
-  readonly authenticatedUrl: string;
+  /** 這一台用的 harness home（帳號簿、密鑰都在底下）。 */
+  readonly home: string;
   /**
    * 收尾。`drain: false` 跳過 `/readyz` 的時間窗：致命例外的收尾只有 fail-loud 那 2 秒（`fail-loud.ts`），
    * 時間窗最多也是 2 秒，兩個加起來 dispose 會被 `exit(1)` 切掉（切掉的是 thread 收尾與落盤）；
@@ -779,30 +775,10 @@ function resolveWebDist(): string {
   return join(dirname(require.resolve('@nexus/web/package.json')), 'dist');
 }
 
-function frontAuth(
-  browser: BrowserAuth,
-  accounts: LoginSessions,
-  embed: EmbedSessionCookies | undefined,
-): WireAuth {
+/** 瀏覽器的身分只有帳號登入與嵌入 cookie 兩種；沒有不經帳號就換得到的那一種。 */
+function frontAuth(accounts: LoginSessions, embed: EmbedSessionCookies | undefined): WireAuth {
   return {
-    authenticate: (headers) =>
-      browser.authenticate(headers) ??
-      accounts.authenticate(headers) ??
-      embed?.authenticate(headers),
-  };
-}
-
-function indexAuth(
-  browser: BrowserAuth,
-  accounts: LoginSessions,
-): Pick<BrowserAuth, 'authorizeIndex'> {
-  return {
-    authorizeIndex(request) {
-      const denied = browser.authorizeIndex(request);
-      if (denied === undefined) return undefined;
-      if (new URL(request.url).searchParams.has('token')) return denied;
-      return accounts.authenticate(request.headers) === undefined ? denied : undefined;
-    },
+    authenticate: (headers) => accounts.authenticate(headers) ?? embed?.authenticate(headers),
   };
 }
 
@@ -811,8 +787,8 @@ function indexAuth(
  *
  * `/livez`、`/readyz`、`/metrics` 給探針與指標（先過信任圍欄，見 `ops-endpoints.ts`）——**排在 `/threads` 的判斷之前**；
  * `/threads` 與它底下的路徑給 wire——圍欄、會話 cookie、JSON 閘門都在那裡；其他給網頁的靜態服務。
- * 換 token 的 `GET /?token=` 因此碰不到 wire 的 JSON 閘門（瀏覽器導覽不帶 `content-type`）：
- * index 走 `web-static.ts` 的 `authorizeIndex`，API 走 wire 的 JSON 閘門。
+ * 瀏覽器的導覽請求（`GET /`）因此碰不到 wire 的 JSON 閘門（導覽不帶 `content-type`）：
+ * index 走 `web-static.ts` 的登入檢查，API 走 wire 的 JSON 閘門。
  */
 function routeBySurface(
   wire: WireHandler,
@@ -1164,10 +1140,11 @@ async function startServer(
   }
   failureRecorder.note(failedRowsOf(loaded.dropped, undefined), 'startup');
   const optionalEntries = optionalEntriesOf(loaded, audit);
-  // **起動期解一次、往下傳一份**：這兩顆都有消費者跑在任何 agent 出生之前（冷讀清單、`BrowserAuth`），那時
+  // **起動期解一次、往下傳一份**：這兩顆都有消費者跑在任何 agent 出生之前（冷讀清單、帳號簿），那時
   // 還沒有註冊表可以讀服務。標題那兩個數字也往下傳給寫標題的 pump，同一份值。理由與偏離登記見
   // `settings/startup.ts` 的檔頭。
-  const browserSession = startupSetting(plugins, browserSessionPlugin);
+  // `browser-session` 那一列已經沒有消費者（cookie 的有效期改由 `account-session` 管）；必掛的檢查照留，讀了不用。
+  startupSetting(plugins, browserSessionPlugin);
   const accountPolicy = startupSetting(plugins, accountPolicyPlugin);
   const accountSession = startupSetting(plugins, accountSessionPlugin);
   const threadTitle = startupSetting(plugins, threadTitlePlugin);
@@ -1470,14 +1447,13 @@ async function startServer(
           });
           return {
             kind: 'front' as const,
-            auth: new BrowserAuth(secret, browserSession.maxAgeDays),
             accounts: { store, sessions: new LoginSessions(secret, accountSession, store) },
           };
         })()
       : { kind: 'conversation', mode: options.conversation };
   const auth: WireAuth =
     listening.kind === 'front'
-      ? frontAuth(listening.auth, listening.accounts.sessions, embedCookies)
+      ? frontAuth(listening.accounts.sessions, embedCookies)
       : listening.mode.auth;
   // 指標的 bearer token：只有打開指標才讀或建，**在開始聽之前**——權限過寬、內容認不得就讓 serve 起不來，不覆寫，同上面那把瀏覽器密鑰。
   const metricsTokenFile = join(resolveHarnessHome(env), METRICS_TOKEN_FILE);
@@ -2446,7 +2422,8 @@ async function startServer(
               served,
               createWebStaticHandler({
                 distRoot: webDist,
-                auth: indexAuth(listening.auth, listening.accounts.sessions),
+                isSignedIn: (headers) =>
+                  listening.accounts.sessions.authenticate(headers) !== undefined,
               }),
               opsEndpoints,
               embedRoutes,
@@ -2511,17 +2488,16 @@ async function startServer(
     throw error;
   }
 
-  // **這一行是敏感輸出**：token 在這個行程活著的期間都換得到 cookie。
-  // 只印這一次，別處不重複。
-  const authenticatedUrl =
-    listening.kind === 'front'
-      ? listening.auth.authenticatedUrl(invocation.publicUrl ?? server.url)
-      : server.url;
   log(
     listening.kind === 'front'
-      ? `nexus-agent 在 ${authenticatedUrl}`
+      ? `nexus-agent 在 ${invocation.publicUrl ?? `${server.url}/`}`
       : `nexus-agent 對話行程在 ${listening.mode.socketPath}`,
   );
+  if (listening.kind === 'front' && listening.accounts.store.size === 0) {
+    log(
+      '還沒有任何帳號，登入不了：先用命令列建一個（`account add`，見 docs/operations.md〈帳號密碼登入〉）。',
+    );
+  }
   // **起動披露只由前台印**：對話行程是同一台主機、同一份設定起的，每個行程各印一份只是把同樣的話重複 N 次。
   // 對話行程只講它在哪個 socket（上面那一行）。
   const disclose = options.conversation === undefined ? log : (_line: string): void => {};
@@ -2658,7 +2634,7 @@ async function startServer(
 
   return {
     url: server.url,
-    authenticatedUrl,
+    home: resolveHarnessHome(env),
     warn,
     historyShadow,
     ...(options.conversation !== undefined && { conversationHandler: handler }),

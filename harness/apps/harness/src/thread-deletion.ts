@@ -44,6 +44,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 
 import { isSubagentSessionHeader, sessionDirectoryName } from '@nexus/core';
 
+import { ACCOUNT_ROLES, type AccountRole } from './accounts/account-file.js';
 import { isMissing, syncDirectory, syncPath, writeAtomic } from './atomic-file.js';
 import { digestFile } from './file-digest.js';
 import { isRecord } from './is-record.js';
@@ -206,9 +207,26 @@ function unreadable(path: string, why: string): ThreadDeletionError {
   );
 }
 
+function isAccountRole(value: unknown): value is AccountRole {
+  return typeof value === 'string' && (ACCOUNT_ROLES as readonly string[]).includes(value);
+}
+
 function parsePrincipal(value: unknown): WirePrincipal | undefined {
   if (!isRecord(value)) return undefined;
   if (value['kind'] === 'owner') return { kind: 'owner' };
+  if (
+    value['kind'] === 'account' &&
+    typeof value['accountId'] === 'string' &&
+    typeof value['loginId'] === 'string' &&
+    isAccountRole(value['role'])
+  ) {
+    return {
+      kind: 'account',
+      accountId: value['accountId'],
+      role: value['role'],
+      loginId: value['loginId'],
+    };
+  }
   if (
     value['kind'] === 'embed' &&
     typeof value['embedder'] === 'string' &&

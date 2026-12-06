@@ -91,8 +91,10 @@ const VIEWPORT = { width: VIEWPORT_WIDTH, height: VIEWPORT_HEIGHT };
 const MOBILE = VIEWPORT.width < 1024;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const redact = (text) =>
-  text.replaceAll(/token=[^\s&"']+/g, 'token=***').replaceAll(/nvapi-[\w-]+/g, 'nvapi-***');
+const redact = (text) => text.replaceAll(/nvapi-[\w-]+/g, 'nvapi-***');
+
+/** 量測用的帳號：只存在這台暫存的 serve 上。 */
+const MEASURE_ACCOUNT = { id: 'measure-user', password: 'measure-password-0001' };
 
 // ---------- 假模型端點 ----------
 
@@ -416,11 +418,33 @@ function writePatch(root, port) {
   return path;
 }
 
+/** 用命令列子指令在 serve 的 home 建量測帳號：密碼走標準輸入（命令參數不收密碼）。 */
+async function addAccount(home) {
+  const env = { ...process.env, NEXUS_AGENT_HOME: home };
+  delete env.NODE_OPTIONS;
+  const child = spawn(
+    TSX,
+    ['src/account-cli.ts', 'add', '--id', MEASURE_ACCOUNT.id, '--role', 'developer-admin'],
+    {
+      cwd: HARNESS_DIR,
+      env,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    },
+  );
+  let output = '';
+  child.stdout.on('data', (buffer) => (output += buffer.toString()));
+  child.stderr.on('data', (buffer) => (output += buffer.toString()));
+  child.stdin.end(`${MEASURE_ACCOUNT.password}\n`);
+  const code = await new Promise((resolve) => child.once('exit', resolve));
+  if (code !== 0) throw new Error(`建量測帳號失敗（${code}）：\n${redact(output)}`);
+}
+
 async function startServe(root, llmPort) {
   const home = join(root, 'home');
   const workspace = join(root, 'ws');
-  mkdirSync(home);
+  mkdirSync(home, { mode: 0o700 });
   mkdirSync(workspace);
+  await addAccount(home);
   for (let i = 0; i < TOOL_FILES; i++)
     writeFileSync(join(workspace, `notes-${i}.md`), replyText(2));
   const port = 20000 + Math.floor(Math.random() * 20000);
@@ -449,10 +473,10 @@ async function startServe(root, llmPort) {
     );
     const onData = (buffer) => {
       out.push(buffer.toString());
-      const match = out.join('').match(/http:\/\/[^\s]+\?token=[^\s]+/);
+      const match = out.join('').match(/nexus-agent 在 (http:\/\/127\.0\.0\.1:\d+)\//);
       if (match) {
         clearTimeout(timer);
-        resolve(match[0]);
+        resolve(match[1]);
       }
     };
     proc.stdout.on('data', onData);
@@ -979,6 +1003,11 @@ async function measureOnce(run) {
     const context = await browser.newContext({ viewport: VIEWPORT, colorScheme: 'light' });
     const page = await context.newPage();
     const cdp = await context.newCDPSession(page);
+    const signedIn = await context.request.post(`${serve.url}/auth/login`, {
+      headers: { origin: serve.url },
+      data: MEASURE_ACCOUNT,
+    });
+    if (!signedIn.ok()) throw new Error(`量測帳號登入失敗：${signedIn.status()}`);
     await page.goto(serve.url);
     await page.locator('#prompt').waitFor({ timeout: 60_000 });
     const check = await selfCheck(browser, page, cdp);

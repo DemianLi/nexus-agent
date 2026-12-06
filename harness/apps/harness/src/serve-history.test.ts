@@ -23,7 +23,7 @@ import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
 import {
   OPTIONAL_ROWS_PATCH,
-  exchangeServeToken,
+  loginToServe,
   fetchWithCookie,
   foldTurn,
   loopbackRequest,
@@ -294,7 +294,7 @@ describe('停在核准點的 thread', () => {
 describe('GET /threads/:id/history 的載體與協定層', () => {
   it('參數不是整數：協定層的 invalid_argument', async () => {
     const server = await start([]);
-    const authed = fetchWithCookie(await exchangeServeToken(server.authenticatedUrl));
+    const authed = fetchWithCookie(await loginToServe(server));
     const response = await authed(`${server.url}${historyPath('epsilon')}?beforeSeq=abc`, {
       headers: { 'content-type': 'application/json' },
     });
@@ -315,7 +315,7 @@ describe('GET /threads/:id/history 的載體與協定層', () => {
 
   it('沒帶 application/json：415，同列表', async () => {
     const server = await start([]);
-    const authed = fetchWithCookie(await exchangeServeToken(server.authenticatedUrl));
+    const authed = fetchWithCookie(await loginToServe(server));
     const response = await authed(`${server.url}${historyPath('eta')}`);
 
     expect(response.status).toBe(415);
@@ -323,7 +323,7 @@ describe('GET /threads/:id/history 的載體與協定層', () => {
 
   it('不是 GET：404', async () => {
     const server = await start([]);
-    const authed = fetchWithCookie(await exchangeServeToken(server.authenticatedUrl));
+    const authed = fetchWithCookie(await loginToServe(server));
     const response = await authed(`${server.url}${historyPath('theta')}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

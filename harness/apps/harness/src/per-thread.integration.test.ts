@@ -49,7 +49,7 @@ import {
 } from './composition-session-store.js';
 import {
   approvalAt,
-  exchangeServeToken,
+  loginToServe,
   fetchWithCookie,
   foldTurn,
   wireTextOf as textOf,
@@ -94,7 +94,9 @@ const SOURCE_PATHS =
   process.env.TSX_TSCONFIG_PATH === undefined
     ? {}
     : { TSX_TSCONFIG_PATH: process.env.TSX_TSCONFIG_PATH };
-const AUTHENTICATED_URL = /http:\/\/127\.0\.0\.1:\d+\/\?token=\S+/g;
+const LISTENING_URL = /nexus-agent 在 (http:\/\/127\.0\.0\.1:\d+)\//g;
+/** 各台 serve 的 origin 對它的 harness home：登入要把帳號寫進那台的 home。 */
+const homesByOrigin = new Map<string, string>();
 
 interface Running {
   readonly child: ChildProcess;
@@ -102,7 +104,7 @@ interface Running {
   /** harness home。 */
   readonly home: string;
   log(): string;
-  /** 第 `n` 個（從 1 起）印出來的登入網址；前台重啟一次印一個新的。 */
+  /** 第 `n` 個（從 1 起）印出來的網址；前台重啟一次印一個新的。 */
   loginUrl(n: number): Promise<string>;
 }
 
@@ -213,6 +215,7 @@ async function start(
     },
   );
   children.push(child);
+  homesByOrigin.set(`http://127.0.0.1:${String(port)}`, harnessHome);
   let log = '';
   const listeners = new Set<() => void>();
   const onData = (chunk: Buffer): void => {
@@ -230,10 +233,10 @@ async function start(
       new Promise<string>((resolve, reject) => {
         const timer = setTimeout(() => {
           listeners.delete(check);
-          reject(new Error(`60 秒內沒看到第 ${String(n)} 個登入網址：\n${log}`));
+          reject(new Error(`60 秒內沒看到第 ${String(n)} 個網址：\n${log}`));
         }, 60_000);
         const check = (): void => {
-          const found = [...log.matchAll(AUTHENTICATED_URL)][n - 1]?.[0];
+          const found = [...log.matchAll(LISTENING_URL)][n - 1]?.[1];
           if (found === undefined) return;
           clearTimeout(timer);
           listeners.delete(check);
@@ -249,14 +252,22 @@ async function start(
   };
 }
 
+/** 每次重新登入：前台重啟之後登入的狀態都沒了。 */
+function loginTo(url: string): Promise<string> {
+  const { origin } = new URL(url);
+  const home = homesByOrigin.get(origin);
+  if (home === undefined) throw new Error(`不認得這台 serve：${origin}`);
+  return loginToServe({ url: origin, home }, { fresh: true });
+}
+
 async function clientOf(url: string): Promise<WireClient> {
-  const cookie = await exchangeServeToken(url);
+  const cookie = await loginTo(url);
   return createWireClient({ baseUrl: new URL(url).origin, fetch: fetchWithCookie(cookie) });
 }
 
 /** 下行走 WebSocket mux（#2262，網頁預設的那條），其餘走 HTTP。 */
 async function muxClientOf(url: string): Promise<WireClient> {
-  const cookie = await exchangeServeToken(url);
+  const cookie = await loginTo(url);
   const { origin, host } = new URL(url);
   const socketUrl = `${origin.replace('http:', 'ws:')}${WIRE_MUX_PATH}`;
   return createWireClient({
@@ -588,7 +599,7 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：監督行程、前台與
     const client = await clientOf(url);
     // 先讓這條的行程起來：前台若把這幾條轉下去，對話行程會當擁有者答。
     expect(replies(await turn(client, 'thread-i', '你好'))).toEqual(['回覆。']);
-    const fetchAsOwner = fetchWithCookie(await exchangeServeToken(url));
+    const fetchAsOwner = fetchWithCookie(await loginTo(url));
     const { origin } = new URL(url);
     for (const [action, method] of [
       ['activity', 'GET'],
@@ -906,7 +917,7 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：監督行程、前台與
       result: { ok: true, value: { archivedThreadIds: ['thread-archive'] } },
     });
     // 對話行程的內部路由只在 0700 的 socket 上：從前台的入口打，主機擁有者也打不到。
-    const internal = await fetchWithCookie(await exchangeServeToken(url))(
+    const internal = await fetchWithCookie(await loginTo(url))(
       `${new URL(url).origin}/internal/threads/thread-archive/activity`,
     );
     expect(internal.status).toBe(404);

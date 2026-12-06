@@ -98,12 +98,13 @@ describe('另一個分頁的側欄跟上（#2990）', () => {
     serve = await startE2eServe([{ content: REPLY }]);
     context = await browser.newContext();
     const a = await context.newPage();
+    await serve.signIn(a);
     await a.goto(serve.url);
     const ids: string[] = [];
     for (const [index, title] of TITLES.entries()) ids.push(await startThread(a, title, index > 0));
     const [archived, pinned, deleted] = ids as [string, string, string];
 
-    // 同一個 context 共用 A 換到的 cookie；開在根路徑，不再用一次登入網址。
+    // 同一個 context 共用 A 登入的 cookie。
     const b = await context.newPage();
     await b.goto(new URL('/', a.url()).href);
     for (const title of TITLES) {

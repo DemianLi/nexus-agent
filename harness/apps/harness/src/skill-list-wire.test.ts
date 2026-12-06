@@ -19,7 +19,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import {
   emptyCommandPoint,
-  exchangeServeToken,
+  loginToServe,
   fetchWithCookie,
   loopbackRequest,
   noSessions,
@@ -85,7 +85,7 @@ async function serveOn(
     log: (line) => void lines.push(line),
   });
   serves.push(serve);
-  const fetch = fetchWithCookie(await exchangeServeToken(serve.running.authenticatedUrl));
+  const fetch = fetchWithCookie(await loginToServe(serve.running));
   const list = async (threadId: string): Promise<unknown> => {
     const response = await fetch(
       new URL(commandPath(threadId, 'skill.list'), serve.running.url).toString(),
