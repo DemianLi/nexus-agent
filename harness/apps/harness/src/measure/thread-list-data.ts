@@ -1,6 +1,6 @@
 /**
- * `thread-list-cli.ts` 造的假日誌（[#742](https://github.com/DemianLi/nexus-agent/issues/742)）。規矩寫在那支腳本的檔頭；
- * 讀方讀不讀得懂這份資料由 `thread-list-data.test.ts` 擋，不然量到的是「全部讀不懂」的時間（#2959）。
+ * `thread-list-cli.ts` 造的假日誌。規矩寫在那支腳本的檔頭；
+ * 讀方讀不讀得懂這份資料由 `thread-list-data.test.ts` 擋，不然量到的是「全部讀不懂」的時間。
  *
  * @module
  */
@@ -12,7 +12,7 @@ import { SESSION_LOG_FORMAT_VERSION, toLoggedMessage } from '@nexus/core';
 import type { SessionEvent } from '@nexus/core';
 import { openJsonlSessionStore, sessionPathsIn } from '../jsonl-session-store.js';
 
-/** 一行工具輸出的大小。#812 之後單則工具結果進日誌最多約 56 KB，這裡取 32 KB 上下的長行。 */
+/** 一行工具輸出的大小。單則工具結果進日誌最多約 56 KB，這裡取 32 KB 上下的長行。 */
 const LINE_BYTES = 32 * 1024;
 
 /** 一格：幾份日誌、每份大約多大。 */
@@ -104,7 +104,7 @@ export async function generate(dir: string, cell: Cell, cwd: string): Promise<nu
         createdAt: 1_700_000_000_000 + index * 60_000,
         cwd,
       };
-      // 寫方的佈局（#1594 ③）：會話目錄裡的世代檔，第一行是 header 行；舊路徑留墓碑，列表要多讀的那一項也量進去。
+      // 寫方的佈局：會話目錄裡的世代檔，第一行是 header 行；舊路徑留墓碑，列表要多讀的那一項也量進去。
       const paths = sessionPathsIn(dir, id);
       const headerLine = `${JSON.stringify({ type: 'session', ...header })}\n`;
       await mkdir(paths.sessionDirectory, { recursive: true });

@@ -1,7 +1,7 @@
 /**
- * 客戶端斷線時，handler 手上的 `request.signal` 有沒有真的中止——[#983](https://github.com/DemianLi/nexus-agent/issues/983) 之後的追查。
+ * 客戶端斷線時，handler 手上的 `request.signal` 有沒有真的中止。
  *
- * #990 發現 `wire-server.ts` 只留 `request.signal`、不留包著它的 Request 時，一部分放棄的請求 handler 永遠收不到中止。
+ * 缺陷：`wire-server.ts` 只留 `request.signal`、不留包著它的 Request 時，一部分放棄的請求 handler 永遠收不到中止。
  * 那個缺陷在單一請求、單次量測下看不見（孤立的最小 server 與強制 GC 都重現不出來），要**帶著真實的 handler 形狀與
  * 配置壓力、放棄幾百次**才看得到。這一檔把那個量法留下來：
  *

@@ -1,5 +1,5 @@
 /**
- * MCP 連線池前後測（#2570）的 stdio server：一支 `lookup` 工具，回一小段固定文字。
+ * MCP 連線池前後測的 stdio server：一支 `lookup` 工具，回一小段固定文字。
  *
  * 用純 `node` 跑（Node 的型別剝除，不經 tsx），子行程的 RSS 與起動 CPU 才是一個普通 node 行程的量，不含轉譯器。
  * 所以這一檔只能用可剝除的語法，也不 import 本 repo 的其他檔。
