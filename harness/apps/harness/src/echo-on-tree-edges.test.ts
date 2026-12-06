@@ -283,6 +283,7 @@ describe('沒遷移的列不上樹，也不會被兩邊各套一次', () => {
       'todo',
       'feedback',
       'present',
+      'diagram',
       'ask-user',
       'submit-record',
       'trajectory',

@@ -84,6 +84,7 @@
     "@nexus/permission-presets": "workspace:*",
     "@nexus/plugin-agent-instructions": "workspace:*",
     "@nexus/plugin-ask-user": "workspace:*",
+    "@nexus/plugin-diagram": "workspace:*",
     "@nexus/plugin-echo": "workspace:*",
     "@nexus/plugin-feedback": "workspace:*",
     "@nexus/plugin-goal": "workspace:*",

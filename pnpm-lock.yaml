@@ -119,6 +119,9 @@ importers:
       '@nexus/plugin-ask-user':
         specifier: workspace:*
         version: link:../../packages/nexus-plugin-ask-user
+      '@nexus/plugin-diagram':
+        specifier: workspace:*
+        version: link:../../packages/nexus-plugin-diagram
       '@nexus/plugin-echo':
         specifier: workspace:*
         version: link:../../packages/nexus-plugin-echo
@@ -749,6 +752,33 @@ importers:
       '@nexus/tool-result':
         specifier: workspace:*
         version: link:../nexus-tool-result
+      '@nexus/tools':
+        specifier: workspace:*
+        version: link:../nexus-tools
+      '@types/node':
+        specifier: ^24.10.0
+        version: 24.13.3
+      eslint:
+        specifier: ^9.39.0
+        version: 9.39.5(jiti@2.7.0)
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.11
+        version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@24.13.3)(jsdom@27.4.0)(vite@7.3.7(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.23.12)(yaml@2.9.1))
+
+
+
+  harness/packages/nexus-plugin-diagram:
+    dependencies:
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@nexus/sdk':
+        specifier: workspace:*
+        version: link:../nexus-sdk
       '@nexus/tools':
         specifier: workspace:*
         version: link:../nexus-tools
