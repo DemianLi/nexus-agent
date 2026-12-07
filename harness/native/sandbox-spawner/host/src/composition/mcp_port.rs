@@ -468,12 +468,7 @@ mod tests {
     use crate::host_protocol::ClientMessage;
     use serde_json::json;
     use std::os::unix::net::UnixStream;
-    use std::path::PathBuf;
     use std::time::Instant;
-
-    fn down() -> HostLink {
-        HostLink::new(PathBuf::from("/nonexistent/host.sock"))
-    }
 
     /// 排著要送給葉子的，照序取走。
     fn out(port: &mut McpPort) -> Vec<Out> {
@@ -503,6 +498,15 @@ mod tests {
             .as_ref()
             .expect_err("要是錯")
             .code
+    }
+
+    fn message_of(items: &[Out], id: u64) -> String {
+        finish_of(items, id)
+            .expect("要有收尾")
+            .as_ref()
+            .expect_err("要是錯")
+            .message
+            .clone()
     }
 
     fn call(port: &mut McpPort, link: &mut HostLink, id: u64, method: &str, payload: Value) {
@@ -571,68 +575,160 @@ mod tests {
 
     #[test]
     fn a_bad_payload_is_refused_on_the_spot_and_a_good_one_gets_past_the_checks() {
-        let bad: Vec<(&str, Value)> = vec![
-            (METHOD_OPEN, json!([])),
-            (METHOD_OPEN, json!({})),
-            (METHOD_OPEN, json!({ "name": 5 })),
-            (METHOD_OPEN, json!({ "name": "a", "elicitation": "yes" })),
-            (METHOD_OPEN, json!({ "name": "a", "server": {} })),
-            (METHOD_CALL, json!({ "method": "m", "params": "{}" })),
+        // 先開出一個 ready 的綁定 1：壞的 payload 若沒被自己那道檢查擋下，就會走到宿主（或放掉綁定 1），
+        // 而不是被「沒有這個綁定」「還沒 ready」這類別的檢查擋下。
+        let (mut link, mut host) = up("mcp-bad-payload");
+        let mut port = McpPort::default();
+        let (binding, _) = open_ready(&mut port, &mut link, &mut host, 1);
+        assert_eq!(binding, 1);
+        let bad: Vec<(&str, Value, &str)> = vec![
+            (METHOD_OPEN, json!([]), "payload 要是物件"),
+            (METHOD_OPEN, json!({}), "name 要是字串"),
+            (METHOD_OPEN, json!({ "name": 5 }), "name 要是字串"),
+            (
+                METHOD_OPEN,
+                json!({ "name": "a", "elicitation": "yes" }),
+                "elicitation 要是布林",
+            ),
+            (
+                METHOD_OPEN,
+                json!({ "name": "a", "server": {} }),
+                "不認得的欄位 server",
+            ),
+            (METHOD_CALL, json!([]), "payload 要是物件"),
+            (
+                METHOD_CALL,
+                json!({ "method": "m", "params": "{}" }),
+                "binding 要是非負整數",
+            ),
             (
                 METHOD_CALL,
                 json!({ "binding": -1, "method": "m", "params": "{}" }),
+                "binding 要是非負整數",
             ),
             (
                 METHOD_CALL,
                 json!({ "binding": "1", "method": "m", "params": "{}" }),
+                "binding 要是非負整數",
             ),
             (
                 METHOD_CALL,
                 json!({ "binding": 1, "method": 5, "params": "{}" }),
+                "method 要是字串",
             ),
-            (METHOD_CALL, json!({ "binding": 1, "params": "{}" })),
+            (
+                METHOD_CALL,
+                json!({ "binding": 1, "params": "{}" }),
+                "method 要是字串",
+            ),
             (
                 METHOD_CALL,
                 json!({ "binding": 1, "method": "m", "params": 5 }),
+                "params 要是 JSON 文字",
             ),
-            (METHOD_CALL, json!({ "binding": 1, "method": "m" })),
+            (
+                METHOD_CALL,
+                json!({ "binding": 1, "method": "m" }),
+                "params 要是 JSON 文字",
+            ),
             (
                 METHOD_CALL,
                 json!({ "binding": 1, "method": "m", "params": "{}", "url": "x" }),
+                "不認得的欄位 url",
             ),
-            (METHOD_WATCH, json!({})),
-            (METHOD_WATCH, json!({ "binding": "1" })),
-            (METHOD_WATCH, json!({ "binding": 1, "x": 1 })),
-            (METHOD_RELEASE, json!({})),
-            (METHOD_RELEASE, json!({ "binding": 1.5 })),
-            (METHOD_RELEASE, json!({ "binding": 1, "x": 1 })),
+            (METHOD_WATCH, json!([]), "payload 要是物件"),
+            (METHOD_WATCH, json!({}), "binding 要是非負整數"),
+            (
+                METHOD_WATCH,
+                json!({ "binding": "1" }),
+                "binding 要是非負整數",
+            ),
+            (
+                METHOD_WATCH,
+                json!({ "binding": 1, "x": 1 }),
+                "不認得的欄位 x",
+            ),
+            (METHOD_RELEASE, json!([]), "payload 要是物件"),
+            (METHOD_RELEASE, json!({}), "binding 要是非負整數"),
+            (
+                METHOD_RELEASE,
+                json!({ "binding": 1.5 }),
+                "binding 要是非負整數",
+            ),
+            (
+                METHOD_RELEASE,
+                json!({ "binding": 1, "x": 1 }),
+                "不認得的欄位 x",
+            ),
         ];
-        let mut port = McpPort::default();
-        let mut link = down();
-        for (n, (method, payload)) in bad.iter().enumerate() {
-            let id = n as u64 + 1;
-            port.call(id, method, payload, &mut link);
+        for (n, (method, payload, expected)) in bad.iter().enumerate() {
+            let id = n as u64 + 10;
+            call(&mut port, &mut link, id, method, payload.clone());
             let items = out(&mut port);
-            assert_eq!(
-                code_of(&items, id),
-                ErrorCode::BadPayload,
-                "{method} {payload}"
+            let err = finish_of(&items, id)
+                .unwrap_or_else(|| panic!("{method} {payload}：要當場收尾"))
+                .as_ref()
+                .expect_err("要是錯");
+            assert_eq!(err.code, ErrorCode::BadPayload, "{method} {payload}");
+            assert!(
+                err.message.contains(expected),
+                "{method} {payload}：{}",
+                err.message
+            );
+            assert!(
+                host_quiet(&mut host),
+                "{method} {payload}：不該對宿主送任何框"
             );
         }
-        // 放行例：過了這些檢查，才輪到「宿主沒連上」（`service_error`），不是 `bad_payload`。
-        for payload in [
-            json!({ "name": "a" }),
-            json!({ "name": "a", "elicitation": true }),
-            json!({ "name": "a", "elicitation": false }),
-            json!({ "name": "a", "elicitation": null }),
-        ] {
-            port.call(100, METHOD_OPEN, &payload, &mut link);
-            let items = out(&mut port);
-            assert_eq!(code_of(&items, 100), ErrorCode::ServiceError, "{payload}");
+        // 放行例：同一個綁定上，好的 payload 到得了宿主。
+        call(
+            &mut port,
+            &mut link,
+            100,
+            METHOD_CALL,
+            json!({ "binding": 1, "method": "tools/list", "params": "{}" }),
+        );
+        let (_, sent) = expect_call(&mut host, "call");
+        assert_eq!(sent["method"], "tools/list");
+        call(
+            &mut port,
+            &mut link,
+            101,
+            METHOD_WATCH,
+            json!({ "binding": 1 }),
+        );
+        assert!(out(&mut port).is_empty(), "watch 成立、沒有錯");
+        for (n, elicitation) in [
+            None,
+            Some(json!(true)),
+            Some(json!(false)),
+            Some(Value::Null),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut payload = json!({ "name": "a" });
+            if let Some(value) = elicitation.clone() {
+                payload["elicitation"] = value;
+            }
+            call(&mut port, &mut link, 200 + n as u64, METHOD_OPEN, payload);
+            let (_, sent) = expect_call(&mut host, "open");
+            assert_eq!(sent["name"], "a");
+            assert_eq!(sent["elicitation"], json!(elicitation == Some(json!(true))));
         }
+        call(
+            &mut port,
+            &mut link,
+            300,
+            METHOD_RELEASE,
+            json!({ "binding": 1 }),
+        );
+        expect_cancel(&mut host);
+        assert_eq!(finish_of(&out(&mut port), 300), Some(&Ok(Value::Null)));
         // 沒有的 method 也是明確的錯（橋只登記四個，這裡是第二道）。
-        port.call(200, "nope", &json!({}), &mut link);
-        assert_eq!(code_of(&out(&mut port), 200), ErrorCode::UnknownMethod);
+        call(&mut port, &mut link, 400, "nope", json!({}));
+        assert_eq!(code_of(&out(&mut port), 400), ErrorCode::UnknownMethod);
+        assert!(host_quiet(&mut host));
     }
 
     #[test]
@@ -738,11 +834,9 @@ mod tests {
             METHOD_WATCH,
             json!({ "binding": 9 }),
         );
-        assert_eq!(
-            code_of(&out(&mut port), 1),
-            ErrorCode::BadPayload,
-            "沒有這個綁定"
-        );
+        let items = out(&mut port);
+        assert_eq!(code_of(&items, 1), ErrorCode::BadPayload);
+        assert_eq!(message_of(&items, 1), "沒有這個綁定");
         call(
             &mut port,
             &mut link,
@@ -759,7 +853,8 @@ mod tests {
             json!({ "binding": 1 }),
         );
         let items = out(&mut port);
-        assert_eq!(code_of(&items, 3), ErrorCode::BadPayload, "還沒 ready");
+        assert_eq!(code_of(&items, 3), ErrorCode::BadPayload);
+        assert_eq!(message_of(&items, 3), "這個綁定還沒 ready");
         port.on_host(vec![
             chunk(open_id, ready()),
             chunk(open_id, json!({ "state": { "hidden": true } })),
@@ -783,11 +878,9 @@ mod tests {
             METHOD_WATCH,
             json!({ "binding": 1 }),
         );
-        assert_eq!(
-            code_of(&out(&mut port), 5),
-            ErrorCode::BadPayload,
-            "已經有人在 watch"
-        );
+        let items = out(&mut port);
+        assert_eq!(code_of(&items, 5), ErrorCode::BadPayload);
+        assert_eq!(message_of(&items, 5), "這個綁定已經有人在 watch");
         // watch 那一次被取消：綁定還在，只是沒人看；可以換人 watch。
         port.cancelled(4, &mut link);
         call(
