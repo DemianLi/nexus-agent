@@ -5,7 +5,6 @@
  *
  * 具名匯出 `name`／`inject`／`Config`／`manifest`（`contract: 'v2'`）／`plugin`／`apply`，**沒有 default**。相依是 `@nexus/sdk`、
  * `@nexus/system-prompt`（服務的定義）與 `zod`：**沒有一行 `@nexus/core`、`@nexus/cordis`**（決議 §3-4 第 17 條；lint 規則擋前者）。
- * 組合模式由內核掛（{@link plugin}）；single 與 CLI 由宿主經 {@link hostMount} 掛（`cordis-system-prompt.ts`）。
  *
  * - **提供一個服務**：`systemPrompt`（`@nexus/system-prompt` 1.2.0），登記內容在 {@link SystemPromptRegistrations}。
  *   **這一列的設定是服務自己的設定**：這個服務建好之後自己登記 {@link systemPromptSectionsOf} 的段。
@@ -284,10 +283,6 @@ export class SystemPromptRegistrations {
   readonly registrations = (): number => this.#sections.length + this.#variables.length;
 }
 
-/**
- * 組合模式的掛法：內核掛這一列，`apply` 驗設定裡的模板、登記 `model`、`cwd` 與設定對應的段，回傳 `systemPrompt` 服務。
- * single 與 CLI 不走這裡，經 {@link hostMount} 由宿主的 `cordis-system-prompt.ts` 掛。
- */
 export const plugin = definePluginV2({
   manifest,
   apply(_handles, config) {

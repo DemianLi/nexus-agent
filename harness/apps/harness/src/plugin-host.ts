@@ -206,10 +206,6 @@ export interface TreeRowInput {
    * 服務，是這一列掉了（#1477 PM 更正 3），不是「沒有服務所以不掛」。
    */
   readonly provides: readonly string[];
-  /**
-   * 這一列插件的契約（遷移期的暫時欄位，設計 9.3）。省略當 `v1-cordis`。**組合模式下**（`leaf-tree.ts`）`v2` 的列不進 Loader，
-   * 改經 `KernelSink` 送進內核；Cordis 樹（`plugin-tree.ts`）上 `v2` 的列照樣進 Loader，經轉接層（`v2-adapter.ts`）掛。
-   */
   readonly contract?: Contract;
   /** `v2` 的列要給內核的 manifest（依賴從它的 `consumes` 來）。`contract` 是 `v2` 時要有。 */
   readonly manifest?: Manifest;
@@ -364,8 +360,7 @@ export interface HostServiceSource {
     token: ServiceToken<unknown>,
   ): { value: unknown; provider: string; version: string } | undefined;
   readonly adopted: readonly AdoptedService[];
-  /** 服務還沒起來的列（組合模式、橋還沒接上時內核的列）：宣告提供的服務取不到不算錯，留給接上橋之後的組裝判。 */
-  readonly pending?: ReadonlySet<string>;
+  readonly rowsAwaitingKernel?: ReadonlySet<string>;
 }
 
 function gateOf(entry: ToolGateEntry): ToolGate {
@@ -545,7 +540,6 @@ function assignServices(
  * 「讀清單、sync、取快照」，不包組裝，如果等到 `registerFolded` 才問，中間可能已經被別條 thread 的重讀插隊，拿到的是新的 persona，甚至是空段。
  *
  * - 只看 manifest 宣告提供 `systemPrompt` 的、`active` 的列。
- * - 服務還沒起來的列（{@link HostServiceSource.pending}）跳過：組合模式、橋還沒接上時內核的列。
  * - **宣告了卻取不到**（讀不出字串型的 `provider`／`contractVersion`、歸屬不是這一列、`assemble()` 拋）：判成 `dropped`，寫明原因，
  *   讓必掛稽核接住——不然這一列 `active`、稽核也過，宿主卻看到「沒有服務」就不掛，一條沒有 persona 的 thread 靜靜組起來。
  * - 契約版本不在 {@link SYSTEM_PROMPT_SERVICE_RANGE} 裡：判在 `requires`（同 {@link assignServices} 的做法）。
@@ -560,7 +554,7 @@ async function assignSystemPrompt(
   for (const row of rows) {
     if (!row.provides.includes(systemPromptToken.name)) continue;
     const verdict = verdicts.get(row.id);
-    if (verdict?.kind !== 'active' || source.pending?.has(row.id) === true) continue;
+    if (verdict?.kind !== 'active' || source.rowsAwaitingKernel?.has(row.id) === true) continue;
     const id = treeId(row.id);
     if (found === undefined || found.provider !== id) {
       verdicts.set(row.id, {

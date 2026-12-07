@@ -10,7 +10,6 @@ import { isHostMountModule } from './host-mount.js';
 /** 載入到的 `@nexus/plugin-system-prompt` 命名空間。宿主不 import 插件的值，邏輯一律從這裡取。 */
 export type SystemPromptDefinition = typeof Definition;
 
-/** {@link createSystemPromptService} 的回傳：服務，與登記筆數（一致性套件的 `residue` 用）。 */
 export interface SystemPromptServiceHandle {
   readonly service: SystemPrompt;
   /** 目前登記的段與變數名的總數。 */

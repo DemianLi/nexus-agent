@@ -497,7 +497,9 @@ export class LeafTree implements FunctionPluginHost {
       },
       adopted: this.#kernelServices,
       ...(this.awaitingKernel && {
-        pending: new Set(input.rows.filter((row) => row.contract === 'v2').map((row) => row.id)),
+        rowsAwaitingKernel: new Set(
+          input.rows.filter((row) => row.contract === 'v2').map((row) => row.id),
+        ),
       }),
     });
   }
