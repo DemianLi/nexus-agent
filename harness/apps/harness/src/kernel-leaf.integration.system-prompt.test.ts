@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { WireRejectedError } from '@nexus/wire';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 
 import { foldTurn } from './fixtures.js';
@@ -63,5 +64,19 @@ describe.skipIf(BIN === undefined)(
         if (!RECORDING_SYSTEM_PROMPT_BASELINE) expect(prompt).toBe(baseline[name]);
       },
     );
+
+    it('模板寫壞：serve 起得來，thread 建不起來，不會組出一條沒有 persona 的 thread', async () => {
+      paired = await startPaired({
+        turns: [{ content: '好。' }],
+        extraRows: patchRow({ name: 'broken', config: { personaPrefix: '{{modle}}' } }),
+      });
+      const events = await paired.client.openEvents(paired.thread).catch((error: unknown) => error);
+      const started =
+        events instanceof Error
+          ? events
+          : await paired.client.runStart(paired.thread, '嗨').catch((error: unknown) => error);
+      expect(started).toBeInstanceOf(WireRejectedError);
+      expect(String(started)).toContain('這條 thread 建不起來');
+    });
   },
 );

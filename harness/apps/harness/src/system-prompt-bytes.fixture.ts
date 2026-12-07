@@ -1,3 +1,7 @@
+/**
+ * 重錄基準：把測試放到要當基準的 commit 上，帶 `DUMP_SYSTEM_PROMPT_BASELINE=1` 跑，各模式寫回自己那一份基準檔。
+ */
+
 import { readFileSync, writeFileSync } from 'node:fs';
 
 export interface SystemPromptScenario {

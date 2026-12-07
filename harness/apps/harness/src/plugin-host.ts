@@ -360,6 +360,7 @@ export interface HostServiceSource {
     token: ServiceToken<unknown>,
   ): { value: unknown; provider: string; version: string } | undefined;
   readonly adopted: readonly AdoptedService[];
+  /** 內核還沒接上的列：它們宣告提供的服務取不到不算錯，留給接上之後的組裝判。 */
   readonly rowsAwaitingKernel?: ReadonlySet<string>;
 }
 

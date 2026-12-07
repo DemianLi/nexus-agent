@@ -20,7 +20,8 @@
  * 是普通的字；代入進去的值不會再被掃一次。
  *
  * **掛載當下驗語法與名字，值每次模型呼叫才取**：這一列自己登記 `model`、`cwd` 兩個名字，掛載當下先用一組
- * 空值把部署方寫的文字走一遍（{@link assertTemplatesValid}），寫壞的設定（`{{modle}}`、`{{a b}}`）當場拋 → 這一列掉 → 必掛 → 起不來。訊息是 `SystemPromptTemplateError`。
+ * 空值把部署方寫的文字走一遍（{@link assertTemplatesValid}），寫壞的設定（`{{modle}}`、`{{a b}}`）當場拋 → 這一列掉 → 必掛。訊息是 `SystemPromptTemplateError`。
+ * single 與 CLI 在啟動時掛，所以起不來；組合模式由內核在接上橋之後掛，serve 起得來，每條 thread 建不起來。
  * 我們的名字在掛載當下就全部知道，所以不必等到第一輪才全面失敗。
  * 值（`model`、`cwd`）是宿主每次呼叫交的：`model` 跟著那一步實際用的模型走。
  *
@@ -283,6 +284,7 @@ export class SystemPromptRegistrations {
   readonly registrations = (): number => this.#sections.length + this.#variables.length;
 }
 
+/** 組合模式由內核呼叫：回傳 `systemPrompt` 服務。single 與 CLI 不呼叫它，經 {@link hostMount} 由宿主掛。 */
 export const plugin = definePluginV2({
   manifest,
   apply(_handles, config) {
