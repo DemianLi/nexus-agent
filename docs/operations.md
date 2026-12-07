@@ -3389,7 +3389,7 @@ When the user gives a date without a year, infer the year from the timestamp abo
 - **顯示時區預設是行程的 `TZ`**，載入時解析一次。**容器裡常常是 UTC**，要固定成使用者看得懂的時區，啟動時設 `TZ`，或用 `plugin config set time-context --file <檔>`（檔裡寫 `timeZone: Asia/Taipei`，IANA 名），或在 `--patch` 裡給這一列的 `config`。
 - **設定寫錯（不是 IANA 名、間隔不是非負安全整數、多出來的欄位）這一列掉下來**，啟動時印原因，其餘照常；設定只給新的 thread。
 - **關掉**：`plugin disable time-context`，或 patch 寫 `- id: time-context` ＋ `disabled: true`。這一列在 `cordis.yml`（CLI 與 serve 共用），所以兩邊一起關：dsh 只有 web-app 掛它、照理只掛 serve，而我們的 CLI 也掛（偏離登記在套件檔頭第 5 條）。撤除條件是 serve 專屬層的函式插件上得了樹；它已經成立（`plugin-config.ts` 的 `treeInputOf`），這一列還沒搬到 `cordis.serve.yml`。
-- **每次 invoke 多一個圖節點**（`TimeContextMiddleware.before_agent`）。2026-10-23 起清單上另有 `/名字` 叫用那一顆（[#1574](https://github.com/DemianLi/nexus-agent/issues/1574)），預設遞迴上限 100 下 CLI 的樹是 31 輪、serve 的樹是 23 輪；CLI 的樹拿掉這一列（或叫用那一列）是 32 輪。不經樹的裸出貨清單（`createNexusAgent` 直接給清單）在 `history-source=log` 下是 32 輪（補懸空工具呼叫那顆不掛改狀態的節點，少一格），在 `state` 下是 31 輪。上限壓得很低的部署要自己量。
+- **每次 invoke 多一個圖節點**（`TimeContextMiddleware.before_agent`）。2026-10-23 起清單上另有 `/名字` 叫用那一顆（[#1574](https://github.com/DemianLi/nexus-agent/issues/1574)），預設遞迴上限 100 下 CLI 的樹是 31 輪、serve 的樹是 23 輪；CLI 的樹拿掉這一列（或叫用那一列）是 32 輪。不經樹的裸出貨清單（`createNexusAgent` 直接給清單，歷史來源是預設的 `log`）是 32 輪：`log` 下補懸空工具呼叫那顆不掛改狀態的節點，少一格。上限壓得很低的部署要自己量。
 - **畫面上不會多一則**：讀數是持久訊息、模型看得到，但帶 `source.plugin`，web 的對話畫面不把它當使用者說的話畫出來（同 AGENTS.md 基線）。
 
 ### 後台改清單：`plugin` 寫入口與變更紀錄
@@ -3582,7 +3582,7 @@ pnpm --filter @nexus/harness run cli -- --dump-config-schema > nexus-config.sche
 - **轉不出來的限制不會被靜靜丟掉。** `refine`／`superRefine`、`z.custom`、`transform`／`preprocess`／`pipe` 這類
   回呼式的驗證，JSON Schema 講不出來，那一列標成 `partial`，診斷指名是哪個欄位；**只要有任何一列 `partial`、或有一列載不起來，
   退出碼就是 1**，即使文件本身照樣可用。退出碼回答的是「這份文件能不能取代原本的驗證」：`partial` 的那幾列，
-  文件比實際的驗證寬，通過它不代表啟動時一定過。出貨的清單目前就有這幾列（`live-model`、`thread-title`、`present`），
+  文件比實際的驗證寬，通過它不代表啟動時一定過。出貨的清單目前就有這幾列（例如 `live-model`、`thread-title`、`plan-mode`），
   所以不帶任何 patch 跑一次退出碼也是 1。
   `.regex()` 也算：JSON Schema 的 `pattern` 以 Unicode 語意比對，serve 用的原生 `RegExp` 不是，`.`、`\uD83D`、`i`／`s` 旗標這類寫法
   兩邊可能判得不一樣。確定可攜的（ASCII 字元類、有界量詞、錨點等）照樣寫成 `pattern`；其餘標成 `partial`，**那條 `pattern` 不會寫進 schema**，

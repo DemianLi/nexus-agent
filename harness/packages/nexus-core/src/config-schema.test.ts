@@ -1,3 +1,4 @@
+import { declareSubmitChecks } from '@nexus/sdk/v2';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
@@ -9,6 +10,7 @@ describe('configToJsonSchema', () => {
       status: 'absent',
       schema: undefined,
       losses: [],
+      submitChecks: [],
     });
   });
 
@@ -132,6 +134,84 @@ describe('configToJsonSchema', () => {
     const result = configToJsonSchema(z.strictObject({ root: node }));
     expect(result.status).toBe('partial');
     expect(result.losses.filter((loss) => loss.kind === 'refine')).toHaveLength(1);
+  });
+
+  describe('提交時才查的宣告（#3614）', () => {
+    it('宣告過的 refine：仍是 partial、losses 照列，submitChecks 列出位置與說明；JSON Schema 不帶宣告', () => {
+      const result = configToJsonSchema(
+        z.strictObject({
+          range: z
+            .strictObject({ low: z.number(), high: z.number() })
+            .refine((value) => value.low <= value.high)
+            .meta(declareSubmitChecks('low 不大於 high'))
+            .optional(),
+          text: z
+            .string()
+            .refine((value) => value.trim() !== '')
+            .refine((value) => value.length < 9)
+            .meta(declareSubmitChecks('不能是空白', '少於 9 個字')),
+        }),
+      );
+      expect(result.status).toBe('partial');
+      expect(result.losses).toEqual([
+        { kind: 'refine', path: ['range'] },
+        { kind: 'refine', path: ['text'] },
+        { kind: 'refine', path: ['text'] },
+      ]);
+      expect(result.submitChecks).toEqual([
+        { path: ['range'], description: 'low 不大於 high' },
+        { path: ['text'], description: '不能是空白' },
+        { path: ['text'], description: '少於 9 個字' },
+      ]);
+      expect(JSON.stringify(result.schema)).not.toContain('nexusSubmitChecks');
+      expect(JSON.stringify(result.schema)).not.toContain('不能是空白');
+    });
+
+    it('按節點算數量：宣告之後再接的 refine 繼承了 meta，照樣不算宣告過', () => {
+      const declared = z
+        .string()
+        .refine(() => true)
+        .meta(declareSubmitChecks('一條'));
+      const result = configToJsonSchema(z.strictObject({ a: declared.refine(() => true) }));
+      expect(result.losses).toEqual([
+        { kind: 'refine', path: ['a'] },
+        { kind: 'refine', path: ['a'] },
+      ]);
+      expect(result.submitChecks).toEqual([{ path: ['a'], description: '一條' }]);
+    });
+
+    it('宣告只抵 refine：custom、transform 與沒有回呼的節點不產生宣告；空說明不算', () => {
+      const result = configToJsonSchema(
+        z.strictObject({
+          a: z.custom<number>(() => true).meta(declareSubmitChecks('x')),
+          b: z
+            .string()
+            .transform((v) => v)
+            .meta(declareSubmitChecks('x')),
+          c: z.string().meta(declareSubmitChecks('x')),
+          d: z
+            .string()
+            .refine(() => true)
+            .meta(declareSubmitChecks('')),
+        }),
+      );
+      expect(result.submitChecks).toEqual([]);
+      expect(result.losses).toEqual([
+        { kind: 'custom', path: ['a'] },
+        { kind: 'transform', path: ['b'] },
+        { kind: 'refine', path: ['d'] },
+      ]);
+    });
+
+    it('宣告在別的節點上不抵這個節點', () => {
+      const result = configToJsonSchema(
+        z.strictObject({
+          a: z.string().meta(declareSubmitChecks('x')),
+          b: z.string().refine(() => true),
+        }),
+      );
+      expect(result.submitChecks).toEqual([]);
+    });
   });
 
   describe('pattern 的可攜檢查（#1560 N0043）', () => {

@@ -3,7 +3,12 @@
 import { isDeepStrictEqual } from 'node:util';
 
 import { configFields, configToJsonSchema } from '@nexus/core';
-import type { ConfigField, ConfigSchemaLoss, ConfigSchemaLossKind } from '@nexus/core';
+import type {
+  ConfigField,
+  ConfigSchemaLoss,
+  ConfigSchemaLossKind,
+  ConfigSubmitCheck,
+} from '@nexus/core';
 import type { z } from 'zod';
 
 export interface ConfigFormGap extends ConfigSchemaLoss {
@@ -13,60 +18,26 @@ export interface ConfigFormGap extends ConfigSchemaLoss {
   readonly closingIssue: number;
 }
 
-export const CONFIG_FORM_GAPS: readonly ConfigFormGap[] = [
-  {
-    manifestId: 'mcp',
-    packageName: '@nexus/plugin-mcp',
-    kind: 'refine',
-    path: ['reconnect'],
-    reason: '`initialDelayMs` 不大於 `maxDelayMs` 是跨欄位比較，JSON Schema 講不出來',
-    closingIssue: 3614,
-  },
-  {
-    manifestId: 'mcp',
-    packageName: '@nexus/plugin-mcp',
-    kind: 'refine',
-    path: ['approval'],
-    reason: '`default` 是 `allow` 時不能寫 `exempt`，是跨欄位條件、用 `superRefine` 查',
-    closingIssue: 3614,
-  },
-  {
-    manifestId: 'plan-mode',
-    packageName: '@nexus/plugin-plan-mode',
-    kind: 'refine',
-    path: ['guidance'],
-    reason: '`guidance` 不能是空白用 `refine` 查',
-    closingIssue: 3614,
-  },
-  {
-    manifestId: 'plan-mode',
-    packageName: '@nexus/plugin-plan-mode',
-    kind: 'refine',
-    path: ['guidance'],
-    reason: '`guidance` 的上限算 UTF-8 位元組，JSON Schema 的 `maxLength` 算字元',
-    closingIssue: 3614,
-  },
-  {
-    manifestId: 'present',
-    packageName: '@nexus/plugin-present',
-    kind: 'custom',
-    path: ['maxFiles'],
-    reason: '`maxFiles` 用 `z.custom` 查正整數，好讓每種壞值回同一句錯誤',
-    closingIssue: 3614,
-  },
-];
+export const CONFIG_FORM_GAPS: readonly ConfigFormGap[] = [];
 
 const lossKey = (kind: ConfigSchemaLossKind, path: readonly string[]): string =>
   `${kind}（${path.length === 0 ? '根' : path.join('.')}）`;
 
 function lossProblems(
   losses: readonly ConfigSchemaLoss[],
+  submitChecks: readonly ConfigSubmitCheck[],
   gaps: readonly ConfigFormGap[],
 ): string[] {
+  const declared = submitChecks.map((check) => lossKey('refine', check.path));
   const unmatched = gaps.map((gap) => lossKey(gap.kind, gap.path));
   const problems: string[] = [];
   for (const loss of losses) {
     const key = lossKey(loss.kind, loss.path);
+    const submitIndex = declared.indexOf(key);
+    if (submitIndex >= 0) {
+      declared.splice(submitIndex, 1);
+      continue;
+    }
     const index = unmatched.indexOf(key);
     if (index >= 0) unmatched.splice(index, 1);
     else problems.push(`設定有表單帶不出來的限制 ${key}，不在已知缺口表（CONFIG_FORM_GAPS）`);
@@ -105,21 +76,26 @@ function problemsAgainstZodShape(config: z.ZodObject, fields: readonly ConfigFie
 }
 
 /**
+ * 宣告過「提交時才查」的 `refine` 算過（{@link configToJsonSchema} 的 `submitChecks`），其餘表單帶不出來的限制要在缺口表上。
+ *
  * @param id - manifest 的 `id`，對缺口表用。
  * @param config - manifest 的設定 schema。
  * @param fields - 省略就是從 `config` 產生的那一份。
+ * @param gaps - 已知缺口表，省略即 {@link CONFIG_FORM_GAPS}。
  * @returns 不合格的地方；空陣列即過。
  */
 export function configFormProblems(
   id: string,
   config: z.ZodObject,
   fields?: readonly ConfigField[],
+  gaps: readonly ConfigFormGap[] = CONFIG_FORM_GAPS,
 ): string[] {
   const converted = configToJsonSchema(config);
   return [
     ...lossProblems(
       converted.losses,
-      CONFIG_FORM_GAPS.filter((gap) => gap.manifestId === id),
+      converted.submitChecks,
+      gaps.filter((gap) => gap.manifestId === id),
     ),
     ...problemsAgainstZodShape(config, fields ?? configFields(converted.schema)),
   ];
