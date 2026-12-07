@@ -19,6 +19,7 @@ import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ToolMessage } from '@langchain/core/messages';
+import { latestTurnView } from '@nexus/core';
 import { foldTurn, serveClient } from '../../fixtures.js';
 import { listSessionStoreDirectories, readSessionEntryById } from '../../jsonl-session-store.js';
 import { runServe } from '../../serve-run.js';
@@ -239,8 +240,10 @@ async function recordPrelude(
   }
 }
 
+/** 最後一輪的模型請求數。輪從哪裡開始問 `@nexus/core` 的 turn-fold，不自己找輪事件。 */
 function modelRequestsOfLastTurn(events: readonly { type: string }[]): number {
-  const start = events.map((event) => event.type).lastIndexOf('turn/start');
+  const { start } = latestTurnView(events);
+  if (start < 0) return 0;
   return events.slice(start).filter((event) => event.type === 'model/start').length;
 }
 
