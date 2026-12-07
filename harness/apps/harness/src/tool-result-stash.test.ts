@@ -106,7 +106,6 @@ async function fetchThenRead(
     ],
   });
   const { agent, dispose } = await createNexusAgent({
-    historySource: 'state',
     model,
     plugins: [bulkPlugin(payload), ...extra],
     ...(backend === undefined ? {} : { backend }),
@@ -215,7 +214,6 @@ async function fetchThenBrowse(
     ],
   });
   const { agent, dispose } = await createNexusAgent({
-    historySource: 'state',
     model,
     plugins: [bulkPlugin(OVERSIZED)],
     ...(backend === undefined ? {} : { backend }),
@@ -258,7 +256,6 @@ describe('沒給主機目錄時，暫存放在 graph state 裡，而且是逐 th
       turns: [{ content: '', toolCalls: [{ name: 'bulk', args: {} }] }, { content: '好。' }],
     });
     const { agent, dispose } = await createNexusAgent({
-      historySource: 'state',
       model,
       plugins: [bulkPlugin(OVERSIZED)],
       backend,
@@ -309,12 +306,7 @@ describe('路由開的是暫存那一格，不是把 fence 打開', () => {
         { content: '好。' },
       ],
     });
-    const { agent, dispose } = await createNexusAgent({
-      historySource: 'state',
-      model,
-      plugins: [],
-      backend,
-    });
+    const { agent, dispose } = await createNexusAgent({ model, plugins: [], backend });
     try {
       await agent.invoke(toAgentInvocation('寫個檔。'));
     } finally {
@@ -379,7 +371,6 @@ describe('暫存在主機上的私有目錄', { timeout: 30_000 }, () => {
       turns: [{ content: '', toolCalls: [{ name: 'bulk', args: {} }] }, { content: '好。' }],
     });
     const { agent, dispose } = await createNexusAgent({
-      historySource: 'state',
       model,
       plugins: [bulkPlugin(OVERSIZED)],
       checkpointer: new MemorySaver(),
@@ -422,7 +413,6 @@ describe('暫存在主機上的私有目錄', { timeout: 30_000 }, () => {
       ],
     });
     const { agent, dispose } = await createNexusAgent({
-      historySource: 'state',
       model,
       plugins: [],
       toolResultStash: { rootDir: root, session: 'b' },
@@ -457,7 +447,6 @@ describe('暫存在主機上的私有目錄', { timeout: 30_000 }, () => {
       ],
     });
     const { agent, dispose } = await createNexusAgent({
-      historySource: 'state',
       model,
       plugins: [],
       toolResultStash: stash,
@@ -543,7 +532,6 @@ describe('暫存在主機上的私有目錄', { timeout: 30_000 }, () => {
       ],
     });
     const { agent, dispose } = await createNexusAgent({
-      historySource: 'state',
       model,
       plugins: [],
       backend,
@@ -581,7 +569,6 @@ describe('暫存在主機上的私有目錄', { timeout: 30_000 }, () => {
       ],
     });
     const { agent, dispose } = await createNexusAgent({
-      historySource: 'state',
       model,
       plugins: [],
       toolResultStash: { rootDir: root, session: 's' },

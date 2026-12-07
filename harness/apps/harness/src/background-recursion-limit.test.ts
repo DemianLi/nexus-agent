@@ -56,7 +56,6 @@ describe('背景子代理的遞迴上限', () => {
       { content: '完' },
     ];
     const built = await createNexusAgent({
-      historySource: 'state',
       model: new ScriptedChatModel({ turns }),
       checkpointer: new MemorySaver(),
       plugins: [crew],

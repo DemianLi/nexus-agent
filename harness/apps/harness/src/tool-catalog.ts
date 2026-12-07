@@ -28,13 +28,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Context } from '@nexus/cordis';
 import Loader from '@nexus/cordis-plugin-loader';
-import { createRegistry, loadPlugins, SessionRegistry } from '@nexus/core';
+import { createRegistry, loadPlugins } from '@nexus/core';
 import type { PluginEntry } from '@nexus/core';
 import { langChainToolOf, toLangChainTool } from '@nexus/tool-adapter';
 import type { NexusTool } from '@nexus/tools';
 import { createToolsProvider } from './cordis-registries.js';
 import { createNexusAgent } from './agent-factory.js';
-import { createCliAgent, THREAD_ID } from './assembly-root.js';
+import { createCliAgent } from './assembly-root.js';
 import { toCompletionsTool } from './base-chat-openai.js';
 import { shippedPluginsWithOptionalRows, withSystemPromptVariables } from './fixtures.js';
 import { isHostMountModule } from './host-mount.js';
@@ -297,14 +297,12 @@ const scripted = () => new ScriptedChatModel({ turns: [{ content: '好。' }] })
 async function baseTools(): Promise<Map<string, CatalogTool>> {
   const model = scripted();
   const built = await createNexusAgent({ model, plugins: [] });
-  const detach = built.attachSession(new SessionRegistry('tool-catalog-base'));
   try {
     await built.agent.invoke(toAgentInvocation('看一下。'), {
       configurable: { thread_id: 'tool-catalog-base' },
     });
     return boundCatalogTools(model.boundTools);
   } finally {
-    detach();
     await built.dispose();
   }
 }
@@ -315,11 +313,15 @@ async function assembledTools(
   shipped: readonly PluginEntry[],
   tempRoot: string,
 ): Promise<Map<string, CatalogTool>> {
-  const assembled = await createCliAgent(invocation, shipped, tempRoot);
-  assembled.attachSessions(assembled.sessions);
+  // 這裡不接會話日誌，出廠的 `log` 在第一次 invoke 就拋；目錄只量綁定的工具，所以明寫 `state`。
+  const assembled = await createCliAgent(
+    { ...invocation, historySource: 'state' },
+    shipped,
+    tempRoot,
+  );
   try {
     await assembled.agent.invoke(toAgentInvocation('看一下。'), {
-      configurable: { thread_id: THREAD_ID },
+      configurable: { thread_id: 'tool-catalog-assembled' },
     });
     return boundCatalogTools((assembled.model as ScriptedChatModel).boundTools);
   } finally {
@@ -346,14 +348,13 @@ async function shippedTools(tempRoot: string): Promise<{
   const bound = new Map<string, CatalogTool>();
   for (const workspace of [undefined, tempRoot]) {
     const assembled = await createCliAgent(
-      { live: false, ...(workspace !== undefined && { workspace }) },
+      { live: false, historySource: 'state', ...(workspace !== undefined && { workspace }) },
       shipped,
       tempRoot,
     );
-    assembled.attachSessions(assembled.sessions);
     try {
       await assembled.agent.invoke(toAgentInvocation('看一下。'), {
-        configurable: { thread_id: THREAD_ID },
+        configurable: { thread_id: 'tool-catalog-shipped' },
       });
       for (const [name, tool] of boundCatalogTools(
         (assembled.model as ScriptedChatModel).boundTools,

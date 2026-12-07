@@ -210,7 +210,6 @@ async function assembleCli(replies: readonly Reply[], plugins: readonly PluginEn
   // 只看日誌內容的斷言看不出它配不配得起來。
   const violations: string[] = [];
   const built = await createNexusAgent({
-    historySource: 'state',
     model: openAi(upstream.baseURL),
     checkpointer: new MemorySaver(),
     plugins: [...plugins],
@@ -321,7 +320,6 @@ describe.each([
     ]);
     const violations: string[] = [];
     const built = await createNexusAgent({
-      historySource: 'state',
       model: openAi(upstream.baseURL),
       checkpointer: new MemorySaver(),
       plugins: [toolsPlugin(bodies)],
@@ -520,7 +518,6 @@ describe('核准卡跨組裝續接', () => {
     const config = { configurable: { thread_id: 'resume-across' } };
     const assemble = () =>
       createNexusAgent({
-        historySource: 'state',
         model: openAi(upstream.baseURL),
         checkpointer: saver,
         agentLoop: 'langgraph',

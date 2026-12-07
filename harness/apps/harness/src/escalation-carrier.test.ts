@@ -111,7 +111,6 @@ describe('模型看到的那份工具清單，基座准我們動到哪裡', () =
   ): Promise<{ model: RecordingModel; toolTexts: string[] }> {
     const model = new RecordingModel({ turns });
     const { agent, dispose } = await createNexusAgent({
-      historySource: 'state',
       model,
       backend: new ContainedFilesystemBackend({
         rootDir: root,

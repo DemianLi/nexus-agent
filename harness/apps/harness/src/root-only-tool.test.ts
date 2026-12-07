@@ -65,7 +65,6 @@ describe('root-only 的工具', () => {
       ],
     });
     const { agent, dispose } = await createNexusAgent({
-      historySource: 'state',
       model,
       checkpointer: new MemorySaver(),
       plugins: [rootOnlyPlugin(calls)],
@@ -108,7 +107,6 @@ describe('root-only 的工具', () => {
       ],
     });
     const { agent, dispose } = await createNexusAgent({
-      historySource: 'state',
       model,
       checkpointer: new MemorySaver(),
       plugins: [rootOnlyPlugin(calls)],

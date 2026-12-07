@@ -48,7 +48,6 @@ describe('MCP 工具在 agent 迴圈裡', () => {
   it('經 MCP 讀外部資料，再經內建 write_file 寫進虛擬檔案系統', async () => {
     const model = new ScriptedChatModel({ turns: [...SCRIPT] });
     const { agent, dispose } = await createNexusAgent({
-      historySource: 'state',
       model,
       plugins: [
         ...(await mcpRows({
@@ -90,7 +89,6 @@ describe('MCP 工具在 agent 迴圈裡', () => {
       ],
     });
     const { agent, dispose } = await createNexusAgent({
-      historySource: 'state',
       model,
       plugins: [
         ...(await mcpRows({
@@ -131,7 +129,6 @@ describe('MCP 工具在 agent 迴圈裡', () => {
         ],
       });
       const { agent, dispose } = await createNexusAgent({
-        historySource: 'state',
         model,
         ...(checkpointer && { checkpointer: new MemorySaver() }),
         plugins: [

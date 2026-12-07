@@ -82,7 +82,6 @@ async function assemble(
   const violations: string[] = [];
   const model = new ScriptedChatModel({ turns });
   const built = await createNexusAgent({
-    historySource: 'state',
     model,
     checkpointer: new MemorySaver(),
     plugins: [...(options.plugins ?? [PINGS])],
