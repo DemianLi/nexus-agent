@@ -153,14 +153,18 @@ export function App({
   connect?: (hooks: { readonly onSignedOut: () => void }) => AgentConnection;
 } = {}) {
   const [choice, setChoice] = useState(() => {
-    if (peekArrival()?.accountChanged === true) forgetThread();
+    const arrival = peekArrival();
+    if (arrival?.accountChanged === true) forgetThread();
+    if (arrival?.restore !== undefined) {
+      return { threadId: arrival.restore.threadId, origin: 'recalled' as const };
+    }
     return recallThread();
   });
   useEffect(() => {
     rememberThread(choice.threadId);
   }, [choice.threadId]);
   const signedOutNow = useRef(false);
-  const liveDraft = useRef('');
+  const liveDraft = useRef<() => string>(() => '');
   const liveThread = useRef(choice.threadId);
   useEffect(() => {
     liveThread.current = choice.threadId;
@@ -173,7 +177,7 @@ export function App({
             onSignedOut: () => {
               if (signedOutNow.current) return;
               signedOutNow.current = true;
-              stashExpired({ threadId: liveThread.current, draft: liveDraft.current });
+              stashExpired({ threadId: liveThread.current, draft: liveDraft.current() });
               replaceLocation(LOGIN_URL);
             },
           })
@@ -400,7 +404,7 @@ function ConversationView({
   readonly onFork?: (messageId: string, liveTitle: string | null) => void;
   readonly onNewConversation: (engaged: boolean) => void;
   readonly signedOutNow: RefObject<boolean>;
-  readonly liveDraft: RefObject<string>;
+  readonly liveDraft: RefObject<() => string>;
   readonly onSwitch: (threadId: string) => void;
 }) {
   // 回饋要 `connections` 與狀態列，核心要「開回饋對話框」：兩邊互相要，靠 ref 接，不讓兩個檔互相 import。
@@ -596,8 +600,18 @@ function ConversationView({
   };
   // 封存的會話不給送：橫幅在輸入框上方，送出鈕停用。伺服器端也擋，這一道是第一道。
   const archived = isArchivedThread(threadManagement?.archivedIds, threadId);
+  const draftNow = useRef('');
+  const sending = useRef('');
   const submit = useSubmit({
-    send: conversation.send,
+    send: (...args) => {
+      const text = args[0];
+      sending.current = text;
+      const sent = conversation.send(...args);
+      void Promise.resolve(sent).finally(() => {
+        if (sending.current === text) sending.current = '';
+      });
+      return sent;
+    },
     allowed: canSendLine,
     enabled: !archived,
     mode: (gesture) => resolveSubmitMode(conversation.state.status, gesture),
@@ -621,8 +635,11 @@ function ConversationView({
   });
   const { draft, canSend, locked: machineBusy } = submit;
   useEffect(() => {
-    liveDraft.current = draft;
-  }, [draft, liveDraft]);
+    draftNow.current = draft;
+  }, [draft]);
+  useEffect(() => {
+    liveDraft.current = () => (draftNow.current === '' ? sending.current : draftNow.current);
+  }, [liveDraft]);
   const { setDraft } = submit;
   useEffect(() => {
     const arrival = peekArrival();

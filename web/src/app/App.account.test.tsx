@@ -22,11 +22,12 @@ afterEach(() => {
   localStorage.clear();
 });
 
-function expiringConnection(times = 1) {
+function expiringConnection(times = 1, delayMs = 0) {
   setSeq(0);
   const fake = fakeClient([frame('lifecycle', [], { event: 'completed', graph_name: 'root' })]);
   const connect = ({ onSignedOut }: { readonly onSignedOut: () => void }): AgentConnection => {
     const runStart: typeof fake.client.runStart = async (): Promise<UplinkResult> => {
+      if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
       for (let i = 0; i < times; i += 1) onSignedOut();
       throw new UplinkTransportError(401, 'unauthorized');
     };
@@ -62,6 +63,25 @@ describe('對話中途登入失效', () => {
     expect(document.body.textContent).not.toMatch(/401|unauthorized/iu);
   });
 
+  it('按送出才發現失效（401 隔一會兒才回）：存的是送出中的那一句，不是已清空的輸入框', async () => {
+    rememberThread(THREAD);
+    sessionStorage.setItem('nexus.account.current', JSON.stringify('alice'));
+    const replace = vi.fn();
+    vi.stubGlobal('location', { ...window.location, replace });
+    const { connect } = expiringConnection(1, 50);
+    render(<App connect={connect} />);
+    const input = await screen.findByLabelText<HTMLTextAreaElement>('要說的話');
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('就緒'));
+
+    submitPrompt('按送出那一句');
+    await waitFor(() => expect(input.value).toBe(''));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('./login'));
+    expect(JSON.parse(sessionStorage.getItem('nexus.account.expired') ?? 'null')).toMatchObject({
+      threadId: THREAD,
+      draft: '按送出那一句',
+    });
+  });
+
   it('同時好幾個 401：只導一次', async () => {
     const replace = vi.fn();
     vi.stubGlobal('location', { ...window.location, replace });
@@ -88,6 +108,16 @@ describe('登入頁回來之後', () => {
     const input = await screen.findByLabelText<HTMLTextAreaElement>('要說的話');
     await waitFor(() => expect(input.value).toBe('原本打的字'));
     expect(document.activeElement).toBe(input);
+  });
+
+  it('記著的對話被別的分頁換掉了：照樣開暫存裡原本那一則，草稿放回它', async () => {
+    arrive('alice');
+    rememberThread('thread-another-tab');
+    const { client } = fakeClient([]);
+    render(<App client={client} />);
+    const input = await screen.findByLabelText<HTMLTextAreaElement>('要說的話');
+    await waitFor(() => expect(input.value).toBe('原本打的字'));
+    expect(localStorage.getItem('nexus.threads.current')).toContain(THREAD);
   });
 
   it('換別的帳號登入：輸入框是空的，也不接上一個人的那則對話', async () => {
