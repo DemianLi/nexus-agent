@@ -348,7 +348,7 @@ export const REMOVED_ENTRY_IDS: ReadonlyMap<string, string> = new Map([
   [
     'history-source',
     '`history-source` 這一列已移除，模型歷史固定從會話日誌推（`log`），`state`、`shadow` 不再收，' +
-      '見 docs/upgrade-guide/v0.6.3/history-source-state-shadow-removed/guide.md。',
+      '見 docs/upgrade-guide/v0.6.4/history-source-state-shadow-removed/guide.md。',
   ],
   ...REMOVED_INVARIANT_IDS.map((id): [string, string] => [
     id,

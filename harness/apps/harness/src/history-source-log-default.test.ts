@@ -34,7 +34,7 @@ beforeEach(async () => {
   scratch = temps.tempDir('nexus-history-source-default-');
 });
 
-const REMOVED_GUIDE = 'docs/upgrade-guide/v0.6.3/history-source-state-shadow-removed/guide.md';
+const REMOVED_GUIDE = 'docs/upgrade-guide/v0.6.4/history-source-state-shadow-removed/guide.md';
 
 describe('預設與拒收', () => {
   it('沒指定的來源是 log', () => {

@@ -2861,7 +2861,7 @@ patch 檔是一個頂層 YAML 陣列，每一列按 `id` 指到一個條目：
   root 與子代理各從自己的日誌推：日誌上沒有的不會送出去；找不到日誌或推不出來時，那一輪以錯誤結束，不退回 state。
   CLI 的 `--history-source` 只收 `log`（跟不給一樣），`state`、`shadow` 拒收；patch 或變更紀錄指到 `history-source` 那一列，警告一句、照樣跳過。
   老日誌（推不回模型歷史的）續接，第一次模型呼叫會失敗，訊息點名原因，出路只有另開一條對話。
-  升級前設了 `history-source` 的人怎麼辦見 `docs/upgrade-guide/v0.6.3/history-source-state-shadow-removed/guide.md`。
+  升級前設了 `history-source` 的人怎麼辦見 `docs/upgrade-guide/v0.6.4/history-source-state-shadow-removed/guide.md`。
 
 **這十列裡關得掉的有三列。** `session-persistence`（[#612](https://github.com/DemianLi/nexus-agent/issues/612)）
 代表落盤本身，關掉就是不落盤（見上面「會話日誌」一節）；它曾經也關不掉，那時它只講批次窗口、
