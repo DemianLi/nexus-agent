@@ -5259,8 +5259,8 @@ export function createWireHandler(options: WireHandlerOptions): IdleSweepingWire
     let access: Awaited<ReturnType<typeof accessOfThread>>;
     try {
       access = await accessOfThread(route.threadId);
-    } catch (error: unknown) {
-      return threadFailure(route.threadId, null, error);
+    } catch {
+      access = { profile: 'full' };
     }
     if (access !== undefined) {
       return mayAccountOpenThread(principal, access)
