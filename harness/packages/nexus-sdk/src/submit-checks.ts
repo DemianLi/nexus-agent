@@ -7,7 +7,6 @@
  * @module
  */
 
-/** `.meta` 裡放宣告的鍵。`@nexus/core` 的 `config-schema.ts` 另有一份同名常數。 */
 const SUBMIT_CHECKS_META_KEY = 'nexusSubmitChecks';
 
 /**

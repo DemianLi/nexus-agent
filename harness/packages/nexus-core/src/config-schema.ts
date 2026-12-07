@@ -84,10 +84,6 @@ export interface ConfigSubmitCheck {
   readonly description: string;
 }
 
-/**
- * `@nexus/sdk/v2` 的 `declareSubmitChecks` 寫進 `.meta` 的鍵。core 在執行期不相依 sdk，所以這裡另寫一份；
- * 兩邊對不上時 `config-schema.test.ts` 用 sdk 宣告的那幾條會紅。
- */
 const SUBMIT_CHECKS_META_KEY = 'nexusSubmitChecks';
 
 export interface ConfigSchemaResult {
@@ -300,10 +296,9 @@ function dropNonPortablePatterns(ctx: {
   readonly zodSchema: unknown;
   readonly jsonSchema: Record<string, unknown>;
 }): void {
-  const json = ctx.jsonSchema;
-  delete json[SUBMIT_CHECKS_META_KEY];
   const sources = new Set(nonPortableRegexes(ctx.zodSchema).map((regex) => regex.source));
   if (sources.size === 0) return;
+  const json = ctx.jsonSchema;
   if (typeof json['pattern'] === 'string' && sources.has(json['pattern'])) delete json['pattern'];
   const allOf = json['allOf'];
   if (Array.isArray(allOf)) {
@@ -383,8 +378,10 @@ export function configToJsonSchema(config: z.ZodType | undefined): ConfigSchemaR
       // 轉不出來的當成「什麼都收」，配上上面的 `losses` 講清楚；不讓 zod 為了一處就整份丟掉。
       unrepresentable: 'any',
       // 不可攜的 `pattern` 不寫進去（`findLosses` 已記一筆 `pattern`）：寫了就是一條兩邊判得不一樣的約束。
-      // 宣告的鍵也拿掉，宣告列在 `submitChecks`。
-      override: dropNonPortablePatterns,
+      override: (ctx) => {
+        delete ctx.jsonSchema[SUBMIT_CHECKS_META_KEY];
+        dropNonPortablePatterns(ctx);
+      },
     }) as JsonSchemaDocument;
   } catch {
     return {

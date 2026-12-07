@@ -76,7 +76,6 @@ describe('出貨的清單', () => {
     expect(note.entries).toHaveLength(entries.length);
     expect(note.diagnostics.filter((item) => item.level === 'error')).toEqual([]);
     const partial = note.entries.filter((entry) => entry.status === 'partial').map((e) => e.id);
-    // 這幾列的 Config 用了 refine：`live-model`、`thread-title`、`plan-mode`（宣告了提交時才查，照樣不完整，#3614）。
     expect(partial).toEqual(expect.arrayContaining(['live-model', 'thread-title', 'plan-mode']));
     expect(note.entries.find((entry) => entry.id === 'present')?.status).toBe('schema');
     expect(note.entries.some((entry) => entry.status === 'absent')).toBe(true);

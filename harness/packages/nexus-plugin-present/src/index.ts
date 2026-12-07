@@ -204,7 +204,6 @@ const MAX_FILES_MESSAGE = 'present requires a positive integer maxFiles';
 export const presentConfigSchema = z.strictObject({
   /** 一次呼叫最多幾個檔。正整數，省略即 {@link DEFAULT_MAX_FILES}。 */
   maxFiles: z
-    // dsh 對每一種壞值都回同一句，所以三段都給同一句。
     .number({ error: MAX_FILES_MESSAGE })
     .int({ error: MAX_FILES_MESSAGE })
     .positive({ error: MAX_FILES_MESSAGE })
