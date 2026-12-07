@@ -1,7 +1,13 @@
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import { hostMcpServers } from './host-mcp-servers.js';
 import type { ConfigEntry } from './plugin-config.js';
+import { useTempDirs } from './temp-dirs.testkit.js';
+
+const temps = useTempDirs();
 
 const MCP = '@nexus/plugin-mcp';
 
@@ -123,14 +129,16 @@ describe('hostMcpServers', () => {
     });
   });
 
-  it('stdio 沒斜線的 command 照 env.PATH 找；connection 不是物件或沒寫的原樣交宿主拒', () => {
+  it('stdio 沒斜線的 command 照 env.PATH 找；connection 不是物件或沒寫的原樣交宿主拒', async () => {
+    const bin = await temps.tempDir('host-mcp-path-');
+    await writeFile(join(bin, 'only-here-mcp'), '#!/bin/sh\n', { mode: 0o755 });
     const table = hostMcpServers(
       [
         {
           name: MCP,
           config: {
             serverName: 'onpath',
-            connection: { transport: 'stdio', command: 'sh', env: { PATH: '/bin' } },
+            connection: { transport: 'stdio', command: 'only-here-mcp', env: { PATH: bin } },
           },
         },
         { name: MCP, config: { serverName: 'bad', connection: 'nope' } },
@@ -138,7 +146,9 @@ describe('hostMcpServers', () => {
       ],
       '/work',
     );
-    expect(table['onpath']?.server['connection']).toMatchObject({ command: '/bin/sh' });
+    expect(table['onpath']?.server['connection']).toMatchObject({
+      command: join(bin, 'only-here-mcp'),
+    });
     expect(table['bad']).toEqual({ server: { serverName: 'bad', connection: 'nope' } });
     expect(table['none']).toEqual({ server: { serverName: 'none' } });
   });
