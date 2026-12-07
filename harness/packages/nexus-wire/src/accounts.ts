@@ -64,7 +64,7 @@ export interface AccountListEntry extends AccountSummary {
   readonly canManage: boolean;
 }
 
-/** 管理員看得到全部帳號；看得到不等於動得了，看 `canManage`。 */
+/** 管理員看得到全部帳號。 */
 export interface AccountListResponse {
   readonly accounts: readonly AccountListEntry[];
 }
@@ -91,7 +91,7 @@ export interface AccountOkResponse {
  *
  * - `bad_request`：本文不合（多了欄位也算，例如想順便改角色）。
  * - `forbidden`（403）：沒有這個帳號、這個角色不能動它，或是對自己；三種回同一份，分不出帳號在不在。
- * - `not_found`（404）：確認過能動之後、改動之前帳號不見了（目前沒有刪帳號的端點）。
+ * - `not_found`（404）：確認過能動之後、改動之前帳號不見了。
  * - `invalid_id`、`exists`、`too_short`、`reused`：建立帳號時帳號或密碼不合規則。
  */
 export type AccountAdminError =
