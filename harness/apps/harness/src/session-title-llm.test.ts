@@ -31,7 +31,7 @@ import { createCliAgent } from './assembly-root.js';
 import { listenHttp, replyCompletion, sseChunk } from './fake-openai.testkit.js';
 import { bodyLog, serveClient, shippedPlugins, useCleanup } from './fixtures.js';
 import { DEFAULT_LIVE_MODEL_ENTRY, DEFAULT_LIVE_MODEL_ID, LIVE_API_KEY_ENV } from './live-model.js';
-import { projectKey } from './jsonl-session-store.js';
+import { openJsonlSessionStore, projectKey } from './jsonl-session-store.js';
 import { loadDefaultPlugins } from './plugin-config.js';
 import { runServe } from './serve-run.js';
 import type { RunningServe } from './serve-run.js';
@@ -839,7 +839,28 @@ interface SeenBody {
  * **主請求先等標題請求進來才回**（最多 5 秒；`absent` 不等，那時本來就不該有標題請求）：兩個請求幾乎同時發，主回覆先收完的話，一次性的 CLI 會在標題請求
  * 送出之前就把它中止，量到的是「沒送」而不是我們要的那件事。
  */
-async function startFakeEndpoint(titleMode: 'reply' | 'hang' | 'absent' | 'late') {
+/**
+ * 模擬一顆關不掉推理的模型怎麼結束標題請求：用掉的 token 照 #3472 量到的（low 220、high 870，`medium` 取兩者之間的 500），
+ * 沒送等級就是端點預設的 high；關了推理（`enable_thinking: false`）只要標題本身。`max_tokens` 不夠就以 `length` 結束。
+ */
+function simulatedTitleFinish(body: {
+  readonly max_tokens?: unknown;
+  readonly chat_template_kwargs?: unknown;
+}): 'stop' | 'length' {
+  const kwargs = (body.chat_template_kwargs ?? {}) as Record<string, unknown>;
+  const used =
+    kwargs['enable_thinking'] === false
+      ? 10
+      : ({ low: 220, medium: 500, high: 870 } as Record<string, number>)[
+          String(kwargs['reasoning_effort'] ?? 'high')
+        ]!;
+  return typeof body.max_tokens === 'number' && body.max_tokens >= used ? 'stop' : 'length';
+}
+
+async function startFakeEndpoint(
+  titleMode: 'reply' | 'hang' | 'absent' | 'late',
+  options: { readonly simulateReasoning?: boolean } = {},
+) {
   const seen: SeenBody[] = [];
   let titleClosed = false;
   let release: () => void = () => undefined;
@@ -883,7 +904,13 @@ async function startFakeEndpoint(titleMode: 'reply' | 'hang' | 'absent' | 'late'
           return;
         }
         const reply = (): void => {
-          replyCompletion(response, { id, model, created: 1_790_000_000, content: MODEL_TITLE });
+          replyCompletion(response, {
+            id,
+            model,
+            created: 1_790_000_000,
+            content: MODEL_TITLE,
+            ...(options.simulateReasoning === true && { finishReason: simulatedTitleFinish(body) }),
+          });
         };
         if (titleMode === 'late') void released.then(reply);
         else reply();
@@ -1246,8 +1273,9 @@ describe('產品路徑：CLI --live', () => {
     titleMode: 'reply' | 'hang' | 'absent',
     extraPatch = '',
     liveModelConfig: readonly string[] = [],
+    simulateReasoning = false,
   ) {
-    fake = await startFakeEndpoint(titleMode);
+    fake = await startFakeEndpoint(titleMode, { simulateReasoning });
     const root = await mkdtemp(join(tmpdir(), 'nexus-title-llm-log-'));
     const errors: string[] = [];
     await runCli({
@@ -1264,7 +1292,7 @@ describe('產品路徑：CLI --live', () => {
       printer: { log: () => undefined, error: (line) => void errors.push(line) },
       env: {},
     });
-    return { events: await cliEvents(root), errors };
+    return { events: await cliEvents(root), errors, root };
   }
 
   it('標題回來了：落盤的日誌有模型標題', async () => {
@@ -1455,6 +1483,7 @@ describe('產品路徑：CLI --live', () => {
         maxTokens: 1024,
       });
       expect(responseEvents(events).map((event) => event.data)).toEqual([{ finishReason: 'stop' }]);
+      expect(responseEvents(events)[0]!.ignorable).toBe(true);
       expect(titleEvents(events).at(-1)?.data.title).toBe(MODEL_TITLE);
       expect(errors.filter((line) => line.startsWith('[標題]'))).toEqual([]);
     }, 30000);
@@ -1480,14 +1509,52 @@ describe('產品路徑：CLI --live', () => {
       expect('reasoningEffort' in requestEvents(events)[0]!.data).toBe(false);
     }, 30000);
 
+    /**
+     * 假端點照 #3472 量到的推理用量決定 `stop` 或 `length`（{@link simulatedTitleFinish}）：同一顆關不掉推理的模型，
+     * 舊的 64 一定撞上限，新的預設不撞。
+     */
+    it.each([
+      ['標題送 low、預設上限 1024 → stop', titleEffortPatch('low'), LEVELED.id, 'stop'],
+      ['沒有等級（端點預設 high）、預設上限 1024 → stop', '', UNSET.id, 'stop'],
+      [
+        '沒有等級、上限明寫成舊的 64 → length',
+        '- id: thread-title-llm\n  config:\n    maxOutputTokens: 64\n',
+        UNSET.id,
+        'length',
+      ],
+    ] as const)(
+      '模擬推理用量：%s',
+      async (_name, patch, modelId, finish) => {
+        const { events } = await runOnce('reply', patch, liveModel(modelId), true);
+        expect(responseEvents(events).map((event) => event.data)).toEqual([
+          { finishReason: finish },
+        ]);
+        expect(titleEvents(events).at(-1)?.data.source.kind).toBe(
+          finish === 'stop' ? 'provider' : 'fallback',
+        );
+      },
+      30000,
+    );
+
+    it('模擬推理用量：出廠那一筆照舊關推理、64 就夠', async () => {
+      const { events } = await runOnce('reply', '', [], true);
+      expect(responseEvents(events).map((event) => event.data)).toEqual([{ finishReason: 'stop' }]);
+      expect(titleEvents(events).at(-1)?.data.source.kind).toBe('provider');
+    }, 30000);
+
     it('thread-title-llm 的等級不是標題模型宣告過的：組裝失敗，指名那一列與那個等級', async () => {
       await expect(
         runOnce('absent', titleEffortPatch('xhigh'), liveModel(LEVELED.id)),
       ).rejects.toThrow(/thread-title-llm.*reasoningEffort "xhigh".*nexus-test\/cannot-off/su);
     }, 30000);
 
-    it('出廠那一筆：照舊關推理、上限 64，也記結束原因', async () => {
-      const { events, errors } = await runOnce('reply');
+    it('出廠那一筆：照舊關推理、上限 64，也記結束原因；那份日誌經 store 讀得回來（驗證全過）', async () => {
+      const { events, errors, root } = await runOnce('reply');
+      const [runDir] = await readdir(root);
+      const reread = await (
+        await openJsonlSessionStore({ directory: join(root, runDir!) }).open('cli', 'read')
+      ).read();
+      expect(responseEvents(reread)).toHaveLength(1);
       expect(fake!.seen.filter((body) => body.title)[0]).toMatchObject({
         maxTokens: 64,
         chatTemplateKwargs: { enable_thinking: false },

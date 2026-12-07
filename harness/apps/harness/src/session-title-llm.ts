@@ -219,9 +219,11 @@ export async function generateThreadTitle(
     bound.signal.throwIfAborted();
     const finish = (reply.response_metadata as { finish_reason?: unknown } | undefined)
       ?.finish_reason;
-    request.log.append('session/title-llm-response', {
-      ...(typeof finish === 'string' && { finishReason: finish }),
-    });
+    request.log.append(
+      'session/title-llm-response',
+      { ...(typeof finish === 'string' && { finishReason: finish }) },
+      { ignorable: true },
+    );
     if (finish !== 'stop') {
       throw new Error(`標題模型沒有正常收尾：finish_reason 是 ${String(finish)}`);
     }

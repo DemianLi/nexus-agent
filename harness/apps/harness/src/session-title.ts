@@ -239,7 +239,8 @@ declare module '@nexus/core' {
     };
     /**
      * 一次標題模型呼叫**收到回覆之後**記下它怎麼結束（#3796）：`finishReason` 是端點回的 `finish_reason`，沒回就沒有這個 key。
-     * 不論標題收不收都記，所以 `length`（輸出上限被推理吃完）在日誌上看得到。
+     * 不論標題收不收都記，所以 `length`（輸出上限被推理吃完）在日誌上看得到。標 `ignorable`：純資訊、不進模型也不左右重建，
+     * 不認得它的舊 runtime 略過它是對的（#507，所以不升格式版本）。
      */
     'session/title-llm-response': {
       readonly finishReason?: string;

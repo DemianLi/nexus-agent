@@ -24,7 +24,7 @@ description: 型錄宣告的推理等級會真的送出去；宣告了 off、def
 - 出廠那一筆（`nvidia/nemotron-3.5-lightning-30b-a3b`）沒寫 `defaultEffort`，主請求、標題、子代理送出去的請求跟升級前一樣。
 
 受影響的：在 `--patch` 或自己的 `cordis.yml` 覆寫了 `live-model` 的 `models`、宣告了 `low`、`high` 這類等級的部署；
-覆寫了 `thread-title-llm`、把 `maxOutputTokens` 寫死成 64、又接了關不掉推理的模型的部署；自己解析會話日誌、遇到不認得的事件類型就停的程式。
+覆寫了 `thread-title-llm`、把 `maxOutputTokens` 寫死成 64、又接了關不掉推理的模型的部署；自己解析會話日誌、遇到不認得的事件類型不看 `ignorable` 就停的程式。
 
 ## 遷移
 
@@ -46,6 +46,7 @@ description: 型錄宣告的推理等級會真的送出去；宣告了 off、def
 2. 要主對話固定用某一級的，在那一筆加 `defaultEffort: <等級>`，要是 `reasoningEfforts` 裡宣告過的那一級。
 3. 標題接的是關不掉推理的模型的：自己的 `thread-title-llm` 寫了 `maxOutputTokens: 64` 就拿掉，或改成留得下推理的數字。
    要標題用較低的等級，加 `reasoningEffort: <等級>`。
-4. 自己解析會話日誌的程式：認得新的事件類型 `session/title-llm-response`（酬載只有選填的 `finishReason`），或照未知事件略過。
+4. 自己解析會話日誌的程式：新的事件類型 `session/title-llm-response`（酬載只有選填的 `finishReason`）每一顆都標 `ignorable: true`，
+   照 `ignorable` 略過不認得的事件就不必改。
 5. 確認：起動沒有 `送不出去` 的錯誤，也沒有 `[標題] 標題模型 … 關不掉推理` 那一行（除非刻意不設等級）。開一條新對話送一句話，
    那條對話的日誌裡 `session/title-llm-response` 的 `finishReason` 是 `stop`，對話列表換成模型產生的標題。
