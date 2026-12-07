@@ -1152,21 +1152,29 @@ describe.skipIf(SUPERVISOR === undefined)('per-thread：MCP 經宿主連', () =>
     return found;
   }
 
-  it('兩條 thread 叫同一列：只有一個 server 子行程，它是宿主的子行程；宿主被殺重起後，同一條 thread 還叫得到', async () => {
+  it('起動與兩條 thread 叫同一列：只有一個 server 子行程，它是宿主的子行程；宿主被殺重起後，同一條 thread 還叫得到', async () => {
     const marker = `--marker-${String(Date.now())}-${String(process.pid)}`;
     const running = await start([...callOnce(), ...callOnce(), ...callOnce()], rowFor(marker));
     try {
       const supervisor = running.child.pid!;
       const client = await clientOf(await running.loginUrl(1));
-      // 前台的試組不連線（#3031）：還沒有 thread 叫它之前，整台沒有任何一個 server。
-      expect(withMarker(marker)).toEqual([]);
+      // 前台開始聽之後經宿主 open 一次（起動時報連不上的 server）：還沒有 thread 之前，整台就有一個、在宿主底下。
+      await expect
+        .poll(
+          () => {
+            const [up] = childrenRunning(supervisor, 'nexus-host');
+            return withMarker(marker).filter((item) => item.ppid === up).length;
+          },
+          { timeout: 30_000 },
+        )
+        .toBe(1);
       expect(toolText(await turn(client, 'thread-m1', '動手'))).toContain('已登記：x');
       expect(toolText(await turn(client, 'thread-m2', '動手'))).toContain('已登記：x');
       const [host] = childrenRunning(supervisor, 'nexus-host');
       expect(host).toBeDefined();
       const servers = withMarker(marker).filter((item) => item.ppid === host);
       expect(servers).toHaveLength(1);
-      // 整台只有宿主底下那一個：前台底下沒有（前台的試組有門面，不經連線池連）。
+      // 整台只有宿主底下那一個：前台底下沒有（前台的試組有門面，起動後那一次經宿主）。
       expect(withMarker(marker)).toHaveLength(1);
       const fronts = childrenRunning(supervisor, 'front-process');
       expect(withMarker(marker).filter((item) => fronts.includes(item.ppid))).toEqual([]);

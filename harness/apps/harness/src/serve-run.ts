@@ -261,7 +261,8 @@ import { embedLoginPlugin } from './settings/embed-login.js';
 import { loggerConsolePlugin } from './settings/logger-console.js';
 import { attachmentImagesPlugin } from './settings/attachment-images.js';
 import { PROCESS_MODELS } from './settings/process-model.js';
-import { launchProcessModel } from './process-launcher.js';
+import { launchProcessModel, SUPERVISOR_RUN_DIR } from './process-launcher.js';
+import { HOST_SOCKET_FILE, mcpReportLines, startMcpHostReport } from './per-thread-mcp-report.js';
 import type { ProcessModel } from './settings/process-model.js';
 import { hostToolsPlugin } from './settings/host-tools.js';
 import { threadCapacityPlugin } from './settings/thread-capacity.js';
@@ -1321,19 +1322,20 @@ async function startServer(
   });
   // `skill.list` 在每條 thread 的閉包裡讀它：`root` 是 `let`，進閉包就失去收窄。
   const tree = root.tree;
+  const trialInvocation = {
+    ...invocation,
+    liveModel,
+    ...(requestGate !== undefined && { requestGate }),
+    credentials,
+    threadTitle,
+    threadTitleLlm,
+    optionalEntries,
+  };
   const trial = await assembly
     .create(
-      {
-        ...invocation,
-        liveModel,
-        ...(requestGate !== undefined && { requestGate }),
-        credentials,
-        threadTitle,
-        threadTitleLlm,
-        optionalEntries,
-      },
+      trialInvocation,
       // per-thread 的對話行程與前台，試組都不在這一個行程裡自己連 MCP server；對話行程也不等還沒接上的宿主：用試組專用的門面，見 `mcp-trial-host-bridge.ts`。
-      // 前台不組 thread，連線只在對話行程向宿主 `open`。
+      // 連不上的 server 由前台開始聽之後經宿主再報一次（`per-thread-mcp-report.ts`）。
       {
         session: {
           ...(tree.awaitingKernel && { kernelRowsPending: true }),
@@ -2654,6 +2656,30 @@ async function startServer(
   // 已儲存 vs 執行中的對照：寫成功才講，寫不進去的警告已經在上面記過。
   if (startupSnapshotWritten) log(describeSnapshot(startupSnapshot, pluginSnapshotPath(env)));
 
+  // per-thread 的前台：起動前的試組不連 MCP，開始聽之後經宿主把 MCP 列再組一次，連不上的照 single 那一段印一次，不擋起動。
+  const mcpHostReport =
+    options.front === undefined
+      ? undefined
+      : startMcpHostReport({
+          token: options.front.supervisor.hostToken,
+          hostSocket: join(resolveHarnessHome(env), SUPERVISOR_RUN_DIR, HOST_SOCKET_FILE),
+          warn,
+          probe: async (hostBridge) => {
+            const probe = await assembly.create(trialInvocation, {
+              session: {
+                ...(tree.awaitingKernel && { kernelRowsPending: true }),
+                mcpPool,
+                hostBridge,
+              },
+            });
+            try {
+              return mcpReportLines(loaded, probe);
+            } finally {
+              await probe.dispose();
+            }
+          },
+        });
+
   // 記憶體量具：放在所有起動披露之後，讓第一行讀數是 serve 全部起來之後的樣子。關著（預設）就一個字都不印、不建計時器。
   const memoryGauge =
     memoryGaugeConfig.reportIntervalMs === 0
@@ -2713,6 +2739,7 @@ async function startServer(
           failures.push(error);
         }
       };
+      await attempt(() => mcpHostReport?.close());
       await attempt(() => memoryGauge?.stop());
       await attempt(() => opsMetrics?.stop());
       await attempt(() => server.close());
